@@ -29,6 +29,9 @@ from meta.core.exceptions import ValidationFailedError
 from meta.core.interceptors.sales_contract_guard_interceptor import (
     SalesContractGuardInterceptor,
 )
+from meta.core.interceptors.sales_order_guard_interceptor import (
+    SalesOrderGuardInterceptor,
+)
 from meta.core.models import registry
 from meta.migrations import v215__doc_flow_stage2_rules as v215
 from meta.services.sales_contract_guard_service import (
@@ -101,12 +104,68 @@ def _flow_tables(conn):
     conn.execute(v215.CONSUMED_VIEW_DDL)
 
 
-def _build(contract_status='active', line_status='open', line_no='10'):
+_PARAM_DDL = (
+    'CREATE TABLE control_parameter_defs (id INTEGER PRIMARY KEY, code TEXT, '
+    'name TEXT, domain TEXT, value_type TEXT, target_bo TEXT, default_value TEXT, '
+    'description TEXT, status TEXT, created_at TEXT)',
+    'CREATE TABLE control_parameter_values (id INTEGER PRIMARY KEY, '
+    'control_parameter_id INTEGER, org_id INTEGER, document_type_id INTEGER, '
+    'line_type_id INTEGER, item_group_id INTEGER, specificity_rank INTEGER, '
+    'value TEXT, status TEXT, description TEXT, created_at TEXT)',
+)
+
+
+def _control_params(conn, over_release_mode='block', approval_threshold='0'):
+    """控制参数表 + 种子（v280 同口径：超量默认 block 便于回归，阈值默认 0）。"""
+    for ddl in _PARAM_DDL:
+        conn.execute(ddl)
+    conn.execute(
+        'INSERT INTO control_parameter_defs '
+        '(id, code, name, domain, value_type, target_bo, default_value, status) '
+        "VALUES (1, 'sc_over_release_mode', '超量释放处置', 'sales', 'enum', "
+        "'sales_contract', 'warn', 'active')")
+    conn.execute(
+        'INSERT INTO control_parameter_values '
+        '(id, control_parameter_id, specificity_rank, value, status) '
+        "VALUES (1, 1, 100, ?, 'active')", [over_release_mode])
+    conn.execute(
+        'INSERT INTO control_parameter_defs '
+        '(id, code, name, domain, value_type, target_bo, default_value, status) '
+        "VALUES (2, 'sc_approval_threshold', '激活免审金额阈值', 'sales', "
+        "'decimal', 'sales_contract', ?, 'active')", [approval_threshold])
+
+
+def _set_over_release_mode(conn, mode):
+    conn.execute('UPDATE control_parameter_values SET value = ? '
+                 'WHERE control_parameter_id = 1', [mode])
+
+
+_TYPES_DDL = (
+    'CREATE TABLE type_definitions (id INTEGER PRIMARY KEY, code TEXT, '
+    'name TEXT, scope_bo TEXT, level TEXT, document_category TEXT, '
+    'line_category TEXT, delivery_relevant INTEGER)',
+)
+
+
+def _types(conn, rows):
+    for ddl in _TYPES_DDL:
+        conn.execute(ddl)
+    for type_id, code, scope_bo, level, line_category in rows:
+        conn.execute(
+            'INSERT INTO type_definitions '
+            '(id, code, name, scope_bo, level, document_category, line_category) '
+            "VALUES (?, ?, ?, ?, ?, 'standard', ?)",
+            [type_id, code, code, scope_bo, level, line_category])
+
+
+def _build(contract_status='active', line_status='open', line_no='10',
+           over_release_mode='block', approval_threshold='0'):
     conn = sqlite3.connect(':memory:', isolation_level=None)
     for bo in ('sales_contract', 'sales_contract_line',
                'sales_order', 'sales_order_line'):
         _create_bo_table(conn, bo)
     _flow_tables(conn)
+    _control_params(conn, over_release_mode, approval_threshold)
     ds = _DS(conn)
     upsert_rules(ds, [dict(_RULE)])
     conn.execute(
@@ -373,6 +432,108 @@ def _build_contract(conn, contract_status='active', line_status='open'):
         'INSERT INTO sales_contract_lines (id, contract_id, line_no, status, '
         'contract_qty, min_release_qty, uom_id) VALUES (11, 1, ?, ?, 10, 5, 3)',
         ['10', line_status])
+
+
+# ---------------- Wave B：行类匹配（G-1 / G-9） ----------------
+
+def test_g9_return_line_cannot_reference_contract_line():
+    conn, ds = _build()
+    _types(conn, [
+        (1, 'SOL_STD', 'sales_order', 'line', 'material'),
+        (2, 'SOL_RET', 'sales_order', 'line', 'return'),
+        (3, 'SOL_SVC', 'sales_order', 'line', 'service'),
+    ])
+    guard = _guard(ds)
+    # 退货行引用合同行 → G-9
+    with pytest.raises(SalesContractGuardError) as ei:
+        guard.validate_line_write(
+            {'contract_line_id': 11, 'qty': 5, 'line_type_id': 2}, is_create=True)
+    assert ei.value.rule == 'G-9'
+    # 物料行正常放行
+    guard.validate_line_write(
+        {'contract_line_id': 11, 'qty': 5, 'line_type_id': 1}, is_create=True)
+
+
+def test_g1_line_category_must_match_contract_line():
+    conn, ds = _build()
+    _types(conn, [
+        (1, 'SOL_STD', 'sales_order', 'line', 'material'),
+        (2, 'SOL_SVC', 'sales_order', 'line', 'service'),
+        (3, 'CTL_SVC', 'sales_contract', 'line', 'service'),
+    ])
+    # 合同行切到服务行类型
+    conn.execute('UPDATE sales_contract_lines SET line_type_id = 3 WHERE id = 11')
+    guard = _guard(ds)
+    # 物料行释放服务合同行 → G-1（行类不匹配）
+    with pytest.raises(SalesContractGuardError) as ei:
+        guard.validate_line_write(
+            {'contract_line_id': 11, 'qty': 5, 'line_type_id': 1}, is_create=True)
+    assert ei.value.rule == 'G-1'
+    # 服务行释放服务合同行 → 放行
+    guard.validate_line_write(
+        {'contract_line_id': 11, 'qty': 5, 'line_type_id': 2}, is_create=True)
+
+
+# ---------------- Wave B：OQ-2 激活免审阈值 ----------------
+
+def test_oq2_approval_threshold():
+    _conn, ds = _build(approval_threshold='1000')
+    guard = _guard(ds)
+    # 低于阈值免审
+    guard.validate_contract_write(
+        {'status': 'active', 'net_amount': 999}, is_create=True)
+    # 达到 / 超过阈值仍须审批人 + 时间
+    with pytest.raises(SalesContractGuardError) as ei:
+        guard.validate_contract_write(
+            {'status': 'active', 'net_amount': 1500}, is_create=True)
+    assert ei.value.rule == 'C-R5'
+    guard.validate_contract_write(
+        {'status': 'active', 'net_amount': 1500, 'approved_by': 77,
+         'approved_at': '2026-01-01'}, is_create=True)
+
+
+# ---------------- Wave B：OQ-4 超量释放 warn 脱钩 ----------------
+
+def test_oq4_over_release_warn_detaches():
+    conn, ds = _build(over_release_mode='warn')
+    _add_order_line(conn, line_id=21, qty=6)
+    guard = _guard(ds)
+    guard.sync_release_edge('crud_create', 21)
+    detach = guard.validate_line_write(
+        {'contract_line_id': 11, 'qty': 9}, is_create=True)
+    assert detach and detach.get('detach') is True
+    assert '超合同余量' in detach.get('reason', '')
+
+
+class _OrderLineMeta:
+    id = 'sales_order_line'
+
+
+class _OrderLineCtx:
+    """促销 / 订单行拦截器上下文（最小字段集）。"""
+
+    meta_object = _OrderLineMeta()
+    action = 'crud_create'
+    old_data = None
+    object_id = None
+
+    def __init__(self, ds, params):
+        self.data_source = ds
+        self.params = params
+        self.extra = {}
+
+
+def test_oq4_interceptor_clears_contract_link_on_warn():
+    conn, ds = _build(over_release_mode='warn')
+    _add_order_line(conn, line_id=21, qty=6)
+    _guard(ds).sync_release_edge('crud_create', 21)
+    ctx = _OrderLineCtx(ds, {'contract_line_id': 11, 'qty': 9, 'uom_id': 3,
+                             'description': '超量释放'})
+    SalesOrderGuardInterceptor().before_action(ctx)
+    assert ctx.params['contract_line_id'] is None
+    # line_defaults 带入的合同快照字段同步清掉（不残留合同价 / 税）
+    assert 'unit_price' not in ctx.params
+    assert 'tax_code_id' not in ctx.params
 
 
 # ---------------- 拦截器映射 ----------------

@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-11-15 16:33:47.462692
+-- 生成时间: 2026-11-15 22:18:47.455461
 
 -- 地址: 结构化地址库（支持对象）：国家 / 省 / 市 / 区 / 街道 / 门牌 / 邮编分列 + 格式化全文；只被引用，不承载用途 / 角色
 CREATE TABLE IF NOT EXISTS addresses (
@@ -3164,8 +3164,10 @@ CREATE TABLE IF NOT EXISTS sales_contracts (
     approved_by INTEGER,
     approved_at DATETIME,
     terminated_reason VARCHAR(200),
+    previous_contract_id INTEGER,
     remark VARCHAR(500),
-    FOREIGN KEY (customer_account_id) REFERENCES customer_accounts(id)
+    FOREIGN KEY (customer_account_id) REFERENCES customer_accounts(id),
+    FOREIGN KEY (previous_contract_id) REFERENCES sales_contracts(id)
 )
 
 -- 销售合同行: 销售合同行（承诺量 / 价格 / 有效期的载体）
@@ -3190,6 +3192,9 @@ CREATE TABLE IF NOT EXISTS sales_contract_lines (
     gross_amount REAL,
     line_from DATETIME,
     line_to DATETIME,
+    service_start_date DATETIME,
+    service_end_date DATETIME,
+    billing_method VARCHAR(30) CHECK (billing_method IN ('fixed_price', 'time_and_material', 'milestone')),
     status VARCHAR(200) NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'closed', 'cancelled')),
     remark VARCHAR(500),
     FOREIGN KEY (contract_id) REFERENCES sales_contracts(id),
@@ -5487,6 +5492,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_sta_primary ON salesperson_territory_assign
 CREATE UNIQUE INDEX IF NOT EXISTS uq_sales_contract_no ON sales_contracts(contract_no)
 CREATE INDEX IF NOT EXISTS idx_sales_contract_customer ON sales_contracts(customer_account_id)
 CREATE INDEX IF NOT EXISTS idx_sales_contract_status ON sales_contracts(status)
+CREATE INDEX IF NOT EXISTS idx_sales_contract_previous ON sales_contracts(previous_contract_id)
 CREATE INDEX IF NOT EXISTS idx_sales_contracts_contract_date ON sales_contracts(contract_date)
 
 -- Indexes for 销售合同行

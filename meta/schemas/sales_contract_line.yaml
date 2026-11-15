@@ -450,6 +450,56 @@ fields:
       widget: date
       clearable: true
 
+  - id: service_start_date
+    name: 服务开始日
+    type: date
+    db_column: service_start_date
+    nullable: true
+    description: 服务开始日期（服务行专用，空 = 继承行有效期）
+    semantics:
+      meaning: 合同行服务开始日
+    ui:
+      widget: date
+      clearable: true
+
+  - id: service_end_date
+    name: 服务结束日
+    type: date
+    db_column: service_end_date
+    nullable: true
+    description: 服务结束日期（服务行专用，空 = 继承行有效期）
+    semantics:
+      meaning: 合同行服务结束日
+    ui:
+      widget: date
+      clearable: true
+
+  - id: billing_method
+    name: 计费方式
+    type: string
+    db_column: billing_method
+    nullable: true
+    max_length: 30
+    description: 服务行计费方式（与订单行同枚举，引用时快照到订单行）
+    enum_values:
+      - value: fixed_price
+        label: 固定价
+        color: primary
+      - value: time_and_material
+        label: 工时材料
+        color: warning
+      - value: milestone
+        label: 里程碑
+        color: info
+    semantics:
+      meaning: 合同行服务计费方式
+      filterable: true
+      filter_type: enum
+      filter_label: 计费方式
+      filter_scope: local
+    ui:
+      widget: select
+
   - id: status
     name: 行状态
     type: string

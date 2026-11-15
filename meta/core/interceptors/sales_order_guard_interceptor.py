@@ -173,9 +173,19 @@ class SalesOrderGuardInterceptor(Interceptor):
             context.extra[_ORDER_ID_KEY] = data.get('order_id')
             guard.validate_line_write(
                 data, old_data=old_data, is_create=is_create)
-            # G-1/G-5/G-6/G-7：释放量 / 最小起订量 / 合同与行状态（无合同行零开销）
-            contract_guard.validate_line_write(
+            # G-1/G-5/G-6/G-7/G-9：释放量 / 最小起订量 / 合同与行状态 /
+            #   行类匹配（无合同行零开销）
+            detach = contract_guard.validate_line_write(
                 data, old_data=old_data, is_create=is_create)
+            if detach:
+                # OQ-4 warn：超量 → 该行脱钩为普通行（after_action 反冲释放边）
+                data['contract_line_id'] = None
+                for field in (contract_defaults or {}):
+                    data.pop(field, None)
+                if isinstance(context.params, dict):
+                    context.params['contract_line_id'] = None
+                    for field in (contract_defaults or {}):
+                        context.params.pop(field, None)
         except (SalesOrderGuardError, SalesContractGuardError) as e:
             self._raise_validation(e)
 

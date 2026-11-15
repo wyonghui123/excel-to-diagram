@@ -595,6 +595,42 @@ fields:
     ui:
       widget: input
 
+  - id: previous_contract_id
+    name: 前序合同
+    type: integer
+    db_column: previous_contract_id
+    nullable: true
+    description: 续签链：本合同的上一版合同（自引用，空 = 首版）
+    semantics:
+      meaning: 续签前序合同
+      display:
+        type: association
+        target_type: sales_contract
+        display_field: contract_no
+    value_help:
+      source:
+        type: bo
+        target_bo: sales_contract
+        value_field: id
+        display_field: contract_no
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{contract_no}"
+        columns:
+          - field: contract_no
+            label: 合同编号
+            width: 160
+    ui:
+      widget: select
+      relation: previous_contract
+      multiple: false
+
   - id: remark
     name: 备注
     type: string
@@ -655,6 +691,8 @@ indexes:
     name: idx_sales_contract_customer
   - fields: [status]
     name: idx_sales_contract_status
+  - fields: [previous_contract_id]
+    name: idx_sales_contract_previous
 
 relations:
   - id: sales_contract_to_line
@@ -673,6 +711,14 @@ relations:
     target_field: id
     cardinality: N:1
     description: 客户档案引用（真外键）
+  - id: sales_contract_to_previous_contract
+    name: 前序合同
+    type: reference
+    target: sales_contract
+    source_field: previous_contract_id
+    target_field: id
+    cardinality: N:1
+    description: 续签链自引用（Wave B，指向上一个版本合同）
 
 ui_view_config:
   list:

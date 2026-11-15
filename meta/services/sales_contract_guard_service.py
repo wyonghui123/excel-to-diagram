@@ -1,11 +1,13 @@
 # -*- coding: utf-8 -*-
-"""销售合同守卫（Wave A：G-1 ~ G-8）+ 释放边写边 / 反冲。
+"""销售合同守卫（Wave A：G-1 ~ G-8 / Wave B：G-9 + OQ-2/4）+ 释放边写边 / 反冲。
 
 依据: docs/specs/spec-sales-contract-object-model-2026-11-15.md
       §3.1 服务层不变量 C-R* / §6.5 release = 订单行 / §7 守卫表 / §14.11 写边/反冲范式
 
 守卫落点:
   G-1  超量：Σ 已释放 + 本次 qty > contract_qty        —— 订单行创建/改量
+       · 行类匹配：服务合同行 ↔ 服务订单行；物料合同行 ↔ 物料 / 免费行
+       · 超量处置按 sc_over_release_mode：block 抛错 / warn 脱钩放行（OQ-4）
   G-2  有效期：订单 requested_date 落在合同 [from, to] 外 —— 订单保存（日期变更或新挂合同）
   G-3  客户一致：订单客户 ≠ 合同客户                    —— 订单保存（新挂/换合同时）
   G-4  组织一致：订单 sales_org_id ≠ 合同 sales_org_id   —— 订单保存（新挂/换合同时）
@@ -13,6 +15,7 @@
   G-6  合同状态：仅 active 可被引用                     —— 建立/更换关联时
   G-7  行关闭：status='closed' 的合同行不可再引用        —— 建立/更换关联时
   G-8  合同删除：非 draft 一律拒绝                      —— 合同删除
+  G-9  行类限制：仅销售类订单行（material / service / free_of_charge）可引用合同行
 
   「新挂/更换关联时」而非「每次保存」：合同全部释放后会自动 close，
   已关联订单的后续状态流转不能被 G-6/G-7 卡死（存量链路零影响）。
@@ -20,11 +23,13 @@
 合同自身不变量（C-R*，Spec §3.1）:
   C-R2 effective_to >= effective_from
   C-R3 非 draft 禁止改 contract_no / customer_account_id / currency_id，禁删（C-R3/G-8）
-  C-R5 active 前 approved_by / approved_at 必填
+  C-R5 active 前 approved_by / approved_at 必填；未税金额低于 sc_approval_threshold
+       时免审（OQ-2，默认 0 = 全量必审）
   C-R6 terminated 必填 terminated_reason
   C-R7 行级 line_from/line_to 须落在合同头有效期内
 
-客户 / 组织 / 币种一致性全部 fail-open：合同或订单读不到时跳过校验，不阻断存量链路。
+客户 / 组织 / 币种 / 行类一致性全部 fail-open：合同、订单或类型读不到时跳过校验，
+不阻断存量链路。
 """
 
 import logging
@@ -32,6 +37,7 @@ import uuid
 from typing import Any, Dict, Optional
 
 from meta.core.doc_flow_schema import POOL_SALES_CONTRACT
+from meta.services.control_parameter_service import ControlParameterResolver
 
 logger = logging.getLogger(__name__)
 
@@ -52,6 +58,18 @@ STATUS_DRAFT = 'draft'
 STATUS_TERMINATED = 'terminated'
 LINE_STATUS_OPEN = 'open'
 LINE_STATUS_CANCELLED = 'cancelled'
+
+#: 控制参数（v280 种子，domain=sales）：超量释放处置 / 激活免审金额阈值
+PARAM_OVER_RELEASE_MODE = 'sc_over_release_mode'
+PARAM_APPROVAL_THRESHOLD = 'sc_approval_threshold'
+OVER_RELEASE_WARN = 'warn'
+OVER_RELEASE_BLOCK = 'block'
+
+#: G-9：可引用合同行的销售类订单行（return / text 拒绝）
+SALES_LINE_CATEGORIES = ('material', 'service', 'free_of_charge')
+#: G-1 行类匹配：服务合同行只能由服务行释放；其余按物料行口径放行免费行
+SERVICE_LINE_CATEGORY = 'service'
+MATERIAL_LINE_CATEGORIES = ('material', 'free_of_charge')
 
 _QTY_EPSILON = 1e-6
 
@@ -174,20 +192,33 @@ class SalesContractGuardService:
 
     def validate_line_write(self, data: Dict[str, Any],
                             old_data: Optional[Dict[str, Any]] = None,
-                            is_create: bool = False) -> None:
-        """G-1 / G-5 / G-6 / G-7：订单行引用合同行。"""
+                            is_create: bool = False) -> Optional[Dict[str, Any]]:
+        """G-1 / G-5 / G-6 / G-7 / G-9：订单行引用合同行。
+
+        OQ-4：G-1 超量且 sc_over_release_mode='warn' 时不抛错，返回
+        ``{'detach': True, 'reason': ...}``；拦截器据此把该行与合同行脱钩
+        （contract_line_id 置空），after_action 反冲已写入的释放边。
+        """
         contract_line_id = data.get('contract_line_id')
         if _is_blank(contract_line_id):
-            return
+            return None
         old_contract_line_id = (old_data or {}).get('contract_line_id')
         link_changed = is_create or str(contract_line_id) != str(old_contract_line_id)
         qty_changed = (is_create
                        or _to_float(data.get('qty'))
                        != _to_float((old_data or {}).get('qty')))
 
+        # G-9：仅销售类订单行可引用合同行（退货 / 文本行不参与合同释放）
+        order_category = self._order_line_category(data, old_data)
+        if order_category and order_category not in SALES_LINE_CATEGORIES:
+            raise SalesContractGuardError(
+                f'订单行类型 {order_category} 不可引用合同行，'
+                f'仅物料 / 服务 / 免费行可关联合同',
+                field_name='contract_line_id', rule='G-9')
+
         line = self._load_contract_line(contract_line_id)
         if line is None:
-            return  # fail-open
+            return None  # fail-open
 
         if link_changed:
             # G-7：合同行仅 open 可被引用
@@ -203,10 +234,21 @@ class SalesContractGuardService:
                     f'合同 {contract.get("contract_no")} 状态为 '
                     f'{contract.get("status")}，仅 active 合同可被引用',
                     field_name='contract_line_id', rule='G-6')
+            # G-1（行类匹配）：服务合同行 ↔ 服务行；物料合同行 ↔ 物料 / 免费行
+            contract_category = self._type_category(line.get('line_type_id'))
+            if contract_category and order_category:
+                allowed = ((SERVICE_LINE_CATEGORY,)
+                           if contract_category == SERVICE_LINE_CATEGORY
+                           else MATERIAL_LINE_CATEGORIES)
+                if order_category not in allowed:
+                    raise SalesContractGuardError(
+                        f'合同行 {line.get("line_no")} 行类为 {contract_category}，'
+                        f'订单行类型 {order_category} 不可释放该合同行',
+                        field_name='contract_line_id', rule='G-1')
 
         qty = _to_float(data.get('qty'))
         if qty <= 0:
-            return
+            return None
 
         if qty_changed:
             # G-5：单张 release 最小量
@@ -224,11 +266,17 @@ class SalesContractGuardService:
                                          data.get('id') or (old_data or {}).get('id'))
                 available = contract_qty - (consumed - current)
                 if qty > available + _QTY_EPSILON:
-                    raise SalesContractGuardError(
+                    message = (
                         f'释放量超合同余量：合同行 {line.get("line_no")} '
                         f'合同量 {contract_qty:g}，已释放 {consumed:g}，'
-                        f'本次 {qty:g}，可释放 {max(available, 0):g}',
-                        field_name='qty', rule='G-1')
+                        f'本次 {qty:g}，可释放 {max(available, 0):g}')
+                    if self._over_release_mode() != OVER_RELEASE_BLOCK:
+                        logger.warning('[sales_contract_guard] %s（warn 模式脱钩放行）',
+                                       message)
+                        return {'detach': True, 'reason': message}
+                    raise SalesContractGuardError(
+                        message, field_name='qty', rule='G-1')
+        return None
 
     def line_defaults(self, data: Dict[str, Any],
                       old_data: Optional[Dict[str, Any]] = None,
@@ -276,11 +324,14 @@ class SalesContractGuardService:
                             field_name=field, rule='C-R3')
 
         if status == STATUS_ACTIVE:
-            if _is_blank(data.get('approved_by')) \
-                    or _is_blank(data.get('approved_at')):
-                raise SalesContractGuardError(
-                    '合同激活前必须填写审批人 / 审批时间',
-                    field_name='approved_by', rule='C-R5')
+            # OQ-2：未税金额低于 sc_approval_threshold 的合同免审（默认 0 = 全量必审）
+            if self._contract_amount(data, old_data) \
+                    + _QTY_EPSILON >= self._approval_threshold():
+                if _is_blank(data.get('approved_by')) \
+                        or _is_blank(data.get('approved_at')):
+                    raise SalesContractGuardError(
+                        '合同激活前必须填写审批人 / 审批时间',
+                        field_name='approved_by', rule='C-R5')
 
         if status == STATUS_TERMINATED:
             if _is_blank(data.get('terminated_reason')):
@@ -430,8 +481,8 @@ class SalesContractGuardService:
             return None
         try:
             rows = self.ds.query(
-                'SELECT id, contract_id, line_no, status, contract_qty, '
-                'min_release_qty, uom_id, unit_price, tax_code_id, '
+                'SELECT id, contract_id, line_no, line_type_id, status, '
+                'contract_qty, min_release_qty, uom_id, unit_price, tax_code_id, '
                 'tax_rate_percent, line_from, line_to '
                 'FROM %s WHERE id = ?' % CONTRACT_LINE_TABLE, [line_id])
         except Exception as exc:  # noqa: BLE001 - 查询失败 → fail-open
@@ -485,3 +536,62 @@ class SalesContractGuardService:
                            line_id, exc)
             return 0.0
         return _to_float(rows[0].get('qty')) if rows else 0.0
+
+    # ---------------- 行类 / 控制参数（fail-open） ----------------
+
+    def _type_category(self, type_id: Any) -> Optional[str]:
+        """type_definitions.line_category（类型缺失 → None，跳过行类校验）。"""
+        if _is_blank(type_id):
+            return None
+        try:
+            rows = self.ds.query(
+                'SELECT line_category FROM type_definitions WHERE id = ?',
+                [type_id])
+        except Exception as exc:  # noqa: BLE001 - 表缺失 / 查询失败 → fail-open
+            logger.warning('[sales_contract_guard] 读取类型 %s 失败: %s',
+                           type_id, exc)
+            return None
+        if not rows:
+            return None
+        return str(rows[0].get('line_category') or '') or None
+
+    def _order_line_category(self, data: Dict[str, Any],
+                             old_data: Optional[Dict[str, Any]] = None) -> Optional[str]:
+        type_id = data.get('line_type_id')
+        if _is_blank(type_id):
+            type_id = (old_data or {}).get('line_type_id')
+        return self._type_category(type_id)
+
+    def _over_release_mode(self) -> str:
+        """超量释放处置：block / warn（参数缺失 → warn，Spec OQ-4 默认放行）。"""
+        value = None
+        try:
+            value = ControlParameterResolver(self.ds).resolve(
+                PARAM_OVER_RELEASE_MODE, {})
+        except Exception as exc:  # noqa: BLE001 - 参数表缺失 → 默认值
+            logger.warning('[sales_contract_guard] 读取 %s 失败: %s',
+                           PARAM_OVER_RELEASE_MODE, exc)
+        mode = str(value or '').strip().lower()
+        return mode if mode in (OVER_RELEASE_WARN, OVER_RELEASE_BLOCK) \
+            else OVER_RELEASE_WARN
+
+    def _approval_threshold(self) -> float:
+        """激活免审金额阈值（参数缺失 → 0 = 全量必审）。"""
+        try:
+            value = ControlParameterResolver(self.ds).resolve(
+                PARAM_APPROVAL_THRESHOLD, {})
+        except Exception as exc:  # noqa: BLE001 - 参数表缺失 → 默认值
+            logger.warning('[sales_contract_guard] 读取 %s 失败: %s',
+                           PARAM_APPROVAL_THRESHOLD, exc)
+            value = None
+        return _to_float(value, 0.0)
+
+    @staticmethod
+    def _contract_amount(data: Dict[str, Any],
+                         old_data: Optional[Dict[str, Any]] = None) -> float:
+        """合同金额（未税优先，回落总额；两者皆空 → 0）。"""
+        for source in (data, old_data or {}):
+            for field in ('net_amount', 'gross_amount'):
+                if not _is_blank(source.get(field)):
+                    return _to_float(source.get(field))
+        return 0.0
