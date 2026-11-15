@@ -1,6 +1,6 @@
 # 销售合同对象模型 Spec（Sales Contract Object Model）
 
-> 版本：v1.1 草案 ｜ 日期：2026-11-15 ｜ 状态：待评审（Wave A 未实施；已落地 core 反冲工具 `reverse_edges_by_target` + 2 例测试）
+> 版本：v1.2 草案 ｜ 日期：2026-11-15 ｜ 状态：待评审（Wave A 已落地：两张 schema + v277 建表迁移；core 反冲工具 `reverse_edges_by_target` + 2 例测试）
 > 上游契约：[spec-sales-order-billing-object-model-2026-11-07.md](./spec-sales-order-billing-object-model-2026-11-07.md)（D20 / #2301 / #2365 / #3427）
 > 平台基线：`document:` 六件套（G13）、`doc_flow_rule`（v215）、`v_doc_flow_consumed_qty`、`type_definitions.scope_bo`（T-D20）、逆向档位 `REVERSAL_PROFILES`
 > 样板：[spec-vendor-invoice-object-model-2026-11-11.md](./spec-vendor-invoice-object-model-2026-11-11.md)（「新对象零新机制」落地范式）
@@ -795,3 +795,4 @@ attach_edge(ds, platform_ds, 'contract_line_release', contract_line_id,
 |---|---|---|
 | v1.0 | 2026-11-15 | 初稿：13 章（含 §13 Fusion / SAP 深度对标） |
 | v1.1 | 2026-11-15 | ① 新增 §14 六面字段结构核对（10 处口径偏差回写）；② 二次确认 release 落订单行（§6.5）；③ 池名 `release` → `sales_contract`；④ doc_flow source 由合同头改为合同行；⑤ OQ-10 采纳方案 A 并落地 `reverse_edges_by_target` + 2 例测试 |
+| v1.2 | 2026-11-15 | 落地 Wave A 骨架：`meta/schemas/sales_contract.yaml`（头 23 字段 / 四状态 / UI 三态 + 行子表分区）、`meta/schemas/sales_contract_line.yaml`（行 19 字段 / 三状态）、`meta/migrations/v277__sales_contract.py`（两表 + 9 索引，DDL 与 `generated_schema.sql` 逐字一致，`sync_schema --generate` 已重生成快照）；头→行关系用平台已注册的 `parent_child`（`one_to_many` 未注册会静默降级为 reference）；派生项 `released_qty / remaining_qty / referenced_status` 未落列 |

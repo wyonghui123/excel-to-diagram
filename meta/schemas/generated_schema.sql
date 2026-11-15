@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-11-15 07:47:26.364600
+-- 生成时间: 2026-11-15 16:17:58.454998
 
 -- 地址: 结构化地址库（支持对象）：国家 / 省 / 市 / 区 / 街道 / 门牌 / 邮编分列 + 格式化全文；只被引用，不承载用途 / 角色
 CREATE TABLE IF NOT EXISTS addresses (
@@ -3137,6 +3137,68 @@ CREATE TABLE IF NOT EXISTS salesperson_territory_assignments (
     FOREIGN KEY (territory_id) REFERENCES territories(id)
 )
 
+-- 销售合同: 销售合同头（承诺单据；行见 sales_contract_line）
+CREATE TABLE IF NOT EXISTS sales_contracts (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    contract_no VARCHAR(30) NOT NULL,
+    contract_title VARCHAR(200),
+    customer_account_id INTEGER NOT NULL,
+    sales_org_id INTEGER NOT NULL,
+    org_id INTEGER NOT NULL,
+    document_type_id INTEGER NOT NULL,
+    contract_date DATETIME NOT NULL,
+    effective_from DATETIME NOT NULL,
+    effective_to DATETIME NOT NULL,
+    currency_id INTEGER NOT NULL,
+    exchange_rate REAL,
+    exchange_rate_type VARCHAR(20),
+    exchange_rate_date DATETIME,
+    payment_term_id INTEGER,
+    net_amount REAL,
+    tax_amount REAL,
+    gross_amount REAL,
+    status VARCHAR(200) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'active', 'closed', 'terminated')),
+    approved_by INTEGER,
+    approved_at DATETIME,
+    terminated_reason VARCHAR(200),
+    remark VARCHAR(500),
+    FOREIGN KEY (customer_account_id) REFERENCES customer_accounts(id)
+)
+
+-- 销售合同行: 销售合同行（承诺量 / 价格 / 有效期的载体）
+CREATE TABLE IF NOT EXISTS sales_contract_lines (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    contract_id INTEGER NOT NULL,
+    line_no VARCHAR(6) NOT NULL,
+    line_type_id INTEGER NOT NULL,
+    item_id INTEGER,
+    description VARCHAR(200),
+    uom_id INTEGER NOT NULL,
+    contract_qty REAL NOT NULL,
+    min_release_qty REAL DEFAULT 0,
+    unit_price REAL,
+    tax_code_id INTEGER,
+    tax_rate_percent REAL,
+    net_amount REAL,
+    tax_amount REAL,
+    gross_amount REAL,
+    line_from DATETIME,
+    line_to DATETIME,
+    status VARCHAR(200) NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'closed', 'cancelled')),
+    remark VARCHAR(500),
+    FOREIGN KEY (contract_id) REFERENCES sales_contracts(id),
+    FOREIGN KEY (line_type_id) REFERENCES type_definitions(id),
+    FOREIGN KEY (item_id) REFERENCES items(id),
+    FOREIGN KEY (uom_id) REFERENCES uoms(id),
+    FOREIGN KEY (tax_code_id) REFERENCES tax_codes(id)
+)
+
 -- 销售订单: 销售订单头（行见 sales_order_line）
 CREATE TABLE IF NOT EXISTS sales_orders (
     created_by VARCHAR(200),
@@ -5416,6 +5478,19 @@ CREATE INDEX IF NOT EXISTS idx_salesperson_territory_assignments_salesperson_id 
 CREATE INDEX IF NOT EXISTS idx_salesperson_territory_assignments_territory_id ON salesperson_territory_assignments(territory_id)
 CREATE UNIQUE INDEX IF NOT EXISTS uq_sta_triple ON salesperson_territory_assignments(salesperson_id, territory_id, effective_from)
 CREATE UNIQUE INDEX IF NOT EXISTS uq_sta_primary ON salesperson_territory_assignments(salesperson_id, effective_from) WHERE is_primary = 1
+
+-- Indexes for 销售合同
+CREATE UNIQUE INDEX IF NOT EXISTS uq_sales_contract_no ON sales_contracts(contract_no)
+CREATE INDEX IF NOT EXISTS idx_sales_contract_customer ON sales_contracts(customer_account_id)
+CREATE INDEX IF NOT EXISTS idx_sales_contract_status ON sales_contracts(status)
+CREATE INDEX IF NOT EXISTS idx_sales_contracts_contract_date ON sales_contracts(contract_date)
+
+-- Indexes for 销售合同行
+CREATE INDEX IF NOT EXISTS idx_sales_contract_lines_uom_id ON sales_contract_lines(uom_id)
+CREATE INDEX IF NOT EXISTS idx_sales_contract_lines_tax_code_id ON sales_contract_lines(tax_code_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_sales_contract_line_no ON sales_contract_lines(contract_id, line_no)
+CREATE INDEX IF NOT EXISTS idx_sales_contract_line_contract ON sales_contract_lines(contract_id)
+CREATE INDEX IF NOT EXISTS idx_sales_contract_line_item ON sales_contract_lines(item_id)
 
 -- Indexes for 销售订单
 CREATE INDEX IF NOT EXISTS idx_sales_orders_customer_account_id ON sales_orders(customer_account_id)
