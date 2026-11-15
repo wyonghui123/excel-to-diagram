@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-11-15 16:17:58.454998
+-- 生成时间: 2026-11-15 16:33:47.462692
 
 -- 地址: 结构化地址库（支持对象）：国家 / 省 / 市 / 区 / 街道 / 门牌 / 邮编分列 + 格式化全文；只被引用，不承载用途 / 角色
 CREATE TABLE IF NOT EXISTS addresses (
@@ -3208,6 +3208,7 @@ CREATE TABLE IF NOT EXISTS sales_orders (
     document_type_id INTEGER NOT NULL,
     order_date DATETIME NOT NULL,
     project_id INTEGER,
+    contract_id INTEGER,
     status VARCHAR(200) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'submitted', 'confirmed', 'closed', 'cancelled')),
     customer_account_id INTEGER NOT NULL,
     bill_to_account_id INTEGER,
@@ -3267,7 +3268,8 @@ CREATE TABLE IF NOT EXISTS sales_orders (
     FOREIGN KEY (currency_id) REFERENCES currencies(id),
     FOREIGN KEY (payment_term_id) REFERENCES payment_terms(id),
     FOREIGN KEY (price_list_id) REFERENCES rate_tables(id),
-    FOREIGN KEY (pricing_procedure_id) REFERENCES calc_procedures(id)
+    FOREIGN KEY (pricing_procedure_id) REFERENCES calc_procedures(id),
+    FOREIGN KEY (contract_id) REFERENCES sales_contracts(id)
 )
 
 -- 销售订单行: 销售订单行（物料 / 服务 / 文本 / 免费 / 退货行）
@@ -3276,6 +3278,7 @@ CREATE TABLE IF NOT EXISTS sales_order_lines (
     updated_by VARCHAR(200),
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     order_id INTEGER NOT NULL,
+    contract_line_id INTEGER,
     project_id INTEGER,
     project_task_id INTEGER DEFAULT 0,
     line_no VARCHAR(6) NOT NULL,
@@ -3332,7 +3335,8 @@ CREATE TABLE IF NOT EXISTS sales_order_lines (
     FOREIGN KEY (plant_location_id) REFERENCES locations(id),
     FOREIGN KEY (parent_line_id) REFERENCES sales_order_lines(id),
     FOREIGN KEY (reference_line_id) REFERENCES sales_order_lines(id),
-    FOREIGN KEY (configuration_id) REFERENCES configurations(id)
+    FOREIGN KEY (configuration_id) REFERENCES configurations(id),
+    FOREIGN KEY (contract_line_id) REFERENCES sales_contract_lines(id)
 )
 
 -- 订单计划行: 销售订单计划行（承诺交期 / 承诺量，一行多批次）
@@ -5505,6 +5509,7 @@ CREATE INDEX IF NOT EXISTS idx_sales_order_status ON sales_orders(status)
 CREATE INDEX IF NOT EXISTS idx_sales_order_document_type ON sales_orders(document_type_id)
 CREATE INDEX IF NOT EXISTS idx_sales_order_territory ON sales_orders(territory_id)
 CREATE INDEX IF NOT EXISTS idx_sales_order_project ON sales_orders(project_id)
+CREATE INDEX IF NOT EXISTS idx_sales_order_contract ON sales_orders(contract_id)
 
 -- Indexes for 销售订单行
 CREATE INDEX IF NOT EXISTS idx_sales_order_lines_uom_id ON sales_order_lines(uom_id)
@@ -5517,6 +5522,7 @@ CREATE INDEX IF NOT EXISTS idx_sales_order_line_reference ON sales_order_lines(r
 CREATE INDEX IF NOT EXISTS idx_sales_order_line_configuration ON sales_order_lines(configuration_id)
 CREATE UNIQUE INDEX IF NOT EXISTS uidx_sales_order_line_component ON sales_order_lines(parent_line_id, component_no)
 CREATE INDEX IF NOT EXISTS idx_sales_order_line_project ON sales_order_lines(project_id)
+CREATE INDEX IF NOT EXISTS idx_sales_order_line_contract ON sales_order_lines(contract_line_id)
 
 -- Indexes for 订单计划行
 CREATE UNIQUE INDEX IF NOT EXISTS uq_schedule_line_kind_no ON sales_order_schedules(line_id, schedule_kind, schedule_no)

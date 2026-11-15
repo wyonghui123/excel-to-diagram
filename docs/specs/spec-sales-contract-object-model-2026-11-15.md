@@ -1,6 +1,6 @@
 # 销售合同对象模型 Spec（Sales Contract Object Model）
 
-> 版本：v1.2 草案 ｜ 日期：2026-11-15 ｜ 状态：待评审（Wave A 已落地：两张 schema + v277 建表迁移；core 反冲工具 `reverse_edges_by_target` + 2 例测试）
+> 版本：v1.3 草案 ｜ 日期：2026-11-15 ｜ 状态：待评审（Wave A 已落地：两张 schema + v277 建表 + v278 外键接线 + v279 释放规则；core 反冲工具 `reverse_edges_by_target` + 2 例测试）
 > 上游契约：[spec-sales-order-billing-object-model-2026-11-07.md](./spec-sales-order-billing-object-model-2026-11-07.md)（D20 / #2301 / #2365 / #3427）
 > 平台基线：`document:` 六件套（G13）、`doc_flow_rule`（v215）、`v_doc_flow_consumed_qty`、`type_definitions.scope_bo`（T-D20）、逆向档位 `REVERSAL_PROFILES`
 > 样板：[spec-vendor-invoice-object-model-2026-11-11.md](./spec-vendor-invoice-object-model-2026-11-11.md)（「新对象零新机制」落地范式）
@@ -690,10 +690,10 @@ relations:
 | `check_hook` | 空 | 引擎自带 Σ 校验（`active normal − active red ≤ contract_qty`），不需要 hook |
 | `map_hook` / `create_hook` | Wave A 均为空 | 不做自动建单（release 由用户手工建订单） |
 | `field_map` | `{}` | 不做字段自动搬运 |
-| `copied_fields` | `[customer_account_id]` | 用于一致性校验取证（源行 → 目标行同名字段直拷） |
+| `copied_fields` | `[]` | 源行 `sales_contract_line` 无 `customer_account_id`（在合同头）；引擎要求声明字段同时存在于源/目标 BO，否则抛 `COPY_FIELD_MISSING` ⇒ 留空，客户一致性由守卫 G-3 在合同头层面校验 |
 | `split_key` / `target_line_bo` | 空 | 无边拆分、无多行目标 |
 | `head_fk_field` | `order_id` | 目标头外键（仅溯源，attach 模式不写目标行） |
-| `display_fields` | `[contract_no, line_no]` | 溯源展示 |
+| `display_fields` | `[line_no]` | 溯源展示取源行自有字段（`contract_no` 属合同头，不在源行） |
 
 **已核实的两条引擎行为**（`C`，见 [doc_flow_derive_engine.py](file:///d:/filework/w12w14-worktree/meta/core/doc_flow_derive_engine.py#L312-L320)）：
 
@@ -796,3 +796,4 @@ attach_edge(ds, platform_ds, 'contract_line_release', contract_line_id,
 | v1.0 | 2026-11-15 | 初稿：13 章（含 §13 Fusion / SAP 深度对标） |
 | v1.1 | 2026-11-15 | ① 新增 §14 六面字段结构核对（10 处口径偏差回写）；② 二次确认 release 落订单行（§6.5）；③ 池名 `release` → `sales_contract`；④ doc_flow source 由合同头改为合同行；⑤ OQ-10 采纳方案 A 并落地 `reverse_edges_by_target` + 2 例测试 |
 | v1.2 | 2026-11-15 | 落地 Wave A 骨架：`meta/schemas/sales_contract.yaml`（头 23 字段 / 四状态 / UI 三态 + 行子表分区）、`meta/schemas/sales_contract_line.yaml`（行 19 字段 / 三状态）、`meta/migrations/v277__sales_contract.py`（两表 + 9 索引，DDL 与 `generated_schema.sql` 逐字一致，`sync_schema --generate` 已重生成快照）；头→行关系用平台已注册的 `parent_child`（`one_to_many` 未注册会静默降级为 reference）；派生项 `released_qty / remaining_qty / referenced_status` 未落列 |
+| v1.3 | 2026-11-15 | 落地 Wave A 接线：`v278__sales_contract_links.py`（`sales_orders.contract_id` / `sales_order_lines.contract_line_id` 两个 nullable 列 + 2 索引；schema yaml 补字段/关系/表单/索引后重生成快照）、`POOL_SALES_CONTRACT` 常量、`v279__sales_contract_doc_flow_rule.py`（`contract_line_release` 规则种子：`contract_qty → qty`，pool=sales_contract，head_fk_field=order_id）；§14.7 `copied_fields` 改为 `[]`、`display_fields` 改为 `[line_no]`（源行无合同头字段，引擎要求 copied 字段两端存在） |

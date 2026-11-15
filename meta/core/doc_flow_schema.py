@@ -41,9 +41,12 @@ DOC_FLOW_EDGE_TABLE = "doc_flow_edges"
 DOC_FLOW_CONSUMED_VIEW = "v_doc_flow_consumed_qty"
 
 # 池名 = 单据流历史记录的「类别判别符」（采购发票 Spec D-VI-10）：
-# billing（计费池）/ ap_match（应付匹配池）。唯一事实源，禁止在服务/迁移里写字面量。
+# billing（计费池）/ ap_match（应付匹配池）。
+# sales_contract（销售合同释放池，销售合同 Spec §6.2）。
+# 唯一事实源，禁止在服务/迁移里写字面量。
 POOL_BILLING = "billing"
 POOL_AP_MATCH = "ap_match"
+POOL_SALES_CONTRACT = "sales_contract"
 
 
 def _build_edge_meta() -> MetaObject:

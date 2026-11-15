@@ -254,6 +254,52 @@ fields:
       multiple: false
       clearable: true
 
+  # [销售合同 2026-11-15] 合同挂载（可空）：为空时订单行为与改造前完全一致；
+  # 只有 active 合同可被引用（守卫 G-6）。
+  - id: contract_id
+    name: 销售合同
+    type: integer
+    db_column: contract_id
+    nullable: true
+    description: 所属销售合同（可空；空 = 无合同订单）
+    semantics:
+      meaning: 所属销售合同
+      display:
+        type: association
+        target_type: sales_contract
+        display_field: contract_no
+        placeholder: "无合同"
+    value_help:
+      source:
+        type: bo
+        target_bo: sales_contract
+        value_field: id
+        display_field: contract_no
+        code_field: contract_no
+        apply_target_permissions: true
+        value_filter:
+          status: active
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{contract_no}"
+        columns:
+          - field: contract_no
+            label: 合同编号
+            width: 180
+          - field: contract_title
+            label: 合同名称
+            width: 220
+    ui:
+      widget: select
+      relation: sales_contract
+      multiple: false
+      clearable: true
+
   - id: status
     name: 状态
     type: string
@@ -1558,6 +1604,9 @@ indexes:
   # P1：项目 360 聚合
   - fields: [project_id]
     name: idx_sales_order_project
+  # 合同 → 订单反查（合同 360 / 释放量聚合）
+  - fields: [contract_id]
+    name: idx_sales_order_contract
 
 relations:
   - id: sales_order_to_type_definition
@@ -1680,6 +1729,14 @@ relations:
     target_field: id
     cardinality: N:1
     description: 命中定价过程引用（可空，取价快照）
+  - id: sales_order_to_sales_contract
+    name: 销售合同
+    type: reference
+    target: sales_contract
+    source_field: contract_id
+    target_field: id
+    cardinality: N:1
+    description: 所属销售合同引用（可空）
 
 ui_view_config:
   # 菜单由波次 0 迁移手工声明
@@ -1762,6 +1819,7 @@ ui_view_config:
         columns:
           - fields: [order_no, document_type_id]
           - fields: [order_date, status]
+          - fields: [contract_id]
       - title: 客户与组织
         columns:
           - fields: [customer_account_id, ship_to_party_id]
