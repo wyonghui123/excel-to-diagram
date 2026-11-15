@@ -17,7 +17,8 @@ import pytest
 
 pytestmark = pytest.mark.unit
 
-from meta.core.doc_flow_attach import reverse_edges_by_source
+from meta.core.doc_flow_attach import (reverse_edges_by_source,
+                                       reverse_edges_by_target)
 from meta.migrations import v215__doc_flow_stage2_rules as v215
 from meta.services.receipt_service import ReceiptError, ReceiptService
 from meta.tests.receipt_test_doubles import MemDS, seeded_db
@@ -143,3 +144,40 @@ def test_reverse_edges_by_source_is_idempotent_and_resets_view():
     assert reverse_edges_by_source(
         _DS(conn), RULE_ID, 'receipt_line', 7, ref_id='RED-1') == 0
     assert len(_edge_rows(conn)) == 4
+
+
+def test_reverse_edges_by_target_is_idempotent_and_resets_view():
+    """反冲方向对称：按下游行归还上游额度（订单行改量 / 删行的基础能力）。"""
+    conn = seeded_db()
+    _flow_tables(conn)
+    # 两条边来自不同源行（11 / 12），但都消耗同一个下游行（900）
+    _insert_edge(conn, 'edge-t1', 11, 900, 10.0)
+    _insert_edge(conn, 'edge-t2', 12, 900, 20.0)
+    assert _consumed(conn, 11) == pytest.approx(10.0)
+    assert _consumed(conn, 12) == pytest.approx(20.0)
+
+    count = reverse_edges_by_target(
+        _DS(conn), RULE_ID, 'inventory_transaction', 900, ref_id='SO-EDIT-1',
+        derived_by='sales_order_service')
+
+    assert count == 2
+    assert _consumed(conn, 11) == 0.0
+    assert _consumed(conn, 12) == 0.0
+    assert len(_edge_rows(conn)) == 4
+    assert all(row['status'] == 'active' for row in _edge_rows(conn))
+    assert len([row for row in _edge_rows(conn)
+                if row['edge_kind'] == 'reversal']) == 2
+
+    # 同一 ref 重放 → 0 新增、0 变更（幂等）
+    assert reverse_edges_by_target(
+        _DS(conn), RULE_ID, 'inventory_transaction', 900,
+        ref_id='SO-EDIT-1') == 0
+    assert len(_edge_rows(conn)) == 4
+
+
+def test_reverse_edges_by_target_degrades_without_edge_table():
+    """边表缺失时与 attach 同口径：只告警，返回 0，不抛错。"""
+    conn = seeded_db()
+
+    assert reverse_edges_by_target(
+        _DS(conn), RULE_ID, 'inventory_transaction', 900, ref_id='SO-EDIT-1') == 0

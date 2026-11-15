@@ -74,38 +74,10 @@ def attach_edge(app_ds, platform_ds, rule_id: str, source_id: Any,
         return False
 
 
-def reverse_edges_by_source(app_ds, rule_id: str, source_bo: str,
-                            source_id: Any, *, ref_id: Any,
-                            derived_by: str = '') -> int:
-    """整体冲销某源行在指定规则下的 active 正向边（追加补偿事实）。
-
-    对每条 active 正向边追加一条 ``edge_kind='reversal'`` 的补偿边，
-    并把其名下 active 红字子边一并补偿（红字边补偿为正向号，聚合还原）。
-    **不改任何边的 status**，原边与红字历史全部保留、可查询。
-    与 ``attach_edge`` 同口径：边表缺失 / 单边补偿失败仅告警，不阻断业务红冲。
-
-    Returns:
-        成功补偿的原边条数；未启用或全部失败时返回 0。
-    """
-    if source_id in (None, '') or ref_id in (None, ''):
-        return 0
-    try:
-        from meta.core.doc_flow_reversal import compensate_edge
-    except Exception as exc:  # pragma: no cover - 核心模块缺失时保持业务可用
-        logger.warning('[doc_flow_attach] 冲销引擎不可用，跳过 %s: %s',
-                       rule_id, exc)
-        return 0
-
-    try:
-        rows = app_ds.query(
-            'SELECT id, quantity FROM doc_flow_edges WHERE rule_id = ? '
-            'AND source_bo = ? AND source_id = ? AND status = ? '
-            'AND quantity_sign = ?',
-            [rule_id, source_bo, str(source_id), 'active', 'normal'])
-    except Exception as exc:  # noqa: BLE001 - 边表缺失时不影响红冲
-        logger.warning('[doc_flow_attach] 边表不可读，跳过冲销 %s: %s',
-                       rule_id, exc)
-        return 0
+def _compensate_active_edges(app_ds, rows, ref_id: Any,
+                             derived_by: str) -> int:
+    """对给定 active 正向边逐条追加补偿（含其名下历史红字子边）。"""
+    from meta.core.doc_flow_reversal import compensate_edge
 
     compensated_count = 0
     for row in rows:
@@ -128,3 +100,78 @@ def reverse_edges_by_source(app_ds, rule_id: str, source_bo: str,
             logger.warning('[doc_flow_attach] 补偿失败 edge=%s: %s',
                            edge_id, exc)
     return compensated_count
+
+
+def reverse_edges_by_source(app_ds, rule_id: str, source_bo: str,
+                            source_id: Any, *, ref_id: Any,
+                            derived_by: str = '') -> int:
+    """整体冲销某源行在指定规则下的 active 正向边（追加补偿事实）。
+
+    对每条 active 正向边追加一条 ``edge_kind='reversal'`` 的补偿边，
+    并把其名下 active 红字子边一并补偿（红字边补偿为正向号，聚合还原）。
+    **不改任何边的 status**，原边与红字历史全部保留、可查询。
+    与 ``attach_edge`` 同口径：边表缺失 / 单边补偿失败仅告警，不阻断业务红冲。
+
+    Returns:
+        成功补偿的原边条数；未启用或全部失败时返回 0。
+    """
+    if source_id in (None, '') or ref_id in (None, ''):
+        return 0
+    try:
+        from meta.core.doc_flow_reversal import compensate_edge  # noqa: F401
+    except Exception as exc:  # pragma: no cover - 核心模块缺失时保持业务可用
+        logger.warning('[doc_flow_attach] 冲销引擎不可用，跳过 %s: %s',
+                       rule_id, exc)
+        return 0
+
+    try:
+        rows = app_ds.query(
+            'SELECT id, quantity FROM doc_flow_edges WHERE rule_id = ? '
+            'AND source_bo = ? AND source_id = ? AND status = ? '
+            'AND quantity_sign = ?',
+            [rule_id, source_bo, str(source_id), 'active', 'normal'])
+    except Exception as exc:  # noqa: BLE001 - 边表缺失时不影响红冲
+        logger.warning('[doc_flow_attach] 边表不可读，跳过冲销 %s: %s',
+                       rule_id, exc)
+        return 0
+
+    return _compensate_active_edges(app_ds, rows, ref_id, derived_by)
+
+
+def reverse_edges_by_target(app_ds, rule_id: str, target_bo: str,
+                            target_id: Any, *, ref_id: Any,
+                            derived_by: str = '') -> int:
+    """整体冲销某下游行在指定规则下的 active 正向边（追加补偿事实）。
+
+    与 ``reverse_edges_by_source`` 对称：源侧用于「上游单据作废」，
+    本函数用于「下游行改量 / 删除 / 下游单据取消」——即上游额度已被
+    下游消耗，需把该下游行占用的额度归还。
+
+    幂等提示：补偿边幂等键为 ``rev:<原边id>:<ref_id>``。同一目标行若需
+    **多次**反冲（如连续改量），调用方必须让 ``ref_id`` 逐次不同
+    （建议拼版本号或时间戳），否则第二次起会被判为重放而不生效。
+
+    Returns:
+        成功补偿的原边条数；未启用或全部失败时返回 0。
+    """
+    if target_id in (None, '') or ref_id in (None, ''):
+        return 0
+    try:
+        from meta.core.doc_flow_reversal import compensate_edge  # noqa: F401
+    except Exception as exc:  # pragma: no cover - 核心模块缺失时保持业务可用
+        logger.warning('[doc_flow_attach] 冲销引擎不可用，跳过 %s: %s',
+                       rule_id, exc)
+        return 0
+
+    try:
+        rows = app_ds.query(
+            'SELECT id, quantity FROM doc_flow_edges WHERE rule_id = ? '
+            'AND target_bo = ? AND target_id = ? AND status = ? '
+            'AND quantity_sign = ?',
+            [rule_id, target_bo, str(target_id), 'active', 'normal'])
+    except Exception as exc:  # noqa: BLE001 - 边表缺失时不影响冲销
+        logger.warning('[doc_flow_attach] 边表不可读，跳过冲销 %s: %s',
+                       rule_id, exc)
+        return 0
+
+    return _compensate_active_edges(app_ds, rows, ref_id, derived_by)
