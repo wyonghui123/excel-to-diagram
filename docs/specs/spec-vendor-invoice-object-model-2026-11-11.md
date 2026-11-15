@@ -1,6 +1,6 @@
 # 采购发票对象模型 Spec（Vendor Invoice Object Model）
 
-> 版本：v1.15 草案（2026-11-15 W12 + W14 已实施：R-VI-54~57 采购发票侧守卫（PO 四路消耗守卫 / 发票号必填 / 过账窗口 / 供应商启用）+ R-VI-60 盘点定向更正（走反向调整单，盘点保持 posted 不可逆）+ R-VI-62 死规则清理 v276；新增 v275 参数播种；R-VI-55 对红字 / 调整派生单豁免；v1.14 追加 §25.13.7「W15 第 3 项 dry-run 与闸 2 实施证据」：三态断言 + 引用闭包落地，`inventory_count` / `transfer_shipment` 显式豁免登记；v1.13 于 2026-11-15 追加 §25.13「元数据驱动的单一事实源强化机制」：五类泄漏点 + 三道闸 + 缺口覆盖矩阵；v1.12 于 2026-11-15 追加 §25.12 跨 BO 二次审计与 Fusion 对标：4 条口径修正 + 5 条跨 BO 缺口、新增 R-VI-60 ~ R-VI-62；v1.11 于 2026-11-15 方案 C 已实施：服务采购复用收货单双语义验收，服务行跳过库存过账 + `service_acceptance_required` 派生 2-way/3-way；v1.10 于 2026-11-14 W11-2 已实施：R-VI-51 / R-VI-52 / R-VI-53 + v273 `v_vendor_return_open_amount`；v1.9 追加 §25.11 规则模型落位与 SSOT 收敛；2026-11-14 追加 §25 端到端 / 逆向 / 异常一致性补强：R-VI-48 ~ R-VI-59，并修订 R-VI-36；v1.7 于 2026-11-14 W10-1 已实施：R-VI-38 ~ R-VI-47 + 枚举收敛；v1.6 于 2026-11-14 追加 §24 三单匹配补强；v1.5 于 2026-11-14 落实施 §23.9 方案 A；v1.4 于 2026-11-13 追加 22.6.2 费用变更与单一事实源约束 / R-1~R-4 / 变更矩阵 A~D；v1.3 同日追加 22.6.1 费用分摊方案 / D-CH-01~12；v1.2 于 2026-11-12 §22 细化，金额计算改为复用统一内核 `SalesOrderAmountService`，D-VI-27）｜ 日期：2026-11-11 ｜ 状态：待评审（§23 已实施，2026-11-14；§24 W10-1 已实施，2026-11-14；§25 W11-1 已实施，2026-11-14；§25 W11-2 已实施，2026-11-14；§25.11 SSOT 收敛已实施，2026-11-14；§10.1 方案 C 已实施，2026-11-15；§25.12 跨 BO 二次审计已补充，2026-11-15；§25.13 SSOT 强化机制已补充，2026-11-15；§25.13.7 W15 闸 2-1 / 2-2 已实施，2026-11-15；W12 R-VI-54~57 已实施，2026-11-15；W14 R-VI-60 / R-VI-62 已实施，2026-11-15；其余待评审）
+> 版本：v1.16 草案（2026-11-15 R-VI-61 已实施：闸 2-2 升级为**双向**闭包——`REVERSAL_PROFILES` → 对象逆向能力（单向保留）+ 对象 `reversal: true` → 必须有档位，或登记 `ORCHESTRATOR_ONLY_REVERSAL` 白名单（`inventory_adjustment` / `transfer_order`），白名单过期即拦；v1.15 草案（2026-11-15 W12 + W14 已实施：R-VI-54~57 采购发票侧守卫（PO 四路消耗守卫 / 发票号必填 / 过账窗口 / 供应商启用）+ R-VI-60 盘点定向更正（走反向调整单，盘点保持 posted 不可逆）+ R-VI-62 死规则清理 v276；新增 v275 参数播种；R-VI-55 对红字 / 调整派生单豁免；v1.14 追加 §25.13.7「W15 第 3 项 dry-run 与闸 2 实施证据」：三态断言 + 引用闭包落地，`inventory_count` / `transfer_shipment` 显式豁免登记；v1.13 于 2026-11-15 追加 §25.13「元数据驱动的单一事实源强化机制」：五类泄漏点 + 三道闸 + 缺口覆盖矩阵；v1.12 于 2026-11-15 追加 §25.12 跨 BO 二次审计与 Fusion 对标：4 条口径修正 + 5 条跨 BO 缺口、新增 R-VI-60 ~ R-VI-62；v1.11 于 2026-11-15 方案 C 已实施：服务采购复用收货单双语义验收，服务行跳过库存过账 + `service_acceptance_required` 派生 2-way/3-way；v1.10 于 2026-11-14 W11-2 已实施：R-VI-51 / R-VI-52 / R-VI-53 + v273 `v_vendor_return_open_amount`；v1.9 追加 §25.11 规则模型落位与 SSOT 收敛；2026-11-14 追加 §25 端到端 / 逆向 / 异常一致性补强：R-VI-48 ~ R-VI-59，并修订 R-VI-36；v1.7 于 2026-11-14 W10-1 已实施：R-VI-38 ~ R-VI-47 + 枚举收敛；v1.6 于 2026-11-14 追加 §24 三单匹配补强；v1.5 于 2026-11-14 落实施 §23.9 方案 A；v1.4 于 2026-11-13 追加 22.6.2 费用变更与单一事实源约束 / R-1~R-4 / 变更矩阵 A~D；v1.3 同日追加 22.6.1 费用分摊方案 / D-CH-01~12；v1.2 于 2026-11-12 §22 细化，金额计算改为复用统一内核 `SalesOrderAmountService`，D-VI-27）｜ 日期：2026-11-11 ｜ 状态：待评审（§23 已实施，2026-11-14；§24 W10-1 已实施，2026-11-14；§25 W11-1 已实施，2026-11-14；§25 W11-2 已实施，2026-11-14；§25.11 SSOT 收敛已实施，2026-11-14；§10.1 方案 C 已实施，2026-11-15；§25.12 跨 BO 二次审计已补充，2026-11-15；§25.13 SSOT 强化机制已补充，2026-11-15；§25.13.7 W15 闸 2-1 / 2-2 已实施，2026-11-15；W12 R-VI-54~57 已实施，2026-11-15；W14 R-VI-60 / R-VI-62 已实施，2026-11-15；R-VI-61 双向闭包已实施，2026-11-15；其余待评审）
 > 上游契约：[spec-receipt-object-model-2026-11-01.md](./spec-receipt-object-model-2026-11-01.md) §10 / §11
 > 样板：[sales-invoice-pricing-spec-2026-11-10.md](./sales-invoice-pricing-spec-2026-11-10.md)（FR/NFR/IF/TR 编号体系）
 > 平台基线：`document_category / document_role / direction`（v243）、`doc_flow_rule`（v215）、`control_parameter_def`（容差）
@@ -2179,7 +2179,7 @@ if abs(total - target) > tol: → REASON_FREIGHT
 | **W11-2（P1）** ✅ 已实施（2026-11-14） | R-VI-51（退货贷项余量 + `v_vendor_return_open_amount`）+ R-VI-52（贷项逆向）+ R-VI-53（汇率） | v273 | 类型白名单放宽，已补「贷项红冲 → 借项」用例 |
 | **W12（P2）** ✅ 已实施（2026-11-15） | R-VI-54（PO 守卫：关闭 / 降量 / 删行 / 改计划量四路 + 服务行按 schedule 消耗判定）+ R-VI-55（发票号必填）+ R-VI-56（期间）+ R-VI-57（供应商状态） | v272 + v275（参数播种） | PO 守卫可能影响既有 PO 关闭测试；参数默认值须保守 |
 | **W13（P3）** | R-VI-58（cancellation 收敛）+ R-VI-59（`rematch`） | v272 / 无 | 低风险；`rematch` 需前端按钮与权限码 |
-| **W14（P0，建议前置）** ✅ 已实施（2026-11-15，R-VI-60 / R-VI-62；R-VI-61 仍待评审） | R-VI-60（盘点更正走反向调整单 + 差异回写链）+ R-VI-61 / R-VI-62（逆向声明与规则一致性清理） | 无新增表；R-VI-60 复用 `inventory_adjustment` 既有 reversal 声明；R-VI-62 新增 v276（死规则清理） | 触及盘点域；须回归 `test_inventory_count*` / `test_inventory_adjustment*`；清理项需迁移 rollback |
+| **W14（P0，建议前置）** ✅ 已实施（2026-11-15，R-VI-60 / R-VI-61 / R-VI-62） | R-VI-60（盘点更正走反向调整单 + 差异回写链）+ R-VI-61 / R-VI-62（逆向声明与规则一致性清理） | 无新增表；R-VI-60 复用 `inventory_adjustment` 既有 reversal 声明；R-VI-62 新增 v276（死规则清理）；R-VI-61 升级 `lint_metamodel --doc-flow` 双向闭包 | 触及盘点域；须回归 `test_inventory_count*` / `test_inventory_adjustment*`；清理项需迁移 rollback |
 | **W15（P1，机制）** | §25.13 三道闸：seed 生成收敛（闸 1）+ 迁移 verify 四项断言（闸 2）+ `doc_effect.reversal` tri-state | 无业务迁移；新增校验脚本 / 生成器改造 | 会拦停存量配置；须先 dry-run 出「未声明能力」清单再批量补声明，否则开发体验倒退 |
 
 > 顺序理由：W11-1 修的是「账不实」（红冲后负债虚增、收货红冲留悬挂边），必须先于任何付款域工作；W11-2 修「退货与错单的处理路径」；W12 / W13 是防护性校验与可用性补强。**W14 与 W11 同属「账不实」类（盘点差异无法定向更正、逆向能力声明与实际实现不一致）**，建议与 W12 并行前置，不受发票域波次阻塞。**W15 是「防复发」的机制波次**：它不修任何单条业务缺口，而是让同类缺口在未来无法静默存在（§25.13）。
@@ -2237,7 +2237,7 @@ if abs(total - target) > tol: → REASON_FREIGHT
 | 22 ✅ | 服务计划行收货单过账 | 不写库存：`_transactions == []`、`_balance is None`（`test_inventory_receipt_bridge.py`） |
 | 23 | 盘点 posted 后发起更正 | 生成**反向调整单**并回写盘点行，盘点单保持 posted（R-VI-60） |
 | 24 | 盘点差异调整单再红冲 | 余额回到盘点前，原盘点单与调整单均可追溯（R-VI-60） |
-| 25 ✅ | 启动 / 迁移期一致性断言 | `REVERSAL_PROFILES` 键集合 ⊆ 已声明逆向能力的 BO（单向闭包，含 `delegated_to` 豁免），无孤儿（R-VI-61；`test_doc_flow_reversal_metamodel.py`） |
+| 25 ✅ | 启动 / 迁移期一致性断言 | `REVERSAL_PROFILES` 键集合 ⊆ 已声明逆向能力的 BO（含 `delegated_to` 豁免），**且** 声明 `reversal: true` 的对象必须 ∈ 档位表或 `ORCHESTRATOR_ONLY_REVERSAL` 白名单（双向闭包，白名单过期即拦）（R-VI-61；`test_doc_flow_reversal_metamodel.py` 4 例） |
 | 26 | `doc_flow_rule` 死规则扫描 | 每条规则均有 attach 调用点或显式白名单豁免（R-VI-62） |
 | 27 ✅ | posted 可达对象的逆向能力三态 | 未声明即拦；`false` 缺 `reversal_waiver.reason` 即拦；`false`+waiver / 行对象放行（§25.13.7，`test_doc_flow_reversal_metamodel.py` 3 例） |
 
@@ -2272,7 +2272,7 @@ if abs(total - target) > tol: → REASON_FREIGHT
 | R-VI-58 取消单不可建 | L2 | `type_definitions` 停用 + 入口配置，不在代码里 `if category == cancellation` |
 | R-VI-59 重复匹配幂等 | L3 + 平台约束 | `uq_doc_flow_idem` 兜底，已实施 |
 | R-VI-60 盘点更正回写 | L3（算法）+ L2（复用 `inventory_adjustment` 的 reversal 声明） | **已实施（2026-11-15，W14）**；**不给 `inventory_count` 加 reversal**（保持 posted 不可逆，YAML `reversal_waiver.delegated_to: inventory_adjustment`）；新增 `InventoryCountService.correct(count_id, reason)` → 反向调整单（`InventoryAdjustmentService.reverse(reason=...)`），差异镜像行沿用 `source_count_line_id`；BO Action `inventory_count.correct`（权限 `inventory_count:correct`）；错误码含 `INV_COUNT_REASON_REQUIRED` / `INV_COUNT_STATE_INVALID` / `INV_COUNT_NO_ADJUSTMENT` / `INV_COUNT_ALREADY_CORRECTED` |
-| R-VI-61 逆向声明一致性 | L2（配置对齐） | `REVERSAL_PROFILES` 键集合与 BO YAML `doc_effect.reversal` 双向校验；孤儿键要么删除，要么补声明 + 生产调用，禁止「配置先行」 |
+| R-VI-61 逆向声明一致性 | L2（配置对齐） | **已实施（2026-11-15，W14）**；`lint_metamodel --doc-flow` 闸 2-2 双向闭包：①档位 → 对象须声明逆向能力（含 `delegated_to` 豁免）；②对象 `reversal: true` → 必须有档位或登记 `ORCHESTRATOR_ONLY_REVERSAL`（`inventory_adjustment` / `transfer_order`，均仅走编排器声明驱动）；③白名单条目过期（对象已非 `reversal: true`）即拦；禁止「配置先行」与静默缺档位 |
 | R-VI-62 死规则治理 | L2（迁移清理） | **已实施（2026-11-15，W14）**；v276 删除 `vendor_invoice_line_to_credit_memo_line`，迁移前 `doc_flow_edges` 仍引用则 `RuntimeError`；verify 断言 2 条在用规则 active；rollback 按 v254 原定义重建；v254 / `_vendor_invoice_helpers.RULES` 同步移除死规则 |
 
 #### 25.11.2 SSOT 硬约束（已收敛）
@@ -2363,7 +2363,7 @@ if abs(total - target) > tol: → REASON_FREIGHT
 | # | 缺口 | 影响 | 落点 | 优先 |
 |---|---|---|---|---|
 | REV-04 | 盘点过账后不可逆、差异不回写（`inventory_count_service` cancel 硬拦 + 无 `doc_effect.reversal`） | 盘错只能整单重盘，账实差异无法定向更正；调整单虽可红冲，却与盘点单断链 | **R-VI-60**：更正 = 反向调整单 + 回写盘点行；`inventory_count` 保持不可逆（TBD-VI-X2） | P0 |
-| REV-05 | `REVERSAL_PROFILES` 含 `transfer_shipment`，但 YAML 未声明 `doc_effect.reversal`、无生产调用 | 配置与能力不一致，前端 / API 可能误判「支持红冲」 | **R-VI-61**：双向一致性校验（启动或迁移期断言） | P1（配置卫生） |
+| REV-05 | `REVERSAL_PROFILES` 含 `transfer_shipment`，但 YAML 未声明 `doc_effect.reversal`、无生产调用 | 配置与能力不一致，前端 / API 可能误判「支持红冲」 | **R-VI-61**：双向一致性校验（已实施，2026-11-15：`transfer_shipment` 采 `reversal: false` + waiver 显式委派，档位保留但受闭包约束） | P1（配置卫生） |
 | EXC-07 | v254 死规则 `vendor_invoice_line_to_credit_memo_line` 与「改对原边写 `red_ink_edge`」口径冲突 | 规则表与实现两套口径，后续维护易误接 | **R-VI-62**：迁移 verify 加死规则扫描 + rollback | P2（清理） |
 | — | 服务请求 → 工单 → 收货 | 无规则 / 无边；Fusion 亦非 doc_flow 边 | **TBD-VI-X1**：若做则子表 + 外键，**不补边规则** | 待决 |
 | — | 收付款 BO | 应付核销 / 付款批 / 账龄无事实层 | 付款波次（§23.9）；本域不预埋字段（D-VI-17） | 跨波次 |
@@ -2494,10 +2494,10 @@ if abs(total - target) > tol: → REASON_FREIGHT
 | # | 断言 | 判据 | 落点 |
 |---|---|---|---|
 | 闸 2-1 | 能力三态完整性 | posted 可达 ⇒ 必须 `reversal: true` / `reversal: false` + `reversal_waiver.reason` / waiver（reason 必填）；`line_object` 行对象豁免 | `lint_metamodel.lint_doc_flow` |
-| 闸 2-2 | 引用闭包（单向） | `REVERSAL_PROFILES` 的 key ⇒ 必须是存在的 schema **且** 已声明逆向能力，或 waiver 显式 `delegated_to` 一个已声明能力的对象 | 同上 |
+| 闸 2-2 | 引用闭包（双向） | ①`REVERSAL_PROFILES` 的 key ⇒ 必须是存在的 schema **且** 已声明逆向能力，或 waiver 显式 `delegated_to` 一个已声明能力的对象；②对象 `reversal: true` ⇒ 必须有档位，或登记 `ORCHESTRATOR_ONLY_REVERSAL` 白名单（不得过期） | 同上 |
 | 闸 2-3 | 声明状态可达性 | `reversal.from_states` ⊆ 对象状态枚举（拦「声明了不可达状态」） | `_lint_reversal_block` |
 
-**单向断言的理由（重要）**：`transfer_order` / `inventory_adjustment` 声明了 `reversal` 但无 profile 键，二者只走 `ReversalOrchestrator`——若反向断言「声明必须有 profile」，会制造 2 条假违规。故闭包只从 profile 指向声明，不反向。
+**双向断言的理由（重要）**：`transfer_order` / `inventory_adjustment` 声明了 `reversal` 但无 profile 键，二者只走 `ReversalOrchestrator` 声明驱动路径。反向断言以 `ORCHESTRATOR_ONLY_REVERSAL` 白名单显式登记这两条（带理由），既不制造假违规，又能拦住新增对象「声明 `reversal: true` 却静默缺档位」；白名单条目过期（对象已不再 `reversal: true`）同样拦截，避免豁免长期滞留。
 
 **25.13.7.3 豁免登记（唯一合法形式）**
 
@@ -2511,7 +2511,7 @@ if abs(total - target) > tol: → REASON_FREIGHT
 **25.13.7.4 证据（C）**
 
 - `python meta/tools/lint_metamodel.py --doc-flow` → `14 document schema(s) scanned, 6 reversal declaration(s), 0 violation(s)`；`--all` 全绿。
-- `meta/tests/test_doc_flow_reversal_metamodel.py` 24 passed（新增 3 例：未声明即拦 / `false` 缺 reason 即拦 / `false`+waiver 放行）。
+- `meta/tests/test_doc_flow_reversal_metamodel.py` 24 passed（新增 3 例：未声明即拦 / `false` 缺 reason 即拦 / `false`+waiver 放行）；R-VI-61 双向闭包追加 4 例 → 28 passed（真实 schema 双向对齐 / 缺档位即拦 / 白名单豁免 / 白名单过期即拦，2026-11-15）。
 
 **25.13.7.5 口径澄清**
 

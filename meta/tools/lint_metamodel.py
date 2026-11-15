@@ -35,6 +35,9 @@
     create_document.primitive（∈ DOC_CREATORS）
   - `REVERSAL_PROFILES` 每档 mode ∈ VALID_MODES、commitment ∈
     VALID_COMMITMENTS、edges[] 必须有 rule_id / source_bo
+  - 闸 2-2 双向闭包：档位 → 对象须声明逆向能力（含显式委派）；
+    对象声明 `reversal: true` → 必须有档位，或登记在
+    `ORCHESTRATOR_ONLY_REVERSAL` 白名单（仅编排器声明驱动），白名单不得过期
   - R20：`reversal_orchestrator.py` 不含按单据类型字面量的分支
   - R21：`meta/` 生产代码不得 UPDATE 原单数量列（白名单仅补偿原语）
 
@@ -111,6 +114,12 @@ R21_SCAN_ROOT = ROOT / "meta"
 R21_ALLOWLIST = {
     ("meta/core/reversal_primitives.py", "transfer_order_lines"):
         "补偿原语：调拨行发货事实归零供履约投影重算（不改 cancelled 行）",
+}
+#: 闸 2-2 反向闭包白名单：声明 reversal: true 但只走 ReversalOrchestrator
+#: 声明驱动路径（不经档位分派）的对象，须在此显式登记理由。
+ORCHESTRATOR_ONLY_REVERSAL = {
+    "inventory_adjustment": "红冲由 ReversalOrchestrator 按 doc_effect 声明编排镜像单",
+    "transfer_order": "调拨单红冲按 doc_effect 声明编排，档位表仅登记 transfer_shipment",
 }
 #: R21：SET 子句中的数量列特征
 R21_QUANTITY_RE = re.compile(r"\b(?:quantity|qty[A-Za-z0-9_]*|[A-Za-z0-9_]+_qty)\b",
@@ -596,6 +605,7 @@ def lint_doc_flow():
     schema_ids = set()
     line_object_ids = set()    # 被父对象声明为 line_object 的行对象 id
     schema_reversal = {}       # schema id -> true / false / waived / absent
+    schema_labels = {}         # schema id -> 文件名
     schema_waiver = {}         # schema id -> reversal_waiver 映射
     posted_objects = []        # (label, schema_id) 状态枚举含 posted 的对象
 
@@ -611,6 +621,7 @@ def lint_doc_flow():
         label = path.name
         schema_id = str(raw.get("id"))
         schema_ids.add(schema_id)
+        schema_labels[schema_id] = label
 
         field_names = set()
         for item in raw.get("fields") or ():
@@ -742,6 +753,30 @@ def lint_doc_flow():
             field, "document_type",
             "档位指向的对象未声明逆向能力（当前 %s），"
             "须删除档位或在其 YAML 声明 reversal / reversal_waiver" % capability))
+
+    # 3.3) 闸 2-2 反向闭包：声明 reversal: true 的对象必须有档位或显式白名单
+    #      双向断言（schema -> profile）；仅走编排器声明路径的对象须在
+    #      ORCHESTRATOR_ONLY_REVERSAL 登记理由，禁止静默缺档位
+    for schema_id in sorted(schema_reversal):
+        if schema_reversal[schema_id] != "true":
+            continue
+        if schema_id in profiles or schema_id in ORCHESTRATOR_ONLY_REVERSAL:
+            continue
+        violations.append((
+            schema_labels.get(schema_id, schema_id), "doc_effect.reversal",
+            "声明 reversal: true 但档位表无对应 key（双向不一致）："
+            "须登记 REVERSAL_PROFILES，或在 ORCHESTRATOR_ONLY_REVERSAL 说明"
+            "仅由编排器声明驱动"))
+
+    # 3.3.1) 白名单不得过期：登记对象必须真实存在且声明 reversal: true
+    for schema_id in sorted(ORCHESTRATOR_ONLY_REVERSAL):
+        if schema_reversal.get(schema_id) == "true":
+            continue
+        violations.append((
+            schema_labels.get(schema_id, schema_id),
+            "ORCHESTRATOR_ONLY_REVERSAL[%s]" % schema_id,
+            "白名单条目过期：对象未声明 reversal: true（当前 %s）"
+            % schema_reversal.get(schema_id, "absent")))
 
     # 4) 档位表：mode / commitment / edges 声明完整性
     for doc_type, profile in sorted(profiles.items()):
