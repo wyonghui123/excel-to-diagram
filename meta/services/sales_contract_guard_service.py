@@ -1,0 +1,487 @@
+# -*- coding: utf-8 -*-
+"""销售合同守卫（Wave A：G-1 ~ G-8）+ 释放边写边 / 反冲。
+
+依据: docs/specs/spec-sales-contract-object-model-2026-11-15.md
+      §3.1 服务层不变量 C-R* / §6.5 release = 订单行 / §7 守卫表 / §14.11 写边/反冲范式
+
+守卫落点:
+  G-1  超量：Σ 已释放 + 本次 qty > contract_qty        —— 订单行创建/改量
+  G-2  有效期：订单 requested_date 落在合同 [from, to] 外 —— 订单保存（日期变更或新挂合同）
+  G-3  客户一致：订单客户 ≠ 合同客户                    —— 订单保存（新挂/换合同时）
+  G-4  组织一致：订单 sales_org_id ≠ 合同 sales_org_id   —— 订单保存（新挂/换合同时）
+  G-5  单张 release 最小量：qty < min_release_qty        —— 订单行保存
+  G-6  合同状态：仅 active 可被引用                     —— 建立/更换关联时
+  G-7  行关闭：status='closed' 的合同行不可再引用        —— 建立/更换关联时
+  G-8  合同删除：非 draft 一律拒绝                      —— 合同删除
+
+  「新挂/更换关联时」而非「每次保存」：合同全部释放后会自动 close，
+  已关联订单的后续状态流转不能被 G-6/G-7 卡死（存量链路零影响）。
+
+合同自身不变量（C-R*，Spec §3.1）:
+  C-R2 effective_to >= effective_from
+  C-R3 非 draft 禁止改 contract_no / customer_account_id / currency_id，禁删（C-R3/G-8）
+  C-R5 active 前 approved_by / approved_at 必填
+  C-R6 terminated 必填 terminated_reason
+  C-R7 行级 line_from/line_to 须落在合同头有效期内
+
+客户 / 组织 / 币种一致性全部 fail-open：合同或订单读不到时跳过校验，不阻断存量链路。
+"""
+
+import logging
+import uuid
+from typing import Any, Dict, Optional
+
+from meta.core.doc_flow_schema import POOL_SALES_CONTRACT
+
+logger = logging.getLogger(__name__)
+
+CONTRACT_OBJECT = 'sales_contract'
+CONTRACT_LINE_OBJECT = 'sales_contract_line'
+ORDER_OBJECT = 'sales_order'
+ORDER_LINE_OBJECT = 'sales_order_line'
+
+CONTRACT_TABLE = 'sales_contracts'
+CONTRACT_LINE_TABLE = 'sales_contract_lines'
+ORDER_TABLE = 'sales_orders'
+ORDER_LINE_TABLE = 'sales_order_lines'
+
+RULE_ID = 'contract_line_release'
+
+STATUS_ACTIVE = 'active'
+STATUS_DRAFT = 'draft'
+STATUS_TERMINATED = 'terminated'
+LINE_STATUS_OPEN = 'open'
+LINE_STATUS_CANCELLED = 'cancelled'
+
+_QTY_EPSILON = 1e-6
+
+
+def _is_blank(value: Any) -> bool:
+    return value is None or value == ''
+
+
+def _to_float(value: Any, default: float = 0.0) -> float:
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return default
+
+
+def _date_str(value: Any) -> str:
+    """日期统一成 YYYY-MM-DD 前缀，便于字符串比较（SQLite 存 TEXT/ISO）。"""
+    return str(value)[:10] if value not in (None, '') else ''
+
+
+class SalesContractGuardError(ValueError):
+    """销售合同守卫拒绝写入。`field_name` / `rule` 供前端定位字段与规则。"""
+
+    def __init__(self, message: str, field_name: str = '', rule: str = ''):
+        super().__init__(message)
+        self.field_name = field_name
+        self.rule = rule
+
+
+class SalesContractGuardService:
+    """合同守卫 + 释放边（attach / 反冲）。"""
+
+    def __init__(self, data_source, platform_ds=None):
+        self.ds = data_source
+        # 单库部署回落应用库；单测可显式注入（生产保持 None → 平台库）
+        self.platform_ds = platform_ds
+
+    # ---------------- 订单侧：抬头 ----------------
+
+    def validate_order_write(self, data: Dict[str, Any],
+                             old_data: Optional[Dict[str, Any]] = None,
+                             is_create: bool = False) -> None:
+        """G-2 / G-3 / G-4 / G-6：订单抬头与合同的一致性。"""
+        contract_id = data.get('contract_id')
+        if _is_blank(contract_id):
+            return
+        old_contract_id = (old_data or {}).get('contract_id')
+        contract_changed = is_create or str(contract_id) != str(old_contract_id)
+        date_changed = (is_create
+                        or _date_str(data.get('requested_date'))
+                        != _date_str((old_data or {}).get('requested_date'))
+                        or _date_str(data.get('order_date'))
+                        != _date_str((old_data or {}).get('order_date')))
+        party_changed = (is_create
+                         or str(data.get('customer_account_id') or '')
+                         != str((old_data or {}).get('customer_account_id') or '')
+                         or str(data.get('sales_org_id') or '')
+                         != str((old_data or {}).get('sales_org_id') or ''))
+        if not (contract_changed or date_changed or party_changed):
+            return
+
+        contract = self._load_contract(contract_id)
+        if contract is None:
+            return  # fail-open
+
+        if contract_changed:
+            # G-6：仅 active 合同可被引用
+            if str(contract.get('status') or '') != STATUS_ACTIVE:
+                raise SalesContractGuardError(
+                    f'合同 {contract.get("contract_no") or contract_id} 状态为 '
+                    f'{contract.get("status")}，仅 active 合同可被订单引用',
+                    field_name='contract_id', rule='G-6')
+            # G-3：客户一致
+            order_customer = str(data.get('customer_account_id') or '')
+            contract_customer = str(contract.get('customer_account_id') or '')
+            if order_customer and contract_customer \
+                    and order_customer != contract_customer:
+                raise SalesContractGuardError(
+                    '订单客户与合同客户不一致（合同 %s）'
+                    % (contract.get('contract_no') or contract_id),
+                    field_name='customer_account_id', rule='G-3')
+            # G-4：组织一致（Wave A 必须相等）
+            order_org = str(data.get('sales_org_id') or '')
+            contract_org = str(contract.get('sales_org_id') or '')
+            if order_org and contract_org and order_org != contract_org:
+                raise SalesContractGuardError(
+                    '订单销售组织与合同销售组织不一致（合同 %s）'
+                    % (contract.get('contract_no') or contract_id),
+                    field_name='sales_org_id', rule='G-4')
+
+        # G-2：requested_date 落在合同有效期内（缺省回落订单日期）
+        requested = _date_str(data.get('requested_date')
+                              or data.get('order_date'))
+        if requested:
+            effective_from = _date_str(contract.get('effective_from'))
+            effective_to = _date_str(contract.get('effective_to'))
+            if effective_from and requested < effective_from:
+                raise SalesContractGuardError(
+                    f'订单需求日期 {requested} 早于合同生效日 {effective_from}',
+                    field_name='requested_date', rule='G-2')
+            if effective_to and requested > effective_to:
+                raise SalesContractGuardError(
+                    f'订单需求日期 {requested} 晚于合同失效日 {effective_to}',
+                    field_name='requested_date', rule='G-2')
+
+    def order_defaults(self, data: Dict[str, Any]) -> Dict[str, Any]:
+        """新建订单挂合同时带出合同级付款条件（手工已填不覆盖）。"""
+        if _is_blank(data.get('contract_id')) \
+                or not _is_blank(data.get('payment_term_id')):
+            return {}
+        contract = self._load_contract(data.get('contract_id'))
+        if not contract:
+            return {}
+        payment_term_id = contract.get('payment_term_id')
+        if _is_blank(payment_term_id):
+            return {}
+        return {'payment_term_id': payment_term_id}
+
+    # ---------------- 订单侧：行 ----------------
+
+    def validate_line_write(self, data: Dict[str, Any],
+                            old_data: Optional[Dict[str, Any]] = None,
+                            is_create: bool = False) -> None:
+        """G-1 / G-5 / G-6 / G-7：订单行引用合同行。"""
+        contract_line_id = data.get('contract_line_id')
+        if _is_blank(contract_line_id):
+            return
+        old_contract_line_id = (old_data or {}).get('contract_line_id')
+        link_changed = is_create or str(contract_line_id) != str(old_contract_line_id)
+        qty_changed = (is_create
+                       or _to_float(data.get('qty'))
+                       != _to_float((old_data or {}).get('qty')))
+
+        line = self._load_contract_line(contract_line_id)
+        if line is None:
+            return  # fail-open
+
+        if link_changed:
+            # G-7：合同行仅 open 可被引用
+            if str(line.get('status') or '') != LINE_STATUS_OPEN:
+                raise SalesContractGuardError(
+                    f'合同行 {line.get("line_no")} 状态为 {line.get("status")}，'
+                    f'不可再引用', field_name='contract_line_id', rule='G-7')
+            # G-6（行侧兜底）：合同头须 active
+            contract = self._load_contract(line.get('contract_id'))
+            if contract is not None \
+                    and str(contract.get('status') or '') != STATUS_ACTIVE:
+                raise SalesContractGuardError(
+                    f'合同 {contract.get("contract_no")} 状态为 '
+                    f'{contract.get("status")}，仅 active 合同可被引用',
+                    field_name='contract_line_id', rule='G-6')
+
+        qty = _to_float(data.get('qty'))
+        if qty <= 0:
+            return
+
+        if qty_changed:
+            # G-5：单张 release 最小量
+            min_qty = _to_float(line.get('min_release_qty'))
+            if min_qty > 0 and qty + _QTY_EPSILON < min_qty:
+                raise SalesContractGuardError(
+                    f'本次释放量 {qty:g} 低于合同行 {line.get("line_no")} '
+                    f'最小起订量 {min_qty:g}', field_name='qty', rule='G-5')
+
+            # G-1：Σ 已释放（v_doc_flow_consumed_qty，排除当前行已有边）+ 本次 ≤ 合同量
+            contract_qty = _to_float(line.get('contract_qty'))
+            consumed = self._consumed_qty(contract_line_id)
+            if consumed is not None:
+                current = self._edge_qty(contract_line_id,
+                                         data.get('id') or (old_data or {}).get('id'))
+                available = contract_qty - (consumed - current)
+                if qty > available + _QTY_EPSILON:
+                    raise SalesContractGuardError(
+                        f'释放量超合同余量：合同行 {line.get("line_no")} '
+                        f'合同量 {contract_qty:g}，已释放 {consumed:g}，'
+                        f'本次 {qty:g}，可释放 {max(available, 0):g}',
+                        field_name='qty', rule='G-1')
+
+    def line_defaults(self, data: Dict[str, Any],
+                      old_data: Optional[Dict[str, Any]] = None,
+                      is_create: bool = False) -> Dict[str, Any]:
+        """合同行 → 订单行引用取值（快照默认值，手工已填不覆盖）。"""
+        contract_line_id = data.get('contract_line_id')
+        if _is_blank(contract_line_id):
+            return {}
+        old_contract_line_id = (old_data or {}).get('contract_line_id')
+        if not is_create and str(contract_line_id) == str(old_contract_line_id):
+            return {}
+        line = self._load_contract_line(contract_line_id)
+        if not line:
+            return {}
+        defaults: Dict[str, Any] = {}
+        for field in ('unit_price', 'tax_code_id', 'tax_rate_percent', 'uom_id'):
+            if _is_blank(data.get(field)) and not _is_blank(line.get(field)):
+                defaults[field] = line[field]
+        return defaults
+
+    # ---------------- 合同自身 ----------------
+
+    def validate_contract_write(self, data: Dict[str, Any],
+                                old_data: Optional[Dict[str, Any]] = None,
+                                is_create: bool = False) -> None:
+        """C-R2 / C-R3 / C-R5 / C-R6：合同头不变量。"""
+        effective_from = _date_str(data.get('effective_from'))
+        effective_to = _date_str(data.get('effective_to'))
+        if effective_from and effective_to and effective_to < effective_from:
+            raise SalesContractGuardError(
+                '合同失效日不得早于生效日', field_name='effective_to', rule='C-R2')
+
+        status = str(data.get('status') or '')
+        old_status = str((old_data or {}).get('status') or '')
+
+        if not is_create and old_data:
+            if old_status and old_status != STATUS_DRAFT:
+                for field in ('contract_no', 'customer_account_id', 'currency_id'):
+                    old_value = (old_data or {}).get(field)
+                    new_value = data.get(field)
+                    if not _is_blank(old_value) \
+                            and str(old_value) != str(new_value or ''):
+                        raise SalesContractGuardError(
+                            f'合同已离开草稿，{field} 不可修改',
+                            field_name=field, rule='C-R3')
+
+        if status == STATUS_ACTIVE:
+            if _is_blank(data.get('approved_by')) \
+                    or _is_blank(data.get('approved_at')):
+                raise SalesContractGuardError(
+                    '合同激活前必须填写审批人 / 审批时间',
+                    field_name='approved_by', rule='C-R5')
+
+        if status == STATUS_TERMINATED:
+            if _is_blank(data.get('terminated_reason')):
+                raise SalesContractGuardError(
+                    '终止合同时必须填写终止原因',
+                    field_name='terminated_reason', rule='C-R6')
+
+    def validate_contract_delete(self, contract_id: Any) -> None:
+        """G-8：非 draft 合同一律拒绝删除。"""
+        contract = self._load_contract(contract_id)
+        if contract is None:
+            return
+        if str(contract.get('status') or '') != STATUS_DRAFT:
+            raise SalesContractGuardError(
+                f'合同 {contract.get("contract_no") or contract_id} 当前状态 '
+                f'{contract.get("status")}，仅 draft 可删除',
+                field_name='status', rule='G-8')
+
+    def validate_contract_line_write(self, data: Dict[str, Any],
+                                     old_data: Optional[Dict[str, Any]] = None,
+                                     is_create: bool = False) -> None:
+        """C-R7：行有效期不得越出合同头有效期；非 draft 头禁增删行。"""
+        line_from = _date_str(data.get('line_from'))
+        line_to = _date_str(data.get('line_to'))
+        if line_from and line_to and line_to < line_from:
+            raise SalesContractGuardError(
+                '合同行失效日不得早于生效日', field_name='line_to', rule='C-R7')
+
+        contract_id = data.get('contract_id') \
+            or (old_data or {}).get('contract_id')
+        if _is_blank(contract_id):
+            return
+        contract = self._load_contract(contract_id)
+        if contract is None:
+            return
+        if str(contract.get('status') or '') != STATUS_DRAFT:
+            raise SalesContractGuardError(
+                '合同已离开草稿，禁止新增 / 修改行',
+                field_name='contract_id', rule='C-R7')
+        effective_from = _date_str(contract.get('effective_from'))
+        effective_to = _date_str(contract.get('effective_to'))
+        if line_from and effective_from and line_from < effective_from:
+            raise SalesContractGuardError(
+                f'行生效日 {line_from} 早于合同生效日 {effective_from}',
+                field_name='line_from', rule='C-R7')
+        if line_to and effective_to and line_to > effective_to:
+            raise SalesContractGuardError(
+                f'行失效日 {line_to} 晚于合同失效日 {effective_to}',
+                field_name='line_to', rule='C-R7')
+
+    # ---------------- 释放边（attach / 反冲） ----------------
+
+    def sync_release_edge(self, action: str, line_id: Any,
+                          old_data: Optional[Dict[str, Any]] = None) -> None:
+        """按订单行写入结果维护 contract_line_release 边（Spec §14.11）。
+
+        · 删除 / 取消 / 换合同行 / 改量 → 先 ``reverse_edges_by_target``（ref_id 逐次不同）
+        · 仍有效 → ``attach_edge`` 写新边（数量 = 行 qty）
+        · 失败只告警（attach 降级口径），不阻断订单链路
+        """
+        if line_id in (None, ''):
+            return
+        if action == 'crud_delete':
+            self._reverse(line_id)
+            return
+
+        line = self._load_order_line(line_id)
+        if line is None:
+            line = dict(old_data or {})
+
+        if action == 'crud_create':
+            self._attach(line, line_id)
+            return
+
+        old = dict(old_data or {})
+        link_changed = str(line.get('contract_line_id') or '') \
+            != str(old.get('contract_line_id') or '')
+        qty_changed = _to_float(line.get('qty')) != _to_float(old.get('qty'))
+        cancel_changed = (str(line.get('status') or '') == LINE_STATUS_CANCELLED) \
+            != (str(old.get('status') or '') == LINE_STATUS_CANCELLED)
+        if not (link_changed or qty_changed or cancel_changed):
+            return
+        self._reverse(line_id)
+        self._attach(line, line_id)
+
+    def _attach(self, line: Dict[str, Any], line_id: Any) -> None:
+        from meta.core.doc_flow_attach import attach_edge
+
+        contract_line_id = line.get('contract_line_id')
+        if _is_blank(contract_line_id):
+            return
+        if str(line.get('status') or '') == LINE_STATUS_CANCELLED:
+            return
+        qty = _to_float(line.get('qty'))
+        if qty <= 0:
+            return
+        # 7 元组幂等键含 target_item：改量后「先反冲再 attach」若沿用裸行 id，
+        # 会被判为重放而不写新边（原边只被补偿、仍是 active），余量永久归零。
+        # 故按该目标行已有正常边数打版本号，每次重占用产生新边。
+        target_item = '%s#%d' % (line_id, self._edge_version(line_id) + 1)
+        attach_edge(
+            self.ds, self.platform_ds, RULE_ID, contract_line_id, line_id, qty,
+            target_item=target_item,
+            unit=str(line.get('uom_id') or ''),
+            derived_by='sales_contract_guard_service')
+
+    def _edge_version(self, line_id: Any) -> int:
+        """该订单行已有的正常边条数（target_item 版本号，防改量重放吞边）。"""
+        try:
+            rows = self.ds.query(
+                'SELECT COUNT(*) AS c FROM doc_flow_edges WHERE rule_id = ? '
+                "AND target_bo = ? AND target_id = ? AND quantity_sign = 'normal'",
+                [RULE_ID, ORDER_LINE_OBJECT, str(line_id)])
+        except Exception as exc:  # noqa: BLE001 - 边表缺失 → 从 0 起版
+            logger.warning('[sales_contract_guard] 读取边版本 %s 失败: %s',
+                           line_id, exc)
+            return 0
+        return int(_to_float(rows[0].get('c'))) if rows else 0
+
+    def _reverse(self, line_id: Any) -> None:
+        from meta.core.doc_flow_attach import reverse_edges_by_target
+
+        reverse_edges_by_target(
+            self.ds, RULE_ID, ORDER_LINE_OBJECT, line_id,
+            ref_id='release:%s:%s' % (line_id, uuid.uuid4().hex[:12]),
+            derived_by='sales_contract_guard_service')
+
+    # ---------------- 查询（fail-open） ----------------
+
+    def _load_contract(self, contract_id: Any) -> Optional[Dict[str, Any]]:
+        if _is_blank(contract_id):
+            return None
+        try:
+            rows = self.ds.query(
+                'SELECT id, contract_no, status, customer_account_id, '
+                'sales_org_id, currency_id, effective_from, effective_to, '
+                'payment_term_id FROM %s WHERE id = ?' % CONTRACT_TABLE,
+                [contract_id])
+        except Exception as exc:  # noqa: BLE001 - 查询失败 → fail-open
+            logger.warning('[sales_contract_guard] 读取合同 %s 失败: %s',
+                           contract_id, exc)
+            return None
+        return rows[0] if rows else None
+
+    def _load_contract_line(self, line_id: Any) -> Optional[Dict[str, Any]]:
+        if _is_blank(line_id):
+            return None
+        try:
+            rows = self.ds.query(
+                'SELECT id, contract_id, line_no, status, contract_qty, '
+                'min_release_qty, uom_id, unit_price, tax_code_id, '
+                'tax_rate_percent, line_from, line_to '
+                'FROM %s WHERE id = ?' % CONTRACT_LINE_TABLE, [line_id])
+        except Exception as exc:  # noqa: BLE001 - 查询失败 → fail-open
+            logger.warning('[sales_contract_guard] 读取合同行 %s 失败: %s',
+                           line_id, exc)
+            return None
+        return rows[0] if rows else None
+
+    def _load_order_line(self, line_id: Any) -> Optional[Dict[str, Any]]:
+        if _is_blank(line_id):
+            return None
+        try:
+            rows = self.ds.query(
+                'SELECT id, order_id, contract_line_id, qty, uom_id, status '
+                'FROM %s WHERE id = ?' % ORDER_LINE_TABLE, [line_id])
+        except Exception as exc:  # noqa: BLE001 - 查询失败 → 由调用方兜底
+            logger.warning('[sales_contract_guard] 读取订单行 %s 失败: %s',
+                           line_id, exc)
+            return None
+        return rows[0] if rows else None
+
+    def _consumed_qty(self, contract_line_id: Any) -> Optional[float]:
+        """Σ 已释放量（平台唯一事实源：v_doc_flow_consumed_qty）。"""
+        try:
+            rows = self.ds.query(
+                'SELECT consumed_qty FROM v_doc_flow_consumed_qty '
+                'WHERE source_bo = ? AND source_id = ? AND pool = ?',
+                [CONTRACT_LINE_OBJECT, str(contract_line_id),
+                 POOL_SALES_CONTRACT])
+        except Exception as exc:  # noqa: BLE001 - 视图缺失 → fail-open
+            logger.warning('[sales_contract_guard] 读取已释放量 %s 失败: %s',
+                           contract_line_id, exc)
+            return None
+        return sum(_to_float(row.get('consumed_qty')) for row in rows)
+
+    def _edge_qty(self, contract_line_id: Any, line_id: Any) -> float:
+        """当前订单行已写入的净边量（用于 G-1 排除自身）。"""
+        if _is_blank(line_id):
+            return 0.0
+        try:
+            rows = self.ds.query(
+                "SELECT COALESCE(SUM(CASE WHEN quantity_sign = 'red' "
+                'THEN -quantity ELSE quantity END), 0) AS qty '
+                'FROM doc_flow_edges WHERE rule_id = ? AND source_bo = ? '
+                "AND source_id = ? AND target_bo = ? AND target_id = ? "
+                "AND status = 'active'",
+                [RULE_ID, CONTRACT_LINE_OBJECT, str(contract_line_id),
+                 ORDER_LINE_OBJECT, str(line_id)])
+        except Exception as exc:  # noqa: BLE001 - 边表缺失 → 视为 0
+            logger.warning('[sales_contract_guard] 读取行边 %s 失败: %s',
+                           line_id, exc)
+            return 0.0
+        return _to_float(rows[0].get('qty')) if rows else 0.0

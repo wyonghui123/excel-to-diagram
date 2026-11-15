@@ -1,0 +1,410 @@
+# -*- coding: utf-8 -*-
+"""销售合同守卫（Wave A）验收
+
+依据: docs/specs/spec-sales-contract-object-model-2026-11-15.md
+      §3.1 C-R2/R3/R5/R6 · §3.2 C-R7 · §7 G-1~G-8 · §14.11 写边/反冲范式
+
+覆盖:
+  · 合同头不变量 C-R2/R3/R5/R6 与 G-8（非 draft 拒删）
+  · 订单侧引用 G-1（超量，且排除自身已占用）/ G-5（最小起订量）/
+    G-6（仅 active 合同可引用）/ G-7（closed 行不可引用）
+  · 合同行 C-R7（行有效期落在合同有效期 + 非 draft 头禁改行）
+  · 引用取值：line_defaults / order_defaults（手工已填不覆盖）
+  · 释放边：create attach → 改量先反冲再 attach（连续改量净额正确）→ delete 归零
+  · 拦截器把 SalesContractGuardError 映射成 ValidationFailedError
+"""
+
+import os
+import sqlite3
+
+# 与项目测试同口径：只用内存库，不触碰真实库
+os.environ.setdefault('ALLOW_RAW_SQL', '1')
+
+import pytest
+
+pytestmark = pytest.mark.unit
+
+from meta.core.doc_flow_rule_store import upsert_rules
+from meta.core.exceptions import ValidationFailedError
+from meta.core.interceptors.sales_contract_guard_interceptor import (
+    SalesContractGuardInterceptor,
+)
+from meta.core.models import registry
+from meta.migrations import v215__doc_flow_stage2_rules as v215
+from meta.services.sales_contract_guard_service import (
+    SalesContractGuardError,
+    SalesContractGuardService,
+)
+from meta.tests import inventory_test_doubles as inv
+
+RULE_ID = 'contract_line_release'
+_RULE = {
+    'rule_id': RULE_ID,
+    'source_bo': 'sales_contract_line',
+    'target_bo': 'sales_order_line',
+    'source_qty_field': 'contract_qty',
+    'target_qty_field': 'qty',
+    'pool': 'sales_contract',
+    'check_hook': None,
+    'map_hook': None,
+    'create_hook': None,
+    'field_map': {},
+    'copied_fields': [],
+    'split_key': [],
+    'target_line_bo': '',
+    'head_fk_field': 'order_id',
+    'display_fields': ['line_no'],
+}
+
+
+class _DS(inv.MemDS):
+    def insert(self, table, data):
+        cols = list(data)
+        cur = self.conn.execute(
+            'INSERT INTO %s (%s) VALUES (%s)'
+            % (table, ', '.join(cols), ', '.join('?' * len(cols))),
+            [data[c] for c in cols])
+        return cur.lastrowid
+
+
+_COLUMN_TYPES = {'integer': 'INTEGER', 'float': 'REAL', 'boolean': 'INTEGER'}
+
+
+def _create_bo_table(conn, bo):
+    """按 BO 元数据建测试表（derive 会显式取列；数值列按真实类型建）。"""
+    obj = registry.get(bo)
+    cols = []
+    for field in obj.get_persistent_fields():
+        if field.db_column == 'id':
+            cols.append('id INTEGER PRIMARY KEY')
+        else:
+            sql_type = _COLUMN_TYPES.get(field.field_type.value, 'TEXT')
+            cols.append('"%s" %s' % (field.db_column, sql_type))
+    # audit_aspect 的落列不一定出现在 get_persistent_fields() 里，但 derive 会回写
+    existing = {field.db_column for field in obj.get_persistent_fields()}
+    for audit_col in ('created_at', 'updated_at'):
+        if audit_col not in existing:
+            cols.append('%s TEXT' % audit_col)
+    conn.execute('CREATE TABLE %s (%s)' % (obj.table_name, ', '.join(cols)))
+
+
+def _guard(ds):
+    """单测里平台库 = 应用库（规则与边表都建在同一内存库）。"""
+    return SalesContractGuardService(ds, platform_ds=ds)
+
+
+def _flow_tables(conn):
+    conn.execute(v215.RULE_TABLE_DDL)
+    conn.execute(v215.EDGE_TABLE_DDL)
+    for _, ddl in v215.EDGE_INDEXES:
+        conn.execute(ddl)
+    conn.execute(v215.CONSUMED_VIEW_DDL)
+
+
+def _build(contract_status='active', line_status='open', line_no='10'):
+    conn = sqlite3.connect(':memory:', isolation_level=None)
+    for bo in ('sales_contract', 'sales_contract_line',
+               'sales_order', 'sales_order_line'):
+        _create_bo_table(conn, bo)
+    _flow_tables(conn)
+    ds = _DS(conn)
+    upsert_rules(ds, [dict(_RULE)])
+    conn.execute(
+        'INSERT INTO sales_contracts (id, contract_no, contract_title, status, '
+        'customer_account_id, sales_org_id, org_id, currency_id, effective_from, '
+        'effective_to, payment_term_id, approved_by, approved_at) '
+        'VALUES (1, ?, ?, ?, 100, 1, 1, 1, ?, ?, 9, 77, ?)',
+        ['SC-001', '年度框架', contract_status,
+         '2026-01-01', '2026-12-31', '2026-01-01 08:00:00'])
+    conn.execute(
+        'INSERT INTO sales_contract_lines (id, contract_id, line_no, line_type_id, '
+        'status, contract_qty, min_release_qty, uom_id, unit_price, tax_code_id, '
+        'tax_rate_percent, line_from, line_to) '
+        'VALUES (11, 1, ?, 1, ?, 10, 5, 3, 12.5, 7, 13, ?, ?)',
+        [line_no, line_status, '2026-01-01', '2026-12-31'])
+    return conn, ds
+
+
+def _add_order_line(conn, line_id=21, qty=6, contract_line_id=11,
+                    status='open'):
+    conn.execute(
+        'INSERT INTO sales_order_lines (id, order_id, line_no, item_id, uom_id, '
+        'contract_line_id, qty, status) VALUES (?, 1, ?, 1, 3, ?, ?, ?)',
+        [line_id, str(line_id), contract_line_id, qty, status])
+    return {'id': line_id, 'order_id': 1, 'contract_line_id': contract_line_id,
+            'qty': qty, 'uom_id': 3, 'status': status}
+
+
+def _consumed(ds, contract_line_id=11):
+    rows = ds.query(
+        'SELECT consumed_qty FROM v_doc_flow_consumed_qty '
+        'WHERE source_bo = ? AND source_id = ? AND pool = ?',
+        ['sales_contract_line', str(contract_line_id), 'sales_contract'])
+    return sum(float(r['consumed_qty'] or 0) for r in rows)
+
+
+# ---------------- 合同头不变量（C-R* / G-8） ----------------
+
+def test_contract_header_invariants():
+    _conn, ds = _build()
+    guard = _guard(ds)
+
+    with pytest.raises(SalesContractGuardError) as ei:
+        guard.validate_contract_write(
+            {'effective_from': '2026-02-01', 'effective_to': '2026-01-01'},
+            is_create=True)
+    assert ei.value.rule == 'C-R2'
+
+    # active 前必须已审批（C-R5）
+    with pytest.raises(SalesContractGuardError) as ei:
+        guard.validate_contract_write({'status': 'active'}, is_create=True)
+    assert ei.value.rule == 'C-R5'
+    guard.validate_contract_write(
+        {'status': 'active', 'approved_by': 77, 'approved_at': '2026-01-01'},
+        is_create=True)
+
+    # terminated 必须写原因（C-R6）
+    with pytest.raises(SalesContractGuardError) as ei:
+        guard.validate_contract_write({'status': 'terminated'}, is_create=True)
+    assert ei.value.rule == 'C-R6'
+
+    # 非 draft 禁改 contract_no / 客户 / 币种（C-R3）
+    old = {'contract_no': 'SC-001', 'customer_account_id': 100,
+           'currency_id': 1, 'status': 'active',
+           'approved_by': 77, 'approved_at': '2026-01-01'}
+    with pytest.raises(SalesContractGuardError) as ei:
+        guard.validate_contract_write(
+            dict(old, contract_no='SC-999'), old_data=old)
+    assert ei.value.rule == 'C-R3'
+    guard.validate_contract_write(dict(old, contract_title='改名'), old_data=old)
+
+
+def test_contract_delete_only_draft():
+    conn, ds = _build(contract_status='draft')
+    _guard(ds).validate_contract_delete(1)
+
+    conn.execute("UPDATE sales_contracts SET status = 'active' WHERE id = 1")
+    with pytest.raises(SalesContractGuardError) as ei:
+        _guard(ds).validate_contract_delete(1)
+    assert ei.value.rule == 'G-8'
+
+
+# ---------------- 合同行（C-R7） ----------------
+
+def test_contract_line_blocked_when_header_not_draft():
+    _conn, ds = _build(contract_status='active')
+    guard = _guard(ds)
+    with pytest.raises(SalesContractGuardError) as ei:
+        guard.validate_contract_line_write(
+            {'contract_id': 1, 'line_no': '20', 'uom_id': 3,
+             'contract_qty': 2, 'line_type_id': 1}, is_create=True)
+    assert ei.value.rule == 'C-R7'
+
+
+def test_contract_line_dates_must_fall_in_header_range():
+    _conn, ds = _build(contract_status='draft')
+    guard = _guard(ds)
+    with pytest.raises(SalesContractGuardError) as ei:
+        guard.validate_contract_line_write(
+            {'contract_id': 1, 'line_no': '20', 'uom_id': 3, 'contract_qty': 2,
+             'line_type_id': 1, 'line_from': '2025-12-01'},
+            is_create=True)
+    assert ei.value.rule == 'C-R7'
+    guard.validate_contract_line_write(
+        {'contract_id': 1, 'line_no': '20', 'uom_id': 3, 'contract_qty': 2,
+         'line_type_id': 1, 'line_from': '2026-03-01',
+         'line_to': '2026-06-30'}, is_create=True)
+
+
+# ---------------- 订单侧 G-1 / G-5 / G-6 / G-7 ----------------
+
+def test_g1_over_release_and_self_exclusion():
+    conn, ds = _build()
+    _add_order_line(conn, line_id=21, qty=6)
+    guard = _guard(ds)
+    # 订单行创建写边：占用 6 / 10
+    guard.sync_release_edge('crud_create', 21)
+    assert _consumed(ds) == 6
+
+    # 新行要 9 → 余量只剩 4
+    with pytest.raises(SalesContractGuardError) as ei:
+        guard.validate_line_write({'contract_line_id': 11, 'qty': 9},
+                                  is_create=True)
+    assert ei.value.rule == 'G-1'
+    assert '4' in str(ei.value)
+
+    # 自身那条 6 不计入：改成 10 放行，11 超量
+    guard.validate_line_write(
+        {'id': 21, 'contract_line_id': 11, 'qty': 10},
+        old_data={'id': 21, 'contract_line_id': 11, 'qty': 6})
+    with pytest.raises(SalesContractGuardError) as ei:
+        guard.validate_line_write(
+            {'id': 21, 'contract_line_id': 11, 'qty': 11},
+            old_data={'id': 21, 'contract_line_id': 11, 'qty': 6})
+    assert ei.value.rule == 'G-1'
+
+
+def test_g5_min_release_qty():
+    _conn, ds = _build()
+    guard = _guard(ds)
+    with pytest.raises(SalesContractGuardError) as ei:
+        guard.validate_line_write({'contract_line_id': 11, 'qty': 4},
+                                  is_create=True)
+    assert ei.value.rule == 'G-5'
+    guard.validate_line_write({'contract_line_id': 11, 'qty': 5},
+                              is_create=True)
+
+
+def test_g6_contract_must_be_active():
+    _conn, ds = _build(contract_status='draft')
+    with pytest.raises(SalesContractGuardError) as ei:
+        _guard(ds).validate_line_write(
+            {'contract_line_id': 11, 'qty': 5}, is_create=True)
+    assert ei.value.rule == 'G-6'
+
+
+def test_g7_closed_contract_line_not_referencable():
+    _conn, ds = _build(line_status='closed')
+    with pytest.raises(SalesContractGuardError) as ei:
+        _guard(ds).validate_line_write(
+            {'contract_line_id': 11, 'qty': 5}, is_create=True)
+    assert ei.value.rule == 'G-7'
+
+
+def test_order_side_g2_g3_g4():
+    _conn, ds = _build()
+    guard = _guard(ds)
+    base = {'contract_id': 1, 'customer_account_id': 100, 'sales_org_id': 1,
+            'requested_date': '2026-06-01'}
+    guard.validate_order_write(base, is_create=True)
+
+    with pytest.raises(SalesContractGuardError) as ei:
+        guard.validate_order_write(dict(base, requested_date='2027-01-01'),
+                                   is_create=True)
+    assert ei.value.rule == 'G-2'
+    with pytest.raises(SalesContractGuardError) as ei:
+        guard.validate_order_write(dict(base, customer_account_id=999),
+                                   is_create=True)
+    assert ei.value.rule == 'G-3'
+    with pytest.raises(SalesContractGuardError) as ei:
+        guard.validate_order_write(dict(base, sales_org_id=2), is_create=True)
+    assert ei.value.rule == 'G-4'
+    # 无合同订单零开销（不回读、不校验）
+    guard.validate_order_write({'customer_account_id': 999,
+                                'requested_date': '2027-01-01'},
+                               is_create=True)
+
+
+# ---------------- 引用取值（默认值，手工已填不覆盖） ----------------
+
+def test_reference_defaults():
+    _conn, ds = _build()
+    guard = _guard(ds)
+
+    assert guard.line_defaults({'contract_line_id': 11, 'uom_id': None}) == {
+        'unit_price': 12.5, 'tax_code_id': 7,
+        'tax_rate_percent': 13.0, 'uom_id': 3}
+    # 手工改价 → 价格不覆盖，其余仍补
+    assert guard.line_defaults({'contract_line_id': 11, 'unit_price': 99}) == {
+        'tax_code_id': 7, 'tax_rate_percent': 13.0, 'uom_id': 3}
+    # 无合同行零开销
+    assert guard.line_defaults({'qty': 1}) == {}
+
+    assert guard.order_defaults({'contract_id': 1}) == {'payment_term_id': 9}
+    assert guard.order_defaults(
+        {'contract_id': 1, 'payment_term_id': 3}) == {}
+
+
+# ---------------- 释放边（attach / 反冲 / 连续改量） ----------------
+
+def test_release_edge_requantify_and_delete():
+    conn, ds = _build()
+    line = _add_order_line(conn, line_id=21, qty=6)
+    guard = _guard(ds)
+
+    guard.sync_release_edge('crud_create', 21)
+    assert _consumed(ds) == 6
+
+    # 改量 6 → 8：先反冲 6 再 attach 8
+    conn.execute('UPDATE sales_order_lines SET qty = 8 WHERE id = 21')
+    guard.sync_release_edge('crud_update', 21, dict(line))
+    assert _consumed(ds) == 8
+
+    # 连续改量 8 → 9：每次都必须是新边（target_item 版本号防重放）
+    conn.execute('UPDATE sales_order_lines SET qty = 9 WHERE id = 21')
+    guard.sync_release_edge('crud_update', 21, dict(line, qty=8))
+    assert _consumed(ds) == 9
+
+    # 取消 → 只反冲不 attach
+    conn.execute("UPDATE sales_order_lines SET status = 'cancelled' WHERE id = 21")
+    guard.sync_release_edge('crud_update', 21, dict(line, qty=9))
+    assert _consumed(ds) == 0
+
+    # 恢复正常并删除 → 归零
+    conn.execute("UPDATE sales_order_lines SET status = 'open', qty = 7 WHERE id = 21")
+    guard.sync_release_edge('crud_update', 21,
+                            dict(line, qty=9, status='cancelled'))
+    assert _consumed(ds) == 7
+    guard.sync_release_edge('crud_delete', 21)
+    assert _consumed(ds) == 0
+
+
+def test_release_edge_skipped_when_rule_missing():
+    conn = sqlite3.connect(':memory:', isolation_level=None)
+    for bo in ('sales_contract', 'sales_contract_line',
+               'sales_order', 'sales_order_line'):
+        _create_bo_table(conn, bo)
+    _flow_tables(conn)
+    ds = _DS(conn)
+    _build_contract(conn)
+    _add_order_line(conn, line_id=21, qty=6)
+    # 规则未注册：attach 降级为 False（仅告警），不抛错
+    _guard(ds).sync_release_edge('crud_create', 21)
+    assert _consumed(ds) == 0
+
+
+def _build_contract(conn, contract_status='active', line_status='open'):
+    conn.execute(
+        'INSERT INTO sales_contracts (id, contract_no, status, '
+        'customer_account_id, sales_org_id, currency_id, effective_from, '
+        'effective_to) VALUES (1, ?, ?, 100, 1, 1, ?, ?)',
+        ['SC-001', contract_status, '2026-01-01', '2026-12-31'])
+    conn.execute(
+        'INSERT INTO sales_contract_lines (id, contract_id, line_no, status, '
+        'contract_qty, min_release_qty, uom_id) VALUES (11, 1, ?, ?, 10, 5, 3)',
+        ['10', line_status])
+
+
+# ---------------- 拦截器映射 ----------------
+
+class _Meta:
+    id = 'sales_contract_line'
+
+
+class _Ctx:
+    meta_object = _Meta()
+    action = 'crud_create'
+    old_data = None
+    object_id = None
+    params = None
+
+    def __init__(self, ds, params):
+        self.data_source = ds
+        self.params = params
+
+
+def test_interceptor_maps_guard_error_to_validation_failed():
+    _conn, ds = _build(contract_status='active')
+    interceptor = SalesContractGuardInterceptor()
+    with pytest.raises(ValidationFailedError) as ei:
+        interceptor.before_action(
+            _Ctx(ds, {'contract_id': 1, 'line_no': '20', 'uom_id': 3,
+                      'contract_qty': 2, 'line_type_id': 1}))
+    assert ei.value.details[0]['rule'] == 'C-R7'
+
+
+def test_interceptor_allows_draft_contract_write():
+    _conn, ds = _build(contract_status='draft')
+    SalesContractGuardInterceptor().before_action(
+        _Ctx(ds, {'contract_id': 1, 'line_no': '20', 'uom_id': 3,
+                  'contract_qty': 2, 'line_type_id': 1}))

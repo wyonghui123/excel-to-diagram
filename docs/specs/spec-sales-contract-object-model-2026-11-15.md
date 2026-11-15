@@ -1,6 +1,6 @@
 # 销售合同对象模型 Spec（Sales Contract Object Model）
 
-> 版本：v1.3 草案 ｜ 日期：2026-11-15 ｜ 状态：待评审（Wave A 已落地：两张 schema + v277 建表 + v278 外键接线 + v279 释放规则；core 反冲工具 `reverse_edges_by_target` + 2 例测试）
+> 版本：v1.4 草案 ｜ 日期：2026-11-15 ｜ 状态：待评审（Wave A 已落地：两张 schema + v277 建表 + v278 外键接线 + v279 释放规则 + 合同/订单守卫拦截器）
 > 上游契约：[spec-sales-order-billing-object-model-2026-11-07.md](./spec-sales-order-billing-object-model-2026-11-07.md)（D20 / #2301 / #2365 / #3427）
 > 平台基线：`document:` 六件套（G13）、`doc_flow_rule`（v215）、`v_doc_flow_consumed_qty`、`type_definitions.scope_bo`（T-D20）、逆向档位 `REVERSAL_PROFILES`
 > 样板：[spec-vendor-invoice-object-model-2026-11-11.md](./spec-vendor-invoice-object-model-2026-11-11.md)（「新对象零新机制」落地范式）
@@ -779,13 +779,15 @@ relations:
 reverse_edges_by_target(ds, 'contract_line_release', 'sales_order_line',
                         line_id, ref_id='SO-EDIT-{0}-{1}'.format(line_id, version),
                         derived_by='sales_order_service')
-# 2) 再按新数量重新占用
+# 2) 再按新数量重新占用（target_item 必须带版本号，见下方实现修正）
 attach_edge(ds, platform_ds, 'contract_line_release', contract_line_id,
-            line_id, new_qty, target_item=str(line_id),
+            line_id, new_qty, target_item='{0}#{1}'.format(line_id, version),
             unit=str(uom_id), derived_by='sales_order_service')
 ```
 
 **`ref_id` 必须逐次不同**（拼版本号 / 时间戳）：补偿边幂等键是 `rev:<原边id>:<ref_id>`，同一 `ref_id` 重放会被判为幂等而不生效 —— 这是连续改量场景的唯一坑。
+
+**实现修正（2026-11-15，代码落地时发现）**：`reverse_edges_by_target` 只追加补偿边、**不改原边 `status`**，而 `attach_edge` 的 7 元组幂等键包含 `target_item`。若重新占用仍用 `target_item=str(line_id)`，会被 `_find_edge_by_key` 判为重放 → 不写新边，净额变成「原边 + 红字补偿 = 0」。因此**重新占用时 `target_item` 必须带上本次占用的版本号**（实现取「该目标行已有正常边数 + 1」，即 `'{line_id}#{n}'`），保证每次重占用都是新边；G-1 排除自身与反冲均按 `target_id` 聚合，不受 `target_item` 影响。
 
 ---
 
@@ -797,3 +799,4 @@ attach_edge(ds, platform_ds, 'contract_line_release', contract_line_id,
 | v1.1 | 2026-11-15 | ① 新增 §14 六面字段结构核对（10 处口径偏差回写）；② 二次确认 release 落订单行（§6.5）；③ 池名 `release` → `sales_contract`；④ doc_flow source 由合同头改为合同行；⑤ OQ-10 采纳方案 A 并落地 `reverse_edges_by_target` + 2 例测试 |
 | v1.2 | 2026-11-15 | 落地 Wave A 骨架：`meta/schemas/sales_contract.yaml`（头 23 字段 / 四状态 / UI 三态 + 行子表分区）、`meta/schemas/sales_contract_line.yaml`（行 19 字段 / 三状态）、`meta/migrations/v277__sales_contract.py`（两表 + 9 索引，DDL 与 `generated_schema.sql` 逐字一致，`sync_schema --generate` 已重生成快照）；头→行关系用平台已注册的 `parent_child`（`one_to_many` 未注册会静默降级为 reference）；派生项 `released_qty / remaining_qty / referenced_status` 未落列 |
 | v1.3 | 2026-11-15 | 落地 Wave A 接线：`v278__sales_contract_links.py`（`sales_orders.contract_id` / `sales_order_lines.contract_line_id` 两个 nullable 列 + 2 索引；schema yaml 补字段/关系/表单/索引后重生成快照）、`POOL_SALES_CONTRACT` 常量、`v279__sales_contract_doc_flow_rule.py`（`contract_line_release` 规则种子：`contract_qty → qty`，pool=sales_contract，head_fk_field=order_id）；§14.7 `copied_fields` 改为 `[]`、`display_fields` 改为 `[line_no]`（源行无合同头字段，引擎要求 copied 字段两端存在） |
+| v1.4 | 2026-11-15 | 落地 Wave A 守卫：`sales_contract_guard_service.py`（G-1~G-8 + C-R2/R3/R5/R6/R7 + 释放边 attach/反冲）、`sales_contract_guard_interceptor.py`（P48）、订单守卫接线（默认值 + G-1~G-7 + 行后 `sync_release_edge`）；§14.11 补「重新占用 `target_item` 必须带版本号」实现修正（反冲不改原边 status，裸 id 会被幂等判定为重放） |
