@@ -36,7 +36,7 @@ from __future__ import annotations
 
 import json
 import logging
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import Any, Dict, List, Optional
 
@@ -90,6 +90,10 @@ MODE_GR_BASED = 'gr_based'
 
 #: 计划行类型（值域真源：meta/schemas/purchase_order_schedule.yaml enum_values）
 SCHEDULE_KIND_SERVICE = 'service'
+
+# W12 R-VI-56：过账日期窗口兜底（真实取值走 control_parameter_defs 播种的参数）
+DEFAULT_PERIOD_OPEN_MONTHS_BACK = 2
+DEFAULT_POSTING_DATE_FORWARD_DAYS = 0
 
 # R-VI-38：源单状态白名单（不可 override）
 PO_STATUS_BILLABLE = frozenset({'confirmed'})
@@ -223,6 +227,18 @@ def _now() -> str:
 
 def _today() -> str:
     return date.today().strftime('%Y-%m-%d')
+
+
+def _month_start_back(months: int) -> str:
+    """当前月往前推 months 个月的月初（R-VI-56 窗口下界口径）。"""
+    today = date.today()
+    total = today.year * 12 + (today.month - 1) - max(int(months), 0)
+    return '{0:04d}-{1:02d}-01'.format(total // 12, total % 12 + 1)
+
+
+def _date_plus_days(days: int) -> str:
+    """系统日 + days 天（R-VI-56 窗口上界口径）。"""
+    return (date.today() + timedelta(days=max(int(days), 0))).strftime('%Y-%m-%d')
 
 
 def _f(value: Any) -> float:
@@ -677,6 +693,8 @@ class VendorInvoiceMatchService:
         self._validate_amounts(header, lines)
         self._validate_exchange_rate(header)
         self._validate_return_credit_limit(header, lines)
+        # R-VI-55：供应商发票号非空方可提交（vi_require_supplier_invoice_no 默认开）
+        self._validate_supplier_invoice_no(header)
 
         result = self.match(invoice_id, user_name=user_name)
         if result.get('match_status') == MATCH_EXCEPTION:
@@ -722,6 +740,11 @@ class VendorInvoiceMatchService:
         if not lines:
             raise VendorInvoiceError('采购发票至少需要一行明细', 'VI_EMPTY', 'lines')
         self._validate_exchange_rate(header)
+        # W12 过账前置：发票号必填 / 期间窗口 / 供应商启用（R-VI-55/56/57）
+        self._validate_supplier_invoice_no(header)
+        self._validate_posting_window(
+            header.get('posting_date') or header.get('invoice_date'), header)
+        self._validate_supplier_active(header)
 
         # BEGIN IMMEDIATE（R-VI-18）：事务内重算剩余量后再写边
         with self.ds.transaction():
@@ -1542,6 +1565,77 @@ class VendorInvoiceMatchService:
                 raise VendorInvoiceError(
                     '供应商主体与采购订单不一致', 'VI_SUPPLIER_MISMATCH', 'supplier_party_id')
 
+    # ------------------------------------------------------------------ W12 前置校验（R-VI-55/56/57）
+    def _validate_supplier_invoice_no(self, header: Dict[str, Any]) -> None:
+        """R-VI-55：供应商发票号非空方可 submit / post（开关默认开，可关闭）。
+
+        红字单 / 调整单由原票派生（reversal_of / adjustment_of），不承载外部
+        发票号，业务键沿用原票，故不参与本校验。
+        """
+        if (header.get('reversal_of_invoice_id')
+                or header.get('adjustment_of_invoice_id')):
+            return
+        if _s(header.get('supplier_invoice_no')):
+            return
+        required = self.resolve_param(
+            'vi_require_supplier_invoice_no',
+            org_id=header.get('org_id'),
+            document_type_id=header.get('document_type_id'),
+            default=1.0,
+        ) >= 1
+        if required:
+            raise VendorInvoiceError(
+                '供应商发票号必填（可由参数 vi_require_supplier_invoice_no 关闭）',
+                'VI_SUPPLIER_NO_REQUIRED', 'supplier_invoice_no')
+
+    def _validate_posting_window(self, date_value: Any,
+                                 header: Dict[str, Any]) -> None:
+        """R-VI-56：posting_date ∈ [当前月 − N 月, 系统日 + M 天]（org + document_type 维度）。"""
+        date_str = _s(date_value)[:10]
+        if not date_str:
+            return
+        dims = {
+            'org_id': header.get('org_id'),
+            'document_type_id': header.get('document_type_id'),
+        }
+        months = int(self.resolve_param(
+            'vi_period_open_months_back', default=float(DEFAULT_PERIOD_OPEN_MONTHS_BACK), **dims))
+        forward = int(self.resolve_param(
+            'vi_posting_date_forward_days', default=float(DEFAULT_POSTING_DATE_FORWARD_DAYS), **dims))
+        lower = _month_start_back(months)
+        upper = _date_plus_days(forward)
+        if date_str < lower:
+            raise VendorInvoiceError(
+                '过账日期 {0} 早于开放期间下界 {1}'.format(date_str, lower),
+                'VI_PERIOD_CLOSED', 'posting_date')
+        if date_str > upper:
+            raise VendorInvoiceError(
+                '过账日期 {0} 晚于允许的未来日期上界 {1}'.format(date_str, upper),
+                'VI_POSTING_DATE_INVALID', 'posting_date')
+
+    def _validate_supplier_active(self, header: Dict[str, Any]) -> None:
+        """R-VI-57：供应商须 active 才可过账（草稿可暂存）。
+
+        状态真源在关系层：`vendor_accounts.relation_id → party_relations.status`。
+        取不到主数据时 fail-open，不阻断过账。
+        """
+        account_id = header.get('supplier_account_id')
+        if not account_id:
+            return
+        try:
+            rows = self.ds.query(
+                'SELECT pr.status AS status FROM vendor_accounts va '
+                'JOIN party_relations pr ON pr.id = va.relation_id '
+                'WHERE va.id = ?', [_int(account_id)])
+        except Exception as exc:  # noqa: BLE001 - 读侧异常不阻断过账
+            logger.warning('[vendor_invoice] 供应商状态查询失败: %s', exc)
+            return
+        if not rows:
+            return
+        if _s(rows[0].get('status')).lower() != 'active':
+            raise VendorInvoiceError(
+                '供应商已停用/冻结，禁止过账', 'VI_SUPPLIER_INACTIVE', 'supplier_account_id')
+
     def _validate_amounts(self, header: Dict[str, Any], lines: List[Dict[str, Any]]) -> None:
         """R-VI-7：头金额 = Σ 行金额；行 gross = net + tax。"""
         rounding_tolerance = self.resolve_param('vi_rounding_tolerance_abs', default=0.01)
@@ -2168,6 +2262,8 @@ class VendorInvoiceMatchService:
         if posting_date and red_date < posting_date:
             raise VendorInvoiceError(
                 '红字日期不能早于原发票过账日期', 'VI_REVERSAL_DATE_INVALID', 'invoice_date')
+        # R-VI-56：红字日期同样受过账期间窗口约束
+        self._validate_posting_window(red_date, header)
 
         red_no = self._allocate_number(red_date, red_type_id)
 

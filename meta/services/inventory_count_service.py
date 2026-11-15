@@ -83,6 +83,8 @@ INV_COUNT_LINE_INVALID = 'INV_COUNT_LINE_INVALID'
 INV_COUNT_LINE_LOCKED = 'INV_COUNT_LINE_LOCKED'
 INV_COUNT_HELD = 'INV_COUNT_HELD'
 INV_DOC_POSTED_LOCKED = 'INV_DOC_POSTED_LOCKED'
+INV_COUNT_NO_ADJUSTMENT = 'INV_COUNT_NO_ADJUSTMENT'
+INV_COUNT_ALREADY_CORRECTED = 'INV_COUNT_ALREADY_CORRECTED'
 
 _CNT_SEQ_PATTERN = 'CNT-{DATE:yyyymm}-{SEQ:6}'
 _ADJ_SEQ_PATTERN = 'ADJ-{DATE:yyyymm}-{SEQ:6}'
@@ -587,6 +589,78 @@ class InventoryCountService:
                 'status': STATUS_POSTED, 'adjustment_id': adjustment_id,
                 'adjustment_no': adjustment_no,
                 'created': result.get('created', 0)}
+
+    def correct(self, count_id: Any, reason: str,
+                user_info: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        """R-VI-60：已过账盘点的定向更正（反向调整单 + 差异回写链）。
+
+        口径（spec §25.11.3）：
+          · `inventory_count` 保持 posted 且不可逆（不声明 reversal）；
+          · 更正 = 对 post 时生成的「盘点差异调整单」发起红冲，红字镜像行
+            复制 `source_count_line_id` ⇒ 差异回写链闭合；
+          · 原调整单已 reversed 时拒绝重复更正。
+        """
+        reason = str(reason or '').strip()
+        if not reason:
+            raise InventoryError(INV_COUNT_REASON_REQUIRED,
+                                 '盘点更正必须填写更正原因',
+                                 {'count_id': count_id})
+        header = self._load_header(count_id)
+        if header['status'] != STATUS_POSTED:
+            raise InventoryError(
+                INV_COUNT_STATE_INVALID,
+                '仅已过账盘点单可发起更正，当前状态: %s' % header['status'],
+                {'count_id': count_id, 'status': header['status']})
+        adjustment_id = header.get('generated_adjustment_id')
+        if _blank(adjustment_id):
+            raise InventoryError(INV_COUNT_NO_ADJUSTMENT,
+                                 '盘点单未关联差异调整单，无法更正',
+                                 {'count_id': count_id})
+
+        rows = self.ds.query(
+            'SELECT id, adjustment_no, status FROM inventory_adjustments '
+            'WHERE id = ?', [adjustment_id])
+        if not rows:
+            raise InventoryError(INV_COUNT_NO_ADJUSTMENT,
+                                 '盘点差异调整单 %s 不存在' % adjustment_id,
+                                 {'count_id': count_id,
+                                  'adjustment_id': adjustment_id})
+        adjustment = rows[0]
+        if adjustment['status'] == 'reversed':
+            raise InventoryError(
+                INV_COUNT_ALREADY_CORRECTED,
+                '盘点差异调整单 %s 已红冲，禁止重复更正'
+                % adjustment.get('adjustment_no'),
+                {'count_id': count_id, 'adjustment_id': adjustment_id})
+        if adjustment['status'] != 'posted':
+            raise InventoryError(
+                INV_COUNT_STATE_INVALID,
+                '仅已过账差异调整单可更正，当前状态: %s' % adjustment['status'],
+                {'count_id': count_id, 'adjustment_id': adjustment_id,
+                 'status': adjustment['status']})
+
+        from meta.services.inventory_adjustment_service import (
+            InventoryAdjustmentService,
+        )
+        adjustment_service = InventoryAdjustmentService(self.ds, guard=self.guard)
+        result = adjustment_service.reverse(adjustment_id, user_info=user_info,
+                                            reason=reason)
+
+        logger.info('[inventory-count] correct id=%s no=%s adjustment=%s '
+                    '-> reversal=%s', header['id'], header.get('count_no'),
+                    adjustment_id, result.get('reversal_adjustment_id'))
+        return {
+            'count_id': header['id'],
+            'count_no': header.get('count_no'),
+            'status': STATUS_POSTED,
+            'adjustment_id': adjustment_id,
+            'adjustment_no': adjustment.get('adjustment_no'),
+            'reversal_adjustment_id': result.get('reversal_adjustment_id'),
+            'reversal_adjustment_no': result.get('reversal_adjustment_no'),
+            'reversal_status': result.get('status'),
+            'created': int(result.get('created') or 0),
+            'correction_reason': reason,
+        }
 
     def cancel(self, count_id: Any,
                user_info: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:

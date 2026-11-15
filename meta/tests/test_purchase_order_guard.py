@@ -14,6 +14,10 @@ import pytest
 
 pytestmark = pytest.mark.unit
 
+from meta.core.doc_flow_schema import (
+    DOC_FLOW_CONSUMED_VIEW,
+    _build_consumed_view_meta,
+)
 from meta.services.purchase_order_guard_service import (
     PurchaseOrderGuardError,
     PurchaseOrderGuardService,
@@ -49,7 +53,9 @@ CREATE TABLE purchase_order_lines (
     tax_rate_percent REAL, tax_recoverable INTEGER DEFAULT 1,
     parent_line_id INTEGER, pricing_mode TEXT, source_structure_id INTEGER,
     source_structure_line_id INTEGER, component_issue_required INTEGER DEFAULT 0,
-    price_source TEXT, price_trace TEXT, status TEXT DEFAULT 'open'
+    price_source TEXT, price_trace TEXT, status TEXT DEFAULT 'open',
+    header_discount_amount REAL, header_surcharge_amount REAL,
+    net_amount REAL, tax_amount REAL, gross_amount REAL
 );
 CREATE TABLE purchase_order_schedules (
     id INTEGER PRIMARY KEY, order_id INTEGER, line_id INTEGER, schedule_no INTEGER,
@@ -357,6 +363,150 @@ def test_component_issue_only_subcontract(conn, ds):
         'PO_COMPONENT_ISSUE_ONLY_SUBCONTRACT')
     guard.validate_line_write(
         _line(line_type_id=113, component_issue_required=1), is_create=True)
+
+
+# ================================================================ R-VI-54
+# 供应商发票占用（billing 池）后，采购侧关闭 / 取消 / 删行 / 删计划 / 降量全部受限。
+# 消耗口径 = v_doc_flow_consumed_qty（active normal − active red）。
+
+_DOC_FLOW_DDL = """
+CREATE TABLE doc_flow_edges (
+    id TEXT PRIMARY KEY, rule_id TEXT, source_bo TEXT, source_id TEXT,
+    source_item TEXT DEFAULT '', target_bo TEXT, target_id TEXT,
+    target_item TEXT DEFAULT '', quantity REAL, amount REAL DEFAULT 0,
+    quantity_sign TEXT DEFAULT 'normal', pool TEXT DEFAULT 'default',
+    status TEXT DEFAULT 'active'
+);
+"""
+
+_CONSUMED_VIEW_SQL = (
+    'CREATE VIEW {0} AS {1}'.format(
+        DOC_FLOW_CONSUMED_VIEW, _build_consumed_view_meta().view_definition))
+
+
+@pytest.fixture
+def billing_conn(conn):
+    conn.executescript(_DOC_FLOW_DDL)
+    conn.execute(_CONSUMED_VIEW_SQL)
+    return conn
+
+
+def _seed_billing_scene(conn, *, order_status='confirmed', line_id=7101,
+                        schedule_id=7201, line_qty=100.0, promised_qty=10.0):
+    _insert_order(conn, status=order_status)
+    conn.execute(
+        'INSERT INTO purchase_order_lines (id, order_id, line_no, line_type_id, '
+        'item_id, uom_id, qty, unit_price, tax_code_id, tax_rate_percent, '
+        'tax_recoverable, header_discount_amount, header_surcharge_amount) '
+        "VALUES (?, 1, '10', 111, 100, 1, ?, 10, 1, 13, 1, 0, 0)",
+        [line_id, line_qty])
+    conn.execute(
+        'INSERT INTO purchase_order_schedules (id, order_id, line_id, schedule_no, '
+        'schedule_kind, promised_date, promised_qty, status) '
+        "VALUES (?, 1, ?, 1, 'delivery', '2026-12-01', ?, 'planned')",
+        [schedule_id, line_id, promised_qty])
+
+
+def _insert_consumption(conn, *, source_id=7201, qty=5.0, pool='billing',
+                        sign='normal', status='active'):
+    import uuid
+    conn.execute(
+        'INSERT INTO doc_flow_edges (id, rule_id, source_bo, source_id, '
+        'target_bo, target_id, quantity, pool, quantity_sign, status) '
+        'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        [uuid.uuid4().hex, 'po_schedule_to_vendor_invoice_line',
+         'purchase_order_schedule', str(source_id),
+         'vendor_invoice_line', '9001', qty, pool, sign, status])
+
+
+def _schedule_row(**overrides):
+    row = {
+        'id': 7201, 'order_id': 1, 'line_id': 7101, 'schedule_no': 1,
+        'schedule_kind': 'delivery', 'promised_date': '2026-12-01',
+        'promised_qty': 10.0, 'status': 'planned',
+    }
+    row.update(overrides)
+    return row
+
+
+def test_close_blocked_when_invoice_consumed(billing_conn):
+    _seed_billing_scene(billing_conn)
+    _insert_consumption(billing_conn, qty=5.0)
+    guard = PurchaseOrderGuardService(_MemDS(billing_conn))
+    old = _order(status='confirmed')
+
+    _expect_rule(lambda: guard.validate_order_write(
+        dict(old, status='closed'), old_data=old), 'PO_CONSUMED_BY_VENDOR_INVOICE')
+
+
+def test_cancel_blocked_when_invoice_consumed(billing_conn):
+    _seed_billing_scene(billing_conn)
+    _insert_consumption(billing_conn, qty=5.0)
+    guard = PurchaseOrderGuardService(_MemDS(billing_conn))
+    old = _order(status='confirmed')
+
+    _expect_rule(lambda: guard.validate_order_write(
+        dict(old, status='cancelled'), old_data=old), 'PO_CONSUMED_BY_VENDOR_INVOICE')
+
+
+def test_close_allowed_when_consumption_fully_reversed(billing_conn):
+    """红字边抵消后净额归零 → 可关闭（净额口径，不是「有边就拦」）。"""
+    _seed_billing_scene(billing_conn)
+    _insert_consumption(billing_conn, qty=5.0, sign='normal')
+    _insert_consumption(billing_conn, qty=5.0, sign='red')
+    guard = PurchaseOrderGuardService(_MemDS(billing_conn))
+    old = _order(status='confirmed')
+
+    guard.validate_order_write(dict(old, status='closed'), old_data=old)
+
+
+def test_close_ignores_other_pool(billing_conn):
+    """ap_match 池消耗不构成 billing 占用 → 可关闭。"""
+    _seed_billing_scene(billing_conn)
+    _insert_consumption(billing_conn, qty=5.0, pool='ap_match')
+    guard = PurchaseOrderGuardService(_MemDS(billing_conn))
+    old = _order(status='confirmed')
+
+    guard.validate_order_write(dict(old, status='closed'), old_data=old)
+
+
+def test_line_delete_blocked_when_invoice_consumed(billing_conn):
+    _seed_billing_scene(billing_conn, order_status='draft')
+    _insert_consumption(billing_conn, qty=5.0)
+    guard = PurchaseOrderGuardService(_MemDS(billing_conn))
+
+    _expect_rule(lambda: guard.validate_line_delete(7101),
+                 'PO_CONSUMED_BY_VENDOR_INVOICE')
+
+
+def test_schedule_delete_blocked_when_invoice_consumed(billing_conn):
+    _seed_billing_scene(billing_conn)
+    _insert_consumption(billing_conn, qty=5.0)
+    guard = PurchaseOrderGuardService(_MemDS(billing_conn))
+
+    _expect_rule(lambda: guard.validate_schedule_delete(7201),
+                 'PO_CONSUMED_BY_VENDOR_INVOICE')
+
+
+def test_schedule_qty_below_consumed_rejected(billing_conn):
+    _seed_billing_scene(billing_conn)
+    _insert_consumption(billing_conn, qty=5.0)
+    guard = PurchaseOrderGuardService(_MemDS(billing_conn))
+    old = _schedule_row()
+
+    _expect_rule(lambda: guard.validate_schedule_write(
+        dict(old, promised_qty=2.0), old_data=old, is_create=False),
+        'PO_CONSUMED_BY_VENDOR_INVOICE')
+
+
+def test_schedule_qty_not_below_consumed_allowed(billing_conn):
+    _seed_billing_scene(billing_conn)
+    _insert_consumption(billing_conn, qty=5.0)
+    guard = PurchaseOrderGuardService(_MemDS(billing_conn))
+    old = _schedule_row()
+
+    guard.validate_schedule_write(
+        dict(old, promised_qty=6.0), old_data=old, is_create=False)
 
 
 def test_non_recoverable_tax_requires_tax_code(conn, ds):

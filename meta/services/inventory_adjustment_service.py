@@ -255,7 +255,8 @@ class InventoryAdjustmentService:
                 'transactions': result.get('transactions') or []}
 
     def reverse(self, adjustment_id: Any,
-                user_info: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+                user_info: Optional[Dict[str, Any]] = None,
+                reason: Optional[str] = None) -> Dict[str, Any]:
         """红冲：委托 ReversalOrchestrator（红字单由声明的创建器生成）。"""
         from meta.core.reversal_orchestrator import ReversalError, execute
 
@@ -274,7 +275,8 @@ class InventoryAdjustmentService:
             outcome = execute(
                 self.ds, schema_id='inventory_adjustment',
                 doc_id=header['id'],
-                reason='红冲 %s' % header['adjustment_no'],
+                reason=str(reason or '').strip()
+                or '红冲 %s' % header['adjustment_no'],
                 user_info=user_info)
         except ReversalError as error:
             raise self._map_reversal_error(error, header) from error

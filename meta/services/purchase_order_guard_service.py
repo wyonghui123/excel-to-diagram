@@ -14,9 +14,12 @@ import logging
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
+from meta.core.doc_flow_schema import DOC_FLOW_CONSUMED_VIEW, POOL_BILLING
 from meta.services.sales_order_amount_service import SalesOrderAmountService, _as_float
 
 logger = logging.getLogger(__name__)
+
+SOURCE_BO_SCHEDULE = 'purchase_order_schedule'
 
 ORDER_TABLE = 'purchase_orders'
 LINE_TABLE = 'purchase_order_lines'
@@ -268,6 +271,15 @@ class PurchaseOrderGuardService:
                     '审批状态 {0} 不允许确认采购订单'.format(approval),
                     field_name='approval_status', rule='PO_APPROVAL_NOT_APPROVED')
 
+        # R-VI-54：关闭 / 取消前不得存在未抵消的 billing 消耗（供应商发票已占用）
+        if new_status in ('closed', 'cancelled'):
+            order_id = data.get('id') or old.get('id')
+            consumed = self._billing_consumed_by_order(order_id)
+            if consumed > 0:
+                raise PurchaseOrderGuardError(
+                    '采购订单已被供应商发票占用 {0}，禁止关闭/取消'.format(consumed),
+                    field_name='status', rule='PO_CONSUMED_BY_VENDOR_INVOICE')
+
     def _validate_header_type(self, type_id: Any) -> None:
         if _is_blank(type_id):
             raise PurchaseOrderGuardError(
@@ -394,6 +406,11 @@ class PurchaseOrderGuardService:
             raise PurchaseOrderGuardError(
                 '采购行存在有效分配，先撤销分配再删除',
                 field_name='status', rule='PO_LINE_HAS_ACTIVE_ALLOCATION')
+        consumed = self._billing_consumed_by_line(line_id)
+        if consumed > 0:
+            raise PurchaseOrderGuardError(
+                '采购行已被供应商发票占用 {0}，禁止删行'.format(consumed),
+                field_name='status', rule='PO_CONSUMED_BY_VENDOR_INVOICE')
 
     def _validate_line_type(self, type_id: Any,
                             order: Optional[Dict[str, Any]]) -> Dict[str, Any]:
@@ -555,6 +572,14 @@ class PurchaseOrderGuardService:
         self._validate_schedule_status(data, old)
         self._validate_schedule_qty_cap(line, promised_qty, old.get('id'))
 
+        # R-VI-54：已被供应商发票占用的计划行，承诺数量不得低于已消耗量
+        if old.get('id'):
+            consumed = self._billing_consumed([old.get('id')])
+            if consumed > promised_qty:
+                raise PurchaseOrderGuardError(
+                    '计划行已被供应商发票占用 {0}，承诺数量不得低于该消耗'.format(consumed),
+                    field_name='promised_qty', rule='PO_CONSUMED_BY_VENDOR_INVOICE')
+
         if _status(data.get('status')) == 'cancelled' \
                 and _status(old.get('status')) != 'cancelled':
             self.reverse_allocations(schedule_id=old.get('id'))
@@ -577,6 +602,11 @@ class PurchaseOrderGuardService:
             raise PurchaseOrderGuardError(
                 '计划行存在有效分配，先撤销分配再删除',
                 field_name='status', rule='PO_SCHEDULE_HAS_ACTIVE_ALLOCATION')
+        consumed = self._billing_consumed([schedule_id])
+        if consumed > 0:
+            raise PurchaseOrderGuardError(
+                '计划行已被供应商发票占用 {0}，禁止删除'.format(consumed),
+                field_name='status', rule='PO_CONSUMED_BY_VENDOR_INVOICE')
 
     def _validate_schedule_status(self, data: Dict[str, Any], old: Dict[str, Any]) -> None:
         old_status = _status(old.get('status')) or 'planned'
@@ -757,6 +787,38 @@ class PurchaseOrderGuardService:
         return bool(self._query(
             "SELECT name FROM sqlite_master WHERE type='table' AND name = ?",
             [name]))
+
+    # -- R-VI-54：billing 池消耗（供应商发票占用） ----------------------
+    def _billing_consumed(self, schedule_ids: List[Any]) -> float:
+        ids = [str(i) for i in schedule_ids if not _is_blank(i)]
+        if not ids or not self._has_consumed_view():
+            return 0.0
+        placeholders = ','.join('?' for _ in ids)
+        rows = self._query(
+            'SELECT COALESCE(SUM(consumed_qty), 0) AS total '
+            '  FROM %s WHERE source_bo = ? AND pool = ? '
+            '   AND source_id IN (%s)' % (DOC_FLOW_CONSUMED_VIEW, placeholders),
+            [SOURCE_BO_SCHEDULE, POOL_BILLING] + ids)
+        return (_num(rows[0].get('total')) or 0.0) if rows else 0.0
+
+    def _billing_consumed_by_line(self, line_id: Any) -> float:
+        if _is_blank(line_id):
+            return 0.0
+        rows = self._query(
+            'SELECT id FROM purchase_order_schedules WHERE line_id = ?', [line_id])
+        return self._billing_consumed([r.get('id') for r in rows])
+
+    def _billing_consumed_by_order(self, order_id: Any) -> float:
+        if _is_blank(order_id):
+            return 0.0
+        rows = self._query(
+            'SELECT id FROM purchase_order_schedules WHERE order_id = ?', [order_id])
+        return self._billing_consumed([r.get('id') for r in rows])
+
+    def _has_consumed_view(self) -> bool:
+        return bool(self._query(
+            "SELECT name FROM sqlite_master WHERE type IN ('table', 'view') "
+            "  AND name = ?", [DOC_FLOW_CONSUMED_VIEW]))
 
     def _validate_allocation_caps(self, data: Dict[str, Any], old: Dict[str, Any]) -> None:
         qty = _num(data.get('qty')) or 0.0

@@ -183,6 +183,11 @@ def register_all_bo_actions(registry=None):
         cancel_handler as transfer_shipment_cancel_handler,
     )
 
+    # W14 R-VI-60: 已过账盘点的定向更正（反向调整单 + 差异回写链）
+    from meta.services.inventory_count_actions import (
+        correct_handler as inventory_count_correct_handler,
+    )
+
     # G15 ETO P2-2: 项目结构基线漂移检查 / 刷新
     from meta.services.project_structure_baseline_service import (
         check_drift_handler as project_structure_baseline_check_drift_handler,
@@ -2093,6 +2098,47 @@ def register_all_bo_actions(registry=None):
         requires_auth=False,
         idempotent=True,
         operation_type='action',
+    )
+
+    # ==================== W14: 盘点更正（R-VI-60） ====================
+    # 盘点单保持 posted 不可逆；更正 = 红冲 post 生成的差异调整单（差异回写链闭合）
+    _inventory_count_output_schema = {
+        'type': 'object',
+        'properties': {
+            'count_id': {'type': 'integer'},
+            'count_no': {'type': 'string'},
+            'status': {'type': 'string'},
+            'adjustment_id': {'type': 'integer'},
+            'adjustment_no': {'type': 'string'},
+            'reversal_adjustment_id': {'type': 'integer'},
+            'reversal_adjustment_no': {'type': 'string'},
+            'reversal_status': {'type': 'string'},
+            'created': {'type': 'integer'},
+            'correction_reason': {'type': 'string'},
+        },
+    }
+    registry.register(
+        'inventory_count.correct',
+        inventory_count_correct_handler,
+        governance='audit',
+        description='已过账盘点更正（红冲差异调整单，盘点单保持 posted 不可逆）',
+        object_type='inventory_count',
+        category='business',
+        permission_required='inventory_count:correct',
+        input_schema={
+            'type': 'object',
+            'required': ['reason'],
+            'properties': {
+                'count_id': {'type': 'integer'},
+                'inventory_count_id': {'type': 'integer'},
+                'id': {'type': 'integer'},
+                'reason': {'type': 'string'},
+                'correction_reason': {'type': 'string'},
+            },
+        },
+        output_schema=_inventory_count_output_schema,
+        requires_auth=True,
+        idempotent=False,
     )
 
     logger.info(f"[BO Action] Registered {len(registry.list_ids())} business action(s)")

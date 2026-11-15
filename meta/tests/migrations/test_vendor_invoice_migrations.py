@@ -37,6 +37,7 @@ from meta.migrations import (
     v271__vendor_invoice_schedule as v271,
     v272__vendor_invoice_payable_views as v272,
     v273__vendor_return_open_amount as v273,
+    v276__drop_vendor_invoice_dead_rule as v276,
 )
 from meta.tests.factories import _vendor_invoice_migration_helpers as MH
 
@@ -144,6 +145,75 @@ def test_v254_rules_and_amount_view(db_path):
         qty_cols = [row[1] for row in conn.execute(
             'PRAGMA table_info(v_doc_flow_consumed_qty)')]
         assert len(qty_cols) == 5
+    finally:
+        conn.close()
+
+
+# ------------------------------------------------------- W14 R-VI-62
+
+def _insert_dead_rule(conn):
+    conn.execute(
+        'INSERT INTO doc_flow_rule (rule_id, source_bo, target_bo, '
+        "source_qty_field, target_qty_field, pool, status) "
+        "VALUES (?, 'vendor_invoice_line', 'vendor_invoice_line', "
+        "'qty', 'qty', 'billing', 'active')",
+        [v276.DEAD_RULE_ID])
+    conn.commit()
+
+
+def test_v276_drops_dead_rule_keeps_live_rules(db_path):
+    assert v254.migrate(db_path, skip_backup=True) is True
+    conn = _connect(db_path)
+    try:
+        _insert_dead_rule(conn)      # 模拟 v254 存量环境
+    finally:
+        conn.close()
+
+    assert v276.migrate(db_path, skip_backup=True) is True
+    assert v276.verify(db_path) is True
+
+    conn = _connect(db_path)
+    try:
+        rules = {row[0]: row[1] for row in conn.execute(
+            'SELECT rule_id, status FROM doc_flow_rule')}
+        assert v276.DEAD_RULE_ID not in rules
+        assert rules['po_schedule_to_vendor_invoice_line'] == 'active'
+        assert rules['receipt_line_to_vendor_invoice_line'] == 'active'
+        assert len(rules) == 2
+    finally:
+        conn.close()
+
+
+def test_v276_refuses_when_edge_referenced(db_path):
+    assert v254.migrate(db_path, skip_backup=True) is True
+    conn = _connect(db_path)
+    try:
+        _insert_dead_rule(conn)
+        conn.execute(
+            'INSERT INTO doc_flow_edges (id, rule_id, source_bo, source_id, '
+            'target_bo, target_id, quantity, quantity_sign, status, pool) '
+            "VALUES ('edge-1', ?, 'vendor_invoice_line', '1', "
+            "'vendor_invoice_line', '2', 1, 'normal', 'active', 'billing')",
+            [v276.DEAD_RULE_ID])
+        conn.commit()
+    finally:
+        conn.close()
+
+    with pytest.raises(RuntimeError):
+        v276.migrate(db_path, skip_backup=True)
+
+
+def test_v276_rollback_restores_dead_rule(db_path):
+    assert v254.migrate(db_path, skip_backup=True) is True
+    assert v276.migrate(db_path, skip_backup=True) is True
+    assert v276.rollback(db_path) is True
+
+    conn = _connect(db_path)
+    try:
+        row = conn.execute(
+            'SELECT status FROM doc_flow_rule WHERE rule_id = ?',
+            [v276.DEAD_RULE_ID]).fetchone()
+        assert row == ('active',)
     finally:
         conn.close()
 

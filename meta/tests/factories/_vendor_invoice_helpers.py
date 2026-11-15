@@ -68,7 +68,14 @@ SUPPORT_DDL = (
     CREATE TABLE IF NOT EXISTS vendor_accounts (
         id INTEGER PRIMARY KEY,
         name VARCHAR(200),
-        default_payment_term_id INTEGER
+        default_payment_term_id INTEGER,
+        relation_id INTEGER
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS party_relations (
+        id INTEGER PRIMARY KEY,
+        status VARCHAR(20) DEFAULT 'active'
     )
     """,
     """
@@ -303,14 +310,6 @@ RULES = (
         'target_qty_field': 'qty',
         'pool': 'ap_match',
     },
-    {
-        'rule_id': 'vendor_invoice_line_to_credit_memo_line',
-        'source_bo': 'vendor_invoice_line',
-        'target_bo': 'vendor_invoice_line',
-        'source_qty_field': 'qty',
-        'target_qty_field': 'qty',
-        'pool': 'billing',
-    },
 )
 
 #: 默认零容差，便于断言边界（金额容差 0.01 兜住四舍五入）
@@ -320,6 +319,10 @@ PARAMS = (
     ('vi_qty_tolerance_order', '0', 'percent'),
     ('vi_amount_tolerance_abs', '0.01', 'absolute'),
     ('vi_rounding_tolerance_abs', '0.01', 'absolute'),
+    # W12 R-VI-55/56：过账策略参数（v275 同构）
+    ('vi_require_supplier_invoice_no', '1', None),
+    ('vi_period_open_months_back', '2', None),
+    ('vi_posting_date_forward_days', '0', None),
 )
 
 
@@ -801,12 +804,26 @@ def seed_currency(ds, *, currency_id=CURRENCY_ID, code='CNY',
 PAYMENT_TERM_ID = 6001
 
 
+def clear_supplier_invoice_no(ds, invoice_id):
+    """清空供应商发票号（模拟线下漏填，验证 R-VI-55 守卫）。"""
+    ds.execute(
+        "UPDATE vendor_invoices SET supplier_invoice_no = '' WHERE id = ?",
+        [invoice_id])
+    ds.commit()
+
+
 def seed_vendor_account(ds, *, account_id=SUPPLIER_ACCOUNT_ID,
-                        default_payment_term_id=None):
+                        default_payment_term_id=None,
+                        relation_status='active'):
+    relation_id = account_id + 1000
+    ds.execute(
+        'INSERT OR REPLACE INTO party_relations (id, status) VALUES (?, ?)',
+        [relation_id, relation_status])
     ds.execute(
         'INSERT OR REPLACE INTO vendor_accounts '
-        '(id, name, default_payment_term_id) VALUES (?, ?, ?)',
-        [account_id, '供应商{0}'.format(account_id), default_payment_term_id])
+        '(id, name, default_payment_term_id, relation_id) VALUES (?, ?, ?, ?)',
+        [account_id, '供应商{0}'.format(account_id), default_payment_term_id,
+         relation_id])
     ds.commit()
 
 

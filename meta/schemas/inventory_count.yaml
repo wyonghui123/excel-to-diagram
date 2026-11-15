@@ -26,13 +26,14 @@ document:
   line_parent_field: count_id
   line_sequence_field: line_no
 doc_effect:
-  # 已知债务（REV-04 / W14）：posted 盘点单当前不可逆且无更正链，取消仅对 draft/counting
-  # 生效。实现「反向调整单 + 再红冲」后改为 reversal: true；在补齐前显式登记豁免。
+  # W14 R-VI-60（spec §25.11.3）：盘点单过账后保持 posted 不可逆——更正不由本单红冲承载，
+  # 而是对 post 生成的「盘点差异调整单」发起反向调整；红字镜像行复制 source_count_line_id，
+  # 差异回写链闭合（inventory_count.correct → inventory_adjustment.reverse）。
   reversal: false
   reversal_waiver:
-    reason: posted 盘点单缺更正链（REV-04），由 W14 补反向调整单后转 true
+    reason: 更正由反向调整单承载（inventory_count.correct → inventory_adjustment.reverse），本单保持 posted 不可逆
+    delegated_to: inventory_adjustment
     ticket: REV-04
-    expires: W14
 table_name: inventory_counts
 description: 库存盘点单头（账面快照 / 实盘录入 / 差异过账）
 display_name_field: count_no
@@ -52,6 +53,7 @@ authorization:
     approve: inventory_count:approve
     post: inventory_count:post
     cancel: inventory_count:cancel
+    correct: inventory_count:correct
 
 import_export:
   auto_crud: false
@@ -81,6 +83,15 @@ actions:
     method: PUT
     path: "/api/v1/inventory_counts/{id}"
     description: 编辑草稿，或推进状态（start / submit / approve / post / cancel）
+  - id: inventory_count_correct
+    name: 盘点更正
+    type: action
+    method: POST
+    path: "/api/v1/inventory_counts/{id}/correct"
+    description: "已过账盘点定向更正：红冲差异调整单，盘点单保持 posted 不可逆（from_states: posted）"
+    action_ref: inventory_count.correct
+    authorization:
+      permission: inventory_count:correct
 
 semantics:
   meaning: 库存盘点单
