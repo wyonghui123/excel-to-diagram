@@ -434,7 +434,7 @@ def test_withdraw_moves_submitted_back_to_draft(conn, ds, monkeypatch):
     assert result['data']['new_status'] == 'draft'
     row = ds.query('SELECT status, approval_status FROM purchase_orders WHERE id=1')[0]
     assert row['status'] == 'draft'
-    assert row['approval_status'] == 'not_required'
+    assert row['approval_status'] == 'withdrawn'
 
 
 def test_withdraw_is_idempotent_on_draft(conn, ds, monkeypatch):

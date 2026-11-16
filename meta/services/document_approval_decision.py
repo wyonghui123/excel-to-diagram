@@ -33,6 +33,8 @@ _STATUS_DRAFT = 'draft'
 _APPROVAL_APPROVED = 'approved'
 _APPROVAL_REJECTED = 'rejected'
 _APPROVAL_NOT_REQUIRED = 'not_required'
+# [D-SU-18] 提交人撤回：区别于 not_required（本就免审批），保住"曾进入审批"的事实
+_APPROVAL_WITHDRAWN = 'withdrawn'
 
 
 def _envelope_error(message: str, code: str = None) -> Dict[str, Any]:
@@ -189,7 +191,8 @@ def withdraw_approval(object_type: str, record_id: Any) -> Dict[str, Any]:
     try:
         ds = _get_ds()
         rows = ds.query(
-            'SELECT id, status FROM {0} WHERE id = ?'.format(table), [record_id])
+            'SELECT id, status, approval_status FROM {0} WHERE id = ?'.format(table),
+            [record_id])
         if not rows:
             return _envelope_error('采购订单不存在: {0}'.format(record_id), 'NOT_FOUND')
         current_status = str(rows[0].get('status') or '')
@@ -200,7 +203,8 @@ def withdraw_approval(object_type: str, record_id: Any) -> Dict[str, Any]:
                 'data': {
                     'new_status': _STATUS_DRAFT,
                     'purchase_order_id': record_id,
-                    'approval_status': _APPROVAL_NOT_REQUIRED,
+                    'approval_status': (rows[0].get('approval_status')
+                                        or _APPROVAL_NOT_REQUIRED),
                     'idempotent': True,
                 },
                 'message': '采购订单已撤回（重复请求）',
@@ -211,7 +215,7 @@ def withdraw_approval(object_type: str, record_id: Any) -> Dict[str, Any]:
                 'INVALID_STATUS',
             )
 
-        result = _execute_update(record_id, _STATUS_DRAFT, _APPROVAL_NOT_REQUIRED)
+        result = _execute_update(record_id, _STATUS_DRAFT, _APPROVAL_WITHDRAWN)
     except Exception as error:  # noqa: BLE001 - 统一转为失败信封
         logger.exception('[document_approval] 采购订单撤回失败: %s', error)
         return _envelope_error('撤回失败: {0}'.format(error))
@@ -236,7 +240,7 @@ def withdraw_approval(object_type: str, record_id: Any) -> Dict[str, Any]:
         'data': {
             'new_status': _STATUS_DRAFT,
             'purchase_order_id': record_id,
-            'approval_status': _APPROVAL_NOT_REQUIRED,
+            'approval_status': _APPROVAL_WITHDRAWN,
         },
         'message': '采购订单已撤回审批',
     }

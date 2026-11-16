@@ -2626,7 +2626,7 @@ CREATE TABLE IF NOT EXISTS purchase_orders (
     net_amount REAL NOT NULL DEFAULT 0,
     tax_amount REAL NOT NULL DEFAULT 0,
     gross_amount REAL NOT NULL DEFAULT 0,
-    approval_status VARCHAR(20) NOT NULL DEFAULT 'not_required' CHECK (approval_status IN ('not_required', 'pending', 'approved', 'rejected')),
+    approval_status VARCHAR(20) NOT NULL DEFAULT 'not_required' CHECK (approval_status IN ('not_required', 'pending', 'approved', 'rejected', 'withdrawn')),
     fulfillment_status VARCHAR(20) CHECK (fulfillment_status IN ('open', 'partially_received', 'received', 'closed')),
     fulfillment_derived_at DATETIME,
     description TEXT,

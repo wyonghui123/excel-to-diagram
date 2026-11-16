@@ -1,12 +1,15 @@
 # -*- coding: utf-8 -*-
 """[State Semantics 2026-11-17] 状态机语义 lint。
 
-断言（spec §7.2，重复边判据按 D-SU-10/TBD-1 调整为含 action_ref）：
+断言（spec §7.2）：
 1. 状态值 snake_case（work_order Title Case 存量豁免，布尔状态对象豁免）。
 2. 每条规则必须有 name 与 ui_hints.label。
-3. 同一 (state_field, from, to, action_ref) 不重复；撤回/驳回同边靠 action_ref 区分。
+3. 同一 (state_field, from, to) 不重复；同边多动作属双事实，撤回等审批轴动作
+   不得声明为状态边（D-SU-18）。
 4. 无不可达状态；终态无出边（posted→reversed 例外）。
 5. action_ref 覆盖率 100%。
+6. action_ref 必须有声明来源（标准动作 id 或 <object>:<verb>，verb 在
+   _transition_actions.yaml 登记），且前缀不得跨对象复制。
 """
 import re
 
@@ -140,17 +143,17 @@ def test_no_duplicate_edges():
     for obj, rules in _state_objects():
         seen = {}
         for rule in rules:
-            action_ref = str(getattr(rule, 'action_ref', '') or '')
             from_states = [str(s) for s in (getattr(rule, 'from_states', None) or [])] or ['*']
             for from_state in from_states:
-                key = (rule.state_field, from_state, rule.to_state, action_ref)
+                key = (rule.state_field, from_state, rule.to_state)
                 if key in seen:
                     violations.append(
                         f'{obj.id}: {key} 重复（{seen[key]} / {rule.id}）')
                 else:
                     seen[key] = rule.id
     assert not violations, (
-        '同一 (state_field, from, to, action_ref) 不得重复声明:\n'
+        '同一 (state_field, from, to) 不得重复声明；'
+        '同边多动作请把审批轴动作留在服务层（D-SU-18）:\n'
         + '\n'.join(violations))
 
 
@@ -193,4 +196,45 @@ def test_action_ref_coverage():
                 violations.append(f'{obj.id}.{rule.id}')
     assert not violations, (
         f'action_ref 覆盖率必须 100%，缺失 {len(violations)} 条:\n'
+        + '\n'.join(violations))
+
+
+def _load_ids(filename, key):
+    from pathlib import Path
+    import yaml
+    path = Path(__file__).resolve().parents[1] / 'schemas' / filename
+    data = yaml.safe_load(path.read_text(encoding='utf-8')) or {}
+    return {str(item['id'] if isinstance(item, dict) else item)
+            for item in data.get(key) or []}
+
+
+def test_action_ref_declared():
+    """[D-SU-19] action_ref 必须有声明来源，且不得跨对象复制。
+
+    合法形态只有两种：
+      · 标准动作 id（_standard_actions.yaml）
+      · <object>:<verb>，object 等于规则所属对象 id，verb 在
+        _transition_actions.yaml 的 transition_verbs 中声明。
+    """
+    standard_ids = _load_ids('_standard_actions.yaml', 'standard_actions')
+    verbs = _load_ids('_transition_actions.yaml', 'transition_verbs')
+    violations = []
+    for obj, rules in _state_objects():
+        for rule in rules:
+            ref = str(getattr(rule, 'action_ref', '') or '').strip()
+            if ref in standard_ids:
+                continue
+            prefix, sep, verb = ref.partition(':')
+            if not sep:
+                violations.append(
+                    f'{obj.id}.{rule.id}: {ref!r} 既非标准动作 id，也不是 <object>:<verb>')
+            elif prefix != obj.id:
+                violations.append(
+                    f'{obj.id}.{rule.id}: {ref!r} 前缀与所属对象 {obj.id!r} 不一致')
+            elif verb not in verbs:
+                violations.append(
+                    f'{obj.id}.{rule.id}: {ref!r} 的 verb {verb!r} 未在 '
+                    f'_transition_actions.yaml 声明')
+    assert not violations, (
+        'action_ref 声明来源校验失败（先在词表登记 verb，再写进 rules）:\n'
         + '\n'.join(violations))

@@ -1138,6 +1138,13 @@ fields:
         label: 审批驳回
         color: danger
         category: inactive
+      # [D-SU-18] 提交人撤回审批：单据回 draft，审批结果记录为 withdrawn
+      # （区别于 not_required = 本就免审批）。写入方唯一：
+      # document_approval_decision.withdraw_approval。
+      - value: withdrawn
+        label: 已撤回
+        color: info
+        category: inactive
     semantics:
       meaning: 审批进度（与订单状态 status 正交）
       filterable: true
@@ -1316,20 +1323,12 @@ rules:
       icon: cancel
       confirm_message: "驳回后订单退回草稿，修改后可重提，确定要驳回吗？"
 
-  # [D-SU-10] 撤回复用 submitted→draft 回退边，与驳回同边不同 action_ref / label。
-  # 实际撤回入口在任务侧 withdraw；该声明用于状态机完备性与动作条展示。
-  - id: withdraw_purchase_order
-    name: 撤回
-    type: state_transition
-    action_ref: purchase_order:withdraw
-    state_field: status
-    from_states: [submitted]
-    to_state: draft
-    triggers: [before_update]
-    ui_hints:
-      label: 撤回
-      icon: undo
-      confirm_message: "撤回后订单退回草稿，可修改后重新提交，确定要撤回吗？"
+  # [D-SU-18 2026-11-17] 撤回不声明状态边：撤回是审批轴动作
+  # （POST /tasks/{id}/withdraw → document_approval_decision.withdraw_approval），
+  # 由服务层写 status=draft + approval_status=withdrawn。
+  # 若在 YAML 再声明一条 submitted→draft 的边，会与上面的 reject 同边重复，
+  # 而 ActionPermissionInterceptor 只按 (state_field, to_state) 首条命中，导致
+  # 撤回按钮校验到驳回权限 —— 这正是 D-SU-18 要消除的双事实。
 
   - id: confirm_purchase_order
     name: 确认订单

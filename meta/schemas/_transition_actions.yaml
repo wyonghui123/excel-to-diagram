@@ -1,0 +1,72 @@
+# 状态迁移动作词表 —— rules.action_ref 的唯一声明来源
+#
+# 本文件纯元数据，不映射数据库表；yaml_loader 跳过下划线前缀文件。
+#
+# rules.action_ref 允许两种形态：
+#   1) 标准动作 id：直接引用 _standard_actions.yaml（activate / deactivate /
+#      lock / unlock / freeze / unfreeze / approve），语义为通用对象动作。
+#   2) 对象动作权限码：<object>:<verb>，其中 <object> 必须等于规则所属对象 id，
+#      <verb> 必须在本文件 transition_verbs 中声明。
+#
+# 为什么需要这份词表：
+#   历史整改中曾为每条 state_transition 造码（如 purchase_order:confirm），
+#   但这些码没有任何声明来源，运行时 ActionPermissionInterceptor 严格比对
+#   user.permissions，导致非 admin 用户 403，且无法判断哪些码是真实契约。
+#   词表把「可以出现哪些 verb」收敛为一份可审阅的清单：新增动作必须先在
+#   此登记，再由 lint 兜住拼写错误与跨对象复制粘贴。
+#
+# 校验入口：meta/tests/test_state_semantics_lint.py::test_action_ref_declared
+
+transition_verbs:
+  # ── 发起 / 变更 ──
+  - submit
+  - create
+  - revise
+  - apply
+  - retry
+  - retry_write
+
+  # ── 审批判定 ──
+  - approve
+  - reject
+
+  # ── 执行 / 履约 ──
+  - confirm
+  - plan
+  - start
+  - accept
+  - hold
+  - resume
+  - resolve
+  - complete
+  - release
+  - stage
+  - ship
+  - receive
+  - post
+  - process
+  - deliver
+  - fail
+  - mark_written
+  - mark_failed
+
+  # ── 收尾 / 冲销 ──
+  - close
+  - cancel
+  - reopen
+  - reverse
+
+  # ── 启停 / 版本切换 ──
+  - enable
+  - disable
+  - set_current
+  - unset_current
+
+  # ── 序列号生命周期 ──
+  - in_stores
+  - issued
+  - in_transit
+  - shipped
+  - consumed
+  - returned
+  - scrapped

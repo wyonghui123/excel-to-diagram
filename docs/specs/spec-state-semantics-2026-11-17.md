@@ -28,7 +28,7 @@
 - 不重构服务层动作实现（`*_actions.py` 继续负责条件与事务）。
 - 不迁移 `work_order` 存量状态值大小写（成本高、收益低，见 D-SU-06）。
 - 不引入 Fusion 的三级关闭（Closed for Receiving/Invoicing/Finally Closed），见 D-SU-11、N-SU-04。
-- 不新增 `withdrawn` 独立状态，撤回语义复用回退边（见 D-SU-04、D-SU-10）。
+- 不新增 `withdrawn` 独立**单据状态**；撤回记在审批轴 `approval_status=withdrawn`，不声明状态边（见 D-SU-18）。
 
 ---
 
@@ -80,7 +80,7 @@
 | 状态 | 语义 | 是否终态 | 允许出边 |
 |---|---|---|---|
 | `draft` | 草稿/未提交 | 否 | submit、cancel |
-| `submitted` | 已提交待处理 | 否 | approve、reject、withdraw、cancel |
+| `submitted` | 已提交待处理 | 否 | approve、reject、cancel（撤回走审批轴，不占状态边） |
 | `approved` | 已批准待执行 | 否 | execute/apply、close、cancel |
 | `rejected` | 已驳回 | 否 | revise（回 `draft`） |
 | `cancelled` | 已取消/撤回 | 是 | 无 |
@@ -100,7 +100,7 @@
 | `submit` | 提交 | submitted |
 | `approve` | 审批通过 | approved / confirmed |
 | `reject` | 驳回（可修改重提） | rejected → draft |
-| `withdraw` | 撤回（提交人主动收回，尚待处理） | cancelled |
+| `withdraw` | 撤回（提交人主动收回，尚待处理） | `approval_status=withdrawn`，单据回 `draft` |
 | `cancel` | 取消（业务终止） | cancelled |
 | `close` | 关闭（业务结束） | closed |
 | `post` | 过账 | posted |
@@ -153,7 +153,7 @@
 
 - `work_order` Title Case 状态值：记技术债 D-SU-06，新增对象禁止效仿。
 - 布尔状态机 4 对象：短期保留，label 统一"启用/停用"；单据禁用布尔状态（D-SU-14）。
-- PO 提交段的"取消"实为撤回：`cancelled` 边去掉 `submitted`，撤回复用 `submitted→draft`（D-SU-10）。
+- PO 提交段的"取消"实为撤回：`cancelled` 边去掉 `submitted`；撤回由审批轴承担（`approval_status=withdrawn`，单据回 `draft`），YAML 不再声明与 `reject` 重复的 `submitted→draft` 边（D-SU-18）。
 
 ### 4.5 实际落地（2026-11-17）
 
@@ -162,7 +162,7 @@
 | `transfer_order` | 新增 `release`（draft→released）、`close`（released→closed）、`cancel`（draft\|released→cancelled） |
 | `project` | 新增 `pending_close` 状态；`activate` 放开 `inactive`；新增 `complete`/`reopen`；`close` 改为 `pending_close→closed` |
 | `attribute_definition` | 新增 `deprecate`（active→deprecated）；`deactivate` 移除 `deprecated` 出边 |
-| `purchase_order` | 删除 `approve` 重复边，保留 `confirm`；审批轴由采购服务层守卫（R-PO-12），YAML 不重复声明 precondition；新增 `withdraw`（submitted→draft）；`cancel` 移除 `submitted` |
+| `purchase_order` | 删除 `approve` 重复边，保留 `confirm`；审批轴由采购服务层守卫（R-PO-12），YAML 不重复声明 precondition；撤回不声明状态边，`approval_status` 新增 `withdrawn`（写入方唯一 `withdraw_approval`）；`cancel` 移除 `submitted` |
 | `requisition` / `service_request` / `change_request` | 新增 `revise`（rejected→draft） |
 | `shipment` | `cancel` 放开 `staged` |
 | `change_request` | 新增 `retry`（failed→approved）、`archive`（applied→closed）；状态枚举补 `closed` |
@@ -181,7 +181,7 @@ Lint 新增 `meta/tests/test_state_semantics_lint.py`，5 条断言全绿；`wor
 | S-01 | 状态值三种风格（snake_case / Title Case / 布尔） | 违规 | 新增对象强制 snake_case；存量仅 work_order 豁免 |
 | S-02 | `True/False`、`1/0` 作为状态 | 违规 | 单据禁用布尔状态；主数据允许 `is_active`（D-SU-14） |
 | S-03 | 停用/禁用/冻结、取消/作废、红冲/冲销、通过/批准混用 | 违规 | 按 §3.3 收敛文案，状态值不动 |
-| S-04 | PO `submitted` 的"取消"实为撤回 | 语义偏差 | `cancelled` 去掉 `submitted`，撤回复用回退边（D-SU-10） |
+| S-04 | PO `submitted` 的"取消"实为撤回 | 语义偏差 | `cancelled` 去掉 `submitted`；撤回走审批轴，不声明重复状态边（D-SU-18） |
 | S-05 | `close` 粒度单一 | 可接受 | 不引入三级关闭；粒度用属性字段（D-SU-11） |
 | S-06 | `rejected` 既有终态又有回退（PO） | 违规 | 统一回退 `draft`；不设终态驳回（D-SU-15） |
 | S-07 | `action_ref` 89 条为空 | 风险 | 有权限码必填，纳入 lint |
@@ -213,9 +213,10 @@ Lint 新增 `meta/tests/test_state_semantics_lint.py`，5 条断言全绿；`wor
 新增 `meta/tests/test_state_semantics_lint.py`，断言：
 1. 新增/非豁免对象的状态值全部 `^[a-z][a-z0-9_]*$`。
 2. 所有规则有 `name` 与 `ui_hints.label`。
-3. 同一 `(state_field, from, to, action_ref)` 不重复（撤回/驳回复用同边时靠 `action_ref` 区分）。
+3. 同一 `(state_field, from, to)` 不重复；同边多动作属双事实，审批轴动作（撤回等）不得声明为状态边（D-SU-18）。
 4. 无不可达状态、无终态出边（`posted→reversed` 除外）。
 5. `action_ref` 覆盖率 = 100%（无权限码的填标准动作池 id）。
+6. `action_ref` 必须有声明来源：标准动作 id 或 `<object>:<verb>`，verb 登记在 `meta/schemas/_transition_actions.yaml`，且前缀必须等于所属对象 id（D-SU-19）。
 
 ### 7.3 回归
 - `python d:\filework\test.py --file meta/tests/test_state_machine_guard.py,meta/tests/test_state_semantics_lint.py --force`
@@ -245,10 +246,12 @@ Lint 新增 `meta/tests/test_state_semantics_lint.py`，5 条断言全绿；`wor
 | D-SU-15 | 不设 `rejected_final`；驳回统一回 draft | Jira resolution 与状态分离 |
 | D-SU-16 | 行对象禁止 `closed→cancelled` | D365 只取消剩余未了结数量 |
 | D-SU-17 | `rate_table.usage_status` 改名 `status`（P2） | 词表统一；需迁移脚本 |
+| D-SU-18 | 撤回不声明状态边；`approval_status` 新增 `withdrawn`，单据回 `draft` | Salesforce `allowRecall` 是审批请求动作、不改记录状态；Workday Rescind 回滚数据；同边多动作会让拦截器首条命中，撤回按钮校验到驳回权限 |
+| D-SU-19 | `action_ref` 必须有声明来源：标准动作 id 或 `<object>:<verb>`，verb 登记在 `_transition_actions.yaml` | Workday 三类安全策略 / Fusion duty role / SAP release code 均为动作级授权；此前 89 条码无声明来源，非 admin 恒 403 |
 
 不采纳：
 - N-SU-01 全量重命名状态值（含 work_order）：破坏存量数据与前端。
-- N-SU-02 引入 `withdrawn` 独立状态：当前需求可用文案区分。
+- N-SU-02 引入 `withdrawn` 独立**单据状态**：审批轴字段可用（D-SU-18），状态轴不加。
 - N-SU-03 把审批结果并入 `status`：违反两轴模型。
 - N-SU-04 引入 `closed_for_receiving` / `closed_for_invoicing` / `finally_closed` 多级状态：改用 `close_scope` 属性。
 
@@ -271,7 +274,7 @@ Lint 新增 `meta/tests/test_state_semantics_lint.py`，5 条断言全绿；`wor
 
 | TBD | 结论 | 依据 | 落点 |
 |---|---|---|---|
-| TBD-1 `withdrawn` | **不新增状态**。PO 提交段的"取消"收敛为**撤回**：`cancel_purchase_order.from_states` 去掉 `submitted`，撤回复用既有 `submitted→draft` 边（与 `reject_purchase_order` 同边，靠 `action_ref` 区分文案） | D365 撤回=退回重审；Coupa 无 withdrawn；Fusion 有 Withdrawn 但会多一个与 draft 高度重叠的状态 | D-SU-10；改 `purchase_order.yaml` |
+| TBD-1 `withdrawn` | **不新增单据状态**。PO 提交段的"取消"收敛为**撤回**：`cancel_purchase_order.from_states` 去掉 `submitted`；撤回由审批轴写 `approval_status=withdrawn` + 单据回 `draft`，YAML 不声明状态边（Salesforce/Workday 二次研究后修正原"复用回退边"方案） | Salesforce `allowRecall` 不改记录状态、Final Actions 才写记录；Workday Rescind 回滚数据；Fusion 合同撤回回 Draft；同边声明第二个动作会触发拦截器首条命中 | D-SU-18；改 `purchase_order.yaml` + `document_approval_decision.py` |
 | TBD-2 `finally_closed` | **不新增状态、不引入三级关闭**。关闭粒度用属性表达（`close_scope`/`close_reason`）；财务归档用 `archived_at` 时间戳 | ServiceNow 用关闭结果码；NetSuite/Coupa 单一 Closed；Ariba 的两级是"可改/全锁"，不是两个生命周期状态 | D-SU-11；N-SU-04 |
 | TBD-3 PO `on_hold` | **本期不引入**。若后续确需暂停收发货，采用"**单一 `on_hold` 状态 + `hold_reason` 枚举**（buyer/currency/supplier）"，并成对补 `hold`/`resume` 两条边与收发货守卫 | Coupa 两个 Hold 是同一状态的两个原因码；Fusion On Hold 可恢复 | D-SU-12 |
 | TBD-4 project `pending_close` | **建议采纳**（待拍板）：新增 `pending_close`，补 `active→pending_close`(complete)、`pending_close→closed`(close)、`pending_close→active`(reopen) | Fusion Pending Close→Closed；SAP TECO→CLSD 且 TECO 可撤销；D365 Project Ops **Complete→Close** 两段式 | D-SU-13；改 `project.yaml` |
@@ -282,7 +285,7 @@ Lint 新增 `meta/tests/test_state_semantics_lint.py`，5 条断言全绿；`wor
 
 ### 9.3 需拍板的 3 点
 
-1. **TBD-1**：PO 提交段的"取消"是否改为"撤回"（`cancelled` 边去掉 `submitted`）——会改变现有按钮可见性。
+1. **TBD-1**（已决）：PO 提交段的"取消"改为"撤回"（`cancelled` 边去掉 `submitted`），撤回走审批轴、不声明状态边（D-SU-18）。
 2. **TBD-4**：project 是否新增 `pending_close`（新增状态 + 3 条边）。
 3. **TBD-7**：4 类行对象是否禁止 `closed→cancelled`（删 4 条边）。
 
