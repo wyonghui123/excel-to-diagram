@@ -651,8 +651,9 @@ doc_effect:
 # 委托 shipment_service 执行（delivered_qty 唯一写入口）。
 rules:
   - id: release_shipment
-    name: 释放交货单
+    name: 释放
     type: state_transition
+    action_ref: shipment:release
     state_field: status
     from_states: [draft]
     to_state: released
@@ -665,6 +666,7 @@ rules:
   - id: stage_shipment
     name: 拣货确认
     type: state_transition
+    action_ref: shipment:stage
     state_field: status
     from_states: [released]
     to_state: staged
@@ -677,6 +679,7 @@ rules:
   - id: ship_shipment
     name: 发运确认
     type: state_transition
+    action_ref: shipment:ship
     state_field: status
     from_states: [staged]
     to_state: shipped
@@ -690,6 +693,7 @@ rules:
   - id: receive_shipment
     name: 签收
     type: state_transition
+    action_ref: shipment:receive
     state_field: status
     from_states: [shipped]
     to_state: delivered
@@ -700,8 +704,9 @@ rules:
       confirm_message: "确认客户已签收，确定吗？"
 
   - id: reverse_shipment
-    name: 冲销交货单
+    name: 冲销
     type: state_transition
+    action_ref: shipment:reverse
     state_field: status
     from_states: [shipped, delivered]
     to_state: reversed
@@ -712,8 +717,9 @@ rules:
       confirm_message: "冲销将反向过账库存并回退序列号 / 装箱 / 预留台账，仅用于数据错误；业务退货请用反向交货。确定冲销吗？"
 
   - id: close_shipment
-    name: 关闭交货单
+    name: 关闭
     type: state_transition
+    action_ref: shipment:close
     state_field: status
     from_states: [delivered]
     to_state: closed
@@ -724,10 +730,11 @@ rules:
       confirm_message: "关闭后单据归档，确定关闭吗？"
 
   - id: cancel_shipment
-    name: 取消交货单
+    name: 取消
     type: state_transition
+    action_ref: shipment:cancel
     state_field: status
-    from_states: [draft, released]
+    from_states: [draft, released, staged]
     to_state: cancelled
     triggers: [before_update]
     ui_hints:

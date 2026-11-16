@@ -138,7 +138,8 @@ class TestProjectDeclaration:
     def test_status_enum_starts_from_draft(self):
         field = _field(_load_raw('project'), 'status')
         values = [e['value'] for e in field['enum_values']]
-        assert values == ['draft', 'active', 'inactive', 'closed', 'cancelled']
+        assert values == ['draft', 'active', 'inactive', 'pending_close',
+                          'closed', 'cancelled']
         assert field['default'] == 'draft'
         initial = [e for e in field['enum_values'] if e.get('is_initial')]
         assert len(initial) == 1 and initial[0]['value'] == 'draft'
@@ -218,9 +219,11 @@ class TestProjectDeclaration:
             (r['id'], tuple(r['from_states']), r['to_state']) for r in rules
         }
         assert transitions == {
-            ('activate_project', ('draft',), 'active'),
+            ('activate_project', ('draft', 'inactive'), 'active'),
             ('deactivate_project', ('active',), 'inactive'),
-            ('close_project', ('active', 'inactive'), 'closed'),
+            ('complete_project', ('active',), 'pending_close'),
+            ('close_project', ('pending_close',), 'closed'),
+            ('reopen_project', ('pending_close',), 'active'),
             ('cancel_project', ('draft', 'active'), 'cancelled'),
         }
         for rule in rules:

@@ -160,7 +160,7 @@ fields:
     db_column: status
     required: true
     default: draft
-    description: 项目状态（草稿 / 进行中 / 已停用 / 已关闭 / 已取消）
+    description: 项目状态（草稿 / 进行中 / 已停用 / 待关闭 / 已关闭 / 已取消）
     enum_values:
       - value: draft
         label: 草稿
@@ -175,6 +175,10 @@ fields:
         label: 已停用
         color: warning
         category: inactive
+      - value: pending_close
+        label: 待关闭
+        color: warning
+        category: active
       - value: closed
         label: 已关闭
         color: info
@@ -469,10 +473,11 @@ fields:
 # ────────────────────────────────────────────
 rules:
   - id: activate_project
-    name: 启用项目
+    name: 启用
     type: state_transition
+    action_ref: activate
     state_field: status
-    from_states: [draft]
+    from_states: [draft, inactive]
     to_state: active
     triggers: [before_update]
     ui_hints:
@@ -481,8 +486,9 @@ rules:
       confirm_message: "启用后项目进入进行中状态，确定要启用吗？"
 
   - id: deactivate_project
-    name: 停用项目
+    name: 停用
     type: state_transition
+    action_ref: deactivate
     state_field: status
     from_states: [active]
     to_state: inactive
@@ -492,11 +498,26 @@ rules:
       icon: pause
       confirm_message: "停用后项目不再承接新单据，确定要停用吗？"
 
-  - id: close_project
-    name: 关闭项目
+  # [D-SU-13] 两段式关单：先完成（active→pending_close），再关闭（pending_close→closed）。
+  - id: complete_project
+    name: 完成
     type: state_transition
+    action_ref: project:complete
     state_field: status
-    from_states: [active, inactive]
+    from_states: [active]
+    to_state: pending_close
+    triggers: [before_update]
+    ui_hints:
+      label: 完成
+      icon: check_circle
+      confirm_message: "标记完成后项目进入待关闭状态，不再承接新单据，确定吗？"
+
+  - id: close_project
+    name: 关闭
+    type: state_transition
+    action_ref: project:close
+    state_field: status
+    from_states: [pending_close]
     to_state: closed
     triggers: [before_update]
     ui_hints:
@@ -504,9 +525,23 @@ rules:
       icon: lock
       confirm_message: "关闭后项目只读，确定要关闭吗？"
 
-  - id: cancel_project
-    name: 取消项目
+  - id: reopen_project
+    name: 重新打开
     type: state_transition
+    action_ref: project:reopen
+    state_field: status
+    from_states: [pending_close]
+    to_state: active
+    triggers: [before_update]
+    ui_hints:
+      label: 重新打开
+      icon: undo
+      confirm_message: "重新打开后项目恢复进行中，可继续承接单据，确定吗？"
+
+  - id: cancel_project
+    name: 取消
+    type: state_transition
+    action_ref: project:cancel
     state_field: status
     from_states: [draft, active]
     to_state: cancelled

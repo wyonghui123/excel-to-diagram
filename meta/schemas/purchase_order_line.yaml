@@ -945,8 +945,9 @@ fields:
 
 rules:
   - id: close_purchase_order_line
-    name: 关闭订单行
+    name: 关闭
     type: state_transition
+    action_ref: purchase_order_line:close
     state_field: status
     from_states: [open]
     to_state: closed
@@ -956,11 +957,13 @@ rules:
       icon: archive
       confirm_message: "关闭后该行不再参与履约推进，确定要关闭吗？"
 
+  # [D-SU-16] 行对象只允许取消未了结行，closed 不可再取消。
   - id: cancel_purchase_order_line
-    name: 取消订单行
+    name: 取消
     type: state_transition
+    action_ref: purchase_order_line:cancel
     state_field: status
-    from_states: [open, closed]
+    from_states: [open]
     to_state: cancelled
     triggers: [before_update]
     ui_hints:

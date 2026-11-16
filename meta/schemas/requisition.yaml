@@ -483,8 +483,9 @@ relations:
 # 审批执行复用 tasks(type=approval)；审批通过不产生执行单据。
 rules:
   - id: submit_requisition
-    name: 提交采购申请
+    name: 提交
     type: state_transition
+    action_ref: requisition:submit
     state_field: status
     from_states: [draft]
     to_state: submitted
@@ -495,33 +496,50 @@ rules:
       confirm_message: "提交后进入审批；审批策略为空时直接批准。确定要提交吗？"
 
   - id: approve_requisition
-    name: 批准采购申请
+    name: 审批通过
     type: state_transition
+    action_ref: requisition:approve
     state_field: status
     from_states: [submitted]
     to_state: approved
     triggers: [before_update]
     ui_hints:
-      label: 批准
+      label: 审批通过
       icon: check_circle
       highlight: true
       confirm_message: "批准后申请进入可寻源状态，确定要批准吗？"
 
   - id: reject_requisition
-    name: 驳回采购申请
+    name: 审批驳回
     type: state_transition
+    action_ref: requisition:reject
     state_field: status
     from_states: [submitted]
     to_state: rejected
     triggers: [before_update]
     ui_hints:
-      label: 驳回
+      label: 审批驳回
       icon: close_circle
-      confirm_message: "驳回后申请终止，确定要驳回吗？"
+      confirm_message: "驳回后申请退回草稿，修改后可重新提交，确定要驳回吗？"
+
+  # [D-SU-02] 驳回可重提：rejected 不是终态。
+  - id: revise_requisition
+    name: 修改重提
+    type: state_transition
+    action_ref: requisition:revise
+    state_field: status
+    from_states: [rejected]
+    to_state: draft
+    triggers: [before_update]
+    ui_hints:
+      label: 修改重提
+      icon: edit
+      confirm_message: "退回草稿后可修改并重新提交，确定吗？"
 
   - id: close_requisition
-    name: 关闭采购申请
+    name: 关闭
     type: state_transition
+    action_ref: requisition:close
     state_field: status
     from_states: [approved]
     to_state: closed
@@ -532,8 +550,9 @@ rules:
       confirm_message: "关闭后申请只读，确定要关闭吗？"
 
   - id: cancel_requisition
-    name: 取消采购申请
+    name: 取消
     type: state_transition
+    action_ref: requisition:cancel
     state_field: status
     from_states: [draft, submitted, approved]
     to_state: cancelled

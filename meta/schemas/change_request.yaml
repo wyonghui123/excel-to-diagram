@@ -108,6 +108,10 @@ fields:
         label: 生效失败
         color: danger
         category: inactive
+      - value: closed
+        label: 已归档
+        color: info
+        category: inactive
       - value: cancelled
         label: 已取消
         color: warning
@@ -284,7 +288,7 @@ rules:
       confirm_message: "提交后将创建审批任务，申请内容不可再修改，确定要提交吗？"
 
   - id: approve_change_request
-    name: 通过
+    name: 审批通过
     type: state_transition
     state_field: status
     from_states: [submitted]
@@ -292,13 +296,13 @@ rules:
     triggers: [before_update]
     action_ref: "change_request:approve"
     ui_hints:
-      label: 通过
+      label: 审批通过
       icon: check_circle
       highlight: true
       confirm_message: "通过后申请可被执行生效，确定要通过吗？"
 
   - id: reject_change_request
-    name: 驳回
+    name: 审批驳回
     type: state_transition
     state_field: status
     from_states: [submitted]
@@ -306,9 +310,23 @@ rules:
     triggers: [before_update]
     action_ref: "change_request:reject"
     ui_hints:
-      label: 驳回
+      label: 审批驳回
       icon: cancel
       confirm_message: "驳回后该申请不再生效，确定要驳回吗？"
+
+  # [D-SU-02] 驳回可重提：rejected 不是终态。
+  - id: revise_change_request
+    name: 修改重提
+    type: state_transition
+    state_field: status
+    from_states: [rejected]
+    to_state: draft
+    triggers: [before_update]
+    action_ref: "change_request:revise"
+    ui_hints:
+      label: 修改重提
+      icon: edit
+      confirm_message: "退回草稿后可修改并重新提交审批，确定吗？"
 
   - id: apply_change_request
     name: 生效
@@ -338,10 +356,38 @@ rules:
       hidden: true
       confirm_message: "系统内部使用"
 
+  # [S-? 技术失败可重试] failed 不是终态，回到 approved 重新执行生效。
+  - id: retry_change_request
+    name: 重试生效
+    type: state_transition
+    state_field: status
+    from_states: [failed]
+    to_state: approved
+    triggers: [before_update]
+    action_ref: "change_request:retry"
+    ui_hints:
+      label: 重试生效
+      icon: redo
+      confirm_message: "重试将再次执行生效链路，确定吗？"
+
+  # [D-SU-11] applied 用关闭归档收尾，不引入多级关闭状态。
+  - id: archive_change_request
+    name: 归档
+    type: state_transition
+    state_field: status
+    from_states: [applied]
+    to_state: closed
+    triggers: [before_update]
+    action_ref: "change_request:close"
+    ui_hints:
+      label: 归档
+      icon: archive
+      confirm_message: "归档后申请只读，确定归档吗？"
+
   # [G3 审批闭环] 审批任务取消 / 超时 / 死信时由系统内部推进，消灭 submitted 悬挂态。
   # 不面向用户：ui_hints.hidden，且不在任何前端动作条露出。
   - id: cancel_change_request
-    name: 取消申请
+    name: 取消
     type: state_transition
     state_field: status
     from_states: [submitted]

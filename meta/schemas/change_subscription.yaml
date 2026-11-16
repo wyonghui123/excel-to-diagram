@@ -194,6 +194,7 @@ rules:
   - id: enable_subscription
     name: 启用订阅
     type: state_transition
+    action_ref: change_subscription:enable
     state_field: enabled
     from_states: [false]
     to_state: true
@@ -207,6 +208,7 @@ rules:
   - id: disable_subscription
     name: 禁用订阅
     type: state_transition
+    action_ref: change_subscription:disable
     state_field: enabled
     from_states: [true]
     to_state: false

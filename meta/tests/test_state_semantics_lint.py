@@ -1,0 +1,181 @@
+# -*- coding: utf-8 -*-
+"""[State Semantics 2026-11-17] 状态机语义 lint。
+
+断言（spec §7.2，重复边判据按 D-SU-10/TBD-1 调整为含 action_ref）：
+1. 状态值 snake_case（work_order Title Case 存量豁免，布尔状态对象豁免）。
+2. 每条规则必须有 name 与 ui_hints.label。
+3. 同一 (state_field, from, to, action_ref) 不重复；撤回/驳回同边靠 action_ref 区分。
+4. 无不可达状态；终态无出边（posted→reversed 例外）。
+5. action_ref 覆盖率 100%。
+"""
+import re
+
+import pytest
+
+from meta.core.models import RuleType, registry
+
+STATE_PATTERN = re.compile(r'^[a-z][a-z0-9_]*$')
+# D-SU-06：work_order 存量 Title Case 状态值不迁移，仅此对象豁免大小写。
+EXEMPT_STATE_CASE = {'work_order'}
+BOOLEAN_STATE_VALUES = {'True', 'False', 'true', 'false', '1', '0'}
+# §3.2：posted 是终态但允许唯一出边 reverse。
+TERMINAL_OUTBOUND_ALLOWED = {('posted', 'reversed')}
+
+
+@pytest.fixture(scope='module', autouse=True)
+def _loaded_schemas():
+    from meta.tests.conftest import get_shared_app
+    get_shared_app()
+
+
+def _rule_type(rule):
+    rule_type = getattr(rule, 'rule_type', '')
+    return str(getattr(rule_type, 'value', rule_type))
+
+
+def _state_rules(obj):
+    return [r for r in getattr(obj, 'rules', None) or []
+            if _rule_type(r) == RuleType.STATE_TRANSITION.value]
+
+
+def _state_objects():
+    pairs = []
+    for obj in registry.get_all().values():
+        rules = _state_rules(obj)
+        if rules:
+            pairs.append((obj, rules))
+    return pairs
+
+
+def _declared_states(obj, state_field):
+    """状态字段的取值：优先字段 enum_values，其次对象级 states。"""
+    for field in getattr(obj, 'fields', None) or []:
+        if field.id == state_field:
+            values = [str(item.get('value')) for item in
+                      (getattr(field, 'enum_values', None) or [])
+                      if item.get('value') is not None]
+            if values:
+                return values
+            break
+    return [str(getattr(state, 'code', '')) for state in
+            (getattr(obj, 'states', None) or []) if getattr(state, 'code', '')]
+
+
+def _initial_states(obj, state_field):
+    initial = set()
+    for field in getattr(obj, 'fields', None) or []:
+        if field.id != state_field:
+            continue
+        for item in getattr(field, 'enum_values', None) or []:
+            if item.get('is_initial') or item.get('category') == 'initial':
+                initial.add(str(item.get('value')))
+    for state in getattr(obj, 'states', None) or []:
+        if getattr(state, 'category', '') == 'initial':
+            initial.add(str(state.code))
+    initial.add('draft')
+    return initial
+
+
+def _terminal_states(obj):
+    terminal = set()
+    for state in getattr(obj, 'states', None) or []:
+        if getattr(state, 'category', '') == 'terminal':
+            terminal.add(str(state.code))
+    # §3.2 保留字终态；posted 通过 TERMINAL_OUTBOUND_ALLOWED 放行 reverse。
+    terminal |= {'closed', 'cancelled', 'reversed', 'posted'}
+    return terminal
+
+
+def _is_boolean_object(states):
+    return bool(states) and set(states) <= BOOLEAN_STATE_VALUES
+
+
+def test_state_values_are_snake_case():
+    violations = []
+    for obj, rules in _state_objects():
+        if obj.id in EXEMPT_STATE_CASE:
+            continue
+        for state_field in {r.state_field for r in rules}:
+            states = _declared_states(obj, state_field)
+            if not states or _is_boolean_object(states):
+                continue
+            bad = [s for s in states if not STATE_PATTERN.match(s)]
+            if bad:
+                violations.append(f'{obj.id}.{state_field}: {bad}')
+    assert not violations, (
+        '状态值必须为 snake_case 小写（豁免对象：'
+        f'{sorted(EXEMPT_STATE_CASE)}）:\n' + '\n'.join(violations))
+
+
+def test_rules_have_name_and_label():
+    violations = []
+    for obj, rules in _state_objects():
+        for rule in rules:
+            label = getattr(getattr(rule, 'ui_hints', None), 'label', '') or ''
+            if not str(getattr(rule, 'name', '') or '').strip():
+                violations.append(f'{obj.id}.{rule.id}: 缺 name')
+            if not str(label).strip():
+                violations.append(f'{obj.id}.{rule.id}: 缺 ui_hints.label')
+    assert not violations, (
+        '每条状态规则必须有 name 与 ui_hints.label:\n' + '\n'.join(violations))
+
+
+def test_no_duplicate_edges():
+    violations = []
+    for obj, rules in _state_objects():
+        seen = {}
+        for rule in rules:
+            action_ref = str(getattr(rule, 'action_ref', '') or '')
+            from_states = [str(s) for s in (getattr(rule, 'from_states', None) or [])] or ['*']
+            for from_state in from_states:
+                key = (rule.state_field, from_state, rule.to_state, action_ref)
+                if key in seen:
+                    violations.append(
+                        f'{obj.id}: {key} 重复（{seen[key]} / {rule.id}）')
+                else:
+                    seen[key] = rule.id
+    assert not violations, (
+        '同一 (state_field, from, to, action_ref) 不得重复声明:\n'
+        + '\n'.join(violations))
+
+
+def test_states_reachable_and_terminal_closed():
+    violations = []
+    for obj, rules in _state_objects():
+        fields = {r.state_field for r in rules}
+        for state_field in fields:
+            states = _declared_states(obj, state_field)
+            if not states or _is_boolean_object(states):
+                continue
+            reachable = _initial_states(obj, state_field)
+            for rule in rules:
+                if rule.state_field == state_field:
+                    reachable.add(str(rule.to_state))
+            unreachable = [s for s in states if s not in reachable]
+            if unreachable:
+                violations.append(f'{obj.id}.{state_field}: 不可达状态 {unreachable}')
+
+            terminal = _terminal_states(obj)
+            for rule in rules:
+                if rule.state_field != state_field:
+                    continue
+                for from_state in getattr(rule, 'from_states', None) or []:
+                    from_state = str(from_state)
+                    if (from_state in terminal
+                            and (from_state, str(rule.to_state)) not in TERMINAL_OUTBOUND_ALLOWED):
+                        violations.append(
+                            f'{obj.id}: 终态 {from_state} 存在出边 → {rule.to_state}'
+                            f'（{rule.id}）')
+    assert not violations, (
+        '状态可达性与终态不可逆检查失败:\n' + '\n'.join(violations))
+
+
+def test_action_ref_coverage():
+    violations = []
+    for obj, rules in _state_objects():
+        for rule in rules:
+            if not str(getattr(rule, 'action_ref', '') or '').strip():
+                violations.append(f'{obj.id}.{rule.id}')
+    assert not violations, (
+        f'action_ref 覆盖率必须 100%，缺失 {len(violations)} 条:\n'
+        + '\n'.join(violations))

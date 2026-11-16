@@ -595,6 +595,7 @@ rules:
     kind: instance        # 🆕 v2: 此 action 绑定到具体 version 实例
     audit: true           # 🆕 v2: 自动写 audit_log（默认 true）
     type: state_transition
+    action_ref: version:set_current
     state_field: is_current
     from_states: [false]
     to_state: true
@@ -609,6 +610,7 @@ rules:
   - id: unset_current_version
     name: 取消当前版本
     type: state_transition
+    action_ref: version:unset_current
     state_field: is_current
     from_states: [true]
     to_state: false

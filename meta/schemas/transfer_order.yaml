@@ -784,11 +784,51 @@ ui_view_config:
       enableAutoCrud: true
       rowMutability: fullEditable
 
-# 调拨发货红冲：原地红冲发货事实（released → reversed），不新建反向调拨单
 rules:
-  - id: reverse_transfer_shipment
-    name: 调拨发货红冲
+  - id: release_transfer_order
+    name: 下达
     type: state_transition
+    action_ref: transfer_order:release
+    state_field: status
+    from_states: [draft]
+    to_state: released
+    triggers: [before_update]
+    ui_hints:
+      label: 下达
+      icon: send
+      confirm_message: "下达后调拨单进入执行，确定下达吗？"
+
+  - id: close_transfer_order
+    name: 关闭
+    type: state_transition
+    action_ref: transfer_order:close
+    state_field: status
+    from_states: [released]
+    to_state: closed
+    triggers: [before_update]
+    ui_hints:
+      label: 关闭
+      icon: archive
+      confirm_message: "关闭后调拨单归档，未执行数量不再处理，确定关闭吗？"
+
+  - id: cancel_transfer_order
+    name: 取消
+    type: state_transition
+    action_ref: transfer_order:cancel
+    state_field: status
+    from_states: [draft, released]
+    to_state: cancelled
+    triggers: [before_update]
+    ui_hints:
+      label: 取消
+      icon: close
+      confirm_message: "取消后调拨单终止，不回滚已发生的库存事实，确定取消吗？"
+
+  # 调拨发货红冲：原地红冲发货事实（released → reversed），不新建反向调拨单
+  - id: reverse_transfer_shipment
+    name: 冲销
+    type: state_transition
+    action_ref: transfer_order:reverse
     state_field: status
     from_states: [released]
     to_state: reversed

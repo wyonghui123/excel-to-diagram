@@ -74,14 +74,13 @@ def test_header_state_machine_rules():
     rules = _rules(schema)
     assert rules['submit_purchase_order']['from_states'] == ['draft']
     assert rules['submit_purchase_order']['to_state'] == 'submitted'
-    assert rules['approve_purchase_order']['from_states'] == ['submitted']
-    assert rules['approve_purchase_order']['to_state'] == 'confirmed'
     assert rules['reject_purchase_order']['from_states'] == ['submitted']
     assert rules['reject_purchase_order']['to_state'] == 'draft'
+    assert rules['withdraw_purchase_order']['from_states'] == ['submitted']
+    assert rules['withdraw_purchase_order']['to_state'] == 'draft'
     assert rules['confirm_purchase_order']['to_state'] == 'confirmed'
     assert rules['close_purchase_order']['from_states'] == ['confirmed']
-    assert set(rules['cancel_purchase_order']['from_states']) == {
-        'draft', 'submitted', 'confirmed'}
+    assert set(rules['cancel_purchase_order']['from_states']) == {'draft', 'confirmed'}
     for rule in rules.values():
         if rule['type'] == 'state_transition':
             assert rule.get('triggers') == ['before_update']

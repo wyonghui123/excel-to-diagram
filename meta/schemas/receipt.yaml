@@ -776,6 +776,7 @@ rules:
   - id: post_receipt
     name: 过账
     type: state_transition
+    action_ref: receipt:post
     state_field: status
     from_states: [draft]
     to_state: posted
@@ -787,8 +788,9 @@ rules:
       confirm_message: "过账后数量不可修改，只能整单红冲，确定过账吗？"
 
   - id: cancel_receipt
-    name: 取消收货单
+    name: 取消
     type: state_transition
+    action_ref: receipt:cancel
     state_field: status
     from_states: [draft]
     to_state: cancelled
@@ -801,6 +803,7 @@ rules:
   - id: reverse_receipt
     name: 冲销
     type: state_transition
+    action_ref: receipt:reverse
     state_field: status
     from_states: [posted]
     to_state: reversed

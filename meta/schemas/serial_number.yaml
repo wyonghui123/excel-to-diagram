@@ -664,73 +664,87 @@ states:
 
 rules:
   - id: serial_to_in_stores
-    name: 序列号入库
+    name: 入库
     type: state_transition
+    action_ref: serial_number:in_stores
     state_field: usage_status
     from_states: [defined, returned, in_transit]
     to_state: in_stores
     enabled: false
     ui_hints:
+      label: 入库
       hidden: true
 
   - id: serial_to_issued
-    name: 序列号领用
+    name: 领用
     type: state_transition
+    action_ref: serial_number:issued
     state_field: usage_status
     from_states: [in_stores]
     to_state: issued
     enabled: false
     ui_hints:
+      label: 领用
       hidden: true
 
   - id: serial_to_in_transit
-    name: 序列号发运在途
+    name: 发运在途
     type: state_transition
+    action_ref: serial_number:in_transit
     state_field: usage_status
     from_states: [in_stores]
     to_state: in_transit
     enabled: false
     ui_hints:
+      label: 发运在途
       hidden: true
 
   - id: serial_to_shipped
-    name: 序列号已发运
+    name: 已发运
     type: state_transition
+    action_ref: serial_number:shipped
     state_field: usage_status
     from_states: [in_stores, issued]
     to_state: shipped
     enabled: false
     ui_hints:
+      label: 已发运
       hidden: true
 
   - id: serial_to_consumed
-    name: 序列号已消耗
+    name: 已消耗
     type: state_transition
+    action_ref: serial_number:consumed
     state_field: usage_status
     from_states: [issued]
     to_state: consumed
     enabled: false
     ui_hints:
+      label: 已消耗
       hidden: true
 
   - id: serial_to_returned
-    name: 序列号已退回
+    name: 已退回
     type: state_transition
+    action_ref: serial_number:returned
     state_field: usage_status
     from_states: [issued]
     to_state: returned
     enabled: false
     ui_hints:
+      label: 已退回
       hidden: true
 
   - id: serial_to_scrapped
-    name: 序列号报废
+    name: 报废
     type: state_transition
+    action_ref: serial_number:scrapped
     state_field: usage_status
     from_states: [defined, in_stores, in_transit, issued, shipped, consumed, returned]
     to_state: scrapped
     enabled: false
     ui_hints:
+      label: 报废
       hidden: true
 
 indexes:

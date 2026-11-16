@@ -469,8 +469,9 @@ fields:
 
 rules:
   - id: confirm_po_schedule
-    name: 确认到货计划
+    name: 确认
     type: state_transition
+    action_ref: purchase_order_schedule:confirm
     state_field: status
     from_states: [planned]
     to_state: confirmed
@@ -481,8 +482,9 @@ rules:
       confirm_message: "确认后供应商承诺生效，确定要确认吗？"
 
   - id: complete_po_schedule
-    name: 完成到货
+    name: 完成
     type: state_transition
+    action_ref: purchase_order_schedule:complete
     state_field: status
     from_states: [confirmed]
     to_state: completed
@@ -493,8 +495,9 @@ rules:
       confirm_message: "标记为已到货后不再接收收货，确定吗？"
 
   - id: cancel_po_schedule
-    name: 作废到货计划
+    name: 取消
     type: state_transition
+    action_ref: purchase_order_schedule:cancel
     state_field: status
     from_states: [planned, confirmed]
     to_state: cancelled

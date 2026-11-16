@@ -1492,8 +1492,9 @@ fields:
 # 写权限仍由 sales_order:update 收口。
 rules:
   - id: submit_sales_order
-    name: 提交订单
+    name: 提交
     type: state_transition
+    action_ref: sales_order:submit
     state_field: status
     from_states: [draft]
     to_state: submitted
@@ -1504,8 +1505,9 @@ rules:
       confirm_message: "提交后将进入待确认状态，确定要提交吗？"
 
   - id: confirm_sales_order
-    name: 确认订单
+    name: 确认
     type: state_transition
+    action_ref: sales_order:confirm
     state_field: status
     from_states: [submitted]
     to_state: confirmed
@@ -1517,8 +1519,9 @@ rules:
       confirm_message: "确认后汇率、税率与单价将冻结，确定要确认吗？"
 
   - id: close_sales_order
-    name: 关闭订单
+    name: 关闭
     type: state_transition
+    action_ref: sales_order:close
     state_field: status
     from_states: [confirmed]
     to_state: closed
@@ -1529,8 +1532,9 @@ rules:
       confirm_message: "关闭后订单只读，确定要关闭吗？"
 
   - id: cancel_sales_order
-    name: 取消订单
+    name: 取消
     type: state_transition
+    action_ref: sales_order:cancel
     state_field: status
     from_states: [draft, submitted, confirmed]
     to_state: cancelled

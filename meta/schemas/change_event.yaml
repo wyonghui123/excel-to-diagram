@@ -238,6 +238,7 @@ rules:
   - id: process_event
     name: 开始处理事件
     type: state_transition
+    action_ref: change_event:process
     state_field: status
     from_states: [pending]
     to_state: processing
@@ -250,6 +251,7 @@ rules:
   - id: deliver_event
     name: 投递成功
     type: state_transition
+    action_ref: change_event:deliver
     state_field: status
     from_states: [processing]
     to_state: delivered
@@ -266,6 +268,7 @@ rules:
   - id: fail_event
     name: 投递失败
     type: state_transition
+    action_ref: change_event:fail
     state_field: status
     from_states: [processing]
     to_state: failed
@@ -277,6 +280,7 @@ rules:
   - id: retry_event
     name: 重试事件
     type: state_transition
+    action_ref: change_event:retry
     state_field: status
     from_states: [failed]
     to_state: pending

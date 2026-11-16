@@ -357,7 +357,7 @@ fields:
 
 rules:
   - id: activate_attribute_definition
-    name: 启用属性
+    name: 启用
     type: state_transition
     action_ref: activate
     state_field: status
@@ -370,17 +370,31 @@ rules:
       confirm_message: "确定要启用此属性吗？"
 
   - id: deactivate_attribute_definition
-    name: 停用属性
+    name: 停用
     type: state_transition
     action_ref: deactivate
     state_field: status
-    from_states: [active, deprecated]
+    from_states: [active]
     to_state: inactive
     triggers: [before_update]
     ui_hints:
       label: 停用
       icon: pause_circle
       confirm_message: "停用后不可新增写入，历史值仍可读。确定停用？"
+
+  # [S-11] deprecated 为终态，只允许从 active 进入；历史值仍可读、禁止新增写入。
+  - id: deprecate_attribute_definition
+    name: 废弃
+    type: state_transition
+    action_ref: deactivate
+    state_field: status
+    from_states: [active]
+    to_state: deprecated
+    triggers: [before_update]
+    ui_hints:
+      label: 废弃
+      icon: archive
+      confirm_message: "废弃后不可再启用，历史值仍可读。确定废弃？"
 
 indexes:
   # 平台层与租户层各自独立编号；跨租户允许重名

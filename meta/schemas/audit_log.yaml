@@ -962,6 +962,7 @@ rules:
   - id: mark_written
     name: 标记已写入
     type: state_transition
+    action_ref: audit_log:mark_written
     state_field: status
     from_states: [pending]
     to_state: written
@@ -974,6 +975,7 @@ rules:
   - id: mark_failed
     name: 标记写入失败
     type: state_transition
+    action_ref: audit_log:mark_failed
     state_field: status
     from_states: [pending]
     to_state: failed
@@ -985,6 +987,7 @@ rules:
   - id: retry_write
     name: 重试写入
     type: state_transition
+    action_ref: audit_log:retry_write
     state_field: status
     from_states: [failed]
     to_state: pending

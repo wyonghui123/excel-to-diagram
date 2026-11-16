@@ -1291,6 +1291,7 @@ rules:
   - id: submit_purchase_order
     name: 提交订单
     type: state_transition
+    action_ref: purchase_order:submit
     state_field: status
     from_states: [draft]
     to_state: submitted
@@ -1300,21 +1301,12 @@ rules:
       icon: send
       confirm_message: "提交后将进入待确认状态，确定要提交吗？"
 
-  - id: approve_purchase_order
-    name: 审批通过
-    type: state_transition
-    state_field: status
-    from_states: [submitted]
-    to_state: confirmed
-    triggers: [before_update]
-    ui_hints:
-      label: 审批通过
-      icon: check_circle
-      confirm_message: "审批通过后订单确认，汇率、税率与单价将冻结，确定吗？"
-
+  # [D-SU-01] 审批结果只走 approval_status 轴：submitted→confirmed 仅保留 confirm 一条边，
+  # 审批通过由 purchase_order.approve 动作同时写 status=confirmed + approval_status=approved。
   - id: reject_purchase_order
     name: 审批驳回
     type: state_transition
+    action_ref: purchase_order:reject
     state_field: status
     from_states: [submitted]
     to_state: draft
@@ -1324,13 +1316,30 @@ rules:
       icon: cancel
       confirm_message: "驳回后订单退回草稿，修改后可重提，确定要驳回吗？"
 
+  # [D-SU-10] 撤回复用 submitted→draft 回退边，与驳回同边不同 action_ref / label。
+  # 实际撤回入口在任务侧 withdraw；该声明用于状态机完备性与动作条展示。
+  - id: withdraw_purchase_order
+    name: 撤回
+    type: state_transition
+    action_ref: purchase_order:withdraw
+    state_field: status
+    from_states: [submitted]
+    to_state: draft
+    triggers: [before_update]
+    ui_hints:
+      label: 撤回
+      icon: undo
+      confirm_message: "撤回后订单退回草稿，可修改后重新提交，确定要撤回吗？"
+
   - id: confirm_purchase_order
     name: 确认订单
     type: state_transition
+    action_ref: purchase_order:confirm
     state_field: status
     from_states: [submitted]
     to_state: confirmed
     triggers: [before_update]
+    preconditions: [approval_status_approved]
     ui_hints:
       label: 确认
       icon: check_circle
@@ -1340,6 +1349,7 @@ rules:
   - id: close_purchase_order
     name: 关闭订单
     type: state_transition
+    action_ref: purchase_order:close
     state_field: status
     from_states: [confirmed]
     to_state: closed
@@ -1352,8 +1362,9 @@ rules:
   - id: cancel_purchase_order
     name: 取消订单
     type: state_transition
+    action_ref: purchase_order:cancel
     state_field: status
-    from_states: [draft, submitted, confirmed]
+    from_states: [draft, confirmed]
     to_state: cancelled
     triggers: [before_update]
     ui_hints:

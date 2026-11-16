@@ -40,7 +40,7 @@ EXPECTED_EDGES = {
         (('staged',), 'shipped'),
         (('shipped',), 'delivered'),
         (('delivered',), 'closed'),
-        (('draft', 'released'), 'cancelled'),
+        (('draft', 'released', 'staged'), 'cancelled'),
         (('shipped', 'delivered'), 'reversed'),
     },
     'receipt.yaml': {
@@ -116,7 +116,7 @@ _TRANSITIONS = {
     'ship_shipment': (['staged'], 'shipped'),
     'receive_shipment': (['shipped'], 'delivered'),
     'close_shipment': (['delivered'], 'closed'),
-    'cancel_shipment': (['draft', 'released'], 'cancelled'),
+    'cancel_shipment': (['draft', 'released', 'staged'], 'cancelled'),
     'reverse_shipment': (['shipped', 'delivered'], 'reversed'),
 }
 
