@@ -522,9 +522,13 @@ class SalesContractGuardService:
         link_changed = str(line.get('contract_line_id') or '') \
             != str(old.get('contract_line_id') or '')
         qty_changed = _to_float(line.get('qty')) != _to_float(old.get('qty'))
+        # 价值合同（Wave C 准入前置）：金额变化同样要反冲重写，
+        # 否则改价后旧金额边残留 → 余额永久偏低且无报错（spec §7 / §12 R6）。
+        amount_changed = _to_float(line.get('net_amount')) \
+            != _to_float(old.get('net_amount'))
         cancel_changed = (str(line.get('status') or '') == LINE_STATUS_CANCELLED) \
             != (str(old.get('status') or '') == LINE_STATUS_CANCELLED)
-        if not (link_changed or qty_changed or cancel_changed):
+        if not (link_changed or qty_changed or amount_changed or cancel_changed):
             return
         self._reverse(line_id)
         self._attach(line, line_id)
@@ -548,7 +552,25 @@ class SalesContractGuardService:
             self.ds, self.platform_ds, RULE_ID, contract_line_id, line_id, qty,
             target_item=target_item,
             unit=str(line.get('uom_id') or ''),
+            # 价值合同（Wave C）：同一条边同时承载数量与金额，两个 consumed 视图各取所需
+            amount=_to_float(line.get('net_amount')),
+            currency=self._load_order_currency(line_id),
             derived_by='sales_contract_guard_service')
+
+    def _load_order_currency(self, line_id: Any) -> str:
+        """订单头币种（价值合同按合同币种累计；首版要求合同/订单币种一致）。"""
+        try:
+            rows = self.ds.query(
+                'SELECT o.currency_id AS currency_id FROM %s o '
+                'JOIN %s l ON l.order_id = o.id WHERE l.id = ?'
+                % (ORDER_TABLE, ORDER_LINE_TABLE), [line_id])
+        except Exception as exc:  # noqa: BLE001 - 头缺失 / 旧库无列 → 空币种
+            logger.debug('[sales_contract_guard] 读取订单币种 %s 失败: %s',
+                         line_id, exc)
+            return ''
+        if not rows:
+            return ''
+        return str(rows[0].get('currency_id') or '')
 
     def _edge_version(self, line_id: Any) -> int:
         """该订单行已有的正常边条数（target_item 版本号，防改量重放吞边）。"""
@@ -661,8 +683,8 @@ class SalesContractGuardService:
             return None
         try:
             rows = self.ds.query(
-                'SELECT id, order_id, contract_line_id, qty, uom_id, status '
-                'FROM %s WHERE id = ?' % ORDER_LINE_TABLE, [line_id])
+                'SELECT id, order_id, contract_line_id, qty, uom_id, status, '
+                'net_amount FROM %s WHERE id = ?' % ORDER_LINE_TABLE, [line_id])
         except Exception as exc:  # noqa: BLE001 - 查询失败 → 由调用方兜底
             logger.warning('[sales_contract_guard] 读取订单行 %s 失败: %s',
                            line_id, exc)

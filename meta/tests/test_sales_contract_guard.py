@@ -39,6 +39,7 @@ from meta.core.interceptors.sales_order_guard_interceptor import (
 )
 from meta.core.models import registry
 from meta.migrations import v215__doc_flow_stage2_rules as v215
+from meta.migrations import v254__vendor_invoice_doc_flow as v254
 from meta.services.sales_contract_guard_service import (
     SalesContractGuardError,
     SalesContractGuardService,
@@ -107,6 +108,7 @@ def _flow_tables(conn):
     for _, ddl in v215.EDGE_INDEXES:
         conn.execute(ddl)
     conn.execute(v215.CONSUMED_VIEW_DDL)
+    conn.execute(v254.AMOUNT_VIEW_SQL)
 
 
 _PARAM_DDL = (
@@ -190,13 +192,15 @@ def _build(contract_status='active', line_status='open', line_no='10',
 
 
 def _add_order_line(conn, line_id=21, qty=6, contract_line_id=11,
-                    status='open'):
+                    status='open', net_amount=0.0):
     conn.execute(
         'INSERT INTO sales_order_lines (id, order_id, line_no, item_id, uom_id, '
-        'contract_line_id, qty, status) VALUES (?, 1, ?, 1, 3, ?, ?, ?)',
-        [line_id, str(line_id), contract_line_id, qty, status])
+        'contract_line_id, qty, status, net_amount) '
+        'VALUES (?, 1, ?, 1, 3, ?, ?, ?, ?)',
+        [line_id, str(line_id), contract_line_id, qty, status, net_amount])
     return {'id': line_id, 'order_id': 1, 'contract_line_id': contract_line_id,
-            'qty': qty, 'uom_id': 3, 'status': status}
+            'qty': qty, 'uom_id': 3, 'status': status,
+            'net_amount': net_amount}
 
 
 def _consumed(ds, contract_line_id=11):
@@ -205,6 +209,14 @@ def _consumed(ds, contract_line_id=11):
         'WHERE source_bo = ? AND source_id = ? AND pool = ?',
         ['sales_contract_line', str(contract_line_id), 'sales_contract'])
     return sum(float(r['consumed_qty'] or 0) for r in rows)
+
+
+def _consumed_amount(ds, contract_line_id=11):
+    rows = ds.query(
+        'SELECT consumed_amount FROM v_doc_flow_consumed_amount '
+        'WHERE source_bo = ? AND source_id = ? AND pool = ?',
+        ['sales_contract_line', str(contract_line_id), 'sales_contract'])
+    return sum(float(r['consumed_amount'] or 0) for r in rows)
 
 
 # ---------------- 合同头不变量（C-R* / G-8） ----------------
@@ -411,6 +423,27 @@ def test_release_edge_requantify_and_delete():
     assert _consumed(ds) == 7
     guard.sync_release_edge('crud_delete', 21)
     assert _consumed(ds) == 0
+
+
+def test_release_edge_carries_amount_and_reprices():
+    """Wave C 准入前置：边同时写金额；只改金额（qty 不变）也必须反冲重写。"""
+    conn, ds = _build()
+    line = _add_order_line(conn, line_id=21, qty=6, net_amount=120)
+    guard = _guard(ds)
+
+    guard.sync_release_edge('crud_create', 21)
+    assert _consumed(ds) == 6
+    assert _consumed_amount(ds) == 120
+
+    # 只改金额 120 → 200：旧边反冲、新边写新金额（数量不受影响）
+    conn.execute('UPDATE sales_order_lines SET net_amount = 200 WHERE id = 21')
+    guard.sync_release_edge('crud_update', 21, dict(line, net_amount=120))
+    assert _consumed(ds) == 6
+    assert _consumed_amount(ds) == 200
+
+    # 金额未变 → 不重写（幂等）
+    guard.sync_release_edge('crud_update', 21, dict(line, net_amount=200))
+    assert _consumed_amount(ds) == 200
 
 
 def test_release_edge_skipped_when_rule_missing():

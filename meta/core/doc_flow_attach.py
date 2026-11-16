@@ -28,7 +28,8 @@ def _resolve_platform_ds(app_ds, platform_ds=None):
 def attach_edge(app_ds, platform_ds, rule_id: str, source_id: Any,
                 target_id: Any, quantity: Any, *,
                 target_item: str = '', unit: str = '',
-                amount: Any = 0, derived_by: str = '') -> bool:
+                amount: Any = 0, currency: str = '',
+                derived_by: str = '') -> bool:
     """以 attach 模式写一条转单事实边。
 
     Returns:
@@ -63,6 +64,7 @@ def attach_edge(app_ds, platform_ds, rule_id: str, source_id: Any,
                 'id': target_id,
                 'item': str(target_item or ''),
                 'amount': amount or 0,
+                'currency': str(currency or ''),
                 'unit': str(unit or ''),
             },
             derived_by=derived_by,

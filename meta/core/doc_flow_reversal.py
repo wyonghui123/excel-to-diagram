@@ -76,7 +76,7 @@ def _read_edge(app_ds, edge_id: str) -> Dict[str, Any]:
     cols = ("id", "source_bo", "source_id", "source_item",
             "target_bo", "target_id", "target_item", "quantity",
             "quantity_sign", "rule_id", "status", "pool", "unit",
-            "currency", "derive_key")
+            "amount", "currency", "derive_key")
     rows = app_ds.execute(
         "SELECT {0} FROM doc_flow_edges WHERE id=?".format(", ".join(cols)),
         (edge_id,),
@@ -446,7 +446,8 @@ def compensate_edge(app_ds, orig_edge_id: str, *,
             "target_id": str(orig["target_id"]),
             "target_item": orig["target_item"],
             "quantity": orig_qty,
-            "amount": 0,
+            # 金额随原边反号（价值合同：补偿后 v_doc_flow_consumed_amount 同步归零）
+            "amount": _num(orig.get("amount")),
             "currency": str(orig["currency"] or ""),
             "unit": str(orig["unit"] or ""),
             "quantity_sign": rev_sign,
