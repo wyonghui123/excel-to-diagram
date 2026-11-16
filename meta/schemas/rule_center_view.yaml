@@ -120,8 +120,8 @@ tabs:
   - id: all
     label: 全部规则
     default: true
-    # 表格页签只列已接入来源；未接入（state_machine / numbering）在 sources 中标记
-    sources: [bo_yaml, doc_flow, approval, control_parameter, line_type, validation]
+    # 表格页签覆盖全部已接入来源（state_machine / numbering 自 2026-11-16 起有只读入口）
+    sources: [bo_yaml, doc_flow, approval, control_parameter, line_type, state_machine, numbering, validation]
     columns: [rule_key, name, rule_type, source, scope_bo, factors, configurable, status, updated_at]
     filters: [domain, rule_type, source, configurable, status, keyword]
     actions: [detail, edit, view_source, simulate, copy_key]
@@ -161,6 +161,22 @@ tabs:
     columns: [rule_key, name, rule_type, scope_bo, severity, enabled, version, effective_from, effective_to, priority, disposition, hit_policy, order_by]
     filters: [scope_bo, rule_type, severity, enabled, keyword]
     actions: [detail, view_source, copy_key]
+
+  # [D4b 2026-11-16] 状态目录：BO YAML `states` 段（source_tags=state_machine）
+  - id: state_machine
+    label: 状态机
+    sources: [state_machine]
+    columns: [rule_key, name, scope_bo, rule_type, status]
+    filters: [scope_bo, status, keyword]
+    actions: [detail, view_source, copy_key]
+
+  # [D4b 2026-11-16] 编号序列：number_sequences + 单据类型默认序列（只读，不参与 trace）
+  - id: numbering
+    label: 编号规则
+    sources: [numbering]
+    columns: [rule_key, name, scope_bo, factors, status]
+    filters: [scope_bo, status, keyword]
+    actions: [detail, copy_key]
 
   - id: simulate
     label: 规则试算

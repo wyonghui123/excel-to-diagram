@@ -28,6 +28,7 @@ NOT_INSTRUMENTED_SOURCES = _SCENARIO_NOT_INSTRUMENTED
 # rule_type 白名单 = RuleType 8 值 + 已登记来源派生值
 DERIVED_RULE_TYPES = (
     'control_parameter', 'line_type_assignment', 'doc_flow', 'approval', 'sourcing',
+    'state_machine', 'numbering',
 )
 RULE_TYPES = tuple(item.value for item in RuleType) + DERIVED_RULE_TYPES
 
@@ -70,6 +71,11 @@ def approval_key(bo_id: Any) -> str:
 def sourcing_key(rule_code: Any) -> str:
     """供应来源规则的唯一身份键（目录 / trace / 详情 / 审计共用）。"""
     return f'sourcing:{rule_code}'
+
+
+def numbering_key(sequence_code: Any) -> str:
+    """编号序列的唯一身份键（只读目录来源 numbering）。"""
+    return f'numbering:{sequence_code}'
 
 
 def split_key(rule_key: Optional[str]) -> Optional[Tuple[str, str]]:

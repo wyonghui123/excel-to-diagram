@@ -1,16 +1,17 @@
 # -*- coding: utf-8 -*-
 """规则中心目录服务（FR-014 / P1 只读）。
 
-职责：把 6 类异构规则来源归一成同一 ``RuleDescriptor``，供规则中心列表与详情消费。
+职责：把异构规则来源归一成同一 ``RuleDescriptor``，供规则中心列表与详情消费。
 本模块只读：不做任何规则解析、写入或发布（试算见 IF-008，发布见 FR-018）。
 
 来源与接入状态：
     bo_yaml / validation   YAML ``MetaRule``（经 RuleProvider 读取）
+    state_machine          YAML ``states`` 状态目录（经 bo_yaml 适配器输出，source_tags 承载）
     control_parameter      control_parameter_defs + values
     line_type              line_type_assignments
     doc_flow               doc_flow_rule（DB 载体）
     approval               BO ``approval`` 声明
-    state_machine/numbering 暂无统一读取入口 → 返回 not_instrumented，不伪造数据
+    numbering              number_sequences + type_definitions 默认序列（只读，不参与 trace）
 """
 from __future__ import annotations
 
@@ -30,6 +31,7 @@ from meta.core.rule_keys import (
     control_parameter_key,
     doc_flow_key,
     line_type_key,
+    numbering_key,
     sourcing_key,
 )
 from meta.core.rule_trace_service import TRACE_SCENARIOS
@@ -205,6 +207,29 @@ def _bo_yaml_descriptors(*, include_draft: bool = False) -> List[Dict[str, Any]]
                     'target_fields': list(getattr(rule, 'target_fields', []) or []),
                     'triggers': [str(_enum(t)) for t in (getattr(rule, 'triggers', []) or [])],
                     'declared_at': f'meta/schemas/{bo_id}.yaml#rules[{index}]',
+                },
+            ))
+        # 状态目录（S1 states）：与 validation 同范式挂 bo_yaml 载体，用 source_tags 区分页签
+        for state in (getattr(meta_obj, 'states', []) or []):
+            code = str(getattr(state, 'code', '') or '')
+            if not code:
+                continue
+            items.append(_descriptor(
+                'bo_yaml',
+                bo_yaml_key(bo_id, f'state.{code}'),
+                str(getattr(state, 'label', '') or code),
+                rule_type='state_machine',
+                scope_bo=bo_id,
+                configurable=False,
+                status='active',
+                source_tags=['state_machine'],
+                layer='L1',
+                detail={
+                    'code': code,
+                    'category': str(getattr(state, 'category', '') or ''),
+                    'is_system_locked': bool(getattr(state, 'is_system_locked', False)),
+                    'seq': int(getattr(state, 'seq', 0) or 0),
+                    'declared_at': f'meta/schemas/{bo_id}.yaml#states',
                 },
             ))
     return items
@@ -437,6 +462,69 @@ def _sourcing_descriptors(*, include_draft: bool = False) -> List[Dict[str, Any]
     return items
 
 
+def _numbering_descriptors(*, include_draft: bool = False) -> List[Dict[str, Any]]:
+    """编号序列只读目录：``number_sequences`` + 单据类型的默认序列引用。
+
+    只回答「有哪些号段、被哪些单据类型使用」，不参与运行时取号
+    （取号见 ``document_number_service``），也不进入 trace 求值。
+    """
+    data_source = _meta_db()
+    sequences = _query(
+        data_source,
+        'SELECT id, code, name, pattern, date_field, start_value, on_exhaust, status '
+        'FROM number_sequences ORDER BY code')
+    try:
+        links = _query(
+            data_source,
+            'SELECT scope_bo, code, name, number_sequence_id FROM type_definitions '
+            'WHERE number_sequence_id IS NOT NULL')
+    except RuleCatalogError as exc:  # 类型引用缺失不阻断号段本身可见
+        logger.warning('[rule_catalog] numbering 类型引用读取失败: %s', exc)
+        links = []
+
+    by_sequence: Dict[str, List[Dict[str, Any]]] = {}
+    for row in links:
+        by_sequence.setdefault(str(row.get('number_sequence_id')), []).append(row)
+
+    items: List[Dict[str, Any]] = []
+    for sequence in sequences:
+        code = str(sequence.get('code') or '')
+        status = str(sequence.get('status') or 'active')
+        if not include_draft and status != 'active':
+            continue
+        doc_types = by_sequence.get(str(sequence.get('id')), [])
+        items.append(_descriptor(
+            'numbering',
+            numbering_key(code),
+            str(sequence.get('name') or code),
+            rule_type='numbering',
+            scope_bo=str((doc_types[0].get('scope_bo') if doc_types else '') or ''),
+            configurable=False,
+            status=status,
+            factors={
+                'document_types': ','.join(
+                    str(item.get('code') or '') for item in doc_types),
+                'usage_count': len(doc_types),
+            },
+            source_tags=['numbering'],
+            detail={
+                'pattern': str(sequence.get('pattern') or ''),
+                'scope_fields': str(sequence.get('scope_fields') or ''),
+                'date_field': str(sequence.get('date_field') or ''),
+                'start_value': sequence.get('start_value'),
+                'on_exhaust': str(sequence.get('on_exhaust') or ''),
+                'document_types': [
+                    {'code': str(item.get('code') or ''),
+                     'name': str(item.get('name') or ''),
+                     'scope_bo': str(item.get('scope_bo') or '')}
+                    for item in doc_types
+                ],
+                'declared_at': 'number_sequences',
+            },
+        ))
+    return items
+
+
 _ADAPTERS = {
     'bo_yaml': _bo_yaml_descriptors,
     'control_parameter': _control_parameter_descriptors,
@@ -444,6 +532,7 @@ _ADAPTERS = {
     'doc_flow': _doc_flow_descriptors,
     'approval': _approval_descriptors,
     'sourcing': _sourcing_descriptors,
+    'numbering': _numbering_descriptors,
 }
 
 
@@ -726,10 +815,13 @@ class RuleCatalogService:
             bo_items = _bo_yaml_descriptors(include_draft=include_draft)
             status['bo_yaml'] = 'ok'
             status['validation'] = 'ok'
+            # 状态目录随 bo_yaml 输出，状态跟随同一读取结果
+            status['state_machine'] = 'ok'
         except Exception as exc:  # noqa: BLE001
             logger.warning('[rule_catalog] 来源 bo_yaml 读取失败: %s', exc)
             status['bo_yaml'] = f'error: {exc}'
             status['validation'] = f'error: {exc}'
+            status['state_machine'] = f'error: {exc}'
 
         for source in NOT_INSTRUMENTED:
             # 已实现只读 adapter 的来源（如 sourcing）以实际读取结果为准；

@@ -160,8 +160,8 @@ def _unknown_column(config):
     config['tabs'][0]['columns'].append('ghost_column')
 
 
-def _not_instrumented_in_table_tab(config):
-    config['tabs'][0]['sources'].append('state_machine')
+def _unknown_tab_source(config):
+    config['tabs'][0]['sources'].append('ghost_source')
 
 
 def _unknown_action(config):
@@ -218,7 +218,7 @@ def _simulate_fields_drop_factor(config):
     _add_unknown_filter,
     _unknown_tab_kind,
     _unknown_column,
-    _not_instrumented_in_table_tab,
+    _unknown_tab_source,
     _unknown_action,
     _unknown_detail_widget,
     _trace_scenario_mismatch,

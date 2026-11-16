@@ -43,7 +43,7 @@ def test_registry_is_closed():
     assert len(names) == len(set(names)), '场景名不得重复'
 
     covered = {spec.source for spec in SCENARIOS if spec.instrumented}
-    covered |= set(SOURCE_CARRIERS)
+    covered |= set(SOURCE_CARRIERS) | set(rule_scenarios.READ_ONLY_SOURCES)
     for source in SOURCES:
         assert source in covered or source in NOT_INSTRUMENTED_SOURCES, (
             f'来源 {source!r} 既未接入 trace，也未登记为未接入来源')
@@ -200,6 +200,21 @@ def test_catalog_sourcing_degrades_when_table_missing(monkeypatch, tmp_path):
             catalog._sourcing_descriptors()
     finally:
         adapter.disconnect()
+
+
+def test_numbering_registered_as_read_only_source():
+    """D4b：numbering 有只读目录入口（不进 trace），状态目录经 bo_yaml 载体接入。"""
+    assert 'numbering' in SOURCES
+    assert 'numbering' in rule_scenarios.READ_ONLY_SOURCES
+    assert 'numbering' not in NOT_INSTRUMENTED_SOURCES
+    assert 'numbering' not in TRACE_SCENARIOS
+
+    assert SOURCE_CARRIERS['state_machine'] == 'bo_yaml'
+    assert 'state_machine' not in NOT_INSTRUMENTED_SOURCES
+    assert 'numbering' in rule_keys.DERIVED_RULE_TYPES
+    assert 'state_machine' in rule_keys.DERIVED_RULE_TYPES
+    assert rule_keys.numbering_key('CT') == 'numbering:CT'
+    assert rule_keys.split_key('numbering:CT') == ('numbering', 'CT')
 
 
 # ----------------------------------------------------------------------

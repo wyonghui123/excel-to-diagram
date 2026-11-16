@@ -1,6 +1,6 @@
 # 销售合同对象模型 Spec（Sales Contract Object Model）
 
-> 版本：v1.13 草案 ｜ 日期：2026-11-16 ｜ 状态：待评审（Wave A 已落地：两张 schema + v277 建表 + v278 外键接线 + v279 释放规则 + 合同/订单守卫拦截器；Wave B 已落地：v280~v283 + G-9/G-10 + OQ-2/4/5；Wave C 主体已落地：v284 + `measure`/`contract_amount` + G-11/G-12；v1.8 冻结 Wave C 剩余四项决策并新增 G-13 + 派生列虚拟字段契约；v1.9 新增 C-R11/G-14 收口「未定价不占额」；v1.10 细化类型字典 / 行类型解析 / 规则模型六源并新增 Wave D；v1.11 落地 Wave D1/D2；v1.12 决议 OQ-11 并完成 D4/D5 核实；v1.13 更正 D4a 结论（已声明，无需改动）并立项 D4b / D5）
+> 版本：v1.14 草案 ｜ 日期：2026-11-16 ｜ 状态：待评审（Wave A 已落地：两张 schema + v277 建表 + v278 外键接线 + v279 释放规则 + 合同/订单守卫拦截器；Wave B 已落地：v280~v283 + G-9/G-10 + OQ-2/4/5；Wave C 主体已落地：v284 + `measure`/`contract_amount` + G-11/G-12；v1.8 冻结 Wave C 剩余四项决策并新增 G-13 + 派生列虚拟字段契约；v1.9 新增 C-R11/G-14 收口「未定价不占额」；v1.10 细化类型字典 / 行类型解析 / 规则模型六源并新增 Wave D；v1.11 落地 Wave D1/D2；v1.12 决议 OQ-11 并完成 D4/D5 核实；v1.13 更正 D4a 结论并立项 D4b / D5；v1.14 落地 D4b（状态目录 + 编号序列进规则中心））
 > 上游契约：[spec-sales-order-billing-object-model-2026-11-07.md](./spec-sales-order-billing-object-model-2026-11-07.md)（D20 / #2301 / #2365 / #3427）
 > 平台基线：`document:` 六件套（G13）、`doc_flow_rule`（v215）、`v_doc_flow_consumed_qty`、`type_definitions.scope_bo`（T-D20）、逆向档位 `REVERSAL_PROFILES`
 > 样板：[spec-vendor-invoice-object-model-2026-11-11.md](./spec-vendor-invoice-object-model-2026-11-11.md)（「新对象零新机制」落地范式）
@@ -478,14 +478,14 @@ if line.get('contract_line_id'):
 
 **Wave D 工作项（v1.10 新增，均为「已发现但未接线 / 双事实源」类问题）**
 
-> **v1.13 收尾状态**：D1 / D2 已落地；D3 已决（维持旁路，OQ-11=B）；D4a 已完成（v1.13 复核：声明早已存在，无需改动）；D4b / D5 已立项（见下方「立项 ①/②」）。
+> **v1.14 收尾状态**：D1 / D2 / D4b 已落地；D3 已决（维持旁路，OQ-11=B）；D4a 已完成（v1.13 复核：声明早已存在）；D5 已立项、待业务确认后启动。
 
 | # | 事项 | 现状 | 交付判据 | 依赖 / 备注 |
 |---|---|---|---|---|
 | D1 | 合同行类型解析接线 | **已落地（v1.11）**：拦截器创建合同行时按「`CT` × 物料组」兜底解析，失败抛 `line_type_missing` | 合同行创建（UI / API / 导入）未传类型时按「`CT` × 物料组」解析出 `CTL_STD` / `CTL_SVC`；无命中时报明确错误而非裸必填失败 | v280 已种 `line_type_assignments`，零 schema 改动 |
 | D2 | 金额内核纯函数化 | **已落地（v1.11）**：`_line_amounts` 下沉为模块级 `compute_line_amounts`，G-11 改调 `preview_line_values`（含税倒算 / 币种舍入 / 抬头分摊与落库同源） | 把 `_line_amounts` 函数体下沉为模块级纯函数，金额服务与 G-11 共用；新增「含税价 / JPY 舍入 / 清空价格」三用例 | 修复 G-11 对含税价订单的误拦；不改落库行为 |
 | D3 | `doc_flow_rule` 补金额字段对 | 规则模型只有 `source_qty_field` / `target_qty_field`，金额边由守卫旁路 `attach_edge(amount=...)` 写 | **已决（v1.12）：维持现状**，不扩元模型；见 OQ-11 决议与复查触发条件 | 元模型级改动，需单独立项；当前无第二金额口径需求 |
-| D4 | 规则中心 `state_machine` 读取入口 | 合同 YAML **已声明** `states` 目录（四态）+ 3 条 `state_transition`（开启/关闭/终止，均带 `ui_hints`）；`state_transition` 场景已 instrumented，规则中心 `bo_yaml` 来源已可见。真正缺口：`state_machine`（状态目录）与 `numbering`（取号序列）两个来源标 `not_instrumented` | **D4a 已完成**（v1.13 核实，无需改动）；**D4b** 补齐状态目录 + 取号可见，平台级，立项见下 | D4b 属平台规则中心能力，不阻塞合同 |
+| D4 | 规则中心 `state_machine` 读取入口 | 合同 YAML **已声明** `states` 目录（四态）+ 3 条 `state_transition`（开启/关闭/终止，均带 `ui_hints`）；`state_transition` 场景已 instrumented，规则中心 `bo_yaml` 来源已可见。真正缺口：`state_machine`（状态目录）与 `numbering`（取号序列）两个来源标 `not_instrumented` | **D4a 已完成**（v1.13 核实，无需改动）；**D4b 已落地**（v1.14：`states` 行 + numbering 只读适配器 + 视图页签） | 平台级已收口，`not_instrumented` 清零 |
 | D5 | 审批接 `approval` 声明 | 平台已有通用审批引擎（`DocumentApprovalResolver` + `approval_policy*` 表），合同未声明 `approval:`、无 `approval_status` | 按 PO 范式接线：YAML 声明 + 策略种子 + draft→active 解析 + 任务；评估见下 | 需一次 schema 变更 + 迁移，独立小项目，按需启动 |
 
 **D4 / D5 技术核实（v1.13 复核，证据等级 B）**
@@ -503,17 +503,18 @@ if line.get('contract_line_id'):
 - **接线清单（5 步）**：① YAML 加 `approval: {table: sales_contracts, amount_fields: [net_amount, gross_amount]}`；② 迁移种 `approval_policy`（`scope_bo='sales_contract'`，门槛与 `sc_approval_threshold` 对齐）；③ 合同拦截器在 `draft→active` 调 resolver，命中置 `approval_status=pending` 并建待办，未命中按 `no_policy` 直通；④ 新增 `approval_status` 字段，C-R5 改为「pending 不可 active、approved 才可」；⑤ 测试覆盖免审批 / 命中阈值 / 驳回三例。
 - **结论**：零新机制，但含 schema 变更 + 迁移 + 前端审批状态展示，建议「确有审批流需求」时单独立项（D5），不阻塞现有能力。
 
-**立项 ①：D4b — 规则中心状态目录 + 取号序列可见（平台级，建议先做）**
+**立项 ①：D4b — 规则中心状态目录 + 取号序列可见（v1.14 已落地）**
 
 - **目标**：规则中心 `sources` 中不再出现 `not_instrumented`；任意 BO 的 `states` 目录与 `number_sequences` 号段可在表格页签检视。
 - **非目标**：不接 trace 求值（不新增 `ScenarioSpec` / handler，避免 `rule_trace_service` 连锁）；不改号段生成 / 占用逻辑。
 - **交付物**：
-  1. `meta/core/rule_scenarios.py`：`SOURCE_CARRIERS` 增 `'state_machine': 'bo_yaml'`、`'numbering': 'numbering'`——两者进入 `_covered_sources()` 后自动退出 `NOT_INSTRUMENTED_SOURCES`，`SOURCE_ORDER` 不动。
-  2. `meta/services/rule_catalog_service.py`：① `_bo_yaml_descriptors` 追加 `states` 目录行（`rule_type='state_machine'`、`rule_id='state:<bo>:<code>'`、`scope_bo=<bo>`、`detail={label, category, seq}`，与 validation 同范式挂 `bo_yaml`）；② 新增 `_numbering_descriptors(include_draft)` 读 `number_sequences` + `type_definitions`（`scope_bo` / `level='header'` / `number_sequence_id`），产出 `rule_type='numbering'`、`rule_id='seq:<code>'`、`scope_bo=<单据类型 code>`、`detail={pattern, reset_policy, next_no}`，注册进 `_ADAPTERS`；读取异常只置 `status='error: ...'`，不得抛。
-  3. `meta/core/rule_center_view.yaml`：追加 `state_machine`、`numbering` 两个表格页签与 `column_labels`，只追加不重排；`trace.scenarios` 不变。
+  1. `meta/core/rule_scenarios.py`：`SOURCE_CARRIERS` 增 `'state_machine': 'bo_yaml'`（载体必须是 instrumented 场景）；新增 `READ_ONLY_SOURCES = ('numbering',)` 并计入 `_covered_sources()`——numbering 不接 trace，故单列只读来源。两者据此退出 `NOT_INSTRUMENTED_SOURCES`，`SOURCE_ORDER` 不动。
+  2. `meta/services/rule_catalog_service.py`：① `_bo_yaml_descriptors` 追加 `states` 目录行（`rule_type='state_machine'`、`rule_key='bo_yaml:<bo>.state.<code>'`、`scope_bo=<bo>`、`detail={code, label, category, seq}`，与 validation 同范式挂 `bo_yaml`）；② 新增 `_numbering_descriptors(include_draft)` 读 `number_sequences` + `type_definitions`（`scope_bo` / `level='header'` / `number_sequence_id`），产出 `rule_type='numbering'`、`rule_key='numbering:<code>'`、`scope_bo=<单据类型 code>`、`detail={pattern, scope_fields, date_field, start_value, on_exhaust, document_types}`，注册进 `_ADAPTERS`；读取异常抛 `RuleCatalogError`，由 `_collect` 记 `error` 状态。
+  3. `meta/schemas/rule_center_view.yaml`：追加 `state_machine`、`numbering` 两个表格页签，并把它们纳入 `all` 页签来源；`trace.scenarios` 不变。
   4. 测试：`test_rule_scenarios_registry.py`（两者已离开 `not_instrumented`）、`test_rule_center_view_contract.py`（页签与列标签覆盖）、新增 `test_rule_catalog_states_numbering.py`（内存库断言合同 4 条 state 行 + `CT` 号段 1 行 + 读取失败降级）。
 - **验收**：`GET /api/rule-center/catalog` 的 `not_instrumented` 为空；合同页签可见 4 条状态、`CT` 号段可见；上述 3 个测试文件全绿。
 - **风险 / 回滚**：视图校核对 `TRACE_SCENARIOS` 闭合要求严格，新增页签不得触碰 trace；回滚 = 还原 3 文件 + 1 YAML。无 DB 迁移。
+- **落地记录（v1.14）**：`rule_scenarios.py` 增 `SOURCE_CARRIERS['state_machine']` 与 `READ_ONLY_SOURCES`；`rule_keys.py` 增 `numbering_key`，`DERIVED_RULE_TYPES` 补 `state_machine` / `numbering`；`rule_catalog_service.py` 的 `_bo_yaml_descriptors` 追加 `states` 行（`rule_type='state_machine'`、`source_tags=['state_machine']`、rule_key 沿用 `bo_yaml` 前缀）、新增 `_numbering_descriptors` 并注册进 `_ADAPTERS`、`_collect` 为 `state_machine` 记录读取状态；`rule_center_view.yaml` 增「状态机 / 编号规则」两个页签并纳入 `all`；`test_rule_center_view_contract.py` 把 not_instrumented 负例换成未知来源负例（该断言在 `not_instrumented` 清零后不再可触发）。测试：新增 `test_rule_catalog_states_numbering.py` 3 例通过、注册表 13 例通过、视图契约 37/38（唯一失败 `test_editable_items_expose_links` 为 worktree 库缺 `doc_flow_rule` 等表的环境问题，主工作树同一测试 38/38 通过）。
 
 **立项 ②：D5 — 合同审批接线（业务行为变更，按需启动）**
 
@@ -990,4 +991,5 @@ attach_edge(ds, platform_ds, 'contract_line_release', contract_line_id,
 | v1.10 | 2026-11-16 | **类型 / 行类型 / 规则模型细化**（基于 `type_definitions` v280 种子、`LineTypeResolver` 调用点、`rule_catalog_service` 六源核实）：① §8 新增 8.1 类型字典落地明细（`CT`/`CTL_STD`/`CTL_SVC` + 序列 + 控制参数种子）与 8.2 行类型解析缺口；② §9 新增 **Wave D** 五项工作项（D1 行类型解析接线 / D2 金额内核纯函数化 / D3 金额进规则模型 / D4 规则中心 state_machine 入口 / D5 approval 接线）；③ §14.8 补缺口核实；④ §14.9 新增「规则模型六源映射」并点明「量是一等公民、金额靠旁路」的不对称；⑤ §11 新增 OQ-11（金额是否提升为规则模型一等公民，推荐先维持旁路） |
 | v1.11 | 2026-11-16 | **Wave D1 / D2 落地**：① D1 合同行创建时由拦截器按 `CT` × 物料组兜底解析 `line_type_id`，解析失败抛 `line_type_missing`（§8.2 同步）；② D2 把 `_line_amounts` 下沉为模块级 `compute_line_amounts`，新增 `preview_line_values(line, order)`，G-11 改用它预演净额（含税倒算 / 币种精度 / 抬头分摊与落库同源，删除 `_line_net_amount` 估算公式）；③ §10 新增 T-15/T-16；④ Wave D 表 D1/D2 标记已落地 |
 | v1.12 | 2026-11-16 | **Wave D 收尾与 D4/D5 核实**：① **OQ-11 决议 B**（维持旁路，附三条复查触发条件），D3 标记「已决：维持现状」；② **D4 拆 D4a / D4b**：D4a 合同补 `state_transition` 声明，D4b numbering 可见属平台工程（`rule_scenarios` / `rule_catalog_service` / `rule_center_view`）；③ **D5 接线清单**（机制已存在：`DocumentApprovalResolver` + `approval_policy*` + PO 范式；缺口为 `approval:` 声明、`approval_status` 字段与 C-R5 改造）；④ 复核结论：`state_machine` 硬校验需显式 `requires_state_machine`，与 C-R6「余量为 0」判定重叠，暂不打开 |
-| v1.13 | 2026-11-16 | **D4a 结论更正 + D4b / D5 立项**：① 复核发现 `sales_contract.yaml` 第 647-684 行早已声明三条 `state_transition`（带 `ui_hints`），`state_transition` 场景已 instrumented、规则中心 `bo_yaml` 已可见——v1.12「缺 `state_transition`」为误判，D4a 标「已完成」；② D4 缺口收敛为 `states` 目录 + `numbering` 两个 `not_instrumented` 来源；③ **立项 ① D4b**：`SOURCE_CARRIERS` 补两条映射 + `_bo_yaml_descriptors` 输出 `states` 行 + 新增 `_numbering_descriptors` + 视图页签（无 DB 迁移、不接 trace）；④ **立项 ② D5**：YAML `approval:` 声明 + `approval_status` 字段 + v285 迁移（列 + 策略种子）+ C-R5 改真实审批 + 拦截器 draft→active 接线 + 4 例测试；⑤ 顺序建议：D4b 先（无业务行为变更），D5 待业务确认 |
+| v1.13 | 2026-11-16 | **D4a 结论更正 + D4b / D5 立项**：① 复核发现 `sales_contract.yaml` 第 647-684 行早已声明三条 `state_transition`（带 `ui_hints`），`state_transition` 场景已 instrumented、规则中心 `bo_yaml` 已可见——v1.12「缺 `state_transition`」为误判，D4a 标「已完成」；② D4 缺口收敛为 `states` 目录 + `numbering` 两个 `not_instrumented` 来源；③ **立项 ① D4b**：状态目录 + 取号可见（无 DB 迁移、不接 trace）；④ **立项 ② D5**：YAML `approval:` 声明 + `approval_status` 字段 + v285 迁移（列 + 策略种子）+ C-R5 改真实审批 + 拦截器 draft→active 接线 + 4 例测试；⑤ 顺序建议：D4b 先（无业务行为变更），D5 待业务确认 |
+| v1.14 | 2026-11-16 | **D4b 落地**：① `rule_scenarios.py` 增 `SOURCE_CARRIERS['state_machine']='bo_yaml'` 与 `READ_ONLY_SOURCES=('numbering',)`，`not_instrumented` 清零；② `rule_keys.py` 增 `numbering_key`、`DERIVED_RULE_TYPES` 补两项；③ `rule_catalog_service.py` 的 `_bo_yaml_descriptors` 输出 `states` 行（`source_tags=['state_machine']`），新增 `_numbering_descriptors`（`number_sequences` + `type_definitions`）并注册；④ `meta/schemas/rule_center_view.yaml` 增「状态机 / 编号规则」页签并纳入 `all`；⑤ 测试：新增 `test_rule_catalog_states_numbering.py`（3 例）、注册表 13 例、视图契约 37/38（唯一失败为 worktree 库缺表的环境问题，主工作树 38/38） |
