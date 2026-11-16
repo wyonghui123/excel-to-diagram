@@ -85,7 +85,8 @@ class RequisitionToPoService:
 
     # ------------------------------------------------------------------ 转换
     def convert(self, requisition_id: int, header: Dict[str, Any],
-                lines: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
+                lines: Optional[List[Dict[str, Any]]] = None,
+                autosource: Any = None) -> Dict[str, Any]:
         """把一张已审批申请（可指定行与数量）转成一张采购订单。
 
         Args:
@@ -93,6 +94,7 @@ class RequisitionToPoService:
             header: 订单头字段（`supplier_party_id` 必填；`purchase_org_id` /
                 `org_id` / `currency_id` / `document_type_id` 可空，按申请默认值推导）
             lines: `[{'requisition_line_id': int, 'qty': float}]`；为空 = 全部开放行的剩余量
+            autosource: Wave B 合同自动寻源开关；None ⇒ 读 `pc_req_autosource_mode`
 
         Returns:
             `{'purchase_order_id', 'order_no', 'lines': [...], 'allocations': [...]}`
@@ -112,10 +114,15 @@ class RequisitionToPoService:
             raise ConversionError('没有可转单的需求行（开放行剩余数量均为 0）',
                                   'NO_CONVERTIBLE_LINES')
 
-        header_data = self._build_header(requisition, header)
-        line_type_ids = self._line_type_ids(picked)
+        sourcing = self._autosource(requisition, picked, header, autosource)
 
-        result = {'purchase_order_id': None, 'lines': [], 'allocations': []}
+        header_data = self._build_header(requisition, header, sourcing)
+        line_type_ids = self._line_type_ids(picked)
+        line_matches = sourcing.get('lines') or {}
+
+        result = {'purchase_order_id': None, 'lines': [], 'allocations': [],
+                  'sourcing': {'mode': sourcing.get('mode'),
+                               'skipped': sourcing.get('skipped') or []}}
         with self.framework.transaction():
             order_result = self.framework.execute(OBJECT_TYPE, 'crud_create', header_data)
             if not order_result or not order_result.success:
@@ -129,7 +136,8 @@ class RequisitionToPoService:
                                   or header_data.get('order_no'))
 
             for seq, row in enumerate(picked, start=1):
-                line_data = self._build_line(po_id, seq, row, line_type_ids)
+                line_data = self._build_line(
+                    po_id, seq, row, line_type_ids, line_matches.get(row['id']))
                 line_result = self.framework.execute(
                     'purchase_order_line', 'crud_create', line_data)
                 if not line_result or not line_result.success:
@@ -275,22 +283,44 @@ class RequisitionToPoService:
             {'document_type_id': document_type_id, 'order_date': order_date})
 
     # ------------------------------------------------------------------ 组装
+    def _autosource(self, requisition: Dict[str, Any],
+                    picked: List[Dict[str, Any]],
+                    header: Dict[str, Any], autosource: Any) -> Dict[str, Any]:
+        """Wave B 合同自动寻源：off 时零查询，返回与现状一致的空结果。"""
+        from meta.services.requisition_contract_sourcing import (
+            MODE_OFF,
+            RequisitionContractSourcing,
+        )
+        service = RequisitionContractSourcing(self.ds)
+        if service.resolve_mode(autosource) == MODE_OFF:
+            return {'mode': MODE_OFF, 'header': {}, 'lines': {}, 'skipped': []}
+        return service.match(requisition, picked, header)
+
     def _build_header(self, requisition: Dict[str, Any],
-                      header: Dict[str, Any]) -> Dict[str, Any]:
-        if not header.get('supplier_party_id'):
+                      header: Dict[str, Any],
+                      sourcing: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        contract_defaults = (sourcing or {}).get('header') or {}
+        supplier_id = (header.get('supplier_party_id')
+                       or contract_defaults.get('supplier_party_id'))
+        contract_id = contract_defaults.get('contract_id')
+        if not supplier_id and not contract_id:
             raise ConversionError('缺少 supplier_party_id（M3 供应商须人工指定）',
                                   'INVALID_ARGUMENT')
         data = {
             'order_date': header.get('order_date') or requisition.get('need_date')
             or _today(),
-            'supplier_party_id': header.get('supplier_party_id'),
+            'supplier_party_id': supplier_id,
             'document_type_id': header.get('document_type_id')
             or self._default_header_type_id(),
             'purchase_org_id': header.get('purchase_org_id')
             or requisition.get('requester_org_id'),
             'org_id': header.get('org_id') or requisition.get('deliver_to_org_id')
             or requisition.get('requester_org_id'),
-            'currency_id': header.get('currency_id'),
+            'currency_id': header.get('currency_id')
+            or contract_defaults.get('currency_id'),
+            'payment_term_id': header.get('payment_term_id')
+            or contract_defaults.get('payment_term_id'),
+            'contract_id': contract_id,
             'deliver_to_location_id': header.get('deliver_to_location_id')
             or requisition.get('deliver_to_location_id'),
             'requested_date': header.get('requested_date') or requisition.get('need_date'),
@@ -300,7 +330,7 @@ class RequisitionToPoService:
         if not data['purchase_org_id'] or not data['org_id']:
             raise ConversionError('无法推导 purchase_org_id / org_id，请在 header 指定',
                                   'INVALID_ARGUMENT')
-        if not data['currency_id']:
+        if not data['currency_id'] and not contract_id:
             raise ConversionError('缺少 currency_id', 'INVALID_ARGUMENT')
         # 取号必须在开事务之前（见 `_allocate_order_no` 文档）
         order_no = header.get('order_no') or self._allocate_order_no(
@@ -310,8 +340,11 @@ class RequisitionToPoService:
         return {k: v for k, v in data.items() if v is not None}
 
     def _build_line(self, po_id: Any, seq: int, row: Dict[str, Any],
-                    line_type_ids: Dict[str, Any]) -> Dict[str, Any]:
-        return {
+                    line_type_ids: Dict[str, Any],
+                    match: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        match = match or {}
+        unit_price = match.get('unit_price')
+        data = {
             'order_id': po_id,
             'line_no': '%04d' % seq,
             'line_type_id': line_type_ids[LINE_TYPE_CODE_BY_REQUISITION_TYPE.get(
@@ -320,8 +353,8 @@ class RequisitionToPoService:
             'description': row.get('description') or '',
             'qty': row['convert_qty'],
             'uom_id': row.get('uom_id'),
-            # 金额四项与税由拦截器按单价回写；转单时单价待定 ⇒ 0
-            'unit_price': 0,
+            # 金额四项与税由拦截器按单价回写；无合同命中时单价待定 ⇒ 0
+            'unit_price': 0 if unit_price is None else unit_price,
             'net_amount': 0,
             'header_discount_amount': 0,
             'header_surcharge_amount': 0,
@@ -335,6 +368,10 @@ class RequisitionToPoService:
             'requested_date': row.get('need_date'),
             'deliver_to_location_id': row.get('deliver_to_location_id'),
         }
+        # off 模式不写入该键，保持与 Wave A 逐字段一致
+        if match.get('contract_line_id') is not None:
+            data['contract_line_id'] = match['contract_line_id']
+        return data
 
     def _build_allocation(self, requisition_id: Any, po_id: Any, po_line_id: Any,
                           row: Dict[str, Any],
@@ -407,12 +444,15 @@ def create_from_requisition_handler(params: Dict[str, Any], context=None) -> Dic
     header = {
         key: params.get(key)
         for key in ('supplier_party_id', 'document_type_id', 'purchase_org_id',
-                    'org_id', 'currency_id', 'order_date', 'requested_date',
-                    'deliver_to_location_id', 'description', 'supplier_reference_no')
+                    'org_id', 'currency_id', 'payment_term_id', 'order_date',
+                    'requested_date', 'deliver_to_location_id', 'description',
+                    'supplier_reference_no')
     }
     lines = params.get('lines') or None
+    autosource = params.get('autosource')
     try:
-        result = RequisitionToPoService().convert(int(requisition_id), header, lines)
+        result = RequisitionToPoService().convert(
+            int(requisition_id), header, lines, autosource=autosource)
     except ConversionError as e:
         return {'success': False, 'data': None, 'message': e.message, 'code': e.code}
     return {

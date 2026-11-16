@@ -1093,6 +1093,8 @@ def register_all_bo_actions(registry=None):
                 'purchase_org_id': {'type': 'integer'},
                 'org_id': {'type': 'integer'},
                 'currency_id': {'type': 'integer'},
+                'payment_term_id': {'type': 'integer'},
+                'autosource': {'type': 'boolean'},
                 'order_date': {'type': 'string'},
                 'requested_date': {'type': 'string'},
                 'deliver_to_location_id': {'type': 'integer'},
