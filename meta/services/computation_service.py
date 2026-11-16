@@ -769,19 +769,24 @@ class ComputationService:
             if computed_by_val == 'hierarchy_scope':
                 self._compute_hierarchy_scope(records, field_ids, data_source)
             elif computed_by_val == 'doc_flow_consumed':
-                self._compute_doc_flow_consumed(records, field_ids, data_source)
+                self._compute_doc_flow_consumed(
+                    records, field_ids, data_source, object_type)
 
         return records
 
     def _compute_doc_flow_consumed(self, records: List[Dict], field_ids: List[str],
-                                   data_source=None) -> None:
-        """销售合同行释放量派生列（虚拟字段，spec §3.2 / §6.4）。
+                                   data_source=None,
+                                   object_type: str = 'sales_contract_line') -> None:
+        """合同行释放量派生列（虚拟字段，spec §3.2 / §6.4）。
 
         released_qty / remaining_qty      ← v_doc_flow_consumed_qty
         released_amount / remaining_amount ← v_doc_flow_consumed_amount
 
         单次 ``IN (...)`` 批量聚合，禁止 N+1。「余量」按 measure 口径二选一
-        （C-R10）：quantity 行只出 remaining_qty，value 行只出 remaining_amount。
+        （C-R10 / C-PC-10）：quantity 行只出 remaining_qty，value 行只出 remaining_amount。
+
+        释放池按 BO 选择：销售合同行 → POOL_SALES_CONTRACT，
+        采购合同行 → POOL_PURCHASE_CONTRACT（两池互不可见，写错池余量恒满）。
         """
         if not records:
             return
@@ -796,12 +801,20 @@ class ComputationService:
             return
 
         try:
-            from meta.core.doc_flow_schema import POOL_SALES_CONTRACT
+            from meta.core.doc_flow_schema import (
+                POOL_PURCHASE_CONTRACT,
+                POOL_SALES_CONTRACT,
+            )
         except Exception:  # noqa: BLE001 - 池常量缺失时不计算
             return
 
+        if object_type == 'purchase_contract_line':
+            source_bo, pool = 'purchase_contract_line', POOL_PURCHASE_CONTRACT
+        else:
+            source_bo, pool = 'sales_contract_line', POOL_SALES_CONTRACT
+
         placeholders = ', '.join('?' * len(ids))
-        params = ['sales_contract_line', POOL_SALES_CONTRACT] + ids
+        params = [source_bo, pool] + ids
         qty_map: Dict[str, float] = {}
         amount_map: Dict[str, float] = {}
         try:

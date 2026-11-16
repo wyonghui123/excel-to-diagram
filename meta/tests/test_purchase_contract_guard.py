@@ -1245,3 +1245,28 @@ def test_price_line_action_requires_line_id(monkeypatch):
     result = act.purchase_contract_price_line_handler({})
     assert result['success'] is False
     assert result['code'] == 'INVALID_ARGUMENT'
+
+
+# ---------------- 派生余量字段（doc_flow_consumed） ----------------
+
+def test_virtual_consumed_fields_use_purchase_contract_pool():
+    """`computed_by: doc_flow_consumed` 必须按 BO 选池，不能用销售合同池。"""
+    conn, ds = _build(contract_status='active')
+    conn.execute(
+        "INSERT INTO doc_flow_edges (id, source_bo, source_id, target_bo, "
+        "target_id, quantity, amount, currency, quantity_sign, rule_id, "
+        "status, pool, edge_kind) "
+        "VALUES ('e-pc-1', 'purchase_contract_line', '11', "
+        "'purchase_order_line', '99', 4, 50, 'CNY', 'normal', ?, "
+        "'active', 'purchase_contract', 'normal')", [RULE_ID])
+
+    from meta.services.computation_service import ComputationService
+    records = [{'id': 11, 'measure': 'quantity', 'contract_qty': 10,
+                'contract_amount': 0}]
+    out = ComputationService().compute_by_semantics(
+        'purchase_contract_line', records, data_source=ds)
+
+    assert out[0]['released_qty'] == pytest.approx(4)
+    assert out[0]['remaining_qty'] == pytest.approx(6)
+    assert out[0]['released_amount'] == pytest.approx(50)
+    assert out[0]['remaining_amount'] is None

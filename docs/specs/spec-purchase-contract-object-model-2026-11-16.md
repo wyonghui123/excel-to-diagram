@@ -967,12 +967,13 @@ purchase_contract_schedule  ← 只做承诺节奏，不下发 PO
 5. **超量/最小量仅在数量变化时判定**：避免改备注等无关字段触发 G-PC-1/G-PC-5。
 6. **释放边 attach 参数修正**：`attach_edge(app_ds, platform_ds, rule_id, source_id, target_id, qty, target_item=..., unit=..., amount=..., currency=..., derived_by=...)`；`target_item` 带版本号（`行id#版本`）防止改量重放吞边；守卫支持注入 `platform_ds`（单测用）。
 7. **C-PC-16 / G-PC-11 金额口径**：头 `amount_limit` 恒拦；行 `contract_amount` 按 `pc_over_release_mode` 快照决定 warn/block。
+8. **派生余量按 BO 选池**：`computation_service._compute_doc_flow_consumed` 原写死 `sales_contract_line` + `POOL_SALES_CONTRACT`；现按 `object_type` 选择 `purchase_contract_line` + `POOL_PURCHASE_CONTRACT`，否则采购合同行 4 个余量字段会读销售池恒为「未释放」。
 
 ### 19.3 测试结果（2026-11-16）
 
 | 文件 | 用例 | 结果 |
 |---|---|---|
-| `meta/tests/test_purchase_contract_guard.py` | 47 | 全绿 |
+| `meta/tests/test_purchase_contract_guard.py` | 48 | 全绿 |
 | `meta/tests/test_purchase_contract_doc_flow.py` | 5 | 全绿 |
 | `meta/tests/test_document_approval.py` | 34（新增 4） | 全绿 |
 | `meta/tests/test_bo_action_contract.py` | 39（新增 3） | 全绿 |

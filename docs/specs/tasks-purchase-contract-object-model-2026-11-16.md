@@ -92,9 +92,10 @@
 
 ## 阶段 6：测试与回归
 
-- [x] T6.1 新建 `meta/tests/test_purchase_contract_guard.py`（C-PC-1~16 + G-PC-1~14，含 `closed→active` 重开正/反例、`fixed_price`/`time_and_material` 服务行释放、`milestone` 拒绝、零行合同不可激活、`is_frozen` 写拦截、`amount_limit` 低于已释放额被拒）— 43 例通过
+- [x] T6.1 新建 `meta/tests/test_purchase_contract_guard.py`（C-PC-1~16 + G-PC-1~14，含 `closed→active` 重开正/反例、`fixed_price`/`time_and_material` 服务行释放、`milestone` 拒绝、零行合同不可激活、`is_frozen` 写拦截、`amount_limit` 低于已释放额被拒）— 48 例通过
+  - 补漏：`computed_by: doc_flow_consumed` 派生余量字段按 BO 选池（采购合同池），新增 1 例回归
 - [x] T6.2 新建 `meta/tests/test_purchase_contract_doc_flow.py`（规则 14 列 / 余量聚合 / 金额边 / v288 种子幂等）— 5 例通过
-- [x] T6.3 扩 `test_document_approval.py`（4 例）、`test_bo_action_contract.py`（2 例）、`test_permission_coverage.py`（6 码）
+- [x] T6.3 扩 `test_document_approval.py`（4 例）、`test_bo_action_contract.py`（3 例）、`test_permission_coverage.py`（6 码）
 - [x] T6.4 回归：`test_purchase_order_guard.py`（39 例）、`test_sales_contract_guard.py`（39 例）零失败
 - 验收：新增全绿 + 既有零失败。
 
