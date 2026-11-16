@@ -1,6 +1,6 @@
 # 销售合同对象模型 Spec（Sales Contract Object Model）
 
-> 版本：v1.7 草案 ｜ 日期：2026-11-16 ｜ 状态：待评审（Wave A 已落地：两张 schema + v277 建表 + v278 外键接线 + v279 释放规则 + 合同/订单守卫拦截器；Wave B 已落地：v280~v283 + G-9/G-10 + OQ-2/4/5；v1.6 依据 Fusion 官方文档修正期次与 `billing_relevance` 口径；v1.7 回写价值合同研究结论）
+> 版本：v1.8 草案 ｜ 日期：2026-11-16 ｜ 状态：待评审（Wave A 已落地：两张 schema + v277 建表 + v278 外键接线 + v279 释放规则 + 合同/订单守卫拦截器；Wave B 已落地：v280~v283 + G-9/G-10 + OQ-2/4/5；Wave C 主体已落地：v284 + `measure`/`contract_amount` + G-11/G-12；v1.8 冻结 Wave C 剩余四项决策并新增 G-13 跨币种守卫 + 派生列虚拟字段契约）
 > 上游契约：[spec-sales-order-billing-object-model-2026-11-07.md](./spec-sales-order-billing-object-model-2026-11-07.md)（D20 / #2301 / #2365 / #3427）
 > 平台基线：`document:` 六件套（G13）、`doc_flow_rule`（v215）、`v_doc_flow_consumed_qty`、`type_definitions.scope_bo`（T-D20）、逆向档位 `REVERSAL_PROFILES`
 > 样板：[spec-vendor-invoice-object-model-2026-11-11.md](./spec-vendor-invoice-object-model-2026-11-11.md)（「新对象零新机制」落地范式）
@@ -180,6 +180,15 @@ deletion_policy:
 | `contract_amount` | number | 否 | **（Wave C 契约冻结）** 价值合同上限，对齐 SAP `VBAP-ZWERT`；`measure='value'` 时必填、`numeric_range: {gt: 0}`，累计按**合同币种** |
 | `measure` | enum | 是 | **（Wave C 契约冻结）** `quantity`（默认）/ `value`；一个合同行只能一种口径（C-R10） |
 
+**`contract_amount` 与 `net_amount` 允许不等（v1.8 冻结）**：两者口径不同，不做相等校验。
+
+| 字段 | 语义 | 来源 | 谁在使用 |
+|---|---|---|---|
+| `contract_amount` | **价值上限**：累计释放金额的天花板 | 手工录入（商务谈判结果） | G-11 唯一判据 |
+| `net_amount` | **合同估值**：Σ 行金额快照上卷到头（C-R4） | 服务层计算 | 审批阈值（OQ-2） / 报表 |
+
+原因：SAP `VBAP-ZWERT`（合同目标值）与行净值 `NETWR` 并列存在，超限消息 `06042` 只比较「目标值 vs 已释放值」，从不用净值充当上限。若把二者强制相等，等于要求「合同估值 = 承诺上限」，会让「先按 100 万签、实际只承诺 80 万额度」这类正常商务场景无法录入。**G-11 只认 `contract_amount`，禁止用 `net_amount` 兜底。**
+
 **派生字段（不落列）**
 
 | 派生项 | 口径 | 对齐 |
@@ -191,6 +200,19 @@ deletion_policy:
 | `remaining_amount` | **（Wave C）** `contract_amount − released_amount` | D365 `Max is enforced` |
 
 以上派生项全部由 doc_flow 聚合推导（§6.4），**禁止**写成物理列——SAP 的合同目标量同样不被释放量覆盖，正是这一口径的原型（§13.1）。
+
+**虚拟字段契约（v1.8 落地，`semantics.computed_by = doc_flow_consumed`）**
+
+4 个派生项以 **虚拟字段**（`semantics: {virtual: true, computed_by: doc_flow_consumed}`）声明在 `sales_contract_line.yaml` 中，写路径按平台既有机制自动剥离，**不落列、不进 `sync_schema` DDL**：
+
+| 虚拟字段 | 类型 | 取值 | 生效行 |
+|---|---|---|---|
+| `released_qty` | number | `v_doc_flow_consumed_qty.consumed_qty`（`source_bo='sales_contract_line'`、`pool='sales_contract'`） | 全部行（无释放时为 0） |
+| `remaining_qty` | number | `contract_qty − released_qty` | 仅 `measure='quantity'`；value 行返回 null |
+| `released_amount` | number | `v_doc_flow_consumed_amount.consumed_amount`（同 source/pool） | 全部行（无释放时为 0） |
+| `remaining_amount` | number | `contract_amount − released_amount` | 仅 `measure='value'`；quantity 行返回 null |
+
+计算由 `meta/services/computation_service.py` 的 `computed_by` 分发统一处理：对当前页的合同行 id 做**一次** `IN (...)` 批量查询，禁止 N+1。列表排序 / 过滤复用既有 virtual 字段机制（`query_service` 的 virtual sort / computed 分支），前端不再需要 `customFetcher` 自行拼接口。
 
 ### 3.3 `sales_contract_schedule`（期次计划，Wave B）
 
@@ -387,6 +409,7 @@ if line.get('contract_line_id'):
 | G-8 | 合同删除：非 `draft` 一律拒绝 | 删除 Action | 拦截 |
 | G-11 | **（Wave C）** 金额超限：Σ 已释放金额 + 本次 `net_amount` > `contract_amount` | 订单行创建 / 改量 / 改价 | 拦截；`sc_over_release_mode='warn'` 时脱钩放行 |
 | G-12 | **（Wave C）** 金额型强制价格固定：`measure='value'` 时订单行 `unit_price` ≠ 合同行 `unit_price` | 订单行保存 | 拦截（对齐 D365 `Price and discount is fixed`）；改价即断链 |
+| G-13 | **（v1.8）** 跨币种：订单头 `currency_id` ≠ 合同头 `currency_id` | 订单保存（新挂合同 / 订单币种变化） | 拦截；任一侧币种为空时 **fail-open** |
 
 守卫全部走「拦截」而非「警告」，与平台既有 `sales_order_guard_service` 一致；如需软提醒，另开 OQ。
 
@@ -394,6 +417,8 @@ if line.get('contract_line_id'):
 
 1. **未定价行不占额**：`net_amount = 0` 时不写金额边、同时跳过 G-11（降级为 warn 且 `logger.debug`），否则每张新建订单行都会误判超限。代价是「未定价的订单行不占合同金额额度」，必须作为已知限制文档化，不能默认它不存在。
 2. **改价必须反冲**：`sync_release_edge` 当前只检测 `qty` / 链接 / 取消变化（[sales_contract_guard_service.py](file:///d:/filework/w12w14-worktree/meta/services/sales_contract_guard_service.py#L524-L526)），不检测金额变化。价值合同上线前**必须先补** `amount_changed` 判定，否则改价后旧金额边不反冲 → **静默错账**（余额永久偏低且无报错）。
+
+> 上述 ② 已由 `cd63fb09` 补 `amount_changed` 修复；③「跨币种不可比」已由 **G-13** 前置拦截（不再靠文档约定）。①「未定价不占额」保留为长期已知限制。
 
 ---
 
@@ -404,7 +429,7 @@ if line.get('contract_line_id'):
 | 权限码 | `sales_contract:read` / `sales_contract:write` / `sales_contract:approve`（双段式） |
 | 角色 | 审批人角色独立于订单录入人——这是「独立 BO」的直接收益（同表方案无法分权） |
 | 菜单 | 独立菜单项，挂在销售域下；不复用订单菜单 |
-| `ui_view_config` | list / form / detail 三态必填；「已释放 / 余量」列走 `customFetcher` |
+| `ui_view_config` | list / form / detail 三态必填；「已释放 / 余量」4 列直接绑定虚拟字段（`released_qty` / `remaining_qty` / `released_amount` / `remaining_amount`，`computed_by: doc_flow_consumed`），**不再走 `customFetcher`** |
 | 类型定义 | `scope_bo='sales_contract'`，`level in (header, line)`，与订单互不共享 |
 
 ---
@@ -415,7 +440,17 @@ if line.get('contract_line_id'):
 |---|---|---|
 | **Wave A** | 两张表 + 两个 nullable 外键 + `POOL_SALES_CONTRACT` + `contract_line_release` 规则 + 守卫 G-1~G-8 + 列表/详情页 | 合同可建、可审批、可被订单引用；超量/过期/客户不一致全部拦截 |
 | **Wave B** | `sales_contract_schedule` + 期次校验 + 续签（新合同，池不复用）；**服务合同落地**：`CTL_STD` / `CTL_SVC` 行类型数据行、合同行 3 个服务字段、G-9 + G-1 行类匹配（§13.5 / §14.8） | 期次计划可维护并受 G-10 约束（**不下发**到订单行，见 §3.3 语义边界）；续签不继承旧合同余量；服务合同行可建、可释放为服务订单行、不可释放为交货行 |
-| **Wave C** | 合同级收款计划（对齐 `customer_invoice_schedule`）+ price agreement + **价值合同**（`measure='value'` + `contract_amount` + G-11/G-12，OQ-7）+ 期次归属 / 对账（R5） | 合同成为 `basis_point=contract_effective_date` 的数据源；金额型合同可拦截超上限与改价 |
+| **Wave C** | **价值合同**（`measure='value'` + `contract_amount` + G-11/G-12/G-13，OQ-7，已落地）+ **派生列虚拟字段**（`computed_by: doc_flow_consumed`，v1.8）+ 合同级收款计划（B1）+ price agreement（B2）+ 期次归属 / 对账（B3）+ `basis_point=contract_effective_date`（B4） | 金额型合同可拦截超上限、改价与跨币种；余量/已释放列可直接排序过滤 |
+
+**Wave C 剩余四项决策冻结（v1.8）**
+
+| # | 事项 | 决议 | 理由 |
+|---|---|---|---|
+| B1 | 合同级收款计划 | **先模板派生，不建表**：订单挂合同时由合同头 `payment_term_id` 带出，期次由订单侧 `customer_invoice_schedule` 按付款条件生成；出现「合同级覆盖期次」的真实需求再建 `contract_payment_schedule` | `customer_invoice_schedule` 是**发票应收期次**（过账时按付款条件生成、只读），不是计费计划；合同侧再建一张同构表属双事实源 |
+| B2 | price agreement | **不做独立对象**：合同行 `unit_price` 即协议价，订单行引用时快照（W0-R9） | 独立 price agreement 需要「协议→物料→价格表」三层，平台无对应元模型；合同价已能覆盖 |
+| B3 | 期次归属 | **先累计量对账，不加外键**：查 `v_doc_flow_consumed_qty` 按合同行汇总，业务日期取订单行 `requested_date`；暂不加 `contract_schedule_id` | 复用 doc_flow 单一事实源，零新机制；绑定式归属需要期次外键 + 归期算法，收益低于复杂度 |
+| B4 | `basis_point=contract_effective_date` | **被计费波阻塞**：`payment_schedule` / `basis_point` 仅存在于 [spec-sales-order-billing-object-model-2026-11-07.md](./spec-sales-order-billing-object-model-2026-11-07.md)，schema 未落地 | 合同侧已提供真实数据源（`effective_from`），扩枚举与生成逻辑随计费波一起做；本轮只加依赖标注 |
+
 
 **Wave A 的迁移与配置清单**
 
@@ -438,11 +473,14 @@ if line.get('contract_line_id'):
 | T-4 | 订单承诺日 > `effective_to` | G-2 拦截 |
 | T-5 | 合同 `terminated` 后建订单 | G-6 拦截 |
 | T-6 | 订单行 `contract_line_id` 为空 | 通过（不强制挂合同） |
-| T-7 | 订单行挂合同后改价 | 允许；合同价不回写 |
+| T-7 | 订单行挂**数量合同行**后改价 | 允许；合同价不回写（W0-R9） |
+| T-7b | 订单行挂**价值合同行**（`measure='value'`）后改价 | G-12 拦截（价格固定）；确需改价则先断链 |
 | T-8 | 同一订单行重复派生 | 7 元组幂等键拦重复（`uq_doc_flow_idem`） |
 | T-9 | 合同行 `closed=true` 后再引用 | G-7 拦截 |
 | T-10 | 非 draft 合同删除 | G-8 拦截 |
 | T-11 | 反向派生（订单取消）后余量 | 红字边生效，余量回补 |
+| T-12 | 订单币种 ≠ 合同币种（挂合同时 / 后续改币种） | G-13 拦截；任一侧缺币种时不拦 |
+| T-13 | 合同行列表读取 `released_qty` / `remaining_qty` / `released_amount` / `remaining_amount` | 虚拟字段按 doc_flow 聚合返回；quantity 行 `remaining_amount` 为 null，value 行 `remaining_qty` 为 null |
 
 > 测试唯一入口：`python d:\filework\test.py --file meta/tests/test_sales_contract.py`（禁 pytest）。
 
@@ -458,8 +496,8 @@ if line.get('contract_line_id'):
 | R2 | 合同价与订单价口径漂移 | 合同价只作默认值；订单确认即冻结（W0-R9），不做双引擎 |
 | R3 | 合同终止后已释放量无法追回 | 明确写入语义：终止只关剩余量；已释放走各自对象逆向 |
 | R4 | 一个订单行跨多合同行（拆分） | Wave A 禁止（一行一合同行）；如需拆分在 Wave B 讨论 |
-| R5 | 期次计划后置导致 Wave A 无节奏约束 | Wave A 只做总量约束；Wave B 已交付期次维护 + G-10 静态约束（Σ 量 / Σ 比例上限），但**期次归属下发**与**期次余量对账**仍未做 → **Wave C 工作项**：① 定归属口径（期次绑定 vs SAP 计划协议式**累计量对账**；后者可复用 `v_doc_flow_consumed_qty`，零新机制，优先）；② 若采用绑定，订单行补 nullable 期次外键；③ 对账口径必须与 `customer_invoice_schedule`（**计费**期次）显式区分，禁止与 §3.3 **数量交付期次**混用 |
-| R6 | 价值合同的三个静默风险（Wave C 准入） | ① **未定价行不占额**：`net_amount=0` 时不写金额边且跳过 G-11 → 文档化为已知限制；② **改价不反冲**：须先补 `amount_changed` 判定（现仅检测 qty / 链接 / 取消）→ 否则余额永久偏低且无报错；③ **跨币种不可比**：首版要求合同币种 = 订单币种，折算与四舍五入口径后置 |
+| R5 | 期次计划后置导致 Wave A 无节奏约束 | Wave A 只做总量约束；Wave B 已交付期次维护 + G-10 静态约束（Σ 量 / Σ 比例上限），但**期次归属下发**与**期次余量对账**仍未做 → **Wave C 工作项**：① 定归属口径（期次绑定 vs SAP 计划协议式**累计量对账**；后者可复用 `v_doc_flow_consumed_qty`，零新机制，优先）；② 若采用绑定，订单行补 nullable 期次外键；③ 对账口径必须与 `customer_invoice_schedule`（**计费**期次）显式区分，禁止与 §3.3 **数量交付期次**混用（**v1.8 决议：采用方案 ① 的累计量对账，见 §9 B3**） |
+| R6 | 价值合同的三个静默风险（Wave C 准入） | ① **未定价行不占额**：`net_amount=0` 时不写金额边且跳过 G-11 → 文档化为已知限制；② **改价不反冲**：须先补 `amount_changed` 判定（现仅检测 qty / 链接 / 取消）→ 否则余额永久偏低且无报错（已修）；③ **跨币种不可比**：v1.8 起由 **G-13** 强制「合同币种 = 订单币种」，折算与四舍五入口径仍后置 |
 
 **开放问题（OQ-1~OQ-9 已于 2026-11-15 决议；OQ-10 已实现）**
 
@@ -851,3 +889,4 @@ attach_edge(ds, platform_ds, 'contract_line_release', contract_line_id,
 | v1.5 | 2026-11-15 | OQ-1~OQ-9 全部决议回填（头部产品三次核实：SAP / Oracle Fusion / D365 / NetSuite）；新增 §13.5 服务合同边界（SO=Solution Order 定位、`CTL_SVC` 只能释放为服务行、与 SAP/Oracle「合同自行开票」的架构差异）；§9 / §14.8 补 Wave B 服务合同落地清单（`CTL_STD` / `CTL_SVC` 数据行、合同行 3 个服务字段、G-9 + G-1 行类匹配、`previous_contract_id`）；OQ-7 由「不支持」改为「Wave C 支持」 |
 | v1.6 | 2026-11-16 | Fusion 官方文档第四次核实（Sales Agreement 行属性 / 一条订单行只引一条协议 / commitment amount 上限 / Enterprise Contracts 合同级 bill plan）。据此修正三处口径：① §3.3 增加「数量交付期次 ≠ Fusion 计费期次 bill plan」语义边界，明确本期不下发期次归属；② §9 Wave B 判据由「期次计划可下发」改为「可维护 + G-10 约束（不下发）」；③ §12 R5 由风险陈述升级为 Wave C 三项明确工作项（归属口径 / 可选外键 / 与计费期次显式区分）；④ §13.5 `billing_relevance` 由「可选」改为「不落」、补 Fusion 合同级 bill plan 与行级 `billing_method` 的简化关系 |
 | v1.7 | 2026-11-16 | **价值合同研究回写**（三方核实：SAP SD `WK` / `VBAP-ZWERT` / `06042`、Fusion 头级 `commitment amount`、D365「数量或金额二选一 + `Max is enforced` + `Price and discount is fixed`」）：① §3.2 契约冻结 `contract_amount` / `measure` 与 `released_amount` / `remaining_amount` 两个派生项；② §3.1 新增 C-R10（口径二选一、禁止双上限）；③ §7 新增 G-11 金额超限 / G-12 金额型价格固定 + 两条已知限制（未定价不占额、改价必反冲）；④ §11 OQ-7 纠正 SAP 类型码（SD `WK`=价值、MM `WK`=数量，`QC` 作废）并确认「无需新 rule / 新视图」；⑤ §12 新增 R6 三项静默风险；⑥ §13.1 / §14.10 同步 |
+| v1.8 | 2026-11-16 | **Wave C 剩余决策冻结 + 单一事实源审视回写**：① §3.2 明确 `contract_amount`（价值上限）与 `net_amount`（合同估值）**允许不等**，G-11 只认前者；② §3.2 新增「虚拟字段契约」，`released_qty` / `remaining_qty` / `released_amount` / `remaining_amount` 以 `computed_by: doc_flow_consumed` 声明、不落列、批量一次 `IN (...)` 查询；③ §7 新增 **G-13 跨币种守卫**（订单头币种 ≠ 合同头币种拦截、缺币种 fail-open），R6 ③ 风险关闭；④ §9 Wave C 回写 B1~B4 决议（收款计划模板派生不建表 / price agreement 不做独立对象 / 期次先累计量对账不加外键 / `basis_point` 被计费波阻塞）；⑤ §10 T-7 拆为数量行（允许改价）与 T-7b 价值行（G-12 断链），新增 T-12 / T-13；⑥ §8 列表列由 `customFetcher` 改为虚拟字段 |

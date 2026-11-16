@@ -19,6 +19,7 @@
   G-10 期次计划：区间倒置 / 期次量与比例未二选一 / Σ 超合同量或超 100%
   G-11 金额超限：Σ 已释放金额 + 本次净额 > contract_amount    —— 价值合同行（measure=value）
   G-12 价格固定：价值合同行要求订单行 unit_price 与合同价一致  —— 价值合同行（measure=value）
+  G-13 跨币种：订单头币种 ≠ 合同头币种                          —— 订单保存（新挂合同 / 币种变化）
 
   「新挂/更换关联时」而非「每次保存」：合同全部释放后会自动 close，
   已关联订单的后续状态流转不能被 G-6/G-7 卡死（存量链路零影响）。
@@ -129,7 +130,7 @@ class SalesContractGuardService:
     def validate_order_write(self, data: Dict[str, Any],
                              old_data: Optional[Dict[str, Any]] = None,
                              is_create: bool = False) -> None:
-        """G-2 / G-3 / G-4 / G-6：订单抬头与合同的一致性。"""
+        """G-2 / G-3 / G-4 / G-6 / G-13：订单抬头与合同的一致性。"""
         contract_id = data.get('contract_id')
         if _is_blank(contract_id):
             return
@@ -145,7 +146,11 @@ class SalesContractGuardService:
                          != str((old_data or {}).get('customer_account_id') or '')
                          or str(data.get('sales_org_id') or '')
                          != str((old_data or {}).get('sales_org_id') or ''))
-        if not (contract_changed or date_changed or party_changed):
+        currency_changed = (is_create
+                            or str(data.get('currency_id') or '')
+                            != str((old_data or {}).get('currency_id') or ''))
+        if not (contract_changed or date_changed or party_changed
+                or currency_changed):
             return
 
         contract = self._load_contract(contract_id)
@@ -176,6 +181,18 @@ class SalesContractGuardService:
                     '订单销售组织与合同销售组织不一致（合同 %s）'
                     % (contract.get('contract_no') or contract_id),
                     field_name='sales_org_id', rule='G-4')
+
+        # G-13：跨币种不可比（金额边不按币种分组，必须同币种；任一侧空 fail-open）
+        if contract_changed or currency_changed:
+            order_currency = str(data.get('currency_id') or '')
+            contract_currency = str(contract.get('currency_id') or '')
+            if order_currency and contract_currency \
+                    and order_currency != contract_currency:
+                raise SalesContractGuardError(
+                    '订单币种与合同币种不一致（合同 %s：%s ≠ %s）'
+                    % (contract.get('contract_no') or contract_id,
+                       contract_currency, order_currency),
+                    field_name='currency_id', rule='G-13')
 
         # G-2：requested_date 落在合同有效期内（缺省回落订单日期）
         requested = _date_str(data.get('requested_date')

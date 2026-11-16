@@ -583,6 +583,69 @@ fields:
     ui:
       widget: textarea
 
+  # 派生项（Wave C 契约冻结：虚拟字段，不落列；spec §3.2 / §6.4）
+  # computed_by: doc_flow_consumed → computation_service 单次 IN(...) 批量聚合
+  # 余量按 measure 二选一（C-R10）：quantity 行只出 remaining_qty，value 行只出 remaining_amount
+  - id: released_qty
+    name: 已释放数量
+    type: number
+    storage: virtual
+    description: Σ 已释放数量（doc_flow 聚合，pool=sales_contract）；不落列
+    semantics:
+      meaning: 合同行累计已释放数量
+      virtual: true
+      computed_by: doc_flow_consumed
+      import_visible: false
+      export_visible: true
+    ui:
+      visible: true
+      editable: false
+
+  - id: remaining_qty
+    name: 剩余数量
+    type: number
+    storage: virtual
+    description: contract_qty − released_qty（仅 measure=quantity）；不落列
+    semantics:
+      meaning: 合同行未释放数量（数量型合同行）
+      virtual: true
+      computed_by: doc_flow_consumed
+      import_visible: false
+      export_visible: true
+    ui:
+      visible: true
+      editable: false
+
+  - id: released_amount
+    name: 已释放金额
+    type: number
+    storage: virtual
+    description: Σ 已释放金额（v_doc_flow_consumed_amount，合同币种）；不落列
+    semantics:
+      meaning: 合同行累计已释放金额
+      virtual: true
+      computed_by: doc_flow_consumed
+      import_visible: false
+      export_visible: true
+    ui:
+      visible: true
+      editable: false
+
+  - id: remaining_amount
+    name: 剩余金额
+    type: number
+    storage: virtual
+    description: contract_amount − released_amount（仅 measure=value）；不落列
+    semantics:
+      meaning: 合同行剩余可释放金额（金额型合同行）
+      virtual: true
+      computed_by: doc_flow_consumed
+      import_visible: false
+      export_visible: true
+    ui:
+      visible: true
+      editable: false
+
 indexes:
   - fields: [contract_id, line_no]
     unique: true
@@ -653,11 +716,19 @@ ui_view_config:
         type: ellipsis
       - field: contract_qty
         width: 110
+      - field: released_qty
+        width: 110
+      - field: remaining_qty
+        width: 110
       - field: measure
         width: 90
         filterable: true
         filter_type: enum
       - field: contract_amount
+        width: 120
+      - field: released_amount
+        width: 120
+      - field: remaining_amount
         width: 120
       - field: uom_id
         width: 90

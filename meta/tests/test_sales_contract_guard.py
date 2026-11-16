@@ -374,8 +374,38 @@ def test_order_side_g2_g3_g4():
                                is_create=True)
 
 
-# ---------------- 引用取值（默认值，手工已填不覆盖） ----------------
+def test_g13_cross_currency_blocked():
+    """G-13：金额边不按币种分组 → 订单币种必须等于合同币种（缺币种 fail-open）。"""
+    conn, ds = _build()
+    guard = _guard(ds)
+    base = {'contract_id': 1, 'customer_account_id': 100, 'sales_org_id': 1,
+            'requested_date': '2026-06-01', 'currency_id': 1}
+    guard.validate_order_write(base, is_create=True)
 
+    # 建单即跨币种
+    with pytest.raises(SalesContractGuardError) as ei:
+        guard.validate_order_write(dict(base, currency_id=2), is_create=True)
+    assert ei.value.rule == 'G-13'
+    assert ei.value.field_name == 'currency_id'
+
+    # 已挂合同后改币种同样拦截
+    with pytest.raises(SalesContractGuardError) as ei:
+        guard.validate_order_write(dict(base, currency_id=2), old_data=base)
+    assert ei.value.rule == 'G-13'
+
+    # 仅改日期（币种未变）不触发 G-13
+    guard.validate_order_write(dict(base, requested_date='2026-07-01'),
+                               old_data=base)
+
+    # 任一侧币种为空 → fail-open（存量订单 / 服务端默认币种尚未回填）
+    guard.validate_order_write(
+        {'contract_id': 1, 'customer_account_id': 100, 'sales_org_id': 1,
+         'requested_date': '2026-06-01'}, is_create=True)
+    conn.execute('UPDATE sales_contracts SET currency_id = NULL WHERE id = 1')
+    guard.validate_order_write(dict(base, currency_id=2), is_create=True)
+
+
+# ---------------- 引用取值（默认值，手工已填不覆盖） ----------------
 def test_reference_defaults():
     _conn, ds = _build()
     guard = _guard(ds)
@@ -447,6 +477,43 @@ def test_release_edge_carries_amount_and_reprices():
     # 金额未变 → 不重写（幂等）
     guard.sync_release_edge('crud_update', 21, dict(line, net_amount=200))
     assert _consumed_amount(ds) == 200
+
+
+def test_virtual_fields_from_doc_flow():
+    """T-13：派生列虚拟字段（已释放 / 剩余，量+金额）按 doc_flow 批量聚合。"""
+    from meta.services.computation_service import computation_service
+
+    def _load(ds):
+        rows = ds.query(
+            'SELECT id, measure, contract_qty, contract_amount '
+            'FROM sales_contract_lines', [])
+        return computation_service.compute_by_semantics(
+            'sales_contract_line', rows, ds)
+
+    # 数量型合同行：只出 remaining_qty
+    conn, ds = _build()
+    _add_order_line(conn, line_id=21, qty=6, net_amount=60)
+    _guard(ds).sync_release_edge('crud_create', 21)
+    row = _load(ds)[0]
+    assert row['released_qty'] == 6
+    assert row['remaining_qty'] == 4
+    assert row['released_amount'] == 60
+    assert row['remaining_amount'] is None
+
+    # 金额型合同行：只出 remaining_amount
+    conn, ds = _build(measure='value', contract_amount=100)
+    _add_order_line(conn, line_id=21, qty=6, net_amount=60)
+    _guard(ds).sync_release_edge('crud_create', 21)
+    row = _load(ds)[0]
+    assert row['released_amount'] == 60
+    assert row['remaining_amount'] == 40
+    assert row['remaining_qty'] is None
+
+    # 未释放行：释放量为 0、余量等于上限
+    conn, ds = _build()
+    row = _load(ds)[0]
+    assert row['released_qty'] == 0
+    assert row['remaining_qty'] == 10
 
 
 def test_release_edge_skipped_when_rule_missing():

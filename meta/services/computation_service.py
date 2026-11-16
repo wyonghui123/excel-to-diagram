@@ -12,6 +12,7 @@
 
 from typing import Dict, List, Any, Optional
 from dataclasses import dataclass
+import logging
 
 from meta.core.models import registry, MetaComputation, RuleType
 from meta.core.rule_provider import get_rule_provider
@@ -22,6 +23,8 @@ from meta.services.query.computed_subqueries import (
     AGGREGATION_SQL_FUNCS,
     resolve_parent_aggregation,
 )
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -765,8 +768,73 @@ class ComputationService:
         for computed_by_val, field_ids in by_computed.items():
             if computed_by_val == 'hierarchy_scope':
                 self._compute_hierarchy_scope(records, field_ids, data_source)
+            elif computed_by_val == 'doc_flow_consumed':
+                self._compute_doc_flow_consumed(records, field_ids, data_source)
 
         return records
+
+    def _compute_doc_flow_consumed(self, records: List[Dict], field_ids: List[str],
+                                   data_source=None) -> None:
+        """销售合同行释放量派生列（虚拟字段，spec §3.2 / §6.4）。
+
+        released_qty / remaining_qty      ← v_doc_flow_consumed_qty
+        released_amount / remaining_amount ← v_doc_flow_consumed_amount
+
+        单次 ``IN (...)`` 批量聚合，禁止 N+1。「余量」按 measure 口径二选一
+        （C-R10）：quantity 行只出 remaining_qty，value 行只出 remaining_amount。
+        """
+        if not records or data_source is None:
+            return
+        ids = [str(item.get('id')) for item in records
+               if item.get('id') is not None]
+        if not ids:
+            return
+
+        try:
+            from meta.core.doc_flow_schema import POOL_SALES_CONTRACT
+        except Exception:  # noqa: BLE001 - 池常量缺失时不计算
+            return
+
+        placeholders = ', '.join('?' * len(ids))
+        params = ['sales_contract_line', POOL_SALES_CONTRACT] + ids
+        qty_map: Dict[str, float] = {}
+        amount_map: Dict[str, float] = {}
+        try:
+            rows = data_source.query(
+                'SELECT source_id, SUM(consumed_qty) AS consumed '
+                'FROM v_doc_flow_consumed_qty '
+                'WHERE source_bo = ? AND pool = ? AND source_id IN (%s) '
+                'GROUP BY source_id' % placeholders, params)
+            qty_map = {str(r.get('source_id')): float(r.get('consumed') or 0)
+                       for r in rows}
+            rows = data_source.query(
+                'SELECT source_id, SUM(consumed_amount) AS consumed '
+                'FROM v_doc_flow_consumed_amount '
+                'WHERE source_bo = ? AND pool = ? AND source_id IN (%s) '
+                'GROUP BY source_id' % placeholders, params)
+            amount_map = {str(r.get('source_id')): float(r.get('consumed') or 0)
+                          for r in rows}
+        except Exception as exc:  # noqa: BLE001 - 视图缺失（旧库）不阻断查询
+            logger.warning('[ComputedFields] doc_flow_consumed 聚合失败: %s', exc)
+            return
+
+        for item in records:
+            key = str(item.get('id'))
+            released_qty = qty_map.get(key, 0.0)
+            released_amount = amount_map.get(key, 0.0)
+            is_value = str(item.get('measure') or '') == 'value'
+            for field_id in field_ids:
+                if field_id == 'released_qty':
+                    item[field_id] = released_qty
+                elif field_id == 'remaining_qty':
+                    item[field_id] = (None if is_value else
+                                      float(item.get('contract_qty') or 0)
+                                      - released_qty)
+                elif field_id == 'released_amount':
+                    item[field_id] = released_amount
+                elif field_id == 'remaining_amount':
+                    item[field_id] = (float(item.get('contract_amount') or 0)
+                                      - released_amount) if is_value else None
 
     def _compute_hierarchy_scope(self, records: List[Dict], field_ids: List[str],
                                   data_source=None):
