@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-11-16 09:43:37.228567
+-- 生成时间: 2026-11-16 14:55:08.710701
 
 -- 地址: 结构化地址库（支持对象）：国家 / 省 / 市 / 区 / 街道 / 门牌 / 邮编分列 + 格式化全文；只被引用，不承载用途 / 角色
 CREATE TABLE IF NOT EXISTS addresses (
@@ -3182,7 +3182,9 @@ CREATE TABLE IF NOT EXISTS sales_contract_lines (
     item_id INTEGER,
     description VARCHAR(200),
     uom_id INTEGER NOT NULL,
+    measure VARCHAR(200) NOT NULL DEFAULT 'quantity' CHECK (measure IN ('quantity', 'value')),
     contract_qty REAL NOT NULL,
+    contract_amount REAL DEFAULT 0,
     min_release_qty REAL DEFAULT 0,
     unit_price REAL,
     tax_code_id INTEGER,

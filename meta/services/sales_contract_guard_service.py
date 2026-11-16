@@ -17,6 +17,8 @@
   G-8  合同删除：非 draft 一律拒绝                      —— 合同删除
   G-9  行类限制：仅销售类订单行（material / service / free_of_charge）可引用合同行
   G-10 期次计划：区间倒置 / 期次量与比例未二选一 / Σ 超合同量或超 100%
+  G-11 金额超限：Σ 已释放金额 + 本次净额 > contract_amount    —— 价值合同行（measure=value）
+  G-12 价格固定：价值合同行要求订单行 unit_price 与合同价一致  —— 价值合同行（measure=value）
 
   「新挂/更换关联时」而非「每次保存」：合同全部释放后会自动 close，
   已关联订单的后续状态流转不能被 G-6/G-7 卡死（存量链路零影响）。
@@ -30,6 +32,7 @@
   C-R7 行级 line_from/line_to 须落在合同头有效期内
   C-R8 服务字段：service_end_date >= service_start_date；billing_method 在枚举内
   C-R9 续签链：previous_contract_id 不得指向自身，且不得成环
+  C-R10 额度口径：measure ∈ {quantity, value}，二者只能选其一（禁止双上限）
 
 客户 / 组织 / 币种 / 行类一致性全部 fail-open：合同、订单或类型读不到时跳过校验，
 不阻断存量链路。
@@ -78,6 +81,10 @@ MATERIAL_LINE_CATEGORIES = ('material', 'free_of_charge')
 
 #: C-R8：合同行计费方式枚举（与订单行 W2-SVC-5 同口径）
 BILLING_METHODS = ('fixed_price', 'time_and_material', 'milestone')
+#: C-R10：合同行额度口径（二选一，禁止同一行双上限）
+MEASURE_QUANTITY = 'quantity'
+MEASURE_VALUE = 'value'
+MEASURES = (MEASURE_QUANTITY, MEASURE_VALUE)
 #: C-R9：续签链最大回溯深度（防御脏数据成环导致死循环）
 PREVIOUS_CHAIN_LIMIT = 32
 
@@ -256,11 +263,28 @@ class SalesContractGuardService:
                         f'订单行类型 {order_category} 不可释放该合同行',
                         field_name='contract_line_id', rule='G-1')
 
+        measure = str(line.get('measure') or MEASURE_QUANTITY)
         qty = _to_float(data.get('qty'))
         if qty <= 0:
             return None
 
-        if qty_changed:
+        # G-12：价值合同行价格固定 —— 订单行改价即断链（spec §7 / §12 R6）
+        if measure == MEASURE_VALUE:
+            contract_price = line.get('unit_price')
+            order_price = data.get('unit_price')
+            if _is_blank(order_price):
+                order_price = (old_data or {}).get('unit_price')
+            if not _is_blank(contract_price) and not _is_blank(order_price) \
+                    and abs(_to_float(order_price)
+                            - _to_float(contract_price)) > _QTY_EPSILON:
+                raise SalesContractGuardError(
+                    f'价值合同行 {line.get("line_no")} 价格固定：'
+                    f'合同价 {_to_float(contract_price):g}，'
+                    f'订单行价格 {_to_float(order_price):g}；'
+                    f'如需改价请先解除合同行关联',
+                    field_name='unit_price', rule='G-12')
+
+        if qty_changed and measure == MEASURE_QUANTITY:
             # G-5：单张 release 最小量
             min_qty = _to_float(line.get('min_release_qty'))
             if min_qty > 0 and qty + _QTY_EPSILON < min_qty:
@@ -286,6 +310,37 @@ class SalesContractGuardService:
                         return {'detach': True, 'reason': message}
                     raise SalesContractGuardError(
                         message, field_name='qty', rule='G-1')
+
+        # G-11：价值合同金额上限（Σ 已释放金额，排除当前行已有边 + 本次净额）
+        if measure == MEASURE_VALUE:
+            net_amount = self._line_net_amount(data, old_data)
+            old_net = self._line_net_amount(old_data or {})
+            if is_create or abs(net_amount - old_net) > _QTY_EPSILON:
+                contract_amount = _to_float(line.get('contract_amount'))
+                consumed_amount = self._consumed_amount(contract_line_id)
+                if net_amount <= 0:
+                    # spec §7 已知限制 1：未定价行不占额（仅 debug，不阻断）
+                    logger.debug('[sales_contract_guard] 订单行 %s 未定价，跳过 G-11',
+                                 data.get('id') or (old_data or {}).get('id'))
+                elif consumed_amount is not None and contract_amount > 0:
+                    current_amount = self._edge_amount(
+                        contract_line_id,
+                        data.get('id') or (old_data or {}).get('id'))
+                    available_amount = contract_amount \
+                        - (consumed_amount - current_amount)
+                    if net_amount > available_amount + _QTY_EPSILON:
+                        message = (
+                            f'释放金额超合同余量：合同行 {line.get("line_no")} '
+                            f'合同金额 {contract_amount:g}，'
+                            f'已释放 {consumed_amount:g}，本次 {net_amount:g}，'
+                            f'可释放 {max(available_amount, 0):g}')
+                        if self._over_release_mode() != OVER_RELEASE_BLOCK:
+                            logger.warning(
+                                '[sales_contract_guard] %s（warn 模式脱钩放行）',
+                                message)
+                            return {'detach': True, 'reason': message}
+                        raise SalesContractGuardError(
+                            message, field_name='net_amount', rule='G-11')
         return None
 
     def line_defaults(self, data: Dict[str, Any],
@@ -394,6 +449,24 @@ class SalesContractGuardService:
                 f'计费方式 {billing_method} 不在允许枚举内'
                 f'（{"/".join(BILLING_METHODS)}）',
                 field_name='billing_method', rule='C-R8')
+
+        # C-R10：额度口径二选一（quantity 校验承诺量 / value 校验合同金额）
+        measure = str(data.get('measure') or MEASURE_QUANTITY)
+        if measure not in MEASURES:
+            raise SalesContractGuardError(
+                f'额度口径 {measure} 不在允许枚举内（{"/".join(MEASURES)}）',
+                field_name='measure', rule='C-R10')
+        contract_amount = _to_float(data.get('contract_amount'))
+        if measure == MEASURE_VALUE:
+            if contract_amount <= 0:
+                raise SalesContractGuardError(
+                    '价值合同行（measure=value）必须填写大于 0 的合同金额',
+                    field_name='contract_amount', rule='C-R10')
+        elif contract_amount > 0:
+            raise SalesContractGuardError(
+                '数量合同行（measure=quantity）不得填写合同金额：'
+                '一个合同行只能有一种上限口径',
+                field_name='contract_amount', rule='C-R10')
 
         contract_id = data.get('contract_id') \
             or (old_data or {}).get('contract_id')
@@ -617,7 +690,7 @@ class SalesContractGuardService:
             rows = self.ds.query(
                 'SELECT id, contract_id, line_no, line_type_id, status, '
                 'contract_qty, min_release_qty, uom_id, unit_price, tax_code_id, '
-                'tax_rate_percent, line_from, line_to '
+                'tax_rate_percent, line_from, line_to, measure, contract_amount '
                 'FROM %s WHERE id = ?' % CONTRACT_LINE_TABLE, [line_id])
         except Exception as exc:  # noqa: BLE001 - 查询失败 → fail-open
             logger.warning('[sales_contract_guard] 读取合同行 %s 失败: %s',
@@ -723,6 +796,59 @@ class SalesContractGuardService:
                            line_id, exc)
             return 0.0
         return _to_float(rows[0].get('qty')) if rows else 0.0
+
+    def _consumed_amount(self, contract_line_id: Any) -> Optional[float]:
+        """Σ 已释放金额（v_doc_flow_consumed_amount）；视图缺失 → None。"""
+        try:
+            rows = self.ds.query(
+                'SELECT consumed_amount FROM v_doc_flow_consumed_amount '
+                'WHERE source_bo = ? AND source_id = ? AND pool = ?',
+                [CONTRACT_LINE_OBJECT, str(contract_line_id),
+                 POOL_SALES_CONTRACT])
+        except Exception as exc:  # noqa: BLE001 - 视图缺失 → fail-open
+            logger.warning('[sales_contract_guard] 读取已释放金额 %s 失败: %s',
+                           contract_line_id, exc)
+            return None
+        return sum(_to_float(row.get('consumed_amount')) for row in rows)
+
+    def _edge_amount(self, contract_line_id: Any, line_id: Any) -> float:
+        """当前订单行已写入的净边金额（用于 G-11 排除自身）。"""
+        if _is_blank(line_id):
+            return 0.0
+        try:
+            rows = self.ds.query(
+                "SELECT COALESCE(SUM(CASE WHEN quantity_sign = 'red' "
+                'THEN -amount ELSE amount END), 0) AS amount '
+                'FROM doc_flow_edges WHERE rule_id = ? AND source_bo = ? '
+                "AND source_id = ? AND target_bo = ? AND target_id = ? "
+                "AND status = 'active'",
+                [RULE_ID, CONTRACT_LINE_OBJECT, str(contract_line_id),
+                 ORDER_LINE_OBJECT, str(line_id)])
+        except Exception as exc:  # noqa: BLE001 - 边表缺失 → 视为 0
+            logger.warning('[sales_contract_guard] 读取行边金额 %s 失败: %s',
+                           line_id, exc)
+            return 0.0
+        return _to_float(rows[0].get('amount')) if rows else 0.0
+
+    @staticmethod
+    def _line_net_amount(data: Dict[str, Any],
+                         old_data: Optional[Dict[str, Any]] = None) -> float:
+        """订单行净额估算（G-11）。
+
+        与金额服务同主项：qty × unit_price + 抬头折扣 / 附加费分摊额；
+        价格缺失时回落已存 net_amount；均不可得 → 0（视为未定价，不占额）。
+        税额不影响 net，故不做税码推导；含税价口径的偏差由
+        spec §7「已知限制 1」覆盖（未定价 / 估算行不占额）。
+        """
+        qty = _to_float(data.get('qty'))
+        price = data.get('unit_price')
+        if _is_blank(price):
+            price = (old_data or {}).get('unit_price')
+        if not _is_blank(price) and qty > 0:
+            adjustment = _to_float(data.get('header_discount_amount')) \
+                + _to_float(data.get('header_surcharge_amount'))
+            return qty * _to_float(price) + adjustment
+        return _to_float(data.get('net_amount'))
 
     # ---------------- 行类 / 控制参数（fail-open） ----------------
 

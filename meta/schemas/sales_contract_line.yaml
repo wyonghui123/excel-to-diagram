@@ -12,11 +12,14 @@
 #   ⑤ status 极简：open / closed / cancelled，默认 open；不复制合同头状态机。
 #   ⑥ line_from / line_to 是行级有效期，不是交期；为空继承合同头有效期。
 #   ⑦ 合同不发货：不落地址角色、发货点、仓库、履约状态字段（spec §14.4 关键细节）。
+#   ⑧ Wave C：measure 决定唯一上限口径（C-R10）——quantity 校验 contract_qty，
+#      value 校验 contract_amount；禁止同一行同时受两个上限约束。
 #
 # 派生项（禁止落列）:
 #   released_qty / remaining_qty / referenced_status 由 doc_flow 聚合推导
 #   （spec §3.2 / §6.4），禁止写成物理列 —— 目标量不被释放量覆盖是 SAP 合同项
-#   的原型口径（spec §13.1）。
+#   的原型口径（spec §13.1）。released_amount / remaining_amount 同理由
+#   v_doc_flow_consumed_amount 聚合推导（Wave C，spec §3.2）。
 
 id: sales_contract_line
 name: 销售合同行
@@ -279,6 +282,28 @@ fields:
       relation: uom
       multiple: false
 
+  - id: measure
+    name: 额度口径
+    type: string
+    db_column: measure
+    required: true
+    default: quantity
+    description: 合同行唯一上限口径：quantity = 按承诺数量；value = 按合同金额（C-R10，二者只能选其一）
+    enum_values:
+      - value: quantity
+        label: 按数量
+        color: primary
+        category: active
+        is_initial: true
+      - value: value
+        label: 按金额
+        color: warning
+        category: active
+    semantics:
+      meaning: 合同行上限计量口径
+    ui:
+      widget: select
+
   - id: contract_qty
     name: 承诺数量
     type: number
@@ -291,6 +316,22 @@ fields:
         decimal_places: 6
     semantics:
       meaning: 合同行承诺总量
+    ui:
+      widget: input
+
+  - id: contract_amount
+    name: 合同金额
+    type: number
+    db_column: contract_amount
+    nullable: true
+    default: 0
+    description: 价值合同行的金额上限（不含税，合同币种）；measure=value 时必填且 > 0，measure=quantity 时须留空或 0
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 2
+    semantics:
+      meaning: 合同行金额上限（价值合同）
     ui:
       widget: input
 
@@ -612,6 +653,12 @@ ui_view_config:
         type: ellipsis
       - field: contract_qty
         width: 110
+      - field: measure
+        width: 90
+        filterable: true
+        filter_type: enum
+      - field: contract_amount
+        width: 120
       - field: uom_id
         width: 90
       - field: unit_price
@@ -643,8 +690,9 @@ ui_view_config:
           - fields: [description]
       - title: 数量与单位
         columns:
-          - fields: [contract_qty, uom_id]
-          - fields: [min_release_qty]
+          - fields: [measure, contract_qty]
+          - fields: [contract_amount]
+          - fields: [uom_id, min_release_qty]
       - title: 价格与金额
         columns:
           - fields: [unit_price]

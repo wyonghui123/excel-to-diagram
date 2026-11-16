@@ -203,9 +203,6 @@ class SalesOrderGuardInterceptor(Interceptor):
         if object_id != LINE_OBJECT:
             return
 
-        # Spec §14.11：合同释放边（attach / 反冲）先于金额重算，失败只告警
-        self._after_line_contract(context)
-
         pricing = SalesOrderPricingService(context.data_source)
         self._apply_line_pricing(context, pricing)
 
@@ -217,6 +214,10 @@ class SalesOrderGuardInterceptor(Interceptor):
             if line_id not in (None, ''):
                 values = amount.recompute_line(line_id)
                 self._merge_result(context, values)
+
+            # Spec §14.11：释放边在金额重算之后 —— 价值合同边须携带最终净额
+            # （net_amount 由 recompute_line 落库，先写边会拿到空值 → 金额不占额）
+            self._after_line_contract(context)
 
             order_id = context.extra.get(_ORDER_ID_KEY)
             if order_id in (None, '') and context.old_data:

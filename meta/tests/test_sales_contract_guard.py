@@ -166,7 +166,8 @@ def _types(conn, rows):
 
 
 def _build(contract_status='active', line_status='open', line_no='10',
-           over_release_mode='block', approval_threshold='0'):
+           over_release_mode='block', approval_threshold='0',
+           measure='quantity', contract_amount=0):
     conn = sqlite3.connect(':memory:', isolation_level=None)
     for bo in ('sales_contract', 'sales_contract_line', 'sales_contract_schedule',
                'sales_order', 'sales_order_line'):
@@ -185,21 +186,23 @@ def _build(contract_status='active', line_status='open', line_no='10',
     conn.execute(
         'INSERT INTO sales_contract_lines (id, contract_id, line_no, line_type_id, '
         'status, contract_qty, min_release_qty, uom_id, unit_price, tax_code_id, '
-        'tax_rate_percent, line_from, line_to) '
-        'VALUES (11, 1, ?, 1, ?, 10, 5, 3, 12.5, 7, 13, ?, ?)',
-        [line_no, line_status, '2026-01-01', '2026-12-31'])
+        'tax_rate_percent, line_from, line_to, measure, contract_amount) '
+        'VALUES (11, 1, ?, 1, ?, 10, 5, 3, 12.5, 7, 13, ?, ?, ?, ?)',
+        [line_no, line_status, '2026-01-01', '2026-12-31',
+         measure, contract_amount])
     return conn, ds
 
 
 def _add_order_line(conn, line_id=21, qty=6, contract_line_id=11,
-                    status='open', net_amount=0.0):
+                    status='open', net_amount=0.0, unit_price=None):
     conn.execute(
         'INSERT INTO sales_order_lines (id, order_id, line_no, item_id, uom_id, '
-        'contract_line_id, qty, status, net_amount) '
-        'VALUES (?, 1, ?, 1, 3, ?, ?, ?, ?)',
-        [line_id, str(line_id), contract_line_id, qty, status, net_amount])
+        'contract_line_id, qty, unit_price, status, net_amount) '
+        'VALUES (?, 1, ?, 1, 3, ?, ?, ?, ?, ?)',
+        [line_id, str(line_id), contract_line_id, qty, unit_price, status,
+         net_amount])
     return {'id': line_id, 'order_id': 1, 'contract_line_id': contract_line_id,
-            'qty': qty, 'uom_id': 3, 'status': status,
+            'qty': qty, 'unit_price': unit_price, 'uom_id': 3, 'status': status,
             'net_amount': net_amount}
 
 
@@ -758,3 +761,103 @@ def test_cr9_previous_contract_self_and_cycle():
     # 正链：合同 1 指向空则无环（2 → 1 已存在，1 不再指回）
     guard.validate_contract_write({'id': 1, 'previous_contract_id': None},
                                   old_data={'id': 1})
+
+
+# ---------------- Wave C：额度口径 / 金额上限 / 价格固定 ----------------
+
+def test_cr10_measure_is_exclusive():
+    """C-R10：quantity / value 二选一，禁止同一行双上限。"""
+    _conn, ds = _build(contract_status='draft')
+    guard = _guard(ds)
+    base = {'contract_id': 1, 'line_no': '20', 'uom_id': 3, 'contract_qty': 2,
+            'line_type_id': 1, 'unit_price': 12.5}
+
+    with pytest.raises(SalesContractGuardError) as ei:
+        guard.validate_contract_line_write(
+            dict(base, measure='bogus'), is_create=True)
+    assert ei.value.rule == 'C-R10'
+    assert ei.value.field_name == 'measure'
+
+    # value 必须带正金额
+    with pytest.raises(SalesContractGuardError) as ei:
+        guard.validate_contract_line_write(
+            dict(base, measure='value'), is_create=True)
+    assert ei.value.rule == 'C-R10'
+    assert ei.value.field_name == 'contract_amount'
+
+    # quantity 不得带金额（禁止双上限）
+    with pytest.raises(SalesContractGuardError) as ei:
+        guard.validate_contract_line_write(
+            dict(base, measure='quantity', contract_amount=100), is_create=True)
+    assert ei.value.field_name == 'contract_amount'
+
+    guard.validate_contract_line_write(
+        dict(base, measure='value', contract_amount=100), is_create=True)
+    guard.validate_contract_line_write(
+        dict(base, measure='quantity', contract_amount=0), is_create=True)
+
+
+def test_g11_value_contract_amount_cap_and_self_exclusion():
+    """G-11：Σ 已释放金额（排除自身）+ 本次净额 ≤ contract_amount。"""
+    conn, ds = _build(measure='value', contract_amount=100)
+    line = _add_order_line(conn, line_id=21, qty=6, net_amount=75,
+                           unit_price=12.5)
+    guard = _guard(ds)
+    guard.sync_release_edge('crud_create', 21)
+
+    # 第 2 行 4 × 12.5 = 50 → 75 + 50 > 100
+    with pytest.raises(SalesContractGuardError) as ei:
+        guard.validate_line_write(
+            {'id': 22, 'contract_line_id': 11, 'qty': 4, 'unit_price': 12.5,
+             'uom_id': 3, 'status': 'open'}, is_create=True)
+    assert ei.value.rule == 'G-11'
+    assert ei.value.field_name == 'net_amount'
+
+    # 排除自身：第 1 行改量 6 → 8（净额 100），已释放中属于自身的 75 先剔除
+    guard.validate_line_write(
+        {'id': 21, 'contract_line_id': 11, 'qty': 8, 'unit_price': 12.5,
+         'uom_id': 3, 'status': 'open'},
+        old_data=dict(line), is_create=False)
+
+    # warn 模式 → 脱钩放行（与 G-1 同一处置口径）
+    _set_over_release_mode(conn, 'warn')
+    result = guard.validate_line_write(
+        {'id': 22, 'contract_line_id': 11, 'qty': 4, 'unit_price': 12.5,
+         'uom_id': 3, 'status': 'open'}, is_create=True)
+    assert result and result.get('detach') is True
+
+
+def test_g11_value_contract_does_not_enforce_qty_cap():
+    """C-R10：value 口径只校验金额，不再叠加 contract_qty 数量上限。"""
+    conn, ds = _build(measure='value', contract_amount=1000)
+    _add_order_line(conn, line_id=21, qty=6, net_amount=75, unit_price=12.5)
+    guard = _guard(ds)
+    guard.sync_release_edge('crud_create', 21)
+
+    # 数量累计 6 + 6 > contract_qty 10，但金额 75 + 75 ≤ 1000 → 放行
+    guard.validate_line_write(
+        {'id': 22, 'contract_line_id': 11, 'qty': 6, 'unit_price': 12.5,
+         'uom_id': 3, 'status': 'open'}, is_create=True)
+
+
+def test_g12_value_contract_price_is_fixed():
+    """G-12：价值合同行要求订单行价格与合同价一致；quantity 口径不限价。"""
+    _conn, ds = _build(measure='value', contract_amount=1000)
+    guard = _guard(ds)
+
+    guard.validate_line_write(
+        {'id': 21, 'contract_line_id': 11, 'qty': 6, 'unit_price': 12.5,
+         'uom_id': 3, 'status': 'open'}, is_create=True)
+
+    with pytest.raises(SalesContractGuardError) as ei:
+        guard.validate_line_write(
+            {'id': 22, 'contract_line_id': 11, 'qty': 6, 'unit_price': 11,
+             'uom_id': 3, 'status': 'open'}, is_create=True)
+    assert ei.value.rule == 'G-12'
+    assert ei.value.field_name == 'unit_price'
+
+    # 数量口径合同不限制价格
+    _conn2, ds2 = _build()
+    _guard(ds2).validate_line_write(
+        {'id': 21, 'contract_line_id': 11, 'qty': 6, 'unit_price': 11,
+         'uom_id': 3, 'status': 'open'}, is_create=True)
