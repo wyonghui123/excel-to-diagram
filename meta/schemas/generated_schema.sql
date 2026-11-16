@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-11-16 23:40:54.742113
+-- 生成时间: 2026-11-17 07:25:04.345298
 
 -- 地址: 结构化地址库（支持对象）：国家 / 省 / 市 / 区 / 街道 / 门牌 / 邮编分列 + 格式化全文；只被引用，不承载用途 / 角色
 CREATE TABLE IF NOT EXISTS addresses (
@@ -2589,6 +2589,7 @@ CREATE TABLE IF NOT EXISTS purchase_contract_lines (
     min_release_qty REAL DEFAULT 0,
     unit_price REAL,
     price_source VARCHAR(20) CHECK (price_source IN ('manual', 'agreement', 'quotation', 'rate_table', 'last_po', 'standard_cost')),
+    rate_table_id INTEGER,
     tax_code_id INTEGER,
     tax_rate_percent REAL,
     net_amount REAL,
@@ -2606,6 +2607,7 @@ CREATE TABLE IF NOT EXISTS purchase_contract_lines (
     FOREIGN KEY (line_type_id) REFERENCES type_definitions(id),
     FOREIGN KEY (item_id) REFERENCES items(id),
     FOREIGN KEY (uom_id) REFERENCES uoms(id),
+    FOREIGN KEY (rate_table_id) REFERENCES rate_tables(id),
     FOREIGN KEY (tax_code_id) REFERENCES tax_codes(id)
 )
 
@@ -5432,6 +5434,7 @@ CREATE INDEX IF NOT EXISTS idx_purchase_contract_lines_tax_code_id ON purchase_c
 CREATE UNIQUE INDEX IF NOT EXISTS uq_purchase_contract_line_no ON purchase_contract_lines(contract_id, line_no)
 CREATE INDEX IF NOT EXISTS idx_purchase_contract_line_contract ON purchase_contract_lines(contract_id)
 CREATE INDEX IF NOT EXISTS idx_purchase_contract_line_item ON purchase_contract_lines(item_id)
+CREATE INDEX IF NOT EXISTS idx_purchase_contract_line_rate_table ON purchase_contract_lines(rate_table_id)
 
 -- Indexes for 采购订单
 CREATE INDEX IF NOT EXISTS idx_purchase_orders_org_id ON purchase_orders(org_id)

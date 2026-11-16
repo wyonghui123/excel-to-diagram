@@ -23,6 +23,7 @@ from decimal import Decimal
 from typing import Any, Dict, Optional
 
 from meta.core.doc_flow_schema import POOL_PURCHASE_CONTRACT
+from meta.services.purchase_pricing_service import tier_unit_price
 
 logger = logging.getLogger(__name__)
 
@@ -390,6 +391,15 @@ class PurchaseContractGuardService:
                 '金额型合同行的合同单价必须大于 0',
                 field_name='unit_price', rule='C-PC-11')
 
+        # C-PC-18 价格阶梯（仅数量型行；档位必须连续、不重叠、非负）
+        rate_table_id = data.get('rate_table_id', old.get('rate_table_id'))
+        if not _is_blank(rate_table_id):
+            if measure != MEASURE_QUANTITY:
+                raise PurchaseContractGuardError(
+                    '金额型合同行不允许挂价格阶梯（rate_table_id）',
+                    field_name='rate_table_id', rule='C-PC-18')
+            self._validate_rate_table(rate_table_id, contract)
+
         # C-PC-8 服务字段
         start = data.get('service_start_date', old.get('service_start_date'))
         end = data.get('service_end_date', old.get('service_end_date'))
@@ -417,6 +427,74 @@ class PurchaseContractGuardService:
                 raise PurchaseContractGuardError(
                     '工时材料服务行必须填写合同金额',
                     field_name='contract_amount', rule='C-PC-13')
+
+    def _validate_rate_table(self, rate_table_id: Any,
+                             contract: Optional[Dict[str, Any]]) -> None:
+        """C-PC-18：阶梯表 active / 币种一致 / 档位升序连续不重叠 / 费率非负。"""
+        try:
+            tables = self.ds.query(
+                'SELECT id, code, status, currency FROM rate_tables WHERE id = ?',
+                [rate_table_id])
+        except Exception as exc:  # noqa: BLE001 - 老库无阶梯表 → 不阻断
+            logger.warning('[purchase_contract_guard] 读取价格阶梯 %s 失败: %s',
+                           rate_table_id, exc)
+            return
+        table = tables[0] if tables else None
+        if not table or _status(table.get('status')) != 'active':
+            raise PurchaseContractGuardError(
+                '价格阶梯表不存在或非 active: %s' % rate_table_id,
+                field_name='rate_table_id', rule='C-PC-18')
+
+        table_currency = str(table.get('currency') or '').strip().upper()
+        contract_currency = self._currency_code((contract or {}).get('currency_id'))
+        if table_currency and contract_currency \
+                and table_currency != contract_currency:
+            raise PurchaseContractGuardError(
+                '价格阶梯币种 %s 与合同币种 %s 不一致'
+                % (table_currency, contract_currency),
+                field_name='rate_table_id', rule='C-PC-18')
+
+        try:
+            records = self.ds.query(
+                "SELECT id, qty_from, qty_to, rate FROM rate_records "
+                " WHERE rate_table_id = ? AND status = 'active' "
+                " ORDER BY COALESCE(qty_from, -1) ASC, id ASC", [rate_table_id])
+        except Exception as exc:  # noqa: BLE001 - 档位表缺失 → 不阻断
+            logger.warning('[purchase_contract_guard] 读取价格阶梯 %s 档位失败: %s',
+                           rate_table_id, exc)
+            return
+
+        previous_to = None
+        band_index = 0
+        for rec in records:
+            lower = _num(rec.get('qty_from'))
+            if lower is None:
+                continue  # 平铺价记录不参与档位连续性校验
+            upper = _num(rec.get('qty_to'))
+            rate = _num(rec.get('rate'))
+            if lower < 0:
+                raise PurchaseContractGuardError(
+                    '价格阶梯档位下限不能为负（%g）' % lower,
+                    field_name='rate_table_id', rule='C-PC-18')
+            if rate is None or rate < 0:
+                raise PurchaseContractGuardError(
+                    '价格阶梯档位费率不能为负', field_name='rate_table_id',
+                    rule='C-PC-18')
+            if upper is not None and upper <= lower:
+                raise PurchaseContractGuardError(
+                    '价格阶梯档位上限 %g 必须大于下限 %g' % (upper, lower),
+                    field_name='rate_table_id', rule='C-PC-18')
+            if band_index > 0 and previous_to is None:
+                raise PurchaseContractGuardError(
+                    '价格阶梯档位不连续：前档无上限却存在后续档位',
+                    field_name='rate_table_id', rule='C-PC-18')
+            if band_index > 0 and abs(previous_to - lower) > _QTY_EPSILON:
+                raise PurchaseContractGuardError(
+                    '价格阶梯档位不连续：上一档上限 %g 与当前档下限 %g 不衔接'
+                    % (previous_to, lower),
+                    field_name='rate_table_id', rule='C-PC-18')
+            previous_to = upper
+            band_index += 1
 
     def validate_contract_delete(self, contract_id: Any) -> None:
         """G-PC-8：非 draft 一律拒绝删除。"""
@@ -741,13 +819,27 @@ class PurchaseContractGuardService:
         if not line:
             return {}
         defaults = {}
+        # 价格阶梯：入参 qty 非空且行挂 rate_table_id 时按档取默认价（手工价不覆盖）
+        tier_price = None
+        order_qty = _num(data.get('qty'))
+        rate_table_id = line.get('rate_table_id')
+        if not _is_blank(rate_table_id) and order_qty is not None and order_qty > 0 \
+                and _is_blank(data.get('unit_price')):
+            consumed = self._consumed_qty(contract_line_id)
+            cumulative = None if consumed is None else consumed + order_qty
+            tier_price = tier_unit_price(self.ds, rate_table_id, order_qty,
+                                         cumulative_qty=cumulative)
         for target in ('uom_id', 'unit_price', 'tax_code_id', 'tax_rate_percent',
                        'service_acceptance_required',
                        'service_start_date', 'service_end_date'):
+            if target == 'unit_price' and tier_price is not None:
+                defaults['unit_price'] = tier_price
+                defaults['price_source'] = 'rate_table'
+                continue
             if _is_blank(data.get(target)) and not _is_blank(line.get(target)):
                 defaults[target] = line.get(target)
         # 手工改价 / 新录入单价视为 manual（供后续取价动作判断）
-        if _is_blank(data.get('price_source')) and is_create \
+        if tier_price is None and _is_blank(data.get('price_source')) and is_create \
                 and not _is_blank(data.get('unit_price')):
             defaults['price_source'] = 'manual'
         return defaults
@@ -887,7 +979,8 @@ class PurchaseContractGuardService:
             rows = self.ds.query(
                 'SELECT id, contract_id, line_no, line_type_id, status, '
                 'contract_qty, contract_amount, min_release_qty, uom_id, item_id, '
-                'unit_price, tax_code_id, tax_rate_percent, line_from, line_to, '
+                'unit_price, rate_table_id, tax_code_id, tax_rate_percent, '
+                'line_from, line_to, '
                 'measure, service_start_date, service_end_date, '
                 'service_acceptance_required, billing_method, description '
                 'FROM %s WHERE id = ?' % CONTRACT_LINE_TABLE, [line_id])
@@ -1082,6 +1175,21 @@ class PurchaseContractGuardService:
             logger.warning('[purchase_contract_guard] 预演行金额失败: %s', exc)
             return 0.0
         return _to_float(values.get('net_amount'))
+
+    def _currency_code(self, currency_id: Any) -> Optional[str]:
+        """币种 id → code（C-PC-18 阶梯币种比对）；表缺失 → None 跳过比对。"""
+        if _is_blank(currency_id):
+            return None
+        try:
+            rows = self.ds.query(
+                'SELECT code FROM currencies WHERE id = ?', [currency_id])
+        except Exception as exc:  # noqa: BLE001 - 老库无币种表 → 跳过
+            logger.debug('[purchase_contract_guard] 读取币种 %s 失败: %s',
+                         currency_id, exc)
+            return None
+        if not rows:
+            return None
+        return str(rows[0].get('code') or '').strip().upper() or None
 
     def _type_category(self, type_id: Any) -> Optional[str]:
         if _is_blank(type_id):

@@ -10,12 +10,19 @@
 
 写回仅 `unit_price` + `price_source`（合同行没有 `price_trace` 列），
 命中来源即写入来源；无命中回落 `manual` 并保留原单价（与 PO 同口径）。
+
+价格阶梯（Wave B）：合同行有 `rate_table_id` 时短路到 `tier_unit_price`，
+按 `qty`（缺省合同数量）命中档位；累计口径用合同行已释放量 + 本次量。
 """
 
 import logging
 from typing import Any, Dict, Optional
 
-from meta.services.purchase_pricing_service import PurchasePricingService
+from meta.services.purchase_pricing_service import (
+    SOURCE_RATE_TABLE,
+    PurchasePricingService,
+    tier_unit_price,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -58,7 +65,7 @@ class _ContractLinePricingAdapter(PurchasePricingService):
     def _load_line(self, line_id: Any) -> Optional[Dict[str, Any]]:
         rows = self.ds.query(
             'SELECT id, contract_id AS order_id, item_id, contract_qty AS qty, '
-            '       uom_id, unit_price, price_source, '
+            '       uom_id, unit_price, price_source, rate_table_id, '
             '       NULL AS deliver_to_location_id '
             'FROM purchase_contract_lines WHERE id = ?', [line_id])
         return rows[0] if rows else None
@@ -71,6 +78,35 @@ class _ContractLinePricingAdapter(PurchasePricingService):
             '       document_type_id, NULL AS deliver_to_location_id '
             'FROM purchase_contracts WHERE id = ?', [contract_id])
         return rows[0] if rows else None
+
+    def _resolve(self, order: Dict[str, Any], line: Dict[str, Any], qty: float,
+                 price_date: Optional[str], location_id: Any, currency: Any,
+                 trace: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        rate_table_id = line.get('rate_table_id')
+        if rate_table_id not in (None, ''):
+            consumed = self._contract_consumed_qty(line.get('id'))
+            cumulative = None if consumed is None else consumed + qty
+            price = tier_unit_price(self.ds, rate_table_id, qty,
+                                    cumulative_qty=cumulative)
+            if price is not None:
+                trace['tier'] = {'rate_table_id': rate_table_id, 'qty': qty}
+                return {'unit_price': price,
+                        'price_source': SOURCE_RATE_TABLE,
+                        'rate_table_id': rate_table_id}
+        return super()._resolve(order, line, qty, price_date, location_id,
+                                currency, trace)
+
+    def _contract_consumed_qty(self, contract_line_id: Any) -> Optional[float]:
+        """合同行已释放量（doc_flow 池 purchase_contract）；视图缺失 → None。"""
+        try:
+            rows = self.ds.query(
+                'SELECT consumed_qty FROM v_doc_flow_consumed_qty '
+                'WHERE source_bo = ? AND source_id = ? AND pool = ?',
+                ['purchase_contract_line', str(contract_line_id),
+                 'purchase_contract'])
+        except Exception:  # noqa: BLE001 - 视图缺失按未释放处理
+            return None
+        return sum(float(row.get('consumed_qty') or 0) for row in rows)
 
     def _lines_for_order(self, contract_id: Any):
         return self.ds.query(
@@ -103,7 +139,7 @@ def purchase_contract_price_line_handler(params: Dict[str, Any],
     _set_user_context()
     try:
         result = _ContractLinePricingAdapter(_get_ds()).price_line(
-            line_id, force=bool(p.get('force')))
+            line_id, force=bool(p.get('force')), qty=p.get('qty'))
     except Exception as e:  # noqa: BLE001 - 取价异常以业务错误返回，不抛穿动作层
         logger.warning('[purchase_contract] 合同行 %s 取价失败: %s', line_id, e)
         return _envelope_error('取价失败: {0}'.format(e), 'PRICING_ERROR')

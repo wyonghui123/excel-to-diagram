@@ -401,6 +401,50 @@ fields:
       widget: select
       editable: false
 
+  - id: rate_table_id
+    name: 价格阶梯
+    type: integer
+    db_column: rate_table_id
+    nullable: true
+    description: 价格阶梯表（rate_table）；仅数量型合同行可挂，按数量档取默认价（C-PC-18）
+    semantics:
+      meaning: 合同行价格阶梯来源
+      filterable: false
+      display:
+        type: association
+        target_type: rate_table
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: rate_table
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+        value_filter:
+          status: active
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} {name}"
+        columns:
+          - field: code
+            label: 价目表编码
+            width: 140
+          - field: name
+            label: 价目表名称
+            width: 200
+    ui:
+      widget: select
+      relation: rate_table
+      multiple: false
+      clearable: true
+
   - id: tax_code_id
     name: 税码
     type: integer
@@ -700,6 +744,8 @@ indexes:
     name: idx_purchase_contract_line_contract
   - fields: [item_id]
     name: idx_purchase_contract_line_item
+  - fields: [rate_table_id]
+    name: idx_purchase_contract_line_rate_table
 
 relations:
   - id: purchase_contract_line_to_contract
@@ -734,6 +780,14 @@ relations:
     target_field: id
     cardinality: N:1
     description: 计量单位引用（真外键）
+  - id: purchase_contract_line_to_rate_table
+    name: 价格阶梯
+    type: reference
+    target: rate_table
+    source_field: rate_table_id
+    target_field: id
+    cardinality: N:1
+    description: 价格阶梯表引用（可空）
   - id: purchase_contract_line_to_tax_code
     name: 税码
     type: reference
@@ -815,6 +869,7 @@ ui_view_config:
       - title: 价格与金额
         columns:
           - fields: [unit_price, price_source]
+          - fields: [rate_table_id]
           - fields: [tax_code_id, tax_rate_percent]
           - fields: [net_amount, tax_amount]
           - fields: [gross_amount]
