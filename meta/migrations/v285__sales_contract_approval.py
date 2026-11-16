@@ -9,7 +9,9 @@
   2. 种审批策略 SC_APPROVAL_DEFAULT（scope_bo='sales_contract'，
      trigger_action='submit'），条件 net_amount >= 阈值，
      阈值取控制参数 sc_approval_threshold 的 default_value（缺省 0 = 全量必审）；
-  3. 策略步骤 1：销售经理角色单人会签（approve_mode='any'）。
+  3. 策略步骤 1：销售经理角色单人会签（approve_mode='any'）；
+  4. 播种 `sales_contract:approve` / `sales_contract:reject` 权限码
+     （决策动作在 bo_action_registrations 注册，权限码需先入库才可授权）。
 
 口径:
   · 审批注册真源是 BO YAML approval:（meta/core/approval_meta_loader.py），
@@ -46,6 +48,12 @@ THRESHOLD_PARAM = 'sc_approval_threshold'
 CONDITION = ('net_amount', '>=', 0.0)
 #: 策略步骤 (step_no, approver_type, approver_ref, approve_mode)
 STEP = (1, 'role', 'sales_manager', 'any')
+
+#: 审批决策动作权限码 (code, name, action)
+PERMISSIONS = (
+    ('sales_contract:approve', '销售合同审批通过', 'approve'),
+    ('sales_contract:reject', '销售合同审批驳回', 'reject'),
+)
 
 
 def _table_exists(conn: sqlite3.Connection, name: str) -> bool:
@@ -146,6 +154,23 @@ def _do_policy(conn: sqlite3.Connection) -> None:
         print(f'  - [CREATE] 策略步骤 {step_no} {approver_type}:{approver_ref}')
 
 
+def _do_permissions(conn: sqlite3.Connection) -> None:
+    """播种审批决策动作权限码（权限表由早期迁移建立）。"""
+    if not _table_exists(conn, 'permissions'):
+        print('  - [SKIP] 表 permissions 不存在，跳过权限码种子')
+        return
+    for code, name, action in PERMISSIONS:
+        row = conn.execute(
+            'SELECT 1 FROM permissions WHERE code=?', (code,)).fetchone()
+        if row:
+            print(f'  - [SKIP] 权限码 {code} 已存在')
+            continue
+        conn.execute(
+            'INSERT INTO permissions (code, name, resource_type, action) '
+            'VALUES (?, ?, ?, ?)', (code, name, SCOPE_BO, action))
+        print(f'  - [CREATE] 权限码 {code}')
+
+
 def migrate(db_path: Path, skip_backup: bool = False) -> bool:
     """注意签名：migration_runner 以 `migrate(db_path, skip_backup=True)` 调用。"""
     if not db_path.exists():
@@ -156,6 +181,7 @@ def migrate(db_path: Path, skip_backup: bool = False) -> bool:
         print('[v285] 开始: 销售合同审批接线')
         _do_column(conn)
         _do_policy(conn)
+        _do_permissions(conn)
         conn.commit()
         print('[v285] 迁移提交完成')
         return True
@@ -203,6 +229,13 @@ def verify(db_path: Path) -> bool:
                     print('[v285 verify] FAIL: 策略缺步骤')
                     ok = False
 
+        if _table_exists(conn, 'permissions'):
+            for code, _name, _action in PERMISSIONS:
+                if not conn.execute(
+                        'SELECT 1 FROM permissions WHERE code=?', (code,)).fetchone():
+                    print(f'[v285 verify] FAIL: 缺权限码 {code}')
+                    ok = False
+
         if ok:
             print('[v285 verify] OK')
         return ok
@@ -211,7 +244,7 @@ def verify(db_path: Path) -> bool:
 
 
 def rollback(db_path: Path, skip_backup: bool = False) -> bool:
-    """回滚：删策略（条件 / 步骤随策略清理）；列保留（向后兼容）。"""
+    """回滚：删策略（条件 / 步骤随策略清理）与权限码；列保留（向后兼容）。"""
     if not db_path.exists():
         print(f'[v285] DB 不存在: {db_path}')
         return False
@@ -224,6 +257,9 @@ def rollback(db_path: Path, skip_backup: bool = False) -> bool:
                     conn.execute(
                         f'DELETE FROM {table} WHERE policy_id=?', (policy_id,))
             conn.execute('DELETE FROM approval_policies WHERE id=?', (policy_id,))
+        if _table_exists(conn, 'permissions'):
+            for code, _name, _action in PERMISSIONS:
+                conn.execute('DELETE FROM permissions WHERE code=?', (code,))
         conn.commit()
         print(f'[v285] 回滚完成（列 {COLUMN} 保留）')
         return True

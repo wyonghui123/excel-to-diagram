@@ -478,7 +478,7 @@ if line.get('contract_line_id'):
 
 **Wave D 工作项（v1.10 新增，均为「已发现但未接线 / 双事实源」类问题）**
 
-> **v1.15 收尾状态**：D1 / D2 / D4b / D5 已落地；D3 已决（维持旁路，OQ-11=B）；D4a 已完成（v1.13 复核：声明早已存在）。D5 前端徽标为唯一遗留（非阻塞）。
+> **v1.15 收尾状态**：D1 / D2 / D4b / D5 已全部落地（含审批决策动作）；D3 已决（维持旁路，OQ-11=B）；D4a 已完成（v1.13 复核：声明早已存在）。D5 无遗留（前端徽标由 `enum_values` 颜色经通用详情页渲染，无需额外前端代码）。
 
 | # | 事项 | 现状 | 交付判据 | 依赖 / 备注 |
 |---|---|---|---|---|
@@ -531,12 +531,12 @@ if line.get('contract_line_id'):
 - **风险 / 回滚**：C-R5 由「形式审批」变「真实审批」属行为变更——历史 `active` 数据因迁移默认 `not_required` 不受影响；`approved_by/at` 需在审批回调同步；回滚 = 撤拦截器分支 + 保留字段（向后兼容）。
 - **落地记录（v1.15）**：
   1. `sales_contract.yaml`：增 `approval: {table: sales_contracts, amount_fields: [net_amount, gross_amount]}` 与 `approval_status` 字段（四枚举，默认 `not_required`，`ui.editable=false`，入审计 `update.exclude`）；`generated_schema.sql` 已 `sync_schema --generate` 重生成（`--check --against snapshot` 零漂移）。
-  2. `v285__sales_contract_approval.py`：加列 `TEXT DEFAULT 'not_required'`；种策略 `SC_APPROVAL_DEFAULT`（`scope_bo='sales_contract'`、`trigger_action='submit'`、priority=100）+ 条件 `net_amount >= sc_approval_threshold 默认值` + 步骤 1（`role:sales_manager`，`any`）。幂等；回滚删策略与条件 / 步骤、保留列。临时库冒烟：`v178 → v285` 建种、二次执行全 `[SKIP]`、`verify OK`。
+  2. `v285__sales_contract_approval.py`：加列 `TEXT DEFAULT 'not_required'`；种策略 `SC_APPROVAL_DEFAULT`（`scope_bo='sales_contract'`、`trigger_action='submit'`、priority=100）+ 条件 `net_amount >= sc_approval_threshold 默认值` + 步骤 1（`role:sales_manager`，`any`）；播种 `sales_contract:approve/.reject` 权限码。幂等；回滚删策略、条件 / 步骤与权限码、保留列。临时库冒烟：`v178 → v285` 建种、二次执行全 `[SKIP]`、`verify OK`。
   3. `sales_contract_guard_service`：C-R5 改为——`active` 时 `approval_status` 有值则必须 ∈ `{not_required, approved}`；`approved` 另需 `approved_by/at` 非空（`not_required` 即免审批直通）；无 `approval_status` 的存量写路径（manage_api / Excel 导入）沿用 `sc_approval_threshold` 金额口径，旧 35 例行为不变。
   4. `sales_contract_guard_interceptor`：`crud_update` 且 `draft→active` 时先解析策略；**实现修正确认**——合同无 `submitted` 中间态，命中时把本次写入的 `status` 回落为 `draft`、仅置 `approval_status=pending`，否则 before 抛错会让 after 无法建待办。`after_action` 复用 PO 范式建 `tasks(type=approval)`（失败仅告警）。`approval_status=approved` 的决策回调不再重复解析（否则永远 pending）。
-  5. `approval_task_service`：`APPROVAL_TASK_SPECS['sales_contract']`（表 `sales_contracts`、标题字段 `contract_no`、app `sales`）与 `DECISION_ACTIONS['sales_contract']`（`sales_contract.approve/.reject`）。**审批决策动作处理器不在本波范围**，待后续接 `document_approval_decision` 同款注册。
-  6. 测试：合同守卫新增 4 例（免审批直通 / 命中 pending + 建待办 + pending 拦 active / approved 生效且缺审批人拒绝、回调不重解析 / rejected 拒绝），`test_sales_contract_guard.py` 39 通过；回归 `test_sales_order_guard.py` 113、`test_purchase_order_guard.py` 39、`test_document_approval.py` 25、`test_migrations_contracts.py` 17、`test_rule_catalog_states_numbering.py` 3 全绿。
-  7. 遗留：前端合同详情 `approval_status` 徽标未做（非阻塞）；策略条件阈值是种子时快照，调整 `sc_approval_threshold` 需同步维护策略条件（仅影响存量写路径的兜底口径，不影响已种策略的命中判断）。
+  5. `approval_task_service`：`APPROVAL_TASK_SPECS['sales_contract']`（表 `sales_contracts`、标题字段 `contract_no`、app `sales`）与 `DECISION_ACTIONS['sales_contract']`（`sales_contract.approve/.reject`）。新增 `meta/services/sales_contract_approval_decision.py`（照 PO 同款）：approve `draft→active` + `approved_by/approved_at`（审批人取 `approved_by` 参数 / 决策上下文 `actor`，缺失返回 `APPROVER_REQUIRED`），reject 保持 `draft` + `rejected`；重复决策同值 no-op，非 pending 返回 `INVALID_STATUS`；在 `bo_action_registrations` 注册两个 Action（`sales_contract:approve/.reject`），`v285` 同步播种对应权限码。
+  6. 测试：合同守卫新增 4 例（免审批直通 / 命中 pending + 建待办 + pending 拦 active / approved 生效且缺审批人拒绝、回调不重解析 / rejected 拒绝），`test_sales_contract_guard.py` 39 通过；审批决策新增 5 例（approve 生效并盖章 / 缺审批人拒绝 / reject 保持 draft / 非 pending 拒绝 / 同值 no-op），`test_document_approval.py` 30 通过；回归 `test_sales_order_guard.py` 113、`test_purchase_order_guard.py` 39、`test_bo_action_contract.py` 36、`test_permission_sync_coverage.py` 5、`test_migrations_contracts.py` 17、`test_rule_catalog_states_numbering.py` 3 全绿。
+  7. 前端合同详情徽标：由 `approval_status.enum_values`（label + color）经通用详情页渲染，无需额外前端代码（`src/` 无 `approval_status` 硬编码，与 PO 同一条渲染通路）。仅遗留：策略条件阈值是种子时快照，调整 `sc_approval_threshold` 需同步维护策略条件（仅影响存量写路径的兜底口径，不影响已种策略的命中判断）。
 
 **Wave A 的迁移与配置清单**
 
