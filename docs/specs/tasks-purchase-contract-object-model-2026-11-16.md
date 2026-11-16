@@ -85,7 +85,9 @@
   - 超量处置读**合同头快照** `over_release_mode`（激活时从参数写入），不回读实时参数
   - 实现修正：命中审批时 `status` 回落原状态（draft 或 closed），不强制 draft
 - [x] T5.3 注册拦截器（`meta/server.py` create_app 与 `meta/core/app_builder.py` with_interceptors 两处）
-- [ ] T5.4（Wave B 可选）合同行取价动作 `purchase_contract.price_line`：Wave A 不做，直接录价置 `manual`
+- [x] T5.4 合同行取价动作 `purchase_contract.price_line`（复用 `PurchasePricingService` 取价链路，写回 `unit_price` + `price_source`；手工行默认跳过，`force=true` 可覆盖；无命中回落 `manual`）
+  - 实现：`meta/services/purchase_contract_price_action.py`（`_ContractLinePricingAdapter` 把合同行映射为订单行/头形状，过滤 `price_trace` 列）+ `bo_action_registrations.py` 注册（权限 `purchase_contract:update`，`idempotent=True`）
+  - 测试：`test_purchase_contract_guard.py` 新增 4 例、`test_bo_action_contract.py` 新增 1 例
 - 验收：合同守卫 16 条 + G 规则 14 条全部有对应用例；PO 无合同场景零行为变化。
 
 ## 阶段 6：测试与回归

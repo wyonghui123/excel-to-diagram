@@ -972,18 +972,18 @@ purchase_contract_schedule  ← 只做承诺节奏，不下发 PO
 
 | 文件 | 用例 | 结果 |
 |---|---|---|
-| `meta/tests/test_purchase_contract_guard.py` | 43 | 全绿 |
+| `meta/tests/test_purchase_contract_guard.py` | 47 | 全绿 |
 | `meta/tests/test_purchase_contract_doc_flow.py` | 5 | 全绿 |
 | `meta/tests/test_document_approval.py` | 34（新增 4） | 全绿 |
-| `meta/tests/test_bo_action_contract.py` | 38（新增 2） | 全绿 |
+| `meta/tests/test_bo_action_contract.py` | 39（新增 3） | 全绿 |
 | `meta/tests/test_permission_coverage.py` | 3（覆盖 6 个采购合同权限码） | 全绿 |
 | `meta/tests/test_purchase_order_guard.py`（回归） | 39 | 全绿 |
 | `meta/tests/test_sales_contract_guard.py`（回归） | 39 | 全绿 |
 
-### 19.4 Wave B 未实施项
+### 19.4 Wave B 实施情况
 
-- T5.4 合同行取价动作 `purchase_contract.price_line`（复用 `PurchasePricingService._resolve()`）：Wave A 直接录价并置 `price_source='manual'`。
-- 期次计划（`purchase_contract_schedule`）、预付款/里程碑付款落发票、质保金等仍按 §18.1 留在下游对象。
+- **已实施**：T5.4 合同行取价动作 `purchase_contract.price_line`（`meta/services/purchase_contract_price_action.py`）。`_ContractLinePricingAdapter` 继承 `PurchasePricingService`，把合同行映射为「订单行 + 订单头」形状（`contract_qty → qty`、`contract_date → order_date/price_date`），复用完整取价链路；写回仅 `unit_price` + `price_source`（合同行无 `price_trace` 列，写回时过滤），合同头无 `price_list_id` 故 `_write_order` 为空实现。仅草稿合同可取价（复用 `price_line` 的 draft 门禁，与 C-PC-7 一致）；手工行默认跳过，`force=true` 覆盖；无命中回落 `manual` 并保留原单价。
+- **仍未实施**：期次计划（`purchase_contract_schedule`）、预付款/里程碑付款落发票、质保金，仍按 §18.1 留在下游对象。
 
 
 

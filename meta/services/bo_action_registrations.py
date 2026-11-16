@@ -122,6 +122,10 @@ def register_all_bo_actions(registry=None):
         purchase_contract_approve_handler,
         purchase_contract_reject_handler,
     )
+    # 采购合同: 行取价（Wave B / T5.4）
+    from meta.services.purchase_contract_price_action import (
+        purchase_contract_price_line_handler,
+    )
     # M3 采购订单: 需求转单（同 spec §14 步 23）
     from meta.services.requisition_po_conversion import (
         create_from_requisition_handler,
@@ -1032,6 +1036,39 @@ def register_all_bo_actions(registry=None):
             }
         },
         output_schema=_demand_output_schema,
+        requires_auth=True,
+        idempotent=True,
+    )
+
+    # ==================== 采购合同行取价（Wave B / T5.4） ====================
+    # 复用采购取价链路（价格协议 / 采购信息记录）；仅写 unit_price + price_source，
+    # 手工行默认跳过（force=true 可覆盖），无命中回落 manual。
+    registry.register(
+        'purchase_contract.price_line',
+        purchase_contract_price_line_handler,
+        governance='audit',
+        description='采购合同行取价（价格协议 / 采购信息记录 → unit_price + price_source）',
+        object_type='purchase_contract',
+        category='business',
+        permission_required='purchase_contract:update',
+        input_schema={
+            'type': 'object',
+            'required': ['line_id'],
+            'properties': {
+                'line_id': {'type': 'integer'},
+                'purchase_contract_line_id': {'type': 'integer'},
+                'force': {'type': 'boolean'},
+            }
+        },
+        output_schema={
+            'type': 'object',
+            'properties': {
+                'line_id': {'type': 'integer'},
+                'price_source': {'type': 'string'},
+                'unit_price': {'type': 'number'},
+                'price_trace': {'type': 'object'},
+            }
+        },
         requires_auth=True,
         idempotent=True,
     )

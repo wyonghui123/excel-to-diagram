@@ -388,3 +388,18 @@ class TestPurchaseContractApprovalActions:
             assert meta.operation_type == 'action'
             assert 'purchase_contract_id' in meta.input_schema['properties']
         _with_isolated_registry(_run)
+
+    def test_TC_B1_082_采购合同price_line注册契约(self):
+        def _run():
+            from meta.services.bo_action_registrations import register_all_bo_actions
+            register_all_bo_actions(bo_action_registry)
+            meta = bo_action_registry.get('purchase_contract.price_line')
+            assert meta is not None
+            assert meta.object_type == 'purchase_contract'
+            assert meta.permission_required == 'purchase_contract:update'
+            assert meta.requires_auth is True
+            assert meta.idempotent is True
+            assert meta.operation_type == 'action'
+            assert meta.input_schema['required'] == ['line_id']
+            assert 'force' in meta.input_schema['properties']
+        _with_isolated_registry(_run)

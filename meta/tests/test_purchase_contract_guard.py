@@ -1181,3 +1181,67 @@ def test_interceptor_order_line_after_action_syncs_edge(monkeypatch):
         _Ctx(ds, 'purchase_contract', {}, action='crud_update',
              object_id_value=2))
     assert calls == []
+
+
+# ---------------- 合同行取价动作（Wave B / T5.4） ----------------
+
+def _price_ds(contract_status='draft'):
+    conn, ds = _build(contract_status=contract_status)
+    conn.execute('CREATE TABLE currencies (id INTEGER PRIMARY KEY, code TEXT)')
+    conn.execute("INSERT INTO currencies (id, code) VALUES (1, 'CNY')")
+    return conn, ds
+
+
+def test_price_line_action_writes_price_and_source(monkeypatch):
+    _conn, ds = _price_ds()
+    from meta.services import purchase_contract_price_action as act
+    monkeypatch.setattr(act, '_get_ds', lambda: ds)
+    monkeypatch.setattr(
+        act._ContractLinePricingAdapter, '_resolve',
+        lambda self, *a, **k: {'unit_price': 8.8,
+                               'price_source': 'price_agreement',
+                               'rate_table_id': None})
+
+    result = act.purchase_contract_price_line_handler({'line_id': 11})
+
+    assert result['success'] is True
+    assert result['data']['price_source'] == 'price_agreement'
+    row = ds.query('SELECT unit_price, price_source FROM purchase_contract_lines '
+                   'WHERE id = 11')[0]
+    assert float(row['unit_price']) == pytest.approx(8.8)
+    assert row['price_source'] == 'price_agreement'
+
+
+def test_price_line_action_no_hit_falls_back_manual(monkeypatch):
+    _conn, ds = _price_ds()
+    from meta.services import purchase_contract_price_action as act
+    monkeypatch.setattr(act, '_get_ds', lambda: ds)
+    monkeypatch.setattr(act._ContractLinePricingAdapter, '_resolve',
+                        lambda self, *a, **k: None)
+
+    result = act.purchase_contract_price_line_handler({'line_id': 11})
+
+    assert result['success'] is True
+    assert result['data']['price_source'] == 'manual'
+    row = ds.query('SELECT unit_price, price_source FROM purchase_contract_lines '
+                   'WHERE id = 11')[0]
+    assert float(row['unit_price']) == pytest.approx(12.5)  # 原价保留
+    assert row['price_source'] == 'manual'
+
+
+def test_price_line_action_rejects_non_draft_contract(monkeypatch):
+    _conn, ds = _price_ds(contract_status='active')
+    from meta.services import purchase_contract_price_action as act
+    monkeypatch.setattr(act, '_get_ds', lambda: ds)
+
+    result = act.purchase_contract_price_line_handler({'line_id': 11})
+
+    assert result['success'] is False
+    assert result['code'] == 'NOT_PRICED'
+
+
+def test_price_line_action_requires_line_id(monkeypatch):
+    from meta.services import purchase_contract_price_action as act
+    result = act.purchase_contract_price_line_handler({})
+    assert result['success'] is False
+    assert result['code'] == 'INVALID_ARGUMENT'

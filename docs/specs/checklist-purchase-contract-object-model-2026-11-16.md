@@ -30,13 +30,14 @@
 - [x] 释放边 create attach、改量/改价先反冲再 attach（版本化 `target_item`）、删除归零，`v_doc_flow_consumed_qty/_amount` 聚合正确
 - [x] 拦截器 priority=48，在 `server.py` 与 `app_builder.py` 两处注册
 - [x] 守卫异常统一映射为 `ValidationFailedError`（带 field_name / rule）
+- [x] 合同行取价动作 `purchase_contract.price_line`：仅草稿合同、写 `unit_price` + `price_source`、无命中回落 `manual`、手工行默认跳过
 
 ## 测试与回归
 
-- [x] `test_purchase_contract_guard.py` 43 例全绿
+- [x] `test_purchase_contract_guard.py` 47 例全绿
 - [x] `test_purchase_contract_doc_flow.py` 5 例全绿
 - [x] `test_document_approval.py` 34 例（新增 4）全绿
-- [x] `test_bo_action_contract.py` 38 例（新增 2）全绿
+- [x] `test_bo_action_contract.py` 39 例（新增 3）全绿
 - [x] `test_permission_coverage.py` 3 例（6 个采购合同权限码）全绿
 - [x] 回归 `test_purchase_order_guard.py` 39 例、`test_sales_contract_guard.py` 39 例全绿
 - [x] 测试均通过唯一入口 `python d:\filework\test.py --root d:\filework\w12w14-worktree --file <path>` 执行
