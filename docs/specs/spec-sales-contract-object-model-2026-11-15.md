@@ -1,6 +1,6 @@
 # 销售合同对象模型 Spec（Sales Contract Object Model）
 
-> 版本：v1.11 草案 ｜ 日期：2026-11-16 ｜ 状态：待评审（Wave A 已落地：两张 schema + v277 建表 + v278 外键接线 + v279 释放规则 + 合同/订单守卫拦截器；Wave B 已落地：v280~v283 + G-9/G-10 + OQ-2/4/5；Wave C 主体已落地：v284 + `measure`/`contract_amount` + G-11/G-12；v1.8 冻结 Wave C 剩余四项决策并新增 G-13 + 派生列虚拟字段契约；v1.9 新增 C-R11/G-14 收口「未定价不占额」；v1.10 细化类型字典 / 行类型解析 / 规则模型六源并新增 Wave D；v1.11 落地 Wave D1（行类型兜底解析）与 D2（金额内核纯函数化））
+> 版本：v1.12 草案 ｜ 日期：2026-11-16 ｜ 状态：待评审（Wave A 已落地：两张 schema + v277 建表 + v278 外键接线 + v279 释放规则 + 合同/订单守卫拦截器；Wave B 已落地：v280~v283 + G-9/G-10 + OQ-2/4/5；Wave C 主体已落地：v284 + `measure`/`contract_amount` + G-11/G-12；v1.8 冻结 Wave C 剩余四项决策并新增 G-13 + 派生列虚拟字段契约；v1.9 新增 C-R11/G-14 收口「未定价不占额」；v1.10 细化类型字典 / 行类型解析 / 规则模型六源并新增 Wave D；v1.11 落地 Wave D1（行类型兜底解析）与 D2（金额内核纯函数化）；v1.12 决议 OQ-11（维持旁路）并完成 D4/D5 技术核实与分期）
 > 上游契约：[spec-sales-order-billing-object-model-2026-11-07.md](./spec-sales-order-billing-object-model-2026-11-07.md)（D20 / #2301 / #2365 / #3427）
 > 平台基线：`document:` 六件套（G13）、`doc_flow_rule`（v215）、`v_doc_flow_consumed_qty`、`type_definitions.scope_bo`（T-D20）、逆向档位 `REVERSAL_PROFILES`
 > 样板：[spec-vendor-invoice-object-model-2026-11-11.md](./spec-vendor-invoice-object-model-2026-11-11.md)（「新对象零新机制」落地范式）
@@ -478,13 +478,30 @@ if line.get('contract_line_id'):
 
 **Wave D 工作项（v1.10 新增，均为「已发现但未接线 / 双事实源」类问题）**
 
+> **v1.12 收尾状态**：D1 / D2 已落地；D3 已决（维持旁路，OQ-11=B）；D4 拆 D4a（合同声明，可随时启动）/ D4b（平台工程）；D5 已给出接线清单，按需立项。
+
 | # | 事项 | 现状 | 交付判据 | 依赖 / 备注 |
 |---|---|---|---|---|
 | D1 | 合同行类型解析接线 | **已落地（v1.11）**：拦截器创建合同行时按「`CT` × 物料组」兜底解析，失败抛 `line_type_missing` | 合同行创建（UI / API / 导入）未传类型时按「`CT` × 物料组」解析出 `CTL_STD` / `CTL_SVC`；无命中时报明确错误而非裸必填失败 | v280 已种 `line_type_assignments`，零 schema 改动 |
 | D2 | 金额内核纯函数化 | **已落地（v1.11）**：`_line_amounts` 下沉为模块级 `compute_line_amounts`，G-11 改调 `preview_line_values`（含税倒算 / 币种舍入 / 抬头分摊与落库同源） | 把 `_line_amounts` 函数体下沉为模块级纯函数，金额服务与 G-11 共用；新增「含税价 / JPY 舍入 / 清空价格」三用例 | 修复 G-11 对含税价订单的误拦；不改落库行为 |
-| D3 | `doc_flow_rule` 补金额字段对 | 规则模型只有 `source_qty_field` / `target_qty_field`，金额边由守卫旁路 `attach_edge(amount=...)` 写 | 评估 `source_amount_field` / `target_amount_field` 纳入规则模型，使金额与量同源 | 元模型级改动，需单独立项（OQ-11） |
-| D4 | 规则中心 `state_machine` 读取入口 | `rule_catalog_service` 将 `state_machine / numbering` 标为 `not_instrumented` | 规则中心可列出合同四态迁移与 `CT` 取号规则 | 平台规则中心能力，非合同专属 |
-| D5 | 审批接 `approval` 声明 | 合同仅落 `approved_by/at`（C-R5），未接 `approval` 规则源 | 若需要审批流，按 `approval` 声明接线；阈值复用 `sc_approval_threshold` | 按需，不阻塞 Wave C |
+| D3 | `doc_flow_rule` 补金额字段对 | 规则模型只有 `source_qty_field` / `target_qty_field`，金额边由守卫旁路 `attach_edge(amount=...)` 写 | **已决（v1.12）：维持现状**，不扩元模型；见 OQ-11 决议与复查触发条件 | 元模型级改动，需单独立项；当前无第二金额口径需求 |
+| D4 | 规则中心 `state_machine` 读取入口 | 合同 YAML 已有 `states` 目录（四态，closed/terminated 为 terminal），但**无** `state_transition` 规则；`state_machine` / `numbering` 两个来源标 `not_instrumented` | 拆 **D4a**（合同补 `state_transition` 声明，低成本）/ **D4b**（numbering 可见，平台级）；评估见下 | D4a 合同专属；D4b 属平台规则中心能力 |
+| D5 | 审批接 `approval` 声明 | 平台已有通用审批引擎（`DocumentApprovalResolver` + `approval_policy*` 表），合同未声明 `approval:`、无 `approval_status` | 按 PO 范式接线：YAML 声明 + 策略种子 + draft→active 解析 + 任务；评估见下 | 需一次 schema 变更 + 迁移，独立小项目，按需启动 |
+
+**D4 / D5 技术核实（v1.12，证据等级 C）**
+
+**D4 拆两件**
+
+- **D4a（合同专属，低成本）**：`sales_contract.yaml` 补 4 条 `state_transition`（`draft→active`、`active→closed`、`active→terminated`，可选 `draft→terminated`），带 `ui_hints`（范式见 `sales_order.yaml` 的 `submit/confirm/close/cancel_sales_order`）。收益：`GET /api/bo/<type>/<id>/state_transitions`（`meta/api/bo_api.py:2830`）按声明返回可用动作与按钮文案；规则中心 `bo_yaml` 来源自然可见（`state_transition` 本身是已接入场景）。
+- **D4a 的行为边界**：合同未声明 `requires_state_machine`，平台写入守卫（`task_state_machine.require_transition`）不生效——本项只加「声明 + UI 动作」，不改现有写路径。若要把四态迁移变成硬校验，需显式声明并评估与 C-R5/C-R6 的重叠（`closed` 的「余量为 0」判定在守卫里，平台状态机表达不了）。
+- **D4b（平台级，不在本合同波）**：`state_machine` / `numbering` 在 `meta/core/rule_scenarios.py` 无 ScenarioSpec → `not_instrumented`，且 `rule_center_view` 校验禁止其出现在表格页签。要可见需给 `numbering` 增只读适配器、离开 `not_instrumented`、并同步视图配置与 trace 注册校验（改 `rule_scenarios` / `rule_catalog_service` / `rule_center_view.yaml`）。合同侧 `CT` 取号真源是 `type_definitions.number_sequence_id` + `number_sequences`（`document_number_service._read_numbering`），合同无专属改动。
+
+**D5 审批接线**
+
+- **机制已存在，无需新造**：`meta/services/document_approval_service.py` 的 `DocumentApprovalResolver`（多条件 AND、多策略取 priority 最大、金额分段在步骤、无命中 = 免审批、`approval_enabled` 组织级旁路）；注册唯一真源是 BO YAML `approval:`（`meta/core/approval_meta_loader.py`）。PO 范式：`purchase_order_guard_interceptor._resolve_submit_approval` 在 `draft→submitted` 解析策略 → `approval_status=pending` → after 建待办任务。
+- **合同缺口**：无 `approval:` 声明、无 `approval_status` 字段；C-R5 只校验 `approved_by/at` 非空，属形式审批。
+- **接线清单（5 步）**：① YAML 加 `approval: {table: sales_contracts, amount_fields: [net_amount, gross_amount]}`；② 迁移种 `approval_policy`（`scope_bo='sales_contract'`，门槛与 `sc_approval_threshold` 对齐）；③ 合同拦截器在 `draft→active` 调 resolver，命中置 `approval_status=pending` 并建待办，未命中按 `no_policy` 直通；④ 新增 `approval_status` 字段，C-R5 改为「pending 不可 active、approved 才可」；⑤ 测试覆盖免审批 / 命中阈值 / 驳回三例。
+- **结论**：零新机制，但含 schema 变更 + 迁移 + 前端审批状态展示，建议「确有审批流需求」时单独立项（D5），不阻塞现有能力。
 
 **Wave A 的迁移与配置清单**
 
@@ -536,7 +553,7 @@ if line.get('contract_line_id'):
 | R5 | 期次计划后置导致 Wave A 无节奏约束 | Wave A 只做总量约束；Wave B 已交付期次维护 + G-10 静态约束（Σ 量 / Σ 比例上限），但**期次归属下发**与**期次余量对账**仍未做 → **Wave C 工作项**：① 定归属口径（期次绑定 vs SAP 计划协议式**累计量对账**；后者可复用 `v_doc_flow_consumed_qty`，零新机制，优先）；② 若采用绑定，订单行补 nullable 期次外键；③ 对账口径必须与 `customer_invoice_schedule`（**计费**期次）显式区分，禁止与 §3.3 **数量交付期次**混用（**v1.8 决议：采用方案 ① 的累计量对账，见 §9 B3**） |
 | R6 | 价值合同的三个静默风险（Wave C 准入） | ① **未定价行不占额**：`net_amount=0` 时不写金额边且跳过 G-11 → **v1.9 由 C-R11 + G-14 在价值合同链路收口**（不再静默）；② **改价不反冲**：须先补 `amount_changed` 判定（现仅检测 qty / 链接 / 取消）→ 否则余额永久偏低且无报错（已修）；③ **跨币种不可比**：v1.8 起由 **G-13** 强制「合同币种 = 订单币种」，折算与四舍五入口径仍后置 |
 
-**开放问题（OQ-1~OQ-9 已于 2026-11-15 决议；OQ-10 已实现；OQ-11 待评估）**
+**开放问题（OQ-1~OQ-11 全部决议完毕）**
 
 | # | 问题 | 候选 / 决议 |
 |---|---|---|
@@ -550,7 +567,7 @@ if line.get('contract_line_id'):
 | OQ-8 | 是否引入独立「条款 / 签署」层 | **已定：A**（合并进 `sales_contract`）。Fusion 两层中的法务层（Enterprise Contracts）平台无法务域；未来另起 `contract_term`，不往本对象堆字段 |
 | OQ-9 | 一个订单行是否允许多条候选合同行 | **已定：A**（允许候选、只能选一条）。Fusion 多协议行由用户择一；与 R4「一行一合同行」互为正证 |
 | OQ-10 | **已定：方案 A（2026-11-15 已实现）** 订单行改量 / 删行 / 订单取消时按目标行反冲 | A. 补 `reverse_edges_by_target`（已采纳，§14.11）／B. 锁定 `qty` 只能取消重建／C. 不处理（不推荐） |
-| OQ-11 | **待评估**：是否把金额提升为 `doc_flow_rule` 一等公民（`source_amount_field` / `target_amount_field`） | A. 扩规则模型两列：金额与量同源，G-11 的金额边可退回引擎；代价是元模型级改动 + 存量规则迁移（D3）／B. **维持现状**（守卫 `attach_edge(amount=...)` 旁路写，推荐先维持）：守卫已保证边与金额一致，成本最低／C. 金额完全交给计费波（依赖 [billing spec](./spec-sales-order-billing-object-model-2026-11-07.md) 落地） |
+| OQ-11 | **已定：B（维持现状，守卫旁路写金额边）** | A. 扩规则模型两列（`source_amount_field` / `target_amount_field`）：金额与量同源，代价是元模型级改动 + 存量规则迁移／**B. 维持现状**（采纳）：守卫已保证边与金额一致，成本最低／C. 金额完全交给计费波（依赖 [billing spec](./spec-sales-order-billing-object-model-2026-11-07.md) 落地）。**复查触发条件**（任一出现再评估 A）：① 出现第二种金额口径（如折扣额、成本额）需要与量同源累计；② 需要按金额边做规则中心试算 / trace；③ 计费波落地后要求把金额边纳入统一规则模型 |
 
 ---
 
@@ -946,3 +963,4 @@ attach_edge(ds, platform_ds, 'contract_line_release', contract_line_id,
 | v1.9 | 2026-11-16 | **「未定价不占额」收口**（头部产品研究结论：SAP 用强制定价条件 V1801 让单据「pricing 不完整」不可保存；Fusion 免费品是独立 0 价行；D365 行金额由单一内核派生）：① §3.1 新增 **C-R11**（`measure='value'` 时 `unit_price` 必填 > 0）；② §7 新增 **G-14** 定价完整性守卫（价值合同行释放时订单行必须有有效单价），硬控不挂 `sc_over_release_mode`；③ §3.2 `unit_price` 行同步；④ §7 已知限制 ① 与 §12 R6① 标记为已收口；⑤ §10 新增 T-14 |
 | v1.10 | 2026-11-16 | **类型 / 行类型 / 规则模型细化**（基于 `type_definitions` v280 种子、`LineTypeResolver` 调用点、`rule_catalog_service` 六源核实）：① §8 新增 8.1 类型字典落地明细（`CT`/`CTL_STD`/`CTL_SVC` + 序列 + 控制参数种子）与 8.2 行类型解析缺口；② §9 新增 **Wave D** 五项工作项（D1 行类型解析接线 / D2 金额内核纯函数化 / D3 金额进规则模型 / D4 规则中心 state_machine 入口 / D5 approval 接线）；③ §14.8 补缺口核实；④ §14.9 新增「规则模型六源映射」并点明「量是一等公民、金额靠旁路」的不对称；⑤ §11 新增 OQ-11（金额是否提升为规则模型一等公民，推荐先维持旁路） |
 | v1.11 | 2026-11-16 | **Wave D1 / D2 落地**：① D1 合同行创建时由拦截器按 `CT` × 物料组兜底解析 `line_type_id`，解析失败抛 `line_type_missing`（§8.2 同步）；② D2 把 `_line_amounts` 下沉为模块级 `compute_line_amounts`，新增 `preview_line_values(line, order)`，G-11 改用它预演净额（含税倒算 / 币种精度 / 抬头分摊与落库同源，删除 `_line_net_amount` 估算公式）；③ §10 新增 T-15/T-16；④ Wave D 表 D1/D2 标记已落地 |
+| v1.12 | 2026-11-16 | **Wave D 收尾与 D4/D5 核实**：① **OQ-11 决议 B**（维持旁路，附三条复查触发条件），D3 标记「已决：维持现状」；② **D4 拆 D4a / D4b**：D4a 合同补 `state_transition` 声明（`states` 目录已存在、规则缺失；影响 `GET state_transitions` 动作与规则中心 `bo_yaml` 可见性，不改写路径），D4b numbering 可见属平台工程（`rule_scenarios` / `rule_catalog_service` / `rule_center_view`）；③ **D5 接线清单**（机制已存在：`DocumentApprovalResolver` + `approval_policy*` + PO 范式；缺口为 `approval:` 声明、`approval_status` 字段与 C-R5 改造）；④ 复核结论：`state_machine` 硬校验需显式 `requires_state_machine`，与 C-R6「余量为 0」判定重叠，暂不打开 |
