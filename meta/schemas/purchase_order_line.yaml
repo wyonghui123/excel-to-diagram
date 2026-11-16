@@ -775,6 +775,49 @@ fields:
     ui:
       widget: select
 
+  # [采购合同 2026-11-16] 合同行挂载（可空）：非空即视为一次 release，
+  # 由 doc_flow 规则 purchase_contract_line_release 消耗合同行额度（spec §6.1 / §6.5）。
+  - id: contract_line_id
+    name: 合同行
+    type: integer
+    db_column: contract_line_id
+    nullable: true
+    description: 对应采购合同行（可空；空 = 非合同释放）
+    semantics:
+      meaning: 对应采购合同行
+      display:
+        type: association
+        target_type: purchase_contract_line
+        display_field: line_no
+        placeholder: "非合同释放"
+    value_help:
+      source:
+        type: bo
+        target_bo: purchase_contract_line
+        value_field: id
+        display_field: line_no
+        code_field: line_no
+        apply_target_permissions: true
+        value_filter:
+          status: open
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{line_no}"
+        columns:
+          - field: line_no
+            label: 合同行号
+            width: 120
+    ui:
+      widget: select
+      relation: purchase_contract_line
+      multiple: false
+      clearable: true
+
   - id: parent_line_id
     name: 父行
     type: integer
@@ -988,6 +1031,9 @@ indexes:
     name: uidx_purchase_order_line_component
   - fields: [source_structure_line_id]
     name: idx_purchase_order_line_source_structure
+  # 合同行 → 订单行反查（释放量聚合 / 改量反冲）
+  - fields: [contract_line_id]
+    name: idx_purchase_order_line_contract
 
 relations:
   - id: purchase_order_line_to_order
@@ -1070,6 +1116,14 @@ relations:
     target_field: id
     cardinality: N:1
     description: 来源 BOM 行引用（可空，只读追溯）
+  - id: purchase_order_line_to_purchase_contract_line
+    name: 采购合同行
+    type: reference
+    target: purchase_contract_line
+    source_field: contract_line_id
+    target_field: id
+    cardinality: N:1
+    description: 采购合同行引用（可空，一次释放一条边）
 
 ui_view_config:
   # 作为订单头详情页的子表，不单独成菜单

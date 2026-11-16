@@ -302,6 +302,11 @@ class ApplicationBuilder:
         #   与 server.py create_app() 同位登记 —— 两条启动路径缺一会静默失效。
         from meta.core.interceptors.sales_contract_guard_interceptor import SalesContractGuardInterceptor
         bo_framework.register_interceptor(SalesContractGuardInterceptor())
+        # [PURCHASE_CONTRACT 2026-11-16] 采购合同守卫（P48）：合同头 C-PC-*、合同行
+        #   C-PC-7~15、订单侧 G-PC-1~14 合同释放；after 补建审批待办与释放边。
+        #   与 server.py create_app() 同位登记 —— 两条启动路径缺一会静默失效。
+        from meta.core.interceptors.purchase_contract_guard_interceptor import PurchaseContractGuardInterceptor
+        bo_framework.register_interceptor(PurchaseContractGuardInterceptor())
         # [SHIPMENT 2026-10-30] 交货单守卫（P51）：抬头状态迁移委托服务（计划行
         #   delivered_qty 回写 / 行级联）、行冗余列校验回填、删除保护；after 派生履约状态。
         #   与 server.py create_app() 同位登记 —— 两条启动路径缺一会静默失效。

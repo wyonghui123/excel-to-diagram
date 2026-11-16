@@ -30,6 +30,11 @@ from meta.services.sales_contract_approval_decision import (
     sales_contract_reject_handler,
 )
 from meta.services.document_approval_service import DocumentApprovalResolver
+from meta.services import purchase_contract_approval_decision
+from meta.services.purchase_contract_approval_decision import (
+    purchase_contract_approve_handler,
+    purchase_contract_reject_handler,
+)
 
 _SCHEMA = """
 CREATE TABLE purchase_orders (
@@ -37,6 +42,10 @@ CREATE TABLE purchase_orders (
     status TEXT, approval_status TEXT, gross_amount REAL, net_amount REAL
 );
 CREATE TABLE sales_contracts (
+    id INTEGER PRIMARY KEY, contract_no TEXT, status TEXT, approval_status TEXT,
+    approved_by INTEGER, approved_at TEXT, net_amount REAL
+);
+CREATE TABLE purchase_contracts (
     id INTEGER PRIMARY KEY, contract_no TEXT, status TEXT, approval_status TEXT,
     approved_by INTEGER, approved_at TEXT, net_amount REAL
 );
@@ -512,3 +521,90 @@ def test_contract_decide_same_state_is_noop(conn, ds, monkeypatch):
     assert result['success'] is True
     assert result['data']['new_status'] == 'active'
     assert result['data']['approval_status'] == 'approved'
+
+
+# ---------------- 采购合同审批决策（Wave A D5） ----------------
+
+def _insert_pc_contract(conn, contract_id=1, status='draft',
+                        approval_status='pending'):
+    conn.execute(
+        'INSERT INTO purchase_contracts (id, contract_no, status, '
+        "approval_status, net_amount) VALUES (?, 'PC-202611-00001', ?, ?, 1000)",
+        [contract_id, status, approval_status])
+
+
+def _patch_pc_ds(monkeypatch, ds):
+    monkeypatch.setattr(purchase_contract_approval_decision, '_get_ds',
+                        lambda: ds)
+
+
+def _patch_pc_update(conn, monkeypatch, apply_change=True):
+    def fake_update(record_id, status, approval_status, approver=None,
+                    approved_at=None):
+        if apply_change:
+            conn.execute(
+                'UPDATE purchase_contracts SET status = ?, approval_status = ?, '
+                'approved_by = ?, approved_at = ? WHERE id = ?',
+                [status, approval_status, approver, approved_at, record_id])
+        return _ok_result()
+
+    monkeypatch.setattr(
+        purchase_contract_approval_decision, '_execute_update', fake_update)
+
+
+def test_pc_contract_approve_activates_and_stamps_approver(conn, ds, monkeypatch):
+    _insert_pc_contract(conn)
+    _patch_pc_ds(monkeypatch, ds)
+    _patch_pc_update(conn, monkeypatch)
+
+    result = purchase_contract_approve_handler(
+        {'purchase_contract_id': 1}, {'actor': '77'})
+    assert result['success'] is True
+    assert result['data']['new_status'] == 'active'
+    assert result['data']['approval_status'] == 'approved'
+    row = ds.query(
+        'SELECT status, approval_status, approved_by, approved_at '
+        'FROM purchase_contracts WHERE id=1')[0]
+    assert row['status'] == 'active'
+    assert row['approval_status'] == 'approved'
+    assert row['approved_by'] == 77
+    assert row['approved_at']
+
+
+def test_pc_contract_approve_requires_approver(conn, ds, monkeypatch):
+    _insert_pc_contract(conn)
+    _patch_pc_ds(monkeypatch, ds)
+    _patch_pc_update(conn, monkeypatch)
+
+    result = purchase_contract_approve_handler(
+        {'purchase_contract_id': 1}, {'actor': 'system'})
+    assert result['success'] is False
+    assert result['code'] == 'APPROVER_REQUIRED'
+    row = ds.query(
+        'SELECT status, approval_status FROM purchase_contracts WHERE id=1')[0]
+    assert row['status'] == 'draft'
+    assert row['approval_status'] == 'pending'
+
+
+def test_pc_contract_reject_keeps_draft(conn, ds, monkeypatch):
+    _insert_pc_contract(conn)
+    _patch_pc_ds(monkeypatch, ds)
+    _patch_pc_update(conn, monkeypatch)
+
+    result = purchase_contract_reject_handler({'id': 1}, {})
+    assert result['success'] is True
+    assert result['data']['new_status'] == 'draft'
+    row = ds.query(
+        'SELECT status, approval_status FROM purchase_contracts WHERE id=1')[0]
+    assert row['status'] == 'draft'
+    assert row['approval_status'] == 'rejected'
+
+
+def test_pc_contract_decide_requires_pending(conn, ds, monkeypatch):
+    _insert_pc_contract(conn, approval_status='not_required')
+    _patch_pc_ds(monkeypatch, ds)
+    result = purchase_contract_approve_handler(
+        {'purchase_contract_id': 1}, {'actor': '77'})
+    assert result['success'] is False
+    assert result['code'] == 'INVALID_STATUS'
+

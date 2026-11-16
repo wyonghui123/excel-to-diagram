@@ -117,6 +117,11 @@ def register_all_bo_actions(registry=None):
         sales_contract_approve_handler,
         sales_contract_reject_handler,
     )
+    # 采购合同: 审批决策（spec-purchase-contract-object-model §5.2）
+    from meta.services.purchase_contract_approval_decision import (
+        purchase_contract_approve_handler,
+        purchase_contract_reject_handler,
+    )
     # M3 采购订单: 需求转单（同 spec §14 步 23）
     from meta.services.requisition_po_conversion import (
         create_from_requisition_handler,
@@ -977,6 +982,51 @@ def register_all_bo_actions(registry=None):
             'type': 'object',
             'properties': {
                 'sales_contract_id': {'type': 'integer'},
+                'id': {'type': 'integer'},
+                'comment': {'type': 'string'},
+            }
+        },
+        output_schema=_demand_output_schema,
+        requires_auth=True,
+        idempotent=True,
+    )
+
+    # ==================== 采购合同审批决策（Wave A） ====================
+    # 合同无 submitted 中间态：提交审批时 status 保持 draft + approval_status=pending；
+    # approve → active（并写 approved_by / approved_at），reject → 保持 draft + rejected。
+    registry.register(
+        'purchase_contract.approve',
+        purchase_contract_approve_handler,
+        governance='audit',
+        description='采购合同审批通过（draft → active，approval_status=approved）',
+        object_type='purchase_contract',
+        category='business',
+        permission_required='purchase_contract:approve',
+        input_schema={
+            'type': 'object',
+            'properties': {
+                'purchase_contract_id': {'type': 'integer'},
+                'id': {'type': 'integer'},
+                'approved_by': {'type': 'integer'},
+                'comment': {'type': 'string'},
+            }
+        },
+        output_schema=_demand_output_schema,
+        requires_auth=True,
+        idempotent=True,
+    )
+    registry.register(
+        'purchase_contract.reject',
+        purchase_contract_reject_handler,
+        governance='audit',
+        description='采购合同审批驳回（保持 draft，approval_status=rejected）',
+        object_type='purchase_contract',
+        category='business',
+        permission_required='purchase_contract:reject',
+        input_schema={
+            'type': 'object',
+            'properties': {
+                'purchase_contract_id': {'type': 'integer'},
                 'id': {'type': 'integer'},
                 'comment': {'type': 'string'},
             }

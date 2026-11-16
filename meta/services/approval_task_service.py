@@ -58,6 +58,13 @@ APPROVAL_TASK_SPECS = {
         'app_id': 'sales',
         'id_key': 'sales_contract_id',
     },
+    'purchase_contract': {
+        'table': 'purchase_contracts',
+        'title_prefix': '采购合同审批',
+        'title_field': 'contract_no',
+        'app_id': 'purchasing',
+        'id_key': 'purchase_contract_id',
+    },
 }
 
 #: 任务决策 → BO Action（成对配置，decision_effect 机器校验）
@@ -81,6 +88,10 @@ DECISION_ACTIONS = {
     'sales_contract': {
         'approve': 'sales_contract.approve',
         'reject': 'sales_contract.reject',
+    },
+    'purchase_contract': {
+        'approve': 'purchase_contract.approve',
+        'reject': 'purchase_contract.reject',
     },
 }
 
