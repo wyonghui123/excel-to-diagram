@@ -640,7 +640,7 @@ ui_view_config:
         label: 新建项目
         icon: plus
         type: primary
-        permission: project:project_create
+        permission: project:create
     defaultSort:
       field: project_no
       order: asc
@@ -723,8 +723,8 @@ ui_view_config:
       pageSize: 20
 
 category_config:
-  # 双段式权限码，与 permissions 表实际行一致（v172 落库）
-  create_permission: project:project_create
-  update_permission: project:project_update
-  delete_permission: project:project_delete
+  # 单段式权限码 {bo}:{action}（v249 收敛后 permissions 表口径）
+  create_permission: project:create
+  update_permission: project:update
+  delete_permission: project:delete
   owner_auto_permission: false

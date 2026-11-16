@@ -199,11 +199,14 @@ class TestProjectDeclaration:
 
     def test_permission_codes_match_migration(self):
         declared = _load_raw('project')['category_config']
-        expected = {p[0] for p in PERMISSIONS}
+        # v249 把存量双段码 project:project_* 收敛为单段码 project:*，
+        # 这里对 v172 的历史声明做同样的归一化再比对。
+        expected = {p[0].replace('project:project_', 'project:') for p in PERMISSIONS}
         assert declared['create_permission'] in expected
         assert declared['update_permission'] in expected
         assert declared['delete_permission'] in expected
-        assert all(c.startswith('project:project_') for c in expected)
+        assert all(c.startswith('project:') and not c.startswith('project:project_')
+                   for c in expected)
 
     def test_audit_aspect_declared(self):
         """对象原则 7.1：审计切面复用，created_by / updated_by 不再手写。"""
