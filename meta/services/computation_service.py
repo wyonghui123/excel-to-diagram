@@ -783,7 +783,12 @@ class ComputationService:
         单次 ``IN (...)`` 批量聚合，禁止 N+1。「余量」按 measure 口径二选一
         （C-R10）：quantity 行只出 remaining_qty，value 行只出 remaining_amount。
         """
-        if not records or data_source is None:
+        if not records:
+            return
+        if data_source is None:
+            # 兼容未注入 ds 的调用方（bo_api /query_bo），与 persistence_interceptor 同口径
+            data_source = getattr(registry, 'ds', None)
+        if data_source is None:
             return
         ids = [str(item.get('id')) for item in records
                if item.get('id') is not None]
