@@ -1,6 +1,6 @@
 # 销售合同对象模型 Spec（Sales Contract Object Model）
 
-> 版本：v1.10 草案 ｜ 日期：2026-11-16 ｜ 状态：待评审（Wave A 已落地：两张 schema + v277 建表 + v278 外键接线 + v279 释放规则 + 合同/订单守卫拦截器；Wave B 已落地：v280~v283 + G-9/G-10 + OQ-2/4/5；Wave C 主体已落地：v284 + `measure`/`contract_amount` + G-11/G-12；v1.8 冻结 Wave C 剩余四项决策并新增 G-13 + 派生列虚拟字段契约；v1.9 新增 C-R11/G-14 收口「未定价不占额」；v1.10 细化类型字典 / 行类型解析缺口 / 规则模型六源映射并新增 Wave D）
+> 版本：v1.11 草案 ｜ 日期：2026-11-16 ｜ 状态：待评审（Wave A 已落地：两张 schema + v277 建表 + v278 外键接线 + v279 释放规则 + 合同/订单守卫拦截器；Wave B 已落地：v280~v283 + G-9/G-10 + OQ-2/4/5；Wave C 主体已落地：v284 + `measure`/`contract_amount` + G-11/G-12；v1.8 冻结 Wave C 剩余四项决策并新增 G-13 + 派生列虚拟字段契约；v1.9 新增 C-R11/G-14 收口「未定价不占额」；v1.10 细化类型字典 / 行类型解析 / 规则模型六源并新增 Wave D；v1.11 落地 Wave D1（行类型兜底解析）与 D2（金额内核纯函数化））
 > 上游契约：[spec-sales-order-billing-object-model-2026-11-07.md](./spec-sales-order-billing-object-model-2026-11-07.md)（D20 / #2301 / #2365 / #3427）
 > 平台基线：`document:` 六件套（G13）、`doc_flow_rule`（v215）、`v_doc_flow_consumed_qty`、`type_definitions.scope_bo`（T-D20）、逆向档位 `REVERSAL_PROFILES`
 > 样板：[spec-vendor-invoice-object-model-2026-11-11.md](./spec-vendor-invoice-object-model-2026-11-11.md)（「新对象零新机制」落地范式）
@@ -451,9 +451,9 @@ if line.get('contract_line_id'):
 
 > 合同**不启用** `free_of_charge` 行类型：承诺额不应由赠品行释放（与 G-14 / §9 P2 的免费行排除建议同向）。
 
-### 8.2 行类型解析缺口（Wave D / D1）
+### 8.2 行类型解析（Wave D / D1，v1.11 已接线）
 
-`LineTypeResolver` 的解析链（单类型候选 → 物料组匹配 → `specificity_rank` → 回落 `default_type_id`）目前**未接入 `sales_contract_line` 创建流程**：`line_type_id` 在 schema 中 `required: true` 且无默认值，前端不传即报必填缺失。v280 已种好 `line_type_assignments`，缺的只是一次接线调用（`LineTypeResolver(ds, scope_bo='sales_contract')`）。在接线前，API / 导入路径必须显式传 `line_type_id`，UI 侧需保证默认值。
+`LineTypeResolver` 的解析链（单类型候选 → 物料组匹配 → `specificity_rank` → 回落 `default_type_id`）此前**未接入 `sales_contract_line` 创建流程**：`line_type_id` 在 schema 中 `required: true` 且无默认值，前端不传即报必填缺失。v280 已种好 `line_type_assignments`，缺的只是一次接线调用。**（v1.11 已接线）** 拦截器在合同行创建且未传 `line_type_id` 时调用 `SalesContractGuardService.default_line_type_id(contract_id, item_group_id)`，按 `CT` 的 `document_type_id` × 物料组解析；解析失败抛 `ValidationFailedError(rule='line_type_missing', field_name='line_type_id')`，不再退化为裸必填错误。
 
 
 ---
@@ -480,8 +480,8 @@ if line.get('contract_line_id'):
 
 | # | 事项 | 现状 | 交付判据 | 依赖 / 备注 |
 |---|---|---|---|---|
-| D1 | 合同行类型解析接线 | `LineTypeResolver` 未接 `sales_contract`；`line_type_id` 必填无默认（§8.2） | 合同行创建（UI / API / 导入）未传类型时按「`CT` × 物料组」解析出 `CTL_STD` / `CTL_SVC`；无命中时报明确错误而非裸必填失败 | v280 已种 `line_type_assignments`，零 schema 改动 |
-| D2 | 金额内核纯函数化 | `_line_net_amount` 与 `SalesOrderAmountService._line_amounts` 两套公式：含税价倒算、币种舍入、价格清空后回落旧值三处口径差（§7 已知限制 ② 的前置） | 把 `_line_amounts` 函数体下沉为模块级纯函数，金额服务与 G-11 共用；新增「含税价 / JPY 舍入 / 清空价格」三用例 | 修复 G-11 对含税价订单的误拦；不改落库行为 |
+| D1 | 合同行类型解析接线 | **已落地（v1.11）**：拦截器创建合同行时按「`CT` × 物料组」兜底解析，失败抛 `line_type_missing` | 合同行创建（UI / API / 导入）未传类型时按「`CT` × 物料组」解析出 `CTL_STD` / `CTL_SVC`；无命中时报明确错误而非裸必填失败 | v280 已种 `line_type_assignments`，零 schema 改动 |
+| D2 | 金额内核纯函数化 | **已落地（v1.11）**：`_line_amounts` 下沉为模块级 `compute_line_amounts`，G-11 改调 `preview_line_values`（含税倒算 / 币种舍入 / 抬头分摊与落库同源） | 把 `_line_amounts` 函数体下沉为模块级纯函数，金额服务与 G-11 共用；新增「含税价 / JPY 舍入 / 清空价格」三用例 | 修复 G-11 对含税价订单的误拦；不改落库行为 |
 | D3 | `doc_flow_rule` 补金额字段对 | 规则模型只有 `source_qty_field` / `target_qty_field`，金额边由守卫旁路 `attach_edge(amount=...)` 写 | 评估 `source_amount_field` / `target_amount_field` 纳入规则模型，使金额与量同源 | 元模型级改动，需单独立项（OQ-11） |
 | D4 | 规则中心 `state_machine` 读取入口 | `rule_catalog_service` 将 `state_machine / numbering` 标为 `not_instrumented` | 规则中心可列出合同四态迁移与 `CT` 取号规则 | 平台规则中心能力，非合同专属 |
 | D5 | 审批接 `approval` 声明 | 合同仅落 `approved_by/at`（C-R5），未接 `approval` 规则源 | 若需要审批流，按 `approval` 声明接线；阈值复用 `sc_approval_threshold` | 按需，不阻塞 Wave C |
@@ -516,6 +516,8 @@ if line.get('contract_line_id'):
 | T-12 | 订单币种 ≠ 合同币种（挂合同时 / 后续改币种） | G-13 拦截；任一侧缺币种时不拦 |
 | T-13 | 合同行列表读取 `released_qty` / `remaining_qty` / `released_amount` / `remaining_amount` | 虚拟字段按 doc_flow 聚合返回；quantity 行 `remaining_amount` 为 null，value 行 `remaining_qty` 为 null |
 | T-14 | 价值合同行无单价 / 释放它的订单行无单价 | C-R11（合同行保存）与 G-14（订单行保存）分别拦截；数量合同行不受影响 |
+| T-15 | 创建合同行不传 `line_type_id` | 按 `CT` × 物料组解析出 `CTL_STD`；配置缺失时报 `line_type_missing`（D1） |
+| T-16 | JPY（0 位小数）价值合同：3 × 12.5 = 37.5、上限 37.8 | G-11 按内核舍入为 38 并拦截（旧估算公式会放行）（D2） |
 
 > 测试唯一入口：`python d:\filework\test.py --file meta/tests/test_sales_contract.py`（禁 pytest）。
 
@@ -943,3 +945,4 @@ attach_edge(ds, platform_ds, 'contract_line_release', contract_line_id,
 | v1.8 | 2026-11-16 | **Wave C 剩余决策冻结 + 单一事实源审视回写**：① §3.2 明确 `contract_amount`（价值上限）与 `net_amount`（合同估值）**允许不等**，G-11 只认前者；② §3.2 新增「虚拟字段契约」，`released_qty` / `remaining_qty` / `released_amount` / `remaining_amount` 以 `computed_by: doc_flow_consumed` 声明、不落列、批量一次 `IN (...)` 查询；③ §7 新增 **G-13 跨币种守卫**（订单头币种 ≠ 合同头币种拦截、缺币种 fail-open），R6 ③ 风险关闭；④ §9 Wave C 回写 B1~B4 决议（收款计划模板派生不建表 / price agreement 不做独立对象 / 期次先累计量对账不加外键 / `basis_point` 被计费波阻塞）；⑤ §10 T-7 拆为数量行（允许改价）与 T-7b 价值行（G-12 断链），新增 T-12 / T-13；⑥ §8 列表列由 `customFetcher` 改为虚拟字段 |
 | v1.9 | 2026-11-16 | **「未定价不占额」收口**（头部产品研究结论：SAP 用强制定价条件 V1801 让单据「pricing 不完整」不可保存；Fusion 免费品是独立 0 价行；D365 行金额由单一内核派生）：① §3.1 新增 **C-R11**（`measure='value'` 时 `unit_price` 必填 > 0）；② §7 新增 **G-14** 定价完整性守卫（价值合同行释放时订单行必须有有效单价），硬控不挂 `sc_over_release_mode`；③ §3.2 `unit_price` 行同步；④ §7 已知限制 ① 与 §12 R6① 标记为已收口；⑤ §10 新增 T-14 |
 | v1.10 | 2026-11-16 | **类型 / 行类型 / 规则模型细化**（基于 `type_definitions` v280 种子、`LineTypeResolver` 调用点、`rule_catalog_service` 六源核实）：① §8 新增 8.1 类型字典落地明细（`CT`/`CTL_STD`/`CTL_SVC` + 序列 + 控制参数种子）与 8.2 行类型解析缺口；② §9 新增 **Wave D** 五项工作项（D1 行类型解析接线 / D2 金额内核纯函数化 / D3 金额进规则模型 / D4 规则中心 state_machine 入口 / D5 approval 接线）；③ §14.8 补缺口核实；④ §14.9 新增「规则模型六源映射」并点明「量是一等公民、金额靠旁路」的不对称；⑤ §11 新增 OQ-11（金额是否提升为规则模型一等公民，推荐先维持旁路） |
+| v1.11 | 2026-11-16 | **Wave D1 / D2 落地**：① D1 合同行创建时由拦截器按 `CT` × 物料组兜底解析 `line_type_id`，解析失败抛 `line_type_missing`（§8.2 同步）；② D2 把 `_line_amounts` 下沉为模块级 `compute_line_amounts`，新增 `preview_line_values(line, order)`，G-11 改用它预演净额（含税倒算 / 币种精度 / 抬头分摊与落库同源，删除 `_line_net_amount` 估算公式）；③ §10 新增 T-15/T-16；④ Wave D 表 D1/D2 标记已落地 |

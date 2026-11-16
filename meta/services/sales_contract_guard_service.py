@@ -344,8 +344,8 @@ class SalesContractGuardService:
 
         # G-11：价值合同金额上限（Σ 已释放金额，排除当前行已有边 + 本次净额）
         if measure == MEASURE_VALUE:
-            net_amount = self._line_net_amount(data, old_data)
-            old_net = self._line_net_amount(old_data or {})
+            net_amount = self._preview_net_amount(data, old_data)
+            old_net = self._preview_net_amount(old_data or {}, None)
             if is_create or abs(net_amount - old_net) > _QTY_EPSILON:
                 contract_amount = _to_float(line.get('contract_amount'))
                 consumed_amount = self._consumed_amount(contract_line_id)
@@ -707,6 +707,28 @@ class SalesContractGuardService:
 
     # ---------------- 查询（fail-open） ----------------
 
+    def default_line_type_id(self, contract_id: Any,
+                             item_group_id: Any = None) -> Optional[int]:
+        """按合同单据类型 × 物料组解析行类型（Wave D1 / §8.2）。
+
+        `line_type_id` 在 schema 中必填但无默认值；调用方（拦截器）在创建
+        合同行且未显式指定类型时用它兜底。返回 None = 无可用行类型。
+        """
+        contract = self._load_contract(contract_id)
+        if not contract:
+            return None
+        doc_type_id = contract.get('document_type_id')
+        if _is_blank(doc_type_id):
+            return None
+        try:
+            from meta.services.line_type_service import LineTypeResolver
+            resolved = LineTypeResolver(
+                self.ds, scope_bo=CONTRACT_OBJECT).resolve(doc_type_id, item_group_id)
+        except Exception as exc:  # noqa: BLE001 - 配置表缺失 → 交由必填校验兜底
+            logger.warning('[sales_contract_guard] 解析合同行类型失败: %s', exc)
+            return None
+        return resolved.get('line_type_id')
+
     def _load_contract(self, contract_id: Any) -> Optional[Dict[str, Any]]:
         if _is_blank(contract_id):
             return None
@@ -714,7 +736,7 @@ class SalesContractGuardService:
             rows = self.ds.query(
                 'SELECT id, contract_no, status, customer_account_id, '
                 'sales_org_id, currency_id, effective_from, effective_to, '
-                'payment_term_id FROM %s WHERE id = ?' % CONTRACT_TABLE,
+                'payment_term_id, document_type_id FROM %s WHERE id = ?' % CONTRACT_TABLE,
                 [contract_id])
         except Exception as exc:  # noqa: BLE001 - 查询失败 → fail-open
             logger.warning('[sales_contract_guard] 读取合同 %s 失败: %s',
@@ -869,25 +891,56 @@ class SalesContractGuardService:
             return 0.0
         return _to_float(rows[0].get('amount')) if rows else 0.0
 
-    @staticmethod
-    def _line_net_amount(data: Dict[str, Any],
-                         old_data: Optional[Dict[str, Any]] = None) -> float:
-        """订单行净额估算（G-11）。
+    def _preview_net_amount(self, data: Dict[str, Any],
+                            old_data: Optional[Dict[str, Any]] = None) -> float:
+        """G-11 用：按金额内核预演订单行净额（Wave D2）。
 
-        与金额服务同主项：qty × unit_price + 抬头折扣 / 附加费分摊额；
-        价格缺失时回落已存 net_amount；均不可得 → 0（视为未定价，不占额）。
-        税额不影响 net，故不做税码推导；含税价口径的偏差由
-        spec §7「已知限制 1」覆盖（未定价 / 估算行不占额）。
+        与落库同一纯函数（`SalesOrderAmountService.preview_line_values`），
+        含币种精度舍入 / 含税价倒算 / 抬头分摊额；不再维护第二套估算公式。
+        取不到行/抬头或税率缺失 → 0（视为未定价，不占额；G-14 已拦价值链路）。
         """
-        qty = _to_float(data.get('qty'))
-        price = data.get('unit_price')
-        if _is_blank(price):
-            price = (old_data or {}).get('unit_price')
-        if not _is_blank(price) and qty > 0:
-            adjustment = _to_float(data.get('header_discount_amount')) \
-                + _to_float(data.get('header_surcharge_amount'))
-            return qty * _to_float(price) + adjustment
-        return _to_float(data.get('net_amount'))
+        line = dict(old_data or {})
+        line.update(data or {})
+        if _is_blank(line.get('unit_price')):
+            return 0.0
+        order_id = line.get('order_id')
+        if _is_blank(order_id) and not _is_blank(line.get('id')):
+            order_id = (self._load_order_line(line.get('id')) or {}).get('order_id')
+        header = self._load_order_header(order_id)
+        try:
+            from decimal import Decimal
+            from meta.services.sales_order_amount_service import (
+                SalesOrderAmountService, compute_line_amounts,
+            )
+            if header:
+                values = SalesOrderAmountService(self.ds).preview_line_values(
+                    line, header)
+            else:
+                # 兜底（服务层单测 / 抬头尚未落库）：同一内核，默认 2 位精度
+                adjustment = (_to_float(line.get('header_discount_amount'))
+                              + _to_float(line.get('header_surcharge_amount')))
+                values = compute_line_amounts(
+                    qty=Decimal(str(line.get('qty') or 0)),
+                    unit_price=Decimal(str(line.get('unit_price') or 0)),
+                    net_adjustment=Decimal(str(adjustment)))
+        except Exception as exc:  # noqa: BLE001 - 税率缺失等 → 跳过 G-11
+            logger.warning('[sales_contract_guard] 预演行金额失败，跳过 G-11: %s', exc)
+            return 0.0
+        return _to_float(values.get('net_amount'))
+
+    def _load_order_header(self, order_id: Any) -> Optional[Dict[str, Any]]:
+        """G-11 预演所需的订单头最小字段集。"""
+        if _is_blank(order_id):
+            return None
+        try:
+            rows = self.ds.query(
+                'SELECT id, document_type_id, order_date, currency_id '
+                'FROM %s WHERE id = ?' % ORDER_TABLE, [order_id])
+        except Exception as exc:  # noqa: BLE001 - 查询失败 → fail-open
+            logger.warning('[sales_contract_guard] 读取订单头 %s 失败: %s',
+                           order_id, exc)
+            return None
+        return rows[0] if rows else None
 
     # ---------------- 行类 / 控制参数（fail-open） ----------------
 

@@ -83,6 +83,24 @@ class SalesContractGuardInterceptor(Interceptor):
                     old_data, old_data=old_data, is_create=False)
                 return
             data, old_data = self._effective_data(context)
+            # Wave D1：line_type_id 必填无默认 → 创建时按「单据类型 × 物料组」兜底解析
+            if context.action == 'crud_create' and not data.get('line_type_id'):
+                line_type_id = guard.default_line_type_id(
+                    data.get('contract_id'), data.get('item_group_id'))
+                if line_type_id is None:
+                    raise ValidationFailedError(
+                        message='无法确定合同行类型：请检查类型字典 CT 的默认行类型 '
+                                '或行类型分配配置',
+                        details=[{
+                            'field_name': 'line_type_id',
+                            'rule': 'line_type_missing',
+                            'message': '合同行类型解析失败',
+                            'i18n_key': '',
+                            'params': {},
+                        }],
+                    )
+                data['line_type_id'] = line_type_id
+                context.params['line_type_id'] = line_type_id
             guard.validate_contract_line_write(
                 data, old_data=old_data,
                 is_create=context.action == 'crud_create')

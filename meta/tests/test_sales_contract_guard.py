@@ -984,3 +984,62 @@ def test_g14_value_line_requires_priced_order():
         {'id': 21, 'contract_line_id': 11, 'qty': 6, 'uom_id': 3,
          'status': 'open'}, is_create=True)
 
+
+def test_d1_contract_line_type_resolution():
+    """D1：合同行类型未显式指定时，按「单据类型 × 物料组」兜底解析。"""
+    conn, ds = _build()
+    conn.execute('UPDATE sales_contracts SET document_type_id = 10 WHERE id = 1')
+    conn.execute(
+        'CREATE TABLE type_definitions (id INTEGER PRIMARY KEY, code TEXT, '
+        'default_type_id INTEGER, scope_bo TEXT, level TEXT, status TEXT)')
+    conn.execute(
+        'CREATE TABLE line_type_assignments (id INTEGER PRIMARY KEY, '
+        'document_type_id INTEGER, item_group_id INTEGER, '
+        'specificity_rank INTEGER, line_type_id INTEGER, status TEXT)')
+    conn.execute(
+        "INSERT INTO type_definitions (id, code, default_type_id, scope_bo, level, status) "
+        "VALUES (10, 'CT', 101, 'sales_contract', 'header', 'active')")
+    conn.execute(
+        'INSERT INTO line_type_assignments (id, document_type_id, item_group_id, '
+        "specificity_rank, line_type_id, status) VALUES (1, 10, NULL, 1, 101, 'active')")
+
+    guard = _guard(ds)
+    assert guard.default_line_type_id(1) == 101          # 通配分配命中
+    assert guard.default_line_type_id(1, item_group_id=5) == 101
+
+    # 分配缺失 → 回落 CT 的 default_type_id
+    conn.execute('DELETE FROM line_type_assignments')
+    assert _guard(ds).default_line_type_id(1) == 101
+
+    # 合同不存在 → None（交由 line_type_id 必填校验兜底）
+    assert guard.default_line_type_id(999) is None
+
+
+def test_d2_g11_uses_shared_amount_kernel():
+    """D2：G-11 金额预演与落库同一内核（币种精度舍入生效，不再用估算公式）。"""
+    from decimal import Decimal
+
+    from meta.services.sales_order_amount_service import compute_line_amounts
+
+    # JPY（0 位小数）：3 × 12.5 = 37.5 → 38
+    values = compute_line_amounts(
+        qty=Decimal('3'), unit_price=Decimal('12.5'), decimals=0)
+    assert float(values['net_amount']) == 38.0
+
+    # 合同上限 37.8：旧估算 37.5 会放行，按内核 38 必须拦截
+    conn, ds = _build(measure='value', contract_amount=37.8)
+    conn.execute(
+        'CREATE TABLE currencies (id INTEGER PRIMARY KEY, code TEXT, '
+        'decimal_places INTEGER)')
+    conn.execute(
+        "INSERT INTO currencies (id, code, decimal_places) VALUES (2, 'JPY', 0)")
+    conn.execute(
+        "INSERT INTO sales_orders (id, document_type_id, order_date, currency_id) "
+        "VALUES (1, 20, '2026-06-01', 2)")
+    with pytest.raises(SalesContractGuardError) as ei:
+        _guard(ds).validate_line_write(
+            {'id': 22, 'order_id': 1, 'contract_line_id': 11, 'qty': 3,
+             'unit_price': 12.5, 'uom_id': 3, 'status': 'open'},
+            is_create=True)
+    assert ei.value.rule == 'G-11'
+

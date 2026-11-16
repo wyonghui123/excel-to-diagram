@@ -96,6 +96,53 @@ def _truthy(value: Any) -> bool:
     return bool(value)
 
 
+def compute_line_amounts(*, qty: Decimal, unit_price: Decimal,
+                         price_includes_tax: Any = None,
+                         tax_rate_percent: Optional[Decimal] = None,
+                         tax_rounding: Optional[str] = None,
+                         decimals: int = DEFAULT_DECIMALS,
+                         sign: Decimal = Decimal('1'),
+                         net_adjustment: Decimal = _ZERO,
+                         declared_tax_amount: Optional[Decimal] = None,
+                         tax_mode: Any = None,
+                         tax_tolerance: Any = None) -> Dict[str, Any]:
+    """行金额唯一算术实现（SO / PO / VI / 合同守卫共用同一纯函数）。
+
+    路径 A（默认，不含税价）：`net = R(R(q×p×sign) + 调整额)`；
+        `tax = R_tax(net×r/100)`；`gross = net + tax`。
+    路径 B（`price_includes_tax` 为真且税率非空，含税价倒算）：
+        `gross = R(q×p×sign)`；`net = R(gross/(1+r/100))`；
+        `tax = R(gross−net)`。
+
+    `declared_tax_amount / tax_mode / tax_tolerance` 为直录税额扩展点
+    （Spec §22.2 规则 2 / R-VI-30）：默认实现不读取，SO/PO 行为逐位不变；
+    VI 子类在路径 A 且 `tax_mode='line_direct'` 时校验并采用直录税额。
+    """
+    gross_price = _round(qty * unit_price * sign, decimals)
+    if _truthy(price_includes_tax) and tax_rate_percent is not None:
+        divisor = Decimal('1') + tax_rate_percent / Decimal('100')
+        net = _round(gross_price / divisor, decimals)
+        tax = _round(gross_price - net, decimals)
+        return {
+            'net_amount': net,
+            'tax_base_amount': net,
+            'tax_amount': tax,
+            'gross_amount': gross_price,
+        }
+
+    net = _round(gross_price + net_adjustment, decimals)
+    tax = _ZERO
+    if tax_rate_percent is not None:
+        tax = _round_tax(net * tax_rate_percent / Decimal('100'),
+                         decimals, tax_rounding)
+    return {
+        'net_amount': net,
+        'tax_base_amount': net,
+        'tax_amount': tax,
+        'gross_amount': net + tax,
+    }
+
+
 class SalesOrderAmountService:
     """行金额计算与抬头汇总回写。
 
@@ -129,7 +176,15 @@ class SalesOrderAmountService:
         order = self._load_order(line.get('order_id'))
         if not order:
             return None
+        return self.preview_line_values(line, order)
 
+    def preview_line_values(self, line: Dict[str, Any],
+                            order: Dict[str, Any]) -> Dict[str, Any]:
+        """按内存「行 + 抬头」预演行金额（不查行/抬头、不写库）。
+
+        与落库路径共用 `_line_amounts`，供合同守卫 G-11 等写前校验使用；
+        税码税率 / 币种精度仍按配置查询（只读）。
+        """
         decimals = self._currency_decimals(order.get('currency_id'))
         sign = Decimal('-1') if self._document_category(
             order.get('document_type_id')) == 'return' else Decimal('1')
@@ -165,11 +220,10 @@ class SalesOrderAmountService:
             declared_tax_amount=(_dec(line.get('tax_amount'))
                                  if line.get('tax_amount') not in (None, '') else None),
             tax_tolerance=order.get('tax_tolerance_abs'))
-        values = {
+        return {
             **amounts,
             'tax_rate_percent': tax_rate_percent,
         }
-        return values
 
     # ---------------- 抬头 ----------------
 
@@ -212,41 +266,14 @@ class SalesOrderAmountService:
                       declared_tax_amount: Optional[Decimal] = None,
                       tax_mode: Any = None,
                       tax_tolerance: Any = None) -> Dict[str, Any]:
-        """行金额算术。
-
-        路径 A（默认，不含税价）：`net = R(R(q×p×sign) + 调整额)`；
-            `tax = R_tax(net×r/100)`；`gross = net + tax`。
-        路径 B（`price_includes_tax` 为真且税率非空，含税价倒算）：
-            `gross = R(q×p×sign)`；`net = R(gross/(1+r/100))`；
-            `tax = R(gross−net)`。
-
-        `declared_tax_amount / tax_mode / tax_tolerance` 为直录税额扩展点
-        （Spec §22.2 规则 2 / R-VI-30）：默认实现不读取，SO/PO 行为逐位不变；
-        VI 子类在路径 A 且 `tax_mode='line_direct'` 时校验并采用直录税额。
-        """
-        gross_price = _round(qty * unit_price * sign, decimals)
-        if _truthy(price_includes_tax) and tax_rate_percent is not None:
-            divisor = Decimal('1') + tax_rate_percent / Decimal('100')
-            net = _round(gross_price / divisor, decimals)
-            tax = _round(gross_price - net, decimals)
-            return {
-                'net_amount': net,
-                'tax_base_amount': net,
-                'tax_amount': tax,
-                'gross_amount': gross_price,
-            }
-
-        net = _round(gross_price + net_adjustment, decimals)
-        tax = _ZERO
-        if tax_rate_percent is not None:
-            tax = _round_tax(net * tax_rate_percent / Decimal('100'),
-                             decimals, tax_rounding)
-        return {
-            'net_amount': net,
-            'tax_base_amount': net,
-            'tax_amount': tax,
-            'gross_amount': net + tax,
-        }
+        """行金额算术（委托 `compute_line_amounts`；子类覆写本方法仍生效）。"""
+        return compute_line_amounts(
+            qty=qty, unit_price=unit_price,
+            price_includes_tax=price_includes_tax,
+            tax_rate_percent=tax_rate_percent, tax_rounding=tax_rounding,
+            decimals=decimals, sign=sign, net_adjustment=net_adjustment,
+            declared_tax_amount=declared_tax_amount,
+            tax_mode=tax_mode, tax_tolerance=tax_tolerance)
 
     def net_unit_price(self, *, unit_price: Any,
                        price_includes_tax: Any = None,
