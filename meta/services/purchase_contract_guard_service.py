@@ -475,6 +475,15 @@ class PurchaseContractGuardService:
                 '订单采购法人与合同采购法人不一致',
                 field_name='purchase_legal_entity_id', rule='G-PC-4')
 
+        # G-PC-4 业务实体一致（契约双方非空才判，避免存量单被卡）
+        po_org = data.get('org_id', old.get('org_id'))
+        ct_org = contract.get('org_id')
+        if not _is_blank(po_org) and not _is_blank(ct_org) \
+                and str(po_org) != str(ct_org):
+            raise PurchaseContractGuardError(
+                '订单业务实体与合同业务实体不一致',
+                field_name='org_id', rule='G-PC-4')
+
         # G-PC-13 币种一致（任一侧空 fail-open）
         currency = data.get('currency_id', old.get('currency_id'))
         if not _is_blank(currency) and not _is_blank(contract.get('currency_id')) \
@@ -522,7 +531,8 @@ class PurchaseContractGuardService:
                 ('currency_id', 'currency_id'),
                 ('supplier_party_id', 'supplier_party_id'),
                 ('purchase_org_id', 'purchase_org_id'),
-                ('purchase_legal_entity_id', 'purchase_legal_entity_id')):
+                ('purchase_legal_entity_id', 'purchase_legal_entity_id'),
+                ('org_id', 'org_id')):
             if _is_blank(data.get(target)) and not _is_blank(contract.get(source)):
                 defaults[target] = contract.get(source)
         return defaults
@@ -618,6 +628,24 @@ class PurchaseContractGuardService:
                     % (ct_category, po_category),
                     field_name='line_type_id', rule='G-PC-9')
 
+        # G-PC-15 / G-PC-16 单位与物料一致（建立关联或改数量时判定）
+        if link_changed or qty_changed:
+            po_uom = data.get('uom_id', old.get('uom_id'))
+            ct_uom = line.get('uom_id')
+            if not _is_blank(po_uom) and not _is_blank(ct_uom) \
+                    and str(po_uom) != str(ct_uom):
+                raise PurchaseContractGuardError(
+                    '订单行单位与合同行单位不一致（合同 %s / 订单 %s）'
+                    % (ct_uom, po_uom),
+                    field_name='uom_id', rule='G-PC-15')
+            po_item = data.get('item_id', old.get('item_id'))
+            ct_item = line.get('item_id')
+            if not _is_blank(po_item) and not _is_blank(ct_item) \
+                    and str(po_item) != str(ct_item):
+                raise PurchaseContractGuardError(
+                    '订单行物料与合同行物料不一致',
+                    field_name='item_id', rule='G-PC-16')
+
         # G-PC-14 金额型必须定价（硬拦）
         unit_price = _to_float(data.get('unit_price', old.get('unit_price')))
         if measure == MEASURE_VALUE and qty > 0 and unit_price <= 0:
@@ -705,7 +733,7 @@ class PurchaseContractGuardService:
     def line_defaults(self, data: Dict[str, Any],
                       old_data: Optional[Dict[str, Any]] = None,
                       is_create: bool = True) -> Dict[str, Any]:
-        """合同行默认值：单位 / 单价 / 税码 / 税率 / 服务验收，仅填空字段。"""
+        """合同行默认值：单位 / 单价 / 税码 / 税率 / 服务验收与服务期，仅填空字段。"""
         contract_line_id = data.get('contract_line_id')
         if _is_blank(contract_line_id):
             return {}
@@ -714,7 +742,8 @@ class PurchaseContractGuardService:
             return {}
         defaults = {}
         for target in ('uom_id', 'unit_price', 'tax_code_id', 'tax_rate_percent',
-                       'service_acceptance_required'):
+                       'service_acceptance_required',
+                       'service_start_date', 'service_end_date'):
             if _is_blank(data.get(target)) and not _is_blank(line.get(target)):
                 defaults[target] = line.get(target)
         # 手工改价 / 新录入单价视为 manual（供后续取价动作判断）
@@ -857,7 +886,7 @@ class PurchaseContractGuardService:
         try:
             rows = self.ds.query(
                 'SELECT id, contract_id, line_no, line_type_id, status, '
-                'contract_qty, contract_amount, min_release_qty, uom_id, '
+                'contract_qty, contract_amount, min_release_qty, uom_id, item_id, '
                 'unit_price, tax_code_id, tax_rate_percent, line_from, line_to, '
                 'measure, service_start_date, service_end_date, '
                 'service_acceptance_required, billing_method, description '

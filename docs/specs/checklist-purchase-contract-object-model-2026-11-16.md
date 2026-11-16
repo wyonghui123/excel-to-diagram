@@ -24,7 +24,10 @@
 ## 守卫与拦截器
 
 - [x] C-PC-1~16 全部由 `PurchaseContractGuardService` 实现并有对应用例
-- [x] G-PC-1~14 全部实现；无 `contract_id` / `contract_line_id` 的 PO 零行为变化
+- [x] G-PC-1~16 全部实现；无 `contract_id` / `contract_line_id` 的 PO 零行为变化
+- [x] G-PC-15 单位一致 / G-PC-16 物料一致：仅在建立关联或改数量时判定，合同行物料为空时只校验行类
+- [x] `order_defaults` 带出 `org_id`，G-PC-4 拦截业务实体不一致
+- [x] `line_defaults` 带出 `service_start_date` / `service_end_date`，不覆盖手工值
 - [x] G-PC-6 / G-PC-7 仅在新建或更换关联时判定，合同关闭不卡死存量 PO 流转
 - [x] 超量按合同头快照 `over_release_mode` 处置：`block` 抛错、`warn` 返回 detach 并清空 `contract_line_id`
 - [x] 释放边 create attach、改量/改价先反冲再 attach（版本化 `target_item`）、删除归零，`v_doc_flow_consumed_qty/_amount` 聚合正确
@@ -35,7 +38,7 @@
 
 ## 测试与回归
 
-- [x] `test_purchase_contract_guard.py` 48 例全绿
+- [x] `test_purchase_contract_guard.py` 54 例全绿（§20 修补新增 6 例）
 - [x] `test_purchase_contract_doc_flow.py` 5 例全绿
 - [x] `test_document_approval.py` 34 例（新增 4）全绿
 - [x] `test_bo_action_contract.py` 39 例（新增 3）全绿

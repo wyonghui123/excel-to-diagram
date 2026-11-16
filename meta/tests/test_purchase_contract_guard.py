@@ -846,6 +846,85 @@ def test_g_pc9_line_category_mapping():
     guard.validate_line_write(dict(payload, line_type_id=4), is_create=True)
 
 
+def test_g_pc15_uom_must_match_contract_line():
+    """G-PC-15：释放行单位必须与合同行一致（合同行 uom_id=3）。"""
+    _conn, ds = _build()
+    guard = _guard(ds)
+    base = {'order_id': 1, 'contract_line_id': 11, 'qty': 5,
+            'requested_date': '2026-06-01'}
+    guard.validate_line_write(dict(base, uom_id=3), is_create=True)
+    with pytest.raises(PurchaseContractGuardError) as ei:
+        guard.validate_line_write(dict(base, uom_id=4), is_create=True)
+    assert ei.value.rule == 'G-PC-15'
+    assert ei.value.field_name == 'uom_id'
+
+
+def test_g_pc16_item_must_match_contract_line():
+    """G-PC-16：释放行物料必须与合同行一致；合同行无物料时不限（服务/文本行）。"""
+    conn, ds = _build()
+    guard = _guard(ds)
+    base = {'order_id': 1, 'contract_line_id': 11, 'qty': 5,
+            'requested_date': '2026-06-01'}
+    guard.validate_line_write(dict(base, item_id=1), is_create=True)
+    with pytest.raises(PurchaseContractGuardError) as ei:
+        guard.validate_line_write(dict(base, item_id=2), is_create=True)
+    assert ei.value.rule == 'G-PC-16'
+    assert ei.value.field_name == 'item_id'
+    conn.execute('UPDATE purchase_contract_lines SET item_id = NULL WHERE id = 11')
+    guard.validate_line_write(dict(base, item_id=2), is_create=True)
+
+
+def test_g_pc15_g_pc16_gated_by_link_or_qty_change():
+    """单位 / 物料一致仅在建立关联或改数量时判定，改备注等无关字段不拦。"""
+    _conn, ds = _build()
+    guard = _guard(ds)
+    old = {'id': 31, 'order_id': 1, 'contract_line_id': 11, 'qty': 6,
+           'uom_id': 3, 'item_id': 1}
+    guard.validate_line_write(
+        {'id': 31, 'order_id': 1, 'contract_line_id': 11, 'qty': 6,
+         'uom_id': 4, 'item_id': 2, 'description': '改备注'},
+        old_data=old, is_create=False)
+
+
+def test_line_defaults_carry_service_period():
+    """服务期随释放带出，且不覆盖手工值。"""
+    conn, ds = _build()
+    conn.execute(
+        "UPDATE purchase_contract_lines SET service_start_date = '2026-03-01', "
+        "service_end_date = '2026-09-30', service_acceptance_required = 1 "
+        "WHERE id = 11")
+    guard = _guard(ds)
+    defaults = guard.line_defaults({'contract_line_id': 11})
+    assert defaults['service_start_date'] == '2026-03-01'
+    assert defaults['service_end_date'] == '2026-09-30'
+    manual = guard.line_defaults(
+        {'contract_line_id': 11, 'service_start_date': '2026-04-01'})
+    assert 'service_start_date' not in manual
+    assert manual['service_end_date'] == '2026-09-30'
+
+
+def test_order_defaults_carry_org_id():
+    """业务实体随合同带出，手工值优先。"""
+    _conn, ds = _build()
+    guard = _guard(ds)
+    assert guard.order_defaults({'contract_id': 1})['org_id'] == 1
+    assert 'org_id' not in guard.order_defaults({'contract_id': 1, 'org_id': 7})
+
+
+def test_g_pc4_order_business_entity_must_match_contract():
+    """G-PC-4：订单业务实体与合同不一致即拦。"""
+    _conn, ds = _build()
+    guard = _guard(ds)
+    base = {'contract_id': 1, 'supplier_party_id': 100, 'purchase_org_id': 1,
+            'purchase_legal_entity_id': 5, 'currency_id': 1, 'org_id': 1,
+            'requested_date': '2026-06-01'}
+    guard.validate_order_write(dict(base), is_create=True)
+    with pytest.raises(PurchaseContractGuardError) as ei:
+        guard.validate_order_write(dict(base, org_id=2), is_create=True)
+    assert ei.value.rule == 'G-PC-4'
+    assert ei.value.field_name == 'org_id'
+
+
 def test_g_pc11_value_cap_warn_block_and_head_limit():
     # 行 contract_amount 超限：block 抛错
     conn, ds = _build(measure='value', contract_amount=100, min_release_qty=0)
@@ -962,12 +1041,13 @@ def test_reference_defaults_fill_blanks_only():
     assert order_defaults == {
         'payment_term_id': 9, 'incoterm_code': 'FOB', 'currency_id': 1,
         'supplier_party_id': 100, 'purchase_org_id': 1,
-        'purchase_legal_entity_id': 5}
+        'purchase_legal_entity_id': 5, 'org_id': 1}
     # 手工已填不覆盖
     assert guard.order_defaults(
         {'contract_id': 1, 'payment_term_id': 3, 'currency_id': 2}) == {
             'incoterm_code': 'FOB', 'supplier_party_id': 100,
-            'purchase_org_id': 1, 'purchase_legal_entity_id': 5}
+            'purchase_org_id': 1, 'purchase_legal_entity_id': 5,
+            'org_id': 1}
     assert guard.order_defaults({'order_no': 'PO-X'}) == {}
 
     line_defaults = guard.line_defaults({'contract_line_id': 11})

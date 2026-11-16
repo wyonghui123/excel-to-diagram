@@ -426,7 +426,7 @@ PO 行是价格/数量/税额的唯一快照层；落 PO 头无法表达多行�
 | G-PC-1 | 超量：Σ 已释放 + 本次 `qty` > `contract_qty` | 拦截，提示剩余量 | G-1 |
 | G-PC-2 | 有效期：PO `requested_date`（无则 `order_date`）落在 `[line_from \|\| effective_from, line_to \|\| effective_to]` 外 | 拦截 | G-2 |
 | G-PC-3 | 供应商一致：PO `supplier_party_id` ≠ 合同供应商 | 拦截 | G-3 |
-| G-PC-4 | 组织/法人一致：PO `purchase_org_id` 必须等于合同组织；双方 `purchase_legal_entity_id` 均非空时须相等（空侧按采购组织派生值比较） | 拦截 | G-4 |
+| G-PC-4 | 组织 / 法人 / 业务实体一致：PO `purchase_org_id` 必须等于合同组织；双方 `purchase_legal_entity_id` 均非空时须相等；双方 `org_id` 均非空时须相等 | 拦截 | G-4 |
 | G-PC-5 | 单次最小量 / 最小额：`qty < min_release_qty`，或本次释放金额低于头 `min_release_amount`（后者在头设值且本次金额可算时生效） | 拦截 | G-5 |
 | G-PC-6 | 合同状态：仅 `active` 可被引用；confirm 后禁改挂 | 拦截 | G-6 |
 | G-PC-7 | 行关闭：`status='closed'` 的合同行不可引用 | 拦截 | G-7 |
@@ -437,6 +437,8 @@ PO 行是价格/数量/税额的唯一快照层；落 PO 头无法表达多行�
 | G-PC-12 | 价值合同价格固定：`measure='value'` 时 PO 行 `unit_price` ≠ 合同行 `unit_price` | 拦截（改价即断链） | G-12 |
 | G-PC-13 | 跨币种：PO 头币种 ≠ 合同币种 | 拦截；任一侧为空 fail-open | G-13 |
 | G-PC-14 | 定价完整性：价值合同行释放时 PO 行 `unit_price` 为空 / ≤ 0 | 硬拦（不挂 warn） | G-14 |
+| G-PC-15 | 单位一致：PO 行 `uom_id` ≠ 合同行 `uom_id`（双方非空才判；否则配额/超量/金额口径失真） | 硬拦（建立关联或改数量时） | 无 |
+| G-PC-16 | 物料一致：PO 行 `item_id` ≠ 合同行 `item_id`（合同行无物料的服务/文本行只校验行类） | 硬拦（建立关联或改数量时） | 无 |
 
 > 规则承载：`C-PC-*` 在 `purchase_contract_guard_service`（纯函数 + 上下文 `_effective_data`）；`G-PC-*` 在 `purchase_contract_guard_interceptor` 的 PO `before_action`（priority 48，先于 PO 守卫 50）。金额校验复用 `compute_line_amounts` 纯函数（D2 已纯函数化），避免与 PO 落库口径分裂。
 
@@ -446,12 +448,12 @@ PO 行是价格/数量/税额的唯一快照层；落 PO 头无法表达多行�
 |---|---|---|---|---|
 | L1 声明式 | BO YAML `rules:` + 参数 / 类型 / 编号 / doc_flow / 审批种子 | 4 状态迁移 + 2 参数 + 2 行类型 + 1 编号 + 1 doc_flow + 1 策略 | 部分（参数值 / 行类型配置 / 策略条件） | 规则中心热生效 |
 | L2 代码不变量 | `purchase_contract_guard_service` | `C-PC-1~16` | 否 | 每次写动作 |
-| L3 跨对象引用 | `purchase_contract_guard_interceptor` | `G-PC-1~14` | 仅 `warn / block` 开关 | PO 写动作 |
+| L3 跨对象引用 | `purchase_contract_guard_interceptor` | `G-PC-1~16` | 仅 `warn / block` 开关 | PO 写动作 |
 | L4 解析器 | `LineTypeResolver` / `ControlParameterResolver` / `DocumentApprovalResolver` / doc_flow | 行类型、参数值、审批策略、余量 | 否 | 调用时 |
 
 - **rule_key 约定**（由 `rule_keys.py` 统一生成，C）：`state_machine:purchase_contract:<action>`、`control_parameter:<code>`、`line_type_assignment:<bo>:<doc_type>:<group>`、`doc_flow:purchase_contract_line_release`、`approval:PC_APPROVAL_DEFAULT`、`numbering:PC`。
 - **优先级**：L2 > L3 > L1（不变量优先于声明与参数），与销售合同同口径。
-- **禁止**：把 `C-PC-*` 做成可配置项（等于给守卫开后门）；`G-PC-3/6/9/14` 为硬规则不提供关闭开关，只有 `G-PC-1/11` 受 `warn / block` 控制。
+- **禁止**：把 `C-PC-*` 做成可配置项（等于给守卫开后门）；`G-PC-3/6/9/14/15/16` 为硬规则不提供关闭开关，只有 `G-PC-1/11` 受 `warn / block` 控制。
 
 ---
 
@@ -985,6 +987,57 @@ purchase_contract_schedule  ← 只做承诺节奏，不下发 PO
 
 - **已实施**：T5.4 合同行取价动作 `purchase_contract.price_line`（`meta/services/purchase_contract_price_action.py`）。`_ContractLinePricingAdapter` 继承 `PurchasePricingService`，把合同行映射为「订单行 + 订单头」形状（`contract_qty → qty`、`contract_date → order_date/price_date`），复用完整取价链路；写回仅 `unit_price` + `price_source`（合同行无 `price_trace` 列，写回时过滤），合同头无 `price_list_id` 故 `_write_order` 为空实现。仅草稿合同可取价（复用 `price_line` 的 draft 门禁，与 C-PC-7 一致）；手工行默认跳过，`force=true` 覆盖；无命中回落 `manual` 并保留原单价。
 - **仍未实施**：期次计划（`purchase_contract_schedule`）、预付款/里程碑付款落发票、质保金，仍按 §18.1 留在下游对象。
+
+## 20. agreement 类型 / 行类型 / 上下游复核（2026-11-17）
+
+### 20.1 对标结论（只列差异维度）
+
+| 维度 | Fusion | SAP | 本模型 | 结论 |
+|---|---|---|---|---|
+| 协议分层 | BPA（数量/金额，有行）/ CPA（金额，无行）/ 采购合同（法律文本） | 合同（数量合同 / 价值合同）+ 计划协议 | 单一可执行协议层，行级 `measure=quantity\|value` | 一致于 OQ-9（不拆 BPA/CPA），法律文本走附件 |
+| 释放方式 | BPA → blanket release；CPA → 标准 PO 引用 | 对合同下达采购订单 | 普通 PO 头 `contract_id` + 行 `contract_line_id` | 一致；不引入独立 release 单据类型 |
+| 行类型 | Goods / Services / Rate | 物料行 / 服务行 | `PCL_STD` / `PCL_SVC`，PO 侧 6 类按 category 映射（G-PC-9） | 一致（粗粒度） |
+| 数量/金额控制 | 协议头/行 Amount、Quantity、价格阶梯 | 合同目标数量 / 目标价值 | 行 `contract_qty` + `contract_amount`；头 `amount_limit` / `min_release_amount` | 一致；价格阶梯未做（非目标） |
+| 上游 | 请购 → 协议（自动寻源） | 采购申请 → 合同 | 请购 → PO 已有；请购 → 合同未做 | 已知差异，非本期目标（§1） |
+| 下游 | 协议 → PO → 收货 → 发票 → 付款 | 合同 → PO → 收货 → 发票(ERS) | 合同 → PO → 收货/服务确认 → 发票；付款计划在 Wave B 下游 | 一致 |
+
+### 20.2 复核发现的缺口（decision-complete）
+
+**D-1 释放未校验计量单位一致（高危）**
+- 现象：G-PC-1/5/11 直接比较数值，PO 行 `uom_id` 与合同行不同（如 箱 vs 件）时配额、超量、金额判定全部失真，且不报错。
+- 决策：不引入 UOM 换算（平台无统一换算接入点），改为**同单位强校验**：合同行 `uom_id` 与 PO 行 `uom_id` 均非空且不等 ⇒ 抛 `G-PC-15`。
+- 落点：`purchase_contract_guard_service.py::validate_line_write`，紧跟 G-PC-9；门禁 `link_changed or qty_changed`。
+
+**D-2 释放未校验物料一致（高危）**
+- 现象：PO 行可挂 `contract_line_id` 但 `item_id` 任意（行类相同即通过），承诺可被挪用到其他物料。
+- 决策：合同行 `item_id` 非空且 PO 行 `item_id` 非空且不等 ⇒ 抛 `G-PC-16`；合同行 `item_id` 为空（服务/文本行）只校验行类。
+- 落点：同函数、同门禁；`_load_contract_line` 的 SELECT 增补 `item_id`。
+
+**D-3 服务行释放不带出服务期（中）**
+- 现象：`line_defaults` 只带 uom/unit_price/tax_code/tax_rate/service_acceptance_required；PO 行有 `service_start_date`/`service_end_date` 却全丢。
+- 决策：`line_defaults` 追加 `('service_start_date','service_start_date')`、`('service_end_date','service_end_date')`，仍「只填空不覆盖」。
+
+**D-4 订单未继承/未校验业务实体（中）**
+- 现象：`order_defaults` 带 `purchase_org_id`/`purchase_legal_entity_id` 但不带 `org_id`；G-PC-4 也不校验 `org_id`，合同与 PO 可跨业务实体。
+- 决策：(a) `order_defaults` 追加 `('org_id','org_id')`；(b) G-PC-4 增加「`org_id` 双方非空且不等 ⇒ 抛错」，与组织/法人同口径（`link_changed`）。
+
+**D-5 行类型自动分配依赖 `item_group_id`（低，不改）**
+- 拦截器 `data.get('item_group_id')` 传入解析器，但 `purchase_contract_line` 无该列，正常 CRUD 恒为 None ⇒ 恒落默认 `PCL_STD`；与销售合同同款约定（前端可传瞬时参数）。如需按物料组自动分服务行，另立 OQ（按 `item_id` 反查 `items.item_group_id`）。
+
+**D-6 价值型行仍强制 `contract_qty>0`（低，spec 既有决策）**
+- 符合 C-PC-10「恒 > 0」；Fusion CPA 无数量概念，本模型以 1 占位。不改，仅文档标注。
+
+### 20.3 确认不改动
+
+- agreement 类型不拆 BPA/CPA/计划协议（OQ-9）；不新增 blanket release 单据类型。
+- 价格阶梯、请购直连合同、预付款/里程碑、期次计划：维持 §1、§18.1 结论。
+- `billing_method` 仅合同侧；PO 行无该列，服务计费由 `service_confirmation` 承接（既有链路）。
+
+### 20.4 验证口径
+
+- 新增：`test_purchase_contract_guard.py` +6（G-PC-15 正/反、G-PC-16 正/反、服务期带出、`org_id` 继承 + 不一致拦截）⇒ 54 例（实测 54 passed）。
+- 回归：`test_purchase_contract_doc_flow.py` 5、`test_purchase_order_guard.py` 39、`test_sales_contract_guard.py` 39。
+- 无新列、无迁移，不触发 `sync_schema` 漂移。
 
 
 

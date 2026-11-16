@@ -105,6 +105,15 @@
 - [x] T7.2 `git add` 指定文件 → `git commit`（Conventional Commits，中文正文）
 - [x] T7.3 提交后核验：`git log --oneline -1` / `git status --short`
 
+## 阶段 8：类型 / 行类型 / 上下游复核修补（Spec §20）
+
+- [x] T8.1 G-PC-15 计量单位一致：`validate_line_write` 紧跟 G-PC-9，`link_changed or qty_changed` 门禁
+- [x] T8.2 G-PC-16 物料一致：`_load_contract_line` SELECT 增补 `item_id`，同函数同门禁
+- [x] T8.3 `line_defaults` 追加 `service_start_date` / `service_end_date`（只填空不覆盖）
+- [x] T8.4 `order_defaults` 追加 `org_id`；G-PC-4 增 `org_id` 不一致拦截
+- [x] T8.5 测试：guard 新增 6 例 → **54 passed**；回归 doc_flow 5 / PO guard 39 / SC guard 39 全绿
+- [x] T8.6 Spec §7.2 增列 G-PC-15/16、§20.4 回写实测用例数，commit 后核验
+
 ---
 
 ## 风险闸门（任一命中即停）
