@@ -28,8 +28,9 @@
 合同自身不变量（C-R*，Spec §3.1）:
   C-R2 effective_to >= effective_from
   C-R3 非 draft 禁止改 contract_no / customer_account_id / currency_id，禁删（C-R3/G-8）
-  C-R5 active 前 approved_by / approved_at 必填；未税金额低于 sc_approval_threshold
-       时免审（OQ-2，默认 0 = 全量必审）
+  C-R5 active 前审批状态须为 not_required / approved（D5）：pending / rejected
+       拒绝生效；approved 时 approved_by / approved_at 非空。无 approval_status
+       的存量写路径（manage_api / Excel 导入）沿用 sc_approval_threshold 金额口径
   C-R6 terminated 必填 terminated_reason
   C-R7 行级 line_from/line_to 须落在合同头有效期内
   C-R8 服务字段：service_end_date >= service_start_date；billing_method 在枚举内
@@ -69,6 +70,14 @@ STATUS_DRAFT = 'draft'
 STATUS_TERMINATED = 'terminated'
 LINE_STATUS_OPEN = 'open'
 LINE_STATUS_CANCELLED = 'cancelled'
+
+#: D5 审批状态（与 status 正交；事实源 tasks(type=approval)）
+APPROVAL_NOT_REQUIRED = 'not_required'
+APPROVAL_PENDING = 'pending'
+APPROVAL_APPROVED = 'approved'
+APPROVAL_REJECTED = 'rejected'
+#: 允许合同生效的审批状态
+APPROVAL_ACTIVE_ALLOWED = (APPROVAL_NOT_REQUIRED, APPROVAL_APPROVED)
 
 #: 控制参数（v280 种子，domain=sales）：超量释放处置 / 激活免审金额阈值
 PARAM_OVER_RELEASE_MODE = 'sc_over_release_mode'
@@ -420,8 +429,24 @@ class SalesContractGuardService:
                             field_name=field, rule='C-R3')
 
         if status == STATUS_ACTIVE:
-            # OQ-2：未税金额低于 sc_approval_threshold 的合同免审（默认 0 = 全量必审）
-            if self._contract_amount(data, old_data) \
+            # D5：approval_status 由拦截器解析审批策略后写入；pending / rejected 拒绝生效
+            approval_status = str(
+                data.get('approval_status') or '').strip().lower()
+            if approval_status:
+                if approval_status not in APPROVAL_ACTIVE_ALLOWED:
+                    raise SalesContractGuardError(
+                        f'合同审批状态为 {approval_status}，'
+                        f'仅免审批 / 审批通过可生效',
+                        field_name='approval_status', rule='C-R5')
+                if approval_status == APPROVAL_APPROVED \
+                        and (_is_blank(data.get('approved_by'))
+                             or _is_blank(data.get('approved_at'))):
+                    raise SalesContractGuardError(
+                        '合同审批通过后必须记录审批人 / 审批时间',
+                        field_name='approved_by', rule='C-R5')
+            # 存量写路径无 approval_status（manage_api / Excel 导入）：
+            # 沿用金额阈值口径，未税金额低于 sc_approval_threshold 时免审（OQ-2）
+            elif self._contract_amount(data, old_data) \
                     + _QTY_EPSILON >= self._approval_threshold():
                 if _is_blank(data.get('approved_by')) \
                         or _is_blank(data.get('approved_at')):

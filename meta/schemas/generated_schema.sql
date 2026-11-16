@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-11-16 15:29:28.982332
+-- 生成时间: 2026-11-16 19:20:30.332747
 
 -- 地址: 结构化地址库（支持对象）：国家 / 省 / 市 / 区 / 街道 / 门牌 / 邮编分列 + 格式化全文；只被引用，不承载用途 / 角色
 CREATE TABLE IF NOT EXISTS addresses (
@@ -3163,6 +3163,7 @@ CREATE TABLE IF NOT EXISTS sales_contracts (
     status VARCHAR(200) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'active', 'closed', 'terminated')),
     approved_by INTEGER,
     approved_at DATETIME,
+    approval_status VARCHAR(20) NOT NULL DEFAULT 'not_required' CHECK (approval_status IN ('not_required', 'pending', 'approved', 'rejected')),
     terminated_reason VARCHAR(200),
     previous_contract_id INTEGER,
     remark VARCHAR(500),

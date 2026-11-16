@@ -18,7 +18,8 @@
 #   C-R2  effective_to >= effective_from
 #   C-R3  status != draft 后禁止删除；禁止改 contract_no / customer_account_id / currency_id
 #   C-R4  合同总额 = Σ 行金额（任一行变更后重算回写头）
-#   C-R5  active 前必须存在审批记录（Wave A 最小实现：approved_by / approved_at 非空）
+#   C-R5  active 前审批状态须为 not_required / approved（D5）；approved 时
+#         approved_by / approved_at 非空；pending / rejected 拒绝生效
 #   C-R6  closed 仅在「全部行余量为 0」或「手工强制关闭」时允许；
 #         terminated 允许任意时点，但 terminated_reason 必填
 
@@ -65,6 +66,7 @@ audit:
       - id
       - created_at
       - updated_at
+      - approval_status
   delete:
     enabled: true
     fields: business_only
@@ -106,6 +108,12 @@ states:
     label: 已终止
     category: terminal
     seq: 4
+
+# 审批注册（D5）：唯一真源 = BO YAML approval:（meta/core/approval_meta_loader.py）。
+# 金额口径未税优先（net_amount），gross_amount 兜底；无命中策略 = 免审批。
+approval:
+  table: sales_contracts
+  amount_fields: [net_amount, gross_amount]
 
 fields:
   - id: id
@@ -580,6 +588,42 @@ fields:
       meaning: 合同审批时间
     ui:
       widget: datetime
+      editable: false
+
+  - id: approval_status
+    name: 审批状态
+    type: string
+    db_column: approval_status
+    required: true
+    default: not_required
+    max_length: 20
+    description: 审批状态（只读缓存，事实源 tasks(type=approval)）
+    enum_values:
+      - value: not_required
+        label: 免审批
+        color: info
+        category: active
+        is_initial: true
+      - value: pending
+        label: 审批中
+        color: warning
+        category: active
+      - value: approved
+        label: 审批通过
+        color: success
+        category: active
+      - value: rejected
+        label: 审批驳回
+        color: danger
+        category: inactive
+    semantics:
+      meaning: 合同审批状态
+      filterable: true
+      filter_type: enum
+      filter_label: 审批状态
+      filter_scope: local
+    ui:
+      widget: select
       editable: false
 
   - id: terminated_reason

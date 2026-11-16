@@ -51,6 +51,13 @@ APPROVAL_TASK_SPECS = {
         'app_id': 'procurement',
         'id_key': 'transfer_order_id',
     },
+    'sales_contract': {
+        'table': 'sales_contracts',
+        'title_prefix': '销售合同审批',
+        'title_field': 'contract_no',
+        'app_id': 'sales',
+        'id_key': 'sales_contract_id',
+    },
 }
 
 #: 任务决策 → BO Action（成对配置，decision_effect 机器校验）
@@ -70,6 +77,10 @@ DECISION_ACTIONS = {
     'transfer_order': {
         'approve': 'transfer_order.approve',
         'reject': 'transfer_order.reject',
+    },
+    'sales_contract': {
+        'approve': 'sales_contract.approve',
+        'reject': 'sales_contract.reject',
     },
 }
 

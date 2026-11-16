@@ -478,7 +478,7 @@ if line.get('contract_line_id'):
 
 **Wave D 工作项（v1.10 新增，均为「已发现但未接线 / 双事实源」类问题）**
 
-> **v1.14 收尾状态**：D1 / D2 / D4b 已落地；D3 已决（维持旁路，OQ-11=B）；D4a 已完成（v1.13 复核：声明早已存在）；D5 已立项、待业务确认后启动。
+> **v1.15 收尾状态**：D1 / D2 / D4b / D5 已落地；D3 已决（维持旁路，OQ-11=B）；D4a 已完成（v1.13 复核：声明早已存在）。D5 前端徽标为唯一遗留（非阻塞）。
 
 | # | 事项 | 现状 | 交付判据 | 依赖 / 备注 |
 |---|---|---|---|---|
@@ -486,7 +486,7 @@ if line.get('contract_line_id'):
 | D2 | 金额内核纯函数化 | **已落地（v1.11）**：`_line_amounts` 下沉为模块级 `compute_line_amounts`，G-11 改调 `preview_line_values`（含税倒算 / 币种舍入 / 抬头分摊与落库同源） | 把 `_line_amounts` 函数体下沉为模块级纯函数，金额服务与 G-11 共用；新增「含税价 / JPY 舍入 / 清空价格」三用例 | 修复 G-11 对含税价订单的误拦；不改落库行为 |
 | D3 | `doc_flow_rule` 补金额字段对 | 规则模型只有 `source_qty_field` / `target_qty_field`，金额边由守卫旁路 `attach_edge(amount=...)` 写 | **已决（v1.12）：维持现状**，不扩元模型；见 OQ-11 决议与复查触发条件 | 元模型级改动，需单独立项；当前无第二金额口径需求 |
 | D4 | 规则中心 `state_machine` 读取入口 | 合同 YAML **已声明** `states` 目录（四态）+ 3 条 `state_transition`（开启/关闭/终止，均带 `ui_hints`）；`state_transition` 场景已 instrumented，规则中心 `bo_yaml` 来源已可见。真正缺口：`state_machine`（状态目录）与 `numbering`（取号序列）两个来源标 `not_instrumented` | **D4a 已完成**（v1.13 核实，无需改动）；**D4b 已落地**（v1.14：`states` 行 + numbering 只读适配器 + 视图页签） | 平台级已收口，`not_instrumented` 清零 |
-| D5 | 审批接 `approval` 声明 | 平台已有通用审批引擎（`DocumentApprovalResolver` + `approval_policy*` 表），合同未声明 `approval:`、无 `approval_status` | 按 PO 范式接线：YAML 声明 + 策略种子 + draft→active 解析 + 任务；评估见下 | 需一次 schema 变更 + 迁移，独立小项目，按需启动 |
+| D5 | 审批接 `approval` 声明 | **已落地（v1.15）**：YAML `approval:` + `approval_status` 字段 + `v285` 迁移（列 + `SC_APPROVAL_DEFAULT` 策略）+ C-R5 真实审批 + 拦截器 `draft→active` 接线 | 按 PO 范式接线：YAML 声明 + 策略种子 + draft→active 解析 + 任务；评估见下 | 含 schema 变更 + 迁移；前端徽标待补（非阻塞） |
 
 **D4 / D5 技术核实（v1.13 复核，证据等级 B）**
 
@@ -516,7 +516,7 @@ if line.get('contract_line_id'):
 - **风险 / 回滚**：视图校核对 `TRACE_SCENARIOS` 闭合要求严格，新增页签不得触碰 trace；回滚 = 还原 3 文件 + 1 YAML。无 DB 迁移。
 - **落地记录（v1.14）**：`rule_scenarios.py` 增 `SOURCE_CARRIERS['state_machine']` 与 `READ_ONLY_SOURCES`；`rule_keys.py` 增 `numbering_key`，`DERIVED_RULE_TYPES` 补 `state_machine` / `numbering`；`rule_catalog_service.py` 的 `_bo_yaml_descriptors` 追加 `states` 行（`rule_type='state_machine'`、`source_tags=['state_machine']`、rule_key 沿用 `bo_yaml` 前缀）、新增 `_numbering_descriptors` 并注册进 `_ADAPTERS`、`_collect` 为 `state_machine` 记录读取状态；`rule_center_view.yaml` 增「状态机 / 编号规则」两个页签并纳入 `all`；`test_rule_center_view_contract.py` 把 not_instrumented 负例换成未知来源负例（该断言在 `not_instrumented` 清零后不再可触发）。测试：新增 `test_rule_catalog_states_numbering.py` 3 例通过、注册表 13 例通过、视图契约 37/38（唯一失败 `test_editable_items_expose_links` 为 worktree 库缺 `doc_flow_rule` 等表的环境问题，主工作树同一测试 38/38 通过）。
 
-**立项 ②：D5 — 合同审批接线（业务行为变更，按需启动）**
+**立项 ②：D5 — 合同审批接线（v1.15 已落地）**
 
 - **目标**：合同 `draft→active` 走平台审批策略——命中即 `approval_status=pending` + 待办任务，审批通过后才可生效；未命中一键生效。
 - **非目标**：不做多级会签 UI；不改 `approval_policy*` 表结构；不改 PO 审批链。
@@ -529,6 +529,14 @@ if line.get('contract_line_id'):
   6. 测试：免审批（无策略）/ 命中阈值（pending 拦 active）/ 通过后 active 成功 / 驳回拒绝，共 4 例；回归合同守卫 35 例 + 订单守卫 113 例。
 - **验收**：4 例新增 + 两套回归全绿；审批中心可见合同任务；`approval_enabled=false`（组织级旁路）时行为与现状一致。
 - **风险 / 回滚**：C-R5 由「形式审批」变「真实审批」属行为变更——历史 `active` 数据因迁移默认 `not_required` 不受影响；`approved_by/at` 需在审批回调同步；回滚 = 撤拦截器分支 + 保留字段（向后兼容）。
+- **落地记录（v1.15）**：
+  1. `sales_contract.yaml`：增 `approval: {table: sales_contracts, amount_fields: [net_amount, gross_amount]}` 与 `approval_status` 字段（四枚举，默认 `not_required`，`ui.editable=false`，入审计 `update.exclude`）；`generated_schema.sql` 已 `sync_schema --generate` 重生成（`--check --against snapshot` 零漂移）。
+  2. `v285__sales_contract_approval.py`：加列 `TEXT DEFAULT 'not_required'`；种策略 `SC_APPROVAL_DEFAULT`（`scope_bo='sales_contract'`、`trigger_action='submit'`、priority=100）+ 条件 `net_amount >= sc_approval_threshold 默认值` + 步骤 1（`role:sales_manager`，`any`）。幂等；回滚删策略与条件 / 步骤、保留列。临时库冒烟：`v178 → v285` 建种、二次执行全 `[SKIP]`、`verify OK`。
+  3. `sales_contract_guard_service`：C-R5 改为——`active` 时 `approval_status` 有值则必须 ∈ `{not_required, approved}`；`approved` 另需 `approved_by/at` 非空（`not_required` 即免审批直通）；无 `approval_status` 的存量写路径（manage_api / Excel 导入）沿用 `sc_approval_threshold` 金额口径，旧 35 例行为不变。
+  4. `sales_contract_guard_interceptor`：`crud_update` 且 `draft→active` 时先解析策略；**实现修正确认**——合同无 `submitted` 中间态，命中时把本次写入的 `status` 回落为 `draft`、仅置 `approval_status=pending`，否则 before 抛错会让 after 无法建待办。`after_action` 复用 PO 范式建 `tasks(type=approval)`（失败仅告警）。`approval_status=approved` 的决策回调不再重复解析（否则永远 pending）。
+  5. `approval_task_service`：`APPROVAL_TASK_SPECS['sales_contract']`（表 `sales_contracts`、标题字段 `contract_no`、app `sales`）与 `DECISION_ACTIONS['sales_contract']`（`sales_contract.approve/.reject`）。**审批决策动作处理器不在本波范围**，待后续接 `document_approval_decision` 同款注册。
+  6. 测试：合同守卫新增 4 例（免审批直通 / 命中 pending + 建待办 + pending 拦 active / approved 生效且缺审批人拒绝、回调不重解析 / rejected 拒绝），`test_sales_contract_guard.py` 39 通过；回归 `test_sales_order_guard.py` 113、`test_purchase_order_guard.py` 39、`test_document_approval.py` 25、`test_migrations_contracts.py` 17、`test_rule_catalog_states_numbering.py` 3 全绿。
+  7. 遗留：前端合同详情 `approval_status` 徽标未做（非阻塞）；策略条件阈值是种子时快照，调整 `sc_approval_threshold` 需同步维护策略条件（仅影响存量写路径的兜底口径，不影响已种策略的命中判断）。
 
 **Wave A 的迁移与配置清单**
 
@@ -993,3 +1001,4 @@ attach_edge(ds, platform_ds, 'contract_line_release', contract_line_id,
 | v1.12 | 2026-11-16 | **Wave D 收尾与 D4/D5 核实**：① **OQ-11 决议 B**（维持旁路，附三条复查触发条件），D3 标记「已决：维持现状」；② **D4 拆 D4a / D4b**：D4a 合同补 `state_transition` 声明，D4b numbering 可见属平台工程（`rule_scenarios` / `rule_catalog_service` / `rule_center_view`）；③ **D5 接线清单**（机制已存在：`DocumentApprovalResolver` + `approval_policy*` + PO 范式；缺口为 `approval:` 声明、`approval_status` 字段与 C-R5 改造）；④ 复核结论：`state_machine` 硬校验需显式 `requires_state_machine`，与 C-R6「余量为 0」判定重叠，暂不打开 |
 | v1.13 | 2026-11-16 | **D4a 结论更正 + D4b / D5 立项**：① 复核发现 `sales_contract.yaml` 第 647-684 行早已声明三条 `state_transition`（带 `ui_hints`），`state_transition` 场景已 instrumented、规则中心 `bo_yaml` 已可见——v1.12「缺 `state_transition`」为误判，D4a 标「已完成」；② D4 缺口收敛为 `states` 目录 + `numbering` 两个 `not_instrumented` 来源；③ **立项 ① D4b**：状态目录 + 取号可见（无 DB 迁移、不接 trace）；④ **立项 ② D5**：YAML `approval:` 声明 + `approval_status` 字段 + v285 迁移（列 + 策略种子）+ C-R5 改真实审批 + 拦截器 draft→active 接线 + 4 例测试；⑤ 顺序建议：D4b 先（无业务行为变更），D5 待业务确认 |
 | v1.14 | 2026-11-16 | **D4b 落地**：① `rule_scenarios.py` 增 `SOURCE_CARRIERS['state_machine']='bo_yaml'` 与 `READ_ONLY_SOURCES=('numbering',)`，`not_instrumented` 清零；② `rule_keys.py` 增 `numbering_key`、`DERIVED_RULE_TYPES` 补两项；③ `rule_catalog_service.py` 的 `_bo_yaml_descriptors` 输出 `states` 行（`source_tags=['state_machine']`），新增 `_numbering_descriptors`（`number_sequences` + `type_definitions`）并注册；④ `meta/schemas/rule_center_view.yaml` 增「状态机 / 编号规则」页签并纳入 `all`；⑤ 测试：新增 `test_rule_catalog_states_numbering.py`（3 例）、注册表 13 例、视图契约 37/38（唯一失败为 worktree 库缺表的环境问题，主工作树 38/38） |
+| v1.15 | 2026-11-16 | **D5 落地（合同真实审批）**：① `sales_contract.yaml` 增 `approval:` 声明与 `approval_status` 字段（四枚举，默认 `not_required`），`generated_schema.sql` 重生成；② 新增 `v285__sales_contract_approval.py`（加列 + `SC_APPROVAL_DEFAULT` 策略：`net_amount >= sc_approval_threshold` 默认值，步骤 `role:sales_manager`；幂等 / 回滚删策略保列）；③ C-R5 改「active 须 `approval_status ∈ {not_required, approved}`，approved 另需审批人 / 时间」，无字段的存量写路径保留阈值兜底；④ 拦截器 `draft→active` 解析策略：命中回落 `status=draft` + `pending` 并在 after 建待办，未命中 `not_required` 直通，approved 回调不重解析；⑤ `approval_task_service` 注册 `sales_contract` 任务规格与决策动作映射（处理器留待后续）；⑥ 新增 4 例测试，合同 39 / 订单 113 / PO 39 / 审批 25 / 迁移契约 17 全绿。遗留：前端审批徽标、决策动作处理器 |

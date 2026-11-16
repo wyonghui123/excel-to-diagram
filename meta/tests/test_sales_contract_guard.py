@@ -21,6 +21,7 @@ Wave B 追加:
 
 import os
 import sqlite3
+from types import SimpleNamespace
 
 # 与项目测试同口径：只用内存库，不触碰真实库
 os.environ.setdefault('ALLOW_RAW_SQL', '1')
@@ -38,6 +39,7 @@ from meta.core.interceptors.sales_order_guard_interceptor import (
     SalesOrderGuardInterceptor,
 )
 from meta.core.models import registry
+from meta.migrations import v178__approval_rule_model as v178
 from meta.migrations import v215__doc_flow_stage2_rules as v215
 from meta.migrations import v254__vendor_invoice_doc_flow as v254
 from meta.services.sales_contract_guard_service import (
@@ -1042,4 +1044,129 @@ def test_d2_g11_uses_shared_amount_kernel():
              'unit_price': 12.5, 'uom_id': 3, 'status': 'open'},
             is_create=True)
     assert ei.value.rule == 'G-11'
+
+
+# ---------------- Wave D5：合同审批接线 ----------------
+
+_TASKS_DDL = (
+    'CREATE TABLE tasks (id TEXT PRIMARY KEY, code TEXT, title TEXT, type TEXT, '
+    'status TEXT, priority TEXT, app_id TEXT, executor_type TEXT, '
+    'assign_policy TEXT, executor_candidates TEXT, executor_config TEXT, '
+    'inputs TEXT, doc_ref TEXT, created_by TEXT, created_at TEXT, attempt INTEGER)',
+)
+
+
+def _approval_tables(conn, threshold=0.0, seed=True):
+    """v178 审批三表 + tasks；seed=False 时只有表没有策略（= 免审批）。"""
+    for _name, ddl in v178.TABLES:
+        conn.execute(ddl)
+    conn.execute(_TASKS_DDL[0])
+    if not seed:
+        return
+    conn.execute(
+        'INSERT INTO approval_policies '
+        '(id, code, name, scope_bo, trigger_action, priority, status) '
+        "VALUES (1, 'SC_APPROVAL_DEFAULT', '销售合同审批', 'sales_contract', "
+        "'submit', 100, 'active')")
+    conn.execute(
+        'INSERT INTO approval_policy_conditions '
+        '(id, policy_id, group_no, logic, field_id, operator, value_number) '
+        "VALUES (1, 1, 1, 'and', 'net_amount', '>=', ?)", [threshold])
+    conn.execute(
+        'INSERT INTO approval_policy_steps '
+        '(id, policy_id, step_no, approver_type, approver_ref, approve_mode) '
+        "VALUES (1, 1, 1, 'role', 'sales_manager', 'any')")
+
+
+class _ContractMeta:
+    id = 'sales_contract'
+
+
+class _ContractCtx:
+    meta_object = _ContractMeta()
+    action = 'crud_update'
+    object_id = 1
+    user_id = 'tester'
+    result = None
+
+    def __init__(self, ds, params, old_data):
+        self.data_source = ds
+        self.params = params
+        self.old_data = old_data
+        self.extra = {}
+
+
+def test_d5_no_policy_activation_is_exempt():
+    """免审批：无命中策略 → approval_status=not_required，状态照常推进。"""
+    conn, ds = _build()
+    _approval_tables(conn, seed=False)
+    ctx = _ContractCtx(ds, {'id': 1, 'status': 'active'},
+                       {'id': 1, 'status': 'draft'})
+    SalesContractGuardInterceptor().before_action(ctx)
+    assert ctx.params['approval_status'] == 'not_required'
+    assert ctx.params['status'] == 'active'
+    assert not ctx.extra
+
+    ctx.result = SimpleNamespace(success=True, data=None)
+    SalesContractGuardInterceptor().after_action(ctx)
+    assert ds.query('SELECT id FROM tasks') == []
+
+
+def test_d5_policy_hit_marks_pending_and_creates_task():
+    """命中阈值：approval_status=pending、保持 draft，after 建审批待办。"""
+    conn, ds = _build()
+    _approval_tables(conn, threshold=0)
+    conn.execute('UPDATE sales_contracts SET net_amount = 1000 WHERE id = 1')
+    ctx = _ContractCtx(ds, {'id': 1, 'status': 'active'},
+                       {'id': 1, 'status': 'draft'})
+    SalesContractGuardInterceptor().before_action(ctx)
+    assert ctx.params['approval_status'] == 'pending'
+    assert ctx.params['status'] == 'draft'
+
+    # pending 合同不得直接生效（C-R5）
+    with pytest.raises(SalesContractGuardError) as ei:
+        _guard(ds).validate_contract_write(
+            {'status': 'active', 'approval_status': 'pending'},
+            old_data={'id': 1})
+    assert ei.value.rule == 'C-R5'
+
+    ctx.result = SimpleNamespace(success=True, data=None)
+    SalesContractGuardInterceptor().after_action(ctx)
+    rows = ds.query('SELECT type, status, doc_ref FROM tasks')
+    assert len(rows) == 1
+    assert rows[0]['type'] == 'approval'
+    assert rows[0]['doc_ref'] == '1'
+
+
+def test_d5_approved_allows_activation():
+    """审批通过：approved + 审批人/时间 才可生效；回调不再重复解析策略。"""
+    _conn, ds = _build(contract_status='draft')
+    guard = _guard(ds)
+    guard.validate_contract_write(
+        {'status': 'active', 'approval_status': 'approved',
+         'approved_by': 77, 'approved_at': '2026-01-01'}, old_data={'id': 1})
+
+    with pytest.raises(SalesContractGuardError) as ei:
+        guard.validate_contract_write(
+            {'status': 'active', 'approval_status': 'approved'},
+            old_data={'id': 1})
+    assert ei.value.rule == 'C-R5'
+
+    ctx = _ContractCtx(ds, {'id': 1, 'status': 'active',
+                            'approval_status': 'approved',
+                            'approved_by': 77, 'approved_at': '2026-01-01'},
+                       {'id': 1, 'status': 'draft'})
+    SalesContractGuardInterceptor().before_action(ctx)
+    assert ctx.params['status'] == 'active'
+    assert not ctx.extra
+
+
+def test_d5_rejected_blocks_activation():
+    """驳回：approval_status=rejected 拒绝直达 active。"""
+    _conn, ds = _build(contract_status='draft')
+    with pytest.raises(SalesContractGuardError) as ei:
+        _guard(ds).validate_contract_write(
+            {'status': 'active', 'approval_status': 'rejected'},
+            old_data={'id': 1})
+    assert ei.value.rule == 'C-R5'
 
