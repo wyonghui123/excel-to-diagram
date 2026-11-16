@@ -22,6 +22,7 @@ from typing import Any, Dict, Optional, Tuple
 
 from flask import Blueprint, jsonify, request
 
+from meta.core.actor_directory import canonical_actor_id
 from meta.core.datasource import get_data_source
 from meta.core.db_path import get_meta_db_path
 from meta.core.decision_effect import (
@@ -44,11 +45,10 @@ _FORBIDDEN_BODY_KEYS = ('submitter_id', 'four_eyes', 'reviewer_permission')
 
 
 def _actor(user) -> str:
-    if not user:
-        return ''
-    # 统一字符串：user_id 为 int 时与参与流水的 participant（字符串）精确比较会失败，
-    # 导致误入 admin 短路分支、多阶段永不推进（live 冒烟发现）。
-    return str(user.get('user_id') or user.get('username') or '')
+    # 唯一口径：meta.core.actor_directory.canonical_actor_id（M1-01 / D-PC-02）。
+    # 保持字符串形态：int user_id 与参与流水 participant（字符串）精确比较会失配，
+    # 曾导致误入 admin 短路分支、多阶段永不推进。
+    return canonical_actor_id(user)
 
 
 def _task_object_type(data_source, task_id: str) -> str:

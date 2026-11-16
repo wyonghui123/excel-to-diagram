@@ -15,6 +15,7 @@ from typing import Any, Dict, Optional, Tuple
 
 from flask import Blueprint, jsonify, request
 
+from meta.core.actor_directory import canonical_actor_id
 from meta.core.datasource import get_data_source
 from meta.core.db_path import get_meta_db_path
 from meta.core.task_inbox import task_detail
@@ -38,10 +39,9 @@ def _platform_ds():
 
 
 def _actor(user) -> str:
-    if not user:
-        return ''
-    # 统一字符串：与 task_participations.participant 的比较口径一致（见 task_decision_api）
-    return str(user.get('user_id') or user.get('username') or '')
+    # 唯一口径：actor_directory.canonical_actor_id（M1-01）；
+    # 与 task_participations.participant 的字符串口径一致。
+    return canonical_actor_id(user)
 
 
 def task_participate_service(task_id: str, *, user,

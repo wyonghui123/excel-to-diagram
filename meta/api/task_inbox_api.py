@@ -34,6 +34,7 @@ import logging
 from flask import Blueprint, request
 
 from meta.api._response_contract import error_response, json_response, ok
+from meta.core.actor_directory import canonical_actor_id
 from meta.core.query_spec import parse_query_spec
 
 from meta.core.datasource import get_data_source
@@ -75,10 +76,8 @@ def _platform_ds():
 
 
 def _actor(user) -> str:
-    """当前用户 id（惯例：user_id 优先，缺省退 username；统一转字符串）。"""
-    if not user:
-        return None
-    return str(user.get('user_id') or user.get('username') or '') or None
+    """当前用户 actor id（唯一口径 actor_directory.canonical_actor_id；缺省 None）。"""
+    return canonical_actor_id(user) or None
 
 
 @task_inbox_bp.route('/api/v1/task-inbox', methods=['GET'])

@@ -35,6 +35,11 @@ description: 采购订单头（行见 purchase_order_line）
 display_name_field: order_no
 aspects: [audit_aspect, document_type_aspect]
 
+# [M1-04 2026-11-16] 附件目标声明式白名单（D-PC-10）：采购订单允许挂接附件
+attachment:
+  enabled: true
+  max_size_mb: 20
+
 semantics:
   meaning: 采购订单
   category: business_document

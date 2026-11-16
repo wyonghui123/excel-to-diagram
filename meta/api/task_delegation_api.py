@@ -18,6 +18,7 @@ from typing import Any, Dict, Optional, Tuple
 
 from flask import Blueprint, jsonify, request
 
+from meta.core.actor_directory import canonical_actor_id
 from meta.core.datasource import get_data_source
 from meta.core.db_path import get_meta_db_path
 from meta.core.task_delegation import (
@@ -41,10 +42,9 @@ def _platform_ds():
 
 
 def _actor(user) -> str:
-    if not user:
-        return ''
-    # 统一字符串，避免 int user_id 与字符串 participant/created_by 比较失配
-    return str(user.get('user_id') or user.get('username') or '')
+    # 唯一口径：actor_directory.canonical_actor_id（M1-01）；
+    # 字符串形态避免 int user_id 与 participant/created_by 比较失配。
+    return canonical_actor_id(user)
 
 
 def _authorize_row(row: Dict[str, Any], user) -> bool:

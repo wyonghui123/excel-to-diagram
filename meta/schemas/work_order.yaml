@@ -47,6 +47,11 @@ description: 服务工单头（SLA 里程碑见 sla_milestone，服务事件见 
 display_name_field: work_order_no
 aspects: [audit_aspect, document_type_aspect]
 
+# [M1-04 2026-11-16] 附件目标声明式白名单（D-PC-10）：服务工单允许挂接附件
+attachment:
+  enabled: true
+  max_size_mb: 20
+
 semantics:
   meaning: 服务工单
   category: business_document

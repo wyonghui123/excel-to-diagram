@@ -73,12 +73,12 @@ def build_effect_key(task_id: str, attempt: int = 1, stage_no: int = 1) -> str:
     （`{task_id}:{attempt}:s{stage_no}`）；否则第 2 阶段的决策会命中第 1 阶段的幂等记录，
     被当作 replay 静默忽略 → 任务永远停在 `waiting_approval`（live 冒烟发现）。
     首阶段保持旧格式，既有契约与调用方无需变更。
+
+    [M2-03 2026-11-16] 算法统一委托 `meta/core/idempotency.build_key`（scope=None
+    不加前缀），输出格式保持不变。
     """
-    key = f"{task_id}{EFFECT_KEY_SEP}{int(attempt or 1)}"
-    stage = int(stage_no or 1)
-    if stage > 1:
-        key += f"{EFFECT_KEY_SEP}s{stage}"
-    return key
+    from meta.core.idempotency import build_key
+    return build_key(None, task_id, attempt, stage_no)
 
 
 def normalize_decision(decision: str) -> str:

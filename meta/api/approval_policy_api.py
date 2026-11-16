@@ -24,6 +24,7 @@ from flask import Blueprint, request
 
 from meta.api._response_contract import error_response, ok, ok_list
 from meta.api.decorators import require_permission
+from meta.core.actor_directory import canonical_actor_id
 from meta.core.datasource import get_data_source
 from meta.core.db_path import get_meta_db_path
 from meta.services import approval_policy_admin_service as service
@@ -39,9 +40,8 @@ def _platform_ds():
 
 
 def _actor(user) -> str:
-    if not user:
-        return ''
-    return user.get('user_id') or user.get('username') or ''
+    # 唯一口径：actor_directory.canonical_actor_id（M1-01 / D-PC-02）
+    return canonical_actor_id(user)
 
 
 def _error(exc: Exception):

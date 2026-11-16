@@ -16,6 +16,7 @@ from typing import Any, Dict, List, Optional
 
 from meta.core.error_codes import ErrorCode
 from meta.core.enum_resolver import validate_enum_value
+from meta.core.link_roles import LinkRoleError, validate_link_role
 from meta.services.attachment_storage import (
     AttachmentStorageError,
     AttachmentTooLarge,
@@ -29,9 +30,8 @@ LINK_TABLE = 'attachment_links'
 
 ATTACHMENT_STATUSES = ('active', 'superseded', 'deleted')
 LINK_STATUSES = ('active', 'hidden', 'deleted')
-LINK_ROLES = ('primary', 'supporting', 'signed', 'invoice_image',
-              'contract', 'other')
-# [v0.7 P0.2-2] 分类码值不在此硬编码：真源为 enum_types/enum_values（models_enums.AttachmentCategory）
+# [M1-03] link_role 唯一词表：meta/core/link_roles.py（业务存量 6 值 + 平台通用 5 值）
+# 分类码值不在此硬编码：真源为 enum_types/enum_values（models_enums.AttachmentCategory）
 CATEGORY_ENUM_TYPE_ID = 'attachment_category'
 
 # 不允许挂附件的对象（附件自身 / 备注 / 系统表）
@@ -175,14 +175,28 @@ def _link_dict(row: Dict[str, Any]) -> Dict[str, Any]:
 
 # ------------------------------------------------------------------ 白名单
 
+def _attachment_target_strict() -> bool:
+    """[M1-04] 是否切到声明式白名单（strict）。默认 0 = 兼容存量全量派生。"""
+    return os.environ.get('ATTACHMENT_TARGET_STRICT', '0') == '1'
+
+
 def resolve_allowed_targets() -> Dict[str, str]:
-    """BO id → 物理表名；派生自 schema 注册表（D-AT-04）。"""
+    """BO id → 物理表名。
+
+    - strict（`ATTACHMENT_TARGET_STRICT=1`）：只认 BO YAML `attachment.enabled: true`
+      的声明式白名单（D-PC-10）；未声明 = 不开放新挂接。
+    - 过渡期（默认 0）：声明式白名单 ∪ 旧的全量派生，保证存量目标不因未补声明
+      而突然不可用（灰度，见 spec §6.5.5）。
+    """
     from meta.core.models import registry as meta_registry
+    strict = _attachment_target_strict()
     allowed = {}
     for bo_id, obj in (meta_registry.get_all() or {}).items():
         name = getattr(obj, 'id', None) or bo_id
         table = getattr(obj, 'table_name', None)
         if not table or name in BLOCKED_TARGET_TYPES:
+            continue
+        if strict and not getattr(obj, 'attachment_enabled', False):
             continue
         allowed[name] = table
     return allowed
@@ -280,10 +294,10 @@ def _assert_magic(head: bytes, ext: str) -> None:
 
 
 def _assert_role(link_role: str) -> str:
-    if link_role not in LINK_ROLES:
-        raise AttachmentError(ErrorCode.DATA_INVALID,
-                              '非法的 link_role: %s' % link_role, 400)
-    return link_role
+    try:
+        return validate_link_role(link_role)
+    except LinkRoleError as exc:
+        raise AttachmentError(ErrorCode.DATA_INVALID, str(exc), 400) from exc
 
 
 def _assert_category(category: str) -> str:

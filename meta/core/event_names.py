@@ -1,0 +1,56 @@
+"""[平台通用件 M1-02] 事件名词表：事件名唯一词表 + 格式校验。
+
+依据: docs/specs/spec-platform-common-capabilities-2026-11-16.md §6.5.3（D-PC-03）
+约定:
+- 事件名只允许 `snake_case`（应用自定义事件）与 `域.snake_case`（平台保留事件，
+  如 `bo.status_changed`）；长度 ≤ 64。
+- 应用自定义事件名的存在性由启动期 `EventContractRegistry.validate()` 保证
+  （发布方必须在 app.yaml `events.publish` 声明）；本模块只拦截**拼写/格式类**
+  错误，避免静默丢事件。
+- 平台保留事件必须登记在 `ALL_EVENTS`，新增保留事件先改本文件。
+"""
+
+from __future__ import annotations
+
+import re
+from typing import Optional
+
+#: 事件名格式：`snake_case` 或 `domain.snake_case`
+EVENT_NAME_PATTERN = re.compile(r'^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)?$')
+
+MAX_EVENT_NAME_LENGTH = 64
+
+# ── 平台保留事件 ──────────────────────────────────────────────────────────────
+
+#: 单据状态变更（D3；由 BoStatusInterceptor 专属处理，携带 from→to）
+BO_STATUS_CHANGED = 'bo.status_changed'
+
+#: 仓内已知的应用自定义事件（示例/存量；新应用事件无需登记，声明在 app.yaml 即可）
+OUTBOUND_COMPLETED = 'outbound_completed'
+
+#: 全部已知事件名（平台保留 + 仓内现存），用于 lint / 文档 / 可观测
+ALL_EVENTS = frozenset({BO_STATUS_CHANGED, OUTBOUND_COMPLETED})
+
+
+class EventNameError(ValueError):
+    """事件名非法（空 / 超长 / 不符合命名格式）。"""
+
+
+def validate_event_name(name: Optional[str]) -> str:
+    """校验事件名格式并返回原值；非法时抛 EventNameError。"""
+    if not name or not isinstance(name, str):
+        raise EventNameError('event_name 不能为空')
+    if len(name) > MAX_EVENT_NAME_LENGTH:
+        raise EventNameError(
+            'event_name 超长（%d > %d）: %s'
+            % (len(name), MAX_EVENT_NAME_LENGTH, name))
+    if not EVENT_NAME_PATTERN.match(name):
+        raise EventNameError(
+            "event_name 不符合命名规范（期望 snake_case 或 domain.snake_case）: %r"
+            % (name,))
+    return name
+
+
+def is_known_event(name: str) -> bool:
+    """是否为平台保留 / 仓内已登记事件。"""
+    return name in ALL_EVENTS

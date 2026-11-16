@@ -39,6 +39,11 @@ description: 调拨单头（行见 transfer_order_line）
 display_name_field: transfer_order_no
 aspects: [audit_aspect, document_type_aspect]
 
+# [M1-04 2026-11-16] 附件目标声明式白名单（D-PC-10）：调拨单允许挂接附件
+attachment:
+  enabled: true
+  max_size_mb: 20
+
 semantics:
   meaning: 调拨单
   category: business_document

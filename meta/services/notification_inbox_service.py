@@ -98,6 +98,11 @@ class NotificationInboxService:
             datetime.now() + timedelta(days=RETENTION_DAYS)
         ).isoformat()
 
+        # [M2-02] 有模板时按模板渲染；无模板沿用既有启发式（payload 优先）
+        rendered = self._render_event_template(event, event_type)
+        title = (rendered or {}).get('subject') or self._build_title(event, event_type)
+        body = (rendered or {}).get('body') or self._build_body(event)
+
         row = {
             'user_id': user_id,
             'delivery_id': delivery_id,
@@ -105,8 +110,8 @@ class NotificationInboxService:
             'object_type': event.get('object_type') or '',
             'object_id': _to_object_id(event.get('object_id')),
             'event_type': event_type,
-            'title': self._build_title(event, event_type)[:250],
-            'body': self._build_body(event)[:2000],
+            'title': title[:250],
+            'body': body[:2000],
             'link': (event.get('link') or None),
             'task_id': event.get('task_id') or None,
             'read_at': None,
@@ -158,6 +163,34 @@ class NotificationInboxService:
             if field.id == field_name or getattr(field, 'db_column', None) == field_name:
                 return field.name or field_name
         return field_name
+
+    def _render_event_template(
+        self, event: Dict[str, Any], event_type: str
+    ) -> Optional[Dict[str, Any]]:
+        """[M2-02] 事件显式声明 `notification_event` 且模板存在时渲染。
+
+        模板缺失 / 查询异常一律返回 None（回落到既有启发式，fail-open）。
+        """
+        try:
+            from meta.services.notification_template_service import (
+                get_template, notification_event_name, render_template,
+            )
+            name = notification_event_name(event)
+            if not name:
+                return None
+            template = get_template(self.ds, name)
+            if not template:
+                return None
+            payload = event.get('payload')
+            variables = dict(payload) if isinstance(payload, dict) else {}
+            variables.setdefault('title', self._build_title(event, event_type))
+            variables.setdefault('doc_no', event.get('object_id'))
+            variables.setdefault('object_id', event.get('object_id'))
+            variables.setdefault('object_type', event.get('object_type'))
+            return render_template(template, variables)
+        except Exception as exc:  # noqa: BLE001 - 模板渲染不得阻断收件箱写入
+            logger.warning("[inbox] 模板渲染失败: %s", exc)
+            return None
 
     @classmethod
     def _build_title(cls, event: Dict[str, Any], event_type: str) -> str:

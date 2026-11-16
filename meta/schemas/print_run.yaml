@@ -9,6 +9,12 @@ description: 一次打印 = 一条记录 + 一个归档附件；重打 = 新记�
 module: print
 generic_api_mode: read_only
 
+# [M1-04 2026-11-16] 附件目标声明式白名单（D-PC-06 / D-PC-10）：
+# 打印归档 PDF 挂 attachments（target_type=print_run），必须在 strict 下保持开放
+attachment:
+  enabled: true
+  max_size_mb: 50
+
 semantics:
   meaning: 打印运行记录（追加写）
   category: auxiliary

@@ -999,6 +999,10 @@ class AuditConfig:
     """审计日志配置"""
     enabled: bool = True
 
+    #: [M2-04 2026-11-16] 审计独立保留期（月，D-PC-16；默认 18，对齐 Salesforce
+    #: Field Audit Trail / SAP CDHDR-CDPOS 独立保留策略，不随业务数据 GC）
+    retention_months: int = 18
+
     create: AuditActionConfig = field(default_factory=lambda: AuditActionConfig(enabled=True, fields="all"))
     update: AuditActionConfig = field(default_factory=lambda: AuditActionConfig(enabled=True, fields="changed_only", exclude=["id", "created_at", "updated_at"]))
     delete: AuditActionConfig = field(default_factory=lambda: AuditActionConfig(enabled=True, fields="business_only", exclude=["id", "created_at", "updated_at"]))
@@ -1167,6 +1171,20 @@ class MetaObject:
     
     # 审计日志配置
     audit: AuditConfig = field(default_factory=AuditConfig)
+
+    @property
+    def audit_retention_months(self) -> int:
+        """[M2-04 2026-11-16] 审计独立保留期（月），默认 18（D-PC-16）。
+
+        单一事实源是 `audit.retention_months`（BO YAML 可覆盖）；本属性只做
+        空值/非法值兜底，避免各域自行读取时出现 0 或 None。
+        """
+        value = getattr(self.audit, "retention_months", 18)
+        try:
+            months = int(value)
+        except (TypeError, ValueError):
+            return 18
+        return months if months > 0 else 18
     
     # 分析模型配置
     analytical_model: Dict[str, Any] = field(default_factory=dict)
@@ -1225,6 +1243,13 @@ class MetaObject:
     # [S8 Wave D FR-8 2026-11-10] 行来源策略：document_role → 允许的行来源种类；
     # 空 = 不校验（向后兼容）；内核按角色 fail-closed 读取
     line_source_policy: Dict[str, List[str]] = field(default_factory=dict)
+
+    # [M1-04 2026-11-16] 附件目标声明式白名单（D-PC-10）：
+    # 由 BO YAML `attachment.enabled: true` 开启；未声明 = 不开放新挂接，
+    # 过渡期由 ATTACHMENT_TARGET_STRICT=0 兼容存量目标（见 attachment_service）。
+    attachment_enabled: bool = False
+    attachment_max_size_mb: Optional[int] = None
+    attachment_allowed_mime: List[str] = field(default_factory=list)
 
     # ── 新增：级联选择配置 ──
     cascade_select: Optional[List[Dict[str, Any]]] = None

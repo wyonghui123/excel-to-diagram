@@ -539,19 +539,36 @@ class ChangeEventDispatcher:
             return MAX_DELIVERY_ATTEMPTS
         return max(1, min(value, RETRY_MAX_CAP))
 
+    def _delivery_column_ok(self, column: str) -> bool:
+        """投递表是否具备某扩展列（旧库回落，避免投递整体失败）。"""
+        cache = getattr(self, '_delivery_col_cache', None)
+        if cache is None:
+            cache = {}
+            try:
+                cursor = self.ds.execute('PRAGMA table_info(%s)' % DELIVERIES_TABLE)
+                cache = {row[1]: True for row in cursor.fetchall()}
+            except Exception:
+                cache = {}
+            self._delivery_col_cache = cache
+        return bool(cache.get(column))
+
     def _delivery_columns_ok(self) -> bool:
         """投递表是否已具备 v279 扩展列（未迁移环境回落旧列，避免投递整体失败）。"""
-        cached = getattr(self, '_delivery_ext_cols', None)
-        if cached is not None:
-            return cached
-        ok = False
+        return self._delivery_column_ok('connection_id')
+
+    def _template_for(self, event: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        """[M2-02] 事件显式声明通知事件名时返回模板；否则 None（沿用旧逻辑）。"""
         try:
-            cursor = self.ds.execute('PRAGMA table_info(%s)' % DELIVERIES_TABLE)
-            ok = 'connection_id' in {row[1] for row in cursor.fetchall()}
-        except Exception:
-            ok = False
-        self._delivery_ext_cols = ok
-        return ok
+            from meta.services.notification_template_service import (
+                get_template, notification_event_name,
+            )
+            name = notification_event_name(event)
+            if not name:
+                return None
+            return get_template(self.ds, name)
+        except Exception as exc:  # noqa: BLE001 - 模板查询不得阻断投递
+            logger.warning("[change_event] 模板查询失败: %s", exc)
+            return None
 
     def _create_delivery(
         self, sub: Dict[str, Any], event: Dict[str, Any], channel: str
@@ -588,6 +605,10 @@ class ChangeEventDispatcher:
                 'target_type': 'human' if channel in HUMAN_CHANNELS else 'system',
                 'direction': direction,
             })
+        # [M2-02] 模板回链（可空；旧库无 template_id 列时跳过）
+        template = self._template_for(event)
+        if template is not None and self._delivery_column_ok('template_id'):
+            payload['template_id'] = template['id']
         try:
             return self.ds.insert(DELIVERIES_TABLE, payload)
         except Exception as e:
@@ -695,6 +716,14 @@ class ChangeEventDispatcher:
         delivery_id: Optional[int] = None,
     ) -> str:
         channel = self._channel(sub)
+        # [M2-02] 模板声明支持的渠道不含当前渠道 → 记 skipped（不进入无意义重试）
+        template = self._template_for(event)
+        if template is not None:
+            from meta.services.notification_template_service import channel_supported
+            if not channel_supported(template, channel):
+                self._last_error = (
+                    "模板 %s 不支持渠道 %s" % (template.get('event_name'), channel))
+                return 'skipped'
         try:
             if channel == 'webhook':
                 outcome = self._deliver_webhook(sub, event)

@@ -719,6 +719,47 @@ def job_dispatcher_status():
     return jsonify({'success': True, 'data': data})
 
 
+# ── Outbox 积压与死信重放（M2-01 / D-PC-12）────────────────────────────
+#
+# 说明：spec 原文期望权限 `job:retry`，但仓内权限表无该码；沿用本模块统一的
+# `job_admin`（管理员 '*' 通配放行），避免引入第二套权限真源。
+
+@job_admin_bp.route('/api/v2/jobs/outbox/stats', methods=['GET'])
+@require_permission('job_admin')
+def job_outbox_stats():
+    """outbox 积压三项指标 + 24h 投递量（多应用库聚合）。"""
+    from meta.core.event_outbox import outbox_stats_all
+
+    try:
+        data = outbox_stats_all()
+    except Exception as exc:  # noqa: BLE001 - 指标端点不可用时显式报错
+        logger.warning('[job-admin] outbox stats failed: %s', exc)
+        return jsonify({
+            'success': False,
+            'message': 'outbox stats failed: %s' % exc}), 503
+    return jsonify({'success': True, 'data': data})
+
+
+@job_admin_bp.route('/api/v2/jobs/outbox/<int:row_id>/replay', methods=['POST'])
+@require_permission('job_admin')
+def job_outbox_replay(row_id):
+    """重放死信（status='dead' → pending，attempts 归零）。"""
+    from meta.core.event_outbox import replay_dead_any
+
+    location = replay_dead_any(row_id)
+    if location is None:
+        return jsonify({
+            'success': False,
+            'message': 'outbox 行 %s 不存在或不是 dead 状态' % row_id}), 409
+    _write_audit('UPDATE', 'event_outbox', row_id,
+                 data={'action': 'replay', 'status': 'pending',
+                       'source_app': location},
+                 old_data={'status': 'dead'})
+    return jsonify({'success': True,
+                    'data': {'id': row_id, 'status': 'pending',
+                             'source_app': location}})
+
+
 # ── 执行记录（IF-003 / IF-011 / IF-012）─────────────────────────────────
 
 @job_admin_bp.route('/api/v2/jobs/runs', methods=['GET'])

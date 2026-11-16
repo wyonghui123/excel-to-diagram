@@ -542,6 +542,21 @@ def parse_audit_action_config(data: Dict[str, Any]) -> "AuditActionConfig":
     )
 
 
+def _parse_retention_months(value: Any) -> int:
+    """[M2-04] `audit.retention_months`：默认 18；非法/非正数回落默认并告警。"""
+    if value is None or value == "":
+        return 18
+    try:
+        months = int(value)
+    except (TypeError, ValueError):
+        logger.warning("[yaml] audit.retention_months 非法: %r，回落 18", value)
+        return 18
+    if months <= 0:
+        logger.warning("[yaml] audit.retention_months 必须为正: %r，回落 18", value)
+        return 18
+    return months
+
+
 def parse_audit_config(data: Dict[str, Any]) -> "AuditConfig":
     """解析审计日志配置"""
     from meta.core.models import AuditConfig, AuditActionConfig, AuditHistoryConfig
@@ -550,6 +565,7 @@ def parse_audit_config(data: Dict[str, Any]) -> "AuditConfig":
 
     config = AuditConfig(
         enabled=data.get("enabled", True),
+        retention_months=_parse_retention_months(data.get("retention_months")),
     )
 
     if "create" in data:
@@ -1614,6 +1630,16 @@ def parse_line_source_policy(object_id: str,
                     object_id, role))
         policy[str(role)] = [str(item) for item in kinds if str(item)]
     return policy
+
+
+def _attachment_decl(data: Dict[str, Any]) -> Dict[str, Any]:
+    """[M1-04] 解析 BO YAML 顶层 `attachment:` 声明。
+
+    `attachment: {enabled: true, max_size_mb: 20, allowed_mime: [pdf, png]}`
+    缺省 / 非映射 = 未声明（不开放新挂接）。
+    """
+    raw = data.get("attachment")
+    return raw if isinstance(raw, dict) else {}
 
 
 def parse_deletion_policy(data: Dict[str, Any]) -> Optional[DeletionPolicy]:
@@ -3300,6 +3326,8 @@ _KNOWN_OBJECT_KEYS = frozenset({
     "org_scope", "numbering", "approval", "line_source_policy",
     "generic_api_mode", "module", "extra_entity_tables",
     "dimension_profiles",
+    # [M1-04 2026-11-16] 附件目标声明式白名单（D-PC-10）
+    "attachment",
 })
 
 
@@ -3456,6 +3484,12 @@ def parse_meta_object(data: Dict[str, Any], source_file: str = "") -> MetaObject
         # [S8 Wave D FR-8 2026-11-10] 行来源策略（document_role → 允许来源种类）
         line_source_policy=parse_line_source_policy(
             data.get("id") or "", data.get("line_source_policy")),
+        # [M1-04 2026-11-16] 附件目标声明式白名单（D-PC-10）：
+        # attachment: {enabled: true, max_size_mb: 20, allowed_mime: [...]}
+        attachment_enabled=bool(_attachment_decl(data).get("enabled", False)),
+        attachment_max_size_mb=_attachment_decl(data).get("max_size_mb"),
+        attachment_allowed_mime=list(
+            _attachment_decl(data).get("allowed_mime") or []),
     )
     # [Spec §12.4 R26 2026-11-12] 派生值只用于展示 / 序列化 / 生成物，
     # 不参与运行期判定：category_config 仍取构造期默认模板，
