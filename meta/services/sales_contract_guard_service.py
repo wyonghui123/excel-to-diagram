@@ -16,6 +16,7 @@
   G-7  行关闭：status='closed' 的合同行不可再引用        —— 建立/更换关联时
   G-8  合同删除：非 draft 一律拒绝                      —— 合同删除
   G-9  行类限制：仅销售类订单行（material / service / free_of_charge）可引用合同行
+  G-10 期次计划：区间倒置 / 期次量与比例未二选一 / Σ 超合同量或超 100%
 
   「新挂/更换关联时」而非「每次保存」：合同全部释放后会自动 close，
   已关联订单的后续状态流转不能被 G-6/G-7 卡死（存量链路零影响）。
@@ -27,6 +28,8 @@
        时免审（OQ-2，默认 0 = 全量必审）
   C-R6 terminated 必填 terminated_reason
   C-R7 行级 line_from/line_to 须落在合同头有效期内
+  C-R8 服务字段：service_end_date >= service_start_date；billing_method 在枚举内
+  C-R9 续签链：previous_contract_id 不得指向自身，且不得成环
 
 客户 / 组织 / 币种 / 行类一致性全部 fail-open：合同、订单或类型读不到时跳过校验，
 不阻断存量链路。
@@ -43,11 +46,13 @@ logger = logging.getLogger(__name__)
 
 CONTRACT_OBJECT = 'sales_contract'
 CONTRACT_LINE_OBJECT = 'sales_contract_line'
+CONTRACT_SCHEDULE_OBJECT = 'sales_contract_schedule'
 ORDER_OBJECT = 'sales_order'
 ORDER_LINE_OBJECT = 'sales_order_line'
 
 CONTRACT_TABLE = 'sales_contracts'
 CONTRACT_LINE_TABLE = 'sales_contract_lines'
+CONTRACT_SCHEDULE_TABLE = 'sales_contract_schedules'
 ORDER_TABLE = 'sales_orders'
 ORDER_LINE_TABLE = 'sales_order_lines'
 
@@ -70,6 +75,11 @@ SALES_LINE_CATEGORIES = ('material', 'service', 'free_of_charge')
 #: G-1 行类匹配：服务合同行只能由服务行释放；其余按物料行口径放行免费行
 SERVICE_LINE_CATEGORY = 'service'
 MATERIAL_LINE_CATEGORIES = ('material', 'free_of_charge')
+
+#: C-R8：合同行计费方式枚举（与订单行 W2-SVC-5 同口径）
+BILLING_METHODS = ('fixed_price', 'time_and_material', 'milestone')
+#: C-R9：续签链最大回溯深度（防御脏数据成环导致死循环）
+PREVIOUS_CHAIN_LIMIT = 32
 
 _QTY_EPSILON = 1e-6
 
@@ -339,6 +349,16 @@ class SalesContractGuardService:
                     '终止合同时必须填写终止原因',
                     field_name='terminated_reason', rule='C-R6')
 
+        # C-R9：续签链不得自指 / 成环（OQ-5）
+        previous_id = data.get('previous_contract_id')
+        if not _is_blank(previous_id):
+            current_id = data.get('id') or (old_data or {}).get('id')
+            if not _is_blank(current_id) and str(previous_id) == str(current_id):
+                raise SalesContractGuardError(
+                    '前序合同不能是合同自身', field_name='previous_contract_id',
+                    rule='C-R9')
+            self._ensure_previous_chain(previous_id, current_id)
+
     def validate_contract_delete(self, contract_id: Any) -> None:
         """G-8：非 draft 合同一律拒绝删除。"""
         contract = self._load_contract(contract_id)
@@ -359,6 +379,21 @@ class SalesContractGuardService:
         if line_from and line_to and line_to < line_from:
             raise SalesContractGuardError(
                 '合同行失效日不得早于生效日', field_name='line_to', rule='C-R7')
+
+        # C-R8：服务字段（§13.5）—— 结束日不得早于开始日；计费方式须在枚举内
+        service_from = _date_str(data.get('service_start_date'))
+        service_to = _date_str(data.get('service_end_date'))
+        if service_from and service_to and service_to < service_from:
+            raise SalesContractGuardError(
+                '服务结束日不得早于服务开始日',
+                field_name='service_end_date', rule='C-R8')
+        billing_method = data.get('billing_method')
+        if not _is_blank(billing_method) \
+                and str(billing_method) not in BILLING_METHODS:
+            raise SalesContractGuardError(
+                f'计费方式 {billing_method} 不在允许枚举内'
+                f'（{"/".join(BILLING_METHODS)}）',
+                field_name='billing_method', rule='C-R8')
 
         contract_id = data.get('contract_id') \
             or (old_data or {}).get('contract_id')
@@ -381,6 +416,83 @@ class SalesContractGuardService:
             raise SalesContractGuardError(
                 f'行失效日 {line_to} 晚于合同失效日 {effective_to}',
                 field_name='line_to', rule='C-R7')
+
+    # ---------------- 期次计划 ----------------
+
+    def validate_schedule_write(self, data: Dict[str, Any],
+                                old_data: Optional[Dict[str, Any]] = None,
+                                is_create: bool = False) -> None:
+        """G-10：期次区间 / 二选一 / Σ 不超合同量与 100%。
+
+        · planned_qty 与 ratio_percent 必须且只能填一个
+        · Σ 期次量（同一合同行，排除自身）≤ contract_qty
+        · Σ 期次比例（同一合同行，排除自身）≤ 100
+        合同行读不到时跳过合计校验（fail-open）。
+        """
+        period_from = _date_str(data.get('period_from'))
+        period_to = _date_str(data.get('period_to'))
+        if period_from and period_to and period_to < period_from:
+            raise SalesContractGuardError(
+                '期次结束日不得早于期次开始日',
+                field_name='period_to', rule='G-10')
+
+        planned_qty = data.get('planned_qty')
+        ratio_percent = data.get('ratio_percent')
+        has_planned = not _is_blank(planned_qty)
+        has_ratio = not _is_blank(ratio_percent)
+        if has_planned == has_ratio:
+            raise SalesContractGuardError(
+                '期次计划量与期次比例必须且只能填写一项',
+                field_name='planned_qty' if not has_planned else 'ratio_percent',
+                rule='G-10')
+        if has_planned and _to_float(planned_qty) <= 0:
+            raise SalesContractGuardError(
+                '期次计划量必须大于 0', field_name='planned_qty', rule='G-10')
+        if has_ratio and not (_QTY_EPSILON < _to_float(ratio_percent) <= 100):
+            raise SalesContractGuardError(
+                '期次比例必须在 0 ~ 100 之间', field_name='ratio_percent',
+                rule='G-10')
+
+        line_id = data.get('contract_line_id') \
+            or (old_data or {}).get('contract_line_id')
+        if _is_blank(line_id):
+            return
+        line = self._load_contract_line(line_id)
+        if line is None:
+            return  # fail-open
+        if str(line.get('status') or '') == LINE_STATUS_CANCELLED:
+            raise SalesContractGuardError(
+                '已取消的合同行不可计划期次',
+                field_name='contract_line_id', rule='G-10')
+
+        line_from = _date_str(line.get('line_from'))
+        line_to = _date_str(line.get('line_to'))
+        if period_from and line_from and period_from < line_from:
+            raise SalesContractGuardError(
+                f'期次开始日 {period_from} 早于合同行生效日 {line_from}',
+                field_name='period_from', rule='G-10')
+        if period_to and line_to and period_to > line_to:
+            raise SalesContractGuardError(
+                f'期次结束日 {period_to} 晚于合同行失效日 {line_to}',
+                field_name='period_to', rule='G-10')
+
+        current_id = data.get('id') or (old_data or {}).get('id')
+        totals = self._schedule_totals(line_id, current_id)
+        if totals is None:
+            return  # 期次表缺失 / 查询失败 → fail-open
+        if has_planned:
+            contract_qty = _to_float(line.get('contract_qty'))
+            total = totals['planned'] + _to_float(planned_qty)
+            if total > contract_qty + _QTY_EPSILON:
+                raise SalesContractGuardError(
+                    f'期次计划量合计 {total:g} 超过合同行合同量 {contract_qty:g}',
+                    field_name='planned_qty', rule='G-10')
+        if has_ratio:
+            total_ratio = totals['ratio'] + _to_float(ratio_percent)
+            if total_ratio > 100 + _QTY_EPSILON:
+                raise SalesContractGuardError(
+                    f'期次比例合计 {total_ratio:g} 超过 100',
+                    field_name='ratio_percent', rule='G-10')
 
     # ---------------- 释放边（attach / 反冲） ----------------
 
@@ -490,6 +602,59 @@ class SalesContractGuardService:
                            line_id, exc)
             return None
         return rows[0] if rows else None
+
+    def _load_contract_previous(self, contract_id: Any) -> Optional[Any]:
+        """读取合同的 previous_contract_id（列不存在 / 查询失败 → None）。"""
+        try:
+            rows = self.ds.query(
+                'SELECT previous_contract_id FROM %s WHERE id = ?'
+                % CONTRACT_TABLE, [contract_id])
+        except Exception as exc:  # noqa: BLE001 - 旧库无该列 → 跳过校验
+            logger.debug('[sales_contract_guard] 读取前序合同 %s 失败: %s',
+                         contract_id, exc)
+            return None
+        if not rows:
+            return None
+        return rows[0].get('previous_contract_id')
+
+    def _schedule_totals(self, contract_line_id: Any,
+                         exclude_id: Any = None) -> Optional[Dict[str, float]]:
+        """Σ 期次量 / Σ 期次比例（排除当前期次）；表缺失或查询失败 → None。"""
+        try:
+            rows = self.ds.query(
+                'SELECT id, planned_qty, ratio_percent FROM %s '
+                'WHERE contract_line_id = ?' % CONTRACT_SCHEDULE_TABLE,
+                [contract_line_id])
+        except Exception as exc:  # noqa: BLE001 - 表缺失 → fail-open
+            logger.warning('[sales_contract_guard] 读取期次失败: %s', exc)
+            return None
+        planned = 0.0
+        ratio = 0.0
+        for row in rows:
+            if exclude_id is not None and str(row.get('id')) == str(exclude_id):
+                continue
+            planned += _to_float(row.get('planned_qty'))
+            ratio += _to_float(row.get('ratio_percent'))
+        return {'planned': planned, 'ratio': ratio}
+
+    def _ensure_previous_chain(self, previous_id: Any, current_id: Any) -> None:
+        """C-R9：沿 previous_contract_id 回溯，命中 current_id 即成环。"""
+        if _is_blank(previous_id) or _is_blank(current_id):
+            return
+        seen = set()
+        cursor = previous_id
+        for _ in range(PREVIOUS_CHAIN_LIMIT):
+            key = str(cursor)
+            if key == str(current_id):
+                raise SalesContractGuardError(
+                    '续签链成环：前序合同指向了当前合同自身或其后续合同',
+                    field_name='previous_contract_id', rule='C-R9')
+            if key in seen:
+                return  # 存量脏数据已有环，不因本次写入阻断
+            seen.add(key)
+            cursor = self._load_contract_previous(cursor)
+            if _is_blank(cursor):
+                return
 
     def _load_order_line(self, line_id: Any) -> Optional[Dict[str, Any]]:
         if _is_blank(line_id):

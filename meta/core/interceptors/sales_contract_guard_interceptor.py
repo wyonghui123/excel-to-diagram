@@ -6,8 +6,9 @@
   · 合同不产生库存 / 财务事实，after_action 无副作用（§5.3）。
 
 受管范围：
-  sales_contract       —— 创建 / 更新（C-R2/R3/R5/R6）/ 删除（G-8 仅 draft）
-  sales_contract_line  —— 创建 / 更新 / 删除（C-R7 + 非 draft 头禁增删改行）
+  sales_contract       —— 创建 / 更新（C-R2/R3/R5/R6/R9）/ 删除（G-8 仅 draft）
+  sales_contract_line  —— 创建 / 更新 / 删除（C-R7/C-R8 + 非 draft 头禁增删改行）
+  sales_contract_schedule —— 创建 / 更新（G-10 期次区间 / 二选一 / Σ 上限）
 其余对象与动作零开销短路。
 
 订单侧引用（G-1 ~ G-7）由 `SalesOrderGuardInterceptor` 接线，
@@ -24,6 +25,7 @@ from meta.core.interceptors.base import Interceptor
 from meta.services.sales_contract_guard_service import (
     CONTRACT_LINE_OBJECT,
     CONTRACT_OBJECT,
+    CONTRACT_SCHEDULE_OBJECT,
     SalesContractGuardError,
     SalesContractGuardService,
 )
@@ -45,7 +47,8 @@ class SalesContractGuardInterceptor(Interceptor):
 
     def should_execute(self, context: 'ActionContext') -> bool:
         object_id = getattr(context.meta_object, 'id', None)
-        if object_id not in (CONTRACT_OBJECT, CONTRACT_LINE_OBJECT):
+        if object_id not in (CONTRACT_OBJECT, CONTRACT_LINE_OBJECT,
+                             CONTRACT_SCHEDULE_OBJECT):
             return False
         return context.action in _WRITE_ACTIONS
 
@@ -59,6 +62,16 @@ class SalesContractGuardInterceptor(Interceptor):
                     return
                 data, old_data = self._effective_data(context)
                 guard.validate_contract_write(
+                    data, old_data=old_data,
+                    is_create=context.action == 'crud_create')
+                return
+
+            # 合同期次：删除无入参，无需校验
+            if object_id == CONTRACT_SCHEDULE_OBJECT:
+                if context.action == 'crud_delete':
+                    return
+                data, old_data = self._effective_data(context)
+                guard.validate_schedule_write(
                     data, old_data=old_data,
                     is_create=context.action == 'crud_create')
                 return

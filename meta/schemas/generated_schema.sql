@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-11-15 22:18:47.455461
+-- 生成时间: 2026-11-16 09:43:37.228567
 
 -- 地址: 结构化地址库（支持对象）：国家 / 省 / 市 / 区 / 街道 / 门牌 / 邮编分列 + 格式化全文；只被引用，不承载用途 / 角色
 CREATE TABLE IF NOT EXISTS addresses (
@@ -3204,6 +3204,21 @@ CREATE TABLE IF NOT EXISTS sales_contract_lines (
     FOREIGN KEY (tax_code_id) REFERENCES tax_codes(id)
 )
 
+-- 合同期次计划: 销售合同期次计划（承诺区间 / 期次量或期次比例）
+CREATE TABLE IF NOT EXISTS sales_contract_schedules (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    contract_line_id INTEGER NOT NULL,
+    period_from DATETIME NOT NULL,
+    period_to DATETIME NOT NULL,
+    planned_qty REAL,
+    ratio_percent REAL,
+    created_at DATETIME,
+    updated_at DATETIME,
+    FOREIGN KEY (contract_line_id) REFERENCES sales_contract_lines(id)
+)
+
 -- 销售订单: 销售订单头（行见 sales_order_line）
 CREATE TABLE IF NOT EXISTS sales_orders (
     created_by VARCHAR(200),
@@ -5501,6 +5516,10 @@ CREATE INDEX IF NOT EXISTS idx_sales_contract_lines_tax_code_id ON sales_contrac
 CREATE UNIQUE INDEX IF NOT EXISTS uq_sales_contract_line_no ON sales_contract_lines(contract_id, line_no)
 CREATE INDEX IF NOT EXISTS idx_sales_contract_line_contract ON sales_contract_lines(contract_id)
 CREATE INDEX IF NOT EXISTS idx_sales_contract_line_item ON sales_contract_lines(item_id)
+
+-- Indexes for 合同期次计划
+CREATE UNIQUE INDEX IF NOT EXISTS uq_sales_contract_schedule_period ON sales_contract_schedules(contract_line_id, period_from)
+CREATE INDEX IF NOT EXISTS idx_sales_contract_schedule_line ON sales_contract_schedules(contract_line_id)
 
 -- Indexes for 销售订单
 CREATE INDEX IF NOT EXISTS idx_sales_orders_customer_account_id ON sales_orders(customer_account_id)

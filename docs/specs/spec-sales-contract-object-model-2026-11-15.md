@@ -189,16 +189,18 @@ deletion_policy:
 
 ### 3.3 `sales_contract_schedule`（期次计划，Wave B）
 
-契约先冻结、实现后置，避免 Wave A 有机而无数据：
+契约先冻结、实现后置，避免 Wave A 有机而无数据；**Wave B 已落地**（`v283` 建表 + G-10 守卫）：
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
 | `contract_line_id` | integer | 父键 |
-| `period_from` / `period_to` | date | 期次区间 |
-| `planned_qty` | float | 期次计划量（与 `ratio_percent` 二选一） |
-| `ratio_percent` | float | 期次比例，落点对齐 [`customer_invoice_schedule.ratio_percent`](file:///d:/filework/w12w14-worktree/meta/schemas/customer_invoice_schedule.yaml#L129) |
+| `period_from` / `period_to` | date | 期次区间（`period_to >= period_from`，且落在合同行 `line_from` / `line_to` 内） |
+| `planned_qty` | float | 期次计划量（与 `ratio_percent` 二选一，> 0） |
+| `ratio_percent` | float | 期次比例（0, 100]，落点对齐 [`customer_invoice_schedule.ratio_percent`](file:///d:/filework/w12w14-worktree/meta/schemas/customer_invoice_schedule.yaml#L129) |
 
-超期次释放的处置（拦截 / 警告 / 允许顺延）为开放问题 OQ-4，Wave B 再定。
+G-10：同一合同行的 Σ `planned_qty` ≤ `contract_qty`，Σ `ratio_percent` ≤ 100；已取消行不可计划期次。
+
+超期次释放的处置（拦截 / 警告 / 允许顺延）按 OQ-4 统一收敛到 `sc_over_release_mode`（默认 `warn` 放行、超量即脱钩），期次对象本身不再单开开关；「期次余量对账」留待 Wave C（§12 R5）。
 
 ### 3.4 与 `sales_order` 的接线（两个 nullable 外键）
 
@@ -752,6 +754,8 @@ relations:
 2. `sales_contract_line` 补 3 个服务字段（§13.5）：`service_start_date` / `service_end_date` / `billing_method`（枚举同订单：`fixed_price` / `time_and_material` / `milestone`），可选 `billing_relevance`；**不补**期次参数。
 3. 守卫：G-1 增加行类匹配（`CTL_SVC` ⇔ 订单行 `line_category=service`；`CTL_STD` ⇔ 交货 / 物料行），G-9 限制 `contract_line_id` 仅销售类行。
 4. OQ-2 阈值审批、OQ-4 超量脱钩警告、OQ-5 `previous_contract_id` 三处一并排入 Wave B（§9）。
+5. `sales_contract_schedule` 期次计划（§3.3）：`v283` 建表 + 2 索引；守卫 G-10（区间倒置 / 量比二选一 / Σ 超合同量与 100% / 期次越出合同行有效期）。
+6. 合同行服务字段守卫 C-R8（`service_end_date >= service_start_date`、`billing_method` 枚举）与续签链 C-R9（`previous_contract_id` 自指 / 成环）随 Wave B 补齐。
 
 ### 14.9 规则面：三层承载（为什么 G-1~G-9 必须写代码）
 

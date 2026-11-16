@@ -12,6 +12,11 @@
   · 引用取值：line_defaults / order_defaults（手工已填不覆盖）
   · 释放边：create attach → 改量先反冲再 attach（连续改量净额正确）→ delete 归零
   · 拦截器把 SalesContractGuardError 映射成 ValidationFailedError
+
+Wave B 追加:
+  · G-10 期次计划（区间倒置 / 量比二选一 / Σ 超合同量与 100%）
+  · C-R8 服务字段（结束日 >= 开始日；billing_method 枚举）
+  · C-R9 续签链（自指 / 成环）
 """
 
 import os
@@ -161,7 +166,7 @@ def _types(conn, rows):
 def _build(contract_status='active', line_status='open', line_no='10',
            over_release_mode='block', approval_threshold='0'):
     conn = sqlite3.connect(':memory:', isolation_level=None)
-    for bo in ('sales_contract', 'sales_contract_line',
+    for bo in ('sales_contract', 'sales_contract_line', 'sales_contract_schedule',
                'sales_order', 'sales_order_line'):
         _create_bo_table(conn, bo)
     _flow_tables(conn)
@@ -569,3 +574,154 @@ def test_interceptor_allows_draft_contract_write():
     SalesContractGuardInterceptor().before_action(
         _Ctx(ds, {'contract_id': 1, 'line_no': '20', 'uom_id': 3,
                   'contract_qty': 2, 'line_type_id': 1}))
+
+
+# ---------------- G-10 期次计划 ----------------
+
+def _add_schedule(conn, schedule_id=31, planned_qty=None, ratio_percent=None,
+                  period_from='2026-01-01', period_to='2026-03-31'):
+    conn.execute(
+        'INSERT INTO sales_contract_schedules '
+        '(id, contract_line_id, period_from, period_to, planned_qty, '
+        'ratio_percent) VALUES (?, 11, ?, ?, ?, ?)',
+        [schedule_id, period_from, period_to, planned_qty, ratio_percent])
+
+
+def test_g10_period_range_and_exclusive_amounts():
+    _conn, ds = _build()
+    guard = _guard(ds)
+
+    # 区间倒置
+    with pytest.raises(SalesContractGuardError) as ei:
+        guard.validate_schedule_write(
+            {'contract_line_id': 11, 'period_from': '2026-03-31',
+             'period_to': '2026-01-01', 'planned_qty': 2}, is_create=True)
+    assert ei.value.rule == 'G-10'
+
+    # 量与比例都填 / 都不填
+    for payload in ({'planned_qty': 2, 'ratio_percent': 50},
+                    {'period_from': '2026-01-01', 'period_to': '2026-03-31'}):
+        with pytest.raises(SalesContractGuardError) as ei:
+            guard.validate_schedule_write(
+                dict({'contract_line_id': 11, 'period_from': '2026-01-01',
+                      'period_to': '2026-03-31'}, **payload), is_create=True)
+        assert ei.value.rule == 'G-10'
+
+    # 期次量 <= 0 / 比例越界
+    with pytest.raises(SalesContractGuardError):
+        guard.validate_schedule_write(
+            {'contract_line_id': 11, 'period_from': '2026-01-01',
+             'period_to': '2026-03-31', 'planned_qty': 0}, is_create=True)
+    with pytest.raises(SalesContractGuardError):
+        guard.validate_schedule_write(
+            {'contract_line_id': 11, 'period_from': '2026-01-01',
+             'period_to': '2026-03-31', 'ratio_percent': 120}, is_create=True)
+
+    # 合法：量
+    guard.validate_schedule_write(
+        {'contract_line_id': 11, 'period_from': '2026-01-01',
+         'period_to': '2026-03-31', 'planned_qty': 4}, is_create=True)
+
+
+def test_g10_period_must_fall_in_contract_line_range():
+    _conn, ds = _build()
+    guard = _guard(ds)
+    with pytest.raises(SalesContractGuardError) as ei:
+        guard.validate_schedule_write(
+            {'contract_line_id': 11, 'period_from': '2025-12-01',
+             'period_to': '2026-03-31', 'planned_qty': 2}, is_create=True)
+    assert '早于合同行生效日' in str(ei.value)
+    with pytest.raises(SalesContractGuardError) as ei:
+        guard.validate_schedule_write(
+            {'contract_line_id': 11, 'period_from': '2026-01-01',
+             'period_to': '2027-01-31', 'planned_qty': 2}, is_create=True)
+    assert '晚于合同行失效日' in str(ei.value)
+
+
+def test_g10_schedule_sums_respect_contract_qty_and_ratio():
+    conn, ds = _build()
+    _add_schedule(conn, schedule_id=31, planned_qty=6)
+    guard = _guard(ds)
+
+    # 合同量 10，已有 6 → 再加 5 超量
+    with pytest.raises(SalesContractGuardError) as ei:
+        guard.validate_schedule_write(
+            {'contract_line_id': 11, 'period_from': '2026-04-01',
+             'period_to': '2026-06-30', 'planned_qty': 5}, is_create=True)
+    assert '超过合同行合同量' in str(ei.value)
+    # 加 4 恰好 10
+    guard.validate_schedule_write(
+        {'contract_line_id': 11, 'period_from': '2026-04-01',
+         'period_to': '2026-06-30', 'planned_qty': 4}, is_create=True)
+    # 改自身（排除自身 6）→ 仍按 6 之外计算，改 10 放行
+    guard.validate_schedule_write(
+        {'id': 31, 'contract_line_id': 11, 'period_from': '2026-01-01',
+         'period_to': '2026-03-31', 'planned_qty': 10},
+        old_data={'id': 31, 'contract_line_id': 11}, is_create=False)
+
+    # 比例口径：已有 60%，再加 50 拒 / 40 放行
+    conn.execute('DELETE FROM sales_contract_schedules')
+    _add_schedule(conn, schedule_id=32, ratio_percent=60)
+    with pytest.raises(SalesContractGuardError) as ei:
+        guard.validate_schedule_write(
+            {'contract_line_id': 11, 'period_from': '2026-04-01',
+             'period_to': '2026-06-30', 'ratio_percent': 50}, is_create=True)
+    assert '超过 100' in str(ei.value)
+    guard.validate_schedule_write(
+        {'contract_line_id': 11, 'period_from': '2026-04-01',
+         'period_to': '2026-06-30', 'ratio_percent': 40}, is_create=True)
+
+
+# ---------------- C-R8 服务字段 ----------------
+
+def test_cr8_service_fields():
+    _conn, ds = _build(contract_status='draft')
+    guard = _guard(ds)
+    base = {'contract_id': 1, 'line_no': '20', 'uom_id': 3, 'contract_qty': 2,
+            'line_type_id': 1}
+
+    with pytest.raises(SalesContractGuardError) as ei:
+        guard.validate_contract_line_write(
+            dict(base, service_start_date='2026-06-01',
+                 service_end_date='2026-05-01'), is_create=True)
+    assert ei.value.rule == 'C-R8'
+
+    with pytest.raises(SalesContractGuardError) as ei:
+        guard.validate_contract_line_write(
+            dict(base, billing_method='bogus'), is_create=True)
+    assert ei.value.rule == 'C-R8'
+
+    guard.validate_contract_line_write(
+        dict(base, service_start_date='2026-05-01',
+             service_end_date='2026-06-01', billing_method='milestone'),
+        is_create=True)
+
+
+# ---------------- C-R9 续签链 ----------------
+
+def test_cr9_previous_contract_self_and_cycle():
+    conn, ds = _build()
+    conn.execute(
+        'INSERT INTO sales_contracts (id, contract_no, contract_title, status, '
+        'customer_account_id, sales_org_id, org_id, currency_id, effective_from, '
+        'effective_to, payment_term_id, approved_by, approved_at, '
+        'previous_contract_id) '
+        "VALUES (2, 'SC-002', '续签', 'active', 100, 1, 1, 1, '2027-01-01', "
+        "'2027-12-31', 9, 77, '2027-01-01 08:00:00', 1)")
+    guard = _guard(ds)
+
+    # 自指
+    with pytest.raises(SalesContractGuardError) as ei:
+        guard.validate_contract_write({'id': 1, 'previous_contract_id': 1},
+                                      old_data={'id': 1})
+    assert ei.value.rule == 'C-R9'
+
+    # 成环：合同 1 指向 2，而 2 已指向 1
+    with pytest.raises(SalesContractGuardError) as ei:
+        guard.validate_contract_write({'id': 1, 'previous_contract_id': 2},
+                                      old_data={'id': 1})
+    assert ei.value.rule == 'C-R9'
+
+    # 正链：合同 1 指向空则无环（2 → 1 已存在，1 不再指回）
+    guard.validate_contract_write({'id': 1, 'previous_contract_id': None},
+                                  old_data={'id': 1})
