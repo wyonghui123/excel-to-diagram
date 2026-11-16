@@ -183,24 +183,43 @@ class BOFramework:
             if action in (CRUD_UPDATE, CRUD_DELETE):
                 self._load_old_data(context)
 
-            # [G7 2026-11-02] 通用更新路径 status 迁移守卫
-            # 对象声明 requires_state_machine 时，改 status 必须走平台状态机。
-            if (action == CRUD_UPDATE and isinstance(params, dict) and 'status' in params
-                    and meta_object.requires_state_machine()):
-                from meta.core.task_state_machine import (
-                    TaskTransitionError,
-                    check_meta_object_status_update,
+            # [State Machine 2026-11-17] 通用更新路径状态迁移边校验：
+            # 有 YAML state_transition 规则的对象自动启用；无规则回落 G7 任务状态机。
+            if action == CRUD_UPDATE and isinstance(params, dict):
+                from meta.core.state_machine_guard import (
+                    BYPASS_KEY,
+                    check_declared_state_transition,
+                    resolve_guard_mode,
                 )
-                try:
-                    check_meta_object_status_update(
-                        meta_object, context.old_data, params)
-                except TaskTransitionError as e:
-                    return ActionResult(
-                        success=False,
-                        message=str(e),
-                        code='STATE_MACHINE_VIOLATION',
-                        status_code=400,
+                if BYPASS_KEY in params:
+                    logger.warning(
+                        '[BOFramework] ignore request-level %s (object=%s)',
+                        BYPASS_KEY, meta_object.id,
                     )
+                    params.pop(BYPASS_KEY, None)
+
+                mode = resolve_guard_mode()
+                if mode != 'off':
+                    from meta.core.exceptions import StateMachineViolationError
+                    internal_bypass = bool(
+                        (context.extra or {}).get(BYPASS_KEY))
+                    try:
+                        check_declared_state_transition(
+                            meta_object,
+                            context.old_data,
+                            params,
+                            bypass=(mode == 'shadow' or internal_bypass),
+                            trace_id=context.trace_id or '',
+                            actor=context.user_name or context.user_id,
+                        )
+                    except StateMachineViolationError as e:
+                        return ActionResult(
+                            success=False,
+                            message=str(e),
+                            errors=e.details,
+                            code=StateMachineViolationError.code,
+                            status_code=400,
+                        )
 
             # [Constraint 双轨消除 2026-06-07]
             # 约束校验统一由 ConstraintValidationInterceptor(P42) 在拦截器链中执行，

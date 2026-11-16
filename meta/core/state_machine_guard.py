@@ -1,0 +1,220 @@
+# -*- coding: utf-8 -*-
+"""[State Machine 2026-11-17] 通用写入口状态迁移边校验。
+
+职责：给定元模型、旧记录与本次变更，校验「当前态 → 目标态」是否存在
+YAML `state_transition` 声明的迁移边。**不查库、不求值 condition /
+validation_expression / preconditions** —— 那些仍由规则引擎与对象守卫负责。
+
+启用口径：
+  · 对象声明了任一 `state_transition` 规则 ⇒ 自动启用边校验；
+  · 无规则但 `requires_state_machine()` 为真 ⇒ 回落任务域硬编码状态机（过渡期）；
+  · 两者皆无 ⇒ 不校验（保持历史行为）。
+"""
+from __future__ import annotations
+
+import logging
+import os
+from typing import Any, Dict, List, Optional
+
+from meta.core.exceptions import StateMachineViolationError
+from meta.core.models import RuleType
+
+logger = logging.getLogger(__name__)
+
+BYPASS_KEY = 'state_transition_bypass'
+DEFAULT_STATE_FIELD = 'status'
+ERROR_RULE = 'STATE_MACHINE_VIOLATION'
+GUARD_MODE_ENV = 'STATE_MACHINE_GUARD_MODE'
+GUARD_MODES = ('enforce', 'shadow', 'off')
+
+
+def resolve_guard_mode() -> str:
+    """读取灰度开关；非法值回落 enforce。"""
+    mode = (os.environ.get(GUARD_MODE_ENV) or 'enforce').strip().lower()
+    return mode if mode in GUARD_MODES else 'enforce'
+
+
+def _text(value: Any) -> str:
+    return '' if value is None else str(value)
+
+
+def _rule_type_value(rule: Any) -> str:
+    rule_type = getattr(rule, 'rule_type', '')
+    return _text(getattr(rule_type, 'value', rule_type))
+
+
+def _is_state_transition(rule: Any) -> bool:
+    return _rule_type_value(rule) == _text(RuleType.STATE_TRANSITION.value)
+
+
+def _state_rules(meta_object: Any) -> List[Any]:
+    return [r for r in getattr(meta_object, 'rules', None) or [] if _is_state_transition(r)]
+
+
+def resolve_state_fields(meta_object: Any) -> List[str]:
+    """对象声明的状态字段（去重保序）；无声明时回落 status。"""
+    fields: List[str] = []
+    for rule in _state_rules(meta_object):
+        field = _text(getattr(rule, 'state_field', '')).strip()
+        if field and field not in fields:
+            fields.append(field)
+    return fields or [DEFAULT_STATE_FIELD]
+
+
+def _object_label(meta_object: Any) -> str:
+    name = _text(getattr(meta_object, 'name', '')).strip()
+    return name or _text(getattr(meta_object, 'id', ''))
+
+
+def _violation(meta_object: Any, field: str, old_value: Any, new_value: Any,
+               reason: str, allowed_from: List[str],
+               allowed_targets: List[str]) -> Dict[str, Any]:
+    label = _object_label(meta_object)
+    if reason == 'target_state_not_declared':
+        message = f'{label} 未声明状态 {_text(new_value)} 的迁入边'
+    else:
+        message = f'{label} 当前状态 {_text(old_value)} 不允许迁移到 {_text(new_value)}'
+    return {
+        'field_name': field,
+        'rule': ERROR_RULE,
+        'message': message,
+        'object_type': _text(getattr(meta_object, 'id', '')),
+        'from_state': _text(old_value),
+        'to_state': _text(new_value),
+        'reason': reason,
+        'allowed_from': allowed_from,
+        'allowed_targets': allowed_targets,
+    }
+
+
+def _evaluate(meta_object: Any, rules: List[Any], field: str,
+              old_value: Any, new_value: Any) -> Optional[Dict[str, Any]]:
+    def rule_field(rule: Any) -> str:
+        return _text(getattr(rule, 'state_field', ''))
+
+    def from_list(rule: Any) -> List[str]:
+        return [_text(x) for x in (getattr(rule, 'from_states', None) or [])]
+
+    field_rules = [r for r in rules if rule_field(r) == field]
+    old_text = _text(old_value)
+    new_text = _text(new_value)
+
+    matched = [r for r in field_rules if _text(getattr(r, 'to_state', '')) == new_text]
+    allowed_targets = sorted({
+        _text(getattr(r, 'to_state', ''))
+        for r in field_rules
+        if not from_list(r) or old_text in from_list(r)
+    })
+
+    if not matched:
+        return _violation(meta_object, field, old_value, new_value,
+                          'target_state_not_declared', [], allowed_targets)
+
+    allowed_from = sorted({state for r in matched for state in from_list(r)})
+    wildcard = any(not from_list(r) for r in matched)
+    if not wildcard and old_text not in set(allowed_from):
+        return _violation(meta_object, field, old_value, new_value,
+                          'from_state_not_allowed', allowed_from, allowed_targets)
+    return None
+
+
+def _log_bypass(violation: Dict[str, Any], *, trace_id: str, actor: Any) -> None:
+    logger.warning(
+        'state_transition_bypass object=%s object_id=%s field=%s from=%s to=%s '
+        'allowed_targets=%s trace_id=%s actor=%s',
+        violation.get('object_type'), violation.get('object_id', ''),
+        violation.get('field_name'), violation.get('from_state'),
+        violation.get('to_state'), violation.get('allowed_targets'),
+        trace_id or '-', actor if actor not in (None, '') else '-',
+    )
+
+
+def _fallback_task_machine(meta_object: Any, old_record: Optional[Dict[str, Any]],
+                           changes: Dict[str, Any], *, bypass: bool,
+                           trace_id: str, actor: Any) -> Optional[Dict[str, Any]]:
+    """无 YAML 规则时的任务域回落（G7 硬编码状态机）。"""
+    if not getattr(meta_object, 'requires_state_machine', lambda: False)():
+        return None
+    from meta.core.task_state_machine import (
+        TaskTransitionError,
+        check_meta_object_status_update,
+    )
+
+    try:
+        check_meta_object_status_update(meta_object, old_record, changes)
+    except TaskTransitionError as error:
+        old_status = _text((old_record or {}).get(DEFAULT_STATE_FIELD))
+        new_status = _text((changes or {}).get(DEFAULT_STATE_FIELD))
+        violation = {
+            'field_name': DEFAULT_STATE_FIELD,
+            'rule': ERROR_RULE,
+            'message': str(error),
+            'object_type': _text(getattr(meta_object, 'id', '')),
+            'from_state': old_status,
+            'to_state': new_status,
+            'reason': 'task_state_machine',
+            'allowed_from': [],
+            'allowed_targets': [],
+        }
+        if bypass:
+            _log_bypass(violation, trace_id=trace_id, actor=actor)
+            return violation
+        raise StateMachineViolationError(
+            message=str(error), details=[violation]) from error
+    return None
+
+
+def check_declared_state_transition(meta_object: Any,
+                                    old_record: Optional[Dict[str, Any]],
+                                    changes: Dict[str, Any],
+                                    *, bypass: bool = False,
+                                    trace_id: str = '',
+                                    actor: Any = None) -> Optional[Dict[str, Any]]:
+    """校验本次变更里的状态字段迁移边。
+
+    Args:
+        meta_object: 元模型对象（需含 rules / requires_state_machine）。
+        old_record: 更新前记录（已从库中载入）。
+        changes: 本次变更字典。
+        bypass: True = 只告警不拦截（shadow 模式或内部旁路）。
+        trace_id: 日志追踪号。
+        actor: 操作人（日志用）。
+
+    Returns:
+        放行返回 None；bypass 命中违规时返回违规详情字典。
+
+    Raises:
+        StateMachineViolationError: 非 bypass 且迁移非法。
+    """
+    if not isinstance(changes, dict):
+        return None
+
+    rules = _state_rules(meta_object)
+    if not rules:
+        return _fallback_task_machine(
+            meta_object, old_record, changes,
+            bypass=bypass, trace_id=trace_id, actor=actor)
+
+    old_record = old_record or {}
+    for field in resolve_state_fields(meta_object):
+        if field not in changes:
+            continue
+        old_value = old_record.get(field)
+        new_value = changes.get(field)
+        if old_value is None or _text(old_value) == '':
+            continue
+        if _text(old_value) == _text(new_value):
+            continue
+
+        violation = _evaluate(meta_object, rules, field, old_value, new_value)
+        if violation is None:
+            continue
+        record_id = (old_record or {}).get('id')
+        if record_id is not None:
+            violation['object_id'] = record_id
+        if bypass:
+            _log_bypass(violation, trace_id=trace_id, actor=actor)
+            return violation
+        raise StateMachineViolationError(
+            message=violation['message'], details=[violation])
+    return None
