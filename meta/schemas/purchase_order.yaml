@@ -1339,7 +1339,8 @@ rules:
     from_states: [submitted]
     to_state: confirmed
     triggers: [before_update]
-    preconditions: [approval_status_approved]
+    # 审批轴的唯一事实源是服务层 R-PO-12（approval_status != approved 时拒绝 confirm），
+    # YAML 不再重复声明 precondition，避免出现第二份未生效的约束。
     ui_hints:
       label: 确认
       icon: check_circle

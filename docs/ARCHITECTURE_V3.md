@@ -536,9 +536,9 @@ meta/schemas/*.yaml (140)
 | 服务 | `service_start_date`、`service_end_date`、`billing_method`、`required_resource_type`、`service_duration`、`duration_type` |
 | 套件/配置 | `parent_line_id`、`reference_line_id`、`component_no`、`configuration_id` |
 | 状态 | `status`（open/closed/cancelled）、`fulfillment_status`、`fulfillment_derived_at` |
-| 动作 | `close_sales_order_line`、`cancel_sales_order_line`、`cancel_closed_sales_order_line` |
+| 动作 | `close_sales_order_line`、`cancel_sales_order_line` |
 
-`[事实]` 行状态机在 v0.7 补齐 3 条 `state_transition`：`open → closed`、`open → cancelled`、`closed → cancelled`，`cancelled` 为终态。
+`[事实]` 行状态机在 v0.7 补齐 2 条 `state_transition`：`open → closed`、`open → cancelled`，`cancelled` 为终态；`closed → cancelled` 已于 2026-11-17 按 D-SU-16 删除（已关闭行不可取消）。
 
 ### 2.7 计划行（`sales_order_schedules`）
 

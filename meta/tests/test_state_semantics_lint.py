@@ -18,6 +18,13 @@ STATE_PATTERN = re.compile(r'^[a-z][a-z0-9_]*$')
 # D-SU-06：work_order 存量 Title Case 状态值不迁移，仅此对象豁免大小写。
 EXEMPT_STATE_CASE = {'work_order'}
 BOOLEAN_STATE_VALUES = {'True', 'False', 'true', 'false', '1', '0'}
+# D-SU-14：布尔状态仅允许存量主数据对象；单据对象必须使用 status 枚举。
+BOOLEAN_STATE_OBJECTS = {
+    'change_subscription',  # enabled：订阅启停
+    'permission_set',       # is_active：权限集启停
+    'product',              # is_active：物料启停
+    'version',              # is_current：当前版本切换
+}
 # §3.2：posted 是终态但允许唯一出边 reverse。
 TERMINAL_OUTBOUND_ALLOWED = {('posted', 'reversed')}
 
@@ -86,8 +93,9 @@ def _terminal_states(obj):
     return terminal
 
 
-def _is_boolean_object(states):
-    return bool(states) and set(states) <= BOOLEAN_STATE_VALUES
+def _is_boolean_object(obj, states):
+    return (obj.id in BOOLEAN_STATE_OBJECTS and bool(states)
+            and set(states) <= BOOLEAN_STATE_VALUES)
 
 
 def test_state_values_are_snake_case():
@@ -97,7 +105,14 @@ def test_state_values_are_snake_case():
             continue
         for state_field in {r.state_field for r in rules}:
             states = _declared_states(obj, state_field)
-            if not states or _is_boolean_object(states):
+            if not states:
+                continue
+            if _is_boolean_object(obj, states):
+                continue
+            if set(states) <= BOOLEAN_STATE_VALUES:
+                violations.append(
+                    f'{obj.id}.{state_field}: 布尔状态仅限主数据豁免对象 '
+                    f'{sorted(BOOLEAN_STATE_OBJECTS)}')
                 continue
             bad = [s for s in states if not STATE_PATTERN.match(s)]
             if bad:
@@ -145,7 +160,7 @@ def test_states_reachable_and_terminal_closed():
         fields = {r.state_field for r in rules}
         for state_field in fields:
             states = _declared_states(obj, state_field)
-            if not states or _is_boolean_object(states):
+            if not states or _is_boolean_object(obj, states):
                 continue
             reachable = _initial_states(obj, state_field)
             for rule in rules:

@@ -162,7 +162,7 @@
 | `transfer_order` | 新增 `release`（draft→released）、`close`（released→closed）、`cancel`（draft\|released→cancelled） |
 | `project` | 新增 `pending_close` 状态；`activate` 放开 `inactive`；新增 `complete`/`reopen`；`close` 改为 `pending_close→closed` |
 | `attribute_definition` | 新增 `deprecate`（active→deprecated）；`deactivate` 移除 `deprecated` 出边 |
-| `purchase_order` | 删除 `approve` 重复边，保留 `confirm`（`preconditions: [approval_status_approved]`）；新增 `withdraw`（submitted→draft）；`cancel` 移除 `submitted` |
+| `purchase_order` | 删除 `approve` 重复边，保留 `confirm`；审批轴由采购服务层守卫（R-PO-12），YAML 不重复声明 precondition；新增 `withdraw`（submitted→draft）；`cancel` 移除 `submitted` |
 | `requisition` / `service_request` / `change_request` | 新增 `revise`（rejected→draft） |
 | `shipment` | `cancel` 放开 `staged` |
 | `change_request` | 新增 `retry`（failed→approved）、`archive`（applied→closed）；状态枚举补 `closed` |
