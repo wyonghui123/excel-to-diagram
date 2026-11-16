@@ -20,6 +20,7 @@
   G-11 金额超限：Σ 已释放金额 + 本次净额 > contract_amount    —— 价值合同行（measure=value）
   G-12 价格固定：价值合同行要求订单行 unit_price 与合同价一致  —— 价值合同行（measure=value）
   G-13 跨币种：订单头币种 ≠ 合同头币种                          —— 订单保存（新挂合同 / 币种变化）
+  G-14 定价完整性：价值合同行释放时订单行必须有有效单价          —— 订单行保存（防未定价静默记 0）
 
   「新挂/更换关联时」而非「每次保存」：合同全部释放后会自动 close，
   已关联订单的后续状态流转不能被 G-6/G-7 卡死（存量链路零影响）。
@@ -34,6 +35,7 @@
   C-R8 服务字段：service_end_date >= service_start_date；billing_method 在枚举内
   C-R9 续签链：previous_contract_id 不得指向自身，且不得成环
   C-R10 额度口径：measure ∈ {quantity, value}，二者只能选其一（禁止双上限）
+  C-R11 价值合同行必须有有效单价（unit_price > 0），否则金额上限无判据
 
 客户 / 组织 / 币种 / 行类一致性全部 fail-open：合同、订单或类型读不到时跳过校验，
 不阻断存量链路。
@@ -301,6 +303,18 @@ class SalesContractGuardService:
                     f'如需改价请先解除合同行关联',
                     field_name='unit_price', rule='G-12')
 
+        # G-14：定价完整性 —— 价值合同释放必须可定价
+        # 未定价行会让金额边静默记 0（不占额且无报错）；对标 SAP V1801「pricing incomplete」
+        if measure == MEASURE_VALUE:
+            order_price = data.get('unit_price')
+            if _is_blank(order_price):
+                order_price = (old_data or {}).get('unit_price')
+            if _is_blank(order_price) or _to_float(order_price) <= 0:
+                raise SalesContractGuardError(
+                    f'价值合同行 {line.get("line_no")} 释放缺少有效单价：'
+                    f'未定价行无法计入合同金额额度',
+                    field_name='unit_price', rule='G-14')
+
         if qty_changed and measure == MEASURE_QUANTITY:
             # G-5：单张 release 最小量
             min_qty = _to_float(line.get('min_release_qty'))
@@ -484,6 +498,14 @@ class SalesContractGuardService:
                 '数量合同行（measure=quantity）不得填写合同金额：'
                 '一个合同行只能有一种上限口径',
                 field_name='contract_amount', rule='C-R10')
+
+        # C-R11：价值合同行必须有有效单价（否则 G-11/G-12 失去判据，金额边静默记 0）
+        if measure == MEASURE_VALUE:
+            unit_price = data.get('unit_price')
+            if _is_blank(unit_price) or _to_float(unit_price) <= 0:
+                raise SalesContractGuardError(
+                    '价值合同行（measure=value）必须填写大于 0 的合同单价',
+                    field_name='unit_price', rule='C-R11')
 
         contract_id = data.get('contract_id') \
             or (old_data or {}).get('contract_id')

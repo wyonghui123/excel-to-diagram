@@ -928,3 +928,59 @@ def test_g12_value_contract_price_is_fixed():
     _guard(ds2).validate_line_write(
         {'id': 21, 'contract_line_id': 11, 'qty': 6, 'unit_price': 11,
          'uom_id': 3, 'status': 'open'}, is_create=True)
+
+
+def test_cr11_value_line_requires_price():
+    """C-R11：价值合同行必须有有效单价，否则金额上限无判据。"""
+    _conn, ds = _build(contract_status='draft')
+    guard = _guard(ds)
+    base = {'contract_id': 1, 'line_no': '20', 'uom_id': 3, 'contract_qty': 2,
+            'line_type_id': 1, 'measure': 'value', 'contract_amount': 100}
+
+    # 缺失 / 0 / 负价 → 拒绝
+    for price in (None, 0, -1):
+        data = dict(base)
+        if price is not None:
+            data['unit_price'] = price
+        with pytest.raises(SalesContractGuardError) as ei:
+            guard.validate_contract_line_write(data, is_create=True)
+        assert ei.value.rule == 'C-R11'
+        assert ei.value.field_name == 'unit_price'
+
+    guard.validate_contract_line_write(dict(base, unit_price=12.5), is_create=True)
+
+    # 数量合同行不要求单价（数量上限与价钱无关）
+    guard.validate_contract_line_write(
+        {'contract_id': 1, 'line_no': '21', 'uom_id': 3, 'contract_qty': 2,
+         'line_type_id': 1, 'measure': 'quantity'}, is_create=True)
+
+
+def test_g14_value_line_requires_priced_order():
+    """G-14：价值合同行释放时订单行必须有有效单价（防金额边静默记 0）。"""
+    _conn, ds = _build(measure='value', contract_amount=1000)
+    guard = _guard(ds)
+
+    with pytest.raises(SalesContractGuardError) as ei:
+        guard.validate_line_write(
+            {'id': 21, 'contract_line_id': 11, 'qty': 6, 'uom_id': 3,
+             'status': 'open'}, is_create=True)
+    assert ei.value.rule == 'G-14'
+    assert ei.value.field_name == 'unit_price'
+
+    # 单价 0 由更具体的 G-12（价格不符）先拦，G-14 只负责「完全缺失」
+    with pytest.raises(SalesContractGuardError) as ei:
+        guard.validate_line_write(
+            {'id': 21, 'contract_line_id': 11, 'qty': 6, 'unit_price': 0,
+             'uom_id': 3, 'status': 'open'}, is_create=True)
+    assert ei.value.rule == 'G-12'
+
+    guard.validate_line_write(
+        {'id': 21, 'contract_line_id': 11, 'qty': 6, 'unit_price': 12.5,
+         'uom_id': 3, 'status': 'open'}, is_create=True)
+
+    # 数量合同行不要求定价（0 元赠品行仍可释放）
+    _conn2, ds2 = _build()
+    _guard(ds2).validate_line_write(
+        {'id': 21, 'contract_line_id': 11, 'qty': 6, 'uom_id': 3,
+         'status': 'open'}, is_create=True)
+
