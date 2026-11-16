@@ -1030,7 +1030,7 @@ purchase_contract_schedule  ← 只做承诺节奏，不下发 PO
 ### 20.3 确认不改动
 
 - agreement 类型不拆 BPA/CPA/计划协议（OQ-9）；不新增 blanket release 单据类型。
-- 价格阶梯、请购直连合同、预付款/里程碑、期次计划：维持 §1、§18.1 结论。
+- 价格阶梯、请购直连合同、预付款/里程碑、期次计划：维持 §1、§18.1 结论；Wave B 细化方案见 [spec-purchase-contract-wave-b-2026-11-17.md](./spec-purchase-contract-wave-b-2026-11-17.md)。
 - `billing_method` 仅合同侧；PO 行无该列，服务计费由 `service_confirmation` 承接（既有链路）。
 
 ### 20.4 验证口径
