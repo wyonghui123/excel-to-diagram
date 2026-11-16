@@ -1,6 +1,6 @@
 # 销售合同对象模型 Spec（Sales Contract Object Model）
 
-> 版本：v1.5 草案 ｜ 日期：2026-11-15 ｜ 状态：待评审（Wave A 已落地：两张 schema + v277 建表 + v278 外键接线 + v279 释放规则 + 合同/订单守卫拦截器；v1.5 完成 OQ-1~OQ-9 决议回填、服务合同边界（§13.5）与 Wave B 服务字段清单）
+> 版本：v1.6 草案 ｜ 日期：2026-11-16 ｜ 状态：待评审（Wave A 已落地：两张 schema + v277 建表 + v278 外键接线 + v279 释放规则 + 合同/订单守卫拦截器；Wave B 已落地：v280~v283 + G-9/G-10 + OQ-2/4/5；v1.6 依据 Fusion 官方文档第四次核实修正期次与 `billing_relevance` 口径）
 > 上游契约：[spec-sales-order-billing-object-model-2026-11-07.md](./spec-sales-order-billing-object-model-2026-11-07.md)（D20 / #2301 / #2365 / #3427）
 > 平台基线：`document:` 六件套（G13）、`doc_flow_rule`（v215）、`v_doc_flow_consumed_qty`、`type_definitions.scope_bo`（T-D20）、逆向档位 `REVERSAL_PROFILES`
 > 样板：[spec-vendor-invoice-object-model-2026-11-11.md](./spec-vendor-invoice-object-model-2026-11-11.md)（「新对象零新机制」落地范式）
@@ -200,7 +200,9 @@ deletion_policy:
 
 G-10：同一合同行的 Σ `planned_qty` ≤ `contract_qty`，Σ `ratio_percent` ≤ 100；已取消行不可计划期次。
 
-超期次释放的处置（拦截 / 警告 / 允许顺延）按 OQ-4 统一收敛到 `sc_over_release_mode`（默认 `warn` 放行、超量即脱钩），期次对象本身不再单开开关；「期次余量对账」留待 Wave C（§12 R5）。
+超期次释放的处置（拦截 / 警告 / 允许顺延）按 OQ-4 统一收敛到 `sc_over_release_mode`（默认 `warn` 放行、超量即脱钩），期次对象本身不再单开开关。
+
+**语义边界（2026-11-16 对标核实）**：本对象是**数量交付期次**（计划量 / 计划比例），与 Oracle Fusion 的 `bill plan`（**金额计费期次**，位于 Enterprise Contracts 合同侧、合同级创建且可跨行复用）**不是同一物**；计费期次仍由订单侧 `customer_invoice_schedule` 承载。因此**本期不做期次归属下发**（订单行不落 `schedule_id`、不按 `requested_date` 归期），超期次只走总量口径的 `sc_over_release_mode` 处置。「期次归属口径 + 期次余量对账」列为 Wave C 明确工作项（§12 R5）。
 
 ### 3.4 与 `sales_order` 的接线（两个 nullable 外键）
 
@@ -400,7 +402,7 @@ if line.get('contract_line_id'):
 | 波次 | 内容 | 交付判据 |
 |---|---|---|
 | **Wave A** | 两张表 + 两个 nullable 外键 + `POOL_SALES_CONTRACT` + `contract_line_release` 规则 + 守卫 G-1~G-8 + 列表/详情页 | 合同可建、可审批、可被订单引用；超量/过期/客户不一致全部拦截 |
-| **Wave B** | `sales_contract_schedule` + 期次校验 + 续签（新合同，池不复用）；**服务合同落地**：`CTL_STD` / `CTL_SVC` 行类型数据行、合同行 3 个服务字段、G-9 + G-1 行类匹配（§13.5 / §14.8） | 期次计划可下发；续签不继承旧合同余量；服务合同行可建、可释放为服务订单行、不可释放为交货行 |
+| **Wave B** | `sales_contract_schedule` + 期次校验 + 续签（新合同，池不复用）；**服务合同落地**：`CTL_STD` / `CTL_SVC` 行类型数据行、合同行 3 个服务字段、G-9 + G-1 行类匹配（§13.5 / §14.8） | 期次计划可维护并受 G-10 约束（**不下发**到订单行，见 §3.3 语义边界）；续签不继承旧合同余量；服务合同行可建、可释放为服务订单行、不可释放为交货行 |
 | **Wave C** | 合同级收款计划（对齐 `customer_invoice_schedule`）+ price agreement + 合同级金额上限校验（重估 D20 的第二句） | 合同成为 `basis_point=contract_effective_date` 的数据源 |
 
 **Wave A 的迁移与配置清单**
@@ -444,7 +446,7 @@ if line.get('contract_line_id'):
 | R2 | 合同价与订单价口径漂移 | 合同价只作默认值；订单确认即冻结（W0-R9），不做双引擎 |
 | R3 | 合同终止后已释放量无法追回 | 明确写入语义：终止只关剩余量；已释放走各自对象逆向 |
 | R4 | 一个订单行跨多合同行（拆分） | Wave A 禁止（一行一合同行）；如需拆分在 Wave B 讨论 |
-| R5 | 期次计划后置导致 Wave A 无节奏约束 | Wave A 只做总量约束；期次约束明确记为 Wave B 交付项 |
+| R5 | 期次计划后置导致 Wave A 无节奏约束 | Wave A 只做总量约束；Wave B 已交付期次维护 + G-10 静态约束（Σ 量 / Σ 比例上限），但**期次归属下发**与**期次余量对账**仍未做 → **Wave C 工作项**：① 定归属口径（期次绑定 vs SAP 计划协议式**累计量对账**；后者可复用 `v_doc_flow_consumed_qty`，零新机制，优先）；② 若采用绑定，订单行补 nullable 期次外键；③ 对账口径必须与 `customer_invoice_schedule`（**计费**期次）显式区分，禁止与 §3.3 **数量交付期次**混用 |
 
 **开放问题（OQ-1~OQ-9 已于 2026-11-15 决议；OQ-10 已实现）**
 
@@ -560,8 +562,8 @@ Scheduling Agreement（LZ）走 delivery schedule / JIT schedule，用**累计�
 **四条结论**
 
 1. 服务期 + 计费方式落在**合同行**（三家一致）；开票计划是独立子对象；SLA 永远挂工单，不挂合同。
-2. Wave B 落 `sales_contract_line.service_start_date` / `service_end_date` / `billing_method`（+ 可选 `billing_relevance`），**不落**期次参数（`billing_period_count` / `billing_interval_months` / `billing_anchor_date` / `billing_proration`）——期次实例归订单侧 `sales_order_schedules`（A9 / N3）。
-3. **架构差异显式记录**：SAP / Oracle 的服务合同在合同行自行开票，不经销售订单；我方走「服务合同 → 释放服务订单行（`CTL_SVC` 只能释放为服务行）→ 订单期次开票」。这是 D365「合同预生成执行单据」的变体，Wave B 保持；若将来做纯订阅 / 纯服务合同，另起对象，不回填 `sales_contract`。
+2. Wave B 落 `sales_contract_line.service_start_date` / `service_end_date` / `billing_method`，**不落** `billing_relevance`（Fusion Sales Agreement 行仅有 item / 价格 / 折扣 / 起止日，无任何计费开关；`billing_relevance` 是订单侧的计费执行语义 `delivery` / `plan`，由订单行自行判定），**不落**期次参数（`billing_period_count` / `billing_interval_months` / `billing_anchor_date` / `billing_proration`）——计费期次实例归订单侧 `sales_order_schedules`（A9 / N3）。此处「期次」专指**计费期次**，与 §3.3 的**数量交付期次** `sales_contract_schedule` 是两套东西。
+3. **架构差异显式记录**：SAP 的服务合同在**合同行**带 billing plan 自行开票；Oracle Fusion 把计费外移到 **Enterprise Contracts 内的 bill plan**（合同级创建、可关联一条或多条 contract line）后自行开票；两者都**不经销售订单**。我方走「服务合同 → 释放服务订单行（`CTL_SVC` 只能释放为服务行）→ 订单期次开票」。这是 D365「合同预生成执行单据」的变体，Wave B 保持；`billing_method` 落合同行是**粒度下沉后的简化**（Fusion 为合同级 bill plan 共享多行，我方收敛为行级单枚举），Wave C 做合同级收款计划时需重新评估是否上移到头。若将来做纯订阅 / 纯服务合同，另起对象，不回填 `sales_contract`。
 4. `CTL_STD` / `CTL_SVC` 为 Wave B 必落数据行；G-1 增加行类匹配（`delivery_relevant` 对齐，§14.8），并新增 G-9：`contract_line_id` 仅允许销售类订单行（服务合同项行用于生成合同，不消耗额度）。
 
 **证据说明**：SAP S/4 Service Contract 行级 billing plan、Oracle 行级 billing frequency、D365 Agreement 的 invoice setup 与预生成工单、NetSuite 无独立服务合同对象均来自公开官方文档（`S` / `F` / `N` 级）。SAP 服务合同是否定义 visit、SLA 是否挂合同行等细节**未核实**，本文只写已验证部分。
@@ -751,7 +753,7 @@ relations:
 **Wave B 落地清单（OQ 决议后，2026-11-15 确认）**：
 
 1. 补 `CTL_STD` / `CTL_SVC` 两行 `type_definitions` 数据行（当前迁移 0 条，`scope_bo='sales_contract'`）+ `line_type_assignment` 至少一条兜底；`CT` 头类型的 `default_type_id` 指向 `CTL_STD`。
-2. `sales_contract_line` 补 3 个服务字段（§13.5）：`service_start_date` / `service_end_date` / `billing_method`（枚举同订单：`fixed_price` / `time_and_material` / `milestone`），可选 `billing_relevance`；**不补**期次参数。
+2. `sales_contract_line` 补 3 个服务字段（§13.5）：`service_start_date` / `service_end_date` / `billing_method`（枚举同订单：`fixed_price` / `time_and_material` / `milestone`），**不落** `billing_relevance`（订单侧计费执行语义，由订单行自行判定，§13.5 第 2 条）；**不补**期次参数。
 3. 守卫：G-1 增加行类匹配（`CTL_SVC` ⇔ 订单行 `line_category=service`；`CTL_STD` ⇔ 交货 / 物料行），G-9 限制 `contract_line_id` 仅销售类行。
 4. OQ-2 阈值审批、OQ-4 超量脱钩警告、OQ-5 `previous_contract_id` 三处一并排入 Wave B（§9）。
 5. `sales_contract_schedule` 期次计划（§3.3）：`v283` 建表 + 2 索引；守卫 G-10（区间倒置 / 量比二选一 / Σ 超合同量与 100% / 期次越出合同行有效期）。
@@ -834,3 +836,4 @@ attach_edge(ds, platform_ds, 'contract_line_release', contract_line_id,
 | v1.3 | 2026-11-15 | 落地 Wave A 接线：`v278__sales_contract_links.py`（`sales_orders.contract_id` / `sales_order_lines.contract_line_id` 两个 nullable 列 + 2 索引；schema yaml 补字段/关系/表单/索引后重生成快照）、`POOL_SALES_CONTRACT` 常量、`v279__sales_contract_doc_flow_rule.py`（`contract_line_release` 规则种子：`contract_qty → qty`，pool=sales_contract，head_fk_field=order_id）；§14.7 `copied_fields` 改为 `[]`、`display_fields` 改为 `[line_no]`（源行无合同头字段，引擎要求 copied 字段两端存在） |
 | v1.4 | 2026-11-15 | 落地 Wave A 守卫：`sales_contract_guard_service.py`（G-1~G-8 + C-R2/R3/R5/R6/R7 + 释放边 attach/反冲）、`sales_contract_guard_interceptor.py`（P48）、订单守卫接线（默认值 + G-1~G-7 + 行后 `sync_release_edge`）；§14.11 补「重新占用 `target_item` 必须带版本号」实现修正（反冲不改原边 status，裸 id 会被幂等判定为重放） |
 | v1.5 | 2026-11-15 | OQ-1~OQ-9 全部决议回填（头部产品三次核实：SAP / Oracle Fusion / D365 / NetSuite）；新增 §13.5 服务合同边界（SO=Solution Order 定位、`CTL_SVC` 只能释放为服务行、与 SAP/Oracle「合同自行开票」的架构差异）；§9 / §14.8 补 Wave B 服务合同落地清单（`CTL_STD` / `CTL_SVC` 数据行、合同行 3 个服务字段、G-9 + G-1 行类匹配、`previous_contract_id`）；OQ-7 由「不支持」改为「Wave C 支持」 |
+| v1.6 | 2026-11-16 | Fusion 官方文档第四次核实（Sales Agreement 行属性 / 一条订单行只引一条协议 / commitment amount 上限 / Enterprise Contracts 合同级 bill plan）。据此修正三处口径：① §3.3 增加「数量交付期次 ≠ Fusion 计费期次 bill plan」语义边界，明确本期不下发期次归属；② §9 Wave B 判据由「期次计划可下发」改为「可维护 + G-10 约束（不下发）」；③ §12 R5 由风险陈述升级为 Wave C 三项明确工作项（归属口径 / 可选外键 / 与计费期次显式区分）；④ §13.5 `billing_relevance` 由「可选」改为「不落」、补 Fusion 合同级 bill plan 与行级 `billing_method` 的简化关系 |

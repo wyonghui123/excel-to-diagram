@@ -480,7 +480,7 @@ fields:
     db_column: billing_method
     nullable: true
     max_length: 30
-    description: 服务行计费方式（与订单行同枚举，引用时快照到订单行）
+    description: 服务行计费方式（与订单行同枚举；合同语义字段，不自动带出到订单行）
     enum_values:
       - value: fixed_price
         label: 固定价
