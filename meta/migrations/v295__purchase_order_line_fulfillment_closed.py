@@ -48,6 +48,23 @@ def _allows_closed(conn: sqlite3.Connection) -> bool:
     return "'closed'" in match.group(1)
 
 
+def _ensure_columns(conn: sqlite3.Connection, source: str, target: str) -> None:
+    """补齐重建表中缺失的列.
+
+    存量库的列可能是 ALTER TABLE 追加的（sqlite_master 的 CREATE 语句里没有），
+    重建时若不补，后续 INSERT ... SELECT 会报 "table has no column"。
+    """
+    existing = {item[1] for item in conn.execute(
+        'PRAGMA table_info({0})'.format(target))}
+    for _cid, name, ctype, _notnull, _dflt, _pk in conn.execute(
+            'PRAGMA table_info({0})'.format(source)):
+        if name in existing:
+            continue
+        conn.execute('ALTER TABLE {0} ADD COLUMN "{1}" {2}'.format(
+            target, name, ctype or 'TEXT'))
+        print('  - [ADD] 重建表补列 {0}.{1}'.format(target, name))
+
+
 def _do_check(conn: sqlite3.Connection) -> None:
     if not _table_exists(conn, TABLE):
         print(f'  - [SKIP] 表 {TABLE} 不存在')
@@ -81,6 +98,7 @@ def _do_check(conn: sqlite3.Connection) -> None:
         conn.execute('BEGIN')
         conn.execute('DROP TABLE IF EXISTS {0}'.format(REBUILD_TABLE))
         conn.execute(new_sql)
+        _ensure_columns(conn, TABLE, REBUILD_TABLE)
         conn.execute('INSERT INTO {0} ({1}) SELECT {1} FROM {2}'.format(
             REBUILD_TABLE, col_list, TABLE))
         conn.execute('DROP TABLE {0}'.format(TABLE))
