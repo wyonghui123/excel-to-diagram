@@ -131,6 +131,73 @@ class NotificationInboxService:
             except Exception:
                 return None
 
+    def create_for_message(
+        self,
+        user_id: Any,
+        delivery_id: Any,
+        occurrence: Dict[str, Any],
+        *,
+        title: Optional[str] = None,
+        body: Optional[str] = None,
+        link: Optional[str] = None,
+    ) -> Optional[int]:
+        """为消息来源（message_occurrences）的 in_app 投递写收件箱行。
+
+        `title/body` 是 as-of 快照：目录文案后续变更不影响历史行。
+        """
+        if self.ds is None or user_id is None or delivery_id is None:
+            return None
+        try:
+            user_id = int(user_id)
+            delivery_id = int(delivery_id)
+        except (TypeError, ValueError):
+            return None
+
+        existing = self._find_by_user_delivery(user_id, delivery_id)
+        if existing:
+            return existing.get('id')
+
+        occurrence = occurrence or {}
+        row = {
+            'user_id': user_id,
+            'delivery_id': delivery_id,
+            'event_id': occurrence.get('event_id'),
+            'message_occurrence_id': occurrence.get('id'),
+            'message_code': occurrence.get('message_code'),
+            'message_type': occurrence.get('message_type'),
+            'message_kind': occurrence.get('message_kind'),
+            'object_type': occurrence.get('object_type') or '',
+            'object_id': _to_object_id(occurrence.get('object_id')),
+            'event_type': None,
+            'title': (title or occurrence.get('message_code') or '')[:250],
+            'body': (body or occurrence.get('text') or '')[:2000],
+            'link': link,
+            'task_id': None,
+            'read_at': None,
+            'dismissed_at': None,
+            'created_at': occurrence.get('created_at') or _now(),
+            'retention_until': occurrence.get('expires_at') or (
+                datetime.now() + timedelta(days=RETENTION_DAYS)
+            ).isoformat(),
+        }
+        try:
+            return self.ds.insert(INBOX_TABLE, row)
+        except Exception as e:
+            logger.warning("[inbox] 消息来源写入失败（按已存在处理）: %s", e)
+            existing = self._find_by_user_delivery(user_id, delivery_id)
+            return existing.get('id') if existing else None
+
+    def acknowledge_message(self, user_id: Any, inbox_id: Any) -> bool:
+        """W/S 的业务确认：写 `message_occurrences.acknowledged_at`，不改 `read_at`。"""
+        row = self.ds.find_by_id(INBOX_TABLE, int(inbox_id))
+        if not row or str(row.get('user_id')) != str(user_id):
+            return False
+        occurrence_id = row.get('message_occurrence_id')
+        if not occurrence_id:
+            return False
+        from meta.services.message_recorder import MessageRecorder
+        return MessageRecorder(self.ds).acknowledge(occurrence_id, user_id)
+
     def _find_by_user_delivery(
         self, user_id: int, delivery_id: int
     ) -> Optional[Dict[str, Any]]:

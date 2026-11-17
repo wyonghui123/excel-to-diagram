@@ -497,6 +497,10 @@ async function _doRequest(method, url, options, traceId, startTime) {
   if (body.total !== undefined) {
     result.total = body.total
   }
+  // 分页元数据（如 /api/v1/notifications/inbox 的 {page,page_size,total}）
+  if (body.pagination !== undefined) {
+    result.pagination = body.pagination
+  }
 
   for (const interceptor of responseInterceptors) {
     try { interceptor(result) } catch (_) { /* ignore */ }

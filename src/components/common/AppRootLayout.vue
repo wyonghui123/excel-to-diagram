@@ -10,6 +10,7 @@
     @logo-click="goHome"
     @user-command="handleUserCommand"
     @help-click="openHelp"
+    @notification-click="goNotifications"
   >
     <template #header-actions>
       <LocaleSwitcher />
@@ -44,7 +45,7 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, watch } from 'vue'
+import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { AppLayout } from '@/components/common'
 import { HelpCenterDrawer } from '@/components/common/HelpCenterDrawer'
@@ -52,6 +53,7 @@ import LocaleSwitcher from '@/components/common/LocaleSwitcher.vue'
 import AccountSettingsDialog from '@/components/AccountSettingsDialog.vue'
 import { useTabStore } from '@/stores/tabStore'
 import { useAuthStore } from '@/stores/authStore'
+import { useNotificationStore } from '@/stores/notificationStore'
 import { useMenuPermissions } from '@/composables/useMenuPermissions'
 import { useMenuCache } from '@/composables/useMetaCache'
 import { useInstanceInfo } from '@/composables/useInstanceInfo'
@@ -62,6 +64,7 @@ const router = useRouter()
 const route = useRoute()
 const tabStore = useTabStore()
 const authStore = useAuthStore()
+const notificationStore = useNotificationStore()
 const { accessibleMenus, loadMenuPermissions, reset: resetMenuPermissions } = useMenuPermissions()
 const menuCache = useMenuCache()
 const { displayName, loadInstanceInfo } = useInstanceInfo()
@@ -258,6 +261,13 @@ onMounted(async () => {
   if (readHelpQuery() && authStore.isLoggedIn) {
     helpOpen.value = true
   }
+  if (authStore.isLoggedIn) {
+    notificationStore.startRealtime()
+  }
+})
+
+onUnmounted(() => {
+  notificationStore.stopRealtime()
 })
 
 watch(() => authStore.isLoggedIn, async (loggedIn) => {
@@ -268,6 +278,9 @@ watch(() => authStore.isLoggedIn, async (loggedIn) => {
     if (helpAutoScenario.value) {
       helpOpen.value = true
     }
+    notificationStore.startRealtime()
+  } else {
+    notificationStore.reset()
   }
 })
 
@@ -321,6 +334,10 @@ async function handleUserCommand(command) {
 
 function goHome() {
   router.push('/')
+}
+
+function goNotifications() {
+  router.push('/notifications')
 }
 </script>
 

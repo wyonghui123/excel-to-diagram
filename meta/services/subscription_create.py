@@ -44,12 +44,23 @@ def subscription_create_handler(params: Dict[str, Any], context: Dict[str, Any])
     if not object_type:
         return {'success': False, 'data': None, 'message': 'object_type 必填'}
 
-    channel = params.get('channel', 'websocket')
-    if channel not in ('websocket', 'webhook'):
-        return {'success': False, 'data': None, 'message': "channel 必须是 'websocket' 或 'webhook'"}
+    # FR-7：渠道词表收敛（websocket→in_app；飞书 IM 目标→im）
+    from meta.core.notification_contract import normalize_channel
+    channel = normalize_channel(params.get('channel'))
+    if (channel == 'webhook'
+            and str(params.get('webhook_url') or '').strip().lower().startswith(
+                ('feishu://', 'lark://'))):
+        channel = 'im'
 
     if channel == 'webhook' and not params.get('webhook_url'):
         return {'success': False, 'data': None, 'message': 'webhook 模式必须提供 webhook_url'}
+
+    # P1-e：外部地址安全校验（与 notification_api 创建订阅同口径）
+    if params.get('webhook_url'):
+        from meta.core.notification_security import validate_outbound_url
+        url_ok, url_error = validate_outbound_url(params['webhook_url'], allow_feishu=True)
+        if not url_ok:
+            return {'success': False, 'data': None, 'message': url_error}
 
     event_types = params.get('event_types', ['created', 'updated', 'deleted'])
     if not isinstance(event_types, list):

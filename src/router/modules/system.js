@@ -122,5 +122,19 @@ export default [
     name: 'integration-imports',
     component: () => import('@/views/SystemManagement/IntegrationImports.vue'),
     meta: { title: '导入交付面', requiresAuth: true, requiresAdmin: true }
+  },
+  {
+    // 消息中心（FR-10）：顶栏铃铛入口，登录用户均可访问
+    path: '/notifications',
+    name: 'notifications',
+    component: () => import('@/views/NotificationCenter/NotificationCenterPage.vue'),
+    meta: { title: '消息中心', requiresAuth: true }
+  },
+  {
+    // 消息订阅设置（FR-10）：对象类型 × 事件类型 × 通道
+    path: '/settings/notifications',
+    name: 'notification-settings',
+    component: () => import('@/views/Settings/NotificationSettingsPage.vue'),
+    meta: { title: '消息订阅设置', requiresAuth: true }
   }
 ]

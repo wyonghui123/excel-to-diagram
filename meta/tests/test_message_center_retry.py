@@ -246,7 +246,9 @@ def test_all_failed_marks_failed_and_schedules_backoff(_, monkeypatch):
         event = _get_event(ds)
         assert event['status'] == 'failed'
         assert event['status_reason'] == STATUS_REASON_ALL_FAILED
-        assert event['retry_count'] == 1
+        # v2.2（FR-15）：retry_count 为废弃投影，不再随失败递增；
+        # 尝试次数的唯一真源是 delivery.attempts
+        assert event['retry_count'] == 0
 
         delivery = _get_deliveries(ds)[0]
         assert delivery['status'] == 'failed'

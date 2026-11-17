@@ -12,6 +12,7 @@ from meta.core.query_spec import parse_query_spec
 from flask_socketio import SocketIO, emit, join_room, leave_room
 import logging
 import json
+import os
 import time
 from datetime import datetime
 
@@ -19,13 +20,15 @@ from meta.services.websocket_manager import websocket_manager
 from meta.services.token_service import TokenService
 from meta.services.auth_middleware import login_required, get_current_user, is_admin
 from meta.core.change_event_types import normalize as normalize_event_type
+from meta.core.notification_contract import DELIVERY_CHANNELS, normalize_channel
+from meta.core.notification_security import redact_subscription, validate_outbound_url
 
 logger = logging.getLogger(__name__)
 
 notification_bp = Blueprint('notification', __name__, url_prefix='/api/v1/notifications')
 
-#: 与 change_subscriptions DDL 的 chk_channel 保持一致
-SUBSCRIPTION_CHANNELS = ('in_app', 'email', 'webhook', 'sms')
+#: 与 change_subscriptions DDL 的 chk_channel 保持一致（词表唯一事实源见 notification_contract）
+SUBSCRIPTION_CHANNELS = DELIVERY_CHANNELS
 
 socketio = None
 ds = None
@@ -78,6 +81,23 @@ def _inbox_service():
     return NotificationInboxService(ds)
 
 
+def _mask_subscription(row):
+    """订阅读回显：webhook_secret 脱敏为 has_secret（P1-e / FR-8）。"""
+    return redact_subscription(row)
+
+
+def _ws_allowed_origins():
+    """WebSocket CORS 白名单（P1-e）：env 可覆盖，默认仅本机前端端口。"""
+    raw = os.environ.get('META_WS_ALLOWED_ORIGINS', '')
+    origins = [o.strip() for o in raw.split(',') if o.strip()]
+    if origins:
+        return origins
+    return [
+        'http://localhost:3006', 'http://127.0.0.1:3006',
+        'http://localhost:3000', 'http://127.0.0.1:3000',
+    ]
+
+
 def init_notification_api(datasource):
     """初始化通知 API"""
     global ds
@@ -90,7 +110,7 @@ def init_socketio(app):
     
     socketio = SocketIO(
         app,
-        cors_allowed_origins="*",
+        cors_allowed_origins=_ws_allowed_origins(),
         async_mode='threading',
         ping_timeout=60,
         ping_interval=25
@@ -104,8 +124,6 @@ def init_socketio(app):
         from flask_socketio import request as socket_request
 
         token = socket_request.cookies.get('auth_token', '')
-        if not token:
-            token = socket_request.args.get('token', '')
         if not token:
             auth_header = socket_request.headers.get('Authorization', '')
             if auth_header.startswith('Bearer '):
@@ -153,9 +171,22 @@ def init_socketio(app):
     
     @socketio.on('subscribe')
     def handle_subscribe(data):
-        """处理订阅请求"""
+        """处理订阅请求（仅允许订阅本人连接，P1-e）"""
         from flask_socketio import request as socket_request
-        
+
+        data = data if isinstance(data, dict) else {}
+        client = websocket_manager.get_client(socket_request.sid)
+        if not client:
+            emit('error', {'message': 'Unauthorized'})
+            return
+
+        requested_user = data.get('user_id')
+        if requested_user not in (None, '') and not _same_user(
+            requested_user, client.user_id
+        ):
+            emit('error', {'message': '您没有执行此操作的权限'})
+            return
+
         object_type = data.get('object_type')
         event_types = data.get('event_types', ['created', 'updated', 'deleted', 'state_changed'])
         if isinstance(event_types, list):
@@ -238,7 +269,7 @@ def get_subscriptions():
     
     return jsonify({
         'success': True,
-        'data': subscriptions or []
+        'data': [_mask_subscription(s) for s in (subscriptions or [])]
     })
 
 
@@ -283,8 +314,20 @@ def create_subscription():
             status=400
         )
 
+    # FR-7：飞书 IM 目标统一记 channel='im'（旧写法 webhook + feishu:// 自动归一）
+    if channel == 'webhook' and str(webhook_url or '').strip().lower().startswith(
+        ('feishu://', 'lark://')
+    ):
+        channel = 'im'
+
     if channel == 'webhook' and not webhook_url and connection_id is None:
         return error_response('webhook channel 需要 webhook_url 或 connection_id')
+
+    # P1-e：外部地址安全校验（SSRF），飞书 IM 目标允许 feishu:// / lark://
+    if webhook_url:
+        url_ok, url_error = validate_outbound_url(webhook_url, allow_feishu=True)
+        if not url_ok:
+            return error_response(url_error, status=400)
     
     subscription = {
         'user_id': user_id,
@@ -309,7 +352,7 @@ def create_subscription():
             sub_id, user_id, object_type, channel
         )
         
-        return ok(subscription), 201
+        return ok(_mask_subscription(subscription)), 201
         
     except Exception as e:
         logger.error("Failed to create subscription: %s", e)
@@ -333,7 +376,7 @@ def get_subscription(sub_id):
     if subscription.get('user_id') != user_id:
         return error_response('您没有执行此操作的权限', status=403)
     
-    return ok(subscription)
+    return ok(_mask_subscription(subscription))
 
 
 @notification_bp.route('/subscriptions/<int:sub_id>', methods=['PUT'])
@@ -378,10 +421,20 @@ def update_subscription(sub_id):
         update_data['event_types'] = json.dumps(event_types) if isinstance(event_types, list) else event_types
     
     if 'channel' in data:
+        if data['channel'] not in SUBSCRIPTION_CHANNELS:
+            return error_response(
+                f"channel 必须是 {'/'.join(SUBSCRIPTION_CHANNELS)} 之一",
+                status=400
+            )
         update_data['channel'] = data['channel']
     
     if 'webhook_url' in data:
-        update_data['webhook_url'] = data['webhook_url']
+        raw_url = data.get('webhook_url') or ''
+        if raw_url:
+            url_ok, url_error = validate_outbound_url(raw_url, allow_feishu=True)
+            if not url_ok:
+                return error_response(url_error, status=400)
+        update_data['webhook_url'] = raw_url
     
     if 'webhook_secret' in data:
         update_data['webhook_secret'] = data['webhook_secret']
@@ -403,7 +456,7 @@ def update_subscription(sub_id):
         
         updated = ds.find_by_id('change_subscriptions', sub_id)
         
-        return ok(updated)
+        return ok(_mask_subscription(updated))
         
     except Exception as e:
         logger.error("Failed to update subscription: %s", e)
@@ -437,6 +490,61 @@ def delete_subscription(sub_id):
     except Exception as e:
         logger.error("Failed to delete subscription: %s", e)
         return error_response(str(e), status=500)
+
+
+@notification_bp.route('/subscriptions/<int:sub_id>/test', methods=['POST'])
+@login_required
+def test_subscription(sub_id):
+    """订阅测试发送（FR-9/FR-10）：不写投递记录，不影响未读数。"""
+    user_id = _current_user_id()
+
+    if not ds:
+        return error_response('Service not initialized', status=500)
+
+    subscription = ds.find_by_id('change_subscriptions', sub_id)
+    if not subscription:
+        return error_response('订阅不存在', status=404)
+    if not _same_user(subscription.get('user_id'), user_id):
+        return error_response('您没有执行此操作的权限', status=403)
+
+    channel = normalize_channel(subscription.get('channel'))
+
+    if channel == 'in_app':
+        from meta.services.websocket_manager import websocket_manager
+
+        try:
+            unread_count = _inbox_service().unread_count(user_id)
+        except Exception as e:
+            logger.warning("test subscription unread_count failed: %s", e)
+            unread_count = 0
+
+        sent = websocket_manager.emit_to_user(user_id, 'change_event', {
+            'test': True,
+            'inbox_id': None,
+            'unread_count': unread_count,
+            'object_type': subscription.get('object_type'),
+            'object_id': 0,
+            'event_type': 'created',
+            'payload': {
+                'title': '订阅测试',
+                'summary': '来自消息中心的测试消息',
+            },
+            'subscription_id': sub_id,
+            'timestamp': datetime.now().isoformat(),
+        })
+        return ok({
+            'status': 'delivered' if sent else 'skipped',
+            'channel': 'in_app',
+            'sent': sent,
+            'error': '' if sent else '当前没有在线的站内连接',
+        })
+
+    if channel in ('email', 'sms'):
+        return error_response('该通道暂不支持测试发送', status=400)
+
+    from meta.services.change_event_dispatcher import ChangeEventDispatcher
+
+    return ok(ChangeEventDispatcher(ds).deliver_test(subscription))
 
 
 @notification_bp.route('/events', methods=['GET'])

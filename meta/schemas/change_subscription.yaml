@@ -74,6 +74,8 @@ fields:
           label: 邮件
         - value: webhook
           label: Webhook
+        - value: im
+          label: 即时通讯（飞书）
         - value: sms
           label: 短信
 

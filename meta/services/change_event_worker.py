@@ -107,10 +107,11 @@ class ChangeEventWorker:
 
     # ----------------------------------------------------------- processing
     def run_once(self) -> Dict[str, Any]:
-        """执行一轮：派发 pending 事件 + 到期的自动重试。"""
+        """执行一轮：派发 pending 事件 + 待投递消息 + 到期的自动重试。"""
         processed = self.process_pending()
+        messages = self.process_pending_messages()
         retries = self.process_due_retries()
-        return {'processed': processed, 'retries': retries}
+        return {'processed': processed, 'messages': messages, 'retries': retries}
 
     def process_pending(self) -> int:
         """派发一批 pending 事件，返回实际处理条数。"""
@@ -140,6 +141,40 @@ class ChangeEventWorker:
                 )
         return processed
 
+    def process_pending_messages(self) -> int:
+        """派发尚未投递的 E/W 消息（message 来源，不经 change_events）。"""
+        now = datetime.now().isoformat()
+        try:
+            rows = self.ds.execute(
+                'SELECT o.id FROM message_occurrences o '
+                'LEFT JOIN notification_deliveries d '
+                "  ON d.source_type = 'message' AND d.source_id = o.id "
+                " AND d.recipient_key = 'user:' || o.user_id AND d.channel = 'in_app' "
+                "WHERE o.message_type IN ('E','W') AND o.user_id IS NOT NULL "
+                '  AND d.id IS NULL AND (o.expires_at IS NULL OR o.expires_at > ?) '
+                'ORDER BY o.id ASC LIMIT ?',
+                (now, self.batch_size),
+            ).fetchall()
+        except Exception as e:
+            logger.debug('[change_event_worker] 查询待投递消息跳过: %s', e)
+            return 0
+
+        processed = 0
+        for row in rows or []:
+            occurrence_id = int(row[0])
+            occurrence = self.ds.find_by_id('message_occurrences', occurrence_id)
+            if not occurrence:
+                continue
+            try:
+                result = self.dispatcher.dispatch_message(occurrence)
+                if result.get('status') != 'skipped':
+                    processed += 1
+            except Exception as e:
+                logger.warning(
+                    '[change_event_worker] 消息投递失败: occurrence=%s err=%s',
+                    occurrence_id, e)
+        return processed
+
     def process_due_retries(self, now: Optional[datetime] = None) -> Dict[str, int]:
         """执行到期的自动重试。"""
         try:
@@ -159,6 +194,7 @@ class ChangeEventWorker:
         while self._running:
             try:
                 processed = self.process_pending()
+                processed += self.process_pending_messages()
                 now = time.monotonic()
                 if now - self._last_retry >= self.retry_interval:
                     self.process_due_retries()

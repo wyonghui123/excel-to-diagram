@@ -36,6 +36,37 @@
     </div>
 
     <div class="app-header__right">
+      <button
+        class="app-header__notification-btn"
+        type="button"
+        :aria-label="t('notification.bell', '消息中心')"
+        :title="t('notification.bell', '消息中心')"
+        @click="emit('notification-click')"
+      >
+        <el-badge
+          :value="notificationStore.unreadCount"
+          :max="99"
+          :hidden="notificationStore.unreadCount === 0"
+        >
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path
+              d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            />
+            <path
+              d="M13.73 21a2 2 0 0 1-3.46 0"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            />
+          </svg>
+        </el-badge>
+      </button>
+
       <UserMenu
         :user="currentUser"
         :menu-items="userMenuItems"
@@ -51,6 +82,8 @@ import { computed } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAppStore } from '@/stores/appStore'
 import { useAuthStore } from '@/stores/authStore'
+import { useNotificationStore } from '@/stores/notificationStore'
+import { t } from '@/i18n'
 import { BreadcrumbNav } from '@/components/common/BreadcrumbNav'
 import { UserMenu } from '@/components/common/UserMenu'
 import { useInstanceInfo } from '@/composables/useInstanceInfo'
@@ -118,6 +151,7 @@ const emit = defineEmits([
 const router = useRouter()
 const appStore = useAppStore()
 const authStore = useAuthStore()
+const notificationStore = useNotificationStore()
 
 // [FIX 2026-10-13] 未显式传入时回落 useInstanceInfo（唯一品牌名来源），
 // 避免组件各自硬编码默认值导致部署改名漏改。
@@ -272,7 +306,14 @@ function handleUserCommand(key) {
 }
 
 .app-header__notification-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
   border: none;
+  border-radius: 4px;
   background: transparent;
   color: var(--el-text-color-regular, #606266);
 }
@@ -280,6 +321,10 @@ function handleUserCommand(key) {
 .app-header__notification-btn:hover {
   background: var(--el-fill-color-light, #f5f7fa);
   color: var(--yonyou-orange-600, #ea580c);
+}
+
+.app-header__notification-btn :deep(.el-badge__content) {
+  transform: translateY(-50%) translateX(100%) scale(0.9);
 }
 
 .app-header__ai-btn,

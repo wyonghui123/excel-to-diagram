@@ -28,20 +28,57 @@ fields:
       meaning: 自增主键
       primary_key: true
       export_visible: false
+  - id: source_type
+    name: 来源类型
+    type: string
+    db_column: source_type
+    required: true
+    default: event
+    max_length: 20
+    description: event（change_events）/ message（message_occurrences）
+    enum_values:
+      - {value: event, label: 变更事件}
+      - {value: message, label: 消息}
+    ui: {widget: select, title: 来源类型, width: 110}
+  - id: source_id
+    name: 来源 ID
+    type: integer
+    db_column: source_id
+    description: change_events.id 或 message_occurrences.id；与 source_type 组成投递事实键
+    ui: {widget: number, title: 来源 ID, width: 110}
   - id: event_id
     name: 变更事件
     type: integer
     db_column: event_id
-    required: true
-    description: change_events.id（事件归属校验与重试去抖的锚点）
+    description: change_events.id（事件来源；消息来源为空）
     ui: {widget: number, title: 变更事件, width: 110}
+  - id: message_occurrence_id
+    name: 消息记录
+    type: integer
+    db_column: message_occurrence_id
+    description: message_occurrences.id（消息来源；事件来源为空）
+    ui: {widget: number, title: 消息记录, width: 110}
   - id: subscription_id
     name: 订阅
     type: integer
     db_column: subscription_id
-    required: true
-    description: change_subscriptions.id（订阅内联端点回退来源）
+    description: change_subscriptions.id（规则收件人投递时为空，改由 recipient_key 标识）
     ui: {widget: number, title: 订阅, width: 110}
+  - id: recipient_key
+    name: 幂等键
+    type: string
+    db_column: recipient_key
+    required: true
+    max_length: 120
+    description: 投递幂等键（订阅 sub:<id> / 收件人 user:<id>），唯一键 source×recipient×channel
+    semantics: {export_visible: false}
+  - id: rule_id
+    name: 通知规则
+    type: string
+    db_column: rule_id
+    max_length: 120
+    description: 命中的通知规则 id（规则收件人投递；订阅投递为空）
+    ui: {widget: text, title: 通知规则, width: 160}
   - id: user_id
     name: 接收用户
     type: integer
@@ -178,6 +215,9 @@ indexes:
   - fields: [event_id]
     name: idx_delivery_event
     description: 按事件聚合投递状态
+  - fields: [source_type, source_id]
+    name: idx_delivery_source
+    description: 按来源（事件/消息）查询投递
 
 relations:
   - id: event
@@ -187,7 +227,15 @@ relations:
     source_field: event_id
     target_field: id
     cardinality: N:1
-    description: 投递所属变更事件
+    description: 事件来源的投递归属（消息来源为空）
+  - id: message
+    name: 消息记录
+    type: reference
+    target: message_occurrence
+    source_field: message_occurrence_id
+    target_field: id
+    cardinality: N:1
+    description: 消息来源的投递归属（事件来源为空）
   - id: subscription
     name: 订阅
     type: reference

@@ -33,6 +33,7 @@ from datetime import datetime, timedelta
 from typing import Any, Dict, Iterable, List, Optional
 
 from meta.core.change_event_types import EVENT_TYPE_LABELS, normalize
+from meta.core.notification_contract import normalize_channel
 
 logger = logging.getLogger(__name__)
 
@@ -59,16 +60,12 @@ MAX_DELIVERY_ATTEMPTS = 5
 #: last_error 截断长度（脱敏由调用方保证）
 LAST_ERROR_LIMIT = 500
 
-#: notification_deliveries.channel CHECK 允许值
-DELIVERY_CHANNELS = ('in_app', 'webhook', 'im', 'email', 'sms')
-
 #: 集成连接（spec FR-2/FR-3）：订阅可改引用连接，投递落库带 connection_id
 CONNECTIONS_TABLE = 'integration_connection'
 #: 面向人的渠道 ⇒ target_type='human'，其余（系统对接）⇒ 'system'
 HUMAN_CHANNELS = ('in_app', 'email', 'sms', 'im')
 #: 连接 retry_max 硬上限（与 integration_connection_service.RETRY_MAX_LIMIT 对齐）
 RETRY_MAX_CAP = 10
-_CHANNEL_ALIASES = {'mail': 'email', 'websocket': 'in_app'}
 
 #: P1-d 通道限速：外部通道同通道串行 + 每秒最多 N 条；in_app 不限速
 RATE_LIMIT_CHANNELS = ('webhook', 'im')
@@ -193,9 +190,30 @@ class ChangeEventDispatcher:
             logger.warning("[change_event] match subscriptions failed: %s", e)
             return stats
 
-        stats['matched'] = len(subscriptions)
+        # [notification M8-3 2026-11-16] 规则优先、订阅补充（spec §13.6）：
+        # 无 notification 规则时 rule_matched=False，订阅列表保持原样。
+        rule_targets: List[Dict[str, Any]] = []
+        try:
+            from meta.services.notification_rule_service import (
+                NotificationRuleService,
+            )
+            plan = NotificationRuleService(self.ds).plan(event, subscriptions)
+            if plan.rule_matched:
+                subscriptions = plan.subscriptions
+                # [B 2026-11-17] 规则收件人没有订阅行：按 收件人×通道 合成投递目标，
+                # 以 recipient_key 落 notification_deliveries 后走同一条投递链。
+                if plan.send:
+                    rule_targets = self._rule_targets(plan)
+                else:
+                    self._count_suppressed(plan.suppress_reason)
+        except Exception as exc:  # noqa: BLE001 - 通知规则失败不影响存量派发
+            logger.warning(
+                "[change_event] notification rule plan failed: %s", exc)
 
-        for sub in subscriptions:
+        targets = subscriptions + rule_targets
+        stats['matched'] = len(targets)
+
+        for sub in targets:
             channel = self._channel(sub)
             existing = self._find_delivery(event_id, sub, channel)
             if existing is not None and existing.get('status') != STATUS_PENDING:
@@ -291,6 +309,15 @@ class ChangeEventDispatcher:
                         "[change_event] 读取订阅失败: subscription=%s err=%s",
                         row.get('subscription_id'), e,
                     )
+            if not sub and row.get('recipient_key'):
+                # 规则收件人投递没有订阅行：用投递行还原最小投递目标
+                sub = {
+                    'id': None,
+                    'rule_id': row.get('rule_id'),
+                    'recipient_key': row.get('recipient_key'),
+                    'channel': row.get('channel'),
+                    'user_id': row.get('user_id'),
+                }
             if not sub:
                 self._update_delivery(row.get('id'), {
                     'status': STATUS_SKIPPED,
@@ -368,6 +395,34 @@ class ChangeEventDispatcher:
                 stats[key] += result.get(key, 0)
 
         return stats
+
+    # ------------------------------------------------------------ test entry
+    def deliver_test(self, sub: Dict[str, Any]) -> Dict[str, Any]:
+        """订阅测试发送：复用真实投递链，但不写投递记录/收件箱。
+
+        仅用于 `POST /subscriptions/<id>/test` 的外部通道（webhook/im）；
+        in_app 由 API 层直接推送在线连接，不经过本方法。
+        """
+        event = {
+            'id': 0,
+            'object_type': sub.get('object_type') or '',
+            'object_id': 0,
+            'event_type': 'created',
+            'changed_fields': [],
+            'old_values': {},
+            'new_values': {},
+            'payload': {
+                'title': '订阅测试',
+                'summary': '来自消息中心的测试消息',
+            },
+            'created_at': datetime.now().isoformat(),
+        }
+        status = self._deliver(sub, event, None)
+        return {
+            'status': status,
+            'channel': self._channel(sub),
+            'error': '' if status == 'delivered' else (self._last_error or ''),
+        }
 
     # --------------------------------------------------------------- matching
     def _match(self, event: Dict[str, Any]) -> List[Dict[str, Any]]:
@@ -449,33 +504,90 @@ class ChangeEventDispatcher:
 
     # --------------------------------------------------------------- delivery
     @staticmethod
+    def _rule_targets(plan) -> List[Dict[str, Any]]:
+        """规则决策 → 投递目标（每条 收件人×通道 一条，无订阅行）。"""
+        decision = getattr(plan, 'decision', None)
+        if decision is None:
+            return []
+        targets: List[Dict[str, Any]] = []
+        for channel in decision.channels or []:
+            for entry in decision.recipients or []:
+                for user_id in entry.get('user_ids') or []:
+                    uid = int(user_id)
+                    targets.append({
+                        'id': None,
+                        'rule_id': decision.rule_key,
+                        'channel': channel,
+                        'user_id': uid,
+                        'recipient_key': 'user:%s' % uid,
+                    })
+        return targets
+
+    @staticmethod
+    def _count_suppressed(reason: Optional[str]) -> None:
+        """规则抑制计数（spec M8-4）；指标失败不影响派发。"""
+        try:
+            from meta.core.observability import metrics_labeled_inc
+            metrics_labeled_inc(
+                'notification_suppressed_total',
+                'Notification suppressed count by reason',
+                ('reason',), (str(reason or 'unknown'),),
+            )
+        except Exception:  # silent-ok: 指标失败不影响主流程
+            pass
+
+    @staticmethod
+    def _recipient_key(sub: Dict[str, Any], channel: str) -> Optional[str]:
+        """投递幂等键：规则收件人 user:<id>，订阅行 sub:<id>。"""
+        key = sub.get('recipient_key')
+        if key:
+            return str(key)
+        subscription_id = sub.get('id')
+        if subscription_id is not None:
+            return 'sub:%s' % subscription_id
+        user_id = sub.get('user_id')
+        if user_id is not None:
+            return 'user:%s' % user_id
+        return None
+
+    @staticmethod
     def _channel(sub: Dict[str, Any]) -> str:
         """订阅 channel 归一为 notification_deliveries 允许值。"""
-        raw = str(sub.get('channel') or 'in_app').strip().lower()
-        if 'webhook' in raw:
-            return 'webhook'
-        channel = _CHANNEL_ALIASES.get(raw, raw)
-        return channel if channel in DELIVERY_CHANNELS else 'in_app'
+        return normalize_channel(sub.get('channel'))
 
     def _find_delivery(
         self, event_id: int, sub: Dict[str, Any], channel: str
     ) -> Optional[Dict[str, Any]]:
-        """按 UNIQUE(event_id, subscription_id, channel) 取已有投递记录。"""
-        if self.ds is None:
+        """按 UNIQUE(source_type, source_id, recipient_key, channel) 取已有投递记录。
+
+        v287 之后以来源键查询；未迁移的旧库退回 (event_id, recipient_key, channel)。
+        """
+        if self.ds is None or not event_id:
             return None
-        subscription_id = sub.get('id')
-        if not event_id or subscription_id is None:
+        recipient_key = self._recipient_key(sub, channel)
+        if recipient_key is None:
             return None
+        filters: Dict[str, Any] = {'channel': channel}
+        if (self._delivery_column_ok('source_type')
+                and self._delivery_column_ok('source_id')):
+            filters['source_type'] = 'event'
+            filters['source_id'] = event_id
+        else:
+            filters['event_id'] = event_id
+        if self._delivery_column_ok('recipient_key'):
+            filters['recipient_key'] = recipient_key
+        else:
+            # 未执行 v283 的旧库：规则投递无订阅行，无法落库（fail-open）
+            subscription_id = sub.get('id')
+            if subscription_id is None:
+                return None
+            filters['subscription_id'] = subscription_id
         try:
-            rows = self.ds.find(DELIVERIES_TABLE, filters={
-                'event_id': event_id,
-                'subscription_id': subscription_id,
-                'channel': channel,
-            }, limit=1)
+            rows = self.ds.find(DELIVERIES_TABLE, filters=filters, limit=1)
         except Exception as e:
             logger.warning(
-                "[change_event] 投递记录查询失败: event_id=%s subscription=%s err=%s",
-                event_id, subscription_id, e,
+                "[change_event] 投递记录查询失败: event_id=%s recipient=%s err=%s",
+                event_id, recipient_key, e,
             )
             return None
         return rows[0] if rows else None
@@ -578,7 +690,15 @@ class ChangeEventDispatcher:
             return None
         event_id = int(event.get('id') or 0)
         subscription_id = sub.get('id')
-        if not event_id or subscription_id is None:
+        recipient_key = self._recipient_key(sub, channel)
+        if not event_id or recipient_key is None:
+            return None
+        has_recipient_key = self._delivery_column_ok('recipient_key')
+        if not has_recipient_key and subscription_id is None:
+            logger.warning(
+                "[change_event] 规则投递需先执行 v283 迁移，已跳过: event_id=%s",
+                event_id,
+            )
             return None
         # spec FR-3：落投递时写 connection_id / target_type / direction
         connection = self._resolve_connection(sub)
@@ -587,7 +707,8 @@ class ChangeEventDispatcher:
             direction = 'outbound'
         payload: Dict[str, Any] = {
             'event_id': event_id,
-            'subscription_id': int(subscription_id),
+            'subscription_id': (int(subscription_id)
+                                if subscription_id is not None else None),
             'user_id': sub.get('user_id'),
             'channel': channel,
             'target': ((connection or {}).get('endpoint')
@@ -599,6 +720,18 @@ class ChangeEventDispatcher:
             'delivered_at': None,
             'created_at': datetime.now().isoformat(),
         }
+        # v287 来源键：消息来源与事件来源共用同一张投递表
+        if (self._delivery_column_ok('source_type')
+                and self._delivery_column_ok('source_id')):
+            payload.update({
+                'source_type': 'event',
+                'source_id': event_id,
+                'message_occurrence_id': None,
+            })
+        if has_recipient_key:
+            payload['recipient_key'] = recipient_key
+            if sub.get('rule_id'):
+                payload['rule_id'] = sub.get('rule_id')
         if self._delivery_columns_ok():
             payload.update({
                 'connection_id': (connection or {}).get('id'),
@@ -694,6 +827,81 @@ class ChangeEventDispatcher:
         except Exception:
             return None
 
+    # --------------------------------------------------- 消息来源（v2.2 §9-B）
+    def dispatch_message(self, occurrence: Dict[str, Any]) -> Dict[str, Any]:
+        """把一条 `message_occurrences` 投递到 in_app 收件箱。
+
+        消息来源不写 `change_events`，也不参与事件状态聚合；幂等键为
+        `(source_type='message', source_id=occurrence.id, recipient_key, channel)`。
+        返回 `{'status': delivered|skipped|failed, 'delivery_id': ...}`。
+        """
+        if self.ds is None:
+            return {'status': 'skipped', 'delivery_id': None}
+        occurrence = occurrence or {}
+        occurrence_id = occurrence.get('id')
+        user_id = occurrence.get('user_id')
+        message_type = occurrence.get('message_type')
+        if not occurrence_id or not user_id or message_type not in ('E', 'W'):
+            return {'status': 'skipped', 'delivery_id': None}
+        if not self._delivery_column_ok('source_type'):
+            logger.warning('[change_event] 投递表未迁移（缺 source_type），跳过消息派发')
+            return {'status': 'skipped', 'delivery_id': None}
+
+        recipient_key = 'user:%s' % user_id
+        channel = 'in_app'
+        existing = self.ds.find(
+            DELIVERIES_TABLE,
+            filters={
+                'source_type': 'message',
+                'source_id': occurrence_id,
+                'recipient_key': recipient_key,
+                'channel': channel,
+            },
+            limit=1,
+        )
+        if existing and existing[0].get('status') in ('delivered', 'skipped'):
+            return {'status': existing[0].get('status'),
+                    'delivery_id': existing[0].get('id')}
+
+        delivery_id = (existing[0].get('id') if existing else None)
+        if delivery_id is None:
+            delivery_id = self.ds.insert(DELIVERIES_TABLE, {
+                'source_type': 'message',
+                'source_id': occurrence_id,
+                'event_id': occurrence.get('event_id'),
+                'message_occurrence_id': occurrence_id,
+                'recipient_key': recipient_key,
+                'user_id': user_id,
+                'channel': channel,
+                'status': STATUS_PENDING,
+                'attempts': 0,
+                'created_at': datetime.now().isoformat(),
+            })
+
+        status = 'failed'
+        try:
+            from meta.services.notification_inbox_service import NotificationInboxService
+            inbox_id = NotificationInboxService(self.ds).create_for_message(
+                user_id, delivery_id, occurrence)
+            status = 'delivered' if inbox_id else 'skipped'
+        except Exception as e:  # noqa: BLE001 - 单条消息失败不影响其它消息
+            logger.warning('[change_event] 消息投递失败: occurrence=%s err=%s',
+                           occurrence_id, e)
+            self.ds.update(DELIVERIES_TABLE, delivery_id, {
+                'status': 'failed', 'attempts': int(
+                    (existing[0].get('attempts') if existing else 0) or 0) + 1,
+                'last_error': str(e)[:500],
+            })
+            return {'status': 'failed', 'delivery_id': delivery_id}
+
+        self.ds.update(DELIVERIES_TABLE, delivery_id, {
+            'status': status,
+            'attempts': int((existing[0].get('attempts') if existing else 0) or 0) + 1,
+            'delivered_at': datetime.now().isoformat() if status == 'delivered' else None,
+            'last_error': None,
+        })
+        return {'status': status, 'delivery_id': delivery_id}
+
     @staticmethod
     def normalize_event(event: Dict[str, Any]) -> Dict[str, Any]:
         """把 DB 行里的 JSON 字符串字段还原为对象，供重投使用。"""
@@ -725,9 +933,9 @@ class ChangeEventDispatcher:
                     "模板 %s 不支持渠道 %s" % (template.get('event_name'), channel))
                 return 'skipped'
         try:
-            if channel == 'webhook':
+            if channel in ('webhook', 'im'):
                 outcome = self._deliver_webhook(sub, event)
-            elif channel in ('email', 'sms', 'im'):
+            elif channel in ('email', 'sms'):
                 logger.debug(
                     "[change_event] channel=%s 本期未启用，跳过订阅 %s", channel, sub.get('id')
                 )
@@ -799,7 +1007,8 @@ class ChangeEventDispatcher:
             logger.debug("[change_event] subscription=%s 缺投递地址，跳过", sub.get('id'))
             return 'skipped'
         # P1-d 限速：外部通道（含飞书群机器人 / 应用 IM）同通道串行 + 每秒上限
-        self.rate_limiter.acquire('webhook')
+        channel = self._channel(sub)
+        self.rate_limiter.acquire(channel if channel in RATE_LIMIT_CHANNELS else 'webhook')
         im_chat_id = parse_feishu_im_target(url)
         if im_chat_id is not None:
             return self._deliver_feishu_im(sub, event, im_chat_id)
@@ -980,19 +1189,18 @@ class ChangeEventDispatcher:
             self._mark(event_id, STATUS_FAILED, STATUS_REASON_ALL_FAILED)
 
     def _mark(self, event_id: int, status: str, reason: Optional[str] = None) -> None:
+        """事件状态是投递集合的投影（FR-15）：不递增 retry_count，
+        delivered_at 取投递行的 MAX(delivered_at)。"""
         if not event_id or self.ds is None:
             return
         update: Dict[str, Any] = {'status': status, 'status_reason': reason}
         if status == STATUS_DELIVERED:
-            update['delivered_at'] = datetime.now().isoformat()
-        elif status == STATUS_FAILED:
-            current = self.ds.find_by_id(EVENTS_TABLE, event_id) or {}
-            update['retry_count'] = int(current.get('retry_count') or 0) + 1
+            update['delivered_at'] = self._max_delivered_at(event_id)
         try:
             self.ds.update(EVENTS_TABLE, event_id, update)
         except Exception as e:
             # 兼容未执行 add_change_event_retry_columns.sql 的旧表：缺少 status_reason 时
-            # 退化为只更新 status（delivered_at / retry_count 仍保留）。
+            # 退化为只更新 status（delivered_at 仍保留）。
             if 'status_reason' in str(e).lower():
                 update.pop('status_reason', None)
                 try:
@@ -1001,3 +1209,15 @@ class ChangeEventDispatcher:
                 except Exception as retry_err:
                     e = retry_err
             logger.warning("[change_event] mark status failed: event_id=%s err=%s", event_id, e)
+
+    def _max_delivered_at(self, event_id: int) -> Optional[str]:
+        """投递完成时间的唯一真源：MAX(notification_deliveries.delivered_at)。"""
+        try:
+            row = self.ds.execute(
+                'SELECT MAX(delivered_at) FROM %s WHERE event_id = ?' % DELIVERIES_TABLE,
+                (event_id,),
+            ).fetchone()
+        except Exception:
+            return datetime.now().isoformat()
+        value = row[0] if row else None
+        return value or datetime.now().isoformat()

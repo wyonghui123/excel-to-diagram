@@ -1,0 +1,182 @@
+# 消息历史（消息中心唯一真源，spec v2.2 §8）
+# 纪律：一条消息一行；文本为渲染后的 as-of 快照，目录文案变更不回写历史；
+#       投递与已读不在此表（见 notification_deliveries / notification_inbox）。
+id: message_occurrence
+name: 消息历史
+table_name: message_occurrences
+description: 校验/规则/导入/动作产生的消息历史（E/W/I/S，按事务追溯）
+module: integration
+generic_api_mode: disabled
+
+semantics:
+  meaning: 消息历史
+  category: auxiliary
+  aliases: [消息记录, MessageOccurrence, 消息历史]
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics: {meaning: 自增主键, primary_key: true, export_visible: false}
+  - id: transaction_id
+    name: 事务
+    type: string
+    db_column: transaction_id
+    required: true
+    max_length: 100
+    description: 一次请求/任务边界生成的追踪号
+    ui: {widget: text, title: 事务, width: 200}
+  - id: message_code
+    name: 消息号
+    type: string
+    db_column: message_code
+    required: true
+    max_length: 40
+    description: message_catalog.yaml 中的 <CLASS>-<NNNN>
+    ui: {widget: text, title: 消息号, width: 120}
+  - id: message_type
+    name: 消息类型
+    type: string
+    db_column: message_type
+    required: true
+    max_length: 1
+    description: E 错误 / W 警告 / I 信息 / S 成功
+    enum_values:
+      - {value: E, label: 错误, color: danger}
+      - {value: W, label: 警告, color: warning}
+      - {value: I, label: 信息, color: info}
+      - {value: S, label: 成功, color: success}
+    ui:
+      widget: select
+      title: 消息类型
+      width: 100
+      options:
+        - {value: E, label: 错误, color: danger}
+        - {value: W, label: 警告, color: warning}
+        - {value: I, label: 信息, color: info}
+        - {value: S, label: 成功, color: success}
+  - id: message_kind
+    name: 展示意图
+    type: string
+    db_column: message_kind
+    required: true
+    default: feedback
+    max_length: 20
+    description: feedback / processing / confirmation / info
+    ui: {widget: text, title: 展示意图, width: 110}
+  - id: disposition
+    name: 处置语义
+    type: string
+    db_column: disposition
+    required: true
+    default: info
+    max_length: 20
+    description: block / warn_ack / info / success / abort
+    ui: {widget: text, title: 处置语义, width: 110}
+  - id: error_code
+    name: 错误码
+    type: string
+    db_column: error_code
+    max_length: 40
+    description: 机器分类码（meta/core/error_codes.py）
+    ui: {widget: text, title: 错误码, width: 160}
+  - id: text
+    name: 消息文本
+    type: text
+    db_column: text
+    required: true
+    description: 渲染后的 as-of 快照
+    ui: {widget: textarea, title: 消息文本}
+  - id: params_json
+    name: 渲染参数
+    type: text
+    db_column: params_json
+    description: 渲染使用的 token 参数（JSON）
+    semantics: {export_visible: false}
+  - id: object_type
+    name: 业务对象
+    type: string
+    db_column: object_type
+    max_length: 100
+    ui: {widget: text, title: 业务对象, width: 150}
+  - id: object_id
+    name: 对象 ID
+    type: integer
+    db_column: object_id
+    ui: {widget: number, title: 对象 ID, width: 110}
+  - id: field_id
+    name: 字段
+    type: string
+    db_column: field_id
+    max_length: 100
+    ui: {widget: text, title: 字段, width: 130}
+  - id: user_id
+    name: 用户
+    type: integer
+    db_column: user_id
+    ui: {widget: number, title: 用户, width: 110}
+  - id: source
+    name: 来源
+    type: string
+    db_column: source
+    required: true
+    max_length: 20
+    description: validation / rule / import / integration / system / action
+    ui: {widget: text, title: 来源, width: 110}
+  - id: event_id
+    name: 变更事件
+    type: integer
+    db_column: event_id
+    ui: {widget: number, title: 变更事件, width: 110}
+  - id: audit_log_id
+    name: 审计日志
+    type: integer
+    db_column: audit_log_id
+    ui: {widget: number, title: 审计日志, width: 110}
+  - id: acknowledged_at
+    name: 确认时间
+    type: datetime
+    db_column: acknowledged_at
+    description: W/S 的业务确认（不等于收件箱已读）
+    ui: {widget: datetime, title: 确认时间, width: 170}
+  - id: resolved_at
+    name: 解决时间
+    type: datetime
+    db_column: resolved_at
+    ui: {widget: datetime, title: 解决时间, width: 170}
+  - id: expires_at
+    name: 过期时间
+    type: datetime
+    db_column: expires_at
+    ui: {widget: datetime, title: 过期时间, width: 170}
+  - id: dedupe_key
+    name: 去重键
+    type: string
+    db_column: dedupe_key
+    max_length: 200
+    description: 同事务同字段同消息只留一条
+    semantics: {export_visible: false}
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    required: true
+    ui: {widget: datetime, title: 创建时间, width: 170, sortable: true}
+
+indexes:
+  - fields: [transaction_id]
+    name: idx_occurrence_transaction
+    description: 按请求追踪
+  - fields: [dedupe_key]
+    name: idx_occurrence_dedupe
+    description: 去重查询
+  - fields: [message_code, created_at]
+    name: idx_occurrence_code_time
+    description: 按消息号统计
+  - fields: [expires_at]
+    name: idx_occurrence_expires
+    description: 过期清理
