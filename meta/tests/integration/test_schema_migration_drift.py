@@ -17,6 +17,7 @@ import pytest
 
 pytestmark = [pytest.mark.integration, pytest.mark.slow]
 
+from meta.core import bo_completeness
 from meta.core.datasource import get_data_source
 from meta.core.migration_runner import run_all_migrations
 from meta.core.schema_generator import sync_schema_from_meta
@@ -56,7 +57,7 @@ def _drift_lines(report):
 
 @pytest.fixture(scope='module')
 def migrated_schema(tmp_path_factory):
-    """临时库：YAML 基线 + 全量迁移 → 实际结构。"""
+    """临时库：YAML 基线 + 全量迁移 → (库路径, 期望结构, 实际结构)。"""
     db_path = tmp_path_factory.mktemp('migration_drift') / 'drift.db'
     ds = get_data_source('sqlite', path=str(db_path))
     try:
@@ -66,13 +67,33 @@ def migrated_schema(tmp_path_factory):
         actual = load_db_schema(ds)
     finally:
         ds.disconnect()
-    return build_expected_schema(meta_objects), actual
+    return db_path, build_expected_schema(meta_objects), actual
 
 
 def test_migrations_do_not_drift_from_yaml(migrated_schema):
-    expected, actual = migrated_schema
+    _db_path, expected, actual = migrated_schema
     report = compare_schema(expected, actual)
     drift = _drift_lines(report)
     assert not drift, (
         '全量迁移后的库结构与 YAML 期望漂移（典型原因：迁移里手写的建表/重建 DDL '
         '没跟上 YAML 的枚举/类型变更）:\n  ' + '\n  '.join(drift))
+
+
+@pytest.mark.parametrize('bo', ['purchase_contract', 'sales_contract'])
+def test_registered_bo_seeds_exist_after_migrations(migrated_schema, bo):
+    """[P0-2 验收] 迁移库上合同类 BO 的种子 ERROR=0。
+
+    purchase_order 未纳入：其种子迁移 v177 在「YAML 基线 + 全量重放」下会因
+    menus.page_type CHECK 与历史迁移不兼容而中止（存量迁移链无法从零重建，
+    属既有问题，另立任务），与本文件要守的枚举/种子漂移无关。
+    """
+    db_path, _expected, _actual = migrated_schema
+    ds = get_data_source('sqlite', path=str(db_path))
+    try:
+        issues = bo_completeness.check(bo, ds)
+    finally:
+        ds.disconnect()
+
+    errors = [i for i in issues if i.level == bo_completeness.ERROR]
+    assert not errors, '{0} 种子完备性 ERROR:\n{1}'.format(
+        bo, bo_completeness.format_issues(errors))

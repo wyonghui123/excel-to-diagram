@@ -77,12 +77,13 @@
 **测试 A（L0，快速）**：`meta/tests/test_schema_enum_consistency.py`
 
 - 用与 `sync_schema` 完全同源的装载入口取期望结构，解析 `generated_schema.sql` 得到实际结构，断言 `compare()` 的 `check_missing` 为空。
-- 禁止另写 YAML 解析器；若 `sync_schema` 的装载入口是 `main()` 内联，先抽成 `load_meta_objects()` 纯函数（仅搬移，不改行为）。
+- 禁止另写 YAML 解析器：直接复用 `sync_schema.get_all_meta_objects()`（已存在，无需新抽函数）。
 
 **测试 B（L2，integration）**：`meta/tests/integration/test_schema_migration_drift.py`
 
-- 建临时 SQLite → 依序执行 `meta/migrations/` 全部迁移 → 调 `sync_schema` 比对函数 → 断言 0 漂移。
-- 该测试是 v294 类问题的唯一有效防线；慢，登记为 L2（参考 `docs/testing/README.md` 分层，只改 `env_flags.py`）。
+- 建临时 SQLite → `sync_schema_from_meta()` 按当前 YAML 建基线（= 新库启动路径）→ 依序执行 `meta/migrations/` 全部迁移 → `load_db_schema()` + `compare_schema()` → 断言 0 漂移。
+- 实施结论（2026-11-17）：存量迁移链**无法从零重建**（如 v177 在 `menus.page_type` CHECK 上与当前快照不兼容而中止），属既有问题，另立任务。故本测试只断言 `check_missing` / `missing_columns` / `type_mismatches`，`missing_tables` 仅豁免已登记的历史退役表 `group_data_permissions`（v072 RENAME / v089 DROP）。这意味着它能守住「枚举与列漂移」，不能作为「新库可启动」的证明。
+- 慢（约 27s），登记为 L2（参考 `docs/testing/README.md` 分层）。
 
 ### 3.3 可选收敛（阶段 2 再做）
 
@@ -152,7 +153,8 @@ def format_issues(issues) -> str
 
 ### 4.5 运行时机
 
-- L0 测试 `meta/tests/test_bo_completeness.py`：对 `BO_SEED_REQUIREMENTS` 中每个 BO 调 `check()`，断言无 ERROR。
+- L0 测试 `meta/tests/test_bo_completeness.py`：内存库验证判定逻辑（缺失/豁免/未登记/格式化），不依赖真实平台库。
+- 迁移库断言：`meta/tests/integration/test_schema_migration_drift.py` 在「YAML 基线 + 全量迁移」的临时库上断言 `purchase_contract` / `sales_contract` ERROR=0。`purchase_order` 暂不纳入——v177 在上述重放路径会中止（同 §3.2 的既有问题），其声明自洽性由 L0 的 `test_purchase_order_declaration_is_self_consistent` 覆盖。
 - CI/本地：`python -m meta.core.bo_completeness --check`。
 - 不在服务启动时执行（避免启动依赖种子表存在；与 `rule_scenarios` 的纯代码校验区分）。
 

@@ -1,0 +1,233 @@
+# -*- coding: utf-8 -*-
+"""[P0-2] BO 种子完备性自检（L0：纯判定逻辑）
+
+spec-platform-metadata-completeness-2026-11-17 §4.5。
+
+本文件只验证「判定逻辑」：用内存库按需造表/造种子，不依赖真实平台库。
+「现有 3 个合同/订单对象在迁移库里 ERROR=0」由
+meta/tests/integration/test_schema_migration_drift.py 断言（那里的库是真跑过
+全量迁移的）。
+
+ALLOW_RAW_SQL: 本文件是结构定义型测试，需要自建最小表结构来构造缺失场景。
+"""
+import sqlite3
+
+import pytest
+
+pytestmark = pytest.mark.unit
+
+from meta.core import bo_completeness as bc
+
+_DDL = (
+    'CREATE TABLE type_definitions (id INTEGER PRIMARY KEY, scope_bo TEXT, '
+    'level TEXT, code TEXT, status TEXT, number_sequence_id INTEGER, '
+    'default_type_id INTEGER)',
+    'CREATE TABLE number_sequences (id INTEGER PRIMARY KEY, code TEXT, status TEXT)',
+    'CREATE TABLE permissions (code TEXT PRIMARY KEY)',
+    'CREATE TABLE control_parameter_defs (code TEXT PRIMARY KEY, status TEXT)',
+    'CREATE TABLE approval_policies (code TEXT PRIMARY KEY, status TEXT)',
+    'CREATE TABLE doc_flow_rule (rule_id TEXT, source_bo TEXT, pool TEXT, '
+    'status TEXT)',
+)
+
+
+@pytest.fixture()
+def conn():
+    connection = sqlite3.connect(':memory:')
+    for ddl in _DDL:
+        connection.execute(ddl)
+    yield connection
+    connection.close()
+
+
+def _seed_purchase_contract(conn):
+    conn.execute("INSERT INTO number_sequences (id, code, status) "
+                 "VALUES (1, 'PC', 'active')")
+    conn.execute("INSERT INTO type_definitions (id, scope_bo, level, code, status, "
+                 "number_sequence_id, default_type_id) "
+                 "VALUES (10, 'purchase_contract', 'header', 'PC', 'active', 1, 20)")
+    conn.execute("INSERT INTO type_definitions (id, scope_bo, level, code, status) "
+                 "VALUES (20, 'purchase_contract', 'line', 'PCL_STD', 'active')")
+    conn.execute("INSERT INTO type_definitions (id, scope_bo, level, code, status) "
+                 "VALUES (21, 'purchase_contract', 'line', 'PCL_SVC', 'active')")
+    for code in ('purchase_contract:approve', 'purchase_contract:reject'):
+        conn.execute('INSERT INTO permissions (code) VALUES (?)', (code,))
+    for code in ('pc_approval_threshold', 'pc_over_release_mode'):
+        conn.execute("INSERT INTO control_parameter_defs (code, status) "
+                     "VALUES (?, 'active')", (code,))
+    conn.execute("INSERT INTO approval_policies (code, status) "
+                 "VALUES ('PC_APPROVAL_DEFAULT', 'active')")
+    conn.execute("INSERT INTO doc_flow_rule (rule_id, source_bo, pool, status) "
+                 "VALUES ('purchase_contract_line_release', "
+                 "'purchase_contract_line', 'purchase_contract', 'active')")
+    conn.commit()
+
+
+def _seed_from_declaration(conn, bo):
+    """按 BO_SEED_REQUIREMENTS 自身造种子，验证声明内部自洽。
+
+    仅用于无 doc_flow 规则的 BO（规则/池需额外信息，见 _seed_purchase_contract）。
+    """
+    req = bc.BO_SEED_REQUIREMENTS[bo]
+    seq_code = req.get('numbering')
+    seq_id = None
+    if seq_code:
+        cur = conn.execute("INSERT INTO number_sequences (code, status) "
+                           "VALUES (?, 'active')", (seq_code,))
+        seq_id = cur.lastrowid
+    ids = {}
+    for level, code in req['types']:
+        cur = conn.execute(
+            "INSERT INTO type_definitions (scope_bo, level, code, status) "
+            "VALUES (?, ?, ?, 'active')", (bo, level, code))
+        ids[(level, code)] = cur.lastrowid
+    first_line = next((ids[(level, code)] for level, code in req['types']
+                       if level == 'line'), None)
+    for level, code in req['types']:
+        if level != 'header':
+            continue
+        conn.execute('UPDATE type_definitions SET number_sequence_id=?, '
+                     'default_type_id=? WHERE id=?',
+                     (seq_id, first_line, ids[(level, code)]))
+    for code in req['permissions']:
+        conn.execute('INSERT INTO permissions (code) VALUES (?)', (code,))
+    for code in req.get('control_parameters') or []:
+        conn.execute("INSERT INTO control_parameter_defs (code, status) "
+                     "VALUES (?, 'active')", (code,))
+    if req.get('approval_policy'):
+        conn.execute("INSERT INTO approval_policies (code, status) "
+                     "VALUES (?, 'active')", (req['approval_policy'],))
+    conn.commit()
+
+
+def _errors(issues):
+    return [i for i in issues if i.level == bc.ERROR]
+
+
+def test_healthy_bo_has_no_issues(conn):
+    _seed_purchase_contract(conn)
+    issues = bc.check('purchase_contract', ds=conn)
+    assert issues == [], bc.format_issues(issues)
+
+
+def test_purchase_order_declaration_is_self_consistent(conn):
+    """声明本身的编号/默认行类型必须能自洽（漏改一边会在这里失败）。"""
+    _seed_from_declaration(conn, 'purchase_order')
+    errors = _errors(bc.check('purchase_order', ds=conn))
+    assert not errors, bc.format_issues(errors)
+
+
+def test_missing_type_is_error(conn):
+    _seed_purchase_contract(conn)
+    conn.execute("DELETE FROM type_definitions WHERE code='PCL_SVC'")
+    conn.commit()
+
+    issues = bc.check('purchase_contract', ds=conn)
+    hits = [i for i in _errors(issues) if 'PCL_SVC' in i.item]
+    assert hits, bc.format_issues(issues)
+    assert 'type_definitions' in hits[0].fix_hint
+
+
+def test_numbering_not_bound_is_error(conn):
+    _seed_purchase_contract(conn)
+    conn.execute('UPDATE type_definitions SET number_sequence_id=NULL WHERE id=10')
+    conn.commit()
+
+    hits = [i for i in _errors(bc.check('purchase_contract', ds=conn))
+            if i.item == 'numbering']
+    assert hits and '未挂接' in hits[0].message
+
+
+def test_default_type_must_be_line(conn):
+    _seed_purchase_contract(conn)
+    conn.execute('UPDATE type_definitions SET default_type_id=10 WHERE id=10')
+    conn.commit()
+
+    hits = [i for i in _errors(bc.check('purchase_contract', ds=conn))
+            if i.item == 'default_type']
+    assert hits and '不是本 BO 的有效行类型' in hits[0].message
+
+
+def test_unregistered_pool_is_error(conn):
+    _seed_purchase_contract(conn)
+    conn.execute("UPDATE doc_flow_rule SET pool='foo' WHERE "
+                 "rule_id='purchase_contract_line_release'")
+    conn.commit()
+
+    hits = [i for i in _errors(bc.check('purchase_contract', ds=conn))
+            if i.item == 'doc_flow.pool']
+    assert hits and 'foo' in hits[0].message
+
+
+def test_missing_control_parameter_is_error(conn):
+    _seed_purchase_contract(conn)
+    conn.execute("DELETE FROM control_parameter_defs WHERE code='pc_over_release_mode'")
+    conn.commit()
+
+    hits = [i for i in _errors(bc.check('purchase_contract', ds=conn))
+            if 'pc_over_release_mode' in i.item]
+    assert hits
+
+
+def test_missing_approval_policy_is_warn_only(conn):
+    _seed_purchase_contract(conn)
+    conn.execute("DELETE FROM approval_policies")
+    conn.commit()
+
+    issues = bc.check('purchase_contract', ds=conn)
+    assert not _errors(issues), bc.format_issues(issues)
+    assert [i for i in issues
+            if i.level == bc.WARN and i.item == 'approval_policy.PC_APPROVAL_DEFAULT']
+
+
+def test_unregistered_bo_with_seeds_warns(conn):
+    _seed_purchase_contract(conn)
+    conn.execute("INSERT INTO type_definitions (id, scope_bo, level, code, status) "
+                 "VALUES (30, 'mystery_bo', 'line', 'X', 'active')")
+    conn.commit()
+
+    hits = [i for i in bc.check_all(ds=conn)
+            if i.level == bc.WARN and i.bo == 'mystery_bo'
+            and i.item == 'registration']
+    assert hits
+
+
+def test_active_exemption_downgrades_to_warn(conn, monkeypatch):
+    _seed_purchase_contract(conn)
+    conn.execute("DELETE FROM type_definitions WHERE code='PCL_SVC'")
+    conn.commit()
+    monkeypatch.setitem(
+        bc.EXEMPTIONS, 'purchase_contract', ('临时豁免', 'pm', '2999-01-01'))
+
+    issues = bc.check('purchase_contract', ds=conn)
+    assert not _errors(issues), bc.format_issues(issues)
+    assert [i for i in issues if 'PCL_SVC' in i.item and '[豁免]' in i.message]
+
+
+def test_expired_exemption_keeps_error(conn, monkeypatch):
+    _seed_purchase_contract(conn)
+    conn.execute("DELETE FROM type_definitions WHERE code='PCL_SVC'")
+    conn.commit()
+    monkeypatch.setitem(
+        bc.EXEMPTIONS, 'purchase_contract', ('临时豁免', 'pm', '2000-01-01'))
+
+    issues = bc.check('purchase_contract', ds=conn)
+    assert [i for i in issues if i.level == bc.ERROR and 'PCL_SVC' in i.item]
+    assert [i for i in issues if i.level == bc.ERROR and i.item == 'exemption']
+
+
+def test_exemption_without_owner_is_rejected(conn, monkeypatch):
+    _seed_purchase_contract(conn)
+    monkeypatch.setitem(bc.EXEMPTIONS, 'purchase_contract', ('无主豁免', '', '2999-01-01'))
+
+    hits = [i for i in bc.check('purchase_contract', ds=conn)
+            if i.level == bc.ERROR and i.item == 'exemption']
+    assert hits and 'owner' in hits[0].message
+
+
+def test_format_issues_is_readable():
+    text = bc.format_issues([
+        bc.Issue(level=bc.ERROR, bo='demo', item='types.header.X',
+                 message='缺少头类型行', fix_hint='INSERT ...')])
+    assert text.startswith('[ERROR] demo.types.header.X')
+    assert 'INSERT' in text
