@@ -154,6 +154,11 @@ class MemDS:
     def execute(self, sql, params=None):
         return self.conn.execute(sql, list(params or []))
 
+    def get_table_columns(self, table_name):
+        """DataSource 形状：列名 → 定义（供服务层按真实列过滤 payload）。"""
+        return {row['name']: {} for row in
+                self.query('PRAGMA table_info("{0}")'.format(table_name))}
+
     def commit(self):
         self.conn.commit()
 

@@ -2726,7 +2726,9 @@ class VendorInvoiceMatchService:
         return new_id
 
     def _insert_lines(self, invoice_id: int, lines: List[Dict[str, Any]],
-                      now: str, negate: bool = True) -> List[int]:
+                      now: str, negate: bool = True, *,
+                      match_status: str = MATCH_MATCHED,
+                      link_original: bool = True) -> List[int]:
         columns = self._columns(LINE_TABLE)
         new_ids: List[int] = []
         for index, line in enumerate(lines, start=1):
@@ -2741,8 +2743,7 @@ class VendorInvoiceMatchService:
             payload.update({
                 'invoice_id': int(invoice_id),
                 'line_no': index,
-                'invoice_line_id': _int(line.get('original_line_id') or line.get('id')),
-                'match_status': MATCH_MATCHED,
+                'match_status': match_status,
                 'match_exception_reason': None,
                 'override_reason': None,
                 'overridden_by': None,
@@ -2752,6 +2753,12 @@ class VendorInvoiceMatchService:
                 'updated_at': now,
                 'updated_by': 'system',
             })
+            if link_original:
+                payload['invoice_line_id'] = _int(
+                    line.get('original_line_id') or line.get('id'))
+            else:
+                # 合同期次等非核销来源：不写原发票行锚点
+                payload.pop('invoice_line_id', None)
             payload = {key: value for key, value in payload.items() if key in columns}
             names = ', '.join(payload)
             marks = ', '.join('?' for _ in payload)

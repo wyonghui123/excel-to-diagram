@@ -22,6 +22,10 @@ from datetime import datetime
 from typing import Any, Callable, Dict, Optional
 
 from meta.services.vendor_invoice_amount_service import VendorInvoiceAmountService
+from meta.services.vendor_invoice_match_service import (
+    MATCH_UNMATCHED,
+    VendorInvoiceMatchService,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -29,7 +33,6 @@ SCHEDULE_TABLE = 'purchase_contract_schedules'
 LINE_TABLE = 'purchase_contract_lines'
 CONTRACT_TABLE = 'purchase_contracts'
 HEADER_TABLE = 'vendor_invoices'
-INVOICE_LINE_TABLE = 'vendor_invoice_lines'
 
 TYPE_SCOPE_BO = 'vendor_invoice'
 TYPE_PREPAYMENT = 'VENDOR_PREPAYMENT'
@@ -102,6 +105,7 @@ class PurchaseContractInvoiceGenerator:
                  number_allocator: Optional[Callable[..., str]] = None):
         self.ds = ds
         self.amount_service = amount_service or VendorInvoiceAmountService(ds)
+        self.invoice_service = VendorInvoiceMatchService(ds)
         self._number_allocator = number_allocator
 
     # ------------------------------------------------------------------ 入口
@@ -218,9 +222,16 @@ class PurchaseContractInvoiceGenerator:
         invoice_no = self._allocate_number(invoice_date, document_type_id)
         now = _now()
         with self.ds.transaction():
-            invoice_id = self._insert_header(
+            # 复用采购发票域的头 / 行插入（列过滤、Decimal 归一、单点维护）
+            invoice_id = self.invoice_service._insert_header(
                 dict(header_values, invoice_no=invoice_no, created_at=now))
-            self._insert_line(invoice_id, dict(line_values, created_at=now))
+            if not invoice_id:
+                raise PurchaseContractInvoiceError(
+                    '发票头写入失败', 'INVOICE_INSERT_FAILED')
+            self.invoice_service._insert_lines(
+                invoice_id, [dict(line_values, created_at=now)], now,
+                negate=False, match_status=MATCH_UNMATCHED,
+                link_original=False)
             cursor = self.ds.execute(
                 'UPDATE {0} SET status = ?, invoice_id = ?, updated_at = ? '
                 'WHERE id = ? AND status = ?'.format(SCHEDULE_TABLE),
@@ -340,31 +351,6 @@ class PurchaseContractInvoiceGenerator:
         }
 
     # ------------------------------------------------------------------ 落库
-    def _insert_header(self, data: Dict[str, Any]) -> int:
-        columns = [key for key, value in data.items() if value is not None]
-        payload = [data[key] for key in columns]
-        names = ', '.join(columns)
-        marks = ', '.join('?' for _ in columns)
-        cursor = self.ds.execute(
-            'INSERT INTO {0} ({1}) VALUES ({2})'.format(HEADER_TABLE, names, marks),
-            payload)
-        invoice_id = int(getattr(cursor, 'lastrowid', 0) or 0)
-        if not invoice_id:
-            raise PurchaseContractInvoiceError(
-                '发票头写入失败', 'INVOICE_INSERT_FAILED')
-        return invoice_id
-
-    def _insert_line(self, invoice_id: int, data: Dict[str, Any]) -> None:
-        data = dict(data, invoice_id=invoice_id, line_no=1,
-                    match_status='unmatched', updated_at=data.get('created_at'))
-        columns = [key for key, value in data.items() if value is not None]
-        payload = [data[key] for key in columns]
-        names = ', '.join(columns)
-        marks = ', '.join('?' for _ in columns)
-        self.ds.execute(
-            'INSERT INTO {0} ({1}) VALUES ({2})'.format(
-                INVOICE_LINE_TABLE, names, marks), payload)
-
     def _allocate_number(self, invoice_date: str, document_type_id: Any) -> str:
         if self._number_allocator is not None:
             return self._number_allocator(invoice_date, document_type_id)
