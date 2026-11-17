@@ -608,6 +608,11 @@ def create_app(db_path=None):
     #   与 app_builder.with_interceptors() 同位补齐 —— 缺任一启动路径都会静默失效。
     from meta.core.interceptors.sales_order_guard_interceptor import SalesOrderGuardInterceptor
     bo_framework.register_interceptor(SalesOrderGuardInterceptor())
+    # [SALES_QUOTATION 2026-11-17] 销售报价单守卫（P47）：报价头 R-SQ-1/3/4/7/8/12/
+    #   13/15/17、报价行 R-SQ-6/12、有效期惰性过期、提交审批与取价金额回写。
+    #   与 app_builder.with_interceptors() 同位补齐 —— 缺任一启动路径都会静默失效。
+    from meta.core.interceptors.sales_quotation_guard_interceptor import SalesQuotationGuardInterceptor
+    bo_framework.register_interceptor(SalesQuotationGuardInterceptor())
     # [SALES_CONTRACT 2026-11-15] 销售合同守卫（P48）：合同头 C-R2/R3/R5/R6 与
     #   合同行 C-R7 / 非 draft 头禁改行、G-8 非 draft 拒删。
     #   与 app_builder.with_interceptors() 同位补齐 —— 缺任一启动路径都会静默失效。

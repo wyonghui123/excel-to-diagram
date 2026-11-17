@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-11-17 14:04:45.635065
+-- 生成时间: 2026-11-17 22:06:02.341397
 
 -- 地址: 结构化地址库（支持对象）：国家 / 省 / 市 / 区 / 街道 / 门牌 / 邮编分列 + 格式化全文；只被引用，不承载用途 / 角色
 CREATE TABLE IF NOT EXISTS addresses (
@@ -3494,6 +3494,104 @@ CREATE TABLE IF NOT EXISTS sales_order_schedules (
     FOREIGN KEY (plant_location_id) REFERENCES locations(id)
 )
 
+-- 销售报价单: 销售报价单头（行见 sales_quotation_line）
+CREATE TABLE IF NOT EXISTS sales_quotations (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    quote_no VARCHAR(30) NOT NULL,
+    document_type_id INTEGER NOT NULL,
+    quote_date DATETIME NOT NULL,
+    valid_from DATETIME,
+    valid_to DATETIME NOT NULL,
+    status VARCHAR(200) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'submitted', 'accepted', 'rejected', 'expired', 'revised', 'cancelled')),
+    approval_status VARCHAR(200) NOT NULL DEFAULT 'not_required' CHECK (approval_status IN ('not_required', 'pending', 'approved', 'rejected')),
+    customer_account_id INTEGER NOT NULL,
+    contact_party_id INTEGER,
+    salesperson_id INTEGER,
+    territory_id INTEGER,
+    org_id INTEGER NOT NULL,
+    sales_org_id INTEGER NOT NULL,
+    division_code VARCHAR(10),
+    currency_id INTEGER NOT NULL,
+    exchange_rate REAL NOT NULL DEFAULT 1,
+    exchange_rate_type VARCHAR(20) CHECK (exchange_rate_type IN ('spot', 'corporate', 'user', 'fixed')),
+    exchange_rate_date DATETIME,
+    payment_term_id INTEGER,
+    incoterm_code VARCHAR(10),
+    project_id INTEGER,
+    customer_reference_no VARCHAR(40),
+    opportunity_id INTEGER,
+    source_inquiry_no VARCHAR(40),
+    price_date DATETIME,
+    price_list_id INTEGER,
+    pricing_procedure_id INTEGER,
+    pricing_status VARCHAR(200) NOT NULL DEFAULT 'pending' CHECK (pricing_status IN ('pending', 'determined', 'manual', 'failed')),
+    header_discount_percent REAL,
+    header_surcharge_percent REAL,
+    net_amount REAL NOT NULL DEFAULT 0,
+    tax_amount REAL NOT NULL DEFAULT 0,
+    gross_amount REAL NOT NULL DEFAULT 0,
+    revision_no INTEGER NOT NULL DEFAULT 1,
+    revised_from_id INTEGER,
+    revised_at DATETIME,
+    description TEXT,
+    created_at DATETIME,
+    updated_at DATETIME,
+    FOREIGN KEY (document_type_id) REFERENCES type_definitions(id),
+    FOREIGN KEY (customer_account_id) REFERENCES customer_accounts(id),
+    FOREIGN KEY (contact_party_id) REFERENCES parties(id),
+    FOREIGN KEY (salesperson_id) REFERENCES salespersons(id),
+    FOREIGN KEY (territory_id) REFERENCES territories(id),
+    FOREIGN KEY (org_id) REFERENCES orgs(id),
+    FOREIGN KEY (sales_org_id) REFERENCES orgs(id),
+    FOREIGN KEY (currency_id) REFERENCES currencies(id),
+    FOREIGN KEY (payment_term_id) REFERENCES payment_terms(id),
+    FOREIGN KEY (project_id) REFERENCES projects(id),
+    FOREIGN KEY (price_list_id) REFERENCES rate_tables(id),
+    FOREIGN KEY (pricing_procedure_id) REFERENCES calc_procedures(id),
+    FOREIGN KEY (revised_from_id) REFERENCES sales_quotations(id)
+)
+
+-- 销售报价单行: 销售报价单行（物料 / 服务 / 文本行）
+CREATE TABLE IF NOT EXISTS sales_quotation_lines (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    quote_id INTEGER NOT NULL,
+    line_no VARCHAR(6) NOT NULL,
+    line_type_id INTEGER NOT NULL,
+    item_id INTEGER,
+    description VARCHAR(500),
+    qty REAL NOT NULL,
+    uom_id INTEGER NOT NULL,
+    unit_price REAL,
+    net_amount REAL NOT NULL DEFAULT 0,
+    tax_code_id INTEGER,
+    tax_base_amount REAL,
+    tax_rate_percent REAL,
+    tax_amount REAL NOT NULL DEFAULT 0,
+    gross_amount REAL NOT NULL DEFAULT 0,
+    requested_date DATETIME,
+    plant_location_id INTEGER,
+    service_start_date DATETIME,
+    service_end_date DATETIME,
+    configuration_id INTEGER,
+    parent_line_id INTEGER,
+    price_transfer_mode VARCHAR(200) DEFAULT 'carry' CHECK (price_transfer_mode IN ('carry', 'recompute_amount', 'repricing')),
+    price_source VARCHAR(200) CHECK (price_source IN ('rate_table', 'manual')),
+    order_probability INTEGER,
+    status VARCHAR(200) NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'closed', 'cancelled')),
+    created_at DATETIME,
+    updated_at DATETIME,
+    FOREIGN KEY (quote_id) REFERENCES sales_quotations(id),
+    FOREIGN KEY (line_type_id) REFERENCES type_definitions(id),
+    FOREIGN KEY (item_id) REFERENCES items(id),
+    FOREIGN KEY (uom_id) REFERENCES uoms(id),
+    FOREIGN KEY (tax_code_id) REFERENCES tax_codes(id),
+    FOREIGN KEY (parent_line_id) REFERENCES sales_quotation_lines(id)
+)
+
 -- 序列号: 序列号主档——按号识别的最小库存单位，当前状态是事件账的投影
 CREATE TABLE IF NOT EXISTS serial_numbers (
     created_by VARCHAR(200),
@@ -5691,6 +5789,31 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_schedule_service_visit ON sales_order_sched
 CREATE INDEX IF NOT EXISTS idx_schedule_order ON sales_order_schedules(order_id)
 CREATE INDEX IF NOT EXISTS idx_schedule_line ON sales_order_schedules(line_id)
 CREATE INDEX IF NOT EXISTS idx_schedule_project ON sales_order_schedules(project_id)
+
+-- Indexes for 销售报价单
+CREATE INDEX IF NOT EXISTS idx_sales_quotations_customer_account_id ON sales_quotations(customer_account_id)
+CREATE INDEX IF NOT EXISTS idx_sales_quotations_salesperson_id ON sales_quotations(salesperson_id)
+CREATE INDEX IF NOT EXISTS idx_sales_quotations_org_id ON sales_quotations(org_id)
+CREATE INDEX IF NOT EXISTS idx_sales_quotations_currency_id ON sales_quotations(currency_id)
+CREATE INDEX IF NOT EXISTS idx_sales_quotations_payment_term_id ON sales_quotations(payment_term_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_sales_quotation_no ON sales_quotations(quote_no)
+CREATE INDEX IF NOT EXISTS idx_sales_quotation_customer_date ON sales_quotations(customer_account_id, quote_date)
+CREATE INDEX IF NOT EXISTS idx_sales_quotation_sales_org_date ON sales_quotations(sales_org_id, quote_date)
+CREATE INDEX IF NOT EXISTS idx_sales_quotation_status ON sales_quotations(status)
+CREATE INDEX IF NOT EXISTS idx_sales_quotation_document_type ON sales_quotations(document_type_id)
+CREATE INDEX IF NOT EXISTS idx_sales_quotation_territory ON sales_quotations(territory_id)
+CREATE INDEX IF NOT EXISTS idx_sales_quotation_project ON sales_quotations(project_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_sales_quotation_revised_from ON sales_quotations(revised_from_id)
+
+-- Indexes for 销售报价单行
+CREATE INDEX IF NOT EXISTS idx_sales_quotation_lines_uom_id ON sales_quotation_lines(uom_id)
+CREATE INDEX IF NOT EXISTS idx_sales_quotation_lines_tax_code_id ON sales_quotation_lines(tax_code_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_sales_quotation_line_no ON sales_quotation_lines(quote_id, line_no)
+CREATE INDEX IF NOT EXISTS idx_sales_quotation_line_item ON sales_quotation_lines(item_id)
+CREATE INDEX IF NOT EXISTS idx_sales_quotation_line_quote_status ON sales_quotation_lines(quote_id, status)
+CREATE INDEX IF NOT EXISTS idx_sales_quotation_line_parent ON sales_quotation_lines(parent_line_id)
+CREATE INDEX IF NOT EXISTS idx_sales_quotation_line_configuration ON sales_quotation_lines(configuration_id)
+CREATE INDEX IF NOT EXISTS idx_sales_quotation_line_type ON sales_quotation_lines(line_type_id)
 
 -- Indexes for 序列号
 CREATE INDEX IF NOT EXISTS idx_serial_numbers_item_id ON serial_numbers(item_id)

@@ -1,0 +1,852 @@
+# 销售报价单行 (Sales Quotation Line)
+# 依据: docs/specs/spec-sales-quotation-object-model-2026-11-17.md v1.4 §3.2 / §4.4 / §8
+#
+# 定位: sales_quotation 的附属明细（child_sections），不单独成菜单。
+#
+# 行级口径:
+#   ① qty > 0（文本行按 qty_required 参数豁免）；item_id 为空时 description 必填。
+#   ② line_type_id 由 items.item_type 驱动（goods→SQL_STD / service→SQL_SVC），
+#      无物料时回退头类型 default_type_id；用户可手工切换。
+#   ③ 金额是快照：net = qty × unit_price；tax 按 tax_code；gross = net + tax。
+#   ④ price_transfer_mode 只用于报价→订单传价策略（P1），不是订单行 pricing_mode。
+#   ⑤ status 极简：open / closed / cancelled，不复制抬头状态机。
+
+id: sales_quotation_line
+name: 销售报价单行
+table_name: sales_quotation_lines
+description: 销售报价单行（物料 / 服务 / 文本行）
+parent_object: sales_quotation
+display_name_field: line_no
+aspects: [audit_aspect]
+hierarchy:
+  enabled: true
+  parent_field: quote_id
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude:
+      - id
+      - created_at
+      - updated_at
+  delete:
+    enabled: true
+    fields: business_only
+    exclude:
+      - id
+      - created_at
+      - updated_at
+  associate:
+    enabled: true
+  dissociate:
+    enabled: true
+
+org_scope:
+  mode: chain
+  via: quote_id
+  host: sales_quotation
+  field: sales_org_id
+  function: sales
+  write_check: true
+
+semantics:
+  category: business_document_line
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  # 父键推断依据（metaService.getParentIdField 取首个 ui.relation = sales_quotation 的字段）
+  - id: quote_id
+    name: 所属报价
+    type: integer
+    db_column: quote_id
+    required: true
+    description: 所属销售报价单
+    semantics:
+      meaning: 所属销售报价单
+      display:
+        type: association
+        target_type: sales_quotation
+        display_field: quote_no
+    value_help:
+      source:
+        type: bo
+        target_bo: sales_quotation
+        value_field: id
+        display_field: quote_no
+        code_field: quote_no
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{quote_no}"
+        columns:
+          - field: quote_no
+            label: 报价单号
+            width: 180
+    ui:
+      widget: select
+      relation: sales_quotation
+      multiple: false
+
+  - id: line_no
+    name: 行号
+    type: string
+    db_column: line_no
+    required: true
+    max_length: 6
+    description: 行号（同单唯一，服务生成）
+    semantics:
+      meaning: 报价行号
+      business_key: true
+      data_category: code
+      searchable: true
+    ui:
+      widget: input
+      editable: false
+
+  - id: line_type_id
+    name: 行类型
+    type: integer
+    db_column: line_type_id
+    required: true
+    description: 行类型（type_definitions，scope_bo='sales_quotation' + level='line'）
+    semantics:
+      meaning: 报价行类型（物料 / 服务 / 文本）
+      display:
+        type: association
+        target_type: type_definition
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: type_definition
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+        value_filter:
+          scope_bo: sales_quotation
+          level: line
+          status: active
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 行类型编码
+            width: 120
+          - field: name
+            label: 行类型名称
+            width: 200
+    ui:
+      widget: select
+      relation: type_definition
+      multiple: false
+
+  - id: item_id
+    name: 物料
+    type: integer
+    db_column: item_id
+    nullable: true
+    description: 物料主数据；为空时 description 必填（文本行 / 自由文本行）
+    semantics:
+      meaning: 报价行物料
+      display:
+        type: association
+        target_type: item
+        display_field: name
+        placeholder: "无物料"
+    value_help:
+      source:
+        type: bo
+        target_bo: item
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+        value_filter:
+          status: active
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} {name}"
+        columns:
+          - field: code
+            label: 物料编码
+            width: 160
+          - field: name
+            label: 物料名称
+            width: 220
+    ui:
+      widget: select
+      relation: item
+      multiple: false
+      clearable: true
+
+  - id: description
+    name: 行描述
+    type: string
+    db_column: description
+    nullable: true
+    max_length: 500
+    description: 行描述；物料为空时必填
+    semantics:
+      meaning: 报价行描述
+      searchable: true
+    ui:
+      widget: textarea
+
+  - id: qty
+    name: 数量
+    type: number
+    db_column: qty
+    required: true
+    description: 报价数量（> 0；文本行按 qty_required 参数豁免）
+    constraints:
+      - type: numeric_range
+        gt: 0
+        decimal_places: 6
+    semantics:
+      meaning: 报价数量
+    ui:
+      widget: input
+
+  - id: uom_id
+    name: 单位
+    type: integer
+    db_column: uom_id
+    required: true
+    description: 计量单位
+    semantics:
+      meaning: 报价计量单位
+      display:
+        type: association
+        target_type: uom
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: uom
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} {name}"
+        columns:
+          - field: code
+            label: 单位编码
+            width: 120
+          - field: name
+            label: 单位名称
+            width: 180
+    ui:
+      widget: select
+      relation: uom
+      multiple: false
+
+  - id: unit_price
+    name: 单价
+    type: number
+    db_column: unit_price
+    nullable: true
+    description: 单价（报价冻结价）；草稿由取价服务写回，可手工覆盖
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 8
+    semantics:
+      meaning: 报价单价
+      hint: 草稿保存时自动取价；手工改价后 price_source=manual
+    ui:
+      widget: input
+
+  - id: net_amount
+    name: 未税金额
+    type: number
+    db_column: net_amount
+    required: true
+    default: 0
+    description: 未税金额（qty × unit_price 快照）
+    constraints:
+      - type: numeric_range
+        decimal_places: 4
+    semantics:
+      meaning: 行未税金额
+    ui:
+      widget: input
+      editable: false
+
+  - id: tax_code_id
+    name: 税码
+    type: integer
+    db_column: tax_code_id
+    nullable: true
+    description: 税码（税率来源）
+    semantics:
+      meaning: 行税码
+      display:
+        type: association
+        target_type: tax_code
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: tax_code
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+        value_filter:
+          status: active
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} {name}"
+        columns:
+          - field: code
+            label: 税码
+            width: 120
+          - field: name
+            label: 名称
+            width: 200
+    ui:
+      widget: select
+      relation: tax_code
+      multiple: false
+      clearable: true
+
+  - id: tax_base_amount
+    name: 计税基数
+    type: number
+    db_column: tax_base_amount
+    nullable: true
+    description: 计税基数（默认 = net_amount）
+    constraints:
+      - type: numeric_range
+        decimal_places: 4
+    semantics:
+      meaning: 行计税基数
+    ui:
+      widget: input
+      editable: false
+
+  - id: tax_rate_percent
+    name: 税率
+    type: number
+    db_column: tax_rate_percent
+    nullable: true
+    description: 税率百分比快照
+    constraints:
+      - type: numeric_range
+        gte: 0
+        lte: 100
+        decimal_places: 6
+    semantics:
+      meaning: 行税率快照
+    ui:
+      widget: input
+      editable: false
+
+  - id: tax_amount
+    name: 税额
+    type: number
+    db_column: tax_amount
+    required: true
+    default: 0
+    description: 行税额
+    constraints:
+      - type: numeric_range
+        decimal_places: 4
+    semantics:
+      meaning: 行税额
+    ui:
+      widget: input
+      editable: false
+
+  - id: gross_amount
+    name: 价税合计
+    type: number
+    db_column: gross_amount
+    required: true
+    default: 0
+    description: 行价税合计（net + tax）
+    constraints:
+      - type: numeric_range
+        decimal_places: 4
+    semantics:
+      meaning: 行价税合计
+    ui:
+      widget: input
+      editable: false
+
+  - id: requested_date
+    name: 客户要求交期
+    type: date
+    db_column: requested_date
+    nullable: true
+    description: 客户要求交期
+    semantics:
+      meaning: 客户要求交期
+      filterable: true
+      filter_type: date
+      filter_label: 要求交期
+      filter_scope: local
+    ui:
+      widget: date
+      clearable: true
+
+  - id: plant_location_id
+    name: 发货地点
+    type: integer
+    db_column: plant_location_id
+    nullable: true
+    description: 发货地点（地点主数据）
+    semantics:
+      meaning: 行发货地点
+      display:
+        type: association
+        target_type: location
+        display_field: name
+        placeholder: "默认地点"
+    value_help:
+      source:
+        type: bo
+        target_bo: location
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+        value_filter:
+          status: active
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} {name}"
+        columns:
+          - field: code
+            label: 地点编码
+            width: 140
+          - field: name
+            label: 地点名称
+            width: 200
+    ui:
+      widget: select
+      relation: location
+      multiple: false
+      clearable: true
+
+  - id: service_start_date
+    name: 服务开始
+    type: date
+    db_column: service_start_date
+    nullable: true
+    description: 服务开始日期（服务行）
+    semantics:
+      meaning: 服务开始日期
+      filterable: true
+      filter_type: date
+      filter_label: 服务开始
+      filter_scope: local
+    ui:
+      widget: date
+      clearable: true
+
+  - id: service_end_date
+    name: 服务结束
+    type: date
+    db_column: service_end_date
+    nullable: true
+    description: 服务结束日期（服务行）
+    semantics:
+      meaning: 服务结束日期
+      filterable: true
+      filter_type: date
+      filter_label: 服务结束
+      filter_scope: local
+    ui:
+      widget: date
+      clearable: true
+
+  - id: configuration_id
+    name: 配置实例
+    type: integer
+    db_column: configuration_id
+    nullable: true
+    description: 配置求解实例（只读追溯）
+    semantics:
+      meaning: 行配置实例
+      display:
+        type: association
+        target_type: configuration_instance
+        display_field: name
+        placeholder: "未配置"
+    ui:
+      widget: input
+      editable: false
+      clearable: true
+
+  - id: parent_line_id
+    name: 父行
+    type: integer
+    db_column: parent_line_id
+    nullable: true
+    description: 备选行 / 成套父行
+    semantics:
+      meaning: 父报价行
+      display:
+        type: association
+        target_type: sales_quotation_line
+        display_field: line_no
+        placeholder: "无父行"
+    value_help:
+      source:
+        type: bo
+        target_bo: sales_quotation_line
+        value_field: id
+        display_field: line_no
+        code_field: line_no
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{line_no}"
+        columns:
+          - field: line_no
+            label: 行号
+            width: 100
+    ui:
+      widget: select
+      relation: sales_quotation_line
+      multiple: false
+      clearable: true
+
+  - id: price_transfer_mode
+    name: 价格传递方式
+    type: string
+    db_column: price_transfer_mode
+    nullable: true
+    default: carry
+    description: 报价价向订单传递策略（不是订单行 pricing_mode）
+    enum_values:
+      - value: carry
+        label: 搬运报价价
+        color: primary
+        is_initial: true
+      - value: recompute_amount
+        label: 按订单量重算金额
+        color: info
+      - value: repricing
+        label: 重新取价
+        color: warning
+    semantics:
+      meaning: 报价→订单的价格传递方式
+    ui:
+      widget: select
+
+  - id: price_source
+    name: 取价来源
+    type: string
+    db_column: price_source
+    nullable: true
+    description: 取价来源（空 = 未定价）
+    enum_values:
+      - value: rate_table
+        label: 价目表
+        color: primary
+      - value: manual
+        label: 手工价
+        color: warning
+    semantics:
+      meaning: 行取价来源
+      filterable: true
+      filter_type: enum
+      filter_label: 取价来源
+      filter_scope: local
+    ui:
+      widget: select
+      editable: false
+
+  - id: order_probability
+    name: 赢单概率
+    type: integer
+    db_column: order_probability
+    nullable: true
+    description: P2：赢单概率 0-100（销售预测）
+    constraints:
+      - type: numeric_range
+        gte: 0
+        lte: 100
+    semantics:
+      meaning: 报价行赢单概率（P2）
+    ui:
+      widget: input
+      hidden: true
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    default: open
+    description: 行状态（打开 / 已关闭 / 已取消）
+    enum_values:
+      - value: open
+        label: 打开
+        color: primary
+        category: active
+        is_initial: true
+      - value: closed
+        label: 已关闭
+        color: info
+        category: inactive
+      - value: cancelled
+        label: 已取消
+        color: danger
+        category: inactive
+    semantics:
+      meaning: 报价行状态
+      filterable: true
+      filter_type: enum
+      filter_label: 行状态
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+    ui:
+      editable: false
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+    ui:
+      editable: false
+
+states:
+  - {code: open, label: 打开, category: initial, seq: 10}
+  - {code: closed, label: 已关闭, category: terminal, seq: 20}
+  - {code: cancelled, label: 已取消, category: terminal, seq: 30}
+
+rules:
+  - id: close_sales_quotation_line
+    name: 关闭报价行
+    type: state_transition
+    state_field: status
+    from_states: [open]
+    to_state: closed
+    triggers: [before_update]
+    ui_hints:
+      label: 关闭
+      icon: archive
+      confirm_message: "关闭后该行不再参与转化，确定要关闭吗？"
+
+  - id: cancel_sales_quotation_line
+    name: 取消报价行
+    type: state_transition
+    state_field: status
+    from_states: [open]
+    to_state: cancelled
+    triggers: [before_update]
+    ui_hints:
+      label: 取消
+      icon: cancel
+      confirm_message: "取消后该行作废且不可恢复，确定要取消吗？"
+
+indexes:
+  - fields: [quote_id, line_no]
+    unique: true
+    name: uidx_sales_quotation_line_no
+  - fields: [item_id]
+    name: idx_sales_quotation_line_item
+  - fields: [quote_id, status]
+    name: idx_sales_quotation_line_quote_status
+  - fields: [parent_line_id]
+    name: idx_sales_quotation_line_parent
+  - fields: [configuration_id]
+    name: idx_sales_quotation_line_configuration
+  - fields: [line_type_id]
+    name: idx_sales_quotation_line_type
+
+relations:
+  - id: sales_quotation_line_to_quote
+    name: 所属报价
+    type: reference
+    target: sales_quotation
+    source_field: quote_id
+    target_field: id
+    cardinality: N:1
+    description: 所属销售报价单引用（真外键）
+  - id: sales_quotation_line_to_type_definition
+    name: 行类型
+    type: reference
+    target: type_definition
+    source_field: line_type_id
+    target_field: id
+    cardinality: N:1
+    description: 行类型引用（限定 line 层）
+  - id: sales_quotation_line_to_item
+    name: 物料
+    type: reference
+    target: item
+    source_field: item_id
+    target_field: id
+    cardinality: N:1
+    description: 物料引用（可空）
+  - id: sales_quotation_line_to_uom
+    name: 单位
+    type: reference
+    target: uom
+    source_field: uom_id
+    target_field: id
+    cardinality: N:1
+    description: 计量单位引用
+  - id: sales_quotation_line_to_tax_code
+    name: 税码
+    type: reference
+    target: tax_code
+    source_field: tax_code_id
+    target_field: id
+    cardinality: N:1
+    description: 税码引用（可空）
+  - id: sales_quotation_line_to_parent_line
+    name: 父行
+    type: reference
+    target: sales_quotation_line
+    source_field: parent_line_id
+    target_field: id
+    cardinality: N:1
+    description: 父报价行引用（可空）
+
+ui_view_config:
+  # 作为报价头详情页的子表，不单独成菜单
+  skip_auto_menu: true
+  list:
+    detail_mode: drawer
+    title: 报价行
+    columns:
+      - field: line_no
+        width: 80
+        sortable: true
+      - field: line_type_id
+        width: 120
+      - field: item_id
+        width: 200
+      - field: description
+        width: 220
+        type: ellipsis
+      - field: qty
+        width: 100
+      - field: uom_id
+        width: 90
+      - field: unit_price
+        width: 110
+      - field: price_source
+        width: 110
+        filterable: true
+        filter_type: select
+      - field: net_amount
+        width: 120
+      - field: tax_amount
+        width: 110
+      - field: gross_amount
+        width: 120
+      - field: status
+        width: 90
+        filterable: true
+        filter_type: select
+    selection:
+      enabled: true
+      mode: multiple
+    defaultSort:
+      field: line_no
+      order: asc
+  form:
+    title: 报价行信息
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [line_no, line_type_id]
+          - fields: [item_id]
+          - fields: [description]
+      - title: 数量与单位
+        columns:
+          - fields: [qty, uom_id]
+      - title: 价格与金额
+        columns:
+          - fields: [unit_price, price_source]
+          - fields: [net_amount]
+          - fields: [tax_code_id, tax_rate_percent]
+          - fields: [tax_base_amount, tax_amount]
+          - fields: [gross_amount]
+          - fields: [price_transfer_mode]
+      - title: 服务信息
+        columns:
+          - fields: [service_start_date, service_end_date]
+      - title: 交期与其他
+        columns:
+          - fields: [requested_date, plant_location_id]
+          - fields: [parent_line_id, configuration_id]
+          - fields: [status]

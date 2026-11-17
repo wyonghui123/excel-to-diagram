@@ -1,0 +1,119 @@
+"""销售报价单取价服务（零新增定价引擎）
+
+依据: docs/specs/spec-sales-quotation-object-model-2026-11-17.md v1.4 §6
+
+做法: 继承 `SalesOrderPricingService`，只切换表名 / 列名 / 写回字段：
+  - 报价行没有 `price_trace`（Spec v1.2 决策：回放唯一源 = calc_result/calc_detail），
+    因此 `_write_line` 丢弃 trace，只写 unit_price / price_source。
+  - 报价头用 quote_id / quote_date；汇总状态由 `_aggregate_status` 按
+    price_source 计算（pending/determined/manual；无 trace 不产生 failed）。
+"""
+
+from meta.services.sales_order_pricing_service import SalesOrderPricingService
+
+from meta.services.sales_quotation_amount_service import (
+    SalesQuotationAmountService,
+)
+
+QUOTE_TABLE = 'sales_quotations'
+LINE_TABLE = 'sales_quotation_lines'
+
+STATUS_PENDING = 'pending'
+STATUS_DETERMINED = 'determined'
+STATUS_MANUAL = 'manual'
+SOURCE_MANUAL = 'manual'
+SOURCE_RATE_TABLE = 'rate_table'
+
+
+class SalesQuotationPricingService(SalesOrderPricingService):
+    """报价行取价与抬头定价状态汇总。"""
+
+    def __init__(self, data_source, determination=None, amount_service=None):
+        super().__init__(
+            data_source,
+            determination=determination,
+            amount_service=amount_service or SalesQuotationAmountService(data_source),
+        )
+
+    # ------------------------------------------------------------------
+    # 查询钩子
+    # ------------------------------------------------------------------
+    def _load_line(self, line_id):
+        rows = self.ds.query(
+            'SELECT id, quote_id AS order_id, line_no, item_id, qty, unit_price, '
+            'price_source, line_type_id, status FROM %s WHERE id = ?' % LINE_TABLE,
+            [line_id])
+        return rows[0] if rows else None
+
+    def _load_order(self, order_id):
+        rows = self.ds.query(
+            'SELECT id, status, document_type_id, quote_date AS order_date, '
+            'price_date, currency_id, sales_org_id, customer_account_id, '
+            'price_list_id, pricing_procedure_id, exchange_rate, '
+            'exchange_rate_type, exchange_rate_date '
+            'FROM %s WHERE id = ?' % QUOTE_TABLE, [order_id])
+        return rows[0] if rows else None
+
+    def _lines_for_order(self, order_id):
+        return self.ds.query(
+            'SELECT id, quote_id AS order_id, line_no, item_id, qty, unit_price, '
+            'price_source, line_type_id, status FROM %s '
+            'WHERE quote_id = ? ORDER BY line_no, id' % LINE_TABLE, [order_id])
+
+    # ------------------------------------------------------------------
+    # 写回钩子
+    # ------------------------------------------------------------------
+    def _write_line(self, line_id, values):
+        sets, params = [], []
+        if 'unit_price' in values:
+            sets.append('unit_price = ?')
+            params.append(values['unit_price'])
+        if 'price_source' in values:
+            sets.append('price_source = ?')
+            params.append(values['price_source'])
+        # price_trace 不落库：回放唯一事实源是 calc_result / calc_detail
+        if not sets:
+            return
+        sets.append("updated_at = datetime('now')")
+        params.append(line_id)
+        self.ds.execute(
+            'UPDATE %s SET %s WHERE id = ?' % (LINE_TABLE, ', '.join(sets)),
+            params)
+
+    def _write_order(self, order_id, values):
+        if not values:
+            return
+        allowed = {
+            'pricing_status', 'price_list_id', 'pricing_procedure_id',
+            'exchange_rate', 'exchange_rate_type', 'exchange_rate_date',
+        }
+        values = {key: value for key, value in values.items() if key in allowed}
+        if not values:
+            return
+        sets = ['%s = ?' % key for key in values]
+        params = list(values.values())
+        sets.append("updated_at = datetime('now')")
+        params.append(order_id)
+        self.ds.execute(
+            'UPDATE %s SET %s WHERE id = ?' % (QUOTE_TABLE, ', '.join(sets)),
+            params)
+
+    # ------------------------------------------------------------------
+    # 状态汇总
+    # ------------------------------------------------------------------
+    @staticmethod
+    def _aggregate_status(lines):
+        priced = [line for line in lines
+                  if line.get('item_id') not in (None, '')
+                  and str(line.get('status') or 'open') == 'open']
+        if not priced:
+            return STATUS_DETERMINED
+        if any(line.get('unit_price') in (None, '')
+               or not line.get('price_source') for line in priced):
+            return STATUS_PENDING
+        if all(line.get('price_source') == SOURCE_MANUAL for line in priced):
+            return STATUS_MANUAL
+        return STATUS_DETERMINED
+
+    def refresh_quote_pricing_status(self, quote_id):
+        return self.refresh_order_pricing_status(quote_id)

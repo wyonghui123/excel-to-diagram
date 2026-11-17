@@ -1,0 +1,1714 @@
+# 销售报价单头 (Sales Quotation)
+# 依据: docs/specs/spec-sales-quotation-object-model-2026-11-17.md v1.4
+#       §3.1 字段 / §4 类型与控制参数 / §5 状态机与有效期 / §8 守卫 / §15 UI
+#
+# 定位: 对客户的要约邀请（独立对象，不复用 sales_order / sales_contract）。
+#       行见 sales_quotation_line；报价→订单走复制式转化（P1），不注册 doc_flow。
+#
+# 设计口径:
+#   ① 类型：scope_bo='sales_quotation'；头类型 SQ_STD / SQ_SVC，
+#      document_category=standard + document_role=quotation（不扩全局枚举）。
+#   ② 编号：SQ-{DATE:yyyymm}-{SEQ:5}，由头类型 number_sequence_id 取号。
+#   ③ 有效期：valid_from 为空 = 读取时取 quote_date；valid_to 由服务按
+#      quote_default_validity_days 补默认（默认 30 天）。
+#   ④ 金额三项是行汇总快照；取价 / 金额复用定价引擎与订单金额内核（子类化）。
+#   ⑤ accepted 永不自动过期；惰性过期只作用于 submitted。
+#
+# 服务层不变量（YAML 表达不了的，由 sales_quotation_guard_service 强制）:
+#   R-SQ-1   document_type_id 必须 scope_bo='sales_quotation' / level='header'
+#   R-SQ-2   quote_no 生成后不可改
+#   R-SQ-3   离开 draft 后客户 / 币种 / 汇率 / 类型 / 报价日 / 生效日不可改
+#   R-SQ-4   valid_to >= COALESCE(valid_from, quote_date)
+#   R-SQ-5   头金额恒等于行汇总（金额服务）
+#   R-SQ-6   行 qty > 0（文本行按参数豁免）；item_id 空时 description 必填
+#   R-SQ-7   提交 / 接受时 valid_to >= today，否则先置 expired
+#   R-SQ-8   接受前 approval_status ∈ {not_required, approved}
+#   R-SQ-12  accepted/rejected/expired/revised/cancelled 行禁止增删改
+#   R-SQ-13  仅 draft 可删除；级联行
+#   R-SQ-15  renew 仅改 valid_to，且新值 > today
+#   R-SQ-17  撤回仅 submitted 且审批未通过
+
+id: sales_quotation
+name: 销售报价单
+
+document:
+  number_field: quote_no
+  business_date_field: quote_date
+  state_field: status
+  posting_state: accepted
+  document_type_field: document_type_id
+  line_object: sales_quotation_line
+  line_parent_field: quote_id
+  line_sequence_field: line_no
+  snapshot_fields:
+    - customer_account_id
+    - quote_date
+    - valid_to
+    - currency_id
+    - exchange_rate
+    - net_amount
+    - tax_amount
+    - gross_amount
+
+table_name: sales_quotations
+description: 销售报价单头（行见 sales_quotation_line）
+display_name_field: quote_no
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 销售报价单
+  category: business_document
+  business_key: [quote_no]
+  aliases:
+    - 销售报价单
+    - 报价单
+    - Sales Quotation
+
+deletion_policy:
+  # 事实单据：仅草稿可删（守卫 R-SQ-13）；删除时级联清行
+  mode: cascade
+  restrict_on: []
+  cascade_delete:
+    - sales_quotation_lines
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude:
+      - id
+      - created_at
+      - updated_at
+  delete:
+    enabled: true
+    fields: business_only
+    exclude:
+      - id
+      - created_at
+      - updated_at
+  associate:
+    enabled: true
+  dissociate:
+    enabled: true
+
+org_scope:
+  mode: direct
+  field: sales_org_id
+  function: sales
+  write_check: true
+
+numbering:
+  no_field: quote_no
+  date_field: quote_date
+  type_table: type_definitions
+
+approval:
+  table: sales_quotations
+  amount_fields: [gross_amount, net_amount, total_amount, amount]
+
+# 状态矩阵：条目必须是真实字段 id（禁止 readonly: [all]）。
+# valid_to 故意不在 readonly 内：renew 动作需要写，其余路径由 R-SQ-15 守卫拦截。
+state_field_policies:
+  submitted:
+    readonly: &quote_business_locked
+      - quote_no
+      - document_type_id
+      - customer_account_id
+      - currency_id
+      - exchange_rate
+      - quote_date
+      - valid_from
+      - payment_term_id
+      - sales_org_id
+      - net_amount
+      - tax_amount
+      - gross_amount
+  accepted:
+    readonly: *quote_business_locked
+  rejected:
+    readonly: *quote_business_locked
+  expired:
+    readonly: *quote_business_locked
+  revised:
+    readonly: *quote_business_locked
+  cancelled:
+    readonly: *quote_business_locked
+
+# 角色 × 字段策略：when 中的角色名必须是 permission_sets.code
+field_policies:
+  exchange_rate:
+    editable:
+      - when: "'viewer' in user.roles"
+        value: false
+  gross_amount:
+    visible:
+      - when: "'viewer' in user.roles"
+        value: false
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: quote_no
+    name: 报价单号
+    type: string
+    db_column: quote_no
+    required: true
+    max_length: 30
+    description: 报价单号（业务键，取号生成后不可修改）
+    semantics:
+      meaning: 报价业务编号
+      business_key: true
+      immutable: true
+      data_category: code
+      searchable: true
+    ui:
+      widget: input
+      editable: false
+
+  - id: document_type_id
+    name: 单据类型
+    type: integer
+    db_column: document_type_id
+    required: true
+    description: 报价单类型（type_definitions，scope_bo='sales_quotation' + level='header'）
+    semantics:
+      meaning: 报价单据类型（编号 / 审批 / 打印 / 权限的治理挂载点）
+      display:
+        type: association
+        target_type: type_definition
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: type_definition
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+        value_filter:
+          scope_bo: sales_quotation
+          level: header
+          status: active
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 类型编码
+            width: 120
+          - field: name
+            label: 类型名称
+            width: 200
+    ui:
+      widget: select
+      relation: type_definition
+      multiple: false
+
+  - id: quote_date
+    name: 报价日期
+    type: date
+    db_column: quote_date
+    required: true
+    description: 报价日期；取号日期段与有效期默认值的基准日
+    semantics:
+      meaning: 报价业务日期
+      filterable: true
+      filter_type: date
+      filter_label: 报价日期
+      filter_scope: local
+    ui:
+      widget: date
+
+  - id: valid_from
+    name: 有效期起
+    type: date
+    db_column: valid_from
+    nullable: true
+    description: 价格生效日；空 = 读取时取 quote_date（不落重复值）
+    semantics:
+      meaning: 报价价格生效日
+      filterable: true
+      filter_type: date
+      filter_label: 有效期起
+      filter_scope: local
+    ui:
+      widget: date
+      clearable: true
+
+  - id: valid_to
+    name: 有效期至
+    type: date
+    db_column: valid_to
+    required: true
+    description: 报价失效日；过期判定唯一依据（服务缺省 quote_date + 30 天）
+    semantics:
+      meaning: 报价承诺失效日
+      filterable: true
+      filter_type: date
+      filter_label: 有效期至
+      filter_scope: local
+    ui:
+      widget: date
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    default: draft
+    description: 报价状态（草稿 / 已提交 / 已接受 / 已拒绝 / 已过期 / 已修订 / 已取消）
+    enum_values:
+      - value: draft
+        label: 草稿
+        color: default
+        category: draft
+        is_initial: true
+      - value: submitted
+        label: 已提交
+        color: warning
+        category: active
+      - value: accepted
+        label: 已接受
+        color: success
+        category: active
+      - value: rejected
+        label: 已拒绝
+        color: danger
+        category: inactive
+      - value: expired
+        label: 已过期
+        color: warning
+        category: active
+      - value: revised
+        label: 已修订
+        color: info
+        category: inactive
+      - value: cancelled
+        label: 已取消
+        color: danger
+        category: inactive
+    semantics:
+      meaning: 报价状态
+      filterable: true
+      filter_type: enum
+      filter_label: 状态
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: approval_status
+    name: 审批状态
+    type: string
+    db_column: approval_status
+    required: true
+    default: not_required
+    description: 审批状态缓存（事实源 tasks(type=approval)）
+    enum_values:
+      - value: not_required
+        label: 免审批
+        color: default
+        category: draft
+        is_initial: true
+      - value: pending
+        label: 审批中
+        color: warning
+        category: active
+      - value: approved
+        label: 已通过
+        color: success
+        category: active
+      - value: rejected
+        label: 已驳回
+        color: danger
+        category: inactive
+    semantics:
+      meaning: 报价审批状态
+      filterable: true
+      filter_type: enum
+      filter_label: 审批状态
+      filter_scope: local
+    ui:
+      widget: select
+      editable: false
+
+  - id: customer_account_id
+    name: 售达方
+    type: integer
+    db_column: customer_account_id
+    required: true
+    description: 售达方客户档案
+    semantics:
+      meaning: 售达方客户档案
+      display:
+        type: association
+        target_type: customer_account
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: customer_account
+        value_field: id
+        display_field: name
+        apply_target_permissions: true
+        value_filter:
+          status: active
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{name}"
+        columns:
+          - field: name
+            label: 客户档案
+            width: 220
+    ui:
+      widget: select
+      relation: customer_account
+      multiple: false
+
+  - id: contact_party_id
+    name: 联系人
+    type: integer
+    db_column: contact_party_id
+    nullable: true
+    description: 本单联系人（自然人）；空 = 未指定
+    semantics:
+      meaning: 报价联系人
+      display:
+        type: association
+        target_type: party
+        display_field: name
+        placeholder: "未指定"
+    value_help:
+      source:
+        type: bo
+        target_bo: party
+        value_field: id
+        display_field: name
+        apply_target_permissions: true
+        value_filter:
+          status: active
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{name}"
+        columns:
+          - field: name
+            label: 联系人
+            width: 180
+    ui:
+      widget: select
+      relation: party
+      multiple: false
+      clearable: true
+
+  - id: salesperson_id
+    name: 销售员
+    type: integer
+    db_column: salesperson_id
+    nullable: true
+    description: 销售员
+    semantics:
+      meaning: 报价销售员
+      display:
+        type: association
+        target_type: salesperson
+        display_field: name
+        placeholder: "未指定"
+    value_help:
+      source:
+        type: bo
+        target_bo: salesperson
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+        value_filter:
+          status: active
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} {name}"
+        columns:
+          - field: code
+            label: 销售员编码
+            width: 140
+          - field: name
+            label: 销售员名称
+            width: 180
+    ui:
+      widget: select
+      relation: salesperson
+      multiple: false
+      clearable: true
+
+  - id: territory_id
+    name: 销售区域
+    type: integer
+    db_column: territory_id
+    nullable: true
+    description: 销售区域（责任田）
+    semantics:
+      meaning: 报价责任销售区域
+      display:
+        type: association
+        target_type: territory
+        display_field: name
+        placeholder: "未分配"
+    value_help:
+      source:
+        type: bo
+        target_bo: territory
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+        value_filter:
+          status: active
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} {name}"
+        columns:
+          - field: code
+            label: 区域编码
+            width: 140
+          - field: name
+            label: 区域名称
+            width: 180
+    ui:
+      widget: select
+      relation: territory
+      multiple: false
+      clearable: true
+
+  - id: org_id
+    name: 业务实体
+    type: integer
+    db_column: org_id
+    required: true
+    description: 业务实体（法人 / BU），财务归属口径
+    semantics:
+      meaning: 报价的业务实体
+      display:
+        type: association
+        target_type: org
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: org
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+        value_filter:
+          status: active
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} {name}"
+        columns:
+          - field: code
+            label: 组织编码
+            width: 140
+          - field: name
+            label: 组织名称
+            width: 220
+    ui:
+      widget: select
+      relation: org
+      multiple: false
+
+  - id: sales_org_id
+    name: 销售组织
+    type: integer
+    db_column: sales_org_id
+    required: true
+    description: 销售组织（须具备 sales 职能）；数据范围主过滤维度
+    semantics:
+      meaning: 报价的销售组织
+      display:
+        type: association
+        target_type: org
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: org
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+        value_filter:
+          status: active
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} {name}"
+        columns:
+          - field: code
+            label: 组织编码
+            width: 140
+          - field: name
+            label: 组织名称
+            width: 220
+    ui:
+      widget: select
+      relation: org
+      multiple: false
+
+  - id: division_code
+    name: 产品组
+    type: string
+    db_column: division_code
+    nullable: true
+    max_length: 10
+    description: 产品组切片代码（SAP division 语义）
+    semantics:
+      meaning: 报价产品组切片
+      data_category: code
+      display:
+        type: association
+        target_type: division
+        display_field: name
+        placeholder: "未指定"
+    value_help:
+      source:
+        type: bo
+        target_bo: division
+        value_field: code
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+        value_filter:
+          status: active
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} {name}"
+        columns:
+          - field: code
+            label: 产品组编码
+            width: 140
+          - field: name
+            label: 产品组名称
+            width: 200
+    ui:
+      widget: select
+      relation: division
+      multiple: false
+      clearable: true
+
+  - id: currency_id
+    name: 报价币种
+    type: integer
+    db_column: currency_id
+    required: true
+    description: 报价币种（金额精度来源）
+    semantics:
+      meaning: 报价币种
+      display:
+        type: association
+        target_type: currency
+        display_field: code
+    value_help:
+      source:
+        type: bo
+        target_bo: currency
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+        value_filter:
+          status: active
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 币种
+            width: 100
+          - field: name
+            label: 名称
+            width: 160
+    ui:
+      widget: select
+      relation: currency
+      multiple: false
+
+  - id: exchange_rate
+    name: 汇率
+    type: number
+    db_column: exchange_rate
+    required: true
+    default: 1
+    description: 汇率快照（1 报价币种 = exchange_rate 本位币）
+    constraints:
+      - type: numeric_range
+        gt: 0
+        decimal_places: 12
+    semantics:
+      meaning: 报价汇率快照
+    ui:
+      widget: input
+
+  - id: exchange_rate_type
+    name: 汇率类型
+    type: string
+    db_column: exchange_rate_type
+    nullable: true
+    max_length: 20
+    description: 汇率类型快照（即期 / 公司 / 用户 / 固定）
+    enum_values:
+      - value: spot
+        label: 即期汇率
+        color: primary
+        is_initial: true
+      - value: corporate
+        label: 公司汇率
+        color: info
+      - value: user
+        label: 用户汇率
+        color: warning
+      - value: fixed
+        label: 固定汇率
+        color: success
+    semantics:
+      meaning: 报价汇率类型快照
+    ui:
+      widget: select
+      clearable: true
+
+  - id: exchange_rate_date
+    name: 汇率日期
+    type: date
+    db_column: exchange_rate_date
+    nullable: true
+    description: 汇率有效日快照（空 = 无折算或未指定）
+    semantics:
+      meaning: 报价汇率有效日期快照
+      filterable: true
+      filter_type: date
+      filter_label: 汇率日期
+      filter_scope: local
+    ui:
+      widget: date
+      clearable: true
+
+  - id: payment_term_id
+    name: 付款条件
+    type: integer
+    db_column: payment_term_id
+    nullable: true
+    description: 付款条件（默认取客户档案，可改）
+    semantics:
+      meaning: 报价付款条件
+      display:
+        type: association
+        target_type: payment_term
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: payment_term
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+        value_filter:
+          status: active
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} {name}"
+        columns:
+          - field: code
+            label: 条件编码
+            width: 140
+          - field: name
+            label: 条件名称
+            width: 200
+    ui:
+      widget: select
+      relation: payment_term
+      multiple: false
+      clearable: true
+
+  - id: incoterm_code
+    name: 贸易条款
+    type: string
+    db_column: incoterm_code
+    nullable: true
+    max_length: 10
+    description: 国际贸易术语代码（Incoterms 2020）
+    semantics:
+      meaning: 报价贸易条款代码
+      data_category: code
+      display:
+        type: association
+        target_type: incoterm
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: incoterm
+        value_field: code
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+        value_filter:
+          status: active
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} {name}"
+        columns:
+          - field: code
+            label: 条款编码
+            width: 120
+          - field: name
+            label: 条款名称
+            width: 200
+    ui:
+      widget: select
+      relation: incoterm
+      multiple: false
+      clearable: true
+
+  - id: project_id
+    name: 项目
+    type: integer
+    db_column: project_id
+    nullable: true
+    description: 整单归集项目（空 = 未归集）
+    semantics:
+      meaning: 报价所属项目
+      display:
+        type: association
+        target_type: project
+        display_field: name
+        placeholder: "未归集"
+    value_help:
+      source:
+        type: bo
+        target_bo: project
+        value_field: id
+        display_field: name
+        code_field: project_no
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{project_no} {name}"
+        columns:
+          - field: project_no
+            label: 项目编号
+            width: 140
+          - field: name
+            label: 项目名称
+            width: 200
+    ui:
+      widget: select
+      relation: project
+      multiple: false
+      clearable: true
+
+  - id: customer_reference_no
+    name: 客户询价号
+    type: string
+    db_column: customer_reference_no
+    nullable: true
+    max_length: 40
+    description: 客户询价 / 参考单号
+    semantics:
+      meaning: 客户方询价单号
+      data_category: code
+      searchable: true
+    ui:
+      widget: input
+
+  - id: opportunity_id
+    name: 商机
+    type: integer
+    db_column: opportunity_id
+    nullable: true
+    description: P2：CRM 商机预留（暂不建 FK；空 = 无商机）
+    semantics:
+      meaning: 上游 CRM 商机（P2）
+    ui:
+      widget: input
+      hidden: true
+
+  - id: source_inquiry_no
+    name: 上游询价号
+    type: string
+    db_column: source_inquiry_no
+    nullable: true
+    max_length: 40
+    description: P2：上游询价单号（SAP VA11 口径）
+    semantics:
+      meaning: 上游询价单号（P2）
+      data_category: code
+    ui:
+      widget: input
+      hidden: true
+
+  - id: price_date
+    name: 取价基准日
+    type: date
+    db_column: price_date
+    nullable: true
+    description: 取价基准日；空 = 取 quote_date
+    semantics:
+      meaning: 定价生效日基准
+    ui:
+      widget: date
+
+  - id: price_list_id
+    name: 价目表
+    type: integer
+    db_column: price_list_id
+    nullable: true
+    description: 命中的价目表快照（取价服务回写）
+    semantics:
+      meaning: 命中的价目表
+      display:
+        type: association
+        target_type: rate_table
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: rate_table
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+        value_filter:
+          status: approved
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 价目表编码
+            width: 160
+          - field: name
+            label: 价目表名称
+            width: 220
+    ui:
+      widget: select
+      relation: rate_table
+      multiple: false
+      editable: false
+
+  - id: pricing_procedure_id
+    name: 定价过程
+    type: integer
+    db_column: pricing_procedure_id
+    nullable: true
+    description: 命中的定价过程快照（取价服务回写）
+    semantics:
+      meaning: 命中的定价过程
+      display:
+        type: association
+        target_type: calc_procedure
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: calc_procedure
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 过程编码
+            width: 160
+          - field: name
+            label: 过程名称
+            width: 220
+    ui:
+      widget: select
+      relation: calc_procedure
+      multiple: false
+      editable: false
+
+  - id: pricing_status
+    name: 定价状态
+    type: string
+    db_column: pricing_status
+    required: true
+    default: pending
+    description: 抬头定价状态（未取价 / 已取价 / 手工价 / 取价失败）
+    enum_values:
+      - value: pending
+        label: 未取价
+        color: info
+        category: draft
+        is_initial: true
+      - value: determined
+        label: 已取价
+        color: success
+        category: active
+      - value: manual
+        label: 手工价
+        color: warning
+        category: active
+      - value: failed
+        label: 取价失败
+        color: danger
+        category: active
+    semantics:
+      meaning: 抬头定价状态
+      filterable: true
+      filter_type: enum
+      filter_label: 定价状态
+      filter_scope: local
+    ui:
+      widget: select
+      editable: false
+
+  - id: header_discount_percent
+    name: 抬头折扣率
+    type: number
+    db_column: header_discount_percent
+    nullable: true
+    description: 整单折扣百分比（空或 0 表示无折扣）
+    constraints:
+      - type: numeric_range
+        gte: 0
+        lte: 100
+        decimal_places: 4
+    semantics:
+      meaning: 抬头折扣百分比
+      hint: 例：5 表示整单下浮 5%
+    ui:
+      widget: input
+
+  - id: header_surcharge_percent
+    name: 抬头附加费率
+    type: number
+    db_column: header_surcharge_percent
+    nullable: true
+    description: 整单附加费百分比（空或 0 表示无附加费）
+    constraints:
+      - type: numeric_range
+        gte: 0
+        lte: 100
+        decimal_places: 4
+    semantics:
+      meaning: 抬头附加费百分比
+      hint: 例：2 表示整单上浮 2%
+    ui:
+      widget: input
+
+  - id: net_amount
+    name: 不含税合计
+    type: number
+    db_column: net_amount
+    required: true
+    default: 0
+    description: 不含税合计（行汇总快照，服务层回写）
+    constraints:
+      - type: numeric_range
+        decimal_places: 4
+    semantics:
+      meaning: 报价不含税合计
+    ui:
+      widget: input
+      editable: false
+
+  - id: tax_amount
+    name: 税额合计
+    type: number
+    db_column: tax_amount
+    required: true
+    default: 0
+    description: 税额合计（行汇总快照，服务层回写）
+    constraints:
+      - type: numeric_range
+        decimal_places: 4
+    semantics:
+      meaning: 报价税额合计
+    ui:
+      widget: input
+      editable: false
+
+  - id: gross_amount
+    name: 含税合计
+    type: number
+    db_column: gross_amount
+    required: true
+    default: 0
+    description: 含税合计（行汇总快照，服务层回写）
+    constraints:
+      - type: numeric_range
+        decimal_places: 4
+    semantics:
+      meaning: 报价含税合计
+    ui:
+      widget: input
+      editable: false
+
+  - id: revision_no
+    name: 修订号
+    type: integer
+    db_column: revision_no
+    required: true
+    default: 1
+    description: 单据内容修订号（Revise 时继承 +1）
+    semantics:
+      meaning: 内容修订计数
+    ui:
+      editable: false
+
+  - id: revised_from_id
+    name: 修订来源
+    type: integer
+    db_column: revised_from_id
+    nullable: true
+    description: 修订来源报价（Revise 时写入，一旧单至多一个新单）
+    semantics:
+      meaning: 修订来源报价
+      display:
+        type: association
+        target_type: sales_quotation
+        display_field: quote_no
+        placeholder: "非修订单"
+    value_help:
+      source:
+        type: bo
+        target_bo: sales_quotation
+        value_field: id
+        display_field: quote_no
+        code_field: quote_no
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{quote_no}"
+        columns:
+          - field: quote_no
+            label: 报价单号
+            width: 180
+    ui:
+      widget: select
+      relation: sales_quotation
+      multiple: false
+      editable: false
+      clearable: true
+
+  - id: revised_at
+    name: 修订时间
+    type: datetime
+    db_column: revised_at
+    nullable: true
+    description: 生成修订单的时间
+    semantics:
+      meaning: 修订时间
+    ui:
+      widget: datetime
+      editable: false
+
+  - id: description
+    name: 备注
+    type: text
+    db_column: description
+    nullable: true
+    description: 报价备注
+    semantics:
+      meaning: 报价备注
+      searchable: true
+    ui:
+      widget: textarea
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+    ui:
+      editable: false
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+    ui:
+      editable: false
+
+# 平台状态机顶层词表：category 只能用 initial / normal / terminal / system
+states:
+  - {code: draft, label: 草稿, category: initial, seq: 10}
+  - {code: submitted, label: 已提交, category: normal, seq: 20}
+  - {code: accepted, label: 已接受, category: normal, seq: 30}
+  - {code: rejected, label: 已拒绝, category: terminal, seq: 40}
+  - {code: expired, label: 已过期, category: normal, seq: 50}
+  - {code: revised, label: 已修订, category: terminal, seq: 60}
+  - {code: cancelled, label: 已取消, category: terminal, seq: 70}
+
+# 状态迁移只表达「谁能在什么状态下迁移」，不承载权限。
+rules:
+  - id: submit_quotation
+    name: 提交报价
+    type: state_transition
+    state_field: status
+    from_states: [draft]
+    to_state: submitted
+    triggers: [before_update]
+    ui_hints:
+      label: 提交
+      icon: send
+      confirm_message: "提交后将发送给客户，确定要提交吗？"
+
+  - id: accept_quotation
+    name: 接受报价
+    type: state_transition
+    state_field: status
+    from_states: [submitted]
+    to_state: accepted
+    triggers: [before_update]
+    ui_hints:
+      label: 接受
+      icon: check_circle
+      highlight: true
+      confirm_message: "接受后报价只读且单价冻结，确定客户已接受吗？"
+
+  - id: reject_quotation
+    name: 拒绝报价
+    type: state_transition
+    state_field: status
+    from_states: [submitted]
+    to_state: rejected
+    triggers: [before_update]
+    ui_hints:
+      label: 拒绝
+      icon: x_circle
+      confirm_message: "拒绝后报价进入终态，确定要拒绝吗？"
+
+  - id: withdraw_quotation
+    name: 撤回报价
+    type: state_transition
+    state_field: status
+    from_states: [submitted]
+    to_state: draft
+    triggers: [before_update]
+    ui_hints:
+      label: 撤回
+      icon: undo
+      confirm_message: "撤回后报价回到草稿，审批待办将失效，确定要撤回吗？"
+
+  - id: expire_quotation
+    name: 报价过期
+    type: state_transition
+    state_field: status
+    from_states: [submitted]
+    to_state: expired
+    triggers: [before_update]
+    ui_hints:
+      label: 过期
+      icon: clock
+      confirm_message: "有效期已过，报价将标记为过期。"
+
+  - id: cancel_quotation
+    name: 取消报价
+    type: state_transition
+    state_field: status
+    from_states: [draft, submitted]
+    to_state: cancelled
+    triggers: [before_update]
+    ui_hints:
+      label: 取消
+      icon: cancel
+      confirm_message: "取消后报价不再可用，确定要取消吗？"
+
+  - id: revise_quotation
+    name: 修订报价
+    type: state_transition
+    state_field: status
+    from_states: [draft, submitted, accepted]
+    to_state: revised
+    triggers: [before_update]
+    ui_hints:
+      label: 修订
+      icon: edit
+      confirm_message: "修订将关闭当前报价并生成新单，确定要修订吗？"
+
+  - id: renew_quotation
+    name: 延期报价
+    type: state_transition
+    state_field: status
+    from_states: [submitted, accepted, expired]
+    to_state: submitted
+    triggers: [before_update]
+    ui_hints:
+      label: 延期
+      icon: calendar
+      confirm_message: "延期仅延长有效期，不重置金额与审批。"
+
+indexes:
+  - fields: [quote_no]
+    unique: true
+    name: uidx_sales_quotation_no
+  - fields: [customer_account_id, quote_date]
+    name: idx_sales_quotation_customer_date
+  - fields: [sales_org_id, quote_date]
+    name: idx_sales_quotation_sales_org_date
+  - fields: [status]
+    name: idx_sales_quotation_status
+  - fields: [document_type_id]
+    name: idx_sales_quotation_document_type
+  - fields: [territory_id]
+    name: idx_sales_quotation_territory
+  - fields: [project_id]
+    name: idx_sales_quotation_project
+  - fields: [revised_from_id]
+    unique: true
+    name: uidx_sales_quotation_revised_from
+
+relations:
+  - id: sales_quotation_to_type_definition
+    name: 单据类型
+    type: reference
+    target: type_definition
+    source_field: document_type_id
+    target_field: id
+    cardinality: N:1
+    description: 报价单据类型引用（限定 header 层）
+  - id: sales_quotation_to_customer_account
+    name: 售达方
+    type: reference
+    target: customer_account
+    source_field: customer_account_id
+    target_field: id
+    cardinality: N:1
+    description: 售达方客户档案引用
+  - id: sales_quotation_to_contact_party
+    name: 联系人
+    type: reference
+    target: party
+    source_field: contact_party_id
+    target_field: id
+    cardinality: N:1
+    description: 联系人引用（可空）
+  - id: sales_quotation_to_salesperson
+    name: 销售员
+    type: reference
+    target: salesperson
+    source_field: salesperson_id
+    target_field: id
+    cardinality: N:1
+    description: 销售员引用（可空）
+  - id: sales_quotation_to_territory
+    name: 销售区域
+    type: reference
+    target: territory
+    source_field: territory_id
+    target_field: id
+    cardinality: N:1
+    description: 销售区域引用（可空）
+  - id: sales_quotation_to_org
+    name: 业务实体
+    type: reference
+    target: org
+    source_field: org_id
+    target_field: id
+    cardinality: N:1
+    description: 业务实体引用
+  - id: sales_quotation_to_sales_org
+    name: 销售组织
+    type: reference
+    target: org
+    source_field: sales_org_id
+    target_field: id
+    cardinality: N:1
+    description: 销售组织引用（须具备 sales 职能）
+  - id: sales_quotation_to_currency
+    name: 报价币种
+    type: reference
+    target: currency
+    source_field: currency_id
+    target_field: id
+    cardinality: N:1
+    description: 币种引用
+  - id: sales_quotation_to_payment_term
+    name: 付款条件
+    type: reference
+    target: payment_term
+    source_field: payment_term_id
+    target_field: id
+    cardinality: N:1
+    description: 付款条件引用（可空）
+  - id: sales_quotation_to_project
+    name: 项目
+    type: reference
+    target: project
+    source_field: project_id
+    target_field: id
+    cardinality: N:1
+    description: 项目引用（可空）
+  - id: sales_quotation_to_price_list
+    name: 价目表
+    type: reference
+    target: rate_table
+    source_field: price_list_id
+    target_field: id
+    cardinality: N:1
+    description: 命中价目表引用（可空，取价快照）
+  - id: sales_quotation_to_pricing_procedure
+    name: 定价过程
+    type: reference
+    target: calc_procedure
+    source_field: pricing_procedure_id
+    target_field: id
+    cardinality: N:1
+    description: 命中定价过程引用（可空，取价快照）
+  - id: sales_quotation_to_revised_from
+    name: 修订来源
+    type: reference
+    target: sales_quotation
+    source_field: revised_from_id
+    target_field: id
+    cardinality: N:1
+    description: 修订来源报价（可空；一旧单至多一个新单，唯一索引）
+
+ui_view_config:
+  # 菜单由 v298 手工声明
+  skip_auto_menu: true
+  showChangeHistory: true
+  list:
+    detail_mode: page
+    title: 销售报价单
+    description: 销售报价单（草稿 / 已提交 / 已接受 / 已拒绝 / 已过期 / 已修订 / 已取消）
+    columns:
+      - field: quote_no
+        width: 180
+        sortable: true
+      - field: document_type_id
+        width: 120
+      - field: customer_account_id
+        width: 200
+      - field: quote_date
+        width: 120
+        format: date
+        sortable: true
+      - field: valid_to
+        width: 120
+        format: date
+        sortable: true
+      - field: salesperson_id
+        width: 140
+      - field: territory_id
+        width: 140
+        filterable: true
+        filter_type: value_help
+        render_as: association
+        target_type: territory
+        display_field: name
+        placeholder: "未分配"
+      - field: currency_id
+        width: 90
+      - field: gross_amount
+        width: 130
+      - field: pricing_status
+        width: 110
+        filterable: true
+        filter_type: select
+      - field: status
+        width: 100
+        filterable: true
+        filter_type: select
+    selection:
+      enabled: true
+      mode: multiple
+    searchFields:
+      - quote_no
+      - customer_reference_no
+    actions:
+      - id: create
+        label: 新建报价
+        icon: plus
+        type: primary
+        permission: sales_quotation:create
+      - id: export
+        label: 导出
+        icon: download
+        type: default
+    defaultSort:
+      field: quote_date
+      order: desc
+  form:
+    title: 销售报价单信息
+    layout: vertical
+    sections:
+      - title: 单据信息
+        columns:
+          - fields: [quote_no, document_type_id]
+          - fields: [quote_date, status]
+          - fields: [approval_status]
+      - title: 客户与组织
+        columns:
+          - fields: [customer_account_id, contact_party_id]
+          - fields: [salesperson_id, territory_id]
+          - fields: [org_id, sales_org_id]
+          - fields: [division_code]
+      - title: 有效期
+        columns:
+          - fields: [valid_from, valid_to]
+          - fields: [payment_term_id, incoterm_code]
+      - title: 商务信息
+        columns:
+          - fields: [currency_id, exchange_rate]
+          - fields: [exchange_rate_type, exchange_rate_date]
+          - fields: [customer_reference_no]
+          - fields: [project_id]
+      - title: 定价信息
+        columns:
+          - fields: [price_date, pricing_status]
+          - fields: [price_list_id, pricing_procedure_id]
+      - title: 金额合计
+        columns:
+          - fields: [net_amount, tax_amount, gross_amount]
+      - title: 其他信息
+        columns:
+          - fields: [description]
+  detail:
+    showChangeHistory: true
+    showRelations: true
+    rule_trace:
+      enabled: true
+      label: 规则推导
+      permission: rule_center:trace
+      scenarios: [default, control_parameter, line_type, approval, pricing]
+      codes: [quote_default_validity_days, qty_required, price_required, quote_allow_multiple_conversion]
+    amount_trace:
+      enabled: true
+      label: 金额回溯
+      permission: amount:trace
+    actions:
+      - id: submit
+        label: 提交
+        icon: send
+        variant: primary
+        permission: sales_quotation:update
+        action: sales_quotation.submit
+        visible_when: "status == 'draft'"
+      - id: accept
+        label: 接受
+        icon: check_circle
+        variant: primary
+        permission: sales_quotation:update
+        action: sales_quotation.accept
+        visible_when: "status == 'submitted'"
+        confirm_message: "接受后报价只读且单价冻结。"
+      - id: reject
+        label: 拒绝
+        icon: x_circle
+        variant: danger
+        permission: sales_quotation:update
+        action: sales_quotation.reject
+        visible_when: "status == 'submitted'"
+        input_fields:
+          - field: reason
+            label: 拒绝原因
+            type: textarea
+            required: true
+      - id: withdraw
+        label: 撤回
+        icon: undo
+        variant: secondary
+        permission: sales_quotation:update
+        action: sales_quotation.withdraw
+        visible_when: "status == 'submitted'"
+      - id: cancel
+        label: 取消
+        icon: cancel
+        variant: danger
+        permission: sales_quotation:update
+        action: sales_quotation.cancel
+        visible_when: "status in ['draft', 'submitted']"
+      - id: convert
+        label: 转订单
+        icon: shopping_cart
+        variant: primary
+        permission: sales_quotation:update
+        action: sales_quotation.convert
+        visible_when: "status == 'accepted'"
+        input_fields:
+          - field: price_mode
+            label: 价格传递方式
+            type: select
+            required: true
+            options:
+              - value: carry
+                label: 搬运报价价
+              - value: recompute_amount
+                label: 按订单量重算金额
+              - value: repricing
+                label: 重新取价
+          - field: order_date
+            label: 订单日期
+            type: date
+      - id: revise
+        label: 修订
+        icon: edit
+        variant: secondary
+        permission: sales_quotation:update
+        action: sales_quotation.revise
+        visible_when: "status in ['draft', 'submitted', 'accepted']"
+        input_fields:
+          - field: reason
+            label: 修订原因
+            type: textarea
+            required: true
+      - id: renew
+        label: 延期
+        icon: calendar
+        variant: secondary
+        permission: sales_quotation:update
+        action: sales_quotation.renew
+        visible_when: "status in ['submitted', 'accepted', 'expired']"
+        input_fields:
+          - field: valid_to
+            label: 新有效期至
+            type: date
+            required: true
+      - id: copy
+        label: 复制
+        icon: copy
+        variant: secondary
+        permission: sales_quotation:create
+        action: sales_quotation.copy
+        visible_when: "true"
+    facets:
+      - title: 基本信息
+        id: sales_quotation_basic
+        type: fieldGroup
+        fields:
+          - quote_no
+          - document_type_id
+          - quote_date
+          - valid_from
+          - valid_to
+          - status
+          - approval_status
+      - title: 客户与组织
+        id: sales_quotation_partner
+        type: fieldGroup
+        fields:
+          - customer_account_id
+          - contact_party_id
+          - salesperson_id
+          - territory_id
+          - org_id
+          - sales_org_id
+          - division_code
+      - title: 商务与金额
+        id: sales_quotation_amount
+        type: fieldGroup
+        fields:
+          - currency_id
+          - exchange_rate
+          - exchange_rate_type
+          - exchange_rate_date
+          - payment_term_id
+          - incoterm_code
+          - net_amount
+          - tax_amount
+          - gross_amount
+  child_sections:
+    - child_object: sales_quotation_line
+      title: 报价行
+      display: tab
+      pageSize: 10
+      useMetaList: true
+      enableDetail: true
+      enableAutoCrud: true
+      rowMutability: fullEditable

@@ -69,6 +69,29 @@ BO_SEED_REQUIREMENTS: Dict[str, Dict[str, Any]] = {
         'control_parameters': ['sc_approval_threshold', 'sc_over_release_mode'],
         'approval_policy': 'SC_APPROVAL_DEFAULT',
     },
+    # [SALES_QUOTATION 2026-11-17] 报价是独立对象：不注册 doc_flow（空集），
+    # 上下游靠转化记录 + 回链（P1）；审批策略默认免审批，故不声明 approval_policy。
+    'sales_quotation': {
+        'types': [
+            ('header', 'SQ_STD'),
+            ('header', 'SQ_SVC'),
+            ('line', 'SQL_STD'),
+            ('line', 'SQL_SVC'),
+            ('line', 'SQL_TXT'),
+        ],
+        'numbering': 'SQ',
+        'permissions': [
+            'sales_quotation:{0}'.format(action)
+            for action in ('create', 'read', 'update', 'delete')
+        ],
+        'doc_flow_rules': [],
+        'doc_flow_source_bo': [],
+        'control_parameters': [
+            'quote_default_validity_days',
+            'quote_allow_multiple_conversion',
+            'quote_conversion_qty_tolerance',
+        ],
+    },
     'purchase_order': {
         'types': [
             ('header', 'PO_STD'),
