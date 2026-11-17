@@ -33,6 +33,7 @@ from meta.services.purchase_contract_guard_service import (
     ORDER_OBJECT,
     PurchaseContractGuardError,
     PurchaseContractGuardService,
+    SCHEDULE_OBJECT,
     STATUS_ACTIVE,
     STATUS_CLOSED,
     STATUS_DRAFT,
@@ -62,7 +63,7 @@ class PurchaseContractGuardInterceptor(Interceptor):
     def should_execute(self, context: 'ActionContext') -> bool:
         object_id = getattr(context.meta_object, 'id', None)
         if object_id not in (CONTRACT_OBJECT, CONTRACT_LINE_OBJECT,
-                             ORDER_OBJECT, ORDER_LINE_OBJECT):
+                             SCHEDULE_OBJECT, ORDER_OBJECT, ORDER_LINE_OBJECT):
             return False
         return context.action in _WRITE_ACTIONS
 
@@ -110,6 +111,15 @@ class PurchaseContractGuardInterceptor(Interceptor):
                     data['line_type_id'] = line_type_id
                     context.params['line_type_id'] = line_type_id
                 guard.validate_contract_line_write(
+                    data, old_data=old_data,
+                    is_create=context.action == 'crud_create')
+                return
+
+            if object_id == SCHEDULE_OBJECT:
+                if context.action == 'crud_delete':
+                    return  # 删除期次无额外限制（G-PC-10）
+                data, old_data = self._effective_data(context)
+                guard.validate_schedule_write(
                     data, old_data=old_data,
                     is_create=context.action == 'crud_create')
                 return

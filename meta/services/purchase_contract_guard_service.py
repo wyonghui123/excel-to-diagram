@@ -29,11 +29,13 @@ logger = logging.getLogger(__name__)
 
 CONTRACT_OBJECT = 'purchase_contract'
 CONTRACT_LINE_OBJECT = 'purchase_contract_line'
+SCHEDULE_OBJECT = 'purchase_contract_schedule'
 ORDER_OBJECT = 'purchase_order'
 ORDER_LINE_OBJECT = 'purchase_order_line'
 
 CONTRACT_TABLE = 'purchase_contracts'
 CONTRACT_LINE_TABLE = 'purchase_contract_lines'
+SCHEDULE_TABLE = 'purchase_contract_schedules'
 ORDER_TABLE = 'purchase_orders'
 ORDER_LINE_TABLE = 'purchase_order_lines'
 
@@ -77,6 +79,13 @@ LINE_CATEGORY_MAP = {
     'service': ('service',),
 }
 
+#: 期次状态与里程碑类型
+SCHEDULE_PLANNED = 'planned'
+SCHEDULE_INVOICED = 'invoiced'
+SCHEDULE_CANCELLED = 'cancelled'
+SCHEDULE_STATUSES = (SCHEDULE_PLANNED, SCHEDULE_INVOICED, SCHEDULE_CANCELLED)
+MILESTONE_TYPES = ('advance', 'milestone', 'final')
+
 #: 控制参数
 PARAM_OVER_RELEASE_MODE = 'pc_over_release_mode'
 PARAM_APPROVAL_THRESHOLD = 'pc_approval_threshold'
@@ -116,6 +125,10 @@ def _status(value: Any) -> str:
 
 def _changed(data: Dict[str, Any], old: Dict[str, Any], field: str) -> bool:
     return data.get(field) != old.get(field)
+
+
+def _key_equal(left: Any, right: Any) -> bool:
+    return left is not None and right is not None and str(left) == str(right)
 
 
 class PurchaseContractGuardError(ValueError):
@@ -427,6 +440,123 @@ class PurchaseContractGuardService:
                 raise PurchaseContractGuardError(
                     '工时材料服务行必须填写合同金额',
                     field_name='contract_amount', rule='C-PC-13')
+
+    # ==================================================================
+    # 期次计划（G-PC-10）
+    # ==================================================================
+    def validate_schedule_write(self, data: Dict[str, Any],
+                                old_data: Optional[Dict[str, Any]] = None,
+                                is_create: bool = False) -> None:
+        """期次写入门禁：行状态 / 量或比例二选一 / 合计不超 / 日期与状态一致。"""
+        old = old_data or {}
+        merged = dict(old)
+        merged.update({k: v for k, v in data.items() if v is not None})
+        line_id = merged.get('contract_line_id')
+        if _is_blank(line_id):
+            raise PurchaseContractGuardError(
+                '期次必须指定合同行', field_name='contract_line_id', rule='G-PC-10')
+        line = self._load_contract_line(line_id)
+        if not line:
+            raise PurchaseContractGuardError(
+                '合同行不存在: %s' % line_id,
+                field_name='contract_line_id', rule='G-PC-10')
+        if _status(line.get('status')) in (LINE_STATUS_CANCELLED, LINE_STATUS_CLOSED):
+            raise PurchaseContractGuardError(
+                '合同行已%s，不可排期'
+                % ('取消' if _status(line.get('status')) == LINE_STATUS_CANCELLED
+                   else '关闭'),
+                field_name='contract_line_id', rule='G-PC-10')
+
+        planned = _num(merged.get('planned_qty'))
+        ratio = _num(merged.get('ratio_percent'))
+        if (planned is None) == (ratio is None):
+            raise PurchaseContractGuardError(
+                '期次计划量与期次比例必须且只能填一个',
+                field_name='planned_qty', rule='G-PC-10')
+
+        measure = _status(line.get('measure')) or MEASURE_QUANTITY
+        if measure == MEASURE_VALUE and planned is not None:
+            raise PurchaseContractGuardError(
+                '金额型合同行只能按期次比例排期，不可填计划量',
+                field_name='planned_qty', rule='G-PC-10')
+        if measure == MEASURE_QUANTITY and planned is not None and planned <= 0:
+            raise PurchaseContractGuardError(
+                '期次计划量必须大于 0', field_name='planned_qty', rule='G-PC-10')
+        if ratio is not None and not (0 < ratio <= 100):
+            raise PurchaseContractGuardError(
+                '期次比例必须在 (0, 100] 区间', field_name='ratio_percent',
+                rule='G-PC-10')
+
+        status = _status(merged.get('status')) or SCHEDULE_PLANNED
+        if status not in SCHEDULE_STATUSES:
+            raise PurchaseContractGuardError(
+                '期次状态非法: %s' % merged.get('status'),
+                field_name='status', rule='G-PC-10')
+        if status == SCHEDULE_INVOICED and _is_blank(merged.get('invoice_id')):
+            raise PurchaseContractGuardError(
+                '期次置为已开票必须回写发票（invoice_id）',
+                field_name='status', rule='G-PC-10')
+        milestone = _status(merged.get('milestone_type'))
+        if milestone and milestone not in MILESTONE_TYPES:
+            raise PurchaseContractGuardError(
+                '里程碑类型非法: %s' % merged.get('milestone_type'),
+                field_name='milestone_type', rule='G-PC-10')
+
+        # 日期：期次不早于行生效、不晚于行失效、结束不早于开始
+        period_from = str(merged.get('period_from') or '')[:10] or None
+        period_to = str(merged.get('period_to') or '')[:10] or None
+        if not period_from:
+            raise PurchaseContractGuardError(
+                '期次开始日必填', field_name='period_from', rule='G-PC-10')
+        if period_to and period_to < period_from:
+            raise PurchaseContractGuardError(
+                '期次结束日不能早于开始日', field_name='period_to', rule='G-PC-10')
+        line_from = str(line.get('line_from') or '')[:10] or None
+        line_to = str(line.get('line_to') or '')[:10] or None
+        if line_from and period_from < line_from:
+            raise PurchaseContractGuardError(
+                '期次开始日早于合同行生效日 %s' % line_from,
+                field_name='period_from', rule='G-PC-10')
+        if line_to and (period_to or period_from) > line_to:
+            raise PurchaseContractGuardError(
+                '期次超出合同行有效期（失效日 %s）' % line_to,
+                field_name='period_to', rule='G-PC-10')
+
+        self._validate_schedule_totals(line_id, line, merged, status,
+                                       planned, ratio)
+
+    def _validate_schedule_totals(self, line_id: Any, line: Dict[str, Any],
+                                  merged: Dict[str, Any], status: str,
+                                  planned: Optional[float],
+                                  ratio: Optional[float]) -> None:
+        exclude_id = merged.get('id')
+        try:
+            rows = self.ds.query(
+                'SELECT id, planned_qty, ratio_percent FROM %s '
+                'WHERE contract_line_id = ? AND status != ?' % SCHEDULE_TABLE,
+                [line_id, SCHEDULE_CANCELLED])
+        except Exception as exc:  # noqa: BLE001 - 表缺失 → 跳过合计校验
+            logger.debug('[purchase_contract_guard] 读取期次合计失败: %s', exc)
+            return
+        total_qty = 0.0
+        total_ratio = 0.0
+        for row in rows:
+            if exclude_id not in (None, '') and _key_equal(row.get('id'), exclude_id):
+                continue
+            total_qty += _to_float(row.get('planned_qty'))
+            total_ratio += _to_float(row.get('ratio_percent'))
+        if status != SCHEDULE_CANCELLED:
+            total_qty += planned or 0.0
+            total_ratio += ratio or 0.0
+        limit_qty = _to_float(line.get('contract_qty'))
+        if limit_qty > 0 and total_qty > limit_qty + _QTY_EPSILON:
+            raise PurchaseContractGuardError(
+                '期次计划量合计 %g 超过合同行数量 %g' % (total_qty, limit_qty),
+                field_name='planned_qty', rule='G-PC-10')
+        if total_ratio > 100 + _QTY_EPSILON:
+            raise PurchaseContractGuardError(
+                '期次比例合计 %g 超过 100' % total_ratio,
+                field_name='ratio_percent', rule='G-PC-10')
 
     def _validate_rate_table(self, rate_table_id: Any,
                              contract: Optional[Dict[str, Any]]) -> None:
