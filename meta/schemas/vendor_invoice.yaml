@@ -161,13 +161,17 @@ fields:
     required: true
     max_length: 20
     default: invoice
-    description: 由单据类型派生（invoice / credit_memo / debit_memo / cancellation / adjustment）
+    description: 由单据类型派生（invoice / prepayment / credit_memo / debit_memo / cancellation / adjustment）
     enum_values:
       - value: invoice
         label: 发票
         color: primary
         category: active
         is_initial: true
+      - value: prepayment
+        label: 预付款
+        color: info
+        category: active
       - value: credit_memo
         label: 贷项凭证
         color: warning
@@ -573,6 +577,28 @@ fields:
       filter_scope: local
     ui:
       widget: text
+
+  - id: contract_id
+    name: 采购合同
+    type: integer
+    db_column: contract_id
+    nullable: true
+    description: 由采购合同期次生成的发票所引用的合同（Wave B）
+    semantics:
+      meaning: 关联采购合同
+      filterable: true
+      filter_type: relation
+      filter_label: 采购合同
+      filter_scope: local
+      display:
+        type: association
+        target_type: purchase_contract
+        display_field: contract_no
+    ui:
+      widget: select
+      relation: purchase_contract
+      multiple: false
+      clearable: true
 
   - id: net_amount
     name: 净额
@@ -1051,6 +1077,7 @@ doc_effect:
 # 内核在插入行时按头表角色校验；声明了策略但角色缺失 → 默认拒绝（fail-closed）
 line_source_policy:
   invoice: [purchase_order_schedule, receipt_line, manual]
+  prepayment: [manual]
   credit_memo: [invoice_line, return_line, manual]
   debit_memo: [invoice_line, manual]
   cancellation: [invoice_line]
@@ -1148,6 +1175,15 @@ relations:
     target_field: id
     cardinality: N:1
     description: 调整单指向原发票 / 原调整单（可空）
+
+  - id: vendor_invoice_to_contract
+    name: 采购合同
+    type: reference
+    target: purchase_contract
+    source_field: contract_id
+    target_field: id
+    cardinality: N:1
+    description: 期次生成的发票指向采购合同（可空）
 
 ui_view_config:
   list:

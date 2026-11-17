@@ -104,6 +104,7 @@ PRICING_RECEIPT_PRICE = 'receipt_price'
 PRICING_MANUAL = 'manual'
 
 CATEGORY_INVOICE = 'invoice'
+CATEGORY_PREPAYMENT = 'prepayment'
 CATEGORY_CREDIT_MEMO = 'credit_memo'
 CATEGORY_DEBIT_MEMO = 'debit_memo'
 CATEGORY_CANCELLATION = 'cancellation'
@@ -1575,6 +1576,9 @@ class VendorInvoiceMatchService:
         if (header.get('reversal_of_invoice_id')
                 or header.get('adjustment_of_invoice_id')):
             return
+        if _s(header.get('document_category')) == CATEGORY_PREPAYMENT:
+            # 合同预付款由期次派生，不承载供应商外部发票号
+            return
         if _s(header.get('supplier_invoice_no')):
             return
         required = self.resolve_param(
@@ -1812,8 +1816,10 @@ class VendorInvoiceMatchService:
                 'overridden_at': overridden_at if overridden_now else None,
             }
         if category in (CATEGORY_CREDIT_MEMO, CATEGORY_DEBIT_MEMO,
-                        CATEGORY_CANCELLATION, CATEGORY_ADJUSTMENT):
+                        CATEGORY_CANCELLATION, CATEGORY_ADJUSTMENT,
+                        CATEGORY_PREPAYMENT):
             # 冲销 / 补收类单据按原发票行核销，不做量价匹配；
+            # 预付款（合同期次派生）无 PO / 收货锚点，同样不参与量价匹配。
             # 红字可用量在写边时由 _red_available 兜底，避免超冲。
             return {
                 'id': line.get('id'),
@@ -2000,6 +2006,10 @@ class VendorInvoiceMatchService:
         if category == CATEGORY_DEBIT_MEMO:
             # R-VI-52 / §25.2.3：借项单不写 billing / ap_match 消耗边，
             # 其逆向只影响金额台账与期次（不影响可开票余量）
+            return
+
+        if category == CATEGORY_PREPAYMENT:
+            # 合同预付款无 PO / 收货锚点，不产生消耗边；付款计划在过账时生成
             return
 
         if category == CATEGORY_ADJUSTMENT:

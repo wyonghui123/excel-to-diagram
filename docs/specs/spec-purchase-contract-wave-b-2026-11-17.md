@@ -2,7 +2,7 @@
 
 版本：v1.0（2026-11-17）
 父 Spec：[spec-purchase-contract-object-model-2026-11-16.md](./spec-purchase-contract-object-model-2026-11-16.md)（v1.5，Wave A 已实施）
-状态：设计完成，待实施
+状态：已实施（阶段 9~12 全部完成）
 
 ---
 
@@ -290,31 +290,39 @@ UI：`skip_auto_menu: true`，抽屉列表（镜像 `sales_contract_schedule`）
 
 ### 阶段 9：价格阶梯（v291）
 
-- [ ] 9.1 YAML `rate_table_id` + `sync_schema --generate`
-- [ ] 9.2 v291 迁移（加列 + 索引）
-- [ ] 9.3 `tier_unit_price` + `price_line(qty)` + `line_defaults` 档价
-- [ ] 9.4 C-PC-18 校验 + 8 例测试 + 回归
+- [x] 9.1 YAML `rate_table_id` + `sync_schema --generate`
+- [x] 9.2 v291 迁移（加列 + 索引）
+- [x] 9.3 `tier_unit_price` + `price_line(qty)` + `line_defaults` 档价
+- [x] 9.4 C-PC-18 校验 + 8 例测试 + 回归
 
 ### 阶段 10：请购直连合同（v292）
 
-- [ ] 10.1 `pc_req_autosource_mode` 种子（v292）
-- [ ] 10.2 `requisition_contract_sourcing.py` 匹配服务
-- [ ] 10.3 转单 `_build_header` / `_build_line` 接线 + 动作入参
-- [ ] 10.4 10 例测试 + 转单回归
+- [x] 10.1 `pc_req_autosource_mode` 种子（v292）
+- [x] 10.2 `requisition_contract_sourcing.py` 匹配服务
+- [x] 10.3 转单 `_build_header` / `_build_line` 接线 + 动作入参
+- [x] 10.4 10 例测试 + 转单回归
 
 ### 阶段 11：期次计划（v293）
 
-- [ ] 11.1 BO YAML + v293 建表 + 索引
-- [ ] 11.2 `validate_schedule_write`（G-PC-10）+ 拦截器受管对象
-- [ ] 11.3 行详情子表接线 + 权限同步验证
-- [ ] 11.4 10 例测试 + 回归
+- [x] 11.1 BO YAML + v293 建表 + 索引
+- [x] 11.2 `validate_schedule_write`（G-PC-10）+ 拦截器受管对象
+- [x] 11.3 行详情子表接线 + 权限同步验证
+- [x] 11.4 10 例测试 + 回归
 
 ### 阶段 12：预付款 / 里程碑发票（v294）
 
-- [ ] 12.1 `VENDOR_PREPAYMENT` 类型 + `VPI` 序列 + 三列（v294）
-- [ ] 12.2 `generate_invoice` 动作 + 注册
-- [ ] 12.3 发票审批/过账回归
-- [ ] 12.4 8 例测试 + 全量回归 + Spec 回写 + commit
+- [x] 12.1 `VENDOR_PREPAYMENT` 类型 + `VPI` 序列 + 三列（v294）
+- [x] 12.2 `generate_invoice` 动作 + 注册
+- [x] 12.3 发票审批/过账回归
+- [x] 12.4 8 例测试 + 全量回归 + Spec 回写 + commit
+
+实施补充（阶段 12）：
+
+- `vendor_invoices.document_category` 的 CHECK 原不含 `prepayment`；v294 按 SQLite
+  官方 12 步在迁移内重建表（保留数据 / 索引），并把 `prepayment` 加入 YAML 枚举，
+  `generated_schema.sql` 同步。
+- 发票域最小接线：`line_source_policy.prepayment = [manual]`；匹配服务对
+  `prepayment` 跳过量价匹配与 doc_flow 消耗边；外部供应商发票号校验豁免。
 
 每阶段关闸：`test.py` 全绿 + `sync_schema` 无漂移 + `git status` 干净 + 提交信息带阶段号。
 

@@ -126,6 +126,10 @@ def register_all_bo_actions(registry=None):
     from meta.services.purchase_contract_price_action import (
         purchase_contract_price_line_handler,
     )
+    # 采购合同: 期次开票（Wave B / T12.2）
+    from meta.services.purchase_contract_invoice_action import (
+        purchase_contract_generate_invoice_handler,
+    )
     # M3 采购订单: 需求转单（同 spec §14 步 23）
     from meta.services.requisition_po_conversion import (
         create_from_requisition_handler,
@@ -1068,6 +1072,42 @@ def register_all_bo_actions(registry=None):
                 'unit_price': {'type': 'number'},
                 'price_trace': {'type': 'object'},
             }
+        },
+        requires_auth=True,
+        idempotent=True,
+    )
+
+    # ==================== 采购合同期次开票（Wave B / T12.2） ====================
+    # 期次 → 草稿采购发票（advance ⇒ VENDOR_PREPAYMENT，其余 ⇒ VENDOR_INVOICE）；
+    # 幂等：期次已挂发票直接返回（ALREADY_INVOICED）。
+    registry.register(
+        'purchase_contract.generate_invoice',
+        purchase_contract_generate_invoice_handler,
+        governance='audit',
+        description='采购合同期次生成草稿采购发票（预付款 / 里程碑）',
+        object_type='purchase_contract',
+        category='business',
+        permission_required='purchase_contract:invoice',
+        input_schema={
+            'type': 'object',
+            'required': ['schedule_id'],
+            'properties': {
+                'schedule_id': {'type': 'integer'},
+                'purchase_contract_schedule_id': {'type': 'integer'},
+                'invoice_date': {'type': 'string'},
+                'dry_run': {'type': 'boolean'},
+            },
+        },
+        output_schema={
+            'type': 'object',
+            'properties': {
+                'invoice_id': {'type': 'integer'},
+                'invoice_no': {'type': 'string'},
+                'document_type_code': {'type': 'string'},
+                'document_category': {'type': 'string'},
+                'net_amount': {'type': 'number'},
+                'dry_run': {'type': 'boolean'},
+            },
         },
         requires_auth=True,
         idempotent=True,

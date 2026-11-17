@@ -128,6 +128,48 @@ fields:
       relation: purchase_order_schedule
       multiple: false
 
+  - id: contract_line_id
+    name: 合同行
+    type: integer
+    db_column: contract_line_id
+    nullable: true
+    description: 来源采购合同行（Wave B 期次开票）
+    semantics:
+      meaning: 来源采购合同行
+      display:
+        type: association
+        target_type: purchase_contract_line
+        display_field: line_no
+      filterable: true
+      filter_type: relation
+      filter_label: 合同行
+      filter_scope: local
+    ui:
+      widget: select
+      relation: purchase_contract_line
+      multiple: false
+
+  - id: contract_schedule_id
+    name: 合同期次
+    type: integer
+    db_column: contract_schedule_id
+    nullable: true
+    description: 来源采购合同期次（Wave B 期次开票）
+    semantics:
+      meaning: 来源采购合同期次
+      display:
+        type: association
+        target_type: purchase_contract_schedule
+        display_field: period_from
+      filterable: true
+      filter_type: relation
+      filter_label: 合同期次
+      filter_scope: local
+    ui:
+      widget: select
+      relation: purchase_contract_schedule
+      multiple: false
+
   - id: order_line_id
     name: 订单行
     type: integer
@@ -746,6 +788,22 @@ relations:
     target_field: id
     cardinality: N:1
     description: 匹配锚点（可空）
+  - id: vendor_invoice_line_to_contract_line
+    name: 合同行
+    type: reference
+    target: purchase_contract_line
+    source_field: contract_line_id
+    target_field: id
+    cardinality: N:1
+    description: 合同期次开票来源合同行（可空）
+  - id: vendor_invoice_line_to_contract_schedule
+    name: 合同期次
+    type: reference
+    target: purchase_contract_schedule
+    source_field: contract_schedule_id
+    target_field: id
+    cardinality: N:1
+    description: 合同期次开票来源期次（可空）
   - id: vendor_invoice_line_to_receipt
     name: 收货行
     type: reference

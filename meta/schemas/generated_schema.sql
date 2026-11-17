@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-11-17 07:58:43.064075
+-- 生成时间: 2026-11-17 08:17:03.939674
 
 -- 地址: 结构化地址库（支持对象）：国家 / 省 / 市 / 区 / 街道 / 门牌 / 邮编分列 + 格式化全文；只被引用，不承载用途 / 角色
 CREATE TABLE IF NOT EXISTS addresses (
@@ -4350,7 +4350,7 @@ CREATE TABLE IF NOT EXISTS vendor_invoices (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     invoice_no VARCHAR(30) NOT NULL,
     document_type_id INTEGER NOT NULL,
-    document_category VARCHAR(20) NOT NULL DEFAULT 'invoice' CHECK (document_category IN ('invoice', 'credit_memo', 'debit_memo', 'cancellation', 'adjustment')),
+    document_category VARCHAR(20) NOT NULL DEFAULT 'invoice' CHECK (document_category IN ('invoice', 'prepayment', 'credit_memo', 'debit_memo', 'cancellation', 'adjustment')),
     direction INTEGER NOT NULL DEFAULT 1 CHECK (direction IN ('1', '-1')),
     invoice_date DATETIME NOT NULL,
     received_date DATETIME,
@@ -4370,6 +4370,7 @@ CREATE TABLE IF NOT EXISTS vendor_invoices (
     purchase_org_id INTEGER,
     org_id INTEGER NOT NULL,
     supplier_invoice_no VARCHAR(60),
+    contract_id INTEGER,
     net_amount REAL NOT NULL DEFAULT 0,
     tax_amount REAL NOT NULL DEFAULT 0,
     gross_amount REAL NOT NULL DEFAULT 0,
@@ -4397,7 +4398,8 @@ CREATE TABLE IF NOT EXISTS vendor_invoices (
     FOREIGN KEY (org_id) REFERENCES orgs(id),
     FOREIGN KEY (purchase_org_id) REFERENCES orgs(id),
     FOREIGN KEY (reversal_of_invoice_id) REFERENCES vendor_invoices(id),
-    FOREIGN KEY (adjustment_of_invoice_id) REFERENCES vendor_invoices(id)
+    FOREIGN KEY (adjustment_of_invoice_id) REFERENCES vendor_invoices(id),
+    FOREIGN KEY (contract_id) REFERENCES purchase_contracts(id)
 )
 
 -- 采购发票行: 采购发票行（来源：采购订单计划行 / 收货行 / 原发票行 / 退货行 / 手工）
@@ -4406,6 +4408,8 @@ CREATE TABLE IF NOT EXISTS vendor_invoice_lines (
     invoice_id INTEGER NOT NULL,
     line_no INTEGER NOT NULL,
     schedule_id INTEGER,
+    contract_line_id INTEGER,
+    contract_schedule_id INTEGER,
     order_line_id INTEGER,
     receipt_line_id INTEGER,
     invoice_line_id INTEGER,
@@ -4442,6 +4446,8 @@ CREATE TABLE IF NOT EXISTS vendor_invoice_lines (
     updated_by VARCHAR(200),
     FOREIGN KEY (invoice_id) REFERENCES vendor_invoices(id),
     FOREIGN KEY (schedule_id) REFERENCES purchase_order_schedules(id),
+    FOREIGN KEY (contract_line_id) REFERENCES purchase_contract_lines(id),
+    FOREIGN KEY (contract_schedule_id) REFERENCES purchase_contract_schedules(id),
     FOREIGN KEY (receipt_line_id) REFERENCES receipt_lines(id),
     FOREIGN KEY (invoice_line_id) REFERENCES vendor_invoice_lines(id)
 )
