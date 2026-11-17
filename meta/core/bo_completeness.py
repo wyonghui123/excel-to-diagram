@@ -31,20 +31,10 @@ from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 from meta.core.db_path import get_meta_db_path
-from meta.core.doc_flow_schema import (
-    POOL_AP_MATCH,
-    POOL_BILLING,
-    POOL_PURCHASE_CONTRACT,
-    POOL_SALES_CONTRACT,
-)
+from meta.core.doc_flow_schema import POOLS_BY_SOURCE_BO
 
 ERROR = 'ERROR'
 WARN = 'WARN'
-
-#: 当前已注册的池常量（P1-3 引入 POOL_BY_SOURCE_BO 后改为按 source_bo 反查）。
-KNOWN_POOLS = frozenset({
-    POOL_BILLING, POOL_AP_MATCH, POOL_SALES_CONTRACT, POOL_PURCHASE_CONTRACT,
-})
 
 #: 每个 BO 必须具备的种子。结构照 spec §4.2：
 #:   types              [(level, code)]，level ∈ header / line
@@ -300,11 +290,13 @@ def _check_doc_flow(handle, bo: str, req: Dict[str, Any]) -> List[Issue]:
                 '规则未启用（status={0}）'.format(status),
                 "UPDATE doc_flow_rule SET status='active' WHERE rule_id='{0}'".format(
                     rule_id)))
-        if pool not in KNOWN_POOLS:
+        if pool not in POOLS_BY_SOURCE_BO.get(source_bo, ()):
             issues.append(_issue(
                 ERROR, bo, 'doc_flow.pool',
-                '规则 {0} 的池 {1!r} 未注册'.format(rule_id, pool),
-                '在 meta/core/doc_flow_schema.py 声明池常量并登记 source_bo 映射'))
+                '规则 {0} 的池 {1!r} 未登记到 source_bo {2!r}'.format(
+                    rule_id, pool, source_bo),
+                '在 meta/core/doc_flow_schema.py 声明池常量并在 '
+                'POOLS_BY_SOURCE_BO 登记 source_bo 映射'))
     return issues
 
 

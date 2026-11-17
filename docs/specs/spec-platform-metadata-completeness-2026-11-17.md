@@ -175,21 +175,25 @@ def format_issues(issues) -> str
 
 ### 5.2 设计
 
-- `doc_flow_schema.py` 新增：
+- `doc_flow_schema.py` 新增（实施后定稿）：
 
 ```
-POOL_BY_SOURCE_BO = {
-    'sales_contract_line': POOL_SALES_CONTRACT,
-    'purchase_contract_line': POOL_PURCHASE_CONTRACT,
-    # 其他既有无池对象按现状迁移，逐个登记
+ALL_POOLS = frozenset({...})            # 14 个池常量（补充 purchasing/inventory_*/transfer*）
+
+POOLS_BY_SOURCE_BO = {                  # source_bo → 全部消耗池（元组）
+    'sales_contract_line': (POOL_SALES_CONTRACT,),
+    'purchase_contract_line': (POOL_PURCHASE_CONTRACT,),
+    'receipt_line': (POOL_INVENTORY_RECEIPT, POOL_AP_MATCH, POOL_INVENTORY_RETURN_OUT),
+    ...
 }
 
-def pool_for(source_bo) -> Optional[str]
-def validate_pool_registry(rule_rows) -> None  # 规则行 pool 必须有常量 + 映射
+def pool_for(source_bo) -> Optional[str]          # 仅单池对象返回，多池/未登记 → None
+def validate_pool_registry(rule_rows) -> None     # 池无常量 / 未登记到 source_bo → ValueError
 ```
 
-- `computation_service` 删除对应 if/elif，改调 `pool_for()`；**未登记对象维持现有返回语义**（不抛错），保证零行为变更。
-- `validate_pool_registry()` 挂在 L0 测试 + 可选启动自检（仅当 `doc_flow_rules` 可读时）。
+- 与初版差异：`POOL_BY_SOURCE_BO` 改为 `POOLS_BY_SOURCE_BO`（值为元组）。实测 `receipt_line` / `shipment_line` / `sales_order_schedule` 等对象同时进多个池，单值映射会失真；`pool_for()` 只服务「按对象取一个池」的派生列（合同行），多池对象返回 None。
+- `computation_service` 删除 if/elif，改调 `pool_for()`；**未登记对象维持现有返回语义**（回落 `sales_contract_line` + `POOL_SALES_CONTRACT`），保证零行为变更。
+- `validate_pool_registry()` 挂在 L0 测试 + integration（对迁移库真实规则行跑一遍）。启动期自检未接：会在服务启动时引入种子表依赖，暂缓。
 
 ### 5.3 验收
 

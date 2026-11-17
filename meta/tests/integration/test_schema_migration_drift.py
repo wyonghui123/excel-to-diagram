@@ -17,8 +17,9 @@ import pytest
 
 pytestmark = [pytest.mark.integration, pytest.mark.slow]
 
-from meta.core import bo_completeness
+from meta.core import bo_completeness, doc_flow_rule_store
 from meta.core.datasource import get_data_source
+from meta.core.doc_flow_schema import validate_pool_registry
 from meta.core.migration_runner import run_all_migrations
 from meta.core.schema_generator import sync_schema_from_meta
 from meta.tools.sync_schema import (
@@ -97,3 +98,16 @@ def test_registered_bo_seeds_exist_after_migrations(migrated_schema, bo):
     errors = [i for i in issues if i.level == bo_completeness.ERROR]
     assert not errors, '{0} 种子完备性 ERROR:\n{1}'.format(
         bo, bo_completeness.format_issues(errors))
+
+
+def test_all_seeded_doc_flow_rules_use_registered_pools(migrated_schema):
+    """[P1-3 验收] 真实规则行的 pool 全部在池注册表内。"""
+    db_path, _expected, _actual = migrated_schema
+    ds = get_data_source('sqlite', path=str(db_path))
+    try:
+        rows = doc_flow_rule_store.list_rules(ds)
+    finally:
+        ds.disconnect()
+
+    assert rows, '迁移库中没有任何 doc_flow_rule 行'
+    validate_pool_registry(rows)
