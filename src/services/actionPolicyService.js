@@ -40,7 +40,7 @@ const ACTION_ALIASES = {
  * @returns {string} canonical key ('edit' | 'create' | 'delete' | 'view' | 原值 lowercase)
  */
 export function normalizeActionKey(action) {
-  const raw = typeof action === 'string' ? action : (action?.key || '')
+  const raw = typeof action === 'string' ? action : (action?.key || action?.id || '')
   const key = String(raw).toLowerCase()
   for (const [canonical, aliases] of Object.entries(ACTION_ALIASES)) {
     if (aliases.includes(key)) return canonical
@@ -89,6 +89,20 @@ export function isSystemRow(row) {
  * @returns {{ allowed: boolean, reason: string }}
  */
 export function canPerformAction(action, row, ctx = {}) {
+  // [B3 2026-11-17] 列表内联下发的后端判定优先（enabled/reason 由后端算好）
+  const verdict = row?.available_actions?.[normalizeActionKey(action)]
+  if (verdict && typeof verdict === 'object') {
+    return { allowed: verdict.enabled === true, reason: verdict.reason || '' }
+  }
+  // [兼容期] 字段缺失 → 旧本地规则，保留一个版本周期
+  return _legacyCanPerformAction(action, row, ctx)
+}
+
+/**
+ * [兼容期] 旧本地行级规则（字段缺失时兜底）。
+ * @private
+ */
+function _legacyCanPerformAction(action, row, ctx = {}) {
   const actionKey = normalizeActionKey(action)
   const { objectType, rowMutability } = ctx
 

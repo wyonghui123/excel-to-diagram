@@ -297,6 +297,7 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { AppAlert, AppButton, Drawer, MetaTable, PageShell } from '@/components/common'
 import { useMessage } from '@/composables/useMessage'
 import { useAuthStore } from '@/stores/authStore'
+import { useEnumOptions } from '@/composables/useEnumOptions'
 import {
   createBinding,
   createTemplate,
@@ -326,14 +327,18 @@ const canDelete = computed(() => authStore.hasPermission('print_template:delete'
 
 const paperOptions = ['A4', 'A5', 'A3', 'Letter', 'Legal']
 const scopeLabels = { system: '系统', tenant: '租户', org: '组织' }
-const statusLabels = { draft: '草稿', active: '生效', archived: '已归档', stale: '已过期' }
-const statusTones = { draft: 'warning', active: 'success', archived: 'muted', stale: 'danger' }
+
+// [2026-11-17 枚举下沉] 模板状态改读后端 print_template_status；
+//   徽章沿用既有 CSS 类（info/default → muted），不改变视觉效果。
+const { labelOf: enumLabelOf, toneOf: enumToneOf } = useEnumOptions(['print_template_status'])
+const TONE_CLASS_ALIAS = { info: 'muted', default: 'muted' }
 
 function statusLabel(value) {
-  return statusLabels[value] || value || '—'
+  return value ? enumLabelOf('print_template_status', value) : '—'
 }
 function statusTone(value) {
-  return statusTones[value] || 'muted'
+  const tone = enumToneOf('print_template_status', value, 'muted')
+  return TONE_CLASS_ALIAS[tone] || tone
 }
 function scopeLabel(row) {
   const base = scopeLabels[row.scope_type] || row.scope_type || '—'

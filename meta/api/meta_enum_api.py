@@ -30,6 +30,19 @@ from meta.api.permission_dimension_api import (
     _matrix_action_columns,
     get_permission_meta,
 )
+# [2026-11-17 单一真源] 静态枚举的 value 集合取自服务层常量，
+#   本模块只维护「value → 展示文案/颜色」，避免服务端状态增删后前端下拉漂移。
+from meta.core.job_run_store import (
+    RUN_SOURCES as _JOB_RUN_SOURCES,
+    RUN_STATUSES as _JOB_RUN_STATUSES,
+    TRIGGER_TYPES as _TRIGGER_TYPES,
+)
+from meta.services.print_repository import (
+    RUN_STATUSES as _PRINT_RUN_STATUSES,
+    RUN_TRIGGERS as _PRINT_TRIGGERS,
+    TEMPLATE_STATUSES as _PRINT_TEMPLATE_STATUSES,
+    WATERMARKS as _PRINT_WATERMARKS,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -78,7 +91,162 @@ ENUM_SOURCES: Dict[str, tuple] = {
     "task_status": ("project_task.yaml", "status"),
     "task_priority": ("project_task.yaml", "priority"),
     "engineering_change_status": ("engineering_change.yaml", "status"),
+    "engineering_change_type": ("engineering_change.yaml", "change_type"),
     "change_request_status": ("change_request.yaml", "status"),
+}
+
+# ==================== 静态枚举（无 yaml 声明的展示型枚举） ====================
+# [UI-Downshift 批次二] 原散落在前端常量表，统一由后端下发；color 复用 _ENUM_COLOR_VALUES 白名单。
+# [2026-11-17] value 集合以服务层常量为真源：服务端新增/删除状态时本表只补文案，
+#   不会出现「前端下拉有值、服务端不接受」或「服务端有值、前端下拉缺失」。
+
+
+def _enum_items(
+    labels: Dict[str, str],
+    allowed_values: Optional[Any] = None,
+    colors: Optional[Dict[str, str]] = None,
+) -> List[Dict[str, Any]]:
+    """按 labels 顺序生成枚举项；allowed_values 给定时以它为值集合真源。
+
+    - allowed_values 中存在但 labels 未覆盖 → 以原值兜底下发 + warning（不阻断）
+    - labels 中存在但 allowed_values 不接受 → 跳过 + warning（防止脏选项）
+    """
+    colors = colors or {}
+    allowed = set(allowed_values) if allowed_values is not None else set(labels)
+    missing = sorted(allowed - set(labels))
+    stale = sorted(set(labels) - allowed)
+    if missing:
+        logger.warning("[meta/enums] 缺少展示文案的枚举值: %s（按原值下发）", missing)
+    if stale:
+        logger.warning("[meta/enums] 服务端不接受的枚举值: %s（已跳过）", stale)
+
+    items: List[Dict[str, Any]] = []
+    for value, label in labels.items():
+        if value not in allowed:
+            continue
+        item: Dict[str, Any] = {"value": value, "label": label}
+        if value in colors:
+            item["color"] = colors[value]
+        items.append(item)
+    for value in missing:
+        items.append({"value": value, "label": value})
+    return items
+
+
+_JOB_STATUS_LABELS = {"active": "启用", "paused": "暂停"}
+_JOB_STATUS_COLORS = {"active": "success", "paused": "warning"}
+
+_JOB_RUN_STATUS_LABELS = {
+    "pending": "排队中",
+    "claimed": "已领取",
+    "running": "运行中",
+    "retrying": "重试中",
+    "succeeded": "成功",
+    "failed": "失败",
+    "cancelled": "已取消",
+    "skipped": "已跳过",
+    "dead": "已终结",
+}
+_JOB_RUN_STATUS_COLORS = {
+    "pending": "info",
+    "claimed": "info",
+    "running": "primary",
+    "retrying": "warning",
+    "succeeded": "success",
+    "failed": "danger",
+    "cancelled": "info",
+    "skipped": "warning",
+    "dead": "danger",
+}
+
+_TRIGGER_TYPE_LABELS = {"cron": "定时", "interval": "周期", "once": "一次性"}
+
+_RUN_SOURCE_LABELS = {
+    "manual": "手动",
+    "import": "导入",
+    "cron": "定时",
+    "interval": "周期",
+    "once": "一次性",
+    "scheduled": "计划",
+}
+
+_PRINT_RUN_STATUS_LABELS = {"running": "进行中", "succeeded": "成功", "failed": "失败"}
+_PRINT_RUN_STATUS_COLORS = {"running": "info", "succeeded": "success", "failed": "danger"}
+
+_PRINT_TRIGGER_LABELS = {
+    "preview": "预览",
+    "print": "打印",
+    "download": "下载",
+    "batch": "批量",
+    "reprint": "重打",
+}
+
+_PRINT_WATERMARK_LABELS = {
+    "NONE": "无",
+    "PREVIEW": "预览",
+    "DRAFT": "草稿",
+    "REPRINT": "重打",
+}
+
+_PRINT_TEMPLATE_STATUS_LABELS = {
+    "draft": "草稿",
+    "active": "生效",
+    "archived": "已归档",
+    "stale": "已过期",
+}
+_PRINT_TEMPLATE_STATUS_COLORS = {
+    "draft": "warning",
+    "active": "success",
+    "archived": "info",
+    "stale": "danger",
+}
+
+STATIC_ENUMS: Dict[str, List[Dict[str, Any]]] = {
+    "job_status": _enum_items(_JOB_STATUS_LABELS, _JOB_STATUS_LABELS.keys(), _JOB_STATUS_COLORS),
+    "job_run_status": _enum_items(
+        _JOB_RUN_STATUS_LABELS, _JOB_RUN_STATUSES, _JOB_RUN_STATUS_COLORS
+    ),
+    "trigger_type": _enum_items(_TRIGGER_TYPE_LABELS, _TRIGGER_TYPES),
+    "run_source": _enum_items(_RUN_SOURCE_LABELS, _JOB_RUN_SOURCES),
+    "print_run_status": _enum_items(
+        _PRINT_RUN_STATUS_LABELS, _PRINT_RUN_STATUSES, _PRINT_RUN_STATUS_COLORS
+    ),
+    "print_trigger": _enum_items(_PRINT_TRIGGER_LABELS, _PRINT_TRIGGERS),
+    "print_watermark": _enum_items(_PRINT_WATERMARK_LABELS, _PRINT_WATERMARKS),
+    "print_template_status": _enum_items(
+        _PRINT_TEMPLATE_STATUS_LABELS,
+        _PRINT_TEMPLATE_STATUSES,
+        _PRINT_TEMPLATE_STATUS_COLORS,
+    ),
+    "diff_line_type": [
+        {"value": "add", "label": "新增", "color": "success"},
+        {"value": "modify", "label": "修改", "color": "primary"},
+        {"value": "remove", "label": "移除", "color": "danger"},
+    ],
+}
+
+# ==================== 权限矩阵 UI 文案（原 permissionConstants.ts 常量表） ====================
+UI_LABELS: Dict[str, Any] = {
+    "source": {
+        "auto": "跟随菜单",
+        "include": "单独授予",
+        "exclude": "排除",
+        "none": "",
+        # 矩阵来源明细中的派生来源（后端 sources_detail 下发）
+        "derived": "派生",
+        "owner_auto": "Owner",
+    },
+    "section_titles": {
+        "actionGroups": "功能权限",
+        "detailedPermissions": "详细权限",
+        "dataScope": "数据约束",
+        "dataScopeHint": "建议为此菜单配置",
+    },
+    "badge": {
+        "capability": "权限",
+        "hasDataScope": "有数据范围",
+        "denied": "禁止",
+    },
 }
 
 
@@ -168,6 +336,8 @@ def resolve_enum(name: str) -> Optional[List[Dict[str, Any]]]:
         return [dict(item) for item in PERMISSION_LEVELS]
     if name == "hierarchy_level":
         return _load_hierarchy_levels()
+    if name in STATIC_ENUMS:
+        return [dict(item) for item in STATIC_ENUMS[name]]
     source = ENUM_SOURCES.get(name)
     if source:
         return _load_yaml_enum(*source)
@@ -239,6 +409,8 @@ def get_permission_matrix_schema():
                 "resource_action_matrix": _build_resource_action_matrix(),
                 "action_hints": _build_action_hints(),
                 "resource_hierarchy": _build_resource_hierarchy(),
+                # [UI-Downshift 批次二] 权限矩阵 UI 文案（原前端 permissionConstants.ts 常量表）
+                "ui_labels": dict(UI_LABELS),
             }
         )
         return ok(payload)

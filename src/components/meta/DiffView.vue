@@ -102,6 +102,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { diffStructures } from '@/services/engineeringChangeService'
 import { logger } from '@/utils/logger'
+import { useEnumOptions } from '@/composables/useEnumOptions'
 
 const props = defineProps({
   sourceStructureId: { type: [Number, String], default: null },
@@ -124,8 +125,8 @@ const FIELD_LABELS = {
   valid_to: '有效期至',
   optional_flag: '可选件'
 }
-const LINE_TYPE_LABELS = { add: '新增', modify: '修改', remove: '移除' }
-const LINE_TYPE_TAGS = { add: 'success', modify: 'primary', remove: 'danger' }
+// [UI-Downshift 批次二] 行类型文案/色调由后端 /meta/enums/batch 下发
+const { labelOf, toneOf } = useEnumOptions(['diff_line_type'])
 
 const rows = computed(() => (Array.isArray(diff.value?.rows) ? diff.value.rows : []))
 const ambiguous = computed(() =>
@@ -143,11 +144,11 @@ function summaryCount(type) {
 }
 
 function lineTypeLabel(type) {
-  return LINE_TYPE_LABELS[type] || type || '-'
+  return labelOf('diff_line_type', type) || type || '-'
 }
 
 function lineTypeTag(type) {
-  return LINE_TYPE_TAGS[type] || 'info'
+  return toneOf('diff_line_type', type, 'info')
 }
 
 function componentLabel(row) {
@@ -178,7 +179,7 @@ function normalize(value) {
 /** 当前行要展示的字段差异（add 只取新值 / remove 只取旧值 / modify 只取变化项） */
 function fieldDiffs(row) {
   const type = row?.line_type
-  if (!LINE_TYPE_LABELS[type]) return []
+  if (!['add', 'modify', 'remove'].includes(type)) return []
   const entries = []
   for (const field of Object.keys(FIELD_LABELS)) {
     const oldVal = pick(row, 'old', field)

@@ -93,3 +93,44 @@ class TestMetaEnums:
         assert data.get("resource_type_labels")
         assert data.get("action_labels")
         assert data.get("resource_action_matrix")
+
+
+class TestStaticEnumSingleSource:
+    """[2026-11-17] 静态枚举 value 集合必须与服务层常量一致（防双真源漂移）。"""
+
+    @staticmethod
+    def _values(name: str) -> set:
+        from meta.api import meta_enum_api
+
+        return {item["value"] for item in meta_enum_api.STATIC_ENUMS[name]}
+
+    def test_job_and_run_enums_match_store_constants(self):
+        from meta.core import job_run_store
+
+        assert self._values("job_run_status") == set(job_run_store.RUN_STATUSES)
+        assert self._values("trigger_type") == set(job_run_store.TRIGGER_TYPES)
+        assert self._values("run_source") == set(job_run_store.RUN_SOURCES)
+
+    def test_print_enums_match_repository_constants(self):
+        from meta.services import print_repository
+
+        assert self._values("print_run_status") == set(print_repository.RUN_STATUSES)
+        assert self._values("print_trigger") == set(print_repository.RUN_TRIGGERS)
+        assert self._values("print_watermark") == set(print_repository.WATERMARKS)
+        assert self._values("print_template_status") == set(print_repository.TEMPLATE_STATUSES)
+
+    def test_job_status_matches_admin_validation(self):
+        from meta.api.job_admin_api import _JOB_STATUSES
+
+        assert self._values("job_status") == set(_JOB_STATUSES)
+
+    def test_static_enum_items_have_value_and_label(self):
+        from meta.api import meta_enum_api
+
+        for name, items in meta_enum_api.STATIC_ENUMS.items():
+            assert items, f"{name} 不能为空"
+            for item in items:
+                assert item.get("value"), name
+                assert item.get("label"), name
+            values = [item["value"] for item in items]
+            assert len(values) == len(set(values)), f"{name} 存在重复 value"

@@ -13,6 +13,8 @@ import { logger } from '@/utils/logger'
 const enumCache = new Map()
 const enumInflight = new Map()
 let matrixSchemaPromise = null
+/** [UI-Downshift 批次二] 已解析的矩阵 schema（供同步读取 ui_labels） */
+let matrixSchemaValue = null
 
 async function fetchData(url, options) {
   const r = await apiV2.get(url, options)
@@ -103,6 +105,10 @@ export async function getEnum(name) {
 export function getPermissionMatrixSchema() {
   if (!matrixSchemaPromise) {
     matrixSchemaPromise = fetchData('/meta/permission-matrix-schema')
+      .then(data => {
+        matrixSchemaValue = data || null
+        return data
+      })
       .catch(err => {
         logger.warn('[metaEnumService] 权限矩阵 schema 下发失败', err)
         matrixSchemaPromise = null
@@ -110,6 +116,14 @@ export function getPermissionMatrixSchema() {
       })
   }
   return matrixSchemaPromise
+}
+
+/**
+ * [UI-Downshift 批次二] 同步读取已解析的矩阵 schema（未加载/失败 → null）
+ * 供 permissionConstants.getSourceLabel 等同步展示函数消费。
+ */
+export function getPermissionMatrixSchemaSync() {
+  return matrixSchemaValue
 }
 
 /**
@@ -124,4 +138,5 @@ export function _resetMetaCache() {
   enumCache.clear()
   enumInflight.clear()
   matrixSchemaPromise = null
+  matrixSchemaValue = null
 }

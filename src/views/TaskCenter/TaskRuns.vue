@@ -286,7 +286,7 @@ import { useMessage } from '@/composables/useMessage'
 import { fetchRuns, fetchRun } from '@/services/jobService'
 import { metaService } from '@/services/metaService'
 import { buildFetcher, isActionEnabled, runAction } from '@/services/metaResourceService'
-import { statusLabel, statusTone, sourceLabel } from '@/utils/jobRunStatus'
+import { useEnumOptions } from '@/composables/useEnumOptions'
 import { toEpochSeconds } from '@/utils/jobParams'
 
 const POLL_INTERVAL_MS = 3000
@@ -296,6 +296,11 @@ const QUERY_KEYS = ['job_code', 'status', 'source', 'from', 'to', 'page', 'page_
 const route = useRoute()
 const router = useRouter()
 const { success, error } = useMessage()
+// [UI-Downshift 批次二] run 状态/来源文案与色调由后端 /meta/enums/batch 下发
+const { labelOf, toneOf } = useEnumOptions(['job_run_status', 'run_source'])
+const statusLabel = value => labelOf('job_run_status', value) || value || ''
+const statusTone = value => toneOf('job_run_status', value)
+const sourceLabel = value => labelOf('run_source', value) || value || ''
 
 const filters = ref({ job_code: '', status: '', source: '', range: [] })
 const filtersMeta = ref({ statuses: [], sources: [], job_codes: [] })

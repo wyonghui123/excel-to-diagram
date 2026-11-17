@@ -1051,6 +1051,33 @@ def _load_eval_records(meta_obj, ids):
     return {str(row.get('id')): row for row in rows if isinstance(row, dict)}
 
 
+def _attach_inline_actions(object_type, items):
+    """[B3 2026-11-17] 列表响应内联行级动作可用性（失败不影响列表返回）。
+
+    无登录上下文 / 对象未注册 / 未声明行级动作 → 不写字段，前端回退 evaluate。
+    """
+    try:
+        user = _get_current_user_safe()
+        if not isinstance(user, dict):
+            return
+        user_id = user.get('user_id') or user.get('id')
+        if user_id is None:
+            return
+        meta_obj = registry.get(object_type)
+        if meta_obj is None or not items:
+            return
+        from meta.services.row_action_availability import attach_available_actions
+        attach_available_actions(
+            meta_obj, items,
+            object_type=object_type,
+            permission_checker=_eval_permission_checker(user_id),
+            condition_evaluator=_eval_condition_evaluator(),
+            data_source=_get_data_source(),
+        )
+    except Exception as exc:  # noqa: BLE001 - 内联失败不得改变列表结果
+        logger.warning('[bo_api] 行级动作内联失败（不影响列表）: %s', exc)
+
+
 @bo_bp.route('/<object_type>/actions/evaluate', methods=['POST'])
 @login_required
 def evaluate_bo_actions(object_type):
@@ -1296,6 +1323,8 @@ def query_bo(object_type):
                 _enrich_audit_log_items(raw_data)
             # [P2 2026-10-29] 列表读脱敏（与单条读同口径）
             raw_data = mask_records(object_type, raw_data)
+            # [B3 2026-11-17] 行级动作可用性内联（纯新增键，失败不影响列表）
+            _attach_inline_actions(object_type, raw_data)
             # 返回 { items: [], total: 20, filters: [] } 格式
             return ok({
                 'items': raw_data,
@@ -1311,6 +1340,8 @@ def query_bo(object_type):
             if isinstance(result.data, dict) and isinstance(result.data.get('items'), list):
                 # [P2 2026-10-29] 列表读脱敏（与单条读同口径）
                 result.data['items'] = mask_records(object_type, result.data['items'])
+                # [B3 2026-11-17] 行级动作可用性内联（纯新增键，失败不影响列表）
+                _attach_inline_actions(object_type, result.data['items'])
             return ok(result.data, message=result.message)
     else:
         logger.error(f"[query_bo] Error: {result.message}")

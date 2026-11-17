@@ -86,3 +86,32 @@ class TestMetaEnumBatch:
         assert by_value["b"]["category"] == "c2"
         allowed = {"success", "warning", "danger", "info", "primary"}
         assert all(item.get("color") in allowed for item in items if "color" in item)
+
+    def test_static_and_yaml_enums_in_one_batch(self, api_client, admin_headers):
+        """[UI-Downshift 批次二] 静态枚举 + yaml 枚举可同批下发"""
+        names = (
+            "job_status,job_run_status,trigger_type,run_source,"
+            "print_run_status,print_watermark,diff_line_type,engineering_change_type"
+        )
+        resp = api_client.get(
+            f"/api/v2/meta/enums/batch?names={names}", headers=admin_headers
+        )
+        assert resp.status_code == 200
+        data = resp.get_json()["data"]
+        for name in names.split(","):
+            assert data.get(name), f"{name} 未下发"
+        labels = {item["value"]: item["label"] for item in data["job_run_status"]}
+        assert labels["running"] == "运行中"
+        colors = {item["value"]: item.get("color") for item in data["diff_line_type"]}
+        assert colors["add"] == "success"
+
+    def test_permission_matrix_schema_has_ui_labels(self, api_client, admin_headers):
+        """[UI-Downshift 批次二] 权限矩阵 schema 增加 ui_labels 段"""
+        resp = api_client.get(
+            "/api/v2/meta/permission-matrix-schema", headers=admin_headers
+        )
+        assert resp.status_code == 200
+        ui_labels = resp.get_json()["data"].get("ui_labels") or {}
+        assert ui_labels["source"]["auto"] == "跟随菜单"
+        assert ui_labels["section_titles"]["dataScope"] == "数据约束"
+        assert ui_labels["badge"]["denied"] == "禁止"

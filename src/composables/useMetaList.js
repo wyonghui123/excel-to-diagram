@@ -91,6 +91,26 @@ function handleError(context, error, options = {}) {
   return error
 }
 
+/**
+ * [B3 2026-11-17] 提取列表行内下发的 available_actions。
+ * 任一行带对象型字段即视为新后端；否则返回 null → 调用方回退 actions/evaluate。
+ * @param {Array} items - 列表行
+ * @returns {Object|null} { [String(id)]: available_actions }
+ */
+function _extractInlineAvailability(items) {
+  if (!Array.isArray(items) || !items.length) return null
+  const map = {}
+  let hit = false
+  for (const row of items) {
+    if (!row || typeof row !== 'object') continue
+    const verdicts = row.available_actions
+    if (!verdicts || typeof verdicts !== 'object' || Array.isArray(verdicts)) continue
+    hit = true
+    if (row.id !== undefined && row.id !== null) map[String(row.id)] = verdicts
+  }
+  return hit ? map : null
+}
+
 export function useMetaList(objectTypeOrRef, options = {}) {
   // [NFR-001] 向后兼容：支持 string | Ref<string> | ComputedRef<string>
   // 传入 string 时包装为 shallowRef（行为等价于旧版，值不会随 props 变化）
@@ -577,8 +597,14 @@ export function useMetaList(objectTypeOrRef, options = {}) {
 
         
         _restoreSelectionState()
-        // [B1-2 2026-11-13] 行级动作可用性改由后端批量判定（异步，不阻塞列表渲染）
-        void refreshActionAvailability()
+        // [B3 2026-11-17] 行级动作可用性优先取列表内联字段；缺失才走 evaluate（旧后端兼容）
+        const inlineAvailability = _extractInlineAvailability(data.value)
+        if (inlineAvailability) {
+          actionAvailability.value = inlineAvailability
+          actionEvalFailed.value = false
+        } else {
+          void refreshActionAvailability()
+        }
       } else {
         console.warn(`[useMetaList] [WARNING] boService.query 返回 success=false:`, result.message || '无消息')
         handleError('加载数据', new Error(result.message || '加载数据失败'), { showMessage: false })
@@ -1094,26 +1120,32 @@ export function useMetaList(objectTypeOrRef, options = {}) {
       const actionId = String(action?.id || action?.key || '').toLowerCase()
       return actionId ? availability[actionId] || null : null
     }
-    const checkPermission = (action) => {
-      const verdict = resolveVerdict(action)
-      if (verdict) return verdict.enabled === true
-      if (availability) return false
-      return _checkPermission(action)
-    }
-    const checkCondition = (condition, rowData) => {
-      // 有后端判定时条件结果已包含在 verdict 中，不再本地求值
-      if (availability) return true
-      return _evaluateCondition(condition, rowData)
+
+    // [B3 2026-11-17] verdict 命中 → 后端结论（条件已包含）；未命中 → 本地规则兜底。
+    // 不把「本行没有该动作的 verdict」当成拒绝：父组件 extraRowActions 后端并不认识。
+    const runFilter = (actions) => {
+      if (!Array.isArray(actions) || !actions.length) return []
+      const covered = []
+      const uncovered = []
+      for (const action of actions) {
+        if (resolveVerdict(action)) covered.push(action)
+        else uncovered.push(action)
+      }
+      const passed = new Set(_filterRowActionsSvc(
+        covered, row, objectTypeRef.value, config.rowMutability,
+        (action) => resolveVerdict(action)?.enabled === true,
+        () => true))
+      for (const action of _filterRowActionsSvc(
+        uncovered, row, objectTypeRef.value, config.rowMutability,
+        _checkPermission, _evaluateCondition)) {
+        passed.add(action)
+      }
+      return actions.filter(action => passed.has(action) && _isActionVisibleSvc(action, row))
     }
 
-    const builtin = _filterRowActionsSvc(
-      rowActions.value, row, objectTypeRef.value, config.rowMutability,
-      checkPermission, checkCondition).filter(a => _isActionVisibleSvc(a, row))
+    const builtin = runFilter(rowActions.value)
     if (!config.extraRowActions || config.extraRowActions.length === 0) return builtin
-    const extras = _filterRowActionsSvc(
-      config.extraRowActions, row, objectTypeRef.value, config.rowMutability,
-      checkPermission, checkCondition).filter(a => _isActionVisibleSvc(a, row))
-    return [...extras, ...builtin]
+    return [...runFilter(config.extraRowActions), ...builtin]
   }
 
   /**

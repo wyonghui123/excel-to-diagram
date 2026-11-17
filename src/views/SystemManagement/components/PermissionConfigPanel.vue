@@ -87,6 +87,7 @@
                 :show-ps-source="props.showPsSource ?? false"
                 @clear-context="handleClearActiveMenu"
                 :dimensions="linkageDimensionList"
+                :dimensions-by-resource="dimensionsByResource"
                 :scope-matrix="scopeMatrix"
                 @change="handleMatrixChange"
                 @scope-change="handleScopeChange"
@@ -262,6 +263,9 @@ const actionMeta = computed(() => meta.value?.action_meta || {})
  *  替代原硬编码 4 维度（product/version/domain/sub_domain）。
  *  meta 未加载时为空数组 → ResourceActionMatrix 数据范围列自动隐藏。 */
 const linkageDimensionList = computed(() => meta.value?.normalizedForDimensionSelector || [])
+/** [UI-Downshift 批次一] 资源 → 适用维度索引（后端 /meta 的 normalizedForResource）
+ *  替代 ResourceActionMatrix 内部硬编码的 APPLIES_TO_FALLBACK。 */
+const dimensionsByResource = computed(() => meta.value?.normalizedForResource || {})
 
 // [一体化 Phase 3 2026-08-25] 范围矩阵 state
 //   来源：loadDimensionScopes() 加载后转换为 resource_type → dimension → scope 的嵌套结构

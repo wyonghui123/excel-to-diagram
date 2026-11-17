@@ -212,6 +212,30 @@ describe('actionPolicyService', () => {
     })
   })
 
+  // ===== 行内 available_actions（B3） =====
+  describe('canPerformAction 内联 verdict', () => {
+    it('行内 verdict 命中时优先于本地规则', () => {
+      const row = { available_actions: { edit: { enabled: false, reason: 'system_record' } } }
+      const result = canPerformAction({ key: 'edit' }, row, { rowMutability: 'fullEditable' })
+      expect(result.allowed).toBe(false)
+      expect(result.reason).toBe('system_record')
+    })
+
+    it('verdict enabled=true 时允许（即使本地规则会拒绝）', () => {
+      const row = { available_actions: { edit: { enabled: true, reason: '' } } }
+      const result = canPerformAction({ key: 'edit' }, row, { rowMutability: 'locked' })
+      expect(result.allowed).toBe(true)
+      expect(result.reason).toBe('')
+    })
+
+    it('字段缺失时回退本地规则（缺失 ≠ 拒绝）', () => {
+      const row = { available_actions: {} }
+      const result = canPerformAction({ key: 'edit' }, row, { rowMutability: 'locked' })
+      expect(result.allowed).toBe(false)
+      expect(result.reason).toBeTruthy()
+    })
+  })
+
   // ===== filterByRowPolicy =====
   describe('filterByRowPolicy', () => {
     const actions = [

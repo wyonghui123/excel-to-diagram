@@ -79,6 +79,7 @@
             :resource-type-labels="resourceTypeLabels"
             :action-labels="actionLabels"
             :dimensions="dimensions"
+            :dimensions-by-resource="dimensionsByResource"
             :scope-matrix="scopeMatrix"
             :readonly="true"
             :tree-allow-split-rows="true"
@@ -106,6 +107,12 @@
 <script setup>
 import { ref, computed, onMounted } from 'vue'
 import { apiV1 } from '@/utils/httpClient'
+// [UI-Downshift 批次二修复] 来源标签（auto/include/exclude）的中文文案由
+//   GET /meta/permission-matrix-schema 的 ui_labels.source 下发，且 getSourceLabel
+//   是同步读取（非响应式）。权限预览 tab 不经过 useMenuPermission.loadMenus，
+//   若不预取 schema，首屏会退化为英文原值。这里与 load() 并行预取并等待，
+//   保证 ResourceActionMatrix 首次渲染时标签就绪。
+import { getPermissionMatrixSchema } from '@/services/metaEnumService'
 // [P2-Matrix-01] 复用 usePermissionMeta 单一真源（与 PermissionConfigPanel 同源）
 //   - 基础元数据（resource_action_matrix / action_labels / ...）
 //   - state_transition action_ref 合并（用于矩阵「更多动作」列）
@@ -176,6 +183,8 @@ const resourceHierarchy = computed(() => meta.value?.resource_hierarchy || {})
 const resourceTypeLabels = computed(() => meta.value?.resource_type_labels || {})
 const actionLabels = computed(() => meta.value?.action_labels || {})
 const dimensions = computed(() => meta.value?.normalizedForDimensionSelector || [])
+// [UI-Downshift 批次一] 资源 → 适用维度（同源后端 normalizedForResource）
+const dimensionsByResource = computed(() => meta.value?.normalizedForResource || {})
 
 /** ConditionRuleDialog 需要 permissionSetId（只读场景仅用于字段元数据/兜底，取第一个权限集） */
 const firstPsId = computed(() => {
@@ -228,6 +237,8 @@ async function loadMeta() {
 async function load() {
   loading.value = true
   error.value = ''
+  // 来源标签文案预取（失败不阻断页面，标签回退为英文原值）
+  const schemaPromise = getPermissionMatrixSchema().catch(() => null)
   try {
     let endpoint = props.endpoint
     if (endpoint.startsWith('/api/v1')) endpoint = endpoint.replace('/api/v1', '')
@@ -239,7 +250,8 @@ async function load() {
       menus.value = resp.data.menus || []
       scopeMatrix.value = resp.data.scope_matrix || {}
       emit('loaded', resp.data)
-      await loadMeta()
+      // 矩阵与 schema 并行等待：loading 结束前两者都就绪，避免来源标签首屏闪烁英文
+      await Promise.all([loadMeta(), schemaPromise])
     } else {
       error.value = resp.message || '加载失败'
     }

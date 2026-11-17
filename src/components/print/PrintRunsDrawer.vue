@@ -10,7 +10,7 @@
         <span class="print-runs__hint">
           打印次数与最近打印时间派生自打印记录，不写业务表（D-PR-09）。
         </span>
-        <AppButton variant="secondary" size="sm" :loading="loading" @click="load">刷新</AppButton>
+        <AppButton variant="secondary" size="sm" :loading="loading" @click="load(true)">刷新</AppButton>
       </div>
 
       <el-table
@@ -42,7 +42,7 @@
         </el-table-column>
         <el-table-column label="状态" width="88">
           <template #default="{ row }">
-            <el-tag :type="row.status === 'succeeded' ? 'success' : (row.status === 'failed' ? 'danger' : 'info')" size="small">
+            <el-tag :type="toneOf('print_run_status', row.status, 'info')" size="small">
               {{ statusLabel(row.status) }}
             </el-tag>
           </template>
@@ -67,6 +67,12 @@
           </template>
         </el-table-column>
       </el-table>
+      <!-- 后端 runs 的 total 是伪总数，渲染采用「加载更多」而非页码分页 -->
+      <div v-if="hasMore" class="print-runs__more">
+        <AppButton variant="secondary" size="sm" :loading="loading" @click="load(false)">
+          加载更多
+        </AppButton>
+      </div>
     </div>
   </Drawer>
 </template>
@@ -75,6 +81,7 @@
 import { ref, watch } from 'vue'
 import { AppButton, Drawer } from '@/components/common'
 import { useMessage } from '@/composables/useMessage'
+import { useEnumOptions } from '@/composables/useEnumOptions'
 import {
   fetchArchivedPdf,
   fetchRuns,
@@ -94,42 +101,50 @@ const message = useMessage()
 const runs = ref([])
 const loading = ref(false)
 const busyId = ref(null)
+// [UI-Downshift 批次一] 「加载更多」分页（后端 total 为伪值 = offset + len，不能用页码）
+const PAGE_SIZE = 50
+const offset = ref(0)
+const hasMore = ref(false)
 
-const TRIGGER_LABELS = {
-  preview: '预览',
-  print: '打印',
-  download: '下载',
-  batch: '批量',
-  reprint: '重打'
-}
-const WATERMARK_LABELS = {
-  NONE: '无',
-  PREVIEW: '预览',
-  DRAFT: '草稿',
-  REPRINT: '重打'
-}
-const STATUS_LABELS = { running: '进行中', succeeded: '成功', failed: '失败' }
+// [UI-Downshift 批次二] 触发/水印/状态文案由后端 /meta/enums/batch 下发
+const { labelOf, toneOf } = useEnumOptions([
+  'print_trigger',
+  'print_watermark',
+  'print_run_status'
+])
 
 function triggerLabel(value) {
-  return TRIGGER_LABELS[value] || value || '—'
+  return labelOf('print_trigger', value) || '—'
 }
 function watermarkLabel(value) {
-  return WATERMARK_LABELS[value] || value || '—'
+  return labelOf('print_watermark', value) || '—'
 }
 function statusLabel(value) {
-  return STATUS_LABELS[value] || value || '—'
+  return labelOf('print_run_status', value) || '—'
 }
 
 function handleVisible(value) {
   emit('update:modelValue', value)
 }
 
-async function load() {
+async function load(reset = true) {
   if (!props.boCode || !props.docId) return
+  if (reset) {
+    offset.value = 0
+    runs.value = []
+  }
   loading.value = true
   try {
-    const response = await fetchRuns({ bo_code: props.boCode, doc_id: props.docId, limit: 100 })
-    runs.value = response.success ? (response.data || []) : []
+    const response = await fetchRuns({
+      bo_code: props.boCode,
+      doc_id: props.docId,
+      limit: PAGE_SIZE,
+      offset: offset.value
+    })
+    const items = response.success ? (response.data || []) : []
+    runs.value = reset ? items : runs.value.concat(items)
+    offset.value += items.length
+    hasMore.value = items.length === PAGE_SIZE
     if (!response.success) message.error(response.message || '打印记录加载失败')
   } catch (error) {
     message.error('打印记录加载失败', error)
@@ -148,7 +163,7 @@ async function handleReprint(row) {
     }
     openPdfBlob(response.data)
     message.success('已重打（复用归档字节，内容零漂移）')
-    await load()
+    await load(true)
   } catch (error) {
     message.error('重打失败', error)
   } finally {
@@ -196,5 +211,10 @@ watch(
 .print-runs__muted {
   color: var(--color-text-secondary);
   font-size: 12px;
+}
+.print-runs__more {
+  display: flex;
+  justify-content: center;
+  padding: 12px 0 0;
 }
 </style>

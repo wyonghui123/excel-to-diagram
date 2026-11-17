@@ -39,8 +39,20 @@ vi.mock('@/services/metaEnumService', () => ({
       : []
   ),
   getEnumBatch: vi.fn(async names => {
+    const fixtures = {
+      engineering_change_type: [
+        { value: 'new', label: '首次工程 BOM', color: 'primary' },
+        { value: 'revise', label: '改版', color: 'primary' },
+        { value: 'obsolete', label: '停用', color: 'warning' }
+      ],
+      diff_line_type: [
+        { value: 'add', label: '新增', color: 'success' },
+        { value: 'modify', label: '修改', color: 'warning' },
+        { value: 'remove', label: '移除', color: 'danger' }
+      ]
+    }
     const out = {}
-    for (const n of names || []) out[n] = []
+    for (const n of names || []) out[n] = fixtures[n] || []
     return out
   })
 }))

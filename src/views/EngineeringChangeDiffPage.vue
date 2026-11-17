@@ -183,7 +183,7 @@
               data-test="ec-diff-change-type"
             >
               <el-option
-                v-for="option in CHANGE_TYPE_OPTIONS"
+                v-for="option in changeTypeOptions"
                 :key="option.value"
                 :label="option.label"
                 :value="option.value"
@@ -247,17 +247,17 @@ import { useRouter } from 'vue-router'
 import { PageShell, AppCard, AppButton } from '@/components/common'
 import boService from '@/services/boService'
 import { diffStructures, createChange } from '@/services/engineeringChangeService'
+import { useEnumOptions } from '@/composables/useEnumOptions'
 
 defineOptions({ name: 'EngineeringChangeDiffPage' })
 
-const CHANGE_TYPE_OPTIONS = [
-  { value: 'new', label: '首次工程 BOM' },
-  { value: 'revise', label: '改版' },
-  { value: 'obsolete', label: '停用' }
-]
-
-const LINE_TYPE_LABELS = { add: '新增', modify: '修改', remove: '移除' }
-const LINE_TYPE_TAG_TYPES = { add: 'success', modify: 'primary', remove: 'danger' }
+// [2026-11-17 枚举下沉] 变更类型 / 差异行类型统一由后端枚举下发，
+//   前端不再维护本地 label/color 副本（避免与 engineering_change.yaml 漂移）。
+const { itemsOf, labelOf, toneOf } = useEnumOptions([
+  'engineering_change_type',
+  'diff_line_type'
+])
+const changeTypeOptions = computed(() => itemsOf('engineering_change_type'))
 
 const router = useRouter()
 
@@ -317,11 +317,11 @@ function structureLabel(item) {
 }
 
 function lineTypeLabel(value) {
-  return LINE_TYPE_LABELS[value] || value || '—'
+  return value ? labelOf('diff_line_type', value) : '—'
 }
 
 function lineTypeTagType(value) {
-  return LINE_TYPE_TAG_TYPES[value] || 'info'
+  return toneOf('diff_line_type', value, 'info')
 }
 
 function fmt(value) {
