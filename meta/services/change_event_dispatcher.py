@@ -73,6 +73,27 @@ RATE_LIMIT_MAX_PER_SECOND = 5
 RATE_LIMIT_WINDOW_SECONDS = 1.0
 
 
+def _message_action_required(occurrence: Dict[str, Any]) -> bool:
+    """P1-g：消息是否需要接收人处理。
+
+    优先级：occurrence 显式标记 > 目录定义（`message_catalog.yaml` 的
+    `action_required`）。目录不可用时按「不需要处理」降级。
+    """
+    if not occurrence:
+        return False
+    if occurrence.get('action_required') in (1, True, '1', 'true', 'True'):
+        return True
+    code = occurrence.get('message_code')
+    if not code:
+        return False
+    try:
+        from meta.core.message_catalog import get_catalog
+        definition = get_catalog().get(code)
+        return bool(definition and definition.action_required)
+    except Exception:  # noqa: BLE001 - 目录加载失败不影响消息投递
+        return False
+
+
 class ChannelRateLimiter:
     """外部通道限速器（同通道串行 + 滑动窗口 1s 内最多 N 条）。
 
@@ -884,6 +905,19 @@ class ChangeEventDispatcher:
             inbox_id = NotificationInboxService(self.ds).create_for_message(
                 user_id, delivery_id, occurrence)
             status = 'delivered' if inbox_id else 'skipped'
+            # P1-g：消息声明「需处理」（occurrence 覆盖 / 目录定义）→ 派生待办任务
+            if inbox_id and _message_action_required(occurrence):
+                try:
+                    from meta.services.notification_task_bridge import (
+                        NotificationTaskBridge,
+                    )
+                    NotificationTaskBridge(self.ds).create_task_for_inbox(
+                        inbox_id, task_type='approval'
+                    )
+                except Exception as bridge_error:  # noqa: BLE001 - 派生失败不阻塞消息
+                    logger.warning(
+                        '[change_event] 消息派生任务失败: occurrence=%s err=%s',
+                        occurrence_id, bridge_error)
         except Exception as e:  # noqa: BLE001 - 单条消息失败不影响其它消息
             logger.warning('[change_event] 消息投递失败: occurrence=%s err=%s',
                            occurrence_id, e)

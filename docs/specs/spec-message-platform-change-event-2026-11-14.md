@@ -1052,7 +1052,16 @@ Retry worker（每 30s）
 - `test.py --file meta/tests/test_task_tick.py` → 11 passed；
 - 前端：`npm run build:raw` ✓ built；变更文件 eslint 0 error。
 
-### 15.5 已知边界（留待后续）
+### 15.5 补全（2026-11-18）
 
-- 任务「完成」目前只覆盖 `task_stage` 自动完成路径；人工决策完成走通用 BO 更新，尚未集中到单一发布点（需要时为 BO 更新挂 task 事件发布）。
-- 消息来源（`message_occurrences`）暂未声明 `action_required`，桥接服务已通用，接目录字段后可直接复用。
+- **人工决策完成回流**：`decision_effect._apply` 在任务归位（done / failed / in_progress）后发布
+  `state_changed`，幂等键 `task:{id}:decision:{effect_key}`；发布失败不影响决策与 BO 生效。
+- **消息来源 `action_required`**：`MessageDefinition` 新增 `action_required`（目录键），
+  `dispatch_message` 落库后按「occurrence 显式标记 > 目录定义」派生任务；目录未标注即保持原行为。
+- 新增用例：`TestMessageActionRequired`（occurrence 标记 / 目录标记）；桥接测试共 11 passed。
+
+### 15.6 已知边界
+
+- 目录中暂未标注具体 `message_code` 的 `action_required`（属产品语义决策，按需在
+  `meta/messages/message_catalog.yaml` 显式声明即可生效）。
+- 任务事件按 `object_type='task'` 独立订阅；目前不区分「我的任务」与「我关注的对象」的订阅粒度。

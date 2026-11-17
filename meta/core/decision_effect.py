@@ -366,6 +366,27 @@ class DecisionEffectProtocol:
             columns["fail_reason"] = f"审核拒绝（decision=reject）：{receipt.get(receipt_key)}"
         _update_task(data_source, task["id"], **columns)
 
+        # P1-g：人工决策归位（done / failed / in_progress）回流消息中心
+        try:
+            from meta.services.notification_task_bridge import NotificationTaskBridge
+            NotificationTaskBridge(data_source).publish_task_event(
+                task["id"], "state_changed",
+                payload={
+                    "title": "任务%s" % (
+                        "已完成" if target_state == "done"
+                        else "已拒绝" if target_state == "failed"
+                        else "已退回"),
+                    "summary": task.get("title") or "",
+                    "status": target_state,
+                    "decision": decision,
+                },
+                changed_fields=["status"],
+                idempotency_key="task:%s:decision:%s" % (
+                    task["id"], effect_key),
+            )
+        except Exception:  # noqa: BLE001 - 通知失败不影响决策归位
+            logger.warning("[P1-g] 决策任务事件发布失败：%s", task["id"], exc_info=True)
+
         record_transition(
             data_source, task_id=task["id"],
             from_status=task["status"], to_status=target_state,

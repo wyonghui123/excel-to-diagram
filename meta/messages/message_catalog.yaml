@@ -5,6 +5,7 @@
 #   3. error_code 必须存在于 meta/core/error_codes.py；
 #   4. text 中的 {token} 必须在 tokens 声明；
 #   5. persist: always | batch | never（I 默认 never，批量/导入用 batch）。
+#   6. action_required: true 表示该消息需要接收人处理（P1-g：收件箱派生待办任务）。
 version: 1
 
 classes:

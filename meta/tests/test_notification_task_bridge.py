@@ -20,7 +20,10 @@ sys.path.insert(0, _PROJECT_ROOT)
 
 from meta.core.sql_adapters import SQLiteAdapter
 from meta.core.task_tick import _publish_task_events
-from meta.services.change_event_dispatcher import ChangeEventDispatcher
+from meta.services.change_event_dispatcher import (
+    ChangeEventDispatcher,
+    _message_action_required,
+)
 from meta.services.notification_task_bridge import (
     NotificationTaskBridge,
     inbox_task_id,
@@ -254,6 +257,47 @@ class TestDispatcherHook:
             assert _task_rows(ds) == []
         finally:
             _cleanup(ds, path)
+
+
+class TestMessageActionRequired:
+    """消息来源：occurrence 显式标记优先，其次读消息目录 action_required。"""
+
+    def test_occurrence_flag(self):
+        assert _message_action_required({'action_required': 1}) is True
+        assert _message_action_required({'action_required': 'true'}) is True
+        assert _message_action_required({}) is False
+
+    def test_catalog_flag(self, tmp_path, monkeypatch):
+        catalog_file = tmp_path / 'message_catalog.yaml'
+        catalog_file.write_text(
+            'messages:\n'
+            '  - code: RUL-0101\n'
+            '    type: W\n'
+            '    kind: feedback\n'
+            '    disposition: warn_ack\n'
+            '    source: rule\n'
+            '    persist: always\n'
+            '    action_required: true\n'
+            '    text:\n'
+            '      zh-CN: "风险：{rule_name}"\n'
+            '    tokens: [rule_name]\n'
+            '  - code: VAL-0001\n'
+            '    type: E\n'
+            '    kind: feedback\n'
+            '    disposition: block\n'
+            '    source: validation\n'
+            '    persist: always\n'
+            '    text:\n'
+            '      zh-CN: "{field_name} 为必填项"\n'
+            '    tokens: [field_name]\n',
+            encoding='utf-8',
+        )
+        from meta.core import message_catalog as catalog_module
+        catalog = catalog_module.load_catalog(catalog_file)
+        monkeypatch.setattr(catalog_module, 'get_catalog', lambda: catalog)
+
+        assert _message_action_required({'message_code': 'RUL-0101'}) is True
+        assert _message_action_required({'message_code': 'VAL-0001'}) is False
 
 
 class TestTaskEventFlow:

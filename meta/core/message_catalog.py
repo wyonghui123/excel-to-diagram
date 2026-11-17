@@ -50,6 +50,8 @@ class MessageDefinition:
     error_code: Optional[str] = None
     expires_in_days: Optional[int] = None
     deprecated: bool = False
+    #: P1-g：该消息是否需要接收人处理（为 true 时收件箱消息派生待办任务）
+    action_required: bool = False
 
     @classmethod
     def from_dict(cls, raw: Dict[str, Any]) -> 'MessageDefinition':
@@ -66,6 +68,7 @@ class MessageDefinition:
             error_code=raw.get('error_code'),
             expires_in_days=raw.get('expires_in_days'),
             deprecated=bool(raw.get('deprecated')),
+            action_required=bool(raw.get('action_required')),
         )
 
 
