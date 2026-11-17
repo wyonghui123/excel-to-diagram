@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-11-17 08:17:03.939674
+-- 生成时间: 2026-11-17 14:04:45.635065
 
 -- 地址: 结构化地址库（支持对象）：国家 / 省 / 市 / 区 / 街道 / 门牌 / 邮编分列 + 格式化全文；只被引用，不承载用途 / 角色
 CREATE TABLE IF NOT EXISTS addresses (
@@ -2738,7 +2738,7 @@ CREATE TABLE IF NOT EXISTS purchase_order_lines (
     source_structure_id INTEGER,
     source_structure_line_id INTEGER,
     status VARCHAR(200) NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'closed', 'cancelled')),
-    fulfillment_status VARCHAR(20) CHECK (fulfillment_status IN ('open', 'partially_received', 'received')),
+    fulfillment_status VARCHAR(20) CHECK (fulfillment_status IN ('open', 'partially_received', 'received', 'closed')),
     fulfillment_derived_at DATETIME,
     created_at DATETIME,
     updated_at DATETIME,

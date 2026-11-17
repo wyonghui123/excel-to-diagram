@@ -947,6 +947,10 @@ fields:
         label: 已收货
         color: success
         category: active
+      - value: closed
+        label: 已关闭
+        color: info
+        category: inactive
     semantics:
       meaning: 行到货进度
       filterable: true
