@@ -16,9 +16,11 @@
   v1.0: 基础框架 (仅 .sql, 无 checksum/lock/backup/audit)
   v1.1 (P0): 支持 .py + checksum + migration_lock + 超时 + 备份 + 审计日志
   v1.2 (P1): schema_migrations 6 字段增强 + prerequisites + verify + rollback + migration status API
+  v1.3 (P2-5): 迁移可回滚性标注 (IRREVERSIBLE / ROLLBACK_NOTE), 仅记录不自动 downgrade
 """
 
 import os
+import re
 import sys
 import time
 import socket
@@ -328,7 +330,7 @@ class MigrationRunner:
 
     def _log_audit(self, migration_name: str, status: str,
                    checksum: Optional[str] = None, error: Optional[str] = None,
-                   elapsed_ms: Optional[int] = None):
+                   elapsed_ms: Optional[int] = None, note: Optional[str] = None):
         """写审计日志到 logs/migrations.log
 
         Args:
@@ -337,8 +339,8 @@ class MigrationRunner:
             checksum: SHA256 (成功时)
             error: 错误信息 (失败时)
             elapsed_ms: 执行耗时 (毫秒)
+            note: [P2-5] 附注 (如 IRREVERSIBLE 说明)
         """
-        log_path = self._get_audit_log_path()
         instance_id = f"{socket.gethostname()}-{os.getpid()}"
         env = os.environ.get("MIGRATION_ENV", "unknown")
         timestamp = datetime.now().isoformat()
@@ -350,10 +352,17 @@ class MigrationRunner:
         )
         if error:
             line += f" | error={error}"
+        if note:
+            line += f" | note={note}"
         line += "\n"
+        self._append_audit_text(line)
+
+    def _append_audit_text(self, text: str):
+        """[P2-5] 直接追加文本到 logs/migrations.log (用于汇总清单)"""
         try:
+            log_path = self._get_audit_log_path()
             with open(log_path, "a", encoding="utf-8") as f:
-                f.write(line)
+                f.write(text)
         except Exception as e:
             logger.warning("Failed to write audit log: %s", e)
 
@@ -848,9 +857,14 @@ class MigrationRunner:
                 )
                 if not self.data_source.in_transaction:
                     self.data_source.commit()
+            irreversible, rollback_note = self.get_rollback_declaration(migration_name)
+            audit_note = None
+            if irreversible:
+                audit_note = 'IRREVERSIBLE' + (
+                    f': {rollback_note}' if rollback_note else ' (见 ROLLBACK_NOTE)')
             self._log_audit(migration_name, "SUCCESS",
                             checksum=checksum, elapsed_ms=elapsed_ms,
-                            error=f"verify={verify_status}")
+                            error=f"verify={verify_status}", note=audit_note)
             return True
         elif success is None:
             # 跳过 (签名不兼容), 不记录, 不算失败
@@ -921,6 +935,55 @@ class MigrationRunner:
         except Exception as e:
             logger.debug("[P1] Failed to load module %s: %s", migration_name, e)
             return None
+
+    # ------------------------------------------------------------------
+    # [P2-5] 可回滚性标注
+    # ------------------------------------------------------------------
+
+    # 迁移模块可选声明 (模块级常量):
+    #   IRREVERSIBLE = True
+    #   ROLLBACK_NOTE = 'DROP TABLE xxx；数据不可恢复，需从备份还原'
+    # 仅做文本扫描，不 import 模块 (避免每次启动加载 290+ 个迁移模块)。
+    _IRREVERSIBLE_RE = re.compile(r'^\s*IRREVERSIBLE\s*=\s*True\b', re.MULTILINE)
+    _ROLLBACK_NOTE_RE = re.compile(r'^\s*ROLLBACK_NOTE\s*=\s*([^\r\n]+)', re.MULTILINE)
+
+    def get_rollback_declaration(self, migration_name: str) -> tuple:
+        """[P2-5] 读取迁移声明的可回滚性.
+
+        Returns:
+            (irreversible: bool, note: str)；未声明视为可逆 (False)
+        """
+        if not migration_name.endswith('.py'):
+            return False, ''
+        path = Path(self.migrations_dir) / migration_name
+        if not path.exists():
+            return False, ''
+        try:
+            text = path.read_text(encoding='utf-8')
+        except Exception:
+            return False, ''
+        if not self._IRREVERSIBLE_RE.search(text):
+            return False, ''
+        match = self._ROLLBACK_NOTE_RE.search(text)
+        note = match.group(1).strip().strip('\'"') if match else ''
+        return True, note
+
+    def list_irreversible_migrations(self) -> List[tuple]:
+        """[P2-5] 列出迁移目录中所有声明 IRREVERSIBLE 的迁移.
+
+        Returns:
+            [(migration_name, rollback_note), ...]
+        """
+        if not os.path.exists(self.migrations_dir):
+            return []
+        result = []
+        for name in sorted(os.listdir(self.migrations_dir)):
+            if name.startswith('_') or not (name.endswith('.sql') or name.endswith('.py')):
+                continue
+            irreversible, note = self.get_rollback_declaration(name)
+            if irreversible:
+                result.append((name, note))
+        return result
 
     def check_prerequisites(self, migration_name: str) -> tuple:
         """[P1] 检查 migration 的 prerequisites 是否都已执行.
@@ -1119,6 +1182,21 @@ class MigrationRunner:
                     self._log_audit(migration_file, "FAILED", error=str(e))
 
             logger.info("Executed %d migrations", executed_count)
+
+            # [P2-5] 全量执行后输出不可逆迁移清单 (恢复策略 = 部署前备份)
+            irreversible = self.list_irreversible_migrations()
+            if irreversible:
+                logger.info(
+                    "[P2-5] Irreversible migrations declared: %d", len(irreversible))
+                lines = [
+                    "[P2-5] IRREVERSIBLE migration list "
+                    "(recovery = restore from deploy-time backup):"
+                ]
+                for name, note in irreversible:
+                    logger.info("[P2-5] IRREVERSIBLE %s | %s", name, note or '-')
+                    lines.append(f"  - {name} | {note or '(no ROLLBACK_NOTE)'}")
+                self._append_audit_text("\n".join(lines) + "\n")
+
             return executed_count
         finally:
             self.release_migration_lock()

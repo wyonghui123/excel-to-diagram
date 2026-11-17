@@ -228,9 +228,20 @@ def table_ddl(table_name) -> str   # 供需要断言 DDL 的测试使用
 
 ### 6.3 验收
 
-- [ ] 试点文件的测试数量与断言结果不变（passed 数一致）。
-- [ ] 试点文件删除手写 DDL 后，`schema_subset` 生成列集合与 `generated_schema.sql` 完全一致。
-- [ ] 结构演进类测试明确保留自身 DDL（在文件头注释标注）。
+- [x] 试点文件的测试数量与断言结果不变（passed 数一致）。
+- [x] 试点文件删除手写 DDL 后，`schema_subset` 生成列集合与 `generated_schema.sql` 完全一致。
+- [x] 结构演进类测试明确保留自身 DDL（在文件头注释标注）。
+
+### 6.4 实施结果（2026-11-17）
+
+- 新增 `meta/tests/shared/schema_subset.py`（`available_tables()` / `table_ddl()` / `create_tables()`），
+  及自身行为测试 `meta/tests/test_schema_subset_helper.py`（5 例）。
+- 试点：`test_purchase_contract_invoice.py`（16 例）、`test_purchase_order_fulfillment_service.py`（9 例）
+  改为从快照派生表结构，仅保留外部引用表（type_definitions / currencies / tax_* 等）的最小 DDL。
+- **试点产出（真实缺陷）**：改用快照后暴露 `purchase_order_lines.fulfillment_status` 的 CHECK
+  缺 `closed`，而 `PurchaseOrderFulfillmentService` 对已取消/非交货行写 `closed`（重算会 IntegrityError）。
+  已补 YAML 枚举 + `v295__purchase_order_line_fulfillment_closed.py`（12 步重建）并重新生成快照。
+  这也说明手写宽表 DDL 会**掩盖**真实约束缺陷 —— 是 P1-4 的主要收益。
 
 ---
 
@@ -254,8 +265,21 @@ ROLLBACK_NOTE = 'DROP TABLE purchase_contract_schedules；数据不可恢复，�
 
 ### 7.3 验收
 
-- [ ] 全量迁移执行后，日志能列出所有 `IRREVERSIBLE` 迁移清单。
-- [ ] 未声明 `IRREVERSIBLE` 的迁移视为可逆（默认值 False，零改动兼容）。
+- [x] 全量迁移执行后，日志能列出所有 `IRREVERSIBLE` 迁移清单。
+- [x] 未声明 `IRREVERSIBLE` 的迁移视为可逆（默认值 False，零改动兼容）。
+
+### 7.4 实施结果（2026-11-17）
+
+- `MigrationRunner.get_rollback_declaration(name)`：**文本扫描**模块级 `IRREVERSIBLE` / `ROLLBACK_NOTE`
+  （不 import 模块，避免启动时加载 290+ 迁移）。
+- `MigrationRunner.list_irreversible_migrations()`：输出 `[(name, note)]`。
+- 单条迁移成功时，`logs/migrations.log` 行追加 `| note=IRREVERSIBLE: <ROLLBACK_NOTE>`；
+  `run_pending_migrations()` 结束追加一段 `[P2-5] IRREVERSIBLE migration list` 清单。
+- 测试 `meta/tests/test_migration_rollback_declaration.py`（4 例）。
+- **不标注存量迁移**：已执行迁移的 checksum 已入库，改动文件会触发 runner 的
+  `checksum mismatch` 告警；该能力从新迁移起适用。
+- 未加 `--status` 标记、未加 `schema_migrations` 列（按设计不新增列，避免迁移链再动）。
+- 不实现自动 downgrade；恢复策略仍是部署前备份 / 现有 `rollback()` 函数。
 
 ---
 
