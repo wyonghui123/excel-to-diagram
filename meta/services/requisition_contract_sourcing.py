@@ -65,18 +65,22 @@ class RequisitionContractSourcing:
         self.ds = data_source
 
     # ------------------------------------------------------------------ 模式
-    def resolve_mode(self, explicit: Any = None) -> str:
-        """显式入参优先；否则读控制参数；读取失败按 off 处理。"""
+    def resolve_mode(self, explicit: Any = None, org_id: Any = None) -> str:
+        """显式入参优先；否则读控制参数；读取失败按 off 处理。
+
+        `org_id` 传单据业务组织（请购取 `requester_org_id`）；空则不参与匹配。
+        """
         if isinstance(explicit, bool):
             return MODE_AUTO if explicit else MODE_OFF
         text = str(explicit or '').strip().lower()
         if text in MODES:
             return text
+        dims = {} if _blank(org_id) else {'org_id': org_id}
         try:
             from meta.services.control_parameter_service import (
                 ControlParameterResolver,
             )
-            value = ControlParameterResolver(self.ds).resolve(MODE_PARAM, {})
+            value = ControlParameterResolver(self.ds).resolve(MODE_PARAM, dims)
         except Exception as exc:  # noqa: BLE001 - 参数表缺失 → off
             logger.debug('[req_sourcing] 读取 %s 失败: %s', MODE_PARAM, exc)
             return MODE_OFF
@@ -262,9 +266,9 @@ class RequisitionContractSourcing:
         return _num(cand.get('unit_price'))
 
 
-def resolve_mode(data_source, explicit: Any = None) -> str:
+def resolve_mode(data_source, explicit: Any = None, org_id: Any = None) -> str:
     """外部便捷入口（转单服务用）。"""
-    return RequisitionContractSourcing(data_source).resolve_mode(explicit)
+    return RequisitionContractSourcing(data_source).resolve_mode(explicit, org_id)
 
 
 def match_lines(data_source, requisition: Dict[str, Any],

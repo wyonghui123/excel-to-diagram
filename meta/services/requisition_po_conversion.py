@@ -292,7 +292,8 @@ class RequisitionToPoService:
             RequisitionContractSourcing,
         )
         service = RequisitionContractSourcing(self.ds)
-        if service.resolve_mode(autosource) == MODE_OFF:
+        if service.resolve_mode(autosource,
+                                requisition.get('requester_org_id')) == MODE_OFF:
             return {'mode': MODE_OFF, 'header': {}, 'lines': {}, 'skipped': []}
         return service.match(requisition, picked, header)
 

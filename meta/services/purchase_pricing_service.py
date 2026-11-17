@@ -396,7 +396,9 @@ class PurchasePricingService:
         plain = [r for r in candidates if r.get('qty_from') in (None, '')]
         chosen = None
         if banded:
-            matched = self._filter_by_band(banded, qty, source, rate_table_id, trace)
+            matched = self._filter_by_band(
+                banded, qty, source, rate_table_id, trace,
+                order.get('purchase_org_id'))
             if matched:
                 chosen = self._lowest_price(matched)
         if chosen is None and plain:
@@ -446,9 +448,10 @@ class PurchasePricingService:
             return False
         return True
 
-    def _filter_by_band(self, banded, qty, source, rate_table_id, trace) -> List[Dict[str, Any]]:
+    def _filter_by_band(self, banded, qty, source, rate_table_id, trace,
+                        org_id=None) -> List[Dict[str, Any]]:
         """按 `price_break_cumulative` 选档：false=本次数量，true=累计数量。"""
-        cumulative = self._price_break_cumulative()
+        cumulative = self._price_break_cumulative(org_id)
         if cumulative is None:
             # 是否真的存在「多档同时覆盖本次数量」的歧义
             ambiguous = self._ambiguous_bands(banded, qty)
@@ -487,10 +490,11 @@ class PurchasePricingService:
             covering += 1
         return covering > 1
 
-    def _price_break_cumulative(self) -> Optional[bool]:
+    def _price_break_cumulative(self, org_id: Any = None) -> Optional[bool]:
+        dims = {} if org_id in (None, '') else {'org_id': org_id}
         try:
             from meta.services.control_parameter_service import ControlParameterResolver
-            value = ControlParameterResolver(self.ds).resolve(PRICE_BREAK_PARAM, {})
+            value = ControlParameterResolver(self.ds).resolve(PRICE_BREAK_PARAM, dims)
         except Exception as e:  # 参数表缺失 → 视为未配置
             logger.warning('[purchase_pricing] 读取 %s 失败: %s', PRICE_BREAK_PARAM, e)
             return None

@@ -239,7 +239,8 @@ class PurchaseContractGuardService:
         elif approval not in APPROVAL_ACTIVE_ALLOWED:
             # 存量写路径无 approval_status（manage_api / Excel 导入）：
             # 沿用金额阈值口径，未税金额低于 pc_approval_threshold 时免审
-            threshold = self._approval_threshold()
+            threshold = self._approval_threshold(
+                data.get('purchase_org_id') or old.get('purchase_org_id'))
             amount = self._contract_amount(data, old)
             if threshold <= 0 or amount + _QTY_EPSILON >= threshold:
                 approved_by = data.get('approved_by', old.get('approved_by'))
@@ -259,7 +260,8 @@ class PurchaseContractGuardService:
 
         # 快照 over_release_mode（G-PC-1/11 读快照）
         if _is_blank(data.get('over_release_mode')) and _is_blank(old.get('over_release_mode')):
-            data['over_release_mode'] = self._resolve_over_release_mode()
+            data['over_release_mode'] = self._resolve_over_release_mode(
+                data.get('purchase_org_id') or old.get('purchase_org_id'))
 
     def _validate_amount_limit(self, data: Dict[str, Any], old: Dict[str, Any],
                                is_create: bool) -> None:
@@ -822,7 +824,7 @@ class PurchaseContractGuardService:
         qty_changed = is_create or qty != _to_float(old.get('qty'))
         measure = _status(line.get('measure')) or MEASURE_QUANTITY
         mode = _status((contract or {}).get('over_release_mode')) \
-            or self._resolve_over_release_mode()
+            or self._resolve_over_release_mode((contract or {}).get('purchase_org_id'))
 
         # G-PC-9 行类匹配
         po_category = self._type_category(
@@ -1336,24 +1338,30 @@ class PurchaseContractGuardService:
             return None
         return str(rows[0].get('line_category') or '') or None
 
-    def _resolve_over_release_mode(self) -> str:
-        """读取控制参数（仅用于激活时快照；PO 侧读合同快照）。"""
+    def _resolve_over_release_mode(self, org_id: Any = None) -> str:
+        """读取控制参数（仅用于激活时快照；PO 侧读合同快照）。
+
+        `org_id` 传单据业务组织（采购合同取 `purchase_org_id`）；空则不参与
+        匹配，仅通配行可命中（与改造前行为一致）。
+        """
+        dims = {} if _is_blank(org_id) else {'org_id': org_id}
         value = None
         try:
             from meta.services.control_parameter_service import ControlParameterResolver
             value = ControlParameterResolver(self.ds).resolve(
-                PARAM_OVER_RELEASE_MODE, {})
+                PARAM_OVER_RELEASE_MODE, dims)
         except Exception as exc:  # noqa: BLE001 - 参数表缺失 → 默认值
             logger.warning('[purchase_contract_guard] 读取 %s 失败: %s',
                            PARAM_OVER_RELEASE_MODE, exc)
         mode = _status(value)
         return mode if mode in OVER_RELEASE_MODES else OVER_RELEASE_WARN
 
-    def _approval_threshold(self) -> float:
+    def _approval_threshold(self, org_id: Any = None) -> float:
+        dims = {} if _is_blank(org_id) else {'org_id': org_id}
         try:
             from meta.services.control_parameter_service import ControlParameterResolver
             value = ControlParameterResolver(self.ds).resolve(
-                PARAM_APPROVAL_THRESHOLD, {})
+                PARAM_APPROVAL_THRESHOLD, dims)
         except Exception as exc:  # noqa: BLE001 - 参数表缺失 → 默认值
             logger.warning('[purchase_contract_guard] 读取 %s 失败: %s',
                            PARAM_APPROVAL_THRESHOLD, exc)
