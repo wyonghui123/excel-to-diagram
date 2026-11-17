@@ -25,54 +25,19 @@ from meta.services.purchase_contract_invoice_action import (
     PurchaseContractInvoiceGenerator,
 )
 from meta.tests.inventory_test_doubles import MemDS
+from meta.tests.shared.schema_subset import create_tables
 
-_HEADER_DDL = """
-CREATE TABLE vendor_invoices (
-  id INTEGER PRIMARY KEY AUTOINCREMENT, invoice_no TEXT,
-  document_type_id INTEGER NOT NULL, document_category TEXT NOT NULL DEFAULT 'invoice',
-  direction INTEGER NOT NULL DEFAULT 1, invoice_date TEXT NOT NULL,
-  status TEXT NOT NULL DEFAULT 'draft', match_status TEXT DEFAULT 'unmatched',
-  match_pricing_mode TEXT DEFAULT 'po_price',
-  supplier_account_id INTEGER NOT NULL, supplier_party_id INTEGER NOT NULL,
-  currency_id INTEGER NOT NULL, exchange_rate REAL, exchange_rate_type TEXT,
-  exchange_rate_date TEXT, payment_term_id INTEGER, purchase_org_id INTEGER,
-  org_id INTEGER NOT NULL, contract_id INTEGER,
-  net_amount REAL DEFAULT 0, tax_amount REAL DEFAULT 0, gross_amount REAL DEFAULT 0,
-  rounding_diff REAL DEFAULT 0, created_at TEXT
-)
-"""
+# 被测表结构直接取自 generated_schema.sql（P1-4 试点），避免手写 DDL 漂移。
+_SNAPSHOT_TABLES = [
+    'vendor_invoices',
+    'vendor_invoice_lines',
+    'purchase_contracts',
+    'purchase_contract_lines',
+    'purchase_contract_schedules',
+]
 
-_LINE_DDL = """
-CREATE TABLE vendor_invoice_lines (
-  id INTEGER PRIMARY KEY AUTOINCREMENT, invoice_id INTEGER NOT NULL,
-  line_no INTEGER NOT NULL, contract_line_id INTEGER, contract_schedule_id INTEGER,
-  item_id INTEGER, description TEXT, qty REAL NOT NULL DEFAULT 0, uom_id INTEGER,
-  unit_price REAL NOT NULL DEFAULT 0, price_includes_tax INTEGER NOT NULL DEFAULT 0,
-  tax_code_id INTEGER, tax_rate_percent REAL, net_amount REAL NOT NULL DEFAULT 0,
-  tax_amount REAL NOT NULL DEFAULT 0, gross_amount REAL NOT NULL DEFAULT 0,
-  match_status TEXT DEFAULT 'unmatched', created_at TEXT, updated_at TEXT
-)
-"""
-
+# 外部引用表：测试只用到个别列，保留最小 DDL（避免为无关 NOT NULL 付代价）。
 _TRACKING_DDL = """
-CREATE TABLE purchase_contracts (
-  id INTEGER PRIMARY KEY, contract_no TEXT, status TEXT NOT NULL,
-  supplier_party_id INTEGER, supplier_account_id INTEGER, currency_id INTEGER,
-  exchange_rate REAL, exchange_rate_type TEXT, exchange_rate_date TEXT,
-  payment_term_id INTEGER, purchase_org_id INTEGER, org_id INTEGER
-);
-CREATE TABLE purchase_contract_lines (
-  id INTEGER PRIMARY KEY, contract_id INTEGER, item_id INTEGER, description TEXT,
-  uom_id INTEGER, unit_price REAL, tax_code_id INTEGER, tax_rate_percent REAL,
-  net_amount REAL, contract_amount REAL, contract_qty REAL, status TEXT
-);
-CREATE TABLE purchase_contract_schedules (
-  id INTEGER PRIMARY KEY AUTOINCREMENT, contract_line_id INTEGER NOT NULL,
-  period_from TEXT NOT NULL, period_to TEXT, planned_qty REAL,
-  ratio_percent REAL, milestone_type TEXT,
-  status TEXT NOT NULL DEFAULT 'planned', invoice_id INTEGER,
-  created_at TEXT, updated_at TEXT
-);
 CREATE TABLE type_definitions (
   id INTEGER PRIMARY KEY, scope_bo TEXT, level TEXT, code TEXT,
   document_category TEXT, status TEXT DEFAULT 'active'
@@ -95,8 +60,7 @@ def _build(contract_status='active', schedule_status='planned',
            unit_price=100.0, contract_qty=10.0, line_net_amount=None,
            tax_code_id=None, with_type=True, supplier_account_id=5):
     conn = sqlite3.connect(':memory:', isolation_level=None)
-    conn.executescript(_HEADER_DDL)
-    conn.execute(_LINE_DDL)
+    create_tables(conn, _SNAPSHOT_TABLES)
     conn.executescript(_TRACKING_DDL)
     conn.executemany(
         'INSERT INTO type_definitions (id, scope_bo, level, code, '
@@ -114,13 +78,16 @@ def _build(contract_status='active', schedule_status='planned',
         'INSERT INTO purchase_contracts (id, contract_no, status, '
         'supplier_party_id, supplier_account_id, currency_id, exchange_rate, '
         'exchange_rate_type, exchange_rate_date, payment_term_id, '
-        'purchase_org_id, org_id) VALUES (1, ?, ?, 9, ?, 1, 1.0, ?, ?, 2, 3, 3)',
-        ['PC-001', contract_status, supplier_account_id, 'spot', '2026-01-01'])
+        'purchase_org_id, org_id, document_type_id, contract_date, '
+        'effective_from, effective_to) '
+        'VALUES (1, ?, ?, 9, ?, 1, 1.0, ?, ?, 2, 3, 3, 1, ?, ?, ?)',
+        ['PC-001', contract_status, supplier_account_id, 'spot', '2026-01-01',
+         '2026-01-01', '2026-01-01', '2026-12-31'])
     conn.execute(
-        'INSERT INTO purchase_contract_lines (id, contract_id, item_id, '
-        'description, uom_id, unit_price, tax_code_id, tax_rate_percent, '
-        'net_amount, contract_amount, contract_qty, status) '
-        'VALUES (11, 1, 101, ?, 1, ?, ?, ?, ?, ?, ?, ?)',
+        'INSERT INTO purchase_contract_lines (id, contract_id, line_no, '
+        'line_type_id, item_id, description, uom_id, unit_price, tax_code_id, '
+        'tax_rate_percent, net_amount, contract_amount, contract_qty, status) '
+        'VALUES (11, 1, 10, 1, 101, ?, 1, ?, ?, ?, ?, ?, ?, ?)',
         ['设备', unit_price, tax_code_id,
          None if tax_code_id is None else 13.0,
          line_net_amount,
