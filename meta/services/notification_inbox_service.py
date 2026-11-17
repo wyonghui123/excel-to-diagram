@@ -10,6 +10,7 @@
 `notification_deliveries`，两者通过 `delivery_id` 一对一关联。
 """
 
+import json
 import logging
 from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional, Tuple
@@ -93,6 +94,17 @@ class NotificationInboxService:
             return None
 
         event_type = normalize(event.get('event_type')) or (event.get('event_type') or '')
+        # P1-g：任务事件（object_type='task'）的 object_id 为 0，任务 id / 深链在 payload 内
+        payload = event.get('payload')
+        if isinstance(payload, str):
+            try:
+                payload = json.loads(payload)
+            except (TypeError, ValueError):
+                payload = {}
+        elif not isinstance(payload, dict):
+            payload = {}
+        link = event.get('link') or payload.get('link') or None
+        task_id = event.get('task_id') or payload.get('task_id') or None
         created_at = event.get('created_at') or _now()
         retention_until = event.get('retention_until') or (
             datetime.now() + timedelta(days=RETENTION_DAYS)
@@ -112,8 +124,8 @@ class NotificationInboxService:
             'event_type': event_type,
             'title': title[:250],
             'body': body[:2000],
-            'link': (event.get('link') or None),
-            'task_id': event.get('task_id') or None,
+            'link': link,
+            'task_id': task_id,
             'read_at': None,
             'dismissed_at': None,
             'created_at': created_at,

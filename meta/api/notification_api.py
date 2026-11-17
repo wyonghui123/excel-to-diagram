@@ -329,6 +329,9 @@ def create_subscription():
         if not url_ok:
             return error_response(url_error, status=400)
     
+    # P1-g：仅站内消息可声明「需处理」；外部通道忽略该标记
+    action_required = 1 if (data.get('action_required') and channel == 'in_app') else 0
+
     subscription = {
         'user_id': user_id,
         'object_type': object_type,
@@ -338,6 +341,7 @@ def create_subscription():
         'webhook_secret': webhook_secret,
         'filter_condition': json.dumps(filter_condition) if filter_condition else '{}',
         'enabled': 1,
+        'action_required': action_required,
         'created_at': datetime.now().isoformat()
     }
     if connection_id is not None:
@@ -445,6 +449,13 @@ def update_subscription(sub_id):
     
     if 'enabled' in data:
         update_data['enabled'] = 1 if data['enabled'] else 0
+
+    if 'action_required' in data:
+        # P1-g：仅站内消息可声明「需处理」（跟随本次 channel 变更后的有效通道）
+        effective_channel = update_data.get('channel') or subscription.get('channel')
+        update_data['action_required'] = (
+            1 if (data['action_required'] and effective_channel == 'in_app') else 0
+        )
     
     if not update_data:
         return error_response('No fields to update')

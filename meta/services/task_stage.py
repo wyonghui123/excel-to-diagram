@@ -393,6 +393,22 @@ def _complete(data_source, task: Dict[str, Any], *,
                    'effect_applied': False}
     outcome.update({'task_id': task_id, 'auto_completed': True,
                     'stage_no': _int(task.get('stage_no'), 1)})
+    # P1-g：任务完成回流消息中心（force 发布，订阅按 object_type='task' 匹配）
+    try:
+        from meta.services.notification_task_bridge import NotificationTaskBridge
+        NotificationTaskBridge(data_source).publish_task_event(
+            task_id, 'state_changed',
+            payload={
+                'title': '任务已完成',
+                'summary': task.get('title') or '',
+                'status': 'done',
+                'auto_completed': True,
+            },
+            changed_fields=['status'],
+            idempotency_key='task:%s:done' % task_id,
+        )
+    except Exception:  # noqa: BLE001 - 通知失败不影响任务完成
+        logger.warning('[P1-g] 任务完成事件发布失败：%s', task_id, exc_info=True)
     return outcome
 
 

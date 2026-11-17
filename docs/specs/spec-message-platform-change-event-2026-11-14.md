@@ -1,13 +1,14 @@
 # Spec / RFC：消息平台 — 变更事件 · 订阅派发 · 消息中心
 
-- 版本：**v2.2**（2026-11-17）
-- 状态：P0/P1-a~f 已实现；**P1-h / P1-i 已实现（2026-11-17）**；P1-g 待实施；P2 待排期
+- 版本：**v2.3**（2026-11-17）
+- 状态：P0/P1-a~i 已实现（2026-11-17，含 P1-g）；P2 待排期
 - 关联：`spec-notification-task-alert.md`、`meta/migrations/add_change_notification_tables.sql`、`meta/migrations/v228__change_events_retention.py`
 - 变更记录：
   - v1.0：变更事件 + 订阅派发 + 飞书打通（P0-a~d）
   - v2.0：按消息中心全链路审计结论重写需求边界，补齐收件箱、投递记录、异步派发、安全隔离、前端与偏好中心；新增头部产品对标章节
   - v2.1：确定「消息中心为主 + task 可执行附件」的载体选型；新增 FR-13 Task 桥接；`notification_inbox` 增加 `task_id`；关闭 P2-6 双轨收件箱
   - v2.2：补 SAP E/W/I、Oracle Fusion Message Dictionary、Salesforce Severity 对标；新增 `message_definitions` / `message_occurrences` 设计；统一 E/W/I/S 与 `message_code`；按「单一事实」修正投递幂等键、事件状态投影、收件箱快照边界
+  - v2.3：P1-g 落地——`change_subscriptions.action_required`（v289）+ 收件箱派生任务（幂等/降级）+ SLA 越线/改派/自动完成回流 `change_events(object_type='task')`；详见 §15
 
 ---
 
@@ -859,7 +860,7 @@ Retry worker（每 30s）
 | **P1-d** | 异步 worker + 限速 + 归档接调度 | 已完成（2026-11-14：`change_event_worker.py` 轮询 pending（2s / 空闲 10s / 重试 30s，发布只写库 + notify；`META_CHANGE_EVENT_WORKER=off` 可关）/ `ChannelRateLimiter` webhook+im 同通道串行 5 条每秒 / `change_event_archive.py` 归档事件并清理 inbox+deliveries，接入运维调度器每日 03:00） |
 | **P1-e** | 安全（SSRF/脱敏/WS/CORS）+ channel 词表迁移 | 已实施（2026-11-17：`meta/core/notification_security.py` URL 校验（仅 http/https、禁 userinfo、环回/私网/链路本地/元数据、域名解析后复查）+ 发送侧二次校验与禁重定向 / 订阅读接口只回 `has_secret` / `/stats` 需管理员 / WS CORS 白名单 `META_WS_ALLOWED_ORIGINS`、禁 query token、禁越权订阅 / `v288__subscription_channel_vocabulary.py` 增 `im` 并归一 websocket→in_app、飞书 webhook→im） |
 | **P1-f** | 前端：铃铛 + 消息中心页 + 订阅设置 + 飞书指引 | 已实施（2026-11-17：铃铛未读徽标 + `/notifications` + `/settings/notifications` + `socket.io-client` 实时 + 30s 轮询兜底；补 `POST /subscriptions/<id>/test`；详见 §14） |
-| **P1-g** | Task 桥接：`action_required` 派生任务 + 任务事件回流 | 待实施 |
+| **P1-g** | Task 桥接：`action_required` 派生任务 + 任务事件回流 | ✅ 已实现 |
 | **P1-h** | 消息框架：`message_catalog.yaml` + `message_occurrences` + 统一 Message DTO（FR-14） | 已实施（catalog/recorder/BO `messages[]`） |
 | **P1-i** | 单一事实迁移：delivery 来源键、事件状态投影、收件箱快照边界、事件 claim 租约（FR-15） | 已实施（`v287__message_center_messages.py`） |
 | P2-1 | 偏好中心 + 免打扰 | 待排期 |
@@ -1011,3 +1012,47 @@ Retry worker（每 30s）
 - 同意「**不迁移 v2 前缀、仅补 `POST /subscriptions/<id>/test`**」的后端边界；
 - 同意订阅页仅暴露「站内 / 飞书」两种通道（`webhook` 旧数据只读展示）；
 - 同意 `socket.io-client` 作为新前端依赖（已安装 4.8.4）。
+
+## 15. P1-g 实施设计（2026-11-17，已落地）
+
+### 15.1 事实边界
+
+- **任务仍以 `tasks` 表为唯一真源**：桥接只做「派生 + 互相引用」，不复制任务状态到收件箱。
+- **未读数不因任务变化**：`notification_inbox.unread_count` 仍是唯一未读事实源；任务数不参与未读计算。
+- **任务事件不进 task_inbox**：`publish_task_event` 只写 `change_events` + 通知流水线，任务中心自身视图与分桶不变。
+- `action_required` 仅对 `channel='in_app'` 生效（API 层强制归零外部通道），避免 webhook/im 产生无人处理的任务。
+
+### 15.2 文件与职责
+
+| 文件 | 变更 |
+|---|---|
+| `meta/schemas/change_subscription.yaml` | 新增 `action_required` boolean（默认 false） |
+| `meta/migrations/v289__subscription_action_required.py` | ALTER TABLE 增列（幂等，缺表跳过） |
+| `meta/services/notification_task_bridge.py` | 新增：`create_task_for_inbox` / `publish_task_event` |
+| `meta/services/change_event_dispatcher.py` | `_deliver_in_app` 落库后按 `action_required` 派生任务；WS payload 增 `task_id` |
+| `meta/services/notification_inbox_service.py` | `create_for_event` 从 `payload` 回退 `link` / `task_id`（任务事件 object_id 为 0） |
+| `meta/core/task_tick.py` | SLA 越线 / 自动改派 → `publish_task_event`（幂等键按 sla/梯级） |
+| `meta/services/task_stage.py` | 自动完成 → `publish_task_event('state_changed')` |
+| `meta/api/notification_api.py` | 订阅 create/update 接受 `action_required`（仅 in_app） |
+| `src/views/Settings/NotificationSettingsPage.vue` | 「需处理」开关 + 列表标识（仅 in_app 展示） |
+| `meta/tests/test_notification_task_bridge.py` | 9 个用例：派生/互指/幂等/降级/正向钩子/反向事件/A16 |
+
+### 15.3 幂等与降级
+
+- 任务 id = `uuid5(固定命名空间, 'notification_inbox:{inbox_id}')`：重复触发、并发重试都落到同一主键。
+- 派生失败（任务表不可用/唯一键冲突）只记 WARNING 并返回 `None`，收件箱消息照常展示（不阻塞投递）。
+- 反向事件使用 `idempotency_key = task:{id}:{kind}:{...}`，`ChangeNotificationService.publish_event` 命中重复直接复用既有事件。
+- `object_id` 固定 0：`tasks.id` 是 uuid 字符串，数值列无法承载；任务 id / 深链通过 `payload.task_id`、`payload.link` 传递，收件箱落库时回退读取。
+
+### 15.4 验证结果（2026-11-17）
+
+- `test.py --file meta/tests/test_notification_task_bridge.py` → 9 passed；
+- `test.py --file meta/tests/test_notification_api.py` → 14 passed；
+- `test.py --file meta/tests/test_notification_subscription_test.py` → 6 passed；
+- `test.py --file meta/tests/test_task_tick.py` → 11 passed；
+- 前端：`npm run build:raw` ✓ built；变更文件 eslint 0 error。
+
+### 15.5 已知边界（留待后续）
+
+- 任务「完成」目前只覆盖 `task_stage` 自动完成路径；人工决策完成走通用 BO 更新，尚未集中到单一发布点（需要时为 BO 更新挂 task 事件发布）。
+- 消息来源（`message_occurrences`）暂未声明 `action_required`，桥接服务已通用，接目录字段后可直接复用。

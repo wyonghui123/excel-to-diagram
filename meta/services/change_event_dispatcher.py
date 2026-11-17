@@ -983,9 +983,25 @@ class ChangeEventDispatcher:
                     event.get('id'), user_id, e,
                 )
 
+        # P1-g：订阅声明「需处理」时派生待办任务（失败降级，不阻塞消息）
+        task_id = None
+        if inbox_id and sub.get('action_required') in (1, True, '1', 'true', 'True'):
+            try:
+                from meta.services.notification_task_bridge import (
+                    NotificationTaskBridge,
+                )
+                task_id = NotificationTaskBridge(self.ds).create_task_for_inbox(
+                    inbox_id, task_type='approval'
+                )
+            except Exception as e:
+                logger.warning(
+                    "[change_event] 派生任务失败: inbox_id=%s err=%s", inbox_id, e
+                )
+
         from meta.services.websocket_manager import websocket_manager
         sent = websocket_manager.emit_to_user(user_id, 'change_event', {
             'inbox_id': inbox_id,
+            'task_id': task_id,
             'unread_count': unread_count,
             'object_type': event.get('object_type'),
             'object_id': event.get('object_id'),

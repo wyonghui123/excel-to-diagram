@@ -146,6 +146,18 @@ fields:
         true: success
         false: info
 
+  - id: action_required
+    name: 需处理
+    type: boolean
+    db_column: action_required
+    required: true
+    default: false
+    description: 站内消息是否需要处理；为 true 时收件箱消息派生待办任务（P1-g）
+    semantics:
+      meaning: 该订阅产生的站内消息是否要求接收人处理
+    ui:
+      widget: switch
+
   - id: created_at
     name: 创建时间
     type: datetime

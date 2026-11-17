@@ -78,6 +78,15 @@
         </template>
       </el-table-column>
 
+      <el-table-column :label="t('notification.settings.actionRequired', '需处理')" width="90" align="center">
+        <template #default="{ row }">
+          <el-tag v-if="isActionRequired(row)" type="warning" effect="plain" size="small">
+            {{ t('notification.settings.actionRequiredTag', '需处理') }}
+          </el-tag>
+          <span v-else>-</span>
+        </template>
+      </el-table-column>
+
       <el-table-column :label="t('notification.settings.enabled', '启用')" width="90" align="center">
         <template #default="{ row }">
           <el-switch
@@ -168,6 +177,13 @@
           </div>
         </el-form-item>
 
+        <el-form-item v-if="form.channel === 'in_app'" :label="t('notification.settings.actionRequired', '需处理')">
+          <el-switch v-model="form.actionRequired" />
+          <div class="notification-settings__field-hint">
+            {{ t('notification.settings.actionRequiredHint', '开启后，该订阅的站内消息会派生一条待办任务，消息与任务互相引用') }}
+          </div>
+        </el-form-item>
+
         <el-form-item v-if="editingId" :label="t('notification.settings.enabled', '启用')">
           <el-switch v-model="form.enabled" />
         </el-form-item>
@@ -219,6 +235,7 @@ const form = ref({
   channel: 'in_app',
   target: 'feishu://default',
   enabled: true,
+  actionRequired: false,
 })
 
 onMounted(async () => {
@@ -260,6 +277,7 @@ function openCreate() {
     channel: 'in_app',
     target: 'feishu://default',
     enabled: true,
+    actionRequired: false,
   }
   dialogVisible.value = true
 }
@@ -272,8 +290,14 @@ function openEdit(row) {
     channel: row.channel === 'im' ? 'im' : 'in_app',
     target: row.webhook_url || 'feishu://default',
     enabled: isEnabled(row),
+    actionRequired: isActionRequired(row),
   }
   dialogVisible.value = true
+}
+
+function isActionRequired(row) {
+  return row.action_required === true || row.action_required === 1
+    || row.action_required === '1'
 }
 
 function isEnabled(row) {
@@ -337,6 +361,7 @@ function buildPayload(data) {
     event_types: data.eventTypes,
     channel: data.channel,
     enabled: data.enabled !== false,
+    action_required: data.channel === 'in_app' && data.actionRequired === true,
   }
   if (data.channel === 'im') {
     payload.webhook_url = String(data.target || '').trim() || 'feishu://default'

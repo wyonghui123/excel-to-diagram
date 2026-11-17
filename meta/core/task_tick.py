@@ -156,6 +156,56 @@ def apply_sla_reassign(data_source, escalations: List[Dict[str, Any]], *,
     return applied, errors
 
 
+def _publish_task_events(data_source, escalations: List[Dict[str, Any]],
+                         sla_reassigns: List[Dict[str, Any]]) -> None:
+    """P1-g：把 SLA 越线 / 自动改派回流到消息中心（object_type='task'）。
+
+    只发布事件，不改任务与 SLA 状态；幂等键保证同一梯级只发一次。
+    失败由 ``NotificationTaskBridge`` 内部降级，不阻塞心跳。
+    """
+    from meta.services.notification_task_bridge import NotificationTaskBridge
+
+    bridge = NotificationTaskBridge(data_source)
+    for item in escalations or []:
+        task_id = str(item.get("task_id") or "")
+        if not task_id:
+            continue
+        rung = int(item.get("rung") or 0)
+        rung_name = str(item.get("rung_name") or "")
+        bridge.publish_task_event(
+            task_id, "state_changed",
+            payload={
+                "title": "任务 SLA %s" % (rung_name or "提醒"),
+                "summary": item.get("detail") or "",
+                "sla_id": item.get("sla_id"),
+                "rung": rung,
+                "rung_name": rung_name,
+                "action": item.get("action"),
+                "due_at": item.get("due_at"),
+            },
+            changed_fields=["sla"],
+            idempotency_key="task:%s:sla:%s:%s" % (
+                task_id, item.get("sla_id"), rung),
+        )
+    for item in sla_reassigns or []:
+        task_id = str(item.get("task_id") or "")
+        if not task_id:
+            continue
+        bridge.publish_task_event(
+            task_id, "updated",
+            payload={
+                "title": "任务已自动改派",
+                "summary": "SLA 越线，任务改派给 %s" % (item.get("to_user") or ""),
+                "action": "sla_reassign",
+                "to_user": item.get("to_user"),
+                "rung": item.get("rung"),
+            },
+            changed_fields=["executor_assignee"],
+            idempotency_key="task:%s:sla_reassign:%s:%s" % (
+                task_id, item.get("to_user"), item.get("rung")),
+        )
+
+
 def platform_tick(data_source, *, now: Any = None, dispatch: bool = True,
                   reclaim: bool = True, escalate: bool = True,
                   reconcile: bool = True) -> Dict[str, Any]:
@@ -197,6 +247,11 @@ def platform_tick(data_source, *, now: Any = None, dispatch: bool = True,
             # [M4-4 2026-11-15] 越线自动改派（默认关闭，读 executor_config.sla_on_breach）
             sla_reassigns, errs = apply_sla_reassign(data_source, escalations, now=now_dt)
             errors.extend(errs)
+            # [P1-g] 越线 / 改派回流消息中心（失败降级，不影响心跳）
+            try:
+                _publish_task_events(data_source, escalations, sla_reassigns)
+            except Exception as e:
+                errors.append(_error("task_event", e))
         except Exception as e:
             errors.append(_error("escalate", e))
 

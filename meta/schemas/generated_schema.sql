@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-11-17 21:58:17.041193
+-- 生成时间: 2026-11-18 00:01:45.127295
 
 -- 地址: 结构化地址库（支持对象）：国家 / 省 / 市 / 区 / 街道 / 门牌 / 邮编分列 + 格式化全文；只被引用，不承载用途 / 角色
 CREATE TABLE IF NOT EXISTS addresses (
@@ -530,6 +530,7 @@ CREATE TABLE IF NOT EXISTS change_subscriptions (
     webhook_secret VARCHAR(200),
     connection_id INTEGER,
     enabled INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN ('1', '0')),
+    action_required INTEGER NOT NULL DEFAULT 0,
     created_at DATETIME NOT NULL DEFAULT 'NOW()',
     tenant_id INTEGER NOT NULL DEFAULT 1,
     FOREIGN KEY (user_id) REFERENCES users(id),
