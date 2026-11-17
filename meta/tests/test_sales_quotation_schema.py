@@ -168,10 +168,31 @@ def test_generated_schema_contains_tables_and_indexes():
     sql = (_SCHEMA_DIR / 'generated_schema.sql').read_text(encoding='utf-8')
     assert 'CREATE TABLE IF NOT EXISTS sales_quotations' in sql
     assert 'CREATE TABLE IF NOT EXISTS sales_quotation_lines' in sql
+    assert 'CREATE TABLE IF NOT EXISTS sales_quotation_conversions' in sql
     for index in ('uidx_sales_quotation_no', 'uidx_sales_quotation_revised_from',
                   'uidx_sales_quotation_line_no', 'idx_sales_quotation_customer_date',
-                  'idx_sales_quotation_line_quote_status'):
+                  'idx_sales_quotation_line_quote_status',
+                  'uidx_sales_quotation_conversion_order',
+                  'idx_sales_quotation_conversion_quote'):
         assert index in sql, index
+    assert 'quote_id INTEGER' in sql
+    assert 'quote_line_id INTEGER' in sql
+
+
+def test_conversion_schema_profile():
+    schema = _load('sales_quotation_conversion.yaml')
+    assert schema['table_name'] == 'sales_quotation_conversions'
+    assert 'audit_aspect' in schema['aspects']
+    assert schema['ui_view_config']['skip_auto_menu'] is True
+    assert schema['ui_view_config']['detail']['actions'] == []
+    fields = _fields(schema)
+    assert fields['quote_id']['required'] is True
+    assert fields['order_id']['required'] is True
+    assert fields['order_id'].get('unique') is True
+    modes = {v['value'] for v in fields['price_mode']['enum_values']}
+    assert modes == {'carry', 'recompute_amount', 'repricing'}
+    assert registry.get('sales_quotation_conversion').table_name == \
+        'sales_quotation_conversions'
 
 
 # ---------------------------------------------------------------------------

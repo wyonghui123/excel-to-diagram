@@ -19,6 +19,7 @@ import pytest
 pytestmark = pytest.mark.unit
 
 from meta.migrations import v296__sales_quotation as v296
+from meta.migrations import v297__sales_quotation_conversion as v297
 from meta.migrations import v298__sales_quotation_seed as v298
 from meta.migrations import v299__sales_quotation_control_params as v299
 from meta.tests.factories._customer_invoice_helpers import build_file
@@ -171,6 +172,56 @@ def test_v298_seeds_and_is_idempotent(tmp_path):
     assert [r[0] for r in pd] == ['PD_SQ_STD', 'PD_SQ_SVC']
     assert (pd[0][2], pd[0][3], pd[0][4]) == (11, 22, v298.DETERMINATION_SEQ)
     assert pd[0][1] == std[0] and pd[1][1] == svc[0]
+
+
+def test_v297_conversion_table_and_backlinks(tmp_path):
+    path = _db(tmp_path)
+    assert v296.migrate(path) is True
+    assert v298.migrate(path) is True
+
+    assert v297.migrate(path) is True
+    assert v297.verify(path) is True
+    # 幂等
+    assert v297.migrate(path) is True
+    assert v297.verify(path) is True
+
+    columns = {r[1] for r in _rows(
+        path, 'PRAGMA table_info(sales_orders)')}
+    assert 'quote_id' in columns
+    columns = {r[1] for r in _rows(
+        path, 'PRAGMA table_info(sales_order_lines)')}
+    assert 'quote_line_id' in columns
+
+    indexes = {r[0] for r in _rows(
+        path, "SELECT name FROM sqlite_master WHERE type='index'")}
+    assert {'uidx_sales_quotation_conversion_order',
+            'idx_sales_quotation_conversion_quote',
+            'idx_sales_order_quote',
+            'idx_sales_order_line_quote'} <= indexes
+
+    # order_id 唯一：同一订单不能有两条转化记录
+    conn = sqlite3.connect(str(path))
+    try:
+        conn.execute(
+            'INSERT INTO sales_quotation_conversions (quote_id, order_id, '
+            "price_mode, converted_at) VALUES (1, 1, 'carry', "
+            "'2026-11-17 10:00:00')")
+        with pytest.raises(sqlite3.IntegrityError):
+            conn.execute(
+                'INSERT INTO sales_quotation_conversions (quote_id, order_id, '
+                "price_mode, converted_at) VALUES (2, 1, 'carry', "
+                "'2026-11-17 10:05:00')")
+    finally:
+        conn.close()
+
+    assert v297.rollback(path) is True
+    tables = {r[0] for r in _rows(
+        path, "SELECT name FROM sqlite_master WHERE type='table'")}
+    assert 'sales_quotation_conversions' not in tables
+    # 回链列保留 stub（禁止 DROP COLUMN）
+    columns = {r[1] for r in _rows(
+        path, 'PRAGMA table_info(sales_orders)')}
+    assert 'quote_id' in columns
 
 
 def test_v299_seeds_params_idempotent_and_rollback(tmp_path):

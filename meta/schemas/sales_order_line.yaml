@@ -171,6 +171,46 @@ fields:
       multiple: false
       clearable: true
 
+  # [销售报价 P1 2026-11-17] 报价行回链（可空）：由转化服务与订单行同事务写入。
+  - id: quote_line_id
+    name: 来源报价行
+    type: integer
+    db_column: quote_line_id
+    nullable: true
+    description: 由销售报价行转化而来的来源报价行（可空）
+    semantics:
+      meaning: 来源报价行
+      display:
+        type: association
+        target_type: sales_quotation_line
+        display_field: line_no
+        placeholder: "非报价转化"
+    value_help:
+      source:
+        type: bo
+        target_bo: sales_quotation_line
+        value_field: id
+        display_field: line_no
+        code_field: line_no
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{line_no}"
+        columns:
+          - field: line_no
+            label: 报价行号
+            width: 120
+    ui:
+      widget: select
+      relation: sales_quotation_line
+      multiple: false
+      clearable: true
+
   # 项目挂载（P1，可空）：只做归集，不改变订单行既有链路（AC-02 / AC-03）
   - id: project_id
     name: 项目
@@ -1387,6 +1427,14 @@ relations:
     target_field: id
     cardinality: N:1
     description: 订单行引用合同行（可空；释放关系由 doc_flow 表达）
+  - id: sales_order_line_to_sales_quotation_line
+    name: 来源报价行
+    type: reference
+    target: sales_quotation_line
+    source_field: quote_line_id
+    target_field: id
+    cardinality: N:1
+    description: 订单行引用报价行（可空；转化服务写入）
 
 ui_view_config:
   # 作为订单头详情页的子表，不单独成菜单

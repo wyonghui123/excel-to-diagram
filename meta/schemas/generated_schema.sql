@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-11-17 22:06:02.341397
+-- 生成时间: 2026-11-17 23:40:58.359497
 
 -- 地址: 结构化地址库（支持对象）：国家 / 省 / 市 / 区 / 街道 / 门牌 / 邮编分列 + 格式化全文；只被引用，不承载用途 / 角色
 CREATE TABLE IF NOT EXISTS addresses (
@@ -3337,6 +3337,7 @@ CREATE TABLE IF NOT EXISTS sales_orders (
     order_date DATETIME NOT NULL,
     project_id INTEGER,
     contract_id INTEGER,
+    quote_id INTEGER,
     status VARCHAR(200) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'submitted', 'confirmed', 'closed', 'cancelled')),
     customer_account_id INTEGER NOT NULL,
     bill_to_account_id INTEGER,
@@ -3397,7 +3398,8 @@ CREATE TABLE IF NOT EXISTS sales_orders (
     FOREIGN KEY (payment_term_id) REFERENCES payment_terms(id),
     FOREIGN KEY (price_list_id) REFERENCES rate_tables(id),
     FOREIGN KEY (pricing_procedure_id) REFERENCES calc_procedures(id),
-    FOREIGN KEY (contract_id) REFERENCES sales_contracts(id)
+    FOREIGN KEY (contract_id) REFERENCES sales_contracts(id),
+    FOREIGN KEY (quote_id) REFERENCES sales_quotations(id)
 )
 
 -- 销售订单行: 销售订单行（物料 / 服务 / 文本 / 免费 / 退货行）
@@ -3407,6 +3409,7 @@ CREATE TABLE IF NOT EXISTS sales_order_lines (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     order_id INTEGER NOT NULL,
     contract_line_id INTEGER,
+    quote_line_id INTEGER,
     project_id INTEGER,
     project_task_id INTEGER DEFAULT 0,
     line_no VARCHAR(6) NOT NULL,
@@ -3464,7 +3467,8 @@ CREATE TABLE IF NOT EXISTS sales_order_lines (
     FOREIGN KEY (parent_line_id) REFERENCES sales_order_lines(id),
     FOREIGN KEY (reference_line_id) REFERENCES sales_order_lines(id),
     FOREIGN KEY (configuration_id) REFERENCES configurations(id),
-    FOREIGN KEY (contract_line_id) REFERENCES sales_contract_lines(id)
+    FOREIGN KEY (contract_line_id) REFERENCES sales_contract_lines(id),
+    FOREIGN KEY (quote_line_id) REFERENCES sales_quotation_lines(id)
 )
 
 -- 订单计划行: 销售订单计划行（承诺交期 / 承诺量，一行多批次）
@@ -3551,6 +3555,22 @@ CREATE TABLE IF NOT EXISTS sales_quotations (
     FOREIGN KEY (price_list_id) REFERENCES rate_tables(id),
     FOREIGN KEY (pricing_procedure_id) REFERENCES calc_procedures(id),
     FOREIGN KEY (revised_from_id) REFERENCES sales_quotations(id)
+)
+
+-- 销售报价转化记录: 报价转订单的转化事实（权威源）
+CREATE TABLE IF NOT EXISTS sales_quotation_conversions (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    quote_id INTEGER NOT NULL,
+    order_id INTEGER UNIQUE NOT NULL,
+    price_mode VARCHAR(32) NOT NULL DEFAULT 'carry' CHECK (price_mode IN ('carry', 'recompute_amount', 'repricing')),
+    converted_at DATETIME,
+    converted_by INTEGER,
+    created_at DATETIME,
+    updated_at DATETIME,
+    FOREIGN KEY (quote_id) REFERENCES sales_quotations(id),
+    FOREIGN KEY (order_id) REFERENCES sales_orders(id)
 )
 
 -- 销售报价单行: 销售报价单行（物料 / 服务 / 文本行）
@@ -5804,6 +5824,10 @@ CREATE INDEX IF NOT EXISTS idx_sales_quotation_document_type ON sales_quotations
 CREATE INDEX IF NOT EXISTS idx_sales_quotation_territory ON sales_quotations(territory_id)
 CREATE INDEX IF NOT EXISTS idx_sales_quotation_project ON sales_quotations(project_id)
 CREATE UNIQUE INDEX IF NOT EXISTS uidx_sales_quotation_revised_from ON sales_quotations(revised_from_id)
+
+-- Indexes for 销售报价转化记录
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_sales_quotation_conversion_order ON sales_quotation_conversions(order_id)
+CREATE INDEX IF NOT EXISTS idx_sales_quotation_conversion_quote ON sales_quotation_conversions(quote_id, converted_at)
 
 -- Indexes for 销售报价单行
 CREATE INDEX IF NOT EXISTS idx_sales_quotation_lines_uom_id ON sales_quotation_lines(uom_id)

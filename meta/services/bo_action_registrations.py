@@ -134,6 +134,14 @@ def register_all_bo_actions(registry=None):
     from meta.services.requisition_po_conversion import (
         create_from_requisition_handler,
     )
+    # 销售报价 P1: 转化 / 修订 / 延期 / 复制
+    from meta.services.sales_quotation_conversion_service import (
+        PRICE_MODES as QUOTE_PRICE_MODES,
+        convert_quotation_handler,
+        copy_quotation_handler,
+        renew_quotation_handler,
+        revise_quotation_handler,
+    )
 
     # M3 收货单: 建单 / 过账 / 整单红冲 / 取消（spec-receipt-object-model §13 步 7）
     from meta.services.receipt_actions import (
@@ -2316,6 +2324,134 @@ def register_all_bo_actions(registry=None):
             },
         },
         output_schema=_inventory_count_output_schema,
+        requires_auth=True,
+        idempotent=False,
+    )
+
+    # ==================== 41: 销售报价转化 / 修订 / 延期 / 复制（P1） ====================
+    _quote_convert_output_schema = {
+        'type': 'object',
+        'properties': {
+            'order_id': {'type': 'integer'},
+            'order_no': {'type': 'string'},
+            'quote_id': {'type': 'integer'},
+            'quote_no': {'type': 'string'},
+            'price_mode': {'type': 'string'},
+            'conversion_id': {'type': 'integer'},
+            'lines': {'type': 'array'},
+        },
+    }
+    registry.register(
+        'sales_quotation.convert',
+        convert_quotation_handler,
+        governance='audit_scope',
+        org_scope={'param_field': 'org_id'},
+        description='已接受报价转销售订单（复制式转化 + 转化记录 + 回链）',
+        object_type='sales_quotation',
+        category='business',
+        permission_required='sales_quotation:create',
+        input_schema={
+            'type': 'object',
+            'required': ['quote_id'],
+            'properties': {
+                'quote_id': {'type': 'integer'},
+                'document_type_id': {'type': 'integer'},
+                'order_no': {'type': 'string'},
+                'order_date': {'type': 'string'},
+                'price_mode': {
+                    'type': 'string',
+                    'enum': list(QUOTE_PRICE_MODES),
+                },
+                'lines': {'type': 'array'},
+            },
+        },
+        output_schema=_quote_convert_output_schema,
+        requires_auth=True,
+        idempotent=False,
+    )
+
+    _quote_revise_output_schema = {
+        'type': 'object',
+        'properties': {
+            'quote_id': {'type': 'integer'},
+            'revised_from_id': {'type': 'integer'},
+            'revision_no': {'type': 'integer'},
+        },
+    }
+    registry.register(
+        'sales_quotation.revise',
+        revise_quotation_handler,
+        governance='audit_scope',
+        org_scope={'param_field': 'org_id'},
+        description='修订报价（旧单置 revised，复制生成新单 draft）',
+        object_type='sales_quotation',
+        category='business',
+        permission_required='sales_quotation:update',
+        input_schema={
+            'type': 'object',
+            'required': ['quote_id'],
+            'properties': {
+                'quote_id': {'type': 'integer'},
+                'document_type_id': {'type': 'integer'},
+                'valid_from': {'type': 'string'},
+                'valid_to': {'type': 'string'},
+            },
+        },
+        output_schema=_quote_revise_output_schema,
+        requires_auth=True,
+        idempotent=False,
+    )
+
+    registry.register(
+        'sales_quotation.renew',
+        renew_quotation_handler,
+        governance='audit_scope',
+        org_scope={'param_field': 'org_id'},
+        description='报价延期（只延长 valid_to；expired → submitted）',
+        object_type='sales_quotation',
+        category='business',
+        permission_required='sales_quotation:update',
+        input_schema={
+            'type': 'object',
+            'required': ['quote_id', 'valid_to'],
+            'properties': {
+                'quote_id': {'type': 'integer'},
+                'valid_to': {'type': 'string'},
+            },
+        },
+        output_schema={
+            'type': 'object',
+            'properties': {
+                'quote_id': {'type': 'integer'},
+                'valid_to': {'type': 'string'},
+                'status': {'type': 'string'},
+            },
+        },
+        requires_auth=True,
+        idempotent=False,
+    )
+
+    registry.register(
+        'sales_quotation.copy',
+        copy_quotation_handler,
+        governance='audit_scope',
+        org_scope={'param_field': 'org_id'},
+        description='复制报价（新单号 + 行与价格完整复制，不继承修订链）',
+        object_type='sales_quotation',
+        category='business',
+        permission_required='sales_quotation:create',
+        input_schema={
+            'type': 'object',
+            'required': ['quote_id'],
+            'properties': {'quote_id': {'type': 'integer'}},
+        },
+        output_schema={
+            'type': 'object',
+            'properties': {
+                'quote_id': {'type': 'integer'},
+                'copied_from_id': {'type': 'integer'},
+            },
+        },
         requires_auth=True,
         idempotent=False,
     )

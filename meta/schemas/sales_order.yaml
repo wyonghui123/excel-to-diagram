@@ -300,6 +300,49 @@ fields:
       multiple: false
       clearable: true
 
+  # [销售报价 P1 2026-11-17] 报价转化回链（可空）：由转化服务写入，
+  # 与转化记录同事务；用于「报价 → 订单」追溯与多次转化次数统计。
+  - id: quote_id
+    name: 来源报价
+    type: integer
+    db_column: quote_id
+    nullable: true
+    description: 由销售报价转化而来的来源报价（可空）
+    semantics:
+      meaning: 来源报价单
+      display:
+        type: association
+        target_type: sales_quotation
+        display_field: quote_no
+        placeholder: "非报价转化"
+    value_help:
+      source:
+        type: bo
+        target_bo: sales_quotation
+        value_field: id
+        display_field: quote_no
+        code_field: quote_no
+        apply_target_permissions: true
+        value_filter:
+          status: accepted
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{quote_no}"
+        columns:
+          - field: quote_no
+            label: 报价单号
+            width: 180
+    ui:
+      widget: select
+      relation: sales_quotation
+      multiple: false
+      clearable: true
+
   - id: status
     name: 状态
     type: string
@@ -1737,6 +1780,14 @@ relations:
     target_field: id
     cardinality: N:1
     description: 所属销售合同引用（可空）
+  - id: sales_order_to_sales_quotation
+    name: 来源报价
+    type: reference
+    target: sales_quotation
+    source_field: quote_id
+    target_field: id
+    cardinality: N:1
+    description: 来源销售报价引用（可空；转化服务写入）
 
 ui_view_config:
   # 菜单由波次 0 迁移手工声明
