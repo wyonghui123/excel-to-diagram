@@ -668,10 +668,17 @@ registry.register(
 
 结论：FR-002 是「一行分级改动 + 一次全库清点」，FR-003 是「新增声明层 + 比对器 + 生成器」，二者风险不对称，必须分开落地。
 
-**本次实测（2026-11-18，worktree 默认库 `meta/architecture.db`）**：`--check` 返回 **43 ERROR / 2 WARN**，全部是
-「缺类型/权限/控制参数/`doc_flow_rule` 表不存在」，且没有任何 `registration` 项 —— 该库未完成全量迁移，
-清点结果不可用于 TBD-13。**新增前置条件：清点前必须先校验 `schema_migrations` 是否包含全量迁移**，
-否则会得到「所有种子都缺失」的假象，不能据此切 ERROR。
+**本次实测（2026-11-18，worktree 默认库 `meta/architecture.db`）**
+
+| 阶段 | 结果 |
+|---|---|
+| 迁移前 | 43 ERROR / 2 WARN，全部为「缺表/缺种子」，无 `registration` 项（库仅部分迁移，结论不可用） |
+| 执行全量迁移 | 265 条 SUCCESS；15 条 FAILED（`error=migration execution returned False`，均为路径式 `migrate(db_path)` 迁移，含 v177 采购订单对象） |
+| 迁移后 | **11 ERROR / 11 WARN**；ERROR 全部来自 `purchase_order`（v177 未落种子），WARN 为 10 个未登记 BO + 1 条其他 |
+| 附带修复 | `BO_SEED_REQUIREMENTS['sales_quotation']['numbering']` 由 `SQ` 修正为 `SQ_STD`（该校验字段要求头类型 code，原值导致 1 条假 ERROR） |
+
+结论：TBD-13 的可执行清单已拿到 —— **未登记 BO = customer_invoice / fulfillment_order / project / receipt / requisition / service_request / shipment / transfer_order / transfer_shipment / vendor_invoice / work_order（10 个，实际列出 11 条 WARN 含 1 条非 registration）**；
+`purchase_order` 的 11 条 ERROR 属环境缺陷（v177 失败），不是种子声明缺失。
 
 ### 11.2 FR-002 细化：WARN → ERROR
 

@@ -80,7 +80,7 @@ BO_SEED_REQUIREMENTS: Dict[str, Dict[str, Any]] = {
             ('line', 'SQL_TXT'),
             ('line', 'SQL_ALT'),
         ],
-        'numbering': 'SQ',
+        'numbering': 'SQ_STD',
         'permissions': [
             'sales_quotation:{0}'.format(action)
             for action in ('create', 'read', 'update', 'delete')
