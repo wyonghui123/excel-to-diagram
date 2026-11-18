@@ -8,11 +8,16 @@
 3. 关系可见性判定
 """
 
-from typing import List, Dict, Any, Optional, Set, Tuple
+from typing import List, Dict, Any, Optional, Sequence, Set, Tuple
 import logging
 from meta.services.cascade_service import HierarchyConfigLoader
 from meta.core.hierarchy_loader import get_parent_info_map
 from meta.core.models import registry
+from meta.core.tenant_sql_guard import (
+    apply_tenant_scope,
+    has_tenant_column,
+    tenant_condition,
+)
 # [A1 补漏 2026-10-06] 本模块 _get_resource_detail 内的 8 键表名映射与
 #   permission_dimension_engine.RESOURCE_TABLE_MAP **逐字相同**（二次审查扫描发现，
 #   首次 A1 遗漏）。改为引用权威单一来源，避免两份各自漂移。
@@ -43,6 +48,25 @@ class DataPermissionService:
         columns = [desc[0] for desc in cursor.description]
         return [dict(zip(columns, row)) for row in rows]
 
+    def _scope(self, table: str, sql: str,
+               params: Optional[Sequence[Any]] = None) -> Tuple[str, list]:
+        """[租户模型 P2] 追加租户谓词。
+
+        非租户表 / 无 tenant_id 列（最小测试库）/ 降级时原样返回。
+        """
+        return apply_tenant_scope(sql, list(params or []), table, data_source=self.ds)
+
+    def _with_tenant_column(self, table: str, columns: List[str],
+                            values: List[Any]) -> Tuple[List[str], List[Any]]:
+        """[租户模型 P2] 写入前补 tenant_id，避免 DEFAULT 1 导致跨租户错记。"""
+        from meta.core.tenancy import TENANT_SCOPED_TABLES
+
+        if table in TENANT_SCOPED_TABLES and has_tenant_column(self.ds, table):
+            from meta.core.tenant_context import current_tenant_id
+
+            return ['tenant_id'] + columns, [current_tenant_id()] + values
+        return columns, values
+
     def _is_owner(self, user_id: int, resource_type: str, resource_id: int) -> bool:
         """Check if user is the owner of a resource
 
@@ -53,9 +77,11 @@ class DataPermissionService:
         if not table:
             return False
         try:
-            cursor = self.ds.execute(
-                f"SELECT created_by, owner_id FROM {table} WHERE id = ?", [resource_id]
+            sql, params = self._scope(
+                table, f"SELECT created_by, owner_id FROM {table} WHERE id = ?",
+                [resource_id]
             )
+            cursor = self.ds.execute(sql, params)
             row = cursor.fetchone()
             if row:
                 created_by, owner_id = row
@@ -92,20 +118,28 @@ class DataPermissionService:
         return False
 
     def get_user_data_permissions(self, user_id: int) -> List[Dict[str, Any]]:
-        cursor = self.ds.execute(
+        sql, params = self._scope(
+            'data_permissions',
             "SELECT * FROM data_permissions WHERE user_id = ? ORDER BY resource_type, resource_id",
             [user_id]
         )
+        cursor = self.ds.execute(sql, params)
         return self._rows_to_dicts(cursor)
 
     def add_data_permission(self, user_id: int, resource_type: str, resource_id: int,
                             permission_level: str, inherit_to_children: bool = True) -> Optional[int]:
         try:
+            columns, values = self._with_tenant_column(
+                'data_permissions',
+                ['user_id', 'resource_type', 'resource_id',
+                 'permission_level', 'inherit_to_children'],
+                [user_id, resource_type, resource_id, permission_level,
+                 1 if inherit_to_children else 0],
+            )
             cursor = self.ds.execute(
-                """INSERT OR REPLACE INTO data_permissions
-                   (user_id, resource_type, resource_id, permission_level, inherit_to_children)
-                   VALUES (?, ?, ?, ?, ?)""",
-                [user_id, resource_type, resource_id, permission_level, 1 if inherit_to_children else 0]
+                "INSERT OR REPLACE INTO data_permissions (%s) VALUES (%s)"
+                % (', '.join(columns), ', '.join('?' * len(columns))),
+                values
             )
             return cursor.lastrowid
         except Exception:
@@ -220,10 +254,11 @@ class DataPermissionService:
             return None, None
         
         try:
-            cursor = self.ds.execute(
-                f"SELECT {fk_field} FROM {table_name} WHERE id = ?",
+            sql, params = self._scope(
+                table_name, f"SELECT {fk_field} FROM {table_name} WHERE id = ?",
                 [resource_id]
             )
+            cursor = self.ds.execute(sql, params)
             row = cursor.fetchone()
             if row and row[0]:
                 return parent_type, row[0]
@@ -234,14 +269,20 @@ class DataPermissionService:
 
     def remove_data_permission(self, perm_id: int) -> bool:
         try:
-            self.ds.execute("DELETE FROM data_permissions WHERE id = ?", [perm_id])
+            sql, params = self._scope(
+                'data_permissions', "DELETE FROM data_permissions WHERE id = ?", [perm_id]
+            )
+            self.ds.execute(sql, params)
             return True
         except Exception:
             return False
 
     def remove_data_permissions_by_user(self, user_id: int) -> bool:
         try:
-            self.ds.execute("DELETE FROM data_permissions WHERE user_id = ?", [user_id])
+            sql, params = self._scope(
+                'data_permissions', "DELETE FROM data_permissions WHERE user_id = ?", [user_id]
+            )
+            self.ds.execute(sql, params)
             return True
         except Exception:
             return False
@@ -377,10 +418,11 @@ class DataPermissionService:
         
         table_name = self._get_table_name(child_type)
         try:
-            cursor = self.ds.execute(
-                f"SELECT id FROM {table_name} WHERE {fk_field} = ?",
+            sql, params = self._scope(
+                table_name, f"SELECT id FROM {table_name} WHERE {fk_field} = ?",
                 [parent_id]
             )
+            cursor = self.ds.execute(sql, params)
             return [row[0] for row in cursor.fetchall()]
         except Exception:
             return []
@@ -409,10 +451,12 @@ class DataPermissionService:
 
     def _get_direct_permission_level(self, user_id: int, resource_type: str,
                                       resource_id: int) -> Optional[str]:
-        cursor = self.ds.execute(
+        sql, params = self._scope(
+            'data_permissions',
             "SELECT permission_level FROM data_permissions WHERE user_id = ? AND resource_type = ? AND resource_id = ?",
             [user_id, resource_type, resource_id]
         )
+        cursor = self.ds.execute(sql, params)
         row = cursor.fetchone()
         return row[0] if row else None
 
@@ -431,10 +475,12 @@ class DataPermissionService:
             if parent_id is None:
                 continue
 
-            cursor = self.ds.execute(
+            sql, params = self._scope(
+                'data_permissions',
                 "SELECT permission_level, inherit_to_children FROM data_permissions WHERE user_id = ? AND resource_type = ? AND resource_id = ?",
                 [user_id, parent_type, parent_id]
             )
+            cursor = self.ds.execute(sql, params)
             row = cursor.fetchone()
             if row and row[1]:
                 perm_level = row[0]
@@ -474,10 +520,12 @@ class DataPermissionService:
         if not group_ids:
             return None
         placeholders = ','.join(['?'] * len(group_ids))
-        cursor = self.ds.execute(
+        sql, params = self._scope(
+            'org_data_permissions',
             f"SELECT permission_level, inherit_to_children FROM org_data_permissions WHERE org_id IN ({placeholders}) AND resource_type = ? AND resource_id = ?",
             group_ids + [resource_type, resource_id]
         )
+        cursor = self.ds.execute(sql, params)
         level_order = {'read': 1, 'write': 2, 'admin': 3}
         best_level = None
         for row in cursor.fetchall():
@@ -539,10 +587,12 @@ class DataPermissionService:
                 continue
 
             placeholders = ','.join(['?'] * len(group_ids))
-            cursor = self.ds.execute(
+            sql, params = self._scope(
+                'org_data_permissions',
                 f"SELECT permission_level, inherit_to_children FROM org_data_permissions WHERE org_id IN ({placeholders}) AND resource_type = ? AND resource_id = ?",
                 group_ids + [parent_type, parent_id]
             )
+            cursor = self.ds.execute(sql, params)
             for row in cursor.fetchall():
                 if row[1]:
                     perm_level = row[0]
@@ -569,10 +619,10 @@ class DataPermissionService:
 
     def _get_org_ids(self, user_id: int) -> List[int]:
         try:
-            cursor = self.ds.execute(
-                "SELECT org_id FROM org_members WHERE user_id = ?",
-                [user_id]
+            sql, params = self._scope(
+                'org_members', "SELECT org_id FROM org_members WHERE user_id = ?", [user_id]
             )
+            cursor = self.ds.execute(sql, params)
             return [row[0] for row in cursor.fetchall()]
         except Exception:
             return []
@@ -586,10 +636,10 @@ class DataPermissionService:
         result = []
 
         # 1. 直接权限
-        cursor = self.ds.execute(
-            "SELECT * FROM data_permissions WHERE user_id = ?",
-            [user_id]
+        sql, params = self._scope(
+            'data_permissions', "SELECT * FROM data_permissions WHERE user_id = ?", [user_id]
         )
+        cursor = self.ds.execute(sql, params)
         direct_perms = self._rows_to_dicts(cursor)
         for perm in direct_perms:
             perm['source'] = 'direct'
@@ -601,14 +651,18 @@ class DataPermissionService:
         org_permission_set_perms = []
         if org_ids:
             placeholders = ','.join('?' * len(org_ids))
+            tenant_clause, tenant_params = tenant_condition(
+                'orgs', self.ds, column_prefix='g.'
+            )
+            tenant_suffix = f" AND {tenant_clause}" if tenant_clause else ''
             cursor = self.ds.execute(f"""
                 SELECT rdp.*, r.name as role_name, g.name as group_name
                 FROM permission_set_data_permissions rdp
                 JOIN org_permission_sets gr ON gr.permission_set_id = rdp.permission_set_id
                 JOIN permission_sets r ON r.id = rdp.permission_set_id
                 JOIN orgs g ON g.id = gr.org_id
-                WHERE gr.org_id IN ({placeholders})
-            """, org_ids)
+                WHERE gr.org_id IN ({placeholders}){tenant_suffix}
+            """, org_ids + tenant_params)
             org_permission_set_perms = self._rows_to_dicts(cursor)
         for perm in org_permission_set_perms:
             perm['source'] = 'org_permission_set'
@@ -636,11 +690,12 @@ class DataPermissionService:
                 break
 
             new_ids = []
+            next_table = self._get_table_name(next_type)
             for rid in ids:
-                cursor = self.ds.execute(
-                    f"SELECT id FROM {self._get_table_name(next_type)} WHERE {fk_field} = ?",
-                    [rid]
+                sql, params = self._scope(
+                    next_table, f"SELECT id FROM {next_table} WHERE {fk_field} = ?", [rid]
                 )
+                cursor = self.ds.execute(sql, params)
                 new_ids.extend([row[0] for row in cursor.fetchall()])
 
             ids = new_ids
@@ -671,10 +726,11 @@ class DataPermissionService:
             if not fk_field:
                 return None
 
-            cursor = self.ds.execute(
-                f"SELECT {fk_field} FROM {table_name} WHERE id = ?",
+            sql, params = self._scope(
+                table_name, f"SELECT {fk_field} FROM {table_name} WHERE id = ?",
                 [current_id]
             )
+            cursor = self.ds.execute(sql, params)
             row = cursor.fetchone()
             if not row:
                 logger.debug("  No row found!")
@@ -803,10 +859,12 @@ class DataPermissionService:
 
     def get_org_data_permissions(self, org_id: int) -> List[Dict[str, Any]]:
         """获取用户组的数据权限，包含资源详情和路径"""
-        cursor = self.ds.execute(
+        sql, params = self._scope(
+            'org_data_permissions',
             "SELECT * FROM org_data_permissions WHERE org_id = ? ORDER BY resource_type, resource_id",
             [org_id]
         )
+        cursor = self.ds.execute(sql, params)
         perms = self._rows_to_dicts(cursor)
 
         for perm in perms:
@@ -823,7 +881,10 @@ class DataPermissionService:
             return {}
 
         try:
-            cursor = self.ds.execute(f"SELECT name, code FROM {table_name} WHERE id = ?", [resource_id])
+            sql, params = self._scope(
+                table_name, f"SELECT name, code FROM {table_name} WHERE id = ?", [resource_id]
+            )
+            cursor = self.ds.execute(sql, params)
             row = cursor.fetchone()
             if row:
                 return {'name': row[0], 'code': row[1]}
@@ -865,15 +926,18 @@ class DataPermissionService:
 
             try:
                 if fk_field:
-                    cursor = self.ds.execute(
+                    sql, params = self._scope(
+                        table_name,
                         f"SELECT name, code, {fk_field} FROM {table_name} WHERE id = ?",
                         [current_id]
                     )
                 else:
-                    cursor = self.ds.execute(
+                    sql, params = self._scope(
+                        table_name,
                         f"SELECT name, code FROM {table_name} WHERE id = ?",
                         [current_id]
                     )
+                cursor = self.ds.execute(sql, params)
                 row = cursor.fetchone()
                 if not row:
                     break
@@ -902,20 +966,28 @@ class DataPermissionService:
                                    permission_level: str, inherit_to_children: bool = True) -> Optional[int]:
         """为用户组添加数据权限"""
         try:
+            columns, values = self._with_tenant_column(
+                'org_data_permissions',
+                ['org_id', 'resource_type', 'resource_id',
+                 'permission_level', 'inherit_to_children'],
+                [org_id, resource_type, resource_id, permission_level,
+                 1 if inherit_to_children else 0],
+            )
             cursor = self.ds.execute(
-                """INSERT OR REPLACE INTO org_data_permissions
-                   (org_id, resource_type, resource_id, permission_level, inherit_to_children)
-                   VALUES (?, ?, ?, ?, ?)""",
-                [org_id, resource_type, resource_id, permission_level, 1 if inherit_to_children else 0]
+                "INSERT OR REPLACE INTO org_data_permissions (%s) VALUES (%s)"
+                % (', '.join(columns), ', '.join('?' * len(columns))),
+                values
             )
             cursor = self.ds.execute("SELECT last_insert_rowid()")
             result = cursor.fetchone()
             if result and result[0]:
                 return result[0]
-            cursor = self.ds.execute(
+            sql, params = self._scope(
+                'org_data_permissions',
                 "SELECT id FROM org_data_permissions WHERE org_id=? AND resource_type=? AND resource_id=?",
                 [org_id, resource_type, resource_id]
             )
+            cursor = self.ds.execute(sql, params)
             row = cursor.fetchone()
             return row[0] if row else None
         except Exception:
@@ -924,7 +996,10 @@ class DataPermissionService:
     def remove_group_data_permission(self, perm_id: int) -> bool:
         """删除用户组数据权限"""
         try:
-            self.ds.execute("DELETE FROM org_data_permissions WHERE id = ?", [perm_id])
+            sql, params = self._scope(
+                'org_data_permissions', "DELETE FROM org_data_permissions WHERE id = ?", [perm_id]
+            )
+            self.ds.execute(sql, params)
             return True
         except Exception:
             return False
@@ -950,12 +1025,17 @@ class DataPermissionService:
 
     def get_user_data_permissions_from_groups_legacy(self, user_id: int) -> List[Dict[str, Any]]:
         """[已废弃] 旧版：直接从 org_data_permissions 获取用户组数据权限"""
-        cursor = self.ds.execute("""
+        gdp_clause, gdp_params = tenant_condition('org_data_permissions', self.ds, column_prefix='gdp.')
+        ugm_clause, ugm_params = tenant_condition('org_members', self.ds, column_prefix='ugm.')
+        tenant_suffix = ''.join(
+            f" AND {clause}" for clause in (gdp_clause, ugm_clause) if clause
+        )
+        cursor = self.ds.execute(f"""
             SELECT gdp.* FROM org_data_permissions gdp
             INNER JOIN org_members ugm ON gdp.org_id = ugm.org_id
-            WHERE ugm.user_id = ?
+            WHERE ugm.user_id = ?{tenant_suffix}
             ORDER BY gdp.resource_type, gdp.resource_id
-        """, [user_id])
+        """, [user_id] + gdp_params + ugm_params)
         return self._rows_to_dicts(cursor)
 
     def get_all_user_data_permissions_with_groups(self, user_id: int) -> List[Dict[str, Any]]:
