@@ -34,6 +34,40 @@ SCHEMA_VERSION_FILE = "meta/schemas/.schema_version.json"
 GENERATED_SCHEMA_PATH = "meta/schemas/generated_schema.sql"
 DEFAULT_CHECK_DB = "meta/architecture.db"
 
+#: 既有 Schema 漂移豁免清单（非本次改动引入的存量问题），`_` 开头键忽略。
+DRIFT_ALLOWLIST_PATH = "meta/schemas/drift_allowlist.json"
+
+
+def load_drift_allowlist(path: Optional[str] = None) -> Dict[str, str]:
+    """读取豁免清单 `{table.column: 理由}`；文件缺失或损坏返回空字典。"""
+    target = Path(path or DRIFT_ALLOWLIST_PATH)
+    if not target.exists():
+        return {}
+    try:
+        data = json.loads(target.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        print("! 豁免清单读取失败: {0}".format(e))
+        return {}
+    return {k: v for k, v in data.items()
+            if not k.startswith("_") and isinstance(v, str)}
+
+
+def apply_drift_allowlist(report: Dict[str, List[str]],
+                          allowlist: Dict[str, str]) -> Tuple[Dict[str, List[str]], List[str]]:
+    """把命中豁免清单的条目移出报告，返回 (过滤后报告, 忽略标识列表)。"""
+    if not allowlist:
+        return report, []
+    filtered = {key: [] for key in report}
+    ignored = []
+    for key, items in report.items():
+        for item in items:
+            ident = item.split(": ", 1)[0]
+            if ident in allowlist:
+                ignored.append(ident)
+            else:
+                filtered[key].append(item)
+    return filtered, ignored
+
 
 def get_all_meta_objects() -> List:
     """获取所有元数据对象"""
@@ -349,6 +383,8 @@ def build_expected_schema(meta_objects: List[MetaObject]) -> Dict[str, Dict[str,
     for obj in meta_objects:
         if obj.object_type in (ObjectType.VIRTUAL, ObjectType.VIEW) or not obj.table_name:
             continue
+        if getattr(obj, "skip_schema_ddl", False):
+            continue
         columns = {}
         for field in obj.get_persistent_fields():
             if field.db_column in columns:
@@ -557,7 +593,13 @@ def check_schema(args) -> int:
         source_label = db_path
 
     report = compare_schema(expected, actual)
+    ignored: List[str] = []
+    if not args.strict:
+        report, ignored = apply_drift_allowlist(report, load_drift_allowlist())
     total = print_schema_report(report, source_label)
+    if ignored:
+        print("  已豁免: {0} 处（{1}）".format(len(ignored), DRIFT_ALLOWLIST_PATH))
+        print()
 
     if total and args.apply and args.against == "db":
         apply_schema_fixes(args.local or DEFAULT_CHECK_DB, report, expected)
@@ -589,6 +631,8 @@ def main() -> int:
                         help="--check 的比对目标：db=真实库 / snapshot=generated_schema.sql")
     parser.add_argument("--apply", action="store_true",
                         help="仅补齐 ADD COLUMN 与 CHECK（不处理 DROP / 类型变更）")
+    parser.add_argument("--strict", action="store_true",
+                        help="忽略 drift_allowlist.json，报告全部漂移")
 
     parser.add_argument("--source", type=str, default="sqlite", 
                         help="数据源类型 (sqlite, mysql, postgresql)")

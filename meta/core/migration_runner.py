@@ -47,6 +47,29 @@ MIGRATION_LOCK_HEARTBEAT_INTERVAL = 10
 # 备份保留数量
 BACKUP_RETENTION = 5
 
+# 显式跳过名单：历史遗留脚本 / 已回滚迁移。每行一个文件名，`#` 后为理由。
+SUPERSEDED_FILE_NAME = 'superseded.txt'
+
+
+def _load_superseded(migrations_dir: str) -> set:
+    """读取 `meta/migrations/superseded.txt`；文件缺失或不可读返回空集合。
+
+    名单用于终结"每次 runner 都重跑并刷同样的错"：这些脚本或缺少
+    `migrate()`、或前置迁移已不在仓库、或已人工回滚且无残留。
+    """
+    path = os.path.join(migrations_dir, SUPERSEDED_FILE_NAME)
+    names = set()
+    try:
+        with open(path, 'r', encoding='utf-8') as f:
+            for line in f:
+                line = line.split('#', 1)[0].strip()
+                if line:
+                    names.add(line)
+    except OSError:
+        return names
+    return names
+
+
 MIGRATIONS_TABLE = """
 CREATE TABLE IF NOT EXISTS schema_migrations (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -99,6 +122,7 @@ class MigrationRunner:
         self.migrations_dir = migrations_dir or self._get_default_migrations_dir()
         self._heartbeat_timer = None
         self._lock_instance_id = None
+        self.superseded_migrations = _load_superseded(self.migrations_dir)
 
     def _get_default_migrations_dir(self) -> str:
         """获取默认迁移目录路径"""
@@ -1106,6 +1130,14 @@ class MigrationRunner:
                 if (f.endswith('.sql') or f.endswith('.py'))
                 and not f.startswith('_')
             ])
+            if self.superseded_migrations:
+                skipped = [f for f in migration_files
+                           if f in self.superseded_migrations]
+                migration_files = [f for f in migration_files
+                                   if f not in self.superseded_migrations]
+                if skipped:
+                    logger.info("Skipped %d superseded migration(s): %s",
+                                len(skipped), ', '.join(skipped))
 
             for migration_file in migration_files:
                 try:
@@ -1319,11 +1351,13 @@ def _cli_main():
             if (f.endswith('.sql') or f.endswith('.py'))
             and not f.startswith('_')
             and f not in executed
+            and f not in runner.superseded_migrations
         ])
 
         print("=== Migration Dry-Run ===")
         print("Migrations dir: %s" % runner.migrations_dir)
         print("Executed: %d" % len(executed))
+        print("Superseded: %d" % len(runner.superseded_migrations))
         print("Pending: %d" % len(pending))
         print()
         for f in pending:

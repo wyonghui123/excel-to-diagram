@@ -227,12 +227,68 @@ def _registry_prune(data: dict) -> tuple[dict, int]:
     return data, len(dead)
 
 
+def _registry_age_minutes(entry: dict) -> str:
+    """心跳距今分钟数（doctor 展示 / 占用提示用），无法解析返回 '?'。"""
+    hb = _registry_heartbeat_of(entry)
+    if not hb:
+        return "?"
+    try:
+        dt = datetime.fromisoformat(hb.replace("Z", "+00:00"))
+        age = (datetime.now(timezone.utc) - dt).total_seconds()
+        return "%dm" % max(0, int(age // 60))
+    except ValueError:
+        return "?"
+
+
+def _registry_prune_idle(data: dict, idle_seconds: int = 600) -> tuple[dict, int]:
+    """摘除"心跳久未刷新且登记的服务端口全部不在监听"的会话条目。
+
+    仅靠 30 分钟 TTL 时，起过服务后就再没动过的会话会长期占位；这里额外要求
+    "服务确实不在了"才摘除，避免误杀仍在跑服务的会话。
+    """
+    sessions = data.get("sessions", {})
+    removed = 0
+    for sid, entry in list(sessions.items()):
+        hb = _registry_heartbeat_of(entry)
+        if not hb:
+            continue
+        try:
+            dt = datetime.fromisoformat(hb.replace("Z", "+00:00"))
+            age = (datetime.now(timezone.utc) - dt).total_seconds()
+        except ValueError:
+            continue
+        if age < idle_seconds:
+            continue
+        ports = [p for p in (entry.get("services") or {}).values() if p]
+        if ports and any(_check_port(port) for port in ports):
+            continue
+        del sessions[sid]
+        removed += 1
+        _log(f"  registry: pruned idle session {sid} ({int(age // 60)}m, services gone)")
+    return data, removed
+
+
 def _registry_register(services: dict, slot: int | None = None) -> None:
     """登记本会话端口归属并刷新心跳。services: {svc_name: port}
 
     slot: 显式槽位 (acquire-session 分配的槽可能与当前 SESSION_SLOT 不同, 必须传)
     """
     data, _ = _registry_prune(_registry_read())
+    # 端口所有权转移: 谁最后拉起服务谁持有。否则同一 Agent 下一次 CLI 调用
+    # 会因 SESSION_ID 不同而被上一次登记的"活跃会话"永久挡住 stop/restart。
+    owned_ports = {p for p in (services or {}).values() if p}
+    for sid in list(data.get("sessions", {})):
+        if sid == SESSION_ID:
+            continue
+        entry = data["sessions"][sid]
+        entry_services = dict(entry.get("services") or {})
+        kept = {k: v for k, v in entry_services.items() if v not in owned_ports}
+        if len(kept) != len(entry_services):
+            _log(f"  registry: transferred port ownership {sid} → {SESSION_ID}")
+            if kept:
+                entry["services"] = kept
+            else:
+                del data["sessions"][sid]
     data["sessions"][SESSION_ID] = {
         "slot": SESSION_SLOT if slot is None else slot,
         "pid": os.getpid(),
@@ -264,8 +320,9 @@ def _registry_remove(session_id: str | None = None) -> None:
 def _registry_active_entries() -> dict:
     """TTL 内活跃会话条目 {sid: entry}；死条目摘除后写回 (prune 结果必须落盘)"""
     data, n_pruned = _registry_prune(_registry_read())
+    data, n_idle = _registry_prune_idle(data)
     active = {sid: e for sid, e in data.get("sessions", {}).items() if _registry_is_active(e)}
-    if n_pruned:
+    if n_pruned or n_idle:
         _registry_write(data)
     return active
 
@@ -1139,7 +1196,8 @@ def stop_command(name: str = None):
                 owner = _registry_port_owner(port)
                 if owner and owner["session"] != SESSION_ID:
                     _log(f"REFUSED stop {SERVICES[svc_name]['display_name']} (port {port}): "
-                         f"held by ACTIVE session {owner['session']} (slot={owner.get('slot')})")
+                         f"held by ACTIVE session {owner['session']} "
+                         f"(slot={owner.get('slot')}, heartbeat {_registry_age_minutes(owner)}前)")
                     _log("  多会话并行保护: 对方可能正在跑验证。")
                     _log("  确认无人使用后可用 --force 强制停止, 或用 --slot N 私有沙箱。")
                     return 1
@@ -1518,7 +1576,8 @@ def doctor_command(fix: bool = False) -> int:
     for sid, e in sorted(active.items(), key=lambda kv: (kv[1].get("slot", 0), kv[0])):
         svc_ports = "  ".join(f"{k}={v}" for k, v in sorted((e.get("services") or {}).items()))
         mine = " ← 本会话" if sid == SESSION_ID else ""
-        print(f"  {sid}  slot={e.get('slot')}  pid={e.get('pid')}  {svc_ports}  {mine}")
+        print(f"  {sid}  slot={e.get('slot')}  pid={e.get('pid')}  "
+              f"hb={_registry_age_minutes(e)}前  {svc_ports}  {mine}")
     if not active:
         print("  (空 — 所有服务均未登记归属, 孤儿对账按无主处理)")
     # 刷新本会话心跳 (仅当已登记)

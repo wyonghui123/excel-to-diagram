@@ -1,0 +1,28 @@
+{
+  "_comment": "既有 Schema 漂移豁免清单：均为 2026-11-19 迁移前即存在的存量问题，非本次引入。键为 table.column；用 --strict 可忽略本清单查看全量。",
+  "_usage": "sync_schema --check 会把这些条目从失败统计中剔除；新增条目必须写明理由，禁止用于掩盖本次改动引入的漂移。",
+
+  "vendor_invoices.exchange_rate": "历史列声明 NUMERIC(18,6)，SQLite REAL 亲和性等价，重建表风险大于收益",
+  "vendor_invoices.gross_amount": "历史金额列精度声明差异，SQLite REAL 亲和性等价",
+  "vendor_invoices.net_amount": "历史金额列精度声明差异，SQLite REAL 亲和性等价",
+  "vendor_invoices.rounding_diff": "历史金额列精度声明差异，SQLite REAL 亲和性等价",
+  "vendor_invoices.tax_amount": "历史金额列精度声明差异，SQLite REAL 亲和性等价",
+
+  "vendor_invoice_lines.gross_amount": "历史金额列精度声明差异，SQLite REAL 亲和性等价",
+  "vendor_invoice_lines.net_amount": "历史金额列精度声明差异，SQLite REAL 亲和性等价",
+  "vendor_invoice_lines.po_unit_price": "历史单价列精度声明差异，SQLite REAL 亲和性等价",
+  "vendor_invoice_lines.price_diff_amount": "历史金额列精度声明差异，SQLite REAL 亲和性等价",
+  "vendor_invoice_lines.price_diff_percent": "历史比率列精度声明差异，SQLite REAL 亲和性等价",
+  "vendor_invoice_lines.qty": "历史数量列精度声明差异，SQLite REAL 亲和性等价",
+  "vendor_invoice_lines.qty_over_receipt": "历史数量列精度声明差异，SQLite REAL 亲和性等价",
+  "vendor_invoice_lines.tax_amount": "历史金额列精度声明差异，SQLite REAL 亲和性等价",
+  "vendor_invoice_lines.unit_price": "历史单价列精度声明差异，SQLite REAL 亲和性等价",
+
+  "change_requests.status": "存量 CHECK 值域与 YAML 不一致；历史数据含旧枚举值，需数据治理后再重建",
+  "projects.status": "存量 CHECK 值域与 YAML 不一致；历史数据含旧枚举值，需数据治理后再重建",
+  "purchase_orders.approval_status": "存量 CHECK 值域与 YAML 不一致；历史数据含旧枚举值，需数据治理后再重建",
+  "vendor_invoice_lines.match_status": "存量 CHECK 值域与 YAML 不一致；历史数据含旧枚举值，需数据治理后再重建",
+  "vendor_invoices.direction": "存量表缺 CHECK 约束，补约束需先清洗历史取值",
+  "vendor_invoices.document_category": "存量表缺 CHECK 约束，补约束需先清洗历史取值",
+  "vendor_invoices.match_exception_reason": "存量表缺 CHECK 约束，补约束需先清洗历史取值"
+}
