@@ -383,7 +383,7 @@ def build_expected_schema(meta_objects: List[MetaObject]) -> Dict[str, Dict[str,
     for obj in meta_objects:
         if obj.object_type in (ObjectType.VIRTUAL, ObjectType.VIEW) or not obj.table_name:
             continue
-        if getattr(obj, "skip_schema_ddl", False):
+        if obj.is_view and str(getattr(obj.semantics, "category", "") or "").strip().endswith("_anchor"):
             continue
         columns = {}
         for field in obj.get_persistent_fields():

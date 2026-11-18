@@ -38,6 +38,20 @@ DEFAULT_STRING_LENGTH = 200
 MAX_ENUM_CHECK_VALUES = 50
 
 
+def is_write_anchor(meta_object: MetaObject) -> bool:
+    """写锚对象：is_view 且语义类别以 ``_anchor`` 结尾。
+
+    [阶段二 M2/M3 2026-11-19] 写锚的 table_name 指向其它对象负责的物理表
+    （deliveries / delivery_lines），自身不能生成建表 DDL，否则同一张表会被
+    多个写锚重复 CREATE TABLE。
+    """
+    if not getattr(meta_object, "is_view", False):
+        return False
+    semantics = getattr(meta_object, "semantics", None)
+    category = str(getattr(semantics, "category", "") or "")
+    return category.strip().endswith("_anchor")
+
+
 def resolve_tenancy(meta_object) -> str:
     """解析对象租户归属：显式 `tenancy` > tenancy.py 分类 > semantics.category 推断。
 
@@ -409,9 +423,8 @@ class SchemaGenerator:
         if meta_object.object_type == ObjectType.VIRTUAL:
             return ""
 
-        # 写锚（skip_schema_ddl: true）不生成 DDL：其 table_name 指向被锚定的物理表，
-        # 表结构由该对象自身的 schema 负责，避免同一张表重复建表。
-        if getattr(meta_object, "skip_schema_ddl", False):
+        # 写锚不生成 DDL：物理表结构由被锚定对象自身的 schema 负责。
+        if is_write_anchor(meta_object):
             return ""
 
         if not meta_object.table_name:
