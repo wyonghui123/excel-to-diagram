@@ -38,6 +38,22 @@ _MODES = (MODE_OFF, MODE_SHADOW, MODE_ENFORCE)
 
 MAX_SQL_LENGTH = 20 * 1024
 CACHE_SIZE = 4096
+SHADOW_LOG_LIMIT = 500
+
+_STATS = {'calls': 0, 'skipped': 0, 'rewritten': 0, 'failed': 0}
+_SHADOW_SEEN: set = set()
+
+
+def get_rewrite_stats() -> dict:
+    """T5.2 shadow 采集：调用数 / 跳过数 / 可改写数 / 失败数（近似值）。"""
+    return dict(_STATS)
+
+
+def reset_rewrite_stats() -> None:
+    for key in _STATS:
+        _STATS[key] = 0
+    _SHADOW_SEEN.clear()
+
 
 
 class TenantEnforcementError(BaseException):
@@ -217,7 +233,9 @@ class TenantSqlRewriter:
     ) -> Tuple[str, list]:
         params_list = list(params or [])
         current_mode = _mode(mode)
+        _STATS['calls'] += 1
         if current_mode == MODE_OFF or not sql or not _mentions_tenant_table(sql):
+            _STATS['skipped'] += 1
             return sql, params_list
 
         if current_mode == MODE_ENFORCE and tenant_id is None:
@@ -228,16 +246,21 @@ class TenantSqlRewriter:
         try:
             rewritten, injected = _rewrite_sql_text(sql)
         except TenantEnforcementError:
+            _STATS['failed'] += 1
             if current_mode == MODE_ENFORCE:
                 raise
             logger.warning('[TenantSqlRewrite] shadow rewrite failed, execute original: %s', sql)
             return sql, params_list
 
         if injected == 0:
+            _STATS['skipped'] += 1
             return sql, params_list
 
+        _STATS['rewritten'] += 1
         if current_mode == MODE_SHADOW:
-            logger.warning('[TenantSqlRewrite] shadow: %s -> %s', sql, rewritten)
+            if len(_SHADOW_SEEN) < SHADOW_LOG_LIMIT and sql not in _SHADOW_SEEN:
+                _SHADOW_SEEN.add(sql)
+                logger.warning('[TenantSqlRewrite] shadow: %s -> %s', sql, rewritten)
             return sql, params_list
 
         return rewritten, params_list + [tenant_id] * injected

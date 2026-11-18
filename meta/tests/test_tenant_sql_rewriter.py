@@ -15,6 +15,8 @@ from meta.core.tenant_sql_rewriter import (
     TenantContextMissingError,
     TenantRewriteError,
     TenantSqlRewriter,
+    get_rewrite_stats,
+    reset_rewrite_stats,
 )
 
 pytestmark = pytest.mark.unit
@@ -123,6 +125,18 @@ def test_off_mode_is_noop():
     assert (sql, params) == ('SELECT * FROM users', [1])
 
 
+def test_shadow_stats():
+    reset_rewrite_stats()
+    rewriter.rewrite('SELECT * FROM users', mode='shadow')
+    rewriter.rewrite('SELECT * FROM permission_sets', mode='shadow')
+    assert get_rewrite_stats() == {
+        'calls': 2,
+        'skipped': 1,
+        'rewritten': 1,
+        'failed': 0,
+    }
+
+
 def test_rewritten_sql_executes_and_filters_rows():
     conn = sqlite3.connect(':memory:')
     try:
@@ -147,3 +161,20 @@ def test_insert_rewrite_executes():
         assert conn.execute('SELECT tenant_id FROM users').fetchall() == [(7,)]
     finally:
         conn.close()
+
+
+def test_adapter_shadow_mode_invokes_rewriter(monkeypatch, tmp_path):
+    from meta.core.datasource import get_data_source
+    import meta.core.tenant_sql_rewriter as rewriter_module
+
+    ds = get_data_source('sqlite', database=str(tmp_path / 'shadow.db'))
+    ds.execute('CREATE TABLE users (id INTEGER PRIMARY KEY, tenant_id INTEGER)')
+    ds.execute('INSERT INTO users (id, tenant_id) VALUES (?, ?)', [1, 1])
+
+    rewriter_module.reset_rewrite_stats()
+    monkeypatch.setenv('TENANT_SQL_REWRITE', 'shadow')
+    ds.execute('SELECT * FROM users')
+
+    stats = rewriter_module.get_rewrite_stats()
+    assert stats['calls'] >= 1
+    assert stats['rewritten'] >= 1

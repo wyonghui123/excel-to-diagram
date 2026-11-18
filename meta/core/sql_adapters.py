@@ -797,6 +797,15 @@ class SQLiteAdapter(SQLDataSource):
         return [row[0] for row in cursor.fetchall()]
 
     def execute(self, command: str, params: Optional[tuple] = None) -> Any:
+        # [T5.2] 租户谓词改写：分派前一次完成，shadow 模式只记录不改变 SQL。
+        mode = os.environ.get('TENANT_SQL_REWRITE', 'off').strip().lower()
+        if mode in ('shadow', 'enforce'):
+            from meta.core.tenant_context import current_tenant_id
+            from meta.core.tenant_sql_rewriter import rewrite_sql
+
+            tenant_id = current_tenant_id() if mode == 'enforce' else None
+            command, params = rewrite_sql(command, params, tenant_id=tenant_id, mode=mode)
+
         # [DECORATIVE] v3.13: 唯一路径 - 池模式 (不再 fallback to _execute_legacy)
         slow = self._slow_query_logger
         if slow:
