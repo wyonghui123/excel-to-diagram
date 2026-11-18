@@ -156,7 +156,7 @@ def _ensure_root_menu(conn: sqlite3.Connection) -> None:
             'object_types, primary_object_type, bo_bindings, '
             'required_permissions, parent_menu, icon, color, description, '
             "sort_order, is_active, show_in_sidebar, auto_generated) "
-            "VALUES (?, ?, '', '', '[]', NULL, '[]', '[]', '', ?, ?, ?, ?, "
+            "VALUES (?, ?, '', 'custom_page', '[]', NULL, '[]', '[]', '', ?, ?, ?, ?, "
             "1, 1, 0)",
             (ROOT_MENU['menu_code'], ROOT_MENU['menu_name'],
              ROOT_MENU['icon'], ROOT_MENU['color'], ROOT_MENU['description'],

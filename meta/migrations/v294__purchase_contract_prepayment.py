@@ -25,6 +25,7 @@ SEQUENCE_TABLE = 'number_sequences'
 HEADER_TABLE = 'vendor_invoices'
 LINE_TABLE = 'vendor_invoice_lines'
 REBUILD_TABLE = 'vendor_invoices__v294'
+REBUILD_TYPE_TABLE = 'type_definitions__v294'
 
 SCOPE_BO = 'vendor_invoice'
 LEVEL = 'header'
@@ -79,6 +80,14 @@ _CATEGORY_CHECK_RE = re.compile(
     r'CHECK\s*\(\s*document_category\s+IN\s*\(([^)]*)\)\s*\)', re.IGNORECASE)
 
 
+def _retarget_create_table(sql: str, source: str, target: str) -> str:
+    """把 CREATE TABLE <source> 改成 <target>；兼容带引号（重建后 SQLite 会加引号）。"""
+    pattern = re.compile(
+        r'(CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?)(["\']?)'
+        + re.escape(source) + r'\2', re.IGNORECASE)
+    return pattern.sub(lambda m: m.group(1) + target, sql, count=1)
+
+
 def _document_category_check(conn: sqlite3.Connection) -> bool:
     """vendor_invoices.document_category CHECK 是否已允许 prepayment。"""
     if not _table_exists(conn, HEADER_TABLE):
@@ -119,9 +128,7 @@ def _do_document_category_check(conn: sqlite3.Connection) -> None:
     new_sql = (sql[:match.start()]
                + 'CHECK (document_category IN ({0}))'.format(extends)
                + sql[match.end():])
-    new_sql = new_sql.replace(
-        'CREATE TABLE {0}'.format(HEADER_TABLE),
-        'CREATE TABLE {0}'.format(REBUILD_TABLE), 1)
+    new_sql = _retarget_create_table(new_sql, HEADER_TABLE, REBUILD_TABLE)
     index_sqls = [item[0] for item in conn.execute(
         "SELECT sql FROM sqlite_master WHERE type IN ('index', 'trigger') "
         "AND tbl_name=? AND sql IS NOT NULL", (HEADER_TABLE,))]
@@ -129,6 +136,7 @@ def _do_document_category_check(conn: sqlite3.Connection) -> None:
         'PRAGMA table_info({0})'.format(HEADER_TABLE))]
     col_list = ', '.join('"{0}"'.format(name) for name in columns)
     conn.execute('PRAGMA foreign_keys=OFF')
+    conn.execute('PRAGMA legacy_alter_table=ON')
     try:
         conn.execute('BEGIN')
         conn.execute('DROP TABLE IF EXISTS {0}'.format(REBUILD_TABLE))
@@ -145,9 +153,60 @@ def _do_document_category_check(conn: sqlite3.Connection) -> None:
         conn.execute('ROLLBACK')
         raise
     finally:
+        conn.execute('PRAGMA legacy_alter_table=OFF')
         conn.execute('PRAGMA foreign_keys=ON')
     print('  - [REBUILD] {0}.document_category CHECK 追加 prepayment'.format(
         HEADER_TABLE))
+
+
+def _ensure_type_category(conn: sqlite3.Connection, value: str) -> None:
+    """type_definitions.document_category CHECK 放开 value（SQLite 仅能重建表）。
+
+    幂等（已含则跳过）；legacy_alter_table=ON 避免 RENAME 阶段解析既有视图。
+    """
+    if not _table_exists(conn, TYPE_TABLE):
+        return
+    row = conn.execute(
+        "SELECT sql FROM sqlite_master WHERE type='table' AND name=?",
+        (TYPE_TABLE,)).fetchone()
+    if not row or not row[0]:
+        return
+    match = _CATEGORY_CHECK_RE.search(row[0])
+    if match is None or ("'%s'" % value) in match.group(1):
+        print('  - [SKIP] type_definitions.document_category 已允许 %s' % value)
+        return
+    new_sql = (row[0][:match.start()]
+               + "CHECK (document_category IN ({0}, '{1}'))".format(
+                   match.group(1), value)
+               + row[0][match.end():])
+    new_sql = _retarget_create_table(new_sql, TYPE_TABLE, REBUILD_TYPE_TABLE)
+    index_sqls = [item[0] for item in conn.execute(
+        "SELECT sql FROM sqlite_master WHERE type IN ('index', 'trigger') "
+        "AND tbl_name=? AND sql IS NOT NULL", (TYPE_TABLE,))]
+    columns = [item[1] for item in conn.execute(
+        'PRAGMA table_info({0})'.format(TYPE_TABLE))]
+    col_list = ', '.join('"{0}"'.format(name) for name in columns)
+    conn.execute('PRAGMA foreign_keys=OFF')
+    conn.execute('PRAGMA legacy_alter_table=ON')
+    try:
+        conn.execute('BEGIN')
+        conn.execute('DROP TABLE IF EXISTS {0}'.format(REBUILD_TYPE_TABLE))
+        conn.execute(new_sql)
+        conn.execute('INSERT INTO {0} ({1}) SELECT {1} FROM {2}'.format(
+            REBUILD_TYPE_TABLE, col_list, TYPE_TABLE))
+        conn.execute('DROP TABLE {0}'.format(TYPE_TABLE))
+        conn.execute('ALTER TABLE {0} RENAME TO {1}'.format(
+            REBUILD_TYPE_TABLE, TYPE_TABLE))
+        for index_sql in index_sqls:
+            conn.execute(index_sql)
+        conn.execute('COMMIT')
+    except Exception:
+        conn.execute('ROLLBACK')
+        raise
+    finally:
+        conn.execute('PRAGMA legacy_alter_table=OFF')
+        conn.execute('PRAGMA foreign_keys=ON')
+    print('  - [REBUILD] type_definitions.document_category 追加 %s' % value)
 
 
 
@@ -214,6 +273,7 @@ def migrate(db_path: Path, skip_backup: bool = False) -> bool:
     try:
         print('[v294] 开始: 预付款类型 / VPI 序列 / 发票合同列')
         _do_document_category_check(conn)
+        _ensure_type_category(conn, TYPE_SPEC['document_category'])
         _do_sequence(conn)
         _do_type(conn)
         _do_columns(conn)

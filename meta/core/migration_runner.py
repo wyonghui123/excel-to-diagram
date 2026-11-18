@@ -160,8 +160,11 @@ class MigrationRunner:
     # ------------------------------------------------------------------
 
     def get_executed_migrations(self) -> List[str]:
-        """获取已执行的迁移列表"""
-        sql = "SELECT migration_name FROM schema_migrations ORDER BY id"
+        """获取已成功执行的迁移列表（FAILED 不算已执行）"""
+        sql = "SELECT migration_name FROM schema_migrations"
+        if self._schema_migrations_has_status_col():
+            sql += " WHERE status = 'SUCCESS'"
+        sql += " ORDER BY id"
         cursor = self.data_source.execute(sql)
         rows = cursor.fetchall()
         return [row[0] for row in rows] if rows else []

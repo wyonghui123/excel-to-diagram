@@ -23,6 +23,7 @@
   删索引 → 删序列 → 删类型 → 清三列值（SQLite 老版本不支持 DROP COLUMN，列保留）。
 """
 
+import re
 import sqlite3
 from pathlib import Path
 
@@ -42,6 +43,19 @@ SEQUENCE_CODE = 'VIA'
 SEQUENCE_NAME = '采购发票调整单编号'
 SEQUENCE_PATTERN = 'VIA-{DATE:yyyymm}-{SEQ:5}'
 SEQUENCE_DATE_FIELD = 'invoice_date'
+
+#: type_definitions.document_category CHECK 未含 adjustment，需重建后放开
+REBUILD_TYPE_TABLE = 'type_definitions__v259'
+_CATEGORY_CHECK_RE = re.compile(
+    r'CHECK\s*\(\s*document_category\s+IN\s*\(([^)]*)\)\s*\)', re.IGNORECASE)
+
+
+def _retarget_create_table(sql, source, target):
+    """把 CREATE TABLE <source> 改成 <target>；兼容带引号（重建后 SQLite 会加引号）。"""
+    pattern = re.compile(
+        r'(CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?)(["\']?)'
+        + re.escape(source) + r'\2', re.IGNORECASE)
+    return pattern.sub(lambda m: m.group(1) + target, sql, count=1)
 
 COLUMNS = (
     ('adjustment_of_invoice_id', 'INTEGER'),
@@ -124,6 +138,56 @@ def _do_sequence(conn):
     return int(cur.lastrowid)
 
 
+def _ensure_type_category(conn, value):
+    """type_definitions.document_category CHECK 放开 value（SQLite 仅能重建表）。
+
+    legacy_alter_table=ON 避免 RENAME 阶段解析既有视图；幂等（已含则跳过）。
+    """
+    if not _table_exists(conn, TYPE_TABLE):
+        return
+    row = conn.execute(
+        "SELECT sql FROM sqlite_master WHERE type='table' AND name=?",
+        (TYPE_TABLE,)).fetchone()
+    if not row or not row[0]:
+        return
+    match = _CATEGORY_CHECK_RE.search(row[0])
+    if match is None or ("'%s'" % value) in match.group(1):
+        print('[v259] SKIP: document_category CHECK 已允许 %s' % value)
+        return
+    new_sql = (row[0][:match.start()]
+               + "CHECK (document_category IN ({0}, '{1}'))".format(
+                   match.group(1), value)
+               + row[0][match.end():])
+    new_sql = _retarget_create_table(new_sql, TYPE_TABLE, REBUILD_TYPE_TABLE)
+    index_sqls = [item[0] for item in conn.execute(
+        "SELECT sql FROM sqlite_master WHERE type IN ('index', 'trigger') "
+        "AND tbl_name=? AND sql IS NOT NULL", (TYPE_TABLE,))]
+    columns = [item[1] for item in conn.execute(
+        'PRAGMA table_info(%s)' % TYPE_TABLE)]
+    col_list = ', '.join('"%s"' % name for name in columns)
+    conn.execute('PRAGMA foreign_keys=OFF')
+    conn.execute('PRAGMA legacy_alter_table=ON')
+    try:
+        conn.execute('BEGIN')
+        conn.execute('DROP TABLE IF EXISTS %s' % REBUILD_TYPE_TABLE)
+        conn.execute(new_sql)
+        conn.execute('INSERT INTO %s (%s) SELECT %s FROM %s'
+                     % (REBUILD_TYPE_TABLE, col_list, col_list, TYPE_TABLE))
+        conn.execute('DROP TABLE %s' % TYPE_TABLE)
+        conn.execute('ALTER TABLE %s RENAME TO %s'
+                     % (REBUILD_TYPE_TABLE, TYPE_TABLE))
+        for index_sql in index_sqls:
+            conn.execute(index_sql)
+        conn.execute('COMMIT')
+    except Exception:
+        conn.execute('ROLLBACK')
+        raise
+    finally:
+        conn.execute('PRAGMA legacy_alter_table=OFF')
+        conn.execute('PRAGMA foreign_keys=ON')
+    print('[v259] REBUILD: type_definitions.document_category 追加 %s' % value)
+
+
 def _do_type(conn, sequence_id):
     if not _table_exists(conn, TYPE_TABLE):
         print('[v259] SKIP: %s 表不存在（未建类型）' % TYPE_TABLE)
@@ -160,6 +224,7 @@ def migrate(db_path: Path, skip_backup: bool = False) -> bool:
     try:
         _do_columns(conn)
         _do_index(conn)
+        _ensure_type_category(conn, 'adjustment')
         sequence_id = _do_sequence(conn)
         _do_type(conn, sequence_id)
         conn.commit()

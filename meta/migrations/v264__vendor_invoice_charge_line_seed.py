@@ -85,7 +85,7 @@ LINE_TYPES = (
 
 PARAMS = (
     (
-        'vi_tax_mode', '采购发票税额模式', 'tax', 'enum', 'line_direct',
+        'vi_tax_mode', '采购发票税额模式', 'billing', 'enum', 'line_direct',
         None, None,
         'line_direct=税额直录并按 vi_tax_tolerance_abs 校验 / rate_calc=按税率计算覆盖',
     ),
@@ -100,7 +100,7 @@ PARAMS = (
         '费用行合计与采购订单头附加费/折扣的绝对允许差额',
     ),
     (
-        'vi_po_tax_compare', '采购发票与订单税额比对', 'tax', 'bool', 'false',
+        'vi_po_tax_compare', '采购发票与订单税额比对', 'billing', 'bool', 'false',
         None, None,
         'true=发票行税额与采购订单行税额差异纳入匹配异常（默认关闭）',
     ),

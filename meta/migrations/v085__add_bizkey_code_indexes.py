@@ -47,6 +47,10 @@ def _do_upgrade(conn: sqlite3.Connection) -> int:
         if not _table_exists(conn, table):
             print(f'  [v085] 表 {table} 不存在, 跳过索引 {name}')
             continue
+        columns = {r[1] for r in conn.execute(f'PRAGMA table_info({table})')}
+        if col not in columns:
+            print(f'  [v085] 表 {table} 无 {col} 列, 跳过索引 {name}')
+            continue
         if name in existing:
             print(f'  [v085] 索引 {name} 已存在, 跳过')
             continue
@@ -90,8 +94,10 @@ def verify(db_path: Path) -> bool:
             ).fetchall()
         }
         missing = [
-            name for name, table, _ in INDEXES
-            if _table_exists(conn, table) and name not in names
+            name for name, table, col in INDEXES
+            if _table_exists(conn, table)
+            and col in {r[1] for r in conn.execute(f'PRAGMA table_info({table})')}
+            and name not in names
         ]
         if missing:
             print(f'  [v085 verify] FAIL: 缺少索引: {missing}')

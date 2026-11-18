@@ -94,6 +94,7 @@ def _do_check(conn: sqlite3.Connection) -> None:
         'PRAGMA table_info({0})'.format(TABLE))]
     col_list = ', '.join('"{0}"'.format(name) for name in columns)
     conn.execute('PRAGMA foreign_keys=OFF')
+    conn.execute('PRAGMA legacy_alter_table=ON')
     try:
         conn.execute('BEGIN')
         conn.execute('DROP TABLE IF EXISTS {0}'.format(REBUILD_TABLE))
@@ -110,6 +111,7 @@ def _do_check(conn: sqlite3.Connection) -> None:
         conn.execute('ROLLBACK')
         raise
     finally:
+        conn.execute('PRAGMA legacy_alter_table=OFF')
         conn.execute('PRAGMA foreign_keys=ON')
     print('  - [REBUILD] {0}.fulfillment_status CHECK 追加 closed'.format(TABLE))
 
