@@ -219,6 +219,7 @@ ENUM_VALUE_NAME_MAP = {
         'drawing': '图纸/技术文件',
         'inspection': '质检报告',
         'approval': '审批件',
+        'customer_acceptance': '客户接受凭证',
         'other': '其他',
     },
     'arch_object_type': {

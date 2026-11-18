@@ -8,6 +8,9 @@
      line_type_id（items.item_type → SQL_STD/SQL_SVC，兜底头类型 default_type_id）。
   3. 惰性过期：仅 submitted 且 valid_to < today → expired；accepted 永不过期。
   4. 定价汇总：required 行全部定价 → determined/manual，否则 pending。
+  5. P2 行为开关：提交 / 接受前最低毛利校验（quote_min_margin_percent，
+     成本读 calc_result result_semantic=cost）；接受前客户接受凭证校验
+     （quote_accept_requires_proof → customer_acceptance 类别附件）。
 
 边界:
   - 不承载权限（权限由 permission_sets / 菜单控制）。
@@ -57,6 +60,10 @@ APPROVAL_ALLOWED_FOR_ACCEPT = ('not_required', 'approved')
 APPROVAL_ALLOWED_FOR_WITHDRAW = ('not_required', 'pending', 'rejected')
 
 DEFAULT_VALIDITY_DAYS = 30
+
+#: 客户接受凭证：报价单附件链接 + 附件分类（OQ-9 / §4.7）
+PROOF_TARGET_TYPE = 'sales_quotation'
+PROOF_CATEGORY = 'customer_acceptance'
 
 
 class SalesQuotationGuardError(Exception):
@@ -361,6 +368,7 @@ class SalesQuotationGuardService:
                 raise SalesQuotationGuardError(
                     '报价已过期，不能提交；请先延期', 'valid_to',
                     'SQ_ERR_QUOTE_EXPIRED', quote_id)
+            self.assert_min_margin(quote_id, merged)
 
         if status == STATUS_ACCEPTED:
             if old_status not in (None, STATUS_SUBMITTED, STATUS_ACCEPTED):
@@ -382,6 +390,8 @@ class SalesQuotationGuardService:
                     '存在未定价行，不能接受：%s' % ', '.join(
                         str(row.get('line_no') or row.get('id')) for row in missing),
                     'unit_price', 'SQ_ERR_PRICE_MISSING', quote_id)
+            self.assert_acceptance_proof(quote_id, merged)
+            self.assert_min_margin(quote_id, merged)
 
         # R-SQ-17 撤回仅 submitted 且审批未通过
         if (old_status == STATUS_SUBMITTED and status == STATUS_DRAFT
@@ -591,6 +601,111 @@ class SalesQuotationGuardService:
             if row.get('unit_price') in (None, '') or not row.get('price_source'):
                 missing.append(row)
         return missing
+
+    # ------------------------------------------------------------------
+    # P2 行为开关：最低毛利 / 客户接受凭证
+    # ------------------------------------------------------------------
+    def min_margin_percent(self, quote, line_type_id=None):
+        """解析最低毛利（%）；未配置返回 None（= 不校验）。"""
+        value = self._control(
+            'quote_min_margin_percent',
+            {
+                'org_id': (quote or {}).get('org_id'),
+                'document_type_id': (quote or {}).get('document_type_id'),
+                'line_type_id': line_type_id,
+            },
+            None)
+        try:
+            return None if value in (None, '') else float(value)
+        except (TypeError, ValueError):
+            return None
+
+    def line_costs(self, quote_id):
+        """报价行成本：calc_result(result_semantic=cost) 按行汇总。
+
+        返回 {document_line_id: cost_amount}；无成本结果返回 {}。
+        """
+        try:
+            rows = self._query(
+                'SELECT document_line_id, '
+                "SUM(CASE WHEN sign = '-' THEN -amount ELSE amount END) AS cost "
+                'FROM calc_results WHERE document_type = ? AND document_id = ? '
+                "AND result_semantic = 'cost' AND status = 'active' "
+                'AND document_line_id IS NOT NULL '
+                'GROUP BY document_line_id',
+                [QUOTE_OBJECT, quote_id])
+        except Exception:
+            return {}
+        costs = {}
+        for row in rows:
+            line_id = row.get('document_line_id')
+            if line_id in (None, ''):
+                continue
+            try:
+                costs[line_id] = float(row.get('cost'))
+            except (TypeError, ValueError):
+                continue
+        return costs
+
+    def assert_min_margin(self, quote_id, quote):
+        """提交 / 接受前校验行毛利；无成本结果或无配置的行跳过。"""
+        if quote_id in (None, ''):
+            return True
+        costs = self.line_costs(quote_id)
+        for line in self.quote_lines(quote_id):
+            if str(line.get('status') or 'open') != 'open':
+                continue
+            if line.get('item_id') in (None, ''):
+                continue
+            line_type = self.load_type(line.get('line_type_id'), 'line')
+            if (line_type or {}).get('line_category') == 'text':
+                continue
+            minimum = self.min_margin_percent(quote, line.get('line_type_id'))
+            if minimum is None:
+                continue
+            cost = costs.get(line.get('id'))
+            if cost is None:
+                continue
+            try:
+                revenue = float(line.get('qty')) * float(line.get('unit_price'))
+            except (TypeError, ValueError):
+                continue
+            if revenue <= 0:
+                continue
+            margin = (revenue - cost) / revenue * 100
+            if margin + 1e-9 < minimum:
+                raise SalesQuotationGuardError(
+                    '行 %s 毛利率 %.2f%% 低于最低要求 %.2f%%' % (
+                        line.get('line_no') or line.get('id'), margin, minimum),
+                    'unit_price', 'SQ_ERR_MARGIN_BELOW_MIN', quote_id)
+        return True
+
+    def acceptance_proof_required(self, quote):
+        return _as_bool(
+            self._control('quote_accept_requires_proof', self._dims(quote), False),
+            False)
+
+    def has_acceptance_proof(self, quote_id):
+        """报价单是否存在 active 的 customer_acceptance 类别附件。"""
+        if quote_id in (None, ''):
+            return False
+        row = self._one(
+            'SELECT 1 AS hit FROM attachment_links l '
+            'JOIN attachments a ON a.id = l.attachment_id '
+            'WHERE l.target_type = ? AND l.target_id = ? '
+            "AND l.status = 'active' AND a.status = 'active' "
+            'AND a.category = ? LIMIT 1',
+            [PROOF_TARGET_TYPE, quote_id, PROOF_CATEGORY])
+        return bool(row)
+
+    def assert_acceptance_proof(self, quote_id, quote):
+        if not self.acceptance_proof_required(quote):
+            return True
+        if self.has_acceptance_proof(quote_id):
+            return True
+        raise SalesQuotationGuardError(
+            '接受前必须上传客户接受凭证（customer_acceptance 类别附件）',
+            'status', 'SQ_ERR_ACCEPTANCE_PROOF_REQUIRED', quote_id)
 
     def aggregate_pricing_status(self, quote_id):
         """抬头定价状态汇总。

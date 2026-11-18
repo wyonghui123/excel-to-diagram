@@ -28,6 +28,9 @@ SOURCE_RATE_TABLE = 'rate_table'
 class SalesQuotationPricingService(SalesOrderPricingService):
     """报价行取价与抬头定价状态汇总。"""
 
+    #: calc_results 的宿主单据类型（成本 / 毛利回放按此过滤）
+    DOCUMENT_TYPE = 'sales_quotation'
+
     def __init__(self, data_source, determination=None, amount_service=None):
         super().__init__(
             data_source,

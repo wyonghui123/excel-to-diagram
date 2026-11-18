@@ -156,6 +156,7 @@ class AttachmentCategory(Enum):
     DRAWING = "drawing"
     INSPECTION = "inspection"
     APPROVAL = "approval"
+    CUSTOMER_ACCEPTANCE = "customer_acceptance"
     OTHER = "other"
 
 
