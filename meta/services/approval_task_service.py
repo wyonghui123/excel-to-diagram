@@ -58,6 +58,13 @@ APPROVAL_TASK_SPECS = {
         'app_id': 'sales',
         'id_key': 'sales_contract_id',
     },
+    'sales_quotation': {
+        'table': 'sales_quotations',
+        'title_prefix': '销售报价审批',
+        'title_field': 'quote_no',
+        'app_id': 'sales',
+        'id_key': 'sales_quotation_id',
+    },
     'purchase_contract': {
         'table': 'purchase_contracts',
         'title_prefix': '采购合同审批',
@@ -88,6 +95,10 @@ DECISION_ACTIONS = {
     'sales_contract': {
         'approve': 'sales_contract.approve',
         'reject': 'sales_contract.reject',
+    },
+    'sales_quotation': {
+        'approve': 'sales_quotation.approve',
+        'reject': 'sales_quotation.approval_reject',
     },
     'purchase_contract': {
         'approve': 'purchase_contract.approve',

@@ -349,6 +349,18 @@ fields:
       widget: select
       editable: false
 
+  - id: reject_reason
+    name: 拒绝原因
+    type: text
+    db_column: reject_reason
+    nullable: true
+    description: 客户拒绝 / 审批驳回原因
+    semantics:
+      meaning: 拒绝原因
+    ui:
+      widget: textarea
+      editable: false
+
   - id: customer_account_id
     name: 售达方
     type: integer
@@ -1679,6 +1691,7 @@ ui_view_config:
           - valid_to
           - status
           - approval_status
+          - reject_reason
       - title: 客户与组织
         id: sales_quotation_partner
         type: fieldGroup

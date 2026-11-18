@@ -142,6 +142,18 @@ def register_all_bo_actions(registry=None):
         renew_quotation_handler,
         revise_quotation_handler,
     )
+    # 销售报价: 状态推进 + 审批决策（§15.3 详情动作 / §4.8）
+    from meta.services.sales_quotation_actions import (
+        submit_quotation_handler,
+        accept_quotation_handler,
+        reject_quotation_handler,
+        withdraw_quotation_handler,
+        cancel_quotation_handler,
+    )
+    from meta.services.sales_quotation_approval_decision import (
+        sales_quotation_approve_handler,
+        sales_quotation_reject_handler,
+    )
 
     # M3 收货单: 建单 / 过账 / 整单红冲 / 取消（spec-receipt-object-model §13 步 7）
     from meta.services.receipt_actions import (
@@ -2355,6 +2367,7 @@ def register_all_bo_actions(registry=None):
             'required': ['quote_id'],
             'properties': {
                 'quote_id': {'type': 'integer'},
+                'org_id': {'type': 'integer'},
                 'document_type_id': {'type': 'integer'},
                 'order_no': {'type': 'string'},
                 'order_date': {'type': 'string'},
@@ -2392,6 +2405,7 @@ def register_all_bo_actions(registry=None):
             'required': ['quote_id'],
             'properties': {
                 'quote_id': {'type': 'integer'},
+                'org_id': {'type': 'integer'},
                 'document_type_id': {'type': 'integer'},
                 'valid_from': {'type': 'string'},
                 'valid_to': {'type': 'string'},
@@ -2416,6 +2430,7 @@ def register_all_bo_actions(registry=None):
             'required': ['quote_id', 'valid_to'],
             'properties': {
                 'quote_id': {'type': 'integer'},
+                'org_id': {'type': 'integer'},
                 'valid_to': {'type': 'string'},
             },
         },
@@ -2443,7 +2458,10 @@ def register_all_bo_actions(registry=None):
         input_schema={
             'type': 'object',
             'required': ['quote_id'],
-            'properties': {'quote_id': {'type': 'integer'}},
+            'properties': {
+                'quote_id': {'type': 'integer'},
+                'org_id': {'type': 'integer'},
+            },
         },
         output_schema={
             'type': 'object',
@@ -2454,6 +2472,107 @@ def register_all_bo_actions(registry=None):
         },
         requires_auth=True,
         idempotent=False,
+    )
+
+    # ==================== 销售报价：状态推进 + 审批决策 ====================
+    _quote_state_output_schema = {
+        'type': 'object',
+        'properties': {
+            'new_status': {'type': 'string'},
+            'sales_quotation_id': {'type': 'integer'},
+            'approval_status': {'type': 'string'},
+        },
+    }
+    _quote_state_input_props = {
+        'sales_quotation_id': {'type': 'integer'},
+        'source_doc_id': {'type': 'integer'},
+        'org_id': {'type': 'integer'},
+        'id': {'type': 'integer'},
+    }
+    for _action, _handler, _label in (
+        ('submit', submit_quotation_handler, '提交报价（draft → submitted）'),
+        ('accept', accept_quotation_handler, '接受报价（submitted → accepted）'),
+        ('withdraw', withdraw_quotation_handler,
+         '撤回报价（submitted → draft，并作废在途审批）'),
+        ('cancel', cancel_quotation_handler,
+         '取消报价（draft / submitted → cancelled）'),
+    ):
+        registry.register(
+            'sales_quotation.%s' % _action,
+            _handler,
+            governance='audit_scope',
+            org_scope={'param_field': 'org_id'},
+            description=_label,
+            object_type='sales_quotation',
+            category='business',
+            permission_required='sales_quotation:update',
+            input_schema={'type': 'object', 'properties': dict(_quote_state_input_props)},
+            output_schema=_quote_state_output_schema,
+            requires_auth=True,
+            idempotent=True,
+        )
+
+    registry.register(
+        'sales_quotation.reject',
+        reject_quotation_handler,
+        governance='audit_scope',
+        org_scope={'param_field': 'org_id'},
+        description='客户拒绝报价（submitted → rejected，原因必填）',
+        object_type='sales_quotation',
+        category='business',
+        permission_required='sales_quotation:update',
+        input_schema={
+            'type': 'object',
+            'required': ['reason'],
+            'properties': {
+                **_quote_state_input_props,
+                'reason': {'type': 'string'},
+            },
+        },
+        output_schema=_quote_state_output_schema,
+        requires_auth=True,
+        idempotent=False,
+    )
+
+    registry.register(
+        'sales_quotation.approve',
+        sales_quotation_approve_handler,
+        governance='audit_scope',
+        org_scope={'param_field': 'org_id'},
+        description='报价审批通过（保持 submitted，approval_status=approved）',
+        object_type='sales_quotation',
+        category='business',
+        permission_required='sales_quotation:update',
+        input_schema={
+            'type': 'object',
+            'properties': {
+                **_quote_state_input_props,
+                'comment': {'type': 'string'},
+            },
+        },
+        output_schema=_quote_state_output_schema,
+        requires_auth=True,
+        idempotent=True,
+    )
+    registry.register(
+        'sales_quotation.approval_reject',
+        sales_quotation_reject_handler,
+        governance='audit_scope',
+        org_scope={'param_field': 'org_id'},
+        description='报价审批驳回（保持 submitted，approval_status=rejected）',
+        object_type='sales_quotation',
+        category='business',
+        permission_required='sales_quotation:update',
+        input_schema={
+            'type': 'object',
+            'properties': {
+                **_quote_state_input_props,
+                'comment': {'type': 'string'},
+            },
+        },
+        output_schema=_quote_state_output_schema,
+        requires_auth=True,
+        idempotent=True,
     )
 
     logger.info(f"[BO Action] Registered {len(registry.list_ids())} business action(s)")

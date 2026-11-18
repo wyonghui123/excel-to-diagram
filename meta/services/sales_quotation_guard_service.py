@@ -209,13 +209,16 @@ class SalesQuotationGuardService:
             return DEFAULT_VALIDITY_DAYS
         return days if days > 0 else DEFAULT_VALIDITY_DAYS
 
-    def _dims(self, quote):
+    def _dims(self, quote, line_type_id=None):
         if not quote:
-            return {}
-        return {
+            return {'line_type_id': line_type_id} if line_type_id is not None else {}
+        dims = {
             'org_id': quote.get('org_id'),
             'document_type_id': quote.get('document_type_id'),
         }
+        if line_type_id is not None:
+            dims['line_type_id'] = line_type_id
+        return dims
 
     # ------------------------------------------------------------------
     # 默认值
@@ -368,6 +371,12 @@ class SalesQuotationGuardService:
                 raise SalesQuotationGuardError(
                     '报价已过期，不能提交；请先延期', 'valid_to',
                     'SQ_ERR_QUOTE_EXPIRED', quote_id)
+            missing = self.unpriced_lines(quote_id)
+            if missing:
+                raise SalesQuotationGuardError(
+                    '存在未定价行，不能提交：%s' % ', '.join(
+                        str(row.get('line_no') or row.get('id')) for row in missing),
+                    'unit_price', 'SQ_ERR_PRICE_MISSING', quote_id)
             self.assert_min_margin(quote_id, merged)
 
         if status == STATUS_ACCEPTED:
@@ -375,7 +384,10 @@ class SalesQuotationGuardService:
                 raise SalesQuotationGuardError(
                     '仅已提交的报价可接受', 'status',
                     'SQ_ERR_STATE_TRANSITION', quote_id)
-            approval_status = merged.get('approval_status') or 'not_required'
+            # 审批结论以库中原值为准，防止同一次 update 自带 approved 绕过审批
+            approval_status = (
+                (old or {}).get('approval_status') if old is not None
+                else merged.get('approval_status')) or 'not_required'
             if approval_status not in APPROVAL_ALLOWED_FOR_ACCEPT:
                 raise SalesQuotationGuardError(
                     '报价审批未通过，不能接受', 'approval_status',
@@ -393,9 +405,9 @@ class SalesQuotationGuardService:
             self.assert_acceptance_proof(quote_id, merged)
             self.assert_min_margin(quote_id, merged)
 
-        # R-SQ-17 撤回仅 submitted 且审批未通过
+        # R-SQ-17 撤回仅 submitted 且审批未通过（以库中原值为准）
         if (old_status == STATUS_SUBMITTED and status == STATUS_DRAFT
-                and (merged.get('approval_status') or 'not_required')
+                and ((old or {}).get('approval_status') or 'not_required')
                 not in APPROVAL_ALLOWED_FOR_WITHDRAW):
             raise SalesQuotationGuardError(
                 '审批已通过的报价不能撤回', 'approval_status',
@@ -585,10 +597,11 @@ class SalesQuotationGuardService:
         return str(current + step)
 
     def unpriced_lines(self, quote_id):
-        """返回需要定价但未定价的行。文本行 / 无物料行不计入。"""
+        """返回需要定价但未定价的行。文本行 / 无物料行 / price_required=false 不计入。"""
+        quote = self.load_quote(quote_id) or {}
         rows = self._query(
-            'SELECT l.id, l.line_no, l.item_id, l.unit_price, l.price_source, '
-            '       t.line_category '
+            'SELECT l.id, l.line_no, l.item_id, l.line_type_id, l.unit_price, '
+            '       l.price_source, t.line_category '
             'FROM %s l LEFT JOIN type_definitions t ON t.id = l.line_type_id '
             'WHERE l.quote_id = ? AND l.status = ?' % LINE_TABLE,
             [quote_id, 'open'])
@@ -597,6 +610,11 @@ class SalesQuotationGuardService:
             if (row.get('line_category') or '') == 'text':
                 continue
             if row.get('item_id') in (None, ''):
+                continue
+            price_required = _as_bool(
+                self._control('price_required', self._dims(
+                    quote, line_type_id=row.get('line_type_id')), True), True)
+            if not price_required:
                 continue
             if row.get('unit_price') in (None, '') or not row.get('price_source'):
                 missing.append(row)

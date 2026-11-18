@@ -686,7 +686,8 @@ def _set_user_context():
 
 
 def _quote_id(params: Dict[str, Any]) -> Any:
-    return params.get('quote_id') or params.get('sales_quotation_id')
+    return (params.get('quote_id') or params.get('sales_quotation_id')
+            or params.get('source_doc_id') or params.get('id'))
 
 
 def convert_quotation_handler(params: Dict[str, Any], context=None) -> Dict[str, Any]:

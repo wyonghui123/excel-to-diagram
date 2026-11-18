@@ -348,6 +348,65 @@ def test_accept_skips_proof_when_disabled():
         {'status': 'accepted'}, old=guard.load_quote(1))
 
 
+def test_accept_uses_stored_approval_not_client_payload():
+    """同一次 update 自带 approval_status=approved 不能绕过审批。"""
+    conn, ds = _build()
+    _quote(conn, status='submitted', approval_status='pending')
+    _line(conn, unit_price=100)
+    guard = _guard(ds)
+    with pytest.raises(SalesQuotationGuardError) as exc:
+        guard.validate_header_write(
+            {'status': 'accepted', 'approval_status': 'approved'},
+            old=guard.load_quote(1))
+    assert exc.value.rule == 'SQ_ERR_APPROVAL_REQUIRED'
+
+
+def test_withdraw_uses_stored_approval_not_client_payload():
+    conn, ds = _build()
+    _quote(conn, status='submitted', approval_status='approved')
+    guard = _guard(ds)
+    with pytest.raises(SalesQuotationGuardError) as exc:
+        guard.validate_header_write(
+            {'status': 'draft', 'approval_status': 'not_required'},
+            old=guard.load_quote(1))
+    assert exc.value.rule == 'SQ_ERR_WITHDRAW_APPROVED'
+
+
+def test_price_required_false_exempts_line_from_accept():
+    conn, ds = _build()
+    conn.execute(
+        'INSERT INTO control_parameter_defs (id, code, name, domain, '
+        'value_type, target_bo, default_value, status) '
+        "VALUES (9, 'price_required', '需定价', 'sales', 'bool', "
+        "'sales_quotation', '1', 'active')")
+    conn.execute(
+        'INSERT INTO control_parameter_values (control_parameter_id, line_type_id, '
+        'specificity_rank, value, status) '
+        "VALUES (9, 201, 10, '0', 'active')")
+    _quote(conn, status='submitted', approval_status='not_required')
+    _line(conn, line_id=12, line_type_id=201, unit_price=None, qty=1,
+          line_no='20')
+    guard = _guard(ds)
+    assert guard.unpriced_lines(1) == []
+    assert guard.validate_header_write(
+        {'status': 'accepted'}, old=guard.load_quote(1))
+
+
+def test_submit_blocks_unpriced_lines_but_exempts_text():
+    conn, ds = _build()
+    _quote(conn, status='draft')
+    _line(conn, line_id=11, unit_price=None)
+    _line(conn, line_id=12, line_type_id=202, unit_price=None, item_id=None,
+          line_no='20')
+    guard = _guard(ds)
+    with pytest.raises(SalesQuotationGuardError) as exc:
+        guard.validate_header_write(
+            {'status': 'submitted'}, old=guard.load_quote(1))
+    assert exc.value.rule == 'SQ_ERR_PRICE_MISSING'
+    # 文本行本身不计入未定价
+    assert [row['id'] for row in guard.unpriced_lines(1)] == [11]
+
+
 # ---------------------------------------------------------------------------
 # 取价宿主类型（成本回放按 sales_quotation 隔离）
 # ---------------------------------------------------------------------------
