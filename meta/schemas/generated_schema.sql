@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-11-18 08:47:51.104123
+-- 生成时间: 2026-11-18 17:25:51.662618
 
 -- 地址: 结构化地址库（支持对象）：国家 / 省 / 市 / 区 / 街道 / 门牌 / 邮编分列 + 格式化全文；只被引用，不承载用途 / 角色
 CREATE TABLE IF NOT EXISTS addresses (
@@ -2845,6 +2845,8 @@ CREATE TABLE IF NOT EXISTS rate_types (
     manual_allowed INTEGER NOT NULL DEFAULT 0,
     mandatory INTEGER NOT NULL DEFAULT 0,
     statistical INTEGER NOT NULL DEFAULT 0,
+    lower_limit REAL,
+    upper_limit REAL,
     lookup_sequence_id INTEGER,
     description TEXT,
     created_at DATETIME,

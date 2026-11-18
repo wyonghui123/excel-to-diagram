@@ -70,6 +70,41 @@ class ResolutionError(Exception):
     """
 
 
+def _validate_scale_intervals(scale, record_id) -> None:
+    """档位区间必须 from < to 且互不重叠；**允许留空档**。
+
+    只禁重叠：total 语义按首个命中档取费率，重叠会让同一数量随书写顺序
+    静默算出不同价格。空档不禁止 —— 未命中会在解析期显式报错，属可预期失败。
+    对标 Fusion price break 的连续性要求与 SAP scales 维护提示。
+    """
+    spans = []
+    for index, tier in enumerate(scale):
+        lo = tier.get("from")
+        hi = tier.get("to")
+        if lo in (None, ""):
+            raise ResolutionError(
+                f"费率记录 {record_id} 的第 {index + 1} 档缺少 from")
+        try:
+            lo_f = float(lo)
+            hi_f = float("inf") if hi in (None, "") else float(hi)
+        except (TypeError, ValueError) as exc:
+            raise ResolutionError(
+                f"费率记录 {record_id} 的第 {index + 1} 档 from/to 非数值：{exc}"
+            ) from exc
+        if lo_f >= hi_f:
+            raise ResolutionError(
+                f"费率记录 {record_id} 的第 {index + 1} 档区间非法："
+                f"from={lo_f} 必须小于 to={hi_f}")
+        spans.append((lo_f, hi_f, index + 1))
+    spans.sort()
+    for prev, cur in zip(spans, spans[1:]):
+        if cur[0] < prev[1]:
+            raise ResolutionError(
+                f"费率记录 {record_id} 的阶梯区间重叠："
+                f"第 {prev[2]} 档 [{prev[0]}, {prev[1]}) 与 "
+                f"第 {cur[2]} 档 [{cur[0]}, {cur[1]}) 相交")
+
+
 @dataclass
 class Candidate:
     """一条候选费率记录（内存态，非 BO 记录）。
@@ -136,6 +171,9 @@ class Candidate:
                 f"费率记录 {d.get('id')} 的 scale 须为档位对象数组"
                 "（形如 [{\"from\":0,\"to\":10,\"rate\":100}]）"
             )
+        # 区间自检：from<to、禁重叠（空档允许，命中不到由解析期显式报错）
+        if scale:
+            _validate_scale_intervals(scale, d.get("id"))
 
         def _num(key, default=0.0):
             """sqlite 的 NULL / 文本数字统一成 float。
