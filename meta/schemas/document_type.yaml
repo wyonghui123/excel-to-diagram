@@ -24,7 +24,9 @@ view_definition: |
          document_category AS category,
          default_type_id AS default_line_type_id,
          number_sequence_id,
-         status, description, created_at, scope_bo
+         status, description, created_at, scope_bo,
+         milestone_flow, asn_required, pod_required, rejection_enabled,
+         carrier_required, putaway_required
   FROM type_definitions
   WHERE level = 'header'
 
@@ -76,9 +78,9 @@ fields:
     db_column: code
     required: true
     unique: true
-    max_length: 10
-    pattern: "^[A-Z][A-Z0-9_]*$"
-    description: 单据类型唯一编码（如 OR / RE / CM / RUSH）
+    max_length: 32
+    pattern: "^[A-Za-z][A-Za-z0-9_]*$"
+    description: 单据类型唯一编码（如 OR / RE / CM / RUSH / internal_transfer）
     semantics:
       meaning: 单据类型业务编码
       business_key: true
@@ -276,6 +278,69 @@ fields:
       filter_scope: local
     ui:
       widget: input
+      readonly: true
+
+  # [阶段二 M1 2026-11-19] 交付类型配置（仅 scope_bo='delivery' 使用）
+  - id: milestone_flow
+    name: 里程碑链
+    type: string
+    db_column: milestone_flow
+    nullable: true
+    description: 该交付类型启用的里程碑序列（如 released→shipped→arrived）
+    semantics:
+      meaning: 交付里程碑链，决定状态机可用节点
+    ui:
+      widget: input
+      readonly: true
+
+  - id: asn_required
+    name: 需 ASN
+    type: integer
+    db_column: asn_required
+    nullable: true
+    description: shipped 节点是否必填 ASN 号
+    ui:
+      widget: switch
+      readonly: true
+
+  - id: pod_required
+    name: 需签收凭据
+    type: integer
+    db_column: pod_required
+    nullable: true
+    description: arrived 节点是否必填签收凭据（POD）
+    ui:
+      widget: switch
+      readonly: true
+
+  - id: rejection_enabled
+    name: 允许拒收
+    type: integer
+    db_column: rejection_enabled
+    nullable: true
+    description: 是否允许行级拒收
+    ui:
+      widget: switch
+      readonly: true
+
+  - id: carrier_required
+    name: 需承运信息
+    type: integer
+    db_column: carrier_required
+    nullable: true
+    description: 是否必填承运商 / 运单
+    ui:
+      widget: switch
+      readonly: true
+
+  - id: putaway_required
+    name: 需上架库位
+    type: integer
+    db_column: putaway_required
+    nullable: true
+    description: 是否必填上架库位
+    ui:
+      widget: switch
       readonly: true
 
 relations:

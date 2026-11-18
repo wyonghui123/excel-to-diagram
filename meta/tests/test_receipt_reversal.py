@@ -137,10 +137,12 @@ def test_reverse_rejects_second_reversal():
     svc = _svc(conn)
     # 手工塞一张有效的红字单，原单保持 posted ⇒ 命中 RC_REVERSAL_EXISTS
     conn.execute(
-        "INSERT INTO receipts (receipt_no, document_type_id, receipt_date, "
-        "source_doc_type, source_doc_id, status, reversal_of_receipt_id) "
-        "VALUES ('RCV-202611-999999', 2, '2026-11-01', 'purchase_order', 1, "
-        "'posted', ?)", [original['id']])
+        "INSERT INTO deliveries (delivery_no, doc_type, direction, "
+        "title_transfer_point, document_type_id, planned_date, "
+        "source_doc_type, source_doc_id, status, reversal_of_id) "
+        "VALUES ('RCV-202611-999999', 'purchase_delivery', 'inbound', "
+        "'arrival', 2, '2026-11-01', 'purchase_order', 1, 'posted', ?)",
+        [original['id']])
     conn.commit()
     with pytest.raises(ReceiptError) as exc:
         svc.reverse(original['id'])

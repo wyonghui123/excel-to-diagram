@@ -1040,7 +1040,15 @@ class ShipmentService:
         sql = 'INSERT INTO %s (%s) VALUES (%s)' % (
             _header_table(), ', '.join(columns), ', '.join('?' * len(columns)))
         cursor = self.ds.execute(sql, [row[c] for c in columns])
-        return int(getattr(cursor, 'lastrowid', 0) or 0)
+        new_id = int(getattr(cursor, 'lastrowid', 0) or 0)
+        if not new_id:
+            # [阶段二 M3] shipments 已降级为兼容视图 + 写穿透触发器，
+            # INSTEAD OF INSERT 不更新 lastrowid，按单号回查。
+            rows = self.ds.query(
+                'SELECT id FROM %s WHERE delivery_no = ? ORDER BY id DESC LIMIT 1'
+                % _header_table(), [row.get('delivery_no')])
+            new_id = int(rows[0]['id']) if rows else 0
+        return new_id
 
     def _insert_line(self, delivery_id: int, item: Dict[str, Any], now: str) -> int:
         # G15 P2：发运行继承订单行的项目任务维度。
@@ -1057,7 +1065,14 @@ class ShipmentService:
              float(item['qty']), item.get('lot_no'), item.get('serial_no'),
              int(item['order_line'].get('project_task_id') or 0),
              STATUS_DRAFT, now, now])
-        return int(getattr(cursor, 'lastrowid', 0) or 0)
+        new_id = int(getattr(cursor, 'lastrowid', 0) or 0)
+        if not new_id:
+            # 同上：视图触发写穿透后 lastrowid 失效，按抬头取最新行。
+            rows = self.ds.query(
+                'SELECT id FROM %s WHERE delivery_id = ? ORDER BY id DESC LIMIT 1'
+                % _line_table(), [delivery_id])
+            new_id = int(rows[0]['id']) if rows else 0
+        return new_id
 
     def _transition_header(self, delivery_id: Any, status: str) -> Dict[str, Any]:
         now = _now()

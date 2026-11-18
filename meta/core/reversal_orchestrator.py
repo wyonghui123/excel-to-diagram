@@ -163,6 +163,59 @@ def _table_name(schema: Any) -> str:
     return table
 
 
+def _table_present(ds, table: str) -> bool:
+    """数据源中该表/视图是否存在（兼容不同 DataSource 实现）。"""
+    checker = getattr(ds, "table_exists", None)
+    if callable(checker):
+        try:
+            return bool(checker(table))
+        except Exception:  # noqa: BLE001
+            return False
+    try:
+        cursor = ds.execute(
+            "SELECT 1 FROM sqlite_master "
+            "WHERE type IN ('table', 'view') AND name = ?", [table])
+        return cursor.fetchone() is not None
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _view_writable(ds, table: str) -> bool:
+    """兼容视图是否自带 INSTEAD OF 写穿透触发器（可直接 UPDATE）。"""
+    try:
+        cursor = ds.execute(
+            "SELECT 1 FROM sqlite_master WHERE type = 'trigger' AND tbl_name = ? "
+            "LIMIT 1", [table])
+        return cursor.fetchone() is not None
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _write_table(ds, schema: Any) -> str:
+    """状态推进目标表。
+
+    [阶段二 M2] 收货等旧对象已降级为只读兼容视图，冲销状态更新必须写到
+    ``write_anchor`` 锚定的物理表，否则 ``cannot modify <view>``。读取仍走
+    ``_table_name``（兼容视图），保证占位符沿用旧字段名。
+
+    [阶段二 M3] 发货视图自带 INSTEAD OF 写穿透触发器：直接写视图可让触发器
+    完成状态反向映射（视图 delivered → 物理 arrived），也避免 WHERE 条件里
+    视图态与物理态不一致导致的条件更新落空。锚表不存在时（手写 schema 的
+    测试替身）同样回退到对象自身表名。
+    """
+    view_table = _table_name(schema)
+    if _view_writable(ds, view_table):
+        return view_table
+    anchor = str(_get(schema, "write_anchor", "") or "")
+    if anchor:
+        anchor_schema = _load_schema(anchor)
+        anchor_table = str(_get(anchor_schema, "table_name", "") or "") \
+            if anchor_schema is not None else ""
+        if _IDENT_RE.match(anchor_table) and _table_present(ds, anchor_table):
+            return anchor_table
+    return view_table
+
+
 def _status_field(schema: Any) -> str:
     for field_obj in (_get(schema, "fields") or []):
         field_id = str(_get(field_obj, "id", "") or "")
@@ -261,9 +314,21 @@ def _apply_state(ds, table: str, status_field: str, to_state: str,
             table, ", ".join(assignments)), params)
     rowcount = getattr(cursor, "rowcount", None)
     if rowcount is not None and rowcount != 1:
+        # [阶段二 M3] 视图 + INSTEAD OF 触发器路径：sqlite 不回报 rowcount（恒 0），
+        # 改按「目标状态是否已落库」回查，避免把成功更新误判为并发冲突。
+        if rowcount == 0 and _row_in_state(ds, table, doc_id, status_field, to_state):
+            return
         raise ReversalError(
             "REVERSAL_FAILED",
             "状态更新未命中唯一行（并发或状态已变化）", field_name=status_field)
+
+
+def _row_in_state(ds, table: str, doc_id: Any, status_field: str,
+                  expected: Any) -> bool:
+    rows = ds.query(
+        "SELECT 1 FROM {0} WHERE id = ? AND {1} = ?".format(table, status_field),
+        [doc_id, expected])
+    return bool(rows)
 
 
 def supports(schema_id: str) -> bool:
@@ -300,6 +365,7 @@ def execute(ds, *, schema_id: str, doc_id: Any, reason: str = "",
                             rule=exc.code) from None
 
     table = _table_name(schema)
+    write_table = _write_table(ds, schema)
     status_field = _status_field(schema)
     to_state = str(reversal.get("to_state") or "")
     from_states = [str(state) for state in (reversal.get("from_states") or [])]
@@ -394,7 +460,7 @@ def execute(ds, *, schema_id: str, doc_id: Any, reason: str = "",
 
         if document.get("replay"):
             # 红字单已存在 → 只推进原单状态（对齐既有幂等分支，不重放写面）
-            _apply_state(ds, table, status_field, to_state, reversal, env,
+            _apply_state(ds, write_table, status_field, to_state, reversal, env,
                          doc_id, current)
             return ReversalOutcome(doc_id=doc_id, to_state=to_state,
                                    replay=True, document=document)
@@ -457,7 +523,7 @@ def execute(ds, *, schema_id: str, doc_id: Any, reason: str = "",
             env[projection_id] = projections_out[projection_id]
 
         # 6. state
-        _apply_state(ds, table, status_field, to_state, reversal, env,
+        _apply_state(ds, write_table, status_field, to_state, reversal, env,
                      doc_id, current)
 
     # 7. commit（事务外不再写）

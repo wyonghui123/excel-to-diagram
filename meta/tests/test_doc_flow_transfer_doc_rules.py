@@ -19,7 +19,7 @@ import pytest
 
 pytestmark = pytest.mark.unit
 
-from meta.core.doc_flow_rule_store import upsert_rules
+from meta.core.doc_flow_rule_store import ensure_doc_flow_rule_table, upsert_rules
 from meta.migrations import v231__doc_flow_transfer_doc_rules as v231
 from meta.services.receipt_service import ReceiptService
 from meta.services.transfer_shipment_service import TransferShipmentService
@@ -44,8 +44,13 @@ class _DS(MemDS):
 
 
 def _flow_enabled(conn):
-    """在 doubles 库上补齐 doc_flow 表 / 视图并注册 v231 规则。"""
-    conn.execute(v231.RULE_TABLE_DDL)
+    """在 doubles 库上补齐 doc_flow 表 / 视图并注册 v231 规则。
+
+    建表统一走 ensure_doc_flow_rule_table：它先执行 v231.RULE_TABLE_DDL，
+    再按当前规则列（condition / transform / lookup_ref）幂等加列，
+    避免 DDL 与 upsert 声明列漂移。
+    """
+    ensure_doc_flow_rule_table(_DS(conn))
     conn.execute(v231.EDGE_TABLE_DDL)
     for _name, ddl in v231.EDGE_INDEXES:
         conn.execute(ddl)

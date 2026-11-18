@@ -2514,6 +2514,16 @@ def parse_trigger_rule(data: Dict[str, Any]) -> MetaTrigger:
         async_exec=data.get("async_exec", True),
         retry_count=data.get("retry_count", 3),
         retry_delay=data.get("retry_delay", 1000),
+        # [notification M8-1 2026-11-16] 通知路由规则字段（spec-rule-model §13.4）。
+        event_name=str(data.get("event_name") or ""),
+        channels=[str(item) for item in (data.get("channels") or [])],
+        recipients=[
+            dict(item) for item in (data.get("recipients") or [])
+            if isinstance(item, dict)
+        ],
+        notification_template=str(data.get("template") or ""),
+        dedupe=str(data.get("dedupe") or "").lower(),
+        augment_subscribers=bool(data.get("augment_subscribers", False)),
         semantics=parse_semantics(data.get("semantics", {})),
     )
 
@@ -2595,6 +2605,11 @@ def parse_rule(data: Dict[str, Any], bo_id: str = "") -> MetaRule:
         )
     # [G1 修复 2026-10-03] 显式依赖统一在此注入，避免逐个 parse_* 重复。
     rule.depends_on = list(data.get("depends_on", []) or [])
+    # [notification M8-1 2026-11-16] 逻辑归属标签（spec-rule-model §13.4）：
+    # 仅用于场景筛选（如 notification / validation），不改载体。
+    rule.source_tags = [
+        str(item) for item in (data.get("source_tags") or []) if str(item).strip()
+    ]
     # [规则模型 M1 2026-11-10] 处置动作统一注入（组合合法性由
     # rule_declaration_validator.validate_rule_actions 在加载期校验）。
     rule.disposition = str(data.get("disposition") or "").lower()

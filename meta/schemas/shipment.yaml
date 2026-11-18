@@ -36,6 +36,45 @@ document:
   state_field: status
   line_object: shipment_line
   line_parent_field: delivery_id
+# [阶段二 M3 2026-11-19] 读写面分离：
+#   物理数据统一到 deliveries（doc_type='sales_delivery'），本对象改为只读兼容视图；
+#   通用 CRUD 写请求经 write_anchor 转发到 shipment_delivery；服务层写入入口固定为
+#   ShipmentService，不双写。
+#   状态映射：视图 staged ⇄ 物理 released + staged_at；视图 delivered ⇄ 物理 arrived。
+#   POD：signature_ref → pod_ref，签收时写 pod_received_at。
+object_type: view
+write_anchor: shipment_delivery
+view_definition: |
+  SELECT d.id,
+         d.delivery_no,
+         d.document_type_id,
+         d.order_id,
+         d.project_id,
+         d.from_location_id AS ship_from_location_id,
+         d.to_party_id AS ship_to_party_id,
+         d.to_address_text AS ship_to_address_text,
+         d.carrier_name,
+         d.tracking_no,
+         d.waybill_no,
+         d.planned_date AS planned_ship_date,
+         d.shipped_at AS actual_ship_date,
+         d.arrived_at AS actual_arrival_date,
+         d.pod_ref AS signature_ref,
+         CASE d.status
+              WHEN 'released' THEN
+                   CASE WHEN d.staged_at IS NOT NULL THEN 'staged' ELSE 'released' END
+              WHEN 'arrived' THEN 'delivered'
+              ELSE d.status END AS status,
+         d.source,
+         d.document_category,
+         d.reversed_at,
+         d.reversal_reason,
+         d.remark,
+         d.created_at,
+         d.updated_at,
+         d.tenant_id
+  FROM deliveries d
+  WHERE d.doc_type = 'sales_delivery'
 table_name: shipments
 description: 交货单头（交货行见 shipment_line）
 display_name_field: delivery_no
@@ -741,19 +780,6 @@ rules:
       label: 取消
       icon: close
       confirm_message: "取消后交货单与交货行一并作废，确定取消吗？"
-
-indexes:
-  - fields: [delivery_no]
-    unique: true
-    name: uq_shipment_delivery_no
-  # 列表按订单 + 状态筛选的主路径
-  - fields: [order_id, status]
-    name: idx_shipment_order_status
-  - fields: [document_type_id]
-    name: idx_shipment_document_type
-  # 项目 360 归集路径（G6）
-  - fields: [project_id]
-    name: idx_shipment_project
 
 relations:
   - id: shipment_to_document_type

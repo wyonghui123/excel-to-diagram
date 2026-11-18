@@ -140,8 +140,11 @@ def _db(with_rule=True):
     conn.execute(v214.CONSUMED_VIEW_DDL)
     if with_rule:
         conn.execute(v214.RULE_TABLE_DDL)
-        from meta.core.doc_flow_rule_store import upsert_rules
-        upsert_rules(_ShipDS(conn), [dict(v214.RULE)])
+        from meta.core.doc_flow_rule_store import (
+            ensure_doc_flow_rule_table, upsert_rules)
+        ds = _ShipDS(conn)
+        ensure_doc_flow_rule_table(ds)
+        upsert_rules(ds, [dict(v214.RULE)])
     conn.commit()
     return conn
 

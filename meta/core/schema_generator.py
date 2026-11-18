@@ -408,7 +408,12 @@ class SchemaGenerator:
         """生成 CREATE TABLE 或 CREATE VIEW 语句"""
         if meta_object.object_type == ObjectType.VIRTUAL:
             return ""
-        
+
+        # 写锚（skip_schema_ddl: true）不生成 DDL：其 table_name 指向被锚定的物理表，
+        # 表结构由该对象自身的 schema 负责，避免同一张表重复建表。
+        if getattr(meta_object, "skip_schema_ddl", False):
+            return ""
+
         if not meta_object.table_name:
             return ""
         

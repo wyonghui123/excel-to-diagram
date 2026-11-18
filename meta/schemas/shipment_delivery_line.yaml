@@ -1,0 +1,139 @@
+# 发货行写锚（Shipment Delivery Line Anchor）
+# 依据: docs/specs/spec-unified-delivery-phase2-2026-11-19/spec.md §6（M3）
+#
+# 定位: shipment_line 视图面的 write_anchor 执行体。
+#       is_view: true ⇒ 不生成 DDL；旧字段名映射到 delivery_lines 列。
+#       qty → planned_qty（计划/交付量），status 与旧表同名。
+#       line_no 为物理表必填（UNIQUE(delivery_id, line_no)），由调用方显式提供；
+#       服务层创建行时由 shipment_service 负责写入。
+
+id: shipment_delivery_line
+name: 发货行写锚
+table_name: delivery_lines
+description: shipment_line 视图面的写转发锚（内部使用）
+display_name_field: line_no
+parent_object: shipment_delivery
+is_view: true
+skip_schema_ddl: true
+
+import_export:
+  auto_crud: false
+
+hierarchy:
+  enabled: true
+  parent_field: delivery_id
+
+semantics:
+  category: shipment_anchor
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+
+  - id: delivery_id
+    name: 交货单
+    type: integer
+    db_column: delivery_id
+    required: true
+
+  - id: line_no
+    name: 行号
+    type: integer
+    db_column: line_no
+    required: true
+
+  - id: schedule_id
+    name: 计划行
+    type: integer
+    db_column: schedule_id
+    nullable: true
+
+  - id: order_line_id
+    name: 订单行
+    type: integer
+    db_column: order_line_id
+    nullable: true
+
+  - id: item_id
+    name: 物料
+    type: integer
+    db_column: item_id
+    nullable: true
+
+  - id: project_task_id
+    name: 项目任务
+    type: integer
+    db_column: project_task_id
+    nullable: true
+
+  - id: uom_id
+    name: 计量单位
+    type: integer
+    db_column: uom_id
+    nullable: true
+
+  - id: qty
+    name: 交货数量
+    type: number
+    db_column: planned_qty
+    required: true
+    default: 0
+
+  - id: lot_no
+    name: 批次号
+    type: string
+    db_column: lot_no
+    nullable: true
+    max_length: 64
+
+  - id: serial_no
+    name: 序列号
+    type: string
+    db_column: serial_no
+    nullable: true
+    max_length: 200
+
+  - id: hu_no
+    name: 容器号
+    type: string
+    db_column: hu_no
+    nullable: true
+    max_length: 40
+
+  - id: hu_type
+    name: 容器类型
+    type: string
+    db_column: hu_type
+    nullable: true
+    max_length: 20
+
+  - id: billed_qty
+    name: 已开票数量
+    type: number
+    db_column: billed_qty
+    nullable: true
+
+  - id: status
+    name: 行状态
+    type: string
+    db_column: status
+    required: true
+    default: draft
+    max_length: 20
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+
+ui_view_config:
+  skip_auto_menu: true

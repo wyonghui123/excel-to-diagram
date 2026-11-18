@@ -1,0 +1,195 @@
+# 收货写锚（Purchase Receipt Delivery Anchor）
+# 依据: docs/specs/spec-unified-delivery-phase2-2026-11-19/spec.md §6（M2）
+#
+# 定位: receipt 视图面的 write_anchor 执行体。
+#       is_view: true ⇒ 不生成 DDL，仅把旧字段名映射到 deliveries 列，
+#       使通用 CRUD 写请求（create / update / delete）转发后可落库。
+#       不挂菜单、不暴露动作、不参与导入导出。
+#
+# 注意: 收货单头的业务创建（PO / 无单 / 调拨 / 退货 / 冲销）由 ReceiptService
+#       负责并显式写入正确的 doc_type / direction；本锚仅服务通用 CRUD 编辑，
+#       默认按最常见的采购入库（purchase_delivery / inbound）落库。
+#       received_from_party_id 与 supplier_party_id 在统一模型中合并为
+#       deliveries.from_party_id，此处只映射 supplier_party_id（PO 主路径）；
+#       无单收货的来源方由服务层写入，不经本锚。
+
+id: purchase_receipt_delivery
+name: 收货写锚
+table_name: deliveries
+description: receipt 视图面的写转发锚（内部使用）
+display_name_field: receipt_no
+is_view: true
+skip_schema_ddl: true
+
+import_export:
+  auto_crud: false
+
+semantics:
+  category: receipt_anchor
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+
+  - id: receipt_no
+    name: 收货单号
+    type: string
+    db_column: delivery_no
+    required: true
+    max_length: 40
+
+  - id: document_type_id
+    name: 单据类型
+    type: integer
+    db_column: document_type_id
+    nullable: true
+
+  - id: receipt_date
+    name: 收货日期
+    type: date
+    db_column: planned_date
+    required: true
+
+  - id: actual_arrival_date
+    name: 实际到达日期
+    type: date
+    db_column: arrived_at
+    nullable: true
+
+  - id: source_doc_type
+    name: 来源类型
+    type: string
+    db_column: source_doc_type
+    nullable: true
+    max_length: 32
+
+  - id: source_doc_id
+    name: 来源单据
+    type: integer
+    db_column: source_doc_id
+    nullable: true
+
+  - id: source_doc_no
+    name: 来源单号
+    type: string
+    db_column: source_doc_no
+    nullable: true
+    max_length: 40
+
+  - id: supplier_party_id
+    name: 供应商
+    type: integer
+    db_column: from_party_id
+    nullable: true
+
+  - id: supplier_delivery_no
+    name: 供应商送货单号
+    type: string
+    db_column: asn_no
+    nullable: true
+    max_length: 40
+
+  - id: org_id
+    name: 业务组织
+    type: integer
+    db_column: org_id
+    nullable: true
+
+  - id: purchase_org_id
+    name: 采购组织
+    type: integer
+    db_column: purchase_org_id
+    nullable: true
+
+  - id: inventory_org_id
+    name: 库存组织
+    type: integer
+    db_column: inventory_org_id
+    nullable: true
+
+  - id: deliver_to_location_id
+    name: 收货库位
+    type: integer
+    db_column: to_location_id
+    nullable: true
+
+  - id: project_id
+    name: 项目
+    type: integer
+    db_column: project_id
+    nullable: true
+
+  - id: received_by
+    name: 收货人
+    type: string
+    db_column: received_by
+    nullable: true
+    max_length: 40
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    default: draft
+    max_length: 20
+
+  - id: reversal_of_receipt_id
+    name: 冲销原单
+    type: integer
+    db_column: reversal_of_id
+    nullable: true
+
+  - id: return_to
+    name: 退货去向
+    type: string
+    db_column: return_to
+    nullable: true
+    max_length: 20
+
+  - id: remark
+    name: 备注
+    type: text
+    db_column: remark
+    nullable: true
+
+  - id: doc_type
+    name: 交付类型
+    type: string
+    db_column: doc_type
+    required: true
+    default: purchase_delivery
+    max_length: 32
+
+  - id: direction
+    name: 方向
+    type: string
+    db_column: direction
+    required: true
+    default: inbound
+    max_length: 10
+
+  - id: title_transfer_point
+    name: 交接点
+    type: string
+    db_column: title_transfer_point
+    required: true
+    default: arrival
+    max_length: 16
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+
+ui_view_config:
+  skip_auto_menu: true

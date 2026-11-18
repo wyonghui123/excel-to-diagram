@@ -1,0 +1,169 @@
+# 收货行写锚（Purchase Receipt Delivery Line Anchor）
+# 依据: docs/specs/spec-unified-delivery-phase2-2026-11-19/spec.md §6（M2）
+#
+# 定位: receipt_line 视图面的 write_anchor 执行体。
+#       is_view: true ⇒ 不生成 DDL；旧字段名映射到 delivery_lines 列。
+#       qty_received → arrived_qty（到货量），qty_rejected → rejected_qty。
+
+id: purchase_receipt_delivery_line
+name: 收货行写锚
+table_name: delivery_lines
+description: receipt_line 视图面的写转发锚（内部使用）
+display_name_field: line_no
+parent_object: purchase_receipt_delivery
+is_view: true
+skip_schema_ddl: true
+
+import_export:
+  auto_crud: false
+
+hierarchy:
+  enabled: true
+  parent_field: receipt_id
+
+semantics:
+  category: receipt_anchor
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+
+  - id: receipt_id
+    name: 收货单
+    type: integer
+    db_column: delivery_id
+    required: true
+
+  - id: line_no
+    name: 行号
+    type: integer
+    db_column: line_no
+    required: true
+
+  - id: schedule_id
+    name: 到货计划行
+    type: integer
+    db_column: schedule_id
+    nullable: true
+
+  - id: source_line_id
+    name: 来源行
+    type: integer
+    db_column: source_line_id
+    nullable: true
+
+  - id: order_id
+    name: 来源订单
+    type: integer
+    db_column: order_id
+    nullable: true
+
+  - id: order_line_id
+    name: 来源订单行
+    type: integer
+    db_column: order_line_id
+    nullable: true
+
+  - id: item_id
+    name: 物料
+    type: integer
+    db_column: item_id
+    nullable: true
+
+  - id: uom_id
+    name: 单位
+    type: integer
+    db_column: uom_id
+    nullable: true
+
+  - id: qty_received
+    name: 收货数量
+    type: number
+    db_column: arrived_qty
+    required: true
+    default: 0
+
+  - id: qty_rejected
+    name: 拒收数量
+    type: number
+    db_column: rejected_qty
+    default: 0
+
+  - id: rejection_reason_code
+    name: 拒收原因
+    type: string
+    db_column: rejection_reason_code
+    nullable: true
+    max_length: 32
+
+  - id: rejection_disposition
+    name: 拒收处置
+    type: string
+    db_column: rejection_disposition
+    nullable: true
+    max_length: 32
+
+  - id: lot_no
+    name: 批次号
+    type: string
+    db_column: lot_no
+    nullable: true
+    max_length: 60
+
+  - id: serial_no
+    name: 序列号
+    type: string
+    db_column: serial_no
+    nullable: true
+    max_length: 60
+
+  - id: hu_no
+    name: 包装单元号
+    type: string
+    db_column: hu_no
+    nullable: true
+    max_length: 60
+
+  - id: hu_type
+    name: 包装单元类型
+    type: string
+    db_column: hu_type
+    nullable: true
+    max_length: 32
+
+  - id: putaway_location_id
+    name: 上架库位
+    type: integer
+    db_column: putaway_location_id
+    nullable: true
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    default: draft
+    max_length: 20
+
+  - id: reversal_of_line_id
+    name: 冲销原行
+    type: integer
+    db_column: reversal_of_line_id
+    nullable: true
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+
+ui_view_config:
+  skip_auto_menu: true

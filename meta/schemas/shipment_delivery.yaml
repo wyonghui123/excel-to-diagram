@@ -1,0 +1,206 @@
+# 发货写锚（Shipment Delivery Anchor）
+# 依据: docs/specs/spec-unified-delivery-phase2-2026-11-19/spec.md §6（M3）
+#
+# 定位: shipment 视图面的 write_anchor 执行体。
+#       is_view: true ⇒ 不生成 DDL，仅把旧字段名映射到 deliveries 列，
+#       使通用 CRUD 写请求（create / update / delete）转发后可落库。
+#       不挂菜单、不暴露动作、不参与导入导出。
+#
+# 注意:
+#   ① 交货单的业务创建（含取号 / 计划行校验 / 交付量回写）由 ShipmentService
+#      负责，并显式写入正确的 doc_type / direction / status；本锚仅服务通用 CRUD 编辑。
+#   ② status 不映射：物理状态机为 draft → released → shipped → arrived → closed
+#      （备货用 staged_at 表达），与视图面 8 态不同。状态流转由
+#      shipment_guard_interceptor 委托 ShipmentService 执行；通用 CRUD 不改状态。
+#   ③ POD：视图 signature_ref → 物理 pod_ref；签收时间 pod_received_at 由
+#      ShipmentService 显式写入（本锚只映射列）。
+
+id: shipment_delivery
+name: 发货写锚
+table_name: deliveries
+description: shipment 视图面的写转发锚（内部使用）
+display_name_field: delivery_no
+is_view: true
+skip_schema_ddl: true
+
+import_export:
+  auto_crud: false
+
+semantics:
+  category: shipment_anchor
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+
+  - id: delivery_no
+    name: 交货单号
+    type: string
+    db_column: delivery_no
+    required: true
+    max_length: 32
+
+  - id: document_type_id
+    name: 单据类型
+    type: integer
+    db_column: document_type_id
+    nullable: true
+
+  - id: order_id
+    name: 来源订单
+    type: integer
+    db_column: order_id
+    nullable: true
+
+  - id: project_id
+    name: 项目
+    type: integer
+    db_column: project_id
+    nullable: true
+
+  - id: ship_from_location_id
+    name: 发货库位
+    type: integer
+    db_column: from_location_id
+    nullable: true
+
+  - id: ship_to_party_id
+    name: 收货方
+    type: integer
+    db_column: to_party_id
+    nullable: true
+
+  - id: ship_to_address_text
+    name: 收货地址快照
+    type: string
+    db_column: to_address_text
+    nullable: true
+    max_length: 500
+
+  - id: carrier_name
+    name: 承运商
+    type: string
+    db_column: carrier_name
+    nullable: true
+    max_length: 100
+
+  - id: tracking_no
+    name: 运单号
+    type: string
+    db_column: tracking_no
+    nullable: true
+    max_length: 64
+
+  - id: waybill_no
+    name: 发货单号
+    type: string
+    db_column: waybill_no
+    nullable: true
+    max_length: 64
+
+  - id: planned_ship_date
+    name: 计划发运日
+    type: date
+    db_column: planned_date
+    nullable: true
+
+  - id: actual_ship_date
+    name: 实际发运时间
+    type: datetime
+    db_column: shipped_at
+    nullable: true
+
+  - id: actual_arrival_date
+    name: 签收时间
+    type: datetime
+    db_column: arrived_at
+    nullable: true
+
+  - id: signature_ref
+    name: 签收凭证
+    type: string
+    db_column: pod_ref
+    nullable: true
+    max_length: 200
+
+  - id: pod_received_at
+    name: 签收凭证收取时间
+    type: datetime
+    db_column: pod_received_at
+    nullable: true
+
+  - id: source
+    name: 来源
+    type: string
+    db_column: source
+    nullable: true
+    default: order
+    max_length: 20
+
+  - id: document_category
+    name: 单据类别
+    type: string
+    db_column: document_category
+    nullable: true
+    default: standard
+    max_length: 20
+
+  - id: reversed_at
+    name: 冲销时间
+    type: datetime
+    db_column: reversed_at
+    nullable: true
+
+  - id: reversal_reason
+    name: 冲销原因
+    type: string
+    db_column: reversal_reason
+    nullable: true
+    max_length: 200
+
+  - id: remark
+    name: 备注
+    type: text
+    db_column: remark
+    nullable: true
+
+  - id: doc_type
+    name: 交付类型
+    type: string
+    db_column: doc_type
+    required: true
+    default: sales_delivery
+    max_length: 32
+
+  - id: direction
+    name: 方向
+    type: string
+    db_column: direction
+    required: true
+    default: outbound
+    max_length: 10
+
+  - id: title_transfer_point
+    name: 交接点
+    type: string
+    db_column: title_transfer_point
+    required: true
+    default: departure
+    max_length: 16
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+
+ui_view_config:
+  skip_auto_menu: true

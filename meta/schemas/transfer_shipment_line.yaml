@@ -12,6 +12,22 @@
 
 id: transfer_shipment_line
 name: 调拨发货行
+
+# [阶段二 M1 2026-11-19] 读写面分离：物理数据统一到 delivery_lines。
+object_type: view
+write_anchor: internal_transfer_delivery_line
+view_definition: |
+  SELECT l.id,
+         l.delivery_id AS transfer_shipment_id,
+         l.line_no,
+         l.order_line_id AS transfer_order_line_id,
+         l.planned_qty AS qty,
+         l.remark,
+         l.created_at,
+         l.updated_at
+  FROM delivery_lines l
+  WHERE l.delivery_id IN (
+      SELECT id FROM deliveries WHERE doc_type = 'internal_transfer')
 table_name: transfer_shipment_lines
 description: 调拨发货单行（挂载到调拨行）
 display_name_field: line_no
@@ -192,15 +208,6 @@ fields:
     semantics:
       meaning: 记录更新时间
       audit_field: true
-
-indexes:
-  - fields: [transfer_shipment_id, line_no]
-    unique: true
-    name: uq_transfer_shipment_line_no
-  - fields: [transfer_shipment_id]
-    name: idx_transfer_shipment_line_shipment
-  - fields: [transfer_order_line_id]
-    name: idx_transfer_shipment_line_order_line
 
 relations:
   - id: transfer_shipment_line_to_shipment

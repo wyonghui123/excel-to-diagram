@@ -110,7 +110,7 @@ def test_post_writes_net_qty_to_transfer_line():
     svc = receipt_svc(conn)
     receipt = svc.create_from_transfer_order(TO_ID)
     # 草稿期下调本次净收量，验证部分收货
-    conn.execute('UPDATE receipt_lines SET qty_received = 40 WHERE receipt_id = ?',
+    conn.execute('UPDATE delivery_lines SET arrived_qty = 40 WHERE delivery_id = ?',
                  [receipt['id']])
     result = svc.post(receipt['id'])
 
@@ -148,9 +148,9 @@ def test_post_all_rejected_writes_nothing_back():
     svc = receipt_svc(conn)
     receipt = svc.create_from_transfer_order(TO_ID)
     conn.execute(
-        "UPDATE receipt_lines SET qty_rejected = qty_received, "
+        "UPDATE delivery_lines SET rejected_qty = arrived_qty, "
         "rejection_reason_code = 'DMG', rejection_disposition = 'scrap' "
-        'WHERE receipt_id = ?', [receipt['id']])
+        'WHERE delivery_id = ?', [receipt['id']])
 
     result = svc.post(receipt['id'])
 
@@ -270,7 +270,7 @@ def test_guard_post_keeps_generic_qty_validation():
     conn = _single_line_db()
     svc = receipt_svc(conn)
     receipt = svc.create_from_transfer_order(TO_ID)
-    conn.execute('UPDATE receipt_lines SET qty_rejected = 120 WHERE receipt_id = ?',
+    conn.execute('UPDATE delivery_lines SET rejected_qty = 120 WHERE delivery_id = ?',
                  [receipt['id']])
 
     with pytest.raises(ReceiptError) as exc:

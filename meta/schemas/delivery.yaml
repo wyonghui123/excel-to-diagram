@@ -1,0 +1,452 @@
+# 统一交付头（Delivery）— 阶段二 M1
+# 依据: docs/specs/spec-unified-delivery-2026-11-18.md §4.2
+#       docs/specs/spec-unified-delivery-phase2-2026-11-19/spec.md §3.4
+#
+# 定位: 出站 / 入站 / 内部调拨三种方向的唯一交付头物理表。
+#       direction 由 from/to 派生后冗余存储；状态为里程碑单值。
+#       本对象只作为表声明源与写锚字段基底，不挂菜单（skip_auto_menu）。
+#
+# 口径:
+#   · doc_type 取小写语义值（sales_delivery / purchase_delivery /
+#     internal_transfer / sales_return / purchase_return），与
+#     type_definitions(scope_bo='delivery') 的 code 一致。
+#   · 行见 delivery_line，父字段 delivery_id。
+
+id: delivery
+name: 交付单
+table_name: deliveries
+description: 统一交付头（出站 / 入站 / 内部调拨）
+display_name_field: delivery_no
+aspects: [audit_aspect]
+
+import_export:
+  auto_crud: false
+
+semantics:
+  meaning: 统一交付单
+  category: business_document
+  business_key: [delivery_no]
+  display_name_field: delivery_no
+  aliases:
+    - 交付单
+    - 送货单
+    - Delivery
+
+deletion_policy:
+  # 物理删除一律受主键外键 ON DELETE CASCADE 保护（行随头删除）
+  mode: restrict
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: delivery_no
+    name: 交付单号
+    type: string
+    db_column: delivery_no
+    required: true
+    unique: true
+    max_length: 40
+    semantics:
+      meaning: 交付单业务编号
+      business_key: true
+      immutable: true
+      data_category: code
+
+  - id: doc_type
+    name: 交付类型
+    type: string
+    db_column: doc_type
+    required: true
+    max_length: 32
+    semantics:
+      meaning: 交付类型（对应 type_definitions code）
+      data_category: code
+
+  - id: direction
+    name: 方向
+    type: string
+    db_column: direction
+    required: true
+    max_length: 10
+    semantics:
+      meaning: 交付方向 outbound / inbound / internal
+
+  # [阶段二 M2/M3 2026-11-19] 收货 / 发货对象扩展列（v297 / v298 迁移追加）
+  - id: document_type_id
+    name: 单据类型
+    type: integer
+    db_column: document_type_id
+    nullable: true
+    semantics:
+      meaning: 单据类型引用（收货单 / 发货单各自类型）
+
+  - id: document_category
+    name: 单据类别
+    type: string
+    db_column: document_category
+    nullable: true
+    default: standard
+    max_length: 20
+    semantics:
+      meaning: 单据类别（standard / return）
+
+  - id: source
+    name: 来源
+    type: string
+    db_column: source
+    nullable: true
+    default: order
+    max_length: 20
+    semantics:
+      meaning: 单据来源（order / manual 等）
+
+  - id: staged_at
+    name: 备货时间
+    type: datetime
+    db_column: staged_at
+    nullable: true
+    semantics:
+      meaning: 备货完成时间（交货单视图 staged 里程碑）
+
+  - id: inventory_org_id
+    name: 库存组织
+    type: integer
+    db_column: inventory_org_id
+    nullable: true
+    semantics:
+      meaning: 收货库存组织（入库过账归属）
+
+  - id: return_to
+    name: 退货去向
+    type: string
+    db_column: return_to
+    nullable: true
+    max_length: 20
+    semantics:
+      meaning: 退货去向（supplier / customer / scrap）
+
+  - id: order_id
+    name: 来源订单
+    type: integer
+    db_column: order_id
+    nullable: true
+    semantics:
+      meaning: 统一订单引用
+
+  - id: order_no
+    name: 来源订单号
+    type: string
+    db_column: order_no
+    nullable: true
+    max_length: 40
+    semantics:
+      meaning: 冗余订单号
+
+  - id: from_party_id
+    name: 发出方
+    type: integer
+    db_column: from_party_id
+    nullable: true
+    semantics:
+      meaning: 发出方（客户 / 供应商 / 内部组织）
+
+  - id: from_location_id
+    name: 发出库位
+    type: integer
+    db_column: from_location_id
+    nullable: true
+    semantics:
+      meaning: 发出库位 / 地点
+
+  - id: to_party_id
+    name: 接收方
+    type: integer
+    db_column: to_party_id
+    nullable: true
+    semantics:
+      meaning: 接收方
+
+  - id: to_location_id
+    name: 接收库位
+    type: integer
+    db_column: to_location_id
+    nullable: true
+    semantics:
+      meaning: 接收库位 / 地点
+
+  - id: to_address_text
+    name: 收货地址
+    type: string
+    db_column: to_address_text
+    nullable: true
+    max_length: 200
+    semantics:
+      meaning: 收货地址快照
+
+  - id: carrier_name
+    name: 承运商
+    type: string
+    db_column: carrier_name
+    nullable: true
+    max_length: 80
+    semantics:
+      meaning: 承运商名称
+
+  - id: tracking_no
+    name: 追踪号
+    type: string
+    db_column: tracking_no
+    nullable: true
+    max_length: 80
+    semantics:
+      meaning: 承运追踪号
+
+  - id: waybill_no
+    name: 运单号
+    type: string
+    db_column: waybill_no
+    nullable: true
+    max_length: 40
+    semantics:
+      meaning: 运单号
+
+  - id: asn_no
+    name: ASN 号
+    type: string
+    db_column: asn_no
+    nullable: true
+    max_length: 40
+    semantics:
+      meaning: 供应商 ASN / 送货单号
+
+  - id: title_transfer_point
+    name: 货权转移点
+    type: string
+    db_column: title_transfer_point
+    required: true
+    default: departure
+    max_length: 16
+    semantics:
+      meaning: pickup / departure / arrival / acceptance
+
+  - id: planned_date
+    name: 计划日期
+    type: date
+    db_column: planned_date
+    nullable: true
+    semantics:
+      meaning: 计划交付日
+
+  - id: shipped_at
+    name: 发货时刻
+    type: datetime
+    db_column: shipped_at
+    nullable: true
+    semantics:
+      meaning: 发货时刻
+
+  - id: arrived_at
+    name: 到达时刻
+    type: datetime
+    db_column: arrived_at
+    nullable: true
+    semantics:
+      meaning: 到达 / 签收时刻
+
+  - id: posted_at
+    name: 过账时刻
+    type: datetime
+    db_column: posted_at
+    nullable: true
+    semantics:
+      meaning: 单侧过账时刻
+
+  - id: posted_out_at
+    name: 发出过账时刻
+    type: datetime
+    db_column: posted_out_at
+    nullable: true
+    semantics:
+      meaning: 调拨发出过账时刻
+
+  - id: posted_in_at
+    name: 接收过账时刻
+    type: datetime
+    db_column: posted_in_at
+    nullable: true
+    semantics:
+      meaning: 调拨接收过账时刻
+
+  - id: pod_ref
+    name: 签收凭据
+    type: string
+    db_column: pod_ref
+    nullable: true
+    max_length: 200
+    semantics:
+      meaning: 签收凭据（图片 / 签名 / 回单号）
+
+  - id: pod_received_at
+    name: 签收回传时刻
+    type: datetime
+    db_column: pod_received_at
+    nullable: true
+    semantics:
+      meaning: 签收回传时刻
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    default: draft
+    max_length: 20
+    semantics:
+      meaning: 已达成的最远里程碑
+
+  - id: org_id
+    name: 库存组织
+    type: integer
+    db_column: org_id
+    nullable: true
+    semantics:
+      meaning: 库存组织
+
+  - id: purchase_org_id
+    name: 采购组织
+    type: integer
+    db_column: purchase_org_id
+    nullable: true
+    semantics:
+      meaning: 采购组织
+
+  - id: project_id
+    name: 项目
+    type: integer
+    db_column: project_id
+    nullable: true
+    semantics:
+      meaning: 项目
+
+  - id: source_doc_type
+    name: 来源单据类型
+    type: string
+    db_column: source_doc_type
+    nullable: true
+    max_length: 32
+    semantics:
+      meaning: 来源单据类型
+
+  - id: source_doc_id
+    name: 来源单据
+    type: integer
+    db_column: source_doc_id
+    nullable: true
+    semantics:
+      meaning: 来源单据 ID
+
+  - id: source_doc_no
+    name: 来源单据号
+    type: string
+    db_column: source_doc_no
+    nullable: true
+    max_length: 40
+    semantics:
+      meaning: 来源单据号
+
+  - id: reversal_of_id
+    name: 红字原单
+    type: integer
+    db_column: reversal_of_id
+    nullable: true
+    semantics:
+      meaning: 冲销原单
+
+  - id: reversed_at
+    name: 冲销时刻
+    type: datetime
+    db_column: reversed_at
+    nullable: true
+    semantics:
+      meaning: 冲销时刻
+
+  - id: reversal_reason
+    name: 冲销原因
+    type: string
+    db_column: reversal_reason
+    nullable: true
+    max_length: 200
+    semantics:
+      meaning: 冲销原因
+
+  - id: reason_code
+    name: 原因码
+    type: string
+    db_column: reason_code
+    nullable: true
+    max_length: 32
+    semantics:
+      meaning: 业务原因码
+
+  - id: received_by
+    name: 收货人
+    type: string
+    db_column: received_by
+    nullable: true
+    max_length: 40
+    semantics:
+      meaning: 收货 / 签收人
+
+  - id: linked_delivery_id
+    name: 配对交付单
+    type: integer
+    db_column: linked_delivery_id
+    nullable: true
+    semantics:
+      meaning: 跨组织拆单时的配对单据
+
+  - id: remark
+    name: 备注
+    type: text
+    db_column: remark
+    nullable: true
+    semantics:
+      meaning: 备注
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [delivery_no]
+    unique: true
+    name: uq_delivery_no
+  - fields: [doc_type, status]
+    name: idx_delivery_type_status
+  - fields: [order_id]
+    name: idx_delivery_order
+  - fields: [planned_date]
+    name: idx_delivery_planned_date
+
+ui_view_config:
+  skip_auto_menu: true

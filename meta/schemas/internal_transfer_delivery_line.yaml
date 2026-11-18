@@ -1,0 +1,83 @@
+# 调拨交付行写锚（Internal Transfer Delivery Line Anchor）
+# 依据: docs/specs/spec-unified-delivery-phase2-2026-11-19/spec.md §3.5
+#
+# 定位: transfer_shipment_line 视图面的 write_anchor 执行体。
+#       is_view: true ⇒ 不生成 DDL；旧字段名映射到 delivery_lines 列。
+
+id: internal_transfer_delivery_line
+name: 调拨交付行写锚
+table_name: delivery_lines
+description: transfer_shipment_line 视图面的写转发锚（内部使用）
+display_name_field: line_no
+parent_object: internal_transfer_delivery
+is_view: true
+skip_schema_ddl: true
+
+import_export:
+  auto_crud: false
+
+hierarchy:
+  enabled: true
+  parent_field: transfer_shipment_id
+
+semantics:
+  category: internal_anchor
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+
+  - id: transfer_shipment_id
+    name: 发货单
+    type: integer
+    db_column: delivery_id
+    required: true
+
+  - id: line_no
+    name: 行号
+    type: integer
+    db_column: line_no
+    required: true
+
+  - id: transfer_order_line_id
+    name: 调拨行
+    type: integer
+    db_column: order_line_id
+
+  - id: qty
+    name: 发货数量
+    type: number
+    db_column: planned_qty
+    required: true
+    default: 0
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    default: draft
+    max_length: 20
+
+  - id: remark
+    name: 备注
+    type: text
+    db_column: remark
+    nullable: true
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+
+ui_view_config:
+  skip_auto_menu: true

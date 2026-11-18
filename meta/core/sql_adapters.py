@@ -153,6 +153,13 @@ class SQLDataSource(DataSource):
             self.execute(sql)
             if not self.in_transaction:
                 self.commit()
+            # [租户模型 P2] 运行期建表可能带 tenant_id 列，失效列探针缓存
+            try:
+                from meta.core.tenant_sql_guard import reset_tenant_column_cache
+
+                reset_tenant_column_cache(table_name)
+            except Exception:  # noqa: BLE001 - 缓存清理失败不影响建表结果
+                pass
             return True
         except Exception as e:
             logger.error("Create table failed: %s", str(e))
@@ -172,6 +179,13 @@ class SQLDataSource(DataSource):
         try:
             self.execute(sql)
             self.commit()
+            # [租户模型 P2] 新增列可能就是 tenant_id，失效列探针缓存
+            try:
+                from meta.core.tenant_sql_guard import reset_tenant_column_cache
+
+                reset_tenant_column_cache(table_name)
+            except Exception:  # noqa: BLE001 - 缓存清理失败不影响加列结果
+                pass
             return True
         except Exception as e:
             logger.error("Add column failed: %s", str(e))
@@ -561,7 +575,28 @@ class SQLDataSource(DataSource):
         table_name = validate_table_name(table_name)
         if not data_list:
             return 0
-        
+
+        # [租户模型 P2] 批量写路径与 insert 同口径：
+        # 表有 tenant_id 列时统一落当前租户上下文，显式 tenant_id=None 交给列默认值；
+        # 否则批量导入/批处理会绕过租户归属，数据全部落到默认租户。
+        try:
+            from meta.core.tenant_context import current_tenant_id
+            from meta.core.tenant_sql_guard import has_tenant_column
+
+            if has_tenant_column(self, table_name):
+                tid = current_tenant_id()
+                normalized = []
+                for item in data_list:
+                    if item.get('tenant_id', 0) is None:
+                        normalized.append({k: v for k, v in item.items() if k != 'tenant_id'})
+                    elif 'tenant_id' in item:
+                        normalized.append(item)
+                    else:
+                        normalized.append(dict(item, tenant_id=tid))
+                data_list = normalized
+        except Exception:  # noqa: BLE001 - 探针失败不阻断写入
+            logger.debug('[SQLDataSource.batch_insert] tenant_id 自动落值跳过 table=%s', table_name)
+
         columns = list(data_list[0].keys())
         placeholders = self._placeholders(len(columns))
         

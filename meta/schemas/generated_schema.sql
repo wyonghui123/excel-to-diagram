@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-11-18 17:11:04.793715
+-- 生成时间: 2026-11-19 06:37:28.906907
 
 -- 地址: 结构化地址库（支持对象）：国家 / 省 / 市 / 区 / 街道 / 门牌 / 邮编分列 + 格式化全文；只被引用，不承载用途 / 角色
 CREATE TABLE IF NOT EXISTS addresses (
@@ -930,6 +930,207 @@ CREATE TABLE IF NOT EXISTS data_permissions (
     tenant_id INTEGER NOT NULL DEFAULT 1
 )
 
+-- 交付单: 统一交付头（出站 / 入站 / 内部调拨）
+CREATE TABLE IF NOT EXISTS deliveries (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    delivery_no VARCHAR(40) UNIQUE NOT NULL,
+    doc_type VARCHAR(32) NOT NULL,
+    direction VARCHAR(10) NOT NULL,
+    document_type_id INTEGER,
+    document_category VARCHAR(20) DEFAULT 'standard',
+    source VARCHAR(20) DEFAULT 'order',
+    staged_at DATETIME,
+    inventory_org_id INTEGER,
+    return_to VARCHAR(20),
+    order_id INTEGER,
+    order_no VARCHAR(40),
+    from_party_id INTEGER,
+    from_location_id INTEGER,
+    to_party_id INTEGER,
+    to_location_id INTEGER,
+    to_address_text VARCHAR(200),
+    carrier_name VARCHAR(80),
+    tracking_no VARCHAR(80),
+    waybill_no VARCHAR(40),
+    asn_no VARCHAR(40),
+    title_transfer_point VARCHAR(16) NOT NULL DEFAULT 'departure',
+    planned_date DATETIME,
+    shipped_at DATETIME,
+    arrived_at DATETIME,
+    posted_at DATETIME,
+    posted_out_at DATETIME,
+    posted_in_at DATETIME,
+    pod_ref VARCHAR(200),
+    pod_received_at DATETIME,
+    status VARCHAR(20) NOT NULL DEFAULT 'draft',
+    org_id INTEGER,
+    purchase_org_id INTEGER,
+    project_id INTEGER,
+    source_doc_type VARCHAR(32),
+    source_doc_id INTEGER,
+    source_doc_no VARCHAR(40),
+    reversal_of_id INTEGER,
+    reversed_at DATETIME,
+    reversal_reason VARCHAR(200),
+    reason_code VARCHAR(32),
+    received_by VARCHAR(40),
+    linked_delivery_id INTEGER,
+    remark TEXT,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1
+)
+
+-- 交付台账: 只读统一交付台账：出站交货 / 入站收货 / 内部调拨三方向行级投影
+CREATE VIEW IF NOT EXISTS v_delivery_line_unified AS SELECT
+  'shipment' || ':' || CAST(l.id AS TEXT)         AS id,
+  'shipment'                                      AS source_object,
+  l.id                                            AS source_line_id,
+  l.delivery_id                                   AS source_doc_id,
+  h.delivery_no                                   AS delivery_no,
+  CASE WHEN COALESCE(h.document_category, 'standard') = 'return'
+       THEN 'sales_return' ELSE 'sales_delivery' END AS doc_type,
+  'outbound'                                      AS direction,
+  CASE h.status WHEN 'staged' THEN 'released'
+                WHEN 'delivered' THEN 'arrived'
+                ELSE h.status END                 AS header_status,
+  NULL                                            AS line_no,
+  l.schedule_id                                   AS schedule_id,
+  l.order_line_id                                 AS order_line_id,
+  l.item_id                                       AS item_id,
+  l.uom_id                                        AS uom_id,
+  l.qty                                           AS planned_qty,
+  CASE WHEN h.status IN ('shipped', 'delivered', 'closed')
+       THEN l.qty END                             AS shipped_qty,
+  CASE WHEN h.status IN ('delivered', 'closed')
+       THEN l.qty END                             AS arrived_qty,
+  CASE WHEN h.status IN ('shipped', 'delivered', 'closed')
+       THEN l.qty END                             AS posted_qty,
+  NULL                                            AS rejected_qty,
+  NULL                                            AS rejection_reason_code,
+  NULL                                            AS rejection_disposition,
+  l.lot_no                                        AS lot_no,
+  l.serial_no                                     AS serial_no,
+  l.hu_no                                         AS hu_no,
+  l.hu_type                                       AS hu_type,
+  NULL                                            AS putaway_location_id,
+  NULL                                            AS reversal_of_line_id,
+  l.status                                        AS status,
+  l.created_at                                    AS created_at,
+  l.updated_at                                    AS updated_at
+FROM shipment_lines l
+JOIN shipments h ON h.id = l.delivery_id
+UNION ALL
+SELECT
+  'receipt' || ':' || CAST(l.id AS TEXT)          AS id,
+  'receipt'                                       AS source_object,
+  l.id                                            AS source_line_id,
+  l.receipt_id                                    AS source_doc_id,
+  h.receipt_no                                    AS delivery_no,
+  CASE WHEN h.source_doc_type = 'sales_return' THEN 'sales_return'
+       WHEN h.source_doc_type = 'transfer_order' THEN 'internal_transfer'
+       ELSE 'purchase_delivery' END               AS doc_type,
+  CASE WHEN h.source_doc_type IN ('transfer_order', 'work_order', 'intercompany')
+       THEN 'internal' ELSE 'inbound' END         AS direction,
+  h.status                                        AS header_status,
+  l.line_no                                       AS line_no,
+  l.schedule_id                                   AS schedule_id,
+  l.order_line_id                                 AS order_line_id,
+  l.item_id                                       AS item_id,
+  l.uom_id                                        AS uom_id,
+  l.qty_received                                  AS planned_qty,
+  NULL                                            AS shipped_qty,
+  l.qty_received                                  AS arrived_qty,
+  CASE WHEN h.status = 'posted'
+       THEN l.qty_received - COALESCE(l.qty_rejected, 0) END AS posted_qty,
+  COALESCE(l.qty_rejected, 0)                     AS rejected_qty,
+  l.rejection_reason_code                         AS rejection_reason_code,
+  l.rejection_disposition                         AS rejection_disposition,
+  l.lot_no                                        AS lot_no,
+  l.serial_no                                     AS serial_no,
+  l.hu_no                                         AS hu_no,
+  l.hu_type                                       AS hu_type,
+  l.putaway_location_id                           AS putaway_location_id,
+  l.reversal_of_line_id                           AS reversal_of_line_id,
+  l.status                                        AS status,
+  l.created_at                                    AS created_at,
+  l.updated_at                                    AS updated_at
+FROM receipt_lines l
+JOIN receipts h ON h.id = l.receipt_id
+UNION ALL
+SELECT
+  'transfer_shipment' || ':' || CAST(l.id AS TEXT) AS id,
+  'transfer_shipment'                             AS source_object,
+  l.id                                            AS source_line_id,
+  l.transfer_shipment_id                          AS source_doc_id,
+  h.shipment_no                                   AS delivery_no,
+  'internal_transfer'                             AS doc_type,
+  'internal'                                      AS direction,
+  h.status                                        AS header_status,
+  l.line_no                                       AS line_no,
+  NULL                                            AS schedule_id,
+  l.transfer_order_line_id                        AS order_line_id,
+  ol.item_id                                      AS item_id,
+  ol.uom_id                                       AS uom_id,
+  l.qty                                           AS planned_qty,
+  CASE WHEN h.status = 'posted' THEN l.qty END    AS shipped_qty,
+  NULL                                            AS arrived_qty,
+  CASE WHEN h.status = 'posted' THEN l.qty END    AS posted_qty,
+  NULL                                            AS rejected_qty,
+  NULL                                            AS rejection_reason_code,
+  NULL                                            AS rejection_disposition,
+  NULL                                            AS lot_no,
+  NULL                                            AS serial_no,
+  NULL                                            AS hu_no,
+  NULL                                            AS hu_type,
+  NULL                                            AS putaway_location_id,
+  NULL                                            AS reversal_of_line_id,
+  h.status                                        AS status,
+  l.created_at                                    AS created_at,
+  l.updated_at                                    AS updated_at
+FROM transfer_shipment_lines l
+JOIN transfer_shipments h ON h.id = l.transfer_shipment_id
+LEFT JOIN transfer_order_lines ol ON ol.id = l.transfer_order_line_id
+
+
+-- 交付行: 统一交付行（挂载到 delivery）
+CREATE TABLE IF NOT EXISTS delivery_lines (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    delivery_id INTEGER NOT NULL,
+    line_no INTEGER NOT NULL,
+    schedule_id INTEGER,
+    order_line_id INTEGER,
+    order_id INTEGER,
+    project_task_id INTEGER,
+    source_line_id INTEGER,
+    billed_qty REAL,
+    item_id INTEGER,
+    uom_id INTEGER,
+    planned_qty REAL NOT NULL DEFAULT 0,
+    shipped_qty REAL,
+    arrived_qty REAL,
+    posted_qty REAL,
+    rejected_qty REAL,
+    rejection_reason_code VARCHAR(32),
+    rejection_disposition VARCHAR(32),
+    lot_no VARCHAR(60),
+    serial_no VARCHAR(60),
+    hu_no VARCHAR(60),
+    hu_type VARCHAR(32),
+    putaway_location_id INTEGER,
+    reversal_of_line_id INTEGER,
+    status VARCHAR(20) NOT NULL DEFAULT 'draft',
+    remark TEXT,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    FOREIGN KEY (delivery_id) REFERENCES deliveries(id)
+)
+
 -- 需求分配: 需求分配行（需求行与执行行之间的数量分配与成本归属）
 CREATE TABLE IF NOT EXISTS demand_allocations (
     created_by VARCHAR(200),
@@ -1115,7 +1316,9 @@ CREATE VIEW IF NOT EXISTS document_types AS SELECT id, code, name,
        document_category AS category,
        default_type_id AS default_line_type_id,
        number_sequence_id,
-       status, description, created_at, scope_bo
+       status, description, created_at, scope_bo,
+       milestone_flow, asn_required, pod_required, rejection_enabled,
+       carrier_required, putaway_required
 FROM type_definitions
 WHERE level = 'header'
 
@@ -1494,8 +1697,7 @@ CREATE TABLE IF NOT EXISTS incoterms (
     insurance_cover VARCHAR(20) NOT NULL CHECK (insurance_cover IN ('none', 'icc_c', 'icc_a')),
     status VARCHAR(200) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive')),
     description TEXT,
-    created_at DATETIME,
-    tenant_id INTEGER NOT NULL DEFAULT 1
+    created_at DATETIME
 )
 
 -- 集成连接: 外部系统连接配置（渠道 / 方向 / 端点 / 认证引用；密钥只存引用不存明文）
@@ -2949,78 +3151,70 @@ CREATE TABLE IF NOT EXISTS rate_types (
 )
 
 -- 收货单: 收货单头（收货行见 receipt_line）
-CREATE TABLE IF NOT EXISTS receipts (
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    document_type_id INTEGER,
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    receipt_no VARCHAR(30) UNIQUE NOT NULL,
-    receipt_date DATETIME NOT NULL,
-    actual_arrival_date DATETIME,
-    source_doc_type VARCHAR(30) NOT NULL CHECK (source_doc_type IN ('purchase_order', 'transfer_order', 'work_order', 'sales_return', 'intercompany', 'unordered')),
-    source_doc_id INTEGER NOT NULL,
-    source_doc_no VARCHAR(40),
-    received_from_party_id INTEGER,
-    reason_code VARCHAR(30) CHECK (reason_code IN ('found_stock', 'supplier_gift', 'sample', 'consignment_return', 'repair_return', 'correction', 'other')),
-    supplier_party_id INTEGER,
-    supplier_delivery_no VARCHAR(40),
-    org_id INTEGER NOT NULL,
-    purchase_org_id INTEGER,
-    inventory_org_id INTEGER,
-    deliver_to_location_id INTEGER,
-    project_id INTEGER,
-    received_by VARCHAR(80),
-    status VARCHAR(20) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'posted', 'reversed', 'cancelled')),
-    reversal_of_receipt_id INTEGER,
-    return_to VARCHAR(20) DEFAULT 'supplier' CHECK (return_to IN ('supplier', 'receiving')),
-    reversed_at DATETIME,
-    remark VARCHAR(500),
-    created_at DATETIME,
-    updated_at DATETIME,
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    FOREIGN KEY (document_type_id) REFERENCES type_definitions(id),
-    FOREIGN KEY (supplier_party_id) REFERENCES parties(id),
-    FOREIGN KEY (org_id) REFERENCES orgs(id),
-    FOREIGN KEY (deliver_to_location_id) REFERENCES locations(id),
-    FOREIGN KEY (project_id) REFERENCES projects(id),
-    FOREIGN KEY (reversal_of_receipt_id) REFERENCES receipts(id)
-)
+CREATE VIEW IF NOT EXISTS receipts AS SELECT d.id,
+       d.delivery_no AS receipt_no,
+       d.document_type_id,
+       d.planned_date AS receipt_date,
+       d.arrived_at AS actual_arrival_date,
+       d.source_doc_type,
+       d.source_doc_id,
+       d.source_doc_no,
+       CASE WHEN d.source_doc_type = 'unordered'
+            THEN d.from_party_id END AS received_from_party_id,
+       d.reason_code,
+       CASE WHEN COALESCE(d.source_doc_type, '') <> 'unordered'
+            THEN d.from_party_id END AS supplier_party_id,
+       d.asn_no AS supplier_delivery_no,
+       d.org_id,
+       d.purchase_org_id,
+       d.inventory_org_id,
+       d.to_location_id AS deliver_to_location_id,
+       d.project_id,
+       d.received_by,
+       d.status,
+       d.reversal_of_id AS reversal_of_receipt_id,
+       COALESCE(d.return_to, 'supplier') AS return_to,
+       d.reversed_at,
+       d.remark,
+       d.created_at,
+       d.updated_at
+FROM deliveries d
+WHERE (d.doc_type IN ('purchase_delivery', 'sales_return', 'purchase_return')
+       OR (d.doc_type = 'internal_transfer'
+           AND d.title_transfer_point = 'arrival'))
+
 
 -- 收货行: 收货单行（挂载到货计划行）
-CREATE TABLE IF NOT EXISTS receipt_lines (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    receipt_id INTEGER NOT NULL,
-    line_no VARCHAR(6) NOT NULL,
-    schedule_id INTEGER,
-    source_line_id INTEGER,
-    order_id INTEGER,
-    order_line_id INTEGER,
-    item_id INTEGER NOT NULL,
-    project_task_id INTEGER,
-    uom_id INTEGER NOT NULL,
-    qty_received REAL NOT NULL,
-    qty_rejected REAL DEFAULT 0,
-    rejection_reason_code VARCHAR(30),
-    rejection_disposition VARCHAR(20) CHECK (rejection_disposition IN ('return_to_supplier', 'concession', 'scrap', 'rework')),
-    lot_no VARCHAR(64),
-    serial_no VARCHAR(200),
-    hu_no VARCHAR(40),
-    hu_type VARCHAR(20) CHECK (hu_type IN ('pallet', 'carton', 'bin', 'container', 'other')),
-    putaway_location_id INTEGER,
-    status VARCHAR(20) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'posted', 'reversed', 'cancelled')),
-    reversal_of_line_id INTEGER,
-    created_at DATETIME,
-    updated_at DATETIME,
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    FOREIGN KEY (receipt_id) REFERENCES receipts(id),
-    FOREIGN KEY (schedule_id) REFERENCES purchase_order_schedules(id),
-    FOREIGN KEY (order_id) REFERENCES purchase_orders(id),
-    FOREIGN KEY (order_line_id) REFERENCES purchase_order_lines(id),
-    FOREIGN KEY (item_id) REFERENCES items(id),
-    FOREIGN KEY (uom_id) REFERENCES uoms(id),
-    FOREIGN KEY (putaway_location_id) REFERENCES locations(id),
-    FOREIGN KEY (reversal_of_line_id) REFERENCES receipt_lines(id)
-)
+CREATE VIEW IF NOT EXISTS receipt_lines AS SELECT l.id,
+       l.delivery_id AS receipt_id,
+       CAST(l.line_no AS TEXT) AS line_no,
+       l.schedule_id,
+       l.source_line_id,
+       l.order_id,
+       l.order_line_id,
+       l.item_id,
+       l.project_task_id,
+       l.uom_id,
+       COALESCE(l.arrived_qty, 0) AS qty_received,
+       COALESCE(l.rejected_qty, 0) AS qty_rejected,
+       l.rejection_reason_code,
+       l.rejection_disposition,
+       l.lot_no,
+       l.serial_no,
+       l.hu_no,
+       l.hu_type,
+       l.putaway_location_id,
+       l.status,
+       l.reversal_of_line_id,
+       l.created_at,
+       l.updated_at
+FROM delivery_lines l
+WHERE l.delivery_id IN (
+    SELECT d.id FROM deliveries d
+    WHERE (d.doc_type IN ('purchase_delivery', 'sales_return', 'purchase_return')
+           OR (d.doc_type = 'internal_transfer'
+               AND d.title_transfer_point = 'arrival')))
+
 
 -- 行政区划: 行政区划字典（国/省/市/区四级，单表自引用树；address 四 FK 的引用目标）
 CREATE TABLE IF NOT EXISTS regions (
@@ -3033,7 +3227,6 @@ CREATE TABLE IF NOT EXISTS regions (
     level VARCHAR(200) NOT NULL CHECK (level IN ('country', 'province', 'city', 'district')),
     status VARCHAR(200) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive')),
     created_at DATETIME,
-    tenant_id INTEGER NOT NULL DEFAULT 1,
     FOREIGN KEY (parent_id) REFERENCES regions(id)
 )
 
@@ -3699,59 +3892,60 @@ CREATE TABLE IF NOT EXISTS shifts (
 )
 
 -- 交货单: 交货单头（交货行见 shipment_line）
-CREATE TABLE IF NOT EXISTS shipments (
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    document_type_id INTEGER,
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    delivery_no VARCHAR(32) NOT NULL,
-    order_id INTEGER NOT NULL,
-    project_id INTEGER,
-    ship_from_location_id INTEGER NOT NULL,
-    ship_to_party_id INTEGER,
-    ship_to_address_text VARCHAR(500) NOT NULL,
-    carrier_name VARCHAR(100),
-    tracking_no VARCHAR(64),
-    waybill_no VARCHAR(64),
-    planned_ship_date DATETIME,
-    actual_ship_date DATETIME,
-    actual_arrival_date DATETIME,
-    signature_ref VARCHAR(200),
-    reversed_at DATETIME,
-    reversal_reason VARCHAR(200),
-    status VARCHAR(200) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'released', 'staged', 'shipped', 'delivered', 'reversed', 'closed', 'cancelled')),
-    source VARCHAR(200) NOT NULL DEFAULT 'manual' CHECK (source IN ('manual', 'auto')),
-    remark VARCHAR(500),
-    created_at DATETIME,
-    updated_at DATETIME,
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    FOREIGN KEY (document_type_id) REFERENCES type_definitions(id),
-    FOREIGN KEY (order_id) REFERENCES sales_orders(id),
-    FOREIGN KEY (ship_from_location_id) REFERENCES locations(id),
-    FOREIGN KEY (ship_to_party_id) REFERENCES parties(id)
-)
+CREATE VIEW IF NOT EXISTS shipments AS SELECT d.id,
+       d.delivery_no,
+       d.document_type_id,
+       d.order_id,
+       d.project_id,
+       d.from_location_id AS ship_from_location_id,
+       d.to_party_id AS ship_to_party_id,
+       d.to_address_text AS ship_to_address_text,
+       d.carrier_name,
+       d.tracking_no,
+       d.waybill_no,
+       d.planned_date AS planned_ship_date,
+       d.shipped_at AS actual_ship_date,
+       d.arrived_at AS actual_arrival_date,
+       d.pod_ref AS signature_ref,
+       CASE d.status
+            WHEN 'released' THEN
+                 CASE WHEN d.staged_at IS NOT NULL THEN 'staged' ELSE 'released' END
+            WHEN 'arrived' THEN 'delivered'
+            ELSE d.status END AS status,
+       d.source,
+       d.document_category,
+       d.reversed_at,
+       d.reversal_reason,
+       d.remark,
+       d.created_at,
+       d.updated_at,
+       d.tenant_id
+FROM deliveries d
+WHERE d.doc_type = 'sales_delivery'
+
 
 -- 交货行: 交货单行（挂载计划行）
-CREATE TABLE IF NOT EXISTS shipment_lines (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    delivery_id INTEGER NOT NULL,
-    schedule_id INTEGER NOT NULL,
-    order_line_id INTEGER NOT NULL,
-    item_id INTEGER NOT NULL,
-    project_task_id INTEGER,
-    uom_id INTEGER NOT NULL,
-    qty REAL NOT NULL,
-    lot_no VARCHAR(64),
-    serial_no VARCHAR(200),
-    hu_no VARCHAR(40),
-    status VARCHAR(200) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'staged', 'shipped', 'delivered', 'reversed', 'cancelled')),
-    created_at DATETIME,
-    updated_at DATETIME,
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    FOREIGN KEY (delivery_id) REFERENCES shipments(id),
-    FOREIGN KEY (schedule_id) REFERENCES sales_order_schedules(id),
-    FOREIGN KEY (order_line_id) REFERENCES sales_order_lines(id)
-)
+CREATE VIEW IF NOT EXISTS shipment_lines AS SELECT l.id,
+       l.delivery_id,
+       l.schedule_id,
+       l.order_line_id,
+       l.item_id,
+       l.uom_id,
+       l.planned_qty AS qty,
+       l.lot_no,
+       l.serial_no,
+       l.status,
+       l.created_at,
+       l.updated_at,
+       l.project_task_id,
+       l.hu_no,
+       l.hu_type,
+       l.billed_qty,
+       l.tenant_id
+FROM delivery_lines l
+WHERE l.delivery_id IN (
+    SELECT id FROM deliveries WHERE doc_type = 'sales_delivery')
+
 
 -- 技能: 技能主数据——能力持有（resource_capability）与工序要求（required_skill_id）的共同字典
 CREATE TABLE IF NOT EXISTS skills (
@@ -4276,37 +4470,33 @@ CREATE TABLE IF NOT EXISTS transfer_order_lines (
 )
 
 -- 调拨发货单: 调拨发货单头（行见 transfer_shipment_line）
-CREATE TABLE IF NOT EXISTS transfer_shipments (
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    shipment_no VARCHAR(30) UNIQUE NOT NULL,
-    transfer_order_id INTEGER NOT NULL,
-    ship_date DATETIME NOT NULL,
-    carrier_name VARCHAR(100),
-    waybill_no VARCHAR(50),
-    status VARCHAR(20) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'posted', 'cancelled')),
-    remark TEXT,
-    created_at DATETIME,
-    updated_at DATETIME,
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    FOREIGN KEY (transfer_order_id) REFERENCES transfer_orders(id)
-)
+CREATE VIEW IF NOT EXISTS transfer_shipments AS SELECT id,
+       delivery_no AS shipment_no,
+       order_id AS transfer_order_id,
+       COALESCE(shipped_at, planned_date) AS ship_date,
+       carrier_name,
+       waybill_no,
+       status,
+       remark,
+       created_at,
+       updated_at
+FROM deliveries
+WHERE doc_type = 'internal_transfer'
+
 
 -- 调拨发货行: 调拨发货单行（挂载到调拨行）
-CREATE TABLE IF NOT EXISTS transfer_shipment_lines (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    transfer_shipment_id INTEGER NOT NULL,
-    line_no INTEGER NOT NULL,
-    transfer_order_line_id INTEGER NOT NULL,
-    qty REAL NOT NULL,
-    remark TEXT,
-    created_at DATETIME,
-    updated_at DATETIME,
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    FOREIGN KEY (transfer_shipment_id) REFERENCES transfer_shipments(id),
-    FOREIGN KEY (transfer_order_line_id) REFERENCES transfer_order_lines(id)
-)
+CREATE VIEW IF NOT EXISTS transfer_shipment_lines AS SELECT l.id,
+       l.delivery_id AS transfer_shipment_id,
+       l.line_no,
+       l.order_line_id AS transfer_order_line_id,
+       l.planned_qty AS qty,
+       l.remark,
+       l.created_at,
+       l.updated_at
+FROM delivery_lines l
+WHERE l.delivery_id IN (
+    SELECT id FROM deliveries WHERE doc_type = 'internal_transfer')
+
 
 -- 类型字典: 类型字典（单据类型 / 行类型的统一载体，按 scope_bo + level 判别）
 CREATE TABLE IF NOT EXISTS type_definitions (
@@ -5166,6 +5356,18 @@ CREATE INDEX IF NOT EXISTS idx_customer_sales_orgs_tenant ON customer_sales_orgs
 -- Indexes for 数据权限
 CREATE INDEX IF NOT EXISTS idx_data_permissions_tenant ON data_permissions(tenant_id)
 
+-- Indexes for 交付单
+CREATE UNIQUE INDEX IF NOT EXISTS uq_delivery_no ON deliveries(delivery_no)
+CREATE INDEX IF NOT EXISTS idx_delivery_type_status ON deliveries(doc_type, status)
+CREATE INDEX IF NOT EXISTS idx_delivery_order ON deliveries(order_id)
+CREATE INDEX IF NOT EXISTS idx_delivery_planned_date ON deliveries(planned_date)
+CREATE INDEX IF NOT EXISTS idx_deliveries_tenant ON deliveries(tenant_id)
+
+-- Indexes for 交付行
+CREATE INDEX IF NOT EXISTS idx_delivery_line_delivery ON delivery_lines(delivery_id)
+CREATE INDEX IF NOT EXISTS idx_delivery_line_order_line ON delivery_lines(order_line_id)
+CREATE INDEX IF NOT EXISTS idx_delivery_lines_tenant ON delivery_lines(tenant_id)
+
 -- Indexes for 需求分配
 CREATE INDEX IF NOT EXISTS idx_demand_allocations_project_id ON demand_allocations(project_id)
 CREATE INDEX IF NOT EXISTS idx_demand_allocations_uom_id ON demand_allocations(uom_id)
@@ -5327,7 +5529,6 @@ CREATE INDEX IF NOT EXISTS idx_import_staging_rows_tenant ON import_staging_rows
 -- Indexes for 国际贸易术语
 CREATE UNIQUE INDEX IF NOT EXISTS idx_incoterm_code_edition ON incoterms(code, edition)
 CREATE INDEX IF NOT EXISTS idx_incoterms_name ON incoterms(name)
-CREATE INDEX IF NOT EXISTS idx_incoterms_tenant ON incoterms(tenant_id)
 
 -- Indexes for 集成连接
 CREATE UNIQUE INDEX IF NOT EXISTS uq_integration_connection_code ON integration_connection(code)
@@ -5730,33 +5931,12 @@ CREATE INDEX IF NOT EXISTS idx_rate_type_class ON rate_types(rate_class)
 CREATE INDEX IF NOT EXISTS idx_rate_types_name ON rate_types(name)
 CREATE INDEX IF NOT EXISTS idx_rate_types_tenant ON rate_types(tenant_id)
 
--- Indexes for 收货单
-CREATE INDEX IF NOT EXISTS idx_receipts_org_id ON receipts(org_id)
-CREATE UNIQUE INDEX IF NOT EXISTS uq_receipt_no ON receipts(receipt_no)
-CREATE INDEX IF NOT EXISTS idx_receipt_source ON receipts(source_doc_type, source_doc_id)
-CREATE INDEX IF NOT EXISTS idx_receipt_status_date ON receipts(status, receipt_date)
-CREATE INDEX IF NOT EXISTS idx_receipt_supplier ON receipts(supplier_party_id)
-CREATE INDEX IF NOT EXISTS idx_receipt_reversal ON receipts(reversal_of_receipt_id)
-CREATE INDEX IF NOT EXISTS idx_receipt_project ON receipts(project_id)
-CREATE INDEX IF NOT EXISTS idx_receipts_tenant ON receipts(tenant_id)
-
--- Indexes for 收货行
-CREATE INDEX IF NOT EXISTS idx_receipt_lines_receipt_id ON receipt_lines(receipt_id)
-CREATE INDEX IF NOT EXISTS idx_receipt_lines_uom_id ON receipt_lines(uom_id)
-CREATE UNIQUE INDEX IF NOT EXISTS uq_receipt_line_no ON receipt_lines(receipt_id, line_no)
-CREATE INDEX IF NOT EXISTS idx_receipt_line_schedule ON receipt_lines(schedule_id)
-CREATE INDEX IF NOT EXISTS idx_receipt_line_order_line ON receipt_lines(order_line_id)
-CREATE INDEX IF NOT EXISTS idx_receipt_line_item ON receipt_lines(item_id)
-CREATE INDEX IF NOT EXISTS idx_receipt_line_lot ON receipt_lines(lot_no)
-CREATE INDEX IF NOT EXISTS idx_receipt_lines_tenant ON receipt_lines(tenant_id)
-
 -- Indexes for 行政区划
 CREATE UNIQUE INDEX IF NOT EXISTS idx_region_code ON regions(code)
 CREATE INDEX IF NOT EXISTS idx_region_parent_id ON regions(parent_id)
 CREATE INDEX IF NOT EXISTS idx_region_level ON regions(level)
 CREATE INDEX IF NOT EXISTS idx_region_status ON regions(status)
 CREATE INDEX IF NOT EXISTS idx_regions_name ON regions(name)
-CREATE INDEX IF NOT EXISTS idx_regions_tenant ON regions(tenant_id)
 
 -- Indexes for 采购申请
 CREATE UNIQUE INDEX IF NOT EXISTS uidx_requisition_no ON requisitions(requisition_no)
@@ -5959,19 +6139,6 @@ CREATE INDEX IF NOT EXISTS idx_shift_validity ON shifts(valid_from)
 CREATE INDEX IF NOT EXISTS idx_shifts_name ON shifts(name)
 CREATE INDEX IF NOT EXISTS idx_shifts_tenant ON shifts(tenant_id)
 
--- Indexes for 交货单
-CREATE UNIQUE INDEX IF NOT EXISTS uq_shipment_delivery_no ON shipments(delivery_no)
-CREATE INDEX IF NOT EXISTS idx_shipment_order_status ON shipments(order_id, status)
-CREATE INDEX IF NOT EXISTS idx_shipment_document_type ON shipments(document_type_id)
-CREATE INDEX IF NOT EXISTS idx_shipment_project ON shipments(project_id)
-CREATE INDEX IF NOT EXISTS idx_shipments_tenant ON shipments(tenant_id)
-
--- Indexes for 交货行
-CREATE INDEX IF NOT EXISTS idx_shipment_line_delivery ON shipment_lines(delivery_id)
-CREATE INDEX IF NOT EXISTS idx_shipment_line_schedule ON shipment_lines(schedule_id)
-CREATE INDEX IF NOT EXISTS idx_shipment_lines_id ON shipment_lines(id)
-CREATE INDEX IF NOT EXISTS idx_shipment_lines_tenant ON shipment_lines(tenant_id)
-
 -- Indexes for 技能
 CREATE UNIQUE INDEX IF NOT EXISTS uq_skill_code ON skills(code)
 CREATE INDEX IF NOT EXISTS idx_skill_parent ON skills(parent_id)
@@ -6136,19 +6303,6 @@ CREATE INDEX IF NOT EXISTS idx_transfer_order_line_order ON transfer_order_lines
 CREATE INDEX IF NOT EXISTS idx_transfer_order_line_item ON transfer_order_lines(item_id)
 CREATE INDEX IF NOT EXISTS idx_transfer_order_line_type ON transfer_order_lines(line_type_id)
 CREATE INDEX IF NOT EXISTS idx_transfer_order_lines_tenant ON transfer_order_lines(tenant_id)
-
--- Indexes for 调拨发货单
-CREATE UNIQUE INDEX IF NOT EXISTS uq_transfer_shipment_no ON transfer_shipments(shipment_no)
-CREATE INDEX IF NOT EXISTS idx_transfer_shipment_order ON transfer_shipments(transfer_order_id)
-CREATE INDEX IF NOT EXISTS idx_transfer_shipment_status ON transfer_shipments(status)
-CREATE INDEX IF NOT EXISTS idx_transfer_shipment_date ON transfer_shipments(ship_date)
-CREATE INDEX IF NOT EXISTS idx_transfer_shipments_tenant ON transfer_shipments(tenant_id)
-
--- Indexes for 调拨发货行
-CREATE UNIQUE INDEX IF NOT EXISTS uq_transfer_shipment_line_no ON transfer_shipment_lines(transfer_shipment_id, line_no)
-CREATE INDEX IF NOT EXISTS idx_transfer_shipment_line_shipment ON transfer_shipment_lines(transfer_shipment_id)
-CREATE INDEX IF NOT EXISTS idx_transfer_shipment_line_order_line ON transfer_shipment_lines(transfer_order_line_id)
-CREATE INDEX IF NOT EXISTS idx_transfer_shipment_lines_tenant ON transfer_shipment_lines(tenant_id)
 
 -- Indexes for 类型字典
 CREATE INDEX IF NOT EXISTS idx_type_definitions_number_sequence_id ON type_definitions(number_sequence_id)

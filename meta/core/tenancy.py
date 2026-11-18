@@ -14,13 +14,16 @@ PLATFORM_TENANT_ID = 0
 DEFAULT_TENANT_ID = 1
 TENANT_TYPES = ("platform", "self", "customer")
 
-# 平台层：元数据定义、权限"定义"、菜单、枚举、测试残留表。不含业务数据。
+# 平台层：元数据定义、权限"定义"、菜单、枚举、全局标准字典、测试残留表。不含业务数据。
 PLATFORM_TABLES = frozenset({
     "business_objects",
     "data_permission_rules",
     "domains",
     "enum_types",
     "enum_values",
+    # 全局标准字典：所有租户共享同一份，平台初始化脚本维护，不参与行级租户过滤
+    "incoterms",  # Incoterms 2020 封闭标准集
+    "regions",  # ISO 3166-1 + GB/T 2260 行政区划
     "key_schemas",
     "menu_permissions",
     "menus",
@@ -114,7 +117,6 @@ TENANT_SCOPED_TABLES = frozenset({
     "holds",
     "hu_transactions",
     "import_staging_rows",
-    "incoterms",
     "integration_connection",
     "inventory_adjustment_lines",
     "inventory_adjustments",
@@ -169,7 +171,6 @@ TENANT_SCOPED_TABLES = frozenset({
     "rate_types",
     "receipt_lines",
     "receipts",
-    "regions",
     "requisition_lines",
     "requisitions",
     "resource_assignments",

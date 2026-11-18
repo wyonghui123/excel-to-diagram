@@ -194,6 +194,9 @@ class MetaRule:
     description: str = ""            # 规则描述
     target_fields: List[str] = field(default_factory=list)  # 目标字段
     depends_on: List[str] = field(default_factory=list)     # 依赖的其他规则
+    # [notification M8-1 2026-11-16] 逻辑归属标签（如 notification / validation）；
+    # 由 BO YAML 的 source_tags 解析，仅用于场景筛选，不冒充载体（carrier）。
+    source_tags: List[str] = field(default_factory=list)
     
     # 新增：指标引用
     metric_refs: List[MetricReference] = field(default_factory=list)
@@ -381,6 +384,14 @@ class MetaTrigger(MetaRule):
     async_exec: bool = True          # 是否异步执行
     retry_count: int = 3             # 重试次数
     retry_delay: int = 1000          # 重试延迟（毫秒）
+    # [notification M8-1 2026-11-16] 通知路由规则字段（spec-rule-model §13.4）：
+    # 仅 source_tags 含 notification 的 trigger 规则使用，其余规则保持默认值。
+    event_name: str = ""             # 订阅的已登记事件名（event_names.ALL_EVENTS）
+    channels: List[str] = field(default_factory=list)          # 投递渠道（多渠道并行）
+    recipients: List[Dict[str, Any]] = field(default_factory=list)  # [{kind, ref}]
+    notification_template: str = ""  # YAML key: template
+    dedupe: str = ""                 # per_event / per_recipient（空按 per_recipient）
+    augment_subscribers: bool = False  # TBD-15：默认不叠加自订阅者
     
     def __post_init__(self):
         if not self.triggers:
