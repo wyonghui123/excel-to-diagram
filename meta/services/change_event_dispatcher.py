@@ -1262,11 +1262,14 @@ class ChangeEventDispatcher:
 
     def _max_delivered_at(self, event_id: int) -> Optional[str]:
         """投递完成时间的唯一真源：MAX(notification_deliveries.delivered_at)。"""
+        from meta.core.tenant_sql_guard import apply_tenant_scope
+
         try:
-            row = self.ds.execute(
-                'SELECT MAX(delivered_at) FROM %s WHERE event_id = ?' % DELIVERIES_TABLE,
-                (event_id,),
-            ).fetchone()
+            sql, params = apply_tenant_scope(
+                'SELECT MAX(delivered_at) FROM %s WHERE event_id = ?'
+                % DELIVERIES_TABLE, [event_id], DELIVERIES_TABLE,
+                data_source=self.ds)
+            row = self.ds.execute(sql, params).fetchone()
         except Exception:
             return datetime.now().isoformat()
         value = row[0] if row else None
