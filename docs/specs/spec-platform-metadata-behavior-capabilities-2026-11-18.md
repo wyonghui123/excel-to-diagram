@@ -865,9 +865,9 @@ def rollback(ds):
 
 | 编号 | 问题 | 影响 |
 |---|---|---|
-| TBD-13 | 未登记 BO 的清点结果如何处置（补登记/豁免/清种子） | 决定 FR-002 能否直接切 ERROR |
+| TBD-13 | 未登记 BO 的清点结果如何处置（补登记/豁免/清种子） | **已定，见 §13.2**：分批登记 + 1 个限时豁免 |
 | TBD-14 | `pricing` 的自然键与 `seed_class` 归属 | **已定，见 §12**：structure 8 表纳入检查，`rate_records` 不生成 |
-| TBD-15 | `--update` 是否允许用于菜单/权限（租户可能改过） | 决定覆盖语义边界 |
+| TBD-15 | `--update` 是否允许用于菜单/权限（租户可能改过） | **已定，见 §13.3**：默认 create-only，`--update` 字段白名单 |
 
 ---
 
@@ -937,6 +937,195 @@ rate_tables ─┬─ rate_records（还依赖 items 主数据）
 1. **FR-003 阶段 B 只做报价单**，把「解析 FK + 拓扑排序 + 等价性验证」在最小对象上跑通。
 2. pricing 的 8 张 structure 表在阶段 B 之后单独立项；`rate_records` 永久保持 check-only，除非有明确的价目表发布流程（与 FR-P08 元数据包同期设计）。
 3. 若时间紧，pricing 本期只落 `--check`（存在性 + code 引用完整性），不产出迁移草稿——这已能消除「价目链悄悄断裂」的主要风险。
+
+---
+
+## 13. TBD-13 / TBD-15 决策（2026-11-18）
+
+> 证据：全量迁移后对 11 个未登记 BO 的只读库审计（类型行 / 编号序列 / 权限码 / 表行数 / doc_flow）+ `meta/schemas/*.yaml` 声明比对。
+
+### 13.1 事实基线：WARN 不等于「僵尸对象」
+
+| BO | 头类型 | 行类型 | 编号序列挂接 | YAML `numbering` | 业务键 | doc_flow 规则 | 处置 |
+|---|---|---|---|---|---|---|---|
+| customer_invoice | 4 | 5 | 4 | 有 | 有 | 1 | **B1** |
+| vendor_invoice | 4 | 5 | 4 | 有 | 有 | 0 | **B1** |
+| receipt | 1 | 0 | 1（RTV） | 有 | 有 | 3 | **B1** |
+| transfer_shipment | 1 | 1 | 1（TRS） | 有 | 有 | 0 | **B1** |
+| transfer_order | **0** | 3 | 0 | **有** | required | 3 | **B1**（先补头类型） |
+| project | 4 | 0 | 0 | 无 | required | 0 | **B2** |
+| requisition | 1 | 0 | 0 | 无 | nullable | 1 | **B2** |
+| service_request | 1 | 0 | 0 | 无 | nullable | 0 | **B2** |
+| shipment | 2 | 0 | 0 | 无 | delivery_no required | 4 | **B2** |
+| work_order | 1 | 0 | 0 | 无 | required | 0 | **B2** |
+| fulfillment_order | 1 | 0 | 0 | 无 | required | 0 | **B3** |
+
+三条关键事实：
+
+1. **11/11 都有 YAML schema、权限码与至少 1 个类型行**——它们是活跃声明对象，不是残留种子。所以「清种子」不是选项。
+2. **`transfer_order` 是真缺口**：YAML 声明了 `numbering:`（`no_field: transfer_order_no`）+ 业务键 required，但库里只有 3 个行类型、**没有头类型**，于是没有 `number_sequence_id` 挂接点；一旦走单据创建会取号失败。这类缺口正是完备性检查要抓的，不能靠豁免掩盖。
+3. **6 个 BO 未声明 `numbering`**，其中 4 个业务键 `required: true`（fulfillment / project / shipment / work_order）——意味着编号靠人工录入，重复风险由 UI 唯一约束兜底而非平台取号。这是**设计取舍**，不是漏配，检查器必须能区分二者。
+
+### 13.2 TBD-13 决策：分批登记 + 1 个限时豁免
+
+| 批次 | 对象 | 登记范围 | 前置 |
+|---|---|---|---|
+| **B1**（有 `numbering` 声明） | customer_invoice、vendor_invoice、receipt、transfer_shipment、transfer_order | types + numbering + permissions + doc_flow | transfer_order 先补头类型 + 序列种子 |
+| **B2**（声明无编号） | project、requisition、service_request、shipment、work_order | types + permissions + doc_flow，`numbering: None` | 无 |
+| **B3**（骨架） | fulfillment_order | 暂不登记，写 `EXEMPTIONS` | reason/owner/expire 三元组必填，到期自动恢复 |
+
+配套规则（写入 `BO_SEED_REQUIREMENTS` 语义）：
+
+- `numbering: '<code>'` = 必检；
+- `numbering: None` = **显式不适用**，跳过；
+- **键缺失** = 尚未声明 → 新增 WARN `numbering.undeclared`（当前与 `None` 同为静默跳过，无法区分「忘了」和「不适用」）。
+
+B2 的 5 个对象若将来要平台取号，只需把 `None` 改成 code 并补序列种子，检查器自动升级为 ERROR。
+
+### 13.3 TBD-15 决策：`--update` 字段白名单
+
+现状事实（v177 / v187 / v109 等迁移一致）：
+
+- `menus`：存在即 `[SKIP]`，从不更新；
+- `menu_permissions` / `permissions`：`INSERT OR IGNORE`；
+- 菜单退役走 `is_active = 0` + 迁移兜底，不物理删除。
+
+即当前语义是 **create-only**。决策：
+
+| 表 | `--update` 可写字段 | 永不覆盖 |
+|---|---|---|
+| `menus` | `menu_path`、`page_type`、`object_types`、`primary_object_type`、`bo_bindings`、`required_permissions`、`parent_menu`、`is_active`（仅置 1） | `menu_name`、`icon`、`color`、`sort_order`、`show_in_sidebar` |
+| `menu_permissions` | `menu_path`、`required_permissions`、`required_any_permission`、`parent_menu`、`is_active` | `menu_name`、`sort_order` |
+| `permissions` | **不更新**（语义变更 = 新增权限码） | 全部 |
+| `type_definitions` | 仅 `status`：inactive → active | `name`、`default_type_id`、`number_sequence_id` |
+| `number_sequences` | **不更新** | 全部 |
+
+四条硬约束：
+
+1. `--update` 默认 `--dry-run`，必须显式 `--apply` 才落库；
+2. 禁止 `--update` 产生 `DELETE`；退役仍走 migration + `is_active = 0`；
+3. 生成器（FR-003）**只产出 create-only 迁移**；drift 只报告，不自动写 UPDATE 迁移（多租户下会覆盖租户定制）；
+4. 冲突时以「租户可改字段」为准，宁可少更新，不猜。
+
+---
+
+## 14. FR-002 分级设计（可执行稿）
+
+### 14.1 级别模型
+
+| 场景 | 默认级别 | `--strict` |
+|---|---|---|
+| 已登记 BO 的声明项缺失 | ERROR | ERROR |
+| 未登记但已有类型种子 | **WARN** | **ERROR** |
+| `numbering` 未声明（键缺失） | WARN | WARN |
+| `approval_policy` 缺失 | WARN | WARN |
+| 豁免已过期 | ERROR | ERROR |
+
+### 14.2 灰度开关
+
+- 环境变量 `META_COMPLETENESS_UNREGISTERED=warn|error`，默认 `warn`；
+- CLI `--strict` 强制 `error`，且**不受 env 影响**（CI 专用，防本地开关污染）；
+- 不引入 DB 配置：检查器必须能在空库 / CI 环境独立运行（沿用 `RULE_LOAD_ALLOW_UNKNOWN` 的既有模式）。
+
+### 14.3 输出契约
+
+`--json` 输出：
+
+```json
+{
+  "summary": {"error": 0, "warn": 11},
+  "issues": [{"level": "WARN", "bo": "...", "item": "registration",
+              "message": "...", "fix_hint": "..."}],
+  "registration": {"registered": [""], "unregistered": [""], "exempted": [""]}
+}
+```
+
+退出码：`summary.error > 0` → 1；`--strict` 下 WARN 升级后同样影响退出码。
+
+### 14.4 切换门禁（必须全绿才改默认值）
+
+1. B1 + B2 共 10 个对象登记完成；
+2. `transfer_order` 头类型 + 序列种子补齐；
+3. `fulfillment_order` 豁免带 owner / expire；
+4. `--json` + 单测（三态 numbering、过期豁免、strict 升级）；
+5. CI 先跑 `--strict` 观察一个迭代，再考虑把默认值切到 error（可不切，`--strict` 已足够）。
+
+### 14.5 验收
+
+- 主干 `--check`：0 ERROR；
+- `--strict` 在门禁完成后：0 ERROR；
+- 夹具「未登记新 BO」：默认 exit 0 / `--strict` exit 1；
+- 单测覆盖 `numbering` 三态与 `EXEMPTIONS` 过期。
+
+---
+
+## 15. FR-003 阶段 A / B 设计
+
+### 15.1 声明结构（YAML `seeds:`）
+
+```yaml
+seeds:
+  types:
+    - {level: header, code: SQ_STD, name: 标准报价单, status: active}
+  numbering:
+    code: SQ_STD
+    name: 标准报价单编号
+    pattern: 'SQ-{DATE:yyyymm}-{SEQ:5}'
+    date_field: quote_date
+  permissions: [sales_quotation:create, sales_quotation:read]
+  control_parameters: [quote_default_validity_days]
+  doc_flow:
+    - {rule_id: quote_line_release, source_bo: sales_quotation_line, pool: ...}
+```
+
+`seeds` 段可选；缺失 = 未声明，FR-002 按 13.2 的三态规则处理。pricing 等非 BO 表的种子放在 `meta/seeds/<domain>.yaml`（见 §16）。
+
+### 15.2 阶段 A（只读，零生成）
+
+- 新增 `meta/core/seed_declaration.py`：`load_seeds(schema_dir) -> {bo: SeedSpec}`；
+- `--check` 增加来源：**只对声明了 `seeds` 的对象**做双向比对：
+  - 声明有、库里没有 → ERROR；
+  - 声明字段与库行不一致 → WARN（逐字段列差异）；
+  - 库里有类型种子但 YAML 未声明 → 仍沿用 FR-002 的 registration WARN，**不新增噪音**。
+- 验收：报价单的 `seeds` 与 v298/v297 实际种子逐项一致；`load_yaml_file` 对未知顶层键为忽略语义（已有行为，首个用例实测确认）。
+
+### 15.3 阶段 B（只对 sales_quotation 生成）
+
+- `--emit-migration --bo sales_quotation --out meta/migrations/vNNN__*.py`；
+- 生成物固定模板：按依赖序 `SELECT ... WHERE 业务键` 守卫 + `[SKIP]`，**只 INSERT**；
+- 版本号取 `schema_migrations` 最大值 + 1，且必须人工确认落盘路径（禁止改已有迁移）；
+- **等价性测试**（三段）：
+  1. 空库跑手写迁移 → dump 受影响的 5 张种子表；
+  2. 空库跑生成迁移 → dump 同表；
+  3. 归一化（去自增 id / `created_at` / `updated_at`）后逐行相等；
+- 幂等：连跑两次，第二次全部 `[SKIP]`，DB 终态一致。
+
+### 15.4 边界
+
+阶段 B 只覆盖报价单这一最小对象，验证「解析 FK + 拓扑排序 + 等价性」；pricing 不在此阶段。
+
+---
+
+## 16. pricing 生成器立项（structure 8 表）
+
+| 项 | 内容 |
+|---|---|
+| 范围 | factor_catalogs、key_schemas、lookup_sequences、rate_types、calc_procedures、calc_procedure_steps、rate_tables、pricing_determinations |
+| 明确排除 | `rate_records`（永久 check-only）、`items`（主数据模块负责） |
+| 承载文件 | `meta/seeds/pricing.yaml`（pricing 不是 BO，无单一 schema YAML） |
+
+| 阶段 | 产出 | 验收 |
+|---|---|---|
+| P0 只读清点 | 9 表现状 + 依赖缺失报告 | 空库/全量库各跑一次，输出可复现 |
+| P1 声明化 | `meta/seeds/pricing.yaml` 覆盖 8 表 | `--check` 与 v123 实际种子逐项一致 |
+| P2 生成 + 等价 | `--emit-migration --domain pricing` | 空库生成后 `--check` 0 ERROR；再跑 v123 全 `[SKIP]`；生成物中无 `rate_records` |
+
+风险与对策：
+
+1. **code 反查失败** → fail-fast，不猜测、不跳过；
+2. **`items` 依赖** → 生成前预检，缺物料记 ERROR（v123 现在是 print + skip）；
+3. **`valid_from` 隐式今天** → 必须显式声明，否则每天生成不同迁移；
+4. **排期**：必须排在 FR-003 阶段 B 之后，复用其解析器与迁移模板。
 
 ---
 
