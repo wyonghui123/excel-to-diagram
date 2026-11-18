@@ -123,5 +123,96 @@ def test_unknown_handler_fails_loudly():
             from_state=None, to_state=None, data_source=None, started=0.0)
 
 
+# ---------------------------------------------------------------- P1-8 样例事件试算
+
+def _simulate(event, **kwargs):
+    from meta.services.rule_simulate_service import RuleSimulateService
+    return RuleSimulateService().simulate(
+        'integration_route', event=event, **kwargs)
+
+
+def _sample_event(status='confirmed', *, amount=100):
+    record = {'id': 5, 'status': status}
+    if amount is not None:
+        record['gross_amount'] = amount
+    return {
+        'object_type': 'sales_order',
+        'event_name': 'bo.status_changed',
+        'changed_fields': ['status'],
+        'new_values': dict(record),
+        'payload': dict(record),
+    }
+
+
+@pytest.fixture
+def sim_env(route_env, monkeypatch):
+    # 试算不触达真实 DB：连接解析已被 route_env 替换；缓存按用例隔离
+    monkeypatch.setattr(
+        'meta.core.rule_trace_service._default_data_source', lambda: None)
+    from meta.services import rule_simulate_service as simulate_module
+    simulate_module._cache.clear()
+
+
+def test_simulate_sample_event_hit(sim_env):
+    result = _simulate(_sample_event())
+
+    assert result['ok'] is True
+    assert result['scenario'] == 'integration_route'
+    assert result['decision'] == 'route'
+    assert result['rule_id'] == 'INT-T-001'
+    assert result['reason'] == ''
+    final = result['final']
+    assert final['matched'] is True
+    assert final['skip_reason'] is None
+    assert final['targets'][0]['endpoint_path'] == '/api/sales-orders'
+    decision = final['decisions'][0]
+    assert decision['decision'] == 'route'
+    assert set(decision['payload_keys']) == {'sales_order_id', 'amount'}
+    assert result['diff'] == []
+
+
+def test_simulate_sample_event_condition_false(sim_env):
+    result = _simulate(_sample_event('draft'))
+
+    assert result['decision'] == 'no_route'
+    assert result['reason'] == 'condition_false'
+    assert result['final']['matched'] is False
+    assert result['final']['targets'] == []
+
+
+def test_simulate_sample_event_mapping_incomplete(sim_env):
+    result = _simulate(_sample_event(amount=None))
+
+    assert result['decision'] == 'no_route'
+    assert result['reason'] == 'mapping_incomplete'
+    assert result['final']['targets'] == []
+
+
+def test_simulate_cache_key_separates_events(sim_env):
+    first = _simulate(_sample_event('confirmed'))
+    second = _simulate(_sample_event('draft'))
+
+    assert first['cached'] is False
+    assert second['cached'] is False
+    assert first['decision'] == 'route'
+    assert second['decision'] == 'no_route'
+
+
+def test_simulate_requires_sample_event(sim_env):
+    from meta.services.rule_simulate_service import RuleSimulateError
+
+    with pytest.raises(RuleSimulateError):
+        _simulate({})
+    with pytest.raises(RuleSimulateError):
+        _simulate({'object_type': 'sales_order'})
+
+
+def test_simulate_rejects_draft_mode(sim_env):
+    from meta.services.rule_simulate_service import RuleSimulateError
+
+    with pytest.raises(RuleSimulateError):
+        _simulate(_sample_event(), config_mode='draft')
+
+
 if __name__ == '__main__':
     pytest.main([__file__, '-q'])

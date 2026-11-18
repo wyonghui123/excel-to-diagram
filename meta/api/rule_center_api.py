@@ -214,6 +214,7 @@ def simulate_rule():
             config_mode=payload.get('config_mode') or 'baseline',
             object_type=payload.get('object_type'),
             data=payload.get('data'),
+            event=payload.get('event'),
         )
         return ok(result)
     except RuleSimulateError as e:
