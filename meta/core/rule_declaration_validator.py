@@ -15,22 +15,37 @@
   聚合    RULE_COMBINE_MODE_INVALID / RULE_KEY_INVALID
   约束    RULE_HOLD_RELEASE_MISSING
   度量    METRIC_DEFINITION_INVALID
+  集成    INT_RULE_INVALID / INT_RULE_KEY_INVALID / INT_RULE_DUPLICATE /
+          INT_RULE_TYPE_INVALID / INT_OBJECT_UNKNOWN / INT_EVENT_UNKNOWN /
+          INT_CONNECTION_MISSING / INT_PAYLOAD_MAP_INVALID /
+          INT_FIELD_UNKNOWN / INT_FAILURE_ACTION_INVALID
 
 本模块只读声明与三元组，不查库、不写库；运行时不在请求链路内执行。
 """
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
-from typing import Any, Dict, Iterable, List, Optional
+from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 
+from meta.core.condition_converter import ConditionParseError, validate_condition_text
+from meta.core.event_names import ALL_EVENTS
 from meta.core.models import registry
 from meta.core.models_enums import RuleType, ValidationSeverity
+from meta.core.notification_contract import (
+    DELIVERY_CHANNELS,
+    DEDUPE_MODES as NOTIFICATION_DEDUPE_MODES,
+    NOTIFICATION_TAG,
+    RECIPIENT_KINDS as NOTIFICATION_RECIPIENT_KINDS,
+)
 from meta.core.rule_action_matrix import HOLD, validate_action
 from meta.core.rule_combine_mode import validate_combine_mode
 from meta.core.rule_constraint_evaluator import KEY_SEVERITIES
+from meta.core.rule_decisions import FAILURE_ACTIONS
 from meta.core.rule_hit_policy import normalize_hit_policy, validate_hit_policy
 from meta.core.rule_keys import bo_yaml_key
+from meta.core.rule_scenarios import SCENARIOS
 from meta.core.safe_expr_evaluator import validate_expression
 
 
@@ -477,16 +492,278 @@ def validate_metric_definitions(
                                            scopes=scopes)]
 
 
+# ── 通知路由规则（spec-rule-model §13.4 / M8-1） ─────────────────────────
+
+
+def _notification_rules(objects: Optional[Iterable[Any]] = None):
+    """产出 (object_type, rule)：仅 source_tags 含 notification 的规则。"""
+    for obj in _objects(objects):
+        object_type = str(getattr(obj, 'id', '') or '')
+        for rule in (getattr(obj, 'rules', None) or []):
+            if NOTIFICATION_TAG in (getattr(rule, 'source_tags', None) or []):
+                yield object_type, rule
+
+
+def validate_notification_rules(
+        objects: Optional[Iterable[Any]] = None) -> List[DeclarationError]:
+    """通知路由规则加载期校验（R-A13）。
+
+    只检查 ``source_tags`` 含 ``notification`` 的规则；``template`` 缺失不报错
+    （运行期回退事件名 + 平台默认文案，避免阻断加载）。
+    """
+    errors: List[DeclarationError] = []
+    for object_type, rule in _notification_rules(objects):
+        rule_id = str(getattr(rule, 'id', '') or '')
+        prefix = '规则 %s' % rule_id if rule_id else '通知规则'
+
+        event_name = str(getattr(rule, 'event_name', '') or '')
+        if event_name not in ALL_EVENTS:
+            errors.append(DeclarationError(
+                'RULE_NOTIFICATION_EVENT_UNKNOWN', object_type,
+                '%s: event_name %r 未登记（可选 %s）'
+                % (prefix, event_name, sorted(ALL_EVENTS))))
+
+        for channel in (getattr(rule, 'channels', None) or []):
+            if str(channel) not in DELIVERY_CHANNELS:
+                errors.append(DeclarationError(
+                    'RULE_NOTIFICATION_CHANNEL_INVALID', object_type,
+                    '%s: 渠道 %r 不合法（可选 %s）'
+                    % (prefix, channel, list(DELIVERY_CHANNELS))))
+
+        for item in (getattr(rule, 'recipients', None) or []):
+            recipient = item if isinstance(item, dict) else {}
+            kind = str(recipient.get('kind') or '')
+            ref = recipient.get('ref')
+            if kind not in NOTIFICATION_RECIPIENT_KINDS:
+                errors.append(DeclarationError(
+                    'RULE_NOTIFICATION_RECIPIENT_KIND_INVALID', object_type,
+                    '%s: recipients[].kind %r 不合法（可选 %s）'
+                    % (prefix, kind, sorted(NOTIFICATION_RECIPIENT_KINDS))))
+            elif kind in ('role', 'user') and ref in (None, ''):
+                errors.append(DeclarationError(
+                    'RULE_NOTIFICATION_RECIPIENT_KIND_INVALID', object_type,
+                    '%s: recipients[].kind=%s 缺少 ref' % (prefix, kind)))
+
+        dedupe = str(getattr(rule, 'dedupe', '') or '')
+        if dedupe and dedupe not in NOTIFICATION_DEDUPE_MODES:
+            errors.append(DeclarationError(
+                'RULE_NOTIFICATION_DEDUPE_INVALID', object_type,
+                '%s: dedupe %r 不合法（可选 %s）'
+                % (prefix, dedupe, sorted(NOTIFICATION_DEDUPE_MODES))))
+
+        try:
+            validate_condition_text(getattr(rule, 'condition', '') or '')
+        except ConditionParseError as exc:
+            errors.append(DeclarationError(
+                'RULE_NOTIFICATION_CONDITION_INVALID', object_type,
+                '%s: condition 无法解析（%s）' % (prefix, exc)))
+    return errors
+
+
+# ── 集成出站路由（spec-rule-model-platform-expansion §6.2 / P1-3） ─────────
+
+INTEGRATION_ROUTE_TAG = 'integration_route'
+
+#: `payload.map` 只允许「源路径 → 目标键」直取：new./old. + 单段字段名。
+#: 出现函数、表达式、脚本即视为越界（§6.2 A-2 / G-10）。
+_ROUTE_SOURCE_PATH_RE = re.compile(r'^(new|old)\.[A-Za-z_][A-Za-z0-9_]*$')
+
+
+def integration_event_catalog(
+        objects: Optional[Iterable[Any]] = None) -> frozenset:
+    """集成路由可引用的事件目录：平台保留事件 + BO trigger 规则声明的事件名。
+
+    F-2：事件名不得是自由字符串；目录是加载期唯一真源（订阅表在库里，
+    加载期不查库，故不计入）。
+    """
+    names = set(ALL_EVENTS)
+    for meta_object in _objects(objects):
+        for rule in (getattr(meta_object, 'rules', None) or []):
+            if getattr(rule, 'rule_type', None) != RuleType.TRIGGER:
+                continue
+            event_name = str(getattr(rule, 'event_name', '') or '').strip()
+            if event_name:
+                names.add(event_name)
+    return frozenset(names)
+
+
+def validate_integration_route_rules(
+        rules: Iterable[Dict[str, Any]],
+        objects: Optional[Iterable[Any]] = None,
+        event_names: Optional[Iterable[str]] = None
+) -> List[DeclarationError]:
+    """集成路由规则加载期校验（P1-3 / G-6 / G-9 / F-2）。
+
+    校验项：必需 connection；`failure_policy.then` 落在动作矩阵派生的失败
+    动作闭集内；`payload.map` 只含合法字段路径；`event_name` 在事件目录内；
+    映射源字段在该对象字段白名单内。同一校验器供发布与启动加载共用。
+    """
+    errors: List[DeclarationError] = []
+    known = {
+        str(getattr(item, 'id', '') or ''): item for item in _objects(objects)
+    }
+    catalog = (frozenset(event_names) if event_names is not None
+               else integration_event_catalog(objects))
+    seen = set()
+
+    for rule in rules:
+        if not isinstance(rule, dict):
+            errors.append(DeclarationError(
+                'INT_RULE_INVALID', '',
+                '规则必须是映射，实际 %s' % type(rule).__name__))
+            continue
+
+        rule_key = str(rule.get('rule_key') or '').strip()
+        if not rule_key:
+            errors.append(DeclarationError(
+                'INT_RULE_KEY_INVALID', '', '缺少 rule_key'))
+        elif rule_key in seen:
+            errors.append(DeclarationError(
+                'INT_RULE_DUPLICATE', rule_key, 'rule_key 重复'))
+        seen.add(rule_key)
+        prefix = '规则 %s' % rule_key if rule_key else '集成路由规则'
+
+        rule_type = str(rule.get('type') or '').strip()
+        if rule_type != RuleType.TRIGGER.value:
+            errors.append(DeclarationError(
+                'INT_RULE_TYPE_INVALID', rule_key,
+                '%s: type 必须是 %r，实际 %r'
+                % (prefix, RuleType.TRIGGER.value, rule_type)))
+
+        trigger = rule.get('trigger') or {}
+        if not isinstance(trigger, dict):
+            errors.append(DeclarationError(
+                'INT_RULE_INVALID', rule_key, '%s: trigger 必须是映射' % prefix))
+            trigger = {}
+        event_name = str(trigger.get('event_name') or '').strip()
+        if not event_name or event_name not in catalog:
+            errors.append(DeclarationError(
+                'INT_EVENT_UNKNOWN', rule_key,
+                '%s: event_name %r 未登记（可选 %s）'
+                % (prefix, event_name, sorted(catalog))))
+
+        object_type = str(rule.get('object_type')
+                          or trigger.get('object_type') or '').strip()
+        if not object_type:
+            errors.append(DeclarationError(
+                'INT_OBJECT_UNKNOWN', rule_key,
+                '%s: 缺少 object_type（映射字段白名单的唯一依据）' % prefix))
+        elif known and object_type not in known:
+            errors.append(DeclarationError(
+                'INT_OBJECT_UNKNOWN', rule_key,
+                '%s: object_type %r 未注册' % (prefix, object_type)))
+
+        target = rule.get('target')
+        if not isinstance(target, dict) or \
+                not str(target.get('connection') or '').strip():
+            errors.append(DeclarationError(
+                'INT_CONNECTION_MISSING', rule_key,
+                '%s: target.connection 必填（URL / 密钥只存在于连接元数据）'
+                % prefix))
+
+        payload = rule.get('payload') or {}
+        mapping = payload.get('map') if isinstance(payload, dict) else None
+        if not isinstance(mapping, dict) or not mapping:
+            errors.append(DeclarationError(
+                'INT_PAYLOAD_MAP_INVALID', rule_key,
+                '%s: payload.map 必须是非空 {目标键: 源路径}' % prefix))
+            mapping = {}
+        object_fields = (_field_names(known[object_type])
+                         if object_type in known else set())
+        for target_key, source_path in sorted(mapping.items()):
+            key = str(target_key or '').strip()
+            path = str(source_path if isinstance(source_path, str) else '').strip()
+            if not key or not _ROUTE_SOURCE_PATH_RE.match(path):
+                errors.append(DeclarationError(
+                    'INT_PAYLOAD_MAP_INVALID', rule_key,
+                    '%s: payload.map[%r]=%r 只允许 new./old. 字段路径直取，'
+                    '禁止函数与表达式' % (prefix, target_key, source_path)))
+                continue
+            field = path.split('.', 1)[1]
+            if object_fields and field not in object_fields:
+                errors.append(DeclarationError(
+                    'INT_FIELD_UNKNOWN', rule_key,
+                    '%s: payload.map[%r] 源字段 %r 不在 %s 字段白名单'
+                    % (prefix, key, field, object_type)))
+
+        policy = rule.get('failure_policy') or {}
+        then = str(policy.get('then') or '').strip() \
+            if isinstance(policy, dict) else ''
+        if then not in FAILURE_ACTIONS:
+            errors.append(DeclarationError(
+                'INT_FAILURE_ACTION_INVALID', rule_key,
+                '%s: failure_policy.then %r 不合法（可选 %s）'
+                % (prefix, then, sorted(FAILURE_ACTIONS))))
+    return errors
+
+
+# ── 场景维度校验调度（F-4） ────────────────────────────────────────────────
+
+#: 场景 → 声明校验器。新增场景必须在此登记；`validate_all` 只按本表调度，
+#: 同一校验器被多个场景引用时只执行一次（避免重复报错）。
+SCENARIO_VALIDATORS: Dict[
+    str, Tuple[Callable[..., List[DeclarationError]], ...]] = {
+    'default': (validate_rule_actions,),
+    'control_parameter': (validate_rule_actions,),
+    'line_type': (validate_rule_actions,),
+    'approval': (validate_approval,),
+    'state_transition': (validate_state_machines,),
+    'doc_flow': (validate_doc_flow_rules,),
+    'sourcing': (validate_rule_actions,),
+    'notification': (validate_notification_rules,),
+    # instrumented=False 也需要声明校验：载体已存在，只是尚未接 trace。
+    'integration_route': (validate_integration_route_rules,),
+}
+
+
+def _missing_scenario_validators() -> Tuple[str, ...]:
+    return tuple(
+        spec.scenario for spec in SCENARIOS
+        if (spec.instrumented or spec.configurable)
+        and spec.scenario not in SCENARIO_VALIDATORS)
+
+
+_MISSING_SCENARIO_VALIDATORS = _missing_scenario_validators()
+if _MISSING_SCENARIO_VALIDATORS:
+    raise RuntimeError(
+        '场景缺少声明校验器: %s' % list(_MISSING_SCENARIO_VALIDATORS))
+
+
+def _invoke_scenario_validator(
+        validator: Callable[..., List[DeclarationError]],
+        target: Optional[List[Any]],
+        doc_flow_rules: Optional[Iterable[Dict[str, Any]]],
+        integration_routes: Optional[Iterable[Dict[str, Any]]]
+) -> List[DeclarationError]:
+    if validator is validate_doc_flow_rules:
+        if doc_flow_rules is None:
+            return []
+        return validator(doc_flow_rules, target)
+    if validator is validate_integration_route_rules:
+        if integration_routes is None:
+            return []
+        return validator(integration_routes, target)
+    return validator(target)
+
+
 def validate_all(
         objects: Optional[Iterable[Any]] = None,
-        doc_flow_rules: Optional[Iterable[Dict[str, Any]]] = None
+        doc_flow_rules: Optional[Iterable[Dict[str, Any]]] = None,
+        integration_routes: Optional[Iterable[Dict[str, Any]]] = None
 ) -> List[DeclarationError]:
-    """聚合九域校验。"""
+    """按场景注册表聚合全部声明校验（F-4）。"""
     target = list(objects) if objects is not None else None
-    errors = validate_state_machines(target)
-    errors.extend(validate_approval(target))
+    errors: List[DeclarationError] = []
+    invoked: List[Callable[..., List[DeclarationError]]] = []
+    for spec in SCENARIOS:
+        for validator in SCENARIO_VALIDATORS.get(spec.scenario, ()):
+            if validator in invoked:
+                continue
+            invoked.append(validator)
+            errors.extend(_invoke_scenario_validator(
+                validator, target, doc_flow_rules, integration_routes))
+    # 非场景维度的横向校验（对象声明本身，与规则场景无关）
     errors.extend(validate_numbering(target))
-    errors.extend(validate_rule_actions(target))
     errors.extend(validate_hit_policies(target))
     errors.extend(validate_combine_modes(target))
     errors.extend(validate_constraint_keys(target))
@@ -501,6 +778,4 @@ def validate_all(
     scopes = None if target is None else set(known_fields)
     errors.extend(validate_metric_definitions(known_fields=known_fields,
                                               scopes=scopes))
-    if doc_flow_rules is not None:
-        errors.extend(validate_doc_flow_rules(doc_flow_rules, target))
     return errors

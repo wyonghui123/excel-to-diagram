@@ -1,0 +1,64 @@
+# 集成出站路由规则载体（spec-rule-model-platform-expansion §6.2 / TBD-3）
+#
+# 定位：一次领域事件发生后推给哪个外部系统、推什么、失败后怎么处置。
+# 边界（§6.8）：连接 / URL / 密钥 / 收件人的唯一真源是 integration_connection，
+# 本文件只引用 target.connection，不写 channel / URL / secret / 收件人。
+#
+# 声明约束（加载期由 rule_declaration_validator.validate_integration_route_rules 校验）：
+#   · trigger.event_name ∈ 事件目录（ALL_EVENTS + BO trigger 规则声明的事件名）
+#   · object_type 已注册
+#   · target.connection 非空
+#   · payload.map 只允许 new./old.<字段> 直取，禁止函数 / 表达式 / 脚本
+#   · 映射源字段必须存在于 object_type 的字段白名单（缺键按终态失败处理，G-9）
+#   · failure_policy.then ∈ 动作矩阵派生的失败动作闭集（route / notify / hold）
+#
+# 重试退避 / 超时 / 死信属机制常量，不在此声明（§6.7 G-1 / F-7）。
+
+version: 1
+
+rules:
+  - rule_key: INT-SO-001
+    type: trigger
+    source_tags: [integration_route]
+    priority: 100
+    object_type: sales_order
+    trigger:
+      event_name: bo.status_changed
+      condition: "new.status = 'confirmed'"
+    target:
+      connection: erp_prod
+      endpoint: /api/sales-orders
+      method: POST
+    payload:
+      map:
+        sales_order_id: new.id
+        customer_code: new.customer_account_id
+        amount: new.gross_amount
+      include_changed_only: false
+    failure_policy:
+      on: [timeout, http_5xx]
+      after: 3
+      then: route
+      route_to: { role: integration_ops }
+
+  - rule_key: INT-PO-001
+    type: trigger
+    source_tags: [integration_route]
+    priority: 200
+    object_type: purchase_order
+    trigger:
+      event_name: bo.status_changed
+      condition: "new.status = 'approved'"
+    target:
+      connection: wms_prod
+      endpoint: /api/purchase-orders
+      method: POST
+    payload:
+      map:
+        purchase_order_id: new.id
+        amount: new.gross_amount
+      include_changed_only: false
+    failure_policy:
+      on: [timeout, http_5xx]
+      after: 3
+      then: notify
