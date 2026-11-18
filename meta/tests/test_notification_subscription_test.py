@@ -128,3 +128,44 @@ class TestSubscriptionTestEndpoint:
         body = resp.get_json()
         assert body['data']['status'] == 'delivered'
         assert body['data']['sent'] == 2
+
+    def test_in_app_test_send_does_not_persist_message(
+        self, api_client, admin_headers, monkeypatch
+    ):
+        """spec §14.4/§16.3：测试发送是连通性探针，不写 occurrence/delivery/inbox。"""
+        import meta.api.notification_api as notification_api
+        from meta.services import websocket_manager as ws_module
+        from meta.services.change_event_dispatcher import ChangeEventDispatcher
+        from meta.services.message_recorder import MessageRecorder
+
+        class _FakeDataSource:
+            def find_by_id(self, table, row_id):
+                return {
+                    'id': row_id,
+                    'user_id': 1,
+                    'object_type': 'user',
+                    'channel': 'in_app',
+                }
+
+        def _fail(*args, **kwargs):
+            raise AssertionError('测试发送不应写入消息/投递数据')
+
+        monkeypatch.setattr(notification_api, 'ds', _FakeDataSource(), raising=False)
+        monkeypatch.setattr(
+            notification_api, '_inbox_service',
+            lambda: type('_Inbox', (), {'unread_count': lambda self, uid: 3})(),
+        )
+        monkeypatch.setattr(
+            ws_module.websocket_manager, 'emit_to_user',
+            lambda user_id, event, payload: 1,
+        )
+        monkeypatch.setattr(MessageRecorder, 'record', _fail)
+        monkeypatch.setattr(ChangeEventDispatcher, 'dispatch_message', _fail)
+
+        resp = api_client.post(
+            f'{NOTIF_URL}/subscriptions/7/test',
+            headers=admin_headers,
+        )
+
+        assert resp.status_code == 200
+        assert resp.get_json()['data']['status'] == 'delivered'

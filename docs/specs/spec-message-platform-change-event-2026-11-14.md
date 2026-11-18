@@ -397,7 +397,7 @@ Canonical `channel ∈ {in_app, webhook, im, email, sms}`：
 | PATCH | `/subscriptions/<id>` | 更新（含 enabled） |
 | DELETE | `/subscriptions/<id>` | 删除 |
 | POST | `/subscriptions/<id>/test` | 发送测试消息到该通道 |
-| GET | `/subscriptions/available` | 可订阅的 `object_type` 列表 + 事件类型词表 + 通道能力（飞书是否已配置 `has_chat_id`） |
+| GET | `/subscriptions/available` | ~~可订阅的 `object_type` 列表 + 事件类型词表 + 通道能力~~ **已由 `GET /api/v1/meta/objects` 替代**（见 §14.1，不补该聚合路由） |
 | GET | `/events` | 事件列表（仅自己的，支持 `status/object_type/event_type/object_id/start_date/end_date/order`） |
 | GET | `/events/<id>` | 详情 + 该事件的投递记录（自己的部分） |
 | POST | `/events/<id>/retry` | 重试失败投递 |
@@ -1005,6 +1005,11 @@ Retry worker（每 30s）
 - `channel in ('webhook','im')`：`ChangeEventDispatcher.deliver_test(sub)` 构造合成事件（`id=0`、`object_type` 取订阅、`event_type='created'`、`payload={title:'订阅测试', summary:'来自消息中心的测试消息'}`）并复用 `_deliver_webhook`（含限速、SSRF 已在创建时校验）；返回 `{status, channel}`。
 - 不修改任何投递记录，不影响未读数。
 
+**边界声明（2026-11-18）**：测试发送是**连通性探针**，不是业务事实——只发 WS / 复用
+`_deliver_webhook`，不写 `message_occurrences`、`notification_deliveries`、`notification_inbox`。
+`dispatch_message` 要求已持久化 occurrence 且 `message_type ∈ E/W`，接入会污染真实未读与投递统计，
+与本节「不写收件箱」的既定决策冲突，故不迁移。
+
 ### 14.5 验证清单
 
 1. 后端：`python d:\filework\test.py --file meta/tests/test_notification_subscription_test.py,meta/tests/test_notification_api.py`（项目根为 cwd）。新测试覆盖：非本人 403、in_app 无人在线 skipped、im 缺 chat_id skipped、webhook 成功/失败（monkeypatch `_deliver_webhook`）。
@@ -1075,3 +1080,121 @@ Retry worker（每 30s）
 - 目录中暂未标注具体 `message_code` 的 `action_required`（属产品语义决策，按需在
   `meta/messages/message_catalog.yaml` 显式声明即可生效）。
 - 任务事件按 `object_type='task'` 独立订阅；目前不区分「我的任务」与「我关注的对象」的订阅粒度。
+
+---
+
+## 16. P0/P1/P2 收口实施规格（2026-11-18，待批准）
+
+> 背景：审计发现 `MessageRecorder.record()` 无生产调用方（A2）、`alert_service` 自建
+> `system_alert_log` 并直发飞书（A1 旁路）、测试发送绕过投递流水线、文档与实现漂移（P2）。
+> 本节为决策完备的实施边界，批准后按 §16.5 顺序执行并逐项提交（commit 带 `[pm-authorized]`）。
+
+### 16.1 P0：MessageRecorder 接入 BO 结果边界
+
+**唯一改动文件**：`meta/core/bo_framework.py`
+
+1. 在 `execute()` 内部、`context` 创建之后定义局部收尾函数：
+
+   ```python
+   def _finish(result):
+       self._record_result_messages(meta_object, action, params, context, result)
+       return result
+   ```
+
+   把 `try` 之后的全部 `return ...`（事务分支、非事务分支、6 个异常分支）改为
+   `return _finish(...)`；`registry` 未命中的早退（L168）不记录。这样记录发生在
+   **事务提交或回滚之后**，E 的独立连接不会与业务写事务抢锁（A24）。
+
+2. 新增方法 `_record_result_messages(meta_object, action, params, context, result)`：
+
+   - `result` 为空或无 `errors` 时直接返回；全程 `try/except` 记 WARNING（fail-open）。
+   - `MessageRecorder(context.data_source or self._ds()).record(...)`，参数：
+     `transaction_id=context.transaction_id`、`source='validation'`、
+     `user_id=context.user_id`、`object_type=meta_object.id`、
+     `object_id=(context.old_data or {}).get('id') or params.get('id') or params.get('object_id')`。
+   - 透传 `context.transaction_id`，满足 FR-15「事务号由边界生成」；同事务重复记录由
+     `dedupe_key` 收敛。
+
+3. 新增模块级函数 `_error_to_message(error)`（同文件）：把拦截器产出的
+   `ValidationDetail.to_dict()` 映射成统一 Message DTO：
+
+   | 输入 | message_code | params |
+   |---|---|---|
+   | 已有 `message_code` | 原样使用 | `error['params']` |
+   | `rule in ('required','conditional_required')` | `VAL-0001` | `{field_name}` |
+   | 其余（unique_scope/immutable/no_delete/未知） | `VAL-0002` | `{field_name, reason=error['message']}` |
+
+   输出的 `text` 保留原始 `message`（不二次渲染，保持 as-of 文案）；
+   `message_type/kind/disposition/error_code` 优先取 error，缺省 `E/feedback/block/data_invalid`。
+   无法映射（非 dict、无 code 且 rule 为空）返回 `None` 并跳过。
+
+**测试**：新增 `meta/tests/test_bo_message_recording.py`
+- `_error_to_message` 的 VAL-0001 / VAL-0002 映射；
+- `_record_result_messages` 用平台临时库写入 `message_occurrences`（含 transaction_id、object_type）；
+- 记录器抛异常时 `execute` 结果不变（fail-open）。
+
+**验证**：`python d:\filework\test.py --file meta/tests/test_bo_message_recording.py,meta/tests/test_message_occurrences.py`
+
+### 16.2 P1：alert_service 桥接消息平台（保留飞书作为运维通道）
+
+**唯一改动文件**：`meta/core/alert_service.py`
+
+- 新增 `_bridge_message(group, status)`：调用
+  `ChangeNotificationService(ds).publish_event(ChangeEventRequest(...))`
+  - `object_type='system_alert'`、`object_id=0`、`event_type='state_changed'`、`force=True`
+  - `new_data={'fingerprint','error_code','endpoint','object_type','level','status','count','message'}`
+  - `payload={'title': '[系统告警] {error_code} {status}', 'summary': last_message}`
+  - `idempotency_key='alert:{fingerprint}:{status}:{int(first_seen)}'`（重复上报不产新事件）
+- 触发点：`report()` 内 `group.count == 1`（新分组首次）→ `status='open'`；
+  `resolve()` 成功后 → `status='resolved'`。聚合期重复上报不桥接（沿用 Alertmanager 语义）。
+- 开关：`ALERT_MESSAGE_BRIDGE`（默认 `1`）；`ds` 不可用或发布异常 → DEBUG 日志后返回，
+  不影响 `report/resolve`。**飞书 webhook 直发保持不变**，在本节声明为运维告警通道，
+  与业务消息通道职责分离。
+- 边界声明：`system_alert` 未注册为业务对象，订阅创建校验会拒绝该 `object_type`；
+  因此事件只进入 `change_events` 审计链，不产生收件箱投递。需要值班投递时另立“系统告警订阅”
+  （本 spec 不做，避免绕过对象注册表）。
+
+**测试**：新增 `meta/tests/test_alert_service_bridge.py`
+- 新分组上报 → `publish_event` 调用一次，`force=True`、幂等键含 `open`；
+- 同组再次上报 → 不再发布；
+- `resolve()` → 幂等键含 `resolved`，只发一次；
+- 发布抛异常 → `report` 仍返回 fingerprint，`system_alert_log` 正常落库。
+
+**验证**：`python d:\filework\test.py --file meta/tests/test_alert_service_bridge.py,meta/tests/test_alert_service.py`
+
+### 16.3 P2：测试发送 / 可用订阅 / 过期文档
+
+1. **测试发送（决策：保持探针语义，不接 dispatcher）**
+   - `meta/api/notification_api.py` 的 in_app 测试发送**维持** `websocket_manager.emit_to_user`，
+     不写 `message_occurrences / notification_deliveries / notification_inbox`。
+   - 理由：`dispatch_message` 要求已持久化的 occurrence 且 `message_type ∈ E/W`，接入必然
+     污染真实未读与投递统计，与 §14.4「不写收件箱」的既定决策冲突；测试发送是连通性探针，
+     不是业务事实。
+   - 在 §14.4 末尾补一句边界声明，并新增用例固定「测试发送后 inbox/未读数不变」。
+
+2. **`/subscriptions/available`（决策：删承诺，不补路由）**
+   - 前端实际取 `GET /api/v1/meta/objects`（§14.1 已记录），补一条无人调用的聚合路由属冗余。
+   - 修改 spec API 表该行：标注「由 `GET /api/v1/meta/objects` 替代」，与 §14.1 对齐。
+
+3. **`meta/docs/CHANGE_EVENT_RETENTION.md` 纠偏**
+   - L39/L111/L142/L143 改为事实：归档脚本 `meta/services/change_event_archive.py` 已由
+     `core/maintenance_scheduler.py` 每日 03:00 调度；`retention_until` 已在 schema 与
+     `generated_schema.sql` 中；勾选文末清单并注明日期 2026-11-18。
+
+**验证**：`python d:\filework\test.py --file meta/tests/test_notification_api.py,meta/tests/test_notification_subscription_test.py`
+
+### 16.4 提交边界
+
+- 只提交本任务文件；工作区存在并行会话的 tenant/rule/inventory 未提交改动，禁止 `git add -A`。
+- 三个提交，message 前缀：`feat(message): P0 ...` / `feat(alert): P1 ...` / `docs(message): P2 ...`，
+  均带 `[pm-authorized]`；每次提交后 `git log --oneline -1` 验证。
+
+### 16.5 执行顺序与审批点
+
+1. P0 接线 + 测试 → 提交
+2. P1 桥接 + 测试 → 提交
+3. P2 文档/测试 → 提交
+
+**审批点**：① P0 用 `VAL-0001/VAL-0002` 兜底映射无消息号的校验错误；
+② P1 `system_alert` 只进事件审计链、不产生收件箱投递，飞书直发保留为运维通道；
+③ P2 测试发送保持探针语义，`/subscriptions/available` 删除文档承诺。
