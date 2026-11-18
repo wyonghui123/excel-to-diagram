@@ -43,7 +43,8 @@ def test_view_config_has_expected_tabs(service):
     tab_ids = [tab['id'] for tab in tabs]
     assert tab_ids == [
         'all', 'control_parameter', 'line_type', 'doc_flow',
-        'approval', 'validation', 'simulate', 'health', 'trace', 'holds',
+        'approval', 'validation', 'notification', 'simulate', 'health',
+        'trace', 'holds',
     ]
     assert len(set(tab_ids)) == len(tab_ids)
 
@@ -116,6 +117,162 @@ def test_filters_are_composable(service):
     for item in result['items']:
         assert item['source'] == 'doc_flow'
         assert item['status'] == 'active'
+
+
+def _dimension_item(rule_key, **overrides):
+    item = {
+        'rule_key': rule_key,
+        'name': rule_key,
+        'source': 'bo_yaml',
+        'source_tags': [],
+        'rule_type': 'trigger',
+        'scope_bo': '',
+        'factors': {},
+        'detail': {},
+        'configurable': False,
+        'status': 'active',
+        'layer': 'L1',
+        'severity': '',
+        'enabled': True,
+    }
+    item.update(overrides)
+    return item
+
+
+def test_list_rules_dimension_filters(service, monkeypatch):
+    """维度筛选下沉：scope_bo 顶层，其余兼容 factors/detail 的 `<key>` 与 `<key>_id`。"""
+    items = [
+        _dimension_item(
+            'doc_flow:sales_to_shipment',
+            scope_bo='sales_order',
+            factors={'source_bo': 'sales_order', 'target_bo': 'shipment'},
+        ),
+        _dimension_item(
+            'control_parameter:ABC',
+            detail={'document_type': 301},
+            factors={'document_type_id': 301, 'line_type_id': 12,
+                     'item_group_id': 7},
+        ),
+        _dimension_item(
+            'approval:purchase_order',
+            scope_bo='purchase_order',
+        ),
+    ]
+    monkeypatch.setattr(
+        service, '_collect',
+        lambda include_draft=False: (items, {'bo_yaml': 'ok'}),
+        raising=False)
+
+    assert service.list_rules(source_bo='sales_order')['total'] == 1
+    assert service.list_rules(target_bo='shipment')['total'] == 1
+    assert service.list_rules(document_type='301')['total'] == 1
+    assert service.list_rules(line_type='12')['total'] == 1
+    assert service.list_rules(item_group='7')['total'] == 1
+    assert service.list_rules(scope_bo='purchase_order')['total'] == 1
+    assert service.list_rules(scope_bo='no_such_bo')['total'] == 0
+
+
+def test_get_rule_available_actions(service, monkeypatch):
+    """动作可用性由后端判定：最新 SAVE 带 draft_id ⇒ publish；无 PUBLISH ⇒ rollback False。"""
+    import meta.core.rule_targets as targets
+    import meta.services.rule_config_publish_service as publish_mod
+
+    items = [_dimension_item('control_parameter:ABC', configurable=True)]
+    monkeypatch.setattr(
+        service, '_collect',
+        lambda include_draft=True: (items, {'bo_yaml': 'ok'}),
+        raising=False)
+    monkeypatch.setattr(
+        targets, 'target_for_rule_key', lambda key: 'control_parameter_value')
+
+    class FakePublishService:
+        def history(self, target=None, rule_key=None, limit=20):
+            return {'items': [{'action': 'SAVE',
+                               'extra': {'draft_id': 9}}], 'total': 1}
+
+    monkeypatch.setattr(
+        publish_mod, 'get_rule_config_publish_service',
+        lambda: FakePublishService())
+
+    rule = service.get_rule('control_parameter:ABC')
+    actions = rule['available_actions']
+    assert actions['edit_config'] is True
+    assert actions['publish'] is True
+    assert actions['rollback'] is False
+    assert actions['reasons']['rollback'] == 'no_published_version'
+
+    # 非可配置来源：全部 false 且给出 not_configurable
+    non_target = _dimension_item('bo_yaml:x')
+    monkeypatch.setattr(
+        service, '_collect',
+        lambda include_draft=True: ([non_target], {'bo_yaml': 'ok'}),
+        raising=False)
+    monkeypatch.setattr(targets, 'target_for_rule_key', lambda key: None)
+    actions = service.get_rule('bo_yaml:x')['available_actions']
+    assert actions == {
+        'edit_config': False,
+        'publish': False,
+        'rollback': False,
+        'reasons': {
+            'edit_config': 'not_configurable',
+            'publish': 'not_configurable',
+            'rollback': 'not_configurable',
+        },
+    }
+
+
+def test_view_config_notification_options_and_p2(service):
+    """通知枚举与 P2 标记由后端 view-config 下发（前端不再硬编码）。"""
+    config = service.get_view_config()
+    options = config['notification_options']
+
+    assert 'bo.status_changed' in options['events']
+    assert options['channels'] == ['in_app', 'webhook', 'im', 'email', 'sms']
+    assert {entry['id'] for entry in options['recipient_kinds']} == {
+        'record_owner', 'creator', 'role', 'user', 'followers'}
+    assert {entry['id'] for entry in options['dedupe_modes']} == {
+        'per_event', 'per_recipient'}
+
+    tabs = {tab['id']: tab for tab in config['tabs']}
+    assert tabs['all']['p2'] is True
+    assert tabs['notification']['p2'] is True
+    assert tabs['health']['p2'] is False
+    assert tabs['holds']['p2'] is False
+
+
+def test_notification_descriptor_exposes_routing_fields(monkeypatch):
+    """通知规则路由字段由 descriptor 透出（页签列直接消费，不在前端解析规则）。"""
+    from types import SimpleNamespace
+
+    import meta.core.models as models_mod
+    import meta.core.rule_provider as provider_mod
+    import meta.services.rule_catalog_service as catalog
+
+    rule = SimpleNamespace(
+        id='R-N1', name='通知规则', rule_type='trigger',
+        source_tags=['notification'], condition='status == "approved"',
+        action='', message='', error_code='', target_fields=[], triggers=[],
+        recipients=[{'kind': 'record_owner'},
+                    {'kind': 'role', 'value': 'pm'}],
+        channels=['in_app', 'webhook'], event_name='bo.status_changed',
+        dedupe='per_recipient', enabled=True, priority=10, version='',
+        effective_from='', effective_to='', severity='', custom={},
+        hit_policy='', order_by=[],
+    )
+    monkeypatch.setattr(models_mod.registry, 'get_all',
+                        lambda: {'sales_order': object()})
+    monkeypatch.setattr(provider_mod, 'get_rule_provider',
+                        lambda: SimpleNamespace(get_rules=lambda obj: [rule]))
+
+    rows = catalog._bo_yaml_descriptors()
+    item = next(row for row in rows if 'notification' in row['source_tags'])
+    detail = item['detail']
+
+    assert detail['event_name'] == 'bo.status_changed'
+    assert detail['channels'] == ['in_app', 'webhook']
+    assert detail['recipient_kinds'] == ['record_owner', 'role']
+    assert detail['dedupe'] == 'per_recipient'
+    assert detail['condition_summary'] == 'status == "approved"'
 
 
 def test_doc_flow_descriptors_come_from_rule_table(tmp_path, monkeypatch):
@@ -403,7 +560,7 @@ class TestRuleCenterEndpoints:
 
         body = resp.get_json()
         assert body['success'] is True
-        assert len(body['data']['tabs']) == 10
+        assert len(body['data']['tabs']) == 11
 
     def test_trace_metadata_complete(self):
         """新增渲染语义必须可由 YAML 提供，前端不得回退到硬编码。"""

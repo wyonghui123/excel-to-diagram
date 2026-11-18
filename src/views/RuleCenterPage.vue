@@ -321,7 +321,7 @@
             <el-button type="primary" @click="reload">{{ messages.query }}</el-button>
           </div>
 
-          <el-table v-loading="loading" :data="pagedRows" border size="small">
+          <el-table v-loading="loading" :data="rows" border size="small">
             <el-table-column
               v-for="column in tab.columns || []"
               :key="column"
@@ -379,7 +379,9 @@
             class="pager"
             layout="total, sizes, prev, pager, next"
             :page-sizes="[20, 50, 100]"
-            :total="filteredRows.length"
+            :total="total"
+            @current-change="reload"
+            @size-change="reload(1)"
           />
         </template>
       </el-tab-pane>
@@ -552,6 +554,8 @@ const config = ref(FALLBACK_CONFIG)
 const activeTab = ref('')
 const loading = ref(false)
 const rows = ref([])
+// [规则中心 UI 下沉 2026-11-17] 目录页签使用服务端分页：total 由后端返回
+const total = ref(0)
 const filters = reactive({})
 const page = ref(1)
 const pageSize = ref(50)
@@ -682,30 +686,22 @@ const configTarget = computed(() => detailRow.value?.links?.edit?.target || '')
 
 const canWriteConfig = computed(() => auth.hasPermission('rule_center:write'))
 
-const canPublish = computed(() => {
-  const latest = historyRows.value[0]
-  return Boolean(
-    canWriteConfig.value &&
-    configTarget.value &&
-    latest?.action === 'SAVE' &&
-    latest?.extra?.draft_id
-  )
-})
+// [规则中心 UI 下沉 2026-11-17] 动作可用性以后端 available_actions 为准
+const availableActions = computed(() => detailRow.value?.available_actions || {})
+
+const canPublish = computed(() =>
+  canWriteConfig.value && Boolean(availableActions.value.publish)
+)
 
 const canRollback = computed(() =>
-  Boolean(
-    canWriteConfig.value &&
-    configTarget.value &&
-    historyRows.value.some(item => item.action === 'PUBLISH')
-  )
+  canWriteConfig.value && Boolean(availableActions.value.rollback)
 )
 
 // [规则模型 M7-4] 只有可写目标（控制参数取值 / 行类型确定）渲染配置表单
 const configValueRows = computed(() => detailRow.value?.detail?.values || [])
 
 const canEditConfig = computed(() =>
-  canWriteConfig.value &&
-  ['control_parameter_value', 'line_type_assignment'].includes(configTarget.value)
+  canWriteConfig.value && Boolean(availableActions.value.edit_config)
 )
 
 onMounted(async () => {
@@ -1045,10 +1041,11 @@ function resetFilters() {
   })
 }
 
-async function reload() {
+async function reload(pageValue) {
   const tab = currentTab.value
   if (!tab) {
     rows.value = []
+    total.value = 0
     return
   }
   if (tab.kind === 'holds') {
@@ -1074,21 +1071,30 @@ async function reload() {
   }
   if (tab.kind) {
     rows.value = []
+    total.value = 0
     return
   }
+  // [规则中心 UI 下沉 2026-11-17] 服务端分页/筛选：pageValue 来自分页组件，
+  // 其余调用（@click / @change 传事件对象）回到第 1 页。
+  page.value = Number.isInteger(pageValue) && pageValue > 0 ? pageValue : 1
   loading.value = true
-  page.value = 1
   try {
-    const params = { limit: 500, offset: 0 }
+    const params = {
+      limit: pageSize.value,
+      offset: (page.value - 1) * pageSize.value,
+    }
     if (tab.sources?.length) params.sources = tab.sources.join(',')
-    for (const key of ['keyword', 'rule_type', 'source', 'configurable', 'status']) {
-      if (filters[key]) params[key] = filters[key]
+    for (const key of tab.filters || []) {
+      const value = filters[key]
+      if (value !== '' && value !== null && value !== undefined) params[key] = value
     }
     const response = await listRules(params)
     rows.value = response.success ? response.data?.items || [] : []
+    total.value = response.success ? response.data?.total || 0 : 0
     if (!response.success) message.error(response.message || messages.value.catalog_failed)
   } catch {
     rows.value = []
+    total.value = 0
     message.error(messages.value.catalog_failed)
   } finally {
     loading.value = false
@@ -1142,9 +1148,8 @@ function snippetOf(row) {
 }
 
 function hasP2Action(tab) {
-  return (tab.actions || []).some(action =>
-    ['edit', 'publish', 'rollback', 'simulate', 'view_source'].includes(action)
-  )
+  // [规则中心 UI 下沉 2026-11-17] P2 标记由后端 view-config 派生
+  return Boolean(tab.p2)
 }
 
 async function openDetail(row) {

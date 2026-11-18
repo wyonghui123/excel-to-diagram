@@ -71,6 +71,7 @@ def get_view_config():
 
 @rule_center_bp.route('', methods=['GET'])
 @login_required
+@require_permission('rule_center:read')
 def list_rules():
     """规则目录：多来源聚合后按来源 / 类型 / 可配置 / 关键字筛选。"""
     args = request.args
@@ -87,6 +88,13 @@ def list_rules():
             # [规则模型 M7-2 2026-11-12] 治理字段筛选透传（FILTER_KEYS 已声明）
             severity=args.get('severity') or None,
             enabled=_as_bool(args.get('enabled')),
+            # [规则中心 UI 下沉 2026-11-17] 维度筛选下沉：由后端过滤，前端只透传
+            scope_bo=args.get('scope_bo') or None,
+            source_bo=args.get('source_bo') or None,
+            target_bo=args.get('target_bo') or None,
+            document_type=args.get('document_type') or None,
+            line_type=args.get('line_type') or None,
+            item_group=args.get('item_group') or None,
             # 管理面板默认可看到草稿；显式 include_draft=false 时只看生效态
             include_draft=_as_bool(args.get('include_draft')) is not False,
             limit=args.get('limit') or args.get('page_size') or 50,
