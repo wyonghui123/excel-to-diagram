@@ -47,6 +47,7 @@
 id: item_attribute_value
 name: 物料分层参数值
 table_name: item_attribute_values
+tenancy: exempt
 description: 物料分层参数值（L0/L2 因子列 + 类型化值列 value_text/number/boolean，hybrid 参数；2026-10-07：L1 职能域层砍除 + 值列形态收口）
 parent_object: item
 hierarchy:

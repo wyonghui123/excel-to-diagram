@@ -7,6 +7,7 @@
 id: notification_delivery
 name: 通知投递
 table_name: notification_deliveries
+tenancy: tenant
 description: 变更事件的通知投递事实（每 事件×订阅×通道 一行，含重试状态机）
 module: integration
 generic_api_mode: disabled

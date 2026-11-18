@@ -1,6 +1,7 @@
 id: org_member
 name: 组织成员
 table_name: org_members
+tenancy: tenant
 description: 组织成员关系（原 user_group_member.yaml, Plan A 迁移）
 aliases:
   - 组织成员

@@ -23,6 +23,8 @@
 from datetime import date, datetime, timedelta
 from typing import Any, Dict, List, Optional
 
+from meta.core.tenant_sql_guard import apply_tenant_scope, tenant_condition
+
 WEEKDAY_FIELDS = (
     'day_mask_mon', 'day_mask_tue', 'day_mask_wed', 'day_mask_thu',
     'day_mask_fri', 'day_mask_sat', 'day_mask_sun',
@@ -127,10 +129,10 @@ def resolve_resource_calendar(conn, resource_id: int,
     返回 None 表示整条链路都没有日历。
     """
     the_date = _normalize_date(as_of)
-    resource = _fetch_one(
-        conn,
+    _sql, _params = apply_tenant_scope(
         'SELECT id, calendar_id, location_id FROM resources WHERE id = ?',
-        (resource_id,))
+        (resource_id,), 'resources', data_source=conn)
+    resource = _fetch_one(conn, _sql, _params)
     if not resource:
         raise ResourceMatchingError(
             '资源不存在: {0}'.format(resource_id), 'RESOURCE_NOT_FOUND')
@@ -138,6 +140,8 @@ def resolve_resource_calendar(conn, resource_id: int,
     if resource['calendar_id']:
         return resource['calendar_id']
 
+    # [租户模型 P2] join 场景用 m. 前缀消除 tenant_id 列名歧义
+    _tc, _tp = tenant_condition('resource_group_members', conn, column_prefix='m.')
     groups = _fetch_all(
         conn,
         """
@@ -149,17 +153,18 @@ def resolve_resource_calendar(conn, resource_id: int,
           AND (m.valid_to IS NULL OR substr(m.valid_to, 1, 10) >= ?)
           AND g.is_active = 1
           AND g.calendar_id IS NOT NULL
+          {0}
         ORDER BY COALESCE(m.priority, 999999), m.id
-        """,
-        (resource_id, the_date, the_date))
+        """.format('AND ' + _tc if _tc else ''),
+        tuple([resource_id, the_date, the_date] + list(_tp)))
     if groups:
         return groups[0]['calendar_id']
 
     if resource['location_id']:
-        location = _fetch_one(
-            conn,
+        _sql, _params = apply_tenant_scope(
             'SELECT calendar_id FROM locations WHERE id = ?',
-            (resource['location_id'],))
+            (resource['location_id'],), 'locations', data_source=conn)
+        location = _fetch_one(conn, _sql, _params)
         if location and location['calendar_id']:
             return location['calendar_id']
 
@@ -178,24 +183,24 @@ def shift_windows_for_date(conn, calendar_id: int,
     (与 FR-005「不做多日历叠加」一致)。
     """
     date_str = _normalize_date(the_date)
-    calendar = _fetch_one(
-        conn,
+    _sql, _params = apply_tenant_scope(
         'SELECT id, status, {0} FROM calendars WHERE id = ?'.format(
             ', '.join(WEEKDAY_FIELDS)),
-        (calendar_id,))
+        (calendar_id,), 'calendars', data_source=conn)
+    calendar = _fetch_one(conn, _sql, _params)
     if not calendar:
         raise ResourceMatchingError(
             '日历不存在: {0}'.format(calendar_id), 'CALENDAR_NOT_FOUND')
     if (calendar.get('status') or 'active') != 'active':
         return []
 
-    exception = _fetch_one(
-        conn,
+    _sql, _params = apply_tenant_scope(
         """
         SELECT day_type FROM calendar_days
         WHERE calendar_id = ? AND substr(date, 1, 10) = ?
         """,
-        (calendar_id, date_str))
+        (calendar_id, date_str), 'calendar_days', data_source=conn)
+    exception = _fetch_one(conn, _sql, _params)
     day_type = exception['day_type'] if exception else None
     if day_type == 'holiday':
         return []
@@ -210,6 +215,8 @@ def shift_windows_for_date(conn, calendar_id: int,
     if not mask_enabled:
         return []
 
+    # [租户模型 P2] join 场景用 cs. 前缀消除 tenant_id 列名歧义
+    _tc, _tp = tenant_condition('calendar_shifts', conn, column_prefix='cs.')
     rows = _fetch_all(
         conn,
         """
@@ -224,9 +231,10 @@ def shift_windows_for_date(conn, calendar_id: int,
           AND s.is_active = 1
           AND (s.valid_from IS NULL OR substr(s.valid_from, 1, 10) <= ?)
           AND (s.valid_to IS NULL OR substr(s.valid_to, 1, 10) >= ?)
+          {0}
         ORDER BY cs.seq, cs.id
-        """,
-        (calendar_id, date_str, date_str, date_str, date_str))
+        """.format('AND ' + _tc if _tc else ''),
+        tuple([calendar_id, date_str, date_str, date_str, date_str] + list(_tp)))
 
     windows: List[Dict[str, Any]] = []
     for row in rows:
@@ -339,8 +347,7 @@ def _availability_entries(conn, resource_id: int,
     """读取与当天有交集的例外行(resource_availabilities)。"""
     day_start = datetime.strptime(date_str, '%Y-%m-%d')
     day_end = day_start + timedelta(days=1)
-    rows = _fetch_all(
-        conn,
+    _sql, _params = apply_tenant_scope(
         """
         SELECT id, resource_id, availability_type, start_at, end_at, reason, source
         FROM resource_availabilities
@@ -350,7 +357,9 @@ def _availability_entries(conn, resource_id: int,
         ORDER BY start_at, id
         """,
         (resource_id, day_end.strftime('%Y-%m-%d %H:%M:%S'),
-         day_start.strftime('%Y-%m-%d %H:%M:%S')))
+         day_start.strftime('%Y-%m-%d %H:%M:%S')), 'resource_availabilities',
+        data_source=conn)
+    rows = _fetch_all(conn, _sql, _params)
     entries: List[Dict[str, Any]] = []
     for row in rows:
         start = _parse_availability_datetime(row['start_at'], 'start_at')
@@ -430,10 +439,10 @@ def availability_overrides(conn, resource_id: int,
     overtime_minutes 含班次外的加班段。
     """
     date_str = _normalize_date(the_date)
-    resource = _fetch_one(
-        conn,
+    _sql, _params = apply_tenant_scope(
         'SELECT id, capacity_units, utilization_pct FROM resources WHERE id = ?',
-        (resource_id,))
+        (resource_id,), 'resources', data_source=conn)
+    resource = _fetch_one(conn, _sql, _params)
     if not resource:
         raise ResourceMatchingError(
             '资源不存在: {0}'.format(resource_id), 'RESOURCE_NOT_FOUND')
@@ -475,10 +484,10 @@ def available_minutes(conn, resource_id: int, the_date: Any = None,
       员工无排班 ⇒ 回退资源日历(原 P2c 口径)。
     """
     the_date = _normalize_date(the_date)
-    resource = _fetch_one(
-        conn,
+    _sql, _params = apply_tenant_scope(
         'SELECT id, capacity_units, utilization_pct FROM resources WHERE id = ?',
-        (resource_id,))
+        (resource_id,), 'resources', data_source=conn)
+    resource = _fetch_one(conn, _sql, _params)
     if not resource:
         raise ResourceMatchingError(
             '资源不存在: {0}'.format(resource_id), 'RESOURCE_NOT_FOUND')
@@ -537,8 +546,7 @@ def capacity_by_category(conn, resource_id: Optional[int] = None,
         scope_sql = 'resource_group_id = ?'
         scope_params = [group_id]
 
-    rows = _fetch_all(
-        conn,
+    _sql, _params = apply_tenant_scope(
         """
         SELECT id, resource_id, resource_group_id, capacity_category,
                capacity_uom_id, capacity_per_day, capacity_units,
@@ -550,7 +558,9 @@ def capacity_by_category(conn, resource_id: Optional[int] = None,
         ORDER BY capacity_category ASC,
                  COALESCE(valid_from, '0000-00-00') DESC, id DESC
         """.format(scope_sql),
-        tuple(scope_params + [the_date, the_date]))
+        tuple(scope_params + [the_date, the_date]), 'resource_capacities',
+        data_source=conn)
+    rows = _fetch_all(conn, _sql, _params)
 
     calendar_id: Optional[int] = None
     if resource_id is not None:
@@ -560,10 +570,10 @@ def capacity_by_category(conn, resource_id: Optional[int] = None,
         windows = _resource_windows(conn, resource_id, the_date,
                                     default_calendar_id)
     else:
-        group = _fetch_one(
-            conn,
+        _sql, _params = apply_tenant_scope(
             'SELECT calendar_id FROM resource_groups WHERE id = ?',
-            (group_id,))
+            (group_id,), 'resource_groups', data_source=conn)
+        group = _fetch_one(conn, _sql, _params)
         calendar_id = group['calendar_id'] if group and group['calendar_id'] \
             else default_calendar_id
         windows = shift_windows_for_date(conn, calendar_id, the_date) \
@@ -637,6 +647,12 @@ def match_resources(conn, skill_id: Optional[int] = None,
     ]
     where_params: List[Any] = [as_of_date, as_of_date]
 
+    # [租户模型 P2] 资源列表按租户收敛（join 场景用 r. 前缀消歧）
+    _tc, _tp = tenant_condition('resources', conn, column_prefix='r.')
+    if _tc:
+        where.append(_tc)
+        where_params.extend(_tp)
+
     if skill_id is not None:
         selected.append('cap.level AS level')
         joins.append(
@@ -685,20 +701,20 @@ def validate_assignment(conn, work_order_operation_id: int, resource_id: int,
               -> 时间窗合法 -> 同资源时间窗不重叠。
     工序本身无数字段(work_order_operations 无 qty), 故上限由调用方 max_qty 传入。
     """
-    operation = _fetch_one(
-        conn,
+    _sql, _params = apply_tenant_scope(
         'SELECT id, resource_group_id, required_skill_id '
         'FROM work_order_operations WHERE id = ?',
-        (work_order_operation_id,))
+        (work_order_operation_id,), 'work_order_operations', data_source=conn)
+    operation = _fetch_one(conn, _sql, _params)
     if not operation:
         raise ResourceMatchingError(
             '工序不存在: {0}'.format(work_order_operation_id),
             'OPERATION_NOT_FOUND')
 
-    resource = _fetch_one(
-        conn,
+    _sql, _params = apply_tenant_scope(
         'SELECT id, is_active, code FROM resources WHERE id = ?',
-        (resource_id,))
+        (resource_id,), 'resources', data_source=conn)
+    resource = _fetch_one(conn, _sql, _params)
     if not resource:
         raise ResourceMatchingError(
             '资源不存在: {0}'.format(resource_id), 'RESOURCE_NOT_FOUND')
@@ -724,8 +740,7 @@ def validate_assignment(conn, work_order_operation_id: int, resource_id: int,
 
     group_id = operation['resource_group_id']
     if group_id:
-        member = _fetch_one(
-            conn,
+        _sql, _params = apply_tenant_scope(
             """
             SELECT 1 AS ok FROM resource_group_members
             WHERE group_id = ? AND resource_id = ?
@@ -733,7 +748,9 @@ def validate_assignment(conn, work_order_operation_id: int, resource_id: int,
               AND (valid_to IS NULL OR substr(valid_to, 1, 10) >= ?)
             LIMIT 1
             """,
-            (group_id, resource_id, start_text[:10], start_text[:10]))
+            (group_id, resource_id, start_text[:10], start_text[:10]),
+            'resource_group_members', data_source=conn)
+        member = _fetch_one(conn, _sql, _params)
         if not member:
             raise ResourceMatchingError(
                 '资源 {0} 不属于工序指定的组 {1}'.format(
@@ -756,7 +773,10 @@ def validate_assignment(conn, work_order_operation_id: int, resource_id: int,
             overlap_sql += ' AND id <> ?'
             overlap_params.append(exclude_assignment_id)
         overlap_sql += ' ORDER BY planned_start, id LIMIT 1'
-        overlap = _fetch_one(conn, overlap_sql, tuple(overlap_params))
+        overlap_sql, overlap_params = apply_tenant_scope(
+            overlap_sql, tuple(overlap_params), 'resource_assignments',
+            data_source=conn)
+        overlap = _fetch_one(conn, overlap_sql, overlap_params)
         if overlap:
             raise ResourceMatchingError(
                 '资源 {0} 在 {1} ~ {2} 已有分配(id={3})'.format(
@@ -766,8 +786,7 @@ def validate_assignment(conn, work_order_operation_id: int, resource_id: int,
 
     warnings: List[str] = []
     if operation['required_skill_id']:
-        capability = _fetch_one(
-            conn,
+        _sql, _params = apply_tenant_scope(
             """
             SELECT 1 AS ok FROM resource_capabilities
             WHERE resource_id = ? AND skill_id = ?
@@ -776,7 +795,8 @@ def validate_assignment(conn, work_order_operation_id: int, resource_id: int,
             LIMIT 1
             """,
             (resource_id, operation['required_skill_id'], start_text[:10],
-             start_text[:10]))
+             start_text[:10]), 'resource_capabilities', data_source=conn)
+        capability = _fetch_one(conn, _sql, _params)
         if not capability:
             warnings.append('SKILL_NOT_VERIFIED')
 

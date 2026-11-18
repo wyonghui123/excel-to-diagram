@@ -413,14 +413,17 @@ class TestProductVersionSelfLogsE2E:
 
 class TestAuditApiParentOrUnionE2E:
     """GET /api/v1/audit/logs?object_type=permission_set&object_id=X
-                  &parent_object_type=permission_set&parent_object_id=X
-    应返回 (self 自身 OR child 父对象) 的联合结果, 而不是 AND 收窄到 0"""
+                  &parent_object_type=role&parent_object_id=X
+    应返回 (self 自身 OR child 父对象) 的联合结果, 而不是 AND 收窄到 0
+
+    注: 权限配置类审计的 parent_object_type 为 'role'
+    (permission_set_api.write_permission_config_audit / 前端 useAuditLogs 一致)。"""
 
     def test_or_union_returns_combined_logs(self, admin_session):
         """建 permission_set + 触发权限操作 → OR 联合查询应看到所有相关日志"""
         permission_set_id = _create_role(admin_session)
         try:
-            # 触发 1 次权限操作, 写 parent_object_type='permission_set' 的日志
+            # 触发 1 次权限操作, 写 parent_object_type='role' 的日志
             r = admin_session.put(
                 f'{BASE_URL}/api/v1/permission-sets/{permission_set_id}/permissions',
                 json={'permission_ids': []}
@@ -432,7 +435,7 @@ class TestAuditApiParentOrUnionE2E:
                 admin_session, expect_total=2,
                 object_type='permission_set',
                 object_id=permission_set_id,
-                parent_object_type='permission_set',
+                parent_object_type='role',
                 parent_object_id=permission_set_id,
             )
             assert status == 200
@@ -454,7 +457,7 @@ class TestAuditApiParentOrUnionE2E:
             _delete_role(admin_session, permission_set_id)
 
     def test_parent_only_query_returns_child_logs(self, admin_session):
-        """只传 parent_object_type+parent_object_id (不传 self) 应能查到 child 日志"""
+        """只传 parent_object_type=role+parent_object_id (不传 self) 应能查到 child 日志"""
         permission_set_id = _create_role(admin_session)
         try:
             r = admin_session.put(
@@ -466,7 +469,7 @@ class TestAuditApiParentOrUnionE2E:
             # 只传 parent, 应走纯 parent_object 查询
             status, body = _wait_audit_logs(
                 admin_session, expect_total=1,
-                parent_object_type='permission_set',
+                parent_object_type='role',
                 parent_object_id=permission_set_id,
             )
             assert status == 200

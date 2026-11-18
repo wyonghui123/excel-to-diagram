@@ -566,7 +566,7 @@
       "table": "change_request_lines"
     },
     "change_subscription": {
-      "hash": "b8cb59910a4b0316948b73b3c67a8fe4",
+      "hash": "43ebe6aa8c2eafb85fbae41ef79cd0fe",
       "fields": [
         "id",
         "user_id",
@@ -576,6 +576,7 @@
         "filter_condition",
         "webhook_url",
         "webhook_secret",
+        "connection_id",
         "enabled",
         "created_at"
       ],
@@ -1486,6 +1487,24 @@
       ],
       "table": "hu_transactions"
     },
+    "import_staging_rows": {
+      "hash": "6dbd34c5f44395aa20d854f3bd9128ab",
+      "fields": [
+        "id",
+        "batch_run_id",
+        "batch_no",
+        "object_type",
+        "row_no",
+        "raw_payload",
+        "status",
+        "error_field",
+        "error_code",
+        "error_message",
+        "target_record_id",
+        "created_at"
+      ],
+      "table": "import_staging_rows"
+    },
     "incoterm": {
       "hash": "2c7fc2d7d291158f4afeb8ed8433bc22",
       "fields": [
@@ -1509,6 +1528,27 @@
         "created_at"
       ],
       "table": "incoterms"
+    },
+    "integration_connection": {
+      "hash": "76eeeb058e8f63360cf11694a0447606",
+      "fields": [
+        "id",
+        "code",
+        "name",
+        "channel_type",
+        "direction",
+        "endpoint",
+        "auth_type",
+        "secret_ref",
+        "header_template",
+        "timeout_ms",
+        "retry_max",
+        "enabled",
+        "owner_user_id",
+        "created_at",
+        "updated_at"
+      ],
+      "table": "integration_connection"
     },
     "inventory_adjustment": {
       "hash": "200c81b62988df3d0ec4e81a64d2992d",
@@ -1987,6 +2027,29 @@
         "updated_at"
       ],
       "table": "menu_permissions"
+    },
+    "notification_delivery": {
+      "hash": "db15a99e6cc07e55098f63a148bec61f",
+      "fields": [
+        "id",
+        "event_id",
+        "subscription_id",
+        "recipient_key",
+        "rule_id",
+        "user_id",
+        "connection_id",
+        "channel",
+        "target",
+        "target_type",
+        "direction",
+        "status",
+        "attempts",
+        "last_error",
+        "next_retry_at",
+        "delivered_at",
+        "created_at"
+      ],
+      "table": "notification_deliveries"
     },
     "number_sequence": {
       "hash": "897d5eb96a9f469fc9d73214eacc48da",
@@ -4068,6 +4131,26 @@
       ],
       "table": "tax_rates"
     },
+    "tenant": {
+      "hash": "73b2fec6ae650f35232342ecd6e5b19e",
+      "fields": [
+        "created_by",
+        "updated_by",
+        "id",
+        "global_id",
+        "code",
+        "name",
+        "tenant_type",
+        "status",
+        "region",
+        "allowed_regions",
+        "parent_tenant_id",
+        "description",
+        "created_at",
+        "updated_at"
+      ],
+      "table": "tenants"
+    },
     "territory": {
       "hash": "24269e46ca780c3a10e8c28ec96d9b02",
       "fields": [
@@ -4702,5 +4785,5 @@
       "table": "work_order_operations"
     }
   },
-  "last_sync": "2026-11-15T17:45:52.033202"
+  "last_sync": "2026-11-17T21:09:51.074931"
 }

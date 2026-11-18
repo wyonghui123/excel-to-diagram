@@ -22,6 +22,7 @@
 id: attribute_scope
 name: 属性适用范围
 table_name: attribute_scopes
+tenancy: exempt
 description: 属性适用范围——属性作用于哪些对象或物料分类，以及是否必填
 display_name_field: scope_ref
 aspects: [audit_aspect]

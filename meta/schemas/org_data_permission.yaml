@@ -5,6 +5,7 @@
 id: org_data_permission
 name: 组织数据权限
 table_name: org_data_permissions
+tenancy: tenant
 description: 组织的数据访问权限
 
 semantics:

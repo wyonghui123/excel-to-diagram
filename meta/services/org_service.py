@@ -42,6 +42,30 @@ class OrgService:
     def __init__(self, ds):
         self.ds = ds
 
+    # ========== 租户作用域（P2） ==========
+
+    def _tenant(self, table: str, prefix: str = '') -> tuple:
+        """[租户模型 P2] 生成租户谓词片段；表无 tenant_id 列或降级时返回 ('', [])。"""
+        from meta.core.tenant_sql_guard import tenant_condition
+
+        return tenant_condition(table, self.ds, column_prefix=prefix)
+
+    def _insert_scoped(self, verb: str, table: str, columns: list, values: list):
+        """[租户模型 P2] 写路径自动补 tenant_id（表有该列时）。"""
+        from meta.core.tenant_context import current_tenant_id
+        from meta.core.tenant_sql_guard import has_tenant_column
+
+        columns = list(columns)
+        values = list(values)
+        if has_tenant_column(self.ds, table):
+            columns.append('tenant_id')
+            values.append(current_tenant_id())
+        placeholders = ', '.join(['?'] * len(columns))
+        self.ds.execute(
+            f"{verb} INTO {table} ({', '.join(columns)}) VALUES ({placeholders})",
+            values,
+        )
+
     def _rows_to_dicts(self, cursor) -> List[Dict[str, Any]]:
         columns = [desc[0] for desc in cursor.description] if cursor.description else []
         return [dict(zip(columns, row)) for row in cursor.fetchall()]
@@ -52,8 +76,10 @@ class OrgService:
         P8 Sunset: get_group 已删除，这里使用 BO 框架的查询
         但保留方法签名（兼容可能的 @audit_log 装饰器使用）
         """
+        _tc, _tp = self._tenant('orgs')
         cursor = self.ds.execute(
-            "SELECT * FROM orgs WHERE id = ?", [object_id]
+            f"SELECT * FROM orgs WHERE id = ?{(' AND ' + _tc) if _tc else ''}",
+            [object_id, *_tp]
         )
         rows = self._rows_to_dicts(cursor)
         return rows[0] if rows else None
@@ -70,8 +96,10 @@ class OrgService:
 
         P8 保留：被业务方法 get_managed_orgs 等间接使用
         """
+        _tc, _tp = self._tenant('orgs')
         cursor = self.ds.execute(
-            "SELECT * FROM orgs WHERE code = ?", [code]
+            f"SELECT * FROM orgs WHERE code = ?{(' AND ' + _tc) if _tc else ''}",
+            [code, *_tp]
         )
         rows = self._rows_to_dicts(cursor)
         return rows[0] if rows else None
@@ -80,25 +108,27 @@ class OrgService:
 
     def get_org_members(self, org_id: int) -> List[Dict[str, Any]]:
         """获取组织成员"""
+        _tc, _tp = self._tenant('org_members', 'm.')
         cursor = self.ds.execute(
-            """SELECT m.*, u.username, u.display_name, u.email
+            f"""SELECT m.*, u.username, u.display_name, u.email
                FROM org_members m
                LEFT JOIN users u ON m.user_id = u.id
-               WHERE m.org_id = ?
+               WHERE m.org_id = ?{(' AND ' + _tc) if _tc else ''}
                ORDER BY m.is_manager DESC, u.username""",
-            [org_id]
+            [org_id, *_tp]
         )
         return self._rows_to_dicts(cursor)
 
     def get_user_orgs(self, user_id: int) -> List[Dict[str, Any]]:
         """获取用户所属的组织"""
+        _tc, _tp = self._tenant('org_members', 'm.')
         cursor = self.ds.execute(
-            """SELECT g.*, m.is_manager
+            f"""SELECT g.*, m.is_manager
                FROM org_members m
                LEFT JOIN orgs g ON m.org_id = g.id
-               WHERE m.user_id = ?
+               WHERE m.user_id = ?{(' AND ' + _tc) if _tc else ''}
                ORDER BY g.name""",
-            [user_id]
+            [user_id, *_tp]
         )
         return self._rows_to_dicts(cursor)
 
@@ -109,9 +139,10 @@ class OrgService:
         所有"用户 → 权限集/权限"的口径（功能权限、菜单、数据权限）都应改用本方法返回的
         org ID 集合做 `gr.org_id IN (...)` 过滤，替代原来"仅查直属 org_members.org_id"。
         """
+        _tc, _tp = self._tenant('org_members')
         cursor = self.ds.execute(
-            "SELECT DISTINCT org_id FROM org_members WHERE user_id = ?",
-            [user_id]
+            f"SELECT DISTINCT org_id FROM org_members WHERE user_id = ?{(' AND ' + _tc) if _tc else ''}",
+            [user_id, *_tp]
         )
         direct_ids = [row[0] for row in cursor.fetchall()]
         effective = set(direct_ids)
@@ -125,9 +156,10 @@ class OrgService:
         if not org_ids:
             return []
         placeholders = ','.join('?' * len(org_ids))
+        _tc, _tp = self._tenant('org_members')
         cursor = self.ds.execute(
-            f"SELECT DISTINCT user_id FROM org_members WHERE org_id IN ({placeholders})",
-            org_ids
+            f"SELECT DISTINCT user_id FROM org_members WHERE org_id IN ({placeholders}){(' AND ' + _tc) if _tc else ''}",
+            [*org_ids, *_tp]
         )
         return [row[0] for row in cursor.fetchall()]
 
@@ -148,10 +180,11 @@ class OrgService:
             )
             return False
         try:
-            self.ds.execute(
-                """INSERT OR REPLACE INTO org_members (user_id, org_id, is_manager)
-                   VALUES (?, ?, 0)""",
-                [user_id, org_id]
+            self._insert_scoped(
+                'INSERT OR REPLACE',
+                'org_members',
+                ['user_id', 'org_id', 'is_manager'],
+                [user_id, org_id, 0],
             )
             return True
         except Exception:
@@ -160,9 +193,10 @@ class OrgService:
     def remove_member(self, org_id: int, user_id: int) -> bool:
         """从组织移除成员"""
         try:
+            _tc, _tp = self._tenant('org_members')
             self.ds.execute(
-                "DELETE FROM org_members WHERE org_id = ? AND user_id = ?",
-                [org_id, user_id]
+                f"DELETE FROM org_members WHERE org_id = ? AND user_id = ?{(' AND ' + _tc) if _tc else ''}",
+                [org_id, user_id, *_tp]
             )
             return True
         except Exception:
@@ -170,9 +204,10 @@ class OrgService:
 
     def is_member(self, org_id: int, user_id: int) -> bool:
         """检查用户是否为组成员"""
+        _tc, _tp = self._tenant('org_members')
         cursor = self.ds.execute(
-            "SELECT 1 FROM org_members WHERE org_id = ? AND user_id = ?",
-            [org_id, user_id]
+            f"SELECT 1 FROM org_members WHERE org_id = ? AND user_id = ?{(' AND ' + _tc) if _tc else ''}",
+            [org_id, user_id, *_tp]
         )
         return cursor.fetchone() is not None
 
@@ -197,9 +232,10 @@ class OrgService:
 
     def get_child_orgs(self, org_id: int) -> List[Dict[str, Any]]:
         """获取子组织"""
+        _tc, _tp = self._tenant('orgs')
         cursor = self.ds.execute(
-            "SELECT * FROM orgs WHERE parent_id = ? ORDER BY name",
-            [org_id]
+            f"SELECT * FROM orgs WHERE parent_id = ?{(' AND ' + _tc) if _tc else ''} ORDER BY name",
+            [org_id, *_tp]
         )
         return self._rows_to_dicts(cursor)
 
@@ -241,9 +277,11 @@ class OrgService:
 
         P9 修复: get_all_groups 已 Sunset，使用 SQL 直接查询代替
         """
+        _tc, _tp = self._tenant('orgs')
         cursor = self.ds.execute(
-            "SELECT id, name, code, parent_id, manager_id, description, created_at "
-            "FROM orgs ORDER BY parent_id, name"
+            f"SELECT id, name, code, parent_id, manager_id, description, created_at "
+            f"FROM orgs{(' WHERE ' + _tc) if _tc else ''} ORDER BY parent_id, name",
+            [*_tp]
         )
         all_groups = self._rows_to_dicts(cursor)
         group_map = {g['id']: g for g in all_groups}
@@ -279,7 +317,10 @@ class OrgService:
             scope = OrgAdminScopeService(self.ds).get_manageable_org_ids(user_id)
             if scope is None:
                 # 通配：全组织（该用户权限集含 org '*' 规则）
-                rows = self.ds.execute("SELECT id FROM orgs").fetchall()
+                _tc, _tp = self._tenant('orgs')
+                rows = self.ds.execute(
+                    f"SELECT id FROM orgs{(' WHERE ' + _tc) if _tc else ''}", [*_tp]
+                ).fetchall()
                 return [r[0] for r in rows]
             managed.update(scope or set())
         except Exception:
@@ -302,8 +343,10 @@ class OrgService:
             return False
         
         target_groups = set()
+        _tc, _tp = self._tenant('org_members')
         cursor = self.ds.execute(
-            "SELECT org_id FROM org_members WHERE user_id = ?", [target_id]
+            f"SELECT org_id FROM org_members WHERE user_id = ?{(' AND ' + _tc) if _tc else ''}",
+            [target_id, *_tp]
         )
         for row in cursor.fetchall():
             target_groups.add(row[0])
@@ -313,7 +356,11 @@ class OrgService:
     def get_manageable_users(self, operator_id: int, has_all_permission: bool = False) -> List[int]:
         """获取操作者可管理的用户ID列表"""
         if has_all_permission:
-            cursor = self.ds.execute("SELECT id FROM users WHERE status = 'active'")
+            _tc, _tp = self._tenant('users')
+            cursor = self.ds.execute(
+                f"SELECT id FROM users WHERE status = 'active'{(' AND ' + _tc) if _tc else ''}",
+                [*_tp]
+            )
             return [row[0] for row in cursor.fetchall()]
 
         managed_groups = self.get_managed_orgs(operator_id)
@@ -321,9 +368,10 @@ class OrgService:
             return []
 
         placeholders = ','.join(['?' for _ in managed_groups])
+        _tc, _tp = self._tenant('org_members')
         cursor = self.ds.execute(
-            f"SELECT DISTINCT user_id FROM org_members WHERE org_id IN ({placeholders})",
-            managed_groups
+            f"SELECT DISTINCT user_id FROM org_members WHERE org_id IN ({placeholders}){(' AND ' + _tc) if _tc else ''}",
+            [*managed_groups, *_tp]
         )
         return [row[0] for row in cursor.fetchall()]
 
@@ -415,7 +463,11 @@ class OrgService:
 
     def get_org_name(self, org_id: int) -> str:
         """取组织名称（缺失返回空串）"""
-        cursor = self.ds.execute("SELECT name FROM orgs WHERE id = ?", [org_id])
+        _tc, _tp = self._tenant('orgs')
+        cursor = self.ds.execute(
+            f"SELECT name FROM orgs WHERE id = ?{(' AND ' + _tc) if _tc else ''}",
+            [org_id, *_tp]
+        )
         row = cursor.fetchone()
         return row[0] if row else ''
 

@@ -146,7 +146,7 @@ class ChangeEventWorker:
         now = datetime.now().isoformat()
         try:
             rows = self.ds.execute(
-                'SELECT o.id FROM message_occurrences o '
+                'SELECT o.id, o.tenant_id FROM message_occurrences o '
                 'LEFT JOIN notification_deliveries d '
                 "  ON d.source_type = 'message' AND d.source_id = o.id "
                 " AND d.recipient_key = 'user:' || o.user_id AND d.channel = 'in_app' "
@@ -160,13 +160,18 @@ class ChangeEventWorker:
             return 0
 
         processed = 0
+        from meta.core.tenant_context import tenant_scope
+
         for row in rows or []:
             occurrence_id = int(row[0])
+            row_tenant = row[1] if len(row) > 1 else None
             occurrence = self.ds.find_by_id('message_occurrences', occurrence_id)
             if not occurrence:
                 continue
             try:
-                result = self.dispatcher.dispatch_message(occurrence)
+                # [租户模型 P2] 后台线程按消息归属租户切作用域，避免下游写入落成默认 1
+                with tenant_scope(occurrence.get('tenant_id', row_tenant)):
+                    result = self.dispatcher.dispatch_message(occurrence)
                 if result.get('status') != 'skipped':
                     processed += 1
             except Exception as e:

@@ -1,6 +1,7 @@
 id: attachment_link
 name: 附件关联
 table_name: attachment_links
+tenancy: tenant
 description: 附件与任意业务对象的多态链接（链接角色 / 顺序 / 主文件 / 可见性）。
 
 resource:

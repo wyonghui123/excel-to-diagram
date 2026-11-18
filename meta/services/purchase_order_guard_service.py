@@ -110,37 +110,57 @@ def _changed(data: Dict[str, Any], old: Dict[str, Any], field: str) -> bool:
 class _PurchaseOrderAmountService(SalesOrderAmountService):
     """金额算术复用 SO 服务，只换四张表的加载 / 写回。"""
 
+    def _scope(self, table: str, sql: str, params: Optional[List[Any]]) -> tuple:
+        """[租户模型 P2] 追加租户谓词；表无 tenant_id 列或降级时原样返回。"""
+        from meta.core.tenant_sql_guard import tenant_condition
+
+        clause, extra = tenant_condition(table, self.ds)
+        current = list(params or [])
+        if not clause:
+            return sql, current
+        return '{0} AND {1}'.format(sql, clause), current + extra
+
     def _load_line(self, line_id: Any) -> Optional[Dict[str, Any]]:
-        rows = self.ds.query(
+        sql, params = self._scope(
+            'purchase_order_lines',
             'SELECT id, order_id, qty, unit_price, tax_code_id, tax_recoverable, '
             'header_discount_amount, header_surcharge_amount '
             'FROM purchase_order_lines WHERE id = ?', [line_id])
+        rows = self.ds.query(sql, params)
         return rows[0] if rows else None
 
     def _load_order(self, order_id: Any) -> Optional[Dict[str, Any]]:
-        rows = self.ds.query(
+        sql, params = self._scope(
+            'purchase_orders',
             'SELECT id, document_type_id, order_date, currency_id '
             'FROM purchase_orders WHERE id = ?', [order_id])
+        rows = self.ds.query(sql, params)
         return rows[0] if rows else None
 
     def _sum_lines(self, order_id: Any):
-        return self.ds.query(
+        sql, params = self._scope(
+            'purchase_order_lines',
             'SELECT net_amount, tax_amount, gross_amount FROM purchase_order_lines '
             'WHERE order_id = ? AND status <> ?', [order_id, 'cancelled'])
+        return self.ds.query(sql, params)
 
     def _write_line(self, line_id: Any, values: Dict[str, Any]) -> None:
         payload = {k: _as_float(v) for k, v in values.items()}
         columns = ', '.join('{0} = ?'.format(k) for k in payload)
-        self.ds.execute(
+        sql, params = self._scope(
+            'purchase_order_lines',
             'UPDATE purchase_order_lines SET {0} WHERE id = ?'.format(columns),
             list(payload.values()) + [line_id])
+        self.ds.execute(sql, params)
 
     def _write_order(self, order_id: Any, values: Dict[str, Any]) -> None:
         payload = {k: _as_float(v) for k, v in values.items()}
         columns = ', '.join('{0} = ?'.format(k) for k in payload)
-        self.ds.execute(
+        sql, params = self._scope(
+            'purchase_orders',
             'UPDATE purchase_orders SET {0} WHERE id = ?'.format(columns),
             list(payload.values()) + [order_id])
+        self.ds.execute(sql, params)
 
 
 class PurchaseOrderGuardService:
@@ -163,7 +183,8 @@ class PurchaseOrderGuardService:
             non_recoverable = values.get('tax_amount')
         else:
             non_recoverable = 0
-        self.ds.execute(
+        self._execute_scoped(
+            'purchase_order_lines',
             'UPDATE purchase_order_lines SET non_recoverable_tax_amount = ? '
             'WHERE id = ?', [_as_float(non_recoverable), line_id])
         values['non_recoverable_tax_amount'] = non_recoverable
@@ -767,7 +788,8 @@ class PurchaseOrderGuardService:
     def _load_project_task(self, task_id: Any) -> Optional[Dict[str, Any]]:
         if _is_blank(task_id):
             return None
-        rows = self._query(
+        rows = self._query_scoped(
+            'project_tasks',
             'SELECT id, project_id, task_type, status FROM project_tasks '
             'WHERE id = ?', [task_id])
         return rows[0] if rows else None
@@ -838,8 +860,8 @@ class PurchaseOrderGuardService:
         }.get(str(demand_bo or '').strip())
         if not table or _is_blank(demand_line_id):
             return None
-        rows = self._query('SELECT qty FROM {0} WHERE id = ?'.format(table),
-                           [demand_line_id])
+        rows = self._query_scoped(table, 'SELECT qty FROM {0} WHERE id = ?'.format(table),
+                                  [demand_line_id])
         if not rows:
             return None
         return _num(rows[0].get('qty'))
@@ -862,7 +884,8 @@ class PurchaseOrderGuardService:
         if not rows:
             return 0
         now = self._now()
-        self.ds.execute(
+        self._execute_scoped(
+            'demand_allocations',
             'UPDATE demand_allocations SET status = ?, reversed_at = ? '
             'WHERE {0}'.format(' AND '.join(clauses)),
             ['reversed', now] + params)
@@ -878,10 +901,31 @@ class PurchaseOrderGuardService:
     def _query(self, sql: str, params: Optional[List[Any]] = None) -> List[Dict[str, Any]]:
         return self.ds.query(sql, params or [])
 
+    def _scope(self, table: str, sql: str,
+               params: Optional[List[Any]] = None) -> tuple:
+        """[租户模型 P2] 追加租户谓词；表无 tenant_id 列或降级时原样返回。"""
+        from meta.core.tenant_sql_guard import tenant_condition
+
+        clause, extra = tenant_condition(table, self.ds)
+        current = list(params or [])
+        if not clause:
+            return sql, current
+        return '{0} AND {1}'.format(sql, clause), current + extra
+
+    def _query_scoped(self, table: str, sql: str,
+                      params: Optional[List[Any]] = None) -> List[Dict[str, Any]]:
+        sql, params = self._scope(table, sql, params)
+        return self._query(sql, params)
+
+    def _execute_scoped(self, table: str, sql: str, params: List[Any]):
+        sql, params = self._scope(table, sql, params)
+        return self.ds.execute(sql, params)
+
     def _load_order(self, order_id: Any) -> Optional[Dict[str, Any]]:
         if _is_blank(order_id):
             return None
-        rows = self._query(
+        rows = self._query_scoped(
+            'purchase_orders',
             'SELECT id, order_no, status, document_type_id, purchase_org_id, '
             '       purchase_legal_entity_id, supplier_party_id, currency_id, '
             '       exchange_rate, exchange_rate_type, exchange_rate_date, '
@@ -892,7 +936,8 @@ class PurchaseOrderGuardService:
     def _load_line(self, line_id: Any) -> Optional[Dict[str, Any]]:
         if _is_blank(line_id):
             return None
-        rows = self._query(
+        rows = self._query_scoped(
+            'purchase_order_lines',
             'SELECT id, order_id, line_type_id, item_id, uom_id, qty, unit_price, '
             '       tax_code_id, tax_rate_percent, tax_recoverable, parent_line_id, '
             '       pricing_mode '
@@ -902,7 +947,8 @@ class PurchaseOrderGuardService:
     def _load_type(self, type_id: Any) -> Optional[Dict[str, Any]]:
         if _is_blank(type_id):
             return None
-        rows = self._query(
+        rows = self._query_scoped(
+            'type_definitions',
             'SELECT id, code, name, scope_bo, level, status, document_category, '
             '       line_category, default_type_id, number_sequence_id '
             'FROM type_definitions WHERE id = ?', [type_id])

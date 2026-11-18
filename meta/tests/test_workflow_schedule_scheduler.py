@@ -78,8 +78,8 @@ def _now():
 # ─────────────────────────────────────────────────────────────────────────────
 
 @pytest.mark.unit
-class Test作业集派生:
-    def test_schedule_定义派生为作业(self, ds):
+class TestJobSetDerivation:
+    def test_schedule_definition_derives_jobs(self, ds):
         """[C6-1] code=workflow_key、schedule=声明 cron、handler 占位"""
         _publish_schedule(ds, "wf-morning", "0 3 * * *")
         sched = WorkflowScheduleScheduler(ds)
@@ -91,7 +91,7 @@ class Test作业集派生:
         assert sched.is_registered("wf-morning") is True
         assert sched.is_registered("nope") is False
 
-    def test_非schedule定义不入作业集(self, ds):
+    def test_non_schedule_definition_not_in_job_set(self, ds):
         """[C6-2] manual / event / api 定义不进 schedule 作业集"""
         publish_workflow(ds, workflow_key="wf-manual", name="手动",
                          nodes=_nodes(), trigger_kind="manual")
@@ -104,14 +104,14 @@ class Test作业集派生:
         sched = WorkflowScheduleScheduler(ds)
         assert sched.codes() == {"wf-time"}
 
-    def test_取每个key的最新版(self, ds):
+    def test_takes_latest_version_per_key(self, ds):
         """[C6-3] 生效版语义：改版后按最新 cron 派生"""
         _publish_schedule(ds, "wf-a", "0 3 * * *")
         _publish_schedule(ds, "wf-a", "0 9 * * *")
         sched = WorkflowScheduleScheduler(ds)
         assert sched._jobs[0]["schedule"] == "0 9 * * *"
 
-    def test_脏定义跳过不拖垮整轮(self, ds):
+    def test_bad_definition_skipped_without_breaking_round(self, ds):
         """[C6-6] 历史空 trigger_expr 的 schedule 行 → 跳过并告警"""
         _publish_schedule(ds, "wf-ok", "0 3 * * *")
         with ds.transaction():
@@ -131,8 +131,8 @@ class Test作业集派生:
 # ─────────────────────────────────────────────────────────────────────────────
 
 @pytest.mark.unit
-class TestRefresh增量:
-    def test_未变更沿用下次触发(self, ds):
+class TestRefreshIncremental:
+    def test_unchanged_keeps_next_run_at(self, ds):
         """[C6-4] schedule 未变 → _next_run 原值保留（不因重算漂移）"""
         _publish_schedule(ds, "wf-a", "0 3 * * *")
         sched = WorkflowScheduleScheduler(ds)
@@ -141,7 +141,7 @@ class TestRefresh增量:
         sched.refresh_jobs()
         assert sched._next_run["wf-a"] == before
 
-    def test_变更后重算下次触发(self, ds):
+    def test_changed_recomputes_next_run_at(self, ds):
         """[C6-5] 改版 schedule → 重算下次触发"""
         _publish_schedule(ds, "wf-a", "0 3 * * *")
         sched = WorkflowScheduleScheduler(ds)
@@ -157,8 +157,8 @@ class TestRefresh增量:
 # ─────────────────────────────────────────────────────────────────────────────
 
 @pytest.mark.unit
-class Test到期触发:
-    def test_tick_到点唤起Run(self, ds):
+class TestDueTrigger:
+    def test_tick_triggers_run_when_due(self, ds):
         """[C6-7] 下次触发已过 → tick 派生 + 到期扫描 → 唤起 Run"""
         _publish_schedule(ds, "wf-a", "0 3 * * *")
         sched = WorkflowScheduleScheduler(ds)
@@ -171,7 +171,7 @@ class Test到期触发:
         # 触发后下次触发被重排到未来
         assert sched._next_run["wf-a"] > datetime.now()
 
-    def test_tick_未到点不触发(self, ds):
+    def test_tick_no_trigger_when_not_due(self, ds):
         """[C6-8] 未到期 → 不唤起"""
         _publish_schedule(ds, "wf-a", "0 3 * * *")
         sched = WorkflowScheduleScheduler(ds)
@@ -185,7 +185,7 @@ class Test到期触发:
 
 @pytest.mark.unit
 class TestRunNow:
-    def test_run_now_唤起Run(self, ds):
+    def test_run_now_triggers_run(self, ds):
         """[C6-9] run_now 直达 workflow_engine.start_run"""
         _publish_schedule(ds, "wf-a", "0 3 * * *")
         sched = WorkflowScheduleScheduler(ds)
@@ -193,12 +193,12 @@ class TestRunNow:
         assert _run_count(ds, "wf-a") == 1
         assert sched._last_result["wf-a"]["trigger_kind"] == "schedule"
 
-    def test_run_now_未知code返回False(self, ds):
+    def test_run_now_unknown_code_returns_false(self, ds):
         """[C6-10] 非当前派生作业 → False（不误派发）"""
         sched = WorkflowScheduleScheduler(ds)
         assert sched.run_now("wf-unknown") is False
 
-    def test_唤起Run带节点任务(self, ds):
+    def test_run_with_node_tasks(self, ds):
         """[C6-11] 唤起后 Run 内含定义克隆出的任务（进度可派生）"""
         _publish_schedule(ds, "wf-a", "0 3 * * *")
         sched = WorkflowScheduleScheduler(ds)
@@ -209,12 +209,72 @@ class TestRunNow:
 
 
 # ─────────────────────────────────────────────────────────────────────────────
+# 6. [租户模型 P2] 作业归属租户 + 唤起作用域
+# ─────────────────────────────────────────────────────────────────────────────
+
+@pytest.mark.unit
+class TestTenantScope:
+    def test_job_carries_definition_tenant(self, ds):
+        _publish_schedule(ds, "wf-tenant", "0 3 * * *")
+        with ds.transaction():
+            ds.execute(
+                "UPDATE workflows SET tenant_id = 2 WHERE workflow_key = 'wf-tenant'")
+        sched = WorkflowScheduleScheduler(ds)
+        assert sched._jobs[0]["tenant_id"] == 2
+
+    def test_run_now_within_tenant_scope(self, ds, monkeypatch):
+        import meta.core.workflow_schedule_scheduler as mod
+        from meta.core.tenant_context import current_tenant_id
+
+        _publish_schedule(ds, "wf-tenant2", "0 3 * * *")
+        with ds.transaction():
+            ds.execute(
+                "UPDATE workflows SET tenant_id = 3 WHERE workflow_key = 'wf-tenant2'")
+        sched = WorkflowScheduleScheduler(ds)
+        seen = {}
+
+        def _fake_start_run(data_source, workflow_key, trigger_kind):
+            seen["tenant"] = current_tenant_id()
+            seen["key"] = workflow_key
+            return object()
+
+        monkeypatch.setattr(mod, "start_run", _fake_start_run)
+        assert sched.run_now("wf-tenant2") is True
+        assert seen == {"tenant": 3, "key": "wf-tenant2"}
+
+    def test_fallback_default_tenant_without_column(self, ds):
+        from meta.core.tenancy import DEFAULT_TENANT_ID
+
+        _publish_schedule(ds, "wf-legacy", "0 3 * * *")
+        sched = WorkflowScheduleScheduler(ds)
+        assert sched._jobs[0]["tenant_id"] == DEFAULT_TENANT_ID
+
+    def test_run_and_tasks_inherit_definition_tenant(self, ds):
+        _publish_schedule(ds, "wf-run-tenant", "0 3 * * *")
+        with ds.transaction():
+            ds.execute(
+                "UPDATE workflows SET tenant_id = 2 "
+                "WHERE workflow_key = 'wf-run-tenant'")
+        sched = WorkflowScheduleScheduler(ds)
+        assert sched.run_now("wf-run-tenant") is True
+        run_id = sched._last_result["wf-run-tenant"]["run_id"]
+        run_tenant = ds.execute(
+            "SELECT tenant_id FROM workflow_runs WHERE id = ?",
+            (run_id,)).fetchone()[0]
+        task_tenants = sorted(r[0] for r in ds.execute(
+            "SELECT tenant_id FROM tasks WHERE workflow_run_id = ?",
+            (run_id,)).fetchall())
+        assert run_tenant == 2
+        assert task_tenants == [2, 2]
+
+
+# ─────────────────────────────────────────────────────────────────────────────
 # 5. 与任务域解耦
 # ─────────────────────────────────────────────────────────────────────────────
 
 @pytest.mark.unit
-class Test不落任务域调度表:
-    def test_调度状态只在内存(self, ds):
+class TestNoTaskDomainTable:
+    def test_schedule_state_in_memory_only(self, ds):
         """[C6-12] 作业集来自定义表派生，不写 scheduled_tasks"""
         _publish_schedule(ds, "wf-a", "0 3 * * *")
         sched = WorkflowScheduleScheduler(ds)

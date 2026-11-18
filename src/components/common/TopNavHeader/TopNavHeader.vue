@@ -67,6 +67,10 @@
         </el-badge>
       </button>
 
+      <!-- [租户模型 P2 T2.5] 当前租户徽标 + 切换器（仅平台运维可见） -->
+      <TenantBadge v-if="authStore.isLoggedIn" />
+      <TenantSwitcher v-if="authStore.isLoggedIn" />
+
       <UserMenu
         :user="currentUser"
         :menu-items="userMenuItems"
@@ -86,6 +90,8 @@ import { useNotificationStore } from '@/stores/notificationStore'
 import { t } from '@/i18n'
 import { BreadcrumbNav } from '@/components/common/BreadcrumbNav'
 import { UserMenu } from '@/components/common/UserMenu'
+import TenantBadge from '@/components/common/TenantBadge.vue'
+import TenantSwitcher from '@/components/common/TenantSwitcher.vue'
 import { useInstanceInfo } from '@/composables/useInstanceInfo'
 
 const props = defineProps({
@@ -192,7 +198,7 @@ function handleUserCommand(key) {
 }
 
 /* [FIX 2026-10-13 移动端] 侧栏开关（汉堡）。样式原在 AppLayout，随按钮一并上移。
-   class 名保持不变：AppLayout.handleOutsideClick 靠 closest 匹配该类名，
+   类名保持不变：AppLayout.handleOutsideClick 靠 closest 匹配该类名，
    判断点击是否落在按钮上，改名会导致「点按钮先关闭再重开」的错误序列。 */
 .sidebar-toggle-btn {
   display: flex;
@@ -316,6 +322,8 @@ function handleUserCommand(key) {
   border-radius: 4px;
   background: transparent;
   color: var(--el-text-color-regular, #606266);
+  cursor: pointer;
+  transition: all 0.2s;
 }
 
 .app-header__notification-btn:hover {

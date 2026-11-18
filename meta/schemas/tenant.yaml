@@ -1,0 +1,331 @@
+# 租户（Tenant）— 隔离容器，平台层元数据
+# 依据: docs/specs/spec-tenant-model-2026-11-17/spec.md §3.2 / §5.1 / §12 决策 2
+# 定位: 数据边界。tenant_id=0 为平台层（不可登录），1 固定为本企业，2..N 为客户租户。
+# 纪律: 本对象属控制面，**不开放通用 CRUD 端点、不自动生成菜单**；
+#       生命周期（开通/停用/导出）由 P4 的 tenant_service 与平台运维通道承接。
+id: tenant
+name: 租户
+table_name: tenants
+description: 租户（隔离容器）——平台层 / 本企业 / 客户租户
+display_name_field: name
+aspects: [audit_aspect]
+module: system
+generic_api_mode: disabled
+
+semantics:
+  meaning: 租户隔离容器
+  category: system_entity
+  business_key: [code]
+  display_name_field: name
+  aliases:
+    - 租户
+    - tenant
+
+deletion_policy:
+  mode: restrict
+  restrict_on:
+    - table: tenants
+      foreign_key: parent_tenant_id
+      message: 该租户存在下级租户，请先处理下级租户后再删除
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude:
+      - id
+      - created_at
+      - updated_at
+  delete:
+    enabled: true
+    fields: business_only
+    exclude:
+      - id
+      - created_at
+      - updated_at
+  associate:
+    enabled: true
+  dissociate:
+    enabled: true
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键；0=平台层，1=本企业，2..N=客户租户
+    semantics:
+      meaning: 租户主键（0 平台 / 1 本企业 / N 客户）
+      primary_key: true
+
+  # ULID（26 位 Crockford Base32）：跨实例唯一身份，供部署拓扑/控制面引用（§3.7）
+  - id: global_id
+    name: 全局标识
+    type: string
+    db_column: global_id
+    required: true
+    unique: true
+    max_length: 26
+    pattern: "^[0-9A-HJKMNP-TV-Z]{26}$"
+    description: ULID，跨实例唯一身份；本地主键 id 仅在单实例内有效
+    semantics:
+      meaning: 跨实例唯一租户标识
+      business_key: true
+      immutable: true
+      data_category: code
+
+  - id: code
+    name: 租户编码
+    type: string
+    db_column: code
+    required: true
+    unique: true
+    max_length: 60
+    pattern: "^[A-Za-z][A-Za-z0-9_-]*$"
+    description: 租户唯一编码（platform / self / 客户编码）
+    semantics:
+      meaning: 租户业务编码
+      business_key: true
+      immutable: true
+      data_category: code
+    ui:
+      widget: input
+
+  - id: name
+    name: 租户名称
+    type: string
+    db_column: name
+    required: true
+    max_length: 200
+    description: 租户显示名称
+    semantics:
+      meaning: 租户显示名称
+      display_name: true
+      data_category: text
+    ui:
+      widget: input
+
+  - id: tenant_type
+    name: 租户类型
+    type: string
+    db_column: tenant_type
+    required: true
+    max_length: 20
+    description: platform=平台层 / self=本企业 / customer=客户租户 / partner=伙伴租户
+    enum_values:
+      - value: platform
+        label: 平台层
+        color: default
+      - value: self
+        label: 本企业
+        color: primary
+      - value: customer
+        label: 客户租户
+        color: success
+      - value: partner
+        label: 伙伴租户
+        color: warning
+    semantics:
+      meaning: 租户类型
+      filterable: true
+      filter_type: enum
+    ui:
+      widget: select
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    default: active
+    max_length: 20
+    description: 租户生命周期状态
+    enum_values:
+      - value: provisioning
+        label: 开通中
+        color: warning
+      - value: active
+        label: 正常
+        color: success
+      - value: inactive
+        label: 停用
+        color: info
+      - value: suspended
+        label: 暂停
+        color: danger
+      - value: closed
+        label: 关闭
+        color: gray
+    semantics:
+      meaning: 租户生命周期状态
+      filterable: true
+      filter_type: enum
+    ui:
+      widget: select
+
+  # 环境预留列（§12 决策 7）：本期恒为 production，P4 再启用沙箱/实施租户
+  - id: environment
+    name: 环境
+    type: string
+    db_column: environment
+    required: true
+    default: production
+    max_length: 20
+    description: 环境（预留：production / sandbox / implementation）
+    semantics:
+      meaning: 租户所处环境
+      data_category: code
+    ui:
+      widget: input
+
+  # 数据驻留权威字段（§3.8.1）；allowed_regions 为允许放置区域，逗号分隔
+  - id: region
+    name: 数据区域
+    type: string
+    db_column: region
+    required: true
+    default: cn-east
+    max_length: 30
+    description: 数据驻留区域（权威值）
+    semantics:
+      meaning: 数据驻留区域
+    ui:
+      widget: input
+
+  - id: allowed_regions
+    name: 允许区域
+    type: string
+    db_column: allowed_regions
+    required: true
+    default: cn-east
+    max_length: 200
+    description: 允许放置的区域（逗号分隔）
+    semantics:
+      meaning: 允许部署/放置的区域列表
+    ui:
+      widget: input
+
+  - id: parent_tenant_id
+    name: 上级租户
+    type: integer
+    db_column: parent_tenant_id
+    required: false
+    nullable: true
+    description: 主归属上级租户（单亲）；多归属由 tenant_groups 表达，不在此列
+    semantics:
+      meaning: 上级租户（单归属）
+    ui:
+      widget: number
+
+  - id: description
+    name: 描述
+    type: text
+    db_column: description
+    nullable: true
+    max_length: 500
+    description: 租户说明
+    semantics:
+      meaning: 租户备注
+    ui:
+      widget: textarea
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [code]
+    unique: true
+    name: uk_tenants_code
+  - fields: [global_id]
+    unique: true
+    name: uk_tenants_global_id
+  - fields: [tenant_type, status]
+    name: idx_tenants_type_status
+
+relations: []
+associations: {}
+
+ui_view_config:
+  # 控制面对象：不生成自动菜单；租户运营入口由 P4 的平台运维页面承接
+  skip_auto_menu: true
+  list:
+    detail_mode: drawer
+    title: 租户
+    description: 租户隔离容器（0=平台层，1=本企业，2..N=客户）
+    columns:
+      - field: id
+        width: 80
+      - field: code
+        width: 160
+      - field: name
+        width: 200
+      - field: tenant_type
+        width: 110
+      - field: status
+        width: 100
+      - field: environment
+        width: 110
+      - field: region
+        width: 110
+      - field: parent_tenant_id
+        width: 120
+      - field: created_at
+        width: 170
+        format: datetime
+    selection:
+      enabled: false
+    searchFields: [code, name]
+    actions: []
+    defaultSort:
+      field: id
+      order: asc
+  form:
+    title: 租户
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [code, name]
+          - fields: [tenant_type, status]
+          - fields: [environment, region]
+          - fields: [allowed_regions]
+          - fields: [parent_tenant_id]
+      - title: 其他信息
+        columns:
+          - fields: [description]
+  detail:
+    layout: tabs
+    title: "{record.name} 详情"
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields: [id, global_id, code, name, tenant_type, status, environment, region, allowed_regions, parent_tenant_id, description, created_at, updated_at]
+
+category_config:
+  create_permission: tenant:create
+  update_permission: tenant:update
+  delete_permission: tenant:delete
+  owner_auto_permission: false

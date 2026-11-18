@@ -5,6 +5,7 @@
 id: print_run
 name: 打印记录
 table_name: print_runs
+tenancy: tenant
 description: 一次打印 = 一条记录 + 一个归档附件；重打 = 新记录指向同一附件
 module: print
 generic_api_mode: read_only

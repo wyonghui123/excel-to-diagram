@@ -15,6 +15,7 @@
 id: attribute_definition
 name: 属性定义
 table_name: attribute_definitions
+tenancy: exempt
 description: 属性字典定义层——租户级/平台级可扩展属性的类型、值域与使用分级
 display_name_field: name
 aspects: [audit_aspect]

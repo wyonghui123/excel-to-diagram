@@ -256,7 +256,7 @@ async function loadRole() {
     role.value = r.data || r
   } catch (e) {
     console.error('Failed to load role:', e)
-    error('加载角色信息失败')
+    error('加载权限集信息失败')
   }
 }
 
@@ -402,7 +402,9 @@ function handleEditRule(row) {
 }
 
 async function handleDeleteRule(row) {
-  const confirmed = await messageConfirm({ content: `确定要删除该规则吗？\n\n条件: ${row.condition}` })
+  const confirmed = await messageConfirm({
+    content: `确定要删除该规则吗？\n\n条件: ${row.condition}`
+  })
   if (!confirmed) return
 
   try {

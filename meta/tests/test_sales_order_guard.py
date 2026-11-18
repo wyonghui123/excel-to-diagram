@@ -53,6 +53,9 @@ class _FakeDS:
     def execute(self, sql, params=None):
         if self.raise_on_query:
             raise RuntimeError('db down')
+        # 桩库无列元数据：PRAGMA 探测视为失败（租户谓词降级，不参与业务断言）
+        if sql.lstrip().upper().startswith('PRAGMA'):
+            return SimpleNamespace(rowcount=0)
         self.executed.append((sql, list(params or [])))
         return SimpleNamespace(rowcount=self.rowcount)
 

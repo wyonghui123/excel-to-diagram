@@ -4,6 +4,7 @@
 id: print_binding
 name: 打印绑定
 table_name: print_bindings
+tenancy: tenant
 description: 单据类型 × 作用域 × 条件 → 模板（默认 + 优先级；不引入规则引擎）
 module: print
 generic_api_mode: disabled

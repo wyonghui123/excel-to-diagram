@@ -25,6 +25,7 @@
 id: batch_attribute_value
 name: 批次特性值
 table_name: batch_attribute_values
+tenancy: exempt
 description: 批次特性值——按属性字典定义承载的类型化值（一行一列非空，多值用 seq 区分）
 parent_object: batch
 hierarchy:
