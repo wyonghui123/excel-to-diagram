@@ -26,13 +26,6 @@ logger = logging.getLogger(__name__)
 
 BO_INTERCEPTOR_MODE = os.environ.get('BO_INTERCEPTOR_MODE', 'sync')
 
-#: 校验错误兜底消息号（目录未给出 message_code 时按 rule 归类，spec §16.1）
-_RULE_MESSAGE_CODES = {
-    'required': 'VAL-0001',
-    'conditional_required': 'VAL-0001',
-}
-_DEFAULT_VALIDATION_CODE = 'VAL-0002'
-
 
 def _error_to_message(error: Any) -> Optional[Dict[str, Any]]:
     """把拦截器 `ValidationDetail.to_dict()` 映射为统一 Message DTO（FR-14）。
@@ -45,7 +38,8 @@ def _error_to_message(error: Any) -> Optional[Dict[str, Any]]:
     code = error.get('message_code') or ''
     rule = error.get('rule') or ''
     if not code:
-        code = _RULE_MESSAGE_CODES.get(rule, _DEFAULT_VALIDATION_CODE if rule else '')
+        from meta.core.message_catalog import fallback_code_for_rule
+        code = fallback_code_for_rule(rule)
     if not code:
         return None
 

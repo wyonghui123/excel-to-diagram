@@ -35,6 +35,21 @@ _TOKEN_RE = re.compile(r'\{(\w+)\}')
 
 DEFAULT_LOCALE = 'zh-CN'
 
+#: 无 message_code 的校验错误按 rule 兜底（BO 与 ValidationDetail 共用，勿各自维护）
+RULE_MESSAGE_CODES = {
+    'required': 'VAL-0001',
+    'conditional_required': 'VAL-0001',
+}
+DEFAULT_VALIDATION_CODE = 'VAL-0002'
+
+
+def fallback_code_for_rule(rule: str) -> str:
+    """返回 rule 对应的兜底消息号；未知 rule 归到 VAL-0002，空 rule 返回空串。"""
+    rule = str(rule or '').strip()
+    if not rule:
+        return ''
+    return RULE_MESSAGE_CODES.get(rule, DEFAULT_VALIDATION_CODE)
+
 
 @dataclass(frozen=True)
 class MessageDefinition:

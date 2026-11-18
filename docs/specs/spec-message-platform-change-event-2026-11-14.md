@@ -1198,3 +1198,14 @@ Retry worker（每 30s）
 **审批点**：① P0 用 `VAL-0001/VAL-0002` 兜底映射无消息号的校验错误；
 ② P1 `system_alert` 只进事件审计链、不产生收件箱投递，飞书直发保留为运维通道；
 ③ P2 测试发送保持探针语义，`/subscriptions/available` 删除文档承诺。
+
+### 16.6 自动遵守保障（2026-11-18 落地）
+
+| 闸 | 实现 | 覆盖 |
+|---|---|---|
+| 目录自检 | `.pre-commit-config.yaml` → `python -m meta.core.message_catalog --check` | code 格式、E/W/I/S、error_code、token 引用 |
+| 契约测试 | `meta/tests/test_message_contract_adoption.py` | `/validate` 必须暴露 `messages[]`；DTO 关键字段完整 |
+| 兜底单源 | `message_catalog.fallback_code_for_rule` + `ValidationDetail.__post_init__` | 无消息号的 rule 自动映射 VAL-0001/0002，BO 与校验共用一份 |
+| 禁直插 | 同上测试文件扫描 `meta/` | 除 `MessageRecorder` 外禁止写 `message_occurrences` |
+
+仍属人工评审：新增错误路径是否进入 `messages[]`（代码评审项，暂无静态规则）。
