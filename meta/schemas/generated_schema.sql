@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-11-19 06:43:59.208824
+-- 生成时间: 2026-11-19 06:55:24.325265
 
 -- 地址: 结构化地址库（支持对象）：国家 / 省 / 市 / 区 / 街道 / 门牌 / 邮编分列 + 格式化全文；只被引用，不承载用途 / 角色
 CREATE TABLE IF NOT EXISTS addresses (
@@ -3177,7 +3177,8 @@ CREATE VIEW IF NOT EXISTS receipts AS SELECT d.id,
        d.reversed_at,
        d.remark,
        d.created_at,
-       d.updated_at
+       d.updated_at,
+       d.tenant_id
 FROM deliveries d
 WHERE (d.doc_type IN ('purchase_delivery', 'sales_return', 'purchase_return')
        OR (d.doc_type = 'internal_transfer'
@@ -3207,7 +3208,8 @@ CREATE VIEW IF NOT EXISTS receipt_lines AS SELECT l.id,
        l.status,
        l.reversal_of_line_id,
        l.created_at,
-       l.updated_at
+       l.updated_at,
+       l.tenant_id
 FROM delivery_lines l
 WHERE l.delivery_id IN (
     SELECT d.id FROM deliveries d
@@ -4479,9 +4481,11 @@ CREATE VIEW IF NOT EXISTS transfer_shipments AS SELECT id,
        status,
        remark,
        created_at,
-       updated_at
+       updated_at,
+       tenant_id
 FROM deliveries
 WHERE doc_type = 'internal_transfer'
+  AND title_transfer_point = 'departure'
 
 
 -- 调拨发货行: 调拨发货单行（挂载到调拨行）
@@ -4492,10 +4496,13 @@ CREATE VIEW IF NOT EXISTS transfer_shipment_lines AS SELECT l.id,
        l.planned_qty AS qty,
        l.remark,
        l.created_at,
-       l.updated_at
+       l.updated_at,
+       l.tenant_id
 FROM delivery_lines l
 WHERE l.delivery_id IN (
-    SELECT id FROM deliveries WHERE doc_type = 'internal_transfer')
+    SELECT id FROM deliveries
+    WHERE doc_type = 'internal_transfer'
+      AND title_transfer_point = 'departure')
 
 
 -- 类型字典: 类型字典（单据类型 / 行类型的统一载体，按 scope_bo + level 判别）

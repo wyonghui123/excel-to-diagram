@@ -95,6 +95,8 @@ TENANT_SCOPED_TABLES = frozenset({
     "customer_sales_orgs",
     "customer_salesperson_assignments",
     "data_permissions",
+    "deliveries",
+    "delivery_lines",
     "demand_allocations",
     "demand_trace_links",
     "divisions",

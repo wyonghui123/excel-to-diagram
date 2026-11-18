@@ -663,7 +663,8 @@ class SchemaGenerator:
                 )
 
         # [租户 P1 2026-11-17] 租户过滤索引（与 v286 迁移生成的索引同名）
-        if resolve_tenancy(meta_object) == "tenant":
+        # [阶段二 2026-11-19] 写锚不拥有物理表，索引由主对象生成，避免同名 DDL 重复
+        if resolve_tenancy(meta_object) == "tenant" and not is_write_anchor(meta_object):
             indexes.append(
                 "CREATE INDEX IF NOT EXISTS idx_{0}_tenant ON {0}(tenant_id)".format(
                     meta_object.table_name

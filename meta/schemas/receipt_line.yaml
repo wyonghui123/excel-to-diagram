@@ -52,7 +52,8 @@ view_definition: |
          l.status,
          l.reversal_of_line_id,
          l.created_at,
-         l.updated_at
+         l.updated_at,
+         l.tenant_id
   FROM delivery_lines l
   WHERE l.delivery_id IN (
       SELECT d.id FROM deliveries d

@@ -33,9 +33,11 @@ view_definition: |
          status,
          remark,
          created_at,
-         updated_at
+         updated_at,
+         tenant_id
   FROM deliveries
   WHERE doc_type = 'internal_transfer'
+    AND title_transfer_point = 'departure'
 
 # [S7.1 2026-11-06] 事实单据六件套声明（G13）。
 document:

@@ -77,7 +77,8 @@ view_definition: |
          d.reversed_at,
          d.remark,
          d.created_at,
-         d.updated_at
+         d.updated_at,
+         d.tenant_id
   FROM deliveries d
   WHERE (d.doc_type IN ('purchase_delivery', 'sales_return', 'purchase_return')
          OR (d.doc_type = 'internal_transfer'
