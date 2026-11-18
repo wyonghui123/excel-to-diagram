@@ -1,7 +1,8 @@
 # Spec: 规则模型横向扩展（消息 / 集成 / 租户 / 运维）
 
-> 版本: v0.2（草案细化，2026-11-18）
-> 变更: 补 §3.1 现有能力盘点、§5.8/§5.9、§6.5/§6.6、§7.5、§8.4、§14 任务级拆分与观测指标；把 v0.1 的设想改为「已有 / 缺口」对照
+> 版本: v0.3（草案细化，2026-11-18）
+> 变更: v0.3 补 §2.2 五个产品对照、§6.7 P1 剩余项缺口 G-1~G-10、§14.1 P1 任务补强、TBD-9~11、§16.1 来源；P1-1/P1-2 已实现（f5917691）
+> 历史: v0.2 补 §3.1 现有能力盘点、§5.8/§5.9、§6.5/§6.6、§7.5、§8.4、§14 任务级拆分与观测指标；把 v0.1 的设想改为「已有 / 缺口」对照
 > 上游: [spec-rule-model-2026-11-10.md](./spec-rule-model-2026-11-10.md)（五层模型 + §13 notification 场景）
 > 定位: 承接「哪些平台能力应由规则模型承载」的横向盘点，给出四个候选域的细化设计与分期。
 
@@ -48,6 +49,11 @@
 | Salesforce | Validation Rule / Flow Decision / Approval Entry Criteria / OmniStudio Decision Matrix | 条件→动作；审批入口条件；决策矩阵按优先级取首个命中 | 与 L1/L2 同构；`hit_policy=first + order_by` 是主流 |
 | Camunda DMN | 决策表 hit policy | Unique / Any / Priority / First / Collect；Unique 下重叠即报错 | 我们的 `hit_policy` 应采用同名词表，并支持建模期重叠检查 |
 | Jira Automation | When / If / Then | 事件触发 + 条件 + 动作的可视化规则 | 事件域规则（集成/运维）可复用同一形态 |
+| AWS EventBridge | 规则 = event pattern + target + input transformer | 模式过滤；映射只做 JSON 路径重写；每个 target 有 RetryPolicy（默认 185 次 / 最长 24h）与 SQS DLQ；TestEventPattern / Sandbox 发布前验证模式 | 过滤、映射、重试、死信、试算必须分开建模；映射不得引入表达式 |
+| n8n | 节点级错误处理 | continueOnError / retryOnFail / error output / error workflow；只对 network、408、429、5xx 重试，指数退避 + jitter；执行记录带 retryOf、lastNodeExecuted | "可重试错误"要显式白名单；每次重试要能关联上一次执行 |
+| Zapier | Filter + Paths + Zap history replay | Paths 取首个匹配；replay 明确不重放 Filter/Paths（不重算路由条件）；可用历史运行 "Use as test record" | `replay`（重投）与 `simulate`（求值）语义分离；试算要支持真实历史事件 |
+| Workato | On Error / Monitor 块 + RecipeOps | Monitor 块内最多 3 次自动重试；RecipeOps 负责重跑、重启、错误聚合 | 重试属机制；业务处置只描述"终态之后做什么" |
+| MuleSoft Anypoint | 集中映射库 + API Governance | DataWeave 映射集中版本化、激活即生效（无需重部署）；治理规则集在生命周期校验 | 映射是版本化资产；声明校验应前移到发布前而非只在加载时 |
 | Palantir Foundry Automate | condition + effect + 审计 | 规则执行留痕，支持模拟 | explain/试算应是所有规则的标配 |
 | Stripe | Idempotency-Key | 客户端生成、仅 POST、至少保留 24h | 幂等属于**传输层契约**，不进规则模型 |
 | Oracle EBS/Cloud | Holds / Incompletion Log | 可保存、不可推进 | 对应既有 `hold` 动作，不是 severity |
@@ -330,6 +336,30 @@ BO 保存提交
 - **重试**：机制，规则不可配置退避曲线；
 - **转人工**：复用 `rule_hold_service`（已有 hold 语义），不新建工单系统。
 
+### 6.7 P1 剩余项（P1-3~P1-8）头部产品补充
+
+把 EventBridge / n8n / Zapier / Workato / MuleSoft / Stripe 的做法逐条对照 P1 剩余任务后，
+识别出 10 个缺口（G-1~G-10）。**G-1~G-7 需并入 P1**；G-8~G-10 属 P2 及以后。
+
+| # | 缺口（我们原来的做法） | 头部做法 | 补法（落点） |
+|---|---|---|---|
+| G-1 | §6.6 只写"可重试→退避；终态→failure_policy"，没有定义**哪些错误可重试**，也没有重试总时限 | n8n 只重试 network / 408 / 429 / 5xx，其余 4xx 直入死信；EventBridge RetryPolicy 有 attempts 与 **最大保留 24h** | 机制层加 `RETRYABLE_STATUS = {408,429,5xx}` + `retry_max_age_hours`（默认 24，对齐 EventBridge）；规则侧仍不可配置退避（P1-7） |
+| G-2 | 终态失败直接执行 failure_policy，payload 随流水丢失 | EventBridge 失败事件落 SQS DLQ；Zapier 可从历史任务重投 | 先落**死信**（delivery `status=dead`，保留 payload 与最后一次错误），再执行 `failure_action`；两者分列记录（P1-7） |
+| G-3 | 幂等键写死 `event_id` | Stripe：同一逻辑变更可能产生两个 Event，需 `object.id + event.type` 复合去重；thin event 用 `snapshot_event` 作键 | 默认仍 `[event_id]`；预留 `idempotency.key_fields`（平台生成、规则不可写值）→ TBD-9 |
+| G-4 | 未定义多规则同时命中时的运行期语义 | Zapier Paths 首个匹配；EventBridge 所有匹配规则并行触发 | 声明默认 `hit_policy=all`（fan-out 多目标），按 `(connection, endpoint)` 去重，排序键 `(priority, rule_key)` 保证确定性（P1-5） |
+| G-5 | explain 只能解释"命中了什么"，不能解释"**为什么没发**" | Zapier Filter 不生效是头号排障痛点；notification 已有 `SUPPRESS_REASONS` | 新增闭集 `ROUTE_SKIP_REASONS = no_rule_matched / condition_false / rule_disabled / target_unresolved / duplicate_suppressed / effectivity_expired / event_schema_mismatch`，写入 explain 与试算（P1-5/P1-6） |
+| G-6 | 声明校验只在加载时做 | EventBridge TestEventPattern / Sandbox 发布前验证；Anypoint Governance 在生命周期校验 | 同一校验器同时被"发布/启用"与"启动加载"调用，单真源（P1-3）；试算支持外部样例事件（P1-8） |
+| G-7 | `/simulate` 与"重投"混为一谈（都重新求值） | Zapier replay 明确**不重放** Filter/Paths，只重投失败动作 | 拆成两个入口：`/simulate`（dry-run 求值、不写 delivery）与 `/replay`（复用已存 decision+payload，不重新求值，带 `retry_of` 关联）（P1-8） |
+| G-8 | 载体热更新语义未定义 | MuleSoft 集中映射库：集中版本化、激活即全流程生效、无需重部署 | 载体 reload = 全量替换 + 版本号原子切换，校验失败保留旧版本；规则可钉 `event_schema_version`，不匹配时 skip 并给 `event_schema_mismatch`（P2） |
+| G-9 | `payload.map` 源路径取不到值时行为未定 | MuleSoft REST Validator / DataWeave 映射缺失即抛错，不产出半成品报文 | 缺键 → 该规则判定 `mapping_incomplete`，按终态失败处理，**不投递部分报文**（P1-3 校验 + P1-5 求值） |
+| G-10 | 转换需求可能诱使把规则语言做成第二套脚本引擎 | EventBridge input transformer 只做 JSON 路径重写；n8n 的 Code 节点属代码资产 | 不新增任何表达式/函数；确需转换时声明 `handler: adapter/<name>`（受版本管理的代码资产），P1 不做 |
+
+**明确不采纳**：
+
+- 每个 target 独立配置重试曲线（EventBridge 允许，但我们统一由机制固定，避免规则层出现"运维参数"）；
+- 新建熔断器 / 排队系统（现有 `change_event_dispatcher` 的退避 + 限流已够；熔断留作运维平台 P3 观测项）；
+- Zapier Paths 式多分支编排（本场景是"单次事件 → 目标集合"，分支属于工作流引擎的职责）。
+
 ---
 
 ## 7. 场景 C：tenant（细化，scope 而非新类型）
@@ -542,18 +572,18 @@ escalation:
 
 ### 14.1 任务级拆分
 
-**P1 integration_route（8 项，见 §6.5）**
+**P1 integration_route（8 项，见 §6.5 / §6.7）**
 
 | 任务 | 产物 | 测试 |
 |---|---|---|
 | P1-1 场景注册 | `rule_scenarios.py` + `SOURCE_ORDER` | 启动自检 + `test_rule_scenarios.py` |
 | P1-2 Decision DTO | `rule_decisions.py::IntegrationRouteDecision` | 字段契约单测 |
-| P1-3 声明校验 | `rule_declaration_validator.py` 三条规则 | 负例：缺 connection / 非法 failure_policy / map 带表达式 |
-| P1-4 载体加载 | `meta/integrations/integration_routes.yaml` + loader | 加载 2 条样例规则 |
-| P1-5 求值接线 | `change_event_worker` 调规则，订阅候选合并 | 集成：命中→delivery 记录 |
-| P1-6 trace/explain | `rule_trace_service` 分支 | trace 快照 |
-| P1-7 失败策略 | `route/notify/hold` 落 `rule_hold_service` | 模拟终态失败 3 分支 |
-| P1-8 模拟试算 | 复用 `/rules/simulate` | 3 类事件 explain 正确 |
+| P1-3 声明校验 | 三条规则 + 发布/加载共用同一校验器（G-6）+ 映射源字段必须在字段白名单（G-9） | 负例：缺 connection / 非法 failure_policy / map 带表达式 / 引用不存在字段 |
+| P1-4 载体加载 | `meta/integrations/integration_routes.yaml` + loader（全量替换、原子切换） | 加载 2 条样例规则；坏文件保留旧版本 |
+| P1-5 求值接线 | `change_event_worker` 调规则；`hit_policy=all` 确定性排序（G-4）；skip 原因闭集（G-5）；映射缺键即终态失败（G-9） | 集成：命中→delivery；未命中→skip 原因；target 去重 |
+| P1-6 trace/explain | `rule_trace_service` 分支；explain 含 skip 原因与 `retry_of`（G-5/G-7） | trace 快照（命中 / 跳过 / 字段变更） |
+| P1-7 失败策略 | 可重试白名单 + `retry_max_age_hours` + 死信 `status=dead`；`failure_action` 只处理死信后的业务处置（G-1/G-2） | 4xx 直死信 / 5xx 退避 / 超龄终态 / 3 分支处置 |
+| P1-8 模拟试算 | `/simulate` 支持样例事件（G-6）；`/replay` 复用 decision 不重新求值（G-7） | 3 类事件 explain 正确；replay 不改 decision |
 
 **P2 tenant 覆盖（5 项，见 §7.5）**
 
@@ -618,6 +648,9 @@ python -m meta.core.message_catalog --check
 | TBD-6 | `integration_route.payload.map` 是否允许携带 PII 字段 | 默认拒绝；需在连接注册表声明 `pii_allowlist` 才放行 |
 | TBD-7 | 两个新场景是否进入规则中心 UI（而非仅 YAML） | P1/P3 先只读展示；写入口等审计与审批就绪再开 |
 | TBD-8 | tenant 覆盖层的审批走哪条流 | 复用 `approval` 场景，`rule_type=approval` 的 target 为规则变更单 |
+| TBD-9 | 幂等键是否支持复合字段（`object_id + event_name`） | 默认 `event_id`；需要时由平台生成复合键，规则不可自定义取值（G-3） |
+| TBD-10 | 死信留存形态：delivery `status=dead` 还是独立死信表 | 先用 delivery 状态位（已有 payload 与错误列则不建表）；量级超阈值再拆表（G-2） |
+| TBD-11 | `event_schema_version` 钉住是否强制 | P1 只做 `event_schema_mismatch` skip 原因与告警；强制拦截留到 P2 载体版本化（G-8） |
 
 ---
 
@@ -630,3 +663,19 @@ python -m meta.core.message_catalog --check
 - [Camunda DMN（hit policy）](https://camunda.com/dmn/)
 - [DMN 1.2 Decision Table hit policy 定义](https://issues.omg.org/secure/attachment/13905/DMN12-97.pdf)
 - [ServiceNow Notification 配置示例（条件/收件人）](https://www.servicenow.com/community/developer-forum/creating-and-configuring-notifications/m-p/3058742)
+
+### 16.1 P1 剩余项补充调研（2026-11-18）
+
+- [Amazon EventBridge: Retry policies and dead-letter queues](https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-custom-bus-retry.html)
+- [Amazon EventBridge: TestEventPattern API](https://docs.aws.amazon.com/eventbridge/latest/APIReference/API_TestEventPattern.html)
+- [Amazon EventBridge: 创建规则（重试次数/最大保留/DLQ）](https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-create-rule-wizard.html)
+- [n8n: Error handling（retryOnFail / error workflow / execution 记录）](https://docs.n8n.io/flow-logic/error-handling/)
+- [n8n: 指数退避 + DLQ 模板（仅重试 408/429/5xx）](https://n8n.io/workflows/21136-retry-webhook-deliveries-with-exponential-backoff-and-a-dead-letter-queue-webhook/)
+- [Zapier: Replay Zap runs（Filter/Paths 不重放）](https://help.zapier.com/hc/en-us/articles/19220226086797-What-is-replay)
+- [Zapier: Use as test record（历史运行当样例）](https://community.zapier.com/how-do-i-3/how-to-pull-useful-test-records-in-zapier-52361)
+- [Workato: On Error 块 / Monitor 块自动重试（最多 3 次）](https://docs.workato.com/en/recipes/steps/steps-faqs.html)
+- [Workato: 运行时错误分类与 RecipeOps](https://docs.workato.com/en/recipes/run-time-errors/internal-upstream-errors)
+- [MuleSoft: Anypoint API Governance](https://docs.devx.mulesoft.com/api-governance/)
+- [MuleSoft: 集中映射库（DataWeave 版本化、激活即生效）](https://blogs.mulesoft.com/news/anypoint-partner-manager-centralized-mapping-optimized-payloads-ai-insights/)
+- [Stripe: Webhooks 重复事件处理与签名时间戳](https://docs.stripe.com/webhooks)
+- [Stripe: snapshot → thin events 的幂等键迁移](https://docs.stripe.com/webhooks/migrate-snapshot-to-thin-events)
