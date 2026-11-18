@@ -48,8 +48,8 @@ ds = None
 
 DELIVERY_TABLE = 'notification_deliveries'
 
-#: 可手动重试的投递状态（delivered/sending 不动）
-RETRYABLE_STATUSES = ('failed', 'skipped')
+#: 可手动重试的投递状态（delivered/sending 不动；dead 为终态但允许人工重试）
+RETRYABLE_STATUSES = ('failed', 'skipped', 'dead')
 
 MAX_PAGE_SIZE = 200
 DEFAULT_PAGE_SIZE = 20

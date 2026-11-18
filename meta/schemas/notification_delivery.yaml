@@ -160,13 +160,14 @@ fields:
     required: true
     default: pending
     max_length: 20
-    description: 投递状态机；终态 = failed 且 next_retry_at 为空（不引入 dead）
+    description: 投递状态机；终态 = delivered / dead（dead = 4xx、退避耗尽或超龄，不再自动重试但可人工重试）
     semantics: {filterable: true, filter_type: enum}
     enum_values:
       - {value: pending, label: 待投递, color: info}
       - {value: sending, label: 投递中, color: warning}
       - {value: delivered, label: 已投递, color: success}
       - {value: failed, label: 投递失败, color: danger}
+      - {value: dead, label: 已放弃, color: danger}
       - {value: skipped, label: 已跳过, color: gray}
     ui:
       widget: select
@@ -177,6 +178,7 @@ fields:
         - {value: sending, label: 投递中, color: warning}
         - {value: delivered, label: 已投递, color: success}
         - {value: failed, label: 投递失败, color: danger}
+        - {value: dead, label: 已放弃, color: danger}
         - {value: skipped, label: 已跳过, color: gray}
   - id: attempts
     name: 尝试次数
@@ -195,7 +197,7 @@ fields:
     name: 下次重试时间
     type: datetime
     db_column: next_retry_at
-    description: 退避后的重试时刻；为空且 status=failed 即人工重试或放弃
+    description: 退避后的重试时刻；status=dead 恒为空，failed 且为空表示不再自动重试（可人工重试）
     ui: {widget: datetime, title: 下次重试时间, width: 170}
   - id: delivered_at
     name: 投递时间
@@ -281,7 +283,7 @@ ui_view_config:
     stats:
       url: /api/v2/integrations/deliveries/stats
       items_from: by_status
-    # [S8] 单条重试：仅 RETRYABLE_STATUSES（failed / skipped）可点，其余置灰
+    # [S8] 单条重试：仅 RETRYABLE_STATUSES（failed / skipped / dead）可点，其余置灰
     actions:
       - id: retry
         label: 重试
@@ -289,7 +291,7 @@ ui_view_config:
         http: {method: post, url: '/api/v2/integrations/deliveries/{row.id}/retry'}
         success_message: '{data.message}'
         refresh: true
-        enabled_when: {field: status, in: [failed, skipped]}
+        enabled_when: {field: status, in: [failed, skipped, dead]}
     # 列 / 表头筛选的唯一真源。筛选只声明后端真正支持的参数
     # （GET /integrations/deliveries 支持 status / direction / target_type /
     #  connection_id / event_id / subscription_id / since / until），

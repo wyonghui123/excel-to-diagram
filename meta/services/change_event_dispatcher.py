@@ -45,6 +45,8 @@ STATUS_PENDING = 'pending'
 STATUS_SENDING = 'sending'
 STATUS_DELIVERED = 'delivered'
 STATUS_FAILED = 'failed'
+#: 终态：不可重试错误（4xx）/ 退避次数耗尽 / 超龄，不再自动重试（可人工重试）
+STATUS_DEAD = 'dead'
 STATUS_SKIPPED = 'skipped'
 
 #: 事件级 status_reason（投递集合聚合推导，不新增 status 枚举）
@@ -55,8 +57,12 @@ STATUS_REASON_ALL_SKIPPED = 'all_skipped'
 
 #: 自动重试退避：1m / 5m / 15m / 1h / 6h
 RETRY_BACKOFF_SECONDS = (60, 300, 900, 3600, 21600)
-#: 自动重试上限；到达后终态 failed
+#: 自动重试上限；到达后终态 dead
 MAX_DELIVERY_ATTEMPTS = 5
+#: 可自动重试的 HTTP 状态：408 / 429 / 5xx；其余 4xx 视为永久错误直接进终态 dead
+RETRYABLE_HTTP_STATUSES = frozenset({408, 429})
+#: 投递自创建起的最长自动重试时限（小时），超龄直接终态 dead
+RETRY_MAX_AGE_HOURS = 24
 #: last_error 截断长度（脱敏由调用方保证）
 LAST_ERROR_LIMIT = 500
 
@@ -196,6 +202,8 @@ class ChangeEventDispatcher:
         self.ds = data_source
         self.rate_limiter = rate_limiter or get_default_rate_limiter()
         self._last_error = ''
+        #: 本次尝试是否命中永久错误（4xx）；由 _run_attempt 重置
+        self._permanent = False
 
     # ---------------------------------------------------------------- public
     def dispatch(self, event_id: int, event: Dict[str, Any]) -> Dict[str, int]:
@@ -284,7 +292,7 @@ class ChangeEventDispatcher:
 
     # ------------------------------------------------------------ retry entry
     def prepare_retry(self, event_id: int, now: Optional[datetime] = None) -> int:
-        """手动重试：把 failed/skipped 投递重置为 pending（delivered 不动）。
+        """手动重试：把 failed/skipped/dead 投递重置为 pending（delivered 不动）。
 
         Returns:
             被重置的投递条数（0 表示无需重试）。
@@ -300,7 +308,7 @@ class ChangeEventDispatcher:
 
         count = 0
         for row in rows:
-            if row.get('status') not in (STATUS_FAILED, STATUS_SKIPPED):
+            if row.get('status') not in (STATUS_FAILED, STATUS_SKIPPED, STATUS_DEAD):
                 continue
             if self._update_delivery(row.get('id'), {
                 'status': STATUS_PENDING,
@@ -377,6 +385,7 @@ class ChangeEventDispatcher:
         """自动重试到期投递（供 P1-d worker 周期调用）。
 
         仅处理 failed 且 attempts<5、next_retry_at 已到期的投递；退避 1m/5m/15m/1h。
+        创建超过 RETRY_MAX_AGE_HOURS 的行直接终止为 dead（spec P1-7）。
         """
         stats = {'events': 0, 'attempted': 0, 'delivered': 0, 'failed': 0, 'skipped': 0}
         if self.ds is None:
@@ -396,6 +405,9 @@ class ChangeEventDispatcher:
 
         selected: List[Dict[str, Any]] = []
         for row in rows:
+            if self._retry_expired(row, current_dt):
+                self._expire_delivery(row)
+                continue
             if int(row.get('attempts') or 0) >= self._max_attempts(row):
                 continue
             due = self._parse_time(row.get('next_retry_at'))
@@ -869,6 +881,7 @@ class ChangeEventDispatcher:
                 'attempts': attempt_no,
             })
         self._last_error = ''
+        self._permanent = False
         outcome = self._deliver(sub, event, delivery_id)
         self._close_delivery(delivery_id, outcome, attempt_no)
         return outcome
@@ -876,29 +889,69 @@ class ChangeEventDispatcher:
     def _close_delivery(
         self, delivery_id: Optional[int], outcome: str, attempts: int = 1
     ) -> None:
-        """回填投递状态；failed 按 attempts 计算下次重试时间。fail-open。"""
+        """回填投递状态；failed 按 attempts 计算下次重试时间。
+
+        failed 走三条终态判定（spec P1-7）：永久错误（4xx）/ 退避耗尽 / 超龄
+        直接落 dead，其余按退避表排下一次自动重试。fail-open。
+        """
         if delivery_id is None or self.ds is None:
             return
         status = {
             'delivered': STATUS_DELIVERED,
             'failed': STATUS_FAILED,
         }.get(outcome, STATUS_SKIPPED)
-        data: Dict[str, Any] = {'status': status}
         now = datetime.now()
+        data: Dict[str, Any] = {'status': status}
         if status == STATUS_DELIVERED:
             data['delivered_at'] = now.isoformat()
             data['next_retry_at'] = None
             data['last_error'] = None
         elif status == STATUS_FAILED:
             delay = self.retry_delay_seconds(attempts)
-            data['next_retry_at'] = (
-                (now + timedelta(seconds=delay)).isoformat() if delay else None
-            )
+            if self._permanent or delay is None or self._retry_expired(delivery_id, now):
+                data['status'] = STATUS_DEAD
+                data['next_retry_at'] = None
+            else:
+                data['next_retry_at'] = (now + timedelta(seconds=delay)).isoformat()
             data['last_error'] = (self._last_error or '投递失败')[:LAST_ERROR_LIMIT]
         else:
             data['next_retry_at'] = None
             data['last_error'] = (self._last_error or '通道未启用或缺少投递目标')[:LAST_ERROR_LIMIT]
         self._update_delivery(delivery_id, data)
+
+    @staticmethod
+    def is_retryable_status(status_code: Optional[int]) -> bool:
+        """HTTP 状态是否值得自动重试：408 / 429 / 5xx；无状态码按可重试处理。"""
+        if status_code is None:
+            return True
+        if status_code in RETRYABLE_HTTP_STATUSES:
+            return True
+        return status_code >= 500
+
+    def _retry_expired(self, delivery, now: Optional[datetime] = None) -> bool:
+        """投递自创建起是否已超过 RETRY_MAX_AGE_HOURS（超龄不再自动重试）。"""
+        if isinstance(delivery, dict):
+            created = self._parse_time(delivery.get('created_at'))
+        else:
+            try:
+                row = self.ds.find_by_id(DELIVERIES_TABLE, delivery)
+            except Exception:
+                return False
+            created = self._parse_time((row or {}).get('created_at'))
+        if created is None:
+            return False
+        return (now or datetime.now()) - created >= timedelta(hours=RETRY_MAX_AGE_HOURS)
+
+    def _expire_delivery(self, delivery: Dict[str, Any]) -> None:
+        """超龄投递终止为 dead（保留原错误信息并注明超龄原因）。"""
+        note = '超过 %dh 自动重试时限' % RETRY_MAX_AGE_HOURS
+        previous = (delivery.get('last_error') or '').strip()
+        message = ('%s（%s）' % (previous, note)) if previous else note
+        self._update_delivery(delivery.get('id'), {
+            'status': STATUS_DEAD,
+            'next_retry_at': None,
+            'last_error': message[:LAST_ERROR_LIMIT],
+        })
 
     def _update_delivery(self, delivery_id: Optional[int], data: Dict[str, Any]) -> bool:
         if delivery_id is None or self.ds is None:
@@ -1163,7 +1216,17 @@ class ChangeEventDispatcher:
             url=url, secret=target['secret'], timeout=target['timeout'])
         # 单次投递，不在此处叠加指数退避重试（重试由 POST /events/<id>/retry 触发）
         result = WebhookService(self.ds).deliver(config, payload)
-        return 'delivered' if result.success else 'failed'
+        if result.success:
+            return 'delivered'
+        if result.error:
+            self._last_error = result.error
+        elif result.status_code:
+            self._last_error = 'HTTP %s' % result.status_code
+        else:
+            self._last_error = 'webhook 投递失败'
+        # spec P1-7：4xx（408/429 除外）为永久错误，不再自动重试
+        self._permanent = not self.is_retryable_status(result.status_code)
+        return 'failed'
 
     def _deliver_feishu_im(
         self, sub: Dict[str, Any], event: Dict[str, Any], chat_id: str
@@ -1244,12 +1307,15 @@ class ChangeEventDispatcher:
                 "[change_event] feishu bot HTTP %s: subscription=%s err=%s",
                 e.code, sub.get('id'), e.reason,
             )
+            self._last_error = 'HTTP %s %s' % (e.code, e.reason)
+            self._permanent = not self.is_retryable_status(e.code)
             return 'failed'
         except Exception as e:
             logger.warning(
                 "[change_event] feishu bot deliver failed: subscription=%s err=%s",
                 sub.get('id'), e,
             )
+            self._last_error = str(e)
             return 'failed'
 
         try:
@@ -1312,7 +1378,7 @@ class ChangeEventDispatcher:
             self._mark(event_id, STATUS_DELIVERED, None)
         elif all(s == STATUS_SKIPPED for s in statuses):
             self._mark(event_id, STATUS_DELIVERED, STATUS_REASON_ALL_SKIPPED)
-        elif all(s == STATUS_FAILED for s in statuses):
+        elif all(s in (STATUS_FAILED, STATUS_DEAD) for s in statuses):
             self._mark(event_id, STATUS_FAILED, STATUS_REASON_ALL_FAILED)
         elif any(s == STATUS_DELIVERED for s in statuses):
             self._mark(event_id, STATUS_DELIVERED, STATUS_REASON_PARTIAL)

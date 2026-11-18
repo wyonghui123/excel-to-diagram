@@ -1,7 +1,7 @@
 # Spec: 规则模型横向扩展（消息 / 集成 / 租户 / 运维）
 
-> 版本: v0.7（草案细化，2026-11-18）
-> 实现: P1-1~P1-6 已落地（场景 + DTO + 载体校验 + 加载器 + 求值接线 + trace/目录接线）
+> 版本: v0.8（草案细化，2026-11-18）
+> 实现: P1-1~P1-7 已落地（场景 + DTO + 载体校验 + 加载器 + 求值接线 + trace/目录接线 + 失败策略极简版）
 > 变更: v0.5 新增 §6.8 路由真源边界（A 方案：订阅=用户级 / 规则=系统级 / 通知人 vs 送系统）、§14.5 价值排序与裁剪；§1 目标与非目标同步
 > 历史: v0.4 新增 §16「单一事实与元数据驱动审计」（F-1~F-8 + P1 净增量）；F-1 已修复（a480b138）；原「来源」顺延为 §17
 > 历史: v0.3 补 §2.2 五个产品对照、§6.7 P1 剩余项缺口 G-1~G-10、§14.1 P1 任务补强、TBD-9~11、来源补充（现 §17.1）；P1-1/P1-2 已实现（f5917691）
@@ -620,7 +620,7 @@ escalation:
 | P1-4 载体加载 | `meta/integrations/integration_routes.yaml` + loader（全量替换、原子切换） | 加载 2 条样例规则；坏文件保留旧版本 | 已完成（5653833d） |
 | P1-5 求值接线 | `integration_route_evaluator` 求值 + `change_event_dispatcher` 接线；`hit_policy=all` 确定性排序（G-4，`ScenarioSpec.order_by`，F-6）；skip 原因闭集（G-5）；映射缺键即终态失败（G-9）；与订阅重叠按 §6.8 以规则为准 | 命中→delivery；重叠→`duplicate_suppressed`；未命中→skip 原因；target 去重 | 已完成 |
 | P1-6 trace/explain | `rule_trace_service` 装配 integration 分支 + handler 注册表 import 期断言（F-3）；explain 含 skip 原因（G-5）；规则进入规则目录只读来源 | trace 快照（命中 / 跳过 / 字段变更 / 映射缺键）；未知 handler 报错 | 已完成 |
-| P1-7 失败策略 | 可重试白名单 + `retry_max_age_hours` + 死信 `status=dead`；`failure_action` 只处理死信后的业务处置（G-1/G-2） | 4xx 直死信 / 5xx 退避 / 超龄终态 / 3 分支处置 |
+| P1-7 失败策略 | 可重试白名单 + `retry_max_age_hours` + 死信 `status=dead`；`failure_action` 只处理死信后的业务处置（G-1/G-2） | 4xx 直死信 / 5xx 退避 / 超龄终态 / 3 分支处置 | 已完成（极简版：`failure_action` 暂只记录，处置执行留 P2） |
 | P1-8 模拟试算 | `/simulate` 支持样例事件（G-6）；`/replay` 复用 decision 不重新求值（G-7） | 3 类事件 explain 正确；replay 不改 decision |
 
 **P2 tenant 覆盖（5 项，见 §7.5）**
@@ -682,7 +682,7 @@ python -m meta.core.message_catalog --check
 | F-3 handler 注册表断言 | 高 | 做 | ~10 行；已两次出现"元数据登记了、代码没实现" |
 | P1-4 载体加载 | 必要 | 做 | 后续所有项的前提 |
 | P1-5 求值 | 必要 | 做（先落 §6.8 边界） | 核心；不定边界就会与订阅双投 |
-| P1-7 失败策略 | 中高 | 极简版 | 4xx→dead、5xx→退避、超龄→dead+failure_action；不建独立死信表 |
+| P1-7 失败策略 | 中高 | 极简版（已完成） | 4xx→dead、5xx→退避、超龄→dead；不建独立死信表；`failure_action` 执行留 P2 |
 | P1-6 trace | 中 | 轻量版 | 只把 `decision + skip_reason` 落 delivery/explain，不接全量 trace 节点 |
 | F-6 order_by | 中 | 顺手 | 3 行；仅多规则命中时有意义 |
 | P1-8 试算 | 中低 | 部分 | `/simulate` 接线；`/replay` 等真实运维诉求再做 |
