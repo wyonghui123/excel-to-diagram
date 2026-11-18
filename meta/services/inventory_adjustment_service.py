@@ -63,6 +63,9 @@ STATUS_LABELS = {
 }
 
 PARAM_RELEASE_REQUIRED = 'inventory_adjustment_release_required'
+#: 期初闸门（L19 / v285）：启用日期为空 = 未启用闸门
+PARAM_ENABLE_DATE = 'inventory_enable_date'
+PARAM_INIT_CLOSED = 'inventory_initialization_closed'
 OPENING_PERMISSION = 'inventory_adjustment:opening'
 
 INV_ADJ_NOT_FOUND = 'INV_ADJ_NOT_FOUND'
@@ -79,6 +82,9 @@ INV_REASON_REQUIRED = 'INV_REASON_REQUIRED'
 INV_EXPENSE_ATTRIBUTION_REQUIRED = 'INV_EXPENSE_ATTRIBUTION_REQUIRED'
 INV_ALREADY_REVERSED = 'INV_ALREADY_REVERSED'
 INV_PERMISSION_DENIED = 'INV_PERMISSION_DENIED'
+INV_INIT_CLOSED = 'INV_INITIALIZATION_CLOSED'
+INV_OPENING_DATE_INVALID = 'INV_OPENING_DATE_INVALID'
+INV_POSTING_DATE_BEFORE_ENABLE = 'INV_POSTING_DATE_BEFORE_ENABLE'
 
 
 def _blank(value: Any) -> bool:
@@ -95,6 +101,17 @@ def _now() -> str:
 
 def _today() -> str:
     return date.today().strftime('%Y-%m-%d')
+
+
+def _as_date(value: Any) -> Optional[date]:
+    """宽松解析 ISO 日期（取前 10 位），解析失败返回 None。"""
+    text = str(value or '').strip()[:10]
+    if not text:
+        return None
+    try:
+        return date.fromisoformat(text)
+    except ValueError:
+        return None
 
 
 def _float(value: Any, default: float = 0.0) -> float:
@@ -144,6 +161,8 @@ class InventoryAdjustmentService:
 
         data['status'] = STATUS_DRAFT
         data['posting_date'] = data.get('posting_date') or _today()
+        self._assert_initialization_window(adj_type, data.get('org_id'),
+                                           data['posting_date'])
         data['adjustment_no'] = next_document_no(
             self.ds, 'ADJ', data['posting_date'], 'ADJ-{DATE:yyyymm}-{SEQ:6}')
         data.setdefault('created_at', _now())
@@ -213,6 +232,9 @@ class InventoryAdjustmentService:
         if not self.guard.posting_enabled():
             raise InventoryError(INV_POSTING_DISABLED,
                                  '库存过账开关已关闭，禁止过账')
+        self._assert_initialization_window(
+            header['adjustment_type'], header.get('org_id'),
+            header.get('posting_date'))
 
         lines = self._load_lines(adjustment_id)
         self._validate_lines(header, lines)
@@ -269,6 +291,8 @@ class InventoryAdjustmentService:
                 % header['status'],
                 {'adjustment_id': adjustment_id,
                  'status': header['status']})
+        if header['adjustment_type'] == TYPE_OPENING:
+            self._assert_initialization_open(header)
 
         try:
             outcome = execute(
@@ -710,6 +734,56 @@ class InventoryAdjustmentService:
         if value is None:
             return default
         return bool(value)
+
+    def _param_text(self, code: str, org_id: Any) -> Optional[str]:
+        value = self.params.resolve(code, {'org_id': org_id})
+        if value is None:
+            return None
+        text = str(value).strip()
+        return text or None
+
+    def _assert_initialization_open(self, header: Dict[str, Any]) -> None:
+        """初始化已结束：禁止新增 / 过账 / 红冲期初单。"""
+        if self._param_bool(PARAM_INIT_CLOSED, False, header.get('org_id')):
+            raise InventoryError(
+                INV_INIT_CLOSED, '库存初始化已结束，禁止新增/过账/红冲期初单据',
+                {'adjustment_id': header.get('id'),
+                 'org_id': header.get('org_id')})
+
+    def _assert_initialization_window(self, adj_type: str, org_id: Any,
+                                      posting_date: Any) -> None:
+        """期初闸门（L19）：期初日期 < 启用日期 ≤ 正常单据日期。
+
+        参数未配置（启用日期为空）时放行；启用日期非法时记 WARN 并放行，
+        避免一处配置笔误冻结全部库存单据。
+        """
+        if adj_type == TYPE_OPENING and self._param_bool(
+                PARAM_INIT_CLOSED, False, org_id):
+            raise InventoryError(
+                INV_INIT_CLOSED, '库存初始化已结束，禁止新增/过账期初单据',
+                {'org_id': org_id, 'posting_date': str(posting_date)})
+        enable = self._param_text(PARAM_ENABLE_DATE, org_id)
+        if not enable:
+            return
+        enable_day = _as_date(enable)
+        if enable_day is None:
+            logger.warning('[inventory-adjustment] 参数 %s=%r 不是合法日期，'
+                           '跳过期初闸门', PARAM_ENABLE_DATE, enable)
+            return
+        day = _as_date(posting_date)
+        if day is None:
+            return
+        details = {'org_id': org_id, 'posting_date': str(posting_date),
+                   'enable_date': enable}
+        if adj_type == TYPE_OPENING:
+            if day >= enable_day:
+                raise InventoryError(
+                    INV_OPENING_DATE_INVALID,
+                    '期初单据日期必须早于库存启用日期 %s' % enable, details)
+        elif day < enable_day:
+            raise InventoryError(
+                INV_POSTING_DATE_BEFORE_ENABLE,
+                '单据日期不得早于库存启用日期 %s' % enable, details)
 
 
 def _user_name(user_info: Optional[Dict[str, Any]]) -> Optional[str]:

@@ -19,7 +19,6 @@ table_name: deliveries
 description: receipt 视图面的写转发锚（内部使用）
 display_name_field: receipt_no
 is_view: true
-skip_schema_ddl: true
 
 import_export:
   auto_crud: false

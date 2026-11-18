@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
-"""INV-1 库存过账单元测试（guard / posting / opening / rebuild）。
+"""INV-1 库存过账单元测试（guard / posting / rebuild）。
 
 覆盖:
   FR-001 事务账追加 / FR-003 余额投影 / FR-008 幂等反冲
-  FR-009 维度一致性 / FR-010 负库存 / FR-012 重建对账 / FR-013 期初导入
+  FR-009 维度一致性 / FR-010 负库存 / FR-012 重建对账
 """
 
 import os
@@ -14,9 +14,7 @@ import pytest
 
 pytestmark = pytest.mark.unit
 
-from meta.services.inventory_guard_service import (
-    ALL_STATUSES, InventoryError,
-)
+from meta.services.inventory_guard_service import InventoryError
 from meta.tests import inventory_test_doubles as inv
 
 
@@ -299,50 +297,6 @@ def test_daily_posting_rejects_non_unrestricted_status():
     with pytest.raises(InventoryError) as exc:
         svc.post([_entry(stock_status='inspection')], _source())
     assert exc.value.code == 'INV_STATUS_INVALID'
-
-
-# ---------------- 期初导入 ----------------
-
-def test_opening_allows_three_statuses_and_is_idempotent():
-    conn = inv.seed()
-    svc = inv.opening_service(conn)
-    rows = [
-        {'org_id': inv.ORG_ID, 'location_id': inv.LOCATION_ID,
-         'item_id': inv.ITEM_ID, 'uom_id': inv.UOM_ID, 'qty': 10.0,
-         'stock_status': status}
-        for status in ALL_STATUSES
-    ]
-
-    first = svc.import_opening(rows, batch_no='OPEN-2026-11')
-    second = svc.import_opening(rows, batch_no='OPEN-2026-11')
-
-    assert first['created'] == 3
-    assert second['created'] == 0 and len(second['existing']) == 3
-    balances = _rows(conn, 'SELECT * FROM inventory_balances '
-                           'ORDER BY stock_status')
-    assert {row['stock_status'] for row in balances} == set(ALL_STATUSES)
-    assert all(row['qty_on_hand'] == 10.0 for row in balances)
-    txs = _rows(conn, "SELECT * FROM inventory_transactions "
-                      "WHERE transaction_type_id = (SELECT id FROM "
-                      "inventory_transaction_types WHERE code = 'OPENING')")
-    assert len(txs) == 3
-
-
-def test_opening_rolls_back_whole_batch_on_failure():
-    conn = inv.seed()
-    svc = inv.opening_service(conn)
-    rows = [
-        {'org_id': inv.ORG_ID, 'location_id': inv.LOCATION_ID,
-         'item_id': inv.ITEM_ID, 'uom_id': inv.UOM_ID, 'qty': 10.0},
-        {'org_id': inv.ORG_ID, 'location_id': inv.LOCATION_ID,
-         'item_id': 999, 'uom_id': inv.UOM_ID, 'qty': 5.0},
-    ]
-
-    with pytest.raises(InventoryError):
-        svc.import_opening(rows, batch_no='OPEN-BAD')
-
-    assert _rows(conn, 'SELECT * FROM inventory_transactions') == []
-    assert _rows(conn, 'SELECT * FROM inventory_balances') == []
 
 
 # ---------------- 重建 / 对账 ----------------

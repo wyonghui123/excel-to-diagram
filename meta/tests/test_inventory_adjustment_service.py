@@ -24,6 +24,8 @@ from meta.core.interceptors.permission_interceptor import PermissionDenied
 from meta.services.inventory_adjustment_service import (
     INV_ADJ_NO_LINES, INV_ADJ_RELEASE_REQUIRED, INV_ADJ_STATUS_PAIR_INVALID,
     INV_ADJ_TYPE_FORBIDDEN, INV_ALREADY_REVERSED, INV_DOC_POSTED_LOCKED,
+    INV_INIT_CLOSED, INV_OPENING_DATE_INVALID,
+    INV_POSTING_DATE_BEFORE_ENABLE,
 )
 from meta.services.inventory_guard_service import (
     INV_BATCH_BLOCKED, InventoryError,
@@ -387,6 +389,70 @@ def test_opening_requires_opening_permission():
         'JOIN inventory_transaction_types ty ON ty.id=t.transaction_type_id')[0]
     assert code['code'] == 'OPENING'
     assert adj.balance_qty(conn) == 7.0
+
+
+# ---------------- 期初闸门（L19 / v285） ----------------
+
+_OPENING_USER = {'username': 'op',
+                 'permissions': ['inventory_adjustment:opening']}
+
+
+def _opening_payload(posting_date):
+    return {'adjustment_type': 'opening', 'org_id': inv.ORG_ID,
+            'location_id': inv.LOCATION_ID, 'posting_date': posting_date,
+            'reason_code': 'opening'}
+
+
+def test_enable_date_splits_opening_and_normal_posting_dates():
+    conn = adj.build_adjustment_db()
+    adj.set_text_param(conn, 'inventory_enable_date', '2026-12-01')
+    service = adj.adjustment_service(conn)
+
+    with pytest.raises(InventoryError) as exc:
+        service.prepare_create(_opening_payload('2026-12-01'), _OPENING_USER)
+    assert exc.value.code == INV_OPENING_DATE_INVALID
+
+    header = service.prepare_create(_opening_payload('2026-11-30'),
+                                    _OPENING_USER)
+    assert header['posting_date'] == '2026-11-30'
+
+    with pytest.raises(InventoryError) as exc:
+        service.prepare_create({
+            'adjustment_type': 'qty_increase', 'org_id': inv.ORG_ID,
+            'location_id': inv.LOCATION_ID, 'posting_date': '2026-11-30'})
+    assert exc.value.code == INV_POSTING_DATE_BEFORE_ENABLE
+
+    normal = service.prepare_create({
+        'adjustment_type': 'qty_increase', 'org_id': inv.ORG_ID,
+        'location_id': inv.LOCATION_ID, 'posting_date': '2026-12-01'})
+    assert normal['posting_date'] == '2026-12-01'
+
+
+def test_closed_initialization_blocks_opening_create_and_reverse():
+    conn = adj.build_adjustment_db()
+    service = adj.adjustment_service(conn)
+    header = service.prepare_create(_opening_payload(adj.DEFAULT_DATE),
+                                    _OPENING_USER)
+    header_id = adj.insert_adjustment(conn, header)
+    adj.add_adjustment_line(conn, header_id, qty=4,
+                            to_stock_status='unrestricted')
+    service.release(header_id, _OPENING_USER)
+    service.post(header_id, user_info=_OPENING_USER)
+
+    inv.set_param(conn, 'inventory_initialization_closed', '1')
+    conn.commit()
+    # 新实例绕过解析器缓存（对应运行期配置写入后的 invalidate）
+    service = adj.adjustment_service(conn)
+
+    with pytest.raises(InventoryError) as exc:
+        service.prepare_create(_opening_payload(adj.DEFAULT_DATE),
+                               _OPENING_USER)
+    assert exc.value.code == INV_INIT_CLOSED
+
+    with pytest.raises(InventoryError) as exc:
+        service.reverse(header_id, _OPENING_USER)
+    assert exc.value.code == INV_INIT_CLOSED
+    assert adj.balance_qty(conn) == 4.0
 
 
 def test_blocked_batch_unrestricted_outbound_is_rejected():
