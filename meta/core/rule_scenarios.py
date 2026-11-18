@@ -128,16 +128,15 @@ SCENARIOS: Tuple[ScenarioSpec, ...] = (
     ),
     # [integration_route P1-1 2026-11-18] spec-rule-model-platform-expansion §6.5：
     # 事件出站路由（订阅 → 目标端点 → 失败处置），与 notification 并列。
-    # 与 sourcing 灰度期同款：先登记载体与因子轴，instrumented=False；
-    # 载体加载（P1-4）与 trace 分支（P1-6）落地后再改 instrumented=True +
-    # stage='route'/handler='integration'，避免未接 trace 的场景被静默按单据流求值。
+    # P1-6 已接 trace：instrumented=True + stage='route'/handler='integration'，
+    # 与 notification 同为事件域场景，不再按单据流求值。
     ScenarioSpec(
         scenario='integration_route', source='integration',
         semantic_class='decision', semantic_type='routing',
         legacy_rule_type='trigger', trace_policy='all',
         factor_keys=('event_name', 'object_type', 'connection_id'),
-        instrumented=False, configurable=False, publishable=False,
-        global_projection=False,
+        instrumented=True, configurable=False, publishable=False,
+        stage='route', handler='integration', global_projection=False,
         selection_hit_policy='all',
     ),
 )

@@ -35,10 +35,10 @@ VIEW_PATH = os.path.normpath(os.path.join(
 
 
 # ----------------------------------------------------------------------
-# P1-1 场景注册（declaration-only）
+# P1-1 场景注册 / P1-6 trace 接线
 # ----------------------------------------------------------------------
 
-def test_scenario_registered_as_declaration_only():
+def test_scenario_registered_with_trace_handler():
     validate_registry()
     spec = get_scenario('integration_route')
     assert spec is not None
@@ -48,13 +48,16 @@ def test_scenario_registered_as_declaration_only():
     assert spec.legacy_rule_type == 'trigger'
     assert spec.trace_policy == 'all'
     assert spec.factor_keys == ('event_name', 'object_type', 'connection_id')
-    assert spec.instrumented is False
-    assert spec.handler is None
+    assert spec.instrumented is True
+    assert spec.stage == 'route'
+    assert spec.handler == 'integration'
+    assert spec.selection_hit_policy == 'all'
+    assert spec.order_by == ('priority', 'rule_key')
     assert spec.global_projection is False
 
     assert 'integration' in rule_scenarios.SOURCES
-    assert 'integration' in rule_scenarios.NOT_INSTRUMENTED_SOURCES
-    assert 'integration_route' not in TRACE_SCENARIOS
+    assert 'integration' not in rule_scenarios.NOT_INSTRUMENTED_SOURCES
+    assert 'integration_route' in TRACE_SCENARIOS
     assert SCENARIO_FACTOR_KEYS['integration_route'] == (
         'event_name', 'object_type', 'connection_id')
 
@@ -69,7 +72,10 @@ def test_view_config_declares_integration_source():
 
     config = RuleCatalogService(view_path=VIEW_PATH).get_view_config()
     assert 'integration' in [entry['id'] for entry in config['sources']]
-    assert 'integration_route' not in config['trace']['scenarios']
+    # P1-6：trace 分支落地后，场景进入 trace 页签与阶段筛选
+    assert 'integration_route' in config['trace']['scenarios']
+    assert config['trace']['scenario_labels']['integration_route']
+    assert config['trace']['stages']['route']
 
 
 # ----------------------------------------------------------------------

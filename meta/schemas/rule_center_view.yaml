@@ -243,7 +243,7 @@ detail:
         rule_key: "{rule_key}"
 
 trace:
-  scenarios: [default, control_parameter, line_type, approval, state_transition, doc_flow, sourcing, notification]
+  scenarios: [default, control_parameter, line_type, approval, state_transition, doc_flow, sourcing, notification, integration_route]
   # 场景展示文案（前端不得写死中文；未知值回落原文）
   scenario_labels:
     default: 属性确定
@@ -254,6 +254,7 @@ trace:
     doc_flow: 单据流
     sourcing: 供应来源
     notification: 通知路由
+    integration_route: 集成路由
   # 节点执行阶段（后端 STAGE_MAP / TRACE_STAGES 同源；只用于展示分组）
   stages:
     before_save: 保存前
@@ -265,6 +266,7 @@ trace:
     filter: 资格过滤
     select: 取源排序
     notify: 通知路由
+    route: 集成路由
   # 规则全集归属（spec §11.4；判定在后端 scope_of，前端只渲染）
   scopes:
     evaluated: { label: 已评估, type: success }

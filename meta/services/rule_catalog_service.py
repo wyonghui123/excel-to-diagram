@@ -437,6 +437,46 @@ def _sourcing_descriptors(*, include_draft: bool = False) -> List[Dict[str, Any]
     return items
 
 
+def _integration_descriptors(*, include_draft: bool = False) -> List[Dict[str, Any]]:
+    """集成出站路由目录（只读）：载体 ``meta/integrations/integration_routes.yaml``。"""
+    from meta.core.integration_route_registry import get_integration_routes
+
+    items: List[Dict[str, Any]] = []
+    for rule in get_integration_routes().rules:
+        trigger = dict(rule.get('trigger') or {})
+        target = dict(rule.get('target') or {})
+        rule_key = str(rule.get('rule_key') or '')
+        items.append(_descriptor(
+            'integration',
+            rule_key,
+            '%s → %s' % (rule.get('object_type') or '',
+                         target.get('connection') or ''),
+            rule_type='trigger',
+            scope_bo=str(rule.get('object_type') or ''),
+            factors={
+                'event_name': trigger.get('event_name') or '',
+                'connection': target.get('connection') or '',
+                'endpoint': target.get('endpoint') or '',
+            },
+            configurable=False,
+            status='active' if rule.get('enabled', True) else 'inactive',
+            priority=rule.get('priority'),
+            effective_from=str(rule.get('effective_from') or ''),
+            effective_to=str(rule.get('effective_to') or ''),
+            hit_policy='all',
+            order_by=['priority', 'rule_key'],
+            enabled=bool(rule.get('enabled', True)),
+            detail={
+                'trigger': trigger,
+                'target': target,
+                'payload': dict(rule.get('payload') or {}),
+                'failure_policy': dict(rule.get('failure_policy') or {}),
+            },
+            layer='L1',
+        ))
+    return items
+
+
 _ADAPTERS = {
     'bo_yaml': _bo_yaml_descriptors,
     'control_parameter': _control_parameter_descriptors,
@@ -444,6 +484,7 @@ _ADAPTERS = {
     'doc_flow': _doc_flow_descriptors,
     'approval': _approval_descriptors,
     'sourcing': _sourcing_descriptors,
+    'integration': _integration_descriptors,
 }
 
 

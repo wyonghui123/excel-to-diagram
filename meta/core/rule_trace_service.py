@@ -41,6 +41,16 @@ logger = logging.getLogger(__name__)
 # [v1.8 2026-11-07] permission 场景依赖 user_id，单据推导接口不传该入参，
 # 纳入白名单只会产生"永远跳过"的假场景，故从核心场景集移除。
 _CORE_SCENARIOS = ('default', 'state_transition', 'approval')
+#: 已实现的场景 handler（F-3）：场景声明了 handler 却无实现时必须 import 期失败，
+#: 禁止静默回落到 _doc_flow。
+_IMPLEMENTED_HANDLERS = frozenset({
+    'core', 'control_parameter', 'line_type', 'sourcing',
+    'notification', 'integration', 'doc_flow',
+})
+_MISSING_HANDLERS = {
+    spec.handler for spec in SCENARIOS if spec.handler
+} - _IMPLEMENTED_HANDLERS
+assert not _MISSING_HANDLERS, f'场景 handler 未实现: {sorted(_MISSING_HANDLERS)}'
 # 因子轴由 meta.core.rule_keys.DIMENSION_FIELDS 唯一声明（spec §13.1 / F-13-12）
 # 控制参数命中链的取值来源（视图元数据 trace.source_types 同源，spec §13.4）
 SOURCE_TYPES = ('value', 'default', 'missing')
@@ -416,21 +426,17 @@ class RuleTraceService:
         started = time.perf_counter()
         try:
             handler = TRACE_SCENARIO_HANDLERS.get(scenario)
-            if handler == 'core':
-                result = self._core_scenario(
-                    scenario, object_type=object_type, record=record,
-                    record_id=record_id, from_state=from_state,
-                    to_state=to_state, data_source=data_source,
-                )
-            elif handler == 'control_parameter':
-                result = self._control_parameter(record, factors, codes, started)
-            elif handler == 'line_type':
-                result = self._line_type(factors, started)
-            elif handler == 'sourcing':
-                # sourcing 一次求值产出三段节点，不复制 resolver 的匹配/排序逻辑
-                return self._sourcing(record, factors, data_source, started)
-            else:
+            if handler is None:
+                # 未声明 handler 的场景（doc_flow 等）才回落到单据流声明；
+                # 声明了 handler 的场景必须有实现（F-3，import 期已断言）。
                 result = self._doc_flow(object_type, data_source, started)
+            else:
+                result = self._run_declared_handler(
+                    handler, scenario=scenario, object_type=object_type,
+                    record=record, record_id=record_id, factors=factors,
+                    codes=codes, from_state=from_state, to_state=to_state,
+                    data_source=data_source, started=started,
+                )
         except RuleTraceError:
             raise
         except Exception as e:  # noqa: BLE001 - 推导失败不影响其它场景
@@ -440,9 +446,46 @@ class RuleTraceService:
                 factors={'error': str(e)},
                 elapsed_ms=(time.perf_counter() - started) * 1000, ok=False,
             )
+        # sourcing 一次求值产出多段节点，不追加 kind（各自已带 decision）
+        if isinstance(result, list):
+            return result
         # explainer 返回的信封不含 kind，此处统一补齐归一类别
         result['kind'] = DECISION_KINDS.get(result.get('decision'), 'info')
         return result
+
+    def _run_declared_handler(self, handler: str, *, scenario: str,
+                              object_type: str, record: Dict[str, Any],
+                              record_id: Any,
+                              factors: Dict[str, Any],
+                              codes: Optional[Iterable[str]],
+                              from_state: Any, to_state: Any,
+                              data_source: Any, started: float) -> Dict[str, Any]:
+        """按场景注册表声明的 handler 调度（唯一分发表，F-3）。"""
+        if handler == 'core':
+            return self._core_scenario(
+                scenario, object_type=object_type, record=record,
+                record_id=record_id, from_state=from_state,
+                to_state=to_state, data_source=data_source,
+            )
+        if handler == 'control_parameter':
+            return self._control_parameter(record, factors, codes, started)
+        if handler == 'line_type':
+            return self._line_type(factors, started)
+        if handler == 'sourcing':
+            # sourcing 一次求值产出三段节点，不复制 resolver 的匹配/排序逻辑
+            return self._sourcing(record, factors, data_source, started)
+        if handler == 'notification':
+            # [notification M8-2 2026-11-16] spec §13.3 已知坑：
+            # 不补此分支会落到 _doc_flow，通知场景被静默按单据流求值。
+            return self._notification(
+                object_type, record, factors, data_source, started)
+        if handler == 'integration':
+            # [integration_route P1-6 2026-11-18] 事件域出站路由，与通知并列
+            return self._integration(
+                object_type, record, factors, data_source, started)
+        if handler == 'doc_flow':
+            return self._doc_flow(object_type, data_source, started)
+        raise RuleTraceError(f'场景 handler 未实现: {handler!r}')
 
     def _core_scenario(self, scenario: str, *, object_type: str,
                        record: Dict[str, Any], record_id: Any,
@@ -729,6 +772,108 @@ class RuleTraceService:
         nodes.append(self._sourcing_skipped(
             'select', 'upstream_skip', factors_snapshot, rule_key))
         return nodes
+
+    def _notification(self, object_type: str, record: Dict[str, Any],
+                      factors: Dict[str, Any], data_source: Any,
+                      started: float) -> Dict[str, Any]:
+        """通知路由场景推导（spec §13.8）：必须出现 stage=notify 节点。"""
+        from meta.core.notification_rule_evaluator import evaluate
+
+        elapsed_ms = (time.perf_counter() - started) * 1000
+        event_name = (factors.get('event_name')
+                      or record.get('event_name')
+                      or record.get('event_type'))
+        org_id = factors.get('org_id', record.get('org_id'))
+        base_factors = {
+            'object_type': object_type,
+            'event_name': event_name,
+            'org_id': org_id,
+        }
+        if not event_name:
+            return _envelope(
+                'notification', 'skipped', source='bo_yaml',
+                reason='event_name_missing', factors=base_factors,
+                detail={'rules': [], 'routing': None,
+                        'suppress_reason': 'event_name_missing'},
+                stage='notify', skip_reason='event_name_missing',
+                elapsed_ms=elapsed_ms)
+
+        event = dict(record or {})
+        event.update(base_factors)
+        decision = evaluate(event, object_type=object_type,
+                            data_source=data_source)
+        detail = {
+            'routing': decision.routing,
+            'suppress_reason': decision.suppress_reason,
+            'rules': decision.evaluations,
+        }
+        if decision.send:
+            verdict, reason = 'matched', ''
+        elif decision.matched:
+            verdict = 'skipped'
+            reason = decision.suppress_reason or 'suppressed'
+        else:
+            verdict, reason = 'not_matched', (decision.suppress_reason or '')
+        return _envelope(
+            'notification', verdict, rule_id=decision.rule_key or None,
+            source='bo_yaml', reason=reason, factors=base_factors,
+            detail=detail, stage='notify', elapsed_ms=elapsed_ms)
+
+    def _integration(self, object_type: str, record: Dict[str, Any],
+                     factors: Dict[str, Any], data_source: Any,
+                     started: float) -> Dict[str, Any]:
+        """集成出站路由场景推导（spec §6.6）：必须出现 stage=route 节点。
+
+        记录按 ``new_values`` / ``payload`` 双重铺平，与派发期事件结构一致；
+        未命中原因走 G-5 闭集，映射缺键（G-9）以 ``mapping_incomplete`` 呈现。
+        """
+        from meta.core.integration_route_evaluator import evaluate
+
+        elapsed_ms = (time.perf_counter() - started) * 1000
+        event_name = (factors.get('event_name')
+                      or record.get('event_name')
+                      or record.get('event_type'))
+        base_factors = {
+            'object_type': object_type,
+            'event_name': event_name,
+            'connection_id': factors.get('connection_id'),
+        }
+        if not event_name:
+            return _envelope(
+                'integration_route', 'skipped', source='integration',
+                reason='event_name_missing', factors=base_factors,
+                detail={'rules': [], 'targets': [], 'decisions': [],
+                        'skip_reason': 'event_name_missing'},
+                stage='route', skip_reason='event_name_missing',
+                elapsed_ms=elapsed_ms)
+
+        event = {
+            'object_type': object_type,
+            'event_type': event_name,
+            'changed_fields': factors.get('changed_fields'),
+            'new_values': dict(record or {}),
+            'payload': dict(record or {}),
+        }
+        plan = evaluate(event, data_source=data_source)
+        detail = {
+            'rules': plan.evaluations,
+            'targets': plan.targets,
+            'decisions': [item.as_dict() for item in plan.decisions],
+            'skip_reason': plan.skip_reason,
+            'duplicates': plan.duplicates,
+        }
+        rule_id = plan.decisions[0].rule_key if plan.decisions else None
+        if plan.decisions:
+            verdict, reason = 'matched', ''
+        elif plan.matched:
+            verdict, reason = 'skipped', (plan.skip_reason or 'skipped')
+        else:
+            verdict, reason = 'not_matched', (plan.skip_reason or '')
+        return _envelope(
+            'integration_route', verdict, rule_id=rule_id,
+            source='integration', reason=reason, factors=base_factors,
+            detail=detail, stage='route', skip_reason=plan.skip_reason,
+            elapsed_ms=elapsed_ms)
 
     def _doc_flow(self, object_type: str, data_source: Any,
                   started: float) -> Dict[str, Any]:
