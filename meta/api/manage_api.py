@@ -1405,14 +1405,17 @@ def get_state_history(object_type, id):
     except ValueError:
         return error_response('ID 无效', status=400)
     
-    sql = """
+    from meta.core.tenant_sql_guard import tenant_condition
+    _tc, _tp = tenant_condition('audit_logs', _data_source)
+    _and = f' AND {_tc}' if _tc else ''
+    sql = f"""
         SELECT id, old_value, new_value, user_name, created_at, action
         FROM audit_logs
-        WHERE object_type = ? AND object_id = ? AND field_name = ?
+        WHERE object_type = ? AND object_id = ? AND field_name = ?{_and}
         ORDER BY created_at ASC
     """
     
-    cursor = _data_source.execute(sql, (object_type, object_id, field))
+    cursor = _data_source.execute(sql, (object_type, object_id, field, *_tp))
     logs = cursor.fetchall()
     
     field_meta = None
@@ -1492,12 +1495,16 @@ def get_stage_metrics(object_type, id):
     # [FIX 2026-06-09] 不再从 record.get(f'{field}_entered_at') 读, 改为从 audit_logs 派生
     # 原因: status_entered_at DB 字段已删除 (冗余且被 state_transition 规则反复覆盖),
     # 单一事实源改为 audit_logs 表 (最近一次 field 变化时间)
-    sql_entered_at = """
+    from meta.core.tenant_sql_guard import tenant_condition
+    _tc, _tp = tenant_condition('audit_logs', _data_source)
+    _and = f' AND {_tc}' if _tc else ''
+    sql_entered_at = f"""
         SELECT created_at FROM audit_logs
-        WHERE object_type = ? AND object_id = ? AND field_name = ? AND action = 'UPDATE'
+        WHERE object_type = ? AND object_id = ? AND field_name = ? AND action = 'UPDATE'{_and}
         ORDER BY created_at DESC LIMIT 1
     """
-    cursor_entered = _data_source.execute(sql_entered_at, (object_type, object_id, field))
+    cursor_entered = _data_source.execute(
+        sql_entered_at, (object_type, object_id, field, *_tp))
     row_entered = cursor_entered.fetchone()
     current_state_entered_at = row_entered[0] if row_entered else None
     
@@ -1526,14 +1533,14 @@ def get_stage_metrics(object_type, id):
         except Exception:
             logger.debug('[Manage] 计算当前状态时长失败', exc_info=True)
     
-    sql = """
+    sql = f"""
         SELECT old_value, new_value, created_at
         FROM audit_logs
-        WHERE object_type = ? AND object_id = ? AND field_name = ?
+        WHERE object_type = ? AND object_id = ? AND field_name = ?{_and}
         ORDER BY created_at ASC
     """
     
-    cursor = _data_source.execute(sql, (object_type, object_id, field))
+    cursor = _data_source.execute(sql, (object_type, object_id, field, *_tp))
     logs = cursor.fetchall()
     
     stage_breakdown = {}

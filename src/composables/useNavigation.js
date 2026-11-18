@@ -36,14 +36,6 @@ export function useNavigation(options = {}) {
     router.push({ path, query })
   }
 
-  function navigateToUserGroup(id) {
-    navigateToDetail('user_group', id)
-  }
-
-  function navigateToRole(id) {
-    navigateToDetail('role', id)
-  }
-
   function navigateToUser(id) {
     navigateToDetail('user', id)
   }
@@ -132,8 +124,6 @@ export function useNavigation(options = {}) {
     navigationHistory,
     canGoBack,
     navigateToDetail,
-    navigateToUserGroup,
-    navigateToRole,
     navigateToUser,
     navigateToEnumType,
     navigateToEnumValue,

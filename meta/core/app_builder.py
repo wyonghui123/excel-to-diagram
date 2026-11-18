@@ -204,6 +204,7 @@ class ApplicationBuilder:
         from meta.core.interceptors.cascade_interceptor import CascadeInterceptor
         from meta.core.interceptors.query_interceptor import QueryInterceptor
         from meta.core.interceptors.data_permission_interceptor import DataPermissionInterceptor
+        from meta.core.interceptors.tenant_isolation_interceptor import TenantIsolationInterceptor
         from meta.core.interceptors.permission_interceptor import PermissionInterceptor
         from meta.core.interceptors.owner_permission_interceptor import OwnerAutoPermissionInterceptor
         from meta.core.interceptors.owner_chain_interceptor import OwnerChainInterceptor
@@ -221,6 +222,8 @@ class ApplicationBuilder:
 
         bo_framework._data_source = ds
         bo_framework.register_interceptor(ContextInterceptor())
+        # [租户模型 P2] P10：查询硬租户谓词 / 写入强制归属，早于 DataPermission(P30)
+        bo_framework.register_interceptor(TenantIsolationInterceptor())
         bo_framework.register_interceptor(VersionContextInterceptor())
         # [V1.1.8] OwnerChainInterceptor (P25) 在 PermissionInterceptor (P30) 之前
         #   owner chain 命中 -> 跳过 functional perm 检查
@@ -484,7 +487,7 @@ class ApplicationBuilder:
         from meta.api.export_import_api import export_import_bp
         from meta.api.stats_api import stats_bp
         from meta.api.schema_api import schema_bp
-        from meta.api.auth_api import auth_bp
+        from meta.api.auth_api import auth_bp, session_bp
         from meta.api.user_api import user_bp
         # [Spec16 Plan D 2026-09-02] role_bp / role_dim_bp / user_group_bp 三个旧 Blueprint 模块已 GONE (dead import)
         # 这里删除 import 以避免引用不存在模块的 ImportError 风险
@@ -556,6 +559,7 @@ class ApplicationBuilder:
         app.register_blueprint(stats_bp)
         app.register_blueprint(schema_bp)
         app.register_blueprint(auth_bp)
+        app.register_blueprint(session_bp)
         app.register_blueprint(user_bp)
         # [Spec16 Plan D 2026-09-02] 删除 role_bp / role_dim_bp / user_group_bp 三个 dead register
         app.register_blueprint(data_perm_bp)

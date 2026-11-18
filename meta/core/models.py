@@ -1272,6 +1272,10 @@ class MetaObject:
     # 由 `generic_api_mode_of()` 归一，skip_generic_api 优先。
     generic_api_mode: str = 'full'
 
+    # [租户 P1 2026-11-17] 租户归属声明：tenant / platform / exempt。
+    # 空 = 由 `schema_generator.resolve_tenancy()` 按 tenancy.py 分类 + semantics.category 推断。
+    tenancy: str = ''
+
     # [G7 2026-11-02] YAML 显式声明「需要状态机」：优先于分类模板的
     # default_state_machine；供通用更新路径做 status 迁移守卫。
     state_machine_required: bool = False

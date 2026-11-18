@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import { useUserPreferencesStore } from '@/stores/userPreferences'
+import { useTenantStore } from '@/stores/tenantStore'
 import * as authService from '@/services/authService'
 import { logger } from '@/utils/logger'
 
@@ -11,9 +12,42 @@ export const useAuthStore = defineStore('auth', () => {
   const mustChangePassword = ref(false)
   const sessionReady = ref(false)
   const activeDataPermissionHint = ref(null)
+  // [租户模型 P2 T2.5] 会话上下文中的租户信息（决策 17：普通用户 can_switch_tenant 恒 false）
+  const tenant = ref(null)
+  const canSwitchTenant = ref(false)
 
   function setActiveDataPermissionHint(hint) {
     activeDataPermissionHint.value = hint
+  }
+
+  /**
+   * 合并会话返回体中的租户上下文
+   *
+   * 两个来源：
+   *   - 登录 / dev-login：data.tenant + data.can_switch_tenant
+   *   - 会话恢复 GET /api/v1/auth/me：data.tenant + data.can_switch_tenant
+   * 仅当字段存在时才覆盖，避免 /users/me 之类不含租户字段的响应把已有值清空。
+   *
+   * @param {object|null} data - 会话返回体 data
+   */
+  function applySessionTenant(data) {
+    if (!data || typeof data !== 'object') return
+    if (data.tenant !== undefined) {
+      tenant.value = data.tenant || null
+    }
+    if (typeof data.can_switch_tenant === 'boolean') {
+      canSwitchTenant.value = data.can_switch_tenant
+    }
+    // [租户模型 P4/T4.1] 同步给 tenantStore：available_tenants 供 TenantSwitcher 下拉
+    try {
+      useTenantStore().setBootstrap({
+        tenant: data.tenant,
+        available_tenants: data.available_tenants,
+        tenant_enforce_enabled: data.tenant_enforce_enabled,
+      })
+    } catch (e) {
+      logger.warn('[authStore] sync tenantStore failed:', e)
+    }
   }
 
   const isLoggedIn = computed(() => !!user.value)
@@ -38,9 +72,23 @@ export const useAuthStore = defineStore('auth', () => {
    * @returns {Promise<boolean>} 是否成功获取用户信息
    */
   async function loadFromCookie(mode = 'restore') {
-    const r = await authService.getCurrentUser()
+    // [租户模型 P2 T2.5] 会话恢复同时取租户上下文：
+    //   /users/me 提供完整用户资料（含偏好），/auth/me 提供 tenant + can_switch_tenant。
+    const sessionPromise = (async () => {
+      try {
+        if (typeof authService.getSessionContext !== 'function') return { success: false }
+        return await authService.getSessionContext()
+      } catch (e) {
+        return { success: false }
+      }
+    })()
+    const [r, session] = await Promise.all([
+      authService.getCurrentUser(),
+      sessionPromise,
+    ])
     if (r.success && r.data) {
       user.value = r.data
+      applySessionTenant(session && session.success ? session.data : r.data)
       if (mode === 'restore') {
         sessionReady.value = true
       }
@@ -52,6 +100,8 @@ export const useAuthStore = defineStore('auth', () => {
       return true
     }
     user.value = null
+    tenant.value = null
+    canSwitchTenant.value = false
     if (mode === 'restore') {
       sessionReady.value = true
     }
@@ -67,6 +117,8 @@ export const useAuthStore = defineStore('auth', () => {
     const r = await authService.login(username, password)
     if (r.success) {
       user.value = r.data.user
+      // [租户模型 P2 T2.5] 登录响应已含 tenant / can_switch_tenant
+      applySessionTenant(r.data)
       mustChangePassword.value = r.data.must_change_password || false
       loading.value = false
       return true
@@ -103,6 +155,9 @@ export const useAuthStore = defineStore('auth', () => {
     mustChangePassword.value = false
     sessionReady.value = false
     activeDataPermissionHint.value = null
+    // [租户模型 P2 T2.5] 登出清空租户上下文，避免下一个账号复用旧租户
+    tenant.value = null
+    canSwitchTenant.value = false
     // 2. 清空 sessionStorage (项目命名空间, 避免误删用户其他站点数据)
     try {
       // useMultiObjectPage 缓存的 page state
@@ -165,6 +220,8 @@ export const useAuthStore = defineStore('auth', () => {
     error,
     mustChangePassword,
     sessionReady,
+    tenant,
+    canSwitchTenant,
     isLoggedIn,
     isAdmin,
     hasPermission,
@@ -172,6 +229,7 @@ export const useAuthStore = defineStore('auth', () => {
     login,
     logout,
     loadFromCookie,
+    applySessionTenant,
     changePassword,
     updateProfile,
     getAuthHeaders,

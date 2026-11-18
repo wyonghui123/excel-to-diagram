@@ -54,6 +54,33 @@ _RUNNING = ("ready", "claimed", "in_progress", "waiting_approval", "blocked")
 #: 输入模板占位符（S2）：`{{run.inputs.<path>}}` / `{{<node_id>.outputs.<path>}}`
 _TEMPLATE_TOKEN = re.compile(r"\{\{(.*?)\}\}")
 
+def _tenant_scoped_columns(data_source, table, columns):
+    """[租户模型 P2] 原生 INSERT 的列扩展：表有 tenant_id 列时追加该列。"""
+    cols = list(columns)
+    try:
+        from meta.core.tenant_sql_guard import has_tenant_column
+
+        if has_tenant_column(data_source, table):
+            cols.append('tenant_id')
+    except Exception:  # noqa: BLE001 —— 探针失败保持原列集
+        pass
+    return cols
+
+
+def _tenant_scoped_values(data_source, table, values):
+    """[租户模型 P2] 原生 INSERT 的值扩展：与 ``_tenant_scoped_columns`` 对齐。"""
+    vals = tuple(values)
+    try:
+        from meta.core.tenant_context import current_tenant_id
+        from meta.core.tenant_sql_guard import has_tenant_column
+
+        if has_tenant_column(data_source, table):
+            return vals + (current_tenant_id(),)
+    except Exception:  # noqa: BLE001 —— 探针失败按原值集写入
+        pass
+    return vals
+
+
 _RUN_COLUMNS = (
     "id", "workflow_id", "workflow_key", "workflow_version", "name",
     "trigger_kind", "definition_snapshot", "variables", "inputs", "outputs",
@@ -239,17 +266,19 @@ def start_run(
         run_meta["line_refs"] = _deep_copy(line_refs)
 
     with data_source.transaction():
+        run_columns = _tenant_scoped_columns(
+            data_source, WORKFLOW_RUN_TABLE, _RUN_COLUMNS)
         data_source.execute(
-            f"INSERT INTO {WORKFLOW_RUN_TABLE} ({', '.join(_RUN_COLUMNS)}) "
-            f"VALUES ({', '.join('?' for _ in _RUN_COLUMNS)})",
-            (
+            f"INSERT INTO {WORKFLOW_RUN_TABLE} ({', '.join(run_columns)}) "
+            f"VALUES ({', '.join('?' for _ in run_columns)})",
+            _tenant_scoped_values(data_source, WORKFLOW_RUN_TABLE, (
                 run_id, workflow["id"], workflow["workflow_key"],
                 workflow["version"], name or workflow["name"], trigger_kind,
                 _json_text(snapshot), _json_text(variables), _json_text(inputs),
                 None, created_by or None, ts, ts, None,
                 _json_text(run_meta or None), ts,
                 idempotency_key or None,
-            ),
+            )),
         )
 
         for node in nodes:
@@ -260,10 +289,12 @@ def start_run(
                 if edge["from"] in node_to_task
             ]
             task_id = node_to_task[node_id]
+            task_columns = _tenant_scoped_columns(
+                data_source, TASK_TABLE, _TASK_COLUMNS)
             data_source.execute(
-                f"INSERT INTO {TASK_TABLE} ({', '.join(_TASK_COLUMNS)}) "
-                f"VALUES ({', '.join('?' for _ in _TASK_COLUMNS)})",
-                (
+                f"INSERT INTO {TASK_TABLE} ({', '.join(task_columns)}) "
+                f"VALUES ({', '.join('?' for _ in task_columns)})",
+                _tenant_scoped_values(data_source, TASK_TABLE, (
                     task_id, None, node["title"], node.get("description"),
                     node.get("type") or "story", "pending",
                     node.get("priority") or "P2", app_id or None,
@@ -281,7 +312,7 @@ def start_run(
                     _json_text(node.get("acceptance")), 1, None, None,
                     doc_ref or None, _json_text(line_refs), created_by or None, ts, None, None,
                     None, _json_text(node.get("meta")), ts,
-                ),
+                )),
             )
             record_task_event(
                 data_source, task_id=task_id, event_type="created",
@@ -680,10 +711,12 @@ def compensate_task(
     new_id = uuid.uuid4().hex
     ts = _now_iso()
     with data_source.transaction():
+        comp_columns = _tenant_scoped_columns(
+            data_source, TASK_TABLE, _TASK_COLUMNS)
         data_source.execute(
-            f"INSERT INTO {TASK_TABLE} ({', '.join(_TASK_COLUMNS)}) "
-            f"VALUES ({', '.join('?' for _ in _TASK_COLUMNS)})",
-            (
+            f"INSERT INTO {TASK_TABLE} ({', '.join(comp_columns)}) "
+            f"VALUES ({', '.join('?' for _ in comp_columns)})",
+            _tenant_scoped_values(data_source, TASK_TABLE, (
                 new_id, None, f"补偿：{original['title']}", None,
                 original.get("type") or "story", "pending",
                 original.get("priority") or "P2", original.get("app_id"),
@@ -702,7 +735,7 @@ def compensate_task(
                 None, None, None, None, 1, original.get("trace_id"), None,
                 original.get("doc_ref"), None, actor or None, ts, None, None,
                 None, _json_text(comp_meta), ts,
-            ),
+            )),
         )
         record_task_event(
             data_source, task_id=new_id, event_type="created",

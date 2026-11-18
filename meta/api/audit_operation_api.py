@@ -55,11 +55,11 @@ def get_operation_chain(trace_id: str):
       "data": {
         "trace_id": "...",
         "root_action": "DELETE",
-        "root_object": "user_group#567",
+        "root_object": "org#567",
         "root_user": "张三 (zhangsan)",
         "chain": [
-          {"id": 1, "action": "DELETE", "object": "user_group#567", "level": 0, "cascade": false, "created_at": "..."},
-          {"id": 2, "action": "DISSOCIATE", "object": "user#1234 -/-> user_group#567", "level": 1, "cascade": true, "cascade_root_id": 1, "created_at": "..."}
+          {"id": 1, "action": "DELETE", "object": "org#567", "level": 0, "cascade": false, "created_at": "..."},
+          {"id": 2, "action": "DISSOCIATE", "object": "user#1234 -/-> org#567", "level": 1, "cascade": true, "cascade_root_id": 1, "created_at": "..."}
         ],
         "summary": {
           "total_events": 8,

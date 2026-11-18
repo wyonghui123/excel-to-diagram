@@ -24,7 +24,7 @@ from meta.core.datasource import DataSource, DataSourceType, get_data_source, Da
 from meta.core.schema_generator import (
     SchemaGenerator, SchemaMigrator, sync_schema_from_meta,
     allowed_check_values, normalize_sql_type, parse_schema_text,
-    rebuild_table_with_checks, sqlite_type_affinity,
+    rebuild_table_with_checks, resolve_tenancy, sqlite_type_affinity,
 )
 from meta.core.models import MetaObject, MetaField, FieldType, ObjectType
 from meta.core.yaml_loader import register_from_directory, get_yaml_schema_dir
@@ -357,6 +357,9 @@ def build_expected_schema(meta_objects: List[MetaObject]) -> Dict[str, Dict[str,
                 "type": normalize_sql_type(generator._sql_type(field)),
                 "check": allowed_check_values(obj.table_name, field) or None,
             }
+        # [租户 P1 2026-11-17] 生成器为 tenant 表追加 tenant_id，期望 DDL 需同步
+        if resolve_tenancy(obj) == "tenant":
+            columns.setdefault("tenant_id", {"type": "INTEGER", "check": None})
         expected[obj.table_name] = {"object": obj.id, "columns": columns}
     return expected
 

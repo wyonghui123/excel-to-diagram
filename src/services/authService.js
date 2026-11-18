@@ -60,6 +60,20 @@ export async function getProfile() {
 export const getCurrentUser = getProfile
 
 /**
+ * 获取会话上下文（含租户上下文）
+ * GET /api/v1/auth/me
+ *
+ * [租户模型 P2 T2.5] 返回体含
+ *   - tenant: { id, code, name, tenant_type }
+ *   - can_switch_tenant: 普通用户恒 false（仅平台运维可切换）
+ *
+ * @returns {Promise<{success: boolean, data?: object, message?: string}>}
+ */
+export async function getSessionContext() {
+  return await apiV1.get('/auth/me')
+}
+
+/**
  * 更新用户资料
  * PUT /api/v1/users/me
  *
@@ -90,6 +104,7 @@ export default {
   logout,
   getProfile,
   getCurrentUser: getProfile, // 别名，兼容 authStore
+  getSessionContext,
   updateProfile,
   changePassword,
 }

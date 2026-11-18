@@ -766,6 +766,8 @@ meta/schemas/*.yaml (140)
 
 `[事实]` 值表是**类型化列**（text/number/boolean/date/datetime 各一列），而不是单一 `value` 字符串 —— 这保证排序/范围查询可用。`item_attribute_values` 额外带 `org_id`（同一物料可按组织不同取值），`party_attribute_values` 带 `tenant_id` 但无 `org_id`。
 
+`[约定]` 属性域的 `tenant_id` 语义固定为 **0 = 平台共享层 / 1..N = 租户私有层**，迁移与拦截器不得改写这 4 张表的既有取值；业务数据表的行级租户隔离另见 [spec-tenant-model-2026-11-17](file:///d:/filework/excel-to-diagram/docs/specs/spec-tenant-model-2026-11-17/spec.md)（分类常量集中在 `meta/core/tenancy.py`）。
+
 `[计划]` 扩展属性的词典与取值域设计见 [2026-10-25-attribute-extension-and-dictionary-spec](file:///d:/filework/docs/superpowers/specs/2026-10-25-attribute-extension-and-dictionary-spec.md)（第 1 篇 §1.7 已引）。
 
 ### 4.9 本篇缺口

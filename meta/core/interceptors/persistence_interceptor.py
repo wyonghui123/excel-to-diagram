@@ -388,6 +388,14 @@ class PersistenceInterceptor(Interceptor):
                 conditions.append(sql)
                 params.extend(p)
 
+        # [租户模型 P2] 硬租户谓词：独立于 query_conditions，避免被 data_permission
+        # 的 owner OR 例外包覆后失效。
+        for cond in context.extra.get('tenant_conditions', []) if hasattr(context, 'extra') else []:
+            sql, p = _render_cond(cond)
+            if sql:
+                conditions.append(sql)
+                params.extend(p)
+
         return conditions, params
 
     # ---- [SPR-04 T-S03-02] suffix filter builders (dispatch table) ----

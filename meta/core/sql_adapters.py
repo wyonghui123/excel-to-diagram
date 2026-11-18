@@ -198,6 +198,20 @@ class SQLDataSource(DataSource):
     def insert(self, table_name: str, data: Dict[str, Any]) -> Optional[Any]:
         """插入记录"""
         table_name = validate_table_name(table_name)
+        # [租户模型 P2] 写路径单一收口：
+        # 1) 显式 tenant_id=None → 剔除，交给列默认值（DEFAULT 1）；
+        # 2) 未显式给值且表有该列 → 自动落当前租户上下文（后台线程可用 tenant_scope 覆盖）。
+        if data.get('tenant_id', 0) is None:
+            data = {k: v for k, v in data.items() if k != 'tenant_id'}
+        elif 'tenant_id' not in data:
+            try:
+                from meta.core.tenant_context import current_tenant_id
+                from meta.core.tenant_sql_guard import has_tenant_column
+
+                if has_tenant_column(self, table_name):
+                    data = dict(data, tenant_id=current_tenant_id())
+            except Exception:  # noqa: BLE001 - 探针失败不阻断写入
+                logger.debug('[SQLDataSource.insert] tenant_id 自动落值跳过 table=%s', table_name)
         columns = list(data.keys())
         placeholders = self._placeholders(len(columns))
         
@@ -449,6 +463,9 @@ class SQLDataSource(DataSource):
     def update(self, table_name: str, id_value: Any, data: Dict[str, Any]) -> bool:
         """更新记录"""
         table_name = validate_table_name(table_name)
+        # [租户模型 P2] 禁止把 tenant_id 更新为 NULL（归属不可变）
+        if data.get('tenant_id', 0) is None:
+            data = {k: v for k, v in data.items() if k != 'tenant_id'}
         # 检测标量列（避免 list 绑定失败）
         scalar_columns = self._get_scalar_columns(table_name)
         sanitized = {}

@@ -4,6 +4,7 @@ from meta.services.auth_middleware import login_required, get_current_user, is_a
 from meta.services.cascade_service import get_type_order, HierarchyConfigLoader
 from meta.core.datasource import get_data_source
 from meta.core.enrichment_engine import enrich_records
+from meta.core.tenant_sql_guard import apply_tenant_scope
 import os
 import logging
 import traceback
@@ -575,26 +576,32 @@ def _list_relationships_impl(ds, user, user_id, user_is_admin):
 
         if categories:
             placeholders = ','.join(['?' for _ in categories])
+            annotation_sql, annotation_params = apply_tenant_scope(
+                f"SELECT 1 FROM {'annotations'} a "
+                "WHERE r.id = a.target_id "
+                "AND a.target_type = 'relationship' "
+                f"AND a.category IN ({placeholders})",
+                categories, 'annotations')
             cross_table_conditions.append(f"""
                 EXISTS (
-                    SELECT 1 FROM annotations a
-                    WHERE r.id = a.target_id
-                    AND a.target_type = 'relationship'
-                    AND a.category IN ({placeholders})
+                    {annotation_sql}
                 )
             """)
-            params.extend(categories)
+            params.extend(annotation_params)
 
     if annotation_content_search:
+        annotation_sql, annotation_params = apply_tenant_scope(
+            f"SELECT 1 FROM {'annotations'} a "
+            "WHERE r.id = a.target_id "
+            "AND a.target_type = 'relationship' "
+            "AND a.content LIKE ?",
+            [f'%{annotation_content_search}%'], 'annotations')
         cross_table_conditions.append(f"""
             EXISTS (
-                SELECT 1 FROM annotations a
-                WHERE r.id = a.target_id
-                AND a.target_type = 'relationship'
-                AND a.content LIKE ?
+                {annotation_sql}
             )
         """)
-        params.append(f'%{annotation_content_search}%')
+        params.extend(annotation_params)
 
     if cross_table_conditions:
         where_clause += " AND (" + " AND ".join(cross_table_conditions) + ")"

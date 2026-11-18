@@ -3324,7 +3324,7 @@ _KNOWN_OBJECT_KEYS = frozenset({
     "field_policies", "conditional_required_examples", "metrics",
     # 组织口径 / 取号 / 审批 / 来源策略 / 任务运行
     "org_scope", "numbering", "approval", "line_source_policy",
-    "generic_api_mode", "module", "extra_entity_tables",
+    "generic_api_mode", "module", "extra_entity_tables", "tenancy",
     "dimension_profiles",
     # [M1-04 2026-11-16] 附件目标声明式白名单（D-PC-10）
     "attachment",
@@ -3472,6 +3472,8 @@ def parse_meta_object(data: Dict[str, Any], source_file: str = "") -> MetaObject
             "disabled" if data.get("skip_generic_api", False)
             else (data.get("generic_api_mode") or "full")
         ),
+        # [租户 P1 2026-11-17] 显式租户归属；空 = 生成器按 tenancy.py 分类推断
+        tenancy=(data.get("tenancy") or ""),
         state_machine_required=data.get("requires_state_machine", False),
         # [Reversal Platform D1 2026-11-06] 逆向写面声明（规格 §7）
         doc_effect=data.get("doc_effect") or {},

@@ -21,9 +21,7 @@ import { resolveDetailPath } from '@/router/detailPathResolver'
 //   属受管业务对象，加进来不是放开任意类型，而是补齐本来就该可导航的类型。
 const SUPPORTED_OBJECT_TYPES = [
   'user',
-  'user_group',
   'org',
-  'role',
   'permission',
   'permission_set',
   'permission_bundle',
@@ -87,6 +85,14 @@ const SUPPORTED_OBJECT_TYPES = [
   'vendor_invoice'
 ]
 
+// [清理 2026-11-18] 旧英文类型编码统一重定向到规范类型:
+//   - user_group: org.yaml 已移除英文别名（/api/v2/bo/user_group = 404）⇒ org
+//   - role: 仍可经 permission_set 别名访问，但详情页统一落到规范编码 ⇒ permission_set
+const LEGACY_TYPE_REDIRECTS = {
+  user_group: 'org',
+  role: 'permission_set'
+}
+
 export async function validateDetailRoute(to, from, next) {
   const { objectType, id } = to.params
 
@@ -96,6 +102,15 @@ export async function validateDetailRoute(to, from, next) {
   }
 
   const normalizedType = objectType.toLowerCase()
+  const redirectType = LEGACY_TYPE_REDIRECTS[normalizedType]
+  if (redirectType) {
+    next({
+      path: id ? `/detail/${redirectType}/${id}` : `/detail/${redirectType}`,
+      replace: true
+    })
+    return false
+  }
+
   if (!SUPPORTED_OBJECT_TYPES.includes(normalizedType)) {
     next({
       path: '/',

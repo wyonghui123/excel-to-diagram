@@ -1,0 +1,128 @@
+# -*- coding: utf-8 -*-
+"""raw SQL 租户谓词工具（P2）
+
+依据: docs/specs/spec-tenant-model-2026-11-17/spec.md §6.5
+
+用于服务/API 层手写 SQL 的统一租户过滤，避免逐处硬编码：
+
+    sql, params = apply_tenant_scope(
+        "SELECT * FROM sales_orders WHERE status = ?", ['open'], 'sales_orders'
+    )
+"""
+
+from __future__ import annotations
+
+import logging
+import re
+from typing import Any, Optional, Sequence, Tuple
+
+from meta.core.tenancy import TENANT_SCOPED_TABLES
+
+logger = logging.getLogger(__name__)
+
+_COLUMN_CACHE: dict = {}
+
+_TENANT_COL_RE = re.compile(r"\btenant_id\b", re.IGNORECASE)
+_TAIL_RE = re.compile(
+    r"\b(ORDER\s+BY|GROUP\s+BY|LIMIT|OFFSET|HAVING)\b", re.IGNORECASE
+)
+_HAS_WHERE_RE = re.compile(r"\bWHERE\b", re.IGNORECASE)
+
+
+def _resolve_tenant_id(tenant_id: Optional[int]) -> int:
+    if tenant_id is not None:
+        return int(tenant_id)
+    from meta.core.tenant_context import current_tenant_id
+
+    return current_tenant_id()
+
+
+def has_tenant_column(data_source: Any, table: str) -> bool:
+    """探测表是否有 tenant_id 列（按数据源实例 + 表名缓存）。"""
+    if data_source is None:
+        return False
+    key = (id(data_source), table)
+    cached = _COLUMN_CACHE.get(key)
+    if cached is not None:
+        return cached
+    try:
+        rows = data_source.execute('PRAGMA table_info("%s")' % table).fetchall()
+        has = any(row[1] == 'tenant_id' for row in rows)
+    except Exception as e:  # noqa: BLE001 - 兼容桩数据源 / 未连接
+        logger.debug('[TenantSqlGuard] probe %s failed: %s', table, e)
+        has = False
+    _COLUMN_CACHE[key] = has
+    return has
+
+
+def apply_tenant_scope(
+    sql: str,
+    params: Optional[Sequence[Any]] = None,
+    table: Optional[str] = None,
+    tenant_id: Optional[int] = None,
+    data_source: Any = None,
+) -> Tuple[str, list]:
+    """为 raw SQL 追加 ``tenant_id = ?``。
+
+    - ``TENANT_ENFORCE_ENABLED=0``（spec §6.4 降级「只写不筛」）→ 原样返回
+    - ``table`` 不是租户表（或未提供）→ 原样返回
+    - 提供 ``data_source`` 且该表无 tenant_id 列（最小测试库/旧库）→ 原样返回
+    - SQL 已显式包含 tenant_id → 原样返回（视为已治理）
+    - 谓词插入到 WHERE 之后 / 或新建 WHERE，位于 ORDER/GROUP/LIMIT 之前
+    """
+    if not sql or not table or table not in TENANT_SCOPED_TABLES:
+        return sql, list(params or [])
+    if not _enforce_enabled():
+        return sql, list(params or [])
+    if data_source is not None and not has_tenant_column(data_source, table):
+        return sql, list(params or [])
+    if _TENANT_COL_RE.search(sql):
+        return sql, list(params or [])
+
+    tid = _resolve_tenant_id(tenant_id)
+    clause = 'tenant_id = ?'
+    head, _sep, tail = _split_at_tail(sql)
+    connector = ' AND ' if _HAS_WHERE_RE.search(head) else ' WHERE '
+    new_sql = head.rstrip() + connector + clause
+    if tail.strip():
+        new_sql += ' ' + tail.strip()
+
+    return new_sql, list(params or []) + [tid]
+
+
+def tenant_condition(
+    table: str,
+    data_source: Any = None,
+    tenant_id: Optional[int] = None,
+    column_prefix: str = '',
+) -> Tuple[str, list]:
+    """返回可直接拼进 WHERE 的 ``('tenant_id = ?', [tid])``。
+
+    给「已有 WHERE 拼接」的 API 查询复用，避免各处手写探针：
+
+    - ``TENANT_ENFORCE_ENABLED=0`` → ``('', [])``
+    - 表不在租户域 / 无 tenant_id 列（旧库）→ ``('', [])``
+    - ``column_prefix``：join 查询传 ``'m.'`` 生成 ``m.tenant_id = ?``，避免列名歧义
+    """
+    if not table or table not in TENANT_SCOPED_TABLES:
+        return '', []
+    if not _enforce_enabled():
+        return '', []
+    if not has_tenant_column(data_source, table):
+        return '', []
+    column = f'{column_prefix}tenant_id' if column_prefix else 'tenant_id'
+    return f'{column} = ?', [_resolve_tenant_id(tenant_id)]
+
+
+def _enforce_enabled() -> bool:
+    from meta.core.tenant_context import is_enforce_enabled
+
+    return is_enforce_enabled()
+
+
+def _split_at_tail(sql: str) -> Tuple[str, str, str]:
+    """在 ORDER BY / GROUP BY / LIMIT / OFFSET / HAVING 前切分（尾部分隔符为空串）。"""
+    match = _TAIL_RE.search(sql)
+    if not match:
+        return sql, '', ''
+    return sql[:match.start()].rstrip(), ' ', sql[match.start():]

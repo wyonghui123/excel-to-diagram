@@ -103,11 +103,11 @@ def _bump_org_subtree_users(org_id: int) -> None:
 
 
 # v1.4 P8 Sunset (2026-06-05): 已移除 4 个主表 CRUD 端点
-#   - GET /orgs: 改用 v2/bo/user_group 端点
-#   - POST /orgs: 改用 v2/bo/user_group 端点
-#   - GET /orgs/<id>: 改用 v2/bo/user_group/<id> 端点
-#   - PUT /orgs/<id>: 改用 v2/bo/user_group/<id> 端点
-#   - DELETE /orgs/<id>: 改用 v2/bo/user_group/<id> DELETE 端点
+#   - GET /orgs: 改用 v2/bo/org 端点
+#   - POST /orgs: 改用 v2/bo/org 端点
+#   - GET /orgs/<id>: 改用 v2/bo/org/<id> 端点
+#   - PUT /orgs/<id>: 改用 v2/bo/org/<id> 端点
+#   - DELETE /orgs/<id>: 改用 v2/bo/org/<id> DELETE 端点
 #
 # 保留的 v1 业务关系端点（业务路径）：
 #   - /orgs/<id>/members
@@ -123,11 +123,11 @@ def _bump_org_subtree_users(org_id: int) -> None:
 @org_bp.route('/orgs/<int:org_id>/members', methods=['GET'])
 @login_required
 @require_permission('user:read')
-@v1_deprecated(migrated_to='/api/v2/bo/user_group/<org_id>/associations/members')
+@v1_deprecated(migrated_to='/api/v2/bo/org/<org_id>/associations/members')
 def get_group_members(org_id):
     """
     [已废弃] 获取组织成员
-    请使用 v2 API: GET /api/v2/bo/user_group/{org_id}/associations/members
+    请使用 v2 API: GET /api/v2/bo/org/{org_id}/associations/members
     """
     try:
         service = _get_group_service()
@@ -140,11 +140,11 @@ def get_group_members(org_id):
 @org_bp.route('/orgs/<int:org_id>/members', methods=['POST'])
 @login_required
 @require_permission_any('user:update', 'org_member:manage')  # [Spec 19 M1 TR-002] 过渡期双码并存
-@v1_deprecated(migrated_to='/api/v2/bo/user_group/<org_id>/associations/members')
+@v1_deprecated(migrated_to='/api/v2/bo/org/<org_id>/associations/members')
 def add_group_member(org_id):
     """
     [已废弃] 添加成员到组织
-    请使用 v2 API: POST /api/v2/bo/user_group/{org_id}/associations/members
+    请使用 v2 API: POST /api/v2/bo/org/{org_id}/associations/members
     """
     try:
         import logging
@@ -190,7 +190,7 @@ def add_group_member(org_id):
         for uid in user_ids:
             logger.info(f"[add_group_member] Calling bo.associate for user {uid}")
             result = bo.associate(
-                src_type='user_group',
+                src_type='org',
                 src_id=org_id,
                 tgt_type='user',
                 tgt_id=uid,
@@ -236,7 +236,7 @@ def set_group_members(org_id):
             removed_count = 0
             for uid in users_to_remove:
                 result = bo.dissociate(
-                    src_type='user_group',
+                    src_type='org',
                     src_id=org_id,
                     tgt_type='user',
                     tgt_id=uid,
@@ -248,7 +248,7 @@ def set_group_members(org_id):
             added_count = 0
             for uid in users_to_add:
                 result = bo.associate(
-                    src_type='user_group',
+                    src_type='org',
                     src_id=org_id,
                     tgt_type='user',
                     tgt_id=uid,
@@ -278,7 +278,7 @@ def remove_group_member(org_id, user_id):
         bo = _get_bo_framework()
         
         result = bo.dissociate(
-            src_type='user_group',
+            src_type='org',
             src_id=org_id,
             tgt_type='user',
             tgt_id=user_id,
@@ -295,7 +295,7 @@ def remove_group_member(org_id, user_id):
 @org_bp.route('/orgs/<int:org_id>/data-permissions', methods=['GET'])
 @login_required
 @require_permission('user:read')
-@v1_deprecated(migrated_to='/api/v2/bo/user_group/<org_id>/associations/roles')
+@v1_deprecated(migrated_to='/api/v2/bo/org/<org_id>/associations/roles')
 def get_org_data_permissions(org_id):
     """[已废弃] 获取组织数据权限 - 建议通过角色关联获取权限"""
     try:
@@ -546,12 +546,20 @@ def get_user_group_logs(org_id):
         spec = parse_query_spec(request.args)
         page, page_size, offset = spec.page, spec.page_size, spec.offset
 
-        cursor = _data_source.execute("""
+        # [租户模型 P2] 审计日志按当前租户过滤（旧库无列时跳过）
+        from meta.core.tenant_context import current_tenant_id
+        from meta.core.tenant_sql_guard import has_tenant_column
+
+        _t, _tp = '', []
+        if has_tenant_column(_data_source, 'audit_logs'):
+            _t, _tp = ' AND tenant_id = ?', [current_tenant_id()]
+
+        cursor = _data_source.execute(f"""
             SELECT * FROM audit_logs
-            WHERE object_type = 'user_group' AND object_id = ?
+            WHERE object_type IN ('org','user_group') AND object_id = ?{_t}
             ORDER BY created_at DESC
             LIMIT ? OFFSET ?
-        """, [org_id, page_size, offset])
+        """, [org_id, *_tp, page_size, offset])
 
         columns = [desc[0] for desc in cursor.description]
         logs = []
@@ -559,8 +567,9 @@ def get_user_group_logs(org_id):
             logs.append(dict(zip(columns, row)))
 
         cursor = _data_source.execute(
-            "SELECT COUNT(*) as total FROM audit_logs WHERE object_type = 'user_group' AND object_id = ?",
-            [org_id]
+            f"SELECT COUNT(*) as total FROM audit_logs "
+            f"WHERE object_type IN ('org','user_group') AND object_id = ?{_t}",
+            [org_id, *_tp]
         )
         total = cursor.fetchone()[0]
 

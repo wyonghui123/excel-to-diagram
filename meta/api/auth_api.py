@@ -17,6 +17,8 @@ import os
 from meta.core.db_path import get_meta_db_path
 
 auth_bp = Blueprint('auth', __name__, url_prefix='/api/v1/auth')
+# [租户模型 P2] 会话级租户切换（平台运维通道 P4 前仅拒绝普通用户）
+session_bp = Blueprint('session', __name__, url_prefix='/api/v1/session')
 
 
 def _is_production():
@@ -66,6 +68,41 @@ def _extract_token_from_request():
     return None
 
 
+# ── [租户模型 P4/T4.1] 平台运维租户切换字段 ──
+
+def _can_switch_tenant(permissions) -> bool:
+    """平台运维才允许切换租户（决策 17：普通用户恒 false）。"""
+    permissions = permissions or []
+    return '*' in permissions or 'platform.tenant.switch' in permissions
+
+
+def _available_tenants() -> list:
+    """可切换租户列表（active，不含平台租户 0）；异常时降级为空列表。"""
+    from meta.core.tenancy import PLATFORM_TENANT_ID
+
+    try:
+        rows = _data_source.execute(
+            "SELECT id, code, name, tenant_type FROM tenants "
+            "WHERE status = 'active' AND id != ? ORDER BY id",
+            [PLATFORM_TENANT_ID],
+        ).fetchall()
+    except Exception:
+        return []
+    return [
+        {'id': int(r[0]), 'code': r[1], 'name': r[2], 'tenant_type': r[3]}
+        for r in rows
+    ]
+
+
+def _tenant_switch_fields(permissions) -> dict:
+    """登录/会话响应中的租户切换字段（仅授权时附带可选租户）。"""
+    can_switch = _can_switch_tenant(permissions)
+    return {
+        'can_switch_tenant': can_switch,
+        'available_tenants': _available_tenants() if can_switch else [],
+    }
+
+
 @auth_bp.route('/login', methods=['POST'])
 def login():
     client_ip = request.headers.get('X-Forwarded-For', request.remote_addr)
@@ -103,6 +140,28 @@ def login():
     row = cursor.fetchone()
     must_change_password = bool(row[0]) if row else False
 
+    # [租户模型 P2] 登录即确定租户：平台租户(0)不允许普通会话持有
+    from meta.core.tenant_context import (
+        is_enforce_enabled, resolve_user_tenant, tenant_status, tenant_summary,
+    )
+    from meta.core.tenancy import DEFAULT_TENANT_ID, PLATFORM_TENANT_ID
+    from flask import session
+
+    tenant_id = resolve_user_tenant(user_info.user_id, _data_source)
+    if tenant_id is None:
+        tenant_id = DEFAULT_TENANT_ID
+    if tenant_id == PLATFORM_TENANT_ID:
+        return error_response('平台租户不可用于普通登录', status=403)
+    status = tenant_status(tenant_id, _data_source)
+    if status is not None and status != 'active':
+        return error_response(
+            '租户已停用，请联系管理员', code='tenant_disabled', status=403)
+    session['user_id'] = user_info.user_id
+    session['username'] = user_info.username
+    session['display_name'] = user_info.display_name
+    session['logged_in'] = True
+    session['tenant_id'] = tenant_id
+
     response = make_response(jsonify({
         'success': True,
         'data': {
@@ -116,6 +175,9 @@ def login():
             },
             'token': token,
             'must_change_password': must_change_password,
+            'tenant': tenant_summary(tenant_id, _data_source),
+            **_tenant_switch_fields(user_info.permissions),
+            'tenant_enforce_enabled': is_enforce_enabled(),
         },
         'message': '登录成功',
     }))
@@ -156,6 +218,24 @@ def get_current_user_info():
     if not user:
         return error_response('未登录', status=401)
 
+    # [租户模型 P2] 会话恢复返回租户上下文；普通用户不允许切换租户（决策 17）
+    from flask import session
+
+    from meta.core.tenant_context import (
+        current_tenant_id, is_enforce_enabled, resolve_user_tenant,
+        set_tenant_context, tenant_summary,
+    )
+
+    # session 缺失（JWT-only / 会话重建）时回退到用户归属租户，避免默认成 1
+    tenant_id = session.get('tenant_id')
+    if tenant_id is None:
+        tenant_id = resolve_user_tenant(user.get('user_id'))
+        if tenant_id is not None:
+            session['tenant_id'] = int(tenant_id)
+            set_tenant_context(int(tenant_id))
+    if tenant_id is None:
+        tenant_id = current_tenant_id()
+
     return ok({
         'user_id': user.get('user_id'),
         'username': user.get('username'),
@@ -164,7 +244,71 @@ def get_current_user_info():
         'roles': user.get('roles', []),
         'permissions': user.get('permissions', []),
         'is_admin': is_admin(user),
+        'tenant': tenant_summary(tenant_id),
+        **_tenant_switch_fields(user.get('permissions', [])),
+        'tenant_enforce_enabled': is_enforce_enabled(),
     })
+
+
+@session_bp.route('/tenant', methods=['POST'])
+@login_required
+def switch_tenant():
+    """切换当前会话租户（T4.1：平台运维授权 + 切换留痕）。"""
+    from flask import session
+
+    from meta.core.tenancy import PLATFORM_TENANT_ID
+    from meta.core.tenant_context import (
+        is_enforce_enabled, set_tenant_context, tenant_summary,
+    )
+
+    user = get_current_user() or {}
+    permissions = user.get('permissions') or []
+    if '*' not in permissions and 'platform.tenant.switch' not in permissions:
+        return error_response('无租户切换权限', code='tenant_switch_forbidden', status=403)
+
+    payload = request.get_json(silent=True) or {}
+    try:
+        tenant_id = int(payload.get('tenant_id'))
+    except (TypeError, ValueError):
+        return error_response('tenant_id 必填且必须为整数', code='invalid_param', status=400)
+    if tenant_id == PLATFORM_TENANT_ID:
+        return error_response('平台租户不可切换进入', code='tenant_switch_forbidden', status=403)
+
+    row = _data_source.execute(
+        "SELECT status FROM tenants WHERE id = ?", [tenant_id]
+    ).fetchone()
+    if not row:
+        return error_response('租户不存在', code='tenant_not_found', status=404)
+    if row[0] != 'active':
+        return error_response('租户已停用', code='tenant_disabled', status=403)
+
+    previous_tenant_id = session.get('tenant_id')
+    session['tenant_id'] = tenant_id
+    set_tenant_context(tenant_id)
+
+    # [T4.1] 跨租户切换留痕：平台运维审计必需
+    try:
+        from meta.core.datasource import resolve_audit_data_source
+        from meta.services.audit_service import AuditService
+
+        AuditService(resolve_audit_data_source(_data_source)).log(
+            object_type='tenant',
+            object_id=tenant_id,
+            action='UPDATE',
+            old_data={'tenant_id': previous_tenant_id},
+            new_data={'tenant_id': tenant_id},
+            user_id=user.get('user_id'),
+            user_name=user.get('username'),
+            ip_address=request.headers.get('X-Forwarded-For', request.remote_addr),
+        )
+    except Exception:
+        pass
+
+    return ok({
+        'tenant': tenant_summary(tenant_id, _data_source),
+        **_tenant_switch_fields(permissions),
+        'tenant_enforce_enabled': is_enforce_enabled(),
+    }, '租户已切换')
 
 
 @auth_bp.route('/dev-login', methods=['GET'])
@@ -225,9 +369,28 @@ def dev_login():
     )
     token, _ = TokenService.create_token(user_info)
 
+    # [租户模型 P2] dev-login 与正式登录同路径解析租户
+    from meta.core.tenancy import DEFAULT_TENANT_ID, PLATFORM_TENANT_ID
+    from meta.core.tenant_context import (
+        is_enforce_enabled, resolve_user_tenant, tenant_status, tenant_summary,
+    )
+
+    tenant_id = resolve_user_tenant(row[0], _data_source) or DEFAULT_TENANT_ID
+    if tenant_id == PLATFORM_TENANT_ID:
+        return error_response('平台租户不可用于普通登录', status=403)
+    status = tenant_status(tenant_id, _data_source)
+    if status is not None and status != 'active':
+        return error_response(
+            '租户已停用，请联系管理员', code='tenant_disabled', status=403)
+
     response = make_response(jsonify({
         'success': True,
-        'data': {'user': {'user_id': row[0], 'username': row[1], 'display_name': row[2]}},
+        'data': {
+            'user': {'user_id': row[0], 'username': row[1], 'display_name': row[2]},
+            'tenant': tenant_summary(tenant_id, _data_source),
+            **_tenant_switch_fields(permissions),
+            'tenant_enforce_enabled': is_enforce_enabled(),
+        },
         'message': f'dev-login: {username}',
     }))
     # P2 修复：写 session（兼容 auth_helpers.is_authenticated()）
@@ -235,6 +398,7 @@ def dev_login():
     session['user_id'] = row[0]
     session['username'] = row[1]
     session['display_name'] = row[2]
+    session['tenant_id'] = tenant_id
     session['logged_in'] = True
     session.permanent = True
     response.set_cookie(

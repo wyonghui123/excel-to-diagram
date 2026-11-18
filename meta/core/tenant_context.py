@@ -1,0 +1,160 @@
+# -*- coding: utf-8 -*-
+"""租户上下文工具（P2）
+
+依据: docs/specs/spec-tenant-model-2026-11-17/spec.md §6.1 / §6.2
+
+优先级: ``flask.g.tenant_id`` → ``session['tenant_id']`` → DEFAULT_TENANT_ID (1)。
+无请求上下文（后台任务 / 单测）时返回默认租户，调用方可显式传入。
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+from contextlib import contextmanager
+from contextvars import ContextVar
+from typing import Any, Dict, Optional
+
+from meta.core.tenancy import DEFAULT_TENANT_ID, PLATFORM_TENANT_ID
+
+logger = logging.getLogger(__name__)
+
+_SESSION_KEY = 'tenant_id'
+
+#: 后台线程 / 异步 worker 的显式租户覆盖（优先于 g/session）
+_TENANT_OVERRIDE: ContextVar[Optional[int]] = ContextVar('tenant_override', default=None)
+
+
+@contextmanager
+def tenant_scope(tenant_id: Optional[int]):
+    """在无请求上下文的线程中显式指定租户（退出后自动还原）。"""
+    token = _TENANT_OVERRIDE.set(None if tenant_id is None else int(tenant_id))
+    try:
+        yield
+    finally:
+        _TENANT_OVERRIDE.reset(token)
+
+
+def is_enforce_enabled() -> bool:
+    """租户强制隔离开关（``TENANT_ENFORCE_ENABLED``，默认开）。"""
+    raw = os.environ.get('TENANT_ENFORCE_ENABLED', '1')
+    return str(raw).strip().lower() not in ('0', 'false', 'off', 'no')
+
+
+def _request_g():
+    """返回当前请求的 flask.g；无请求上下文时返回 None。"""
+    try:
+        from flask import g, has_request_context
+
+        return g if has_request_context() else None
+    except Exception:  # noqa: BLE001 - Flask 未安装 / 无上下文
+        return None
+
+
+def set_tenant_context(tenant_id: int) -> None:
+    """显式设置当前请求租户（拦截器 / 切换接口 / 后台任务使用）。"""
+    g = _request_g()
+    if g is not None:
+        g.tenant_id = int(tenant_id)
+
+
+def current_tenant_id() -> int:
+    """当前租户 ID。override → g → session → 默认租户 1。"""
+    override = _TENANT_OVERRIDE.get()
+    if override is not None:
+        return int(override)
+
+    g = _request_g()
+    if g is not None:
+        cached = getattr(g, 'tenant_id', None)
+        if cached is not None:
+            return int(cached)
+
+    try:
+        from flask import session
+
+        raw = session.get(_SESSION_KEY)
+    except Exception:  # noqa: BLE001 - 无 session
+        raw = None
+
+    if raw is not None:
+        tenant_id = int(raw)
+        set_tenant_context(tenant_id)
+        return tenant_id
+
+    if g is not None:
+        g.tenant_id = DEFAULT_TENANT_ID
+    return DEFAULT_TENANT_ID
+
+
+def resolve_user_tenant(user_id: Any, data_source: Any = None) -> Optional[int]:
+    """查询 ``users.tenant_id``；用户不存在或无列时返回 None。"""
+    if user_id is None:
+        return None
+    try:
+        ds = data_source
+        if ds is None:
+            from meta.core.datasource import get_platform_data_source
+
+            ds = get_platform_data_source()
+        cursor = ds.execute(
+            "SELECT tenant_id FROM users WHERE id = ?", [int(user_id)]
+        )
+        row = cursor.fetchone()
+        if not row or row[0] is None:
+            return None
+        return int(row[0])
+    except Exception as e:  # noqa: BLE001 - 兼容未迁移库 / 测试库
+        logger.warning('[TenantContext] resolve_user_tenant(%s) failed: %s', user_id, e)
+        return None
+
+
+def is_platform_tenant(tenant_id: Optional[int] = None) -> bool:
+    """是否平台层租户（0）。普通会话不得持有。"""
+    tid = current_tenant_id() if tenant_id is None else int(tenant_id)
+    return tid == PLATFORM_TENANT_ID
+
+
+def tenant_summary(tenant_id: Optional[int] = None, data_source: Any = None) -> Dict[str, Any]:
+    """会话返回体使用的租户摘要（id/code/name/tenant_type）。"""
+    tid = current_tenant_id() if tenant_id is None else int(tenant_id)
+    try:
+        ds = data_source
+        if ds is None:
+            from meta.core.datasource import get_platform_data_source
+
+            ds = get_platform_data_source()
+        row = ds.execute(
+            "SELECT id, code, name, tenant_type FROM tenants WHERE id = ?", [tid]
+        ).fetchone()
+        if row:
+            return {
+                'id': int(row[0]),
+                'code': row[1],
+                'name': row[2],
+                'tenant_type': row[3],
+            }
+    except Exception as e:  # noqa: BLE001 - 未迁移库 / 测试库
+        logger.debug('[TenantContext] tenant_summary(%s) failed: %s', tid, e)
+    return {'id': tid, 'code': '', 'name': '', 'tenant_type': ''}
+
+
+def tenant_status(tenant_id: Optional[int] = None, data_source: Any = None) -> Optional[str]:
+    """查询 ``tenants.status``；表/行缺失返回 None（视为不拦截，兼容旧库）。"""
+    tid = current_tenant_id() if tenant_id is None else int(tenant_id)
+    try:
+        ds = data_source
+        if ds is None:
+            from meta.core.datasource import get_platform_data_source
+
+            ds = get_platform_data_source()
+        row = ds.execute(
+            "SELECT status FROM tenants WHERE id = ?", [tid]
+        ).fetchone()
+        if not row:
+            return None
+        return row[0]
+    except Exception as e:  # noqa: BLE001 - 未迁移库 / 测试库
+        logger.debug('[TenantContext] tenant_status(%s) failed: %s', tid, e)
+        return None
+

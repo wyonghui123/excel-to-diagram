@@ -124,7 +124,7 @@ from meta.services.trace_service import (
     setup_trace_log_filter, get_or_create_trace_id, get_trace_id,
     TRACE_ID_HEADER
 )
-from meta.api.auth_api import auth_bp, init_auth_services
+from meta.api.auth_api import auth_bp, init_auth_services, session_bp
 from meta.api.user_api import user_bp, init_user_services
 from meta.api.permission_set_api import permission_set_bp, init_permission_set_services
 from meta.api.data_permission_api import data_perm_bp, init_data_perm_services
@@ -522,6 +522,7 @@ def create_app(db_path=None):
     from meta.core.interceptors.cascade_interceptor import CascadeInterceptor
     from meta.core.interceptors.query_interceptor import QueryInterceptor
     from meta.core.interceptors.data_permission_interceptor import DataPermissionInterceptor
+    from meta.core.interceptors.tenant_isolation_interceptor import TenantIsolationInterceptor
     from meta.core.interceptors.permission_interceptor import PermissionInterceptor
     from meta.core.interceptors.owner_chain_interceptor import OwnerChainInterceptor
     from meta.core.interceptors.write_scope_interceptor import WriteScopeInterceptor
@@ -543,6 +544,8 @@ def create_app(db_path=None):
     from meta.services.token_version_service import token_version_service
     token_version_service.set_data_source(data_source)
     bo_framework.register_interceptor(ContextInterceptor())
+    # [租户模型 P2] P10：查询硬租户谓词 / 写入强制归属，早于 DataPermission(P30)
+    bo_framework.register_interceptor(TenantIsolationInterceptor())
     bo_framework.register_interceptor(VersionContextInterceptor())
     # [V1.1.8] OwnerChainInterceptor (P25) 在 PermissionInterceptor (P30) 之前
     #   owner chain 命中 -> 跳过 functional perm 检查
@@ -1146,6 +1149,7 @@ def create_app(db_path=None):
     app.register_blueprint(stats_bp)
     app.register_blueprint(schema_bp)
     app.register_blueprint(auth_bp)
+    app.register_blueprint(session_bp)
     app.register_blueprint(user_bp)
     app.register_blueprint(permission_set_bp)
     app.register_blueprint(data_perm_bp)
