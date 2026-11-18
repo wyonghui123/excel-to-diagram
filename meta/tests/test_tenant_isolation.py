@@ -255,7 +255,7 @@ def test_insert_auto_stamps_tenant_id(tmp_path):
         )
     with tenant_scope(2):
         rid = ds.insert('audit_logs', {'action': 'CREATE'})
-    row = ds.execute('SELECT tenant_id FROM audit_logs WHERE id = ?', [rid]).fetchone()
+        row = ds.execute('SELECT tenant_id FROM audit_logs WHERE id = ?', [rid]).fetchone()
     assert row[0] == 2
 
 
@@ -271,7 +271,8 @@ def test_insert_keeps_explicit_tenant_id(tmp_path):
         )
     with tenant_scope(2):
         rid = ds.insert('audit_logs', {'action': 'CREATE', 'tenant_id': 5})
-    row = ds.execute('SELECT tenant_id FROM audit_logs WHERE id = ?', [rid]).fetchone()
+    with tenant_scope(5):
+        row = ds.execute('SELECT tenant_id FROM audit_logs WHERE id = ?', [rid]).fetchone()
     assert row[0] == 5
 
 
@@ -339,9 +340,10 @@ def test_org_service_cross_tenant_delete_is_noop(tmp_path):
 
     with tenant_scope(1):
         svc.remove_member(100, 7)
-        assert ds.execute(
-            'SELECT COUNT(*) FROM org_members WHERE org_id = 100 AND user_id = 7'
-        ).fetchone()[0] == 1
+        with tenant_scope(2):
+            assert ds.execute(
+                'SELECT COUNT(*) FROM org_members WHERE org_id = 100 AND user_id = 7'
+            ).fetchone()[0] == 1
 
     with tenant_scope(2):
         svc.remove_member(100, 7)
@@ -359,10 +361,9 @@ def test_org_service_add_member_stamps_tenant_id(tmp_path):
 
     with tenant_scope(2):
         assert svc.add_member(100, 9) is True
-
-    row = ds.execute(
-        'SELECT tenant_id FROM org_members WHERE org_id = 100 AND user_id = 9'
-    ).fetchone()
+        row = ds.execute(
+            'SELECT tenant_id FROM org_members WHERE org_id = 100 AND user_id = 9'
+        ).fetchone()
     assert row[0] == 2
 
 

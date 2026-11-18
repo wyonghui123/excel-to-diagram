@@ -17,9 +17,12 @@
 
 from __future__ import annotations
 
+import atexit
+import json
 import logging
 import os
 import re
+import sys
 from functools import lru_cache
 from typing import Any, List, Optional, Sequence, Tuple
 
@@ -27,6 +30,7 @@ import sqlglot
 from sqlglot import exp
 
 from meta.core.tenancy import TENANT_SCOPED_TABLES
+from meta.core.tenant_sql_guard import has_tenant_column
 
 logger = logging.getLogger(__name__)
 
@@ -40,7 +44,7 @@ MAX_SQL_LENGTH = 20 * 1024
 CACHE_SIZE = 4096
 SHADOW_LOG_LIMIT = 500
 
-_STATS = {'calls': 0, 'skipped': 0, 'rewritten': 0, 'failed': 0}
+_STATS = {'calls': 0, 'skipped': 0, 'rewritten': 0, 'failed': 0, 'skipped_no_column': 0}
 _SHADOW_SEEN: set = set()
 
 
@@ -53,6 +57,12 @@ def reset_rewrite_stats() -> None:
     for key in _STATS:
         _STATS[key] = 0
     _SHADOW_SEEN.clear()
+
+
+if os.environ.get('TENANT_SQL_REWRITE_STATS'):
+    atexit.register(
+        lambda: print('[TenantSqlRewrite][stats] ' + json.dumps(get_rewrite_stats()), file=sys.stderr)
+    )
 
 
 
@@ -73,6 +83,8 @@ _TABLE_REF_RE = re.compile(
     r'\b(?:DELETE\s+FROM|FROM|JOIN|INTO|UPDATE)\s+"?([A-Za-z_][\w$]*)"?',
     re.IGNORECASE,
 )
+# DDL/PRAGMA/ATTACH/VACUUM 等不进入改写器（spec §4.4 白名单）。
+_DML_START_RE = re.compile(r'^\s*(SELECT|WITH|INSERT|UPDATE|DELETE)\b', re.IGNORECASE)
 _TENANT_TABLES_LOWER = frozenset(t.lower() for t in TENANT_SCOPED_TABLES)
 
 
@@ -89,6 +101,14 @@ def _mentions_tenant_table(sql: str) -> bool:
         if match.group(1).lower() in _TENANT_TABLES_LOWER:
             return True
     return False
+
+
+def _tenant_tables_in(sql: str) -> set:
+    return {
+        match.group(1).lower()
+        for match in _TABLE_REF_RE.finditer(sql)
+        if match.group(1).lower() in _TENANT_TABLES_LOWER
+    }
 
 
 def _has_tenant_predicate(select: exp.Expression, alias: str) -> bool:
@@ -121,7 +141,7 @@ def _from_tables(select: exp.Expression) -> List[exp.Expression]:
     return tables
 
 
-def _rewrite_selects(expression: exp.Expression, counter: List[int]) -> None:
+def _rewrite_selects(expression: exp.Expression, counter: List[int], skip: frozenset) -> None:
     for select in expression.find_all(exp.Select):
         tables: List[exp.Expression] = _from_tables(select)
         for join in select.args.get('joins') or []:
@@ -133,6 +153,8 @@ def _rewrite_selects(expression: exp.Expression, counter: List[int]) -> None:
             name = table.name
             if not name or name.lower() not in _TENANT_TABLES_LOWER:
                 continue
+            if name.lower() in skip:
+                continue
             alias = table.alias_or_name
             if _has_tenant_predicate(select, alias):
                 continue
@@ -140,10 +162,12 @@ def _rewrite_selects(expression: exp.Expression, counter: List[int]) -> None:
             counter[0] += 1
 
 
-def _rewrite_mutations(expression: exp.Expression, counter: List[int]) -> None:
+def _rewrite_mutations(expression: exp.Expression, counter: List[int], skip: frozenset) -> None:
     for update in expression.find_all(exp.Update):
         table = update.this
         if isinstance(table, exp.Table) and table.name.lower() in _TENANT_TABLES_LOWER:
+            if table.name.lower() in skip:
+                continue
             if not _has_tenant_predicate(update, table.alias_or_name):
                 update.where(_tenant_condition(table.alias_or_name), copy=False)
                 counter[0] += 1
@@ -151,18 +175,22 @@ def _rewrite_mutations(expression: exp.Expression, counter: List[int]) -> None:
     for delete in expression.find_all(exp.Delete):
         table = delete.this
         if isinstance(table, exp.Table) and table.name.lower() in _TENANT_TABLES_LOWER:
+            if table.name.lower() in skip:
+                continue
             if not _has_tenant_predicate(delete, table.alias_or_name):
                 delete.where(_tenant_condition(table.alias_or_name), copy=False)
                 counter[0] += 1
 
 
-def _rewrite_insert(expression: exp.Expression, counter: List[int]) -> None:
+def _rewrite_insert(expression: exp.Expression, counter: List[int], skip: frozenset) -> None:
     for insert in expression.find_all(exp.Insert):
         target = insert.this
         table = target if isinstance(target, exp.Table) else target.this
         if not isinstance(table, exp.Table):
             continue
         if table.name.lower() not in _TENANT_TABLES_LOWER:
+            continue
+        if table.name.lower() in skip:
             continue
 
         columns = target.expressions if isinstance(target, exp.Schema) else []
@@ -189,13 +217,15 @@ def _rewrite_insert(expression: exp.Expression, counter: List[int]) -> None:
 
 
 @lru_cache(maxsize=CACHE_SIZE)
-def _rewrite_sql_text(sql: str) -> Tuple[str, int]:
+def _rewrite_sql_text(sql: str, skip: frozenset = frozenset()) -> Tuple[str, int]:
     """把 SQL 文本改写为含租户谓词的版本，返回值中计数为新增占位符个数。
 
-    缓存 key = 原始 SQL 文本；tenant_id 参数化后改写结果与租户无关。
+    缓存 key = 原始 SQL + 缺列跳过集合；tenant_id 参数化后结果与租户无关。
     """
     if len(sql) > MAX_SQL_LENGTH:
         raise TenantRewriteError('SQL too large to rewrite: %d bytes' % len(sql))
+    if not _DML_START_RE.match(sql):
+        return sql, 0
 
     try:
         statements = sqlglot.parse(sql, read='sqlite')
@@ -212,9 +242,9 @@ def _rewrite_sql_text(sql: str) -> Tuple[str, int]:
         raise TenantRewriteError('unsupported statement: %s' % type(expression).__name__)
 
     counter = [0]
-    _rewrite_selects(expression, counter)
-    _rewrite_mutations(expression, counter)
-    _rewrite_insert(expression, counter)
+    _rewrite_selects(expression, counter, skip)
+    _rewrite_mutations(expression, counter, skip)
+    _rewrite_insert(expression, counter, skip)
 
     if counter[0] == 0:
         return sql, 0
@@ -230,6 +260,7 @@ class TenantSqlRewriter:
         params: Optional[Sequence[Any]] = None,
         tenant_id: Optional[int] = None,
         mode: Optional[str] = None,
+        data_source: Any = None,
     ) -> Tuple[str, list]:
         params_list = list(params or [])
         current_mode = _mode(mode)
@@ -243,8 +274,23 @@ class TenantSqlRewriter:
                 'tenant context is required to execute tenant-scoped SQL'
             )
 
+        skip = frozenset()
+        if data_source is not None:
+            missing = {
+                table
+                for table in _tenant_tables_in(sql)
+                if not has_tenant_column(data_source, table)
+            }
+            if missing:
+                _STATS['skipped_no_column'] += 1
+                logger.warning(
+                    '[TenantSqlRewrite] tenant column missing, table skipped: %s',
+                    ','.join(sorted(missing)),
+                )
+                skip = frozenset(missing)
+
         try:
-            rewritten, injected = _rewrite_sql_text(sql)
+            rewritten, injected = _rewrite_sql_text(sql, skip)
         except TenantEnforcementError:
             _STATS['failed'] += 1
             if current_mode == MODE_ENFORCE:
@@ -274,6 +320,7 @@ def rewrite_sql(
     params: Optional[Sequence[Any]] = None,
     tenant_id: Optional[int] = None,
     mode: Optional[str] = None,
+    data_source: Any = None,
 ) -> Tuple[str, list]:
     """模块级快捷入口，供执行器接线（T5.2）使用。"""
-    return _default_rewriter.rewrite(sql, params, tenant_id, mode)
+    return _default_rewriter.rewrite(sql, params, tenant_id, mode, data_source)

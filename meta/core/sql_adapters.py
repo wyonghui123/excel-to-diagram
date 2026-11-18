@@ -804,7 +804,9 @@ class SQLiteAdapter(SQLDataSource):
             from meta.core.tenant_sql_rewriter import rewrite_sql
 
             tenant_id = current_tenant_id() if mode == 'enforce' else None
-            command, params = rewrite_sql(command, params, tenant_id=tenant_id, mode=mode)
+            command, params = rewrite_sql(
+                command, params, tenant_id=tenant_id, mode=mode, data_source=self
+            )
 
         # [DECORATIVE] v3.13: 唯一路径 - 池模式 (不再 fallback to _execute_legacy)
         slow = self._slow_query_logger

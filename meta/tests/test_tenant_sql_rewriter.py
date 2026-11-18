@@ -33,6 +33,11 @@ def test_fast_path_platform_table_unchanged():
     assert _rewrite(sql, [1]) == (sql, [1])
 
 
+def test_ddl_is_bypassed():
+    sql = 'CREATE TABLE users (id INTEGER, tenant_id INTEGER)'
+    assert _rewrite(sql) == (sql, [])
+
+
 def test_single_select_adds_predicate():
     sql, params = _rewrite('SELECT * FROM users WHERE id = ?', [1])
     assert 'tenant_id' in sql
@@ -134,6 +139,7 @@ def test_shadow_stats():
         'skipped': 1,
         'rewritten': 1,
         'failed': 0,
+        'skipped_no_column': 0,
     }
 
 
@@ -178,3 +184,15 @@ def test_adapter_shadow_mode_invokes_rewriter(monkeypatch, tmp_path):
     stats = rewriter_module.get_rewrite_stats()
     assert stats['calls'] >= 1
     assert stats['rewritten'] >= 1
+
+
+def test_missing_tenant_column_is_skipped(tmp_path):
+    from meta.core.datasource import get_data_source
+
+    ds = get_data_source('sqlite', database=str(tmp_path / 'no_tenant_col.db'))
+    ds.execute('CREATE TABLE users (id INTEGER PRIMARY KEY)')
+
+    sql, params = rewriter.rewrite(
+        'SELECT * FROM users', mode='enforce', tenant_id=1, data_source=ds
+    )
+    assert (sql, params) == ('SELECT * FROM users', [])

@@ -201,6 +201,13 @@
 - **T4.1 平台运维切换通道（2026-11-18 部分落地）**：`/login`、`/dev-login`、`/me` 按 `'*'` / `platform.tenant.switch` 计算 `can_switch_tenant` 并下发 `available_tenants`；`POST /session/tenant` 追加租户切换审计（old/new tenant_id + 操作者 + IP）；`authStore.applySessionTenant` 同步 `TenantSwitcher` 下拉。仍缺：登录时独立租户选择页、平台租户 0 视角的跨租户只读查询（当前平台租户禁止登录）。
 - **T5.1 低侵入改写器骨架已完成（2026-11-18，未接主链路）**：新增 `meta/core/tenant_sql_rewriter.py`（纯函数，不执行 SQL/不碰连接）——`off|shadow|enforce` 三档；表名快路径不命中即原样返回；`sqlglot` 解析后对 SELECT/UPDATE/DELETE/INSERT 注入 `tenant_id = ?`，支持 join 别名、子查询、CTE、UNION；已含 `tenant_id` 自动跳过；多语句、超大 SQL、无列名 INSERT 拒绝；改写文本 LRU(4096) 缓存，租户值参数化；`TenantEnforcementError` 继承 `BaseException` 防被 `except Exception` 吞掉。`requirements.txt` 新增 `sqlglot>=25`。新增 `meta/tests/test_tenant_sql_rewriter.py` **17 passed**（含内存 sqlite 实际过滤验证）；租户隔离/基线/分类/迁移回归 **43 passed**。**注意**：sqlglot v30 的 FROM 参数键为 `from_`（`args.get('from')` 为空），已按此实现。下一步 T5.2：在 `SQLiteAdapter.execute` 分派前挂 `shadow` 采集差异。
 - **T5.2 shadow 接线已完成（2026-11-18）**：`SQLiteAdapter.execute` 在 `_classify_operation` 分派**前**按 `TENANT_SQL_REWRITE` 调用 `rewrite_sql`（默认 `off`，热路径仅一次环境变量读取）；shadow 只记录不改变 SQL，enforce 才解析租户并注入参数。改写器新增 `get_rewrite_stats()` / `reset_rewrite_stats()`（calls/skipped/rewritten/failed），shadow 日志按 SQL 原文去重、上限 500 条，避免刷屏。新增适配器接线测试（`get_data_source` + tmp 库，断言 shadow 下 stats 命中）。代表性回归（租户隔离 + 数据权限 service/api + 用户 API + 组织 + 变更单）在 `TENANT_SQL_REWRITE=shadow` 下 **143 passed**；改写器单测 **19 passed**。下一步 T5.3：读路径切 `enforce`。
+- **T5.3 enforce 可用（2026-11-18，默认仍 off）**：
+  - 修复 DDL/PRAGMA 误入改写器：非 `SELECT/WITH/INSERT/UPDATE/DELETE` 起始语句直接旁路（此前 `CREATE TABLE` 在 enforce 下会抛错，导致启动失败）。
+  - 新增数据源列探针：`rewrite(..., data_source=ds)` 按 `has_tenant_column` 逐表判断，缺列的表跳过并计 `skipped_no_column`；缓存 key 增加缺列集合。避免未迁移库报 `no such column: xxx.tenant_id`。
+  - enforce 试跑代表性回归 **143 passed**，统计 `calls=781 / rewritten=10 / failed=0 / skipped_no_column=363`。**关键发现**：共享开发库 `meta/architecture.db` 尚未执行 v286（users/regions/audit_logs 无 tenant_id），因此当前 enforce 对它基本不生效；上线前必须先迁移。
+  - 调整 `test_tenant_isolation.py` 4 处断言：读取需在对应 `tenant_scope` 内（enforce 后跨租户读返回空是预期行为）。
+  - 遗留评估：`regions`（行政区划）被归入 `TENANT_SCOPED`，但语义更接近全局参考数据；是否移入 `PLATFORM_TABLES` 需单独评估（会牵动生成器与迁移，暂不动）。
+  - 下一步 T5.4：写路径 enforce + 复合唯一键校验；T5.5：启动时校验所有租户表列存在（替代静默跳过）。
 
 **P0/P1/P2 全量审计结论（2026-11-18）**
 
