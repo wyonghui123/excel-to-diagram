@@ -11,7 +11,7 @@ from meta.core.permission_gate import declare_permission
 # 注：内部硬编码调用（如预览端点 page_size=5000）不受此限制
 MAX_USER_PAGE_SIZE = 500
 
-from meta.core.bo_framework import bo_framework
+from meta.core.bo_framework import bo_framework, _error_to_message
 from meta.core.models import registry, resolve_write_anchor, generic_api_allows, generic_api_mode_of
 from meta.core.rule_provider import get_rule_provider
 from meta.services.auth_middleware import (
@@ -129,6 +129,11 @@ def _set_user_context():
 def _get_bo():
     _set_user_context()
     return bo_framework
+
+
+def _messages_from_errors(errors) -> list:
+    """把 BO 结果错误映射为统一 Message DTO（FR-14），与记录侧口径一致。"""
+    return [m for m in (_error_to_message(err) for err in (errors or [])) if m]
 
 
 _data_source = None
@@ -634,7 +639,8 @@ def create_bo(object_type):
 
         if result.success:
             return ok(result.data, message=result.message), status_code
-        return error_response(result.message, status=status_code, errors=result.errors)
+        return error_response(result.message, status=status_code, errors=result.errors,
+                              messages=_messages_from_errors(result.errors))
     except (NumberSequenceError, DocumentNumberError) as e:
         logger.warning(f"[bo_api] allocate order_no failed: {e}")
         meta_object = registry.get(object_type)
@@ -1526,7 +1532,8 @@ def update_bo(object_type, obj_id):
     if result.success:
         return ok(result.data, message=result.message)
     return error_response(result.message, code=result.code,
-                          status=(result.status_code or 400), errors=result.errors)
+                          status=(result.status_code or 400), errors=result.errors,
+                          messages=_messages_from_errors(result.errors))
 
 
 @bo_bp.route('/<object_type>/<path:obj_id>', methods=['PUT'])
@@ -1550,7 +1557,8 @@ def update_bo_by_string_id(object_type, obj_id):
     if result.success:
         return ok(result.data, message=result.message)
     return error_response(result.message, code=result.code,
-                          status=(result.status_code or 400), errors=result.errors)
+                          status=(result.status_code or 400), errors=result.errors,
+                          messages=_messages_from_errors(result.errors))
 
 
 @bo_bp.route('/<object_type>/<int:obj_id>', methods=['DELETE'])

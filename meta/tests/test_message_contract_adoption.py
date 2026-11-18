@@ -73,6 +73,24 @@ def test_validate_response_exposes_messages(api_client, admin_headers):
         assert message['message_type'] in ('E', 'W', 'I', 'S')
 
 
+def test_create_error_response_exposes_messages(api_client, admin_headers):
+    """闸 1 补充：写入口失败响应同样暴露 messages[]，E 可追溯到消息目录。"""
+    resp = api_client.post(
+        '/api/v2/bo/enum_type',
+        json={},
+        headers=admin_headers,
+    )
+
+    assert resp.status_code == 400, resp.get_data(as_text=True)
+    payload = resp.get_json()
+    assert payload['success'] is False
+    assert isinstance(payload['messages'], list) and payload['messages']
+    for message in payload['messages']:
+        assert REQUIRED_MESSAGE_KEYS <= set(message), message
+        assert message['message_code']
+        assert message['message_type'] in ('E', 'W', 'I', 'S')
+
+
 def test_validation_message_dto_is_complete():
     """闸 1 补充：ValidationDetail → Message DTO 字段完整、可追溯。"""
     message = ValidationDetail(
