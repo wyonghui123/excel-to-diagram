@@ -2685,8 +2685,12 @@ def _build_import_excel(wb, modifications=None):
     return tmp.name
 
 
+@pytest.mark.slow
 class TestExportImportRoundTrip:
     """导出→修改→导入→验证 round-trip 测试
+
+    标记 slow：cascade 导出约 1.7 万行 + 导入 upsert，单次数十秒起步，
+    随开发库导入暂存数据增长还会更慢，不纳入 --fast 常规回归。
 
     测试策略：
     1. 通过 API 导出 Excel 文件
