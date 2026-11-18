@@ -92,6 +92,38 @@ def _close_tasks(ds, quote_id, target_status='cancelled'):
         logger.warning('[sales_quotation] 归位审批任务失败（跳过）: %s', error)
 
 
+def _is_validate(params: Dict[str, Any]) -> bool:
+    """动作预检模式（Spec FR-P02）：只校验、不写库。"""
+    params = params or {}
+    return str(params.get('mode') or '').strip().lower() == 'validate' \
+        or bool(params.get('validate'))
+
+
+def _validate_transition(ds, quote_id, target: str) -> Dict[str, Any]:
+    """复用守卫做只读预检，返回与执行态同构的信封（不推进状态）。"""
+    from meta.services.sales_quotation_guard_service import (
+        SalesQuotationGuardError, SalesQuotationGuardService)
+
+    old = SalesQuotationGuardService(ds).load_quote(quote_id) or {}
+    try:
+        SalesQuotationGuardService(ds).validate_header_write(
+            {'id': quote_id, 'status': target}, old=old, quote_id=quote_id)
+    except SalesQuotationGuardError as error:
+        return _envelope_error(error.message, error.rule)
+    return {
+        'success': True,
+        'data': {
+            'valid': True,
+            'dry_run': True,
+            'sales_quotation_id': quote_id,
+            'current_status': old.get('status'),
+            'new_status': target,
+            'approval_status': old.get('approval_status'),
+        },
+        'message': '预检通过（未写库）',
+    }
+
+
 def _transition(params: Dict[str, Any], *, target: str,
                 allowed: List[str], message: str,
                 extra: Dict[str, Any] = None,
@@ -118,6 +150,9 @@ def _transition(params: Dict[str, Any], *, target: str,
             return _envelope_error(
                 '当前状态 {0} 不允许该操作'.format(current or '空'),
                 'SQ_ERR_STATE_TRANSITION')
+
+        if _is_validate(params):
+            return _validate_transition(ds, quote_id, target)
 
         payload = {'id': quote_id, 'status': target}
         if extra:

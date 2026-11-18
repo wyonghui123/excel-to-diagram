@@ -161,7 +161,8 @@ class SalesQuotationConversionService:
     # ------------------------------------------------------------------ 转化
     def convert(self, quote_id: Any, header: Optional[Dict[str, Any]] = None,
                 lines: Optional[List[Dict[str, Any]]] = None,
-                price_mode: Optional[str] = None) -> Dict[str, Any]:
+                price_mode: Optional[str] = None,
+                dry_run: bool = False) -> Dict[str, Any]:
         """把已接受的报价转成一张草稿销售订单。
 
         Args:
@@ -192,6 +193,22 @@ class SalesQuotationConversionService:
 
         document_type_id = self._resolve_order_type_id(
             header.get('document_type_id'))
+        if dry_run:
+            # Spec FR-P02：预检只跑校验与选行，不取号、不建单、不写转化记录。
+            return {
+                'order_id': None,
+                'order_no': None,
+                'quote_id': quote_id,
+                'quote_no': quote.get('quote_no'),
+                'price_mode': mode,
+                'conversion_id': None,
+                'document_type_id': document_type_id,
+                'dry_run': True,
+                'lines': [
+                    {'quote_line_id': row.get('id'), 'qty': row.get('qty')}
+                    for row in picked],
+                'line_count': len(picked),
+            }
         order_date = header.get('order_date') or _today()
         order_no = header.get('order_no') or self._allocate_no(
             ORDER_OBJECT, document_type_id, order_date, 'order_date')
@@ -733,13 +750,19 @@ def convert_quotation_handler(params: Dict[str, Any], context=None) -> Dict[str,
                 'code': 'SQ_ERR_INVALID_ARGUMENT'}
     header = {key: params.get(key) for key in (
         'document_type_id', 'order_no', 'order_date')}
+    dry_run = str(params.get('mode') or '').strip().lower() == 'validate' \
+        or bool(params.get('validate'))
     try:
         result = SalesQuotationConversionService().convert(
             int(quote_id), header, params.get('lines'),
-            price_mode=params.get('price_mode'))
+            price_mode=params.get('price_mode'), dry_run=dry_run)
     except QuotationConversionError as e:
         return {'success': False, 'data': None, 'message': e.message,
                 'code': e.code}
+    if result.get('dry_run'):
+        return {'success': True, 'data': result,
+                'message': '预检通过：可转化 %d 行（未写库）'
+                           % result.get('line_count', 0)}
     return {'success': True, 'data': result,
             'message': '已转为销售订单 %s' % result.get('order_no')}
 

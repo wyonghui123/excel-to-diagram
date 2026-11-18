@@ -220,3 +220,55 @@ def test_margin_preview_reads_cost_and_skips_text_lines(env):
     assert lines[0]['cost'] == 150.0
     assert lines[0]['margin_percent'] == 25.0
     assert result['data']['total_margin_percent'] == 25.0
+
+
+# ---------------------------------------------------------------- 动作预检
+def test_accept_validate_does_not_change_status(env):
+    conn, _ds = env
+    _quote(conn, status='submitted')
+    _line(conn)
+
+    result = actions.accept_quotation_handler(
+        {'sales_quotation_id': 1, 'mode': 'validate'})
+
+    assert result['success'] is True
+    assert result['data']['dry_run'] is True
+    assert result['data']['new_status'] == 'accepted'
+    assert conn.execute(
+        'SELECT status FROM sales_quotations WHERE id = 1').fetchone()[0] \
+        == 'submitted'
+
+
+def test_accept_validate_rejects_illegal_state(env):
+    conn, _ds = env
+    _quote(conn, status='draft')
+    _line(conn)
+
+    result = actions.accept_quotation_handler(
+        {'sales_quotation_id': 1, 'mode': 'validate'})
+
+    assert result['success'] is False
+    assert result['code'] == 'SQ_ERR_STATE_TRANSITION'
+
+
+def test_convert_handler_passes_dry_run(monkeypatch):
+    from meta.services import sales_quotation_conversion_service as conv
+
+    captured = {}
+
+    class _Service:
+        def convert(self, quote_id, header, lines, price_mode=None,
+                    dry_run=False):
+            captured['dry_run'] = dry_run
+            return {'dry_run': dry_run, 'line_count': 2, 'order_no': None}
+
+    monkeypatch.setattr(conv, 'SalesQuotationConversionService', _Service)
+    monkeypatch.setattr(conv, '_set_user_context', lambda: None)
+
+    result = conv.convert_quotation_handler(
+        {'quote_id': 1, 'mode': 'validate'})
+
+    assert captured['dry_run'] is True
+    assert result['success'] is True
+    assert '预检' in result['message']
+
