@@ -649,6 +649,221 @@ registry.register(
 
 ---
 
+## 11. FR-002 / FR-003 实施细化（第二次研究，2026-11-18）
+
+> 定位：把两条「扫描全库」的高风险需求拆到可评审、可分阶段落地的程度。
+> 本文只做设计与风险结论，未改代码。
+
+### 11.1 现状事实（已核实）
+
+| 事实 | 位置 |
+|---|---|
+| 完备性要求是 Python 字面量 `BO_SEED_REQUIREMENTS`，当前仅登记 4 个 BO | `meta/core/bo_completeness.py:47-116` |
+| 检查项：types / numbering / default_type / permissions / doc_flow / control_parameters / approval_policy / org_scope | `bo_completeness.py:490-506` |
+| 「已有类型种子但未登记」当前为 **WARN**，注册集合 = `BO_SEED_REQUIREMENTS ∪ EXEMPTIONS` | `bo_completeness.py:461-473` |
+| 空清单 `EXEMPTIONS = {}`，结构为 `{bo: (reason, owner, expire_date)}`，无 owner 直接 ERROR、过期即恢复 ERROR | `bo_completeness.py:118-120` |
+| 已有 CLI：`python -m meta.core.bo_completeness --check [--bo ...]`，不在服务启动时跑 | `bo_completeness.py:520-548` |
+| 迁移由 `migration_runner` 管理：`schema_migrations` 表 + 名称/校验和/状态/耗时；迁移文件按 `vNNN__name.py` 线性执行 | `meta/core/migration_runner.py:53-67, 162-267` |
+| **YAML 侧完全没有 `seeds:` 声明**（`grep '^seeds:' meta/schemas` = 0） | 本次核实 |
+
+结论：FR-002 是「一行分级改动 + 一次全库清点」，FR-003 是「新增声明层 + 比对器 + 生成器」，二者风险不对称，必须分开落地。
+
+**本次实测（2026-11-18，worktree 默认库 `meta/architecture.db`）**：`--check` 返回 **43 ERROR / 2 WARN**，全部是
+「缺类型/权限/控制参数/`doc_flow_rule` 表不存在」，且没有任何 `registration` 项 —— 该库未完成全量迁移，
+清点结果不可用于 TBD-13。**新增前置条件：清点前必须先校验 `schema_migrations` 是否包含全量迁移**，
+否则会得到「所有种子都缺失」的假象，不能据此切 ERROR。
+
+### 11.2 FR-002 细化：WARN → ERROR
+
+**分级矩阵**
+
+| 场景 | 当前 | 目标 | 备注 |
+|---|---|---|---|
+| 库内有 `type_definitions.scope_bo`，清单无、无豁免 | WARN | **ERROR** | 主目标 |
+| 同上，但有有效豁免（owner + 未过期） | WARN→豁免 | 保持豁免 | 不产生 issue |
+| 豁免缺 owner / 已过期 | 已有 ERROR 逻辑 | 保持 | 不新增 |
+| `type_definitions` 表不存在 | 返回空 | 保持空 | 避免空库/初始化阶段误报 |
+| YAML 有 `seeds:` 声明但清单未登记 | 不可能 | **ERROR**（同一事实双源） | 与 FR-003 联动 |
+
+**判定算法（替换 `_unregistered_with_seeds`）**
+
+```text
+registered = set(BO_SEED_REQUIREMENTS) | set(EXEMPTIONS)
+declared   = set(load_yaml_seeds().keys())          # FR-003 提供；未实现时为空集
+scopes     = SELECT DISTINCT scope_bo FROM type_definitions WHERE scope_bo IS NOT NULL
+for bo in scopes - registered - declared:
+    emit(level_of('unregistered'), bo, 'registration', ...)
+```
+
+`level_of()` 读配置（见下），默认 `error`。
+
+**灰度开关（NFR-007 落地）**
+
+- 配置键：`meta_completeness.unregistered_level`，取值 `error | warning`，默认 `error`。
+- 上线首周允许各环境显式设为 `warning` 以便补登记；CI 必须用默认值，防止长期漂移。
+- 环境变量覆盖：`META_COMPLETENESS_UNREGISTERED_LEVEL`（仅本地/过渡用）。
+
+**落地前置（必须先做，否则 CI 直接红）**
+
+0. 校验目标库完整性：`schema_migrations` 覆盖 `meta/migrations/*.py`（尤其 `doc_flow_rule` 等基础表）；未完成先跑迁移，否则清点全是假缺失。
+1. 跑一次只读清点：`python -m meta.core.bo_completeness --check`（当前只有文本输出，随 FR-002 一并补 `--json`，便于统计与 CI 消费）。
+2. 按三类处置：**补登记**（真实业务 BO）／**豁免**（历史/废弃对象，必须带 owner + 到期日）／**从 type_definitions 清理**（僵尸种子，另行评估，不在本需求内）。
+3. 处置完成后再把默认级别切到 `error`。
+
+**验收**
+
+- 临时库只插一条 `type_definitions(scope_bo='demo_bo')` → `check_all()` 返回 `ERROR`。
+- 同库给 `EXEMPTIONS['demo_bo'] = ('历史对象','owner','2099-01-01')` → 无 issue。
+- 豁免到期日早于今天 → 恢复 `ERROR`。
+- 主干全量库 → 0 ERROR（清点处置后）。
+
+**风险**
+
+| 风险 | 影响 | 缓解 |
+|---|---|---|
+| 清点出大量未登记 BO | CI 立即红 | 灰度开关 + 先补登记/豁免再切默认 |
+| 测试库只建了部分表 | 误报 | 保留 `_table_exists` 守卫；测试用临时库显式构造 |
+| 豁免成为永久垃圾桶 | 漂移复发 | owner + 到期日 + 过期 ERROR（已有机制） |
+| 与 FR-003 双源 | 两处清单再次漂移 | FR-003 完成后 `BO_SEED_REQUIREMENTS` 只作 fallback 并输出弃用告警 |
+
+### 11.3 FR-003 细化：YAML 种子声明与幂等生成器
+
+**11.3.1 声明结构（新增顶层键 `seeds:`）**
+
+```yaml
+seeds:
+  types:
+    - {level: header, code: SQ_STD, name: 标准报价}
+    - {level: line,   code: SQL_ALT, name: 备选行,
+       line_role: alternative, conversion_default: false}
+  numbering: SQ                       # 头类型必须挂接的序列 code
+  permissions: [sales_quotation:create, sales_quotation:read,
+                sales_quotation:update, sales_quotation:delete]
+  menus:
+    - {app: sales, path: /sales-quotations, permission: sales_quotation:read}
+  pricing:
+    - {code: SQ_DEFAULT, seed_class: structure}   # 业务数据用 business_data
+  control_parameters:
+    - {code: quote_default_validity_days, default: 30}
+  doc_flow:
+    rules: []
+    source_bo: []
+  approval_policy: null               # 允许显式空
+```
+
+约束：
+- `seeds` 与 `BO_SEED_REQUIREMENTS` 字段一一对应，避免第二套词汇。
+- 每条种子必须带 `seed_class`：`structure | reference | business_data`，默认 `structure`。
+- `business_data`（价目表费率、默认价目行等）**不自动生成**，只做 `--check` 提示，防覆盖业务配置。
+
+**11.3.2 自然键（幂等判定依据）**
+
+| 类别 | 自然键 | 核实状态 |
+|---|---|---|
+| types | `(scope_bo, level, code)` | 已核实 |
+| permissions | `code` | 已核实 |
+| doc_flow_rules | `rule_id` | 已核实（检查函数读取） |
+| control_parameters | `code` | 已核实 |
+| numbering | 序列 `code` | 表名/列名实施时核实 |
+| menus | `(app_id, path)` | 实施时核实 |
+| pricing | 过程/价目表/价目行各自 `code` 或复合键 | 实施时核实，需先做 key audit |
+
+> 自然键选错 = 重复插入。`pricing` 必须先做一次 key audit 才能进生成器。
+
+**11.3.3 三模式语义**
+
+| 模式 | 读 | 写 | 用途 |
+|---|---|---|---|
+| `--check` | YAML + DB | 不写 | CI 门禁；输出 drift 清单，`--json` 供流水线消费 |
+| `--emit-migration`（默认） | YAML + DB | 只写一个新迁移文件 | 人工审阅后提交 |
+| `--apply` | YAML + DB | 直接落库 | 仅本地/测试库；生产禁用 |
+
+**11.3.4 drift 分类与输出**
+
+```json
+{
+  "bo": "sales_quotation",
+  "missing": [{"category": "types", "key": ["line", "SQL_ALT"]}],
+  "extra":   [{"category": "types", "key": ["line", "SQL_OLD"]}],
+  "modified":[{"category": "menus", "key": ["sales", "/sales-quotations"],
+               "columns": ["name"], "from": "报价单", "to": "销售报价"}]
+}
+```
+
+处置规则：
+- `missing` → 生成 `INSERT`。
+- `modified` → **默认只报告不生成**；`--update` 才生成对「平台列白名单」（`name / status / sort / label`）的 `UPDATE`。
+- `extra` → **永不删除**，只报告（NFR-003）。
+- `business_data` → 一律只报告。
+
+**11.3.5 迁移草稿模板**
+
+```python
+# vNNN__<bo>_seed_sync.py  （由 seed_generator 生成，人工审阅后提交）
+VERSION = NNN
+NAME = '<bo>_seed_sync'
+
+def migrate(ds):
+    # 仅 INSERT OR IGNORE；不改既有行；不删除
+    ...
+
+def verify(ds):
+    # 逐类按自然键计数，缺失即抛错
+    ...
+
+def rollback(ds):
+    # 种子只增不删：rollback 为 no-op，仅记录说明
+    ...
+```
+
+硬约束：
+- 只生成**新**文件；已执行迁移的校验和不可变（`migration_runner` 会记录 checksum）。
+- 生成物禁止 `DELETE` / `DROP` / `ALTER`。
+- 生成后必须通过「YAML 基线 + 全量迁移 → `--check` 0 drift」测试。
+
+**11.3.6 单一事实源收敛路径**
+
+1. 阶段 A：YAML 只读声明 + `--check`，与 `BO_SEED_REQUIREMENTS` 并行比对，差异只告警。
+2. 阶段 B：报价单试点 `--emit-migration`，产出与 v298/v299 等价的重建迁移（在临时库验证逐行一致）。
+3. 阶段 C：`BO_SEED_REQUIREMENTS` 改为「从 YAML 派生 + 存量 fallback」，并输出弃用告警。
+4. 阶段 D：删除 Python 字面量（另立任务，需全量回归）。
+
+**11.3.7 验收**
+
+- YAML 增加一个行类型 → `--check` 报 missing；`--emit-migration` 产出 `vNNN`；执行后 `--check` 无 drift；再执行一次变更数 = 0。
+- 删除库中一行菜单 → `--check` 报 missing，且绝不生成 `DELETE`。
+- 修改租户手工改过的菜单名 → `--check` 报 modified，默认不生成 `UPDATE`。
+- 报价种子可用声明重建，与现有 v298/v299 结果逐行一致（在临时库比对）。
+
+**11.3.8 风险**
+
+| 风险 | 影响 | 缓解 |
+|---|---|---|
+| 自然键选错 | 重复行 / 幂等失效 | 先 key audit；生成器按自然键 `INSERT OR IGNORE` |
+| 把业务数据当结构种子 | 覆盖价目表 | `seed_class` 分级；`business_data` 只报告 |
+| `--update` 覆盖租户改动 | 生产事故 | 默认关闭；平台列白名单；更新前 dump 旧值到迁移注释 |
+| 生成器产出与手写迁移不一致 | 双份事实 | 阶段 B 用报价做等价性验证 |
+| 迁移 checksum 冲突 | 启动失败 | 只生成新文件，禁止改动已执行迁移 |
+| 扫描 220 个 YAML 性能 | CI 变慢 | 只解析 `seeds:` 段；目标 ≤5s（NFR-002） |
+
+### 11.4 建议实施顺序
+
+1. **FR-002 前置清点**（只读，0 风险）：跑 `--check` 并导出 `registration` 清单（补 `--json` 后可脚本化）。
+2. **FR-002 分级切换 + 灰度开关 + 单测**（小改动）。
+3. **FR-003 阶段 A**：`seeds:` 解析 + `--check`（只读，无生成能力）。
+4. **FR-003 阶段 B**：报价单 `--emit-migration` + 等价性测试。
+5. **FR-003 阶段 C**：`BO_SEED_REQUIREMENTS` 派生/弃用告警。
+
+### 11.5 新增 TBD
+
+| 编号 | 问题 | 影响 |
+|---|---|---|
+| TBD-13 | 未登记 BO 的清点结果如何处置（补登记/豁免/清种子） | 决定 FR-002 能否直接切 ERROR |
+| TBD-14 | `pricing` 的自然键与 `seed_class` 归属 | 决定生成器是否覆盖定价种子 |
+| TBD-15 | `--update` 是否允许用于菜单/权限（租户可能改过） | 决定覆盖语义边界 |
+
+---
+
 ## 附录 A：头部产品对标与遗漏补充（2026-11-18）
 
 > 目的：用成熟平台（Salesforce / Dynamics 365 / SAP / ServiceNow / NetSuite / Odoo / Palantir Foundry）
