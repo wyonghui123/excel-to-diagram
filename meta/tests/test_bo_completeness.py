@@ -97,6 +97,14 @@ def _seed_from_declaration(conn, bo):
     if req.get('approval_policy'):
         conn.execute("INSERT INTO approval_policies (code, status) "
                      "VALUES (?, 'active')", (req['approval_policy'],))
+    sources = req.get('doc_flow_source_bo') or []
+    source_bo = sources[0] if sources else bo + '_line'
+    pool = bc.POOLS_BY_SOURCE_BO.get(source_bo) or source_bo
+    if isinstance(pool, (tuple, list)):
+        pool = pool[0]
+    for rule_id in req.get('doc_flow_rules') or []:
+        conn.execute("INSERT INTO doc_flow_rule (rule_id, source_bo, pool, status) "
+                     "VALUES (?, ?, ?, 'active')", (rule_id, source_bo, pool))
     conn.commit()
 
 
@@ -223,6 +231,80 @@ def test_exemption_without_owner_is_rejected(conn, monkeypatch):
     hits = [i for i in bc.check('purchase_contract', ds=conn)
             if i.level == bc.ERROR and i.item == 'exemption']
     assert hits and 'owner' in hits[0].message
+
+
+def test_all_registered_declarations_are_self_consistent(conn):
+    """每个已登记 BO 的声明都能在最小种子上自洽（防登记写错）。"""
+    for bo in bc.BO_SEED_REQUIREMENTS:
+        _seed_from_declaration(conn, bo)
+    # org_scope 依赖真实 YAML/表字段，内存库不造表，故此处不覆盖。
+    errors = [i for i in _errors(bc.check_all(ds=conn, include_seeds=False))
+              if not i.item.startswith('org_scope')]
+    assert not errors, bc.format_issues(errors)
+
+
+def test_numbering_undeclared_warns(conn):
+    """numbering 键缺失 → WARN（区分「忘了」与「显式不适用」）。"""
+    _seed_purchase_contract(conn)
+    req = dict(bc.BO_SEED_REQUIREMENTS['purchase_contract'])
+    req.pop('numbering')
+    issues = bc._check_numbering(conn, 'purchase_contract', req)
+    assert [i for i in issues
+            if i.level == bc.WARN and i.item == 'numbering.undeclared']
+
+
+def test_numbering_none_skips_silently(conn):
+    """numbering: None → 显式不适用，不报任何问题。"""
+    assert bc._check_numbering(
+        conn, 'project', bc.BO_SEED_REQUIREMENTS['project']) == []
+
+
+def test_header_only_bo_skips_default_type(conn, monkeypatch):
+    """只有头类型、没有行类型的 BO 不校验默认行类型。"""
+    monkeypatch.setitem(bc.BO_SEED_REQUIREMENTS, 'demo_header_only', {
+        'types': [('header', 'DEMO_STD')],
+        'numbering': None,
+        'permissions': ['demo_header_only:read'],
+        'doc_flow_rules': [],
+        'doc_flow_source_bo': [],
+        'control_parameters': [],
+    })
+    _seed_from_declaration(conn, 'demo_header_only')
+    issues = bc.check('demo_header_only', ds=conn)
+    assert not [i for i in issues if i.item == 'default_type'], \
+        bc.format_issues(issues)
+    assert not _errors(issues), bc.format_issues(issues)
+
+
+def test_strict_level_promotes_unregistered(conn):
+    """--strict 语义：未登记 BO 由 WARN 升 ERROR。"""
+    _seed_purchase_contract(conn)
+    conn.execute("INSERT INTO type_definitions (scope_bo, level, code, status) "
+                 "VALUES ('mystery_bo', 'line', 'X', 'active')")
+    conn.commit()
+
+    assert [i for i in bc.check_all(ds=conn, include_seeds=False)
+            if i.bo == 'mystery_bo' and i.level == bc.WARN]
+    assert [i for i in bc.check_all(ds=conn, unregistered_level=bc.ERROR,
+                                    include_seeds=False)
+            if i.bo == 'mystery_bo' and i.level == bc.ERROR]
+
+
+def test_exemption_visible_for_unregistered_bo(conn, monkeypatch):
+    """豁免对象不报 registration，但豁免本身要可见（WARN）。"""
+    _seed_purchase_contract(conn)
+    conn.execute("INSERT INTO type_definitions (scope_bo, level, code, status) "
+                 "VALUES ('mystery_bo', 'header', 'X', 'active')")
+    conn.commit()
+    monkeypatch.setitem(bc.EXEMPTIONS, 'mystery_bo',
+                        ('骨架对象', 'pm', '2999-01-01'))
+
+    issues = bc.check_all(ds=conn, include_seeds=False)
+    assert not [i for i in issues
+                if i.bo == 'mystery_bo' and i.item == 'registration']
+    assert [i for i in issues
+            if i.bo == 'mystery_bo' and i.level == bc.WARN
+            and i.item == 'exemption']
 
 
 def test_format_issues_is_readable():

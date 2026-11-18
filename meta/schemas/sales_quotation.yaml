@@ -1486,6 +1486,34 @@ relations:
     cardinality: N:1
     description: 修订来源报价（可空；一旧单至多一个新单，唯一索引）
 
+# ── 种子声明（FR-003 阶段 A）：迁移生成器与完备性检查的共同真源 ──
+# 口径见 docs/specs/spec-platform-metadata-behavior-capabilities-2026-11-18.md §15.1
+seeds:
+  types:
+    - {level: header, code: SQ_STD, name: 标准报价, status: active, default_type: SQL_STD}
+    - {level: header, code: SQ_SVC, name: 服务报价, status: active, default_type: SQL_SVC}
+    - {level: line, code: SQL_STD, name: 标准行, status: active}
+    - {level: line, code: SQL_SVC, name: 服务行, status: active}
+    - {level: line, code: SQL_TXT, name: 文本行, status: active}
+    - {level: line, code: SQL_ALT, name: 备选行, status: active}
+  numbering:
+    code: SQ
+    name: 销售报价单编号
+    pattern: 'SQ-{DATE:yyyymm}-{SEQ:5}'
+    date_field: quote_date
+    start_value: 1
+    on_exhaust: error
+  permissions:
+    - sales_quotation:create
+    - sales_quotation:read
+    - sales_quotation:update
+    - sales_quotation:delete
+  control_parameters:
+    - {code: quote_default_validity_days, name: 报价默认有效期天数}
+    - {code: quote_allow_multiple_conversion, name: 报价允许多次转化}
+    - {code: quote_conversion_qty_tolerance, name: 报价累计转化数量容差}
+  doc_flow: []
+
 ui_view_config:
   # 菜单由 v298 手工声明
   skip_auto_menu: true

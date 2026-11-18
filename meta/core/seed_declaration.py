@@ -1,0 +1,184 @@
+# -*- coding: utf-8 -*-
+"""[FR-003 阶段 A] YAML `seeds:` 声明解析与只读比对
+
+spec-platform-metadata-behavior-capabilities-2026-11-18 §15.2。
+
+口径:
+  1. `seeds` 段可选；缺失 = 未声明，交由 FR-002 的 registration WARN 处理，
+     这里不产生任何噪音。
+  2. 只对「声明了 seeds 的对象」做双向比对：
+       声明有、库里没有        → ERROR
+       声明与库字段不一致      → WARN（drift）
+       库里有、声明没有        → 不报（避免存量对象噪音爆炸）
+  3. 零写入：本模块只读。
+
+声明结构（见 §15.1）:
+
+    seeds:
+      types:
+        - {level: header, code: SQ_STD, name: 标准报价, default_type: SQL_STD}
+      numbering: {code: SQ, name: 销售报价单编号, pattern: '...', date_field: quote_date}
+      permissions: [sales_quotation:create]
+      control_parameters:
+        - {code: quote_default_validity_days, name: 报价默认有效期天数}
+      doc_flow:
+        - {rule_id: ..., source_bo: ..., pool: ...}
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Sequence, Tuple
+
+import yaml
+
+from meta.core.yaml_loader import get_yaml_schema_dir
+
+
+@dataclass(frozen=True)
+class SeedDeclaration:
+    """一个 BO 的种子声明（字段与 YAML 一一对应）。"""
+
+    bo: str
+    source: str
+    types: Tuple[Dict[str, Any], ...] = ()
+    numbering: Optional[Dict[str, Any]] = None
+    permissions: Tuple[str, ...] = ()
+    control_parameters: Tuple[Dict[str, Any], ...] = ()
+    doc_flow: Tuple[Dict[str, Any], ...] = ()
+
+
+def _normalize_params(items: Sequence[Any]) -> Tuple[Dict[str, Any], ...]:
+    """control_parameters 允许写字符串或 {code, name}，统一成 dict。"""
+    out: List[Dict[str, Any]] = []
+    for item in items or ():
+        if isinstance(item, str):
+            out.append({'code': item, 'name': item})
+        elif isinstance(item, dict) and item.get('code'):
+            out.append(dict(item))
+    return tuple(out)
+
+
+def load_declarations(schema_dir: Optional[Path] = None) -> Dict[str, SeedDeclaration]:
+    """扫描 schema 目录，返回 {bo: SeedDeclaration}（无 seeds 的 YAML 自动跳过）。"""
+    directory = Path(schema_dir) if schema_dir else Path(get_yaml_schema_dir())
+    declarations: Dict[str, SeedDeclaration] = {}
+    for path in sorted(directory.glob('*.yaml')):
+        try:
+            data = yaml.safe_load(path.read_text(encoding='utf-8')) or {}
+        except Exception:  # noqa: BLE001 - 非法 YAML 由 schema 加载器负责报错
+            continue
+        seeds = data.get('seeds')
+        if not isinstance(seeds, dict):
+            continue
+        bo = str(seeds.get('bo') or data.get('id') or path.stem)
+        declarations[bo] = SeedDeclaration(
+            bo=bo,
+            source=path.name,
+            types=tuple(dict(item) for item in seeds.get('types') or () if item),
+            numbering=dict(seeds['numbering']) if seeds.get('numbering') else None,
+            permissions=tuple(seeds.get('permissions') or ()),
+            control_parameters=_normalize_params(seeds.get('control_parameters')),
+            doc_flow=tuple(dict(item) for item in seeds.get('doc_flow') or () if item),
+        )
+    return declarations
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# 只读比对
+# ─────────────────────────────────────────────────────────────────────────────
+
+def _table_exists(handle, table: str) -> bool:
+    return bool(handle.execute(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name=?",
+        (table,)).fetchone())
+
+
+def _one(handle, sql: str, params: Sequence = ()):
+    row = handle.execute(sql, list(params)).fetchone()
+    return row[0] if row else None
+
+
+def check_declaration(decl: SeedDeclaration, handle) -> List[Any]:
+    """声明 vs 库比对；返回 bo_completeness.Issue 列表。"""
+    from meta.core.bo_completeness import ERROR, WARN, _issue
+
+    issues: List[Any] = []
+    if not _table_exists(handle, 'type_definitions'):
+        return issues
+
+    for item in decl.types:
+        level = item.get('level') or 'header'
+        code = item.get('code')
+        if not code:
+            continue
+        status = _one(
+            handle,
+            'SELECT status FROM type_definitions WHERE scope_bo=? AND level=? AND code=?',
+            (decl.bo, level, code))
+        if status is None:
+            issues.append(_issue(
+                ERROR, decl.bo, 'seeds.types.{0}.{1}'.format(level, code),
+                'YAML 已声明但库中缺少该类型',
+                "INSERT INTO type_definitions (scope_bo, level, code, status) "
+                "VALUES ('{0}', '{1}', '{2}', 'active')".format(decl.bo, level, code)))
+        elif item.get('status') and status != item['status']:
+            issues.append(_issue(
+                WARN, decl.bo, 'seeds.types.{0}.{1}'.format(level, code),
+                '状态漂移：YAML={0} 库={1}'.format(item['status'], status),
+                '确认以哪边为准后同步（生成器不回写 status）'))
+
+    numbering = decl.numbering or {}
+    if numbering.get('code'):
+        status = _one(handle, 'SELECT status FROM number_sequences WHERE code=?',
+                      (numbering['code'],))
+        if status is None:
+            issues.append(_issue(
+                ERROR, decl.bo, 'seeds.numbering.{0}'.format(numbering['code']),
+                'YAML 已声明编号序列但库中不存在',
+                '补 number_sequences 种子'))
+        elif status != 'active':
+            issues.append(_issue(
+                WARN, decl.bo, 'seeds.numbering.{0}'.format(numbering['code']),
+                '编号序列未启用（status={0}）'.format(status),
+                "UPDATE number_sequences SET status='active' WHERE code='{0}'".format(
+                    numbering['code'])))
+
+    for code in decl.permissions:
+        if _one(handle, 'SELECT 1 FROM permissions WHERE code=?', (code,)) is None:
+            issues.append(_issue(
+                ERROR, decl.bo, 'seeds.permissions.{0}'.format(code),
+                'YAML 已声明权限码但库中不存在', '补 permissions 种子'))
+
+    for item in decl.control_parameters:
+        code = item.get('code')
+        status = _one(handle,
+                      'SELECT status FROM control_parameter_defs WHERE code=?', (code,))
+        if status is None:
+            issues.append(_issue(
+                ERROR, decl.bo, 'seeds.control_parameters.{0}'.format(code),
+                'YAML 已声明控制参数但库中不存在', '补 control_parameter_defs 种子'))
+        elif status != 'active':
+            issues.append(_issue(
+                WARN, decl.bo, 'seeds.control_parameters.{0}'.format(code),
+                '控制参数未启用（status={0}）'.format(status),
+                '确认后启用该参数'))
+
+    for rule in decl.doc_flow:
+        rule_id = rule.get('rule_id')
+        if not rule_id:
+            continue
+        if _one(handle, 'SELECT 1 FROM doc_flow_rule WHERE rule_id=?', (rule_id,)) is None:
+            issues.append(_issue(
+                ERROR, decl.bo, 'seeds.doc_flow.{0}'.format(rule_id),
+                'YAML 已声明 doc_flow 规则但库中不存在', '补 doc_flow_rule 种子'))
+    return issues
+
+
+def declared_issues(handle, declarations=None) -> List[Any]:
+    """所有声明对象的比对结果（未声明对象不参与）。"""
+    items = declarations if declarations is not None else load_declarations()
+    issues: List[Any] = []
+    for bo in sorted(items):
+        issues += check_declaration(items[bo], handle)
+    return issues

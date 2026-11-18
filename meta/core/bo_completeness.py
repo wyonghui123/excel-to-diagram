@@ -23,6 +23,8 @@ spec-platform-metadata-completeness-2026-11-17 §4。
 from __future__ import annotations
 
 import argparse
+import json
+import os
 import sqlite3
 import sys
 from dataclasses import dataclass
@@ -106,8 +108,145 @@ BO_SEED_REQUIREMENTS: Dict[str, Dict[str, Any]] = {
         'numbering': 'PO_STD',
         'permissions': [
             'purchase_order:{0}'.format(action)
-            for action in ('create', 'read', 'update', 'delete', 'list',
-                           'approve', 'reject')
+            for action in ('create', 'read', 'update', 'delete',
+                           'purchase_order_list', 'purchase_order_approve',
+                           'purchase_order_reject')
+        ],
+        'doc_flow_rules': [],
+        'doc_flow_source_bo': [],
+        'control_parameters': [],
+    },
+    # [TBD-13 B1 2026-11-18] 有编号声明、种子已由 v186/v187 落地的存量对象。
+    'customer_invoice': {
+        'types': [
+            ('header', code) for code in ('SCR', 'SDN', 'SINV', 'SRV')
+        ] + [
+            ('line', code) for code in (
+                'FRT', 'INV_DISCOUNT', 'INV_ITEM', 'INV_SERVICE', 'MSC')
+        ],
+        'numbering': 'SINV',
+        'permissions': [
+            'customer_invoice:{0}'.format(action)
+            for action in ('create', 'read', 'update', 'delete',
+                           'post', 'reverse', 'credit_memo', 'debit_memo')
+        ],
+        'doc_flow_rules': ['customer_invoice_to_credit_memo'],
+        'doc_flow_source_bo': ['customer_invoice_line'],
+        'control_parameters': [],
+    },
+    'receipt': {
+        'types': [
+            ('header', code) for code in ('RCV_STD', 'RCV_RETURN', 'VENDOR_RETURN')
+        ],
+        'numbering': 'RCV_STD',
+        'permissions': [
+            'receipt:{0}'.format(action)
+            for action in ('create', 'read', 'update', 'delete',
+                           'create_vendor_return', 'receipt_post',
+                           'receipt_reverse')
+        ],
+        'doc_flow_rules': [
+            'receipt_line_to_inventory_txn',
+            'receipt_line_to_return_out_txn',
+            'receipt_line_to_vendor_invoice_line',
+        ],
+        'doc_flow_source_bo': ['receipt_line'],
+        'control_parameters': [
+            'allow_unordered_receipt', 'receipt_over_tolerance_percent'],
+    },
+    'transfer_shipment': {
+        'types': [('header', 'TRS_STD'), ('line', 'TRS_GOODS')],
+        'numbering': 'TRS_STD',
+        'permissions': [
+            'transfer_shipment:{0}'.format(action)
+            for action in ('create', 'read', 'update', 'delete', 'post', 'cancel')
+        ],
+        'doc_flow_rules': [],
+        'doc_flow_source_bo': [],
+        'control_parameters': [],
+    },
+    'transfer_order': {
+        'types': [('header', 'TRF_STD')] + [
+            ('line', code) for code in (
+                'TRF_GOODS', 'TRF_ASSET', 'TRF_SERVICE', 'TRF_TEXT')
+        ],
+        'numbering': 'TRF_STD',
+        'permissions': [
+            'transfer_order:{0}'.format(action)
+            for action in ('create', 'read', 'update', 'delete',
+                           'transfer_order_release', 'transfer_order_ship',
+                           'transfer_order_receive', 'transfer_order_cancel',
+                           'transfer_order_close')
+        ],
+        'doc_flow_rules': [
+            'transfer_order_line_to_issue_txn',
+            'transfer_order_line_to_transfer_shipment_line',
+            'transfer_order_line_to_receipt_line',
+        ],
+        'doc_flow_source_bo': ['transfer_order_line'],
+        'control_parameters': [
+            'transfer_over_ship_percent', 'transfer_over_receive_percent'],
+    },
+    # [TBD-13 B2 2026-11-18] 未声明 numbering（业务键手工录入）的存量对象：
+    # 显式写 None 表示「不适用」，与「漏声明」区分（见 _check_numbering）。
+    'project': {
+        'types': [
+            ('header', code) for code in (
+                'P_CUSTOMER', 'P_INTERNAL', 'P_INVEST', 'P_MAINT')
+        ],
+        'numbering': None,
+        'permissions': [
+            'project:{0}'.format(action)
+            for action in ('create', 'read', 'update', 'delete')
+        ],
+        'doc_flow_rules': [],
+        'doc_flow_source_bo': [],
+        'control_parameters': [],
+    },
+    'requisition': {
+        'types': [('header', 'STD')],
+        'numbering': None,
+        'permissions': [
+            'requisition:{0}'.format(action)
+            for action in ('create', 'read', 'update', 'delete', 'approve')
+        ],
+        'doc_flow_rules': ['requisition_line_to_po_line'],
+        'doc_flow_source_bo': ['requisition_line'],
+        'control_parameters': [],
+    },
+    'service_request': {
+        'types': [('header', 'STD')],
+        'numbering': None,
+        'permissions': [
+            'service_request:{0}'.format(action)
+            for action in ('create', 'read', 'update', 'delete', 'approve')
+        ],
+        'doc_flow_rules': [],
+        'doc_flow_source_bo': [],
+        'control_parameters': [],
+    },
+    'shipment': {
+        'types': [('header', 'STD'), ('header', 'RETURN')],
+        'numbering': None,
+        'permissions': [
+            'shipment:{0}'.format(action)
+            for action in ('create', 'read', 'update', 'delete', 'reverse')
+        ],
+        'doc_flow_rules': [
+            'shipment_line_to_issue_txn',
+            'shipment_line_to_return_in_txn',
+            'shipment_to_customer_invoice',
+            'return_shipment_line_to_credit_memo',
+        ],
+        'doc_flow_source_bo': ['shipment_line'],
+        'control_parameters': [],
+    },
+    'work_order': {
+        'types': [('header', 'STD')],
+        'numbering': None,
+        'permissions': [
+            'work_order:{0}'.format(action)
+            for action in ('create', 'read', 'update', 'delete')
         ],
         'doc_flow_rules': [],
         'doc_flow_source_bo': [],
@@ -117,7 +256,15 @@ BO_SEED_REQUIREMENTS: Dict[str, Dict[str, Any]] = {
 
 #: 豁免：{bo: (reason, owner, expire_date)}；expire 过期即恢复 ERROR。
 #: 禁止无 owner 的豁免（check 会直接报 ERROR）。
-EXEMPTIONS: Dict[str, Tuple[str, str, str]] = {}
+EXEMPTIONS: Dict[str, Tuple[str, str, str]] = {
+    # [TBD-13 B3 2026-11-18] 骨架对象：只有 STD 头类型，行/审批/流程未落地，
+    # 暂不按完整种子登记；需求落地后删除豁免并登记。
+    'fulfillment_order': (
+        '骨架对象：仅 STD 头类型，无行类型 / doc_flow / 编号，功能未落地',
+        'platform-metadata',
+        '2027-03-31',
+    ),
+}
 
 
 @dataclass(frozen=True)
@@ -198,6 +345,11 @@ def _header_type_id(handle, bo: str, code: str):
 
 
 def _check_numbering(handle, bo: str, req: Dict[str, Any]) -> List[Issue]:
+    if 'numbering' not in req:
+        return [_issue(
+            WARN, bo, 'numbering.undeclared',
+            'numbering 未声明：无法区分「不适用」与「漏配」',
+            "显式写 numbering: None（不适用），或写序列 code（必检）")]
     code = req.get('numbering')
     if not code:
         return []
@@ -234,8 +386,16 @@ def _check_numbering(handle, bo: str, req: Dict[str, Any]) -> List[Issue]:
 
 def _check_default_type(handle, bo: str, req: Dict[str, Any]) -> List[Issue]:
     """头类型的 default_type_id 必须指向本 BO 存在的行类型。"""
-    header = next((code for level, code in req.get('types') or []
-                   if level == 'header'), None)
+    if not any(level == 'line' for level, _ in req.get('types') or []):
+        # 仅头类型对象（project / shipment / receipt 等）没有行类型，
+        # 默认行类型语义不适用，不校验。
+        return []
+    headers = [code for level, code in req.get('types') or []
+               if level == 'header']
+    numbering = req.get('numbering')
+    # 主单类型 = 挂编号序列的头类型；无编号时退回首个头类型。
+    header = (numbering if isinstance(numbering, str) and numbering in headers
+              else (headers[0] if headers else None))
     if not header or not _table_exists(handle, 'type_definitions'):
         return []
     header_id = _header_type_id(handle, bo, header)
@@ -442,11 +602,17 @@ def _apply_exemption(bo: str, issues: List[Issue]) -> List[Issue]:
 # 对外接口
 # ─────────────────────────────────────────────────────────────────────────────
 
-def check(bo: str, ds=None) -> List[Issue]:
-    """检查单个 BO 的种子完备性；未登记时返回 WARN。"""
+def _unregistered_level() -> str:
+    """未登记 BO 的级别：默认 WARN；META_COMPLETENESS_UNREGISTERED=error 时升 ERROR。"""
+    value = (os.environ.get('META_COMPLETENESS_UNREGISTERED') or '').strip().lower()
+    return ERROR if value == 'error' else WARN
+
+
+def check(bo: str, ds=None, unregistered_level: Optional[str] = None) -> List[Issue]:
+    """检查单个 BO 的种子完备性；未登记时按级别返回。"""
     if bo not in BO_SEED_REQUIREMENTS:
         return [_issue(
-            WARN, bo, 'registration',
+            unregistered_level or _unregistered_level(), bo, 'registration',
             '未登记完备性要求（BO_SEED_REQUIREMENTS 无此项）',
             '在 meta/core/bo_completeness.py 的 BO_SEED_REQUIREMENTS 登记种子清单')]
 
@@ -458,29 +624,54 @@ def check(bo: str, ds=None) -> List[Issue]:
             handle.close()
 
 
-def _unregistered_with_seeds(handle) -> List[Issue]:
-    """已有类型种子但未登记要求的 BO（防漏登记），只报 WARN。"""
+def _unregistered_with_seeds(handle, level: str = WARN) -> List[Issue]:
+    """已有类型种子但未登记要求的 BO（防漏登记）。"""
     if not _table_exists(handle, 'type_definitions'):
         return []
     registered = set(BO_SEED_REQUIREMENTS) | set(EXEMPTIONS)
     scopes = {row[0] for row in _rows(
         handle, 'SELECT DISTINCT scope_bo FROM type_definitions') if row[0]}
     return [
-        _issue(WARN, scope, 'registration',
+        _issue(level, scope, 'registration',
                '已有类型种子但未登记完备性要求',
                '在 BO_SEED_REQUIREMENTS 登记该 BO 的种子清单')
         for scope in sorted(scopes - registered)
     ]
 
 
-def check_all(ds=None) -> List[Issue]:
-    """检查所有已登记 BO + 未登记但已有种子的 BO。"""
+def _exemption_issues() -> List[Issue]:
+    """把豁免状态本身纳入检查：生效 → WARN（可见），过期/非法 → ERROR。"""
+    issues: List[Issue] = []
+    for bo in sorted(EXEMPTIONS):
+        if bo in BO_SEED_REQUIREMENTS:
+            continue
+        active, note = _exemption_state(bo)
+        if not note:
+            continue
+        if active:
+            issues.append(_issue(
+                WARN, bo, 'exemption', note, '补齐种子后移除豁免'))
+        else:
+            issues.append(_issue(
+                ERROR, bo, 'exemption', note,
+                '更新 EXEMPTIONS 的 expire，或补齐种子后删除豁免'))
+    return issues
+
+
+def check_all(ds=None, unregistered_level: Optional[str] = None,
+              include_seeds: bool = True) -> List[Issue]:
+    """检查所有已登记 BO + 未登记但已有种子的 BO + 豁免状态 + YAML seeds 声明。"""
+    level = unregistered_level or _unregistered_level()
     handle, should_close = _open(ds)
     try:
         issues: List[Issue] = []
         for bo in BO_SEED_REQUIREMENTS:
             issues += _check_with_handle(bo, handle)
-        issues += _unregistered_with_seeds(handle)
+        issues += _unregistered_with_seeds(handle, level=level)
+        issues += _exemption_issues()
+        if include_seeds:
+            from meta.core.seed_declaration import declared_issues
+            issues += declared_issues(handle)
     finally:
         if should_close:
             handle.close()
@@ -517,30 +708,73 @@ def format_issues(issues: Iterable[Issue]) -> str:
     return '\n'.join(lines)
 
 
+def _registration_snapshot() -> Dict[str, List[str]]:
+    """registered / unregistered / exempted 三类清单（供 --json 消费）。"""
+    registered = sorted(BO_SEED_REQUIREMENTS)
+    exempted = sorted(EXEMPTIONS)
+    unregistered: List[str] = []
+    try:
+        handle, should_close = _open()
+        try:
+            if _table_exists(handle, 'type_definitions'):
+                scopes = {row[0] for row in _rows(
+                    handle, 'SELECT DISTINCT scope_bo FROM type_definitions')
+                    if row[0]}
+                unregistered = sorted(
+                    scopes - (set(registered) | set(exempted)))
+        finally:
+            if should_close:
+                handle.close()
+    except FileNotFoundError:
+        pass
+    return {
+        'registered': registered,
+        'unregistered': unregistered,
+        'exempted': exempted,
+    }
+
+
 def _cli_main() -> int:
     parser = argparse.ArgumentParser(description='BO 种子完备性自检')
     parser.add_argument('--check', action='store_true', help='执行检查')
     parser.add_argument('--bo', default=None, help='只检查指定 BO')
+    parser.add_argument('--strict', action='store_true',
+                        help='未登记 BO 视为 ERROR（CI 用，覆盖环境变量）')
+    parser.add_argument('--json', action='store_true', help='JSON 输出')
     args = parser.parse_args()
 
     if not args.check:
         parser.print_help()
         return 0
 
+    level = ERROR if args.strict else None
     try:
-        issues = check(args.bo) if args.bo else check_all()
+        issues = (check(args.bo, unregistered_level=level) if args.bo
+                  else check_all(unregistered_level=level))
     except FileNotFoundError as exc:
         print('! {0}'.format(exc))
         return 2
 
     errors = [i for i in issues if i.level == ERROR]
     warnings = [i for i in issues if i.level == WARN]
-    if issues:
-        print(format_issues(issues))
-        print()
-    print('=== 汇总 ===')
-    print('  ERROR: {0}'.format(len(errors)))
-    print('  WARN:  {0}'.format(len(warnings)))
+
+    if args.json:
+        print(json.dumps({
+            'summary': {'error': len(errors), 'warn': len(warnings)},
+            'issues': [
+                {'level': i.level, 'bo': i.bo, 'item': i.item,
+                 'message': i.message, 'fix_hint': i.fix_hint}
+                for i in issues
+            ],
+            'registration': _registration_snapshot(),
+        }, ensure_ascii=False, indent=2))
+    else:
+        if issues:
+            print(format_issues(issues))
+            print()
+        print('=== 汇总 ===')
+        print('  ERROR: {0}'.format(len(errors)))
+        print('  WARN:  {0}'.format(len(warnings)))
     return 1 if errors else 0
 
 

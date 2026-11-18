@@ -3116,6 +3116,9 @@ _KNOWN_OBJECT_KEYS = frozenset({
     "org_scope", "numbering", "approval", "line_source_policy",
     "generic_api_mode", "module", "extra_entity_tables",
     "dimension_profiles",
+    # 种子声明（FR-003）：类型 / 编号 / 权限 / 控制参数 / doc_flow 的生成真源。
+    # 由 meta.core.seed_declaration 消费；解析器本身不参与（保持只读声明）。
+    "seeds",
 })
 
 

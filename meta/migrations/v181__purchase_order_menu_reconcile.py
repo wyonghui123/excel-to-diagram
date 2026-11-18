@@ -39,7 +39,7 @@ MENUS = (
         'menu_code': ROOT_MENU_CODE,
         'menu_name': '采购',
         'menu_path': '',
-        'page_type': '',
+        'page_type': 'custom_page',
         'primary_object_type': '',
         'object_types': [],
         'bo_bindings': [],
