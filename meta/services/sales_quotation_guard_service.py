@@ -355,6 +355,20 @@ class SalesQuotationGuardService:
                 '报价有效期至不得早于有效期起 / 报价日期', 'valid_to',
                 'SQ_ERR_VALID_RANGE', quote_id)
 
+        # P2 AWAHR：赢单概率 0-100
+        probability = merged.get('order_probability')
+        if probability not in (None, ''):
+            try:
+                probability_value = int(probability)
+            except (TypeError, ValueError):
+                raise SalesQuotationGuardError(
+                    '赢单概率必须是 0-100 的整数', 'order_probability',
+                    'SQ_ERR_ORDER_PROBABILITY_INVALID', quote_id)
+            if probability_value < 0 or probability_value > 100:
+                raise SalesQuotationGuardError(
+                    '赢单概率必须在 0-100 之间', 'order_probability',
+                    'SQ_ERR_ORDER_PROBABILITY_INVALID', quote_id)
+
         # R-SQ-3 离开 draft 后关键字段不可改
         if old is not None and old_status and old_status != STATUS_DRAFT:
             for field in IMMUTABLE_AFTER_DRAFT:

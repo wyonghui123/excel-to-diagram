@@ -16,6 +16,7 @@
        SQL_STD（material, delivery_relevant=1）
        SQL_SVC（service, delivery_relevant=0）
        SQL_TXT（text, delivery_relevant=0）
+       SQL_ALT（material, delivery_relevant=1，备选行：挂 parent_line_id，默认不转单）
   4. 绑定：SQ_STD/SQ_SVC → 编号序列 SQ；
      SQ_STD.default_type_id → SQL_STD；SQ_SVC.default_type_id → SQL_SVC。
   5. permissions：sales_quotation:{create,read,update,delete}。
@@ -48,6 +49,7 @@ LINE_TYPES = (
     ('SQL_STD', '标准行', 'material', 1, '默认物料行：可取价、可转订单'),
     ('SQL_SVC', '服务行', 'service', 0, '服务行：不参与交付'),
     ('SQL_TXT', '文本行', 'text', 0, '文本行：不定价、不计量'),
+    ('SQL_ALT', '备选行', 'material', 1, '备选行：挂 parent_line_id，默认不转订单'),
 )
 
 NUMBER_SEQUENCE = (

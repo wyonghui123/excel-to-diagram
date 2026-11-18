@@ -140,7 +140,7 @@ def test_v298_seeds_and_is_idempotent(tmp_path):
     assert v298.verify(path) is True
 
     assert _rows(path, 'SELECT COUNT(*) FROM type_definitions '
-                       'WHERE scope_bo=?', [v298.SCOPE_BO])[0][0] == 5
+                       'WHERE scope_bo=?', [v298.SCOPE_BO])[0][0] == 6
     std = _type(path, 'SQ_STD', 'header')
     svc = _type(path, 'SQ_SVC', 'header')
     assert std[1] == 'standard' and std[2] == 'quotation'

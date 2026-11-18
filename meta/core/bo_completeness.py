@@ -78,6 +78,7 @@ BO_SEED_REQUIREMENTS: Dict[str, Dict[str, Any]] = {
             ('line', 'SQL_STD'),
             ('line', 'SQL_SVC'),
             ('line', 'SQL_TXT'),
+            ('line', 'SQL_ALT'),
         ],
         'numbering': 'SQ',
         'permissions': [

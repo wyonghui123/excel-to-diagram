@@ -215,7 +215,7 @@ def test_v298_seed_codes():
     header_codes = {entry[0] for entry in v298.HEADER_TYPES}
     line_codes = {entry[0] for entry in v298.LINE_TYPES}
     assert header_codes == {'SQ_STD', 'SQ_SVC'}
-    assert line_codes == {'SQL_STD', 'SQL_SVC', 'SQL_TXT'}
+    assert line_codes == {'SQL_STD', 'SQL_SVC', 'SQL_TXT', 'SQL_ALT'}
     assert v298.NUMBER_SEQUENCE[0] == 'SQ'
     assert v298.MENU['menu_code'] == 'sales-quotation-management'
     assert {action for action, _label in v298.PERMISSION_ACTIONS} == {

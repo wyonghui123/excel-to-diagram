@@ -705,7 +705,7 @@ def convert_to_order(quote_id: int, *, order_date: date | None = None,
 | 项 | 值 |
 |---|---|
 | 权限码 | `sales_quotation:read` / `:create` / `:update` / `:delete` |
-| 菜单 | 销售管理 → 报价单（`/sales-quotation`） |
+| 菜单 | 销售管理 → 报价单（`/sales-quotations`，仓库惯例复数路径） |
 | 角色默认 | `admin` 全量；`editor` 读写（无 delete）；`viewer` 只读 |
 | 类型种子 | 头 2 条 + 行 4 条（§4.3 / §4.4） |
 | 编号种子 | `SQ`（§4.5） |

@@ -405,14 +405,27 @@ class SalesQuotationConversionService:
                     'SQ_ERR_CONVERT_QTY_EXCEEDED', quote.get('id'))
 
     # ------------------------------------------------------------------ 选行
-    @staticmethod
-    def _pick_lines(quote_lines: List[Dict[str, Any]],
+    def _alt_line_type_ids(self) -> set:
+        """备选行（SQL_ALT）类型 id 集合；表缺失时返回空集。"""
+        try:
+            rows = self.ds.query(
+                "SELECT id FROM type_definitions WHERE scope_bo = ? "
+                "AND level = 'line' AND code = 'SQL_ALT'", [QUOTE_OBJECT])
+        except Exception:  # noqa: BLE001 - 类型表缺失时视为无备选行
+            return set()
+        return {row.get('id') for row in rows if row.get('id') is not None}
+
+    def _pick_lines(self, quote_lines: List[Dict[str, Any]],
                     lines: Optional[List[Dict[str, Any]]]) -> List[Dict[str, Any]]:
         by_id = {row['id']: row for row in quote_lines}
         if not lines:
+            # 全量转化：取消行与备选行默认不转；显式选中（下方分支）仍允许
+            alt_ids = self._alt_line_type_ids()
             picked = []
             for row in quote_lines:
                 if str(row.get('status') or '') == 'cancelled':
+                    continue
+                if row.get('line_type_id') in alt_ids:
                     continue
                 item = dict(row)
                 item['convert_qty'] = _num(row.get('qty'))
@@ -602,6 +615,9 @@ class SalesQuotationConversionService:
                     'SQ_ERR_QUOTE_CREATE_FAILED', quote.get('id'))
             new_id = self._created_id(result)
 
+            # 备选行父链要按「旧行 id → 新行 id」重映射，不能直接搬 parent_line_id
+            id_map: Dict[Any, Any] = {}
+            pending_parent = []
             for row in self._load_lines(quote['id']):
                 line_data = {field: row.get(field) for field in (
                     'line_type_id', 'item_id', 'description', 'qty', 'uom_id',
@@ -627,6 +643,24 @@ class SalesQuotationConversionService:
                         '复制报价行失败（行 %s）: %s'
                         % (row.get('line_no'),
                            getattr(line_result, 'message', '未知错误')),
+                        'SQ_ERR_QUOTE_LINE_CREATE_FAILED', quote.get('id'))
+                new_line_id = self._created_id(line_result)
+                id_map[row.get('id')] = new_line_id
+                if row.get('parent_line_id') not in (None, ''):
+                    pending_parent.append((new_line_id, row.get('parent_line_id')))
+
+            for new_line_id, old_parent_id in pending_parent:
+                mapped = id_map.get(old_parent_id)
+                if mapped in (None, ''):
+                    continue
+                update_result = self.framework.execute(
+                    QUOTE_LINE_OBJECT, 'crud_update',
+                    {'id': new_line_id, 'parent_line_id': mapped})
+                if not update_result or not update_result.success:
+                    raise QuotationConversionError(
+                        '复制报价行父链失败（行 %s）: %s'
+                        % (new_line_id,
+                           getattr(update_result, 'message', '未知错误')),
                         'SQ_ERR_QUOTE_LINE_CREATE_FAILED', quote.get('id'))
         return new_id
 

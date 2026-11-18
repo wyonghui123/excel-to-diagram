@@ -664,6 +664,18 @@ fields:
     ui:
       widget: select
 
+  - id: reject_reason
+    name: 拒绝原因
+    type: text
+    db_column: reject_reason
+    nullable: true
+    description: P2：行级拒绝 / 取消原因（ABGRU）
+    semantics:
+      meaning: 行级拒绝原因
+    ui:
+      widget: textarea
+      editable: false
+
   - id: created_at
     name: 创建时间
     type: datetime
@@ -816,6 +828,9 @@ ui_view_config:
         width: 90
         filterable: true
         filter_type: select
+      - field: reject_reason
+        width: 160
+        type: ellipsis
     selection:
       enabled: true
       mode: multiple
@@ -850,3 +865,4 @@ ui_view_config:
           - fields: [requested_date, plant_location_id]
           - fields: [parent_line_id, configuration_id]
           - fields: [status]
+          - fields: [reject_reason]

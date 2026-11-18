@@ -149,6 +149,9 @@ def register_all_bo_actions(registry=None):
         reject_quotation_handler,
         withdraw_quotation_handler,
         cancel_quotation_handler,
+        reject_line_handler,
+        expire_stale_handler,
+        margin_preview_handler,
     )
     from meta.services.sales_quotation_approval_decision import (
         sales_quotation_approve_handler,
@@ -2571,6 +2574,97 @@ def register_all_bo_actions(registry=None):
             },
         },
         output_schema=_quote_state_output_schema,
+        requires_auth=True,
+        idempotent=True,
+    )
+
+    # ==================== 销售报价 P2：行拒绝 / 批量过期 / 毛利预览 ====================
+    registry.register(
+        'sales_quotation_line.reject',
+        reject_line_handler,
+        governance='audit_scope',
+        org_scope={'param_field': 'org_id'},
+        description='行级拒绝（置行 cancelled 并落 reject_reason，ABGRU）',
+        object_type='sales_quotation_line',
+        category='business',
+        permission_required='sales_quotation:update',
+        input_schema={
+            'type': 'object',
+            'required': ['reason'],
+            'properties': {
+                'sales_quotation_line_id': {'type': 'integer'},
+                'line_id': {'type': 'integer'},
+                'source_doc_id': {'type': 'integer'},
+                'id': {'type': 'integer'},
+                'org_id': {'type': 'integer'},
+                'reason': {'type': 'string'},
+            },
+        },
+        output_schema={
+            'type': 'object',
+            'properties': {
+                'new_status': {'type': 'string'},
+                'sales_quotation_line_id': {'type': 'integer'},
+                'reject_reason': {'type': 'string'},
+            },
+        },
+        requires_auth=True,
+        idempotent=True,
+    )
+
+    registry.register(
+        'sales_quotation.expire_stale',
+        expire_stale_handler,
+        governance='audit_scope',
+        org_scope={'param_field': 'org_id'},
+        description='批量惰性过期（submitted 且 valid_to < today，支持 dry_run）',
+        object_type='sales_quotation',
+        category='business',
+        permission_required='sales_quotation:update',
+        input_schema={
+            'type': 'object',
+            'properties': {
+                'org_id': {'type': 'integer'},
+                'dry_run': {'type': 'boolean'},
+                'limit': {'type': 'integer'},
+            },
+        },
+        output_schema={
+            'type': 'object',
+            'properties': {
+                'dry_run': {'type': 'boolean'},
+                'count': {'type': 'integer'},
+                'quotes': {'type': 'array'},
+            },
+        },
+        requires_auth=True,
+        idempotent=True,
+    )
+
+    registry.register(
+        'sales_quotation.margin_preview',
+        margin_preview_handler,
+        governance='audit_scope',
+        org_scope={'param_field': 'org_id'},
+        description='毛利预览（只读；成本读 calc_result result_semantic=cost）',
+        object_type='sales_quotation',
+        category='query',
+        permission_required='sales_quotation:read',
+        input_schema={
+            'type': 'object',
+            'properties': dict(_quote_state_input_props),
+        },
+        output_schema={
+            'type': 'object',
+            'properties': {
+                'quote_id': {'type': 'integer'},
+                'quote_no': {'type': 'string'},
+                'lines': {'type': 'array'},
+                'total_revenue': {'type': 'number'},
+                'total_cost': {'type': 'number'},
+                'total_margin_percent': {'type': 'number'},
+            },
+        },
         requires_auth=True,
         idempotent=True,
     )

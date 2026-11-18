@@ -361,6 +361,21 @@ fields:
       widget: textarea
       editable: false
 
+  - id: order_probability
+    name: 赢单概率
+    type: integer
+    db_column: order_probability
+    nullable: true
+    description: P2：赢单概率 0-100（销售预测）
+    constraints:
+      - type: numeric_range
+        gte: 0
+        lte: 100
+    semantics:
+      meaning: 抬头赢单概率（P2）
+    ui:
+      widget: input
+
   - id: customer_account_id
     name: 售达方
     type: integer
@@ -1561,6 +1576,7 @@ ui_view_config:
           - fields: [exchange_rate_type, exchange_rate_date]
           - fields: [customer_reference_no]
           - fields: [project_id]
+          - fields: [order_probability]
       - title: 定价信息
         columns:
           - fields: [price_date, pricing_status]
@@ -1692,6 +1708,7 @@ ui_view_config:
           - status
           - approval_status
           - reject_reason
+          - order_probability
       - title: 客户与组织
         id: sales_quotation_partner
         type: fieldGroup

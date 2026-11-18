@@ -18,7 +18,9 @@ from typing import Any, Dict, List
 logger = logging.getLogger(__name__)
 
 OBJECT_TYPE = 'sales_quotation'
+LINE_OBJECT = 'sales_quotation_line'
 TABLE = 'sales_quotations'
+LINE_TABLE = 'sales_quotation_lines'
 
 STATUS_DRAFT = 'draft'
 STATUS_SUBMITTED = 'submitted'
@@ -208,3 +210,192 @@ def cancel_quotation_handler(params: Dict[str, Any],
         params, target=STATUS_CANCELLED,
         allowed=[STATUS_DRAFT, STATUS_SUBMITTED],
         message='报价已取消', close_tasks=True)
+
+
+# ---------------------------------------------------------------- P2 行级拒绝
+def _line_id(params: Dict[str, Any]):
+    p = params or {}
+    for key in ('sales_quotation_line_id', 'line_id', 'source_doc_id', 'id'):
+        value = p.get(key)
+        if value not in (None, ''):
+            return value
+    return None
+
+
+def reject_line_handler(params: Dict[str, Any],
+                        context: Dict[str, Any] = None) -> Dict[str, Any]:
+    """行级拒绝（ABGRU）：置行 cancelled 并落 reject_reason。"""
+    line_id = _line_id(params)
+    if line_id in (None, ''):
+        return _envelope_error('缺少 sales_quotation_line_id')
+    reason = str((params or {}).get('reason') or '').strip()
+    if not reason:
+        return _envelope_error('拒绝原因必填', 'SQ_ERR_REJECT_REASON_REQUIRED')
+
+    _set_user_context()
+    try:
+        ds = _get_ds()
+        rows = ds.query(
+            'SELECT id, quote_id, line_no, status FROM {0} WHERE id = ?'
+            .format(LINE_TABLE), [line_id])
+        line = rows[0] if rows else None
+        if not line:
+            return _envelope_error(
+                '报价行不存在: {0}'.format(line_id), 'NOT_FOUND')
+        quote = _load(ds, line.get('quote_id'))
+        if not quote:
+            return _envelope_error('报价行所属报价不存在', 'NOT_FOUND')
+        if line.get('status') == STATUS_CANCELLED:
+            return {
+                'success': True,
+                'data': {'new_status': STATUS_CANCELLED,
+                         'sales_quotation_line_id': line_id},
+                'message': '报价行已是取消状态',
+            }
+        if str(quote.get('status') or '') not in (
+                STATUS_DRAFT, STATUS_SUBMITTED):
+            return _envelope_error(
+                '报价当前状态 {0} 禁止拒绝行'.format(quote.get('status')),
+                'SQ_ERR_LINE_LOCKED')
+
+        from meta.core.bo_framework import bo_framework
+        result = bo_framework.execute(LINE_OBJECT, 'crud_update', {
+            'id': line_id, 'status': STATUS_CANCELLED,
+            'reject_reason': reason,
+        })
+        if not getattr(result, 'success', False):
+            return _envelope_error(
+                getattr(result, 'message', None) or '行状态推进未生效',
+                getattr(result, 'error', None))
+
+        actual = ds.query(
+            'SELECT status, reject_reason FROM {0} WHERE id = ?'
+            .format(LINE_TABLE), [line_id])
+        current = actual[0] if actual else {}
+        if str(current.get('status') or '') != STATUS_CANCELLED:
+            return _envelope_error(
+                '行状态推进未生效（当前仍为 {0}）'.format(current.get('status')),
+                'EFFECT_NOT_APPLIED')
+        return {
+            'success': True,
+            'data': {'new_status': STATUS_CANCELLED,
+                     'sales_quotation_line_id': line_id,
+                     'reject_reason': current.get('reject_reason')},
+            'message': '报价行已拒绝',
+        }
+    except Exception as error:  # noqa: BLE001 - 统一失败信封
+        logger.exception('[sales_quotation] 行拒绝失败: %s', error)
+        return _envelope_error('行拒绝失败: {0}'.format(error))
+
+
+# ------------------------------------------------------------ P2 批量过期 / 毛利
+def expire_stale_handler(params: Dict[str, Any],
+                         context: Dict[str, Any] = None) -> Dict[str, Any]:
+    """批量惰性过期：submitted 且 valid_to < today → expired（支持 dry_run）。"""
+    from meta.services.sales_quotation_guard_service import (
+        SalesQuotationGuardService,
+    )
+
+    params = params or {}
+    dry_run = str(params.get('dry_run') or '').strip().lower() in (
+        '1', 'true', 'yes', 'y', 'on')
+    try:
+        limit = int(params.get('limit') or 500)
+    except (TypeError, ValueError):
+        limit = 500
+
+    _set_user_context()
+    try:
+        guard = SalesQuotationGuardService(_get_ds())
+        today = guard._today_date().strftime('%Y-%m-%d')
+        rows = guard._query(
+            'SELECT id, quote_no FROM {0} WHERE status = ? AND valid_to < ? '
+            'ORDER BY id LIMIT ?'.format(TABLE),
+            [STATUS_SUBMITTED, today, limit])
+        if dry_run:
+            return {
+                'success': True,
+                'data': {'dry_run': True, 'count': len(rows),
+                         'quotes': rows},
+                'message': '待过期报价 {0} 张'.format(len(rows)),
+            }
+        expired = []
+        for row in rows:
+            if guard.expire_if_stale(row.get('id')):
+                expired.append(row)
+        return {
+            'success': True,
+            'data': {'dry_run': False, 'count': len(expired),
+                     'quotes': expired},
+            'message': '已过期 {0} 张报价'.format(len(expired)),
+        }
+    except Exception as error:  # noqa: BLE001 - 统一失败信封
+        logger.exception('[sales_quotation] 批量过期失败: %s', error)
+        return _envelope_error('批量过期失败: {0}'.format(error))
+
+
+def margin_preview_handler(params: Dict[str, Any],
+                           context: Dict[str, Any] = None) -> Dict[str, Any]:
+    """毛利预览（只读）：成本读 calc_result(result_semantic=cost)。"""
+    from meta.services.sales_quotation_guard_service import (
+        SalesQuotationGuardService,
+    )
+
+    quote_id = _record_id(params)
+    if quote_id in (None, ''):
+        return _envelope_error('缺少 sales_quotation_id')
+    try:
+        guard = SalesQuotationGuardService(_get_ds())
+        quote = guard.load_quote(quote_id)
+        if not quote:
+            return _envelope_error(
+                '销售报价不存在: {0}'.format(quote_id), 'NOT_FOUND')
+        costs = guard.line_costs(quote_id)
+        rows = []
+        total_revenue = 0.0
+        total_cost = 0.0
+        for line in guard.quote_lines(quote_id):
+            line_type = guard.load_type(line.get('line_type_id'), 'line')
+            if (line_type or {}).get('line_category') == 'text':
+                continue
+            if line.get('item_id') in (None, ''):
+                continue
+            try:
+                revenue = float(line.get('qty')) * float(line.get('unit_price'))
+            except (TypeError, ValueError):
+                revenue = 0.0
+            cost = costs.get(line.get('id'))
+            minimum = guard.min_margin_percent(quote, line.get('line_type_id'))
+            margin = None
+            if cost is not None and revenue > 0:
+                margin = (revenue - cost) / revenue * 100
+            rows.append({
+                'line_id': line.get('id'),
+                'line_no': line.get('line_no'),
+                'revenue': round(revenue, 4),
+                'cost': None if cost is None else round(cost, 4),
+                'margin_percent': None if margin is None else round(margin, 4),
+                'min_margin_percent': minimum,
+                'below_min': (margin is not None and minimum is not None
+                              and margin + 1e-9 < minimum),
+            })
+            total_revenue += revenue
+            total_cost += cost or 0.0
+        total_margin = ((total_revenue - total_cost) / total_revenue * 100
+                        if total_revenue > 0 else None)
+        return {
+            'success': True,
+            'data': {
+                'quote_id': quote_id,
+                'quote_no': quote.get('quote_no'),
+                'lines': rows,
+                'total_revenue': round(total_revenue, 4),
+                'total_cost': round(total_cost, 4),
+                'total_margin_percent': (
+                    None if total_margin is None else round(total_margin, 4)),
+            },
+            'message': '毛利预览',
+        }
+    except Exception as error:  # noqa: BLE001 - 统一失败信封
+        logger.exception('[sales_quotation] 毛利预览失败: %s', error)
+        return _envelope_error('毛利预览失败: {0}'.format(error))
