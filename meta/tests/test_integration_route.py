@@ -103,6 +103,18 @@ def test_failure_action_is_closed_set():
         IntegrationRouteDecision(decision='route', failure_action='retry')
 
 
+def test_failure_actions_derived_from_action_matrix():
+    """F-1：动作词表只允许在 rule_action_matrix 声明一次。"""
+    from meta.core.models_enums import RuleType
+    from meta.core.rule_action_matrix import DEFAULT, allowed_actions
+    from meta.core.rule_decisions import FAILURE_ACTIONS
+
+    assert FAILURE_ACTIONS == allowed_actions(RuleType.TRIGGER) - {DEFAULT}
+    assert {'route', 'notify', 'hold'} <= FAILURE_ACTIONS
+    assert 'default' not in FAILURE_ACTIONS
+    assert 'block' not in FAILURE_ACTIONS
+
+
 def test_idempotency_ttl_capped():
     with pytest.raises(DecisionError):
         IntegrationRouteDecision(

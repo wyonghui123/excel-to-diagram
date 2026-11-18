@@ -1,7 +1,8 @@
 # Spec: 规则模型横向扩展（消息 / 集成 / 租户 / 运维）
 
-> 版本: v0.3（草案细化，2026-11-18）
-> 变更: v0.3 补 §2.2 五个产品对照、§6.7 P1 剩余项缺口 G-1~G-10、§14.1 P1 任务补强、TBD-9~11、§16.1 来源；P1-1/P1-2 已实现（f5917691）
+> 版本: v0.4（草案细化，2026-11-18）
+> 变更: v0.4 新增 §16「单一事实与元数据驱动审计」（F-1~F-8 + P1 净增量）；原「来源」顺延为 §17
+> 历史: v0.3 补 §2.2 五个产品对照、§6.7 P1 剩余项缺口 G-1~G-10、§14.1 P1 任务补强、TBD-9~11、来源补充（现 §17.1）；P1-1/P1-2 已实现（f5917691）
 > 历史: v0.2 补 §3.1 现有能力盘点、§5.8/§5.9、§6.5/§6.6、§7.5、§8.4、§14 任务级拆分与观测指标；把 v0.1 的设想改为「已有 / 缺口」对照
 > 上游: [spec-rule-model-2026-11-10.md](./spec-rule-model-2026-11-10.md)（五层模型 + §13 notification 场景）
 > 定位: 承接「哪些平台能力应由规则模型承载」的横向盘点，给出四个候选域的细化设计与分期。
@@ -654,7 +655,47 @@ python -m meta.core.message_catalog --check
 
 ---
 
-## 16. 来源
+## 16. 单一事实与元数据驱动审计（2026-11-18）
+
+判据（用于判定"是否真的单一事实"）：
+
+- **单一事实**：同一语义只声明一次，其余位置只能引用或派生。增删一处而另一处无需同步修改；若必须同步修改，即为双写。
+- **元数据驱动**：行为由声明决定，代码只解释声明；声明了却没有实现时，必须在启动期报错，不得静默回落。
+
+### 16.1 已符合（保留为范式）
+
+| 事实 | 唯一声明处 | 派生 / 校验 |
+|---|---|---|
+| 规则来源清单 | `rule_scenarios.SCENARIOS` | `rule_keys.RULE_SOURCES`、`SOURCES`、`NOT_INSTRUMENTED_SOURCES` 全部派生；P1-1 未改 `rule_keys` 即生效 |
+| 动作词表 | `rule_action_matrix.RULE_ACTIONS` | `allowed_actions()` / `validate_action()` |
+| 场景 + 因子轴 | `SCENARIOS` | `SCENARIO_FACTOR_KEYS`、`TRACE_SCENARIO_HANDLERS`、`TRACE_STAGES`、`DIMENSION_FIELDS` |
+| 逻辑来源 → 物理载体 | `SOURCE_CARRIERS` | `validate_registry()` 校验载体存在且已接 trace；notification 规则只有一条记录（`source_tags` 过滤，不复制） |
+| 判定类别 | `DECISION_KINDS` | 视图 yaml 的 `decisions` / `trace.kinds` 与之双向校验（`_validate_view_config`） |
+| 表结构 | schema YAML | `sync_schema --check` 快照比对 |
+| 消息文案 | `message_catalog.yaml` | `--check` + 前端按 code 渲染 |
+
+### 16.2 违规与修法
+
+| # | 违规（反模式） | 证据 | 修法 | 归属 |
+|---|---|---|---|---|
+| F-1 | **动作词表被复制**：`FAILURE_ACTIONS` 手写 `{route, notify, hold}`；`ACTION_WORDS` 也复制了 7 词表 | `rule_decisions.py`（本次 P1-2 引入；`ACTION_WORDS` 为旧债） | 两处均改为从 `rule_action_matrix` 派生：`FAILURE_ACTIONS = allowed_actions('trigger') - {default}`，`ACTION_WORDS = frozenset(RULE_ACTIONS)`。矩阵原本缺 `hold` @ trigger（所以旧代码只能复制集合绕开），已在 `RULE_ACTION_MATRIX` 补齐 | **已完成** |
+| F-2 | **事件名 / 字段路径是自由字符串**：规则可写元数据中不存在的 `event_name`、`payload.map` 源路径 | §6.2 样例；G-9 只覆盖映射缺键，不覆盖拼写 | P1-3 校验：`event_name` ∈ 事件目录（BO trigger/订阅声明），`map` 源路径 ∈ 该对象字段路径白名单（含 `new.` / `old.` 前缀语义）；否则加载期即报错，而不是等 G-5 事后解释 | **P1-3** |
+| F-3 | **handler 静默回落**：元数据声明 `handler=X`，代码无 X 分支时落到 `_doc_flow` | `rule_trace_service.py` L418-438（含"已知坑"注释） | 改为 `_HANDLERS: Dict[str, Callable]` 注册表；import 时断言 `TRACE_SCENARIO_HANDLERS.values() ⊆ _HANDLERS`，缺失即启动失败。P1-6 加 integration handler 时一并做 | **P1-6** |
+| F-4 | **校验器与场景注册表脱节**：10 个 `validate_*` 按规则类型手写聚合，无 scenario 维度；"场景已登记但无校验器"无法自检 | `rule_declaration_validator.validate_all()` L556-584 | 加 `SCENARIO_VALIDATORS: Dict[str, Callable]`，`validate_all()` 遍历 `SCENARIOS` 并按注册表调度；断言 instrumented / configurable 场景必须有校验器（旧函数原样挂载，不改逻辑） | **P1-3** |
+| F-5 | **展示清单双写**：`rule_center_view.yaml` 的 sources(11)/scenarios(8)/stages(9) 与 registry 各写一份，靠启动等式校验防漂移 | yaml L19-41 / L246 / L258-267 + `_validate_view_config` | 目标态：yaml 只做 `id → label` 覆盖表，清单由 registry 派生（缺 label 回落 id，yaml 已有该约定）。P1 暂不动，避免改造期引入展示回归；P2 载体扩张时收敛 | P2 |
+| F-6 | **命中顺序是口头约定**：`hit_policy=all` 的排序键（priority, rule_key）未进入元数据 | `ScenarioSpec` 字段无 `order_by` | `ScenarioSpec` 增 `order_by`（默认 `('priority', 'rule_key')`），求值与 trace 都从声明取，不各写一份排序 | **P1-5** |
+| F-7 | **机制参数可能被误暴露**：重试白名单 / 最大重试时长属机制常量 | §6.7 G-1 | 明确定义为模块常量或连接级配置，**不进** `rule_center_view` 的规则字段；规则层只允许 `failure_action`（业务处置） | **P1-7** |
+| F-8 | **租户维度会打破 rule_key 唯一性**：同 `rule_key` 在不同层/租户有不同覆盖 | §7 / TBD | 唯一身份定为 `(rule_key, layer, tenant_id)`，`rule_key` 仍是规则自身身份；列表与 explain 必须同时呈现三要素，否则"同 key 不同值"无法解释 | P2（P1 只登记字段） |
+
+### 16.3 对 P1 的净增量
+
+- P1-2：`FAILURE_ACTIONS` 改为派生（F-1），补一条"新增动作词表必须经 `rule_action_matrix`"的契约测试。
+- P1-3：校验器加事件名 / 字段路径的元数据校验（F-2），并接入 `SCENARIO_VALIDATORS` 覆盖断言（F-4）。
+- P1-5：`ScenarioSpec.order_by` 驱动排序（F-6）。
+- P1-6：handler 注册表 + 启动断言（F-3）。
+- P1-7：机制常量与规则字段的边界写进 DDL / 视图契约（F-7）。
+
+## 17. 来源
 
 - [Output Management via BRF+（SAP 输出确定）](https://learning.scmgurus.com/wp-content/uploads/2024/07/Output-Management-via-BRF-1.pdf)
 - [ServiceNow: When to Send（通知触发源）](https://devportaldocs.service-now.com/dev.do#!/learn/courses/orlando/app_store_learnv2_automatingapps_orlando_automating_application_logic/app_store_learnv2_automatingapps_orlando_notifications/app_store_learnv2_automatingapps_orlando_when_to_send)

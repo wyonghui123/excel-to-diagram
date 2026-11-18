@@ -19,10 +19,13 @@
 from dataclasses import dataclass
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
+from meta.core.models_enums import RuleType
+from meta.core.rule_action_matrix import DEFAULT as DEFAULT_ACTION
+from meta.core.rule_action_matrix import RULE_ACTIONS, allowed_actions
+
 VALID_SEVERITIES = frozenset({'error', 'warning', 'info', 'tech_debt'})
-ACTION_WORDS = frozenset({
-    'block', 'warn_ack', 'hold', 'route', 'notify', 'default', 'lock',
-})
+#: 处置动作词表（派生自 rule_action_matrix，禁止在此复制）
+ACTION_WORDS = frozenset(RULE_ACTIONS)
 
 #: severity → (message_type, disposition)；tech_debt 不阻断，按 I/info 处理
 SEVERITY_TO_MESSAGE = {
@@ -230,8 +233,9 @@ class StateGuardDecision:
         }
 
 
-#: 终态失败后的业务处置（动作矩阵 trigger 族子集，spec 2026-11-18 §6.3）
-FAILURE_ACTIONS = frozenset({'route', 'notify', 'hold'})
+#: 终态失败后的业务处置：由动作矩阵派生（trigger 族去掉非终态的 default），
+#: 词表唯一声明处仍是 `rule_action_matrix`，此处不得复制。
+FAILURE_ACTIONS = allowed_actions(RuleType.TRIGGER) - {DEFAULT_ACTION}
 
 #: 幂等键 TTL 上限（小时）：机制侧不得突破，规则只能声明更短的复用窗口
 IDEMPOTENCY_TTL_MAX_HOURS = 168
