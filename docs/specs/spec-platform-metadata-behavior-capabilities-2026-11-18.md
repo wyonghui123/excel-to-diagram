@@ -866,7 +866,7 @@ def rollback(ds):
 | 编号 | 问题 | 影响 |
 |---|---|---|
 | TBD-13 | 未登记 BO 的清点结果如何处置（补登记/豁免/清种子） | **已定，见 §13.2**：分批登记 + 1 个限时豁免 |
-| TBD-14 | `pricing` 的自然键与 `seed_class` 归属 | **已定，见 §12**：structure 8 表纳入检查，`rate_records` 不生成 |
+| TBD-14 | `pricing` 的自然键与 `seed_class` 归属 | **已定，见 §12 / §17**：配置面 13 对象（8 有基线 / 5 显式空），`rate_records` 不生成 |
 | TBD-15 | `--update` 是否允许用于菜单/权限（租户可能改过） | **已定，见 §13.3**：默认 create-only，`--update` 字段白名单 |
 
 ---
@@ -874,7 +874,8 @@ def rollback(ds):
 ## 12. TBD-14 结论：pricing 是否进本期生成器（2026-11-18）
 
 > 依据：`meta/migrations/v123__pricing_chain_seed.py` 逐表审计（幂等守卫与插入语句）。
-> 结论：**分层纳入，不整体纳入**——structure 8 表进 `--check`，`rate_records` 排除在生成之外。
+> 结论：**分层纳入，不整体纳入**——v123 播种链中的 structure 8 表进 `--check`，`rate_records` 排除在生成之外。
+> 定价域配置面实为 13 对象（另 5 个无基线内容），全貌与修正见 §17。
 
 ### 12.1 自然键审计结果
 
@@ -913,6 +914,11 @@ rate_tables ─┬─ rate_records（还依赖 items 主数据）
 | structure | factor_catalogs / key_schemas / lookup_sequences / rate_types / calc_procedures / calc_procedure_steps / rate_tables / pricing_determinations | `--check` + `--emit-migration` | 纯平台结构，可按 code 幂等重建 |
 | business_data | `rate_records` | **只读检查，不生成、不更新** | 价格是业务数据；依赖物料主数据；租户会改价 |
 | 依赖数据 | `items` | 不纳入（主数据模块负责） | 价目行存在性以 item 存在为前提 |
+
+> **口径修正（2026-11-18，见 §17）**：上表「structure 8」是 **v123 播种链中的配置对象**，
+> 不是定价域配置面全集。定价域共 19 个对象，其中配置 13（另有 5 个无基线内容：
+> `exclusion_group` / `allocation_rule` / `usage_group` / `pricing_period` / `external_rate_source`）。
+> 本节的自然键逐表结论仍有效，仅表清单以 §17.2 为准。
 
 ### 12.4 若后续纳入 `rate_records` 的最小契约
 
@@ -1106,26 +1112,89 @@ seeds:
 
 ---
 
-## 16. pricing 生成器立项（structure 8 表）
+## 16. pricing 生成器立项（配置面 13 对象，其中 8 个有基线种子）
 
 | 项 | 内容 |
 |---|---|
-| 范围 | factor_catalogs、key_schemas、lookup_sequences、rate_types、calc_procedures、calc_procedure_steps、rate_tables、pricing_determinations |
-| 明确排除 | `rate_records`（永久 check-only）、`items`（主数据模块负责） |
-| 承载文件 | `meta/seeds/pricing.yaml`（pricing 不是 BO，无单一 schema YAML） |
+| 范围 | **配置面 13 对象**（全貌见 §17.2）：<br>**有基线种子 8**：factor_catalogs、key_schemas、lookup_sequences、rate_types、calc_procedures、calc_procedure_steps、rate_tables、pricing_determinations<br>**无基线内容 5**：exclusion_groups、allocation_rules、usage_groups、pricing_periods、external_rate_sources（先决策「显式空」或「本期不声明」） |
+| 明确排除 | `rate_records`（永久 check-only）、`items`（主数据模块负责）、`calc_results` / `calc_details` / `adjustments` / `allocation_results` / `cumulative_usages`（结果/交易，永不生成） |
+| 承载文件 | `meta/seeds/pricing.yaml`——pricing 是 19 个 BO 组成的域，无单一 schema YAML；按对象分节声明（含 `records:` 形状，见 §17.3 F5） |
 
 | 阶段 | 产出 | 验收 |
 |---|---|---|
-| P0 只读清点 | 9 表现状 + 依赖缺失报告 | 空库/全量库各跑一次，输出可复现 |
-| P1 声明化 | `meta/seeds/pricing.yaml` 覆盖 8 表 | `--check` 与 v123 实际种子逐项一致 |
-| P2 生成 + 等价 | `--emit-migration --domain pricing` | 空库生成后 `--check` 0 ERROR；再跑 v123 全 `[SKIP]`；生成物中无 `rate_records` |
+| P0 只读清点 | 19 对象分层现状（有声明 / 有种子 / 有菜单 / 有运行时引用）+ 依赖缺失报告 | 空库/全量库各跑一次，输出可复现 |
+| P1 声明化 | `meta/seeds/pricing.yaml` 覆盖 13 个配置对象 | 8 个有基线对象与 v123 逐项一致；5 个无基线对象报「声明为空」而非「缺失」 |
+| P2 生成 + 等价 | `--emit-migration --domain pricing` | 空库生成后 `--check` 0 ERROR；再跑 v123 全 `[SKIP]`；生成物中无 `rate_records` 与任何结果表；`rate_tables.status='approved'` |
 
 风险与对策：
 
 1. **code 反查失败** → fail-fast，不猜测、不跳过；
 2. **`items` 依赖** → 生成前预检，缺物料记 ERROR（v123 现在是 print + skip）；
-3. **`valid_from` 隐式今天** → 必须显式声明，否则每天生成不同迁移；
-4. **排期**：必须排在 FR-003 阶段 B 之后，复用其解析器与迁移模板。
+3. **`valid_from` 隐式今天** → 必须显式声明，否则每天生成不同迁移（v123 自身即用 `date.today()`，不可作为生成模板）；
+4. **`rate_table` 发布态** → 生成的表必须 `approved`，`draft` 会让取价返回 `NO_RATE_TABLE`；
+5. **排期**：必须排在 FR-003 阶段 B 之后，复用其解析器与迁移模板。
+
+---
+
+## 17. pricing 域对象全貌与 §12/§16 口径修正（2026-11-18）
+
+> 结论：平台没有单一的 `pricing` BO，但 pricing 作为**业务域**完整存在——19 个 BO，
+> 分为配置 / 业务数据 / 结果三层；condition、pricing procedure、金额费用计算三块能力均已实现，
+> 缺的是**声明层与种子层**。§12.3 与 §16 原写的「8/9 表」是 v123 的播种链，不是域全貌。
+
+### 17.1 三层能力与对象映射
+
+| 能力层 | 对象链 | 运行时 |
+|---|---|---|
+| 条件技术（condition） | `factor_catalog` → `key_schema`（条件表）→ `lookup_sequence`（存取序列）→ `rate_type`（条件类型）→ `exclusion_group`（排斥组）→ `rate_table` → `rate_record`（条件记录）→ `pricing_determination` | `meta/core/lookup_resolver.py` |
+| 定价过程（pricing procedure） | `calc_procedure` → `calc_procedure_step` | `meta/core/calc_procedure_executor.py` |
+| 金额费用计算 | `calc_result` / `calc_detail` / `adjustment` / `allocation_rule` / `allocation_result` / `usage_group` / `cumulative_usage` | `meta/services/pricing_service.py`（`WRITEBACK_MAP`）、各单据金额服务、`meta/core/rounding.py` |
+
+`pricing_service.WRITEBACK_MAP` 支持 price / cost / emission / tax / hours / quantity 六种结果语义，
+说明该引擎是「通用确定与计算」，定价只是其中一个 `calc_procedure.result_semantic` 实例。
+**不引入单一 pricing 单据对象**是正确设计（与 FR-011 泛化宿主一致），不是缺口。
+
+### 17.2 域对象全貌（19）
+
+| 层 | 对象 | 数量 | 生成策略 |
+|---|---|---|---|
+| 配置 | factor_catalog、key_schema、lookup_sequence、rate_type、exclusion_group、rate_table、calc_procedure、calc_procedure_step、pricing_determination、allocation_rule、usage_group、pricing_period*、external_rate_source* | 13 | 可声明 + 可生成 |
+| 业务数据 | rate_record | 1 | 仅 reference 生成，永不 UPDATE 价格 |
+| 结果 / 交易 | calc_result、calc_detail、adjustment、allocation_result、cumulative_usage | 5 | 永不生成（check-only） |
+
+\* `pricing_period` / `external_rate_source` 的 M8 未开工；`init_menu_permissions.py` 明确不挂菜单，
+避免「能配但配了不生效」。菜单口径：3 个聚合页（价目与取价 / 计算过程 / 结果与追溯）、
+16 个 `object_list`；`calc_procedure_step` 为子对象，无独立菜单。
+
+### 17.3 §12 与 §16 的五处偏差
+
+| # | 偏差 | 证据 | 修正 |
+|---|---|---|---|
+| F1 | 「9 表」是 v123 播种链，不是域全貌 | `v123__pricing_chain_seed.py` 仅 9 张表 | 以 §17.2 的 19 对象为准 |
+| F2 | 自然键审计漏 `exclusion_group` | `rate_type.exclusion_group_id` 引用、`lookup_resolver` 已实现；v123 写 `NULL` 且无种子 | 纳入配置面；基线段可显式空 |
+| F3 | §16「structure 8」少算 5 个配置对象 | 缺 exclusion_group / allocation_rule / usage_group / pricing_period / external_rate_source | 范围改为「配置 13」，区分「有基线 8 / 无基线 5」 |
+| F4 | v123 用 `date.today()` 作为 `rate_record.valid_from` | `v123` 第 246 行；与 §12.4「必须显式日期」矛盾 | 声明文件必须 pin 固定日期；生成物禁 `today` |
+| F5 | FR-003 的 `SeedDeclaration` 形状不匹配 pricing | 现有字段仅 types / numbering / permissions / control_parameters / doc_flow；pricing 是 code 键业务行 | 新增 `records:` 声明形状（code + 字段值 + 依赖 code） |
+
+### 17.4 立项修正
+
+1. **范围**：配置面 13 对象；其中 8 个有基线种子（v123 的 9 表去掉 `rate_records`），
+   5 个需先决策「显式空」或「本期不声明」。
+2. **声明形状**：`meta/seeds/pricing.yaml` 按对象分节，新增 `records:`；不复用 types / numbering。
+3. **拓扑**：factor_catalog → key_schema → lookup_sequence → rate_type → exclusion_group →
+   rate_table → calc_procedure → calc_procedure_step → pricing_determination；
+   rate_record 最后且仅 reference。
+4. **发布态约束**：生成的 `rate_table.status` 必须为 `approved`；`draft` 会让取价直接返回 `NO_RATE_TABLE`。
+5. **永不生成**：rate_record 的价格字段、calc_result、calc_detail、adjustment、allocation_result、cumulative_usage。
+6. **check 范围**：13 配置对象 + rate_record 的引用完整性（`items` 存在性）；
+   无基线内容的 5 对象报「声明为空」而非「缺失」。
+
+### 17.5 与 §12 / §16 的关系
+
+- §12.1 的自然键逐表结论仍有效，仅「表清单」以 §17.2 为准；
+- §12.3 的「structure 8」解释为 **v123 播种链中的配置对象**，不是配置面全集；
+- §16 的 P0/P1/P2 阶段划分不变，范围按 §17.4 执行；
+- `rate_records` 永久 check-only 的结论不变。
 
 ---
 
