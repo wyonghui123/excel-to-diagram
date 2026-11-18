@@ -116,6 +116,43 @@ class ImportExportService:
         except Exception:
             return None
 
+    def _record_import_error_messages(self, errors, trace_id: Optional[str] = None) -> None:
+        """为导入错误补 IMP-* 消息号并落 `message_occurrences`（spec FR-14 / FR-15）。
+
+        - 行级错误 → IMP-0101（携带 row/reason），文件级错误 → IMP-0102；
+        - `persist: batch`，同一 transaction/对象/消息号只留一条（批量摘要）；
+        - 记录失败只记 WARNING，不阻断导入返回。
+        """
+        if not errors:
+            return
+
+        messages = []
+        for err in errors:
+            if not isinstance(err, dict):
+                continue
+            has_row = err.get('row') not in (None, '')
+            code = err.get('message_code') or ('IMP-0101' if has_row else 'IMP-0102')
+            err['message_code'] = code
+            err['message_type'] = 'E'
+            params = {'reason': str(err.get('message') or err.get('error') or '').strip()}
+            if has_row:
+                params['row'] = err.get('row')
+            messages.append({
+                'message_code': code,
+                'message_type': 'E',
+                'params': params,
+                'object_type': err.get('object_type'),
+                'source': 'import',
+            })
+
+        try:
+            from meta.services.message_recorder import MessageRecorder
+            MessageRecorder(self.data_source).record(
+                messages, transaction_id=trace_id, source='import',
+                independent=False)
+        except Exception as exc:  # noqa: BLE001 - 记录失败不得阻断导入
+            logger.warning('[Import] 消息记录失败（不阻断导入）: %s', exc)
+
     def import_from_excel(self, object_type: str, file_path: str,
                           mapping: Optional[Dict[str, str]] = None) -> BatchOperationResult:
         """[DEPRECATED 2026-06-08] 旧的单表导入入口
@@ -5670,18 +5707,22 @@ class ImportExportService:
             trace_id = self._get_current_trace_id()
             if mode == "preview":
                 return ImportPreview(trace_id=trace_id)
+            errors = [{"message": "File not found: {0}".format(file_path)}]
+            self._record_import_error_messages(errors, trace_id=trace_id)
             return ImportResult(
                 success=False,
-                errors=[{"message": "File not found: {0}".format(file_path)}],
+                errors=errors,
                 trace_id=trace_id,
             )
         
         try:
             wb = load_workbook(file_path, read_only=True, data_only=True)
         except Exception as e:
-            return ImportPreview() if mode == "preview" else ImportResult(
-                success=False, errors=[{"message": "Failed to read Excel: {0}".format(str(e))}]
-            )
+            if mode == "preview":
+                return ImportPreview()
+            errors = [{"message": "Failed to read Excel: {0}".format(str(e))}]
+            self._record_import_error_messages(errors)
+            return ImportResult(success=False, errors=errors)
         
         sheets = []
         # [SYMBOL] 收集所有需要完整数据的Sheet（可能被其他Sheet引用）
@@ -6010,6 +6051,8 @@ class ImportExportService:
                 logger.warning("[Import] staging 结果回写/报告生成失败: %s",
                                _staging_err)
 
+        self._record_import_error_messages(all_errors,
+                                           trace_id=self._get_current_trace_id())
         return ImportResult(
             success=len(all_errors) == 0,
             results=results,

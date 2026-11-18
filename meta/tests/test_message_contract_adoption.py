@@ -135,3 +135,68 @@ def test_no_bypass_of_message_recorder():
             offenders.append(rel)
 
     assert not offenders, '禁止绕过 MessageRecorder 直插 message_occurrences: %s' % offenders
+
+
+def test_import_message_codes_render():
+    """导入消息号可渲染（文案与 tokens 对齐）。"""
+    from meta.core.message_catalog import render_message
+
+    assert render_message('IMP-0101', row=3, reason='编码重复') == '第 3 行导入失败：编码重复'
+    assert render_message('IMP-0102', reason='文件损坏') == '导入文件处理失败：文件损坏'
+
+
+def test_import_errors_are_annotated_and_recorded(monkeypatch):
+    """ImportResult.errors 补 IMP-* 消息号，并经 MessageRecorder 落库。"""
+    import meta.services.message_recorder as recorder_mod
+    from meta.services.import_export_service import ImportExportService
+
+    recorded = {}
+
+    class _SpyRecorder:
+        def __init__(self, data_source):
+            recorded['data_source'] = data_source
+
+        def record(self, messages, **kwargs):
+            recorded['messages'] = list(messages)
+            recorded['kwargs'] = kwargs
+            return []
+
+    monkeypatch.setattr(recorder_mod, 'MessageRecorder', _SpyRecorder)
+
+    service = ImportExportService(data_source=object())
+    errors = [
+        {'object_type': 'product', 'row': 3, 'field': '编码', 'message': '编码重复'},
+        {'message': 'File not found: a.xlsx'},
+    ]
+    service._record_import_error_messages(errors, trace_id='tx-1')
+
+    assert errors[0]['message_code'] == 'IMP-0101'
+    assert errors[0]['message_type'] == 'E'
+    assert errors[1]['message_code'] == 'IMP-0102'
+
+    messages = recorded['messages']
+    assert [m['message_code'] for m in messages] == ['IMP-0101', 'IMP-0102']
+    assert messages[0]['params'] == {'reason': '编码重复', 'row': 3}
+    assert messages[1]['params'] == {'reason': 'File not found: a.xlsx'}
+    assert recorded['kwargs']['source'] == 'import'
+    assert recorded['kwargs']['transaction_id'] == 'tx-1'
+
+
+def test_import_message_recording_is_fail_open(monkeypatch):
+    """记录失败不得阻断导入返回。"""
+    import meta.services.message_recorder as recorder_mod
+    from meta.services.import_export_service import ImportExportService
+
+    class _BoomRecorder:
+        def __init__(self, data_source):
+            pass
+
+        def record(self, messages, **kwargs):
+            raise RuntimeError('db locked')
+
+    monkeypatch.setattr(recorder_mod, 'MessageRecorder', _BoomRecorder)
+
+    service = ImportExportService(data_source=object())
+    errors = [{'message': 'File not found: a.xlsx'}]
+    service._record_import_error_messages(errors)  # 不应抛异常
+    assert errors[0]['message_code'] == 'IMP-0102'

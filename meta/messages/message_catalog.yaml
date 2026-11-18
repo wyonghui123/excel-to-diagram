@@ -58,6 +58,34 @@ messages:
       cause: "命中规则 {rule_name}"
       action: "确认风险后继续，或返回修改"
 
+  - code: IMP-0101
+    type: E
+    kind: feedback
+    disposition: block
+    error_code: data_invalid
+    source: import
+    persist: batch
+    expires_in_days: 30
+    text:
+      zh-CN: "第 {row} 行导入失败：{reason}"
+      en-US: "Row {row} failed to import: {reason}"
+    tokens: [row, reason]
+    components:
+      action: "修正该行后重新导入"
+
+  - code: IMP-0102
+    type: E
+    kind: feedback
+    disposition: block
+    error_code: data_invalid
+    source: import
+    persist: batch
+    expires_in_days: 30
+    text:
+      zh-CN: "导入文件处理失败：{reason}"
+      en-US: "Failed to process import file: {reason}"
+    tokens: [reason]
+
   - code: IMP-0201
     type: I
     kind: info
