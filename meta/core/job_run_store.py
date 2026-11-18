@@ -99,6 +99,7 @@ class JobRunStore:
     def __init__(self, data_source, clock=None):
         self.ds = data_source
         self._clock = clock or utc_epoch
+        self._tenant_column = None
 
     # ── 基础读写 ──────────────────────────────────────────────────────────
 
@@ -115,6 +116,18 @@ class JobRunStore:
     def _one(self, sql: str, params=None):
         rows = self._rows(sql, params)
         return rows[0] if rows else None
+
+    def _supports_tenant_id(self) -> bool:
+        """库是否已有 `task_runs.tenant_id`（v286）；未迁移时 fail-open。"""
+        if self._tenant_column is None:
+            try:
+                rows = self._rows('PRAGMA table_info(%s)' % RUN_TABLE)
+                self._tenant_column = any(
+                    (row.get('name') if isinstance(row, dict) else row[1])
+                    == 'tenant_id' for row in rows)
+            except Exception:
+                self._tenant_column = False
+        return self._tenant_column
 
     def _job(self, job_code: str):
         return self._one(
@@ -260,10 +273,14 @@ class JobRunStore:
 
     def create_run(self, job_code: str, *, trigger_id=None, task_id=None,
                    params=None, scheduled_for=None, run_key=None,
-                   max_attempts=None, now=None):
+                   max_attempts=None, now=None, tenant_id=None):
         """创建一个 `pending` run；`run_key` 冲突时返回已存在的 run id。
 
         返回 run id；作业定义不存在时返回 None（调用方负责告警）。
+
+        `tenant_id`：显式提供时才写入该列（迁移作业要求创建时定租户，
+        见 spec-migration-platform FR-007）；缺省保持库默认 1，
+        兼容未迁移 v286 的旧库与既有测试。
         """
         job = self._job(job_code)
         if not job:
@@ -274,14 +291,24 @@ class JobRunStore:
         attempts = int(job['max_attempts'] if max_attempts is None
                        else max_attempts)
         payload = json.dumps(params or {}, ensure_ascii=False, sort_keys=True)
-        self.ds.execute(
-            'INSERT OR IGNORE INTO %s '
-            '(run_key, job_id, trigger_id, task_id, status, params, attempt, '
-            ' max_attempts, scheduled_for, created_at, updated_at) '
-            "VALUES (?, ?, ?, ?, 'pending', ?, 1, ?, ?, datetime('now'), "
-            "datetime('now'))" % RUN_TABLE,
-            [run_key, int(job['id']), trigger_id, task_id, payload, attempts,
-             scheduled])
+        if tenant_id is None or not self._supports_tenant_id():
+            self.ds.execute(
+                'INSERT OR IGNORE INTO %s '
+                '(run_key, job_id, trigger_id, task_id, status, params, attempt, '
+                ' max_attempts, scheduled_for, created_at, updated_at) '
+                "VALUES (?, ?, ?, ?, 'pending', ?, 1, ?, ?, datetime('now'), "
+                "datetime('now'))" % RUN_TABLE,
+                [run_key, int(job['id']), trigger_id, task_id, payload, attempts,
+                 scheduled])
+        else:
+            self.ds.execute(
+                'INSERT OR IGNORE INTO %s '
+                '(run_key, job_id, trigger_id, task_id, status, params, attempt, '
+                ' max_attempts, scheduled_for, tenant_id, created_at, updated_at) '
+                "VALUES (?, ?, ?, ?, 'pending', ?, 1, ?, ?, ?, datetime('now'), "
+                "datetime('now'))" % RUN_TABLE,
+                [run_key, int(job['id']), trigger_id, task_id, payload, attempts,
+                 scheduled, int(tenant_id)])
         self._commit()
         row = self._one(
             'SELECT id FROM %s WHERE run_key=?' % RUN_TABLE, [run_key])

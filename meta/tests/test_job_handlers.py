@@ -47,7 +47,8 @@ class _FakeActionRegistry:
 
 def test_default_registry_names_are_whitelisted():
     registry = build_default_job_registry(data_source=object())
-    expected = [code for code, _target in DEFAULT_OPS_HANDLERS] + ['bo_action']
+    expected = ([code for code, _target in DEFAULT_OPS_HANDLERS]
+                + ['bo_action', 'migration.run'])
     assert registry.names() == sorted(expected)
 
 

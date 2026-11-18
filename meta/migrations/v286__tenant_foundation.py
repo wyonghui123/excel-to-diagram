@@ -161,8 +161,14 @@ def _split_top_level(text: str) -> list:
 
 
 def _first_token(definition: str) -> str:
+    """取定义首个 token；表级约束可能写成 `UNIQUE(a, b)`（无空格），需截到 "("。"""
     tokens = definition.strip().split(None, 1)
-    return tokens[0] if tokens else ""
+    if not tokens:
+        return ""
+    return tokens[0].split("(", 1)[0]
+
+
+_TABLE_UNIQUE_RE = re.compile(r"^UNIQUE\s*\((.*)\)\s*$", re.IGNORECASE | re.DOTALL)
 
 
 def _parse_unique_index(sql: str):
@@ -212,10 +218,22 @@ def _composite_sql(index_name: str, table: str, columns: str, tail: str) -> str:
 
 
 def _has_duplicates(conn: sqlite3.Connection, table: str, columns: str, tail: str) -> bool:
+    """按 SQLite 唯一索引语义查重。
+
+    SQLite 的唯一索引把 NULL 视为互不相等；而 `GROUP BY` 会把 NULL 合并成一组，
+    直接用 GROUP BY 会把 `(NULL, NULL)` 多行误判为重复。故先剔除含 NULL 的行。
+    """
     where = _where_clause(tail)
-    sql = "SELECT 1 FROM %s" % _quote(table)
+    clauses = []
     if where:
-        sql += " WHERE " + where
+        clauses.append("(%s)" % where)
+    for column in columns.split(","):
+        column = column.strip()
+        if re.fullmatch(r"[A-Za-z_]\w*", column):
+            clauses.append("%s IS NOT NULL" % _quote(column))
+    sql = "SELECT 1 FROM %s" % _quote(table)
+    if clauses:
+        sql += " WHERE " + " AND ".join(clauses)
     sql += " GROUP BY tenant_id, %s HAVING COUNT(*) > 1 LIMIT 1" % columns
     return conn.execute(sql).fetchone() is not None
 
@@ -297,7 +315,11 @@ def _ensure_tenants(conn: sqlite3.Connection) -> None:
 # 表结构升级
 # ---------------------------------------------------------------------------
 def _inline_unique_columns(conn: sqlite3.Connection, table: str):
-    """返回 (列名列表, 去掉内联 UNIQUE 后的定义列表, 是否存在表级 UNIQUE)。"""
+    """返回 (列名列表, 去掉内联 UNIQUE 后的定义列表, 是否存在表级 UNIQUE)。
+
+    表级 `UNIQUE(a, b)` 的列清单按 "a, b" 原样收集，重建后补一条复合唯一索引，
+    否则重建会静默丢掉唯一性约束。
+    """
     row = conn.execute(
         "SELECT sql FROM sqlite_master WHERE type='table' AND name=?", (table,)
     ).fetchone()
@@ -309,6 +331,9 @@ def _inline_unique_columns(conn: sqlite3.Connection, table: str):
         token = _first_token(definition)
         if token.upper() in TABLE_CONSTRAINT_KEYWORDS:
             if token.upper() == "UNIQUE":
+                match = _TABLE_UNIQUE_RE.match(definition.strip())
+                if match:
+                    unique_columns.append(match.group(1).strip())
                 has_table_unique = True
                 continue
             new_definitions.append(definition)
@@ -414,7 +439,7 @@ def _upgrade_unique_indexes(conn: sqlite3.Connection, table: str) -> int:
 def _ensure_inline_unique_covered(
     conn: sqlite3.Connection, table: str, inline_columns: list
 ) -> None:
-    """内联 UNIQUE 已移除的列，若没有同名唯一索引，则补一条复合唯一索引。"""
+    """内联/表级 UNIQUE 已移除的列，若没有同名唯一索引，则补一条复合唯一索引。"""
     covered = set()
     for _name, sql in _index_rows(conn, table):
         parsed = _parse_unique_index(sql)
@@ -423,10 +448,17 @@ def _ensure_inline_unique_covered(
     for column in inline_columns:
         if _normalize_column(column) in covered:
             continue
-        index_name = "idx_%s_tenant_%s" % (table, column)
+        # 单列（列级 UNIQUE）或多列（表级 UNIQUE(a, b)）：逐列处理引号与索引名。
+        parts = [part.strip() for part in column.split(",")]
+        columns_sql = ", ".join(
+            _quote(part) if re.fullmatch(r"[A-Za-z_]\w*", part) else part
+            for part in parts
+        )
+        suffix = re.sub(r"[^0-9A-Za-z]+", "_", column).strip("_").lower()
+        index_name = "idx_%s_tenant_%s" % (table, suffix)
         conn.execute(
             "CREATE UNIQUE INDEX IF NOT EXISTS %s ON %s(tenant_id, %s)"
-            % (_quote(index_name), _quote(table), _quote(column))
+            % (_quote(index_name), _quote(table), columns_sql)
         )
         print("[v286] [INDEX] %s（内联 UNIQUE 转复合键）" % index_name)
 

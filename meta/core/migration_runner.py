@@ -851,6 +851,11 @@ class MigrationRunner:
             self._log_audit(migration_name, "SUCCESS",
                             checksum=checksum, elapsed_ms=elapsed_ms,
                             error=f"verify={verify_status}")
+            # [租户模型 P2] 迁移可能新增 tenant_id 列：清空列探针缓存，
+            # 否则迁移前缓存的 False 会让本进程后续查询跳过租户过滤。
+            from meta.core.tenant_sql_guard import reset_tenant_column_cache
+
+            reset_tenant_column_cache()
             return True
         elif success is None:
             # 跳过 (签名不兼容), 不记录, 不算失败
@@ -987,6 +992,10 @@ class MigrationRunner:
                     self._mark_rolled_back(migration_name)
                     self._log_audit(migration_name, "ROLLED_BACK",
                                     error=f"strategy=rollback_func backup=None")
+                    # [租户模型 P2] 回滚可能删除 tenant_id 列，清空列探针缓存
+                    from meta.core.tenant_sql_guard import reset_tenant_column_cache
+
+                    reset_tenant_column_cache()
                     return True
                 logger.warning("[Rollback] rollback() returned False, fallback to backup")
             except Exception as e:
@@ -1028,6 +1037,13 @@ class MigrationRunner:
                 logger.error("[Rollback] Failed to delete schema_migrations rows: %s", e)
             self._log_audit(migration_name, "ROLLED_BACK_VIA_BACKUP",
                             error=f"backup={backup_path}")
+            # [租户模型 P2] 备份恢复会让 schema 回退，清空列探针缓存
+            try:
+                from meta.core.tenant_sql_guard import reset_tenant_column_cache
+
+                reset_tenant_column_cache()
+            except Exception:  # noqa: BLE001 - 缓存清理失败不影响回滚结果
+                logger.debug("[Rollback] reset_tenant_column_cache failed", exc_info=True)
             return True
 
         # 策略 3: 拒绝
@@ -1122,12 +1138,20 @@ class MigrationRunner:
             return executed_count
         finally:
             self.release_migration_lock()
+            # [租户模型 P2] 无论成功与否都清一次列探针缓存（幂等、开销可忽略）
+            try:
+                from meta.core.tenant_sql_guard import reset_tenant_column_cache
+
+                reset_tenant_column_cache()
+            except Exception:  # noqa: BLE001 - 缓存清理失败不阻断迁移收尾
+                logger.debug("[Migration] reset_tenant_column_cache failed", exc_info=True)
 
     def run_change_notification_migration(self) -> bool:
         """
         执行消息中心表迁移（事件/订阅 → 投递记录/站内收件箱）
 
-        两个脚本各自记录执行状态，均使用 IF NOT EXISTS，重复调用安全。
+        三个脚本各自记录执行状态，均使用 IF NOT EXISTS，重复调用安全。
+        v283 必须在建表脚本之后执行（原地重建投递表以支持规则收件人）。
 
         Returns:
             是否执行成功
@@ -1137,7 +1161,14 @@ class MigrationRunner:
         ok_inbox = self.run_migration("add_notification_inbox_tables.sql")
         # P1-c：status_reason / idempotency_key + 事件索引（ALTER 重复列幂等跳过）
         ok_retry = self.run_migration("add_change_event_retry_columns.sql")
-        return ok_events and ok_inbox and ok_retry
+        # notification 规则收件人投递：投递表加 recipient_key / rule_id 与新的唯一键
+        ok_rule = self.run_migration("v283__notification_rule_delivery.py")
+        # v287：消息类型 E/W/I/S + 投递来源键 + message_occurrences + 事件派发租约
+        ok_messages = self.run_migration("v287__message_center_messages.py")
+        # v288：订阅渠道词表收敛（chk_channel 增加 im；websocket→in_app；飞书→im）
+        ok_channels = self.run_migration("v288__subscription_channel_vocabulary.py")
+        return (ok_events and ok_inbox and ok_retry and ok_rule
+                and ok_messages and ok_channels)
 
 
 def init_change_notification_tables(data_source) -> bool:

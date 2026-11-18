@@ -43,6 +43,11 @@ def build_default_job_registry(data_source, registry=None) -> ExecutorRegistry:
                           supports_cancel=False)
     registry.register('bo_action', make_bo_action_executor(),
                       supports_cancel=False)
+    # 统一迁移入口（spec-migration-platform FR-001）：只挂载，不含业务逻辑。
+    from meta.core.migration.kernel import make_migration_executor
+
+    registry.register('migration.run', make_migration_executor(data_source),
+                      supports_cancel=True)
     logger.info('[job-handlers] registered: %s', ', '.join(registry.names()))
     return registry
 

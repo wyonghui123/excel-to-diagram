@@ -267,6 +267,14 @@ class ImportStagingService:
         return int(getattr(cursor, 'rowcount', 0) or 0)
 
     # ---------------------------------------------------------------- 查询
+    def has_batch(self, batch_no: str) -> bool:
+        """批次是否仍存在 staging 行（批次身份由行反向聚合，无批次表）。"""
+        if not batch_no:
+            return False
+        cursor = self.ds.execute(
+            'SELECT 1 FROM %s WHERE batch_no = ? LIMIT 1' % TABLE, (batch_no,))
+        return cursor.fetchone() is not None
+
     def summary(self, batch_no: str) -> Dict[str, Any]:
         """批次汇总：按 status 实时聚合 + TTL。"""
         cursor = self.ds.execute(
@@ -450,6 +458,36 @@ class ImportStagingService:
         if os.path.exists(path):
             return path
         return self.write_error_report(batch_no)
+
+    def purge_expired(self, ttl_days: int = TTL_DAYS, now=None) -> int:
+        """清理超过 TTL 且无任何错误行的批次，返回删除行数。
+
+        保留规则：批次只要存在 `status='invalid'` 或 `error_code IS NOT NULL`
+        的行，就视为错误批次，永久保留（便于事后追溯与错误报告重建）。
+        `now` 可传入 datetime（便于测试），缺省取当前时间。
+        """
+        now_dt = now or datetime.now()
+        if isinstance(now_dt, str):
+            now_dt = datetime.fromisoformat(now_dt)
+        cutoff = (now_dt - timedelta(days=ttl_days)).isoformat(timespec='seconds')
+
+        self.ds.begin_transaction()
+        try:
+            cursor = self.ds.execute(
+                'DELETE FROM %s WHERE batch_no IN ('
+                ' SELECT batch_no FROM %s GROUP BY batch_no'
+                ' HAVING MIN(created_at) < ?'
+                " AND SUM(CASE WHEN status = 'invalid' OR error_code IS NOT NULL"
+                ' THEN 1 ELSE 0 END) = 0)' % (TABLE, TABLE),
+                (cutoff,))
+            deleted = int(getattr(cursor, 'rowcount', 0) or 0)
+            self.ds.commit()
+        except Exception:
+            self.ds.rollback()
+            raise
+        if deleted:
+            logger.info('[Staging] purge_expired 删除 %d 行 (cutoff=%s)', deleted, cutoff)
+        return deleted
 
     # ---------------------------------------------------------------- 内部
     @staticmethod
