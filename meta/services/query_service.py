@@ -260,6 +260,9 @@ class QueryService:
 
         builder = QueryBuilder(self.ds, meta_obj)
 
+        # [租户模型 P2] 列表主链路必须显式加租户条件（不经过拦截器）
+        self._apply_tenant_filter(builder, meta_obj)
+
         # 应用元模型驱动的过滤条件
         hierarchy_scope_filters: list = []
         if request.filter_params:
@@ -972,6 +975,7 @@ class QueryService:
                 continue
 
             builder = QueryBuilder(self.ds, meta_obj)
+            self._apply_tenant_filter(builder, meta_obj)
             or_conditions = [
                 (f, QueryOperator.ILIKE, pattern)
                 for f in search_fields
@@ -1008,6 +1012,7 @@ class QueryService:
             return []
 
         builder = QueryBuilder(self.ds, meta_obj)
+        self._apply_tenant_filter(builder, meta_obj)
 
         self._apply_path_name_filters(builder, segments)
 
@@ -1021,6 +1026,7 @@ class QueryService:
                     parent_ids = [r.get("id") for r in results if r.get("id") is not None]
                     if parent_ids:
                         child_builder = QueryBuilder(self.ds, child_obj)
+                        self._apply_tenant_filter(child_builder, child_obj)
                         parent_field = self._get_parent_field(child_obj, target_object_id)
                         if parent_field:
                             child_builder.where_in(parent_field, parent_ids)
@@ -1044,6 +1050,7 @@ class QueryService:
             return []
 
         builder = QueryBuilder(self.ds, meta_obj)
+        self._apply_tenant_filter(builder, meta_obj)
         builder.where_ilike(field, "{0}%".format(prefix))
         builder.select(field)
         builder.limit(limit)
@@ -1556,6 +1563,24 @@ class QueryService:
     def _build_exists_subquery(self, meta_obj, association, filter_values):
         return build_exists_subquery(meta_obj, association, filter_values)
 
+
+    def _apply_tenant_filter(self, builder: QueryBuilder, meta_obj: MetaObject) -> None:
+        """[租户模型 P2] 查询链路统一租户过滤。
+
+        QueryService 直接使用 QueryBuilder 拼 SQL，不经过 action 拦截器，
+        因此必须显式追加 ``tenant_id`` 条件，否则 /api/v1/query/* 可跨租户读取。
+        平台表 / 无 tenant_id 列的旧库 / 关闭 enforce 时保持原行为。
+        """
+        from meta.core.tenant_context import current_tenant_id, is_enforce_enabled
+        from meta.core.tenant_sql_guard import has_tenant_column
+        from meta.core.tenancy import is_tenant_scoped
+
+        table = getattr(meta_obj, 'table_name', None)
+        if not table or not is_tenant_scoped(table) or not is_enforce_enabled():
+            return
+        if not has_tenant_column(self.ds, table):
+            return
+        builder.where_raw('tenant_id = ?', [current_tenant_id()])
 
     def _apply_data_permission(
         self,
@@ -2235,6 +2260,9 @@ class QueryService:
             )
 
         builder = QueryBuilder(self.ds, meta_obj)
+
+        # [租户模型 P2] 聚合同样不得跨租户统计
+        self._apply_tenant_filter(builder, meta_obj)
 
         for f in request.filters:
             self._apply_filter(builder, f)

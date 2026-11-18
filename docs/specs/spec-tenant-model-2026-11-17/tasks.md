@@ -289,6 +289,63 @@
 
 ---
 
+## T6 表分类复核（2026-11-18，依据 `spec-table-classification-review.md`）
+
+- [x] **T6.1 全局标准字典改判 PLATFORM**
+  - `meta/core/tenancy.py`：`regions`、`incoterms` 从 `TENANT_SCOPED_TABLES` 移入 `PLATFORM_TABLES`（附注释「全局标准字典」）。
+  - 复核结论：`currencies`（启停/精度可租户维护）、`tax_*`（按法人/税辖区）、`uoms*`（无全局种子）、`control_parameter_defs`（规则中心可编辑）等保留 TENANT_SCOPED；全局种子的租户供给缺口列入后续，不改分类。
+  - **实施记录（2026-11-18）**：`PLATFORM_TABLES` 增加 `incoterms` / `regions`，`TENANT_SCOPED_TABLES` 删除同名项；分类测试新增 `test_global_dictionaries_are_platform`。
+- [x] **T6.2 快照重生成**
+  - `python meta/tools/sync_schema.py --generate`；期望仅 `regions` / `incoterms` 的 DDL 去掉 `tenant_id`，出现其他差异即停止汇报。
+  - `v286` 不改；已迁移库残留列保留（无害），新库不再生成。
+  - **实施记录（2026-11-18）**：`python -m meta.tools.sync_schema --generate` 完成；`git diff --stat` 仅 `generated_schema.sql`（+2/-6）：两表 DDL 去掉 `tenant_id`、去掉 `idx_regions_tenant` / `idx_incoterms_tenant` 两个索引，无其他表差异。`--check --against snapshot` 输出 `表缺失 0 / 列缺失 0 / 类型不符 0 / CHECK 0 / 合计 0 / OK`。
+- [x] **T6.3 测试与验证**
+  - `test_tenant_classification.py` 增加「全局字典属 PLATFORM」断言。
+  - `python d:\filework\test.py --file meta/tests/test_tenant_classification.py meta/tests/test_tenant_migration.py meta/tests/test_f4_region_dictionary.py meta/tests/test_tenant_sql_rewriter.py` 全绿。
+  - `python meta/tools/sync_schema.py --check --against snapshot` 与 `--check` 均为 0 漂移。
+  - 上线前运维只读核查两表是否存在 `tenant_id <> 1` 的私有行；有则先人工确认。
+  - **实施记录（2026-11-18）**：四个文件分别跑（`--file` 仅接受单路径）：分类 **8 passed**、迁移 **11 passed**、区划 **31 passed**、改写器 **22 passed**（含新增 `test_global_dictionaries_not_filtered`：enforce 下 `regions`/`incoterms` 不追加谓词，`addresses JOIN regions` 只过滤 `addresses`），合计 **72 passed**。快照比对 0 漂移；`--check`（对 `meta/architecture.db`）仍有 **200 处漂移**，与本次改动无关：178 处为 v286 未迁移导致的 `tenant_id` 列缺失（T5.5 待办），22 处为 vendor_invoice 类型与 CHECK 的既有漂移。`regions` / `incoterms` 已不在缺失清单中。
+  - **偏差说明**：`--check` 0 漂移需先完成 T5.5（迁移开发库 v286）+ 处理既有 vendor_invoice/CHECK 漂移，本批不越界修改。
+
+---
+
+## T7 全量租户遗漏审计（2026-11-18，只读检查结论）
+
+> 范围：写路径、异步边界、缓存、非 BO 读接口、schema 生成器。按「当前代码可达的风险」排序。
+
+- [x] **T7.1 批量写路径租户归属（P0）**
+  - `meta/core/action_executor.py::_do_batch_insert`（L2992-3046）→ `meta/core/sql_adapters.py::batch_insert`（L560-580，`cursor.executemany` 直连）：不走 `insert()` 收口、不走 `execute()` 改写；`_prepare_data` 不含 `tenant_id`（非 MetaField），拦截器只认 `crud_create` → 租户 2 的导入数据全部落 `tenant_id=1`。
+  - 修法：`batch_insert` 按列探针统一补 `current_tenant_id()`，或 `_do_batch_insert` 逐行补 `tenant_id`。
+  - **实施记录（2026-11-18）**：改在 `batch_insert` 收口（与 `insert` 同口径）：`has_tenant_column` 为真时逐行补 `tenant_id=current_tenant_id()`；显式 `tenant_id=None` 仍剔除并交列默认值。平台表/旧库无列时行为不变。
+- [x] **T7.2 批量导出跨租户（P0）**
+  - `action_executor::_do_export`（L3048-3063）直接 `self.ds.find(table, filters)`，绕过拦截器与 guard → 导出全部租户行。
+  - 修法：改走带租户谓词的查询（`apply_tenant_scope` 或复用查询拦截器链路）。
+  - **实施记录（2026-11-18）**：`filters` 改为副本；`is_enforce_enabled() && is_tenant_scoped(table) && has_tenant_column(ds, table)` 时强制 `filters['tenant_id'] = current_tenant_id()`（覆盖调用方传入值）。
+- [x] **T7.3 `/api/v1/query/*` 无租户过滤（P0，前端未用但路由已注册）**
+  - `query_api.py`（`app_builder.py:483`、`server.py:111`）；`QueryService.search`（L253 起）只调 `_apply_data_permission`，`QueryBuilder` 无租户条件；full-text / suggest / hierarchy / m8 aggregate 同链路。
+  - 修法：`QueryService` 入口按 `meta_obj.table_name ∈ TENANT_SCOPED` 统一 `builder.where_raw('tenant_id = ?', [tid])`，或下线该路由。
+  - **实施记录（2026-11-18）**：新增 `QueryService._apply_tenant_filter`（enforce + 租户域 + 列探针三条件），接入 `search` / `full_text_search` / `query_by_hierarchy_path`（父 + 子 builder）/ `suggest` / `aggregate`（审计范围外但同链路，一并收口）。
+- [ ] **T7.4 服务层租户缺口（P0/P1，对应未完成 T3.x）**
+  - `control_parameter_service.py` 全文无 `tenant` → 租户 2 命中租户 1 参数值（T3.2）。
+  - `print_template_service.py` 全文无 `tenant` → 模板 scope 未按租户（T3.1）。
+  - `attachment_service.py` 全文无 `tenant` → 存储路径未按租户、下载未校验归属（T3.4）。
+  - 直连 `ds.find/find_by_id` 需逐点复核：`manage_api`（L916/1009/1259/1351/1490 动态表名）、`notification_api`（L133/329 change_subscriptions）、`integration_module_api`（L471/506）、`bo_api`（L1063）。
+- [ ] **T7.5 改写钩子覆盖不全（P1）**
+  - `TENANT_SQL_REWRITE` 全库仅 `SQLiteAdapter.execute`（`sql_adapters.py:801`）一处；MySQL/PostgreSQL 适配器未挂；`batch_insert` 不经 `execute`。
+  - `current_tenant_id()` 无上下文时 fail-open 到 1（`tenant_context.py:85-87`）；`insert()` 对显式 `tenant_id=None` 走「剔除→DEFAULT 1」（`sql_adapters.py:202-214`）。两项应按 T5.5 fail-closed + `system_scope` 白名单处理。
+- [ ] **T7.6 新表唯一约束未租户化（P1）**
+  - `schema_generator.py:547-548` 对 `field.unique` 直接输出内联 `UNIQUE`；顶层 unique 索引同样不含 `tenant_id`。v286 只修迁移时已存在的表，之后新增租户表会得到全局唯一键（跨租户同 code 冲突）。
+  - 修法：生成器对 `tenancy=tenant` 输出 `UNIQUE(tenant_id, col)`，或 YAML 校验禁止租户表内联 unique。
+- [ ] **T7.7 缓存与平台语义（P1/P2）**
+  - `permission_cache.py` L1/L2/L3 key 不含 `tenant_id`：平台运维切换租户后同一 user 可能复用旧权限决策，需按调用方 key 复核。
+  - `tenant_sql_guard._COLUMN_CACHE` 用 `id(data_source)` 作 key：存在 id 复用与「迁移后不失效」问题，建议改为库路径 + 提供 reset。
+  - 平台租户 0：`current_tenant_id()=0` 时拦截器仍会加 `tenant_id = 0`（平台应为「不过滤」）；当前平台登录被拒，T4.1 落地时需一并处理。
+  - **实施记录（2026-11-18，部分完成）**：`_COLUMN_CACHE` 缓存键改为「库路径（normcase+abspath）+ 表名」，无路径时退化实例 id；新增 `reset_tenant_column_cache(table=None)`，并在迁移成功/回滚、`create_table`、`add_column` 后调用。新增用例覆盖「同路径跨实例共享 + 加列后需 reset 才生效」（`test_tenant_query_paths.py`）。剩余：permission_cache key、平台租户 0 语义。
+
+**T7.1-T7.3 验证（2026-11-18）**：新增 `meta/tests/test_tenant_query_paths.py`（7 用例：batch_insert 落租户 / export 过滤 / search / full_text_search / suggest / aggregate / 列探针缓存与 reset）→ **7 passed**；回归 `test_tenant_classification` 8、`test_tenant_sql_rewriter` 22、`test_tenant_isolation` 24、`test_tenant_raw_sql_guard` 1、`test_migration_runner` 9 → 全绿，合计 **71 passed**。注：查询侧过滤依赖「表在 `TENANT_SCOPED_TABLES` + 实际存在 `tenant_id` 列 + enforce 开」，开发库未迁移 v286 前仍走列探针 fail-open（与 T5.5 一致）。
+
+---
+
 ## 验证与上线检查表
 
 - [ ] `python scripts/service_manager.py doctor`（端口/服务/DB 锁）

@@ -3048,8 +3048,22 @@ class ActionExecutor:
     def _do_export(self, meta_object: MetaObject, 
                    params: Dict[str, Any]) -> ActionResult:
         """导出数据"""
-        filters = params.get("filters", {})
-        
+        filters = dict(params.get("filters") or {})
+
+        # [租户模型 P2] 导出与列表同口径：租户域表强制按当前租户过滤，
+        # 避免通过 action 导出跨租户数据（覆盖调用方传入的 tenant_id）。
+        try:
+            from meta.core.tenant_context import current_tenant_id, is_enforce_enabled
+            from meta.core.tenant_sql_guard import has_tenant_column
+            from meta.core.tenancy import is_tenant_scoped
+
+            table = meta_object.table_name
+            if is_enforce_enabled() and is_tenant_scoped(table) and has_tenant_column(self.ds, table):
+                filters['tenant_id'] = current_tenant_id()
+        except Exception:  # noqa: BLE001 - 探针失败不阻断导出
+            logger.debug('[ActionExecutor._do_export] tenant 过滤跳过 table=%s',
+                         getattr(meta_object, 'table_name', None))
+
         try:
             records = self.ds.find(meta_object.table_name, filters=filters)
             return ActionResult.ok(

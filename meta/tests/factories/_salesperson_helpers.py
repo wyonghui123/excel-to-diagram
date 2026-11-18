@@ -38,6 +38,7 @@ CREATE TABLE customer_salesperson_assignments (
 );
 CREATE TABLE sales_orders (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
     customer_account_id INTEGER,
     sales_org_id INTEGER,
     price_date TEXT,

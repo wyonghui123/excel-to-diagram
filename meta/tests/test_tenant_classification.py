@@ -60,6 +60,13 @@ def test_core_business_tables_are_tenant_scoped():
         assert not tenancy.is_tenant_scoped(table), f"{table} 属属性域例外表"
 
 
+def test_global_dictionaries_are_platform():
+    """全局标准字典：所有租户共享同一份，不参与行级租户过滤（2026-11-18 复核）。"""
+    for table in ("regions", "incoterms"):
+        assert not tenancy.is_tenant_scoped(table), f"{table} 属全局标准字典"
+        assert table in tenancy.PLATFORM_TABLES
+
+
 def test_tenant_id_conventions():
     assert tenancy.PLATFORM_TENANT_ID == 0
     assert tenancy.DEFAULT_TENANT_ID == 1

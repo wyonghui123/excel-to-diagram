@@ -43,6 +43,7 @@ CREATE TABLE party_addresses (
 );
 CREATE TABLE sales_orders (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
     customer_account_id INTEGER,
     ship_to_party_id INTEGER,
     bill_to_account_id INTEGER,

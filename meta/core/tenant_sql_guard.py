@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import re
 from typing import Any, Optional, Sequence, Tuple
 
@@ -37,11 +38,42 @@ def _resolve_tenant_id(tenant_id: Optional[int]) -> int:
     return current_tenant_id()
 
 
+def _cache_key(data_source: Any, table: str) -> Tuple[Any, ...]:
+    """缓存键优先使用库路径，使迁移后 ``reset_tenant_column_cache()`` 跨实例生效；
+    无路径信息（桩数据源 / 非文件库）时退化为实例 id。"""
+    path = getattr(data_source, '_db_path', None) or getattr(data_source, 'db_path', None)
+    if not path:
+        for attr in ('database', 'database_name', 'dsn', 'url'):
+            candidate = getattr(data_source, attr, None)
+            if isinstance(candidate, str) and candidate:
+                path = candidate
+                break
+    if not path:
+        return ('instance', id(data_source), table)
+    return ('path', os.path.normcase(os.path.abspath(str(path))), table)
+
+
+def reset_tenant_column_cache(table: Optional[str] = None) -> int:
+    """清空 ``tenant_id`` 列探针缓存，返回清除条数。
+
+    迁移完成 / 回滚 / 运行期建表加列后必须调用：否则迁移前缓存下的 ``False``
+    会让本进程后续查询静默跳过租户过滤（fail-open）。
+    """
+    if table is None:
+        count = len(_COLUMN_CACHE)
+        _COLUMN_CACHE.clear()
+        return count
+    keys = [key for key in _COLUMN_CACHE if key[-1] == table]
+    for key in keys:
+        _COLUMN_CACHE.pop(key, None)
+    return len(keys)
+
+
 def has_tenant_column(data_source: Any, table: str) -> bool:
-    """探测表是否有 tenant_id 列（按数据源实例 + 表名缓存）。"""
+    """探测表是否有 tenant_id 列（按库路径 + 表名缓存）。"""
     if data_source is None:
         return False
-    key = (id(data_source), table)
+    key = _cache_key(data_source, table)
     cached = _COLUMN_CACHE.get(key)
     if cached is not None:
         return cached

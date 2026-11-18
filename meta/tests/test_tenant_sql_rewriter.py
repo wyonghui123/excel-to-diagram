@@ -33,6 +33,19 @@ def test_fast_path_platform_table_unchanged():
     assert _rewrite(sql, [1]) == (sql, [1])
 
 
+def test_global_dictionaries_not_filtered():
+    """regions / incoterms 属全局标准字典，enforce 下不追加租户谓词。"""
+    for sql in ('SELECT * FROM regions WHERE level = ?', 'SELECT * FROM incoterms'):
+        assert _rewrite(sql, [1] if '?' in sql else None)[0] == sql
+
+    sql, params = _rewrite(
+        'SELECT a.id FROM addresses a JOIN regions r ON r.id = a.country_id', None
+    )
+    assert 'a.tenant_id' in sql
+    assert 'r.tenant_id' not in sql
+    assert params == [7]
+
+
 def test_ddl_is_bypassed():
     sql = 'CREATE TABLE users (id INTEGER, tenant_id INTEGER)'
     assert _rewrite(sql) == (sql, [])
