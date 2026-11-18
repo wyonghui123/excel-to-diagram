@@ -1123,8 +1123,8 @@ seeds:
 | 阶段 | 产出 | 验收 |
 |---|---|---|
 | P0 只读清点 | 19 对象分层现状（有声明 / 有种子 / 有菜单 / 有运行时引用）+ 依赖缺失报告 | 空库/全量库各跑一次，输出可复现 |
-| P1 声明化 | `meta/seeds/pricing.yaml` 覆盖 13 个配置对象 | 8 个有基线对象与 v123 逐项一致；5 个无基线对象报「声明为空」而非「缺失」 |
-| P2 生成 + 等价 | `--emit-migration --domain pricing` | 空库生成后 `--check` 0 ERROR；再跑 v123 全 `[SKIP]`；生成物中无 `rate_records` 与任何结果表；`rate_tables.status='approved'` |
+| P1 声明化 | `meta/seeds/pricing.yaml` 覆盖 13 个配置对象，按 seed_class A/B 分节（见 §17.7） | 8 个有基线对象与 v123 逐项一致；5 个无基线对象报「声明为空」而非「缺失」；C/D 类对象不出现在声明中 |
+| P2 生成 + 等价 | `--emit-migration --domain pricing` | 空库生成后 `--check` 0 ERROR；再跑 v123 全 `[SKIP]`；生成物中无 `rate_records` 与任何结果表；`rate_tables.status='approved'`；dev / test / prod 生成物 hash 一致 |
 
 风险与对策：
 
@@ -1195,6 +1195,90 @@ seeds:
 - §12.3 的「structure 8」解释为 **v123 播种链中的配置对象**，不是配置面全集；
 - §16 的 P0/P1/P2 阶段划分不变，范围按 §17.4 执行；
 - `rate_records` 永久 check-only 的结论不变。
+
+### 17.6 对标：Oracle Fusion Pricing 与 SAP 条件技术
+
+| 维度 | SAP（条件技术） | Oracle Fusion Pricing | 本平台 | 结论 |
+|---|---|---|---|---|
+| 取价键 | condition table + access sequence，最具体优先、首个命中 | 段 / 矩阵特征 + 规则顺序 | `key_schema` + `lookup_sequence` | 对等，保留 |
+| 条件类型 | PR00 基价 / K007 客户特价 / RA01 折扣 / MWST 税 / VPRS 成本（统计） | 价目表 / 折扣表 / 成本表 / 运费表 + 定价规则 | `rate_type`（`rate_class` / `calc_type` / `sign` / `statistical` / `mandatory` / `manual_allowed`） | 对等 |
+| 价目容器 | 条件记录含有效期与阶梯 | 价目表 in progress → approved；按币种/客户复制 | `rate_table`（type / currency / owner_org / status）+ `rate_record`（有效期 / 阶梯 / hit_policy） | 对等；发布态语义一致 |
+| 定价过程 | 过程步骤（from/to、requirement、formula、subtotal、statistical） | 定价策略 = 有序规则 | `calc_procedure` + `calc_procedure_step` | 对等 |
+| 过程确定 | 5 键：销售组织 / 分销渠道 / 产品组 / 单据定价过程 / 客户定价过程 | 业务单元 + 段 + 策略分配 | `pricing_determination`（sales_org / order_type / currency / seq / 有效期） | **较粗**：缺渠道 / 产品组 / 客户定价过程；本期不加，见 17.7 未采纳项 |
+| 排斥取优 | exclusion group（best price / first） | 规则优先级 | `exclusion_group`（members / resolution） | 对等 |
+| 成本价 | VPRS（统计性条件类型） | cost list | `rate_type.rate_class` **无 `cost`**，仅能落 `statistical` | **缺口 F6**：`WRITEBACK_MAP` 已支持 cost，语义在配置层丢失 |
+| 配置搬运 | customizing 走传输；条件记录是主数据、**不进传输** | Functional Setup Manager 配置包导出/导入；价目表数据另走数据迁移 | `--emit-migration` | 对等；由此界定 `seed_class` 边界 |
+| 发布/审批 | 条件记录靠有效期，无审批 | 价目表「填充完成 + 审批」后才可用 | `rate_table` draft → approved → inactive | 对等；基线生成必须 approved |
+
+**F6（新增缺口）**：`rate_class` 枚举为 `price / discount_surcharge / tax / freight / statistical`，缺 `cost`。
+采购价、内部结算价、转移定价目前只能伪装成 `statistical`，而 `pricing_service.WRITEBACK_MAP` 已支持
+`cost` 回写。本期决策：**不改枚举**（避免动既有种子与 UI），在 `pricing.yaml` 中禁止用 `statistical`
+承载成本价，成本价走 `rate_source=external_quote` + 单据侧成本字段；`cost` 枚举作为 P2 扩展点登记。
+
+### 17.7 细化后的生成器契约
+
+**① seed_class 四类**（生成器唯一分类轴）：
+
+| class | 对象 | 日期 / 状态 | 生成策略 |
+|---|---|---|---|
+| A 结构 | factor_catalog、key_schema、lookup_sequence、rate_type、exclusion_group、calc_procedure、calc_procedure_step | 无有效期 | 可生成，create-only |
+| B 有效期设置 | rate_table、pricing_determination | `valid_from` **必填且 pin 固定日期**；`rate_table.status=approved`、`pricing_determination.status=active` | 可生成，create-only |
+| C 业务数据 | rate_record | 有效期必填；`status=active` | **永不生成价格**，仅 `reference` 且物料存在时插入 |
+| D 运行时 | calc_result、calc_detail、adjustment、allocation_result、cumulative_usage | — | 永不声明、永不生成 |
+
+**② 声明形状**（`meta/seeds/pricing.yaml` 示意，字段以各 schema 为准）：
+
+```yaml
+domain: pricing
+declared_at: 2026-11-18        # 生成物日期唯一来源；禁 date.today()
+
+records:
+  factor_catalog:
+    - object_type: sales_order
+      field_id: customer_account_id
+  key_schema:
+    - code: KS_CUST_ITEM       # 键值用语义因子，生成时解析为 factor id
+  rate_type:
+    - code: PRICE_BASE
+      rate_class: price
+      calc_type: fixed
+      lookup_sequence: {bo: lookup_sequence, code: LS_STD}   # 引用一律用自然键
+  rate_table:
+    - code: RT_STD_CNY
+      type: standard
+      currency: CNY
+      status: approved         # 基线强制 approved
+      valid_from: 2026-01-01   # 必填，禁 today
+  calc_procedure:
+    - code: CP_STD
+      steps:
+        - seq: 10
+          rate_type: {bo: rate_type, code: PRICE_BASE}
+  pricing_determination:
+    - code: PD_STD
+      rate_table: {bo: rate_table, code: RT_STD_CNY}
+      calc_procedure: {bo: calc_procedure, code: CP_STD}
+      lookup_sequence: {bo: lookup_sequence, code: LS_STD}
+      seq: 100
+      status: active
+```
+
+**③ 禁则**：禁数字主键；禁 `today` / 相对日期；禁 `rate_record` 价格字段进入生成；禁任何 D 类对象；
+禁 `UPDATE`（`--update` 仅限 §13.3 白名单，且 pricing 域不使用）。
+
+**④ 验收矩阵**：空库生成 → `--check` 0 ERROR；再跑 v123 全 `[SKIP]`；dev / test / prod 三库生成物
+hash 一致（日期已 pin）；生成物无 `UPDATE` / `DELETE` / `rate_records` / 结果表；
+生成的 `rate_table.status='approved'`、`pricing_determination.status='active'`。
+
+**⑤ 未采纳项（记录原因）**：
+- SAP 五键确定的渠道 / 产品组 / 客户定价过程 —— 当前订单无渠道/事业部字段，加了是空字段，等业务引入再加；
+- SAP requirement routines / alternative calculation / condition supplements —— `calc_type=formula` + `element_type` 已可表达，暂不脚本化；
+- Fusion guidelines（price/net/margin 容忍度）—— 属订单执行控制，不是取价配置；
+- Fusion price book（捆绑）—— 由 `calc_procedure` 多步骤表达，不引入新对象。
+
+> 参考：Oracle Fusion Cloud SCM *Administering Pricing*（价目表 / 折扣表 / 定价策略）、
+> Oracle *Using Functional Setup Manager*（配置包迁移）；SAP SD 条件技术
+> （condition table / access sequence / condition type / pricing procedure / procedure determination / exclusion group）。
 
 ---
 
