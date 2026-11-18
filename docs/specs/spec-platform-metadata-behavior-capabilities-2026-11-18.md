@@ -866,8 +866,77 @@ def rollback(ds):
 | 编号 | 问题 | 影响 |
 |---|---|---|
 | TBD-13 | 未登记 BO 的清点结果如何处置（补登记/豁免/清种子） | 决定 FR-002 能否直接切 ERROR |
-| TBD-14 | `pricing` 的自然键与 `seed_class` 归属 | 决定生成器是否覆盖定价种子 |
+| TBD-14 | `pricing` 的自然键与 `seed_class` 归属 | **已定，见 §12**：structure 8 表纳入检查，`rate_records` 不生成 |
 | TBD-15 | `--update` 是否允许用于菜单/权限（租户可能改过） | 决定覆盖语义边界 |
+
+---
+
+## 12. TBD-14 结论：pricing 是否进本期生成器（2026-11-18）
+
+> 依据：`meta/migrations/v123__pricing_chain_seed.py` 逐表审计（幂等守卫与插入语句）。
+> 结论：**分层纳入，不整体纳入**——structure 8 表进 `--check`，`rate_records` 排除在生成之外。
+
+### 12.1 自然键审计结果
+
+| # | 表 | 自然键 | 键类型 | 证据 |
+|---|---|---|---|---|
+| 1 | `factor_catalogs` | `(object_type, field_id)` | 复合 | `_factor_exists(conn, object_type, field_id)` |
+| 2 | `key_schemas` | `code` | 单列 | `_by_code(...)` |
+| 3 | `lookup_sequences` | `code` | 单列 | `_by_code(...)` |
+| 4 | `rate_types` | `code` | 单列 | `_by_code(...)` |
+| 5 | `calc_procedures` | `code` | 单列 | `_by_code(...)` |
+| 6 | `calc_procedure_steps` | `(calc_procedure_id, seq)` | 父键 | `_step_exists(conn, procedure_id, seq)` |
+| 7 | `rate_tables` | `code` | 单列 | `_by_code(...)` |
+| 8 | `rate_records` | `code`（派生 `PT_ITEM_<item_id>`）；语义键 `(rate_table_id, key_schema_id, keys, rate_type_id, valid_from)` | 派生 + 语义 | 生成 code 后 `_by_code` 守卫 |
+| 9 | `pricing_determinations` | `code` | 单列 | `_by_code(...)` |
+
+审计结论：**键本身不是障碍**（7 张单列 code，2 张父键/复合键，v123 已验证幂等写法）。
+
+### 12.2 依赖拓扑（生成器必须按序解析 FK）
+
+```text
+factor_catalogs
+key_schemas → lookup_sequences → rate_types → calc_procedures → calc_procedure_steps
+                                                              ↘ rate_tables
+rate_tables ─┬─ rate_records（还依赖 items 主数据）
+             └─ pricing_determinations（还需 calc_procedures / lookup_sequences）
+```
+
+- 所有外键必须**按 code 反查 id**，禁止写死数字 id。
+- 任一 code 解析失败 → 该条 drift 记 error，不猜测、不跳过。
+- 拓扑排序失败（循环）→ 生成器 fail-fast。
+
+### 12.3 分层结论
+
+| 层 | 表 | 本期处理 | 理由 |
+|---|---|---|---|
+| structure | factor_catalogs / key_schemas / lookup_sequences / rate_types / calc_procedures / calc_procedure_steps / rate_tables / pricing_determinations | `--check` + `--emit-migration` | 纯平台结构，可按 code 幂等重建 |
+| business_data | `rate_records` | **只读检查，不生成、不更新** | 价格是业务数据；依赖物料主数据；租户会改价 |
+| 依赖数据 | `items` | 不纳入（主数据模块负责） | 价目行存在性以 item 存在为前提 |
+
+### 12.4 若后续纳入 `rate_records` 的最小契约
+
+1. 只允许 `seed_class: reference` 且物料存在的行生成 `INSERT`（与 v123 行为一致）。
+2. 已存在的 code 一律跳过，**永不 `UPDATE` 价格**。
+3. `valid_from` 必须显式声明，不允许「今天」隐式默认（否则每天生成不同迁移）。
+4. 生成前对 `items` 做存在性预检，缺物料 → error 而非 skip（v123 现在是 print + skip）。
+
+### 12.5 风险与工作量对比
+
+| 维度 | 报价单种子 | pricing 种子 |
+|---|---|---|
+| 表数量 | 3（类型/编号/权限等 6 类断言） | 9 |
+| 跨表 FK | 无 | 5 条链（含 2 条间接） |
+| 复合键 | 无 | 2（factors、steps） |
+| 主数据依赖 | 无 | items |
+| 数据性质 | 结构为主 | 结构 + 业务价格 |
+| 相对工作量 | 1x | **≥3x** |
+
+### 12.6 建议
+
+1. **FR-003 阶段 B 只做报价单**，把「解析 FK + 拓扑排序 + 等价性验证」在最小对象上跑通。
+2. pricing 的 8 张 structure 表在阶段 B 之后单独立项；`rate_records` 永久保持 check-only，除非有明确的价目表发布流程（与 FR-P08 元数据包同期设计）。
+3. 若时间紧，pricing 本期只落 `--check`（存在性 + code 引用完整性），不产出迁移草稿——这已能消除「价目链悄悄断裂」的主要风险。
 
 ---
 
