@@ -35,6 +35,10 @@ sources:
     label: 校验与默认值
   - id: sourcing
     label: 供应来源
+  - id: notification
+    label: 通知路由
+  - id: integration
+    label: 集成路由
 
 # 列/筛选的展示文案（前端壳只读这里的映射，不得在组件内写死中文）
 column_labels:
@@ -58,6 +62,11 @@ column_labels:
   target_bo: 目标单据
   pool: 归属池
   condition_summary: 条件摘要
+  # [规则中心 UI 下沉 2026-11-17] 通知规则路由字段
+  event_name: 触发事件
+  channels: 渠道
+  recipient_kinds: 收件人类型
+  dedupe: 去重模式
   step_count: 审批层级
   severity: 严重度
   enabled: 启用
@@ -166,6 +175,15 @@ tabs:
     filters: [scope_bo, rule_type, severity, enabled, keyword]
     actions: [detail, view_source, copy_key]
 
+  # [notification M8-4 2026-11-17] 通知规则页签：来源仍为 bo_yaml（trigger），
+  #   通过 source_tags=[notification] 归集，不新增载体（spec §13.3）。
+  - id: notification
+    label: 通知
+    sources: [notification]
+    columns: [rule_key, name, rule_type, scope_bo, event_name, channels, dedupe, status]
+    filters: [scope_bo, status, keyword]
+    actions: [detail, view_source, simulate, copy_key]
+
   - id: simulate
     label: 规则试算
     kind: simulate
@@ -225,7 +243,7 @@ detail:
         rule_key: "{rule_key}"
 
 trace:
-  scenarios: [default, control_parameter, line_type, approval, state_transition, doc_flow, sourcing]
+  scenarios: [default, control_parameter, line_type, approval, state_transition, doc_flow, sourcing, notification]
   # 场景展示文案（前端不得写死中文；未知值回落原文）
   scenario_labels:
     default: 属性确定
@@ -235,6 +253,7 @@ trace:
     state_transition: 状态流转
     doc_flow: 单据流
     sourcing: 供应来源
+    notification: 通知路由
   # 节点执行阶段（后端 STAGE_MAP / TRACE_STAGES 同源；只用于展示分组）
   stages:
     before_save: 保存前
@@ -245,6 +264,7 @@ trace:
     scope: 作用域匹配
     filter: 资格过滤
     select: 取源排序
+    notify: 通知路由
   # 规则全集归属（spec §11.4；判定在后端 scope_of，前端只渲染）
   scopes:
     evaluated: { label: 已评估, type: success }
@@ -284,6 +304,13 @@ trace:
         target_bo: { label: 目标单据, min_width: 140 }
         pool: { label: 归属池, min_width: 100 }
         status: { label: 结论, min_width: 90 }
+    notification:
+      columns:
+        rule_id: { label: 规则, min_width: 180 }
+        channels: { label: 渠道, min_width: 140 }
+        recipients: { label: 收件人, min_width: 180 }
+        status: { label: 结论, min_width: 110 }
+        skip_reason: { label: 未发送原因, min_width: 150 }
   # 规则全集表列文案
   rules_columns:
     scenario: 场景

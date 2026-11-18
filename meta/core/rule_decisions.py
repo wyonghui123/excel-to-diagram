@@ -7,6 +7,7 @@
   · `AssignmentDecision`   指派结论
   · `DefaultDecision`      默认值结论
   · `StateGuardDecision`   状态守卫结论
+  · `IntegrationRouteDecision` 事件出站路由结论（集成平台）
 
 约束：
   · 不同类型不得互相塞入：`ValidationDecision.findings` 只接受
@@ -22,6 +23,19 @@ VALID_SEVERITIES = frozenset({'error', 'warning', 'info', 'tech_debt'})
 ACTION_WORDS = frozenset({
     'block', 'warn_ack', 'hold', 'route', 'notify', 'default', 'lock',
 })
+
+#: severity → (message_type, disposition)；tech_debt 不阻断，按 I/info 处理
+SEVERITY_TO_MESSAGE = {
+    'error': ('E', 'block'),
+    'warning': ('W', 'warn_ack'),
+    'info': ('I', 'info'),
+    'tech_debt': ('I', 'info'),
+}
+
+
+def severity_to_message(severity: str) -> Tuple[str, str]:
+    """把校验发现 severity 映射为统一消息类型（FR-14）。"""
+    return SEVERITY_TO_MESSAGE.get(str(severity or '').lower(), ('I', 'info'))
 
 
 class DecisionError(Exception):
@@ -73,6 +87,21 @@ class ValidationFinding:
         if self.field:
             result['field'] = self.field
         return result
+
+    def to_message(self) -> Dict[str, Any]:
+        """转为统一 Message DTO（FR-14）。"""
+        message_type, disposition = severity_to_message(self.severity)
+        return {
+            'message_code': self.code,
+            'message_type': message_type,
+            'message_kind': 'feedback',
+            'disposition': disposition,
+            'error_code': None,
+            'text': self.message,
+            'params': {},
+            'field_id': self.field,
+            'source': 'rule',
+        }
 
 
 @dataclass(frozen=True)
@@ -198,4 +227,100 @@ class StateGuardDecision:
             'from': self.from_state,
             'to': self.to_state,
             'blocking_rules': list(self.blocking_rules),
+        }
+
+
+#: 终态失败后的业务处置（动作矩阵 trigger 族子集，spec 2026-11-18 §6.3）
+FAILURE_ACTIONS = frozenset({'route', 'notify', 'hold'})
+
+#: 幂等键 TTL 上限（小时）：机制侧不得突破，规则只能声明更短的复用窗口
+IDEMPOTENCY_TTL_MAX_HOURS = 168
+
+
+@dataclass(frozen=True)
+class RouteTarget:
+    """集成路由目标端点。连接/凭证由平台连接配置承载，规则只引用 connection。"""
+
+    connection: str
+    endpoint: str = ''
+    method: str = 'POST'
+
+    def __post_init__(self) -> None:
+        connection = str(self.connection or '').strip()
+        if not connection:
+            raise DecisionError('RouteTarget.connection 不能为空')
+        object.__setattr__(self, 'connection', connection)
+        object.__setattr__(self, 'endpoint', str(self.endpoint or '').strip())
+        object.__setattr__(self, 'method', str(self.method or 'POST').strip().upper())
+
+    def as_dict(self) -> Dict[str, Any]:
+        return {'connection': self.connection, 'endpoint': self.endpoint,
+                'method': self.method}
+
+
+@dataclass(frozen=True)
+class IntegrationRouteDecision:
+    """事件出站路由结论（spec-rule-model-platform-expansion §6.3）。
+
+    `idempotency.key` 由平台按事件 id 生成，规则只能声明 `ttl_hours`；
+    未命中时 `decision='skip'` 且 `targets` 为空。
+    """
+
+    decision: str
+    rule_key: str = ''
+    targets: Tuple[RouteTarget, ...] = ()
+    payload_keys: Tuple[str, ...] = ()
+    failure_action: str = ''
+    explain: Tuple[Dict[str, Any], ...] = ()
+    idempotency: Optional[Dict[str, Any]] = None
+
+    def __post_init__(self) -> None:
+        decision = str(self.decision or '').strip()
+        if not decision:
+            raise DecisionError('IntegrationRouteDecision.decision 不能为空')
+        targets = _as_tuple(self.targets)
+        for item in targets:
+            if not isinstance(item, RouteTarget):
+                raise DecisionError(
+                    'IntegrationRouteDecision.targets 只接受 RouteTarget，'
+                    '实际 {0}'.format(type(item).__name__))
+        failure_action = str(self.failure_action or '').strip()
+        if failure_action and failure_action not in FAILURE_ACTIONS:
+            raise DecisionError(
+                'failure_action 必须是 {0} 之一或留空，实际 {1}'.format(
+                    '/'.join(sorted(FAILURE_ACTIONS)), failure_action))
+        payload_keys = tuple(
+            str(key).strip() for key in (self.payload_keys or ()))
+        if any(not key for key in payload_keys):
+            raise DecisionError('payload_keys 不能包含空键')
+        idempotency = dict(self.idempotency) if self.idempotency else None
+        if idempotency is not None:
+            ttl = idempotency.get('ttl_hours')
+            try:
+                ttl_hours = int(ttl if ttl is not None else 0)
+            except (TypeError, ValueError):
+                raise DecisionError('idempotency.ttl_hours 必须是整数')
+            if ttl_hours < 0 or ttl_hours > IDEMPOTENCY_TTL_MAX_HOURS:
+                raise DecisionError(
+                    'idempotency.ttl_hours 必须在 0~{0} 之间，实际 {1}'.format(
+                        IDEMPOTENCY_TTL_MAX_HOURS, ttl_hours))
+            idempotency['ttl_hours'] = ttl_hours
+        object.__setattr__(self, 'decision', decision)
+        object.__setattr__(self, 'rule_key', str(self.rule_key or '').strip())
+        object.__setattr__(self, 'targets', targets)
+        object.__setattr__(self, 'payload_keys', payload_keys)
+        object.__setattr__(self, 'failure_action', failure_action)
+        object.__setattr__(self, 'explain',
+                           tuple(dict(item) for item in (self.explain or ())))
+        object.__setattr__(self, 'idempotency', idempotency)
+
+    def as_dict(self) -> Dict[str, Any]:
+        return {
+            'decision': self.decision,
+            'rule_key': self.rule_key,
+            'targets': [target.as_dict() for target in self.targets],
+            'payload_keys': list(self.payload_keys),
+            'failure_action': self.failure_action,
+            'explain': [dict(item) for item in self.explain],
+            'idempotency': dict(self.idempotency) if self.idempotency else None,
         }

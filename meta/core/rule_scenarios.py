@@ -114,17 +114,42 @@ SCENARIOS: Tuple[ScenarioSpec, ...] = (
         },
         handler='sourcing', global_projection=False,
     ),
+    # [notification M8-1 2026-11-16] spec-rule-model §13.3：
+    # 事件消费侧路由规则；规则写在 BO YAML（type=trigger + source_tags）。
+    ScenarioSpec(
+        scenario='notification', source='notification',
+        semantic_class='action', semantic_type='notification',
+        legacy_rule_type='trigger', trace_policy='all',
+        factor_keys=('object_type', 'event_name', 'org_id'),
+        instrumented=True, configurable=False, publishable=False,
+        stage='notify', handler='notification', global_projection=False,
+    ),
+    # [integration_route P1-1 2026-11-18] spec-rule-model-platform-expansion §6.5：
+    # 事件出站路由（订阅 → 目标端点 → 失败处置），与 notification 并列。
+    # 与 sourcing 灰度期同款：先登记载体与因子轴，instrumented=False；
+    # 载体加载（P1-4）与 trace 分支（P1-6）落地后再改 instrumented=True +
+    # stage='route'/handler='integration'，避免未接 trace 的场景被静默按单据流求值。
+    ScenarioSpec(
+        scenario='integration_route', source='integration',
+        semantic_class='decision', semantic_type='routing',
+        legacy_rule_type='trigger', trace_policy='all',
+        factor_keys=('event_name', 'object_type', 'connection_id'),
+        instrumented=False, configurable=False, publishable=False,
+        global_projection=False,
+    ),
 )
 
 # 载体序列化顺序（视图 sources / 筛选项展示用；新增来源追加到末尾）
 SOURCE_ORDER: Tuple[str, ...] = (
     'bo_yaml', 'doc_flow', 'approval', 'control_parameter',
-    'line_type', 'state_machine', 'numbering', 'validation',
+    'line_type', 'state_machine', 'numbering', 'validation', 'notification',
+    'integration',
 )
 
-# 逻辑来源 → 实际载体（validation 由 bo_yaml 规则以 source_tags 承载）
+# 逻辑来源 → 实际载体（validation / notification 由 bo_yaml 规则以 source_tags 承载）
 SOURCE_CARRIERS: Mapping[str, str] = {
     'validation': 'bo_yaml',
+    'notification': 'bo_yaml',
 }
 
 # 全部载体：显式顺序 + 注册表场景引入的新载体
