@@ -185,6 +185,11 @@ indexes:
     name: idx_change_subscriptions_connection_id
     description: 按集成连接索引
 
+  - fields: [user_id, object_type, channel]
+    name: uq_change_subscriptions_user_object_channel
+    unique: true
+    description: 同一用户同一对象类型同一通道唯一（P2-1，防重复投递）
+
 relations:
   - id: user
     name: 用户

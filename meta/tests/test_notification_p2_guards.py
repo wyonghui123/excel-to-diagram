@@ -1,0 +1,162 @@
+# -*- coding: utf-8 -*-
+"""P2 收尾项单测：订阅唯一性 / 对象类型校验 / 事件词表收敛 / 事件索引迁移。
+
+覆盖:
+  - P2-1：同用户 + 对象类型 + 通道唯一（API 查重 + v290 唯一索引 + 去重合并）
+  - P2-2：change_events 组合索引迁移
+  - P2-3：订阅 object_type 必须存在于元数据注册表
+  - P2-4：订阅 event_types 收敛到 canonical，未知词拒收
+
+# ALLOW_RAW_SQL: v290 迁移测试在 tmp_path 建临时 SQLite（不触碰业务库）
+"""
+import json
+import sqlite3
+
+from meta.api import notification_api
+from meta.core.change_event_types import normalize_strict
+from meta.migrations import v290__notification_p2_indexes as v290
+
+
+class _FakeDS:
+    def __init__(self, rows):
+        self.rows = rows
+
+    def find(self, table, filters=None, **kwargs):
+        filters = filters or {}
+        return [
+            row for row in self.rows
+            if all(row.get(key) == value for key, value in filters.items())
+        ]
+
+
+class TestNormalizeStrict:
+    def test_alias_maps_to_canonical(self):
+        assert normalize_strict('create') == 'created'
+        assert normalize_strict('Created') == 'created'
+
+    def test_unknown_returns_none(self):
+        assert normalize_strict('exploded') is None
+        assert normalize_strict('') is None
+
+
+class TestSubscriptionGuards:
+    def test_known_object_type(self):
+        assert notification_api._object_type_error('user') is None
+
+    def test_unknown_object_type(self):
+        error = notification_api._object_type_error('no_such_object_xyz')
+        assert error and 'no_such_object_xyz' in error
+
+    def test_missing_object_type(self):
+        assert notification_api._object_type_error('') == 'object_type is required'
+
+    def test_event_types_default_and_alias(self):
+        normalized, unknown = notification_api._normalize_event_types(None)
+        assert normalized == list(notification_api.DEFAULT_SUBSCRIPTION_EVENT_TYPES)
+        assert unknown == []
+
+        normalized, unknown = notification_api._normalize_event_types(
+            ['create', 'state_changed', 'create'])
+        assert normalized == ['created', 'state_changed']
+        assert unknown == []
+
+    def test_event_types_string_and_unknown(self):
+        normalized, unknown = notification_api._normalize_event_types('created, explode')
+        assert normalized == ['created']
+        assert unknown == ['explode']
+
+    def test_duplicate_detection_matches_string_user_ids(self, monkeypatch):
+        fake = _FakeDS([
+            {'id': 3, 'user_id': '1', 'object_type': 'user', 'channel': 'in_app'},
+            {'id': 4, 'user_id': '2', 'object_type': 'user', 'channel': 'in_app'},
+        ])
+        monkeypatch.setattr(notification_api, 'ds', fake)
+
+        assert notification_api._find_duplicate_subscription(
+            '1', 'user', 'in_app')['id'] == 3
+        assert notification_api._find_duplicate_subscription(
+            '3', 'user', 'in_app') is None
+        assert notification_api._find_duplicate_subscription(
+            '1', 'user', 'in_app', exclude_id=3) is None
+
+
+class TestV290Migration:
+    @staticmethod
+    def _make_db(path):
+        conn = sqlite3.connect(str(path))
+        conn.executescript("""
+            CREATE TABLE change_subscriptions (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER,
+                object_type TEXT,
+                channel TEXT,
+                event_types TEXT,
+                enabled INTEGER DEFAULT 1,
+                action_required INTEGER DEFAULT 0
+            );
+            CREATE TABLE change_events (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                object_type TEXT,
+                status TEXT,
+                created_at TEXT
+            );
+        """)
+        conn.executemany(
+            'INSERT INTO change_subscriptions '
+            '(user_id, object_type, channel, event_types, enabled, action_required) '
+            'VALUES (?, ?, ?, ?, ?, ?)',
+            [
+                (1, 'user', 'in_app', '["created"]', 1, 0),
+                (1, 'user', 'in_app', '["updated"]', 0, 0),
+                (1, 'user', 'in_app', '["created"]', 1, 1),
+                (2, 'user', 'in_app', '["created"]', 1, 0),
+            ])
+        conn.commit()
+        conn.close()
+
+    def test_dedupe_and_indexes(self, tmp_path):
+        db = tmp_path / 'p2.db'
+        self._make_db(db)
+
+        assert v290.migrate(str(db)) is True
+
+        conn = sqlite3.connect(str(db))
+        try:
+            assert conn.execute(
+                'SELECT COUNT(*) FROM change_subscriptions').fetchone()[0] == 2
+            kept = conn.execute(
+                'SELECT id, event_types, enabled, action_required '
+                'FROM change_subscriptions WHERE user_id=1').fetchone()
+            assert kept[0] == 3
+            assert set(json.loads(kept[1])) == {'created', 'updated'}
+            assert kept[2] == 1 and kept[3] == 1
+
+            indexes = {row[0] for row in conn.execute(
+                "SELECT name FROM sqlite_master WHERE type='index'")}
+            assert 'uq_change_subscriptions_user_object_channel' in indexes
+            assert 'idx_change_events_type_created' in indexes
+            assert 'idx_change_events_status_created' in indexes
+
+            try:
+                conn.execute(
+                    'INSERT INTO change_subscriptions '
+                    '(user_id, object_type, channel, event_types) '
+                    "VALUES (1, 'user', 'in_app', '[]')")
+            except sqlite3.IntegrityError:
+                pass
+            else:
+                raise AssertionError('唯一索引未生效')
+        finally:
+            conn.close()
+
+    def test_idempotent_and_verify(self, tmp_path):
+        db = tmp_path / 'p2.db'
+        self._make_db(db)
+        assert v290.migrate(str(db)) is True
+        assert v290.migrate(str(db)) is True
+        assert v290.verify(str(db)) is True
+
+    def test_skip_when_tables_missing(self, tmp_path):
+        db = tmp_path / 'empty.db'
+        sqlite3.connect(str(db)).close()
+        assert v290.migrate(str(db)) is None

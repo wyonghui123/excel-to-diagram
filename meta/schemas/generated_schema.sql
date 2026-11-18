@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-11-18 00:01:45.127295
+-- 生成时间: 2026-11-18 07:54:29.093746
 
 -- 地址: 结构化地址库（支持对象）：国家 / 省 / 市 / 区 / 街道 / 门牌 / 邮编分列 + 格式化全文；只被引用，不承载用途 / 角色
 CREATE TABLE IF NOT EXISTS addresses (
@@ -478,6 +478,7 @@ CREATE TABLE IF NOT EXISTS change_events (
     retry_count INTEGER NOT NULL DEFAULT 0,
     created_at DATETIME NOT NULL DEFAULT 'NOW()',
     delivered_at DATETIME,
+    retention_until DATETIME,
     audit_log_id INTEGER,
     tenant_id INTEGER NOT NULL DEFAULT 1,
     FOREIGN KEY (audit_log_id) REFERENCES audit_logs(id)
@@ -5029,6 +5030,9 @@ CREATE INDEX IF NOT EXISTS idx_change_events_object_id ON change_events(object_i
 CREATE INDEX IF NOT EXISTS idx_change_events_status ON change_events(status)
 CREATE INDEX IF NOT EXISTS idx_change_events_created_at ON change_events(created_at)
 CREATE INDEX IF NOT EXISTS idx_change_events_audit_log ON change_events(audit_log_id)
+CREATE INDEX IF NOT EXISTS idx_change_events_retention_until ON change_events(retention_until)
+CREATE INDEX IF NOT EXISTS idx_change_events_type_created ON change_events(object_type, created_at)
+CREATE INDEX IF NOT EXISTS idx_change_events_status_created ON change_events(status, created_at)
 CREATE INDEX IF NOT EXISTS idx_change_events_tenant ON change_events(tenant_id)
 
 -- Indexes for 变更申请
@@ -5045,6 +5049,7 @@ CREATE INDEX IF NOT EXISTS idx_change_subscriptions_user_id ON change_subscripti
 CREATE INDEX IF NOT EXISTS idx_change_subscriptions_object_type ON change_subscriptions(object_type)
 CREATE INDEX IF NOT EXISTS idx_change_subscriptions_enabled ON change_subscriptions(enabled)
 CREATE INDEX IF NOT EXISTS idx_change_subscriptions_connection_id ON change_subscriptions(connection_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_change_subscriptions_user_object_channel ON change_subscriptions(user_id, object_type, channel)
 CREATE INDEX IF NOT EXISTS idx_change_subscriptions_tenant ON change_subscriptions(tenant_id)
 
 -- Indexes for 配置实例

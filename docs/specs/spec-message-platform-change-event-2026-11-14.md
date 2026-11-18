@@ -1,7 +1,7 @@
 # Spec / RFC：消息平台 — 变更事件 · 订阅派发 · 消息中心
 
-- 版本：**v2.3**（2026-11-17）
-- 状态：P0/P1-a~i 已实现（2026-11-17，含 P1-g）；P2 待排期
+- 版本：**v2.4**（2026-11-18）
+- 状态：P0/P1-a~i 已实现（2026-11-17，含 P1-g）；P2 技术债 P2-1~P2-5 已清理，产品级 P2 待排期
 - 关联：`spec-notification-task-alert.md`、`meta/migrations/add_change_notification_tables.sql`、`meta/migrations/v228__change_events_retention.py`
 - 变更记录：
   - v1.0：变更事件 + 订阅派发 + 飞书打通（P0-a~d）
@@ -9,6 +9,7 @@
   - v2.1：确定「消息中心为主 + task 可执行附件」的载体选型；新增 FR-13 Task 桥接；`notification_inbox` 增加 `task_id`；关闭 P2-6 双轨收件箱
   - v2.2：补 SAP E/W/I、Oracle Fusion Message Dictionary、Salesforce Severity 对标；新增 `message_definitions` / `message_occurrences` 设计；统一 E/W/I/S 与 `message_code`；按「单一事实」修正投递幂等键、事件状态投影、收件箱快照边界
   - v2.3：P1-g 落地——`change_subscriptions.action_required`（v289）+ 收件箱派生任务（幂等/降级）+ SLA 越线/改派/自动完成回流 `change_events(object_type='task')`；详见 §15
+  - v2.4：P2 技术债收口——订阅唯一约束 + 事件组合索引 + 订阅 object_type/词表校验 + `/events` 过滤排序 + `change_events.retention_until` 补进 schema；详见 §2.4
 
 ---
 
@@ -58,16 +59,25 @@
 
 ### 2.3 P2 优化项
 
-| # | 问题 |
-|---|---|
-| P2-1 | `change_subscriptions` 缺 `UNIQUE(user_id, object_type, channel)` |
-| P2-2 | 缺索引 `(object_type, created_at)`、`(status, created_at)`；`/events` 无 event_type/object_id/时间过滤与排序 |
-| P2-3 | 创建订阅不校验 `object_type` 是否存在 |
-| P2-4 | `normalize()` 未知值原样落库；DDL 注释仍是旧词表 |
-| P2-5 | `generated_schema.sql` 的 `change_events` 无 `retention_until`，`publish_event` 恒写该列 → 全新建库插入失败（现网靠 v228 补列） |
-| P2-6 | `task_inbox_api.py` / `task_inbox.py` 是另一套收件箱，未复用，存在双轨（**v2.1 由 FR-13 关闭**：不合并，改为桥接） |
-| P2-7 | i18n 无通知词条；错误提示未统一 |
-| P2-8 | 文档虚标不存在的 `notification_service.py` |
+| # | 问题 | 状态 |
+|---|---|---|
+| P2-1 | `change_subscriptions` 缺 `UNIQUE(user_id, object_type, channel)` | ✅ v2.4：唯一索引 + API 409 + v290 去重合并 |
+| P2-2 | 缺索引 `(object_type, created_at)`、`(status, created_at)`；`/events` 无 event_type/object_id/时间过滤与排序 | ✅ v2.4：组合索引 + `/events` 过滤/排序 |
+| P2-3 | 创建订阅不校验 `object_type` 是否存在 | ✅ v2.4：按元数据注册表校验，未知 400 |
+| P2-4 | `normalize()` 未知值原样落库；DDL 注释仍是旧词表 | ✅ v2.4：订阅词表严格收敛（内部发布保留可扩展） |
+| P2-5 | `generated_schema.sql` 的 `change_events` 无 `retention_until`，`publish_event` 恒写该列 → 全新建库插入失败（现网靠 v228 补列） | ✅ v2.4：schema YAML 补列并重新生成 |
+| P2-6 | `task_inbox_api.py` / `task_inbox.py` 是另一套收件箱，未复用，存在双轨（**v2.1 由 FR-13 关闭**：不合并，改为桥接） | 已关闭 |
+| P2-7 | i18n 无通知词条；错误提示未统一 | ✅ P1-f 已补中英词条 + 统一错误处理，复核关闭 |
+| P2-8 | 文档虚标不存在的 `notification_service.py` | ✅ 已无虚标引用（实际为 `change_notification_service.py`） |
+
+### 2.4 P2 技术债完成记录（2026-11-18）
+
+- **P2-1**：`change_subscriptions` 增唯一索引 `uq_change_subscriptions_user_object_channel`；`POST/PUT /subscriptions` 命中重复返回 409；`v290` 先按 `(user_id, object_type, channel)` 去重（保留最新行，合并 `event_types`/`enabled`/`action_required`）再建索引。
+- **P2-2**：`change_events` 增 `idx_change_events_type_created`、`idx_change_events_status_created`；`GET /events` 支持 `event_type`、`object_id`、`start_date`、`end_date`、`order=asc|desc`。
+- **P2-3**：`object_type` 必须能在元数据注册表解析（`get_meta_object`），注册表不可用时降级放行。
+- **P2-4**：新增 `normalize_strict`（未知 → None），仅用于用户写入边界；`normalize` 保持宽松以兼容内部发布方。
+- **P2-5**：`change_event.yaml` 补 `retention_until` 与保留期索引，`generated_schema.sql` 由 `sync_schema --generate` 重新生成。
+- 测试：`meta/tests/test_notification_p2_guards.py`（11 passed）；`test_notification_api` 14 / `test_migration_runner` 9 / `test_schema_single_source` 26 / `test_schema_generator` 8 / `test_migrations_contracts` 17 passed。
 
 ---
 
@@ -388,7 +398,7 @@ Canonical `channel ∈ {in_app, webhook, im, email, sms}`：
 | DELETE | `/subscriptions/<id>` | 删除 |
 | POST | `/subscriptions/<id>/test` | 发送测试消息到该通道 |
 | GET | `/subscriptions/available` | 可订阅的 `object_type` 列表 + 事件类型词表 + 通道能力（飞书是否已配置 `has_chat_id`） |
-| GET | `/events` | 事件列表（仅自己的，支持 `status/object_type/event_type/时间范围`） |
+| GET | `/events` | 事件列表（仅自己的，支持 `status/object_type/event_type/object_id/start_date/end_date/order`） |
 | GET | `/events/<id>` | 详情 + 该事件的投递记录（自己的部分） |
 | POST | `/events/<id>/retry` | 重试失败投递 |
 | GET | `/stats` | 需要权限 |

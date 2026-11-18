@@ -68,5 +68,15 @@ def normalize(event_type: Any) -> Optional[str]:
     return _ALIASES.get(key, key)
 
 
+def normalize_strict(event_type: Any) -> Optional[str]:
+    """严格归一：未知值返回 None（用于用户输入边界，如订阅配置）。
+
+    与 `normalize` 的区别：`normalize` 保留未知值以兼容内部发布方的可扩展性；
+    用户可写的订阅词表必须收敛到 canonical，否则按未知词拒收。
+    """
+    value = normalize(event_type)
+    return value if value in CANONICAL_EVENT_TYPES else None
+
+
 def is_canonical(event_type: Any) -> bool:
     return normalize(event_type) in CANONICAL_EVENT_TYPES

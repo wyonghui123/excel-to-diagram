@@ -59,8 +59,8 @@ class TestNotificationAPI:
             },
             headers=admin_headers,
         )
-        # 服务未初始化时 500
-        assert resp.status_code in (201, 401, 500)
+        # 服务未初始化时 500；P2-1 唯一约束下重复创建 409
+        assert resp.status_code in (201, 401, 409, 500)
 
     def test_create_subscription_invalid_channel_400(self, api_client, admin_headers):
         """POST /subscriptions 非法 channel → 400（与 DDL chk_channel 对齐）"""
@@ -135,6 +135,10 @@ class _FakeDS:
     def find_by_id(self, table, row_id):
         return (self.tables.get(table) or {}).get(int(row_id))
 
+    def find(self, table, filters=None, **kwargs):
+        # P2-1 查重：单测数据源无匹配行
+        return []
+
     def insert(self, table, row):
         self.inserted = dict(row)
         return 1
@@ -158,7 +162,7 @@ class TestSubscriptionConnectionRef:
         monkeypatch.setattr(api, 'ds', fake)
         monkeypatch.setattr(api, '_current_user_id', lambda: 1)
         with _flask_app().test_request_context(json={
-                'object_type': 'domain',
+                'object_type': 'user',
                 'channel': 'webhook',
                 'connection_id': 7}):
             resp, status = api.create_subscription.__wrapped__()
@@ -174,7 +178,7 @@ class TestSubscriptionConnectionRef:
         monkeypatch.setattr(api, 'ds', fake)
         monkeypatch.setattr(api, '_current_user_id', lambda: 1)
         with _flask_app().test_request_context(json={
-                'object_type': 'domain',
+                'object_type': 'user',
                 'channel': 'webhook',
                 'connection_id': 404}):
             resp, status = api.create_subscription.__wrapped__()

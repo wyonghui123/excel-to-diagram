@@ -19,7 +19,10 @@ from datetime import datetime
 from meta.services.websocket_manager import websocket_manager
 from meta.services.token_service import TokenService
 from meta.services.auth_middleware import login_required, get_current_user, is_admin
-from meta.core.change_event_types import normalize as normalize_event_type
+from meta.core.change_event_types import (
+    normalize as normalize_event_type,
+    normalize_strict as normalize_event_type_strict,
+)
 from meta.core.notification_contract import DELIVERY_CHANNELS, normalize_channel
 from meta.core.notification_security import redact_subscription, validate_outbound_url
 
@@ -79,6 +82,68 @@ def _visible_object_types(user_id):
 def _inbox_service():
     from meta.services.notification_inbox_service import NotificationInboxService
     return NotificationInboxService(ds)
+
+
+#: 订阅未显式指定事件类型时的默认值（canonical 词表）
+DEFAULT_SUBSCRIPTION_EVENT_TYPES = ('created', 'updated', 'deleted', 'state_changed')
+
+
+def _object_type_error(object_type):
+    """P2-3：订阅的对象类型必须存在于元数据注册表（注册表不可用时放行）。"""
+    if not object_type:
+        return 'object_type is required'
+    try:
+        from meta.core.yaml_loader import get_meta_object
+        if get_meta_object(object_type) is not None:
+            return None
+    except Exception as e:  # noqa: BLE001 - 注册表不可用时不阻断订阅
+        logger.warning('[notification] 对象类型校验降级: %s', e)
+        return None
+    return '未知的 object_type: %s' % object_type
+
+
+def _normalize_event_types(raw):
+    """P2-4：用户输入的事件类型收敛到 canonical，返回 (normalized, unknown)。"""
+    if raw in (None, ''):
+        return list(DEFAULT_SUBSCRIPTION_EVENT_TYPES), []
+    if isinstance(raw, str):
+        raw = [item.strip() for item in raw.split(',') if item.strip()]
+    if not isinstance(raw, (list, tuple)):
+        return [], [str(raw)]
+    normalized, unknown = [], []
+    for item in raw:
+        value = normalize_event_type_strict(item)
+        if value is None:
+            unknown.append(str(item))
+        elif value not in normalized:
+            normalized.append(value)
+    return normalized, unknown
+
+
+def _unknown_event_types_error(unknown):
+    return '未知的事件类型: %s（可选 %s）' % (
+        ', '.join(unknown), '/'.join(DEFAULT_SUBSCRIPTION_EVENT_TYPES))
+
+
+def _find_duplicate_subscription(user_id, object_type, channel, exclude_id=None):
+    """P2-1：同一用户 + 对象类型 + 通道只允许一条订阅。"""
+    if not ds:
+        return None
+    try:
+        rows = ds.find('change_subscriptions', filters={
+            'object_type': object_type,
+            'channel': channel,
+        }) or []
+    except Exception as e:  # noqa: BLE001 - 查重失败不阻断写入（唯一索引兜底）
+        logger.warning('[notification] 订阅查重失败: %s', e)
+        return None
+    for row in rows:
+        if not _same_user(row.get('user_id'), user_id):
+            continue
+        if exclude_id is not None and _same_user(row.get('id'), exclude_id):
+            continue
+        return row
+    return None
 
 
 def _mask_subscription(row):
@@ -285,9 +350,7 @@ def create_subscription():
     data = request.get_json() or {}
     
     object_type = data.get('object_type')
-    event_types = data.get('event_types', ['created', 'updated', 'deleted', 'state_changed'])
-    if isinstance(event_types, list):
-        event_types = [t for t in (normalize_event_type(x) for x in event_types) if t]
+    raw_event_types = data.get('event_types')
     channel = data.get('channel', 'in_app')
     webhook_url = data.get('webhook_url', '')
     webhook_secret = data.get('webhook_secret', '')
@@ -307,6 +370,16 @@ def create_subscription():
     
     if not object_type:
         return error_response('object_type is required')
+
+    # P2-3：对象类型必须存在；P2-4：事件类型收敛到 canonical 词表
+    object_type_error = _object_type_error(object_type)
+    if object_type_error:
+        return error_response(object_type_error, status=400)
+
+    event_types, unknown_event_types = _normalize_event_types(raw_event_types)
+    if unknown_event_types:
+        return error_response(
+            _unknown_event_types_error(unknown_event_types), status=400)
 
     if channel not in SUBSCRIPTION_CHANNELS:
         return error_response(
@@ -329,6 +402,13 @@ def create_subscription():
         if not url_ok:
             return error_response(url_error, status=400)
     
+    # P2-1：同一用户 + 对象类型 + 通道唯一（唯一索引 + 显式 409 提示）
+    duplicate = _find_duplicate_subscription(user_id, object_type, channel)
+    if duplicate:
+        return error_response(
+            '同一对象类型与通道的订阅已存在（id=%s）' % duplicate.get('id'),
+            status=409)
+
     # P1-g：仅站内消息可声明「需处理」；外部通道忽略该标记
     action_required = 1 if (data.get('action_required') and channel == 'in_app') else 0
 
@@ -360,6 +440,8 @@ def create_subscription():
         
     except Exception as e:
         logger.error("Failed to create subscription: %s", e)
+        if 'UNIQUE' in str(e).upper():
+            return error_response('同一对象类型与通道的订阅已存在', status=409)
         return error_response(str(e), status=500)
 
 
@@ -419,10 +501,12 @@ def update_subscription(sub_id):
             update_data['connection_id'] = conn_id
     
     if 'event_types' in data:
-        event_types = data['event_types']
-        if isinstance(event_types, list):
-            event_types = [t for t in (normalize_event_type(x) for x in event_types) if t]
-        update_data['event_types'] = json.dumps(event_types) if isinstance(event_types, list) else event_types
+        # P2-4：事件类型收敛到 canonical；未知词直接拒收
+        event_types, unknown_event_types = _normalize_event_types(data['event_types'])
+        if unknown_event_types:
+            return error_response(
+                _unknown_event_types_error(unknown_event_types), status=400)
+        update_data['event_types'] = json.dumps(event_types)
     
     if 'channel' in data:
         if data['channel'] not in SUBSCRIPTION_CHANNELS:
@@ -431,6 +515,14 @@ def update_subscription(sub_id):
                 status=400
             )
         update_data['channel'] = data['channel']
+        # P2-1：换通道后不能与同用户同对象类型的另一条订阅冲突
+        duplicate = _find_duplicate_subscription(
+            user_id, subscription.get('object_type'), data['channel'],
+            exclude_id=sub_id)
+        if duplicate:
+            return error_response(
+                '同一对象类型与通道的订阅已存在（id=%s）' % duplicate.get('id'),
+                status=409)
     
     if 'webhook_url' in data:
         raw_url = data.get('webhook_url') or ''
@@ -471,6 +563,8 @@ def update_subscription(sub_id):
         
     except Exception as e:
         logger.error("Failed to update subscription: %s", e)
+        if 'UNIQUE' in str(e).upper():
+            return error_response('同一对象类型与通道的订阅已存在', status=409)
         return error_response(str(e), status=500)
 
 
@@ -569,6 +663,12 @@ def get_events():
 
     object_type = request.args.get('object_type')
     status = request.args.get('status')
+    # P2-2：事件类型 / 对象 ID / 时间区间过滤 + 排序方向
+    event_type = request.args.get('event_type')
+    object_id = request.args.get('object_id')
+    start_date = request.args.get('start_date')
+    end_date = request.args.get('end_date')
+    order = (request.args.get('order') or 'desc').strip().lower()
     spec = parse_query_spec(request.args)
     page, page_size = spec.page, spec.page_size
 
@@ -591,11 +691,22 @@ def get_events():
         filters['object_type__in'] = sorted(visible)
     if status:
         filters['status'] = status
+    if event_type:
+        filters['event_type'] = normalize_event_type(event_type) or event_type
+    if object_id not in (None, ''):
+        try:
+            filters['object_id'] = int(object_id)
+        except (TypeError, ValueError):
+            return error_response('object_id 必须为整数', status=400)
+    if start_date:
+        filters['created_at >='] = start_date
+    if end_date:
+        filters['created_at <='] = end_date
     
     events = ds.find(
         'change_events',
         filters=filters,
-        order_by='created_at DESC',
+        order_by='created_at %s' % ('ASC' if order == 'asc' else 'DESC'),
         limit=page_size,
         offset=(page - 1) * page_size
     )
