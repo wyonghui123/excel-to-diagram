@@ -26,6 +26,51 @@ logger = logging.getLogger(__name__)
 
 BO_INTERCEPTOR_MODE = os.environ.get('BO_INTERCEPTOR_MODE', 'sync')
 
+#: 校验错误兜底消息号（目录未给出 message_code 时按 rule 归类，spec §16.1）
+_RULE_MESSAGE_CODES = {
+    'required': 'VAL-0001',
+    'conditional_required': 'VAL-0001',
+}
+_DEFAULT_VALIDATION_CODE = 'VAL-0002'
+
+
+def _error_to_message(error: Any) -> Optional[Dict[str, Any]]:
+    """把拦截器 `ValidationDetail.to_dict()` 映射为统一 Message DTO（FR-14）。
+
+    无 `message_code` 时按 `rule` 兜底：必填类 → VAL-0001，其余 → VAL-0002，
+    保证 E 可追溯到消息目录；非 dict 且无 rule 时返回 None 由调用方跳过。
+    """
+    if not isinstance(error, dict):
+        return None
+    code = error.get('message_code') or ''
+    rule = error.get('rule') or ''
+    if not code:
+        code = _RULE_MESSAGE_CODES.get(rule, _DEFAULT_VALIDATION_CODE if rule else '')
+    if not code:
+        return None
+
+    text = error.get('message') or ''
+    params = dict(error.get('params') or {})
+    if code in ('VAL-0001', 'VAL-0002'):
+        params.setdefault(
+            'field_name',
+            error.get('field_name') or error.get('field_id') or '',
+        )
+    if code == 'VAL-0002':
+        params.setdefault('reason', text)
+
+    return {
+        'message_code': code,
+        'message_type': error.get('message_type') or 'E',
+        'message_kind': error.get('message_kind') or 'feedback',
+        'disposition': error.get('disposition') or 'block',
+        'error_code': error.get('error_code') or 'data_invalid',
+        'text': text,
+        'params': params,
+        'field_id': error.get('field_id') or None,
+        'source': 'validation',
+    }
+
 
 class TransactionBoundaryError(RuntimeError):
     """写动作未在事务上下文执行（PLATFORM_TX_GUARD=strict）。"""
@@ -129,9 +174,20 @@ class BOFramework:
         logger.info("[BOFramework] Async interceptor engine initialized")
 
     def set_user_context(self, user_id: int = None, user_name: str = None,
-                         ip_address: str = None, trace_id: str = None):
+                         ip_address: str = None, trace_id: str = None,
+                         tenant_id: int = None):
+        # [租户模型 P2] tenant_id 由请求上下文解析（g → session → 默认 1），
+        # 显式传入优先；解析失败不影响原有调用。
+        if tenant_id is None:
+            try:
+                from meta.core.tenant_context import current_tenant_id
+
+                tenant_id = current_tenant_id()
+            except Exception:  # noqa: BLE001 - 无请求上下文时保持 None
+                tenant_id = None
         self._user_context = {
             'user_id': user_id,
+            'tenant_id': tenant_id,
             'user_name': user_name,
             'ip_address': ip_address,
             'trace_id': trace_id,
@@ -179,6 +235,11 @@ class BOFramework:
             **self._user_context,
         )
 
+        def _finish(result):
+            # 事务提交/回滚之后再落消息（E 独立连接不与业务写事务抢锁，A24）
+            self._record_result_messages(meta_object, action, params, context, result)
+            return result
+
         try:
             if action in (CRUD_UPDATE, CRUD_DELETE):
                 self._load_old_data(context)
@@ -213,13 +274,13 @@ class BOFramework:
                             actor=context.user_name or context.user_id,
                         )
                     except StateMachineViolationError as e:
-                        return ActionResult(
+                        return _finish(ActionResult(
                             success=False,
                             message=str(e),
                             errors=e.details,
                             code=StateMachineViolationError.code,
                             status_code=400,
-                        )
+                        ))
 
             # [Constraint 双轨消除 2026-06-07]
             # 约束校验统一由 ConstraintValidationInterceptor(P42) 在拦截器链中执行，
@@ -258,11 +319,11 @@ class BOFramework:
                 # [审计延迟写入 2026-06-09]
                 # 事务提交后，flush 缓存的审计记录
                 self._flush_pending_audit_records(context)
-                return context.result or ActionResult(success=True, message="Operation completed")
+                return _finish(context.result or ActionResult(success=True, message="Operation completed"))
             else:
                 self._dispatch_interceptors(context)
                 logger.debug("[BOFramework] execute END: result=%s", context.result)
-                return context.result or ActionResult(success=True, message="Operation completed")
+                return _finish(context.result or ActionResult(success=True, message="Operation completed"))
 
         except Exception as e:
             from meta.core.exceptions import (
@@ -272,23 +333,29 @@ class BOFramework:
             )
             if isinstance(e, StateMachineViolationError):
                 logger.info(f"[BOFramework] State machine violation: {e}")
-                return ActionResult(success=False, message=str(e),
-                                    errors=e.details, status_code=400,
-                                    code=StateMachineViolationError.code)
+                return _finish(ActionResult(success=False, message=str(e),
+                                           errors=e.details, status_code=400,
+                                           code=StateMachineViolationError.code))
             if isinstance(e, FieldPolicyViolationError):
                 logger.info(f"[BOFramework] FieldPolicy validation FAILED: {e}")
-                return ActionResult(success=False, message=str(e),
-                                    status_code=getattr(e, 'status_code', 400),
-                                    code=getattr(e, 'code', 'FIELD_NOT_EDITABLE'))
+                return _finish(ActionResult(success=False, message=str(e),
+                                           status_code=getattr(e, 'status_code', 400),
+                                           code=getattr(e, 'code', 'FIELD_NOT_EDITABLE')))
             if isinstance(e, ValidationFailedError):
                 logger.info(f"[BOFramework] Validation FAILED: {e}")
-                return ActionResult(success=False, message=str(e), errors=e.details,
-                                    code='action_validation_error', status_code=400)
+                return _finish(ActionResult(success=False, message=str(e), errors=e.details,
+                                           code='action_validation_error', status_code=400))
             from meta.core.interceptors.permission_interceptor import PermissionDenied
             if isinstance(e, PermissionDenied):
                 logger.info(f"[BOFramework] PermissionDenied: {e.detail}")
-                return ActionResult(success=False, message=e.detail, status_code=403,
-                                    code='action_permission_denied')
+                return _finish(ActionResult(success=False, message=e.detail, status_code=403,
+                                           code='action_permission_denied'))
+            # [租户模型 P2] 跨租户读写 → 403 tenant_mismatch
+            from meta.core.interceptors.tenant_isolation_interceptor import TenantMismatchError
+            if isinstance(e, TenantMismatchError):
+                logger.info(f"[BOFramework] TenantMismatchError: {e}")
+                return _finish(ActionResult(success=False, message=str(e), status_code=403,
+                                           code=TenantMismatchError.code))
             # [R0-2 2026-06-11] ComputationNotSupportedError 必须冒泡到 Flask errorhandler
             # 让其返回 422 + 统一错误格式. 不要被通用 except 吞掉转 400.
             from meta.core.computed_field_query import ComputationNotSupportedError
@@ -297,12 +364,47 @@ class BOFramework:
                 raise  # 让 bo_api errorhandler 接管 → 422
             logger.exception("[BOFramework] Error executing %s on %s", action, object_type)
             self._execute_error_interceptors(context, e)
-            return ActionResult(
+            return _finish(ActionResult(
                 success=False,
                 message='操作执行失败，请稍后重试',
                 code='action_handler_error',
                 status_code=500,
+            ))
+
+    def _record_result_messages(self, meta_object, action, params, context, result):
+        """把失败结果里的 E/W 落成 `message_occurrences`（spec §16.1，fail-open）。
+
+        在事务提交/回滚之后调用；E 由记录器走独立连接，业务回滚后仍可追溯（A24）。
+        记录失败只记 WARNING，不影响业务返回值。
+        """
+        errors = getattr(result, 'errors', None) if result is not None else None
+        if not errors:
+            return
+        try:
+            messages = [m for m in (_error_to_message(err) for err in errors) if m]
+            if not messages:
+                return
+            from meta.services.message_recorder import MessageRecorder
+
+            ds = getattr(context, 'data_source', None) or self._ds()
+            if ds is None:
+                return
+            old_data = getattr(context, 'old_data', None) or {}
+            object_id = (
+                (old_data.get('id') if isinstance(old_data, dict) else None)
+                or (params or {}).get('id')
+                or (params or {}).get('object_id')
             )
+            MessageRecorder(ds).record(
+                messages,
+                transaction_id=getattr(context, 'transaction_id', None),
+                source='validation',
+                user_id=getattr(context, 'user_id', None),
+                object_type=getattr(meta_object, 'id', None),
+                object_id=object_id,
+            )
+        except Exception as exc:  # noqa: BLE001 - 记录失败不得影响业务
+            logger.warning('[BOFramework] message record failed: %s', exc)
 
     def _execute_interceptors_async(self, context: ActionContext):
         self._async_engine.execute_before(context)
