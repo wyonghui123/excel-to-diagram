@@ -97,9 +97,13 @@ class OwnerTransferService:
             return {'is_valid': False, 'errors': errors, 'warnings': warnings}
 
         try:
-            cursor = self._ds.execute(
-                "SELECT id FROM users WHERE id = ?", [to_user_id]
+            from meta.core.tenant_sql_guard import apply_tenant_scope
+
+            sql, params = apply_tenant_scope(
+                "SELECT id FROM users WHERE id = ?", [to_user_id],
+                'users', data_source=self._ds
             )
+            cursor = self._ds.execute(sql, params)
             if not cursor.fetchone():
                 errors.append(f'目标用户 {to_user_id} 不存在')
                 return {'is_valid': False, 'errors': errors, 'warnings': warnings}

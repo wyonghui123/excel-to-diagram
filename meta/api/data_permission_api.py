@@ -8,6 +8,7 @@ from meta.api._response_contract import error_response, ok, ok_message
 from meta.services.auth_middleware import login_required, is_admin
 from meta.services.data_permission_service import DataPermissionService
 from meta.core.datasource import get_data_source
+from meta.core.tenant_sql_guard import apply_tenant_scope, tenant_condition
 import os
 from meta.core.db_path import get_meta_db_path
 
@@ -45,9 +46,17 @@ def list_data_permissions():
     if user_id:
         perms = _get_data_perm_service().get_user_data_permissions(user_id)
     else:
-        cursor = _data_source.execute(
-            "SELECT dp.*, u.username FROM data_permissions dp LEFT JOIN users u ON dp.user_id = u.id ORDER BY dp.user_id, dp.resource_type"
+        dp_clause, dp_params = tenant_condition('data_permissions', _data_source, column_prefix='dp.')
+        u_clause, u_params = tenant_condition('users', _data_source, column_prefix='u.')
+        tenant_suffix = ''.join(
+            f" AND {clause}" for clause in (dp_clause, u_clause) if clause
         )
+        cursor = _data_source.execute(f"""
+            SELECT dp.*, u.username FROM data_permissions dp
+            LEFT JOIN users u ON dp.user_id = u.id
+            WHERE 1=1{tenant_suffix}
+            ORDER BY dp.user_id, dp.resource_type
+        """, dp_params + u_params)
         columns = [desc[0] for desc in cursor.description]
         perms = [dict(zip(columns, row)) for row in cursor.fetchall()]
 
@@ -86,7 +95,10 @@ def add_data_permission():
     if resource_type not in valid_types:
         return error_response(f'resource_type 必须是: {", ".join(valid_types)}')
 
-    cursor = _data_source.execute("SELECT id FROM users WHERE id = ?", [user_id])
+    sql, params = apply_tenant_scope(
+        "SELECT id FROM users WHERE id = ?", [user_id], 'users', data_source=_data_source
+    )
+    cursor = _data_source.execute(sql, params)
     if not cursor.fetchone():
         return error_response('用户不存在，请检查后重试', status=404)
 

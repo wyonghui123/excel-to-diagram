@@ -1479,10 +1479,13 @@ class ConditionPermissionService:
         """获取用户的组织信息"""
         info = {}
         try:
-            cursor = self.ds.execute(
+            from meta.core.tenant_sql_guard import apply_tenant_scope
+
+            sql, params = apply_tenant_scope(
                 "SELECT department_id, organization_id FROM users WHERE id = ?",
-                [user_id]
+                [user_id], 'users', data_source=self.ds
             )
+            cursor = self.ds.execute(sql, params)
             row = cursor.fetchone()
             if row:
                 info['department_id'] = row[0]

@@ -40,9 +40,13 @@ class DateFormatService:
 
     def _get_user(self) -> Dict[str, Any]:
         if self._user is None:
-            result = self.data_source.query(
-                "SELECT * FROM users WHERE id = ?", (self.user_id,)
+            from meta.core.tenant_sql_guard import apply_tenant_scope
+
+            sql, params = apply_tenant_scope(
+                "SELECT * FROM users WHERE id = ?", [self.user_id],
+                'users', data_source=self.data_source
             )
+            result = self.data_source.query(sql, params)
             self._user = result[0] if result else {}
         return self._user
 
