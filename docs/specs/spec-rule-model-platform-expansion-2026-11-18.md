@@ -1,7 +1,7 @@
 # Spec: 规则模型横向扩展（消息 / 集成 / 租户 / 运维）
 
-> 版本: v0.5（草案细化，2026-11-18）
-> 实现: P1-3/P1-4 已落地（载体 + 全量替换加载器 + 声明校验 + `SCENARIO_VALIDATORS` 覆盖断言）
+> 版本: v0.6（草案细化，2026-11-18）
+> 实现: P1-1~P1-5 已落地（场景 + DTO + 载体校验 + 全量替换加载器 + 求值接线与订阅重叠抑制）
 > 变更: v0.5 新增 §6.8 路由真源边界（A 方案：订阅=用户级 / 规则=系统级 / 通知人 vs 送系统）、§14.5 价值排序与裁剪；§1 目标与非目标同步
 > 历史: v0.4 新增 §16「单一事实与元数据驱动审计」（F-1~F-8 + P1 净增量）；F-1 已修复（a480b138）；原「来源」顺延为 §17
 > 历史: v0.3 补 §2.2 五个产品对照、§6.7 P1 剩余项缺口 G-1~G-10、§14.1 P1 任务补强、TBD-9~11、来源补充（现 §17.1）；P1-1/P1-2 已实现（f5917691）
@@ -612,13 +612,13 @@ escalation:
 
 **P1 integration_route（8 项，见 §6.5 / §6.7）**
 
-| 任务 | 产物 | 测试 |
-|---|---|---|
-| P1-1 场景注册 | `rule_scenarios.py` + `SOURCE_ORDER` | 启动自检 + `test_rule_scenarios.py` |
-| P1-2 Decision DTO | `rule_decisions.py::IntegrationRouteDecision` | 字段契约单测 |
-| P1-3 声明校验 | 三条规则 + 发布/加载共用同一校验器（G-6）+ 映射源字段必须在字段白名单（G-9） | 负例：缺 connection / 非法 failure_policy / map 带表达式 / 引用不存在字段 |
-| P1-4 载体加载 | `meta/integrations/integration_routes.yaml` + loader（全量替换、原子切换） | 加载 2 条样例规则；坏文件保留旧版本 |
-| P1-5 求值接线 | `change_event_worker` 调规则；`hit_policy=all` 确定性排序（G-4）；skip 原因闭集（G-5）；映射缺键即终态失败（G-9）；与订阅重叠按 §6.8 以规则为准 | 命中→delivery；重叠→`duplicate_suppressed`；未命中→skip 原因；target 去重 |
+| 任务 | 产物 | 测试 | 状态 |
+|---|---|---|---|
+| P1-1 场景注册 | `rule_scenarios.py` + `SOURCE_ORDER` | 启动自检 + `test_rule_scenarios.py` | 已完成（f5917691） |
+| P1-2 Decision DTO | `rule_decisions.py::IntegrationRouteDecision` | 字段契约单测 | 已完成（f5917691） |
+| P1-3 声明校验 | 三条规则 + 发布/加载共用同一校验器（G-6）+ 映射源字段必须在字段白名单（G-9） | 负例：缺 connection / 非法 failure_policy / map 带表达式 / 引用不存在字段 | 已完成（1de06e02） |
+| P1-4 载体加载 | `meta/integrations/integration_routes.yaml` + loader（全量替换、原子切换） | 加载 2 条样例规则；坏文件保留旧版本 | 已完成（5653833d） |
+| P1-5 求值接线 | `integration_route_evaluator` 求值 + `change_event_dispatcher` 接线；`hit_policy=all` 确定性排序（G-4，`ScenarioSpec.order_by`，F-6）；skip 原因闭集（G-5）；映射缺键即终态失败（G-9）；与订阅重叠按 §6.8 以规则为准 | 命中→delivery；重叠→`duplicate_suppressed`；未命中→skip 原因；target 去重 | 已完成 |
 | P1-6 trace/explain | `rule_trace_service` 分支；explain 含 skip 原因与 `retry_of`（G-5/G-7） | trace 快照（命中 / 跳过 / 字段变更） |
 | P1-7 失败策略 | 可重试白名单 + `retry_max_age_hours` + 死信 `status=dead`；`failure_action` 只处理死信后的业务处置（G-1/G-2） | 4xx 直死信 / 5xx 退避 / 超龄终态 / 3 分支处置 |
 | P1-8 模拟试算 | `/simulate` 支持样例事件（G-6）；`/replay` 复用 decision 不重新求值（G-7） | 3 类事件 explain 正确；replay 不改 decision |

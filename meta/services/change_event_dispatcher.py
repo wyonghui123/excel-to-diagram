@@ -231,7 +231,22 @@ class ChangeEventDispatcher:
             logger.warning(
                 "[change_event] notification rule plan failed: %s", exc)
 
-        targets = subscriptions + rule_targets
+        # [rule model P1-5] integration_route：系统级出站路由（§6.8 A 方案）。
+        # 规则命中 → 合成投递目标；同一连接被规则接管时订阅记 duplicate_suppressed。
+        route_targets: List[Dict[str, Any]] = []
+        try:
+            route_plan = self._plan_integration_routes(event)
+            if route_plan.targets:
+                route_targets = route_plan.targets
+                subscriptions = self._suppress_route_duplicates(
+                    subscriptions, route_targets)
+            elif route_plan.skip_reason:
+                self._count_route_skipped(route_plan.skip_reason)
+        except Exception as exc:  # noqa: BLE001 - 集成路由失败不影响存量派发
+            logger.warning(
+                "[change_event] integration route plan failed: %s", exc)
+
+        targets = subscriptions + rule_targets + route_targets
         stats['matched'] = len(targets)
 
         for sub in targets:
@@ -557,9 +572,58 @@ class ChangeEventDispatcher:
         except Exception:  # silent-ok: 指标失败不影响主流程
             pass
 
+    # --------------------------------------------------- integration_route (P1-5)
+    def _plan_integration_routes(self, event: Dict[str, Any]):
+        """求值 integration_route 规则（纯读）；载体不可用时返回空计划。"""
+        from meta.core.integration_route_evaluator import evaluate
+        return evaluate(event, data_source=self.ds)
+
+    @staticmethod
+    def _suppress_route_duplicates(
+        subscriptions: List[Dict[str, Any]],
+        route_targets: List[Dict[str, Any]],
+    ) -> List[Dict[str, Any]]:
+        """§6.8：同一连接同时被规则与订阅命中 ⇒ 以规则为准，订阅不投第二次。"""
+        rule_connections = set()
+        for target in route_targets:
+            connection_id = target.get('connection_id')
+            if connection_id is not None:
+                rule_connections.add(int(connection_id))
+        if not rule_connections:
+            return subscriptions
+        kept: List[Dict[str, Any]] = []
+        for sub in subscriptions:
+            connection_id = sub.get('connection_id')
+            try:
+                matched = (connection_id is not None
+                           and int(connection_id) in rule_connections)
+            except (TypeError, ValueError):
+                matched = False
+            if not matched:
+                kept.append(sub)
+                continue
+            logger.info(
+                "[change_event] 订阅被集成规则接管（duplicate_suppressed）: "
+                "subscription=%s connection=%s", sub.get('id'), connection_id)
+            ChangeEventDispatcher._count_route_skipped('duplicate_suppressed')
+        return kept
+
+    @staticmethod
+    def _count_route_skipped(reason: Optional[str]) -> None:
+        """集成路由未投递计数；指标失败不影响派发。"""
+        try:
+            from meta.core.observability import metrics_labeled_inc
+            metrics_labeled_inc(
+                'integration_route_skipped_total',
+                'Integration route skipped count by reason',
+                ('reason',), (str(reason or 'unknown'),),
+            )
+        except Exception:  # silent-ok: 指标失败不影响主流程
+            pass
+
     @staticmethod
     def _recipient_key(sub: Dict[str, Any], channel: str) -> Optional[str]:
-        """投递幂等键：规则收件人 user:<id>，订阅行 sub:<id>。"""
+        """投递幂等键：规则收件人 user:<id> / 集成目标 rule:<key>，订阅行 sub:<id>。"""
         key = sub.get('recipient_key')
         if key:
             return str(key)
@@ -641,7 +705,10 @@ class ChangeEventDispatcher:
         secret_ref 仅在运行时解析使用，不写回、不回显。
         """
         connection = self._resolve_connection(sub) or {}
-        url = (connection.get('endpoint') or sub.get('webhook_url') or '').strip()
+        url = self._join_target_url(
+            connection.get('endpoint') or '', sub.get('endpoint_path') or '')
+        if not url:
+            url = (sub.get('webhook_url') or '').strip()
         secret = ''
         if connection.get('secret_ref'):
             try:
@@ -659,6 +726,19 @@ class ChangeEventDispatcher:
         except (TypeError, ValueError):
             timeout = 30
         return {'url': url, 'secret': secret, 'timeout': timeout}
+
+    @staticmethod
+    def _join_target_url(base: str, path: str) -> str:
+        """连接基址 + 规则端点的相对路径拼接（集成路由 target.endpoint）。"""
+        base = (base or '').strip()
+        path = (path or '').strip()
+        if not path:
+            return base
+        if path.lower().startswith(('http://', 'https://')):
+            return path
+        if not base:
+            return path
+        return base.rstrip('/') + '/' + path.lstrip('/')
 
     def _max_attempts(self, delivery: Dict[str, Any]) -> int:
         """按连接的 retry_max 计算重试上限；缺省 5，硬上限 10（spec FR-3）。"""
@@ -732,8 +812,10 @@ class ChangeEventDispatcher:
                                 if subscription_id is not None else None),
             'user_id': sub.get('user_id'),
             'channel': channel,
-            'target': ((connection or {}).get('endpoint')
-                       or sub.get('webhook_url') or None),
+            'target': (self._join_target_url(
+                (connection or {}).get('endpoint') or '',
+                sub.get('endpoint_path') or '')
+                or sub.get('webhook_url') or None),
             'status': STATUS_PENDING,
             'attempts': 0,
             'last_error': None,

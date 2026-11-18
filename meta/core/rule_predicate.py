@@ -31,6 +31,8 @@ OPERATOR_ALIASES: Dict[str, str] = {
     'is_null': 'is_null', 'is null': 'is_null',
     'is_not_null': 'is_not_null', 'is not null': 'is_not_null',
     'like': 'like',
+    # 集合 / 文本包含：字段变更条件（changed_fields contains x）复用同一求值器
+    'contains': 'contains',
 }
 
 #: 组合节点判定：只有带 children / conditions 的字典才是组合节点，
@@ -141,6 +143,16 @@ def _is_null(actual: Any) -> bool:
     return _blank(actual) or _text(actual).lower() == 'null'
 
 
+def _contains(actual: Any, target: Any) -> bool:
+    """包含判定：列表按元素等值，文本按子串（大小写不敏感）。"""
+    if _blank(target) or _is_null(actual):
+        return False
+    needle = _text(target).lower()
+    if isinstance(actual, (list, tuple, set)):
+        return any(_text(item).lower() == needle for item in actual)
+    return needle in _text(actual).lower()
+
+
 def _like(actual: Any, target: Any) -> bool:
     pattern = _text(target)
     if not pattern or _blank(actual):
@@ -172,6 +184,8 @@ def _match_atom(actual: Any, operator: str, target: Any) -> bool:
         return not _is_null(actual)
     if operator == 'like':
         return _like(actual, target)
+    if operator == 'contains':
+        return _contains(actual, target)
     return False
 
 

@@ -47,6 +47,8 @@ class ScenarioSpec:
     handler: Optional[str] = None
     #: 运行期选择口径（first / all）；与 trace_policy 正交，未声明表示不参与选择
     selection_hit_policy: Optional[str] = None
+    #: 求值排序键（F-6：命中顺序进元数据，求值与 trace 不各写一份）
+    order_by: Tuple[str, ...] = ('priority', 'rule_key')
     #: 是否参与旧 DIMENSION_FIELDS 并集投影（旧 6 场景专用，新场景应为 False）
     global_projection: bool = True
 
@@ -136,6 +138,7 @@ SCENARIOS: Tuple[ScenarioSpec, ...] = (
         factor_keys=('event_name', 'object_type', 'connection_id'),
         instrumented=False, configurable=False, publishable=False,
         global_projection=False,
+        selection_hit_policy='all',
     ),
 )
 
