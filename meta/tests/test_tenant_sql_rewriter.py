@@ -1,0 +1,149 @@
+# -*- coding: utf-8 -*-
+"""TenantSqlRewriter 单测（T5.1，未接主链路）
+
+覆盖 spec-low-invasiveness.md §6 测试矩阵的改写类用例。
+
+ALLOW_RAW_SQL: 本文件只把 SQL 当作字符串输入做改写断言，执行仅限内存 sqlite，
+不触碰任何真实库；无法用 Factory 表达（被测对象就是 SQL 文本）。
+"""
+
+import sqlite3
+
+import pytest
+
+from meta.core.tenant_sql_rewriter import (
+    TenantContextMissingError,
+    TenantRewriteError,
+    TenantSqlRewriter,
+)
+
+pytestmark = pytest.mark.unit
+
+rewriter = TenantSqlRewriter()
+
+
+def _rewrite(sql, params=None, tenant_id=7):
+    return rewriter.rewrite(sql, params, tenant_id=tenant_id, mode='enforce')
+
+
+def test_fast_path_platform_table_unchanged():
+    sql = 'SELECT * FROM permission_sets WHERE id = ?'
+    assert _rewrite(sql, [1]) == (sql, [1])
+
+
+def test_single_select_adds_predicate():
+    sql, params = _rewrite('SELECT * FROM users WHERE id = ?', [1])
+    assert 'tenant_id' in sql
+    assert params == [1, 7]
+
+
+def test_select_without_where():
+    sql, params = _rewrite('SELECT * FROM users')
+    assert 'WHERE' in sql.upper()
+    assert params == [7]
+
+
+def test_join_uses_alias_and_injects_both_tables():
+    sql, params = _rewrite(
+        'SELECT u.id FROM users u JOIN org_members m ON m.user_id = u.id WHERE u.status = ?',
+        ['active'],
+    )
+    assert 'u.tenant_id' in sql
+    assert 'm.tenant_id' in sql
+    assert params == ['active', 7, 7]
+
+
+def test_subquery_is_scoped_independently():
+    sql, params = _rewrite(
+        'SELECT * FROM users WHERE id IN (SELECT user_id FROM org_members WHERE org_id = ?)',
+        [3],
+    )
+    assert sql.count('tenant_id') == 2
+    assert params == [3, 7, 7]
+
+
+def test_cte_is_scoped():
+    sql, params = _rewrite(
+        'WITH active AS (SELECT * FROM users WHERE status = ?) SELECT * FROM active',
+        ['a'],
+    )
+    assert sql.count('tenant_id') == 1
+    assert params == ['a', 7]
+
+
+def test_union_scopes_each_branch():
+    sql, params = _rewrite('SELECT id FROM users UNION SELECT id FROM projects')
+    assert sql.count('tenant_id') == 2
+    assert params == [7, 7]
+
+
+def test_existing_tenant_predicate_not_duplicated():
+    sql = 'SELECT * FROM users WHERE tenant_id = ?'
+    assert _rewrite(sql, [3]) == (sql, [3])
+
+
+def test_update_and_delete():
+    update_sql, update_params = _rewrite('UPDATE users SET name = ? WHERE id = ?', ['n', 1])
+    assert 'tenant_id' in update_sql
+    assert update_params == ['n', 1, 7]
+
+    delete_sql, delete_params = _rewrite('DELETE FROM users WHERE id = ?', [1])
+    assert 'tenant_id' in delete_sql
+    assert delete_params == [1, 7]
+
+
+def test_insert_with_columns_adds_tenant():
+    sql, params = _rewrite('INSERT INTO users (code, name) VALUES (?, ?)', ['c', 'n'])
+    assert 'tenant_id' in sql
+    assert params == ['c', 'n', 7]
+
+
+def test_insert_without_columns_is_rejected():
+    with pytest.raises(TenantRewriteError):
+        _rewrite('INSERT INTO users VALUES (1, 2)')
+
+
+def test_multi_statement_is_rejected():
+    with pytest.raises(TenantRewriteError):
+        _rewrite('SELECT * FROM users; DELETE FROM users')
+
+
+def test_enforce_requires_tenant_id():
+    with pytest.raises(TenantContextMissingError):
+        rewriter.rewrite('SELECT * FROM users', mode='enforce')
+
+
+def test_shadow_keeps_original_sql():
+    sql, params = rewriter.rewrite('SELECT * FROM users', [1], tenant_id=7, mode='shadow')
+    assert (sql, params) == ('SELECT * FROM users', [1])
+
+
+def test_off_mode_is_noop():
+    sql, params = rewriter.rewrite('SELECT * FROM users', [1], tenant_id=7, mode='off')
+    assert (sql, params) == ('SELECT * FROM users', [1])
+
+
+def test_rewritten_sql_executes_and_filters_rows():
+    conn = sqlite3.connect(':memory:')
+    try:
+        conn.execute('CREATE TABLE users (id INTEGER PRIMARY KEY, tenant_id INTEGER, code TEXT)')
+        conn.executemany(
+            'INSERT INTO users (id, tenant_id, code) VALUES (?, ?, ?)',
+            [(1, 1, 'a'), (2, 2, 'b')],
+        )
+        sql, params = _rewrite('SELECT id FROM users ORDER BY id', tenant_id=2)
+        rows = conn.execute(sql, params).fetchall()
+        assert rows == [(2,)]
+    finally:
+        conn.close()
+
+
+def test_insert_rewrite_executes():
+    conn = sqlite3.connect(':memory:')
+    try:
+        conn.execute('CREATE TABLE users (id INTEGER PRIMARY KEY, tenant_id INTEGER, code TEXT)')
+        sql, params = _rewrite('INSERT INTO users (code) VALUES (?)', ['x'])
+        conn.execute(sql, params)
+        assert conn.execute('SELECT tenant_id FROM users').fetchall() == [(7,)]
+    finally:
+        conn.close()

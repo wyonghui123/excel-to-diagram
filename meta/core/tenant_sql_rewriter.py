@@ -1,0 +1,256 @@
+# -*- coding: utf-8 -*-
+"""SQL 租户谓词改写器（T5.1）
+
+依据：docs/specs/spec-tenant-model-2026-11-17/spec-low-invasiveness.md §4
+
+目标：把 raw SQL 的租户过滤从「每个调用点手工加谓词」下沉到统一执行入口。
+本模块只做**纯函数式改写**，不执行 SQL、不碰连接、不影响事务。
+
+模式（环境变量 ``TENANT_SQL_REWRITE``）：
+    off      关闭（默认，未接主链路）
+    shadow   只记录改写结果，返回原 SQL
+    enforce  返回改写后的 SQL；缺少租户值时拒绝
+
+错误类型继承 ``BaseException``：现有代码大量使用 ``except Exception``，
+安全边界错误不允许被静默吞掉（spec §4.7）。
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+import re
+from functools import lru_cache
+from typing import Any, List, Optional, Sequence, Tuple
+
+import sqlglot
+from sqlglot import exp
+
+from meta.core.tenancy import TENANT_SCOPED_TABLES
+
+logger = logging.getLogger(__name__)
+
+MODE_ENV = 'TENANT_SQL_REWRITE'
+MODE_OFF = 'off'
+MODE_SHADOW = 'shadow'
+MODE_ENFORCE = 'enforce'
+_MODES = (MODE_OFF, MODE_SHADOW, MODE_ENFORCE)
+
+MAX_SQL_LENGTH = 20 * 1024
+CACHE_SIZE = 4096
+
+
+class TenantEnforcementError(BaseException):
+    """租户强制隔离错误基类：继承 BaseException，避免被 ``except Exception`` 吞掉。"""
+
+
+class TenantRewriteError(TenantEnforcementError):
+    """SQL 无法安全改写（解析失败 / 多语句 / 未登记表 / INSERT 无列名等）。"""
+
+
+class TenantContextMissingError(TenantEnforcementError):
+    """enforce 模式下缺少租户值。"""
+
+
+# 快速判断是否可能涉及租户表；命中才进入解析器。
+_TABLE_REF_RE = re.compile(
+    r'\b(?:DELETE\s+FROM|FROM|JOIN|INTO|UPDATE)\s+"?([A-Za-z_][\w$]*)"?',
+    re.IGNORECASE,
+)
+_TENANT_TABLES_LOWER = frozenset(t.lower() for t in TENANT_SCOPED_TABLES)
+
+
+def _mode(value: Optional[str] = None) -> str:
+    mode = (value or os.environ.get(MODE_ENV, MODE_OFF)).strip().lower()
+    if mode not in _MODES:
+        logger.warning('[TenantSqlRewrite] unknown mode=%r, fallback to off', mode)
+        return MODE_OFF
+    return mode
+
+
+def _mentions_tenant_table(sql: str) -> bool:
+    for match in _TABLE_REF_RE.finditer(sql):
+        if match.group(1).lower() in _TENANT_TABLES_LOWER:
+            return True
+    return False
+
+
+def _has_tenant_predicate(select: exp.Expression, alias: str) -> bool:
+    where = select.args.get('where')
+    if where is None:
+        return False
+    for column in where.find_all(exp.Column):
+        if column.name.lower() != 'tenant_id':
+            continue
+        table = (column.table or '').lower()
+        if table in ('', alias.lower()):
+            return True
+    return False
+
+
+def _tenant_condition(alias: str) -> exp.Expression:
+    return exp.EQ(
+        this=exp.column('tenant_id', table=alias),
+        expression=exp.Placeholder(),
+    )
+
+
+def _from_tables(select: exp.Expression) -> List[exp.Expression]:
+    from_ = select.args.get('from_')
+    if from_ is None:
+        return []
+    tables = list(from_.expressions)
+    if not tables and from_.this is not None:
+        tables.append(from_.this)
+    return tables
+
+
+def _rewrite_selects(expression: exp.Expression, counter: List[int]) -> None:
+    for select in expression.find_all(exp.Select):
+        tables: List[exp.Expression] = _from_tables(select)
+        for join in select.args.get('joins') or []:
+            tables.append(join.this)
+
+        for table in tables:
+            if not isinstance(table, exp.Table):
+                continue
+            name = table.name
+            if not name or name.lower() not in _TENANT_TABLES_LOWER:
+                continue
+            alias = table.alias_or_name
+            if _has_tenant_predicate(select, alias):
+                continue
+            select.where(_tenant_condition(alias), copy=False)
+            counter[0] += 1
+
+
+def _rewrite_mutations(expression: exp.Expression, counter: List[int]) -> None:
+    for update in expression.find_all(exp.Update):
+        table = update.this
+        if isinstance(table, exp.Table) and table.name.lower() in _TENANT_TABLES_LOWER:
+            if not _has_tenant_predicate(update, table.alias_or_name):
+                update.where(_tenant_condition(table.alias_or_name), copy=False)
+                counter[0] += 1
+
+    for delete in expression.find_all(exp.Delete):
+        table = delete.this
+        if isinstance(table, exp.Table) and table.name.lower() in _TENANT_TABLES_LOWER:
+            if not _has_tenant_predicate(delete, table.alias_or_name):
+                delete.where(_tenant_condition(table.alias_or_name), copy=False)
+                counter[0] += 1
+
+
+def _rewrite_insert(expression: exp.Expression, counter: List[int]) -> None:
+    for insert in expression.find_all(exp.Insert):
+        target = insert.this
+        table = target if isinstance(target, exp.Table) else target.this
+        if not isinstance(table, exp.Table):
+            continue
+        if table.name.lower() not in _TENANT_TABLES_LOWER:
+            continue
+
+        columns = target.expressions if isinstance(target, exp.Schema) else []
+        if not columns:
+            raise TenantRewriteError(
+                'INSERT without column list cannot be safely augmented: %s' % table.name
+            )
+        if any(col.name.lower() == 'tenant_id' for col in columns):
+            continue
+        if not isinstance(target, exp.Schema):
+            raise TenantRewriteError('unexpected INSERT target: %r' % (target,))
+        target.append('expressions', exp.column('tenant_id'))
+
+        source = insert.expression
+        if isinstance(source, exp.Values):
+            for row in source.expressions:
+                if isinstance(row, exp.Tuple):
+                    row.append('expressions', exp.Placeholder())
+        elif isinstance(source, exp.Select):
+            source.append('expressions', exp.Placeholder())
+        else:
+            raise TenantRewriteError('unsupported INSERT source: %r' % (source,))
+        counter[0] += 1
+
+
+@lru_cache(maxsize=CACHE_SIZE)
+def _rewrite_sql_text(sql: str) -> Tuple[str, int]:
+    """把 SQL 文本改写为含租户谓词的版本，返回值中计数为新增占位符个数。
+
+    缓存 key = 原始 SQL 文本；tenant_id 参数化后改写结果与租户无关。
+    """
+    if len(sql) > MAX_SQL_LENGTH:
+        raise TenantRewriteError('SQL too large to rewrite: %d bytes' % len(sql))
+
+    try:
+        statements = sqlglot.parse(sql, read='sqlite')
+    except Exception as e:  # noqa: BLE001 - sqlglot 抛出的解析异常类型较多
+        raise TenantRewriteError('parse failed: %s' % e) from e
+
+    statements = [s for s in statements if s is not None]
+    if len(statements) != 1:
+        raise TenantRewriteError('multi-statement SQL is not allowed')
+    expression = statements[0]
+    if isinstance(expression, exp.Block) or not isinstance(
+        expression, (exp.Select, exp.Update, exp.Delete, exp.Insert, exp.Union)
+    ):
+        raise TenantRewriteError('unsupported statement: %s' % type(expression).__name__)
+
+    counter = [0]
+    _rewrite_selects(expression, counter)
+    _rewrite_mutations(expression, counter)
+    _rewrite_insert(expression, counter)
+
+    if counter[0] == 0:
+        return sql, 0
+    return expression.sql(dialect='sqlite'), counter[0]
+
+
+class TenantSqlRewriter:
+    """统一 SQL 租户谓词改写入口（纯函数）。"""
+
+    def rewrite(
+        self,
+        sql: str,
+        params: Optional[Sequence[Any]] = None,
+        tenant_id: Optional[int] = None,
+        mode: Optional[str] = None,
+    ) -> Tuple[str, list]:
+        params_list = list(params or [])
+        current_mode = _mode(mode)
+        if current_mode == MODE_OFF or not sql or not _mentions_tenant_table(sql):
+            return sql, params_list
+
+        if current_mode == MODE_ENFORCE and tenant_id is None:
+            raise TenantContextMissingError(
+                'tenant context is required to execute tenant-scoped SQL'
+            )
+
+        try:
+            rewritten, injected = _rewrite_sql_text(sql)
+        except TenantEnforcementError:
+            if current_mode == MODE_ENFORCE:
+                raise
+            logger.warning('[TenantSqlRewrite] shadow rewrite failed, execute original: %s', sql)
+            return sql, params_list
+
+        if injected == 0:
+            return sql, params_list
+
+        if current_mode == MODE_SHADOW:
+            logger.warning('[TenantSqlRewrite] shadow: %s -> %s', sql, rewritten)
+            return sql, params_list
+
+        return rewritten, params_list + [tenant_id] * injected
+
+
+_default_rewriter = TenantSqlRewriter()
+
+
+def rewrite_sql(
+    sql: str,
+    params: Optional[Sequence[Any]] = None,
+    tenant_id: Optional[int] = None,
+    mode: Optional[str] = None,
+) -> Tuple[str, list]:
+    """模块级快捷入口，供执行器接线（T5.2）使用。"""
+    return _default_rewriter.rewrite(sql, params, tenant_id, mode)
