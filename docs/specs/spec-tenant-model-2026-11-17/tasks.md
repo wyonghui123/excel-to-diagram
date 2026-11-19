@@ -272,6 +272,7 @@
 
 - [ ] **T4.1 平台运维通道**：平台租户（0）跨租户查询/切换，强制审计留痕；普通管理员仍受限。
   - 2026-11-18 部分落地：授权用户切换 + 审计留痕 + `available_tenants` 下发已完成；平台租户 0 只读视角与登录选择页待后续。
+  - 2026-11-19 **平台级权限码收口**：`meta/core/platform_permissions.py` 成为单一真源（命名 `platform.<域>.<动作>`），`platform.tenant.switch` 由硬编码字面量改为常量判定；`v301__platform_permissions` 播种入库（只播种可授予，不授予任何角色，默认仅 `'*'` 持有）；`auth_api` 的 `/session/tenant` 与 `can_switch_tenant` 共用 `has_platform_permission`（严格判定，不受 `PLATFORM_PERMISSION_GATE` 影子/关闭模式影响）；新增 `meta/tests/test_platform_permissions.py`。跨租户只读码（`platform.tenant.read`）随平台控制台 T4.15 再追加。
 - [ ] **T4.2 租户生命周期**：开通/停用/导出（`meta/services/tenant_service.py`）；停用后登录拒绝、数据保留。
 - [ ] **T4.3 租户级元数据覆盖**：YAML overlay（字段/表单/菜单按 tenant 生效），生成器与加载器支持；影响面评审后再做。
 - [ ] **T4.4 租户级权限定义**：每租户独立权限集/角色。
