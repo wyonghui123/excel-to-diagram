@@ -35,7 +35,7 @@ SCAN_DIRS = (PROJECT_ROOT / "meta" / "services", PROJECT_ROOT / "meta" / "api")
 
 # 实测基线；只允许下降。
 BASELINE = 289
-BASELINE_DYNAMIC = 33
+BASELINE_DYNAMIC = 25
 BASELINE_WRITE = 52
 
 # 允许的例外：(相对路径, 表名, 理由)。新增需在本文件写清理由。
@@ -98,7 +98,7 @@ def _function_uses_guard(fn_node: ast.AST) -> bool:
         # 统一封装模式：self._rows(sql, params, _header_table()) / self._one(..., _line_table())
         if (isinstance(node, ast.Call)
                 and isinstance(node.func, ast.Attribute)
-                and node.func.attr in {"_rows", "_one", "_fetch"}):
+                and node.func.attr in {"_rows", "_one", "_fetch", "_query"}):
             for arg in node.args:
                 if isinstance(arg, ast.Call):
                     callee = getattr(arg.func, "id", "") or getattr(

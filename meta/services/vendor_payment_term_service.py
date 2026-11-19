@@ -15,6 +15,8 @@
 import logging
 from typing import Any, Dict, Iterable, Optional
 
+from meta.core.tenant_sql_guard import apply_tenant_scope
+
 logger = logging.getLogger(__name__)
 
 
@@ -127,6 +129,8 @@ class VendorPaymentTermService:
         try:
             if not self.ds.table_exists(table):
                 return []
+            sql, params = apply_tenant_scope(
+                sql, list(params or []), table, data_source=self.ds)
             return self.ds.query(sql, params) or []
         except Exception as e:  # pragma: no cover - 依赖注入层异常
             logger.warning('[vendor_payment_term] 查询 %s 失败（忽略）: %s', table, e)

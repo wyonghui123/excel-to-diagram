@@ -39,6 +39,7 @@ from meta.services.allocation_service import (
     AllocationService,
     plan_floor,
 )
+from meta.core.tenant_sql_guard import apply_tenant_scope
 
 logger = logging.getLogger(__name__)
 
@@ -318,37 +319,44 @@ class VendorInvoiceChargeAllocationService:
     # ------------------------------------------------------------------
     def _invalidate_traces(self, invoice_id: Any) -> None:
         """旧留痕置 `invalid`（不物理删除：成本调整/审计需回放上一次比例）。"""
-        self.ds.execute(
+        sql, params = apply_tenant_scope(
             "UPDATE {0} SET status = 'invalid', updated_at = datetime('now')"
             " WHERE document_type = ? AND document_id = ?"
             "   AND charge_source = ? AND status = 'active'".format(RESULT_TABLE),
-            [DOCUMENT_TYPE, invoice_id, CHARGE_SOURCE])
+            [DOCUMENT_TYPE, invoice_id, CHARGE_SOURCE], RESULT_TABLE,
+            data_source=self.ds)
+        self.ds.execute(sql, params)
 
     def _write_back(self, plan: Dict[str, Any]) -> None:
         """重写派生列：目标行 = 摊得额，费用行 = 0（② 不动 net_amount/头金额）。"""
         for line, value in zip(plan['targets'], plan['values']):
-            self.ds.execute(
+            sql, params = apply_tenant_scope(
                 "UPDATE {0} SET allocated_charge_amount = ?, "
                 "updated_at = datetime('now') WHERE id = ?".format(LINE_TABLE),
-                [float(value), line.get('id')])
+                [float(value), line.get('id')], LINE_TABLE, data_source=self.ds)
+            self.ds.execute(sql, params)
         for line_id in plan['charge_line_ids']:
-            self.ds.execute(
+            sql, params = apply_tenant_scope(
                 "UPDATE {0} SET allocated_charge_amount = 0, "
                 "updated_at = datetime('now') WHERE id = ?".format(LINE_TABLE),
-                [line_id])
+                [line_id], LINE_TABLE, data_source=self.ds)
+            self.ds.execute(sql, params)
 
     def _load_header(self, invoice_id: Any) -> Optional[Dict[str, Any]]:
-        rows = self.ds.query(
+        sql, params = apply_tenant_scope(
             'SELECT id, invoice_no, status, currency_id, org_id, document_type_id, '
             'net_amount, rounding_diff FROM {0} WHERE id = ?'.format(HEADER_TABLE),
-            [invoice_id])
+            [invoice_id], HEADER_TABLE, data_source=self.ds)
+        rows = self.ds.query(sql, params)
         return rows[0] if rows else None
 
     def _load_lines(self, invoice_id: Any) -> List[Dict[str, Any]]:
-        return self.ds.query(
+        sql, params = apply_tenant_scope(
             'SELECT id, line_no, line_type_id, net_amount, qty, match_status, '
             'allocated_charge_amount FROM {0} WHERE invoice_id = ? '
-            'ORDER BY line_no, id'.format(LINE_TABLE), [invoice_id])
+            'ORDER BY line_no, id'.format(LINE_TABLE), [invoice_id], LINE_TABLE,
+            data_source=self.ds)
+        return self.ds.query(sql, params)
 
     def _resolve_rule(self, header: Dict[str, Any]) -> Dict[str, Any]:
         """规则绑定（§22.6.1.3）：参数给 code；留空自动取 basis=value 的首条。"""
@@ -356,16 +364,18 @@ class VendorInvoiceChargeAllocationService:
         columns = ('id, code, name, basis, manual_factor, group_by, '
                    'rounding, floor, target')
         if code:
-            rows = self.ds.query(
+            sql, params = apply_tenant_scope(
                 'SELECT {0} FROM {1} WHERE code = ?'.format(columns, RULE_TABLE),
-                [code])
+                [code], RULE_TABLE, data_source=self.ds)
+            rows = self.ds.query(sql, params)
             if not rows:
                 raise ChargeAllocationError(
                     '分摊规则不存在: {0}'.format(code), ERR_DISABLED, PARAM_RULE)
             return rows[0]
-        rows = self.ds.query(
+        sql, params = apply_tenant_scope(
             "SELECT {0} FROM {1} WHERE basis = 'value' ORDER BY id LIMIT 1"
-            .format(columns, RULE_TABLE))
+            .format(columns, RULE_TABLE), [], RULE_TABLE, data_source=self.ds)
+        rows = self.ds.query(sql, params)
         if not rows:
             raise ChargeAllocationError(
                 '未配置 basis=value 的分摊规则（{0} 留空时的默认口径）'

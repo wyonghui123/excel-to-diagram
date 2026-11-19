@@ -1036,14 +1036,19 @@ class VendorInvoiceMatchService:
         return rows
 
     def _load_payment_term(self, term_id: Any) -> Optional[Dict[str, Any]]:
-        rows = self.ds.query(
-            'SELECT * FROM {0} WHERE id = ?'.format(_payment_term_table()), [term_id])
+        table = _payment_term_table()
+        sql, params = apply_tenant_scope(
+            'SELECT * FROM {0} WHERE id = ?'.format(table), [term_id], table,
+            data_source=self.ds)
+        rows = self.ds.query(sql, params)
         return rows[0] if rows else None
 
     def _load_payment_term_lines(self, term_id: Any) -> List[Dict[str, Any]]:
-        return self.ds.query(
-            'SELECT * FROM {0} WHERE payment_term_id = ? ORDER BY seq'
-            .format(_payment_term_line_table()), [term_id])
+        table = _payment_term_line_table()
+        sql, params = apply_tenant_scope(
+            'SELECT * FROM {0} WHERE payment_term_id = ? ORDER BY seq'.format(table),
+            [term_id], table, data_source=self.ds)
+        return self.ds.query(sql, params)
 
     def _insert_schedule(self, row: Dict[str, Any]) -> int:
         row = dict(row)
