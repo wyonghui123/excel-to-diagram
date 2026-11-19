@@ -21,6 +21,7 @@ from meta.core.delivery.lifecycle import (
     assert_transition,
     derive_status,
     is_terminal,
+    lint_config,
     milestone_order,
     milestone_reached,
 )
@@ -242,3 +243,64 @@ def test_applicable_milestones_default_and_custom():
     assert applicable_milestones() == ("draft", "arrived", "posted")
     assert applicable_milestones(_cfg("released→shipped→arrived")) == (
         "draft", "released", "shipped", "arrived")
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# 配置 lint L1–L7（T5）
+# ─────────────────────────────────────────────────────────────────────────────
+
+def test_lint_l1_rejects_unordered_flow():
+    with pytest.raises(DeliveryStateError) as exc:
+        DeliveryTypeConfig.from_row({"milestone_flow": "shipped→released→arrived"})
+    assert exc.value.code == DLV_CONFIG_INVALID
+    assert "L1" in str(exc.value)
+
+
+def test_lint_l2_requires_arrived_or_posted():
+    with pytest.raises(DeliveryStateError) as exc:
+        DeliveryTypeConfig.from_row({"milestone_flow": "released→shipped"})
+    assert exc.value.code == DLV_CONFIG_INVALID
+    assert "L2" in str(exc.value)
+
+
+def test_lint_l3_asn_requires_shipped():
+    with pytest.raises(DeliveryStateError) as exc:
+        DeliveryTypeConfig.from_row({
+            "milestone_flow": "arrived→posted", "asn_required": 1})
+    assert exc.value.code == DLV_CONFIG_INVALID
+    assert "L3" in str(exc.value)
+
+
+def test_lint_l4_pod_requires_arrived():
+    with pytest.raises(DeliveryStateError) as exc:
+        DeliveryTypeConfig.from_row({
+            "milestone_flow": "posted", "pod_required": 1})
+    assert exc.value.code == DLV_CONFIG_INVALID
+    assert "L4" in str(exc.value)
+
+
+def test_lint_l5_putaway_requires_posted():
+    with pytest.raises(DeliveryStateError) as exc:
+        DeliveryTypeConfig.from_row({
+            "milestone_flow": "released→shipped→arrived", "putaway_required": 1})
+    assert exc.value.code == DLV_CONFIG_INVALID
+    assert "L5" in str(exc.value)
+
+
+def test_lint_l6_rejection_outbound_is_warning_only():
+    cfg = DeliveryTypeConfig(milestone_flow=("arrived", "posted"),
+                             rejection_enabled=True)
+    warnings = lint_config(cfg, direction="outbound")
+    assert len(warnings) == 1 and "L6" in warnings[0]
+    assert lint_config(cfg, direction="inbound") == []
+
+
+def test_lint_valid_config_passes():
+    cfg = DeliveryTypeConfig.from_row({
+        "milestone_flow": "released→shipped→arrived→posted→closed",
+        "asn_required": 1, "pod_required": 1, "putaway_required": 1,
+        "rejection_enabled": 1, "carrier_required": 1,
+    })
+    assert cfg.milestone_flow[-1] == "closed"
+    assert lint_config(cfg, direction="inbound") == []
+

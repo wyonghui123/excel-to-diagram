@@ -2468,7 +2468,7 @@ class ReceiptService:
         if direction in ('outbound', 'internal') and 'posted_out_at' in columns:
             fields['posted_out_at'] = facts.get('posted_out_at') or now
         cfg = load_type_config(self.ds, facts.get('document_type_id'),
-                               facts.get('doc_type'))
+                               facts.get('doc_type'), direction=direction)
         try:
             advance_milestone(self.ds, delivery_id, fields, cfg=cfg,
                               allowed_from=(STATUS_DRAFT,))

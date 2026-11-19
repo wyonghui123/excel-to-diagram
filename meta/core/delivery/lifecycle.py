@@ -16,12 +16,15 @@
 """
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from meta.core.yaml_loader import load_yaml_file
+
+logger = logging.getLogger(__name__)
 
 # ─────────────────────────────────────────────────────────────────────────────
 # 常量（仅放 spec 固定语义；里程碑顺序一律读 YAML）
@@ -167,7 +170,7 @@ class DeliveryTypeConfig:
                 DLV_CONFIG_INVALID,
                 "advance_rule={0!r} 非法（合法值: {1}）".format(rule, list(ADVANCE_RULES)))
 
-        return cls(
+        cfg = cls(
             milestone_flow=_normalize_flow(_get(row, "milestone_flow")),
             asn_required=bool(_get(row, "asn_required") or False),
             pod_required=bool(_get(row, "pod_required") or False),
@@ -176,6 +179,63 @@ class DeliveryTypeConfig:
             putaway_required=bool(_get(row, "putaway_required") or False),
             advance_rule=rule,
         )
+        lint_config(cfg)
+        return cfg
+
+
+def lint_config(cfg: DeliveryTypeConfig,
+                direction: Optional[str] = None) -> List[str]:
+    """交付类型配置 lint（spec §4.5 L1–L7，加载期执行）。
+
+    L1–L5 违规抛 `DLV_CONFIG_INVALID`；L6 只在给定 `direction` 时产出警告；
+    L7（doc_type 唯一方向）由既有的 category → direction 校验负责。
+    未配置 `milestone_flow`（旧库 NULL）按默认链处理，不参与 L1/L2。
+    """
+    flow = cfg.milestone_flow
+
+    # L1：只含 flow 里程碑子集且顺序固定（子集由 _normalize_flow 保证）
+    if flow:
+        order = [m for m in milestone_order() if m != DRAFT]
+        positions = [order.index(m) for m in flow]
+        if positions != sorted(positions):
+            raise DeliveryStateError(
+                DLV_CONFIG_INVALID,
+                "L1 milestone_flow 顺序必须固定为 {0}，实际 {1}".format(
+                    order, list(flow)))
+
+        # L2：至少含到货或过账之一
+        if "arrived" not in flow and "posted" not in flow:
+            raise DeliveryStateError(
+                DLV_CONFIG_INVALID,
+                "L2 milestone_flow 至少需含 arrived / posted，实际 {0}".format(
+                    list(flow)))
+
+    # L3 / L4 / L5：开关必须与 flow 节点匹配
+    if cfg.asn_required and "shipped" not in flow:
+        raise DeliveryStateError(
+            DLV_CONFIG_INVALID,
+            "L3 asn_required=1 要求 milestone_flow 含 shipped，实际 {0}".format(
+                list(flow)))
+    if cfg.pod_required and "arrived" not in flow:
+        raise DeliveryStateError(
+            DLV_CONFIG_INVALID,
+            "L4 pod_required=1 要求 milestone_flow 含 arrived，实际 {0}".format(
+                list(flow)))
+    if cfg.putaway_required and "posted" not in flow:
+        raise DeliveryStateError(
+            DLV_CONFIG_INVALID,
+            "L5 putaway_required=1 要求 milestone_flow 含 posted，实际 {0}".format(
+                list(flow)))
+
+    # L6：拒收只对入库方向生效（警告，不阻断加载）
+    warnings: List[str] = []
+    if cfg.rejection_enabled and direction is not None \
+            and str(direction).strip().lower() != "inbound":
+        message = ("L6 rejection_enabled=1 但 direction={0!r}，"
+                   "拒收配置不会生效".format(direction))
+        warnings.append(message)
+        logger.warning('[delivery] %s', message)
+    return warnings
 
 
 def _coerce_config(cfg: Any) -> DeliveryTypeConfig:
@@ -375,8 +435,12 @@ def table_columns(ds: Any, table: str) -> set:
 
 
 def load_type_config(ds: Any, document_type_id: Any = None,
-                     doc_type: Any = None) -> DeliveryTypeConfig:
-    """按单据类型装载交付配置；缺失时按 doc_type 兜底（与 v296 种子同源）。"""
+                     doc_type: Any = None,
+                     direction: Any = None) -> DeliveryTypeConfig:
+    """按单据类型装载交付配置；缺失时按 doc_type 兜底（与 v296 种子同源）。
+
+    加载即执行 L1–L5 校验；给定 `direction` 时追加 L6 警告。
+    """
     row = None
     try:
         if document_type_id is not None and document_type_id != "":
@@ -393,8 +457,11 @@ def load_type_config(ds: Any, document_type_id: Any = None,
         row = None
 
     if row is None and doc_type in _DOC_TYPE_FALLBACK_FLOW:
-        return DeliveryTypeConfig(milestone_flow=_DOC_TYPE_FALLBACK_FLOW[doc_type])
-    return DeliveryTypeConfig.from_row(row)
+        cfg = DeliveryTypeConfig(milestone_flow=_DOC_TYPE_FALLBACK_FLOW[doc_type])
+    else:
+        cfg = DeliveryTypeConfig.from_row(row)
+    lint_config(cfg, direction)
+    return cfg
 
 
 def advance_milestone(ds: Any, delivery_id: Any, fields: Mapping[str, Any], *,

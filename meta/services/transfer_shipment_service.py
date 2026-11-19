@@ -300,7 +300,8 @@ class TransferShipmentService:
                 'posted_out_at': now,
             }
             cfg = load_type_config(self.ds, facts.get('document_type_id'),
-                                   facts.get('doc_type') or DOC_TYPE)
+                                   facts.get('doc_type') or DOC_TYPE,
+                                   direction=facts.get('direction') or DIRECTION)
             try:
                 advance_milestone(self.ds, header['id'], fields, cfg=cfg,
                                   allowed_from=(STATUS_DRAFT,))
