@@ -34,6 +34,8 @@ import logging
 import time
 from typing import Any, Dict, List, Optional
 
+from meta.core.tenant_sql_guard import apply_tenant_scope
+
 logger = logging.getLogger(__name__)
 
 LINE_TABLE = 'sales_order_lines'
@@ -450,8 +452,10 @@ class SalesOrderFulfillmentService:
                     "GROUP BY {id_col}"
                 ).format(id_col=id_col, table=table, type_col=type_col,
                          ph=','.join(['?'] * len(chunk)))
+                sql, sql_params = apply_tenant_scope(
+                    sql, [object_type] + list(chunk), table, data_source=ds)
                 try:
-                    rows = ds.query(sql, [object_type] + list(chunk))
+                    rows = ds.query(sql, sql_params)
                 except Exception as e:
                     logger.debug('[fulfillment] 审计水位不可用（%s）: %s', table, e)
                     continue

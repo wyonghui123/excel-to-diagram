@@ -12,6 +12,7 @@ from openpyxl.styles import PatternFill, Font, Alignment, Border, Side
 
 from meta.core.models import MetaObject, registry, ImportExportConfig, QueryOperator, FieldStorage
 from meta.core.datasource import DataSource
+from meta.core.tenant_sql_guard import apply_tenant_scope, tenant_condition
 from meta.services.manage_service import ManageService, BatchOperationResult, CreateRequest, UpdateRequest, DeleteRequest
 from meta.services.query_service import QueryService, SearchRequest, QueryCondition
 from meta.services.hierarchy_filter_service import HierarchyFilterService
@@ -2512,7 +2513,10 @@ class ImportExportService:
                 sql = "SELECT id, {0} FROM {1} WHERE id IN ({2})".format(
                     lookup_field, parent_obj.table_name, placeholders
                 )
-                cursor = self.data_source.execute(sql, tuple(parent_ids))
+                sql, sql_params = apply_tenant_scope(
+                    sql, list(parent_ids), parent_obj.table_name,
+                    data_source=self.data_source)
+                cursor = self.data_source.execute(sql, tuple(sql_params))
                 value_maps[col_idx] = {row[0]: row[1] for row in cursor.fetchall()}
             except Exception as e:
                 logger.warning(
@@ -3274,10 +3278,12 @@ class ImportExportService:
                         bo_ids.add(tid)
                 if bo_ids:
                     # 动态构建 LEFT JOIN 链 (bo → sm → sd → d)
-                    sql = self._build_hierarchy_join_sql('business_object', list(bo_ids))
-                    if sql:
+                    built = self._build_hierarchy_join_sql('business_object', list(bo_ids))
+                    if built:
+                        sql, sql_params = built
                         try:
-                            rows = self.data_source.execute(sql).fetchall()
+                            rows = self.data_source.execute(
+                                sql, tuple(sql_params)).fetchall()
                             for row in rows:
                                 # SELECT 顺序: id, code, name, sm_name, sd_name, d_name
                                 cache['bo_with_hierarchy'][row[0]] = {
@@ -3396,10 +3402,11 @@ class ImportExportService:
                     f"parent_cache={len(cache['parent_by_type_id'])}")
         return cache
 
-    def _build_hierarchy_join_sql(self, object_type: str, ids: list) -> Optional[str]:
+    def _build_hierarchy_join_sql(self, object_type: str, ids: list):
         """[perf-2026-06-30] 构建 BO + 层级链 LEFT JOIN SQL, 一次查所有 BO 及其层级.
 
-        Returns SQL 字符串 或 None (无法构建时)
+        Returns ``(sql, params)`` 或 None (无法构建时)。LEFT JOIN 父表的
+        租户谓词进 ON 子句，主表谓词进 WHERE。
 
         注意: meta.core.models.registry 可能未在测试/独立调用中加载, 所以
         本方法优先从 hierarchies.yaml 读 table_name, 失败时再 fallback 到 registry.
@@ -3419,6 +3426,7 @@ class ImportExportService:
                 return None
 
             join_parts = []
+            join_params = []
             select_parts = ["t0.id", "t0.code", "t0.name"]
             table_idx = 0
             current = object_type
@@ -3435,23 +3443,36 @@ class ImportExportService:
                 table_idx += 1
                 parent_alias = "t{0}".format(table_idx)
                 child_alias = "t{0}".format(table_idx - 1)
+                on_clause = "{0}.{1} = {2}.id".format(
+                    child_alias, fk_field, parent_alias)
+                scope_sql, scope_params = tenant_condition(
+                    parent_table, self.data_source,
+                    column_prefix=parent_alias + '.')
+                if scope_sql:
+                    on_clause += ' AND ' + scope_sql
+                    join_params.extend(scope_params)
                 join_parts.append(
-                    "LEFT JOIN {0} {1} ON {2}.{3} = {1}.id".format(
-                        parent_table, parent_alias, child_alias, fk_field
+                    "LEFT JOIN {0} {1} ON {2}".format(
+                        parent_table, parent_alias, on_clause
                     )
                 )
                 name_key = parent_object + '_name'
                 select_parts.append("{0}.name as {1}".format(parent_alias, name_key))
                 current = parent_object
 
+            where_sql = "t0.id IN ({0})".format(','.join('?' * len(ids)))
+            base_sql, base_params = tenant_condition(
+                table_name, self.data_source, column_prefix='t0.')
+            if base_sql:
+                where_sql += ' AND ' + base_sql
             sql = ("SELECT {0} FROM {1} t0 {2} "
-                   "WHERE t0.id IN ({3})").format(
+                   "WHERE {3}").format(
                 ', '.join(select_parts),
                 table_name,
                 ' '.join(join_parts),
-                ','.join('?' * len(ids))
+                where_sql,
             )
-            return sql
+            return sql, join_params + list(ids) + base_params
         except Exception:
             return None
 
@@ -5308,6 +5329,7 @@ class ImportExportService:
         object_to_level = {l.get('object'): l for l in levels}
         current = object_type
         join_parts = []
+        join_params = []
         select_parts = ["t0.id", "t0.code", "t0.name"]
         result_keys = ['id', 'code', 'name']
         table_idx = 0
@@ -5328,9 +5350,17 @@ class ImportExportService:
             table_idx += 1
             parent_alias = "t{0}".format(table_idx)
             child_alias = "t{0}".format(table_idx - 1)
+            on_clause = "{0}.{1} = {2}.id".format(
+                child_alias, fk_field, parent_alias)
+            scope_sql, scope_params = tenant_condition(
+                parent_table, self.data_source,
+                column_prefix=parent_alias + '.')
+            if scope_sql:
+                on_clause += ' AND ' + scope_sql
+                join_params.extend(scope_params)
             join_parts.append(
-                "LEFT JOIN {0} {1} ON {2}.{3} = {1}.id".format(
-                    parent_table, parent_alias, child_alias, fk_field
+                "LEFT JOIN {0} {1} ON {2}".format(
+                    parent_table, parent_alias, on_clause
                 )
             )
             name_key = parent_object + '_name'
@@ -5339,12 +5369,19 @@ class ImportExportService:
 
             current = parent_object
 
-        sql = "SELECT {0} FROM {1} t0 {2} WHERE t0.id = ? LIMIT 1".format(
-            ', '.join(select_parts), table_name, ' '.join(join_parts)
+        where_sql = "t0.id = ?"
+        base_sql, base_params = tenant_condition(
+            table_name, self.data_source, column_prefix='t0.')
+        if base_sql:
+            where_sql += ' AND ' + base_sql
+        sql = "SELECT {0} FROM {1} t0 {2} WHERE {3} LIMIT 1".format(
+            ', '.join(select_parts), table_name, ' '.join(join_parts),
+            where_sql
         )
 
         try:
-            cursor = self.data_source.execute(sql, (entity_id,))
+            cursor = self.data_source.execute(
+                sql, tuple(join_params + [entity_id] + base_params))
             row = cursor.fetchone()
             if row:
                 result = {}

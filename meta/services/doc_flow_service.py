@@ -21,6 +21,7 @@ from meta.core.doc_flow_derive_engine import _consumed_in_pool, _num
 from meta.core.doc_flow_schema import DOC_FLOW_CONSUMED_VIEW
 from meta.core.models import registry
 from meta.core.rule_provider import get_doc_flow_rule, list_doc_flow_rules
+from meta.core.tenant_sql_guard import apply_tenant_scope, tenant_condition
 
 logger = logging.getLogger(__name__)
 
@@ -187,6 +188,11 @@ class DocFlowService:
                 continue
             where.append("CAST(s.{0} AS TEXT) LIKE ?".format(field.db_column))
             params.append("%{0}%".format(value))
+        tenant_sql, tenant_params = tenant_condition(
+            obj.table_name, self.app_ds, column_prefix="s.")
+        if tenant_sql:
+            where.append(tenant_sql)
+            params.extend(tenant_params)
         where_sql = " WHERE " + " AND ".join(where)
 
         count_rows = self.app_ds.execute(
@@ -342,11 +348,11 @@ class DocFlowService:
         obj, id_field, qty_field = self._source_meta(rule)
         pool = rule.get("pool") or "default"
         for item in items:
-            rows = self.app_ds.execute(
+            sql, sql_params = apply_tenant_scope(
                 "SELECT {0} FROM {1} WHERE {2} = ?".format(
                     qty_field.db_column, obj.table_name, id_field.db_column),
-                (item["source_id"],),
-            ).fetchall()
+                [item["source_id"]], obj.table_name, data_source=self.app_ds)
+            rows = self.app_ds.execute(sql, tuple(sql_params)).fetchall()
             if not rows:
                 raise DocFlowServiceError(
                     "DOC_FLOW_SOURCE_NOT_FOUND",
@@ -498,13 +504,13 @@ class DocFlowService:
                 logger.warning("聚合子对象缺少父字段/表名: %s", child.id)
                 continue
             try:
-                rows = self.app_ds.execute(
+                sql, sql_params = apply_tenant_scope(
                     "SELECT CAST({id_col} AS TEXT) FROM {table}"
                     " WHERE CAST({fk} AS TEXT) = ?".format(
                         id_col=id_field.db_column,
                         table=child.table_name, fk=fk),
-                    (rid,),
-                ).fetchall()
+                    [rid], child.table_name, data_source=self.app_ds)
+                rows = self.app_ds.execute(sql, tuple(sql_params)).fetchall()
             except Exception:
                 # 跨应用子表可能不在当前库（如未安装的服务应用），追溯降级跳过
                 logger.warning("聚合子对象查询失败，已跳过: %s", child.id,
@@ -559,12 +565,12 @@ class DocFlowService:
         if not fk or id_field is None or not obj.table_name:
             return ""
         try:
-            rows = self.app_ds.execute(
+            sql, sql_params = apply_tenant_scope(
                 "SELECT CAST({fk} AS TEXT) FROM {table}"
                 " WHERE CAST({id_col} AS TEXT) = ?".format(
                     fk=fk, table=obj.table_name, id_col=id_field.db_column),
-                (rid,),
-            ).fetchall()
+                [rid], obj.table_name, data_source=self.app_ds)
+            rows = self.app_ds.execute(sql, tuple(sql_params)).fetchall()
         except Exception:
             logger.warning("行对象反查单据头失败: %s", obj.id, exc_info=True)
             return ""

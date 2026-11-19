@@ -27,6 +27,8 @@
 
 from typing import Any, Dict, Optional
 
+from meta.core.tenant_sql_guard import apply_tenant_scope
+
 EXTERNAL_SOURCE_UNSUPPORTED = 'EXTERNAL_SOURCE_UNSUPPORTED'
 
 
@@ -72,10 +74,11 @@ class ManualOverrideAdapter(ExternalRateAdapter):
             code = self.source_code or sku
             if not code:
                 return None
-            rows = self.ds.query(
+            sql, sql_params = apply_tenant_scope(
                 "SELECT {cols} FROM {table} WHERE code = ?".format(
                     cols=', '.join(self.COLUMNS), table=self.TABLE),
-                [code])
+                [code], self.TABLE, data_source=self.ds)
+            rows = self.ds.query(sql, sql_params)
             if not rows:
                 return None
             # 内存库测试表由用例自建，列可能不全 —— 一律 row.get 容错

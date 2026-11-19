@@ -11,6 +11,8 @@
 
 from typing import Optional
 
+from meta.core.tenant_sql_guard import apply_tenant_scope, tenant_condition
+
 
 def _to_int(value) -> int:
     try:
@@ -97,10 +99,12 @@ class OrgContextResolver:
 
     def single_active_org(self) -> int:
         """仅当系统只有一个活跃组织时兜底；多组织不猜。"""
+        table = _table('org')
         try:
-            rows = self._ds.query(
+            sql, sql_params = apply_tenant_scope(
                 "SELECT id FROM {0} WHERE status = 'active' ORDER BY id"
-                .format(_table('org')))
+                .format(table), [], table, data_source=self._ds)
+            rows = self._ds.query(sql, sql_params)
         except Exception:
             rows = []
         if len(rows) == 1:
@@ -152,11 +156,17 @@ class OrgContextResolver:
         if not line_table or not loc_table:
             return 0
         try:
-            rows = self._ds.query(
-                'SELECT DISTINCT loc.org_id FROM {0} l '
-                'JOIN {1} loc ON loc.id = l.plant_location_id '
-                'WHERE l.order_id = ? AND loc.org_id IS NOT NULL '
-                'AND loc.org_id > 0'.format(line_table, loc_table), [order_id])
+            sql = ('SELECT DISTINCT loc.org_id FROM {0} l '
+                   'JOIN {1} loc ON loc.id = l.plant_location_id '
+                   'WHERE l.order_id = ? AND loc.org_id IS NOT NULL '
+                   'AND loc.org_id > 0'.format(line_table, loc_table))
+            params = [order_id]
+            scope_sql, scope_params = tenant_condition(
+                line_table, self._ds, column_prefix='l.')
+            if scope_sql:
+                sql += ' AND ' + scope_sql
+                params.extend(scope_params)
+            rows = self._ds.query(sql, params)
         except Exception:
             return 0
         org_ids = {_to_int(row.get('org_id')) for row in rows}

@@ -25,6 +25,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, List, Optional
 
 from meta.core.doc_flow_reversal import release_target_edges
+from meta.core.tenant_sql_guard import tenant_condition
 from meta.core.delivery.lifecycle import (
     DeliveryStateError,
     advance_milestone,
@@ -829,27 +830,42 @@ class ShipmentService:
 
         counted = "'{0}', '{1}', '{2}'".format(
             STATUS_SHIPPED, STATUS_DELIVERED, STATUS_CLOSED)
+        line_table = _line_table()
+        schedule_table = _schedule_table()
+        line_cond, line_params = tenant_condition(line_table, self.ds)
+        sched_cond, sched_params = tenant_condition(schedule_table, self.ds)
+        line_tenant = (' AND ' + line_cond) if line_cond else ''
         delivered_sum = (
             '(SELECT COALESCE(SUM(qty), 0) FROM {0} '
-            ' WHERE schedule_id = ? AND status IN ({1}))'.format(
-                _line_table(), counted))
+            ' WHERE schedule_id = ?{2} AND status IN ({1}))'.format(
+                line_table, counted, line_tenant))
         last_delivery = (
             '(SELECT delivery_id FROM {0} '
-            ' WHERE schedule_id = ? AND status IN ({1}) '
-            ' ORDER BY id DESC LIMIT 1)'.format(_line_table(), counted))
+            ' WHERE schedule_id = ?{2} AND status IN ({1}) '
+            ' ORDER BY id DESC LIMIT 1)'.format(
+                line_table, counted, line_tenant))
         now = _now()
         for schedule_id in ids:
-            self.ds.execute(
+            sql = (
                 'UPDATE %s SET delivered_qty = %s, '
                 'status = CASE WHEN promised_qty IS NOT NULL '
                 '              AND %s >= promised_qty '
                 '         THEN ? ELSE ? END, '
                 'delivery_id = %s, '
                 'updated_at = ? WHERE id = ?' % (
-                    _schedule_table(), delivered_sum, delivered_sum,
-                    last_delivery),
-                [schedule_id, schedule_id, SCHEDULE_STATUS_COMPLETED,
-                 'confirmed', schedule_id, now, schedule_id])
+                    schedule_table, delivered_sum, delivered_sum,
+                    last_delivery))
+            params = (
+                ([schedule_id] + line_params)          # delivered_qty 子查询
+                + ([schedule_id] + line_params)        # CASE 比较子查询
+                + [SCHEDULE_STATUS_COMPLETED, 'confirmed']
+                + ([schedule_id] + line_params)        # delivery_id 子查询
+                + [now, schedule_id]
+            )
+            if sched_cond:
+                sql += ' AND ' + sched_cond
+                params.extend(sched_params)
+            self.ds.execute(sql, params)
 
     def _recompute_order_fulfillment(self, order_id) -> None:
         if _blank(order_id):
@@ -864,14 +880,26 @@ class ShipmentService:
                            order_id, exc)
 
     def _mark_reversed(self, delivery_id, now, reason) -> None:
-        self.ds.execute(
+        header_table = _header_table()
+        line_table = _line_table()
+        h_cond, h_params = tenant_condition(header_table, self.ds)
+        l_cond, l_params = tenant_condition(line_table, self.ds)
+        header_sql = (
             'UPDATE %s SET status = ?, reversed_at = ?, reversal_reason = ?, '
-            'updated_at = ? WHERE id = ?' % _header_table(),
-            [STATUS_REVERSED, now, reason, now, delivery_id])
-        self.ds.execute(
+            'updated_at = ? WHERE id = ?' % header_table)
+        header_params = [STATUS_REVERSED, now, reason, now, delivery_id]
+        if h_cond:
+            header_sql += ' AND ' + h_cond
+            header_params.extend(h_params)
+        self.ds.execute(header_sql, header_params)
+        line_sql = (
             'UPDATE %s SET status = ?, updated_at = ? WHERE delivery_id = ? '
-            'AND status <> ?' % _line_table(),
-            [STATUS_REVERSED, now, delivery_id, STATUS_CANCELLED])
+            'AND status <> ?' % line_table)
+        line_params = [STATUS_REVERSED, now, delivery_id, STATUS_CANCELLED]
+        if l_cond:
+            line_sql += ' AND ' + l_cond
+            line_params.extend(l_params)
+        self.ds.execute(line_sql, line_params)
 
     # ------------------------------------------------------------------ 行编辑 / 删除
 

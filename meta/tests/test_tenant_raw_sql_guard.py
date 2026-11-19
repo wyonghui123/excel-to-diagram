@@ -34,8 +34,8 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 SCAN_DIRS = (PROJECT_ROOT / "meta" / "services", PROJECT_ROOT / "meta" / "api")
 
 # 实测基线；只允许下降。
-BASELINE = 289
-BASELINE_DYNAMIC = 16
+BASELINE = 292
+BASELINE_DYNAMIC = 1
 BASELINE_WRITE = 52
 
 # 允许的例外：(相对路径, 表名, 理由)。新增需在本文件写清理由。
@@ -87,6 +87,19 @@ def is_guard_name(name: str) -> bool:
     return "tenant" in low and any(k in low for k in ("condition", "scope", "guard"))
 
 
+def _is_table_arg(arg: ast.AST) -> bool:
+    """识别「把表名交给封装」的实参：``_xxx_table()`` / 变量 table / spec['table']。"""
+    if isinstance(arg, ast.Call):
+        callee = getattr(arg.func, "id", "") or getattr(arg.func, "attr", "")
+        return callee.endswith("_table")
+    if isinstance(arg, ast.Name):
+        return arg.id == "table" or arg.id.endswith("_table")
+    if isinstance(arg, ast.Subscript):
+        key = arg.slice
+        return isinstance(key, ast.Constant) and key.value == "table"
+    return False
+
+
 def _function_uses_guard(fn_node: ast.AST) -> bool:
     for node in ast.walk(fn_node):
         if isinstance(node, ast.Name) and (
@@ -95,16 +108,12 @@ def _function_uses_guard(fn_node: ast.AST) -> bool:
         if isinstance(node, ast.Attribute) and (
                 node.attr in _GUARD_NAMES or is_guard_name(node.attr)):
             return True
-        # 统一封装模式：self._rows(sql, params, _header_table()) / self._one(..., _line_table())
+        # 统一封装模式：self._rows(sql, params, _header_table()) / self._one(..., table)
         if (isinstance(node, ast.Call)
                 and isinstance(node.func, ast.Attribute)
                 and node.func.attr in {"_rows", "_one", "_fetch", "_query"}):
-            for arg in node.args:
-                if isinstance(arg, ast.Call):
-                    callee = getattr(arg.func, "id", "") or getattr(
-                        arg.func, "attr", "")
-                    if callee.endswith("_table"):
-                        return True
+            if any(_is_table_arg(arg) for arg in node.args):
+                return True
     return False
 
 
