@@ -25,6 +25,7 @@ from meta.core.delivery.lifecycle import (
     applicable_milestones,
     load_type_config,
     milestone_metadata,
+    milestone_order,
     milestone_reached,
     transition_rules,
 )
@@ -135,7 +136,9 @@ def build_delivery_timeline(ds: Any, record: Mapping[str, Any], *,
                            _get(record, 'direction'))
     lines = _load_lines(ds, delivery_id)
     enabled = set(applicable_milestones(cfg))
-    flow = tuple(m for m in enabled if m != DRAFT)
+    # 按 delivery.yaml 顺序构造启用链，保证跳步里程碑计算稳定
+    flow = tuple(m for m in milestone_order()
+                 if m != DRAFT and m in enabled)
 
     milestones: List[Dict[str, Any]] = []
     for node in milestone_metadata():

@@ -112,3 +112,23 @@ def test_permission_code_keeps_legacy_points():
     assert permission_code('purchase_delivery', 'confirm_received') == 'receipt:post'
     assert permission_code('internal_transfer', 'confirm_posted') == \
         'transfer_shipment:transfer_shipment_post'
+
+
+def test_legacy_page_action_catalog_unchanged():
+    """T12：旧页面仍走各自状态机规则，统一契约不删除兼容动作。"""
+    from meta.core.yaml_loader import load_yaml_file
+
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+    def _actions(name):
+        obj = load_yaml_file(os.path.join(root, 'schemas', name))
+        return {rule.action_ref for rule in obj.get_state_transitions()
+                if rule.action_ref}
+
+    shipment = _actions('shipment.yaml')
+    assert {'shipment:release', 'shipment:stage', 'shipment:ship',
+            'shipment:receive', 'shipment:reverse', 'shipment:close',
+            'shipment:cancel'} <= shipment
+
+    receipt = _actions('receipt.yaml')
+    assert {'receipt:post', 'receipt:cancel', 'receipt:reverse'} <= receipt
