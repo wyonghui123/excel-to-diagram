@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-11-19 06:55:24.325265
+-- 生成时间: 2026-11-19 18:11:03.705989
 
 -- 地址: 结构化地址库（支持对象）：国家 / 省 / 市 / 区 / 街道 / 门牌 / 邮编分列 + 格式化全文；只被引用，不承载用途 / 角色
 CREATE TABLE IF NOT EXISTS addresses (
@@ -992,7 +992,8 @@ CREATE VIEW IF NOT EXISTS v_delivery_line_unified AS SELECT
   h.delivery_no                                   AS delivery_no,
   CASE WHEN COALESCE(h.document_category, 'standard') = 'return'
        THEN 'sales_return' ELSE 'sales_delivery' END AS doc_type,
-  'outbound'                                      AS direction,
+  CASE WHEN COALESCE(h.document_category, 'standard') = 'return'
+       THEN 'inbound' ELSE 'outbound' END         AS direction,
   CASE h.status WHEN 'staged' THEN 'released'
                 WHEN 'delivered' THEN 'arrived'
                 ELSE h.status END                 AS header_status,
@@ -3180,7 +3181,8 @@ CREATE VIEW IF NOT EXISTS receipts AS SELECT d.id,
        d.updated_at,
        d.tenant_id
 FROM deliveries d
-WHERE (d.doc_type IN ('purchase_delivery', 'sales_return', 'purchase_return')
+WHERE (d.doc_type IN ('purchase_delivery', 'purchase_return')
+       OR (d.doc_type = 'sales_return' AND d.source_doc_type = 'sales_return')
        OR (d.doc_type = 'internal_transfer'
            AND d.title_transfer_point = 'arrival'))
 
@@ -3213,7 +3215,8 @@ CREATE VIEW IF NOT EXISTS receipt_lines AS SELECT l.id,
 FROM delivery_lines l
 WHERE l.delivery_id IN (
     SELECT d.id FROM deliveries d
-    WHERE (d.doc_type IN ('purchase_delivery', 'sales_return', 'purchase_return')
+    WHERE (d.doc_type IN ('purchase_delivery', 'purchase_return')
+           OR (d.doc_type = 'sales_return' AND d.source_doc_type = 'sales_return')
            OR (d.doc_type = 'internal_transfer'
                AND d.title_transfer_point = 'arrival')))
 
@@ -3915,7 +3918,11 @@ CREATE VIEW IF NOT EXISTS shipments AS SELECT d.id,
             WHEN 'arrived' THEN 'delivered'
             ELSE d.status END AS status,
        d.source,
-       d.document_category,
+       CASE WHEN (COALESCE(NULLIF((SELECT td.document_category
+                                   FROM type_definitions td
+                                   WHERE td.id = d.document_type_id), ''),
+                           d.document_category, 'standard')) = 'return'
+            THEN 'return' ELSE 'standard' END AS document_category,
        d.reversed_at,
        d.reversal_reason,
        d.remark,
@@ -3924,6 +3931,8 @@ CREATE VIEW IF NOT EXISTS shipments AS SELECT d.id,
        d.tenant_id
 FROM deliveries d
 WHERE d.doc_type = 'sales_delivery'
+   OR (d.doc_type = 'sales_return'
+       AND COALESCE(d.source_doc_type, '') <> 'sales_return')
 
 
 -- 交货行: 交货单行（挂载计划行）
@@ -3946,7 +3955,10 @@ CREATE VIEW IF NOT EXISTS shipment_lines AS SELECT l.id,
        l.tenant_id
 FROM delivery_lines l
 WHERE l.delivery_id IN (
-    SELECT id FROM deliveries WHERE doc_type = 'sales_delivery')
+    SELECT id FROM deliveries
+     WHERE doc_type = 'sales_delivery'
+        OR (doc_type = 'sales_return'
+            AND COALESCE(source_doc_type, '') <> 'sales_return'))
 
 
 -- 技能: 技能主数据——能力持有（resource_capability）与工序要求（required_skill_id）的共同字典

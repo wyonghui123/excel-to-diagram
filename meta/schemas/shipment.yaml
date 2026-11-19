@@ -66,7 +66,11 @@ view_definition: |
               WHEN 'arrived' THEN 'delivered'
               ELSE d.status END AS status,
          d.source,
-         d.document_category,
+         CASE WHEN (COALESCE(NULLIF((SELECT td.document_category
+                                     FROM type_definitions td
+                                     WHERE td.id = d.document_type_id), ''),
+                             d.document_category, 'standard')) = 'return'
+              THEN 'return' ELSE 'standard' END AS document_category,
          d.reversed_at,
          d.reversal_reason,
          d.remark,
@@ -75,6 +79,8 @@ view_definition: |
          d.tenant_id
   FROM deliveries d
   WHERE d.doc_type = 'sales_delivery'
+     OR (d.doc_type = 'sales_return'
+         AND COALESCE(d.source_doc_type, '') <> 'sales_return')
 table_name: shipments
 description: 交货单头（交货行见 shipment_line）
 display_name_field: delivery_no

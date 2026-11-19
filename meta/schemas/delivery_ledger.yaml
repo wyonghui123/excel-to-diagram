@@ -33,7 +33,8 @@ view_definition: |
     h.delivery_no                                   AS delivery_no,
     CASE WHEN COALESCE(h.document_category, 'standard') = 'return'
          THEN 'sales_return' ELSE 'sales_delivery' END AS doc_type,
-    'outbound'                                      AS direction,
+    CASE WHEN COALESCE(h.document_category, 'standard') = 'return'
+         THEN 'inbound' ELSE 'outbound' END         AS direction,
     CASE h.status WHEN 'staged' THEN 'released'
                   WHEN 'delivered' THEN 'arrived'
                   ELSE h.status END                 AS header_status,

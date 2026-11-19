@@ -43,7 +43,10 @@ view_definition: |
          l.tenant_id
   FROM delivery_lines l
   WHERE l.delivery_id IN (
-      SELECT id FROM deliveries WHERE doc_type = 'sales_delivery')
+      SELECT id FROM deliveries
+       WHERE doc_type = 'sales_delivery'
+          OR (doc_type = 'sales_return'
+              AND COALESCE(source_doc_type, '') <> 'sales_return'))
 display_name_field: id
 parent_object: shipment
 

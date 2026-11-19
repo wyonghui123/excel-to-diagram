@@ -80,7 +80,8 @@ view_definition: |
          d.updated_at,
          d.tenant_id
   FROM deliveries d
-  WHERE (d.doc_type IN ('purchase_delivery', 'sales_return', 'purchase_return')
+  WHERE (d.doc_type IN ('purchase_delivery', 'purchase_return')
+         OR (d.doc_type = 'sales_return' AND d.source_doc_type = 'sales_return')
          OR (d.doc_type = 'internal_transfer'
              AND d.title_transfer_point = 'arrival'))
 table_name: receipts
