@@ -1,0 +1,118 @@
+# pricing 域种子声明（Spec §16 / §17.7）
+#
+# 定位: pricing 是 19 个 BO 组成的业务域，没有单一 schema YAML，
+#       故声明集中在本文件，按对象分节（records 形状，见 §17.3 F5）。
+#
+# 口径:
+#   1. 只声明配置面 13 对象；rate_record（C 类）与 5 个结果表（D 类）永不声明；
+#   2. 引用一律写 {bo, code}，禁止数字主键；
+#   3. 日期唯一来源 = declared_at + 显式 valid_from，禁止 today / 相对日期；
+#   4. 基线 8 对象与 v123 播种链逐项一致（valid_from 按 §17.7 固定，不随运行日漂移）；
+#   5. 无基线 5 对象显式写 []，表示「声明为空」而非「缺失」。
+#
+# 已知差异（与 v123）:
+#   - v123 的 pricing_determinations.valid_from 写 NULL；本声明按 §17.7 固定 2026-01-01。
+#   - rate_tables 无 valid_from 字段（schema 无此列），发布态由 status=approved 表达。
+#
+# F6 暂不扩展: rate_class 枚举无 cost，禁止用 statistical 承载成本价；
+#             成本价走 rate_source=external_quote + 单据侧成本字段（P2 扩展点）。
+
+domain: pricing
+declared_at: 2026-11-18
+
+records:
+  # ── A 结构：无有效期 ─────────────────────────────────────────────────────
+  factor_catalog:
+    - object_type: sales_order_line
+      field_id: item_id
+      source_type: static
+      is_price_relevant: true
+      description: 物料：行级取价主维度
+    - object_type: sales_order
+      field_id: sales_org_id
+      source_type: static
+      is_price_relevant: true
+      description: 销售组织：价目表作用域维度（二期键使用）
+    - object_type: sales_order
+      field_id: customer_account_id
+      source_type: static
+      is_price_relevant: true
+      description: 客户：客户级价目（二期键使用）
+
+  key_schema:
+    - code: KS_ITEM
+      name: 物料匹配键
+      key_fields: [item_id]
+      description: 按物料匹配标准单价
+
+  lookup_sequence:
+    - code: LK_ITEM_STD
+      name: 物料标准查找序列
+      steps:
+        - seq: 1
+          key_schema: {bo: key_schema, code: KS_ITEM}
+      description: 首槽位按物料键查价目行
+
+  rate_type:
+    - code: RT_LIST_PRICE
+      name: 标准单价
+      rate_class: price
+      calc_type: fixed
+      rate_source: rate_record
+      sign: "+"
+      rounding: round
+      numeric_field: unit_price
+      display_scale: "2"
+      manual_allowed: true
+      mandatory: false
+      statistical: false
+      lookup_sequence: {bo: lookup_sequence, code: LK_ITEM_STD}
+      description: 标准单价：取价目行的费率，允许在单据上手工覆盖
+
+  # 显式空：本期无排斥组基线（rate_type.exclusion_group 为空 = 不参与排斥）
+  exclusion_group: []
+
+  # ── B 有效期设置：发布态必须可用 ─────────────────────────────────────────
+  rate_table:
+    - code: PL_STD
+      name: 标准价目表
+      type: standard
+      currency: CNY
+      status: approved
+      description: 全局共享标准价目表（不限定销售组织）
+
+  # steps 为 calc_procedure 的子对象（calc_procedure_step），内嵌声明
+  calc_procedure:
+    - code: PRICE_STD
+      name: 标准销售定价过程
+      procedure_type: pricing
+      result_semantic: price
+      subtotal_keys: []
+      description: 标准销售定价过程：查表得单价 → 按数量放大 → 取整
+      steps:
+        - seq: 10
+          element_type: formula
+          rate_type: {bo: rate_type, code: RT_LIST_PRICE}
+          params: {expr: lookup_amount * base}
+          description: 按匹配键取标准单价，并按计算基（行数量）放大为行金额
+        - seq: 20
+          element_type: round
+          params: {mode: round, digits: 2}
+          description: 按两位小数取整，仅用于展示/入账，不参与累加
+
+  pricing_determination:
+    - code: PD_STD
+      name: 标准定价确定规则
+      rate_table: {bo: rate_table, code: PL_STD}
+      calc_procedure: {bo: calc_procedure, code: PRICE_STD}
+      lookup_sequence: {bo: lookup_sequence, code: LK_ITEM_STD}
+      seq: 100
+      valid_from: 2026-01-01
+      status: active
+      description: 全组织、全单据类型沿用标准价目表与标准定价过程
+
+  # ── 无基线 5：显式空（声明为空，不是缺失）────────────────────────────────
+  allocation_rule: []
+  usage_group: []
+  pricing_period: []
+  external_rate_source: []

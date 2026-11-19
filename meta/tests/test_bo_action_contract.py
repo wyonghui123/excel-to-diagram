@@ -350,3 +350,56 @@ class TestRealRegistryContract:
             for aid in bo_action_registry.list_ids():
                 assert ACTION_ID_PATTERN.match(aid), aid
         _with_isolated_registry(_run)
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# 采购合同审批决策 action（Wave A D5）
+# ─────────────────────────────────────────────────────────────────────────────
+
+class TestPurchaseContractApprovalActions:
+    """采购合同 approve / reject 注册契约（对齐 sales_contract 审批两码）"""
+
+    def test_TC_B1_080_采购合同approve注册契约(self):
+        def _run():
+            from meta.services.bo_action_registrations import register_all_bo_actions
+            register_all_bo_actions(bo_action_registry)
+            meta = bo_action_registry.get('purchase_contract.approve')
+            assert meta is not None
+            assert meta.object_type == 'purchase_contract'
+            assert meta.permission_required == 'purchase_contract:approve'
+            assert meta.requires_auth is True
+            assert meta.idempotent is True
+            assert meta.operation_type == 'action'
+            props = meta.input_schema['properties']
+            assert 'purchase_contract_id' in props
+            assert 'approved_by' in props
+        _with_isolated_registry(_run)
+
+    def test_TC_B1_081_采购合同reject注册契约(self):
+        def _run():
+            from meta.services.bo_action_registrations import register_all_bo_actions
+            register_all_bo_actions(bo_action_registry)
+            meta = bo_action_registry.get('purchase_contract.reject')
+            assert meta is not None
+            assert meta.object_type == 'purchase_contract'
+            assert meta.permission_required == 'purchase_contract:reject'
+            assert meta.requires_auth is True
+            assert meta.idempotent is True
+            assert meta.operation_type == 'action'
+            assert 'purchase_contract_id' in meta.input_schema['properties']
+        _with_isolated_registry(_run)
+
+    def test_TC_B1_082_采购合同price_line注册契约(self):
+        def _run():
+            from meta.services.bo_action_registrations import register_all_bo_actions
+            register_all_bo_actions(bo_action_registry)
+            meta = bo_action_registry.get('purchase_contract.price_line')
+            assert meta is not None
+            assert meta.object_type == 'purchase_contract'
+            assert meta.permission_required == 'purchase_contract:update'
+            assert meta.requires_auth is True
+            assert meta.idempotent is True
+            assert meta.operation_type == 'action'
+            assert meta.input_schema['required'] == ['line_id']
+            assert 'force' in meta.input_schema['properties']
+        _with_isolated_registry(_run)

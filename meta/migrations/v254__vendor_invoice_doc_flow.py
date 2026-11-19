@@ -6,15 +6,14 @@
   §2.3 行来源策略 / §4.2 行字段 / §13 实施波次 W3
 
 内容:
-  1. doc_flow_rule 3 条（ON CONFLICT(rule_id) DO UPDATE，幂等）:
+  1. doc_flow_rule 2 条（ON CONFLICT(rule_id) DO UPDATE，幂等）:
        po_schedule_to_vendor_invoice_line
            purchase_order_schedule.promised_qty → vendor_invoice_line   pool=billing
        receipt_line_to_vendor_invoice_line
            receipt_line.qty_received           → vendor_invoice_line   pool=ap_match
-       vendor_invoice_line_to_credit_memo_line
-           vendor_invoice_line.qty             → vendor_invoice_line   pool=billing
      说明: 红字方向不由规则声明，由 doc_flow_reversal 在冲销时写
      quantity_sign='red' 的边（与既有规则同口径）。
+     （v276 / W14 R-VI-62 已删除原第三条死规则 vendor_invoice_line_to_credit_memo_line。）
   2. 新增只读视图 v_doc_flow_consumed_amount（与 v_doc_flow_consumed_qty 同构，
      按行金额聚合）。既有 5 列 v_doc_flow_consumed_qty 不改动。
 
@@ -50,14 +49,6 @@ RULES = (
         'qty_received',
         'qty',
         'ap_match',
-    ),
-    (
-        'vendor_invoice_line_to_credit_memo_line',
-        'vendor_invoice_line',
-        'vendor_invoice_line',
-        'qty',
-        'qty',
-        'billing',
     ),
 )
 
@@ -192,7 +183,7 @@ def verify(db_path: Path) -> bool:
         for problem in problems:
             print('[v254] FAIL: %s' % problem)
         return False
-    print('[v254] PASS: 3 条流转规则 + 金额消耗视图齐备')
+    print('[v254] PASS: %d 条流转规则 + 金额消耗视图齐备' % len(RULES))
     return True
 
 
@@ -210,7 +201,7 @@ def rollback(db_path: Path) -> bool:
             conn.execute('DELETE FROM %s WHERE rule_id IN (%s)'
                          % (RULE_TABLE, placeholders), list(RULE_IDS))
         conn.commit()
-        print('[v254] 完成: 已删除 3 条规则与金额消耗视图')
+        print('[v254] 完成: 已删除 %d 条规则与金额消耗视图' % len(RULE_IDS))
         return True
     except Exception:
         conn.rollback()

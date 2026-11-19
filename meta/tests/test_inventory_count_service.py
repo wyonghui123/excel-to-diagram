@@ -21,8 +21,9 @@ import pytest
 pytestmark = pytest.mark.unit
 
 from meta.services.inventory_count_service import (
-    INV_COUNT_INCOMPLETE, INV_COUNT_LINE_LOCKED, INV_COUNT_NO_DIFF,
-    INV_COUNT_REASON_REQUIRED, INV_COUNT_STATE_INVALID, INV_DOC_POSTED_LOCKED,
+    INV_COUNT_ALREADY_CORRECTED, INV_COUNT_INCOMPLETE, INV_COUNT_LINE_LOCKED,
+    INV_COUNT_NO_ADJUSTMENT, INV_COUNT_NO_DIFF, INV_COUNT_REASON_REQUIRED,
+    INV_COUNT_STATE_INVALID, INV_DOC_POSTED_LOCKED,
 )
 from meta.services.inventory_guard_service import InventoryError
 from meta.tests import inventory_adjustment_doubles as adj
@@ -423,3 +424,93 @@ def test_line_guards_manual_snapshot_and_edit_whitelist():
     with pytest.raises(InventoryError) as exc:
         service.assert_line_deletable(count_id, manual_id)
     assert exc.value.code == INV_COUNT_STATE_INVALID
+
+
+# ---------------- W14 R-VI-60: 已过账盘点的定向更正 ----------------
+
+def _posted_scene(conn, *, counted=12):
+    """盘 10 / 实盘 12 → 过账生成 +2 差异调整单。"""
+    adj.post_balance(conn, 10)
+    count_id, _data, service = _create_count(conn, tolerance_qty_abs=10)
+    service.start(count_id)
+    line = _lines(conn, count_id)[0]
+    _set_counted(conn, line['id'], counted)
+    service.submit(count_id)
+    return count_id, service, service.post(count_id)
+
+
+def test_correct_reverses_difference_adjustment_keeps_count_posted():
+    conn = adj.build_adjustment_db()
+    count_id, service, posted = _posted_scene(conn)
+    assert adj.balance_qty(conn) == 12.0
+
+    result = service.correct(count_id, reason='仓库复盘更正')
+
+    assert result['status'] == 'posted'
+    assert result['adjustment_id'] == posted['adjustment_id']
+    assert result['correction_reason'] == '仓库复盘更正'
+    assert result['reversal_adjustment_id']
+    # 差异回滚：余额回到盘点前
+    assert adj.balance_qty(conn) == 10.0
+    # 原调整单已红冲，盘点单保持 posted 不可逆
+    original = _rows(
+        conn, 'SELECT status FROM inventory_adjustments WHERE id=?',
+        [posted['adjustment_id']])[0]
+    assert original['status'] == 'reversed'
+    header = _rows(
+        conn, 'SELECT status, generated_adjustment_id FROM inventory_counts '
+        'WHERE id=?', [count_id])[0]
+    assert header['status'] == 'posted'
+    assert header['generated_adjustment_id'] == posted['adjustment_id']
+    # 红字镜像行复制 source_count_line_id，差异回写链闭合
+    mirror = _rows(
+        conn, 'SELECT * FROM inventory_adjustment_lines WHERE adjustment_id=?',
+        [result['reversal_adjustment_id']])
+    assert mirror
+    assert all(row['source_count_line_id'] for row in mirror)
+
+
+def test_correct_requires_reason():
+    conn = adj.build_adjustment_db()
+    count_id, service, _posted = _posted_scene(conn)
+
+    with pytest.raises(InventoryError) as exc:
+        service.correct(count_id, reason='   ')
+
+    assert exc.value.code == INV_COUNT_REASON_REQUIRED
+
+
+def test_correct_rejects_non_posted_count():
+    conn = adj.build_adjustment_db()
+    adj.post_balance(conn, 10)
+    count_id, _data, service = _create_count(conn, tolerance_qty_abs=10)
+
+    with pytest.raises(InventoryError) as exc:
+        service.correct(count_id, reason='未过账不可更正')
+
+    assert exc.value.code == INV_COUNT_STATE_INVALID
+
+
+def test_correct_twice_rejected():
+    conn = adj.build_adjustment_db()
+    count_id, service, _posted = _posted_scene(conn)
+    service.correct(count_id, reason='第一次更正')
+
+    with pytest.raises(InventoryError) as exc:
+        service.correct(count_id, reason='第二次更正')
+
+    assert exc.value.code == INV_COUNT_ALREADY_CORRECTED
+
+
+def test_correct_requires_generated_adjustment():
+    conn = adj.build_adjustment_db()
+    count_id, service, _posted = _posted_scene(conn)
+    conn.execute(
+        'UPDATE inventory_counts SET generated_adjustment_id=NULL WHERE id=?',
+        [count_id])
+    conn.commit()
+
+    with pytest.raises(InventoryError) as exc:
+        service.correct(count_id, reason='无调整单')
+
+    assert exc.value.code == INV_COUNT_NO_ADJUSTMENT

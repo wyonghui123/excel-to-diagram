@@ -186,9 +186,13 @@ def test_auto_crud_disabled_and_crud_actions_are_read_only_sets():
         assert raw['import_export']['auto_crud'] is False
 
     # 头对象：加载后动作面恰为 read/list/create/update，无裸 delete/batch
+    #
+    # W14 R-VI-60：盘点单额外声明 inventory_count_correct（已过账定向更正）。
     for obj in (adjustment, count):
         expected = {'%s_read' % obj.id, '%s_list' % obj.id,
                     '%s_create' % obj.id, '%s_update' % obj.id}
+        if obj.id == 'inventory_count':
+            expected.add('inventory_count_correct')
         assert {action.id for action in obj.actions} == expected
         assert ensure_crud_actions(obj) is obj
         assert {action.id for action in obj.actions} == expected

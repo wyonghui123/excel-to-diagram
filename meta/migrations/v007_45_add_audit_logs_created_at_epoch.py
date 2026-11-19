@@ -56,20 +56,21 @@ TABLES_TO_MIGRATE = [
 ]
 
 
-def migrate_one(db_path: Path, table_spec: dict) -> bool:
+def migrate_one(db_path: Path, table_spec: dict, skip_backup: bool = False) -> bool:
     """迁移单个表 (idempotent)"""
     if not db_path.exists():
         logger.error(f'[SKIP] db not found: {db_path}')
         return False
 
     # Backup
-    ts = datetime.now().strftime('%Y%m%d_%H%M%S')
-    backup_path = db_path.with_suffix(f'.bak.v007_45.{ts}')
-    try:
-        shutil.copy2(db_path, backup_path)
-        logger.info(f'[BACKUP] {backup_path}')
-    except Exception as e:
-        logger.warning(f'[WARN] backup failed: {e}, continue without backup')
+    if not skip_backup:
+        ts = datetime.now().strftime('%Y%m%d_%H%M%S')
+        backup_path = db_path.with_suffix(f'.bak.v007_45.{ts}')
+        try:
+            shutil.copy2(db_path, backup_path)
+            logger.info(f'[BACKUP] {backup_path}')
+        except Exception as e:
+            logger.warning(f'[WARN] backup failed: {e}, continue without backup')
 
     conn = sqlite3.connect(str(db_path))
     cur = conn.cursor()
@@ -135,6 +136,15 @@ def migrate_one(db_path: Path, table_spec: dict) -> bool:
             logger.info(f'[VERIFY] {idx_name}: {"[OK]" if idx_ok else "[FAIL]"}')
 
     conn.close()
+    return True
+
+
+def migrate(db_path: Path, skip_backup: bool = False) -> bool:
+    """migration_runner 入口（原先只有 main()，runner 判定“无 migrate”直接跳过）。"""
+    db_path = Path(db_path)
+    for spec in TABLES_TO_MIGRATE:
+        if not migrate_one(db_path, spec, skip_backup=skip_backup):
+            return False
     return True
 
 

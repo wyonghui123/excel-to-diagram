@@ -237,7 +237,7 @@ def create_vendor_return_handler(params: Dict[str, Any],
         'requested_date': receipt_date,
         'description': '采购退货：%s' % (params.get('return_reason') or ''),
         'origin_purchase_order_id': source_order.get('id'),
-        'origin_receipt_id': receipt_id,
+        'origin_delivery_id': receipt_id,
         'return_reason': params.get('return_reason'),
     }
     header_data = {k: v for k, v in header_data.items() if v is not None}
@@ -327,14 +327,17 @@ def create_vendor_return_handler(params: Dict[str, Any],
                 'project_id': source_order.get('project_id'),
                 'return_to': 'supplier',
                 'remark': params.get('return_reason'),
+                'reason_code': params.get('return_reason'),
             }
             prepared, _order, _doc_type = service.prepare_header(receipt_header)
-            result = service.create_receipt(
-                prepared,
-                [{'schedule_id': item['schedule_id'],
-                  'qty_received': item['qty']} for item in created['lines']])
+            # 契约分支：退货行同时挂蓝字到货行与退货 PO 计划行（投影定位）
+            lines_payload = [
+                {'source_line_id': item['source_receipt_line_id'],
+                 'schedule_id': item['schedule_id'],
+                 'qty_received': item['qty']}
+                for item in created['lines']]
+            result = service.create_receipt(prepared, lines_payload)
             created['receipt_id'] = result['id']
-            _write_schedule_edges(service, result['id'])
     except ReceiptError as exc:
         return _fail(exc.message, exc.rule or 'RETURN_CREATE_FAILED')
 

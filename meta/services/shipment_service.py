@@ -90,6 +90,14 @@ RETURN_TXN_TYPE = 'RETURN_IN'
 RETURN_DOC_FLOW_RULE_ID = 'shipment_line_to_return_in_txn'
 TYPE_TABLE = 'type_definitions'
 
+#: 退货交货逆向契约判别键（line_bo + doc_type），方向/事务类型/边规则以契约为真源
+REVERSE_LINE_BO = 'shipment_line'
+RETURN_DOC_TYPE = 'sales_return'
+
+#: 逆向契约开关（R-RV-0）：与 receipt_service 共用同一个控制参数
+REVERSE_MODE_PARAM = 'sales_return_receipt_mode'
+REVERSE_MODE_RECEIPT = 'receipt'
+
 #: 可编辑 / 可取消 / 可发运确认的抬头状态集合
 EDITABLE_HEADER_STATUSES = (STATUS_DRAFT, STATUS_RELEASED)
 CANCELLABLE_HEADER_STATUSES = (STATUS_DRAFT, STATUS_RELEASED)
@@ -303,6 +311,10 @@ class ShipmentService:
         # 方案 A：方向由单据类别决定（return → 退货入库；其余正向出库）
         is_return = self._is_return_shipment(delivery_id, header.get('order_id'))
 
+        # R-RV-13：退货订单行必须填写退货原因，否则拒绝发运确认
+        if is_return:
+            self._assert_return_reasons(header.get('order_id'))
+
         # P6a §6.1：发运录号前置校验（require_on_issue 时 link 数必须等于 qty）
         # 退货为入库方向，不校验出库序列号；P0.5 边界：退货序列号/HU 回收入库后续补
         if not is_return:
@@ -326,11 +338,16 @@ class ShipmentService:
             schedules[schedule_id] = schedule
 
         now = actual_ship_date or _now()
-        # DOC_FLOW/P0：库存过账（唯一账实写入口）→ 转单事实边（attach）
-        issue_txns, inventory_mode = self._post_issue_inventory(
-            header, lines, now, is_return=is_return)
-        self._write_issue_edges(
-            header, lines, now, issue_txns, is_return=is_return)
+        # 退货模式分流（R-RV-0 / T8）：
+        #   shipment = 发运确认即入库（现状）；
+        #   receipt  = 仅承载在途，由收货单过账 RETURN_IN（不写库存、不写边）。
+        if is_return and self._sales_return_receipt_mode() == REVERSE_MODE_RECEIPT:
+            issue_txns, inventory_mode = {}, 'deferred'
+        else:
+            issue_txns, inventory_mode = self._post_issue_inventory(
+                header, lines, now, is_return=is_return)
+            self._write_issue_edges(
+                header, lines, now, issue_txns, is_return=is_return)
 
         # 先落状态，再按交货行事实重算计划行（R-SF-05：禁止第二套算术）
         self.ds.execute(
@@ -370,6 +387,42 @@ class ShipmentService:
                 'order_id': header['order_id'], 'line_ids': order_line_ids,
                 'idempotent': False, 'inventory_mode': inventory_mode}
 
+    def _sales_return_receipt_mode(self) -> str:
+        """读取逆向开关；未配置时回落现状（发运确认即入库）。"""
+        try:
+            from meta.services.control_parameter_service import (
+                ControlParameterResolver)
+            value = ControlParameterResolver(self.ds).resolve(
+                REVERSE_MODE_PARAM, {})
+        except Exception:  # noqa: BLE001 - 参数表缺失时保持现状
+            return 'shipment'
+        return str(value or '').strip().lower() or 'shipment'
+
+    def _assert_return_reasons(self, order_id: Any) -> None:
+        """R-RV-13：退货订单行必须填写 return_reason（列不存在时跳过兼容旧库）。"""
+        if _blank(order_id):
+            return
+        try:
+            rows = self.ds.query(
+                'SELECT o.id, COALESCE(t.document_category, \'\') '
+                'AS document_category FROM sales_orders o '
+                'LEFT JOIN type_definitions t ON t.id = o.document_type_id '
+                'WHERE o.id = ?', [order_id])
+            if not rows or rows[0].get('document_category') != RETURN_CATEGORY:
+                return
+            lines = self.ds.query(
+                'SELECT id, return_reason FROM sales_order_lines '
+                "WHERE order_id = ? "
+                "AND (status IS NULL OR status <> 'cancelled')", [order_id])
+        except Exception:  # noqa: BLE001 - 旧库无 return_reason 列
+            return
+        for line in lines or []:
+            if _blank(line.get('return_reason')):
+                raise ShipmentError(
+                    '退货订单行 id=%s 未填写退货原因，禁止发运确认'
+                    % line.get('id'),
+                    field_name='return_reason', rule='RV_REASON_REQUIRED')
+
     def _post_issue_inventory(self, header, lines, now, *,
                               is_return: bool = False):
         """发运库存过账：写入出库（正向）/ 退货入库事务并更新库存余额。
@@ -398,9 +451,12 @@ class ShipmentService:
             return {}, 'disabled'
 
         plan = shipment_plan(is_return=is_return)
-        txn_type = plan.txn_type
-        txn_direction = plan.direction
-        txn_label = '退货入库' if is_return else '出库'
+        contract = self._return_delivery_contract() if is_return else None
+        txn_type = (contract or {}).get('txn_type') or plan.txn_type
+        direction = (contract or {}).get('direction')
+        is_inbound = (direction == 'inbound') if direction else (plan.direction == 'in')
+        txn_direction = 'in' if is_inbound else 'out'
+        txn_label = '退货入库' if is_inbound else '出库'
 
         order = self._load_order(header.get('order_id')) or {}
         org_id = int(order.get('org_id') or 0)
@@ -513,7 +569,9 @@ class ShipmentService:
             logger.warning('[shipment] DOC_FLOW 模块不可用，跳过转单边')
             return
 
-        rule_id = shipment_plan(is_return=is_return).rule_id
+        plan = shipment_plan(is_return=is_return)
+        contract = self._return_delivery_contract() if is_return else None
+        rule_id = ((contract or {}).get('edge') or {}).get('rule') or plan.rule_id
 
         platform_ds = self.platform_ds
         if platform_ds is None:
@@ -564,6 +622,8 @@ class ShipmentService:
 
         方案 A：退货不是独立对象，方向只落在抬头 `document_category`；两类同时存在
         且不一致时报 ``DN_CATEGORY_MISMATCH``，避免「退货单发正向料」的静默错账。
+        类别只做一致性守卫：方向真源是逆向契约 ``return_delivery``，契约未启用时
+        fail-closed 抛 ``RV_CONTRACT_DISABLED``（与收货侧同口径）。
         """
         ship_category = self._load_document_category(
             self._column_value(_header_table(), delivery_id, 'document_type_id'))
@@ -574,7 +634,22 @@ class ShipmentService:
                 '交货单类型类别（%s）与来源订单类型类别（%s）不一致'
                 % (ship_category, order_category),
                 field_name='document_type_id', rule='DN_CATEGORY_MISMATCH')
-        return (ship_category or order_category) == RETURN_CATEGORY
+        is_return = (ship_category or order_category) == RETURN_CATEGORY
+        if is_return and self._return_delivery_contract() is None:
+            raise ShipmentError(
+                '退货交货契约未启用（line_bo=%s, doc_type=%s）'
+                % (REVERSE_LINE_BO, RETURN_DOC_TYPE),
+                field_name='document_type_id', rule='RV_CONTRACT_DISABLED')
+        return is_return
+
+    def _return_delivery_contract(self):
+        """读取启用中的退货交货逆向契约；未启用 / 读取失败返回 None。"""
+        try:
+            from meta.services.reverse_policy_service import resolve_reverse_contract
+            return resolve_reverse_contract(REVERSE_LINE_BO, RETURN_DOC_TYPE)
+        except Exception as exc:  # noqa: BLE001 - 契约表不可读按未启用处理
+            logger.warning('[shipment] 逆向契约读取失败: %s', exc)
+            return None
 
     def _load_document_category(self, document_type_id) -> str:
         """读单据类型的 document_category；表/行缺失按 ''（正向）解释。"""

@@ -88,6 +88,9 @@ class SalesOrderPricingService:
     `_write_line` / `_write_order` 即可注入测试数据。
     """
 
+    #: 写入 calc_results 的宿主单据类型；报价单子类覆写为 sales_quotation
+    DOCUMENT_TYPE = 'sales_order'
+
     def __init__(self, data_source,
                  determination: Optional[PricingDeterminationService] = None,
                  amount_service: Optional[SalesOrderAmountService] = None):
@@ -165,6 +168,7 @@ class SalesOrderPricingService:
             item_id=line.get('item_id'), qty=qty,
             customer_account_id=order.get('customer_account_id'), **dims,
             document_id=order.get('id'), document_line_id=line_id,
+            document_type=self.DOCUMENT_TYPE,
             persist=True,
             exchange_rate=exchange_rate,
             exchange_rate_type=exchange_rate_type,

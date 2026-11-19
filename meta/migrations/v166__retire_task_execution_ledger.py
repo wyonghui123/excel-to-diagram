@@ -82,6 +82,10 @@ def migrate(db_path: Path, skip_backup: bool = False) -> bool:
 
         print('[v166] 退役 Gen1 执行账本表')
         conn.execute('BEGIN')
+        # 视图依赖 doc_flow_edges（平台库，v214 才创建）。旧初始化顺序下快照先建视图，
+        # 此处 ALTER/DROP 会触发 schema 校验报 "error in view ... no such table"。
+        # v219 会在本迁移之后重建该视图，这里先摘掉，保证账本退役可执行。
+        conn.execute('DROP VIEW IF EXISTS v_demand_trace_graph')
         for table in existing:
             backup = table + BACKUP_SUFFIX
             conn.execute(f'ALTER TABLE "{table}" RENAME TO "{backup}"')

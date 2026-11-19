@@ -22,6 +22,10 @@ import logging
 from typing import TYPE_CHECKING
 
 from meta.core.interceptors.base import Interceptor
+from meta.services.sales_contract_guard_service import (
+    SalesContractGuardError,
+    SalesContractGuardService,
+)
 from meta.services.sales_order_amount_service import (
     SalesOrderAmountError,
     SalesOrderAmountService,
@@ -73,6 +77,7 @@ class SalesOrderGuardInterceptor(Interceptor):
 
     def before_action(self, context: 'ActionContext') -> None:
         guard = SalesOrderGuardService(context.data_source)
+        contract_guard = SalesContractGuardService(context.data_source)
         object_id = getattr(context.meta_object, 'id', None)
         try:
             if object_id == ORDER_OBJECT:
@@ -87,6 +92,12 @@ class SalesOrderGuardInterceptor(Interceptor):
                         data.update(territory)
                         if isinstance(context.params, dict):
                             context.params.update(territory)
+                    # 合同默认值：挂合同时带出合同级付款条件（手工已填不覆盖）
+                    contract_defaults = contract_guard.order_defaults(data)
+                    if contract_defaults:
+                        data.update(contract_defaults)
+                        if isinstance(context.params, dict):
+                            context.params.update(contract_defaults)
                 # W1-C：草稿期改客户即清空联系人引用与快照（联系人属旧客户）
                 #   必须在快照回填之前执行：清空后无联系人可快照
                 contact_clear = guard.contact_clear_on_customer_change(data, old_data)
@@ -110,6 +121,10 @@ class SalesOrderGuardInterceptor(Interceptor):
                     if isinstance(context.params, dict):
                         context.params.update(contact_snapshot)
                 guard.validate_order_write(
+                    data, old_data=old_data,
+                    is_create=context.action == 'crud_create')
+                # G-2/G-3/G-4/G-6：订单与合同的一致性（无合同零开销）
+                contract_guard.validate_order_write(
                     data, old_data=old_data,
                     is_create=context.action == 'crud_create')
                 return
@@ -147,10 +162,31 @@ class SalesOrderGuardInterceptor(Interceptor):
                     data.update(defaults)
                     if isinstance(context.params, dict):
                         context.params.update(defaults)
+            # 合同行引用取值：单位 / 单价 / 税码 / 税率（手工已填不覆盖，
+            #   先于定价回写 —— params 带价即视为 manual，不会被重取价覆盖）
+            contract_defaults = contract_guard.line_defaults(
+                data, old_data=old_data, is_create=is_create)
+            if contract_defaults:
+                data.update(contract_defaults)
+                if isinstance(context.params, dict):
+                    context.params.update(contract_defaults)
             context.extra[_ORDER_ID_KEY] = data.get('order_id')
             guard.validate_line_write(
                 data, old_data=old_data, is_create=is_create)
-        except SalesOrderGuardError as e:
+            # G-1/G-5/G-6/G-7/G-9：释放量 / 最小起订量 / 合同与行状态 /
+            #   行类匹配（无合同行零开销）
+            detach = contract_guard.validate_line_write(
+                data, old_data=old_data, is_create=is_create)
+            if detach:
+                # OQ-4 warn：超量 → 该行脱钩为普通行（after_action 反冲释放边）
+                data['contract_line_id'] = None
+                for field in (contract_defaults or {}):
+                    data.pop(field, None)
+                if isinstance(context.params, dict):
+                    context.params['contract_line_id'] = None
+                    for field in (contract_defaults or {}):
+                        context.params.pop(field, None)
+        except (SalesOrderGuardError, SalesContractGuardError) as e:
             self._raise_validation(e)
 
     def after_action(self, context: 'ActionContext') -> None:
@@ -179,6 +215,10 @@ class SalesOrderGuardInterceptor(Interceptor):
                 values = amount.recompute_line(line_id)
                 self._merge_result(context, values)
 
+            # Spec §14.11：释放边在金额重算之后 —— 价值合同边须携带最终净额
+            # （net_amount 由 recompute_line 落库，先写边会拿到空值 → 金额不占额）
+            self._after_line_contract(context)
+
             order_id = context.extra.get(_ORDER_ID_KEY)
             if order_id in (None, '') and context.old_data:
                 order_id = context.old_data.get('order_id')
@@ -199,6 +239,24 @@ class SalesOrderGuardInterceptor(Interceptor):
             self._raise_validation(e)
 
         self._after_line_reservation(context)
+
+    # ---------------- 合同释放边接线 ----------------
+
+    def _after_line_contract(self, context: 'ActionContext') -> None:
+        """Spec §14.11：订单行落库后维护 contract_line_release 边。
+
+        删除 / 取消 / 换合同行 / 改量 → 先反冲再 attach（服务内部判定），
+        attach 失败仅告警（doc_flow_attach 降级口径），不阻断订单主链路。
+        """
+        line_id = context.object_id or (context.old_data or {}).get('id')
+        if line_id in (None, ''):
+            return
+        try:
+            SalesContractGuardService(context.data_source).sync_release_edge(
+                context.action, line_id, context.old_data)
+        except Exception as e:  # 释放边是附加能力，不阻断订单主流程
+            logger.warning('[sales_contract] SO 行 %s 释放边同步跳过: %s',
+                           line_id, e)
 
     # ---------------- 预留接线（INV-2） ----------------
 

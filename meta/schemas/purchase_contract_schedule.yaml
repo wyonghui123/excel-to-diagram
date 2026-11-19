@@ -1,0 +1,299 @@
+# 采购合同期次计划 (Purchase Contract Schedule)
+# 依据: docs/specs/spec-purchase-contract-wave-b-2026-11-17.md §3
+#
+# 定位: purchase_contract_lines 的附属计划层。
+#   注册为独立 BO（有 PK、可被 registry 寻址），UI 折叠在合同内，无独立菜单。
+#
+# 本波口径:
+#   ① 期次只做「承诺节奏」：planned_qty 与 ratio_percent 二选一，不落金额列；
+#      期次金额 = 比例 × 行 net_amount 或计划量 × 行单价，回算即可。
+#   ② 不建 doc_flow 边、不下发 PO；收货 / 服务确认仍挂 purchase_order_schedule。
+#   ③ milestone_type 驱动预付款 / 里程碑 / 尾款发票类型（§4）。
+
+id: purchase_contract_schedule
+name: 采购合同期次计划
+table_name: purchase_contract_schedules
+description: 采购合同期次计划（承诺区间 / 期次量或期次比例 / 里程碑类型）
+parent_object: purchase_contract_line
+display_name_field: period_from
+aspects: [audit_aspect]
+hierarchy:
+  enabled: true
+  parent_field: contract_line_id
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude:
+      - id
+      - created_at
+      - updated_at
+  delete:
+    enabled: true
+    fields: business_only
+    exclude:
+      - id
+      - created_at
+      - updated_at
+
+semantics:
+  category: business_document_line
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  # 父键推断依据（metaService.getParentIdField 取首个 ui.relation 字段）
+  - id: contract_line_id
+    name: 合同行
+    type: integer
+    db_column: contract_line_id
+    required: true
+    description: 所属采购合同行（父字段）
+    semantics:
+      meaning: 所属采购合同行
+      display:
+        type: association
+        target_type: purchase_contract_line
+        display_field: line_no
+    value_help:
+      source:
+        type: bo
+        target_bo: purchase_contract_line
+        value_field: id
+        display_field: line_no
+        code_field: line_no
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{line_no}"
+        columns:
+          - field: line_no
+            label: 行号
+            width: 100
+    ui:
+      widget: select
+      relation: purchase_contract_line
+      multiple: false
+
+  - id: period_from
+    name: 期次开始日
+    type: date
+    db_column: period_from
+    required: true
+    description: 期次区间开始日（含）
+    semantics:
+      meaning: 期次开始日
+      filterable: true
+      filter_type: date
+      filter_label: 期次开始
+      filter_scope: local
+    ui:
+      widget: date
+
+  - id: period_to
+    name: 期次结束日
+    type: date
+    db_column: period_to
+    nullable: true
+    description: 期次区间结束日（含）；为空表示开口期次，非空时不得早于开始日
+    semantics:
+      meaning: 期次结束日
+      filterable: true
+      filter_type: date
+      filter_label: 期次结束
+      filter_scope: local
+    ui:
+      widget: date
+
+  - id: planned_qty
+    name: 期次计划量
+    type: number
+    db_column: planned_qty
+    nullable: true
+    constraints:
+      - type: numeric_range
+        decimal_places: 4
+    description: 期次计划量（与期次比例二选一；价值型行不可填）
+    semantics:
+      meaning: 期次计划量
+    ui:
+      widget: number
+
+  - id: ratio_percent
+    name: 期次比例(%)
+    type: number
+    db_column: ratio_percent
+    nullable: true
+    constraints:
+      - type: numeric_range
+        min: 0
+        max: 100
+        decimal_places: 4
+    description: 期次比例（与期次计划量二选一；同一合同行合计 ≤ 100）
+    semantics:
+      meaning: 期次比例
+    ui:
+      widget: number
+
+  - id: milestone_type
+    name: 里程碑类型
+    type: string
+    db_column: milestone_type
+    nullable: true
+    description: 款项类型：advance / milestone / final；驱动生成发票类型
+    semantics:
+      meaning: 里程碑类型
+      filterable: true
+      filter_type: enum
+      filter_scope: local
+      enum_values:
+        - advance
+        - milestone
+        - final
+    ui:
+      widget: select
+      options:
+        - value: advance
+          label: 预付款
+        - value: milestone
+          label: 里程碑款
+        - value: final
+          label: 尾款
+
+  - id: status
+    name: 期次状态
+    type: string
+    db_column: status
+    required: true
+    default: planned
+    description: planned（已计划）→ invoiced（已开票）→ cancelled（已取消）
+    semantics:
+      meaning: 期次状态
+      filterable: true
+      filter_type: enum
+      filter_scope: local
+      enum_values:
+        - planned
+        - invoiced
+        - cancelled
+    ui:
+      widget: select
+      options:
+        - value: planned
+          label: 已计划
+        - value: invoiced
+          label: 已开票
+        - value: cancelled
+          label: 已取消
+
+  - id: invoice_id
+    name: 发票
+    type: integer
+    db_column: invoice_id
+    nullable: true
+    description: 由期次生成的采购发票（幂等键，生成后回写）
+    semantics:
+      meaning: 关联采购发票
+      filterable: false
+      display:
+        type: association
+        target_type: vendor_invoice
+        display_field: invoice_no
+    ui:
+      widget: select
+      relation: vendor_invoice
+      multiple: false
+      clearable: true
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [contract_line_id, period_from]
+    unique: true
+    name: uq_purchase_contract_schedule_period
+  - fields: [contract_line_id]
+    name: idx_purchase_contract_schedule_line
+
+relations:
+  - id: purchase_contract_schedule_to_line
+    name: 合同行
+    type: reference
+    target: purchase_contract_line
+    source_field: contract_line_id
+    target_field: id
+    cardinality: N:1
+    description: 所属采购合同行引用
+
+ui_view_config:
+  skip_auto_menu: true
+  list:
+    detail_mode: drawer
+    title: 采购合同期次计划
+    columns:
+      - field: period_from
+        width: 130
+        sortable: true
+      - field: period_to
+        width: 130
+      - field: planned_qty
+        width: 120
+      - field: ratio_percent
+        width: 120
+      - field: milestone_type
+        width: 120
+      - field: status
+        width: 110
+    selection:
+      enabled: false
+    defaultSort:
+      field: period_from
+      order: asc
+  form:
+    title: 采购合同期次计划
+    layout: vertical
+    sections:
+      - title: 期次
+        columns:
+          - fields: [period_from, period_to]
+          - fields: [planned_qty, ratio_percent]
+          - fields: [milestone_type, status]

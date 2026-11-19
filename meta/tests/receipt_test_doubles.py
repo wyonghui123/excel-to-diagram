@@ -19,7 +19,7 @@ CREATE TABLE purchase_orders (
     deliver_to_location_id INTEGER,
     status TEXT,
     origin_purchase_order_id INTEGER,
-    origin_receipt_id INTEGER,
+    origin_delivery_id INTEGER,
     return_reason TEXT,
     fulfillment_status TEXT DEFAULT 'not_started',
     fulfillment_derived_at TEXT,
@@ -374,17 +374,17 @@ def add_order(conn, oid=1, order_no='PO-0001', org_id=1, purchase_org_id=1,
               supplier_party_id=500, project_id=None, deliver_to_location_id=7,
               status='confirmed', purchase_legal_entity_id=None,
               document_type_id=None, origin_purchase_order_id=None,
-              origin_receipt_id=None, return_reason=None):
+              origin_delivery_id=None, return_reason=None):
     conn.execute(
         'INSERT INTO purchase_orders (id, order_no, document_type_id, org_id, '
         'purchase_org_id, purchase_legal_entity_id, supplier_party_id, project_id, '
         'deliver_to_location_id, status, origin_purchase_order_id, '
-        'origin_receipt_id, return_reason) '
+        'origin_delivery_id, return_reason) '
         'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
         [oid, order_no, document_type_id, org_id, purchase_org_id,
          purchase_legal_entity_id, supplier_party_id, project_id,
          deliver_to_location_id, status, origin_purchase_order_id,
-         origin_receipt_id, return_reason])
+         origin_delivery_id, return_reason])
 
 
 def add_order_line(conn, lid=100, oid=1, item_id=900, uom_id=3, qty=100.0,

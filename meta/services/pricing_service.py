@@ -80,6 +80,18 @@ def _to_num(v: Any) -> Optional[float]:
         return None
 
 
+def _clamp_condition_value(value: float, lower, upper) -> float:
+    """按费率类型的条件值上下限裁剪（对标 SAP OVB2 条件上下限）。
+
+    空值 = 该侧不设限；两侧都配时先抬到下限、再压到上限。
+    """
+    if lower not in (None, ""):
+        value = max(value, float(lower))
+    if upper not in (None, ""):
+        value = min(value, float(upper))
+    return value
+
+
 class PricingError(Exception):
     """定价失败。
 
@@ -178,7 +190,9 @@ class PricingService:
         type_cond, type_params = tenant_condition(
             'rate_types', self.ds, column_prefix='rt.')
         sql = ("SELECT s.*, rt.code AS rt_code, rt.rate_class AS rt_class, "
-               "       rt.rounding AS rt_rounding "
+               "       rt.rounding AS rt_rounding, "
+               "       rt.lower_limit AS rt_lower_limit, "
+               "       rt.upper_limit AS rt_upper_limit "
                "  FROM calc_procedure_steps s"
                "  LEFT JOIN rate_types rt ON rt.id = s.rate_type_id")
         params: List[Any] = []
@@ -200,6 +214,8 @@ class PricingService:
                 "rate_type": r.get("rt_code"),
                 "rate_type_class": r.get("rt_class"),
                 "rate_type_rounding": r.get("rt_rounding"),
+                "rate_type_lower_limit": r.get("rt_lower_limit"),
+                "rate_type_upper_limit": r.get("rt_upper_limit"),
                 "condition": _to_bool_or_none(r.get("condition")),
                 "params": _loads(r.get("params"), {}),
                 "rolling": bool(r.get("rolling")),
@@ -573,7 +589,11 @@ class PricingService:
             if rid is None or rid == primary_rate_type_id:
                 if primary is not None:
                     out[step["seq"]] = primary
-                    step["lookup_amount"] = float(primary.amount)
+                    # 命中值按该费率类型的条件上下限裁剪（未配置则原值）
+                    step["lookup_amount"] = _clamp_condition_value(
+                        float(primary.amount),
+                        step.get("rate_type_lower_limit"),
+                        step.get("rate_type_upper_limit"))
             else:
                 slk = self._lookup_for_rate_type(
                     rate_type_id=rid, rate_table_id=rate_table_id,
@@ -581,8 +601,13 @@ class PricingService:
                     resolution=resolution, measure=measure,
                 )
                 out[step["seq"]] = slk
+                # 未命中保持 0，不得按下限补齐（避免"无配置却算出折扣"）
                 step["lookup_amount"] = (
-                    float(slk.amount) if slk is not None else 0.0)
+                    _clamp_condition_value(
+                        float(slk.amount),
+                        step.get("rate_type_lower_limit"),
+                        step.get("rate_type_upper_limit"))
+                    if slk is not None else 0.0)
             bound.append(step)
         return bound
 

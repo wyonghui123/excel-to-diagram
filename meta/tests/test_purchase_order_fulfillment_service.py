@@ -23,40 +23,15 @@ from meta.services.purchase_order_fulfillment_service import (
     FULFILL_PARTIAL,
     PurchaseOrderFulfillmentService,
 )
+from meta.tests.shared.schema_subset import create_tables
 
-_SCHEMA = """
-CREATE TABLE type_definitions (
-    id INTEGER PRIMARY KEY,
-    delivery_relevant INTEGER DEFAULT 1
-);
-CREATE TABLE purchase_orders (
-    id INTEGER PRIMARY KEY,
-    status TEXT,
-    fulfillment_status TEXT,
-    fulfillment_derived_at TEXT,
-    updated_at TEXT
-);
-CREATE TABLE purchase_order_lines (
-    id INTEGER PRIMARY KEY,
-    order_id INTEGER,
-    line_type_id INTEGER,
-    qty REAL,
-    status TEXT,
-    fulfillment_status TEXT,
-    fulfillment_derived_at TEXT,
-    updated_at TEXT
-);
-CREATE TABLE purchase_order_schedules (
-    id INTEGER PRIMARY KEY,
-    order_id INTEGER,
-    line_id INTEGER,
-    schedule_kind TEXT,
-    promised_qty REAL,
-    received_qty REAL DEFAULT 0,
-    status TEXT,
-    updated_at TEXT
-);
-"""
+# 被测表结构取自 generated_schema.sql（P1-4 试点），不再手写 DDL。
+_SNAPSHOT_TABLES = [
+    'type_definitions',
+    'purchase_orders',
+    'purchase_order_lines',
+    'purchase_order_schedules',
+]
 
 
 class _DS:
@@ -78,9 +53,12 @@ class _DS:
 @pytest.fixture()
 def db():
     conn = sqlite3.connect(':memory:')
-    conn.executescript(_SCHEMA)
-    conn.execute("INSERT INTO type_definitions (id, delivery_relevant) VALUES (1, 1)")
-    conn.execute("INSERT INTO type_definitions (id, delivery_relevant) VALUES (2, 0)")
+    create_tables(conn, _SNAPSHOT_TABLES)
+    conn.executemany(
+        'INSERT INTO type_definitions (id, code, name, scope_bo, level, '
+        'delivery_relevant) VALUES (?, ?, ?, ?, ?, ?)',
+        [(1, 'PO_GOODS', '标准物料', 'purchase_order', 'line', 1),
+         (2, 'PO_TEXT', '文本行', 'purchase_order', 'line', 0)])
     conn.commit()
     ds = _DS(conn)
     yield ds
@@ -88,24 +66,29 @@ def db():
 
 
 def _order(ds, status='confirmed', fulfillment=None):
-    ds.execute('INSERT INTO purchase_orders (id, status, fulfillment_status) '
-               'VALUES (1, ?, ?)', [status, fulfillment])
+    ds.execute(
+        'INSERT INTO purchase_orders (id, order_no, order_date, status, '
+        'supplier_party_id, org_id, purchase_org_id, currency_id, '
+        'fulfillment_status) VALUES (1, ?, ?, ?, 9, 3, 2, 1, ?)',
+        ['PO-001', '2026-01-01', status, fulfillment])
 
 
 def _line(ds, line_id=11, qty=10, status='open', type_id=1, fulfillment=None):
     ds.execute(
         'INSERT INTO purchase_order_lines '
-        '(id, order_id, line_type_id, qty, status, fulfillment_status) '
-        'VALUES (?, 1, ?, ?, ?, ?)',
-        [line_id, type_id, qty, status, fulfillment])
+        '(id, order_id, line_no, line_type_id, qty, status, fulfillment_status) '
+        'VALUES (?, 1, ?, ?, ?, ?, ?)',
+        [line_id, str(line_id), type_id, qty, status, fulfillment])
 
 
 def _schedule(ds, schedule_id, line_id, promised, received, status):
     ds.execute(
         'INSERT INTO purchase_order_schedules '
-        '(id, order_id, line_id, schedule_kind, promised_qty, received_qty, status) '
-        'VALUES (?, 1, ?, ?, ?, ?, ?)',
-        [schedule_id, line_id, 'delivery', promised, received, status])
+        '(id, order_id, line_id, schedule_no, schedule_kind, promised_date, '
+        'promised_qty, received_qty, status) '
+        'VALUES (?, 1, ?, ?, ?, ?, ?, ?, ?)',
+        [schedule_id, line_id, schedule_id, 'delivery', '2026-02-01',
+         promised, received, status])
 
 
 def test_line_partial_when_received_below_qty(db):

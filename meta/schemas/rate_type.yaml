@@ -336,6 +336,30 @@ fields:
     ui:
       widget: switch
 
+  - id: lower_limit
+    name: 条件值下限
+    type: number
+    db_column: lower_limit
+    required: false
+    nullable: true
+    description: 条件值下限（含）；空 = 不设下限。对标 SAP 条件类型上下限（OVB2）
+    semantics:
+      meaning: 取到的条件值低于下限时按下限计
+    ui:
+      widget: number
+
+  - id: upper_limit
+    name: 条件值上限
+    type: number
+    db_column: upper_limit
+    required: false
+    nullable: true
+    description: 条件值上限（含）；空 = 不设上限。对标 SAP 条件类型上下限（OVB2）
+    semantics:
+      meaning: 取到的条件值高于上限时按上限计
+    ui:
+      widget: number
+
   - id: lookup_sequence_id
     name: 查找序列
     type: integer

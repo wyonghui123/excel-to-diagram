@@ -41,9 +41,89 @@ DOC_FLOW_EDGE_TABLE = "doc_flow_edges"
 DOC_FLOW_CONSUMED_VIEW = "v_doc_flow_consumed_qty"
 
 # 池名 = 单据流历史记录的「类别判别符」（采购发票 Spec D-VI-10）：
-# billing（计费池）/ ap_match（应付匹配池）。唯一事实源，禁止在服务/迁移里写字面量。
+# billing（计费池）/ ap_match（应付匹配池）。
+# sales_contract（销售合同释放池，销售合同 Spec §6.2）。
+# purchase_contract（采购合同释放池，采购合同 Spec §6.2）。
+# 唯一事实源，禁止在服务/迁移里写字面量。
 POOL_BILLING = "billing"
 POOL_AP_MATCH = "ap_match"
+POOL_SALES_CONTRACT = "sales_contract"
+POOL_PURCHASE_CONTRACT = "purchase_contract"
+POOL_PURCHASING = "purchasing"
+POOL_INVENTORY_ISSUE = "inventory_issue"
+POOL_INVENTORY_RECEIPT = "inventory_receipt"
+POOL_INVENTORY_RETURN = "inventory_return"
+POOL_INVENTORY_RETURN_OUT = "inventory_return_out"
+POOL_SALES_DELIVERY = "sales_delivery"
+POOL_TRANSFER = "transfer"
+POOL_TRANSFER_MOVE = "transfer_move"
+POOL_TRANSFER_RECEIPT = "transfer_receipt"
+POOL_TRANSFER_SHIPMENT = "transfer_shipment"
+
+#: 全部已注册池（校验用；新增池必须同时进 POOLS_BY_SOURCE_BO）。
+ALL_POOLS = frozenset({
+    POOL_BILLING, POOL_AP_MATCH, POOL_SALES_CONTRACT, POOL_PURCHASE_CONTRACT,
+    POOL_PURCHASING, POOL_INVENTORY_ISSUE, POOL_INVENTORY_RECEIPT,
+    POOL_INVENTORY_RETURN, POOL_INVENTORY_RETURN_OUT, POOL_SALES_DELIVERY,
+    POOL_TRANSFER, POOL_TRANSFER_MOVE, POOL_TRANSFER_RECEIPT,
+    POOL_TRANSFER_SHIPMENT,
+})
+
+#: source_bo → 该对象的全部消耗池。
+#: 多数对象单池；收货行 / 销售计划行 / 发运行 / 采购计划行 / 调拨行同时进多个池
+#: （如 receipt_line 既有入库池又有应付匹配池），因此值是元组而非单值。
+#: 新增 doc_flow 规则前必须先在这里登记，否则 validate_pool_registry 会报错。
+POOLS_BY_SOURCE_BO = {
+    "requisition_line": (POOL_PURCHASING,),
+    "purchase_order_schedule": (POOL_PURCHASING, POOL_BILLING),
+    "receipt_line": (POOL_INVENTORY_RECEIPT, POOL_AP_MATCH,
+                     POOL_INVENTORY_RETURN_OUT),
+    "sales_order_schedule": (POOL_SALES_DELIVERY, POOL_BILLING),
+    "shipment_line": (POOL_INVENTORY_ISSUE, POOL_INVENTORY_RETURN,
+                      POOL_BILLING),
+    "demand_allocation": (POOL_TRANSFER,),
+    "transfer_order_line": (POOL_TRANSFER_MOVE, POOL_TRANSFER_RECEIPT,
+                            POOL_TRANSFER_SHIPMENT),
+    "customer_invoice_line": (POOL_BILLING,),
+    "sales_contract_line": (POOL_SALES_CONTRACT,),
+    "purchase_contract_line": (POOL_PURCHASE_CONTRACT,),
+}
+
+
+def pool_for(source_bo):
+    """该对象唯一的消耗池；未登记或有多池时返回 None。
+
+    供「按对象取一个池」的派生列使用（合同行释放量）；多池对象由具体规则
+    决定池，不能靠本函数猜。
+    """
+    pools = POOLS_BY_SOURCE_BO.get(source_bo) or ()
+    return pools[0] if len(pools) == 1 else None
+
+
+def validate_pool_registry(rule_rows) -> None:
+    """校验 doc_flow_rule 规则行的池登记闭合。
+
+    rule_rows: 可迭代，元素为 dict（含 source_bo / pool）或 (source_bo, pool)。
+    违反任一条抛 ValueError：池无常量 / 池未登记到该 source_bo。
+    """
+    for row in rule_rows:
+        if isinstance(row, dict):
+            source_bo, pool = row.get("source_bo"), row.get("pool")
+        else:
+            source_bo, pool = row[0], row[1]
+        if pool not in ALL_POOLS:
+            raise ValueError(
+                "doc_flow_rule 使用了未注册的池 {0!r}（source_bo={1!r}）；"
+                "先在 doc_flow_schema 声明 POOL_* 常量".format(pool, source_bo))
+        registered = POOLS_BY_SOURCE_BO.get(source_bo)
+        if not registered:
+            raise ValueError(
+                "doc_flow_rule 的 source_bo {0!r} 未登记 POOLS_BY_SOURCE_BO".format(
+                    source_bo))
+        if pool not in registered:
+            raise ValueError(
+                "doc_flow_rule 的池 {0!r} 未登记到 source_bo {1!r}（已登记: {2}）"
+                .format(pool, source_bo, list(registered)))
 
 
 def _build_edge_meta() -> MetaObject:

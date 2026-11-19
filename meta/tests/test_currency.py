@@ -175,7 +175,8 @@ class TestStructure:
             accepted = False
         _clear_data_source_cache_for_testing()
 
-        assert 'CHECK' not in ddl, f'DDL 不应含 CHECK（pattern 未落 DB 层）: {ddl}'
+        # 仅允许 status 的枚举 CHECK；pattern 仍不应落 DB 层
+        assert 'CHECK (CODE' not in ddl, f'pattern 不应落 DB 层: {ddl}'
         assert accepted is True, (
             '直连写库被拒 ⇒ 存在另一层 DB 约束，需修正 AC-11 结论')
 

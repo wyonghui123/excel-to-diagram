@@ -245,7 +245,26 @@ class TestApplicationBuilderBuild:
             with patch('meta.core.app_builder.run_startup_checks'):
                 app = builder.build()
 
-            assert '500' in [str(rule) for rule in app.error_handler_spec.get(None, {})]
+            from werkzeug.exceptions import HTTPException
+
+            # error_handler_spec 按 blueprint / 状态码分层，递归收集所有注册键
+            def _collect(spec, out):
+                for key, value in spec.items():
+                    out.add(key)
+                    if isinstance(value, dict):
+                        _collect(value, out)
+
+            registered = set()
+            _collect(app.error_handler_spec, registered)
+            assert Exception in registered, '未注册兜底 Exception 处理器'
+            assert HTTPException in registered, '未注册 HTTPException 处理器'
+
+            # 行为级：未知路径由 HTTPException 分支产出 JSON（而非 Flask 默认 HTML 页）
+            app.config['PROPAGATE_EXCEPTIONS'] = False
+            with app.test_client() as client:
+                response = client.get('/__tc_ab_052_not_found__')
+            assert response.status_code in (401, 404)
+            assert response.is_json
         finally:
             _remove_temp_db(db_path)
 

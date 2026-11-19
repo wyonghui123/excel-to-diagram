@@ -1,0 +1,850 @@
+# 依据: docs/specs/spec-sales-contract-object-model-2026-11-15.md §3.1 / §5 / §14.3
+#
+# 定位: 销售域「承诺」单据（合同头）。行见 sales_contract_line。订单（sales_order）
+#       是「执行」单据，合同只提供默认值与被引用额度，不做库存移动与金额过账。
+#
+# 设计口径:
+#   ① 单据类型复用 type_definitions（scope_bo='sales_contract' + level='header'），
+#      不另建对象；编号由 type_definition.number_sequence_id 指向的独立序列取号，
+#      不与订单共用序列（避免跳号互相干扰，spec §4）。
+#   ② 金额三项（net/tax/gross）是行汇总快照，由服务层回写，界面只读。
+#   ③ org_id（财务归属法人）与 sales_org_id（数据范围 / 取价）分列，不合并。
+#   ④ 合同不发货：不落地址角色（ship_to / bill_to）、发货点、仓库、履约状态字段。
+#   ⑤ 承诺量 / 余量 / 参照状态是 doc_flow 聚合派生项（spec §3.2 / §6.4），禁止落列。
+#   ⑥ 合同不产生负向过账：schema 不声明 reversal，terminated 语义为「剩余量报废」。
+#
+# 服务层不变量（YAML 表达不了的，由合同守卫服务强制）:
+#   C-R1  contract_no 生成后不可改；取号失败不回退（允许跳号）
+#   C-R2  effective_to >= effective_from
+#   C-R3  status != draft 后禁止删除；禁止改 contract_no / customer_account_id / currency_id
+#   C-R4  合同总额 = Σ 行金额（任一行变更后重算回写头）
+#   C-R5  active 前审批状态须为 not_required / approved（D5）；approved 时
+#         approved_by / approved_at 非空；pending / rejected 拒绝生效
+#   C-R6  closed 仅在「全部行余量为 0」或「手工强制关闭」时允许；
+#         terminated 允许任意时点，但 terminated_reason 必填
+
+id: sales_contract
+name: 销售合同
+
+document:
+  number_field: contract_no
+  business_date_field: contract_date
+  state_field: status
+  line_object: sales_contract_line
+  line_parent_field: contract_id
+  line_sequence_field: line_no
+table_name: sales_contracts
+description: 销售合同头（承诺单据；行见 sales_contract_line）
+display_name_field: contract_no
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 销售合同
+  category: business_document
+  business_key: [contract_no]
+  aliases:
+    - 销售合同
+    - 合同
+    - Sales Contract
+
+deletion_policy:
+  # 合同是承诺单据：非草稿禁止删除（守卫强制度）；草稿删除时级联清行
+  mode: restrict
+  restrict_on: []
+  cascade_delete:
+    - sales_contract_lines
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude:
+      - id
+      - created_at
+      - updated_at
+      - approval_status
+  delete:
+    enabled: true
+    fields: business_only
+    exclude:
+      - id
+      - created_at
+      - updated_at
+  associate:
+    enabled: true
+  dissociate:
+    enabled: true
+
+org_scope:
+  mode: direct
+  field: sales_org_id
+  function: sales
+  write_check: true
+
+numbering:
+  no_field: contract_no
+  date_field: contract_date
+  type_table: type_definitions
+
+# [S1] 状态目录：四态（draft / active / closed / terminated），closed 与
+#   terminated 为终态。合同状态不下传到订单（订单保留自己的五态，spec §5.2）。
+states:
+  - code: draft
+    label: 草稿
+    category: initial
+    seq: 1
+  - code: active
+    label: 生效
+    seq: 2
+  - code: closed
+    label: 已关闭
+    category: terminal
+    seq: 3
+  - code: terminated
+    label: 已终止
+    category: terminal
+    seq: 4
+
+# 审批注册（D5）：唯一真源 = BO YAML approval:（meta/core/approval_meta_loader.py）。
+# 金额口径未税优先（net_amount），gross_amount 兜底；无命中策略 = 免审批。
+approval:
+  table: sales_contracts
+  amount_fields: [net_amount, gross_amount]
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: contract_no
+    name: 合同编号
+    type: string
+    db_column: contract_no
+    required: true
+    max_length: 30
+    description: 合同编号（业务键，取号生成后不可修改）
+    semantics:
+      meaning: 合同业务编号
+      business_key: true
+      immutable: true
+      data_category: code
+      searchable: true
+    ui:
+      widget: input
+      editable: false
+
+  - id: contract_title
+    name: 合同名称
+    type: string
+    db_column: contract_title
+    nullable: true
+    max_length: 200
+    description: 合同名称（对外文本描述）
+    semantics:
+      meaning: 合同名称
+      searchable: true
+    ui:
+      widget: input
+
+  - id: customer_account_id
+    name: 客户
+    type: integer
+    db_column: customer_account_id
+    required: true
+    description: 客户主数据（与 sales_orders 对齐）
+    semantics:
+      meaning: 合同客户档案
+      display:
+        type: association
+        target_type: customer_account
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: customer_account
+        value_field: id
+        display_field: name
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{name}"
+        columns:
+          - field: name
+            label: 客户档案
+            width: 220
+    ui:
+      widget: select
+      relation: customer_account
+      multiple: false
+
+  - id: sales_org_id
+    name: 销售组织
+    type: integer
+    db_column: sales_org_id
+    required: true
+    description: 销售组织（须具备 sales 职能）；数据范围与报表主过滤维度
+    semantics:
+      meaning: 合同的销售组织
+      display:
+        type: association
+        target_type: org
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: org
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} {name}"
+        columns:
+          - field: code
+            label: 组织编码
+            width: 140
+          - field: name
+            label: 组织名称
+            width: 200
+    ui:
+      widget: select
+      relation: org
+      multiple: false
+
+  - id: org_id
+    name: 业务实体
+    type: integer
+    db_column: org_id
+    required: true
+    description: 业务实体（法人 / BU），财务归属口径
+    semantics:
+      meaning: 合同的业务实体
+      display:
+        type: association
+        target_type: org
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: org
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} {name}"
+        columns:
+          - field: code
+            label: 组织编码
+            width: 140
+          - field: name
+            label: 组织名称
+            width: 200
+    ui:
+      widget: select
+      relation: org
+      multiple: false
+
+  - id: document_type_id
+    name: 合同类型
+    type: integer
+    db_column: document_type_id
+    required: true
+    description: 合同类型（type_definitions，scope_bo='sales_contract' + level='header'）
+    semantics:
+      meaning: 销售合同单据类型（编号 / 审批 / 打印 / 权限的治理挂载点）
+      display:
+        type: association
+        target_type: type_definition
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: type_definition
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 类型编码
+            width: 120
+          - field: name
+            label: 类型名称
+            width: 200
+    ui:
+      widget: select
+      relation: type_definition
+      multiple: false
+
+  - id: contract_date
+    name: 签订日期
+    type: date
+    db_column: contract_date
+    required: true
+    description: 单据日期（business date）；编号日期段的基准日
+    semantics:
+      meaning: 合同业务日期
+      filterable: true
+      filter_type: date
+      filter_label: 签订日期
+      filter_scope: local
+    ui:
+      widget: date
+
+  - id: effective_from
+    name: 生效日期
+    type: date
+    db_column: effective_from
+    required: true
+    description: 合同生效日；订单承诺日早于它时拒绝
+    semantics:
+      meaning: 合同生效日期
+      filterable: true
+      filter_type: date
+      filter_label: 生效日期
+      filter_scope: local
+    ui:
+      widget: date
+
+  - id: effective_to
+    name: 失效日期
+    type: date
+    db_column: effective_to
+    required: true
+    description: 合同失效日；订单承诺日晚于它时拒绝
+    semantics:
+      meaning: 合同失效日期
+      filterable: true
+      filter_type: date
+      filter_label: 失效日期
+      filter_scope: local
+    ui:
+      widget: date
+
+  - id: currency_id
+    name: 合同币种
+    type: integer
+    db_column: currency_id
+    required: true
+    description: 合同币种（金额精度来源）
+    semantics:
+      meaning: 合同币种
+      display:
+        type: association
+        target_type: currency
+        display_field: code
+    value_help:
+      source:
+        type: bo
+        target_bo: currency
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 币种
+            width: 100
+          - field: name
+            label: 币种名称
+            width: 180
+    ui:
+      widget: select
+      relation: currency
+      multiple: false
+
+  - id: exchange_rate
+    name: 汇率
+    type: number
+    db_column: exchange_rate
+    nullable: true
+    description: 汇率快照（1 合同币种 = exchange_rate 本位币）；可空，rate≠1 时日期必填
+    constraints:
+      - type: numeric_range
+        gt: 0
+        decimal_places: 12
+    semantics:
+      meaning: 合同汇率快照
+    ui:
+      widget: input
+
+  - id: exchange_rate_type
+    name: 汇率类型
+    type: string
+    db_column: exchange_rate_type
+    nullable: true
+    max_length: 20
+    description: 汇率类型快照（即期 / 公司 / 用户 / 固定）
+    semantics:
+      meaning: 合同汇率类型快照
+      filterable: true
+    ui:
+      widget: input
+
+  - id: exchange_rate_date
+    name: 汇率日期
+    type: date
+    db_column: exchange_rate_date
+    nullable: true
+    description: 汇率有效日快照（空 = 无折算或未指定）
+    semantics:
+      meaning: 合同汇率有效日期快照
+      filterable: true
+      filter_type: date
+      filter_label: 汇率日期
+      filter_scope: local
+    ui:
+      widget: date
+      clearable: true
+
+  - id: payment_term_id
+    name: 付款条件
+    type: integer
+    db_column: payment_term_id
+    nullable: true
+    description: 合同级付款条件（缺省从客户销售组织取，可改）
+    semantics:
+      meaning: 合同付款条件
+      display:
+        type: association
+        target_type: payment_term
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: payment_term
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} {name}"
+        columns:
+          - field: code
+            label: 付款条件编码
+            width: 140
+          - field: name
+            label: 付款条件名称
+            width: 200
+    ui:
+      widget: select
+      relation: payment_term
+      multiple: false
+      clearable: true
+
+  - id: net_amount
+    name: 不含税合计
+    type: number
+    db_column: net_amount
+    nullable: true
+    description: 不含税合计（行汇总快照，服务层回写）
+    constraints:
+      - type: numeric_range
+        decimal_places: 4
+    semantics:
+      meaning: 合同不含税合计
+    ui:
+      widget: input
+      editable: false
+
+  - id: tax_amount
+    name: 税额合计
+    type: number
+    db_column: tax_amount
+    nullable: true
+    description: 税额合计（行汇总快照，服务层回写）
+    constraints:
+      - type: numeric_range
+        decimal_places: 4
+    semantics:
+      meaning: 合同税额合计
+    ui:
+      widget: input
+      editable: false
+
+  - id: gross_amount
+    name: 价税合计
+    type: number
+    db_column: gross_amount
+    nullable: true
+    description: 价税合计（行汇总快照，服务层回写）
+    constraints:
+      - type: numeric_range
+        decimal_places: 4
+    semantics:
+      meaning: 合同价税合计
+    ui:
+      widget: input
+      editable: false
+
+  - id: status
+    name: 合同状态
+    type: string
+    db_column: status
+    required: true
+    default: draft
+    description: 合同状态（草稿 / 生效 / 已关闭 / 已终止）
+    enum_values:
+      - value: draft
+        label: 草稿
+        color: info
+        category: draft
+        is_initial: true
+      - value: active
+        label: 生效
+        color: success
+        category: active
+      - value: closed
+        label: 已关闭
+        color: info
+        category: inactive
+      - value: terminated
+        label: 已终止
+        color: danger
+        category: inactive
+    semantics:
+      meaning: 合同状态
+      filterable: true
+      filter_type: enum
+      filter_label: 状态
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: approved_by
+    name: 审批人
+    type: integer
+    db_column: approved_by
+    nullable: true
+    description: 审批人（active 前必须非空，C-R5）
+    semantics:
+      meaning: 合同审批人
+      display:
+        type: association
+        target_type: user
+        display_field: name
+    ui:
+      widget: select
+      clearable: true
+
+  - id: approved_at
+    name: 审批时间
+    type: datetime
+    db_column: approved_at
+    nullable: true
+    description: 审批时间（active 前必须非空，C-R5）
+    semantics:
+      meaning: 合同审批时间
+    ui:
+      widget: datetime
+      editable: false
+
+  - id: approval_status
+    name: 审批状态
+    type: string
+    db_column: approval_status
+    required: true
+    default: not_required
+    max_length: 20
+    description: 审批状态（只读缓存，事实源 tasks(type=approval)）
+    enum_values:
+      - value: not_required
+        label: 免审批
+        color: info
+        category: active
+        is_initial: true
+      - value: pending
+        label: 审批中
+        color: warning
+        category: active
+      - value: approved
+        label: 审批通过
+        color: success
+        category: active
+      - value: rejected
+        label: 审批驳回
+        color: danger
+        category: inactive
+    semantics:
+      meaning: 合同审批状态
+      filterable: true
+      filter_type: enum
+      filter_label: 审批状态
+      filter_scope: local
+    ui:
+      widget: select
+      editable: false
+
+  - id: terminated_reason
+    name: 终止原因
+    type: string
+    db_column: terminated_reason
+    nullable: true
+    max_length: 200
+    description: 终止原因（terminated 时必填，C-R6）
+    semantics:
+      meaning: 合同终止原因
+      searchable: true
+    ui:
+      widget: input
+
+  - id: previous_contract_id
+    name: 前序合同
+    type: integer
+    db_column: previous_contract_id
+    nullable: true
+    description: 续签链：本合同的上一版合同（自引用，空 = 首版）
+    semantics:
+      meaning: 续签前序合同
+      display:
+        type: association
+        target_type: sales_contract
+        display_field: contract_no
+    value_help:
+      source:
+        type: bo
+        target_bo: sales_contract
+        value_field: id
+        display_field: contract_no
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{contract_no}"
+        columns:
+          - field: contract_no
+            label: 合同编号
+            width: 160
+    ui:
+      widget: select
+      relation: previous_contract
+      multiple: false
+
+  - id: remark
+    name: 备注
+    type: string
+    db_column: remark
+    nullable: true
+    max_length: 500
+    description: 合同备注
+    semantics:
+      meaning: 合同备注
+      searchable: true
+    ui:
+      widget: textarea
+
+# 状态迁移只给正向三条：draft→active、active→closed、active→terminated。
+# 不给 draft→closed / closed→terminated 等回退或跨级转换（spec §5.1）。
+rules:
+  - id: activate_sales_contract
+    name: 审批生效
+    type: state_transition
+    state_field: status
+    from_states: [draft]
+    to_state: active
+    triggers: [before_update]
+    ui_hints:
+      label: 审批生效
+      icon: check_circle
+      confirm_message: "生效后合同行价格与税率冻结，并允许被订单引用，确定吗？"
+
+  - id: close_sales_contract
+    name: 关闭合同
+    type: state_transition
+    state_field: status
+    from_states: [active]
+    to_state: closed
+    triggers: [before_update]
+    ui_hints:
+      label: 关闭
+      icon: archive
+      confirm_message: "关闭后合同只读且不再允许新订单引用，确定要关闭吗？"
+
+  - id: terminate_sales_contract
+    name: 终止合同
+    type: state_transition
+    state_field: status
+    from_states: [active]
+    to_state: terminated
+    triggers: [before_update]
+    ui_hints:
+      label: 终止
+      icon: cancel
+      confirm_message: "终止后剩余承诺量报废（已释放部分不受影响），须填写终止原因，确定吗？"
+
+indexes:
+  - fields: [contract_no]
+    unique: true
+    name: uq_sales_contract_no
+  - fields: [customer_account_id]
+    name: idx_sales_contract_customer
+  - fields: [status]
+    name: idx_sales_contract_status
+  - fields: [previous_contract_id]
+    name: idx_sales_contract_previous
+
+relations:
+  - id: sales_contract_to_line
+    name: 合同行
+    type: parent_child
+    target: sales_contract_line
+    source_field: id
+    target_field: contract_id
+    cardinality: 1:N
+    description: 合同头 → 合同行（parent_field=contract_id，1:N）
+  - id: sales_contract_to_customer_account
+    name: 客户
+    type: reference
+    target: customer_account
+    source_field: customer_account_id
+    target_field: id
+    cardinality: N:1
+    description: 客户档案引用（真外键）
+  - id: sales_contract_to_previous_contract
+    name: 前序合同
+    type: reference
+    target: sales_contract
+    source_field: previous_contract_id
+    target_field: id
+    cardinality: N:1
+    description: 续签链自引用（Wave B，指向上一个版本合同）
+
+ui_view_config:
+  list:
+    title: 销售合同
+    columns:
+      - field: contract_no
+        width: 160
+        sortable: true
+      - field: customer_account_id
+        width: 200
+        filterable: true
+        filter_type: value_help
+        render_as: association
+        target_type: customer_account
+        display_field: name
+      - field: contract_date
+        width: 120
+        format: date
+        sortable: true
+      - field: effective_from
+        width: 120
+        format: date
+      - field: effective_to
+        width: 120
+        format: date
+      - field: currency_id
+        width: 90
+      - field: gross_amount
+        width: 130
+      - field: status
+        width: 100
+        filterable: true
+        filter_type: select
+    selection:
+      enabled: true
+      mode: multiple
+    searchFields:
+      - contract_no
+      - contract_title
+    actions:
+      - id: create
+        label: 新建合同
+        icon: plus
+        type: primary
+        permission: sales_contract:create
+    defaultSort:
+      field: contract_date
+      order: desc
+  form:
+    title: 销售合同信息
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [contract_no, document_type_id]
+          - fields: [contract_title]
+          - fields: [customer_account_id, contract_date]
+          - fields: [org_id, sales_org_id]
+      - title: 有效期
+        columns:
+          - fields: [effective_from, effective_to]
+      - title: 金额
+        columns:
+          - fields: [currency_id, exchange_rate]
+          - fields: [exchange_rate_type, exchange_rate_date]
+          - fields: [payment_term_id]
+          - fields: [net_amount, tax_amount, gross_amount]
+      - title: 审批
+        columns:
+          - fields: [status]
+          - fields: [approved_by, approved_at]
+          - fields: [terminated_reason]
+          - fields: [remark]
+  detail:
+    showChangeHistory: true
+    showRelations: true
+  # 行子表分区：合同头详情页按 tab 挂合同行（useMetaList 走行对象的 list 配置）
+  child_sections:
+    - child_object: sales_contract_line
+      title: 合同行
+      display: tab
+      pageSize: 10
+      useMetaList: true
+      enableDetail: true
+      enableAutoCrud: true

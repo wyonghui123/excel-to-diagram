@@ -258,6 +258,13 @@
     @success="handleExpandSuccess"
     @update:visible="(val) => { if (!val) expandDialogState = null }"
   />
+
+  <!-- 销售退货：详情页「生成退货订单」选行弹窗（复用来源生单的选行 + 数量交互） -->
+  <ReturnOrderDialog
+    v-model:visible="returnDialogVisible"
+    :order-id="data?.id"
+    @success="handleRefresh"
+  />
 </template>
 
 <script setup>
@@ -275,6 +282,7 @@ import { AppModal } from '@/components/common/AppModal'
 import { ObjectPage } from '@/components/common/ObjectPage'
 import PermissionAuditDialog from '@/views/SystemManagement/components/PermissionAuditDialog.vue'
 import SalesOrderExpandDialog from '@/components/business/SalesOrderExpandDialog.vue'
+import ReturnOrderDialog from '@/components/business/SalesReturn/ReturnOrderDialog.vue'
 import RuleTracePanel from '@/components/common/RuleTrace/RuleTracePanel.vue'
 import AmountBreakdownPanel from '@/components/common/AmountTrace/AmountBreakdownPanel.vue'
 import AttachmentSection from '@/components/common/ObjectPage/AttachmentSection.vue'
@@ -799,7 +807,9 @@ const computedActions = computed(() => {
       params: a.params,
       // [2026-11-12] 确认文案与入参声明来自 detail.actions（后端 UIDetailViewConfig.actions）
       confirmMessage: a.confirm_message || a.confirmMessage,
-      inputFields: a.input_fields || a.inputFields || []
+      inputFields: a.input_fields || a.inputFields || [],
+      // 需要自定义多行交互的动作（如退货选行）声明 dialog，由页面内弹窗承接
+      dialog: a.dialog
     }))
   const declarativeActions = yamlActions.filter(
     a => typeof a === 'string' || !(a && typeof a === 'object' && a.action)
@@ -1860,6 +1870,11 @@ function confirmBusinessActionInputs() {
 // [spec §13] 业务 Action 派发：YAML detail.actions 中声明 action 的按钮
 //   → POST /api/v2/action/{actionId}，参数默认带 source_doc_id=当前对象 id。
 async function runBusinessAction(action) {
+  // 多行交互动作（如退货选行）由专用弹窗承接，不走标量入参弹窗
+  if (action.dialog === 'sales_return_order') {
+    returnDialogVisible.value = true
+    return
+  }
   let values = { ...(action.params || {}) }
   const fields = action.inputFields || []
   if (fields.length > 0) {
@@ -1949,6 +1964,7 @@ async function handleObjectPageAction({ action }) {
 
 // [P1 UI 2026-10-25] 子表自定义行操作（当前仅订单行 expand）
 const expandDialogState = ref(null)
+const returnDialogVisible = ref(false)
 
 function handleRowAction({ action, row } = {}) {
   if (action?.key === 'expand') {

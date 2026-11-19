@@ -280,6 +280,53 @@ def test_profiles_cover_three_modes():
 
 
 # ---------------------------------------------------------------------------
+# 闸 2-2：双向闭包（profile -> schema / schema -> profile）
+# ---------------------------------------------------------------------------
+
+def test_reversal_declaration_and_profiles_are_bidirectional():
+    _violations, _scanned, _facts, declared = lint.lint_doc_flow()
+    declared_ids = {name.rsplit('.', 1)[0] for name in declared}
+    assert declared_ids - set(REVERSAL_PROFILES) == set(
+        lint.ORCHESTRATOR_ONLY_REVERSAL)
+
+
+def test_reversal_declared_without_profile_is_flagged(monkeypatch, tmp_path):
+    _isolate(monkeypatch, tmp_path, _posted_schema(
+        'doc_effect:\n'
+        '  reversal:\n'
+        '    from_states: [posted]\n'
+        '    to_state: reversed\n'))
+    violations, _scanned, _facts, _declared = lint.lint_doc_flow()
+    assert any(field == 'doc_effect.reversal' and '双向不一致' in reason
+               for _label, field, reason in violations)
+
+
+def test_orchestrator_only_whitelist_exempts_missing_profile(monkeypatch, tmp_path):
+    _isolate(monkeypatch, tmp_path, _posted_schema(
+        'doc_effect:\n'
+        '  reversal:\n'
+        '    from_states: [posted]\n'
+        '    to_state: reversed\n'))
+    monkeypatch.setattr(lint, 'ORCHESTRATOR_ONLY_REVERSAL',
+                        {'demo': '仅由编排器声明驱动'})
+    violations, _scanned, _facts, _declared = lint.lint_doc_flow()
+    assert [v for v in violations if v[0] == 'demo.yaml'] == []
+
+
+def test_orchestrator_only_whitelist_stale_entry_is_flagged(monkeypatch, tmp_path):
+    _isolate(monkeypatch, tmp_path, _posted_schema(
+        'doc_effect:\n'
+        '  reversal: false\n'
+        '  reversal_waiver:\n'
+        '    reason: 红冲由父单编排\n'))
+    monkeypatch.setattr(lint, 'ORCHESTRATOR_ONLY_REVERSAL',
+                        {'demo': '仅由编排器声明驱动'})
+    violations, _scanned, _facts, _declared = lint.lint_doc_flow()
+    assert any(field == 'ORCHESTRATOR_ONLY_REVERSAL[demo]'
+               for _label, field, _reason in violations)
+
+
+# ---------------------------------------------------------------------------
 # R20：编排器无单据类型字面量分支
 # ---------------------------------------------------------------------------
 

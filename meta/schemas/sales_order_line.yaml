@@ -128,6 +128,89 @@ fields:
       relation: sales_order
       multiple: false
 
+  # [销售合同 2026-11-15] 合同行挂载（可空）：非空即视为一次 release，
+  # 由 doc_flow 规则 contract_line_release 消耗合同行额度（spec §6.1 / §6.5）。
+  - id: contract_line_id
+    name: 合同行
+    type: integer
+    db_column: contract_line_id
+    nullable: true
+    description: 对应销售合同行（可空；空 = 非合同释放）
+    semantics:
+      meaning: 对应销售合同行
+      display:
+        type: association
+        target_type: sales_contract_line
+        display_field: line_no
+        placeholder: "非合同释放"
+    value_help:
+      source:
+        type: bo
+        target_bo: sales_contract_line
+        value_field: id
+        display_field: line_no
+        code_field: line_no
+        apply_target_permissions: true
+        value_filter:
+          status: open
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{line_no}"
+        columns:
+          - field: line_no
+            label: 合同行号
+            width: 120
+    ui:
+      widget: select
+      relation: sales_contract_line
+      multiple: false
+      clearable: true
+
+  # [销售报价 P1 2026-11-17] 报价行回链（可空）：由转化服务与订单行同事务写入。
+  - id: quote_line_id
+    name: 来源报价行
+    type: integer
+    db_column: quote_line_id
+    nullable: true
+    description: 由销售报价行转化而来的来源报价行（可空）
+    semantics:
+      meaning: 来源报价行
+      display:
+        type: association
+        target_type: sales_quotation_line
+        display_field: line_no
+        placeholder: "非报价转化"
+    value_help:
+      source:
+        type: bo
+        target_bo: sales_quotation_line
+        value_field: id
+        display_field: line_no
+        code_field: line_no
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{line_no}"
+        columns:
+          - field: line_no
+            label: 报价行号
+            width: 120
+    ui:
+      widget: select
+      relation: sales_quotation_line
+      multiple: false
+      clearable: true
+
   # 项目挂载（P1，可空）：只做归集，不改变订单行既有链路（AC-02 / AC-03）
   - id: project_id
     name: 项目
@@ -850,6 +933,21 @@ fields:
       relation: sales_order_line_to_reference_line
       multiple: false
 
+  # 退货原因（R-RV-13 / R-RV-14）：document_category=return 时必填，
+  # 由收货单只读展示；收货单头 reason_code 不覆盖本值。
+  - id: return_reason
+    name: 退货原因
+    type: string
+    db_column: return_reason
+    nullable: true
+    max_length: 200
+    description: 退货行原因（退货订单必填；收货单头 reason_code 仅展示，不覆盖）
+    semantics:
+      meaning: 退货原因
+      searchable: true
+    ui:
+      widget: input
+
   - id: component_no
     name: 组件号
     type: string
@@ -1250,6 +1348,9 @@ indexes:
   # P1：项目 360 聚合
   - fields: [project_id]
     name: idx_sales_order_line_project
+  # 合同行 → 订单行反查（释放量聚合 / 改量反冲）
+  - fields: [contract_line_id]
+    name: idx_sales_order_line_contract
 
 relations:
   - id: sales_order_line_to_order
@@ -1324,6 +1425,22 @@ relations:
     target_field: id
     cardinality: N:1
     description: 展开来源配置实例引用（可空）
+  - id: sales_order_line_to_sales_contract_line
+    name: 合同行
+    type: reference
+    target: sales_contract_line
+    source_field: contract_line_id
+    target_field: id
+    cardinality: N:1
+    description: 订单行引用合同行（可空；释放关系由 doc_flow 表达）
+  - id: sales_order_line_to_sales_quotation_line
+    name: 来源报价行
+    type: reference
+    target: sales_quotation_line
+    source_field: quote_line_id
+    target_field: id
+    cardinality: N:1
+    description: 订单行引用报价行（可空；转化服务写入）
 
 ui_view_config:
   # 作为订单头详情页的子表，不单独成菜单
@@ -1379,6 +1496,7 @@ ui_view_config:
         columns:
           - fields: [line_no, line_type_id]
           - fields: [item_id, customer_item_code]
+          - fields: [contract_line_id]
           - fields: [description]
       - title: 数量与单位
         columns:

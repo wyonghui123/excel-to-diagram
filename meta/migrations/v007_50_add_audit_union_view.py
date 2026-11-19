@@ -188,9 +188,23 @@ def _create_archive_indexes(cur) -> None:
         logger.warning("[SKIP] audit_logs_archive 不存在，跳过索引创建")
         return
 
+    columns = {row[1] for row in cur.execute('PRAGMA table_info(audit_logs_archive)')}
     for idx_sql in ARCHIVE_INDEXES:
+        if 'retention_until' in idx_sql and 'retention_until' not in columns:
+            logger.warning('[SKIP] retention_until 列缺失，跳过 idx_audit_archive_retention')
+            continue
         cur.execute(idx_sql)
     logger.info(f"[INDEX] audit_logs_archive {len(ARCHIVE_INDEXES)} 索引就绪 (IF NOT EXISTS)")
+
+
+def _ensure_hot_columns(cur) -> None:
+    """漂移护卫: 历史库可能把 v2_001 记为 SUCCESS 却缺列, 补齐 VIEW 契约所需列。"""
+    for column, column_type in (('retention_until', 'TEXT'),
+                                ('created_at_epoch', 'INTEGER')):
+        if column not in _table_columns(cur, "audit_logs"):
+            logger.warning(f"[ALTER] audit_logs 补 {column} 列（存量漂移）")
+            cur.execute(
+                f"ALTER TABLE audit_logs ADD COLUMN {column} {column_type}")
 
 
 def _build_view_sql(cur) -> str:
@@ -372,8 +386,9 @@ def migrate(db_path: Path, skip_backup: bool = False) -> bool:
             conn.close()
             return True
 
-        # Step 1: 确保 audit_logs_archive 存在且列对齐
-        logger.info("[STEP 1] 确保归档表存在且列对齐")
+        # Step 1: 确保 audit_logs 具备 VIEW 契约列, 归档表存在且列对齐
+        logger.info("[STEP 1] 确保源表契约列 / 归档表存在且列对齐")
+        _ensure_hot_columns(cur)
         _ensure_archive_table(cur)
 
         # Step 2: 补充归档表索引

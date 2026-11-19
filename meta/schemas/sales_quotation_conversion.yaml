@@ -1,0 +1,205 @@
+# 销售报价转化记录 (Sales Quotation Conversion)
+# 依据: docs/specs/spec-sales-quotation-object-model-2026-11-17.md v1.4
+#       §3.3（数据模型）· §7.3（接口、事务与多次转化）· §11 表 3
+#
+# 定位: 报价 → 订单的「转化事实」权威源。
+#   · 一次转化一行；同一报价可多行（quote_allow_multiple_conversion 开启时）。
+#   · 是否已转化 / 转化几次 / 累计数量一律读本表，不读订单头 quote_id 回链。
+#   · order_id 唯一：一张订单最多来自一个报价（R-SQ-11）。
+#   · 无菜单、只读（转化由 convert 动作写入，不提供手工增删改）。
+
+id: sales_quotation_conversion
+name: 销售报价转化记录
+table_name: sales_quotation_conversions
+description: 报价转订单的转化事实（权威源）
+display_name_field: id
+aspects: [audit_aspect]
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: false
+  delete:
+    enabled: true
+    fields: business_only
+
+semantics:
+  category: transactional
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+
+  - id: quote_id
+    name: 来源报价
+    type: integer
+    db_column: quote_id
+    required: true
+    description: 被转化的销售报价（必填）
+    semantics:
+      meaning: 来源报价单
+      display:
+        type: association
+        target_type: sales_quotation
+        display_field: quote_no
+    value_help:
+      source:
+        type: bo
+        target_bo: sales_quotation
+        value_field: id
+        display_field: quote_no
+        code_field: quote_no
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+    ui:
+      widget: select
+      relation: sales_quotation
+      multiple: false
+      clearable: false
+
+  - id: order_id
+    name: 目标订单
+    type: integer
+    db_column: order_id
+    required: true
+    unique: true
+    description: 转化生成的销售订单（唯一：一张订单最多来自一个报价）
+    semantics:
+      meaning: 目标销售订单
+      display:
+        type: association
+        target_type: sales_order
+        display_field: order_no
+    value_help:
+      source:
+        type: bo
+        target_bo: sales_order
+        value_field: id
+        display_field: order_no
+        code_field: order_no
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+    ui:
+      widget: select
+      relation: sales_order
+      multiple: false
+      clearable: false
+
+  - id: price_mode
+    name: 传价模式
+    type: string
+    db_column: price_mode
+    required: true
+    default: carry
+    max_length: 32
+    description: 转化时的传价策略快照（carry / recompute_amount / repricing）
+    enum_values:
+      - value: carry
+        label: 单价搬运
+        color: info
+        is_default: true
+      - value: recompute_amount
+        label: 搬运单价并重算金额
+        color: info
+      - value: repricing
+        label: 订单重新取价
+        color: warning
+
+  - id: converted_at
+    name: 转化时间
+    type: datetime
+    db_column: converted_at
+    description: 转化发生时间
+
+  - id: converted_by
+    name: 转化人
+    type: integer
+    db_column: converted_by
+    description: 执行转化的用户 id
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    semantics:
+      audit_field: true
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    semantics:
+      audit_field: true
+
+relations:
+  - id: sales_quotation_conversion_to_quotation
+    name: 来源报价
+    type: reference
+    target: sales_quotation
+    source_field: quote_id
+    target_field: id
+    cardinality: N:1
+    description: 转化记录引用来源报价
+  - id: sales_quotation_conversion_to_order
+    name: 目标订单
+    type: reference
+    target: sales_order
+    source_field: order_id
+    target_field: id
+    cardinality: N:1
+    description: 转化记录引用目标订单（唯一）
+
+indexes:
+  - name: uidx_sales_quotation_conversion_order
+    fields: [order_id]
+    unique: true
+  - name: idx_sales_quotation_conversion_quote
+    fields: [quote_id, converted_at]
+
+ui_view_config:
+  skip_auto_menu: true
+  object_types: [transaction]
+  list:
+    columns:
+      - field: quote_id
+        width: 160
+      - field: order_id
+        width: 160
+      - field: price_mode
+        width: 130
+        filterable: true
+        filter_type: select
+      - field: converted_at
+        width: 170
+      - field: converted_by
+        width: 120
+  form:
+    sections:
+      - title: 转化信息
+        fields:
+          - field: quote_id
+          - field: order_id
+          - field: price_mode
+          - field: converted_at
+          - field: converted_by
+  detail:
+    actions: []

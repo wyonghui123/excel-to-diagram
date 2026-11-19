@@ -1,0 +1,781 @@
+# 依据: docs/specs/spec-sales-contract-object-model-2026-11-15.md §3.2 / §3.4 / §6.4 / §14.4
+#
+# 定位: sales_contract 的附属明细（child_sections），不单独成菜单。
+#
+# 行级口径:
+#   ① contract_qty 是承诺总量（框架量），恒 > 0；不是本次释放量。
+#      实际释放量落在 sales_order_line.qty 上，逐次累计不得超过 contract_qty。
+#   ② line_type_id 决定行表现（type_definitions，scope_bo='sales_contract' + level='line'）。
+#   ③ item_id 为空时 description 必填；uom_id 恒必填（对齐订单行 W0-R6）。
+#   ④ 金额全部是快照：net = contract_qty × unit_price；tax 按 tax_code 税率算；
+#      gross = net + tax。行级先按币种精度舍入再上卷合同头（C-R4）。
+#   ⑤ status 极简：open / closed / cancelled，默认 open；不复制合同头状态机。
+#   ⑥ line_from / line_to 是行级有效期，不是交期；为空继承合同头有效期。
+#   ⑦ 合同不发货：不落地址角色、发货点、仓库、履约状态字段（spec §14.4 关键细节）。
+#   ⑧ Wave C：measure 决定唯一上限口径（C-R10）——quantity 校验 contract_qty，
+#      value 校验 contract_amount；禁止同一行同时受两个上限约束。
+#
+# 派生项（禁止落列）:
+#   released_qty / remaining_qty / referenced_status 由 doc_flow 聚合推导
+#   （spec §3.2 / §6.4），禁止写成物理列 —— 目标量不被释放量覆盖是 SAP 合同项
+#   的原型口径（spec §13.1）。released_amount / remaining_amount 同理由
+#   v_doc_flow_consumed_amount 聚合推导（Wave C，spec §3.2）。
+
+id: sales_contract_line
+name: 销售合同行
+table_name: sales_contract_lines
+description: 销售合同行（承诺量 / 价格 / 有效期的载体）
+parent_object: sales_contract
+display_name_field: line_no
+aspects: [audit_aspect]
+hierarchy:
+  enabled: true
+  parent_field: contract_id
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude:
+      - id
+      - created_at
+      - updated_at
+  delete:
+    enabled: true
+    fields: business_only
+    exclude:
+      - id
+      - created_at
+      - updated_at
+  associate:
+    enabled: true
+  dissociate:
+    enabled: true
+
+org_scope:
+  mode: chain
+  via: contract_id
+  host: sales_contract
+  field: sales_org_id
+  function: sales
+  write_check: true
+
+semantics:
+  category: business_document_line
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  # 父键推断依据（metaService.getParentIdField 取首个 ui.relation = sales_contract 的字段）
+  - id: contract_id
+    name: 所属合同
+    type: integer
+    db_column: contract_id
+    required: true
+    description: 所属销售合同
+    semantics:
+      meaning: 所属销售合同
+      display:
+        type: association
+        target_type: sales_contract
+        display_field: contract_no
+    value_help:
+      source:
+        type: bo
+        target_bo: sales_contract
+        value_field: id
+        display_field: contract_no
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{contract_no}"
+        columns:
+          - field: contract_no
+            label: 合同编号
+            width: 160
+    ui:
+      widget: select
+      relation: sales_contract
+      multiple: false
+
+  - id: line_no
+    name: 行号
+    type: string
+    db_column: line_no
+    required: true
+    max_length: 6
+    pattern: "^[0-9]{1,6}$"
+    description: 行号（同一合同内唯一，如 10 / 20 / 30）
+    semantics:
+      meaning: 合同行号
+      data_category: code
+      filterable: true
+      filter_type: text
+      filter_label: 行号
+      filter_scope: local
+    ui:
+      widget: input
+
+  - id: line_type_id
+    name: 行类型
+    type: integer
+    db_column: line_type_id
+    required: true
+    description: 行类型（type_definitions，scope_bo='sales_contract' + level='line'）
+    semantics:
+      meaning: 合同行类型
+      display:
+        type: association
+        target_type: type_definition
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: type_definition
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+        value_filter:
+          scope_bo: sales_contract
+          level: line
+          status: active
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 类型编码
+            width: 120
+          - field: name
+            label: 类型名称
+            width: 200
+    ui:
+      widget: select
+      relation: type_definition
+      multiple: false
+
+  - id: item_id
+    name: 物料
+    type: integer
+    db_column: item_id
+    nullable: true
+    description: 物料；服务行 / 文本行可空（此时 description 必填）
+    semantics:
+      meaning: 合同行物料
+      display:
+        type: association
+        target_type: item
+        display_field: name
+        placeholder: "非物料行留空"
+    value_help:
+      source:
+        type: bo
+        target_bo: item
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+        value_filter:
+          status: active
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} {name}"
+        columns:
+          - field: code
+            label: 物料编码
+            width: 140
+          - field: name
+            label: 物料名称
+            width: 200
+    ui:
+      widget: select
+      relation: item
+      multiple: false
+      clearable: true
+
+  - id: description
+    name: 行描述
+    type: string
+    db_column: description
+    nullable: true
+    max_length: 200
+    description: 行描述；item_id 为空时必填
+    semantics:
+      meaning: 合同行描述
+      searchable: true
+    ui:
+      widget: input
+
+  - id: uom_id
+    name: 单位
+    type: integer
+    db_column: uom_id
+    required: true
+    description: 计量单位（精度来源；恒必填）
+    semantics:
+      meaning: 合同行计量单位
+      display:
+        type: association
+        target_type: uom
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: uom
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+        value_filter:
+          status: active
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} {name}"
+        columns:
+          - field: code
+            label: 单位编码
+            width: 120
+          - field: name
+            label: 单位名称
+            width: 180
+    ui:
+      widget: select
+      relation: uom
+      multiple: false
+
+  - id: measure
+    name: 额度口径
+    type: string
+    db_column: measure
+    required: true
+    default: quantity
+    description: 合同行唯一上限口径：quantity = 按承诺数量；value = 按合同金额（C-R10，二者只能选其一）
+    enum_values:
+      - value: quantity
+        label: 按数量
+        color: primary
+        category: active
+        is_initial: true
+      - value: value
+        label: 按金额
+        color: warning
+        category: active
+    semantics:
+      meaning: 合同行上限计量口径
+    ui:
+      widget: select
+
+  - id: contract_qty
+    name: 承诺数量
+    type: number
+    db_column: contract_qty
+    required: true
+    description: 承诺总量（框架量）；实际释放量落在订单行 qty，累计不得超过本值
+    constraints:
+      - type: numeric_range
+        gt: 0
+        decimal_places: 6
+    semantics:
+      meaning: 合同行承诺总量
+    ui:
+      widget: input
+
+  - id: contract_amount
+    name: 合同金额
+    type: number
+    db_column: contract_amount
+    nullable: true
+    default: 0
+    description: 价值合同行的金额上限（不含税，合同币种）；measure=value 时必填且 > 0，measure=quantity 时须留空或 0
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 2
+    semantics:
+      meaning: 合同行金额上限（价值合同）
+    ui:
+      widget: input
+
+  - id: min_release_qty
+    name: 最小起订量
+    type: number
+    db_column: min_release_qty
+    nullable: true
+    default: 0
+    description: 单张 release（订单行）最小起订量；0 = 不限
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 6
+    semantics:
+      meaning: 合同行最小起订量
+    ui:
+      widget: input
+
+  - id: unit_price
+    name: 合同单价
+    type: number
+    db_column: unit_price
+    nullable: true
+    description: 不含税合同价；订单行未手工改价时作为默认值（冻结后不回写）
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 6
+    semantics:
+      meaning: 合同行不含税单价
+    ui:
+      widget: input
+
+  - id: tax_code_id
+    name: 税码
+    type: integer
+    db_column: tax_code_id
+    nullable: true
+    description: 税码（与订单行同源），带出 tax_rate_percent
+    semantics:
+      meaning: 合同行税码
+      display:
+        type: association
+        target_type: tax_code
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: tax_code
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} {name}"
+        columns:
+          - field: code
+            label: 税码
+            width: 120
+          - field: name
+            label: 税码名称
+            width: 200
+    ui:
+      widget: select
+      relation: tax_code
+      multiple: false
+      clearable: true
+
+  - id: tax_rate_percent
+    name: 税率
+    type: number
+    db_column: tax_rate_percent
+    nullable: true
+    description: 税率快照（缺省由 tax_code_id 带出）
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 4
+    semantics:
+      meaning: 合同行税率快照
+    ui:
+      widget: input
+
+  - id: net_amount
+    name: 不含税金额
+    type: number
+    db_column: net_amount
+    nullable: true
+    description: 行不含税金额 = contract_qty × unit_price（服务层计算）
+    constraints:
+      - type: numeric_range
+        decimal_places: 4
+    semantics:
+      meaning: 合同行不含税金额
+    ui:
+      widget: input
+      editable: false
+
+  - id: tax_amount
+    name: 税额
+    type: number
+    db_column: tax_amount
+    nullable: true
+    description: 行税额（服务层按税额快照计算）
+    constraints:
+      - type: numeric_range
+        decimal_places: 4
+    semantics:
+      meaning: 合同行税额
+    ui:
+      widget: input
+      editable: false
+
+  - id: gross_amount
+    name: 价税合计
+    type: number
+    db_column: gross_amount
+    nullable: true
+    description: 行价税合计 = net_amount + tax_amount（服务层计算）
+    constraints:
+      - type: numeric_range
+        decimal_places: 4
+    semantics:
+      meaning: 合同行价税合计
+    ui:
+      widget: input
+      editable: false
+
+  - id: line_from
+    name: 行生效日期
+    type: date
+    db_column: line_from
+    nullable: true
+    description: 行级有效期起（空 = 继承合同头 effective_from）
+    semantics:
+      meaning: 合同行生效日期
+    ui:
+      widget: date
+      clearable: true
+
+  - id: line_to
+    name: 行失效日期
+    type: date
+    db_column: line_to
+    nullable: true
+    description: 行级有效期止（空 = 继承合同头 effective_to）
+    semantics:
+      meaning: 合同行失效日期
+    ui:
+      widget: date
+      clearable: true
+
+  - id: service_start_date
+    name: 服务开始日
+    type: date
+    db_column: service_start_date
+    nullable: true
+    description: 服务开始日期（服务行专用，空 = 继承行有效期）
+    semantics:
+      meaning: 合同行服务开始日
+    ui:
+      widget: date
+      clearable: true
+
+  - id: service_end_date
+    name: 服务结束日
+    type: date
+    db_column: service_end_date
+    nullable: true
+    description: 服务结束日期（服务行专用，空 = 继承行有效期）
+    semantics:
+      meaning: 合同行服务结束日
+    ui:
+      widget: date
+      clearable: true
+
+  - id: billing_method
+    name: 计费方式
+    type: string
+    db_column: billing_method
+    nullable: true
+    max_length: 30
+    description: 服务行计费方式（与订单行同枚举；合同语义字段，不自动带出到订单行）
+    enum_values:
+      - value: fixed_price
+        label: 固定价
+        color: primary
+      - value: time_and_material
+        label: 工时材料
+        color: warning
+      - value: milestone
+        label: 里程碑
+        color: info
+    semantics:
+      meaning: 合同行服务计费方式
+      filterable: true
+      filter_type: enum
+      filter_label: 计费方式
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: status
+    name: 行状态
+    type: string
+    db_column: status
+    required: true
+    default: open
+    description: 行状态（开放 / 已关闭 / 已取消）
+    enum_values:
+      - value: open
+        label: 开放
+        color: primary
+        category: active
+        is_initial: true
+      - value: closed
+        label: 已关闭
+        color: info
+        category: inactive
+      - value: cancelled
+        label: 已取消
+        color: danger
+        category: inactive
+    semantics:
+      meaning: 合同行状态
+      filterable: true
+      filter_type: enum
+      filter_label: 行状态
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: remark
+    name: 行备注
+    type: string
+    db_column: remark
+    nullable: true
+    max_length: 500
+    description: 行备注
+    semantics:
+      meaning: 合同行备注
+    ui:
+      widget: textarea
+
+  # 派生项（Wave C 契约冻结：虚拟字段，不落列；spec §3.2 / §6.4）
+  # computed_by: doc_flow_consumed → computation_service 单次 IN(...) 批量聚合
+  # 余量按 measure 二选一（C-R10）：quantity 行只出 remaining_qty，value 行只出 remaining_amount
+  - id: released_qty
+    name: 已释放数量
+    type: number
+    storage: virtual
+    description: Σ 已释放数量（doc_flow 聚合，pool=sales_contract）；不落列
+    semantics:
+      meaning: 合同行累计已释放数量
+      virtual: true
+      computed_by: doc_flow_consumed
+      import_visible: false
+      export_visible: true
+    ui:
+      visible: true
+      editable: false
+
+  - id: remaining_qty
+    name: 剩余数量
+    type: number
+    storage: virtual
+    description: contract_qty − released_qty（仅 measure=quantity）；不落列
+    semantics:
+      meaning: 合同行未释放数量（数量型合同行）
+      virtual: true
+      computed_by: doc_flow_consumed
+      import_visible: false
+      export_visible: true
+    ui:
+      visible: true
+      editable: false
+
+  - id: released_amount
+    name: 已释放金额
+    type: number
+    storage: virtual
+    description: Σ 已释放金额（v_doc_flow_consumed_amount，合同币种）；不落列
+    semantics:
+      meaning: 合同行累计已释放金额
+      virtual: true
+      computed_by: doc_flow_consumed
+      import_visible: false
+      export_visible: true
+    ui:
+      visible: true
+      editable: false
+
+  - id: remaining_amount
+    name: 剩余金额
+    type: number
+    storage: virtual
+    description: contract_amount − released_amount（仅 measure=value）；不落列
+    semantics:
+      meaning: 合同行剩余可释放金额（金额型合同行）
+      virtual: true
+      computed_by: doc_flow_consumed
+      import_visible: false
+      export_visible: true
+    ui:
+      visible: true
+      editable: false
+
+indexes:
+  - fields: [contract_id, line_no]
+    unique: true
+    name: uq_sales_contract_line_no
+  - fields: [contract_id]
+    name: idx_sales_contract_line_contract
+  - fields: [item_id]
+    name: idx_sales_contract_line_item
+
+relations:
+  - id: sales_contract_line_to_contract
+    name: 所属合同
+    type: reference
+    target: sales_contract
+    source_field: contract_id
+    target_field: id
+    cardinality: N:1
+    description: 所属销售合同引用（真外键）
+  - id: sales_contract_line_to_type_definition
+    name: 行类型
+    type: reference
+    target: type_definition
+    source_field: line_type_id
+    target_field: id
+    cardinality: N:1
+    description: 行类型引用（真外键，限定 line 层）
+  - id: sales_contract_line_to_item
+    name: 物料
+    type: reference
+    target: item
+    source_field: item_id
+    target_field: id
+    cardinality: N:1
+    description: 物料引用（可空）
+  - id: sales_contract_line_to_uom
+    name: 单位
+    type: reference
+    target: uom
+    source_field: uom_id
+    target_field: id
+    cardinality: N:1
+    description: 计量单位引用（真外键）
+  - id: sales_contract_line_to_tax_code
+    name: 税码
+    type: reference
+    target: tax_code
+    source_field: tax_code_id
+    target_field: id
+    cardinality: N:1
+    description: 税码引用（可空）
+
+ui_view_config:
+  # 作为合同头详情页的子表，不单独成菜单
+  skip_auto_menu: true
+  list:
+    detail_mode: drawer
+    title: 合同行
+    columns:
+      - field: line_no
+        width: 80
+        sortable: true
+      - field: line_type_id
+        width: 120
+      - field: item_id
+        width: 200
+      - field: description
+        width: 220
+        type: ellipsis
+      - field: contract_qty
+        width: 110
+      - field: released_qty
+        width: 110
+      - field: remaining_qty
+        width: 110
+      - field: measure
+        width: 90
+        filterable: true
+        filter_type: enum
+      - field: contract_amount
+        width: 120
+      - field: released_amount
+        width: 120
+      - field: remaining_amount
+        width: 120
+      - field: uom_id
+        width: 90
+      - field: unit_price
+        width: 110
+      - field: net_amount
+        width: 120
+      - field: tax_amount
+        width: 110
+      - field: gross_amount
+        width: 120
+      - field: status
+        width: 90
+        filterable: true
+        filter_type: select
+    selection:
+      enabled: true
+      mode: multiple
+    defaultSort:
+      field: line_no
+      order: asc
+  form:
+    title: 合同行信息
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [line_no, line_type_id]
+          - fields: [item_id]
+          - fields: [description]
+      - title: 数量与单位
+        columns:
+          - fields: [measure, contract_qty]
+          - fields: [contract_amount]
+          - fields: [uom_id, min_release_qty]
+      - title: 价格与金额
+        columns:
+          - fields: [unit_price]
+          - fields: [tax_code_id, tax_rate_percent]
+          - fields: [net_amount, tax_amount]
+          - fields: [gross_amount]
+      - title: 有效期与其他
+        columns:
+          - fields: [line_from, line_to]
+          - fields: [status]
+          - fields: [remark]
+  detail:
+    title: 合同行详情
+    showChangeHistory: true
+    showRelations: true

@@ -87,6 +87,76 @@ def _loads(value: Any, default):
         return default
 
 
+def tier_unit_price(data_source, rate_table_id: Any, qty: Any, *,
+                    cumulative_qty: Optional[float] = None) -> Optional[float]:
+    """按价格阶梯表解析数量档单价（纯读，不写库）。
+
+    · `price_break_cumulative=true` 时使用 `cumulative_qty`（累计量，调用方
+      负责把本次量并入）；未提供时退化为本次数量；
+    · 同档多记录命中取最低价（与 `_resolve_from_tables` 同口径）；
+    · 无档位记录时回落平铺价；表非 active / 无命中返回 None（调用方保留原价）。
+    """
+    if rate_table_id in (None, ''):
+        return None
+    qty = _num(qty)
+    if qty is None or qty <= 0:
+        return None
+    try:
+        tables = data_source.query(
+            'SELECT id, status FROM rate_tables WHERE id = ?', [rate_table_id])
+    except Exception as e:  # noqa: BLE001 - 表缺失 → 视为无阶梯
+        logger.warning('[purchase_pricing] 读取价格阶梯表 %s 失败: %s',
+                       rate_table_id, e)
+        return None
+    if not tables or str(tables[0].get('status') or '').lower() != 'active':
+        return None
+    try:
+        records = data_source.query(
+            "SELECT id, rate, rate_qty, qty_from, qty_to FROM rate_records "
+            " WHERE rate_table_id = ? AND status = 'active' "
+            " ORDER BY priority ASC, id ASC", [rate_table_id])
+    except Exception as e:  # noqa: BLE001 - 表缺失 → 视为无阶梯
+        logger.warning('[purchase_pricing] 读取价格阶梯 %s 档位失败: %s',
+                       rate_table_id, e)
+        return None
+
+    banded = [r for r in records if r.get('qty_from') not in (None, '')]
+    plain = [r for r in records if r.get('qty_from') in (None, '')]
+    if not banded:
+        return _cheapest_rate(plain)
+
+    effective = qty
+    cumulative = PurchasePricingService(data_source)._price_break_cumulative()
+    if cumulative:
+        accumulated = _num(cumulative_qty)
+        effective = accumulated if accumulated is not None else qty
+    matched = [r for r in banded if _band_covers(r, effective)]
+    return _cheapest_rate(matched)
+
+
+def _band_covers(record: Dict[str, Any], qty: float) -> bool:
+    lower = _num(record.get('qty_from'))
+    upper = _num(record.get('qty_to'))
+    if lower is not None and qty < lower:
+        return False
+    if upper is not None and qty > upper:
+        return False
+    return True
+
+
+def _cheapest_rate(records: List[Dict[str, Any]]) -> Optional[float]:
+    best = None
+    for rec in records:
+        rate = _num(rec.get('rate'))
+        if rate is None:
+            continue
+        rate_qty = _num(rec.get('rate_qty')) or 1.0
+        price = rate / rate_qty if rate_qty else rate
+        if best is None or price < best:
+            best = price
+    return round(best, 6) if best is not None else None
+
+
 class PurchasePricingService:
     """采购行取价与整单重取。覆写 `_load_order/_load_line/_write_*` 可注入测试数据。"""
 
@@ -97,8 +167,12 @@ class PurchasePricingService:
     # 对外入口
     # ------------------------------------------------------------------
     def price_line(self, line_id: Any, *, force: bool = False,
-                   order: Optional[Dict[str, Any]] = None) -> Optional[Dict[str, Any]]:
-        """对单行取价并写回；不满足触发前提时返回 None。"""
+                   order: Optional[Dict[str, Any]] = None,
+                   qty: Optional[float] = None) -> Optional[Dict[str, Any]]:
+        """对单行取价并写回；不满足触发前提时返回 None。
+
+        `qty` 显式传入时覆盖行数量（合同行阶梯取价按指定释放量命中档位）。
+        """
         line = self._load_line(line_id)
         if not line:
             return None
@@ -111,7 +185,7 @@ class PurchasePricingService:
             return None
         if _blank(line.get('item_id')):
             return None
-        qty = _num(line.get('qty'))
+        qty = _num(qty) if _num(qty) is not None else _num(line.get('qty'))
         if qty is None or qty <= 0:
             return None
 
@@ -322,7 +396,9 @@ class PurchasePricingService:
         plain = [r for r in candidates if r.get('qty_from') in (None, '')]
         chosen = None
         if banded:
-            matched = self._filter_by_band(banded, qty, source, rate_table_id, trace)
+            matched = self._filter_by_band(
+                banded, qty, source, rate_table_id, trace,
+                order.get('purchase_org_id'))
             if matched:
                 chosen = self._lowest_price(matched)
         if chosen is None and plain:
@@ -372,9 +448,10 @@ class PurchasePricingService:
             return False
         return True
 
-    def _filter_by_band(self, banded, qty, source, rate_table_id, trace) -> List[Dict[str, Any]]:
+    def _filter_by_band(self, banded, qty, source, rate_table_id, trace,
+                        org_id=None) -> List[Dict[str, Any]]:
         """按 `price_break_cumulative` 选档：false=本次数量，true=累计数量。"""
-        cumulative = self._price_break_cumulative()
+        cumulative = self._price_break_cumulative(org_id)
         if cumulative is None:
             # 是否真的存在「多档同时覆盖本次数量」的歧义
             ambiguous = self._ambiguous_bands(banded, qty)
@@ -413,10 +490,11 @@ class PurchasePricingService:
             covering += 1
         return covering > 1
 
-    def _price_break_cumulative(self) -> Optional[bool]:
+    def _price_break_cumulative(self, org_id: Any = None) -> Optional[bool]:
+        dims = {} if org_id in (None, '') else {'org_id': org_id}
         try:
             from meta.services.control_parameter_service import ControlParameterResolver
-            value = ControlParameterResolver(self.ds).resolve(PRICE_BREAK_PARAM, {})
+            value = ControlParameterResolver(self.ds).resolve(PRICE_BREAK_PARAM, dims)
         except Exception as e:  # 参数表缺失 → 视为未配置
             logger.warning('[purchase_pricing] 读取 %s 失败: %s', PRICE_BREAK_PARAM, e)
             return None

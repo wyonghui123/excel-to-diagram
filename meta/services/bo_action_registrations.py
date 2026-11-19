@@ -112,9 +112,50 @@ def register_all_bo_actions(registry=None):
         purchase_order_approve_handler,
         purchase_order_reject_handler,
     )
+    # D5 销售合同: 审批决策（spec-sales-contract-object-model 立项 ②）
+    from meta.services.sales_contract_approval_decision import (
+        sales_contract_approve_handler,
+        sales_contract_reject_handler,
+    )
+    # 采购合同: 审批决策（spec-purchase-contract-object-model §5.2）
+    from meta.services.purchase_contract_approval_decision import (
+        purchase_contract_approve_handler,
+        purchase_contract_reject_handler,
+    )
+    # 采购合同: 行取价（Wave B / T5.4）
+    from meta.services.purchase_contract_price_action import (
+        purchase_contract_price_line_handler,
+    )
+    # 采购合同: 期次开票（Wave B / T12.2）
+    from meta.services.purchase_contract_invoice_action import (
+        purchase_contract_generate_invoice_handler,
+    )
     # M3 采购订单: 需求转单（同 spec §14 步 23）
     from meta.services.requisition_po_conversion import (
         create_from_requisition_handler,
+    )
+    # 销售报价 P1: 转化 / 修订 / 延期 / 复制
+    from meta.services.sales_quotation_conversion_service import (
+        PRICE_MODES as QUOTE_PRICE_MODES,
+        convert_quotation_handler,
+        copy_quotation_handler,
+        renew_quotation_handler,
+        revise_quotation_handler,
+    )
+    # 销售报价: 状态推进 + 审批决策（§15.3 详情动作 / §4.8）
+    from meta.services.sales_quotation_actions import (
+        submit_quotation_handler,
+        accept_quotation_handler,
+        reject_quotation_handler,
+        withdraw_quotation_handler,
+        cancel_quotation_handler,
+        reject_line_handler,
+        expire_stale_handler,
+        margin_preview_handler,
+    )
+    from meta.services.sales_quotation_approval_decision import (
+        sales_quotation_approve_handler,
+        sales_quotation_reject_handler,
     )
 
     # M3 收货单: 建单 / 过账 / 整单红冲 / 取消（spec-receipt-object-model §13 步 7）
@@ -124,6 +165,12 @@ def register_all_bo_actions(registry=None):
         post_handler as receipt_post_handler,
         reverse_handler as receipt_reverse_handler,
         cancel_handler as receipt_cancel_handler,
+    )
+
+    # 销售退货订单: 原销售订单 → 退货订单（spec-sales-return-order-2026-11-19 §4）
+    from meta.services.sales_order_return_actions import (
+        create_sales_return_handler as sales_order_create_return_handler,
+        returnable_lines_handler as sales_order_returnable_lines_handler,
     )
 
     # S8 Wave A: 销售发票由发货单生成（spec-s8-customer-invoice-wave-a §13）
@@ -181,6 +228,11 @@ def register_all_bo_actions(registry=None):
         create_handler as transfer_shipment_create_handler,
         post_handler as transfer_shipment_post_handler,
         cancel_handler as transfer_shipment_cancel_handler,
+    )
+
+    # W14 R-VI-60: 已过账盘点的定向更正（反向调整单 + 差异回写链）
+    from meta.services.inventory_count_actions import (
+        correct_handler as inventory_count_correct_handler,
     )
 
     # G15 ETO P2-2: 项目结构基线漂移检查 / 刷新
@@ -691,6 +743,66 @@ def register_all_bo_actions(registry=None):
         idempotent=True,
     )
 
+    # ==================== 22a: 退货订单建单 (sales_order) ====================
+    registry.register(
+        'sales_order.create_return',
+        sales_order_create_return_handler,
+        governance='audit',
+        description='由已确认原销售订单生成退货订单（复制价格 + 自动建交货计划行）',
+        object_type='sales_order',
+        category='business',
+        permission_required='sales_order:create',
+        input_schema={
+            'type': 'object',
+            'required': ['source_order_id', 'lines'],
+            'properties': {
+                'source_order_id': {'type': 'integer'},
+                'order_id': {'type': 'integer'},
+                'return_date': {'type': 'string'},
+                'return_reason': {'type': 'string'},
+                'price_override': {'type': 'boolean'},
+                'lines': {'type': 'array'},
+            },
+        },
+        output_schema={
+            'type': 'object',
+            'properties': {
+                'order_id': {'type': 'integer'},
+                'order_no': {'type': 'string'},
+                'lines': {'type': 'array'},
+            },
+        },
+        requires_auth=True,
+        idempotent=False,
+    )
+
+    # 退货建单弹窗：只读可退行清单（口径与 R-RET-8 一致）
+    registry.register(
+        'sales_order.returnable_lines',
+        sales_order_returnable_lines_handler,
+        description='读取原销售订单可退行清单（原数量 / 已退 / 可退）',
+        object_type='sales_order',
+        category='business',
+        permission_required='sales_order:read',
+        input_schema={
+            'type': 'object',
+            'properties': {
+                'source_order_id': {'type': 'integer'},
+                'order_id': {'type': 'integer'},
+            },
+        },
+        output_schema={
+            'type': 'object',
+            'properties': {
+                'order_id': {'type': 'integer'},
+                'order_no': {'type': 'string'},
+                'lines': {'type': 'array'},
+            },
+        },
+        requires_auth=True,
+        idempotent=True,
+    )
+
     # ==================== 22c: 通用金额重算（四类单据共用） ====================
     # 与 `amount-trace`（GET /api/v2/bo/<obj>/<id>/amount-trace）共用同一内核口径：
     # 展示的 recomputed 值 = 本 Action 落库后的值。仅草稿（CI 含 submitted）。
@@ -931,6 +1043,165 @@ def register_all_bo_actions(registry=None):
         idempotent=True,
     )
 
+    # ==================== 销售合同审批决策（D5） ====================
+    # 合同无 submitted 中间态：提交审批时 status 保持 draft + approval_status=pending；
+    # approve → active（并写 approved_by / approved_at），reject → 保持 draft + rejected。
+    registry.register(
+        'sales_contract.approve',
+        sales_contract_approve_handler,
+        governance='audit',
+        description='销售合同审批通过（draft → active，approval_status=approved）',
+        object_type='sales_contract',
+        category='business',
+        permission_required='sales_contract:approve',
+        input_schema={
+            'type': 'object',
+            'properties': {
+                'sales_contract_id': {'type': 'integer'},
+                'id': {'type': 'integer'},
+                'approved_by': {'type': 'integer'},
+                'comment': {'type': 'string'},
+            }
+        },
+        output_schema=_demand_output_schema,
+        requires_auth=True,
+        idempotent=True,
+    )
+    registry.register(
+        'sales_contract.reject',
+        sales_contract_reject_handler,
+        governance='audit',
+        description='销售合同审批驳回（保持 draft，approval_status=rejected）',
+        object_type='sales_contract',
+        category='business',
+        permission_required='sales_contract:reject',
+        input_schema={
+            'type': 'object',
+            'properties': {
+                'sales_contract_id': {'type': 'integer'},
+                'id': {'type': 'integer'},
+                'comment': {'type': 'string'},
+            }
+        },
+        output_schema=_demand_output_schema,
+        requires_auth=True,
+        idempotent=True,
+    )
+
+    # ==================== 采购合同审批决策（Wave A） ====================
+    # 合同无 submitted 中间态：提交审批时 status 保持 draft + approval_status=pending；
+    # approve → active（并写 approved_by / approved_at），reject → 保持 draft + rejected。
+    registry.register(
+        'purchase_contract.approve',
+        purchase_contract_approve_handler,
+        governance='audit',
+        description='采购合同审批通过（draft → active，approval_status=approved）',
+        object_type='purchase_contract',
+        category='business',
+        permission_required='purchase_contract:approve',
+        input_schema={
+            'type': 'object',
+            'properties': {
+                'purchase_contract_id': {'type': 'integer'},
+                'id': {'type': 'integer'},
+                'approved_by': {'type': 'integer'},
+                'comment': {'type': 'string'},
+            }
+        },
+        output_schema=_demand_output_schema,
+        requires_auth=True,
+        idempotent=True,
+    )
+    registry.register(
+        'purchase_contract.reject',
+        purchase_contract_reject_handler,
+        governance='audit',
+        description='采购合同审批驳回（保持 draft，approval_status=rejected）',
+        object_type='purchase_contract',
+        category='business',
+        permission_required='purchase_contract:reject',
+        input_schema={
+            'type': 'object',
+            'properties': {
+                'purchase_contract_id': {'type': 'integer'},
+                'id': {'type': 'integer'},
+                'comment': {'type': 'string'},
+            }
+        },
+        output_schema=_demand_output_schema,
+        requires_auth=True,
+        idempotent=True,
+    )
+
+    # ==================== 采购合同行取价（Wave B / T5.4） ====================
+    # 复用采购取价链路（价格协议 / 采购信息记录）；仅写 unit_price + price_source，
+    # 手工行默认跳过（force=true 可覆盖），无命中回落 manual。
+    registry.register(
+        'purchase_contract.price_line',
+        purchase_contract_price_line_handler,
+        governance='audit',
+        description='采购合同行取价（价格协议 / 采购信息记录 → unit_price + price_source）',
+        object_type='purchase_contract',
+        category='business',
+        permission_required='purchase_contract:update',
+        input_schema={
+            'type': 'object',
+            'required': ['line_id'],
+            'properties': {
+                'line_id': {'type': 'integer'},
+                'purchase_contract_line_id': {'type': 'integer'},
+                'force': {'type': 'boolean'},
+            }
+        },
+        output_schema={
+            'type': 'object',
+            'properties': {
+                'line_id': {'type': 'integer'},
+                'price_source': {'type': 'string'},
+                'unit_price': {'type': 'number'},
+                'price_trace': {'type': 'object'},
+            }
+        },
+        requires_auth=True,
+        idempotent=True,
+    )
+
+    # ==================== 采购合同期次开票（Wave B / T12.2） ====================
+    # 期次 → 草稿采购发票（advance ⇒ VENDOR_PREPAYMENT，其余 ⇒ VENDOR_INVOICE）；
+    # 幂等：期次已挂发票直接返回（ALREADY_INVOICED）。
+    registry.register(
+        'purchase_contract.generate_invoice',
+        purchase_contract_generate_invoice_handler,
+        governance='audit',
+        description='采购合同期次生成草稿采购发票（预付款 / 里程碑）',
+        object_type='purchase_contract',
+        category='business',
+        permission_required='purchase_contract:invoice',
+        input_schema={
+            'type': 'object',
+            'required': ['schedule_id'],
+            'properties': {
+                'schedule_id': {'type': 'integer'},
+                'purchase_contract_schedule_id': {'type': 'integer'},
+                'invoice_date': {'type': 'string'},
+                'dry_run': {'type': 'boolean'},
+            },
+        },
+        output_schema={
+            'type': 'object',
+            'properties': {
+                'invoice_id': {'type': 'integer'},
+                'invoice_no': {'type': 'string'},
+                'document_type_code': {'type': 'string'},
+                'document_category': {'type': 'string'},
+                'net_amount': {'type': 'number'},
+                'dry_run': {'type': 'boolean'},
+            },
+        },
+        requires_auth=True,
+        idempotent=True,
+    )
+
     # ==================== 32: 采购订单需求转单（M3） ====================
     registry.register(
         'purchase_order.create_from_requisition',
@@ -951,6 +1222,8 @@ def register_all_bo_actions(registry=None):
                 'purchase_org_id': {'type': 'integer'},
                 'org_id': {'type': 'integer'},
                 'currency_id': {'type': 'integer'},
+                'payment_term_id': {'type': 'integer'},
+                'autosource': {'type': 'boolean'},
                 'order_date': {'type': 'string'},
                 'requested_date': {'type': 'string'},
                 'deliver_to_location_id': {'type': 'integer'},
@@ -2093,6 +2366,373 @@ def register_all_bo_actions(registry=None):
         requires_auth=False,
         idempotent=True,
         operation_type='action',
+    )
+
+    # ==================== W14: 盘点更正（R-VI-60） ====================
+    # 盘点单保持 posted 不可逆；更正 = 红冲 post 生成的差异调整单（差异回写链闭合）
+    _inventory_count_output_schema = {
+        'type': 'object',
+        'properties': {
+            'count_id': {'type': 'integer'},
+            'count_no': {'type': 'string'},
+            'status': {'type': 'string'},
+            'adjustment_id': {'type': 'integer'},
+            'adjustment_no': {'type': 'string'},
+            'reversal_adjustment_id': {'type': 'integer'},
+            'reversal_adjustment_no': {'type': 'string'},
+            'reversal_status': {'type': 'string'},
+            'created': {'type': 'integer'},
+            'correction_reason': {'type': 'string'},
+        },
+    }
+    registry.register(
+        'inventory_count.correct',
+        inventory_count_correct_handler,
+        governance='audit',
+        description='已过账盘点更正（红冲差异调整单，盘点单保持 posted 不可逆）',
+        object_type='inventory_count',
+        category='business',
+        permission_required='inventory_count:correct',
+        input_schema={
+            'type': 'object',
+            'required': ['reason'],
+            'properties': {
+                'count_id': {'type': 'integer'},
+                'inventory_count_id': {'type': 'integer'},
+                'id': {'type': 'integer'},
+                'reason': {'type': 'string'},
+                'correction_reason': {'type': 'string'},
+            },
+        },
+        output_schema=_inventory_count_output_schema,
+        requires_auth=True,
+        idempotent=False,
+    )
+
+    # ==================== 41: 销售报价转化 / 修订 / 延期 / 复制（P1） ====================
+    _quote_convert_output_schema = {
+        'type': 'object',
+        'properties': {
+            'order_id': {'type': 'integer'},
+            'order_no': {'type': 'string'},
+            'quote_id': {'type': 'integer'},
+            'quote_no': {'type': 'string'},
+            'price_mode': {'type': 'string'},
+            'conversion_id': {'type': 'integer'},
+            'lines': {'type': 'array'},
+        },
+    }
+    registry.register(
+        'sales_quotation.convert',
+        convert_quotation_handler,
+        governance='audit_scope',
+        org_scope={'param_field': 'org_id'},
+        description='已接受报价转销售订单（复制式转化 + 转化记录 + 回链）',
+        object_type='sales_quotation',
+        category='business',
+        permission_required='sales_quotation:create',
+        input_schema={
+            'type': 'object',
+            'required': ['quote_id'],
+            'properties': {
+                'quote_id': {'type': 'integer'},
+                'org_id': {'type': 'integer'},
+                'document_type_id': {'type': 'integer'},
+                'order_no': {'type': 'string'},
+                'order_date': {'type': 'string'},
+                'price_mode': {
+                    'type': 'string',
+                    'enum': list(QUOTE_PRICE_MODES),
+                },
+                'lines': {'type': 'array'},
+            },
+        },
+        output_schema=_quote_convert_output_schema,
+        requires_auth=True,
+        idempotent=False,
+    )
+
+    _quote_revise_output_schema = {
+        'type': 'object',
+        'properties': {
+            'quote_id': {'type': 'integer'},
+            'revised_from_id': {'type': 'integer'},
+            'revision_no': {'type': 'integer'},
+        },
+    }
+    registry.register(
+        'sales_quotation.revise',
+        revise_quotation_handler,
+        governance='audit_scope',
+        org_scope={'param_field': 'org_id'},
+        description='修订报价（旧单置 revised，复制生成新单 draft）',
+        object_type='sales_quotation',
+        category='business',
+        permission_required='sales_quotation:update',
+        input_schema={
+            'type': 'object',
+            'required': ['quote_id'],
+            'properties': {
+                'quote_id': {'type': 'integer'},
+                'org_id': {'type': 'integer'},
+                'document_type_id': {'type': 'integer'},
+                'valid_from': {'type': 'string'},
+                'valid_to': {'type': 'string'},
+            },
+        },
+        output_schema=_quote_revise_output_schema,
+        requires_auth=True,
+        idempotent=False,
+    )
+
+    registry.register(
+        'sales_quotation.renew',
+        renew_quotation_handler,
+        governance='audit_scope',
+        org_scope={'param_field': 'org_id'},
+        description='报价延期（只延长 valid_to；expired → submitted）',
+        object_type='sales_quotation',
+        category='business',
+        permission_required='sales_quotation:update',
+        input_schema={
+            'type': 'object',
+            'required': ['quote_id', 'valid_to'],
+            'properties': {
+                'quote_id': {'type': 'integer'},
+                'org_id': {'type': 'integer'},
+                'valid_to': {'type': 'string'},
+            },
+        },
+        output_schema={
+            'type': 'object',
+            'properties': {
+                'quote_id': {'type': 'integer'},
+                'valid_to': {'type': 'string'},
+                'status': {'type': 'string'},
+            },
+        },
+        requires_auth=True,
+        idempotent=False,
+    )
+
+    registry.register(
+        'sales_quotation.copy',
+        copy_quotation_handler,
+        governance='audit_scope',
+        org_scope={'param_field': 'org_id'},
+        description='复制报价（新单号 + 行与价格完整复制，不继承修订链）',
+        object_type='sales_quotation',
+        category='business',
+        permission_required='sales_quotation:create',
+        input_schema={
+            'type': 'object',
+            'required': ['quote_id'],
+            'properties': {
+                'quote_id': {'type': 'integer'},
+                'org_id': {'type': 'integer'},
+            },
+        },
+        output_schema={
+            'type': 'object',
+            'properties': {
+                'quote_id': {'type': 'integer'},
+                'copied_from_id': {'type': 'integer'},
+            },
+        },
+        requires_auth=True,
+        idempotent=False,
+    )
+
+    # ==================== 销售报价：状态推进 + 审批决策 ====================
+    _quote_state_output_schema = {
+        'type': 'object',
+        'properties': {
+            'new_status': {'type': 'string'},
+            'sales_quotation_id': {'type': 'integer'},
+            'approval_status': {'type': 'string'},
+        },
+    }
+    _quote_state_input_props = {
+        'sales_quotation_id': {'type': 'integer'},
+        'source_doc_id': {'type': 'integer'},
+        'org_id': {'type': 'integer'},
+        'id': {'type': 'integer'},
+    }
+    for _action, _handler, _label in (
+        ('submit', submit_quotation_handler, '提交报价（draft → submitted）'),
+        ('accept', accept_quotation_handler, '接受报价（submitted → accepted）'),
+        ('withdraw', withdraw_quotation_handler,
+         '撤回报价（submitted → draft，并作废在途审批）'),
+        ('cancel', cancel_quotation_handler,
+         '取消报价（draft / submitted → cancelled）'),
+    ):
+        registry.register(
+            'sales_quotation.%s' % _action,
+            _handler,
+            governance='audit_scope',
+            org_scope={'param_field': 'org_id'},
+            description=_label,
+            object_type='sales_quotation',
+            category='business',
+            permission_required='sales_quotation:update',
+            input_schema={'type': 'object', 'properties': dict(_quote_state_input_props)},
+            output_schema=_quote_state_output_schema,
+            requires_auth=True,
+            idempotent=True,
+        )
+
+    registry.register(
+        'sales_quotation.reject',
+        reject_quotation_handler,
+        governance='audit_scope',
+        org_scope={'param_field': 'org_id'},
+        description='客户拒绝报价（submitted → rejected，原因必填）',
+        object_type='sales_quotation',
+        category='business',
+        permission_required='sales_quotation:update',
+        input_schema={
+            'type': 'object',
+            'required': ['reason'],
+            'properties': {
+                **_quote_state_input_props,
+                'reason': {'type': 'string'},
+            },
+        },
+        output_schema=_quote_state_output_schema,
+        requires_auth=True,
+        idempotent=False,
+    )
+
+    registry.register(
+        'sales_quotation.approve',
+        sales_quotation_approve_handler,
+        governance='audit_scope',
+        org_scope={'param_field': 'org_id'},
+        description='报价审批通过（保持 submitted，approval_status=approved）',
+        object_type='sales_quotation',
+        category='business',
+        permission_required='sales_quotation:update',
+        input_schema={
+            'type': 'object',
+            'properties': {
+                **_quote_state_input_props,
+                'comment': {'type': 'string'},
+            },
+        },
+        output_schema=_quote_state_output_schema,
+        requires_auth=True,
+        idempotent=True,
+    )
+    registry.register(
+        'sales_quotation.approval_reject',
+        sales_quotation_reject_handler,
+        governance='audit_scope',
+        org_scope={'param_field': 'org_id'},
+        description='报价审批驳回（保持 submitted，approval_status=rejected）',
+        object_type='sales_quotation',
+        category='business',
+        permission_required='sales_quotation:update',
+        input_schema={
+            'type': 'object',
+            'properties': {
+                **_quote_state_input_props,
+                'comment': {'type': 'string'},
+            },
+        },
+        output_schema=_quote_state_output_schema,
+        requires_auth=True,
+        idempotent=True,
+    )
+
+    # ==================== 销售报价 P2：行拒绝 / 批量过期 / 毛利预览 ====================
+    registry.register(
+        'sales_quotation_line.reject',
+        reject_line_handler,
+        governance='audit_scope',
+        org_scope={'param_field': 'org_id'},
+        description='行级拒绝（置行 cancelled 并落 reject_reason，ABGRU）',
+        object_type='sales_quotation_line',
+        category='business',
+        permission_required='sales_quotation:update',
+        input_schema={
+            'type': 'object',
+            'required': ['reason'],
+            'properties': {
+                'sales_quotation_line_id': {'type': 'integer'},
+                'line_id': {'type': 'integer'},
+                'source_doc_id': {'type': 'integer'},
+                'id': {'type': 'integer'},
+                'org_id': {'type': 'integer'},
+                'reason': {'type': 'string'},
+            },
+        },
+        output_schema={
+            'type': 'object',
+            'properties': {
+                'new_status': {'type': 'string'},
+                'sales_quotation_line_id': {'type': 'integer'},
+                'reject_reason': {'type': 'string'},
+            },
+        },
+        requires_auth=True,
+        idempotent=True,
+    )
+
+    registry.register(
+        'sales_quotation.expire_stale',
+        expire_stale_handler,
+        governance='audit_scope',
+        org_scope={'param_field': 'org_id'},
+        description='批量惰性过期（submitted 且 valid_to < today，支持 dry_run）',
+        object_type='sales_quotation',
+        category='business',
+        permission_required='sales_quotation:update',
+        input_schema={
+            'type': 'object',
+            'properties': {
+                'org_id': {'type': 'integer'},
+                'dry_run': {'type': 'boolean'},
+                'limit': {'type': 'integer'},
+            },
+        },
+        output_schema={
+            'type': 'object',
+            'properties': {
+                'dry_run': {'type': 'boolean'},
+                'count': {'type': 'integer'},
+                'quotes': {'type': 'array'},
+            },
+        },
+        requires_auth=True,
+        idempotent=True,
+    )
+
+    registry.register(
+        'sales_quotation.margin_preview',
+        margin_preview_handler,
+        governance='audit_scope',
+        org_scope={'param_field': 'org_id'},
+        description='毛利预览（只读；成本读 calc_result result_semantic=cost）',
+        object_type='sales_quotation',
+        category='query',
+        permission_required='sales_quotation:read',
+        input_schema={
+            'type': 'object',
+            'properties': dict(_quote_state_input_props),
+        },
+        output_schema={
+            'type': 'object',
+            'properties': {
+                'quote_id': {'type': 'integer'},
+                'quote_no': {'type': 'string'},
+                'lines': {'type': 'array'},
+                'total_revenue': {'type': 'number'},
+                'total_cost': {'type': 'number'},
+                'total_margin_percent': {'type': 'number'},
+            },
+        },
+        requires_auth=True,
+        idempotent=True,
     )
 
     logger.info(f"[BO Action] Registered {len(registry.list_ids())} business action(s)")

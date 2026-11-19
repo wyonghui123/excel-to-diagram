@@ -254,6 +254,95 @@ fields:
       multiple: false
       clearable: true
 
+  # [销售合同 2026-11-15] 合同挂载（可空）：为空时订单行为与改造前完全一致；
+  # 只有 active 合同可被引用（守卫 G-6）。
+  - id: contract_id
+    name: 销售合同
+    type: integer
+    db_column: contract_id
+    nullable: true
+    description: 所属销售合同（可空；空 = 无合同订单）
+    semantics:
+      meaning: 所属销售合同
+      display:
+        type: association
+        target_type: sales_contract
+        display_field: contract_no
+        placeholder: "无合同"
+    value_help:
+      source:
+        type: bo
+        target_bo: sales_contract
+        value_field: id
+        display_field: contract_no
+        code_field: contract_no
+        apply_target_permissions: true
+        value_filter:
+          status: active
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{contract_no}"
+        columns:
+          - field: contract_no
+            label: 合同编号
+            width: 180
+          - field: contract_title
+            label: 合同名称
+            width: 220
+    ui:
+      widget: select
+      relation: sales_contract
+      multiple: false
+      clearable: true
+
+  # [销售报价 P1 2026-11-17] 报价转化回链（可空）：由转化服务写入，
+  # 与转化记录同事务；用于「报价 → 订单」追溯与多次转化次数统计。
+  - id: quote_id
+    name: 来源报价
+    type: integer
+    db_column: quote_id
+    nullable: true
+    description: 由销售报价转化而来的来源报价（可空）
+    semantics:
+      meaning: 来源报价单
+      display:
+        type: association
+        target_type: sales_quotation
+        display_field: quote_no
+        placeholder: "非报价转化"
+    value_help:
+      source:
+        type: bo
+        target_bo: sales_quotation
+        value_field: id
+        display_field: quote_no
+        code_field: quote_no
+        apply_target_permissions: true
+        value_filter:
+          status: accepted
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{quote_no}"
+        columns:
+          - field: quote_no
+            label: 报价单号
+            width: 180
+    ui:
+      widget: select
+      relation: sales_quotation
+      multiple: false
+      clearable: true
+
   - id: status
     name: 状态
     type: string
@@ -1562,6 +1651,9 @@ indexes:
   # P1：项目 360 聚合
   - fields: [project_id]
     name: idx_sales_order_project
+  # 合同 → 订单反查（合同 360 / 释放量聚合）
+  - fields: [contract_id]
+    name: idx_sales_order_contract
 
 relations:
   - id: sales_order_to_type_definition
@@ -1684,6 +1776,22 @@ relations:
     target_field: id
     cardinality: N:1
     description: 命中定价过程引用（可空，取价快照）
+  - id: sales_order_to_sales_contract
+    name: 销售合同
+    type: reference
+    target: sales_contract
+    source_field: contract_id
+    target_field: id
+    cardinality: N:1
+    description: 所属销售合同引用（可空）
+  - id: sales_order_to_sales_quotation
+    name: 来源报价
+    type: reference
+    target: sales_quotation
+    source_field: quote_id
+    target_field: id
+    cardinality: N:1
+    description: 来源销售报价引用（可空；转化服务写入）
 
 ui_view_config:
   # 菜单由波次 0 迁移手工声明
@@ -1766,6 +1874,7 @@ ui_view_config:
         columns:
           - fields: [order_no, document_type_id]
           - fields: [order_date, status]
+          - fields: [contract_id]
       - title: 客户与组织
         columns:
           - fields: [customer_account_id, ship_to_party_id]
@@ -1821,6 +1930,16 @@ ui_view_config:
         permission: sales_order:update
         action: sales_order.generate_billing_plan
         visible_when: "billing_status != 'full'"
+      # 销售退货：从本单生成退货订单（RE/RET，价格复制原行、自动建计划行）
+      #   多行选行 / 数量 / 原因由 ReturnOrderDialog 承接（dialog 标记），不走向量入参弹窗。
+      - id: create_return
+        label: 生成退货订单
+        icon: undo
+        variant: secondary
+        permission: sales_order:create
+        action: sales_order.create_return
+        dialog: sales_return_order
+        visible_when: "document_category != 'return' and status in ['confirmed', 'closed']"
     facets:
       - title: 变更申请
         id: change_request_section

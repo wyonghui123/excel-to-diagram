@@ -1211,7 +1211,53 @@ fields:
     ui:
       widget: textarea
 
-  # 采购退货锚点（D6 / D16）：退货单必须可回指原 PO 与原收货单；原 PO 不重开
+  # [采购合同 2026-11-16] 合同挂载（可空）：为空时订单行为与改造前完全一致；
+  # 仅满 active 合同可被引用（G-PC-6），确认后不可改挂（G-PC-6）。
+  - id: contract_id
+    name: 采购合同
+    type: integer
+    db_column: contract_id
+    nullable: true
+    description: 来源采购合同（可空；空 = 无合同直采）
+    semantics:
+      meaning: 所属采购合同
+      display:
+        type: association
+        target_type: purchase_contract
+        display_field: contract_no
+        placeholder: "无合同"
+    value_help:
+      source:
+        type: bo
+        target_bo: purchase_contract
+        value_field: id
+        display_field: contract_no
+        code_field: contract_no
+        apply_target_permissions: true
+        value_filter:
+          status: active
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{contract_no}"
+        columns:
+          - field: contract_no
+            label: 合同编号
+            width: 180
+          - field: contract_title
+            label: 合同名称
+            width: 220
+    ui:
+      widget: select
+      relation: purchase_contract
+      multiple: false
+      clearable: true
+
+  # 采购退货锚点（D6 / D16）：退货单必须可回指原 PO 与原交付单；原 PO 不重开
   - id: origin_purchase_order_id
     name: 原采购订单
     type: integer
@@ -1230,21 +1276,21 @@ fields:
       multiple: false
       clearable: true
 
-  - id: origin_receipt_id
-    name: 原收货单
+  - id: origin_delivery_id
+    name: 原交付单
     type: integer
-    db_column: origin_receipt_id
+    db_column: origin_delivery_id
     nullable: true
-    description: 触发退货的原收货单（可退量上限依据）
+    description: 触发退货的原交付单（统一交付 delivery；可退量上限依据）
     semantics:
-      meaning: 被退货的原收货单
+      meaning: 被退货的原交付单
       display:
         type: association
-        target_type: receipt
-        display_field: receipt_no
+        target_type: delivery
+        display_field: delivery_no
     ui:
       widget: select
-      relation: receipt
+      relation: delivery
       multiple: false
       clearable: true
 
@@ -1388,6 +1434,9 @@ indexes:
     name: idx_purchase_order_document_type
   - fields: [project_id]
     name: idx_purchase_order_project
+  # 采购合同 → 订单反查（合同 360 / 释放量聚合）
+  - fields: [contract_id]
+    name: idx_purchase_order_contract
 
 relations:
   - id: purchase_order_to_type_definition
@@ -1462,6 +1511,14 @@ relations:
     target_field: id
     cardinality: N:1
     description: 项目引用（可空）
+  - id: purchase_order_to_purchase_contract
+    name: 采购合同
+    type: reference
+    target: purchase_contract
+    source_field: contract_id
+    target_field: id
+    cardinality: N:1
+    description: 来源采购合同引用（可空，只读溯源）
 
 ui_view_config:
   # 菜单由 v177 迁移手工声明（procurement / purchase-order-management）

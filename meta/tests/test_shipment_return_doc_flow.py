@@ -63,6 +63,7 @@ CREATE TABLE sales_order_lines (
     uom_id INTEGER,
     project_task_id INTEGER NOT NULL DEFAULT 0,
     status TEXT,
+    return_reason TEXT,
     fulfillment_status TEXT DEFAULT 'not_started',
     fulfillment_derived_at TEXT,
     updated_at TEXT
@@ -188,11 +189,12 @@ def _add_order(conn, document_type_id=None):
          '上海市浦东新区世纪大道 100 号', document_type_id])
 
 
-def _add_order_line(conn, lid=_ORDER_LINE_ID):
+def _add_order_line(conn, lid=_ORDER_LINE_ID, return_reason='defective'):
     conn.execute(
         'INSERT INTO sales_order_lines (id, order_id, item_id, uom_id, '
-        "project_task_id, status) VALUES (?, ?, ?, ?, 0, 'open')",
-        [lid, _ORDER_ID, inv.ITEM_ID, inv.UOM_ID])
+        "project_task_id, status, return_reason) "
+        "VALUES (?, ?, ?, ?, 0, 'open', ?)",
+        [lid, _ORDER_ID, inv.ITEM_ID, inv.UOM_ID, return_reason])
 
 
 def _add_schedule(conn, promised_qty=100.0):
@@ -434,6 +436,26 @@ def test_reconcile_detects_orphan_return_txn_and_dangling_edge():
         ['E-dangling', RETURN_RULE_ID])
     dangling = scan(conn)
     assert 'DANGLING_EDGE' in dangling.codes()
+
+
+# ---------------------------------------------------------------- 契约守卫
+
+def test_return_contract_disabled_rejected(monkeypatch):
+    """return_delivery 契约关闭：退货类别 fail-closed，抛 RV_CONTRACT_DISABLED。"""
+    import meta.services.reverse_policy_service as rps
+    monkeypatch.setattr(
+        rps, 'resolve_reverse_contract',
+        lambda line_bo, doc_type, enabled_only=True: None)
+
+    conn = _db(return_in=True)
+    _seed_balance(conn, 100.0)
+
+    with pytest.raises(ShipmentError) as exc:
+        _ship(conn, qty=10, order_type_id=_RETURN_TYPE_ID,
+              ship_type_id=_RETURN_TYPE_ID)
+
+    assert exc.value.rule == 'RV_CONTRACT_DISABLED'
+    assert _count(conn, 'inventory_transactions') == 0
 
 
 # ---------------------------------------------------------------- 迁移
