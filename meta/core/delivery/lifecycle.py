@@ -108,6 +108,40 @@ def milestone_order() -> Tuple[str, ...]:
     return _load_definition()[0]
 
 
+def transition_rules() -> Dict[Tuple[str, str], str]:
+    """delivery.yaml 声明的迁移表 `{(from, to): action}`（副本）。"""
+    return dict(_load_definition()[1])
+
+
+_metadata_cache: Dict[float, Tuple[Dict[str, Any], ...]] = {}
+
+
+def milestone_metadata() -> Tuple[Dict[str, Any], ...]:
+    """delivery.yaml 里程碑节点元数据（顺序同 milestone_order）。"""
+    _load_definition()
+    try:
+        mtime = _SCHEMA_PATH.stat().st_mtime
+    except OSError as exc:
+        raise DeliveryStateError(
+            DLV_CONFIG_INVALID, "交付元数据缺失: {0}".format(_SCHEMA_PATH)) from exc
+
+    cached = _metadata_cache.get(mtime)
+    if cached is not None:
+        return cached
+
+    obj = load_yaml_file(str(_SCHEMA_PATH))
+    meta = tuple({
+        "id": m.id,
+        "label": getattr(m, "label", None) or m.id,
+        "stage": getattr(m, "stage", None),
+        "reached_at_field": getattr(m, "reached_at_field", None),
+        "evidence": list(getattr(m, "evidence", None) or []),
+    } for m in obj.milestones)
+    _metadata_cache.clear()
+    _metadata_cache[mtime] = meta
+    return meta
+
+
 # ─────────────────────────────────────────────────────────────────────────────
 # 配置对象（type_definitions 行 → 交付类型配置）
 # ─────────────────────────────────────────────────────────────────────────────

@@ -2876,6 +2876,37 @@ def get_architecture_preview():
         return error_response(str(e), status=500)
 
 
+@bo_bp.route('/<object_type>/<int:obj_id>/milestones', methods=['GET'])
+@login_required
+def get_delivery_milestones(object_type, obj_id):
+    """[T10 2026-11-19] 交付里程碑时间线 + 可用动作（权限过滤）。
+
+    适用 `delivery`（统一交付）等带 `doc_type / direction` 的对象；
+    未启用里程碑返回 `applicable=false`，动作仅含当前用户有权限的项。
+    """
+    meta_obj = registry.get(object_type)
+    if not meta_obj:
+        return error_response(f'Object type not found: {object_type}', status=404)
+
+    bo = _get_bo()
+    result = bo.read(object_type, obj_id)
+    if not result or not result.success:
+        return error_response('记录不存在', status=404)
+    record = result.data if hasattr(result, 'data') else result
+
+    user = _get_current_user_safe()
+    user_id = (user.get('user_id') or user.get('id')) if isinstance(user, dict) else None
+    checker = _eval_permission_checker(user_id) if user_id is not None else None
+
+    from meta.core.delivery.lifecycle import DeliveryStateError
+    from meta.services.delivery_action_service import build_delivery_timeline
+    try:
+        return ok(build_delivery_timeline(
+            _get_data_source(), record, permission_checker=checker))
+    except DeliveryStateError as exc:
+        return error_response(str(exc), status=422)
+
+
 @bo_bp.route('/<object_type>/<int:obj_id>/state_transitions', methods=['GET'])
 @login_required
 def get_state_transitions(object_type, obj_id):
