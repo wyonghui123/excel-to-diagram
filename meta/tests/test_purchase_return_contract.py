@@ -91,6 +91,40 @@ def test_purchase_return_resolves_when_enabled(monkeypatch):
     assert rps.resolve_reverse_contract('sales_order_line', PURCHASE_RETURN) is None
 
 
+# ------------------------------------------------- 销售退货交货（spec 2026-11-19）
+
+def test_return_delivery_contract_enabled_and_resolves():
+    contract = _contract('return_delivery')
+    assert contract is not None, '缺少 return_delivery 契约种子'
+
+    assert contract['mode'] == 'return'
+    assert contract['role'] == 'return_delivery'
+    assert (contract['bo'], contract['line_bo']) == ('shipment', 'shipment_line')
+    assert contract['doc_type'] == 'sales_return'
+    assert contract['source_doc_type'] == 'sales_return_order'
+    assert contract['direction'] == 'inbound'
+    assert contract['txn_type'] == 'RETURN_IN'
+    assert contract['reference'] == {
+        'required': True, 'line_field': 'order_line_id'}
+    assert contract['limit']['source'] == 'reference_line.qty'
+    assert contract['edge'] == {
+        'kind': 'normal', 'rule': 'shipment_line_to_return_in_txn'}
+    assert contract['enabled'] is True
+
+    assert rps.resolve_reverse_contract(
+        'shipment_line', 'sales_return') is contract
+    # 蓝字交货不会被退货契约吃掉
+    assert rps.resolve_reverse_contract('shipment_line', 'sales_delivery') is None
+
+
+def test_return_order_contract_stays_registered_only():
+    contract = _contract('return_order')
+    assert contract is not None, 'return_order 必须保留登记（订单段规则锚点）'
+    assert contract['enabled'] is False
+    assert rps.resolve_reverse_contract(
+        'sales_order_line', 'sales_return_order') is None
+
+
 def test_purchase_return_mirrors_sales_return():
     """§5.3 / §8-10：两实例除方向、事务、对手方外同构。"""
     sales = rps.get_contract_by_role('return_receipt')

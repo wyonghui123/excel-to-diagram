@@ -167,6 +167,11 @@ def register_all_bo_actions(registry=None):
         cancel_handler as receipt_cancel_handler,
     )
 
+    # 销售退货订单: 原销售订单 → 退货订单（spec-sales-return-order-2026-11-19 §4）
+    from meta.services.sales_order_return_actions import (
+        create_sales_return_handler as sales_order_create_return_handler,
+    )
+
     # S8 Wave A: 销售发票由发货单生成（spec-s8-customer-invoice-wave-a §13）
     from meta.services.customer_invoice_actions import (
         create_from_shipment_handler as customer_invoice_from_shipment_handler,
@@ -735,6 +740,39 @@ def register_all_bo_actions(registry=None):
         },
         requires_auth=True,
         idempotent=True,
+    )
+
+    # ==================== 22a: 退货订单建单 (sales_order) ====================
+    registry.register(
+        'sales_order.create_return',
+        sales_order_create_return_handler,
+        governance='audit',
+        description='由已确认原销售订单生成退货订单（复制价格 + 自动建交货计划行）',
+        object_type='sales_order',
+        category='business',
+        permission_required='sales_order:create',
+        input_schema={
+            'type': 'object',
+            'required': ['source_order_id', 'lines'],
+            'properties': {
+                'source_order_id': {'type': 'integer'},
+                'order_id': {'type': 'integer'},
+                'return_date': {'type': 'string'},
+                'return_reason': {'type': 'string'},
+                'price_override': {'type': 'boolean'},
+                'lines': {'type': 'array'},
+            },
+        },
+        output_schema={
+            'type': 'object',
+            'properties': {
+                'order_id': {'type': 'integer'},
+                'order_no': {'type': 'string'},
+                'lines': {'type': 'array'},
+            },
+        },
+        requires_auth=True,
+        idempotent=False,
     )
 
     # ==================== 22c: 通用金额重算（四类单据共用） ====================

@@ -1,0 +1,371 @@
+# -*- coding: utf-8 -*-
+"""销售退货订单 BO Action：`sales_order.create_return`。
+
+依据: docs/specs/spec-sales-return-order-2026-11-19.md §4（v1.0）
+
+口径:
+  · 载体复用既有 `sales_order`（抬头类型 RE / 行类型 RET），不新建 BO；
+  · 价格复制原行（R-RET-11）：默认禁止改价，`price_override=true` 才采用入参价；
+  · 行金额不在本模块手写：`sales_order_guard_interceptor.after_action` 会在
+    `crud_create` 后按单据类别 `sign=-1` 统一重算（R3），抬头合计同步派生；
+  · 行级折扣/附加费分摊额按本次退货量占原行比例复制并**翻转符号**
+    （标准单折扣为负、附加费为正；退货行相反）；
+  · 取号必须在事务之外（R-RC-8 同口径约束）；
+  · R-RET-8 累计退货量由 `sales_order_line` 守卫兜底，本模块不重复累计算术。
+"""
+
+import logging
+from contextlib import contextmanager
+from datetime import date as _date
+from decimal import Decimal, InvalidOperation
+from typing import Any, Dict, List, Optional
+
+from meta.services.sales_order_amount_service import (
+    DEFAULT_DECIMALS,
+    compute_line_amounts,
+)
+
+logger = logging.getLogger(__name__)
+
+RETURN_HEADER_CODE = 'RE'
+RETURN_LINE_CODE = 'RET'
+RETURN_CATEGORY = 'return'
+#: 只有已确认 / 已关闭的原单可开退货（R-RET-5）
+SOURCE_STATUSES = ('confirmed', 'closed')
+
+#: 从原订单抬头复制的字段（客户 / 地址 / 组织 / 币种 / 条款）
+_HEADER_COPY_FIELDS = (
+    'project_id', 'customer_account_id', 'bill_to_account_id', 'payer_account_id',
+    'ship_to_party_id', 'ship_to_address_id', 'bill_to_address_id',
+    'ship_to_address_text', 'bill_to_address_text', 'contact_party_id',
+    'contact_name_text', 'contact_phone_text', 'salesperson_id', 'territory_id',
+    'org_id', 'sales_org_id', 'division_code', 'currency_id', 'exchange_rate',
+    'exchange_rate_type', 'payment_term_id', 'incoterm_code', 'price_list_id',
+    'pricing_procedure_id',
+)
+
+#: 从原行复制的字段（金额与折扣额单独处理）
+_LINE_COPY_FIELDS = ('item_id', 'customer_item_code', 'description', 'uom_id',
+                     'tax_code_id', 'tax_rate_percent')
+
+
+def _blank(value: Any) -> bool:
+    return value is None or value == ''
+
+
+def _dec(value: Any) -> Decimal:
+    if value is None or value == '':
+        return Decimal('0')
+    try:
+        return Decimal(str(value))
+    except (InvalidOperation, TypeError, ValueError):
+        return Decimal('0')
+
+
+def _ok(data: Any, message: str) -> Dict[str, Any]:
+    return {'success': True, 'data': data, 'message': message}
+
+
+def _fail(message: str, code: str) -> Dict[str, Any]:
+    return {'success': False, 'data': None, 'message': message, 'code': code}
+
+
+class _ActionAbort(Exception):
+    """事务内失败：携带已构造的失败返回体，抛出以触发回滚。"""
+
+    def __init__(self, result: Dict[str, Any]):
+        super().__init__(result.get('message') or '')
+        self.result = result
+
+
+@contextmanager
+def _transaction(ds):
+    """数据源支持 transaction() 时进入，否则透传（测试替身）。"""
+    txn = getattr(ds, 'transaction', None)
+    if txn is None:
+        yield
+        return
+    with txn():
+        yield
+
+
+def _get_data_source():
+    """当期数据源（测试通过 monkeypatch 本函数注入替身）。"""
+    from meta.core.datasource import get_data_source
+    from meta.core.db_path import get_meta_db_path
+    return get_data_source('sqlite', database=get_meta_db_path())
+
+
+def _set_user_context() -> None:
+    """把当前请求用户塞进 BO 框架上下文（审计 / 权限拦截器依赖）。"""
+    try:
+        from flask import request
+        from meta.services.auth_middleware import get_current_user
+        from meta.core.bo_framework import bo_framework
+        current_user = get_current_user()
+        if not current_user:
+            return
+        bo_framework.set_user_context(
+            user_id=current_user.get('user_id'),
+            user_name=current_user.get('display_name') or current_user.get(
+                'username', 'unknown'),
+            ip_address=request.remote_addr,
+        )
+    except Exception:  # noqa: BLE001 - 无请求上下文（任务链路）时跳过审计用户
+        pass
+
+
+def _resolve_type_id(ds, level: str, code: str) -> Optional[Any]:
+    rows = ds.query(
+        "SELECT id FROM type_definitions WHERE scope_bo = 'sales_order' "
+        'AND level = ? AND code = ?', [level, code])
+    return rows[0].get('id') if rows else None
+
+
+def _load_source_order(ds, order_id: Any) -> Optional[Dict[str, Any]]:
+    rows = ds.query(
+        'SELECT o.*, t.document_category AS document_category '
+        'FROM sales_orders o '
+        'LEFT JOIN type_definitions t ON t.id = o.document_type_id '
+        'WHERE o.id = ?', [order_id])
+    return rows[0] if rows else None
+
+
+def _load_source_line(ds, line_id: Any) -> Optional[Dict[str, Any]]:
+    rows = ds.query('SELECT * FROM sales_order_lines WHERE id = ?', [line_id])
+    return rows[0] if rows else None
+
+
+def _resolve_plant_location(ds, source_line: Dict[str, Any]) -> Any:
+    """发货点：原行优先，缺省回落到原行 delivery 计划行（D5）。"""
+    plant = source_line.get('plant_location_id')
+    if not _blank(plant):
+        return plant
+    rows = ds.query(
+        'SELECT plant_location_id FROM sales_order_schedules '
+        "WHERE line_id = ? AND schedule_kind = 'delivery' "
+        'AND plant_location_id IS NOT NULL ORDER BY id LIMIT 1',
+        [source_line.get('id')])
+    return rows[0].get('plant_location_id') if rows else None
+
+
+def _proportional_share(amount: Any, qty: Decimal,
+                        source_qty: Decimal) -> Decimal:
+    """按本次退货量占比复制分摊额；原行数量缺失/为 0 时返回 0。"""
+    if source_qty <= 0:
+        return Decimal('0')
+    return _dec(amount) * qty / source_qty
+
+
+def build_return_line_data(source_line: Dict[str, Any], *,
+                           qty: Any, return_reason: str,
+                           unit_price: Any = None,
+                           price_override: bool = False,
+                           plant_location: Any = None,
+                           line_no: str = '0001',
+                           requested_date: Optional[str] = None
+                           ) -> Dict[str, Any]:
+    """构造退货行载荷（纯函数，供单测直接断言）。
+
+    `unit_price` 仅在 `price_override=True` 时采用；否则复制原行单价（R-RET-11）。
+    金额按单据类别 `sign=-1` 走 `compute_line_amounts`（与守卫拦截器同一内核）。
+    """
+    qty_dec = _dec(qty)
+    source_qty = _dec(source_line.get('qty'))
+    price = (_dec(unit_price) if price_override and unit_price is not None
+             else _dec(source_line.get('unit_price')))
+
+    # 标准单折扣额为负 / 附加费为正；退货行符号翻转（§4.4 符号约定）
+    discount = -_proportional_share(
+        source_line.get('header_discount_amount'), qty_dec, source_qty)
+    surcharge = -_proportional_share(
+        source_line.get('header_surcharge_amount'), qty_dec, source_qty)
+
+    rate = source_line.get('tax_rate_percent')
+    rate_dec = _dec(rate) if not _blank(rate) else None
+    amounts = compute_line_amounts(
+        qty=qty_dec, unit_price=price, tax_rate_percent=rate_dec,
+        decimals=DEFAULT_DECIMALS, sign=Decimal('-1'),
+        net_adjustment=discount + surcharge)
+
+    data: Dict[str, Any] = {
+        'line_no': line_no,
+        'qty': float(qty_dec),
+        'unit_price': float(price),
+        'reference_line_id': source_line.get('id'),
+        'return_reason': return_reason,
+        'header_discount_amount': float(discount),
+        'header_surcharge_amount': float(surcharge),
+        'net_amount': float(amounts['net_amount']),
+        'tax_base_amount': float(amounts['tax_base_amount']),
+        'tax_amount': float(amounts['tax_amount']),
+        'gross_amount': float(amounts['gross_amount']),
+    }
+    for field in _LINE_COPY_FIELDS:
+        value = source_line.get(field)
+        if not _blank(value):
+            data[field] = value
+    if not _blank(plant_location):
+        data['plant_location_id'] = plant_location
+    if not _blank(requested_date):
+        data['requested_date'] = requested_date
+    return data
+
+
+def create_sales_return_handler(params: Dict[str, Any],
+                                context=None) -> Dict[str, Any]:
+    """BO Action：`sales_order.create_return`（原销售订单 → 退货订单 + 计划行）。"""
+    _set_user_context()
+    params = dict(params or {})
+    source_order_id = params.get('source_order_id') or params.get('order_id')
+    if _blank(source_order_id):
+        return _fail('缺少 source_order_id（原销售订单 id）', 'INVALID_ARGUMENT')
+
+    specs: List[Dict[str, Any]] = list(params.get('lines') or [])
+    if not specs:
+        return _fail('缺少退货行 lines', 'INVALID_ARGUMENT')
+
+    ds = _get_data_source()
+    source_order = _load_source_order(ds, source_order_id)
+    if not source_order:
+        return _fail('原销售订单不存在', 'RET_ORIGIN_NOT_FOUND')
+    if str(source_order.get('status') or '') not in SOURCE_STATUSES:
+        return _fail('原订单 %s 状态为 %s，只有 confirmed / closed 可开退货'
+                     % (source_order_id, source_order.get('status')),
+                     'RET_ORIGIN_STATUS_INVALID')
+    if str(source_order.get('document_category') or '').strip().lower() \
+            == RETURN_CATEGORY:
+        return _fail('原订单本身是退货单，不能再开退货', 'RET_ORIGIN_IS_RETURN')
+
+    header_type_id = _resolve_type_id(ds, 'header', RETURN_HEADER_CODE)
+    line_type_id = _resolve_type_id(ds, 'line', RETURN_LINE_CODE)
+    if _blank(header_type_id) or _blank(line_type_id):
+        return _fail('缺少 RE / RET 单据类型种子', 'RETURN_TYPE_MISSING')
+
+    default_reason = params.get('return_reason')
+    price_override = bool(params.get('price_override'))
+    return_date = params.get('return_date') or _date.today().isoformat()
+
+    planned: List[Dict[str, Any]] = []
+    for seq, spec in enumerate(specs, start=1):
+        source_line_id = spec.get('source_line_id') or spec.get('line_id')
+        if _blank(source_line_id):
+            return _fail('第 %s 行缺少 source_line_id' % seq, 'INVALID_ARGUMENT')
+        source_line = _load_source_line(ds, source_line_id)
+        if not source_line:
+            return _fail('原订单行 %s 不存在' % source_line_id, 'RET_LINE_NOT_FOUND')
+        if str(source_line.get('order_id')) != str(source_order_id):
+            return _fail('原订单行 %s 不属于订单 %s'
+                         % (source_line_id, source_order_id),
+                         'RET_LINE_NOT_IN_ORDER')
+
+        qty = _dec(spec.get('qty'))
+        if qty <= 0:
+            return _fail('第 %s 行退货数量必须大于 0' % seq, 'RET_QTY_INVALID')
+
+        item_id = spec.get('item_id')
+        if not _blank(item_id) and not _blank(source_line.get('item_id')) \
+                and str(item_id) != str(source_line.get('item_id')):
+            return _fail('第 %s 行物料与原订单行不一致' % seq, 'RET_ITEM_MISMATCH')
+
+        reason = spec.get('return_reason') or default_reason
+        if _blank(reason):
+            return _fail('第 %s 行缺少退货原因' % seq, 'RV_REASON_REQUIRED')
+
+        line_data = build_return_line_data(
+            source_line,
+            qty=qty,
+            return_reason=str(reason),
+            unit_price=spec.get('unit_price'),
+            price_override=price_override,
+            plant_location=_resolve_plant_location(ds, source_line),
+            line_no='%04d' % seq,
+            requested_date=return_date,
+        )
+        if price_override and not _blank(spec.get('unit_price')):
+            logger.info('[sales_return] 行 %s 改价：原 %s → %s（price_override）',
+                        source_line_id, source_line.get('unit_price'),
+                        spec.get('unit_price'))
+        planned.append({'source_line': source_line, 'data': line_data})
+
+    from meta.core.bo_framework import bo_framework
+    from meta.services.document_number_service import DocumentNumberService
+
+    try:
+        order_no = DocumentNumberService(ds).allocate_for(
+            'sales_order', {'document_type_id': header_type_id,
+                            'order_date': return_date})
+    except Exception as exc:  # noqa: BLE001 - 编号引擎异常统一报取号失败
+        logger.error('[sales_return] 取号失败: %s', exc)
+        return _fail('退货订单取号失败: %s' % exc, 'RETURN_CREATE_FAILED')
+
+    header_data = {field: source_order.get(field)
+                   for field in _HEADER_COPY_FIELDS
+                   if not _blank(source_order.get(field))}
+    header_data.update({
+        'order_no': order_no,
+        'order_date': return_date,
+        'document_type_id': header_type_id,
+        'requested_date': return_date,
+        'description': '销售退货：%s' % (source_order.get('order_no') or ''),
+        # 抬头折扣/附加费快照不写退货值（D2）：只允许 0，行级分摊额另行翻转
+        'header_discount_amount': 0,
+        'header_surcharge_amount': 0,
+    })
+
+    created: Dict[str, Any] = {'order_id': None, 'order_no': order_no,
+                               'lines': []}
+    try:
+        with _transaction(ds):
+            order_result = bo_framework.execute(
+                'sales_order', 'crud_create', header_data)
+            if not order_result or not order_result.success:
+                raise _ActionAbort(
+                    _fail('创建退货订单失败: %s'
+                          % getattr(order_result, 'message', '未知错误'),
+                          'RETURN_CREATE_FAILED'))
+            order_id = (order_result.data or {}).get('id')
+            created['order_id'] = order_id
+
+            for seq, item in enumerate(planned, start=1):
+                line_data = dict(item['data'], order_id=order_id,
+                                 line_type_id=line_type_id)
+                line_result = bo_framework.execute(
+                    'sales_order_line', 'crud_create', line_data)
+                if not line_result or not line_result.success:
+                    raise _ActionAbort(
+                        _fail('创建退货订单行失败: %s'
+                              % getattr(line_result, 'message', '未知错误'),
+                              'RETURN_CREATE_FAILED'))
+                order_line_id = (line_result.data or {}).get('id')
+
+                schedule_result = bo_framework.execute(
+                    'sales_order_schedule', 'crud_create', {
+                        'order_id': order_id,
+                        'line_id': order_line_id,
+                        'schedule_no': '%04d' % seq,
+                        'schedule_kind': 'delivery',
+                        'promised_date': return_date,
+                        'promised_qty': line_data['qty'],
+                        'status': 'confirmed',
+                        'plant_location_id': line_data.get('plant_location_id'),
+                    })
+                if not schedule_result or not schedule_result.success:
+                    raise _ActionAbort(
+                        _fail('创建退货计划行失败: %s'
+                              % getattr(schedule_result, 'message', '未知错误'),
+                              'RETURN_CREATE_FAILED'))
+                created['lines'].append({
+                    'source_line_id': item['source_line'].get('id'),
+                    'order_line_id': order_line_id,
+                    'schedule_id': (schedule_result.data or {}).get('id'),
+                    'qty': line_data['qty'],
+                    'unit_price': line_data['unit_price'],
+                })
+    except _ActionAbort as exc:
+        return exc.result
+    except Exception as exc:  # noqa: BLE001 - 守卫 / 金额错误统一回滚
+        logger.error('[sales_return] 建单失败: %s', exc)
+        return _fail('创建退货订单失败: %s' % exc, 'RETURN_CREATE_FAILED')
+
+    return _ok(created, '已生成退货订单 %s' % order_no)

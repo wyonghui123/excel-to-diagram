@@ -438,6 +438,26 @@ def test_reconcile_detects_orphan_return_txn_and_dangling_edge():
     assert 'DANGLING_EDGE' in dangling.codes()
 
 
+# ---------------------------------------------------------------- 契约守卫
+
+def test_return_contract_disabled_rejected(monkeypatch):
+    """return_delivery 契约关闭：退货类别 fail-closed，抛 RV_CONTRACT_DISABLED。"""
+    import meta.services.reverse_policy_service as rps
+    monkeypatch.setattr(
+        rps, 'resolve_reverse_contract',
+        lambda line_bo, doc_type, enabled_only=True: None)
+
+    conn = _db(return_in=True)
+    _seed_balance(conn, 100.0)
+
+    with pytest.raises(ShipmentError) as exc:
+        _ship(conn, qty=10, order_type_id=_RETURN_TYPE_ID,
+              ship_type_id=_RETURN_TYPE_ID)
+
+    assert exc.value.rule == 'RV_CONTRACT_DISABLED'
+    assert _count(conn, 'inventory_transactions') == 0
+
+
 # ---------------------------------------------------------------- 迁移
 
 def test_v222_migration_seeds_and_is_idempotent(tmp_path):
