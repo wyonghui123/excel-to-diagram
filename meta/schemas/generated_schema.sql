@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-11-19 13:58:53.072234
+-- 生成时间: 2026-11-19 19:59:35.536729
 
 -- 地址: 结构化地址库（支持对象）：国家 / 省 / 市 / 区 / 街道 / 门牌 / 邮编分列 + 格式化全文；只被引用，不承载用途 / 角色
 CREATE TABLE IF NOT EXISTS addresses (
@@ -2188,7 +2188,7 @@ CREATE TABLE IF NOT EXISTS menus (
     menu_code VARCHAR(200) UNIQUE NOT NULL,
     menu_name VARCHAR(200) NOT NULL,
     menu_path VARCHAR(500),
-    page_type VARCHAR(200) NOT NULL DEFAULT 'object_list' CHECK (page_type IN ('object_list', 'object_detail', 'multi_object_hub', 'custom_page', 'dashboard', 'report', 'rule_center')),
+    page_type VARCHAR(200) NOT NULL DEFAULT 'object_list' CHECK (page_type IN ('object_list', 'object_detail', 'multi_object_hub', 'custom_page', 'dashboard', 'report', 'rule_center', '')),
     object_types TEXT,
     primary_object_type VARCHAR(100),
     bo_bindings TEXT,
