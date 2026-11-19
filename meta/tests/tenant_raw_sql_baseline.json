@@ -1,0 +1,13 @@
+{
+  "_note": "raw SQL 租户护栏基线账本（append-only）。每次调低基线追加一条；任何字段只允许持平或下降，test_baseline_ledger_never_increases 会拒绝抬高。",
+  "series": {
+    "business": [
+      {"date": "2026-11-19", "literal": 264, "dynamic": 284, "write": 0,
+       "reason": "批次 14/15 收口后实测；dynamic 284 为 f-string 伪 SQL 检测上线后暴露的既有盲区"}
+    ],
+    "meta_other": [
+      {"date": "2026-11-19", "literal": 50, "dynamic": 276, "write": 21,
+       "reason": "扫描范围扩到 meta/ 全量（排除 tests/migrations/scripts）后的初始预算，后续只减不增"}
+    ]
+  }
+}

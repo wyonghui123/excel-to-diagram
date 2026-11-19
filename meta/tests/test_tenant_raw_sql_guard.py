@@ -8,8 +8,10 @@
 
 三类口径（docstring 一律排除）：
   1. 字面量只读：字符串含 ``FROM <租户表>`` 且同串无 ``tenant_id``；
-  2. 动态表名只读：字符串含 ``FROM {...}`` / ``FROM {0}``（f-string / format 插值
-     表名）且同串无 ``tenant_id``；
+  2. 动态表名：字符串含 ``FROM {...}`` / ``FROM {0}``（format 插值表名）或
+     以写关键字开头紧跟插值（``UPDATE {...}`` / ``INSERT INTO {...}``），
+     且同串无 ``tenant_id``。f-string 会被还原成带 ``{...}`` 占位的伪 SQL
+     参与同一口径（不再因 JoinStr 而漏检）；
   3. 写语句：字符串以 ``INSERT INTO`` / ``UPDATE`` / ``DELETE FROM`` 开头，目标为
      租户表且同串无 ``tenant_id``。
 
@@ -18,9 +20,17 @@ tenant 且含 condition/scope/guard，如 ``tenant_condition`` / ``_tenant_condi
 / ``apply_tenant_scope``），视为已治理 —— 这些 helper 在运行期把谓词拼进 SQL，
 静态字符串里看不到。
 
-每类各有 BASELINE（实施时实测值），后续只允许下降；新增绕过会直接失败。
+扫描范围 = ``meta/`` 下全部生产目录（排除 tests / migrations / scripts / dev /
+backups / generated / test_temp 等一次性脚本与测试代码），分两个预算：
+
+  - ``business``：``meta/services`` + ``meta/api``（业务层，已收口到 265/1/0）；
+  - ``meta_other``：其余生产目录（core 通用引擎等存量债务，单独设预算）。
+
+每类预算只允许下降；``tenant_raw_sql_baseline.json`` 是 append-only 账本，
+test_baseline_ledger_never_increases 会拒绝任何「抬高基线」的改动。
 """
 import ast
+import json
 import re
 from pathlib import Path
 
@@ -31,18 +41,25 @@ from meta.core import tenancy
 pytestmark = pytest.mark.unit
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
-SCAN_DIRS = (PROJECT_ROOT / "meta" / "services", PROJECT_ROOT / "meta" / "api")
+# meta/ 全量生产目录；排除测试与一次性脚本，避免历史迁移/工具污染口径。
+SCAN_DIRS = tuple(
+    p for p in (PROJECT_ROOT / "meta" / name for name in (
+        "api", "core", "database", "enums", "exports", "graphql", "handlers",
+        "integrations", "messages", "meta", "seeds", "services", "tools",
+    )) if p.is_dir()
+)
+BUSINESS_PREFIXES = ("meta/services/", "meta/api/")
 
-# 实测基线；只允许下降。
-# 2026-11-19 复测：批次 14（权限/组织/认证 users 写路径）后
-# 字面量 310→275（多个 _scope/_tenant 封装统一改名为 *_tenant_scope/*_scoped_*，
-# 整函数被识别为已治理，其内部只读 SQL 一并豁免），写语句 20→7。
-# 批次 15（审计/备注/工程变更/合同取价）后：字面量 265，写语句 0
-# （audit_retry_worker / change_event_archive 的全局维护写入登记 WRITE_ALLOWLIST）。
-# 本基线仍保持「只减不增」。
-BASELINE = 265
-BASELINE_DYNAMIC = 1
-BASELINE_WRITE = 0
+LEDGER_PATH = Path(__file__).with_name("tenant_raw_sql_baseline.json")
+
+# 实测基线；只允许下降（由账本测试强制，禁止抬高）。
+# 2026-11-19 批次 14/15 后：business 业务层字面量 264 / 写 0；
+# f-string 伪 SQL 检测上线后暴露 284 处既有 f-string 动态表名（原静态扫描盲区），
+# meta_other（core 通用引擎等）初始预算 50 / 276 / 21。
+BASELINES = {
+    "business": {"literal": 264, "dynamic": 284, "write": 0},
+    "meta_other": {"literal": 50, "dynamic": 276, "write": 21},
+}
 
 # 允许的例外：(相对路径, 表名, 理由)。新增需在本文件写清理由。
 ALLOWLIST = set()
@@ -60,6 +77,11 @@ WRITE_ALLOWLIST = {
 
 _FROM_RE = re.compile(r"\bFROM\s+([A-Za-z_][A-Za-z0-9_]*)", re.IGNORECASE)
 _DYNAMIC_FROM_RE = re.compile(r"\bFROM\s*[\{]", re.IGNORECASE)
+_DYNAMIC_WRITE_RE = re.compile(
+    r"^\s*(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM)\s*[\{]", re.IGNORECASE
+)
+# 动态口径只认「像 SQL 的字符串」，避免把日志/错误消息里的 "from {0}" 计入。
+_SQL_RE = re.compile(r"\b(?:SELECT|INSERT\s+INTO|UPDATE|DELETE\s+FROM)\b", re.IGNORECASE)
 _WRITE_RE = re.compile(
     r"^\s*(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM)\s+([A-Za-z_][A-Za-z0-9_]*)",
     re.IGNORECASE,
@@ -143,11 +165,34 @@ def _in_ranges(lineno: int, ranges) -> bool:
     return any(start <= lineno <= end for start, end in ranges)
 
 
+def _joined_str_text(node: ast.JoinedStr) -> str:
+    """把 f-string 还原为带 ``{...}`` 占位的伪 SQL，供三类口径统一扫描。"""
+    parts = []
+    for value in node.values:
+        if isinstance(value, ast.Constant) and isinstance(value.value, str):
+            parts.append(value.value)
+        elif isinstance(value, ast.FormattedValue):
+            parts.append("{...}")
+    return "".join(parts)
+
+
 def _iter_string_constants(node: ast.AST, doc_ids, guarded=()):
-    """产出 (sql, lineno)；已治理函数内的常量跳过。"""
+    """产出 (sql, lineno)；已治理函数内的常量跳过。
+
+    f-string（JoinedStr）会被还原成伪 SQL 一并产出；其内部片段 Constant
+    同时跳过，避免同一条 f-string 被重复计数。
+    """
+    fragment_ids = set()
+    for joined in (n for n in ast.walk(node) if isinstance(n, ast.JoinedStr)):
+        for value in joined.values:
+            if isinstance(value, ast.Constant):
+                fragment_ids.add(id(value))
+        if guarded and _in_ranges(joined.lineno, guarded):
+            continue
+        yield _joined_str_text(joined), joined.lineno
     for child in ast.walk(node):
         if isinstance(child, ast.Constant) and isinstance(child.value, str):
-            if id(child) in doc_ids:
+            if id(child) in doc_ids or id(child) in fragment_ids:
                 continue
             if guarded and _in_ranges(child.lineno, guarded):
                 continue
@@ -171,11 +216,13 @@ def _literal_violations(rel: str, tree: ast.AST, doc_ids, guarded):
 
 
 def _dynamic_violations(rel: str, tree: ast.AST, doc_ids, guarded):
-    """动态表名：字符串含 FROM {...} 且未处于已治理函数内。"""
+    """动态表名：含 ``FROM {...}`` 或写关键字紧跟插值，且不在已治理函数内。"""
     found = []
     seen = set()
     for sql, lineno in _iter_string_constants(tree, doc_ids, guarded):
-        if not _DYNAMIC_FROM_RE.search(sql) or "tenant_id" in sql.lower():
+        if "tenant_id" in sql.lower() or not _SQL_RE.search(sql):
+            continue
+        if not (_DYNAMIC_FROM_RE.search(sql) or _DYNAMIC_WRITE_RE.search(sql)):
             continue
         snippet = " ".join(sql.strip().split())[:80]
         if snippet in seen:
@@ -227,11 +274,39 @@ def _fail(kind: str, found, baseline: int, hint: str):
         )
 
 
+def _scope_of(rel: str) -> str:
+    return "business" if rel.startswith(BUSINESS_PREFIXES) else "meta_other"
+
+
 def test_raw_sql_bypass_not_increased():
     literal, dynamic, write = _collect()
-    _fail("字面量 FROM", literal, BASELINE,
-          "新增查询须带 tenant_id 或走 tenant_sql_guard")
-    _fail("动态表名", dynamic, BASELINE_DYNAMIC,
-          "动态表名查询须在函数内调用 tenant_condition / apply_tenant_scope")
-    _fail("写语句", write, BASELINE_WRITE,
-          "写语句须带 tenant 谓词或登记 WRITE_ALLOWLIST")
+    for scope, base in BASELINES.items():
+        _fail("字面量 FROM", [i for i in literal if _scope_of(i[0]) == scope],
+              base["literal"],
+              f"[{scope}] 新增查询须带 tenant_id 或走 tenant_sql_guard")
+        _fail("动态表名", [i for i in dynamic if _scope_of(i[0]) == scope],
+              base["dynamic"],
+              f"[{scope}] 动态表名查询须在函数内调用 tenant_condition / "
+              "apply_tenant_scope")
+        _fail("写语句", [i for i in write if _scope_of(i[0]) == scope],
+              base["write"],
+              f"[{scope}] 写语句须带 tenant 谓词或登记 WRITE_ALLOWLIST")
+
+
+def test_baseline_ledger_never_increases():
+    """基线账本 append-only：任意字段只允许持平或下降，且常量必须与末条一致。"""
+    data = json.loads(LEDGER_PATH.read_text(encoding="utf-8"))
+    series = data.get("series", {})
+    assert set(series) == set(BASELINES), "账本 series 与 BASELINES 的 scope 不一致"
+    for scope, entries in series.items():
+        assert entries, f"{scope} 账本为空"
+        for prev, cur in zip(entries, entries[1:]):
+            for key in ("literal", "dynamic", "write"):
+                assert cur[key] <= prev[key], (
+                    f"{scope}.{key} 基线被抬高：{prev[key]} → {cur[key]}。"
+                    "护栏基线只允许下降；请先收口新增绕过再追加更低值。")
+        last = entries[-1]
+        for key in ("literal", "dynamic", "write"):
+            assert BASELINES[scope][key] == last[key], (
+                f"{scope}.{key} 常量 {BASELINES[scope][key]} 与账本末条 {last[key]} 不一致；"
+                "调低基线时请同步追加一条账本记录。")
