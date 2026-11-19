@@ -413,6 +413,91 @@ fields:
     semantics:
       meaning: 跨组织拆单时的配对单据
 
+  - id: released_at
+    name: 下达时刻
+    type: datetime
+    db_column: released_at
+    nullable: true
+    semantics:
+      meaning: released 里程碑达成时刻
+
+  - id: closed_at
+    name: 关闭时刻
+    type: datetime
+    db_column: closed_at
+    nullable: true
+    semantics:
+      meaning: closed 里程碑达成时刻
+
+  - id: cancelled_at
+    name: 取消时刻
+    type: datetime
+    db_column: cancelled_at
+    nullable: true
+    semantics:
+      meaning: cancelled 终态达成时刻
+
+  - id: doc_version
+    name: 单据版本
+    type: integer
+    db_column: doc_version
+    required: true
+    default: 0
+    semantics:
+      meaning: 乐观锁版本号（并发确认 / 事件顺序）
+
+  - id: dispatch_source
+    name: 发运执行方
+    type: string
+    db_column: dispatch_source
+    nullable: true
+    max_length: 20
+    semantics:
+      meaning: 发运执行方（self / counterparty）
+
+  - id: shipped_by
+    name: 发运人
+    type: string
+    db_column: shipped_by
+    nullable: true
+    max_length: 40
+    semantics:
+      meaning: 执行发运的人
+
+  - id: transit_mode
+    name: 在途模式
+    type: string
+    db_column: transit_mode
+    required: true
+    default: none
+    max_length: 16
+    semantics:
+      meaning: 在途段处理方式（none / memo / inventory）
+
+  - id: transit_location_id
+    name: 在途库位
+    type: integer
+    db_column: transit_location_id
+    nullable: true
+    semantics:
+      meaning: transit_mode=inventory 时的虚拟在途库位
+
+  - id: transit_org_id
+    name: 在途组织
+    type: integer
+    db_column: transit_org_id
+    nullable: true
+    semantics:
+      meaning: 在途库存归属组织
+
+  - id: reopen_of_id
+    name: 重开原单
+    type: integer
+    db_column: reopen_of_id
+    nullable: true
+    semantics:
+      meaning: 新单重开时关联的旧单（终态不回退）
+
   - id: remark
     name: 备注
     type: text

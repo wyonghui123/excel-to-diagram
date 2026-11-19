@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-11-19 18:11:03.705989
+-- 生成时间: 2026-11-19 18:24:04.437772
 
 -- 地址: 结构化地址库（支持对象）：国家 / 省 / 市 / 区 / 街道 / 门牌 / 邮编分列 + 格式化全文；只被引用，不承载用途 / 角色
 CREATE TABLE IF NOT EXISTS addresses (
@@ -977,6 +977,16 @@ CREATE TABLE IF NOT EXISTS deliveries (
     reason_code VARCHAR(32),
     received_by VARCHAR(40),
     linked_delivery_id INTEGER,
+    released_at DATETIME,
+    closed_at DATETIME,
+    cancelled_at DATETIME,
+    doc_version INTEGER NOT NULL DEFAULT 0,
+    dispatch_source VARCHAR(20),
+    shipped_by VARCHAR(40),
+    transit_mode VARCHAR(16) NOT NULL DEFAULT 'none',
+    transit_location_id INTEGER,
+    transit_org_id INTEGER,
+    reopen_of_id INTEGER,
     remark TEXT,
     created_at DATETIME,
     updated_at DATETIME,
@@ -1118,6 +1128,7 @@ CREATE TABLE IF NOT EXISTS delivery_lines (
     rejected_qty REAL,
     rejection_reason_code VARCHAR(32),
     rejection_disposition VARCHAR(32),
+    variance_reason VARCHAR(200),
     lot_no VARCHAR(60),
     serial_no VARCHAR(60),
     hu_no VARCHAR(60),

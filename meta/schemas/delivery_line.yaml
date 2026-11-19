@@ -192,6 +192,15 @@ fields:
     semantics:
       meaning: 退货 / 换货 / 让步接收
 
+  - id: variance_reason
+    name: 差异原因
+    type: string
+    db_column: variance_reason
+    nullable: true
+    max_length: 200
+    semantics:
+      meaning: 行级到货 / 签收差异原因
+
   - id: lot_no
     name: 批次号
     type: string
