@@ -458,6 +458,9 @@ fields:
     description: 本类型启用的里程碑（有序，形如 released→shipped→arrived）
     semantics:
       meaning: 交付类型启用的里程碑序列；空 = 用对象默认链
+    ui:
+      # [T9 2026-11-19] 交付配置写面只对交付类型开放
+      visible_when: "scope_bo == 'delivery' and level == 'header'"
 
   - id: asn_required
     name: 需 ASN
@@ -467,6 +470,9 @@ fields:
     default: false
     semantics:
       meaning: shipped 时是否必填 ASN 号
+    ui:
+      widget: switch
+      visible_when: "scope_bo == 'delivery' and level == 'header'"
 
   - id: pod_required
     name: 需签收凭据
@@ -476,6 +482,9 @@ fields:
     default: false
     semantics:
       meaning: arrived 时是否必填签收凭据
+    ui:
+      widget: switch
+      visible_when: "scope_bo == 'delivery' and level == 'header'"
 
   - id: rejection_enabled
     name: 允许拒收
@@ -485,6 +494,9 @@ fields:
     default: false
     semantics:
       meaning: 是否允许行级拒收
+    ui:
+      widget: switch
+      visible_when: "scope_bo == 'delivery' and level == 'header'"
 
   - id: carrier_required
     name: 需承运信息
@@ -494,6 +506,9 @@ fields:
     default: false
     semantics:
       meaning: 是否必填承运商 / 运单号
+    ui:
+      widget: switch
+      visible_when: "scope_bo == 'delivery' and level == 'header'"
 
   - id: putaway_required
     name: 需上架库位
@@ -503,6 +518,9 @@ fields:
     default: false
     semantics:
       meaning: 是否必填上架库位
+    ui:
+      widget: switch
+      visible_when: "scope_bo == 'delivery' and level == 'header'"
 
   - id: status
     name: 状态
