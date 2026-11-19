@@ -35,12 +35,44 @@ DELIVERY_TRANSIT_OVERDUE = 'delivery.transit_overdue'
 #: [T13b 2026-11-19] 在途日结不平（transit 段余额 ≠ 在途派生量）
 DELIVERY_TRANSIT_MISMATCH = 'delivery.transit_mismatch'
 
+# ── [K2 2026-11-20] 平台级 Case 内核事件（spec-platform-case §7）─────────────
+#: Case 创建成功
+CASE_OPENED = 'case.opened'
+#: 阶段推进
+CASE_STAGE_CHANGED = 'case.stage_changed'
+#: 处置动作提出
+CASE_ACTION_PROPOSED = 'case.action_proposed'
+#: 审批通过 / 免审
+CASE_ACTION_APPROVED = 'case.action_approved'
+#: 处置动作执行完成
+CASE_ACTION_EXECUTED = 'case.action_executed'
+#: Case 进入 resolved
+CASE_RESOLVED = 'case.resolved'
+#: Case 进入 closed
+CASE_CLOSED = 'case.closed'
+#: Case 进入 cancelled
+CASE_CANCELLED = 'case.cancelled'
+#: Case 重开
+CASE_REOPENED = 'case.reopened'
+#: Case / 动作超期（扫描器发布）
+CASE_OVERDUE = 'case.overdue'
+
 #: 全部已知事件名（平台保留 + 仓内现存），用于 lint / 文档 / 可观测
 ALL_EVENTS = frozenset({
     BO_STATUS_CHANGED,
     OUTBOUND_COMPLETED,
     DELIVERY_TRANSIT_OVERDUE,
     DELIVERY_TRANSIT_MISMATCH,
+    CASE_OPENED,
+    CASE_STAGE_CHANGED,
+    CASE_ACTION_PROPOSED,
+    CASE_ACTION_APPROVED,
+    CASE_ACTION_EXECUTED,
+    CASE_RESOLVED,
+    CASE_CLOSED,
+    CASE_CANCELLED,
+    CASE_REOPENED,
+    CASE_OVERDUE,
 })
 
 
