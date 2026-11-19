@@ -256,9 +256,10 @@
   - `meta/services/control_parameter_service.py`：装载取值时先按 `tenant_id` 硬过滤，再按 org/单据类型/行类型/物料组 specificity 首命中；`control_parameter_values` 由 T1.2 已加列。
   - 验收：租户 2 不命中租户 1 的参数行；默认值回退仍生效。
 
-- [ ] **T3.3 属性**
+- [x] **T3.3 属性**
   - `meta/core/attribute_provider.py` 的 `tenant_id` 由上下文注入（不再默认 0）；`meta/services/attribute_value_service.py` 写入校验继续使用当前租户（沿用 `attribute_tenant_mismatch`）。
   - 验收：现有 `test_attribute_dictionary.py`、`test_attribute_provider.py` 全绿；新增"当前租户=1 读写私有定义"用例。
+  - **实施记录（2026-11-19）**：`AttributeProvider.__init__` 的 `tenant_id` 缺省改为 `None` → `current_tenant_id()`（显式传参仍优先，平台运维可 `tenant_scope(0)`）；`rule_executor` / `rule_catalog_service` 原有显式传参保留。`AttributeValueService.validate_write` 值行未给 `tenant_id` 时按当前租户判定，显式值仍优先；`attribute_tenant_mismatch` 口径与错误码不变。新增 `test_current_tenant_context_reads_private_definition`（租户 1 缺省读到本租户定义/值行）与 `test_tenant_write_defaults_to_current_tenant`（租户 1 通过、租户 2 拒绝）。回归 6 个属性/打印测试文件 **123 passed**。
 
 - [ ] **T3.4 附件/通知/审计/事件/任务**
   - 附件：写入打标 + 存储路径按 `tenant/<id>/` 分目录 + 下载校验（`meta/services/attachment_service.py` 或等价服务）。
@@ -276,9 +277,10 @@
   - 现有 `tenant_access_token` 取用逻辑保持语义不变，只补映射与校验。
   - 验收：两租户分别安装集成后，凭证/事件/回调不串租户；未识别的 `tenant_key` 拒绝写入并告警。
 
-- [ ] **T3.7 打印/导出页眉租户变量**
+- [x] **T3.7 打印/导出页眉租户变量**
   - 模板变量新增 `tenant.name` / `tenant.code`，由当前上下文注入；Excel 导出页眉同口径（复用现有模板变量机制，不新建变量引擎）。
   - 验收：两租户各自导出页眉显示本租户名，不含其他租户信息。
+  - **实施记录（2026-11-19）**：`print_template_service.derive_variables` 变量快照新增 `tenant.fields{name,code}` 白名单，`_check_path` 放行 `tenant.*`；`print_renderer._resolve/_field_type` 支持 tenant 命名空间；`print_service._render_data` 新增 `tenant` 参数，`render_document` 渲染期经 `_tenant_variables()`（`tenant_summary()`）注入，模板值不落快照。Excel 导出说明 sheet 由 `ImportExportService._write_tenant_header_row` 写「租户 = 名称 (编码)」，`export_template` row4 / `export_selected_types` row6 / `export_cascade` row6 固定占位（行号不与上下文信息/操作说明冲突），复用同一 `tenant_summary` 口径，未新建变量引擎。新增 4 例：`test_validate_allows_tenant_variables`、`test_render_tenant_namespace`、`test_tenant_header_isolated_per_tenant`、`test_meta_sheet_tenant_header_row`。回归 **123 + 13 passed**。
 
 **P3 退出标准**：平台能力域无跨租户泄漏；`test.py --all` + `--failed` 通过；`service_manager doctor` 无异常。
 

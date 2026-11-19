@@ -191,6 +191,8 @@ def _resolve(path: str, data: Dict[str, Any],
     if len(parts) != 2:
         return None
     head, tail = parts
+    if head == 'tenant':
+        return (data.get('tenant') or {}).get(tail)
     if head == data.get('root', 'doc'):
         return (data.get('doc') or {}).get(tail)
     row = scope.get(head)
@@ -203,6 +205,9 @@ def _field_type(path: str, variables: Dict[str, Any],
     if len(parts) != 2:
         return ''
     head, tail = parts
+    if head == 'tenant':
+        return ((variables.get('tenant') or {}).get('fields') or {}).get(
+            tail, {}).get('type', 'string')
     if head == variables.get('root', 'doc') or head == 'doc':
         return ((variables.get('fields') or {}).get(tail) or {}).get('type', '')
     for key, collection in (variables.get('collections') or {}).items():

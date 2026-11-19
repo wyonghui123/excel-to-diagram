@@ -15,7 +15,8 @@
 - 请求级 memo：单次 ``resolve`` 内对同一 (对象, 编码) 只查一次库。
 
 口径说明：平台无通用 app 上下文，缓存键保留 ``app_id`` 占位（默认空串），
-由调用方按需传入；租户默认 0（平台层）。
+由调用方按需传入；租户缺省取 ``current_tenant_id()``（无请求上下文时为默认
+租户 1），显式传入仍优先（平台运维可用 ``tenant_scope(0)``）。
 """
 
 import copy
@@ -134,10 +135,13 @@ def _empty_entry(code: str,
 class AttributeProvider:
     """扩展属性读取器；同一 data_source 建议复用实例。"""
 
-    def __init__(self, data_source: Any, *, tenant_id: int = 0,
+    def __init__(self, data_source: Any, *, tenant_id: Optional[int] = None,
                  app_id: str = ''):
+        from meta.core.tenant_context import current_tenant_id
+
         self.ds = data_source
-        self.tenant_id = _as_int(tenant_id)
+        self.tenant_id = _as_int(
+            current_tenant_id() if tenant_id is None else tenant_id)
         self.app_id = app_id or ''
 
     # ------------------------------------------------------------------

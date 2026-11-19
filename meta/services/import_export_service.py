@@ -1156,6 +1156,8 @@ class ImportExportService:
         ws_meta.cell(row=5, column=1, value="包含对象").font = ds.LABEL_FONT
         included_names = [registry.get(ot).name for ot in ordered_types if registry.get(ot)]
         ws_meta.cell(row=5, column=2, value=", ".join(included_names)).font = ds.VALUE_FONT
+        # [租户] 页眉租户行固定占用 row 6（上下文信息从 7 开始 / 无上下文时操作说明从 7 开始）
+        self._write_tenant_header_row(ws_meta, 6)
 
         # 上下文信息（仅 selected_types 模式有）
         # [BUG-FIX 2026-07-03] 只有 filters 含 version_id 时才写"上下文信息" section
@@ -1650,6 +1652,8 @@ class ImportExportService:
         included_objects = [registry.get(ot).name for ot in ordered_types
                            if registry.get(ot) and ot not in exclude_object_types]
         ws_meta.cell(row=5, column=2, value=", ".join(included_objects)).font = ds.VALUE_FONT
+        # [租户] 页眉租户行固定占用 row 6（操作说明从 row 7 开始）
+        self._write_tenant_header_row(ws_meta, 6)
 
         # [SSOT 2026-06-08] 使用 _write_meta_sheet_operations（从 row 7 开始，cascade 模式）
         last_row = self._write_meta_sheet_operations(
@@ -4352,7 +4356,7 @@ class ImportExportService:
 
     def _write_meta_sheet_header(self, ws_meta, title: str, time_str: str,
                                   included_names: List[str]) -> None:
-        """统一写入说明 sheet 头部（标题 + 时间 + 包含对象）
+        """统一写入说明 sheet 头部（标题 + 时间 + 包含对象 + 租户）
 
         SSOT: 3 处 export 入口（export_template / export_selected_types /
         export_cascade）原本各自 inline 同样的 header 写入。
@@ -4365,6 +4369,18 @@ class ImportExportService:
         ws_meta.cell(row=2, column=2, value=time_str).font = ExcelDesignSystem.VALUE_FONT
         ws_meta.cell(row=3, column=1, value="包含对象").font = ExcelDesignSystem.LABEL_FONT
         ws_meta.cell(row=3, column=2, value=", ".join(included_names)).font = ExcelDesignSystem.VALUE_FONT
+        self._write_tenant_header_row(ws_meta, 4)
+
+    def _write_tenant_header_row(self, ws_meta, row: int) -> None:
+        """导出页眉租户行（与打印模板 ``tenant.name`` / ``tenant.code`` 同口径）。"""
+        from meta.core.tenant_context import tenant_summary
+
+        summary = tenant_summary(data_source=getattr(self, 'data_source', None))
+        name = str(summary.get('name') or '')
+        code = str(summary.get('code') or '')
+        value = '{0} ({1})'.format(name, code) if (name and code) else (name or code)
+        ws_meta.cell(row=row, column=1, value="租户").font = ExcelDesignSystem.LABEL_FONT
+        ws_meta.cell(row=row, column=2, value=value).font = ExcelDesignSystem.VALUE_FONT
 
     def _write_meta_sheet_operations(self, ws_meta, has_cud: bool,
                                      all_readonly: bool, start_row: int,

@@ -460,6 +460,20 @@ class TestValueValidation:
                 {'tenant_id': 0, 'attribute_id': 1, 'value_text': 'red', 'seq': 1})
         assert e.value.rule == 'attribute_tenant_mismatch'
 
+    def test_tenant_write_defaults_to_current_tenant(self):
+        """值行未给 tenant_id 时按当前租户判定（T3.3）。"""
+        from meta.core.tenant_context import tenant_scope
+
+        with tenant_scope(1):
+            _value_svc(tenant_id=1).validate_write(
+                {'attribute_id': 1, 'value_text': 'red', 'seq': 1})
+
+        with tenant_scope(2):
+            with pytest.raises(AttributeValueError) as e:
+                _value_svc(tenant_id=1).validate_write(
+                    {'attribute_id': 1, 'value_text': 'red', 'seq': 1})
+        assert e.value.rule == 'attribute_tenant_mismatch'
+
     def test_single_value_seq_over_one_rejected(self):
         with pytest.raises(AttributeValueError) as e:
             _value_svc().validate_write(

@@ -10,6 +10,7 @@
   3. 单值属性 seq 恒为 1，多值属性才允许 seq > 1。
 
 租户边界：租户私有属性（tenant_id > 0）只能被同租户的行使用；平台层属性（tenant_id = 0）全租户可用。
+值行未显式给 ``tenant_id`` 时按当前租户（``current_tenant_id()``）判定。
 停用 / 已废弃的属性不再接受新增写入（历史值仍可读）。
 """
 
@@ -101,7 +102,13 @@ class AttributeValueService:
                 field_name='attribute_id',
             )
 
-        row_tenant = _as_int(data.get('tenant_id'), default=0)
+        row_tenant_raw = data.get('tenant_id')
+        if row_tenant_raw is None:
+            from meta.core.tenant_context import current_tenant_id
+
+            row_tenant = current_tenant_id()
+        else:
+            row_tenant = _as_int(row_tenant_raw, default=0)
         def_tenant = _as_int(definition.get('tenant_id'), default=0)
         if def_tenant != 0 and def_tenant != row_tenant:
             raise AttributeValueError(

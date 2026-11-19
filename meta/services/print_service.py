@@ -252,10 +252,25 @@ def _template_variables(template: Dict[str, Any]) -> Dict[str, Any]:
     return variables if isinstance(variables, dict) else {}
 
 
+def _tenant_variables() -> Dict[str, Any]:
+    """当前上下文的租户变量（``{{ tenant.name }}`` / ``{{ tenant.code }}``）。"""
+    from meta.core.tenant_context import tenant_summary
+
+    summary = tenant_summary()
+    return {
+        'id': summary.get('id'),
+        'code': summary.get('code') or '',
+        'name': summary.get('name') or '',
+        'tenant_type': summary.get('tenant_type') or '',
+    }
+
+
 def _render_data(values: Dict[str, Any], collections: Dict[str, List[Dict[str, Any]]],
-                 variables: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+                 variables: Optional[Dict[str, Any]] = None,
+                 tenant: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     variables = variables or {}
-    data: Dict[str, Any] = {'root': 'doc', 'doc': values, 'collections': {}}
+    data: Dict[str, Any] = {'root': 'doc', 'doc': values, 'collections': {},
+                            'tenant': dict(tenant or {})}
     for code, rows in (collections or {}).items():
         data['collections'][code] = rows
         collection = (variables.get('collections') or {}).get(code)
@@ -315,7 +330,8 @@ def render_document(bo_code: str, type_code: str, doc_id: str, *,
                                     meta_obj=meta_obj).get('template')
 
     variables = _template_variables(template) if template else {}
-    data = _render_data(context['values'], context['collections'], variables)
+    data = _render_data(context['values'], context['collections'], variables,
+                        tenant=_tenant_variables())
 
     if template:
         body = renderer.render_template(template.get('html') or '', data, variables)

@@ -55,6 +55,16 @@ def test_validate_valid_template():
     assert warnings == []
 
 
+def test_validate_allows_tenant_variables():
+    """tenant.name / tenant.code 由上下文注入，模板静态校验放行。"""
+    variables = svc.derive_variables(BO)
+    assert set(variables['tenant']['fields']) == {'name', 'code'}
+    errors, warnings = svc.validate_template(
+        '<h1>{{ tenant.name }}</h1><p>{{ tenant.code }}</p>', variables)
+    assert errors == []
+    assert warnings == []
+
+
 def test_validate_rejects_unknown_variables_and_blocks():
     variables = svc.derive_variables(BO)
     html = (

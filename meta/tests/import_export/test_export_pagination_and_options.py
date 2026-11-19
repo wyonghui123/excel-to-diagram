@@ -476,6 +476,25 @@ class TestEnumDropdownFix:
                     os.remove(file_path)
 
 
+def test_meta_sheet_tenant_header_row(monkeypatch):
+    """导出页眉租户行与打印模板 tenant.name / tenant.code 同口径（T3.7）。"""
+    from openpyxl import Workbook
+    from meta.core import tenant_context
+
+    monkeypatch.setattr(
+        tenant_context, 'tenant_summary',
+        lambda **kwargs: {'id': 1, 'name': '甲企业', 'code': 'T1', 'tenant_type': 'self'})
+
+    service = object.__new__(ImportExportService)
+    service.data_source = None
+    wb = Workbook()
+    ws = wb.active
+    service._write_tenant_header_row(ws, 6)
+
+    assert ws.cell(row=6, column=1).value == '租户'
+    assert ws.cell(row=6, column=2).value == '甲企业 (T1)'
+
+
 if __name__ == '__main__':
     import pytest
     sys.exit(pytest.main([__file__, '-v', '-s']))

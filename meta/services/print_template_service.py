@@ -19,6 +19,8 @@ from typing import Any, Dict, List, Optional, Tuple
 from meta.services import print_repository as repo
 
 ROOT_ALIAS = 'doc'
+#: 租户信息命名空间（渲染期由当前上下文注入，模板只读不写）
+TENANT_ALIAS = 'tenant'
 LOOP_BLOCK = 'each'
 IF_BLOCK = 'if'
 SUPPORTED_BLOCKS = (IF_BLOCK, LOOP_BLOCK)
@@ -115,6 +117,14 @@ def derive_variables(bo_code: str) -> Dict[str, Any]:
         'literals': list(LITERAL_VALUES),
         'fields': _field_map(obj),
         'collections': {},
+        # 租户变量：值在渲染期由 tenant_summary() 注入，快照只声明可用字段
+        'tenant': {
+            'label': '租户',
+            'fields': {
+                'name': {'label': '租户名称', 'type': 'string', 'readable': True},
+                'code': {'label': '租户编码', 'type': 'string', 'readable': True},
+            },
+        },
     }
     for section in _child_sections(obj):
         child_code = _section_field(section, 'child_object')
@@ -203,7 +213,9 @@ def _check_path(path: str, variables: Dict[str, Any],
              '变量必须为「别名.字段」两段式: %s' % path, token)
         return False
     head, field = parts
-    if head == ROOT_ALIAS:
+    if head == TENANT_ALIAS:
+        fields = (variables.get('tenant') or {}).get('fields') or {}
+    elif head == ROOT_ALIAS:
         fields = variables.get('fields') or {}
     elif loop_ctx and head in loop_ctx:
         collection = (variables.get('collections') or {}).get(loop_ctx[0]) or {}

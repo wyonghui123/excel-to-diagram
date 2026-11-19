@@ -74,6 +74,28 @@ def test_render_template_unknown_path_renders_blank():
                                     _data({'no': 'x'}), VARIABLES) == ''
 
 
+def test_render_tenant_namespace():
+    """{{ tenant.name }} / {{ tenant.code }} 取自渲染期注入的租户上下文。"""
+    data = _data()
+    data['tenant'] = {'name': '本企业', 'code': 'SELF'}
+    assert renderer.render_template(
+        '{{ tenant.name }} / {{ tenant.code }}', data, VARIABLES) == '本企业 / SELF'
+
+
+def test_tenant_header_isolated_per_tenant():
+    """两租户各自渲染页眉，互不含对方信息（T3.7 验收口径）。"""
+    from meta.services.print_service import _render_data
+
+    template = '{{ tenant.name }}'
+    first = renderer.render_template(
+        template, _render_data({}, {}, VARIABLES, tenant={'name': '甲企业'}), VARIABLES)
+    second = renderer.render_template(
+        template, _render_data({}, {}, VARIABLES, tenant={'name': '乙企业'}), VARIABLES)
+
+    assert first == '甲企业'
+    assert second == '乙企业'
+
+
 def test_format_value_types():
     assert renderer.format_value('1234.5', 'money') == '1,234.50'
     assert renderer.format_value('2026-11-15 10:20:30', 'date') == '2026-11-15'

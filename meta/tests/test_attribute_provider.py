@@ -148,6 +148,22 @@ class TestDefinitions:
         assert entry['definition_id'] == tenant_definition_id
         assert entry['definition_version'] == 2
 
+    def test_current_tenant_context_reads_private_definition(self, ds):
+        """缺省租户取上下文：当前租户=1 读到本租户私有定义与值行。"""
+        from meta.core.tenant_context import tenant_scope
+
+        _definition(ds, 'size', tenant_id=0, revision=1)
+        tenant_definition_id = _definition(ds, 'size', tenant_id=1, revision=2)
+        _party_value(ds, 7, tenant_definition_id, 66, tenant_id=1)
+
+        with tenant_scope(1):
+            entry = AttributeProvider(ds).resolve(
+                'party', [7], ['size'])['7']['size']
+
+        assert entry['value'] == 66
+        assert entry['definition_id'] == tenant_definition_id
+        assert entry['definition_version'] == 2
+
     def test_disabled_definition_is_missing_with_status(self, ds):
         definition_id = _definition(ds, 'legacy', status='inactive')
         _item_value(ds, 100, definition_id, 'legacy', 'old')
