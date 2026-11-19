@@ -17,7 +17,7 @@ import uuid
 from datetime import datetime
 from typing import Any, Dict, Optional
 
-from meta.core.tenant_sql_guard import tenant_condition
+from meta.core.tenant_sql_guard import apply_tenant_scope, tenant_condition
 from meta.services.inventory_guard_service import InventoryError
 
 logger = logging.getLogger(__name__)
@@ -100,6 +100,13 @@ class StockSegmentService:
         except Exception:
             return False
 
+    def _scoped_query(self, table: str, sql: str,
+                      params: Optional[list] = None):
+        """单表只读查询追加租户谓词（列探针 fail-open）。"""
+        sql, params = apply_tenant_scope(
+            sql, list(params or []), table, data_source=self.ds)
+        return self.ds.query(sql, params)
+
     def item_flags(self, item_id: int) -> Dict[str, int]:
         flags = {
             'so_segment_enabled': 0,
@@ -110,7 +117,8 @@ class StockSegmentService:
         if not item_id or not self._table_exists('items'):
             return flags
         try:
-            rows = self.ds.query(
+            rows = self._scoped_query(
+                'items',
                 'SELECT so_segment_enabled, consignment_enabled, '
                 'hard_peg_default, valuation_relevant FROM items WHERE id = ?',
                 [item_id])
@@ -304,7 +312,8 @@ class StockSegmentService:
     def _project_of_task(self, task_id: int) -> int:
         if not task_id or not self._table_exists('project_tasks'):
             return 0
-        rows = self.ds.query(
+        rows = self._scoped_query(
+            'project_tasks',
             'SELECT project_id FROM project_tasks WHERE id = ?', [task_id])
         return _to_int(rows[0].get('project_id')) if rows else 0
 
@@ -312,7 +321,8 @@ class StockSegmentService:
                              org_id: Any = None) -> None:
         if not self._table_exists('project_tasks'):
             return
-        rows = self.ds.query(
+        rows = self._scoped_query(
+            'project_tasks',
             'SELECT project_id FROM project_tasks WHERE id = ?',
             [task_id])
         if not rows:
@@ -330,7 +340,8 @@ class StockSegmentService:
     def _assert_so_line_matches(self, line_id: int, item_id: int) -> None:
         if not self._table_exists('sales_order_lines'):
             return
-        rows = self.ds.query(
+        rows = self._scoped_query(
+            'sales_order_lines',
             'SELECT item_id FROM sales_order_lines WHERE id = ?', [line_id])
         if not rows:
             raise InventoryError(
@@ -352,25 +363,34 @@ class StockSegmentService:
                 INV_SEGMENT_PARTNER_MISMATCH, '缺少 project_id')
         if not self._table_exists('project_tasks'):
             return 0
-        rows = self.ds.query(
+        rows = self._scoped_query(
+            'project_tasks',
             'SELECT id FROM project_tasks WHERE project_id = ? '
             'ORDER BY id LIMIT 1', [project_id])
         if rows:
             return _to_int(rows[0].get('id'))
         project = {}
         if self._table_exists('projects'):
-            found = self.ds.query(
+            found = self._scoped_query(
+                'projects',
                 'SELECT id, org_id, name FROM projects WHERE id = ?',
                 [project_id])
             project = found[0] if found else {}
         task_no = 'ROOT'
-        self.ds.execute(
-            'INSERT INTO project_tasks '
-            '(project_id, task_no, name, task_type, status, parent_task_id) '
-            "VALUES (?, ?, ?, 'activity', 'draft', NULL)",
-            [project_id, task_no, '根任务'],
-        )
-        rows = self.ds.query(
+        insert_sql = ('INSERT INTO project_tasks '
+                      '(project_id, task_no, name, task_type, status, parent_task_id) '
+                      "VALUES (?, ?, ?, 'activity', 'draft', NULL)")
+        insert_params = [project_id, task_no, '根任务']
+        tenant_sql, tenant_params = tenant_condition('project_tasks', self.ds)
+        if tenant_sql:
+            insert_sql = ('INSERT INTO project_tasks '
+                          '(project_id, task_no, name, task_type, status, '
+                          ' parent_task_id, tenant_id) '
+                          "VALUES (?, ?, ?, 'activity', 'draft', NULL, ?)")
+            insert_params.extend(tenant_params)
+        self.ds.execute(insert_sql, insert_params)
+        rows = self._scoped_query(
+            'project_tasks',
             'SELECT id FROM project_tasks WHERE project_id = ? AND task_no = ?',
             [project_id, task_no])
         task_id = _to_int(rows[0].get('id')) if rows else 0
@@ -547,7 +567,8 @@ class StockSegmentService:
         clause = ' AND '.join('%s = ?' % col for col in SEGMENT_COLUMNS)
         params = [seg['stock_segment_type']]
         params.extend(_to_int(seg[col]) for col in SEGMENT_COLUMNS[1:])
-        return self.ds.query(
+        return self._scoped_query(
+            'inventory_reservations',
             'SELECT location_id, batch_id FROM inventory_reservations '
             "WHERE status IN ('open', 'partially_fulfilled') "
             'AND (valid_to IS NULL OR valid_to > ?) '
