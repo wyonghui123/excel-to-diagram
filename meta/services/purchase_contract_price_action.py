@@ -23,6 +23,7 @@ from meta.services.purchase_pricing_service import (
     PurchasePricingService,
     tier_unit_price,
 )
+from meta.core.tenant_sql_guard import apply_tenant_scope
 
 logger = logging.getLogger(__name__)
 
@@ -119,9 +120,11 @@ class _ContractLinePricingAdapter(PurchasePricingService):
         if not payload:
             return
         columns = ', '.join('{0} = ?'.format(k) for k in payload)
-        self.ds.execute(
+        sql, params = apply_tenant_scope(
             'UPDATE purchase_contract_lines SET {0} WHERE id = ?'.format(columns),
-            list(payload.values()) + [line_id])
+            list(payload.values()) + [line_id], 'purchase_contract_lines',
+            data_source=self.ds)
+        self.ds.execute(sql, params)
 
     def _write_order(self, contract_id: Any, values: Dict[str, Any]) -> None:
         # 合同没有 price_list_id 列（Wave B 不落取价表快照）

@@ -37,18 +37,25 @@ SCAN_DIRS = (PROJECT_ROOT / "meta" / "services", PROJECT_ROOT / "meta" / "api")
 # 2026-11-19 复测：批次 14（权限/组织/认证 users 写路径）后
 # 字面量 310→275（多个 _scope/_tenant 封装统一改名为 *_tenant_scope/*_scoped_*，
 # 整函数被识别为已治理，其内部只读 SQL 一并豁免），写语句 20→7。
+# 批次 15（审计/备注/工程变更/合同取价）后：字面量 265，写语句 0
+# （audit_retry_worker / change_event_archive 的全局维护写入登记 WRITE_ALLOWLIST）。
 # 本基线仍保持「只减不增」。
-BASELINE = 275
+BASELINE = 265
 BASELINE_DYNAMIC = 1
-BASELINE_WRITE = 7
+BASELINE_WRITE = 0
 
 # 允许的例外：(相对路径, 表名, 理由)。新增需在本文件写清理由。
 ALLOWLIST = set()
 
 # 写语句豁免：audit_hash_chain 维护的是**全局** hash 链（prev_hash 串起全部行），
 # 按租户过滤会破坏链连续性，故 audit_logs 的链维护 UPDATE 不加 tenant 谓词。
+# audit_retry_worker / change_event_archive 是后台 thread / cron 的**全局维护**写入：
+# 无请求租户上下文（ambient 会落到默认租户 1），且按主键 id 精确定位跨租户行，
+# 加 tenant 谓词会静默漏更新，故豁免。
 WRITE_ALLOWLIST = {
     ("meta/services/audit_hash_chain.py", "audit_logs"),
+    ("meta/services/audit_retry_worker.py", "audit_logs"),
+    ("meta/services/change_event_archive.py", "audit_logs"),
 }
 
 _FROM_RE = re.compile(r"\bFROM\s+([A-Za-z_][A-Za-z0-9_]*)", re.IGNORECASE)

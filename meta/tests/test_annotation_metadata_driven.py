@@ -70,10 +70,15 @@ def setup_annotations_table():
     ''')
     ds.execute('CREATE INDEX IF NOT EXISTS idx_annotation_target ON annotations(target_type, target_id)')
     ds.commit()
+    # 测试用最小表无 tenant_id 列；sql_adapters.insert 按列探针自动补值，
+    # 重建表后必须清掉旧库路径下缓存的 True，否则会拼出 tenant_id 列导致写入失败。
+    from meta.core.tenant_sql_guard import reset_tenant_column_cache
+    reset_tenant_column_cache('annotations')
     print("[SETUP] Ensured annotations table exists for testing")
     yield
     ds.execute('DROP TABLE IF EXISTS annotations')
     ds.commit()
+    reset_tenant_column_cache('annotations')
 
 
 @pytest.fixture(scope='function')

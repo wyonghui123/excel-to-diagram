@@ -1243,9 +1243,13 @@ def delete_annotations_by_target(target_type, target_id):
         init_services()
     ds = _data_source
     
-    sql = "DELETE FROM annotations WHERE target_type = ? AND target_id = ?"
+    from meta.core.tenant_sql_guard import apply_tenant_scope
+
+    sql, params = apply_tenant_scope(
+        "DELETE FROM annotations WHERE target_type = ? AND target_id = ?",
+        [target_type, target_id], 'annotations', data_source=ds)
     with ds.transaction():
-        ds.execute(sql, (target_type, target_id))
+        ds.execute(sql, params)
 @manage_bp.route('/<object_type>/<id>/actions', methods=['GET'])
 @_auth_required
 def list_actions(object_type, id):

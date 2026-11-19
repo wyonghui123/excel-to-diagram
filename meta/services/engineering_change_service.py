@@ -171,7 +171,7 @@ class EngineeringChangeService:
         with tx():
             yield
 
-    def _scope(self, table: str, sql: str,
+    def _tenant_scope(self, table: str, sql: str,
                params: Iterable[Any] = ()) -> Tuple[str, List[Any]]:
         """[租户模型 P2] 追加租户谓词（自动避开 ORDER BY/LIMIT 尾部）。
 
@@ -211,7 +211,7 @@ class EngineeringChangeService:
                 raise EngineeringChangeError('结构 id 不能为空',
                                              'EC_STRUCTURE_NOT_FOUND')
             return None
-        row = self._fetch_one(*self._scope(
+        row = self._fetch_one(*self._tenant_scope(
             'item_structures',
             'SELECT id, item_id, usage, alternative_no, revision, status, '
             'valid_from, valid_to, base_qty FROM item_structures WHERE id = ?',
@@ -240,7 +240,7 @@ class EngineeringChangeService:
                     details={'structure_line_id': line_id,
                              'structure_id': structure_id})
             return None
-        row = self._fetch_one(*self._scope(
+        row = self._fetch_one(*self._tenant_scope(
             'item_structure_lines',
             'SELECT * FROM item_structure_lines WHERE id = ? AND structure_id = ?',
             [line_id, structure_id]))
@@ -254,7 +254,7 @@ class EngineeringChangeService:
         return row
 
     def _load_change(self, change_id: Any) -> Dict:
-        row = self._fetch_one(*self._scope(
+        row = self._fetch_one(*self._tenant_scope(
             HEADER_TABLE, 'SELECT * FROM %s WHERE id = ?' % HEADER_TABLE,
             [change_id]))
         if not row:
@@ -264,7 +264,7 @@ class EngineeringChangeService:
         return row
 
     def _load_lines(self, change_id: Any) -> List[Dict]:
-        return self._fetch_all(*self._scope(
+        return self._fetch_all(*self._tenant_scope(
             LINE_TABLE,
             'SELECT * FROM %s WHERE change_id = ? ORDER BY line_no' % LINE_TABLE,
             [change_id]))
@@ -327,14 +327,14 @@ class EngineeringChangeService:
                              'status': struct.get('status')})
 
         source_lines = [
-            row for row in self._fetch_all(*self._scope(
+            row for row in self._fetch_all(*self._tenant_scope(
                 'item_structure_lines',
                 'SELECT * FROM item_structure_lines WHERE structure_id = ? '
                 'ORDER BY line_no', [source['id']]))
             if _covers(as_of_text, row.get('valid_from'), row.get('valid_to'))
         ]
         target_lines = [
-            row for row in self._fetch_all(*self._scope(
+            row for row in self._fetch_all(*self._tenant_scope(
                 'item_structure_lines',
                 'SELECT * FROM item_structure_lines WHERE structure_id = ? '
                 'ORDER BY line_no', [target['id']]))
@@ -453,7 +453,7 @@ class EngineeringChangeService:
                 'effective_date')
 
         if project_id not in (None, ''):
-            if not self._fetch_one(*self._scope(
+            if not self._fetch_one(*self._tenant_scope(
                     'projects', 'SELECT id FROM projects WHERE id = ?',
                     [project_id])):
                 raise EngineeringChangeError(
@@ -590,7 +590,7 @@ class EngineeringChangeService:
 
     def _next_change_no(self) -> str:
         prefix = 'EC-%s-' % datetime.now().strftime('%Y%m')
-        row = self._fetch_one(*self._scope(
+        row = self._fetch_one(*self._tenant_scope(
             HEADER_TABLE,
             'SELECT change_no FROM %s WHERE change_no LIKE ? '
             'ORDER BY change_no DESC LIMIT 1' % HEADER_TABLE,
@@ -612,7 +612,7 @@ class EngineeringChangeService:
         target_structure_id = lines[0]['target_structure_id'] if lines else None
         item_id = None
         if target_structure_id:
-            struct = self._fetch_one(*self._scope(
+            struct = self._fetch_one(*self._tenant_scope(
                 'item_structures',
                 'SELECT item_id FROM item_structures WHERE id = ?',
                 [target_structure_id]))
@@ -680,13 +680,13 @@ class EngineeringChangeService:
         projects: Dict[Any, Dict] = {}
         if item_ids:
             mark = ','.join('?' * len(item_ids))
-            items = {r['id']: r for r in self._fetch_all(*self._scope(
+            items = {r['id']: r for r in self._fetch_all(*self._tenant_scope(
                 'items',
                 'SELECT id, code, name FROM items WHERE id IN (%s)' % mark,
                 item_ids))}
         if project_ids:
             mark = ','.join('?' * len(project_ids))
-            projects = {r['id']: r for r in self._fetch_all(*self._scope(
+            projects = {r['id']: r for r in self._fetch_all(*self._tenant_scope(
                 'projects',
                 'SELECT id, project_no, name FROM projects WHERE id IN (%s)'
                 % mark, project_ids))}
@@ -763,7 +763,7 @@ class EngineeringChangeService:
         from_status = _text(change.get('status'))
         now = _now()
         with self._transaction():
-            sql, params = self._scope(
+            sql, params = self._tenant_scope(
                 HEADER_TABLE,
                 'UPDATE %s SET status = ?, updated_at = ?, updated_by = ? '
                 'WHERE id = ? AND status = ?' % HEADER_TABLE,
@@ -844,7 +844,7 @@ class EngineeringChangeService:
         applied_lines = 0
         with self._transaction():
             # 先抢占状态（条件更新），防止两个线程同时 apply 同一张单
-            claim_sql, claim_params = self._scope(
+            claim_sql, claim_params = self._tenant_scope(
                 HEADER_TABLE,
                 'UPDATE %s SET status = ?, applied_at = ?, applied_by = ?, '
                 'updated_at = ?, updated_by = ? WHERE id = ? AND status = ?'
@@ -932,7 +932,7 @@ class EngineeringChangeService:
                      'conflicting_change_ids': [r['id'] for r in rows]})
 
     def _max_line_no(self, structure_id: Any) -> int:
-        row = self._fetch_one(*self._scope(
+        row = self._fetch_one(*self._tenant_scope(
             'item_structure_lines',
             'SELECT MAX(line_no) AS max_no FROM item_structure_lines '
             'WHERE structure_id = ?', [structure_id]))
@@ -940,7 +940,7 @@ class EngineeringChangeService:
 
     def _close_line(self, line_id: Any, eff_day: date, now: str,
                     actor: Optional[str]) -> None:
-        sql, params = self._scope(
+        sql, params = self._tenant_scope(
             'item_structure_lines',
             'UPDATE item_structure_lines SET valid_to = ?, updated_at = ?, '
             'updated_by = ? WHERE id = ?',
