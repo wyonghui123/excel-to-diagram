@@ -1,0 +1,204 @@
+# ============================================
+# Case 关联单据（case_links）
+# 依据: docs/specs/spec-platform-case-2026-11-19/spec.md §4.5
+#
+# 定位: 记录执行产生的对方单据 / 财务凭证 / 索赔 / 库存事务 / 服务受理单。
+#       这是「完整关系」的唯一事实；case_actions.external_ref 只是展示投影。
+#
+# 禁止重复承载已有事实:
+#   · 来源 / 父子 → cases.source_* / parent_case_id
+#   · 附件        → attachment_links(target_type='case')
+#   · 挂起        → holds(object_type='case')
+# 上述四类**不得**写入 case_links。
+# ============================================
+
+id: case_link
+name: 案例关联单据
+table_name: case_links
+description: 案例与对方单据 / 财务凭证 / 索赔 / 库存事务的关联
+parent_object: case
+
+hierarchy:
+  parent_field: case_id
+
+tenancy: tenant
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 案例关联单据
+  category: auxiliary
+  business_key: []
+  aliases:
+    - 案例关联
+    - Case Link
+
+deletion_policy:
+  mode: cascade
+
+import_export:
+  auto_crud: false
+skip_generic_api: true
+
+authorization:
+  check: true
+  permissions:
+    read: case:read
+    list: case:read
+    create: case:update
+    update: case:update
+    delete: case:update
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: case_id
+    name: 案例
+    type: integer
+    db_column: case_id
+    required: true
+    description: 所属案例（父字段）
+    semantics:
+      meaning: 所属案例
+      display:
+        type: association
+        target_type: case
+        display_field: case_no
+    ui:
+      widget: select
+      relation: case
+      hidden_in_form: true
+
+  - id: relation
+    name: 关联类型
+    type: string
+    db_column: relation
+    required: true
+    max_length: 30
+    description: counterparty_document/finance_document/claim/inventory_txn/service_request/other
+    enum_values:
+      - value: counterparty_document
+        label: 对方单据
+      - value: finance_document
+        label: 财务凭证
+      - value: claim
+        label: 索赔
+      - value: inventory_txn
+        label: 库存事务
+      - value: service_request
+        label: 服务受理单
+      - value: other
+        label: 其他
+    semantics:
+      meaning: 关联关系类型（source/attachment/hold 禁止使用）
+      filterable: true
+      filter_type: enum
+      filter_label: 关联类型
+    ui:
+      widget: select
+
+  - id: object_type
+    name: 对象类型
+    type: string
+    db_column: object_type
+    required: true
+    max_length: 60
+    description: 关联业务对象类型
+    semantics:
+      meaning: 关联对象类型
+      filterable: true
+      filter_type: string
+      filter_label: 对象类型
+    ui:
+      widget: input
+
+  - id: object_id
+    name: 对象ID
+    type: string
+    db_column: object_id
+    required: true
+    max_length: 64
+    description: 关联对象主键（字符串化）
+    semantics:
+      meaning: 关联对象主键
+    ui:
+      widget: input
+
+  - id: direction
+    name: 方向
+    type: string
+    db_column: direction
+    nullable: true
+    max_length: 10
+    description: in/out（方向单用）
+    enum_values:
+      - value: in
+        label: 入
+      - value: out
+        label: 出
+    semantics:
+      meaning: 单据方向（方向单）
+    ui:
+      widget: select
+      clearable: true
+
+  - id: remark
+    name: 备注
+    type: string
+    db_column: remark
+    nullable: true
+    max_length: 200
+    description: 备注
+    semantics:
+      meaning: 备注
+    ui:
+      widget: input
+
+indexes:
+  - fields: [case_id, relation, object_type, object_id]
+    name: uq_case_links
+    unique: true
+    description: 同一案例同一关系同一对象唯一
+  - fields: [object_type, object_id]
+    name: idx_case_links_target
+    description: 按目标反查案例
+
+ui_view_config:
+  skip_auto_menu: true
+  list:
+    detail_mode: drawer
+    title: 关联单据
+    columns:
+      - field: relation
+        width: 150
+        filterable: true
+        filter_type: select
+      - field: object_type
+        width: 160
+      - field: object_id
+        width: 160
+      - field: direction
+        width: 80
+      - field: remark
+        width: 200
+    selection:
+      enabled: true
+      mode: multiple
+    searchFields: [object_type, object_id]
+  form:
+    title: 关联单据
+    layout: vertical
+    sections:
+      - title: 关联
+        columns:
+          - fields: [relation, object_type]
+          - fields: [object_id, direction]
+          - fields: [remark]

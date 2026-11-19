@@ -1,0 +1,508 @@
+# ============================================
+# Case 类型配置（case_types）
+# 依据: docs/specs/spec-platform-case-2026-11-19/spec.md §4.1 / §11.1
+#
+# 定位: 平台级 Case 内核的「类型驱动」配置表。
+#   一个 Case 类型决定：允许的来源对象、允许的处置动作码、责任方要求、
+#   审批判定（是否审，不决定谁审）、时限、编号序列与原因/缺陷枚举。
+#
+# 边界（单一事实）:
+#   · 动作元数据（名称/分组/数量模式/执行器键）只在执行器注册表，不落本表；
+#     allowed_action_codes 仅引用动作码。
+#   · 「谁审、几级审」在 approval_policies + tasks，本表只决定「是否审」。
+#   · 交付侧容差 / 补货策略只存 type_definitions（v317），不在 config 重复。
+# ============================================
+
+id: case_type
+name: 案例类型
+table_name: case_types
+description: Case 类型配置（来源对象、允许动作、责任方、审批判定、时限与枚举）
+display_name_field: name
+tenancy: tenant
+
+semantics:
+  meaning: 平台级案例类型配置
+  category: core_entity
+  business_key: [code]
+  aliases:
+    - 案例类型
+    - Case 类型
+    - Case Type
+
+import_export:
+  auto_crud: true
+
+authorization:
+  check: true
+  permissions:
+    read: case_type:read
+    list: case_type:read
+    create: case_type:manage
+    update: case_type:manage
+    delete: case_type:manage
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: code
+    name: 类型编码
+    type: string
+    db_column: code
+    required: true
+    unique: true
+    max_length: 32
+    pattern: "^[A-Z][A-Z0-9_]*$"
+    description: 类型唯一编码（如 DELIVERY_DISCREPANCY）
+    semantics:
+      meaning: 案例类型业务编码
+      business_key: true
+      immutable: true
+      data_category: code
+    ui:
+      widget: input
+
+  - id: name
+    name: 类型名称
+    type: string
+    db_column: name
+    required: true
+    max_length: 100
+    description: 类型显示名称
+    semantics:
+      meaning: 案例类型显示名称
+      display_name: true
+      data_category: text
+    ui:
+      widget: input
+
+  - id: domain
+    name: 业务域
+    type: string
+    db_column: domain
+    required: true
+    default: generic
+    max_length: 30
+    description: quality/delivery/service/audit/compliance/generic
+    enum_values:
+      - value: quality
+        label: 质量
+      - value: delivery
+        label: 交付
+      - value: service
+        label: 服务
+      - value: audit
+        label: 审计
+      - value: compliance
+        label: 合规
+      - value: generic
+        label: 通用
+    semantics:
+      meaning: 案例所属业务域（lint L1 白名单）
+      filterable: true
+      filter_type: enum
+      filter_label: 业务域
+    ui:
+      widget: select
+
+  - id: source_object_types
+    name: 允许来源对象
+    type: json
+    db_column: source_object_types
+    required: true
+    description: 允许开案的来源 BO id 数组，如 ["delivery","delivery_line"]
+    semantics:
+      meaning: 允许的来源业务对象类型数组（lint L2 非空）
+    ui:
+      widget: textarea
+
+  - id: default_severity
+    name: 默认严重度
+    type: string
+    db_column: default_severity
+    required: true
+    default: minor
+    max_length: 20
+    enum_values:
+      - value: minor
+        label: 轻微
+        color: info
+      - value: major
+        label: 严重
+        color: warning
+      - value: critical
+        label: 致命
+        color: danger
+    semantics:
+      meaning: 未显式指定时使用的严重度
+    ui:
+      widget: select
+
+  - id: stages
+    name: 阶段序列
+    type: json
+    db_column: stages
+    required: true
+    description: 有序阶段数组；首个=初始阶段，末个=验证阶段
+    semantics:
+      meaning: Case 阶段配置（lint L3：非空、无重复、首末语义成立）
+    ui:
+      widget: textarea
+
+  - id: reason_enum_type_id
+    name: 原因枚举
+    type: string
+    db_column: reason_enum_type_id
+    nullable: true
+    max_length: 64
+    description: 复用 enum_types.id（string 主键）；原因码取值 = enum_values.code
+    semantics:
+      meaning: 原因码枚举类型引用；空=不限制
+      display:
+        type: association
+        target_type: enum_type
+        display_field: name
+    ui:
+      widget: select
+      clearable: true
+
+  - id: defect_enum_type_id
+    name: 缺陷枚举
+    type: string
+    db_column: defect_enum_type_id
+    nullable: true
+    max_length: 64
+    description: 复用 enum_types.id；缺陷码取值 = enum_values.code；空=不限制
+    semantics:
+      meaning: 缺陷码枚举类型引用；空=不限制
+      display:
+        type: association
+        target_type: enum_type
+        display_field: name
+    ui:
+      widget: select
+      clearable: true
+
+  - id: allowed_action_codes
+    name: 允许动作码
+    type: json
+    db_column: allowed_action_codes
+    required: true
+    description: 允许的处置动作码数组；元素必须在执行器注册表内；空=禁止处置
+    semantics:
+      meaning: 允许提出的动作码集合（lint L4/L12）
+    ui:
+      widget: textarea
+
+  - id: default_action_by_reason
+    name: 原因默认动作
+    type: json
+    db_column: default_action_by_reason
+    nullable: true
+    description: '{reason_code: action_code} 默认动作映射'
+    semantics:
+      meaning: 按原因给出建议动作（lint L5）
+    ui:
+      widget: textarea
+
+  - id: liability_mode
+    name: 责任方模式
+    type: string
+    db_column: liability_mode
+    required: true
+    default: optional
+    max_length: 20
+    enum_values:
+      - value: none
+        label: 不需要
+      - value: optional
+        label: 可选
+      - value: required
+        label: 必填
+    semantics:
+      meaning: required 时处置类动作必须有责任方（lint L6）
+    ui:
+      widget: select
+
+  - id: liability_party_types
+    name: 允许责任方类型
+    type: json
+    db_column: liability_party_types
+    nullable: true
+    description: supplier/customer/carrier/internal/insurer 的子集
+    semantics:
+      meaning: 允许的责任方类型数组
+    ui:
+      widget: textarea
+
+  - id: approval_action_codes
+    name: 恒需审批动作
+    type: json
+    db_column: approval_action_codes
+    nullable: true
+    description: 恒需审批的动作码数组（只决定「是否审」）
+    semantics:
+      meaning: 恒需审批的动作码（lint L7）
+    ui:
+      widget: textarea
+
+  - id: approval_rules
+    name: 条件审批规则
+    type: json
+    db_column: approval_rules
+    nullable: true
+    description: '[{"action_code":"credit_only","min_amount":500}]'
+    semantics:
+      meaning: 按数量/金额阈值触发审批（lint L7/L8）
+    ui:
+      widget: textarea
+
+  - id: due_days
+    name: 关闭时限天数
+    type: integer
+    db_column: due_days
+    nullable: true
+    description: 开案到关闭的时限；空=不监控
+    semantics:
+      meaning: 关闭时限（lint L9 ≥0）
+    ui:
+      widget: number
+
+  - id: action_due_days
+    name: 动作时限天数
+    type: integer
+    db_column: action_due_days
+    nullable: true
+    description: 动作提出到执行的时限
+    semantics:
+      meaning: 动作时限（lint L9 ≥0）
+    ui:
+      widget: number
+
+  - id: verification_days
+    name: 验证时限天数
+    type: integer
+    db_column: verification_days
+    nullable: true
+    description: resolved 到 closed 的验证时限
+    semantics:
+      meaning: 验证时限（lint L9 ≥0）
+    ui:
+      widget: number
+
+  - id: close_requires_verification
+    name: 关闭需验证
+    type: boolean
+    db_column: close_requires_verification
+    required: true
+    default: false
+    description: 1 时 resolved 后必须有已执行的 effectiveness_verify
+    semantics:
+      meaning: 关闭是否要求有效性验证
+    ui:
+      widget: switch
+
+  - id: close_evidence_required
+    name: 关闭需证据
+    type: boolean
+    db_column: close_evidence_required
+    required: true
+    default: false
+    description: 1 时关闭必须给证据引用
+    semantics:
+      meaning: 关闭是否要求证据引用
+    ui:
+      widget: switch
+
+  - id: workflow_key
+    name: 工作流模板
+    type: string
+    db_column: workflow_key
+    nullable: true
+    max_length: 80
+    description: 复用 workflows.workflow_key（8D/CAPA）；空=不自动建任务
+    semantics:
+      meaning: 类型绑定的既有工作流模板
+    ui:
+      widget: input
+
+  - id: workflow_version
+    name: 工作流版本
+    type: integer
+    db_column: workflow_version
+    nullable: true
+    description: 工作流版本；空=最新版本
+    semantics:
+      meaning: 工作流模板版本
+    ui:
+      widget: number
+
+  - id: number_sequence_id
+    name: 编号序列
+    type: integer
+    db_column: number_sequence_id
+    nullable: true
+    description: 复用 number_sequences.id；空则用默认 CASE_NO
+    semantics:
+      meaning: 开案取号序列（lint L10）
+      display:
+        type: association
+        target_type: number_sequence
+        display_field: name
+    ui:
+      widget: select
+      clearable: true
+
+  - id: config
+    name: 扩展配置
+    type: json
+    db_column: config
+    nullable: true
+    description: 仅放内核不解释的扩展键；不得重复领域已有配置
+    semantics:
+      meaning: Case 内核扩展配置
+    ui:
+      widget: textarea
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    default: active
+    max_length: 20
+    enum_values:
+      - value: active
+        label: 启用
+        color: success
+        is_initial: true
+      - value: inactive
+        label: 停用
+        color: info
+    semantics:
+      meaning: 类型启用状态
+      filterable: true
+      filter_type: enum
+      filter_label: 状态
+    ui:
+      widget: select
+
+  - id: sort_order
+    name: 排序
+    type: integer
+    db_column: sort_order
+    required: true
+    default: 100
+    description: 列表排序权重
+    semantics:
+      meaning: 排序权重
+    ui:
+      widget: number
+
+  - id: description
+    name: 描述
+    type: text
+    db_column: description
+    nullable: true
+    description: 类型说明（适用场景、闭环要求）
+    semantics:
+      meaning: 类型详细说明
+    ui:
+      widget: textarea
+
+aspects: [audit_aspect]
+
+indexes:
+  - fields: [code]
+    name: uq_case_types_code
+    unique: true
+    description: 同一租户内类型编码唯一
+
+ui_view_config:
+  list:
+    detail_mode: drawer
+    title: 案例类型
+    columns:
+      - field: code
+        width: 200
+        sortable: true
+      - field: name
+        width: 180
+        sortable: true
+      - field: domain
+        width: 110
+        filterable: true
+        filter_type: select
+      - field: liability_mode
+        width: 110
+      - field: status
+        width: 90
+        filterable: true
+        filter_type: select
+    searchFields: [code, name]
+    defaultSort:
+      field: code
+      order: asc
+  form:
+    title: 案例类型
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [code, name]
+          - fields: [domain, default_severity]
+          - fields: [status, sort_order]
+      - title: 来源与阶段
+        columns:
+          - fields: [source_object_types]
+          - fields: [stages]
+      - title: 动作与责任方
+        columns:
+          - fields: [allowed_action_codes]
+          - fields: [liability_mode, liability_party_types]
+          - fields: [default_action_by_reason]
+      - title: 审批判定
+        columns:
+          - fields: [approval_action_codes]
+          - fields: [approval_rules]
+      - title: 时限与闭环
+        columns:
+          - fields: [due_days, action_due_days, verification_days]
+          - fields: [close_requires_verification, close_evidence_required]
+      - title: 编号与工作流
+        columns:
+          - fields: [number_sequence_id, workflow_key, workflow_version]
+          - fields: [reason_enum_type_id, defect_enum_type_id]
+      - title: 其他
+        columns:
+          - fields: [description, config]
+  detail:
+    layout: tabs
+    title: "{record.name} 详情"
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields: [code, name, domain, default_severity, status, sort_order, description]
+      - id: rules
+        label: 动作与审批
+        type: fields
+        fields: [allowed_action_codes, default_action_by_reason, liability_mode, liability_party_types, approval_action_codes, approval_rules]
+      - id: closure
+        label: 时限与闭环
+        type: fields
+        fields: [stages, due_days, action_due_days, verification_days, close_requires_verification, close_evidence_required, number_sequence_id, workflow_key, workflow_version, reason_enum_type_id, defect_enum_type_id, config]
+
+category_config:
+  create_permission: case_type:manage
+  update_permission: case_type:manage
+  delete_permission: case_type:manage
+  owner_auto_permission: false

@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-11-19 23:40:19.231645
+-- 生成时间: 2026-11-20 01:38:45.362874
 
 -- 地址: 结构化地址库（支持对象）：国家 / 省 / 市 / 区 / 街道 / 门牌 / 邮编分列 + 格式化全文；只被引用，不承载用途 / 角色
 CREATE TABLE IF NOT EXISTS addresses (
@@ -467,6 +467,165 @@ CREATE TABLE IF NOT EXISTS calendar_shifts (
     tenant_id INTEGER NOT NULL DEFAULT 1,
     FOREIGN KEY (calendar_id) REFERENCES calendars(id),
     FOREIGN KEY (shift_id) REFERENCES shifts(id)
+)
+
+-- 案例: 平台级案例头（问题 / 风险 / 事件 → 责任方 → 处置 → 闭环）
+CREATE TABLE IF NOT EXISTS cases (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    case_no VARCHAR(40) NOT NULL,
+    case_type_id INTEGER NOT NULL,
+    case_type_code VARCHAR(40) NOT NULL,
+    source_object_type VARCHAR(60) NOT NULL,
+    source_object_id VARCHAR(64) NOT NULL,
+    source_doc_no VARCHAR(40),
+    title VARCHAR(200) NOT NULL,
+    description TEXT,
+    reason_code VARCHAR(40),
+    reason_text TEXT,
+    severity VARCHAR(20) NOT NULL DEFAULT 'minor' CHECK (severity IN ('minor', 'major', 'critical')),
+    status VARCHAR(20) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'open', 'in_progress', 'resolved', 'closed', 'cancelled')),
+    stage VARCHAR(40) NOT NULL DEFAULT 'triage',
+    liability_party_type VARCHAR(20) CHECK (liability_party_type IN ('supplier', 'customer', 'carrier', 'internal', 'insurer', 'none')),
+    liability_party_id INTEGER,
+    owner_user_id VARCHAR(64),
+    org_id INTEGER,
+    currency VARCHAR(10),
+    total_qty REAL DEFAULT 0,
+    total_amount REAL DEFAULT 0,
+    detected_at DATETIME NOT NULL,
+    opened_at DATETIME NOT NULL,
+    opened_by VARCHAR(64) NOT NULL,
+    due_at DATETIME,
+    resolved_at DATETIME,
+    resolved_by VARCHAR(64),
+    closed_at DATETIME,
+    closed_by VARCHAR(64),
+    close_code VARCHAR(40) CHECK (close_code IN ('resolved_no_action', 'accepted', 'repaired', 'scrapped', 'returned', 'other')),
+    resolution_note TEXT,
+    root_cause TEXT,
+    containment_summary TEXT,
+    reopen_count INTEGER NOT NULL DEFAULT 0,
+    parent_case_id INTEGER,
+    external_ref VARCHAR(100),
+    doc_version INTEGER NOT NULL DEFAULT 1,
+    remark VARCHAR(200),
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1
+)
+
+-- 案例处置动作: 案例处置 / 措施动作（提出 → 审批 → 执行 → 完成）
+CREATE TABLE IF NOT EXISTS case_actions (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    case_id INTEGER NOT NULL,
+    case_line_id INTEGER,
+    dedupe_key VARCHAR(160) NOT NULL,
+    action_code VARCHAR(40) NOT NULL,
+    action_group VARCHAR(30) NOT NULL DEFAULT 'disposition' CHECK (action_group IN ('disposition', 'containment', 'corrective', 'preventive', 'verification', 'other')),
+    seq_no INTEGER NOT NULL DEFAULT 1,
+    status VARCHAR(20) NOT NULL DEFAULT 'proposed' CHECK (status IN ('proposed', 'approval_pending', 'approved', 'rejected', 'executing', 'executed', 'failed', 'cancelled')),
+    qty REAL,
+    amount REAL,
+    currency VARCHAR(10),
+    liability_party_type VARCHAR(20) CHECK (liability_party_type IN ('supplier', 'customer', 'carrier', 'internal', 'insurer', 'none')),
+    liability_party_id INTEGER,
+    reason_code VARCHAR(40),
+    batch_key VARCHAR(100) NOT NULL DEFAULT '',
+    approval_required INTEGER NOT NULL DEFAULT 0,
+    approval_task_id VARCHAR(64),
+    decided_by VARCHAR(64),
+    decided_at DATETIME,
+    executed_by VARCHAR(64),
+    executed_at DATETIME,
+    executor_key VARCHAR(60),
+    external_ref VARCHAR(100),
+    result TEXT,
+    due_at DATETIME,
+    remark VARCHAR(200),
+    tenant_id INTEGER NOT NULL DEFAULT 1
+)
+
+-- 案例影响行: 案例受影响行（物料/批次/数量/金额/缺陷）
+CREATE TABLE IF NOT EXISTS case_lines (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    case_id INTEGER NOT NULL,
+    line_no INTEGER NOT NULL,
+    source_line_type VARCHAR(60),
+    source_line_id VARCHAR(64),
+    item_id INTEGER,
+    uom_id INTEGER,
+    qty_affected REAL NOT NULL DEFAULT 0,
+    qty_dispositioned REAL NOT NULL DEFAULT 0,
+    amount REAL,
+    currency VARCHAR(10),
+    lot_no VARCHAR(60),
+    serial_no VARCHAR(100),
+    hu_no VARCHAR(60),
+    location_id INTEGER,
+    defect_code VARCHAR(40),
+    defect_text TEXT,
+    batch_key VARCHAR(100) NOT NULL DEFAULT '',
+    remark VARCHAR(200),
+    tenant_id INTEGER NOT NULL DEFAULT 1
+)
+
+-- 案例关联单据: 案例与对方单据 / 财务凭证 / 索赔 / 库存事务的关联
+CREATE TABLE IF NOT EXISTS case_links (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    case_id INTEGER NOT NULL,
+    relation VARCHAR(30) NOT NULL CHECK (relation IN ('counterparty_document', 'finance_document', 'claim', 'inventory_txn', 'service_request', 'other')),
+    object_type VARCHAR(60) NOT NULL,
+    object_id VARCHAR(64) NOT NULL,
+    direction VARCHAR(10) CHECK (direction IN ('in', 'out')),
+    remark VARCHAR(200),
+    tenant_id INTEGER NOT NULL DEFAULT 1
+)
+
+-- 案例类型: Case 类型配置（来源对象、允许动作、责任方、审批判定、时限与枚举）
+CREATE TABLE IF NOT EXISTS case_types (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code VARCHAR(32) NOT NULL,
+    name VARCHAR(100) NOT NULL,
+    domain VARCHAR(30) NOT NULL DEFAULT 'generic' CHECK (domain IN ('quality', 'delivery', 'service', 'audit', 'compliance', 'generic')),
+    source_object_types TEXT NOT NULL,
+    default_severity VARCHAR(20) NOT NULL DEFAULT 'minor' CHECK (default_severity IN ('minor', 'major', 'critical')),
+    stages TEXT NOT NULL,
+    reason_enum_type_id VARCHAR(64),
+    defect_enum_type_id VARCHAR(64),
+    allowed_action_codes TEXT NOT NULL,
+    default_action_by_reason TEXT,
+    liability_mode VARCHAR(20) NOT NULL DEFAULT 'optional' CHECK (liability_mode IN ('none', 'optional', 'required')),
+    liability_party_types TEXT,
+    approval_action_codes TEXT,
+    approval_rules TEXT,
+    due_days INTEGER,
+    action_due_days INTEGER,
+    verification_days INTEGER,
+    close_requires_verification INTEGER NOT NULL DEFAULT 0,
+    close_evidence_required INTEGER NOT NULL DEFAULT 0,
+    workflow_key VARCHAR(80),
+    workflow_version INTEGER,
+    number_sequence_id INTEGER,
+    config TEXT,
+    status VARCHAR(20) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive')),
+    sort_order INTEGER NOT NULL DEFAULT 100,
+    description TEXT,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    UNIQUE (tenant_id, code)
 )
 
 -- 变更事件: 变更事件记录所有业务对象的变更事件，支持事件驱动架构和通知分发
@@ -5646,6 +5805,35 @@ CREATE INDEX IF NOT EXISTS idx_calendar_shift_shift ON calendar_shifts(shift_id)
 CREATE INDEX IF NOT EXISTS idx_calendar_shift_validity ON calendar_shifts(valid_from)
 CREATE INDEX IF NOT EXISTS idx_calendar_shifts_seq ON calendar_shifts(seq)
 CREATE INDEX IF NOT EXISTS idx_calendar_shifts_tenant ON calendar_shifts(tenant_id)
+
+-- Indexes for 案例
+CREATE UNIQUE INDEX IF NOT EXISTS uq_cases_no ON cases(tenant_id, case_no)
+CREATE INDEX IF NOT EXISTS idx_cases_status ON cases(status, case_type_code)
+CREATE INDEX IF NOT EXISTS idx_cases_source ON cases(source_object_type, source_object_id)
+CREATE INDEX IF NOT EXISTS idx_cases_due ON cases(due_at, status)
+CREATE INDEX IF NOT EXISTS idx_cases_parent ON cases(parent_case_id)
+CREATE INDEX IF NOT EXISTS idx_cases_tenant ON cases(tenant_id)
+
+-- Indexes for 案例处置动作
+CREATE INDEX IF NOT EXISTS idx_case_actions_dedupe ON case_actions(dedupe_key)
+CREATE INDEX IF NOT EXISTS idx_case_actions_case ON case_actions(case_id, status)
+CREATE INDEX IF NOT EXISTS idx_case_actions_task ON case_actions(approval_task_id)
+CREATE INDEX IF NOT EXISTS idx_case_actions_tenant ON case_actions(tenant_id)
+
+-- Indexes for 案例影响行
+CREATE UNIQUE INDEX IF NOT EXISTS uq_case_lines_no ON case_lines(tenant_id, case_id, line_no)
+CREATE INDEX IF NOT EXISTS idx_case_lines_source ON case_lines(source_line_type, source_line_id)
+CREATE INDEX IF NOT EXISTS idx_case_lines_tenant ON case_lines(tenant_id)
+
+-- Indexes for 案例关联单据
+CREATE UNIQUE INDEX IF NOT EXISTS uq_case_links ON case_links(tenant_id, case_id, relation, object_type, object_id)
+CREATE INDEX IF NOT EXISTS idx_case_links_target ON case_links(object_type, object_id)
+CREATE INDEX IF NOT EXISTS idx_case_links_tenant ON case_links(tenant_id)
+
+-- Indexes for 案例类型
+CREATE UNIQUE INDEX IF NOT EXISTS uq_case_types_code ON case_types(tenant_id, code)
+CREATE INDEX IF NOT EXISTS idx_case_types_name ON case_types(name)
+CREATE INDEX IF NOT EXISTS idx_case_types_tenant ON case_types(tenant_id)
 
 -- Indexes for 变更事件
 CREATE INDEX IF NOT EXISTS idx_change_events_object_type ON change_events(object_type)

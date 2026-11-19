@@ -1,0 +1,793 @@
+# ============================================
+# 平台级 Case（cases）
+# 依据: docs/specs/spec-platform-case-2026-11-19/spec.md §4.2 / §5
+#
+# 定位: 「问题 / 风险 / 事件」的统一头对象。任意业务对象通过
+#       source_object_type + source_object_id 多态挂接；责任方、状态/阶段、
+#       时限与闭环字段全部落在本表。
+#
+# 单一事实（禁止重复承载）:
+#   · 来源  → cases.source_object_type / source_object_id（不写 case_links）
+#   · 父子  → cases.parent_case_id（不写 case_links）
+#   · 附件  → attachment_links(target_type='case')
+#   · 挂起  → holds(object_type='case')
+#   · 审批  → tasks（case_actions 只留 approval_task_id + 决策留痕）
+#   · 汇总  → total_qty / total_amount 由服务同事务重算，API 不可直写
+#
+# 取号: case_no 由 NumberSequenceEngine 在业务事务之前分配（引擎要求独立事务），
+#       默认序列 CASE_NO（v316 种子）。
+# ============================================
+
+id: case
+name: 案例
+table_name: cases
+description: 平台级案例头（问题 / 风险 / 事件 → 责任方 → 处置 → 闭环）
+display_name_field: case_no
+tenancy: tenant
+
+document:
+  number_field: case_no
+  business_date_field: detected_at
+  state_field: status
+  line_object: case_line
+  line_parent_field: case_id
+  line_sequence_field: line_no
+  numbering:
+    fallback_sequence_code: CASE_NO
+
+semantics:
+  meaning: 平台级案例（问题 / 风险 / 事件）
+  category: business_document
+  business_key: [case_no]
+  aliases:
+    - 案例
+    - Case
+    - 质量案例
+    - 差异案例
+
+deletion_policy:
+  mode: restrict
+  cascade_delete:
+    - case_lines
+    - case_actions
+    - case_links
+
+import_export:
+  auto_crud: false
+skip_generic_api: true
+
+authorization:
+  check: true
+  permissions:
+    read: case:read
+    list: case:read
+    create: case:create
+    update: case:update
+    delete: case:delete
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: case_no
+    name: 案例编号
+    type: string
+    db_column: case_no
+    required: true
+    max_length: 40
+    description: 业务编号（默认序列 CASE_NO，事务外取号）
+    semantics:
+      meaning: 案例业务编号
+      business_key: true
+      immutable: true
+      data_category: code
+      searchable: true
+    ui:
+      widget: input
+      readonly: true
+
+  - id: case_type_id
+    name: 案例类型
+    type: integer
+    db_column: case_type_id
+    required: true
+    description: 引用 case_types.id
+    semantics:
+      meaning: 案例类型引用
+      display:
+        type: association
+        target_type: case_type
+        display_field: name
+      filterable: true
+      filter_type: relation
+      filter_label: 案例类型
+    ui:
+      widget: select
+      relation: case_type
+
+  - id: case_type_code
+    name: 类型编码
+    type: string
+    db_column: case_type_code
+    required: true
+    max_length: 40
+    description: 开案时对 case_types.code 的快照（类型 code 视为不可变）
+    semantics:
+      meaning: 案例类型编码快照
+      immutable: true
+      filterable: true
+      filter_type: string
+      filter_label: 类型编码
+      data_category: code
+    ui:
+      widget: input
+      readonly: true
+
+  - id: source_object_type
+    name: 来源对象类型
+    type: string
+    db_column: source_object_type
+    required: true
+    max_length: 60
+    description: 来源 BO id（与 source_object_id 组成多态来源）
+    semantics:
+      meaning: 来源业务对象类型
+      filterable: true
+      filter_type: string
+      filter_label: 来源类型
+    ui:
+      widget: input
+
+  - id: source_object_id
+    name: 来源对象ID
+    type: string
+    db_column: source_object_id
+    required: true
+    max_length: 64
+    description: 来源主键（字符串化）
+    semantics:
+      meaning: 来源业务对象主键
+    ui:
+      widget: input
+
+  - id: source_doc_no
+    name: 来源单号
+    type: string
+    db_column: source_doc_no
+    nullable: true
+    max_length: 40
+    description: 来源单号快照，便于检索
+    semantics:
+      meaning: 来源单据编号快照
+      searchable: true
+    ui:
+      widget: input
+
+  - id: title
+    name: 标题
+    type: string
+    db_column: title
+    required: true
+    max_length: 200
+    description: 案例标题
+    semantics:
+      meaning: 案例标题
+      searchable: true
+    ui:
+      widget: input
+
+  - id: description
+    name: 描述
+    type: text
+    db_column: description
+    nullable: true
+    description: 案例正文描述
+    semantics:
+      meaning: 案例详细描述
+      searchable: true
+    ui:
+      widget: textarea
+
+  - id: reason_code
+    name: 原因码
+    type: string
+    db_column: reason_code
+    nullable: true
+    max_length: 40
+    description: 头级原因码（取值 = case_types.reason_enum_type_id 的 enum_values.code）
+    semantics:
+      meaning: 案例原因（为什么）
+      filterable: true
+      filter_type: string
+      filter_label: 原因
+    ui:
+      widget: input
+
+  - id: reason_text
+    name: 原因说明
+    type: text
+    db_column: reason_text
+    nullable: true
+    description: 原因补充说明
+    semantics:
+      meaning: 原因文字说明
+    ui:
+      widget: textarea
+
+  - id: severity
+    name: 严重度
+    type: string
+    db_column: severity
+    required: true
+    default: minor
+    max_length: 20
+    description: minor/major/critical
+    enum_values:
+      - value: minor
+        label: 轻微
+        color: info
+      - value: major
+        label: 严重
+        color: warning
+      - value: critical
+        label: 致命
+        color: danger
+    semantics:
+      meaning: 案例严重度（critical 触发同事务挂起）
+      filterable: true
+      filter_type: enum
+      filter_label: 严重度
+    ui:
+      widget: select
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    default: draft
+    max_length: 20
+    description: draft/open/in_progress/resolved/closed/cancelled
+    enum_values:
+      - value: draft
+        label: 草稿
+        color: info
+        is_initial: true
+      - value: open
+        label: 已登记
+        color: primary
+      - value: in_progress
+        label: 处理中
+        color: warning
+      - value: resolved
+        label: 已解决
+        color: success
+      - value: closed
+        label: 已关闭
+        color: success
+      - value: cancelled
+        label: 已取消
+        color: danger
+    semantics:
+      meaning: Case 生命周期状态（固定，不可配置）
+      filterable: true
+      filter_type: enum
+      filter_label: 状态
+    ui:
+      widget: select
+
+  - id: stage
+    name: 阶段
+    type: string
+    db_column: stage
+    required: true
+    default: triage
+    max_length: 40
+    description: 当前阶段（必须在 case_types.stages 内，只前进）
+    semantics:
+      meaning: Case 推进阶段（类型配置驱动，与 status 正交）
+      filterable: true
+      filter_type: string
+      filter_label: 阶段
+    ui:
+      widget: input
+
+  - id: liability_party_type
+    name: 责任方类型
+    type: string
+    db_column: liability_party_type
+    nullable: true
+    max_length: 20
+    description: supplier/customer/carrier/internal/insurer/none
+    enum_values:
+      - value: supplier
+        label: 供应商
+      - value: customer
+        label: 客户
+      - value: carrier
+        label: 承运商
+      - value: internal
+        label: 内部
+      - value: insurer
+        label: 保险
+      - value: none
+        label: 无
+    semantics:
+      meaning: 头级责任方类型（费用归属与后续动作）
+      filterable: true
+      filter_type: enum
+      filter_label: 责任方
+    ui:
+      widget: select
+
+  - id: liability_party_id
+    name: 责任方
+    type: integer
+    db_column: liability_party_id
+    nullable: true
+    description: 指向 parties.id
+    semantics:
+      meaning: 责任方业务伙伴引用
+      display:
+        type: association
+        target_type: party
+        display_field: name
+    ui:
+      widget: select
+      relation: party
+      clearable: true
+
+  - id: owner_user_id
+    name: 责任人
+    type: string
+    db_column: owner_user_id
+    nullable: true
+    max_length: 64
+    description: 当前责任人
+    semantics:
+      meaning: 案例责任人
+      filterable: true
+      filter_type: string
+      filter_label: 责任人
+    ui:
+      widget: input
+
+  - id: org_id
+    name: 组织
+    type: integer
+    db_column: org_id
+    nullable: true
+    description: 数据权限维度；空则仅按租户隔离
+    semantics:
+      meaning: 归属组织
+      filterable: true
+      filter_type: relation
+      filter_label: 组织
+      display:
+        type: association
+        target_type: org
+        display_field: name
+    ui:
+      widget: select
+      relation: org
+      clearable: true
+
+  - id: currency
+    name: 币种
+    type: string
+    db_column: currency
+    nullable: true
+    max_length: 10
+    description: 金额币种
+    semantics:
+      meaning: 金额币种
+    ui:
+      widget: input
+
+  - id: total_qty
+    name: 受影响数量合计
+    type: number
+    db_column: total_qty
+    nullable: true
+    default: 0
+    description: 行汇总投影，服务同事务重算，只读
+    semantics:
+      meaning: 受影响数量合计（投影，不可直写）
+    ui:
+      widget: number
+      readonly: true
+
+  - id: total_amount
+    name: 金额合计
+    type: number
+    db_column: total_amount
+    nullable: true
+    default: 0
+    description: 行汇总投影，服务同事务重算，只读
+    semantics:
+      meaning: 金额合计（投影，不可直写）
+    ui:
+      widget: number
+      readonly: true
+
+  - id: detected_at
+    name: 发现时间
+    type: datetime
+    db_column: detected_at
+    required: true
+    description: 发现 / 触发时间（编号序列 date_field）
+    semantics:
+      meaning: 问题发现时间
+      filterable: true
+      filter_type: date
+      filter_label: 发现时间
+    ui:
+      widget: datetime
+
+  - id: opened_at
+    name: 开案时间
+    type: datetime
+    db_column: opened_at
+    required: true
+    description: 开案时间
+    semantics:
+      meaning: 开案时间
+    ui:
+      widget: datetime
+      readonly: true
+
+  - id: opened_by
+    name: 开案人
+    type: string
+    db_column: opened_by
+    required: true
+    max_length: 64
+    description: 开案操作人
+    semantics:
+      meaning: 开案人
+    ui:
+      widget: input
+      readonly: true
+
+  - id: due_at
+    name: 关闭时限
+    type: datetime
+    db_column: due_at
+    nullable: true
+    description: opened_at + case_types.due_days
+    semantics:
+      meaning: 关闭时限
+      filterable: true
+      filter_type: date
+      filter_label: 关闭时限
+    ui:
+      widget: datetime
+      readonly: true
+
+  - id: resolved_at
+    name: 解决时间
+    type: datetime
+    db_column: resolved_at
+    nullable: true
+    description: 进入 resolved 的时间
+    semantics:
+      meaning: 解决时间
+    ui:
+      widget: datetime
+      readonly: true
+
+  - id: resolved_by
+    name: 解决人
+    type: string
+    db_column: resolved_by
+    nullable: true
+    max_length: 64
+    description: 标记解决的操作人
+    semantics:
+      meaning: 解决人
+    ui:
+      widget: input
+
+  - id: closed_at
+    name: 关闭时间
+    type: datetime
+    db_column: closed_at
+    nullable: true
+    description: 进入 closed 的时间
+    semantics:
+      meaning: 关闭时间
+      filterable: true
+      filter_type: date
+      filter_label: 关闭时间
+    ui:
+      widget: datetime
+      readonly: true
+
+  - id: closed_by
+    name: 关闭人
+    type: string
+    db_column: closed_by
+    nullable: true
+    max_length: 64
+    description: 关闭操作人
+    semantics:
+      meaning: 关闭人
+    ui:
+      widget: input
+
+  - id: close_code
+    name: 关闭代码
+    type: string
+    db_column: close_code
+    nullable: true
+    max_length: 40
+    description: resolved_no_action/accepted/repaired/scrapped/returned/other
+    enum_values:
+      - value: resolved_no_action
+        label: 无需处理
+      - value: accepted
+        label: 接受
+      - value: repaired
+        label: 已修复
+      - value: scrapped
+        label: 已报废
+      - value: returned
+        label: 已退回
+      - value: other
+        label: 其他
+    semantics:
+      meaning: 关闭结论代码
+      filterable: true
+      filter_type: enum
+      filter_label: 关闭代码
+    ui:
+      widget: select
+
+  - id: resolution_note
+    name: 解决说明
+    type: text
+    db_column: resolution_note
+    nullable: true
+    description: 解决 / 关闭说明
+    semantics:
+      meaning: 解决说明
+    ui:
+      widget: textarea
+
+  - id: root_cause
+    name: 根因
+    type: text
+    db_column: root_cause
+    nullable: true
+    description: 根因分析（CAPA 场景）
+    semantics:
+      meaning: 根因
+    ui:
+      widget: textarea
+
+  - id: containment_summary
+    name: 遏制措施摘要
+    type: text
+    db_column: containment_summary
+    nullable: true
+    description: 遏制措施正文摘要（不是动作状态）
+    semantics:
+      meaning: 遏制措施摘要
+    ui:
+      widget: textarea
+
+  - id: reopen_count
+    name: 重开次数
+    type: integer
+    db_column: reopen_count
+    required: true
+    default: 0
+    description: 重开计数
+    semantics:
+      meaning: 重开次数
+    ui:
+      widget: number
+      readonly: true
+
+  - id: parent_case_id
+    name: 父案例
+    type: integer
+    db_column: parent_case_id
+    nullable: true
+    description: 主案例 / 复发案例（亲子关系唯一事实）
+    semantics:
+      meaning: 父案例引用（不写 case_links）
+      display:
+        type: association
+        target_type: case
+        display_field: case_no
+    ui:
+      widget: select
+      relation: case
+      clearable: true
+
+  - id: external_ref
+    name: 外部引用
+    type: string
+    db_column: external_ref
+    nullable: true
+    max_length: 100
+    description: 外部系统引用
+    semantics:
+      meaning: 外部系统引用号
+    ui:
+      widget: input
+
+  - id: doc_version
+    name: 文档版本
+    type: integer
+    db_column: doc_version
+    required: true
+    default: 1
+    description: 乐观锁版本，每次更新 +1
+    semantics:
+      meaning: 乐观锁版本号
+    ui:
+      widget: number
+      readonly: true
+
+  - id: remark
+    name: 备注
+    type: string
+    db_column: remark
+    nullable: true
+    max_length: 200
+    description: 备注
+    semantics:
+      meaning: 备注
+    ui:
+      widget: input
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    nullable: true
+    description: 最后更新时间
+    semantics:
+      meaning: 最后更新时间
+    ui:
+      widget: datetime
+      readonly: true
+
+aspects: [audit_aspect]
+
+indexes:
+  - fields: [case_no]
+    name: uq_cases_no
+    unique: true
+    description: 同一租户内案例编号唯一
+  - fields: [status, case_type_code]
+    name: idx_cases_status
+    description: 按状态 + 类型筛选
+  - fields: [source_object_type, source_object_id]
+    name: idx_cases_source
+    description: 来源多态反查
+  - fields: [due_at, status]
+    name: idx_cases_due
+    description: 超期扫描
+  - fields: [parent_case_id]
+    name: idx_cases_parent
+    description: 父子 / 复发追溯
+
+ui_view_config:
+  list:
+    detail_mode: drawer
+    title: 案例
+    columns:
+      - field: case_no
+        width: 180
+        sortable: true
+      - field: case_type_code
+        width: 160
+        filterable: true
+        filter_type: string
+      - field: source_doc_no
+        width: 160
+      - field: severity
+        width: 100
+        filterable: true
+        filter_type: select
+      - field: status
+        width: 110
+        filterable: true
+        filter_type: select
+      - field: stage
+        width: 120
+      - field: liability_party_type
+        width: 120
+      - field: due_at
+        width: 160
+      - field: owner_user_id
+        width: 120
+    selection:
+      enabled: true
+      mode: multiple
+    searchFields: [case_no, title, source_doc_no]
+    defaultSort:
+      field: case_no
+      order: desc
+  form:
+    title: 案例
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [case_no, case_type_id]
+          - fields: [title]
+          - fields: [severity, status, stage]
+          - fields: [owner_user_id, org_id]
+      - title: 来源与责任
+        columns:
+          - fields: [source_object_type, source_object_id]
+          - fields: [source_doc_no, liability_party_type]
+          - fields: [liability_party_id, reason_code]
+      - title: 时限与闭环
+        columns:
+          - fields: [detected_at, due_at]
+          - fields: [close_code, resolution_note]
+          - fields: [root_cause, containment_summary]
+      - title: 其他
+        columns:
+          - fields: [description, reason_text, remark]
+  detail:
+    layout: tabs
+    title: "{record.case_no} 详情"
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields: [case_no, case_type_code, title, severity, status, stage, owner_user_id, org_id, liability_party_type, liability_party_id, reason_code, reason_text]
+      - id: source
+        label: 来源
+        type: fields
+        fields: [source_object_type, source_object_id, source_doc_no, parent_case_id, external_ref]
+      - id: closure
+        label: 时限与闭环
+        type: fields
+        fields: [detected_at, opened_at, opened_by, due_at, resolved_at, resolved_by, closed_at, closed_by, close_code, resolution_note, root_cause, containment_summary, reopen_count, total_qty, total_amount, doc_version, description, remark]
+
+  child_sections:
+    - child_object: case_line
+      title: 受影响行
+      display: tab
+      pageSize: 10
+      useMetaList: true
+      enableDetail: true
+      enableAutoCrud: false
+      rowMutability: readonly
+    - child_object: case_action
+      title: 处置动作
+      display: tab
+      pageSize: 10
+      useMetaList: true
+      enableDetail: true
+      enableAutoCrud: false
+      rowMutability: readonly
+    - child_object: case_link
+      title: 关联单据
+      display: tab
+      pageSize: 10
+      useMetaList: true
+      enableDetail: true
+      enableAutoCrud: false
+      rowMutability: readonly
+
+category_config:
+  create_permission: case:create
+  update_permission: case:update
+  delete_permission: case:delete
+  owner_auto_permission: false

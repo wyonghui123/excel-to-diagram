@@ -1,0 +1,364 @@
+# ============================================
+# Case 受影响行（case_lines）
+# 依据: docs/specs/spec-platform-case-2026-11-19/spec.md §4.3 / §5.4
+#
+# 定位: 处置数量的守恒边界。受影响物（物料/批次/数量/金额/缺陷码）落本表；
+#       上游订单/合同引用由执行器从来源行读取，不在本表复制。
+#
+# 边界:
+#   · qty_dispositioned 是已 executed 动作数量的投影，服务同事务重算，只读；
+#   · 行来源必须隶属头来源（delivery → delivery_line），由服务校验；
+#   · 不存 order_*（订单/合同字段由来源行承载）。
+# ============================================
+
+id: case_line
+name: 案例影响行
+table_name: case_lines
+description: 案例受影响行（物料/批次/数量/金额/缺陷）
+display_name_field: line_no
+parent_object: case
+
+hierarchy:
+  parent_field: case_id
+
+tenancy: tenant
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 案例受影响行
+  category: business_document_line
+  business_key: []
+  aliases:
+    - 案例行
+    - Case Line
+
+deletion_policy:
+  mode: cascade
+
+import_export:
+  auto_crud: false
+skip_generic_api: true
+
+authorization:
+  check: true
+  permissions:
+    read: case:read
+    list: case:read
+    create: case:update
+    update: case:update
+    delete: case:delete
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: case_id
+    name: 案例
+    type: integer
+    db_column: case_id
+    required: true
+    description: 所属案例（父字段）
+    semantics:
+      meaning: 所属案例
+      display:
+        type: association
+        target_type: case
+        display_field: case_no
+    ui:
+      widget: select
+      relation: case
+      hidden_in_form: true
+
+  - id: line_no
+    name: 行号
+    type: integer
+    db_column: line_no
+    required: true
+    description: 案例内行号（唯一）
+    semantics:
+      meaning: 行号
+      searchable: true
+    ui:
+      widget: number
+
+  - id: source_line_type
+    name: 来源行类型
+    type: string
+    db_column: source_line_type
+    nullable: true
+    max_length: 60
+    description: 如 delivery_line
+    semantics:
+      meaning: 来源行业务对象类型
+    ui:
+      widget: input
+
+  - id: source_line_id
+    name: 来源行ID
+    type: string
+    db_column: source_line_id
+    nullable: true
+    max_length: 64
+    description: 来源行主键（字符串化）
+    semantics:
+      meaning: 来源行主键
+    ui:
+      widget: input
+
+  - id: item_id
+    name: 物料
+    type: integer
+    db_column: item_id
+    nullable: true
+    description: 物料引用
+    semantics:
+      meaning: 受影响物料
+      display:
+        type: association
+        target_type: item
+        display_field: name
+      filterable: true
+      filter_type: relation
+      filter_label: 物料
+    ui:
+      widget: select
+      relation: item
+      clearable: true
+
+  - id: uom_id
+    name: 单位
+    type: integer
+    db_column: uom_id
+    nullable: true
+    description: 数量单位
+    semantics:
+      meaning: 计量单位
+      display:
+        type: association
+        target_type: uom
+        display_field: name
+    ui:
+      widget: select
+      relation: uom
+      clearable: true
+
+  - id: qty_affected
+    name: 受影响数量
+    type: number
+    db_column: qty_affected
+    required: true
+    default: 0
+    description: 受影响数量（处置数量守恒上界）
+    constraints:
+      - type: numeric_range
+        gte: 0
+    semantics:
+      meaning: 受影响数量
+    ui:
+      widget: number
+
+  - id: qty_dispositioned
+    name: 已处置数量
+    type: number
+    db_column: qty_dispositioned
+    required: true
+    default: 0
+    description: 已 executed 动作数量之和（服务重算，只读）
+    semantics:
+      meaning: 已处置数量投影（不可直写）
+    ui:
+      widget: number
+      readonly: true
+
+  - id: amount
+    name: 金额
+    type: number
+    db_column: amount
+    nullable: true
+    description: 受影响金额
+    semantics:
+      meaning: 受影响金额
+    ui:
+      widget: number
+
+  - id: currency
+    name: 币种
+    type: string
+    db_column: currency
+    nullable: true
+    max_length: 10
+    description: 金额币种
+    semantics:
+      meaning: 金额币种
+    ui:
+      widget: input
+
+  - id: lot_no
+    name: 批次号
+    type: string
+    db_column: lot_no
+    nullable: true
+    max_length: 60
+    description: 批次号
+    semantics:
+      meaning: 批次号
+      searchable: true
+    ui:
+      widget: input
+
+  - id: serial_no
+    name: 序列号
+    type: string
+    db_column: serial_no
+    nullable: true
+    max_length: 100
+    description: 序列号
+    semantics:
+      meaning: 序列号
+      searchable: true
+    ui:
+      widget: input
+
+  - id: hu_no
+    name: 包装号
+    type: string
+    db_column: hu_no
+    nullable: true
+    max_length: 60
+    description: 包装单元号
+    semantics:
+      meaning: 包装单元号
+    ui:
+      widget: input
+
+  - id: location_id
+    name: 库位
+    type: integer
+    db_column: location_id
+    nullable: true
+    description: 受影响库位
+    semantics:
+      meaning: 库位引用
+      display:
+        type: association
+        target_type: location
+        display_field: name
+    ui:
+      widget: select
+      relation: location
+      clearable: true
+
+  - id: defect_code
+    name: 缺陷码
+    type: string
+    db_column: defect_code
+    nullable: true
+    max_length: 40
+    description: 取值 = case_types.defect_enum_type_id 的 enum_values.code
+    semantics:
+      meaning: 缺陷代码
+      filterable: true
+      filter_type: string
+      filter_label: 缺陷码
+    ui:
+      widget: input
+
+  - id: defect_text
+    name: 缺陷描述
+    type: text
+    db_column: defect_text
+    nullable: true
+    description: 缺陷文字说明
+    semantics:
+      meaning: 缺陷说明
+    ui:
+      widget: textarea
+
+  - id: batch_key
+    name: 幂等批次键
+    type: string
+    db_column: batch_key
+    required: true
+    default: ''
+    max_length: 100
+    description: 幂等批次键，默认空串
+    semantics:
+      meaning: 动作查重批次维度
+    ui:
+      widget: input
+
+  - id: remark
+    name: 备注
+    type: string
+    db_column: remark
+    nullable: true
+    max_length: 200
+    description: 行备注
+    semantics:
+      meaning: 备注
+    ui:
+      widget: input
+
+indexes:
+  - fields: [case_id, line_no]
+    name: uq_case_lines_no
+    unique: true
+    description: 同一案例内行号唯一
+  - fields: [source_line_type, source_line_id]
+    name: idx_case_lines_source
+    description: 来源行反查
+
+ui_view_config:
+  skip_auto_menu: true
+  list:
+    detail_mode: drawer
+    title: 案例影响行
+    columns:
+      - field: line_no
+        width: 80
+        sortable: true
+      - field: item_id
+        width: 180
+        render_as: association
+        target_type: item
+        display_field: name
+      - field: qty_affected
+        width: 120
+      - field: qty_dispositioned
+        width: 120
+      - field: lot_no
+        width: 130
+      - field: defect_code
+        width: 120
+      - field: amount
+        width: 120
+    selection:
+      enabled: true
+      mode: multiple
+    searchFields: [lot_no, serial_no]
+  form:
+    title: 案例影响行
+    layout: vertical
+    sections:
+      - title: 物料与维度
+        columns:
+          - fields: [line_no, item_id]
+          - fields: [uom_id, location_id]
+          - fields: [lot_no, serial_no, hu_no]
+      - title: 数量与金额
+        columns:
+          - fields: [qty_affected, qty_dispositioned]
+          - fields: [amount, currency]
+      - title: 来源与缺陷
+        columns:
+          - fields: [source_line_type, source_line_id]
+          - fields: [defect_code, batch_key]
+          - fields: [defect_text, remark]

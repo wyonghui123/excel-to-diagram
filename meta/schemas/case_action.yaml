@@ -1,0 +1,542 @@
+# ============================================
+# Case 处置动作（case_actions）
+# 依据: docs/specs/spec-platform-case-2026-11-19/spec.md §4.4 / §5.3 / §5.5
+#
+# 定位: 处置/措施的执行与审批单位。内核只校验、留痕、发事件；
+#       「报废怎么过账」由 executor_key 指向的领域执行器完成。
+#
+# 单一事实:
+#   · 动作元数据（名称/分组/数量模式/执行器键）只在执行器注册表；
+#     action_group / executor_key 是提出时的审计快照。
+#   · 审批「谁审、几级审、决策」只在 tasks（approval_task_id 指向）；
+#     本表不存审批快照，decided_by/decided_at 仅业务留痕。
+#   · external_ref 是主凭据展示投影；完整关系以 case_links 为准。
+#
+# 审批声明唯一位置 = 本文件 approval 块（case.yaml 不重复声明）。
+# ============================================
+
+id: case_action
+name: 案例处置动作
+table_name: case_actions
+description: 案例处置 / 措施动作（提出 → 审批 → 执行 → 完成）
+display_name_field: action_code
+parent_object: case
+
+hierarchy:
+  parent_field: case_id
+
+tenancy: tenant
+aspects: [audit_aspect]
+
+approval:
+  table: case_actions
+  amount_fields: [amount]
+  title_prefix: 案例处置审批
+  title_field: action_code
+  id_key: case_action_id
+  decision_actions:
+    approve: case.approve_action
+    reject: case.reject_action
+
+semantics:
+  meaning: 案例处置动作
+  category: business_document_line
+  business_key: []
+  aliases:
+    - 处置动作
+    - Case Action
+    - 案例措施
+
+deletion_policy:
+  mode: cascade
+
+import_export:
+  auto_crud: false
+skip_generic_api: true
+
+authorization:
+  check: true
+  permissions:
+    read: case:read
+    list: case:read
+    create: case:propose_action
+    update: case:propose_action
+    delete: case:delete
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: case_id
+    name: 案例
+    type: integer
+    db_column: case_id
+    required: true
+    description: 所属案例（父字段）
+    semantics:
+      meaning: 所属案例
+      display:
+        type: association
+        target_type: case
+        display_field: case_no
+    ui:
+      widget: select
+      relation: case
+      hidden_in_form: true
+
+  - id: case_line_id
+    name: 影响行
+    type: integer
+    db_column: case_line_id
+    nullable: true
+    description: 空=头级动作
+    semantics:
+      meaning: 动作作用的案例行
+      display:
+        type: association
+        target_type: case_line
+        display_field: line_no
+    ui:
+      widget: select
+      relation: case_line
+      clearable: true
+
+  - id: dedupe_key
+    name: 查重键
+    type: string
+    db_column: dedupe_key
+    required: true
+    max_length: 160
+    description: 服务生成；行级 {case}:L{line}:{reason}:{action}:{batch}，头级 {case}:H:{reason}:{action}:{seq}
+    semantics:
+      meaning: 动作查重键（禁止前端传入）
+      immutable: true
+    ui:
+      widget: input
+      readonly: true
+
+  - id: action_code
+    name: 动作码
+    type: string
+    db_column: action_code
+    required: true
+    max_length: 40
+    description: accept/credit_only/return_credit/replace/repair/scrap/return_to_party/backorder_create/backorder_close
+    semantics:
+      meaning: 处置动作码（必须在 case_types.allowed_action_codes 内）
+      filterable: true
+      filter_type: string
+      filter_label: 动作
+      immutable: true
+    ui:
+      widget: input
+
+  - id: action_group
+    name: 动作分组
+    type: string
+    db_column: action_group
+    required: true
+    default: disposition
+    max_length: 30
+    description: 提出时从执行器注册表快照
+    enum_values:
+      - value: disposition
+        label: 处置
+      - value: containment
+        label: 遏制
+      - value: corrective
+        label: 纠正
+      - value: preventive
+        label: 预防
+      - value: verification
+        label: 验证
+      - value: other
+        label: 其他
+    semantics:
+      meaning: 动作分组（决定责任方必填与数量守恒）
+      filterable: true
+      filter_type: enum
+      filter_label: 分组
+    ui:
+      widget: select
+      readonly: true
+
+  - id: seq_no
+    name: 序号
+    type: integer
+    db_column: seq_no
+    required: true
+    default: 1
+    description: 头级动作同键序号
+    semantics:
+      meaning: 动作序号
+    ui:
+      widget: number
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    default: proposed
+    max_length: 20
+    description: proposed/approval_pending/approved/rejected/executing/executed/failed/cancelled
+    enum_values:
+      - value: proposed
+        label: 已提出
+        color: info
+        is_initial: true
+      - value: approval_pending
+        label: 待审批
+        color: warning
+      - value: approved
+        label: 已批准
+        color: primary
+      - value: rejected
+        label: 已驳回
+        color: danger
+      - value: executing
+        label: 执行中
+        color: warning
+      - value: executed
+        label: 已执行
+        color: success
+      - value: failed
+        label: 执行失败
+        color: danger
+      - value: cancelled
+        label: 已取消
+        color: info
+    semantics:
+      meaning: 动作生命周期状态（固定）
+      filterable: true
+      filter_type: enum
+      filter_label: 状态
+    ui:
+      widget: select
+
+  - id: qty
+    name: 数量
+    type: number
+    db_column: qty
+    nullable: true
+    description: 本动作数量（处置类参与数量守恒）
+    constraints:
+      - type: numeric_range
+        gte: 0
+    semantics:
+      meaning: 动作数量
+    ui:
+      widget: number
+
+  - id: amount
+    name: 金额
+    type: number
+    db_column: amount
+    nullable: true
+    description: 本动作金额（审批阈值判定）
+    semantics:
+      meaning: 动作金额
+    ui:
+      widget: number
+
+  - id: currency
+    name: 币种
+    type: string
+    db_column: currency
+    nullable: true
+    max_length: 10
+    description: 金额币种
+    semantics:
+      meaning: 金额币种
+    ui:
+      widget: input
+
+  - id: liability_party_type
+    name: 责任方类型
+    type: string
+    db_column: liability_party_type
+    nullable: true
+    max_length: 20
+    description: 覆盖头级责任方类型
+    enum_values:
+      - value: supplier
+        label: 供应商
+      - value: customer
+        label: 客户
+      - value: carrier
+        label: 承运商
+      - value: internal
+        label: 内部
+      - value: insurer
+        label: 保险
+      - value: none
+        label: 无
+    semantics:
+      meaning: 动作级责任方类型
+      filterable: true
+      filter_type: enum
+      filter_label: 责任方
+    ui:
+      widget: select
+      clearable: true
+
+  - id: liability_party_id
+    name: 责任方
+    type: integer
+    db_column: liability_party_id
+    nullable: true
+    description: 覆盖头级责任方
+    semantics:
+      meaning: 动作级责任方引用
+      display:
+        type: association
+        target_type: party
+        display_field: name
+    ui:
+      widget: select
+      relation: party
+      clearable: true
+
+  - id: reason_code
+    name: 原因码
+    type: string
+    db_column: reason_code
+    nullable: true
+    max_length: 40
+    description: 动作原因码（取值同类型原因枚举）
+    semantics:
+      meaning: 动作原因
+      filterable: true
+      filter_type: string
+      filter_label: 原因
+    ui:
+      widget: input
+
+  - id: batch_key
+    name: 幂等批次键
+    type: string
+    db_column: batch_key
+    required: true
+    default: ''
+    max_length: 100
+    description: 幂等批次键，默认空串
+    semantics:
+      meaning: 查重批次维度
+    ui:
+      widget: input
+
+  - id: approval_required
+    name: 需审批
+    type: boolean
+    db_column: approval_required
+    required: true
+    default: false
+    description: 由 case_types 审批判定写入
+    semantics:
+      meaning: 是否需要审批
+    ui:
+      widget: switch
+      readonly: true
+
+  - id: approval_task_id
+    name: 审批任务
+    type: string
+    db_column: approval_task_id
+    nullable: true
+    max_length: 64
+    description: tasks.id；审批流程状态唯一事实在 tasks
+    semantics:
+      meaning: 审批待办任务引用
+      immutable: true
+    ui:
+      widget: input
+      readonly: true
+
+  - id: decided_by
+    name: 决策人
+    type: string
+    db_column: decided_by
+    nullable: true
+    max_length: 64
+    description: 决策回调写入（免审为 system:auto）
+    semantics:
+      meaning: 审批决策人业务留痕
+    ui:
+      widget: input
+      readonly: true
+
+  - id: decided_at
+    name: 决策时间
+    type: datetime
+    db_column: decided_at
+    nullable: true
+    description: 决策回调写入
+    semantics:
+      meaning: 审批决策时间业务留痕
+    ui:
+      widget: datetime
+      readonly: true
+
+  - id: executed_by
+    name: 执行人
+    type: string
+    db_column: executed_by
+    nullable: true
+    max_length: 64
+    description: 执行操作人
+    semantics:
+      meaning: 执行人
+    ui:
+      widget: input
+      readonly: true
+
+  - id: executed_at
+    name: 执行时间
+    type: datetime
+    db_column: executed_at
+    nullable: true
+    description: 执行完成时间
+    semantics:
+      meaning: 执行完成时间
+    ui:
+      widget: datetime
+      readonly: true
+
+  - id: executor_key
+    name: 执行器键
+    type: string
+    db_column: executor_key
+    nullable: true
+    max_length: 60
+    description: 提出时从注册表快照，供审计
+    semantics:
+      meaning: 领域执行器键快照
+      immutable: true
+    ui:
+      widget: input
+      readonly: true
+
+  - id: external_ref
+    name: 外部引用
+    type: string
+    db_column: external_ref
+    nullable: true
+    max_length: 100
+    description: 主执行凭据号展示投影；完整关系以 case_links 为准
+    semantics:
+      meaning: 执行结果主凭据展示投影
+      searchable: true
+    ui:
+      widget: input
+      readonly: true
+
+  - id: result
+    name: 执行结果
+    type: json
+    db_column: result
+    nullable: true
+    description: 执行器返回结果快照
+    semantics:
+      meaning: 执行结果快照
+    ui:
+      widget: textarea
+      readonly: true
+
+  - id: due_at
+    name: 动作时限
+    type: datetime
+    db_column: due_at
+    nullable: true
+    description: 提出时间 + case_types.action_due_days
+    semantics:
+      meaning: 动作执行时限
+      filterable: true
+      filter_type: date
+      filter_label: 动作时限
+    ui:
+      widget: datetime
+      readonly: true
+
+  - id: remark
+    name: 备注
+    type: string
+    db_column: remark
+    nullable: true
+    max_length: 200
+    description: 备注
+    semantics:
+      meaning: 备注
+    ui:
+      widget: input
+
+indexes:
+  - fields: [dedupe_key]
+    name: idx_case_actions_dedupe
+    description: 服务级查重（非唯一，驳回/取消后可重新提出）
+  - fields: [case_id, status]
+    name: idx_case_actions_case
+    description: 按案例 + 状态查询
+  - fields: [approval_task_id]
+    name: idx_case_actions_task
+    description: 审批任务反查
+
+ui_view_config:
+  skip_auto_menu: true
+  list:
+    detail_mode: drawer
+    title: 处置动作
+    columns:
+      - field: seq_no
+        width: 80
+      - field: action_code
+        width: 140
+        filterable: true
+        filter_type: string
+      - field: action_group
+        width: 110
+        filterable: true
+        filter_type: select
+      - field: status
+        width: 120
+        filterable: true
+        filter_type: select
+      - field: qty
+        width: 100
+      - field: amount
+        width: 120
+      - field: external_ref
+        width: 160
+      - field: due_at
+        width: 160
+    selection:
+      enabled: true
+      mode: multiple
+    searchFields: [action_code, external_ref]
+  form:
+    title: 处置动作
+    layout: vertical
+    sections:
+      - title: 动作
+        columns:
+          - fields: [case_line_id, action_code]
+          - fields: [action_group, status]
+          - fields: [qty, amount, currency]
+      - title: 责任与原因
+        columns:
+          - fields: [liability_party_type, liability_party_id]
+          - fields: [reason_code, batch_key]
+      - title: 审批与执行
+        columns:
+          - fields: [approval_required, approval_task_id]
+          - fields: [decided_by, decided_at]
+          - fields: [executed_by, executed_at, external_ref]
+          - fields: [result, remark]
