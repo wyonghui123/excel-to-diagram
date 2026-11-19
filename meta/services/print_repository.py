@@ -73,8 +73,9 @@ def _tenant_cond(table: str, prefix: str = '') -> Tuple[str, list]:
     return tenant_condition(table, _ds(), None, prefix)
 
 
-def _with_tenant(table: str, sql: str, params: List[Any],
-                 prefix: str = '') -> Tuple[str, List[Any]]:
+def _tenant_scoped_sql(table: str, sql: str, params: List[Any],
+                       prefix: str = '') -> Tuple[str, List[Any]]:
+    """给带 WHERE 的语句追加租户谓词（参数追加在末尾，调用方须保证其后无占位符）。"""
     cond, cond_params = _tenant_cond(table, prefix)
     if cond:
         sql += ' AND ' + cond
@@ -85,7 +86,7 @@ def _with_tenant(table: str, sql: str, params: List[Any],
 # --------------------------------------------------------------------- 模板
 
 def get_template(template_id: int) -> Optional[Dict[str, Any]]:
-    sql, params = _with_tenant(
+    sql, params = _tenant_scoped_sql(
         TEMPLATE_TABLE, 'SELECT * FROM %s WHERE id = ?' % TEMPLATE_TABLE,
         [template_id])
     return _one(_ds().execute(sql, tuple(params)))
@@ -106,7 +107,7 @@ def list_templates(bo_code: Optional[str] = None,
     if status is not None:
         sql += ' AND status = ?'
         params.append(status)
-    sql, params = _with_tenant(TEMPLATE_TABLE, sql, params)
+    sql, params = _tenant_scoped_sql(TEMPLATE_TABLE, sql, params)
     sql += ' ORDER BY bo_code, type_code, code, version DESC'
     return _rows(_ds().execute(sql, tuple(params)))
 
@@ -115,13 +116,13 @@ def find_template(bo_code: str, type_code: str, code: str,
                   version: Optional[int] = None) -> Optional[Dict[str, Any]]:
     """模板族定位；`version=None` 取该族最高版本。"""
     if version is None:
-        sql, params = _with_tenant(
+        sql, params = _tenant_scoped_sql(
             TEMPLATE_TABLE,
             'SELECT * FROM %s WHERE bo_code = ? AND type_code = ? AND code = ?'
             % TEMPLATE_TABLE, [bo_code, type_code, code])
         sql += ' ORDER BY version DESC LIMIT 1'
         return _one(_ds().execute(sql, tuple(params)))
-    sql, params = _with_tenant(
+    sql, params = _tenant_scoped_sql(
         TEMPLATE_TABLE,
         'SELECT * FROM %s WHERE bo_code = ? AND type_code = ? AND code = ? '
         'AND version = ?' % TEMPLATE_TABLE,
@@ -130,7 +131,7 @@ def find_template(bo_code: str, type_code: str, code: str,
 
 
 def next_version(bo_code: str, type_code: str, code: str) -> int:
-    sql, params = _with_tenant(
+    sql, params = _tenant_scoped_sql(
         TEMPLATE_TABLE,
         'SELECT COALESCE(MAX(version), 0) AS v FROM %s '
         'WHERE bo_code = ? AND type_code = ? AND code = ?' % TEMPLATE_TABLE,
@@ -175,17 +176,19 @@ def insert_template(data: Dict[str, Any]) -> int:
 
 def update_template_content(template_id: int, data: Dict[str, Any]) -> None:
     """仅 draft 可改内容（发布后只能新建版本，D-PR-05）。"""
-    _ds().execute(
+    sql, params = _tenant_scoped_sql(
+        TEMPLATE_TABLE,
         'UPDATE %s SET name = ?, html = ?, css = ?, variables_json = ?, '
         'paper_size = ?, orientation = ?, margin_top = ?, margin_right = ?, '
         'margin_bottom = ?, margin_left = ?, effective_from = ?, effective_to = ? '
         "WHERE id = ? AND status = 'draft'" % TEMPLATE_TABLE,
-        (data['name'], data['html'], data.get('css') or '',
+        [data['name'], data['html'], data.get('css') or '',
          data['variables_json'], data.get('paper_size') or 'A4',
          data.get('orientation') or 'portrait',
          float(data.get('margin_top', 10)), float(data.get('margin_right', 10)),
          float(data.get('margin_bottom', 10)), float(data.get('margin_left', 10)),
-         data.get('effective_from'), data.get('effective_to'), template_id))
+         data.get('effective_from'), data.get('effective_to'), template_id])
+    _ds().execute(sql, tuple(params))
 
 
 def set_template_status(template_id: int, status: str) -> None:
@@ -194,33 +197,44 @@ def set_template_status(template_id: int, status: str) -> None:
         raise ValueError('非法模板状态: %r' % status)
     now = _now()
     if status == 'active':
-        _ds().execute(
+        sql, params = _tenant_scoped_sql(
+            TEMPLATE_TABLE,
             'UPDATE %s SET status = ?, published_at = COALESCE(published_at, ?) '
-            'WHERE id = ?' % TEMPLATE_TABLE, (status, now, template_id))
+            'WHERE id = ?' % TEMPLATE_TABLE, [status, now, template_id])
+        _ds().execute(sql, tuple(params))
         return
     if status == 'archived':
-        _ds().execute(
+        sql, params = _tenant_scoped_sql(
+            TEMPLATE_TABLE,
             'UPDATE %s SET status = ?, archived_at = ? WHERE id = ?'
-            % TEMPLATE_TABLE, (status, now, template_id))
+            % TEMPLATE_TABLE, [status, now, template_id])
+        _ds().execute(sql, tuple(params))
         return
-    _ds().execute('UPDATE %s SET status = ? WHERE id = ?' % TEMPLATE_TABLE,
-                  (status, template_id))
+    sql, params = _tenant_scoped_sql(
+        TEMPLATE_TABLE, 'UPDATE %s SET status = ? WHERE id = ?' % TEMPLATE_TABLE,
+        [status, template_id])
+    _ds().execute(sql, tuple(params))
 
 
 def supersede_active(bo_code: str, type_code: str, code: str,
                      keep_template_id: int) -> None:
-    """同一模板族只保留一个 active 版本（发布新版本时把旧 active 置 archived）。"""
-    _ds().execute(
+    """同一模板族只保留一个 active 版本（发布新版本时把旧 active 置 archived）。
+
+    租户谓词必须加：同 code 的其他租户 active 模板不得被本租户发布动作归档。
+    """
+    sql, params = _tenant_scoped_sql(
+        TEMPLATE_TABLE,
         "UPDATE %s SET status = 'archived', archived_at = ? "
         "WHERE bo_code = ? AND type_code = ? AND code = ? "
         "AND status = 'active' AND id <> ?" % TEMPLATE_TABLE,
-        (_now(), bo_code, type_code, code, keep_template_id))
+        [_now(), bo_code, type_code, code, keep_template_id])
+    _ds().execute(sql, tuple(params))
 
 
 # --------------------------------------------------------------------- 绑定
 
 def get_binding(binding_id: int) -> Optional[Dict[str, Any]]:
-    sql, params = _with_tenant(
+    sql, params = _tenant_scoped_sql(
         BINDING_TABLE, 'SELECT * FROM %s WHERE id = ?' % BINDING_TABLE,
         [binding_id])
     return _one(_ds().execute(sql, tuple(params)))
@@ -242,7 +256,7 @@ def candidate_bindings(bo_code: str, type_code: str = '',
     if scope_id is not None:
         sql += ' AND (scope_id = ? OR scope_id IS NULL)'
         params.append(scope_id)
-    sql, params = _with_tenant(BINDING_TABLE, sql, params)
+    sql, params = _tenant_scoped_sql(BINDING_TABLE, sql, params)
     sql += ' ORDER BY (type_code = ?) DESC, priority ASC, id ASC'
     params.append(type_code or '')
     return _rows(_ds().execute(sql, tuple(params)))
@@ -257,7 +271,7 @@ def list_bindings(bo_code: str, type_code: Optional[str] = None,
         params.append(type_code)
     if active_only:
         sql += ' AND is_active = 1'
-    sql, params = _with_tenant(BINDING_TABLE, sql, params)
+    sql, params = _tenant_scoped_sql(BINDING_TABLE, sql, params)
     sql += ' ORDER BY type_code, priority ASC, id ASC'
     return _rows(_ds().execute(sql, tuple(params)))
 
@@ -289,43 +303,57 @@ def insert_binding(data: Dict[str, Any]) -> int:
 
 
 def update_binding(binding_id: int, data: Dict[str, Any]) -> None:
-    _ds().execute(
+    sql, params = _tenant_scoped_sql(
+        BINDING_TABLE,
         'UPDATE %s SET condition_json = ?, priority = ?, template_id = ?, '
         'is_default = ?, is_active = ?, scope_type = ?, scope_id = ?, '
         'updated_at = ? WHERE id = ?' % BINDING_TABLE,
-        (data.get('condition_json') or '{}', int(data.get('priority', 100)),
+        [data.get('condition_json') or '{}', int(data.get('priority', 100)),
          int(data['template_id']), int(data.get('is_default', 0)),
          int(data.get('is_active', 1)), data.get('scope_type') or 'system',
-         data.get('scope_id'), data.get('updated_at') or _now(), binding_id))
+         data.get('scope_id'), data.get('updated_at') or _now(), binding_id])
+    _ds().execute(sql, tuple(params))
 
 
 def deactivate_binding(binding_id: int) -> None:
     """下架而非物理删除（可幂等重放、可复原）。"""
-    _ds().execute(
+    sql, params = _tenant_scoped_sql(
+        BINDING_TABLE,
         'UPDATE %s SET is_active = 0, updated_at = ? WHERE id = ?'
-        % BINDING_TABLE, (_now(), binding_id))
+        % BINDING_TABLE, [_now(), binding_id])
+    _ds().execute(sql, tuple(params))
 
 
 # --------------------------------------------------------------------- 打印记录
 
 def insert_run(data: Dict[str, Any]) -> int:
-    cursor = _ds().execute(
-        'INSERT INTO %s (bo_code, type_code, doc_id, doc_no, doc_rev, '
-        'template_id, template_version, trigger, is_formal, is_reprint, '
-        'print_seq, watermark, attachment_id, payload_hash, job_run_id, '
-        'status, error_code, error_message, operator_id, operator_name, '
-        'created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '
-        '?, ?, ?, ?, ?, ?)' % RUN_TABLE,
-        (data['bo_code'], data.get('type_code') or '', str(data['doc_id']),
-         data.get('doc_no'), data.get('doc_rev'), int(data['template_id']),
-         int(data['template_version']), data['trigger'],
-         int(data.get('is_formal', 0)), int(data.get('is_reprint', 0)),
-         int(data.get('print_seq', 0)), data.get('watermark') or 'NONE',
-         data.get('attachment_id'), data.get('payload_hash'),
-         data.get('job_run_id'), data.get('status') or 'running',
-         data.get('error_code'), data.get('error_message'),
-         str(data['operator_id']), data['operator_name'],
-         data.get('created_at') or _now()))
+    from meta.core.tenant_context import current_tenant_id
+    from meta.core.tenant_sql_guard import has_tenant_column
+
+    ds = _ds()
+    columns = ['bo_code', 'type_code', 'doc_id', 'doc_no', 'doc_rev',
+               'template_id', 'template_version', 'trigger', 'is_formal',
+               'is_reprint', 'print_seq', 'watermark', 'attachment_id',
+               'payload_hash', 'job_run_id', 'status', 'error_code',
+               'error_message', 'operator_id', 'operator_name', 'created_at']
+    values = [data['bo_code'], data.get('type_code') or '', str(data['doc_id']),
+              data.get('doc_no'), data.get('doc_rev'), int(data['template_id']),
+              int(data['template_version']), data['trigger'],
+              int(data.get('is_formal', 0)), int(data.get('is_reprint', 0)),
+              int(data.get('print_seq', 0)), data.get('watermark') or 'NONE',
+              data.get('attachment_id'), data.get('payload_hash'),
+              data.get('job_run_id'), data.get('status') or 'running',
+              data.get('error_code'), data.get('error_message'),
+              str(data['operator_id']), data['operator_name'],
+              data.get('created_at') or _now()]
+    if has_tenant_column(ds, RUN_TABLE):
+        explicit = data.get('tenant_id')
+        columns.append('tenant_id')
+        values.append(int(current_tenant_id() if explicit is None else explicit))
+    cursor = ds.execute(
+        'INSERT INTO %s (%s) VALUES (%s)'
+        % (RUN_TABLE, ', '.join(columns), ', '.join(['?'] * len(columns))),
+        tuple(values))
     return cursor.lastrowid
 
 
@@ -337,16 +365,19 @@ def finish_run(run_id: int, status: str,
     """run 生命周期收尾：只允许从 running 走向终态。"""
     if status not in RUN_STATUSES or status == 'running':
         raise ValueError('非法 run 终态: %r' % status)
-    _ds().execute(
+    sql, params = _tenant_scoped_sql(
+        RUN_TABLE,
         'UPDATE %s SET status = ?, attachment_id = COALESCE(?, attachment_id), '
         'payload_hash = COALESCE(?, payload_hash), error_code = ?, '
         "error_message = ? WHERE id = ? AND status = 'running'" % RUN_TABLE,
-        (status, attachment_id, payload_hash, error_code, error_message, run_id))
+        [status, attachment_id, payload_hash, error_code, error_message, run_id])
+    _ds().execute(sql, tuple(params))
 
 
 def get_run(run_id: int) -> Optional[Dict[str, Any]]:
-    return _one(_ds().execute(
-        'SELECT * FROM %s WHERE id = ?' % RUN_TABLE, (run_id,)))
+    sql, params = _tenant_scoped_sql(
+        RUN_TABLE, 'SELECT * FROM %s WHERE id = ?' % RUN_TABLE, [run_id])
+    return _one(_ds().execute(sql, tuple(params)))
 
 
 def list_runs(bo_code: str, doc_id: Optional[str] = None,
@@ -356,6 +387,8 @@ def list_runs(bo_code: str, doc_id: Optional[str] = None,
     if doc_id is not None:
         sql += ' AND doc_id = ?'
         params.append(str(doc_id))
+    # 租户谓词须在 ORDER BY/LIMIT 之前、且其参数紧跟 WHERE 参数（LIMIT 占位符在后）
+    sql, params = _tenant_scoped_sql(RUN_TABLE, sql, params)
     sql += ' ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?'
     params.extend([int(limit), int(offset)])
     return _rows(_ds().execute(sql, tuple(params)))
@@ -363,29 +396,35 @@ def list_runs(bo_code: str, doc_id: Optional[str] = None,
 
 def last_formal_run(bo_code: str, doc_id: str) -> Optional[Dict[str, Any]]:
     """最近一次成功归档的正式件（重打复用其字节，D-PR-08）。"""
-    return _one(_ds().execute(
+    sql, params = _tenant_scoped_sql(
+        RUN_TABLE,
         'SELECT * FROM %s WHERE bo_code = ? AND doc_id = ? AND is_formal = 1 '
-        "AND status = 'succeeded' AND attachment_id IS NOT NULL "
-        'ORDER BY print_seq DESC, id DESC LIMIT 1' % RUN_TABLE,
-        (bo_code, str(doc_id))))
+        "AND status = 'succeeded' AND attachment_id IS NOT NULL" % RUN_TABLE,
+        [bo_code, str(doc_id)])
+    sql += ' ORDER BY print_seq DESC, id DESC LIMIT 1'
+    return _one(_ds().execute(sql, tuple(params)))
 
 
 def next_print_seq(bo_code: str, doc_id: str) -> int:
-    row = _one(_ds().execute(
+    sql, params = _tenant_scoped_sql(
+        RUN_TABLE,
         'SELECT COALESCE(MAX(print_seq), 0) AS s FROM %s '
         'WHERE bo_code = ? AND doc_id = ? AND is_formal = 1' % RUN_TABLE,
-        (bo_code, str(doc_id))))
+        [bo_code, str(doc_id)])
+    row = _one(_ds().execute(sql, tuple(params)))
     return int(row['s'] if row else 0) + 1
 
 
 def print_stats(bo_code: str, doc_id: str) -> Dict[str, int]:
     """打印次数派生（D-PR-09）：正式份数 / 全部次数 / 重打次数。"""
-    row = _one(_ds().execute(
+    sql, params = _tenant_scoped_sql(
+        RUN_TABLE,
         'SELECT COUNT(*) AS total, '
         'COALESCE(SUM(is_formal), 0) AS formal, '
         'COALESCE(SUM(is_reprint), 0) AS reprint '
         "FROM %s WHERE bo_code = ? AND doc_id = ? AND status = 'succeeded'"
-        % RUN_TABLE, (bo_code, str(doc_id))))
+        % RUN_TABLE, [bo_code, str(doc_id)])
+    row = _one(_ds().execute(sql, tuple(params)))
     if not row:
         return {'total': 0, 'formal': 0, 'reprint': 0}
     return {'total': int(row['total'] or 0),

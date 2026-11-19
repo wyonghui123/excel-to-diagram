@@ -59,6 +59,34 @@ def test_missing_tenant_definition_inherits_template():
         assert resolver.resolve('max_lines', {}) == 50
 
 
+def test_tenant_value_overrides_tenant_one_template_value():
+    """同一维度下，本租户取值必须胜过租户 1 模板取值（即使模板行 id 更小）。"""
+    conn = build_db()
+    for table in ('control_parameter_defs', 'control_parameter_values'):
+        conn.execute('ALTER TABLE %s '
+                     'ADD COLUMN tenant_id INTEGER NOT NULL DEFAULT 1' % table)
+    conn.execute(
+        'INSERT INTO control_parameter_defs '
+        '(id, code, name, domain, value_type, default_value, status, tenant_id) '
+        "VALUES (103, 'max_lines', '最大行数', 'sales', 'int', '50', 'active', 1)")
+    conn.execute(
+        'INSERT INTO control_parameter_values '
+        '(id, control_parameter_id, value, specificity_rank, status, tenant_id) '
+        "VALUES (201, 103, '50', 100, 'active', 1)")
+    conn.execute(
+        'INSERT INTO control_parameter_values '
+        '(id, control_parameter_id, value, specificity_rank, status, tenant_id) '
+        "VALUES (202, 103, '80', 100, 'active', 2)")
+    conn.commit()
+    reset_tenant_column_cache()
+    resolver = ControlParameterResolver(MemDS(conn))
+
+    with tenant_scope(2):
+        assert resolver.resolve('max_lines', {}) == 80
+    with tenant_scope(1):
+        assert resolver.resolve('max_lines', {}) == 50
+
+
 def test_same_resolver_switches_tenant_without_pollution():
     resolver = ControlParameterResolver(_ds())
 

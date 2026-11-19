@@ -342,11 +342,17 @@
   - `query_api.py`（`app_builder.py:483`、`server.py:111`）；`QueryService.search`（L253 起）只调 `_apply_data_permission`，`QueryBuilder` 无租户条件；full-text / suggest / hierarchy / m8 aggregate 同链路。
   - 修法：`QueryService` 入口按 `meta_obj.table_name ∈ TENANT_SCOPED` 统一 `builder.where_raw('tenant_id = ?', [tid])`，或下线该路由。
   - **实施记录（2026-11-18）**：新增 `QueryService._apply_tenant_filter`（enforce + 租户域 + 列探针三条件），接入 `search` / `full_text_search` / `query_by_hierarchy_path`（父 + 子 builder）/ `suggest` / `aggregate`（审计范围外但同链路，一并收口）。
-- [ ] **T7.4 服务层租户缺口（P0/P1，对应未完成 T3.x）**
+- [x] **T7.4 服务层租户缺口（P0/P1，对应未完成 T3.x）**
   - `control_parameter_service.py` 全文无 `tenant` → 租户 2 命中租户 1 参数值（T3.2）。
   - `print_template_service.py` 全文无 `tenant` → 模板 scope 未按租户（T3.1）。
   - `attachment_service.py` 全文无 `tenant` → 存储路径未按租户、下载未校验归属（T3.4）。
   - 直连 `ds.find/find_by_id` 需逐点复核：`manage_api`（L916/1009/1259/1351/1490 动态表名）、`notification_api`（L133/329 change_subscriptions）、`integration_module_api`（L471/506）、`bo_api`（L1063）。
+  - **实施记录（2026-11-19，P2 收口批次 16）**：
+    - `control_parameter_service` / `attachment_service` 的租户化分别已在 `0d330fdd`、`028a4f00` 落地（本批次复核确认）；本次修复控制参数**取值优先级**缺陷：取值行原按 `(specificity_rank, id)` 排序，租户 1 模板行 id 更小会抢先命中，租户级覆盖永远不生效——排序键改为「本租户优先 → specificity_rank → id」，并补回归用例 `test_tenant_value_overrides_tenant_one_template_value`。
+    - `print_repository` 补全残余：`print_runs` 读取（`get_run` / `list_runs` / `last_formal_run` / `next_print_seq` / `print_stats`）与 `finish_run` 写入全部加租户谓词；`insert_run` 按列探针补 `tenant_id`（显式值优先）；`supersede_active` 加租户谓词（否则同 code 的其他租户 active 模板会被本租户发布动作归档）；模板/绑定按 id 的 UPDATE 与 `update_binding` / `deactivate_binding` 一并收口。内部 helper 改名 `_tenant_scoped_sql`（护栏可识别）。
+    - 直连 `ds.find/find_by_id` 复核结论：全部经 `SQLiteAdapter.execute` → T5.2 `rewrite_sql`，`TENANT_SQL_REWRITE=enforce` 时自动加谓词；`manage_api` 五处为校验/存在性预检，真正的写操作走 `Update/Delete/Action` 请求链路（`TenantIsolationInterceptor` 把关）。默认 `off` 的 fail-open 归 T7.5。
+    - 回归：控制参数 + 打印 6 个测试文件 **88 passed**（含新增 1 例）。
+
 - [ ] **T7.5 改写钩子覆盖不全（P1）**
   - `TENANT_SQL_REWRITE` 全库仅 `SQLiteAdapter.execute`（`sql_adapters.py:801`）一处；MySQL/PostgreSQL 适配器未挂；`batch_insert` 不经 `execute`。
   - `current_tenant_id()` 无上下文时 fail-open 到 1（`tenant_context.py:85-87`）；`insert()` 对显式 `tenant_id=None` 走「剔除→DEFAULT 1」（`sql_adapters.py:202-214`）。两项应按 T5.5 fail-closed + `system_scope` 白名单处理。

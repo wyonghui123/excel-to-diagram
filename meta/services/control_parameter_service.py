@@ -121,7 +121,10 @@ class ControlParameterResolver:
                 logger.error(f'[control_parameter] 装载参数取值失败: {e}')
                 grouped = {}
             for rows in grouped.values():
-                rows.sort(key=lambda r: (_rank(r), r.get('id') or 0))
+                # 租户优先：本租户覆盖行必须排在租户 1 模板行之前，否则同维度时
+                # 旧库模板行（id 更小）会抢先命中，租户级参数永远不生效。
+                rows.sort(key=lambda r: (-_tenant_pref(r, tenant_id),
+                                         _rank(r), r.get('id') or 0))
             self._values_by_param[mode] = grouped
         return self._defs_by_code, self._values_by_param[mode]
 
@@ -260,6 +263,12 @@ def _same(left: Any, right: Any) -> bool:
 def _rank(row: Dict[str, Any]) -> int:
     value = row.get('specificity_rank')
     return int(value) if value is not None else 100
+
+
+def _tenant_pref(row: Dict[str, Any], tenant_id: int) -> int:
+    """本租户行优先（1），租户 1 模板行退后（0）；无 tenant_id 列的旧库按本租户处理。"""
+    row_tenant = row.get('tenant_id')
+    return 1 if row_tenant is None or int(row_tenant) == int(tenant_id) else 0
 
 
 _resolver: Optional[ControlParameterResolver] = None
