@@ -1,0 +1,296 @@
+# -*- coding: utf-8 -*-
+"""[T13a 2026-11-19] 在途超期扫描（只读派生 + outbox 事件）
+
+依据: docs/specs/spec-unified-delivery-2026-11-18.md §34.3 T13a
+
+职责:
+  · `scan_overdue`：找出「已发运、未到达、未终态」且超过类型配置
+    `transit_overdue_days` 的交付单，返回分级清单（**只读，不改状态**）；
+  · `enqueue_overdue`：把超期项写入 event_outbox（同事务、按
+    (`delivery_id`, `level`) 幂等），供告警 / 看板消费。
+
+边界:
+  · 状态保持单调：超期只是时间事实，不推进 / 不回退 `deliveries.status`；
+  · `transit_mode=none` 的单据不参与（未登记在途）；
+  · 不涉及库存事务——`inventory` 段的真实过账属 T13b。
+"""
+from __future__ import annotations
+
+import logging
+from datetime import datetime, timezone
+from typing import Any, Dict, List, Optional
+
+from meta.core.delivery.lifecycle import DeliveryStateError, load_type_config
+from meta.core.event_outbox import (
+    PublisherContract,
+    build_dedupe_key,
+    enqueue_event,
+    ensure_outbox_table,
+)
+
+logger = logging.getLogger(__name__)
+
+TRANSIT_OVERDUE_EVENT = "delivery.transit_overdue"
+
+#: [T13b] 日结不平（transit 段余额 ≠ 在途派生量）
+TRANSIT_MISMATCH_EVENT = "delivery.transit_mismatch"
+
+#: [T13b] 在途段残留：过账时在途库位仍有该单物料 → 拒绝推进
+DLV_TRANSIT_RESIDUAL = "DLV_TRANSIT_RESIDUAL"
+
+#: 余额表（inventory 模式物理承载）
+_BALANCE_TABLE = "inventory_balances"
+
+#: 手工事件契约（平台发布，entity=deliveries，无 app.yaml 声明期触发器）
+CONTRACT = PublisherContract(
+    app_id="platform",
+    name=TRANSIT_OVERDUE_EVENT,
+    entity="deliveries",
+    trigger="manual",
+    payload=("delivery_id", "delivery_no", "doc_type", "direction",
+             "transit_mode", "transit_segment", "shipped_at",
+             "overdue_days", "level"),
+)
+
+#: 日结不平方事件契约（按 组织+在途库位+物料 聚合）
+MISMATCH_CONTRACT = PublisherContract(
+    app_id="platform",
+    name=TRANSIT_MISMATCH_EVENT,
+    entity="inventory_balances",
+    trigger="manual",
+    payload=("org_id", "transit_location_id", "item_id", "derived_qty",
+             "actual_qty", "delta", "delivery_count", "reconcile_date"),
+)
+
+#: 参与超期判定的模式（none 不登记在途）
+_SCANNED_MODES = ("memo", "inventory")
+
+
+def _as_utc(value: Optional[datetime]) -> datetime:
+    current = value or datetime.now(timezone.utc)
+    if current.tzinfo is None:
+        return current.replace(tzinfo=timezone.utc)
+    return current.astimezone(timezone.utc)
+
+
+def _parse(value: Any) -> Optional[datetime]:
+    if isinstance(value, datetime):
+        return _as_utc(value)
+    text = str(value or "").strip()
+    if not text:
+        return None
+    try:
+        return _as_utc(datetime.fromisoformat(text.replace("Z", "+00:00")))
+    except ValueError:
+        logger.warning('[delivery][transit] 无法解析时间 %r', value)
+        return None
+
+
+def _int(value: Any) -> int:
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return 0
+
+
+def scan_overdue(ds: Any, now: Optional[datetime] = None) -> List[Dict[str, Any]]:
+    """扫描在途超期单，返回 `[{delivery_id, overdue_days, level, ...}]`。
+
+    超期天数 = (now - shipped_at).days - transit_overdue_days；
+    `level`：超期 1 个阈值内为 `warning`，达到/超过 1 个阈值周期为 `critical`。
+    """
+    current = _as_utc(now)
+    try:
+        rows = ds.query(
+            "SELECT * FROM deliveries WHERE arrived_at IS NULL "
+            "AND shipped_at IS NOT NULL "
+            "AND (reversed_at IS NULL OR reversed_at = '') "
+            "AND (cancelled_at IS NULL OR cancelled_at = '')")
+    except Exception as exc:  # noqa: BLE001 - 旧库 / 夹具缺表
+        logger.warning('[delivery][transit] 读取 deliveries 失败: %s', exc)
+        return []
+
+    items: List[Dict[str, Any]] = []
+    for row in rows:
+        mode = str(row.get("transit_mode") or "").strip().lower()
+        if mode not in _SCANNED_MODES:
+            continue
+        try:
+            cfg = load_type_config(
+                ds, row.get("document_type_id"), row.get("doc_type"),
+                row.get("direction"))
+        except DeliveryStateError as error:
+            logger.warning('[delivery][transit] 配置非法跳过 id=%s: %s',
+                           row.get("id"), error)
+            continue
+
+        threshold = _int(cfg.transit_overdue_days)
+        if threshold <= 0:
+            continue
+        shipped = _parse(row.get("shipped_at"))
+        if shipped is None:
+            continue
+
+        overdue_days = (current - shipped).days - threshold
+        if overdue_days < 0:
+            continue
+
+        segment = (row.get("direction") or "internal")
+        items.append({
+            "delivery_id": row.get("id"),
+            "delivery_no": row.get("delivery_no"),
+            "doc_type": row.get("doc_type"),
+            "direction": row.get("direction"),
+            "transit_mode": mode,
+            "transit_segment": segment,
+            "shipped_at": row.get("shipped_at"),
+            "overdue_days": overdue_days,
+            "level": "critical" if overdue_days >= threshold else "warning",
+        })
+    return items
+
+
+def transit_balance(ds: Any, org_id: Any, location_id: Any,
+                    item_id: Any = None) -> Dict[int, float]:
+    """在途库位余额（按物料聚合）；表缺失时返回空字典。"""
+    if not org_id or not location_id:
+        return {}
+    sql = ('SELECT item_id, COALESCE(SUM(qty_on_hand), 0) AS qty '
+           'FROM %s WHERE org_id = ? AND location_id = ?' % _BALANCE_TABLE)
+    params: List[Any] = [org_id, location_id]
+    if item_id is not None:
+        sql += ' AND item_id = ?'
+        params.append(item_id)
+    sql += ' GROUP BY item_id'
+    try:
+        rows = ds.query(sql, params)
+    except Exception as exc:  # noqa: BLE001 - 旧库 / 夹具缺表
+        logger.warning('[delivery][transit] 读取 %s 失败: %s', _BALANCE_TABLE, exc)
+        return {}
+    return {int(row.get('item_id') or 0): float(row.get('qty') or 0)
+            for row in rows}
+
+
+def assert_cleared(ds: Any, *, org_id: Any, location_id: Any,
+                   item_ids: Optional[List[Any]] = None,
+                   tolerance: float = 1e-9) -> None:
+    """断言在途段已清零（§34.3 T13b「posted 前校验」）。
+
+    Raises:
+        DeliveryStateError: 存在残留（`DLV_TRANSIT_RESIDUAL`）
+    """
+    balances = transit_balance(ds, org_id, location_id)
+    if item_ids is not None:
+        allowed = {int(item) for item in item_ids if item is not None}
+        balances = {key: value for key, value in balances.items() if key in allowed}
+    residual = {key: value for key, value in balances.items()
+                if abs(value) > tolerance}
+    if residual:
+        raise DeliveryStateError(
+            DLV_TRANSIT_RESIDUAL,
+            '在途库位仍有残留，禁止推进过账: %s' % residual)
+
+
+def reconcile(ds: Any, limit: int = 500,
+              reconcile_date: Optional[str] = None) -> List[Dict[str, Any]]:
+    """日结校验：`in_transit_qty` 派生值 vs 在途库位实际余额。
+
+    **按 (org, transit 库位, 物料) 聚合后再比较**：同一物料可能同时有多张
+    在途单，逐单比较会把其他单的数量误判成差异。
+
+    只读；返回差异清单（`delta <> 0`）。告警日志由本函数写，
+    事件由 `enqueue_mismatch` 入 outbox（调用方负责事务边界）。
+    """
+    day = reconcile_date or datetime.now(timezone.utc).strftime('%Y-%m-%d')
+    sql = (
+        "SELECT d.org_id, d.transit_location_id, l.item_id AS item_id, "
+        "       COUNT(DISTINCT d.id) AS delivery_count, "
+        "       COALESCE(SUM(l.planned_qty), 0) AS derived_qty "
+        "FROM deliveries d JOIN delivery_lines l ON l.delivery_id = d.id "
+        "WHERE d.transit_mode = 'inventory' AND d.shipped_at IS NOT NULL "
+        "AND d.arrived_at IS NULL "
+        "AND (d.cancelled_at IS NULL OR d.cancelled_at = '') "
+        "AND (d.reversed_at IS NULL OR d.reversed_at = '') "
+        "AND (l.status IS NULL OR l.status <> 'cancelled') "
+        "GROUP BY d.org_id, d.transit_location_id, l.item_id "
+        "LIMIT ?")
+    try:
+        rows = ds.query(sql, [limit])
+    except Exception as exc:  # noqa: BLE001
+        logger.warning('[delivery][transit] 对账查询失败: %s', exc)
+        return []
+
+    items: List[Dict[str, Any]] = []
+    for row in rows:
+        org_id = row.get('org_id')
+        location_id = row.get('transit_location_id')
+        if not org_id or not location_id:
+            continue
+        item_id = int(row.get('item_id') or 0)
+        derived = float(row.get('derived_qty') or 0)
+        actual = transit_balance(ds, org_id, location_id, item_id).get(item_id, 0.0)
+        delta = derived - actual
+        if abs(delta) <= 1e-9:
+            continue
+        logger.warning(
+            '[delivery][transit] 在途日结不平 org=%s location=%s item=%s '
+            'derived=%s actual=%s delta=%s',
+            org_id, location_id, item_id, derived, actual, delta)
+        items.append({
+            'org_id': org_id,
+            'transit_location_id': location_id,
+            'item_id': item_id,
+            'delivery_count': int(row.get('delivery_count') or 0),
+            'derived_qty': derived,
+            'actual_qty': actual,
+            'delta': delta,
+            'reconcile_date': day,
+        })
+    return items
+
+
+def enqueue_mismatch(ds: Any, items: List[Dict[str, Any]]) -> int:
+    """把日结不平方写入 outbox；返回实际入队条数（同日同键幂等）。
+
+    调用方负责事务边界：本函数**不提交**。
+    """
+    if not items:
+        return 0
+    ensure_outbox_table(ds)
+    queued = 0
+    for item in items:
+        payload = {name: item.get(name) for name in MISMATCH_CONTRACT.payload}
+        payload['schema_version'] = 1
+        entity_id = '%s:%s:%s' % (
+            item.get('org_id'), item.get('transit_location_id'),
+            item.get('item_id'))
+        dedupe_key = build_dedupe_key(
+            TRANSIT_MISMATCH_EVENT, MISMATCH_CONTRACT.entity, entity_id,
+            item.get('reconcile_date'))
+        if enqueue_event(ds, MISMATCH_CONTRACT, None, payload,
+                         dedupe_key=dedupe_key):
+            queued += 1
+    return queued
+
+
+def enqueue_overdue(ds: Any, items: List[Dict[str, Any]],
+                    transaction_id: str = "") -> int:
+    """把超期项写入 outbox；返回实际入队条数（重复项被幂等索引吸收）。
+
+    调用方负责事务边界：本函数**不提交**。
+    """
+    if not items:
+        return 0
+    ensure_outbox_table(ds)
+    queued = 0
+    for item in items:
+        payload: Dict[str, Any] = {
+            name: item.get(name) for name in CONTRACT.payload}
+        payload["schema_version"] = 1
+        dedupe_key = build_dedupe_key(
+            TRANSIT_OVERDUE_EVENT, "deliveries",
+            item.get("delivery_id"), item.get("level"))
+        if enqueue_event(ds, CONTRACT, item.get("delivery_id"), payload,
+                         transaction_id, dedupe_key=dedupe_key):
+            queued += 1
+    return queued

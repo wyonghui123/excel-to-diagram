@@ -28,8 +28,20 @@ BO_STATUS_CHANGED = 'bo.status_changed'
 #: 仓内已知的应用自定义事件（示例/存量；新应用事件无需登记，声明在 app.yaml 即可）
 OUTBOUND_COMPLETED = 'outbound_completed'
 
+#: [T13a 2026-11-19] 交付在途超期（发布方 = 平台，见
+#: `meta/core/delivery/transit.py`；两段式，兼容 EVENT_NAME_PATTERN）
+DELIVERY_TRANSIT_OVERDUE = 'delivery.transit_overdue'
+
+#: [T13b 2026-11-19] 在途日结不平（transit 段余额 ≠ 在途派生量）
+DELIVERY_TRANSIT_MISMATCH = 'delivery.transit_mismatch'
+
 #: 全部已知事件名（平台保留 + 仓内现存），用于 lint / 文档 / 可观测
-ALL_EVENTS = frozenset({BO_STATUS_CHANGED, OUTBOUND_COMPLETED})
+ALL_EVENTS = frozenset({
+    BO_STATUS_CHANGED,
+    OUTBOUND_COMPLETED,
+    DELIVERY_TRANSIT_OVERDUE,
+    DELIVERY_TRANSIT_MISMATCH,
+})
 
 
 class EventNameError(ValueError):

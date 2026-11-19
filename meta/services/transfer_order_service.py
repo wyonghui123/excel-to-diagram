@@ -443,12 +443,16 @@ class TransferOrderService:
     # 发货
     # ------------------------------------------------------------------
     def ship(self, transfer_order_id: Any,
-             lines: List[Dict[str, Any]]) -> Dict[str, Any]:
+             lines: List[Dict[str, Any]],
+             delivery_id: Any = None) -> Dict[str, Any]:
         """released 状态下原子累加行 `qty_shipped`（R-TO-7）。
 
         `lines` 项: `line_id` 必填、`qty` 必填且 > 0；
         `carrier_name` / `waybill_no` / `ship_date` 选填（首次发货写
-        `actual_ship_date`）。重复 `line_id` 按合计处理。
+        `actual_ship_date`）。
+
+        [T13b] `delivery_id` = 调拨发货单（`deliveries.id`）：传入且其
+        `transit_mode='inventory'` 时，发货段改为「调出库位 → 在途库位」。
         """
         items = self._normalize_ship_lines(lines)
         with self.ds.transaction():
@@ -506,7 +510,8 @@ class TransferOrderService:
                 [ship_date, carrier, waybill, now, header['id']])
 
             # 库存出账：发货即转出（同事务；开关关闭时 post() 内部自动跳过）
-            event_key = self._post_ship_inventory(header, items, ship_date)
+            event_key = self._post_ship_inventory(
+                header, items, ship_date, delivery_id=delivery_id)
             if serial_ready:
                 self._register_transfer_serials(
                     header['id'], items, event_key, ship_date)
@@ -524,8 +529,12 @@ class TransferOrderService:
     # ------------------------------------------------------------- 库存过账
     def _post_ship_inventory(self, header: Dict[str, Any],
                              items: Dict[Any, Any],
-                             ship_date: Any = None) -> Optional[str]:
+                             ship_date: Any = None,
+                             delivery_id: Any = None) -> Optional[str]:
         """发货出账：按本次发货行写 ISSUE_TO_SHIP（org/location = 调出方）。
+
+        `delivery_id` 对应发货单在途模式为 `inventory` 时，改走
+        「调出库位 → 在途库位」（TRANSIT_OUT + TRANSIT_IN，两个事件键）。
 
         返回本次库存事件键，供序列号事件桥接；开关关闭 / 无分录时返回 None。
         """
@@ -537,6 +546,12 @@ class TransferOrderService:
 
         if not InventoryGuardService(self.ds).posting_enabled():
             return None
+
+        transit = self._transit_ship_facts(delivery_id, header)
+        if transit:
+            return self._post_transit_ship(
+                header, items, ship_date, transit, InventoryError,
+                InventoryPostingService)
 
         event_seq = self.ds.query(
             'SELECT COUNT(DISTINCT source_event_key) AS c '
@@ -596,6 +611,106 @@ class TransferOrderService:
                 target_item=str(line_id), unit=str(entry.get('uom_id') or ''),
                 derived_by='transfer_order_service')
         return event_key
+
+    # ------------------------------------------------------- 在途段（T13b）
+    def _transit_ship_facts(self, delivery_id: Any,
+                            header: Dict[str, Any]) -> Dict[str, Any]:
+        """读取发货单在途快照；非 inventory 模式返回空（走原 ISSUE_TO_SHIP）。"""
+        if delivery_id in (None, '', 0):
+            return {}
+        from meta.core.delivery.lifecycle import delivery_facts
+        facts = delivery_facts(self.ds, delivery_id) or {}
+        if str(facts.get('transit_mode') or 'none') != 'inventory':
+            return {}
+        location_id = facts.get('transit_location_id')
+        if location_id in (None, '', 0):
+            raise TransferOrderError(
+                '在途 inventory 模式缺少在途库位',
+                field_name='transit_location_id',
+                rule='DLV_TRANSIT_CONFIG_INVALID')
+        return {
+            'location_id': int(location_id),
+            'org_id': int(facts.get('transit_org_id')
+                          or header.get('from_org_id') or 0),
+        }
+
+    def _post_transit_ship(self, header: Dict[str, Any],
+                           items: Dict[Any, Any], ship_date: Any,
+                           transit: Dict[str, Any], inventory_error,
+                           posting_service) -> Optional[str]:
+        """发货在途段：TRANSIT_OUT（调出库位）+ TRANSIT_IN（在途库位）。
+
+        拆两个事件键：`inventory_transactions` 唯一键是
+        `(source_event_key, source_line_id)`，同一行在同一键下只能一条分录。
+        """
+        rows = self.ds.query(
+            'SELECT COUNT(DISTINCT source_event_key) AS c '
+            'FROM inventory_transactions '
+            "WHERE source_doc_type = 'transfer_order' AND source_doc_id = ? "
+            "AND source_event_key LIKE 'transfer_order:%:transit_ship:%' "
+            "AND source_event_key NOT LIKE '%:in'",
+            [header['id']])
+        seq = int((rows[0].get('c') if rows else 0) or 0) + 1
+        out_key = 'transfer_order:%s:transit_ship:%s' % (header['id'], seq)
+        in_key = out_key + ':in'
+        txn_date = ship_date or header.get('actual_ship_date')
+
+        out_entries, in_entries = [], []
+        for line_id, qty in items.items():
+            line = self._load_line(line_id) or {}
+            base = {
+                'transaction_date': txn_date,
+                'item_id': line.get('item_id'),
+                'uom_id': line.get('uom_id'),
+                'qty': float(qty),
+                'stock_status': 'unrestricted',
+                'source_line_id': line_id,
+            }
+            out_entries.append(dict(
+                base, transaction_type='TRANSIT_OUT', direction='out',
+                org_id=header.get('from_org_id'),
+                location_id=header.get('from_location_id'),
+                remark='调拨单 %s 在途发出' % header.get('order_no')))
+            in_entries.append(dict(
+                base, transaction_type='TRANSIT_IN', direction='in',
+                org_id=transit['org_id'],
+                location_id=transit['location_id'],
+                remark='调拨单 %s 在途转入' % header.get('order_no')))
+        if not out_entries:
+            return None
+
+        for key, entries in ((out_key, out_entries), (in_key, in_entries)):
+            source = {
+                'source_doc_type': 'transfer_order',
+                'source_doc_id': header['id'],
+                'source_event_key': key,
+                'transaction_date': txn_date,
+                'remark': '调拨单 %s 在途过账' % header.get('order_no'),
+            }
+            try:
+                posting_service(self.ds).post(entries, source)
+            except inventory_error as e:
+                raise TransferOrderError(
+                    e.message, field_name='inventory', rule=e.code)
+
+        # 边只挂「出」侧（与 ISSUE_TO_SHIP 口径一致，目标仍是调拨行）
+        from meta.core.doc_flow_attach import attach_edge
+        posted = self.ds.query(
+            'SELECT id, source_line_id FROM inventory_transactions '
+            'WHERE source_event_key = ?', [out_key])
+        txn_map = {int(row['source_line_id']): row['id']
+                   for row in posted if row.get('source_line_id') is not None}
+        for entry in out_entries:
+            line_id = entry.get('source_line_id')
+            txn_id = txn_map.get(int(line_id or 0))
+            if not txn_id:
+                continue
+            attach_edge(
+                self.ds, self.platform_ds, 'transfer_order_line_to_issue_txn',
+                line_id, txn_id, float(entry.get('qty') or 0),
+                target_item=str(line_id), unit=str(entry.get('uom_id') or ''),
+                derived_by='transfer_order_service')
+        return out_key
 
     # ------------------------------------------------------------- 序列号钩子
     def _serial_ready(self) -> bool:

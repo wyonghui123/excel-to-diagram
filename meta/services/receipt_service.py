@@ -37,6 +37,7 @@ from meta.core.tenant_sql_guard import apply_tenant_scope, tenant_condition
 from meta.core.delivery.lifecycle import (
     DeliveryStateError,
     advance_milestone,
+    apply_transit_defaults,
     delivery_facts,
     load_type_config,
     table_columns,
@@ -1095,6 +1096,13 @@ class ReceiptService:
             'updated_at': now,
         }
         receipt_id = self._insert_header(row)
+
+        # [T13a] 在途承载模式快照（类型配置 → 单据；显式传参优先）
+        _doc_type_code, _direction, _ = self._delivery_fields(row)
+        apply_transit_defaults(
+            self.ds, receipt_id, document_type_id=doc_type['id'],
+            doc_type=_doc_type_code, direction=_direction, explicit=header)
+
         line_ids = []
         for seq, item in enumerate(normalized, start=1):
             if contract:
@@ -1434,7 +1442,8 @@ class ReceiptService:
         self._mark_lines_posted(header['id'], now)
         self._mark_header_posted(header['id'], actual_arrival_date, now)
 
-        # 库存入账：TO 来源收货写 RCV_TO（org=inventory_org_id）
+        # 库存入账：[T13b] 在途模式先冲出在途库位，再写 RCV_TO（转入收货库位）
+        self._post_transit_arrival(header, checked)
         txns = self._post_receipt_inventory(header, checked, 'RCV_TO')
         self._write_receipt_inbound_edges(checked, txns)
         if serial_ready:
@@ -2033,14 +2042,42 @@ class ReceiptService:
             return set()
         return {str(row.get('id')) for row in rows}
 
+    def _post_transit_arrival(self, header: Dict[str, Any],
+                              checked: List[Dict[str, Any]]) -> None:
+        """[T13b] 内部调拨到货：在途库位 → 收货库位（先冲 TRANSIT_OUT）。
+
+        仅在收货单 `transit_mode='inventory'` 时生效；随后 `RCV_TO` 转入收货
+        库位，两步合计等价于「在途 → 收货库位」。事件键
+        `receipt:{id}:transit_arrive` 独立，红冲面可按键精确冲销。
+        """
+        from meta.core.delivery.lifecycle import delivery_facts
+
+        facts = delivery_facts(self.ds, header['id']) or {}
+        if str(facts.get('transit_mode') or 'none') != 'inventory':
+            return
+        location_id = facts.get('transit_location_id')
+        if location_id in (None, '', 0):
+            raise ReceiptError('在途 inventory 模式缺少在途库位',
+                               field_name='transit_location_id',
+                               rule='DLV_TRANSIT_CONFIG_INVALID')
+        org_id = facts.get('transit_org_id') or header.get('inventory_org_id')
+        self._post_receipt_inventory(
+            header, checked, 'TRANSIT_OUT', 'out',
+            org_id=org_id, location_id=int(location_id),
+            event_suffix='transit_arrive')
+
     def _post_receipt_inventory(self, header: Dict[str, Any],
                                 checked: List[Dict[str, Any]],
                                 transaction_type: str,
-                                direction: str = 'in') -> Dict[int, Any]:
+                                direction: str = 'in',
+                                *, org_id: Any = None, location_id: Any = None,
+                                event_suffix: str = 'post') -> Dict[int, Any]:
         """按收货行写库存分录（standard=in / return=out）。
 
         净收（qty_received - qty_rejected）为库存过账数量；净收为 0 的行跳过。
-        库存组织取 receipt.inventory_org_id，库位取 deliver_to_location_id。
+        库存组织默认取 receipt.inventory_org_id、库位默认取
+        deliver_to_location_id；[T13b] 在途段由 `_post_transit_arrival`
+        传入在途组织 / 库位与独立事件后缀，避免与正常过账互相覆盖。
         返回 ``{收货行 id: 库存事务 id}``，供 DOC_FLOW attach 边定位目标行；
         开关关闭 / 无分录时返回空映射。
         """
@@ -2054,8 +2091,10 @@ class ReceiptService:
         if not InventoryGuardService(self.ds).posting_enabled():
             return {}
 
-        org_id = header.get('inventory_org_id')
-        location_id = header.get('deliver_to_location_id')
+        org_id = org_id if org_id not in (None, '', 0) \
+            else header.get('inventory_org_id')
+        location_id = location_id if location_id not in (None, '', 0) \
+            else header.get('deliver_to_location_id')
         segments = StockSegmentService(self.ds)
         supplier_id = header.get('supplier_party_id')
         service_item_ids = self._service_item_ids(
@@ -2114,7 +2153,8 @@ class ReceiptService:
         source = {
             'source_doc_type': 'receipt',
             'source_doc_id': header.get('id'),
-            'source_event_key': 'receipt:%s:post' % header.get('id'),
+            'source_event_key': 'receipt:%s:%s' % (
+                header.get('id'), event_suffix),
             'transaction_date': header.get('receipt_date'),
             'remark': '收货单 %s %s' % (
                 header.get('receipt_no'),

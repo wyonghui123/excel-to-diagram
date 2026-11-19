@@ -27,8 +27,10 @@ from typing import Any, Dict, List, Optional
 from meta.core.doc_flow_reversal import release_target_edges
 from meta.core.tenant_sql_guard import tenant_condition
 from meta.core.delivery.lifecycle import (
+    DLV_TRANSIT_CONFIG_INVALID,
     DeliveryStateError,
     advance_milestone,
+    apply_transit_defaults,
     delivery_facts,
 )
 from meta.core.delivery.posting_policy import shipment_plan
@@ -203,6 +205,13 @@ class ShipmentService:
             row['document_type_id'] = header['document_type_id']
         delivery_id = self._insert_header(row)
 
+        # [T13a] 在途承载模式快照（类型配置 → 单据；显式传参优先）
+        apply_transit_defaults(
+            self.ds, delivery_id,
+            document_type_id=header.get('document_type_id'),
+            doc_type=header.get('doc_type') or 'sales_delivery',
+            direction='outbound', explicit=header)
+
         created_lines = []
         for item in normalized:
             line_id = self._insert_line(delivery_id, item, now)
@@ -343,6 +352,12 @@ class ShipmentService:
         #   receipt  = 仅承载在途，由收货单过账 RETURN_IN（不写库存、不写边）。
         if is_return and self._sales_return_receipt_mode() == REVERSE_MODE_RECEIPT:
             issue_txns, inventory_mode = {}, 'deferred'
+        elif not is_return and self._transit_inventory(delivery_id):
+            # [T13b] inventory 模式：发货库位 → 在途库位（替代 ISSUE_TO_SHIP）
+            issue_txns = self._post_transit_ship(header, lines, now)
+            inventory_mode = 'posted'
+            self._write_issue_edges(
+                header, lines, now, issue_txns, is_return=is_return)
         else:
             issue_txns, inventory_mode = self._post_issue_inventory(
                 header, lines, now, is_return=is_return)
@@ -548,6 +563,164 @@ class ShipmentService:
                 % ', '.join(str(item) for item in missing),
                 field_name='inventory', rule='DN_ISSUE_NOT_POSTED')
         return txns, 'posted'
+
+    # ------------------------------------------------------------ 在途段（T13b）
+
+    def _transit_inventory(self, delivery_id: Any) -> bool:
+        """单据是否以在途库存承载（`deliveries.transit_mode == 'inventory'`）。"""
+        if not self._unified():
+            return False
+        return str(self._facts(delivery_id).get('transit_mode') or '') == 'inventory'
+
+    def _require_transit_location(self, facts: Dict[str, Any]) -> int:
+        location_id = facts.get('transit_location_id')
+        if _blank(location_id):
+            raise ShipmentError('transit_mode=inventory 但未配置在途库位',
+                                field_name='transit_location_id',
+                                rule=DLV_TRANSIT_CONFIG_INVALID)
+        return int(location_id)
+
+    def _transit_entries(self, header, lines, *, org_id, location_id,
+                         direction, label):
+        """在途段单侧分录：`direction='out'` 从库位转出，`'in'` 转入库位。
+
+        段口径与 `_post_issue_inventory` 一致（项目任务 > 寄售 > SO 专用 > 自有），
+        避免同一物料在普通出库与在途段落到不同库存段。
+        """
+        from meta.services.stock_segment_service import StockSegmentService
+
+        txn_type = 'TRANSIT_OUT' if direction == 'out' else 'TRANSIT_IN'
+        project_id = int(header.get('project_id') or 0)
+        owner_party_id = int(header.get('owner_party_id') or 0)
+        segment_service = StockSegmentService(self.ds)
+        entries = []
+        for line in lines:
+            if line.get('status') == STATUS_CANCELLED:
+                continue
+            qty = float(_to_decimal(line.get('qty')))
+            if qty <= 0:
+                continue
+            item_id = int(line.get('item_id') or 0)
+            flags = segment_service.item_flags(item_id)
+            ctx = {'item_id': item_id, 'org_id': org_id}
+            task_id = int(line.get('project_task_id') or 0)
+            order_line_id = int(line.get('order_line_id') or 0)
+            if task_id:
+                ctx['project_task_id'] = task_id
+                if project_id:
+                    ctx['project_id'] = project_id
+            elif owner_party_id and flags['consignment_enabled']:
+                ctx['owner_party_id'] = owner_party_id
+            elif order_line_id and flags['so_segment_enabled']:
+                ctx['sales_order_line_id'] = order_line_id
+            entry = {
+                'item_id': item_id,
+                'uom_id': int(line.get('uom_id') or 0),
+                'qty': qty,
+                'transaction_type': txn_type,
+                'direction': direction,
+                'stock_status': 'unrestricted',
+                'org_id': org_id,
+                'location_id': int(location_id),
+                'batch_id': self._resolve_batch_id(line) or None,
+                'source_line_id': line.get('id'),
+                'remark': '交货单 %s %s' % (
+                    header.get('delivery_no') or '', label),
+            }
+            entry.update(segment_service.resolve_segment(ctx))
+            entries.append(entry)
+        return entries
+
+    def _post_transit(self, header, lines, *, leg, now, org_id,
+                      from_location_id, to_location_id, label):
+        """过账在途段；返回 `{行 id: 来源库位出库事务 id}`。
+
+        出 / 入分两次过账（事件键 `...:<leg>` 与 `...:<leg>_in`）：
+        `inventory_transactions` 的唯一键是 `(source_event_key, source_line_id)`，
+        同一行在同一事件键下只能有一条分录，拆键同时让红冲面可按键精确冲销。
+        """
+        from meta.services.inventory_guard_service import (
+            InventoryError, InventoryGuardService)
+        from meta.services.inventory_posting_service import InventoryPostingService
+
+        if not InventoryGuardService(self.ds).posting_enabled():
+            logger.error('[shipment] 库存过账开关关闭，在途段显式降级 id=%s',
+                         header.get('id'))
+            raise ShipmentError('库存过账开关关闭，禁止在途过账',
+                                field_name='inventory',
+                                rule='DN_ISSUE_NOT_POSTED')
+
+        base_key = 'shipment:%s:transit:%s' % (header.get('id'), leg)
+        txns: Dict[int, Any] = {}
+        for direction, location_id, suffix in (
+                ('out', from_location_id, ''),
+                ('in', to_location_id, '_in')):
+            if _blank(location_id):
+                continue
+            entries = self._transit_entries(
+                header, lines, org_id=org_id, location_id=location_id,
+                direction=direction, label=label)
+            if not entries:
+                continue
+            event_key = base_key + suffix
+            source = {
+                'source_doc_type': 'shipment',
+                'source_doc_id': header.get('id'),
+                'source_event_key': event_key,
+                'transaction_date': now,
+                'remark': '交货单 %s %s过账' % (
+                    header.get('delivery_no') or '', label),
+            }
+            try:
+                result = InventoryPostingService(self.ds).post(entries, source)
+            except InventoryError as exc:
+                raise ShipmentError(exc.message, field_name='inventory',
+                                    rule=exc.code) from exc
+            if result.get('skipped'):
+                raise ShipmentError('在途库存过账被跳过，禁止推进交付状态',
+                                    field_name='inventory',
+                                    rule='DN_ISSUE_NOT_POSTED')
+            if direction != 'out':
+                continue
+            rows = self.ds.query(
+                'SELECT id, source_line_id FROM inventory_transactions '
+                'WHERE source_event_key = ?', [event_key])
+            for row in rows:
+                if row.get('source_line_id') is None:
+                    continue
+                txns.setdefault(int(row['source_line_id']), row.get('id'))
+        return txns
+
+    def _post_transit_ship(self, header, lines, now):
+        """`shipped` 段：发货库位 → 在途库位。"""
+        facts = self._facts(header.get('id'))
+        transit_location_id = self._require_transit_location(facts)
+        from_location_id = header.get('ship_from_location_id')
+        order = self._load_order(header.get('order_id')) or {}
+        org_id = int(order.get('org_id') or 0)
+        if not org_id or _blank(from_location_id):
+            raise ShipmentError('在途库存模式缺少发货组织或库位',
+                                field_name='ship_from_location_id',
+                                rule=DLV_TRANSIT_CONFIG_INVALID)
+        return self._post_transit(
+            header, lines, leg='ship', now=now, org_id=org_id,
+            from_location_id=int(from_location_id),
+            to_location_id=transit_location_id, label='在途发出')
+
+    def _post_transit_arrival(self, header, lines, now):
+        """`arrived` 段：在途库位 → 外部（出库，不再落到自有库位）。"""
+        facts = self._facts(header.get('id'))
+        transit_location_id = self._require_transit_location(facts)
+        order = self._load_order(header.get('order_id')) or {}
+        org_id = int(order.get('org_id') or 0)
+        if not org_id:
+            raise ShipmentError('在途库存模式缺少发货组织',
+                                field_name='org_id',
+                                rule=DLV_TRANSIT_CONFIG_INVALID)
+        return self._post_transit(
+            header, lines, leg='arrive', now=now, org_id=org_id,
+            from_location_id=transit_location_id,
+            to_location_id=None, label='在途到达')
 
     def _write_issue_edges(self, header, lines, now, issue_txns, *,
                            is_return: bool = False) -> None:
@@ -783,6 +956,12 @@ class ShipmentService:
                                   allowed_from=(STATUS_SHIPPED,))
             except DeliveryStateError as error:
                 raise self._state_error(error, '仅已发运交货单可签收') from error
+            # [T13b] inventory 模式：在途库位 → 外部（POD 后不再回落自有库位）
+            if self._transit_inventory(delivery_id):
+                transit_lines = self.ds.query(
+                    'SELECT * FROM %s WHERE delivery_id = ? AND status <> ?'
+                    % _line_table(), [delivery_id, STATUS_CANCELLED])
+                self._post_transit_arrival(header, transit_lines, now)
         self.ds.execute(
             'UPDATE %s SET status = ?, updated_at = ? WHERE delivery_id = ? '
             'AND status <> ?' % _line_table(),

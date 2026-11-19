@@ -652,6 +652,32 @@ doc_effect:
         remark: "交货单 {id} 退货入库冲销"
       enabled_when: "direction == 'return'"
       on_missing: skip
+    # [T13b] 在途 inventory 段：ship / arrive 各拆 出·入 两个事件键，
+    # 非在途单据查不到分录时按 on_missing 跳过（不影响标准/退货链路）。
+    - id: inventory_transit_ship_out
+      primitive: inventory_reverse_by_event
+      args:
+        event_key: "shipment:{id}:transit:ship"
+        new_event_key: "shipment:{id}:transit_ship_reverse"
+        source_doc_id: "{id}"
+        remark: "交货单 {id} 在途发出冲销"
+      on_missing: skip
+    - id: inventory_transit_ship_in
+      primitive: inventory_reverse_by_event
+      args:
+        event_key: "shipment:{id}:transit:ship_in"
+        new_event_key: "shipment:{id}:transit_ship_in_reverse"
+        source_doc_id: "{id}"
+        remark: "交货单 {id} 在途转入冲销"
+      on_missing: skip
+    - id: inventory_transit_arrive
+      primitive: inventory_reverse_by_event
+      args:
+        event_key: "shipment:{id}:transit:arrive"
+        new_event_key: "shipment:{id}:transit_arrive_reverse"
+        source_doc_id: "{id}"
+        remark: "交货单 {id} 在途到达冲销"
+      on_missing: skip
     - id: serial
       primitive: serial_reverse_by_txn
       args:

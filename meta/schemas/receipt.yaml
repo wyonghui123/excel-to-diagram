@@ -765,6 +765,17 @@ doc_effect:
         transaction_date: "{reversal.doc.transaction_date}"
         remark: "收货单 {receipt_no} 红冲"
       on_missing: skip
+    # [T13b] 内部调拨在途段：到货时已从在途库位转出，红冲需先冲销该侧
+    - id: inventory_transit
+      primitive: inventory_reverse_by_event
+      args:
+        event_key: "receipt:{id}:transit_arrive"
+        new_event_key: "receipt:{id}:transit_arrive_reverse"
+        source_doc_id: "{id}"
+        source_doc_no: "{receipt_no}"
+        transaction_date: "{reversal.doc.transaction_date}"
+        remark: "收货单 {receipt_no} 在途段红冲"
+      on_missing: skip
     - id: doc_flow
       primitive: edge_compensate_by_source
       args:

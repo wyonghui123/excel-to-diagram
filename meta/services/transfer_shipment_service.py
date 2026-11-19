@@ -30,6 +30,7 @@ from meta.core.doc_flow_reversal import release_target_edges
 from meta.core.delivery.lifecycle import (
     DeliveryStateError,
     advance_milestone,
+    apply_transit_defaults,
     delivery_facts,
     load_type_config,
     table_columns,
@@ -228,6 +229,10 @@ class TransferShipmentService:
                  STATUS_DRAFT, remark, now, now])
             shipment_id = int(getattr(cursor, 'lastrowid', 0) or 0)
 
+            # [T13a] 在途承载模式快照（内部调拨默认 memo，配好库位后可切 inventory）
+            apply_transit_defaults(
+                self.ds, shipment_id, doc_type=DOC_TYPE, direction=DIRECTION)
+
             created_lines = []
             line_nos = assign_line_nos(len(items), step=LINE_NO_STEP)
             for line_no, (order_line_id, qty) in zip(line_nos, items.items()):
@@ -291,8 +296,10 @@ class TransferShipmentService:
             } for line in lines]
 
             # ship 自带事务与超发守卫；抛错时外层整体回滚，发货单保持 draft
+            # [T13b] 传 delivery_id 让调拨发货按发货单在途模式决定是否走 transit 段
             order_result = self.order_service.ship(
-                header.get('transfer_order_id'), payload)
+                header.get('transfer_order_id'), payload,
+                delivery_id=header['id'])
 
             now = _now()
             facts = delivery_facts(self.ds, header['id']) or {}

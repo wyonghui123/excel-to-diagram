@@ -525,6 +525,66 @@ fields:
       widget: switch
       visible_when: "scope_bo == 'delivery' and level == 'header'"
 
+  # [T13a 2026-11-19] 在途承载配置（§34.3）：建单时快照到 deliveries
+  - id: transit_mode
+    name: 在途模式
+    type: string
+    db_column: transit_mode
+    nullable: true
+    default: none
+    description: none=不登记 / memo=台账登记 / inventory=在途库存（需绑定在途库位）
+    enum_values:
+      - value: none
+        label: 不登记
+        color: info
+        category: active
+        is_initial: true
+      - value: memo
+        label: 台账登记
+        color: primary
+        category: active
+      - value: inventory
+        label: 在途库存
+        color: warning
+        category: active
+    semantics:
+      meaning: 交付在途的承载方式；inventory 需同时配置在途库位
+    ui:
+      visible_when: "scope_bo == 'delivery' and level == 'header'"
+
+  - id: transit_location_id
+    name: 在途库位
+    type: integer
+    db_column: transit_location_id
+    nullable: true
+    description: inventory 模式下的虚拟在途库位
+    semantics:
+      meaning: 在途库存承载库位（transit_mode=inventory 时必填）
+    ui:
+      visible_when: "scope_bo == 'delivery' and level == 'header'"
+
+  - id: transit_org_id
+    name: 在途组织
+    type: integer
+    db_column: transit_org_id
+    nullable: true
+    description: 跨组织内部调拨的在途货权组织
+    semantics:
+      meaning: direction=internal 且在途库存模式下必填
+    ui:
+      visible_when: "scope_bo == 'delivery' and level == 'header'"
+
+  - id: transit_overdue_days
+    name: 在途超期天数
+    type: integer
+    db_column: transit_overdue_days
+    nullable: true
+    description: 已发运未到达超过该天数告警；空 = 不告警
+    semantics:
+      meaning: 在途超期阈值（天），只驱动告警事件，不改单据状态
+    ui:
+      visible_when: "scope_bo == 'delivery' and level == 'header'"
+
   - id: status
     name: 状态
     type: string

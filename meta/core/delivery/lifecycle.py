@@ -43,6 +43,10 @@ DLV_STATE_REGRESS = "DLV_STATE_REGRESS"
 DLV_MILESTONE_NOT_IN_FLOW = "DLV_MILESTONE_NOT_IN_FLOW"
 DLV_INVALID_TRANSITION = "DLV_INVALID_TRANSITION"
 DLV_CONFIG_INVALID = "DLV_CONFIG_INVALID"
+DLV_TRANSIT_CONFIG_INVALID = "DLV_TRANSIT_CONFIG_INVALID"
+
+#: §34.3 在途承载模式：none=不登记 / memo=台账登记 / inventory=在途库存
+TRANSIT_MODES = ("none", "memo", "inventory")
 
 _SCHEMA_PATH = Path(__file__).resolve().parents[2] / "schemas" / "delivery.yaml"
 
@@ -190,6 +194,11 @@ class DeliveryTypeConfig:
     carrier_required: bool = False
     putaway_required: bool = False
     advance_rule: str = "all_lines"
+    #: [T13a] 在途配置（配置期来源；建单时快照到 deliveries）
+    transit_mode: str = "none"
+    transit_location_id: Any = None
+    transit_org_id: Any = None
+    transit_overdue_days: Any = None
 
     @classmethod
     def from_row(cls, row: Any) -> "DeliveryTypeConfig":
@@ -204,6 +213,14 @@ class DeliveryTypeConfig:
                 DLV_CONFIG_INVALID,
                 "advance_rule={0!r} 非法（合法值: {1}）".format(rule, list(ADVANCE_RULES)))
 
+        # [T13a] 在途承载模式：空值按 none；非法值直接拒绝装载
+        transit_mode = str(_get(row, "transit_mode") or "none").strip().lower()
+        if transit_mode not in TRANSIT_MODES:
+            raise DeliveryStateError(
+                DLV_CONFIG_INVALID,
+                "transit_mode={0!r} 非法（合法值: {1}）".format(
+                    transit_mode, list(TRANSIT_MODES)))
+
         cfg = cls(
             milestone_flow=_normalize_flow(_get(row, "milestone_flow")),
             asn_required=bool(_get(row, "asn_required") or False),
@@ -212,6 +229,10 @@ class DeliveryTypeConfig:
             carrier_required=bool(_get(row, "carrier_required") or False),
             putaway_required=bool(_get(row, "putaway_required") or False),
             advance_rule=rule,
+            transit_mode=transit_mode,
+            transit_location_id=_get(row, "transit_location_id"),
+            transit_org_id=_get(row, "transit_org_id"),
+            transit_overdue_days=_get(row, "transit_overdue_days"),
         )
         lint_config(cfg)
         return cfg
@@ -269,6 +290,20 @@ def lint_config(cfg: DeliveryTypeConfig,
                    "拒收配置不会生效".format(direction))
         warnings.append(message)
         logger.warning('[delivery] %s', message)
+
+    # [T13a] L8 / L9：inventory 模式必须绑定在途库位（内部调拨还需在途组织）
+    if cfg.transit_mode == "inventory":
+        if cfg.transit_location_id in (None, "", 0):
+            raise DeliveryStateError(
+                DLV_TRANSIT_CONFIG_INVALID,
+                "L8 transit_mode=inventory 要求 transit_location_id 非空")
+        if direction is not None \
+                and str(direction).strip().lower() == "internal" \
+                and cfg.transit_org_id in (None, "", 0):
+            raise DeliveryStateError(
+                DLV_TRANSIT_CONFIG_INVALID,
+                "L9 direction=internal 且 transit_mode=inventory "
+                "要求 transit_org_id 非空")
     return warnings
 
 
@@ -496,6 +531,35 @@ def load_type_config(ds: Any, document_type_id: Any = None,
         cfg = DeliveryTypeConfig.from_row(row)
     lint_config(cfg, direction)
     return cfg
+
+
+def apply_transit_defaults(ds: Any, delivery_id: Any, *,
+                           document_type_id: Any = None,
+                           doc_type: Any = None,
+                           direction: Any = None,
+                           explicit: Any = None) -> Dict[str, Any]:
+    """[T13a] 建单后写入在途快照（§34.3）。
+
+    快照来源 = 类型配置；调用方显式给出 `transit_mode` 时不覆盖。
+    **写 `deliveries` 物理表**：兼容视图（shipments / receipts）可能未暴露
+    新列，写视图会被触发器丢弃或直接报列不存在。
+    """
+    if "transit_mode" not in table_columns(ds, "deliveries"):
+        return {}
+    if explicit and _get(explicit, "transit_mode"):
+        return {}
+    cfg = load_type_config(ds, document_type_id, doc_type, direction)
+    values = {
+        "transit_mode": cfg.transit_mode or "none",
+        "transit_location_id": cfg.transit_location_id,
+        "transit_org_id": cfg.transit_org_id,
+    }
+    ds.execute(
+        "UPDATE deliveries SET transit_mode = ?, transit_location_id = ?, "
+        "transit_org_id = ? WHERE id = ?",
+        [values["transit_mode"], values["transit_location_id"],
+         values["transit_org_id"], delivery_id])
+    return values
 
 
 #: 灰度比对计数（doc_type → 累计分歧数），供观察期监控读取（T8）
