@@ -56,12 +56,14 @@ def user_reset_password_handler(params: Dict[str, Any], context: Dict[str, Any])
     password_hash = _hash_password_pbdkdf2(new_password)
 
     # 写库 (事务)
+    from meta.core.tenant_sql_guard import apply_tenant_scope
+
+    reset_sql, reset_params = apply_tenant_scope(
+        "UPDATE users SET password_hash = ?, must_change_password = 1 WHERE id = ?",
+        [password_hash, user_id], 'users', data_source=ds)
     try:
         with ds.transaction():
-            ds.execute(
-                "UPDATE users SET password_hash = ?, must_change_password = 1 WHERE id = ?",
-                [password_hash, user_id]
-            )
+            ds.execute(reset_sql, reset_params)
 
         # 写审计（FR-004：统一走 AuditService.log，自动获得 transaction_id）
         operator_id = context.get('user_id')

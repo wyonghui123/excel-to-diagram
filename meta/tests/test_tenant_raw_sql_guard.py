@@ -34,12 +34,13 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 SCAN_DIRS = (PROJECT_ROOT / "meta" / "services", PROJECT_ROOT / "meta" / "api")
 
 # 实测基线；只允许下降。
-# 2026-11-19 复测：81a2da92 之后落库的采购/销售合同、报价、交运、退货等新功能
-# 代码曾把字面量基数推到 325，采销订单批次收口后回落到 310；后续批次继续收口。
-# 本基线仍保持「只减不增」，动态/写语句两类已同步下降。
-BASELINE = 310
+# 2026-11-19 复测：批次 14（权限/组织/认证 users 写路径）后
+# 字面量 310→275（多个 _scope/_tenant 封装统一改名为 *_tenant_scope/*_scoped_*，
+# 整函数被识别为已治理，其内部只读 SQL 一并豁免），写语句 20→7。
+# 本基线仍保持「只减不增」。
+BASELINE = 275
 BASELINE_DYNAMIC = 1
-BASELINE_WRITE = 20
+BASELINE_WRITE = 7
 
 # 允许的例外：(相对路径, 表名, 理由)。新增需在本文件写清理由。
 ALLOWLIST = set()

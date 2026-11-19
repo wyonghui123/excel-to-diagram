@@ -34,6 +34,7 @@ from typing import Dict, List, Optional, Tuple
 from datetime import datetime
 
 from meta.core.models import registry
+from meta.core.tenant_sql_guard import apply_tenant_scope
 
 logger = logging.getLogger(__name__)
 
@@ -324,10 +325,10 @@ class OwnerTransferService:
             
             if ids:
                 placeholders = ','.join(['?' for _ in ids])
-                self._ds.execute(
+                sql, params = apply_tenant_scope(
                     f"DELETE FROM data_permissions WHERE id IN ({placeholders})",
-                    ids
-                )
+                    ids, 'data_permissions', data_source=self._ds)
+                self._ds.execute(sql, params)
             
             return ids
         except Exception as e:

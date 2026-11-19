@@ -14,6 +14,8 @@ from abc import ABC, abstractmethod
 from typing import Optional, Dict, Any, List, Tuple
 from dataclasses import dataclass, field
 
+from meta.core.tenant_sql_guard import apply_tenant_scope, has_tenant_column
+
 
 def _generate_salt(length: int = 16) -> str:
     return secrets.token_hex(length)
@@ -154,8 +156,13 @@ class LocalAuthProvider(AuthProvider):
         if not username or not password:
             return None
 
+        # 用户名为全局唯一，但写入按「用户所属租户」收口（登录时尚无租户上下文）
+        has_tenant = has_tenant_column(self.ds, 'users')
+        columns = 'id, username, email, password_hash, display_name, status'
+        if has_tenant:
+            columns += ', tenant_id'
         cursor = self.ds.execute(
-            "SELECT id, username, email, password_hash, display_name, status FROM users WHERE username = ?",
+            "SELECT {0} FROM users WHERE username = ?".format(columns),
             [username]
         )
         row = cursor.fetchone()
@@ -163,6 +170,8 @@ class LocalAuthProvider(AuthProvider):
             return None
 
         user = {'id': row[0], 'username': row[1], 'email': row[2], 'password_hash': row[3], 'display_name': row[4], 'status': row[5], 'token_version': 0}
+        if has_tenant:
+            user['tenant_id'] = row[6]
 
         if user.get('status') != 'active':
             return None
@@ -171,12 +180,14 @@ class LocalAuthProvider(AuthProvider):
             return None
 
         if not (user['password_hash'] or '').startswith('PBKDF2$'):
-            self._upgrade_password_hash(user['id'], password)
+            self._upgrade_password_hash(user['id'], password,
+                                        user.get('tenant_id'))
 
-        self.ds.execute(
+        sql, params = apply_tenant_scope(
             "UPDATE users SET last_login_at = CURRENT_TIMESTAMP WHERE id = ?",
-            [user['id']]
-        )
+            [user['id']], 'users', tenant_id=user.get('tenant_id'),
+            data_source=self.ds)
+        self.ds.execute(sql, params)
 
         roles = self._get_user_permission_sets(user['id'])
         permissions = self._get_user_permissions(user['id'])
@@ -221,13 +232,15 @@ class LocalAuthProvider(AuthProvider):
     def _verify_password(self, password: str, password_hash: str) -> bool:
         return _verify_password(password, password_hash)
 
-    def _upgrade_password_hash(self, user_id: int, password: str) -> None:
+    def _upgrade_password_hash(self, user_id: int, password: str,
+                               tenant_id: Optional[int] = None) -> None:
         """首次登录时将旧 SHA-256 密码升级为 PBKDF2"""
         new_hash = _hash_password_pbdkdf2(password)
-        self.ds.execute(
+        sql, params = apply_tenant_scope(
             "UPDATE users SET password_hash = ? WHERE id = ?",
-            [new_hash, user_id]
-        )
+            [new_hash, user_id], 'users', tenant_id=tenant_id,
+            data_source=self.ds)
+        self.ds.execute(sql, params)
 
     def _get_user_effective_org_ids(self, user_id: int) -> List[int]:
         """用户的有效组织 ID 集合 = 任职 org ∪ 祖先链（支撑父组织挂权限集 → 子成员继承）"""

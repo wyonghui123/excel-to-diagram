@@ -460,11 +460,13 @@ def change_password():
 
     new_hash = _hash_password_pbdkdf2(new_password)
 
+    from meta.core.tenant_sql_guard import apply_tenant_scope
+
+    pwd_sql, pwd_params = apply_tenant_scope(
+        "UPDATE users SET password_hash = ?, must_change_password = 0 WHERE id = ?",
+        [new_hash, user_id], 'users', data_source=_data_source)
     with _data_source.transaction():
-        _data_source.execute(
-            "UPDATE users SET password_hash = ?, must_change_password = 0 WHERE id = ?",
-            [new_hash, user_id]
-        )
+        _data_source.execute(pwd_sql, pwd_params)
 
     client_ip_addr = request.headers.get('X-Forwarded-For', request.remote_addr)
     if ',' in client_ip_addr:

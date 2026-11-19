@@ -39,7 +39,7 @@ _org_service = None
 _svc_audit_interceptor = None
 
 
-def _scope_user_sql(table, sql, params=None):
+def _tenant_scoped_user_sql(table, sql, params=None):
     """[租户模型 P2] 为 users 相关 raw SQL 追加租户谓词。"""
     return apply_tenant_scope(sql, list(params or []), table, data_source=_data_source)
 
@@ -390,7 +390,7 @@ def create_user():
                 )
                 return error_response(f'组织 #{oid} 不在受托范围内（{reason}）', status=403)
 
-    sql, params = _scope_user_sql('users', "SELECT id FROM users WHERE username = ?", [username])
+    sql, params = _tenant_scoped_user_sql('users', "SELECT id FROM users WHERE username = ?", [username])
     cursor = _data_source.execute(sql, params)
     if cursor.fetchone():
         return error_response('用户名已存在', status=400)
@@ -447,7 +447,7 @@ def get_current_user_profile():
 
     # [FIX 2026-06-09] 使用全局 _data_source 而不是硬编码路径
     # 避免测试环境中 GET/PUT 使用不同数据库导致的不一致问题
-    sql, params = _scope_user_sql('users', 'SELECT * FROM users WHERE id = ?', [user_id])
+    sql, params = _tenant_scoped_user_sql('users', 'SELECT * FROM users WHERE id = ?', [user_id])
     cursor = _data_source.execute(sql, params)
     row = cursor.fetchone()
     
@@ -758,7 +758,7 @@ def reset_password(user_id):
     if not new_password or len(new_password) < 6:
         return error_response('新密码长度不能少于6位', status=400)
 
-    sql, params = _scope_user_sql(
+    sql, params = _tenant_scoped_user_sql(
         'users', "SELECT username FROM users WHERE id = ?", [user_id]
     )
     cursor = _data_source.execute(sql, params)
@@ -770,7 +770,7 @@ def reset_password(user_id):
 
     _set_user_context()
     with _data_source.transaction():
-        sql, params = _scope_user_sql(
+        sql, params = _tenant_scoped_user_sql(
             'users',
             "UPDATE users SET password_hash = ?, must_change_password = 1 WHERE id = ?",
             [password_hash, user_id]
@@ -889,7 +889,7 @@ def get_user_menus(user_id):
     try:
         ds = _data_source
         
-        sql, params = _scope_user_sql('users', "SELECT id, username FROM users WHERE id = ?", [user_id])
+        sql, params = _tenant_scoped_user_sql('users', "SELECT id, username FROM users WHERE id = ?", [user_id])
         cursor = ds.execute(sql, params)
         user = cursor.fetchone()
         if not user:
@@ -929,7 +929,7 @@ def get_user_logs(user_id):
     try:
         ds = _data_source
         
-        sql, params = _scope_user_sql('users', "SELECT id, username FROM users WHERE id = ?", [user_id])
+        sql, params = _tenant_scoped_user_sql('users', "SELECT id, username FROM users WHERE id = ?", [user_id])
         cursor = ds.execute(sql, params)
         user = cursor.fetchone()
         if not user:

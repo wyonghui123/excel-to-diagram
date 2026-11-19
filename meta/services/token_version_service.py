@@ -48,14 +48,19 @@ class TokenVersionService:
         """角色变更时递增 token_version 并更新缓存"""
         if not self._ds:
             return
+        from meta.core.tenant_context import resolve_user_tenant
+        from meta.core.tenant_sql_guard import apply_tenant_scope
+
         ids = user_ids if isinstance(user_ids, list) else [user_ids]
         now = time.time()
         for uid in ids:
             try:
-                self._ds.execute(
+                sql, params = apply_tenant_scope(
                     "UPDATE users SET token_version = token_version + 1 WHERE id = ?",
-                    [uid]
-                )
+                    [uid], 'users',
+                    tenant_id=resolve_user_tenant(uid, self._ds),
+                    data_source=self._ds)
+                self._ds.execute(sql, params)
                 current = self._get_db_version(uid)
                 self._version_cache[uid] = (current, now)
             except Exception:

@@ -100,10 +100,12 @@ def user_change_password_handler(params: Dict[str, Any], context: Dict[str, Any]
         # 3. 清零 must_change_password
         if _data_source is not None:
             try:
-                _data_source.execute(
+                from meta.core.tenant_sql_guard import apply_tenant_scope
+
+                clear_sql, clear_params = apply_tenant_scope(
                     "UPDATE users SET must_change_password = 0 WHERE id = ?",
-                    [user_id],
-                )
+                    [user_id], 'users', data_source=_data_source)
+                _data_source.execute(clear_sql, clear_params)
             except Exception as e:
                 logger.warning(f"[user.change_password] clear must_change_password failed: {e}")
 
