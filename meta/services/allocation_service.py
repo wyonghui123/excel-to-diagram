@@ -26,9 +26,19 @@ import uuid
 
 from meta.core.rounding import ROUNDING_MODES as _PLATFORM_ROUNDING_MODES
 from meta.core.rounding import resolve_rounding_mode
+from meta.core.tenant_context import current_tenant_id
+from meta.core.tenant_sql_guard import apply_tenant_scope, has_tenant_column
 
 
 _IDENT_RE = re.compile(r'^[A-Za-z_][A-Za-z0-9_]*$')
+
+
+def _tenant_scoped_insert_parts(data_source, table: str):
+    """INSERT 的租户片段 ``(列, 取值)``；表无 tenant_id 列（旧库）时返回空。"""
+    if not has_tenant_column(data_source, table):
+        return '', []
+    return ', tenant_id', [current_tenant_id()]
+
 
 # allocation_rule.basis 的六种分摊基数（Oracle LCM）。前四种需调用方给出
 # `basis_field`（从子行哪一列取权重）——引擎不内置业务字段名映射，见
@@ -923,6 +933,10 @@ class AllocationService:
         line_parent = parent_id if line_parent_id is None else line_parent_id
 
         header_code = f"AR_{uuid.uuid4().hex[:16]}"
+        # 租户隔离：结果表有 tenant_id 列时在写入侧落值（旧库无列则保持原 SQL）
+        t_col, t_vals = _tenant_scoped_insert_parts(self.ds, 'allocation_results')
+        # 25 个固定列 + 可选 tenant_id 列；占位符按列数生成，避免手数错位
+        placeholders = ','.join(['?'] * (25 + len(t_vals)))
         cur = self.ds.execute(
             """INSERT INTO allocation_results
                (code, document_type, document_id, document_line_id, parent_id,
@@ -930,8 +944,8 @@ class AllocationService:
                 allocation_rule_id, allocation_basis, allocation_basis_field,
                 group_by, rounding, floor_value, origin, charge_source,
                 source_document_type, source_document_id, target, status,
-                created_at, updated_at)
-               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                created_at, updated_at""" + t_col + """)
+               VALUES (""" + placeholders + """)""",
             [
                 header_code, document_type, document_id, None, parent_id,
                 'header', 0, float(total), float(total), currency, sign,
@@ -940,7 +954,7 @@ class AllocationService:
                 None if floor_val is None else float(floor_val), origin,
                 charge_source, source_document_type, source_document_id,
                 target, 'active', now, now,
-            ],
+            ] + t_vals,
         )
         header_id = cur.lastrowid
 
@@ -954,8 +968,8 @@ class AllocationService:
                     sign, allocation_rule_id, allocation_basis,
                     allocation_basis_field, group_by, rounding, floor_value,
                     origin, charge_source, source_document_type,
-                    source_document_id, target, status, created_at, updated_at)
-                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                    source_document_id, target, status, created_at, updated_at""" + t_col + """)
+                   VALUES (""" + placeholders + """)""",
                 [
                     line_code, document_type, document_id,
                     row.get('id'), line_parent, 'line', seq,
@@ -965,7 +979,7 @@ class AllocationService:
                     None if floor_val is None else float(floor_val), origin,
                     charge_source, source_document_type, source_document_id,
                     target, 'active', now, now,
-                ],
+                ] + t_vals,
             )
             line_ids.append(c.lastrowid)
 
@@ -999,6 +1013,8 @@ class AllocationService:
             sql += " AND status = ?"
             params.append(status)
         sql += " ORDER BY sequence ASC, id ASC"
+        sql, params = apply_tenant_scope(sql, params, 'allocation_results',
+                                         data_source=self.ds)
 
         cur = self.ds.execute(sql, params)
         rows = cur.fetchall()
@@ -1152,7 +1168,9 @@ class AllocationService:
         sql = (
             f'SELECT SUM({target_field}) FROM {table_name} WHERE {fk_field} = ?'
         )
-        cursor = self.ds.execute(sql, (parent_id,))
+        sql, params = apply_tenant_scope(sql, [parent_id], table_name,
+                                         data_source=self.ds)
+        cursor = self.ds.execute(sql, params)
         row = cursor.fetchone()
         return row[0] if row and row[0] is not None else 0
 
@@ -1166,6 +1184,8 @@ class AllocationService:
             f'SELECT SUM({target_field}) FROM {table_name} '
             f'WHERE id IN ({placeholders})'
         )
-        cursor = self.ds.execute(sql, tuple(ids))
+        sql, params = apply_tenant_scope(sql, list(ids), table_name,
+                                         data_source=self.ds)
+        cursor = self.ds.execute(sql, params)
         row = cursor.fetchone()
         return row[0] if row and row[0] is not None else 0

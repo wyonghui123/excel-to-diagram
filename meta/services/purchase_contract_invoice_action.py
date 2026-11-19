@@ -26,6 +26,7 @@ from meta.services.vendor_invoice_match_service import (
     MATCH_UNMATCHED,
     VendorInvoiceMatchService,
 )
+from meta.core.tenant_sql_guard import apply_tenant_scope
 
 logger = logging.getLogger(__name__)
 
@@ -128,7 +129,8 @@ class PurchaseContractInvoiceGenerator:
         schedule = self._one(
             'SELECT id, contract_line_id, period_from, period_to, planned_qty, '
             'ratio_percent, milestone_type, status, invoice_id '
-            'FROM {0} WHERE id = ?'.format(SCHEDULE_TABLE), [schedule_id])
+            'FROM {0} WHERE id = ?'.format(SCHEDULE_TABLE), [schedule_id],
+            SCHEDULE_TABLE)
         if not schedule:
             raise PurchaseContractInvoiceError('合同期次不存在', 'SCHEDULE_NOT_FOUND')
 
@@ -137,7 +139,7 @@ class PurchaseContractInvoiceGenerator:
             existing = self._one(
                 'SELECT id, invoice_no, document_type_id, document_category, '
                 'net_amount, status FROM {0} WHERE id = ?'.format(HEADER_TABLE),
-                [existing_id]) or {}
+                [existing_id], HEADER_TABLE) or {}
             return {
                 'success': True,
                 'data': {
@@ -157,7 +159,7 @@ class PurchaseContractInvoiceGenerator:
             'SELECT id, contract_id, item_id, description, uom_id, unit_price, '
             'tax_code_id, tax_rate_percent, net_amount, contract_amount, '
             'contract_qty, status FROM {0} WHERE id = ?'.format(LINE_TABLE),
-            [schedule.get('contract_line_id')])
+            [schedule.get('contract_line_id')], LINE_TABLE)
         if not line:
             raise PurchaseContractInvoiceError('合同行不存在', 'CONTRACT_LINE_MISSING')
 
@@ -166,7 +168,7 @@ class PurchaseContractInvoiceGenerator:
             'supplier_account_id, currency_id, exchange_rate, '
             'exchange_rate_type, exchange_rate_date, payment_term_id, '
             'purchase_org_id, org_id FROM {0} WHERE id = ?'.format(CONTRACT_TABLE),
-            [line.get('contract_id')])
+            [line.get('contract_id')], CONTRACT_TABLE)
         if not contract:
             raise PurchaseContractInvoiceError('采购合同不存在', 'CONTRACT_NOT_FOUND')
         if str(contract.get('status') or '') != 'active':
@@ -396,7 +398,10 @@ class PurchaseContractInvoiceGenerator:
                 'VENDOR_ACCOUNT_MISSING')
         return rows[0].get('id')
 
-    def _one(self, sql: str, params) -> Optional[Dict[str, Any]]:
+    def _one(self, sql: str, params, table: str = '') -> Optional[Dict[str, Any]]:
+        if table:
+            sql, params = apply_tenant_scope(sql, list(params or []), table,
+                                             data_source=self.ds)
         rows = self.ds.query(sql, params)
         return rows[0] if rows else None
 

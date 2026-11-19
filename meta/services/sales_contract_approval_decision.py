@@ -16,6 +16,8 @@ import logging
 from datetime import datetime
 from typing import Any, Dict
 
+from meta.core.tenant_sql_guard import apply_tenant_scope
+
 logger = logging.getLogger(__name__)
 
 OBJECT_TYPE = 'sales_contract'
@@ -102,9 +104,10 @@ def _decide(params: Dict[str, Any], context: Dict[str, Any], *, target_status: s
 
     try:
         ds = _get_ds()
-        rows = ds.query(
+        read_sql, read_params = apply_tenant_scope(
             'SELECT id, status, approval_status FROM {0} WHERE id = ?'.format(TABLE),
-            [record_id])
+            [record_id], TABLE, data_source=ds)
+        rows = ds.query(read_sql, read_params)
         if not rows:
             return _envelope_error('销售合同不存在: {0}'.format(record_id), 'NOT_FOUND')
         current_status = str(rows[0].get('status') or '')
@@ -155,9 +158,10 @@ def _decide(params: Dict[str, Any], context: Dict[str, Any], *, target_status: s
         )
 
     # 复核落库结果：框架对未知动作会返回默认 success=True，不能只信返回值
-    rows = ds.query(
+    verify_sql, verify_params = apply_tenant_scope(
         'SELECT status, approval_status FROM {0} WHERE id = ?'.format(TABLE),
-        [record_id])
+        [record_id], TABLE, data_source=ds)
+    rows = ds.query(verify_sql, verify_params)
     actual_status = rows[0].get('status') if rows else None
     actual_approval = rows[0].get('approval_status') if rows else None
     if str(actual_status) != target_status:

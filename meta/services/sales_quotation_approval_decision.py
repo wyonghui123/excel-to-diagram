@@ -12,6 +12,8 @@
 import logging
 from typing import Any, Dict
 
+from meta.core.tenant_sql_guard import apply_tenant_scope
+
 logger = logging.getLogger(__name__)
 
 OBJECT_TYPE = 'sales_quotation'
@@ -71,9 +73,10 @@ def _decide(params: Dict[str, Any], *, approval_status: str,
     _set_user_context()
     try:
         ds = _get_ds()
-        rows = ds.query(
+        read_sql, read_params = apply_tenant_scope(
             'SELECT id, status, approval_status FROM {0} WHERE id = ?'
-            .format(TABLE), [quote_id])
+            .format(TABLE), [quote_id], TABLE, data_source=ds)
+        rows = ds.query(read_sql, read_params)
         if not rows:
             return _envelope_error(
                 '销售报价不存在: {0}'.format(quote_id), 'NOT_FOUND')
@@ -114,9 +117,10 @@ def _decide(params: Dict[str, Any], *, approval_status: str,
                 getattr(result, 'message', None) or '审批决策未生效',
                 getattr(result, 'error', None))
 
-        actual = ds.query(
+        verify_sql, verify_params = apply_tenant_scope(
             'SELECT status, approval_status FROM {0} WHERE id = ?'.format(TABLE),
-            [quote_id])
+            [quote_id], TABLE, data_source=ds)
+        actual = ds.query(verify_sql, verify_params)
         actual_status = actual[0].get('status') if actual else None
         actual_approval = actual[0].get('approval_status') if actual else None
         if (str(actual_status) != STATUS_SUBMITTED

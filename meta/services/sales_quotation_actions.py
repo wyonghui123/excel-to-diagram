@@ -15,6 +15,8 @@
 import logging
 from typing import Any, Dict, List
 
+from meta.core.tenant_sql_guard import apply_tenant_scope
+
 logger = logging.getLogger(__name__)
 
 OBJECT_TYPE = 'sales_quotation'
@@ -74,9 +76,10 @@ def _set_user_context():
 
 
 def _load(ds, quote_id):
-    rows = ds.query(
+    sql, params = apply_tenant_scope(
         'SELECT id, quote_no, status, approval_status FROM {0} WHERE id = ?'
-        .format(TABLE), [quote_id])
+        .format(TABLE), [quote_id], TABLE, data_source=ds)
+    rows = ds.query(sql, params)
     return rows[0] if rows else None
 
 
@@ -84,10 +87,12 @@ def _close_tasks(ds, quote_id, target_status='cancelled'):
     """作废该单在途审批任务（R-SQ-17）。"""
     try:
         placeholders = ', '.join('?' * len(TERMINAL_TASK_STATUSES))
-        ds.execute(
+        sql, params = apply_tenant_scope(
             "UPDATE tasks SET status = ? WHERE type = 'approval' AND doc_ref = ? "
             'AND status NOT IN ({0})'.format(placeholders),
-            [target_status, str(quote_id)] + list(TERMINAL_TASK_STATUSES))
+            [target_status, str(quote_id)] + list(TERMINAL_TASK_STATUSES),
+            'tasks', data_source=ds)
+        ds.execute(sql, params)
     except Exception as error:  # noqa: BLE001 - 任务表缺失不阻断状态推进
         logger.warning('[sales_quotation] 归位审批任务失败（跳过）: %s', error)
 
@@ -270,9 +275,10 @@ def reject_line_handler(params: Dict[str, Any],
     _set_user_context()
     try:
         ds = _get_ds()
-        rows = ds.query(
+        line_sql, line_params = apply_tenant_scope(
             'SELECT id, quote_id, line_no, status FROM {0} WHERE id = ?'
-            .format(LINE_TABLE), [line_id])
+            .format(LINE_TABLE), [line_id], LINE_TABLE, data_source=ds)
+        rows = ds.query(line_sql, line_params)
         line = rows[0] if rows else None
         if not line:
             return _envelope_error(
@@ -303,9 +309,10 @@ def reject_line_handler(params: Dict[str, Any],
                 getattr(result, 'message', None) or '行状态推进未生效',
                 getattr(result, 'error', None))
 
-        actual = ds.query(
+        verify_sql, verify_params = apply_tenant_scope(
             'SELECT status, reject_reason FROM {0} WHERE id = ?'
-            .format(LINE_TABLE), [line_id])
+            .format(LINE_TABLE), [line_id], LINE_TABLE, data_source=ds)
+        actual = ds.query(verify_sql, verify_params)
         current = actual[0] if actual else {}
         if str(current.get('status') or '') != STATUS_CANCELLED:
             return _envelope_error(
@@ -343,10 +350,11 @@ def expire_stale_handler(params: Dict[str, Any],
     try:
         guard = SalesQuotationGuardService(_get_ds())
         today = guard._today_date().strftime('%Y-%m-%d')
-        rows = guard._query(
+        stale_sql, stale_params = apply_tenant_scope(
             'SELECT id, quote_no FROM {0} WHERE status = ? AND valid_to < ? '
             'ORDER BY id LIMIT ?'.format(TABLE),
-            [STATUS_SUBMITTED, today, limit])
+            [STATUS_SUBMITTED, today, limit], TABLE, data_source=guard.ds)
+        rows = guard._query(stale_sql, stale_params)
         if dry_run:
             return {
                 'success': True,
