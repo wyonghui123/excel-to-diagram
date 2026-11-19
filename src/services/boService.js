@@ -160,6 +160,15 @@ class BOService extends BaseService {
     return this._request('GET', `/bo/${objectType}/state-transition-actions`)
   }
 
+  // [T11 2026-11-19] 交付里程碑时间线 + 可用动作（后端派生，前端不硬编码状态）
+  async getDeliveryMilestones(objectType, id) {
+    if (!objectType || id === undefined || id === null || id === '') {
+      return { success: false, message: 'MISSING_PARAMS', data: null }
+    }
+    return this._request(
+      'GET', `/bo/${objectType}/${encodeURIComponent(id)}/milestones`)
+  }
+
   // [B1-2 2026-11-13] 批量判定行级动作可用性（后端权威判定）
   // 返回 { [rowId]: { [actionId]: { enabled, reason, required_permission } } }
   async evaluateActions(objectType, ids, actions) {

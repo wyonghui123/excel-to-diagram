@@ -2894,6 +2894,17 @@ def get_delivery_milestones(object_type, obj_id):
         return error_response('记录不存在', status=404)
     record = result.data if hasattr(result, 'data') else result
 
+    # 旧对象 / 台账行统一回流到物理交付头（同一 deliveries.id）
+    if object_type in ('shipment', 'receipt', 'transfer_shipment', 'delivery_ledger'):
+        delivery_id = record.get('source_doc_id') \
+            if object_type == 'delivery_ledger' else obj_id
+        if delivery_id is None:
+            return error_response('交付单头不存在', status=404)
+        delivery = bo.read('delivery', delivery_id)
+        if not delivery or not delivery.success:
+            return error_response('交付单头不存在', status=404)
+        record = delivery.data if hasattr(delivery, 'data') else delivery
+
     user = _get_current_user_safe()
     user_id = (user.get('user_id') or user.get('id')) if isinstance(user, dict) else None
     checker = _eval_permission_checker(user_id) if user_id is not None else None

@@ -51,6 +51,11 @@
         </div>
       </div>
 
+      <!-- [T11 2026-11-19] 统一交付时间线：节点与按钮全部来自后端契约 -->
+      <div v-if="isDeliveryObject && id && id !== 'new'" class="odp-milestones">
+        <MilestoneTimeline :object-type="objectType" :object-id="id" />
+      </div>
+
       <!--
         [FIX 2026-06-18] v-if 用 detailPageEverMounted 标记，避免 app 顶部 tab 切走时 unmount
           原因：原本 v-if="objectType && (id || mode === 'add')" 会在 route 变化
@@ -131,6 +136,7 @@ import DetailPage from '@/components/common/DetailPage/DetailPage.vue'
 import { AppButton, AppIcon } from '@/components/common'
 import PermissionConfigPanel from '@/views/SystemManagement/components/PermissionConfigPanel.vue'
 import StateTransitionButtons from '@/components/bo/StateTransitionButtons.vue'
+import MilestoneTimeline from '@/components/bo/MilestoneTimeline.vue'
 import PrintPanel from '@/components/print/PrintPanel.vue'
 import metaService from '@/services/metaService'
 import { resolveDetailPath } from '@/router/detailPathResolver'
@@ -184,6 +190,9 @@ watch([rawObjectType, rawId], ([newType, newId]) => {
   }
 }, { immediate: true })
 const objectType = computed(() => lastValidObjectType.value || rawObjectType.value)
+// [T11 2026-11-19] 统一交付对象 / 台账行显示里程碑时间线（后端派生）
+const isDeliveryObject = computed(() =>
+  ['delivery', 'delivery_ledger'].includes(objectType.value))
 // [FIX v2b 2026-06-29] mode='add' 时强制 id='new' (而不是 lastValidId 缓存的 id)
 //   例: 用户从 DEMOPROD (id=533) 详情回 list → 点"新建"
 //     URL=/detail/product?mode=add, lastValidId='533' (详情缓存), rawId=undefined
@@ -554,6 +563,11 @@ function updateTabLabel() {
   min-height: 0;
   display: flex;
   flex-direction: column;
+}
+
+.odp-milestones {
+  padding: 8px var(--spacing-md) 0;
+  flex-shrink: 0;
 }
 
 .odp-title-bar {
