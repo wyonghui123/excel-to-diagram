@@ -366,6 +366,56 @@ def test_delivery_no_sequence_increments():
     assert _second == 'SH-DN-202610-0002'
 
 
+def _enable_numbering(conn, date_field='actual_ship_date'):
+    """给精简夹具补取号依赖：类型序列绑定 + DLV 序列。"""
+    conn.execute('ALTER TABLE type_definitions ADD COLUMN scope_bo TEXT')
+    conn.execute(
+        'ALTER TABLE type_definitions ADD COLUMN number_sequence_id INTEGER')
+    conn.execute(
+        'CREATE TABLE number_sequences ('
+        'id INTEGER PRIMARY KEY, code TEXT, pattern TEXT, scope_fields TEXT, '
+        'date_field TEXT, start_value INTEGER, on_exhaust TEXT)')
+    conn.execute(
+        'INSERT INTO number_sequences (id, code, pattern, scope_fields, '
+        'date_field, start_value, on_exhaust) '
+        "VALUES (1, 'DLV', 'DLV-{DATE:yyyymm}-{SEQ:6}', NULL, ?, 1, 'error')",
+        [date_field])
+    conn.execute(
+        'INSERT INTO type_definitions (id, code, level, line_category, '
+        'delivery_relevant, scope_bo, number_sequence_id) '
+        "VALUES (900, 'sales_delivery', 'header', 'standard', 1, 'delivery', 1)")
+
+
+def test_delivery_no_uses_document_number_service():
+    """T7：已绑序列时交付单号走 DocumentNumberService，格式 DLV-年月-流水。"""
+    conn = _db()
+    _enable_numbering(conn)
+    _add_org(conn, code='SH')
+    _add_order(conn)
+    _add_order_line(conn)
+    _add_schedule(conn, promised_date='2026-11-05')
+    first = _make_shipment(conn)[1]['delivery_no']
+    second = _make_shipment(conn)[1]['delivery_no']
+    assert first == 'DLV-202611-000001'
+    assert second == 'DLV-202611-000002'
+
+
+def test_delivery_no_rejects_allocation_inside_transaction():
+    """T7：取号必须在事务外（NumberSequenceEngine 硬约束）。"""
+    conn = _db()
+    _enable_numbering(conn)
+    _add_org(conn, code='SH')
+    _add_order(conn)
+    _add_order_line(conn)
+    _add_schedule(conn)
+    ds = _MemDS(conn)
+    ds.in_transaction = True
+    with pytest.raises(ShipmentError) as exc:
+        ShipmentService(ds).create_shipment(
+            {'order_id': _ORDER_ID}, [{'schedule_id': _SCHEDULE_ID, 'qty': 10}])
+    assert exc.value.rule == 'DN_NUMBER_IN_TRANSACTION'
+
+
 # ---------------- 状态机：R-DN-2 / R-DN-3 / R-DN-4 ----------------
 
 def test_ship_confirm_requires_staged():

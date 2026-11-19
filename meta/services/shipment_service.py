@@ -169,7 +169,7 @@ class ShipmentService:
         header = self._apply_header_defaults(header, order, normalized)
 
         now = _now()
-        delivery_no = header.get('delivery_no') or self._next_delivery_no(order)
+        delivery_no = self.allocate_delivery_no(header, order)
         row = {
             'delivery_no': delivery_no,
             'order_id': order['id'],
@@ -1011,8 +1011,60 @@ class ShipmentService:
 
     # ------------------------------------------------------------------ 编号
 
+    def allocate_delivery_no(self, header: Dict[str, Any],
+                             order: Dict[str, Any]) -> str:
+        """交付单取号（T7：统一走 DocumentNumberService）。
+
+        必须在事务外调用（NumberSequenceEngine 硬约束，R-DN-9）；`create_shipment`
+        本身不开事务，调用方若已开事务会在此 fail-closed。
+        序列未配置（旧库 / 测试夹具）时回落 `_next_delivery_no` 旧格式，
+        保证建单不被编号配置阻塞。
+        """
+        if not _blank(header.get('delivery_no')):
+            return str(header['delivery_no'])
+        if not self._numbering_ready():
+            return self._next_delivery_no(order)
+        if getattr(self.ds, 'in_transaction', False):
+            raise ShipmentError('取号必须在事务外执行', field_name='delivery_no',
+                                rule='DN_NUMBER_IN_TRANSACTION')
+
+        date = (header.get('actual_ship_date') or header.get('planned_ship_date')
+                or order.get('order_date') or _now())
+        from meta.services.document_number_service import (
+            DocumentNumberError, DocumentNumberService)
+        try:
+            number = DocumentNumberService(self.ds).allocate_for(
+                'shipment', {'actual_ship_date': date,
+                             'document_type_id': header.get('document_type_id')})
+        except DocumentNumberError as error:
+            logger.warning('[shipment] 交付单取号回落旧格式: %s', error)
+            return self._next_delivery_no(order)
+        return number or self._next_delivery_no(order)
+
+    def _numbering_ready(self) -> bool:
+        """取号依赖的表/列是否就绪（旧库与精简夹具无 number_sequences）。"""
+        for table in ('type_definitions', 'number_sequences'):
+            checker = getattr(self.ds, 'table_exists', None)
+            if callable(checker):
+                try:
+                    if not checker(table):
+                        return False
+                    continue
+                except Exception:  # noqa: BLE001 - 桩数据源不实现
+                    pass
+            try:
+                self.ds.query('SELECT 1 FROM %s LIMIT 1' % table)
+            except Exception:  # noqa: BLE001 - 表不存在
+                return False
+        try:
+            self.ds.query(
+                'SELECT scope_bo, number_sequence_id FROM type_definitions LIMIT 1')
+        except Exception:  # noqa: BLE001 - 旧列结构
+            return False
+        return True
+
     def _next_delivery_no(self, order: Dict[str, Any]) -> str:
-        """`<ORG>-DN-<yyyyMM>-<seq>`；无独立编号服务，故在服务内自增。"""
+        """旧格式 `<ORG>-DN-<yyyyMM>-<seq>`（序列未配置时的兼容回落）。"""
         prefix = '%s-DN-%s-' % (self._org_code(order.get('org_id')),
                                 self._period(order.get('order_date')))
         rows = self.ds.query(

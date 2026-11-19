@@ -36,6 +36,12 @@ document:
   state_field: status
   line_object: shipment_line
   line_parent_field: delivery_id
+  # [T7 2026-11-19] 统一取号：交付单号走 DocumentNumberService。
+  # delivery 类型无常量 scope 字段，按 scope_bo 取首个已绑序列；未绑定时
+  # 回落 DLV 序列（v307 种子），再没有才用旧自增格式。
+  numbering:
+    scope_bo: delivery
+    fallback_sequence_code: DLV
 # [阶段二 M3 2026-11-19] 读写面分离：
 #   物理数据统一到 deliveries（doc_type='sales_delivery'），本对象改为只读兼容视图；
 #   通用 CRUD 写请求经 write_anchor 转发到 shipment_delivery；服务层写入入口固定为
@@ -172,7 +178,7 @@ fields:
           to: id
           select: document_category
 
-  # 编号由 shipment_service._next_delivery_no() 生成后回填；
+  # 编号由 shipment_service.allocate_delivery_no() 生成后回填（T7：DocumentNumberService）；
   # 界面只读，用户不手工录入（W0-R1 同口径：生成后不可修改）。
   - id: delivery_no
     name: 交货单号
@@ -180,7 +186,7 @@ fields:
     db_column: delivery_no
     required: true
     max_length: 32
-    description: 交货单编号（业务键，格式 <ORG>-DN-<yyyyMM>-<seq>，生成后不可修改）
+    description: 交货单编号（业务键，按交付类型编号序列生成，生成后不可修改）
     semantics:
       meaning: 交货单业务编号
       business_key: true
