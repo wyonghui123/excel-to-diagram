@@ -2735,6 +2735,285 @@ def register_all_bo_actions(registry=None):
         idempotent=True,
     )
 
+    # ==================== 平台级 Case（K4） ====================
+    from meta.services.case_service import (
+        case_open_handler,
+        case_change_stage_handler,
+        case_propose_action_handler,
+        case_approve_action_handler,
+        case_reject_action_handler,
+        case_execute_action_handler,
+        case_cancel_action_handler,
+        case_resolve_handler,
+        case_verify_effectiveness_handler,
+        case_close_handler,
+        case_reopen_handler,
+        case_cancel_handler,
+    )
+
+    _case_output_schema = {
+        'type': 'object',
+        'properties': {
+            'success': {'type': 'boolean'},
+            'data': {'type': 'object'},
+            'message': {'type': 'string'},
+        },
+    }
+    _case_id_props = {
+        'case_id': {'type': 'integer'},
+        'id': {'type': 'integer'},
+    }
+    _case_action_id_props = {
+        'case_action_id': {'type': 'integer'},
+        'action_id': {'type': 'integer'},
+        'id': {'type': 'integer'},
+    }
+
+    registry.register(
+        'case.open',
+        case_open_handler,
+        governance='audit',
+        description='开案（取号、写行/链接、发 case.opened）',
+        object_type='case',
+        category='business',
+        permission_required='case:create',
+        input_schema={
+            'type': 'object',
+            'properties': {
+                'case_type_id': {'type': 'integer'},
+                'case_type_code': {'type': 'string'},
+                'source_object_type': {'type': 'string'},
+                'source_object_id': {'type': 'string'},
+                'source_doc_no': {'type': 'string'},
+                'title': {'type': 'string'},
+                'description': {'type': 'string'},
+                'reason_code': {'type': 'string'},
+                'reason_text': {'type': 'string'},
+                'severity': {'type': 'string'},
+                'detected_at': {'type': 'string'},
+                'due_at': {'type': 'string'},
+                'case_no': {'type': 'string'},
+                'currency': {'type': 'string'},
+                'liability_party_type': {'type': 'string'},
+                'org_id': {'type': 'integer'},
+                'lines': {'type': 'array'},
+                'links': {'type': 'array'},
+            },
+        },
+        output_schema=_case_output_schema,
+        requires_auth=True,
+        idempotent=False,
+    )
+
+    registry.register(
+        'case.change_stage',
+        case_change_stage_handler,
+        governance='audit',
+        description='推进案件阶段（只能前进，阶段须在类型配置内）',
+        object_type='case',
+        category='business',
+        permission_required='case:update',
+        input_schema={
+            'type': 'object',
+            'required': ['stage'],
+            'properties': dict(_case_id_props, stage={'type': 'string'}),
+        },
+        output_schema=_case_output_schema,
+        requires_auth=True,
+        idempotent=True,
+    )
+
+    registry.register(
+        'case.propose_action',
+        case_propose_action_handler,
+        governance='audit',
+        description='提出处置/措施动作（数量守恒、责任方、审批判定）',
+        object_type='case',
+        category='business',
+        permission_required='case:propose_action',
+        input_schema={
+            'type': 'object',
+            'required': ['action_code'],
+            'properties': {
+                **_case_id_props,
+                'action_code': {'type': 'string'},
+                'case_line_id': {'type': 'integer'},
+                'qty': {'type': 'number'},
+                'amount': {'type': 'number'},
+                'reason_code': {'type': 'string'},
+                'batch_key': {'type': 'string'},
+                'liability_party_type': {'type': 'string'},
+                'external_ref': {'type': 'string'},
+                'remark': {'type': 'string'},
+            },
+        },
+        output_schema=_case_output_schema,
+        requires_auth=True,
+        idempotent=False,
+    )
+
+    registry.register(
+        'case.approve_action',
+        case_approve_action_handler,
+        governance='audit',
+        description='审批通过动作（K5 接线审批任务）',
+        object_type='case',
+        category='business',
+        permission_required='case:approve_action',
+        input_schema={
+            'type': 'object',
+            'properties': dict(_case_action_id_props, comment={'type': 'string'}),
+        },
+        output_schema=_case_output_schema,
+        requires_auth=True,
+        idempotent=True,
+    )
+
+    registry.register(
+        'case.reject_action',
+        case_reject_action_handler,
+        governance='audit',
+        description='审批驳回动作（K5 接线审批任务）',
+        object_type='case',
+        category='business',
+        permission_required='case:approve_action',
+        input_schema={
+            'type': 'object',
+            'properties': dict(_case_action_id_props, comment={'type': 'string'}),
+        },
+        output_schema=_case_output_schema,
+        requires_auth=True,
+        idempotent=True,
+    )
+
+    registry.register(
+        'case.execute_action',
+        case_execute_action_handler,
+        governance='audit',
+        description='执行已批准动作（CAS 幂等，落 result/外部引用）',
+        object_type='case',
+        category='business',
+        permission_required='case:execute_action',
+        input_schema={
+            'type': 'object',
+            'properties': dict(_case_action_id_props),
+        },
+        output_schema=_case_output_schema,
+        requires_auth=True,
+        idempotent=True,
+    )
+
+    registry.register(
+        'case.cancel_action',
+        case_cancel_action_handler,
+        governance='audit',
+        description='取消未执行动作',
+        object_type='case',
+        category='business',
+        permission_required='case:cancel_action',
+        input_schema={
+            'type': 'object',
+            'properties': dict(_case_action_id_props, reason={'type': 'string'}),
+        },
+        output_schema=_case_output_schema,
+        requires_auth=True,
+        idempotent=True,
+    )
+
+    registry.register(
+        'case.resolve',
+        case_resolve_handler,
+        governance='audit',
+        description='标记解决（处置动作须已终结）',
+        object_type='case',
+        category='business',
+        permission_required='case:resolve',
+        input_schema={
+            'type': 'object',
+            'properties': dict(
+                _case_id_props,
+                close_code={'type': 'string'},
+                note={'type': 'string'},
+            ),
+        },
+        output_schema=_case_output_schema,
+        requires_auth=True,
+        idempotent=True,
+    )
+
+    registry.register(
+        'case.verify_effectiveness',
+        case_verify_effectiveness_handler,
+        governance='audit',
+        description='效果验证（建并执行 effectiveness_verify 动作）',
+        object_type='case',
+        category='business',
+        permission_required='case:resolve',
+        input_schema={
+            'type': 'object',
+            'properties': dict(
+                _case_id_props,
+                evidence_ref={'type': 'string'},
+                effective={'type': 'boolean'},
+            ),
+        },
+        output_schema=_case_output_schema,
+        requires_auth=True,
+        idempotent=True,
+    )
+
+    registry.register(
+        'case.close',
+        case_close_handler,
+        governance='audit',
+        description='关闭案件（校验验证/证据要求）',
+        object_type='case',
+        category='business',
+        permission_required='case:close',
+        input_schema={
+            'type': 'object',
+            'properties': dict(_case_id_props, evidence_ref={'type': 'string'}),
+        },
+        output_schema=_case_output_schema,
+        requires_auth=True,
+        idempotent=True,
+    )
+
+    registry.register(
+        'case.reopen',
+        case_reopen_handler,
+        governance='audit',
+        description='重开已关闭案件（原因必填，reopen_count+1）',
+        object_type='case',
+        category='business',
+        permission_required='case:reopen',
+        input_schema={
+            'type': 'object',
+            'required': ['reason'],
+            'properties': dict(_case_id_props, reason={'type': 'string'}),
+        },
+        output_schema=_case_output_schema,
+        requires_auth=True,
+        idempotent=True,
+    )
+
+    registry.register(
+        'case.cancel',
+        case_cancel_handler,
+        governance='audit',
+        description='取消案件（非终态；释放 critical 挂起）',
+        object_type='case',
+        category='business',
+        permission_required='case:cancel',
+        input_schema={
+            'type': 'object',
+            'properties': dict(_case_id_props, reason={'type': 'string'}),
+        },
+        output_schema=_case_output_schema,
+        requires_auth=True,
+        idempotent=True,
+    )
+
     logger.info(f"[BO Action] Registered {len(registry.list_ids())} business action(s)")
 
     # [B1 2026-10-02] 注册契约机器校验（idempotent / 前置条件 / 参数 schema / 返回契约）
