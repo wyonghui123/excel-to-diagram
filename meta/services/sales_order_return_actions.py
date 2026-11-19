@@ -369,3 +369,63 @@ def create_sales_return_handler(params: Dict[str, Any],
         return _fail('创建退货订单失败: %s' % exc, 'RETURN_CREATE_FAILED')
 
     return _ok(created, '已生成退货订单 %s' % order_no)
+
+
+def returnable_lines_handler(params: Dict[str, Any],
+                             context=None) -> Dict[str, Any]:
+    """BO Action：`sales_order.returnable_lines`（只读，供退货建单弹窗选行）。
+
+    返回每行「原数量 / 已退 / 可退」，口径与 R-RET-8 完全一致
+    （排除已取消行与已取消单），前端不得自行做第二套累计。
+    """
+    _set_user_context()
+    data = params or {}
+    order_id = (data.get('source_order_id') or data.get('order_id')
+                or data.get('source_doc_id'))
+    if _blank(order_id):
+        return _fail('缺少原销售订单 id', 'RETURN_SOURCE_MISSING')
+    ds = _get_data_source()
+    order = _load_source_order(ds, order_id)
+    if not order:
+        return _fail('原销售订单不存在', 'RETURN_SOURCE_NOT_FOUND')
+    if str(order.get('document_category') or '').strip().lower() == RETURN_CATEGORY:
+        return _fail('退货订单不能再次退货', 'RETURN_SOURCE_IS_RETURN')
+    if str(order.get('status') or '') not in SOURCE_STATUSES:
+        return _fail('仅已确认 / 已关闭的订单可退货', 'RETURN_SOURCE_STATUS_INVALID')
+
+    rows = ds.query(
+        'SELECT l.id AS line_id, l.line_no, l.item_id, l.uom_id, l.description, '
+        '       l.customer_item_code, l.qty, l.unit_price, l.tax_code_id, '
+        '       l.tax_rate_percent, '
+        '       COALESCE((SELECT SUM(rl.qty) FROM sales_order_lines rl '
+        '                 JOIN sales_orders ro ON ro.id = rl.order_id '
+        '                 WHERE rl.reference_line_id = l.id '
+        "                   AND rl.status <> 'cancelled' "
+        "                   AND ro.status <> 'cancelled'), 0) AS returned_qty "
+        'FROM sales_order_lines l '
+        "WHERE l.order_id = ? AND (l.status IS NULL OR l.status <> 'cancelled') "
+        'ORDER BY l.line_no', [order_id])
+
+    lines = []
+    for row in rows:
+        qty = _dec(row.get('qty'))
+        returned = _dec(row.get('returned_qty'))
+        available = qty - returned
+        lines.append({
+            'line_id': row.get('line_id'),
+            'line_no': row.get('line_no'),
+            'item_id': row.get('item_id'),
+            'description': row.get('description'),
+            'customer_item_code': row.get('customer_item_code'),
+            'uom_id': row.get('uom_id'),
+            'qty': float(qty),
+            'returned_qty': float(returned),
+            'returnable_qty': float(available if available > 0 else 0),
+            'unit_price': float(_dec(row.get('unit_price'))),
+            'tax_rate_percent': (None if _blank(row.get('tax_rate_percent'))
+                                 else float(_dec(row.get('tax_rate_percent')))),
+        })
+    return _ok({'order_id': order.get('id'),
+                'order_no': order.get('order_no'),
+                'customer_id': order.get('customer_account_id'),
+                'lines': lines}, '可退行 %d 条' % len(lines))

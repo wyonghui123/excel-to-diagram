@@ -180,7 +180,6 @@ def test_return_reason_required(monkeypatch):
     params['lines'][0].pop('return_reason')
 
     result = sar.create_sales_return_handler(params)
-
     assert result['success'] is False
     assert result['code'] == 'RV_REASON_REQUIRED'
 
@@ -224,6 +223,42 @@ def test_item_mismatch_rejected(monkeypatch):
 
     assert result['success'] is False
     assert result['code'] == 'RET_ITEM_MISMATCH'
+
+
+def test_returnable_lines_computes_available(monkeypatch):
+    line = _source_line(line_no='10', returned_qty=4.0)
+    ds = _FakeDS(_order(), {1: line})
+    monkeypatch.setattr(sar, '_get_data_source', lambda: ds)
+    monkeypatch.setattr(sar, '_set_user_context', lambda: None)
+
+    result = sar.returnable_lines_handler({'source_order_id': 1})
+
+    assert result['success'] is True, result
+    row = result['data']['lines'][0]
+    assert row['returned_qty'] == 4.0
+    assert row['returnable_qty'] == 6.0
+
+
+def test_returnable_lines_rejects_return_source(monkeypatch):
+    ds = _FakeDS(_order(document_category='return'), {1: _source_line()})
+    monkeypatch.setattr(sar, '_get_data_source', lambda: ds)
+    monkeypatch.setattr(sar, '_set_user_context', lambda: None)
+
+    result = sar.returnable_lines_handler({'source_order_id': 1})
+
+    assert result['success'] is False
+    assert result['code'] == 'RETURN_SOURCE_IS_RETURN'
+
+
+def test_returnable_lines_rejects_draft(monkeypatch):
+    ds = _FakeDS(_order(status='draft'), {1: _source_line()})
+    monkeypatch.setattr(sar, '_get_data_source', lambda: ds)
+    monkeypatch.setattr(sar, '_set_user_context', lambda: None)
+
+    result = sar.returnable_lines_handler({'source_order_id': 1})
+
+    assert result['success'] is False
+    assert result['code'] == 'RETURN_SOURCE_STATUS_INVALID'
 
 
 def test_qty_must_be_positive(monkeypatch):

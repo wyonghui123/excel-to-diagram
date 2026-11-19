@@ -1930,6 +1930,16 @@ ui_view_config:
         permission: sales_order:update
         action: sales_order.generate_billing_plan
         visible_when: "billing_status != 'full'"
+      # 销售退货：从本单生成退货订单（RE/RET，价格复制原行、自动建计划行）
+      #   多行选行 / 数量 / 原因由 ReturnOrderDialog 承接（dialog 标记），不走向量入参弹窗。
+      - id: create_return
+        label: 生成退货订单
+        icon: undo
+        variant: secondary
+        permission: sales_order:create
+        action: sales_order.create_return
+        dialog: sales_return_order
+        visible_when: "document_category != 'return' and status in ['confirmed', 'closed']"
     facets:
       - title: 变更申请
         id: change_request_section

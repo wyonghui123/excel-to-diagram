@@ -170,6 +170,7 @@ def register_all_bo_actions(registry=None):
     # 销售退货订单: 原销售订单 → 退货订单（spec-sales-return-order-2026-11-19 §4）
     from meta.services.sales_order_return_actions import (
         create_sales_return_handler as sales_order_create_return_handler,
+        returnable_lines_handler as sales_order_returnable_lines_handler,
     )
 
     # S8 Wave A: 销售发票由发货单生成（spec-s8-customer-invoice-wave-a §13）
@@ -773,6 +774,33 @@ def register_all_bo_actions(registry=None):
         },
         requires_auth=True,
         idempotent=False,
+    )
+
+    # 退货建单弹窗：只读可退行清单（口径与 R-RET-8 一致）
+    registry.register(
+        'sales_order.returnable_lines',
+        sales_order_returnable_lines_handler,
+        description='读取原销售订单可退行清单（原数量 / 已退 / 可退）',
+        object_type='sales_order',
+        category='business',
+        permission_required='sales_order:read',
+        input_schema={
+            'type': 'object',
+            'properties': {
+                'source_order_id': {'type': 'integer'},
+                'order_id': {'type': 'integer'},
+            },
+        },
+        output_schema={
+            'type': 'object',
+            'properties': {
+                'order_id': {'type': 'integer'},
+                'order_no': {'type': 'string'},
+                'lines': {'type': 'array'},
+            },
+        },
+        requires_auth=True,
+        idempotent=True,
     )
 
     # ==================== 22c: 通用金额重算（四类单据共用） ====================
