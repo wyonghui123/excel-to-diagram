@@ -24,6 +24,7 @@ from typing import Any, Dict, List, Optional, Sequence
 
 from meta.core.calc_procedure_executor import CalculationError
 from meta.core.lookup_resolver import ResolutionError
+from meta.core.tenant_sql_guard import apply_tenant_scope
 from meta.services.item_structure_config_service import (
     ItemStructureConfigError,
     ItemStructureConfigService,
@@ -724,21 +725,25 @@ class ConfigurationPriceService:
                                      codes: List[str]) -> None:
         """作废本实例该来源下已不在当前组件集的 active 结果（组件被删除/替换时）。"""
         placeholders = ', '.join('?' for _ in codes)
-        self.ds.execute(
+        sql, params = apply_tenant_scope(
             "UPDATE calc_results SET status = 'invalid', updated_at = ?"
             " WHERE document_type = 'configuration' AND document_id = ?"
             "   AND status = 'active' AND level = 'line'"
             "   AND code LIKE ? AND code NOT IN ({})".format(placeholders),
             [datetime.now().isoformat(timespec='seconds'), int(configuration_id),
-             'cfg:{}:{}:%'.format(configuration_id, source), *codes])
+             'cfg:{}:{}:%'.format(configuration_id, source), *codes],
+            'calc_results', data_source=self.ds)
+        self.ds.execute(sql, params)
 
     def _invalidate_result(self, result_id: Any) -> None:
         if result_id in (None, ''):
             return
-        self.ds.execute(
+        sql, params = apply_tenant_scope(
             "UPDATE calc_results SET status = 'invalid', updated_at = ?"
             " WHERE id = ? AND status = 'active'",
-            [datetime.now().isoformat(timespec='seconds'), result_id])
+            [datetime.now().isoformat(timespec='seconds'), result_id],
+            'calc_results', data_source=self.ds)
+        self.ds.execute(sql, params)
 
     def _require_context(self, context: Dict[str, Any],
                          configuration_id: Any) -> tuple:

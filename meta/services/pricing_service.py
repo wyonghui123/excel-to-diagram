@@ -40,9 +40,21 @@ from meta.core.calc_procedure_executor import (
     CalculationError,
     execute,
 )
-from meta.core.tenant_sql_guard import apply_tenant_scope, tenant_condition
+from meta.core.tenant_context import current_tenant_id
+from meta.core.tenant_sql_guard import (
+    apply_tenant_scope,
+    has_tenant_column,
+    tenant_condition,
+)
 
 logger = logging.getLogger(__name__)
+
+
+def _tenant_scoped_insert_parts(data_source, table: str):
+    """INSERT 的租户片段 ``(列, 取值)``；表无 tenant_id 列（旧库）时返回空。"""
+    if not has_tenant_column(data_source, table):
+        return '', []
+    return ', tenant_id', [current_tenant_id()]
 
 
 # ----------------------------------------------------------------------
@@ -360,7 +372,7 @@ class PricingService:
         now = datetime.now().isoformat(timespec="seconds")
         for cid in lk.hit_ids:
             try:
-                self.ds.execute(
+                sql, params = apply_tenant_scope(
                     "UPDATE cumulative_usages"
                     "   SET used_amount = COALESCE(used_amount, 0) + ?,"
                     "       used_quantity = COALESCE(used_quantity, 0) + ?,"
@@ -368,7 +380,8 @@ class PricingService:
                     "       last_used_at = ?, updated_at = ?"
                     " WHERE rate_record_id = ?",
                     [float(net or 0.0), float(base or 0.0), now, now, cid],
-                )
+                    'cumulative_usages', data_source=self.ds)
+                self.ds.execute(sql, params)
             except Exception as exc:
                 logger.debug("累计用量写入跳过（表不可用）：%s", exc)
                 return
@@ -777,7 +790,7 @@ class PricingService:
         #   为何保留「按宿主、不按 process_code」的原有范围：Spec L973 定的
         #   作废语义是「同一宿主重复定价 → 旧行 invalid」，刻意**不**按
         #   过程区分——同一宿主换过程重算同样应作废旧结果。
-        self.ds.execute(
+        sql, params = apply_tenant_scope(
             "UPDATE calc_results SET status = 'invalid', updated_at = ?"
             " WHERE document_type = ? AND document_id = ?"
             "   AND status = 'active'"
@@ -785,7 +798,8 @@ class PricingService:
             "        OR document_line_id = ?)",
             [datetime.now().isoformat(timespec="seconds"),
              document_type, document_id, document_line_id, document_line_id],
-        )
+            'calc_results', data_source=self.ds)
+        self.ds.execute(sql, params)
         return self._persist_inner(
             process, level, document_type, document_id,
             document_line_id, net, base, calc, lk,
@@ -829,14 +843,15 @@ class PricingService:
         if hit_rate is None:
             hit_rate = (net / base) if base not in (None, 0) else None
 
+        t_col, t_vals = _tenant_scoped_insert_parts(self.ds, 'calc_results')
         cur = self.ds.execute(
             """INSERT INTO calc_results
                (code, document_type, document_id, document_line_id, level,
                 process_code, result_semantic, base_level, base_source,
                 rolling, rate, base, amount, net_amount, currency, sign,
                 sequence, origin, rate_source, price_mode, status,
-                created_at, updated_at)
-               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                created_at, updated_at""" + t_col + """)
+               VALUES (""" + ','.join(['?'] * (23 + len(t_vals))) + """)""",
             [
                 code, document_type, document_id, document_line_id, level,
                 process["code"], process.get("result_semantic") or "price",
@@ -848,7 +863,7 @@ class PricingService:
                 process.get("currency") or "CNY",
                 "+", 0, "planned", "rate_record", "carry", "active",
                 now, now,
-            ],
+            ] + t_vals,
         )
         result_id = cur.lastrowid
 
@@ -880,6 +895,7 @@ class PricingService:
                      for c, r in trace.skipped]) if trace else None
                 scales = list(trace.scales) if trace else []
                 lookup_amount = None
+            d_col, d_vals = _tenant_scoped_insert_parts(self.ds, 'calc_details')
             self.ds.execute(
                 """INSERT INTO calc_details
                    (result_id, seq, element_type, rate_type_code, label,
@@ -887,8 +903,8 @@ class PricingService:
                     rollup_flag, skip_running_price, subtotal_key,
                     base_level, base_source, rolling, base_value,
                     skipped, skip_reason, hit_ids, skipped_candidates,
-                    factor_snapshot, created_at, updated_at)
-                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                    factor_snapshot, created_at, updated_at""" + d_col + """)
+                   VALUES (""" + ','.join(['?'] * (22 + len(d_vals))) + """)""",
                 [
                     result_id, seq_no, sr["element_type"],
                     sr.get("rate_type"),
@@ -910,7 +926,7 @@ class PricingService:
                          "scales": scales},
                         ensure_ascii=False),
                     now, now,
-                ],
+                ] + d_vals,
             )
         return result_id
 
@@ -1012,10 +1028,11 @@ class PricingService:
             if not callable(upd):
                 # 裸 sqlite 连接：直接 UPDATE（列名取自 meta 声明，不接受外部输入）
                 sets = ", ".join(f"{k} = ?" for k in data)
-                self.ds.execute(
+                sql, params = apply_tenant_scope(
                     f"UPDATE {mo.table_name} SET {sets} WHERE id = ?",
                     list(data.values()) + [document_id],
-                )
+                    mo.table_name, data_source=self.ds)
+                self.ds.execute(sql, params)
             else:
                 upd(mo.table_name, document_id, data)
             written.update(data)
