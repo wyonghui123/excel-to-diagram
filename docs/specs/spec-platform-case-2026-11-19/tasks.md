@@ -224,6 +224,8 @@ python d:\filework\test.py --single meta/tests/test_case_actions.py
 
 ## K5 — 审批与待办接线
 
+- [x] 已完成并提交（7139775e）
+
 **目标**：动作审批复用 `approval_policies` + `tasks`，不新建审批引擎。
 
 **文件**
@@ -260,6 +262,8 @@ python d:\filework\test.py --single meta/tests/test_case_approval.py
 
 ## K6 — 超期扫描 + hold bridge
 
+- [x] 已完成并提交（19a5e913）
+
 **目标**：时限可观测；critical 案件自动挂起/释放。
 
 **文件**
@@ -292,17 +296,19 @@ python d:\filework\test.py --single meta/tests/test_case_overdue.py
 
 ## K7 — T14 交付签收差异（首个 Case 类型）
 
+- [x] 已完成并提交（K7a 800bae50、K7b 79167107）
+
 **目标**：签收差异走 Case 内核，完成原 §34.4 八条验收。
 
 **文件**
 
-- 新增 `meta/migrations/v317__delivery_tolerance_config.py`
+- 新增 `meta/migrations/v317__delivery_discrepancy_config.py`
 - 修改 `meta/schemas/type_definition.yaml`（4 个容差/策略字段）
-- 修改 `meta/schemas/delivery.yaml`（`variance_reason`）
+- `delivery.yaml` 的 `variance_reason` 无需新增（v303 已提供）
 - 修改 `meta/core/delivery/lifecycle.py`（`DeliveryTypeConfig` 增加 4 字段）
 - 新增 `meta/services/case_executors/__init__.py`
 - 新增 `meta/services/case_executors/delivery_discrepancy.py`
-- 修改 `meta/services/receipt_service.py`（新增 T14 计划的 `confirm_received`，检出差异 → `open_case`）
+- 新增 `meta/services/delivery_discrepancy_confirm.py`（不改 `receipt_service.py`，避免与其他会话冲突）
 - 新增 `meta/tests/test_case_delivery_discrepancy.py`
 
 **实现要点**
