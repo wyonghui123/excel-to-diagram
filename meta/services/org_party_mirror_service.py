@@ -38,7 +38,14 @@
 """
 import logging
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
+
+from meta.core.tenant_context import current_tenant_id
+from meta.core.tenant_sql_guard import (
+    apply_tenant_scope,
+    has_tenant_column,
+    tenant_condition,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -103,13 +110,20 @@ class OrgPartyMirrorService:
             logger.debug(f"[OrgPartyMirror] 表存在性检查失败 {table_name}: {e}")
             return False
 
+    def _scoped_execute(self, table: str, sql: str, params=()):
+        """只读/写查询追加租户谓词（列探针 fail-open）。"""
+        sql, params = apply_tenant_scope(
+            sql, list(params or []), table, data_source=self.ds)
+        return self.ds.execute(sql, params)
+
     def _ready(self) -> bool:
         """三张依赖表齐备才工作（多应用库路由下某库可能没有 org 表）。"""
         return all(self._table_exists(t) for t in ('orgs', 'org_functions', 'parties'))
 
     def is_legal_entity(self, org_id: int) -> bool:
         """是否具备法人（legal_entity）职能 —— 法人域（org_legal_entity）口径。"""
-        cursor = self.ds.execute(
+        cursor = self._scoped_execute(
+            'org_functions',
             "SELECT 1 FROM org_functions WHERE org_id = ? AND function_type = ? LIMIT 1",
             (org_id, LEGAL_ENTITY_FUNCTION),
         )
@@ -121,7 +135,8 @@ class OrgPartyMirrorService:
         与 party_internal 视图谓词 `function_type IN (...)` 同源，二者不可分裂。
         """
         placeholders = ', '.join('?' for _ in SUBJECT_FUNCTIONS)
-        cursor = self.ds.execute(
+        cursor = self._scoped_execute(
+            'org_functions',
             f"SELECT 1 FROM org_functions WHERE org_id = ? "  # noqa: S608
             f"AND function_type IN ({placeholders}) LIMIT 1",
             (org_id, *SUBJECT_FUNCTIONS),
@@ -153,7 +168,8 @@ class OrgPartyMirrorService:
         if not self._ready():
             return []
 
-        cursor = self.ds.execute(
+        cursor = self._scoped_execute(
+            'parties',
             "SELECT id FROM parties WHERE source = 'org' AND org_id = ?", (org_id,)
         )
         party_ids = [row[0] for row in cursor.fetchall()]
@@ -163,7 +179,8 @@ class OrgPartyMirrorService:
         refs: List[Dict[str, Any]] = []
         for party_id in party_ids:
             for column in ('party1_id', 'party2_id'):
-                cur = self.ds.execute(
+                cur = self._scoped_execute(
+                    'party_relations',
                     f"SELECT id FROM party_relations WHERE {column} = ?",  # noqa: S608
                     (party_id,),
                 )
@@ -194,7 +211,8 @@ class OrgPartyMirrorService:
         if not self._ready():
             return None
 
-        cursor = self.ds.execute(
+        cursor = self._scoped_execute(
+            'parties',
             "SELECT id, name FROM parties WHERE source = 'org' AND org_id = ?",
             (org_id,),
         )
@@ -242,10 +260,21 @@ class OrgPartyMirrorService:
         """
         if not self._table_exists('org_functions') or not self._table_exists('orgs'):
             return []
-        cursor = self.ds.execute(
-            "SELECT DISTINCT f.org_id FROM org_functions f "
-            "LEFT JOIN orgs o ON o.id = f.org_id WHERE o.id IS NULL"
-        )
+        f_cond, f_params = tenant_condition(
+            'org_functions', self.ds, column_prefix='f.')
+        o_cond, o_params = tenant_condition(
+            'orgs', self.ds, column_prefix='o.')
+        sql = ("SELECT DISTINCT f.org_id FROM org_functions f "
+               "LEFT JOIN orgs o ON o.id = f.org_id")
+        params: List[Any] = []
+        if o_cond:
+            sql += ' AND ' + o_cond
+            params.extend(o_params)
+        sql += ' WHERE o.id IS NULL'
+        if f_cond:
+            sql += ' AND ' + f_cond
+            params.extend(f_params)
+        cursor = self.ds.execute(sql, params)
         return [row[0] for row in cursor.fetchall()]
 
     # ---------- 编号生成 ----------
@@ -288,7 +317,8 @@ class OrgPartyMirrorService:
         if org_id is None or not self._ready():
             return None
 
-        cursor = self.ds.execute(
+        cursor = self._scoped_execute(
+            'orgs',
             "SELECT id, name, status FROM orgs WHERE id = ?", (org_id,)
         )
         org_row = cursor.fetchone()
@@ -299,7 +329,8 @@ class OrgPartyMirrorService:
         if not self.is_subject_org(org_id_):
             return None
 
-        cursor = self.ds.execute(
+        cursor = self._scoped_execute(
+            'parties',
             "SELECT id, name, status FROM parties WHERE source = 'org' AND org_id = ?",
             (org_id_,),
         )
@@ -308,7 +339,8 @@ class OrgPartyMirrorService:
         if existing:
             party_id, party_name, party_status = existing[0], existing[1], existing[2]
             if party_name != org_name or party_status != org_status:
-                self.ds.execute(
+                self._scoped_execute(
+                    'parties',
                     "UPDATE parties SET name = ?, status = ? WHERE id = ?",
                     (org_name, org_status, party_id),
                 )
@@ -319,14 +351,17 @@ class OrgPartyMirrorService:
             return party_id
 
         code = self._generate_party_code()
-        new_id = self.ds.insert('parties', {
+        payload = {
             'code': code,
             'name': org_name,
             'party_type': 'organization',
             'source': 'org',
             'org_id': org_id_,
             'status': org_status,
-        })
+        }
+        if has_tenant_column(self.ds, 'parties'):
+            payload['tenant_id'] = current_tenant_id()
+        new_id = self.ds.insert('parties', payload)
         logger.info(f"[OrgPartyMirror] 新建 org#{org_id_} 的内部表示 party#{new_id} ({code})")
         return new_id
 
@@ -340,16 +375,26 @@ class OrgPartyMirrorService:
             return 0
 
         placeholders = ', '.join('?' for _ in SUBJECT_FUNCTIONS)
-        cursor = self.ds.execute(
-            "SELECT o.id FROM orgs o JOIN org_functions f ON f.org_id = o.id "
-            f"WHERE f.function_type IN ({placeholders}) ORDER BY o.id",  # noqa: S608
-            SUBJECT_FUNCTIONS,
-        )
+        o_cond, o_params = tenant_condition('orgs', self.ds, column_prefix='o.')
+        f_cond, f_params = tenant_condition(
+            'org_functions', self.ds, column_prefix='f.')
+        sql = "SELECT o.id FROM orgs o JOIN org_functions f ON f.org_id = o.id"
+        params: List[Any] = []
+        if o_cond:
+            sql += ' AND ' + o_cond
+            params.extend(o_params)
+        if f_cond:
+            sql += ' AND ' + f_cond
+            params.extend(f_params)
+        sql += (f" WHERE f.function_type IN ({placeholders}) ORDER BY o.id")  # noqa: S608
+        params.extend(SUBJECT_FUNCTIONS)
+        cursor = self.ds.execute(sql, params)
         org_ids = [row[0] for row in cursor.fetchall()]
 
         created = 0
         for org_id in org_ids:
-            before = self.ds.execute(
+            before = self._scoped_execute(
+                'parties',
                 "SELECT id FROM parties WHERE source = 'org' AND org_id = ?", (org_id,)
             ).fetchone()
             self.sync_party_for_org(org_id)
