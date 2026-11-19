@@ -25,6 +25,11 @@ from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, List, Optional
 
 from meta.core.doc_flow_reversal import release_target_edges
+from meta.core.delivery.lifecycle import (
+    DeliveryStateError,
+    advance_milestone,
+    delivery_facts,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -218,20 +223,42 @@ class ShipmentService:
     # ------------------------------------------------------------------ 状态流转
 
     def release(self, delivery_id: Any) -> Dict[str, Any]:
-        """draft → released（拣货释放）。"""
+        """draft → released（拣货释放）。
+
+        [T4] 统一库写 `released_at` 事实并由 `derive_status` 派生（§12.4）；
+        旧库（无 deliveries 物理表）保持视图状态写入。
+        """
         header = self._require_header(delivery_id)
-        if header['status'] != STATUS_DRAFT:
-            raise ShipmentError('仅草稿交货单可释放', field_name='status',
-                                rule='DN_STATE_INVALID')
-        return self._transition_header(delivery_id, STATUS_RELEASED)
+        if not self._unified():
+            if header['status'] != STATUS_DRAFT:
+                raise ShipmentError('仅草稿交货单可释放', field_name='status',
+                                    rule='DN_STATE_INVALID')
+            return self._legacy_transition(delivery_id, STATUS_RELEASED)
+        try:
+            advance_milestone(self.ds, delivery_id, {'released_at': _now()},
+                              allowed_from=(STATUS_DRAFT,))
+        except DeliveryStateError as error:
+            raise self._state_error(error, '仅草稿交货单可释放') from error
+        return {'id': int(delivery_id), 'status': self._view_status(delivery_id)}
 
     def stage(self, delivery_id: Any) -> Dict[str, Any]:
-        """released → staged（拣货确认 / 装箱）。"""
+        """released → 备货（拣货确认 / 装箱；只写 `staged_at`，不是里程碑状态）。"""
         header = self._require_header(delivery_id)
-        if header['status'] != STATUS_RELEASED:
+        if not self._unified():
+            if header['status'] != STATUS_RELEASED:
+                raise ShipmentError('仅已释放交货单可拣货确认',
+                                    field_name='status', rule='DN_STATE_INVALID')
+            return self._legacy_transition(delivery_id, STATUS_STAGED)
+        facts = self._facts(delivery_id)
+        if not facts.get('released_at') or facts.get('staged_at'):
             raise ShipmentError('仅已释放交货单可拣货确认', field_name='status',
                                 rule='DN_STATE_INVALID')
-        return self._transition_header(delivery_id, STATUS_STAGED)
+        try:
+            advance_milestone(self.ds, delivery_id, {'staged_at': _now()},
+                              allowed_from=(STATUS_RELEASED,))
+        except DeliveryStateError as error:
+            raise self._state_error(error, '仅已释放交货单可拣货确认') from error
+        return {'id': int(delivery_id), 'status': self._view_status(delivery_id)}
 
     def ship_confirm(self, delivery_id: Any,
                      actual_ship_date: Optional[str] = None) -> Dict[str, Any]:
@@ -247,13 +274,24 @@ class ShipmentService:
     def _ship_confirm_impl(self, delivery_id: Any,
                            actual_ship_date: Optional[str] = None) -> Dict[str, Any]:
         header = self._require_header(delivery_id)
-        if header['status'] in SHIP_IDEMPOTENT_STATUSES:
-            return {'id': header['id'], 'status': header['status'],
-                    'order_id': header['order_id'], 'line_ids': [],
-                    'idempotent': True}
-        if header['status'] != STATUS_STAGED:
-            raise ShipmentError('仅拣货确认后的交货单可发运确认', field_name='status',
-                                rule='DN_STATE_INVALID')
+        if not self._unified():
+            if header['status'] in SHIP_IDEMPOTENT_STATUSES:
+                return {'id': header['id'], 'status': header['status'],
+                        'order_id': header['order_id'], 'line_ids': [],
+                        'idempotent': True}
+            if header['status'] != STATUS_STAGED:
+                raise ShipmentError('仅拣货确认后的交货单可发运确认',
+                                    field_name='status', rule='DN_STATE_INVALID')
+        else:
+            facts = self._facts(delivery_id)
+            if facts.get('shipped_at'):
+                return {'id': header['id'],
+                        'status': self._view_status(delivery_id),
+                        'order_id': header['order_id'], 'line_ids': [],
+                        'idempotent': True}
+            if not facts.get('staged_at'):
+                raise ShipmentError('仅拣货确认后的交货单可发运确认',
+                                    field_name='status', rule='DN_STATE_INVALID')
 
         lines = self._load_lines(delivery_id)
         if not lines:
@@ -297,10 +335,18 @@ class ShipmentService:
             'UPDATE %s SET status = ?, updated_at = ? WHERE delivery_id = ? '
             'AND status <> ?' % _line_table(),
             [STATUS_SHIPPED, now, delivery_id, STATUS_CANCELLED])
-        self.ds.execute(
-            'UPDATE %s SET status = ?, actual_ship_date = ?, updated_at = ? '
-            'WHERE id = ?' % _header_table(),
-            [STATUS_SHIPPED, now, now, delivery_id])
+        if self._unified():
+            try:
+                advance_milestone(self.ds, delivery_id, {'shipped_at': now},
+                                  allowed_from=(STATUS_RELEASED,))
+            except DeliveryStateError as error:
+                raise self._state_error(
+                    error, '仅拣货确认后的交货单可发运确认') from error
+        else:
+            self.ds.execute(
+                'UPDATE %s SET status = ?, actual_ship_date = ?, updated_at = ? '
+                'WHERE id = ?' % _header_table(),
+                [STATUS_SHIPPED, now, now, delivery_id])
         self._refresh_schedule_delivery(grouped.keys())
 
         # 退货入库不推进 HU/序列号出库状态，也不核销履约预留（P0.5 边界）
@@ -628,35 +674,71 @@ class ShipmentService:
     def _receive_impl(self, delivery_id: Any, signature_ref: Optional[str] = None,
                       actual_arrival_date: Optional[str] = None) -> Dict[str, Any]:
         header = self._require_header(delivery_id)
-        if header['status'] == STATUS_DELIVERED:
-            return {'id': header['id'], 'status': STATUS_DELIVERED,
-                    'idempotent': True}
-        if header['status'] != STATUS_SHIPPED:
-            raise ShipmentError('仅已发运交货单可签收', field_name='status',
-                                rule='DN_STATE_INVALID')
-        now = actual_arrival_date or _now()
-        self.ds.execute(
-            'UPDATE %s SET status = ?, actual_arrival_date = ?, signature_ref = ?, '
-            'updated_at = ? WHERE id = ?' % _header_table(),
-            [STATUS_DELIVERED, now, signature_ref, now, delivery_id])
+        if not self._unified():
+            if header['status'] == STATUS_DELIVERED:
+                return {'id': header['id'], 'status': STATUS_DELIVERED,
+                        'idempotent': True}
+            if header['status'] != STATUS_SHIPPED:
+                raise ShipmentError('仅已发运交货单可签收', field_name='status',
+                                    rule='DN_STATE_INVALID')
+            now = actual_arrival_date or _now()
+            self.ds.execute(
+                'UPDATE %s SET status = ?, actual_arrival_date = ?, '
+                'signature_ref = ?, updated_at = ? WHERE id = ?' % _header_table(),
+                [STATUS_DELIVERED, now, signature_ref, now, delivery_id])
+        else:
+            facts = self._facts(delivery_id)
+            if facts.get('arrived_at'):
+                return {'id': header['id'],
+                        'status': self._view_status(delivery_id),
+                        'idempotent': True}
+            if not facts.get('shipped_at'):
+                raise ShipmentError('仅已发运交货单可签收', field_name='status',
+                                    rule='DN_STATE_INVALID')
+            now = actual_arrival_date or _now()
+            fields = {'arrived_at': now,
+                      'pod_received_at': facts.get('pod_received_at') or now}
+            if signature_ref is not None:
+                fields['pod_ref'] = signature_ref
+            try:
+                advance_milestone(self.ds, delivery_id, fields,
+                                  allowed_from=(STATUS_SHIPPED,))
+            except DeliveryStateError as error:
+                raise self._state_error(error, '仅已发运交货单可签收') from error
         self.ds.execute(
             'UPDATE %s SET status = ?, updated_at = ? WHERE delivery_id = ? '
             'AND status <> ?' % _line_table(),
             [STATUS_DELIVERED, now, delivery_id, STATUS_CANCELLED])
-        return {'id': header['id'], 'status': STATUS_DELIVERED,
+        return {'id': header['id'],
+                'status': self._view_status(delivery_id) if self._unified()
+                else STATUS_DELIVERED,
                 'idempotent': False}
 
     def cancel(self, delivery_id: Any) -> Dict[str, Any]:
         """draft / released → cancelled（R-DN-2：shipped 之后不可取消）。"""
         with self.ds.transaction():
             header = self._require_header(delivery_id)
-            if header['status'] not in CANCELLABLE_HEADER_STATUSES:
-                raise ShipmentError('仅草稿或已释放的交货单可取消',
-                                    field_name='status', rule='DN_STATE_INVALID')
             now = _now()
-            self.ds.execute(
-                'UPDATE %s SET status = ?, updated_at = ? WHERE id = ?' % _header_table(),
-                [STATUS_CANCELLED, now, delivery_id])
+            if not self._unified():
+                if header['status'] not in CANCELLABLE_HEADER_STATUSES:
+                    raise ShipmentError('仅草稿或已释放的交货单可取消',
+                                        field_name='status', rule='DN_STATE_INVALID')
+                self.ds.execute(
+                    'UPDATE %s SET status = ?, updated_at = ? WHERE id = ?'
+                    % _header_table(), [STATUS_CANCELLED, now, delivery_id])
+            else:
+                facts = self._facts(delivery_id)
+                if facts.get('cancelled_at') or facts.get('staged_at') \
+                        or facts.get('shipped_at') or facts.get('arrived_at'):
+                    raise ShipmentError('仅草稿或已释放的交货单可取消',
+                                        field_name='status', rule='DN_STATE_INVALID')
+                try:
+                    advance_milestone(
+                        self.ds, delivery_id, {'cancelled_at': now},
+                        allowed_from=(STATUS_DRAFT, STATUS_RELEASED))
+                except DeliveryStateError as error:
+                    raise self._state_error(
+                        error, '仅草稿或已释放的交货单可取消') from error
             self.ds.execute(
                 'UPDATE %s SET status = ?, updated_at = ? WHERE delivery_id = ?' % _line_table(),
                 [STATUS_CANCELLED, now, delivery_id])
@@ -665,7 +747,9 @@ class ShipmentService:
                 [header['id']])]
             release_target_edges(self.ds, 'shipment_line', line_ids,
                                  reversed_by='shipment_service.cancel')
-            return {'id': header['id'], 'status': STATUS_CANCELLED}
+            return {'id': header['id'],
+                    'status': self._view_status(header['id'])
+                    if self._unified() else STATUS_CANCELLED}
 
     def reverse(self, delivery_id: Any, reason: Optional[str] = None) -> Dict[str, Any]:
         """shipped / delivered → reversed：数据错误红冲（非退货业务）。
@@ -675,12 +759,21 @@ class ShipmentService:
         → 订单履约重算，全部写面与抬头推进在同一事务内提交或回滚（R-SF-01）。
         """
         header = self._require_header(delivery_id)
-        if header['status'] == STATUS_REVERSED:
-            return {'id': header['id'], 'status': STATUS_REVERSED,
-                    'order_id': header.get('order_id'), 'idempotent': True}
-        if header['status'] not in (STATUS_SHIPPED, STATUS_DELIVERED):
-            raise ShipmentError('仅已发运 / 已签收的交货单可冲销',
-                                field_name='status', rule='DN_STATE_INVALID')
+        if not self._unified():
+            if header['status'] == STATUS_REVERSED:
+                return {'id': header['id'], 'status': STATUS_REVERSED,
+                        'order_id': header.get('order_id'), 'idempotent': True}
+            if header['status'] not in (STATUS_SHIPPED, STATUS_DELIVERED):
+                raise ShipmentError('仅已发运 / 已签收的交货单可冲销',
+                                    field_name='status', rule='DN_STATE_INVALID')
+        else:
+            facts = self._facts(delivery_id)
+            if facts.get('reversed_at'):
+                return {'id': header['id'], 'status': STATUS_REVERSED,
+                        'order_id': header.get('order_id'), 'idempotent': True}
+            if not facts.get('shipped_at') and not facts.get('arrived_at'):
+                raise ShipmentError('仅已发运 / 已签收的交货单可冲销',
+                                    field_name='status', rule='DN_STATE_INVALID')
 
         lines = self._load_lines(delivery_id)
         is_return = self._is_return_shipment(delivery_id, header.get('order_id'))
@@ -1074,12 +1167,43 @@ class ShipmentService:
             new_id = int(rows[0]['id']) if rows else 0
         return new_id
 
-    def _transition_header(self, delivery_id: Any, status: str) -> Dict[str, Any]:
+    def _legacy_transition(self, delivery_id: Any, status: str) -> Dict[str, Any]:
+        """旧库（无 deliveries 物理表）兼容：沿用视图状态列。"""
         now = _now()
         self.ds.execute(
             'UPDATE %s SET status = ?, updated_at = ? WHERE id = ?' % _header_table(),
             [status, now, delivery_id])
         return {'id': int(delivery_id), 'status': status}
+
+    def _unified(self) -> bool:
+        """是否统一交付物理库（有 deliveries 表）；旧库/夹具走兼容分支。"""
+        cached = getattr(self, '_unified_cache', None)
+        if cached is None:
+            try:
+                self.ds.query('SELECT 1 FROM deliveries LIMIT 1')
+                cached = True
+            except Exception:  # noqa: BLE001 - 旧库/夹具无 deliveries
+                cached = False
+            self._unified_cache = cached
+        return cached
+
+    def _facts(self, delivery_id: Any) -> Dict[str, Any]:
+        """物理交付头事实（时间戳 / 方向 / 单类型），视图行不含这些列。"""
+        facts = delivery_facts(self.ds, delivery_id)
+        if facts is None:
+            raise ShipmentError('交货单不存在', field_name='id',
+                                rule='DN_NOT_FOUND')
+        return facts
+
+    def _view_status(self, delivery_id: Any) -> str:
+        """回查兼容视图状态（旧字符串只从视图映射读取）。"""
+        rows = self.ds.query(
+            'SELECT status FROM %s WHERE id = ?' % _header_table(), [delivery_id])
+        return str(rows[0].get('status')) if rows else ''
+
+    @staticmethod
+    def _state_error(error: DeliveryStateError, message: str) -> 'ShipmentError':
+        return ShipmentError(message, field_name='status', rule='DN_STATE_INVALID')
 
     # ------------------------------------------------------------------ 读取
 

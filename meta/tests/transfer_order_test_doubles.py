@@ -135,7 +135,8 @@ SELECT id,
        COALESCE(shipped_at, planned_date) AS ship_date,
        carrier_name,
        waybill_no,
-       status,
+       -- [T4] 统一物理状态 shipped 在调拨发货视图映射为旧状态 posted
+       CASE WHEN status = 'shipped' THEN 'posted' ELSE status END AS status,
        remark,
        created_at,
        updated_at

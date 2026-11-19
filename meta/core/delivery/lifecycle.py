@@ -17,6 +17,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
@@ -41,6 +42,16 @@ DLV_INVALID_TRANSITION = "DLV_INVALID_TRANSITION"
 DLV_CONFIG_INVALID = "DLV_CONFIG_INVALID"
 
 _SCHEMA_PATH = Path(__file__).resolve().parents[2] / "schemas" / "delivery.yaml"
+
+#: 配置缺失（旧库 / 测试库无 type_definitions 行）时按 doc_type 兜底，
+#: 与 v296 种子同源，避免退回 DEFAULT_FLOW 丢失 released / shipped 节点。
+_DOC_TYPE_FALLBACK_FLOW = {
+    "sales_delivery": ("released", "shipped", "arrived"),
+    "purchase_delivery": ("arrived", "posted"),
+    "internal_transfer": ("shipped", "arrived"),
+    "sales_return": ("arrived", "posted"),
+    "purchase_return": ("released", "shipped", "posted"),
+}
 
 #: 里程碑 → 数量字段（advance_rule 门槛）
 _QUANTITY_FIELD = {
@@ -336,3 +347,105 @@ def assert_transition(from_state: str, to_state: str, cfg: Any = None) -> str:
                 "状态不可回退: {0} → {1}".format(from_state, to_state))
 
     return action
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# 服务层写入口（T4：写时间戳 → 派生状态 → 条件 UPDATE，§12.4）
+# ─────────────────────────────────────────────────────────────────────────────
+
+def delivery_facts(ds: Any, delivery_id: Any) -> Optional[Dict[str, Any]]:
+    """读取交付头物理事实（deliveries，非兼容视图）。
+
+    用 `SELECT *` 读取：旧库 / 测试夹具可能尚未补齐 T1 新增时间戳列，
+    缺失列按不存在处理（`.get` 返回 None）。
+    """
+    if delivery_id is None or delivery_id == "":
+        return None
+    rows = ds.query("SELECT * FROM deliveries WHERE id = ?", [delivery_id])
+    return rows[0] if rows else None
+
+
+def table_columns(ds: Any, table: str) -> set:
+    """读取物理表列名（旧库 / 夹具缺列时用于降级判定）。"""
+    try:
+        rows = ds.query("PRAGMA table_info(%s)" % table)
+    except Exception:  # noqa: BLE001 - 非 SQLite / 表缺失
+        return set()
+    return {str(row.get("name")) for row in rows}
+
+
+def load_type_config(ds: Any, document_type_id: Any = None,
+                     doc_type: Any = None) -> DeliveryTypeConfig:
+    """按单据类型装载交付配置；缺失时按 doc_type 兜底（与 v296 种子同源）。"""
+    row = None
+    try:
+        if document_type_id is not None and document_type_id != "":
+            rows = ds.query(
+                "SELECT * FROM type_definitions WHERE id = ?", [document_type_id])
+        elif doc_type:
+            rows = ds.query(
+                "SELECT * FROM type_definitions WHERE code = ? "
+                "AND level = 'header' ORDER BY id LIMIT 1", [doc_type])
+        else:
+            rows = []
+        row = rows[0] if rows else None
+    except Exception:  # noqa: BLE001 - 旧库缺表 / 缺列按配置缺失处理
+        row = None
+
+    if row is None and doc_type in _DOC_TYPE_FALLBACK_FLOW:
+        return DeliveryTypeConfig(milestone_flow=_DOC_TYPE_FALLBACK_FLOW[doc_type])
+    return DeliveryTypeConfig.from_row(row)
+
+
+def advance_milestone(ds: Any, delivery_id: Any, fields: Mapping[str, Any], *,
+                      cfg: Any = None,
+                      lines: Optional[Sequence[Any]] = None,
+                      allowed_from: Optional[Sequence[str]] = None) -> str:
+    """写里程碑时间戳并派生状态（唯一推进入口，§12.4 条件更新）。
+
+    - `fields`：本次写入的物理列（时间戳 / pod_ref 等），不得含 `status`；
+    - `allowed_from`：允许的来源物理状态（None 表示不限制）；
+    - 派生值 = `derive_status(事实 ∪ fields)`；
+    - `rowcount=0`（视图路径 / 并发）回查目标时间戳，已达成按幂等返回。
+    """
+    if "status" in fields:
+        raise DeliveryStateError(
+            DLV_CONFIG_INVALID, "advance_milestone 禁止直接写 status")
+
+    facts = delivery_facts(ds, delivery_id)
+    if facts is None:
+        raise DeliveryStateError(
+            DLV_STATE_INVALID, "交付单不存在: {0}".format(delivery_id))
+
+    current = str(facts.get("status") or DRAFT)
+    if allowed_from is not None and current not in allowed_from:
+        raise DeliveryStateError(
+            DLV_STATE_INVALID,
+            "当前状态 {0!r} 不允许推进（允许: {1}）".format(
+                current, list(allowed_from)))
+
+    merged = dict(facts)
+    merged.update(fields)
+    if cfg is None:
+        cfg = load_type_config(
+            ds, facts.get("document_type_id"), facts.get("doc_type"))
+    new_status = derive_status(merged, cfg, lines)
+
+    now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    columns = list(fields)
+    assignments = ", ".join("{0} = ?".format(name) for name in columns)
+    sql = ("UPDATE deliveries SET {0}, status = ?, updated_at = ? "
+           "WHERE id = ? AND status = ?").format(assignments)
+    params = [fields[name] for name in columns] + [new_status, now,
+                                                  delivery_id, current]
+    cursor = ds.execute(sql, params)
+    if int(getattr(cursor, "rowcount", 0) or 0) == 0:
+        latest = delivery_facts(ds, delivery_id)
+        if latest is not None and latest.get("status") == new_status \
+                and all(latest.get(name) for name in columns
+                        if str(name).endswith("_at")):
+            return new_status
+        raise DeliveryStateError(
+            DLV_STATE_INVALID,
+            "状态推进未命中唯一行（并发或状态已变化）id={0}".format(delivery_id))
+    return new_status

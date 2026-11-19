@@ -171,7 +171,9 @@ SELECT d.id,
        d.to_location_id AS deliver_to_location_id,
        d.project_id,
        d.received_by,
-       d.status,
+       -- [T4] 调拨到货单物理状态 arrived 在收货视图映射为旧状态 posted
+       CASE WHEN d.doc_type = 'internal_transfer' AND d.status = 'arrived'
+            THEN 'posted' ELSE d.status END AS status,
        d.reversal_of_id AS reversal_of_receipt_id,
        COALESCE(d.return_to, 'supplier') AS return_to,
        d.reversed_at,

@@ -34,6 +34,13 @@ from typing import Any, Dict, List, Optional
 from meta.core.doc_flow_reversal import release_target_edges
 from meta.core.doc_flow_schema import POOL_AP_MATCH
 from meta.core.tenant_sql_guard import apply_tenant_scope, tenant_condition
+from meta.core.delivery.lifecycle import (
+    DeliveryStateError,
+    advance_milestone,
+    delivery_facts,
+    load_type_config,
+    table_columns,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -607,7 +614,8 @@ class ReceiptService:
              actual_arrival_date: Optional[str] = None) -> Dict[str, Any]:
         """draft → posted：§6 六步（校验 → 分配 → 计划行 → 履约 → 状态 → 审计）。"""
         header = self._require_header(receipt_id)
-        if header['status'] == STATUS_POSTED:
+        facts = delivery_facts(self.ds, receipt_id) or {}
+        if header['status'] == STATUS_POSTED or facts.get('posted_at'):
             return {'id': header['id'], 'status': STATUS_POSTED,
                     'idempotent': True, 'order_ids': []}
         if header['status'] != STATUS_DRAFT:
@@ -886,7 +894,8 @@ class ReceiptService:
     def cancel(self, receipt_id: Any) -> Dict[str, Any]:
         """draft → cancelled，行一并取消（R-RC-13 草稿才可删 / 可废）。"""
         header = self._require_header(receipt_id)
-        if header['status'] == STATUS_CANCELLED:
+        facts = delivery_facts(self.ds, receipt_id) or {}
+        if header['status'] == STATUS_CANCELLED or facts.get('cancelled_at'):
             return {'id': header['id'], 'status': STATUS_CANCELLED,
                     'idempotent': True}
         if header['status'] != STATUS_DRAFT:
@@ -894,10 +903,20 @@ class ReceiptService:
                                rule='RC_STATE_INVALID')
         now = _now()
         with self.ds.transaction():
-            self.ds.execute(
-                'UPDATE %s SET status = ?, updated_at = ? WHERE id = ?'
-                % _write_header_table(),
-                [STATUS_CANCELLED, now, header['id']])
+            if 'cancelled_at' in table_columns(self.ds, _write_header_table()):
+                try:
+                    advance_milestone(
+                        self.ds, receipt_id, {'cancelled_at': now},
+                        allowed_from=(STATUS_DRAFT,))
+                except DeliveryStateError as error:
+                    raise ReceiptError('仅草稿收货单可取消',
+                                       field_name='status',
+                                       rule='RC_STATE_INVALID') from error
+            else:
+                self.ds.execute(
+                    'UPDATE %s SET status = ?, updated_at = ? WHERE id = ?'
+                    % _write_header_table(),
+                    [STATUS_CANCELLED, now, header['id']])
             self.ds.execute(
                 'UPDATE %s SET status = ?, updated_at = ? WHERE delivery_id = ?'
                 % _write_line_table(),
@@ -919,7 +938,8 @@ class ReceiptService:
         在同一事务内由编排器持有（外层事务嵌套时透传）。
         """
         header = self._require_header(receipt_id)
-        if header['status'] != STATUS_POSTED:
+        facts = delivery_facts(self.ds, receipt_id) or {}
+        if header['status'] != STATUS_POSTED and not facts.get('posted_at'):
             raise ReceiptError('仅已过账收货单可冲销', field_name='status',
                                rule='RC_STATE_INVALID')
         source_type = header.get('source_doc_type')
@@ -2430,12 +2450,31 @@ class ReceiptService:
     def _mark_header_posted(self, delivery_id: Any,
                             actual_arrival_date: Optional[str],
                             now: str) -> None:
-        self.ds.execute(
-            'UPDATE %s SET status = ?, '
-            'arrived_at = COALESCE(?, arrived_at, planned_date), '
-            'posted_at = COALESCE(posted_at, ?), updated_at = ? WHERE id = ?'
-            % _write_header_table(),
-            [STATUS_POSTED, actual_arrival_date, now, now, delivery_id])
+        """写里程碑时间戳并按 `derive_status` 派生抬头状态（T4 §12.4）。
+
+        `posted` 事实按方向落 `posted_in_at` / `posted_out_at`；
+        旧夹具缺 `deliveries` 列时逐列降级。
+        """
+        facts = delivery_facts(self.ds, delivery_id) or {}
+        columns = table_columns(self.ds, _write_header_table())
+        direction = str(facts.get('direction') or 'inbound')
+        fields = {
+            'arrived_at': (actual_arrival_date or facts.get('arrived_at')
+                           or facts.get('planned_date') or now),
+            'posted_at': facts.get('posted_at') or now,
+        }
+        if direction in ('inbound', 'internal') and 'posted_in_at' in columns:
+            fields['posted_in_at'] = facts.get('posted_in_at') or now
+        if direction in ('outbound', 'internal') and 'posted_out_at' in columns:
+            fields['posted_out_at'] = facts.get('posted_out_at') or now
+        cfg = load_type_config(self.ds, facts.get('document_type_id'),
+                               facts.get('doc_type'))
+        try:
+            advance_milestone(self.ds, delivery_id, fields, cfg=cfg,
+                              allowed_from=(STATUS_DRAFT,))
+        except DeliveryStateError as error:
+            raise ReceiptError('仅草稿收货单可过账', field_name='status',
+                               rule='RC_STATE_INVALID') from error
 
     def _normalized_payload(self, checked: Dict[str, Any],
                             for_update: bool = False) -> Dict[str, Any]:

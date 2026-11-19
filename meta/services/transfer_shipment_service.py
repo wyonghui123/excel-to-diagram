@@ -27,6 +27,13 @@ from meta.services.transfer_order_service import (
 )
 
 from meta.core.doc_flow_reversal import release_target_edges
+from meta.core.delivery.lifecycle import (
+    DeliveryStateError,
+    advance_milestone,
+    delivery_facts,
+    load_type_config,
+    table_columns,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -98,10 +105,6 @@ def _num(value: Any) -> Decimal:
         return Decimal(str(value))
     except (InvalidOperation, TypeError, ValueError):
         return Decimal('0')
-
-
-def _rowcount(cursor: Any) -> int:
-    return int(getattr(cursor, 'rowcount', 0) or 0)
 
 
 class TransferShipmentService:
@@ -263,7 +266,7 @@ class TransferShipmentService:
     # 过账 / 取消
     # ------------------------------------------------------------------
     def post(self, shipment_id: Any) -> Dict[str, Any]:
-        """draft → posted：调 ship 累加调拨行已发量，成功后置 posted。"""
+        """draft → posted：调 ship 累加调拨行已发量，成功后写里程碑事实派生状态。"""
         with self.ds.transaction():
             header = self._require_header(shipment_id)
             if _status(header.get('status')) != STATUS_DRAFT:
@@ -290,21 +293,26 @@ class TransferShipmentService:
                 header.get('transfer_order_id'), payload)
 
             now = _now()
-            cursor = self.ds.execute(
-                'UPDATE %s SET status = ?, '
-                'shipped_at = COALESCE(shipped_at, planned_date), '
-                'posted_out_at = ?, updated_at = ? '
-                'WHERE id = ? AND doc_type = ? AND status = ?' % HEADER_TABLE,
-                [STATUS_POSTED, now, now, header['id'], DOC_TYPE, STATUS_DRAFT])
-            if not _rowcount(cursor):
+            facts = delivery_facts(self.ds, header['id']) or {}
+            fields = {
+                'shipped_at': (facts.get('shipped_at')
+                               or facts.get('planned_date') or now),
+                'posted_out_at': now,
+            }
+            cfg = load_type_config(self.ds, facts.get('document_type_id'),
+                                   facts.get('doc_type') or DOC_TYPE)
+            try:
+                advance_milestone(self.ds, header['id'], fields, cfg=cfg,
+                                  allowed_from=(STATUS_DRAFT,))
+            except DeliveryStateError as error:
                 raise TransferShipmentError(
                     '发货单状态已变更，过账失败', field_name='status',
-                    rule='TRS_STATE_INVALID')
+                    rule='TRS_STATE_INVALID') from error
 
         logger.info('[transfer_shipment] posted id=%s order=%s lines=%s',
                     header['id'], header.get('transfer_order_id'), len(lines))
         return {'id': header['id'], 'shipment_no': header.get('shipment_no'),
-                'status': STATUS_POSTED,
+                'status': self._view_status(header['id']),
                 'transfer_order_id': header.get('transfer_order_id'),
                 'fulfillment_status': order_result.get('fulfillment_status'),
                 'line_count': len(lines)}
@@ -319,10 +327,21 @@ class TransferShipmentService:
                     rule='TRS_STATE_INVALID')
 
             now = _now()
-            self.ds.execute(
-                'UPDATE %s SET status = ?, updated_at = ? '
-                'WHERE id = ? AND doc_type = ?'
-                % HEADER_TABLE, [STATUS_CANCELLED, now, header['id'], DOC_TYPE])
+            if 'cancelled_at' in table_columns(self.ds, HEADER_TABLE):
+                try:
+                    advance_milestone(
+                        self.ds, header['id'], {'cancelled_at': now},
+                        allowed_from=(STATUS_DRAFT,))
+                except DeliveryStateError as error:
+                    raise TransferShipmentError(
+                        '仅草稿态发货单可取消', field_name='status',
+                        rule='TRS_STATE_INVALID') from error
+            else:
+                self.ds.execute(
+                    'UPDATE %s SET status = ?, updated_at = ? '
+                    'WHERE id = ? AND doc_type = ?'
+                    % HEADER_TABLE,
+                    [STATUS_CANCELLED, now, header['id'], DOC_TYPE])
             # 取消 → 释放调拨行被本发货行占用的量（边保留，视图不计）
             line_ids = [row['id'] for row in self.ds.query(
                 'SELECT id FROM %s WHERE delivery_id = ?' % LINE_TABLE,
@@ -333,7 +352,13 @@ class TransferShipmentService:
 
         logger.info('[transfer_shipment] cancelled id=%s', header['id'])
         return {'id': header['id'], 'shipment_no': header.get('shipment_no'),
-                'status': STATUS_CANCELLED}
+                'status': self._view_status(header['id'])}
+
+    def _view_status(self, shipment_id: Any) -> str:
+        """回查兼容视图状态（internal departure 的 shipped → posted 由视图映射）。"""
+        rows = self.ds.query(
+            'SELECT status FROM transfer_shipments WHERE id = ?', [shipment_id])
+        return str(rows[0].get('status')) if rows else ''
 
     # ------------------------------------------------------------------
     # 入参归一
