@@ -37,6 +37,8 @@ from meta.core.case_kernel.executors import (
     get_case_executor,
     is_action_registered,
 )
+import meta.services.case_executors  # noqa: F401 - 导入即注册领域执行器
+
 from meta.core.case_kernel.lifecycle import (
     CaseLifecycleError,
     assert_action_transition,
@@ -159,6 +161,11 @@ class CaseService:
         if not case:
             raise CaseError('CASE_NOT_FOUND', '案件不存在: {0!r}'.format(case_id))
         return case
+
+    def _ensure_domain_executors(self) -> None:
+        """幂等确保领域执行器已登记（注册表被测试清空后仍可恢复）。"""
+        from meta.services.case_executors import delivery_discrepancy
+        delivery_discrepancy.register_delivery_discrepancy_executors()
 
     def _load_action(self, action_id: Any) -> Optional[Dict[str, Any]]:
         rows = self._ds.query(
@@ -678,6 +685,7 @@ class CaseService:
                 'CASE_ACTION_NOT_ALLOWED',
                 '动作 {0!r} 不在类型 {1} 的 allowed_action_codes 内'.format(
                     action_code, cfg.code))
+        self._ensure_domain_executors()
         definition = get_case_action_def(cfg.code, action_code)
         if definition is None:
             raise CaseError(
@@ -922,6 +930,7 @@ class CaseService:
 
         case = self._require_case(action.get('case_id'))
         cfg = self._load_type_for_case(case)
+        self._ensure_domain_executors()
         executor = get_case_executor(cfg.code, action.get('action_code'))
         if executor is None:
             raise CaseError(
