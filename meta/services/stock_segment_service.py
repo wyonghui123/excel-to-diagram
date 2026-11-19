@@ -17,6 +17,7 @@ import uuid
 from datetime import datetime
 from typing import Any, Dict, Optional
 
+from meta.core.tenant_sql_guard import tenant_condition
 from meta.services.inventory_guard_service import InventoryError
 
 logger = logging.getLogger(__name__)
@@ -513,9 +514,14 @@ class StockSegmentService:
         clause = ' AND '.join('%s = ?' % col for col in SEGMENT_COLUMNS)
         params = [seg['stock_segment_type']]
         params.extend(_to_int(seg[col]) for col in SEGMENT_COLUMNS[1:])
-        rows = self.ds.query(
-            'SELECT id, location_id, batch_id FROM inventory_balances '
-            'WHERE qty_on_hand = 0 AND ' + clause, params)
+        tenant_sql, tenant_params = tenant_condition('inventory_balances', self.ds)
+        select_sql = ('SELECT id, location_id, batch_id FROM inventory_balances '
+                      'WHERE qty_on_hand = 0 AND ' + clause)
+        select_params = list(params)
+        if tenant_sql:
+            select_sql += ' AND ' + tenant_sql
+            select_params.extend(tenant_params)
+        rows = self.ds.query(select_sql, select_params)
         if not rows:
             return 0
         active = self._active_reservation_scopes(seg)
@@ -524,9 +530,12 @@ class StockSegmentService:
         if not ids:
             return 0
         placeholders = ', '.join('?' for _ in ids)
-        self.ds.execute(
-            'DELETE FROM inventory_balances WHERE id IN (%s)' % placeholders,
-            ids)
+        delete_sql = 'DELETE FROM inventory_balances WHERE id IN (%s)' % placeholders
+        delete_params = list(ids)
+        if tenant_sql:
+            delete_sql += ' AND ' + tenant_sql
+            delete_params.extend(tenant_params)
+        self.ds.execute(delete_sql, delete_params)
         logger.info('[inv2] 清理空段余额 %s 条 segment=%s',
                     len(ids), seg['stock_segment_type'])
         return len(ids)

@@ -14,6 +14,7 @@ from datetime import datetime
 from meta.core.safe_connect import safe_connect_for_read, safe_connect_for_write
 from meta.core.bo_framework import bo_framework
 from meta.core.db_path import get_meta_db_path
+from meta.core.tenant_sql_guard import tenant_condition
 
 logger = logging.getLogger(__name__)
 
@@ -84,6 +85,28 @@ def _execute_query(sql, params=(), fetch=True):
     return _execute_write_query(sql, params)
 
 
+class _TenantProbe(object):
+    """把裸 sqlite 连接包成 tenant_sql_guard 列探针需要的形状。"""
+
+    def __init__(self, conn, db_path):
+        self._conn = conn
+        self._db_path = db_path
+
+    def execute(self, sql):
+        return self._conn.execute(sql)
+
+
+def _tenant_condition():
+    """filter_variants 的租户谓词。
+
+    旧库 / 最小测试库没有 ``tenant_id`` 列时返回空，保持原行为；
+    有列时返回 ``('tenant_id = ?', [tid])``。
+    """
+    db_path = _get_db_path()
+    with safe_connect_for_read(db_path) as conn:
+        return tenant_condition('filter_variants', _TenantProbe(conn, db_path))
+
+
 def _init_table():
     """初始化过滤变体表
 
@@ -105,7 +128,8 @@ def _init_table():
         is_shared INTEGER DEFAULT 0,
         is_default INTEGER DEFAULT 0,
         created_at TEXT,
-        updated_at TEXT
+        updated_at TEXT,
+        tenant_id INTEGER NOT NULL DEFAULT 1
     )
     '''
     with bo_framework.transaction() as txn:
@@ -136,6 +160,10 @@ def list_variants():
     
     sql = 'SELECT * FROM filter_variants WHERE 1=1'
     params = []
+    tenant_sql, tenant_params = _tenant_condition()
+    if tenant_sql:
+        sql += ' AND ' + tenant_sql
+        params.extend(tenant_params)
     
     if object_type:
         sql += ' AND object_type = ?'
@@ -173,7 +201,12 @@ def get_variant(variant_id):
     user_id = _get_current_user_id()
     
     sql = 'SELECT * FROM filter_variants WHERE id = ? AND (user_id = ? OR is_shared = 1)'
-    variant = _execute_query(sql, (variant_id, user_id))
+    params = [variant_id, user_id]
+    tenant_sql, tenant_params = _tenant_condition()
+    if tenant_sql:
+        sql += ' AND ' + tenant_sql
+        params.extend(tenant_params)
+    variant = _execute_query(sql, params)
     
     if not variant:
         return error_response('变体不存在或无权访问', status=404)
@@ -219,25 +252,29 @@ def create_variant():
     if is_shared and not _is_admin():
         return error_response('只有管理员可以创建共享变体', status=403)
     
+    tenant_sql, tenant_params = _tenant_condition()
+
     # [V007.41 BUG-FIX] 用 bo_framework.transaction() 包裹, 根治 silent partial commit
     with bo_framework.transaction() as txn:
         if is_default:
-            _execute_query(
-                'UPDATE filter_variants SET is_default = 0 WHERE user_id = ? AND object_type = ?',
-                (user_id, object_type),
-                fetch=False
-            )
+            sql = 'UPDATE filter_variants SET is_default = 0 WHERE user_id = ? AND object_type = ?'
+            params = [user_id, object_type]
+            if tenant_sql:
+                sql += ' AND ' + tenant_sql
+                params.extend(tenant_params)
+            _execute_query(sql, params, fetch=False)
 
         now = datetime.now().isoformat()
-        sql = '''
-            INSERT INTO filter_variants (name, object_type, filters, user_id, is_shared, is_default, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-        '''
-        variant_id = _execute_query(
-            sql,
-            (name, object_type, json.dumps(filters), user_id, is_shared, is_default, now, now),
-            fetch=False
-        )
+        columns = ['name', 'object_type', 'filters', 'user_id', 'is_shared',
+                   'is_default', 'created_at', 'updated_at']
+        values = [name, object_type, json.dumps(filters), user_id, is_shared,
+                  is_default, now, now]
+        if tenant_sql:
+            columns.append('tenant_id')
+            values.extend(tenant_params)
+        sql = 'INSERT INTO filter_variants (%s) VALUES (%s)' % (
+            ', '.join(columns), ', '.join('?' for _ in columns))
+        variant_id = _execute_query(sql, values, fetch=False)
 
     return ok({
         'id': variant_id,
@@ -255,10 +292,13 @@ def update_variant(variant_id):
     data = request.get_json() or {}
     user_id = _get_current_user_id()
     
-    existing = _execute_query(
-        'SELECT * FROM filter_variants WHERE id = ? AND user_id = ?',
-        (variant_id, user_id)
-    )
+    tenant_sql, tenant_params = _tenant_condition()
+    select_sql = 'SELECT * FROM filter_variants WHERE id = ? AND user_id = ?'
+    select_params = [variant_id, user_id]
+    if tenant_sql:
+        select_sql += ' AND ' + tenant_sql
+        select_params.extend(tenant_params)
+    existing = _execute_query(select_sql, select_params)
     
     if not existing:
         return error_response('变体不存在或无权修改', status=404)
@@ -275,18 +315,21 @@ def update_variant(variant_id):
     # [V007.41 BUG-FIX] 用 bo_framework.transaction() 包裹
     with bo_framework.transaction() as txn:
         if is_default:
-            _execute_query(
-                'UPDATE filter_variants SET is_default = 0 WHERE user_id = ? AND object_type = ?',
-                (user_id, existing['object_type']),
-                fetch=False
-            )
+            sql = 'UPDATE filter_variants SET is_default = 0 WHERE user_id = ? AND object_type = ?'
+            params = [user_id, existing['object_type']]
+            if tenant_sql:
+                sql += ' AND ' + tenant_sql
+                params.extend(tenant_params)
+            _execute_query(sql, params, fetch=False)
 
         now = datetime.now().isoformat()
-        _execute_query(
-            'UPDATE filter_variants SET name = ?, filters = ?, is_shared = ?, is_default = ?, updated_at = ? WHERE id = ?',
-            (name, json.dumps(filters), is_shared, is_default, now, variant_id),
-            fetch=False
-        )
+        sql = ('UPDATE filter_variants SET name = ?, filters = ?, is_shared = ?, '
+               'is_default = ?, updated_at = ? WHERE id = ?')
+        params = [name, json.dumps(filters), is_shared, is_default, now, variant_id]
+        if tenant_sql:
+            sql += ' AND ' + tenant_sql
+            params.extend(tenant_params)
+        _execute_query(sql, params, fetch=False)
 
     return ok({
         'id': variant_id,
@@ -302,16 +345,24 @@ def delete_variant(variant_id):
     """删除过滤变体"""
     user_id = _get_current_user_id()
     
-    existing = _execute_query(
-        'SELECT * FROM filter_variants WHERE id = ? AND user_id = ?',
-        (variant_id, user_id)
-    )
+    tenant_sql, tenant_params = _tenant_condition()
+    select_sql = 'SELECT * FROM filter_variants WHERE id = ? AND user_id = ?'
+    select_params = [variant_id, user_id]
+    if tenant_sql:
+        select_sql += ' AND ' + tenant_sql
+        select_params.extend(tenant_params)
+    existing = _execute_query(select_sql, select_params)
     
     if not existing:
         return error_response('变体不存在或无权删除', status=404)
     
+    delete_sql = 'DELETE FROM filter_variants WHERE id = ?'
+    delete_params = [variant_id]
+    if tenant_sql:
+        delete_sql += ' AND ' + tenant_sql
+        delete_params.extend(tenant_params)
     with bo_framework.transaction() as txn:
-        _execute_query('DELETE FROM filter_variants WHERE id = ?', (variant_id,), fetch=False)
+        _execute_query(delete_sql, delete_params, fetch=False)
     
     return ok_message('变体已删除')
 
@@ -321,10 +372,14 @@ def set_default_variant(variant_id):
     """设置默认变体"""
     user_id = _get_current_user_id()
     
-    existing = _execute_query(
-        'SELECT * FROM filter_variants WHERE id = ? AND (user_id = ? OR is_shared = 1)',
-        (variant_id, user_id)
-    )
+    tenant_sql, tenant_params = _tenant_condition()
+    select_sql = ('SELECT * FROM filter_variants '
+                  'WHERE id = ? AND (user_id = ? OR is_shared = 1)')
+    select_params = [variant_id, user_id]
+    if tenant_sql:
+        select_sql += ' AND ' + tenant_sql
+        select_params.extend(tenant_params)
+    existing = _execute_query(select_sql, select_params)
     
     if not existing:
         return error_response('变体不存在或无权访问', status=404)
@@ -333,16 +388,18 @@ def set_default_variant(variant_id):
 
     # [V007.41 BUG-FIX] 用 bo_framework.transaction() 包裹
     with bo_framework.transaction() as txn:
-        _execute_query(
-            'UPDATE filter_variants SET is_default = 0 WHERE user_id = ? AND object_type = ?',
-            (user_id, existing['object_type']),
-            fetch=False
-        )
+        sql = 'UPDATE filter_variants SET is_default = 0 WHERE user_id = ? AND object_type = ?'
+        params = [user_id, existing['object_type']]
+        if tenant_sql:
+            sql += ' AND ' + tenant_sql
+            params.extend(tenant_params)
+        _execute_query(sql, params, fetch=False)
 
-        _execute_query(
-            'UPDATE filter_variants SET is_default = 1 WHERE id = ?',
-            (variant_id,),
-            fetch=False
-        )
+        sql = 'UPDATE filter_variants SET is_default = 1 WHERE id = ?'
+        params = [variant_id]
+        if tenant_sql:
+            sql += ' AND ' + tenant_sql
+            params.extend(tenant_params)
+        _execute_query(sql, params, fetch=False)
 
     return ok_message('已设置为默认变体')

@@ -114,6 +114,7 @@
   - 新增 `meta/core/tenant_sql_guard.py`：`apply_tenant_scope(sql, params=None, table=None, tenant_id=None, data_source=None) -> (sql, params)`（`has_tenant_column` 列探针，最小/旧库无列时跳过）；`has_tenant_column(data_source, table)`。
   - 实际整改（截至 2026-11-18）：`meta/api/special_routes_api.py`（annotations EXISTS 子查询 2 处）、`meta/api/bo_api.py`（sales_orders 3 处 + audit_logs + number_sequences，均带 `data_source=ds`）、`meta/core/rule_executor.py` / `meta/services/rule_catalog_service.py`（`AttributeProvider(tenant_id=...)` 接线）。
   - **未整改（P2 遗留，转入 T3 按模块收敛）**：`meta/services/batch_selection_service._resolve_scopes`（fixture 无列）、`meta/services/permission_audit_service`、`audit_service` 写入路径（见补充项 G3）、`change_event_dispatcher`、`job_*`；基线 438 → 431，由 `test_tenant_raw_sql_guard.py` 锁定「只减不增」。
+  - **2026-11-19 写路径批次**：4 条含 `FROM` 的写 SQL 补 `tenant_condition` 谓词——`inventory_count_service.cancel`（`document_serial_links` DELETE）、`sales_order_header_discount_service._invalidate_traces`（`allocation_results` UPDATE + `allocation_rules` 子查询）、`stock_segment_service.prune_empty_balances`（`inventory_balances` SELECT/DELETE）、`filter_variant_api` 全部读写（`filter_variants`，列探针 `_tenant_condition`，内联建表补 `tenant_id`）。均按列探针 fail-open，旧库/最小替身行为不变；新增 `meta/tests/test_tenant_write_paths.py` 5 passed。静态护栏口径只认字面量，故 BASELINE 不下降（待口径升级后再重设）。
   - 验收：raw SQL 基线测试通过且数量下降；不允许新增无谓词查询。
 
 - [x] **T2.5 前端租户上下文与头部组件**
