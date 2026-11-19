@@ -327,6 +327,9 @@ def create_draft(bo_code: str, code: str, name: str, html: str,
                  created_by: str = 'system') -> Dict[str, Any]:
     """新建 draft（保存不阻断：校验问题随返回值提示，净化后落库）。"""
     _assert_printable(bo_code, type_code)
+    if scope_type == 'tenant' and not scope_id:
+        from meta.core.tenant_context import current_tenant_id
+        scope_id = str(current_tenant_id())
     variables = derive_variables(bo_code)
     clean_html, html_warnings = sanitize_html(html)
     clean_css, css_warnings = sanitize_css(css)

@@ -157,6 +157,26 @@ class DocumentNumberService:
                 str(error), field_name=no_field,
                 rule='NUMBER_SEQUENCE_UNAVAILABLE') from error
 
+    def _resolve_sequence_by_code(self, code):
+        """按 code 取序列：优先本租户，缺失回落租户 1 的模板行。"""
+        from meta.core.tenant_context import current_tenant_id
+        from meta.core.tenant_sql_guard import has_tenant_column
+
+        if not has_tenant_column(self._ds, 'number_sequences'):
+            rows = self._ds.query(
+                'SELECT id FROM number_sequences WHERE code = ?', [code])
+            return rows[0].get('id') if rows else None
+
+        tid = current_tenant_id()
+        rows = self._ds.query(
+            'SELECT id FROM number_sequences WHERE code = ? AND tenant_id = ? '
+            'ORDER BY id LIMIT 1', [code, tid])
+        if not rows and tid != 1:
+            rows = self._ds.query(
+                'SELECT id FROM number_sequences WHERE code = ? AND tenant_id = 1 '
+                'ORDER BY id LIMIT 1', [code])
+        return rows[0].get('id') if rows else None
+
     def _resolve_sequence_id(self, object_type, config, payload):
         type_table = config.get('type_table')
         document_type_id = payload.get('document_type_id')
@@ -176,9 +196,7 @@ class DocumentNumberService:
             if sequence_id in (None, ''):
                 code = config.get('fallback_sequence_code')
                 if code:
-                    rows = self._ds.query(
-                        'SELECT id FROM number_sequences WHERE code = ?', [code])
-                    sequence_id = rows[0].get('id') if rows else None
+                    sequence_id = self._resolve_sequence_by_code(code)
             return sequence_id
         return None
 
@@ -310,8 +328,14 @@ class DocumentNumberService:
         return re.compile('^' + ''.join(parts) + '$'), seq_index
 
     def _assert_unique(self, table, no_field, number, exclude_id, config):
+        from meta.core.tenant_sql_guard import tenant_condition
+
         sql = 'SELECT id FROM %s WHERE %s = ?' % (table, no_field)
         params = [number]
+        tenant_sql, tenant_params = tenant_condition(table, self._ds)
+        if tenant_sql:
+            sql += ' AND ' + tenant_sql
+            params.extend(tenant_params)
         if exclude_id not in (None, ''):
             sql += ' AND id <> ?'
             params.append(exclude_id)

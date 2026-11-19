@@ -210,6 +210,9 @@ def resolve_template(bo_code: str, type_code: str,
     """
     values = values or {}
     meta_obj = meta_obj or _meta_object(bo_code)
+    if scope_type == 'tenant' and not scope_id:
+        from meta.core.tenant_context import current_tenant_id
+        scope_id = str(current_tenant_id())
     candidates = repo.candidate_bindings(bo_code, type_code or '',
                                          scope_type=scope_type, scope_id=scope_id)
     rejected: List[Dict[str, Any]] = []

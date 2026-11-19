@@ -235,6 +235,12 @@ class NumberSequenceEngine:
         if period_key:
             sequence_key = '%s:%s' % (sequence_key, period_key)
 
+        # 租户隔离：tenant 1 沿用旧键（存量单号不回绕），其余租户加前缀
+        from meta.core.tenant_context import current_tenant_id
+        tenant_id = int(current_tenant_id())
+        if tenant_id != 1:
+            sequence_key = 't%d:%s' % (tenant_id, sequence_key)
+
         return tokens, values, sequence_key, info
 
     def _next_value_in_tx(self, sequence_key: str, start_value: int) -> int:
