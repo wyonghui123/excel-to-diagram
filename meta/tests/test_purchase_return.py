@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
-"""采购退货（RTV）验收测试 —— D6 / AC-RP-11 ~ AC-RP-19。
+"""采购退货（RTV）验收测试 —— 契约语义（spec-purchase-return §8）。
 
-覆盖：退货出库过账、类别一致性、可退量上限、returned_qty 重算、
+覆盖：退货出库过账、类别一致性、可退量上限、returned_qty 投影、
 退货红冲回退、原 PO 不重开、审批维度、序列号出库事件与红冲回退。
 """
 
@@ -24,6 +24,9 @@ RETURN_PO_TYPE = 3
 VENDOR_RETURN_TYPE = 4
 RED_RECEIPT_TYPE = 2
 
+ORIGIN_DELIVERY_ID = 100
+ORIGIN_LINE_ID = 1000
+
 
 def _svc(conn):
     return ReceiptService(MemDS(conn))
@@ -34,34 +37,56 @@ def _row(conn, table, row_id):
         'SELECT * FROM %s WHERE id = ?' % table, [row_id])[0]
 
 
-def _return_setup(conn, qty=30.0, origin_receipt_id=None, promised_qty=None):
+def _add_origin_delivery(conn, qty=30.0, line_id=ORIGIN_LINE_ID,
+                         delivery_id=ORIGIN_DELIVERY_ID):
+    """蓝字到货（inbound、已过账），退货的唯一可退来源。"""
+    conn.execute(
+        "INSERT INTO deliveries (id, delivery_no, doc_type, direction, "
+        "planned_date, source_doc_type, source_doc_id, status, document_type_id) "
+        "VALUES (?, ?, 'purchase_delivery', 'inbound', '2026-11-01', "
+        "'purchase_order', 1, 'posted', 1)",
+        [delivery_id, 'RCV-%s' % delivery_id])
+    conn.execute(
+        'INSERT INTO delivery_lines (id, delivery_id, line_no, item_id, uom_id, '
+        'planned_qty, arrived_qty, posted_qty, status) '
+        "VALUES (?, ?, 1, 900, 3, ?, ?, ?, 'posted')",
+        [line_id, delivery_id, qty, qty, qty])
+    conn.commit()
+
+
+def _return_setup(conn, qty=30.0, origin_receipt_id=ORIGIN_DELIVERY_ID):
     """在标准种子之上追加一张退货采购单 + 计划行。"""
     add_order(conn, oid=2, order_no='RPO-0001',
               document_type_id=RETURN_PO_TYPE,
               origin_purchase_order_id=1,
               origin_receipt_id=origin_receipt_id,
               return_reason='质量不合格')
-    add_order_line(conn, lid=200, oid=2, qty=promised_qty or qty)
+    add_order_line(conn, lid=200, oid=2, qty=qty)
     add_schedule(conn, sid=2, oid=2, lid=200,
-                 promised_qty=promised_qty or qty, status='confirmed')
+                 promised_qty=qty, status='confirmed')
     return {
         'document_type_id': VENDOR_RETURN_TYPE,
         'receipt_date': '2026-11-05',
         'source_doc_id': 2,
+        'reason_code': '质量不合格',
     }
 
 
-def _return_receipt(svc, conn, qty=30.0, origin_receipt_id=None, **overrides):
-    header = _return_setup(conn, qty=qty, origin_receipt_id=origin_receipt_id)
+def _return_receipt(svc, conn, qty=30.0, origin_receipt_id=ORIGIN_DELIVERY_ID,
+                    **overrides):
+    header = _return_setup(conn, qty=qty,
+                           origin_receipt_id=origin_receipt_id)
     header.update(overrides)
     return svc.create_receipt(
-        header, [{'schedule_id': 2, 'qty_received': qty}])
+        header, [{'source_line_id': ORIGIN_LINE_ID, 'schedule_id': 2,
+                  'qty_received': qty}])
 
 
 # ---------------- AC-RP-11 / 13 / 14 ----------------
 
 def test_return_receipt_posts_outbound_and_updates_returned_qty(monkeypatch):
     conn = seeded_db()
+    _add_origin_delivery(conn, qty=30)
     svc = _svc(conn)
     receipt = _return_receipt(svc, conn, qty=30)
 
@@ -83,7 +108,7 @@ def test_return_receipt_posts_outbound_and_updates_returned_qty(monkeypatch):
     assert result['status'] == 'posted'
     assert captured['txn_type'] == 'RETURN_TO_VENDOR'
     assert captured['direction'] == 'out'
-    assert captured['rule_id'] == 'receipt_line_to_return_out_txn'
+    assert captured['rule_id'] == 'delivery_line_to_return_out_txn'
 
     schedule = _row(conn, 'purchase_order_schedules', 2)
     assert schedule['returned_qty'] == pytest.approx(30.0)
@@ -96,25 +121,28 @@ def test_return_receipt_posts_outbound_and_updates_returned_qty(monkeypatch):
 
 def test_return_receipt_with_standard_po_is_rejected():
     conn = seeded_db()
+    _add_origin_delivery(conn)
     svc = _svc(conn)
     with pytest.raises(ReceiptError) as exc:
         svc.create_receipt(
             {'document_type_id': VENDOR_RETURN_TYPE,
-             'receipt_date': '2026-11-05', 'source_doc_id': 1},
-            [{'schedule_id': 1, 'qty_received': 10}])
+             'receipt_date': '2026-11-05', 'source_doc_id': 1,
+             'reason_code': '质量不合格'},
+            [{'source_line_id': ORIGIN_LINE_ID, 'qty_received': 10}])
     assert exc.value.rule == 'RC_CATEGORY_MISMATCH'
 
 
 def test_return_receipt_rejects_rejected_qty():
     conn = seeded_db()
+    _add_origin_delivery(conn, qty=10)
     svc = _svc(conn)
     header = _return_setup(conn, qty=10)
-    receipt = svc.create_receipt(
-        header, [{'schedule_id': 2, 'qty_received': 10, 'qty_rejected': 1,
-                  'rejection_reason_code': 'DMG',
-                  'rejection_disposition': 'return_to_supplier'}])
     with pytest.raises(ReceiptError) as exc:
-        svc.post(receipt['id'])
+        svc.create_receipt(
+            header, [{'source_line_id': ORIGIN_LINE_ID, 'schedule_id': 2,
+                      'qty_received': 10, 'qty_rejected': 1,
+                      'rejection_reason_code': 'DMG',
+                      'rejection_disposition': 'return_to_supplier'}])
     assert exc.value.rule == 'RC_RETURN_REJECTED_NOT_ALLOWED'
 
 
@@ -122,18 +150,14 @@ def test_return_receipt_rejects_rejected_qty():
 
 def test_return_over_original_receipt_limit_is_rejected():
     conn = seeded_db()
+    _add_origin_delivery(conn, qty=10)
     svc = _svc(conn)
-    original = svc.create_receipt(
-        {'document_type_id': 1, 'receipt_date': '2026-11-01',
-         'source_doc_id': 1}, [{'schedule_id': 1, 'qty_received': 10}])
-    svc.post(original['id'])
-
-    header = _return_setup(conn, qty=12, origin_receipt_id=original['id'])
-    receipt = svc.create_receipt(
-        header, [{'schedule_id': 2, 'qty_received': 12}])
+    header = _return_setup(conn, qty=12)
     with pytest.raises(ReceiptError) as exc:
-        svc.post(receipt['id'])
-    assert exc.value.rule == 'RC_RETURN_OVER_LIMIT'
+        svc.create_receipt(
+            header, [{'source_line_id': ORIGIN_LINE_ID, 'schedule_id': 2,
+                      'qty_received': 12}])
+    assert exc.value.rule == 'RV_RETURN_OVER_LIMIT'
 
 
 # ---------------- 红字单语义 ----------------
@@ -154,6 +178,7 @@ def test_red_receipt_cannot_be_posted_directly():
 
 def test_return_receipt_reversal_restores_returned_qty():
     conn = seeded_db()
+    _add_origin_delivery(conn, qty=30)
     svc = _svc(conn)
     receipt = _return_receipt(svc, conn, qty=30)
     svc.post(receipt['id'])
@@ -177,6 +202,7 @@ def test_return_receipt_reversal_restores_returned_qty():
 
 def test_return_does_not_reopen_original_order():
     conn = seeded_db()
+    _add_origin_delivery(conn, qty=30)
     svc = _svc(conn)
     receipt = _return_receipt(svc, conn, qty=30)
     svc.post(receipt['id'])
@@ -196,6 +222,7 @@ def test_return_does_not_reopen_original_order():
 
 def test_approval_record_exposes_document_category():
     conn = seeded_db()
+    _add_origin_delivery(conn, qty=10)
     svc = _svc(conn)
     receipt = _return_receipt(svc, conn, qty=10)
     resolver = DocumentApprovalResolver(MemDS(conn))
@@ -257,6 +284,7 @@ def _serial_conn():
 
 def test_return_serial_outbound_event_and_reversal():
     conn = _serial_conn()
+    _add_origin_delivery(conn, qty=1)
     svc = _svc(conn)
     receipt = _return_receipt(svc, conn, qty=1)
     line = MemDS(conn).query(

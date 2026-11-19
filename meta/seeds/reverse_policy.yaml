@@ -81,8 +81,7 @@ contracts:
     enabled: true
 
   # 采购退货（spec-purchase-return-2026-11-19.md §3.2）
-  # 统一交付对象 delivery/delivery_line 尚未上线 ⇒ enabled: false，仅登记契约。
-  # 上线后把 enabled 置 true 即装配，写入路径不得提前实现。
+  # 统一交付 Step 2 已上线：deliveries / delivery_lines 为真源，契约启用。
   - id: purchase_return
     mode: return
     role: vendor_return
@@ -116,4 +115,4 @@ contracts:
       scope: header
       field: reason_code
       required_when: "doc_type=purchase_return"
-    enabled: false
+    enabled: true

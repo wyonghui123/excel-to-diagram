@@ -1,13 +1,14 @@
 # -*- coding: utf-8 -*-
-"""采购退货写路径（契约驱动）—— enabled=false 时零影响。
+"""采购退货写路径（契约驱动）。
 
 依据: docs/specs/spec-purchase-return-2026-11-19.md §3.1 / §3.2 / §10.2
 覆盖：
-  · enabled=false ⇒ 不装配契约，落旧路径（种子保持关闭）
-  · enabled=true（测试显式开启）⇒ 建单 / 过账全链路：
+  · 种子启用 ⇒ 建单 / 过账全链路：
     方向 out、事务 RETURN_TO_VENDOR、边 delivery_line_to_return_out_txn
+  · 契约关闭 ⇒ 建单直接拒绝 RV_CONTRACT_DISABLED（不落旧路径）
   · 可退量口径 limit.basis=posted：草稿不占额度，过账时才校验累计
   · 原因 reason.required_when=doc_type=purchase_return 必填
+  · 退货行可挂退货 PO 计划行，过账后 returned_qty 投影更新
 """
 
 import os
@@ -29,17 +30,12 @@ DELIVERY_LINE = 'delivery_line'
 
 VENDOR_RETURN_TYPE_ID = 4      # rt.add_types()：收款类别 return，序列 RTV
 RETURN_PO_ID = 2               # 退货采购单（document_type_id=3 → RETURN_PO）
+RETURN_ORDER_LINE_ID = 200     # 退货 PO 行
+RETURN_SCHEDULE_ID = 2         # 退货 PO 计划行（returned_qty 投影落点）
 ORIGIN_DELIVERY_ID = 100       # 原到货（蓝字 inbound、已过账）
 ORIGIN_LINE_ID = 1000          # 原到货行：净到货 10
 INVENTORY_ORG_ID = 2
 LOCATION_ID = 8
-
-
-def _enable_contract(monkeypatch):
-    """显式开启 purchase_return 契约（种子保持 enabled:false）。"""
-    policies = [dict(item, enabled=True) if item.get('id') == PURCHASE_RETURN
-                else item for item in rps.load_reverse_policies()]
-    monkeypatch.setattr(rps, 'load_reverse_policies', lambda path=None: policies)
 
 
 def _db():
@@ -60,6 +56,10 @@ def _db():
         [ORIGIN_LINE_ID, ORIGIN_DELIVERY_ID])
     rt.add_order(conn, oid=RETURN_PO_ID, order_no='RPO-0001',
                  document_type_id=3, origin_receipt_id=ORIGIN_DELIVERY_ID)
+    rt.add_order_line(conn, lid=RETURN_ORDER_LINE_ID, oid=RETURN_PO_ID)
+    rt.add_schedule(conn, sid=RETURN_SCHEDULE_ID, oid=RETURN_PO_ID,
+                    lid=RETURN_ORDER_LINE_ID, promised_qty=100.0,
+                    status='confirmed')
     conn.execute(
         'INSERT INTO inventory_transaction_types (code, name, category, '
         'direction, affects_on_hand, status, sort_order) '
@@ -94,6 +94,7 @@ def _create(service, lines=None, **overrides):
     prepared, _order, _doc_type = service.prepare_header(_header(**overrides))
     return prepared, service.create_receipt(
         prepared, lines or [{'source_line_id': ORIGIN_LINE_ID,
+                             'schedule_id': RETURN_SCHEDULE_ID,
                              'qty_received': 4}])
 
 
@@ -104,25 +105,42 @@ def _posted_return_qty(conn, source_line_id=ORIGIN_LINE_ID):
         [source_line_id]).fetchone()[0]
 
 
-# ------------------------------------------------------------- 默认关闭
+def _returned_qty(conn, schedule_id=RETURN_SCHEDULE_ID):
+    return conn.execute(
+        'SELECT COALESCE(returned_qty, 0) FROM purchase_order_schedules '
+        'WHERE id = ?', [schedule_id]).fetchone()[0]
 
-def test_contract_disabled_keeps_seed_and_mapping():
-    assert rps.resolve_reverse_contract(DELIVERY_LINE, PURCHASE_RETURN) is None
+
+# ------------------------------------------------------------- 种子启用
+
+def test_seed_enables_purchase_return_contract():
+    contract = rps.resolve_reverse_contract(DELIVERY_LINE, PURCHASE_RETURN)
+    assert contract is not None
+    assert contract['enabled'] is True
+    assert contract['direction'] == 'outbound'
+    assert rps.lint_reverse_policies() == []
 
     service = ReceiptService(rt.MemDS(rt.seeded_db()))
     # 类别 → 统一交付 (doc_type, direction, point) 单一映射
     assert service._delivery_fields({'document_type_id': VENDOR_RETURN_TYPE_ID}) \
         == ('purchase_return', 'outbound', 'departure')
-    # 禁用时解析为空 ⇒ 旧路径不受影响
-    assert service._resolve_delivery_contract(
-        {'document_type_id': VENDOR_RETURN_TYPE_ID,
-         'source_doc_type': 'purchase_order'}) is None
+
+
+def test_disabled_contract_rejects_create(monkeypatch):
+    """R-RV-15：契约关闭时不得落旧路径。"""
+    policies = [dict(item, enabled=False) if item.get('id') == PURCHASE_RETURN
+                else item for item in rps.load_reverse_policies()]
+    monkeypatch.setattr(rps, 'load_reverse_policies', lambda path=None: policies)
+
+    service = ReceiptService(rt.MemDS(_db()))
+    with pytest.raises(ReceiptError) as error:
+        service.prepare_header(_header())
+    assert error.value.rule == 'RV_CONTRACT_DISABLED'
 
 
 # ------------------------------------------------------------- 启用后写路径
 
-def test_enabled_create_builds_outbound_delivery(monkeypatch):
-    _enable_contract(monkeypatch)
+def test_create_builds_outbound_delivery():
     conn = _db()
     service = ReceiptService(rt.MemDS(conn))
 
@@ -141,8 +159,7 @@ def test_enabled_create_builds_outbound_delivery(monkeypatch):
     assert prepared['receipt_no'].startswith('RTV-')
 
 
-def test_enabled_post_writes_return_out_txn(monkeypatch):
-    _enable_contract(monkeypatch)
+def test_post_writes_return_out_txn_and_returned_qty():
     conn = _db()
     service = ReceiptService(rt.MemDS(conn))
     edge_rules = []
@@ -169,20 +186,23 @@ def test_enabled_post_writes_return_out_txn(monkeypatch):
         [INVENTORY_ORG_ID, LOCATION_ID]).fetchone()[0]
     assert float(balance) == 96.0
     assert _posted_return_qty(conn) == 4.0
+    # R-RV-22：projections.run 回写计划行 returned_qty
+    assert _returned_qty(conn) == 4.0
     status = conn.execute('SELECT status FROM deliveries WHERE id = ?',
                           [created['id']]).fetchone()[0]
     assert status == 'posted'
 
 
-def test_drafts_do_not_consume_limit_but_post_checks_cumulative(monkeypatch):
-    _enable_contract(monkeypatch)
+def test_drafts_do_not_consume_limit_but_post_checks_cumulative():
     conn = _db()
     service = ReceiptService(rt.MemDS(conn))
 
     # 两张 6 的草稿都允许（basis=posted，草稿不占额度）
     _p1, first = _create(service, lines=[{'source_line_id': ORIGIN_LINE_ID,
+                                          'schedule_id': RETURN_SCHEDULE_ID,
                                           'qty_received': 6}])
     _p2, second = _create(service, lines=[{'source_line_id': ORIGIN_LINE_ID,
+                                           'schedule_id': RETURN_SCHEDULE_ID,
                                            'qty_received': 6}])
     service.post(first['id'])
 
@@ -193,14 +213,15 @@ def test_drafts_do_not_consume_limit_but_post_checks_cumulative(monkeypatch):
     assert conn.execute('SELECT status FROM deliveries WHERE id = ?',
                         [second['id']]).fetchone()[0] == 'draft'
     assert _posted_return_qty(conn) == 6.0
+    assert _returned_qty(conn) == 6.0
 
 
-def test_over_limit_rejected_on_create(monkeypatch):
-    _enable_contract(monkeypatch)
+def test_over_limit_rejected_on_create():
     conn = _db()
     service = ReceiptService(rt.MemDS(conn))
 
     prepared, _created = _create(service, lines=[{'source_line_id': ORIGIN_LINE_ID,
+                                                  'schedule_id': RETURN_SCHEDULE_ID,
                                                   'qty_received': 8}])
     service.post(_created['id'])
     assert _posted_return_qty(conn) == 8.0
@@ -208,12 +229,13 @@ def test_over_limit_rejected_on_create(monkeypatch):
     prepared, _order, _doc_type = service.prepare_header(_header())
     with pytest.raises(ReceiptError) as error:
         service.create_receipt(
-            prepared, [{'source_line_id': ORIGIN_LINE_ID, 'qty_received': 4}])
+            prepared, [{'source_line_id': ORIGIN_LINE_ID,
+                        'schedule_id': RETURN_SCHEDULE_ID,
+                        'qty_received': 4}])
     assert error.value.rule == 'RV_RETURN_OVER_LIMIT'
 
 
-def test_reason_required_when_contract_enabled(monkeypatch):
-    _enable_contract(monkeypatch)
+def test_reason_required_when_contract_enabled():
     service = ReceiptService(rt.MemDS(_db()))
 
     with pytest.raises(ReceiptError) as error:
@@ -221,8 +243,7 @@ def test_reason_required_when_contract_enabled(monkeypatch):
     assert error.value.rule == 'RV_REASON_REQUIRED'
 
 
-def test_source_delivery_must_be_opposite_direction(monkeypatch):
-    _enable_contract(monkeypatch)
+def test_source_delivery_must_be_opposite_direction():
     conn = _db()
     conn.execute("UPDATE deliveries SET direction = 'outbound' WHERE id = ?",
                  [ORIGIN_DELIVERY_ID])

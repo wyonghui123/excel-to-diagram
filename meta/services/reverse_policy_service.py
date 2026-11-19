@@ -67,15 +67,18 @@ def load_reverse_policies(path: Optional[Path] = None) -> List[Dict[str, Any]]:
     return parsed
 
 
-def resolve_reverse_contract(bo: str, source_doc_type: Optional[str]) -> Optional[Dict[str, Any]]:
-    """按行 BO + 类型取启用的契约实例。
+def resolve_reverse_contract(bo: str, source_doc_type: Optional[str],
+                             enabled_only: bool = True) -> Optional[Dict[str, Any]]:
+    """按行 BO + 类型取契约实例。
 
     判别键优先 `doc_type`（统一交付对象），缺失时回落 `source_doc_type`（旧对象）。
+    `enabled_only=False` 时也返回已登记但 `enabled=false` 的契约，用于区分
+    「未登记」与「契约关闭」（R-RV-15）。
     """
     if not source_doc_type:
         return None
     for contract in load_reverse_policies():
-        if not contract.get("enabled"):
+        if enabled_only and not contract.get("enabled"):
             continue
         if contract.get("line_bo") != bo:
             continue

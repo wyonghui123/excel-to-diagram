@@ -106,7 +106,7 @@
 | `reason.scope` | `header` / `line` | `header` | |
 | `reason.field` | 列名 | `reason_code` | |
 | `reason.required_when` | 条件 | `doc_type=purchase_return` | |
-| `enabled` | 布尔 | 统一交付上线前置 `false` | 开关 |
+| `enabled` | 布尔 | Step 2 起为 `true` | 开关 |
 
 ### 3.2 种子（并入 `meta/seeds/reverse_policy.yaml`）
 
@@ -144,7 +144,7 @@
     scope: header
     field: reason_code
     required_when: "doc_type=purchase_return"
-  enabled: false
+  enabled: true
 ```
 
 ---
@@ -213,11 +213,10 @@
 | `qty_received / qty_rejected` | `arrived_qty / rejected_qty` | Step 2 |
 | `reversal_of_receipt_id` | `reversal_of_id` | Step 2 |
 
-### 6.2 过渡态（统一交付未上线前）
+### 6.2 过渡态
 
-- 保持 `VENDOR_RETURN` 现有实现，**冻结新增开发**；
-- 新增字段只允许加在 schema 与契约种子上，不写进 `receipt_service` 的逆向路径；
-- 契约种子 `enabled: false`，统一交付上线后置 `true`。
+- Step 2 已完成：`deliveries` / `delivery_lines` 上线，契约种子 `enabled: true`；
+- 旧 `VENDOR_RETURN` 执行路径已退役（单据类型种子保留，作为 `document_category` 判别来源）；
 
 ### 6.3 迁移契约
 
@@ -282,8 +281,8 @@
 
 1. `deliveries` / `delivery_lines` 建表与 `doc_type` 配置（Phase 2 Step 1）；
 2. `receipt` → `purchase_delivery` 迁移（Step 2），退货随同一并迁移；
-3. 契约种子置 `enabled: true` 并接入统一过账服务（装配已实现：`prepare_reverse_delivery_header` / `_post_reverse_delivery`，2026-11-19；种子仍保持 `false`）；
-4. `origin_receipt_id → origin_delivery_id` 等字段迁移；
+3. 契约种子置 `enabled: true` 并接入统一过账服务（`prepare_reverse_delivery_header` / `_post_reverse_delivery`，2026-11-19 完成）；
+4. `origin_receipt_id → origin_delivery_id` 等字段迁移（**暂缓**：被 action / 测试 / vendor invoice 间接引用，且 schema 版本号与并行开发冲突风险高）；
 5. 旧 `VENDOR_RETURN` 类型与 `receipt_service` 逆向路径退役。
 
 ### 10.3 需要与统一交付作者约定

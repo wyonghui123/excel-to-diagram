@@ -69,11 +69,12 @@ def test_purchase_return_seed_fields():
         'required_when': 'doc_type=purchase_return'}
 
 
-def test_purchase_return_disabled_until_unified_delivery():
+def test_purchase_return_enabled_in_step2():
     contract = _contract(PURCHASE_RETURN)
-    assert contract['enabled'] is False
-    # enabled=false ⇒ resolve 不装配（R-RV-15）
-    assert rps.resolve_reverse_contract(DELIVERY_LINE, PURCHASE_RETURN) is None
+    assert contract['enabled'] is True
+    # Step 2：启用后 resolve 正常装配（R-RV-15 关闭分支由写路径用例覆盖）
+    assert rps.resolve_reverse_contract(
+        DELIVERY_LINE, PURCHASE_RETURN) is contract
     assert rps.get_contract_by_role('vendor_return') is contract
 
 

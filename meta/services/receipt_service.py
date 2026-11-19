@@ -141,10 +141,8 @@ INVENTORY_DIRECTION_BY_CONTRACT = {
     'inbound': 'in', 'outbound': 'out', 'reverse': 'in',
 }
 
-#: 退货出库移动类型与边规则（D6；红冲时方向由库存原语自动翻转）
-RETURN_TXN_TYPE = 'RETURN_TO_VENDOR'
+#: 入库移动类型与边规则（红冲时方向由库存原语自动翻转）
 INBOUND_EDGE_RULE = 'receipt_line_to_inventory_txn'
-RETURN_EDGE_RULE = 'receipt_line_to_return_out_txn'
 
 STATUS_DRAFT = 'draft'
 STATUS_POSTED = 'posted'
@@ -269,12 +267,17 @@ class ReceiptService:
         if source_type == SOURCE_UNORDERED:
             return self.prepare_unordered_header(header)
         # 逆向契约：来源类型只决定装配哪个实例，方向 / 库存类型 / 边规则取自契约
-        contract = self._resolve_reverse_contract(
-            source_type, self._delivery_doc_type(header))
+        delivery_doc_type = self._delivery_doc_type(header)
+        contract = self._resolve_reverse_contract(source_type, delivery_doc_type)
         if contract:
             if contract.get('line_bo') == 'delivery_line':
                 return self.prepare_reverse_delivery_header(header, contract)
             return self.prepare_reverse_header(header, contract)
+        # R-RV-15：契约已登记但关闭时禁止落旧路径
+        if self._reverse_contract_disabled(source_type, delivery_doc_type):
+            raise ReceiptError(
+                '该单据类型对应的逆向契约未启用',
+                field_name='document_type_id', rule='RV_CONTRACT_DISABLED')
         if source_type not in SOURCE_SUPPORTED:
             raise ReceiptError(
                 '来源单据类型 %s 暂不支持收货' % source_type,
@@ -335,6 +338,17 @@ class ReceiptService:
         """统一交付逆向契约：判别键 = 交付 doc_type（不写来源分支）。"""
         return self._resolve_reverse_contract(
             header.get('source_doc_type'), self._delivery_doc_type(header))
+
+    def _reverse_contract_disabled(self, source_type: Any,
+                                   doc_type: Any = None) -> bool:
+        """契约已登记但 `enabled=false`（R-RV-15：区分未登记与契约关闭）。"""
+        from meta.services.reverse_policy_service import resolve_reverse_contract
+        contract = resolve_reverse_contract(
+            'receipt_line', source_type, enabled_only=False)
+        if contract is None and not _blank(doc_type):
+            contract = resolve_reverse_contract(
+                'delivery_line', doc_type, enabled_only=False)
+        return contract is not None
 
     def _sales_return_receipt_mode(self) -> str:
         """读取逆向开关；未配置 / 参数缺失时回落现状（发运确认即入库）。"""
@@ -705,11 +719,19 @@ class ReceiptService:
                                         ) -> Dict[str, Any]:
         """统一交付逆向行校验（R-RV-16 ~ R-RV-21）。"""
         line = dict(line or {})
-        # R-RV-23：逆向行不挂计划行（不做正向累加）
+        # R-RV-23：逆向行可挂退货订单计划行（供投影定位），但不得写正向累加；
+        # 计划行必须属于本单来源订单。
         if not _blank(line.get('schedule_id')):
-            raise ReceiptError('该来源不得挂载到货计划行',
-                               field_name='schedule_id',
-                               rule='RV_SCHEDULE_INVALID')
+            schedule = self._load_schedule(line.get('schedule_id'))
+            if schedule is None or str(schedule.get('order_id')) != str(
+                    header.get('source_doc_id')):
+                raise ReceiptError('计划行不存在或不属于该退货来源订单',
+                                   field_name='schedule_id',
+                                   rule='RC_SCHEDULE_INVALID')
+            if _blank(line.get('order_id')):
+                line['order_id'] = schedule.get('order_id')
+            if _blank(line.get('order_line_id')):
+                line['order_line_id'] = schedule.get('line_id')
 
         line_field = ((contract.get('reference') or {}).get('line_field')
                       or 'source_line_id')
@@ -790,10 +812,10 @@ class ReceiptService:
         line = checked['line']
         source_line = checked['source_line']
         return {
-            'schedule_id': None,
+            'schedule_id': line.get('schedule_id') or None,
             'source_line_id': source_line.get('id'),
-            'order_id': None,
-            'order_line_id': None,
+            'order_id': line.get('order_id'),
+            'order_line_id': line.get('order_line_id'),
             'item_id': line.get('item_id') or source_line.get('item_id'),
             'uom_id': line.get('uom_id') or source_line.get('uom_id'),
             'qty_received': float(line.get('qty_received') or 0),
@@ -1175,7 +1197,12 @@ class ReceiptService:
             raise ReceiptError(
                 '红字收货单不支持独立过账，请走原单红冲',
                 field_name='document_type_id', rule='RC_CATEGORY_INVALID')
-        is_return = category == DOC_CATEGORY_RETURN
+        # R-RV-15：契约已登记但关闭时，历史草稿也不得落旧路径
+        if self._reverse_contract_disabled(
+                header.get('source_doc_type'), self._delivery_doc_type(header)):
+            raise ReceiptError(
+                '该单据类型对应的逆向契约未启用',
+                field_name='document_type_id', rule='RV_CONTRACT_DISABLED')
         lines = self._load_lines(receipt_id)
         if not lines:
             raise ReceiptError('收货单没有任何行，禁止过账',
@@ -1191,18 +1218,11 @@ class ReceiptService:
         self._require_vendor(header)
 
         # 1. 行校验（R-RC-1 ~ R-RC-4 / R-RC-15 / R-RC-17）
-        checked = [self._validate_line(line, order, doc_type, for_post=True,
-                                       is_return=is_return)
+        checked = [self._validate_line(line, order, doc_type, for_post=True)
                    for line in lines]
 
-        # D6：退货出库前校验可退量与序列号在库（写副作用前必须通过）
-        if is_return:
-            for item in checked:
-                self._assert_return_limit(order, item['line'], item['net'])
-            self._precheck_receipt_return_serials(header)
-        else:
-            # P6a §6.1：序列号录号前置校验（最后一步做写副作用前必须通过）
-            self._validate_serial_tracking(header, checked)
+        # P6a §6.1：序列号录号前置校验（最后一步做写副作用前必须通过）
+        self._validate_serial_tracking(header, checked)
 
         order_ids = set()
         for item in checked:
@@ -1210,10 +1230,6 @@ class ReceiptService:
             net = item['net']
             schedule = item['schedule']
             order_ids.add(schedule['order_id'])
-
-            if is_return:
-                # 退货是正向新事实：不写需求分配，退货量由 returned_qty 独立承接
-                continue
 
             # 2. 需求分配（标准单按剩余占比拆）
             if net > 0:
@@ -1235,30 +1251,19 @@ class ReceiptService:
 
         # 6. 库存过账（同事务；开关关闭时内部自动跳过）
         #    · standard：入库 RCV_PO，边规则 receipt_line_to_inventory_txn；
-        #    · return  ：出库 RETURN_TO_VENDOR + direction=out，边规则
-        #                receipt_line_to_return_out_txn；
         #    · red     ：不会到达此处（reverse 流程直接置 posted）。
-        if is_return:
-            txns = self._post_receipt_inventory(
-                header, checked, RETURN_TXN_TYPE, direction='out')
-            self._write_receipt_inbound_edges(
-                checked, txns, rule_id=RETURN_EDGE_RULE)
-            self._register_receipt_return_serials(header, txns)
-            for item in checked:
-                self.recompute_schedule_returned(item['schedule']['id'])
-        else:
-            txns = self._post_receipt_inventory(header, checked, 'RCV_PO')
-            # DOC_FLOW 阶段 2：收货行 → 入库事务（attach 既有事务）
-            self._write_receipt_inbound_edges(
-                checked, txns, rule_id=INBOUND_EDGE_RULE)
-            # P6a §5 register_receipt：建号 / 复用、写 receive 事件与 link、
-            # 主档置 in_stores。只处理标准收货；红字 / TO 不走本支路。
-            self._register_receipt_serials(header, checked)
-            # P6a-2 §11.5：按行 hu_no 建箱 / 装箱（表缺失时自动 no-op）
-            self._register_receipt_hus(header)
+        txns = self._post_receipt_inventory(header, checked, 'RCV_PO')
+        # DOC_FLOW 阶段 2：收货行 → 入库事务（attach 既有事务）
+        self._write_receipt_inbound_edges(
+            checked, txns, rule_id=INBOUND_EDGE_RULE)
+        # P6a §5 register_receipt：建号 / 复用、写 receive 事件与 link、
+        # 主档置 in_stores。只处理标准收货；红字 / TO 不走本支路。
+        self._register_receipt_serials(header, checked)
+        # P6a-2 §11.5：按行 hu_no 建箱 / 装箱（表缺失时自动 no-op）
+        self._register_receipt_hus(header)
 
-        logger.info('[receipt] posted id=%s return=%s lines=%s',
-                    header['id'], is_return, len(checked))
+        logger.info('[receipt] posted id=%s lines=%s',
+                    header['id'], len(checked))
         return {'id': header['id'], 'status': STATUS_POSTED,
                 'idempotent': False, 'order_ids': sorted(order_ids)}
 
@@ -2546,8 +2551,7 @@ class ReceiptService:
 
     def _validate_line(self, line: Dict[str, Any], order: Dict[str, Any],
                        doc_type: Dict[str, Any],
-                       for_post: bool = False,
-                       is_return: bool = False) -> Dict[str, Any]:
+                       for_post: bool = False) -> Dict[str, Any]:
         """R-RC-1 ~ R-RC-4 / R-RC-15 / R-RC-17 + 冗余列一致性。"""
         line = dict(line or {})
         source_type = 'purchase_order'
@@ -2593,10 +2597,6 @@ class ReceiptService:
             raise ReceiptError('收货数量必须大于 0', field_name='qty_received',
                                rule='RC_QTY_INVALID')
         rejected = _dec(line.get('qty_rejected') or 0, 'qty_rejected')
-        if is_return and rejected > 0:
-            raise ReceiptError('采购退货出库不允许拒收数量',
-                               field_name='qty_rejected',
-                               rule='RC_RETURN_REJECTED_NOT_ALLOWED')
         if rejected < 0 or rejected > received:
             raise ReceiptError('拒收数量须在 0 ~ 收货数量之间',
                                field_name='qty_rejected', rule='RC_QTY_INVALID')
@@ -3198,38 +3198,6 @@ class ReceiptService:
                 '收货单类别（%s）与来源采购订单类别（%s）不一致'
                 % (receipt_category, order_category),
                 field_name='document_type_id', rule='RC_CATEGORY_MISMATCH')
-
-    def _assert_return_limit(self, order: Dict[str, Any],
-                             line: Dict[str, Any], net: Decimal) -> None:
-        """D16：按原收货单 + 物料聚合，退货总量不得超过原净收量。"""
-        origin_receipt_id = (order or {}).get('origin_receipt_id')
-        item_id = line.get('item_id')
-        if _blank(origin_receipt_id) or _blank(item_id) or net <= 0:
-            return
-        original = self.ds.query(
-            'SELECT COALESCE(SUM(l.qty_received - l.qty_rejected), 0) AS qty '
-            'FROM %s l WHERE l.receipt_id = ? AND l.item_id = ? '
-            'AND l.status = ?' % _line_table(),
-            [origin_receipt_id, item_id, STATUS_POSTED])
-        original_qty = _dec(original[0].get('qty') if original else 0)
-        used = self.ds.query(
-            'SELECT COALESCE(SUM(l.qty_received - l.qty_rejected), 0) AS qty '
-            'FROM %s l '
-            'JOIN %s r ON r.id = l.receipt_id '
-            'JOIN %s o ON o.id = r.source_doc_id '
-            "AND r.source_doc_type = 'purchase_order' "
-            'JOIN %s t ON t.id = r.document_type_id '
-            'WHERE o.origin_receipt_id = ? AND l.item_id = ? '
-            'AND r.status = ? AND t.document_category = ? AND r.id <> ?'
-            % (_line_table(), _header_table(), _order_table(), _type_table()),
-            [origin_receipt_id, item_id, STATUS_POSTED, DOC_CATEGORY_RETURN,
-             line.get('receipt_id') or 0])
-        used_qty = _dec(used[0].get('qty') if used else 0)
-        if _q4(used_qty + net) > original_qty:
-            raise ReceiptError(
-                '退货数量超过原收货可退量（可退 %s，已退 %s，本单 %s）'
-                % (_q4(original_qty), _q4(used_qty), _q4(net)),
-                field_name='qty_received', rule='RC_RETURN_OVER_LIMIT')
 
     def recompute_schedule_returned(self, schedule_id: Any,
                                     now: Optional[str] = None) -> Decimal:
