@@ -436,19 +436,29 @@ class SchemaGenerator:
         columns = []
         foreign_keys = []
         seen_db_columns = set()
-        
+        tenant_scope = resolve_tenancy(meta_object) == "tenant"
+        tenant_unique_columns = []
+
         for field in meta_object.get_persistent_fields():
             if field.db_column in seen_db_columns:
                 continue
             seen_db_columns.add(field.db_column)
-            col_def = self._generate_column_definition(field, meta_object.table_name)
+            col_def = self._generate_column_definition(
+                field, meta_object.table_name, tenant_scoped=tenant_scope
+            )
             columns.append(col_def)
+            # [T7.6] 租户表唯一列改为复合约束（tenant_id + 原列），避免跨租户冲突
+            if tenant_scope and field.unique and field.id != "id" and field.db_column != "tenant_id":
+                tenant_unique_columns.append(field.db_column)
 
         # [租户 P1 2026-11-17] tenant 表统一追加行级隔离列（与 v286 ALTER 列序一致）
-        if resolve_tenancy(meta_object) == "tenant" and "tenant_id" not in seen_db_columns:
+        if tenant_scope and "tenant_id" not in seen_db_columns:
             columns.append(
                 "tenant_id INTEGER NOT NULL DEFAULT {0}".format(DEFAULT_TENANT_ID)
             )
+
+        for column in tenant_unique_columns:
+            columns.append("UNIQUE (tenant_id, {0})".format(column))
         
         for relation in meta_object.relations:
             # 【2026-10-06】原仅 PARENT_CHILD 生成 FK。但 yaml 中以 `type: reference`
@@ -550,8 +560,14 @@ class SchemaGenerator:
         return sql
     
     def _generate_column_definition(self, field: MetaField,
-                                    table_name: Optional[str] = None) -> str:
-        """生成列定义"""
+                                    table_name: Optional[str] = None,
+                                    tenant_scoped: bool = False) -> str:
+        """生成列定义
+
+        ``tenant_scoped=True``（租户表）时不输出列内联 ``UNIQUE``，改由
+        :meth:`generate_create_table` 生成 ``UNIQUE (tenant_id, <col>)`` 复合约束，
+        避免新表落成跨租户全局唯一（T7.6）。
+        """
         parts = [field.db_column]
         
         col_type = self._sql_type(field)
@@ -562,7 +578,7 @@ class SchemaGenerator:
                 parts.append("PRIMARY KEY AUTOINCREMENT" if self.dialect == "sqlite" else "PRIMARY KEY AUTO_INCREMENT")
             else:
                 parts.append("PRIMARY KEY")
-        elif field.unique:
+        elif field.unique and not tenant_scoped:
             parts.append("UNIQUE")
         
         if field.required and field.id != "id":
@@ -639,7 +655,12 @@ class SchemaGenerator:
             
             if not columns:
                 continue
-            
+
+            # [T7.6] 租户表的唯一索引补 tenant_id 前导列，避免新表跨租户同值冲突
+            if index.unique and resolve_tenancy(meta_object) == "tenant":
+                if not any(str(col).lower() == "tenant_id" for col in columns):
+                    columns = ["tenant_id"] + columns
+
             columns_str = ", ".join(columns)
             
             if index.index_type == IndexType.PARTIAL and index.condition:

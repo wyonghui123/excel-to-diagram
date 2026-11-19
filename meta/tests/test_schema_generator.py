@@ -326,6 +326,79 @@ def test_schema_comparator_detects_type_drift(tmp_path):
         {"column": "amount", "declared": "REAL", "actual": "TEXT"}]
 
 
+def test_tenant_table_unique_columns_use_composite_constraint():
+    """[T7.6] 租户表的唯一列输出 UNIQUE(tenant_id, col)，而非列内联全局 UNIQUE。"""
+    generator = SchemaGenerator(dialect="sqlite")
+    obj = MetaObject(
+        id="tenant_user_obj",
+        name="租户用户",
+        table_name="users",
+        fields=[
+            MetaField(id="id", name="ID", field_type=FieldType.INTEGER,
+                      db_column="id", required=True, unique=True),
+            MetaField(id="code", name="编码", field_type=FieldType.STRING,
+                      db_column="code", unique=True),
+        ],
+    )
+
+    sql = generator.generate_create_table(obj)
+
+    assert "code VARCHAR(200) UNIQUE" not in sql
+    assert "UNIQUE (tenant_id, code)" in sql
+    assert "id INTEGER PRIMARY KEY AUTOINCREMENT" in sql
+
+
+def test_platform_table_keeps_inline_unique():
+    """[T7.6] 平台表不受影响：唯一列仍为列内联 UNIQUE。"""
+    generator = SchemaGenerator(dialect="sqlite")
+    obj = MetaObject(
+        id="platform_perm_obj",
+        name="权限集",
+        table_name="permission_sets",
+        fields=[
+            MetaField(id="id", name="ID", field_type=FieldType.INTEGER,
+                      db_column="id", required=True, unique=True),
+            MetaField(id="code", name="编码", field_type=FieldType.STRING,
+                      db_column="code", unique=True),
+        ],
+    )
+
+    sql = generator.generate_create_table(obj)
+
+    assert "code VARCHAR(200) UNIQUE" in sql
+    assert "UNIQUE (tenant_id, code)" not in sql
+
+
+def test_tenant_unique_index_prepends_tenant_id():
+    """[T7.6] 租户表唯一索引补 tenant_id 前导列；普通索引保持原列。"""
+    generator = SchemaGenerator(dialect="sqlite")
+    obj = MetaObject(
+        id="tenant_index_obj",
+        name="租户用户",
+        table_name="users",
+        fields=[
+            MetaField(id="id", name="ID", field_type=FieldType.INTEGER,
+                      db_column="id", required=True, unique=True),
+            MetaField(id="code", name="编码", field_type=FieldType.STRING,
+                      db_column="code"),
+            MetaField(id="status", name="状态", field_type=FieldType.STRING,
+                      db_column="status"),
+        ],
+        indexes=[
+            MetaIndex(fields=["code"], name="idx_users_code_unique", unique=True),
+            MetaIndex(fields=["status"], name="idx_users_status", unique=False),
+        ],
+    )
+
+    indexes = generator.generate_create_index(obj)
+
+    unique_sql = next(sql for sql in indexes if "idx_users_code_unique" in sql)
+    normal_sql = next(sql for sql in indexes if "idx_users_status" in sql)
+    assert "UNIQUE INDEX" in unique_sql
+    assert "(tenant_id, code)" in unique_sql
+    assert "tenant_id" not in normal_sql
+
+
 def run_all_tests():
     print("=" * 60)
     print("Schema 生成器测试")

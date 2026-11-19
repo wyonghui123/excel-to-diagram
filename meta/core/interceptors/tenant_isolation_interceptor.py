@@ -10,6 +10,7 @@
 - 更新/删除: 校验 ``old_data['tenant_id']``，不匹配抛 ``TenantMismatchError``（403）。
 - 后置: 复核结果行 tenant_id，剔除异常行并告警（兜底 raw SQL 漏筛）。
 - ``TENANT_ENFORCE_ENABLED=0/false`` 时不做查询过滤，仅打标 + 后置复核日志。
+- 平台租户 0：视为跨租户运维作用域，「不过滤」也不强制改写写入归属（T7.7）。
 
 priority=10，必须早于 DataPermissionInterceptor(30)。
 """
@@ -21,7 +22,7 @@ import os
 from typing import Any, Optional
 
 from meta.core.interceptors.base import Interceptor
-from meta.core.tenancy import TENANT_SCOPED_TABLES
+from meta.core.tenancy import PLATFORM_TENANT_ID, TENANT_SCOPED_TABLES
 
 logger = logging.getLogger(__name__)
 
@@ -83,23 +84,29 @@ class TenantIsolationInterceptor(Interceptor):
     def before_action(self, context) -> None:
         tid = self._tenant_id(context)
         enforce = is_tenant_enforce_enabled()
+        platform = tid == PLATFORM_TENANT_ID
         context.extra['tenant_id'] = tid
         context.extra['tenant_enforce'] = enforce
+        context.extra['tenant_bypass'] = platform
 
         action = context.action
         if action in QUERY_ACTIONS:
-            if enforce:
+            # 平台租户 0 = 跨租户运维作用域：不过滤（而不是 tenant_id = 0）
+            if enforce and not platform:
                 context.extra['tenant_conditions'] = [
                     {'type': 'raw', 'expr': 'tenant_id = ?', 'params': [tid]}
                 ]
             return
 
         if action == 'crud_create':
-            # 写入侧始终强制归属（防客户端伪造 tenant_id）
-            context.params['tenant_id'] = tid
+            # 写入侧始终强制归属（防客户端伪造 tenant_id）；平台作用域不强制 0
+            if not platform:
+                context.params['tenant_id'] = tid
             return
 
         if action in ('crud_update', 'crud_delete'):
+            if platform:
+                return
             owner = self._load_row_tenant(context)
             if owner is None:
                 return  # 行不存在：交给持久化层返回"记录不存在"
@@ -137,7 +144,7 @@ class TenantIsolationInterceptor(Interceptor):
         if result is None or not getattr(result, 'data', None):
             return
         tid = context.extra.get('tenant_id', getattr(context, 'tenant_id', None))
-        if tid is None:
+        if tid is None or int(tid) == PLATFORM_TENANT_ID:
             return
         data = result.data
         if isinstance(data, dict) and not isinstance(data.get('items'), list):

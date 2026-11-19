@@ -24,6 +24,11 @@ _SESSION_KEY = 'tenant_id'
 #: 后台线程 / 异步 worker 的显式租户覆盖（优先于 g/session）
 _TENANT_OVERRIDE: ContextVar[Optional[int]] = ContextVar('tenant_override', default=None)
 
+#: 系统作用域（跨租户 / 平台运维 / 登录认证）显式旁路，值为理由（用于审计）
+_SYSTEM_SCOPE: ContextVar[Optional[str]] = ContextVar('system_scope', default=None)
+
+_audit_logger = logging.getLogger('meta.tenant.audit')
+
 
 @contextmanager
 def tenant_scope(tenant_id: Optional[int]):
@@ -33,6 +38,50 @@ def tenant_scope(tenant_id: Optional[int]):
         yield
     finally:
         _TENANT_OVERRIDE.reset(token)
+
+
+def _operator() -> str:
+    """当前操作者标识（审计用）；拿不到返回 ``anonymous``。"""
+    g = _request_g()
+    if g is not None:
+        operator = getattr(g, 'user_id', None)
+        if operator is not None:
+            return str(operator)
+    try:
+        from flask import session
+
+        operator = session.get('user_id')
+        if operator is not None:
+            return str(operator)
+    except Exception:  # noqa: BLE001 - 无 session
+        pass
+    return 'anonymous'
+
+
+@contextmanager
+def system_scope(reason: str = 'system'):
+    """显式声明系统作用域：跨租户 / 平台运维 / 登录认证。
+
+    进入后租户改写钩子不注入单租户谓词（SQL 原样执行），退出自动还原。
+    每次进入都写审计日志（理由 + 操作者 + 进入前租户），平台运维按租户 0 记录。
+    """
+    reason_text = str(reason or 'system')
+    _audit_logger.warning(
+        '[TenantAudit] system_scope enter reason=%s operator=%s tenant=%s',
+        reason_text,
+        _operator(),
+        explicit_tenant_id(),
+    )
+    token = _SYSTEM_SCOPE.set(reason_text)
+    try:
+        yield
+    finally:
+        _SYSTEM_SCOPE.reset(token)
+
+
+def is_system_scope() -> bool:
+    """当前是否处于 ``system_scope`` 显式旁路中。"""
+    return _SYSTEM_SCOPE.get() is not None
 
 
 def is_enforce_enabled() -> bool:
@@ -58,8 +107,12 @@ def set_tenant_context(tenant_id: int) -> None:
         g.tenant_id = int(tenant_id)
 
 
-def current_tenant_id() -> int:
-    """当前租户 ID。override → g → session → 默认租户 1。"""
+def explicit_tenant_id() -> Optional[int]:
+    """调用方显式提供的租户 ID（override → g → session）；无上下文返回 None。
+
+    与 :func:`current_tenant_id` 的区别：不回落默认租户 1，供 fail-closed 路径
+    （``TENANT_SQL_REWRITE=enforce`` 的改写/写入钩子）判断「上下文是否真的存在」。
+    """
     override = _TENANT_OVERRIDE.get()
     if override is not None:
         return int(override)
@@ -81,10 +134,13 @@ def current_tenant_id() -> int:
         tenant_id = int(raw)
         set_tenant_context(tenant_id)
         return tenant_id
+    return None
 
-    if g is not None:
-        g.tenant_id = DEFAULT_TENANT_ID
-    return DEFAULT_TENANT_ID
+
+def current_tenant_id() -> int:
+    """当前租户 ID。override → g → session → 默认租户 1（兼容旧调用）。"""
+    tenant_id = explicit_tenant_id()
+    return DEFAULT_TENANT_ID if tenant_id is None else tenant_id
 
 
 def resolve_user_tenant(user_id: Any, data_source: Any = None) -> Optional[int]:
@@ -97,10 +153,11 @@ def resolve_user_tenant(user_id: Any, data_source: Any = None) -> Optional[int]:
             from meta.core.datasource import get_platform_data_source
 
             ds = get_platform_data_source()
-        cursor = ds.execute(
-            "SELECT tenant_id FROM users WHERE id = ?", [int(user_id)]
-        )
-        row = cursor.fetchone()
+        with system_scope('auth:resolve_user_tenant'):
+            cursor = ds.execute(
+                "SELECT tenant_id FROM users WHERE id = ?", [int(user_id)]
+            )
+            row = cursor.fetchone()
         if not row or row[0] is None:
             return None
         return int(row[0])

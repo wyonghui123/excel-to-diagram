@@ -55,8 +55,16 @@ class PermissionCache:
         bo_id: str,
         role_ids: Optional[List[int]] = None,
         parameters: Optional[Dict[str, Any]] = None,
+        tenant_id: Optional[int] = None,
     ) -> str:
-        """生成缓存 key"""
+        """生成缓存 key
+
+        [T7.7] 前缀当前租户：平台运维切换租户后，同一 user 不会复用旧租户的权限决策。
+        """
+        if tenant_id is None:
+            from meta.core.tenant_context import current_tenant_id
+
+            tenant_id = current_tenant_id()
         role_part = (
             hashlib.md5(
                 json.dumps(sorted(role_ids or []), default=str).encode()
@@ -67,7 +75,7 @@ class PermissionCache:
                 json.dumps(parameters or {}, default=str, sort_keys=True).encode()
             ).hexdigest()[:8]
         )
-        return f"u{user_id}:b{bo_id}:r{role_part}:p{param_part}"
+        return f"t{int(tenant_id)}:u{user_id}:b{bo_id}:r{role_part}:p{param_part}"
 
     def get(self, key: str) -> Optional[List[Dict[str, Any]]]:
         """获取缓存值（过期或不存在返回 None）"""

@@ -209,21 +209,78 @@ class SQLDataSource(DataSource):
             logger.error("Create index failed: %s", str(e))
             return False
     
+    @staticmethod
+    def _tenant_sql_rewrite_mode() -> str:
+        """租户 SQL 改写模式（``TENANT_SQL_REWRITE``，默认 off）。"""
+        return os.environ.get('TENANT_SQL_REWRITE', 'off').strip().lower()
+
+    def _tenant_rewrite_sql(self, command: str, params: Optional[tuple]):
+        """执行入口统一改写租户谓词（T5.2 / T7.5，MySQL/PG 共用）。
+
+        - ``off`` / 非法值：原样执行
+        - ``shadow``：只记录不改写
+        - ``enforce``：没有显式租户上下文时由改写器抛 ``TenantContextMissingError``
+          （不再回落默认租户 1）
+        - ``system_scope``：显式跨租户/平台白名单，原样执行
+        """
+        mode = self._tenant_sql_rewrite_mode()
+        if mode not in ('shadow', 'enforce'):
+            return command, params
+
+        from meta.core.tenant_context import explicit_tenant_id, is_system_scope
+
+        if is_system_scope():
+            return command, params
+
+        from meta.core.tenant_sql_rewriter import rewrite_sql
+
+        tenant_id = explicit_tenant_id() if mode == 'enforce' else None
+        return rewrite_sql(command, params, tenant_id=tenant_id, mode=mode, data_source=self)
+
+    def _tenant_write_value(self, table_name: str) -> Optional[int]:
+        """写路径应落库的租户 ID（fail-closed，T7.5）。
+
+        - 默认 ``off`` / ``shadow``：沿用 ``current_tenant_id()``（无上下文回落 1，保持旧行为）
+        - ``enforce``：只接受显式上下文，缺失抛 ``TenantContextMissingError``
+        - ``system_scope``：返回 None，表示旁路由调用方显式 data / 列默认值决定
+        """
+        from meta.core.tenant_context import (
+            current_tenant_id,
+            explicit_tenant_id,
+            is_system_scope,
+        )
+
+        if is_system_scope():
+            return None
+        if self._tenant_sql_rewrite_mode() != 'enforce':
+            return current_tenant_id()
+
+        tenant_id = explicit_tenant_id()
+        if tenant_id is None:
+            from meta.core.tenant_sql_rewriter import TenantContextMissingError
+
+            raise TenantContextMissingError(
+                'tenant context is required to write tenant-scoped table: %s' % table_name
+            )
+        return tenant_id
+
     def insert(self, table_name: str, data: Dict[str, Any]) -> Optional[Any]:
         """插入记录"""
         table_name = validate_table_name(table_name)
-        # [租户模型 P2] 写路径单一收口：
-        # 1) 显式 tenant_id=None → 剔除，交给列默认值（DEFAULT 1）；
+        # [租户模型 P2/T7.5] 写路径单一收口：
+        # 1) 显式 tenant_id=None → 剔除，交给列默认值（DEFAULT 1）；enforce 下无上下文则拒绝；
         # 2) 未显式给值且表有该列 → 自动落当前租户上下文（后台线程可用 tenant_scope 覆盖）。
         if data.get('tenant_id', 0) is None:
+            self._tenant_write_value(table_name)
             data = {k: v for k, v in data.items() if k != 'tenant_id'}
         elif 'tenant_id' not in data:
             try:
-                from meta.core.tenant_context import current_tenant_id
                 from meta.core.tenant_sql_guard import has_tenant_column
 
                 if has_tenant_column(self, table_name):
-                    data = dict(data, tenant_id=current_tenant_id())
+                    tenant_id = self._tenant_write_value(table_name)
+                    if tenant_id is not None:
+                        data = dict(data, tenant_id=tenant_id)
             except Exception:  # noqa: BLE001 - 探针失败不阻断写入
                 logger.debug('[SQLDataSource.insert] tenant_id 自动落值跳过 table=%s', table_name)
         columns = list(data.keys())
@@ -576,23 +633,26 @@ class SQLDataSource(DataSource):
         if not data_list:
             return 0
 
-        # [租户模型 P2] 批量写路径与 insert 同口径：
+        # [租户模型 P2/T7.5] 批量写路径与 insert 同口径：
         # 表有 tenant_id 列时统一落当前租户上下文，显式 tenant_id=None 交给列默认值；
-        # 否则批量导入/批处理会绕过租户归属，数据全部落到默认租户。
+        # enforce 且无显式上下文时 fail-closed（抛 TenantContextMissingError）。
         try:
-            from meta.core.tenant_context import current_tenant_id
             from meta.core.tenant_sql_guard import has_tenant_column
 
             if has_tenant_column(self, table_name):
-                tid = current_tenant_id()
                 normalized = []
                 for item in data_list:
                     if item.get('tenant_id', 0) is None:
+                        self._tenant_write_value(table_name)
                         normalized.append({k: v for k, v in item.items() if k != 'tenant_id'})
                     elif 'tenant_id' in item:
                         normalized.append(item)
                     else:
-                        normalized.append(dict(item, tenant_id=tid))
+                        tid = self._tenant_write_value(table_name)
+                        if tid is None:
+                            normalized.append(item)
+                        else:
+                            normalized.append(dict(item, tenant_id=tid))
                 data_list = normalized
         except Exception:  # noqa: BLE001 - 探针失败不阻断写入
             logger.debug('[SQLDataSource.batch_insert] tenant_id 自动落值跳过 table=%s', table_name)
@@ -832,16 +892,9 @@ class SQLiteAdapter(SQLDataSource):
         return [row[0] for row in cursor.fetchall()]
 
     def execute(self, command: str, params: Optional[tuple] = None) -> Any:
-        # [T5.2] 租户谓词改写：分派前一次完成，shadow 模式只记录不改变 SQL。
-        mode = os.environ.get('TENANT_SQL_REWRITE', 'off').strip().lower()
-        if mode in ('shadow', 'enforce'):
-            from meta.core.tenant_context import current_tenant_id
-            from meta.core.tenant_sql_rewriter import rewrite_sql
-
-            tenant_id = current_tenant_id() if mode == 'enforce' else None
-            command, params = rewrite_sql(
-                command, params, tenant_id=tenant_id, mode=mode, data_source=self
-            )
+        # [T5.2/T7.5] 租户谓词改写：分派前一次完成，shadow 模式只记录不改变 SQL；
+        # enforce 模式无显式上下文时抛 TenantContextMissingError（system_scope 可旁路）。
+        command, params = self._tenant_rewrite_sql(command, params)
 
         # [DECORATIVE] v3.13: 唯一路径 - 池模式 (不再 fallback to _execute_legacy)
         slow = self._slow_query_logger
@@ -1260,6 +1313,8 @@ class MySQLAdapter(SQLDataSource):
         return [row[0] for row in cursor.fetchall()]
     
     def execute(self, command: str, params: Optional[tuple] = None) -> Any:
+        # [T7.5] 与 SQLiteAdapter 同一改写入口（fail-closed + system_scope 白名单）
+        command, params = self._tenant_rewrite_sql(command, params)
         if params:
             return self._cursor.execute(command, params)
         return self._cursor.execute(command)
@@ -1436,6 +1491,8 @@ class PostgreSQLAdapter(SQLDataSource):
         return [row[0] for row in cursor.fetchall()]
     
     def execute(self, command: str, params: Optional[tuple] = None) -> Any:
+        # [T7.5] 与 SQLiteAdapter 同一改写入口（fail-closed + system_scope 白名单）
+        command, params = self._tenant_rewrite_sql(command, params)
         if params:
             return self._cursor.execute(command, params)
         return self._cursor.execute(command)

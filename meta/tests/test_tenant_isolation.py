@@ -367,3 +367,71 @@ def test_org_service_add_member_stamps_tenant_id(tmp_path):
     assert row[0] == 2
 
 
+# ── [T7.7 2026-11-19] 平台租户 0 语义（不过滤）+ 权限缓存租户化 ──
+
+
+def test_platform_tenant_query_bypasses_filter(monkeypatch):
+    monkeypatch.setenv('TENANT_ENFORCE_ENABLED', '1')
+    ctx = _ctx(action='crud_query', tenant_id=0)
+    TenantIsolationInterceptor().before_action(ctx)
+    assert 'tenant_conditions' not in ctx.extra
+    assert ctx.extra['tenant_bypass'] is True
+
+
+def test_platform_tenant_create_not_forced_to_zero(monkeypatch):
+    monkeypatch.setenv('TENANT_ENFORCE_ENABLED', '1')
+    ctx = _ctx(action='crud_create', tenant_id=0)
+    TenantIsolationInterceptor().before_action(ctx)
+    assert 'tenant_id' not in ctx.params
+
+
+def test_platform_tenant_update_cross_tenant_allowed(monkeypatch):
+    monkeypatch.setenv('TENANT_ENFORCE_ENABLED', '1')
+    ctx = _ctx(action='crud_update', tenant_id=0, old_data={'tenant_id': 2})
+    TenantIsolationInterceptor().before_action(ctx)
+    assert 'tenant_id' not in ctx.params
+
+
+def test_platform_tenant_after_action_keeps_foreign_rows():
+    ctx = _ctx(action='crud_query', tenant_id=0)
+    items = [{'id': 1, 'tenant_id': 1}, {'id': 2, 'tenant_id': 2}]
+    ctx.result = ActionResult(success=True, data={'items': list(items), 'total': 2})
+    TenantIsolationInterceptor().after_action(ctx)
+    assert ctx.result.data['items'] == items
+    assert ctx.result.data['total'] == 2
+
+
+def test_perm_cache_key_includes_tenant():
+    from meta.core.perm_cache import PermissionCache
+    from meta.core.tenant_context import tenant_scope
+
+    with tenant_scope(2):
+        key_t2 = PermissionCache.make_key(7, 'user', [1], {'a': 1})
+    with tenant_scope(3):
+        key_t3 = PermissionCache.make_key(7, 'user', [1], {'a': 1})
+    assert key_t2.startswith('t2:')
+    assert key_t2 != key_t3
+
+
+def test_permission_cache_manager_isolates_tenants():
+    from meta.core.tenant_context import tenant_scope
+    from meta.services.permission_cache import PermissionCacheManager
+
+    manager = PermissionCacheManager()
+    calls = []
+
+    def loader():
+        calls.append(1)
+        return 'v'
+
+    with tenant_scope(2):
+        assert manager.get_or_load((1, 'bo', 'read'), loader) == 'v'
+        assert manager.get_or_load((1, 'bo', 'read'), loader) == 'v'
+        assert len(calls) == 1
+
+    with tenant_scope(3):
+        assert manager.get_or_load((1, 'bo', 'read'), loader) == 'v'
+        assert len(calls) == 2
+
+
+

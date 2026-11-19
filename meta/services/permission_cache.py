@@ -311,6 +311,15 @@ class PermissionCacheManager:
         self._l2 = l2 or L2RoleCache(ttl_seconds=300)
         self._l3 = l3 or L3GlobalCache(ttl_seconds=3600)
 
+    def _scoped_key(self, key: Tuple) -> Tuple:
+        """[T7.7] 缓存 key 追加当前租户，避免平台运维切换租户后复用旧权限决策。
+
+        追加在末尾而非首位：``L2RoleCache.invalidate(role_id)`` 仍按 ``key[0]`` 匹配角色。
+        """
+        from meta.core.tenant_context import current_tenant_id
+
+        return tuple(key) + ('tenant', current_tenant_id())
+
     def get_or_load(
         self,
         key: Tuple,
@@ -323,6 +332,8 @@ class PermissionCacheManager:
           L3 命中 → 回填 L1 + L2
           loader  → 回填 L1 + L2 + L3
         """
+        key = self._scoped_key(key)
+
         # L1
         v = self._l1.get(key)
         if v is not None:
