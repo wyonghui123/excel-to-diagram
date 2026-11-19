@@ -44,6 +44,7 @@ from meta.core.doc_flow_attach import attach_edge
 from meta.core.doc_flow_reversal import red_ink_edge, reverse_edge
 from meta.core.doc_flow_schema import POOL_AP_MATCH, POOL_BILLING
 from meta.core.rounding import normalize_decimals, round_amount
+from meta.core.tenant_sql_guard import apply_tenant_scope, tenant_condition
 from meta.services.control_parameter_service import ControlParameterResolver
 from meta.services.sales_order_amount_service import (
     SalesOrderAmountError,
@@ -405,15 +406,20 @@ class VendorInvoiceMatchService:
             return self.ds
 
     # ------------------------------------------------------------------ 基础查询
-    def _rows(self, sql: str, params: Optional[list] = None) -> List[Dict[str, Any]]:
+    def _rows(self, sql: str, params: Optional[list] = None,
+              table: str = '') -> List[Dict[str, Any]]:
         try:
+            if table:
+                sql, params = apply_tenant_scope(
+                    sql, list(params or []), table, data_source=self.ds)
             return self.ds.query(sql, params or []) or []
         except Exception as exc:  # 表缺失等场景按空处理，由调用方给业务错误
             logger.warning('[vendor_invoice] query failed: %s | %s', sql, exc)
             return []
 
-    def _one(self, sql: str, params: Optional[list] = None) -> Optional[Dict[str, Any]]:
-        rows = self._rows(sql, params)
+    def _one(self, sql: str, params: Optional[list] = None,
+             table: str = '') -> Optional[Dict[str, Any]]:
+        rows = self._rows(sql, params, table)
         return rows[0] if rows else None
 
     def _columns(self, table: str) -> set:
@@ -425,7 +431,8 @@ class VendorInvoiceMatchService:
     def _require_header(self, invoice_id: Any) -> Dict[str, Any]:
         if not invoice_id:
             raise VendorInvoiceError('缺少采购发票 ID', 'VI_NOT_FOUND', 'id')
-        row = self._one('SELECT * FROM {0} WHERE id = ?'.format(_header_table()), [_int(invoice_id)])
+        row = self._one('SELECT * FROM {0} WHERE id = ?'.format(_header_table()), [_int(invoice_id)],
+                        _header_table())
         if not row:
             raise VendorInvoiceError('采购发票不存在: {0}'.format(invoice_id), 'VI_NOT_FOUND', 'id')
         return row
@@ -433,23 +440,28 @@ class VendorInvoiceMatchService:
     def _load_lines(self, invoice_id: Any) -> List[Dict[str, Any]]:
         return self._rows(
             'SELECT * FROM {0} WHERE invoice_id = ? ORDER BY line_no, id'.format(_line_table()),
-            [_int(invoice_id)],
+            [_int(invoice_id)], _line_table(),
         )
 
     def _load_line(self, line_id: Any) -> Optional[Dict[str, Any]]:
-        return self._one('SELECT * FROM {0} WHERE id = ?'.format(_line_table()), [_int(line_id)])
+        return self._one('SELECT * FROM {0} WHERE id = ?'.format(_line_table()), [_int(line_id)],
+                         _line_table())
 
     def _schedule(self, schedule_id: Any) -> Optional[Dict[str, Any]]:
-        return self._one('SELECT * FROM {0} WHERE id = ?'.format(_schedule_table()), [_int(schedule_id)])
+        return self._one('SELECT * FROM {0} WHERE id = ?'.format(_schedule_table()), [_int(schedule_id)],
+                         _schedule_table())
 
     def _order_line(self, order_line_id: Any) -> Optional[Dict[str, Any]]:
-        return self._one('SELECT * FROM {0} WHERE id = ?'.format(_order_line_table()), [_int(order_line_id)])
+        return self._one('SELECT * FROM {0} WHERE id = ?'.format(_order_line_table()), [_int(order_line_id)],
+                         _order_line_table())
 
     def _order(self, order_id: Any) -> Optional[Dict[str, Any]]:
-        return self._one('SELECT * FROM {0} WHERE id = ?'.format(_order_table()), [_int(order_id)])
+        return self._one('SELECT * FROM {0} WHERE id = ?'.format(_order_table()), [_int(order_id)],
+                         _order_table())
 
     def _receipt_line(self, receipt_line_id: Any) -> Optional[Dict[str, Any]]:
-        return self._one('SELECT * FROM {0} WHERE id = ?'.format(_receipt_line_table()), [_int(receipt_line_id)])
+        return self._one('SELECT * FROM {0} WHERE id = ?'.format(_receipt_line_table()), [_int(receipt_line_id)],
+                         _receipt_line_table())
 
     def _consumed_qty(self, source_bo: str, source_id: Any, pool: str) -> float:
         """已消耗量（含红字冲减），口径与 v_doc_flow_consumed_qty 一致。"""
@@ -468,7 +480,7 @@ class VendorInvoiceMatchService:
             if receipt_id:
                 row = self._one(
                     'SELECT status, receipt_no FROM {0} WHERE id = ?'.format(_receipt_table()),
-                    [_int(receipt_id)]) or {}
+                    [_int(receipt_id)], _receipt_table()) or {}
                 status = _s(row.get('status')).lower()
                 if status and status not in RECEIPT_STATUS_MATCHABLE:
                     raise VendorInvoiceError(
@@ -518,7 +530,7 @@ class VendorInvoiceMatchService:
         rows = self._rows(
             'SELECT id, default_value, value_type, tolerance_basis, tolerance_direction '
             "FROM control_parameter_defs WHERE code = ? AND status = 'active'",
-            [code],
+            [code], 'control_parameter_defs',
         )
         return rows[0] if rows else None
 
@@ -985,7 +997,7 @@ class VendorInvoiceMatchService:
                 'SELECT payment_term_line_id, ratio_percent, due_date FROM {0} '
                 'WHERE invoice_id = ? ORDER BY schedule_no'.format(
                     _invoice_schedule_table()),
-                [source_id])
+                [source_id], _invoice_schedule_table())
         if not source_rows:
             self._audit(invoice_id, 'schedule_skip', extra={
                 'schedule_skip_reason': 'source_has_no_schedule',
@@ -1094,7 +1106,7 @@ class VendorInvoiceMatchService:
         rows = self._rows(
             "SELECT id, invoice_no, supplier_invoice_no, status FROM {0} "
             "WHERE supplier_account_id = ? AND status IN ('submitted', 'posted')".format(_header_table()),
-            [_int(supplier_account_id)],
+            [_int(supplier_account_id)], _header_table(),
         )
         for row in rows:
             if exclude_id is not None and _int(row.get('id')) == _int(exclude_id):
@@ -1128,7 +1140,7 @@ class VendorInvoiceMatchService:
         rows = self._rows(
             "SELECT id FROM audit_logs WHERE object_type = 'vendor_invoice' AND object_id = ? "
             "AND action = 'override_duplicate' AND outcome = 'success' LIMIT 1",
-            [str(_int(invoice_id))],
+            [str(_int(invoice_id))], 'audit_logs',
         )
         return bool(rows)
 
@@ -1140,7 +1152,8 @@ class VendorInvoiceMatchService:
         key = _int(line_type_id)
         if key not in self._line_type_cache:
             row = self._one(
-                'SELECT code FROM type_definitions WHERE id = ?', [key]) or {}
+                'SELECT code FROM type_definitions WHERE id = ?', [key],
+                'type_definitions') or {}
             self._line_type_cache[key] = _s(row.get('code'))
         return self._line_type_cache[key]
 
@@ -1171,7 +1184,8 @@ class VendorInvoiceMatchService:
         tax_code_id = line.get('tax_code_id')
         if not tax_code_id:
             return None
-        rows = self._rows('SELECT rounding FROM tax_codes WHERE id = ?', [_int(tax_code_id)])
+        rows = self._rows('SELECT rounding FROM tax_codes WHERE id = ?',
+                          [_int(tax_code_id)], 'tax_codes')
         return _s(rows[0].get('rounding')) if rows else None
 
     def _line_tax_mismatch(self, header: Dict[str, Any], line: Dict[str, Any],
@@ -1260,7 +1274,7 @@ class VendorInvoiceMatchService:
         codes = sorted(CHARGE_LINE_TYPE_CODES)
         rows = self._rows(
             'SELECT id FROM type_definitions WHERE code IN ({0})'.format(
-                ','.join('?' * len(codes))), codes)
+                ','.join('?' * len(codes))), codes, 'type_definitions')
         return [_int(row.get('id')) for row in rows
                 if row.get('id') not in (None, '')]
 
@@ -1288,7 +1302,7 @@ class VendorInvoiceMatchService:
         if not type_ids or not order_id:
             return 0.0
         placeholders = ','.join('?' * len(type_ids))
-        rows = self._rows(
+        sql = (
             'SELECT COALESCE(SUM(l.net_amount), 0) AS total '
             'FROM {0} l JOIN {1} h ON h.id = l.invoice_id '
             "WHERE h.status IN ('posted', 'reversed') "
@@ -1296,8 +1310,17 @@ class VendorInvoiceMatchService:
             'AND l.line_type_id IN ({2}) '
             'AND EXISTS (SELECT 1 FROM {0} g WHERE g.invoice_id = h.id '
             'AND g.order_line_id IN (SELECT id FROM {3} WHERE order_id = ?))'.format(
-                _line_table(), _header_table(), placeholders, _order_line_table()),
-            list(type_ids) + [_int(order_id)]) or []
+                _line_table(), _header_table(), placeholders, _order_line_table()))
+        params = list(type_ids) + [_int(order_id)]
+        line_clause, line_params = tenant_condition(
+            _line_table(), self.ds, column_prefix='l.')
+        header_clause, header_params = tenant_condition(
+            _header_table(), self.ds, column_prefix='h.')
+        for clause in (line_clause, header_clause):
+            if clause:
+                sql += ' AND ' + clause
+        params.extend(line_params + header_params)
+        rows = self._rows(sql, params) or []
         return _f(rows[0].get('total')) if rows else 0.0
 
     def _mark_charge_exception(self, lines: List[Dict[str, Any]],
@@ -1348,7 +1371,8 @@ class VendorInvoiceMatchService:
         for order_id in order_ids:
             order = self._one(
                 'SELECT header_surcharge_amount, header_discount_amount '
-                'FROM {0} WHERE id = ?'.format(_order_table()), [_int(order_id)]) or {}
+                'FROM {0} WHERE id = ?'.format(_order_table()), [_int(order_id)],
+                _order_table()) or {}
             targets[order_id] = (_f(order.get('header_surcharge_amount'))
                                  + _f(order.get('header_discount_amount')))
         if len(order_ids) > 1:
@@ -1478,7 +1502,7 @@ class VendorInvoiceMatchService:
                 if original:
                     original_header = self._one(
                         'SELECT direction, document_category FROM {0} WHERE id = ?'.format(_header_table()),
-                        [_int(original.get('invoice_id'))])
+                        [_int(original.get('invoice_id'))], _header_table())
                     if original_header and _int(original_header.get('direction')) == header_direction:
                         raise VendorInvoiceError(
                             '核销行方向必须与头方向相反（R-VI-17）', 'VI_DIRECTION_INVALID', 'direction')
@@ -1508,7 +1532,8 @@ class VendorInvoiceMatchService:
         故按 §25.11 判据落 L3 代码）。币种行缺失按平台默认本位币兜底。
         """
         rows = self._rows(
-            'SELECT code FROM currencies WHERE id = ?', [_int(header.get('currency_id'))])
+            'SELECT code FROM currencies WHERE id = ?', [_int(header.get('currency_id'))],
+            'currencies')
         code = (_s(rows[0].get('code')).upper() if rows else '') or BASE_CURRENCY_CODE
         rate = header.get('exchange_rate')
         if code == BASE_CURRENCY_CODE:
@@ -2000,7 +2025,7 @@ class VendorInvoiceMatchService:
             return ''
         row = self._one(
             'SELECT document_category FROM {0} WHERE id = ?'.format(_header_table()),
-            [_int(original_id)])
+            [_int(original_id)], _header_table())
         return _s(row.get('document_category')) if row else ''
 
     def _attach_consumption_edge(self, line: Dict[str, Any], *, source_id: Any,
@@ -2162,14 +2187,14 @@ class VendorInvoiceMatchService:
             "AND target_bo = 'vendor_invoice_line' AND target_id = ? "
             "AND status = 'active' AND quantity_sign = 'normal' AND edge_kind = 'normal' "
             'ORDER BY rowid',
-            [rule_id, str(target_line_id)],
+            [rule_id, str(target_line_id)], 'doc_flow_edges',
         )
 
     def _red_available(self, edge: Dict[str, Any]) -> float:
         rows = self._rows(
             'SELECT COALESCE(SUM(quantity), 0) AS q FROM doc_flow_edges '
             "WHERE status = 'active' AND quantity_sign = 'red' AND derive_key LIKE ?",
-            ['red:{0}:%'.format(edge.get('id'))],
+            ['red:{0}:%'.format(edge.get('id'))], 'doc_flow_edges',
         )
         red_sum = _f(rows[0].get('q')) if rows else 0.0
         return max(_f(edge.get('quantity')) - red_sum, 0.0)
@@ -2430,7 +2455,7 @@ class VendorInvoiceMatchService:
             'reversal_type_id FROM type_definitions '
             "WHERE scope_bo = ? AND level = 'header' AND document_role = 'adjustment' "
             "AND status = 'active' ORDER BY id LIMIT 1",
-            [SCOPE_BO],
+            [SCOPE_BO], 'type_definitions',
         )
         if not rows:
             raise VendorInvoiceError(
@@ -2570,7 +2595,7 @@ class VendorInvoiceMatchService:
         edges = self._rows(
             "SELECT id FROM doc_flow_edges WHERE status = 'active' "
             "AND quantity_sign = 'red' AND derive_key LIKE ? ORDER BY rowid",
-            ['red:%:{0}'.format(credit_line_id)],
+            ['red:%:{0}'.format(credit_line_id)], 'doc_flow_edges',
         )
         revoked = 0
         for edge in edges:
@@ -2605,7 +2630,7 @@ class VendorInvoiceMatchService:
             'SELECT id, code, document_role, document_category, direction, '
             'reversal_type_id FROM type_definitions '
             'WHERE id = ? AND scope_bo = ?',
-            [_int(document_type_id), SCOPE_BO],
+            [_int(document_type_id), SCOPE_BO], 'type_definitions',
         )
         if not rows:
             raise VendorInvoiceError(
@@ -2618,7 +2643,7 @@ class VendorInvoiceMatchService:
             'SELECT id, invoice_no, status FROM {0} '
             'WHERE reversal_of_invoice_id = ? '
             "AND status != 'cancelled'".format(_header_table()),
-            [_int(invoice_id)],
+            [_int(invoice_id)], _header_table(),
         )
 
     def _allocate_number(self, invoice_date: str, document_type_id: Any) -> str:
@@ -2651,7 +2676,7 @@ class VendorInvoiceMatchService:
         if not new_id:
             row = self._one(
                 'SELECT id FROM {0} WHERE invoice_no = ? ORDER BY id DESC LIMIT 1'
-                .format(_header_table()), [payload.get('invoice_no')])
+                .format(_header_table()), [payload.get('invoice_no')], _header_table())
             new_id = _int(row.get('id')) if row else 0
         return new_id
 

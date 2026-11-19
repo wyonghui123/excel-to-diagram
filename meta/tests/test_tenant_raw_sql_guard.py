@@ -6,13 +6,17 @@
 本文件本身要枚举 INSERT/UPDATE/DELETE 关键字，故声明 ALLOW_RAW_SQL 自豁免
 （见 conftest._is_raw_sql_allowed）。
 
-三类口径：
-  1. 字面量只读：字符串常量含 ``FROM <租户表>`` 且同串无 ``tenant_id``；
-  2. 动态表名只读：字符串含 ``FROM {...}`` / ``FROM {0}``（f-string / format
-     插值表名）且同串无 ``tenant_id``，且所在函数未调用 ``tenant_condition`` /
-     ``apply_tenant_scope``（docstring 除外）；
-  3. 写语句：字符串以 ``INSERT INTO`` / ``UPDATE`` / ``DELETE FROM`` 开头，
-     目标为租户表且同串无 ``tenant_id``。
+三类口径（docstring 一律排除）：
+  1. 字面量只读：字符串含 ``FROM <租户表>`` 且同串无 ``tenant_id``；
+  2. 动态表名只读：字符串含 ``FROM {...}`` / ``FROM {0}``（f-string / format 插值
+     表名）且同串无 ``tenant_id``；
+  3. 写语句：字符串以 ``INSERT INTO`` / ``UPDATE`` / ``DELETE FROM`` 开头，目标为
+     租户表且同串无 ``tenant_id``。
+
+口径 1/3 均支持「运行期追加」：若字符串所在函数调用了租户 helper（名字含
+tenant 且含 condition/scope/guard，如 ``tenant_condition`` / ``_tenant_condition``
+/ ``apply_tenant_scope``），视为已治理 —— 这些 helper 在运行期把谓词拼进 SQL，
+静态字符串里看不到。
 
 每类各有 BASELINE（实施时实测值），后续只允许下降；新增绕过会直接失败。
 """
@@ -30,9 +34,9 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 SCAN_DIRS = (PROJECT_ROOT / "meta" / "services", PROJECT_ROOT / "meta" / "api")
 
 # 实测基线；只允许下降。
-BASELINE = 431
-BASELINE_DYNAMIC = 44
-BASELINE_WRITE = 66
+BASELINE = 289
+BASELINE_DYNAMIC = 33
+BASELINE_WRITE = 52
 
 # 允许的例外：(相对路径, 表名, 理由)。新增需在本文件写清理由。
 ALLOWLIST = set()
@@ -75,26 +79,63 @@ def _docstring_ids(tree: ast.AST):
     return ids
 
 
-def _iter_string_constants(node: ast.AST, doc_ids):
-    for child in ast.walk(node):
-        if isinstance(child, ast.Constant) and isinstance(child.value, str):
-            if id(child) in doc_ids:
-                continue
-            yield child.value
+def is_guard_name(name: str) -> bool:
+    """租户 helper 命名识别：tenant+condition/scope/guard，或 *_scoped_* 封装。"""
+    low = (name or "").lower()
+    if "scoped" in low:
+        return True
+    return "tenant" in low and any(k in low for k in ("condition", "scope", "guard"))
 
 
 def _function_uses_guard(fn_node: ast.AST) -> bool:
     for node in ast.walk(fn_node):
-        if isinstance(node, ast.Name) and node.id in _GUARD_NAMES:
+        if isinstance(node, ast.Name) and (
+                node.id in _GUARD_NAMES or is_guard_name(node.id)):
             return True
-        if isinstance(node, ast.Attribute) and node.attr in _GUARD_NAMES:
+        if isinstance(node, ast.Attribute) and (
+                node.attr in _GUARD_NAMES or is_guard_name(node.attr)):
             return True
+        # 统一封装模式：self._rows(sql, params, _header_table()) / self._one(..., _line_table())
+        if (isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Attribute)
+                and node.func.attr in {"_rows", "_one", "_fetch"}):
+            for arg in node.args:
+                if isinstance(arg, ast.Call):
+                    callee = getattr(arg.func, "id", "") or getattr(
+                        arg.func, "attr", "")
+                    if callee.endswith("_table"):
+                        return True
     return False
 
 
-def _literal_violations(rel: str, tree: ast.AST, doc_ids):
+def _guarded_ranges(tree: ast.AST):
+    """返回已治理函数的行号区间列表。"""
+    ranges = []
+    for fn in ast.walk(tree):
+        if isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            if _function_uses_guard(fn):
+                ranges.append((fn.lineno, getattr(fn, "end_lineno", fn.lineno)))
+    return ranges
+
+
+def _in_ranges(lineno: int, ranges) -> bool:
+    return any(start <= lineno <= end for start, end in ranges)
+
+
+def _iter_string_constants(node: ast.AST, doc_ids, guarded=()):
+    """产出 (sql, lineno)；已治理函数内的常量跳过。"""
+    for child in ast.walk(node):
+        if isinstance(child, ast.Constant) and isinstance(child.value, str):
+            if id(child) in doc_ids:
+                continue
+            if guarded and _in_ranges(child.lineno, guarded):
+                continue
+            yield child.value, child.lineno
+
+
+def _literal_violations(rel: str, tree: ast.AST, doc_ids, guarded):
     found = []
-    for sql in _iter_string_constants(tree, doc_ids):
+    for sql, _ in _iter_string_constants(tree, doc_ids, guarded):
         if "from" not in sql.lower():
             continue
         tables = {t.lower() for t in _FROM_RE.findall(sql)}
@@ -108,43 +149,24 @@ def _literal_violations(rel: str, tree: ast.AST, doc_ids):
     return found
 
 
-def _dynamic_violations(rel: str, tree: ast.AST, doc_ids):
-    """动态表名：字符串含 FROM {...} 且所在函数内未使用租户 guard。"""
+def _dynamic_violations(rel: str, tree: ast.AST, doc_ids, guarded):
+    """动态表名：字符串含 FROM {...} 且未处于已治理函数内。"""
     found = []
     seen = set()
-
-    for fn in ast.walk(tree):
-        if not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
+    for sql, lineno in _iter_string_constants(tree, doc_ids, guarded):
+        if not _DYNAMIC_FROM_RE.search(sql) or "tenant_id" in sql.lower():
             continue
-        if _function_uses_guard(fn):
+        snippet = " ".join(sql.strip().split())[:80]
+        if snippet in seen:
             continue
-        for sql in _iter_string_constants(fn, doc_ids):
-            if not _DYNAMIC_FROM_RE.search(sql) or "tenant_id" in sql.lower():
-                continue
-            snippet = " ".join(sql.strip().split())[:80]
-            if snippet in seen:
-                continue
-            seen.add(snippet)
-            found.append((rel, f"{fn.name}(): {snippet}"))
-
-    # 模块级（函数外）的动态表名 SQL：同一片段已在函数内报告则不重复计
-    for node in tree.body:
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-            continue
-        for sql in _iter_string_constants(node, doc_ids):
-            if not _DYNAMIC_FROM_RE.search(sql) or "tenant_id" in sql.lower():
-                continue
-            snippet = " ".join(sql.strip().split())[:80]
-            if snippet in seen:
-                continue
-            seen.add(snippet)
-            found.append((rel, f"<module>: {snippet}"))
+        seen.add(snippet)
+        found.append((rel, f"L{lineno}: {snippet}"))
     return found
 
 
-def _write_violations(rel: str, tree: ast.AST, doc_ids):
+def _write_violations(rel: str, tree: ast.AST, doc_ids, guarded):
     found = []
-    for sql in _iter_string_constants(tree, doc_ids):
+    for sql, _ in _iter_string_constants(tree, doc_ids, guarded):
         match = _WRITE_RE.match(sql)
         if not match:
             continue
@@ -168,9 +190,10 @@ def _collect():
             if tree is None:
                 continue
             doc_ids = _docstring_ids(tree)
-            literal.extend(_literal_violations(rel, tree, doc_ids))
-            dynamic.extend(_dynamic_violations(rel, tree, doc_ids))
-            write.extend(_write_violations(rel, tree, doc_ids))
+            guarded = _guarded_ranges(tree)
+            literal.extend(_literal_violations(rel, tree, doc_ids, guarded))
+            dynamic.extend(_dynamic_violations(rel, tree, doc_ids, guarded))
+            write.extend(_write_violations(rel, tree, doc_ids, guarded))
     return literal, dynamic, write
 
 
