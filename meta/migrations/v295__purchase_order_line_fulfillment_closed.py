@@ -84,9 +84,12 @@ def _do_check(conn: sqlite3.Connection) -> None:
                + 'CHECK (fulfillment_status IN ({0}, \'closed\'))'.format(
                    match.group(1))
                + sql[match.end():])
-    new_sql = new_sql.replace(
-        'CREATE TABLE {0}'.format(TABLE),
-        'CREATE TABLE {0}'.format(REBUILD_TABLE), 1)
+    # 表名可能被引号包裹（重建过的表 CREATE 语句形如 CREATE TABLE "x"），
+    # 直接字符串替换会漏匹配并触发「表已存在」错误。
+    new_sql = re.sub(
+        r'(CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?)(["\[]?){0}(["\]]?)'.format(
+            TABLE),
+        r'\g<1>{0}'.format(REBUILD_TABLE), new_sql, count=1, flags=re.IGNORECASE)
     index_sqls = [item[0] for item in conn.execute(
         "SELECT sql FROM sqlite_master WHERE type IN ('index', 'trigger') "
         "AND tbl_name=? AND sql IS NOT NULL", (TABLE,))]

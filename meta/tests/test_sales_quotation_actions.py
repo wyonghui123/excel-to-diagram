@@ -26,10 +26,7 @@ from meta.migrations import v301__sales_quotation_reject_reason as v301
 from meta.services import sales_quotation_actions as actions
 from meta.services import sales_quotation_approval_decision as decision
 from meta.services import sales_quotation_conversion_service as conversion
-from meta.services.approval_task_service import (
-    APPROVAL_TASK_SPECS,
-    DECISION_ACTIONS,
-)
+from meta.core.approval_meta_loader import get_approval_meta
 from meta.tests.inventory_test_doubles import MemDS
 
 SCHEMA = """
@@ -213,12 +210,13 @@ def test_detail_page_source_doc_id_is_accepted():
 
 
 def test_approval_task_wiring_for_sales_quotation():
-    spec = APPROVAL_TASK_SPECS['sales_quotation']
+    # M1 收敛：审批元数据统一走 YAML approval: 段（APPROVAL_TASK_SPECS 已删除）
+    spec = get_approval_meta('sales_quotation')
     assert spec['table'] == 'sales_quotations'
     assert spec['id_key'] == 'sales_quotation_id'
-    assert DECISION_ACTIONS['sales_quotation'] == {
+    assert spec['decision_actions'] == {
         'approve': 'sales_quotation.approve',
-        'reject': 'sales_quotation.approval_reject',
+        'reject': 'sales_quotation.reject',
     }
 
 

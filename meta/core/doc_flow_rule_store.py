@@ -140,6 +140,12 @@ def upsert_rules(data_source, rules: List[Dict[str, Any]]) -> int:
         处理的规则条数
     """
     now = datetime.now().isoformat(timespec="seconds")
+    # 存量部署 / 手工建表可能缺 Phase 2 列（CREATE IF NOT EXISTS 不补列），
+    # 写入前先幂等补齐，避免 "table doc_flow_rule has no column named condition"。
+    if not data_source.execute("PRAGMA table_info(doc_flow_rule)").fetchall():
+        ensure_doc_flow_rule_table(data_source)
+    else:
+        _ensure_columns(data_source)
     count = 0
     for rule in rules:
         rule_id = rule["rule_id"]

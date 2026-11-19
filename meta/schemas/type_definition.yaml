@@ -206,6 +206,9 @@ fields:
       - value: loan
         label: 借出
         color: success
+      - value: prepayment
+        label: 预付款
+        color: warning
       - value: invoice
         label: 发票
         color: info

@@ -1171,15 +1171,38 @@ def test_interceptor_resolves_default_line_type_on_create():
 
 
 _APPROVAL_TASKS_DDL = (
-    'CREATE TABLE tasks (id TEXT PRIMARY KEY, code TEXT, title TEXT, type TEXT, '
-    'status TEXT, priority TEXT, app_id TEXT, executor_type TEXT, '
-    'assign_policy TEXT, executor_candidates TEXT, executor_config TEXT, '
-    'inputs TEXT, doc_ref TEXT, created_by TEXT, created_at TEXT, attempt INTEGER)',
+    'CREATE TABLE tasks (id VARCHAR(200) PRIMARY KEY, code VARCHAR(200), '
+    'title VARCHAR(200) NOT NULL, description TEXT, '
+    "type VARCHAR(200) NOT NULL DEFAULT 'story', "
+    "status VARCHAR(200) NOT NULL DEFAULT 'pending', "
+    "priority VARCHAR(200) DEFAULT 'P2', app_id VARCHAR(200), "
+    'executor_type VARCHAR(200) NOT NULL, executor_assignee VARCHAR(200), '
+    'executor_candidates TEXT, assign_policy VARCHAR(200), executor_config TEXT, '
+    'executor_fallback TEXT, claim_timeout_seconds INTEGER, timeout_seconds INTEGER, '
+    'retry_policy TEXT, due_at DATETIME, sla TEXT, parent_task_id VARCHAR(200), '
+    'workflow_run_id VARCHAR(200), workflow_node_id VARCHAR(200), deps TEXT, '
+    'inputs TEXT, inputs_schema TEXT, outputs TEXT, outputs_schema TEXT, '
+    'acceptance TEXT, attempt INTEGER DEFAULT 1, trace_id VARCHAR(200), '
+    'agent_session_id VARCHAR(200), doc_ref VARCHAR(200), doc_ref_type VARCHAR(200), '
+    'doc_ref_id VARCHAR(200), line_refs TEXT, stage_no INTEGER DEFAULT 1, '
+    'created_by VARCHAR(200), created_at DATETIME, started_at DATETIME, '
+    'finished_at DATETIME, fail_reason VARCHAR(200), meta TEXT, updated_at DATETIME, '
+    'tenant_id INTEGER NOT NULL DEFAULT 1)',
+)
+
+#: v278 / M5 对 approval_policy_steps 的增量列（历史 v178 DDL 不含）
+_APPROVAL_STEP_EXTRA_COLUMNS = (
+    'ALTER TABLE approval_policy_steps ADD COLUMN stage_no INTEGER NOT NULL DEFAULT 1',
+    "ALTER TABLE approval_policy_steps ADD COLUMN action_type VARCHAR(20) DEFAULT 'approve'",
+    'ALTER TABLE approval_policy_steps ADD COLUMN routing_json TEXT',
 )
 
 
 def _approval_tables(conn, seed=True, threshold=0.0):
     for _name, ddl in v178.TABLES:
+        conn.execute(ddl)
+    # v178 是历史快照 DDL；v278 / M5 之后审批步骤新增阶段与动作列
+    for ddl in _APPROVAL_STEP_EXTRA_COLUMNS:
         conn.execute(ddl)
     conn.execute(_APPROVAL_TASKS_DDL[0])
     if not seed:
