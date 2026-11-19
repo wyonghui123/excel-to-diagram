@@ -170,6 +170,22 @@ def test_reverse_calls_service_with_reason(monkeypatch, ds):
     assert calls == [("d-1", "数量录错")]
 
 
+def test_ship_deferred_returns_inventory_mode(monkeypatch, ds):
+    """receipt 模式下退货发运只在途：响应带 inventory_mode 与明确文案。"""
+
+    class Service:
+        def ship_confirm(self, sid, actual_ship_date=None):
+            return {"status": "shipped", "idempotent": False,
+                    "inventory_mode": "deferred"}
+
+    monkeypatch.setattr(reg, "_shipment_service", lambda _ds: Service())
+    result = reg.shipment_ship_handler({"shipment_id": "d-1"}, _ctx())
+
+    assert result["success"] is True
+    assert result["data"]["inventory_mode"] == "deferred"
+    assert "在途" in result["message"]
+
+
 def test_ship_calls_ship_confirm(monkeypatch, ds):
     calls = []
     service = type("S", (), {

@@ -293,9 +293,15 @@ def shipment_ship_handler(params: Dict[str, Any],
     try:
         result = _shipment_service(ds).ship_confirm(
             shipment_id, data.get("actual_ship_date"))
-        return _ok({"shipment_id": shipment_id,
-                    "new_status": result.get("status", "shipped"),
-                    "idempotent": bool(result.get("idempotent"))})
+        mode = result.get("inventory_mode")
+        payload = {"shipment_id": shipment_id,
+                   "new_status": result.get("status", "shipped"),
+                   "idempotent": bool(result.get("idempotent"))}
+        if mode:
+            payload["inventory_mode"] = mode
+        message = ("发货确认成功（在途，待退货收货入库）"
+                   if mode == "deferred" else "")
+        return _ok(payload, message)
     except Exception as e:  # noqa: BLE001
         logger.exception("[fulfillment] shipment.ship 失败")
         return _err(str(e))

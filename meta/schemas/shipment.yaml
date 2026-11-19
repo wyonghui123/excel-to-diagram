@@ -485,6 +485,26 @@ fields:
       meaning: 冲销原因
       data_category: text
 
+  - id: inventory_mode
+    name: 入库状态
+    type: string
+    description: 退货交货的库存事实（posted=已入库 / deferred=在途待收货）；读面由 API 计算，不落库
+    semantics:
+      meaning: 入库状态
+      virtual: true
+      export_visible: false
+      import_visible: false
+    enum_values:
+      - value: posted
+        label: 已入库
+        color: success
+      - value: deferred
+        label: 在途（待收货入库）
+        color: warning
+    ui:
+      title: 入库状态
+      visible: true
+
   - id: status
     name: 状态
     type: string

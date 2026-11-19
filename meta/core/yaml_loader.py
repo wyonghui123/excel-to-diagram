@@ -3343,6 +3343,8 @@ _KNOWN_OBJECT_KEYS = frozenset({
     "dimension_profiles",
     # [M1-04 2026-11-16] 附件目标声明式白名单（D-PC-10）
     "attachment",
+    # [FR-003 阶段 A] 种子声明（类型/编号等初始数据，由种子生成器消费）
+    "seeds",
 })
 
 

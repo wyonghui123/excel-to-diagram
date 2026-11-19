@@ -762,8 +762,44 @@ def read_bo(object_type, obj_id):
         _attach_change_history(result.data, object_type, obj_id)
         # [P2 2026-10-29] 读面脱敏：restricted / secret 字段直出前替换
         data = mask_record(object_type, result.data)
+        if object_type == 'shipment':
+            data = _attach_shipment_inventory_mode(data)
         return ok(data)
     return error_response(result.message, status=404)
+
+
+def _attach_shipment_inventory_mode(data):
+    """退货交货读面补 `inventory_mode`：posted=已入库 / deferred=在途待收货。
+
+    判定依据是库存事实（inventory_transactions 是否存在 `shipment:{id}:return` 事件），
+    而不是配置开关——开关可能在单据生命周期内被切换。
+    """
+    if not isinstance(data, dict) or data.get('id') is None:
+        return data
+    shipment_id = data['id']
+    try:
+        ds = _get_data_source()
+        category_rows = ds.query(
+            'SELECT COALESCE(NULLIF(t.document_category, \'\'), '
+            '       ot.document_category, \'\') AS category '
+            'FROM shipments s '
+            'LEFT JOIN type_definitions t ON t.id = s.document_type_id '
+            'LEFT JOIN sales_orders o ON o.id = s.order_id '
+            'LEFT JOIN type_definitions ot ON ot.id = o.document_type_id '
+            'WHERE s.id = ?', [shipment_id])
+        category = str((category_rows[0] or {}).get('category') or '').lower() \
+            if category_rows else ''
+        if category != 'return':
+            return data
+        posted_rows = ds.query(
+            'SELECT 1 AS posted FROM inventory_transactions '
+            'WHERE source_event_key = ? LIMIT 1',
+            ['shipment:%s:return' % shipment_id])
+    except Exception:  # noqa: BLE001 - 旧库/未装库存模块时不给该字段
+        return data
+    data = dict(data)
+    data['inventory_mode'] = 'posted' if posted_rows else 'deferred'
+    return data
 
 
 def _check_single_bo_in_dim_scope(object_type: str, obj_id: int):
