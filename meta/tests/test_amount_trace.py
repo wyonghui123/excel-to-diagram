@@ -157,8 +157,10 @@ class TestAmountTrace:
         assert line['price_trace']['rule'] == 'price_list_v1'
         assert line['rounding_label'] == '四舍五入（half-up）'
         assert line['calc'] is None
-        # 只读：不产生任何写语句
-        assert ds.executed == []
+        # 只读：不产生任何写语句（PRAGMA table_info 为租户列探针，属只读）
+        writes = [c for c in ds.executed
+                  if not c[0].lstrip().upper().startswith('PRAGMA')]
+        assert writes == []
 
     def test_calc_steps_attached(self):
         data = AmountTraceService(

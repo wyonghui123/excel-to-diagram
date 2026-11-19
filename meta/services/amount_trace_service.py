@@ -21,6 +21,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Any, Dict, List, Optional
 
+from meta.core.tenant_sql_guard import apply_tenant_scope
 from meta.services.sales_order_amount_service import (
     SalesOrderAmountService,
     SalesOrderAmountError,
@@ -151,8 +152,10 @@ class AmountTraceService:
         conf = OBJECTS.get(object_type)
         if not conf:
             return None
-        header = self._fetch(
-            'SELECT * FROM %s WHERE id = ?' % _table(conf['entity'], conf['header_table']), [record_id])
+        header_table = _table(conf['entity'], conf['header_table'])
+        header = self._scoped_fetch(
+            header_table,
+            'SELECT * FROM %s WHERE id = ?' % header_table, [record_id])
         if not header:
             return None
 
@@ -200,6 +203,19 @@ class AmountTraceService:
     def _fetch_all(self, sql: str, params: List[Any]) -> List[Dict[str, Any]]:
         return [_row_dict(row) for row in self.ds.query(sql, params)]
 
+    def _scoped_fetch(self, table: str, sql: str,
+                      params: List[Any]) -> Dict[str, Any]:
+        """只读查询追加租户谓词（列探针 fail-open）。"""
+        sql, params = apply_tenant_scope(
+            sql, list(params or []), table, data_source=self.ds)
+        return self._fetch(sql, params)
+
+    def _scoped_fetch_all(self, table: str, sql: str,
+                          params: List[Any]) -> List[Dict[str, Any]]:
+        sql, params = apply_tenant_scope(
+            sql, list(params or []), table, data_source=self.ds)
+        return self._fetch_all(sql, params)
+
     def _kernel(self, kind: str):
         if kind == 'po':
             return _PurchaseOrderAmountService(self.ds)
@@ -217,7 +233,8 @@ class AmountTraceService:
         }.get(kind, '')
 
     def _currency(self, currency_id: Any):
-        row = self._fetch(
+        row = self._scoped_fetch(
+            'currencies',
             'SELECT id, code, decimal_places FROM currencies WHERE id = ?',
             [currency_id])
         if not row:
@@ -234,7 +251,8 @@ class AmountTraceService:
     def _tax_code(self, tax_code_id: Any) -> Dict[str, Any]:
         if tax_code_id in (None, ''):
             return {}
-        row = self._fetch(
+        row = self._scoped_fetch(
+            'tax_codes',
             'SELECT id, code, name, rounding, tax_type, tax_treatment '
             'FROM tax_codes WHERE id = ?', [tax_code_id])
         return row or {}
@@ -243,9 +261,11 @@ class AmountTraceService:
                       kernel) -> (List[Dict[str, Any]], int, Dict[str, Any]):
         currency = self._currency(header.get('currency_id'))
         decimals = currency['decimal_places']
-        rows = self._fetch_all(
+        line_table = _table(conf['entity'] + '_line', conf['line_table'])
+        rows = self._scoped_fetch_all(
+            line_table,
             'SELECT * FROM %s WHERE %s = ? ORDER BY id'
-            % (_table(conf['entity'] + '_line', conf['line_table']), conf['line_fk']), [header.get('id')])
+            % (line_table, conf['line_fk']), [header.get('id')])
         lines = []
         for row in rows:
             block = self._line_block(row, conf['kernel'], kernel, decimals)
@@ -260,9 +280,11 @@ class AmountTraceService:
         service = CustomerInvoiceService(self.ds)
         currency = self._currency(header.get('currency_id'))
         decimals = currency['decimal_places']
-        rows = self._fetch_all(
+        line_table = _table(conf['entity'] + '_line', conf['line_table'])
+        rows = self._scoped_fetch_all(
+            line_table,
             'SELECT * FROM %s WHERE %s = ? ORDER BY id'
-            % (_table(conf['entity'] + '_line', conf['line_table']), conf['line_fk']), [header.get('id')])
+            % (line_table, conf['line_fk']), [header.get('id')])
         lines = []
         for row in rows:
             block = self._ci_line_block(row, service, decimals)
@@ -410,17 +432,20 @@ class AmountTraceService:
         result_id = calc_result_id or trace.get('result_id')
         result = {}
         if result_id not in (None, ''):
-            result = self._fetch('SELECT * FROM calc_results WHERE id = ?',
-                                 [result_id])
+            result = self._scoped_fetch(
+                'calc_results',
+                'SELECT * FROM calc_results WHERE id = ?', [result_id])
         elif kind == 'so' and line_id not in (None, ''):
-            result = self._fetch(
+            result = self._scoped_fetch(
+                'calc_results',
                 'SELECT * FROM calc_results WHERE document_type = ? '
                 'AND document_line_id = ? ORDER BY id DESC LIMIT 1',
                 ['sales_order', line_id])
         if not result:
             return None
 
-        steps = self._fetch_all(
+        steps = self._scoped_fetch_all(
+            'calc_details',
             'SELECT seq, element_type, price_element_code, rate_type_code, '
             'label, unit_price, extended_amount, running_net_amount, '
             'base_value, skipped, skip_reason, description '
@@ -501,13 +526,15 @@ class AmountTraceService:
         """
         documents: List[Dict[str, Any]] = []
         if object_type == 'vendor_invoice':
-            documents = self._fetch_all(
+            documents = self._scoped_fetch_all(
+                'vendor_invoices',
                 'SELECT id, invoice_no, status, adjustment_direction, '
                 'gross_amount, invoice_date FROM vendor_invoices '
                 'WHERE adjustment_of_invoice_id = ? ORDER BY id',
                 [header.get('id')])
             if header.get('adjustment_of_invoice_id') not in (None, ''):
-                parent = self._fetch(
+                parent = self._scoped_fetch(
+                    'vendor_invoices',
                     'SELECT id, invoice_no, status, gross_amount, invoice_date '
                     'FROM vendor_invoices WHERE id = ?',
                     [header.get('adjustment_of_invoice_id')])
