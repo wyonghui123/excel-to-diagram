@@ -1,6 +1,6 @@
 # Spec: 统一交付对象（Unified Delivery）
 
-> 版本: v2.3（草案，2026-11-19，新增 §32 BO 服务与 UI 适配复审：写锚双路径冲突 / 面→锚映射 / 审计口径 / API 档位 / 虚拟字段）
+> 版本: v2.6（草案，2026-11-19，§34.3 T13a/T13b 已实现：在途配置/快照/超期扫描 + `inventory` 段 TRANSIT_OUT/IN 过账、残留断言、日结对账；T14–T21 细化待执行）
 > 定位: 把出站交货、入站交货、内部调拨三种方向收敛到同一个交付对象，方向由 from/to 派生，状态收敛为一条可选里程碑链。
 > 现状: `shipments` / `receipts` / `transfer_shipments` 三套对象、三套状态机、三张行表。
 > 关联: `meta/schemas/shipment.yaml`、`receipt.yaml`、`transfer_shipment.yaml`、`transfer_order.yaml`、`document_type.yaml`
@@ -2625,4 +2625,398 @@ API 面字段（`shipments.qty`）与锚字段（`shipment_delivery_line.planned
 - 不触碰其他会话文件（当前工作区 `meta/services/chain_owner_resolver.py` 有未提交改动）
 - 每完成一批跑对应 `python d:\filework\test.py --single <path>`，禁止直接 pytest
 - 提交带 `[pm-authorized]` 前缀，只 add 本任务涉及文件
+
+> §33 的 T0–T8 只覆盖「底座接线」。T13–T21 的业务语义细化见 §34，两者编号不重叠、不互相替代。
+
+---
+
+## 34. T13–T21 实施细化（v2.5，2026-11-19）
+
+> 本章把 §19（在途）、§21–§22（签收差异/处置）、§23（异常与逆向）、§24（索赔）从「设计意图」落到「可执行任务」。
+> 每条给出：迁移编号、DDL、服务与 API、状态与校验、错误码、事件名、权限点、测试文件、验收断言。
+> **口径优先级**：本章 > §33 > §22/§23/§24 正文；与代码冲突时以本章 §34.0 的裁定为准。
+
+### 34.0 先消 6 处内部冲突（实现前必须定稿）
+
+| # | 冲突 | 事实 | 裁定（本章执行口径） |
+|---|---|---|---|
+| C1 | 状态枚举 | §33 T2 写 `draft/released/staged/dispatched/arrived/received/...`，但 [delivery.yaml](file:///d:/filework/excel-to-diagram/meta/schemas/delivery.yaml#L41-L66) 注释明确「`staged` 不是状态」，枚举只有 `draft/released/shipped/arrived/posted/closed/reversed/cancelled` | **以 delivery.yaml 为准**。`staged/dispatched/received` 只是口语别名，分别落到 `staged_at` 时间戳、`shipped`、`arrived`；§33 T2 的表述作废 |
+| C2 | `transit_mode` 默认值 | [delivery.yaml#L585-L593](file:///d:/filework/excel-to-diagram/meta/schemas/delivery.yaml#L585-L593) 列默认 `none`；§19.2 规定方向默认 `memo`（internal 为 `inventory`） | **列默认保持 `none`**（存量兼容、不重建表）；**类型配置按方向给默认值**，建单时写入头字段；lint 要求「头字段非空且 ∈ 配置允许集」 |
+| C3 | 事件名 | `EVENT_NAME_PATTERN`（[event_names.py#L19](file:///d:/filework/excel-to-diagram/meta/core/event_names.py#L19)）只允许 **一个点**，`delivery.claim.created.v1` 会被 `validate_event_name` 直接拒绝 | **全部改两段式**：`delivery.<snake_case>`；版本号不进事件名，放载荷 `schema_version`。完整清单见 §34.11 |
+| C4 | 取消矩阵 | [shipment_service.py#L808-L816](file:///d:/filework/excel-to-diagram/meta/services/shipment_service.py#L808-L816) 只允许 `draft/released` 取消；§23.4 要求 `staged` 也可取消（需回库） | **以 §23.4 为准**：`staged` 允许取消并回滚备货预占；`shipped` 及以后只能冲销/退货 |
+| C5 | 可退量 | [sales_order_return_actions.py#L446-L461](file:///d:/filework/excel-to-diagram/meta/services/sales_order_return_actions.py#L446-L461) 用 `qty - returned_qty`（订单量口径，未扣在退中、未用已发运量） | **改为** `shipped_qty - returned_qty - in_return_qty`，且全部用交付行口径聚合（§34.6） |
+| C6 | 死字段处置 | `doc_version` / `transit_mode` / `transit_location_id` / `transit_org_id` / `reopen_of_id` / `variance_reason` 全仓只有 schema/迁移定义，无业务读写 | **随任务激活，不标 reserved**：`doc_version`→T15，`transit_*`→T13，`reopen_of_id`→T17，`variance_reason`→T14。激活前在 YAML 加 `semantics.status: active` 说明 |
+
+### 34.1 现状取证（T13 起点，避免重复开发）
+
+| 能力 | 现状 | 证据 |
+|---|---|---|
+| 里程碑派生 / 迁移校验 | 已实现，配置驱动 | [lifecycle.py#L363-L445](file:///d:/filework/excel-to-diagram/meta/core/delivery/lifecycle.py#L363-L445) |
+| 配置 lint | 仅 L1–L6（L7 由 category→direction 校验承担），**无 L8–L10** | [lifecycle.py#L220-L272](file:///d:/filework/excel-to-diagram/meta/core/delivery/lifecycle.py#L220-L272) |
+| 兼容视图 | `shipments/receipts/transfer_shipments` 已是 `deliveries` 视图 | `v294/v297/v298/v305` |
+| 处置子表 | **不存在**（`delivery_dispositions` 零命中） | 全仓 grep |
+| Claim | **不存在**（`claims` / `claim_lines` 零命中） | 全仓 grep |
+| 交付事件 | **零发布**（`delivery.*` 无 outbox 入队） | 全仓 grep + `event_outbox` 调用点 |
+| 在途字段 | 列已建、无读写 | `v303__delivery_milestone_columns` |
+| 幂等表 | **不存在**（`delivery_idempotency` 零命中） | 全仓 grep |
+
+结论：T13–T21 **不是补丁，是新增能力**；但全部落在既有 `deliveries` / `delivery_lines` / `event_outbox` / `holds` / `type_definitions` 之上，不新增主对象。
+
+### 34.2 迁移与数据模型总表
+
+> 编号从 **v309** 起（v300–v308 已占用，且存在同号不同名文件，`schema_migrations` 按**完整文件名**记录，故不得复用号段）。
+
+| 编号 | 文件 | 内容 | 必带断言 |
+|---|---|---|---|
+| v309 | `v309__delivery_transit_config.py` | `type_definitions` 加交付配置列 `transit_mode / transit_location_id / transit_org_id / transit_overdue_days`；交付类型种子统一 `memo`（`internal_transfer` 待配置在途库位后再切 `inventory`，否则 L8 立即拒绝加载）；枚举 `delivery_transit_mode` 登记（`enum_types` 不存在时跳过） | 列存在幂等；交付类型 `transit_mode` 无 NULL；不改业务行；`document_types` 视图由 schema sync 自动带上新列，迁移内不重建 |
+| v310 | `v310__delivery_disposition.py` | 新建 `delivery_dispositions`；`type_definitions` 加 `tolerance_qty / tolerance_pct / backorder_policy / claim_window_days`；登记枚举 `disposition_action / reason_code / backorder_policy` | 新表行数 0；配置列默认值回填；`(delivery_line_id, reason_code, action, batch_key)` 唯一索引存在 |
+| v311 | `v311__delivery_idempotency.py` | 新建 `delivery_idempotency`；`deliveries.doc_version` 建默认值 0 的回填（`UPDATE ... WHERE doc_version IS NULL`） | 唯一索引 `(delivery_id, action, doc_version)`；`doc_version` 无 NULL |
+| v312 | `v312__delivery_line_liability.py` | `delivery_lines` 加 `liability_party`（CHECK 四值）、`source_line_id` 若缺则补；建派生视图 `delivery_line_ledger`（含 `returned_qty / in_return_qty / returnable_qty / in_transit_qty / open_qty`） | 视图列可 `filter/sort`；CHECK 含既有 NULL |
+| v313 | `v313__claims.py` | 新建 `claims` / `claim_lines`（含 CAR 字段 `root_cause_code / car_ref`）；`claim_settlements` 不建表，用 `claims.settlement_batch_no` 唯一索引实现批量幂等 | 行数 0；`settled_amount ≤ approved_amount ≤ claimed_amount` 由 CHECK 表达 |
+| v314 | `v314__delivery_permissions.py` | 权限点 + 菜单（台账/异常看板/索赔）+ 枚举 `claim_state / settlement_method / liability_party` | 缺权限点则不建菜单（先查 `permissions` 实际值，单段式 `object:action`） |
+| v315 | `v315__delivery_transit_txn_types.py` | **[T13b 追加]** 向 `inventory_transaction_types` 登记 `TRANSIT_OUT / TRANSIT_IN`（不新建库存表） | 两类型存在且 `direction / affects_on_hand / status` 正确；表不存在时跳过；编号避开 T14–T21 预占段 |
+
+统一约束：
+
+- 全部 `IF NOT EXISTS` / 先查后用，连跑两次终态一致（幂等）；
+- 每个迁移自带 `verify(conn)`，断言「列存在 / 索引存在 / CHECK 含新值 / 业务行数前后一致」；
+- 迁移内 **不写业务数据**（除 `doc_version` 回填与枚举 INSERT）；
+- 不触碰 `v294/v297/v298/v303/v305/v306/v307`。
+
+### 34.3 T13 在途（拆两批，先配置后库存）
+
+#### T13a 配置、派生量与期校验（无库存副作用）
+
+1. **配置**（`type_definitions`，`scope_bo='delivery' && level='header'`）：
+
+| 列 | 类型 | 默认 | 说明 |
+|---|---|---|---|
+| `transit_mode` | TEXT | 种子统一 `memo`；`internal` 配好在途库位后再切 `inventory`（实现口径，见 v309） | 与 `deliveries.transit_mode` 同名，前者是配置、后者是单据快照 |
+| `transit_location_id` | INTEGER | NULL | `inventory` 必填（虚拟在途库位） |
+| `transit_org_id` | INTEGER | NULL | 跨组织在途必填 |
+| `transit_overdue_days` | INTEGER | NULL | 超期告警阈值，空=不告警 |
+
+2. **建单填充**：`shipment_service.create_shipment`、`receipt_service.create_receipt` / `create_from_transfer_order`、`transfer_shipment_service.create` 在插入头时写入 `transit_mode` 等三列；显式传参可覆盖，覆盖需 `delivery:configure_transit` 权限。
+
+3. **lint L8–L10**（扩展 [lifecycle.py#L220](file:///d:/filework/excel-to-diagram/meta/core/delivery/lifecycle.py#L220)，签名改为 `lint_config(cfg, direction=None, transit=None)`）：
+
+| 编号 | 规则 | 错误码 |
+|---|---|---|
+| L8 | `transit_mode=inventory` ⇒ 配置或单据 `transit_location_id` 非空 | `DLV_TRANSIT_CONFIG_INVALID` |
+| L9 | `direction=internal` 且 `inventory` ⇒ `transit_org_id` 非空 | `DLV_TRANSIT_CONFIG_INVALID` |
+| L10 | `transit_mode=none` ⇒ 单据不得出现 `transit` 库存事务（运行期断言，配置期只登记） | `DLV_TRANSIT_UNEXPECTED` |
+
+4. **派生量**（不落列，全部走 `delivery_line_ledger` / 头级聚合视图）：
+
+```
+in_transit_qty = COALESCE(SUM(shipped_qty),0) - COALESCE(SUM(arrived_qty),0)
+open_qty       = planned_qty - arrived_qty            -- inbound
+open_qty       = planned_qty - shipped_qty            -- outbound / internal
+```
+
+5. **超期任务**：`meta/core/delivery/transit.py` 提供 `scan_overdue` / `enqueue_overdue`（按 `transit_overdue_days` 分级：`warning` → `critical`），只发事件、不改状态（保持状态单调）；作业定义（调度频率、重试）随 T18 作业面板一并登记。
+
+6. **事件**：`delivery.transit_overdue`（载荷 `delivery_id / delivery_no / doc_type / direction / transit_mode / transit_segment / shipped_at / overdue_days / level`；幂等键 `(delivery_id, level)`；**不含科目**，遵循 §22.11.3 R3）。
+
+#### T13b `inventory` 段的真实库存事务
+
+| 里程碑 | 动作 | 实现点 |
+|---|---|---|
+| `shipped` | 出站 / 内部：`TRANSIT_OUT`（发货库位出）+ `TRANSIT_IN`（在途库位入） | 出站 `shipment_service._post_transit_ship`；内部调拨 `transfer_order_service._post_transit_ship`（`transfer_shipment_service.post` 传 `delivery_id` 触发） |
+| `arrived` | 出站：`TRANSIT_OUT`（在途 → 外部，清零）；内部：`TRANSIT_OUT`（在途 → 收货库位，随后 `RCV_TO` 入账）；入库：按 §4.9.5 直接入库 | 出站 `shipment_service._post_transit_arrival`；内部 `receipt_service._post_transit_arrival`；**入库无 `shipped` 动作**（收货单 draft→posted 一次动作），按 §4.9.5 第 389 行「未启用 shipped 的类型跳过第一列」直接 `RCV_PO` 入账，不产生 transit 分录 |
+| `posted` | **断言 transit 段余额 = 0**，否则 `DLV_TRANSIT_RESIDUAL` | `transit.assert_cleared`（已实现；出站无 posted 里程碑、内部到货即清零，暂未挂载调用点） |
+| `reversed` / `cancelled` | 按事件键反向冲销在途段 | `shipment.yaml` 3 个面（`ship` / `ship_in` / `arrive`）；`receipt.yaml` 1 个面（`transit_arrive`）；调拨发货侧由 `transfer_order.yaml` 的 `inventory_reverse_by_source` 按 `source_doc_id` 全量覆盖 |
+
+实现口径（v2.6 落地）：
+
+1. **事件键拆分**：出站 `shipment:{id}:transit:ship` / `:ship_in` / `:arrive`；内部调拨 `transfer_order:{id}:transit_ship:{seq}` / `:in`；内部到货 `receipt:{id}:transit_arrive`。原因：`inventory_transactions` 唯一键是 `(source_event_key, source_line_id)`，同一行在同一事件键下只能有一条分录；拆键后既满足幂等，也让红冲面能按键精确冲销。
+2. **移动类型种子**：`v315__delivery_transit_txn_types.py` 向 `inventory_transaction_types` 写入 `TRANSIT_OUT`（out / affects_on_hand=1）与 `TRANSIT_IN`（in / affects_on_hand=1）；不新增事务表。
+3. **开关**：`InventoryGuardService.posting_enabled()` 关闭时**显式失败**（`DN_ISSUE_NOT_POSTED`），不允许"静默降级"为 memo 模式；`result['skipped']` 同样视为失败。
+4. **日结校验**（不依赖 T18）：`transit.reconcile` 按 `(org, 在途库位, 物料)` **聚合派生量后再与余额比较**（避免同物料多单并存误判），不平写告警日志；`transit.enqueue_mismatch` 写 `delivery.transit_mismatch` 事件（幂等键 `(org, 库位, 物料, 对账日)`）。
+5. **内部调拨口径**：发货段 `TRANSIT_OUT`（`from_org_id/from_location_id`）+ `TRANSIT_IN`（`transit_org_id`，缺省回退调出组织；在途库位取发货单快照）；到货段 `TRANSIT_OUT`（在途）+ `RCV_TO`（收货组织/收货库位）。两段库位一致性由发货单与收货单的 `transit_location_id` 配置保证，跨单配错会在日结 `reconcile` 暴露。
+6. **入库口径**：收货单没有 `shipped` 动作（§4.9.5 第 389 行），采购到货按直接入库处理，不写 transit 分录；若将来接入 ASN / 供应商发运事件，再按「供应商 → 在途」补发货段，届时到货段按内部调拨同样方式冲在途。
+7. **遗留（未做）**：`posted` 前的 `assert_cleared` 调用点（出站/内部到货已自然清零）、作业调度登记（`delivery_transit_overdue_scan` / `delivery_transit_reconcile`）随 T18 作业面板处理。
+
+**测试**：`meta/tests/test_delivery_transit.py`（26 passed；T13a 16 + T13b 10）
+1. 配置装载 / L8 / L9 / 快照（显式优先、缺列降级）；
+2. 超期扫描：`none` 跳过、阈值缺失跳过、`warning`/`critical` 分级、已到达忽略；
+3. 在途余额按物料聚合、缺表降级、`assert_cleared` 残留抛 `DLV_TRANSIT_RESIDUAL`、只校验本单物料；
+4. 日结对账按 `(org, 库位, 物料)` 聚合比较（delta 计算、平衡组忽略、缺失维度跳过）；
+5. 事件名 `delivery.transit_overdue` / `delivery.transit_mismatch` 通过 `validate_event_name`。
+
+**回归证据（T13b-2）**：`test_transfer_order_service` 28、`test_inventory_transfer_bridge` 9、`test_transfer_ship_reversal` 3、`test_receipt_service` 33、`test_doc_effect_declarations` 9、`test_delivery_transit` 26、`test_shipment_service` 34，全部通过。
+
+**未覆盖（需真实库存夹具）**：`ship_confirm` / 调拨发货 / 收货到货的 transit 全链路过账与红冲面幂等尚无端到端用例；当前 `post/reverse` 原语由库存模块既有测试保障，交付侧只做单测。
+
+### 34.4 T14 签收差异（处置动作 / 方向单 / backorder）
+
+#### 数据模型
+
+```sql
+delivery_dispositions
+  id, tenant_id, delivery_id, delivery_line_id,
+  qty REAL NOT NULL CHECK (qty > 0),
+  reason_code TEXT NOT NULL,            -- SHORT/OVER/DAMAGE/QUALITY/WRONG_ITEM/LATE/DOC_MISMATCH/OTHER
+  action TEXT NOT NULL CHECK (action IN (
+    'accept','credit_only','return_credit','replace','repair','scrap','return_to_party')),
+  external_code TEXT,                   -- RTV / SCRAP / REFURB，对接 WMS/财务
+  status TEXT NOT NULL DEFAULT 'pending'
+    CHECK (status IN ('pending','approved','executed','cancelled')),
+  return_delivery_id INTEGER, finance_ref TEXT,
+  batch_key TEXT NOT NULL DEFAULT '',
+  decided_by, decided_at, executed_by, executed_at, note
+```
+
+- 唯一索引 `(delivery_line_id, reason_code, action, batch_key)`；
+- 应用层校验 `Σ qty ≤ delivery_lines.rejected_qty`（越界 `DLV_DISPOSITION_OVER_QTY`）；
+- **只有 `executed` 才允许副作用**；`executed` 之后不可取消（只能反向单）；
+- 处置**不写 `delivery_lines.rejection_disposition`**：该列降级为「最近一次处置动作」的只读冗余，由服务回写，禁止前端直写（消双源）。
+
+#### 配置
+
+`type_definitions` 新增：`tolerance_qty`（绝对容差）、`tolerance_pct`（百分比）、`backorder_policy`（`create/close/ask`）、`claim_window_days`（默认 30）。
+
+- 容差只决定「是否阻断收货」，与处置解耦；
+- `backorder_policy=ask` 时 `confirm_received` 返回 `pending_decision` 标记，不自动建单。
+
+#### 服务与 API
+
+新文件 `meta/services/delivery_disposition_service.py`：
+
+| 函数 | 职责 | 关键校验 |
+|---|---|---|
+| `propose(delivery_id, line_id, items, actor)` | 按原因码默认动作批量建 `pending` | 数量守恒；原因码属允许集 |
+| `approve(disposition_id, actor)` | `pending→approved` | `scrap` 必审；`credit_only` 超阈值必审 |
+| `execute(disposition_id, actor)` | `approved→executed`：库存 + 方向单 + 财务引用 | 幂等（主键 `variance_id+source_line_id`）；重放返回既有单 |
+| `cancel(disposition_id, actor)` | 仅 `pending/approved` | `executed` 拒绝 `DLV_DISPOSITION_STATE` |
+| `decide_backorder(delivery_id, policy, lines)` | `create` 建后续交付单 / `close` 余量归零 / `ask` 落待确认 | 后续单数量 = `open_qty` |
+
+API 按 §34 动作约定：`POST /bo/delivery_disposition/<id>/actions/{approve|execute|cancel}`、`POST /bo/delivery/<id>/actions/decide_backorder`。
+
+#### 与逆向契约的接线
+
+- `return_credit` → 调既有逆向契约创建 `purchase_return` / `sales_return` 方向单，头 `return_against_id` = 原交付，行 `source_line_id` = 原行，`qty` = 本处置量；
+- `replace` → 新正向交付单（`replacement_of_id` 复用 `source_doc_id` 或 `reopen_of_id` 语义，二者不混用：换货用 `source_doc_id` 指向原交付）；
+- `scrap` → 走 `inventory_adjustment`，不生成方向单；
+- 方向单 `closed` 后回写处置 `executed`（单向回写，禁止反向改方向单）。
+
+**测试**：`meta/tests/test_delivery_disposition.py`（新）
+① 一行拆 6 报废 + 4 退回，守恒；② 重复 `execute` 只生成一张方向单；③ `scrap` 未审批被拒；④ 超阈值 `credit_only` 进审批；⑤ `credit_only` 无库存事务；⑥ 处置越界 `DLV_DISPOSITION_OVER_QTY`；⑦ `backorder create` 生成 10 的后续单、`close` 后 `open_qty=0`、`ask` 返回待确认；⑧ 事务回滚后无事件、无处置行。
+
+### 34.5 T15 部分冲销 + 三重幂等
+
+| 层 | 实现 |
+|---|---|
+| 数据层 | `delivery_idempotency(id, tenant_id, delivery_id, action, doc_version, idempotency_key, result_json, created_at)`，`UNIQUE(delivery_id, action, doc_version)` + `UNIQUE(idempotency_key)` |
+| 请求层 | `Idempotency-Key` 头；命中返回首次 `result_json`（含原返回 id） |
+| 状态层 | `UPDATE deliveries SET status=?, doc_version=doc_version+1 WHERE id=? AND doc_version=?`，`rowcount=0` → `DLV_CONFLICT` |
+
+- `doc_version` 每次成功推进 +1（所有里程碑动作统一走 `advance_milestone`，禁止旁路 UPDATE）；
+- 退化为部分冲销：`shipment_service.reverse` / `receipt_service.reverse` 接受 `lines=[{source_line_id, qty}]`，校验 `Σ qty ≤ 原行 posted_qty - 已冲销量`；
+- 红字不可再冲（`DLV_REVERSE_OF_REVERSE`）；
+- 原单数量永不修改；累计冲销量由 `delivery_line_ledger` 派生。
+
+**测试**：`meta/tests/test_delivery_reversal_partial.py`
+① 收 10 退 5，原单 5 不变；② 再冲红字被拒；③ 重复过账只一次库存副作用且返回同一 id；④ 并发确认一成一败（`DLV_CONFLICT`）；⑤ 跨单多次部分冲销累计不超原量。
+
+### 34.6 T16 责任方 / 可退量 / 逆向在途
+
+1. `delivery_lines.liability_party`（`supplier/carrier/customer/internal`，可空=未定），由差异确认时写入，驱动 §34.8 的 `claim_type`；
+2. `claim_window_days` 取类型配置，头/行按 `confirmed_at + claim_window_days` 算 `claim_deadline`（派生不落列）；
+3. 可退量统一口径（替换 C5）：
+
+```sql
+returnable_qty = shipped_qty
+               - COALESCE(returned_qty, 0)      -- 已完成的退货（方向单 posted）
+               - COALESCE(in_return_qty, 0)     -- 在退中（方向单 shipped 未收）
+```
+
+- 全部在 `delivery_line_ledger` 中聚合，**不新增 `returned_qty` 列**；
+- 退货创建时校验 `qty ≤ returnable_qty`，越界 `DLV_RETURNABLE_EXCEEDED`；
+- 逆向在途计入 `transit` 段、不计可用量；收货后释放；
+- 索赔窗口到期由 job `delivery_claim_window_expired_scan` 处理：置 `expired` 并释放挂账，发 `delivery.claim_expired`。
+
+**测试**：`meta/tests/test_delivery_returnable.py`
+① 发 10 退 3 在途 → 可退 7；② 收货后 7 不变；③ 超退被拒；④ 逆向在途不动可用量；⑤ 窗口到期自动 `expired` 且不重复。
+
+### 34.7 T17 取消矩阵 / 重开 / 召回
+
+| 状态 | 取消 | 实现 |
+|---|---|---|
+| `draft` | ✅ | 直接 `cancelled` |
+| `released` | ✅ | 释放预留（`holds`/预占） |
+| `staged` | ✅（新） | 回滚备货预占、清 `staged_at`，置 `cancelled` |
+| `shipped` 及以后 | ❌ | `DLV_CANCEL_FORBIDDEN`，只能 `reverse` 或方向单 |
+| `closed` | ❌ | 新单 + `reopen_of_id` |
+
+- **重开**：`POST /bo/delivery/<id>/actions/reopen` → 新建 `draft` 单，复制行与计划量，`reopen_of_id=原单`；原单状态不变；
+- **召回/隔离**：复用既有 `holds`（[rule_hold.yaml](file:///d:/filework/excel-to-diagram/meta/schemas/rule_hold.yaml)），`object_type='delivery'`、`record_id=delivery_id`、`rule_key='delivery_recall'`；**不引入 `blocks` 表**（统一控制面属 T26 后续，不在 T17 范围）；
+- 召回只对 `posted/closed` 生效，发 `delivery.hold_applied`；解除通过 `holds.released_at`。
+
+**测试**：`meta/tests/test_delivery_cancel_reopen.py`
+① `staged` 取消后预占归零；② `shipped` 取消被拒；③ 重开单 `reopen_of_id` 正确且原单状态不变；④ 召回 hold 生效/释放幂等。
+
+### 34.8 T19/T20/T21 索赔（Claim）
+
+#### 表
+
+```sql
+claims
+  id, tenant_id, claim_no UNIQUE, claim_type CHECK IN ('supplier','carrier','customer','quality'),
+  source_type, source_id, counterparty_type, counterparty_id, liability_party,
+  currency, claimed_amount, approved_amount, settled_amount,
+  settlement_method CHECK IN ('debit_memo','credit_memo','netting','replacement','write_off'),
+  status, claim_deadline, owner_id, approver_id,
+  root_cause_code, car_ref,                      -- T21 轻量 CAR
+  settlement_batch_no, finance_ref,
+  submitted_at, decided_at, settled_at, closed_at, created_at, updated_at
+  CHECK (settled_amount <= approved_amount AND approved_amount <= claimed_amount)
+
+claim_lines
+  id, tenant_id, claim_id, delivery_id, delivery_line_id, disposition_id,
+  item_id, qty, uom_id, reason_code, claim_amount, evidence_ref
+```
+
+- `Σ claim_lines.qty ≤ 该行已处置量 − 已索赔量`（`DLV_CLAIM_OVER_QTY`）；
+- 唯一索引 `(claim_id, delivery_line_id, disposition_id)`；批量结算幂等键 `(claim_no, settlement_batch_no)`。
+
+#### 状态机（动作 id 即 API）
+
+| 迁移 | 动作 | 守卫 |
+|---|---|---|
+| `draft→submitted` | `submit` | 证据齐全（carrier 需 POD，supplier 需检验单） |
+| `submitted→under_review` | `review` | — |
+| `under_review→approved` | `approve` | 超阈值需 `claim:approve` |
+| `under_review→rejected` | `reject` | 记录拒绝原因 |
+| `approved→settlement_pending` | `request_settlement` | — |
+| `settlement_pending→settled` | `settle` | **不因方向单完成而自动置位** |
+| `settled→closed` | `close` | 对账完成 |
+| `draft/submitted/under_review→cancelled` | `cancel` | — |
+| 到期 | `expire`（job） | 超 `claim_deadline` |
+
+#### T20 批量结算
+
+`POST /bo/claim/actions/batch_settle`，入参 `{counterparty, period, settlement_method, batch_no, claim_ids[]}`：
+
+- 逐条幂等（`(claim_no, batch_no)` 唯一），重跑不重复回填；
+- 单次条数/金额上限（配置），超限 `DLV_CLAIM_BATCH_LIMIT`；
+- `netting` / `replacement` 不写资金凭证，只改状态与 `finance_ref`。
+
+**测试**：`meta/tests/test_claim.py`
+① RTS 且已开票 → 自动生成 `supplier` 草稿；② 一 claim 跨两单行级钩稽；③ 未审不能 settle；④ 缺 POD 被拒；⑤ `netting` 无凭证；⑥ 批量重跑幂等；⑦ 方向单完成 claim 仍 `approved`（互不影响）；⑧ 到期 `expired`；⑨ `approved_amount` 超 `claimed_amount` 被 CHECK 拒绝。
+
+### 34.9 T18 异常看板与事件对账
+
+- 只读视图 `delivery_exception_view`：未闭环处置、超期在途、超期未到 RMA、超窗口 claim，统一 `exception_type` 列；
+- 日对账 job `delivery_event_reconcile`：`executed` 处置数 vs outbox `delivery.disposition_executed` 事件数，差异写 `reconcile_diff` 日志并发 `delivery.reconcile_mismatch`；
+- DLQ 重放沿用 [job_admin_api.py#L765-L799](file:///d:/filework/excel-to-diagram/meta/api/job_admin_api.py#L765-L799)，不新建重放入口。
+
+**测试**：`meta/tests/test_delivery_exception_dashboard.py`（视图口径 + 对账差异告警）。
+
+### 34.10 错误码注册表（`DLV_*` / `CLM_*`）
+
+| 错误码 | 含义 | HTTP |
+|---|---|---|
+| `DLV_INVALID_TRANSITION` | 非法里程碑迁移 | 409 |
+| `DLV_STATE_INVALID` / `DLV_STATE_REGRESS` | 状态非法 / 回退 | 409 |
+| `DLV_MILESTONE_NOT_IN_FLOW` | 节点未在本类型启用 | 400 |
+| `DLV_CONFIG_INVALID` | 类型配置违规（L1–L7） | 500（加载期） |
+| `DLV_TRANSIT_CONFIG_INVALID` | L8/L9 违规 | 400 |
+| `DLV_TRANSIT_RESIDUAL` | 过账时在途段残留 | 409 |
+| `DLV_TRANSIT_UNEXPECTED` | `none` 模式出现 transit 事务 | 500 |
+| `DLV_CONFLICT` | `doc_version` 乐观锁冲突 | 409 |
+| `DLV_DISPOSITION_OVER_QTY` | 处置量 > 拒收量 | 400 |
+| `DLV_DISPOSITION_STATE` | 处置状态不允许该动作 | 409 |
+| `DLV_RETURNABLE_EXCEEDED` | 超可退量 | 400 |
+| `DLV_REVERSE_OF_REVERSE` | 对红字再冲销 | 409 |
+| `DLV_CANCEL_FORBIDDEN` | 当前状态不可取消 | 409 |
+| `DLV_CLAIM_OVER_QTY` | 索赔量超可索赔量 | 400 |
+| `DLV_CLAIM_EVIDENCE_MISSING` | 证据缺失 | 400 |
+| `DLV_CLAIM_WINDOW_EXPIRED` | 超索赔窗口 | 409 |
+| `DLV_CLAIM_BATCH_LIMIT` | 批量结算超上限 | 400 |
+
+注册方式：沿用现有 `enum_types` 机制登记，**不新建错误码表**；前端只消费错误码 + i18n key。
+
+### 34.11 事件名与契约（与 `EVENT_NAME_PATTERN` 兼容）
+
+全部为**两段式**（等价 `domain.snake_case`），`schema_version` 放载荷。
+
+| 事件 | 触发 | entity / 幂等指纹 |
+|---|---|---|
+| `delivery.discrepancy_detected` | `confirm_received` 检出 `rejected_qty>0` 或超容差 | `deliveries/{id}/detected/{doc_version}` |
+| `delivery.disposition_decided` | 处置审批通过 | `delivery_dispositions/{id}/approved` |
+| `delivery.disposition_executed` | 库存/方向单/财务引用全部落地 | `delivery_dispositions/{id}/executed` |
+| `delivery.return_created` | 方向单创建 | `deliveries/{return_id}/created` |
+| `delivery.return_completed` | 方向单关闭 | `deliveries/{return_id}/closed` |
+| `delivery.transit_overdue` | 在途超期分级 | `deliveries/{id}/overdue/{level}` |
+| `delivery.transit_loss` | 在途确认丢失/损毁 | `deliveries/{id}/loss` |
+| `delivery.return_overdue` | RMA 超期未到 | `deliveries/{id}/rma_overdue` |
+| `delivery.hold_applied` | 收货后召回/隔离 | `holds/{id}/applied` |
+| `delivery.claim_created` / `_submitted` / `_approved` / `_rejected` / `_settled` / `_expired` | 索赔生命周期 | `claims/{id}/{状态}` |
+| `delivery.reconcile_mismatch` | 日对账差异 | `{date}/reconcile` |
+
+- 发布方式：`enqueue_event(..., dedupe_key=build_dedupe_key(event, entity, entity_id, fingerprint))`，与业务写**同事务**；
+- 主系统无平台级 `app.yaml`：交付事件以 `PublisherContract`（`app_id='platform'`，`trigger='manual'`）在业务模块内声明，并登记到 `meta/core/event_names.py` 的 `ALL_EVENTS`；`apps/warehouse/app.yaml` 只是 PoC 应用，不作为主系统声明位；
+- 载荷字段：`tenant_id, delivery_id, delivery_no, doc_type, direction, line_id, item_id, lot_no, uom_id, shipped_qty, arrived_qty, rejected_qty, reason_code, action, disposition_id, liability_party, claim_deadline, transit_segment, actor_id, doc_version, schema_version`（**不含会计科目**）；
+- 旧版本事件按 `doc_version` 丢弃，消费端按 `id` 去重。
+
+### 34.12 权限点（单段式 `object:action`）
+
+| 权限点 | 授予对象 |
+|---|---|
+| `delivery:configure_transit` | 覆盖在建单时传 `transit_mode` |
+| `delivery:dispose` | 建/改处置 |
+| `delivery:approve_disposition` | 审批处置 |
+| `delivery:recall` | 发起召回/隔离 |
+| `delivery:reopen` | 重开 |
+| `claim:create` / `claim:submit` | 建单 / 提交 |
+| `claim:approve` / `claim:reject` | 审批 |
+| `claim:settle` | 结算（含批量） |
+
+存量 `shipment:release` / `receipt:post` 不改名；新动作统一 `POST /bo/<object_type>/<id>/actions/<action_id>`。
+
+### 34.13 测试与验收（DoD）
+
+| 任务 | 测试文件（`test.py --single <path>`） | 必须断言 |
+|---|---|---|
+| T13a | `meta/tests/test_delivery_transit.py` | L8–L10；派生量；超期扫描幂等 |
+| T13b | 同上 | transit 段开/关/清零；残留拒绝；回滚无事务 |
+| T14 | `meta/tests/test_delivery_disposition.py` | §34.4 八条 |
+| T15 | `meta/tests/test_delivery_reversal_partial.py` | §34.5 五条 |
+| T16 | `meta/tests/test_delivery_returnable.py` | §34.6 五条 |
+| T17 | `meta/tests/test_delivery_cancel_reopen.py` | §34.7 四条 |
+| T19/T20/T21 | `meta/tests/test_claim.py` | §34.8 九条 |
+| T18 | `meta/tests/test_delivery_exception_dashboard.py` | 视图口径 + 对账告警 |
+| 全量回归 | `test_delivery_action` / `test_shipment_service` / `test_receipt_service` / `test_migrations_contracts` | 全绿；`sync_schema --check --against db` 0 drift |
+
+**统一 DoD**：每个任务完成后必须同时满足 ① 新测试全绿；② 相关存量测试全绿；③ `sync_schema` 0 drift；④ 迁移连跑两次终态一致；⑤ 事件可在 outbox 查到且回滚后为 0 条。
+
+### 34.14 执行顺序与约束
+
+```
+T13a（配置/派生/超期）
+  → T14（处置/方向单/backorder）
+  → T13b（inventory 段，依赖 T14 的拒收量口径）
+  → T15（部分冲销 + 幂等）
+  → T16（责任方/可退量/逆向在途）
+  → T17（取消/重开/召回）
+  → T19（Claim 对象）→ T20（批量结算）→ T18（看板与对账）→ T21（CAR 字段）
+```
+
+- 每个任务独立迁移号，**不合并迁移**，便于单条回滚；
+- 迁移只新增，不改已执行文件；单事务 + 前后行数断言 + `--verify`；
+- 新文件只落在 `meta/core/delivery/`、`meta/services/`、`meta/migrations/`、`meta/tests/`、`meta/schemas/` 与 `apps/warehouse/app.yaml`；
+- 不触碰其他会话文件（提交前 `git status --short` 确认只含本任务文件）；
+- 测试唯一入口 `python d:\filework\test.py --single <path>`，禁止 pytest；
+- 提交带 `[pm-authorized]` 前缀，只 add 本任务文件。
+
+### 34.15 本章明确不做（防范围蔓延）
+
+| 不做 | 原因 |
+|---|---|
+| 扫码收货 / 移动端 | §32.7 已列 WON'T |
+| 统一 `blocks` 控制面 | 属 T26/T33，本批召回复用 `holds` |
+| 总账凭证 / 会计科目映射 | 系统无凭证引擎（§22.11.3 R3） |
+| `delivery_dispositions` 独立 DMR 单据类型 | Epicor 对标结论：差异单据化不新增对象 |
+| 修改 `v294–v308` 已执行迁移 | 迁移只新增 |
 
