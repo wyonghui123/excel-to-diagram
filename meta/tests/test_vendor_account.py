@@ -80,11 +80,12 @@ class TestStructure:
 
         [2026-10-23] vendor_type 已删（见 test_vendor_type_removed）。
         [税务分类挂点] 供应商侧补 tax_classification_id（与客户侧同名同义）；
-        客户侧另有 3 个商务默认字段为本期供应商差异点（见 test_field_id_mapping）。
+        供应商侧已有 default_payment_term_id（采购单据带出），剩余 2 个商务默认字段
+        仍为客户侧差异点（见 test_field_id_mapping）。
         """
         assert _field_ids() == {
             'id', 'relation_id', 'name', 'description',
-            'tax_classification_id', 'created_at',
+            'tax_classification_id', 'default_payment_term_id', 'created_at',
         }
 
     def test_id_field(self):
@@ -264,14 +265,13 @@ class TestSymmetryWithCustomerAccount:
              for fid in {f['id'] for f in (_raw(_CUSTOMER_YAML_PATH).get('fields') or [])}}
         assert v <= c, f'供应商字段应为客户侧子集：vendor-customer={v - c}'
         assert c - v == {
-            'default_payment_term_id', 'default_incoterm_code',
-            'default_rate_table_id',
+            'default_incoterm_code', 'default_rate_table_id',
         }, f'客户侧独有字段意外变化：{c - v}'
 
     def test_field_count_explicit(self):
-        """显式字段数：供应商 6（5 基础 + tax_classification_id）；客户 9（6 + 3 商务默认）"""
+        """显式字段数：供应商 7（5 基础 + tax + 付款条件）；客户 9（6 + 3 商务默认）"""
         vc = _raw(_CUSTOMER_YAML_PATH)
-        assert len(_raw()['fields']) == 6
+        assert len(_raw()['fields']) == 7
         assert len(vc['fields']) == 9
 
     def test_same_index_count_and_uniqueness(self):
@@ -357,7 +357,7 @@ class TestSymmetryWithCustomerAccount:
         aspects = parse_aspects_yaml(_SCHEMA_DIR)
         vo = load_yaml_file(_YAML_PATH, aspects_defs=aspects)
         co = load_yaml_file(_CUSTOMER_YAML_PATH, aspects_defs=aspects)
-        assert len(vo.fields) == 9
+        assert len(vo.fields) == 10
         assert len(co.fields) == 12
 
 
