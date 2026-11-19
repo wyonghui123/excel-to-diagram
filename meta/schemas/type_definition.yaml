@@ -7,6 +7,10 @@
 #   ② 行为参数（pricing_relevant / billing_relevance / inventory_effect 等）
 #      一律不进本表 —— 走 control_parameter_def + control_parameter_value。
 #      本表只回答"这是什么类型"，不回答"这种类型怎么执行"。
+#      例外：交付里程碑流与 5 个交付开关（milestone_flow / *_required /
+#      rejection_enabled）是"类型自带的执行配置"，按
+#      spec-unified-delivery-2026-11-18 §4.5 / §29.1 层 3 收敛到本表，
+#      不再另建配置对象。
 #   ③ code 的唯一性是 (scope_bo, level, code) 复合唯一，不再全局唯一。
 #   ④ 旧名已收口：document_type / line_type 是 level 切片视图（见各自 YAML），
 #      写面只有本对象的管理页。
@@ -444,6 +448,62 @@ fields:
     ui:
       widget: switch
 
+  # [T2 2026-11-19] 交付类型的里程碑 / 开关配置（§4.5 / §29.1 层 3）。
+  # 仅 scope_bo='delivery' 与 legacy shipment 类型使用；其余类型留空。
+  - id: milestone_flow
+    name: 里程碑流
+    type: text
+    db_column: milestone_flow
+    nullable: true
+    description: 本类型启用的里程碑（有序，形如 released→shipped→arrived）
+    semantics:
+      meaning: 交付类型启用的里程碑序列；空 = 用对象默认链
+
+  - id: asn_required
+    name: 需 ASN
+    type: boolean
+    db_column: asn_required
+    nullable: true
+    default: false
+    semantics:
+      meaning: shipped 时是否必填 ASN 号
+
+  - id: pod_required
+    name: 需签收凭据
+    type: boolean
+    db_column: pod_required
+    nullable: true
+    default: false
+    semantics:
+      meaning: arrived 时是否必填签收凭据
+
+  - id: rejection_enabled
+    name: 允许拒收
+    type: boolean
+    db_column: rejection_enabled
+    nullable: true
+    default: false
+    semantics:
+      meaning: 是否允许行级拒收
+
+  - id: carrier_required
+    name: 需承运信息
+    type: boolean
+    db_column: carrier_required
+    nullable: true
+    default: false
+    semantics:
+      meaning: 是否必填承运商 / 运单号
+
+  - id: putaway_required
+    name: 需上架库位
+    type: boolean
+    db_column: putaway_required
+    nullable: true
+    default: false
+    semantics:
+      meaning: 是否必填上架库位
+
   - id: status
     name: 状态
     type: string
@@ -617,6 +677,11 @@ ui_view_config:
       - title: 单据行
         columns:
           - fields: [line_category]
+      - title: 交付配置
+        columns:
+          - fields: [milestone_flow]
+          - fields: [asn_required, pod_required]
+          - fields: [rejection_enabled, carrier_required, putaway_required]
       - title: 其他
         columns:
           - fields: [description]

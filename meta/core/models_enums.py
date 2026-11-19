@@ -270,6 +270,10 @@ class ObjectSemanticsCategory(Enum):
     TEST = "test"
     TRANSACTIONAL = "transactional"
     CONFIGURATION = "configuration"
+    # [T2 2026-11-19] 统一交付写锚（is_view: true，仅做字段映射与 CRUD 转发）
+    SHIPMENT_ANCHOR = "shipment_anchor"
+    RECEIPT_ANCHOR = "receipt_anchor"
+    INTERNAL_ANCHOR = "internal_anchor"
 
 
 #: R25 别名归一：读取层完成，不改任何 YAML。判定顺序必须先于成员校验，
@@ -299,6 +303,10 @@ ARCHETYPE_TO_BO_CATEGORY = {
     ObjectSemanticsCategory.SECURITY_ENTITY: BusinessObjectCategory.MASTER_DATA,
     ObjectSemanticsCategory.AUXILIARY: BusinessObjectCategory.MASTER_DATA,
     ObjectSemanticsCategory.TEST: BusinessObjectCategory.MASTER_DATA,
+    # [T2 2026-11-19] 交付写锚归属业务单据（只是视图面字段映射）
+    ObjectSemanticsCategory.SHIPMENT_ANCHOR: BusinessObjectCategory.TRANSACTIONAL,
+    ObjectSemanticsCategory.RECEIPT_ANCHOR: BusinessObjectCategory.TRANSACTIONAL,
+    ObjectSemanticsCategory.INTERNAL_ANCHOR: BusinessObjectCategory.TRANSACTIONAL,
 }
 
 

@@ -3335,6 +3335,8 @@ _KNOWN_OBJECT_KEYS = frozenset({
     "soft_delete_undelete_value",
     # 编号 / 状态机 / 修订 / 单据六件套 / 行级策略
     "key_template", "states", "state_field_policies", "requires_state_machine",
+    # [T2 2026-11-19] 交付里程碑链 + 迁移表（delivery_state_machine 消费）
+    "milestones", "transitions",
     "revision_policy", "document", "doc_effect",
     "field_policies", "conditional_required_examples", "metrics",
     # 组织口径 / 取号 / 审批 / 来源策略 / 任务运行

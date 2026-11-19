@@ -36,6 +36,81 @@ deletion_policy:
   # 物理删除一律受主键外键 ON DELETE CASCADE 保护（行随头删除）
   mode: restrict
 
+# 里程碑链（单一事实：状态集合与推进顺序只在此处声明）。
+# 是否启用某节点由 type_definitions.milestone_flow 决定；未启用的节点不出现。
+# staged 不是状态：备货只写 staged_at；在途由 shipped + transit 库存位置表达。
+milestones:
+  - id: draft
+    stage: preparation
+    label: 草稿
+    reached_at_field:
+    evidence: []
+  - id: released
+    stage: preparation
+    label: 已下达
+    reached_at_field: released_at
+    evidence: []
+  - id: shipped
+    stage: fulfillment
+    label: 已发运
+    reached_at_field: shipped_at
+    evidence: [carrier_name, tracking_no]
+  - id: arrived
+    stage: fulfillment
+    label: 已到达
+    reached_at_field: arrived_at
+    evidence: [pod_ref]
+  - id: posted
+    stage: settlement
+    label: 已过账
+    reached_at_field: posted_at
+    evidence: []
+  - id: closed
+    stage: settlement
+    label: 已关闭
+    reached_at_field: closed_at
+    evidence: []
+
+# 迁移表（与 milestones 同源；action 对应服务入口，guard 由服务层实现）。
+# 终态 reversed / cancelled 没有出边。
+transitions:
+  - from: draft
+    to: released
+    action: release
+  - from: draft
+    to: cancelled
+    action: cancel
+  - from: released
+    to: cancelled
+    action: cancel
+  - from: released
+    to: shipped
+    action: confirm_dispatched
+  - from: released
+    to: arrived
+    action: confirm_received
+  - from: shipped
+    to: arrived
+    action: confirm_received
+  - from: shipped
+    to: posted
+    action: confirm_posted
+  - from: arrived
+    to: posted
+    action: confirm_posted
+  - from: arrived
+    to: closed
+    action: close
+  - from: posted
+    to: closed
+    action: close
+  - from: shipped
+    to: reversed
+    action: reverse
+  - from: posted
+    to: reversed
+    action: reverse
+
 fields:
   - id: id
     name: ID
@@ -309,8 +384,51 @@ fields:
     required: true
     default: draft
     max_length: 20
+    enum_values:
+      - value: draft
+        label: 草稿
+        color: info
+        category: draft
+        is_initial: true
+      - value: released
+        label: 已下达
+        color: primary
+        category: active
+      - value: shipped
+        label: 已发运
+        color: warning
+        category: active
+      - value: arrived
+        label: 已到达
+        color: success
+        category: active
+      - value: posted
+        label: 已过账
+        color: success
+        category: active
+      - value: closed
+        label: 已关闭
+        color: info
+        category: inactive
+      - value: reversed
+        label: 已红冲
+        color: danger
+        category: inactive
+        is_terminal: true
+      - value: cancelled
+        label: 已取消
+        color: danger
+        category: inactive
+        is_terminal: true
     semantics:
-      meaning: 已达成的最远里程碑
+      meaning: 已达成的最远里程碑（staged / dispatched / received 为口语别名，不落枚举）
+      filterable: true
+      filter_type: enum
+      filter_label: 状态
+      filter_scope: local
+    ui:
+      widget: select
+      editable: false
 
   - id: org_id
     name: 库存组织

@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-11-19 18:24:04.437772
+-- 生成时间: 2026-11-19 18:51:03.951709
 
 -- 地址: 结构化地址库（支持对象）：国家 / 省 / 市 / 区 / 街道 / 门牌 / 邮编分列 + 格式化全文；只被引用，不承载用途 / 角色
 CREATE TABLE IF NOT EXISTS addresses (
@@ -964,7 +964,7 @@ CREATE TABLE IF NOT EXISTS deliveries (
     posted_in_at DATETIME,
     pod_ref VARCHAR(200),
     pod_received_at DATETIME,
-    status VARCHAR(20) NOT NULL DEFAULT 'draft',
+    status VARCHAR(20) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'released', 'shipped', 'arrived', 'posted', 'closed', 'reversed', 'cancelled')),
     org_id INTEGER,
     purchase_org_id INTEGER,
     project_id INTEGER,
@@ -4546,6 +4546,12 @@ CREATE TABLE IF NOT EXISTS type_definitions (
     number_sequence_id INTEGER,
     line_category VARCHAR(200) DEFAULT 'material' CHECK (line_category IN ('material', 'service', 'return', 'free_of_charge', 'text', 'freight', 'misc', 'asset', 'expense', 'subcontract')),
     delivery_relevant INTEGER NOT NULL DEFAULT 1,
+    milestone_flow TEXT,
+    asn_required INTEGER DEFAULT 0,
+    pod_required INTEGER DEFAULT 0,
+    rejection_enabled INTEGER DEFAULT 0,
+    carrier_required INTEGER DEFAULT 0,
+    putaway_required INTEGER DEFAULT 0,
     status VARCHAR(200) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive')),
     description TEXT,
     created_at DATETIME,

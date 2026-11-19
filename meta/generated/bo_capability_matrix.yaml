@@ -1,11 +1,11 @@
 # 由 meta/tools/gen_capability_matrix.py 生成，请勿手工编辑（Spec §12.4 R27）。
 # 只读生成物，不是运行期判定源；重新生成请执行 --check 之外的默认模式。
-version: fd89bc55f2a8
-generated_at: '2026-11-14T23:52:57Z'
+version: cc423d84a842
+generated_at: '2026-11-19T10:48:20Z'
 scan:
   schemas_dir: meta/schemas
-  yaml_scanned: 217
-  classified: 217
+  yaml_scanned: 231
+  classified: 231
   unclassified: 0
   errors: 0
   basis: 装载后对象属性；不读 category_config 模板（避免隐式能力扩散）
@@ -20,14 +20,19 @@ archetypes:
   auxiliary:
     bo_category: master_data
     bo_category_breakdown:
-      master_data: 14
+      master_data: 19
     objects:
     - annotation
     - attachment
     - attachment_link
+    - delivery_ledger
     - demand_trace_graph
     - document_hu_link_view
     - hierarchies
+    - import_staging_rows
+    - integration_connection
+    - message_occurrence
+    - notification_delivery
     - party_archive
     - party_internal
     - print_binding
@@ -38,43 +43,48 @@ archetypes:
     - task_worklog
     capabilities:
       audit:
-        enabled: 14
+        enabled: 19
         declared: 3
-        total: 14
-        coverage: 14/14
+        total: 19
+        coverage: 19/19
       numbering:
         enabled: 0
         declared: 0
-        total: 14
-        coverage: 0/14
+        total: 19
+        coverage: 0/19
       state_machine:
         enabled: 0
         declared: 0
-        total: 14
-        coverage: 0/14
+        total: 19
+        coverage: 0/19
       posting:
         enabled: 0
         declared: 0
-        total: 14
-        coverage: 0/14
+        total: 19
+        coverage: 0/19
       soft_delete:
         enabled: 0
         declared: 0
-        total: 14
-        coverage: 0/14
+        total: 19
+        coverage: 0/19
       revision:
         enabled: 0
         declared: 0
-        total: 14
-        coverage: 0/14
+        total: 19
+        coverage: 0/19
     gaps:
       numbering:
       - annotation
       - attachment
       - attachment_link
+      - delivery_ledger
       - demand_trace_graph
       - document_hu_link_view
       - hierarchies
+      - import_staging_rows
+      - integration_connection
+      - message_occurrence
+      - notification_delivery
       - party_archive
       - party_internal
       - print_binding
@@ -87,9 +97,14 @@ archetypes:
       - annotation
       - attachment
       - attachment_link
+      - delivery_ledger
       - demand_trace_graph
       - document_hu_link_view
       - hierarchies
+      - import_staging_rows
+      - integration_connection
+      - message_occurrence
+      - notification_delivery
       - party_archive
       - party_internal
       - print_binding
@@ -102,9 +117,14 @@ archetypes:
       - annotation
       - attachment
       - attachment_link
+      - delivery_ledger
       - demand_trace_graph
       - document_hu_link_view
       - hierarchies
+      - import_staging_rows
+      - integration_connection
+      - message_occurrence
+      - notification_delivery
       - party_archive
       - party_internal
       - print_binding
@@ -117,9 +137,14 @@ archetypes:
       - annotation
       - attachment
       - attachment_link
+      - delivery_ledger
       - demand_trace_graph
       - document_hu_link_view
       - hierarchies
+      - import_staging_rows
+      - integration_connection
+      - message_occurrence
+      - notification_delivery
       - party_archive
       - party_internal
       - print_binding
@@ -132,9 +157,14 @@ archetypes:
       - annotation
       - attachment
       - attachment_link
+      - delivery_ledger
       - demand_trace_graph
       - document_hu_link_view
       - hierarchies
+      - import_staging_rows
+      - integration_connection
+      - message_occurrence
+      - notification_delivery
       - party_archive
       - party_internal
       - print_binding
@@ -250,7 +280,7 @@ archetypes:
   business_document:
     bo_category: transactional
     bo_category_breakdown:
-      transactional: 26
+      transactional: 27
     objects:
     - adjustment
     - allocation_result
@@ -259,6 +289,7 @@ archetypes:
     - change_request
     - cumulative_usage
     - customer_invoice
+    - delivery
     - demand_allocation
     - engineering_change
     - fulfillment_order
@@ -280,35 +311,35 @@ archetypes:
     - workflow_run
     capabilities:
       audit:
-        enabled: 26
+        enabled: 27
         declared: 20
-        total: 26
-        coverage: 26/26
+        total: 27
+        coverage: 27/27
       numbering:
         enabled: 7
         declared: 7
-        total: 26
-        coverage: 7/26
+        total: 27
+        coverage: 7/27
       state_machine:
         enabled: 2
         declared: 2
-        total: 26
-        coverage: 2/26
+        total: 27
+        coverage: 2/27
       posting:
-        enabled: 6
-        declared: 6
-        total: 26
-        coverage: 6/26
+        enabled: 8
+        declared: 8
+        total: 27
+        coverage: 8/27
       soft_delete:
         enabled: 0
-        declared: 23
-        total: 26
-        coverage: 0/26
+        declared: 24
+        total: 27
+        coverage: 0/27
       revision:
         enabled: 1
         declared: 1
-        total: 26
-        coverage: 1/26
+        total: 27
+        coverage: 1/27
     gaps:
       numbering:
       - adjustment
@@ -317,6 +348,7 @@ archetypes:
       - calc_result
       - change_request
       - cumulative_usage
+      - delivery
       - demand_allocation
       - engineering_change
       - fulfillment_order
@@ -338,6 +370,7 @@ archetypes:
       - change_request
       - cumulative_usage
       - customer_invoice
+      - delivery
       - demand_allocation
       - fulfillment_order
       - hu_transaction
@@ -362,17 +395,16 @@ archetypes:
       - calc_result
       - change_request
       - cumulative_usage
+      - delivery
       - demand_allocation
       - engineering_change
       - fulfillment_order
-      - inventory_count
       - inventory_reservation
       - project_structure_baseline
       - purchase_order
       - requisition
       - sales_order
       - service_request
-      - transfer_shipment
       - work_order
       - workflow_run
       soft_delete:
@@ -383,6 +415,7 @@ archetypes:
       - change_request
       - cumulative_usage
       - customer_invoice
+      - delivery
       - demand_allocation
       - engineering_change
       - fulfillment_order
@@ -410,6 +443,7 @@ archetypes:
       - change_request
       - cumulative_usage
       - customer_invoice
+      - delivery
       - demand_allocation
       - engineering_change
       - fulfillment_order
@@ -434,11 +468,12 @@ archetypes:
   business_document_line:
     bo_category: transactional
     bo_category_breakdown:
-      transactional: 35
+      transactional: 36
     objects:
     - change_request_line
     - customer_invoice_line
     - customer_invoice_schedule
+    - delivery_line
     - demand_trace_link
     - document_hu_link
     - document_serial_link
@@ -473,40 +508,41 @@ archetypes:
     - work_order_operation
     capabilities:
       audit:
-        enabled: 35
+        enabled: 36
         declared: 27
-        total: 35
-        coverage: 35/35
+        total: 36
+        coverage: 36/36
       numbering:
         enabled: 0
         declared: 0
-        total: 35
-        coverage: 0/35
+        total: 36
+        coverage: 0/36
       state_machine:
         enabled: 2
         declared: 2
-        total: 35
-        coverage: 2/35
+        total: 36
+        coverage: 2/36
       posting:
         enabled: 0
         declared: 0
-        total: 35
-        coverage: 0/35
+        total: 36
+        coverage: 0/36
       soft_delete:
         enabled: 0
-        declared: 28
-        total: 35
-        coverage: 0/35
+        declared: 29
+        total: 36
+        coverage: 0/36
       revision:
         enabled: 0
         declared: 0
-        total: 35
-        coverage: 0/35
+        total: 36
+        coverage: 0/36
     gaps:
       numbering:
       - change_request_line
       - customer_invoice_line
       - customer_invoice_schedule
+      - delivery_line
       - demand_trace_link
       - document_hu_link
       - document_serial_link
@@ -543,6 +579,7 @@ archetypes:
       - change_request_line
       - customer_invoice_line
       - customer_invoice_schedule
+      - delivery_line
       - demand_trace_link
       - document_hu_link
       - document_serial_link
@@ -577,6 +614,7 @@ archetypes:
       - change_request_line
       - customer_invoice_line
       - customer_invoice_schedule
+      - delivery_line
       - demand_trace_link
       - document_hu_link
       - document_serial_link
@@ -611,6 +649,7 @@ archetypes:
       - change_request_line
       - customer_invoice_line
       - customer_invoice_schedule
+      - delivery_line
       - demand_trace_link
       - document_hu_link
       - document_serial_link
@@ -647,6 +686,7 @@ archetypes:
       - change_request_line
       - customer_invoice_line
       - customer_invoice_schedule
+      - delivery_line
       - demand_trace_link
       - document_hu_link
       - document_serial_link
@@ -1217,6 +1257,61 @@ archetypes:
       - version
       - work_definition
     not_applicable: {}
+  internal_anchor:
+    bo_category: transactional
+    bo_category_breakdown:
+      transactional: 2
+    objects:
+    - internal_transfer_delivery
+    - internal_transfer_delivery_line
+    capabilities:
+      audit:
+        enabled: 2
+        declared: 0
+        total: 2
+        coverage: 2/2
+      numbering:
+        enabled: 0
+        declared: 0
+        total: 2
+        coverage: 0/2
+      state_machine:
+        enabled: 0
+        declared: 0
+        total: 2
+        coverage: 0/2
+      posting:
+        enabled: 0
+        declared: 0
+        total: 2
+        coverage: 0/2
+      soft_delete:
+        enabled: 0
+        declared: 0
+        total: 2
+        coverage: 0/2
+      revision:
+        enabled: 0
+        declared: 0
+        total: 2
+        coverage: 0/2
+    gaps:
+      numbering:
+      - internal_transfer_delivery
+      - internal_transfer_delivery_line
+      state_machine:
+      - internal_transfer_delivery
+      - internal_transfer_delivery_line
+      posting:
+      - internal_transfer_delivery
+      - internal_transfer_delivery_line
+      soft_delete:
+      - internal_transfer_delivery
+      - internal_transfer_delivery_line
+      revision:
+      - internal_transfer_delivery
+      - internal_transfer_delivery_line
+    not_applicable: {}
   master_data:
     bo_category: master_data
     bo_category_breakdown:
@@ -1320,6 +1415,61 @@ archetypes:
       revision:
       - enum_type
       - enum_value
+    not_applicable: {}
+  receipt_anchor:
+    bo_category: transactional
+    bo_category_breakdown:
+      transactional: 2
+    objects:
+    - purchase_receipt_delivery
+    - purchase_receipt_delivery_line
+    capabilities:
+      audit:
+        enabled: 2
+        declared: 0
+        total: 2
+        coverage: 2/2
+      numbering:
+        enabled: 0
+        declared: 0
+        total: 2
+        coverage: 0/2
+      state_machine:
+        enabled: 0
+        declared: 0
+        total: 2
+        coverage: 0/2
+      posting:
+        enabled: 0
+        declared: 0
+        total: 2
+        coverage: 0/2
+      soft_delete:
+        enabled: 0
+        declared: 0
+        total: 2
+        coverage: 0/2
+      revision:
+        enabled: 0
+        declared: 0
+        total: 2
+        coverage: 0/2
+    gaps:
+      numbering:
+      - purchase_receipt_delivery
+      - purchase_receipt_delivery_line
+      state_machine:
+      - purchase_receipt_delivery
+      - purchase_receipt_delivery_line
+      posting:
+      - purchase_receipt_delivery
+      - purchase_receipt_delivery_line
+      soft_delete:
+      - purchase_receipt_delivery
+      - purchase_receipt_delivery_line
+      revision:
+      - purchase_receipt_delivery
+      - purchase_receipt_delivery_line
     not_applicable: {}
   relationship:
     bo_category: master_data
@@ -1550,10 +1700,65 @@ archetypes:
       - permission_set_dimension_scope
       - permission_set_dimension_scopes
     not_applicable: {}
+  shipment_anchor:
+    bo_category: transactional
+    bo_category_breakdown:
+      transactional: 2
+    objects:
+    - shipment_delivery
+    - shipment_delivery_line
+    capabilities:
+      audit:
+        enabled: 2
+        declared: 0
+        total: 2
+        coverage: 2/2
+      numbering:
+        enabled: 0
+        declared: 0
+        total: 2
+        coverage: 0/2
+      state_machine:
+        enabled: 0
+        declared: 0
+        total: 2
+        coverage: 0/2
+      posting:
+        enabled: 0
+        declared: 0
+        total: 2
+        coverage: 0/2
+      soft_delete:
+        enabled: 0
+        declared: 0
+        total: 2
+        coverage: 0/2
+      revision:
+        enabled: 0
+        declared: 0
+        total: 2
+        coverage: 0/2
+    gaps:
+      numbering:
+      - shipment_delivery
+      - shipment_delivery_line
+      state_machine:
+      - shipment_delivery
+      - shipment_delivery_line
+      posting:
+      - shipment_delivery
+      - shipment_delivery_line
+      soft_delete:
+      - shipment_delivery
+      - shipment_delivery_line
+      revision:
+      - shipment_delivery
+      - shipment_delivery_line
+    not_applicable: {}
   system_entity:
     bo_category: configuration
     bo_category_breakdown:
-      configuration: 29
+      configuration: 30
     objects:
     - allocation_rule
     - audit_log
@@ -1582,39 +1787,40 @@ archetypes:
     - sourcing_rule
     - sourcing_rule_assignment
     - sourcing_rule_line
+    - tenant
     - usage_group
     - user
     capabilities:
       audit:
-        enabled: 29
-        declared: 22
-        total: 29
-        coverage: 29/29
+        enabled: 30
+        declared: 23
+        total: 30
+        coverage: 30/30
       numbering:
         enabled: 0
         declared: 0
-        total: 29
-        coverage: 0/29
+        total: 30
+        coverage: 0/30
       state_machine:
         enabled: 0
         declared: 0
-        total: 29
-        coverage: 0/29
+        total: 30
+        coverage: 0/30
       posting:
         enabled: 0
         declared: 0
-        total: 29
-        coverage: 0/29
+        total: 30
+        coverage: 0/30
       soft_delete:
         enabled: 0
-        declared: 22
-        total: 29
-        coverage: 0/29
+        declared: 23
+        total: 30
+        coverage: 0/30
       revision:
         enabled: 0
         declared: 0
-        total: 29
-        coverage: 0/29
+        total: 30
+        coverage: 0/30
     gaps:
       numbering:
       - allocation_rule
@@ -1644,6 +1850,7 @@ archetypes:
       - sourcing_rule
       - sourcing_rule_assignment
       - sourcing_rule_line
+      - tenant
       - usage_group
       - user
       state_machine:
@@ -1674,6 +1881,7 @@ archetypes:
       - sourcing_rule
       - sourcing_rule_assignment
       - sourcing_rule_line
+      - tenant
       - usage_group
       - user
       posting:
@@ -1704,6 +1912,7 @@ archetypes:
       - sourcing_rule
       - sourcing_rule_assignment
       - sourcing_rule_line
+      - tenant
       - usage_group
       - user
       soft_delete:
@@ -1734,6 +1943,7 @@ archetypes:
       - sourcing_rule
       - sourcing_rule_assignment
       - sourcing_rule_line
+      - tenant
       - usage_group
       - user
       revision:
@@ -1764,6 +1974,7 @@ archetypes:
       - sourcing_rule
       - sourcing_rule_assignment
       - sourcing_rule_line
+      - tenant
       - usage_group
       - user
     not_applicable: {}
