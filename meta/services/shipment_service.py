@@ -30,6 +30,7 @@ from meta.core.delivery.lifecycle import (
     advance_milestone,
     delivery_facts,
 )
+from meta.core.delivery.posting_policy import shipment_plan
 
 logger = logging.getLogger(__name__)
 
@@ -395,8 +396,9 @@ class ShipmentService:
                          header.get('id'))
             return {}, 'disabled'
 
-        txn_type = RETURN_TXN_TYPE if is_return else ISSUE_TXN_TYPE
-        txn_direction = 'in' if is_return else 'out'
+        plan = shipment_plan(is_return=is_return)
+        txn_type = plan.txn_type
+        txn_direction = plan.direction
         txn_label = '退货入库' if is_return else '出库'
 
         order = self._load_order(header.get('order_id')) or {}
@@ -510,7 +512,7 @@ class ShipmentService:
             logger.warning('[shipment] DOC_FLOW 模块不可用，跳过转单边')
             return
 
-        rule_id = RETURN_DOC_FLOW_RULE_ID if is_return else DOC_FLOW_RULE_ID
+        rule_id = shipment_plan(is_return=is_return).rule_id
 
         platform_ds = self.platform_ds
         if platform_ds is None:

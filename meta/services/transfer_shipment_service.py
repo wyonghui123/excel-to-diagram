@@ -34,6 +34,7 @@ from meta.core.delivery.lifecycle import (
     load_type_config,
     table_columns,
 )
+from meta.core.delivery.line_rules import add_quantity, assign_line_nos
 
 logger = logging.getLogger(__name__)
 
@@ -228,14 +229,15 @@ class TransferShipmentService:
             shipment_id = int(getattr(cursor, 'lastrowid', 0) or 0)
 
             created_lines = []
-            for index, (order_line_id, qty) in enumerate(items.items(), start=1):
+            line_nos = assign_line_nos(len(items), step=LINE_NO_STEP)
+            for line_no, (order_line_id, qty) in zip(line_nos, items.items()):
                 order_line = order_lines.get(order_line_id) or {}
                 cursor = self.ds.execute(
                     'INSERT INTO %s (delivery_id, line_no, order_line_id, '
                     'item_id, uom_id, planned_qty, status, remark, '
                     'created_at, updated_at) '
                     'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)' % LINE_TABLE,
-                    [shipment_id, index * LINE_NO_STEP, order_line_id,
+                    [shipment_id, line_no, order_line_id,
                      order_line.get('item_id'), order_line.get('uom_id'),
                      float(qty), STATUS_DRAFT, None, now, now])
                 created_lines.append(
@@ -383,7 +385,7 @@ class TransferShipmentService:
                 raise TransferShipmentError(
                     '发货数量必须大于 0', field_name='qty',
                     rule='TRS_QTY_POSITIVE')
-            items[line_id] = items.get(line_id, Decimal('0')) + qty
+            items = add_quantity(items, line_id, qty)
         if not items:
             raise TransferShipmentError(
                 '发货单至少需要一行', field_name='lines',

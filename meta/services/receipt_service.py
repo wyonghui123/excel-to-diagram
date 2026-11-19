@@ -41,6 +41,7 @@ from meta.core.delivery.lifecycle import (
     load_type_config,
     table_columns,
 )
+from meta.core.delivery.posting_policy import receipt_plan
 
 logger = logging.getLogger(__name__)
 
@@ -699,18 +700,21 @@ class ReceiptService:
         #                receipt_line_to_return_out_txn；
         #    · red     ：不会到达此处（reverse 流程直接置 posted）。
         if is_return:
+            plan = receipt_plan(is_return=True)
             txns = self._post_receipt_inventory(
-                header, checked, RETURN_TXN_TYPE, direction='out')
+                header, checked, plan.txn_type, direction=plan.direction)
             self._write_receipt_inbound_edges(
-                checked, txns, rule_id=RETURN_EDGE_RULE)
+                checked, txns, rule_id=plan.rule_id)
             self._register_receipt_return_serials(header, txns)
             for item in checked:
                 self.recompute_schedule_returned(item['schedule']['id'])
         else:
-            txns = self._post_receipt_inventory(header, checked, 'RCV_PO')
+            plan = receipt_plan(is_return=False)
+            txns = self._post_receipt_inventory(header, checked, plan.txn_type)
             # DOC_FLOW 阶段 2：收货行 → 入库事务（attach 既有事务）
             self._write_receipt_inbound_edges(
-                checked, txns, rule_id=INBOUND_EDGE_RULE)
+                checked, txns, rule_id=plan.rule_id)
+
             # P6a §5 register_receipt：建号 / 复用、写 receive 事件与 link、
             # 主档置 in_stores。只处理标准收货；红字 / TO 不走本支路。
             self._register_receipt_serials(header, checked)
