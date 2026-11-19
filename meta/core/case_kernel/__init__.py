@@ -44,6 +44,24 @@ from meta.core.case_kernel.events import (  # noqa: F401
     build_case_event_payload,
     case_event_dedupe_key,
 )
+from meta.core.case_kernel.executors import (  # noqa: F401
+    CASE_ACTION_NOT_SUPPORTED,
+    CASE_EXECUTOR_DUPLICATE,
+    CASE_EXECUTOR_FAILED,
+    CASE_EXECUTOR_INVALID,
+    CaseActionContext,
+    CaseActionDef,
+    CaseActionExecutor,
+    CaseExecutionError,
+    CaseExecutionResult,
+    clear_registry,
+    get_case_action_def,
+    get_case_executor,
+    is_action_registered,
+    register_builtin_executors,
+    register_case_executor,
+    registered_action_codes,
+)
 
 __all__ = [
     'CASE_TYPE_INVALID', 'CaseConfigError', 'CaseTypeConfig', 'DOMAIN_WHITELIST',
@@ -56,4 +74,10 @@ __all__ = [
     'is_case_terminal', 'next_stage', 'requires_approval',
     'CASE_EVENT_INVALID', 'CASE_EVENT_NAMES', 'CaseEventError',
     'build_case_event_payload', 'case_event_dedupe_key',
+    'CASE_ACTION_NOT_SUPPORTED', 'CASE_EXECUTOR_DUPLICATE', 'CASE_EXECUTOR_FAILED',
+    'CASE_EXECUTOR_INVALID', 'CaseActionContext', 'CaseActionDef',
+    'CaseActionExecutor', 'CaseExecutionError', 'CaseExecutionResult',
+    'clear_registry', 'get_case_action_def', 'get_case_executor',
+    'is_action_registered', 'register_builtin_executors',
+    'register_case_executor', 'registered_action_codes',
 ]
