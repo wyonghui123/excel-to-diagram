@@ -585,6 +585,62 @@ fields:
     ui:
       visible_when: "scope_bo == 'delivery' and level == 'header'"
 
+  - id: tolerance_qty
+    name: 数量容差
+    type: number
+    db_column: tolerance_qty
+    nullable: true
+    default: 0
+    description: 签收差异数量容差（绝对量）；rejected_qty 不超过该值不建 Case
+    ui:
+      widget: number
+      visible_when: "scope_bo == 'delivery' and level == 'header'"
+
+  - id: tolerance_pct
+    name: 比例容差
+    type: number
+    db_column: tolerance_pct
+    nullable: true
+    default: 0
+    description: 签收差异比例容差（0-100，%）；与 tolerance_qty 取较大者
+    ui:
+      widget: number
+      visible_when: "scope_bo == 'delivery' and level == 'header'"
+
+  - id: backorder_policy
+    name: 欠交策略
+    type: string
+    db_column: backorder_policy
+    nullable: true
+    default: ask
+    description: create=自动建后续交付单 / close=余量归零 / ask=待决策
+    enum_values:
+      - value: ask
+        label: 待决策
+        color: warning
+        category: active
+        is_initial: true
+      - value: create
+        label: 自动建后续单
+        color: success
+      - value: close
+        label: 余量归零
+        color: info
+    ui:
+      widget: select
+      visible_when: "scope_bo == 'delivery' and level == 'header'"
+
+  - id: claim_window_days
+    name: 索赔窗口(天)
+    type: integer
+    db_column: claim_window_days
+    nullable: true
+    default: 30
+    description: 差异可发起索赔的天数；默认 30
+    ui:
+      widget: number
+      visible_when: "scope_bo == 'delivery' and level == 'header'"
+
   - id: status
     name: 状态
     type: string
@@ -763,6 +819,8 @@ ui_view_config:
           - fields: [milestone_flow]
           - fields: [asn_required, pod_required]
           - fields: [rejection_enabled, carrier_required, putaway_required]
+          - fields: [tolerance_qty, tolerance_pct]
+          - fields: [backorder_policy, claim_window_days]
       - title: 其他
         columns:
           - fields: [description]

@@ -48,6 +48,10 @@ DLV_TRANSIT_CONFIG_INVALID = "DLV_TRANSIT_CONFIG_INVALID"
 #: §34.3 在途承载模式：none=不登记 / memo=台账登记 / inventory=在途库存
 TRANSIT_MODES = ("none", "memo", "inventory")
 
+#: §11.4 欠交策略：create=自动建后续交付单 / close=余量归零 / ask=待决策
+BACKORDER_POLICIES = ("create", "close", "ask")
+BACKORDER_POLICY_DEFAULT = "ask"
+
 _SCHEMA_PATH = Path(__file__).resolve().parents[2] / "schemas" / "delivery.yaml"
 
 #: 配置缺失（旧库 / 测试库无 type_definitions 行）时按 doc_type 兜底，
@@ -183,6 +187,18 @@ def _normalize_flow(raw: Any) -> Tuple[str, ...]:
     return tuple(parts)
 
 
+def _config_number(value: Any, default: float, label: str) -> float:
+    """解析交付差异配置数值：空值取默认；非数值 fail-closed。"""
+    if value is None or (isinstance(value, str) and not value.strip()):
+        return default
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        raise DeliveryStateError(
+            DLV_CONFIG_INVALID,
+            "{0}={1!r} 非法（应为数值）".format(label, value))
+
+
 @dataclass(frozen=True)
 class DeliveryTypeConfig:
     """单据类型的交付执行配置（type_definitions，scope_bo='delivery'）。"""
@@ -199,6 +215,11 @@ class DeliveryTypeConfig:
     transit_location_id: Any = None
     transit_org_id: Any = None
     transit_overdue_days: Any = None
+    #: [K7a] 签收差异配置（spec §11.4）
+    tolerance_qty: float = 0.0
+    tolerance_pct: float = 0.0
+    backorder_policy: str = "ask"
+    claim_window_days: int = 30
 
     @classmethod
     def from_row(cls, row: Any) -> "DeliveryTypeConfig":
@@ -221,6 +242,37 @@ class DeliveryTypeConfig:
                 "transit_mode={0!r} 非法（合法值: {1}）".format(
                     transit_mode, list(TRANSIT_MODES)))
 
+        # [K7a] 签收差异配置：空值取默认；范围外 fail-closed
+        backorder_policy = str(
+            _get(row, "backorder_policy")
+            or BACKORDER_POLICY_DEFAULT).strip().lower()
+        if backorder_policy not in BACKORDER_POLICIES:
+            raise DeliveryStateError(
+                DLV_CONFIG_INVALID,
+                "backorder_policy={0!r} 非法（合法值: {1}）".format(
+                    backorder_policy, list(BACKORDER_POLICIES)))
+
+        tolerance_qty = _config_number(
+            _get(row, "tolerance_qty"), 0.0, "tolerance_qty")
+        if tolerance_qty < 0:
+            raise DeliveryStateError(
+                DLV_CONFIG_INVALID,
+                "tolerance_qty={0} 不可为负".format(tolerance_qty))
+
+        tolerance_pct = _config_number(
+            _get(row, "tolerance_pct"), 0.0, "tolerance_pct")
+        if not 0 <= tolerance_pct <= 100:
+            raise DeliveryStateError(
+                DLV_CONFIG_INVALID,
+                "tolerance_pct={0} 必须在 0..100".format(tolerance_pct))
+
+        claim_window_days = _config_number(
+            _get(row, "claim_window_days"), 30.0, "claim_window_days")
+        if claim_window_days < 0:
+            raise DeliveryStateError(
+                DLV_CONFIG_INVALID,
+                "claim_window_days={0} 不可为负".format(claim_window_days))
+
         cfg = cls(
             milestone_flow=_normalize_flow(_get(row, "milestone_flow")),
             asn_required=bool(_get(row, "asn_required") or False),
@@ -233,6 +285,10 @@ class DeliveryTypeConfig:
             transit_location_id=_get(row, "transit_location_id"),
             transit_org_id=_get(row, "transit_org_id"),
             transit_overdue_days=_get(row, "transit_overdue_days"),
+            tolerance_qty=tolerance_qty,
+            tolerance_pct=tolerance_pct,
+            backorder_policy=backorder_policy,
+            claim_window_days=int(claim_window_days),
         )
         lint_config(cfg)
         return cfg
