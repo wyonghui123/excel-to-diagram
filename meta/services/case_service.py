@@ -173,6 +173,22 @@ class CaseService:
                 'CASE_ACTION_NOT_FOUND', '动作不存在: {0!r}'.format(action_id))
         return action
 
+    def _resolve_approval(self, action_id: Any) -> Dict[str, Any]:
+        """解析动作审批策略（可覆写：测试注入）；懒导入避免顶层重依赖。"""
+        from meta.services.document_approval_service import (
+            DocumentApprovalResolver,
+        )
+        return DocumentApprovalResolver(self._ds).resolve(
+            'case_action', action_id, trigger_action='case_action')
+
+    def _create_approval_task(self, action_id: Any,
+                              policy_snapshot: Mapping[str, Any],
+                              actor: str) -> Optional[str]:
+        """建审批待办（可覆写：测试注入）；懒导入避免顶层重依赖。"""
+        from meta.services.approval_task_service import ApprovalTaskService
+        return ApprovalTaskService(self._ds).create_task(
+            'case_action', action_id, policy_snapshot=policy_snapshot, actor=actor)
+
     def _load_line(self, line_id: Any) -> Optional[Dict[str, Any]]:
         if line_id in (None, ''):
             return None
@@ -732,7 +748,12 @@ class CaseService:
                 'CASE_ACTION_DUPLICATE',
                 '动作已存在（未终结）: {0}'.format(dedupe_key))
 
-        approval_required = requires_approval(cfg, action_code, qty, amount)
+        # 审批阈值金额回退：payload 未给金额时用行金额参与判定（存储仍以 payload 为准）
+        threshold_amount = amount
+        if threshold_amount is None and line is not None:
+            threshold_amount = _opt_float(line.get('amount'))
+        approval_required = requires_approval(
+            cfg, action_code, qty, threshold_amount)
         status = 'approval_pending' if approval_required else 'approved'
         decided_by = None if approval_required else 'system:auto'
         decided_at = None if approval_required else _now()
@@ -772,6 +793,21 @@ class CaseService:
                 'created_by': actor,
                 'updated_by': actor,
             })
+            if approval_required:
+                # [K5] 审批接线：解析策略 → 建待办 → 回写 approval_task_id（同事务）
+                info = self._resolve_approval(action_id) or {}
+                if not info.get('required') or not info.get('snapshot'):
+                    raise CaseError(
+                        'CASE_APPROVAL_POLICY_MISSING',
+                        '动作需审批但未命中 approval_policies（fail-closed）')
+                task_id = self._create_approval_task(
+                    action_id, info['snapshot'], actor)
+                if not task_id:
+                    raise CaseError(
+                        'CASE_APPROVAL_POLICY_MISSING',
+                        '动作需审批但审批任务创建失败（fail-closed）')
+                self._update_action(
+                    action_id, approval_task_id=task_id, updated_by=actor)
             self._emit(CASE_ACTION_PROPOSED, case_id, {
                 'case_id': case_id,
                 'action_id': action_id,
@@ -796,6 +832,75 @@ class CaseService:
         return self._load_action(action_id)
 
     # ──────────────────────────────────────────────────────────────
+    # 5.5 审批决策（K5）
+    # ──────────────────────────────────────────────────────────────
+
+    def decide_action(self, action_id: Any, approved: bool, actor: str = '',
+                      comment: str = '', task_id: Any = None,
+                      commit: bool = True) -> Dict[str, Any]:
+        """审批决策：approval_pending → approved / rejected（同事务留痕）。"""
+        action = self._require_action(action_id)
+        if action.get('status') != 'approval_pending':
+            raise CaseError(
+                'CASE_ACTION_STATE_INVALID',
+                '动作状态 {0!r} 不允许审批（需 approval_pending）'.format(
+                    action.get('status')))
+        bound_task = action.get('approval_task_id')
+        if task_id not in (None, '') and bound_task not in (None, ''):
+            if str(task_id) != str(bound_task):
+                raise CaseError(
+                    'CASE_ACTION_STATE_INVALID',
+                    '审批任务归属不符: task_id={0!r} 动作绑定 {1!r}'.format(
+                        task_id, bound_task))
+        target = 'approved' if approved else 'rejected'
+        try:
+            assert_action_transition(action.get('status'), target)
+        except CaseLifecycleError as exc:
+            raise _as_error(exc)
+
+        started = self._transaction(commit)
+        try:
+            fields: Dict[str, Any] = {
+                'status': target,
+                'decided_by': actor,
+                'decided_at': _now(),
+                'updated_by': actor,
+            }
+            comment = str(comment or '').strip()
+            if comment:
+                remark = action.get('remark')
+                fields['remark'] = '{0}\n{1}'.format(remark, comment) \
+                    if remark else comment
+            self._update_action(action_id, **fields)
+            if approved:
+                self._emit(CASE_ACTION_APPROVED, action.get('case_id'), {
+                    'case_id': action.get('case_id'),
+                    'action_id': action_id,
+                    'action_code': action.get('action_code'),
+                    'decided_by': actor,
+                    'comment': comment,
+                })
+            if started and commit:
+                self._ds.commit()
+        except Exception:
+            if started:
+                self._ds.rollback()
+            raise
+        return self._load_action(action_id)
+
+    def approve_action(self, action_id: Any, actor: str = '', comment: str = '',
+                       task_id: Any = None, commit: bool = True) -> Dict[str, Any]:
+        return self.decide_action(
+            action_id, True, actor=actor, comment=comment,
+            task_id=task_id, commit=commit)
+
+    def reject_action(self, action_id: Any, actor: str = '', comment: str = '',
+                      task_id: Any = None, commit: bool = True) -> Dict[str, Any]:
+        return self.decide_action(
+            action_id, False, actor=actor, comment=comment,
+            task_id=task_id, commit=commit)
+
+    # ──────────────────────────────────────────────────────────────
     # 6. 执行动作
     # ──────────────────────────────────────────────────────────────
 
@@ -804,7 +909,8 @@ class CaseService:
         action = self._require_action(action_id)
         if action.get('status') == 'executed':
             return action
-        if action.get('approval_required') and action.get('status') != 'approved':
+        if action.get('approval_required') and action.get('status') not in (
+                'approved', 'rejected', 'cancelled'):
             raise CaseError(
                 'CASE_APPROVAL_REQUIRED',
                 '动作 {0} 需审批通过后才能执行（当前 {1}）'.format(
@@ -1364,14 +1470,27 @@ def case_propose_action_handler(
 def case_approve_action_handler(
         params: Mapping[str, Any],
         context: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
-    # K5 才接线审批任务；此处返回结构化失败信封，保证注册契约可调用。
-    return _envelope_fail('CASE_APPROVAL_REQUIRED', '审批接线将在 K5 提供')
+    p = dict(params or {})
+    actor = _actor(context)
+    action_id = p.get('case_action_id') or p.get('action_id')
+    return _call(
+        '审批通过',
+        lambda: _build_service().approve_action(
+            action_id, actor=actor, comment=p.get('comment') or '',
+            task_id=p.get('task_id')))
 
 
 def case_reject_action_handler(
         params: Mapping[str, Any],
         context: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
-    return _envelope_fail('CASE_APPROVAL_REQUIRED', '审批接线将在 K5 提供')
+    p = dict(params or {})
+    actor = _actor(context)
+    action_id = p.get('case_action_id') or p.get('action_id')
+    return _call(
+        '审批驳回',
+        lambda: _build_service().reject_action(
+            action_id, actor=actor, comment=p.get('comment') or '',
+            task_id=p.get('task_id')))
 
 
 def case_execute_action_handler(
