@@ -14,6 +14,9 @@
       style="margin-bottom: 12px"
     >
       可退数量由后端按 R-RET-8 计算（原数量 − 累计已退，排除已取消行/单）；单价与税率由后端复制原行，页面不传价。
+      <div style="margin-top: 4px">
+        服务行无实物可退，不参与退货；服务退货请走红字贷项（create_credit_from_invoice）。
+      </div>
     </el-alert>
 
     <el-table
@@ -22,6 +25,7 @@
       size="small"
       border
       max-height="420"
+      :row-class-name="rowClassName"
       empty-text="没有可退行"
     >
       <el-table-column width="46" align="center">
@@ -44,6 +48,7 @@
       <el-table-column prop="line_no" label="行号" width="70" />
       <el-table-column label="物料" min-width="180">
         <template #default="{ row }">
+          <el-tag v-if="row.is_service" size="small" type="info" style="margin-right: 6px">服务</el-tag>
           {{ row.description || row.customer_item_code || row.item_id }}
         </template>
       </el-table-column>
@@ -111,7 +116,9 @@ const loading = ref(false)
 const submitting = ref(false)
 const rows = ref([])
 
-const selectableRows = computed(() => rows.value.filter(r => r.returnable_qty > 0))
+const selectableRows = computed(
+  () => rows.value.filter(r => !r.is_service && r.returnable_qty > 0)
+)
 const allChecked = computed(
   () => selectableRows.value.length > 0 && selectableRows.value.every(r => r.checked)
 )
@@ -120,6 +127,10 @@ const someChecked = computed(() => selectableRows.value.some(r => r.checked))
 watch(() => props.visible, (val) => {
   if (val) loadLines()
 })
+
+function rowClassName({ row }) {
+  return row.is_service ? 'is-service-row' : ''
+}
 
 function toggleAll(val) {
   selectableRows.value.forEach((row) => {
@@ -153,7 +164,7 @@ async function loadLines() {
 
 async function handleSubmit() {
   if (submitting.value) return
-  const picked = rows.value.filter(r => r.checked && r.return_qty > 0)
+  const picked = rows.value.filter(r => r.checked && r.return_qty > 0 && !r.is_service)
   if (!picked.length) {
     ElMessage.error('请至少选择一行并填写退货数量')
     return
@@ -192,5 +203,10 @@ async function handleSubmit() {
 <style scoped>
 .return-order-dialog :deep(.el-table) {
   font-size: 12px;
+}
+
+.return-order-dialog :deep(.el-table .is-service-row) {
+  color: var(--el-text-color-secondary);
+  background: var(--el-fill-color-lighter);
 }
 </style>

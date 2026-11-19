@@ -32,6 +32,8 @@ RETURN_LINE_CODE = 'RET'
 RETURN_CATEGORY = 'return'
 #: 只有已确认 / 已关闭的原单可开退货（R-RET-5）
 SOURCE_STATUSES = ('confirmed', 'closed')
+#: 服务行判定唯一口径（S-RET-20，与 sales_order_guard W2-SVC / expand E6 一致）
+SERVICE_ITEM = 'service'
 
 #: 从原订单抬头复制的字段（客户 / 地址 / 组织 / 币种 / 条款）
 _HEADER_COPY_FIELDS = (
@@ -132,8 +134,20 @@ def _load_source_order(ds, order_id: Any) -> Optional[Dict[str, Any]]:
 
 
 def _load_source_line(ds, line_id: Any) -> Optional[Dict[str, Any]]:
-    rows = ds.query('SELECT * FROM sales_order_lines WHERE id = ?', [line_id])
+    rows = ds.query(
+        "SELECT l.*, COALESCE(i.item_type, '') AS item_type "
+        'FROM sales_order_lines l LEFT JOIN items i ON i.id = l.item_id '
+        'WHERE l.id = ?', [line_id])
     return rows[0] if rows else None
+
+
+def _load_order_line_types(ds, order_id: Any) -> List[Dict[str, Any]]:
+    """原单全部可退行的物料类型（用于识破「纯服务单」，S-RET-23）。"""
+    return ds.query(
+        "SELECT l.id AS line_id, COALESCE(i.item_type, '') AS item_type "
+        'FROM sales_order_lines l LEFT JOIN items i ON i.id = l.item_id '
+        "WHERE l.order_id = ? AND (l.status IS NULL OR l.status <> 'cancelled')",
+        [order_id])
 
 
 def _resolve_plant_location(ds, source_line: Dict[str, Any]) -> Any:
@@ -237,6 +251,15 @@ def create_sales_return_handler(params: Dict[str, Any],
             == RETURN_CATEGORY:
         return _fail('原订单本身是退货单，不能再开退货', 'RET_ORIGIN_IS_RETURN')
 
+    # S-RET-23：纯服务订单没有实物可退，红字贷项即可（读不到行时 fail-open）
+    line_types = _load_order_line_types(ds, source_order_id)
+    if line_types and all(
+            str(row.get('item_type') or '') == SERVICE_ITEM
+            for row in line_types):
+        return _fail('原订单全部为服务行，服务退货请走红字贷项'
+                     '（customer_invoice.create_credit_from_invoice）',
+                     'RET_NO_GOODS_LINE')
+
     header_type_id = _resolve_type_id(ds, 'header', RETURN_HEADER_CODE)
     line_type_id = _resolve_type_id(ds, 'line', RETURN_LINE_CODE)
     if _blank(header_type_id) or _blank(line_type_id):
@@ -258,6 +281,12 @@ def create_sales_return_handler(params: Dict[str, Any],
             return _fail('原订单行 %s 不属于订单 %s'
                          % (source_line_id, source_order_id),
                          'RET_LINE_NOT_IN_ORDER')
+
+        # S-RET-22：服务行无实物可退，禁止进退货单（fail-closed，不静默跳过）
+        if str(source_line.get('item_type') or '') == SERVICE_ITEM:
+            return _fail('第 %s 行为服务行，服务退货请走红字贷项'
+                         '（customer_invoice.create_credit_from_invoice）' % seq,
+                         'RET_SERVICE_LINE')
 
         qty = _dec(spec.get('qty'))
         if qty <= 0:
@@ -339,6 +368,11 @@ def create_sales_return_handler(params: Dict[str, Any],
                               'RETURN_CREATE_FAILED'))
                 order_line_id = (line_result.data or {}).get('id')
 
+                # S-RET-24：服务行不得获得 delivery 计划行（防御性断言）
+                if str(item['source_line'].get('item_type') or '') == SERVICE_ITEM:
+                    raise _ActionAbort(
+                        _fail('服务行不能创建交货计划行', 'RET_SCHEDULE_SERVICE_LINE'))
+
                 schedule_result = bo_framework.execute(
                     'sales_order_schedule', 'crud_create', {
                         'order_id': order_id,
@@ -396,13 +430,14 @@ def returnable_lines_handler(params: Dict[str, Any],
     rows = ds.query(
         'SELECT l.id AS line_id, l.line_no, l.item_id, l.uom_id, l.description, '
         '       l.customer_item_code, l.qty, l.unit_price, l.tax_code_id, '
-        '       l.tax_rate_percent, '
+        '       l.tax_rate_percent, COALESCE(i.item_type, \'\') AS item_type, '
         '       COALESCE((SELECT SUM(rl.qty) FROM sales_order_lines rl '
         '                 JOIN sales_orders ro ON ro.id = rl.order_id '
         '                 WHERE rl.reference_line_id = l.id '
         "                   AND rl.status <> 'cancelled' "
         "                   AND ro.status <> 'cancelled'), 0) AS returned_qty "
         'FROM sales_order_lines l '
+        'LEFT JOIN items i ON i.id = l.item_id '
         "WHERE l.order_id = ? AND (l.status IS NULL OR l.status <> 'cancelled') "
         'ORDER BY l.line_no', [order_id])
 
@@ -411,6 +446,8 @@ def returnable_lines_handler(params: Dict[str, Any],
         qty = _dec(row.get('qty'))
         returned = _dec(row.get('returned_qty'))
         available = qty - returned
+        # S-RET-21：服务行无实物可退，可退量恒为 0（前端灰行 / 不可勾选）
+        is_service = str(row.get('item_type') or '') == SERVICE_ITEM
         lines.append({
             'line_id': row.get('line_id'),
             'line_no': row.get('line_no'),
@@ -420,7 +457,9 @@ def returnable_lines_handler(params: Dict[str, Any],
             'uom_id': row.get('uom_id'),
             'qty': float(qty),
             'returned_qty': float(returned),
-            'returnable_qty': float(available if available > 0 else 0),
+            'returnable_qty': float(0 if is_service
+                                    else (available if available > 0 else 0)),
+            'is_service': is_service,
             'unit_price': float(_dec(row.get('unit_price'))),
             'tax_rate_percent': (None if _blank(row.get('tax_rate_percent'))
                                  else float(_dec(row.get('tax_rate_percent')))),

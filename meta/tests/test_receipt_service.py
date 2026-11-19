@@ -143,6 +143,47 @@ def test_create_rejects_non_delivery_schedule_kind():
     assert exc.value.rule == 'RC_SCHEDULE_INVALID'
 
 
+# ---------------- 采购退货服务行过滤（P-RET-11 / spec-service-return v1.0） ----------------
+
+
+def test_plan_vendor_return_lines_excludes_service_lines():
+    from meta.services.receipt_actions import plan_vendor_return_lines
+
+    lines = [
+        {'id': 1, 'item_type': 'service', 'qty_received': 5, 'qty_rejected': 0},
+        {'id': 2, 'item_type': 'goods', 'qty_received': 3, 'qty_rejected': 0},
+    ]
+
+    planned, error = plan_vendor_return_lines(lines, {})
+
+    assert error is None
+    assert [line['id'] for line, _qty in planned] == [2]
+
+
+def test_plan_vendor_return_lines_rejects_picked_service_line():
+    from meta.services.receipt_actions import plan_vendor_return_lines
+
+    lines = [{'id': 1, 'item_type': 'service',
+              'qty_received': 5, 'qty_rejected': 0}]
+
+    planned, error = plan_vendor_return_lines(lines, {1: 5})
+
+    assert planned == []
+    assert error[1] == 'RET_SERVICE_LINE'
+
+
+def test_plan_vendor_return_lines_all_service():
+    from meta.services.receipt_actions import plan_vendor_return_lines
+
+    lines = [{'id': 1, 'item_type': 'service',
+              'qty_received': 5, 'qty_rejected': 0}]
+
+    planned, error = plan_vendor_return_lines(lines, {})
+
+    assert planned == []
+    assert error[1] == 'RET_NO_GOODS_LINE'
+
+
 def test_create_rejects_invalid_qty():
     conn = seeded_db()
     svc = _svc(conn)

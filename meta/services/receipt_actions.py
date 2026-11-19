@@ -17,7 +17,7 @@
 """
 
 import logging
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List
 
 from meta.services.receipt_service import (
     ReceiptError,
@@ -37,6 +37,8 @@ HEADER_KEYS = (
 
 #: 可生成收货行的计划行规格（§5.3 R-RC-1）
 SCHEDULE_KINDS = ('delivery', 'service')
+#: 服务行判定唯一口径（P-RET-11）：服务退货不走退运，走红字采购发票
+SERVICE_ITEM = 'service'
 PENDING_STATUSES = ('planned', 'confirmed')
 
 
@@ -99,6 +101,46 @@ def _lines_from_schedules(service: ReceiptService,
             continue
         lines.append({'schedule_id': row['id'], 'qty_received': remaining})
     return lines
+
+
+def plan_vendor_return_lines(source_lines: List[Dict[str, Any]],
+                             picked_map: Dict[Any, float]):
+    """按收货行构造退货行（P-RET-11）：服务行不参与退货。
+
+    返回 ``(planned, error)``；``error`` 为 ``(message, code)`` 或 ``None``。
+    · 显式选中服务行 → ``RET_SERVICE_LINE``；
+    · 源行全部为服务行 → ``RET_NO_GOODS_LINE``；
+    · 其余无可退量 → 沿用 ``NO_RETURNABLE_LINE``。
+    """
+    planned = []
+    has_service = False
+    for line in source_lines:
+        net = float(line.get('qty_received') or 0) - float(line.get('qty_rejected') or 0)
+        if net <= 0:
+            continue
+        if picked_map:
+            qty = picked_map.get(line.get('id'),
+                                 picked_map.get(line.get('schedule_id'), 0))
+            qty = min(qty, net)
+        else:
+            qty = net
+        if qty <= 0:
+            continue
+        if str(line.get('item_type') or '') == SERVICE_ITEM:
+            has_service = True
+            if picked_map:
+                return [], ('服务行不支持退货，请走红字采购发票'
+                            '（vendor_invoice.reverse / create_adjustment）',
+                            'RET_SERVICE_LINE')
+            continue
+        planned.append((line, qty))
+    if not planned:
+        if has_service:
+            return [], ('原收货行全部为服务行，服务退货请走红字采购发票'
+                        '（vendor_invoice.reverse / create_adjustment）',
+                        'RET_NO_GOODS_LINE')
+        return [], ('未指定有效的退货数量', 'NO_RETURNABLE_LINE')
+    return planned, None
 
 
 def _write_schedule_edges(service: ReceiptService, receipt_id: Any) -> None:
@@ -174,9 +216,11 @@ def create_vendor_return_handler(params: Dict[str, Any],
         return _fail('只有标准收货单可以发起退货', 'RETURN_NOT_SUPPORTED')
 
     source_lines = service.ds.query(
-        'SELECT id, schedule_id, item_id, uom_id, order_line_id, '
-        'qty_received, qty_rejected FROM receipt_lines '
-        'WHERE receipt_id = ? AND status = ? ORDER BY id',
+        'SELECT rl.id, rl.schedule_id, rl.item_id, rl.uom_id, rl.order_line_id, '
+        '       rl.qty_received, rl.qty_rejected, '
+        "       COALESCE(i.item_type, '') AS item_type "
+        'FROM receipt_lines rl LEFT JOIN items i ON i.id = rl.item_id '
+        'WHERE rl.receipt_id = ? AND rl.status = ? ORDER BY rl.id',
         [receipt_id, 'posted'])
     if not source_lines:
         return _fail('原收货单没有可退货的行', 'NO_RETURNABLE_LINE')
@@ -188,21 +232,10 @@ def create_vendor_return_handler(params: Dict[str, Any],
             key = spec.get('receipt_line_id') or spec.get('line_id') \
                 or spec.get('schedule_id')
             picked_map[key] = float(spec.get('qty') or 0)
-    planned = []
-    for line in source_lines:
-        net = float(line.get('qty_received') or 0) - float(line.get('qty_rejected') or 0)
-        if net <= 0:
-            continue
-        if picked_map:
-            qty = picked_map.get(line['id'], picked_map.get(line.get('schedule_id'), 0))
-            qty = min(qty, net)
-        else:
-            qty = net
-        if qty <= 0:
-            continue
-        planned.append((line, qty))
-    if not planned:
-        return _fail('未指定有效的退货数量', 'NO_RETURNABLE_LINE')
+    # P-RET-11：服务行不进退货采购单（服务退货走红字采购发票）
+    planned, plan_error = plan_vendor_return_lines(source_lines, picked_map)
+    if plan_error:
+        return _fail(plan_error[0], plan_error[1])
 
     return_type = service.ds.query(
         "SELECT id FROM type_definitions WHERE scope_bo = 'purchase_order' "
@@ -289,6 +322,10 @@ def create_vendor_return_handler(params: Dict[str, Any],
                                  % getattr(line_result, 'message', '未知错误'),
                                  'RETURN_PO_LINE_CREATE_FAILED')
                 po_line_id = (line_result.data or {}).get('id')
+                # P-RET-12：退货计划行只允许货物行（服务行不应到达此处）
+                if str(line.get('item_type') or '') == SERVICE_ITEM:
+                    return _fail('服务行不能创建退货计划行',
+                                 'RET_SCHEDULE_SERVICE_LINE')
                 schedule_result = bo_framework.execute(
                     'purchase_order_schedule', 'crud_create', {
                         'order_id': po_id,

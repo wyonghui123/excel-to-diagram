@@ -2019,6 +2019,20 @@ class ReceiptService:
                 'transaction_date': date}
 
     # ------------------------------------------------------------- 库存过账
+    def _service_item_ids(self, item_ids: List[Any]) -> set:
+        """物料的服务属性（P-RET-14 兜底：服务行永不产生库存分录）。"""
+        ids = [item_id for item_id in item_ids if item_id not in (None, '')]
+        if not ids:
+            return set()
+        try:
+            rows = self.ds.query(
+                "SELECT id FROM items WHERE item_type = 'service' AND id IN (%s)"
+                % ', '.join(['?'] * len(ids)), list(ids))
+        except Exception as exc:  # noqa: BLE001 - 读侧失败不阻断过账
+            logger.warning('[receipt] 读取物料服务属性失败: %s', exc)
+            return set()
+        return {str(row.get('id')) for row in rows}
+
     def _post_receipt_inventory(self, header: Dict[str, Any],
                                 checked: List[Dict[str, Any]],
                                 transaction_type: str,
@@ -2044,6 +2058,8 @@ class ReceiptService:
         location_id = header.get('deliver_to_location_id')
         segments = StockSegmentService(self.ds)
         supplier_id = header.get('supplier_party_id')
+        service_item_ids = self._service_item_ids(
+            [(item.get('line') or {}).get('item_id') for item in checked])
         entries = []
         for item in checked:
             line = item.get('line') or {}
@@ -2053,6 +2069,9 @@ class ReceiptService:
             # 服务类验收不产生实物库存（spec-vendor-invoice §10.1 方案 C）：
             # receipt 统一承担货物收货 / 服务验收双语义，服务行只回写计划行
             # 验收量，不写库存分录、不注册批次 / 序列号 / HU。
+            # P-RET-14：除计划行类型外再按物料类型兜底，防伪造 delivery 计划行。
+            if str(line.get('item_id')) in service_item_ids:
+                continue
             if (item.get('schedule') or {}).get('schedule_kind') == \
                     SCHEDULE_KIND_SERVICE:
                 continue

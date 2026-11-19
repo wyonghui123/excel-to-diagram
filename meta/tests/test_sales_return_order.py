@@ -280,3 +280,42 @@ def test_line_failure_returns_create_failed(monkeypatch):
 
     assert result['success'] is False
     assert result['code'] == 'RETURN_CREATE_FAILED'
+
+
+# ---------------- 服务行：不走退货单，红字贷项即可（spec-service-return v1.0） ----------------
+
+
+def test_service_line_rejected(monkeypatch):
+    service_line = _source_line(item_type='service')
+    _install(monkeypatch, _FakeDS(_order(), {11: service_line}))
+
+    result = sar.create_sales_return_handler(_params())
+
+    assert result['success'] is False
+    assert result['code'] == 'RET_SERVICE_LINE'
+
+
+def test_all_service_order_rejected(monkeypatch):
+    service_line = _source_line(item_type='service')
+    _install(monkeypatch,
+             _FakeDS(_order(), {1: service_line, 11: service_line}))
+
+    result = sar.create_sales_return_handler(_params())
+
+    assert result['success'] is False
+    assert result['code'] == 'RET_NO_GOODS_LINE'
+
+
+def test_returnable_lines_marks_service(monkeypatch):
+    service_line = _source_line(line_no='10', returned_qty=0.0,
+                                item_type='service')
+    ds = _FakeDS(_order(), {1: service_line})
+    monkeypatch.setattr(sar, '_get_data_source', lambda: ds)
+    monkeypatch.setattr(sar, '_set_user_context', lambda: None)
+
+    result = sar.returnable_lines_handler({'source_order_id': 1})
+
+    assert result['success'] is True, result
+    row = result['data']['lines'][0]
+    assert row['is_service'] is True
+    assert row['returnable_qty'] == 0.0
