@@ -30,6 +30,7 @@ from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from typing import Any, Dict, Optional
 
 from meta.core.rounding import is_valid_rounding_mode, resolve_rounding_mode
+from meta.core.tenant_sql_guard import apply_tenant_scope
 
 logger = logging.getLogger(__name__)
 
@@ -391,17 +392,21 @@ class SalesOrderAmountService:
         return rows[0].get('rounding')
 
     def _write_line(self, line_id: Any, values: Dict[str, Any]) -> None:
-        self.ds.execute(
+        sql, params = apply_tenant_scope(
             "UPDATE sales_order_lines SET net_amount = ?, tax_base_amount = ?, "
             "tax_rate_percent = ?, tax_amount = ?, gross_amount = ?, "
             "updated_at = datetime('now') WHERE id = ?",
             [_as_float(values['net_amount']), _as_float(values['tax_base_amount']),
              _as_float(values['tax_rate_percent']), _as_float(values['tax_amount']),
-             _as_float(values['gross_amount']), line_id])
+             _as_float(values['gross_amount']), line_id],
+            'sales_order_lines', data_source=self.ds)
+        self.ds.execute(sql, params)
 
     def _write_order(self, order_id: Any, values: Dict[str, Any]) -> None:
-        self.ds.execute(
+        sql, params = apply_tenant_scope(
             "UPDATE sales_orders SET net_amount = ?, tax_amount = ?, "
             "gross_amount = ?, updated_at = datetime('now') WHERE id = ?",
             [_as_float(values['net_amount']), _as_float(values['tax_amount']),
-             _as_float(values['gross_amount']), order_id])
+             _as_float(values['gross_amount']), order_id],
+            'sales_orders', data_source=self.ds)
+        self.ds.execute(sql, params)

@@ -35,11 +35,11 @@ SCAN_DIRS = (PROJECT_ROOT / "meta" / "services", PROJECT_ROOT / "meta" / "api")
 
 # 实测基线；只允许下降。
 # 2026-11-19 复测：81a2da92 之后落库的采购/销售合同、报价、交运、退货等新功能
-# 代码持续新增字面量绕过（292 → 325），已列入 tasks.md 后续批次继续收口；
+# 代码曾把字面量基数推到 325，采销订单批次收口后回落到 310；后续批次继续收口。
 # 本基线仍保持「只减不增」，动态/写语句两类已同步下降。
-BASELINE = 325
+BASELINE = 310
 BASELINE_DYNAMIC = 1
-BASELINE_WRITE = 38
+BASELINE_WRITE = 20
 
 # 允许的例外：(相对路径, 表名, 理由)。新增需在本文件写清理由。
 ALLOWLIST = set()

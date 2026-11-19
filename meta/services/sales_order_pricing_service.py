@@ -26,6 +26,8 @@ import logging
 from datetime import date
 from typing import Any, Dict, List, Optional
 
+from meta.core.tenant_sql_guard import apply_tenant_scope
+
 from meta.services.customer_sales_org_service import CustomerSalesOrgService
 from meta.services.pricing_determination_service import (
     PricingDeterminationService,
@@ -418,8 +420,10 @@ class SalesOrderPricingService:
             return
         sets.append("updated_at = datetime('now')")
         params.append(line_id)
-        self.ds.execute(
-            f"UPDATE sales_order_lines SET {', '.join(sets)} WHERE id = ?", params)
+        sql, params = apply_tenant_scope(
+            f"UPDATE sales_order_lines SET {', '.join(sets)} WHERE id = ?", params,
+            'sales_order_lines', data_source=self.ds)
+        self.ds.execute(sql, params)
 
     def _write_order(self, order_id: Any, values: Dict[str, Any]) -> None:
         if not values:
@@ -428,8 +432,10 @@ class SalesOrderPricingService:
         params = list(values.values())
         sets.append("updated_at = datetime('now')")
         params.append(order_id)
-        self.ds.execute(
-            f"UPDATE sales_orders SET {', '.join(sets)} WHERE id = ?", params)
+        sql, params = apply_tenant_scope(
+            f"UPDATE sales_orders SET {', '.join(sets)} WHERE id = ?", params,
+            'sales_orders', data_source=self.ds)
+        self.ds.execute(sql, params)
 
     def _write_order_snapshot(self, order_id: Any,
                               resolved: Optional[Dict[str, Any]]) -> None:

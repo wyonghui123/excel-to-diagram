@@ -338,8 +338,8 @@ class SalesOrderGuardService:
     def __init__(self, data_source):
         self.ds = data_source
 
-    def _scope(self, table: str, sql: str, params: Optional[list] = None,
-               prefix: str = '') -> tuple:
+    def _tenant_scope(self, table: str, sql: str, params: Optional[list] = None,
+                      prefix: str = '') -> tuple:
         """[租户模型 P2] 追加租户谓词；表无 tenant_id 列或降级时原样返回。
 
         join 场景用 `prefix`（如 'l.'）消除 tenant_id 列名歧义。
@@ -728,7 +728,7 @@ class SalesOrderGuardService:
         assignments = ', '.join(f'{f} = ?' for f in fields)
         values = [snapshot[f] for f in fields]
         try:
-            sql, params = self._scope(
+            sql, params = self._tenant_scope(
                 'sales_order_lines',
                 f"UPDATE sales_order_lines SET {assignments}, "
                 "updated_at = datetime('now') "
@@ -1226,7 +1226,7 @@ class SalesOrderGuardService:
 
     def _load_order(self, order_id: Any) -> Optional[Dict[str, Any]]:
         try:
-            sql, params = self._scope(
+            sql, params = self._tenant_scope(
                 'sales_orders',
                 'SELECT id, order_no, document_type_id, order_date, status, '
                 'sales_org_id, org_id, currency_id, exchange_rate, '
@@ -1245,7 +1245,7 @@ class SalesOrderGuardService:
         if _is_blank(order_id):
             return None
         try:
-            sql, params = self._scope(
+            sql, params = self._tenant_scope(
                 'sales_orders',
                 'SELECT fulfillment_status FROM sales_orders WHERE id = ?',
                 [order_id])
@@ -1266,7 +1266,7 @@ class SalesOrderGuardService:
         if _is_blank(order_id):
             return None
         try:
-            sql, params = self._scope(
+            sql, params = self._tenant_scope(
                 'sales_orders',
                 'SELECT billing_status FROM sales_orders WHERE id = ?',
                 [order_id])
@@ -1357,7 +1357,7 @@ class SalesOrderGuardService:
 
     def _load_address(self, address_id: Any) -> Optional[Dict[str, Any]]:
         try:
-            sql, params = self._scope(
+            sql, params = self._tenant_scope(
                 'addresses',
                 'SELECT id, formatted_address FROM addresses WHERE id = ?',
                 [address_id])
@@ -1375,7 +1375,7 @@ class SalesOrderGuardService:
         查询失败 → fail-open（不阻断确认）。
         """
         try:
-            sql, params = self._scope(
+            sql, params = self._tenant_scope(
                 'parties',
                 'SELECT p.name AS name, pp.mobile AS mobile '
                 'FROM parties p '
@@ -1390,7 +1390,7 @@ class SalesOrderGuardService:
 
     def _load_line(self, line_id: Any) -> Optional[Dict[str, Any]]:
         try:
-            sql, params = self._scope(
+            sql, params = self._tenant_scope(
                 'sales_order_lines',
                 'SELECT id, order_id, line_no, line_type_id, item_id, '
                 '       qty, uom_id, tax_code_id, customer_item_code, '
@@ -1412,7 +1412,7 @@ class SalesOrderGuardService:
         独立于 `_load_line`，避免把「不存在」与「查询失败」混为一谈。
         """
         try:
-            sql, params = self._scope(
+            sql, params = self._tenant_scope(
                 'sales_order_lines',
                 'SELECT l.id, l.order_id, l.qty, l.item_id, l.line_type_id, '
                 '       l.customer_item_code, l.description, l.uom_id, '
@@ -1432,7 +1432,7 @@ class SalesOrderGuardService:
 
     def _load_item(self, item_id: Any) -> Optional[Dict[str, Any]]:
         try:
-            sql, params = self._scope(
+            sql, params = self._tenant_scope(
                 'items',
                 'SELECT id, item_type, status, base_uom, sales_uom, '
                 '       min_order_qty, order_multiple, '
@@ -1447,7 +1447,7 @@ class SalesOrderGuardService:
 
     def _has_children(self, line_id: Any) -> bool:
         try:
-            sql, params = self._scope(
+            sql, params = self._tenant_scope(
                 'sales_order_lines',
                 'SELECT 1 FROM sales_order_lines WHERE parent_line_id = ? LIMIT 1',
                 [line_id])
@@ -1586,7 +1586,7 @@ class SalesOrderGuardService:
             sql += ' AND rl.id <> ?'
             params.append(exclude_line_id)
         try:
-            sql, params = self._scope('sales_order_lines', sql, params, prefix='rl.')
+            sql, params = self._tenant_scope('sales_order_lines', sql, params, prefix='rl.')
             rows = self.ds.query(sql, params)
         except Exception as e:  # 查询失败 → fail-open
             logger.warning(
@@ -2045,7 +2045,7 @@ class SalesOrderGuardService:
 
     def _load_schedule(self, schedule_id: Any) -> Optional[Dict[str, Any]]:
         try:
-            sql, params = self._scope(
+            sql, params = self._tenant_scope(
                 SCHEDULE_TABLE,
                 f'SELECT id, order_id, line_id, schedule_no, schedule_kind, '
                 f'       promised_date, promised_qty, plant_location_id, '
@@ -2067,7 +2067,7 @@ class SalesOrderGuardService:
         `delivery_relevant` 取自行类型级配置（等价 SAP TVAP-LFREL）。
         """
         try:
-            sql, params = self._scope(
+            sql, params = self._tenant_scope(
                 'sales_order_lines',
                 'SELECT l.id, l.order_id, l.qty, l.uom_id, l.plant_location_id, '
                 '       COALESCE(l.net_amount, 0) AS net_amount, '
@@ -2093,7 +2093,7 @@ class SalesOrderGuardService:
             sql += ' AND id <> ?'
             params.append(exclude_id)
         try:
-            sql, params = self._scope(SCHEDULE_TABLE, sql, params)
+            sql, params = self._tenant_scope(SCHEDULE_TABLE, sql, params)
             rows = self.ds.query(sql, params)
         except Exception as e:  # 查询失败 → fail-open
             logger.warning(
@@ -2115,7 +2115,7 @@ class SalesOrderGuardService:
             sql += ' AND id <> ?'
             params.append(exclude_id)
         try:
-            sql, params = self._scope(SCHEDULE_TABLE, sql, params)
+            sql, params = self._tenant_scope(SCHEDULE_TABLE, sql, params)
             rows = self.ds.query(sql, params)
         except Exception as e:  # 查询失败 → fail-open
             logger.warning(
@@ -2137,7 +2137,7 @@ class SalesOrderGuardService:
             sql += ' AND id <> ?'
             params.append(exclude_id)
         try:
-            sql, params = self._scope(SCHEDULE_TABLE, sql, params)
+            sql, params = self._tenant_scope(SCHEDULE_TABLE, sql, params)
             rows = self.ds.query(sql, params)
         except Exception as e:  # 查询失败 → fail-open
             logger.warning(

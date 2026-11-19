@@ -44,11 +44,24 @@ from datetime import datetime
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from typing import Any, Dict, List, Optional
 
-from meta.core.tenant_sql_guard import tenant_condition
+from meta.core.tenant_context import current_tenant_id
+from meta.core.tenant_sql_guard import (
+    apply_tenant_scope,
+    has_tenant_column,
+    tenant_condition,
+)
 from meta.services.allocation_service import AllocationService, plan
 from meta.services.sales_order_amount_service import SalesOrderAmountService
 
 logger = logging.getLogger(__name__)
+
+
+def _tenant_insert_parts(data_source, table: str):
+    """INSERT 的租户片段 ``(列, 取值)``；表无 tenant_id 列（旧库）时返回空。"""
+    if not has_tenant_column(data_source, table):
+        return '', []
+    return ', tenant_id', [current_tenant_id()]
+
 
 DOCUMENT_TYPE = 'sales_order'
 PROCESS_CODE = 'PRICE_STD_HDR_DISC'
@@ -211,7 +224,7 @@ class SalesOrderHeaderDiscountService:
                 'SELECT id FROM calc_results WHERE code = ?', [code])
             if existing:
                 # 就地更新：保留主键 → allocation_results.parent_id 不随重算漂移
-                self.ds.execute(
+                sql, params = apply_tenant_scope(
                     """UPDATE calc_results SET
                        document_type=?, document_id=?, document_line_id=?, level=?,
                        process_code=?, result_semantic=?, rate_type_code=?,
@@ -221,18 +234,20 @@ class SalesOrderHeaderDiscountService:
                        updated_at=?
                        WHERE id=?""",
                     values + [now, existing[0].get('id')],
-                )
+                    'calc_results', data_source=self.ds)
+                self.ds.execute(sql, params)
                 result_ids.append(existing[0].get('id'))
             else:
+                t_col, t_vals = _tenant_insert_parts(self.ds, 'calc_results')
                 cur = self.ds.execute(
                     """INSERT INTO calc_results
                        (code, document_type, document_id, document_line_id, level,
                         process_code, result_semantic, rate_type_code, element_type,
                         base_level, base_source, rolling, rate, base, amount,
                         net_amount, currency, sign, sequence, origin, status,
-                        description, created_at, updated_at)
-                       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-                    [code] + values + [now, now],
+                        description, created_at, updated_at""" + t_col + """)
+                       VALUES (""" + ','.join(['?'] * (24 + len(t_vals))) + """)""",
+                    [code] + values + [now, now] + t_vals,
                 )
                 result_ids.append(cur.lastrowid)
         return result_ids
@@ -440,12 +455,14 @@ class SalesOrderHeaderDiscountService:
             line_sign=sign,
         )
         header_result_id = recorded['header_result_id']
-        self.ds.execute(
+        sql, params = apply_tenant_scope(
             "UPDATE allocation_results SET parent_id = ?"
             " WHERE document_type = ? AND document_id = ? AND level = 'line'"
             "   AND parent_id = ? AND origin = 'planned'"
             "   AND status = 'active'",
-            [header_result_id, DOCUMENT_TYPE, order_id, calc_result_id])
+            [header_result_id, DOCUMENT_TYPE, order_id, calc_result_id],
+            'allocation_results', data_source=self.ds)
+        self.ds.execute(sql, params)
         return recorded['line_result_ids']
 
     def _invalidate_traces(self, order_id: Any) -> None:
@@ -518,19 +535,23 @@ class SalesOrderHeaderDiscountService:
 
     def _write_line(self, line_id: Any, discount_adj: Decimal,
                     surcharge_adj: Decimal) -> None:
-        self.ds.execute(
+        sql, params = apply_tenant_scope(
             "UPDATE sales_order_lines SET header_discount_amount = ?, "
             "header_surcharge_amount = ?, updated_at = datetime('now') "
             "WHERE id = ?",
-            [float(discount_adj), float(surcharge_adj), line_id])
+            [float(discount_adj), float(surcharge_adj), line_id],
+            'sales_order_lines', data_source=self.ds)
+        self.ds.execute(sql, params)
 
     def _write_order(self, order_id: Any, discount_amount: Decimal,
                      surcharge_amount: Decimal) -> None:
-        self.ds.execute(
+        sql, params = apply_tenant_scope(
             "UPDATE sales_orders SET header_discount_amount = ?, "
             "header_surcharge_amount = ?, updated_at = datetime('now') "
             "WHERE id = ?",
-            [float(discount_amount), float(surcharge_amount), order_id])
+            [float(discount_amount), float(surcharge_amount), order_id],
+            'sales_orders', data_source=self.ds)
+        self.ds.execute(sql, params)
 
     @staticmethod
     def _base_of(line: Dict[str, Any]) -> Decimal:

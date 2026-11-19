@@ -127,7 +127,7 @@ class _FakePricingService(PurchasePricingService):
     def _load_order(self, order_id):
         return dict(self.order)
 
-    def _price_break_cumulative(self):
+    def _price_break_cumulative(self, org_id=None):
         return None  # 未配置控制参数 → 由单调档位决定，多档覆盖即报错
 
     # ---- 写入替身 ----

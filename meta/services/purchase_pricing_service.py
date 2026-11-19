@@ -24,6 +24,8 @@ import logging
 from datetime import date, datetime
 from typing import Any, Dict, List, Optional
 
+from meta.core.tenant_sql_guard import apply_tenant_scope
+
 logger = logging.getLogger(__name__)
 
 SOURCE_MANUAL = 'manual'
@@ -314,7 +316,7 @@ class PurchasePricingService:
                 continue
             hit = self._pick_from_table(
                 row.get('rate_table_id'), SOURCE_AGREEMENT, item_id, qty, price_date,
-                location_id, currency, trace)
+                location_id, currency, trace, order.get('purchase_org_id'))
             if hit:
                 hit['agreement_scope'] = scope
                 hit['determination_id'] = row.get('id')
@@ -336,7 +338,7 @@ class PurchasePricingService:
         for table in tables:
             hit = self._pick_from_table(
                 table.get('id'), source, item_id, qty, price_date,
-                location_id, currency, trace)
+                location_id, currency, trace, order.get('purchase_org_id'))
             if hit:
                 trace['result'] = {
                     'source': source, 'rate_table_id': table.get('id'),
@@ -374,7 +376,8 @@ class PurchasePricingService:
         return matched
 
     def _pick_from_table(self, rate_table_id, source, item_id, qty, price_date,
-                         location_id, currency, trace) -> Optional[Dict[str, Any]]:
+                         location_id, currency, trace,
+                         org_id=None) -> Optional[Dict[str, Any]]:
         if rate_table_id in (None, ''):
             return None
         records = self._query(
@@ -397,8 +400,7 @@ class PurchasePricingService:
         chosen = None
         if banded:
             matched = self._filter_by_band(
-                banded, qty, source, rate_table_id, trace,
-                order.get('purchase_org_id'))
+                banded, qty, source, rate_table_id, trace, org_id)
             if matched:
                 chosen = self._lowest_price(matched)
         if chosen is None and plain:
@@ -605,14 +607,18 @@ class PurchasePricingService:
         if not values:
             return
         columns = ', '.join('{0} = ?'.format(k) for k in values)
-        self.ds.execute(
+        sql, params = apply_tenant_scope(
             'UPDATE purchase_order_lines SET {0} WHERE id = ?'.format(columns),
-            list(values.values()) + [line_id])
+            list(values.values()) + [line_id],
+            'purchase_order_lines', data_source=self.ds)
+        self.ds.execute(sql, params)
 
     def _write_order(self, order_id: Any, values: Dict[str, Any]) -> None:
         if not values or order_id in (None, ''):
             return
         columns = ', '.join('{0} = ?'.format(k) for k in values)
-        self.ds.execute(
+        sql, params = apply_tenant_scope(
             'UPDATE purchase_orders SET {0} WHERE id = ?'.format(columns),
-            list(values.values()) + [order_id])
+            list(values.values()) + [order_id],
+            'purchase_orders', data_source=self.ds)
+        self.ds.execute(sql, params)

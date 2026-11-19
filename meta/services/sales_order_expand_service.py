@@ -42,6 +42,7 @@ import logging
 from datetime import date
 from typing import Any, Dict, List, Mapping, Optional
 
+from meta.core.tenant_sql_guard import apply_tenant_scope
 from meta.services.item_structure_config_service import (
     ItemStructureConfigError,
     ItemStructureConfigService,
@@ -402,16 +403,20 @@ class SalesOrderExpandService:
                       pricing_mode: str) -> None:
         """父行记录配置实例与定价模式；组件价模式下父行单价清空。"""
         if pricing_mode == 'component_price':
-            self.ds.execute(
+            sql, params = apply_tenant_scope(
                 "UPDATE sales_order_lines SET configuration_id = ?, "
                 "pricing_mode = ?, unit_price = NULL, "
                 "updated_at = datetime('now') WHERE id = ?",
-                [configuration_id, pricing_mode, parent_line_id])
+                [configuration_id, pricing_mode, parent_line_id],
+                'sales_order_lines', data_source=self.ds)
+            self.ds.execute(sql, params)
             return
-        self.ds.execute(
+        sql, params = apply_tenant_scope(
             "UPDATE sales_order_lines SET configuration_id = ?, pricing_mode = ?, "
             "updated_at = datetime('now') WHERE id = ?",
-            [configuration_id, pricing_mode, parent_line_id])
+            [configuration_id, pricing_mode, parent_line_id],
+            'sales_order_lines', data_source=self.ds)
+        self.ds.execute(sql, params)
 
     # ---------------- 查询（可覆写，便于单测注入） ----------------
 

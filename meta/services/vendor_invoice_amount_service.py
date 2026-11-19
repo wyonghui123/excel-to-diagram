@@ -29,6 +29,8 @@
 from decimal import Decimal
 from typing import Any, Dict, Optional
 
+from meta.core.tenant_sql_guard import apply_tenant_scope
+
 from meta.services.sales_order_amount_service import (
     DEFAULT_DECIMALS,
     _ZERO,
@@ -162,23 +164,27 @@ class VendorInvoiceAmountService(SalesOrderAmountService):
             'vendor_invoice_lines WHERE invoice_id = ?', [order_id])
 
     def _write_line(self, line_id: Any, values: Dict[str, Any]) -> None:
-        self.ds.execute(
+        sql, params = apply_tenant_scope(
             'UPDATE vendor_invoice_lines SET net_amount = ?, '
             'tax_rate_percent = ?, tax_amount = ?, gross_amount = ?, '
             "updated_at = datetime('now') WHERE id = ?",
             [_as_float(values['net_amount']),
              _as_float(values['tax_rate_percent']),
              _as_float(values['tax_amount']),
-             _as_float(values['gross_amount']), line_id])
+             _as_float(values['gross_amount']), line_id],
+            'vendor_invoice_lines', data_source=self.ds)
+        self.ds.execute(sql, params)
 
     def _write_order(self, order_id: Any, values: Dict[str, Any]) -> None:
-        self.ds.execute(
+        sql, params = apply_tenant_scope(
             'UPDATE vendor_invoices SET net_amount = ?, tax_amount = ?, '
             "gross_amount = ?, rounding_diff = ?, updated_at = datetime('now') "
             'WHERE id = ?',
             [_as_float(values['net_amount']), _as_float(values['tax_amount']),
              _as_float(values['gross_amount']),
-             _as_float(values.get('rounding_diff', _ZERO)), order_id])
+             _as_float(values.get('rounding_diff', _ZERO)), order_id],
+            'vendor_invoices', data_source=self.ds)
+        self.ds.execute(sql, params)
 
     # ---------------- 调整单行（Spec §22.5 T1 / T2 / T3） ----------------
 

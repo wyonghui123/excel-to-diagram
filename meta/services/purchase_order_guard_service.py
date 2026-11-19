@@ -110,7 +110,7 @@ def _changed(data: Dict[str, Any], old: Dict[str, Any], field: str) -> bool:
 class _PurchaseOrderAmountService(SalesOrderAmountService):
     """金额算术复用 SO 服务，只换四张表的加载 / 写回。"""
 
-    def _scope(self, table: str, sql: str, params: Optional[List[Any]]) -> tuple:
+    def _tenant_scope(self, table: str, sql: str, params: Optional[List[Any]]) -> tuple:
         """[租户模型 P2] 追加租户谓词；表无 tenant_id 列或降级时原样返回。"""
         from meta.core.tenant_sql_guard import tenant_condition
 
@@ -121,7 +121,7 @@ class _PurchaseOrderAmountService(SalesOrderAmountService):
         return '{0} AND {1}'.format(sql, clause), current + extra
 
     def _load_line(self, line_id: Any) -> Optional[Dict[str, Any]]:
-        sql, params = self._scope(
+        sql, params = self._tenant_scope(
             'purchase_order_lines',
             'SELECT id, order_id, qty, unit_price, tax_code_id, tax_recoverable, '
             'header_discount_amount, header_surcharge_amount '
@@ -130,7 +130,7 @@ class _PurchaseOrderAmountService(SalesOrderAmountService):
         return rows[0] if rows else None
 
     def _load_order(self, order_id: Any) -> Optional[Dict[str, Any]]:
-        sql, params = self._scope(
+        sql, params = self._tenant_scope(
             'purchase_orders',
             'SELECT id, document_type_id, order_date, currency_id '
             'FROM purchase_orders WHERE id = ?', [order_id])
@@ -138,7 +138,7 @@ class _PurchaseOrderAmountService(SalesOrderAmountService):
         return rows[0] if rows else None
 
     def _sum_lines(self, order_id: Any):
-        sql, params = self._scope(
+        sql, params = self._tenant_scope(
             'purchase_order_lines',
             'SELECT net_amount, tax_amount, gross_amount FROM purchase_order_lines '
             'WHERE order_id = ? AND status <> ?', [order_id, 'cancelled'])
@@ -147,7 +147,7 @@ class _PurchaseOrderAmountService(SalesOrderAmountService):
     def _write_line(self, line_id: Any, values: Dict[str, Any]) -> None:
         payload = {k: _as_float(v) for k, v in values.items()}
         columns = ', '.join('{0} = ?'.format(k) for k in payload)
-        sql, params = self._scope(
+        sql, params = self._tenant_scope(
             'purchase_order_lines',
             'UPDATE purchase_order_lines SET {0} WHERE id = ?'.format(columns),
             list(payload.values()) + [line_id])
@@ -156,7 +156,7 @@ class _PurchaseOrderAmountService(SalesOrderAmountService):
     def _write_order(self, order_id: Any, values: Dict[str, Any]) -> None:
         payload = {k: _as_float(v) for k, v in values.items()}
         columns = ', '.join('{0} = ?'.format(k) for k in payload)
-        sql, params = self._scope(
+        sql, params = self._tenant_scope(
             'purchase_orders',
             'UPDATE purchase_orders SET {0} WHERE id = ?'.format(columns),
             list(payload.values()) + [order_id])
@@ -901,8 +901,8 @@ class PurchaseOrderGuardService:
     def _query(self, sql: str, params: Optional[List[Any]] = None) -> List[Dict[str, Any]]:
         return self.ds.query(sql, params or [])
 
-    def _scope(self, table: str, sql: str,
-               params: Optional[List[Any]] = None) -> tuple:
+    def _tenant_scope(self, table: str, sql: str,
+                      params: Optional[List[Any]] = None) -> tuple:
         """[租户模型 P2] 追加租户谓词；表无 tenant_id 列或降级时原样返回。"""
         from meta.core.tenant_sql_guard import tenant_condition
 
@@ -914,11 +914,11 @@ class PurchaseOrderGuardService:
 
     def _query_scoped(self, table: str, sql: str,
                       params: Optional[List[Any]] = None) -> List[Dict[str, Any]]:
-        sql, params = self._scope(table, sql, params)
+        sql, params = self._tenant_scope(table, sql, params)
         return self._query(sql, params)
 
     def _execute_scoped(self, table: str, sql: str, params: List[Any]):
-        sql, params = self._scope(table, sql, params)
+        sql, params = self._tenant_scope(table, sql, params)
         return self.ds.execute(sql, params)
 
     def _load_order(self, order_id: Any) -> Optional[Dict[str, Any]]:
