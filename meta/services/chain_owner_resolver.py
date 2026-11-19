@@ -34,6 +34,7 @@ from meta.core.hierarchy_loader import (
     get_scope_chain,
     get_table_map,
 )
+from meta.core.tenant_sql_guard import tenant_condition
 
 # [Rule Convergence M1 2026-11-07] 统一读 hierarchies.yaml（经 loader）。
 # 链顺序: product → version → domain → sub_domain (授权叶子, TBD-4)
@@ -87,9 +88,13 @@ def resolve_root_owner(
     # product: 直接查
     if object_type == 'product':
         try:
+            cond, cond_params = tenant_condition('products', data_source)
+            sql = "SELECT owner_id FROM products WHERE id = ?"
+            if cond:
+                sql += ' AND ' + cond
+            sql += ' LIMIT 1'
             row = data_source.execute(
-                "SELECT owner_id FROM products WHERE id = ? LIMIT 1",
-                [record_id]
+                sql, [record_id] + cond_params
             ).fetchone()
             return row[0] if row else None
         except Exception as e:
@@ -102,19 +107,31 @@ def resolve_root_owner(
 
     # version/domain/sub_domain: 沿 chain 向上 SQL JOIN
     try:
+        p_cond, p_params = tenant_condition('products', data_source, column_prefix='p.')
+        v_cond, v_params = tenant_condition('versions', data_source, column_prefix='v.')
+        d_cond, d_params = tenant_condition('domains', data_source, column_prefix='d.')
+        sd_cond, sd_params = tenant_condition(
+            'sub_domains', data_source, column_prefix='sd.')
         if object_type == 'version':
             sql = (
                 "SELECT p.owner_id FROM products p "
-                "WHERE p.id = (SELECT v.product_id FROM versions v WHERE v.id = ?)"
+                "WHERE p.id = (SELECT v.product_id FROM versions v WHERE v.id = ?"
+                + (' AND ' + v_cond if v_cond else '') + ')'
+                + (' AND ' + p_cond if p_cond else '')
             )
+            params = [record_id] + v_params + p_params
         elif object_type == 'domain':
             sql = (
                 "SELECT p.owner_id FROM products p "
                 "JOIN versions v ON v.id = ("
                 "  SELECT d.version_id FROM domains d WHERE d.id = ?"
+                + (' AND ' + d_cond if d_cond else '') +
                 ") "
                 "WHERE p.id = v.product_id"
+                + (' AND ' + p_cond if p_cond else '')
+                + (' AND ' + v_cond if v_cond else '')
             )
+            params = [record_id] + d_params + p_params + v_params
         elif object_type == 'sub_domain':
             sql = (
                 "SELECT p.owner_id FROM products p "
@@ -122,13 +139,18 @@ def resolve_root_owner(
                 "  SELECT d.version_id FROM domains d "
                 "  WHERE d.id = ("
                 "    SELECT sd.domain_id FROM sub_domains sd WHERE sd.id = ?"
+                + (' AND ' + sd_cond if sd_cond else '') +
                 "  )"
+                + (' AND ' + d_cond if d_cond else '') +
                 ") "
                 "WHERE p.id = v.product_id"
+                + (' AND ' + p_cond if p_cond else '')
+                + (' AND ' + v_cond if v_cond else '')
             )
+            params = [record_id] + sd_params + d_params + p_params + v_params
         else:
             return None
-        row = data_source.execute(sql, [record_id]).fetchone()
+        row = data_source.execute(sql, params).fetchone()
         return row[0] if row else None
     except Exception as e:
         logger.debug(f'resolve_root_owner ({object_type}) failed: {e}')
@@ -158,22 +180,37 @@ def resolve_root_product_id(
         return None
 
     try:
+        v_cond, v_params = tenant_condition('versions', data_source, column_prefix='v.')
+        d_cond, d_params = tenant_condition('domains', data_source, column_prefix='d.')
+        sd_cond, sd_params = tenant_condition(
+            'sub_domains', data_source, column_prefix='sd.')
         if object_type == 'version':
+            cond, cond_params = tenant_condition('versions', data_source)
             sql = "SELECT product_id FROM versions WHERE id = ?"
+            if cond:
+                sql += ' AND ' + cond
+            params = [record_id] + cond_params
         elif object_type == 'domain':
             sql = (
                 "SELECT v.product_id FROM domains d "
                 "JOIN versions v ON v.id = d.version_id WHERE d.id = ?"
+                + (' AND ' + d_cond if d_cond else '')
+                + (' AND ' + v_cond if v_cond else '')
             )
+            params = [record_id] + d_params + v_params
         elif object_type == 'sub_domain':
             sql = (
                 "SELECT v.product_id FROM sub_domains sd "
                 "JOIN domains d ON d.id = sd.domain_id "
                 "JOIN versions v ON v.id = d.version_id WHERE sd.id = ?"
+                + (' AND ' + sd_cond if sd_cond else '')
+                + (' AND ' + d_cond if d_cond else '')
+                + (' AND ' + v_cond if v_cond else '')
             )
+            params = [record_id] + sd_params + d_params + v_params
         else:
             return None
-        row = data_source.execute(sql, [record_id]).fetchone()
+        row = data_source.execute(sql, params).fetchone()
         return row[0] if row else None
     except Exception as e:
         logger.debug(f'resolve_root_product_id ({object_type}) failed: {e}')

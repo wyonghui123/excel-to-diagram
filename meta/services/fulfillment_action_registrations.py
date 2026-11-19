@@ -20,6 +20,7 @@ import logging
 from typing import Any, Dict, Optional
 
 from meta.core.db_path import get_meta_db_path
+from meta.core.tenant_sql_guard import apply_tenant_scope, tenant_condition
 
 logger = logging.getLogger(__name__)
 
@@ -74,8 +75,11 @@ def _actor(context: Dict[str, Any]) -> str:
     return (context or {}).get("actor") or (context or {}).get("run_as") or "system"
 
 
-def _load_row(ds, sql: str, params: tuple):
+def _load_row(ds, sql: str, params: tuple, table: Optional[str] = None):
     try:
+        if table:
+            sql, params = apply_tenant_scope(
+                sql, list(params), table, data_source=ds)
         row = ds.execute(sql, params).fetchone()
     except Exception:  # noqa: BLE001 - 表未就绪 / 测试替身
         return None
@@ -90,6 +94,7 @@ def _task_row(ds, context: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         ds,
         "SELECT id, workflow_run_id, doc_ref, line_refs, inputs FROM tasks WHERE id = ?",
         (task_id,),
+        table='tasks',
     )
     if row is None:
         return None
@@ -100,7 +105,8 @@ def _task_row(ds, context: Dict[str, Any]) -> Optional[Dict[str, Any]]:
 def _run_inputs(ds, run_id: Any) -> Dict[str, Any]:
     if not run_id:
         return {}
-    row = _load_row(ds, "SELECT inputs FROM workflow_runs WHERE id = ?", (run_id,))
+    row = _load_row(ds, "SELECT inputs FROM workflow_runs WHERE id = ?", (run_id,),
+                    table='workflow_runs')
     if row is None:
         return {}
     return _loads(row[0])
@@ -168,13 +174,20 @@ def _shipment_id(data: Dict[str, Any], ds) -> Any:
     schedule_id = _schedule_id(data)
     if schedule_id in (None, ""):
         return None
-    row = _load_row(
-        ds,
-        "SELECT sh.id FROM shipments sh JOIN shipment_lines l "
-        "ON l.delivery_id = sh.id WHERE l.schedule_id = ? "
-        "AND sh.status <> 'cancelled' ORDER BY sh.id DESC LIMIT 1",
-        (schedule_id,),
-    )
+    l_cond, l_params = tenant_condition('shipment_lines', ds, column_prefix='l.')
+    sh_cond, sh_params = tenant_condition('shipments', ds, column_prefix='sh.')
+    sql = ("SELECT sh.id FROM shipments sh JOIN shipment_lines l "
+           "ON l.delivery_id = sh.id WHERE l.schedule_id = ? "
+           "AND sh.status <> 'cancelled'")
+    params = [schedule_id]
+    if l_cond:
+        sql += ' AND ' + l_cond
+        params.extend(l_params)
+    if sh_cond:
+        sql += ' AND ' + sh_cond
+        params.extend(sh_params)
+    sql += ' ORDER BY sh.id DESC LIMIT 1'
+    row = _load_row(ds, sql, tuple(params))
     return row[0] if row else None
 
 
@@ -190,12 +203,14 @@ def _work_order_id(data: Dict[str, Any], ds) -> Any:
         "SELECT id FROM work_orders WHERE schedule_id = ? "
         "AND status <> 'cancelled' ORDER BY id DESC LIMIT 1",
         (schedule_id,),
+        table='work_orders',
     )
     return row[0] if row else None
 
 
 def _shipment_status(ds, shipment_id: Any) -> Optional[str]:
-    row = _load_row(ds, "SELECT status FROM shipments WHERE id = ?", (shipment_id,))
+    row = _load_row(ds, "SELECT status FROM shipments WHERE id = ?", (shipment_id,),
+                    table='shipments')
     return str(row[0]) if row else None
 
 
@@ -290,6 +305,7 @@ def _find_work_order(ds, where: str, params: tuple):
         "SELECT id, status, order_id FROM work_orders WHERE %s "
         "AND status <> 'cancelled' ORDER BY id DESC LIMIT 1" % where,
         params,
+        table='work_orders',
     )
 
 
@@ -415,7 +431,7 @@ def work_order_close_handler(params: Dict[str, Any],
         result = service.resolve_event(work_order_id, actor=_actor(context),
                                        note=data.get("note"))
         row = _load_row(ds, "SELECT order_id FROM work_orders WHERE id = ?",
-                        (work_order_id,))
+                        (work_order_id,), table='work_orders')
         order_id = row[0] if row else data.get("order_id")
         service_status = service.derive_service_status(order_id) if order_id else None
         return _ok({"work_order_id": work_order_id,

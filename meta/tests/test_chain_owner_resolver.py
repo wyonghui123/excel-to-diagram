@@ -31,6 +31,9 @@ class MockDataSource:
         self.executed = []
 
     def execute(self, sql, params=None):
+        # 租户列探针（PRAGMA）不记录，保持既有「业务 SQL 次数」断言口径
+        if sql.lstrip().upper().startswith('PRAGMA'):
+            return MockCursor([])
         self.executed.append((sql, params))
         sql_lower = sql.lower()
         for key, rows in self.rows_by_query.items():

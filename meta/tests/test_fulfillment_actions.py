@@ -36,6 +36,9 @@ class FakeDS:
         self.rows = list(rows or [])
 
     def execute(self, sql, params=()):  # noqa: ARG002
+        # 租户列探针（PRAGMA）不消耗预置行
+        if sql.lstrip().upper().startswith('PRAGMA'):
+            return _Cursor(None)
         row = self.rows.pop(0) if self.rows else None
         return _Cursor(row)
 

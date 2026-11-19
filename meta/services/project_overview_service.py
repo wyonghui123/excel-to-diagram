@@ -22,6 +22,8 @@
 
 from typing import Any, Dict, List, Optional
 
+from meta.core.tenant_sql_guard import apply_tenant_scope
+
 PROJECT_SQL = (
     "SELECT id, project_no, name, project_type_id, status, org_id, "
     "customer_account_id, manager_user_id, start_date, end_date, "
@@ -105,13 +107,16 @@ class ProjectOverviewService:
     def __init__(self, data_source):
         self.ds = data_source
 
-    def _fetch(self, sql: str, params: tuple) -> List[Any]:
+    def _fetch(self, table: str, sql: str, params: tuple) -> List[Any]:
+        """单表只读查询追加租户谓词（列探针 fail-open）。"""
+        sql, params = apply_tenant_scope(
+            sql, list(params), table, data_source=self.ds)
         return self.ds.execute(sql, params).fetchall()
 
     def overview(self, project_id: int, limit: int = 20) -> Dict[str, Any]:
         limit = max(1, min(int(limit or 20), 100))
 
-        rows = self._fetch(PROJECT_SQL, (int(project_id),))
+        rows = self._fetch('projects', PROJECT_SQL, (int(project_id),))
         if not rows:
             raise ProjectNotFound(project_id)
         project = dict(zip(PROJECT_COLUMNS, rows[0]))
@@ -120,9 +125,11 @@ class ProjectOverviewService:
         for key, spec in SECTION_SPECS.items():
             items = [
                 dict(zip(spec['columns'], row))
-                for row in self._fetch(spec['sql'], (int(project_id), limit))
+                for row in self._fetch(
+                    spec['table'], spec['sql'], (int(project_id), limit))
             ]
             total_rows = self._fetch(
+                spec['table'],
                 "SELECT COUNT(*) FROM {0} WHERE project_id = ?".format(spec['table']),
                 (int(project_id),),
             )
