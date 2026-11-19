@@ -25,6 +25,7 @@ from meta.core.decision_effect import (
 )
 from meta.core.task_delegation import active_delegators_for, delegation_tables_exist
 from meta.core.task_event_schema import record_worklog
+from meta.core.tenant_sql_guard import apply_tenant_scope
 from meta.core.task_participation import (
     NOTIFY_ROLE,
     PARTICIPATION_TABLE,
@@ -221,10 +222,11 @@ def _set_completion_mode(data_source, task_id: str, task: Dict[str, Any],
         return False
     config = _read_config(task)
     config["completion_mode"] = mode
-    data_source.execute(
+    sql, params = apply_tenant_scope(
         "UPDATE tasks SET executor_config = ?, updated_at = ? WHERE id = ?",
-        (json.dumps(config, ensure_ascii=False, default=str), ts, str(task_id)),
-    )
+        [json.dumps(config, ensure_ascii=False, default=str), ts, str(task_id)],
+        'tasks', data_source=data_source)
+    data_source.execute(sql, params)
     try:
         record_worklog(
             data_source, task_id=str(task_id), entry_type="note",
@@ -299,10 +301,11 @@ def participate(data_source, task_id: str, *, actor: str,
         candidates = _read_candidates(task)
         if target not in candidates:
             candidates.append(target)
-            data_source.execute(
+            sql, params = apply_tenant_scope(
                 "UPDATE tasks SET executor_candidates = ?, updated_at = ? WHERE id = ?",
-                (json.dumps(candidates, ensure_ascii=False), ts, str(task_id)),
-            )
+                [json.dumps(candidates, ensure_ascii=False), ts, str(task_id)],
+                'tasks', data_source=data_source)
+            data_source.execute(sql, params)
         if require_all:
             _set_completion_mode(data_source, task_id, task, "all", actor, ts)
     return participations_view(data_source, task_id)

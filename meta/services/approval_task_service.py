@@ -19,6 +19,7 @@ from typing import Any, Dict, Optional
 
 from meta.core import task_assignee_resolver as resolver
 from meta.core.approval_meta_loader import get_approval_meta
+from meta.core.tenant_context import current_tenant_id
 from meta.core.tenant_sql_guard import apply_tenant_scope
 from meta.services.task_stage import resolve_stage, settle_auto
 
@@ -131,6 +132,8 @@ class ApprovalTaskService:
             'created_at': created_dt.isoformat(timespec='seconds'),
             'attempt': 1,
         }
+        # 租户隔离：任务表有 tenant_id 列时在写入侧落值（旧库无列保持原 SQL）
+        row = _scoped_task_row(self._ds, row)
         columns = ', '.join(row.keys())
         values = ', '.join('?' * len(row))
         self._ds.execute(
@@ -280,6 +283,13 @@ def _has_task_column(data_source, column: str) -> bool:
     except Exception:  # noqa: BLE001
         return False
     return any(len(r) > 1 and r[1] == column for r in rows)
+
+
+def _scoped_task_row(data_source, row: Dict[str, Any]) -> Dict[str, Any]:
+    """任务行写入前补 tenant_id；表无该列（旧库 / 最小测试库）时原样返回。"""
+    if _has_task_column(data_source, 'tenant_id'):
+        row['tenant_id'] = current_tenant_id()
+    return row
 
 
 def _seed_participations(data_source, task_id: str, candidates: list,

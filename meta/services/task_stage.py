@@ -15,6 +15,7 @@ from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional
 
 from meta.core import task_assignee_resolver as resolver
+from meta.core.tenant_sql_guard import apply_tenant_scope
 from meta.core.task_participation import (
     NOTIFY_ROLE,
     VOTING_ROLES,
@@ -325,6 +326,7 @@ def _advance_once(data_source, task: Dict[str, Any], *,
     if 'stage_no' in columns:
         sql += ' AND COALESCE(stage_no, 1) = ?'
         params.append(current)
+    sql, params = apply_tenant_scope(sql, params, 'tasks', data_source=data_source)
     cursor = data_source.execute(sql, params)
     if getattr(cursor, 'rowcount', None) == 0:
         logger.info('[TaskStage] 阶段已被并发推进，跳过：%s', task_id)
@@ -386,9 +388,10 @@ def _complete(data_source, task: Dict[str, Any], *,
             reviewer_permission=True))
         outcome['effect_applied'] = True
     else:
-        data_source.execute(
+        sql, params = apply_tenant_scope(
             'UPDATE tasks SET status = ?, updated_at = ? WHERE id = ?',
-            ('done', ts, task_id))
+            ['done', ts, task_id], 'tasks', data_source=data_source)
+        data_source.execute(sql, params)
         outcome = {'status': 'completed', 'task_status': 'done',
                    'effect_applied': False}
     outcome.update({'task_id': task_id, 'auto_completed': True,

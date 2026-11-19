@@ -29,6 +29,7 @@ from datetime import datetime
 from typing import Any, Dict, List
 
 from meta.services.receipt_service import ReceiptError, ReceiptService
+from meta.core.tenant_sql_guard import apply_tenant_scope
 from meta.services.transfer_order_guard_service import TransferOrderGuardService
 from meta.services.transfer_order_service import (
     APPROVAL_APPROVED,
@@ -278,9 +279,11 @@ def _decide(params: Dict[str, Any], *, target: str, task_status: str,
                     'TO_APPROVAL_NOT_PENDING')
 
             now = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
-            ds.execute(
+            sql, params = apply_tenant_scope(
                 'UPDATE transfer_orders SET approval_status = ?, updated_at = ? '
-                'WHERE id = ?', [target, now, record.get('id')])
+                'WHERE id = ?', [target, now, record.get('id')],
+                'transfer_orders', data_source=ds)
+            ds.execute(sql, params)
             service._close_approval_tasks(record.get('id'), task_status)
     except Exception as error:  # noqa: BLE001 - 统一转为失败信封
         logger.exception('[transfer_order] 审批决策失败: %s', error)

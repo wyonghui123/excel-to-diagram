@@ -23,6 +23,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, List, Optional
 
 from meta.core.doc_flow_reversal import release_target_edges
+from meta.core.tenant_sql_guard import apply_tenant_scope
 
 logger = logging.getLogger(__name__)
 
@@ -314,11 +315,13 @@ class TransferOrderService:
                               target_status: str) -> None:
         """把该单在途审批任务归位到 target_status（done / failed / cancelled）。"""
         try:
-            self.ds.execute(
+            sql, params = apply_tenant_scope(
                 'UPDATE tasks SET status = ? WHERE type = ? AND doc_ref = ? '
                 'AND status NOT IN (?, ?, ?, ?, ?)',
                 [target_status, 'approval', str(transfer_order_id),
-                 'done', 'failed', 'cancelled', 'skipped', 'dead'])
+                 'done', 'failed', 'cancelled', 'skipped', 'dead'],
+                'tasks', data_source=self.ds)
+            self.ds.execute(sql, params)
         except Exception as error:  # noqa: BLE001 - 任务表缺失 / 旧库不阻断
             logger.warning('[transfer_order] 归位审批任务失败（跳过）: %s', error)
 
