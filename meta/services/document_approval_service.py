@@ -30,6 +30,7 @@ from meta.core.rule_hit_policy import (
     DEFAULT_HIT_POLICY, order_by_sql, select, sort_key)
 from meta.core.rule_metrics import DEFAULT_METRIC_REGISTRY, MetricSession
 from meta.core.rule_predicate import evaluate_conditions
+from meta.core.tenant_sql_guard import apply_tenant_scope
 
 logger = logging.getLogger(__name__)
 
@@ -171,8 +172,10 @@ class DocumentApprovalResolver:
     # 记录 / 开关
     # ------------------------------------------------------------------
     def _load_record(self, table: str, record_id: Any) -> Optional[Dict[str, Any]]:
-        rows = self._ds.query(
-            'SELECT * FROM {0} WHERE id = ?'.format(table), [record_id])
+        sql, params = apply_tenant_scope(
+            'SELECT * FROM {0} WHERE id = ?'.format(table), [record_id], table,
+            data_source=self._ds)
+        rows = self._ds.query(sql, params)
         if not rows:
             return None
         record = dict(rows[0])

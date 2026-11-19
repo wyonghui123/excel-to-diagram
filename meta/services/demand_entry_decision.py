@@ -15,6 +15,8 @@
 import logging
 from typing import Any, Dict
 
+from meta.core.tenant_sql_guard import apply_tenant_scope
+
 logger = logging.getLogger(__name__)
 
 #: object_type → 表名（状态迁移由 YAML rules 的 state_transition 驱动，不是独立 action）
@@ -92,8 +94,10 @@ def _decide(params: Dict[str, Any], context: Dict[str, Any], *,
 
     try:
         ds = _get_ds()
-        rows = ds.query(
-            'SELECT id, status FROM {0} WHERE id = ?'.format(table), [record_id])
+        sql, sql_params = apply_tenant_scope(
+            'SELECT id, status FROM {0} WHERE id = ?'.format(table),
+            [record_id], table, data_source=ds)
+        rows = ds.query(sql, sql_params)
         if not rows:
             return _envelope_error('单据不存在: {0}'.format(record_id), 'NOT_FOUND')
         current_status = rows[0].get('status')
@@ -121,7 +125,10 @@ def _decide(params: Dict[str, Any], context: Dict[str, Any], *,
         )
 
     # 复核落库结果：框架对未知动作会返回默认 success=True，不能只信返回值
-    rows = ds.query('SELECT status FROM {0} WHERE id = ?'.format(table), [record_id])
+    sql, sql_params = apply_tenant_scope(
+        'SELECT status FROM {0} WHERE id = ?'.format(table), [record_id], table,
+        data_source=ds)
+    rows = ds.query(sql, sql_params)
     actual_status = rows[0].get('status') if rows else None
     if str(actual_status) != target_status:
         return _envelope_error(

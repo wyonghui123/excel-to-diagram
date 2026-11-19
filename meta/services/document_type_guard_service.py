@@ -16,6 +16,7 @@ import logging
 from typing import Any, Dict, List, Optional, Tuple
 
 from meta.core.message_registry import t
+from meta.core.tenant_sql_guard import apply_tenant_scope
 
 logger = logging.getLogger(__name__)
 
@@ -123,9 +124,10 @@ class DocumentTypeGuardService:
         self._assert_type(object_type, type_id)
 
     def _assert_type(self, object_type: str, type_id: Any) -> None:
-        rows = self._ds.query(
-            'SELECT id, scope_bo, level, status FROM {0} WHERE id = ?'.format(self.TABLE),
-            [type_id])
+        sql, params = apply_tenant_scope(
+            'SELECT id, scope_bo, level, status FROM {0} WHERE id = ?'.format(
+                self.TABLE), [type_id], self.TABLE, data_source=self._ds)
+        rows = self._ds.query(sql, params)
         if not rows:
             raise ValueError(t('validation.document_type.not_found'))
         row = rows[0]

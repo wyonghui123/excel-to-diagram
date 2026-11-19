@@ -19,6 +19,7 @@ from typing import Any, Dict, Optional
 
 from meta.core import task_assignee_resolver as resolver
 from meta.core.approval_meta_loader import get_approval_meta
+from meta.core.tenant_sql_guard import apply_tenant_scope
 from meta.services.task_stage import resolve_stage, settle_auto
 
 logger = logging.getLogger(__name__)
@@ -154,9 +155,11 @@ class ApprovalTaskService:
         field = meta.get('title_field')
         if not field:
             return str(record_id)
-        rows = self._ds.query(
-            'SELECT {0} AS doc_no FROM {1} WHERE id = ?'.format(
-                field, meta['table']), [record_id])
+        table = meta['table']
+        sql, params = apply_tenant_scope(
+            'SELECT {0} AS doc_no FROM {1} WHERE id = ?'.format(field, table),
+            [record_id], table, data_source=self._ds)
+        rows = self._ds.query(sql, params)
         doc_no = rows[0].get('doc_no') if rows else None
         return str(doc_no or record_id)
 

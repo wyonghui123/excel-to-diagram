@@ -35,7 +35,7 @@ SCAN_DIRS = (PROJECT_ROOT / "meta" / "services", PROJECT_ROOT / "meta" / "api")
 
 # 实测基线；只允许下降。
 BASELINE = 289
-BASELINE_DYNAMIC = 25
+BASELINE_DYNAMIC = 16
 BASELINE_WRITE = 52
 
 # 允许的例外：(相对路径, 表名, 理由)。新增需在本文件写清理由。

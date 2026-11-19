@@ -23,6 +23,8 @@ import logging
 from datetime import datetime
 from typing import Any, Dict, Optional
 
+from meta.core.tenant_sql_guard import apply_tenant_scope
+
 logger = logging.getLogger(__name__)
 
 SERVICE_REQUEST_OBJECT = 'service_request'
@@ -160,9 +162,11 @@ class DemandEntryService:
         if not spec:
             return False
         table = spec[0]
-        rows = self._ds.query(
+        sql, params = apply_tenant_scope(
             'SELECT document_type_id, requester_org_id AS org_id '
-            'FROM {0} WHERE id = ?'.format(table), [record_id])
+            'FROM {0} WHERE id = ?'.format(table), [record_id], table,
+            data_source=self._ds)
+        rows = self._ds.query(sql, params)
         if not rows:
             return False
         header_dims = {
