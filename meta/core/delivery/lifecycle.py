@@ -464,6 +464,72 @@ def load_type_config(ds: Any, document_type_id: Any = None,
     return cfg
 
 
+#: 灰度比对计数（doc_type → 累计分歧数），供观察期监控读取（T8）
+_gray_counts: Dict[str, int] = {}
+
+
+def gray_mismatch_counts() -> Dict[str, int]:
+    """当前进程灰度分歧计数（只读副本）。"""
+    return dict(_gray_counts)
+
+
+def reset_gray_counts() -> None:
+    """清零灰度计数（观察期重新开始 / 测试隔离）。"""
+    _gray_counts.clear()
+
+
+def _load_delivery_lines(ds: Any) -> Dict[Any, List[Any]]:
+    try:
+        rows = ds.query("SELECT * FROM delivery_lines")
+    except Exception:  # noqa: BLE001 - 旧库 / 夹具无行表
+        return {}
+    grouped: Dict[Any, List[Any]] = {}
+    for row in rows:
+        grouped.setdefault(_get(row, "delivery_id"), []).append(row)
+    return grouped
+
+
+def gray_scan(ds: Any, *, limit: Optional[int] = None) -> Dict[str, Any]:
+    """[T8] 灰度比对：派生状态 vs 落库 status，只告警不回写。
+
+    逐单读取类型配置（缺配置按 doc_type 兜底），分歧累计到进程内计数并打
+    `[delivery][gray]` WARN；观察期连续为 0 后再决定关闭双写 / 兼容视图。
+    返回 `{'scanned', 'mismatches', 'counts'}`。
+    """
+    sql = "SELECT * FROM deliveries"
+    if limit:
+        sql += " LIMIT {0}".format(int(limit))
+    try:
+        rows = ds.query(sql)
+    except Exception as exc:  # noqa: BLE001 - 旧库无 deliveries
+        logger.warning('[delivery][gray] 无法读取 deliveries: %s', exc)
+        return {'scanned': 0, 'mismatches': 0, 'counts': {}}
+
+    lines_by_delivery = _load_delivery_lines(ds)
+    mismatches = 0
+    for row in rows:
+        try:
+            cfg = load_type_config(ds, _get(row, "document_type_id"),
+                                   _get(row, "doc_type"), _get(row, "direction"))
+            derived = derive_status(
+                row, cfg, lines_by_delivery.get(_get(row, "id")))
+        except DeliveryStateError as error:
+            logger.warning('[delivery][gray] 配置非法跳过 id=%s: %s',
+                           _get(row, "id"), error)
+            continue
+        stored = str(_get(row, "status") or DRAFT)
+        if derived == stored:
+            continue
+        mismatches += 1
+        doc_type = str(_get(row, "doc_type") or "")
+        _gray_counts[doc_type] = _gray_counts.get(doc_type, 0) + 1
+        logger.warning(
+            '[delivery][gray] 派生值 %s ≠ 落库值 %s id=%s doc_type=%s count=%s',
+            derived, stored, _get(row, "id"), doc_type, _gray_counts[doc_type])
+    return {'scanned': len(rows), 'mismatches': mismatches,
+            'counts': dict(_gray_counts)}
+
+
 def advance_milestone(ds: Any, delivery_id: Any, fields: Mapping[str, Any], *,
                       cfg: Any = None,
                       lines: Optional[Sequence[Any]] = None,

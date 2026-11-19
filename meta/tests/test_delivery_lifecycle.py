@@ -20,10 +20,13 @@ from meta.core.delivery.lifecycle import (
     applicable_milestones,
     assert_transition,
     derive_status,
+    gray_mismatch_counts,
+    gray_scan,
     is_terminal,
     lint_config,
     milestone_order,
     milestone_reached,
+    reset_gray_counts,
 )
 
 
@@ -303,4 +306,54 @@ def test_lint_valid_config_passes():
     })
     assert cfg.milestone_flow[-1] == "closed"
     assert lint_config(cfg, direction="inbound") == []
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# 灰度比对（T8）
+# ─────────────────────────────────────────────────────────────────────────────
+
+class _GrayDS:
+    """只实现 gray_scan 所需查询（deliveries / delivery_lines / 类型配置）。"""
+
+    def __init__(self, rows, lines=None):
+        self._rows = rows
+        self._lines = lines or []
+
+    def query(self, sql, params=None):
+        if "FROM deliveries" in sql:
+            return list(self._rows)
+        if "FROM delivery_lines" in sql:
+            return list(self._lines)
+        # type_definitions / PRAGMA：按配置缺失处理（走 doc_type 兜底）
+        return []
+
+
+def test_gray_scan_counts_stored_vs_derived_mismatch():
+    reset_gray_counts()
+    rows = [
+        {"id": 1, "doc_type": "sales_delivery", "direction": "outbound",
+         "shipped_at": "2026-11-19 09:00:00", "status": "draft"},
+        {"id": 2, "doc_type": "sales_delivery", "direction": "outbound",
+         "shipped_at": "2026-11-19 09:00:00", "status": "shipped"},
+    ]
+    result = gray_scan(_GrayDS(rows))
+
+    assert result["scanned"] == 2
+    assert result["mismatches"] == 1
+    assert result["counts"] == {"sales_delivery": 1}
+    assert gray_mismatch_counts() == {"sales_delivery": 1}
+    reset_gray_counts()
+
+
+def test_gray_scan_respects_advance_rule_with_lines():
+    """数量门槛未达成时派生值停在 draft，与落库值一致，不计分歧。"""
+    reset_gray_counts()
+    rows = [{"id": 1, "doc_type": "sales_delivery", "direction": "outbound",
+             "shipped_at": "2026-11-19 09:00:00", "status": "draft"}]
+    lines = [{"delivery_id": 1, "planned_qty": 10, "shipped_qty": 2}]
+    result = gray_scan(_GrayDS(rows, lines))
+
+    assert result["mismatches"] == 0
+    assert gray_mismatch_counts() == {}
+    reset_gray_counts()
 
