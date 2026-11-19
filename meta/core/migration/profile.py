@@ -170,9 +170,19 @@ def _rows_as_dicts(cursor) -> List[dict]:
 
 def _load_profile_row(data_source, object_type: str,
                       profile_name: Optional[str],
-                      version: Optional[int]) -> Optional[dict]:
-    where = ['object_type = ?']
-    params: List[Any] = [object_type]
+                      version: Optional[int],
+                      tenant_id: Optional[int] = None) -> Optional[dict]:
+    from meta.core.tenant_sql_guard import tenant_condition
+
+    tenant_sql, tenant_params = tenant_condition(
+        'migration_profiles', data_source, tenant_id)
+    where = []
+    params: List[Any] = []
+    if tenant_sql:
+        where.append(tenant_sql)
+        params.extend(tenant_params)
+    where.append('object_type = ?')
+    params.append(object_type)
     if profile_name:
         where.append('profile_name = ?')
         params.append(profile_name)
@@ -227,7 +237,8 @@ def _drifted(expected: dict, stored: Any) -> bool:
 
 def load_profile(data_source, object_type: str,
                  profile_name: Optional[str] = None,
-                 version: Optional[int] = None) -> dict:
+                 version: Optional[int] = None,
+                 tenant_id: Optional[int] = None) -> dict:
     """读取对象 profile：无记录/无表返回派生；存储派生结果不一致 → TARGET_DRIFT。"""
     object_type = str(object_type or '').strip()
     derived = derive_profile([object_type]).get(object_type)
@@ -236,7 +247,8 @@ def load_profile(data_source, object_type: str,
             errors.DEPENDENCY_MISSING,
             '对象未在元模型注册: %s' % (object_type or '<empty>'))
 
-    row = _load_profile_row(data_source, object_type, profile_name, version)
+    row = _load_profile_row(data_source, object_type, profile_name, version,
+                            tenant_id)
     if not row:
         return {
             'source': 'derived',
