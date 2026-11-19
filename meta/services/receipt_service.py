@@ -1283,28 +1283,20 @@ class ReceiptService:
 
         # 6. 库存过账（同事务；开关关闭时内部自动跳过）
         #    · standard：入库 RCV_PO，边规则 receipt_line_to_inventory_txn；
+        #    · 退货    ：走 `_post_reverse_receipt` / `_post_reverse_delivery`
+        #                的逆向契约分支，不会到达此处；
         #    · red     ：不会到达此处（reverse 流程直接置 posted）。
-        if is_return:
-            plan = receipt_plan(is_return=True)
-            txns = self._post_receipt_inventory(
-                header, checked, plan.txn_type, direction=plan.direction)
-            self._write_receipt_inbound_edges(
-                checked, txns, rule_id=plan.rule_id)
-            self._register_receipt_return_serials(header, txns)
-            for item in checked:
-                self.recompute_schedule_returned(item['schedule']['id'])
-        else:
-            plan = receipt_plan(is_return=False)
-            txns = self._post_receipt_inventory(header, checked, plan.txn_type)
-            # DOC_FLOW 阶段 2：收货行 → 入库事务（attach 既有事务）
-            self._write_receipt_inbound_edges(
-                checked, txns, rule_id=plan.rule_id)
+        plan = receipt_plan(is_return=False)
+        txns = self._post_receipt_inventory(header, checked, plan.txn_type)
+        # DOC_FLOW 阶段 2：收货行 → 入库事务（attach 既有事务）
+        self._write_receipt_inbound_edges(
+            checked, txns, rule_id=plan.rule_id)
 
-            # P6a §5 register_receipt：建号 / 复用、写 receive 事件与 link、
-            # 主档置 in_stores。只处理标准收货；红字 / TO 不走本支路。
-            self._register_receipt_serials(header, checked)
-            # P6a-2 §11.5：按行 hu_no 建箱 / 装箱（表缺失时自动 no-op）
-            self._register_receipt_hus(header)
+        # P6a §5 register_receipt：建号 / 复用、写 receive 事件与 link、
+        # 主档置 in_stores。只处理标准收货；红字 / TO 不走本支路。
+        self._register_receipt_serials(header, checked)
+        # P6a-2 §11.5：按行 hu_no 建箱 / 装箱（表缺失时自动 no-op）
+        self._register_receipt_hus(header)
 
         logger.info('[receipt] posted id=%s lines=%s',
                     header['id'], len(checked))
