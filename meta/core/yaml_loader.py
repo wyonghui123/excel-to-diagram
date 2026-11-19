@@ -137,6 +137,8 @@ from meta.core.models import (
     MetaStateTransition,
     MetaStateDefinition,
     MetaStateFieldPolicy,
+    MetaMilestone,
+    MetaTransition,
     MetaDocumentProfile,
     MetaTrigger,
     MetaRule,
@@ -3552,6 +3554,27 @@ def parse_meta_object(data: Dict[str, Any], source_file: str = "") -> MetaObject
             required=list(policy.get("required") or []),
             hidden=list(policy.get("hidden") or []),
         )
+    # [T3 2026-11-19] 交付里程碑链 + 迁移表（delivery.yaml；lifecycle 消费）
+    obj.milestones = [
+        MetaMilestone(
+            id=str(item.get("id", "")),
+            stage=str(item.get("stage") or ""),
+            label=str(item.get("label") or ""),
+            reached_at_field=str(item.get("reached_at_field") or ""),
+            evidence=list(item.get("evidence") or []),
+        )
+        for item in (data.get("milestones") or [])
+        if isinstance(item, dict) and item.get("id")
+    ]
+    obj.transitions = [
+        MetaTransition(
+            from_state=str(item.get("from", "")),
+            to_state=str(item.get("to", "")),
+            action=str(item.get("action") or ""),
+        )
+        for item in (data.get("transitions") or [])
+        if isinstance(item, dict) and item.get("from") and item.get("to")
+    ]
     _validate_state_declarations(obj, source_file)
     # [S7.1/S7.2 2026-11-06] 事实单据六件套 + 对象级字段策略声明。
     obj.document_profile = parse_document_profile(obj, data, source_file)

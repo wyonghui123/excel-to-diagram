@@ -598,6 +598,27 @@ class MetaStateFieldPolicy:
 
 
 @dataclass
+class MetaMilestone:
+    """[T3 2026-11-19] 交付里程碑声明（delivery.yaml milestones: 段）。
+
+    单一事实：里程碑全集与顺序只在此声明，lifecycle 不复制常量表。
+    """
+    id: str = ""
+    stage: str = ""
+    label: str = ""
+    reached_at_field: str = ""
+    evidence: List[str] = field(default_factory=list)
+
+
+@dataclass
+class MetaTransition:
+    """[T3 2026-11-19] 里程碑迁移声明（delivery.yaml transitions: 段）。"""
+    from_state: str = ""
+    to_state: str = ""
+    action: str = ""
+
+
+@dataclass
 class MetaDocumentProfile:
     """[S7.1 2026-11-06] 事实单据六件套声明（G13）。
 
@@ -1295,6 +1316,10 @@ class MetaObject:
     # 默认空 = 完全向后兼容；未声明 state_field_policies 的对象行为不变。
     states: List[MetaStateDefinition] = field(default_factory=list)
     state_field_policies: Dict[str, MetaStateFieldPolicy] = field(default_factory=dict)
+
+    # [T3 2026-11-19] 交付里程碑链 + 迁移表（delivery_state_machine 消费）
+    milestones: List[MetaMilestone] = field(default_factory=list)
+    transitions: List[MetaTransition] = field(default_factory=list)
 
     # [S7.1 2026-11-06] 事实单据六件套声明；None = 未声明（存量对象零影响）。
     document_profile: Optional['MetaDocumentProfile'] = None
