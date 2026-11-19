@@ -37,8 +37,8 @@
 - [x] 回归 `test_print_*`
 
 ## 收尾
-- [ ] 合并回归：`python d:\filework\test.py --file <本轮全部相关文件>`
-- [ ] 提交 A：`[pm-authorized] fix(migration): profile 读取按租户隔离`
-- [ ] 提交 B：`[pm-authorized] fix(attachment): 附件字节与元数据按租户隔离`
-- [ ] 提交 C+D+E：`[pm-authorized] fix(tenant): 单号/控制参数/打印模板读取租户收口`
-- [ ] `git log --oneline -1` + `git status --short`（须为空）验证
+- [x] 合并回归：`python d:\filework\test.py --file <本轮全部相关文件>`（145 passed）
+- [x] 提交 A：`d5a070db [pm-authorized] fix(migration): profile 读取按租户隔离`
+- [x] 提交 B：`028a4f00 [pm-authorized] fix(attachment): 附件字节与元数据按租户隔离`
+- [x] 提交 C+D+E：`0d330fdd [pm-authorized] fix(tenant): 单号/控制参数/打印模板读取租户收口`
+- [x] `git log --oneline -1` + `git status --short` 验证（仅余他人未提交的 delivery spec）
