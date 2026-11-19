@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-11-18 17:25:51.662618
+-- 生成时间: 2026-11-18 20:43:50.611124
 
 -- 地址: 结构化地址库（支持对象）：国家 / 省 / 市 / 区 / 街道 / 门牌 / 邮编分列 + 格式化全文；只被引用，不承载用途 / 角色
 CREATE TABLE IF NOT EXISTS addresses (
@@ -3443,6 +3443,7 @@ CREATE TABLE IF NOT EXISTS sales_order_lines (
     configuration_id INTEGER,
     parent_line_id INTEGER,
     reference_line_id INTEGER,
+    return_reason VARCHAR(200),
     component_no VARCHAR(200),
     pricing_mode VARCHAR(30) NOT NULL DEFAULT 'standalone' CHECK (pricing_mode IN ('standalone', 'bundle_price', 'component_price', 'base_plus_option')),
     price_source VARCHAR(20) CHECK (price_source IN ('rate_table', 'manual')),

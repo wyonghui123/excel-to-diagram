@@ -933,6 +933,21 @@ fields:
       relation: sales_order_line_to_reference_line
       multiple: false
 
+  # 退货原因（R-RV-13 / R-RV-14）：document_category=return 时必填，
+  # 由收货单只读展示；收货单头 reason_code 不覆盖本值。
+  - id: return_reason
+    name: 退货原因
+    type: string
+    db_column: return_reason
+    nullable: true
+    max_length: 200
+    description: 退货行原因（退货订单必填；收货单头 reason_code 仅展示，不覆盖）
+    semantics:
+      meaning: 退货原因
+      searchable: true
+    ui:
+      widget: input
+
   - id: component_no
     name: 组件号
     type: string

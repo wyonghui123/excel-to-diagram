@@ -1,0 +1,119 @@
+# 逆向契约种子 (reverse_policy)
+# 依据: docs/specs/spec-sales-return-receipt-2026-11-18.md §3.5 / §3.6
+#
+# 语义:
+#   mode=reversal  冲销（红字）—— 边的新增全部可由蓝字推导，默认具备，仅登记字段
+#   mode=return    退货       —— 存在不可推导的自由参数，需契约 + 段间 doc_flow_rule
+#
+# 本期只装配 return_receipt；return_order / return_delivery 仅登记（enabled=false）。
+# source_doc_type 只决定装配哪个实例，方向由 direction 显式声明，不由类别推导。
+
+version: 1
+
+contracts:
+  - id: return_order
+    mode: return
+    role: return_order
+    bo: sales_order
+    line_bo: sales_order_line
+    direction: inbound
+    reference:
+      required: true
+      line_field: reference_line_id
+    limit:
+      source: reference_line.qty
+    posting: independent
+    numbering: own
+    idempotency: repeatable
+    edge:
+      kind: normal
+    reason:
+      field: return_reason
+      required_when: "document_category=return"
+    enabled: false
+
+  - id: return_delivery
+    mode: return
+    role: return_delivery
+    bo: shipment
+    line_bo: shipment_line
+    direction: inbound
+    reference:
+      required: true
+      line_field: order_line_id
+    limit:
+      source: reference_line.qty
+    posting: independent
+    numbering: own
+    idempotency: repeatable
+    edge:
+      kind: normal
+      rule: shipment_line_to_return_in_txn
+    enabled: false
+
+  - id: return_receipt
+    mode: return
+    role: return_receipt
+    bo: receipt
+    line_bo: receipt_line
+    source_doc_type: sales_return
+    direction: inbound
+    txn_type: RETURN_IN
+    reference:
+      required: true
+      header_field: source_doc_id
+      line_field: source_line_id
+    limit:
+      source: shipment_line.qty
+    posting: independent
+    numbering: own
+    idempotency: repeatable
+    edge:
+      kind: normal
+      rule: receipt_line_to_inventory_txn
+    single_source: true
+    consistency: [item_id, uom_id]
+    projections:
+      exclude: [recompute_purchase_fulfillment, recompute_schedule_returned]
+    reason:
+      field: sales_order_line.return_reason
+      required_when: "document_category=return"
+    enabled: true
+
+  # 采购退货（spec-purchase-return-2026-11-19.md §3.2）
+  # 统一交付对象 delivery/delivery_line 尚未上线 ⇒ enabled: false，仅登记契约。
+  # 上线后把 enabled 置 true 即装配，写入路径不得提前实现。
+  - id: purchase_return
+    mode: return
+    role: vendor_return
+    bo: delivery
+    line_bo: delivery_line
+    doc_type: purchase_return
+    source_doc_type: purchase_order      # 退货采购单本身也是 purchase_order 类型
+    direction: outbound
+    txn_type: RETURN_TO_VENDOR
+    reference:
+      required: true
+      header_field: source_doc_id
+      line_field: source_line_id
+    limit:
+      source: delivery_line.net_arrived_qty
+      basis: posted
+      group_by: [origin_delivery_id, item_id]
+    posting: independent
+    numbering: own
+    idempotency: repeatable
+    edge:
+      kind: normal
+      rule: delivery_line_to_return_out_txn
+    single_source: true
+    consistency: [item_id, uom_id]
+    projections:
+      run: [recompute_schedule_returned, recompute_purchase_fulfillment]
+    party:
+      field: to_party_id
+    reason:
+      scope: header
+      field: reason_code
+      required_when: "doc_type=purchase_return"
+    enabled: false

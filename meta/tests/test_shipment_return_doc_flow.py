@@ -63,6 +63,7 @@ CREATE TABLE sales_order_lines (
     uom_id INTEGER,
     project_task_id INTEGER NOT NULL DEFAULT 0,
     status TEXT,
+    return_reason TEXT,
     fulfillment_status TEXT DEFAULT 'not_started',
     fulfillment_derived_at TEXT,
     updated_at TEXT
@@ -186,11 +187,12 @@ def _add_order(conn, document_type_id=None):
          '上海市浦东新区世纪大道 100 号', document_type_id])
 
 
-def _add_order_line(conn, lid=_ORDER_LINE_ID):
+def _add_order_line(conn, lid=_ORDER_LINE_ID, return_reason='defective'):
     conn.execute(
         'INSERT INTO sales_order_lines (id, order_id, item_id, uom_id, '
-        "project_task_id, status) VALUES (?, ?, ?, ?, 0, 'open')",
-        [lid, _ORDER_ID, inv.ITEM_ID, inv.UOM_ID])
+        "project_task_id, status, return_reason) "
+        "VALUES (?, ?, ?, ?, 0, 'open', ?)",
+        [lid, _ORDER_ID, inv.ITEM_ID, inv.UOM_ID, return_reason])
 
 
 def _add_schedule(conn, promised_qty=100.0):

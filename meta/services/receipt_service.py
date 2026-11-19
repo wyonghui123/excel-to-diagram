@@ -57,6 +57,11 @@ SOURCE_WORK_ORDER = 'work_order'
 SOURCE_UNORDERED = 'unordered'
 SOURCE_SUPPORTED = (SOURCE_PURCHASE_ORDER, SOURCE_TRANSFER_ORDER)
 
+#: 逆向契约开关（R-RV-0）：shipment = 发运确认即入库（现状）；receipt = 收货单入库
+REVERSE_MODE_PARAM = 'sales_return_receipt_mode'
+REVERSE_MODE_SHIPMENT = 'shipment'
+REVERSE_MODE_RECEIPT = 'receipt'
+
 #: 无单收货：组织参数与物料开关双开才允许（对标 Oracle）
 UNORDERED_PARAM = 'allow_unordered_receipt'
 UNORDERED_TXN_TYPE = 'RCV_UNORDERED'
@@ -196,6 +201,10 @@ class ReceiptService:
             return self.prepare_work_order_header(header)
         if source_type == SOURCE_UNORDERED:
             return self.prepare_unordered_header(header)
+        # 逆向契约：来源类型只决定装配哪个实例，方向 / 库存类型 / 边规则取自契约
+        contract = self._resolve_reverse_contract(source_type)
+        if contract:
+            return self.prepare_reverse_header(header, contract)
         if source_type not in SOURCE_SUPPORTED:
             raise ReceiptError(
                 '来源单据类型 %s 暂不支持收货' % source_type,
@@ -228,6 +237,275 @@ class ReceiptService:
                                field_name='receipt_no', rule='RC_NUMBER_REQUIRED')
         header['receipt_no'] = receipt_no
         return header, order, doc_type
+
+    # ------------------------------------------------------ 逆向契约（R-RV）
+    def _resolve_reverse_contract(self, source_type: Any):
+        """按来源类型取启用的逆向契约；来源名本身不进入规则代码。"""
+        from meta.services.reverse_policy_service import resolve_reverse_contract
+        return resolve_reverse_contract('receipt_line', source_type)
+
+    def _sales_return_receipt_mode(self) -> str:
+        """读取逆向开关；未配置 / 参数缺失时回落现状（发运确认即入库）。"""
+        try:
+            from meta.services.control_parameter_service import (
+                ControlParameterResolver)
+            value = ControlParameterResolver(self.ds).resolve(
+                REVERSE_MODE_PARAM, {})
+        except Exception:  # noqa: BLE001 - 参数表缺失时保持现状
+            return REVERSE_MODE_SHIPMENT
+        value = str(value or '').strip().lower()
+        return value or REVERSE_MODE_SHIPMENT
+
+    def prepare_reverse_header(self, header: Dict[str, Any],
+                               contract: Dict[str, Any]):
+        """逆向来源抬头归一化（本期实例：销售退货收货）。
+
+        返回 `(header, source_doc, doc_type)`。
+        """
+        header = dict(header or {})
+        # R-RV-0：切换前不允许用收货单承接
+        if self._sales_return_receipt_mode() != REVERSE_MODE_RECEIPT:
+            raise ReceiptError(
+                '当前模式不支持销售退货收货（请先将控制参数 %s 切为 %s）'
+                % (REVERSE_MODE_PARAM, REVERSE_MODE_RECEIPT),
+                field_name='source_doc_type', rule='RV_MODE_DISABLED')
+
+        receipt_date = header.get('receipt_date')
+        if _blank(receipt_date):
+            raise ReceiptError('收货日期必填', field_name='receipt_date',
+                               rule='RC_DATE_REQUIRED')
+
+        doc_type = self._require_document_type(header.get('document_type_id'))
+        # R-RV-1：方向由契约声明；本实例要求标准类别（return 类别已被采购退货占用）
+        expected_category = ((contract.get('category') or {}).get('expected')
+                             or DOC_CATEGORY_STANDARD)
+        if doc_type['document_category'] != expected_category:
+            raise ReceiptError(
+                '来源文档只允许使用 %s 类别收货' % expected_category,
+                field_name='document_type_id', rule='RV_CATEGORY_INVALID')
+
+        source_doc_id = header.get('source_doc_id')
+        # R-RV-2：来源必须是已过账的退货发运单
+        shipment = self._load_reverse_shipment(source_doc_id)
+        if shipment is None \
+                or shipment.get('document_category') != DOC_CATEGORY_RETURN \
+                or str(shipment.get('status')) != STATUS_POSTED:
+            raise ReceiptError(
+                '退货发运单不存在或尚未发运确认',
+                field_name='source_doc_id', rule='RV_SHIPMENT_INVALID')
+
+        order = self._load_sales_order(shipment.get('order_id'))
+        if order is None:
+            raise ReceiptError('退货发运单关联的销售订单不存在',
+                               field_name='source_doc_id',
+                               rule='RV_ORDER_NOT_FOUND')
+
+        # R-RV-4：收货客户必须与原销售订单客户一致
+        expected_party = order.get('ship_to_party_id')
+        if not _blank(header.get('received_from_party_id')) \
+                and str(header.get('received_from_party_id')) != str(expected_party):
+            raise ReceiptError('收货客户与原销售订单不一致',
+                               field_name='received_from_party_id',
+                               rule='RV_PARTY_MISMATCH')
+        header['received_from_party_id'] = expected_party
+        header['supplier_party_id'] = None
+        header['source_doc_no'] = shipment.get('delivery_no')
+        header['org_id'] = order.get('org_id')
+        header['inventory_org_id'] = header.get('inventory_org_id') or order.get('org_id')
+        header['purchase_org_id'] = None
+        # 本期默认：收货库位 = 发运库位（跨组织退货暂不定义）
+        header['deliver_to_location_id'] = (
+            header.get('deliver_to_location_id')
+            or shipment.get('ship_from_location_id'))
+
+        receipt_no = header.get('receipt_no') or self.allocate_receipt_no(
+            doc_type['id'], receipt_date)
+        if _blank(receipt_no):
+            raise ReceiptError('单据类型未绑定编号序列，无法生成收货单号',
+                               field_name='receipt_no', rule='RC_NUMBER_REQUIRED')
+        header['receipt_no'] = receipt_no
+        return header, shipment, doc_type
+
+    def _load_reverse_shipment(self, shipment_id: Any) -> Optional[Dict[str, Any]]:
+        if _blank(shipment_id):
+            return None
+        try:
+            rows = self.ds.query(
+                'SELECT s.id, s.delivery_no, s.order_id, s.status, '
+                's.ship_from_location_id, '
+                "COALESCE(t.document_category, '') AS document_category "
+                'FROM shipments s '
+                'LEFT JOIN type_definitions t ON t.id = s.document_type_id '
+                'WHERE s.id = ?', [shipment_id])
+        except Exception:  # noqa: BLE001 - 未启用销售发运
+            return None
+        return rows[0] if rows else None
+
+    def _load_shipment_line(self, line_id: Any) -> Optional[Dict[str, Any]]:
+        if _blank(line_id):
+            return None
+        try:
+            rows = self.ds.query(
+                'SELECT id, delivery_id, order_line_id, item_id, uom_id, qty, '
+                'lot_no, serial_no FROM shipment_lines WHERE id = ?', [line_id])
+        except Exception:  # noqa: BLE001
+            return None
+        return rows[0] if rows else None
+
+    def _load_sales_order(self, order_id: Any) -> Optional[Dict[str, Any]]:
+        if _blank(order_id):
+            return None
+        rows = self.ds.query(
+            'SELECT id, order_no, org_id, ship_to_party_id '
+            'FROM sales_orders WHERE id = ?', [order_id])
+        return rows[0] if rows else None
+
+    def _reverse_received_qty(self, source_line_id: Any,
+                              source_doc_type: Any = None,
+                              exclude_line_id: Any = None) -> float:
+        """同一发运行在本来源下已登记的实收数量（草稿 + 已过账，口径不变）。"""
+        from meta.services.reverse_consumption import consumed_qty_for_source_line
+        return consumed_qty_for_source_line(
+            self.ds, source_line_id, source_doc_type, exclude_line_id,
+            basis='posted+draft')
+
+    def _has_return_in_txn(self, source_line_id: Any) -> bool:
+        """该发运行是否已由旧路径 / 新路径写入 RETURN_IN（T7 双计判定）。"""
+        try:
+            rows = self.ds.query(
+                'SELECT 1 FROM inventory_transactions '
+                'WHERE source_line_id = ? '
+                "AND source_event_key LIKE 'shipment:%:return' LIMIT 1",
+                [source_line_id])
+            if rows:
+                return True
+            rows = self.ds.query(
+                'SELECT 1 FROM inventory_transactions t '
+                'JOIN receipt_lines l ON l.id = t.source_line_id '
+                'JOIN receipts r ON r.id = l.receipt_id '
+                "WHERE l.source_line_id = ? "
+                "AND t.source_event_key = 'receipt:' || r.id || ':post' "
+                "AND r.status = 'posted' LIMIT 1", [source_line_id])
+            return bool(rows)
+        except Exception:  # noqa: BLE001 - 库存表缺失时按未过账处理
+            return False
+
+    def _validate_reverse_line(self, line: Dict[str, Any],
+                               header: Dict[str, Any],
+                               doc_type: Dict[str, Any],
+                               contract: Dict[str, Any],
+                               for_post: bool = False) -> Dict[str, Any]:
+        """逆向行校验（R-RV-1 / 3 / 5 / 6 / 8 / 9）。"""
+        line = dict(line or {})
+        # R-RV-1：不得挂采购计划行
+        if not _blank(line.get('schedule_id')):
+            raise ReceiptError('该来源不得挂载到货计划行',
+                               field_name='schedule_id',
+                               rule='RV_SCHEDULE_INVALID')
+
+        source_line_id = line.get('source_line_id')
+        if _blank(source_line_id):
+            raise ReceiptError('该来源收货行必须挂载来源单据行',
+                               field_name='source_line_id',
+                               rule='RV_SOURCE_LINE_REQUIRED')
+        source_line = self._load_shipment_line(source_line_id)
+        shipment = self._load_reverse_shipment(header.get('source_doc_id'))
+        if source_line is None or shipment is None \
+                or str(source_line.get('delivery_id')) != str(shipment.get('id')):
+            raise ReceiptError('来源单据行不存在或不属于当前来源单据',
+                               field_name='source_line_id',
+                               rule='RV_SHIPMENT_LINE_INVALID')
+
+        # R-RV-3：物料 / 单位一致（映射自契约 consistency）
+        for field in (contract.get('consistency') or ('item_id', 'uom_id')):
+            value = line.get(field)
+            expected = source_line.get(field)
+            if _blank(value):
+                line[field] = expected
+                continue
+            if not _blank(expected) and str(value) != str(expected):
+                raise ReceiptError('收货行 %s 与来源单据行不一致' % field,
+                                   field_name=field, rule='RV_FIELD_MISMATCH')
+
+        # R-RV-8：批次 / 序列必须与发运一致（为空则继承）
+        for field in ('lot_no', 'serial_no'):
+            expected = source_line.get(field)
+            if _blank(expected):
+                continue
+            if _blank(line.get(field)):
+                line[field] = expected
+            elif str(line.get(field)) != str(expected):
+                raise ReceiptError('批次 / 序列与原发运不一致',
+                                   field_name=field, rule='RV_LOT_MISMATCH')
+
+        try:
+            received = float(line.get('qty_received'))
+        except (TypeError, ValueError):
+            raise ReceiptError('实收数量必须为数字', field_name='qty_received',
+                               rule='RC_QTY_INVALID')
+        try:
+            rejected = float(line.get('qty_rejected') or 0)
+        except (TypeError, ValueError):
+            raise ReceiptError('拒收数量必须为数字', field_name='qty_rejected',
+                               rule='RC_QTY_INVALID')
+        if received <= 0:
+            raise ReceiptError('实收数量必须大于 0', field_name='qty_received',
+                               rule='RC_QTY_INVALID')
+        if rejected < 0 or rejected > received:
+            raise ReceiptError('拒收数量必须满足 0 <= 拒收 <= 实收',
+                               field_name='qty_rejected', rule='RC_QTY_INVALID')
+        if rejected > 0:
+            if _blank(line.get('rejection_reason_code')) \
+                    or _blank(line.get('rejection_disposition')):
+                raise ReceiptError('拒收必须填写原因与处置方式',
+                                   field_name='rejection_disposition',
+                                   rule='RC_REJECTION_INVALID')
+            if line.get('rejection_disposition') not in REJECTION_DISPOSITIONS:
+                raise ReceiptError('拒收处置方式不合法',
+                                   field_name='rejection_disposition',
+                                   rule='RC_REJECTION_INVALID')
+
+        # T7：已由旧路径入库的发运行禁止再次收货
+        if self._has_return_in_txn(source_line_id):
+            raise ReceiptError('该来源单据行已入库，禁止重复收货',
+                               field_name='source_line_id',
+                               rule='RV_ALREADY_POSTED')
+
+        # R-RV-5：累计实收不得超过来源行数量
+        limit_source = ((contract.get('limit') or {}).get('source') or '')
+        if limit_source.endswith('.qty'):
+            already = self._reverse_received_qty(
+                source_line_id, header.get('source_doc_type'),
+                exclude_line_id=line.get('id'))
+            limit_qty = float(source_line.get('qty') or 0)
+            if already + received > limit_qty:
+                raise ReceiptError(
+                    '累计收货 %.4f 超过来源行数量 %.4f' % (already + received, limit_qty),
+                    field_name='qty_received', rule='RV_RECEIVE_EXCEEDED')
+
+        return {'line': line, 'shipment_line': source_line,
+                'shipment': shipment, 'net': received - rejected,
+                'rejected': rejected}
+
+    def _normalized_reverse_payload(self, checked: Dict[str, Any]) -> Dict[str, Any]:
+        line = checked['line']
+        source_line = checked['shipment_line']
+        shipment = checked['shipment']
+        return {
+            'schedule_id': None,
+            'source_line_id': source_line.get('id'),
+            'order_id': shipment.get('order_id'),
+            'order_line_id': source_line.get('order_line_id'),
+            'item_id': line.get('item_id'),
+            'uom_id': line.get('uom_id'),
+            'qty_received': float(line.get('qty_received') or 0),
+            'qty_rejected': float(line.get('qty_rejected') or 0),
+            'rejection_reason_code': line.get('rejection_reason_code'),
+            'rejection_disposition': line.get('rejection_disposition'),
+            'lot_no': line.get('lot_no'),
+            'serial_no': line.get('serial_no'),
+            'putaway_location_id': line.get('putaway_location_id'),
+        }
 
     def prepare_transfer_header(self, header: Dict[str, Any]):
         """调拨单来源抬头归一化（spec §7.2 字段映射）。
@@ -398,7 +676,13 @@ class ReceiptService:
         is_transfer = header['source_doc_type'] == SOURCE_TRANSFER_ORDER
         is_work_order = header['source_doc_type'] == SOURCE_WORK_ORDER
         is_unordered = header['source_doc_type'] == SOURCE_UNORDERED
-        if is_unordered:
+        contract = self._resolve_reverse_contract(header['source_doc_type'])
+        if contract:
+            normalized = [
+                self._normalized_reverse_payload(
+                    self._validate_reverse_line(line, header, doc_type, contract))
+                for line in (lines or [])]
+        elif is_unordered:
             normalized = [self._validate_unordered_line(line, doc_type)
                           for line in (lines or [])]
         else:
@@ -443,7 +727,9 @@ class ReceiptService:
         receipt_id = self._insert_header(row)
         line_ids = []
         for seq, item in enumerate(normalized, start=1):
-            if is_unordered:
+            if contract:
+                payload = item  # 逆向来源已归一化为行 payload
+            elif is_unordered:
                 payload = self._normalized_unordered_payload(item)
             elif is_work_order:
                 payload = self._normalized_work_order_payload(item)
@@ -557,6 +843,11 @@ class ReceiptService:
             return self._post_work_order(header, actual_arrival_date)
         if header.get('source_doc_type') == SOURCE_UNORDERED:
             return self._post_unordered(header, actual_arrival_date)
+        # 逆向契约：过账动作由契约声明（方向 / 库存类型 / 边规则），不写来源分支
+        contract = self._resolve_reverse_contract(header.get('source_doc_type'))
+        if contract:
+            return self._post_reverse_receipt(
+                header, contract, actual_arrival_date)
 
         doc_type = self._require_document_type(header.get('document_type_id'))
         category = doc_type['document_category']
@@ -657,6 +948,47 @@ class ReceiptService:
                     header['id'], is_return, len(checked))
         return {'id': header['id'], 'status': STATUS_POSTED,
                 'idempotent': False, 'order_ids': sorted(order_ids)}
+
+    def _post_reverse_receipt(self, header: Dict[str, Any],
+                              contract: Dict[str, Any],
+                              actual_arrival_date: Optional[str] = None,
+                              ) -> Dict[str, Any]:
+        """逆向契约过账：独立库存事务 + 入库边，不写分配 / 计划行 / 履约（R-RV-11）。"""
+        doc_type = self._require_document_type(header.get('document_type_id'))
+        expected_category = ((contract.get('category') or {}).get('expected')
+                             or DOC_CATEGORY_STANDARD)
+        if doc_type['document_category'] != expected_category:
+            raise ReceiptError('来源单据类型类别不匹配',
+                               field_name='document_type_id',
+                               rule='RV_CATEGORY_INVALID')
+        lines = self._load_lines(header['id'])
+        if not lines:
+            raise ReceiptError('收货单没有任何行，禁止过账',
+                               field_name='lines', rule='RC_EMPTY')
+        checked = [self._validate_reverse_line(line, header, doc_type, contract,
+                                               for_post=True)
+                   for line in lines]
+
+        now = _now()
+        txns = self._post_receipt_inventory(
+            header, checked, contract.get('txn_type'), direction='in')
+        self._write_receipt_inbound_edges(
+            checked, txns, rule_id=(contract.get('edge') or {}).get('rule')
+            or INBOUND_EDGE_RULE)
+
+        self.ds.execute(
+            'UPDATE %s SET status = ?, updated_at = ? WHERE receipt_id = ? '
+            'AND status = ?' % LINE_TABLE,
+            [STATUS_POSTED, now, header['id'], STATUS_DRAFT])
+        self.ds.execute(
+            'UPDATE %s SET status = ?, actual_arrival_date = COALESCE(?, '
+            'actual_arrival_date, receipt_date), updated_at = ? WHERE id = ?'
+            % HEADER_TABLE,
+            [STATUS_POSTED, actual_arrival_date, now, header['id']])
+        logger.info('[receipt] reverse posted id=%s contract=%s lines=%s',
+                    header['id'], contract.get('id'), len(checked))
+        return {'id': header['id'], 'status': STATUS_POSTED,
+                'idempotent': False, 'order_ids': []}
 
     def _post_transfer_order(self, header: Dict[str, Any],
                              actual_arrival_date: Optional[str] = None,
@@ -1587,6 +1919,10 @@ class ReceiptService:
                                field_name='status',
                                rule='RC_POSTED_IMMUTABLE')
         doc_type = self._require_document_type(header.get('document_type_id'))
+        contract = self._resolve_reverse_contract(header.get('source_doc_type'))
+        if contract:
+            return self._normalized_reverse_payload(
+                self._validate_reverse_line(payload, header, doc_type, contract))
         if header.get('source_doc_type') == SOURCE_UNORDERED:
             return self._normalized_unordered_payload(
                 self._validate_unordered_line(payload, doc_type))
@@ -1632,6 +1968,11 @@ class ReceiptService:
                                 'rejection_disposition', 'lot_no', 'serial_no',
                                 'putaway_location_id')})
         doc_type = self._require_document_type(header.get('document_type_id'))
+        contract = self._resolve_reverse_contract(header.get('source_doc_type'))
+        if contract:
+            normalized = self._validate_reverse_line(
+                merged, header, doc_type, contract)
+            return self._normalized_reverse_payload(normalized)
         if header.get('source_doc_type') == SOURCE_UNORDERED:
             normalized = self._validate_unordered_line(merged, doc_type)
             return self._normalized_unordered_payload(normalized)
