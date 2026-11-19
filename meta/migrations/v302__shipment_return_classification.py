@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""[v300 2026-11-19] 退货交货分类修复（T0）
+"""[v302 2026-11-19] 退货交货分类修复（T0）
 
 依据:
   docs/specs/spec-unified-delivery-2026-11-18.md §33.0 / §33.1 T0
@@ -37,7 +37,7 @@ import sqlite3
 import sys
 from pathlib import Path
 
-MIGRATION_NAME = 'v300__shipment_return_classification'
+MIGRATION_NAME = 'v302__shipment_return_classification'
 
 DELIVERY_TABLE = 'deliveries'
 DELIVERY_LINE_TABLE = 'delivery_lines'
@@ -446,11 +446,11 @@ def _backfill(conn):
 def migrate(db_path, skip_backup: bool = False) -> bool:
     db_path = Path(db_path)
     if not db_path.exists():
-        print('[v300] DB 不存在: %s' % db_path)
+        print('[v302] DB 不存在: %s' % db_path)
         return False
     conn = sqlite3.connect(str(db_path), timeout=30)
     try:
-        print('[v300] 开始: 退货交货分类修复')
+        print('[v302] 开始: 退货交货分类修复')
         conn.execute('BEGIN IMMEDIATE')
 
         if not _table_exists(conn, DELIVERY_TABLE):
@@ -504,11 +504,11 @@ def migrate(db_path, skip_backup: bool = False) -> bool:
                                % (rows_before, rows_after))
 
         conn.commit()
-        print('[v300] 完成')
+        print('[v302] 完成')
         return True
     except Exception as exc:  # noqa: BLE001
         conn.rollback()
-        print('[v300] 失败: %s' % exc)
+        print('[v302] 失败: %s' % exc)
         return False
     finally:
         conn.close()
@@ -517,20 +517,20 @@ def migrate(db_path, skip_backup: bool = False) -> bool:
 def verify(db_path) -> bool:
     db_path = Path(db_path)
     if not db_path.exists():
-        print('[v300 verify] FAIL: DB 不存在')
+        print('[v302 verify] FAIL: DB 不存在')
         return False
     conn = sqlite3.connect(str(db_path), timeout=10)
     try:
         ok = True
         for view in (SHIPMENT_HEADER, SHIPMENT_LINE, RECEIPT_HEADER, RECEIPT_LINE):
             if not _view_exists(conn, view):
-                print('[v300 verify] FAIL: %s 不是视图' % view)
+                print('[v302 verify] FAIL: %s 不是视图' % view)
                 ok = False
         for name in ('shipments_ins', 'shipments_upd', 'shipments_del',
                      'shipment_lines_ins', 'shipment_lines_upd',
                      'shipment_lines_del'):
             if _object_type(conn, name) != 'trigger':
-                print('[v300 verify] FAIL: 触发器 %s 缺失' % name)
+                print('[v302 verify] FAIL: 触发器 %s 缺失' % name)
                 ok = False
 
         if ok and _table_exists(conn, TYPE_DEF_TABLE):
@@ -541,7 +541,7 @@ def verify(db_path) -> bool:
                 "WHERE td.document_category = 'return' "
                 "AND d.doc_type <> 'sales_return'").fetchone()[0]
             if misclassified:
-                print('[v300 verify] FAIL: %d 条退货交货仍被标为正向'
+                print('[v302 verify] FAIL: %d 条退货交货仍被标为正向'
                       % misclassified)
                 ok = False
 
@@ -554,7 +554,7 @@ def verify(db_path) -> bool:
                 "     OR d.direction <> 'inbound' "
                 "     OR d.title_transfer_point <> 'arrival')").fetchone()[0]
             if wrong_direction:
-                print('[v300 verify] FAIL: %d 条退货交货方向/转换点错误'
+                print('[v302 verify] FAIL: %d 条退货交货方向/转换点错误'
                       % wrong_direction)
                 ok = False
 
@@ -563,7 +563,7 @@ def verify(db_path) -> bool:
                 'SELECT count(1) FROM shipments s '
                 'JOIN receipts r ON r.id = s.id').fetchone()[0]
             if overlap:
-                print('[v300 verify] FAIL: %d 行同时出现在发货面与收货面'
+                print('[v302 verify] FAIL: %d 行同时出现在发货面与收货面'
                       % overlap)
                 ok = False
 
@@ -573,12 +573,12 @@ def verify(db_path) -> bool:
             legacy = (_count(conn, SHIPMENT_HEADER) + _count(conn, RECEIPT_HEADER)
                       + _count(conn, TRANSFER_HEADER))
             unified = _count(conn, LEDGER_HEADER)
-            print('[v300 verify] 台账头=%d 旧面合计=%d' % (unified, legacy))
+            print('[v302 verify] 台账头=%d 旧面合计=%d' % (unified, legacy))
             if legacy != unified:
-                print('[v300 verify] FAIL: 台账条数与旧面合计不一致')
+                print('[v302 verify] FAIL: 台账条数与旧面合计不一致')
                 ok = False
 
-        print('[v300 verify] %s' % ('PASS' if ok else 'FAIL'))
+        print('[v302 verify] %s' % ('PASS' if ok else 'FAIL'))
         return ok
     finally:
         conn.close()
@@ -587,7 +587,7 @@ def verify(db_path) -> bool:
 def rollback(db_path) -> bool:
     db_path = Path(db_path)
     if not db_path.exists():
-        print('[v300 rollback] DB 不存在: %s' % db_path)
+        print('[v302 rollback] DB 不存在: %s' % db_path)
         return False
     conn = sqlite3.connect(str(db_path), timeout=30)
     try:
@@ -595,7 +595,7 @@ def rollback(db_path) -> bool:
         from meta.migrations import v299__compat_view_tenant_scope as v299
         from meta.migrations import v298__shipment_unified_delivery as v298
 
-        print('[v300 rollback] 开始')
+        print('[v302 rollback] 开始')
         conn.execute('BEGIN IMMEDIATE')
 
         # 1. 分类回退
@@ -638,11 +638,11 @@ def rollback(db_path) -> bool:
         print('  - [RESTORE] v294 台账视图')
 
         conn.commit()
-        print('[v300 rollback] 完成')
+        print('[v302 rollback] 完成')
         return True
     except Exception as exc:  # noqa: BLE001
         conn.rollback()
-        print('[v300 rollback] 失败: %s' % exc)
+        print('[v302 rollback] 失败: %s' % exc)
         return False
     finally:
         conn.close()
