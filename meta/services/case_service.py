@@ -163,8 +163,10 @@ class CaseService:
         return case
 
     def _ensure_domain_executors(self) -> None:
-        """幂等确保领域执行器已登记（注册表被测试清空后仍可恢复）。"""
+        """幂等确保内置 + 领域执行器已登记（注册表被测试清空后仍可恢复）。"""
+        from meta.core.case_kernel.executors import register_builtin_executors
         from meta.services.case_executors import delivery_discrepancy
+        register_builtin_executors()
         delivery_discrepancy.register_delivery_discrepancy_executors()
 
     def _load_action(self, action_id: Any) -> Optional[Dict[str, Any]]:
@@ -245,6 +247,8 @@ class CaseService:
         return bool(rows)
 
     def _build_cfg(self, row: Mapping[str, Any]) -> CaseTypeConfig:
+        # lint L12 需要执行器注册表；并行测试可能清空注册表，装载配置前先幂等补登记。
+        self._ensure_domain_executors()
         try:
             cfg = CaseTypeConfig.from_row(row)
             lint_config(

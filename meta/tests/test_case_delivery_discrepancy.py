@@ -482,3 +482,12 @@ def test_confirm_received_is_idempotent_per_line(env):
         env, 'cases',
         "source_object_type = 'delivery_line' AND source_object_id = ?",
         [str(line_id)]) == 1
+
+
+def test_open_case_recovers_registry_after_clear(env):
+    """注册表被其他测试清空后，装载 case_type 仍能自动补登记（防全量并行假失败）。"""
+    from meta.core.case_kernel.executors import clear_registry
+
+    clear_registry()
+    case = _open_case(env)
+    assert case['case_no'].startswith('CASE-')
