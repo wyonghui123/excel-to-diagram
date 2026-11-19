@@ -17,6 +17,7 @@ from typing import Any, Dict, List, Optional
 from meta.core.error_codes import ErrorCode
 from meta.core.enum_resolver import validate_enum_value
 from meta.core.link_roles import LinkRoleError, validate_link_role
+from meta.core.tenant_sql_guard import has_tenant_column, tenant_condition
 from meta.services.attachment_storage import (
     AttachmentStorageError,
     AttachmentTooLarge,
@@ -126,30 +127,54 @@ def _to_int(value, field: str) -> int:
                               '%s 必须为整数' % field, 400)
 
 
-def _get_attachment(attachment_id: int) -> Optional[Dict[str, Any]]:
-    return _one(_ds().execute(
-        'SELECT * FROM %s WHERE id = ?' % ATTACHMENT_TABLE, (attachment_id,)))
+def _tid(tenant_id: Optional[int] = None) -> Optional[int]:
+    return None if tenant_id is None else int(tenant_id)
 
 
-def _get_link(link_id: int) -> Optional[Dict[str, Any]]:
-    return _one(_ds().execute(
-        'SELECT * FROM %s WHERE id = ?' % LINK_TABLE, (link_id,)))
+def _tcond(table: str, tenant_id: Optional[int] = None,
+           prefix: str = '') -> tuple:
+    """租户谓词（旧库无列 / 强制隔离关闭时返回空串）。"""
+    return tenant_condition(table, _ds(), _tid(tenant_id), prefix)
 
 
-def _active_link_count(target_type: str, target_id: int) -> int:
-    row = _one(_ds().execute(
-        'SELECT COUNT(*) AS n FROM %s l JOIN %s a ON a.id = l.attachment_id '
-        "WHERE l.target_type = ? AND l.target_id = ? AND l.status = 'active' "
-        "AND a.status = 'active'" % (LINK_TABLE, ATTACHMENT_TABLE),
-        (target_type, target_id)))
+def _get_attachment(attachment_id: int,
+                    tenant_id: Optional[int] = None) -> Optional[Dict[str, Any]]:
+    cond, params = _tcond(ATTACHMENT_TABLE, tenant_id)
+    sql = 'SELECT * FROM %s WHERE id = ?' % ATTACHMENT_TABLE
+    if cond:
+        sql += ' AND ' + cond
+    return _one(_ds().execute(sql, (attachment_id, *params)))
+
+
+def _get_link(link_id: int,
+              tenant_id: Optional[int] = None) -> Optional[Dict[str, Any]]:
+    cond, params = _tcond(LINK_TABLE, tenant_id)
+    sql = 'SELECT * FROM %s WHERE id = ?' % LINK_TABLE
+    if cond:
+        sql += ' AND ' + cond
+    return _one(_ds().execute(sql, (link_id, *params)))
+
+
+def _active_link_count(target_type: str, target_id: int,
+                       tenant_id: Optional[int] = None) -> int:
+    cond, params = _tcond(LINK_TABLE, tenant_id, prefix='l.')
+    sql = ('SELECT COUNT(*) AS n FROM %s l JOIN %s a ON a.id = l.attachment_id '
+           "WHERE l.target_type = ? AND l.target_id = ? AND l.status = 'active' "
+           "AND a.status = 'active'" % (LINK_TABLE, ATTACHMENT_TABLE))
+    if cond:
+        sql += ' AND ' + cond
+    row = _one(_ds().execute(sql, (target_type, target_id, *params)))
     return int(row['n']) if row else 0
 
 
-def _next_seq(target_type: str, target_id: int) -> int:
-    row = _one(_ds().execute(
-        'SELECT COALESCE(MAX(seq), 0) AS s FROM %s '
-        'WHERE target_type = ? AND target_id = ?' % LINK_TABLE,
-        (target_type, target_id)))
+def _next_seq(target_type: str, target_id: int,
+              tenant_id: Optional[int] = None) -> int:
+    cond, params = _tcond(LINK_TABLE, tenant_id)
+    sql = ('SELECT COALESCE(MAX(seq), 0) AS s FROM %s '
+           'WHERE target_type = ? AND target_id = ?' % LINK_TABLE)
+    if cond:
+        sql += ' AND ' + cond
+    row = _one(_ds().execute(sql, (target_type, target_id, *params)))
     return int(row['s'] if row else 0) + 10
 
 
@@ -225,13 +250,17 @@ def _existing_tables() -> set:
     return set(_table_cache.keys())
 
 
-def _assert_target_exists(target_type: str, target_id: int) -> None:
+def _assert_target_exists(target_type: str, target_id: int,
+                          tenant_id: Optional[int] = None) -> None:
     table = resolve_allowed_targets().get(target_type)
     if not table:
         raise AttachmentError(ErrorCode.ATTACHMENT_TARGET_INVALID,
                               '不支持的目标类型: %s' % target_type, 400)
-    row = _one(_ds().execute(
-        'SELECT id FROM %s WHERE id = ?' % table, (target_id,)))
+    cond, params = _tcond(table, tenant_id)
+    sql = 'SELECT id FROM %s WHERE id = ?' % table
+    if cond:
+        sql += ' AND ' + cond
+    row = _one(_ds().execute(sql, (target_id, *params)))
     if not row:
         raise AttachmentError(ErrorCode.ATTACHMENT_TARGET_DELETED,
                               '目标记录不存在或已删除: %s#%s'
@@ -256,11 +285,12 @@ def _assert_permission(user: Dict[str, Any], target_type: str,
                               '没有 %s:%s 权限' % (target_type, action), 403)
 
 
-def _assert_quota(target_type: str, target_id: int) -> None:
+def _assert_quota(target_type: str, target_id: int,
+                  tenant_id: Optional[int] = None) -> None:
     limit = max_per_target()
     if limit <= 0:
         return
-    if _active_link_count(target_type, target_id) >= limit:
+    if _active_link_count(target_type, target_id, tenant_id) >= limit:
         raise AttachmentError(ErrorCode.ATTACHMENT_LIMIT_EXCEEDED,
                               '单目标附件数已达上限 %d' % limit, 400)
 
@@ -315,22 +345,29 @@ def _assert_visibility(visibility: str) -> str:
 
 
 def _dedupe_check(attachment_id: Optional[int], target_type: str,
-                  target_id: int, link_role: str, is_primary: bool) -> None:
+                  target_id: int, link_role: str, is_primary: bool,
+                  tenant_id: Optional[int] = None) -> None:
+    cond, tparams = _tcond(LINK_TABLE, tenant_id)
     if attachment_id is not None:
+        sql = ('SELECT id FROM %s WHERE attachment_id = ? AND target_type = ? '
+               "AND target_id = ? AND link_role = ? AND status = 'active'"
+               % LINK_TABLE)
+        if cond:
+            sql += ' AND ' + cond
         dup = _one(_ds().execute(
-            'SELECT id FROM %s WHERE attachment_id = ? AND target_type = ? '
-            "AND target_id = ? AND link_role = ? AND status = 'active'"
-            % LINK_TABLE,
-            (attachment_id, target_type, target_id, link_role)))
+            sql, (attachment_id, target_type, target_id, link_role,
+                  *tparams)))
         if dup:
             raise AttachmentError(ErrorCode.ATTACHMENT_DUPLICATE_LINK,
                                   '该附件已挂接到此目标（角色 %s）' % link_role, 200)
     if is_primary:
+        sql = ('SELECT id FROM %s WHERE target_type = ? AND target_id = ? '
+               'AND link_role = ? AND is_primary = 1 AND status = \'active\''
+               % LINK_TABLE)
+        if cond:
+            sql += ' AND ' + cond
         dup = _one(_ds().execute(
-            'SELECT id FROM %s WHERE target_type = ? AND target_id = ? '
-            'AND link_role = ? AND is_primary = 1 AND status = \'active\''
-            % LINK_TABLE,
-            (target_type, target_id, link_role)))
+            sql, (target_type, target_id, link_role, *tparams)))
         if dup:
             raise AttachmentError(
                 ErrorCode.ATTACHMENT_DUPLICATE_PRIMARY,
@@ -338,32 +375,49 @@ def _dedupe_check(attachment_id: Optional[int], target_type: str,
 
 
 def _insert_attachment(data: Dict[str, Any]) -> int:
-    cursor = _ds().execute(
-        'INSERT INTO %s (created_at, created_by, updated_by, '
-        'original_file_name, display_name, mime_type, size_bytes, sha256, '
-        'storage_backend, storage_key, category, status, scan_status, '
-        'uploaded_by, uploaded_at, description) '
-        'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
-        % ATTACHMENT_TABLE,
-        (data['created_at'], data['created_by'], data['created_by'],
-         data['original_file_name'], data['display_name'], data['mime_type'],
-         data['size_bytes'], data['sha256'], data['storage_backend'],
-         data['storage_key'], data['category'], data['status'],
-         data['scan_status'], data['uploaded_by'], data['uploaded_at'],
-         data['description']))
+    ds = _ds()
+    columns = ['created_at', 'created_by', 'updated_by', 'original_file_name',
+               'display_name', 'mime_type', 'size_bytes', 'sha256',
+               'storage_backend', 'storage_key', 'category', 'status',
+               'scan_status', 'uploaded_by', 'uploaded_at', 'description']
+    values = [data['created_at'], data['created_by'], data['created_by'],
+              data['original_file_name'], data['display_name'],
+              data['mime_type'], data['size_bytes'], data['sha256'],
+              data['storage_backend'], data['storage_key'], data['category'],
+              data['status'], data['scan_status'], data['uploaded_by'],
+              data['uploaded_at'], data['description']]
+    if has_tenant_column(ds, ATTACHMENT_TABLE):
+        from meta.core.tenant_context import current_tenant_id
+        explicit = data.get('tenant_id')
+        columns.append('tenant_id')
+        values.append(int(current_tenant_id() if explicit is None
+                          else explicit))
+    cursor = ds.execute(
+        'INSERT INTO %s (%s) VALUES (%s)'
+        % (ATTACHMENT_TABLE, ', '.join(columns),
+           ', '.join(['?'] * len(columns))), tuple(values))
     return cursor.lastrowid
 
 
 def _insert_link(data: Dict[str, Any]) -> int:
-    cursor = _ds().execute(
-        'INSERT INTO %s (created_at, created_by, updated_by, attachment_id, '
-        'target_type, target_id, link_role, seq, is_primary, visibility, '
-        'status, description) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
-        % LINK_TABLE,
-        (data['created_at'], data['created_by'], data['created_by'],
-         data['attachment_id'], data['target_type'], data['target_id'],
-         data['link_role'], data['seq'], 1 if data['is_primary'] else 0,
-         data['visibility'], data['status'], data['description']))
+    ds = _ds()
+    columns = ['created_at', 'created_by', 'updated_by', 'attachment_id',
+               'target_type', 'target_id', 'link_role', 'seq', 'is_primary',
+               'visibility', 'status', 'description']
+    values = [data['created_at'], data['created_by'], data['created_by'],
+              data['attachment_id'], data['target_type'], data['target_id'],
+              data['link_role'], data['seq'], 1 if data['is_primary'] else 0,
+              data['visibility'], data['status'], data['description']]
+    if has_tenant_column(ds, LINK_TABLE):
+        from meta.core.tenant_context import current_tenant_id
+        explicit = data.get('tenant_id')
+        columns.append('tenant_id')
+        values.append(int(current_tenant_id() if explicit is None
+                          else explicit))
+    cursor = ds.execute(
+        'INSERT INTO %s (%s) VALUES (%s)'
+        % (LINK_TABLE, ', '.join(columns),
+           ', '.join(['?'] * len(columns))), tuple(values))
     return cursor.lastrowid
 
 
@@ -388,8 +442,13 @@ def upload_and_link(file_storage, target_type: str, target_id,
                     description: Optional[str] = None,
                     is_primary: bool = False,
                     visibility: str = 'internal',
-                    user: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+                    user: Optional[Dict[str, Any]] = None,
+                    tenant_id: Optional[int] = None) -> Dict[str, Any]:
     user = user or {}
+    if tenant_id is None:
+        from meta.core.tenant_context import current_tenant_id
+        tenant_id = current_tenant_id()
+    tenant_id = int(tenant_id)
     if file_storage is None or not getattr(file_storage, 'filename', ''):
         raise AttachmentError(ErrorCode.DATA_INVALID, '缺少上传文件 file', 400)
     target_id = _to_int(target_id, 'target_id')
@@ -399,16 +458,18 @@ def upload_and_link(file_storage, target_type: str, target_id,
     original = os.path.basename(file_storage.filename or '')
 
     _assert_target(target_type)
-    _assert_target_exists(target_type, target_id)
+    _assert_target_exists(target_type, target_id, tenant_id)
     _assert_permission(user, target_type, target_id, 'update')
-    _assert_quota(target_type, target_id)
+    _assert_quota(target_type, target_id, tenant_id)
     ext = _assert_extension(original)
     mime_type = _guess_mime(original, ext)
-    _dedupe_check(None, target_type, target_id, link_role, bool(is_primary))
+    _dedupe_check(None, target_type, target_id, link_role, bool(is_primary),
+                  tenant_id)
 
     storage = get_storage()
     try:
-        stored = storage.save(file_storage.stream, max_bytes=max_file_bytes())
+        stored = storage.save(file_storage.stream, max_bytes=max_file_bytes(),
+                              tenant_id=tenant_id)
     except AttachmentTooLarge as exc:
         raise AttachmentError(ErrorCode.ATTACHMENT_TOO_LARGE,
                               '文件超过上限 %d MB'
@@ -441,6 +502,7 @@ def upload_and_link(file_storage, target_type: str, target_id,
         'uploaded_by': user_name,
         'uploaded_at': now,
         'description': description,
+        'tenant_id': tenant_id,
     }
     link_payload = {
         'created_at': now,
@@ -448,11 +510,12 @@ def upload_and_link(file_storage, target_type: str, target_id,
         'target_type': target_type,
         'target_id': target_id,
         'link_role': link_role,
-        'seq': _next_seq(target_type, target_id),
+        'seq': _next_seq(target_type, target_id, tenant_id),
         'is_primary': bool(is_primary),
         'visibility': visibility,
         'status': 'active',
         'description': description,
+        'tenant_id': tenant_id,
     }
 
     ds = _ds()
@@ -471,8 +534,8 @@ def upload_and_link(file_storage, target_type: str, target_id,
         _cleanup_blob(storage, stored)
         raise
 
-    attachment = _get_attachment(attachment_id) or {}
-    link = _get_link(link_id) or {}
+    attachment = _get_attachment(attachment_id, tenant_id) or {}
+    link = _get_link(link_id, tenant_id) or {}
     _audit('attachment', attachment_id, 'create', user,
            {'file_name': original, 'size_bytes': stored.size_bytes})
     _audit('attachment_link', link_id, 'link', user,
@@ -519,6 +582,7 @@ def list_by_target(target_type: str, target_id,
 
     statuses = ['active'] + (['hidden'] if include_hidden else [])
     placeholders = ', '.join('?' for _ in statuses)
+    tenant_sql, tenant_params = _tcond(LINK_TABLE, None, prefix='l.')
     sql = (
         'SELECT a.*, l.id AS link_id, l.link_role, l.seq, l.is_primary, '
         'l.visibility, l.description AS link_description, '
@@ -527,7 +591,9 @@ def list_by_target(target_type: str, target_id,
         'WHERE l.target_type = ? AND l.target_id = ? '
         "AND l.status IN (%s) AND a.status != 'deleted'"
         % (LINK_TABLE, ATTACHMENT_TABLE, placeholders))
-    params: List[Any] = [target_type, target_id] + statuses
+    if tenant_sql:
+        sql += ' AND ' + tenant_sql
+    params: List[Any] = ([target_type, target_id] + statuses + tenant_params)
     if role:
         sql += ' AND l.link_role = ?'
         params.append(role)
@@ -550,24 +616,29 @@ def create_link(attachment_id, target_type: str, target_id,
                 *, link_role: str = 'supporting', is_primary: bool = False,
                 description: Optional[str] = None,
                 visibility: str = 'internal',
-                user: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+                user: Optional[Dict[str, Any]] = None,
+                tenant_id: Optional[int] = None) -> Dict[str, Any]:
     user = user or {}
     attachment_id = _to_int(attachment_id, 'attachment_id')
     target_id = _to_int(target_id, 'target_id')
     link_role = _assert_role(link_role)
     visibility = _assert_visibility(visibility)
+    if tenant_id is None:
+        from meta.core.tenant_context import current_tenant_id
+        tenant_id = current_tenant_id()
+    tenant_id = int(tenant_id)
 
-    attachment = _get_attachment(attachment_id)
+    attachment = _get_attachment(attachment_id, tenant_id)
     if not attachment or attachment.get('status') == 'deleted':
         raise AttachmentError(ErrorCode.ATTACHMENT_NOT_FOUND,
                               '附件不存在: %d' % attachment_id, 404)
 
     _assert_target(target_type)
-    _assert_target_exists(target_type, target_id)
+    _assert_target_exists(target_type, target_id, tenant_id)
     _assert_permission(user, target_type, target_id, 'update')
-    _assert_quota(target_type, target_id)
+    _assert_quota(target_type, target_id, tenant_id)
     _dedupe_check(attachment_id, target_type, target_id, link_role,
-                  bool(is_primary))
+                  bool(is_primary), tenant_id)
 
     now = _now()
     user_name = user.get('user_name') or 'system'
@@ -578,11 +649,12 @@ def create_link(attachment_id, target_type: str, target_id,
         'target_type': target_type,
         'target_id': target_id,
         'link_role': link_role,
-        'seq': _next_seq(target_type, target_id),
+        'seq': _next_seq(target_type, target_id, tenant_id),
         'is_primary': bool(is_primary),
         'visibility': visibility,
         'status': 'active',
         'description': description,
+        'tenant_id': tenant_id,
     }
     ds = _ds()
     ds.begin_transaction()
@@ -644,9 +716,13 @@ def delete_attachment(attachment_id,
             'user_name'):
         raise AttachmentError(ErrorCode.FORBIDDEN, '仅上传人或管理员可删除', 403)
 
-    row = _one(_ds().execute(
-        'SELECT COUNT(*) AS n FROM %s WHERE attachment_id = ? '
-        "AND status IN ('active', 'hidden')" % LINK_TABLE, (attachment_id,)))
+    tenant_sql, tenant_params = _tcond(LINK_TABLE)
+    count_sql = ('SELECT COUNT(*) AS n FROM %s WHERE attachment_id = ? '
+                 "AND status IN ('active', 'hidden')" % LINK_TABLE)
+    if tenant_sql:
+        count_sql += ' AND ' + tenant_sql
+    row = _one(_ds().execute(count_sql,
+                             (attachment_id, *tenant_params)))
     if row and int(row['n']) > 0:
         raise AttachmentError(ErrorCode.ATTACHMENT_IN_USE,
                               '附件仍被 %d 个目标引用' % int(row['n']), 200)
@@ -671,19 +747,26 @@ def open_content(attachment_id, *, target_type: Optional[str] = None,
         raise AttachmentError(ErrorCode.ATTACHMENT_NOT_FOUND,
                               '附件不存在: %d' % attachment_id, 404)
 
+    tenant_sql, tenant_params = _tcond(LINK_TABLE)
     if target_type:
         target_id = _to_int(target_id, 'target_id')
+        link_sql = ('SELECT id FROM %s WHERE attachment_id = ? '
+                    "AND target_type = ? AND target_id = ? AND status = 'active'"
+                    % LINK_TABLE)
+        if tenant_sql:
+            link_sql += ' AND ' + tenant_sql
         link = _one(_ds().execute(
-            'SELECT id FROM %s WHERE attachment_id = ? AND target_type = ? '
-            "AND target_id = ? AND status = 'active'" % LINK_TABLE,
-            (attachment_id, target_type, target_id)))
+            link_sql, (attachment_id, target_type, target_id, *tenant_params)))
         if not link:
             raise AttachmentError(ErrorCode.FORBIDDEN, '该附件未挂接到此目标', 403)
         _assert_permission(user, target_type, target_id, 'read')
     else:
+        links_sql = ('SELECT target_type, target_id FROM %s '
+                     "WHERE attachment_id = ? AND status = 'active'" % LINK_TABLE)
+        if tenant_sql:
+            links_sql += ' AND ' + tenant_sql
         links = _rows(_ds().execute(
-            'SELECT target_type, target_id FROM %s WHERE attachment_id = ? '
-            "AND status = 'active'" % LINK_TABLE, (attachment_id,)))
+            links_sql, (attachment_id, *tenant_params)))
         if not links:
             raise AttachmentError(ErrorCode.FORBIDDEN, '附件没有有效链接', 403)
         allowed = False
@@ -724,8 +807,11 @@ def collect_orphans(grace_days: int = 30) -> Dict[str, Any]:
 
     root = storage.root
     items = []
-    base = root / 'attachments'
-    if base.is_dir():
+    bases = [root / 'attachments']  # 存量布局
+    bases += sorted(root.glob('tenants/*/attachments'))  # 租户布局
+    for base in bases:
+        if not base.is_dir():
+            continue
         for path in base.rglob('*'):
             if not path.is_file():
                 continue
