@@ -94,7 +94,7 @@
 | `reference.line_field` | 列名 | `source_line_id` | 指向原交付行 |
 | `limit.source` | 路径 | `delivery_line.net_arrived_qty` | `arrived_qty − rejected_qty` |
 | `limit.basis` **（新增）** | `posted` / `posted+draft` | `posted` | 草稿不占额度，过账时校验 |
-| `limit.group_by` **（新增）** | 列名数组 | `[origin_delivery_id, item_id]` | 取代手写 SQL 聚合 |
+| `limit.group_by` **（新增）** | 列名数组 | `[source_line_id, item_id]` | 取代手写 SQL 聚合 |
 | `posting` | `independent` / `compensating` | `independent` | |
 | `numbering` | `own` / `suffix` / `none` | `own`（`RTV`） | |
 | `idempotency` | `repeatable` / `one_shot` | `repeatable` | |
@@ -127,7 +127,7 @@
   limit:
     source: delivery_line.net_arrived_qty
     basis: posted
-    group_by: [origin_delivery_id, item_id]
+    group_by: [source_line_id, item_id]
   posting: independent
   numbering: own
   idempotency: repeatable
@@ -260,7 +260,7 @@
 |---|---|
 | 统一交付未落地就写实现 | 本规格只在契约与迁移层前置，写路径等 Step 2 |
 | 过期草稿锁死可退量 | `limit.basis=posted`，草稿不占额度 |
-| 同一物料跨多次到货，按行还是按物料聚合 | `group_by` 显式声明，默认 `[origin_delivery_id, item_id]` |
+| 同一物料跨多次到货，按行还是按物料聚合 | `group_by` 显式声明，默认 `[source_line_id, item_id]` |
 | 退货单与红字混用 | 红字不新增 delivery；退货必须新建 |
 | 与销售退货两套实现漂移 | 规则族共用 R-RV，校验输入全部取自契约字段 |
 | 统一交付字段改名后二次返工 | 契约与种子直接使用 `delivery/delivery_line` 命名 |

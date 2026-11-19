@@ -172,13 +172,15 @@ def test_create_reverse_receipt_in_receipt_mode():
     result = _svc(conn).create_receipt(_header(), [_line(qty_received=6.0)])
 
     header = rt.MemDS(conn).query(
-        'SELECT * FROM receipts WHERE id = ?', [result['id']])[0]
+        'SELECT * FROM deliveries WHERE id = ?', [result['id']])[0]
+    assert header['doc_type'] == 'sales_return'
+    assert header['direction'] == 'inbound'
     assert header['source_doc_type'] == 'sales_return'
     assert header['source_doc_no'] == 'DN-RET-001'
-    assert header['received_from_party_id'] == CUSTOMER_ID
-    assert header['supplier_party_id'] is None
+    assert header['from_party_id'] == CUSTOMER_ID
+    assert header['to_party_id'] is None
     assert header['inventory_org_id'] == INVENTORY_ORG_ID
-    assert header['deliver_to_location_id'] == LOCATION_ID
+    assert header['to_location_id'] == LOCATION_ID
 
     line = rt.MemDS(conn).query(
         'SELECT * FROM receipt_lines WHERE receipt_id = ?', [result['id']])[0]

@@ -1025,15 +1025,8 @@ class ReceiptService:
             checked, txns, rule_id=(contract.get('edge') or {}).get('rule')
             or INBOUND_EDGE_RULE)
 
-        self.ds.execute(
-            'UPDATE %s SET status = ?, updated_at = ? WHERE receipt_id = ? '
-            'AND status = ?' % LINE_TABLE,
-            [STATUS_POSTED, now, header['id'], STATUS_DRAFT])
-        self.ds.execute(
-            'UPDATE %s SET status = ?, actual_arrival_date = COALESCE(?, '
-            'actual_arrival_date, receipt_date), updated_at = ? WHERE id = ?'
-            % HEADER_TABLE,
-            [STATUS_POSTED, actual_arrival_date, now, header['id']])
+        self._mark_lines_posted(header['id'], now)
+        self._mark_header_posted(header['id'], actual_arrival_date, now)
         logger.info('[receipt] reverse posted id=%s contract=%s lines=%s',
                     header['id'], contract.get('id'), len(checked))
         return {'id': header['id'], 'status': STATUS_POSTED,

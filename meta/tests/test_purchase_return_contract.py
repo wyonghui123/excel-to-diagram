@@ -53,7 +53,7 @@ def test_purchase_return_seed_fields():
     assert contract['limit'] == {
         'source': 'delivery_line.net_arrived_qty',
         'basis': 'posted',
-        'group_by': ['origin_delivery_id', 'item_id']}
+        'group_by': ['source_line_id', 'item_id']}
     assert contract['posting'] == 'independent'
     assert contract['numbering'] == 'own'
     assert contract['idempotency'] == 'repeatable'
@@ -122,17 +122,19 @@ def test_purchase_return_mirrors_sales_return():
 def _consumption_db():
     conn = rt.build_db()
     conn.execute(
-        "INSERT INTO receipts (id, receipt_no, receipt_date, source_doc_type, "
-        "status) VALUES (1, 'R-DRAFT', '2026-11-19', 'sales_return', 'draft')")
+        "INSERT INTO deliveries (id, delivery_no, doc_type, direction, "
+        "planned_date, source_doc_type, status) VALUES (1, 'R-DRAFT', "
+        "'sales_return', 'inbound', '2026-11-19', 'sales_return', 'draft')")
     conn.execute(
-        "INSERT INTO receipts (id, receipt_no, receipt_date, source_doc_type, "
-        "status) VALUES (2, 'R-POSTED', '2026-11-19', 'sales_return', 'posted')")
+        "INSERT INTO deliveries (id, delivery_no, doc_type, direction, "
+        "planned_date, source_doc_type, status) VALUES (2, 'R-POSTED', "
+        "'sales_return', 'inbound', '2026-11-19', 'sales_return', 'posted')")
     conn.execute(
-        'INSERT INTO receipt_lines (id, receipt_id, source_line_id, item_id, '
-        'qty_received) VALUES (1, 1, 500, 900, 4.0)')
+        'INSERT INTO delivery_lines (id, delivery_id, line_no, source_line_id, '
+        'item_id, arrived_qty) VALUES (1, 1, 1, 500, 900, 4.0)')
     conn.execute(
-        'INSERT INTO receipt_lines (id, receipt_id, source_line_id, item_id, '
-        'qty_received) VALUES (2, 2, 500, 900, 6.0)')
+        'INSERT INTO delivery_lines (id, delivery_id, line_no, source_line_id, '
+        'item_id, arrived_qty) VALUES (2, 2, 1, 500, 900, 6.0)')
     return rt.MemDS(conn)
 
 

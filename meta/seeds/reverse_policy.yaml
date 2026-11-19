@@ -99,7 +99,7 @@ contracts:
     limit:
       source: delivery_line.net_arrived_qty
       basis: posted
-      group_by: [origin_delivery_id, item_id]
+      group_by: [source_line_id, item_id]
     posting: independent
     numbering: own
     idempotency: repeatable

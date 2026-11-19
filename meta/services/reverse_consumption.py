@@ -4,8 +4,8 @@
 销售退货与采购退货共用同一口径：**同一来源行**在逆向单据中已登记的数量，
 用于「累计不得超过可退量」校验（销售 R-RV-5 / 采购 R-RV-19）。
 
-现状绑定 receipt 表（`receipt_lines` / `receipts`）；统一交付对象
-（`delivery` / `delivery_line`）上线后，只需在此处换表名，调用方不变。
+绑定统一交付对象（`deliveries` / `delivery_lines`）；`receipts` 视图只是兼容层，
+不再作为写入或统计真源。
 
 口径由契约 `limit.basis` 决定：
   · posted       —— 只算已过账（草稿不占额度，默认）
@@ -16,8 +16,8 @@ from __future__ import annotations
 
 from typing import Any, Optional
 
-HEADER_TABLE = 'receipts'
-LINE_TABLE = 'receipt_lines'
+HEADER_TABLE = 'deliveries'
+LINE_TABLE = 'delivery_lines'
 
 #: limit.basis → 计入的状态集合
 BASIS_STATUSES = {
@@ -48,8 +48,8 @@ def consumed_qty_for_source_line(ds, source_line_id: Any,
         return 0.0
     statuses = statuses_for_basis(basis)
     placeholders = ', '.join('?' for _ in statuses)
-    sql = ('SELECT COALESCE(SUM(l.qty_received), 0) AS qty '
-           'FROM %s l JOIN %s r ON r.id = l.receipt_id '
+    sql = ('SELECT COALESCE(SUM(l.arrived_qty), 0) AS qty '
+           'FROM %s l JOIN %s r ON r.id = l.delivery_id '
            'WHERE l.source_line_id = ? '
            'AND r.status IN (%s)' % (LINE_TABLE, HEADER_TABLE, placeholders))
     params = [source_line_id, *statuses]
