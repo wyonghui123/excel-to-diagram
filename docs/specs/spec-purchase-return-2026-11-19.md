@@ -282,7 +282,7 @@
 1. `deliveries` / `delivery_lines` 建表与 `doc_type` 配置（Phase 2 Step 1）；
 2. `receipt` → `purchase_delivery` 迁移（Step 2），退货随同一并迁移；
 3. 契约种子置 `enabled: true` 并接入统一过账服务（`prepare_reverse_delivery_header` / `_post_reverse_delivery`，2026-11-19 完成）；
-4. `origin_receipt_id → origin_delivery_id` 等字段迁移（**暂缓**：被 action / 测试 / vendor invoice 间接引用，且 schema 版本号与并行开发冲突风险高）；
+4. `origin_receipt_id → origin_delivery_id` 等字段迁移（2026-11-19 完成：v305 重命名旧列，两列并存时合并后删除旧列，schema/代码/测试同步）；
 5. 旧 `VENDOR_RETURN` 类型与 `receipt_service` 逆向路径退役。
 
 ### 10.3 需要与统一交付作者约定

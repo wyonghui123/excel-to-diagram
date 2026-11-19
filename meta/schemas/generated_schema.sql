@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-11-19 08:02:12.997758
+-- 生成时间: 2026-11-19 13:58:53.072234
 
 -- 地址: 结构化地址库（支持对象）：国家 / 省 / 市 / 区 / 街道 / 门牌 / 邮编分列 + 格式化全文；只被引用，不承载用途 / 角色
 CREATE TABLE IF NOT EXISTS addresses (
@@ -3075,7 +3075,7 @@ CREATE TABLE IF NOT EXISTS purchase_orders (
     description TEXT,
     contract_id INTEGER,
     origin_purchase_order_id INTEGER,
-    origin_receipt_id INTEGER,
+    origin_delivery_id INTEGER,
     return_reason TEXT,
     revision_no INTEGER NOT NULL DEFAULT 1,
     created_at DATETIME,

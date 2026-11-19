@@ -55,7 +55,7 @@ def _db():
         "VALUES (?, ?, 1, 900, 3, 10, 10, 10, 'posted')",
         [ORIGIN_LINE_ID, ORIGIN_DELIVERY_ID])
     rt.add_order(conn, oid=RETURN_PO_ID, order_no='RPO-0001',
-                 document_type_id=3, origin_receipt_id=ORIGIN_DELIVERY_ID)
+                 document_type_id=3, origin_delivery_id=ORIGIN_DELIVERY_ID)
     rt.add_order_line(conn, lid=RETURN_ORDER_LINE_ID, oid=RETURN_PO_ID)
     rt.add_schedule(conn, sid=RETURN_SCHEDULE_ID, oid=RETURN_PO_ID,
                     lid=RETURN_ORDER_LINE_ID, promised_qty=100.0,

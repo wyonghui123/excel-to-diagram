@@ -1257,7 +1257,7 @@ fields:
       multiple: false
       clearable: true
 
-  # 采购退货锚点（D6 / D16）：退货单必须可回指原 PO 与原收货单；原 PO 不重开
+  # 采购退货锚点（D6 / D16）：退货单必须可回指原 PO 与原交付单；原 PO 不重开
   - id: origin_purchase_order_id
     name: 原采购订单
     type: integer
@@ -1276,21 +1276,21 @@ fields:
       multiple: false
       clearable: true
 
-  - id: origin_receipt_id
-    name: 原收货单
+  - id: origin_delivery_id
+    name: 原交付单
     type: integer
-    db_column: origin_receipt_id
+    db_column: origin_delivery_id
     nullable: true
-    description: 触发退货的原收货单（可退量上限依据）
+    description: 触发退货的原交付单（统一交付 delivery；可退量上限依据）
     semantics:
-      meaning: 被退货的原收货单
+      meaning: 被退货的原交付单
       display:
         type: association
-        target_type: receipt
-        display_field: receipt_no
+        target_type: delivery
+        display_field: delivery_no
     ui:
       widget: select
-      relation: receipt
+      relation: delivery
       multiple: false
       clearable: true
 

@@ -237,7 +237,7 @@ def create_vendor_return_handler(params: Dict[str, Any],
         'requested_date': receipt_date,
         'description': '采购退货：%s' % (params.get('return_reason') or ''),
         'origin_purchase_order_id': source_order.get('id'),
-        'origin_receipt_id': receipt_id,
+        'origin_delivery_id': receipt_id,
         'return_reason': params.get('return_reason'),
     }
     header_data = {k: v for k, v in header_data.items() if v is not None}

@@ -3160,7 +3160,7 @@ class ReceiptService:
         rows = self.ds.query(
             'SELECT id, order_no, document_type_id, org_id, purchase_org_id, '
             'purchase_legal_entity_id, supplier_party_id, origin_purchase_order_id, '
-            'origin_receipt_id, return_reason, '
+            'origin_delivery_id, return_reason, '
             'project_id, deliver_to_location_id FROM %s WHERE id = ?' % _order_table(),
             [order_id])
         return rows[0] if rows else None

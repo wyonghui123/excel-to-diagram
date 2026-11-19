@@ -17,9 +17,8 @@
    `RETURN_EDGE_RULE` 常量；**红字冲销（red）逻辑保留**。
    单据类型种子 `VENDOR_RETURN` 保留（`document_category='return'` 是
    `purchase_return` 的判别来源）。
-4. **`origin_receipt_id → origin_delivery_id` 本轮暂缓**：列被 action / 测试 /
-   vendor invoice 间接引用，改名需 `sync_schema --generate` + 迁移，且 v299 之后
-   版本号与他人并行开发冲突风险高；本轮仅在 spec 标注，不落 schema。
+4. **`origin_receipt_id → origin_delivery_id`**：已实施。v305 迁移重命名旧列
+   （两列并存时先把旧值搬到新列再删除旧列），schema / 代码 / 测试同步。
 
 ## 任务
 
@@ -90,6 +89,17 @@
     断言建单被拒 `RV_CONTRACT_DISABLED`；
   - 新增/保留计划行透传与 `returned_qty` 断言。
 
+### [x] T8 退货锚点改名（原暂缓项）
+- 文件: `meta/schemas/purchase_order.yaml`、`meta/schemas/generated_schema.sql`
+- 变更: `origin_receipt_id` → `origin_delivery_id`，关联目标 `delivery`。
+- 文件: `meta/migrations/v305__purchase_return_origin_delivery.py`
+- 变更: 幂等 `migrate / verify / rollback`；旧列 RENAME，双列并存时合并后
+  `DROP COLUMN`，列缺失时补列。
+- 文件: `meta/services/receipt_actions.py`、`meta/services/receipt_service.py`
+- 变更: 建退货单写 `origin_delivery_id`；`_load_order` 读新列。
+- 测试: 新增 `meta/tests/migrations/test_v305_purchase_return_origin_delivery.py`；
+  替身与采购退货用例同步改名。
+
 ### [x] T7 回归
 命令统一为
 `python d:\filework\test.py --root d:\filework\w12w14-worktree --file meta/tests/<file>.py`
@@ -105,4 +115,4 @@
 - 建单 / 过账 / 红冲全部由契约字段驱动，服务层无采购退货实例分支；
 - 旧 `RETURN_TO_VENDOR` 硬编码路径、`_assert_return_limit` 已删除；
 - 上列 7 组测试全绿；
-- `origin_receipt_id` 改名已按决策 4 暂缓并在 spec 记录。
+- `origin_receipt_id` 改名已由 v305 完成，schema / 代码 / 测试同步。

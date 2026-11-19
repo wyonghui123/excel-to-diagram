@@ -54,12 +54,12 @@ def _add_origin_delivery(conn, qty=30.0, line_id=ORIGIN_LINE_ID,
     conn.commit()
 
 
-def _return_setup(conn, qty=30.0, origin_receipt_id=ORIGIN_DELIVERY_ID):
+def _return_setup(conn, qty=30.0, origin_delivery_id=ORIGIN_DELIVERY_ID):
     """在标准种子之上追加一张退货采购单 + 计划行。"""
     add_order(conn, oid=2, order_no='RPO-0001',
               document_type_id=RETURN_PO_TYPE,
               origin_purchase_order_id=1,
-              origin_receipt_id=origin_receipt_id,
+              origin_delivery_id=origin_delivery_id,
               return_reason='质量不合格')
     add_order_line(conn, lid=200, oid=2, qty=qty)
     add_schedule(conn, sid=2, oid=2, lid=200,
@@ -72,10 +72,10 @@ def _return_setup(conn, qty=30.0, origin_receipt_id=ORIGIN_DELIVERY_ID):
     }
 
 
-def _return_receipt(svc, conn, qty=30.0, origin_receipt_id=ORIGIN_DELIVERY_ID,
+def _return_receipt(svc, conn, qty=30.0, origin_delivery_id=ORIGIN_DELIVERY_ID,
                     **overrides):
     header = _return_setup(conn, qty=qty,
-                           origin_receipt_id=origin_receipt_id)
+                           origin_delivery_id=origin_delivery_id)
     header.update(overrides)
     return svc.create_receipt(
         header, [{'source_line_id': ORIGIN_LINE_ID, 'schedule_id': 2,
