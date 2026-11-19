@@ -223,6 +223,10 @@ def create_vendor_return_handler(params: Dict[str, Any],
         'purchase_order', {'document_type_id': return_type_id,
                            'order_date': receipt_date})
     receipt_no = service.allocate_receipt_no(receipt_type_id, receipt_date)
+    # 契约启用时退货草稿按统一交付装配（方向 / 来源行由契约声明）
+    contract = service._resolve_reverse_contract(
+        SOURCE_PURCHASE_ORDER,
+        service._delivery_doc_type({'document_type_id': receipt_type_id}))
 
     header_data = {
         'order_no': order_no,
@@ -327,14 +331,23 @@ def create_vendor_return_handler(params: Dict[str, Any],
                 'project_id': source_order.get('project_id'),
                 'return_to': 'supplier',
                 'remark': params.get('return_reason'),
+                'reason_code': params.get('return_reason'),
             }
             prepared, _order, _doc_type = service.prepare_header(receipt_header)
-            result = service.create_receipt(
-                prepared,
-                [{'schedule_id': item['schedule_id'],
-                  'qty_received': item['qty']} for item in created['lines']])
+            if contract:
+                lines_payload = [
+                    {'source_line_id': item['source_receipt_line_id'],
+                     'qty_received': item['qty']}
+                    for item in created['lines']]
+            else:
+                lines_payload = [
+                    {'schedule_id': item['schedule_id'],
+                     'qty_received': item['qty']}
+                    for item in created['lines']]
+            result = service.create_receipt(prepared, lines_payload)
             created['receipt_id'] = result['id']
-            _write_schedule_edges(service, result['id'])
+            if not contract:
+                _write_schedule_edges(service, result['id'])
     except ReceiptError as exc:
         return _fail(exc.message, exc.rule or 'RETURN_CREATE_FAILED')
 

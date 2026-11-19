@@ -34,7 +34,8 @@ def statuses_for_basis(basis: Optional[str]) -> tuple:
 def consumed_qty_for_source_line(ds, source_line_id: Any,
                                  source_doc_type: Any = None,
                                  exclude_line_id: Any = None,
-                                 basis: Optional[str] = None) -> float:
+                                 basis: Optional[str] = None,
+                                 item_id: Any = None) -> float:
     """同一来源行在逆向单据中已登记的数量合计。
 
     参数:
@@ -43,6 +44,7 @@ def consumed_qty_for_source_line(ds, source_line_id: Any,
         source_doc_type: 来源单据类型；为空时不按类型过滤
         exclude_line_id: 需排除的行 id（校验更新中的本行）
         basis: 契约 `limit.basis`；`posted` 只算已过账，`posted+draft` 含草稿
+        item_id: 契约 `limit.group_by` 含 item_id 时的附加聚合键
     """
     if source_line_id is None or source_line_id == '':
         return 0.0
@@ -59,5 +61,8 @@ def consumed_qty_for_source_line(ds, source_line_id: Any,
     if exclude_line_id is not None and exclude_line_id != '':
         sql += ' AND l.id <> ?'
         params.append(exclude_line_id)
+    if item_id is not None and item_id != '':
+        sql += ' AND l.item_id = ?'
+        params.append(item_id)
     rows = ds.query(sql, params)
     return float(rows[0].get('qty') or 0) if rows else 0.0
