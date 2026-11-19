@@ -56,6 +56,10 @@ def _reject_skip_generic_api_objects():
         obj = registry.get(parts[4])
         if obj is not None:
             mode = generic_api_mode_of(obj)
+            # [K8 2026-11-20] BO Action 是 read_only 对象唯一合法写面
+            # （/bo/<type>/<id>/actions/<action>），不随通用 CRUD 档位一起关闭。
+            if mode == 'read_only' and len(parts) >= 8 and parts[6] == 'actions':
+                return None
             if not generic_api_allows(mode, request.method):
                 return error_response(
                     f'对象 {parts[4]} 未开放通用 BO API',

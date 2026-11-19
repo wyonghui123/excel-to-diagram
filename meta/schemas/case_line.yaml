@@ -37,7 +37,8 @@ deletion_policy:
 
 import_export:
   auto_crud: false
-skip_generic_api: true
+# [K8 2026-11-20] 只读档位：详情子表可读，写面只经 CaseService。
+generic_api_mode: read_only
 
 authorization:
   check: true

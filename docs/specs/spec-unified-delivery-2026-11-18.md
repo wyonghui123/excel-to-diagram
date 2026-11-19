@@ -2750,6 +2750,12 @@ open_qty       = planned_qty - shipped_qty            -- outbound / internal
 
 ### 34.4 T14 签收差异（处置动作 / 方向单 / backorder）
 
+> **实现状态（2026-11-20）**：本节数据模型**不再新建 `delivery_dispositions` 表**，
+> 统一由平台级 Case 内核承载（`cases` + `case_lines` + `case_actions`），
+> 见 `docs/specs/spec-platform-case-2026-11-19/spec.md` §11；
+> 八条验收由 `meta/tests/test_case_delivery_discrepancy.py` 覆盖，
+> 签收确认入口为 `meta/services/delivery_discrepancy_confirm.py::confirm_received`。
+
 #### 数据模型
 
 ```sql

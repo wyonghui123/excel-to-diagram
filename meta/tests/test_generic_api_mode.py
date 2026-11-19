@@ -158,3 +158,16 @@ def test_bo_before_request_keeps_write_404(monkeypatch):
         assert resp is not None
         assert resp[1] == 404
         assert resp[0].get_json()['error_code'] == 'GENERIC_API_READ_ONLY'
+
+
+def test_bo_before_request_allows_action_path_on_read_only():
+    """[K8] read_only 对象的 BO Action 路径放行（唯一合法写面）。"""
+    from flask import Flask, g
+    from meta.api.bo_api import _reject_skip_generic_api_objects
+
+    _register_task_run()
+    app = Flask(__name__)
+    with app.test_request_context(
+            '/api/v2/bo/task_run/1/actions/run', method='POST'):
+        g.current_user = {'id': 1, 'permissions': ['*']}
+        assert _reject_skip_generic_api_objects() is None
