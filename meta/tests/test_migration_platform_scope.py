@@ -103,8 +103,9 @@ def test_platform_apply_audit_records_actor_and_target_tenant():
         _params('apply', plan_hash=plan_hash, tenant_id=5)))
 
     assert applied.success is True
-    assert len(audits) == 1
-    tenant_id, extra = audits[0]
-    assert tenant_id == 5
-    assert extra['actor_tenant_id'] == 0
-    assert extra['target_tenant_id'] == 5
+    # FR-008：started + 终态各一条审计，两条都须记录操作者与目标租户。
+    assert len(audits) == 2
+    assert all(tid == 5 for tid, _extra in audits)
+    assert all(extra['actor_tenant_id'] == 0
+               and extra['target_tenant_id'] == 5
+               for _tid, extra in audits)

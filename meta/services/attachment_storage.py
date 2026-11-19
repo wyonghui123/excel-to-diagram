@@ -23,7 +23,9 @@ from datetime import datetime
 from pathlib import Path
 from typing import Optional, Protocol
 
-KEY_RE = re.compile(r'^attachments/\d{4}/\d{2}/[0-9a-f]{2}/[0-9a-f]{64}$')
+# 兼容两种布局：存量 `attachments/...` 与新租户布局 `tenants/<tid>/attachments/...`
+KEY_RE = re.compile(
+    r'^(?:tenants/\d+/)?attachments/\d{4}/\d{2}/[0-9a-f]{2}/[0-9a-f]{64}$')
 CHUNK = 1024 * 1024
 HEAD_BYTES = 8192
 
@@ -91,7 +93,8 @@ class StoredBlob:
 class StorageBackend(Protocol):
     name: str
 
-    def save(self, stream, *, max_bytes: int) -> StoredBlob: ...
+    def save(self, stream, *, max_bytes: int,
+             tenant_id: Optional[int] = None) -> StoredBlob: ...
     def exists(self, key: str) -> bool: ...
     def local_path(self, key: str) -> Optional[Path]: ...
     def iter_chunks(self, key: str, chunk: int = CHUNK): ...
@@ -110,13 +113,20 @@ class FsStorage:
 
     # ---------------------------------------------------------- path helpers
 
-    def _key(self, digest: str) -> str:
-        now = datetime.now()
-        return 'attachments/%04d/%02d/%s/%s' % (
-            now.year, now.month, digest[:2], digest)
+    @staticmethod
+    def _tenant(tenant_id: Optional[int]) -> int:
+        if tenant_id is not None:
+            return int(tenant_id)
+        from meta.core.tenant_context import current_tenant_id
+        return int(current_tenant_id())
 
-    def _path_for(self, digest: str) -> Path:
-        return self.root / self._key(digest)
+    def _key(self, digest: str, tenant_id: Optional[int] = None) -> str:
+        now = datetime.now()
+        return 'tenants/%d/attachments/%04d/%02d/%s/%s' % (
+            self._tenant(tenant_id), now.year, now.month, digest[:2], digest)
+
+    def _path_for(self, digest: str, tenant_id: Optional[int] = None) -> Path:
+        return self.root / self._key(digest, tenant_id)
 
     def _new_tmp(self) -> Path:
         tmp_dir = self.root / '.tmp'
@@ -133,7 +143,8 @@ class FsStorage:
 
     # ---------------------------------------------------------------- public
 
-    def save(self, stream, *, max_bytes: int) -> StoredBlob:
+    def save(self, stream, *, max_bytes: int,
+             tenant_id: Optional[int] = None) -> StoredBlob:
         tmp = self._new_tmp()
         hasher = hashlib.sha256()
         size = 0
@@ -163,7 +174,7 @@ class FsStorage:
                     pass
             raise
         digest = hasher.hexdigest()
-        key = self._key(digest)
+        key = self._key(digest, tenant_id)
         final = self.root / key
         final.parent.mkdir(parents=True, exist_ok=True)
         if final.exists():
@@ -210,7 +221,8 @@ class DbStorage:
 
     name = 'db'
 
-    def save(self, stream, *, max_bytes: int) -> StoredBlob:
+    def save(self, stream, *, max_bytes: int,
+             tenant_id: Optional[int] = None) -> StoredBlob:
         raise NotImplementedError('db 存储后端未实现（P0 仅 fs）')
 
 
@@ -219,7 +231,8 @@ class S3Storage:
 
     name = 'object'
 
-    def save(self, stream, *, max_bytes: int) -> StoredBlob:
+    def save(self, stream, *, max_bytes: int,
+             tenant_id: Optional[int] = None) -> StoredBlob:
         raise NotImplementedError('object 存储后端未实现（P0 仅 fs）')
 
 

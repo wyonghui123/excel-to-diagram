@@ -417,3 +417,92 @@ Spec §3.7.8 列的 6 项缺口（身份、协议、格式、键、可靠性、�
 - Oracle NetSuite Help — Using External IDs：https://docs.oracle.com/en/cloud/saas/netsuite/ns-online-help/section_156334828635.html
 - Oracle NetSuite Help — External IDs Overview（外部数据库外键）：https://docs.oracle.com/en/cloud/saas/netsuite/ns-online-help/section_N3433806.html
 - Oracle NetSuite Help — upsertList（按外部 ID 幂等 upsert）：https://docs.oracle.com/en/cloud/saas/netsuite/ns-online-help/article_0203101639.html
+
+---
+
+## 10. 第三轮复审（2026-11-19）：智能体全参与下的 Pool vs Silo
+
+> 前两轮分别回答了"选哪种租户模型"（第一轮，§1–§8）与"部署粒度/应用与实例关系"（第二轮，§6、spec.md 决策 18）。
+> 本轮只回答一个问题：**当编码、运维、排障、升级都由智能体深度参与时，默认形态是否仍然是 Pool？**
+
+### 10.1 复审前提
+
+智能体参与的四类动作，对租户拓扑的敏感点完全不同：
+
+| 动作 | 关心什么 | 判据 |
+|---|---|---|
+| Coding | 能否一次读全 schema、本地复现、跑静态检查 | 上下文可得性、单一真源 |
+| Ops | 启停/扩容/备份/回滚的步数与漂移 | 部署单元数量、编排复杂度 |
+| Troubleshooting | 能否快速定位"哪个租户、哪条 SQL、影响多少行" | 上下文传播、爆炸半径、可观测性 |
+| Upgrade | 迁移次数、回滚粒度、灰度能力 | 迁移×N 成本、canary 能力 |
+
+### 10.2 三档模型在智能体视角下的评分（5 最优）
+
+| 维度 | Pool（共享库 + tenant_id） | Bridge（关键域独立，如附件） | Silo（一租户一库/实例） |
+|---|---|---|---|
+| 智能体上下文可得性 | 5：单 schema、单文件，Grep/本地复现直接可用 | 4 | 2：N 份 schema 漂移，先解决"路由到哪个库" |
+| 变更爆炸半径 | 2：一次错误迁移/漏谓词影响全部租户 | 3 | 5：错误影响 ≤ 1 租户 |
+| 故障定位效率 | 4：一条 SQL 可跨租户比对（需权限约束） | 4 | 2：先选对库，跨租户比对要靠 ATTACH/汇总层 |
+| 升级与迁移成本 | 5：一次迁移、一次验证 | 4 | 1：迁移×N、验证×N、易漂移 |
+| 运行成本 / 噪声隔离 | 3：SQLite 单写者是全局瓶颈 | 3 | 3：写锁按库拆开，但容量/备份×N |
+| 合规 / 合同弹性 | 2 | 4 | 5 |
+
+**加权结论**：在本项目当前规模（SQLite 单实例、SMB/中型客户为主、智能体高频改代码）下，**Pool 在上下文可得性与迁移成本上的优势，大于 Silo 在爆炸半径上的优势**；Silo 的代价（fleet sprawl、per-tenant migrations、per-tenant capacity）恰好是智能体最不擅长的重复性运维。
+
+### 10.3 行业证据（2026 视角）
+
+1. **AWS SaaS Lens 的 Pool/Bridge/Silo 仍是事实标准**，且 2026 年 Bedrock AgentCore 的"多租户智能体"直接复用了同一组模式：silo 为每租户维护独立 skill（定制最强、维护成本最高），pool 共享 skill，bridge 共享流程 + 运行时调租户专属逻辑。结论与本项目一致：**拓扑选择不因"是否用智能体"而改变，改变的是护栏要求。**
+2. **智能体时代的隔离文章**（LLM-era isolation patterns）明确：silo 换取的是"最强物理隔离"，代价是 fleet sprawl、per-tenant migrations、per-tenant capacity；pool 的风险点是"运行时作用域必须强制"，而不是字段有没有加。
+3. **智能体运维的行业做法是"限制环境"而不是"换拓扑"**：Azure SRE Agent 给每个客户独立沙箱、独立数据库、独立凭据与最小权限 RBAC，并用结构化 API 隔断直接文件/进程访问；Oracle 与 2026 年的 least-privilege/RLS 论文主张用**事务级权限降级 + 行级安全**在数据库层兜底，而不是依赖应用代码自觉。
+4. **智能体会写坏数据**已被当成一等风险：Prisma 8 在运行时中间件里把 `deleteWithoutWhere` 等模式直接判为 error；ballast-pg 在 agent loop 内预测迁移的锁等待与爆炸半径，让智能体在被人工看到之前自行改写不安全变更。这意味着**"机器强制的安全边界"比"物理隔离"更能决定事故率**。
+5. **迁移治理**趋向 Database-as-Code：以 schema registry/DDL 历史为单一真源，智能体只负责提出 expand/contract 步骤、标注锁风险、生成分批回填，生产脚本必须人工复核。单真源在 Pool 下天然成立，在 Silo 下需要额外的漂移检测。
+6. **反例**：ServiceNow 式"一客户一实例"与 Dataverse 式"一环境一库"都成立，但都配套了重量级的实例编排、升级编排与成本模型；这与本项目"单实例 + SQLite"的现实不匹配。
+
+### 10.4 关键判断
+
+1. **物理隔离不能替代谓词正确性**。Silo 只是把"漏一个 `tenant_id`"的后果从 N 个租户缩到 1 个租户；只要仍存在手写 SQL 与动态表名，错误依旧会发生，且路由错库时会变成新的跨租户渠道。
+2. **智能体放大了 Pool 的两面性**：读上下文更容易（单 schema、单文件、Grep 即全貌），写错一次的影响面也更大。因此**决定成败的是护栏，而不是拓扑**。
+3. **本周实测印证了这一点**：静态扫描曾发现 427 处 raw SQL 未带租户谓词；本轮已收口 6 个模块约 35 张表，但静态口径仍扫不到 f-string、动态表名与 INSERT/UPDATE。这类缺口在智能体高频产出代码时会持续增长。
+4. **结论：保持 Pool 为默认，Bridge 保留（附件/对象存储按租户前缀），Silo 不进入本期**；把资源投入到"agent-grade guardrails"，而不是提前拆实例。
+
+### 10.5 落地清单：把隔离做成智能体可安全操作的系统
+
+| 层 | 措施 | 状态 |
+|---|---|---|
+| 运行时（读） | `tenant_condition` / `apply_tenant_scope` 列探针收口；后续在 DataSource 层做 RLS 式兜底 | 进行中（6 模块已收口） |
+| 运行时（写） | 写前校验 `old_data['tenant_id']`；INSERT 强制覆盖租户；动态表名同样注入谓词 | 已完成拦截器，动态 SQL 待补 |
+| 静态护栏 | 升级口径：动态表名、f-string、INSERT/UPDATE/UPDATE-DELETE 计数，基线只减不增 | 待办 G1 |
+| 智能体运维 | 默认只读副本排障；生产写操作 dry-run + 影响行数上限 + 租户白名单（canary tenant）；独立最小权限账号 | 待建 |
+| 迁移 | expand/contract + schema registry 单一真源 + 锁风险检查 + 每步可回滚 | 部分具备（生成器/快照） |
+| 可观测性 | 日志、Trace、慢查询统一带 `tenant_id`；跨租户访问单独审计 | 部分具备（审计表） |
+| 发布 | 指定 canary 租户（建议 tenant 1）先验收，再全量 | 待建 |
+
+### 10.6 升级 Silo 的触发条件（量化，任一成立）
+
+1. 合同/合规要求物理隔离（数据驻留、审计隔离）。
+2. 单租户数据量或写入占比超过阈值（建议：单租户 > 40% 写入或 > 20 GB）。
+3. 发生一次已确认的跨租户泄漏事故，且根因无法用谓词/护栏消除。
+4. 大客户要求独立备份/独立恢复 SLA。
+
+升级路径已预留：`meta/core/tenancy.resolve_tenant_db(tenant_id)`（当前恒返回主库）+ 附件按租户前缀，先走 Bridge（附件/大对象），再评估整库 Silo。
+
+### 10.7 与既有决策的关系
+
+- **决策 18 不变**：Pool 默认、Silo 为 P4 大客户/合规档。
+- **新增约束**：在智能体参与 coding/ops 的前提下，P2 收尾必须包含"护栏口径升级（G1）"与"智能体运维最小权限规范"，否则 Pool 的爆炸半径风险不可接受。
+- **新增结论**：不因智能体参与而改用 Silo；改为把隔离能力做成**机器强制**（拦截器 + SQL 守卫 + 静态护栏 + 数据库层兜底）。
+
+**本轮来源（2026-11-19 抓取）**
+
+- AWS — Building multi-tenant agents with Amazon Bedrock AgentCore（silo/pool/bridge）：https://aws.amazon.com/blogs/machine-learning/building-multi-tenant-agents-with-amazon-bedrock-agentcore/
+- Multi-Tenant AI Agent Platforms: Isolation Patterns for the LLM Era：https://niteagent.com/blog/multi-tenant-agent-platform-architecture-2026/
+- Multi-Tenant Agent Architectures: Serving Many Customers from One Platform：https://www.padiso.ai/blog/multi-tenant-agent-architectures-serving-customers
+- Multi-Tenant SaaS Architecture: Models and Tradeoffs (2026)：https://www.apex-logic.net/news/multi-tenant-saas-architecture-2026
+- Database-as-Code: Multi-Tenant Schema Migrations (2026)：https://newsletters.techbytes.app/posts/database-as-code-multi-tenant-schema-migrations-2026/
+- Prisma — Don't Let Your AI Agent Delete Your Production Database：https://www.prisma.io/blog/stop-your-ai-agent-dropping-your-database
+- Prisma 8 Early Access（迁移历史即 git 历史）：https://www.prisma.io/blog/prisma-next-early-access-write-your-contract-prompt-your-agent-ship-your-app
+- ballast-pg — Load-aware migration safety for the AI-agent era：https://www.npmjs.com/package/ballast-pg
+- Microsoft Learn — Security overview for Azure SRE Agent（per-customer isolation）：https://learn.microsoft.com/en-in/azure/sre-agent/security-overview
+- Azure SRE Agent — Restricting the environment：https://commandline.microsoft.com/azure-sre-agent-restricting-environment-ai-safety/
+- Securing AI Agent with Least Privilege Connection Pooling Guardrails（RLS/事务级降权）：https://www.thinkmind.org/articles/securware_2026_1_20_38002.pdf
+- Oracle — Deep Data Security Technical Brief（least privilege for AI agents）：https://www.oracle.com/a/ocom/docs/security/deep-data-security-technical-brief.pdf

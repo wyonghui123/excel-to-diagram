@@ -40,6 +40,7 @@ from meta.core.calc_procedure_executor import (
     CalculationError,
     execute,
 )
+from meta.core.tenant_sql_guard import apply_tenant_scope, tenant_condition
 
 logger = logging.getLogger(__name__)
 
@@ -144,15 +145,25 @@ class PricingService:
         cols = [d[0] for d in cur.description]
         return [dict(zip(cols, r)) for r in rows]
 
+    def _scoped_query(self, table: str, sql: str,
+                      params: tuple = ()) -> List[Dict[str, Any]]:
+        """单表只读查询追加租户谓词（列探针 fail-open：旧库/替身保持原行为）。"""
+        sql, params = apply_tenant_scope(
+            sql, list(params), table, data_source=self.ds)
+        return self._query(sql, tuple(params))
+
     def get_rate_tables(self, status: str = "approved") -> List[Dict[str, Any]]:
         """取参与取价的价目表。**仅 `approved`**（C-T0-11 草稿发布分离）。"""
-        return self._query(
+        return self._scoped_query(
+            "rate_tables",
             "SELECT * FROM rate_tables WHERE status = ? ORDER BY code", (status,)
         )
 
     def get_procedure(self, code: str) -> Optional[Dict[str, Any]]:
         """取定价过程定义（步骤在子表，见 get_procedure_steps）。"""
-        rows = self._query("SELECT * FROM calc_procedures WHERE code = ?", (code,))
+        rows = self._scoped_query(
+            "calc_procedures",
+            "SELECT * FROM calc_procedures WHERE code = ?", (code,))
         return rows[0] if rows else None
 
     def get_procedure_steps(self, procedure_id: int) -> List[Dict[str, Any]]:
@@ -173,16 +184,28 @@ class PricingService:
         【布尔口径】见 `_to_bool_or_none` —— condition 必须归一成真正的
         bool/None，才能与执行器的 `is False` 判断对齐。
         """
-        rows = self._query(
-            "SELECT s.*, rt.code AS rt_code, rt.rate_class AS rt_class, "
-            "       rt.rounding AS rt_rounding, "
-            "       rt.lower_limit AS rt_lower_limit, "
-            "       rt.upper_limit AS rt_upper_limit "
-            "  FROM calc_procedure_steps s"
-            "  LEFT JOIN rate_types rt ON rt.id = s.rate_type_id"
-            " WHERE s.calc_procedure_id = ? ORDER BY s.seq ASC",
-            (procedure_id,),
-        )
+        step_cond, step_params = tenant_condition(
+            'calc_procedure_steps', self.ds, column_prefix='s.')
+        # 费率类型的租户条件必须放在 ON 上，否则 LEFT JOIN 的空 rt 行被 WHERE 过滤掉
+        type_cond, type_params = tenant_condition(
+            'rate_types', self.ds, column_prefix='rt.')
+        sql = ("SELECT s.*, rt.code AS rt_code, rt.rate_class AS rt_class, "
+               "       rt.rounding AS rt_rounding, "
+               "       rt.lower_limit AS rt_lower_limit, "
+               "       rt.upper_limit AS rt_upper_limit "
+               "  FROM calc_procedure_steps s"
+               "  LEFT JOIN rate_types rt ON rt.id = s.rate_type_id")
+        params: List[Any] = []
+        if type_cond:
+            sql += ' AND ' + type_cond
+            params.extend(type_params)
+        sql += " WHERE s.calc_procedure_id = ?"
+        params.append(procedure_id)
+        if step_cond:
+            sql += ' AND ' + step_cond
+            params.extend(step_params)
+        sql += " ORDER BY s.seq ASC"
+        rows = self._query(sql, tuple(params))
         return [
             {
                 "seq": r.get("seq"),
@@ -203,7 +226,9 @@ class PricingService:
         ]
 
     def get_sequence(self, code: str) -> Optional[Dict[str, Any]]:
-        rows = self._query("SELECT * FROM lookup_sequences WHERE code = ?", (code,))
+        rows = self._scoped_query(
+            "lookup_sequences",
+            "SELECT * FROM lookup_sequences WHERE code = ?", (code,))
         return rows[0] if rows else None
 
     def get_rate_type(self, code: str) -> Optional[Dict[str, Any]]:
@@ -211,7 +236,8 @@ class PricingService:
         计算步骤声明（rate_type_id → code），而非独立查表。
         保留供后续「按费率类型分组统计 / 分摊」等场景使用。
         """
-        rows = self._query("SELECT * FROM rate_types WHERE code = ?", (code,))
+        rows = self._scoped_query(
+            "rate_types", "SELECT * FROM rate_types WHERE code = ?", (code,))
         return rows[0] if rows else None
 
     def load_candidates(
@@ -252,6 +278,8 @@ class PricingService:
                     " AND (valid_to IS NULL OR valid_to > ?)")
             params.extend([valid_on, valid_on])
         sql += " ORDER BY priority ASC, id ASC"
+        sql, params = apply_tenant_scope(
+            sql, params, 'rate_records', data_source=self.ds)
         cands = [Candidate.from_dict(r) for r in self._query(sql, tuple(params))]
         return self._apply_usage_exhaustion(cands)
 
@@ -272,17 +300,26 @@ class PricingService:
         if not cands:
             return cands
         ids = [c.id for c in cands]
+        cu_cond, cu_params = tenant_condition(
+            'cumulative_usages', self.ds, column_prefix='cu.')
+        ug_cond, ug_params = tenant_condition(
+            'usage_groups', self.ds, column_prefix='ug.')
+        sql = ("SELECT cu.rate_record_id, cu.used_amount, cu.used_quantity,"
+               "       cu.used_documents, ug.max_amount, ug.max_quantity,"
+               "       ug.max_documents"
+               "  FROM cumulative_usages cu"
+               "  JOIN usage_groups ug ON ug.id = cu.usage_group_id"
+               " WHERE cu.rate_record_id IN ({0})".format(
+                   ", ".join("?" * len(ids))))
+        params = list(ids)
+        if cu_cond:
+            sql += ' AND ' + cu_cond
+            params.extend(cu_params)
+        if ug_cond:
+            sql += ' AND ' + ug_cond
+            params.extend(ug_params)
         try:
-            rows = self._query(
-                "SELECT cu.rate_record_id, cu.used_amount, cu.used_quantity,"
-                "       cu.used_documents, ug.max_amount, ug.max_quantity,"
-                "       ug.max_documents"
-                "  FROM cumulative_usages cu"
-                "  JOIN usage_groups ug ON ug.id = cu.usage_group_id"
-                " WHERE cu.rate_record_id IN ({0})".format(
-                    ", ".join("?" * len(ids))),
-                tuple(ids),
-            )
+            rows = self._query(sql, tuple(params))
         except Exception as exc:      # 表未建 / 无该组 —— 视为无上限
             logger.debug("累计用量检查跳过（表不可用）：%s", exc)
             return cands
@@ -586,13 +623,15 @@ class PricingService:
         measure: Optional[str],
     ):
         """按单个费率类型的查找序列查一次，返回 LookupResult；无序列返回 None。"""
-        rt = self._one(
+        rt = self._one_scoped(
+            "rate_types",
             "SELECT lookup_sequence_id FROM rate_types WHERE id = ?",
             (rate_type_id,))
         seq_id = (rt or {}).get("lookup_sequence_id")
         if seq_id is None:
             return None
-        seq = self._one(
+        seq = self._one_scoped(
+            "lookup_sequences",
             "SELECT steps FROM lookup_sequences WHERE id = ?", (seq_id,))
         slots = _loads((seq or {}).get("steps"), [])
         if not slots:
@@ -643,6 +682,11 @@ class PricingService:
 
     def _one(self, sql: str, params: tuple = ()) -> Optional[Dict[str, Any]]:
         rows = self._query(sql, params)
+        return rows[0] if rows else None
+
+    def _one_scoped(self, table: str, sql: str,
+                    params: tuple = ()) -> Optional[Dict[str, Any]]:
+        rows = self._scoped_query(table, sql, params)
         return rows[0] if rows else None
 
     # ------------------------------------------------------------------
@@ -907,7 +951,8 @@ class PricingService:
         #   现已移除——分摊留痕迁至独立表 `allocation_results`，本表只属定价，
         #   无需再靠 WHERE 条件区分来源（物理隔离比WHERE 过滤更可靠：
         #   后者漏写一个条件就串数据）。
-        results = self._query(
+        results = self._scoped_query(
+            "calc_results",
             "SELECT * FROM calc_results WHERE document_type = ?"
             " AND document_id = ? AND status = 'active'",
             (document_type, document_id),
@@ -1008,9 +1053,12 @@ class PricingService:
             params.append(document_line_id)
         sql += " AND status = 'active' ORDER BY sequence ASC, id ASC"
 
+        sql, params = apply_tenant_scope(
+            sql, params, 'calc_results', data_source=self.ds)
         results = self._query(sql, tuple(params))
         for r in results:
-            details = self._query(
+            details = self._scoped_query(
+                "calc_details",
                 "SELECT * FROM calc_details WHERE result_id = ? ORDER BY seq ASC",
                 (r["id"],),
             )

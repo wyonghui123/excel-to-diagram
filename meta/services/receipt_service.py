@@ -33,6 +33,7 @@ from typing import Any, Dict, List, Optional
 
 from meta.core.doc_flow_reversal import release_target_edges
 from meta.core.doc_flow_schema import POOL_AP_MATCH
+from meta.core.tenant_sql_guard import apply_tenant_scope, tenant_condition
 
 logger = logging.getLogger(__name__)
 
@@ -222,6 +223,12 @@ class ReceiptService:
             from meta.core.db_path import get_meta_db_path
             self._ds = get_data_source('sqlite', database=get_meta_db_path())
         return self._ds
+
+    def _scoped_query(self, table: str, sql: str, params=None):
+        """单表只读查询追加租户谓词（列探针 fail-open）。"""
+        sql, params = apply_tenant_scope(
+            sql, list(params or []), table, data_source=self.ds)
+        return self.ds.query(sql, params)
 
     @property
     def platform_ds(self):
@@ -2058,7 +2065,8 @@ class ReceiptService:
         except InventoryError as e:
             raise ReceiptError(e.message, field_name='inventory', rule=e.code)
 
-        rows = self.ds.query(
+        rows = self._scoped_query(
+            'inventory_transactions',
             'SELECT id, source_line_id FROM inventory_transactions '
             'WHERE source_event_key = ?', [source['source_event_key']])
         return {int(row['source_line_id']): row['id']
@@ -2126,7 +2134,8 @@ class ReceiptService:
         """收货行 lot_no → 批次 id（无匹配则返回 None，不阻断过账）。"""
         if not lot_no or _blank(org_id) or _blank(item_id):
             return None
-        rows = self.ds.query(
+        rows = self._scoped_query(
+            'batches',
             'SELECT id FROM batches WHERE item_id = ? AND org_id = ? '
             'AND batch_no = ?', [item_id, org_id, lot_no])
         return rows[0]['id'] if rows else None
@@ -2135,7 +2144,8 @@ class ReceiptService:
     def _item_serial_flags(self, item_id: Any) -> Dict[str, Any]:
         if _blank(item_id):
             return {}
-        rows = self.ds.query(
+        rows = self._scoped_query(
+            'items',
             'SELECT serial_tracked, require_on_receipt FROM items WHERE id = ?',
             [item_id])
         return rows[0] if rows else {}
@@ -2808,7 +2818,8 @@ class ReceiptService:
     def _assert_item_unordered_allowed(self, item_id: Any) -> None:
         """物料标志 `allow_unordered_receipt` 必须开启（Oracle 双开关之一）。"""
         try:
-            rows = self.ds.query(
+            rows = self._scoped_query(
+                'items',
                 'SELECT allow_unordered_receipt FROM items WHERE id = ?',
                 [item_id])
         except Exception as e:  # noqa: BLE001 - 旧环境尚未加列
@@ -2977,7 +2988,8 @@ class ReceiptService:
         if _blank(inventory_org_id):
             return
         try:
-            rows = self.ds.query(
+            rows = self._scoped_query(
+                'locations',
                 'SELECT id, org_id FROM locations WHERE id = ?', [location_id])
         except Exception as e:  # noqa: BLE001 - 旧库缺 org_id 列不阻断
             logger.debug('[receipt] 读取库位 %s 归属失败，跳过校验: %s',
@@ -3247,7 +3259,8 @@ class ReceiptService:
     def _load_transfer_order(self, transfer_order_id: Any) -> Optional[Dict[str, Any]]:
         if _blank(transfer_order_id):
             return None
-        rows = self.ds.query(
+        rows = self._scoped_query(
+            'transfer_orders',
             'SELECT id, transfer_order_no, status, legal_entity_id, '
             'from_org_id, to_org_id, to_location_id '
             'FROM transfer_orders WHERE id = ?', [transfer_order_id])
@@ -3256,7 +3269,8 @@ class ReceiptService:
     def _load_work_order(self, work_order_id: Any) -> Optional[Dict[str, Any]]:
         if _blank(work_order_id):
             return None
-        rows = self.ds.query(
+        rows = self._scoped_query(
+            'work_orders',
             'SELECT id, work_order_no, order_type, status '
             'FROM work_orders WHERE id = ?', [work_order_id])
         return rows[0] if rows else None
@@ -3264,7 +3278,8 @@ class ReceiptService:
     def _load_transfer_line(self, line_id: Any) -> Optional[Dict[str, Any]]:
         if _blank(line_id):
             return None
-        rows = self.ds.query(
+        rows = self._scoped_query(
+            'transfer_order_lines',
             'SELECT id, transfer_order_id, line_no, item_id, uom_id, qty, '
             'qty_shipped, qty_received, status '
             'FROM transfer_order_lines WHERE id = ?', [line_id])
@@ -3274,7 +3289,8 @@ class ReceiptService:
                              line_ids: Optional[List[Any]] = None,
                              ) -> List[Any]:
         """发运余量 > 0 的调拨行（可限定 line_ids），返回 [(row, balance)]。"""
-        rows = self.ds.query(
+        rows = self._scoped_query(
+            'transfer_order_lines',
             'SELECT id, line_no, item_id, uom_id, qty, qty_shipped, '
             'qty_received, status FROM transfer_order_lines '
             'WHERE transfer_order_id = ? ORDER BY line_no, id',
@@ -3365,8 +3381,14 @@ class ReceiptService:
         口径与 `v_doc_flow_consumed_qty` 一致（active 的 normal − red）。
         库未启用单据流（无视图）时返回空：不阻断未接入发票域的收货流程。
         """
-        rows = self.ds.query(
-            'SELECT id FROM %s WHERE receipt_id = ?' % _line_table(), [receipt_id])
+        line_table = _line_table()
+        line_cond, line_params = tenant_condition(line_table, self.ds)
+        line_sql = 'SELECT id FROM %s WHERE receipt_id = ?' % line_table
+        line_params_all = [receipt_id]
+        if line_cond:
+            line_sql += ' AND ' + line_cond
+            line_params_all.extend(line_params)
+        rows = self.ds.query(line_sql, line_params_all)
         line_ids = [str(row['id']) for row in rows if row.get('id') is not None]
         if not line_ids:
             return []
@@ -3392,16 +3414,32 @@ class ReceiptService:
         if not ids:
             return []
         placeholders = ', '.join(['?'] * len(ids))
+        e_cond, e_params = tenant_condition(
+            'doc_flow_edges', self.ds, column_prefix='e.')
+        l_cond, l_params = tenant_condition(
+            'vendor_invoice_lines', self.ds, column_prefix='l.')
+        vi_cond, vi_params = tenant_condition(
+            'vendor_invoices', self.ds, column_prefix='vi.')
+        sql = ('SELECT DISTINCT vi.invoice_no AS invoice_no '
+               'FROM doc_flow_edges e '
+               'JOIN vendor_invoice_lines l '
+               'ON l.id = CAST(e.target_id AS INTEGER) '
+               'JOIN vendor_invoices vi ON vi.id = l.invoice_id '
+               "WHERE e.source_bo = 'receipt_line' AND e.pool = '{0}' "
+               "AND e.status = 'active' AND e.quantity_sign = 'normal' "
+               'AND e.source_id IN ({1})'.format(POOL_AP_MATCH, placeholders))
+        params = list(ids)
+        if e_cond:
+            sql += ' AND ' + e_cond
+            params.extend(e_params)
+        if l_cond:
+            sql += ' AND ' + l_cond
+            params.extend(l_params)
+        if vi_cond:
+            sql += ' AND ' + vi_cond
+            params.extend(vi_params)
         try:
-            rows = self.ds.query(
-                'SELECT DISTINCT vi.invoice_no AS invoice_no '
-                'FROM doc_flow_edges e '
-                'JOIN vendor_invoice_lines l '
-                'ON l.id = CAST(e.target_id AS INTEGER) '
-                'JOIN vendor_invoices vi ON vi.id = l.invoice_id '
-                "WHERE e.source_bo = 'receipt_line' AND e.pool = '{0}' "
-                "AND e.status = 'active' AND e.quantity_sign = 'normal' "
-                'AND e.source_id IN ({1})'.format(POOL_AP_MATCH, placeholders), ids)
+            rows = self.ds.query(sql, params)
         except Exception as error:  # noqa: BLE001 - 采购发票域未启用的库
             logger.warning('[receipt] 无法解析占用发票号: %s', error)
             return []

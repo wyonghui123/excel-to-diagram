@@ -29,6 +29,8 @@ from datetime import date, datetime
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from typing import Any, Dict, List, Optional, Tuple
 
+from meta.core.tenant_sql_guard import apply_tenant_scope, tenant_condition
+
 logger = logging.getLogger(__name__)
 
 #: 供应规则的两种用途；`all` 表示两种用途通用
@@ -309,8 +311,8 @@ WHERE a.status = 'active' AND r.status = 'active'"""
 
         self._reset_caches()
 
-        item = self._first(
-            'SELECT id, item_group_id FROM items WHERE id = ?', [item_id]
+        item = self._scoped_first(
+            'items', 'SELECT id, item_group_id FROM items WHERE id = ?', [item_id]
         )
         if item is None:
             raise SourcingError(
@@ -339,7 +341,8 @@ WHERE a.status = 'active' AND r.status = 'active'"""
         rule_id = assignment.get('rule_id')
 
         # ③ 资格过滤
-        lines = self._rows(
+        lines = self._scoped_rows(
+            'sourcing_rule_lines',
             'SELECT * FROM sourcing_rule_lines WHERE rule_id = ? ORDER BY id',
             [rule_id],
         )
@@ -439,15 +442,19 @@ WHERE a.status = 'active' AND r.status = 'active'"""
         空规则（line_count = 0）不算错误 —— 是否允许空白由激活守卫负责。
         """
         self._reset_caches()
-        rule = self._first('SELECT * FROM sourcing_rules WHERE id = ?', [rule_id])
+        rule = self._scoped_first(
+            'sourcing_rules',
+            'SELECT * FROM sourcing_rules WHERE id = ?', [rule_id])
         if rule is None:
             return None
 
-        lines = self._rows(
+        lines = self._scoped_rows(
+            'sourcing_rule_lines',
             'SELECT * FROM sourcing_rule_lines WHERE rule_id = ? ORDER BY id',
             [rule_id],
         )
-        assignments = self._rows(
+        assignments = self._scoped_rows(
+            'sourcing_rule_assignments',
             'SELECT * FROM sourcing_rule_assignments WHERE rule_id = ? ORDER BY id',
             [rule_id],
         )
@@ -610,7 +617,19 @@ WHERE a.status = 'active' AND r.status = 'active'"""
         SQL 只做 active 过滤（便于 explain 时能指出「SQL 没筛业务条件」），
         业务条件在 Python 侧过滤，逐条可解释。
         """
-        candidates = self._rows(self.ASSIGNMENT_SQL, [])
+        a_sql, a_params = tenant_condition(
+            'sourcing_rule_assignments', self.ds, column_prefix='a.')
+        r_sql, r_params = tenant_condition(
+            'sourcing_rules', self.ds, column_prefix='r.')
+        sql = self.ASSIGNMENT_SQL
+        sql_params: List[Any] = []
+        if a_sql:
+            sql += ' AND ' + a_sql
+            sql_params.extend(a_params)
+        if r_sql:
+            sql += ' AND ' + r_sql
+            sql_params.extend(r_params)
+        candidates = self._rows(sql, sql_params)
         matched = []
         for cand in candidates:
             # 分配与规则的有效期都必须覆盖求值日期
@@ -675,7 +694,8 @@ WHERE a.status = 'active' AND r.status = 'active'"""
     def _resolve_mode(self, item_id: int, item_group_id: Any,
                       dest_org_id: int) -> Optional[str]:
         """解析供应方式：物料级策略覆盖物料组级策略。"""
-        rows = self._rows(
+        rows = self._scoped_rows(
+            'sourcing_mode_policies',
             'SELECT id, item_id, item_group_id, org_id, mode, status '
             "FROM sourcing_mode_policies WHERE status = 'active' AND org_id = ?",
             [dest_org_id],
@@ -738,8 +758,9 @@ WHERE a.status = 'active' AND r.status = 'active'"""
             location_id = line.get('source_location_id')
             if _is_blank(location_id):
                 return 'missing_source_ref'
-            if self._first('SELECT id FROM locations WHERE id = ?',
-                           [location_id]) is None:
+            if self._scoped_first('locations',
+                                  'SELECT id FROM locations WHERE id = ?',
+                                  [location_id]) is None:
                 return 'missing_source_ref'
 
         elif source_type == SOURCE_SUPPLIER:
@@ -781,10 +802,23 @@ WHERE a.status = 'active' AND r.status = 'active'"""
         rows = self._rows(sql, params)
         return rows[0] if rows else None
 
+    def _scoped_rows(self, table: str, sql: str,
+                     params: Optional[list] = None) -> List[Dict[str, Any]]:
+        """单表只读查询追加租户谓词（列探针 fail-open）。"""
+        sql, params = apply_tenant_scope(
+            sql, list(params or []), table, data_source=self.ds)
+        return self._rows(sql, params)
+
+    def _scoped_first(self, table: str, sql: str,
+                      params: Optional[list] = None) -> Optional[Dict[str, Any]]:
+        rows = self._scoped_rows(table, sql, params)
+        return rows[0] if rows else None
+
     def _fetch_org(self, org_id: Any) -> Optional[Dict[str, Any]]:
         key = str(org_id)
         if key not in self._org_cache:
-            self._org_cache[key] = self._first(
+            self._org_cache[key] = self._scoped_first(
+                'orgs',
                 'SELECT id, parent_id, status FROM orgs WHERE id = ?', [org_id]
             )
         return self._org_cache[key]
@@ -794,7 +828,8 @@ WHERE a.status = 'active' AND r.status = 'active'"""
         """组织是否具备某职能；给了日期则要求该职能在当日有效。"""
         key = (str(org_id), function_type)
         if key not in self._org_func_cache:
-            self._org_func_cache[key] = self._rows(
+            self._org_func_cache[key] = self._scoped_rows(
+                'org_functions',
                 'SELECT effective_from, effective_to FROM org_functions '
                 'WHERE org_id = ? AND function_type = ?',
                 [org_id, function_type],
@@ -840,7 +875,8 @@ WHERE a.status = 'active' AND r.status = 'active'"""
 
     def _vendor_relation_exists(self, party_id: Any) -> bool:
         """往来方是否存在有效的 vendor 关系（同一条关系行匹配任一侧即可）。"""
-        row = self._first(
+        row = self._scoped_first(
+            'party_relations',
             "SELECT COUNT(*) AS cnt FROM party_relations "
             "WHERE role = 'vendor' AND COALESCE(status, 'active') = 'active' "
             "AND (party1_id = ? OR party2_id = ?)",

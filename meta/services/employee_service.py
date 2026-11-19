@@ -20,6 +20,7 @@
 from datetime import date, datetime
 from typing import Any, Dict, List, Optional
 
+from meta.core.tenant_sql_guard import apply_tenant_scope, tenant_condition
 from meta.services.resource_matching_service import (
     WEEKDAY_FIELDS,
     ResourceMatchingError,
@@ -61,11 +62,11 @@ def _add_error(errors: List[Dict[str, Any]], code: str, field: str,
 
 
 def _load_employee(conn, employee_id: int) -> Optional[Dict[str, Any]]:
-    return _fetch_one(
-        conn,
+    sql, params = apply_tenant_scope(
         'SELECT {0} FROM employees WHERE id = ?'.format(
             ', '.join(_EMPLOYEE_COLUMNS)),
-        (employee_id,))
+        [employee_id], 'employees', data_source=conn)
+    return _fetch_one(conn, sql, tuple(params))
 
 
 def resolve_resource_employee(conn, resource_id: int,
@@ -77,10 +78,10 @@ def resolve_resource_employee(conn, resource_id: int,
     · 传入 as_of 时额外要求 `hire_date <= as_of`(按业务日期而非今天判定);
     · 同一 person 多条在职雇佣由 DB 部分唯一索引禁止, 此处仍按 id 升序取首行兜底。
     """
-    resource = _fetch_one(
-        conn,
+    res_sql, res_params = apply_tenant_scope(
         'SELECT id, person_ref FROM resources WHERE id = ?',
-        (resource_id,))
+        [resource_id], 'resources', data_source=conn)
+    resource = _fetch_one(conn, res_sql, tuple(res_params))
     if not resource:
         raise ResourceMatchingError(
             '资源不存在: {0}'.format(resource_id), 'RESOURCE_NOT_FOUND')
@@ -98,6 +99,8 @@ def resolve_resource_employee(conn, resource_id: int,
     if as_of is not None:
         sql += ' AND substr(hire_date, 1, 10) <= ?'
         params.append(_normalize_date(as_of))
+    sql, params = apply_tenant_scope(
+        sql, params, 'employees', data_source=conn)
     return _fetch_one(conn, sql + ' ORDER BY id LIMIT 1', tuple(params))
 
 
@@ -154,6 +157,8 @@ def validate_employee(conn, data: Dict[str, Any],
             if employee_id is not None:
                 sql += ' AND id <> ?'
                 params.append(employee_id)
+            sql, params = apply_tenant_scope(
+                sql, params, 'employees', data_source=conn)
             conflict = _fetch_one(conn, sql + ' LIMIT 1', tuple(params))
             if conflict:
                 _add_error(errors, 'EMPLOYEE_NO_CONFLICT', 'employee_no',
@@ -168,6 +173,8 @@ def validate_employee(conn, data: Dict[str, Any],
             if employee_id is not None:
                 sql += ' AND id <> ?'
                 params.append(employee_id)
+            sql, params = apply_tenant_scope(
+                sql, params, 'employees', data_source=conn)
             conflict = _fetch_one(conn, sql + ' LIMIT 1', tuple(params))
             if conflict:
                 _add_error(errors, 'PERSON_PROFILE_CONFLICT', 'person_profile_id',
@@ -198,10 +205,10 @@ def _walk_manager_chain(conn, start_id: int,
             return None
         if int(current) == int(target_id):
             return int(current)
-        row = _fetch_one(
-            conn,
+        walk_sql, walk_params = apply_tenant_scope(
             'SELECT manager_employee_id FROM employees WHERE id = ?',
-            (current,))
+            [current], 'employees', data_source=conn)
+        row = _fetch_one(conn, walk_sql, tuple(walk_params))
         if not row:
             return None
         current = row['manager_employee_id']
@@ -232,9 +239,11 @@ def employee_shift_windows(conn, employee_id: int,
     weekday = date.fromisoformat(date_str).weekday()
     mask_field = WEEKDAY_FIELDS[weekday]
 
-    rows = _fetch_all(
-        conn,
-        """
+    esa_cond, esa_params = tenant_condition(
+        'employee_shift_assignments', conn, column_prefix='esa.')
+    shift_cond, shift_params = tenant_condition(
+        'shifts', conn, column_prefix='s.')
+    shift_sql = """
         SELECT esa.id AS assignment_id, esa.seq AS assignment_seq,
                esa.work_center_id AS work_center_id,
                s.id AS shift_id, s.code AS shift_code, s.name AS shift_name,
@@ -248,9 +257,16 @@ def employee_shift_windows(conn, employee_id: int,
           AND s.is_active = 1
           AND (s.valid_from IS NULL OR substr(s.valid_from, 1, 10) <= ?)
           AND (s.valid_to IS NULL OR substr(s.valid_to, 1, 10) >= ?)
-        ORDER BY esa.seq, esa.id
-        """.format(mask_field),
-        (employee_id, date_str, date_str, date_str, date_str))
+        """.format(mask_field)
+    shift_params_all: List[Any] = [employee_id, date_str, date_str, date_str, date_str]
+    if esa_cond:
+        shift_sql += ' AND ' + esa_cond
+        shift_params_all.extend(esa_params)
+    if shift_cond:
+        shift_sql += ' AND ' + shift_cond
+        shift_params_all.extend(shift_params)
+    shift_sql += ' ORDER BY esa.seq, esa.id'
+    rows = _fetch_all(conn, shift_sql, tuple(shift_params_all))
 
     windows: List[Dict[str, Any]] = []
     for row in rows:
@@ -348,17 +364,19 @@ def holiday_work_warnings(conn, windows: List[Dict[str, Any]],
         work_center_id = window.get('work_center_id')
         if not work_center_id:
             continue
-        center = _fetch_one(
-            conn,
+        center_sql, center_params = apply_tenant_scope(
             'SELECT calendar_id FROM resource_groups WHERE id = ?',
-            (work_center_id,))
+            [work_center_id], 'resource_groups', data_source=conn)
+        center = _fetch_one(conn, center_sql, tuple(center_params))
         if not center or not center['calendar_id']:
             continue
-        holiday = _fetch_one(
-            conn,
+        holiday_sql, holiday_params = apply_tenant_scope(
             "SELECT 1 FROM calendar_days WHERE calendar_id = ? "
-            "AND substr(date, 1, 10) = ? AND day_type = 'holiday' LIMIT 1",
-            (center['calendar_id'], date_text))
+            "AND substr(date, 1, 10) = ? AND day_type = 'holiday'",
+            [center['calendar_id'], date_text], 'calendar_days',
+            data_source=conn)
+        holiday = _fetch_one(conn, holiday_sql + ' LIMIT 1',
+                             tuple(holiday_params))
         if not holiday:
             continue
         warnings.append({

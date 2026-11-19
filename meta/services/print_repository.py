@@ -13,7 +13,7 @@
 """
 
 from datetime import datetime
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 TEMPLATE_TABLE = 'print_templates'
 BINDING_TABLE = 'print_bindings'
@@ -68,11 +68,27 @@ def _one(cursor) -> Optional[Dict[str, Any]]:
     return rows[0] if rows else None
 
 
+def _tenant_cond(table: str, prefix: str = '') -> Tuple[str, list]:
+    from meta.core.tenant_sql_guard import tenant_condition
+    return tenant_condition(table, _ds(), None, prefix)
+
+
+def _with_tenant(table: str, sql: str, params: List[Any],
+                 prefix: str = '') -> Tuple[str, List[Any]]:
+    cond, cond_params = _tenant_cond(table, prefix)
+    if cond:
+        sql += ' AND ' + cond
+        params = params + cond_params
+    return sql, params
+
+
 # --------------------------------------------------------------------- 模板
 
 def get_template(template_id: int) -> Optional[Dict[str, Any]]:
-    return _one(_ds().execute(
-        'SELECT * FROM %s WHERE id = ?' % TEMPLATE_TABLE, (template_id,)))
+    sql, params = _with_tenant(
+        TEMPLATE_TABLE, 'SELECT * FROM %s WHERE id = ?' % TEMPLATE_TABLE,
+        [template_id])
+    return _one(_ds().execute(sql, tuple(params)))
 
 
 def list_templates(bo_code: Optional[str] = None,
@@ -90,6 +106,7 @@ def list_templates(bo_code: Optional[str] = None,
     if status is not None:
         sql += ' AND status = ?'
         params.append(status)
+    sql, params = _with_tenant(TEMPLATE_TABLE, sql, params)
     sql += ' ORDER BY bo_code, type_code, code, version DESC'
     return _rows(_ds().execute(sql, tuple(params)))
 
@@ -98,42 +115,61 @@ def find_template(bo_code: str, type_code: str, code: str,
                   version: Optional[int] = None) -> Optional[Dict[str, Any]]:
     """模板族定位；`version=None` 取该族最高版本。"""
     if version is None:
-        return _one(_ds().execute(
-            'SELECT * FROM %s WHERE bo_code = ? AND type_code = ? AND code = ? '
-            'ORDER BY version DESC LIMIT 1' % TEMPLATE_TABLE,
-            (bo_code, type_code, code)))
-    return _one(_ds().execute(
+        sql, params = _with_tenant(
+            TEMPLATE_TABLE,
+            'SELECT * FROM %s WHERE bo_code = ? AND type_code = ? AND code = ?'
+            % TEMPLATE_TABLE, [bo_code, type_code, code])
+        sql += ' ORDER BY version DESC LIMIT 1'
+        return _one(_ds().execute(sql, tuple(params)))
+    sql, params = _with_tenant(
+        TEMPLATE_TABLE,
         'SELECT * FROM %s WHERE bo_code = ? AND type_code = ? AND code = ? '
         'AND version = ?' % TEMPLATE_TABLE,
-        (bo_code, type_code, code, version)))
+        [bo_code, type_code, code, version])
+    return _one(_ds().execute(sql, tuple(params)))
 
 
 def next_version(bo_code: str, type_code: str, code: str) -> int:
-    row = _one(_ds().execute(
+    sql, params = _with_tenant(
+        TEMPLATE_TABLE,
         'SELECT COALESCE(MAX(version), 0) AS v FROM %s '
         'WHERE bo_code = ? AND type_code = ? AND code = ?' % TEMPLATE_TABLE,
-        (bo_code, type_code, code)))
+        [bo_code, type_code, code])
+    row = _one(_ds().execute(sql, tuple(params)))
     return int(row['v'] if row else 0) + 1
 
 
 def insert_template(data: Dict[str, Any]) -> int:
-    cursor = _ds().execute(
-        'INSERT INTO %s (bo_code, type_code, code, name, version, status, html, '
-        'css, variables_json, paper_size, orientation, margin_top, margin_right, '
-        'margin_bottom, margin_left, scope_type, scope_id, effective_from, '
-        'effective_to, created_by, created_at, published_at, archived_at) '
-        'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
-        % TEMPLATE_TABLE,
-        (data['bo_code'], data.get('type_code') or '', data['code'], data['name'],
-         int(data['version']), data['status'], data['html'], data.get('css') or '',
-         data['variables_json'], data.get('paper_size') or 'A4',
-         data.get('orientation') or 'portrait',
-         float(data.get('margin_top', 10)), float(data.get('margin_right', 10)),
-         float(data.get('margin_bottom', 10)), float(data.get('margin_left', 10)),
-         data.get('scope_type') or 'system', data.get('scope_id'),
-         data.get('effective_from'), data.get('effective_to'),
-         data['created_by'], data.get('created_at') or _now(),
-         data.get('published_at'), data.get('archived_at')))
+    from meta.core.tenant_context import current_tenant_id
+    from meta.core.tenant_sql_guard import has_tenant_column
+
+    ds = _ds()
+    columns = ['bo_code', 'type_code', 'code', 'name', 'version', 'status',
+               'html', 'css', 'variables_json', 'paper_size', 'orientation',
+               'margin_top', 'margin_right', 'margin_bottom', 'margin_left',
+               'scope_type', 'scope_id', 'effective_from', 'effective_to',
+               'created_by', 'created_at', 'published_at', 'archived_at']
+    values = [data['bo_code'], data.get('type_code') or '', data['code'],
+              data['name'], int(data['version']), data['status'], data['html'],
+              data.get('css') or '', data['variables_json'],
+              data.get('paper_size') or 'A4',
+              data.get('orientation') or 'portrait',
+              float(data.get('margin_top', 10)),
+              float(data.get('margin_right', 10)),
+              float(data.get('margin_bottom', 10)),
+              float(data.get('margin_left', 10)),
+              data.get('scope_type') or 'system', data.get('scope_id'),
+              data.get('effective_from'), data.get('effective_to'),
+              data['created_by'], data.get('created_at') or _now(),
+              data.get('published_at'), data.get('archived_at')]
+    if has_tenant_column(ds, TEMPLATE_TABLE):
+        explicit = data.get('tenant_id')
+        columns.append('tenant_id')
+        values.append(int(current_tenant_id() if explicit is None else explicit))
+    cursor = ds.execute(
+        'INSERT INTO %s (%s) VALUES (%s)'
+        % (TEMPLATE_TABLE, ', '.join(columns),
+           ', '.join(['?'] * len(columns))), tuple(values))
     return cursor.lastrowid
 
 
@@ -184,8 +220,10 @@ def supersede_active(bo_code: str, type_code: str, code: str,
 # --------------------------------------------------------------------- 绑定
 
 def get_binding(binding_id: int) -> Optional[Dict[str, Any]]:
-    return _one(_ds().execute(
-        'SELECT * FROM %s WHERE id = ?' % BINDING_TABLE, (binding_id,)))
+    sql, params = _with_tenant(
+        BINDING_TABLE, 'SELECT * FROM %s WHERE id = ?' % BINDING_TABLE,
+        [binding_id])
+    return _one(_ds().execute(sql, tuple(params)))
 
 
 def candidate_bindings(bo_code: str, type_code: str = '',
@@ -204,6 +242,7 @@ def candidate_bindings(bo_code: str, type_code: str = '',
     if scope_id is not None:
         sql += ' AND (scope_id = ? OR scope_id IS NULL)'
         params.append(scope_id)
+    sql, params = _with_tenant(BINDING_TABLE, sql, params)
     sql += ' ORDER BY (type_code = ?) DESC, priority ASC, id ASC'
     params.append(type_code or '')
     return _rows(_ds().execute(sql, tuple(params)))
@@ -218,22 +257,34 @@ def list_bindings(bo_code: str, type_code: Optional[str] = None,
         params.append(type_code)
     if active_only:
         sql += ' AND is_active = 1'
+    sql, params = _with_tenant(BINDING_TABLE, sql, params)
     sql += ' ORDER BY type_code, priority ASC, id ASC'
     return _rows(_ds().execute(sql, tuple(params)))
 
 
 def insert_binding(data: Dict[str, Any]) -> int:
+    from meta.core.tenant_context import current_tenant_id
+    from meta.core.tenant_sql_guard import has_tenant_column
+
+    ds = _ds()
     now = data.get('created_at') or _now()
-    cursor = _ds().execute(
-        'INSERT INTO %s (bo_code, type_code, scope_type, scope_id, '
-        'condition_json, priority, template_id, is_default, is_active, '
-        'created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
-        % BINDING_TABLE,
-        (data['bo_code'], data.get('type_code') or '',
-         data.get('scope_type') or 'system', data.get('scope_id'),
-         data.get('condition_json') or '{}', int(data.get('priority', 100)),
-         int(data['template_id']), int(data.get('is_default', 0)),
-         int(data.get('is_active', 1)), now, data.get('updated_at') or now))
+    columns = ['bo_code', 'type_code', 'scope_type', 'scope_id',
+               'condition_json', 'priority', 'template_id', 'is_default',
+               'is_active', 'created_at', 'updated_at']
+    values = [data['bo_code'], data.get('type_code') or '',
+              data.get('scope_type') or 'system', data.get('scope_id'),
+              data.get('condition_json') or '{}', int(data.get('priority', 100)),
+              int(data['template_id']), int(data.get('is_default', 0)),
+              int(data.get('is_active', 1)), now,
+              data.get('updated_at') or now]
+    if has_tenant_column(ds, BINDING_TABLE):
+        explicit = data.get('tenant_id')
+        columns.append('tenant_id')
+        values.append(int(current_tenant_id() if explicit is None else explicit))
+    cursor = ds.execute(
+        'INSERT INTO %s (%s) VALUES (%s)'
+        % (BINDING_TABLE, ', '.join(columns),
+           ', '.join(['?'] * len(columns))), tuple(values))
     return cursor.lastrowid
 
 

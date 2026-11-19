@@ -30,6 +30,7 @@ from meta.core.rule_action_matrix import HOLD
 from meta.core.rule_constraint_evaluator import evaluate_constraint_rule
 from meta.core.rule_dispatcher import RELEASE, dispatch
 from meta.core.rule_metrics import MetricSession
+from meta.core.tenant_sql_guard import tenant_condition
 from meta.services.audit_interceptor import AuditInterceptor
 from meta.services.control_parameter_service import ControlParameterResolver
 from meta.services.inventory_adjustment_service import (
@@ -679,10 +680,16 @@ class InventoryCountService:
         released: List[Any] = []
         with self.ds.transaction():
             if self._serial_ready():
-                self.ds.execute(
-                    'DELETE FROM document_serial_links '
-                    "WHERE doc_type = 'inventory_count' AND doc_id = ?",
-                    [header['id']])
+                # 租户谓词：旧库/最小测试库无 tenant_id 列时为空，保持原行为
+                tenant_sql, tenant_params = tenant_condition(
+                    'document_serial_links', self.ds)
+                delete_sql = ('DELETE FROM document_serial_links '
+                              "WHERE doc_type = 'inventory_count' AND doc_id = ?")
+                delete_params = [header['id']]
+                if tenant_sql:
+                    delete_sql += ' AND ' + tenant_sql
+                    delete_params.extend(tenant_params)
+                self.ds.execute(delete_sql, delete_params)
             # 取消后挂起失去意义：释放本单全部 active holds（不删行，保留历史）
             for line in self._load_lines(count_id):
                 if self.holds.release(CNT_LINE_OBJECT, line['id'],

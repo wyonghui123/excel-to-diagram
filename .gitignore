@@ -124,6 +124,8 @@ _archive_*/
 
 # Test uploads (one-off Excel files for import testing)
 uploads/*.xlsx
+# Attachment CAS runtime data (sha256 blobs; metadata lives in DB)
+uploads/attachments/
 !uploads/.gitkeep
 
 # ===== v3.23: IDE auto-generated type declarations =====

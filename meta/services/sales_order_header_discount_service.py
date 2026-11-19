@@ -44,6 +44,7 @@ from datetime import datetime
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from typing import Any, Dict, List, Optional
 
+from meta.core.tenant_sql_guard import tenant_condition
 from meta.services.allocation_service import AllocationService, plan
 from meta.services.sales_order_amount_service import SalesOrderAmountService
 
@@ -456,13 +457,22 @@ class SalesOrderHeaderDiscountService:
         cascade` 级联清理，那是「单没了」而非「重摊了」，两种语义不同。
         【只动 active】已失效的历史行保持原样，不被二次覆盖。
         """
-        self.ds.execute(
-            "UPDATE allocation_results SET status = 'invalid'"
-            " WHERE document_type = ? AND document_id = ? AND origin = 'planned'"
-            "   AND status = 'active'"
-            "   AND allocation_rule_id ="
-            "       (SELECT id FROM allocation_rules WHERE code = ?)",
-            [DOCUMENT_TYPE, order_id, RULE_CODE])
+        # 租户谓词：主表与规则子查询都收口（旧库/替身无 tenant_id 列时为空）
+        rule_sql, rule_params = tenant_condition('allocation_rules', self.ds)
+        main_sql, main_params = tenant_condition('allocation_results', self.ds)
+        sql = ("UPDATE allocation_results SET status = 'invalid'"
+               " WHERE document_type = ? AND document_id = ? AND origin = 'planned'"
+               "   AND status = 'active'"
+               "   AND allocation_rule_id ="
+               "       (SELECT id FROM allocation_rules WHERE code = ?")
+        if rule_sql:
+            sql += ' AND ' + rule_sql
+        sql += ')'
+        params = [DOCUMENT_TYPE, order_id, RULE_CODE] + rule_params
+        if main_sql:
+            sql += ' AND ' + main_sql
+            params.extend(main_params)
+        self.ds.execute(sql, params)
 
     def _step_ids(self, order_id: Any) -> Dict[int, Any]:
         rows = self.ds.query(

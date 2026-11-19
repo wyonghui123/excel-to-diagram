@@ -11,6 +11,9 @@
   · `compare` 当前仅 config 轨支持（生成 compare.json 工件供后续 apply）；
   · `python -m meta.tools.migration maintenance [--staging-ttl 7] [--artifact-days 30]`
     清理过期 staging（错误批次永久保留）与迁移工件，供 cron / CI 调度；
+  · `python -m meta.tools.migration profile set|list|show|delete ...`
+    管理 `migration_profiles`（显式 rename 等覆盖项）；`--tenant-id` 此处指
+    **profile 行所属租户**（默认 1），与顶层操作者租户含义不同；
   · `--tenant-id` 是**操作者租户**（写入 `task_runs.tenant_id`）；平台租户（0）
     跨租户执行时，目标租户通过 `options.tenant_id` 显式传入
     （如 `--tenant-id 0 --options '{"tenant_id": 5}'`）。
@@ -184,10 +187,117 @@ def _run_maintenance(argv, data_source=None) -> int:
     return 0
 
 
+def _build_profile_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog='python -m meta.tools.migration profile',
+        description='管理 migration_profiles（按 tenant/object/name/version upsert）')
+    sub = parser.add_subparsers(dest='action')
+
+    set_p = sub.add_parser('set', help='新增或更新 profile')
+    set_p.add_argument('--object-type', required=True)
+    set_p.add_argument('--name', default='default')
+    set_p.add_argument('--version', type=int, default=1)
+    set_p.add_argument('--tenant-id', type=int, default=1,
+                       help='profile 行所属租户（默认 1）')
+    set_p.add_argument('--bindings', required=True,
+                       help='JSON 数组，如 \'[{"field": "code", '
+                            '"rename_from": "领域编码"}]\'')
+    set_p.add_argument('--target-structure', default='derived',
+                       help='JSON 或 "derived"（默认，执行期现算）')
+    set_p.add_argument('--dependencies', default='derived',
+                       help='JSON 或 "derived"（默认，执行期现算）')
+    set_p.add_argument('--validation-rules', default=None)
+    set_p.add_argument('--source-structure', default=None)
+    set_p.add_argument('--import-mode', default='upsert',
+                       choices=['create', 'upsert', 'update_only', 'delete'])
+    set_p.add_argument('--db', default=None, help='SQLite 数据库路径')
+
+    list_p = sub.add_parser('list', help='列出 profile')
+    list_p.add_argument('--object-type', default=None)
+    list_p.add_argument('--tenant-id', type=int, default=1,
+                        help='profile 行所属租户（默认 1）')
+    list_p.add_argument('--db', default=None, help='SQLite 数据库路径')
+
+    show_p = sub.add_parser('show', help='查看单个 profile（省略版本取最新）')
+    show_p.add_argument('--object-type', required=True)
+    show_p.add_argument('--name', default='default')
+    show_p.add_argument('--version', type=int, default=None)
+    show_p.add_argument('--tenant-id', type=int, default=1,
+                        help='profile 行所属租户（默认 1）')
+    show_p.add_argument('--db', default=None, help='SQLite 数据库路径')
+
+    delete_p = sub.add_parser('delete', help='删除 profile（省略版本删全部版本）')
+    delete_p.add_argument('--object-type', required=True)
+    delete_p.add_argument('--name', default='default')
+    delete_p.add_argument('--version', type=int, default=None)
+    delete_p.add_argument('--tenant-id', type=int, default=1,
+                          help='profile 行所属租户（默认 1）')
+    delete_p.add_argument('--db', default=None, help='SQLite 数据库路径')
+    return parser
+
+
+def _run_profile(argv, data_source=None) -> int:
+    from meta.core.migration import profile as profile_io
+
+    args = _build_profile_parser().parse_args(argv)
+    if not getattr(args, 'action', None):
+        return _usage_error('profile 需要 set|list|show|delete 之一')
+
+    try:
+        ds = data_source if data_source is not None else _build_data_source(args.db)
+        if args.action == 'set':
+            result = profile_io.upsert_profile(
+                ds, args.object_type, profile_name=args.name,
+                version=args.version, tenant_id=args.tenant_id,
+                bindings=args.bindings,
+                target_structure=args.target_structure,
+                dependencies=args.dependencies,
+                validation_rules=args.validation_rules,
+                source_structure=args.source_structure,
+                import_mode_default=args.import_mode)
+        elif args.action == 'list':
+            result = profile_io.list_profiles(
+                ds, tenant_id=args.tenant_id, object_type=args.object_type)
+        elif args.action == 'show':
+            result = profile_io.get_profile_record(
+                ds, args.object_type, profile_name=args.name,
+                version=args.version, tenant_id=args.tenant_id)
+            if result is None:
+                print('未找到 profile: object_type=%s profile_name=%s'
+                      % (args.object_type, args.name), file=sys.stderr)
+                return 1
+        else:
+            deleted = profile_io.delete_profile(
+                ds, args.object_type, profile_name=args.name,
+                version=args.version, tenant_id=args.tenant_id)
+            result = {'deleted': deleted, 'object_type': args.object_type,
+                      'profile_name': args.name, 'version': args.version,
+                      'tenant_id': args.tenant_id}
+    except ValueError as exc:
+        return _usage_error(str(exc))
+    except errors.MigrationError as exc:
+        print('error_code: %s' % exc.code, file=sys.stderr)
+        print('remediation: %s' % exc.remediation, file=sys.stderr)
+        print('detail: %s' % exc, file=sys.stderr)
+        return 1
+    except Exception as exc:  # noqa: BLE001 - CLI 兜底
+        traceback.print_exc()
+        print('error_code: %s' % errors.APPLY_FAILED, file=sys.stderr)
+        print('remediation: %s' % errors.REMEDIATION[errors.APPLY_FAILED],
+              file=sys.stderr)
+        print('detail: %s' % exc, file=sys.stderr)
+        return 1
+
+    print(json.dumps(result, ensure_ascii=False, indent=2, default=str))
+    return 0
+
+
 def main(argv=None, data_source=None, store=None, registry=None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     if argv and argv[0] == 'maintenance':
         return _run_maintenance(argv[1:], data_source=data_source)
+    if argv and argv[0] == 'profile':
+        return _run_profile(argv[1:], data_source=data_source)
 
     args = _build_parser().parse_args(argv)
 

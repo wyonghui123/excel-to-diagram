@@ -25,6 +25,8 @@ from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, Iterable, List, Optional
 
+from meta.core.tenant_sql_guard import apply_tenant_scope, tenant_condition
+
 logger = logging.getLogger(__name__)
 
 DEFINITION_TABLE = 'work_definitions'
@@ -237,17 +239,29 @@ class WorkDefinitionService:
                     field_name=field, rule='WD_BASE_NOT_ALLOWED')
 
     def _has_primary_output(self, definition_id: Any) -> bool:
-        rows = self._query(
-            'SELECT COUNT(*) AS cnt FROM work_definition_operation_outputs '
-            'WHERE is_primary = 1 AND output_type = ? AND operation_id IN '
-            '(SELECT id FROM work_definition_operations WHERE definition_id = ?)',
-            [OUTPUT_PRODUCT, definition_id])
+        out_sql, out_params = tenant_condition(
+            'work_definition_operation_outputs', self.ds)
+        op_sql, op_params = tenant_condition(
+            'work_definition_operations', self.ds)
+        sql = ('SELECT COUNT(*) AS cnt FROM work_definition_operation_outputs '
+               'WHERE is_primary = 1 AND output_type = ? AND operation_id IN '
+               '(SELECT id FROM work_definition_operations WHERE definition_id = ?')
+        params = [OUTPUT_PRODUCT, definition_id]
+        if op_sql:
+            sql += ' AND ' + op_sql
+            params.extend(op_params)
+        sql += ')'
+        if out_sql:
+            sql += ' AND ' + out_sql
+            params.extend(out_params)
+        rows = self._query(sql, params)
         return int((rows or [{}])[0].get('cnt') or 0) > 0
 
     def _count_operations(self, definition_id: Any) -> int:
         if _blank(definition_id):
             return 0
-        rows = self._query(
+        rows = self._scoped_query(
+            'work_definition_operations',
             'SELECT COUNT(*) AS cnt FROM work_definition_operations '
             'WHERE definition_id = ?', [definition_id])
         return int((rows or [{}])[0].get('cnt') or 0)
@@ -580,6 +594,13 @@ class WorkDefinitionService:
     # ------------------------------------------------------------------
     # 数据访问（测试可覆写）
     # ------------------------------------------------------------------
+    def _scoped_query(self, table: str, sql: str,
+                      params: Optional[Iterable[Any]] = None) -> List[Dict[str, Any]]:
+        """单表只读查询追加租户谓词（列探针 fail-open）。"""
+        sql, params = apply_tenant_scope(
+            sql, list(params or []), table, data_source=self.ds)
+        return self._query(sql, params)
+
     def _query(self, sql: str, params: Optional[Iterable[Any]] = None) -> List[Dict[str, Any]]:
         try:
             return self.ds.query(sql, list(params or [])) or []
@@ -590,60 +611,81 @@ class WorkDefinitionService:
     def _load_definition(self, definition_id: Any) -> Optional[Dict[str, Any]]:
         if _blank(definition_id):
             return None
-        rows = self._query(
+        rows = self._scoped_query(
+            'work_definitions',
             'SELECT * FROM work_definitions WHERE id = ?', [definition_id])
         return rows[0] if rows else None
 
     def _load_item(self, item_id: Any) -> Optional[Dict[str, Any]]:
         if _blank(item_id):
             return None
-        rows = self._query('SELECT * FROM items WHERE id = ?', [item_id])
+        rows = self._scoped_query(
+            'items', 'SELECT * FROM items WHERE id = ?', [item_id])
         return rows[0] if rows else None
 
     def _load_uom(self, uom_id: Any) -> Optional[Dict[str, Any]]:
         if _blank(uom_id):
             return None
-        rows = self._query('SELECT * FROM uoms WHERE id = ?', [uom_id])
+        rows = self._scoped_query(
+            'uoms', 'SELECT * FROM uoms WHERE id = ?', [uom_id])
         return rows[0] if rows else None
 
     def _load_operations(self, definition_id: Any) -> List[Dict[str, Any]]:
         if _blank(definition_id):
             return []
-        return self._query(
+        return self._scoped_query(
+            'work_definition_operations',
             'SELECT * FROM work_definition_operations WHERE definition_id = ? '
             'ORDER BY seq, id', [definition_id])
 
     def _load_outputs(self, operation_id: Any) -> List[Dict[str, Any]]:
         if _blank(operation_id):
             return []
-        return self._query(
+        return self._scoped_query(
+            'work_definition_operation_outputs',
             'SELECT * FROM work_definition_operation_outputs '
             'WHERE operation_id = ? ORDER BY id', [operation_id])
 
     def _load_definition_outputs(self, definition_id: Any) -> List[Dict[str, Any]]:
         if _blank(definition_id):
             return []
-        return self._query(
-            'SELECT o.* FROM work_definition_operation_outputs o '
-            'JOIN work_definition_operations op ON op.id = o.operation_id '
-            'WHERE op.definition_id = ? ORDER BY op.seq, o.id', [definition_id])
+        out_sql, out_params = tenant_condition(
+            'work_definition_operation_outputs', self.ds, column_prefix='o.')
+        op_sql, op_params = tenant_condition(
+            'work_definition_operations', self.ds, column_prefix='op.')
+        sql = ('SELECT o.* FROM work_definition_operation_outputs o '
+               'JOIN work_definition_operations op ON op.id = o.operation_id')
+        params: List[Any] = []
+        if out_sql:
+            sql += ' AND ' + out_sql
+            params.extend(out_params)
+        sql += ' WHERE op.definition_id = ?'
+        params.append(definition_id)
+        if op_sql:
+            sql += ' AND ' + op_sql
+            params.extend(op_params)
+        sql += ' ORDER BY op.seq, o.id'
+        return self._query(sql, params)
 
     def _load_requirements(self, operation_id: Any) -> List[Dict[str, Any]]:
         if _blank(operation_id):
             return []
-        return self._query(
+        return self._scoped_query(
+            'operation_resource_requirements',
             'SELECT * FROM operation_resource_requirements '
             'WHERE operation_id = ? ORDER BY priority, id', [operation_id])
 
     def _load_resource(self, resource_id: Any) -> Optional[Dict[str, Any]]:
         if _blank(resource_id):
             return None
-        rows = self._query('SELECT * FROM resources WHERE id = ?', [resource_id])
+        rows = self._scoped_query(
+            'resources', 'SELECT * FROM resources WHERE id = ?', [resource_id])
         return rows[0] if rows else None
 
     def _load_resource_group(self, group_id: Any) -> Optional[Dict[str, Any]]:
         if _blank(group_id):
             return None
-        rows = self._query(
+        rows = self._scoped_query(
+            'resource_groups',
             'SELECT * FROM resource_groups WHERE id = ?', [group_id])
         return rows[0] if rows else None

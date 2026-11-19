@@ -71,9 +71,13 @@ def _extract_token_from_request():
 # ── [租户模型 P4/T4.1] 平台运维租户切换字段 ──
 
 def _can_switch_tenant(permissions) -> bool:
-    """平台运维才允许切换租户（决策 17：普通用户恒 false）。"""
-    permissions = permissions or []
-    return '*' in permissions or 'platform.tenant.switch' in permissions
+    """平台运维才允许切换租户（决策 17：普通用户恒 false）。
+
+    权限码单一真源见 ``meta.core.platform_permissions``。
+    """
+    from meta.core.platform_permissions import TENANT_SWITCH, has_platform_permission
+
+    return has_platform_permission(permissions, TENANT_SWITCH)
 
 
 def _available_tenants() -> list:
@@ -261,9 +265,11 @@ def switch_tenant():
         is_enforce_enabled, set_tenant_context, tenant_summary,
     )
 
+    from meta.core.platform_permissions import TENANT_SWITCH, has_platform_permission
+
     user = get_current_user() or {}
     permissions = user.get('permissions') or []
-    if '*' not in permissions and 'platform.tenant.switch' not in permissions:
+    if not has_platform_permission(permissions, TENANT_SWITCH):
         return error_response('无租户切换权限', code='tenant_switch_forbidden', status=403)
 
     payload = request.get_json(silent=True) or {}

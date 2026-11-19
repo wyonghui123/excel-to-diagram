@@ -52,6 +52,7 @@ class ControlParameterResolver:
         self._ds = data_source
         self._defs_by_code: Optional[Dict[str, Dict[str, Any]]] = None
         self._values_by_param: Dict[bool, Dict[Any, List[Dict[str, Any]]]] = {}
+        self._cache_tenant: Optional[int] = None
 
     # ------------------------------------------------------------------
     # 数据源与缓存
@@ -70,16 +71,40 @@ class ControlParameterResolver:
         """配置写入后调用，丢弃缓存。"""
         self._defs_by_code = None
         self._values_by_param = {}
+        self._cache_tenant = None
+
+    def _tenant_id(self) -> int:
+        from meta.core.tenant_context import current_tenant_id
+        return int(current_tenant_id())
+
+    def _tenant_clause(self, table: str) -> Tuple[str, list]:
+        """本租户 + 租户 1 模板行；旧库无列时原样返回。"""
+        from meta.core.tenant_sql_guard import has_tenant_column
+        if not has_tenant_column(self.ds, table):
+            return '', []
+        return ' AND tenant_id IN (?, ?)', [self._tenant_id(), 1]
 
     def _fetch_defs(self) -> List[Dict[str, Any]]:
-        return self.ds.query(self.DEF_SQL)
+        clause, params = self._tenant_clause('control_parameter_defs')
+        sql = self.DEF_SQL + clause
+        if clause:
+            sql += ' ORDER BY tenant_id'
+        return self.ds.query(sql, params)
 
     def _fetch_values(self, include_draft: bool = False) -> List[Dict[str, Any]]:
-        return self.ds.query(self.DRAFT_VALUE_SQL if include_draft else self.VALUE_SQL)
+        clause, params = self._tenant_clause('control_parameter_values')
+        sql = (self.DRAFT_VALUE_SQL if include_draft else self.VALUE_SQL) + clause
+        if clause:
+            sql += ' ORDER BY tenant_id, id'
+        return self.ds.query(sql, params)
 
     def _ensure_loaded(self, include_draft: bool = False
                        ) -> Tuple[Dict[str, Dict[str, Any]],
                                   Dict[Any, List[Dict[str, Any]]]]:
+        tenant_id = self._tenant_id()
+        if self._cache_tenant is not None and self._cache_tenant != tenant_id:
+            self.invalidate()
+        self._cache_tenant = tenant_id
         if self._defs_by_code is None:
             try:
                 self._defs_by_code = {row['code']: row for row in (self._fetch_defs() or [])}
