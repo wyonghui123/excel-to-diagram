@@ -1011,11 +1011,6 @@ class CaseService:
                      commit: bool = True) -> Dict[str, Any]:
         case = self._require_case(case_id)
 
-        lines = self._ds.query(
-            'SELECT id FROM case_lines WHERE case_id = ?', [case_id])
-        for line in lines:
-            self._recompute_line_dispositioned(line.get('id'))
-
         pending = self._ds.query(
             "SELECT id FROM case_actions WHERE case_id = ? AND action_group = ? "
             "AND status NOT IN ('executed', 'cancelled', 'rejected') LIMIT 1",
@@ -1032,6 +1027,10 @@ class CaseService:
 
         started = self._transaction(commit)
         try:
+            lines = self._ds.query(
+                'SELECT id FROM case_lines WHERE case_id = ?', [case_id])
+            for line in lines:
+                self._recompute_line_dispositioned(line.get('id'))
             updated = self._update_case(
                 case,
                 status='resolved',
