@@ -1665,8 +1665,9 @@ class ReceiptService:
             receipt_date: Optional[str] = None,
             receipt_no: Optional[str] = None,
             remark: Optional[str] = None) -> Dict[str, Any]:
-        """PO 来源：红字头 + 行 + 负分配 + 计划行回退指令（投影由平台执行）。
+        """红字头 + 行 + 负分配 + 计划行回退指令（投影由平台执行）。
 
+        计划行是可选上下文：采购退货带退货 PO 计划行，销售退货收货行没有；
         净量为 0 的行（全部拒收）不产生红字行：拒收是独立事实，
         不属于净收冲销范围。
         """
@@ -1680,8 +1681,7 @@ class ReceiptService:
         original_lines = self._load_lines(header['id'], status=STATUS_POSTED)
         source_items = [self._load_schedule_context(line)
                         for line in original_lines]
-        source_items = [item for item in source_items
-                        if item['schedule'] is not None and item['net'] > 0]
+        source_items = [item for item in source_items if item['net'] > 0]
         if not source_items:
             raise ReceiptError('原单没有可冲销的净收行', field_name='lines',
                                rule='RC_REVERSAL_INVALID')
@@ -1743,15 +1743,19 @@ class ReceiptService:
             red_line_id = self._insert_line(red_id, red_line, now)
             red_line['id'] = red_line_id
 
-            # 退货单未写需求分配，其红字单同样不写负分配
-            if not is_return_origin:
+            # 退货单未写需求分配，其红字单同样不写负分配；
+            # 无计划行的逆向收货（销售退货）既无负分配也无计划行回退。
+            if not is_return_origin and schedule is not None:
                 self._write_reversal_allocations(
                     red_line, red_id, schedule, tol, now)
-            order_ids.add(schedule['order_id'])
+            # 采购计划行才驱动 PO 履约投影；销售退货收货行无计划行，不参与。
+            if schedule is not None and not _blank(schedule.get('order_id')):
+                order_ids.add(schedule['order_id'])
             if is_return_origin:
                 # 退货出库红冲：returned_qty 由投影按已过账行重算（幂等）
-                returned_schedules.add(schedule['id'])
-            else:
+                if schedule is not None:
+                    returned_schedules.add(schedule['id'])
+            elif schedule is not None:
                 schedules.append({'schedule_id': schedule['id'],
                                   'net': float(_q4(net))})
 

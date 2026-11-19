@@ -296,3 +296,42 @@ def test_return_reason_required_on_ship_confirm():
     with pytest.raises(ShipmentError) as exc:
         svc.ship_confirm(created['id'])
     assert getattr(exc.value, 'rule', None) == 'RV_REASON_REQUIRED'
+
+
+# ---------------------------------------------------------------- 红冲
+
+def test_reverse_receipt_reversal_without_schedule_lines():
+    """红字：销售退货收货行没有计划行，也能整单冲销并反向库存。"""
+    conn = _seeded(mode='receipt')
+    svc = _svc(conn)
+    created = svc.create_receipt(_header(), [_line(qty_received=10.0)])
+    svc.post(created['id'])
+
+    result = svc.reverse(created['id'])
+
+    assert result['status'] == 'reversed'
+    assert result['reversal_receipt_id']
+    ds = rt.MemDS(conn)
+    assert ds.query('SELECT status FROM receipts WHERE id = ?',
+                    [created['id']])[0]['status'] == 'reversed'
+
+    red = ds.query('SELECT * FROM receipts WHERE id = ?',
+                   [result['reversal_receipt_id']])[0]
+    assert red['reversal_of_receipt_id'] == created['id']
+    category = ds.query(
+        'SELECT document_category FROM type_definitions WHERE id = ?',
+        [red['document_type_id']])[0]['document_category']
+    assert category == 'red'
+
+    red_line = ds.query('SELECT * FROM receipt_lines WHERE receipt_id = ?',
+                        [result['reversal_receipt_id']])[0]
+    assert red_line['source_line_id'] == SHIPMENT_LINE_ID
+    assert red_line['schedule_id'] is None
+    assert float(red_line['qty_received']) == 10.0
+    assert float(red_line['qty_rejected']) == 0.0
+
+    # 库存按 receipt:{id}:post 事件键回退：原 RETURN_IN 生成反向事务
+    txns = ds.query('SELECT reversal_of_transaction_id FROM inventory_transactions')
+    assert len(txns) == 2
+    assert any(row['reversal_of_transaction_id'] for row in txns)
+
