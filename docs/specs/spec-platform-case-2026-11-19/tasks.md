@@ -16,6 +16,8 @@
 
 ## K1 — Schema + 迁移 v316 + tenancy 注册
 
+- [x] 已完成并提交（381933b0）
+
 **目标**：五张表与索引落地，类型/权限/菜单种子可用。
 
 **文件**
@@ -76,6 +78,8 @@ python -m meta.core.migration_runner --db-path $env:TEMP\case_kernel.db
 
 ## K2 — 类型配置与生命周期纯逻辑
 
+- [x] 已完成并提交（f4bb171a）
+
 **目标**：不依赖 DB 的配置装载/校验与状态迁移，供服务层复用。
 
 **文件**
@@ -116,6 +120,8 @@ python d:\filework\test.py --single meta/tests/test_case_kernel.py
 
 ## K3 — Executor Registry + 内置执行器
 
+- [x] 已完成并提交（e117f301）
+
 **目标**：动作码到领域执行器的注册/查找，契约稳定且 fail-closed。
 
 **文件**
@@ -151,6 +157,8 @@ python d:\filework\test.py --single meta/tests/test_case_executors.py
 ---
 
 ## K4 — Case 服务（开案 / 行 / 链接 / 动作 / 关闭）
+
+- [x] 已完成并提交（887d85fb、8da46a6e）
 
 **目标**：完整业务闭环，事件与业务写同事务。
 
