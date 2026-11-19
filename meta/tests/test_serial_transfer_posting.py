@@ -130,13 +130,16 @@ def test_transfer_receipt_moves_in_transit_to_target_org(monkeypatch):
                         lambda *args, **kwargs: None)
     service.ship(1, [{'line_id': 100, 'qty': 1}])
 
+    # 收货已统一到 deliveries（receipts 为只读兼容视图），夹具直接写基表
     conn.execute(
-        'INSERT INTO receipts (id, receipt_no, receipt_date, source_doc_type, '
-        'source_doc_id, org_id, inventory_org_id, deliver_to_location_id, '
-        "status) VALUES (1, 'RCV-001', '2026-11-04', 'transfer_order', 1, 3, 3, 7, 'draft')")
+        'INSERT INTO deliveries (id, delivery_no, planned_date, source_doc_type, '
+        'source_doc_id, org_id, inventory_org_id, to_location_id, status, '
+        "direction, doc_type, title_transfer_point) "
+        "VALUES (1, 'RCV-001', '2026-11-04', 'transfer_order', 1, 3, 3, 7, "
+        "'draft', 'inbound', 'internal_transfer', 'arrival')")
     conn.execute(
-        'INSERT INTO receipt_lines (id, receipt_id, line_no, source_line_id, '
-        'item_id, qty_received, qty_rejected, status) '
+        'INSERT INTO delivery_lines (id, delivery_id, line_no, source_line_id, '
+        'item_id, arrived_qty, rejected_qty, status) '
         "VALUES (200, 1, '10', 100, 900, 1, 0, 'open')")
     conn.commit()
 
@@ -159,12 +162,14 @@ def test_transfer_receipt_moves_in_transit_to_target_org(monkeypatch):
 def test_transfer_receipt_requires_in_transit_serial():
     conn, serial_id = _setup(status='in_stores')
     conn.execute(
-        'INSERT INTO receipts (id, receipt_no, receipt_date, source_doc_type, '
-        'source_doc_id, org_id, inventory_org_id, deliver_to_location_id, '
-        "status) VALUES (1, 'RCV-001', '2026-11-04', 'transfer_order', 1, 3, 3, 7, 'draft')")
+        'INSERT INTO deliveries (id, delivery_no, planned_date, source_doc_type, '
+        'source_doc_id, org_id, inventory_org_id, to_location_id, status, '
+        "direction, doc_type, title_transfer_point) "
+        "VALUES (1, 'RCV-001', '2026-11-04', 'transfer_order', 1, 3, 3, 7, "
+        "'draft', 'inbound', 'internal_transfer', 'arrival')")
     conn.execute(
-        'INSERT INTO receipt_lines (id, receipt_id, line_no, source_line_id, '
-        'item_id, qty_received, qty_rejected, status) '
+        'INSERT INTO delivery_lines (id, delivery_id, line_no, source_line_id, '
+        'item_id, arrived_qty, rejected_qty, status) '
         "VALUES (200, 1, '10', 100, 900, 1, 0, 'open')")
     conn.execute(
         'INSERT INTO document_serial_links (doc_type, doc_id, line_id, '
