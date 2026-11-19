@@ -754,6 +754,11 @@ rules:
       label: 冲销
       icon: undo
       confirm_message: "冲销将反向过账库存并回退序列号 / 装箱 / 预留台账，仅用于数据错误；业务退货请用反向交货。确定冲销吗？"
+      input_fields:
+        - field: reason
+          label: 冲销原因
+          type: textarea
+          required: true
 
   - id: close_shipment
     name: 关闭

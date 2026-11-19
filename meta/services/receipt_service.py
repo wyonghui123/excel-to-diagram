@@ -522,7 +522,23 @@ class ReceiptService:
                 'WHERE s.id = ?', [shipment_id])
         except Exception:  # noqa: BLE001 - 未启用销售发运
             return None
-        return rows[0] if rows else None
+        if not rows:
+            return None
+        row = rows[0]
+        # 交货单未落类型时（历史数据 / 旧入口建单），回退来源订单类别：
+        # 与 shipment_service._is_return_shipment 同口径，避免误判为正向后拒收。
+        if _blank(row.get('document_category')) and not _blank(row.get('order_id')):
+            try:
+                order_rows = self.ds.query(
+                    'SELECT t.document_category FROM sales_orders o '
+                    'LEFT JOIN type_definitions t ON t.id = o.document_type_id '
+                    'WHERE o.id = ?', [row.get('order_id')])
+            except Exception:  # noqa: BLE001
+                order_rows = []
+            if order_rows and not _blank(order_rows[0].get('document_category')):
+                row = dict(row)
+                row['document_category'] = order_rows[0]['document_category']
+        return row
 
     def _load_shipment_line(self, line_id: Any) -> Optional[Dict[str, Any]]:
         if _blank(line_id):

@@ -26,6 +26,7 @@ logger = logging.getLogger(__name__)
 ACTION_PICK = "shipment.pick"
 ACTION_SHIP = "shipment.ship"
 ACTION_DELIVER = "shipment.deliver"
+ACTION_REVERSE = "shipment.reverse"
 ACTION_PRODUCE = "work_order.produce"
 ACTION_DISPATCH = "work_order.dispatch"
 ACTION_INSTALL = "work_order.install"
@@ -34,7 +35,7 @@ ACTION_CLOSE = "work_order.close"
 ACTION_REWORK = "work_order.rework"
 
 BUSINESS_ACTION_IDS = (
-    ACTION_PICK, ACTION_SHIP, ACTION_DELIVER,
+    ACTION_PICK, ACTION_SHIP, ACTION_DELIVER, ACTION_REVERSE,
     ACTION_PRODUCE, ACTION_DISPATCH, ACTION_INSTALL,
     ACTION_CONFIRM, ACTION_CLOSE,
 )
@@ -178,6 +179,36 @@ def _shipment_id(data: Dict[str, Any], ds) -> Any:
     return row[0] if row else None
 
 
+def _is_return_order(ds, order_id: Any) -> bool:
+    """来源销售订单是否为退货类别（document_category='return'）。"""
+    try:
+        row = _load_row(
+            ds,
+            "SELECT t.document_category FROM sales_orders o "
+            "LEFT JOIN type_definitions t ON t.id = o.document_type_id "
+            "WHERE o.id = ?",
+            (order_id,),
+        )
+    except Exception:  # noqa: BLE001 - 旧库缺表按正向处理
+        return False
+    return str(row[0] if row else "").strip().lower() == "return"
+
+
+def _return_shipment_type_id(ds) -> Any:
+    """启用的退货交货类型 id（scope_bo=shipment / level=header / category=return）。"""
+    try:
+        row = _load_row(
+            ds,
+            "SELECT id FROM type_definitions WHERE scope_bo = 'shipment' "
+            "AND level = 'header' AND document_category = 'return' "
+            "AND status = 'active' ORDER BY id LIMIT 1",
+            (),
+        )
+    except Exception:  # noqa: BLE001
+        return None
+    return row[0] if row else None
+
+
 def _work_order_id(data: Dict[str, Any], ds) -> Any:
     explicit = _first(data, "work_order_id", "doc_ref")
     if explicit not in (None, ""):
@@ -231,7 +262,16 @@ def shipment_pick_handler(params: Dict[str, Any],
             "qty": data.get("qty"),
             "item_id": data.get("item_id"),
         }]
-        created = service.create_shipment({"order_id": order_id}, lines)
+        header: Dict[str, Any] = {"order_id": order_id}
+        doc_type_id = _first(data, "document_type_id")
+        if doc_type_id:
+            header["document_type_id"] = doc_type_id
+        elif _is_return_order(ds, order_id):
+            # 退货订单建交货单必须落退货类型，否则收货侧按类型类别判定会失败
+            return_type_id = _return_shipment_type_id(ds)
+            if return_type_id:
+                header["document_type_id"] = return_type_id
+        created = service.create_shipment(header, lines)
         service.release(created["id"])
         result = service.stage(created["id"])
         return _ok({"shipment_id": created.get("id"),
@@ -277,6 +317,25 @@ def shipment_deliver_handler(params: Dict[str, Any],
                     "idempotent": bool(result.get("idempotent"))})
     except Exception as e:  # noqa: BLE001
         logger.exception("[fulfillment] shipment.deliver 失败")
+        return _err(str(e))
+
+
+def shipment_reverse_handler(params: Dict[str, Any],
+                             context: Dict[str, Any]) -> Dict[str, Any]:
+    """红冲（shipped / delivered → reversed；已 reversed 幂等返回）。"""
+    ds = _get_ds()
+    data = _payload(params, context, ds)
+    shipment_id = _shipment_id(data, ds)
+    if not shipment_id:
+        return _err("红冲缺少 shipment_id / doc_ref")
+    try:
+        result = _shipment_service(ds).reverse(
+            shipment_id, _first(data, "reason", "reverse_reason"))
+        return _ok({"shipment_id": shipment_id,
+                    "new_status": result.get("status", "reversed"),
+                    "idempotent": bool(result.get("idempotent"))})
+    except Exception as e:  # noqa: BLE001
+        logger.exception("[fulfillment] shipment.reverse 失败")
         return _err(str(e))
 
 
@@ -474,6 +533,7 @@ _HANDLERS = (
     (ACTION_PICK, shipment_pick_handler, "履约-拣货（交货单 release → staged）", "shipment"),
     (ACTION_SHIP, shipment_ship_handler, "履约-发货确认（staged → shipped）", "shipment"),
     (ACTION_DELIVER, shipment_deliver_handler, "履约-签收（shipped → delivered）", "shipment"),
+    (ACTION_REVERSE, shipment_reverse_handler, "履约-红冲（shipped / delivered → reversed）", "shipment"),
     (ACTION_PRODUCE, work_order_produce_handler, "履约-生产工单（需求追溯 + 组件展开）", "work_order"),
     (ACTION_DISPATCH, work_order_dispatch_handler, "履约-服务派工（建服务工单）", "work_order"),
     (ACTION_INSTALL, work_order_install_handler, "履约-上门安装（服务工单 channel=install）", "work_order"),

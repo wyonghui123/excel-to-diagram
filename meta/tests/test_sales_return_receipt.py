@@ -204,6 +204,22 @@ def test_create_reverse_receipt_rejects_draft_shipment():
     assert _rule(exc) == 'RV_SHIPMENT_INVALID'
 
 
+def test_reverse_shipment_category_falls_back_to_order_type():
+    """交货单未落类型（旧入口建单）时，按来源订单类别识别退货，不误拒。"""
+    conn = _seeded(mode='receipt')
+    conn.execute(
+        "INSERT INTO type_definitions (id, code, scope_bo, level, document_category) "
+        "VALUES (902, 'SO_RETURN', 'sales_order', 'header', 'return')")
+    conn.execute('UPDATE sales_orders SET document_type_id = 902 WHERE id = ?',
+                 [SO_ID])
+    conn.execute('UPDATE shipments SET document_type_id = NULL WHERE id = ?',
+                 [SHIPMENT_ID])
+    conn.commit()
+
+    created = _svc(conn).create_receipt(_header(), [_line()])
+    assert created['id']
+
+
 def test_reverse_receipt_over_receive_rejected():
     conn = _seeded(mode='receipt')
     with pytest.raises(ReceiptError) as exc:

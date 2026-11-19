@@ -128,6 +128,48 @@ def test_pick_without_shipment_creates_release_stage(monkeypatch, ds):
     assert [c[0] for c in calls] == ["create", "release", "stage"]
 
 
+def test_pick_return_order_uses_return_shipment_type(monkeypatch, ds):
+    """退货订单拣货建单：自动落退货交货类型（否则收货侧按类型判类别会失败）。"""
+    ds.rows = [("return",), (901,)]
+    calls = []
+
+    class Service:
+        def create_shipment(self, header, lines):
+            calls.append(("create", header, lines))
+            return {"id": "d-3", "delivery_no": "DN-3"}
+
+        def release(self, sid):
+            return {"status": "released"}
+
+        def stage(self, sid):
+            return {"status": "staged"}
+
+    monkeypatch.setattr(reg, "_shipment_service", lambda _ds: Service())
+    result = reg.shipment_pick_handler(
+        {"order_id": "o-ret",
+         "lines": [{"schedule_id": "s-1", "qty": 3}]}, _ctx())
+
+    assert result["success"] is True
+    assert calls[0][1]["document_type_id"] == 901
+
+
+def test_reverse_calls_service_with_reason(monkeypatch, ds):
+    calls = []
+
+    class Service:
+        def reverse(self, sid, reason=None):
+            calls.append((sid, reason))
+            return {"status": "reversed", "idempotent": False}
+
+    monkeypatch.setattr(reg, "_shipment_service", lambda _ds: Service())
+    result = reg.shipment_reverse_handler(
+        {"shipment_id": "d-1", "reason": "数量录错"}, _ctx())
+
+    assert result["success"] is True
+    assert result["data"]["new_status"] == "reversed"
+    assert calls == [("d-1", "数量录错")]
+
+
 def test_ship_calls_ship_confirm(monkeypatch, ds):
     calls = []
     service = type("S", (), {
