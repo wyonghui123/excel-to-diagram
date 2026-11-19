@@ -31,17 +31,17 @@ Change Event (变更事件) 是系统**事件溯源 (Event Sourcing)** 的核心
 ## 3. 真实保留策略
 
 ### 3.1 当前状态
-**change_events 表目前没有自动清理机制**。
+**change_events 已具备保留期与自动归档**（2026-11-18 核实）。
 
 | 范围 | 状态 | 说明 |
 |------|------|------|
-| 在线保留 | 永久 | 直到手动删除 |
-| 归档 | ❌ 无 | 无 archive_change_events.py |
-| 自动清理 | ❌ 无 | 无 cron 任务清理 |
+| 在线保留 | 180 天 | `retention_until` 由发布方写入，已在 schema 与 `generated_schema.sql` |
+| 归档 | ✅ 有 | `meta/services/change_event_archive.py`，由 `meta/core/maintenance_scheduler.py` 每日 03:00 调度 |
+| 自动清理 | ✅ 有 | 归档 `retention_until < now` 的事件，并清理 `notification_inbox` / `notification_deliveries` |
 
 ### 3.2 同类参考
 - **audit_log**: 6 个月在线 + 归档到 audit_logs_archive
-- **change_event**: **永久在线** (没有归档机制)
+- **change_event**: 180 天在线 + 归档（`change_event_archive.py`）
 
 ### 3.3 风险
 - 表会**持续增长**
@@ -63,7 +63,7 @@ Change Event (变更事件) 是系统**事件溯源 (Event Sourcing)** 的核心
 ### 5.1 change_event (事件)
 - 不可变的**事实记录** (event sourcing)
 - 每次对象变化产生 1 条
-- 永久保留 (当前)
+- 保留 180 天，到期由归档任务清理
 
 ### 5.2 change_subscription (订阅)
 - **可配置**的订阅规则
@@ -76,7 +76,7 @@ Change Event (变更事件) 是系统**事件溯源 (Event Sourcing)** 的核心
 | 性质 | 不可变事实 | 可变配置 |
 | 写入 | 每次变更 | 用户/系统配置 |
 | 读取 | 查询历史 | 注册规则 |
-| 清理 | 永久 | 手动删除 |
+| 清理 | 180 天归档 | 手动删除 |
 | 主键 | 自增 ID | UUID |
 
 ## 6. 关键代码
@@ -103,15 +103,10 @@ class ChangeNotificationService:
 
 ## 7. 已知限制 (P2 改进)
 
-### 7.1 无自动清理
-- **问题**: change_events 表永久增长
-- **影响**: 大表查询慢, 备份时间长
-- **建议方案**:
-  ```python
-  # 创建 archive_change_events.py (类比 archive_audit_logs.py)
-  # 保留 N 天, 移动到 change_events_archive
-  # 默认 1 年 (考虑事件溯源长期价值, 比 audit 长)
-  ```
+### 7.1 自动清理已落地
+- **现状**: `meta/services/change_event_archive.py` 已接入 `meta/core/maintenance_scheduler.py`，
+  每日 03:00 归档 `retention_until` 到期的事件与收件箱/投递记录。
+- **剩余**: 归档表长期留存策略（见 §8）与冷热分层尚未实施。
 
 ### 7.2 无 Hot/Cold 分层
 - **问题**: 所有事件都在主表
@@ -139,9 +134,9 @@ class ChangeNotificationService:
 - 系统级事件 (cron/cleanup/restart)
 
 ### 8.3 实施计划
-- [ ] 添加 `change_event.retention_until` 字段 (类比 audit_log)
-- [ ] 写 `archive_change_events.py` 脚本
-- [ ] 添加 cron 任务 (每周日 0:00)
+- [x] 添加 `change_event.retention_until` 字段 (类比 audit_log) — 2026-11-18 已进 schema 与 `generated_schema.sql`
+- [x] 写归档脚本 `meta/services/change_event_archive.py` — 2026-11-18
+- [x] 添加调度任务 — `meta/core/maintenance_scheduler.py` 每日 03:00
 - [ ] 添加 P2 BMRD 规则: CHANGE-EVENT-ARCHIVE
 
 ## 9. BMRD 规则
@@ -158,10 +153,10 @@ CHANGE-EVENT-RETENTION DEFER → ACTIVE:
 - [x] 文档化完成 ✅
 - [x] 关键代码确认 ✅ (change_notification_service)
 - [x] 端点确认 ✅ (change_event 200 OK)
-- [x] 真实保留策略记录 ✅ (永久在线)
+- [x] 真实保留策略记录 ✅ (180 天 + 每日归档)
 - [x] BMRD 规则引用 ✅
 - [ ] 解锁: 改 `_advanced_module_rules.yaml` 中 `CHANGE-EVENT-RETENTION` 为 ACTIVE
-- [ ] (P2) 实施自动清理机制
+- [x] (P2) 实施自动清理机制 — 2026-11-18 已接入每日归档
 
 ## 11. 测试覆盖
 

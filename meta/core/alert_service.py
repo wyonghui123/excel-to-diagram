@@ -167,6 +167,7 @@ class AlertService:
         metrics_error_inc(error_code, endpoint or object_type)
         fp = _fingerprint(error_code, endpoint, object_type)
         now = time.time()
+        reopened = False
         try:
             with self._lock:
                 group = self._groups.get(fp)
@@ -192,7 +193,11 @@ class AlertService:
                     group.first_seen = now
                     group.last_notified_at = None
                     group.pending_count = group.count
+                    reopened = True
             self._persist(group)
+            if group.count == 1 or reopened:
+                # spec §16.2：新分组 / 恢复后再出现 → 进入消息平台事件链
+                self._bridge_message(group, 'open')
             self._ensure_flusher()
         except Exception as e:  # pragma: no cover - 防御
             logger.warning('[Alert] report failed: %s', e)
@@ -207,6 +212,9 @@ class AlertService:
             group = self._groups.get(fp)
             if group is None:
                 return False
+            if group.status == 'resolved':
+                # 已恢复：不重复发布桥接事件（幂等键相同，避免无意义写入）
+                return True
             group.status = 'resolved'
             group.resolved_at = time.time()
             group.pending_count = 0
@@ -214,7 +222,53 @@ class AlertService:
             group.delivery_status = 'resolved'
         self._persist(group)
         logger.info('[Alert] resolved fingerprint=%s', fp)
+        self._bridge_message(group, 'resolved')
         return True
+
+    # ── 消息平台桥接（spec §16.2，fail-open） ─────────────────────────────
+    def _bridge_message(self, group: AlertGroup, status: str) -> None:
+        """把告警状态变化发布到 `change_events`（object_type='system_alert'）。
+
+        飞书 webhook 仍是运维告警通道；桥接只补审计链，异常一律吞掉。
+        """
+        if os.environ.get('ALERT_MESSAGE_BRIDGE', '1').lower() in ('0', 'false', 'no', 'off'):
+            return
+        ds = self._ds()
+        if ds is None:
+            return
+        try:
+            from meta.services.change_notification_service import (
+                ChangeEventRequest,
+                ChangeNotificationService,
+            )
+            state = {
+                'fingerprint': group.fingerprint,
+                'error_code': group.error_code,
+                'endpoint': group.endpoint,
+                'object_type': group.object_type,
+                'level': group.level,
+                'status': status,
+                'count': group.count,
+                'message': group.last_message,
+            }
+            result = ChangeNotificationService(ds).publish_event(ChangeEventRequest(
+                object_type='system_alert',
+                object_id=0,
+                event_type='state_changed',
+                new_data=state,
+                force=True,
+                changed_fields=['status'],
+                payload={
+                    'title': '[系统告警] %s %s' % (group.error_code, status),
+                    'summary': group.last_message or group.fingerprint,
+                },
+                idempotency_key='alert:%s:%s:%d' % (
+                    group.fingerprint, status, int(group.first_seen)),
+            ))
+            if not result.success:
+                logger.debug('[Alert] bridge skipped: %s', result.message)
+        except Exception as exc:  # noqa: BLE001 - 桥接失败不得影响告警
+            logger.debug('[Alert] bridge failed: %s', exc)
 
     # ── 聚合/发送 ─────────────────────────────────────────────────────────
     def flush(self, now: Optional[float] = None, force: bool = False) -> int:

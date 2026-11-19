@@ -37,6 +37,9 @@ logger = logging.getLogger(__name__)
 #: 级联汇总时再套一层 2000 条总上限，超限置 `errors_truncated=True`。
 IMPORT_ERRORS_GLOBAL_CAP = 2000
 
+#: 统一迁移平台（M2）行级导入模式（spec-migration-platform-2026-11-18）
+IMPORT_MODES = ('create', 'upsert', 'update_only', 'delete')
+
 
 
 # [FIX v1.2.55 2026-06-22] 删除模块级 GLOBAL_MENU_PREFIX_MAP
@@ -116,6 +119,43 @@ class ImportExportService:
         except Exception:
             return None
 
+    def _record_import_error_messages(self, errors, trace_id: Optional[str] = None) -> None:
+        """为导入错误补 IMP-* 消息号并落 `message_occurrences`（spec FR-14 / FR-15）。
+
+        - 行级错误 → IMP-0101（携带 row/reason），文件级错误 → IMP-0102；
+        - `persist: batch`，同一 transaction/对象/消息号只留一条（批量摘要）；
+        - 记录失败只记 WARNING，不阻断导入返回。
+        """
+        if not errors:
+            return
+
+        messages = []
+        for err in errors:
+            if not isinstance(err, dict):
+                continue
+            has_row = err.get('row') not in (None, '')
+            code = err.get('message_code') or ('IMP-0101' if has_row else 'IMP-0102')
+            err['message_code'] = code
+            err['message_type'] = 'E'
+            params = {'reason': str(err.get('message') or err.get('error') or '').strip()}
+            if has_row:
+                params['row'] = err.get('row')
+            messages.append({
+                'message_code': code,
+                'message_type': 'E',
+                'params': params,
+                'object_type': err.get('object_type'),
+                'source': 'import',
+            })
+
+        try:
+            from meta.services.message_recorder import MessageRecorder
+            MessageRecorder(self.data_source).record(
+                messages, transaction_id=trace_id, source='import',
+                independent=False)
+        except Exception as exc:  # noqa: BLE001 - 记录失败不得阻断导入
+            logger.warning('[Import] 消息记录失败（不阻断导入）: %s', exc)
+
     def import_from_excel(self, object_type: str, file_path: str,
                           mapping: Optional[Dict[str, str]] = None) -> BatchOperationResult:
         """[DEPRECATED 2026-06-08] 旧的单表导入入口
@@ -179,8 +219,9 @@ class ImportExportService:
         else:
             field_map = self._auto_map_fields(meta_obj, headers)
 
-        data_list = []
-        for row in rows[1:]:
+        # [M2-02] 解析结果统一交给 import_rows 内核，保持旧返回语义（BatchOperationResult）
+        import_rows_payload = []
+        for row_no, row in enumerate(rows[1:], start=2):
             record = {}
             for col_idx, header in enumerate(headers):
                 if header and header in field_map:
@@ -191,15 +232,254 @@ class ImportExportService:
                         value = self._convert_value(value, meta_field)
                     record[field_id] = value
             if record:
-                data_list.append(record)
+                import_rows_payload.append({'row_no': row_no, 'data': record})
 
-        if not data_list:
+        if not import_rows_payload:
             return BatchOperationResult(
                 failed_count=1,
                 errors=["No valid data rows found after mapping"]
             )
 
-        return self.manage_service.batch_create(object_type, data_list)
+        result = self.import_rows(object_type, import_rows_payload,
+                                  import_mode='create')
+        return BatchOperationResult(
+            success_count=result['success'],
+            failed_count=result['failed'],
+            errors=[item.get('message') for item in result['errors']],
+        )
+
+    def _get_import_config(self, object_type: str) -> ImportExportConfig:
+        """取对象的导入导出配置；无配置时兜底为默认值。"""
+        meta_obj = registry.get(object_type)
+        config = getattr(meta_obj, 'import_export', None) if meta_obj is not None else None
+        return config or ImportExportConfig()
+
+    @staticmethod
+    def _extract_record_id(result: Any) -> Optional[Any]:
+        """从 ActionResult 中尽力取记录 id。"""
+        data = getattr(result, 'data', None)
+        if isinstance(data, dict):
+            if data.get('id') is not None:
+                return data.get('id')
+            nested = data.get('record')
+            if isinstance(nested, dict):
+                return nested.get('id')
+        return getattr(result, 'last_insert_id', None)
+
+    def import_rows(self, object_type: str, rows: List[Dict[str, Any]],
+                    import_mode: str = 'upsert',
+                    context: Optional[Dict[str, Any]] = None,
+                    progress_callback: Optional[callable] = None,
+                    allow_delete: bool = False) -> Dict[str, Any]:
+        """按导入模式分派记录行并聚合结果（M2-02 统一迁移内核）。
+
+        设计原则：只做模式分派与结果聚合，不重复实现字段转换 / 校验。
+        `rows` 每项为 `{'row_no': int, 'data': dict}`，`data` 是已映射字段的记录；
+        裸 dict 视为 `data`，`row_no` 取序位。
+
+        Args:
+            object_type: 元对象类型
+            rows: 记录行列表
+            import_mode: create | upsert | update_only | delete
+            context: 预留上下文（本内核不注入到记录，保持与调用方一致的 data）
+            progress_callback: 进度回调（dict，与 _import_sheet 同形）
+            allow_delete: delete 模式的显式授权开关
+
+        Returns:
+            dict: 见模块契约（object_type/total/success/failed/skipped/
+            created/updated/deleted/rows/errors/successes/skipped_items）
+
+        Raises:
+            ValueError: import_mode 非法
+            PermissionError: delete 模式未授权（MODE_NOT_ALLOWED）
+        """
+        if import_mode not in IMPORT_MODES:
+            raise ValueError('不支持的导入模式: {0}（可选: {1}）'.format(
+                import_mode, ', '.join(IMPORT_MODES)))
+        if import_mode == 'delete' and allow_delete is not True:
+            raise PermissionError('MODE_NOT_ALLOWED')
+
+        meta_obj = registry.get(object_type)
+        if meta_obj is None:
+            raise ValueError('Meta object not found: {0}'.format(object_type))
+
+        config = self._get_import_config(object_type)
+        type_name = meta_obj.name or object_type
+        rows = list(rows or [])
+        total_rows = len(rows)
+
+        # 与 _import_sheet 保持同一明细上限口径
+        _MAX_DETAIL = 100
+        _MAX_ERRORS = 200
+
+        success_count = 0
+        failed_count = 0
+        skipped_count = 0
+        created_count = 0
+        updated_count = 0
+        deleted_count = 0
+        row_results: List[Dict[str, Any]] = []
+        errors: List[Dict[str, Any]] = []
+        successes: List[Dict[str, Any]] = []
+        skipped_items: List[Dict[str, Any]] = []
+
+        for idx, item in enumerate(rows, start=1):
+            if isinstance(item, dict) and isinstance(item.get('data'), dict):
+                row_no = item.get('row_no', idx)
+                data = dict(item['data'])
+            elif isinstance(item, dict):
+                row_no = idx
+                data = dict(item)
+            else:
+                row_no = idx
+                data = None
+
+            if progress_callback and total_rows:
+                try:
+                    progress_callback({
+                        'progress': min(99, int(idx * 100 / total_rows)),
+                        'current_type': object_type,
+                        'current_type_name': type_name,
+                        'total_types': 1,
+                        'current_index': 1,
+                        'message': '正在导入 {0}: {1}/{2} 行'.format(
+                            type_name, idx, total_rows),
+                    })
+                except Exception:  # noqa: BLE001 - 进度回调不得阻断导入
+                    pass
+
+            if not data:
+                skipped_count += 1
+                row_results.append({
+                    'row_no': row_no, 'ok': True, 'operation': 'skip',
+                    'record_id': None, 'error_code': None, 'message': '空行已跳过',
+                })
+                if len(skipped_items) < _MAX_DETAIL:
+                    skipped_items.append({
+                        'row': row_no, 'operation': 'skip',
+                        'code': '', 'name': '', 'reason': '空行已跳过',
+                    })
+                continue
+
+            ok = False
+            operation = import_mode
+            record_id = None
+            error_code = None
+            err_message = None
+
+            try:
+                if import_mode == 'create':
+                    result = self.manage_service.create(CreateRequest(
+                        object_type=object_type, data=data, skip_audit=True))
+                    ok = bool(getattr(result, 'success', False))
+                    if ok:
+                        record_id = self._extract_record_id(result)
+                        created_count += 1
+                    else:
+                        error_code = getattr(result, 'error', None) or 'CREATE_FAILED'
+                        err_message = getattr(result, 'message', '') or '创建失败'
+                elif import_mode == 'upsert':
+                    result = self._upsert_record(object_type, data, config)
+                    ok = bool(result.get('success'))
+                    operation = result.get('operation') or 'upsert'
+                    if ok:
+                        record_id = result.get('id')
+                        if record_id is None:
+                            existing = self._find_existing_record(
+                                object_type, data, data.get('version_id'))
+                            record_id = existing.get('id') if existing else None
+                        if operation == 'create':
+                            created_count += 1
+                        else:
+                            updated_count += 1
+                    else:
+                        error_code = 'UPSERT_FAILED'
+                        err_message = result.get('error') or '导入失败'
+                elif import_mode == 'update_only':
+                    operation = 'update'
+                    existing = self._find_existing_record(
+                        object_type, data, data.get('version_id'))
+                    if existing is None:
+                        error_code = 'NOT_FOUND'
+                        err_message = '记录不存在'
+                    else:
+                        result = self._update_record(object_type, data, config)
+                        ok = bool(getattr(result, 'success', False))
+                        if ok:
+                            record_id = existing.get('id')
+                            updated_count += 1
+                        else:
+                            error_code = getattr(result, 'error', None) or 'UPDATE_FAILED'
+                            err_message = getattr(result, 'message', '') or '更新失败'
+                else:  # delete
+                    operation = 'delete'
+                    result = self._delete_record(
+                        object_type, data, config, force_cascade=False)
+                    ok = bool(getattr(result, 'success', False))
+                    if ok:
+                        deleted_count += 1
+                    else:
+                        error_code = getattr(result, 'error', None) or 'DELETE_FAILED'
+                        err_message = getattr(result, 'message', '') or '删除失败'
+            except ValueError as exc:
+                ok = False
+                error_code = 'NOT_FOUND' if import_mode == 'delete' else 'VALIDATION_FAILED'
+                err_message = str(exc)
+            except Exception as exc:  # noqa: BLE001 - 单行失败不得中断整批
+                ok = False
+                error_code = 'UNKNOWN'
+                err_message = '{0}: {1}'.format(type(exc).__name__, exc)
+
+            if ok:
+                success_count += 1
+                row_results.append({
+                    'row_no': row_no, 'ok': True, 'operation': operation,
+                    'record_id': record_id, 'error_code': None, 'message': None,
+                })
+                if len(successes) < _MAX_DETAIL:
+                    successes.append({
+                        'row': row_no,
+                        'operation': operation,
+                        'code': data.get('code') or data.get('id_code') or '',
+                        'name': data.get('name') or data.get('display_name') or '',
+                    })
+            else:
+                failed_count += 1
+                row_results.append({
+                    'row_no': row_no, 'ok': False, 'operation': operation,
+                    'record_id': None, 'error_code': error_code,
+                    'message': err_message,
+                })
+                if len(errors) < _MAX_ERRORS:
+                    errors.append({
+                        'row': row_no,
+                        'operation': operation,
+                        'field': '编码',
+                        'value': data.get('code') or '',
+                        'message': err_message,
+                        'error_code': error_code,
+                    })
+
+        logger.info(
+            '[ImportRows] object_type=%s mode=%s total=%d success=%d failed=%d '
+            'skipped=%d created=%d updated=%d deleted=%d',
+            object_type, import_mode, total_rows, success_count, failed_count,
+            skipped_count, created_count, updated_count, deleted_count)
+
+        return {
+            'object_type': object_type,
+            'total': total_rows,
+            'success': success_count,
+            'failed': failed_count,
+            'skipped': skipped_count,
+            'created': created_count,
+            'updated': updated_count,
+            'deleted': deleted_count,
+            'rows': row_results,
+            'errors': errors,
+            'successes': successes,
+            'skipped_items': skipped_items,
+        }
 
     def export_to_excel(self, object_type: str, filters: Optional[Dict[str, Any]] = None,
                         fields: Optional[List[str]] = None) -> str:
@@ -5670,18 +5950,22 @@ class ImportExportService:
             trace_id = self._get_current_trace_id()
             if mode == "preview":
                 return ImportPreview(trace_id=trace_id)
+            errors = [{"message": "File not found: {0}".format(file_path)}]
+            self._record_import_error_messages(errors, trace_id=trace_id)
             return ImportResult(
                 success=False,
-                errors=[{"message": "File not found: {0}".format(file_path)}],
+                errors=errors,
                 trace_id=trace_id,
             )
         
         try:
             wb = load_workbook(file_path, read_only=True, data_only=True)
         except Exception as e:
-            return ImportPreview() if mode == "preview" else ImportResult(
-                success=False, errors=[{"message": "Failed to read Excel: {0}".format(str(e))}]
-            )
+            if mode == "preview":
+                return ImportPreview()
+            errors = [{"message": "Failed to read Excel: {0}".format(str(e))}]
+            self._record_import_error_messages(errors)
+            return ImportResult(success=False, errors=errors)
         
         sheets = []
         # [SYMBOL] 收集所有需要完整数据的Sheet（可能被其他Sheet引用）
@@ -5817,13 +6101,43 @@ class ImportExportService:
         logger.info(f"[Import] sheets: {[s['object_type'] for s in sheets]}")
         logger.info(f"[Import] import_order: {import_order}")
 
+        # [M3 2026-11-16] 导入三段式第 1 段：原始行落 staging 账本。
+        # 失败只告警，不阻断导入（staging 是旁路事实，不是导入的前置条件）。
+        staging_service = None
+        staging_batch_no = ''
+        staging_rows = 0
+        try:
+            from meta.services.import_staging_service import ImportStagingService
+
+            staging_service = ImportStagingService(self.data_source)
+            staging_batch_no = staging_service.new_batch_no()
+            staged = staging_service.stage_workbook(
+                staging_batch_no, file_path, sheets,
+                batch_run_id=(context or {}).get('_batch_run_id'),
+            )
+            staging_rows = int(staged.get('staged_rows') or 0)
+            logger.info("[Import] staging batch=%s rows=%s",
+                        staging_batch_no, staging_rows)
+        except Exception as _staging_err:
+            staging_service = None
+            logger.warning("[Import] staging 落行失败（不影响导入）: %s", _staging_err)
+
         if mode == "preview":
             validation = self._validate_sheets(sheets, context)
+            # [M3] 预览阶段的校验报错回写 staging 行（其余行保持 pending）
+            if staging_service and staging_batch_no:
+                try:
+                    staging_service.apply_preview(
+                        staging_batch_no, validation, sheets)
+                except Exception as _staging_err:
+                    logger.warning("[Import] staging 预览回写失败: %s", _staging_err)
             return ImportPreview(
                 sheets=sheets,
                 validation=validation,
                 import_order=import_order,
                 trace_id=self._get_current_trace_id(),
+                batch_no=staging_batch_no,
+                staging_rows=staging_rows,
             )
         
         results = {}
@@ -5967,12 +6281,30 @@ class ImportExportService:
             # audit 写失败不影响 ImportResult 返回
             logger.warning("[V007.20] BATCH_IMPORT summary audit failed (non-fatal): %s", _audit_err)
 
+        # [M3] 导入三段式第 2/3 段：执行结果回写 staging + 生成错误报告。
+        # `error_report_path` 从本里程碑起真正赋值（此前恒为空串）。
+        error_report_path = ''
+        if staging_service and staging_batch_no:
+            try:
+                staging_service.apply_result(staging_batch_no, results)
+                if all_errors:
+                    error_report_path = staging_service.write_error_report(
+                        staging_batch_no)
+            except Exception as _staging_err:
+                logger.warning("[Import] staging 结果回写/报告生成失败: %s",
+                               _staging_err)
+
+        self._record_import_error_messages(all_errors,
+                                           trace_id=self._get_current_trace_id())
         return ImportResult(
             success=len(all_errors) == 0,
             results=results,
             errors=all_errors,
             trace_id=self._get_current_trace_id(),
             errors_truncated=all_errors_truncated,
+            error_report_path=error_report_path,
+            batch_no=staging_batch_no,
+            staging_rows=staging_rows,
         )
 
     def _sheet_name_to_object_type(self, sheet_name: str) -> Optional[str]:

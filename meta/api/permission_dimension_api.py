@@ -1203,6 +1203,34 @@ def _build_resource_hierarchy() -> Dict[str, Dict[str, Any]]:
     return result
 
 
+def _build_resource_dimension_index(
+    mappings: List[Dict[str, Any]],
+    resource_types: Optional[List[str]] = None,
+) -> Dict[str, List[str]]:
+    """[UI-Downshift 批次一] 维度 → 资源 反转为 资源 → 适用维度
+
+    来源: dimension_object_mapping.yaml 的 dimension_object_mappings[].applies_to[].bo。
+    - 同一资源被多个维度声明时按 yaml 顺序去重追加
+    - resource_types 全集补空数组，前端不再需要「未声明 = 全展示」的兜底
+    - 未在 resource_types.yaml 声明的资源不出现（即 JS 端按 [] 处理）
+    """
+    index: Dict[str, List[str]] = {}
+    for mapping in mappings or []:
+        code = mapping.get("dimension_code")
+        if not code:
+            continue
+        for target in mapping.get("applies_to") or []:
+            bo = target.get("bo") if isinstance(target, dict) else None
+            if not bo:
+                continue
+            bucket = index.setdefault(bo, [])
+            if code not in bucket:
+                bucket.append(code)
+    for rt in resource_types or []:
+        index.setdefault(rt, [])
+    return index
+
+
 def _matrix_action_columns() -> List[str]:
     """[P2-Matrix-01] 矩阵动作列 = 所有资源类型支持动作的并集（保序去重）
 
@@ -1765,6 +1793,10 @@ def get_permission_meta():
         resource_hierarchy = _build_resource_hierarchy()
         # 动作列 = 所有资源类型支持动作的并集（保序）
         matrix_columns = _matrix_action_columns()
+        # [UI-Downshift 批次一] 资源 → 适用维度（矩阵范围列唯一来源，替代前端硬编码兜底）
+        normalized_for_resource = _build_resource_dimension_index(
+            dimension_object_mappings, list(resource_types_data.keys())
+        )
 
         # 4. E6 三个 pre-normalized 适配字段（前端零转换）
         normalized_for_tree_picker = _build_tree_picker_data(hierarchy) if hierarchy else []
@@ -1831,6 +1863,8 @@ def get_permission_meta():
                 "normalizedForTreePicker": normalized_for_tree_picker,
                 "normalizedForDimensionSelector": normalized_for_dimension_selector,
                 "normalizedForConditionEditor": normalized_for_condition_editor,
+                # [UI-Downshift 批次一] {resource_type: [dimension_code]}
+                "normalizedForResource": normalized_for_resource,
                 "role_resource_action_matrix": role_matrix,
                 "menu_permission_matrix": menu_matrix,
                 # [Spec 21 FR-005 2026-09-12] OWD 只读列表，下发到前端 OWD 卡

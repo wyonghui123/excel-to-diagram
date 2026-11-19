@@ -39,6 +39,11 @@ description: 调拨单头（行见 transfer_order_line）
 display_name_field: transfer_order_no
 aspects: [audit_aspect, document_type_aspect]
 
+# [M1-04 2026-11-16] 附件目标声明式白名单（D-PC-10）：调拨单允许挂接附件
+attachment:
+  enabled: true
+  max_size_mb: 20
+
 semantics:
   meaning: 调拨单
   category: business_document
@@ -99,6 +104,8 @@ numbering:
 approval:
   table: transfer_orders
   amount_fields: []
+  title_field: transfer_order_no
+  app_id: procurement
 
 fields:
   - id: id
@@ -691,6 +698,12 @@ ui_view_config:
   # 菜单由 v190 迁移手工声明（procurement / transfer-order-management）
   skip_auto_menu: true
   showChangeHistory: true
+  # [9.13.4.1 2026-11-16] 单据侧只读审批投影（状态区），数据来自
+  #   GET /tasks?doc_ref_type=transfer_order&doc_ref_id=<id>；不提供单据页决策。
+  detail:
+    approval_progress:
+      enabled: true
+      label: 审批进度
   list:
     detail_mode: page
     title: 调拨单
@@ -771,11 +784,51 @@ ui_view_config:
       enableAutoCrud: true
       rowMutability: fullEditable
 
-# 调拨发货红冲：原地红冲发货事实（released → reversed），不新建反向调拨单
 rules:
-  - id: reverse_transfer_shipment
-    name: 调拨发货红冲
+  - id: release_transfer_order
+    name: 下达
     type: state_transition
+    action_ref: transfer_order:release
+    state_field: status
+    from_states: [draft]
+    to_state: released
+    triggers: [before_update]
+    ui_hints:
+      label: 下达
+      icon: send
+      confirm_message: "下达后调拨单进入执行，确定下达吗？"
+
+  - id: close_transfer_order
+    name: 关闭
+    type: state_transition
+    action_ref: transfer_order:close
+    state_field: status
+    from_states: [released]
+    to_state: closed
+    triggers: [before_update]
+    ui_hints:
+      label: 关闭
+      icon: archive
+      confirm_message: "关闭后调拨单归档，未执行数量不再处理，确定关闭吗？"
+
+  - id: cancel_transfer_order
+    name: 取消
+    type: state_transition
+    action_ref: transfer_order:cancel
+    state_field: status
+    from_states: [draft, released]
+    to_state: cancelled
+    triggers: [before_update]
+    ui_hints:
+      label: 取消
+      icon: close
+      confirm_message: "取消后调拨单终止，不回滚已发生的库存事实，确定取消吗？"
+
+  # 调拨发货红冲：原地红冲发货事实（released → reversed），不新建反向调拨单
+  - id: reverse_transfer_shipment
+    name: 冲销
+    type: state_transition
+    action_ref: transfer_order:reverse
     state_field: status
     from_states: [released]
     to_state: reversed

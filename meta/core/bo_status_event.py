@@ -28,7 +28,9 @@ from __future__ import annotations
 import logging
 from typing import Any, Dict, Iterable, Optional, Tuple
 
-from meta.core.event_outbox import PublisherContract, enqueue_event
+from meta.core.event_outbox import (
+    PublisherContract, build_dedupe_key, enqueue_event,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -125,5 +127,10 @@ def enqueue_bo_status_changed(
     event_key = f"{contract.entity}:{entity_id}:{from_status}->{to_status}"
     payload = build_status_payload(
         row, from_status, to_status, contract.payload, event_key, state_field)
+    # [M2-01 2026-11-16] 业务幂等键（D-PC-11）：状态指纹 = from->to，
+    # 跨事务重复投递同一状态变更时由 outbox 唯一索引幂等吸收。
+    dedupe_key = build_dedupe_key(
+        contract.name, contract.entity, entity_id, f"{from_status}->{to_status}")
     return enqueue_event(
-        data_source, contract, entity_id, payload, transaction_id)
+        data_source, contract, entity_id, payload, transaction_id,
+        dedupe_key=dedupe_key)

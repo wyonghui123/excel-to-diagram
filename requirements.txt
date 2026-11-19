@@ -22,6 +22,9 @@ openpyxl>=3.1
 pydantic>=2.0
 pytz>=2024.1
 
+# --- SQL 解析（租户谓词改写，T5.1）---
+sqlglot>=25
+
 # --- 系统 / 网络 ---
 requests>=2.31
 psutil>=5.9

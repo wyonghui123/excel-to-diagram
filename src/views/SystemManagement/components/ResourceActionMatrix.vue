@@ -587,15 +587,12 @@ import type {
   ExternalResourceFilterMode,
   ResourceActionMatrixEmits,
 } from '../constants/permissionConstants'
+import { getSourceLabel } from '../constants/permissionConstants'
 // 注：项目无 AppTag 组件，使用 el-tag 替代
 
-/** 来源标签中文（[v68 2026-08-28] 双语义重构: 跟随菜单=自动联动 / 单独授予=独立生效） */
-const SOURCE_LABELS = {
-  auto: '跟随菜单',
-  include: '单独授予',
-  exclude: '排除',
-  derived: '派生',
-  owner_auto: 'Owner',  // [v42] subordinate 资源 owner 自治
+/** 来源标签中文读后端 ui_labels.source（[UI-Downshift 批次二] 删除本地表） */
+function sourceLabel(source) {
+  return getSourceLabel(source) || source
 }
 
 // [Spec 19 FR-013 2026-09-06 PM 反馈] 门禁说明常量（原常驻横幅文案，收敛为 info 图标 tooltip）。
@@ -700,6 +697,8 @@ interface Props {
   externalResourceFilterMode?: ExternalResourceFilterMode
   /** [一体化 Phase 3 2026-08-25] 维度列表 */
   dimensions?: DimensionItem[]
+  /** [UI-Downshift 批次一] 后端下发的 资源类型 → 适用维度 code 索引 */
+  dimensionsByResource?: Record<string, string[]>
   /** [一体化 Phase 3 2026-08-25] 当前角色的范围矩阵 */
   scopeMatrix?: ScopeMatrix
   /** [Spec 21 PM 反馈 2026-09-12] 是否显示「来源权限集」列 */
@@ -724,6 +723,7 @@ const props = withDefaults(defineProps<Props>(), {
   externalResourceFilters: () => [],
   externalResourceFilterMode: 'sync',
   dimensions: () => [],
+  dimensionsByResource: () => ({}),
   scopeMatrix: () => ({}),
   showPsSource: false,
 })
@@ -1026,10 +1026,6 @@ function actionLabel(action) {
   return props.actionLabels?.[action] || action
 }
 
-function sourceLabel(source) {
-  return SOURCE_LABELS[source] || source
-}
-
 // ---- 单元格 ----
 
 /** [v42 2026-08-27] 行级只读判断
@@ -1298,38 +1294,11 @@ watch(
 )
 
 // ============================================================================
-// [P1 2026-08-25] yaml applies_to 静态 fallback (后端 meta API 暂不下发 dimension_object_mappings)
-//   来源：meta/schemas/dimension_object_mapping.yaml 的 applies_to 字段
-//   完整关系见 Spec 15 §6.12 — 每个资源可挂的维度字段由 yaml 声明
-//   简化策略：
-//     - product    → product
-//     - version    → product + version
-//     - domain     → product + version + domain
-//     - sub_domain → product + version + domain + sub_domain
-//     - service_module → domain + sub_domain
-//     - business_object → domain + sub_domain
-//     - relationship/annotation/audit_log → 无维度（不展示范围列）
-//     - menu/enum_*/filter_variant/ai_async_task → 无维度
-//   未来：后端 meta API 下发 dimension_object_mappings.applies_to 后，此函数可删除。
-// ============================================================================
-const APPLIES_TO_FALLBACK = {
-  product:          ['product'],
-  version:          ['product', 'version'],
-  domain:           ['product', 'version', 'domain'],
-  sub_domain:       ['product', 'version', 'domain', 'sub_domain'],
-  service_module:   ['domain', 'sub_domain'],
-  business_object:  ['domain', 'sub_domain'],
-  relationship:     [],
-  annotation:       [],
-  audit_log:        [],
-}
-
-/** 该资源适用的维度（按 yaml applies_to 过滤），若无适用维度返回空数组（隐藏范围列）*/
+// [UI-Downshift 批次一] 资源适用维度改为读后端 /meta 的 normalizedForResource
+//   （SSOT: dimension_object_mapping.yaml 的 applies_to），未声明资源 = 空数组 → 隐藏范围列
+/** 该资源适用的维度 code 列表，未声明返回空数组（隐藏范围列）*/
 function applicableDimensions(resourceType) {
-  const allowed = APPLIES_TO_FALLBACK[resourceType]
-  // 未声明的资源（如 menu/enum_*）默认展示全部维度（向后兼容）
-  if (allowed === undefined) return props.dimensions || []
-  return (props.dimensions || []).filter(d => allowed.includes(d.id))
+  return props.dimensionsByResource?.[resourceType] || []
 }
 
 // [Phase 3.2 2026-08-25] hasAnyScope / hasScopeConfigured / scopeChipType / scopeChipLabel 已废弃

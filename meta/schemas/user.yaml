@@ -6,6 +6,7 @@
 id: user
 name: 用户
 table_name: users
+tenancy: tenant
 description: 系统用户，支持本地认证和SSO集成
 display_name_field: username
 aspects: [audit_aspect]

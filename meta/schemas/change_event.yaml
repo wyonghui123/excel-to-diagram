@@ -178,6 +178,14 @@ fields:
     semantics:
       meaning: 事件成功投递的时间戳
 
+  - id: retention_until
+    name: 保留截止时间
+    type: datetime
+    db_column: retention_until
+    description: 事件在线保留截止时间（默认 created_at + 365 天，归档任务据此清理）
+    semantics:
+      meaning: 事件在业务库中的保留截止时间，过期后由归档任务迁移
+
   - id: audit_log_id
     name: 审计日志ID
     type: integer
@@ -224,6 +232,18 @@ indexes:
     name: idx_change_events_audit_log
     description: 按审计日志ID索引
 
+  - fields: [retention_until]
+    name: idx_change_events_retention_until
+    description: 按保留截止时间索引（归档任务扫描）
+
+  - fields: [object_type, created_at]
+    name: idx_change_events_type_created
+    description: 按对象类型 + 创建时间索引（事件列表分页）
+
+  - fields: [status, created_at]
+    name: idx_change_events_status_created
+    description: 按状态 + 创建时间索引（待处理/失败扫描）
+
 relations:
   - id: audit_log
     name: 审计日志
@@ -238,6 +258,7 @@ rules:
   - id: process_event
     name: 开始处理事件
     type: state_transition
+    action_ref: change_event:process
     state_field: status
     from_states: [pending]
     to_state: processing
@@ -250,6 +271,7 @@ rules:
   - id: deliver_event
     name: 投递成功
     type: state_transition
+    action_ref: change_event:deliver
     state_field: status
     from_states: [processing]
     to_state: delivered
@@ -266,6 +288,7 @@ rules:
   - id: fail_event
     name: 投递失败
     type: state_transition
+    action_ref: change_event:fail
     state_field: status
     from_states: [processing]
     to_state: failed
@@ -277,6 +300,7 @@ rules:
   - id: retry_event
     name: 重试事件
     type: state_transition
+    action_ref: change_event:retry
     state_field: status
     from_states: [failed]
     to_state: pending

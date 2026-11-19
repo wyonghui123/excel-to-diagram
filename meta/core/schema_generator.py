@@ -25,11 +25,50 @@ from meta.core.models import (
 )
 from meta.core.datasource import DataSource, DataSourceType, get_data_source
 from meta.core.sql_adapters import SQLDataSource
+from meta.core.tenancy import (
+    DEFAULT_TENANT_ID,
+    EXEMPT_TABLES,
+    PLATFORM_TABLES,
+    TENANT_SCOPED_TABLES,
+)
 
 
 # [E2 2026-11-11] STRING 缺省长度；CHECK 只渲染小枚举（大枚举走值帮助）
 DEFAULT_STRING_LENGTH = 200
 MAX_ENUM_CHECK_VALUES = 50
+
+
+def is_write_anchor(meta_object: MetaObject) -> bool:
+    """写锚对象：is_view 且语义类别以 ``_anchor`` 结尾。
+
+    [阶段二 M2/M3 2026-11-19] 写锚的 table_name 指向其它对象负责的物理表
+    （deliveries / delivery_lines），自身不能生成建表 DDL，否则同一张表会被
+    多个写锚重复 CREATE TABLE。
+    """
+    if not getattr(meta_object, "is_view", False):
+        return False
+    semantics = getattr(meta_object, "semantics", None)
+    category = str(getattr(semantics, "category", "") or "")
+    return category.strip().endswith("_anchor")
+
+
+def resolve_tenancy(meta_object) -> str:
+    """解析对象租户归属：显式 `tenancy` > tenancy.py 分类 > semantics.category 推断。
+
+    返回 `tenant` / `platform` / `exempt` 三值之一。
+    """
+    explicit = (getattr(meta_object, "tenancy", "") or "").strip().lower()
+    if explicit in ("tenant", "platform", "exempt"):
+        return explicit
+    table = getattr(meta_object, "table_name", "") or ""
+    if table in TENANT_SCOPED_TABLES:
+        return "tenant"
+    if table in EXEMPT_TABLES:
+        return "exempt"
+    if table in PLATFORM_TABLES:
+        return "platform"
+    category = getattr(getattr(meta_object, "semantics", None), "category", "") or ""
+    return "tenant" if category.startswith("business") else "platform"
 
 
 def _field_max_length(field: MetaField) -> int:
@@ -383,7 +422,11 @@ class SchemaGenerator:
         """生成 CREATE TABLE 或 CREATE VIEW 语句"""
         if meta_object.object_type == ObjectType.VIRTUAL:
             return ""
-        
+
+        # 写锚不生成 DDL：物理表结构由被锚定对象自身的 schema 负责。
+        if is_write_anchor(meta_object):
+            return ""
+
         if not meta_object.table_name:
             return ""
         
@@ -400,6 +443,12 @@ class SchemaGenerator:
             seen_db_columns.add(field.db_column)
             col_def = self._generate_column_definition(field, meta_object.table_name)
             columns.append(col_def)
+
+        # [租户 P1 2026-11-17] tenant 表统一追加行级隔离列（与 v286 ALTER 列序一致）
+        if resolve_tenancy(meta_object) == "tenant" and "tenant_id" not in seen_db_columns:
+            columns.append(
+                "tenant_id INTEGER NOT NULL DEFAULT {0}".format(DEFAULT_TENANT_ID)
+            )
         
         for relation in meta_object.relations:
             # 【2026-10-06】原仅 PARENT_CHILD 生成 FK。但 yaml 中以 `type: reference`
@@ -612,7 +661,16 @@ class SchemaGenerator:
                         idx_name, meta_object.table_name, columns_str
                     )
                 )
-        
+
+        # [租户 P1 2026-11-17] 租户过滤索引（与 v286 迁移生成的索引同名）
+        # [阶段二 2026-11-19] 写锚不拥有物理表，索引由主对象生成，避免同名 DDL 重复
+        if resolve_tenancy(meta_object) == "tenant" and not is_write_anchor(meta_object):
+            indexes.append(
+                "CREATE INDEX IF NOT EXISTS idx_{0}_tenant ON {0}(tenant_id)".format(
+                    meta_object.table_name
+                )
+            )
+
         return indexes
     
     def _generate_fts_index(self, meta_object: MetaObject, index: MetaIndex) -> List[str]:

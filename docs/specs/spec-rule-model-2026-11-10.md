@@ -1,8 +1,9 @@
 # Spec: 规则模型（条件构建 · 判定 · 处置动作）
 
-> **版本**: v1.3（M7 接线与闭环细化）
-> **日期**: 2026-11-12（初版 2026-11-10）
+> **版本**: v1.4（notification 场景细化）
+> **日期**: 2026-11-16（初版 2026-11-10）
 > **状态**: 设计中（M1 词表/矩阵/加载期校验、M2 统一谓词求值器 + explain、M3 派生度量注册表、M4 typed 判定结果、M5 命中策略 + 治理字段、M6a 容差规则接线、M6b `holds` 表 + 释放路径 + 盘点 post 拦截 / 全规则释放 / 审计留痕已实现；见 §11.2.2）
+> **v1.4 变更**: 新增 §13「`notification` 场景」——经 8 家头部产品公开文档复核后，仅「通知路由」值得新增规则场景；给出场景注册（3 处）、规则声明形态、`NotificationDecision` 契约、与 `change_subscriptions` 的优先级、执行链与 M8-1~M8-4 验收。不新增 `rule_type`、不新增表
 > **v1.3 变更**: 新增 §12「M7 接线与闭环」——把 M1–M6b 已实现但未接线/无出口/不可见的 5 处缺口（G-1~G-5）落成 M7-1~M7-4 可实施项，补验收 R-A7~R-A12；§9.9 增 M7 行，§11.1 补承接映射。本节不新增模型，只接线
 > **v1.2 变更**: 撤回「单据 `hold_state` 汇总字段」，`holds` 为唯一事实源，单据侧不落冗余状态（§10.4、TBD-6、TBD-11）
 > **v1.1 变更**: `hit_policy` 由 `priority_first` 修正为 `first`（§10 TBD-9）；`hold` / `warn_ack` 落点确定（§10 TBD-6/7）；治理字段分两档（§10 TBD-8）
@@ -488,8 +489,9 @@ GroupNode { connector: and|or|not, children[] }
 | M4 | typed 判定结果 | approval 结果不出现在 `ValidationDecision.findings` **（已实现 2026-11-10：`meta/core/rule_decisions.py`，`resolve_requirement()` 返回 `ApprovalRequirement`）** |
 | M5 | `hit_policy` + 治理字段 + 试算 | 规则中心可见 `version / effective_from / priority`；试算给出逐条 explain **（已实现 2026-11-10：`meta/core/rule_hit_policy.py` 封闭词表 + `ORDER_BY` 唯一真源；`validate_hit_policies()` 报 `RULE_HIT_POLICY_INVALID / RULE_OVERLAP`；validation 页签补三列）** |
 | M7 | **接线与闭环**（§12） | M7-1 加载期校验真接线；M7-2 治理字段 + `order_by` 可见可筛；M7-3 `decision.action` 分派 + holds HTTP/UI；M7-4 配置页 draft/publish 闭环 + 单条 CRUD + health/explain。**验收见 R-A7~R-A12** |
+| M8 | **通知场景**（§13） | M8-1 注册表 + 规则解析 + 5 项加载期校验；M8-2 `NotificationDecision` + trace handler；M8-3 收件人/模板解析 + 去重 + dispatcher 接线；M8-4 与 `change_subscriptions` 三层优先级。**验收见 R-A13~R-A16** |
 
-**验收标准 R-A1 ~ R-A12**
+**验收标准 R-A1 ~ R-A16**
 
 - **R-A1** 任意 `rule_type × action` 组合，非法组合在配置期被拒绝。
 - **R-A2** 同一条件在审批策略与校验规则中引用，求值结果一致（同一求值器）。
@@ -503,6 +505,10 @@ GroupNode { connector: and|or|not, children[] }
 - **R-A10**（M7-4）配置页面可完成「改值 → 草稿 → 试算 → 发布 → 回滚 → 历史」闭环；单条规则 CRUD 仅对 `configurable=True` 来源开放；`health` 页签显示 `validate_all` 结果。
 - **R-A11**（场景 / 构建器）条件构建器可选规则因子并保存，保存后 `POST /simulate` 可求值；场景解释读 `trace_policy`、选择读 `selection_hit_policy`，两者不再混用。
 - **R-A12**（回归）以上每条均有单测或 E2E 覆盖；`python d:\filework\test.py --all` 无新增失败，`--failed` 串行复跑清零。
+- **R-A13**（M8-1）非法 `event_name / channel / recipient.kind / dedupe` 在加载期报稳定 code；`notification` 不出现在 `NOT_INSTRUMENTED_SOURCES`。
+- **R-A14**（M8-2）`trace.scenarios` 含 `notification`，节点 stage=`notify`；未命中/被抑制时 `suppress_reason` 非空；绝不落入 `_doc_flow` 分支。
+- **R-A15**（M8-3）同一事件重复消费、或规则与订阅指向同一收件人同一渠道，只产生一条投递；`_handle_notify` 既有 payload 键不变。
+- **R-A16**（M8-4）规则命中时订阅者默认不再重复打扰（可经 `augment_subscribers` 打开）；订阅侧记为 `duplicate_suppressed` 且可在 explain 中看到。
 
 ---
 
@@ -914,3 +920,206 @@ M1–M6b 的能力已写进代码，但有 5 处「已实现、未接线 / 无�
 - 不做规则版本 diff / 双跑（`simulate.config_modes` 的 `baseline / draft / both` 已够用）。
 - `unique` 语义重叠识别仍为 lint 下界（不识别 `>100` vs `>=100`）。
 - `holds.release_reason`（TBD-12）、`approval_policies.version` 补列不在 M7 范围。
+
+---
+
+## 13. `notification` 场景（v1.4，2026-11-16）
+
+### 13.1 定位与边界
+
+**定义**：`notification` 场景回答「一次事件发生后，要不要发、发给谁、走哪个渠道、用哪套文案」，是 `change_events` 的**消费侧路由规则**。
+
+| 属于本场景 | 不属于本场景 |
+|---|---|
+| 发送条件（复用 L1 谓词求值） | 投递执行（`change_event_dispatcher`） |
+| 收件人组解析（角色 / 记录属主 / 创建人 / 关注者） | 重试 / 退避 / 死信（`event_outbox`） |
+| 渠道选择（`in_app / email / sms / webhook / im`） | 模板内容维护（`notification_templates`） |
+| 模板引用 | 用户自订阅（`change_subscriptions`，见 §13.6） |
+| 抑制原因（为何没发） | 收件箱已读 / 忽略（`notification_inbox`） |
+
+本场景只产出 `NotificationDecision`，不建第二套通知系统；执行仍走 M2 已有链路。
+
+### 13.2 头部产品复核（判定依据）
+
+| 对象 | 头部做法 | 是否规则模型 |
+|---|---|---|
+| 通知路由 / 发送时机 | ServiceNow 「When to Send」三选一（record inserted or updated / event fired / triggered）+ 条件；SAP Output Management 用 BRF+ 决策表依次判定相关性 → 渠道 → 收件人 → 表单；Workday 需 trigger 与 condition rule **同时满足**才发；Jira Automation `When / If / Then` | **是** |
+| 附件类型 / 大小 | ServiceNow `glide.attachment.extensions` 为系统属性（逗号分隔允许列表）；Salesforce 组织级安全设置 + 记录级 validation rule / 组件 `accept` | 否（静态声明 + `validation × block`） |
+| 关联角色 / 参与者 | Workday recipient / group / partner role 为固定词表 | 否（枚举契约） |
+| 审计保留期 | Salesforce `HistoryRetentionPolicy`：生产默认 18 个月归档、归档最长 10 年，按对象声明 | 否（静态元数据） |
+| 幂等键 | Stripe `Idempotency-Key`：客户端生成、仅 POST、至少保留 24h、同键不同参数报 `idempotency_error` | 否（传输层契约） |
+
+结论：只有「通知路由」同时满足四判据（条件分支 / 处置动作 / explain 与治理 / 业务频改），其余对象维持现状。
+
+### 13.3 注册表增补（唯一入口 `meta/core/rule_scenarios.py`）
+
+```python
+ScenarioSpec(
+    scenario='notification', source='notification',
+    semantic_class='action', semantic_type='notification',
+    legacy_rule_type='trigger', trace_policy='all',
+    factor_keys=('object_type', 'event_name', 'org_id'),
+    instrumented=True, configurable=False, publishable=False,
+    stage='notify', handler='notification', global_projection=False,
+)
+```
+
+三处改动：
+
+1. `SCENARIOS` 追加上述 `ScenarioSpec`；
+2. `SOURCE_ORDER` 末尾追加 `'notification'`；
+3. `SOURCE_CARRIERS['notification'] = 'bo_yaml'`——规则写在 BO YAML `rules`（`type: trigger` + `source_tags: [notification]`），与 `validation` 同构，零 DDL。
+
+不动的三处：
+
+- `rule_action_matrix.py`：`trigger` 已允许 `{route, notify, default}`，`_handle_notify` 已存在；
+- `RULE_TARGETS`：一期 `configurable=False`，不开配置写口；
+- `SOURCES / NOT_INSTRUMENTED_SOURCES / SCENARIO_FACTOR_KEYS / TRACE_SCENARIOS / TRACE_STAGES / TRACE_SCENARIO_HANDLERS / DIMENSION_FIELDS`：全部派生，不手写第二份清单。
+
+**已知接线坑（必须同时处理）**：`rule_trace_service._run_scenario()`（`meta/core/rule_trace_service.py:418-433`）是 `if/elif` 硬编码，`else` 分支**落到 `_doc_flow`**。只注册 `handler='notification'` 而不补 `elif`，trace 会把通知场景当单据流静默求值——不报错、结果错。M8-2 验收必须覆盖「`notification` 节点 stage=`notify`，且不出现 doc_flow 语义」。
+
+### 13.4 规则声明形态
+
+```yaml
+# meta/schemas/<bo>.yaml
+rules:
+  - id: po_confirmed_notice
+    name: 采购订单确认提醒
+    type: trigger
+    source_tags: [notification]
+    event_name: bo.status_changed
+    condition: "new_status = 'confirmed' AND amount >= 10000"
+    channels: [in_app, email]
+    recipients:
+      - kind: record_owner
+      - kind: role
+        ref: purchase_manager
+    template: bo.status_changed
+    dedupe: per_recipient
+    augment_subscribers: false   # TBD-15：默认不叠加自订阅者
+    priority: 10
+    effective_from: "2026-11-01"
+```
+
+加载期校验并入 M7-1 的 `validate_all` 九域，新增错误码：
+
+| 检查 | 规则 | 错误码 |
+|---|---|---|
+| `event_name` 已登记 | ∈ `meta/core/event_names.ALL_EVENTS` | `RULE_NOTIFICATION_EVENT_UNKNOWN` |
+| `channels` 合法 | ⊆ `change_event_dispatcher.DELIVERY_CHANNELS` | `RULE_NOTIFICATION_CHANNEL_INVALID` |
+| `recipients[].kind` 合法 | ∈ `{record_owner, creator, role, user, followers}` | `RULE_NOTIFICATION_RECIPIENT_KIND_INVALID` |
+| `template` 可解析 | 存在于 `notification_templates.event_name`；缺失回退事件默认文案，不阻断 | `RULE_NOTIFICATION_TEMPLATE_MISSING`（warning） |
+| `dedupe` 合法 | ∈ `{per_event, per_recipient}` | `RULE_NOTIFICATION_DEDUPE_INVALID` |
+
+**收件人事实源（2026-11-17 核实）**：`record_owner` 读 `owner_id`（缺失回退 `created_by`）、`creator` 读 `created_by`，二者均为 schema aspect 列，CRUD 事件 payload 由 `OutboxInterceptor._load_row` 带出整行，可稳定解析。`followers` 依赖 `follower_ids` / `followers` 字段，当前 schema 与事件 payload **均无该事实源**，解析为空 → 按 fail-closed 抑制（`recipient_unresolved`）；启用前需先声明关注人字段或改用 `role` / `user`。
+
+### 13.5 typed decision（对齐 FR-004）
+
+```python
+NotificationDecision = {
+    'matched': bool,
+    'send': bool,
+    'channels': ['in_app', 'email'],
+    'recipients': [{'kind': 'role', 'ref': 'purchase_manager', 'user_ids': [7, 9]}],
+    'template': 'bo.status_changed',
+    'dedupe_key': '<hash>',
+    'suppress_reason': None | 'no_rule_matched' | 'channel_unsupported'
+                       | 'recipient_unresolved' | 'duplicate_suppressed' | 'rule_disabled',
+    'explain': [{'field': 'new_status', 'op': '=', 'expected': 'confirmed',
+                 'actual': 'confirmed', 'passed': True}],
+}
+```
+
+- 不得塞进 `ValidationDecision.findings`，也不得把 `send=false` 表达成 `severity=info`。
+- `recipients[].user_ids` 由 actor 目录（M1-01）解析；解析为空 → `recipient_unresolved`（见 TBD-16），禁止静默降级为管理员。
+
+### 13.6 与 `change_subscriptions` 的优先级
+
+`change_subscription` 是**用户自订阅（无条件广播）**，`notification` 规则是**条件化路由**。共存时按三层解析：
+
+| 层 | 载体 | 触发条件 | 行为 |
+|---|---|---|---|
+| L1 规则层 | BO YAML `type: trigger` + `source_tags: [notification]` | 事件消费时 | 命中即接管：收件组 / 渠道 / 模板由规则决定 |
+| L2 订阅层 | `change_subscriptions` | ①规则未命中，或②规则声明 `augment_subscribers: true` | 订阅者作为补充收件人 |
+| L3 默认层 | 无 | 都未命中 | 不发送，事件标记 `skipped / no_subscriber`（保持现状） |
+
+去重唯一键：`{event_id}:{channel}:{recipient_key}:{template}`，`recipient_key` = `user:<id>` 或 `role:<code>`。同一事件 → 同一收件人 → 同一渠道只投一次；规则与订阅重叠时规则优先，订阅侧记 `duplicate_suppressed` 而不是静默丢弃（必须可解释）。
+
+### 13.7 执行链与同步/异步边界
+
+```
+业务写事务 ─ enqueue_event(dedupe_key) ─▶ event_outbox
+                                          │ worker / dispatcher
+                                          ▼
+                     notification_rule_service.evaluate(event)   ← 同步、可 explain
+                                          │ NotificationDecision
+                                          ▼
+                     收件人解析（actor 目录 / 角色词表）+ 模板解析
+                                          │
+                                          ▼
+              ChangeEventDispatcher.dispatch(event_id, event)     ← 异步投递（重试 / 退避 / 死信）
+```
+
+- 判定同步、投递异步：判定失败不影响业务写；投递失败由 outbox 按 `RETRY_BACKOFF_SECONDS` 退避重试。
+- `_handle_notify`（`meta/core/rule_dispatcher.py:196-209`）当前只接收注入 callable，payload 为 `rule_key / object_type / record_id / message`。M8-3 **只增键不改旧键**：追加 `event_id / channels / recipients / template / dedupe_key`。
+- 规则未声明 `channels` → 取模板 `channels`；模板也未声明 → `in_app`（唯一默认，禁止「默认为全渠道」造成外发事故）。
+
+### 13.8 trace / explain 契约
+
+- `stage='notify'`、`trace_policy='all'`：必须能回答「为何**没**发」，`first` 会隐藏未命中规则。
+- 节点两类：`rule_hit`（`field / op / expected / actual / passed`）+ `routing`（`channels / recipients / template / dedupe_key`）。
+- 未发送时 `suppress_reason` 必填且进 explain，禁止空原因。
+- 规则中心「通知」页签由 `SOURCES` 派生自动出现，前端不硬编码来源清单。
+
+### 13.9 治理
+
+| 字段 | 取值 | 理由 |
+|---|---|---|
+| `priority` | 数值大者优先（`priority DESC, effective_from DESC, id DESC`） | 与 approval 域一致；`MetaRule` 默认域是「小者先执行」，须在域内注释写清（§11.1 #6） |
+| `hit_policy` | 运行期 `first`；`unique` 仅 lint | 一条事件只应命中一条路由规则；`unique` 检测「同 `object_type + event_name + priority` 重复」 |
+| `effective_from / effective_to` | 可选 | 复用 M7-2 治理字段 |
+| `version` | YAML 声明 | 复用 `MetaRule.version` |
+
+### 13.10 里程碑与验收
+
+| 里程碑 | 内容 | 验收 |
+|---|---|---|
+| M8-1 | 注册表 3 处 + `yaml_loader` 解析 + 5 项加载期校验 | R-A13：非法 `event_name / channel / recipient.kind` 启动期报错，错误码稳定 |
+| M8-2 | `notification_rule_evaluator` + `NotificationDecision` + trace handler（含 `rule_trace_service` elif 分支） | R-A14：trace 出现 `notify` 节点；未命中给出 `suppress_reason`；不落 doc_flow |
+| M8-3 | 收件人 / 模板解析 + `dedupe_key` + dispatcher 接线 + `_handle_notify` payload 扩展 | R-A15：同事件重复消费只投一次；payload 旧键不变 |
+| M8-4 | 与 `change_subscriptions` 三层优先级 + 抑制原因 + outbox 指标 + 规则中心通知页签 | R-A16：规则与订阅重叠时规则优先，订阅记 `duplicate_suppressed` |
+
+**测试落点**：`meta/tests/test_notification_rule_scenarios.py`（注册表 + 校验）、`meta/tests/test_notification_rule_evaluator.py`（决策 / explain / 抑制）、`meta/tests/test_notification_rule_wiring.py`（去重 / payload / 优先级）。入口统一 `python d:\filework\test.py --file <path>`。
+
+### 13.11 明确不做
+
+- 不新增 `RuleType`（复用 `trigger`）、不新增 `notification_rules` 表（借 BO YAML + `notification_templates / notification_deliveries / notification_inbox / event_outbox` 四张既有表）。
+- 不做渠道级自定义重试策略；不做模板规则化（模板是内容资产，不是条件）。
+- 不做附件白名单 / 关联角色规则化：附件 = 组织级静态声明 + `validation × block` 两层；关联角色 = 枚举契约。
+- 不做审计保留期规则分级：`MetaObject.audit_retention_months` 保持静态元数据。
+- 不做幂等键规则化：`idempotency.build_key` 属传输层契约。
+
+### 13.12 决策（2026-11-16）
+
+| 编号 | 决策 | 头部依据 | 落地影响 |
+|---|---|---|---|
+| TBD-13 | **事件名保持闭集**：禁止 `*.` 通配，新事件必须先登记进 `event_names.ALL_EVENTS` | ServiceNow「只能响应已在 Event Registry 注册的事件」，通知「Event is fired」只能选已登记事件 | 加载期以 `ALL_EVENTS` 做枚举校验（R-A13 不变）；新增业务事件 = 登记一行 + 模板种子一条 |
+| TBD-14 | **一期支持多渠道并行**：`channels` 为数组，一次决策可同时投 `in_app + email` | SAP S/4HANA 支持「单个单据同时打印与邮件」（multiple outputs for a single document） | `NotificationDecision.channels[]`；投递按渠道各自建 delivery，去重键含 `channel` |
+| TBD-15 | **规则优先，默认不叠加订阅者**：`augment_subscribers` 默认 `false`，仅显式声明时并入订阅者 | Jira 通知方案按事件配置收件人，watcher 只有被显式加入方案才收，不是自动并集；GitHub 的「参与 / @提及必达」属强制类，等价于规则里显式写收件人 | 订阅侧重叠记 `duplicate_suppressed`；需要必达时在规则里声明 `augment_subscribers: true` 或把 `followers` 列为 recipients |
+| TBD-16 | **fail-closed**：收件人解析为空则不发送并记 `recipient_unresolved`，禁止回退管理员 | GitHub 未 watch / 未参与即不通知，无管理员兜底机制 | explain 必带 `suppress_reason`；新增指标 `notification_suppressed_total{reason}`，连续升高告警 |
+
+> 决策边界说明：TBD-15 的「不叠加」只约束**同渠道同收件人**的重复打扰，不抑制规则自身声明的收件人；`duplicate_suppressed` 必须进 explain，否则视为违规（R-A16）。
+
+**取证来源（检索日 2026-11-16）**
+
+- ServiceNow When to Send：<https://devportaldocs.service-now.com/dev.do#!/learn/courses/orlando/app_store_learnv2_automatingapps_orlando_automating_application_logic/app_store_learnv2_automatingapps_orlando_notifications/app_store_learnv2_automatingapps_orlando_when_to_send>
+- ServiceNow `glide.attachment.extensions`：<http://raw.githubusercontent.com/ServiceNow/ServiceNowDocs/australia/markdown/platform-administration/t_DisablingTheDragAndDropFeature.md>
+- SAP S/4HANA Output Management（BRF+ 决策表；第三方实施指南，官方 BRF+ 页面未直接命中，仅作旁证）：<https://thesdvault.com/sap-output-management-s4hana>
+- Workday Business Process Configuration（trigger + condition rule 双条件）：<https://doc.workday.com/workday-education/en-us/course-manuals/student-for-administrators/business-process-configuration.html>
+- Jira Automation（When / If / Then）：<https://support.atlassian.com/jira-service-management-cloud/docs/how-do-when-if-and-then-statements-work-for-automation/>
+- Salesforce Field Audit Trail `HistoryRetentionPolicy`：<https://developer.salesforce.com/docs/atlas.en-us.208.0.field_history_retention.meta/field_history_retention/field_audit_trail.htm>
+- Stripe Idempotency：<https://docs.stripe.com/error-low-level#idempotency>
+- ServiceNow Event Registry（只能响应已注册事件）：<https://servicenow.github.io/sdk/4.7.0/guides/registering-events-guide>
+- Jira 通知方案收件人（watcher 需显式加入）：<https://confluence.atlassian.com/adminjiraserver112/creating-a-notification-scheme-1688897064.html>
+- SAP 输出管理多渠道（单单据可同时打印与邮件）：<https://cloudbook.co.in/blog/sap-s4-hana-mm-output-determination/>
+- GitHub 通知（watch / 参与才通知，无管理员兜底）：<https://github.blog/2012-08-06-notifications-stars/>

@@ -358,8 +358,9 @@ fields:
 # ────────────────────────────────────────────
 rules:
   - id: plan_task
-    name: 计划活动
+    name: 计划
     type: state_transition
+    action_ref: project_task:plan
     state_field: status
     from_states: [draft]
     to_state: planned
@@ -370,8 +371,9 @@ rules:
       confirm_message: "确认该活动进入已计划状态？"
 
   - id: start_task
-    name: 开始活动
+    name: 开始
     type: state_transition
+    action_ref: project_task:start
     state_field: status
     from_states: [planned]
     to_state: in_progress
@@ -382,8 +384,9 @@ rules:
       confirm_message: "确认开始该活动？"
 
   - id: complete_task
-    name: 完成活动
+    name: 完成
     type: state_transition
+    action_ref: project_task:complete
     state_field: status
     from_states: [in_progress]
     to_state: done
@@ -394,8 +397,9 @@ rules:
       confirm_message: "确认该活动已完成？"
 
   - id: cancel_task
-    name: 取消活动
+    name: 取消
     type: state_transition
+    action_ref: project_task:cancel
     state_field: status
     from_states: [draft, planned, in_progress]
     to_state: cancelled

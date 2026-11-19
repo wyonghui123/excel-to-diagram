@@ -147,6 +147,15 @@ FLAGS: Tuple[EnvFlag, ...] = (
         owner="meta/core/yaml_loader.py",
         evidence="spec-rule-model §11.1：先告警一轮再考虑严格模式",
     ),
+    EnvFlag(
+        name="OUTBOX_RETRY_BACKOFF",
+        value="0",
+        phase="configure",
+        mode="setdefault",
+        purpose="关闭 outbox 失败退避（next_retry_at），使测试可连续打满重试轮次",
+        owner="meta/core/event_outbox.py",
+        evidence="spec-platform-common-capabilities §8 R8：退避参数可配置，测试固定为 0",
+    ),
 )
 
 # 只做观测、不由本模块设置的开关（供基线/诊断输出展示真实运行态）。

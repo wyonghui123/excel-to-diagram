@@ -30,6 +30,9 @@ SCHEDULE_ONLY = [RULES[0]]
 def _trace(monkeypatch, rules, object_type):
     monkeypatch.setattr(provider, 'list_doc_flow_rules',
                         lambda data_source: list(rules))
+    # _doc_flow 会幂等兜底建表/加列；本用例只验证节点组契约，不需要真实数据源。
+    monkeypatch.setattr(provider, 'ensure_doc_flow_rule_table',
+                        lambda data_source: None)
     return RuleTraceService()._doc_flow(
         object_type, object(), time.perf_counter())
 

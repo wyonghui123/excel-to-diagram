@@ -217,8 +217,9 @@ async function loadStatusEnum() {
   }
 }
 
-onMounted(async () => {
-  await loadStatusEnum()
+onMounted(() => {
+  // 枚举仅用于筛选下拉项，不应阻塞列表首屏（后端旧版本无枚举端点时列表仍可用）
+  void loadStatusEnum()
   load()
 })
 </script>

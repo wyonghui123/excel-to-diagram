@@ -29,6 +29,22 @@ def init_audit_services(data_source=None):
     _data_source = data_source
 
 
+def _tenant_condition():
+    """[租户模型 P2] audit_logs 租户谓词；无列 / 开关关闭时返回 ('', [])。"""
+    try:
+        from meta.core.tenant_sql_guard import tenant_condition
+
+        return tenant_condition('audit_logs', _data_source)
+    except Exception:  # noqa: BLE001 —— 未迁移库 / 探针失败
+        return '', []
+
+
+def _tenant_sql():
+    """返回 (where 片段, and 片段, 参数) 供各查询复用。"""
+    clause, params = _tenant_condition()
+    return (f"WHERE {clause}" if clause else ''), (f" AND {clause}" if clause else ''), params
+
+
 def _require_audit_log_read():
     """[BMRD-2026-06-14] 审计日志读权限校验 — admin/* 旁路, 否则需要 audit_log:read."""
     user = get_current_user()
@@ -43,6 +59,15 @@ def _require_audit_log_read():
         'message': '缺少权限: audit_log:read',
         'error_code': 'permission.audit_log.read.missing',
     }, 403)
+
+def _business_table(entity: str) -> str:
+    """表名走层级 / 元模型 SSOT；未声明时回退 BUSINESS_KEY_METADATA 字面量。"""
+    from meta.core.hierarchy_loader import get_table_map
+    from meta.core.metadata_resolver import MetadataResolver
+    return (get_table_map().get(entity)
+            or MetadataResolver.get_table_name(entity)
+            or (BUSINESS_KEY_METADATA.get(entity) or {}).get('table', entity))
+
 
 # 业务对象元数据定义 - 定义各对象类型的business key配置
 BUSINESS_KEY_METADATA = {
@@ -127,10 +152,10 @@ def get_audit_logs():
         action = request.args.get('action', '')
         object_type = request.args.get('object_type', '')
         object_id = request.args.get('object_id', '')
-        # [FIX 2026-08-30] Spec 16 别名归一化: user_group → org
-        # 前端 OrgManagement 详情仍以 'user_group' 作为 objectType 查询审计日志,
-        # 而 Spec 16 迁移后审计日志写入 object_type='org', 直接按 alias 查询返回空。
-        # 用 registry 别名解析 (org.yaml semantics.aliases) 归一到规范 object_type。
+        # [清理 2026-11-18] Spec 16 别名归一化走 registry aliases。
+        # 注意: org.yaml 已移除英文别名 user_group（registry.get 返回 None），
+        # 因此 'user_group' 按字面量查询历史审计行；新写入统一为 'org'
+        # （org_api 关联审计已改 src_type='org'）。
         if object_type:
             try:
                 from meta.core.models import registry
@@ -245,6 +270,11 @@ def get_audit_logs():
             conditions.append("log_level = ?")
             params.append(log_level)
 
+        _tc, _tp = _tenant_condition()
+        if _tc:
+            conditions.append(_tc)
+            params.extend(_tp)
+
         where_clause = " AND ".join(conditions) if conditions else "1=1"
 
         # 验证排序字段
@@ -330,14 +360,16 @@ def get_audit_log_detail(log_id):
     if perm_check:
         return perm_check
     try:
-        cursor = _data_source.execute("""
+        _tc, _tp = _tenant_condition()
+        detail_where = "id = ?" + (f" AND {_tc}" if _tc else "")
+        cursor = _data_source.execute(f"""
             SELECT id, object_type, object_id, action, field_name, old_value, new_value,
                    user_id, user_name, ip_address, user_agent, created_at, trace_id,
                    transaction_id, status, retry_count, error_message, agent_id,
                    agent_session_id, tool_call_id, agent_reasoning, extra_data
             FROM audit_logs
-            WHERE id = ?
-        """, [log_id])
+            WHERE {detail_where}
+        """, [log_id, *_tp])
         
         columns = [desc[0] for desc in cursor.description]
         row = cursor.fetchone()
@@ -476,6 +508,11 @@ def export_audit_logs():
             conditions.append("created_at <= ?")
             params.append(end_date + ' 23:59:59')
         
+        _tc, _tp = _tenant_condition()
+        if _tc:
+            conditions.append(_tc)
+            params.extend(_tp)
+
         where_clause = " AND ".join(conditions) if conditions else "1=1"
         
         # 查询数据（限制最多导出10000条）
@@ -528,14 +565,15 @@ def get_failed_audit_logs():
         return error_response('您没有执行此操作的权限，需要管理员权限', status=403)
     
     try:
-        cursor = _data_source.execute("""
+        _where, _and, _tp = _tenant_sql()
+        cursor = _data_source.execute(f"""
             SELECT id, object_type, object_id, action, field_name, error_message,
                    retry_count, created_at
             FROM audit_logs
-            WHERE status = 'failed'
+            WHERE status = 'failed'{_and}
             ORDER BY created_at DESC
             LIMIT 100
-        """)
+        """, _tp)
         
         columns = [desc[0] for desc in cursor.description]
         logs = [dict(zip(columns, row)) for row in cursor.fetchall()]
@@ -556,62 +594,70 @@ def get_audit_overview():
     if perm_check:
         return perm_check
     try:
+        _where, _and, _tp = _tenant_sql()
+
         # 按操作类型统计
-        cursor = _data_source.execute("""
+        cursor = _data_source.execute(f"""
             SELECT action, COUNT(*) as count
             FROM audit_logs
+            {_where}
             GROUP BY action
             ORDER BY count DESC
-        """)
+        """, _tp)
         action_stats = [{'action': row[0], 'count': row[1]} for row in cursor.fetchall()]
         
         # 按对象类型统计
-        cursor = _data_source.execute("""
+        cursor = _data_source.execute(f"""
             SELECT object_type, COUNT(*) as count
             FROM audit_logs
+            {_where}
             GROUP BY object_type
             ORDER BY count DESC
             LIMIT 10
-        """)
+        """, _tp)
         object_stats = [{'object_type': row[0], 'count': row[1]} for row in cursor.fetchall()]
         
         # 按用户统计
-        cursor = _data_source.execute("""
+        cursor = _data_source.execute(f"""
             SELECT user_name, COUNT(*) as count
             FROM audit_logs
-            WHERE user_name IS NOT NULL AND user_name != ''
+            WHERE user_name IS NOT NULL AND user_name != ''{_and}
             GROUP BY user_name
             ORDER BY count DESC
             LIMIT 10
-        """)
+        """, _tp)
         user_stats = [{'user_name': row[0], 'count': row[1]} for row in cursor.fetchall()]
         
         # 总数
-        cursor = _data_source.execute("SELECT COUNT(*) FROM audit_logs")
+        cursor = _data_source.execute(f"SELECT COUNT(*) FROM audit_logs {_where}", _tp)
         total = cursor.fetchone()[0]
         
         # 失败数
-        cursor = _data_source.execute("SELECT COUNT(*) FROM audit_logs WHERE status = 'failed'")
+        cursor = _data_source.execute(
+            f"SELECT COUNT(*) FROM audit_logs WHERE status = 'failed'{_and}", _tp)
         failed = cursor.fetchone()[0]
         
         today_str = datetime.now().strftime('%Y-%m-%d')
 
         cursor = _data_source.execute(
-            "SELECT COUNT(*) FROM audit_logs WHERE created_at >= ?", [today_str]
+            f"SELECT COUNT(*) FROM audit_logs WHERE created_at >= ?{_and}",
+            [today_str, *_tp]
         )
         today_count = cursor.fetchone()[0]
 
         cursor = _data_source.execute(
-            "SELECT COUNT(*) FROM audit_logs WHERE log_category = 'security'"
+            f"SELECT COUNT(*) FROM audit_logs WHERE log_category = 'security'{_and}",
+            _tp
         )
         security_count = cursor.fetchone()[0]
 
-        cursor = _data_source.execute("""
+        cursor = _data_source.execute(f"""
             SELECT COALESCE(log_category, 'business'), COUNT(*) as count
             FROM audit_logs
+            {_where}
             GROUP BY log_category
             ORDER BY count DESC
-        """)
+        """, _tp)
         category_stats = [{'category': row[0], 'count': row[1]} for row in cursor.fetchall()]
 
         days = request.args.get('days', 7, type=int)
@@ -621,8 +667,9 @@ def get_audit_overview():
             from datetime import timedelta
             day = (datetime.now() - timedelta(days=i)).strftime('%Y-%m-%d')
             cursor = _data_source.execute(
-                "SELECT COUNT(*) FROM audit_logs WHERE created_at >= ? AND created_at < ?",
-                [day, (datetime.now() - timedelta(days=i - 1)).strftime('%Y-%m-%d') if i > 0 else (datetime.now() + timedelta(days=1)).strftime('%Y-%m-%d')]
+                f"SELECT COUNT(*) FROM audit_logs "
+                f"WHERE created_at >= ? AND created_at < ?{_and}",
+                [day, (datetime.now() - timedelta(days=i - 1)).strftime('%Y-%m-%d') if i > 0 else (datetime.now() + timedelta(days=1)).strftime('%Y-%m-%d'), *_tp]
             )
             count = cursor.fetchone()[0]
             trend_stats.append({'date': day, 'count': count})
@@ -656,7 +703,7 @@ def _generate_business_key(data_source, object_type: str, object_id: str, field_
     
     Args:
         data_source: 数据源
-        object_type: 对象类型（如 user, role, user_group 等）
+        object_type: 对象类型（如 user, permission_set, org 等）
         object_id: 对象ID
         field_name: 变更的字段名（可选）
         new_value: 字段的新值（可选）
@@ -713,7 +760,7 @@ def _generate_business_key(data_source, object_type: str, object_id: str, field_
             
             try:
                 cursor = data_source.execute(
-                    f"SELECT {fields_str} FROM {meta['table']} WHERE id = ?",
+                    f"SELECT {fields_str} FROM {_business_table(object_type)} WHERE id = ?",
                     [int(object_id)]
                 )
                 row = cursor.fetchone()

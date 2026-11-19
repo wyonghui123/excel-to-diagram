@@ -18,6 +18,32 @@ id: shipment_line
 name: 交货行
 table_name: shipment_lines
 description: 交货单行（挂载计划行）
+# [阶段二 M3 2026-11-19] 物理数据统一到 delivery_lines，本对象改为只读兼容视图；
+# 写请求经 write_anchor 转发到 shipment_delivery_line（不双写）。
+# 视图列与原表一致（无 line_no：发货行不对外暴露行号，物理 line_no 由触发器生成）。
+object_type: view
+write_anchor: shipment_delivery_line
+view_definition: |
+  SELECT l.id,
+         l.delivery_id,
+         l.schedule_id,
+         l.order_line_id,
+         l.item_id,
+         l.uom_id,
+         l.planned_qty AS qty,
+         l.lot_no,
+         l.serial_no,
+         l.status,
+         l.created_at,
+         l.updated_at,
+         l.project_task_id,
+         l.hu_no,
+         l.hu_type,
+         l.billed_qty,
+         l.tenant_id
+  FROM delivery_lines l
+  WHERE l.delivery_id IN (
+      SELECT id FROM deliveries WHERE doc_type = 'sales_delivery')
 display_name_field: id
 parent_object: shipment
 
@@ -321,13 +347,6 @@ fields:
     semantics:
       meaning: 记录更新时间
       audit_field: true
-
-indexes:
-  - fields: [delivery_id]
-    name: idx_shipment_line_delivery
-  # R-DN-5：同一计划行可挂多张交货单，故 schedule_id 不唯一
-  - fields: [schedule_id]
-    name: idx_shipment_line_schedule
 
 relations:
   - id: shipment_line_to_delivery

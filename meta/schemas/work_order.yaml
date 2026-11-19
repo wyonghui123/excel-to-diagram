@@ -47,6 +47,11 @@ description: 服务工单头（SLA 里程碑见 sla_milestone，服务事件见 
 display_name_field: work_order_no
 aspects: [audit_aspect, document_type_aspect]
 
+# [M1-04 2026-11-16] 附件目标声明式白名单（D-PC-10）：服务工单允许挂接附件
+attachment:
+  enabled: true
+  max_size_mb: 20
+
 semantics:
   meaning: 服务工单
   category: business_document
@@ -704,14 +709,14 @@ fields:
       audit_field: true
 
 # 状态机（B6）：New → In Progress → Waiting → Resolved → Closed；旁支 Cancelled。
-# 受理（accept）与开始（start）都从 New 进入 In Progress：
-#   · 受理 = 客服/调度登记并产生首次响应（side_effect 回填 first_response_at）
-#   · 开始 = 技术员进场开始作业（不重复改写首次响应）
+# 受理 = 客服/调度登记并产生首次响应（side_effect 回填 first_response_at）；
+# 「开始作业」也落在同一条 New→In Progress 边，差异由 first_response_at 是否已写区分。
 # Waiting ↔ In Progress 由 hold / resume 承担；SLA 里程碑随等待暂停 / 顺延。
 rules:
   - id: accept_work_order
-    name: 受理工单
+    name: 受理
     type: state_transition
+    action_ref: work_order:accept
     state_field: status
     from_states: ["New"]
     to_state: "In Progress"
@@ -726,21 +731,12 @@ rules:
       highlight: true
       confirm_message: "受理后将开始 SLA 首响计时，确定受理吗？"
 
-  - id: start_work_order
-    name: 开始作业
-    type: state_transition
-    state_field: status
-    from_states: ["New"]
-    to_state: "In Progress"
-    triggers: [before_update]
-    ui_hints:
-      label: 开始
-      icon: play
-      confirm_message: "确定开始处理该工单吗？"
-
+  # [T3] 受理与开始共用 New→In Progress 一条边，避免同态重复目标边；
+  # 「是否已首响」由 first_response_at 区分，不再用第二条规则表达。
   - id: hold_work_order
-    name: 挂起工单
+    name: 挂起
     type: state_transition
+    action_ref: work_order:hold
     state_field: status
     from_states: ["In Progress"]
     to_state: "Waiting"
@@ -751,8 +747,9 @@ rules:
       confirm_message: "挂起后 SLA 计时暂停，确定挂起吗？"
 
   - id: resume_work_order
-    name: 恢复工单
+    name: 恢复
     type: state_transition
+    action_ref: work_order:resume
     state_field: status
     from_states: ["Waiting"]
     to_state: "In Progress"
@@ -763,8 +760,9 @@ rules:
       confirm_message: "恢复后 SLA 按暂停时长顺延，确定恢复吗？"
 
   - id: resolve_work_order
-    name: 解决工单
+    name: 解决
     type: state_transition
+    action_ref: work_order:resolve
     state_field: status
     from_states: ["In Progress", "Waiting"]
     to_state: "Resolved"
@@ -776,8 +774,9 @@ rules:
       confirm_message: "解决后将结算 SLA 里程碑并回写服务计划行，确定解决吗？"
 
   - id: close_work_order
-    name: 关闭工单
+    name: 关闭
     type: state_transition
+    action_ref: work_order:close
     state_field: status
     from_states: ["Resolved"]
     to_state: "Closed"
@@ -788,8 +787,9 @@ rules:
       confirm_message: "关闭后工单归档，确定关闭吗？"
 
   - id: cancel_work_order
-    name: 取消工单
+    name: 取消
     type: state_transition
+    action_ref: work_order:cancel
     state_field: status
     from_states: ["New", "In Progress", "Waiting"]
     to_state: "Cancelled"

@@ -1,0 +1,448 @@
+# ============================================
+# 统一交付台账（delivery_ledger）— 阶段一只读页面
+# 依据: docs/specs/spec-unified-delivery-2026-11-18.md §4.2 / §4.3 / §8.1
+#
+# [为什么是视图]
+#   阶段一不改任何写入路径。三张旧表（shipments / receipts /
+#   transfer_shipments）仍是唯一写模型；本对象只做统一读面投影，
+#   方向由来源对象与来源单据类型派生，状态归一为里程碑。
+#   不设 write_anchor ⇒ 写请求由 READ_ONLY_VIEW 护栏拒绝。
+#
+# [粒度]
+#   台账页按行展示（v_delivery_line_unified），头级字段
+#   delivery_no / doc_type / direction / header_status 冗余在行上，
+#   可直接按方向 / 类型 / 状态 / 日期筛选，并与旧行表数量合计一致。
+#
+# [同库前提]
+#   SQLite 视图不能跨库 UNION；缺任一基表时 v280 迁移不建视图，
+#   本对象查询返回空，不阻断业务。
+# ============================================
+
+id: delivery_ledger
+name: 交付台账
+table_name: v_delivery_line_unified
+description: 只读统一交付台账：出站交货 / 入站收货 / 内部调拨三方向行级投影
+display_name_field: delivery_no
+object_type: view
+view_definition: |
+  SELECT
+    'shipment' || ':' || CAST(l.id AS TEXT)         AS id,
+    'shipment'                                      AS source_object,
+    l.id                                            AS source_line_id,
+    l.delivery_id                                   AS source_doc_id,
+    h.delivery_no                                   AS delivery_no,
+    CASE WHEN COALESCE(h.document_category, 'standard') = 'return'
+         THEN 'sales_return' ELSE 'sales_delivery' END AS doc_type,
+    'outbound'                                      AS direction,
+    CASE h.status WHEN 'staged' THEN 'released'
+                  WHEN 'delivered' THEN 'arrived'
+                  ELSE h.status END                 AS header_status,
+    NULL                                            AS line_no,
+    l.schedule_id                                   AS schedule_id,
+    l.order_line_id                                 AS order_line_id,
+    l.item_id                                       AS item_id,
+    l.uom_id                                        AS uom_id,
+    l.qty                                           AS planned_qty,
+    CASE WHEN h.status IN ('shipped', 'delivered', 'closed')
+         THEN l.qty END                             AS shipped_qty,
+    CASE WHEN h.status IN ('delivered', 'closed')
+         THEN l.qty END                             AS arrived_qty,
+    CASE WHEN h.status IN ('shipped', 'delivered', 'closed')
+         THEN l.qty END                             AS posted_qty,
+    NULL                                            AS rejected_qty,
+    NULL                                            AS rejection_reason_code,
+    NULL                                            AS rejection_disposition,
+    l.lot_no                                        AS lot_no,
+    l.serial_no                                     AS serial_no,
+    l.hu_no                                         AS hu_no,
+    l.hu_type                                       AS hu_type,
+    NULL                                            AS putaway_location_id,
+    NULL                                            AS reversal_of_line_id,
+    l.status                                        AS status,
+    l.created_at                                    AS created_at,
+    l.updated_at                                    AS updated_at
+  FROM shipment_lines l
+  JOIN shipments h ON h.id = l.delivery_id
+  UNION ALL
+  SELECT
+    'receipt' || ':' || CAST(l.id AS TEXT)          AS id,
+    'receipt'                                       AS source_object,
+    l.id                                            AS source_line_id,
+    l.receipt_id                                    AS source_doc_id,
+    h.receipt_no                                    AS delivery_no,
+    CASE WHEN h.source_doc_type = 'sales_return' THEN 'sales_return'
+         WHEN h.source_doc_type = 'transfer_order' THEN 'internal_transfer'
+         ELSE 'purchase_delivery' END               AS doc_type,
+    CASE WHEN h.source_doc_type IN ('transfer_order', 'work_order', 'intercompany')
+         THEN 'internal' ELSE 'inbound' END         AS direction,
+    h.status                                        AS header_status,
+    l.line_no                                       AS line_no,
+    l.schedule_id                                   AS schedule_id,
+    l.order_line_id                                 AS order_line_id,
+    l.item_id                                       AS item_id,
+    l.uom_id                                        AS uom_id,
+    l.qty_received                                  AS planned_qty,
+    NULL                                            AS shipped_qty,
+    l.qty_received                                  AS arrived_qty,
+    CASE WHEN h.status = 'posted'
+         THEN l.qty_received - COALESCE(l.qty_rejected, 0) END AS posted_qty,
+    COALESCE(l.qty_rejected, 0)                     AS rejected_qty,
+    l.rejection_reason_code                         AS rejection_reason_code,
+    l.rejection_disposition                         AS rejection_disposition,
+    l.lot_no                                        AS lot_no,
+    l.serial_no                                     AS serial_no,
+    l.hu_no                                         AS hu_no,
+    l.hu_type                                       AS hu_type,
+    l.putaway_location_id                           AS putaway_location_id,
+    l.reversal_of_line_id                           AS reversal_of_line_id,
+    l.status                                        AS status,
+    l.created_at                                    AS created_at,
+    l.updated_at                                    AS updated_at
+  FROM receipt_lines l
+  JOIN receipts h ON h.id = l.receipt_id
+  UNION ALL
+  SELECT
+    'transfer_shipment' || ':' || CAST(l.id AS TEXT) AS id,
+    'transfer_shipment'                             AS source_object,
+    l.id                                            AS source_line_id,
+    l.transfer_shipment_id                          AS source_doc_id,
+    h.shipment_no                                   AS delivery_no,
+    'internal_transfer'                             AS doc_type,
+    'internal'                                      AS direction,
+    h.status                                        AS header_status,
+    l.line_no                                       AS line_no,
+    NULL                                            AS schedule_id,
+    l.transfer_order_line_id                        AS order_line_id,
+    ol.item_id                                      AS item_id,
+    ol.uom_id                                       AS uom_id,
+    l.qty                                           AS planned_qty,
+    CASE WHEN h.status = 'posted' THEN l.qty END    AS shipped_qty,
+    NULL                                            AS arrived_qty,
+    CASE WHEN h.status = 'posted' THEN l.qty END    AS posted_qty,
+    NULL                                            AS rejected_qty,
+    NULL                                            AS rejection_reason_code,
+    NULL                                            AS rejection_disposition,
+    NULL                                            AS lot_no,
+    NULL                                            AS serial_no,
+    NULL                                            AS hu_no,
+    NULL                                            AS hu_type,
+    NULL                                            AS putaway_location_id,
+    NULL                                            AS reversal_of_line_id,
+    h.status                                        AS status,
+    l.created_at                                    AS created_at,
+    l.updated_at                                    AS updated_at
+  FROM transfer_shipment_lines l
+  JOIN transfer_shipments h ON h.id = l.transfer_shipment_id
+  LEFT JOIN transfer_order_lines ol ON ol.id = l.transfer_order_line_id
+
+# 只读面：仅 read / list；auto_crud 关闭
+import_export:
+  auto_crud: false
+
+actions:
+  - id: delivery_ledger_read
+    name: 查询交付台账行
+    type: crud
+    method: GET
+    path: "/api/v1/delivery_ledgers/{id}"
+    description: "查询单条交付台账行（合成键 <source_object>:<line_id>）"
+  - id: delivery_ledger_list
+    name: 查询交付台账列表
+    type: crud
+    method: GET
+    path: "/api/v1/delivery_ledgers"
+    description: 按方向 / 单据类型 / 状态 / 日期筛选交付台账
+
+semantics:
+  category: auxiliary
+
+fields:
+  - id: id
+    name: 台账行ID
+    type: string
+    db_column: id
+    required: true
+    unique: true
+    description: "合成主键（<source_object>:<source_line_id>）"
+    semantics:
+      meaning: 跨来源稳定主键
+      primary_key: true
+
+  - id: source_object
+    name: 来源对象
+    type: string
+    db_column: source_object
+    required: true
+    description: shipment / receipt / transfer_shipment
+    enum_values:
+      - value: shipment
+        label: 交货单
+        color: primary
+      - value: receipt
+        label: 收货单
+        color: success
+      - value: transfer_shipment
+        label: 调拨发货单
+        color: warning
+
+  - id: source_line_id
+    name: 来源行ID
+    type: integer
+    db_column: source_line_id
+    required: true
+    description: 旧行表主键
+
+  - id: source_doc_id
+    name: 来源单据ID
+    type: integer
+    db_column: source_doc_id
+    required: true
+    description: 旧单据头主键
+
+  - id: delivery_no
+    name: 交付单号
+    type: string
+    db_column: delivery_no
+    required: true
+    description: delivery_no / receipt_no / shipment_no
+    semantics:
+      meaning: 统一交付业务号
+      searchable: true
+
+  - id: doc_type
+    name: 单据类型
+    type: string
+    db_column: doc_type
+    required: true
+    description: sales_delivery / sales_return / purchase_delivery / internal_transfer
+    enum_values:
+      - value: sales_delivery
+        label: 销售交货
+        color: primary
+      - value: sales_return
+        label: 销售退货
+        color: danger
+      - value: purchase_delivery
+        label: 采购交货
+        color: success
+      - value: internal_transfer
+        label: 内部调拨
+        color: warning
+
+  - id: direction
+    name: 方向
+    type: string
+    db_column: direction
+    required: true
+    description: outbound / inbound / internal（由来源对象与来源单据类型派生）
+    enum_values:
+      - value: outbound
+        label: 出站
+        color: warning
+      - value: inbound
+        label: 入站
+        color: success
+      - value: internal
+        label: 内部
+        color: info
+
+  - id: header_status
+    name: 单据状态
+    type: string
+    db_column: header_status
+    required: true
+    description: 头级里程碑（normalized：staged→released / delivered→arrived）
+    enum_values:
+      - value: draft
+        label: 草稿
+        color: info
+      - value: released
+        label: 已下达
+        color: primary
+      - value: shipped
+        label: 已发运
+        color: warning
+      - value: arrived
+        label: 已到达
+        color: success
+      - value: posted
+        label: 已过账
+        color: success
+      - value: closed
+        label: 已关闭
+        color: info
+      - value: reversed
+        label: 已红冲
+        color: danger
+      - value: cancelled
+        label: 已取消
+        color: danger
+
+  - id: line_no
+    name: 行号
+    type: integer
+    db_column: line_no
+    description: 收货 / 调拨取行号；发运行表无行号，为空
+
+  - id: schedule_id
+    name: 计划行
+    type: integer
+    db_column: schedule_id
+    description: 来源计划行 ID
+
+  - id: order_line_id
+    name: 订单行
+    type: integer
+    db_column: order_line_id
+    description: 来源订单行 ID
+
+  - id: item_id
+    name: 物料
+    type: integer
+    db_column: item_id
+    required: true
+    description: 物料主键
+
+  - id: uom_id
+    name: 单位
+    type: integer
+    db_column: uom_id
+    description: 计量单位
+
+  - id: planned_qty
+    name: 计划数量
+    type: number
+    db_column: planned_qty
+    description: 计划 / 单据数量
+
+  - id: shipped_qty
+    name: 已发数量
+    type: number
+    db_column: shipped_qty
+    description: 头级达到 shipped 之后生效
+
+  - id: arrived_qty
+    name: 已到数量
+    type: number
+    db_column: arrived_qty
+    description: 头级达到 arrived 之后生效
+
+  - id: posted_qty
+    name: 已过账数量
+    type: number
+    db_column: posted_qty
+    description: 头级过账之后生效（收货按净收量）
+
+  - id: rejected_qty
+    name: 拒收数量
+    type: number
+    db_column: rejected_qty
+    description: 仅入站
+
+  - id: rejection_reason_code
+    name: 拒收原因
+    type: string
+    db_column: rejection_reason_code
+    description: 仅入站
+
+  - id: rejection_disposition
+    name: 拒收处置
+    type: string
+    db_column: rejection_disposition
+    description: 仅入站
+
+  - id: lot_no
+    name: 批次号
+    type: string
+    db_column: lot_no
+    description: 批次
+
+  - id: serial_no
+    name: 序列号
+    type: string
+    db_column: serial_no
+    description: 序列号
+
+  - id: hu_no
+    name: 容器号
+    type: string
+    db_column: hu_no
+    description: 包装容器号
+
+  - id: hu_type
+    name: 容器类型
+    type: string
+    db_column: hu_type
+    description: pallet / carton / bin / container / other
+
+  - id: putaway_location_id
+    name: 上架库位
+    type: integer
+    db_column: putaway_location_id
+    description: 仅入站
+
+  - id: reversal_of_line_id
+    name: 红冲原行
+    type: integer
+    db_column: reversal_of_line_id
+    description: 仅入站
+
+  - id: status
+    name: 行状态
+    type: string
+    db_column: status
+    description: 旧行表状态原值
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 来源行创建时间
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 来源行更新时间
+
+# 视图上不建 FK；引用口径留在基表侧
+relations: []
+
+ui_view_config:
+  skip_auto_menu: true
+  list:
+    columns:
+      - field: delivery_no
+        width: 180
+        filterable: true
+      - field: direction
+        width: 90
+        filterable: true
+        filter_type: select
+        render_as: tag
+      - field: doc_type
+        width: 130
+        filterable: true
+        filter_type: select
+        render_as: tag
+      - field: header_status
+        width: 110
+        filterable: true
+        filter_type: select
+        render_as: tag
+      - field: line_no
+        width: 70
+      - field: item_id
+        width: 110
+      - field: planned_qty
+        width: 100
+      - field: shipped_qty
+        width: 100
+      - field: arrived_qty
+        width: 100
+      - field: posted_qty
+        width: 100
+      - field: rejected_qty
+        width: 100
+      - field: created_at
+        width: 170

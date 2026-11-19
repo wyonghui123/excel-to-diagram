@@ -205,6 +205,12 @@ def _handle_notify(decision: Any, ctx: Dict[str, Any]) -> Optional[Dict[str, Any
         'record_id': ctx.get('record_id'),
         'message': str(ctx.get('message') or ''),
     }
+    # [notification M8-3 2026-11-16] 旧键保持不变，仅在有值时追加路由信息。
+    for extra_key in ('event_id', 'channels', 'recipients', 'template',
+                      'dedupe_key', 'suppress_reason'):
+        value = ctx.get(extra_key)
+        if value not in (None, '', [], {}):
+            payload[extra_key] = value
     channel(payload)
     return {'action': NOTIFY, 'rule_key': key, 'channel': 'injected'}
 

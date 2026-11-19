@@ -47,6 +47,8 @@ class ScenarioSpec:
     handler: Optional[str] = None
     #: 运行期选择口径（first / all）；与 trace_policy 正交，未声明表示不参与选择
     selection_hit_policy: Optional[str] = None
+    #: 求值排序键（F-6：命中顺序进元数据，求值与 trace 不各写一份）
+    order_by: Tuple[str, ...] = ('priority', 'rule_key')
     #: 是否参与旧 DIMENSION_FIELDS 并集投影（旧 6 场景专用，新场景应为 False）
     global_projection: bool = True
 
@@ -114,24 +116,43 @@ SCENARIOS: Tuple[ScenarioSpec, ...] = (
         },
         handler='sourcing', global_projection=False,
     ),
+    # [notification M8-1 2026-11-16] spec-rule-model §13.3：
+    # 事件消费侧路由规则；规则写在 BO YAML（type=trigger + source_tags）。
+    ScenarioSpec(
+        scenario='notification', source='notification',
+        semantic_class='action', semantic_type='notification',
+        legacy_rule_type='trigger', trace_policy='all',
+        factor_keys=('object_type', 'event_name', 'org_id'),
+        instrumented=True, configurable=False, publishable=False,
+        stage='notify', handler='notification', global_projection=False,
+    ),
+    # [integration_route P1-1 2026-11-18] spec-rule-model-platform-expansion §6.5：
+    # 事件出站路由（订阅 → 目标端点 → 失败处置），与 notification 并列。
+    # P1-6 已接 trace：instrumented=True + stage='route'/handler='integration'，
+    # 与 notification 同为事件域场景，不再按单据流求值。
+    ScenarioSpec(
+        scenario='integration_route', source='integration',
+        semantic_class='decision', semantic_type='routing',
+        legacy_rule_type='trigger', trace_policy='all',
+        factor_keys=('event_name', 'object_type', 'connection_id'),
+        instrumented=True, configurable=False, publishable=False,
+        stage='route', handler='integration', global_projection=False,
+        selection_hit_policy='all',
+    ),
 )
 
 # 载体序列化顺序（视图 sources / 筛选项展示用；新增来源追加到末尾）
 SOURCE_ORDER: Tuple[str, ...] = (
     'bo_yaml', 'doc_flow', 'approval', 'control_parameter',
-    'line_type', 'state_machine', 'numbering', 'validation',
+    'line_type', 'state_machine', 'numbering', 'validation', 'notification',
+    'integration',
 )
 
-# 逻辑来源 → 实际载体（validation 由 bo_yaml 规则以 source_tags 承载；
-# state_machine 的「状态目录」同样声明在 BO YAML 的 states 段，由 bo_yaml 适配器输出）
+# 逻辑来源 → 实际载体（validation / notification 由 bo_yaml 规则以 source_tags 承载）
 SOURCE_CARRIERS: Mapping[str, str] = {
     'validation': 'bo_yaml',
-    'state_machine': 'bo_yaml',
+    'notification': 'bo_yaml',
 }
-
-# 只读目录来源：有统一读取 adapter（规则中心可见），但不参与 trace 求值。
-# 与 SOURCE_CARRIERS 的区别：它的载体不是任何 instrumented 场景，故单独登记。
-READ_ONLY_SOURCES: Tuple[str, ...] = ('numbering',)
 
 # 全部载体：显式顺序 + 注册表场景引入的新载体
 SOURCES: Tuple[str, ...] = tuple(dict.fromkeys(
@@ -140,10 +161,10 @@ SOURCES: Tuple[str, ...] = tuple(dict.fromkeys(
 
 
 def _covered_sources() -> frozenset:
-    """已有统一读取入口的载体：instrumented 场景来源 + 逻辑来源载体 + 只读来源。"""
+    """已有统一读取入口的载体：instrumented 场景来源 + 逻辑来源的载体。"""
     return frozenset(
         [spec.source for spec in SCENARIOS if spec.instrumented]
-    ) | frozenset(SOURCE_CARRIERS) | frozenset(READ_ONLY_SOURCES)
+    ) | frozenset(SOURCE_CARRIERS)
 
 
 NOT_INSTRUMENTED_SOURCES: Tuple[str, ...] = tuple(

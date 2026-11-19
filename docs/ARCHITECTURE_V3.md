@@ -536,9 +536,9 @@ meta/schemas/*.yaml (140)
 | 服务 | `service_start_date`、`service_end_date`、`billing_method`、`required_resource_type`、`service_duration`、`duration_type` |
 | 套件/配置 | `parent_line_id`、`reference_line_id`、`component_no`、`configuration_id` |
 | 状态 | `status`（open/closed/cancelled）、`fulfillment_status`、`fulfillment_derived_at` |
-| 动作 | `close_sales_order_line`、`cancel_sales_order_line`、`cancel_closed_sales_order_line` |
+| 动作 | `close_sales_order_line`、`cancel_sales_order_line` |
 
-`[事实]` 行状态机在 v0.7 补齐 3 条 `state_transition`：`open → closed`、`open → cancelled`、`closed → cancelled`，`cancelled` 为终态。
+`[事实]` 行状态机在 v0.7 补齐 2 条 `state_transition`：`open → closed`、`open → cancelled`，`cancelled` 为终态；`closed → cancelled` 已于 2026-11-17 按 D-SU-16 删除（已关闭行不可取消）。
 
 ### 2.7 计划行（`sales_order_schedules`）
 
@@ -765,6 +765,8 @@ meta/schemas/*.yaml (140)
 | `party_attribute_values` | `tenant_id, party_id, attribute_id, seq, value_*` |
 
 `[事实]` 值表是**类型化列**（text/number/boolean/date/datetime 各一列），而不是单一 `value` 字符串 —— 这保证排序/范围查询可用。`item_attribute_values` 额外带 `org_id`（同一物料可按组织不同取值），`party_attribute_values` 带 `tenant_id` 但无 `org_id`。
+
+`[约定]` 属性域的 `tenant_id` 语义固定为 **0 = 平台共享层 / 1..N = 租户私有层**，迁移与拦截器不得改写这 4 张表的既有取值；业务数据表的行级租户隔离另见 [spec-tenant-model-2026-11-17](file:///d:/filework/excel-to-diagram/docs/specs/spec-tenant-model-2026-11-17/spec.md)（分类常量集中在 `meta/core/tenancy.py`）。
 
 `[计划]` 扩展属性的词典与取值域设计见 [2026-10-25-attribute-extension-and-dictionary-spec](file:///d:/filework/docs/superpowers/specs/2026-10-25-attribute-extension-and-dictionary-spec.md)（第 1 篇 §1.7 已引）。
 

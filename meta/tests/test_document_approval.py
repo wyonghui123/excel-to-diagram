@@ -23,35 +23,18 @@ from meta.services.approval_task_service import ApprovalTaskService
 from meta.services.document_approval_decision import (
     purchase_order_approve_handler,
     purchase_order_reject_handler,
-)
-from meta.services import sales_contract_approval_decision
-from meta.services.sales_contract_approval_decision import (
-    sales_contract_approve_handler,
-    sales_contract_reject_handler,
+    withdraw_approval,
 )
 from meta.services.document_approval_service import DocumentApprovalResolver
-from meta.services import purchase_contract_approval_decision
-from meta.services.purchase_contract_approval_decision import (
-    purchase_contract_approve_handler,
-    purchase_contract_reject_handler,
-)
 
 _SCHEMA = """
 CREATE TABLE purchase_orders (
     id INTEGER PRIMARY KEY, order_no TEXT, org_id INTEGER, document_type_id INTEGER,
     status TEXT, approval_status TEXT, gross_amount REAL, net_amount REAL
 );
-CREATE TABLE sales_contracts (
-    id INTEGER PRIMARY KEY, contract_no TEXT, status TEXT, approval_status TEXT,
-    approved_by INTEGER, approved_at TEXT, net_amount REAL
-);
-CREATE TABLE purchase_contracts (
-    id INTEGER PRIMARY KEY, contract_no TEXT, status TEXT, approval_status TEXT,
-    approved_by INTEGER, approved_at TEXT, net_amount REAL
-);
 CREATE TABLE approval_policies (
     id INTEGER PRIMARY KEY, code TEXT, name TEXT, scope_bo TEXT,
-    trigger_action TEXT, status TEXT, priority INTEGER,
+    trigger_action TEXT, task_type TEXT, status TEXT, priority INTEGER,
     effective_from TEXT, effective_to TEXT
 );
 CREATE TABLE approval_policy_conditions (
@@ -60,8 +43,9 @@ CREATE TABLE approval_policy_conditions (
 );
 CREATE TABLE approval_policy_steps (
     id INTEGER PRIMARY KEY, policy_id INTEGER, step_no INTEGER,
-    approver_type TEXT, approver_ref TEXT, min_amount REAL, max_amount REAL,
-    approve_mode TEXT, sla_hours INTEGER
+    stage_no INTEGER, approver_type TEXT, approver_ref TEXT,
+    min_amount REAL, max_amount REAL,
+    approve_mode TEXT, action_type TEXT, routing_json TEXT, sla_hours INTEGER
 );
 CREATE TABLE control_parameter_defs (
     id INTEGER PRIMARY KEY, code TEXT UNIQUE, name TEXT, domain TEXT,
@@ -77,7 +61,8 @@ CREATE TABLE tasks (
     id TEXT PRIMARY KEY, code TEXT UNIQUE, title TEXT NOT NULL, type TEXT NOT NULL,
     status TEXT NOT NULL, priority TEXT, app_id TEXT, executor_type TEXT NOT NULL,
     assign_policy TEXT, executor_candidates TEXT, executor_config TEXT,
-    inputs TEXT, doc_ref TEXT, created_by TEXT, created_at TEXT, attempt INTEGER
+    inputs TEXT, doc_ref TEXT, doc_ref_type TEXT, doc_ref_id TEXT,
+    created_by TEXT, created_at TEXT, attempt INTEGER
 );
 INSERT INTO control_parameter_defs
     (id, code, name, domain, value_type, target_bo, default_value, status)
@@ -313,6 +298,8 @@ def test_create_task_fields(conn, ds):
     assert row['status'] == 'waiting_approval'
     assert row['app_id'] == 'procurement'
     assert row['doc_ref'] == '1'
+    assert row['doc_ref_type'] == 'purchase_order'
+    assert row['doc_ref_id'] == '1'
     assert row['created_by'] == 'tester'
     executor = json.loads(row['executor_config'])
     assert executor['decision_actions'] == {
@@ -433,178 +420,58 @@ def test_decide_detects_effect_not_applied(conn, ds, monkeypatch):
     assert result['code'] == 'EFFECT_NOT_APPLIED'
 
 
-# ---------------- 销售合同审批决策（D5） ----------------
+# ---------------- 撤回（withdraw） ----------------
 
-def _insert_contract(conn, contract_id=1, status='draft',
-                     approval_status='pending'):
-    conn.execute(
-        'INSERT INTO sales_contracts (id, contract_no, status, approval_status, '
-        "net_amount) VALUES (?, 'SC-202611-000001', ?, ?, 1000)",
-        [contract_id, status, approval_status])
+def test_withdraw_moves_submitted_back_to_draft(conn, ds, monkeypatch):
+    _insert_order(conn, status='submitted')
+    conn.execute("UPDATE purchase_orders SET approval_status = 'pending'")
+    _patch_ds(monkeypatch, ds)
+    _patch_update(conn, monkeypatch)
 
+    result = withdraw_approval('purchase_order', 1)
 
-def _patch_contract_ds(monkeypatch, ds):
-    monkeypatch.setattr(sales_contract_approval_decision, '_get_ds', lambda: ds)
-
-
-def _patch_contract_update(conn, monkeypatch, apply_change=True):
-    def fake_update(record_id, status, approval_status, approver=None,
-                    approved_at=None):
-        if apply_change:
-            conn.execute(
-                'UPDATE sales_contracts SET status = ?, approval_status = ?, '
-                'approved_by = ?, approved_at = ? WHERE id = ?',
-                [status, approval_status, approver, approved_at, record_id])
-        return _ok_result()
-
-    monkeypatch.setattr(
-        sales_contract_approval_decision, '_execute_update', fake_update)
-
-
-def test_contract_approve_activates_and_stamps_approver(conn, ds, monkeypatch):
-    _insert_contract(conn)
-    _patch_contract_ds(monkeypatch, ds)
-    _patch_contract_update(conn, monkeypatch)
-
-    result = sales_contract_approve_handler({'sales_contract_id': 1}, {'actor': '77'})
-    assert result['success'] is True
-    assert result['data']['new_status'] == 'active'
-    assert result['data']['approval_status'] == 'approved'
-    row = ds.query(
-        'SELECT status, approval_status, approved_by, approved_at '
-        'FROM sales_contracts WHERE id=1')[0]
-    assert row['status'] == 'active'
-    assert row['approval_status'] == 'approved'
-    assert row['approved_by'] == 77
-    assert row['approved_at']
-
-
-def test_contract_approve_requires_approver(conn, ds, monkeypatch):
-    _insert_contract(conn)
-    _patch_contract_ds(monkeypatch, ds)
-    _patch_contract_update(conn, monkeypatch)
-
-    result = sales_contract_approve_handler({'sales_contract_id': 1}, {'actor': 'system'})
-    assert result['success'] is False
-    assert result['code'] == 'APPROVER_REQUIRED'
-    row = ds.query('SELECT status, approval_status FROM sales_contracts WHERE id=1')[0]
-    assert row['status'] == 'draft'
-    assert row['approval_status'] == 'pending'
-
-
-def test_contract_reject_keeps_draft(conn, ds, monkeypatch):
-    _insert_contract(conn)
-    _patch_contract_ds(monkeypatch, ds)
-    _patch_contract_update(conn, monkeypatch)
-
-    result = sales_contract_reject_handler({'id': 1}, {})
     assert result['success'] is True
     assert result['data']['new_status'] == 'draft'
-    row = ds.query('SELECT status, approval_status FROM sales_contracts WHERE id=1')[0]
+    row = ds.query('SELECT status, approval_status FROM purchase_orders WHERE id=1')[0]
     assert row['status'] == 'draft'
-    assert row['approval_status'] == 'rejected'
+    assert row['approval_status'] == 'withdrawn'
 
 
-def test_contract_decide_requires_pending(conn, ds, monkeypatch):
-    _insert_contract(conn, approval_status='not_required')
-    _patch_contract_ds(monkeypatch, ds)
-    result = sales_contract_approve_handler(
-        {'sales_contract_id': 1}, {'actor': '77'})
-    assert result['success'] is False
-    assert result['code'] == 'INVALID_STATUS'
+def test_withdraw_is_idempotent_on_draft(conn, ds, monkeypatch):
+    """重复撤回：已在草稿 → 同值 no-op success，不再写库。"""
+    _insert_order(conn, status='draft')
+    _patch_ds(monkeypatch, ds)
+    called = []
 
-
-def test_contract_decide_same_state_is_noop(conn, ds, monkeypatch):
-    _insert_contract(conn, status='active', approval_status='approved')
-    _patch_contract_ds(monkeypatch, ds)
-    result = sales_contract_approve_handler({'sales_contract_id': 1}, {'actor': '77'})
-    assert result['success'] is True
-    assert result['data']['new_status'] == 'active'
-    assert result['data']['approval_status'] == 'approved'
-
-
-# ---------------- 采购合同审批决策（Wave A D5） ----------------
-
-def _insert_pc_contract(conn, contract_id=1, status='draft',
-                        approval_status='pending'):
-    conn.execute(
-        'INSERT INTO purchase_contracts (id, contract_no, status, '
-        "approval_status, net_amount) VALUES (?, 'PC-202611-00001', ?, ?, 1000)",
-        [contract_id, status, approval_status])
-
-
-def _patch_pc_ds(monkeypatch, ds):
-    monkeypatch.setattr(purchase_contract_approval_decision, '_get_ds',
-                        lambda: ds)
-
-
-def _patch_pc_update(conn, monkeypatch, apply_change=True):
-    def fake_update(record_id, status, approval_status, approver=None,
-                    approved_at=None):
-        if apply_change:
-            conn.execute(
-                'UPDATE purchase_contracts SET status = ?, approval_status = ?, '
-                'approved_by = ?, approved_at = ? WHERE id = ?',
-                [status, approval_status, approver, approved_at, record_id])
+    def fake_update(record_id, status, approval_status):
+        called.append(record_id)
         return _ok_result()
 
-    monkeypatch.setattr(
-        purchase_contract_approval_decision, '_execute_update', fake_update)
+    monkeypatch.setattr(document_approval_decision, '_execute_update', fake_update)
 
+    result = withdraw_approval('purchase_order', 1)
 
-def test_pc_contract_approve_activates_and_stamps_approver(conn, ds, monkeypatch):
-    _insert_pc_contract(conn)
-    _patch_pc_ds(monkeypatch, ds)
-    _patch_pc_update(conn, monkeypatch)
-
-    result = purchase_contract_approve_handler(
-        {'purchase_contract_id': 1}, {'actor': '77'})
     assert result['success'] is True
-    assert result['data']['new_status'] == 'active'
-    assert result['data']['approval_status'] == 'approved'
-    row = ds.query(
-        'SELECT status, approval_status, approved_by, approved_at '
-        'FROM purchase_contracts WHERE id=1')[0]
-    assert row['status'] == 'active'
-    assert row['approval_status'] == 'approved'
-    assert row['approved_by'] == 77
-    assert row['approved_at']
+    assert result['data']['idempotent'] is True
+    assert called == []
 
 
-def test_pc_contract_approve_requires_approver(conn, ds, monkeypatch):
-    _insert_pc_contract(conn)
-    _patch_pc_ds(monkeypatch, ds)
-    _patch_pc_update(conn, monkeypatch)
+def test_withdraw_rejects_other_object_types(conn, ds, monkeypatch):
+    """未提供回退处理器的单据类型 fail-closed（任务侧据此拒绝撤回）。"""
+    _insert_order(conn, status='submitted')
+    _patch_ds(monkeypatch, ds)
 
-    result = purchase_contract_approve_handler(
-        {'purchase_contract_id': 1}, {'actor': 'system'})
+    result = withdraw_approval('transfer_order', 1)
+
     assert result['success'] is False
-    assert result['code'] == 'APPROVER_REQUIRED'
-    row = ds.query(
-        'SELECT status, approval_status FROM purchase_contracts WHERE id=1')[0]
-    assert row['status'] == 'draft'
-    assert row['approval_status'] == 'pending'
+    assert result['code'] == 'WITHDRAW_NOT_SUPPORTED'
 
 
-def test_pc_contract_reject_keeps_draft(conn, ds, monkeypatch):
-    _insert_pc_contract(conn)
-    _patch_pc_ds(monkeypatch, ds)
-    _patch_pc_update(conn, monkeypatch)
+def test_withdraw_rejects_non_submitted_status(conn, ds, monkeypatch):
+    _insert_order(conn, status='confirmed')
+    _patch_ds(monkeypatch, ds)
 
-    result = purchase_contract_reject_handler({'id': 1}, {})
-    assert result['success'] is True
-    assert result['data']['new_status'] == 'draft'
-    row = ds.query(
-        'SELECT status, approval_status FROM purchase_contracts WHERE id=1')[0]
-    assert row['status'] == 'draft'
-    assert row['approval_status'] == 'rejected'
+    result = withdraw_approval('purchase_order', 1)
 
-
-def test_pc_contract_decide_requires_pending(conn, ds, monkeypatch):
-    _insert_pc_contract(conn, approval_status='not_required')
-    _patch_pc_ds(monkeypatch, ds)
-    result = purchase_contract_approve_handler(
-        {'purchase_contract_id': 1}, {'actor': '77'})
     assert result['success'] is False
     assert result['code'] == 'INVALID_STATUS'
-

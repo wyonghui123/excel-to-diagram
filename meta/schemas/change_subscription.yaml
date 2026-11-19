@@ -74,6 +74,8 @@ fields:
           label: 邮件
         - value: webhook
           label: Webhook
+        - value: im
+          label: 即时通讯（飞书）
         - value: sms
           label: 短信
 
@@ -100,6 +102,16 @@ fields:
     description: Webhook签名密钥
     semantics:
       meaning: Webhook请求签名密钥
+    ui:
+      visible: false
+
+  - id: connection_id
+    name: 集成连接
+    type: integer
+    db_column: connection_id
+    description: 引用的 integration_connection.id；有值时优先于 webhook_url（v280）
+    semantics:
+      meaning: 投递所用的集成连接（配置对象）引用
     ui:
       visible: false
 
@@ -134,6 +146,18 @@ fields:
         true: success
         false: info
 
+  - id: action_required
+    name: 需处理
+    type: boolean
+    db_column: action_required
+    required: true
+    default: false
+    description: 站内消息是否需要处理；为 true 时收件箱消息派生待办任务（P1-g）
+    semantics:
+      meaning: 该订阅产生的站内消息是否要求接收人处理
+    ui:
+      widget: switch
+
   - id: created_at
     name: 创建时间
     type: datetime
@@ -157,6 +181,15 @@ indexes:
     name: idx_change_subscriptions_enabled
     description: 按启用状态索引
 
+  - fields: [connection_id]
+    name: idx_change_subscriptions_connection_id
+    description: 按集成连接索引
+
+  - fields: [user_id, object_type, channel]
+    name: uq_change_subscriptions_user_object_channel
+    unique: true
+    description: 同一用户同一对象类型同一通道唯一（P2-1，防重复投递）
+
 relations:
   - id: user
     name: 用户
@@ -167,10 +200,20 @@ relations:
     cardinality: N:1
     description: 订阅用户
 
+  - id: connection
+    name: 集成连接
+    type: reference
+    target: integration_connection
+    source_field: connection_id
+    target_field: id
+    cardinality: N:1
+    description: 订阅使用的集成连接（v280 起由 webhook_url 迁移）
+
 rules:
   - id: enable_subscription
     name: 启用订阅
     type: state_transition
+    action_ref: change_subscription:enable
     state_field: enabled
     from_states: [false]
     to_state: true
@@ -184,6 +227,7 @@ rules:
   - id: disable_subscription
     name: 禁用订阅
     type: state_transition
+    action_ref: change_subscription:disable
     state_field: enabled
     from_states: [true]
     to_state: false

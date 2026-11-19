@@ -66,3 +66,12 @@ repos:
         pass_filenames: false
         always_run: true
         stages: [pre-push]
+
+      # 7. 消息目录契约校验（E/W/I/S、error_code、token 引用）
+      - id: message-catalog-check
+        name: Message catalog (--check)
+        entry: python -m meta.core.message_catalog --check
+        language: system
+        pass_filenames: false
+        files: ^(meta/messages/.*\.ya?ml|meta/core/message_catalog\.py|meta/core/error_codes\.py)$
+        stages: [pre-commit]

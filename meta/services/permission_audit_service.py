@@ -8,8 +8,10 @@
 3. 权限一致性检查报告
 """
 
-from typing import List, Dict, Any, Optional
+from typing import List, Dict, Any, Optional, Sequence, Tuple
 from datetime import datetime
+
+from meta.core.tenant_sql_guard import apply_tenant_scope, tenant_condition
 
 
 class PermissionAuditService:
@@ -18,6 +20,11 @@ class PermissionAuditService:
         self.ds = data_source
         self.data_permission_service = data_permission_service
         self.menu_permission_service = menu_permission_service
+
+    def _scope(self, table: str, sql: str,
+               params: Optional[Sequence[Any]] = None) -> Tuple[str, list]:
+        """[租户模型 P2] 追加租户谓词；非租户表/无列/降级时原样返回。"""
+        return apply_tenant_scope(sql, list(params or []), table, data_source=self.ds)
 
     def _rows_to_dicts(self, cursor) -> List[Dict[str, Any]]:
         rows = cursor.fetchall()
@@ -144,7 +151,8 @@ class PermissionAuditService:
         }
         
         # 总用户数
-        cursor = self.ds.execute("SELECT COUNT(*) FROM users")
+        sql, params = self._scope('users', "SELECT COUNT(*) FROM users")
+        cursor = self.ds.execute(sql, params)
         stats['total_users'] = cursor.fetchone()[0]
         
         # 总角色数
@@ -152,15 +160,16 @@ class PermissionAuditService:
         stats['total_roles'] = cursor.fetchone()[0]
         
         # 总数据权限数
-        cursor = self.ds.execute("SELECT COUNT(*) FROM data_permissions")
+        sql, params = self._scope('data_permissions', "SELECT COUNT(*) FROM data_permissions")
+        cursor = self.ds.execute(sql, params)
         stats['total_data_permissions'] = cursor.fetchone()[0]
         
         # 按资源类型统计
-        cursor = self.ds.execute("""
-            SELECT resource_type, COUNT(*) as count
-            FROM data_permissions
-            GROUP BY resource_type
-        """)
+        sql, params = self._scope(
+            'data_permissions',
+            "SELECT resource_type, COUNT(*) as count FROM data_permissions GROUP BY resource_type"
+        )
+        cursor = self.ds.execute(sql, params)
         stats['permissions_by_type'] = {row[0]: row[1] for row in cursor.fetchall()}
         
         # 近期变更数
@@ -183,11 +192,16 @@ class PermissionAuditService:
         orphans = []
         
         # 检查数据权限中的孤立记录
-        cursor = self.ds.execute("""
+        dp_clause, dp_params = tenant_condition('data_permissions', self.ds, column_prefix='dp.')
+        u_clause, u_params = tenant_condition('users', self.ds, column_prefix='u.')
+        tenant_suffix = ''.join(
+            f" AND {clause}" for clause in (dp_clause, u_clause) if clause
+        )
+        cursor = self.ds.execute(f"""
             SELECT dp.* FROM data_permissions dp
             LEFT JOIN users u ON dp.user_id = u.id
-            WHERE u.id IS NULL
-        """)
+            WHERE u.id IS NULL{tenant_suffix}
+        """, dp_params + u_params)
         user_orphans = self._rows_to_dicts(cursor)
         for o in user_orphans:
             o['reason'] = '用户不存在'
@@ -202,14 +216,19 @@ class PermissionAuditService:
         excessive = []
         
         # 查找拥有admin权限的非admin用户
-        cursor = self.ds.execute("""
+        u_clause, u_params = tenant_condition('users', self.ds, column_prefix='u.')
+        dp_clause, dp_params = tenant_condition('data_permissions', self.ds, column_prefix='dp.')
+        tenant_suffix = ''.join(
+            f" AND {clause}" for clause in (u_clause, dp_clause) if clause
+        )
+        cursor = self.ds.execute(f"""
             SELECT u.id, u.username, u.display_name, COUNT(dp.id) as perm_count
             FROM users u
             LEFT JOIN data_permissions dp ON u.id = dp.user_id
-            WHERE u.id NOT IN (SELECT user_id FROM user_permission_sets WHERE permission_set_id = 1)
+            WHERE u.id NOT IN (SELECT user_id FROM user_permission_sets WHERE permission_set_id = 1){tenant_suffix}
             GROUP BY u.id
             HAVING perm_count > 10
-        """)
+        """, u_params + dp_params)
         
         for row in cursor.fetchall():
             excessive.append({

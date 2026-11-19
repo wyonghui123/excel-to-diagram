@@ -3,6 +3,10 @@
  * 集中管理 UI 文本，便于维护和国际化迁移
  */
 
+// [UI-Downshift 批次二] SOURCE_LABELS / SECTION_TITLES / BADGE_LABELS 已删除：
+//   唯一来源改为后端 GET /api/v2/meta/permission-matrix-schema 的 ui_labels 段。
+import { getPermissionMatrixSchemaSync } from '../../../services/metaEnumService'
+
 // ==================== 权限来源（source） ====================
 
 /**
@@ -17,15 +21,12 @@
 export type PermissionSource = 'auto' | 'include' | 'exclude' | ''
 
 /**
- * 权限来源标签（UI 显示文本）
- * none 为空字符串：未分配菜单不显示来源标签
+ * 获取权限来源标签（读后端 ui_labels.source，未加载时回退空串）
  */
-export const SOURCE_LABELS = {
-  auto: '跟随菜单',
-  include: '单独授予',
-  exclude: '排除',
-  none: '',
-} as const
+export function getSourceLabel(source: PermissionSource | 'none'): string {
+  const labels = getPermissionMatrixSchemaSync()?.ui_labels?.source || {}
+  return labels[source] || ''
+}
 
 /**
  * 权限来源 i18n key（用于国际化迁移）
@@ -37,13 +38,6 @@ export const SOURCE_I18N_KEYS = {
   none: 'permission.source.none',
 } as const
 
-/**
- * 获取权限来源标签
- */
-export function getSourceLabel(source: PermissionSource | 'none'): string {
-  return SOURCE_LABELS[source] || ''
-}
-
 // ==================== 动作分组（action groups） ====================
 
 /**
@@ -54,29 +48,6 @@ export type ActionGroupKey = 'view' | 'edit' | 'manage'
 // [B2-2 2026-11-13] GROUP_LABELS / GROUP_I18N_KEYS / GROUP_DEPENDENCIES /
 // GROUP_ACTIONS_MAP / STANDALONE_ACTIONS 已删除：唯一来源改为后端
 // GET /api/v2/meta/permission-matrix-schema（metaEnumService.getPermissionMatrixSchema）。
-
-// ==================== UI 区域标题 ====================
-
-/**
- * UI 区域标题
- */
-export const SECTION_TITLES = {
-  actionGroups: '功能权限',
-  detailedPermissions: '详细权限',
-  dataScope: '数据约束',
-  dataScopeHint: '建议为此菜单配置',
-} as const
-
-// ==================== Badge 文本 ====================
-
-/**
- * Badge 标签文本
- */
-export const BADGE_LABELS = {
-  capability: '权限',
-  hasDataScope: '有数据范围',
-  denied: '禁止',
-} as const
 
 // ==================== 权限数据模型（单一事实源） ====================
 // [2026-08-28 重构清理] 原 useMenuPermission.ts 与 MenuPermissionMatrix.vue

@@ -20,6 +20,8 @@ import hashlib
 import json
 import os
 import re
+import threading
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime
 from io import BytesIO
 from typing import Any, Callable, Dict, List, Optional
@@ -380,16 +382,22 @@ def _archive_name(context: Dict[str, Any], template: Optional[Dict[str, Any]],
 
 def _archive_pdf(pdf: bytes, run_id: int, file_name: str,
                  operator: Dict[str, Any]) -> int:
-    """默认归档：走附件平台（唯一字节真源），挂到 `print_run`。"""
+    """默认归档：走附件平台（唯一字节真源），挂到 `print_run`。
+
+    归档件属打印子系统账本：上传走系统身份，避免普通打印人被
+    `print_run:update` 拦截；真实操作人只落在 `print_runs.operator_*`。
+    """
     from werkzeug.datastructures import FileStorage
     from meta.services import attachment_service
 
+    archive_user = {'id': 'system', 'user_id': 'system',
+                    'user_name': 'print-subsystem', 'is_admin': True}
     file_storage = FileStorage(stream=BytesIO(pdf), filename=file_name,
                                content_type='application/pdf')
     result = attachment_service.upload_and_link(
         file_storage, 'print_run', run_id,
         link_role='primary', category='other', is_primary=True,
-        display_name=file_name, user=operator)
+        display_name=file_name, user=archive_user)
     return int((result.get('attachment') or {}).get('id'))
 
 
@@ -461,3 +469,163 @@ def print_document(bo_code: str, type_code: str, doc_id: str, *,
 
     return {'run': repo.get_run(run_id), 'template': template,
             'attachment_id': attachment_id}
+
+
+# ------------------------------------------------------------------ 重打
+
+#: REPRINT 水印是否物理叠加进 PDF。P0 无 PDF 合成库，只记 run 不叠印（见 spec §7.2）。
+REPRINT_WATERMARK_APPLIED = False
+
+
+def _read_archived(attachment_id: int) -> bytes:
+    """读取归档件字节：归档属打印子系统账本，走系统身份（BO read 已在 API 校验）。"""
+    from meta.services import attachment_service
+
+    _row, path = attachment_service.open_content(
+        attachment_id, user={'id': 'system', 'user_id': 'system',
+                             'user_name': 'print-subsystem', 'is_admin': True})
+    with open(path, 'rb') as handle:
+        return handle.read()
+
+
+def reprint_document(print_run_id: int, operator: Any = None, *,
+                     reader: Optional[Callable[[int], bytes]] = None) -> Dict[str, Any]:
+    """重打：复用原归档字节（内容零漂移），只追加一条 `reprint` run。
+
+    D-PR-08：不重渲染、不覆盖归档字节；`print_seq` 沿用原序号（D-PR-06
+    重打不消耗新凭证序号）。无 PDF 叠加库时 REPRINT 水印只落在 run 记录。
+    """
+    source = repo.get_run(int(print_run_id))
+    if source is None:
+        raise PrintError('run_not_found', '打印记录不存在: %s' % print_run_id, 404)
+    if source.get('status') != 'succeeded' or not source.get('attachment_id'):
+        raise PrintError('run_not_archived', '该打印记录没有归档件，无法重打', 409)
+
+    attachment_id = int(source['attachment_id'])
+    pdf = (reader or _read_archived)(attachment_id)
+    user = _normalize_operator(operator)
+
+    run_id = repo.insert_run({
+        'bo_code': source['bo_code'],
+        'type_code': source.get('type_code') or '',
+        'doc_id': source['doc_id'],
+        'doc_no': source.get('doc_no'),
+        'doc_rev': source.get('doc_rev'),
+        'template_id': int(source.get('template_id') or 0),
+        'template_version': int(source.get('template_version') or 0),
+        'trigger': 'reprint',
+        'is_formal': int(source.get('is_formal') or 0),
+        'is_reprint': 1,
+        'print_seq': int(source.get('print_seq') or 0),
+        'watermark': 'REPRINT',
+        'status': 'running',
+        'operator_id': user['id'],
+        'operator_name': user['user_name'],
+        'created_at': _now(),
+    })
+    try:
+        repo.finish_run(run_id, 'succeeded', attachment_id=attachment_id,
+                        payload_hash=source.get('payload_hash'))
+    except Exception as exc:
+        code = getattr(exc, 'code', None) or 'print_failed'
+        repo.finish_run(run_id, 'failed', error_code=code,
+                        error_message=str(getattr(exc, 'message', exc))[:500])
+        raise PrintError(code, '重打失败: %s' % str(getattr(exc, 'message', exc)), 500) from exc
+
+    return {'run': repo.get_run(run_id), 'pdf': pdf,
+            'source_run_id': int(source['id']), 'attachment_id': attachment_id,
+            'watermark': 'REPRINT', 'watermark_applied': REPRINT_WATERMARK_APPLIED}
+
+
+# ------------------------------------------------------------------ 批量 (M5)
+
+#: 单批上限 / 并发（spec §9；超限直接拒单，不排队膨胀）
+MAX_BATCH_SIZE = 200
+DEFAULT_BATCH_CONCURRENCY = 2
+
+
+def _positive_int_env(name: str, default: int) -> int:
+    try:
+        value = int(os.environ.get(name, default))
+    except (TypeError, ValueError):
+        return default
+    return value if value > 0 else default
+
+
+def batch_limit() -> int:
+    """单批上限：`PRINT_MAX_BATCH`（默认 200）。"""
+    return _positive_int_env('PRINT_MAX_BATCH', MAX_BATCH_SIZE)
+
+
+def batch_print_documents(bo_code: str, type_code: str, doc_ids: List[Any], *,
+                          template_id: Optional[int] = None,
+                          operator: Any = None,
+                          job_run_id: Any = None,
+                          progress_callback: Optional[Callable[[Dict[str, Any]], None]] = None,
+                          should_cancel: Optional[Callable[[], bool]] = None) -> Dict[str, Any]:
+    """批量打印：每份独立渲染 / 归档 / 记账，单份失败不阻塞整批（spec §9）。
+
+    进度按「每份」推进（total/completed/failed）；失败只进清单，
+    整批不因单份异常抛出，便于执行器把进度与失败明细一起落 `task_runs.result`。
+    """
+    ids = [str(item) for item in (doc_ids or []) if str(item)]
+    total = len(ids)
+    if not total:
+        raise PrintError('empty_batch', '批量打印缺少 doc_ids', 400)
+    limit = batch_limit()
+    if total > limit:
+        raise PrintError('batch_too_large',
+                         '单批最多 %d 份，当前 %d 份' % (limit, total), 400)
+
+    workers = min(_positive_int_env('PRINT_BATCH_CONCURRENCY',
+                                    DEFAULT_BATCH_CONCURRENCY), total)
+    lock = threading.Lock()
+    runs: List[Dict[str, Any]] = []
+    failures: List[Dict[str, Any]] = []
+    cancelled = False
+
+    def _one(doc_id: str):
+        try:
+            result = print_document(bo_code, type_code, doc_id,
+                                    template_id=template_id, trigger='batch',
+                                    operator=operator, job_run_id=job_run_id)
+        except Exception as exc:  # 单份失败只进清单
+            return doc_id, None, {
+                'doc_id': doc_id,
+                'code': getattr(exc, 'code', None) or 'print_failed',
+                'message': str(getattr(exc, 'message', exc))[:500],
+            }
+        run = result.get('run') or {}
+        return doc_id, {'doc_id': doc_id, 'run_id': run.get('id'),
+                        'attachment_id': result.get('attachment_id'),
+                        'print_seq': run.get('print_seq')}, None
+
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        futures = []
+        for doc_id in ids:
+            if should_cancel is not None and should_cancel():
+                cancelled = True
+                break
+            futures.append(pool.submit(_one, doc_id))
+        for future in as_completed(futures):
+            doc_id, run_info, failure = future.result()
+            with lock:
+                if failure is not None:
+                    failures.append(failure)
+                else:
+                    runs.append(run_info)
+                snapshot = {'total': total, 'completed': len(runs),
+                            'failed': len(failures), 'stage': doc_id}
+            if progress_callback is not None:
+                try:
+                    progress_callback(snapshot)
+                except Exception:
+                    pass
+
+    return {'total': total,
+            'completed': len(runs),
+            'failed': len(failures),
+            'processed': len(runs) + len(failures),
+            'cancelled': cancelled,
+            'failures': failures,
+            'runs': runs}

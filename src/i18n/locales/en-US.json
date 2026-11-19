@@ -110,6 +110,104 @@
       "changePasswordFailed": "Change failed"
     }
   },
+  "notification": {
+    "bell": "Notifications",
+    "title": "Notifications",
+    "unreadCount": "{count} unread",
+    "markAllRead": "Mark all as read",
+    "subscriptionSettings": "Subscription settings",
+    "tab": {
+      "unread": "Unread",
+      "all": "All"
+    },
+    "filter": {
+      "objectType": "Object type",
+      "eventType": "Event type",
+      "keyword": "Search title or content"
+    },
+    "empty": {
+      "unread": "No unread messages",
+      "all": "No messages yet"
+    },
+    "selectHint": "Select a message to view details",
+    "untitled": "Untitled message",
+    "viewObject": "View object",
+    "goHandle": "Handle",
+    "markRead": "Mark as read",
+    "dismiss": "Dismiss",
+    "event": {
+      "created": "Created",
+      "updated": "Updated",
+      "deleted": "Deleted",
+      "state_changed": "State changed"
+    },
+    "messageType": {
+      "error": "Error",
+      "warning": "Warning",
+      "info": "Info",
+      "success": "Success",
+      "E": "Error",
+      "W": "Warning",
+      "I": "Info",
+      "S": "Success"
+    },
+    "channel": {
+      "in_app": "In-app",
+      "im": "Feishu",
+      "webhook": "Webhook (legacy)"
+    },
+    "success": {
+      "markRead": "Marked as read",
+      "markAllRead": "All messages marked as read",
+      "dismiss": "Message dismissed",
+      "saveSubscription": "Subscription saved",
+      "createSubscription": "Subscription created",
+      "enabled": "Subscription enabled",
+      "disabled": "Subscription disabled",
+      "testDelivered": "Test message sent",
+      "deleteSubscription": "Subscription deleted"
+    },
+    "error": {
+      "markRead": "Failed to mark as read",
+      "markAllRead": "Failed to mark all as read",
+      "dismiss": "Failed to dismiss",
+      "loadSubscriptions": "Failed to load subscriptions",
+      "saveSubscription": "Failed to save subscription",
+      "toggleSubscription": "Failed to update subscription",
+      "testSubscription": "Failed to send test message",
+      "testSkipped": "Test message not delivered (target unavailable or offline)",
+      "deleteSubscription": "Failed to delete subscription"
+    },
+    "settings": {
+      "title": "Notification Subscriptions",
+      "hint": "Subscriptions only control push channels; in-app messages always stay in the notification center.",
+      "backToCenter": "Back to notifications",
+      "create": "New subscription",
+      "empty": "No subscriptions yet. Click \"New subscription\" to start.",
+      "objectType": "Object type",
+      "eventTypes": "Event types",
+      "channel": "Channel",
+      "target": "Target",
+      "enabled": "Enabled",
+      "actions": "Actions",
+      "test": "Send test",
+      "actionRequired": "Action required",
+      "actionRequiredHint": "When enabled, in-app messages from this subscription create a to-do task; message and task reference each other",
+      "actionRequiredTag": "Action",
+      "editTitle": "Edit subscription",
+      "createTitle": "New subscription",
+      "objectTypePlaceholder": "Multiple selection creates one subscription per object type",
+      "validateObjectType": "Please select at least one object type",
+      "validateEventTypes": "Please select at least one event type",
+      "validateTarget": "Target is required for the Feishu channel",
+      "confirmDelete": "Delete this subscription?"
+    },
+    "feishu": {
+      "missingChat": "Feishu default chat is not configured (FEISHU_CHAT_ID); feishu://default will be skipped",
+      "guide": "Feishu channel: use feishu://default for the server default chat, or feishu://chat/<chat_id>",
+      "targetHint": "feishu://default uses the server default chat; feishu://chat/<chat_id> is also supported"
+    }
+  },
   "diagram": {
     "title": "Diagram",
     "type": "Type",

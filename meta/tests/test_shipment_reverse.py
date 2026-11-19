@@ -21,7 +21,7 @@ import pytest
 
 pytestmark = pytest.mark.unit
 
-from meta.core.doc_flow_rule_store import upsert_rules
+from meta.core.doc_flow_rule_store import ensure_doc_flow_rule_table, upsert_rules
 from meta.migrations import v214__doc_flow_shipment_issue_rule as v214
 from meta.migrations import v222__doc_flow_return_shipment_rule as v222
 from meta.services.shipment_service import ShipmentError, ShipmentService
@@ -143,6 +143,7 @@ def _db():
     conn.execute(v214.CONSUMED_VIEW_DDL)
     conn.execute(v214.RULE_TABLE_DDL)
     ds = _ShipDS(conn)
+    ensure_doc_flow_rule_table(ds)
     upsert_rules(ds, [dict(v214.RULE), dict(v222.RETURN_RULE)])
     conn.execute(
         "INSERT INTO type_definitions (id, code, name, scope_bo, level, "

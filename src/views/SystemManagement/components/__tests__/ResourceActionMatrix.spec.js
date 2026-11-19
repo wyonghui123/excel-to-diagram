@@ -131,15 +131,16 @@ describe('ResourceActionMatrix（P2-Matrix-01）', () => {
     wrapper.unmount()
   })
 
-  it('来源标签 4 色：auto / include / derived 渲染对应 class', async () => {
+  it('来源标签：auto / derived 渲染标识，include 按设计不显示标识', async () => {
     const wrapper = await mountReady()
 
     const rows = wrapper.findAll('.el-table__body-wrapper .el-table__row')
     // audit_log 行：read=auto、list=include、export=auto
     expect(rows[0].find('.source-tag--auto').exists()).toBe(true)
-    expect(rows[0].find('.source-tag--include').exists()).toBe(true)
-    // business_object 行：read=include
-    expect(rows[1].find('.source-tag--include').exists()).toBe(true)
+    // [v71] include（单独授予）是手动勾选结果自明，不渲染标识
+    expect(rows[0].find('.source-tag--include').exists()).toBe(false)
+    // business_object 行：read=include → 同样不渲染标识
+    expect(rows[1].find('.source-tag--include').exists()).toBe(false)
     // domain 行：read=derived
     expect(rows[2].find('.source-tag--derived').exists()).toBe(true)
     wrapper.unmount()
@@ -280,7 +281,7 @@ describe('ResourceActionMatrix（P2-Matrix-01）', () => {
     // AppSelect（el-select）第一个为资源类型筛选，直接触发 update:modelValue
     const selectWrapper = wrapper.findComponent({ name: 'ElSelect' })
     expect(selectWrapper.exists(), '未找到资源类型筛选 ElSelect').toBe(true)
-    selectWrapper.vm.$emit('update:modelValue', 'domain')
+    selectWrapper.vm.$emit('update:modelValue', ['domain'])
     await wrapper.vm.$nextTick()
 
     const rows = wrapper.findAll('.el-table__body-wrapper .el-table__row')

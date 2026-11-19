@@ -35,6 +35,11 @@ description: 采购订单头（行见 purchase_order_line）
 display_name_field: order_no
 aspects: [audit_aspect, document_type_aspect]
 
+# [M1-04 2026-11-16] 附件目标声明式白名单（D-PC-10）：采购订单允许挂接附件
+attachment:
+  enabled: true
+  max_size_mb: 20
+
 semantics:
   meaning: 采购订单
   category: business_document
@@ -196,6 +201,8 @@ numbering:
 approval:
   table: purchase_orders
   amount_fields: [gross_amount, net_amount, total_amount, amount]
+  title_field: order_no
+  app_id: procurement
 
 fields:
   - id: id
@@ -1131,6 +1138,13 @@ fields:
         label: 审批驳回
         color: danger
         category: inactive
+      # [D-SU-18] 提交人撤回审批：单据回 draft，审批结果记录为 withdrawn
+      # （区别于 not_required = 本就免审批）。写入方唯一：
+      # document_approval_decision.withdraw_approval。
+      - value: withdrawn
+        label: 已撤回
+        color: info
+        category: inactive
     semantics:
       meaning: 审批进度（与订单状态 status 正交）
       filterable: true
@@ -1330,6 +1344,7 @@ rules:
   - id: submit_purchase_order
     name: 提交订单
     type: state_transition
+    action_ref: purchase_order:submit
     state_field: status
     from_states: [draft]
     to_state: submitted
@@ -1339,21 +1354,12 @@ rules:
       icon: send
       confirm_message: "提交后将进入待确认状态，确定要提交吗？"
 
-  - id: approve_purchase_order
-    name: 审批通过
-    type: state_transition
-    state_field: status
-    from_states: [submitted]
-    to_state: confirmed
-    triggers: [before_update]
-    ui_hints:
-      label: 审批通过
-      icon: check_circle
-      confirm_message: "审批通过后订单确认，汇率、税率与单价将冻结，确定吗？"
-
+  # [D-SU-01] 审批结果只走 approval_status 轴：submitted→confirmed 仅保留 confirm 一条边，
+  # 审批通过由 purchase_order.approve 动作同时写 status=confirmed + approval_status=approved。
   - id: reject_purchase_order
     name: 审批驳回
     type: state_transition
+    action_ref: purchase_order:reject
     state_field: status
     from_states: [submitted]
     to_state: draft
@@ -1363,13 +1369,23 @@ rules:
       icon: cancel
       confirm_message: "驳回后订单退回草稿，修改后可重提，确定要驳回吗？"
 
+  # [D-SU-18 2026-11-17] 撤回不声明状态边：撤回是审批轴动作
+  # （POST /tasks/{id}/withdraw → document_approval_decision.withdraw_approval），
+  # 由服务层写 status=draft + approval_status=withdrawn。
+  # 若在 YAML 再声明一条 submitted→draft 的边，会与上面的 reject 同边重复，
+  # 而 ActionPermissionInterceptor 只按 (state_field, to_state) 首条命中，导致
+  # 撤回按钮校验到驳回权限 —— 这正是 D-SU-18 要消除的双事实。
+
   - id: confirm_purchase_order
     name: 确认订单
     type: state_transition
+    action_ref: purchase_order:confirm
     state_field: status
     from_states: [submitted]
     to_state: confirmed
     triggers: [before_update]
+    # 审批轴的唯一事实源是服务层 R-PO-12（approval_status != approved 时拒绝 confirm），
+    # YAML 不再重复声明 precondition，避免出现第二份未生效的约束。
     ui_hints:
       label: 确认
       icon: check_circle
@@ -1379,6 +1395,7 @@ rules:
   - id: close_purchase_order
     name: 关闭订单
     type: state_transition
+    action_ref: purchase_order:close
     state_field: status
     from_states: [confirmed]
     to_state: closed
@@ -1391,8 +1408,9 @@ rules:
   - id: cancel_purchase_order
     name: 取消订单
     type: state_transition
+    action_ref: purchase_order:cancel
     state_field: status
-    from_states: [draft, submitted, confirmed]
+    from_states: [draft, confirmed]
     to_state: cancelled
     triggers: [before_update]
     ui_hints:
@@ -1605,6 +1623,11 @@ ui_view_config:
   # [金额回溯 2026-11-13] 统一只读金额分解分区，共用后端 amount-trace 契约
   # [规则回溯 2026-11-13] 规则推导分区，与销售订单共用 RuleTracePanel / RuleTraceService
   detail:
+    # [9.13.4.1 2026-11-16] 单据侧只读审批投影（状态区）：数据来自
+    #   GET /tasks?doc_ref_type=purchase_order&doc_ref_id=<id>，不做单据页决策。
+    approval_progress:
+      enabled: true
+      label: 审批进度
     rule_trace:
       enabled: true
       label: 规则推导

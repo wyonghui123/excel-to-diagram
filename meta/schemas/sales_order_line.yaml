@@ -1300,8 +1300,9 @@ fields:
 #      （Spec §4.8 INV：派生字段纳入状态机会导致人工转移与事实回写互相覆盖）。
 rules:
   - id: close_sales_order_line
-    name: 关闭订单行
+    name: 关闭
     type: state_transition
+    action_ref: sales_order_line:close
     state_field: status
     from_states: [open]
     to_state: closed
@@ -1311,9 +1312,11 @@ rules:
       icon: archive
       confirm_message: "关闭后该行不再参与履约推进，确定要关闭吗？"
 
+  # [D-SU-16] 行对象只允许取消未了结行，closed 不可再取消。
   - id: cancel_sales_order_line
-    name: 取消订单行
+    name: 取消
     type: state_transition
+    action_ref: sales_order_line:cancel
     state_field: status
     from_states: [open]
     to_state: cancelled
@@ -1322,18 +1325,6 @@ rules:
       label: 取消
       icon: cancel
       confirm_message: "取消后该行作废且不可恢复，确定要取消吗？"
-
-  - id: cancel_closed_sales_order_line
-    name: 取消已关闭订单行
-    type: state_transition
-    state_field: status
-    from_states: [closed]
-    to_state: cancelled
-    triggers: [before_update]
-    ui_hints:
-      label: 取消
-      icon: cancel
-      confirm_message: "取消已关闭的行后，该行作废且不可恢复，确定要取消吗？"
 
 indexes:
   - fields: [order_id, line_no]

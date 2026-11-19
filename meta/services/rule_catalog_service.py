@@ -1,17 +1,16 @@
 # -*- coding: utf-8 -*-
 """规则中心目录服务（FR-014 / P1 只读）。
 
-职责：把异构规则来源归一成同一 ``RuleDescriptor``，供规则中心列表与详情消费。
+职责：把 6 类异构规则来源归一成同一 ``RuleDescriptor``，供规则中心列表与详情消费。
 本模块只读：不做任何规则解析、写入或发布（试算见 IF-008，发布见 FR-018）。
 
 来源与接入状态：
     bo_yaml / validation   YAML ``MetaRule``（经 RuleProvider 读取）
-    state_machine          YAML ``states`` 状态目录（经 bo_yaml 适配器输出，source_tags 承载）
     control_parameter      control_parameter_defs + values
     line_type              line_type_assignments
     doc_flow               doc_flow_rule（DB 载体）
     approval               BO ``approval`` 声明
-    numbering              number_sequences + type_definitions 默认序列（只读，不参与 trace）
+    state_machine/numbering 暂无统一读取入口 → 返回 not_instrumented，不伪造数据
 """
 from __future__ import annotations
 
@@ -31,12 +30,19 @@ from meta.core.rule_keys import (
     control_parameter_key,
     doc_flow_key,
     line_type_key,
-    numbering_key,
     sourcing_key,
 )
 from meta.core.rule_trace_service import TRACE_SCENARIOS
-from meta.core.rule_scenarios import SCENARIO_FACTOR_KEYS
+from meta.core.rule_scenarios import SCENARIO_FACTOR_KEYS, SOURCE_CARRIERS
 from meta.core.rule_targets import links_for
+from meta.core.notification_contract import (
+    DEDUPE_MODE_LABELS,
+    DEDUPE_MODES,
+    DELIVERY_CHANNELS,
+    EVENT_OPTIONS,
+    RECIPIENT_KIND_LABELS,
+    RECIPIENT_KINDS,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -48,9 +54,12 @@ NOT_INSTRUMENTED = NOT_INSTRUMENTED_SOURCES
 
 # 视图元数据中允许引用的动作 / widget 类型（封闭枚举，YAML 不能引入新类型）
 ACTIONS = ('detail', 'edit', 'view_source', 'simulate', 'copy_key', 'publish', 'rollback', 'rerun')
+# [规则中心 UI 下沉 2026-11-17] 需要写路径 / 试算的能力动作：由后端口径派生 tab.p2，
+# 前端不再硬编码动作清单。
+P2_ACTIONS = ('edit', 'publish', 'rollback', 'simulate', 'view_source')
 WIDGETS = ('code', 'factor_matrix', 'source_snippet', 'audit_log')
 # [规则模型 M7-3 2026-11-12] holds：挂起列表页签（数据来自 /api/holds，不进 list_rules）
-TAB_KINDS = ('table', 'simulate', 'health', 'rule_trace', 'holds')
+TAB_KINDS = ('table', 'simulate', 'health', 'rule_trace', 'holds', 'approval_policy')
 FILTER_KEYS = (
     'keyword', 'domain', 'rule_type', 'source', 'configurable', 'status',
     'document_type', 'line_type', 'item_group', 'source_bo', 'target_bo',
@@ -85,6 +94,16 @@ class RuleFilterError(RuleCatalogError):
 
 def _enum(value: Any) -> Any:
     return getattr(value, 'value', value)
+
+
+def _dimension_value(item: Dict[str, Any], key: str) -> Any:
+    """维度取值：顶层 → factors → detail；兼容 ``<key>`` 与 ``<key>_id``。"""
+    for source in (item, item.get('factors') or {}, item.get('detail') or {}):
+        for candidate in (key, f'{key}_id'):
+            value = source.get(candidate)
+            if value not in (None, ''):
+                return value
+    return None
 
 
 def _meta_db():
@@ -174,7 +193,35 @@ def _bo_yaml_descriptors(*, include_draft: bool = False) -> List[Dict[str, Any]]
             rule_id = str(getattr(rule, 'id', '') or f'rule_{index}')
             rule_type = str(_enum(getattr(rule, 'rule_type', '')))
             tags = ['validation'] if rule_type in _VALIDATION_TYPES else []
+            # [notification M8-4 2026-11-16] 逻辑来源标签：规则仍由 bo_yaml 承载，
+            # 通过 source_tags 让通知页签 / 来源筛选可见（spec §13.3）。
+            if 'notification' in (getattr(rule, 'source_tags', None) or []):
+                tags.append('notification')
             custom = getattr(rule, 'custom', None) or {}
+            detail = {
+                'condition': str(getattr(rule, 'condition', '') or ''),
+                'action': str(getattr(rule, 'action', '') or ''),
+                'message': str(getattr(rule, 'message', '') or ''),
+                'error_code': str(getattr(rule, 'error_code', '') or ''),
+                'target_fields': list(getattr(rule, 'target_fields', []) or []),
+                'triggers': [str(_enum(t)) for t in (getattr(rule, 'triggers', []) or [])],
+                'declared_at': f'meta/schemas/{bo_id}.yaml#rules[{index}]',
+            }
+            # [规则中心 UI 下沉 2026-11-17] 通知规则路由字段如实透出（不臆造默认）。
+            if 'notification' in tags:
+                recipients = list(getattr(rule, 'recipients', None) or [])
+                detail.update({
+                    'event_name': str(getattr(rule, 'event_name', '') or ''),
+                    'condition_summary': str(getattr(rule, 'condition', '') or ''),
+                    'channels': list(getattr(rule, 'channels', None) or []),
+                    'recipients': recipients,
+                    'recipient_kinds': sorted({
+                        str(item.get('kind') or '')
+                        for item in recipients if isinstance(item, dict)
+                        and item.get('kind')
+                    }),
+                    'dedupe': str(getattr(rule, 'dedupe', '') or ''),
+                })
             items.append(_descriptor(
                 'bo_yaml',
                 bo_yaml_key(bo_id, rule_id),
@@ -199,38 +246,7 @@ def _bo_yaml_descriptors(*, include_draft: bool = False) -> List[Dict[str, Any]]
                 effective_to=str(getattr(rule, 'effective_to', '') or ''),
                 source_tags=tags,
                 layer='L1',
-                detail={
-                    'condition': str(getattr(rule, 'condition', '') or ''),
-                    'action': str(getattr(rule, 'action', '') or ''),
-                    'message': str(getattr(rule, 'message', '') or ''),
-                    'error_code': str(getattr(rule, 'error_code', '') or ''),
-                    'target_fields': list(getattr(rule, 'target_fields', []) or []),
-                    'triggers': [str(_enum(t)) for t in (getattr(rule, 'triggers', []) or [])],
-                    'declared_at': f'meta/schemas/{bo_id}.yaml#rules[{index}]',
-                },
-            ))
-        # 状态目录（S1 states）：与 validation 同范式挂 bo_yaml 载体，用 source_tags 区分页签
-        for state in (getattr(meta_obj, 'states', []) or []):
-            code = str(getattr(state, 'code', '') or '')
-            if not code:
-                continue
-            items.append(_descriptor(
-                'bo_yaml',
-                bo_yaml_key(bo_id, f'state.{code}'),
-                str(getattr(state, 'label', '') or code),
-                rule_type='state_machine',
-                scope_bo=bo_id,
-                configurable=False,
-                status='active',
-                source_tags=['state_machine'],
-                layer='L1',
-                detail={
-                    'code': code,
-                    'category': str(getattr(state, 'category', '') or ''),
-                    'is_system_locked': bool(getattr(state, 'is_system_locked', False)),
-                    'seq': int(getattr(state, 'seq', 0) or 0),
-                    'declared_at': f'meta/schemas/{bo_id}.yaml#states',
-                },
+                detail=detail,
             ))
     return items
 
@@ -462,65 +478,42 @@ def _sourcing_descriptors(*, include_draft: bool = False) -> List[Dict[str, Any]
     return items
 
 
-def _numbering_descriptors(*, include_draft: bool = False) -> List[Dict[str, Any]]:
-    """编号序列只读目录：``number_sequences`` + 单据类型的默认序列引用。
-
-    只回答「有哪些号段、被哪些单据类型使用」，不参与运行时取号
-    （取号见 ``document_number_service``），也不进入 trace 求值。
-    """
-    data_source = _meta_db()
-    sequences = _query(
-        data_source,
-        'SELECT id, code, name, pattern, date_field, start_value, on_exhaust, status '
-        'FROM number_sequences ORDER BY code')
-    try:
-        links = _query(
-            data_source,
-            'SELECT scope_bo, code, name, number_sequence_id FROM type_definitions '
-            'WHERE number_sequence_id IS NOT NULL')
-    except RuleCatalogError as exc:  # 类型引用缺失不阻断号段本身可见
-        logger.warning('[rule_catalog] numbering 类型引用读取失败: %s', exc)
-        links = []
-
-    by_sequence: Dict[str, List[Dict[str, Any]]] = {}
-    for row in links:
-        by_sequence.setdefault(str(row.get('number_sequence_id')), []).append(row)
+def _integration_descriptors(*, include_draft: bool = False) -> List[Dict[str, Any]]:
+    """集成出站路由目录（只读）：载体 ``meta/integrations/integration_routes.yaml``。"""
+    from meta.core.integration_route_registry import get_integration_routes
 
     items: List[Dict[str, Any]] = []
-    for sequence in sequences:
-        code = str(sequence.get('code') or '')
-        status = str(sequence.get('status') or 'active')
-        if not include_draft and status != 'active':
-            continue
-        doc_types = by_sequence.get(str(sequence.get('id')), [])
+    for rule in get_integration_routes().rules:
+        trigger = dict(rule.get('trigger') or {})
+        target = dict(rule.get('target') or {})
+        rule_key = str(rule.get('rule_key') or '')
         items.append(_descriptor(
-            'numbering',
-            numbering_key(code),
-            str(sequence.get('name') or code),
-            rule_type='numbering',
-            scope_bo=str((doc_types[0].get('scope_bo') if doc_types else '') or ''),
-            configurable=False,
-            status=status,
+            'integration',
+            rule_key,
+            '%s → %s' % (rule.get('object_type') or '',
+                         target.get('connection') or ''),
+            rule_type='trigger',
+            scope_bo=str(rule.get('object_type') or ''),
             factors={
-                'document_types': ','.join(
-                    str(item.get('code') or '') for item in doc_types),
-                'usage_count': len(doc_types),
+                'event_name': trigger.get('event_name') or '',
+                'connection': target.get('connection') or '',
+                'endpoint': target.get('endpoint') or '',
             },
-            source_tags=['numbering'],
+            configurable=False,
+            status='active' if rule.get('enabled', True) else 'inactive',
+            priority=rule.get('priority'),
+            effective_from=str(rule.get('effective_from') or ''),
+            effective_to=str(rule.get('effective_to') or ''),
+            hit_policy='all',
+            order_by=['priority', 'rule_key'],
+            enabled=bool(rule.get('enabled', True)),
             detail={
-                'pattern': str(sequence.get('pattern') or ''),
-                'scope_fields': str(sequence.get('scope_fields') or ''),
-                'date_field': str(sequence.get('date_field') or ''),
-                'start_value': sequence.get('start_value'),
-                'on_exhaust': str(sequence.get('on_exhaust') or ''),
-                'document_types': [
-                    {'code': str(item.get('code') or ''),
-                     'name': str(item.get('name') or ''),
-                     'scope_bo': str(item.get('scope_bo') or '')}
-                    for item in doc_types
-                ],
-                'declared_at': 'number_sequences',
+                'trigger': trigger,
+                'target': target,
+                'payload': dict(rule.get('payload') or {}),
+                'failure_policy': dict(rule.get('failure_policy') or {}),
             },
+            layer='L1',
         ))
     return items
 
@@ -532,7 +525,7 @@ _ADAPTERS = {
     'doc_flow': _doc_flow_descriptors,
     'approval': _approval_descriptors,
     'sourcing': _sourcing_descriptors,
-    'numbering': _numbering_descriptors,
+    'integration': _integration_descriptors,
 }
 
 
@@ -582,6 +575,22 @@ class RuleCatalogService:
             for scenario, keys in SCENARIO_FACTOR_KEYS.items()
         }
         config['filter_options'] = self._derive_filter_options(config)
+        # [规则中心 UI 下沉 2026-11-17] 通知规则枚举由后端单真源下发，前端不再写死。
+        config['notification_options'] = {
+            'events': list(EVENT_OPTIONS),
+            'channels': list(DELIVERY_CHANNELS),
+            'recipient_kinds': [
+                {'id': kind, 'label': RECIPIENT_KIND_LABELS.get(kind, kind)}
+                for kind in sorted(RECIPIENT_KINDS)
+            ],
+            'dedupe_modes': [
+                {'id': mode, 'label': DEDUPE_MODE_LABELS.get(mode, mode)}
+                for mode in sorted(DEDUPE_MODES)
+            ],
+        }
+        # [规则中心 UI 下沉 2026-11-17] P2 标记由动作清单派生，前端不再硬编码动作名。
+        for tab in (config.get('tabs') or []):
+            tab['p2'] = bool(set(tab.get('actions') or []) & set(P2_ACTIONS))
         variables = self._derive_attribute_variables(data_source)
         if variables is not None:
             RuleCatalogService._attribute_variables_snapshot = variables
@@ -611,7 +620,9 @@ class RuleCatalogService:
                 "SELECT DISTINCT scope_ref FROM attribute_scopes "
                 "WHERE scope_type = 'object' AND status = 'active'") or []
             from meta.core.attribute_provider import AttributeProvider
-            provider = AttributeProvider(data_source)
+            from meta.core.tenant_context import current_tenant_id
+            provider = AttributeProvider(
+                data_source, tenant_id=current_tenant_id())
             result: Dict[str, Any] = {}
             for row in rows:
                 bo_id = str(row.get('scope_ref') or '')
@@ -814,14 +825,15 @@ class RuleCatalogService:
         try:
             bo_items = _bo_yaml_descriptors(include_draft=include_draft)
             status['bo_yaml'] = 'ok'
-            status['validation'] = 'ok'
-            # 状态目录随 bo_yaml 输出，状态跟随同一读取结果
-            status['state_machine'] = 'ok'
+            for logical, carrier in SOURCE_CARRIERS.items():
+                if carrier == 'bo_yaml':
+                    status[logical] = 'ok'
         except Exception as exc:  # noqa: BLE001
             logger.warning('[rule_catalog] 来源 bo_yaml 读取失败: %s', exc)
             status['bo_yaml'] = f'error: {exc}'
-            status['validation'] = f'error: {exc}'
-            status['state_machine'] = f'error: {exc}'
+            for logical, carrier in SOURCE_CARRIERS.items():
+                if carrier == 'bo_yaml':
+                    status[logical] = f'error: {exc}'
 
         for source in NOT_INSTRUMENTED:
             # 已实现只读 adapter 的来源（如 sourcing）以实际读取结果为准；
@@ -845,6 +857,13 @@ class RuleCatalogService:
         # [规则模型 M7-2 2026-11-12] 治理字段筛选（FILTER_KEYS 已声明但未落地）
         severity: Optional[str] = None,
         enabled: Optional[bool] = None,
+        # [规则中心 UI 下沉 2026-11-17] 维度筛选下沉：前端只透传，不再本地过滤
+        scope_bo: Optional[str] = None,
+        source_bo: Optional[str] = None,
+        target_bo: Optional[str] = None,
+        document_type: Optional[str] = None,
+        line_type: Optional[str] = None,
+        item_group: Optional[str] = None,
         include_draft: bool = False,
         limit: int = 50,
         offset: int = 0,
@@ -873,6 +892,22 @@ class RuleCatalogService:
             items = [item for item in items if item['scope_bo'] == bo]
         if layer:
             items = [item for item in items if item['layer'] == layer]
+        # [规则中心 UI 下沉 2026-11-17] 维度筛选：scope_bo 在顶层，其余在 factors/detail
+        if scope_bo:
+            items = [
+                item for item in items
+                if str(item.get('scope_bo') or '') == scope_bo
+            ]
+        for key, value in (('source_bo', source_bo), ('target_bo', target_bo),
+                           ('document_type', document_type),
+                           ('line_type', line_type),
+                           ('item_group', item_group)):
+            if not value:
+                continue
+            items = [
+                item for item in items
+                if str(_dimension_value(item, key) or '') == value
+            ]
         # [规则模型 M7-2 2026-11-12] severity 为空的行不匹配任何非空筛选值
         # （未声明 ≠ 任何具体严重度，不能凭筛选值把它捞出来）。
         if severity:
@@ -996,8 +1031,65 @@ class RuleCatalogService:
         items, _ = self._collect(include_draft=True)
         for item in items:
             if item['rule_key'] == rule_key:
+                item['available_actions'] = self._available_actions(item)
                 return item
         return None
+
+    @staticmethod
+    def _available_actions(item: Dict[str, Any]) -> Dict[str, Any]:
+        """详情动作可用性由后端判定（前端只渲染）。
+
+        口径：
+            edit_config  可配置来源 + 有发布目标
+            publish      最新一条历史为 SAVE 且带 draft_id
+            rollback     历史中存在 PUBLISH
+        历史读取失败时降级为 False（不阻断详情）。
+        """
+        from meta.core.rule_targets import target_for_rule_key
+
+        actions: Dict[str, Any] = {
+            'edit_config': False,
+            'publish': False,
+            'rollback': False,
+            'reasons': {},
+        }
+        target = target_for_rule_key(str(item.get('rule_key') or ''))
+        actions['edit_config'] = bool(item.get('configurable') and target)
+        if not target:
+            actions['reasons'] = {
+                'edit_config': 'not_configurable',
+                'publish': 'not_configurable',
+                'rollback': 'not_configurable',
+            }
+            return actions
+
+        try:
+            from meta.services.rule_config_publish_service import (
+                get_rule_config_publish_service,
+            )
+            history = get_rule_config_publish_service().history(
+                target=target, rule_key=str(item['rule_key']), limit=50)
+            rows = history.get('items') or []
+        except Exception as exc:  # noqa: BLE001 - 历史不可读不应阻断详情
+            logger.warning('[rule_catalog] 读取配置历史失败 %s: %s',
+                           item.get('rule_key'), exc)
+            actions['reasons'] = {'publish': 'unavailable',
+                                  'rollback': 'unavailable'}
+            return actions
+
+        latest = rows[0] if rows else None
+        actions['publish'] = bool(
+            latest
+            and latest.get('action') == 'SAVE'
+            and (latest.get('extra') or {}).get('draft_id')
+        )
+        actions['rollback'] = any(
+            row.get('action') == 'PUBLISH' for row in rows)
+        if not actions['publish']:
+            actions['reasons']['publish'] = 'no_draft'
+        if not actions['rollback']:
+            actions['reasons']['rollback'] = 'no_published_version'
+        return actions
 
     def invalidate(self) -> None:
         """失效进程内视图元数据缓存（发布 / 回滚后目录需立即反映新态）。"""

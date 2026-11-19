@@ -21,7 +21,20 @@ from datetime import datetime
 import urllib.request
 import urllib.error
 
+from meta.core.notification_security import validate_outbound_url
+
 logger = logging.getLogger(__name__)
+
+
+class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """禁止跟随重定向（P1-e）：3xx 直接按 HTTPError 处理，避免 SSRF 绕过。"""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+#: 不跟随重定向的 opener（Webhook 只允许直连声明地址）
+_OPENER = urllib.request.build_opener(_NoRedirectHandler())
 
 
 @dataclass
@@ -189,6 +202,12 @@ class WebhookService:
         Returns:
             WebhookResult: 投递结果
         """
+        # P1-e：发送前再次校验目标（SSRF 防护；数据库存量脏地址在此拦下）
+        url_ok, url_error = validate_outbound_url(url)
+        if not url_ok:
+            logger.warning("Webhook delivery blocked: url=%s, reason=%s", url, url_error)
+            return WebhookResult(success=False, error=url_error)
+
         try:
             req = urllib.request.Request(
                 url,
@@ -197,7 +216,7 @@ class WebhookService:
                 method='POST'
             )
             
-            with urllib.request.urlopen(req, timeout=timeout) as response:
+            with _OPENER.open(req, timeout=timeout) as response:
                 status_code = response.status
                 response_body = response.read().decode('utf-8')
                 

@@ -1,0 +1,104 @@
+# 调拨交付写锚（Internal Transfer Delivery Anchor）
+# 依据: docs/specs/spec-unified-delivery-phase2-2026-11-19/spec.md §3.5
+#
+# 定位: transfer_shipment 视图面的 write_anchor 执行体。
+#       is_view: true ⇒ 不生成 DDL，仅把旧字段名映射到 deliveries 列，
+#       使通用 CRUD 写请求（create / update / delete）转发后可落库。
+#       不挂菜单、不暴露动作、不参与导入导出。
+
+id: internal_transfer_delivery
+name: 调拨交付写锚
+table_name: deliveries
+description: transfer_shipment 视图面的写转发锚（内部使用）
+display_name_field: shipment_no
+is_view: true
+
+import_export:
+  auto_crud: false
+
+semantics:
+  category: internal_anchor
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+
+  - id: shipment_no
+    name: 发货单号
+    type: string
+    db_column: delivery_no
+    required: true
+    max_length: 40
+
+  - id: transfer_order_id
+    name: 调拨单
+    type: integer
+    db_column: order_id
+    required: true
+
+  - id: ship_date
+    name: 发货日期
+    type: date
+    db_column: planned_date
+    required: true
+
+  - id: carrier_name
+    name: 承运商
+    type: string
+    db_column: carrier_name
+    nullable: true
+    max_length: 80
+
+  - id: waybill_no
+    name: 运单号
+    type: string
+    db_column: waybill_no
+    nullable: true
+    max_length: 40
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    default: draft
+    max_length: 20
+
+  - id: remark
+    name: 备注
+    type: text
+    db_column: remark
+    nullable: true
+
+  - id: doc_type
+    name: 交付类型
+    type: string
+    db_column: doc_type
+    required: true
+    default: internal_transfer
+    max_length: 32
+
+  - id: direction
+    name: 方向
+    type: string
+    db_column: direction
+    required: true
+    default: internal
+    max_length: 10
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+
+ui_view_config:
+  skip_auto_menu: true

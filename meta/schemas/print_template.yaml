@@ -5,6 +5,7 @@
 id: print_template
 name: 打印模板
 table_name: print_templates
+tenancy: tenant
 description: 单据打印模板版本（HTML+CSS 资源；变量白名单发布时冻结；发布后只读）
 module: print
 generic_api_mode: disabled

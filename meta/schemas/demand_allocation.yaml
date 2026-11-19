@@ -527,6 +527,7 @@ rules:
   - id: reverse_demand_allocation
     name: 冲销分配
     type: state_transition
+    action_ref: demand_allocation:reverse
     state_field: status
     from_states: [active]
     to_state: reversed

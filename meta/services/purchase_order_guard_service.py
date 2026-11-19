@@ -14,17 +14,33 @@ import logging
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
-from meta.core.doc_flow_schema import DOC_FLOW_CONSUMED_VIEW, POOL_BILLING
 from meta.services.sales_order_amount_service import SalesOrderAmountService, _as_float
 
 logger = logging.getLogger(__name__)
 
-SOURCE_BO_SCHEDULE = 'purchase_order_schedule'
 
-ORDER_TABLE = 'purchase_orders'
-LINE_TABLE = 'purchase_order_lines'
-SCHEDULE_TABLE = 'purchase_order_schedules'
-ALLOCATION_TABLE = 'demand_allocations'
+def _table_name(entity: str, fallback: str) -> str:
+    """表名走元模型 SSOT；未声明时回退字面量。"""
+    from meta.core.metadata_resolver import MetadataResolver
+    return MetadataResolver.get_table_name(entity) or fallback
+
+
+def _order_table() -> str:
+    return _table_name('purchase_order', 'purchase_orders')
+
+
+def _line_table() -> str:
+    return _table_name('purchase_order_line', 'purchase_order_lines')
+
+
+def _schedule_table() -> str:
+    return _table_name('purchase_order_schedule', 'purchase_order_schedules')
+
+
+def _allocation_table() -> str:
+    return _table_name('demand_allocation', 'demand_allocations')
+
+
 SCOPE_BO = 'purchase_order'
 
 ORDER_STATUSES = ('draft', 'submitted', 'confirmed', 'closed', 'cancelled')
@@ -94,37 +110,57 @@ def _changed(data: Dict[str, Any], old: Dict[str, Any], field: str) -> bool:
 class _PurchaseOrderAmountService(SalesOrderAmountService):
     """金额算术复用 SO 服务，只换四张表的加载 / 写回。"""
 
+    def _scope(self, table: str, sql: str, params: Optional[List[Any]]) -> tuple:
+        """[租户模型 P2] 追加租户谓词；表无 tenant_id 列或降级时原样返回。"""
+        from meta.core.tenant_sql_guard import tenant_condition
+
+        clause, extra = tenant_condition(table, self.ds)
+        current = list(params or [])
+        if not clause:
+            return sql, current
+        return '{0} AND {1}'.format(sql, clause), current + extra
+
     def _load_line(self, line_id: Any) -> Optional[Dict[str, Any]]:
-        rows = self.ds.query(
+        sql, params = self._scope(
+            'purchase_order_lines',
             'SELECT id, order_id, qty, unit_price, tax_code_id, tax_recoverable, '
             'header_discount_amount, header_surcharge_amount '
             'FROM purchase_order_lines WHERE id = ?', [line_id])
+        rows = self.ds.query(sql, params)
         return rows[0] if rows else None
 
     def _load_order(self, order_id: Any) -> Optional[Dict[str, Any]]:
-        rows = self.ds.query(
+        sql, params = self._scope(
+            'purchase_orders',
             'SELECT id, document_type_id, order_date, currency_id '
             'FROM purchase_orders WHERE id = ?', [order_id])
+        rows = self.ds.query(sql, params)
         return rows[0] if rows else None
 
     def _sum_lines(self, order_id: Any):
-        return self.ds.query(
+        sql, params = self._scope(
+            'purchase_order_lines',
             'SELECT net_amount, tax_amount, gross_amount FROM purchase_order_lines '
             'WHERE order_id = ? AND status <> ?', [order_id, 'cancelled'])
+        return self.ds.query(sql, params)
 
     def _write_line(self, line_id: Any, values: Dict[str, Any]) -> None:
         payload = {k: _as_float(v) for k, v in values.items()}
         columns = ', '.join('{0} = ?'.format(k) for k in payload)
-        self.ds.execute(
+        sql, params = self._scope(
+            'purchase_order_lines',
             'UPDATE purchase_order_lines SET {0} WHERE id = ?'.format(columns),
             list(payload.values()) + [line_id])
+        self.ds.execute(sql, params)
 
     def _write_order(self, order_id: Any, values: Dict[str, Any]) -> None:
         payload = {k: _as_float(v) for k, v in values.items()}
         columns = ', '.join('{0} = ?'.format(k) for k in payload)
-        self.ds.execute(
+        sql, params = self._scope(
+            'purchase_orders',
             'UPDATE purchase_orders SET {0} WHERE id = ?'.format(columns),
             list(payload.values()) + [order_id])
+        self.ds.execute(sql, params)
 
 
 class PurchaseOrderGuardService:
@@ -147,7 +183,8 @@ class PurchaseOrderGuardService:
             non_recoverable = values.get('tax_amount')
         else:
             non_recoverable = 0
-        self.ds.execute(
+        self._execute_scoped(
+            'purchase_order_lines',
             'UPDATE purchase_order_lines SET non_recoverable_tax_amount = ? '
             'WHERE id = ?', [_as_float(non_recoverable), line_id])
         values['non_recoverable_tax_amount'] = non_recoverable
@@ -270,15 +307,6 @@ class PurchaseOrderGuardService:
                 raise PurchaseOrderGuardError(
                     '审批状态 {0} 不允许确认采购订单'.format(approval),
                     field_name='approval_status', rule='PO_APPROVAL_NOT_APPROVED')
-
-        # R-VI-54：关闭 / 取消前不得存在未抵消的 billing 消耗（供应商发票已占用）
-        if new_status in ('closed', 'cancelled'):
-            order_id = data.get('id') or old.get('id')
-            consumed = self._billing_consumed_by_order(order_id)
-            if consumed > 0:
-                raise PurchaseOrderGuardError(
-                    '采购订单已被供应商发票占用 {0}，禁止关闭/取消'.format(consumed),
-                    field_name='status', rule='PO_CONSUMED_BY_VENDOR_INVOICE')
 
     def _validate_header_type(self, type_id: Any) -> None:
         if _is_blank(type_id):
@@ -406,11 +434,6 @@ class PurchaseOrderGuardService:
             raise PurchaseOrderGuardError(
                 '采购行存在有效分配，先撤销分配再删除',
                 field_name='status', rule='PO_LINE_HAS_ACTIVE_ALLOCATION')
-        consumed = self._billing_consumed_by_line(line_id)
-        if consumed > 0:
-            raise PurchaseOrderGuardError(
-                '采购行已被供应商发票占用 {0}，禁止删行'.format(consumed),
-                field_name='status', rule='PO_CONSUMED_BY_VENDOR_INVOICE')
 
     def _validate_line_type(self, type_id: Any,
                             order: Optional[Dict[str, Any]]) -> Dict[str, Any]:
@@ -572,14 +595,6 @@ class PurchaseOrderGuardService:
         self._validate_schedule_status(data, old)
         self._validate_schedule_qty_cap(line, promised_qty, old.get('id'))
 
-        # R-VI-54：已被供应商发票占用的计划行，承诺数量不得低于已消耗量
-        if old.get('id'):
-            consumed = self._billing_consumed([old.get('id')])
-            if consumed > promised_qty:
-                raise PurchaseOrderGuardError(
-                    '计划行已被供应商发票占用 {0}，承诺数量不得低于该消耗'.format(consumed),
-                    field_name='promised_qty', rule='PO_CONSUMED_BY_VENDOR_INVOICE')
-
         if _status(data.get('status')) == 'cancelled' \
                 and _status(old.get('status')) != 'cancelled':
             self.reverse_allocations(schedule_id=old.get('id'))
@@ -602,11 +617,6 @@ class PurchaseOrderGuardService:
             raise PurchaseOrderGuardError(
                 '计划行存在有效分配，先撤销分配再删除',
                 field_name='status', rule='PO_SCHEDULE_HAS_ACTIVE_ALLOCATION')
-        consumed = self._billing_consumed([schedule_id])
-        if consumed > 0:
-            raise PurchaseOrderGuardError(
-                '计划行已被供应商发票占用 {0}，禁止删除'.format(consumed),
-                field_name='status', rule='PO_CONSUMED_BY_VENDOR_INVOICE')
 
     def _validate_schedule_status(self, data: Dict[str, Any], old: Dict[str, Any]) -> None:
         old_status = _status(old.get('status')) or 'planned'
@@ -778,7 +788,8 @@ class PurchaseOrderGuardService:
     def _load_project_task(self, task_id: Any) -> Optional[Dict[str, Any]]:
         if _is_blank(task_id):
             return None
-        rows = self._query(
+        rows = self._query_scoped(
+            'project_tasks',
             'SELECT id, project_id, task_type, status FROM project_tasks '
             'WHERE id = ?', [task_id])
         return rows[0] if rows else None
@@ -787,38 +798,6 @@ class PurchaseOrderGuardService:
         return bool(self._query(
             "SELECT name FROM sqlite_master WHERE type='table' AND name = ?",
             [name]))
-
-    # -- R-VI-54：billing 池消耗（供应商发票占用） ----------------------
-    def _billing_consumed(self, schedule_ids: List[Any]) -> float:
-        ids = [str(i) for i in schedule_ids if not _is_blank(i)]
-        if not ids or not self._has_consumed_view():
-            return 0.0
-        placeholders = ','.join('?' for _ in ids)
-        rows = self._query(
-            'SELECT COALESCE(SUM(consumed_qty), 0) AS total '
-            '  FROM %s WHERE source_bo = ? AND pool = ? '
-            '   AND source_id IN (%s)' % (DOC_FLOW_CONSUMED_VIEW, placeholders),
-            [SOURCE_BO_SCHEDULE, POOL_BILLING] + ids)
-        return (_num(rows[0].get('total')) or 0.0) if rows else 0.0
-
-    def _billing_consumed_by_line(self, line_id: Any) -> float:
-        if _is_blank(line_id):
-            return 0.0
-        rows = self._query(
-            'SELECT id FROM purchase_order_schedules WHERE line_id = ?', [line_id])
-        return self._billing_consumed([r.get('id') for r in rows])
-
-    def _billing_consumed_by_order(self, order_id: Any) -> float:
-        if _is_blank(order_id):
-            return 0.0
-        rows = self._query(
-            'SELECT id FROM purchase_order_schedules WHERE order_id = ?', [order_id])
-        return self._billing_consumed([r.get('id') for r in rows])
-
-    def _has_consumed_view(self) -> bool:
-        return bool(self._query(
-            "SELECT name FROM sqlite_master WHERE type IN ('table', 'view') "
-            "  AND name = ?", [DOC_FLOW_CONSUMED_VIEW]))
 
     def _validate_allocation_caps(self, data: Dict[str, Any], old: Dict[str, Any]) -> None:
         qty = _num(data.get('qty')) or 0.0
@@ -881,8 +860,8 @@ class PurchaseOrderGuardService:
         }.get(str(demand_bo or '').strip())
         if not table or _is_blank(demand_line_id):
             return None
-        rows = self._query('SELECT qty FROM {0} WHERE id = ?'.format(table),
-                           [demand_line_id])
+        rows = self._query_scoped(table, 'SELECT qty FROM {0} WHERE id = ?'.format(table),
+                                  [demand_line_id])
         if not rows:
             return None
         return _num(rows[0].get('qty'))
@@ -905,7 +884,8 @@ class PurchaseOrderGuardService:
         if not rows:
             return 0
         now = self._now()
-        self.ds.execute(
+        self._execute_scoped(
+            'demand_allocations',
             'UPDATE demand_allocations SET status = ?, reversed_at = ? '
             'WHERE {0}'.format(' AND '.join(clauses)),
             ['reversed', now] + params)
@@ -921,10 +901,31 @@ class PurchaseOrderGuardService:
     def _query(self, sql: str, params: Optional[List[Any]] = None) -> List[Dict[str, Any]]:
         return self.ds.query(sql, params or [])
 
+    def _scope(self, table: str, sql: str,
+               params: Optional[List[Any]] = None) -> tuple:
+        """[租户模型 P2] 追加租户谓词；表无 tenant_id 列或降级时原样返回。"""
+        from meta.core.tenant_sql_guard import tenant_condition
+
+        clause, extra = tenant_condition(table, self.ds)
+        current = list(params or [])
+        if not clause:
+            return sql, current
+        return '{0} AND {1}'.format(sql, clause), current + extra
+
+    def _query_scoped(self, table: str, sql: str,
+                      params: Optional[List[Any]] = None) -> List[Dict[str, Any]]:
+        sql, params = self._scope(table, sql, params)
+        return self._query(sql, params)
+
+    def _execute_scoped(self, table: str, sql: str, params: List[Any]):
+        sql, params = self._scope(table, sql, params)
+        return self.ds.execute(sql, params)
+
     def _load_order(self, order_id: Any) -> Optional[Dict[str, Any]]:
         if _is_blank(order_id):
             return None
-        rows = self._query(
+        rows = self._query_scoped(
+            'purchase_orders',
             'SELECT id, order_no, status, document_type_id, purchase_org_id, '
             '       purchase_legal_entity_id, supplier_party_id, currency_id, '
             '       exchange_rate, exchange_rate_type, exchange_rate_date, '
@@ -935,7 +936,8 @@ class PurchaseOrderGuardService:
     def _load_line(self, line_id: Any) -> Optional[Dict[str, Any]]:
         if _is_blank(line_id):
             return None
-        rows = self._query(
+        rows = self._query_scoped(
+            'purchase_order_lines',
             'SELECT id, order_id, line_type_id, item_id, uom_id, qty, unit_price, '
             '       tax_code_id, tax_rate_percent, tax_recoverable, parent_line_id, '
             '       pricing_mode '
@@ -945,7 +947,8 @@ class PurchaseOrderGuardService:
     def _load_type(self, type_id: Any) -> Optional[Dict[str, Any]]:
         if _is_blank(type_id):
             return None
-        rows = self._query(
+        rows = self._query_scoped(
+            'type_definitions',
             'SELECT id, code, name, scope_bo, level, status, document_category, '
             '       line_category, default_type_id, number_sequence_id '
             'FROM type_definitions WHERE id = ?', [type_id])

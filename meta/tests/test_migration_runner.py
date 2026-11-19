@@ -145,9 +145,16 @@ class TestMigrationRunner:
         with patch.object(runner, 'ensure_migrations_table') as mock_ensure, \
              patch.object(runner, 'run_migration', return_value=True) as mock_run:
             result = runner.run_change_notification_migration()
-        # 调用顺序：先 ensure_migrations_table, 再 run_migration(已知名字)
+        # 调用顺序：先 ensure_migrations_table, 再按序执行已知迁移
         assert mock_ensure.called
-        mock_run.assert_called_once_with('add_change_notification_tables.sql')
+        assert [c.args[0] for c in mock_run.call_args_list] == [
+            'add_change_notification_tables.sql',
+            'add_notification_inbox_tables.sql',
+            'add_change_event_retry_columns.sql',
+            'v283__notification_rule_delivery.py',
+            'v287__message_center_messages.py',
+            'v288__subscription_channel_vocabulary.py',
+        ]
         assert result is True
 
     def test_run_change_notification_migration_module_function(self):

@@ -18,11 +18,13 @@
   · 未识别的 operator 视为该条件不命中（并打日志），不静默放宽整条策略。
 """
 
+import json
 import logging
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
 
 from meta.core.approval_meta_loader import get_approval_meta
+from meta.core.policy_snapshot import SNAPSHOT_SCHEMA_VERSION, snapshot_problems_for_log
 from meta.core.rule_decisions import ApprovalRequirement
 from meta.core.rule_hit_policy import (
     DEFAULT_HIT_POLICY, order_by_sql, select, sort_key)
@@ -43,6 +45,18 @@ def _num(value: Any) -> Optional[float]:
         return None
     try:
         return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _json_obj(value: Any) -> Any:
+    """[M5] routing_json → dict/list；非法或空返回 None（不阻断解析）。"""
+    if _blank(value):
+        return None
+    if isinstance(value, (dict, list)):
+        return value
+    try:
+        return json.loads(str(value))
     except (TypeError, ValueError):
         return None
 
@@ -114,12 +128,18 @@ class DocumentApprovalResolver:
         eval_record = metrics.enrich(
             record, [c.get('field_id') for c in matched_conditions])
         snapshot = {
+            # G-13-6：快照结构版本（写入期校验见 meta.core.policy_snapshot）
+            'schema_version': SNAPSHOT_SCHEMA_VERSION,
             'object_type': object_type,
             'trigger_action': trigger_action,
             'policy_id': policy_id,
             'policy_code': policy.get('code'),
             'policy_name': policy.get('name'),
+            # D-AP-07：策略版本随快照冻结，变更不回溯在途任务
+            'policy_version': policy.get('version'),
             'priority': policy.get('priority'),
+            # [M5-2] 通用任务引擎：任务类型随快照冻结（D-GT-01，缺省 approval）
+            'task_type': policy.get('task_type') or 'approval',
             # FR-006：命中策略显式化（审批策略集默认 first）
             'hit_policy': DEFAULT_HIT_POLICY,
             'amount': amount,
@@ -132,6 +152,11 @@ class DocumentApprovalResolver:
             'metrics': metrics.snapshot(),
             'resolved_at': datetime.now().isoformat(timespec='seconds'),
         }
+        # G-13-6：写入期校验 fail-open（只记 warning，不阻断建任务）
+        problems = snapshot_problems_for_log(snapshot)
+        if problems:
+            logger.warning('[approval] 快照结构异常（%s id=%s）：%s',
+                           object_type, record_id, problems)
         return {
             'required': True,
             'policy_id': policy_id,
@@ -247,14 +272,19 @@ class DocumentApprovalResolver:
     # ------------------------------------------------------------------
     def _load_steps(self, policy_id: Any, amount: float) -> List[Dict[str, Any]]:
         rows = self._ds.query(
-            'SELECT step_no, approver_type, approver_ref, min_amount, max_amount, '
-            '       approve_mode, sla_hours FROM approval_policy_steps '
-            'WHERE policy_id = ? ORDER BY step_no ASC', [policy_id])
+            'SELECT step_no, stage_no, approver_type, approver_ref, min_amount, '
+            '       max_amount, approve_mode, action_type, routing_json, sla_hours '
+            'FROM approval_policy_steps '
+            'WHERE policy_id = ? ORDER BY stage_no ASC, step_no ASC', [policy_id])
         steps = [{
             'step_no': int(_num(row.get('step_no')) or 0),
+            # [M5] 阶段与动作三态；历史行默认 stage_no=1 / action_type=approve
+            'stage_no': int(_num(row.get('stage_no')) or 1),
             'approver_type': row.get('approver_type'),
             'approver_ref': row.get('approver_ref'),
             'approve_mode': row.get('approve_mode') or 'any',
+            'action_type': row.get('action_type') or 'approve',
+            'routing_json': _json_obj(row.get('routing_json')),
             'sla_hours': row.get('sla_hours'),
             'min_amount': _num(row.get('min_amount')),
             'max_amount': _num(row.get('max_amount')),

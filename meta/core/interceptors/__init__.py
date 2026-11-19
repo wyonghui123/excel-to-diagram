@@ -13,6 +13,10 @@ from meta.core.interceptors.lock_interceptor import LockInterceptor
 from meta.core.interceptors.cascade_interceptor import CascadeInterceptor
 from meta.core.interceptors.query_interceptor import QueryInterceptor
 from meta.core.interceptors.data_permission_interceptor import DataPermissionInterceptor
+from meta.core.interceptors.tenant_isolation_interceptor import (
+    TenantIsolationInterceptor,
+    TenantMismatchError,
+)
 from meta.core.interceptors.owner_permission_interceptor import OwnerAutoPermissionInterceptor
 from meta.core.interceptors.hierarchy_validation_interceptor import HierarchyValidationInterceptor
 from meta.core.interceptors.enum_protection_interceptor import EnumProtectionInterceptor
@@ -32,6 +36,8 @@ __all__ = [
     'CascadeInterceptor',
     'QueryInterceptor',
     'DataPermissionInterceptor',
+    'TenantIsolationInterceptor',
+    'TenantMismatchError',
     'OwnerAutoPermissionInterceptor',
     'HierarchyValidationInterceptor',
     'EnumProtectionInterceptor',

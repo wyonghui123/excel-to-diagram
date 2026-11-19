@@ -1000,8 +1000,9 @@ fields:
 # 按固定 7 步执行（自持事务，调用方只预取号）。
 rules:
   - id: submit_vendor_invoice
-    name: 提交发票
+    name: 提交
     type: state_transition
+    action_ref: vendor_invoice:submit
     state_field: status
     from_states: [draft]
     to_state: submitted
@@ -1014,6 +1015,7 @@ rules:
   - id: post_vendor_invoice
     name: 过账
     type: state_transition
+    action_ref: vendor_invoice:post
     state_field: status
     from_states: [submitted]
     to_state: posted
@@ -1025,8 +1027,9 @@ rules:
       confirm_message: "过账将写入采购订单 / 收货的已开票量并固化匹配结果，且不可撤销（只能红冲），确定过账吗？"
 
   - id: cancel_vendor_invoice
-    name: 取消发票
+    name: 取消
     type: state_transition
+    action_ref: vendor_invoice:cancel
     state_field: status
     from_states: [draft, submitted]
     to_state: cancelled
@@ -1037,8 +1040,9 @@ rules:
       confirm_message: "取消后发票作废，确定取消吗？"
 
   - id: reverse_vendor_invoice
-    name: 红冲发票
+    name: 冲销
     type: state_transition
+    action_ref: vendor_invoice:reverse
     state_field: status
     from_states: [posted]
     to_state: reversed

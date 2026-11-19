@@ -21,17 +21,20 @@
 from __future__ import annotations
 
 import ast
+import hashlib
 import json
 import logging
 import operator
+import os
 import threading
 import uuid
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 from meta.core.app_loader import EVENT_TRIGGERS
+from meta.core.event_names import EventNameError, validate_event_name
 
 logger = logging.getLogger(__name__)
 
@@ -65,7 +68,10 @@ CREATE TABLE IF NOT EXISTS {OUTBOX_TABLE} (
     last_error     TEXT    NOT NULL DEFAULT '',
     transaction_id TEXT    NOT NULL DEFAULT '',
     created_at     TEXT    NOT NULL,
-    delivered_at   TEXT
+    delivered_at   TEXT,
+    dedupe_key     TEXT,
+    next_retry_at  TEXT,
+    dead_at        TEXT
 )
 """
 
@@ -74,10 +80,37 @@ OUTBOX_INDEX_DDL = (
     f"ON {OUTBOX_TABLE} (status, id)"
 )
 
+#: [M2-01 2026-11-16] 存量库列补齐（D-PC-11 / D-PC-12）；新库由 OUTBOX_DDL 直接建出
+OUTBOX_EXTRA_COLUMNS = (
+    ("dedupe_key", "TEXT"),
+    ("next_retry_at", "TEXT"),
+    ("dead_at", "TEXT"),
+)
+
+#: 业务幂等键唯一索引（D-PC-11）：仅对显式写入 dedupe_key 的新事件生效
+OUTBOX_DEDUPE_INDEX_DDL = (
+    f"CREATE UNIQUE INDEX IF NOT EXISTS ux_outbox_dedupe "
+    f"ON {OUTBOX_TABLE} (dedupe_key) WHERE dedupe_key IS NOT NULL"
+)
+
+#: 待投递扫描索引（含退避时间）
+OUTBOX_PENDING_INDEX_DDL = (
+    f"CREATE INDEX IF NOT EXISTS ix_outbox_pending "
+    f"ON {OUTBOX_TABLE} (status, next_retry_at)"
+)
+
 _PENDING_SQL = (
     f"SELECT id, event_id, event_name, source_app, entity, entity_id, payload, attempts "
-    f"FROM {OUTBOX_TABLE} WHERE status = ? ORDER BY id LIMIT ?"
+    f"FROM {OUTBOX_TABLE} WHERE status = ? "
+    f"AND (next_retry_at IS NULL OR next_retry_at = '' OR next_retry_at <= ?) "
+    f"ORDER BY id LIMIT ?"
 )
+
+#: 退避上限（秒）：next_retry_at = now + min(300, 2**attempts)
+MAX_BACKOFF_SECONDS = 300
+#: 退避开关（测试固定 0，见 meta/tests/shared/env_flags.py / spec §8 R8）
+BACKOFF_ENABLED_ENV = "OUTBOX_RETRY_BACKOFF"
+_DISABLED_VALUES = ("0", "off", "false", "no", "disabled")
 
 
 class EventContractError(RuntimeError):
@@ -86,6 +119,39 @@ class EventContractError(RuntimeError):
 
 def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def _as_utc(value: Optional[datetime]) -> datetime:
+    """统一为 aware UTC（测试可注入固定 now，避免真实等待）。"""
+    current = value or datetime.now(timezone.utc)
+    if current.tzinfo is None:
+        return current.replace(tzinfo=timezone.utc)
+    return current.astimezone(timezone.utc)
+
+
+def _iso(value: datetime) -> str:
+    return _as_utc(value).isoformat(timespec="seconds")
+
+
+def _backoff_enabled() -> bool:
+    return os.environ.get(BACKOFF_ENABLED_ENV, "1").strip().lower() not in _DISABLED_VALUES
+
+
+def build_dedupe_key(
+    event_name: str, entity: str, entity_id: Any, state_fingerprint: Any
+) -> str:
+    """业务幂等键（D-PC-11）：hash(event_name, entity, entity_id, state_fingerprint)。
+
+    仅显式传入 `enqueue_event(..., dedupe_key=...)` 的新事件写入该列；
+    历史事件保持 NULL（唯一索引对 NULL 不生效，见 R7）。
+    """
+    raw = "|".join([
+        str(event_name or ""),
+        str(entity or ""),
+        "" if entity_id is None else str(entity_id),
+        "" if state_fingerprint is None else str(state_fingerprint),
+    ])
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -313,9 +379,23 @@ def resolve_event_data_source(app_id: str):
 
 
 def ensure_outbox_table(data_source) -> None:
-    """建 outbox 表（启动期调用；表与业务表同库）。"""
+    """建 outbox 表（启动期调用；表与业务表同库）。
+
+    存量库缺 M2-01 新列时在此补齐（与 migration v230 同一份 DDL，双保险）；
+    全部语句幂等。
+    """
     data_source.execute(OUTBOX_DDL)
+    columns = {
+        row[1] for row in data_source.execute(
+            f"PRAGMA table_info({OUTBOX_TABLE})").fetchall()
+    }
+    for column, column_type in OUTBOX_EXTRA_COLUMNS:
+        if column not in columns:
+            data_source.execute(
+                f"ALTER TABLE {OUTBOX_TABLE} ADD COLUMN {column} {column_type}")
     data_source.execute(OUTBOX_INDEX_DDL)
+    data_source.execute(OUTBOX_PENDING_INDEX_DDL)
+    data_source.execute(OUTBOX_DEDUPE_INDEX_DDL)
 
 
 def enqueue_event(
@@ -324,6 +404,7 @@ def enqueue_event(
     entity_id: Optional[int],
     payload: Dict[str, Any],
     transaction_id: str = "",
+    dedupe_key: Optional[str] = None,
 ) -> Optional[str]:
     """把事件写入 outbox —— 由调用方保证处于业务写所在事务中（**不自行提交**）。
 
@@ -333,15 +414,34 @@ def enqueue_event(
         entity_id: 业务对象 id
         payload: 契约声明字段的快照
         transaction_id: 业务事务 id，用于**同事务去重**（见下）
+        dedupe_key: 业务幂等键（D-PC-11）；唯一冲突时幂等返回既有 event_id
 
     Returns:
-        event_id；同事务内已存在同一 (event_name, entity_id) 时返回 None（跳过）
+        event_id；同事务内已存在同一 (event_name, entity_id) 或 dedupe_key
+        已存在时返回既有 id / None（跳过）
 
     去重说明：拦截器是进程级注册，若同一进程内多次 `create_app()` 会让同一次
     写入触发多次入队。以 (event_name, entity_id, transaction_id) 做同事务去重，
-    保证"一次业务写 = 一行事件"。
+    保证"一次业务写 = 一行事件"；dedupe_key 是跨事务的业务键，二者互补。
     """
     event_name = contract.name
+    # [M1-02] 事件名格式校验：拼写/大小写/空格类错误在入队前即失败，
+    # 避免坏事件名落库后静默无人订阅。存在性由启动期 EventContractRegistry 保证。
+    try:
+        validate_event_name(event_name)
+    except EventNameError as exc:
+        raise EventContractError(str(exc)) from exc
+    if dedupe_key:
+        existing = data_source.execute(
+            f"SELECT event_id FROM {OUTBOX_TABLE} WHERE dedupe_key = ? LIMIT 1",
+            (dedupe_key,),
+        ).fetchone()
+        if existing:
+            logger.debug(
+                "[EventOutbox] dedupe_key 已存在, 幂等返回: %s key=%s",
+                existing[0], dedupe_key,
+            )
+            return existing[0]
     if transaction_id and entity_id is not None:
         existing = data_source.execute(
             f"SELECT id FROM {OUTBOX_TABLE} WHERE event_name = ? AND entity_id = ? "
@@ -356,16 +456,26 @@ def enqueue_event(
             return None
 
     event_id = f"evt-{uuid.uuid4().hex[:16]}"
-    data_source.execute(
-        f"INSERT INTO {OUTBOX_TABLE} (event_id, event_name, source_app, entity, "
-        f"entity_id, payload, status, attempts, transaction_id, created_at) "
-        f"VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?)",
-        (
-            event_id, event_name, contract.app_id, contract.entity, entity_id,
-            json.dumps(payload, ensure_ascii=False, default=str),
-            STATUS_PENDING, transaction_id or "", _now_iso(),
-        ),
-    )
+    try:
+        data_source.execute(
+            f"INSERT INTO {OUTBOX_TABLE} (event_id, event_name, source_app, entity, "
+            f"entity_id, payload, status, attempts, transaction_id, created_at, "
+            f"dedupe_key) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)",
+            (
+                event_id, event_name, contract.app_id, contract.entity, entity_id,
+                json.dumps(payload, ensure_ascii=False, default=str),
+                STATUS_PENDING, transaction_id or "", _now_iso(), dedupe_key,
+            ),
+        )
+    except Exception as exc:  # noqa: BLE001 - 唯一冲突 = 并发下已入队
+        if dedupe_key and "unique" in str(exc).lower():
+            existing = data_source.execute(
+                f"SELECT event_id FROM {OUTBOX_TABLE} WHERE dedupe_key = ? LIMIT 1",
+                (dedupe_key,),
+            ).fetchone()
+            if existing:
+                return existing[0]
+        raise
     logger.info(
         "[EventOutbox] 入队: %s.%s entity_id=%s event_id=%s",
         contract.app_id, event_name, entity_id, event_id,
@@ -373,9 +483,14 @@ def enqueue_event(
     return event_id
 
 
-def fetch_pending(data_source, limit: int = 100) -> List[Dict[str, Any]]:
-    """取待投递事件（按入队顺序）。"""
-    rows = data_source.execute(_PENDING_SQL, (STATUS_PENDING, limit)).fetchall()
+def fetch_pending(
+    data_source, limit: int = 100, now: Optional[datetime] = None
+) -> List[Dict[str, Any]]:
+    """取待投递事件（按入队顺序）；跳过未到退避时间的行。"""
+    rows = data_source.execute(
+        _PENDING_SQL, (STATUS_PENDING, _iso(now or datetime.now(timezone.utc)),
+                       limit)
+    ).fetchall()
     keys = ("id", "event_id", "event_name", "source_app", "entity", "entity_id",
             "payload", "attempts")
     return [dict(zip(keys, row)) for row in rows]
@@ -391,18 +506,144 @@ def _mark(data_source, row_id: int, **sets) -> None:
     )
 
 
-def mark_delivered(data_source, row_id: int) -> None:
+def mark_delivered(data_source, row_id: int, now: Optional[datetime] = None) -> None:
     _mark(data_source, row_id, status=STATUS_DELIVERED,
-          delivered_at=_now_iso(), attempts=_next_attempts(data_source, row_id))
+          delivered_at=_iso(now or datetime.now(timezone.utc)),
+          attempts=_next_attempts(data_source, row_id), next_retry_at=None)
 
 
-def mark_failed(data_source, row_id: int, error: str, max_attempts: int) -> str:
-    """投递失败：未超上限 → 保持 pending 待重试；超上限 → 死信。返回新状态。"""
+def mark_failed(
+    data_source,
+    row_id: int,
+    error: str,
+    max_attempts: int,
+    now: Optional[datetime] = None,
+) -> str:
+    """投递失败：未超上限 → 保持 pending 并设置退避时间；超上限 → 死信。
+
+    退避（D-PC-12）：`next_retry_at = now + min(300, 2**attempts)`；
+    超过 `max_attempts` → `status='dead'` + `dead_at`（可用 `replay_dead` 重放）。
+    测试通过 `OUTBOX_RETRY_BACKOFF=0` 关闭退避（固定为立即重试）。
+    """
     attempts = _next_attempts(data_source, row_id)
-    status = STATUS_DEAD if attempts >= max_attempts else STATUS_PENDING
-    _mark(data_source, row_id, status=status, attempts=attempts,
-          last_error=str(error)[:500])
-    return status
+    current = _as_utc(now)
+    if attempts >= max_attempts:
+        _mark(data_source, row_id, status=STATUS_DEAD, attempts=attempts,
+              last_error=str(error)[:500], dead_at=_iso(current),
+              next_retry_at=None)
+        return STATUS_DEAD
+    next_retry_at = None
+    if _backoff_enabled():
+        delay = min(MAX_BACKOFF_SECONDS, 2 ** attempts)
+        next_retry_at = _iso(current + timedelta(seconds=delay))
+    _mark(data_source, row_id, status=STATUS_PENDING, attempts=attempts,
+          last_error=str(error)[:500], next_retry_at=next_retry_at)
+    return STATUS_PENDING
+
+
+def replay_dead(data_source, row_id: int) -> bool:
+    """重放死信：status 置回 pending、attempts 归零（D-PC-12）。
+
+    Returns:
+        True = 重放成功；False = 行不存在或不是 dead（调用方据此返回 409/404）
+    """
+    row = data_source.execute(
+        f"SELECT status FROM {OUTBOX_TABLE} WHERE id = ?", (row_id,)
+    ).fetchone()
+    if not row or row[0] != STATUS_DEAD:
+        return False
+    _mark(data_source, row_id, status=STATUS_PENDING, attempts=0, last_error="",
+          next_retry_at=None, dead_at=None, delivered_at=None)
+    return True
+
+
+def outbox_stats(data_source, now: Optional[datetime] = None) -> Dict[str, Any]:
+    """积压可观测三项指标 + 24h 投递量（D-PC-12）。"""
+    current = _as_utc(now)
+
+    def _count(sql: str, params: tuple) -> int:
+        row = data_source.execute(sql, params).fetchone()
+        return int(row[0] or 0) if row else 0
+
+    pending = _count(
+        f"SELECT COUNT(*) FROM {OUTBOX_TABLE} WHERE status = ?", (STATUS_PENDING,)
+    )
+    dead = _count(
+        f"SELECT COUNT(*) FROM {OUTBOX_TABLE} WHERE status = ?", (STATUS_DEAD,)
+    )
+    oldest_row = data_source.execute(
+        f"SELECT MIN(created_at) FROM {OUTBOX_TABLE} WHERE status = ?",
+        (STATUS_PENDING,),
+    ).fetchone()
+    cutoff = _iso(current - timedelta(hours=24))
+    delivered_24h = _count(
+        f"SELECT COUNT(*) FROM {OUTBOX_TABLE} WHERE status = ? "
+        f"AND delivered_at IS NOT NULL AND delivered_at >= ?",
+        (STATUS_DELIVERED, cutoff),
+    )
+    return {
+        "pending": pending,
+        "oldest_age_seconds": _age_seconds(oldest_row[0] if oldest_row else None,
+                                           current),
+        "dead": dead,
+        "delivered_24h": delivered_24h,
+    }
+
+
+def _age_seconds(created_at: Any, now: datetime) -> int:
+    if not created_at:
+        return 0
+    try:
+        created = datetime.fromisoformat(str(created_at).replace("Z", "+00:00"))
+    except ValueError:
+        return 0
+    return max(0, int((_as_utc(now) - _as_utc(created)).total_seconds()))
+
+
+def outbox_stats_all(registry: Optional[EventContractRegistry] = None,
+                     now: Optional[datetime] = None) -> Dict[str, Any]:
+    """聚合全部发布方库的 outbox 指标（APP_DB_ROUTING=1 时多库求和）。"""
+    registry = registry or get_event_contract_registry()
+    app_ids = registry.publisher_app_ids or [None]
+    totals = {"pending": 0, "oldest_age_seconds": 0, "dead": 0,
+              "delivered_24h": 0}
+    for app_id in app_ids:
+        try:
+            if app_id:
+                data_source = resolve_event_data_source(app_id)
+            else:
+                from meta.core.datasource import get_platform_data_source
+                data_source = get_platform_data_source()
+            stats = outbox_stats(data_source, now=now)
+        except Exception as exc:  # noqa: BLE001 - 单库不可用不拖垮整体指标
+            logger.warning("[EventOutbox] 统计 %s 失败: %s", app_id or "platform", exc)
+            continue
+        totals["pending"] += stats["pending"]
+        totals["dead"] += stats["dead"]
+        totals["delivered_24h"] += stats["delivered_24h"]
+        totals["oldest_age_seconds"] = max(
+            totals["oldest_age_seconds"], stats["oldest_age_seconds"]
+        )
+    return totals
+
+
+def replay_dead_any(row_id: int,
+                    registry: Optional[EventContractRegistry] = None) -> Optional[str]:
+    """在全部发布方库中查找并重放死信；返回命中的 app_id（platform 表示平台库）。"""
+    registry = registry or get_event_contract_registry()
+    for app_id in (registry.publisher_app_ids or [None]):
+        try:
+            if app_id:
+                data_source = resolve_event_data_source(app_id)
+            else:
+                from meta.core.datasource import get_platform_data_source
+                data_source = get_platform_data_source()
+            if replay_dead(data_source, row_id):
+                return app_id or "platform"
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("[EventOutbox] 重放 %s@%s 失败: %s", row_id, app_id, exc)
+            continue
+    return None
 
 
 def _next_attempts(data_source, row_id: int) -> int:

@@ -40,7 +40,8 @@ TABLE_ID = "task_idempotency"
 TABLE = "task_idempotency"
 
 # scope：任务尝试（{run}:{task}:{attempt}）/ cron 窗口（{action_id}:{time_window}）
-SCOPES = ("task_attempt", "cron_window")
+# / 对外写接口客户端幂等键（Idempotency-Key，M2-03 D-PC-14）
+SCOPES = ("task_attempt", "cron_window", "http")
 
 # 记录状态：已领取（执行中）/ 已完成（可重放取结果）/ 已失败
 STATUSES = ("claimed", "completed", "failed")

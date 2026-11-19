@@ -42,6 +42,7 @@ def function_subscription_list_handler(params: Dict[str, Any], context: Dict[str
         ).fetchall()
 
         subscriptions = []
+        from meta.core.notification_security import redact_subscription
         for r in rows:
             sub = dict(r) if hasattr(r, 'keys') else {
                 'id': r[0], 'user_id': r[1], 'object_type': r[2],
@@ -50,6 +51,7 @@ def function_subscription_list_handler(params: Dict[str, Any], context: Dict[str
                 'filter_condition': json.loads(r[7]) if r[7] else {},
                 'enabled': r[8], 'created_at': r[9],
             }
+            sub = redact_subscription(sub)
             subscriptions.append(sub)
 
         return {

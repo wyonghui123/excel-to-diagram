@@ -154,10 +154,12 @@ class MemDS:
     def execute(self, sql, params=None):
         return self.conn.execute(sql, list(params or []))
 
-    def get_table_columns(self, table_name):
-        """DataSource 形状：列名 → 定义（供服务层按真实列过滤 payload）。"""
-        return {row['name']: {} for row in
-                self.query('PRAGMA table_info("{0}")'.format(table_name))}
+    def list_tables(self):
+        """镜像 SQLDataSource.list_tables（sync_schema.load_db_schema 依赖）。"""
+        cur = self.conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' "
+            "AND name NOT LIKE 'sqlite_%'")
+        return [row[0] for row in cur.fetchall()]
 
     def commit(self):
         self.conn.commit()
@@ -334,11 +336,6 @@ def posting_service(conn):
 def guard_service(conn):
     from meta.services.inventory_guard_service import InventoryGuardService
     return InventoryGuardService(MemDS(conn))
-
-
-def opening_service(conn):
-    from meta.services.inventory_opening_service import InventoryOpeningService
-    return InventoryOpeningService(MemDS(conn))
 
 
 def install_inventory(conn, enable=True):

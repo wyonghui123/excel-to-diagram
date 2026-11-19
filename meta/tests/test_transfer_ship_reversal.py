@@ -18,7 +18,7 @@ import pytest
 
 pytestmark = pytest.mark.unit
 
-from meta.core.doc_flow_rule_store import upsert_rules
+from meta.core.doc_flow_rule_store import ensure_doc_flow_rule_table, upsert_rules
 from meta.migrations import v215__doc_flow_stage2_rules as v215
 from meta.services.transfer_order_service import (
     TransferOrderError, TransferOrderService)
@@ -94,6 +94,7 @@ def _db(status='released', shipped=0.0, received=0.0):
         conn.execute(ddl)
     conn.execute(v215.CONSUMED_VIEW_DDL)
     ds = _TransferDS(conn)
+    ensure_doc_flow_rule_table(ds)
     upsert_rules(ds, [dict(rule) for rule in v215.RULES
                       if rule['rule_id'] == 'transfer_order_line_to_issue_txn'])
     _seed_order(conn, status=status)

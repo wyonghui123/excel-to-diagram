@@ -40,24 +40,34 @@ def build_adjustment_db() -> sqlite3.Connection:
     return install_adjustment(inv.seed())
 
 
+def _upsert_param(conn: sqlite3.Connection, code: str, value: Any,
+                  value_type: str) -> None:
+    row = conn.execute(
+        'SELECT id FROM control_parameter_defs WHERE code=?', [code]).fetchone()
+    if row:
+        conn.execute(
+            'UPDATE control_parameter_defs SET default_value=?, '
+            'value_type=? WHERE code=?', [str(value), value_type, code])
+    else:
+        conn.execute(
+            'INSERT INTO control_parameter_defs '
+            "(code, default_value, status, value_type) "
+            "VALUES (?, ?, 'active', ?)", [code, str(value), value_type])
+    conn.commit()
+
+
 def set_numeric_param(conn: sqlite3.Connection, code: str, value: Any) -> None:
     """写数值型控制参数默认值。
 
     `inv.set_param` 会把 value_type 强制写成 bool，盘点容差比例等数值参数
     必须用本函数，保证 ControlParameterResolver 按 number 语义读取。
     """
-    row = conn.execute(
-        'SELECT id FROM control_parameter_defs WHERE code=?', [code]).fetchone()
-    if row:
-        conn.execute(
-            'UPDATE control_parameter_defs SET default_value=?, '
-            "value_type='number' WHERE code=?", [str(value), code])
-    else:
-        conn.execute(
-            'INSERT INTO control_parameter_defs '
-            "(code, default_value, status, value_type) "
-            "VALUES (?, ?, 'active', 'number')", [code, str(value)])
-    conn.commit()
+    _upsert_param(conn, code, value, 'number')
+
+
+def set_text_param(conn: sqlite3.Connection, code: str, value: Any) -> None:
+    """写字符串型控制参数默认值（如库存启用日期 YYYY-MM-DD）。"""
+    _upsert_param(conn, code, value, 'string')
 
 
 def adjustment_service(conn: sqlite3.Connection):

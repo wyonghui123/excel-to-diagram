@@ -219,16 +219,18 @@ def error_response(
     details: Optional[Any] = None,
     error_code: Optional[str] = None,
     errors: Optional[Any] = None,
+    messages: Optional[Any] = None,
 ):
     """
     错误响应（唯一错误出口，FR-001）
 
     格式：{success: false, message: str, code: str, error_code: str,
-           errors?: any, details?: any, request_id: str}
+           errors?: any, messages?: any, details?: any, request_id: str}
 
     - `code` 为历史字段；`error_code` 为统一契约字段，两者同值输出。
     - `status` 缺省时按 error_codes.ERROR_HTTP_STATUS 推导，未知码回落 400。
     - `errors` 为字段级错误数组（ValidationDetail.to_dict() 结构）。
+    - `messages` 为统一 Message DTO 数组（FR-14），前端优先消费。
     - `details` 由调用方决定内容；技术细节（堆栈等）仅在非生产环境传入。
     """
     final_code = error_code or code
@@ -247,6 +249,8 @@ def error_response(
         response['details'] = details
     if errors is not None:
         response['errors'] = errors
+    if messages is not None:
+        response['messages'] = messages
     return jsonify(response), status
 
 

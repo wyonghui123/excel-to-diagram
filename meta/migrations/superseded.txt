@@ -1,0 +1,46 @@
+# 显式跳过名单（migration_runner 读取，每行一个文件名，`#` 后为理由）
+# 用途：终结每次 runner 重跑历史脚本并重复刷错。
+# 维护：新增条目需注明原因；确认可以重跑时删除对应行即可恢复。
+# 统计口径（2026-11-19 开发库）：22 个无 migrate() + 4 个已回滚 FAILED + 1 个前置缺失。
+
+# ── 一次性历史脚本：无 migrate() 入口，runner 无法执行（早已人工跑过） ──
+2026_06_28_bug_v031_sm_domain_id_trigger.sql   # 触发器 SQL 片段，依赖旧表结构；执行报 incomplete input
+add_log_category_and_level.py                  # 2026 一次性：补日志分类/级别
+add_object_owd_2026.py                         # 一次性：补对象 OWD
+add_password_enhancement_fields.py             # 一次性：密码增强字段
+add_performance_indexes.py                     # 一次性：性能索引
+add_performance_indexes_v2.py                  # 一次性：性能索引 v2
+add_performance_indexes_v3.py                  # 一次性：性能索引 v3
+add_permission_rules_v2.py                     # 一次性：权限规则 v2
+add_role_dim_scope_bo_id_2026.py               # 一次性：角色维度域 BO ID
+add_role_intents_2026.py                       # 一次性：角色意图
+add_version_column.py                          # 一次性：版本列
+compensate_association_audit.py                # 一次性：补偿关联审计
+drop_user_group_member_count.py                # 一次性：删冗余列
+drop_user_roles_table.py                       # 一次性：删旧表（当前模型已无 user_roles）
+enhance_audit_log_v2.py                        # 一次性：审计日志增强
+fix_and_migrate.py                             # 事故修复脚本，无 migrate()
+migrate_dimension_scopes_to_v2.py              # 一次性：维度域迁移
+migrate_rules_to_v2.py                         # 一次性：规则迁移
+recover_db.py                                  # 事故恢复脚本
+remove_aa_diagram_menu_2026.py                 # 一次性：删菜单
+rename_product_management_menu_2026.py         # 一次性：改菜单名
+v007_45_add_audit_logs_created_at_epoch.py     # 早期补列脚本，无 migrate()
+
+# ── 已回滚 / 已人工确认无残留的 FAILED 迁移（2026-11-19 复核） ──
+v227__purchase_return_object.py                # 失败后已回滚，对象未落地；采购退货改用通用对象
+v231__work_order_mts.py                        # 失败后已回滚，MTS 字段未落地
+v259__vendor_invoice_adjustment.py             # 失败后已回滚，调整单未落地
+v264__vendor_invoice_charge_line_seed.py       # 失败后已回滚，费用行种子未落地
+
+# ── 前置迁移已不在仓库，永久无法满足 ──
+create_org_functions.py                        # prereq rename_user_groups_to_orgs.py 缺失；组织函数改由常规迁移维护
+
+# ── migrate() 签名与 runner 不兼容（老式无参入口），且产物已确认存在 ──
+add_role_permissions_granted.py                # permission_set_permissions.granted 列已存在
+add_token_version.py                           # users.token_version 未采用；版本控制走 token_version_service 独立存储
+fix_version_unique_index.py                    # 版本唯一索引已由后续迁移/重建处理，重跑会与 skip_backup 冲突
+v077__drop_role_id_after_permission_set_id_backfill.py  # role_permission_sets.role_id 已删除，说明回填+删除均已完成
+v080__backup_spec16_legacy_tables.py           # spec16 遗留表已不存在，备份目标已消失
+v081__drop_spec16_legacy_tables.py             # 同上，遗留表已清理
+v146__line_types_view_delivery_relevant.py     # line_types 视图已存在

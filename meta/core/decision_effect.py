@@ -66,9 +66,19 @@ class EffectNotAppliedError(Exception):
 # 口径与归一化
 # ─────────────────────────────────────────────────────────────────────────────
 
-def build_effect_key(task_id: str, attempt: int = 1) -> str:
-    """§9.7 规范 2：BO 侧幂等键 = `{task_id}:{attempt}`。"""
-    return f"{task_id}{EFFECT_KEY_SEP}{int(attempt or 1)}"
+def build_effect_key(task_id: str, attempt: int = 1, stage_no: int = 1) -> str:
+    """§9.7 规范 2：BO 侧幂等键 = `{task_id}:{attempt}`。
+
+    [审批 M5 2026-11-16] 多阶段任务的每个阶段是一次独立决策/独立生效，幂等键必须带阶段
+    （`{task_id}:{attempt}:s{stage_no}`）；否则第 2 阶段的决策会命中第 1 阶段的幂等记录，
+    被当作 replay 静默忽略 → 任务永远停在 `waiting_approval`（live 冒烟发现）。
+    首阶段保持旧格式，既有契约与调用方无需变更。
+
+    [M2-03 2026-11-16] 算法统一委托 `meta/core/idempotency.build_key`（scope=None
+    不加前缀），输出格式保持不变。
+    """
+    from meta.core.idempotency import build_key
+    return build_key(None, task_id, attempt, stage_no)
 
 
 def normalize_decision(decision: str) -> str:
@@ -147,6 +157,8 @@ _TASK_COLUMNS = (
     "id", "type", "status", "inputs", "outputs", "attempt", "executor_config",
     "workflow_run_id", "trace_id", "agent_session_id", "doc_ref", "line_refs",
     "created_by",
+    # [审批 M5 2026-11-16] 多阶段幂等键需感知阶段（见 build_effect_key）。
+    "stage_no",
 )
 
 
@@ -165,6 +177,7 @@ def _load_task(data_source, task_id: str) -> Dict[str, Any]:
         "workflow_run_id": r[7] or "", "trace_id": r[8] or "",
         "agent_session_id": r[9] or "", "doc_ref": r[10] or "",
         "line_refs": _load_json(r[11], None), "created_by": r[12] or "",
+        "stage_no": r[13] or 1,
     }
 
 
@@ -253,7 +266,8 @@ class DecisionEffectProtocol:
         decision = normalize_decision(decision)
         action_id = resolve_decision_action(task["executor_config"], decision)
         attempt = int(task["attempt"] or 1)
-        effect_key = build_effect_key(task["id"], attempt)
+        # 多阶段任务：幂等键带 stage_no，避免第 N 阶段决策命中第 1 阶段幂等记录。
+        effect_key = build_effect_key(task["id"], attempt, task.get("stage_no") or 1)
         target_state = _decision_target(decision, allow_rework)
         receipt_key = (task["executor_config"] or {}).get("effect_receipt_key") or DEFAULT_RECEIPT_KEY
 
@@ -351,6 +365,27 @@ class DecisionEffectProtocol:
         if target_state == "failed":
             columns["fail_reason"] = f"审核拒绝（decision=reject）：{receipt.get(receipt_key)}"
         _update_task(data_source, task["id"], **columns)
+
+        # P1-g：人工决策归位（done / failed / in_progress）回流消息中心
+        try:
+            from meta.services.notification_task_bridge import NotificationTaskBridge
+            NotificationTaskBridge(data_source).publish_task_event(
+                task["id"], "state_changed",
+                payload={
+                    "title": "任务%s" % (
+                        "已完成" if target_state == "done"
+                        else "已拒绝" if target_state == "failed"
+                        else "已退回"),
+                    "summary": task.get("title") or "",
+                    "status": target_state,
+                    "decision": decision,
+                },
+                changed_fields=["status"],
+                idempotency_key="task:%s:decision:%s" % (
+                    task["id"], effect_key),
+            )
+        except Exception:  # noqa: BLE001 - 通知失败不影响决策归位
+            logger.warning("[P1-g] 决策任务事件发布失败：%s", task["id"], exc_info=True)
 
         record_transition(
             data_source, task_id=task["id"],

@@ -57,6 +57,7 @@ const REASON_TEXT = {
   no_permission: '无权限执行该动作',
   readonly_object: '当前对象只读',
   precondition_false: '当前记录状态不满足执行条件',
+  system_record: '系统内置数据，不可修改或删除',
   no_selection: '请先选择数据'
 }
 

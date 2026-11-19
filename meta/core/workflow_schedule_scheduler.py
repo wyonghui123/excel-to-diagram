@@ -48,6 +48,25 @@ logger = logging.getLogger(__name__)
 SCHEDULE_HANDLER = "workflow_schedule"
 
 
+def _workflow_tenant(data_source, workflow_key, version) -> int:
+    """取定义行归属租户；无列（最小测试库/未迁移库）回退默认 1。"""
+    try:
+        from meta.core.tenancy import DEFAULT_TENANT_ID
+        from meta.core.tenant_sql_guard import has_tenant_column
+
+        if not has_tenant_column(data_source, 'workflows'):
+            return DEFAULT_TENANT_ID
+        row = data_source.execute(
+            "SELECT tenant_id FROM workflows WHERE workflow_key = ? AND version = ?",
+            (workflow_key, version),
+        ).fetchone()
+        return int(row[0]) if row and row[0] is not None else DEFAULT_TENANT_ID
+    except Exception:  # noqa: BLE001 —— 探针失败按默认租户处理
+        from meta.core.tenancy import DEFAULT_TENANT_ID
+
+        return DEFAULT_TENANT_ID
+
+
 class WorkflowScheduleScheduler(MaintenanceScheduler):
     """把 `trigger_kind='schedule'` 的定义派生为 cron 作业并到点唤起 Run。
 
@@ -94,6 +113,9 @@ class WorkflowScheduleScheduler(MaintenanceScheduler):
                 'workflow_key': key,
                 'version': workflow.get("version"),
                 'name': workflow.get("name") or "",
+                # [租户模型 P2] 后台线程无请求上下文，按定义归属租户显式派发
+                'tenant_id': _workflow_tenant(
+                    self.data_source, key, workflow.get("version")),
             })
         return jobs
 
@@ -147,15 +169,21 @@ class WorkflowScheduleScheduler(MaintenanceScheduler):
         与基类「派发即 True」语义一致：code 非法 → False；`start_run` 异常
         记入 `_last_result` 并返回 True（异常已在日志与结果里可见）。
         """
-        if code not in self.codes():
+        job = next((j for j in self._jobs if j.get('code') == code), None)
+        if job is None:
             logger.warning(
                 "[WorkflowScheduleScheduler] %s 不是已发布 schedule 定义，跳过",
                 code)
             return False
         try:
-            self._last_result[code] = start_run(
-                self.data_source, workflow_key=code,
-                trigger_kind=TRIGGER_SCHEDULE)
+            from meta.core.tenant_context import tenant_scope
+
+            # [租户模型 P2] 在作业租户作用域内唤起，保证 Run 及下游写入归属正确
+            with tenant_scope(job.get('tenant_id')):
+                self._last_result[code] = start_run(
+                    self.data_source,
+                    workflow_key=job.get('workflow_key') or code,
+                    trigger_kind=TRIGGER_SCHEDULE)
         except Exception as e:      # noqa: BLE001 —— 唤起失败不该杀调度线程
             logger.error(
                 "[WorkflowScheduleScheduler] run_now(%s) 唤起失败: %s", code, e)

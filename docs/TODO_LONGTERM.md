@@ -170,6 +170,7 @@
 
 | 日期 | 变更人 | 变更内容 |
 |------|--------|----------|
+| 2026-11-17 | AI Assistant | **L19 期初建模 19.1.1/19.1.2/19.1.3 完成**: 新增 v285 控制参数 `inventory_enable_date` / `inventory_initialization_closed`；调整单创建/过账/红冲三处闸门（期初日期 < 启用日期 ≤ 正常单据日期，初始化结束后禁止新增/过账/红冲期初）；删除未接线的 `InventoryOpeningService` 及其测试，期初唯一写入口收敛为 opening 调整单 |
 | 2026-10-26 | AI Assistant | **新增 L18 元模型驱动架构治理**: 按「YAML → registry → DDL → 菜单/权限/UI」四段链路评估出 9 项（P0 2 项 / P1 5 项 / P2 2 项），含证据基线（drift_report 陈旧、table_prefix 未实现、菜单双写入者、DDL 双通道、死声明、设计态/运行态双轨、模块约束无执行点、无对象继承、规则型 BO 口径不一致）与推进顺序 |
 | 2026-07-13 16:40 | 协调智能体 | **审计恢复方向确认 + multipart 污染修复 + P0 升级** (TODO_LONGTERM.md v2)<br/>- 创建 `docs/HANDOFF_object_recovery.md` 接手文档 (L13 阶段 1-3)<br/>- 实测: AM-ROLE audit_logs 主实体 100% 完整, 关联 26/28 (缺 2)<br/>- 实测: 4 个 audit 缺口 (role_menu + role_dim_scope 完全无 audit)<br/>- **L8.5 紧急 P0 (新)**: multipart 污染 bug, 影响今天 4 个文件 (2 zip + monitor_prod.py + verify_deployment.py)<br/>- 临时修复 3 个文件 (移除 multipart 头), v002 zip 清理后 82286200 字节<br/>- **L11.3 升级**: DELETE 二次确认 + L13 强绑定<br/>- **新增 L15 (监控) L16 (SSH) L17 (部署前检查)**<br/>- L8.2 observability /api/upload_multi 待二次确认 (可能与 L8.5 是同一个 bug) |
 | 2026-07-13 15:30 | AI Assistant | **3 个 P0 小步完成** (V007.49-B):<br/>- `5e750ba` fix(tools): rebuild_zip.py V007.49-B 自动同步 meta/ + git HEAD 对账<br/>- `3e3c202` fix(tools): rebuild_zip.py ROOT 自适应 (deploy_bundle 路径下向上 2 层)<br/>- `a6aaee0` feat(core_service): /api/upload 增加契约校验 (verified_size + md5)<br/>- `71db29b` feat(tools): post_deploy_check.py - 3 层对账 (HEAD vs bundle vs zip vs remote)<br/>首次 post_deploy_check.py 运行发现 deploy_bundle/ vs git HEAD 3 文件 drift |
@@ -439,6 +440,50 @@
 
 ---
 
+## L19: 期初建模（Opening）— 研究结论与待办
+
+> 日期: 2026-11-17 | 来源: SAP / Oracle / NetSuite / Dynamics / Workday / Salesforce / 金蝶 对照研究
+> 关联: `docs/specs/spec-doc-flow-end-to-end-2026-11-05.md`（期初归 C 类）、`docs/specs/spec-sales-order-billing-object-model-2026-11-07.md`（§25 收付款/核销）、`docs/handoffs/HANDOFF_20261109_sap_payment_clearing_research.md`
+
+**研究结论**: 不新增"期初 XX 单"独立对象。行业共识 = 域内 opening 类型/来源 + 横切期初批次 + 期间/启用状态。当前库存已有 `inventory_adjustment.adjustment_type='opening'`，方向正确；缺口是闸门、入口收敛与财务域地基。
+
+### 19.0 现状
+
+| 项 | 现状 |
+|---|---|
+| 库存期初单据 | ✅ `inventory_adjustment(adjustment_type='opening')`，含 draft→posted→reversed、独立权限、序列号建档 |
+| 批量导入 | ✅ 已收敛：`InventoryOpeningService` 删除，期初只能走 `inventory_adjustment(opening)` 单据（v285） |
+| 期初闸门 | ✅ 已实现（v285）：`inventory_enable_date` + `inventory_initialization_closed`；`document_invariants.py` 的 `period_closed`（D7）仍属财务期间，未动 |
+| 财务域 | ⚠️ `customer_invoice` / `vendor_invoice` 已有 `document_type_id` + 会计属性；无 GL / 日记账 / 付款 / 固定资产对象 |
+| 库存估值 | ❌ `inventory_transaction` / `inventory_balance` 只有数量，无金额/成本 |
+
+### 19.1 当前可做（库存域，独立于财务立项）
+
+| # | 事项 | 优先级 | 验收 |
+|---|---|---|---|
+| 19.1.1 | 期初闸门：启用日期 + 结束初始化状态；opening 单据日期必须早于启用日期，结束后禁止新增期初/反向 | P0 | ✅ DONE（v285：`inventory_enable_date` / `inventory_initialization_closed`，创建/过账/红冲三处拦截） |
+| 19.1.2 | 入口收敛：`InventoryOpeningService` 二选一——接线到 opening 调整单，或删除 | P1 | ✅ DONE（已删除服务与仅测试引用；期初唯一写入口 = opening 调整单） |
+| 19.1.3 | 批次反向/审计：明确导入批次只能通过 opening 调整单红冲，或补批次反向 API | P1 | ✅ 口径确定：批次概念随 19.1.2 消失，期初按单据红冲（`adjustment:{no}` → `reversal:{no}`，单事务无半批） |
+
+### 19.2 财务立项后再做
+
+| # | 事项 | 前置 |
+|---|---|---|
+| 19.2.1 | `fiscal_period` 期间状态（open/closed/permanently_closed）+ 账簿/法人启用状态 | 财务域立项 |
+| 19.2.2 | `opening_run` 期初批次对象（scope / 状态机 / 笔数金额汇总 / 一键反向 / 对平校验） | 19.2.1 |
+| 19.2.3 | AR/AP：给 `customer_invoice` / `vendor_invoice` 加 `OPEN` 单据类型 + `opening_run_id`；opening 作为结算链路根节点接入 doc_flow | 19.2.2 |
+| 19.2.4 | FA：新增 `fixed_asset` + `asset_transaction`（OPENING/LEGACY），对标 SAP AS91 | 19.2.1 |
+| 19.2.5 | 库存估值字段（金额/成本/币种）+ 期初金额与 GL 对平 | 19.2.1 |
+| 19.2.6 | 多账簿/多币种期初折算（对标 Oracle Opening Balance Initialization） | 19.2.3/19.2.4 |
+
+### 19.3 明确不做
+
+- ❌ 新增"期初采购入库单 / 期初销售出库单 / 期初应收单"等平行对象；
+- ❌ 现在预建 `opening_run` / `fiscal_period` / `fixed_asset` 空壳；
+- ❌ 把所有期初一刀切归 doc-flow C 类（AR/AP 期初是结算根，应接入）。
+
+---
+
 ## 跟踪 / 提醒
 
 - [ ] 每月回顾进度 (推荐在月度 ops 会议)
@@ -446,5 +491,6 @@
 - [ ] 标注 P0/L1 = 季度计划, P2/L2-3 = 半年计划, L4-7 = 明年计划
 - [ ] **新增长期**: L8-L14 来自 2026-07-13 部署事件复盘, 建议下次 sprint 评估
 - [ ] **新增长期**: L18 来自元模型驱动架构评估（P0 优先 18.1/18.2）
+- [ ] **新增长期**: L19 期初建模（19.1.1/19.1.2/19.1.3 已完成；19.2.x 等财务立项）
 
 ---

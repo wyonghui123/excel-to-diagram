@@ -68,6 +68,82 @@ function _rememberRequestId(requestId) {
 }
 
 // ---------------------------------------------------------------------------
+// [租户模型 P2 T2.6] 租户错误归一化
+// ---------------------------------------------------------------------------
+//  - tenant_mismatch（跨租户资源）→ 统一按 404 处理，不向前端暴露资源存在性
+//  - 租户停用 → TenantNotice 全屏提示 + 联系管理员
+//  - 元数据版本不匹配 → 提示刷新 / 等待升级，不静默降级
+const TENANT_MISMATCH_CODES = new Set(['tenant_mismatch'])
+const TENANT_DISABLED_CODES = new Set(['tenant_disabled', 'tenant_inactive', 'tenant_suspended'])
+const META_VERSION_CODES = new Set([
+  'meta_version_mismatch',
+  'meta_version_stale',
+  'schema_version_mismatch',
+  'schema_version_stale',
+])
+
+function _resolveBusinessCode(body) {
+  if (!body || typeof body !== 'object') return ''
+  const raw =
+    body.code ||
+    body.error_code ||
+    (typeof body.error === 'string' ? body.error : '') ||
+    body.details?.code
+  return raw ? String(raw) : ''
+}
+
+/**
+ * 应用租户错误策略（就地改写 result）
+ * @param {object} result - 已构造的错误响应
+ * @param {object} body - 后端响应体
+ * @param {number} httpStatus - HTTP 状态码
+ */
+function _applyTenantErrorPolicy(result, body, httpStatus) {
+  const code = _resolveBusinessCode(body)
+  if (!code) return
+
+  if (TENANT_MISMATCH_CODES.has(code)) {
+    // 不暴露存在性：业务码/明细全部抹掉，只保留 404 语义
+    result.data = null
+    result.message = '资源不存在或已被删除'
+    result.code = ErrorCode.ERR_404_NOT_FOUND
+    result.errorCode = ErrorCode.ERR_404_NOT_FOUND
+    result.httpStatus = 404
+    delete result.businessCode
+    delete result.details
+    delete result.error
+    delete result.error_code
+    delete result.available_scope_codes
+    return
+  }
+
+  if (TENANT_DISABLED_CODES.has(code)) {
+    _notifyTenantState('disabled')
+    return
+  }
+
+  // 412 Precondition Failed 亦视为元数据版本不一致
+  if (META_VERSION_CODES.has(code) || httpStatus === 412) {
+    _notifyTenantState('meta_version_stale')
+  }
+}
+
+/**
+ * 异步通知 tenantStore（tenantStore 依赖 httpClient，故此处用动态 import 避免循环依赖）
+ * @param {'disabled'|'meta_version_stale'} kind
+ */
+function _notifyTenantState(kind) {
+  if (typeof window === 'undefined') return
+  import('@/stores/tenantStore')
+    .then(({ useTenantStore }) => {
+      const store = useTenantStore()
+      if (kind === 'disabled') store.markBlocked('tenant_disabled')
+      else store.markMetaVersionStale()
+    })
+    .catch(() => { /* store 未就绪时忽略 */ })
+}
+
+// ---------------------------------------------------------------------------
 // 拦截器 & 回调
 // ---------------------------------------------------------------------------
 const requestInterceptors = []
@@ -362,7 +438,8 @@ async function _doRequest(method, url, options, traceId, startTime) {
   if (responseType === 'blob') {
     if (!resp.ok) {
       // 尝试解析 JSON 错误信息
-      let errorMsg = `请求失败: ${resp.status}`
+      let errorMsg = resp.status
+      errorMsg = '请求失败: ' + errorMsg
       try {
         const errBody = await resp.json()
         errorMsg = errBody.message || errorMsg
@@ -459,6 +536,8 @@ async function _doRequest(method, url, options, traceId, startTime) {
     if (body.error_code) {
       result.error_code = body.error_code
     }
+    // [租户模型 P2 T2.6] tenant_mismatch → 404；租户停用 / 元数据版本 → 提示租户守护组件
+    _applyTenantErrorPolicy(result, body, resp.status)
     for (const interceptor of responseInterceptors) {
       try { interceptor(result) } catch (_) { /* ignore */ }
     }
@@ -491,6 +570,14 @@ async function _doRequest(method, url, options, traceId, startTime) {
   }
   if (body.error_code) {
     result.error_code = body.error_code
+  }
+  // 分页端点（如 /api/v1/audit/logs）把 total 放在响应顶层，声明式 fetcher 需要它
+  if (body.total !== undefined) {
+    result.total = body.total
+  }
+  // 分页元数据（如 /api/v1/notifications/inbox 的 {page,page_size,total}）
+  if (body.pagination !== undefined) {
+    result.pagination = body.pagination
   }
 
   for (const interceptor of responseInterceptors) {

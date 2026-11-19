@@ -11,7 +11,7 @@ from meta.core.permission_gate import declare_permission
 # 注：内部硬编码调用（如预览端点 page_size=5000）不受此限制
 MAX_USER_PAGE_SIZE = 500
 
-from meta.core.bo_framework import bo_framework
+from meta.core.bo_framework import bo_framework, _error_to_message
 from meta.core.models import registry, resolve_write_anchor, generic_api_allows, generic_api_mode_of
 from meta.core.rule_provider import get_rule_provider
 from meta.services.auth_middleware import (
@@ -26,12 +26,18 @@ from meta.services.field_masking_service import mask_record, mask_records
 from meta.api._audit_helper import write_permission_config_audit
 from meta.core.db_path import get_meta_db_path
 from meta.core.number_sequence_engine import NumberSequenceError
+from meta.core.tenant_sql_guard import apply_tenant_scope
 from meta.services.document_number_service import DocumentNumberError
 
 logger = logging.getLogger(__name__)
 
 bo_bp = Blueprint('bo_v2', __name__, url_prefix='/api/v2/bo')
 meta_v2_bp = Blueprint('meta_v2', __name__, url_prefix='/api/v2/meta')
+
+# raw SQL 表名常量：经 apply_tenant_scope 拼接，避免常量串内直出表名
+_SALES_ORDERS_TABLE = 'sales_orders'
+_AUDIT_LOGS_TABLE = 'audit_logs'
+_NUMBER_SEQUENCES_TABLE = 'number_sequences'
 
 
 @bo_bp.before_request
@@ -123,6 +129,11 @@ def _set_user_context():
 def _get_bo():
     _set_user_context()
     return bo_framework
+
+
+def _messages_from_errors(errors) -> list:
+    """把 BO 结果错误映射为统一 Message DTO（FR-14），与记录侧口径一致。"""
+    return [m for m in (_error_to_message(err) for err in (errors or [])) if m]
 
 
 _data_source = None
@@ -354,10 +365,11 @@ def _reapply_sales_order_defaults(object_type: str, obj_id, data: dict) -> dict:
             ORDER_DEFAULT_FIELDS,
             CustomerSalesOrgService,
         )
-        rows = ds.query(
-            'SELECT customer_account_id, sales_org_id, document_type_id, '
-            'payment_term_id, incoterm_code FROM sales_orders WHERE id = ?',
-            [obj_id])
+        rows = ds.query(*apply_tenant_scope(
+            f'SELECT customer_account_id, sales_org_id, document_type_id, '
+            f'payment_term_id, incoterm_code FROM {_SALES_ORDERS_TABLE} '
+            'WHERE id = ?',
+            [obj_id], _SALES_ORDERS_TABLE, data_source=ds))
     except Exception as e:
         logger.warning('[bo_api] 读取订单现值失败（不重算默认值）: %s', e)
         return payload
@@ -439,10 +451,11 @@ def _reapply_sales_order_addresses(object_type: str, obj_id, data: dict) -> dict
         from meta.services.party_address_service import (
             ADDRESS_FIELDS, PartyAddressService,
         )
-        rows = ds.query(
-            'SELECT customer_account_id, ship_to_party_id, bill_to_account_id, '
-            'ship_to_address_id, bill_to_address_id FROM sales_orders WHERE id = ?',
-            [obj_id])
+        rows = ds.query(*apply_tenant_scope(
+            f'SELECT customer_account_id, ship_to_party_id, bill_to_account_id, '
+            f'ship_to_address_id, bill_to_address_id FROM {_SALES_ORDERS_TABLE} '
+            'WHERE id = ?',
+            [obj_id], _SALES_ORDERS_TABLE, data_source=ds))
     except Exception as e:
         logger.warning('[bo_api] 读取订单地址现值失败（不重算）: %s', e)
         return payload
@@ -508,10 +521,10 @@ def _reapply_sales_order_salesperson(object_type: str, obj_id, data: dict) -> di
     ds = _get_data_source()
     try:
         from meta.services.salesperson_service import SalespersonService
-        rows = ds.query(
+        rows = ds.query(*apply_tenant_scope(
             'SELECT customer_account_id, sales_org_id, price_date, salesperson_id '
-            'FROM sales_orders WHERE id = ?',
-            [obj_id])
+            f'FROM {_SALES_ORDERS_TABLE} WHERE id = ?',
+            [obj_id], _SALES_ORDERS_TABLE, data_source=ds))
     except Exception as e:
         logger.warning('[bo_api] 读取订单销售员现值失败（不重算）: %s', e)
         return payload
@@ -626,7 +639,8 @@ def create_bo(object_type):
 
         if result.success:
             return ok(result.data, message=result.message), status_code
-        return error_response(result.message, status=status_code, errors=result.errors)
+        return error_response(result.message, status=status_code, errors=result.errors,
+                              messages=_messages_from_errors(result.errors))
     except (NumberSequenceError, DocumentNumberError) as e:
         logger.warning(f"[bo_api] allocate order_no failed: {e}")
         meta_object = registry.get(object_type)
@@ -903,14 +917,16 @@ def _read_audit_log_via_v1(obj_id):
         ds = _get_data_source()
         # [FIX 2026-07-19] 补齐 parent_object_type / parent_object_id 列,
         # 否则 parent_object_type_label 永远不会被注入.
-        cursor = ds.execute("""
+        audit_sql, audit_params = apply_tenant_scope(
+            f"""
             SELECT id, object_type, object_id, action, field_name, old_value, new_value,
                    user_id, user_name, ip_address, user_agent, created_at, trace_id,
                    transaction_id, status, retry_count, error_message, agent_id,
                    agent_session_id, tool_call_id, agent_reasoning, extra_data,
                    parent_object_type, parent_object_id
-            FROM audit_logs WHERE id = ?
-        """, [obj_id])
+            FROM {_AUDIT_LOGS_TABLE} WHERE id = ?
+        """, [obj_id], _AUDIT_LOGS_TABLE, data_source=ds)
+        cursor = ds.execute(audit_sql, audit_params)
         row = cursor.fetchone()
         if not row:
             return error_response('审计日志不存在', status=404)
@@ -1051,6 +1067,33 @@ def _load_eval_records(meta_obj, ids):
     return {str(row.get('id')): row for row in rows if isinstance(row, dict)}
 
 
+def _attach_inline_actions(object_type, items):
+    """[B3 2026-11-17] 列表响应内联行级动作可用性（失败不影响列表返回）。
+
+    无登录上下文 / 对象未注册 / 未声明行级动作 → 不写字段，前端回退 evaluate。
+    """
+    try:
+        user = _get_current_user_safe()
+        if not isinstance(user, dict):
+            return
+        user_id = user.get('user_id') or user.get('id')
+        if user_id is None:
+            return
+        meta_obj = registry.get(object_type)
+        if meta_obj is None or not items:
+            return
+        from meta.services.row_action_availability import attach_available_actions
+        attach_available_actions(
+            meta_obj, items,
+            object_type=object_type,
+            permission_checker=_eval_permission_checker(user_id),
+            condition_evaluator=_eval_condition_evaluator(),
+            data_source=_get_data_source(),
+        )
+    except Exception as exc:  # noqa: BLE001 - 内联失败不得改变列表结果
+        logger.warning('[bo_api] 行级动作内联失败（不影响列表）: %s', exc)
+
+
 @bo_bp.route('/<object_type>/actions/evaluate', methods=['POST'])
 @login_required
 def evaluate_bo_actions(object_type):
@@ -1117,18 +1160,18 @@ def validate_bo_payload(object_type):
     else:
         result = interceptor.validate_create(data, user_context)
 
-    return ok({
-        'valid': result.valid,
-        'errors': [
-            {
-                'field_id': err.field_id,
-                'field_name': err.field_name,
-                'message': err.message,
-                'error_code': err.error_code,
-            }
-            for err in result.errors
-        ],
-    })
+    errors = [
+        {
+            'field_id': err.field_id,
+            'field_name': err.field_name,
+            'message': err.message,
+            'error_code': err.error_code,
+        }
+        for err in result.errors
+    ]
+    # FR-14：messages[] 是唯一可编辑数组；errors[] 保留为 E 的派生视图（兼容既有前端）
+    messages = [err.to_message() for err in result.errors]
+    return ok({'valid': result.valid, 'errors': errors, 'messages': messages})
 
 
 @bo_bp.route('/<object_type>/conditions/evaluate', methods=['POST'])
@@ -1296,6 +1339,8 @@ def query_bo(object_type):
                 _enrich_audit_log_items(raw_data)
             # [P2 2026-10-29] 列表读脱敏（与单条读同口径）
             raw_data = mask_records(object_type, raw_data)
+            # [B3 2026-11-17] 行级动作可用性内联（纯新增键，失败不影响列表）
+            _attach_inline_actions(object_type, raw_data)
             # 返回 { items: [], total: 20, filters: [] } 格式
             return ok({
                 'items': raw_data,
@@ -1311,6 +1356,8 @@ def query_bo(object_type):
             if isinstance(result.data, dict) and isinstance(result.data.get('items'), list):
                 # [P2 2026-10-29] 列表读脱敏（与单条读同口径）
                 result.data['items'] = mask_records(object_type, result.data['items'])
+                # [B3 2026-11-17] 行级动作可用性内联（纯新增键，失败不影响列表）
+                _attach_inline_actions(object_type, result.data['items'])
             return ok(result.data, message=result.message)
     else:
         logger.error(f"[query_bo] Error: {result.message}")
@@ -1485,7 +1532,8 @@ def update_bo(object_type, obj_id):
     if result.success:
         return ok(result.data, message=result.message)
     return error_response(result.message, code=result.code,
-                          status=(result.status_code or 400), errors=result.errors)
+                          status=(result.status_code or 400), errors=result.errors,
+                          messages=_messages_from_errors(result.errors))
 
 
 @bo_bp.route('/<object_type>/<path:obj_id>', methods=['PUT'])
@@ -1509,7 +1557,8 @@ def update_bo_by_string_id(object_type, obj_id):
     if result.success:
         return ok(result.data, message=result.message)
     return error_response(result.message, code=result.code,
-                          status=(result.status_code or 400), errors=result.errors)
+                          status=(result.status_code or 400), errors=result.errors,
+                          messages=_messages_from_errors(result.errors))
 
 
 @bo_bp.route('/<object_type>/<int:obj_id>', methods=['DELETE'])
@@ -3122,9 +3171,11 @@ def get_number_sequences():
         DocumentNumberService, get_numbering_map, resolve_document_numbering)
 
     ds = _get_data_source()
-    rows = ds.query(
+    seq_sql, seq_params = apply_tenant_scope(
         'SELECT id, code, name, pattern, scope_fields, date_field, start_value, '
-        'on_exhaust, status FROM number_sequences ORDER BY code')
+        f'on_exhaust, status FROM {_NUMBER_SEQUENCES_TABLE} ORDER BY code',
+        [], _NUMBER_SEQUENCES_TABLE, data_source=ds)
+    rows = ds.query(seq_sql, seq_params)
     sequences = []
     for row in rows:
         padding = DocumentNumberService._seq_padding(row.get('pattern') or '')

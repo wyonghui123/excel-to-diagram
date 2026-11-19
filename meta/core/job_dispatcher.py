@@ -131,7 +131,8 @@ class JobDispatcher:
             job['code'], trigger_id=int(trigger['id']),
             params=merge_job_params(job, self._trigger_params(trigger)),
             scheduled_for=scheduled_for,
-            run_key=run_key, now=now)
+            run_key=run_key, now=now,
+            tenant_id=trigger.get('tenant_id'))
         if run_id is None:
             summary['errors'] += 1
             return

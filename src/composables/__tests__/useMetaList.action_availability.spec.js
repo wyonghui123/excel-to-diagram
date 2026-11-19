@@ -158,7 +158,7 @@ describe('useMetaList 元数据来源：ui-meta 优先 + legacy 回退（T13-9�
     await flushPromises()
     await flushPromises()
 
-    expect(metaService.getUiMeta).toHaveBeenCalledWith('demo_object')
+    expect(metaService.getUiMeta).toHaveBeenCalledWith('demo_object', expect.anything())
     expect(metaService.getViewConfig).toHaveBeenCalled()
     expect(meta.columns.value.map(c => c.key)).toHaveLength(2)
     expect(meta.columns.value.map(c => c.key)).toEqual(expect.arrayContaining(['id', 'name']))
@@ -173,7 +173,7 @@ describe('useMetaList 元数据来源：ui-meta 优先 + legacy 回退（T13-9�
     await flushPromises()
     await flushPromises()
 
-    expect(metaService.getUiMeta).toHaveBeenCalledWith('demo_object')
+    expect(metaService.getUiMeta).toHaveBeenCalledWith('demo_object', expect.anything())
     expect(metaService.getViewConfig).not.toHaveBeenCalled()
     expect(meta.columns.value.map(c => c.key)).toHaveLength(2)
     expect(meta.columns.value.map(c => c.key)).toEqual(expect.arrayContaining(['id', 'name']))

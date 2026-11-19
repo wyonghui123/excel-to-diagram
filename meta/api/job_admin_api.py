@@ -19,9 +19,10 @@ import time
 import uuid
 from datetime import datetime
 
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, g, jsonify, request
 
 from meta.core.cron_parser import CronParser
+from meta.core.permission_gate import evaluate_code
 from meta.core.job_params import (
     job_default_params,
     job_params_schema,
@@ -35,6 +36,7 @@ from meta.core.job_run_store import (
     TERMINAL_STATUSES,
     TRIGGER_TYPES,
 )
+from meta.core.tenant_context import current_tenant_id
 from meta.services.auth_middleware import require_permission
 
 logger = logging.getLogger(__name__)
@@ -50,6 +52,47 @@ _cron = CronParser()
 _JOB_EDITABLE = ('name', 'description', 'default_params', 'timeout_seconds',
                  'max_attempts', 'backoff_seconds', 'status')
 _JOB_STATUSES = frozenset({'active', 'paused'})
+
+#: FR-008：`migration.run` 的 mode → 权限码映射（plan 族统一归 plan）。
+_MIGRATION_MODE_PERMISSIONS = {
+    'plan': 'migration:plan',
+    'compare': 'migration:plan',
+    'simulate': 'migration:plan',
+    'verify': 'migration:plan',
+    'apply': 'migration:apply',
+    'rollback': 'migration:rollback',
+}
+
+#: 兼容期：既有 `job_admin` 调用方仍可 plan/apply；rollback/delete 不继承。
+_MIGRATION_COMPAT_PERMISSIONS = frozenset(
+    {'migration:plan', 'migration:apply'})
+
+
+def migration_required_permissions(params):
+    """返回 `migration.run` 本次调用需要的权限码；其他作业返回空列表。"""
+    if not isinstance(params, dict):
+        return []
+    mode = str(params.get('mode') or '').strip()
+    required = _MIGRATION_MODE_PERMISSIONS.get(mode)
+    codes = [required] if required else []
+    options = params.get('options')
+    if (isinstance(options, dict)
+            and str(options.get('import_mode') or '').strip() == 'delete'):
+        codes.append('migration:delete')
+    return codes
+
+
+def _denied_permission(codes):
+    """返回首个未授权权限码；全部通过返回 None。"""
+    user = getattr(g, 'current_user', None)
+    for code in codes:
+        if evaluate_code(user, code):
+            continue
+        if (code in _MIGRATION_COMPAT_PERMISSIONS
+                and evaluate_code(user, 'job_admin')):
+            continue
+        return code
+    return None
 
 #: 触发器 PATCH 白名单（`trigger_type` 不可变：换类型请删后重建）。
 _TRIGGER_EDITABLE = ('cron_expr', 'interval_seconds', 'params_override',
@@ -82,6 +125,11 @@ def set_job_dispatcher(dispatcher) -> None:
 def get_job_store():
     """供其他蓝图（如 `/import/async`）复用同一账本实例。"""
     return _store
+
+
+def get_job_dispatcher():
+    """供其他蓝图判断 dispatcher 是否接管执行（enabled 时由 tick 领取）。"""
+    return _dispatcher
 
 
 def _store_or_error():
@@ -714,6 +762,47 @@ def job_dispatcher_status():
     return jsonify({'success': True, 'data': data})
 
 
+# ── Outbox 积压与死信重放（M2-01 / D-PC-12）────────────────────────────
+#
+# 说明：spec 原文期望权限 `job:retry`，但仓内权限表无该码；沿用本模块统一的
+# `job_admin`（管理员 '*' 通配放行），避免引入第二套权限真源。
+
+@job_admin_bp.route('/api/v2/jobs/outbox/stats', methods=['GET'])
+@require_permission('job_admin')
+def job_outbox_stats():
+    """outbox 积压三项指标 + 24h 投递量（多应用库聚合）。"""
+    from meta.core.event_outbox import outbox_stats_all
+
+    try:
+        data = outbox_stats_all()
+    except Exception as exc:  # noqa: BLE001 - 指标端点不可用时显式报错
+        logger.warning('[job-admin] outbox stats failed: %s', exc)
+        return jsonify({
+            'success': False,
+            'message': 'outbox stats failed: %s' % exc}), 503
+    return jsonify({'success': True, 'data': data})
+
+
+@job_admin_bp.route('/api/v2/jobs/outbox/<int:row_id>/replay', methods=['POST'])
+@require_permission('job_admin')
+def job_outbox_replay(row_id):
+    """重放死信（status='dead' → pending，attempts 归零）。"""
+    from meta.core.event_outbox import replay_dead_any
+
+    location = replay_dead_any(row_id)
+    if location is None:
+        return jsonify({
+            'success': False,
+            'message': 'outbox 行 %s 不存在或不是 dead 状态' % row_id}), 409
+    _write_audit('UPDATE', 'event_outbox', row_id,
+                 data={'action': 'replay', 'status': 'pending',
+                       'source_app': location},
+                 old_data={'status': 'dead'})
+    return jsonify({'success': True,
+                    'data': {'id': row_id, 'status': 'pending',
+                             'source_app': location}})
+
+
 # ── 执行记录（IF-003 / IF-011 / IF-012）─────────────────────────────────
 
 @job_admin_bp.route('/api/v2/jobs/runs', methods=['GET'])
@@ -852,6 +941,15 @@ def job_run_now(code):
             'success': False, 'code': 'invalid_params',
             'message': '存在未声明或非法参数键', 'details': details}), 400
 
+    # FR-008：迁移作业按 mode / delete 模式分权（其余作业仍由 job_admin 覆盖）。
+    if code == 'migration.run':
+        denied = _denied_permission(migration_required_permissions(clean))
+        if denied:
+            return jsonify({
+                'success': False, 'code': 'forbidden',
+                'message': '您没有执行该迁移动作的权限',
+                'details': {'required_permission': denied}}), 403
+
     now = time.time()
     scheduled_for = now
     raw_schedule = body.get('scheduled_for')
@@ -866,7 +964,8 @@ def job_run_now(code):
 
     run_key = 'manual:%s' % uuid.uuid4().hex
     run_id = store.create_run(job_code=code, params=clean, run_key=run_key,
-                              scheduled_for=scheduled_for)
+                              scheduled_for=scheduled_for,
+                              tenant_id=current_tenant_id())
     if run_id is None:
         return jsonify({
             'success': False, 'message': 'job definition disappeared: %s'

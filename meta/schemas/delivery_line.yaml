@@ -1,0 +1,297 @@
+# 统一交付行（Delivery Line）— 阶段二 M1
+# 依据: docs/specs/spec-unified-delivery-2026-11-18.md §4.3
+#       docs/specs/spec-unified-delivery-phase2-2026-11-19/spec.md §3.4
+#
+# 定位: deliveries 的行表；数量按里程碑分段累加（planned / shipped /
+#       arrived / posted / rejected）。item_id / uom_id 物理列可空以兼容
+#       旧行载荷，服务层写入时始终取订单行物料与单位。
+
+id: delivery_line
+name: 交付行
+table_name: delivery_lines
+description: 统一交付行（挂载到 delivery）
+display_name_field: line_no
+parent_object: delivery
+aspects: [audit_aspect]
+
+import_export:
+  auto_crud: false
+
+hierarchy:
+  enabled: true
+  parent_field: delivery_id
+
+semantics:
+  meaning: 统一交付行
+  category: business_document_line
+  business_key: []
+  aliases:
+    - 交付行
+    - Delivery Line
+
+deletion_policy:
+  mode: cascade
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: delivery_id
+    name: 交付单
+    type: integer
+    db_column: delivery_id
+    required: true
+    semantics:
+      meaning: 所属交付单（父字段）
+      display:
+        type: association
+        target_type: delivery
+        display_field: delivery_no
+    ui:
+      widget: select
+      relation: delivery
+      hidden_in_form: true
+
+  - id: line_no
+    name: 行号
+    type: integer
+    db_column: line_no
+    required: true
+    semantics:
+      meaning: 单内行号
+      data_category: code
+
+  - id: schedule_id
+    name: 计划行
+    type: integer
+    db_column: schedule_id
+    nullable: true
+    semantics:
+      meaning: 计划行引用
+
+  - id: order_line_id
+    name: 订单行
+    type: integer
+    db_column: order_line_id
+    nullable: true
+    semantics:
+      meaning: 订单行引用
+
+  # [阶段二 M2/M3 2026-11-19] 收货 / 发货行扩展列（v297 / v298 迁移追加）
+  - id: order_id
+    name: 来源订单
+    type: integer
+    db_column: order_id
+    nullable: true
+    semantics:
+      meaning: 订单引用（冗余，便于按单归集）
+
+  - id: project_task_id
+    name: 项目任务
+    type: integer
+    db_column: project_task_id
+    nullable: true
+    semantics:
+      meaning: 项目任务段归属（发运 / 收货继承来源）
+
+  - id: source_line_id
+    name: 来源行
+    type: integer
+    db_column: source_line_id
+    nullable: true
+    semantics:
+      meaning: 来源单据行引用（收货 / 发货行继承）
+
+  - id: billed_qty
+    name: 已开票数量
+    type: number
+    db_column: billed_qty
+    nullable: true
+    semantics:
+      meaning: 已开票数量（发票冲抵累计）
+
+  - id: item_id
+    name: 物料
+    type: integer
+    db_column: item_id
+    nullable: true
+    semantics:
+      meaning: 物料
+
+  - id: uom_id
+    name: 单位
+    type: integer
+    db_column: uom_id
+    nullable: true
+    semantics:
+      meaning: 计量单位
+
+  - id: planned_qty
+    name: 计划数量
+    type: number
+    db_column: planned_qty
+    required: true
+    default: 0
+    semantics:
+      meaning: 计划交付数量
+
+  - id: shipped_qty
+    name: 已发数量
+    type: number
+    db_column: shipped_qty
+    nullable: true
+    semantics:
+      meaning: 已发数量
+
+  - id: arrived_qty
+    name: 已到数量
+    type: number
+    db_column: arrived_qty
+    nullable: true
+    semantics:
+      meaning: 已到 / 已签数量
+
+  - id: posted_qty
+    name: 已过账数量
+    type: number
+    db_column: posted_qty
+    nullable: true
+    semantics:
+      meaning: 已过账数量
+
+  - id: rejected_qty
+    name: 拒收数量
+    type: number
+    db_column: rejected_qty
+    nullable: true
+    semantics:
+      meaning: 拒收数量
+
+  - id: rejection_reason_code
+    name: 拒收原因
+    type: string
+    db_column: rejection_reason_code
+    nullable: true
+    max_length: 32
+    semantics:
+      meaning: 拒收原因码
+
+  - id: rejection_disposition
+    name: 拒收处置
+    type: string
+    db_column: rejection_disposition
+    nullable: true
+    max_length: 32
+    semantics:
+      meaning: 退货 / 换货 / 让步接收
+
+  - id: lot_no
+    name: 批次号
+    type: string
+    db_column: lot_no
+    nullable: true
+    max_length: 60
+    semantics:
+      meaning: 批次号
+
+  - id: serial_no
+    name: 序列号
+    type: string
+    db_column: serial_no
+    nullable: true
+    max_length: 60
+    semantics:
+      meaning: 序列号
+
+  - id: hu_no
+    name: 包装号
+    type: string
+    db_column: hu_no
+    nullable: true
+    max_length: 60
+    semantics:
+      meaning: 包装单元号
+
+  - id: hu_type
+    name: 包装类型
+    type: string
+    db_column: hu_type
+    nullable: true
+    max_length: 32
+    semantics:
+      meaning: 包装类型
+
+  - id: putaway_location_id
+    name: 上架库位
+    type: integer
+    db_column: putaway_location_id
+    nullable: true
+    semantics:
+      meaning: 上架库位
+
+  - id: reversal_of_line_id
+    name: 红字原行
+    type: integer
+    db_column: reversal_of_line_id
+    nullable: true
+    semantics:
+      meaning: 行级冲销原行
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    default: draft
+    max_length: 20
+    semantics:
+      meaning: 行级里程碑
+
+  - id: remark
+    name: 备注
+    type: text
+    db_column: remark
+    nullable: true
+    semantics:
+      meaning: 备注
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [delivery_id]
+    name: idx_delivery_line_delivery
+  - fields: [order_line_id]
+    name: idx_delivery_line_order_line
+
+relations:
+  - id: delivery_line_to_delivery
+    name: 所属交付单
+    type: reference
+    target: delivery
+    source_field: delivery_id
+    target_field: id
+    cardinality: N:1
+
+ui_view_config:
+  skip_auto_menu: true

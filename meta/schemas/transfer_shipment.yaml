@@ -16,6 +16,29 @@
 id: transfer_shipment
 name: 调拨发货单
 
+# [阶段二 M1 2026-11-19] 读写面分离：
+#   物理数据已统一到 deliveries（doc_type='internal_transfer'），
+#   本对象改为只读兼容视图；通用 CRUD 写请求经 write_anchor 转发到
+#   internal_transfer_delivery（旧字段名 → deliveries 列映射）。
+#   服务层写入入口固定为 TransferShipmentService，不双写。
+object_type: view
+write_anchor: internal_transfer_delivery
+view_definition: |
+  SELECT id,
+         delivery_no AS shipment_no,
+         order_id AS transfer_order_id,
+         COALESCE(shipped_at, planned_date) AS ship_date,
+         carrier_name,
+         waybill_no,
+         status,
+         remark,
+         created_at,
+         updated_at,
+         tenant_id
+  FROM deliveries
+  WHERE doc_type = 'internal_transfer'
+    AND title_transfer_point = 'departure'
+
 # [S7.1 2026-11-06] 事实单据六件套声明（G13）。
 document:
   number_field: shipment_no
@@ -50,11 +73,9 @@ semantics:
     - Transfer Shipment
 
 deletion_policy:
-  # 事实单据：仅 draft 可删除（守卫强制度）；删除头时级联清行
+  # 事实单据：仅 draft 可删除（守卫强制度）；行由 delivery_lines 外键级联删除
   mode: restrict
   restrict_on: []
-  cascade_delete:
-    - transfer_shipment_lines
 
 audit:
   enabled: true
@@ -268,17 +289,6 @@ fields:
     semantics:
       meaning: 记录更新时间
       audit_field: true
-
-indexes:
-  - fields: [shipment_no]
-    unique: true
-    name: uq_transfer_shipment_no
-  - fields: [transfer_order_id]
-    name: idx_transfer_shipment_order
-  - fields: [status]
-    name: idx_transfer_shipment_status
-  - fields: [ship_date]
-    name: idx_transfer_shipment_date
 
 relations:
   - id: transfer_shipment_to_transfer_order

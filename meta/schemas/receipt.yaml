@@ -43,6 +43,46 @@ document:
   line_object: receipt_line
   line_parent_field: receipt_id
   line_sequence_field: line_no
+# [阶段二 M2 2026-11-19] 读写面分离：
+#   物理数据统一到 deliveries（doc_type ∈ purchase_delivery / sales_return /
+#   purchase_return / 调拨收货 internal_transfer+arrival），本对象改为只读兼容视图；
+#   通用 CRUD 写请求经 write_anchor 转发到 purchase_receipt_delivery。
+#   服务层写入入口固定为 ReceiptService，不双写。
+object_type: view
+write_anchor: purchase_receipt_delivery
+view_definition: |
+  SELECT d.id,
+         d.delivery_no AS receipt_no,
+         d.document_type_id,
+         d.planned_date AS receipt_date,
+         d.arrived_at AS actual_arrival_date,
+         d.source_doc_type,
+         d.source_doc_id,
+         d.source_doc_no,
+         CASE WHEN d.source_doc_type = 'unordered'
+              THEN d.from_party_id END AS received_from_party_id,
+         d.reason_code,
+         CASE WHEN COALESCE(d.source_doc_type, '') <> 'unordered'
+              THEN d.from_party_id END AS supplier_party_id,
+         d.asn_no AS supplier_delivery_no,
+         d.org_id,
+         d.purchase_org_id,
+         d.inventory_org_id,
+         d.to_location_id AS deliver_to_location_id,
+         d.project_id,
+         d.received_by,
+         d.status,
+         d.reversal_of_id AS reversal_of_receipt_id,
+         COALESCE(d.return_to, 'supplier') AS return_to,
+         d.reversed_at,
+         d.remark,
+         d.created_at,
+         d.updated_at,
+         d.tenant_id
+  FROM deliveries d
+  WHERE (d.doc_type IN ('purchase_delivery', 'sales_return', 'purchase_return')
+         OR (d.doc_type = 'internal_transfer'
+             AND d.title_transfer_point = 'arrival'))
 table_name: receipts
 description: 收货单头（收货行见 receipt_line）
 display_name_field: receipt_no
@@ -61,11 +101,11 @@ semantics:
     - Goods Receipt
 
 deletion_policy:
-  # 事实单据：非草稿禁止删除（守卫拦截器强制度）；草稿删除时级联清行
+  # 事实单据：非草稿禁止删除（守卫拦截器强制度）；
+  # [阶段二 M2] 行由 deliveries→delivery_lines 外键 ON DELETE CASCADE 清理，
+  # 不再声明 cascade_delete（receipt_lines 已是只读视图）。
   mode: restrict
   restrict_on: []
-  cascade_delete:
-    - receipt_lines
 
 audit:
   enabled: true
@@ -776,6 +816,7 @@ rules:
   - id: post_receipt
     name: 过账
     type: state_transition
+    action_ref: receipt:post
     state_field: status
     from_states: [draft]
     to_state: posted
@@ -787,8 +828,9 @@ rules:
       confirm_message: "过账后数量不可修改，只能整单红冲，确定过账吗？"
 
   - id: cancel_receipt
-    name: 取消收货单
+    name: 取消
     type: state_transition
+    action_ref: receipt:cancel
     state_field: status
     from_states: [draft]
     to_state: cancelled
@@ -801,6 +843,7 @@ rules:
   - id: reverse_receipt
     name: 冲销
     type: state_transition
+    action_ref: receipt:reverse
     state_field: status
     from_states: [posted]
     to_state: reversed
@@ -810,21 +853,9 @@ rules:
       icon: cancel
       confirm_message: "冲销将生成红字收货单并回退计划行已收量，确定冲销吗？"
 
-indexes:
-  - fields: [receipt_no]
-    unique: true
-    name: uq_receipt_no
-  # 来源多态查询：按来源单据反查其收货
-  - fields: [source_doc_type, source_doc_id]
-    name: idx_receipt_source
-  - fields: [status, receipt_date]
-    name: idx_receipt_status_date
-  - fields: [supplier_party_id]
-    name: idx_receipt_supplier
-  - fields: [reversal_of_receipt_id]
-    name: idx_receipt_reversal
-  - fields: [project_id]
-    name: idx_receipt_project
+# [阶段二 M2] 物理表降级为 deliveries 视图：索引由 deliveries 物理表承载
+# （uq_delivery_no / idx_delivery_type_status / idx_delivery_order…），
+# 视图对象不再声明 indexes。
 
 relations:
   - id: receipt_to_document_type

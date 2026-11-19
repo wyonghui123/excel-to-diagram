@@ -46,35 +46,116 @@ CREATE TABLE transfer_order_lines (
     updated_at TEXT,
     UNIQUE (transfer_order_id, line_no)
 );
-CREATE TABLE transfer_shipments (
+-- [阶段二 M1] 调拨发货已统一到 deliveries（doc_type='internal_transfer'）；
+-- 旧对象名保留为只读兼容视图，与服务层/看板读口径一致。
+CREATE TABLE deliveries (
     created_by TEXT,
     updated_by TEXT,
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    shipment_no TEXT NOT NULL UNIQUE,
-    transfer_order_id INTEGER NOT NULL,
-    ship_date TEXT NOT NULL,
+    delivery_no TEXT NOT NULL UNIQUE,
+    doc_type TEXT NOT NULL,
+    direction TEXT NOT NULL,
+    order_id INTEGER,
+    order_no TEXT,
+    from_party_id INTEGER,
+    from_location_id INTEGER,
+    to_party_id INTEGER,
+    to_location_id INTEGER,
+    to_address_text TEXT,
     carrier_name TEXT,
+    tracking_no TEXT,
     waybill_no TEXT,
+    asn_no TEXT,
+    title_transfer_point TEXT NOT NULL DEFAULT 'departure',
+    planned_date TEXT,
+    shipped_at TEXT,
+    arrived_at TEXT,
+    posted_at TEXT,
+    posted_out_at TEXT,
+    posted_in_at TEXT,
+    pod_ref TEXT,
+    pod_received_at TEXT,
+    status TEXT NOT NULL DEFAULT 'draft',
+    org_id INTEGER,
+    purchase_org_id INTEGER,
+    project_id INTEGER,
+    source_doc_type TEXT,
+    source_doc_id INTEGER,
+    source_doc_no TEXT,
+    reversal_of_id INTEGER,
+    reversed_at TEXT,
+    reversal_reason TEXT,
+    reason_code TEXT,
+    received_by TEXT,
+    linked_delivery_id INTEGER,
+    remark TEXT,
+    -- [阶段二 M2] 收货侧所需列
+    document_type_id INTEGER,
+    inventory_org_id INTEGER,
+    return_to TEXT,
+    created_at TEXT,
+    updated_at TEXT
+);
+CREATE TABLE delivery_lines (
+    created_by TEXT,
+    updated_by TEXT,
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    delivery_id INTEGER NOT NULL,
+    line_no INTEGER NOT NULL,
+    schedule_id INTEGER,
+    order_line_id INTEGER,
+    item_id INTEGER,
+    uom_id INTEGER,
+    planned_qty REAL NOT NULL DEFAULT 0,
+    shipped_qty REAL,
+    arrived_qty REAL,
+    posted_qty REAL,
+    rejected_qty REAL,
+    rejection_reason_code TEXT,
+    rejection_disposition TEXT,
+    lot_no TEXT,
+    serial_no TEXT,
+    hu_no TEXT,
+    hu_type TEXT,
+    putaway_location_id INTEGER,
+    reversal_of_line_id INTEGER,
     status TEXT NOT NULL DEFAULT 'draft',
     remark TEXT,
+    -- [阶段二 M2] 收货行所需列
+    order_id INTEGER,
+    project_task_id INTEGER,
+    source_line_id INTEGER,
     created_at TEXT,
-    updated_at TEXT,
-    CHECK (status IN ('draft', 'posted', 'cancelled'))
+    updated_at TEXT
 );
-CREATE TABLE transfer_shipment_lines (
-    created_by TEXT,
-    updated_by TEXT,
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    transfer_shipment_id INTEGER NOT NULL,
-    line_no INTEGER NOT NULL,
-    transfer_order_line_id INTEGER NOT NULL,
-    qty REAL NOT NULL DEFAULT 0,
-    remark TEXT,
-    created_at TEXT,
-    updated_at TEXT,
-    UNIQUE (transfer_shipment_id, line_no),
-    CHECK (qty > 0)
-);
+CREATE VIEW transfer_shipments AS
+SELECT id,
+       delivery_no AS shipment_no,
+       order_id AS transfer_order_id,
+       COALESCE(shipped_at, planned_date) AS ship_date,
+       carrier_name,
+       waybill_no,
+       status,
+       remark,
+       created_at,
+       updated_at
+FROM deliveries
+WHERE doc_type = 'internal_transfer'
+  AND title_transfer_point = 'departure';
+CREATE VIEW transfer_shipment_lines AS
+SELECT l.id,
+       l.delivery_id AS transfer_shipment_id,
+       l.line_no,
+       l.order_line_id AS transfer_order_line_id,
+       l.planned_qty AS qty,
+       l.remark,
+       l.created_at,
+       l.updated_at
+FROM delivery_lines l
+WHERE l.delivery_id IN (
+    SELECT id FROM deliveries
+    WHERE doc_type = 'internal_transfer'
+      AND title_transfer_point = 'departure');
 CREATE TABLE type_definitions (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     code TEXT,
@@ -138,54 +219,69 @@ CREATE TABLE locations (
     status TEXT DEFAULT 'active',
     org_id INTEGER
 );
-CREATE TABLE receipts (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    receipt_no TEXT NOT NULL,
-    document_type_id INTEGER,
-    receipt_date TEXT NOT NULL,
-    actual_arrival_date TEXT,
-    source_doc_type TEXT,
-    source_doc_id INTEGER,
-    source_doc_no TEXT,
-    received_from_party_id INTEGER,
-    reason_code TEXT,
-    supplier_party_id INTEGER,
-    supplier_delivery_no TEXT,
-    org_id INTEGER,
-    purchase_org_id INTEGER,
-    inventory_org_id INTEGER,
-    deliver_to_location_id INTEGER,
-    project_id INTEGER,
-    received_by TEXT,
-    status TEXT,
-    reversal_of_receipt_id INTEGER,
-    remark TEXT,
-    created_at TEXT,
-    updated_at TEXT,
-    reversed_at TEXT
-);
-CREATE TABLE receipt_lines (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    receipt_id INTEGER,
-    line_no TEXT,
-    schedule_id INTEGER,
-    source_line_id INTEGER,
-    order_id INTEGER,
-    order_line_id INTEGER,
-    item_id INTEGER,
-    uom_id INTEGER,
-    qty_received REAL,
-    qty_rejected REAL DEFAULT 0,
-    rejection_reason_code TEXT,
-    rejection_disposition TEXT,
-    lot_no TEXT,
-    serial_no TEXT,
-    putaway_location_id INTEGER,
-    status TEXT,
-    reversal_of_line_id INTEGER,
-    created_at TEXT,
-    updated_at TEXT
-);
+-- [阶段二 M2] 收货已统一到 deliveries；旧对象名保留为只读兼容视图。
+CREATE VIEW receipts AS
+SELECT d.id,
+       d.delivery_no AS receipt_no,
+       d.document_type_id,
+       d.planned_date AS receipt_date,
+       d.arrived_at AS actual_arrival_date,
+       d.source_doc_type,
+       d.source_doc_id,
+       d.source_doc_no,
+       CASE WHEN d.source_doc_type = 'unordered'
+            THEN d.from_party_id END AS received_from_party_id,
+       d.reason_code,
+       CASE WHEN COALESCE(d.source_doc_type, '') <> 'unordered'
+            THEN d.from_party_id END AS supplier_party_id,
+       d.asn_no AS supplier_delivery_no,
+       d.org_id,
+       d.purchase_org_id,
+       d.inventory_org_id,
+       d.to_location_id AS deliver_to_location_id,
+       d.project_id,
+       d.received_by,
+       d.status,
+       d.reversal_of_id AS reversal_of_receipt_id,
+       COALESCE(d.return_to, 'supplier') AS return_to,
+       d.reversed_at,
+       d.remark,
+       d.created_at,
+       d.updated_at
+FROM deliveries d
+WHERE (d.doc_type IN ('purchase_delivery', 'sales_return', 'purchase_return')
+       OR (d.doc_type = 'internal_transfer'
+           AND d.title_transfer_point = 'arrival'));
+CREATE VIEW receipt_lines AS
+SELECT l.id,
+       l.delivery_id AS receipt_id,
+       CAST(l.line_no AS TEXT) AS line_no,
+       l.schedule_id,
+       l.source_line_id,
+       l.order_id,
+       l.order_line_id,
+       l.item_id,
+       l.project_task_id,
+       l.uom_id,
+       COALESCE(l.arrived_qty, 0) AS qty_received,
+       COALESCE(l.rejected_qty, 0) AS qty_rejected,
+       l.rejection_reason_code,
+       l.rejection_disposition,
+       l.lot_no,
+       l.serial_no,
+       l.hu_no,
+       l.hu_type,
+       l.putaway_location_id,
+       l.status,
+       l.reversal_of_line_id,
+       l.created_at,
+       l.updated_at
+FROM delivery_lines l
+WHERE l.delivery_id IN (
+    SELECT d.id FROM deliveries d
+    WHERE (d.doc_type IN ('purchase_delivery', 'sales_return', 'purchase_return')
+           OR (d.doc_type = 'internal_transfer'
+               AND d.title_transfer_point = 'arrival')));
 CREATE TABLE party_relations (
     id INTEGER PRIMARY KEY,
     role TEXT,
@@ -211,6 +307,7 @@ CREATE TABLE approval_policies (
     name TEXT,
     scope_bo TEXT,
     trigger_action TEXT,
+    task_type TEXT,
     status TEXT,
     priority INTEGER,
     effective_from TEXT,
@@ -230,11 +327,14 @@ CREATE TABLE approval_policy_steps (
     id INTEGER PRIMARY KEY,
     policy_id INTEGER,
     step_no INTEGER,
+    stage_no INTEGER,
     approver_type TEXT,
     approver_ref TEXT,
     min_amount REAL,
     max_amount REAL,
     approve_mode TEXT,
+    action_type TEXT,
+    routing_json TEXT,
     sla_hours INTEGER
 );
 CREATE TABLE tasks (
@@ -251,9 +351,13 @@ CREATE TABLE tasks (
     executor_config TEXT,
     inputs TEXT,
     doc_ref TEXT,
+    doc_ref_type TEXT,
+    doc_ref_id TEXT,
     created_by TEXT,
     created_at TEXT,
-    attempt INTEGER
+    attempt INTEGER,
+    sla TEXT,
+    due_at TEXT
 );
 CREATE TABLE line_type_assignments (
     id INTEGER PRIMARY KEY AUTOINCREMENT,

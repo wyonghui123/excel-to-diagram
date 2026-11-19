@@ -64,7 +64,8 @@ def test_header_status_enum():
 def test_approval_status_is_orthogonal_cache():
     fields = _fields(_load('purchase_order.yaml'))
     approval = {v['value']: v for v in fields['approval_status']['enum_values']}
-    assert set(approval) == {'not_required', 'pending', 'approved', 'rejected'}
+    assert set(approval) == {'not_required', 'pending', 'approved', 'rejected',
+                             'withdrawn'}
     assert approval['not_required'].get('is_initial') is True
     assert fields['approval_status'].get('ui', {}).get('readonly') is True
 
@@ -74,14 +75,13 @@ def test_header_state_machine_rules():
     rules = _rules(schema)
     assert rules['submit_purchase_order']['from_states'] == ['draft']
     assert rules['submit_purchase_order']['to_state'] == 'submitted'
-    assert rules['approve_purchase_order']['from_states'] == ['submitted']
-    assert rules['approve_purchase_order']['to_state'] == 'confirmed'
     assert rules['reject_purchase_order']['from_states'] == ['submitted']
     assert rules['reject_purchase_order']['to_state'] == 'draft'
+    # [D-SU-18] 撤回不声明状态边：撤回是审批轴动作，状态回退由服务层承担
+    assert 'withdraw_purchase_order' not in rules
     assert rules['confirm_purchase_order']['to_state'] == 'confirmed'
     assert rules['close_purchase_order']['from_states'] == ['confirmed']
-    assert set(rules['cancel_purchase_order']['from_states']) == {
-        'draft', 'submitted', 'confirmed'}
+    assert set(rules['cancel_purchase_order']['from_states']) == {'draft', 'confirmed'}
     for rule in rules.values():
         if rule['type'] == 'state_transition':
             assert rule.get('triggers') == ['before_update']

@@ -718,3 +718,32 @@ class TestRoleConfigWriteAuth:
             headers=self.HEADERS,
         )
         assert resp.status_code == 403
+
+
+class TestResourceDimensionIndex:
+    """[UI-Downshift 批次一] 资源 → 适用维度反向索引（/meta 的 normalizedForResource）"""
+
+    def test_known_bo_gets_dimensions(self):
+        from meta.api.permission_dimension_api import _build_resource_dimension_index
+
+        mappings = [
+            {"dimension_code": "product", "applies_to": [{"bo": "product"}, {"bo": "version"}]},
+            {"dimension_code": "version", "applies_to": [{"bo": "version"}]},
+        ]
+        index = _build_resource_dimension_index(mappings, ["product", "version", "menu"])
+        assert index["product"] == ["product"]
+        assert index["version"] == ["product", "version"]
+
+    def test_undeclared_resource_gets_empty_list(self):
+        from meta.api.permission_dimension_api import _build_resource_dimension_index
+
+        index = _build_resource_dimension_index([], ["menu", "enum_type"])
+        assert index == {"menu": [], "enum_type": []}
+
+    def test_resource_outside_yaml_still_indexed(self):
+        from meta.api.permission_dimension_api import _build_resource_dimension_index
+
+        mappings = [{"dimension_code": "product", "applies_to": [{"bo": "ghost"}]}]
+        index = _build_resource_dimension_index(mappings, ["product"])
+        assert index["product"] == []
+        assert "ghost" in index

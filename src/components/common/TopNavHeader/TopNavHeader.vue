@@ -36,6 +36,41 @@
     </div>
 
     <div class="app-header__right">
+      <button
+        class="app-header__notification-btn"
+        type="button"
+        :aria-label="t('notification.bell', '消息中心')"
+        :title="t('notification.bell', '消息中心')"
+        @click="emit('notification-click')"
+      >
+        <el-badge
+          :value="notificationStore.unreadCount"
+          :max="99"
+          :hidden="notificationStore.unreadCount === 0"
+        >
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path
+              d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            />
+            <path
+              d="M13.73 21a2 2 0 0 1-3.46 0"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            />
+          </svg>
+        </el-badge>
+      </button>
+
+      <!-- [租户模型 P2 T2.5] 当前租户徽标 + 切换器（仅平台运维可见） -->
+      <TenantBadge v-if="authStore.isLoggedIn" />
+      <TenantSwitcher v-if="authStore.isLoggedIn" />
+
       <UserMenu
         :user="currentUser"
         :menu-items="userMenuItems"
@@ -51,8 +86,12 @@ import { computed } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAppStore } from '@/stores/appStore'
 import { useAuthStore } from '@/stores/authStore'
+import { useNotificationStore } from '@/stores/notificationStore'
+import { t } from '@/i18n'
 import { BreadcrumbNav } from '@/components/common/BreadcrumbNav'
 import { UserMenu } from '@/components/common/UserMenu'
+import TenantBadge from '@/components/common/TenantBadge.vue'
+import TenantSwitcher from '@/components/common/TenantSwitcher.vue'
 import { useInstanceInfo } from '@/composables/useInstanceInfo'
 
 const props = defineProps({
@@ -118,6 +157,7 @@ const emit = defineEmits([
 const router = useRouter()
 const appStore = useAppStore()
 const authStore = useAuthStore()
+const notificationStore = useNotificationStore()
 
 // [FIX 2026-10-13] 未显式传入时回落 useInstanceInfo（唯一品牌名来源），
 // 避免组件各自硬编码默认值导致部署改名漏改。
@@ -158,7 +198,7 @@ function handleUserCommand(key) {
 }
 
 /* [FIX 2026-10-13 移动端] 侧栏开关（汉堡）。样式原在 AppLayout，随按钮一并上移。
-   class 名保持不变：AppLayout.handleOutsideClick 靠 closest 匹配该类名，
+   类名保持不变：AppLayout.handleOutsideClick 靠 closest 匹配该类名，
    判断点击是否落在按钮上，改名会导致「点按钮先关闭再重开」的错误序列。 */
 .sidebar-toggle-btn {
   display: flex;
@@ -272,14 +312,27 @@ function handleUserCommand(key) {
 }
 
 .app-header__notification-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
   border: none;
+  border-radius: 4px;
   background: transparent;
   color: var(--el-text-color-regular, #606266);
+  cursor: pointer;
+  transition: all 0.2s;
 }
 
 .app-header__notification-btn:hover {
   background: var(--el-fill-color-light, #f5f7fa);
   color: var(--yonyou-orange-600, #ea580c);
+}
+
+.app-header__notification-btn :deep(.el-badge__content) {
+  transform: translateY(-50%) translateX(100%) scale(0.9);
 }
 
 .app-header__ai-btn,

@@ -206,7 +206,9 @@ class RuleContext:
                 AttributeProvider,
                 AttributeProxy,
             )
-            provider = (AttributeProvider(self.data_source)
+            from meta.core.tenant_context import current_tenant_id
+            provider = (AttributeProvider(
+                            self.data_source, tenant_id=current_tenant_id())
                         if self.data_source is not None else None)
             self._attrs_proxy = AttributeProxy(
                 provider, self.meta_object.id, self.data.get('id'),
@@ -221,7 +223,9 @@ class RuleContext:
                 AttributeProvider,
                 AttributeProxy,
             )
-            provider = (AttributeProvider(self.data_source)
+            from meta.core.tenant_context import current_tenant_id
+            provider = (AttributeProvider(
+                            self.data_source, tenant_id=current_tenant_id())
                         if self.data_source is not None else None)
             self._item_attrs_proxy = AttributeProxy(
                 provider, 'item', self.data.get('item_id'),

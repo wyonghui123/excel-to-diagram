@@ -72,6 +72,8 @@ class ActionContext:
     data_source: 'DataSource'
     
     user_id: Optional[int] = None
+    # [租户模型 P2] 当前租户：0 平台层 / 1 本企业 / 2..N 客户
+    tenant_id: Optional[int] = None
     user_name: Optional[str] = None
     ip_address: Optional[str] = None
     trace_id: Optional[str] = None

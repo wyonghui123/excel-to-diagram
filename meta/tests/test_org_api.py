@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
 """
-GAP-031: user_group_api (15+ 端点, 含 v1.4 P8 sunset 410)
+GAP-031: org_api (v1 组织端点, 含 v1.4 P8 sunset 410)
 
-[MARKER] deprecated - 顶层 user-groups 端点已 sunset
+[MARKER] deprecated - 顶层 user-groups 端点已 sunset（旧 user_group_api 模块已删除）
 [SUBCLASS] 拆 3 个子类: SunsetCRUD / Members / Roles+Logs
 """
 import json

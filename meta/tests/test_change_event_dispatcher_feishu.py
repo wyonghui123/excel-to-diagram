@@ -159,7 +159,7 @@ def test_deliver_feishu_bot_fails_on_non_json(monkeypatch):
 def test_deliver_routes_webhook_channel_to_feishu_only_for_feishu_url(monkeypatch):
     calls = []
 
-    def fake_feishu(self, sub, event, url):
+    def fake_feishu(self, sub, event, url, secret=None):
         calls.append(url)
         return 'delivered'
 

@@ -13,6 +13,17 @@ vi.mock('@/services/engineeringChangeService', () => ({
   diffStructures: vi.fn()
 }))
 
+// [UI-Downshift 批次二] 行类型文案改由后端枚举下发，测试内 mock 之
+vi.mock('@/services/metaEnumService', () => ({
+  getEnumBatch: vi.fn(async () => ({
+    diff_line_type: [
+      { value: 'add', label: '新增', color: 'success' },
+      { value: 'modify', label: '修改', color: 'primary' },
+      { value: 'remove', label: '移除', color: 'danger' }
+    ]
+  }))
+}))
+
 import { diffStructures } from '@/services/engineeringChangeService'
 import DiffView from '@/components/meta/DiffView.vue'
 

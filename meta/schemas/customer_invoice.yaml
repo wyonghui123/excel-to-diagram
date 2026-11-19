@@ -910,8 +910,9 @@ field_policies:
 
 rules:
   - id: submit_customer_invoice
-    name: 提交发票
+    name: 提交
     type: state_transition
+    action_ref: customer_invoice:submit
     state_field: status
     from_states: [draft]
     to_state: submitted
@@ -924,6 +925,7 @@ rules:
   - id: post_customer_invoice
     name: 过账
     type: state_transition
+    action_ref: customer_invoice:post
     state_field: status
     from_states: [submitted]
     to_state: posted
@@ -935,8 +937,9 @@ rules:
       confirm_message: "过账将按付款条件生成应收期次、回写订单/发货行开票进度，且不可撤销（只能红冲），确定过账吗？"
 
   - id: cancel_customer_invoice
-    name: 取消发票
+    name: 取消
     type: state_transition
+    action_ref: customer_invoice:cancel
     state_field: status
     from_states: [draft, submitted]
     to_state: cancelled
@@ -947,8 +950,9 @@ rules:
       confirm_message: "取消后发票作废，确定取消吗？"
 
   - id: reverse_customer_invoice
-    name: 红冲发票
+    name: 冲销
     type: state_transition
+    action_ref: customer_invoice:reverse
     state_field: status
     from_states: [posted]
     to_state: reversed

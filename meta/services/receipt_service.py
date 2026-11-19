@@ -36,19 +36,75 @@ from meta.core.doc_flow_schema import POOL_AP_MATCH
 
 logger = logging.getLogger(__name__)
 
-HEADER_TABLE = 'receipts'
-LINE_TABLE = 'receipt_lines'
-SCHEDULE_TABLE = 'purchase_order_schedules'
-ORDER_TABLE = 'purchase_orders'
-ORDER_LINE_TABLE = 'purchase_order_lines'
-ALLOCATION_TABLE = 'demand_allocations'
-TYPE_TABLE = 'type_definitions'
-LOCATION_TABLE = 'locations'
-PARTY_RELATION_TABLE = 'party_relations'
-PARAM_TABLE = 'control_parameter_defs'
-PARAM_VALUE_TABLE = 'control_parameter_values'
-ORG_TABLE = 'orgs'
-ORG_FUNCTION_TABLE = 'org_functions'
+
+def _table_name(entity: str, fallback: str) -> str:
+    """表名走元模型 SSOT；未声明时回退字面量。"""
+    from meta.core.metadata_resolver import MetadataResolver
+    return MetadataResolver.get_table_name(entity) or fallback
+
+
+def _header_table() -> str:
+    return _table_name('receipt', 'receipts')
+
+
+def _line_table() -> str:
+    return _table_name('receipt_line', 'receipt_lines')
+
+
+# [阶段二 M2 2026-11-19] 统一交付物理模型：读走 receipts / receipt_lines
+# 兼容视图（旧列名不变），写只落 deliveries / delivery_lines（禁双写）。
+def _write_header_table() -> str:
+    return _table_name('delivery', 'deliveries')
+
+
+def _write_line_table() -> str:
+    return _table_name('delivery_line', 'delivery_lines')
+
+
+def _schedule_table() -> str:
+    return _table_name('purchase_order_schedule', 'purchase_order_schedules')
+
+
+def _order_table() -> str:
+    return _table_name('purchase_order', 'purchase_orders')
+
+
+def _order_line_table() -> str:
+    return _table_name('purchase_order_line', 'purchase_order_lines')
+
+
+def _allocation_table() -> str:
+    return _table_name('demand_allocation', 'demand_allocations')
+
+
+def _type_table() -> str:
+    return _table_name('type_definition', 'type_definitions')
+
+
+def _location_table() -> str:
+    return _table_name('location', 'locations')
+
+
+def _party_relation_table() -> str:
+    return _table_name('party_relation', 'party_relations')
+
+
+def _param_table() -> str:
+    return _table_name('control_parameter_def', 'control_parameter_defs')
+
+
+def _param_value_table() -> str:
+    return _table_name('control_parameter_value', 'control_parameter_values')
+
+
+def _org_table() -> str:
+    return _table_name('org', 'orgs')
+
+
+def _org_function_table() -> str:
+    return _table_name('org_function', 'org_functions')
+
+
 FUNCTION_INVENTORY = 'inventory'
 
 SOURCE_PURCHASE_ORDER = 'purchase_order'
@@ -910,15 +966,8 @@ class ReceiptService:
             fulfillment.recompute_order(order_id)
 
         # 5. 状态置位
-        self.ds.execute(
-            'UPDATE %s SET status = ?, updated_at = ? WHERE receipt_id = ? '
-            'AND status = ?' % LINE_TABLE,
-            [STATUS_POSTED, now, header['id'], STATUS_DRAFT])
-        self.ds.execute(
-            'UPDATE %s SET status = ?, actual_arrival_date = COALESCE(?, '
-            'actual_arrival_date, receipt_date), updated_at = ? WHERE id = ?'
-            % HEADER_TABLE,
-            [STATUS_POSTED, actual_arrival_date, now, header['id']])
+        self._mark_lines_posted(header['id'], now)
+        self._mark_header_posted(header['id'], actual_arrival_date, now)
 
         # 6. 库存过账（同事务；开关关闭时内部自动跳过）
         #    · standard：入库 RCV_PO，边规则 receipt_line_to_inventory_txn；
@@ -1026,15 +1075,8 @@ class ReceiptService:
                                    rule=e.rule or 'RC_TRANSFER_RECEIVE_FAILED')
 
         now = actual_arrival_date or _now()
-        self.ds.execute(
-            'UPDATE %s SET status = ?, updated_at = ? WHERE receipt_id = ? '
-            'AND status = ?' % LINE_TABLE,
-            [STATUS_POSTED, now, header['id'], STATUS_DRAFT])
-        self.ds.execute(
-            'UPDATE %s SET status = ?, actual_arrival_date = COALESCE(?, '
-            'actual_arrival_date, receipt_date), updated_at = ? WHERE id = ?'
-            % HEADER_TABLE,
-            [STATUS_POSTED, actual_arrival_date, now, header['id']])
+        self._mark_lines_posted(header['id'], now)
+        self._mark_header_posted(header['id'], actual_arrival_date, now)
 
         # 库存入账：TO 来源收货写 RCV_TO（org=inventory_org_id）
         txns = self._post_receipt_inventory(header, checked, 'RCV_TO')
@@ -1076,15 +1118,8 @@ class ReceiptService:
             self._precheck_work_order_serials(work_order['id'], header['id'])
 
         now = actual_arrival_date or _now()
-        self.ds.execute(
-            'UPDATE %s SET status = ?, updated_at = ? WHERE receipt_id = ? '
-            'AND status = ?' % LINE_TABLE,
-            [STATUS_POSTED, now, header['id'], STATUS_DRAFT])
-        self.ds.execute(
-            'UPDATE %s SET status = ?, actual_arrival_date = COALESCE(?, '
-            'actual_arrival_date, receipt_date), updated_at = ? WHERE id = ?'
-            % HEADER_TABLE,
-            [STATUS_POSTED, actual_arrival_date, now, header['id']])
+        self._mark_lines_posted(header['id'], now)
+        self._mark_header_posted(header['id'], actual_arrival_date, now)
 
         txns = self._post_receipt_inventory(header, checked, 'RCV_WO')
         self._write_receipt_inbound_edges(checked, txns)
@@ -1127,15 +1162,8 @@ class ReceiptService:
                    for line in lines]
 
         now = actual_arrival_date or _now()
-        self.ds.execute(
-            'UPDATE %s SET status = ?, updated_at = ? WHERE receipt_id = ? '
-            'AND status = ?' % LINE_TABLE,
-            [STATUS_POSTED, now, header['id'], STATUS_DRAFT])
-        self.ds.execute(
-            'UPDATE %s SET status = ?, actual_arrival_date = COALESCE(?, '
-            'actual_arrival_date, receipt_date), updated_at = ? WHERE id = ?'
-            % HEADER_TABLE,
-            [STATUS_POSTED, actual_arrival_date, now, header['id']])
+        self._mark_lines_posted(header['id'], now)
+        self._mark_header_posted(header['id'], actual_arrival_date, now)
 
         txns = self._post_receipt_inventory(header, checked, UNORDERED_TXN_TYPE)
         self._write_receipt_inbound_edges(checked, txns)
@@ -1171,7 +1199,7 @@ class ReceiptService:
                 'FROM %s l JOIN %s r ON r.id = l.receipt_id '
                 'WHERE r.source_doc_type = ? AND r.source_doc_id = ? '
                 'AND r.status = ? AND r.reversal_of_receipt_id IS NULL'
-                % (LINE_TABLE, HEADER_TABLE),
+                % (_line_table(), _header_table()),
                 [SOURCE_WORK_ORDER, work_order_id, STATUS_POSTED])
         except Exception as error:  # noqa: BLE001 - 旧库缺列按 0 处理
             logger.warning('[receipt] 汇总工单 %s 完工量失败: %s',
@@ -1192,13 +1220,15 @@ class ReceiptService:
         now = _now()
         with self.ds.transaction():
             self.ds.execute(
-                'UPDATE %s SET status = ?, updated_at = ? WHERE id = ?' % HEADER_TABLE,
+                'UPDATE %s SET status = ?, updated_at = ? WHERE id = ?'
+                % _write_header_table(),
                 [STATUS_CANCELLED, now, header['id']])
             self.ds.execute(
-                'UPDATE %s SET status = ?, updated_at = ? WHERE receipt_id = ?' % LINE_TABLE,
+                'UPDATE %s SET status = ?, updated_at = ? WHERE delivery_id = ?'
+                % _write_line_table(),
                 [STATUS_CANCELLED, now, header['id']])
             line_ids = [row['id'] for row in self.ds.query(
-                'SELECT id FROM %s WHERE receipt_id = ?' % LINE_TABLE,
+                'SELECT id FROM %s WHERE receipt_id = ?' % _line_table(),
                 [header['id']])]
             release_target_edges(self.ds, 'receipt_line', line_ids,
                                  reversed_by='receipt_service.cancel')
@@ -1420,21 +1450,14 @@ class ReceiptService:
     def _post_red_receipt(self, red_row: Dict[str, Any], red_id: Any,
                           now: str) -> None:
         """红字单自动过账（行 + 头）。"""
-        self.ds.execute(
-            'UPDATE %s SET status = ?, updated_at = ? WHERE receipt_id = ? '
-            'AND status = ?' % LINE_TABLE,
-            [STATUS_POSTED, now, red_id, STATUS_DRAFT])
-        self.ds.execute(
-            'UPDATE %s SET status = ?, actual_arrival_date = COALESCE(?, '
-            'actual_arrival_date, receipt_date), updated_at = ? WHERE id = ?'
-            % HEADER_TABLE,
-            [STATUS_POSTED, red_row['actual_arrival_date'], now, red_id])
+        self._mark_lines_posted(red_id, now)
+        self._mark_header_posted(red_id, red_row.get('actual_arrival_date'), now)
 
     def _mark_original_lines_reversed(self, receipt_id: Any, now: str) -> None:
         """原单全部已过账行置 reversed（抬头状态由编排器推进）。"""
         self.ds.execute(
-            'UPDATE %s SET status = ?, updated_at = ? WHERE receipt_id = ? '
-            'AND status = ?' % LINE_TABLE,
+            'UPDATE %s SET status = ?, updated_at = ? WHERE delivery_id = ? '
+            'AND status = ?' % _write_line_table(),
             [STATUS_REVERSED, now, receipt_id, STATUS_POSTED])
 
     def apply_schedule_reversal(self, schedule_id: Any, net: Any,
@@ -1752,7 +1775,7 @@ class ReceiptService:
         rows = self.ds.query(
             "SELECT project_id, project_task_id FROM %s "
             "WHERE target_bo = 'receipt' AND target_line_id = ? "
-            "AND status = 'active'" % ALLOCATION_TABLE,
+            "AND status = 'active'" % _allocation_table(),
             [line.get('id')])
         pairs = {(int(row.get('project_id') or 0),
                   int(row.get('project_task_id') or 0)) for row in rows}
@@ -2015,7 +2038,7 @@ class ReceiptService:
             "AND COALESCE(completion_source, '') <> '%s' "
             'AND (promised_qty IS NULL '
             '     OR COALESCE(received_qty, 0) + ? <= promised_qty * (1 + ?))'
-            % (SCHEDULE_TABLE, COMPLETION_SOURCE_SHORT_CLOSE),
+            % (_schedule_table(), COMPLETION_SOURCE_SHORT_CLOSE),
             [float(net), float(rejected), now, schedule['id'],
              float(net), float(tol)])
         if not getattr(cursor, 'rowcount', 0):
@@ -2039,7 +2062,7 @@ class ReceiptService:
                     'WHERE id = ? AND status = ? '
                     'AND promised_qty IS NOT NULL '
                     'AND COALESCE(received_qty, 0) >= promised_qty'
-                    % SCHEDULE_TABLE,
+                    % _schedule_table(),
                     [SCHEDULE_STATUS_COMPLETED, COMPLETION_SOURCE_RECEIPT,
                      schedule['status'], now, schedule['id'],
                      schedule['status']])
@@ -2049,7 +2072,7 @@ class ReceiptService:
         """红字单：净收减回；仅回退由收货置位的完成（R-RC-10）。"""
         self.ds.execute(
             'UPDATE %s SET received_qty = COALESCE(received_qty, 0) - ?, '
-            'updated_at = ? WHERE id = ?' % SCHEDULE_TABLE,
+            'updated_at = ? WHERE id = ?' % _schedule_table(),
             [float(net), now, schedule['id']])
         row = self._load_schedule(schedule['id']) or {}
         promised = row.get('promised_qty')
@@ -2061,7 +2084,7 @@ class ReceiptService:
                 'completion_source = NULL, completion_prev_status = NULL, '
                 'updated_at = ? WHERE id = ? '
                 "AND completion_source = '%s'"
-                % (SCHEDULE_TABLE, COMPLETION_SOURCE_RECEIPT),
+                % (_schedule_table(), COMPLETION_SOURCE_RECEIPT),
                 ['confirmed', now, schedule['id']])
 
     # ------------------------------------------------------------------ 需求分配
@@ -2107,7 +2130,7 @@ class ReceiptService:
             return
         source_rows = self.ds.query(
             "SELECT * FROM %s WHERE target_bo = 'receipt' "
-            'AND target_line_id = ? ORDER BY id' % ALLOCATION_TABLE,
+            'AND target_line_id = ? ORDER BY id' % _allocation_table(),
             [line['reversal_of_line_id']])
         for row in source_rows:
             self._insert_allocation(row, red_receipt_id, line, schedule,
@@ -2117,13 +2140,13 @@ class ReceiptService:
         return self.ds.query(
             "SELECT * FROM %s WHERE target_bo = 'purchase_order' "
             "AND target_schedule_id = ? AND status = 'active' ORDER BY id"
-            % ALLOCATION_TABLE, [schedule_id])
+            % _allocation_table(), [schedule_id])
 
     def _received_net_by_demand(self, schedule_id: Any) -> Dict[Any, Decimal]:
         rows = self.ds.query(
             "SELECT demand_line_id, COALESCE(SUM(qty), 0) AS total FROM %s "
             "WHERE target_bo = 'receipt' AND target_schedule_id = ? "
-            'GROUP BY demand_line_id' % ALLOCATION_TABLE, [schedule_id])
+            'GROUP BY demand_line_id' % _allocation_table(), [schedule_id])
         return {row['demand_line_id']: _dec(row.get('total') or 0) for row in rows}
 
     def _insert_allocation(self, source: Dict[str, Any], receipt_id: Any,
@@ -2137,7 +2160,7 @@ class ReceiptService:
             'cost_center_id, expense_account_code, asset_category_code, '
             'charge_basis, status, created_at, updated_at) '
             "VALUES (?, ?, ?, ?, ?, ?, ?, 'receipt', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, "
-            "'active', ?, ?)" % ALLOCATION_TABLE,
+            "'active', ?, ?)" % _allocation_table(),
             [source.get('demand_bo'), source.get('demand_id'),
              source.get('demand_line_id'), source.get('demand_line_no'),
              source.get('demand_need_date'), source.get('project_id'),
@@ -2155,7 +2178,7 @@ class ReceiptService:
                                rule='RC_DOC_TYPE_INVALID')
         rows = self.ds.query(
             'SELECT id, code, scope_bo, level, document_category FROM %s '
-            'WHERE id = ?' % TYPE_TABLE, [type_id])
+            'WHERE id = ?' % _type_table(), [type_id])
         if not rows:
             raise ReceiptError('单据类型不存在', field_name='document_type_id',
                                rule='RC_DOC_TYPE_INVALID')
@@ -2174,7 +2197,7 @@ class ReceiptService:
         rows = self.ds.query(
             "SELECT id, code, document_category FROM %s WHERE scope_bo = 'receipt' "
             "AND level = 'header' AND document_category = ? ORDER BY id LIMIT 1"
-            % TYPE_TABLE, [category])
+            % _type_table(), [category])
         if not rows:
             raise ReceiptError(
                 '缺少收货单类型（document_category=%s）' % category,
@@ -2439,7 +2462,7 @@ class ReceiptService:
         try:
             rows = self.ds.query(
                 'SELECT id, default_value FROM %s WHERE code = ? AND status = ?'
-                % PARAM_TABLE, [UNORDERED_PARAM, 'active'])
+                % _param_table(), [UNORDERED_PARAM, 'active'])
             if not rows:
                 return False
             value = rows[0].get('default_value')
@@ -2447,7 +2470,7 @@ class ReceiptService:
                 scoped = self.ds.query(
                     'SELECT value FROM %s WHERE control_parameter_id = ? '
                     "AND status = 'active' AND org_id = ? ORDER BY id DESC LIMIT 1"
-                    % PARAM_VALUE_TABLE, [rows[0]['id'], org_id])
+                    % _param_value_table(), [rows[0]['id'], org_id])
                 if scoped and not _blank(scoped[0].get('value')):
                     value = scoped[0]['value']
             return _truthy(value)
@@ -2477,7 +2500,7 @@ class ReceiptService:
             return
         try:
             rows = self.ds.query(
-                'SELECT status FROM %s WHERE id = ?' % LOCATION_TABLE,
+                'SELECT status FROM %s WHERE id = ?' % _location_table(),
                 [location_id])
         except Exception as e:  # noqa: BLE001 - 旧环境无 locations 表
             logger.warning('[receipt] 读取库位失败（跳过校验）: %s', e)
@@ -2498,7 +2521,7 @@ class ReceiptService:
                 "SELECT 1 FROM %s WHERE role = 'vendor' "
                 "AND COALESCE(status, 'active') = 'active' "
                 'AND (party1_id = ? OR party2_id = ?) LIMIT 1'
-                % PARTY_RELATION_TABLE, [party_id, party_id])
+                % _party_relation_table(), [party_id, party_id])
         except Exception as e:  # noqa: BLE001 - 无关系表时 fail-open
             logger.warning('[receipt] 读取 vendor 关系失败（跳过校验）: %s', e)
             return
@@ -2646,31 +2669,102 @@ class ReceiptService:
                 rule='RC_LOCATION_ORG_MISMATCH')
 
     # ------------------------------------------------------------------ 持久化
+    #: 收货头旧列 → deliveries 列（其余同名列直通）
+    _HEADER_WRITE_MAP = {
+        'receipt_no': 'delivery_no',
+        'receipt_date': 'planned_date',
+        'actual_arrival_date': 'arrived_at',
+        'supplier_delivery_no': 'asn_no',
+        'deliver_to_location_id': 'to_location_id',
+        'reversal_of_receipt_id': 'reversal_of_id',
+    }
+
+    def _delivery_fields(self, row: Dict[str, Any]):
+        """派生统一交付的 (doc_type, direction, title_transfer_point)。"""
+        category = None
+        if not _blank(row.get('document_type_id')):
+            try:
+                category = self._require_document_type(
+                    row['document_type_id']).get('document_category')
+            except ReceiptError:
+                category = None
+        source = str(row.get('source_doc_type') or '').strip()
+        if category == DOC_CATEGORY_RETURN:
+            # 采购退货出库：退回供应商
+            return 'purchase_return', 'outbound', 'departure'
+        if source == SOURCE_TRANSFER_ORDER:
+            return 'internal_transfer', 'internal', 'arrival'
+        if source == SOURCE_WORK_ORDER:
+            return 'purchase_delivery', 'internal', 'arrival'
+        if source == 'sales_return':
+            return 'sales_return', 'inbound', 'arrival'
+        return 'purchase_delivery', 'inbound', 'arrival'
+
     def _insert_header(self, row: Dict[str, Any]) -> int:
-        columns = list(row.keys())
+        data: Dict[str, Any] = {}
+        for key, value in row.items():
+            if key in ('received_from_party_id', 'supplier_party_id'):
+                continue
+            data[self._HEADER_WRITE_MAP.get(key, key)] = value
+        # 统一模型只保留 from_party_id：优先 supplier_party_id，其次来源方
+        party = row.get('supplier_party_id')
+        if _blank(party):
+            party = row.get('received_from_party_id')
+        if not _blank(party):
+            data['from_party_id'] = party
+        doc_type, direction, point = self._delivery_fields(row)
+        data['doc_type'] = doc_type
+        data['direction'] = direction
+        data['title_transfer_point'] = point
+
+        columns = list(data.keys())
         sql = 'INSERT INTO %s (%s) VALUES (%s)' % (
-            HEADER_TABLE, ', '.join(columns), ', '.join(['?'] * len(columns)))
-        cursor = self.ds.execute(sql, [row[c] for c in columns])
+            _write_header_table(), ', '.join(columns),
+            ', '.join(['?'] * len(columns)))
+        cursor = self.ds.execute(sql, [data[c] for c in columns])
         return int(getattr(cursor, 'lastrowid', 0) or 0)
 
     def _insert_line(self, receipt_id: Any, item: Dict[str, Any], now: str) -> int:
+        qty_received = float(item.get('qty_received') or 0)
         cursor = self.ds.execute(
-            'INSERT INTO %s (receipt_id, line_no, schedule_id, source_line_id, '
-            'order_id, order_line_id, item_id, uom_id, qty_received, qty_rejected, '
-            'rejection_reason_code, rejection_disposition, lot_no, serial_no, '
-            'putaway_location_id, status, reversal_of_line_id, created_at, updated_at) '
-            'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
-            % LINE_TABLE,
+            'INSERT INTO %s (delivery_id, line_no, schedule_id, source_line_id, '
+            'order_id, order_line_id, item_id, project_task_id, uom_id, '
+            'planned_qty, arrived_qty, '
+            'rejected_qty, rejection_reason_code, rejection_disposition, lot_no, '
+            'serial_no, putaway_location_id, status, reversal_of_line_id, '
+            'created_at, updated_at) '
+            'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+            % _write_line_table(),
             [receipt_id, item.get('line_no'), item.get('schedule_id'),
              item.get('source_line_id'), item.get('order_id'),
-             item.get('order_line_id'), item.get('item_id'), item.get('uom_id'),
-             float(item.get('qty_received') or 0),
+             item.get('order_line_id'), item.get('item_id'),
+             item.get('project_task_id'), item.get('uom_id'),
+             qty_received, qty_received,
              float(item.get('qty_rejected') or 0),
              item.get('rejection_reason_code'), item.get('rejection_disposition'),
              item.get('lot_no'), item.get('serial_no'),
              item.get('putaway_location_id'), item.get('status') or STATUS_DRAFT,
              item.get('reversal_of_line_id'), now, now])
         return int(getattr(cursor, 'lastrowid', 0) or 0)
+
+    def _mark_lines_posted(self, delivery_id: Any, now: str) -> None:
+        """行过账：posted_qty = 到货量 - 拒收量（净收）。"""
+        self.ds.execute(
+            'UPDATE %s SET status = ?, '
+            'posted_qty = COALESCE(arrived_qty, 0) - COALESCE(rejected_qty, 0), '
+            'updated_at = ? WHERE delivery_id = ? AND status = ?'
+            % _write_line_table(),
+            [STATUS_POSTED, now, delivery_id, STATUS_DRAFT])
+
+    def _mark_header_posted(self, delivery_id: Any,
+                            actual_arrival_date: Optional[str],
+                            now: str) -> None:
+        self.ds.execute(
+            'UPDATE %s SET status = ?, '
+            'arrived_at = COALESCE(?, arrived_at, planned_date), '
+            'posted_at = COALESCE(posted_at, ?), updated_at = ? WHERE id = ?'
+            % _write_header_table(),
+            [STATUS_POSTED, actual_arrival_date, now, now, delivery_id])
 
     def _normalized_payload(self, checked: Dict[str, Any],
                             for_update: bool = False) -> Dict[str, Any]:
@@ -2744,7 +2838,7 @@ class ReceiptService:
             'SELECT id, order_no, document_type_id, org_id, purchase_org_id, '
             'purchase_legal_entity_id, supplier_party_id, origin_purchase_order_id, '
             'origin_receipt_id, return_reason, '
-            'project_id, deliver_to_location_id FROM %s WHERE id = ?' % ORDER_TABLE,
+            'project_id, deliver_to_location_id FROM %s WHERE id = ?' % _order_table(),
             [order_id])
         return rows[0] if rows else None
 
@@ -2753,7 +2847,7 @@ class ReceiptService:
             return None
         rows = self.ds.query(
             'SELECT id, order_id, item_id, uom_id FROM %s WHERE id = ?'
-            % ORDER_LINE_TABLE, [line_id])
+            % _order_line_table(), [line_id])
         return rows[0] if rows else None
 
     # ------------------------------------------------------- 采购退货（D6）
@@ -2763,7 +2857,7 @@ class ReceiptService:
         if _blank(type_id):
             return None
         rows = self.ds.query(
-            'SELECT document_category FROM %s WHERE id = ?' % TYPE_TABLE,
+            'SELECT document_category FROM %s WHERE id = ?' % _type_table(),
             [type_id])
         if not rows:
             return None
@@ -2792,7 +2886,7 @@ class ReceiptService:
         original = self.ds.query(
             'SELECT COALESCE(SUM(l.qty_received - l.qty_rejected), 0) AS qty '
             'FROM %s l WHERE l.receipt_id = ? AND l.item_id = ? '
-            'AND l.status = ?' % LINE_TABLE,
+            'AND l.status = ?' % _line_table(),
             [origin_receipt_id, item_id, STATUS_POSTED])
         original_qty = _dec(original[0].get('qty') if original else 0)
         used = self.ds.query(
@@ -2804,7 +2898,7 @@ class ReceiptService:
             'JOIN %s t ON t.id = r.document_type_id '
             'WHERE o.origin_receipt_id = ? AND l.item_id = ? '
             'AND r.status = ? AND t.document_category = ? AND r.id <> ?'
-            % (LINE_TABLE, HEADER_TABLE, ORDER_TABLE, TYPE_TABLE),
+            % (_line_table(), _header_table(), _order_table(), _type_table()),
             [origin_receipt_id, item_id, STATUS_POSTED, DOC_CATEGORY_RETURN,
              line.get('receipt_id') or 0])
         used_qty = _dec(used[0].get('qty') if used else 0)
@@ -2826,12 +2920,12 @@ class ReceiptService:
             'JOIN %s t ON t.id = r.document_type_id '
             'WHERE l.schedule_id = ? AND l.status = ? AND r.status = ? '
             'AND t.document_category = ?'
-            % (LINE_TABLE, HEADER_TABLE, TYPE_TABLE),
+            % (_line_table(), _header_table(), _type_table()),
             [schedule_id, STATUS_POSTED, STATUS_POSTED, DOC_CATEGORY_RETURN])
         value = _q4(_dec(rows[0].get('qty') if rows else 0))
         self.ds.execute(
             'UPDATE %s SET returned_qty = ?, updated_at = ? WHERE id = ?'
-            % SCHEDULE_TABLE, [float(value), now or _now(), schedule_id])
+            % _schedule_table(), [float(value), now or _now(), schedule_id])
         return value
 
     def _serial_infra_ready(self) -> bool:
@@ -2911,7 +3005,7 @@ class ReceiptService:
             'completion_source, completion_prev_status, '
             'COALESCE(received_qty, 0) AS received_qty, '
             'COALESCE(rejected_qty, 0) AS rejected_qty '
-            'FROM %s WHERE id = ?' % SCHEDULE_TABLE, [schedule_id])
+            'FROM %s WHERE id = ?' % _schedule_table(), [schedule_id])
         return rows[0] if rows else None
 
     def _load_schedule_context(self, line: Dict[str, Any]) -> Dict[str, Any]:
@@ -2930,7 +3024,7 @@ class ReceiptService:
             'received_from_party_id, reason_code, '
             'supplier_party_id, supplier_delivery_no, org_id, purchase_org_id, '
             'inventory_org_id, deliver_to_location_id, project_id, received_by, '
-            'status, reversal_of_receipt_id FROM %s WHERE id = ?' % HEADER_TABLE,
+            'status, reversal_of_receipt_id FROM %s WHERE id = ?' % _header_table(),
             [receipt_id])
         if not rows:
             raise ReceiptError('收货单不存在', field_name='id',
@@ -2944,7 +3038,7 @@ class ReceiptService:
                'qty_rejected, rejection_reason_code, rejection_disposition, '
                'lot_no, serial_no, putaway_location_id, status, '
                'reversal_of_line_id FROM %s WHERE receipt_id = ?'
-               % LINE_TABLE)
+               % _line_table())
         params: List[Any] = [receipt_id]
         if status:
             sql += ' AND status = ?'
@@ -2957,7 +3051,7 @@ class ReceiptService:
             'order_id, order_line_id, item_id, uom_id, qty_received, qty_rejected, '
             'rejection_reason_code, rejection_disposition, lot_no, serial_no, '
             'putaway_location_id, status, reversal_of_line_id FROM %s WHERE id = ?'
-            % LINE_TABLE, [line_id])
+            % _line_table(), [line_id])
         if not rows:
             raise ReceiptError('收货行不存在', field_name='id', rule='RC_NOT_FOUND')
         return rows[0]
@@ -2965,7 +3059,7 @@ class ReceiptService:
     def _reversal_exists(self, receipt_id: Any) -> bool:
         rows = self.ds.query(
             'SELECT 1 FROM %s WHERE reversal_of_receipt_id = ? '
-            'AND status <> ? LIMIT 1' % HEADER_TABLE,
+            'AND status <> ? LIMIT 1' % _header_table(),
             [receipt_id, STATUS_CANCELLED])
         return bool(rows)
 
@@ -2977,7 +3071,7 @@ class ReceiptService:
         库未启用单据流（无视图）时返回空：不阻断未接入发票域的收货流程。
         """
         rows = self.ds.query(
-            'SELECT id FROM %s WHERE receipt_id = ?' % LINE_TABLE, [receipt_id])
+            'SELECT id FROM %s WHERE receipt_id = ?' % _line_table(), [receipt_id])
         line_ids = [str(row['id']) for row in rows if row.get('id') is not None]
         if not line_ids:
             return []

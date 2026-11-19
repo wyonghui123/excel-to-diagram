@@ -167,7 +167,8 @@ class AsyncAuditWriter:
                transaction_id: str = None, user_id: Any = None,
                user_name: str = None, ip_address: str = None,
                user_agent: str = None, change_set_id: str = None,
-               reason_code: str = None, exclude_fields=None) -> bool:
+               reason_code: str = None, exclude_fields=None,
+               tenant_id: int = None) -> bool:
         if not callable(audit_fn):
             logger.error(
                 "[CRITICAL] submit() received non-callable audit_fn: type=%s, value=%s, trace_id=%s. "
@@ -201,6 +202,7 @@ class AsyncAuditWriter:
             'change_set_id': change_set_id,
             'reason_code': reason_code,
             'exclude_fields': exclude_fields,
+            'tenant_id': tenant_id,
             'submitted_at': time.time(),
         }
 
@@ -247,18 +249,21 @@ class AsyncAuditWriter:
                 if getattr(self._tls, 'ds', None) is None:
                     self._open_thread_local_connection(task['fn'])
 
-                self._write_with_retry(
-                    task['fn'],
-                    trace_id=task.get('trace_id'),
-                    transaction_id=task.get('transaction_id'),
-                    user_id=task.get('user_id'),
-                    user_name=task.get('user_name'),
-                    ip_address=task.get('ip_address'),
-                    user_agent=task.get('user_agent'),
-                    change_set_id=task.get('change_set_id'),
-                    reason_code=task.get('reason_code'),
-                    exclude_fields=task.get('exclude_fields'),
-                )
+                from meta.core.tenant_context import tenant_scope
+
+                with tenant_scope(task.get('tenant_id')):
+                    self._write_with_retry(
+                        task['fn'],
+                        trace_id=task.get('trace_id'),
+                        transaction_id=task.get('transaction_id'),
+                        user_id=task.get('user_id'),
+                        user_name=task.get('user_name'),
+                        ip_address=task.get('ip_address'),
+                        user_agent=task.get('user_agent'),
+                        change_set_id=task.get('change_set_id'),
+                        reason_code=task.get('reason_code'),
+                        exclude_fields=task.get('exclude_fields'),
+                    )
             except Exception as e:
                 logger.error("Audit worker unexpected error: %s", str(e))
             finally:
@@ -652,15 +657,18 @@ class AsyncAuditWriter:
                         try:
                             task = self._queue.get_nowait()
                             try:
-                                self._write_with_retry(
-                                    task['fn'],
-                                    task.get('trace_id'),
-                                    task.get('transaction_id'),
-                                    user_id=task.get('user_id'),
-                                    user_name=task.get('user_name'),
-                                    ip_address=task.get('ip_address'),
-                                    user_agent=task.get('user_agent'),
-                                )
+                                from meta.core.tenant_context import tenant_scope
+
+                                with tenant_scope(task.get('tenant_id')):
+                                    self._write_with_retry(
+                                        task['fn'],
+                                        task.get('trace_id'),
+                                        task.get('transaction_id'),
+                                        user_id=task.get('user_id'),
+                                        user_name=task.get('user_name'),
+                                        ip_address=task.get('ip_address'),
+                                        user_agent=task.get('user_agent'),
+                                    )
                             except Exception:
                                 pass
                         except queue.Empty:

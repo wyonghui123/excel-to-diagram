@@ -25,6 +25,7 @@ from meta.core.interceptors.context_interceptor import ContextInterceptor
 from meta.core.datasource import get_data_source
 from meta.core.yaml_loader import register_from_directory, get_yaml_schema_dir
 from meta.core.db_path import get_meta_db_path
+from meta.core.tenant_sql_guard import apply_tenant_scope, tenant_condition
 
 logger = logging.getLogger(__name__)
 
@@ -36,6 +37,11 @@ _perm_service = None
 _data_perm_service = None
 _org_service = None
 _svc_audit_interceptor = None
+
+
+def _scope_user_sql(table, sql, params=None):
+    """[租户模型 P2] 为 users 相关 raw SQL 追加租户谓词。"""
+    return apply_tenant_scope(sql, list(params or []), table, data_source=_data_source)
 
 
 def init_user_services(data_source=None):
@@ -217,6 +223,11 @@ def list_users():
         conditions.append("id IN (SELECT user_id FROM org_members WHERE org_id = ?)")
         params.append(org_id)
 
+    tenant_clause, tenant_params = tenant_condition('users', _data_source, column_prefix='users.')
+    if tenant_clause:
+        conditions.append(tenant_clause)
+        params.extend(tenant_params)
+
     if not has_all_permission and has_group_permission:
         manageable_user_ids = _get_org_service().get_manageable_users(user_id, has_all_permission=False)
         if not manageable_user_ids:
@@ -379,7 +390,8 @@ def create_user():
                 )
                 return error_response(f'组织 #{oid} 不在受托范围内（{reason}）', status=403)
 
-    cursor = _data_source.execute("SELECT id FROM users WHERE username = ?", [username])
+    sql, params = _scope_user_sql('users', "SELECT id FROM users WHERE username = ?", [username])
+    cursor = _data_source.execute(sql, params)
     if cursor.fetchone():
         return error_response('用户名已存在', status=400)
 
@@ -435,7 +447,8 @@ def get_current_user_profile():
 
     # [FIX 2026-06-09] 使用全局 _data_source 而不是硬编码路径
     # 避免测试环境中 GET/PUT 使用不同数据库导致的不一致问题
-    cursor = _data_source.execute('SELECT * FROM users WHERE id = ?', [user_id])
+    sql, params = _scope_user_sql('users', 'SELECT * FROM users WHERE id = ?', [user_id])
+    cursor = _data_source.execute(sql, params)
     row = cursor.fetchone()
     
     if not row:
@@ -745,9 +758,10 @@ def reset_password(user_id):
     if not new_password or len(new_password) < 6:
         return error_response('新密码长度不能少于6位', status=400)
 
-    cursor = _data_source.execute(
-        "SELECT username FROM users WHERE id = ?", [user_id]
+    sql, params = _scope_user_sql(
+        'users', "SELECT username FROM users WHERE id = ?", [user_id]
     )
+    cursor = _data_source.execute(sql, params)
     row = cursor.fetchone()
     if not row:
         return error_response('用户不存在', status=404)
@@ -756,10 +770,12 @@ def reset_password(user_id):
 
     _set_user_context()
     with _data_source.transaction():
-        _data_source.execute(
+        sql, params = _scope_user_sql(
+            'users',
             "UPDATE users SET password_hash = ?, must_change_password = 1 WHERE id = ?",
             [password_hash, user_id]
         )
+        _data_source.execute(sql, params)
 
     current_user = get_current_user()
     operator_name = current_user.get('display_name', current_user.get('username', 'unknown'))
@@ -873,21 +889,24 @@ def get_user_menus(user_id):
     try:
         ds = _data_source
         
-        cursor = ds.execute("SELECT id, username FROM users WHERE id = ?", [user_id])
+        sql, params = _scope_user_sql('users', "SELECT id, username FROM users WHERE id = ?", [user_id])
+        cursor = ds.execute(sql, params)
         user = cursor.fetchone()
         if not user:
             return error_response('用户不存在', status=404)
-        
-        cursor = ds.execute("""
+
+        ugm_clause, ugm_params = tenant_condition('org_members', ds, column_prefix='ugm.')
+        tenant_suffix = f" AND {ugm_clause}" if ugm_clause else ''
+        cursor = ds.execute(f"""
             SELECT DISTINCT mp.menu_code, mp.menu_name, mp.menu_path, mp.icon
             FROM menu_permissions mp
             JOIN permission_set_menu_permissions rmp ON mp.menu_code = rmp.menu_code
             JOIN org_permission_sets gr ON rmp.permission_set_id = gr.permission_set_id
             JOIN org_members ugm ON gr.org_id = ugm.org_id
-            WHERE ugm.user_id = ?
+            WHERE ugm.user_id = ?{tenant_suffix}
             AND mp.is_active = 1
             ORDER BY mp.sort_order
-        """, [user_id])
+        """, [user_id] + ugm_params)
         
         columns = [desc[0] for desc in cursor.description]
         menus = []
@@ -910,7 +929,8 @@ def get_user_logs(user_id):
     try:
         ds = _data_source
         
-        cursor = ds.execute("SELECT id, username FROM users WHERE id = ?", [user_id])
+        sql, params = _scope_user_sql('users', "SELECT id, username FROM users WHERE id = ?", [user_id])
+        cursor = ds.execute(sql, params)
         user = cursor.fetchone()
         if not user:
             return error_response('用户不存在', status=404)

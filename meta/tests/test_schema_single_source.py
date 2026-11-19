@@ -59,6 +59,13 @@ def _receipt():
     return obj
 
 
+def _table_object():
+    """漂移比对需物理表（receipt / shipment 已降级为兼容视图）。"""
+    obj = get_meta_object('party')
+    assert obj is not None, 'party 元对象未加载'
+    return obj
+
+
 def _field(obj, name):
     for field in obj.fields:
         if field.id == name:
@@ -189,7 +196,7 @@ def test_runtime_status_columns_exempt_from_check():
 # ─────────────────────────────────────────────────────────────────────────────
 
 def test_generated_ddl_matches_itself(tmp_path):
-    obj = _receipt()
+    obj = _table_object()
     generator = SchemaGenerator('sqlite')
     ds = get_data_source('sqlite', path=str(tmp_path / 'generated.db'))
     try:
@@ -203,7 +210,7 @@ def test_generated_ddl_matches_itself(tmp_path):
 
 
 def test_drift_detects_missing_column_type_and_check(tmp_path):
-    obj = _receipt()
+    obj = _table_object()
     generator = SchemaGenerator('sqlite')
     ds = get_data_source('sqlite', path=str(tmp_path / 'drift.db'))
     try:

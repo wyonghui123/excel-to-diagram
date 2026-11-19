@@ -266,7 +266,7 @@ import {
   updateTrigger
 } from '@/services/jobService'
 import { buildDefaults, schemaToFields, stripRedacted, toEpochSeconds } from '@/utils/jobParams'
-import { statusLabel, statusTone, triggerTypeLabel } from '@/utils/jobRunStatus'
+import { useEnumOptions } from '@/composables/useEnumOptions'
 
 const route = useRoute()
 const router = useRouter()
@@ -314,16 +314,28 @@ const triggerColumns = [
   { key: 'actions', label: '操作', slot: true, width: '170px' }
 ]
 
-const JOB_STATUS_OPTIONS = [
-  { label: '启用', value: 'active' },
-  { label: '暂停', value: 'paused' }
-]
+// [UI-Downshift 批次二] 状态/触发方式文案与色调统一由后端 /meta/enums/batch 下发
+const { options: enumOptions, labelOf, toneOf } = useEnumOptions([
+  'job_status',
+  'job_run_status',
+  'trigger_type'
+])
 
-const TRIGGER_TYPE_OPTIONS = [
-  { label: '定时（cron）', value: 'cron' },
-  { label: '周期（interval）', value: 'interval' },
-  { label: '一次性（once）', value: 'once' }
-]
+const JOB_STATUS_OPTIONS = computed(() => enumOptions.value.job_status || [])
+// 触发器表单保留原「定时（cron）」文案：label 来自后端，括号内为 value 提示
+const TRIGGER_TYPE_OPTIONS = computed(() =>
+  (enumOptions.value.trigger_type || []).map(item => ({
+    value: item.value,
+    label: `${item.label}（${item.value}）`
+  }))
+)
+
+function statusLabel(status) {
+  return labelOf('job_run_status', status) || status || ''
+}
+function triggerTypeLabel(type) {
+  return labelOf('trigger_type', type) || type || ''
+}
 
 // ── 作业设置 ──────────────────────────────────────────────────────────────
 
@@ -333,7 +345,7 @@ const basicForm = reactive({})
 const basicFields = computed(() => [
   { key: 'name', label: '名称', type: 'text', required: true },
   { key: 'description', label: '说明', type: 'textarea' },
-  { key: 'status', label: '状态', type: 'select', options: JOB_STATUS_OPTIONS },
+  { key: 'status', label: '状态', type: 'select', options: JOB_STATUS_OPTIONS.value },
   { key: 'timeout_seconds', label: '超时（秒）', type: 'number' },
   { key: 'max_attempts', label: '最大尝试次数', type: 'number' },
   { key: 'backoff_seconds', label: '重试退避（秒）', type: 'number' }
@@ -349,12 +361,16 @@ const defaultParamsText = computed(() => {
   return JSON.stringify(params, null, 2)
 })
 
+// [2026-11-17 枚举下沉] 启停状态文案/色调读后端 job_status；
+//   「已」前缀保留既有文案（后端新增状态时自动跟随）。
 function jobStatusLabel(job) {
-  return job && job.status !== 'active' ? '已暂停' : '已启用'
+  if (!job) return ''
+  const label = labelOf('job_status', job.status)
+  return label ? `已${label}` : (job.status || '')
 }
 
 function jobStatusTone(job) {
-  return job && job.status !== 'active' ? 'warning' : 'success'
+  return toneOf('job_status', job?.status, 'info')
 }
 
 function canRun(job) {
@@ -449,7 +465,7 @@ const triggerFields = computed(() => {
     key: 'trigger_type',
     label: '触发类型',
     type: 'select',
-    options: TRIGGER_TYPE_OPTIONS,
+    options: TRIGGER_TYPE_OPTIONS.value,
     disabled: Boolean(editingTriggerId.value)
   }]
   if (triggerForm.trigger_type === 'cron') {
@@ -640,7 +656,7 @@ function triggerStateTone(trigger) {
 }
 
 function lastRunTone(run) {
-  return statusTone(run && run.status)
+  return toneOf('job_run_status', run && run.status)
 }
 
 function formatShortTime(value) {

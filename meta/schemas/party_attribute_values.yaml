@@ -14,6 +14,7 @@
 id: party_attribute_value
 name: 业务伙伴属性值
 table_name: party_attribute_values
+tenancy: exempt
 description: 业务伙伴属性值——描述性/分析性属性的类型化值列（一行一列非空，多值用 seq 区分）
 parent_object: party
 hierarchy:

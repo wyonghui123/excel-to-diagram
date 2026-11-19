@@ -1199,6 +1199,7 @@ class ActionExecutor:
                 params=params,
                 data_source=self.ds,
                 user_id=user_id,
+                tenant_id=user_info.get('tenant_id'),
                 user_name=user_info.get('username') or user_info.get('display_name'),
                 ip_address=user_info.get('ip_address'),
                 user_info=user_info,
@@ -1434,20 +1435,27 @@ class ActionExecutor:
             if not source_key:
                 continue
             try:
+                from meta.core.tenant_sql_guard import apply_tenant_scope
+
                 # 1) 先 SELECT 待删的 target IDs（用于写审计）
                 pending_targets: list = []
                 if target_key:
                     try:
-                        select_cursor = self.ds.execute(
+                        select_sql, select_params = apply_tenant_scope(
                             f"SELECT {target_key} FROM {through} WHERE {source_key} = ?",
-                            (id_value,),
+                            [id_value], through, data_source=self.ds,
                         )
+                        select_cursor = self.ds.execute(select_sql, tuple(select_params))
                         pending_targets = [row[0] for row in select_cursor.fetchall()]
                     except Exception as sel_err:
                         logger.warning(f"[M2M Cleanup] Failed to pre-select from {through}: {sel_err}")
 
-                # 2) 执行级联删除
-                self.ds.execute(f"DELETE FROM {through} WHERE {source_key} = ?", (id_value,))
+                # 2) 执行级联删除（[租户模型 P2] 带租户谓词，防跨租户误删）
+                delete_sql, delete_params = apply_tenant_scope(
+                    f"DELETE FROM {through} WHERE {source_key} = ?",
+                    [id_value], through, data_source=self.ds,
+                )
+                self.ds.execute(delete_sql, tuple(delete_params))
                 logger.info(
                     f"[M2M Cleanup] Deleted {len(pending_targets)} rows from {through} "
                     f"where {source_key}={id_value}"
@@ -2713,6 +2721,7 @@ class ActionExecutor:
                     params={'id': id_value},
                     data_source=self.ds,
                     old_data=original_data,
+                    tenant_id=(original_data or {}).get('tenant_id'),
                 )
                 # [BUG-V014] 同步运行 before_action:
                 # 1. 清理 annotations (target_type/object_id)
@@ -2948,6 +2957,9 @@ class ActionExecutor:
                         str(e),
                     )
             elif AUDIT_ASYNC_ENABLED and async_audit_writer._ds is not None:
+                # [租户模型 P2] 在请求线程捕获租户，worker 线程据此恢复上下文
+                from meta.core.tenant_context import current_tenant_id
+
                 async_audit_writer.submit(
                     audit_fn,
                     trace_id=trace_id,
@@ -2959,6 +2971,7 @@ class ActionExecutor:
                     change_set_id=change_set_id,
                     reason_code=reason_code,
                     exclude_fields=exclude_fields,
+                    tenant_id=current_tenant_id(),
                 )
             else:
                 with audit_ds.transaction():
@@ -3035,8 +3048,22 @@ class ActionExecutor:
     def _do_export(self, meta_object: MetaObject, 
                    params: Dict[str, Any]) -> ActionResult:
         """导出数据"""
-        filters = params.get("filters", {})
-        
+        filters = dict(params.get("filters") or {})
+
+        # [租户模型 P2] 导出与列表同口径：租户域表强制按当前租户过滤，
+        # 避免通过 action 导出跨租户数据（覆盖调用方传入的 tenant_id）。
+        try:
+            from meta.core.tenant_context import current_tenant_id, is_enforce_enabled
+            from meta.core.tenant_sql_guard import has_tenant_column
+            from meta.core.tenancy import is_tenant_scoped
+
+            table = meta_object.table_name
+            if is_enforce_enabled() and is_tenant_scoped(table) and has_tenant_column(self.ds, table):
+                filters['tenant_id'] = current_tenant_id()
+        except Exception:  # noqa: BLE001 - 探针失败不阻断导出
+            logger.debug('[ActionExecutor._do_export] tenant 过滤跳过 table=%s',
+                         getattr(meta_object, 'table_name', None))
+
         try:
             records = self.ds.find(meta_object.table_name, filters=filters)
             return ActionResult.ok(
@@ -3283,6 +3310,7 @@ class ActionExecutor:
                 user_id=user_id,
                 user_name=user_name,
                 ip_address=ip_address,
+                tenant_id=current_user.get('tenant_id'),
             )
 
             for interceptor in getattr(_bo, 'interceptors', []) or []:

@@ -10,6 +10,7 @@
 `notification_deliveries`，两者通过 `delivery_id` 一对一关联。
 """
 
+import json
 import logging
 from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional, Tuple
@@ -93,10 +94,26 @@ class NotificationInboxService:
             return None
 
         event_type = normalize(event.get('event_type')) or (event.get('event_type') or '')
+        # P1-g：任务事件（object_type='task'）的 object_id 为 0，任务 id / 深链在 payload 内
+        payload = event.get('payload')
+        if isinstance(payload, str):
+            try:
+                payload = json.loads(payload)
+            except (TypeError, ValueError):
+                payload = {}
+        elif not isinstance(payload, dict):
+            payload = {}
+        link = event.get('link') or payload.get('link') or None
+        task_id = event.get('task_id') or payload.get('task_id') or None
         created_at = event.get('created_at') or _now()
         retention_until = event.get('retention_until') or (
             datetime.now() + timedelta(days=RETENTION_DAYS)
         ).isoformat()
+
+        # [M2-02] 有模板时按模板渲染；无模板沿用既有启发式（payload 优先）
+        rendered = self._render_event_template(event, event_type)
+        title = (rendered or {}).get('subject') or self._build_title(event, event_type)
+        body = (rendered or {}).get('body') or self._build_body(event)
 
         row = {
             'user_id': user_id,
@@ -105,10 +122,10 @@ class NotificationInboxService:
             'object_type': event.get('object_type') or '',
             'object_id': _to_object_id(event.get('object_id')),
             'event_type': event_type,
-            'title': self._build_title(event, event_type)[:250],
-            'body': self._build_body(event)[:2000],
-            'link': (event.get('link') or None),
-            'task_id': event.get('task_id') or None,
+            'title': title[:250],
+            'body': body[:2000],
+            'link': link,
+            'task_id': task_id,
             'read_at': None,
             'dismissed_at': None,
             'created_at': created_at,
@@ -125,6 +142,73 @@ class NotificationInboxService:
                 return existing.get('id') if existing else None
             except Exception:
                 return None
+
+    def create_for_message(
+        self,
+        user_id: Any,
+        delivery_id: Any,
+        occurrence: Dict[str, Any],
+        *,
+        title: Optional[str] = None,
+        body: Optional[str] = None,
+        link: Optional[str] = None,
+    ) -> Optional[int]:
+        """为消息来源（message_occurrences）的 in_app 投递写收件箱行。
+
+        `title/body` 是 as-of 快照：目录文案后续变更不影响历史行。
+        """
+        if self.ds is None or user_id is None or delivery_id is None:
+            return None
+        try:
+            user_id = int(user_id)
+            delivery_id = int(delivery_id)
+        except (TypeError, ValueError):
+            return None
+
+        existing = self._find_by_user_delivery(user_id, delivery_id)
+        if existing:
+            return existing.get('id')
+
+        occurrence = occurrence or {}
+        row = {
+            'user_id': user_id,
+            'delivery_id': delivery_id,
+            'event_id': occurrence.get('event_id'),
+            'message_occurrence_id': occurrence.get('id'),
+            'message_code': occurrence.get('message_code'),
+            'message_type': occurrence.get('message_type'),
+            'message_kind': occurrence.get('message_kind'),
+            'object_type': occurrence.get('object_type') or '',
+            'object_id': _to_object_id(occurrence.get('object_id')),
+            'event_type': None,
+            'title': (title or occurrence.get('message_code') or '')[:250],
+            'body': (body or occurrence.get('text') or '')[:2000],
+            'link': link,
+            'task_id': None,
+            'read_at': None,
+            'dismissed_at': None,
+            'created_at': occurrence.get('created_at') or _now(),
+            'retention_until': occurrence.get('expires_at') or (
+                datetime.now() + timedelta(days=RETENTION_DAYS)
+            ).isoformat(),
+        }
+        try:
+            return self.ds.insert(INBOX_TABLE, row)
+        except Exception as e:
+            logger.warning("[inbox] 消息来源写入失败（按已存在处理）: %s", e)
+            existing = self._find_by_user_delivery(user_id, delivery_id)
+            return existing.get('id') if existing else None
+
+    def acknowledge_message(self, user_id: Any, inbox_id: Any) -> bool:
+        """W/S 的业务确认：写 `message_occurrences.acknowledged_at`，不改 `read_at`。"""
+        row = self.ds.find_by_id(INBOX_TABLE, int(inbox_id))
+        if not row or str(row.get('user_id')) != str(user_id):
+            return False
+        occurrence_id = row.get('message_occurrence_id')
+        if not occurrence_id:
+            return False
+        from meta.services.message_recorder import MessageRecorder
+        return MessageRecorder(self.ds).acknowledge(occurrence_id, user_id)
 
     def _find_by_user_delivery(
         self, user_id: int, delivery_id: int
@@ -158,6 +242,34 @@ class NotificationInboxService:
             if field.id == field_name or getattr(field, 'db_column', None) == field_name:
                 return field.name or field_name
         return field_name
+
+    def _render_event_template(
+        self, event: Dict[str, Any], event_type: str
+    ) -> Optional[Dict[str, Any]]:
+        """[M2-02] 事件显式声明 `notification_event` 且模板存在时渲染。
+
+        模板缺失 / 查询异常一律返回 None（回落到既有启发式，fail-open）。
+        """
+        try:
+            from meta.services.notification_template_service import (
+                get_template, notification_event_name, render_template,
+            )
+            name = notification_event_name(event)
+            if not name:
+                return None
+            template = get_template(self.ds, name)
+            if not template:
+                return None
+            payload = event.get('payload')
+            variables = dict(payload) if isinstance(payload, dict) else {}
+            variables.setdefault('title', self._build_title(event, event_type))
+            variables.setdefault('doc_no', event.get('object_id'))
+            variables.setdefault('object_id', event.get('object_id'))
+            variables.setdefault('object_type', event.get('object_type'))
+            return render_template(template, variables)
+        except Exception as exc:  # noqa: BLE001 - 模板渲染不得阻断收件箱写入
+            logger.warning("[inbox] 模板渲染失败: %s", exc)
+            return None
 
     @classmethod
     def _build_title(cls, event: Dict[str, Any], event_type: str) -> str:

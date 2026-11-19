@@ -181,7 +181,7 @@ def _seed_failed_delivery(ds, event_id=101, user_id=7, attempts=1, next_retry_at
         'last_error': 'boom',
         'next_retry_at': next_retry_at,
         'delivered_at': None,
-        'created_at': '2026-11-14T10:00:00',
+        'created_at': datetime.now().isoformat(),
     })
 
 
@@ -246,7 +246,9 @@ def test_all_failed_marks_failed_and_schedules_backoff(_, monkeypatch):
         event = _get_event(ds)
         assert event['status'] == 'failed'
         assert event['status_reason'] == STATUS_REASON_ALL_FAILED
-        assert event['retry_count'] == 1
+        # v2.2（FR-15）：retry_count 为废弃投影，不再随失败递增；
+        # 尝试次数的唯一真源是 delivery.attempts
+        assert event['retry_count'] == 0
 
         delivery = _get_deliveries(ds)[0]
         assert delivery['status'] == 'failed'
@@ -469,5 +471,142 @@ def test_publish_idempotency_key_dedupes_events(_):
         assert second.success is True
         assert first.event_id == second.event_id == 1
         assert len(ds.find('change_events')) == 1
+    finally:
+        _cleanup(ds, db_path)
+
+
+# ---------------------------------------------------------------- 失败策略（P1-7）
+
+def _make_dead_ds(subscriptions=None):
+    """建库后执行 v291，使投递表 CHECK 支持终态 dead。"""
+    from meta.migrations import v291__notification_delivery_dead_status as v291
+
+    ds, db_path = _make_ds(subscriptions=subscriptions)
+    v291.migrate(db_path)
+    return ds, db_path
+
+
+def _seed_webhook_delivery(ds, *, attempts=1, created_at=None, status='sending'):
+    return ds.insert('notification_deliveries', {
+        'event_id': 101,
+        'subscription_id': 1,
+        'recipient_key': 'sub:1',
+        'channel': 'webhook',
+        'target': 'https://example.com/hook',
+        'status': status,
+        'attempts': attempts,
+        'last_error': 'boom',
+        'next_retry_at': None,
+        'delivered_at': None,
+        'created_at': created_at or datetime.now().isoformat(),
+    })
+
+
+def test_http_status_classification():
+    """4xx（408/429 除外）为永久错误；5xx / 408 / 429 可重试。"""
+    retryable = ChangeEventDispatcher.is_retryable_status
+    assert retryable(400) is False
+    assert retryable(404) is False
+    assert retryable(422) is False
+    assert retryable(408) is True
+    assert retryable(429) is True
+    assert retryable(500) is True
+    assert retryable(503) is True
+    assert retryable(None) is True
+
+
+@pytest.mark.parametrize('_', [0])
+def test_permanent_error_marks_dead(_):
+    ds, db_path = _make_dead_ds(subscriptions=[
+        _sub(user_id=8, channel='webhook', webhook_url='https://example.com/hook'),
+    ])
+    try:
+        _seed_event(ds)
+        delivery_id = _seed_webhook_delivery(ds)
+        dispatcher = ChangeEventDispatcher(ds)
+        dispatcher._permanent = True
+        dispatcher._last_error = 'HTTP 400'
+        dispatcher._close_delivery(delivery_id, 'failed', 1)
+
+        delivery = ds.find_by_id('notification_deliveries', delivery_id)
+        assert delivery['status'] == 'dead'
+        assert delivery['next_retry_at'] is None
+        assert 'HTTP 400' in delivery['last_error']
+    finally:
+        _cleanup(ds, db_path)
+
+
+@pytest.mark.parametrize('_', [0])
+def test_exhausted_attempts_marks_dead(_):
+    ds, db_path = _make_dead_ds(subscriptions=[
+        _sub(user_id=8, channel='webhook', webhook_url='https://example.com/hook'),
+    ])
+    try:
+        _seed_event(ds)
+        delivery_id = _seed_webhook_delivery(ds, attempts=MAX_DELIVERY_ATTEMPTS)
+        dispatcher = ChangeEventDispatcher(ds)
+        dispatcher._close_delivery(
+            delivery_id, 'failed', MAX_DELIVERY_ATTEMPTS)
+        delivery = ds.find_by_id('notification_deliveries', delivery_id)
+        assert delivery['status'] == 'dead'
+        assert delivery['next_retry_at'] is None
+    finally:
+        _cleanup(ds, db_path)
+
+
+@pytest.mark.parametrize('_', [0])
+def test_aged_delivery_is_expired_by_retry_due(_):
+    ds, db_path = _make_dead_ds(subscriptions=[
+        _sub(user_id=8, channel='webhook', webhook_url='https://example.com/hook'),
+    ])
+    try:
+        _seed_event(ds)
+        old = (datetime.now() - timedelta(hours=25)).isoformat()
+        delivery_id = _seed_webhook_delivery(
+            ds, attempts=1, created_at=old, status='failed')
+        stats = ChangeEventDispatcher(ds).retry_due_deliveries()
+
+        assert stats['attempted'] == 0
+        delivery = ds.find_by_id('notification_deliveries', delivery_id)
+        assert delivery['status'] == 'dead'
+        assert delivery['next_retry_at'] is None
+    finally:
+        _cleanup(ds, db_path)
+
+
+@pytest.mark.parametrize('_', [0])
+def test_manual_retry_accepts_dead(_):
+    ds, db_path = _make_dead_ds(subscriptions=[
+        _sub(user_id=8, channel='webhook', webhook_url='https://example.com/hook'),
+    ])
+    try:
+        _seed_event(ds)
+        delivery_id = _seed_webhook_delivery(ds, attempts=5, status='dead')
+        assert ChangeEventDispatcher(ds).prepare_retry(101) == 1
+        delivery = ds.find_by_id('notification_deliveries', delivery_id)
+        assert delivery['status'] == 'pending'
+    finally:
+        _cleanup(ds, db_path)
+
+
+def test_v291_migration_is_idempotent_and_verified():
+    """v291 重建投递表：可重复执行，且 dead 可写入。"""
+    from meta.migrations import v291__notification_delivery_dead_status as v291
+
+    ds, db_path = _make_ds(subscriptions=[])
+    try:
+        assert v291.migrate(db_path) is True
+        assert v291.migrate(db_path) is True
+        assert v291.verify(db_path) is True
+        delivery_id = ds.insert('notification_deliveries', {
+            'event_id': 101,
+            'recipient_key': 'sub:1',
+            'channel': 'webhook',
+            'status': 'dead',
+            'attempts': 5,
+            'created_at': datetime.now().isoformat(),
+        })
+        assert ds.find_by_id(
+            'notification_deliveries', delivery_id)['status'] == 'dead'
     finally:
         _cleanup(ds, db_path)

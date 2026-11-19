@@ -149,8 +149,8 @@ class TestIdempotencyTable:
         assert idempotency_table_exists(ds) is True
 
     def test_value_sets(self):
-        """TC-TID-024: scope/status 值域锁定"""
-        assert set(SCOPES) == {"task_attempt", "cron_window"}
+        """TC-TID-024: scope/status 值域锁定（M2-03 增 http：客户端幂等键）"""
+        assert set(SCOPES) == {"task_attempt", "cron_window", "http"}
         assert set(STATUSES) == {"claimed", "completed", "failed"}
 
 

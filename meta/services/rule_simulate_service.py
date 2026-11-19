@@ -7,6 +7,7 @@
 场景接入程度：
     control_parameter   完整（复用 ControlParameterResolver 的匹配，暴露完整候选集）
     line_type           完整（复用 LineTypeResolver）
+    integration_route   完整（样例事件直接走 integration_route_evaluator，不落库不发请求）
     其余场景             需 record_id / data，委托 RuleTraceService 单场景推导；
                         缺上下文时如实返回 ``not_instrumented``，不伪造结果。
 
@@ -14,8 +15,10 @@
 """
 from __future__ import annotations
 
+import json
 import logging
 import time
+from dataclasses import asdict
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from meta.core.rule_keys import control_parameter_codes_key, line_type_key
@@ -61,7 +64,8 @@ class RuleSimulateService:
                  codes: Optional[Iterable[str]] = None,
                  config_mode: str = 'baseline',
                  object_type: Optional[str] = None,
-                 data: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+                 data: Optional[Dict[str, Any]] = None,
+                 event: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         started = time.perf_counter()
         if not scenario:
             raise RuleSimulateError('scenario 不能为空')
@@ -73,6 +77,9 @@ class RuleSimulateService:
         if mode not in CONFIG_MODES:
             raise RuleSimulateError(
                 'config_mode 非法: {0}；可选 {1}'.format(config_mode, list(CONFIG_MODES)))
+        if scenario == 'integration_route' and mode != 'baseline':
+            raise RuleSimulateError(
+                'integration_route 试算只支持 baseline（规则承载文件无草稿态）')
 
         resolved = self._resolve_factors(factors, record_id, object_type, data)
         dims = {f: resolved[f] for f in DIMENSION_FIELDS if resolved.get(f) is not None}
@@ -82,7 +89,7 @@ class RuleSimulateService:
 
         key = (scenario, mode, object_type, record_id,
                tuple(sorted((k, str(v)) for k, v in dims.items())),
-               tuple(code_list or ()), _generation)
+               tuple(code_list or ()), self._event_key(event), _generation)
         cached = _cache.get(key)
         if cached and (time.time() - cached[0]) < CACHE_TTL_SECONDS:
             result = dict(cached[1])
@@ -97,6 +104,8 @@ class RuleSimulateService:
             payload = self._with_modes(
                 lambda include_draft: self._line_type(dims, include_draft),
                 mode)
+        elif scenario == 'integration_route':
+            payload = self._integration_event(event)
         else:
             payload = self._delegate(scenario, dims, record_id, object_type, data)
 
@@ -327,6 +336,52 @@ class RuleSimulateService:
                          'assignment_id': final['assignment_id'],
                          'candidates': candidates}],
         }
+
+    @staticmethod
+    def _event_key(event: Optional[Dict[str, Any]]) -> str:
+        """样例事件参与缓存键，避免不同事件命中同一试算结果。"""
+        if not event:
+            return ''
+        return json.dumps(event, sort_keys=True, default=str)
+
+    def _integration_event(self, event: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+        """样例事件试算：直接调 integration_route_evaluator（纯读，不发请求）。"""
+        from meta.core.integration_route_evaluator import (
+            DECISION_ROUTE,
+            evaluate,
+        )
+        from meta.core.rule_trace_service import _default_data_source
+
+        if not isinstance(event, dict) or not event:
+            raise RuleSimulateError(
+                'integration_route 试算必须提供 event（样例事件对象）')
+        if not (event.get('event_name') or event.get('event_type')):
+            raise RuleSimulateError('样例事件必须包含 event_name')
+
+        plan = evaluate(event, data_source=_default_data_source())
+        # mapping_incomplete 等终态失败时 matched 仍为 True 但没有目标：按无路由呈现
+        hit = bool(plan.targets) and not plan.skip_reason
+        snapshot: Dict[str, Any] = {
+            'decision': DECISION_ROUTE if hit else 'no_route',
+            'source': 'integration',
+            'rule_id': plan.targets[0].get('rule_id') if plan.targets else None,
+            'reason': plan.skip_reason or '',
+            'candidates': plan.evaluations,
+            'final': {
+                'matched': hit,
+                'skip_reason': plan.skip_reason,
+                'targets': plan.targets,
+                'decisions': [asdict(item) for item in plan.decisions],
+                'duplicates': plan.duplicates,
+            },
+            'results': [],
+        }
+        # 规则承载文件无草稿态：baseline 与 draft 同值，diff 恒为空
+        base = dict(snapshot)
+        snapshot['baseline'] = base
+        snapshot['draft'] = dict(base)
+        snapshot['diff'] = []
+        return snapshot
 
     def _delegate(self, scenario: str, dims: Dict[str, Any], record_id: Any,
                   object_type: Optional[str],

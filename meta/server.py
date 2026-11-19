@@ -124,7 +124,7 @@ from meta.services.trace_service import (
     setup_trace_log_filter, get_or_create_trace_id, get_trace_id,
     TRACE_ID_HEADER
 )
-from meta.api.auth_api import auth_bp, init_auth_services
+from meta.api.auth_api import auth_bp, init_auth_services, session_bp
 from meta.api.user_api import user_bp, init_user_services
 from meta.api.permission_set_api import permission_set_bp, init_permission_set_services
 from meta.api.data_permission_api import data_perm_bp, init_data_perm_services
@@ -182,6 +182,9 @@ from meta.api.job_admin_api import (
 )
 from meta.api.workflow_api import workflow_bp, set_workflow_scheduler
 from meta.api.task_inbox_api import task_inbox_bp
+from meta.api.task_assign_api import task_assign_bp   # [M4-1 2026-11-15] 任务改派（任务域通用）
+from meta.api.task_participation_api import task_participation_bp   # [M4-2 2026-11-15] 加签/参与进度
+from meta.api.task_delegation_api import task_delegation_bp   # [M4-3 2026-11-15] 任务委托 CRUD
 from meta.api.task_decision_api import task_decision_bp   # [B3 2026-10-03] 审批决策提交入口
 from meta.core.platform_modules import is_module_enabled   # [roadmap v1.32.0 §6.2.4] 平台模块部署级启停
 from meta.api.key_template_api import key_template_bp, set_engine as set_kt_engine
@@ -519,6 +522,7 @@ def create_app(db_path=None):
     from meta.core.interceptors.cascade_interceptor import CascadeInterceptor
     from meta.core.interceptors.query_interceptor import QueryInterceptor
     from meta.core.interceptors.data_permission_interceptor import DataPermissionInterceptor
+    from meta.core.interceptors.tenant_isolation_interceptor import TenantIsolationInterceptor
     from meta.core.interceptors.permission_interceptor import PermissionInterceptor
     from meta.core.interceptors.owner_chain_interceptor import OwnerChainInterceptor
     from meta.core.interceptors.write_scope_interceptor import WriteScopeInterceptor
@@ -540,6 +544,8 @@ def create_app(db_path=None):
     from meta.services.token_version_service import token_version_service
     token_version_service.set_data_source(data_source)
     bo_framework.register_interceptor(ContextInterceptor())
+    # [租户模型 P2] P10：查询硬租户谓词 / 写入强制归属，早于 DataPermission(P30)
+    bo_framework.register_interceptor(TenantIsolationInterceptor())
     bo_framework.register_interceptor(VersionContextInterceptor())
     # [V1.1.8] OwnerChainInterceptor (P25) 在 PermissionInterceptor (P30) 之前
     #   owner chain 命中 -> 跳过 functional perm 检查
@@ -978,6 +984,7 @@ def create_app(db_path=None):
         build_default_job_registry,
         make_import_cascade_executor,
         make_export_cascade_executor,
+        make_print_document_executor,
     )
     job_store = JobRunStore(data_source)
     set_job_store(job_store)
@@ -991,6 +998,10 @@ def create_app(db_path=None):
     # [FR-001 2026-11-14] 异步导出执行体：与 /export/async 共用同一 service。
     _job_registry.register(
         'export_cascade', make_export_cascade_executor(),
+        supports_cancel=True)
+    # [M5 2026-11-15] 批量打印执行体：与 /api/print/batch 共用 print_service。
+    _job_registry.register(
+        'print_document', make_print_document_executor(),
         supports_cancel=True)
     set_job_registry(_job_registry)
     _job_enabled = os.environ.get(
@@ -1141,7 +1152,10 @@ def create_app(db_path=None):
     # [平台附件 v269 2026-11-13] /api/v1/attachments/* + /api/v1/attachment-links/*。
     #   两条启动路径必须同址登记（waitress 走本函数，app_builder 另有一份）。
     from meta.api.attachment_api import attachment_bp
+    # [打印平台 M4 2026-11-15] /api/print/*（两处启动路径同址登记）。
+    from meta.api.print_api import print_bp
     app.register_blueprint(attachment_bp)
+    app.register_blueprint(print_bp)
     app.register_blueprint(special_bp)
     app.register_blueprint(manage_bp)
     app.register_blueprint(meta_bp)
@@ -1150,6 +1164,7 @@ def create_app(db_path=None):
     app.register_blueprint(stats_bp)
     app.register_blueprint(schema_bp)
     app.register_blueprint(auth_bp)
+    app.register_blueprint(session_bp)
     app.register_blueprint(user_bp)
     app.register_blueprint(permission_set_bp)
     app.register_blueprint(data_perm_bp)
@@ -1202,6 +1217,11 @@ def create_app(db_path=None):
     # [P0-1 2026-11-13] 三方集成凭证收口（app_builder 已登记，生产入口补齐）。
     from meta.api.integration_api import integration_bp
     app.register_blueprint(integration_bp)
+    # [集成模块 M2 2026-11-15] 连接管理 + 投递运行面（app_builder 同址补齐）。
+    from meta.api.integration_module_api import (
+        integration_module_bp, init_integration_module_api)
+    app.register_blueprint(integration_module_bp)
+    init_integration_module_api(data_source)
     # [roadmap v1.32.0 §6.2.4] 任务体系 = 部署级可关闭的平台模块。
     # 不注册 blueprint ⇒ 路由真 404（不只是前端看不见），须与菜单种子同门。
     _tasks_enabled = is_module_enabled('tasks')
@@ -1209,6 +1229,12 @@ def create_app(db_path=None):
         app.register_blueprint(task_api_bp)
         # [A8 2026-10-02] 统一收件箱 + 平台心跳
         app.register_blueprint(task_inbox_bp)
+        # [M4-1 2026-11-15] 改派（任务域通用能力；随 tasks 门控）
+        app.register_blueprint(task_assign_bp)
+        # [M4-2 2026-11-15] 加签 / 参与进度（任务域通用能力；随 tasks 门控）
+        app.register_blueprint(task_participation_bp)
+        # [M4-3 2026-11-15] 委托 CRUD（任务域通用能力；随 tasks 门控）
+        app.register_blueprint(task_delegation_bp)
         # [B3 2026-10-03] 审批决策提交（决策-生效协议唯一生产调用方）
         app.register_blueprint(task_decision_bp)
         # [C 组编排完整 2026-10-14] 编排只读聚合（调度 tab 数据源），随 tasks 门控
@@ -1270,10 +1296,13 @@ def create_app(db_path=None):
     # [规则收敛 v1.6 2026-11-07] 规则中心目录 + 单据规则推导（只读）。
     #   app_builder 已登记，生产入口（waitress → create_app）必须同址补齐。
     from meta.api.rule_center_api import rule_center_bp, rule_trace_bp
+    from meta.api.approval_policy_api import approval_policy_bp
     from meta.api.amount_trace_api import amount_trace_bp
     from meta.api.rule_hold_api import rule_hold_bp
     app.register_blueprint(rule_center_bp)
     app.register_blueprint(rule_trace_bp)
+    # [审批 M3 2026-11-15] 审批策略配置（CRUD + 命中试算，规则中心页签数据源）。
+    app.register_blueprint(approval_policy_bp)
     app.register_blueprint(amount_trace_bp)
     app.register_blueprint(rule_hold_bp)
     app.register_blueprint(key_template_bp)
@@ -1390,6 +1419,9 @@ def create_app(db_path=None):
         # (实测: GET /api/v1/task-inbox → 410, 报文指向的 /api/v2/bo/task-inbox 并非真实 BO)
         'task-inbox',   # /api/v1/task-inbox (/counts) — 统一任务收件箱
         'tasks',        # /api/v1/tasks/* — 详情/事件流/认领/监控/决策
+        # [审批 M3 2026-11-16] 审批策略配置是独立 Blueprint（CRUD + 试算），
+        # 非 BO CRUD；缺白名单会被本中间件误判为 410（实测 GET /api/v1/approval-policies → 410）。
+        'approval-policies',  # /api/v1/approval-policies/*（列表/选项/试算/详情/保存）
         'platform',     # /api/v1/platform/tick — 平台心跳（派工/回收/告警）
         # [供应来源 2026-10-24] 独立 Blueprint（非 BO 资源）；不列入会被本中间件
         # 按"其他 v1 路径"误判为 410。

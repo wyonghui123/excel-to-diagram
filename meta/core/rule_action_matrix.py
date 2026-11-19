@@ -40,7 +40,9 @@ RULE_ACTION_MATRIX: Dict[str, FrozenSet[str]] = {
     RuleType.COMPUTATION.value: frozenset({DEFAULT}),
     # derivation 是「计算」不是「处置」：由其他层引用其产出，不直接作用于操作。
     RuleType.DERIVATION.value: frozenset(),
-    RuleType.TRIGGER.value: frozenset({ROUTE, NOTIFY, DEFAULT}),
+    # [integration_route 2026-11-18] trigger 族的终态失败可转人工处置
+    # （复用 rule_hold_service）；规则侧只声明 failure_action，不写退避参数。
+    RuleType.TRIGGER.value: frozenset({ROUTE, NOTIFY, HOLD, DEFAULT}),
     APPROVAL_RULE_TYPE: frozenset({HOLD, ROUTE, NOTIFY}),
 }
 

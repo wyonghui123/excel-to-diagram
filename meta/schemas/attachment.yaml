@@ -1,6 +1,7 @@
 id: attachment
 name: 附件
 table_name: attachments
+tenancy: tenant
 description: 平台级附件内容，1 行 = 1 个不可变文件；业务对象经 attachment_links 多态挂接。
 
 resource:

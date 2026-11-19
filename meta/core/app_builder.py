@@ -204,6 +204,7 @@ class ApplicationBuilder:
         from meta.core.interceptors.cascade_interceptor import CascadeInterceptor
         from meta.core.interceptors.query_interceptor import QueryInterceptor
         from meta.core.interceptors.data_permission_interceptor import DataPermissionInterceptor
+        from meta.core.interceptors.tenant_isolation_interceptor import TenantIsolationInterceptor
         from meta.core.interceptors.permission_interceptor import PermissionInterceptor
         from meta.core.interceptors.owner_permission_interceptor import OwnerAutoPermissionInterceptor
         from meta.core.interceptors.owner_chain_interceptor import OwnerChainInterceptor
@@ -221,6 +222,8 @@ class ApplicationBuilder:
 
         bo_framework._data_source = ds
         bo_framework.register_interceptor(ContextInterceptor())
+        # [租户模型 P2] P10：查询硬租户谓词 / 写入强制归属，早于 DataPermission(P30)
+        bo_framework.register_interceptor(TenantIsolationInterceptor())
         bo_framework.register_interceptor(VersionContextInterceptor())
         # [V1.1.8] OwnerChainInterceptor (P25) 在 PermissionInterceptor (P30) 之前
         #   owner chain 命中 -> 跳过 functional perm 检查
@@ -499,7 +502,7 @@ class ApplicationBuilder:
         from meta.api.export_import_api import export_import_bp
         from meta.api.stats_api import stats_bp
         from meta.api.schema_api import schema_bp
-        from meta.api.auth_api import auth_bp
+        from meta.api.auth_api import auth_bp, session_bp
         from meta.api.user_api import user_bp
         # [Spec16 Plan D 2026-09-02] role_bp / role_dim_bp / user_group_bp 三个旧 Blueprint 模块已 GONE (dead import)
         # 这里删除 import 以避免引用不存在模块的 ImportError 风险
@@ -526,6 +529,8 @@ class ApplicationBuilder:
         from meta.api.annotation_routes_api import annotation_bp
         # [附件平台 v269 2026-11-13] 平台级附件（内容 + 多态链接）。
         from meta.api.attachment_api import attachment_bp
+        # [打印平台 M4 2026-11-15] /api/print/*（与 server.py 同址）。
+        from meta.api.print_api import print_bp
         from meta.api.audit_management_api import audit_mgmt_bp
         from meta.api.meta_utility_routes_api import meta_util_bp
         from meta.api.key_template_api import key_template_bp, set_engine as set_kt_engine
@@ -549,9 +554,12 @@ class ApplicationBuilder:
         from meta.api.handling_unit_api import handling_unit_bp
         from meta.api.doc_flow_api import doc_flow_bp
         from meta.api.integration_api import integration_bp
+        from meta.api.integration_module_api import (
+            integration_module_bp, init_integration_module_api)
         from meta.api.engineering_change_api import engineering_change_bp
         from meta.api.inventory_aging_api import inventory_aging_bp
         from meta.api.rule_center_api import rule_center_bp, rule_trace_bp
+        from meta.api.approval_policy_api import approval_policy_bp
         from meta.api.amount_trace_api import amount_trace_bp
         from meta.api.rule_hold_api import rule_hold_bp
         from meta.api.schema_api import schema_dashboard_bp
@@ -566,6 +574,7 @@ class ApplicationBuilder:
         app.register_blueprint(stats_bp)
         app.register_blueprint(schema_bp)
         app.register_blueprint(auth_bp)
+        app.register_blueprint(session_bp)
         app.register_blueprint(user_bp)
         # [Spec16 Plan D 2026-09-02] 删除 role_bp / role_dim_bp / user_group_bp 三个 dead register
         app.register_blueprint(data_perm_bp)
@@ -603,6 +612,8 @@ class ApplicationBuilder:
         app.register_blueprint(annotation_bp)
         # [附件平台 v269 2026-11-13] /api/v1/attachments/* + /api/v1/attachment-links/*
         app.register_blueprint(attachment_bp)
+        # [打印平台 M4 2026-11-15] /api/print/*
+        app.register_blueprint(print_bp)
         app.register_blueprint(audit_mgmt_bp)
         app.register_blueprint(meta_util_bp)
         app.register_blueprint(key_template_bp)
@@ -644,12 +655,17 @@ class ApplicationBuilder:
         app.register_blueprint(doc_flow_bp)
         # [P0-1 2026-11-13] 三方集成凭证收口：密钥只留后端，前端走代理。
         app.register_blueprint(integration_bp)
+        # [集成模块 M2 2026-11-15] 连接管理 + 投递运行面（与 meta/server.py 同址）。
+        app.register_blueprint(integration_module_bp)
+        init_integration_module_api(self._data_source)
         # [FR-009/010/012] 运维可观测端点（与生产入口一致）。
         from meta.api.ops_api import ops_bp
         app.register_blueprint(ops_bp)
         # [规则收敛 v1.6 2026-11-07] 规则中心目录 + 单据规则推导（只读）。
         app.register_blueprint(rule_center_bp)
         app.register_blueprint(rule_trace_bp)
+        # [审批 M3 2026-11-15] 审批策略配置（CRUD + 命中试算，规则中心页签数据源）。
+        app.register_blueprint(approval_policy_bp)
         # [金额回溯 2026-11-13] 四类单据统一只读金额回溯。
         app.register_blueprint(amount_trace_bp)
         app.register_blueprint(rule_hold_bp)

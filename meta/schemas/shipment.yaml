@@ -36,6 +36,45 @@ document:
   state_field: status
   line_object: shipment_line
   line_parent_field: delivery_id
+# [阶段二 M3 2026-11-19] 读写面分离：
+#   物理数据统一到 deliveries（doc_type='sales_delivery'），本对象改为只读兼容视图；
+#   通用 CRUD 写请求经 write_anchor 转发到 shipment_delivery；服务层写入入口固定为
+#   ShipmentService，不双写。
+#   状态映射：视图 staged ⇄ 物理 released + staged_at；视图 delivered ⇄ 物理 arrived。
+#   POD：signature_ref → pod_ref，签收时写 pod_received_at。
+object_type: view
+write_anchor: shipment_delivery
+view_definition: |
+  SELECT d.id,
+         d.delivery_no,
+         d.document_type_id,
+         d.order_id,
+         d.project_id,
+         d.from_location_id AS ship_from_location_id,
+         d.to_party_id AS ship_to_party_id,
+         d.to_address_text AS ship_to_address_text,
+         d.carrier_name,
+         d.tracking_no,
+         d.waybill_no,
+         d.planned_date AS planned_ship_date,
+         d.shipped_at AS actual_ship_date,
+         d.arrived_at AS actual_arrival_date,
+         d.pod_ref AS signature_ref,
+         CASE d.status
+              WHEN 'released' THEN
+                   CASE WHEN d.staged_at IS NOT NULL THEN 'staged' ELSE 'released' END
+              WHEN 'arrived' THEN 'delivered'
+              ELSE d.status END AS status,
+         d.source,
+         d.document_category,
+         d.reversed_at,
+         d.reversal_reason,
+         d.remark,
+         d.created_at,
+         d.updated_at,
+         d.tenant_id
+  FROM deliveries d
+  WHERE d.doc_type = 'sales_delivery'
 table_name: shipments
 description: 交货单头（交货行见 shipment_line）
 display_name_field: delivery_no
@@ -651,8 +690,9 @@ doc_effect:
 # 委托 shipment_service 执行（delivered_qty 唯一写入口）。
 rules:
   - id: release_shipment
-    name: 释放交货单
+    name: 释放
     type: state_transition
+    action_ref: shipment:release
     state_field: status
     from_states: [draft]
     to_state: released
@@ -665,6 +705,7 @@ rules:
   - id: stage_shipment
     name: 拣货确认
     type: state_transition
+    action_ref: shipment:stage
     state_field: status
     from_states: [released]
     to_state: staged
@@ -677,6 +718,7 @@ rules:
   - id: ship_shipment
     name: 发运确认
     type: state_transition
+    action_ref: shipment:ship
     state_field: status
     from_states: [staged]
     to_state: shipped
@@ -690,6 +732,7 @@ rules:
   - id: receive_shipment
     name: 签收
     type: state_transition
+    action_ref: shipment:receive
     state_field: status
     from_states: [shipped]
     to_state: delivered
@@ -700,8 +743,9 @@ rules:
       confirm_message: "确认客户已签收，确定吗？"
 
   - id: reverse_shipment
-    name: 冲销交货单
+    name: 冲销
     type: state_transition
+    action_ref: shipment:reverse
     state_field: status
     from_states: [shipped, delivered]
     to_state: reversed
@@ -712,8 +756,9 @@ rules:
       confirm_message: "冲销将反向过账库存并回退序列号 / 装箱 / 预留台账，仅用于数据错误；业务退货请用反向交货。确定冲销吗？"
 
   - id: close_shipment
-    name: 关闭交货单
+    name: 关闭
     type: state_transition
+    action_ref: shipment:close
     state_field: status
     from_states: [delivered]
     to_state: closed
@@ -724,29 +769,17 @@ rules:
       confirm_message: "关闭后单据归档，确定关闭吗？"
 
   - id: cancel_shipment
-    name: 取消交货单
+    name: 取消
     type: state_transition
+    action_ref: shipment:cancel
     state_field: status
-    from_states: [draft, released]
+    from_states: [draft, released, staged]
     to_state: cancelled
     triggers: [before_update]
     ui_hints:
       label: 取消
       icon: close
       confirm_message: "取消后交货单与交货行一并作废，确定取消吗？"
-
-indexes:
-  - fields: [delivery_no]
-    unique: true
-    name: uq_shipment_delivery_no
-  # 列表按订单 + 状态筛选的主路径
-  - fields: [order_id, status]
-    name: idx_shipment_order_status
-  - fields: [document_type_id]
-    name: idx_shipment_document_type
-  # 项目 360 归集路径（G6）
-  - fields: [project_id]
-    name: idx_shipment_project
 
 relations:
   - id: shipment_to_document_type

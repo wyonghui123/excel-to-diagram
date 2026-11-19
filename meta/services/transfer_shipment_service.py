@@ -30,10 +30,14 @@ from meta.core.doc_flow_reversal import release_target_edges
 
 logger = logging.getLogger(__name__)
 
-HEADER_TABLE = 'transfer_shipments'
-LINE_TABLE = 'transfer_shipment_lines'
+HEADER_TABLE = 'deliveries'
+LINE_TABLE = 'delivery_lines'
 TO_TABLE = 'transfer_orders'
 TOL_TABLE = 'transfer_order_lines'
+
+#: 统一交付口径（阶段二 M1）：调拨发货 = deliveries 上的 internal 方向子集
+DOC_TYPE = 'internal_transfer'
+DIRECTION = 'internal'
 
 STATUS_DRAFT = 'draft'
 STATUS_POSTED = 'posted'
@@ -42,11 +46,15 @@ STATUS_CANCELLED = 'cancelled'
 #: 行号递增步长（与调拨行 10 / 20 / 30 同口径）
 LINE_NO_STEP = 10
 
+# [阶段二 M1] 表已统一到 deliveries / delivery_lines；SQL alias 保持旧输出列名
 _HEADER_COLUMNS = (
-    'id, shipment_no, transfer_order_id, ship_date, carrier_name, '
-    'waybill_no, status, remark')
+    'id, delivery_no AS shipment_no, '
+    'order_id AS transfer_order_id, '
+    'COALESCE(shipped_at, planned_date) AS ship_date, '
+    'carrier_name, waybill_no, status, remark')
 _LINE_COLUMNS = (
-    'id, transfer_shipment_id, line_no, transfer_order_line_id, qty, remark')
+    'id, delivery_id AS transfer_shipment_id, line_no, '
+    'order_line_id AS transfer_order_line_id, planned_qty AS qty, remark')
 
 
 class TransferShipmentError(ValueError):
@@ -205,21 +213,28 @@ class TransferShipmentService:
 
             now = _now()
             cursor = self.ds.execute(
-                'INSERT INTO %s (shipment_no, transfer_order_id, ship_date, '
+                'INSERT INTO %s (delivery_no, doc_type, direction, order_id, '
+                'order_no, from_location_id, to_location_id, planned_date, '
                 'carrier_name, waybill_no, status, remark, created_at, updated_at) '
-                'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)' % HEADER_TABLE,
-                [number, order['id'], date, carrier_name, waybill_no,
+                'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)' % HEADER_TABLE,
+                [number, DOC_TYPE, DIRECTION, order['id'],
+                 order.get('transfer_order_no'),
+                 order.get('from_location_id'), order.get('to_location_id'),
+                 date, carrier_name, waybill_no,
                  STATUS_DRAFT, remark, now, now])
             shipment_id = int(getattr(cursor, 'lastrowid', 0) or 0)
 
             created_lines = []
             for index, (order_line_id, qty) in enumerate(items.items(), start=1):
+                order_line = order_lines.get(order_line_id) or {}
                 cursor = self.ds.execute(
-                    'INSERT INTO %s (transfer_shipment_id, line_no, '
-                    'transfer_order_line_id, qty, remark, created_at, updated_at) '
-                    'VALUES (?, ?, ?, ?, ?, ?, ?)' % LINE_TABLE,
+                    'INSERT INTO %s (delivery_id, line_no, order_line_id, '
+                    'item_id, uom_id, planned_qty, status, remark, '
+                    'created_at, updated_at) '
+                    'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)' % LINE_TABLE,
                     [shipment_id, index * LINE_NO_STEP, order_line_id,
-                     float(qty), None, now, now])
+                     order_line.get('item_id'), order_line.get('uom_id'),
+                     float(qty), STATUS_DRAFT, None, now, now])
                 created_lines.append(
                     (order_line_id, qty,
                      int(getattr(cursor, 'lastrowid', 0) or 0)))
@@ -276,9 +291,11 @@ class TransferShipmentService:
 
             now = _now()
             cursor = self.ds.execute(
-                'UPDATE %s SET status = ?, updated_at = ? '
-                'WHERE id = ? AND status = ?' % HEADER_TABLE,
-                [STATUS_POSTED, now, header['id'], STATUS_DRAFT])
+                'UPDATE %s SET status = ?, '
+                'shipped_at = COALESCE(shipped_at, planned_date), '
+                'posted_out_at = ?, updated_at = ? '
+                'WHERE id = ? AND doc_type = ? AND status = ?' % HEADER_TABLE,
+                [STATUS_POSTED, now, now, header['id'], DOC_TYPE, STATUS_DRAFT])
             if not _rowcount(cursor):
                 raise TransferShipmentError(
                     '发货单状态已变更，过账失败', field_name='status',
@@ -303,11 +320,12 @@ class TransferShipmentService:
 
             now = _now()
             self.ds.execute(
-                'UPDATE %s SET status = ?, updated_at = ? WHERE id = ?'
-                % HEADER_TABLE, [STATUS_CANCELLED, now, header['id']])
+                'UPDATE %s SET status = ?, updated_at = ? '
+                'WHERE id = ? AND doc_type = ?'
+                % HEADER_TABLE, [STATUS_CANCELLED, now, header['id'], DOC_TYPE])
             # 取消 → 释放调拨行被本发货行占用的量（边保留，视图不计）
             line_ids = [row['id'] for row in self.ds.query(
-                'SELECT id FROM %s WHERE transfer_shipment_id = ?' % LINE_TABLE,
+                'SELECT id FROM %s WHERE delivery_id = ?' % LINE_TABLE,
                 [header['id']])]
             release_target_edges(
                 self.ds, 'transfer_shipment_line', line_ids,
@@ -353,8 +371,8 @@ class TransferShipmentService:
         if _blank(shipment_id):
             return None
         rows = self.ds.query(
-            'SELECT %s FROM %s WHERE id = ?' % (_HEADER_COLUMNS, HEADER_TABLE),
-            [shipment_id])
+            'SELECT %s FROM %s WHERE id = ? AND doc_type = ?'
+            % (_HEADER_COLUMNS, HEADER_TABLE), [shipment_id, DOC_TYPE])
         return rows[0] if rows else None
 
     def _require_header(self, shipment_id: Any) -> Dict[str, Any]:
@@ -366,14 +384,15 @@ class TransferShipmentService:
 
     def _load_lines(self, shipment_id: Any) -> List[Dict[str, Any]]:
         return self.ds.query(
-            'SELECT %s FROM %s WHERE transfer_shipment_id = ? '
+            'SELECT %s FROM %s WHERE delivery_id = ? '
             'ORDER BY line_no, id' % (_LINE_COLUMNS, LINE_TABLE),
             [shipment_id])
 
     def _require_order(self, transfer_order_id: Any) -> Dict[str, Any]:
         rows = self.ds.query(
             'SELECT id, transfer_order_no, document_type_id, status, '
-            'from_org_id, to_org_id FROM %s WHERE id = ?' % TO_TABLE,
+            'from_org_id, to_org_id, from_location_id, to_location_id '
+            'FROM %s WHERE id = ?' % TO_TABLE,
             [transfer_order_id])
         if not rows:
             raise TransferShipmentError('调拨单不存在',
@@ -383,7 +402,8 @@ class TransferShipmentService:
 
     def _load_order_lines(self, transfer_order_id: Any) -> Dict[Any, Dict[str, Any]]:
         rows = self.ds.query(
-            'SELECT id, transfer_order_id, item_id, qty, qty_shipped, status '
+            'SELECT id, transfer_order_id, item_id, uom_id, qty, '
+            'qty_shipped, status '
             'FROM %s WHERE transfer_order_id = ?' % TOL_TABLE,
             [transfer_order_id])
         return {row.get('id'): row for row in rows}

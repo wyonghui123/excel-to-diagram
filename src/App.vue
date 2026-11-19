@@ -31,6 +31,8 @@
           </AppRootLayout>
         </template>
       </template>
+      <!-- [租户模型 P2 T2.6] 租户停用全屏提示、降级横幅、元数据版本提示 -->
+      <TenantNotice />
       <NotificationContainer />
     </div>
   </el-config-provider>
@@ -42,6 +44,7 @@ import { inject, ref, onMounted } from 'vue'
 import LoginPage from './components/LoginPage.vue'
 import ChangePasswordDialog from './components/ChangePasswordDialog.vue'
 import NotificationContainer from './components/NotificationContainer.vue'
+import TenantNotice from './components/common/TenantNotice.vue'
 import AppRootLayout from './components/common/AppRootLayout.vue'
 import PublicHelpDrawer from './components/common/PublicHelpDrawer/PublicHelpDrawer.vue'
 import ErrorBoundary from './components/common/ErrorBoundary.vue'

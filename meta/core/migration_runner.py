@@ -16,11 +16,9 @@
   v1.0: 基础框架 (仅 .sql, 无 checksum/lock/backup/audit)
   v1.1 (P0): 支持 .py + checksum + migration_lock + 超时 + 备份 + 审计日志
   v1.2 (P1): schema_migrations 6 字段增强 + prerequisites + verify + rollback + migration status API
-  v1.3 (P2-5): 迁移可回滚性标注 (IRREVERSIBLE / ROLLBACK_NOTE), 仅记录不自动 downgrade
 """
 
 import os
-import re
 import sys
 import time
 import socket
@@ -48,6 +46,29 @@ MIGRATION_LOCK_HEARTBEAT_INTERVAL = 10
 
 # 备份保留数量
 BACKUP_RETENTION = 5
+
+# 显式跳过名单：历史遗留脚本 / 已回滚迁移。每行一个文件名，`#` 后为理由。
+SUPERSEDED_FILE_NAME = 'superseded.txt'
+
+
+def _load_superseded(migrations_dir: str) -> set:
+    """读取 `meta/migrations/superseded.txt`；文件缺失或不可读返回空集合。
+
+    名单用于终结"每次 runner 都重跑并刷同样的错"：这些脚本或缺少
+    `migrate()`、或前置迁移已不在仓库、或已人工回滚且无残留。
+    """
+    path = os.path.join(migrations_dir, SUPERSEDED_FILE_NAME)
+    names = set()
+    try:
+        with open(path, 'r', encoding='utf-8') as f:
+            for line in f:
+                line = line.split('#', 1)[0].strip()
+                if line:
+                    names.add(line)
+    except OSError:
+        return names
+    return names
+
 
 MIGRATIONS_TABLE = """
 CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -101,6 +122,7 @@ class MigrationRunner:
         self.migrations_dir = migrations_dir or self._get_default_migrations_dir()
         self._heartbeat_timer = None
         self._lock_instance_id = None
+        self.superseded_migrations = _load_superseded(self.migrations_dir)
 
     def _get_default_migrations_dir(self) -> str:
         """获取默认迁移目录路径"""
@@ -160,11 +182,8 @@ class MigrationRunner:
     # ------------------------------------------------------------------
 
     def get_executed_migrations(self) -> List[str]:
-        """获取已成功执行的迁移列表（FAILED 不算已执行）"""
-        sql = "SELECT migration_name FROM schema_migrations"
-        if self._schema_migrations_has_status_col():
-            sql += " WHERE status = 'SUCCESS'"
-        sql += " ORDER BY id"
+        """获取已执行的迁移列表"""
+        sql = "SELECT migration_name FROM schema_migrations ORDER BY id"
         cursor = self.data_source.execute(sql)
         rows = cursor.fetchall()
         return [row[0] for row in rows] if rows else []
@@ -333,7 +352,7 @@ class MigrationRunner:
 
     def _log_audit(self, migration_name: str, status: str,
                    checksum: Optional[str] = None, error: Optional[str] = None,
-                   elapsed_ms: Optional[int] = None, note: Optional[str] = None):
+                   elapsed_ms: Optional[int] = None):
         """写审计日志到 logs/migrations.log
 
         Args:
@@ -342,8 +361,8 @@ class MigrationRunner:
             checksum: SHA256 (成功时)
             error: 错误信息 (失败时)
             elapsed_ms: 执行耗时 (毫秒)
-            note: [P2-5] 附注 (如 IRREVERSIBLE 说明)
         """
+        log_path = self._get_audit_log_path()
         instance_id = f"{socket.gethostname()}-{os.getpid()}"
         env = os.environ.get("MIGRATION_ENV", "unknown")
         timestamp = datetime.now().isoformat()
@@ -355,17 +374,10 @@ class MigrationRunner:
         )
         if error:
             line += f" | error={error}"
-        if note:
-            line += f" | note={note}"
         line += "\n"
-        self._append_audit_text(line)
-
-    def _append_audit_text(self, text: str):
-        """[P2-5] 直接追加文本到 logs/migrations.log (用于汇总清单)"""
         try:
-            log_path = self._get_audit_log_path()
             with open(log_path, "a", encoding="utf-8") as f:
-                f.write(text)
+                f.write(line)
         except Exception as e:
             logger.warning("Failed to write audit log: %s", e)
 
@@ -860,14 +872,14 @@ class MigrationRunner:
                 )
                 if not self.data_source.in_transaction:
                     self.data_source.commit()
-            irreversible, rollback_note = self.get_rollback_declaration(migration_name)
-            audit_note = None
-            if irreversible:
-                audit_note = 'IRREVERSIBLE' + (
-                    f': {rollback_note}' if rollback_note else ' (见 ROLLBACK_NOTE)')
             self._log_audit(migration_name, "SUCCESS",
                             checksum=checksum, elapsed_ms=elapsed_ms,
-                            error=f"verify={verify_status}", note=audit_note)
+                            error=f"verify={verify_status}")
+            # [租户模型 P2] 迁移可能新增 tenant_id 列：清空列探针缓存，
+            # 否则迁移前缓存的 False 会让本进程后续查询跳过租户过滤。
+            from meta.core.tenant_sql_guard import reset_tenant_column_cache
+
+            reset_tenant_column_cache()
             return True
         elif success is None:
             # 跳过 (签名不兼容), 不记录, 不算失败
@@ -939,55 +951,6 @@ class MigrationRunner:
             logger.debug("[P1] Failed to load module %s: %s", migration_name, e)
             return None
 
-    # ------------------------------------------------------------------
-    # [P2-5] 可回滚性标注
-    # ------------------------------------------------------------------
-
-    # 迁移模块可选声明 (模块级常量):
-    #   IRREVERSIBLE = True
-    #   ROLLBACK_NOTE = 'DROP TABLE xxx；数据不可恢复，需从备份还原'
-    # 仅做文本扫描，不 import 模块 (避免每次启动加载 290+ 个迁移模块)。
-    _IRREVERSIBLE_RE = re.compile(r'^\s*IRREVERSIBLE\s*=\s*True\b', re.MULTILINE)
-    _ROLLBACK_NOTE_RE = re.compile(r'^\s*ROLLBACK_NOTE\s*=\s*([^\r\n]+)', re.MULTILINE)
-
-    def get_rollback_declaration(self, migration_name: str) -> tuple:
-        """[P2-5] 读取迁移声明的可回滚性.
-
-        Returns:
-            (irreversible: bool, note: str)；未声明视为可逆 (False)
-        """
-        if not migration_name.endswith('.py'):
-            return False, ''
-        path = Path(self.migrations_dir) / migration_name
-        if not path.exists():
-            return False, ''
-        try:
-            text = path.read_text(encoding='utf-8')
-        except Exception:
-            return False, ''
-        if not self._IRREVERSIBLE_RE.search(text):
-            return False, ''
-        match = self._ROLLBACK_NOTE_RE.search(text)
-        note = match.group(1).strip().strip('\'"') if match else ''
-        return True, note
-
-    def list_irreversible_migrations(self) -> List[tuple]:
-        """[P2-5] 列出迁移目录中所有声明 IRREVERSIBLE 的迁移.
-
-        Returns:
-            [(migration_name, rollback_note), ...]
-        """
-        if not os.path.exists(self.migrations_dir):
-            return []
-        result = []
-        for name in sorted(os.listdir(self.migrations_dir)):
-            if name.startswith('_') or not (name.endswith('.sql') or name.endswith('.py')):
-                continue
-            irreversible, note = self.get_rollback_declaration(name)
-            if irreversible:
-                result.append((name, note))
-        return result
-
     def check_prerequisites(self, migration_name: str) -> tuple:
         """[P1] 检查 migration 的 prerequisites 是否都已执行.
 
@@ -1053,6 +1016,10 @@ class MigrationRunner:
                     self._mark_rolled_back(migration_name)
                     self._log_audit(migration_name, "ROLLED_BACK",
                                     error=f"strategy=rollback_func backup=None")
+                    # [租户模型 P2] 回滚可能删除 tenant_id 列，清空列探针缓存
+                    from meta.core.tenant_sql_guard import reset_tenant_column_cache
+
+                    reset_tenant_column_cache()
                     return True
                 logger.warning("[Rollback] rollback() returned False, fallback to backup")
             except Exception as e:
@@ -1094,6 +1061,13 @@ class MigrationRunner:
                 logger.error("[Rollback] Failed to delete schema_migrations rows: %s", e)
             self._log_audit(migration_name, "ROLLED_BACK_VIA_BACKUP",
                             error=f"backup={backup_path}")
+            # [租户模型 P2] 备份恢复会让 schema 回退，清空列探针缓存
+            try:
+                from meta.core.tenant_sql_guard import reset_tenant_column_cache
+
+                reset_tenant_column_cache()
+            except Exception:  # noqa: BLE001 - 缓存清理失败不影响回滚结果
+                logger.debug("[Rollback] reset_tenant_column_cache failed", exc_info=True)
             return True
 
         # 策略 3: 拒绝
@@ -1156,6 +1130,14 @@ class MigrationRunner:
                 if (f.endswith('.sql') or f.endswith('.py'))
                 and not f.startswith('_')
             ])
+            if self.superseded_migrations:
+                skipped = [f for f in migration_files
+                           if f in self.superseded_migrations]
+                migration_files = [f for f in migration_files
+                                   if f not in self.superseded_migrations]
+                if skipped:
+                    logger.info("Skipped %d superseded migration(s): %s",
+                                len(skipped), ', '.join(skipped))
 
             for migration_file in migration_files:
                 try:
@@ -1185,30 +1167,23 @@ class MigrationRunner:
                     self._log_audit(migration_file, "FAILED", error=str(e))
 
             logger.info("Executed %d migrations", executed_count)
-
-            # [P2-5] 全量执行后输出不可逆迁移清单 (恢复策略 = 部署前备份)
-            irreversible = self.list_irreversible_migrations()
-            if irreversible:
-                logger.info(
-                    "[P2-5] Irreversible migrations declared: %d", len(irreversible))
-                lines = [
-                    "[P2-5] IRREVERSIBLE migration list "
-                    "(recovery = restore from deploy-time backup):"
-                ]
-                for name, note in irreversible:
-                    logger.info("[P2-5] IRREVERSIBLE %s | %s", name, note or '-')
-                    lines.append(f"  - {name} | {note or '(no ROLLBACK_NOTE)'}")
-                self._append_audit_text("\n".join(lines) + "\n")
-
             return executed_count
         finally:
             self.release_migration_lock()
+            # [租户模型 P2] 无论成功与否都清一次列探针缓存（幂等、开销可忽略）
+            try:
+                from meta.core.tenant_sql_guard import reset_tenant_column_cache
+
+                reset_tenant_column_cache()
+            except Exception:  # noqa: BLE001 - 缓存清理失败不阻断迁移收尾
+                logger.debug("[Migration] reset_tenant_column_cache failed", exc_info=True)
 
     def run_change_notification_migration(self) -> bool:
         """
         执行消息中心表迁移（事件/订阅 → 投递记录/站内收件箱）
 
-        两个脚本各自记录执行状态，均使用 IF NOT EXISTS，重复调用安全。
+        三个脚本各自记录执行状态，均使用 IF NOT EXISTS，重复调用安全。
+        v283 必须在建表脚本之后执行（原地重建投递表以支持规则收件人）。
 
         Returns:
             是否执行成功
@@ -1218,7 +1193,14 @@ class MigrationRunner:
         ok_inbox = self.run_migration("add_notification_inbox_tables.sql")
         # P1-c：status_reason / idempotency_key + 事件索引（ALTER 重复列幂等跳过）
         ok_retry = self.run_migration("add_change_event_retry_columns.sql")
-        return ok_events and ok_inbox and ok_retry
+        # notification 规则收件人投递：投递表加 recipient_key / rule_id 与新的唯一键
+        ok_rule = self.run_migration("v283__notification_rule_delivery.py")
+        # v287：消息类型 E/W/I/S + 投递来源键 + message_occurrences + 事件派发租约
+        ok_messages = self.run_migration("v287__message_center_messages.py")
+        # v288：订阅渠道词表收敛（chk_channel 增加 im；websocket→in_app；飞书→im）
+        ok_channels = self.run_migration("v288__subscription_channel_vocabulary.py")
+        return (ok_events and ok_inbox and ok_retry and ok_rule
+                and ok_messages and ok_channels)
 
 
 def init_change_notification_tables(data_source) -> bool:
@@ -1369,11 +1351,13 @@ def _cli_main():
             if (f.endswith('.sql') or f.endswith('.py'))
             and not f.startswith('_')
             and f not in executed
+            and f not in runner.superseded_migrations
         ])
 
         print("=== Migration Dry-Run ===")
         print("Migrations dir: %s" % runner.migrations_dir)
         print("Executed: %d" % len(executed))
+        print("Superseded: %d" % len(runner.superseded_migrations))
         print("Pending: %d" % len(pending))
         print()
         for f in pending:

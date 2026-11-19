@@ -1,0 +1,126 @@
+# 消息定义唯一真源（spec §8.1）
+# 修改规则：
+#   1. code 唯一且格式 <CLASS>-<NNNN>；被 message_occurrences 引用后只能 deprecated: true，不得物理删除；
+#   2. type ∈ E/W/I/S；kind ∈ feedback/processing/confirmation/info；disposition ∈ block/warn_ack/info/success/abort；
+#   3. error_code 必须存在于 meta/core/error_codes.py；
+#   4. text 中的 {token} 必须在 tokens 声明；
+#   5. persist: always | batch | never（I 默认 never，批量/导入用 batch）。
+#   6. action_required: true 表示该消息需要接收人处理（P1-g：收件箱派生待办任务）。
+version: 1
+
+classes:
+  VAL: 校验
+  RUL: 规则
+  IMP: 导入
+  INT: 集成
+  SYS: 系统
+  ACT: 动作
+
+messages:
+  - code: VAL-0001
+    type: E
+    kind: feedback
+    disposition: block
+    error_code: data_invalid
+    source: validation
+    persist: always
+    text:
+      zh-CN: "{field_name} 为必填项"
+      en-US: "{field_name} is required"
+    tokens: [field_name]
+    components:
+      action: "请补全后重试"
+
+  - code: VAL-0002
+    type: E
+    kind: feedback
+    disposition: block
+    error_code: data_invalid
+    source: validation
+    persist: always
+    text:
+      zh-CN: "{field_name} 的值不合法：{reason}"
+      en-US: "Invalid value for {field_name}: {reason}"
+    tokens: [field_name, reason]
+
+  - code: RUL-0101
+    type: W
+    kind: feedback
+    disposition: warn_ack
+    error_code: data_invalid
+    source: rule
+    persist: always
+    text:
+      zh-CN: "{object_name} 存在风险：{rule_name}，是否继续？"
+      en-US: "Risk on {object_name}: {rule_name}. Continue?"
+    tokens: [object_name, rule_name]
+    components:
+      cause: "命中规则 {rule_name}"
+      action: "确认风险后继续，或返回修改"
+
+  - code: IMP-0101
+    type: E
+    kind: feedback
+    disposition: block
+    error_code: data_invalid
+    source: import
+    persist: batch
+    expires_in_days: 30
+    text:
+      zh-CN: "第 {row} 行导入失败：{reason}"
+      en-US: "Row {row} failed to import: {reason}"
+    tokens: [row, reason]
+    components:
+      action: "修正该行后重新导入"
+
+  - code: IMP-0102
+    type: E
+    kind: feedback
+    disposition: block
+    error_code: data_invalid
+    source: import
+    persist: batch
+    expires_in_days: 30
+    text:
+      zh-CN: "导入文件处理失败：{reason}"
+      en-US: "Failed to process import file: {reason}"
+    tokens: [reason]
+
+  - code: IMP-0201
+    type: I
+    kind: info
+    disposition: info
+    error_code: data_invalid
+    source: import
+    persist: batch
+    expires_in_days: 30
+    text:
+      zh-CN: "已跳过 {count} 行空白数据"
+      en-US: "Skipped {count} blank rows"
+    tokens: [count]
+
+  - code: ACT-0001
+    type: S
+    kind: confirmation
+    disposition: success
+    error_code: null
+    source: action
+    persist: never
+    text:
+      zh-CN: "操作已完成"
+      en-US: "Done"
+    tokens: []
+
+  - code: SYS-0001
+    type: E
+    kind: feedback
+    disposition: abort
+    error_code: internal_error
+    source: system
+    persist: always
+    text:
+      zh-CN: "系统处理失败：{reason}"
+      en-US: "System error: {reason}"
+    tokens: [reason]
+    components:
+      action: "请联系管理员并提供 transaction_id"

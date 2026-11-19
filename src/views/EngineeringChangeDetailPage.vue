@@ -253,6 +253,7 @@ import { PageShell, AppCard, AppButton } from '@/components/common'
 import { useAuthStore } from '@/stores/authStore'
 import { can } from '@/services/permissionService'
 import { getEnum } from '@/services/metaEnumService'
+import { useEnumOptions } from '@/composables/useEnumOptions'
 import {
   getChange,
   getImpact,
@@ -270,14 +271,11 @@ defineOptions({ name: 'EngineeringChangeDetailPage' })
 const statusLabelMap = ref({})
 const statusTagMap = ref({})
 
-const CHANGE_TYPE_LABELS = {
-  new: '首次工程 BOM',
-  revise: '改版',
-  obsolete: '停用'
-}
-
-const LINE_TYPE_LABELS = { add: '新增', modify: '修改', remove: '移除' }
-const LINE_TYPE_TAG_TYPES = { add: 'success', modify: 'primary', remove: 'danger' }
+// [UI-Downshift 批次二] 变更类型/差异行类型文案与色调由后端 /meta/enums/batch 下发
+const { labelOf: enumLabelOf, toneOf: enumToneOf } = useEnumOptions([
+  'engineering_change_type',
+  'diff_line_type'
+])
 
 const route = useRoute()
 const authStore = useAuthStore()
@@ -331,15 +329,15 @@ function statusTagType(value) {
 }
 
 function changeTypeLabel(value) {
-  return CHANGE_TYPE_LABELS[value] || value || '—'
+  return enumLabelOf('engineering_change_type', value) || value || '—'
 }
 
 function lineTypeLabel(value) {
-  return LINE_TYPE_LABELS[value] || value || '—'
+  return enumLabelOf('diff_line_type', value) || value || '—'
 }
 
 function lineTypeTagType(value) {
-  return LINE_TYPE_TAG_TYPES[value] || 'info'
+  return enumToneOf('diff_line_type', value, 'info')
 }
 
 function fmt(value) {

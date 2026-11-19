@@ -194,6 +194,9 @@ class MetaRule:
     description: str = ""            # 规则描述
     target_fields: List[str] = field(default_factory=list)  # 目标字段
     depends_on: List[str] = field(default_factory=list)     # 依赖的其他规则
+    # [notification M8-1 2026-11-16] 逻辑归属标签（如 notification / validation）；
+    # 由 BO YAML 的 source_tags 解析，仅用于场景筛选，不冒充载体（carrier）。
+    source_tags: List[str] = field(default_factory=list)
     
     # 新增：指标引用
     metric_refs: List[MetricReference] = field(default_factory=list)
@@ -381,6 +384,14 @@ class MetaTrigger(MetaRule):
     async_exec: bool = True          # 是否异步执行
     retry_count: int = 3             # 重试次数
     retry_delay: int = 1000          # 重试延迟（毫秒）
+    # [notification M8-1 2026-11-16] 通知路由规则字段（spec-rule-model §13.4）：
+    # 仅 source_tags 含 notification 的 trigger 规则使用，其余规则保持默认值。
+    event_name: str = ""             # 订阅的已登记事件名（event_names.ALL_EVENTS）
+    channels: List[str] = field(default_factory=list)          # 投递渠道（多渠道并行）
+    recipients: List[Dict[str, Any]] = field(default_factory=list)  # [{kind, ref}]
+    notification_template: str = ""  # YAML key: template
+    dedupe: str = ""                 # per_event / per_recipient（空按 per_recipient）
+    augment_subscribers: bool = False  # TBD-15：默认不叠加自订阅者
     
     def __post_init__(self):
         if not self.triggers:
@@ -999,6 +1010,10 @@ class AuditConfig:
     """审计日志配置"""
     enabled: bool = True
 
+    #: [M2-04 2026-11-16] 审计独立保留期（月，D-PC-16；默认 18，对齐 Salesforce
+    #: Field Audit Trail / SAP CDHDR-CDPOS 独立保留策略，不随业务数据 GC）
+    retention_months: int = 18
+
     create: AuditActionConfig = field(default_factory=lambda: AuditActionConfig(enabled=True, fields="all"))
     update: AuditActionConfig = field(default_factory=lambda: AuditActionConfig(enabled=True, fields="changed_only", exclude=["id", "created_at", "updated_at"]))
     delete: AuditActionConfig = field(default_factory=lambda: AuditActionConfig(enabled=True, fields="business_only", exclude=["id", "created_at", "updated_at"]))
@@ -1167,6 +1182,20 @@ class MetaObject:
     
     # 审计日志配置
     audit: AuditConfig = field(default_factory=AuditConfig)
+
+    @property
+    def audit_retention_months(self) -> int:
+        """[M2-04 2026-11-16] 审计独立保留期（月），默认 18（D-PC-16）。
+
+        单一事实源是 `audit.retention_months`（BO YAML 可覆盖）；本属性只做
+        空值/非法值兜底，避免各域自行读取时出现 0 或 None。
+        """
+        value = getattr(self.audit, "retention_months", 18)
+        try:
+            months = int(value)
+        except (TypeError, ValueError):
+            return 18
+        return months if months > 0 else 18
     
     # 分析模型配置
     analytical_model: Dict[str, Any] = field(default_factory=dict)
@@ -1226,6 +1255,13 @@ class MetaObject:
     # 空 = 不校验（向后兼容）；内核按角色 fail-closed 读取
     line_source_policy: Dict[str, List[str]] = field(default_factory=dict)
 
+    # [M1-04 2026-11-16] 附件目标声明式白名单（D-PC-10）：
+    # 由 BO YAML `attachment.enabled: true` 开启；未声明 = 不开放新挂接，
+    # 过渡期由 ATTACHMENT_TARGET_STRICT=0 兼容存量目标（见 attachment_service）。
+    attachment_enabled: bool = False
+    attachment_max_size_mb: Optional[int] = None
+    attachment_allowed_mime: List[str] = field(default_factory=list)
+
     # ── 新增：级联选择配置 ──
     cascade_select: Optional[List[Dict[str, Any]]] = None
 
@@ -1246,6 +1282,10 @@ class MetaObject:
     #   disabled  = 通用 API 全部 404（等价 skip_generic_api=True）
     # 由 `generic_api_mode_of()` 归一，skip_generic_api 优先。
     generic_api_mode: str = 'full'
+
+    # [租户 P1 2026-11-17] 租户归属声明：tenant / platform / exempt。
+    # 空 = 由 `schema_generator.resolve_tenancy()` 按 tenancy.py 分类 + semantics.category 推断。
+    tenancy: str = ''
 
     # [G7 2026-11-02] YAML 显式声明「需要状态机」：优先于分类模板的
     # default_state_machine；供通用更新路径做 status 迁移守卫。

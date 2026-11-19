@@ -101,9 +101,12 @@ def _get_latest_change_time(object_type: str, object_id: int) -> str:
     Returns:
         ISO 格式的时间字符串，如果不存在则返回 None
     """
-    cursor = _data_source.execute("""
+    from meta.core.tenant_sql_guard import tenant_condition
+    _tc, _tp = tenant_condition('audit_logs', _data_source)
+    _and = f' AND {_tc}' if _tc else ''
+    cursor = _data_source.execute(f"""
         SELECT created_at FROM audit_logs 
-        WHERE object_type = ? AND object_id = ?
+        WHERE object_type = ? AND object_id = ?{_and}
         ORDER BY 
             CASE action 
                 WHEN 'UPDATE' THEN 1 
@@ -112,7 +115,7 @@ def _get_latest_change_time(object_type: str, object_id: int) -> str:
             END ASC,
             created_at DESC
         LIMIT 1
-    """, [object_type, object_id])
+    """, [object_type, object_id, *_tp])
     row = cursor.fetchone()
     return row[0] if row else None
 
@@ -153,12 +156,15 @@ def list_roles():
             })
 
         # 批量获取 updated_at (参照 _enrich_updated_at 模式)
+        from meta.core.tenant_sql_guard import tenant_condition
+        _tc, _tp = tenant_condition('audit_logs', _data_source)
+        _and = f' AND {_tc}' if _tc else ''
         cursor = _data_source.execute(
             f"SELECT object_id, MAX(created_at) as max_update_at "
             f"FROM audit_logs WHERE object_type = 'role' "
-            f"AND object_id IN ({placeholders}) AND action = 'UPDATE' "
+            f"AND object_id IN ({placeholders}) AND action = 'UPDATE'{_and} "
             f"GROUP BY object_id",
-            role_ids
+            [*role_ids, *_tp]
         )
         updated_map = dict(cursor.fetchall())
 
@@ -560,12 +566,20 @@ def get_role_logs(role_id):
         spec = parse_query_spec(request.args)
         page, page_size, offset = spec.page, spec.page_size, spec.offset
 
-        cursor = _data_source.execute("""
+        # [租户模型 P2] 审计日志按当前租户过滤（旧库无列时跳过）
+        from meta.core.tenant_context import current_tenant_id
+        from meta.core.tenant_sql_guard import has_tenant_column
+
+        _t, _tp = '', []
+        if has_tenant_column(_data_source, 'audit_logs'):
+            _t, _tp = ' AND tenant_id = ?', [current_tenant_id()]
+
+        cursor = _data_source.execute(f"""
             SELECT * FROM audit_logs
-            WHERE object_type = 'role' AND object_id = ?
+            WHERE object_type = 'role' AND object_id = ?{_t}
             ORDER BY created_at DESC
             LIMIT ? OFFSET ?
-        """, [role_id, page_size, offset])
+        """, [role_id, *_tp, page_size, offset])
 
         columns = [desc[0] for desc in cursor.description]
         logs = []
@@ -573,8 +587,9 @@ def get_role_logs(role_id):
             logs.append(dict(zip(columns, row)))
 
         cursor = _data_source.execute(
-            "SELECT COUNT(*) as total FROM audit_logs WHERE object_type = 'role' AND object_id = ?",
-            [role_id]
+            f"SELECT COUNT(*) as total FROM audit_logs "
+            f"WHERE object_type = 'role' AND object_id = ?{_t}",
+            [role_id, *_tp]
         )
         total = cursor.fetchone()[0]
 

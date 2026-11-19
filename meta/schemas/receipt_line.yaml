@@ -25,6 +25,41 @@
 
 id: receipt_line
 name: 收货行
+# [阶段二 M2 2026-11-19] 物理数据统一到 delivery_lines，本对象改为只读兼容视图；
+# 写请求经 write_anchor 转发到 purchase_receipt_delivery_line（不双写）。
+object_type: view
+write_anchor: purchase_receipt_delivery_line
+view_definition: |
+  SELECT l.id,
+         l.delivery_id AS receipt_id,
+         CAST(l.line_no AS TEXT) AS line_no,
+         l.schedule_id,
+         l.source_line_id,
+         l.order_id,
+         l.order_line_id,
+         l.item_id,
+         l.project_task_id,
+         l.uom_id,
+         COALESCE(l.arrived_qty, 0) AS qty_received,
+         COALESCE(l.rejected_qty, 0) AS qty_rejected,
+         l.rejection_reason_code,
+         l.rejection_disposition,
+         l.lot_no,
+         l.serial_no,
+         l.hu_no,
+         l.hu_type,
+         l.putaway_location_id,
+         l.status,
+         l.reversal_of_line_id,
+         l.created_at,
+         l.updated_at,
+         l.tenant_id
+  FROM delivery_lines l
+  WHERE l.delivery_id IN (
+      SELECT d.id FROM deliveries d
+      WHERE (d.doc_type IN ('purchase_delivery', 'sales_return', 'purchase_return')
+             OR (d.doc_type = 'internal_transfer'
+                 AND d.title_transfer_point = 'arrival')))
 table_name: receipt_lines
 description: 收货单行（挂载到货计划行）
 display_name_field: line_no
@@ -563,19 +598,7 @@ fields:
       meaning: 记录更新时间
       audit_field: true
 
-indexes:
-  - fields: [receipt_id, line_no]
-    unique: true
-    name: uq_receipt_line_no
-  # 同一计划行可分多次收货，故 schedule_id 不唯一
-  - fields: [schedule_id]
-    name: idx_receipt_line_schedule
-  - fields: [order_line_id]
-    name: idx_receipt_line_order_line
-  - fields: [item_id]
-    name: idx_receipt_line_item
-  - fields: [lot_no]
-    name: idx_receipt_line_lot
+# [阶段二 M2] 索引由 delivery_lines 物理表承载，视图对象不再声明 indexes。
 
 relations:
   - id: receipt_line_to_receipt
