@@ -1,0 +1,345 @@
+# 供应商寻源 — 谈判需求行（RFQ / RFI 明细行）
+# 依据: spec.md §4；DDL: meta/migrations/v325__supplier_sourcing.py
+#
+# 定位: supplier_negotiation 的附属需求行（child_sections），不单独成菜单。
+#   ① 行内唯一 = UNIQUE(negotiation_id, line_no)，行号只在同一谈判内有效；
+#   ② line_type 仅 goods / service；service 行 item_id 可空；
+#   ③ 行完成度不落缓存列，读取时由 supplier_response_line.awarded_qty 汇总。
+
+id: supplier_negotiation_line
+name: 供应商谈判需求行
+table_name: supplier_negotiation_lines
+description: 供应商询价谈判需求行（物料 / 服务）
+display_name_field: line_no
+parent_object: supplier_negotiation
+generic_api_mode: full
+aspects: [audit_aspect]
+
+hierarchy:
+  enabled: true
+  parent_field: negotiation_id
+
+semantics:
+  meaning: 询价谈判需求行
+  category: business_document_line
+  business_key: [negotiation_id, line_no]
+
+deletion_policy:
+  # 父谈判删除时行跟随（业务层级联）
+  mode: cascade
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude:
+      - id
+      - created_at
+      - updated_at
+  delete:
+    enabled: true
+    fields: business_only
+    exclude:
+      - id
+      - created_at
+      - updated_at
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: negotiation_id
+    name: 所属谈判
+    type: integer
+    db_column: negotiation_id
+    required: true
+    description: 所属询价谈判（父字段）
+    semantics:
+      meaning: 所属谈判
+      display:
+        type: association
+        target_type: supplier_negotiation
+        display_field: negotiation_no
+    ui: { widget: select, relation: supplier_negotiation, hidden_in_form: true }
+
+  - id: line_no
+    name: 行号
+    type: integer
+    db_column: line_no
+    required: true
+    description: 谈判内行号（同一谈判内唯一，从 1 递增）
+    semantics:
+      meaning: 需求行号
+      data_category: code
+      filterable: true
+      filter_type: number
+      filter_label: 行号
+      filter_scope: local
+    ui: { widget: number }
+
+  - id: line_type
+    name: 行类型
+    type: string
+    db_column: line_type
+    required: true
+    default: goods
+    enum_values:
+      - { value: goods, label: 物料, color: primary, category: active }
+      - { value: service, label: 服务, color: info, category: active }
+    description: 物料行可报价、可授标；服务行 item_id 可空
+    ui: { widget: select }
+
+  - id: item_id
+    name: 物料
+    type: integer
+    db_column: item_id
+    nullable: true
+    description: 需求物料；服务行可空
+    semantics:
+      meaning: 需求行物料
+      display:
+        type: association
+        target_type: item
+        display_field: name
+        placeholder: "服务行可留空"
+    ui: { widget: select, relation: item }
+
+  - id: description
+    name: 需求描述
+    type: string
+    db_column: description
+    required: true
+    max_length: 500
+    description: 需求说明（物料行取物料名，服务行必填）
+    semantics:
+      meaning: 需求行描述
+      data_category: text
+    ui: { widget: input }
+
+  - id: uom_id
+    name: 单位
+    type: integer
+    db_column: uom_id
+    required: true
+    description: 计量单位
+    semantics:
+      meaning: 需求行计量单位
+      display:
+        type: association
+        target_type: uom
+        display_field: name
+    ui: { widget: select, relation: uom }
+
+  - id: qty
+    name: 需求数量
+    type: number
+    db_column: qty
+    required: true
+    description: 需求数量
+    constraints:
+      - type: numeric_range
+        decimal_places: 6
+    semantics:
+      meaning: 需求数量
+    ui: { widget: number }
+
+  - id: need_date
+    name: 需求日期
+    type: date
+    db_column: need_date
+    nullable: true
+    description: 期望到货 / 需求日期
+    semantics:
+      meaning: 需求日期
+      filterable: true
+      filter_type: date
+      filter_label: 需求日期
+      filter_scope: local
+    ui: { widget: date }
+
+  - id: lot_code
+    name: 批次号
+    type: string
+    db_column: lot_code
+    nullable: true
+    max_length: 32
+    description: 需求指定批次（可空）
+    ui: { widget: input }
+
+  - id: target_price
+    name: 目标单价
+    type: number
+    db_column: target_price
+    nullable: true
+    description: 目标单价（仅参考，不参与授标计算）
+    constraints:
+      - type: numeric_range
+        decimal_places: 4
+    semantics:
+      meaning: 目标单价
+    ui: { widget: number }
+
+  - id: requisition_line_id
+    name: 来源请购行
+    type: integer
+    db_column: requisition_line_id
+    nullable: true
+    description: 来源请购行（可空；报价不消耗请购数量）
+    semantics:
+      meaning: 来源请购行
+      display:
+        type: association
+        target_type: requisition_line
+        display_field: line_no
+    ui: { widget: select, relation: requisition_line }
+
+  - id: status
+    name: 行状态
+    type: string
+    db_column: status
+    required: true
+    default: open
+    enum_values:
+      - { value: open, label: 开放, color: primary, category: active, is_initial: true }
+      - { value: cancelled, label: 已取消, color: info, category: inactive }
+    description: 行状态（取消由谈判取消动作统一驱动）
+    semantics:
+      meaning: 需求行状态
+      filterable: true
+      filter_type: enum
+      filter_label: 行状态
+      filter_scope: local
+    ui: { widget: select, editable: false }
+
+  - id: remarks
+    name: 备注
+    type: text
+    db_column: remarks
+    ui: { widget: textarea }
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+    ui: { widget: datetime, hidden_in_form: true, editable: false }
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+    ui: { widget: datetime, hidden_in_form: true, editable: false }
+
+indexes:
+  - fields: [negotiation_id, line_no]
+    unique: true
+    name: uidx_supplier_negotiation_line_no
+  - fields: [negotiation_id]
+    name: idx_snl_negotiation
+  - fields: [requisition_line_id]
+    name: idx_snl_req_line
+
+relations:
+  - id: supplier_negotiation_line_to_negotiation
+    name: 所属谈判
+    type: reference
+    target: supplier_negotiation
+    source_field: negotiation_id
+    target_field: id
+    cardinality: N:1
+    description: 所属询价谈判引用
+  - id: supplier_negotiation_line_to_item
+    name: 物料
+    type: reference
+    target: item
+    source_field: item_id
+    target_field: id
+    cardinality: N:1
+    description: 需求物料引用（服务行可空）
+  - id: supplier_negotiation_line_to_uom
+    name: 单位
+    type: reference
+    target: uom
+    source_field: uom_id
+    target_field: id
+    cardinality: N:1
+    description: 计量单位引用
+  - id: supplier_negotiation_line_to_requisition_line
+    name: 来源请购行
+    type: reference
+    target: requisition_line
+    source_field: requisition_line_id
+    target_field: id
+    cardinality: N:1
+    description: 来源请购行引用（可空）
+
+ui_view_config:
+  # 作为谈判头详情页的子表，不单独成菜单
+  skip_auto_menu: true
+  list:
+    detail_mode: drawer
+    title: 需求行
+    columns:
+      - { field: line_no, width: 80, sortable: true }
+      - { field: description, width: 240, type: ellipsis }
+      - { field: qty, width: 110 }
+      - { field: uom_id, width: 90 }
+      - { field: need_date, width: 120, format: date }
+      - { field: target_price, width: 110 }
+      - { field: status, width: 100, filterable: true, filter_type: select }
+    selection:
+      enabled: true
+      mode: multiple
+    searchFields: [description]
+    defaultSort:
+      field: line_no
+      order: asc
+
+  form:
+    title: 需求行信息
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [line_no, line_type]
+          - fields: [item_id, description]
+      - title: 数量与单位
+        columns:
+          - fields: [qty, uom_id]
+          - fields: [need_date, lot_code]
+      - title: 价格与来源
+        columns:
+          - fields: [target_price, requisition_line_id]
+          - fields: [status]
+      - title: 备注
+        columns:
+          - fields: [remarks]
+
+  detail:
+    layout: tabs
+    title: "需求行详情"
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        order: 10
+        fields: [line_no, line_type, item_id, description, qty, uom_id, need_date, lot_code, target_price, requisition_line_id, status, remarks]

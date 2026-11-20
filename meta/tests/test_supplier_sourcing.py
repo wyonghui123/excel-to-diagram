@@ -1,0 +1,698 @@
+# -*- coding: utf-8 -*-
+# ALLOW_RAW_SQL: 本文件用裸 sqlite3 构造最小平台底座表 + 直接插入测试数据，
+#   v325 迁移函数本身以裸连接读写，测试必须复用同一临时库；不触碰生产库。
+"""供应商寻源 P0：迁移 / 发布 / 关闭 / 取消 / 转 RFQ / 报价修订（spec §11）
+
+依据：
+  - `meta/migrations/v325__supplier_sourcing.py`（表 / 列 / 索引 / 种子）
+  - `meta/services/supplier_negotiation_service.py` / `supplier_response_service.py`
+  - spec.md §6.1 / §6.2 / §11
+
+口径：
+  · 每个用例独立临时库（`tmp_path`），先建最小平台底座表再跑真实 `migrate`；
+  · 迁移幂等：连跑两次，第二次不得出现 `[NEW]`，`verify()` 必须为 True；
+  · 报价修订 N-24：同供应商 `revision_no` 递增，有效响应只取最新且排除 withdrawn。
+
+本文件同时提供 `build_db / create_negotiation / add_response` 等夹具函数，
+供 `test_supplier_compare_api.py` 与 `test_supplier_award.py` 复用，避免
+三份 DDL 漂移。
+"""
+
+import io
+import itertools
+import json
+import sqlite3
+from contextlib import redirect_stdout
+from types import SimpleNamespace
+
+import pytest
+
+from meta.migrations import v325__supplier_sourcing as v325
+from meta.services.stage_indicator_service import describe_stages
+from meta.services.supplier_negotiation_service import (
+    SupplierSourcingError,
+    cancel,
+    close,
+    convert_to_rfq,
+    effective_responses,
+    publish,
+)
+from meta.services.supplier_response_service import (
+    submit_response,
+    withdraw_response,
+)
+from meta.tests.inventory_test_doubles import MemDS
+
+pytestmark = pytest.mark.integration
+
+STAMP = '2026-11-20 10:00:00'
+DUE_FUTURE = '2099-01-01 00:00:00'
+DUE_PAST = '2020-01-01 00:00:00'
+
+SUPPLIER_A = 501
+SUPPLIER_B = 502
+OTHER_SUPPLIER = 999
+
+_negotiation_seq = itertools.count(1)
+
+# ---------------------------------------------------------------------------
+# 最小平台底座（只含 v325 迁移与服务链路真正读写的表）
+# ---------------------------------------------------------------------------
+BASE_SCHEMA = """
+CREATE TABLE rate_tables (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code TEXT NOT NULL,
+    name TEXT,
+    type VARCHAR(20) NOT NULL DEFAULT 'standard' CHECK (type IN ('standard', 'contract', 'promotion')),
+    scope_bo TEXT,
+    status TEXT NOT NULL DEFAULT 'draft',
+    currency TEXT,
+    owner_org_id INTEGER,
+    created_at TEXT,
+    updated_at TEXT,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    UNIQUE (tenant_id, code)
+);
+CREATE TABLE rate_records (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code TEXT,
+    rate_table_id INTEGER,
+    key_schema_id INTEGER,
+    keys TEXT,
+    rate_type_id INTEGER,
+    rate REAL,
+    currency TEXT,
+    rate_qty REAL,
+    qty_from REAL,
+    qty_to REAL,
+    status TEXT DEFAULT 'active',
+    priority INTEGER DEFAULT 100,
+    hit_policy TEXT,
+    distribution_basis TEXT,
+    created_at TEXT,
+    updated_at TEXT
+);
+CREATE TABLE purchase_orders (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    order_no TEXT NOT NULL UNIQUE,
+    order_date TEXT,
+    status TEXT DEFAULT 'draft',
+    supplier_party_id INTEGER,
+    org_id INTEGER,
+    purchase_org_id INTEGER,
+    currency_id INTEGER,
+    payment_term_id INTEGER,
+    incoterm_code TEXT,
+    description TEXT,
+    created_by TEXT,
+    created_at TEXT,
+    updated_at TEXT
+);
+CREATE TABLE purchase_order_lines (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    order_id INTEGER NOT NULL,
+    line_no TEXT,
+    line_type_id INTEGER,
+    item_id INTEGER,
+    description TEXT,
+    qty REAL,
+    uom_id INTEGER,
+    unit_price REAL,
+    net_amount REAL,
+    price_source TEXT,
+    created_by TEXT,
+    created_at TEXT,
+    updated_at TEXT
+);
+CREATE TABLE type_definitions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code TEXT,
+    name TEXT,
+    scope_bo TEXT,
+    level TEXT,
+    document_category TEXT,
+    document_role TEXT,
+    direction INTEGER,
+    is_default INTEGER DEFAULT 0,
+    status TEXT DEFAULT 'active',
+    description TEXT,
+    line_category TEXT,
+    delivery_relevant INTEGER,
+    number_sequence_id INTEGER,
+    created_at TEXT
+);
+CREATE TABLE number_sequences (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code TEXT,
+    name TEXT,
+    pattern TEXT,
+    scope_fields TEXT,
+    date_field TEXT,
+    start_value INTEGER,
+    on_exhaust TEXT,
+    preview TEXT,
+    status TEXT DEFAULT 'active',
+    description TEXT,
+    created_at TEXT
+);
+CREATE TABLE permissions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code TEXT UNIQUE,
+    name TEXT,
+    resource_type TEXT,
+    action TEXT
+);
+CREATE TABLE control_parameter_defs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code TEXT,
+    name TEXT,
+    domain TEXT,
+    value_type TEXT,
+    target_bo TEXT,
+    default_value TEXT,
+    description TEXT,
+    status TEXT DEFAULT 'active',
+    created_at TEXT
+);
+CREATE TABLE approval_policies (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code TEXT,
+    name TEXT,
+    scope_bo TEXT,
+    trigger_action TEXT,
+    priority INTEGER,
+    status TEXT DEFAULT 'active',
+    description TEXT,
+    created_at TEXT
+);
+CREATE TABLE approval_policy_conditions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    policy_id INTEGER,
+    group_no INTEGER,
+    logic TEXT,
+    field_id TEXT,
+    operator TEXT,
+    value_number REAL,
+    created_at TEXT
+);
+CREATE TABLE approval_policy_steps (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    policy_id INTEGER,
+    step_no INTEGER,
+    approver_type TEXT,
+    approver_ref TEXT,
+    approve_mode TEXT,
+    created_at TEXT
+);
+CREATE TABLE menus (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    menu_code TEXT UNIQUE,
+    menu_name TEXT,
+    menu_path TEXT,
+    page_type TEXT,
+    object_types TEXT,
+    primary_object_type TEXT,
+    bo_bindings TEXT,
+    required_permissions TEXT,
+    parent_menu TEXT,
+    icon TEXT,
+    color TEXT,
+    description TEXT,
+    sort_order INTEGER,
+    is_active INTEGER DEFAULT 1,
+    show_in_sidebar INTEGER DEFAULT 1,
+    auto_generated INTEGER DEFAULT 0
+);
+CREATE TABLE audit_logs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    log_category TEXT,
+    log_level TEXT,
+    object_type TEXT,
+    object_id INTEGER,
+    action TEXT,
+    user_id INTEGER,
+    extra_data TEXT,
+    status TEXT,
+    created_at TEXT
+);
+CREATE TABLE parties (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code TEXT,
+    name TEXT,
+    status TEXT DEFAULT 'active'
+);
+CREATE TABLE uoms (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code TEXT,
+    name TEXT
+);
+CREATE TABLE currencies (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code TEXT,
+    name TEXT
+);
+CREATE TABLE key_schemas (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code TEXT,
+    name TEXT
+);
+CREATE TABLE rate_types (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code TEXT,
+    name TEXT,
+    rate_class TEXT
+);
+"""
+
+
+# ---------------------------------------------------------------------------
+# 夹具辅助（非 test_ 前缀，供其他测试文件复用）
+# ---------------------------------------------------------------------------
+
+def make_base_db(path):
+    """建最小底座表（不清库，调用方保证 path 是新建临时库）。"""
+    conn = sqlite3.connect(str(path))
+    try:
+        conn.executescript(BASE_SCHEMA)
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def migrate_quietly(path):
+    """跑 v325 迁移并吞掉打印；返回 (ok, output)。"""
+    buffer = io.StringIO()
+    with redirect_stdout(buffer):
+        ok = v325.migrate(path, skip_backup=True)
+    return ok, buffer.getvalue()
+
+
+def seed_master_data(conn):
+    """补供应商 / 单位 / 币种 / 价格索引 / PO 序列等主数据。"""
+    conn.execute("INSERT OR IGNORE INTO parties (id, code, name, status) "
+                 "VALUES (?, 'SUP-A', '甲供应商', 'active')", [SUPPLIER_A])
+    conn.execute("INSERT OR IGNORE INTO parties (id, code, name, status) "
+                 "VALUES (?, 'SUP-B', '乙供应商', 'active')", [SUPPLIER_B])
+    conn.execute("INSERT OR IGNORE INTO parties (id, code, name, status) "
+                 "VALUES (?, 'SUP-X', '其他供应商', 'active')", [OTHER_SUPPLIER])
+    conn.execute("INSERT OR IGNORE INTO uoms (id, code, name) VALUES (3, 'PCS', '件')")
+    conn.execute("INSERT OR IGNORE INTO currencies (id, code, name) "
+                 "VALUES (1, 'CNY', '人民币')")
+    conn.execute("INSERT OR IGNORE INTO key_schemas (id, code, name) "
+                 "VALUES (1, 'KS-STD', '标准键模式')")
+    conn.execute("INSERT OR IGNORE INTO rate_types (id, code, name, rate_class) "
+                 "VALUES (1, 'PRICE_STD', '标准价', 'price')")
+    cursor = conn.execute(
+        "INSERT INTO number_sequences (code, name, pattern, date_field, "
+        " start_value, on_exhaust, status) "
+        "VALUES ('PO', '采购订单编号', 'PO-{DATE:yyyymmdd}-{SEQ:4}', "
+        "'order_date', 1, 'error', 'active')")
+    sequence_id = cursor.lastrowid
+    conn.execute(
+        "INSERT INTO type_definitions (code, name, scope_bo, level, direction, "
+        " is_default, status, number_sequence_id) "
+        "VALUES ('PO_STD', '标准采购订单', 'purchase_order', 'header', 1, 1, "
+        "'active', ?)", [sequence_id])
+    conn.execute(
+        "INSERT INTO type_definitions (code, name, scope_bo, level, line_category, "
+        " delivery_relevant, status) "
+        "VALUES ('PO_GOODS', '物料行', 'purchase_order', 'line', 'material', 1, "
+        "'active')")
+    conn.commit()
+
+
+def build_db(tmp_path, name='supplier_sourcing.db'):
+    """临时库 + 真实 v325 迁移 + 主数据；返回 (conn, MemDS)。"""
+    path = tmp_path / name
+    make_base_db(path)
+    ok, _output = migrate_quietly(path)
+    assert ok is True, 'v325 迁移失败'
+    conn = sqlite3.connect(str(path), isolation_level=None)
+    seed_master_data(conn)
+    return conn, MemDS(conn)
+
+
+def create_negotiation(ds, *, negotiation_type='rfq', status='draft',
+                       visibility_mode='sealed', due_at=DUE_FUTURE,
+                       award_outcome='po', allow_over_award=0,
+                       allow_late_response=0, currency_id=1,
+                       line_qtys=(100,), supplier_ids=(SUPPLIER_A, SUPPLIER_B),
+                       title='测试询价'):
+    """插入一张谈判头 + 若干报价行 + 受邀供应商；返回 (id, [line_id])。"""
+    negotiation_no = 'RFQ-T{0:05d}'.format(next(_negotiation_seq))
+    cursor = ds.execute(
+        'INSERT INTO supplier_negotiations (negotiation_no, title, '
+        ' negotiation_type, status, purchase_org_id, buyer_user_id, currency_id, '
+        ' due_at, visibility_mode, allow_late_response, allow_over_award, '
+        ' award_outcome, created_by, created_at, updated_at) '
+        'VALUES (?, ?, ?, ?, 1, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        [negotiation_no, title, negotiation_type, status, currency_id, due_at,
+         visibility_mode, allow_late_response, allow_over_award, award_outcome,
+         'tester', STAMP, STAMP])
+    negotiation_id = cursor.lastrowid
+
+    line_ids = []
+    for line_no, qty in enumerate(line_qtys, start=1):
+        line_cursor = ds.execute(
+            'INSERT INTO supplier_negotiation_lines (negotiation_id, line_no, '
+            ' line_type, item_id, description, uom_id, qty, status, created_by, '
+            ' created_at, updated_at) '
+            "VALUES (?, ?, 'goods', ?, ?, 3, ?, 'open', 'tester', ?, ?)",
+            [negotiation_id, line_no, 900 + line_no, '物料{0}'.format(line_no),
+             qty, STAMP, STAMP])
+        line_ids.append(line_cursor.lastrowid)
+
+    for supplier_id in supplier_ids:
+        ds.execute(
+            'INSERT INTO supplier_negotiation_suppliers (negotiation_id, '
+            ' supplier_party_id, invitation_status, invited_at, created_by, '
+            ' created_at, updated_at) '
+            "VALUES (?, ?, 'invited', ?, 'tester', ?, ?)",
+            [negotiation_id, supplier_id, STAMP, STAMP, STAMP])
+    ds.commit()
+    return negotiation_id, line_ids
+
+
+def add_response(ds, negotiation_id, supplier_party_id, revision_no, lines,
+                 status='submitted', currency_id=1):
+    """直接插入一份报价（绕开服务，便于构造任意修订 / 状态组合）。
+
+    lines: [(negotiation_line_id, qty, unit_price), ...]
+    """
+    response_no = 'T{0}-S{1}-V{2}'.format(negotiation_id, supplier_party_id,
+                                          revision_no)
+    cursor = ds.execute(
+        'INSERT INTO supplier_responses (response_no, negotiation_id, '
+        ' supplier_party_id, revision_no, status, submitted_at, currency_id, '
+        ' created_by, created_at, updated_at) '
+        "VALUES (?, ?, ?, ?, ?, ?, ?, 'tester', ?, ?)",
+        [response_no, negotiation_id, supplier_party_id, revision_no, status,
+         STAMP, currency_id, STAMP, STAMP])
+    response_id = cursor.lastrowid
+    for negotiation_line_id, qty, unit_price in lines:
+        ds.execute(
+            'INSERT INTO supplier_response_lines (response_id, '
+            ' negotiation_line_id, qty, unit_price, award_status, awarded_qty, '
+            ' created_by, created_at, updated_at) '
+            "VALUES (?, ?, ?, ?, 'none', 0, 'tester', ?, ?)",
+            [response_id, negotiation_line_id, qty, unit_price, STAMP, STAMP])
+    ds.commit()
+    return response_id
+
+
+def response_line_id_of(ds, response_id, negotiation_line_id):
+    rows = ds.query(
+        'SELECT id FROM supplier_response_lines WHERE response_id = ? '
+        ' AND negotiation_line_id = ?', [response_id, negotiation_line_id])
+    assert rows, '响应行不存在'
+    return int(rows[0]['id'])
+
+
+# ---------------------------------------------------------------------------
+# 迁移
+# ---------------------------------------------------------------------------
+
+def test_v325_migration_tables_columns_and_enum(tmp_path):
+    """5 张新表 / 4 个归属列 / rate_tables.type 含 quotation；verify 通过。"""
+    path = tmp_path / 'migrate.db'
+    make_base_db(path)
+    ok, output = migrate_quietly(path)
+    assert ok is True, output
+
+    conn = sqlite3.connect(str(path))
+    try:
+        tables = {row[0] for row in conn.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'table'")}
+        for table in v325.NEW_TABLES:
+            assert table in tables, '缺少表 %s' % table
+
+        def columns(table):
+            return {row[1] for row in conn.execute('PRAGMA table_info(%s)' % table)}
+
+        assert 'source_negotiation_id' in columns('rate_tables')
+        assert 'supplier_party_id' in columns('rate_tables')
+        assert 'source_response_line_id' in columns('rate_records')
+        assert 'source_quotation_line_id' in columns('purchase_order_lines')
+
+        rate_sql = conn.execute(
+            "SELECT sql FROM sqlite_master WHERE type = 'table' "
+            "AND name = 'rate_tables'").fetchone()[0]
+        assert "'quotation'" in rate_sql
+        # 重建后原有索引不得丢失
+        rate_indexes = {row[0] for row in conn.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'index' "
+            "AND tbl_name = 'rate_tables'")}
+        for index_name in ('idx_rate_table_code', 'idx_rate_table_status',
+                           'idx_rate_table_currency', 'idx_rate_tables_name',
+                           'idx_rate_tables_tenant'):
+            assert index_name in rate_indexes, '重建后缺少索引 %s' % index_name
+        # 新枚举可实际写入
+        conn.execute("INSERT INTO rate_tables (code, name, type) "
+                     "VALUES ('Q-TEST', '报价表', 'quotation')")
+        conn.commit()
+
+        # 种子：权限 / 参数 / 序列 / 审批策略 / 菜单
+        assert conn.execute(
+            "SELECT COUNT(1) FROM permissions WHERE code LIKE 'supplier_%'"
+        ).fetchone()[0] == 11
+        assert conn.execute(
+            "SELECT COUNT(1) FROM control_parameter_defs "
+            "WHERE code LIKE 'supplier_sourcing.%'").fetchone()[0] == 3
+        assert {row[0] for row in conn.execute(
+            "SELECT code FROM number_sequences WHERE code IN ('RFQ', 'RFI')")} \
+            == {'RFQ', 'RFI'}
+        assert conn.execute(
+            "SELECT COUNT(1) FROM approval_policies WHERE code = 'SN_AWARD'"
+        ).fetchone()[0] == 1
+        assert conn.execute(
+            "SELECT COUNT(1) FROM menus WHERE menu_code = 'supplier-sourcing'"
+        ).fetchone()[0] == 1
+    finally:
+        conn.close()
+
+    assert v325.verify(path) is True
+
+
+def test_v325_migration_is_idempotent(tmp_path):
+    """连跑两次：第二次全部 SKIP（无 [NEW]），verify 仍为 True。"""
+    path = tmp_path / 'migrate_twice.db'
+    make_base_db(path)
+    ok_first, first = migrate_quietly(path)
+    ok_second, second = migrate_quietly(path)
+    assert ok_first is True, first
+    assert ok_second is True, second
+    assert '[NEW]' not in second, '第二次迁移仍有新增输出:\n%s' % second
+    assert second.count('[SKIP]') >= 5
+    assert v325.verify(path) is True
+
+
+# ---------------------------------------------------------------------------
+# 发布校验
+# ---------------------------------------------------------------------------
+
+def _publish_error(ds, negotiation_id):
+    with pytest.raises(SupplierSourcingError) as excinfo:
+        publish(ds, negotiation_id, user_id=1)
+    return excinfo.value
+
+
+def test_publish_requires_at_least_one_line(tmp_path):
+    conn, ds = build_db(tmp_path)
+    try:
+        negotiation_id, _ = create_negotiation(
+            ds, line_qtys=(), supplier_ids=(SUPPLIER_A,))
+        error = _publish_error(ds, negotiation_id)
+        assert error.code == 'NO_NEGOTIATION_LINES'
+    finally:
+        conn.close()
+
+
+def test_publish_requires_invited_supplier(tmp_path):
+    conn, ds = build_db(tmp_path)
+    try:
+        negotiation_id, _ = create_negotiation(ds, supplier_ids=())
+        error = _publish_error(ds, negotiation_id)
+        assert error.code == 'NO_INVITED_SUPPLIERS'
+    finally:
+        conn.close()
+
+
+def test_publish_requires_due_at(tmp_path):
+    conn, ds = build_db(tmp_path)
+    try:
+        negotiation_id, _ = create_negotiation(ds, due_at='')
+        error = _publish_error(ds, negotiation_id)
+        assert error.code == 'DUE_AT_REQUIRED'
+    finally:
+        conn.close()
+
+
+def test_publish_writes_published_at(tmp_path):
+    conn, ds = build_db(tmp_path)
+    try:
+        negotiation_id, _ = create_negotiation(ds)
+        row = publish(ds, negotiation_id, user_id=1, now=STAMP)
+        assert row['status'] == 'published'
+        assert row['published_at'] == STAMP
+        audit = ds.query(
+            "SELECT extra_data FROM audit_logs WHERE object_type = "
+            "'supplier_negotiation' AND action = 'publish' AND object_id = ?",
+            [negotiation_id])
+        assert audit and json.loads(audit[0]['extra_data'])['to_status'] == 'published'
+    finally:
+        conn.close()
+
+
+# ---------------------------------------------------------------------------
+# 关闭 / 取消
+# ---------------------------------------------------------------------------
+
+def test_close_only_from_published(tmp_path):
+    conn, ds = build_db(tmp_path)
+    try:
+        negotiation_id, _ = create_negotiation(ds)
+        with pytest.raises(SupplierSourcingError) as excinfo:
+            close(ds, negotiation_id)
+        assert excinfo.value.code == 'INVALID_STATUS'
+        assert excinfo.value.status_code == 409
+
+        publish(ds, negotiation_id, user_id=1, now=STAMP)
+        row = close(ds, negotiation_id, user_id=1, now=STAMP)
+        assert row['status'] == 'closed'
+        assert row['closed_at'] == STAMP
+    finally:
+        conn.close()
+
+
+def test_cancel_cancels_header_and_lines(tmp_path):
+    conn, ds = build_db(tmp_path)
+    try:
+        negotiation_id, _ = create_negotiation(ds, line_qtys=(10, 20))
+        row = cancel(ds, negotiation_id, user_id=1, reason='价格不合适')
+        assert row['status'] == 'cancelled'
+        line_statuses = {item['status'] for item in ds.query(
+            'SELECT status FROM supplier_negotiation_lines WHERE negotiation_id = ?',
+            [negotiation_id])}
+        assert line_statuses == {'cancelled'}
+        audit = ds.query(
+            "SELECT extra_data FROM audit_logs WHERE action = 'cancel' "
+            'AND object_id = ?', [negotiation_id])
+        assert json.loads(audit[0]['extra_data'])['reason'] == '价格不合适'
+
+        # 已取消不再允许重复取消
+        with pytest.raises(SupplierSourcingError) as excinfo:
+            cancel(ds, negotiation_id, user_id=1)
+        assert excinfo.value.code == 'INVALID_STATUS'
+    finally:
+        conn.close()
+
+
+# ---------------------------------------------------------------------------
+# 转 RFQ
+# ---------------------------------------------------------------------------
+
+def test_convert_to_rfq_creates_new_draft_revision(tmp_path):
+    conn, ds = build_db(tmp_path)
+    try:
+        negotiation_id, line_ids = create_negotiation(ds, line_qtys=(10, 20))
+        result = convert_to_rfq(ds, negotiation_id, user_id=1)
+        assert result['id'] != negotiation_id
+        assert result['revision_no'] == 2
+        assert result['negotiation_no'].startswith('RFQ-')
+
+        new_row = ds.query('SELECT * FROM supplier_negotiations WHERE id = ?',
+                           [result['id']])[0]
+        assert new_row['status'] == 'draft'
+        assert new_row['parent_negotiation_id'] == negotiation_id
+        assert new_row['revision_no'] == 2
+        assert new_row['negotiation_type'] == 'rfq'
+
+        new_lines = ds.query(
+            'SELECT id, line_no, qty FROM supplier_negotiation_lines '
+            'WHERE negotiation_id = ? ORDER BY line_no', [result['id']])
+        assert len(new_lines) == len(line_ids)
+        assert [line['qty'] for line in new_lines] == [10, 20]
+    finally:
+        conn.close()
+
+
+# ---------------------------------------------------------------------------
+# 报价修订（N-24）
+# ---------------------------------------------------------------------------
+
+def test_submit_response_increments_revision(tmp_path):
+    conn, ds = build_db(tmp_path)
+    try:
+        negotiation_id, line_ids = create_negotiation(ds, status='published')
+        payload = {'supplier_party_id': SUPPLIER_A,
+                   'lines': [{'negotiation_line_id': line_ids[0],
+                              'qty': 100, 'unit_price': 10}]}
+        first = submit_response(ds, negotiation_id, payload, user_id=1)
+        second = submit_response(
+            ds, negotiation_id,
+            {'supplier_party_id': SUPPLIER_A,
+             'lines': [{'negotiation_line_id': line_ids[0],
+                        'qty': 100, 'unit_price': 9}]},
+            user_id=1)
+        assert (first['revision_no'], second['revision_no']) == (1, 2)
+        assert second['response_no'].endswith('-R2')
+    finally:
+        conn.close()
+
+
+def test_effective_responses_latest_only_and_excludes_withdrawn(tmp_path):
+    conn, ds = build_db(tmp_path)
+    try:
+        negotiation_id, line_ids = create_negotiation(ds, status='published')
+        line_id = line_ids[0]
+        # 供应商 A：两次修订；供应商 B：一次
+        rev1 = add_response(ds, negotiation_id, SUPPLIER_A, 1,
+                            [(line_id, 100, 10)])
+        rev2 = add_response(ds, negotiation_id, SUPPLIER_A, 2,
+                            [(line_id, 100, 12)])
+        rev_b = add_response(ds, negotiation_id, SUPPLIER_B, 1,
+                             [(line_id, 100, 11)])
+
+        effective = effective_responses(ds, negotiation_id)
+        assert {row['id'] for row in effective} == {rev2, rev_b}
+        assert rev1 not in {row['id'] for row in effective}
+
+        # 撤回最新修订 → N-24 口径下该供应商不再有有效响应
+        withdraw_response(ds, rev2, user_id=1)
+        effective = effective_responses(ds, negotiation_id)
+        assert {row['id'] for row in effective} == {rev_b}
+    finally:
+        conn.close()
+
+
+# ---------------------------------------------------------------------------
+# stage_indicator：props.stages 内联阶段（spec §10）
+# ---------------------------------------------------------------------------
+
+class _NoDb:
+    """内联阶段分支不应触库：任何数据源调用都视为失败。"""
+
+    def query(self, *args, **kwargs):
+        raise AssertionError('内联阶段分支不应访问数据源')
+
+
+def test_describe_stages_inline_stages_does_not_touch_data_source():
+    """对象 YAML 内联 stages 时，用 record 当前值定位下标，无需 stages_source。"""
+    meta_obj = SimpleNamespace(
+        ui_view_config=SimpleNamespace(detail=SimpleNamespace(tabs=[
+            SimpleNamespace(type='stage_indicator', props={
+                'current_field': 'status',
+                'stages': [
+                    {'code': 'draft', 'label': '草稿'},
+                    {'code': 'published', 'label': '已发布'},
+                ],
+            }),
+        ])))
+
+    info = describe_stages(_NoDb(), meta_obj, {'status': 'published'})
+
+    assert info is not None
+    assert info['current'] == 'published'
+    assert info['current_index'] == 1
+    assert info['total'] == 2
+    assert [stage['value'] for stage in info['stages']] == ['draft', 'published']

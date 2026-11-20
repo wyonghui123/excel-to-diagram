@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-11-20 19:27:52.245191
+-- 生成时间: 2026-11-21 04:36:20.926594
 
 -- 地址: 结构化地址库（支持对象）：国家 / 省 / 市 / 区 / 街道 / 门牌 / 邮编分列 + 格式化全文；只被引用，不承载用途 / 角色
 CREATE TABLE IF NOT EXISTS addresses (
@@ -3522,7 +3522,7 @@ CREATE TABLE IF NOT EXISTS rate_tables (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     code VARCHAR(50) NOT NULL,
     name VARCHAR(100) NOT NULL,
-    type VARCHAR(30) CHECK (type IN ('standard', 'contract', 'promotion')),
+    type VARCHAR(30) CHECK (type IN ('standard', 'contract', 'promotion', 'quotation', 'quote', 'agreement', 'bpa')),
     currency VARCHAR(3) NOT NULL,
     owner_org_id INTEGER,
     status VARCHAR(200) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'approved', 'inactive')),
@@ -4755,6 +4755,156 @@ CREATE TABLE IF NOT EXISTS sourcing_rule_lines (
     FOREIGN KEY (source_org_id) REFERENCES orgs(id),
     FOREIGN KEY (source_location_id) REFERENCES locations(id),
     FOREIGN KEY (supplier_party_id) REFERENCES parties(id)
+)
+
+-- 供应商谈判: 供应商寻源谈判（询价 / 信息征询）
+CREATE TABLE IF NOT EXISTS supplier_negotiations (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    negotiation_no VARCHAR(200) NOT NULL,
+    title VARCHAR(200) NOT NULL,
+    negotiation_type VARCHAR(200) NOT NULL DEFAULT 'rfq' CHECK (negotiation_type IN ('rfq', 'rfi')),
+    status VARCHAR(200) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'published', 'closed', 'evaluating', 'awarded', 'cancelled')),
+    purchase_org_id INTEGER NOT NULL,
+    buyer_user_id INTEGER NOT NULL,
+    currency_id INTEGER,
+    due_at DATETIME NOT NULL,
+    published_at DATETIME,
+    closed_at DATETIME,
+    awarded_at DATETIME,
+    visibility_mode VARCHAR(200) NOT NULL DEFAULT 'sealed' CHECK (visibility_mode IN ('open', 'blind', 'sealed')),
+    allow_late_response INTEGER DEFAULT 0,
+    allow_over_award INTEGER DEFAULT 0,
+    allow_multi_currency INTEGER DEFAULT 0,
+    award_outcome VARCHAR(200) NOT NULL DEFAULT 'po' CHECK (award_outcome IN ('po', 'price_only')),
+    requisition_id INTEGER,
+    parent_negotiation_id INTEGER,
+    revision_no INTEGER DEFAULT 1,
+    style_code VARCHAR(200),
+    approval_status VARCHAR(200) DEFAULT 'none' CHECK (approval_status IN ('none', 'pending', 'approved', 'rejected')),
+    default_payment_term_id INTEGER,
+    incoterm_code VARCHAR(200),
+    remarks TEXT,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    UNIQUE (tenant_id, negotiation_no),
+    FOREIGN KEY (purchase_org_id) REFERENCES orgs(id),
+    FOREIGN KEY (buyer_user_id) REFERENCES users(id),
+    FOREIGN KEY (currency_id) REFERENCES currencies(id),
+    FOREIGN KEY (requisition_id) REFERENCES requisitions(id),
+    FOREIGN KEY (parent_negotiation_id) REFERENCES supplier_negotiations(id)
+)
+
+-- 供应商谈判需求行: 供应商询价谈判需求行（物料 / 服务）
+CREATE TABLE IF NOT EXISTS supplier_negotiation_lines (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    negotiation_id INTEGER NOT NULL,
+    line_no INTEGER NOT NULL,
+    line_type VARCHAR(200) NOT NULL DEFAULT 'goods' CHECK (line_type IN ('goods', 'service')),
+    item_id INTEGER,
+    description VARCHAR(500) NOT NULL,
+    uom_id INTEGER NOT NULL,
+    qty REAL NOT NULL,
+    need_date DATETIME,
+    lot_code VARCHAR(32),
+    target_price REAL,
+    requisition_line_id INTEGER,
+    status VARCHAR(200) NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'cancelled')),
+    remarks TEXT,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    FOREIGN KEY (negotiation_id) REFERENCES supplier_negotiations(id),
+    FOREIGN KEY (item_id) REFERENCES items(id),
+    FOREIGN KEY (uom_id) REFERENCES uoms(id),
+    FOREIGN KEY (requisition_line_id) REFERENCES requisition_lines(id)
+)
+
+-- 谈判受邀供应商: 询价谈判受邀供应商（邀请状态 / 邀请来源）
+CREATE TABLE IF NOT EXISTS supplier_negotiation_suppliers (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    negotiation_id INTEGER NOT NULL,
+    supplier_party_id INTEGER NOT NULL,
+    vendor_account_id INTEGER,
+    invitation_status VARCHAR(200) NOT NULL DEFAULT 'invited' CHECK (invitation_status IN ('invited', 'declined', 'withdrawn')),
+    invited_at DATETIME,
+    invitation_source VARCHAR(200) NOT NULL DEFAULT 'manual' CHECK (invitation_source IN ('manual', 'sourcing_rule')),
+    sourcing_rule_line_id INTEGER,
+    decline_reason VARCHAR(200),
+    remarks TEXT,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    FOREIGN KEY (negotiation_id) REFERENCES supplier_negotiations(id),
+    FOREIGN KEY (supplier_party_id) REFERENCES parties(id),
+    FOREIGN KEY (vendor_account_id) REFERENCES vendor_accounts(id),
+    FOREIGN KEY (sourcing_rule_line_id) REFERENCES sourcing_rule_lines(id)
+)
+
+-- 供应商报价: 供应商报价（按轮次修订；授标真源在报价行）
+CREATE TABLE IF NOT EXISTS supplier_responses (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    response_no VARCHAR(64) NOT NULL,
+    negotiation_id INTEGER NOT NULL,
+    supplier_party_id INTEGER NOT NULL,
+    revision_no INTEGER NOT NULL DEFAULT 1,
+    status VARCHAR(200) NOT NULL DEFAULT 'submitted' CHECK (status IN ('submitted', 'shortlisted', 'awarded', 'partially_awarded', 'lost', 'disqualified', 'withdrawn', 'expired')),
+    submitted_at DATETIME,
+    currency_id INTEGER,
+    fx_rate REAL,
+    incoterm_code VARCHAR(16),
+    payment_term_id INTEGER,
+    valid_from DATETIME,
+    valid_to DATETIME,
+    awarded_at DATETIME,
+    remarks TEXT,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    UNIQUE (tenant_id, response_no),
+    FOREIGN KEY (negotiation_id) REFERENCES supplier_negotiations(id),
+    FOREIGN KEY (supplier_party_id) REFERENCES parties(id),
+    FOREIGN KEY (currency_id) REFERENCES currencies(id),
+    FOREIGN KEY (payment_term_id) REFERENCES payment_terms(id)
+)
+
+-- 供应商报价行: 供应商报价行（阶梯价分段 + 行级授标真源）
+CREATE TABLE IF NOT EXISTS supplier_response_lines (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    response_id INTEGER NOT NULL,
+    negotiation_line_id INTEGER NOT NULL,
+    qty REAL NOT NULL,
+    unit_price REAL NOT NULL DEFAULT 0,
+    qty_from REAL,
+    qty_to REAL,
+    uom_id INTEGER,
+    lead_time_days INTEGER,
+    moq REAL,
+    valid_from DATETIME,
+    valid_to DATETIME,
+    tax_code_id INTEGER,
+    award_status VARCHAR(200) NOT NULL DEFAULT 'none' CHECK (award_status IN ('none', 'awarded', 'rejected')),
+    awarded_qty REAL NOT NULL DEFAULT 0,
+    award_reason VARCHAR(200),
+    awarded_at DATETIME,
+    remarks TEXT,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    FOREIGN KEY (response_id) REFERENCES supplier_responses(id),
+    FOREIGN KEY (negotiation_line_id) REFERENCES supplier_negotiation_lines(id),
+    FOREIGN KEY (uom_id) REFERENCES uoms(id),
+    FOREIGN KEY (tax_code_id) REFERENCES tax_codes(id)
 )
 
 -- 任务: 统一任务实例（11 态唯一状态列；executor 为维度；对业务对象仅弱引用）
@@ -7029,6 +7179,48 @@ CREATE INDEX IF NOT EXISTS idx_sourcing_line_rule_type ON sourcing_rule_lines(ru
 CREATE INDEX IF NOT EXISTS idx_sourcing_line_source_org ON sourcing_rule_lines(source_org_id)
 CREATE INDEX IF NOT EXISTS idx_sourcing_line_supplier ON sourcing_rule_lines(supplier_party_id)
 CREATE INDEX IF NOT EXISTS idx_sourcing_rule_lines_tenant ON sourcing_rule_lines(tenant_id)
+
+-- Indexes for 供应商谈判
+CREATE INDEX IF NOT EXISTS idx_supplier_negotiations_currency_id ON supplier_negotiations(currency_id)
+CREATE INDEX IF NOT EXISTS idx_supplier_negotiations_requisition_id ON supplier_negotiations(requisition_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_supplier_negotiation_no ON supplier_negotiations(tenant_id, negotiation_no)
+CREATE INDEX IF NOT EXISTS idx_sn_status_due ON supplier_negotiations(status, due_at)
+CREATE INDEX IF NOT EXISTS idx_sn_parent ON supplier_negotiations(parent_negotiation_id)
+CREATE INDEX IF NOT EXISTS idx_supplier_negotiations_tenant ON supplier_negotiations(tenant_id)
+
+-- Indexes for 供应商谈判需求行
+CREATE INDEX IF NOT EXISTS idx_supplier_negotiation_lines_item_id ON supplier_negotiation_lines(item_id)
+CREATE INDEX IF NOT EXISTS idx_supplier_negotiation_lines_uom_id ON supplier_negotiation_lines(uom_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_supplier_negotiation_line_no ON supplier_negotiation_lines(tenant_id, negotiation_id, line_no)
+CREATE INDEX IF NOT EXISTS idx_snl_negotiation ON supplier_negotiation_lines(negotiation_id)
+CREATE INDEX IF NOT EXISTS idx_snl_req_line ON supplier_negotiation_lines(requisition_line_id)
+CREATE INDEX IF NOT EXISTS idx_supplier_negotiation_lines_tenant ON supplier_negotiation_lines(tenant_id)
+
+-- Indexes for 谈判受邀供应商
+CREATE INDEX IF NOT EXISTS idx_supplier_negotiation_suppliers_vendor_account_id ON supplier_negotiation_suppliers(vendor_account_id)
+CREATE INDEX IF NOT EXISTS idx_supplier_negotiation_suppliers_sourcing_rule_line_id ON supplier_negotiation_suppliers(sourcing_rule_line_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_supplier_negotiation_supplier ON supplier_negotiation_suppliers(tenant_id, negotiation_id, supplier_party_id)
+CREATE INDEX IF NOT EXISTS idx_sns_negotiation ON supplier_negotiation_suppliers(negotiation_id)
+CREATE INDEX IF NOT EXISTS idx_sns_supplier ON supplier_negotiation_suppliers(supplier_party_id)
+CREATE INDEX IF NOT EXISTS idx_supplier_negotiation_suppliers_invited_at ON supplier_negotiation_suppliers(invited_at)
+CREATE INDEX IF NOT EXISTS idx_supplier_negotiation_suppliers_tenant ON supplier_negotiation_suppliers(tenant_id)
+
+-- Indexes for 供应商报价
+CREATE INDEX IF NOT EXISTS idx_supplier_responses_currency_id ON supplier_responses(currency_id)
+CREATE INDEX IF NOT EXISTS idx_supplier_responses_payment_term_id ON supplier_responses(payment_term_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_supplier_response_no ON supplier_responses(tenant_id, response_no)
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_supplier_response_revision ON supplier_responses(tenant_id, negotiation_id, supplier_party_id, revision_no)
+CREATE INDEX IF NOT EXISTS idx_sr_negotiation ON supplier_responses(negotiation_id, status)
+CREATE INDEX IF NOT EXISTS idx_sr_supplier ON supplier_responses(supplier_party_id)
+CREATE INDEX IF NOT EXISTS idx_supplier_responses_tenant ON supplier_responses(tenant_id)
+
+-- Indexes for 供应商报价行
+CREATE INDEX IF NOT EXISTS idx_supplier_response_lines_uom_id ON supplier_response_lines(uom_id)
+CREATE INDEX IF NOT EXISTS idx_supplier_response_lines_tax_code_id ON supplier_response_lines(tax_code_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_supplier_response_line_tier ON supplier_response_lines(tenant_id, response_id, negotiation_line_id, qty_from)
+CREATE INDEX IF NOT EXISTS idx_srl_response ON supplier_response_lines(response_id)
+CREATE INDEX IF NOT EXISTS idx_srl_neg_line ON supplier_response_lines(negotiation_line_id)
+CREATE INDEX IF NOT EXISTS idx_supplier_response_lines_tenant ON supplier_response_lines(tenant_id)
 
 -- Indexes for 任务
 CREATE UNIQUE INDEX IF NOT EXISTS uq_tasks_code ON tasks(tenant_id, code)

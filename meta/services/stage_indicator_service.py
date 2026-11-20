@@ -84,19 +84,24 @@ def describe_stages(data_source, meta_obj,
     cfg = find_stage_config(meta_obj)
     if not cfg or not isinstance(record, dict):
         return None
-    source = str(cfg.get('stages_source') or '')
-    if '.' not in source:
-        return None
-    table, column = source.split('.', 1)
-    if not table or not column:
-        return None
-    try:
-        rows = _load_stage_rows(data_source, table, column, cfg, record)
-    except Exception:  # noqa: BLE001 - 配置表缺失不阻断详情
-        return None
-    if not rows:
-        return None
-    stages = _parse_stages(rows[0].get('stages'))
+    # [v325] 允许在 props.stages 内联阶段定义，供无阶段配置表的对象复用
+    inline = cfg.get('stages')
+    if inline:
+        stages = _parse_stages(inline)
+    else:
+        source = str(cfg.get('stages_source') or '')
+        if '.' not in source:
+            return None
+        table, column = source.split('.', 1)
+        if not table or not column:
+            return None
+        try:
+            rows = _load_stage_rows(data_source, table, column, cfg, record)
+        except Exception:  # noqa: BLE001 - 配置表缺失不阻断详情
+            return None
+        if not rows:
+            return None
+        stages = _parse_stages(rows[0].get('stages'))
     if not stages:
         return None
     current = str(record.get(cfg.get('current_field') or 'stage') or '')

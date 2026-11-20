@@ -555,6 +555,7 @@ class ApplicationBuilder:
         from meta.api.configuration_api import configuration_bp
         from meta.api.allocation_api import allocation_bp
         from meta.api.sourcing_api import sourcing_bp
+        from meta.api.supplier_sourcing_api import supplier_sourcing_bp
         from meta.api.sales_order_expand_api import sales_order_expand_bp
         from meta.api.sales_order_pricing_api import sales_order_pricing_bp
         from meta.api.project_overview_api import project_overview_bp
@@ -642,6 +643,8 @@ class ApplicationBuilder:
         app.register_blueprint(allocation_bp)
         # [SOURCING 2026-10-24] 供应来源求值 / 规则校验独立蓝图。
         app.register_blueprint(sourcing_bp)
+        # [供应商寻源 2026-11-21] 谈判 / 报价 / 比价 / 授标命令端点。
+        app.register_blueprint(supplier_sourcing_bp)
         # [销售订单 P1 2026-10-25] 行结构展开端点。
         app.register_blueprint(sales_order_expand_bp)
         # [销售订单 W1-A 2026-10-25] 重新取价端点。

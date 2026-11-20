@@ -19,6 +19,7 @@ from meta.services.purchase_pricing_service import (
     PurchasePricingService,
     SOURCE_AGREEMENT,
     SOURCE_MANUAL,
+    SOURCE_RATE_TABLE,
 )
 
 pytestmark = pytest.mark.unit
@@ -43,7 +44,7 @@ def _record(record_id, rate, qty_from=None, qty_to=None, item_id=101,
 
 
 def _table(table_id, code, table_type, scope_bo='purchase_order',
-           status='approved'):
+           status='approved', supplier_party_id=None):
     return {
         'id': table_id,
         'code': code,
@@ -53,6 +54,7 @@ def _table(table_id, code, table_type, scope_bo='purchase_order',
         'owner_org_id': None,
         'scope_bo': scope_bo,
         'status': status,
+        'supplier_party_id': supplier_party_id,
     }
 
 
@@ -245,3 +247,41 @@ def test_no_source_falls_back_to_manual_without_trace():
     result = svc.price_line(9101, force=True)
     assert result['price_source'] == SOURCE_MANUAL
     assert svc.writes['line']['price_trace'] is None
+
+
+def test_supplier_scoped_price_list_skipped_for_other_supplier():
+    """同 code 两张 approved 价目表：订单供应商不匹配的表（更便宜）不得命中。"""
+    tables = [
+        _table(701, 'PL-SAME', 'standard', supplier_party_id=None),
+        _table(702, 'PL-SAME', 'standard', supplier_party_id=999),
+    ]
+    records = [
+        dict(_record(1, 10), _table_id=701),
+        dict(_record(2, 8), _table_id=702),
+    ]
+    svc = _FakePricingService(_line(10), _order(), tables=tables, records=records)
+
+    result = svc.price_line(9101, force=True)
+
+    assert result['price_source'] == SOURCE_RATE_TABLE
+    assert result['unit_price'] == 10.0
+    assert svc.writes['order']['price_list_id'] == 701
+
+
+def test_supplier_scoped_price_list_hit_when_supplier_matches():
+    """订单供应商与某张价目表一致时，该表可命中（不限供应商的表无对应明细）。"""
+    tables = [
+        _table(701, 'PL-SAME', 'standard', supplier_party_id=None),
+        _table(702, 'PL-SAME', 'standard', supplier_party_id=501),
+    ]
+    records = [
+        dict(_record(1, 12, item_id=999), _table_id=701),
+        dict(_record(2, 8), _table_id=702),
+    ]
+    svc = _FakePricingService(_line(10), _order(), tables=tables, records=records)
+
+    result = svc.price_line(9101, force=True)
+
+    assert result['price_source'] == SOURCE_RATE_TABLE
+    assert result['unit_price'] == 8.0
+    assert svc.writes['order']['price_list_id'] == 702

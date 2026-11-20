@@ -98,6 +98,16 @@
             @saved="handleRefresh"
           />
         </template>
+
+        <!-- 供应商寻源：谈判报价对比（仅 supplier_negotiation 生效） -->
+        <template #section-bid_comparison="{ data }">
+          <BidComparison
+            v-if="objectType === 'supplier_negotiation' && id && id !== 'new'"
+            :negotiation-id="Number(id)"
+            :negotiation="data"
+            @updated="handleRefresh"
+          />
+        </template>
       </DetailPage>
 
       <div v-else class="odp-empty">
@@ -135,6 +145,7 @@ import { useTabStore } from '@/stores/tabStore'
 import DetailPage from '@/components/common/DetailPage/DetailPage.vue'
 import { AppButton, AppIcon } from '@/components/common'
 import PermissionConfigPanel from '@/views/SystemManagement/components/PermissionConfigPanel.vue'
+import BidComparison from '@/components/common/ObjectPage/BidComparison.vue'
 import StateTransitionButtons from '@/components/bo/StateTransitionButtons.vue'
 import MilestoneTimeline from '@/components/bo/MilestoneTimeline.vue'
 import PrintPanel from '@/components/print/PrintPanel.vue'

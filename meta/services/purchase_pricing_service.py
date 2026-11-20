@@ -356,7 +356,7 @@ class PurchasePricingService:
         return self._scoped_tables(order, None)
 
     def _scoped_tables(self, order, types: Optional[tuple]) -> List[Dict[str, Any]]:
-        sql = ("SELECT id, code, name, type, currency, owner_org_id "
+        sql = ("SELECT id, code, name, type, currency, owner_org_id, supplier_party_id "
                "  FROM rate_tables WHERE status = 'approved' "
                "   AND COALESCE(scope_bo, 'sales_order') = 'purchase_order'")
         params: List[Any] = []
@@ -373,6 +373,12 @@ class PurchasePricingService:
         rows = self._query(sql, params)
         org_id = order.get('purchase_org_id')
         matched = [r for r in rows if r.get('owner_org_id') in (None, '') or r.get('owner_org_id') == org_id]
+        supplier_id = order.get('supplier_party_id')
+        if supplier_id not in (None, ''):
+            # 订单有供应商时，只保留未限定供应商、或限定为同一供应商的价表
+            matched = [r for r in matched
+                       if r.get('supplier_party_id') in (None, '')
+                       or r.get('supplier_party_id') == supplier_id]
         return matched
 
     def _pick_from_table(self, rate_table_id, source, item_id, qty, price_date,

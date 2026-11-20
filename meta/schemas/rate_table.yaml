@@ -126,7 +126,7 @@ fields:
     required: false
     nullable: true
     max_length: 30
-    description: 价目表类型（standard / contract / promotion），空 = 标准价目表
+    description: 价目表类型（standard / contract / promotion / quotation / quote / agreement / bpa），空 = 标准价目表
     enum_values:
       - value: standard
         label: 标准价目表
@@ -137,6 +137,18 @@ fields:
       - value: promotion
         label: 促销价目表
         color: warning
+      - value: quotation
+        label: 询价报价
+        color: info
+      - value: quote
+        label: 报价单
+        color: info
+      - value: agreement
+        label: 协议价
+        color: success
+      - value: bpa
+        label: 一揽子协议
+        color: success
     semantics:
       meaning: 价目表业务类型
     ui:

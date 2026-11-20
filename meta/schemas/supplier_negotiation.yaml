@@ -1,0 +1,422 @@
+# 供应商寻源 — 谈判头（RFQ / RFI）
+# 依据: docs/specs/spec-supplier-sourcing-object-model-2026-11-20.md v1.2 §4.3 / §6 / §9
+#
+# 定位: 单一聚合根。RFQ / RFI 用 negotiation_type 区分。
+#   ① 写面只经 /api/v2/supplier-sourcing 端点（generic_api_mode: read_only）；
+#   ② 授标真源在 supplier_response_line，头不存 award_status；
+#   ③ 状态迁移声明式（rules），发布/关闭/评估/取消同时受状态守卫。
+id: supplier_negotiation
+name: 供应商谈判
+table_name: supplier_negotiations
+description: 供应商寻源谈判（询价 / 信息征询）
+display_name_field: negotiation_no
+generic_api_mode: read_only
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 供应商询价/信息征询
+  category: business_object
+  business_key: [negotiation_no]
+  aliases:
+    - 询价单
+    - RFQ
+    - RFI
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+authorization:
+  check: true
+  permissions:
+    read: supplier_negotiation:read
+    list: supplier_negotiation:read
+    create: supplier_negotiation:create
+    update: supplier_negotiation:update
+    delete: supplier_negotiation:delete
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    ui: { widget: number, hidden_in_form: true, editable: false }
+
+  - id: negotiation_no
+    name: 谈判编号
+    type: string
+    db_column: negotiation_no
+    required: true
+    unique: true
+    description: 发布后不可修改
+    ui: { widget: input, editable: false }
+
+  - id: title
+    name: 标题
+    type: string
+    db_column: title
+    required: true
+    ui: { widget: input }
+
+  - id: negotiation_type
+    name: 类型
+    type: string
+    db_column: negotiation_type
+    required: true
+    default: rfq
+    enum_values: [rfq, rfi]
+    ui: { widget: select }
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    default: draft
+    enum_values: [draft, published, closed, evaluating, awarded, cancelled]
+    ui: { widget: select, editable: false }
+
+  - id: purchase_org_id
+    name: 采购组织
+    type: integer
+    db_column: purchase_org_id
+    required: true
+    semantics:
+      display: { type: association, target_type: org, display_field: name }
+    ui: { widget: select, relation: org }
+
+  - id: buyer_user_id
+    name: 采购员
+    type: integer
+    db_column: buyer_user_id
+    required: true
+    semantics:
+      display: { type: association, target_type: user, display_field: name }
+    ui: { widget: select, relation: user }
+
+  - id: currency_id
+    name: 币种
+    type: integer
+    db_column: currency_id
+    semantics:
+      display: { type: association, target_type: currency, display_field: code }
+    ui: { widget: select, relation: currency }
+
+  - id: due_at
+    name: 响应截止
+    type: datetime
+    db_column: due_at
+    required: true
+    ui: { widget: datetime }
+
+  - id: published_at
+    name: 发布时间
+    type: datetime
+    db_column: published_at
+    ui: { widget: datetime, editable: false, hidden_in_form: true }
+
+  - id: closed_at
+    name: 关闭时间
+    type: datetime
+    db_column: closed_at
+    ui: { widget: datetime, editable: false, hidden_in_form: true }
+
+  - id: awarded_at
+    name: 授标时间
+    type: datetime
+    db_column: awarded_at
+    ui: { widget: datetime, editable: false, hidden_in_form: true }
+
+  - id: visibility_mode
+    name: 报价可见性
+    type: string
+    db_column: visibility_mode
+    required: true
+    default: sealed
+    enum_values: [open, blind, sealed]
+    ui: { widget: select }
+
+  - id: allow_late_response
+    name: 接受迟到报价
+    type: boolean
+    db_column: allow_late_response
+    default: false
+    ui: { widget: switch }
+
+  - id: allow_over_award
+    name: 允许超量授标
+    type: boolean
+    db_column: allow_over_award
+    default: false
+    ui: { widget: switch }
+
+  - id: allow_multi_currency
+    name: 允许多币种报价
+    type: boolean
+    db_column: allow_multi_currency
+    default: false
+    ui: { widget: switch }
+
+  - id: award_outcome
+    name: 授标产出
+    type: string
+    db_column: award_outcome
+    required: true
+    default: po
+    enum_values: [po, price_only]
+    description: po=生成采购订单草稿；price_only=仅写价格事实
+    ui: { widget: select }
+
+  - id: requisition_id
+    name: 来源请购
+    type: integer
+    db_column: requisition_id
+    semantics:
+      display: { type: association, target_type: requisition, display_field: requisition_no }
+    ui: { widget: select, relation: requisition }
+
+  - id: parent_negotiation_id
+    name: 来源谈判
+    type: integer
+    db_column: parent_negotiation_id
+    semantics:
+      display: { type: association, target_type: supplier_negotiation, display_field: negotiation_no }
+    ui: { widget: select, relation: supplier_negotiation }
+
+  - id: revision_no
+    name: 轮次
+    type: integer
+    db_column: revision_no
+    default: 1
+    ui: { widget: number, editable: false }
+
+  - id: style_code
+    name: 样式
+    type: string
+    db_column: style_code
+    ui: { widget: input, hidden_in_form: true }
+
+  - id: approval_status
+    name: 审批状态
+    type: string
+    db_column: approval_status
+    default: none
+    enum_values: [none, pending, approved, rejected]
+    ui: { widget: select, editable: false }
+
+  - id: default_payment_term_id
+    name: 付款条件
+    type: integer
+    db_column: default_payment_term_id
+    semantics:
+      display: { type: association, target_type: payment_term, display_field: name }
+    ui: { widget: select, relation: payment_term }
+
+  - id: incoterm_code
+    name: 贸易条款
+    type: string
+    db_column: incoterm_code
+    ui: { widget: input }
+
+  - id: remarks
+    name: 备注
+    type: text
+    db_column: remarks
+    ui: { widget: textarea }
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    ui: { widget: datetime, editable: false, hidden_in_form: true }
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    ui: { widget: datetime, editable: false, hidden_in_form: true }
+
+rules:
+  - id: publish_negotiation
+    name: 发布询价
+    type: state_transition
+    action_ref: supplier_negotiation:publish
+    state_field: status
+    from_states: [draft]
+    to_state: published
+    triggers: [before_update]
+    ui_hints:
+      label: 发布
+      icon: send
+      confirm_message: "发布后供应商可见，确定发布？"
+
+  - id: close_negotiation
+    name: 关闭询价
+    type: state_transition
+    action_ref: supplier_negotiation:close
+    state_field: status
+    from_states: [published]
+    to_state: closed
+    triggers: [before_update]
+    ui_hints:
+      label: 关闭
+      icon: archive
+
+  - id: start_evaluation
+    name: 开始评估
+    type: state_transition
+    action_ref: supplier_negotiation:start_evaluation
+    state_field: status
+    from_states: [closed]
+    to_state: evaluating
+    triggers: [before_update]
+    ui_hints:
+      label: 开始评估
+      icon: search
+
+  - id: cancel_negotiation
+    name: 取消询价
+    type: state_transition
+    action_ref: supplier_negotiation:cancel
+    state_field: status
+    from_states: [draft, published, closed, evaluating]
+    to_state: cancelled
+    triggers: [before_update]
+    ui_hints:
+      label: 取消
+      icon: close
+      confirm_message: "取消后不可恢复，确定取消？"
+
+  - id: award_negotiation
+    name: 授标
+    type: state_transition
+    action_ref: supplier_negotiation:award
+    state_field: status
+    from_states: [evaluating]
+    to_state: awarded
+    triggers: [before_update]
+    ui_hints:
+      hidden: true
+
+indexes:
+  - fields: [negotiation_no]
+    unique: true
+    name: uidx_supplier_negotiation_no
+  - fields: [status, due_at]
+    name: idx_sn_status_due
+  - fields: [parent_negotiation_id]
+    name: idx_sn_parent
+
+relations:
+  - id: supplier_negotiation_to_org
+    name: 采购组织
+    type: reference
+    target: org
+    source_field: purchase_org_id
+    target_field: id
+    cardinality: N:1
+  - id: supplier_negotiation_to_buyer
+    name: 采购员
+    type: reference
+    target: user
+    source_field: buyer_user_id
+    target_field: id
+    cardinality: N:1
+  - id: supplier_negotiation_to_currency
+    name: 币种
+    type: reference
+    target: currency
+    source_field: currency_id
+    target_field: id
+    cardinality: N:1
+  - id: supplier_negotiation_to_requisition
+    name: 来源请购
+    type: reference
+    target: requisition
+    source_field: requisition_id
+    target_field: id
+    cardinality: N:1
+  - id: supplier_negotiation_to_parent
+    name: 来源谈判
+    type: reference
+    target: supplier_negotiation
+    source_field: parent_negotiation_id
+    target_field: id
+    cardinality: N:1
+
+ui_view_config:
+  skip_auto_menu: true
+  showChangeHistory: true
+  list:
+    detail_mode: drawer
+    title: 供应商寻源
+    markers:
+      overdue:
+        field: due_at
+        status_field: status
+        terminal: [awarded, cancelled, closed]
+      evaluating:
+        field: status
+        values: [evaluating]
+    queues:
+      - { id: all, label: 全部 }
+      - { id: mine, label: 我的队列, filter: { buyer_user_id: $current_user } }
+      - { id: evaluating, label: 待授标, filter: { status: evaluating } }
+      - { id: draft, label: 草稿, filter: { status: draft } }
+    columns:
+      - { field: negotiation_no, width: 160, sortable: true }
+      - { field: title, width: 220 }
+      - { field: negotiation_type, width: 90 }
+      - { field: status, width: 110 }
+      - { field: due_at, width: 160, sortable: true }
+      - { field: buyer_user_id, width: 140 }
+    defaultSort: { field: due_at, order: desc }
+
+  detail:
+    layout: tabs
+    title: "{record.negotiation_no} 详情"
+    tabs:
+      - id: stage
+        label: 阶段
+        type: stage_indicator
+        order: 5
+        props:
+          current_field: status
+          stages:
+            - { code: draft, label: 草稿 }
+            - { code: published, label: 已发布 }
+            - { code: closed, label: 已截止 }
+            - { code: evaluating, label: 评估中 }
+            - { code: awarded, label: 已授标 }
+            - { code: cancelled, label: 已取消 }
+      - id: basic
+        label: 基本信息
+        type: fields
+        order: 10
+        fields: [negotiation_no, title, negotiation_type, status, purchase_org_id, buyer_user_id, currency_id, due_at, visibility_mode, award_outcome, allow_late_response, allow_over_award, allow_multi_currency, requisition_id, parent_negotiation_id, revision_no, approval_status, default_payment_term_id, incoterm_code, remarks]
+      - id: lines
+        label: 需求行
+        type: association
+        order: 20
+        association: supplier_negotiation_line
+      - id: suppliers
+        label: 受邀供应商
+        type: association
+        order: 30
+        association: supplier_negotiation_supplier
+      - id: responses
+        label: 供应商报价
+        type: association
+        order: 40
+        association: supplier_response
+      - id: bid_comparison
+        label: 比价与授标
+        type: custom
+        order: 60
+      - id: history
+        label: 活动时间线
+        type: history
+        order: 90

@@ -1,0 +1,370 @@
+# 供应商寻源 — 供应商报价（响应头）
+# 依据: spec.md §4；DDL: meta/migrations/v325__supplier_sourcing.py
+#
+# 定位: supplier_negotiation 的供应商报价头（按轮次 revision_no 形成修订）。
+#   ① 唯一 = UNIQUE(response_no) + UNIQUE(negotiation_id, supplier_party_id, revision_no)；
+#   ② response_no 由服务层生成，YAML 不声明 numbering；
+#   ③ 不落缓存列：total_amount / award_status 一律不建；
+#      有效响应 = 同谈判同供应商 revision_no 最大且 status != withdrawn；
+#   ④ 授标真源在 supplier_response_line，头只保留 awarded_at 汇总时间。
+
+id: supplier_response
+name: 供应商报价
+table_name: supplier_responses
+description: 供应商报价（按轮次修订；授标真源在报价行）
+display_name_field: response_no
+parent_object: supplier_negotiation
+generic_api_mode: full
+aspects: [audit_aspect]
+
+hierarchy:
+  enabled: true
+  parent_field: negotiation_id
+
+semantics:
+  meaning: 供应商报价
+  category: business_document
+  business_key: [response_no]
+  aliases:
+    - 报价
+    - 响应
+    - quotation
+
+deletion_policy:
+  # 父谈判删除时报价跟随
+  mode: cascade
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude:
+      - id
+      - created_at
+      - updated_at
+  delete:
+    enabled: true
+    fields: business_only
+    exclude:
+      - id
+      - created_at
+      - updated_at
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: response_no
+    name: 报价编号
+    type: string
+    db_column: response_no
+    required: true
+    unique: true
+    max_length: 64
+    description: 报价编号（由服务层生成）
+    semantics:
+      meaning: 报价业务编号
+      data_category: code
+      searchable: true
+    ui: { widget: input, editable: false }
+
+  - id: negotiation_id
+    name: 所属谈判
+    type: integer
+    db_column: negotiation_id
+    required: true
+    description: 所属询价谈判（父字段）
+    semantics:
+      meaning: 所属谈判
+      display:
+        type: association
+        target_type: supplier_negotiation
+        display_field: negotiation_no
+    ui: { widget: select, relation: supplier_negotiation, hidden_in_form: true }
+
+  - id: supplier_party_id
+    name: 供应商
+    type: integer
+    db_column: supplier_party_id
+    required: true
+    description: 报价供应商（party 主体）
+    semantics:
+      meaning: 报价供应商
+      display:
+        type: association
+        target_type: party
+        display_field: name
+      filterable: true
+      filter_type: relation
+      filter_label: 供应商
+      filter_scope: local
+    ui: { widget: select, relation: party, multiple: false }
+
+  - id: revision_no
+    name: 轮次
+    type: integer
+    db_column: revision_no
+    required: true
+    default: 1
+    description: 报价修订轮次（同谈判同供应商内唯一）
+    semantics:
+      meaning: 报价轮次
+    ui: { widget: number, editable: false }
+
+  - id: status
+    name: 报价状态
+    type: string
+    db_column: status
+    required: true
+    default: submitted
+    enum_values:
+      - { value: submitted, label: 已提交, color: primary, category: active, is_initial: true }
+      - { value: shortlisted, label: 已入选, color: info, category: active }
+      - { value: awarded, label: 已中标, color: success, category: inactive }
+      - { value: partially_awarded, label: 部分中标, color: success, category: inactive }
+      - { value: lost, label: 未中标, color: info, category: inactive }
+      - { value: disqualified, label: 不合格, color: danger, category: inactive }
+      - { value: withdrawn, label: 已撤回, color: info, category: inactive }
+      - { value: expired, label: 已过期, color: warning, category: inactive }
+    description: 报价状态（授标 / 撤回 / 过期由服务层维护）
+    semantics:
+      meaning: 报价状态
+      filterable: true
+      filter_type: enum
+      filter_label: 报价状态
+      filter_scope: local
+    ui: { widget: select, editable: false }
+
+  - id: submitted_at
+    name: 提交时间
+    type: datetime
+    db_column: submitted_at
+    nullable: true
+    description: 报价提交时间（服务层写入）
+    semantics:
+      meaning: 报价提交时间
+    ui: { widget: datetime, editable: false, hidden_in_form: true }
+
+  - id: currency_id
+    name: 币种
+    type: integer
+    db_column: currency_id
+    nullable: true
+    description: 报价币种
+    semantics:
+      meaning: 报价币种
+      display:
+        type: association
+        target_type: currency
+        display_field: name
+    ui: { widget: select, relation: currency, multiple: false, clearable: true }
+
+  - id: fx_rate
+    name: 汇率
+    type: number
+    db_column: fx_rate
+    nullable: true
+    description: 报价币种对本位币汇率（可空）
+    constraints:
+      - type: numeric_range
+        decimal_places: 8
+    semantics:
+      meaning: 报价汇率
+    ui: { widget: number }
+
+  - id: incoterm_code
+    name: 贸易条款
+    type: string
+    db_column: incoterm_code
+    nullable: true
+    max_length: 16
+    description: 报价采用的贸易条款（如 FOB / CIF）
+    ui: { widget: input }
+
+  - id: payment_term_id
+    name: 付款条件
+    type: integer
+    db_column: payment_term_id
+    nullable: true
+    description: 报价付款条件
+    semantics:
+      meaning: 报价付款条件
+      display:
+        type: association
+        target_type: payment_term
+        display_field: name
+    ui: { widget: select, relation: payment_term, multiple: false }
+
+  - id: valid_from
+    name: 有效期起
+    type: date
+    db_column: valid_from
+    nullable: true
+    description: 报价有效期开始（含）
+    semantics:
+      meaning: 报价有效期起
+    ui: { widget: date }
+
+  - id: valid_to
+    name: 有效期止
+    type: date
+    db_column: valid_to
+    nullable: true
+    description: 报价有效期结束（含）
+    semantics:
+      meaning: 报价有效期止
+    ui: { widget: date }
+
+  - id: awarded_at
+    name: 授标时间
+    type: datetime
+    db_column: awarded_at
+    nullable: true
+    description: 授标时间（由授标服务写入）
+    semantics:
+      meaning: 授标时间
+    ui: { widget: datetime, editable: false, hidden_in_form: true }
+
+  - id: remarks
+    name: 备注
+    type: text
+    db_column: remarks
+    ui: { widget: textarea }
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+    ui: { widget: datetime, hidden_in_form: true, editable: false }
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+    ui: { widget: datetime, hidden_in_form: true, editable: false }
+
+indexes:
+  - fields: [response_no]
+    unique: true
+    name: uidx_supplier_response_no
+  - fields: [negotiation_id, supplier_party_id, revision_no]
+    unique: true
+    name: uidx_supplier_response_revision
+  - fields: [negotiation_id, status]
+    name: idx_sr_negotiation
+  - fields: [supplier_party_id]
+    name: idx_sr_supplier
+
+relations:
+  - id: supplier_response_to_negotiation
+    name: 所属谈判
+    type: reference
+    target: supplier_negotiation
+    source_field: negotiation_id
+    target_field: id
+    cardinality: N:1
+    description: 所属询价谈判引用
+  - id: supplier_response_to_party
+    name: 供应商
+    type: reference
+    target: party
+    source_field: supplier_party_id
+    target_field: id
+    cardinality: N:1
+    description: 报价供应商引用
+  - id: supplier_response_to_currency
+    name: 币种
+    type: reference
+    target: currency
+    source_field: currency_id
+    target_field: id
+    cardinality: N:1
+    description: 报价币种引用（可空）
+  - id: supplier_response_to_payment_term
+    name: 付款条件
+    type: reference
+    target: payment_term
+    source_field: payment_term_id
+    target_field: id
+    cardinality: N:1
+    description: 报价付款条件引用（可空）
+
+ui_view_config:
+  # 作为谈判头详情页的「供应商报价」分区，不单独成菜单
+  skip_auto_menu: true
+  list:
+    detail_mode: drawer
+    title: 供应商报价
+    columns:
+      - { field: response_no, width: 160, sortable: true }
+      - { field: supplier_party_id, width: 220 }
+      - { field: revision_no, width: 80 }
+      - { field: status, width: 120, filterable: true, filter_type: select }
+      - { field: currency_id, width: 100 }
+      - { field: submitted_at, width: 160, format: datetime }
+      - { field: valid_from, width: 120, format: date }
+      - { field: valid_to, width: 120, format: date }
+      - { field: awarded_at, width: 160, format: datetime }
+    selection:
+      enabled: true
+      mode: multiple
+    searchFields: [response_no]
+    defaultSort:
+      field: response_no
+      order: desc
+
+  form:
+    title: 供应商报价信息
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [response_no, supplier_party_id]
+          - fields: [revision_no, status]
+      - title: 报价条件
+        columns:
+          - fields: [currency_id, fx_rate]
+          - fields: [incoterm_code, payment_term_id]
+      - title: 提交与有效期
+        columns:
+          - fields: [submitted_at]
+          - fields: [valid_from, valid_to]
+      - title: 授标与备注
+        columns:
+          - fields: [awarded_at]
+          - fields: [remarks]
+
+  detail:
+    layout: tabs
+    title: "{record.response_no} 报价详情"
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        order: 10
+        fields: [response_no, supplier_party_id, revision_no, status, submitted_at, currency_id, fx_rate, incoterm_code, payment_term_id, valid_from, valid_to, awarded_at, remarks]
+      - id: lines
+        label: 报价行
+        type: association
+        order: 20
+        association: supplier_response_line

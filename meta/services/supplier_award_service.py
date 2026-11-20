@@ -1,0 +1,531 @@
+# -*- coding: utf-8 -*-
+"""供应商授标服务：行级拆分授标 + 价格事实回写 + PO 草稿。
+
+依据: spec.md §6.4（实现契约）
+      docs/specs/spec-supplier-sourcing-object-model-2026-11-20.md v1.2
+
+口径:
+  · 授标真源 = `supplier_response_lines.award_status / awarded_qty / award_reason`，
+    不落任何缓存列；谈判行完成度由 `SUM(awarded_qty)` 派生；
+  · 前置：谈判 `evaluating`；`award_outcome ∈ po/price_only` 且与头一致；
+  · `allow_over_award=0` 时同一谈判行累计授标不得超过行数量；
+  · 价格事实写回 `rate_tables(type='quotation')` + `rate_records`，按
+    `source_negotiation_id + supplier_party_id` 幂等定位，重复授标不产生重复记录；
+  · PO 草稿按供应商分组；`NumberSequenceEngine` 拒绝事务内取号，
+    故 order_no 在开事务前统一分配。
+"""
+
+import json
+from datetime import date
+from typing import Any, Dict, List, Optional
+
+from meta.core.number_sequence_engine import NumberSequenceEngine
+from meta.services.supplier_negotiation_service import (
+    NEGOTIATION_LINE_TABLE,
+    RESPONSE_LINE_TABLE,
+    RESPONSE_TABLE,
+    SupplierSourcingError,
+    _first,
+    _inserted_id,
+    _load,
+    _now_text,
+    _transaction,
+    _write_audit,
+    effective_responses,
+    line_awarded_qty,
+)
+
+NEGOTIATION_AUDIT_OBJECT_TYPE = 'supplier_negotiation'
+RESPONSE_LINE_AUDIT_OBJECT_TYPE = 'supplier_response_line'
+
+#: 授标产出模式
+AWARD_OUTCOMES = ('po', 'price_only')
+
+#: 不改写响应头状态的状态（已退出竞争）
+FROZEN_RESPONSE_STATUSES = ('withdrawn', 'disqualified', 'expired')
+
+#: 允许超出授标的误差
+_QTY_TOLERANCE = 1e-9
+
+_PO_SEQUENCE_SQL = (
+    'SELECT seq.code, seq.pattern, seq.scope_fields, seq.date_field, '
+    '       seq.start_value, seq.on_exhaust '
+    '  FROM number_sequences seq '
+    '  JOIN type_definitions t ON t.number_sequence_id = seq.id '
+    " WHERE t.scope_bo = 'purchase_order' AND t.level = 'header' "
+    "   AND t.status = 'active' "
+    " ORDER BY (CASE WHEN t.code = 'PO_STD' THEN 0 ELSE 1 END), t.id LIMIT 1")
+
+
+def _number(value: Any) -> Optional[float]:
+    if value in (None, ''):
+        return None
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _currency_code(ds, currency_id: Any) -> Optional[str]:
+    """币种 id → code；主数据缺失时返回 None。"""
+    if currency_id in (None, ''):
+        return None
+    row = _first(ds, 'SELECT code FROM currencies WHERE id = ?', [currency_id])
+    return row.get('code') if row else None
+
+
+def _today() -> str:
+    return date.today().isoformat()
+
+
+# ---------------------------------------------------------------------------
+# 取号（必须在业务事务外）
+# ---------------------------------------------------------------------------
+
+def _allocate_po_numbers(ds, supplier_ids: List[Any]) -> Dict[int, str]:
+    """为一组供应商各分配一个 PO 号；序列缺失抛错（不静默生成假号）。"""
+    rows = ds.query(_PO_SEQUENCE_SQL, [])
+    if not rows:
+        raise SupplierSourcingError(
+            'PO_SEQUENCE_MISSING',
+            '未找到采购订单编号序列绑定（type_definitions / number_sequences）',
+            hint='请确认 PO_STD 单据类型已绑定编号序列', status_code=500)
+    config = dict(rows[0])
+    engine = NumberSequenceEngine(ds)
+    order_date = _today()
+    numbers: Dict[int, str] = {}
+    for supplier_id in supplier_ids:
+        numbers[int(supplier_id)] = engine.allocate(
+            config, {}, {'order_date': order_date})
+    return numbers
+
+
+# ---------------------------------------------------------------------------
+# 授标
+# ---------------------------------------------------------------------------
+
+def _load_response_rows(ds, response_line_ids: List[int]) -> Dict[int, Dict[str, Any]]:
+    if not response_line_ids:
+        return {}
+    placeholders = ', '.join('?' * len(response_line_ids))
+    rows = ds.query(
+        'SELECT l.*, r.negotiation_id AS negotiation_id, '
+        '       r.supplier_party_id AS supplier_party_id, '
+        '       r.status AS response_status, r.response_no AS response_no, '
+        '       r.currency_id AS response_currency_id '
+        '  FROM {0} l JOIN {1} r ON r.id = l.response_id '
+        ' WHERE l.id IN ({2})'.format(RESPONSE_LINE_TABLE, RESPONSE_TABLE,
+                                      placeholders), response_line_ids)
+    return {int(row['id']): row for row in rows}
+
+
+def _load_negotiation_lines(ds, negotiation_id: Any) -> Dict[int, Dict[str, Any]]:
+    rows = ds.query(
+        'SELECT * FROM {0} WHERE negotiation_id = ?'.format(
+            NEGOTIATION_LINE_TABLE), [negotiation_id])
+    return {int(row['id']): row for row in rows}
+
+
+def _existing_awarded_on_rows(ds, response_line_ids: List[int]) -> Dict[int, float]:
+    """查询这些响应行当前已记录（award_status='awarded'）的授标量。"""
+    if not response_line_ids:
+        return {}
+    placeholders = ', '.join('?' * len(response_line_ids))
+    rows = ds.query(
+        'SELECT id, awarded_qty FROM {0} '
+        " WHERE award_status = 'awarded' AND id IN ({1})".format(
+            RESPONSE_LINE_TABLE, placeholders), response_line_ids)
+    return {int(row['id']): float(row.get('awarded_qty') or 0) for row in rows}
+
+
+def award(ds, negotiation_id: Any, awards: List[Dict[str, Any]], *,
+          user_id: Any = None, award_outcome: Optional[str] = None,
+          reason: str = '', approval_task_id: Any = None,
+          now: Any = None) -> Dict[str, Any]:
+    """行级授标：校验 → 写响应行 / 响应头 / 谈判 → 价格事实 → PO 草稿。"""
+    negotiation = _load(ds, negotiation_id)
+    if str(negotiation.get('status')) != 'evaluating':
+        raise SupplierSourcingError(
+            'NEGOTIATION_NOT_EVALUATING',
+            '谈判 {0} 当前状态 {1}，只有 evaluating 才能授标'.format(
+                negotiation.get('negotiation_no'), negotiation.get('status')),
+            status_code=409)
+    if not isinstance(awards, list) or not awards:
+        raise SupplierSourcingError('AWARDS_REQUIRED', '授标明细不能为空')
+
+    header_outcome = str(negotiation.get('award_outcome') or 'po')
+    outcome = str(award_outcome or header_outcome)
+    if outcome not in AWARD_OUTCOMES:
+        raise SupplierSourcingError(
+            'AWARD_OUTCOME_INVALID', '授标产出模式必须是 po / price_only')
+    if outcome != header_outcome:
+        raise SupplierSourcingError(
+            'AWARD_OUTCOME_MISMATCH',
+            '授标产出模式 {0} 与谈判头 {1} 不一致'.format(outcome, header_outcome))
+
+    prepared: List[Dict[str, Any]] = []
+    for item in awards:
+        if not isinstance(item, dict):
+            raise SupplierSourcingError('AWARD_INVALID', '授标明细格式非法')
+        line_id = item.get('response_line_id')
+        awarded_qty = _number(item.get('awarded_qty'))
+        if line_id in (None, ''):
+            raise SupplierSourcingError('AWARD_LINE_REQUIRED', '授标明细缺少 response_line_id')
+        if awarded_qty is None or awarded_qty <= 0:
+            raise SupplierSourcingError(
+                'AWARD_QTY_INVALID',
+                '响应行 {0} 的授标数量必须大于 0'.format(line_id))
+        prepared.append({
+            'response_line_id': int(line_id),
+            'awarded_qty': awarded_qty,
+            'award_reason': item.get('award_reason') or reason or None,
+        })
+
+    response_rows = _load_response_rows(
+        ds, [item['response_line_id'] for item in prepared])
+    negotiation_lines = _load_negotiation_lines(ds, negotiation_id)
+    allow_over_award = bool(negotiation.get('allow_over_award'))
+
+    requested_by_line: Dict[int, float] = {}
+    for item in prepared:
+        row = response_rows.get(item['response_line_id'])
+        if not row:
+            raise SupplierSourcingError(
+                'RESPONSE_LINE_NOT_FOUND',
+                '响应行 {0} 不存在'.format(item['response_line_id']), status_code=404)
+        if int(row.get('negotiation_id')) != int(negotiation_id):
+            raise SupplierSourcingError(
+                'RESPONSE_LINE_MISMATCH',
+                '响应行 {0} 不属于谈判 {1}'.format(
+                    item['response_line_id'], negotiation_id))
+        if str(row.get('response_status')) == 'withdrawn':
+            raise SupplierSourcingError(
+                'RESPONSE_WITHDRAWN',
+                '报价 {0} 已撤回，不能授标'.format(row.get('response_no')))
+        neg_line_id = int(row.get('negotiation_line_id'))
+        if neg_line_id not in negotiation_lines:
+            raise SupplierSourcingError(
+                'RESPONSE_LINE_MISMATCH',
+                '响应行 {0} 关联的谈判行不在本谈判内'.format(item['response_line_id']))
+        requested_by_line[neg_line_id] = (
+            requested_by_line.get(neg_line_id, 0.0) + item['awarded_qty'])
+
+    if not allow_over_award:
+        existing = line_awarded_qty(ds, negotiation_id)
+        # 重复授标同一响应行时，先剔除该行原有数量，避免被误判为超量
+        reawarded = _existing_awarded_on_rows(
+            ds, [item['response_line_id'] for item in prepared])
+        for neg_line_id, added in requested_by_line.items():
+            line_qty = float(negotiation_lines[neg_line_id].get('qty') or 0)
+            same_rows = sum(
+                reawarded.get(item['response_line_id'], 0.0) for item in prepared
+                if int(response_rows[item['response_line_id']]
+                       .get('negotiation_line_id')) == neg_line_id)
+            total = existing.get(neg_line_id, 0.0) - same_rows + added
+            if total > line_qty + _QTY_TOLERANCE:
+                raise SupplierSourcingError(
+                    'AWARD_OVER_QTY',
+                    '谈判行 {0} 累计授标 {1} 超过需求数量 {2}'.format(
+                        negotiation_lines[neg_line_id].get('line_no'),
+                        total, line_qty),
+                    hint='如需超量授标请先开启 allow_over_award')
+
+    awarded_rows: List[Dict[str, Any]] = []
+    for item in prepared:
+        row = response_rows[item['response_line_id']]
+        neg_line = negotiation_lines[int(row['negotiation_line_id'])]
+        merged = dict(row)
+        merged.update({
+            'response_line_id': int(row['id']),
+            'line_no': neg_line.get('line_no'),
+            'item_id': neg_line.get('item_id'),
+            'description': neg_line.get('description'),
+            'uom_id': row.get('uom_id') or neg_line.get('uom_id'),
+            'currency_id': row.get('response_currency_id') or negotiation.get('currency_id'),
+            'awarded_qty': item['awarded_qty'],
+            'award_reason': item['award_reason'],
+        })
+        awarded_rows.append(merged)
+
+    # 取号必须在事务外（NumberSequenceEngine 硬约束）
+    order_nos: Dict[int, str] = {}
+    if outcome == 'po':
+        new_supplier_ids = _suppliers_needing_po(ds, awarded_rows)
+        if new_supplier_ids:
+            order_nos = _allocate_po_numbers(ds, new_supplier_ids)
+
+    stamp = _now_text(now)
+    with _transaction(ds):
+        for item in prepared:
+            ds.execute(
+                'UPDATE {0} SET award_status = ?, awarded_qty = ?, '
+                ' award_reason = ?, awarded_at = ?, updated_at = ? WHERE id = ?'
+                .format(RESPONSE_LINE_TABLE),
+                ['awarded', item['awarded_qty'], item['award_reason'],
+                 stamp, stamp, item['response_line_id']])
+            _write_audit(
+                ds, RESPONSE_LINE_AUDIT_OBJECT_TYPE, item['response_line_id'],
+                'award', user_id=user_id,
+                extra={'awarded_qty': item['awarded_qty'],
+                       'reason': item['award_reason'] or reason,
+                       'approval_task_id': approval_task_id,
+                       'negotiation_id': negotiation_id}, now=stamp)
+
+        _refresh_response_statuses(ds, negotiation_id, stamp, user_id=user_id)
+        ds.execute(
+            'UPDATE {0} SET status = ?, awarded_at = ?, updated_at = ? WHERE id = ?'
+            .format('supplier_negotiations'),
+            ['awarded', stamp, stamp, negotiation_id])
+
+        rate_table_id = project_price_facts(
+            ds, negotiation, awarded_rows, user_id=user_id)
+        purchase_order_ids: List[int] = []
+        if outcome == 'po':
+            purchase_order_ids = create_po_drafts(
+                ds, negotiation, awarded_rows, user_id=user_id,
+                order_nos=order_nos)
+
+    return {
+        'negotiation_id': int(negotiation_id),
+        'award_outcome': outcome,
+        'awarded_line_count': len(prepared),
+        'rate_table_id': rate_table_id,
+        'purchase_order_ids': purchase_order_ids,
+    }
+
+
+def _refresh_response_statuses(ds, negotiation_id: Any, stamp: str, *,
+                               user_id: Any = None) -> None:
+    """按完成度刷新有效响应头：awarded / partially_awarded / lost。"""
+    responses = effective_responses(ds, negotiation_id)
+    if not responses:
+        return
+    response_ids = [int(row['id']) for row in responses]
+    placeholders = ', '.join('?' * len(response_ids))
+    stats = ds.query(
+        'SELECT response_id, '
+        '       COUNT(1) AS total, '
+        "       SUM(CASE WHEN award_status = 'awarded' THEN 1 ELSE 0 END) AS awarded_lines, "
+        "       SUM(CASE WHEN award_status = 'awarded' THEN awarded_qty ELSE 0 END) AS awarded_qty "
+        '  FROM {0} WHERE response_id IN ({1}) GROUP BY response_id'.format(
+            RESPONSE_LINE_TABLE, placeholders), response_ids)
+    by_response = {int(row['response_id']): row for row in stats}
+    for response in responses:
+        status = str(response.get('status'))
+        if status in FROZEN_RESPONSE_STATUSES:
+            continue
+        stat = by_response.get(int(response['id'])) or {}
+        awarded_lines = int(stat.get('awarded_lines') or 0)
+        total = int(stat.get('total') or 0)
+        if awarded_lines <= 0:
+            new_status = 'lost'
+        elif total and awarded_lines >= total:
+            new_status = 'awarded'
+        else:
+            new_status = 'partially_awarded'
+        ds.execute(
+            'UPDATE {0} SET status = ?, awarded_at = ?, updated_at = ? WHERE id = ?'
+            .format(RESPONSE_TABLE),
+            [new_status,
+             stamp if awarded_lines > 0 else response.get('awarded_at'),
+             stamp, int(response['id'])])
+
+
+# ---------------------------------------------------------------------------
+# 价格事实
+# ---------------------------------------------------------------------------
+
+def _resolve_rate_refs(ds) -> tuple:
+    """解析 key_schema_id / rate_type_id；缺失返回 (0, 0)。"""
+    key_row = _first(ds, 'SELECT id FROM key_schemas ORDER BY id LIMIT 1', [])
+    type_row = _first(
+        ds, "SELECT id FROM rate_types WHERE rate_class = 'price' ORDER BY id LIMIT 1", [])
+    return (int(key_row['id']) if key_row else 0,
+            int(type_row['id']) if type_row else 0)
+
+
+def project_price_facts(ds, negotiation: Dict[str, Any],
+                        awarded_rows: List[Dict[str, Any]], *,
+                        user_id: Any = None) -> Optional[int]:
+    """把授标结果写成报价价格事实；返回最后使用的 rate_table id。"""
+    if not awarded_rows:
+        return None
+    negotiation_id = negotiation.get('id')
+    negotiation_no = negotiation.get('negotiation_no')
+    key_schema_id, rate_type_id = _resolve_rate_refs(ds)
+    if not key_schema_id or not rate_type_id:
+        _write_audit(
+            ds, NEGOTIATION_AUDIT_OBJECT_TYPE, negotiation_id,
+            'project_price_facts_warning', user_id=user_id,
+            extra={'reason': 'missing_key_schema_or_rate_type',
+                   'key_schema_id': key_schema_id,
+                   'rate_type_id': rate_type_id})
+
+    groups: Dict[int, List[Dict[str, Any]]] = {}
+    for row in awarded_rows:
+        supplier_id = row.get('supplier_party_id')
+        if supplier_id in (None, ''):
+            continue
+        groups.setdefault(int(supplier_id), []).append(row)
+
+    stamp = _now_text()
+    last_table_id: Optional[int] = None
+    for supplier_id, rows in groups.items():
+        currency_id = rows[0].get('currency_id') or negotiation.get('currency_id')
+        currency = _currency_code(ds, currency_id) or str(currency_id or '')
+        table = _first(
+            ds, 'SELECT id FROM rate_tables WHERE source_negotiation_id = ? '
+                'AND supplier_party_id = ? ORDER BY id LIMIT 1',
+            [negotiation_id, supplier_id])
+        if table:
+            rate_table_id = int(table['id'])
+        else:
+            cursor = ds.execute(
+                'INSERT INTO rate_tables (code, name, type, scope_bo, status, '
+                ' currency, supplier_party_id, source_negotiation_id, '
+                ' created_at, updated_at) '
+                "VALUES (?, ?, 'quotation', 'purchase_order', 'approved', ?, ?, ?, ?, ?)",
+                ['SN-{0}-{1}'.format(negotiation_no, supplier_id),
+                 '{0} 报价 {1}'.format(negotiation_no, supplier_id),
+                 currency, supplier_id, negotiation_id, stamp, stamp])
+            rate_table_id = _inserted_id(cursor)
+        last_table_id = rate_table_id
+
+        row_ids = [int(row['response_line_id']) for row in rows]
+        placeholders = ', '.join('?' * len(row_ids))
+        ds.execute(
+            'DELETE FROM rate_records WHERE rate_table_id = ? '
+            'AND source_response_line_id IN ({0})'.format(placeholders),
+            [rate_table_id] + row_ids)
+
+        for row in rows:
+            keys = ({'item_id': row['item_id']} if row.get('item_id') not in (None, '')
+                    else {'description': row.get('description')})
+            ds.execute(
+                'INSERT INTO rate_records (code, rate_table_id, key_schema_id, '
+                ' keys, rate_type_id, rate, currency, rate_qty, qty_from, qty_to, '
+                ' source_response_line_id, status, priority, hit_policy, '
+                ' distribution_basis, created_at, updated_at) '
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', 100, "
+                " 'exclusive', 'none', ?, ?)",
+                ['SN-{0}-{1}-S{2}'.format(negotiation_no, row.get('line_no'), supplier_id),
+                 rate_table_id, key_schema_id,
+                 json.dumps(keys, ensure_ascii=False), rate_type_id,
+                 row.get('unit_price'), currency, 1,
+                 row.get('qty_from'), row.get('qty_to'),
+                 row['response_line_id'], stamp, stamp])
+    return last_table_id
+
+
+# ---------------------------------------------------------------------------
+# PO 草稿
+# ---------------------------------------------------------------------------
+
+def _suppliers_needing_po(ds, awarded_rows: List[Dict[str, Any]]) -> List[int]:
+    """过滤掉已存在 `source_quotation_line_id` 的行后，仍有新行的供应商。"""
+    row_ids = [int(row['response_line_id']) for row in awarded_rows]
+    existing = set()
+    if row_ids:
+        placeholders = ', '.join('?' * len(row_ids))
+        rows = ds.query(
+            'SELECT source_quotation_line_id FROM purchase_order_lines '
+            ' WHERE source_quotation_line_id IN ({0})'.format(placeholders), row_ids)
+        existing = {int(row['source_quotation_line_id']) for row in rows
+                    if row.get('source_quotation_line_id') is not None}
+    needed: List[int] = []
+    seen = set()
+    for row in awarded_rows:
+        supplier_id = row.get('supplier_party_id')
+        if supplier_id in (None, '') or int(row['response_line_id']) in existing:
+            continue
+        supplier_id = int(supplier_id)
+        if supplier_id not in seen:
+            seen.add(supplier_id)
+            needed.append(supplier_id)
+    return needed
+
+
+def _resolve_line_type_id(ds) -> int:
+    row = _first(
+        ds,
+        "SELECT id FROM type_definitions "
+        " WHERE scope_bo = 'purchase_order' AND level = 'line' AND status = 'active' "
+        " ORDER BY (CASE WHEN code = 'PO_GOODS' THEN 0 ELSE 1 END), id LIMIT 1", [])
+    return int(row['id']) if row else 0
+
+
+def create_po_drafts(ds, negotiation: Dict[str, Any],
+                     awarded_rows: List[Dict[str, Any]], *,
+                     user_id: Any = None,
+                     order_nos: Optional[Dict[int, str]] = None) -> List[int]:
+    """按供应商生成 PO 草稿；`order_nos` 由调用方在事务外预先取号。"""
+    if not awarded_rows:
+        return []
+    row_ids = [int(row['response_line_id']) for row in awarded_rows]
+    placeholders = ', '.join('?' * len(row_ids))
+    existing_rows = ds.query(
+        'SELECT source_quotation_line_id FROM purchase_order_lines '
+        ' WHERE source_quotation_line_id IN ({0})'.format(placeholders), row_ids)
+    existing = {int(row['source_quotation_line_id']) for row in existing_rows
+                if row.get('source_quotation_line_id') is not None}
+
+    groups: Dict[int, List[Dict[str, Any]]] = {}
+    for row in awarded_rows:
+        supplier_id = row.get('supplier_party_id')
+        if supplier_id in (None, ''):
+            continue
+        if int(row['response_line_id']) in existing:
+            continue
+        groups.setdefault(int(supplier_id), []).append(row)
+    if not groups:
+        return []
+
+    line_type_id = _resolve_line_type_id(ds)
+    if not line_type_id:
+        _write_audit(
+            ds, NEGOTIATION_AUDIT_OBJECT_TYPE, negotiation.get('id'),
+            'create_po_drafts_warning', user_id=user_id,
+            extra={'reason': 'missing_purchase_order_line_type_id'})
+
+    purchase_org_id = negotiation.get('purchase_org_id')
+    stamp = _now_text()
+    order_date = _today()
+    po_ids: List[int] = []
+    for supplier_id, rows in groups.items():
+        order_no = (order_nos or {}).get(supplier_id)
+        if not order_no:
+            order_no = _allocate_po_numbers(ds, [supplier_id])[supplier_id]
+        currency_id = rows[0].get('currency_id') or negotiation.get('currency_id')
+        if currency_id in (None, ''):
+            raise SupplierSourcingError(
+                'PO_CURRENCY_REQUIRED',
+                '供应商 {0} 的授标结果缺少币种，无法生成采购订单'.format(supplier_id))
+        cursor = ds.execute(
+            'INSERT INTO purchase_orders (order_no, order_date, status, '
+            ' supplier_party_id, org_id, purchase_org_id, currency_id, '
+            ' payment_term_id, incoterm_code, description, created_by, '
+            ' created_at, updated_at) '
+            'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+            [order_no, order_date, 'draft', supplier_id, purchase_org_id,
+             purchase_org_id, currency_id,
+             negotiation.get('default_payment_term_id'),
+             negotiation.get('incoterm_code'),
+             '由询价 {0} 授标生成'.format(negotiation.get('negotiation_no')),
+             user_id, stamp, stamp])
+        order_id = _inserted_id(cursor)
+        po_ids.append(order_id)
+
+        for seq, row in enumerate(rows, start=1):
+            qty = float(row.get('awarded_qty') or 0)
+            unit_price = float(row.get('unit_price') or 0)
+            ds.execute(
+                'INSERT INTO purchase_order_lines (order_id, line_no, line_type_id, '
+                ' item_id, description, qty, uom_id, unit_price, net_amount, '
+                ' price_source, source_quotation_line_id, created_by, created_at, '
+                ' updated_at) '
+                'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                [order_id, str(seq), line_type_id, row.get('item_id'),
+                 row.get('description'), qty, row.get('uom_id'), unit_price,
+                 qty * unit_price, 'quotation', row['response_line_id'],
+                 user_id, stamp, stamp])
+    return po_ids

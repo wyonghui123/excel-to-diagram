@@ -1,0 +1,294 @@
+# 供应商寻源 — 受邀供应商（谈判 ↔ 供应商 关系行）
+# 依据: spec.md §4；DDL: meta/migrations/v325__supplier_sourcing.py
+#
+# 定位: supplier_negotiation 的受邀供应商关系行，不单独成菜单。
+#   ① 唯一 = UNIQUE(negotiation_id, supplier_party_id)，同一谈判同一供应商只邀一次；
+#   ② invitation_status 仅 invited / declined / withdrawn；
+#      「已响应 / 响应时间」为派生口径，不落列；
+#   ③ invitation_source 记录手工邀请还是寻源规则自动邀请。
+
+id: supplier_negotiation_supplier
+name: 谈判受邀供应商
+table_name: supplier_negotiation_suppliers
+description: 询价谈判受邀供应商（邀请状态 / 邀请来源）
+display_name_field: supplier_party_id
+parent_object: supplier_negotiation
+generic_api_mode: full
+aspects: [audit_aspect]
+
+hierarchy:
+  enabled: true
+  parent_field: negotiation_id
+
+semantics:
+  meaning: 谈判受邀供应商
+  category: business_document_line
+  business_key: [negotiation_id, supplier_party_id]
+
+deletion_policy:
+  # 父谈判删除时邀请行跟随
+  mode: cascade
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude:
+      - id
+      - created_at
+      - updated_at
+  delete:
+    enabled: true
+    fields: business_only
+    exclude:
+      - id
+      - created_at
+      - updated_at
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: negotiation_id
+    name: 所属谈判
+    type: integer
+    db_column: negotiation_id
+    required: true
+    description: 所属询价谈判（父字段）
+    semantics:
+      meaning: 所属谈判
+      display:
+        type: association
+        target_type: supplier_negotiation
+        display_field: negotiation_no
+    ui: { widget: select, relation: supplier_negotiation, hidden_in_form: true }
+
+  - id: supplier_party_id
+    name: 供应商
+    type: integer
+    db_column: supplier_party_id
+    required: true
+    description: 受邀供应商（party 主体）
+    semantics:
+      meaning: 受邀供应商
+      display:
+        type: association
+        target_type: party
+        display_field: name
+      filterable: true
+      filter_type: relation
+      filter_label: 供应商
+      filter_scope: local
+    ui: { widget: select, relation: party, multiple: false }
+
+  - id: vendor_account_id
+    name: 供应商档案
+    type: integer
+    db_column: vendor_account_id
+    nullable: true
+    description: 供应商档案账套（可空）
+    semantics:
+      meaning: 供应商档案
+      display:
+        type: association
+        target_type: vendor_account
+        display_field: name
+    ui: { widget: select, relation: vendor_account, multiple: false }
+
+  - id: invitation_status
+    name: 邀请状态
+    type: string
+    db_column: invitation_status
+    required: true
+    default: invited
+    enum_values:
+      - { value: invited, label: 已邀请, color: primary, category: active, is_initial: true }
+      - { value: declined, label: 已拒绝, color: danger, category: inactive }
+      - { value: withdrawn, label: 已撤回, color: info, category: inactive }
+    description: 邀请状态（已响应 / 响应时间为派生口径）
+    semantics:
+      meaning: 邀请状态
+      filterable: true
+      filter_type: enum
+      filter_label: 邀请状态
+      filter_scope: local
+    ui: { widget: select }
+
+  - id: invited_at
+    name: 邀请时间
+    type: datetime
+    db_column: invited_at
+    nullable: true
+    description: 发出邀请的时间（服务层写入）
+    semantics:
+      meaning: 邀请时间
+    ui: { widget: datetime, editable: false, hidden_in_form: true }
+
+  - id: invitation_source
+    name: 邀请来源
+    type: string
+    db_column: invitation_source
+    required: true
+    default: manual
+    enum_values:
+      - { value: manual, label: 手工邀请, color: info, category: active, is_initial: true }
+      - { value: sourcing_rule, label: 寻源规则, color: primary, category: active }
+    description: 手工邀请 / 寻源规则自动邀请
+    semantics:
+      meaning: 邀请来源
+      filterable: true
+      filter_type: enum
+      filter_label: 邀请来源
+      filter_scope: local
+    ui: { widget: select }
+
+  - id: sourcing_rule_line_id
+    name: 来源寻源规则行
+    type: integer
+    db_column: sourcing_rule_line_id
+    nullable: true
+    description: 自动邀请时的来源寻源规则行（可空）
+    semantics:
+      meaning: 来源寻源规则行
+      display:
+        type: association
+        target_type: sourcing_rule_line
+        display_field: source_type
+    ui: { widget: select, relation: sourcing_rule_line }
+
+  - id: decline_reason
+    name: 拒绝原因
+    type: string
+    db_column: decline_reason
+    nullable: true
+    max_length: 200
+    description: 供应商拒绝邀请的原因
+    ui: { widget: input }
+
+  - id: remarks
+    name: 备注
+    type: text
+    db_column: remarks
+    ui: { widget: textarea }
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+    ui: { widget: datetime, hidden_in_form: true, editable: false }
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+    ui: { widget: datetime, hidden_in_form: true, editable: false }
+
+indexes:
+  - fields: [negotiation_id, supplier_party_id]
+    unique: true
+    name: uidx_supplier_negotiation_supplier
+  - fields: [negotiation_id]
+    name: idx_sns_negotiation
+  - fields: [supplier_party_id]
+    name: idx_sns_supplier
+
+relations:
+  - id: supplier_negotiation_supplier_to_negotiation
+    name: 所属谈判
+    type: reference
+    target: supplier_negotiation
+    source_field: negotiation_id
+    target_field: id
+    cardinality: N:1
+    description: 所属询价谈判引用
+  - id: supplier_negotiation_supplier_to_party
+    name: 供应商
+    type: reference
+    target: party
+    source_field: supplier_party_id
+    target_field: id
+    cardinality: N:1
+    description: 受邀供应商主体引用
+  - id: supplier_negotiation_supplier_to_vendor_account
+    name: 供应商档案
+    type: reference
+    target: vendor_account
+    source_field: vendor_account_id
+    target_field: id
+    cardinality: N:1
+    description: 供应商档案引用（可空）
+  - id: supplier_negotiation_supplier_to_sourcing_rule_line
+    name: 来源寻源规则行
+    type: reference
+    target: sourcing_rule_line
+    source_field: sourcing_rule_line_id
+    target_field: id
+    cardinality: N:1
+    description: 自动邀请来源引用（可空）
+
+ui_view_config:
+  # 作为谈判头详情页的受邀供应商分区，不单独成菜单
+  skip_auto_menu: true
+  list:
+    detail_mode: drawer
+    title: 受邀供应商
+    columns:
+      - { field: supplier_party_id, width: 220 }
+      - { field: vendor_account_id, width: 180 }
+      - { field: invitation_status, width: 110, filterable: true, filter_type: select }
+      - { field: invitation_source, width: 120, filterable: true, filter_type: select }
+      - { field: invited_at, width: 160, format: datetime }
+      - { field: decline_reason, width: 200, type: ellipsis }
+    selection:
+      enabled: true
+      mode: multiple
+    defaultSort:
+      field: invited_at
+      order: desc
+
+  form:
+    title: 受邀供应商信息
+    layout: vertical
+    sections:
+      - title: 供应商
+        columns:
+          - fields: [supplier_party_id, vendor_account_id]
+          - fields: [sourcing_rule_line_id]
+      - title: 邀请
+        columns:
+          - fields: [invitation_status, invitation_source]
+          - fields: [invited_at]
+      - title: 拒绝与备注
+        columns:
+          - fields: [decline_reason]
+          - fields: [remarks]
+
+  detail:
+    layout: tabs
+    title: "受邀供应商详情"
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        order: 10
+        fields: [supplier_party_id, vendor_account_id, invitation_status, invitation_source, invited_at, sourcing_rule_line_id, decline_reason, remarks]
