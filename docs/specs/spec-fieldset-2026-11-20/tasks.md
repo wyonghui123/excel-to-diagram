@@ -78,3 +78,17 @@
 
 说明：`idx_item_code` / `uq_customer_invoice_no` 等 YAML 已声明的唯一索引在重生成后全部保留，索引名不变。
 
+## 本地部署验证（2026-11-20 14:0x，commit aaeca98d）
+
+| 检查 | 结果 |
+|---|---|
+| 后端 / 前端 | 3010 / 3006 均 `HEALTH=200`；`service_manager doctor` = HEALTHY |
+| v318 真实库 | `--check` 0 重复 → 实库新建 7 个唯一索引（`uidx_items_barcode`、`uidx_sales_quotations_quote_no` 等）；`purchase_orders` / `factor_catalogs` 命中已有等价索引 SKIP |
+| FieldSet API | `GET /api/v1/meta/objects/sales_quotation/field-sets` 返回 2 组 |
+| 反查 API | dev-login 后 `GET /api/v2/bo/item/lookup?key=code&value=FEITEM1` → 200，返回 id=2 与脱敏记录 |
+| 缓存 v3 | 新进程启动后 `field_sets` 可读，确认 pickle 目录已按 v3 重建 |
+
+注意：`meta/core/interceptors/internal_iso_guard_interceptor.py` 缺少抽象方法 `after_action`
+导致本机后端无法启动，已补空实现（属其他 agent 的 ISO P2 文件，未纳入本批提交）。
+`generated_schema.sql` 已重生成但含其他 agent 的 ISO 列变更，留给那批 YAML 一起提交。
+
