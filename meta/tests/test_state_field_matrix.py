@@ -158,6 +158,57 @@ def test_transition_outside_state_catalog_fails_fast():
         })
 
 
+def test_hidden_and_required_conflict_fails_fast():
+    """[R2] 同一 fields + when 同时 hidden 与 required → 加载期报错。"""
+    with pytest.raises(ValueError, match="hidden 与 required"):
+        parse_meta_object({
+            "id": "po_conflict",
+            "name": "冲突声明",
+            "table_name": "po_conflict",
+            "fields": [{"id": "code", "name": "编码", "type": "string"}],
+            "states": [{"code": "draft", "label": "草稿"},
+                       {"code": "submitted", "label": "已提交"}],
+            "state_field_policies": {
+                "submitted": {"hidden": ["code"], "required": ["code"]},
+            },
+        })
+
+
+def test_role_hidden_required_conflict_fails_fast():
+    """[R2] field_policies 内同一字段同一角色 hidden + required → 加载期报错。"""
+    with pytest.raises(ValueError, match="hidden 与 required"):
+        parse_meta_object({
+            "id": "po_role_conflict",
+            "name": "角色冲突声明",
+            "table_name": "po_role_conflict",
+            "fields": [{"id": "code", "name": "编码", "type": "string"}],
+            "field_policies": {
+                "code": {
+                    "visible": [{"when": "'viewer' in user.roles", "value": False}],
+                    "required": [{"when": "'viewer' in user.roles", "value": True}],
+                },
+            },
+        })
+
+
+def test_hidden_and_readonly_keeps_hidden():
+    """[R2] 同一 fields + when 同时 hidden 与 readonly → 保留 hidden，不报错。"""
+    obj = parse_meta_object({
+        "id": "po_hidden_readonly",
+        "name": "隐藏加只读",
+        "table_name": "po_hidden_readonly",
+        "fields": [{"id": "code", "name": "编码", "type": "string"}],
+        "states": [{"code": "draft", "label": "草稿"},
+                   {"code": "submitted", "label": "已提交"}],
+        "state_field_policies": {
+            "submitted": {"hidden": ["code"], "readonly": ["code"]},
+        },
+    })
+    engine = FieldPolicyEngine(obj)
+    assert engine.is_field_visible("code", _ctx("submitted")) is False
+    assert engine.is_field_editable("code", _ctx("submitted")) is False
+
+
 def test_purchase_order_pilot_declared():
     """试点对象 purchase_order 的真实声明可解析，且矩阵字段全部存在。"""
     import yaml

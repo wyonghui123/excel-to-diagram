@@ -10,12 +10,30 @@
 支持基于用户上下文、对象上下文和行数据的动态策略评估。
 """
 
+import logging
 from dataclasses import dataclass, field
 from typing import Dict, Any, Optional, List
 
 # [S7.2 2026-11-06] 修既有缺陷：_evaluate_expression 一直在用 safe_evaluate 但从未 import，
 # NameError 被 except Exception 吞掉 → 所有 when_expr 恒为 False。
 from meta.core.safe_expr_evaluator import safe_evaluate
+# [R2 2026-11-20] 两套字段策略声明的单一运行时模型（归一 + 限制性合并 + 冲突校验）。
+from meta.core.field_policy_model import (
+    EFFECT_HIDDEN,
+    EFFECT_ORDER,
+    EFFECT_READONLY,
+    EFFECT_REQUIRED,
+    SOURCE_STATE_MATRIX,
+    NormalizedFieldPolicy,
+    NormalizedFieldPolicySet,
+    normalize_field_policies,
+    validate_normalized_policies,
+)
+
+logger = logging.getLogger(__name__)
+
+# `meta_object` 首次归一前的哨兵，保证懒重建只做一次。
+_UNSET = object()
 
 
 @dataclass
@@ -88,70 +106,109 @@ class FieldPolicyEngine:
         self.data_source = data_source
         self._field_policies: Dict[str, FieldPolicy] = {}
         # [S7.2 2026-11-06] YAML `field_policies:` 声明的对象级策略（含角色 when_expr）；
-        # 与 _field_policies（运行时注册）分开：前者在状态矩阵之前求值，后者保持在矩阵之后。
-        self._role_policies: Dict[str, FieldPolicy] = {}
-        self._load_role_policies()
+        # [R2 2026-11-20] 与 `state_field_policies` 在加载期归一为同一运行时模型，
+        # 判定改为限制性合并（hidden > readonly > required > 字段定义默认）。
+        self._policy_meta = _UNSET
+        self._policy_set: NormalizedFieldPolicySet = NormalizedFieldPolicySet()
+        self._policies_by_field: Dict[str, List[NormalizedFieldPolicy]] = {}
+        self._warned_rules: set = set()
+        self._ensure_policies()
 
-    def _load_role_policies(self) -> None:
-        """从 MetaObject.field_policies 装载对象级字段策略声明。"""
-        raw = getattr(self.meta_object, 'field_policies', None)
-        if not isinstance(raw, dict):
-            return
-        for field_id, spec in raw.items():
-            if not isinstance(spec, dict):
-                continue
-            self._role_policies[str(field_id)] = FieldPolicy(
-                editable=self._parse_policy_kind(spec.get('editable'), True),
-                visible=self._parse_policy_kind(spec.get('visible'), True),
-                required=self._parse_policy_kind(spec.get('required'), False),
-            )
+    def _ensure_policies(self) -> NormalizedFieldPolicySet:
+        """归一两套声明；`meta_object` 被替换时重建（保持原有惰性语义）。"""
+        meta = self.meta_object
+        if meta is not self._policy_meta:
+            policy_set = normalize_field_policies(meta)
+            validate_normalized_policies(policy_set, getattr(meta, 'id', '') or '')
+            by_field: Dict[str, List[NormalizedFieldPolicy]] = {}
+            for entry in policy_set.entries:
+                for field_id in entry.fields:
+                    by_field.setdefault(field_id, []).append(entry)
+            self._policy_meta = meta
+            self._policy_set = policy_set
+            self._policies_by_field = by_field
+        return self._policy_set
 
-    @staticmethod
-    def _parse_policy_kind(raw, default: bool):
-        """把 YAML 的 editable/visible/required 段解析为 *Policy。"""
-        if raw is None:
-            return None
-        if isinstance(raw, list):
-            determination_raw, default_value = raw, default
-        elif isinstance(raw, dict):
-            determination_raw = raw.get('determination') or []
-            default_value = bool(raw.get('default', default))
-        else:
-            return None
-        determination = []
-        for item in determination_raw:
-            if not isinstance(item, dict):
-                continue
-            determination.append(PolicyRule(
-                when_expr=item.get('when') or item.get('when_expr'),
-                value=item.get('value'),
-                default=bool(item.get('default', False)),
-            ))
-        if not determination:
-            return None
-        return EditablePolicy(determination=determination, default=default_value) \
-            if default is True else RequiredPolicy(determination=determination, default=default_value)
+    def _policies_for(self, field_id: str) -> List[NormalizedFieldPolicy]:
+        self._ensure_policies()
+        return self._policies_by_field.get(field_id, [])
 
-    def _role_policy(
+    def _entry_matches(
+        self,
+        entry: NormalizedFieldPolicy,
+        context: Optional[PolicyContext]
+    ) -> bool:
+        """条目是否命中当前上下文：状态维度看 state，角色/表达式维度求值 when_expr。"""
+        if entry.source == SOURCE_STATE_MATRIX:
+            return bool(context and context.state
+                        and context.state in entry.when_states)
+        if entry.when_expr:
+            return self._evaluate_rule(PolicyRule(when_expr=entry.when_expr), context)
+        return True
+
+    def _resolve_effects(
         self,
         field_id: str,
-        kind: str,
         context: Optional[PolicyContext]
-    ) -> Optional[bool]:
-        """[S7.2] 角色/字段级前置规则：命中返回布尔，未命中返回 None（视为无意见）。"""
-        policy = self._role_policies.get(field_id)
-        if policy is None:
-            return None
-        kind_policy = getattr(policy, kind, None)
-        if kind_policy is None:
-            return None
-        for rule in kind_policy.determination:
-            if rule.default:
+    ):
+        """[R2] 限制性合并：返回 (生效 effect 集合, allow_override 放松集合)。
+
+        更宽松的声明（value: true）默认忽略并告警（同一规则只告警一次）；
+        仅在 allow_override: true 时进入放松集合，保留原判定优先级。
+        """
+        effects = set()
+        overrides = set()
+        ignored: List[NormalizedFieldPolicy] = []
+        for entry in self._policies_for(field_id):
+            if not self._entry_matches(entry, context):
                 continue
-            if rule.when_expr and self._evaluate_rule(rule, context):
-                return bool(rule.value)
+            if entry.tighten:
+                effects.add(entry.effect)
+            elif entry.allow_override:
+                overrides.add(entry.effect)
+            else:
+                ignored.append(entry)
+        for entry in ignored:
+            if entry.effect not in effects or entry.effect in overrides:
+                continue
+            key = (entry.rule_key, field_id)
+            if key in self._warned_rules:
+                continue
+            self._warned_rules.add(key)
+            logger.warning(
+                "[R2] 字段 %s.%s: 角色策略 %r 试图放松 %s 声明，已按限制性合并忽略"
+                "（业务确需放开请显式声明 allow_override: true）",
+                getattr(self.meta_object, 'id', '') or '', field_id,
+                entry.when_expr, entry.effect,
+            )
+        return effects, overrides
+
+    def _effective_effect(
+        self,
+        field_id: str,
+        context: Optional[PolicyContext]
+    ) -> Optional[str]:
+        """返回限制性合并后的唯一生效策略：hidden / readonly / required / None。"""
+        effects, overrides = self._resolve_effects(field_id, context)
+        for effect in EFFECT_ORDER:
+            if effect in effects and effect not in overrides:
+                return effect
         return None
-    
+
+    def _relaxed_by_override(
+        self,
+        field_id: str,
+        effect: str,
+        context: Optional[PolicyContext]
+    ) -> bool:
+        """是否存在命中的显式 allow_override 放松声明。"""
+        for entry in self._policies_for(field_id):
+            if entry.tighten or not entry.allow_override or entry.effect != effect:
+                continue
+            if self._entry_matches(entry, context):
+                return True
+        return False
+
     def _is_system_field(self, field_id: str) -> bool:
         """检查是否是系统字段（声明见 shared_properties.yaml#system_fields）"""
         from meta.core.system_field_loader import get_system_fields
@@ -183,25 +240,32 @@ class FieldPolicyEngine:
 
         优先级：hidden > readonly > required（hidden 与 readonly 都禁止写入，
         hidden 更强；required 只在字段可写时才有意义）。
+        [R2 2026-11-20] 状态维度从归一模型读取（`state_field_policies` 归一为
+        `when_states=[state]` 条目），不再二次解析 YAML。
         """
         if not context or not context.state or not self.meta_object:
             return None
-        policies = getattr(self.meta_object, 'state_field_policies', None) or {}
-        policy = policies.get(context.state)
-        if not policy:
-            # [S7.4 2026-11-06] 未显式声明时，由 document_profile 推导过账只读兜底。
-            try:
-                from meta.services.document_invariants import derive_default_state_policy
-                derived = derive_default_state_policy(
-                    getattr(self.meta_object, 'id', '') or '').get(context.state) or {}
-            except Exception:
-                derived = {}
-            if field_id in (derived.get('readonly') or []):
-                return 'readonly'
+        policy_set = self._ensure_policies()
+        if context.state in policy_set.state_keys:
+            effects = {
+                entry.effect for entry in self._policies_for(field_id)
+                if entry.source == SOURCE_STATE_MATRIX
+                and entry.tighten
+                and context.state in entry.when_states
+            }
+            for kind in EFFECT_ORDER:
+                if kind in effects:
+                    return kind
             return None
-        for kind in ('hidden', 'readonly', 'required'):
-            if field_id in (getattr(policy, kind, None) or []):
-                return kind
+        # [S7.4 2026-11-06] 未显式声明时，由 document_profile 推导过账只读兜底。
+        try:
+            from meta.services.document_invariants import derive_default_state_policy
+            derived = derive_default_state_policy(
+                getattr(self.meta_object, 'id', '') or '').get(context.state) or {}
+        except Exception:
+            derived = {}
+        if field_id in (derived.get('readonly') or []):
+            return 'readonly'
         return None
 
     def is_field_editable(
@@ -230,14 +294,14 @@ class FieldPolicyEngine:
         if self._is_system_field(field_id):
             return False
 
-        # [S7.2] 角色/对象级字段策略优先（命中即短路；未命中 = 无意见，继续走状态矩阵）。
-        _role = self._role_policy(field_id, 'editable', context)
-        if _role is not None:
-            return _role
-
-        # [S1] 状态×字段矩阵优先（命中即短路），对标 SAP 状态参数文件的字段选择控制。
-        if self._state_policy(field_id, context) in ('hidden', 'readonly'):
+        # [R2 2026-11-20] 限制性合并：hidden > readonly > required。
+        # 角色策略不再短路：只能比状态矩阵更严格，放松声明被忽略（allow_override 除外）。
+        effect = self._effective_effect(field_id, context)
+        if effect in (EFFECT_HIDDEN, EFFECT_READONLY):
             return False
+        # 显式 allow_override 的放松声明保留原优先级（角色策略仍在字段定义之前生效）。
+        if self._relaxed_by_override(field_id, EFFECT_READONLY, context):
+            return True
 
         field_def = self._get_field(field_id)
         if self._is_immutable(field_def):
@@ -272,14 +336,12 @@ class FieldPolicyEngine:
         if self._is_system_field(field_id):
             return False
 
-        # [S7.2] 角色/对象级可见性策略优先。
-        _role = self._role_policy(field_id, 'visible', context)
-        if _role is not None:
-            return _role
-
-        # [S1] 状态矩阵 hidden 优先。
-        if self._state_policy(field_id, context) == 'hidden':
+        # [R2 2026-11-20] 限制性合并：hidden 优先；角色策略只能收紧。
+        effect = self._effective_effect(field_id, context)
+        if effect == EFFECT_HIDDEN:
             return False
+        if self._relaxed_by_override(field_id, EFFECT_HIDDEN, context):
+            return True
         
         if field_id in self._field_policies:
             policy = self._field_policies[field_id]
@@ -294,16 +356,14 @@ class FieldPolicyEngine:
         context: Optional[PolicyContext] = None
     ) -> bool:
         """判断字段是否必填"""
-        # [S7.2] 角色/对象级必填策略优先。
-        _role = self._role_policy(field_id, 'required', context)
-        if _role is not None:
-            return _role
-
-        # [S1] 状态矩阵：required 直接为真；hidden 时不要求必填。
-        _state_kind = self._state_policy(field_id, context)
-        if _state_kind == 'required':
+        # [R2 2026-11-20] 限制性合并：hidden > readonly > required > 字段定义默认。
+        # readonly 与未命中一样，继续走运行时注册策略 / 字段定义默认（保持旧兜底顺序）。
+        effect = self._effective_effect(field_id, context)
+        if effect == EFFECT_REQUIRED:
             return True
-        if _state_kind == 'hidden':
+        if effect == EFFECT_HIDDEN:
+            return False
+        if self._relaxed_by_override(field_id, EFFECT_REQUIRED, context):
             return False
 
         if field_id in self._field_policies:

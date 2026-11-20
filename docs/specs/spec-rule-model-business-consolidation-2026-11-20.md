@@ -180,20 +180,51 @@ edge_consumed('<source_bo>', '<pool>')           -- 返回 number（当前上下
 
 落位：`version/effective_*` 进 `rules:` 声明与规则目录表；`hit_policy` 进规则集（同一 `scope+object`）级配置；`dry_run` 只做只读接口，不新增路由时挂在规则目录服务下。
 
-### 4.6 字段策略三态（对标补充）
+### 4.6 字段策略：现状核对与合并语法（R2 决策）
 
-SAP 字段状态组是**三态**（Suppress / Required / Optional），而我们现有 `state_field_policies` 只有 `readonly`。补充：
+现状核对（修正上一版判断）：
+- 三态**已存在**：`yaml_loader.py:3282` 校验 `hidden/required/readonly` 三个键，`field_policy_engine.py:181` 按状态读取，`is_field_visible/required` 均已消费；
+- 真正的缺口是**两套顶层声明 + 优先级倒置**：`state_field_policies`（状态×字段）与 `field_policies`（角色×字段）都挂在 `MetaObject`（`models.py:1348`），引擎在 `field_policy_engine.py:233-236/275-278/297-300` **先判角色策略并短路**，之后才看状态矩阵；
+- 后果：角色策略里写 `value: true` 可以**放松**状态锁（如 `confirmed` 只读的字段被角色放回可编辑）。现有 YAML 都用 `value: false`，所以尚未出事，但这是不变量漏洞。
+
+三个方案：
+
+| 方案 | 做法 | 优点 | 代价 |
+|---|---|---|---|
+| A 立即合并语法 | 废弃 `state_field_policies`，全部改 `field_policies` + `when` | 长期最干净 | 需改全部存量 YAML，回归面大 |
+| B 只加互斥校验 | 保留两键，加载期禁止同字段同动作双写 | 成本最低 | 双心智模型仍在，优先级漏洞不修 |
+| **C 归一 + 限制性合并（推荐）** | 两键在加载期归一为同一运行时模型；`state_field_policies` 视为语法糖；角色只能收紧不能放松 | 不改存量 YAML 即得单一运行时真源；修掉漏洞；可渐进迁移 | 需要改引擎判定与归一器 |
+
+推荐 C 的具体形态：
 
 ```yaml
-state_field_policies:
-  confirmed:
-    readonly: [order_no, supplier_party_id]
-  closed:
-    hidden: [contact_phone_text]     # 新增：界面不展示
-    required: [close_reason]         # 新增：关闭时必须填写
+field_policies:
+  - id: exchange_rate_locked_when_confirmed
+    fields: [exchange_rate, exchange_rate_type]
+    when: {state: [confirmed, closed]}
+    effect: readonly            # readonly | hidden | required
+
+  - id: gross_amount_hidden_for_viewer
+    fields: [gross_amount]
+    when: {role: [viewer]}
+    effect: hidden
 ```
 
-加载期校验：三态字段互斥；未知字段报错。执行期：`hidden` 在读取/列查询层裁剪，`required` 在写前校验（错误码沿用字段策略引擎现有码），`readonly` 行为不变。维度扩展（按 `document_type` / `line_type`）留作开放项，不在本期实现。
+归一规则（加载期，`state_field_policies` 自动展开为等价条目，行为不变）：
+1. `confirmed.readonly: [...]` → `when.state=[confirmed], effect=readonly`；
+2. `closed.hidden: [...]` → `when.state=[closed], effect=hidden`；
+3. 同一 `fields + when` 同时命中 `hidden` 与 `required` → 加载期报错（隐藏的不可能必填）；
+4. 同一 `fields + when` 同时命中 `hidden` 与 `readonly` → 保留 `hidden`（更严格）。
+
+判定顺序改为「限制性合并」：
+- `hidden` > `readonly` > `required` > 定义默认；
+- 角色策略只在「比状态矩阵更严格」时生效；更宽松的角色声明被忽略并告警；
+- 若业务确实需要放开，必须显式写 `allow_override: true`，并在规则目录可见（避免隐式绕过）。
+
+迁移三步：
+1. 加归一器 + 限制性合并 + 冲突校验，YAML 不动（等价测试先行）；
+2. 支持新语法，`state_field_policies` 标记 deprecated 并输出告警；
+3. 脚本批量改写剩余 YAML，删除旧键与旧分支。
 
 ---
 
@@ -438,6 +469,6 @@ v299 已把 5 个阈值种进参数表，但判定仍在 [sales_quotation_guard_
 9. 字段策略三态是否需要按 `document_type` / `line_type` 维度（SAP 字段状态组按账户/事务维度，我们当前只有对象级）；
 10. 金蝶 BOTP 的「分单规则」与「关联追踪表」是否进 `doc_flow_rule`，或保留为转换动作参数；
 11. 结算单生成会计凭证（SAP MRKO 行为）放到阶段 2 的财务集成，本期只在 spec 明示差异；
-12. 字段策略合并方案二选一：① 合并为单一 `field_policy` 语法（迁移成本高、长期干净）；② 保留两套声明但加「同字段同动作互斥」加载期校验（成本低、治标）；
+12. 字段策略合并方案~~二选一~~ → **已定方案 C（§4.6）**：加载期归一 + 限制性合并，存量 YAML 不动；待确认的只剩「步骤 2 何时开启 deprecated 告警」与是否允许 `allow_override`；
 13. YAML 规则生命周期二选一：YAML 只读 + 发布快照，或允许 UI 编辑并回写文件（涉及规则目录的写入边界）；
 14. 规则并入 `compute_meta_hash` 后，`sync_schema --check` 会把存量规则差异全部报出，需确认是否一次性建基线，或给规则单独一条 drift 通道。

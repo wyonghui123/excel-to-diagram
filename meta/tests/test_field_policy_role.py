@@ -85,12 +85,133 @@ def test_role_rule_miss_falls_back_to_matrix():
     assert engine.is_field_editable("amount", _ctx(state="submitted", roles=["clerk"])) is False
 
 
-def test_role_rule_overrides_matrix_when_hit():
+def test_role_relaxation_cannot_override_state_readonly(caplog):
+    """[R2] 角色 editable: value: true 不得放松状态矩阵的 readonly。"""
     obj = _build_object(field_policies={
         "amount": {"editable": [{"when": "'admin' in user.roles", "value": True}]},
     })
     engine = FieldPolicyEngine(obj)
+    with caplog.at_level("WARNING"):
+        assert engine.is_field_editable("amount", _ctx(state="submitted", roles=["admin"])) is False
+        # 同一规则只告警一次
+        engine.is_field_editable("amount", _ctx(state="submitted", roles=["admin"]))
+    warnings = [r for r in caplog.records if "allow_override" in r.getMessage()]
+    assert len(warnings) == 1
+
+
+def test_role_relaxation_with_allow_override_keeps_original_priority():
+    """[R2] 显式 allow_override: true 的放松声明仍按原优先级生效。"""
+    obj = _build_object(field_policies={
+        "amount": {"editable": [
+            {"when": "'admin' in user.roles", "value": True, "allow_override": True},
+        ]},
+    })
+    engine = FieldPolicyEngine(obj)
     assert engine.is_field_editable("amount", _ctx(state="submitted", roles=["admin"])) is True
+    # 未命中角色 → 仍受状态矩阵约束
+    assert engine.is_field_editable("amount", _ctx(state="submitted", roles=["clerk"])) is False
+
+
+def test_role_rule_can_tighten_state_matrix():
+    """[R2] 角色策略可以比状态矩阵更严格（draft 下额外只读）。"""
+    obj = _build_object(field_policies={
+        "remark": {"editable": [{"when": "'auditor' in user.roles", "value": False}]},
+    })
+    engine = FieldPolicyEngine(obj)
+    assert engine.is_field_editable("remark", _ctx(state="draft", roles=["auditor"])) is False
+    assert engine.is_field_editable("remark", _ctx(state="draft", roles=["clerk"])) is True
+
+
+def test_restrictive_merge_hidden_beats_readonly_beats_required():
+    """[R2] 判定顺序 hidden > readonly > required > 字段定义默认。"""
+    obj = MetaObject(
+        id="po_order_test",
+        name="限制性合并测试",
+        table_name="po_order_test",
+        fields=[
+            _f("secret", "隐藏字段"),
+            _f("locked", "只读字段"),
+            _f("reason", "必填字段"),
+        ],
+        rules=[
+            MetaStateTransition(
+                id="po_submit", name="提交", state_field="status",
+                from_states=["draft"], to_state="submitted",
+            ),
+        ],
+        states=[
+            MetaStateDefinition(code="draft", label="草稿", category="initial", seq=1),
+            MetaStateDefinition(code="submitted", label="已提交", seq=2),
+        ],
+        state_field_policies={
+            "submitted": MetaStateFieldPolicy(
+                hidden=["secret"], readonly=["locked"], required=["reason"],
+            ),
+        },
+        # 角色声明再收紧 secret（hidden）与 reason（required）→ 结果不变
+        field_policies={
+            "secret": {"visible": [{"when": "'viewer' in user.roles", "value": False}]},
+            "reason": {"required": [{"when": "'editor' in user.roles", "value": True}]},
+        },
+    )
+    engine = FieldPolicyEngine(obj)
+    ctx = _ctx(state="submitted", roles=["viewer", "editor"])
+    assert engine.is_field_visible("secret", ctx) is False
+    assert engine.is_field_editable("secret", ctx) is False
+    assert engine.is_field_required("secret", ctx) is False
+    assert engine.is_field_editable("locked", ctx) is False
+    assert engine.is_field_required("locked", ctx) is False
+    assert engine.is_field_required("reason", ctx) is True
+
+
+def test_role_hidden_beats_state_required():
+    """[R2] hidden 优先于 required：角色隐藏后不再要求必填。"""
+    obj = MetaObject(
+        id="po_hidden_test",
+        name="隐藏优先测试",
+        table_name="po_hidden_test",
+        fields=[_f("reason", "取消原因")],
+        rules=[
+            MetaStateTransition(
+                id="po_submit", name="提交", state_field="status",
+                from_states=["draft"], to_state="submitted",
+            ),
+        ],
+        states=[
+            MetaStateDefinition(code="draft", label="草稿", category="initial", seq=1),
+            MetaStateDefinition(code="submitted", label="已提交", seq=2),
+        ],
+        state_field_policies={
+            "submitted": MetaStateFieldPolicy(required=["reason"]),
+        },
+        field_policies={
+            "reason": {"visible": [{"when": "'viewer' in user.roles", "value": False}]},
+        },
+    )
+    engine = FieldPolicyEngine(obj)
+    viewer = _ctx(state="submitted", roles=["viewer"])
+    assert engine.is_field_required("reason", viewer) is False
+    assert engine.is_field_visible("reason", viewer) is False
+    # 其他角色保持状态矩阵
+    assert engine.is_field_required("reason", _ctx(state="submitted", roles=["clerk"])) is True
+
+
+def test_state_field_policies_normalized_equivalently():
+    """[R2] 旧 state_field_policies 归一后语义不变（当 state=[confirmed], effect=readonly）。"""
+    from meta.core.field_policy_model import SOURCE_STATE_MATRIX, normalize_field_policies
+
+    obj = _build_object()
+    entries = normalize_field_policies(obj).entries
+    assert any(
+        e.fields == ("amount",)
+        and e.effect == "readonly"
+        and e.when_states == ("submitted",)
+        and e.source == SOURCE_STATE_MATRIX
+        for e in entries
+    )
+    engine = FieldPolicyEngine(obj)
+    assert engine.is_field_editable("amount", _ctx(state="submitted")) is False
+    assert engine.is_field_editable("amount", _ctx(state="draft")) is True
 
 
 def test_no_user_context_keeps_legacy_behavior():

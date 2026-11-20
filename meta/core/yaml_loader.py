@@ -3743,6 +3743,14 @@ def parse_meta_object(data: Dict[str, Any], source_file: str = "") -> MetaObject
     # [S7.1/S7.2 2026-11-06] 事实单据六件套 + 对象级字段策略声明。
     obj.document_profile = parse_document_profile(obj, data, source_file)
     obj.field_policies = data.get("field_policies") or {}
+    # [R2 2026-11-20] 两套字段策略声明归一后的冲突校验：
+    # 同一 fields + when 同时 hidden 与 required → 加载期报错（隐藏字段不可能必填）。
+    from meta.core.field_policy_model import (
+        normalize_field_policies,
+        validate_normalized_policies,
+    )
+    validate_normalized_policies(
+        normalize_field_policies(obj), obj.id, source_file)
     
     associations = obj.associations
     if associations:
