@@ -28,7 +28,22 @@
           </el-table-column>
           <el-table-column label="说明" min-width="160">
             <template #default="{ row }">
-              {{ row.remark || row.reason || row.action?.status || '—' }}
+              {{ row.remark || row.reason || row.action?.status || row.status || '—' }}
+              <el-tag v-if="row.overdue" size="small" type="danger">超期</el-tag>
+            </template>
+          </el-table-column>
+          <!-- [K10e 2026-11-20] 挂起释放入口（后端 @require_permission 兜底） -->
+          <el-table-column v-if="group.kind === 'holds'" label="操作" width="90">
+            <template #default="{ row }">
+              <AppButton
+                v-if="canReleaseHold"
+                size="sm"
+                variant="ghost"
+                :loading="releasingId === row.hold_id"
+                @click="releaseHold(row)"
+              >
+                释放
+              </AppButton>
             </template>
           </el-table-column>
         </el-table>
@@ -43,10 +58,12 @@
 </template>
 
 <script setup>
-import { onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import AppIcon from '../AppIcon/AppIcon.vue'
+import AppButton from '../AppButton'
 import { useNavigation } from '@/composables/useNavigation'
-import { apiV2 } from '@/utils/httpClient'
+import { useAuthStore } from '@/stores/authStore'
+import { apiV1, apiV2 } from '@/utils/httpClient'
 
 defineOptions({ name: 'ObjectRelationsSection' })
 
@@ -57,9 +74,28 @@ const props = defineProps({
 })
 
 const { navigateToDetail } = useNavigation()
+const authStore = useAuthStore()
 
 const groups = ref([])
 const loading = ref(false)
+
+// [K10e 2026-11-20] 挂起释放入口：按钮可见性只做展示层收敛，
+//   真实鉴权由后端 /api/holds/<id>/release 的 rule_center:write 兜底。
+const releasingId = ref(null)
+const canReleaseHold = computed(() => authStore.hasPermission('rule_center:write'))
+
+async function releaseHold(row) {
+  if (!row?.hold_id) return
+  releasingId.value = row.hold_id
+  try {
+    await apiV1.post(`/holds/${row.hold_id}/release`, {})
+    await load()
+  } catch (e) {
+    console.error('[ObjectRelationsSection] 释放挂起失败:', e)
+  } finally {
+    releasingId.value = null
+  }
+}
 
 function displayName(ref) {
   if (!ref) return '—'

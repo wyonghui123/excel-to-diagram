@@ -770,6 +770,8 @@ def read_bo(object_type, obj_id):
             data = _attach_shipment_inventory_mode(data)
         # [K10a 2026-11-20] 详情动作可用性：权限/条件/领域状态统一在后端判定
         _attach_available_actions(data, object_type)
+        # [K10e 2026-11-20] 通用阶段步进：对象 YAML 声明后注入 stage_info
+        _attach_stage_info(data, object_type)
         return ok(data)
     return error_response(result.message, status=404)
 
@@ -797,6 +799,23 @@ def _attach_available_actions(data, object_type):
                        object_type, data.get('id'), exc)
 
 
+def _attach_stage_info(data, object_type):
+    """为声明了 stage_indicator 的对象注入 ``stage_info``（失败不影响详情）。"""
+    if not isinstance(data, dict):
+        return
+    meta_obj = registry.get(object_type)
+    if meta_obj is None:
+        return
+    try:
+        from meta.services.stage_indicator_service import describe_stages
+        stage_info = describe_stages(_get_data_source(), meta_obj, data)
+        if stage_info:
+            data['stage_info'] = stage_info
+    except Exception as exc:  # noqa: BLE001 - 阶段配置失败不阻断详情
+        logger.warning('[bo_api] stage_info 注入失败 %s/%s: %s',
+                       object_type, data.get('id'), exc)
+
+
 def _detail_tab_config(meta_obj, attr):
     """读取 detail.tabs 里的通用读模型配置（tasks_config / relation_config）。"""
     detail = getattr(getattr(meta_obj, 'ui_view_config', None), 'detail', None)
@@ -805,6 +824,18 @@ def _detail_tab_config(meta_obj, attr):
         if config:
             return config
     return {}
+
+
+def _relation_config(meta_obj):
+    """关系分区配置：detail.tabs 声明 + detail.related_cases 反向声明合并。"""
+    config = dict(_detail_tab_config(meta_obj, 'relation_config') or {})
+    detail = getattr(getattr(meta_obj, 'ui_view_config', None), 'detail', None)
+    related = getattr(detail, 'related_cases', None)
+    if isinstance(related, dict):
+        extra = related.get('relation_config')
+        if isinstance(extra, dict):
+            config.update(extra)
+    return config
 
 
 @bo_bp.route('/<object_type>/<int:obj_id>/related-tasks', methods=['GET'])
@@ -852,8 +883,31 @@ def read_object_relations(object_type, obj_id):
     from meta.services.object_relations_service import build_relation_groups
     groups = build_relation_groups(
         _get_data_source(), object_type, result.data,
-        config=_detail_tab_config(meta_obj, 'relation_config'))
+        config=_relation_config(meta_obj))
     return ok({'groups': groups, 'total': sum(len(g['items']) for g in groups)})
+
+
+@bo_bp.route('/<object_type>/<int:obj_id>/activities', methods=['GET'])
+@login_required
+def read_object_activities(object_type, obj_id):
+    """对象活动时间线（审计 + 任务事件），平台通用读模型。"""
+    meta_obj = registry.get(object_type)
+    if meta_obj is None:
+        return error_response(f'Object type not found: {object_type}', status=404)
+    deny = _check_single_bo_in_dim_scope(object_type, obj_id)
+    if deny:
+        return error_response('对象不存在或无访问权限', status=404)
+
+    bo = _get_bo()
+    result = bo.read(object_type, obj_id)
+    if not result.success:
+        return error_response(result.message, status=404)
+
+    from meta.services.activity_timeline_service import list_activities
+    data = list_activities(
+        _get_data_source(), meta_obj, result.data,
+        limit=request.args.get('limit', 50))
+    return ok(data)
 
 
 def _attach_shipment_inventory_mode(data):
@@ -1218,6 +1272,20 @@ def _attach_inline_actions(object_type, items):
         logger.warning('[bo_api] 行级动作内联失败（不影响列表）: %s', exc)
 
 
+def _attach_list_markers(object_type, items):
+    """[K10e 2026-11-20] 列表行标记（超期/挂起）内联；失败不影响列表。"""
+    if not items:
+        return
+    meta_obj = registry.get(object_type)
+    if meta_obj is None:
+        return
+    try:
+        from meta.services.row_markers_service import attach_markers
+        attach_markers(_get_data_source(), object_type, items, meta_obj)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning('[bo_api] 列表行标记注入失败（不影响列表）: %s', exc)
+
+
 @bo_bp.route('/<object_type>/actions/evaluate', methods=['POST'])
 @login_required
 def evaluate_bo_actions(object_type):
@@ -1543,6 +1611,8 @@ def query_bo(object_type):
             raw_data = mask_records(object_type, raw_data)
             # [B3 2026-11-17] 行级动作可用性内联（纯新增键，失败不影响列表）
             _attach_inline_actions(object_type, raw_data)
+            # [K10e 2026-11-20] 超期/挂起行标记（纯新增键）
+            _attach_list_markers(object_type, raw_data)
             # 返回 { items: [], total: 20, filters: [] } 格式
             return ok({
                 'items': raw_data,
@@ -1560,6 +1630,8 @@ def query_bo(object_type):
                 result.data['items'] = mask_records(object_type, result.data['items'])
                 # [B3 2026-11-17] 行级动作可用性内联（纯新增键，失败不影响列表）
                 _attach_inline_actions(object_type, result.data['items'])
+                # [K10e 2026-11-20] 超期/挂起行标记（纯新增键）
+                _attach_list_markers(object_type, result.data['items'])
             return ok(result.data, message=result.message)
     else:
         logger.error(f"[query_bo] Error: {result.message}")

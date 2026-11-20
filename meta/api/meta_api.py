@@ -567,11 +567,15 @@ def _list_block(config, meta_obj, warnings: list = None) -> dict:
     # [S8] 声明式数据源/指标：未声明时下发 null（前端继续走既有 fetcher，行为不变）
     data_source = dict(getattr(lst, 'data_source', None) or {}) or None
     stats = dict(getattr(lst, 'stats', None) or {}) or None
+    # [K10e 2026-11-20] 行标记与预设队列：未声明时下发 null / []（前端零影响）
+    markers = dict(getattr(lst, 'markers', None) or {}) or None
     return {
         'columns': [_list_column_dict(col, field_map, warnings) for col in lst.columns],
         'actions': [_action_to_dict(a, field_map, warnings) for a in lst.actions],
         'data_source': data_source,
         'stats': stats,
+        'markers': markers,
+        'queues': list(getattr(lst, 'queues', None) or []),
     }
 
 

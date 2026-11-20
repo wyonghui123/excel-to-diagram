@@ -506,9 +506,138 @@ DetailPage 可用性 + 富入参；MetaResourcePage `dialog_fields`；
 
 ---
 
+## 13. K10e 实施规格（P1，决策完备）
+
+> 约束不变：不新增表 / 列 / 权限码；写面只经 BO Action；权限只后端判定；
+> 组件不认 `object_type`；零 Case 专属 Vue 文件。
+
+### 13.1 E1 整改任务 1:1（D3-A）
+
+**配置真源**：`meta/schemas/case_action.yaml` 的 `approval:` 下新增
+
+```yaml
+remediation_task:
+  enabled: true
+  task_type: remediation
+  executor_type: human
+  title_prefix: 整改任务
+```
+
+- `meta/core/approval_meta_loader.py`：meta 组装处透传
+  `'remediation_task': raw.get('remediation_task')`。
+- 新增 `meta/services/case_remediation_task.py`：
+  - `create_for_action(ds, action, case, actor='system') -> Optional[str]`
+    - `get_approval_meta('case_action')['remediation_task']` 未启用 → `None`；
+    - 幂等：`tasks.type=<task_type> AND doc_ref_type='case_action' AND doc_ref_id=<action_id>
+      AND status NOT IN ('done','failed','cancelled','skipped','dead')` 已存在 → 返回既有 id；
+    - 写 `tasks`：`executor_type=<cfg>`、`doc_ref_type='case_action'`、
+      `doc_ref=doc_ref_id=str(action_id)`、`executor_config={case_action_id, case_id,
+      action_code, executor_key}`、`inputs={id: action_id, case_action_id, case_id,
+      action_code, executor_key}`、`due_at=action.due_at`、`status='ready'`、
+      `assign_policy='claim'`、`tenant_id` 按 `_scoped_task_row` 口径。
+  - `complete(ds, task_id, actor) -> Dict`
+    - CAS：`UPDATE tasks SET status='done', finished_at=?, updated_at=? WHERE id=?
+      AND status IN ('ready','claimed','in_progress')`；rowcount=0 时按当前状态返回幂等/409；
+    - 读 `inputs.case_action_id` → `CaseService(ds).execute_action(action_id, actor=actor)`
+      （已 `executed` 直接返回，天然幂等）。
+- 接线：`CaseService.decide_action` 的 `approved` 分支（仅 `approval_required=1`）
+  同事务调用 `create_for_action`；异常回滚。免审 `system:auto` 不建任务（保持 P0 即时执行）。
+- API：`meta/api/task_inbox_api.py` 新增 `POST /api/v1/tasks/<task_id>/complete`
+  - 登录 + 可见性 `task_detail` fail-closed；
+  - 仅 `doc_ref_type='case_action'` 且 `executor_config.case_action_id` 存在；
+  - 权限 `permission_gate.user_has_permission(user, 'case:execute_action')`；
+  - 调 `complete_remediation_task`；404 / 403 / 409 映射。
+
+**测试** `meta/tests/test_case_remediation_task.py`：
+审批通过生成 1 条任务且重复审批不重复；完成任务 → 动作 `executed`；重复完成幂等；
+免审不建任务；`approval_meta_loader` 透传契约；`sync_schema --check` 零差异。
+
+### 13.2 E2 来源对象反向「相关案例」
+
+- `meta/services/object_relations_service.py` 新增 `_related_cases_group(ds, cfg, object_type, record)`：
+  - cfg：`{object: case, source_type_field: source_object_type,
+    source_id_field: source_object_id, label: 相关案例, limit: 20}`；
+  - SQL：`SELECT id, case_no, case_type_code, status, severity, due_at, opened_at
+    FROM cases WHERE source_object_type=? AND source_object_id=?
+    ORDER BY opened_at DESC LIMIT ?`（`apply_tenant_scope`）；
+  - 返回 `{key:'related_cases', kind:'related_cases', label, items:[{id, doc_no,
+    status, overdue, ref}]}`；空则不返回分组。
+- `build_relation_groups` 在 `config.get('related_cases')` 时追加分组。
+- YAML 声明（来源对象）：`meta/schemas/delivery.yaml` 与 `delivery_line.yaml` 的
+  `ui_view_config.detail.tabs` 增加 `type: association`、`customFetcher: object_relations`、
+  `relation_config.related_cases`（`delivery` + `delivery_line` 两个真实来源类型）。
+
+**测试**：`test_case_p1_ui.py` 覆盖有/无来源案例、缺失对象灰显、`kind` 分组结构。
+
+### 13.3 E3 通用 `stage_indicator` / `activity_timeline`
+
+- 新增 `meta/services/stage_indicator_service.py`：
+  `describe_stages(ds, meta_obj, record)` 读 `detail.tabs[]` 中 `type: stage_indicator`；
+  `stages_source: '<table>.<json_column>'`（Case 为 `case_types.stages`）、
+  `current_field: stage`、`type_field: case_type_code`；归一为
+  `{current, current_index, stages: [{value,label}]}`。
+  `read_bo` 注入 `stage_info`（失败不影响详情）。
+- 新增 `meta/services/activity_timeline_service.py`：
+  `list_activities(ds, object_type, object_id, limit=50)`：
+  `audit_logs`（`object_type/object_id`，映射 `created_at/user_name/action/field_name`）
+  + 本对象任务（`doc_ref_type/doc_ref_id`）的 `task_events`（`list_task_events`），
+  合并倒序，字段 `{at, actor, source, title, detail, status}`。
+- `meta/api/bo_api.py` 新增 `GET /bo/<object_type>/<int:obj_id>/activities?limit=`：
+  dim-scope 校验同 `related-tasks`，返回 `{items, total}`。
+- 前端新增 `src/components/common/ObjectPage/StageIndicator.vue`、
+  `ActivityTimeline.vue`；`DetailPage.vue` 按 `type` 渲染（`stage_indicator` /
+  `activity_timeline`），非 Case 通用。
+- `meta/schemas/case.yaml` 增加两个 tab：
+  `stage`（`order: 5`，`stages_source: case_types.stages`，`current_field: stage`）、
+  `history`（`order: 80`，`sources: [audit_logs, task_events]`）。
+
+**测试**：`test_case_p1_ui.py` 覆盖阶段列表/当前索引、超期状态、活动合并排序与 limit；
+前端单测覆盖两个组件空态与正常渲染。
+
+### 13.4 E4 列表超期/挂起标记、我的队列、hold 释放
+
+- 新增 `meta/services/row_markers_service.py`：
+  `attach_markers(ds, object_type, rows, meta_obj)` 读 `list.markers`：
+  `overdue: {field: due_at, status_field: status, terminal: [...]}`、
+  `held: {relation: holds, object_types: [case, case_action, case_line]}`；
+  为每行注入 `_markers: {overdue, held}`（`held` 一次 `holds` 批量查询）。
+  `bo_api.query_bo` 对返回行调用（try/except，不阻断列表）。
+- 我的队列：`case.yaml` `list.queues`：
+  `[{id: all, label: 全部}, {id: mine, label: 我的队列, filter: {owner_user_id: $current_user}}]`；
+  `MetaResourcePage.vue` 渲染分段控件，选中后把 `filter` 写入查询参数（`$current_user`
+  取登录用户 id/username）；后端沿用通用过滤，无新增参数。
+- hold 释放：`ObjectRelationsSection.vue` 的 `kind: holds` 分组每行加「释放」按钮，
+  点击 `POST /api/holds/<hold_id>/release` 后刷新；按钮显示条件为前端已知的
+  `rule_center:write`，后端仍由 `@require_permission('rule_center:write')` 兜底。
+- `case.yaml` `list.markers` 声明超期/挂起。
+
+**测试**：`test_case_p1_ui.py` 覆盖 `_markers` 两种标记与终态排除；
+前端单测覆盖队列切换参数、hold 释放调用。
+
+### 13.5 实施与验收顺序
+
+1. E1 后端服务 + 审批接线 + API + 单测；
+2. E2 反向分组 + 两个来源 YAML；
+3. E3 两个服务 + 两个接口 + 两个组件 + Case tab；
+4. E4 标记服务 + 队列/释放前端；
+5. 回归：`test_case_ui_contracts.py`、`test_case_service_grc.py`、yaml/ui 配置套件、
+   前端 77 例基线、`npm run build`；
+6. 全部通过后再请求提交授权（K10e 不自动提交）。
+
+命令（唯一入口）：
+
+```powershell
+python d:\filework\test.py --file meta/tests/test_case_p1_ui.py
+python d:\filework\test.py --file meta/tests/test_case_remediation_task.py
+python d:\filework\test.py --file meta/tests/test_case_ui_contracts.py
+```
+
+---
+
 ## CHANGELOG
 
 | 日期 | 变更 |
 |---|---|
 | 2026-11-20 | v1：现状盘点、缺口、IA、Task/对象关系、文件级方案 |
 | 2026-11-20 | v2：补 Fusion/ServiceNow/SAP 对标；专属组件收回为平台通用能力；动作可用性/富入参/快建/关系与任务分区；补 add_line/add_link |
+| 2026-11-20 | v3：补 §13 K10e 决策完备实施规格（D3 整改任务、反向相关案例、阶段/活动流、列表标记与队列） |

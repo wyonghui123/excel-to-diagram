@@ -1370,6 +1370,9 @@ def parse_ui_list_view_config(data: Dict[str, Any], fields: List[Dict[str, Any]]
         detail_path=data.get("detail_path", ""),
         data_source=data_source,
         stats=stats,
+        # [K10e 2026-11-20] 行标记与预设队列（原样透传，前端/列表读模型消费）
+        markers=data.get("markers", {}) or {},
+        queues=data.get("queues", []) or [],
     )
 
 
@@ -1485,6 +1488,8 @@ def parse_ui_detail_view_config(data: Dict[str, Any]) -> UIDetailViewConfig:
         # [9.13.4.1 2026-11-16] detail.approval_progress：单据侧只读审批投影声明
         #   （原样透传；dataclass 缺字段时会被静默丢弃）。
         approval_progress=data.get("approval_progress", {}) or {},
+        # [K10e 2026-11-20] detail.related_cases：来源对象反向相关案例声明。
+        related_cases=data.get("related_cases", {}) or {},
         # [2026-11-12] detail.actions：业务动作 / 声明式动作的原样声明。
         #   前端按 permission / visible_when 门控，含 action 的项派发 BO Action。
         actions=data.get("actions", []) or [],

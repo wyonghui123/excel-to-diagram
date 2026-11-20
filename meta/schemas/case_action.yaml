@@ -41,6 +41,12 @@ approval:
   approve_permission: case:approve_action
   context_object:
     object_type: case_action
+  # [K10e 2026-11-20] 审批通过后生成整改任务（1:1；任务完成回调执行动作）
+  remediation_task:
+    enabled: true
+    task_type: remediation
+    executor_type: human
+    title_prefix: 整改任务
 
 semantics:
   meaning: 案例处置动作

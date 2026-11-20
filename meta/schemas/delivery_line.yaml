@@ -304,3 +304,15 @@ relations:
 
 ui_view_config:
   skip_auto_menu: true
+  # [K10e 2026-11-20] 来源对象反向「相关案例」：delivery_line 作为签收差异来源时反查 cases。
+  detail:
+    related_cases:
+      enabled: true
+      label: 相关案例
+      relation_config:
+        related_cases:
+          object: case
+          source_type_field: source_object_type
+          source_id_field: source_object_id
+          label: 相关案例
+          limit: 20

@@ -20,6 +20,19 @@
       </span>
     </div>
 
+    <!-- [K10e 2026-11-20] 预设队列：声明 list.queues 后生效；$current_user 替换为登录用户 -->
+    <div v-if="queueOptions.length" class="queue-bar">
+      <AppButton
+        v-for="queue in queueOptions"
+        :key="queue.id"
+        size="sm"
+        :variant="activeQueue === queue.id ? 'primary' : 'ghost'"
+        @click="applyQueue(queue)"
+      >
+        {{ queue.label }}
+      </AppButton>
+    </div>
+
     <!-- 列 / 筛选 / 徽标 / 工具栏动作全部由 ui-meta 驱动；本组件只负责
          数据源（list.data_source）、行动作与通用表单抽屉 -->
     <MetaListPage
@@ -76,6 +89,7 @@ import Drawer from './Drawer'
 import MetaForm from './MetaForm.vue'
 import { MetaListPage } from './MetaListPage'
 import { useMessage } from '@/composables/useMessage'
+import { useAuthStore } from '@/stores/authStore'
 import { metaService } from '@/services/metaService'
 import {
   buildFetcher, emptyFormModel, fetchStats, formModelFromRow, isActionEnabled,
@@ -124,6 +138,7 @@ const effectiveView = computed(
 const emit = defineEmits(['row-action'])
 
 const toast = useMessage()
+const authStore = useAuthStore()
 const listRef = ref(null)
 const formRef = ref(null)
 
@@ -152,8 +167,41 @@ const listOptions = computed(() => {
   if (dataSource) {
     options.fetcher = buildFetcher(dataSource, () => props.extraParams)
   }
+  // [K10e 2026-11-20] 行标记样式：后端注入 _markers（overdue / held）
+  options.rowClassName = ({ row }) => {
+    const markers = row?._markers || {}
+    return [
+      markers.overdue ? 'row-overdue' : '',
+      markers.held ? 'row-held' : '',
+    ].filter(Boolean).join(' ')
+  }
   return options
 })
+
+// [K10e 2026-11-20] 预设队列（list.queues）：选中后把 filter 写入上下文过滤。
+const queueOptions = computed(() => uiMeta.value?.list?.queues || [])
+const activeQueue = ref('all')
+
+function resolveQueueFilter(filter) {
+  const resolved = {}
+  Object.entries(filter || {}).forEach(([key, value]) => {
+    resolved[key] = value === '$current_user'
+      ? (authStore.user?.id ?? authStore.user?.user_id ?? '')
+      : value
+  })
+  return resolved
+}
+
+function applyQueue(queue) {
+  activeQueue.value = queue.id
+  const filter = resolveQueueFilter(queue.filter)
+  if (Object.keys(filter).length && Object.values(filter).some((v) => v === '')) {
+    toast.warning?.('无法获取当前用户，队列不可用')
+    return
+  }
+  listRef.value?.setContextFilters?.(filter)
+  listRef.value?.refresh?.()
+}
 
 // ---------------- 通用表单抽屉 ----------------
 const dialog = reactive({
@@ -342,5 +390,20 @@ defineExpose({ refresh, listRef })
   display: flex;
   justify-content: flex-end;
   gap: 8px;
+}
+/* [K10e 2026-11-20] 预设队列 + 行标记 */
+.queue-bar {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+:deep(.row-overdue) td {
+  background: #fff5f5;
+}
+:deep(.row-held) td {
+  background: #fffbe6;
+}
+:deep(.row-overdue.row-held) td {
+  background: #fff1f0;
 }
 </style>

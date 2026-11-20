@@ -1120,6 +1120,36 @@ const computedSections = computed(() => {
           icon: tab.icon || 'history',
           type: 'history'
         })
+      } else if (tab.type === 'stage_indicator') {
+        // [K10e 2026-11-20] 通用阶段步进：阶段数据由后端 detail 注入 stage_info
+        sections.push({
+          key: tab.id || 'stage',
+          label: tab.label || '阶段',
+          icon: tab.icon || 'flow',
+          type: 'association',
+          association: 'stage_indicator',
+          assocName: 'stage_indicator',
+          customFetcher: 'stage_indicator',
+          props: tab.props || {},
+          readonly: true,
+          display: 'always',
+          pageSize: 1
+        })
+      } else if (tab.type === 'activity_timeline') {
+        // [K10e 2026-11-20] 通用活动时间线：审计 + 任务事件
+        sections.push({
+          key: tab.id || 'history',
+          label: tab.label || '历史',
+          icon: tab.icon || 'history',
+          type: 'association',
+          association: 'activity_timeline',
+          assocName: 'activity_timeline',
+          customFetcher: 'activity_timeline',
+          props: tab.props || {},
+          readonly: true,
+          display: 'always',
+          pageSize: 20
+        })
       } else if (tab.type === 'fieldGroup') {
         if (isEditing || formSections.length > 0) continue
         sections.push({
@@ -1265,6 +1295,34 @@ const computedSections = computed(() => {
       readonly: true,
       display: 'always',
       pageSize: 1
+    })
+  }
+
+  // [K10e 2026-11-20] 来源对象反向「相关案例」：由 ui_view_config.detail.related_cases 声明；
+  //   取数走通用 object_relations 端点，未声明的 BO 零影响。
+  const relatedCasesSection = detailConfig?.related_cases
+  if (relatedCasesSection?.enabled && !isAddMode) {
+    const rcConfig = relatedCasesSection.relation_config?.related_cases || {}
+    sections.push({
+      key: 'related_cases',
+      label: relatedCasesSection.label || '相关案例',
+      icon: 'link',
+      type: 'association',
+      association: 'related_cases',
+      assocName: 'related_cases',
+      customFetcher: 'object_relations',
+      relationConfig: {
+        related_cases: {
+          object: rcConfig.object || 'case',
+          source_type_field: rcConfig.source_type_field || 'source_object_type',
+          source_id_field: rcConfig.source_id_field || 'source_object_id',
+          label: relatedCasesSection.label || '相关案例',
+          limit: rcConfig.limit || 20
+        }
+      },
+      readonly: true,
+      display: 'always',
+      pageSize: rcConfig.limit || 10
     })
   }
 

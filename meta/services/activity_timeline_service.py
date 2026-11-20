@@ -1,0 +1,120 @@
+# -*- coding: utf-8 -*-
+"""[K10e 2026-11-20] 通用活动时间线读模型（activity_timeline）。
+
+对象 YAML 在 ``detail.tabs`` 声明::
+
+    - id: history
+      type: activity_timeline
+      props:
+        sources: [audit_logs, task_events]
+
+不做二次存储：审计读 ``audit_logs``，任务事件读本对象任务的 ``task_events``。
+"""
+from __future__ import annotations
+
+from typing import Any, Dict, List, Optional
+
+DEFAULT_SOURCES = ('audit_logs', 'task_events')
+
+
+def find_timeline_config(meta_obj) -> Optional[Dict[str, Any]]:
+    detail = getattr(getattr(meta_obj, 'ui_view_config', None), 'detail', None)
+    for tab in getattr(detail, 'tabs', None) or []:
+        if str(getattr(tab, 'type', '') or '') == 'activity_timeline':
+            cfg = dict(getattr(tab, 'props', None) or {})
+            cfg.setdefault('sources', list(DEFAULT_SOURCES))
+            return cfg
+    return None
+
+
+def _audit_items(data_source, object_type: str, object_id: Any,
+                 limit: int) -> List[Dict[str, Any]]:
+    try:
+        rows = data_source.query(
+            'SELECT created_at AS at, user_name AS actor, action, field_name, '
+            'old_value, new_value FROM audit_logs '
+            'WHERE object_type = ? AND object_id = ? '
+            'ORDER BY created_at DESC, id DESC LIMIT ?',
+            [object_type, object_id, limit])
+    except Exception:  # noqa: BLE001 - 旧库缺审计表不给历史
+        return []
+    items: List[Dict[str, Any]] = []
+    for row in rows:
+        field = str(row.get('field_name') or '')
+        action = str(row.get('action') or '')
+        title = '{0}{1}'.format(action, ' ' + field if field else '')
+        detail = ''
+        if row.get('old_value') or row.get('new_value'):
+            detail = '{0} → {1}'.format(row.get('old_value') or '',
+                                        row.get('new_value') or '')
+        items.append({
+            'at': row.get('at') or '',
+            'actor': row.get('actor') or 'system',
+            'source': 'audit',
+            'title': title.strip(),
+            'detail': detail,
+            'status': '',
+        })
+    return items
+
+
+def _task_items(data_source, object_type: str, object_id: Any,
+                limit: int) -> List[Dict[str, Any]]:
+    try:
+        tasks = data_source.query(
+            'SELECT id, title FROM tasks WHERE doc_ref_type = ? AND doc_ref_id = ?',
+            [object_type, str(object_id)])
+    except Exception:  # noqa: BLE001 - 无任务表时不给任务事件
+        return []
+    if not tasks:
+        return []
+    titles = {str(t.get('id')): str(t.get('title') or '') for t in tasks}
+    ids = list(titles.keys())
+    placeholders = ', '.join('?' * len(ids))
+    try:
+        rows = data_source.query(
+            'SELECT task_id, event_type, from_status, to_status, actor, reason, '
+            'occurred_at FROM task_events WHERE task_id IN ({0}) '
+            'ORDER BY occurred_at DESC LIMIT ?'.format(placeholders),
+            ids + [limit])
+    except Exception:  # noqa: BLE001
+        return []
+    items: List[Dict[str, Any]] = []
+    for row in rows:
+        from_status = str(row.get('from_status') or '')
+        to_status = str(row.get('to_status') or '')
+        detail = ' → '.join(x for x in (from_status, to_status) if x)
+        items.append({
+            'at': row.get('occurred_at') or '',
+            'actor': row.get('actor') or 'system',
+            'source': 'task',
+            'title': '{0} {1}'.format(
+                titles.get(str(row.get('task_id'))) or '任务',
+                row.get('event_type') or '').strip(),
+            'detail': detail or str(row.get('reason') or ''),
+            'status': to_status,
+        })
+    return items
+
+
+def list_activities(data_source, meta_obj, record: Dict[str, Any],
+                    limit: int = 50) -> Dict[str, Any]:
+    """合并审计与任务事件，按时间倒序返回 ``{items, total}``。"""
+    cfg = find_timeline_config(meta_obj) or {}
+    object_type = str(getattr(meta_obj, 'id', '') or '')
+    object_id = record.get('id') if isinstance(record, dict) else None
+    if not object_type or object_id in (None, ''):
+        return {'items': [], 'total': 0}
+    try:
+        limit = max(1, min(int(limit or 50), 200))
+    except (TypeError, ValueError):
+        limit = 50
+    sources = cfg.get('sources') or list(DEFAULT_SOURCES)
+    items: List[Dict[str, Any]] = []
+    if 'audit_logs' in sources:
+        items.extend(_audit_items(data_source, object_type, object_id, limit))
+    if 'task_events' in sources:
+        items.extend(_task_items(data_source, object_type, object_id, limit))
+    items.sort(key=lambda item: str(item.get('at') or ''), reverse=True)
+    items = items[:limit]
+    return {'items': items, 'total': len(items)}

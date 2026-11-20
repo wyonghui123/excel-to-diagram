@@ -728,6 +728,18 @@ ui_view_config:
     defaultSort:
       field: case_no
       order: desc
+    # [K10e 2026-11-20] 行标记：超期 / 挂起（后端注入 _markers，前端仅展示）
+    markers:
+      overdue:
+        field: due_at
+        status_field: status
+        terminal: [resolved, closed, cancelled]
+      held:
+        object_types: [case, case_action]
+    # [K10e 2026-11-20] 预设队列：$current_user 由前端替换为登录用户 id
+    queues:
+      - { id: all, label: 全部 }
+      - { id: mine, label: 我的队列, filter: { owner_user_id: $current_user } }
     actions:
       # [K10a 2026-11-20] 快速登记：只收必填项，写面统一走 case.open（不开放通用 CRUD）
       - id: quick-create
@@ -804,6 +816,15 @@ ui_view_config:
       - action: case.remove_link
         label: 移除关联
     tabs:
+      # [K10e 2026-11-20] 通用阶段步进：阶段来源 = case_types.stages，当前值 = stage
+      - id: stage
+        label: 阶段
+        type: stage_indicator
+        order: 5
+        props:
+          stages_source: case_types.stages
+          current_field: stage
+          type_field: case_type_code
       - id: basic
         label: 基本信息
         type: fields
@@ -870,6 +891,13 @@ ui_view_config:
         type: fields
         order: 70
         fields: [detected_at, opened_at, opened_by, due_at, resolved_at, resolved_by, closed_at, closed_by, close_code, resolution_note, root_cause, containment_summary, reopen_count, total_qty, total_amount, doc_version, description, remark]
+      # [K10e 2026-11-20] 通用活动时间线：审计 + 任务事件（无二次存储）
+      - id: history
+        label: 历史
+        type: activity_timeline
+        order: 80
+        props:
+          sources: [audit_logs, task_events]
 
   child_sections:
     - child_object: case_line

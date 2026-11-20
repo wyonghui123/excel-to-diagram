@@ -515,12 +515,36 @@ tab / child_section 统一 `order` 排序（概览→来源→受影响→处置
 
 **提交**：`[pm-authorized] test(case): 平台 UI 能力与 Case 接入验收`
 
-### K10e — P1 待评审
+### K10e — P1（规格见草案 §13，已实现）
 
-- [ ] 整改任务 1:1（决策 D3）
-- [ ] 来源对象反向「相关案例」
-- [ ] 通用 `stage_indicator` / `activity_timeline`
-- [ ] 列表超期/挂起标记、我的队列、hold 释放入口
+**E1 整改任务 1:1（D3-A）**
+- [x] `meta/schemas/case_action.yaml`：`approval.remediation_task` 声明
+- [x] `meta/core/approval_meta_loader.py`：透传 `remediation_task`
+- [x] 新增 `meta/services/case_remediation_task.py`（`create_for_action` / `complete`）
+- [x] `meta/services/case_service.py`：`decide_action` approved 分支同事务建任务
+- [x] `meta/api/task_inbox_api.py`：`POST /api/v1/tasks/<task_id>/complete`
+- [x] 新增 `meta/tests/test_case_remediation_task.py`
+
+**E2 来源对象反向「相关案例」**
+- [x] `meta/services/object_relations_service.py`：`_related_cases_group` + 分组装配
+- [x] `meta/schemas/delivery.yaml`、`delivery_line.yaml`：`relation_config.related_cases`
+
+**E3 通用 `stage_indicator` / `activity_timeline`**
+- [x] 新增 `meta/services/stage_indicator_service.py`、`activity_timeline_service.py`
+- [x] `meta/api/bo_api.py`：`read_bo` 注入 `stage_info`；新增 `/activities`
+- [x] 新增 `StageIndicator.vue`、`ActivityTimeline.vue`；`DetailPage.vue` 分派
+- [x] `meta/schemas/case.yaml`：`stage`（order 5）/ `history`（order 80）tab
+
+**E4 列表标记 / 我的队列 / hold 释放**
+- [x] 新增 `meta/services/row_markers_service.py`；`bo_api.query_bo` 注入 `_markers`
+- [x] `meta/schemas/case.yaml`：`list.markers` + `list.queues`
+- [x] `MetaResourcePage.vue`：队列切换；`ObjectRelationsSection.vue`：hold 释放
+
+**验收**
+- [x] `test_case_p1_ui.py` + `test_case_remediation_task.py` 全绿
+- [x] `test_case_ui_contracts.py` / `test_case_service_grc.py` / yaml+ui 回归无退化
+- [x] 前端单测 + `npm run build` 通过
+- [ ] 征得用户授权后再提交（不自动提交）
 
 ### K10f — P2
 

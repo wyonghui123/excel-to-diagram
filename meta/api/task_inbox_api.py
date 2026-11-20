@@ -15,6 +15,7 @@
 - POST /api/v1/tasks/<task_id>/hold    挂起（只写 TASK_EVENT，不改状态列）
 - POST /api/v1/tasks/<task_id>/resume  解除挂起（与 hold 严格交替）
 - POST /api/v1/tasks/<task_id>/withdraw 提交人撤回审批（单据回退 + 任务取消）
+- POST /api/v1/tasks/<task_id>/complete 完成整改任务并回调案例动作（K10e）
 
 纪律（§12.1 A8 / Q1）:
 - 行级可见性过滤是硬项：actor 一律取登录态（user_id 优先，退 username），
@@ -554,4 +555,45 @@ def task_withdraw_route(task_id: str):
     body = request.get_json(silent=True) or {}
     payload, code = task_withdraw_service(
         task_id, user=get_current_user(), reason=str(body.get('reason') or ''))
+    return json_response(payload, code)
+
+
+def task_complete_service(task_id: str, *, user):
+    """完成整改任务并回调案例动作执行（K10e；幂等）。
+
+    Returns: (payload, http_status)
+    """
+    actor = _actor(user)
+    if not actor:
+        return {'success': False, 'message': '未登录'}, 401
+    try:
+        task = _visible_or_404(task_id, user)
+    except Exception as e:
+        logger.error('[K10e] 整改任务完成失败: %s', e)
+        return {'success': False, 'message': str(e)}, 500
+    if task is None:
+        return {'success': False, 'message': '任务不存在或无权查看'}, 404
+    if str(task.get('doc_ref_type') or '') != 'case_action':
+        return {'success': False, 'message': '该任务不是案例整改任务'}, 400
+    permissions = (user or {}).get('permissions') or []
+    if not (is_admin(user)
+            or user_has_permission(permissions, 'case:execute_action')):
+        return {'success': False, 'message': '无权完成该整改任务'}, 403
+    try:
+        from meta.services.case_remediation_task import (
+            RemediationTaskError, complete,
+        )
+        outcome = complete(_platform_ds(), str(task_id), actor=actor)
+    except RemediationTaskError as e:
+        return {'success': False, 'message': str(e)}, 409
+    except Exception as e:
+        logger.error('[K10e] 整改任务完成失败: %s', e)
+        return {'success': False, 'message': str(e)}, 500
+    return {'success': True, 'data': outcome}, 200
+
+
+@task_inbox_bp.route('/api/v1/tasks/<task_id>/complete', methods=['POST'])
+@login_required
+def task_complete_route(task_id: str):
+    payload, code = task_complete_service(task_id, user=get_current_user())
     return json_response(payload, code)

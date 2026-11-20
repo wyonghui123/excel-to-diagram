@@ -941,6 +941,10 @@ class CaseService:
                     if remark else comment
             self._update_action(action_id, **fields)
             if approved:
+                # [K10e 2026-11-20] 决策 D3-A：批准后按配置生成整改任务（幂等）
+                from meta.services.case_remediation_task import create_for_action
+                case_row = self._load_case(action.get('case_id')) or {}
+                create_for_action(self._ds, action, case_row, actor=actor or 'system')
                 self._emit(CASE_ACTION_APPROVED, action.get('case_id'), {
                     'case_id': action.get('case_id'),
                     'action_id': action_id,

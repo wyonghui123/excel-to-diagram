@@ -75,6 +75,9 @@ class UIListViewConfig:
     data_source: Dict[str, Any] = field(default_factory=dict)
     # [S8] 顶部指标条声明（url + 取值路径）；同样只对资源页生效。
     stats: Dict[str, Any] = field(default_factory=dict)
+    # [K10e 2026-11-20] 行标记（超期/挂起）与预设队列；仅声明后由后端/前端消费。
+    markers: Dict[str, Any] = field(default_factory=dict)
+    queues: List[Dict[str, Any]] = field(default_factory=list)
 
 
 @dataclass
@@ -174,6 +177,10 @@ class UIDetailViewConfig:
     #   {enabled, label}；此前 dataclass 缺该字段 ⇒ YAML detail.approval_progress
     #   在加载时被静默丢弃，前端永远不挂载审批进度分区（live 冒烟发现）。
     approval_progress: Dict[str, Any] = field(default_factory=dict)
+    # [K10e 2026-11-20] 来源对象反向「相关案例」声明（原样透传给 DetailPage）：
+    #   {enabled, label, relation_config: {related_cases: {...}}}
+    #   独立于 tabs，避免为来源对象新增 tab 时丢失默认字段分区。
+    related_cases: Dict[str, Any] = field(default_factory=dict)
     # [2026-11-12] 详情页业务动作声明（原样透传给前端 DetailPage）：
     #   [{id, label, icon, variant, permission, action, params, confirm_message,
     #     visible_when, input_fields}]；含 action 的项由前端派发 BO Action，

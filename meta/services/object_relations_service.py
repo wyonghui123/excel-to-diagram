@@ -40,6 +40,7 @@ Case 只是配置的第一个消费者，其他对象可直接复用。
         object_types: [case, case_action, case_line]
         label: 生效挂起
 """
+from datetime import datetime
 from typing import Any, Dict, List, Optional
 
 from meta.core.models import registry
@@ -47,6 +48,9 @@ from meta.core.tenant_sql_guard import apply_tenant_scope
 from meta.services.object_ref_resolver import resolve_object_ref
 
 _HOLDS_TABLE = 'holds'
+
+#: 反向「相关案例」默认不视为超期的终态（与 case.yaml list.markers 口径一致）
+_CASE_TERMINAL_STATUSES = ('resolved', 'closed', 'cancelled')
 
 
 def build_relation_groups(data_source, object_type: str, record: Dict[str, Any],
@@ -80,6 +84,12 @@ def build_relation_groups(data_source, object_type: str, record: Dict[str, Any],
     groups.extend(children)
 
     group = _holds_group(data_source, config.get('holds'), object_type, child_ids)
+    if group:
+        groups.append(group)
+
+    # [K10e 2026-11-20] 来源对象反向「相关案例」：按 cases.source_* 反查
+    group = _related_cases_group(data_source, config.get('related_cases'),
+                                 object_type, record)
     if group:
         groups.append(group)
 
@@ -330,3 +340,68 @@ def _holds_group(data_source, holds_cfg, object_type, object_ids) -> Optional[Di
         })
     return {'key': 'holds', 'kind': 'holds',
             'label': (holds_cfg or {}).get('label') or '生效挂起', 'items': items}
+
+
+# ── 反向「相关案例」 ──────────────────────────────────────────────────
+
+def _related_cases_group(data_source, cfg, object_type, record
+                         ) -> Optional[Dict[str, Any]]:
+    """来源对象详情反查：cases.source_object_type/id = 当前对象。"""
+    if not cfg or not object_type:
+        return None
+    case_type = cfg.get('object') or 'case'
+    meta_obj = registry.get(case_type)
+    table_name = getattr(meta_obj, 'table_name', '') if meta_obj else ''
+    if not table_name:
+        return None
+    record_id = record.get('id')
+    if record_id in (None, ''):
+        return None
+    type_field = cfg.get('source_type_field') or 'source_object_type'
+    id_field = cfg.get('source_id_field') or 'source_object_id'
+    limit = max(1, min(int(cfg.get('limit') or 20), 200))
+    terminal = tuple(cfg.get('terminal_statuses') or _CASE_TERMINAL_STATUSES)
+    status_field = cfg.get('status_field') or 'status'
+    due_field = cfg.get('due_field') or 'due_at'
+
+    # 租户谓词先于分页参数，避免 LIMIT 绑定错位
+    sql, params = apply_tenant_scope(
+        'SELECT id, case_no, case_type_code, "%s" AS status, severity, '
+        '"%s" AS due_at, opened_at FROM "%s" WHERE "%s" = ? AND "%s" = ?'
+        % (status_field, due_field, table_name, type_field, id_field),
+        [object_type, record_id], table=table_name, data_source=data_source)
+    sql += ' ORDER BY opened_at DESC, id DESC LIMIT ?'
+    params = params + [limit]
+    try:
+        rows = data_source.query(sql, params)
+    except Exception:  # noqa: BLE001 - 表缺失不阻断详情页
+        return None
+    if not rows:
+        return None
+
+    now = datetime.now().isoformat(sep=' ', timespec='seconds')
+    items = []
+    for row in rows:
+        status = str(row.get('status') or '')
+        due_at = str(row.get('due_at') or '')
+        overdue = bool(due_at) and due_at < now and status not in terminal
+        doc_no = str(row.get('case_no') or row.get('id'))
+        items.append({
+            'relation': 'related_cases',
+            'relation_label': cfg.get('label') or '相关案例',
+            'ref': {
+                'object_type': case_type,
+                'object_id': row.get('id'),
+                'label': '案例',
+                'display_name': doc_no,
+                'exists': True,
+            },
+            'direction': 'in',
+            'status': status,
+            'case_type_code': row.get('case_type_code') or '',
+            'severity': row.get('severity') or '',
+            'due_at': due_at,
+            'overdue': overdue,
+        })
+    return {'key': 'related_cases', 'kind': 'related_cases',
+            'label': cfg.get('label') or '相关案例', 'items': items}

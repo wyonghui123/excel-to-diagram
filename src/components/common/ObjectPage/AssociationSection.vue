@@ -32,6 +32,19 @@
       :config="section.relationConfig || {}"
     />
 
+    <!-- [K10e 2026-11-20] 通用阶段步进与活动时间线 -->
+    <StageIndicator
+      v-else-if="isStageIndicator"
+      :stages="stageInfo.stages || []"
+      :current="stageInfo.current || ''"
+    />
+
+    <ActivityTimeline
+      v-else-if="isActivityTimeline"
+      :items="activityItems"
+      :loading="activityLoading"
+    />
+
     <div v-else-if="isMergedRelationships" class="op-merged-relations">
       <el-table :data="mergedRelationsData" v-loading="mergedRelationsLoading" size="small" max-height="400">
         <el-table-column label="关系类型" width="120">
@@ -424,6 +437,8 @@ import FkLinkField from '../FkLinkField/FkLinkField.vue'
 import ApprovalFlowSteps from '../ApprovalFlowSteps.vue'
 import RelatedTasksSection from './RelatedTasksSection.vue'
 import ObjectRelationsSection from './ObjectRelationsSection.vue'
+import StageIndicator from './StageIndicator.vue'
+import ActivityTimeline from './ActivityTimeline.vue'
 import boService from '@/services/boService'
 import metaService from '@/services/metaService'
 import { useAuthStore } from '@/stores/authStore'
@@ -552,6 +567,36 @@ const isMergedRelationships = computed(() => {
 // [K10a 2026-11-20] 通用读模型分区：任务与审批 / 关联对象
 const isRelatedTasks = computed(() => props.section.customFetcher === 'related_tasks')
 const isObjectRelations = computed(() => props.section.customFetcher === 'object_relations')
+// [K10e 2026-11-20] 通用阶段步进 / 活动时间线
+const isStageIndicator = computed(() => props.section.customFetcher === 'stage_indicator')
+const isActivityTimeline = computed(() => props.section.customFetcher === 'activity_timeline')
+const stageInfo = ref({})
+const activityItems = ref([])
+const activityLoading = ref(false)
+
+async function loadStageInfo() {
+  if (!props.objectType || props.objectId == null) return
+  try {
+    const res = await boService.read(props.objectType, props.objectId)
+    stageInfo.value = res?.data?.stage_info || {}
+  } catch (e) {
+    console.error('[AssociationSection] 加载阶段信息失败:', e)
+  }
+}
+
+async function loadActivities() {
+  if (!props.objectType || props.objectId == null) return
+  activityLoading.value = true
+  try {
+    const res = await boService._request(
+      'GET', `/bo/${props.objectType}/${props.objectId}/activities`)
+    activityItems.value = res?.data?.items || []
+  } catch (e) {
+    console.error('[AssociationSection] 加载活动时间线失败:', e)
+  } finally {
+    activityLoading.value = false
+  }
+}
 
 // [关系分区 2026-10-17] 往来关系（party_relation）分区：两侧合并口径 C。
 //   不能走平台关联端点 —— associationFilters 把过滤列写死为 `{父对象类型}_id`，
@@ -1992,6 +2037,10 @@ watch(() => props.objectId, (newVal, oldVal) => {
     loadTargetChangeRequests()
   } else if (isApprovalProgress.value) {
     loadApprovalProgress()
+  } else if (isStageIndicator.value) {
+    loadStageInfo()
+  } else if (isActivityTimeline.value) {
+    loadActivities()
   }
 }, { immediate: true })
 
@@ -2000,6 +2049,8 @@ function refresh() {
   if (isRelationAccounts.value) { loadRelationAccounts(); return }
   if (isTargetChangeRequests.value) { loadTargetChangeRequests(); return }
   if (isApprovalProgress.value) { loadApprovalProgress(); return }
+  if (isStageIndicator.value) { loadStageInfo(); return }
+  if (isActivityTimeline.value) { loadActivities(); return }
   if (isMergedRelationships.value) { loadMergedRelationships(); return }
   metaListRef.value?.refresh?.()
 }

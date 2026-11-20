@@ -388,6 +388,7 @@
             v-loading="loading"
             :data="data"
             :row-key="rowKey"
+            :row-class-name="props.options.rowClassName || undefined"
             :default-sort="defaultSort"
             :sort="sortInfo"
             border
