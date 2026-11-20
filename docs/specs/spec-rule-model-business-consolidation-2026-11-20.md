@@ -108,19 +108,20 @@
 
 ### 4.2 新增谓词原子（二期）
 
-在 `rule_predicate.py` 增加两个**白名单**原子，表达式内只允许字面量参数：
+在规则表达式白名单中增加两个**原子**。实施时确认 `rule_predicate.py` 只是纯字段比较引擎、没有函数扩展点，原子实际挂在 `rule_executor` 的 `SafeExpressionEvaluator` / `FormulaFunctionRegistry` 上（`meta/core/rule_atoms.py`）：
 
 ```
-exists('<table>', <field> = :param [, ...])      -- 返回 boolean
-edge_consumed('<source_bo>', '<pool>')           -- 返回 number（当前上下文对象）
+exists('<object_id>', {field: value, ...})                    -- 返回 boolean
+edge_consumed('<source_bo>', <key_field>, <key_value>, '<pool>')  -- 返回 number
 ```
 
 约束：
-1. 表名/池名必须命中白名单常量（`rule_aggregate_allowlist.py`），否则加载期报 `invalid_rule`；
-2. 生成参数化 SQL，租户谓词统一走 `tenant_sql.apply_tenant_scope`；
-3. 失败（缺表/缺视图）→ 该原子返回 `null`，规则按 `error_on_null`（默认 false）处理；
-4. `explain` 输出原子求值结果与命中行数，禁止回显完整 SQL；
-5. 每个对象每次校验最多 1 次 `edge_consumed`，结果按 `(object_id, source_bo, pool)` 缓存于本次请求。
+1. `object_id` 必须在 `registry` 注册（支持表名反查）且非系统表；`field` 必须属于该对象；`pool` 必须在 `POOLS_BY_SOURCE_BO` 中登记——**复用现有注册表，不新建 allowlist 文件**；
+2. 值走参数绑定，租户谓词统一走 `apply_tenant_scope`（含 `LIMIT` 前的插入位置处理）；
+3. 求值期缺少 `data_source` 直接报错（fail-closed），不返回 null 静默通过；
+4. `explain` 输出 `{atom, args, result, object_id}`，禁止回显 SQL；
+5. `key_field != 'id'` 时先按对象字段反查行 id 再聚合；`edge_consumed` 复用 `vendor_invoice_match_service._consumed_qty`（读 `v_doc_flow_consumed_qty`），**不重写聚合 SQL**；
+6. 已知限制：`doc_flow_edges` 与视图无 `tenant_id`，隔离依赖源业务行 id；原子参数的加载期校验尚未接入，错误在求值期暴露。
 
 ### 4.3 新增规则类型
 

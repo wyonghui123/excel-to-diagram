@@ -27,6 +27,7 @@ from meta.core.models import (
     ObjectType, MetricReference, registry
 )
 from meta.core.formula_functions import FormulaFunctionRegistry
+from meta.core import rule_atoms
 from meta.core.cross_object_resolver import build_cross_object_locals
 from meta.core.rule_provider import get_rule_provider
 from meta.core.rule_type_registry import get_rule_type_spec
@@ -580,7 +581,10 @@ class ExpressionEvaluator:
         if not expression:
             return True
         evaluator = SafeExpressionEvaluator(context)
-        return evaluator.evaluate(expression)
+        # [R4] 白名单原子 exists() / edge_consumed() 需要 RuleContext.data_source；
+        # 已在 RuleExecutor.execute 中绑定时不重复绑定（嵌套复用同一 explain）。
+        with rule_atoms.expression_context(context):
+            return evaluator.evaluate(expression)
 
 
 def validate_rule_for_object_type(rule: MetaRule, object_type: ObjectType) -> Tuple[bool, str]:
@@ -716,10 +720,15 @@ class RuleExecutor:
         if rule.metric_refs:
             self._resolve_metric_refs(rule, context)
         
-        if rule.id in self._custom_handlers:
-            return self._custom_handlers[rule.id](rule, context)
-        
-        return self._do_execute(rule, context)
+        # [R4] 为白名单原子绑定 data_source，并把原子命中明细挂到 RuleResult.data。
+        with rule_atoms.expression_context(context) as atom_context:
+            if rule.id in self._custom_handlers:
+                result = self._custom_handlers[rule.id](rule, context)
+            else:
+                result = self._do_execute(rule, context)
+        if atom_context is not None and atom_context.explain:
+            result.data = dict(result.data or {}, atoms=list(atom_context.explain))
+        return result
     
     def _resolve_metric_refs(self, rule: MetaRule, context: RuleContext) -> None:
         """解析指标引用并注入到上下文"""
