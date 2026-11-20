@@ -4,7 +4,7 @@
 > 路线: **B — 平台通用内核**，不做交付专用 `delivery_dispositions`
 > 首个实例: 统一交付 T14 签收差异（`case_type = delivery_discrepancy`）
 > 关联: `docs/specs/spec-unified-delivery-2026-11-18.md` §21 / §22 / §34.4
-> 状态: 已实现（K1–K8，2026-11-20）
+> 状态: 已实现（K1–K10 P0，2026-11-20；K10e/K10f 为 P1/P2 待评审）
 
 ---
 
@@ -855,6 +855,8 @@ K5 审批/tasks 接线 + 单测
 K6 超期扫描 + hold bridge + 单测
 K7 T14 交付接线（v317 + 差异检测 + 7 个执行器 + 八条验收）
 K8 权限/菜单/只读 UI + 全量回归 + 文档
+K9 服务案例与 GRC 案例（v322 种子 + 8 执行器 + 开案钩子 + L13 lint）
+K10 平台 UI 能力（available_actions / related-tasks / relations / 通用分区）
 ```
 
 ---
