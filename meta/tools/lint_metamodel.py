@@ -1491,6 +1491,47 @@ def lint_field_sets(docs=None):
     return violations, scanned
 
 
+PRINT_HEADER_FIELD_SET = "print_header"
+
+
+def lint_field_set_print_warnings(docs=None):
+    """打印字段集 warning：声明 print_header 的对象，单号字段应落在集合内。
+
+    依据 spec-print-fieldset-2026-11-20 D1：缺单号只告警，不阻断发布。
+    单号字段取 ``numbering.no_field``（兼容 ``number_field``）。
+    返回 (warnings, scanned)；warning 不参与 exit code。
+    """
+    warnings = []
+    scanned = 0
+    for label, raw in _iter_raw_docs(docs):
+        if not isinstance(raw, dict) or raw.get("_error"):
+            continue
+        sets = raw.get("field_sets")
+        if not isinstance(sets, list):
+            continue
+        header = None
+        for item in sets:
+            if isinstance(item, dict) and str(item.get("id") or "") == PRINT_HEADER_FIELD_SET:
+                header = item
+                break
+        if header is None:
+            continue
+        scanned += 1
+        numbering = raw.get("numbering") or {}
+        if not isinstance(numbering, dict):
+            continue
+        number_field = str(numbering.get("no_field")
+                           or numbering.get("number_field") or "").strip()
+        if not number_field:
+            continue
+        header_fields = header.get("fields") or []
+        if number_field not in header_fields:
+            warnings.append(
+                (label, "field_sets.%s" % PRINT_HEADER_FIELD_SET,
+                 "单号字段 %s 不在集合内（仅告警，不阻断发布）" % number_field))
+    return warnings, scanned
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--relations", action="store_true",
@@ -1603,6 +1644,13 @@ def main() -> int:
         print("[field-sets] %d schema(s) scanned, %d violation(s)"
               % (scanned, len(violations)))
         failed = failed or bool(violations)
+
+        warnings, print_scanned = lint_field_set_print_warnings()
+        for file_label, where, reason in warnings:
+            print("[field-sets-print] %s :: %s — %s"
+                  % (file_label, where, reason))
+        print("[field-sets-print] %d print_header set(s) scanned, %d warning(s)"
+              % (print_scanned, len(warnings)))
 
     return 1 if failed else 0
 

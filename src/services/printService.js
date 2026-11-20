@@ -28,6 +28,11 @@ export function fetchPrintable() {
 
 // ------------------------------------------------------------------ 模板
 
+/** 对象声明的字段集（模板字段收窄候选；未声明返回空数组）。 */
+export function fetchFieldSets(boCode) {
+  return apiV1.get(`/meta/objects/${encodeURIComponent(boCode)}/field-sets`)
+}
+
 /** @param {{bo_code?:string,type_code?:string,status?:string,page?:number,page_size?:number}} [params] */
 export function fetchTemplates(params) {
   return apiRoot.get(`${BASE}/templates`, { params })
@@ -160,6 +165,7 @@ export function savePdfBlob(blob, filename) {
 
 export default {
   fetchPrintable,
+  fetchFieldSets,
   fetchTemplates,
   fetchTemplate,
   createTemplate,

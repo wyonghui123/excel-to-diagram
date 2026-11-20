@@ -19,6 +19,7 @@ from meta.core.tenant_context import tenant_scope
 from meta.core.tenant_sql_guard import reset_tenant_column_cache
 from meta.core.yaml_loader import get_yaml_schema_dir, register_from_directory
 from meta.migrations import v274__print_platform as v274
+from meta.migrations import v321__print_template_field_set as v321
 from meta.services import print_repository as repo
 from meta.services import print_template_service as svc
 
@@ -33,6 +34,7 @@ def ds(tmp_path):
         register_from_directory(get_yaml_schema_dir())
     path = tmp_path / 'print_tenant.db'
     assert v274.migrate(path) is True
+    assert v321.migrate(path) is True
     conn = sqlite3.connect(str(path))
     try:
         for table in ('print_templates', 'print_bindings'):

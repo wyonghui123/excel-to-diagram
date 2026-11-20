@@ -146,13 +146,15 @@ def insert_template(data: Dict[str, Any]) -> int:
 
     ds = _ds()
     columns = ['bo_code', 'type_code', 'code', 'name', 'version', 'status',
-               'html', 'css', 'variables_json', 'paper_size', 'orientation',
+               'html', 'css', 'variables_json', 'field_set', 'paper_size',
+               'orientation',
                'margin_top', 'margin_right', 'margin_bottom', 'margin_left',
                'scope_type', 'scope_id', 'effective_from', 'effective_to',
                'created_by', 'created_at', 'published_at', 'archived_at']
     values = [data['bo_code'], data.get('type_code') or '', data['code'],
               data['name'], int(data['version']), data['status'], data['html'],
               data.get('css') or '', data['variables_json'],
+              data.get('field_set') or '',
               data.get('paper_size') or 'A4',
               data.get('orientation') or 'portrait',
               float(data.get('margin_top', 10)),
@@ -179,11 +181,13 @@ def update_template_content(template_id: int, data: Dict[str, Any]) -> None:
     sql, params = _tenant_scoped_sql(
         TEMPLATE_TABLE,
         'UPDATE %s SET name = ?, html = ?, css = ?, variables_json = ?, '
+        'field_set = ?, '
         'paper_size = ?, orientation = ?, margin_top = ?, margin_right = ?, '
         'margin_bottom = ?, margin_left = ?, effective_from = ?, effective_to = ? '
         "WHERE id = ? AND status = 'draft'" % TEMPLATE_TABLE,
         [data['name'], data['html'], data.get('css') or '',
-         data['variables_json'], data.get('paper_size') or 'A4',
+         data['variables_json'], data.get('field_set') or '',
+         data.get('paper_size') or 'A4',
          data.get('orientation') or 'portrait',
          float(data.get('margin_top', 10)), float(data.get('margin_right', 10)),
          float(data.get('margin_bottom', 10)), float(data.get('margin_left', 10)),

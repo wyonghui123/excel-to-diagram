@@ -155,12 +155,17 @@
       <div class="print-admin__form">
         <div class="print-admin__grid">
           <el-select v-model="editorForm.bo_code" placeholder="业务对象" :disabled="Boolean(editingId)"
-                     @change="editorForm.type_code = ''">
+                     @change="handleEditorBoChange">
             <el-option v-for="bo in boOptions" :key="bo.bo_code" :label="bo.bo_name" :value="bo.bo_code" />
           </el-select>
           <el-select v-model="editorForm.type_code" placeholder="全部类型" clearable :disabled="Boolean(editingId)">
             <el-option v-for="type in editorTypeOptions" :key="type.type_code"
                        :label="`${type.type_name}（${type.type_code}）`" :value="type.type_code" />
+          </el-select>
+          <el-select v-model="editorForm.field_set" placeholder="字段集（默认全量）" clearable
+                     :loading="fieldSetLoading">
+            <el-option v-for="fs in editorFieldSets" :key="fs.id"
+                       :label="`${fs.name}（${fs.id}）`" :value="fs.id" />
           </el-select>
           <el-input v-model="editorForm.code" placeholder="模板编码（跨版本稳定）" :disabled="Boolean(editingId)" />
           <el-input v-model="editorForm.name" placeholder="模板名称" />
@@ -303,6 +308,7 @@ import {
   createTemplate,
   deleteBinding,
   fetchBindings,
+  fetchFieldSets,
   fetchPrintable,
   fetchTemplate,
   fetchTemplates,
@@ -411,16 +417,41 @@ const editorWarnings = ref([])
 const editorForm = reactive({
   bo_code: '', type_code: '', code: '', name: '', version: 1,
   status: 'draft', html: '', css: '', paper_size: 'A4', orientation: 'portrait',
+  field_set: '',
   margin_top: 10, margin_right: 10, margin_bottom: 10, margin_left: 10,
   scope_type: 'system', scope_id: ''
 })
 const editorTypeOptions = computed(() => typeOptionsOf(editorForm.bo_code))
 
+// 字段集候选：来自 BO 元数据（未声明则为空，模板即全量白名单）
+const editorFieldSets = ref([])
+const fieldSetLoading = ref(false)
+
+async function loadEditorFieldSets(boCode) {
+  editorFieldSets.value = []
+  if (!boCode) return
+  fieldSetLoading.value = true
+  try {
+    const response = await fetchFieldSets(boCode)
+    editorFieldSets.value = response.success ? response.data || [] : []
+  } catch (error) {
+    editorFieldSets.value = []
+  } finally {
+    fieldSetLoading.value = false
+  }
+}
+
+function handleEditorBoChange() {
+  editorForm.type_code = ''
+  editorForm.field_set = ''
+  loadEditorFieldSets(editorForm.bo_code)
+}
+
 function resetEditor() {
   Object.assign(editorForm, {
     bo_code: tplFilters.bo_code || '', type_code: tplFilters.type_code || '',
     code: '', name: '', version: 1, status: 'draft', html: '', css: '',
-    paper_size: 'A4', orientation: 'portrait',
+    paper_size: 'A4', orientation: 'portrait', field_set: '',
     margin_top: 10, margin_right: 10, margin_bottom: 10, margin_left: 10,
     scope_type: 'system', scope_id: ''
   })
@@ -431,6 +462,7 @@ function resetEditor() {
 function openCreate() {
   editingId.value = null
   resetEditor()
+  loadEditorFieldSets(editorForm.bo_code)
   editorVisible.value = true
 }
 
@@ -453,6 +485,7 @@ async function openEdit(row) {
       status: row.status,
       html: detail.html || '',
       css: detail.css || '',
+      field_set: row.field_set || '',
       paper_size: row.paper_size || 'A4',
       orientation: row.orientation || 'portrait',
       margin_top: row.margin_top ?? 10,
@@ -465,6 +498,7 @@ async function openEdit(row) {
     if (!detail.html && !detail.css) {
       message.warning('未读取到模板正文（需要 print_template:read）')
     }
+    loadEditorFieldSets(row.bo_code)
     editorVisible.value = true
   } catch (error) {
     message.error('模板加载失败', error)
@@ -479,6 +513,7 @@ function editorPayload() {
     name: editorForm.name,
     html: editorForm.html,
     css: editorForm.css,
+    field_set: editorForm.field_set || '',
     paper_size: editorForm.paper_size,
     orientation: editorForm.orientation,
     margin_top: editorForm.margin_top,

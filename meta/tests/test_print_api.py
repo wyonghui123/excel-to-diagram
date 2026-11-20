@@ -43,7 +43,7 @@ def _template_row(**over):
     row = {'id': 11, 'bo_code': 'sales_order', 'type_code': '', 'code': 'so_default',
            'name': '销售订单', 'version': 1, 'status': 'draft',
            'html': '<p>{{ doc.code }}</p>', 'css': '',
-           'variables_json': '{"root": "doc", "fields": {}}',
+           'variables_json': '{"root": "doc", "fields": {}}', 'field_set': '',
            'paper_size': 'A4', 'orientation': 'portrait',
            'margin_top': 10, 'margin_right': 10, 'margin_bottom': 10,
            'margin_left': 10, 'scope_type': 'system', 'scope_id': None,
@@ -140,7 +140,7 @@ def test_template_create_reports_missing_fields(client, monkeypatch):
 def test_template_validate_returns_variable_errors(client, monkeypatch):
     monkeypatch.setattr(repo, 'get_template', lambda tid: _template_row(
         html='<p>{{ doc.amount }} {{ foo.bar }}</p>'))
-    monkeypatch.setattr(templates, 'derive_variables', lambda bo: {
+    monkeypatch.setattr(templates, 'derive_variables', lambda bo, field_set=None: {
         'root': 'doc', 'fields': {'amount': {'label': '金额', 'type': 'decimal',
                                              'readable': True}},
         'collections': {}})
@@ -169,6 +169,36 @@ def test_fork_default_delegates_to_service(client, monkeypatch):
     assert captured['bo_code'] == 'sales_order'
     assert captured['kwargs']['type_code'] == 'header'
     assert response.get_json()['data']['template']['code'] == 'default'
+
+
+def test_template_create_passes_field_set(client, monkeypatch):
+    captured = {}
+    monkeypatch.setattr(print_api, 'evaluate_code', lambda user, code: True)
+
+    def fake_create(*args, **kwargs):
+        captured['kwargs'] = kwargs
+        return {'template': _template_row(field_set=kwargs.get('field_set')),
+                'errors': [], 'warnings': []}
+
+    monkeypatch.setattr(templates, 'create_draft', fake_create)
+    response = client.post('/api/print/templates', json={
+        'bo_code': 'sales_order', 'code': 'so', 'name': '订单',
+        'html': '<p>x</p>', 'field_set': 'print_header'})
+    assert response.status_code == 200
+    assert captured['kwargs']['field_set'] == 'print_header'
+    assert response.get_json()['data']['template']['field_set'] == 'print_header'
+
+
+def test_template_publish_maps_field_set_unknown_to_409(client, monkeypatch):
+    monkeypatch.setattr(print_api, 'evaluate_code', lambda user, code: True)
+
+    def fake_publish(template_id):
+        raise templates.PrintTemplateError('field_set_unknown', '字段集已失效', 409)
+
+    monkeypatch.setattr(templates, 'publish_template', fake_publish)
+    response = client.post('/api/print/templates/11/publish')
+    assert response.status_code == 409
+    assert response.get_json()['error_code'] == 'field_set_unknown'
 
 
 def test_binding_create_rejects_unknown_condition_field(client, monkeypatch):

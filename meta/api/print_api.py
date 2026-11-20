@@ -89,6 +89,7 @@ def _template_view(row: dict, with_content: bool = False) -> dict:
         'name': row['name'],
         'version': int(row.get('version') or 0),
         'status': row.get('status'),
+        'field_set': row.get('field_set') or '',
         'paper_size': row.get('paper_size'),
         'orientation': row.get('orientation'),
         'margin_top': float(row.get('margin_top') or 0),
@@ -297,6 +298,7 @@ def template_create():
             str(payload['bo_code']), str(payload['code']), str(payload['name']),
             str(payload['html']), css=str(payload.get('css') or ''),
             type_code=str(payload.get('type_code') or ''),
+            field_set=str(payload.get('field_set') or ''),
             paper_size=str(payload.get('paper_size') or 'A4'),
             orientation=str(payload.get('orientation') or 'portrait'),
             margin_top=float(payload.get('margin_top', 10)),
@@ -331,6 +333,8 @@ def template_update(template_id):
             name=str(payload.get('name') or row['name']),
             html=str(payload['html'] if 'html' in payload else row.get('html') or ''),
             css=str(payload['css'] if 'css' in payload else row.get('css') or ''),
+            field_set=(str(payload['field_set'])
+                       if payload.get('field_set') is not None else None),
             paper_size=str(payload.get('paper_size') or row.get('paper_size') or 'A4'),
             orientation=str(payload.get('orientation')
                             or row.get('orientation') or 'portrait'),
@@ -361,7 +365,11 @@ def template_validate(template_id):
     css = payload['css'] if 'css' in payload else row.get('css') or ''
     clean_html, html_warnings = templates.sanitize_html(html)
     clean_css, css_warnings = templates.sanitize_css(css)
-    variables = templates.derive_variables(row['bo_code'])
+    try:
+        variables = templates.derive_variables(row['bo_code'],
+                                               (row.get('field_set') or None))
+    except templates.PrintTemplateError as exc:
+        return _fail(exc)
     errors, warnings = templates.validate_template(clean_html, variables)
     errors.extend(templates.validate_css(clean_css))
     return ok({'valid': not errors, 'errors': errors,
@@ -405,6 +413,7 @@ def template_fork_default(template_id):
         row = templates.fork_default(
             bo_code, type_code=str(type_code or ''),
             code=str(payload.get('code') or ''), name=str(payload.get('name') or ''),
+            field_set=str(payload.get('field_set') or ''),
             created_by=str((get_current_user() or {}).get('username') or 'system'))
     except templates.PrintTemplateError as exc:
         return _fail(exc)

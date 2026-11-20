@@ -350,7 +350,7 @@ def _assert_printable(bo_code: str, type_code: str) -> None:
 
 
 def create_draft(bo_code: str, code: str, name: str, html: str,
-                 css: str = '', type_code: str = '',
+                 css: str = '', type_code: str = '', field_set: str = '',
                  paper_size: str = 'A4', orientation: str = 'portrait',
                  margin_top: float = 10, margin_right: float = 10,
                  margin_bottom: float = 10, margin_left: float = 10,
@@ -358,12 +358,17 @@ def create_draft(bo_code: str, code: str, name: str, html: str,
                  effective_from: Optional[str] = None,
                  effective_to: Optional[str] = None,
                  created_by: str = 'system') -> Dict[str, Any]:
-    """新建 draft（保存不阻断：校验问题随返回值提示，净化后落库）。"""
+    """新建 draft（保存不阻断：校验问题随返回值提示，净化后落库）。
+
+    `field_set` 为空串 = 全量白名单；非空时按对象声明收窄根字段候选，
+    未声明即报 `field_set_unknown`（400）。
+    """
     _assert_printable(bo_code, type_code)
     if scope_type == 'tenant' and not scope_id:
         from meta.core.tenant_context import current_tenant_id
         scope_id = str(current_tenant_id())
-    variables = derive_variables(bo_code)
+    resolved_field_set = str(field_set or '')
+    variables = derive_variables(bo_code, resolved_field_set or None)
     clean_html, html_warnings = sanitize_html(html)
     clean_css, css_warnings = sanitize_css(css)
     errors, warnings = validate_template(clean_html, variables)
@@ -373,6 +378,7 @@ def create_draft(bo_code: str, code: str, name: str, html: str,
         'version': version, 'status': 'draft',
         'html': clean_html, 'css': clean_css,
         'variables_json': json.dumps(variables, ensure_ascii=False),
+        'field_set': resolved_field_set,
         'paper_size': paper_size, 'orientation': orientation,
         'margin_top': margin_top, 'margin_right': margin_right,
         'margin_bottom': margin_bottom, 'margin_left': margin_left,
@@ -388,25 +394,32 @@ def create_draft(bo_code: str, code: str, name: str, html: str,
 
 
 def update_draft(template_id: int, name: str, html: str, css: str = '',
+                 field_set: Optional[str] = None,
                  paper_size: str = 'A4', orientation: str = 'portrait',
                  margin_top: float = 10, margin_right: float = 10,
                  margin_bottom: float = 10, margin_left: float = 10,
                  effective_from: Optional[str] = None,
                  effective_to: Optional[str] = None) -> Dict[str, Any]:
-    """编辑 draft（仅 draft 生效；已发布模板只能新建版本）。"""
+    """编辑 draft（仅 draft 生效；已发布模板只能新建版本）。
+
+    `field_set=None` 沿用模板已存值；传空串表示恢复全量白名单。
+    """
     row = repo.get_template(template_id)
     if not row:
         raise PrintTemplateError('template_not_found', '模板不存在: %s' % template_id, 404)
     if row.get('status') != 'draft':
         raise PrintTemplateError('template_not_draft',
                                  '仅 draft 可编辑，当前状态 %s' % row.get('status'), 409)
-    variables = derive_variables(row['bo_code'])
+    resolved_field_set = str(row.get('field_set') or '') if field_set is None \
+        else str(field_set or '')
+    variables = derive_variables(row['bo_code'], resolved_field_set or None)
     clean_html, html_warnings = sanitize_html(html)
     clean_css, css_warnings = sanitize_css(css)
     errors, warnings = validate_template(clean_html, variables)
     repo.update_template_content(template_id, {
         'name': name, 'html': clean_html, 'css': clean_css,
         'variables_json': json.dumps(variables, ensure_ascii=False),
+        'field_set': resolved_field_set,
         'paper_size': paper_size, 'orientation': orientation,
         'margin_top': margin_top, 'margin_right': margin_right,
         'margin_bottom': margin_bottom, 'margin_left': margin_left,
@@ -431,7 +444,14 @@ def publish_template(template_id: int) -> Dict[str, Any]:
         raise PrintTemplateError(
             'template_not_draft',
             '仅 draft 可发布，当前状态 %s（改版请新建版本）' % row.get('status'), 409)
-    variables = derive_variables(row['bo_code'])
+    resolved_field_set = str(row.get('field_set') or '')
+    try:
+        variables = derive_variables(row['bo_code'], resolved_field_set or None)
+    except PrintTemplateError as exc:
+        # 字段集已失效：发布按 409 拒绝（禁止静默放宽为全量白名单）
+        if exc.code == 'field_set_unknown':
+            raise PrintTemplateError(exc.code, exc.message, 409) from exc
+        raise
     clean_html, html_warnings = sanitize_html(row.get('html') or '')
     clean_css, css_warnings = sanitize_css(row.get('css') or '')
     errors, warnings = validate_template(clean_html, variables)
@@ -441,6 +461,7 @@ def publish_template(template_id: int) -> Dict[str, Any]:
     repo.update_template_content(template_id, {
         'name': row['name'], 'html': clean_html, 'css': clean_css,
         'variables_json': json.dumps(variables, ensure_ascii=False),
+        'field_set': resolved_field_set,
         'paper_size': row.get('paper_size') or 'A4',
         'orientation': row.get('orientation') or 'portrait',
         'margin_top': row.get('margin_top', 10),
@@ -475,6 +496,7 @@ def create_version(template_id: int, created_by: str = 'system') -> Dict[str, An
         'status': 'draft', 'html': source.get('html') or '',
         'css': source.get('css') or '',
         'variables_json': source.get('variables_json') or '{}',
+        'field_set': source.get('field_set') or '',
         'paper_size': source.get('paper_size') or 'A4',
         'orientation': source.get('orientation') or 'portrait',
         'margin_top': source.get('margin_top', 10),
@@ -490,15 +512,27 @@ def create_version(template_id: int, created_by: str = 'system') -> Dict[str, An
     return repo.get_template(new_id)
 
 
-def mark_stale(bo_code: str) -> List[int]:
-    """检测白名单漂移：active 模板的冻结快照 ≠ 当前派生 → 置 stale。"""
-    current = variables_signature(derive_variables(bo_code))
-    stale: List[int] = []
+def mark_stale(bo_code: str) -> List[Dict[str, Any]]:
+    """检测白名单漂移：active 模板的冻结快照 ≠ 按自身 field_set 的当前派生 → 置 stale。
+
+    每个模板用各自的 field_set 重新派生（不能用单一「全量」签名比对，否则
+    收窄模板会被误判）。字段集已失效时直接判 stale 并记 reason，禁止静默回退。
+    返回 `[{'id': 模板ID, 'reason': 原因}]`，不抛错。
+    """
+    stale: List[Dict[str, Any]] = []
     for row in repo.list_templates(bo_code=bo_code, status='active'):
+        try:
+            current = variables_signature(
+                derive_variables(bo_code, (row.get('field_set') or None)))
+        except PrintTemplateError as exc:
+            if exc.code == 'field_set_unknown':
+                repo.set_template_status(row['id'], 'stale')
+                stale.append({'id': int(row['id']), 'reason': exc.code})
+            continue
         frozen = variables_signature(_load_variables(row))
         if frozen != current:
             repo.set_template_status(row['id'], 'stale')
-            stale.append(int(row['id']))
+            stale.append({'id': int(row['id']), 'reason': 'variables_drift'})
     return stale
 
 
@@ -520,16 +554,18 @@ DEFAULT_TEMPLATE_CSS = (
 )
 
 
-def default_template_source(bo_code: str) -> Dict[str, str]:
+def default_template_source(bo_code: str,
+                            field_set: Optional[str] = None) -> Dict[str, str]:
     """把合成默认版式写成可编辑模板源（`{{ doc.<字段> }}` / `{{#each}}`）。
 
     与 `print_renderer.default_layout` 同源：字段顺序取自元数据白名单，
     区别仅是把取值替换为模板变量，供 fork-default 落成 draft（D-PR-16）。
+    `field_set` 为空时使用全量白名单。
     """
     obj = _meta_object(bo_code)
     if obj is None:
         raise PrintTemplateError('bo_not_found', '未知 BO: %s' % bo_code)
-    variables = derive_variables(bo_code)
+    variables = derive_variables(bo_code, (field_set or None))
     fields = variables.get('fields') or {}
     number_field = str(getattr(getattr(obj, 'document_profile', None),
                                'number_field', '') or '')
@@ -588,14 +624,17 @@ def _free_code(bo_code: str, type_code: str, base: str) -> str:
 
 
 def fork_default(bo_code: str, type_code: str = '', code: str = '',
-                 name: str = '', created_by: str = 'system') -> Dict[str, Any]:
+                 name: str = '', created_by: str = 'system',
+                 field_set: str = '') -> Dict[str, Any]:
     """把合成默认版式另存为 draft（改动分叉点，D-PR-16）。"""
     obj = _meta_object(bo_code)
     if obj is None:
         raise PrintTemplateError('bo_not_found', '未知 BO: %s' % bo_code)
-    source = default_template_source(bo_code)
+    resolved_field_set = str(field_set or '')
+    source = default_template_source(bo_code, resolved_field_set or None)
     resolved_code = _free_code(bo_code, type_code, code or 'default')
     display_name = name or '%s 默认版式' % (getattr(obj, 'name', '') or bo_code)
     return create_draft(bo_code, resolved_code, display_name,
                         source['html'], css=source['css'],
-                        type_code=type_code, created_by=created_by)
+                        type_code=type_code, field_set=resolved_field_set,
+                        created_by=created_by)

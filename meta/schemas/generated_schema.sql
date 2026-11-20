@@ -2976,6 +2976,7 @@ CREATE TABLE IF NOT EXISTS print_templates (
     html TEXT NOT NULL,
     css TEXT DEFAULT '',
     variables_json TEXT NOT NULL,
+    field_set VARCHAR(200) NOT NULL DEFAULT '',
     paper_size VARCHAR(200) DEFAULT 'A4',
     orientation VARCHAR(200) DEFAULT 'portrait',
     margin_top REAL DEFAULT 10,
