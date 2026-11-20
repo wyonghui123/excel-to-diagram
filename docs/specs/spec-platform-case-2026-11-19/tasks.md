@@ -389,10 +389,77 @@ python d:\filework\test.py --failed
 
 ---
 
+## K9 — 服务案例与 GRC 案例（K9a–K9d）
+
+> 依据：`spec-k9-service-case-draft.md`（v3）。不新建对象、不新增表/列/权限码；
+> 动作实现只在执行器注册表，严重度阈值只在 `control_parameter_defs`。
+
+### K9a — 迁移 `v322__case_service_grc_types.py`
+
+- [x] 新增 `meta/migrations/v322__case_service_grc_types.py`（fb215b43）
+
+**内容**：`CASE_COMPLAINT_REASON`（8 值）/ `CASE_FINDING_REASON`（6 值）两个枚举、
+2 个控制参数（`case.severity.critical_threshold`=5、`case.severity.major_threshold`=4，
+`value_type='int'`、`domain='platform'`）、3 个 case_type（`CUSTOMER_COMPLAINT` / `AUDIT_FINDING` /
+`CONTROL_DEFICIENCY`，字段值见草案 §4.3，`reason_enum_type_id`/`number_sequence_id` 按 code 查 id）。
+`migrate/verify/rollback/__main__`，幂等；rollback 先查 `cases` 引用再删种子。
+
+**验收**：临时库连跑两次迁移均 PASS；`verify` 计数与 lint 断言通过。
+
+**提交**：`[pm-authorized] feat(backend): v322 服务与 GRC 案例类型`
+
+### K9b — 执行器 `case_executors/case_service_grc.py`
+
+- [x] 新增 `meta/services/case_executors/case_service_grc.py`（174731b1）
+- [x] 修改 `meta/services/case_executors/__init__.py`、`meta/services/case_service.py`（`_ensure_domain_executors`）
+
+**内容**：`replace` / `repair` / `recall` / `quarantine` / `corrective_action` / `preventive_action` /
+`compensating_control` / `risk_accept` 8 个执行器，按 case_type_code 精确登记；确定性单号
+（`RP-{case_id}-{line_no}`、`REP-{case_no}-{line_no}`）；hold 键 `case_recall_hold` /
+`case_quarantine_hold` 经受 `RuleHoldService`；执行器不 commit、不改案件状态。
+`action_group` 必须落在 `case_actions` CHECK 内（`corrective` / `preventive`，非 `correction`）。
+
+**验收**：`python d:\filework\test.py --single meta/tests/test_case_service_grc.py`（K9d 落地后）。
+
+**提交**：`[pm-authorized] feat(backend): 服务与 GRC 案例领域执行器`
+
+### K9c — 开案钩子与状态回写
+
+- [x] 新增 `meta/services/case_intake.py`
+- [x] 修改 `meta/services/case_hold_bridge.py`（`on_case_closed` 释放三个键，含 `case_line` 级）
+- [x] 修改 `meta/services/case_service.py`（`open_case` 写 `parent_case_id` + 责任方/父子校验；`case_close_handler` 调回写）
+- [x] 修改 `meta/core/case_kernel/config.py`（L13：同一动作不得同时出现在 `approval_action_codes` 与 `approval_rules`）
+
+**内容**：`open_from_source` + `_ADAPTERS`（`service_request` 启用、`delivery` 登记不启用）；
+SR 状态 `submitted/approved`；幂等去重；按 `service_request_lines` 建行；责任方必填/禁止；
+`impact+urgency` 经 `ControlParameterResolver` 派生严重度，参数缺失回落 `default_severity`；
+`sync_source_on_close` 单向回写 SR `closed`，失败只记日志。
+
+**提交**：`[pm-authorized] feat(backend): 服务案例开案钩子与关闭回写`
+
+### K9d — 测试与回归
+
+- [x] 新增 `meta/tests/test_case_service_grc.py`（草案 §9 的 14 条，逐条落 DB 事实）
+
+**验收**
+
+```powershell
+python d:\filework\test.py --single meta/tests/test_case_service_grc.py
+python d:\filework\test.py --single meta/tests/test_case_actions.py
+python d:\filework\test.py --single meta/tests/test_case_approval.py
+python d:\filework\test.py --single meta/tests/test_case_delivery_discrepancy.py
+python d:\filework\test.py --single meta/tests/test_case_overdue.py
+python d:\filework\test.py --single meta/tests/test_case_kernel.py
+```
+
+**提交**：`[pm-authorized] test(backend): 服务与 GRC 案例 14 条验收`
+
+---
+
 ## 依赖顺序
 
 ```
-K1 → K2 → K3 → K4 → K5 → K6 → K7 → K8
+K1 → K2 → K3 → K4 → K5 → K6 → K7 → K8 → K9a → K9b → K9c → K9d
                 └──── K5 可与 K4 并行开发，但合并顺序在后
 ```
 
