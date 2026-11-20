@@ -108,6 +108,9 @@ def get_approval_meta(object_type: str) -> Dict[str, Any]:
         'id_key': str(raw.get('id_key') or '%s_id' % object_type),
         'app_id': str(raw.get('app_id') or ''),
         'decision_actions': _decision_actions(object_type, raw),
+        # [K10a 2026-11-20] 任务详情展示所需的审批权限与上下文对象（可选声明）
+        'approve_permission': str(raw.get('approve_permission') or ''),
+        'context_object': dict(raw.get('context_object') or {}),
     }
     _cache[object_type] = meta
     return meta

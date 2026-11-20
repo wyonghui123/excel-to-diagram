@@ -768,8 +768,92 @@ def read_bo(object_type, obj_id):
         data = mask_record(object_type, result.data)
         if object_type == 'shipment':
             data = _attach_shipment_inventory_mode(data)
+        # [K10a 2026-11-20] 详情动作可用性：权限/条件/领域状态统一在后端判定
+        _attach_available_actions(data, object_type)
         return ok(data)
     return error_response(result.message, status=404)
+
+
+def _attach_available_actions(data, object_type):
+    """为详情记录注入 ``available_actions``（失败不影响详情返回）。"""
+    if not isinstance(data, dict):
+        return
+    meta_obj = registry.get(object_type)
+    if meta_obj is None:
+        return
+    user = _get_current_user_safe()
+    user_id = (user.get('user_id') or user.get('id')) if isinstance(user, dict) else None
+    try:
+        from meta.services.ui_action_availability import describe_available_actions
+        data['available_actions'] = describe_available_actions(
+            meta_obj,
+            data,
+            data_source=_get_data_source(),
+            permission_checker=_eval_permission_checker(user_id),
+            condition_evaluator=_eval_condition_evaluator(),
+        )
+    except Exception as exc:  # noqa: BLE001 - 可用性失败不阻断详情
+        logger.warning('[bo_api] available_actions 注入失败 %s/%s: %s',
+                       object_type, data.get('id'), exc)
+
+
+def _detail_tab_config(meta_obj, attr):
+    """读取 detail.tabs 里的通用读模型配置（tasks_config / relation_config）。"""
+    detail = getattr(getattr(meta_obj, 'ui_view_config', None), 'detail', None)
+    for tab in getattr(detail, 'tabs', None) or []:
+        config = getattr(tab, attr, None)
+        if config:
+            return config
+    return {}
+
+
+@bo_bp.route('/<object_type>/<int:obj_id>/related-tasks', methods=['GET'])
+@login_required
+def read_related_tasks(object_type, obj_id):
+    """对象相关任务（抬头 + 声明的子对象），平台通用读模型。"""
+    meta_obj = registry.get(object_type)
+    if meta_obj is None:
+        return error_response(f'Object type not found: {object_type}', status=404)
+    deny = _check_single_bo_in_dim_scope(object_type, obj_id)
+    if deny:
+        return error_response('对象不存在或无访问权限', status=404)
+
+    from meta.services.related_tasks_service import list_related_tasks
+    try:
+        data = list_related_tasks(
+            _get_data_source(), object_type, obj_id,
+            config=_detail_tab_config(meta_obj, 'tasks_config'),
+            task_type=request.args.get('type', ''),
+            status=request.args.get('status', ''),
+            page=request.args.get('page', 1),
+            page_size=request.args.get('page_size', 0),
+        )
+    except ValueError as exc:
+        return error_response(str(exc), status=400)
+    return ok(data)
+
+
+@bo_bp.route('/<object_type>/<int:obj_id>/relations', methods=['GET'])
+@login_required
+def read_object_relations(object_type, obj_id):
+    """对象关系分区（来源/关联/执行/父子/挂起），平台通用读模型。"""
+    meta_obj = registry.get(object_type)
+    if meta_obj is None:
+        return error_response(f'Object type not found: {object_type}', status=404)
+    deny = _check_single_bo_in_dim_scope(object_type, obj_id)
+    if deny:
+        return error_response('对象不存在或无访问权限', status=404)
+
+    bo = _get_bo()
+    result = bo.read(object_type, obj_id)
+    if not result.success:
+        return error_response(result.message, status=404)
+
+    from meta.services.object_relations_service import build_relation_groups
+    groups = build_relation_groups(
+        _get_data_source(), object_type, result.data,
+        config=_detail_tab_config(meta_obj, 'relation_config'))
+    return ok({'groups': groups, 'total': sum(len(g['items']) for g in groups)})
 
 
 def _attach_shipment_inventory_mode(data):

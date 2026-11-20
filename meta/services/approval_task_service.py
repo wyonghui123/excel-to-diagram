@@ -62,6 +62,17 @@ class ApprovalTaskService:
         title = '{0} #{1}'.format(
             meta['title_prefix'], self._title_suffix(meta, record_id))
         inputs = {'id': record_id, id_key: record_id}
+        # [K10a 2026-11-20] 任务详情展示：审批权限 + 上下文对象（数据驱动，不硬编码）
+        if meta.get('approve_permission'):
+            inputs['approve_permission'] = meta['approve_permission']
+        context_object = meta.get('context_object') or {}
+        if context_object.get('object_type'):
+            try:
+                from meta.services.object_ref_resolver import resolve_object_ref
+                inputs['context_object'] = resolve_object_ref(
+                    self._ds, context_object['object_type'], record_id)
+            except Exception as exc:  # noqa: BLE001 - 上下文对象解析失败不阻断建任务
+                logger.warning('[approval_task] context_object 解析失败: %s', exc)
         if policy_snapshot:
             inputs['policy_snapshot'] = policy_snapshot
         # [P2] initiator_choice 输入通道：发起人自选名单随任务冻结（spec §9.5）

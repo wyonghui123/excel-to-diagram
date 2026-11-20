@@ -139,6 +139,13 @@ class UIDetailTab:
     readonly: bool = False
     pageSize: int = 20
     display: str = "inline"
+    # [K10a 2026-11-20] 通用读模型配置（原样透传）：
+    #   tasks_config  → 任务与审批分区的取数范围（子对象 / 任务类型）
+    #   relation_config → 关联对象分区的来源/关联/执行/父子/挂起声明
+    tasks_config: Dict[str, Any] = field(default_factory=dict)
+    relation_config: Dict[str, Any] = field(default_factory=dict)
+    # [K10c 2026-11-20] 分区排序权重（与 child_sections.order 统一排序）
+    order: Optional[int] = None
 
 
 @dataclass

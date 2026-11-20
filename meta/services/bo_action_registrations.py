@@ -2788,6 +2788,9 @@ def register_all_bo_actions(registry=None):
         case_open_handler,
         case_change_stage_handler,
         case_propose_action_handler,
+        case_add_line_handler,
+        case_add_link_handler,
+        case_remove_link_handler,
         case_approve_action_handler,
         case_reject_action_handler,
         case_execute_action_handler,
@@ -2898,6 +2901,75 @@ def register_all_bo_actions(registry=None):
         output_schema=_case_output_schema,
         requires_auth=True,
         idempotent=False,
+    )
+
+    registry.register(
+        'case.add_line',
+        case_add_line_handler,
+        governance='audit',
+        description='新增案例受影响行（仅未终态案件）',
+        object_type='case',
+        category='business',
+        permission_required='case:update',
+        input_schema={
+            'type': 'object',
+            'required': ['qty_affected'],
+            'properties': {
+                **_case_id_props,
+                'source_line_type': {'type': 'string'},
+                'source_line_id': {'type': 'string'},
+                'item_id': {'type': 'integer'},
+                'qty_affected': {'type': 'number'},
+                'batch_key': {'type': 'string'},
+                'remark': {'type': 'string'},
+            },
+        },
+        output_schema=_case_output_schema,
+        requires_auth=True,
+        idempotent=False,
+    )
+
+    registry.register(
+        'case.add_link',
+        case_add_link_handler,
+        governance='audit',
+        description='新增案例关联（多态对象引用）',
+        object_type='case',
+        category='business',
+        permission_required='case:update',
+        input_schema={
+            'type': 'object',
+            'required': ['relation', 'object_type', 'object_id'],
+            'properties': {
+                **_case_id_props,
+                'relation': {'type': 'string'},
+                'object_type': {'type': 'string'},
+                'object_id': {'type': 'string'},
+                'direction': {'type': 'string'},
+                'remark': {'type': 'string'},
+            },
+        },
+        output_schema=_case_output_schema,
+        requires_auth=True,
+        idempotent=False,
+    )
+
+    registry.register(
+        'case.remove_link',
+        case_remove_link_handler,
+        governance='audit',
+        description='移除案例关联（按 case_id 限定）',
+        object_type='case',
+        category='business',
+        permission_required='case:update',
+        input_schema={
+            'type': 'object',
+            'required': ['link_id'],
+            'properties': {**_case_id_props, 'link_id': {'type': 'integer'}},
+        },
+        output_schema=_case_output_schema,
+        requires_auth=True,
+        idempotent=True,
     )
 
     registry.register(
@@ -3061,6 +3133,13 @@ def register_all_bo_actions(registry=None):
         requires_auth=True,
         idempotent=True,
     )
+
+    # [K10a 2026-11-20] 详情动作可用性 provider（Case 领域状态规则）
+    try:
+        from meta.services.case_action_policy import register_case_availability
+        register_case_availability()
+    except Exception as e:  # noqa: BLE001 - 可用性注册失败不阻断动作注册
+        logger.warning("[BO Action] Case 动作可用性注册失败: %s", str(e))
 
     # ==================== 41-43: 供应商寄售消耗（spec §5 / §13 P0-2） ====================
     _consignment_consumption_output_schema = {

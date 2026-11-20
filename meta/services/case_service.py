@@ -656,6 +656,33 @@ class CaseService:
         rows = self._ds.query('SELECT * FROM case_links WHERE id = ?', [link_id])
         return rows[0] if rows else {}
 
+    def remove_link(self, case_id: Any, link_id: Any, actor: str = '',
+                    commit: bool = True) -> Dict[str, Any]:
+        """移除关联（仅未终态案件；按 case_id 限定防越权删除）。"""
+        case = self._require_case(case_id)
+        if case.get('status') not in EDITABLE_CASE_STATUSES:
+            raise CaseError(
+                'CASE_TRANSITION_INVALID',
+                '案件状态 {0!r} 不允许移除链接'.format(case.get('status')))
+        rows = self._ds.query(
+            'SELECT * FROM case_links WHERE id = ? AND case_id = ? AND tenant_id = ?',
+            [link_id, case_id, self._tenant_id])
+        if not rows:
+            raise CaseError('CASE_LINK_INVALID',
+                            '关联不存在: {0}'.format(link_id))
+        started = self._transaction(commit)
+        try:
+            self._ds.execute(
+                'DELETE FROM case_links WHERE id = ? AND tenant_id = ?',
+                [link_id, self._tenant_id])
+            if started and commit:
+                self._ds.commit()
+        except Exception:
+            if started:
+                self._ds.rollback()
+            raise
+        return rows[0]
+
     # ──────────────────────────────────────────────────────────────
     # 4. 阶段推进
     # ──────────────────────────────────────────────────────────────
@@ -1507,6 +1534,36 @@ def case_propose_action_handler(
     return _call(
         '提出动作',
         lambda: _build_service().propose_action(case_id, payload, actor=actor))
+
+
+def case_add_line_handler(params: Mapping[str, Any],
+                          context: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
+    p = dict(params or {})
+    actor = _actor(context)
+    case_id = p.get('case_id') or p.get('id')
+    payload = p.get('payload') if isinstance(p.get('payload'), dict) else p
+    return _call('新增案例行',
+                 lambda: _build_service().add_line(case_id, payload, actor=actor))
+
+
+def case_add_link_handler(params: Mapping[str, Any],
+                          context: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
+    p = dict(params or {})
+    actor = _actor(context)
+    case_id = p.get('case_id') or p.get('id')
+    payload = p.get('payload') if isinstance(p.get('payload'), dict) else p
+    return _call('新增关联',
+                 lambda: _build_service().add_link(case_id, payload, actor=actor))
+
+
+def case_remove_link_handler(params: Mapping[str, Any],
+                             context: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
+    p = dict(params or {})
+    actor = _actor(context)
+    case_id = p.get('case_id') or p.get('id')
+    link_id = p.get('link_id') or p.get('id')
+    return _call('移除关联',
+                 lambda: _build_service().remove_link(case_id, link_id, actor=actor))
 
 
 def case_approve_action_handler(

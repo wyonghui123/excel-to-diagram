@@ -1441,6 +1441,11 @@ def parse_ui_detail_tab(data: Dict[str, Any]) -> 'UIDetailTab':
         readonly=data.get("readonly", False),
         pageSize=data.get("pageSize", 20),
         display=data.get("display", "inline"),
+        # [K10a 2026-11-20] 通用读模型配置（任务范围 / 关联关系）
+        tasks_config=data.get("tasks_config", {}) or {},
+        relation_config=data.get("relation_config", {}) or {},
+        # [K10c 2026-11-20] 分区排序权重
+        order=data.get("order"),
     )
 
 
