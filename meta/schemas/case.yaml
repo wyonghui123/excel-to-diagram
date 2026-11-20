@@ -66,6 +66,13 @@ authorization:
     update: case:update
     delete: case:delete
 
+# [K8 2026-11-20] 组织边界（规格 24 V6）：org_id 为建案归属组织维度；
+# 为空表示仅按租户隔离（与字段 description 一致），不设职能校验（案例跨业务域）。
+org_scope:
+  mode: direct
+  field: org_id
+  write_check: true
+
 fields:
   - id: id
     name: ID

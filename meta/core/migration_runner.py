@@ -19,6 +19,7 @@
 """
 
 import os
+import re
 import sys
 import time
 import socket
@@ -950,6 +951,48 @@ class MigrationRunner:
         except Exception as e:
             logger.debug("[P1] Failed to load module %s: %s", migration_name, e)
             return None
+
+    # [P2-5] 迁移可回滚性标注（文本扫描模块级 IRREVERSIBLE / ROLLBACK_NOTE）
+    _IRREVERSIBLE_RE = re.compile(r'^\s*IRREVERSIBLE\s*=\s*True\b', re.MULTILINE)
+    _ROLLBACK_NOTE_RE = re.compile(r'^\s*ROLLBACK_NOTE\s*=\s*([^\r\n]+)', re.MULTILINE)
+
+    def get_rollback_declaration(self, migration_name: str) -> tuple:
+        """[P2-5] 读取迁移声明的可回滚性.
+
+        Returns:
+            (irreversible: bool, note: str)；未声明视为可逆 (False)
+        """
+        if not migration_name.endswith('.py'):
+            return False, ''
+        path = Path(self.migrations_dir) / migration_name
+        if not path.exists():
+            return False, ''
+        try:
+            text = path.read_text(encoding='utf-8')
+        except Exception:
+            return False, ''
+        if not self._IRREVERSIBLE_RE.search(text):
+            return False, ''
+        match = self._ROLLBACK_NOTE_RE.search(text)
+        note = match.group(1).strip().strip('\'"') if match else ''
+        return True, note
+
+    def list_irreversible_migrations(self) -> List[tuple]:
+        """[P2-5] 列出迁移目录中所有声明 IRREVERSIBLE 的迁移.
+
+        Returns:
+            [(migration_name, rollback_note), ...]
+        """
+        if not os.path.exists(self.migrations_dir):
+            return []
+        result = []
+        for name in sorted(os.listdir(self.migrations_dir)):
+            if name.startswith('_') or not (name.endswith('.sql') or name.endswith('.py')):
+                continue
+            irreversible, note = self.get_rollback_declaration(name)
+            if irreversible:
+                result.append((name, note))
+        return result
 
     def check_prerequisites(self, migration_name: str) -> tuple:
         """[P1] 检查 migration 的 prerequisites 是否都已执行.
