@@ -728,6 +728,19 @@ ui_view_config:
     defaultSort:
       field: case_no
       order: desc
+    actions:
+      # [K10a 2026-11-20] 快速登记：只收必填项，写面统一走 case.open（不开放通用 CRUD）
+      - id: quick-create
+        label: 快速登记
+        position: toolbar
+        permission: case:create
+        dialog: form
+        dialog_fields: [title, case_type_id, severity, source_object_type, source_object_id, source_doc_no]
+        http:
+          method: post
+          url: /api/v2/action/case.open
+        success_message: 案例已登记
+        refresh: true
   form:
     title: 案例
     layout: vertical
@@ -754,24 +767,115 @@ ui_view_config:
   detail:
     layout: tabs
     title: "{record.case_no} 详情"
+    # [K10a 2026-11-20] 详情动作条：只声明「有哪些动作」；
+    #   是否可用（enabled/reason）与动态下拉由后端 available_actions 判定。
+    actions:
+      - action: case.change_stage
+        label: 推进阶段
+        variant: primary
+      - action: case.propose_action
+        label: 提出处置
+      - action: case.resolve
+        label: 标记解决
+        input_fields:
+          - field: resolution_note
+            label: 解决说明
+            type: textarea
+            rows: 3
+      - action: case.verify_effectiveness
+        label: 验证有效性
+      - action: case.close
+        label: 关闭
+      - action: case.reopen
+        label: 重开
+      - action: case.cancel
+        label: 取消案例
+      - action: case.add_line
+        label: 新增受影响行
+        input_fields:
+          - {field: source_line_type, label: 来源行类型, type: text}
+          - {field: source_line_id, label: 来源行 ID, type: text}
+          - {field: item_id, label: 物料 ID, type: number}
+          - {field: qty_affected, label: 影响数量, type: number, required: true}
+          - {field: batch_key, label: 批次, type: text}
+          - {field: remark, label: 说明, type: textarea}
+      - action: case.add_link
+        label: 新增关联
+      - action: case.remove_link
+        label: 移除关联
     tabs:
       - id: basic
         label: 基本信息
         type: fields
+        order: 10
         fields: [case_no, case_type_code, title, severity, status, stage, owner_user_id, org_id, liability_party_type, liability_party_id, reason_code, reason_text]
       - id: source
         label: 来源
         type: fields
+        order: 20
         fields: [source_object_type, source_object_id, source_doc_no, parent_case_id, external_ref]
+      - id: tasks
+        label: 任务与审批
+        type: association
+        order: 50
+        customFetcher: related_tasks
+        tasks_config:
+          task_types: [approval, corrective, verification]
+          page_size: 20
+          child_objects:
+            - object: case_action
+              parent_field: case_id
+              label: 处置动作
+      - id: relations
+        label: 关联对象
+        type: association
+        order: 60
+        customFetcher: object_relations
+        relation_config:
+          source:
+            object_type_field: source_object_type
+            object_id_field: source_object_id
+            doc_no_field: source_doc_no
+            label: 来源对象
+          links:
+            object: case_link
+            foreign_key: case_id
+            relation_field: relation
+            target_type_field: object_type
+            target_id_field: object_id
+            direction_field: direction
+            remark_field: remark
+            label: 关联对象
+            relation_labels:
+              counterparty_document: 往来单据
+              finance_document: 财务单据
+              claim: 索赔
+              inventory_txn: 库存事务
+              service_request: 服务请求
+              other: 其他
+          execution:
+            object: case_action
+            foreign_key: case_id
+            ref_field: external_ref
+            label: 执行凭据
+          parent:
+            field: parent_case_id
+            object_type: case
+            label: 父案例
+          holds:
+            object_types: [case, case_action, case_line]
+            label: 生效挂起
       - id: closure
         label: 时限与闭环
         type: fields
+        order: 70
         fields: [detected_at, opened_at, opened_by, due_at, resolved_at, resolved_by, closed_at, closed_by, close_code, resolution_note, root_cause, containment_summary, reopen_count, total_qty, total_amount, doc_version, description, remark]
 
   child_sections:
     - child_object: case_line
       title: 受影响行
       display: tab
+      order: 30
       pageSize: 10
       useMetaList: true
       enableDetail: true
@@ -780,14 +884,7 @@ ui_view_config:
     - child_object: case_action
       title: 处置动作
       display: tab
-      pageSize: 10
-      useMetaList: true
-      enableDetail: true
-      enableAutoCrud: false
-      rowMutability: readonly
-    - child_object: case_link
-      title: 关联单据
-      display: tab
+      order: 40
       pageSize: 10
       useMetaList: true
       enableDetail: true

@@ -37,6 +37,10 @@ approval:
   decision_actions:
     approve: case.approve_action
     reject: case.reject_action
+  # [K10a 2026-11-20] 任务详情展示：审批权限与上下文对象（数据驱动）
+  approve_permission: case:approve_action
+  context_object:
+    object_type: case_action
 
 semantics:
   meaning: 案例处置动作
@@ -522,6 +526,28 @@ ui_view_config:
       enabled: true
       mode: multiple
     searchFields: [action_code, external_ref]
+    # [K10a 2026-11-20] 行级动作统一走 BO Action（http.body 从行数据取主键）
+    actions:
+      - id: execute
+        label: 执行
+        position: row
+        visible_when: {field: status, in: [approved]}
+        http:
+          method: post
+          url: /api/v2/action/case.execute_action
+          body: {action_id: id}
+        success_message: 已执行
+        refresh: true
+      - id: cancel
+        label: 取消
+        position: row
+        visible_when: {field: status, in: [proposed, approval_pending, approved]}
+        http:
+          method: post
+          url: /api/v2/action/case.cancel_action
+          body: {action_id: id}
+        success_message: 已取消
+        refresh: true
   form:
     title: 处置动作
     layout: vertical
@@ -541,3 +567,29 @@ ui_view_config:
           - fields: [decided_by, decided_at]
           - fields: [executed_by, executed_at, external_ref]
           - fields: [result, remark]
+  detail:
+    layout: tabs
+    title: "{record.action_code} 处置动作"
+    # [K10a 2026-11-20] 详情动作条（可用性由 available_actions 判定）
+    actions:
+      - action: case.approve_action
+        label: 审批通过
+        input_fields:
+          - {field: comment, label: 审批意见, type: textarea, rows: 3}
+      - action: case.reject_action
+        label: 驳回
+        input_fields:
+          - {field: comment, label: 驳回原因, type: textarea, rows: 3, required: true}
+      - action: case.cancel_action
+        label: 取消动作
+        input_fields:
+          - {field: reason, label: 取消原因, type: textarea, rows: 3}
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields: [seq_no, case_id, case_line_id, action_code, action_group, status, qty, amount, currency]
+      - id: decision
+        label: 审批与执行
+        type: fields
+        fields: [approval_required, approval_task_id, decided_by, decided_at, executed_by, executed_at, external_ref, result, remark]
