@@ -39,6 +39,10 @@ from meta.services.invoice_pricing_adapter import (
     resolve_billing_pricing_mode,
     validate_pricing_mode,
 )
+from meta.services.internal_trade_policy import (
+    ar_quantity_basis,
+    resolve_title_transfer_point_from_param,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -413,20 +417,43 @@ class CustomerInvoiceService:
                 rule='INVOICE_SHIPMENT_STATE_INVALID')
 
         order = self._require_order(shipment.get('order_id'))
+        arrival_basis = self._uses_arrival_basis(order)
         shipment_lines = self._load_shipment_lines(shipment['id'])
         by_id = {int(line['id']): line for line in shipment_lines}
 
         requested = payload.get('lines')
         if requested is None:
-            requested = [
-                {'shipment_line_id': line['id'],
-                 'qty': self._available_shipment_qty(line)}
-                for line in shipment_lines
-                if self._available_shipment_qty(line) > 0
-            ]
+            if arrival_basis:
+                # arrival：AR 以「已过账收货量」为准，行锚 SO 行，不锚发运行
+                requested = []
+                for line in shipment_lines:
+                    so_line_id = line.get('order_line_id')
+                    qty = self._received_qty_available(so_line_id)
+                    if qty > 0:
+                        requested.append({'order_line_id': so_line_id, 'qty': qty})
+            else:
+                requested = [
+                    {'shipment_line_id': line['id'],
+                     'qty': self._available_shipment_qty(line)}
+                    for line in shipment_lines
+                    if self._available_shipment_qty(line) > 0
+                ]
         normalized = []
         for item in requested:
             item = dict(item or {})
+            if arrival_basis:
+                so_line_id = item.get('order_line_id') or item.get('source_line_id')
+                order_line = self._require_order_line(so_line_id)
+                if str(order_line.get('order_id')) != str(order.get('id')):
+                    raise CustomerInvoiceError(
+                        '订单行不属于该发货单的销售订单', field_name='order_line_id',
+                        rule='INVOICE_SOURCE_MISMATCH')
+                qty = item.get('qty')
+                if _blank(qty):
+                    qty = self._received_qty_available(so_line_id)
+                if qty > 0:
+                    normalized.append(self._build_line_from_order_line(order_line, qty))
+                continue
             shipment_line_id = item.get('shipment_line_id')
             shipment_line = by_id.get(int(shipment_line_id or 0))
             if shipment_line is None:
@@ -3536,6 +3563,38 @@ class CustomerInvoiceService:
     def _available_shipment_qty(self, shipment_line: Dict[str, Any]) -> Decimal:
         return (_to_decimal(shipment_line.get('qty'))
                 - _to_decimal(shipment_line.get('billed_qty')))
+
+    def _uses_arrival_basis(self, order: Dict[str, Any]) -> bool:
+        """内部 SO 且时点为 arrival 时，AR 取收货量（P2-3 T-3-4）。"""
+        if _blank(order.get('source_purchase_order_id')):
+            return False
+        point = resolve_title_transfer_point_from_param(
+            self.ds, org_id=order.get('org_id'))
+        return ar_quantity_basis(point) == 'received'
+
+    def _received_qty_available(self, so_line_id: Any) -> Decimal:
+        """可开票收货量 = 已过账收货量 − 已开票量（含草稿，防重复开票）。"""
+        if _blank(so_line_id):
+            return Decimal('0')
+        rows = self.ds.query(
+            'SELECT COALESCE(SUM(rl.qty_received), 0) AS qty '
+            'FROM receipt_lines rl '
+            'JOIN receipts r ON r.id = rl.receipt_id '
+            'JOIN purchase_order_schedules ps ON ps.id = rl.schedule_id '
+            'JOIN sales_order_lines sl ON sl.source_purchase_order_line_id = ps.line_id '
+            "WHERE sl.id = ? AND r.status = 'posted'", [so_line_id])
+        received = _to_decimal(rows[0].get('qty')) if rows else Decimal('0')
+        invoiced = self._invoiced_qty_for_order_line(so_line_id)
+        return max(received - invoiced, Decimal('0'))
+
+    def _invoiced_qty_for_order_line(self, so_line_id: Any) -> Decimal:
+        rows = self.ds.query(
+            'SELECT COALESCE(SUM(l.qty), 0) AS qty '
+            'FROM customer_invoice_lines l '
+            'JOIN customer_invoices h ON h.id = l.invoice_id '
+            'WHERE l.order_line_id = ? '
+            "AND h.status IN ('draft', 'submitted', 'posted')", [so_line_id])
+        return _to_decimal(rows[0].get('qty')) if rows else Decimal('0')
 
     def _available_order_qty(self, order_line: Dict[str, Any]) -> Decimal:
         return (_to_decimal(order_line.get('qty'))

@@ -646,6 +646,11 @@ def create_app(db_path=None):
     #   与 app_builder.with_interceptors() 同位补齐 —— 缺任一启动路径都会静默失效。
     from meta.core.interceptors.vendor_invoice_guard_interceptor import VendorInvoiceGuardInterceptor
     bo_framework.register_interceptor(VendorInvoiceGuardInterceptor())
+    # [INTERNAL_ISO P2-3 2026-11-20] 内部购销守卫（P50）：发票行直发锚点
+    #   （shipment_line_id）必须与同一行其他锚点落在同一 pair，跨 pair 拒绝。
+    #   与 app_builder.with_interceptors() 同位补齐 —— 缺任一启动路径都会静默失效。
+    from meta.core.interceptors.internal_iso_guard_interceptor import InternalIsoGuardInterceptor
+    bo_framework.register_interceptor(InternalIsoGuardInterceptor())
     # [RECEIPT 2026-11-01] 收货单守卫（P52）：抬头创建归一化与取号、状态迁移委托
     #   receipt_service（计划行 received_qty / rejected_qty 回写、分配拆分、履约派生）、
     #   行冗余列校验回填、posted 后冻结（R-RC-0~R-RC-18）。

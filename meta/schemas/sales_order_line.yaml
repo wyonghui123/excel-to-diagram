@@ -128,6 +128,25 @@ fields:
       relation: sales_order
       multiple: false
 
+  # [ISO P2 2026-11-20] SO 行 ↔ PO 行 1:1 配对（单向引用，PO 侧无反向字段）
+  - id: source_purchase_order_line_id
+    name: 来源内部采购订单行
+    type: integer
+    db_column: source_purchase_order_line_id
+    nullable: true
+    description: 跨法人内部购销的来源采购订单行（可空；非空时全库唯一）
+    semantics:
+      meaning: 内部购销来源采购订单行
+      display:
+        type: association
+        target_type: purchase_order_line
+        display_field: line_no
+    ui:
+      widget: select
+      relation: purchase_order_line
+      multiple: false
+      editable: false
+
   # [销售合同 2026-11-15] 合同行挂载（可空）：非空即视为一次 release，
   # 由 doc_flow 规则 contract_line_release 消耗合同行额度（spec §6.1 / §6.5）。
   - id: contract_line_id
@@ -1001,7 +1020,7 @@ fields:
     db_column: price_source
     nullable: true
     max_length: 20
-    description: 单价来源（价目表 / 手工录入）；空 = 尚未定价
+    description: 单价来源（价目表 / 手工录入 / 内部采购订单只读复制）；空 = 尚未定价
     enum_values:
       - value: rate_table
         label: 价目表
@@ -1009,6 +1028,10 @@ fields:
       - value: manual
         label: 手工录入
         color: warning
+      # [ISO P2] 由内部 PO 行复制并锁定，行价只读（守卫在 P2-2 配对服务）
+      - value: internal_po
+        label: 内部采购订单
+        color: primary
     semantics:
       meaning: 订单行单价来源
       filterable: true
@@ -1351,6 +1374,12 @@ indexes:
   # 合同行 → 订单行反查（释放量聚合 / 改量反冲）
   - fields: [contract_line_id]
     name: idx_sales_order_line_contract
+  # [ISO P2] 内部 SO 行 ↔ 内部 PO 行 1:1；未配对行（NULL）不入唯一键
+  - fields: [source_purchase_order_line_id]
+    unique: true
+    type: partial
+    condition: "source_purchase_order_line_id IS NOT NULL"
+    name: uidx_sales_order_line_source_po_line
 
 relations:
   - id: sales_order_line_to_order

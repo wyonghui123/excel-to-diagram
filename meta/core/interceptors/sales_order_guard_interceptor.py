@@ -120,6 +120,9 @@ class SalesOrderGuardInterceptor(Interceptor):
                     data.update(contact_snapshot)
                     if isinstance(context.params, dict):
                         context.params.update(contact_snapshot)
+                guard.validate_pair_lock(
+                    data, old_data=old_data,
+                    is_create=context.action == 'crud_create')
                 guard.validate_order_write(
                     data, old_data=old_data,
                     is_create=context.action == 'crud_create')
@@ -148,6 +151,10 @@ class SalesOrderGuardInterceptor(Interceptor):
 
             data, old_data = self._effective_data(context)
             is_create = context.action == 'crud_create'
+            # ISO：内部购销行价只读（唯一 owner = 内部 PO 行）
+            guard.validate_internal_price_readonly(data, old_data)
+            # ISO：内部 SO 禁止手工加行
+            guard.validate_pair_lock(data, old_data=old_data, is_create=is_create)
             # E6：退货行按引用行补空字段（先于服务行默认值，后者可继续补单位）
             if is_create:
                 ref_defaults = guard.return_line_defaults(data)

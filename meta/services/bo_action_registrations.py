@@ -1237,6 +1237,37 @@ def register_all_bo_actions(registry=None):
         idempotent=False,
     )
 
+    # ==================== 32b: 内部 PO 派发内部 SO（ISO P2-2） ====================
+    from meta.services.internal_iso_actions import create_internal_so_handler
+    registry.register(
+        'purchase_order.create_internal_so',
+        create_internal_so_handler,
+        governance='audit_scope',
+        org_scope={'param_field': 'org_id'},
+        description='内部采购订单派发内部销售订单（跨法人 ISO 配对，幂等）',
+        object_type='purchase_order',
+        category='business',
+        permission_required='sales_order:create',
+        input_schema={
+            'type': 'object',
+            'required': ['purchase_order_id'],
+            'properties': {
+                'purchase_order_id': {'type': 'integer'},
+            },
+        },
+        output_schema={
+            'type': 'object',
+            'properties': {
+                'sales_order_id': {'type': 'integer'},
+                'order_no': {'type': 'string'},
+                'created': {'type': 'boolean'},
+                'lines': {'type': 'array'},
+            },
+        },
+        requires_auth=True,
+        idempotent=True,
+    )
+
     # ==================== 33-37: 收货单（M3） ====================
     # 权限码双段式 `receipt:receipt_{action}`（与 v186 权限种子一致）
     _receipt_output_schema = {

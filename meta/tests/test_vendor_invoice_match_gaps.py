@@ -14,6 +14,7 @@ from meta.services.vendor_invoice_match_service import (
     ERR_CHARGE_MULTI_PO,
     ERR_SOURCE_STATUS,
     ERR_UOM,
+    MODE_SHIPMENT_BASED,
     REASON_CHARGE_EXHAUSTED,
     REASON_CHARGE_UNANCHORED,
     REASON_FREIGHT,
@@ -325,3 +326,30 @@ def test_price_below_po_with_both_direction_is_exception(ds, service):
 
     assert result['match_status'] == 'exception'
     assert result['match_exception_reason'] == REASON_PRICE_UNDER
+
+
+# ---------------------------------------------------------------- 直发 shipment_based
+def _shipment_service(shipment, delivery, consumed=0.0):
+    svc = VendorInvoiceMatchService.__new__(VendorInvoiceMatchService)
+    svc._shipment_line = lambda _id: dict(shipment)
+    svc._delivery = lambda _id: dict(delivery)
+    svc._consumed_qty = lambda *_args: consumed
+    return svc
+
+
+def test_open_qty_shipment_based_subtracts_consumed():
+    svc = _shipment_service(
+        {'id': 700, 'qty': 10.0, 'status': 'shipped', 'delivery_id': 88},
+        {'id': 88, 'status': 'shipped'}, consumed=4.0)
+
+    assert svc._open_qty(None, MODE_SHIPMENT_BASED, shipment_line_id=700) == 6.0
+
+
+def test_open_qty_shipment_based_rejects_draft_delivery():
+    svc = _shipment_service(
+        {'id': 700, 'qty': 10.0, 'status': 'shipped', 'delivery_id': 88},
+        {'id': 88, 'status': 'draft'})
+
+    with pytest.raises(VendorInvoiceError) as exc:
+        svc._open_qty(None, MODE_SHIPMENT_BASED, shipment_line_id=700)
+    assert exc.value.rule == 'AP_SHIPMENT_NOT_SHIPPED'

@@ -80,7 +80,7 @@ POOLS_BY_SOURCE_BO = {
                      POOL_INVENTORY_RETURN_OUT),
     "sales_order_schedule": (POOL_SALES_DELIVERY, POOL_BILLING),
     "shipment_line": (POOL_INVENTORY_ISSUE, POOL_INVENTORY_RETURN,
-                      POOL_BILLING),
+                      POOL_BILLING, POOL_AP_MATCH),
     "demand_allocation": (POOL_TRANSFER,),
     "transfer_order_line": (POOL_TRANSFER_MOVE, POOL_TRANSFER_RECEIPT,
                             POOL_TRANSFER_SHIPMENT),

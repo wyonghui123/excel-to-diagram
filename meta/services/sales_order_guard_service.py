@@ -231,6 +231,18 @@ SO_LINE_PROJECT_MISMATCH = 'SO_LINE_PROJECT_MISMATCH'
 #: SO 段物料（so_segment_enabled=1）不允许再挂项目任务
 SO_LINE_SEGMENT_TASK_CONFLICT = 'SO_LINE_SEGMENT_TASK_CONFLICT'
 
+# ---------------- 内部购销配对（ISO P2-2 / P2-3） ----------------
+#: 内部购销行价来自内部 PO，禁止修改（INV-IT-5）
+SO_INTERNAL_PRICE_READONLY = 'SO_INTERNAL_PRICE_READONLY'
+#: 内部 SO 单方取消 / 加行（INV-IT-8）
+SO_INTERNAL_PAIR_LOCKED = 'SO_INTERNAL_PAIR_LOCKED'
+#: 发票行锚点跨 pair（INV-IT-7）
+PAIR_ANCHOR_MISMATCH = 'PAIR_ANCHOR_MISMATCH'
+#: 买卖双方同法人，必须走 transfer_order（INV-IT-12）
+PAIR_SAME_LEGAL_ENTITY = 'PAIR_SAME_LEGAL_ENTITY'
+#: 内部购销行价来源标记
+INTERNAL_PRICE_SOURCE = 'internal_po'
+
 # ---------------- 抬头折扣 / 附加费（R-DSC-H） ----------------
 HEADER_DISCOUNT_PERCENT = 'header_discount_percent'
 HEADER_SURCHARGE_PERCENT = 'header_surcharge_percent'
@@ -791,6 +803,69 @@ class SalesOrderGuardService:
         return {field: None for field in _CONTACT_CLEAR_FIELDS}
 
     # ---------------- 行 ----------------
+    def validate_internal_price_readonly(
+            self, data: Dict[str, Any],
+            old_data: Optional[Dict[str, Any]] = None) -> None:
+        """`price_source='internal_po'` 的行禁止改价 / 改价来源（INV-IT-5）。
+
+        单价唯一 owner 是内部 PO 行；需要变价只能由买方改 PO 后重新下发。
+        """
+        old_data = old_data or {}
+        old_source = old_data.get('price_source')
+        new_source = (data or {}).get('price_source')
+        if old_source != INTERNAL_PRICE_SOURCE and new_source != INTERNAL_PRICE_SOURCE:
+            return
+        if old_source == INTERNAL_PRICE_SOURCE and new_source not in (None, INTERNAL_PRICE_SOURCE):
+            raise SalesOrderGuardError(
+                '内部购销行价来源不可修改', 'price_source',
+                SO_INTERNAL_PRICE_READONLY)
+        new_price = (data or {}).get('unit_price')
+        if new_price is None:
+            return
+        old_price = old_data.get('unit_price')
+        if old_price is None:
+            return
+        try:
+            changed = abs(float(new_price) - float(old_price)) > 1e-9
+        except (TypeError, ValueError):
+            changed = True
+        if changed:
+            raise SalesOrderGuardError(
+                '内部购销行价来自内部采购订单，禁止修改；如需调价请改 PO 后重新下发',
+                'unit_price', SO_INTERNAL_PRICE_READONLY)
+
+    def validate_pair_lock(
+            self, data: Dict[str, Any],
+            old_data: Optional[Dict[str, Any]] = None,
+            is_create: bool = False) -> None:
+        """内部 SO 只读跟随 PO：禁止单方取消 / 手工加行（INV-IT-8）。"""
+        data = data or {}
+        old_data = old_data or {}
+        if is_create:
+            order_id = data.get('order_id')
+            order = self._load_order(order_id) if order_id else None
+            if order and order.get('source_purchase_order_id'):
+                raise SalesOrderGuardError(
+                    '内部购销订单行只能由内部采购订单派发，禁止手工加行',
+                    'order_id', SO_INTERNAL_PAIR_LOCKED)
+            return
+        if (data.get('status') == 'cancelled'
+                and old_data.get('source_purchase_order_id')):
+            raise SalesOrderGuardError(
+                '内部购销订单不可单方取消，请由内部采购订单侧发起',
+                'status', SO_INTERNAL_PAIR_LOCKED)
+        if (old_data.get('price_source') == INTERNAL_PRICE_SOURCE
+                and data.get('qty') is not None):
+            try:
+                changed = abs(float(data['qty'])
+                              - float(old_data.get('qty') or 0)) > 1e-9
+            except (TypeError, ValueError):
+                changed = True
+            if changed:
+                raise SalesOrderGuardError(
+                    '内部购销行数量只能由内部采购订单同步，禁止手工改量',
+                    'qty', SO_INTERNAL_PAIR_LOCKED)
+
     def validate_line_write(self, data: Dict[str, Any],
                             old_data: Optional[Dict[str, Any]] = None,
                             is_create: bool = False) -> None:

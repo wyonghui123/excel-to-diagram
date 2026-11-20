@@ -346,7 +346,7 @@ fields:
     required: true
     max_length: 20
     default: po_based
-    description: 创建时从 vi_match_mode 参数解析的快照（po_based / gr_based）
+    description: 创建时从 vi_match_mode 参数解析的快照（po_based / gr_based / shipment_based）
     enum_values:
       - value: po_based
         label: 按订单匹配
@@ -356,6 +356,11 @@ fields:
       - value: gr_based
         label: 按收货匹配
         color: primary
+        category: active
+      # [ISO P2] 跨法人直发：无收货事实，锚发货行（gr_based 的补充而非替代）
+      - value: shipment_based
+        label: 按发货匹配
+        color: info
         category: active
     semantics:
       meaning: 匹配模式快照

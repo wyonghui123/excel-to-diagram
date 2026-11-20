@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-11-20 01:38:45.362874
+-- 生成时间: 2026-11-20 12:19:18.738892
 
 -- 地址: 结构化地址库（支持对象）：国家 / 省 / 市 / 区 / 街道 / 门牌 / 邮编分列 + 格式化全文；只被引用，不承载用途 / 角色
 CREATE TABLE IF NOT EXISTS addresses (
@@ -3976,6 +3976,7 @@ CREATE TABLE IF NOT EXISTS sales_orders (
     project_id INTEGER,
     contract_id INTEGER,
     quote_id INTEGER,
+    source_purchase_order_id INTEGER,
     status VARCHAR(200) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'submitted', 'confirmed', 'closed', 'cancelled')),
     customer_account_id INTEGER NOT NULL,
     bill_to_account_id INTEGER,
@@ -4047,6 +4048,7 @@ CREATE TABLE IF NOT EXISTS sales_order_lines (
     updated_by VARCHAR(200),
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     order_id INTEGER NOT NULL,
+    source_purchase_order_line_id INTEGER,
     contract_line_id INTEGER,
     quote_line_id INTEGER,
     project_id INTEGER,
@@ -4083,7 +4085,7 @@ CREATE TABLE IF NOT EXISTS sales_order_lines (
     return_reason VARCHAR(200),
     component_no VARCHAR(200),
     pricing_mode VARCHAR(30) NOT NULL DEFAULT 'standalone' CHECK (pricing_mode IN ('standalone', 'bundle_price', 'component_price', 'base_plus_option')),
-    price_source VARCHAR(20) CHECK (price_source IN ('rate_table', 'manual')),
+    price_source VARCHAR(20) CHECK (price_source IN ('rate_table', 'manual', 'internal_po')),
     price_trace TEXT,
     status VARCHAR(200) NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'closed', 'cancelled')),
     created_at DATETIME,
@@ -5223,7 +5225,7 @@ CREATE TABLE IF NOT EXISTS vendor_invoices (
     posting_date DATETIME,
     status VARCHAR(20) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'submitted', 'posted', 'cancelled', 'reversed')),
     match_status VARCHAR(20) NOT NULL DEFAULT 'unmatched' CHECK (match_status IN ('unmatched', 'matched', 'exception', 'overridden')),
-    match_mode VARCHAR(20) NOT NULL DEFAULT 'po_based' CHECK (match_mode IN ('po_based', 'gr_based')),
+    match_mode VARCHAR(20) NOT NULL DEFAULT 'po_based' CHECK (match_mode IN ('po_based', 'gr_based', 'shipment_based')),
     supplier_account_id INTEGER NOT NULL,
     supplier_party_id INTEGER NOT NULL,
     supplier_site_text VARCHAR(512),
@@ -5279,6 +5281,7 @@ CREATE TABLE IF NOT EXISTS vendor_invoice_lines (
     contract_schedule_id INTEGER,
     order_line_id INTEGER,
     receipt_line_id INTEGER,
+    shipment_line_id INTEGER,
     invoice_line_id INTEGER,
     return_line_id INTEGER,
     item_id INTEGER,
@@ -5685,6 +5688,7 @@ CREATE INDEX IF NOT EXISTS idx_addresses_tenant ON addresses(tenant_id)
 CREATE INDEX IF NOT EXISTS idx_adjustment_original_result ON adjustments(original_result_id)
 CREATE INDEX IF NOT EXISTS idx_adjustment_type ON adjustments(adjustment_type)
 CREATE INDEX IF NOT EXISTS idx_adjustments_created_at ON adjustments(created_at)
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_adjustments_original_result_id_adjustment_type ON adjustments(tenant_id, original_result_id, adjustment_type)
 CREATE INDEX IF NOT EXISTS idx_adjustments_tenant ON adjustments(tenant_id)
 
 -- Indexes for 分摊结果
@@ -5764,6 +5768,7 @@ CREATE INDEX IF NOT EXISTS idx_batch_selection_policies_tenant ON batch_selectio
 CREATE INDEX IF NOT EXISTS idx_calc_detail_result_seq ON calc_details(result_id, seq)
 CREATE INDEX IF NOT EXISTS idx_calc_detail_element ON calc_details(element_type)
 CREATE INDEX IF NOT EXISTS idx_calc_detail_skipped ON calc_details(skipped)
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_calc_details_result_id_seq ON calc_details(tenant_id, result_id, seq)
 CREATE INDEX IF NOT EXISTS idx_calc_details_tenant ON calc_details(tenant_id)
 
 -- Indexes for 定价过程
@@ -5776,6 +5781,7 @@ CREATE INDEX IF NOT EXISTS idx_calc_procedures_tenant ON calc_procedures(tenant_
 -- Indexes for 定价过程步骤
 CREATE INDEX IF NOT EXISTS idx_calc_procedure_step_proc_seq ON calc_procedure_steps(calc_procedure_id, seq)
 CREATE INDEX IF NOT EXISTS idx_calc_procedure_step_element ON calc_procedure_steps(element_type)
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_calc_procedure_steps_calc_procedure_id_seq ON calc_procedure_steps(tenant_id, calc_procedure_id, seq)
 CREATE INDEX IF NOT EXISTS idx_calc_procedure_steps_tenant ON calc_procedure_steps(tenant_id)
 
 -- Indexes for 定价结果
@@ -6235,9 +6241,9 @@ CREATE INDEX IF NOT EXISTS idx_item_type ON items(item_type)
 CREATE INDEX IF NOT EXISTS idx_item_status ON items(status)
 CREATE INDEX IF NOT EXISTS idx_item_base_uom ON items(base_uom)
 CREATE INDEX IF NOT EXISTS idx_item_sales_uom ON items(sales_uom)
-CREATE INDEX IF NOT EXISTS idx_item_barcode ON items(barcode)
 CREATE INDEX IF NOT EXISTS idx_item_tax_classification ON items(tax_classification_id)
 CREATE INDEX IF NOT EXISTS idx_items_name ON items(name)
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_items_barcode ON items(tenant_id, barcode)
 CREATE INDEX IF NOT EXISTS idx_items_tenant ON items(tenant_id)
 
 -- Indexes for 物料分层参数值
@@ -6362,6 +6368,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_party_org_unique ON parties(tenant_id, org
 CREATE INDEX IF NOT EXISTS idx_party_source ON parties(source)
 CREATE INDEX IF NOT EXISTS idx_party_status ON parties(status)
 CREATE INDEX IF NOT EXISTS idx_parties_name ON parties(name)
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_parties_code ON parties(tenant_id, code)
 CREATE INDEX IF NOT EXISTS idx_parties_tenant ON parties(tenant_id)
 
 -- Indexes for 往来单位地址
@@ -6735,6 +6742,7 @@ CREATE INDEX IF NOT EXISTS idx_sales_order_document_type ON sales_orders(documen
 CREATE INDEX IF NOT EXISTS idx_sales_order_territory ON sales_orders(territory_id)
 CREATE INDEX IF NOT EXISTS idx_sales_order_project ON sales_orders(project_id)
 CREATE INDEX IF NOT EXISTS idx_sales_order_contract ON sales_orders(contract_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_sales_order_source_po ON sales_orders(tenant_id, source_purchase_order_id) WHERE source_purchase_order_id IS NOT NULL
 CREATE INDEX IF NOT EXISTS idx_sales_orders_tenant ON sales_orders(tenant_id)
 
 -- Indexes for 销售订单行
@@ -6749,6 +6757,7 @@ CREATE INDEX IF NOT EXISTS idx_sales_order_line_configuration ON sales_order_lin
 CREATE UNIQUE INDEX IF NOT EXISTS uidx_sales_order_line_component ON sales_order_lines(tenant_id, parent_line_id, component_no)
 CREATE INDEX IF NOT EXISTS idx_sales_order_line_project ON sales_order_lines(project_id)
 CREATE INDEX IF NOT EXISTS idx_sales_order_line_contract ON sales_order_lines(contract_line_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_sales_order_line_source_po_line ON sales_order_lines(tenant_id, source_purchase_order_line_id) WHERE source_purchase_order_line_id IS NOT NULL
 CREATE INDEX IF NOT EXISTS idx_sales_order_lines_tenant ON sales_order_lines(tenant_id)
 
 -- Indexes for 订单计划行
@@ -6877,6 +6886,7 @@ CREATE INDEX IF NOT EXISTS idx_sourcing_mode_policies_item_group_id ON sourcing_
 CREATE INDEX IF NOT EXISTS idx_sourcing_mode_policies_item_id ON sourcing_mode_policies(item_id)
 CREATE INDEX IF NOT EXISTS idx_sourcing_mode_key ON sourcing_mode_policies(item_group_id, item_id, org_id)
 CREATE INDEX IF NOT EXISTS idx_sourcing_mode_org ON sourcing_mode_policies(org_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_sourcing_mode_policies_item_group_id_item_id_org_id ON sourcing_mode_policies(tenant_id, item_group_id, item_id, org_id)
 CREATE INDEX IF NOT EXISTS idx_sourcing_mode_policies_tenant ON sourcing_mode_policies(tenant_id)
 
 -- Indexes for 供应来源规则
@@ -6889,6 +6899,7 @@ CREATE INDEX IF NOT EXISTS idx_sourcing_rules_tenant ON sourcing_rules(tenant_id
 CREATE INDEX IF NOT EXISTS idx_sourcing_assign_rule ON sourcing_rule_assignments(rule_id)
 CREATE INDEX IF NOT EXISTS idx_sourcing_assign_scope ON sourcing_rule_assignments(scope_type, scope_ref_id, dest_org_id, dest_location_id, status)
 CREATE INDEX IF NOT EXISTS idx_sourcing_assign_rank ON sourcing_rule_assignments(specificity_rank, seq)
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_sourcing_rule_assignments_rule_id_scope_type_scope_ref_id_dest_org_id ON sourcing_rule_assignments(tenant_id, rule_id, scope_type, scope_ref_id, dest_org_id)
 CREATE INDEX IF NOT EXISTS idx_sourcing_rule_assignments_tenant ON sourcing_rule_assignments(tenant_id)
 
 -- Indexes for 供应来源行
@@ -7073,6 +7084,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_line_no ON vendor_invoice_lines(tenant_id, 
 CREATE INDEX IF NOT EXISTS idx_vendor_invoice_line_schedule ON vendor_invoice_lines(schedule_id)
 CREATE INDEX IF NOT EXISTS idx_vendor_invoice_line_order ON vendor_invoice_lines(order_line_id)
 CREATE INDEX IF NOT EXISTS idx_vendor_invoice_line_receipt ON vendor_invoice_lines(receipt_line_id)
+CREATE INDEX IF NOT EXISTS idx_vendor_invoice_line_shipment ON vendor_invoice_lines(shipment_line_id)
 CREATE INDEX IF NOT EXISTS idx_vendor_invoice_line_invoice_line ON vendor_invoice_lines(invoice_line_id)
 CREATE INDEX IF NOT EXISTS idx_vendor_invoice_line_return ON vendor_invoice_lines(return_line_id)
 CREATE INDEX IF NOT EXISTS idx_vendor_invoice_line_item ON vendor_invoice_lines(item_id)

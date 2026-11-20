@@ -343,6 +343,26 @@ fields:
       multiple: false
       clearable: true
 
+  # [ISO P2 2026-11-20] 跨法人内部购销配对回链（单向）：内部 SO 只读引用内部 PO，
+  # PO 侧不加反向字段（D6 / INV-IT-6）。非空时由部分唯一索引保证头 1:1。
+  - id: source_purchase_order_id
+    name: 来源内部采购订单
+    type: integer
+    db_column: source_purchase_order_id
+    nullable: true
+    description: 跨法人内部购销的来源采购订单（可空；非空时全库唯一）
+    semantics:
+      meaning: 内部购销来源采购订单
+      display:
+        type: association
+        target_type: purchase_order
+        display_field: order_no
+    ui:
+      widget: select
+      relation: purchase_order
+      multiple: false
+      editable: false
+
   - id: status
     name: 状态
     type: string
@@ -1654,6 +1674,12 @@ indexes:
   # 合同 → 订单反查（合同 360 / 释放量聚合）
   - fields: [contract_id]
     name: idx_sales_order_contract
+  # [ISO P2] 内部 SO ↔ 内部 PO 头 1:1；未配对行（NULL）不入唯一键
+  - fields: [source_purchase_order_id]
+    unique: true
+    type: partial
+    condition: "source_purchase_order_id IS NOT NULL"
+    name: uidx_sales_order_source_po
 
 relations:
   - id: sales_order_to_type_definition

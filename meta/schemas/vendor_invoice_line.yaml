@@ -209,6 +209,29 @@ fields:
       relation: receipt_line
       multiple: false
 
+  # [ISO P2 2026-11-20] 跨法人直发：无收货事实时锚供货方发货行（shipment_based 唯一合法模式）
+  - id: shipment_line_id
+    name: 发货行
+    type: integer
+    db_column: shipment_line_id
+    nullable: true
+    description: 跨法人直发的发货行（shipment_based 下必填，其余模式可空）
+    semantics:
+      meaning: 来源发货行
+      display:
+        type: association
+        target_type: shipment_line
+        display_field: id
+      filterable: true
+      filter_type: relation
+      filter_label: 发货行
+      filter_scope: local
+    ui:
+      widget: select
+      relation: shipment_line
+      multiple: false
+      hidden_in_form: true
+
   - id: invoice_line_id
     name: 原发票行
     type: integer
@@ -764,6 +787,8 @@ indexes:
     name: idx_vendor_invoice_line_order
   - fields: [receipt_line_id]
     name: idx_vendor_invoice_line_receipt
+  - fields: [shipment_line_id]
+    name: idx_vendor_invoice_line_shipment
   - fields: [invoice_line_id]
     name: idx_vendor_invoice_line_invoice_line
   - fields: [return_line_id]
