@@ -204,6 +204,92 @@ def test_consignment_invoice_line_requires_settlement_anchor():
         'consignment_settlement_line_id'
 
 
+def test_consignment_invoice_line_settlement_anchor_only_passes():
+    """寄售模式只锚结算行 → 通过（规则由 YAML anchor_policy 声明）。"""
+    conn = _env()
+    ds = MemDS(conn)
+    conn.execute(
+        "INSERT INTO vendor_invoices (id, match_mode) "
+        "VALUES (1, 'consignment_based')")
+    conn.commit()
+
+    _INTERCEPTOR.before_action(_ctx(
+        ds, 'vendor_invoice_line', 'crud_create',
+        {'invoice_id': 1, 'consignment_settlement_line_id': 9}))
+
+
+def test_consignment_invoice_line_two_lines_one_rejected():
+    """同一发票两条行：正例通过，反例（多锚一个计划行）拒绝。"""
+    conn = _env()
+    ds = MemDS(conn)
+    conn.execute(
+        "INSERT INTO vendor_invoices (id, match_mode) "
+        "VALUES (1, 'consignment_based')")
+    conn.commit()
+
+    _INTERCEPTOR.before_action(_ctx(
+        ds, 'vendor_invoice_line', 'crud_create',
+        {'invoice_id': 1, 'line_no': 1, 'consignment_settlement_line_id': 9}))
+
+    with pytest.raises(ValidationFailedError) as error:
+        _INTERCEPTOR.before_action(_ctx(
+            ds, 'vendor_invoice_line', 'crud_create',
+            {'invoice_id': 1, 'line_no': 2,
+             'consignment_settlement_line_id': 10, 'schedule_id': 3}))
+
+    assert _rule(error) == 'CONSIGN_ANCHOR_INVALID'
+    assert error.value.details[0]['field_name'] == 'schedule_id'
+
+
+def test_non_consignment_invoice_line_settlement_anchor_rejected():
+    """非寄售模式禁止锚定寄售结算行；其他锚点不受影响。"""
+    conn = _env()
+    ds = MemDS(conn)
+    conn.execute(
+        "INSERT INTO vendor_invoices (id, match_mode) "
+        "VALUES (1, 'po_based')")
+    conn.commit()
+
+    _INTERCEPTOR.before_action(_ctx(
+        ds, 'vendor_invoice_line', 'crud_create',
+        {'invoice_id': 1, 'schedule_id': 3}))
+
+    with pytest.raises(ValidationFailedError) as error:
+        _INTERCEPTOR.before_action(_ctx(
+            ds, 'vendor_invoice_line', 'crud_create',
+            {'invoice_id': 1, 'consignment_settlement_line_id': 9}))
+
+    assert _rule(error) == 'CONSIGN_ANCHOR_INVALID'
+    assert error.value.details[0]['field_name'] == \
+        'consignment_settlement_line_id'
+
+
+def test_consignment_anchor_policy_declared_in_invoice_line_yaml():
+    """单一真源：锚点策略必须由 YAML anchor_policy 声明，而非拦截器硬编码。"""
+    import os
+
+    from meta.core.models import RuleType
+    from meta.core.yaml_loader import (
+        get_meta_object, get_yaml_schema_dir, load_yaml_file,
+    )
+
+    meta = get_meta_object('vendor_invoice_line')
+    if meta is None:
+        meta = load_yaml_file(os.path.join(
+            get_yaml_schema_dir(), 'vendor_invoice_line.yaml'))
+    rules = {rule.id: rule for rule in (meta.rules or [])}
+    rule = rules['consignment_line_anchor']
+
+    assert rule.rule_type == RuleType.ANCHOR_POLICY
+    assert rule.required_field == 'consignment_settlement_line_id'
+    assert rule.required_when == \
+        "header.match_mode == 'consignment_based'"
+    assert rule.forbidden_fields == [
+        'receipt_line_id', 'return_line_id', 'schedule_id',
+        'shipment_line_id']
+    assert rule.error_code == 'CONSIGN_ANCHOR_INVALID'
+
+
 # ---------------------------------------------------------------- S11 出货
 
 def _shipment_env():

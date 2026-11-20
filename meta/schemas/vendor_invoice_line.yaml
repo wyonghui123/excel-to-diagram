@@ -933,3 +933,41 @@ ui_view_config:
           - fields: [price_trace]
           - fields: [match_exception_reason]
           - fields: [override_reason]
+
+# 寄售发票行锚点策略（spec-rule-model §4.3 / R3b）。
+# 触发时机由 ConsignmentGuardInterceptor 保留（写前守卫），判定只由规则执行器执行；
+# triggers=manual 表示由守卫适配器按规则 id 显式调用，不进入 CRUD 通用规则链
+# （通用链没有头上下文，无法求值 required_when）。
+rules:
+  - id: consignment_line_anchor
+    name: 寄售发票行必须且只能锚定寄售结算行
+    type: anchor_policy
+    scope: object
+    triggers: [manual]
+    header_context: header
+    required_field: consignment_settlement_line_id
+    required_when: "header.match_mode == 'consignment_based'"
+    forbidden_fields: [receipt_line_id, return_line_id, schedule_id, shipment_line_id]
+    resolution: single
+    max_anchors: 1
+    error_code: CONSIGN_ANCHOR_INVALID
+    message: 寄售发票行必须且只能锚定寄售结算行
+    description: 寄售模式下必须锚定结算行且禁止同时锚定收货/退货/计划/发货行；由寄售守卫拦截器在写前调用。
+    severity: error
+    priority: 100
+
+  # 非寄售模式反向约束：anchor_policy 的 required_when 只表达「生效窗口」，
+  # 无法表达「窗口外禁止该字段」，故用同一 YAML 的校验规则声明反向语义，
+  # 仍由寄售守卫拦截器按规则 id 在写前调用（无硬编码判定）。
+  - id: non_consignment_line_anchor_forbidden
+    name: 非寄售发票行禁止锚定寄售结算行
+    type: validation
+    scope: object
+    triggers: [manual]
+    condition: "header.match_mode != 'consignment_based' and consignment_settlement_line_id != None"
+    action: "1 == 0"
+    error_code: CONSIGN_ANCHOR_INVALID
+    message: 非寄售发票行禁止锚定寄售结算行（consignment_settlement_line_id）
+    description: 非寄售模式下禁止锚定寄售结算行；由寄售守卫拦截器在写前调用。
+    severity: error
+    priority: 101

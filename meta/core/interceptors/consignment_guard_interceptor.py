@@ -10,15 +10,21 @@
                                （CONSIGN_ITEM_NOT_ENABLED）
   consignment_consumption   —— 消耗头供应商必须等于来源采购订单供应商
                                （CONSIGN_OWNER_MISMATCH，仅 create）
-  vendor_invoice_line       —— consignment_based 发票必须锚定结算行，
-                               且不得同时锚定收货 / 计划 / 发货行
-                               （CONSIGN_ANCHOR_INVALID）
+  vendor_invoice_line       —— 寄售模式发票必须锚定结算行，且不得同时锚定
+                               收货 / 退货 / 计划 / 发货行；非寄售模式禁止
+                               锚定结算行（CONSIGN_ANCHOR_INVALID）
+                               判定由 meta/schemas/vendor_invoice_line.yaml
+                               的 ``consignment_line_anchor``（anchor_policy）与
+                               ``non_consignment_line_anchor_forbidden``
+                               （validation）声明；本拦截器只保留触发时机与
+                               头上下文装配，不保留硬编码判定
 
 已知边界：单测夹具是精简库，所有 DB 读取一律 try/except 后 fail-open
 （父订单不存在 / 非寄售 / 来源不可解析时跳过校验）。
 """
 
 import logging
+import os
 from typing import Any, Dict
 
 from meta.core.exceptions import ValidationFailedError
@@ -39,14 +45,13 @@ INVOICE_LINE_OBJECT = 'vendor_invoice_line'
 
 CONSIGN_OWNER_MISMATCH = 'CONSIGN_OWNER_MISMATCH'
 CONSIGN_ANCHOR_INVALID = 'CONSIGN_ANCHOR_INVALID'
-MODE_CONSIGNMENT_BASED = 'consignment_based'
+
+#: YAML 声明的锚点策略规则 id（meta/schemas/vendor_invoice_line.yaml）
+ANCHOR_RULE_ID = 'consignment_line_anchor'
+#: YAML 声明的非寄售反向约束（同一 schema，type=validation）
+REVERSE_RULE_ID = 'non_consignment_line_anchor_forbidden'
 
 _WRITE_ACTIONS = ('crud_create', 'crud_update')
-
-#: 寄售发票禁止同时锚定的收货 / 计划 / 发货行（与结算行互斥）
-_FORBIDDEN_ANCHOR_FIELDS = (
-    'receipt_line_id', 'return_line_id', 'schedule_id', 'shipment_line_id',
-)
 
 
 def _to_int(value: Any) -> int:
@@ -164,7 +169,7 @@ class ConsignmentGuardInterceptor(Interceptor):
                 'supplier_party_id', CONSIGN_OWNER_MISMATCH)
 
     def _guard_invoice_line(self, context: 'Any') -> None:
-        """consignment_based 发票行必须且只能锚定结算行。"""
+        """发票行锚点：两条 YAML 规则自行按头模式生效，本方法只装配上下文。"""
         data = self._effective_data(context)
         invoice_id = _to_int(data.get('invoice_id'))
         if not invoice_id:
@@ -179,22 +184,114 @@ class ConsignmentGuardInterceptor(Interceptor):
         if not rows:
             return
         mode = str(rows[0].get('match_mode') or '').strip().lower()
-        if mode != MODE_CONSIGNMENT_BASED:
-            return
 
-        if not _to_int(data.get('consignment_settlement_line_id')):
-            self._raise(
-                '寄售发票行必须锚定寄售结算行（consignment_settlement_line_id）',
-                'consignment_settlement_line_id', CONSIGN_ANCHOR_INVALID)
-            return
-        for field in _FORBIDDEN_ANCHOR_FIELDS:
-            if _to_int(data.get(field)):
+        meta_object = self._invoice_line_meta_object()
+        rule_data = dict(data)
+        rule_data['header'] = {'match_mode': mode}
+        rule_context = self._rule_context(meta_object, rule_data, context)
+        engine = self._rule_engine(context)
+
+        anchor_rule = self._find_rule(meta_object, ANCHOR_RULE_ID)
+        if anchor_rule is None:
+            logger.error(
+                '[consignment] %s 缺少 anchor_policy 规则 %s',
+                INVOICE_LINE_OBJECT, ANCHOR_RULE_ID)
+            if mode == 'consignment_based':
                 self._raise(
-                    '寄售发票行禁止同时锚定收货 / 计划 / 发货行（%s）' % field,
-                    field, CONSIGN_ANCHOR_INVALID)
-                return
+                    '寄售发票行锚点规则缺失（%s），拒绝写入' % ANCHOR_RULE_ID,
+                    'consignment_settlement_line_id',
+                    CONSIGN_ANCHOR_INVALID)
+            return
+        result = engine.anchor_policy_executor.execute(
+            anchor_rule, rule_context)
+        if not result.success:
+            code = str((result.data or {}).get('error_code') or '')
+            if code and code != 'ANCHOR_POLICY_VIOLATED':
+                self._raise(
+                    result.message,
+                    getattr(anchor_rule, 'required_field', '')
+                    or 'consignment_settlement_line_id',
+                    CONSIGN_ANCHOR_INVALID)
+            field_name = self._anchor_violation_field(
+                anchor_rule, rule_data, result)
+            self._raise(
+                self._anchor_violation_message(anchor_rule, field_name),
+                field_name,
+                anchor_rule.error_code or CONSIGN_ANCHOR_INVALID)
+
+        reverse_rule = self._find_rule(meta_object, REVERSE_RULE_ID)
+        if reverse_rule is None:
+            logger.error(
+                '[consignment] %s 缺少规则 %s，跳过非寄售锚点校验',
+                INVOICE_LINE_OBJECT, REVERSE_RULE_ID)
+            return
+        result = engine.validation_executor.execute(reverse_rule, rule_context)
+        if not result.success:
+            self._raise(
+                result.message or '非寄售发票行禁止锚定寄售结算行'
+                '（consignment_settlement_line_id）',
+                'consignment_settlement_line_id',
+                reverse_rule.error_code or CONSIGN_ANCHOR_INVALID)
 
     # ---------------------------------------------------------------- 内部
+    @staticmethod
+    def _invoice_line_meta_object():
+        """取发票行元模型：优先注册表，未加载时直读 schema 文件（单测）。"""
+        from meta.core.yaml_loader import (
+            get_meta_object, get_yaml_schema_dir, load_yaml_file,
+        )
+        meta_object = get_meta_object(INVOICE_LINE_OBJECT)
+        if meta_object is not None:
+            return meta_object
+        return load_yaml_file(os.path.join(
+            get_yaml_schema_dir(), '%s.yaml' % INVOICE_LINE_OBJECT))
+
+    @staticmethod
+    def _find_rule(meta_object, rule_id: str):
+        for rule in (getattr(meta_object, 'rules', None) or []):
+            if getattr(rule, 'id', '') == rule_id:
+                return rule
+        return None
+
+    @staticmethod
+    def _rule_context(meta_object, data: Dict[str, Any], context: 'Any'):
+        from meta.core.rule_executor import RuleContext
+        return RuleContext(
+            meta_object=meta_object,
+            data=data,
+            original_data=dict(getattr(context, 'old_data', None) or {}),
+            data_source=context.data_source)
+
+    @staticmethod
+    def _rule_engine(context: 'Any'):
+        from meta.core.rule_executor import RuleEngine
+        return RuleEngine(context.data_source)
+
+    @staticmethod
+    def _anchor_violation_field(rule, data: Dict[str, Any],
+                                result: 'Any') -> str:
+        """从规则执行结果回填 field_name（仅展示映射，不做判定）。"""
+        reason = str((result.data or {}).get('reason') or '')
+        prefix = '禁止的锚点字段同时非空：'
+        if reason.startswith(prefix):
+            fields = reason[len(prefix):].split('/')
+            if fields and fields[0]:
+                return fields[0]
+        required_field = str(getattr(rule, 'required_field', '') or '')
+        if reason.startswith('缺少必填锚点字段 ') and required_field:
+            return required_field
+        for field in (getattr(rule, 'anchor_fields', None) or []):
+            if _to_int(data.get(field)):
+                return field
+        return required_field
+
+    @staticmethod
+    def _anchor_violation_message(rule, field_name: str) -> str:
+        """沿用迁移前文案（现有测试断言文案/字段名）。"""
+        if field_name == getattr(rule, 'required_field', ''):
+            return '寄售发票行必须锚定寄售结算行（%s）' % field_name
+        return '寄售发票行禁止同时锚定收货 / 计划 / 发货行（%s）' % field_name
+
     @staticmethod
     def _source_order_id(data: Dict[str, Any]) -> int:
         """来源采购订单 id：order_id 优先，其次 source_doc_type='purchase_order'。"""
