@@ -313,6 +313,44 @@ class MetaDefaultRule(MetaRule):
 
 
 @dataclass
+class MetaAnchorPolicy(MetaRule):
+    """锚点策略规则（spec-rule-model-business-consolidation §4.3 / R3a）。
+
+    声明「同一行允许命中哪一类锚点字段」，承载发票/退货/ISO 三处同构的
+    锚点互斥判定。只做单对象字段判定，不做跨单据聚合（那是 ``doc_flow`` 职责）。
+
+    - ``required_field``   应用时必须非空的锚点字段；
+    - ``forbidden_fields`` 应用时不得非空的锚点字段；
+    - ``required_when``    适用范围表达式（空 = 始终适用）；引用头字段时写
+      ``header.<field>``，头数据由调用方放入 ``context.data['header']``；
+    - ``resolution``       single（必须锚定 required_field）/ any_of（候选锚点任选其一）；
+    - ``max_anchors``      同时非空的锚点字段上限（默认 1）。
+    """
+    rule_type: RuleType = field(default=RuleType.ANCHOR_POLICY)
+    severity: ValidationSeverity = ValidationSeverity.ERROR
+    header_context: str = ""
+    required_field: str = ""
+    required_when: str = ""
+    forbidden_fields: List[str] = field(default_factory=list)
+    resolution: str = "single"
+    max_anchors: int = 1
+
+    def __post_init__(self):
+        if not self.triggers:
+            self.triggers = [RuleTrigger.BEFORE_SAVE]
+
+    @property
+    def anchor_fields(self) -> List[str]:
+        """参与互斥计数的锚点字段（required_field + forbidden_fields，去重保序）。"""
+        names: List[str] = []
+        for name in [self.required_field] + list(self.forbidden_fields or []):
+            text = str(name or "").strip()
+            if text and text not in names:
+                names.append(text)
+        return names
+
+
+@dataclass
 class StateTransitionSideEffect:
     """状态转换副作用"""
     type: str = ""

@@ -22,6 +22,7 @@ logger = logging.getLogger(__name__)
 from meta.core.models import (
     MetaObject, MetaField, MetaRule, MetaValidation, MetaComputation,
     MetaDefaultRule,
+    MetaAnchorPolicy,
     MetaStateTransition, MetaTrigger, MetaConstraint, MetaFunction, MetaDerivation,
     RuleType, RuleScope, RuleTrigger, ValidationSeverity, FieldType,
     ObjectType, MetricReference, registry
@@ -29,6 +30,7 @@ from meta.core.models import (
 from meta.core.formula_functions import FormulaFunctionRegistry
 from meta.core import rule_atoms
 from meta.core.cross_object_resolver import build_cross_object_locals
+from meta.core.rule_action_matrix import BLOCK, HOLD, WARN_ACK
 from meta.core.rule_provider import get_rule_provider
 from meta.core.rule_type_registry import get_rule_type_spec
 from meta.core.state_side_effects import apply_state_side_effects
@@ -1408,6 +1410,205 @@ class DerivationExecutor(RuleExecutor):
         )
 
 
+class AnchorPolicyExecutor(RuleExecutor):
+    """锚点策略执行器（spec §4.3 / R3a）。
+
+    只判定**声明了** ``anchor_policy`` 规则的对象；未声明时本执行器不参与任何
+    执行路径（注册表分派保证）。判定语义：
+
+    1. ``required_when``（空 = 始终适用）为真时规则生效，否则跳过；
+    2. 生效时 ``required_field`` 必须非空、``forbidden_fields`` 必须全空；
+    3. 锚点字段（required + forbidden）同时非空的数量不得超过 ``max_anchors``；
+    4. ``resolution=any_of`` 时改为「候选锚点任选其一」，不强制 ``required_field``。
+
+    处置动作按既有词表（§4.3「warn 走既有 WARN_ACK，不新增处置类型」）：
+    ``block`` → 失败(ERROR)；``hold`` → 失败(WARNING)+``requires_release``；
+    ``warn_ack`` → 通过但 ``requires_ack``。未声明时按 severity 取默认。
+
+    行数据约定：``required_when`` 引用头字段时写 ``header.<field>``，头数据由
+    调用方放在 ``context.data['header']``（或 ``context.data[header_context]``）。
+    """
+
+    ANCHOR_POLICY_VIOLATED = 'ANCHOR_POLICY_VIOLATED'
+    ANCHOR_FIELD_UNKNOWN = 'ANCHOR_FIELD_UNKNOWN'
+    ANCHOR_POLICY_INVALID = 'ANCHOR_POLICY_INVALID'
+
+    _RESOLUTIONS = frozenset({'single', 'any_of'})
+
+    def _do_execute(self, rule: MetaRule, context: RuleContext) -> RuleResult:
+        if not isinstance(rule, MetaAnchorPolicy):
+            return RuleResult(
+                success=True,
+                rule_id=rule.id,
+                rule_name=rule.name,
+                message="Not an anchor policy rule",
+            )
+
+        object_id = str(getattr(context.meta_object, 'id', '') or '')
+        unknown = self._unknown_fields(rule, context)
+        if unknown:
+            return self._declaration_error(
+                rule, self.ANCHOR_FIELD_UNKNOWN,
+                '锚点字段 %s 不属于对象 %s' % ('/'.join(unknown), object_id))
+
+        resolution = str(rule.resolution or 'single').strip().lower()
+        if resolution not in self._RESOLUTIONS:
+            return self._declaration_error(
+                rule, self.ANCHOR_POLICY_INVALID,
+                'resolution 非法：%r（允许：single / any_of）' % rule.resolution)
+
+        applies, error = self._applies(rule, context)
+        if error is not None:
+            return self._declaration_error(rule, error[0], error[1])
+        if not applies:
+            return RuleResult(
+                success=True,
+                rule_id=rule.id,
+                rule_name=rule.name,
+                message="Anchor policy not applicable",
+            )
+
+        reason = self._violation_reason(rule, context, resolution)
+        if not reason:
+            return RuleResult(
+                success=True,
+                rule_id=rule.id,
+                rule_name=rule.name,
+                message="Anchor policy satisfied",
+                data={'error_code': '', 'anchors': self._anchor_values(rule, context)},
+            )
+        return self._violation(rule, context, reason)
+
+    # ---------- 判定辅助 ----------
+
+    def _unknown_fields(self, rule: MetaAnchorPolicy, context: RuleContext) -> List[str]:
+        known = {str(getattr(field, 'id', '') or '')
+                 for field in (getattr(context.meta_object, 'fields', None) or [])}
+        return [name for name in rule.anchor_fields if name not in known]
+
+    def _applies(self, rule: MetaAnchorPolicy, context: RuleContext):
+        """返回 (是否生效, 错误元组)；``required_when`` 求值失败按 fail-closed 处理。"""
+        expression = str(rule.required_when or '').strip()
+        if not expression:
+            return True, None
+        header = self._header_value(rule, context)
+        if header is None and self._references_header(expression):
+            return False, (
+                self.ANCHOR_POLICY_INVALID,
+                '缺少 header 上下文（%s），无法求值 required_when'
+                % (rule.header_context or 'header'))
+        injected = False
+        if header is not None and 'header' not in context.data:
+            context.data['header'] = header
+            injected = True
+        try:
+            value = ExpressionEvaluator.evaluate(expression, context)
+        finally:
+            if injected:
+                context.data.pop('header', None)
+        if value is None:
+            return False, (
+                self.ANCHOR_POLICY_INVALID,
+                'required_when 求值失败：%s' % expression)
+        return bool(value), None
+
+    def _header_value(self, rule: MetaAnchorPolicy, context: RuleContext) -> Any:
+        data = context.data or {}
+        header = data.get('header')
+        if header is None and rule.header_context:
+            header = data.get(rule.header_context)
+        return header
+
+    @staticmethod
+    def _references_header(expression: str) -> bool:
+        return bool(re.search(r'\bheader\b', expression))
+
+    def _violation_reason(self, rule: MetaAnchorPolicy, context: RuleContext,
+                          resolution: str) -> str:
+        values = self._anchor_values(rule, context)
+        non_empty = [name for name, value in values.items() if self._present(value)]
+        limit = rule.max_anchors if (
+            isinstance(rule.max_anchors, int)
+            and not isinstance(rule.max_anchors, bool)
+            and rule.max_anchors >= 1) else 1
+
+        if resolution == 'any_of':
+            if not non_empty:
+                return '至少命中一个锚点字段（%s）' % '/'.join(rule.anchor_fields)
+        else:
+            if rule.required_field and not self._present(values.get(rule.required_field)):
+                return '缺少必填锚点字段 %s' % rule.required_field
+            forbidden_hit = [name for name in rule.forbidden_fields
+                             if self._present(values.get(name))]
+            if forbidden_hit:
+                return '禁止的锚点字段同时非空：%s' % '/'.join(forbidden_hit)
+        if len(non_empty) > limit:
+            return '锚点字段命中 %d 个（上限 %d）：%s' % (
+                len(non_empty), limit, '/'.join(non_empty))
+        return ''
+
+    @staticmethod
+    def _anchor_values(rule: MetaAnchorPolicy, context: RuleContext) -> Dict[str, Any]:
+        data = context.data or {}
+        return {name: data.get(name) for name in rule.anchor_fields}
+
+    @staticmethod
+    def _present(value: Any) -> bool:
+        return value is not None and value != ''
+
+    def _disposition(self, rule: MetaAnchorPolicy) -> str:
+        declared = str(getattr(rule, 'disposition', '') or '').strip().lower()
+        if declared in (BLOCK, HOLD, WARN_ACK):
+            return declared
+        if declared == 'warn':
+            return WARN_ACK
+        if declared:
+            # 加载期矩阵已拦截非法组合；运行期遇未知值按 block 处置（fail-closed）。
+            return BLOCK
+        return BLOCK if rule.severity == ValidationSeverity.ERROR else WARN_ACK
+
+    def _violation(self, rule: MetaAnchorPolicy, context: RuleContext,
+                   reason: str) -> RuleResult:
+        disposition = self._disposition(rule)
+        # §4.3：统一错误码 + params.rule_id 回填原业务码（未声明时用规则 id）。
+        payload = {
+            'error_code': self.ANCHOR_POLICY_VIOLATED,
+            'rule_id': rule.error_code or rule.id,
+            'action': disposition,
+            'reason': reason,
+            'anchors': self._anchor_values(rule, context),
+        }
+        message = rule.message or '锚点策略不满足：%s' % reason
+        if disposition == HOLD:
+            # 需人工释放：返回 warning 级结果，挂起落库由调用方（RuleHoldService）负责。
+            return RuleResult(
+                success=False, rule_id=rule.id, rule_name=rule.name,
+                message=message, severity=ValidationSeverity.WARNING,
+                data=dict(payload, requires_release=True),
+            )
+        if disposition == WARN_ACK:
+            logger.warning('anchor_policy %s: %s', rule.id, message)
+            return RuleResult(
+                success=True, rule_id=rule.id, rule_name=rule.name,
+                message=message, severity=rule.severity,
+                data=dict(payload, requires_ack=True),
+            )
+        return RuleResult(
+            success=False, rule_id=rule.id, rule_name=rule.name,
+            message=message, severity=ValidationSeverity.ERROR,
+            data=payload,
+        )
+
+    def _declaration_error(self, rule: MetaAnchorPolicy, code: str,
+                           message: str) -> RuleResult:
+        return RuleResult(
+            success=False, rule_id=rule.id, rule_name=rule.name,
+            message='%s: %s' % (code, message),
+            severity=ValidationSeverity.ERROR,
+            data={'error_code': code, 'reason': message},
+        )
+
+
 class RuleEngine:
     """
     规则引擎
@@ -1424,6 +1625,8 @@ class RuleEngine:
         self.derivation_executor = DerivationExecutor(data_source)
         # [规则模型 T-07 2026-10-03] 属性确定（默认值）规则执行器
         self.default_executor = DefaultExecutor()
+        # [R3a 2026-11-21] 锚点策略执行器（§4.3）
+        self.anchor_policy_executor = AnchorPolicyExecutor()
         # [R6a 2026-11-20] executor_key → 执行器实例；key 由规则类型注册表声明，
         # 新增类型只需在注册表登记 executor_key，不再改 _execute_rule 的 if/elif。
         self._executors = {
@@ -1433,6 +1636,7 @@ class RuleEngine:
             'trigger': self.trigger_executor,
             'derivation': self.derivation_executor,
             'default': self.default_executor,
+            'anchor_policy': self.anchor_policy_executor,
         }
     
     def execute_rules(self, meta_object: MetaObject, trigger: RuleTrigger,

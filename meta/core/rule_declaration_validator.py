@@ -14,6 +14,7 @@
   命中    RULE_HIT_POLICY_INVALID / RULE_HIT_POLICY_UNSUPPORTED / RULE_OVERLAP
   聚合    RULE_COMBINE_MODE_INVALID / RULE_KEY_INVALID
   约束    RULE_HOLD_RELEASE_MISSING
+  锚点    RULE_ANCHOR_INVALID / RULE_ANCHOR_FIELD_UNKNOWN
   度量    METRIC_DEFINITION_INVALID
   集成    INT_RULE_INVALID / INT_RULE_KEY_INVALID / INT_RULE_DUPLICATE /
           INT_RULE_TYPE_INVALID / INT_OBJECT_UNKNOWN / INT_EVENT_UNKNOWN /
@@ -476,6 +477,68 @@ def validate_constraint_keys(
     return errors
 
 
+#: 锚点策略允许的组合方式（spec §4.3）。
+ANCHOR_RESOLUTIONS = frozenset({'single', 'any_of'})
+
+
+def validate_anchor_policies(
+        objects: Optional[Iterable[Any]] = None) -> List[DeclarationError]:
+    """锚点策略声明校验（spec §4.3 / R3a）。
+
+    1. ``required_field`` / ``forbidden_fields`` 必须是本对象真实字段；
+    2. ``resolution`` 必须落在 ``single / any_of``；
+    3. ``max_anchors`` 必须是 ≥1 的整数；
+    4. ``resolution=single`` 必须声明 ``required_field``；
+    5. ``required_field`` 不得同时出现在 ``forbidden_fields``。
+    """
+    errors: List[DeclarationError] = []
+    for meta_object in _objects(objects):
+        object_id = str(getattr(meta_object, 'id', '') or '')
+        known_fields = _field_names(meta_object)
+        for rule in (getattr(meta_object, 'rules', None) or []):
+            rule_type = getattr(rule, 'rule_type', None)
+            if str(getattr(rule_type, 'value', rule_type) or '') != \
+                    RuleType.ANCHOR_POLICY.value:
+                continue
+            prefix = bo_yaml_key(object_id, getattr(rule, 'id', ''))
+
+            required_field = str(getattr(rule, 'required_field', '') or '').strip()
+            forbidden = [str(item) for item in
+                         (getattr(rule, 'forbidden_fields', None) or [])]
+            resolution = str(getattr(rule, 'resolution', '') or 'single').strip().lower()
+            max_anchors = getattr(rule, 'max_anchors', 1)
+
+            unknown = [name for name in [required_field] + forbidden
+                       if name and name not in known_fields]
+            for name in unknown:
+                errors.append(DeclarationError(
+                    'RULE_ANCHOR_FIELD_UNKNOWN', object_id,
+                    '%s：锚点字段 %s 不属于对象' % (prefix, name)))
+
+            if resolution not in ANCHOR_RESOLUTIONS:
+                errors.append(DeclarationError(
+                    'RULE_ANCHOR_INVALID', object_id,
+                    '%s：resolution %r 不在 %s 内'
+                    % (prefix, resolution, sorted(ANCHOR_RESOLUTIONS))))
+            if not (isinstance(max_anchors, int)
+                    and not isinstance(max_anchors, bool)
+                    and max_anchors >= 1):
+                errors.append(DeclarationError(
+                    'RULE_ANCHOR_INVALID', object_id,
+                    '%s：max_anchors 必须是 ≥1 的整数（当前 %r）'
+                    % (prefix, max_anchors)))
+            if resolution == 'single' and not required_field:
+                errors.append(DeclarationError(
+                    'RULE_ANCHOR_INVALID', object_id,
+                    '%s：resolution=single 必须声明 required_field' % prefix))
+            if required_field and required_field in forbidden:
+                errors.append(DeclarationError(
+                    'RULE_ANCHOR_INVALID', object_id,
+                    '%s：required_field %s 不得同时出现在 forbidden_fields'
+                    % (prefix, required_field)))
+    return errors
+
+
 def validate_metric_definitions(
         metric_registry: Any = None,
         known_fields: Optional[Dict[str, Iterable[str]]] = None,
@@ -771,6 +834,7 @@ def validate_all(
     errors.extend(validate_hit_policies(target))
     errors.extend(validate_combine_modes(target))
     errors.extend(validate_constraint_keys(target))
+    errors.extend(validate_anchor_policies(target))
     # [Rule Model M6a-3 2026-11-10] 传入对象字段表：度量的 inputs 必须
     # 是「已声明度量」或「该对象字段」，加载期即可拦下拼写错误。
     known_fields = {

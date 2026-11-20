@@ -43,6 +43,8 @@ RULE_ACTION_MATRIX: Dict[str, FrozenSet[str]] = {
     # [integration_route 2026-11-18] trigger 族的终态失败可转人工处置
     # （复用 rule_hold_service）；规则侧只声明 failure_action，不写退避参数。
     RuleType.TRIGGER.value: frozenset({ROUTE, NOTIFY, HOLD, DEFAULT}),
+    # [R3a 2026-11-21] 锚点策略：block / hold / warn（§4.3 —— warn 走既有 WARN_ACK）。
+    RuleType.ANCHOR_POLICY.value: frozenset({BLOCK, HOLD, WARN_ACK}),
     APPROVAL_RULE_TYPE: frozenset({HOLD, ROUTE, NOTIFY}),
 }
 

@@ -131,6 +131,17 @@ RULE_TYPE_SPECS: Tuple[RuleTypeSpec, ...] = (
         description='属性确定规则：条件命中 + 首个命中 + FILL_IF_EMPTY/OVERRIDE',
         parser='parse_default_rule',
     ),
+    RuleTypeSpec(
+        id=RuleType.ANCHOR_POLICY.value,
+        allowed_fields=COMMON_RULE_FIELDS | frozenset({
+            'severity', 'error_code', 'header_context', 'required_field',
+            'required_when', 'forbidden_fields', 'resolution', 'max_anchors',
+        }),
+        executor_key='anchor_policy',
+        catalog_group='validation',
+        description='锚点策略：声明锚点字段的必填/互斥与命中上限（§4.3）',
+        parser='parse_anchor_policy_rule',
+    ),
 )
 
 #: ``rule_type 字面量 → RuleType``（``yaml_loader.RULE_TYPE_MAP`` 的派生源）。

@@ -135,6 +135,7 @@ from meta.core.models import (
     MetaConstraint,
     MetaComputation,
     MetaDefaultRule,
+    MetaAnchorPolicy,
     MetaStateTransition,
     MetaStateDefinition,
     MetaStateFieldPolicy,
@@ -2768,6 +2769,10 @@ def parse_rule(data: Dict[str, Any], bo_id: str = "") -> MetaRule:
     # [规则模型 M1 2026-11-10] 处置动作统一注入（组合合法性由
     # rule_declaration_validator.validate_rule_actions 在加载期校验）。
     rule.disposition = str(data.get("disposition") or "").lower()
+    # [R3a 2026-11-21] §4.3 词表用 warn 表示「仅告警」，既有处置词表里对应
+    # WARN_ACK（不新增处置动作），在此归一以免加载期矩阵误报。
+    if rule.rule_type == RuleType.ANCHOR_POLICY and rule.disposition == "warn":
+        rule.disposition = "warn_ack"
     # [规则模型 M5 2026-11-10] 命中策略显式声明（合法性由
     # rule_declaration_validator.validate_hit_policies 在加载期校验）。
     rule.hit_policy = str(data.get("hit_policy") or "").lower()
@@ -2819,6 +2824,54 @@ def parse_default_rule(data: Dict[str, Any]) -> MetaDefaultRule:
         apply_on=data.get("apply_on", "both"),
         recompute=data.get("recompute", "keep"),
         semantics=parse_semantics(data.get("semantics", {})),
+    )
+
+
+def parse_anchor_policy_rule(data: Dict[str, Any]) -> MetaAnchorPolicy:
+    """解析锚点策略规则（spec §4.3 / R3a）。
+
+    未登记的声明字段不静默丢弃：原样保留在 ``rule.custom``，供执行器与排障读取。
+    """
+    scope_str = str(data.get("scope", "object")).lower()
+    scope = RULE_SCOPE_MAP.get(scope_str, RuleScope.OBJECT)
+
+    # max_anchors 只接受整数；非法声明留给 rule_declaration_validator 报错，
+    # 此处不做猜测性修正（执行器对非整数按默认 1 处理）。
+    max_anchors = data.get("max_anchors", 1)
+    if isinstance(max_anchors, str) and max_anchors.strip().isdigit():
+        max_anchors = int(max_anchors.strip())
+
+    consumed = set(rule_type_registry.COMMON_RULE_FIELDS) | {
+        "severity", "error_code", "header_context", "required_field",
+        "required_when", "forbidden_fields", "resolution", "max_anchors",
+    }
+
+    return MetaAnchorPolicy(
+        id=data.get("id", ""),
+        name=data.get("name", ""),
+        scope=scope,
+        triggers=_parse_triggers(data.get("triggers", [])),
+        condition=data.get("condition", ""),
+        action=data.get("action", ""),
+        priority=data.get("priority", 100),
+        enabled=data.get("enabled", True),
+        message=data.get("message", ""),
+        description=data.get("description", ""),
+        error_code=data.get("error_code", ""),
+        severity=SEVERITY_MAP.get(
+            str(data.get("severity", "error")).lower(), ValidationSeverity.ERROR),
+        header_context=str(data.get("header_context") or ""),
+        required_field=str(data.get("required_field") or ""),
+        required_when=str(data.get("required_when") or ""),
+        forbidden_fields=[
+            str(item) for item in (data.get("forbidden_fields") or [])
+            if str(item).strip()
+        ],
+        resolution=str(data.get("resolution") or "single").strip().lower(),
+        max_anchors=max_anchors,
+        semantics=parse_semantics(data.get("semantics", {})),
+        custom={str(key): value for key, value in data.items()
+                if key not in consumed},
     )
 
 

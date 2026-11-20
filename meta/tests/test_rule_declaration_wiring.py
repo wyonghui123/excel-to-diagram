@@ -14,7 +14,7 @@
 import pytest
 
 from meta.core import yaml_loader
-from meta.core.models_enums import RuleType
+from meta.core.models_enums import RuleTrigger, RuleType
 from meta.core.rule_declaration_validator import (
     RuleDeclarationError,
     validate_hit_policies,
@@ -149,3 +149,222 @@ def test_rule_type_registry_matches_enum_and_fields():
         assert allowed_fields_for(spec.id) == spec.allowed_fields
         # 字段清单至少含基础声明键。
         assert {'id', 'name'} <= spec.allowed_fields
+
+
+# ────────────────────────────────────────
+# 7. anchor_policy 规则类型（R3a / spec §4.3）
+# ────────────────────────────────────────
+_ANCHOR_FIELDS = """\
+fields:
+  - id: line_no
+    name: 行号
+    type: integer
+  - id: consignment_settlement_line_id
+    name: 寄售结算行
+    type: string
+  - id: receipt_line_id
+    name: 收货行
+    type: string
+  - id: receipt_schedule_id
+    name: 收货计划
+    type: string
+  - id: shipment_line_id
+    name: 发运行
+    type: string
+"""
+
+
+def _anchor_rule(rule_id='consignment_invoice_line_anchor',
+                 disposition='', forbidden='[receipt_line_id, receipt_schedule_id, shipment_line_id]'):
+    disposition_line = ('    disposition: %s\n' % disposition) if disposition else ''
+    return (
+        '  - id: %s\n'
+        '    name: 寄售发票行必须锚定结算行\n'
+        '    type: anchor_policy\n'
+        '    scope: object\n'
+        '    header_context: vendor_invoice\n'
+        '    required_field: consignment_settlement_line_id\n'
+        '    required_when: "header.match_mode == \'consignment_based\'"\n'
+        '    forbidden_fields: %s\n'
+        '    resolution: single\n'
+        '    message: 寄售发票行只能锚定寄售结算行\n'
+        '    severity: error\n'
+        '    priority: 100\n'
+        '%s' % (rule_id, forbidden, disposition_line))
+
+
+def _load_anchor_object(tmp_path, rules, object_id='anchor_demo'):
+    path = tmp_path / ('_%s.yaml' % object_id)
+    path.write_text(
+        'id: {oid}\nname: 锚点演示\ntable_name: {oid}s\n{fields}\nrules:\n{rules}'
+        .format(oid=object_id, fields=_ANCHOR_FIELDS, rules=rules),
+        encoding='utf-8')
+    yaml_loader._yaml_cache.clear()
+    yaml_loader._declaration_errors.clear()
+    return yaml_loader.load_yaml_file(str(path))
+
+
+def _run_anchor(obj, data):
+    from meta.core.rule_executor import RuleEngine
+    return RuleEngine().execute_rules(obj, RuleTrigger.BEFORE_SAVE, data)
+
+
+def test_anchor_policy_registered_in_enum_registry_and_matrix():
+    """① 枚举 / 注册表 1:1，且类型元数据与动作矩阵均已登记。"""
+    from meta.core.rule_action_matrix import allowed_actions
+    from meta.core.rule_type_registry import get_rule_type_spec
+
+    assert RuleType.ANCHOR_POLICY.value == 'anchor_policy'
+    assert yaml_loader.RULE_TYPE_MAP['anchor_policy'] == RuleType.ANCHOR_POLICY
+
+    spec = get_rule_type_spec(RuleType.ANCHOR_POLICY)
+    assert spec is not None
+    assert spec.executor_key == 'anchor_policy'
+    assert spec.parser == 'parse_anchor_policy_rule'
+    assert spec.catalog_group == 'validation'
+    assert {
+        'header_context', 'required_field', 'required_when',
+        'forbidden_fields', 'resolution', 'max_anchors', 'severity',
+        'disposition', 'error_code',
+    } <= spec.allowed_fields
+    assert allowed_actions(RuleType.ANCHOR_POLICY) == frozenset(
+        {'block', 'hold', 'warn_ack'})
+
+
+def test_parse_anchor_policy_rule_keeps_unknown_fields():
+    """② §4.3 合法声明可解析；未登记字段保留在 custom。"""
+    from meta.core.models import MetaAnchorPolicy
+
+    rule = yaml_loader.parse_rule({
+        'id': 'consignment_invoice_line_anchor',
+        'name': '寄售发票行必须锚定结算行',
+        'type': 'anchor_policy',
+        'scope': 'object',
+        'header_context': 'vendor_invoice',
+        'required_field': 'consignment_settlement_line_id',
+        'required_when': "header.match_mode == 'consignment_based'",
+        'forbidden_fields': ['receipt_line_id', 'receipt_schedule_id'],
+        'resolution': 'single',
+        'message': '寄售发票行只能锚定寄售结算行',
+        'severity': 'error',
+        'priority': 100,
+        'future_field': 'keep-me',
+    })
+
+    assert isinstance(rule, MetaAnchorPolicy)
+    assert rule.rule_type == RuleType.ANCHOR_POLICY
+    assert rule.header_context == 'vendor_invoice'
+    assert rule.required_field == 'consignment_settlement_line_id'
+    assert rule.forbidden_fields == ['receipt_line_id', 'receipt_schedule_id']
+    assert rule.anchor_fields == [
+        'consignment_settlement_line_id', 'receipt_line_id', 'receipt_schedule_id']
+    # 未登记字段不静默丢弃
+    assert rule.custom['future_field'] == 'keep-me'
+
+
+def test_anchor_policy_single_anchor_passes(tmp_path):
+    """③ 单锚点通过。"""
+    obj = _load_anchor_object(tmp_path, _anchor_rule())
+    report = _run_anchor(obj, {
+        'header': {'match_mode': 'consignment_based'},
+        'consignment_settlement_line_id': 'S-1',
+    })
+    assert report.success is True
+    assert report.failed == 0
+    assert report.results[0].success is True
+
+
+def test_anchor_policy_double_anchor_blocks(tmp_path):
+    """③ 双锚点 → block（默认处置）。"""
+    obj = _load_anchor_object(tmp_path, _anchor_rule())
+    report = _run_anchor(obj, {
+        'header': {'match_mode': 'consignment_based'},
+        'consignment_settlement_line_id': 'S-1',
+        'receipt_line_id': 'R-1',
+    })
+    result = report.results[0]
+    assert report.success is False
+    assert result.success is False
+    assert result.data['error_code'] == 'ANCHOR_POLICY_VIOLATED'
+    assert result.data['action'] == 'block'
+    assert result.data['rule_id'] == 'consignment_invoice_line_anchor'
+
+
+def test_anchor_policy_hold_and_warn_dispositions(tmp_path):
+    """④ hold 返回需人工释放；warn 归一为 warn_ack 仅记录。"""
+    bad_data = {
+        'header': {'match_mode': 'consignment_based'},
+        'consignment_settlement_line_id': 'S-1',
+        'receipt_line_id': 'R-1',
+    }
+
+    hold_obj = _load_anchor_object(
+        tmp_path, _anchor_rule(disposition='hold'), object_id='anchor_hold')
+    hold_report = _run_anchor(hold_obj, dict(bad_data))
+    hold_result = hold_report.results[0]
+    assert hold_result.success is False
+    assert hold_result.data['action'] == 'hold'
+    assert hold_result.data['requires_release'] is True
+    # hold 不判失败（warning 级），释放由调用方负责
+    assert hold_report.success is True
+    assert hold_report.warnings == 1
+
+    warn_obj = _load_anchor_object(
+        tmp_path, _anchor_rule(disposition='warn'), object_id='anchor_warn')
+    warn_rule = warn_obj.rules[0]
+    assert warn_rule.disposition == 'warn_ack'
+    warn_result = _run_anchor(warn_obj, dict(bad_data)).results[0]
+    assert warn_result.success is True
+    assert warn_result.data['action'] == 'warn_ack'
+    assert warn_result.data['requires_ack'] is True
+
+
+def test_anchor_policy_required_missing_and_not_applicable(tmp_path):
+    """⑤ required 缺失违规；required_when 未命中时规则不参与。"""
+    obj = _load_anchor_object(tmp_path, _anchor_rule())
+
+    missing = _run_anchor(obj, {'header': {'match_mode': 'consignment_based'}})
+    assert missing.success is False
+    assert missing.results[0].data['error_code'] == 'ANCHOR_POLICY_VIOLATED'
+    assert '缺少必填锚点字段' in missing.results[0].data['reason']
+
+    not_applicable = _run_anchor(obj, {
+        'header': {'match_mode': 'po_based'},
+        'receipt_line_id': 'R-1',
+    })
+    assert not_applicable.success is True
+    assert not_applicable.results[0].message == 'Anchor policy not applicable'
+
+
+def test_anchor_policy_undeclared_object_unchanged(tmp_path):
+    """⑥ 未声明 anchor_policy 的对象：旧执行路径与结果不变。"""
+    obj = _load_anchor_object(
+        tmp_path,
+        '  - id: plain_validation\n    name: 普通校验\n    type: validation\n',
+        object_id='anchor_plain')
+    report = _run_anchor(obj, {
+        'consignment_settlement_line_id': 'S-1',
+        'receipt_line_id': 'R-1',
+    })
+    assert report.success is True
+    assert [res.rule_id for res in report.results] == ['plain_validation']
+    assert all(res.data.get('error_code') != 'ANCHOR_POLICY_VIOLATED'
+               for res in report.results)
+
+
+def test_anchor_policy_unknown_field_rejected(tmp_path):
+    """不能引用不存在的字段：加载期报 RULE_ANCHOR_FIELD_UNKNOWN，执行期同码。"""
+    obj = _load_anchor_object(
+        tmp_path,
+        _anchor_rule(forbidden='[no_such_field]'),
+        object_id='anchor_unknown_field')
+    errors = yaml_loader.get_declaration_errors()
+    codes = [error.code for items in errors.values() for error in items]
+    assert 'RULE_ANCHOR_FIELD_UNKNOWN' in codes
+
+    report = _run_anchor(obj, {
+        'header': {'match_mode': 'consignment_based'},
+        'consignment_settlement_line_id': 'S-1',
+    })
+    assert report.success is False
+    assert report.results[0].data['error_code'] == 'ANCHOR_FIELD_UNKNOWN'
