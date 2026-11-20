@@ -118,6 +118,8 @@ RULE_SCHEDULE_BILLING = 'po_schedule_to_vendor_invoice_line'
 RULE_RECEIPT_AP = 'receipt_line_to_vendor_invoice_line'
 #: 跨法人直发：卖方发运行 → 买方采购发票行（pool=ap_match，见 v320）
 RULE_SHIPMENT_AP = 'shipment_line_to_vendor_invoice_line'
+#: 供应商寄售：结算行 → 采购发票行（pool=ap_match，见 v323）
+RULE_CONSIGNMENT_AP = 'consignment_settlement_line_to_vendor_invoice_line'
 
 STATUS_DRAFT = 'draft'
 STATUS_SUBMITTED = 'submitted'
@@ -136,6 +138,12 @@ MODE_PO_BASED = 'po_based'
 MODE_GR_BASED = 'gr_based'
 #: 直发：无买方收货事实，以卖方发运行为锚（跨法人内部购销）
 MODE_SHIPMENT_BASED = 'shipment_based'
+#: 供应商寄售：所有权在消耗时转移，应付只锚定结算行
+MODE_CONSIGNMENT_BASED = 'consignment_based'
+
+CONSIGN_ANCHOR_INVALID = 'CONSIGN_ANCHOR_INVALID'
+CONSIGN_OWNER_MISMATCH = 'CONSIGN_OWNER_MISMATCH'
+CONSIGN_SETTLEMENT_INVALID = 'CONSIGN_SETTLEMENT_INVALID'
 
 #: 计划行类型（值域真源：meta/schemas/purchase_order_schedule.yaml enum_values）
 SCHEDULE_KIND_SERVICE = 'service'
@@ -486,6 +494,29 @@ class VendorInvoiceMatchService:
         return self._one('SELECT * FROM {0} WHERE id = ?'.format(_delivery_table()),
                          [_int(delivery_id)], _delivery_table())
 
+    def _consignment_settlement_line(self,
+                                     settlement_line_id: Any) -> Optional[Dict[str, Any]]:
+        """寄售结算行（发票行的唯一应付锚点，1:1 指向消耗行）。"""
+        return self._one('SELECT * FROM consignment_settlement_lines WHERE id = ?',
+                         [_int(settlement_line_id)],
+                         'consignment_settlement_lines')
+
+    def _consignment_consumption_line(self,
+                                      settlement_line_id: Any) -> Optional[Dict[str, Any]]:
+        """结算行 → 消耗行（数量 / 单价快照的唯一事实）。"""
+        row = self._consignment_settlement_line(settlement_line_id)
+        if not row:
+            return None
+        return self._one(
+            'SELECT * FROM consignment_consumption_lines WHERE id = ?',
+            [_int(row.get('consumption_line_id'))],
+            'consignment_consumption_lines')
+
+    def _consignment_settlement(self,
+                                settlement_id: Any) -> Optional[Dict[str, Any]]:
+        return self._one('SELECT * FROM consignment_settlements WHERE id = ?',
+                         [_int(settlement_id)], 'consignment_settlements')
+
     def _consumed_qty(self, source_bo: str, source_id: Any, pool: str) -> float:
         """已消耗量（含红字冲减），口径与 v_doc_flow_consumed_qty 一致。"""
         rows = self._rows(
@@ -526,14 +557,25 @@ class VendorInvoiceMatchService:
 
     def _open_qty(self, schedule_id: Any = None, mode: str = MODE_PO_BASED,
                   receipt_line_id: Any = None,
-                  shipment_line_id: Any = None) -> float:
+                  shipment_line_id: Any = None,
+                  settlement_line_id: Any = None) -> float:
         """可开票余量唯一实现（Spec §22.8 G-5）：匹配与写边共用，禁止各自复制。
 
         po_based: promised_qty − returned_qty − billing 已消耗（含红字）；
         gr_based: 收货行 qty_invoiceable − ap_match 已消耗（含红字）；
-        shipment_based: 发运行 qty − ap_match 已消耗（含红字，跨法人直发）。
+        shipment_based: 发运行 qty − ap_match 已消耗（含红字，跨法人直发）；
+        consignment_based: 消耗行 qty − ap_match 已消耗（含红字）。
         R-VI-38：取数前校验源单状态（match 与 post 重算共用同一入口）。
         """
+        if mode == MODE_CONSIGNMENT_BASED:
+            if not settlement_line_id:
+                return 0.0
+            consumed_line = self._consignment_consumption_line(settlement_line_id)
+            if not consumed_line:
+                return 0.0
+            consumed = self._consumed_qty(
+                'consignment_settlement_line', settlement_line_id, POOL_AP_MATCH)
+            return max(_f(consumed_line.get('qty')) - consumed, 0.0)
         if mode == MODE_GR_BASED:
             if not receipt_line_id:
                 return 0.0
@@ -604,7 +646,8 @@ class VendorInvoiceMatchService:
 
     def _resolve_match_mode(self, header: Dict[str, Any]) -> str:
         """匹配模式兜底（Spec §22.8.6）：头部快照 → 四维命中 → def.default → po_based。"""
-        modes = (MODE_PO_BASED, MODE_GR_BASED, MODE_SHIPMENT_BASED)
+        modes = (MODE_PO_BASED, MODE_GR_BASED, MODE_SHIPMENT_BASED,
+                 MODE_CONSIGNMENT_BASED)
         mode = _s(header.get('match_mode'))
         if mode in modes:
             return mode
@@ -1451,28 +1494,33 @@ class VendorInvoiceMatchService:
 
     # ------------------------------------------------------------------ 校验
     def _validate_anchors(self, lines: List[Dict[str, Any]]) -> None:
-        """R-VI-2：schedule / receipt_line / shipment_line / invoice_line / return_line 锚点至多一个。"""
+        """R-VI-2：schedule / receipt_line / shipment_line / settlement_line /
+        invoice_line / return_line 锚点至多一个。"""
         for line in lines:
             anchors = [line.get(k) for k in ('schedule_id', 'receipt_line_id',
-                                             'shipment_line_id', 'invoice_line_id',
+                                             'shipment_line_id',
+                                             'consignment_settlement_line_id',
+                                             'invoice_line_id',
                                              'return_line_id')]
             if len([a for a in anchors if a]) > 1:
                 # 允许「订单计划行 + 一个数量锚点」并存（gr_based / shipment_based 追踪），
                 # 但两个数量锚点、或冲销锚点混用禁止。
                 schedule_id = bool(line.get('schedule_id'))
                 quantity_anchors = [bool(line.get('receipt_line_id')),
-                                    bool(line.get('shipment_line_id'))]
+                                    bool(line.get('shipment_line_id')),
+                                    bool(line.get('consignment_settlement_line_id'))]
                 others = bool(line.get('invoice_line_id')) or bool(line.get('return_line_id'))
                 allowed_pair = (schedule_id and sum(quantity_anchors) == 1 and not others)
                 if not allowed_pair:
                     raise VendorInvoiceError(
                         '行 {0} 匹配锚点互斥'.format(line.get('line_no')), 'VI_ANCHOR_CONFLICT', 'anchor')
-            # Spec §22.6：费用行不挂数量锚点（订单排程 / 收货行 / 发运行）
+            # Spec §22.6：费用行不挂数量锚点（订单排程 / 收货行 / 发运行 / 结算行）
             if (self._is_charge_line(line)
                     and (line.get('schedule_id') or line.get('receipt_line_id')
-                         or line.get('shipment_line_id'))):
+                         or line.get('shipment_line_id')
+                         or line.get('consignment_settlement_line_id'))):
                 raise VendorInvoiceError(
-                    '费用行 {0} 不得挂采购订单 / 收货 / 发运锚点'.format(line.get('line_no')),
+                    '费用行 {0} 不得挂采购订单 / 收货 / 发运 / 结算锚点'.format(line.get('line_no')),
                     'VI_ANCHOR_CONFLICT', 'anchor')
 
     def _source_kind(self, line: Dict[str, Any]) -> str:
@@ -1482,6 +1530,8 @@ class VendorInvoiceMatchService:
             return 'receipt_line'
         if line.get('shipment_line_id'):
             return 'shipment_line'
+        if line.get('consignment_settlement_line_id'):
+            return 'consignment_settlement_line'
         if line.get('invoice_line_id'):
             return 'invoice_line'
         if line.get('return_line_id'):
@@ -1744,6 +1794,15 @@ class VendorInvoiceMatchService:
                     result['po_unit_price'] = po_line.get('unit_price')
                 if not result.get('line_type_id'):
                     result['line_type_id'] = po_line.get('line_type_id')
+        settlement_line_id = result.get('consignment_settlement_line_id')
+        if settlement_line_id:
+            consumption = self._consignment_consumption_line(settlement_line_id) or {}
+            if result.get('item_id') in (None, ''):
+                result['item_id'] = consumption.get('item_id')
+            if result.get('uom_id') in (None, ''):
+                result['uom_id'] = consumption.get('uom_id')
+            if consumption.get('unit_price') is not None:
+                result['po_unit_price'] = consumption.get('unit_price')
         if result.get('item_group_id') in (None, ''):
             result['item_group_id'] = self._item_group_id(result.get('item_id'))
         return self._price_snapshot(header, result)
@@ -1868,7 +1927,57 @@ class VendorInvoiceMatchService:
             }
 
         no_receipt = False
-        if mode == MODE_SHIPMENT_BASED:
+        if mode == MODE_CONSIGNMENT_BASED:
+            settlement_line_id = line.get('consignment_settlement_line_id')
+            if not settlement_line_id:
+                raise VendorInvoiceError(
+                    '按寄售结算匹配需要结算行锚点（行 {0}）'.format(line.get('line_no')),
+                    CONSIGN_ANCHOR_INVALID, 'consignment_settlement_line_id')
+            settlement_line = self._consignment_settlement_line(settlement_line_id)
+            if not settlement_line:
+                raise VendorInvoiceError(
+                    '寄售结算行不存在: {0}'.format(settlement_line_id),
+                    CONSIGN_SETTLEMENT_INVALID, 'consignment_settlement_line_id')
+            settlement = self._consignment_settlement(
+                settlement_line.get('settlement_id')) or {}
+            if _s(settlement.get('status')) != 'issued':
+                raise VendorInvoiceError(
+                    '寄售结算单未发布（status={0}），不能开票'.format(
+                        _s(settlement.get('status')) or '-'),
+                    CONSIGN_SETTLEMENT_INVALID, 'consignment_settlement_line_id')
+            if _int(settlement.get('supplier_party_id')) != \
+                    _int(header.get('supplier_party_id')):
+                raise VendorInvoiceError(
+                    '寄售结算单供应商与发票供应商不一致',
+                    CONSIGN_OWNER_MISMATCH, 'supplier_party_id')
+            consumption = self._consignment_consumption_line(settlement_line_id) or {}
+            if line.get('item_id') and _int(consumption.get('item_id')) != \
+                    _int(line.get('item_id')):
+                raise VendorInvoiceError(
+                    '结算行物料与发票行不一致（行 {0}）'.format(line.get('line_no')),
+                    'VI_ITEM_MISMATCH', 'item_id')
+            if line.get('uom_id') and _int(consumption.get('uom_id')) != \
+                    _int(line.get('uom_id')):
+                raise VendorInvoiceError(
+                    '结算行单位与发票行不一致（行 {0}）'.format(line.get('line_no')),
+                    ERR_UOM, 'uom_id')
+            open_qty = self._open_qty(
+                None, MODE_CONSIGNMENT_BASED,
+                settlement_line_id=settlement_line_id)
+            _, allowed = self._allowed_bounds(
+                open_qty, 'vi_qty_tolerance_receipt', **dims)
+            allowed = open_qty if allowed is None else allowed
+            if qty > allowed + EPS and not overridden_now:
+                raise VendorInvoiceError(
+                    '行 {0} 开票数量 {1} 超过可开票余量 {2} + 容差'.format(
+                        line.get('line_no'), qty, open_qty),
+                    'VI_QTY_EXCEEDED', 'qty')
+            if qty > open_qty + EPS:
+                reasons.append(REASON_QTY_RECEIPT)
+            # 价格基线 = 消耗时点快照的协议价（D4：结算不重新取价）
+            line = dict(line)
+            line['po_unit_price'] = consumption.get('unit_price')
+        elif mode == MODE_SHIPMENT_BASED:
             shipment_line_id = line.get('shipment_line_id')
             if not shipment_line_id:
                 # 与 gr_based 同构：无发运锚点 → 行例外 no_receipt（可 override）
@@ -2108,6 +2217,17 @@ class VendorInvoiceMatchService:
                         None, MODE_SHIPMENT_BASED, shipment_line_id=shipment_line_id),
                     net_amount=net_amount, unit=unit, overridden=overridden)
 
+            settlement_line_id = line.get('consignment_settlement_line_id')
+            if settlement_line_id:
+                # consignment_based 余量：消耗行数量 − ap_match 已消耗
+                self._attach_consumption_edge(
+                    line, source_id=settlement_line_id,
+                    rule_id=RULE_CONSIGNMENT_AP,
+                    open_qty=self._open_qty(
+                        None, MODE_CONSIGNMENT_BASED,
+                        settlement_line_id=settlement_line_id),
+                    net_amount=net_amount, unit=unit, overridden=overridden)
+
     def _adjustment_source_category(self, header: Dict[str, Any]) -> str:
         """R-VI-52：调整单原单类别（increase 仅发票原单可用）。"""
         original_id = header.get('adjustment_of_invoice_id')
@@ -2149,7 +2269,8 @@ class VendorInvoiceMatchService:
         qty = abs(_f(line.get('qty')))
         if not original_line_id or qty <= 0:
             return
-        for rule_id in (RULE_SCHEDULE_BILLING, RULE_RECEIPT_AP, RULE_SHIPMENT_AP):
+        for rule_id in (RULE_SCHEDULE_BILLING, RULE_RECEIPT_AP, RULE_SHIPMENT_AP,
+                        RULE_CONSIGNMENT_AP):
             edges = self._find_active_edges(rule_id, original_line_id)
             if not edges:
                 continue
@@ -2240,6 +2361,24 @@ class VendorInvoiceMatchService:
             )
             wrote = True
 
+        settlement_line_id = resolved.get('consignment_settlement_line_id')
+        if settlement_line_id:
+            open_qty = self._open_qty(
+                None, MODE_CONSIGNMENT_BASED,
+                settlement_line_id=settlement_line_id)
+            if qty > open_qty + EPS:
+                raise VendorInvoiceError(
+                    '调整数量 {0} 超过寄售结算可开票余量 {1}'.format(qty, open_qty),
+                    'VI_ADJUSTMENT_EXCEEDED', 'qty')
+            attach_edge(
+                self.ds, self.platform_ds, RULE_CONSIGNMENT_AP,
+                settlement_line_id, line_id, qty,
+                target_item=str(line_id), unit=unit,
+                amount=net_amount,
+                derived_by='vendor_invoice_match_service',
+            )
+            wrote = True
+
         if not wrote:
             raise VendorInvoiceError(
                 '原发票行没有可追加的订单 / 收货锚点', 'VI_ADJUSTMENT_ANCHOR_MISSING',
@@ -2256,7 +2395,8 @@ class VendorInvoiceMatchService:
         if qty <= 0:
             return  # 纯金额调整不写边
         wrote = False
-        for rule_id in (RULE_SCHEDULE_BILLING, RULE_RECEIPT_AP, RULE_SHIPMENT_AP):
+        for rule_id in (RULE_SCHEDULE_BILLING, RULE_RECEIPT_AP, RULE_SHIPMENT_AP,
+                        RULE_CONSIGNMENT_AP):
             edges = self._find_active_edges(rule_id, original_line_id)
             if not edges:
                 continue

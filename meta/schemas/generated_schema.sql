@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-11-20 17:45:32.704436
+-- 生成时间: 2026-11-20 19:27:52.245191
 
 -- 地址: 结构化地址库（支持对象）：国家 / 省 / 市 / 区 / 街道 / 门牌 / 邮编分列 + 格式化全文；只被引用，不承载用途 / 角色
 CREATE TABLE IF NOT EXISTS addresses (
@@ -5316,7 +5316,7 @@ CREATE TABLE IF NOT EXISTS vendor_invoices (
     posting_date DATETIME,
     status VARCHAR(20) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'submitted', 'posted', 'cancelled', 'reversed')),
     match_status VARCHAR(20) NOT NULL DEFAULT 'unmatched' CHECK (match_status IN ('unmatched', 'matched', 'exception', 'overridden')),
-    match_mode VARCHAR(20) NOT NULL DEFAULT 'po_based' CHECK (match_mode IN ('po_based', 'gr_based', 'shipment_based')),
+    match_mode VARCHAR(20) NOT NULL DEFAULT 'po_based' CHECK (match_mode IN ('po_based', 'gr_based', 'shipment_based', 'consignment_based')),
     supplier_account_id INTEGER NOT NULL,
     supplier_party_id INTEGER NOT NULL,
     supplier_site_text VARCHAR(512),

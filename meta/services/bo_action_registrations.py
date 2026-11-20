@@ -178,6 +178,16 @@ def register_all_bo_actions(registry=None):
         confirm_handler as consignment_consumption_confirm_handler,
         reverse_handler as consignment_consumption_reverse_handler,
     )
+    # 供应商寄售结算: 生成 / 发布 / 红冲 / 关闭 / 供应商确认（spec §5）
+    from meta.services.consignment_settlement_actions import (
+        generate_handler as consignment_settlement_generate_handler,
+        issue_handler as consignment_settlement_issue_handler,
+        reverse_handler as consignment_settlement_reverse_handler,
+        close_handler as consignment_settlement_close_handler,
+        confirm_supplier_handler as consignment_settlement_confirm_supplier_handler,
+    )
+
+
 
 
     # S8 Wave A: 销售发票由发货单生成（spec-s8-customer-invoice-wave-a §13）
@@ -3133,6 +3143,127 @@ def register_all_bo_actions(registry=None):
             },
         },
         output_schema=_consignment_consumption_output_schema,
+        requires_auth=True,
+        idempotent=True,
+    )
+
+    # ==================== 44-48: 供应商寄售结算（spec §5 / §13 P0-3） ====================
+    _consignment_settlement_output_schema = {
+        'type': 'object',
+        'properties': {
+            'id': {'type': 'integer'},
+            'settlement_no': {'type': 'string'},
+            'status': {'type': 'string'},
+            'total_qty': {'type': 'number'},
+            'total_amount': {'type': 'number'},
+            'idempotent': {'type': 'boolean'},
+            'line_count': {'type': 'integer'},
+            'lines': {'type': 'array', 'items': {'type': 'object'}},
+        },
+    }
+    registry.register(
+        'consignment_settlement.generate',
+        consignment_settlement_generate_handler,
+        governance='audit_scope',
+        org_scope={'param_field': 'org_id'},
+        description='按供应商 + 期间生成寄售结算草稿（同一期间幂等）',
+        object_type='consignment_settlement',
+        category='business',
+        permission_required='consignment_settlement:generate',
+        input_schema={
+            'type': 'object',
+            'required': ['org_id', 'supplier_party_id',
+                         'period_start', 'period_end'],
+            'properties': {
+                'org_id': {'type': 'integer'},
+                'supplier_party_id': {'type': 'integer'},
+                'currency_id': {'type': 'integer'},
+                'period_start': {'type': 'string'},
+                'period_end': {'type': 'string'},
+            },
+        },
+        output_schema=_consignment_settlement_output_schema,
+        requires_auth=True,
+        idempotent=True,
+    )
+    registry.register(
+        'consignment_settlement.issue',
+        consignment_settlement_issue_handler,
+        governance='audit',
+        description='发布寄售结算单（draft → issued：合计冻结）',
+        object_type='consignment_settlement',
+        category='business',
+        permission_required='consignment_settlement:issue',
+        input_schema={
+            'type': 'object',
+            'properties': {
+                'settlement_id': {'type': 'integer'},
+                'settlement_no': {'type': 'string'},
+                'id': {'type': 'integer'},
+            },
+        },
+        output_schema=_consignment_settlement_output_schema,
+        requires_auth=True,
+        idempotent=True,
+    )
+    registry.register(
+        'consignment_settlement.reverse',
+        consignment_settlement_reverse_handler,
+        governance='audit',
+        description='红冲寄售结算单（draft/issued → reversed；有匹配边拒绝）',
+        object_type='consignment_settlement',
+        category='business',
+        permission_required='consignment_settlement:reverse',
+        input_schema={
+            'type': 'object',
+            'properties': {
+                'settlement_id': {'type': 'integer'},
+                'settlement_no': {'type': 'string'},
+                'id': {'type': 'integer'},
+                'reason': {'type': 'string'},
+            },
+        },
+        output_schema=_consignment_settlement_output_schema,
+        requires_auth=True,
+        idempotent=True,
+    )
+    registry.register(
+        'consignment_settlement.close',
+        consignment_settlement_close_handler,
+        governance='audit',
+        description='关闭寄售结算单（issued → closed）',
+        object_type='consignment_settlement',
+        category='business',
+        permission_required='consignment_settlement:close',
+        input_schema={
+            'type': 'object',
+            'properties': {
+                'settlement_id': {'type': 'integer'},
+                'settlement_no': {'type': 'string'},
+                'id': {'type': 'integer'},
+            },
+        },
+        output_schema=_consignment_settlement_output_schema,
+        requires_auth=True,
+        idempotent=True,
+    )
+    registry.register(
+        'consignment_settlement.confirm_supplier',
+        consignment_settlement_confirm_supplier_handler,
+        governance='audit',
+        description='登记供应商对结算单的确认时间',
+        object_type='consignment_settlement',
+        category='business',
+        permission_required='consignment_settlement:confirm_supplier',
+        input_schema={
+            'type': 'object',
+            'properties': {
+                'settlement_id': {'type': 'integer'},
+                'settlement_no': {'type': 'string'},
+                'id': {'type': 'integer'},
+            },
+        },
+        output_schema=_consignment_settlement_output_schema,
         requires_auth=True,
         idempotent=True,
     )

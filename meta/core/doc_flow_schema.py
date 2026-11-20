@@ -81,6 +81,8 @@ POOLS_BY_SOURCE_BO = {
     "sales_order_schedule": (POOL_SALES_DELIVERY, POOL_BILLING),
     "shipment_line": (POOL_INVENTORY_ISSUE, POOL_INVENTORY_RETURN,
                       POOL_BILLING, POOL_AP_MATCH),
+    # 寄售结算行：应付只锚定结算行（v323 规则 consignment_settlement_line_to_vendor_invoice_line）
+    "consignment_settlement_line": (POOL_AP_MATCH,),
     "demand_allocation": (POOL_TRANSFER,),
     "transfer_order_line": (POOL_TRANSFER_MOVE, POOL_TRANSFER_RECEIPT,
                             POOL_TRANSFER_SHIPMENT),
