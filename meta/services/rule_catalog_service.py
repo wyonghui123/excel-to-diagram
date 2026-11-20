@@ -33,6 +33,7 @@ from meta.core.rule_keys import (
     numbering_key,
     sourcing_key,
 )
+from meta.core.rule_type_registry import get_rule_type_spec
 from meta.core.rule_trace_service import TRACE_SCENARIOS
 from meta.core.rule_scenarios import SCENARIO_FACTOR_KEYS, SOURCE_CARRIERS
 from meta.core.rule_targets import links_for
@@ -81,8 +82,6 @@ SUPPORTED_VIEW_VERSION = 2
 
 _SCHEMA_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'schemas')
 VIEW_CONFIG_PATH = os.path.join(_SCHEMA_DIR, 'rule_center_view.yaml')
-
-_VALIDATION_TYPES = ('validation', 'default', 'constraint')
 
 
 class RuleCatalogError(ValueError):
@@ -193,7 +192,9 @@ def _bo_yaml_descriptors(*, include_draft: bool = False) -> List[Dict[str, Any]]
         for index, rule in enumerate(provider.get_rules(meta_obj)):
             rule_id = str(getattr(rule, 'id', '') or f'rule_{index}')
             rule_type = str(_enum(getattr(rule, 'rule_type', '')))
-            tags = ['validation'] if rule_type in _VALIDATION_TYPES else []
+            # [R6a 2026-11-20] 目录分组取自规则类型注册表（新类型只加元数据）。
+            type_spec = get_rule_type_spec(rule_type)
+            tags = [type_spec.catalog_group] if type_spec and type_spec.catalog_group else []
             # [notification M8-4 2026-11-16] 逻辑来源标签：规则仍由 bo_yaml 承载，
             # 通过 source_tags 让通知页签 / 来源筛选可见（spec §13.3）。
             if 'notification' in (getattr(rule, 'source_tags', None) or []):

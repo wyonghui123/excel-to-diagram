@@ -121,6 +121,7 @@ class AssociationDefinition:
 
 # [规则模型 M7-2 2026-11-12] 治理字段注入所需常量/键生成器（均无回向导入，
 # 不构成循环依赖）。
+from meta.core import rule_type_registry
 from meta.core.rule_hit_policy import ORDER_BY
 from meta.core.rule_keys import bo_yaml_key
 
@@ -370,17 +371,9 @@ OPERATOR_MAP = {
     "between": QueryOperator.BETWEEN,
 }
 
-RULE_TYPE_MAP = {
-    "validation": RuleType.VALIDATION,
-    "constraint": RuleType.CONSTRAINT,
-    "computation": RuleType.COMPUTATION,
-    "state_transition": RuleType.STATE_TRANSITION,
-    "permission": RuleType.PERMISSION,
-    "trigger": RuleType.TRIGGER,
-    "derivation": RuleType.DERIVATION,
-    # [规则模型 T-05 2026-10-03] 属性确定规则
-    "default": RuleType.DEFAULT,
-}
+# [R6a 2026-11-20] 类型映射唯一真源在 rule_type_registry（不再手写第二份）。
+# permission / derivation 同样登记于此，保持未知 type 的显式报错语义不变。
+RULE_TYPE_MAP = dict(rule_type_registry.RULE_TYPE_MAP)
 
 RULE_SCOPE_MAP = {
     "field": RuleScope.FIELD,
@@ -2735,19 +2728,14 @@ def parse_rule(data: Dict[str, Any], bo_id: str = "") -> MetaRule:
             rule_type_str, data.get("id", ""), data.get("name", ""),
         )
     rule_type = RULE_TYPE_MAP.get(rule_type_str, RuleType.VALIDATION)
-    
-    if rule_type == RuleType.VALIDATION:
-        rule = parse_validation(data)
-    elif rule_type == RuleType.CONSTRAINT:
-        rule = parse_constraint(data)
-    elif rule_type == RuleType.COMPUTATION:
-        rule = parse_computation(data)
-    elif rule_type == RuleType.STATE_TRANSITION:
-        rule = parse_state_transition(data)
-    elif rule_type == RuleType.TRIGGER:
-        rule = parse_trigger_rule(data)
-    elif rule_type == RuleType.DEFAULT:
-        rule = parse_default_rule(data)
+
+    # [R6a 2026-11-20] 分派由注册表驱动：spec.parser 指向本模块的专用解析函数；
+    # 无专用解析器的类型（permission / derivation）落基类 MetaRule，语义与
+    # 原 if/elif 链完全一致。
+    spec = rule_type_registry.get_rule_type_spec(rule_type)
+    parse_func = globals().get(spec.parser) if spec and spec.parser else None
+    if parse_func is not None:
+        rule = parse_func(data)
     else:
         # [SSOT 2026-10-29] 已登记但无专用解析器的类型（当前仅 PERMISSION）：
         # 只能落基类 MetaRule，且 RuleEngine 侧无执行器 —— 必须告警，不能静默。

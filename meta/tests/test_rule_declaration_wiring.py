@@ -124,3 +124,28 @@ def test_load_yaml_file_strict_mode_raises(declaration_file, monkeypatch):
 
     with pytest.raises(RuleDeclarationError):
         yaml_loader.load_yaml_file(str(declaration_file))
+
+
+# ────────────────────────────────────────
+# 6. 规则类型注册表契约（R6a / spec §10.2）
+# ────────────────────────────────────────
+def test_rule_type_registry_matches_enum_and_fields():
+    """注册表 key 集合 == RuleType 枚举，且每个类型都有合法字段清单。"""
+    from meta.core.rule_type_registry import (
+        RULE_TYPE_MAP,
+        RULE_TYPE_SPECS,
+        allowed_fields_for,
+    )
+
+    enum_values = {item.value for item in RuleType}
+    assert {spec.id for spec in RULE_TYPE_SPECS} == enum_values
+    assert set(RULE_TYPE_MAP) == enum_values
+    assert yaml_loader.RULE_TYPE_MAP == RULE_TYPE_MAP
+
+    for spec in RULE_TYPE_SPECS:
+        assert spec.allowed_fields, '%s 缺少 allowed_fields' % spec.id
+        assert spec.description, '%s 缺少 description' % spec.id
+        assert isinstance(spec.catalog_group, str)
+        assert allowed_fields_for(spec.id) == spec.allowed_fields
+        # 字段清单至少含基础声明键。
+        assert {'id', 'name'} <= spec.allowed_fields

@@ -46,6 +46,7 @@ from meta.core.rule_decisions import FAILURE_ACTIONS
 from meta.core.rule_hit_policy import normalize_hit_policy, validate_hit_policy
 from meta.core.rule_keys import bo_yaml_key
 from meta.core.rule_scenarios import SCENARIOS
+from meta.core.rule_type_registry import allowed_fields_for
 from meta.core.safe_expr_evaluator import validate_expression
 
 
@@ -433,7 +434,9 @@ def validate_constraint_keys(
     for meta_object in _objects(objects):
         object_id = str(getattr(meta_object, 'id', '') or '')
         for rule in (getattr(meta_object, 'rules', None) or []):
-            if getattr(rule, 'rule_type', None) != RuleType.CONSTRAINT:
+            # [R6a 2026-11-20] 字段合法性以注册表 allowed_fields 为准：只有声明了
+            # ``keys`` 的规则类型（当前仅 constraint）才做 key 级校验。
+            if 'keys' not in allowed_fields_for(getattr(rule, 'rule_type', None)):
                 continue
             rule_key = bo_yaml_key(object_id, getattr(rule, 'id', ''))
             release_action = str(getattr(rule, 'release_action', '') or '').strip()

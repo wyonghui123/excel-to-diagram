@@ -29,6 +29,7 @@ from meta.core.models import (
 from meta.core.formula_functions import FormulaFunctionRegistry
 from meta.core.cross_object_resolver import build_cross_object_locals
 from meta.core.rule_provider import get_rule_provider
+from meta.core.rule_type_registry import get_rule_type_spec
 from meta.core.state_side_effects import apply_state_side_effects
 
 
@@ -1414,6 +1415,16 @@ class RuleEngine:
         self.derivation_executor = DerivationExecutor(data_source)
         # [规则模型 T-07 2026-10-03] 属性确定（默认值）规则执行器
         self.default_executor = DefaultExecutor()
+        # [R6a 2026-11-20] executor_key → 执行器实例；key 由规则类型注册表声明，
+        # 新增类型只需在注册表登记 executor_key，不再改 _execute_rule 的 if/elif。
+        self._executors = {
+            'validation': self.validation_executor,
+            'computation': self.computation_executor,
+            'state_transition': self.state_transition_executor,
+            'trigger': self.trigger_executor,
+            'derivation': self.derivation_executor,
+            'default': self.default_executor,
+        }
     
     def execute_rules(self, meta_object: MetaObject, trigger: RuleTrigger,
                       data: Dict[str, Any], original_data: Optional[Dict[str, Any]] = None
@@ -1459,21 +1470,11 @@ class RuleEngine:
         return report
     
     def _execute_rule(self, rule: MetaRule, context: RuleContext) -> RuleResult:
-        """根据规则类型选择执行器"""
-        if rule.rule_type == RuleType.VALIDATION:
-            return self.validation_executor.execute(rule, context)
-        elif rule.rule_type == RuleType.COMPUTATION:
-            return self.computation_executor.execute(rule, context)
-        elif rule.rule_type == RuleType.STATE_TRANSITION:
-            return self.state_transition_executor.execute(rule, context)
-        elif rule.rule_type == RuleType.TRIGGER:
-            return self.trigger_executor.execute(rule, context)
-        elif rule.rule_type == RuleType.CONSTRAINT:
-            return self.validation_executor.execute(rule, context)
-        elif rule.rule_type == RuleType.DERIVATION:
-            return self.derivation_executor.execute(rule, context)
-        elif rule.rule_type == RuleType.DEFAULT:
-            return self.default_executor.execute(rule, context)
+        """根据规则类型注册表声明的 executor_key 选择执行器"""
+        spec = get_rule_type_spec(getattr(rule, 'rule_type', None))
+        executor = self._executors.get(spec.executor_key) if spec else None
+        if executor is not None:
+            return executor.execute(rule, context)
         else:
             # [SSOT 2026-10-29] 未知/未实现规则类型**不得静默通过**。
             # 历史行为返回 success=True，导致 `type: permission`（枚举与 yaml 映射都存在，
