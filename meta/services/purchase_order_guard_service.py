@@ -15,7 +15,10 @@ from datetime import datetime
 from typing import Any, Dict, List, Optional
 
 from meta.core.doc_flow_schema import DOC_FLOW_CONSUMED_VIEW, POOL_BILLING
+from meta.core.exceptions import StateMachineViolationError
+from meta.core.state_machine_guard import check_declared_state_transition
 from meta.services.sales_order_amount_service import SalesOrderAmountService, _as_float
+from meta.services.state_rule_meta import get_meta_object
 
 logger = logging.getLogger(__name__)
 
@@ -54,15 +57,6 @@ ALLOCATION_STATUSES = ('active', 'reversed')
 TASK_TABLE = 'project_tasks'
 TASK_TYPE_ACTIVITY = 'activity'
 TASK_STATUSES = ('planned', 'in_progress')
-
-#: 合法状态迁移（审批驳回走 submitted → draft）
-_STATUS_TRANSITIONS = {
-    'draft': ('submitted', 'cancelled'),
-    'submitted': ('confirmed', 'draft', 'cancelled'),
-    'confirmed': ('closed', 'cancelled'),
-    'closed': (),
-    'cancelled': (),
-}
 
 #: 确认后冻结的头字段（R-PO-7）
 _ORDER_FROZEN_FIELDS = ('exchange_rate', 'exchange_rate_type', 'exchange_rate_date')
@@ -287,11 +281,14 @@ class PurchaseOrderGuardService:
             raise PurchaseOrderGuardError(
                 '非法采购订单状态 {0}'.format(new_status),
                 field_name='status', rule='PO_STATUS_INVALID')
-        allowed = _STATUS_TRANSITIONS.get(old_status, ())
-        if new_status not in allowed:
+        try:
+            check_declared_state_transition(
+                get_meta_object('purchase_order'),
+                {'status': old_status}, {'status': new_status})
+        except StateMachineViolationError as error:
             raise PurchaseOrderGuardError(
                 '采购订单状态不允许从 {0} 迁移到 {1}'.format(old_status, new_status),
-                field_name='status', rule='PO_STATUS_TRANSITION_INVALID')
+                field_name='status', rule='PO_STATUS_TRANSITION_INVALID') from error
 
         # R-PO-8：提交 / 确认需供应商关系与采购组织职能
         if new_status in ('submitted', 'confirmed'):

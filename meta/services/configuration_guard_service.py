@@ -35,15 +35,6 @@ _COMPONENT_SOURCES = ('auto', 'user', 'rule')
 _VALUE_COLUMNS = ('value_text', 'value_number', 'value_boolean')
 _COMPONENT_KEY_RE = re.compile(r'^L\d{4}(\.L\d{4})*$')
 
-# 状态允许的后续状态
-_TRANSITIONS = {
-    'draft': {'draft', 'solved', 'invalid'},
-    'invalid': {'invalid', 'draft', 'solved'},
-    'solved': {'solved', 'frozen', 'superseded'},
-    'frozen': {'frozen', 'superseded'},
-    'superseded': {'superseded'},
-}
-
 _MISSING = object()
 
 
@@ -102,12 +93,20 @@ class ConfigurationGuardService:
                 t('validation.configuration.replaced_immutable'),
                 rule='configuration_locked', field_name='status')
 
-        if status not in _TRANSITIONS.get(old_status, {old_status}):
+        from meta.core.exceptions import StateMachineViolationError
+        from meta.core.state_machine_guard import check_declared_state_transition
+        from meta.services.state_rule_meta import get_meta_object
+
+        try:
+            check_declared_state_transition(
+                get_meta_object('configuration'),
+                {'status': old_status}, {'status': status})
+        except StateMachineViolationError as error:
             raise ConfigurationGuardError(
                 t('validation.configuration.status_transition_invalid',
                   old_status=old_status, status=status),
                 rule='configuration_status_transition_invalid',
-                field_name='status')
+                field_name='status') from error
 
         if old_status == 'frozen':
             changed = self._changed_fields(data, old)

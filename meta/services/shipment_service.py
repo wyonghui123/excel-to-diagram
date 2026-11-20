@@ -253,6 +253,7 @@ class ShipmentService:
                 raise ShipmentError('仅草稿交货单可释放', field_name='status',
                                     rule='DN_STATE_INVALID')
             return self._legacy_transition(delivery_id, STATUS_RELEASED)
+        self._guard_header_transition(header, STATUS_RELEASED, '仅草稿交货单可释放')
         try:
             advance_milestone(self.ds, delivery_id, {'released_at': _now()},
                               allowed_from=(STATUS_DRAFT,))
@@ -272,6 +273,7 @@ class ShipmentService:
         if not facts.get('released_at') or facts.get('staged_at'):
             raise ShipmentError('仅已释放交货单可拣货确认', field_name='status',
                                 rule='DN_STATE_INVALID')
+        self._guard_header_transition(header, STATUS_STAGED, '仅已释放交货单可拣货确认')
         try:
             advance_milestone(self.ds, delivery_id, {'staged_at': _now()},
                               allowed_from=(STATUS_RELEASED,))
@@ -370,6 +372,8 @@ class ShipmentService:
             'AND status <> ?' % _line_table(),
             [STATUS_SHIPPED, now, delivery_id, STATUS_CANCELLED])
         if self._unified():
+            self._guard_header_transition(
+                header, STATUS_SHIPPED, '仅拣货确认后的交货单可发运确认')
             try:
                 advance_milestone(self.ds, delivery_id, {'shipped_at': now},
                                   allowed_from=(STATUS_RELEASED,))
@@ -955,6 +959,8 @@ class ShipmentService:
                       'pod_received_at': facts.get('pod_received_at') or now}
             if signature_ref is not None:
                 fields['pod_ref'] = signature_ref
+            self._guard_header_transition(
+                header, STATUS_DELIVERED, '仅已发运交货单可签收')
             try:
                 advance_milestone(self.ds, delivery_id, fields,
                                   allowed_from=(STATUS_SHIPPED,))
@@ -993,6 +999,8 @@ class ShipmentService:
                         or facts.get('shipped_at') or facts.get('arrived_at'):
                     raise ShipmentError('仅草稿或已释放的交货单可取消',
                                         field_name='status', rule='DN_STATE_INVALID')
+                self._guard_header_transition(
+                    header, STATUS_CANCELLED, '仅草稿或已释放的交货单可取消')
                 try:
                     advance_milestone(
                         self.ds, delivery_id, {'cancelled_at': now},
@@ -1544,6 +1552,26 @@ class ShipmentService:
     @staticmethod
     def _state_error(error: DeliveryStateError, message: str) -> 'ShipmentError':
         return ShipmentError(message, field_name='status', rule='DN_STATE_INVALID')
+
+    def _guard_header_transition(self, header: Dict[str, Any], target: str,
+                                 message: str) -> None:
+        """按 shipment.yaml 声明的 header 状态边校验（R1 收敛）。
+
+        里程碑事实（released_at / staged_at / shipped_at / arrived_at）仍由
+        `delivery/lifecycle.py:advance_milestone` 负责，二者并存（spec §5.1）。
+        """
+        from meta.core.exceptions import StateMachineViolationError
+        from meta.core.state_machine_guard import check_declared_state_transition
+        from meta.services.state_rule_meta import get_meta_object
+
+        try:
+            check_declared_state_transition(
+                get_meta_object('shipment'),
+                {'id': header.get('id'), 'status': header.get('status')},
+                {'status': target})
+        except StateMachineViolationError as error:
+            raise ShipmentError(message, field_name='status',
+                                rule='DN_STATE_INVALID') from error
 
     # ------------------------------------------------------------------ 读取
 

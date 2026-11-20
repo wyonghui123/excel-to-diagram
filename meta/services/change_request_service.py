@@ -21,17 +21,6 @@ CR_TABLE = 'change_requests'
 CRL_TABLE = 'change_request_lines'
 TASKS_TABLE = 'tasks'
 
-# 与 meta/schemas/change_request.yaml 的 6 条 state_transition 同源
-_TRANSITIONS = {
-    'submitted': ('draft',),
-    'approved': ('submitted',),
-    'rejected': ('submitted',),
-    'applied': ('approved',),
-    'failed': ('approved',),
-    # G3：审批任务取消 / 超时 / 死信时由系统内部推进，消灭 submitted 悬挂态
-    'cancelled': ('submitted',),
-}
-
 # G3：只有这些任务终态的审批任务会回写变更申请（正常通过/驳回时 CR 已先离开 submitted）
 _TASK_TERMINAL_FOR_CR = ('cancelled', 'skipped', 'dead', 'failed')
 
@@ -258,13 +247,24 @@ def transition(ds, cr_row: Dict[str, Any], to_status: str,
     if not cr_row or cr_row.get('id') is None:
         raise ChangeRequestError('CHANGE_REQUEST_NOT_FOUND', '变更申请不存在')
     current = cr_row.get('status')
-    allowed_from = _TRANSITIONS.get(to_status)
-    if not allowed_from or current not in allowed_from:
+    from meta.core.exceptions import StateMachineViolationError
+    from meta.core.state_machine_guard import check_declared_state_transition
+    from meta.services.state_rule_meta import get_meta_object
+
+    try:
+        # 空当前态不在 YAML 边校验范围内，按非法迁移处理（保持历史行为）。
+        if current is None or str(current).strip() == '':
+            raise StateMachineViolationError(
+                message='不允许的状态迁移: %s → %s' % (current, to_status))
+        check_declared_state_transition(
+            get_meta_object('change_request'),
+            {'status': current}, {'status': to_status})
+    except StateMachineViolationError as error:
         raise ChangeRequestError(
             'INVALID_TRANSITION',
             '不允许的状态迁移: %s → %s' % (current, to_status),
             409,
-        )
+        ) from error
 
     updates: Dict[str, Any] = {'status': to_status}
     if to_status == 'submitted':

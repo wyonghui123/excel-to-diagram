@@ -468,3 +468,66 @@ ui_view_config:
       enableDetail: true
       enableAutoCrud: true
       rowMutability: fullEditable
+
+# ────────────────────────────────────────────
+# 状态目录与流转（声明式；R1 状态迁移收敛 2026-11-20）
+# ────────────────────────────────────────────
+states:
+  - code: draft
+    label: 草稿
+    category: initial
+    seq: 1
+  - code: invalid
+    label: 无效
+    seq: 2
+  - code: solved
+    label: 已求解
+    seq: 3
+  - code: frozen
+    label: 已冻结
+    seq: 4
+  - code: superseded
+    label: 已替代
+    category: terminal
+    seq: 5
+
+rules:
+  - id: solve_configuration
+    name: 求解完成
+    type: state_transition
+    state_field: status
+    from_states: [draft, invalid]
+    to_state: solved
+    triggers: [before_update]
+
+  - id: invalidate_configuration
+    name: 标记无效
+    type: state_transition
+    state_field: status
+    from_states: [draft]
+    to_state: invalid
+    triggers: [before_update]
+
+  - id: reopen_configuration
+    name: 退回草稿
+    type: state_transition
+    state_field: status
+    from_states: [invalid]
+    to_state: draft
+    triggers: [before_update]
+
+  - id: freeze_configuration
+    name: 冻结
+    type: state_transition
+    state_field: status
+    from_states: [solved]
+    to_state: frozen
+    triggers: [before_update]
+
+  - id: supersede_configuration
+    name: 替代
+    type: state_transition
+    state_field: status
+    from_states: [solved, frozen]
+    to_state: superseded
+    triggers: [before_update]

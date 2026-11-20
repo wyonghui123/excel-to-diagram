@@ -1012,3 +1012,37 @@ ui_view_config:
       useMetaList: true
       enableDetail: true
       enableAutoCrud: true
+
+# ────────────────────────────────────────────
+# 状态目录（R1 状态迁移收敛 2026-11-20；迁移边见上方 rules）
+# 视图状态映射：staged ⇄ 物理 released + staged_at；delivered ⇄ 物理 arrived
+# ────────────────────────────────────────────
+states:
+  - code: draft
+    label: 草稿
+    category: initial
+    seq: 1
+  - code: released
+    label: 已释放
+    seq: 2
+  - code: staged
+    label: 已拣货
+    seq: 3
+  - code: shipped
+    label: 已发运
+    seq: 4
+  - code: delivered
+    label: 已签收
+    seq: 5
+  - code: reversed
+    label: 已冲销
+    category: terminal
+    seq: 6
+  - code: closed
+    label: 已关闭
+    category: terminal
+    seq: 7
+  - code: cancelled
+    label: 已取消
+    category: terminal
+    seq: 8
