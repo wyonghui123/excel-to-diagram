@@ -401,6 +401,14 @@ def lint_config(
             if not action_exists(code):
                 _fail('L12 动作 {0!r} 未在执行器注册表注册'.format(code))
 
+    # ── L13 审批口径互斥：同一动作不得同时在清单与阈值规则中 ────────────
+    threshold_codes = {str(rule.get('action_code') or '').strip()
+                       for rule in cfg.approval_rules}
+    overlap = sorted(set(cfg.approval_action_codes) & threshold_codes)
+    if overlap:
+        _fail('L13 动作 {0} 同时出现在 approval_action_codes 与 '
+              'approval_rules（两套审批口径冲突）'.format(overlap))
+
     return warnings
 
 

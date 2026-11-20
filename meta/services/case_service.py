@@ -165,9 +165,10 @@ class CaseService:
     def _ensure_domain_executors(self) -> None:
         """幂等确保内置 + 领域执行器已登记（注册表被测试清空后仍可恢复）。"""
         from meta.core.case_kernel.executors import register_builtin_executors
-        from meta.services.case_executors import delivery_discrepancy
+        from meta.services.case_executors import case_service_grc, delivery_discrepancy
         register_builtin_executors()
         delivery_discrepancy.register_delivery_discrepancy_executors()
+        case_service_grc.register_case_service_grc_executors()
 
     def _load_action(self, action_id: Any) -> Optional[Dict[str, Any]]:
         rows = self._ds.query(
@@ -431,6 +432,28 @@ class CaseService:
                 'CASE_TYPE_INVALID',
                 'severity={0!r} 非法（合法值: {1}）'.format(severity, list(SEVERITIES)))
 
+        liability_party_type = str(payload.get('liability_party_type') or '').strip() or None
+        if cfg.liability_mode == 'none' and liability_party_type:
+            raise CaseError(
+                'CASE_LIABILITY_INVALID',
+                '类型 {0} 的 liability_mode=none，不得填写责任方 {1!r}'.format(
+                    cfg.code, liability_party_type))
+
+        parent_case_id = payload.get('parent_case_id')
+        if parent_case_id not in (None, ''):
+            parent = self._load_case(parent_case_id)
+            if not parent:
+                raise CaseError(
+                    'CASE_PARENT_INVALID',
+                    '父案例不存在: {0!r}'.format(parent_case_id))
+            if parent.get('case_type_code') != cfg.code:
+                raise CaseError(
+                    'CASE_PARENT_INVALID',
+                    '父子案例类型必须一致（父 {0!r} / 子 {1!r}）'.format(
+                        parent.get('case_type_code'), cfg.code))
+        else:
+            parent_case_id = None
+
         detected_dt = _coerce_dt(payload.get('detected_at')) or datetime.now()
         detected_at = detected_dt.isoformat(sep=' ', timespec='seconds')
         opened_at = _now()
@@ -467,7 +490,8 @@ class CaseService:
                 'severity': severity,
                 'status': 'open',
                 'stage': cfg.initial_stage,
-                'liability_party_type': payload.get('liability_party_type'),
+                'parent_case_id': parent_case_id,
+                'liability_party_type': liability_party_type,
                 'liability_party_id': payload.get('liability_party_id'),
                 'owner_user_id': payload.get('owner_user_id'),
                 'org_id': payload.get('org_id'),
@@ -745,8 +769,13 @@ class CaseService:
         # 先算出头级 seq_no（同案件 MAX+1），行级动作同样递增
         seq_no = self._max_seq_no(case_id) + 1
         if line is not None:
-            dedupe_key = '{0}:L{1}:{2}:{3}:{4}'.format(
-                case_id, line.get('id'), reason_code, action_code, batch_key)
+            # 处置动作按数量分批：同价同量的重复提议仍视为重复，不同数量视为新批次
+            qty_part = ''
+            if action_group == ACTION_GROUP_DISPOSITION and qty is not None:
+                qty_part = ':{0:g}'.format(qty)
+            dedupe_key = '{0}:L{1}:{2}:{3}:{4}{5}'.format(
+                case_id, line.get('id'), reason_code, action_code, batch_key,
+                qty_part)
         else:
             dedupe_key = '{0}:H:{1}:{2}:{3}'.format(
                 case_id, reason_code, action_code, seq_no)
@@ -1562,10 +1591,17 @@ def case_close_handler(
     p = dict(params or {})
     actor = _actor(context)
     case_id = p.get('case_id') or p.get('id')
-    return _call(
-        '关闭案件',
-        lambda: _build_service().close_case(
-            case_id, p.get('evidence_ref') or '', actor=actor))
+
+    def _close_and_sync() -> Dict[str, Any]:
+        service = _build_service()
+        closed = service.close_case(
+            case_id, p.get('evidence_ref') or '', actor=actor)
+        # 单向回写来源（K9）：失败只记日志，不回滚已关闭的案件
+        from meta.services.case_intake import sync_source_on_close
+        sync_source_on_close(service._ds, case_id, actor=actor)
+        return closed
+
+    return _call('关闭案件', _close_and_sync)
 
 
 def case_reopen_handler(
