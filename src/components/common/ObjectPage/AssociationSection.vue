@@ -19,6 +19,19 @@
       />
     </template>
 
+    <RelatedTasksSection
+      v-else-if="isRelatedTasks"
+      :object-type="objectType"
+      :object-id="objectId"
+    />
+
+    <ObjectRelationsSection
+      v-else-if="isObjectRelations"
+      :object-type="objectType"
+      :object-id="objectId"
+      :config="section.relationConfig || {}"
+    />
+
     <div v-else-if="isMergedRelationships" class="op-merged-relations">
       <el-table :data="mergedRelationsData" v-loading="mergedRelationsLoading" size="small" max-height="400">
         <el-table-column label="关系类型" width="120">
@@ -409,6 +422,8 @@ import MetaDialog from '../MetaDialog.vue'
 import MetaForm from '../MetaForm.vue'
 import FkLinkField from '../FkLinkField/FkLinkField.vue'
 import ApprovalFlowSteps from '../ApprovalFlowSteps.vue'
+import RelatedTasksSection from './RelatedTasksSection.vue'
+import ObjectRelationsSection from './ObjectRelationsSection.vue'
 import boService from '@/services/boService'
 import metaService from '@/services/metaService'
 import { useAuthStore } from '@/stores/authStore'
@@ -533,6 +548,10 @@ const isManyToMany = computed(() => {
 const isMergedRelationships = computed(() => {
   return props.section.customFetcher === 'merged_bo_relationships'
 })
+
+// [K10a 2026-11-20] 通用读模型分区：任务与审批 / 关联对象
+const isRelatedTasks = computed(() => props.section.customFetcher === 'related_tasks')
+const isObjectRelations = computed(() => props.section.customFetcher === 'object_relations')
 
 // [关系分区 2026-10-17] 往来关系（party_relation）分区：两侧合并口径 C。
 //   不能走平台关联端点 —— associationFilters 把过滤列写死为 `{父对象类型}_id`，

@@ -285,6 +285,21 @@ async function confirmAction(action, row) {
 }
 
 /**
+ * [K10a 2026-11-20] 行动作请求体解析。
+ * 显式 body 优先；否则按 http.body 声明从行数据取值（值为字段名）。
+ */
+function resolveActionBody(http, row, body) {
+  if (body !== undefined) return body
+  const mapping = http?.body
+  if (!mapping || typeof mapping !== 'object' || Array.isArray(mapping)) return undefined
+  const payload = {}
+  for (const [key, source] of Object.entries(mapping)) {
+    payload[key] = typeof source === 'string' ? row?.[source] : source
+  }
+  return payload
+}
+
+/**
  * 执行声明式动作（confirm → http → 成功文案）。
  *
  * @returns {Promise<{ok:boolean, canceled?:boolean, skip?:boolean, message?:string, data?:any}>}
@@ -299,15 +314,18 @@ export async function runAction(action, { row = null, body } = {}) {
   const resolved = resolveActionUrl(action, row)
   const { namespace, path } = resolveRequest(resolved)
   const method = String(http.method || 'post').toLowerCase()
+  // [K10a 2026-11-20] http.body 声明式映射：{action_id: 'id'} 从行数据取值，
+  //   让行级动作可以调用无 id 路径的 BO Action（如 case.execute_action）
+  const payload = resolveActionBody(http, row, body)
 
   let result
   try {
     if (method === 'get') {
-      result = await namespace.get(path, body === undefined ? undefined : { params: body })
+      result = await namespace.get(path, payload === undefined ? undefined : { params: payload })
     } else if (method === 'delete') {
-      result = await namespace.delete(path, body === undefined ? undefined : { body })
+      result = await namespace.delete(path, payload === undefined ? undefined : { body: payload })
     } else if (typeof namespace[method] === 'function') {
-      result = await namespace[method](path, body === undefined ? {} : body)
+      result = await namespace[method](path, payload === undefined ? {} : payload)
     } else {
       return { ok: false, message: `不支持的 HTTP 方法: ${method}` }
     }

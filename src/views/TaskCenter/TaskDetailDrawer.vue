@@ -37,6 +37,13 @@
             <template v-else>{{ task.doc_ref || '—' }}</template>
           </dd>
         </div>
+        <div v-if="contextObject && contextObject.object_type && contextObject.object_id !== undefined">
+          <dt>上下文对象</dt>
+          <dd>
+            <span>{{ contextObject.label || contextObject.object_type }} · {{ contextObject.display_name || contextObject.object_id }}</span>
+            <button type="button" class="tdd-link" @click="openContextObject">查看</button>
+          </dd>
+        </div>
       </dl>
 
       <div v-if="canClaim" class="tdd-actions">
@@ -442,10 +449,22 @@ const assignReasonLabel = computed(() => {
   return ASSIGN_REASON_LABELS[raw] || raw
 })
 
-/** 审批权限口径与后端一致：admin 短路，否则 {bo}:approve */
+/** 审批权限口径：优先任务冻结的 approve_permission，其次 {bo}:approve */
+const approvePermission = computed(() => {
+  const declared = task.value?.inputs?.approve_permission
+  if (declared) return declared
+  return docRefType.value ? `${docRefType.value}:approve` : ''
+})
+
 const hasApprovePermission = computed(() => {
-  if (!docRefType.value) return false
-  return authStore.isAdmin || authStore.hasPermission(`${docRefType.value}:approve`)
+  if (!approvePermission.value) return false
+  return authStore.isAdmin || authStore.hasPermission(approvePermission.value)
+})
+
+/** [K10a] 任务上下文对象（如案例处置动作），由建任务时写入 inputs */
+const contextObject = computed(() => {
+  const raw = task.value?.inputs?.context_object
+  return raw && typeof raw === 'object' ? raw : null
 })
 
 const canDecide = computed(() => {
@@ -462,7 +481,7 @@ const decideHint = computed(() => {
   if (t.status !== 'waiting_approval') return `当前状态「${statusLabel(t)}」不可审批`
   if (isNotifyOnly.value) return '本阶段为知会（只读），无需决策'
   if (!docRefType.value) return '单据类型缺失（历史任务），无法判定审批权限'
-  if (!hasApprovePermission.value) return `缺少审批权限（${docRefType.value}:approve）`
+  if (!hasApprovePermission.value) return `缺少审批权限（${approvePermission.value}）`
   return ''
 })
 
@@ -541,6 +560,13 @@ async function openDoc() {
   if (!docRefType.value || !docRefId.value) return
   const { default: router } = await import('@/router')
   router.push(resolveDetailPath(docRefType.value, docRefId.value))
+}
+
+async function openContextObject() {
+  const ref = contextObject.value
+  if (!ref?.object_type || ref.object_id === undefined || ref.object_id === null) return
+  const { default: router } = await import('@/router')
+  router.push(resolveDetailPath(ref.object_type, ref.object_id))
 }
 
 async function onClaim() {

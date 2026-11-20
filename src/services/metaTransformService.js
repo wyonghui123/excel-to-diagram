@@ -194,6 +194,7 @@ export function transformActions(yamlActions) {
       enabled_when: action.enabled_when || null,
       http: action.http || null,
       dialog: action.dialog || 'none',
+      dialog_fields: action.dialog_fields || null,
       refresh: action.refresh !== false,
       success_message: action.success_message || ''
     }

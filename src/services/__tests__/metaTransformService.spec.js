@@ -121,6 +121,19 @@ describe('metaTransformService', () => {
       expect(transformActions(null)).toEqual([])
       expect(transformActions(undefined)).toEqual([])
     })
+
+    it('should preserve dialog and dialog_fields for quick-create', () => {
+      const result = transformActions([{
+        id: 'quick-create',
+        label: '快速登记',
+        dialog: 'form',
+        dialog_fields: ['title', 'severity'],
+        http: { method: 'post', url: '/api/v2/action/case.open' }
+      }])
+      expect(result[0].dialog).toBe('form')
+      expect(result[0].dialog_fields).toEqual(['title', 'severity'])
+      expect(result[0].http.url).toBe('/api/v2/action/case.open')
+    })
   })
 
   // ===== inferActionPosition =====

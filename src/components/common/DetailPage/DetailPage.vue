@@ -225,6 +225,21 @@
             :value="opt.value !== undefined ? opt.value : opt"
           />
         </el-select>
+        <el-date-picker
+          v-else-if="field.type === 'date'"
+          v-model="businessActionDialog.values[field.field]"
+          type="date"
+          value-format="YYYY-MM-DD"
+          :placeholder="field.placeholder || '请选择日期'"
+          style="width: 100%"
+        />
+        <el-input-number
+          v-else-if="field.type === 'number'"
+          v-model="businessActionDialog.values[field.field]"
+          :controls="false"
+          :placeholder="field.placeholder || ''"
+          style="width: 100%"
+        />
         <el-input
           v-else
           v-model="businessActionDialog.values[field.field]"
@@ -787,6 +802,8 @@ const computedActions = computed(() => {
 
   const detailConfig = entityMeta.value?.ui_view_config?.detail
   const yamlActions = detailConfig?.actions || []
+  // [K10a 2026-11-20] 后端按权限/条件/领域状态判定的动作可用性（缺省=全部可用）
+  const availability = data.value?.available_actions || {}
   // [spec §13] YAML 动作分两类：业务动作（含 action 字段，派发 BO Action）
   //   与声明式动作（edit/delete 等，沿用 buildAction 语义）。
   //   业务动作按 permission 门控；声明式动作保持「非空即替换默认按钮」旧语义。
@@ -796,21 +813,32 @@ const computedActions = computed(() => {
     // [S8 Wave C T43] visible_when：按当前单据数据决定业务动作是否出现
     //   （如订单未完全开票才显示「生成开票计划」、退货交货单不显示「生成销售发票」）
     .filter(a => !a.visible_when || evaluateCondition(a.visible_when, data.value, 'record'))
-    .map(a => ({
-      id: a.id || a.action,
-      key: a.id || a.action,
-      label: a.label,
-      icon: a.icon,
-      variant: a.variant || a.type,
-      container: a.container,
-      action: a.action,
-      params: a.params,
-      // [2026-11-12] 确认文案与入参声明来自 detail.actions（后端 UIDetailViewConfig.actions）
-      confirmMessage: a.confirm_message || a.confirmMessage,
-      inputFields: a.input_fields || a.inputFields || [],
-      // 需要自定义多行交互的动作（如退货选行）声明 dialog，由页面内弹窗承接
-      dialog: a.dialog
-    }))
+    // [K10a] 后端判定不可用（状态机/未验证/无权限）⇒ 不展示
+    .filter(a => {
+      const entry = availability[a.action]
+      return !entry || entry.enabled !== false
+    })
+    .map(a => {
+      const entry = availability[a.action] || {}
+      return {
+        id: a.id || a.action,
+        key: a.id || a.action,
+        label: a.label,
+        icon: a.icon,
+        variant: a.variant || a.type,
+        container: a.container,
+        action: a.action,
+        params: a.params,
+        // [2026-11-12] 确认文案与入参声明来自 detail.actions（后端 UIDetailViewConfig.actions）
+        confirmMessage: a.confirm_message || a.confirmMessage,
+        // [K10a] 领域 provider 可下发动态入参（含动态 options），优先于 YAML
+        inputFields: Array.isArray(entry.input_fields)
+          ? entry.input_fields
+          : (a.input_fields || a.inputFields || []),
+        // 需要自定义多行交互的动作（如退货选行）声明 dialog，由页面内弹窗承接
+        dialog: a.dialog
+      }
+    })
   const declarativeActions = yamlActions.filter(
     a => typeof a === 'string' || !(a && typeof a === 'object' && a.action)
   )
@@ -1080,6 +1108,9 @@ const computedSections = computed(() => {
           display: tab.display || 'inline',
           actions: safeActions,
           readonly: isAssocReadonly,
+          // [K10a 2026-11-20] 通用读模型配置透传给分区（任务范围 / 关系声明）
+          tasksConfig: tab.tasks_config || null,
+          relationConfig: tab.relation_config || null,
           customFetcher: tab.customFetcher || assocDef?.customFetcher || null
         })
       } else if (tab.type === 'history') {
@@ -1173,6 +1204,9 @@ const computedSections = computed(() => {
           actions: f.actions || ['assign', 'unassign', 'list'],
           readonly: f.readonly || assocDef?.readonly || false,
           customFetcher: f.customFetcher || assocDef?.customFetcher || null,
+          // [K10a 2026-11-20] 通用读模型配置（详情 facets 分支）
+          tasksConfig: f.tasks_config || null,
+          relationConfig: f.relation_config || null,
           // [B 2026-10-23] 1:1 明细面（如 party_relation 的客户/供应商档案）：
           //   渲染内联字段组表单，不渲染表格。默认 'many' 保持既有集合分区行为不变。
           cardinality: f.cardinality || 'many'
@@ -1349,6 +1383,26 @@ const computedSections = computed(() => {
       label: '操作日志',
       icon: 'history',
       type: 'history'
+    })
+  }
+
+  // [K10c] 元数据声明顺序：detail.tabs / child_sections 的 order 参与统一排序，
+  //   未声明 order 的分区保持原位（向后兼容，其他 BO 零影响）。
+  const sectionOrder = {}
+  ;(detailConfig?.tabs || []).forEach((tab) => {
+    if (typeof tab.order === 'number') sectionOrder[tab.id] = tab.order
+  })
+  ;(entityMeta.value?.ui_view_config?.child_sections || []).forEach((cs) => {
+    if (typeof cs.order === 'number') sectionOrder[cs.child_object] = cs.order
+  })
+  if (Object.keys(sectionOrder).length) {
+    sections.sort((a, b) => {
+      const ao = sectionOrder[a.key]
+      const bo = sectionOrder[b.key]
+      if (ao === undefined && bo === undefined) return 0
+      if (ao === undefined) return 1
+      if (bo === undefined) return -1
+      return ao - bo
     })
   }
 
@@ -1897,6 +1951,8 @@ async function runBusinessAction(action) {
   const { call } = useBoAction()
   const result = await call(action.action, {
     source_doc_id: props.id,
+    // [K10a] 部分领域 Action（如 Case）按 id/case_id 取记录；统一附带 id 兜底
+    id: props.id,
     ...values
   })
 

@@ -164,7 +164,21 @@ const dialog = reactive({
 })
 const formModel = ref({})
 
-const formFields = computed(() => toFormControls(metaFields.value, {
+/**
+ * [K10a 2026-11-20] 表单弹窗字段：动作可用 dialog_fields 声明子集，
+ * 未声明时沿用对象 form.fields 全量（保持既有行为）。
+ */
+function dialogMetaFields() {
+  const allowed = dialog.action?.dialog_fields
+  if (!Array.isArray(allowed) || !allowed.length) return metaFields.value
+  const keys = new Set(allowed)
+  // ui-meta form 字段以 key 为标识（兼容 id/field 两种别名）
+  return metaFields.value.filter(
+    (field) => keys.has(field.key || field.id || field.field),
+  )
+}
+
+const formFields = computed(() => toFormControls(dialogMetaFields(), {
   editing: dialog.mode === 'edit',
   model: formModel.value,
   policies: uiMeta.value?.field_policies || {},
@@ -181,9 +195,10 @@ function openForm(action, row) {
   dialog.action = action
   dialog.row = row
   dialog.mode = action.id === 'create' ? 'create' : 'edit'
+  const fields = dialogMetaFields()
   formModel.value = dialog.mode === 'create'
-    ? emptyFormModel(metaFields.value)
-    : formModelFromRow(metaFields.value, row)
+    ? emptyFormModel(fields)
+    : formModelFromRow(fields, row)
   dialog.visible = true
 }
 
@@ -193,7 +208,7 @@ async function submitForm() {
 
   let payload
   try {
-    payload = payloadFromForm(metaFields.value, formModel.value, {
+    payload = payloadFromForm(dialogMetaFields(), formModel.value, {
       editing: dialog.mode === 'edit',
     })
   } catch (error) {
