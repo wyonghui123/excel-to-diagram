@@ -413,6 +413,11 @@ class ApplicationBuilder:
         #   与 server.py create_app() 同位登记 —— 两条启动路径缺一会静默失效。
         from meta.core.interceptors.purchase_order_guard_interceptor import PurchaseOrderGuardInterceptor
         bo_framework.register_interceptor(PurchaseOrderGuardInterceptor())
+        # [CONSIGNMENT 2026-11-20] 供应商寄售守卫（P49，早于采购订单守卫）：
+        #   寄售头供应商 / 行物料白名单 / 消耗 Owner 一致性 / 发票结算锚点。
+        #   与 server.py create_app() 同位登记 —— 两条启动路径缺一会静默失效。
+        from meta.core.interceptors.consignment_guard_interceptor import ConsignmentGuardInterceptor
+        bo_framework.register_interceptor(ConsignmentGuardInterceptor())
         # [G15 2026-11-04] 项目任务执行守卫（P51）：工单 G1-G5 项目归属与发布后锁定，
         #   项目任务删除 / 取消的 G9 引用检查。
         #   与 server.py create_app() 同位登记 —— 两条启动路径缺一会静默失效。

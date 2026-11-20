@@ -38,7 +38,7 @@
 - 身份解析：新 `consignment_service.resolve_po_consignment()`，由 `receipt_service` 调用（替换物料开关判定）；
 - 库存执行：`target=owned` 复用 `stock_segment_service.consume_consignment()`；`target=scrap` 单边 `CONSIGN_CONSUME`；
 - 结算锚点：`vendor_invoice_match_service` 新增 `consignment_based`；`doc_flow_schema.POOLS_BY_SOURCE_BO` 登记 `consignment_settlement_line → POOL_AP_MATCH`；
-- 动作：`bo_action_registry` 注册 6 个动作，不新增路由；
+- 动作：`bo_action_registry` 注册 8 个动作（消耗 3 + 结算 5），不新增路由；
 - 守卫：新建 `meta/core/interceptors/consignment_guard_interceptor.py`，`app_builder.py` 与 `server.py` 各挂一次；
 - 状态机：新对象 YAML 写 `rules: state_transition`，由 `state_machine_guard` 自动校验，服务内不写 if 判断。
 
@@ -453,11 +453,13 @@ draft --issue--> issued --close--> closed
 
 ### P2（本期可不做）
 
-| 编号 | 内容 | 说明 |
+| 编号 | 内容 | 现状（2026-11-20） |
 |---|---|---|
-| S12 | 追溯调价 delta 行 | 参数关闭时不启用 |
-| S13 | 供应商门户 / advice 导出 | 不新增路由，走现有打印/导出 |
-| S14 | `work_order / cost_center` 目标 handler | 待投料事务类型与成本中心对象就绪 |
+| S12 | 追溯调价 delta 行 | 参数 `inventory.consignment_repricing_enabled` 已种默认 `0`；服务不含调价逻辑，消耗价确认即快照 ⇒ 关闭态即现行行为 |
+| S13 | 供应商门户 / advice 导出 | 不新增路由；结算单头可走现有导出，行级 advice 需联查消耗行，随门户一期做 |
+| S14 | `work_order / cost_center` 目标 handler | `CONSUME_TARGET_HANDLERS` 仅 `owned / scrap`，其余目标返回 `CONSIGN_TARGET_UNSUPPORTED` |
+
+> 三项已确认顺延到 P2，不阻塞 P0/P1 验收；P2 开工前无需改动现有代码。
 
 ### 收尾验证（一次性）
 

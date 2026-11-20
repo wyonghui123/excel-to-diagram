@@ -229,3 +229,30 @@ def test_po_consign_type_is_consignment_category(tmp_path):
     finally:
         conn.close()
     assert row == ('consignment',)
+
+
+def test_v324_fills_missing_action_permissions(tmp_path):
+    """v324 补齐 create / generate / confirm_supplier 三条权限码且幂等。"""
+    from meta.migrations import v324__consignment_permissions_fill as m324
+
+    db = _make_db(tmp_path)
+    assert migration.migrate(db) is True
+    assert m324.migrate(db) is True
+    assert m324.migrate(db) is True
+    conn = sqlite3.connect(str(db))
+    try:
+        codes = {row[0] for row in conn.execute(
+            "SELECT code FROM permissions WHERE code LIKE 'consignment_%'")}
+    finally:
+        conn.close()
+    assert codes == {
+        'consignment_consumption:create',
+        'consignment_consumption:confirm',
+        'consignment_consumption:reverse',
+        'consignment_settlement:generate',
+        'consignment_settlement:issue',
+        'consignment_settlement:reverse',
+        'consignment_settlement:close',
+        'consignment_settlement:confirm_supplier',
+    }
+    assert m324.verify(db) is True

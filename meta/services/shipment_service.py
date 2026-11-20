@@ -449,16 +449,18 @@ class ShipmentService:
         不写事实边（由调用方在返回体透出 `inventory_mode`）。
         开关开启时 fail-closed：`post()` 被跳过、或任一有效行没有事务 id，
         即抛 ``DN_ISSUE_NOT_POSTED`` 并整体回滚（R-SF-02）。
-        段优先级由 StockSegmentService 决定（寄售 / 项目任务 / SO 专用 / 自有）；
-        项目任务与销售订单行互斥，避免 INV_SEGMENT_INVALID。
+        段优先级由 StockSegmentService 决定（项目任务 / SO 专用 / 自有）；
+        项目任务与销售订单行互斥，避免 INV_SEGMENT_INVALID；
+        解析出供应商寄售段直接拒绝（寄售库存禁止销售出库）。
 
         方案 A：退货交货走 ``RETURN_IN`` / ``direction='in'``，事件键后缀 ``return``，
         与正向 ``ISSUE_TO_SHIP`` / ``ship`` 互不覆盖（同一交货单可各自幂等）。
         """
         from meta.services.inventory_guard_service import (
-            InventoryError, InventoryGuardService)
+            CONSIGN_SEGMENT_FORBIDDEN, InventoryError, InventoryGuardService)
         from meta.services.inventory_posting_service import InventoryPostingService
-        from meta.services.stock_segment_service import StockSegmentService
+        from meta.services.stock_segment_service import (
+            SEGMENT_SUPPLIER_CONSIGNMENT, StockSegmentService)
 
         if not InventoryGuardService(self.ds).posting_enabled():
             logger.error('[shipment] 库存过账开关关闭，发运显式降级无事实边 id=%s',
@@ -482,7 +484,6 @@ class ShipmentService:
                                 rule='DN_LOCATION_REQUIRED')
 
         project_id = int(header.get('project_id') or 0)
-        owner_party_id = int(header.get('owner_party_id') or 0)
         segment_service = StockSegmentService(self.ds)
 
         entries = []
@@ -509,18 +510,21 @@ class ShipmentService:
                 'remark': '交货单 %s %s' % (
                     header.get('delivery_no') or '', txn_label),
             }
-            # 段解析（互斥优先级）：项目任务 > 供应商寄售 > SO 专用行 > 自有
+            # 段解析（互斥优先级）：项目任务 > SO 专用行 > 自有
             flags = segment_service.item_flags(item_id)
             ctx = {'item_id': item_id, 'org_id': org_id}
             if task_id:
                 ctx['project_task_id'] = task_id
                 if project_id:
                     ctx['project_id'] = project_id
-            elif owner_party_id and flags['consignment_enabled']:
-                ctx['owner_party_id'] = owner_party_id
             elif order_line_id and flags['so_segment_enabled']:
                 ctx['sales_order_line_id'] = order_line_id
             entry.update(segment_service.resolve_segment(ctx))
+            # 寄售库存守卫（spec §7）：供应商寄售段禁止销售出库
+            if entry.get('stock_segment_type') == SEGMENT_SUPPLIER_CONSIGNMENT:
+                raise ShipmentError(
+                    '供应商寄售库存禁止销售出库（仅允许寄售消耗 / 退货 / 转自有）',
+                    field_name='inventory', rule=CONSIGN_SEGMENT_FORBIDDEN)
             entries.append(entry)
 
         if not entries:

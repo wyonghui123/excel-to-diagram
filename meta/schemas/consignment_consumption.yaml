@@ -253,6 +253,11 @@ document:
   line_object: consignment_consumption_line
   line_parent_field: consignment_id
   line_sequence_field: line_no
+  # 取号：头类型未绑定时按 scope 取首个 header 类型序列，再回落 CNS
+  # （document 存在时取号只读 document.numbering，顶层 numbering 仅供通用 CRUD）
+  numbering:
+    scope_bo: consignment_consumption
+    fallback_sequence_code: CNS
 
 # 状态目录（S7 校验：posting_state 必须落在声明集合内）
 states:

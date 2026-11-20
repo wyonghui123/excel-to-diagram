@@ -189,7 +189,6 @@ def register_all_bo_actions(registry=None):
 
 
 
-
     # S8 Wave A: 销售发票由发货单生成（spec-s8-customer-invoice-wave-a §13）
     from meta.services.customer_invoice_actions import (
         create_from_shipment_handler as customer_invoice_from_shipment_handler,
@@ -797,6 +796,7 @@ def register_all_bo_actions(registry=None):
     registry.register(
         'sales_order.returnable_lines',
         sales_order_returnable_lines_handler,
+        governance='none',
         description='读取原销售订单可退行清单（原数量 / 已退 / 可退）',
         object_type='sales_order',
         category='business',
@@ -1259,8 +1259,7 @@ def register_all_bo_actions(registry=None):
     registry.register(
         'purchase_order.create_internal_so',
         create_internal_so_handler,
-        governance='audit_scope',
-        org_scope={'param_field': 'org_id'},
+        governance='audit',
         description='内部采购订单派发内部销售订单（跨法人 ISO 配对，幂等）',
         object_type='purchase_order',
         category='business',
