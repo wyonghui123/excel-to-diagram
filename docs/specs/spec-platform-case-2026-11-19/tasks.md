@@ -456,11 +456,87 @@ python d:\filework\test.py --single meta/tests/test_case_kernel.py
 
 ---
 
+## K10 — 平台 UI 能力（Case 作为首个接入对象）
+
+> 依据：`spec-k10-case-ui-draft.md` v2（待审批）。原则：能力做通用、差异进 YAML、
+> **零 Case 专属 Vue 组件**；不新增表 / 列 / 权限码；写面只经 BO Action。
+
+### K10a — 平台通用读模型（P0）
+
+- [x] 新增 `meta/services/ui_action_availability.py`（通用动作可用性 + 领域注册）
+- [x] 新增 `meta/services/case_action_policy.py`（Case 状态/类型/审批规则 + 入参选项）
+- [x] 新增 `meta/services/related_tasks_service.py`（头 + 子对象任务聚合）
+- [x] 新增 `meta/services/object_relations_service.py`、`meta/services/object_ref_resolver.py`
+- [x] 修改 `meta/api/bo_api.py`（详情注入 `available_actions`；`/bo/<type>/<id>/related-tasks`；`/bo/<type>/<id>/relations`）
+- [x] 修改 `meta/services/approval_task_service.py`、`meta/api/task_api.py`（`approve_permission` / `context_object`）
+
+**验收**：`meta/tests/test_case_ui_contracts.py` 全绿（草案 §9）。→ **8 passed**
+→ 二次检查修正：可用性 provider 用 `meta_obj.id` 查找（`name` 为中文显示名）；`execute_action` 仅 approved 可用。
+
+**提交**：`[pm-authorized] feat(backend): 平台动作可用性/关联任务/对象关系读模型`
+
+### K10b — 平台通用组件（P0）
+
+- [x] `DetailPage.vue`：按 `available_actions` 过滤；富入参 `select/number/date/textarea/search_help`
+- [x] `MetaResourcePage.vue`：`dialog: form` 支持 `dialog_fields` 子集
+- [x] 新增 `src/components/common/ObjectPage/RelatedTasksSection.vue`
+- [x] 新增 `src/components/common/ObjectPage/ObjectRelationsSection.vue`
+- [x] `AssociationSection.vue`：分派 `related_tasks` / `object_relations`
+- [x] `TaskDetailDrawer.vue`：审批权限回退 + `context_object` 链接
+
+**验收**：`npm run build` 通过；`k10_platform_ui.spec.js` 14 passed。
+→ 二次检查修正：`transformActions` 保留 `dialog_fields`；`dialogMetaFields` 按 ui-meta 的 `key` 匹配。
+
+**提交**：`[pm-authorized] feat(frontend): 通用任务/关系分区与动作可用性`
+
+### K10c — 元数据与动作注册（P0）
+
+- [x] `meta/schemas/case.yaml`：`list.actions` 快建 + `dialog_fields`；`detail.actions` 8 个；
+      tab 重排（概览/受影响/处置/任务/关联/时限）；`tasks_config` / `relation_config`
+- [x] `meta/schemas/case_action.yaml`：`approve_permission` / `context_object`、行动作、`detail`
+- [x] `bo_action_registrations.py`：Case 展示元数据 + `case.add_line / add_link / remove_link`
+- [x] `case_link` 子分区由关系 tab 取代
+
+**验收**：`python -m meta.tools.sync_schema --check` 零差异；详情 tab 渲染无报错。
+→ 校验结果：本次新增对象零漂移；仍有 6 处 **既有** 漂移（consignment 两表、print_templates.field_set、
+vendor_invoice_lines 列与 2 个 CHECK），与 K10 无关。
+→ 二次检查补齐：快建加 `permission: case:create`；`case.verify_effectiveness` 声明；
+tab / child_section 统一 `order` 排序（概览→来源→受影响→处置→任务→关联→时限）。
+
+**提交**：`[pm-authorized] feat(meta): Case UI 声明与补充动作`
+
+### K10d — 测试与回归（P0）
+
+- [x] 新增 `meta/tests/test_case_ui_contracts.py`（8 passed，含真实 YAML 声明契约）
+- [x] 新增前端单测（可用性过滤 / dialog_fields / 任务分区 / 关系分区 / 审批权限；77 passed）
+- [ ] 浏览器手工验收 6 条（草案 §9）— 待 PM 手工
+- [x] K9 六个 Case 套件回归 + yaml_loader / ui_config（155 passed）
+- [x] `npm run build` + chunk 循环检查通过（exit 0）
+
+**提交**：`[pm-authorized] test(case): 平台 UI 能力与 Case 接入验收`
+
+### K10e — P1 待评审
+
+- [ ] 整改任务 1:1（决策 D3）
+- [ ] 来源对象反向「相关案例」
+- [ ] 通用 `stage_indicator` / `activity_timeline`
+- [ ] 列表超期/挂起标记、我的队列、hold 释放入口
+
+### K10f — P2
+
+- [ ] 相似案例推荐
+- [ ] 批量动作
+- [ ] `case_types` 保存前 lint 预览
+- [ ] SLA 看板
+
+---
+
 ## 依赖顺序
 
 ```
 K1 → K2 → K3 → K4 → K5 → K6 → K7 → K8 → K9a → K9b → K9c → K9d
                 └──── K5 可与 K4 并行开发，但合并顺序在后
+K9d → K10a → K10b → K10c → K10d →（评审）→ K10e → K10f
 ```
 
 ## 完成定义（DoD）
