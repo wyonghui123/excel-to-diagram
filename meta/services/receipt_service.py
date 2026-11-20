@@ -2993,6 +2993,22 @@ class ReceiptService:
             return Decimal('0')
 
     # ------------------------------------------------------------------ 默认值
+    def _legal_entity_of(self, org_id: Any) -> Optional[Any]:
+        """沿组织层级上溯 legal_entity 职能组织（INV-IT-2 唯一真源）。
+
+        解析失败（旧库缺职能表 / 测试替身）返回 None，由调用方回退快照。
+        """
+        if _blank(org_id):
+            return None
+        try:
+            from meta.services.transfer_order_guard_service import (
+                TransferOrderGuardService)
+            return TransferOrderGuardService(
+                self.ds)._resolve_org_legal_entity(org_id)
+        except Exception as error:  # noqa: BLE001 - 组织表缺失时回退旧口径
+            logger.debug('[receipt] 组织 %s 法人上溯失败: %s', org_id, error)
+            return None
+
     def _apply_header_defaults(self, header: Dict[str, Any],
                                order: Dict[str, Any]) -> Dict[str, Any]:
         header = dict(header)
@@ -3007,13 +3023,16 @@ class ReceiptService:
         if _blank(header.get('org_id')):
             raise ReceiptError('无法推导收货方法人（org_id）',
                                field_name='org_id', rule='RC_ORG_REQUIRED')
-        # TBD-10：PO 法人快照非空时，收货组织必须与之一致；快照为空跳过校验
-        purchase_legal_entity_id = order.get('purchase_legal_entity_id')
-        if not _blank(purchase_legal_entity_id) \
-                and str(header['org_id']) != str(purchase_legal_entity_id):
+        # [INV-IT-2 2026-11-19] 收货法人 = 收货组织沿层级上溯的法人；
+        # PO 侧以 org_id（采购方法人 / 财务归属）为准，purchase_org_id 只是
+        # 采购职能组织（集采时可属其他法人，不参与拦截）；快照仅在上溯失败时回退。
+        receiving_le = self._legal_entity_of(header['org_id']) or header['org_id']
+        order_org = order.get('org_id') or order.get('purchase_legal_entity_id')
+        order_le = self._legal_entity_of(order_org) or order_org
+        if not _blank(order_le) and str(receiving_le) != str(order_le):
             raise ReceiptError(
-                '收货组织 %s 与采购订单法人 %s 不一致'
-                % (header['org_id'], purchase_legal_entity_id),
+                '收货法人 %s 与采购订单法人 %s 不一致（跨法人采购需走内部购销 ISO）'
+                % (receiving_le, order_le),
                 field_name='org_id', rule='RC_LEGAL_ENTITY_MISMATCH')
         # TBD-6：PO 来源收货库存组织 = 采购组织（须具备 inventory 职能），否则留空
         if _blank(header.get('inventory_org_id')):

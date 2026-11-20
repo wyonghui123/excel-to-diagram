@@ -384,27 +384,67 @@ def test_create_rejects_unsupported_source_type():
 
 # ---------------- 采购法人一致性（TBD-10） ----------------
 
-def test_create_rejects_org_mismatching_purchase_legal_entity():
-    """PO 法人快照非空且与收货组织不一致 → RC_LEGAL_ENTITY_MISMATCH。"""
+def test_create_rejects_order_org_mismatching_receipt_org(monkeypatch):
+    """组织树不可用时回退实体 id；PO 法人 org_id 与收货组织不一致 → 拦截。"""
     conn = seeded_db()
-    conn.execute(
-        'UPDATE purchase_orders SET purchase_legal_entity_id = 2 WHERE id = 1')
+    conn.execute('UPDATE purchase_orders SET org_id = 2 WHERE id = 1')
+    svc = _svc(conn)
+    monkeypatch.setattr(svc, '_legal_entity_of', lambda org_id: None)
     with pytest.raises(ReceiptError) as exc:
-        _create(_svc(conn))
+        _create(svc, header={'org_id': 1})
     assert exc.value.rule == 'RC_LEGAL_ENTITY_MISMATCH'
     assert exc.value.field_name == 'org_id'
 
 
-def test_create_accepts_org_matching_purchase_legal_entity():
+def test_create_accepts_org_matching_order_org():
     conn = seeded_db()
     conn.execute(
-        'UPDATE purchase_orders SET purchase_legal_entity_id = 1 WHERE id = 1')
+        'UPDATE purchase_orders SET org_id = 1, purchase_legal_entity_id = 9 '
+        'WHERE id = 1')
     result = _create(_svc(conn))
     assert _row(conn, 'receipts', result['id'])['org_id'] == 1
 
 
-def test_create_skips_legal_entity_check_when_snapshot_empty():
-    """快照为空（解析失败）不阻断收货 —— seeded_db 默认快照 NULL。"""
+def test_purchase_org_in_other_legal_entity_does_not_block(monkeypatch):
+    """集采：采购组织属另一法人，但 PO 法人 = 收货法人 → 放行。"""
     conn = seeded_db()
-    result = _create(_svc(conn))
+    conn.execute(
+        'UPDATE purchase_orders SET org_id = 1, purchase_org_id = 2, '
+        'purchase_legal_entity_id = 2 WHERE id = 1')
+    svc = _svc(conn)
+    monkeypatch.setattr(
+        svc, '_legal_entity_of',
+        lambda org_id: {1: 1, 2: 2}.get(int(org_id))
+        if str(org_id).isdigit() else None)
+    result = _create(svc)
     assert result['status'] == 'draft'
+
+
+# ---------------- INV-IT-2：法人以组织树上溯为准，快照不是事实 ----------------
+
+def test_legal_entity_derived_from_org_tree_overrides_snapshot(monkeypatch):
+    """组织树上溯一致时放行，即使快照写错。"""
+    conn = seeded_db()
+    conn.execute(
+        'UPDATE purchase_orders SET purchase_legal_entity_id = 9 WHERE id = 1')
+    svc = _svc(conn)
+    monkeypatch.setattr(svc, '_legal_entity_of', lambda org_id: 5)
+    result = _create(svc)
+    assert result['status'] == 'draft'
+
+
+def test_legal_entity_derived_mismatch_blocks_even_if_snapshot_matches(
+        monkeypatch):
+    """组织树上溯不一致时拦截，即使快照看起来一致。"""
+    conn = seeded_db()
+    conn.execute(
+        'UPDATE purchase_orders SET org_id = 2, '
+        'purchase_legal_entity_id = 1 WHERE id = 1')
+    svc = _svc(conn)
+    monkeypatch.setattr(
+        svc, '_legal_entity_of',
+        lambda org_id: 1 if str(org_id) == '1' else 2)
+    with pytest.raises(ReceiptError) as exc:
+        _create(svc, header={'org_id': 1})
+    assert exc.value.rule == 'RC_LEGAL_ENTITY_MISMATCH'
+    assert exc.value.field_name == 'org_id'
