@@ -2081,6 +2081,7 @@ class ReceiptService:
         返回 ``{收货行 id: 库存事务 id}``，供 DOC_FLOW attach 边定位目标行；
         开关关闭 / 无分录时返回空映射。
         """
+        from meta.services.consignment_service import ConsignmentService
         from meta.services.inventory_guard_service import (
             InventoryError, InventoryGuardService)
         from meta.services.inventory_posting_service import (
@@ -2096,7 +2097,7 @@ class ReceiptService:
         location_id = location_id if location_id not in (None, '', 0) \
             else header.get('deliver_to_location_id')
         segments = StockSegmentService(self.ds)
-        supplier_id = header.get('supplier_party_id')
+        consignment_service = ConsignmentService(self.ds)
         service_item_ids = self._service_item_ids(
             [(item.get('line') or {}).get('item_id') for item in checked])
         entries = []
@@ -2124,10 +2125,13 @@ class ReceiptService:
                 context['project_id'] = project_id
             if project_task_id:
                 context['project_task_id'] = project_task_id
-            # G1：寄售物料收货时所有权仍归供应商；普通物料走 owned。
-            if supplier_id and segments.item_flags(
-                    line.get('item_id'))['consignment_enabled']:
-                context['owner_party_id'] = supplier_id
+            # G1 / [CONSIGN P0-1] 寄售身份由 ConsignmentService 统一判定：
+            # document_type 模式按采购订单头 document_category='consignment'，
+            # legacy 模式沿用「物料开关 + 供应商」旧口径（灰度）；owner 恒为供应商。
+            consignment = consignment_service.resolve_receipt_consignment(
+                header, item_id=line.get('item_id'))
+            if consignment['is_consignment']:
+                context['owner_party_id'] = consignment['owner_party_id']
             segment = segments.resolve_segment(context)
             entry = {
                 'transaction_type': transaction_type,

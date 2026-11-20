@@ -1,0 +1,418 @@
+# 供应商寄售消耗行（Consignment Consumption Line）— 事件行明细
+# 依据: docs/specs/spec-supplier-consignment-2026-11-20.md §3.2 / §6.2 / §14.1
+#
+# 定位: 消耗单的行级事实（物料 / 数量 / 库存定位 / 目标 / 价格快照 / 库存事务引用）。
+#   ① 行不存 owner_party_id（owner 在头 supplier_party_id，唯一）；
+#   ② target_type 阶段 1 = owned / scrap，扩展走 CONSUME_TARGET_HANDLERS 注册表，
+#      因此本字段用 string 不用 enum（避免 YAML CHECK 限制后续 handler）；
+#   ③ transaction_out_id / transaction_in_id 由 confirm 回写（0 = 无）。
+
+id: consignment_consumption_line
+name: 供应商寄售消耗行
+table_name: consignment_consumption_lines
+description: 供应商寄售消耗行（数量 / 库存定位 / 目标 / 价格快照）
+display_name_field: line_no
+parent_object: consignment_consumption
+aspects: [audit_aspect]
+
+hierarchy:
+  enabled: true
+  parent_field: consignment_id
+
+semantics:
+  meaning: 供应商寄售消耗行
+  category: business_document_line
+  business_key: [consignment_id, line_no]
+
+deletion_policy:
+  mode: cascade
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude:
+      - id
+      - created_at
+      - updated_at
+  delete:
+    enabled: true
+    fields: business_only
+    exclude:
+      - id
+      - created_at
+      - updated_at
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: consignment_id
+    name: 所属消耗单
+    type: integer
+    db_column: consignment_id
+    required: true
+    description: 所属寄售消耗单（父字段）
+    semantics:
+      meaning: 所属消耗单
+      display:
+        type: association
+        target_type: consignment_consumption
+        display_field: consumption_no
+    ui:
+      widget: select
+      relation: consignment_consumption
+      hidden_in_form: true
+
+  - id: line_no
+    name: 行号
+    type: integer
+    db_column: line_no
+    required: true
+    description: 消耗单内行号（从 1 递增）
+    semantics:
+      meaning: 行号
+      data_category: code
+      filterable: true
+      filter_type: number
+      filter_label: 行号
+      filter_scope: local
+    ui:
+      widget: number
+
+  - id: item_id
+    name: 物料
+    type: integer
+    db_column: item_id
+    required: true
+    description: 物料（消耗对象）
+    semantics:
+      meaning: 消耗物料
+      display:
+        type: association
+        target_type: item
+        display_field: name
+      filterable: true
+      filter_type: relation
+      filter_label: 物料
+      filter_scope: local
+    ui:
+      widget: select
+      relation: item
+      multiple: false
+
+  - id: uom_id
+    name: 计量单位
+    type: integer
+    db_column: uom_id
+    required: true
+    description: 计量单位
+    semantics:
+      meaning: 计量单位
+      display:
+        type: association
+        target_type: uom
+        display_field: name
+    ui:
+      widget: select
+      relation: uom
+      multiple: false
+
+  - id: qty
+    name: 消耗数量
+    type: number
+    db_column: qty
+    required: true
+    description: 消耗数量（正数；确认时必须与库存事务量相等）
+    constraints:
+      - type: numeric_range
+        gt: 0
+        decimal_places: 6
+    semantics:
+      meaning: 消耗数量
+    ui:
+      widget: number
+
+  - id: lot_no
+    name: 批次号
+    type: string
+    db_column: lot_no
+    nullable: true
+    max_length: 60
+    description: 批次号（库存定位）
+    semantics:
+      meaning: 批次号
+      data_category: code
+    ui:
+      widget: input
+
+  - id: serial_no
+    name: 序列号
+    type: string
+    db_column: serial_no
+    nullable: true
+    max_length: 60
+    description: 序列号（库存定位）
+    semantics:
+      meaning: 序列号
+      data_category: code
+    ui:
+      widget: input
+
+  - id: location_id
+    name: 库位
+    type: integer
+    db_column: location_id
+    required: true
+    description: 消耗发生库位（寄售库存所在库位）
+    semantics:
+      meaning: 消耗库位
+      display:
+        type: association
+        target_type: location
+        display_field: name
+    ui:
+      widget: select
+      relation: location
+      multiple: false
+
+  - id: target_type
+    name: 消耗目标
+    type: string
+    db_column: target_type
+    required: true
+    max_length: 30
+    description: 消耗目标（owned / scrap；其余 handler 就绪后增量开放）
+    semantics:
+      meaning: 所有权转移目标
+      data_category: code
+      filterable: true
+      filter_type: text
+      filter_label: 消耗目标
+      filter_scope: local
+    ui:
+      widget: input
+
+  - id: target_ref_id
+    name: 目标引用
+    type: integer
+    db_column: target_ref_id
+    nullable: true
+    description: 目标对象引用（阶段 1 的 owned / scrap 均留空）
+    semantics:
+      meaning: 目标引用标识
+    ui:
+      widget: number
+
+  - id: unit_price
+    name: 消耗单价
+    type: number
+    db_column: unit_price
+    required: true
+    default: 0
+    description: 消耗时点单价快照（协议价优先，无协议回退 PO 价）
+    constraints:
+      - type: numeric_range
+        decimal_places: 6
+    semantics:
+      meaning: 消耗价格快照
+    ui:
+      widget: number
+
+  - id: price_source
+    name: 价格来源
+    type: string
+    db_column: price_source
+    nullable: true
+    max_length: 20
+    description: 价格来源（rate_record / po）
+    semantics:
+      meaning: 价格来源
+      data_category: code
+    ui:
+      widget: input
+
+  - id: price_ref_id
+    name: 价格引用
+    type: integer
+    db_column: price_ref_id
+    nullable: true
+    description: 价格引用（rate_record.id；PO 回退时为空）
+    semantics:
+      meaning: 价格来源记录标识
+    ui:
+      widget: number
+
+  - id: amount
+    name: 消耗金额
+    type: number
+    db_column: amount
+    required: true
+    default: 0
+    description: 消耗金额（qty × unit_price，确认时快照）
+    constraints:
+      - type: numeric_range
+        decimal_places: 4
+    semantics:
+      meaning: 消耗金额
+    ui:
+      widget: number
+      editable: false
+
+  - id: transaction_out_id
+    name: 转出事务
+    type: integer
+    db_column: transaction_out_id
+    nullable: true
+    description: 寄售段转出事务 id（0 / 空 = 未执行）
+    semantics:
+      meaning: 寄售段转出库存事务
+    ui:
+      widget: number
+      editable: false
+
+  - id: transaction_in_id
+    name: 转入事务
+    type: integer
+    db_column: transaction_in_id
+    nullable: true
+    description: 目标段转入事务 id（scrap 目标为空）
+    semantics:
+      meaning: 目标段转入库存事务
+    ui:
+      widget: number
+      editable: false
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+    ui:
+      widget: datetime
+      hidden_in_form: true
+      editable: false
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+    ui:
+      widget: datetime
+      hidden_in_form: true
+      editable: false
+
+indexes:
+  - fields: [consignment_id, line_no]
+    unique: true
+    name: uidx_consignment_consumption_line_no
+  - fields: [item_id]
+    name: idx_consignment_consumption_line_item
+  - fields: [location_id]
+    name: idx_consignment_consumption_line_location
+
+relations:
+  - id: consignment_consumption_line_to_header
+    name: 所属消耗单
+    type: reference
+    target: consignment_consumption
+    source_field: consignment_id
+    target_field: id
+    cardinality: N:1
+    description: 所属消耗单引用
+  - id: consignment_consumption_line_to_item
+    name: 物料
+    type: reference
+    target: item
+    source_field: item_id
+    target_field: id
+    cardinality: N:1
+    description: 消耗物料引用
+  - id: consignment_consumption_line_to_uom
+    name: 计量单位
+    type: reference
+    target: uom
+    source_field: uom_id
+    target_field: id
+    cardinality: N:1
+    description: 计量单位引用
+  - id: consignment_consumption_line_to_location
+    name: 库位
+    type: reference
+    target: location
+    source_field: location_id
+    target_field: id
+    cardinality: N:1
+    description: 消耗库位引用
+
+ui_view_config:
+  skip_auto_menu: true
+  list:
+    detail_mode: drawer
+    title: 消耗行
+    columns:
+      - field: line_no
+        width: 80
+        sortable: true
+      - field: item_id
+        width: 180
+      - field: qty
+        width: 110
+      - field: uom_id
+        width: 90
+      - field: location_id
+        width: 150
+      - field: target_type
+        width: 110
+      - field: unit_price
+        width: 110
+      - field: amount
+        width: 120
+    selection:
+      enabled: true
+      mode: multiple
+    defaultSort:
+      field: line_no
+      order: asc
+
+  form:
+    title: 消耗行信息
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [line_no, item_id]
+          - fields: [qty, uom_id]
+      - title: 库存定位
+        columns:
+          - fields: [location_id, lot_no]
+          - fields: [serial_no]
+      - title: 目标与价格
+        columns:
+          - fields: [target_type, target_ref_id]
+          - fields: [unit_price, amount]
+          - fields: [price_source, price_ref_id]
+      - title: 库存事务
+        columns:
+          - fields: [transaction_out_id, transaction_in_id]

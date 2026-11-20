@@ -1,0 +1,443 @@
+# 供应商寄售结算（Consignment Settlement）— 期间级结算 / 兼作消耗建议
+# 依据: docs/specs/spec-supplier-consignment-2026-11-20.md §3.2 / §4.2 / §6.3 / §14
+#
+# 定位: 按「供应商 + 期间」汇总已确认消耗，issued 后对供应商可见并作为发票唯一锚点。
+#   ① 期间事实只落 period_start / period_end，不存 period_key；
+#   ② 行只引用消耗行（1:1），不复制数量 / 单价 / 金额；
+#   ③ total_qty / total_amount 在 issue 时冻结，draft 期由行实时汇总；
+#   ④ 开票进度由 doc_flow_edges 匹配量派生，不落 invoice_id、不设 invoiced 状态；
+#   ⑤ 状态迁移全部声明式（rules: state_transition）。
+
+id: consignment_settlement
+name: 供应商寄售结算
+table_name: consignment_settlements
+description: 供应商寄售结算单（期间级；兼作消耗建议 / 发票唯一锚点）
+display_name_field: settlement_no
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 供应商寄售结算单
+  category: business_object
+  business_key: [settlement_no]
+  aliases:
+    - 寄售结算
+    - Consumption Advice
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude:
+      - id
+      - created_at
+      - updated_at
+  delete:
+    enabled: true
+    fields: business_only
+    exclude:
+      - id
+      - created_at
+      - updated_at
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: settlement_no
+    name: 结算单号
+    type: string
+    db_column: settlement_no
+    required: true
+    max_length: 30
+    description: 结算单号（CSL-年月-6 位流水）
+    semantics:
+      meaning: 结算单业务编号
+      data_category: code
+      searchable: true
+    ui:
+      widget: input
+
+  - id: org_id
+    name: 库存组织
+    type: integer
+    db_column: org_id
+    required: true
+    description: 库存组织（结算范围）
+    semantics:
+      meaning: 结算组织
+      display:
+        type: association
+        target_type: org
+        display_field: name
+      filterable: true
+      filter_type: relation
+      filter_label: 库存组织
+      filter_scope: local
+    ui:
+      widget: select
+      relation: org
+      multiple: false
+
+  - id: supplier_party_id
+    name: 供应商
+    type: integer
+    db_column: supplier_party_id
+    required: true
+    description: 供应商（结算范围；不允许跨供应商合并）
+    semantics:
+      meaning: 结算供应商
+      display:
+        type: association
+        target_type: party
+        display_field: name
+      filterable: true
+      filter_type: relation
+      filter_label: 供应商
+      filter_scope: local
+    ui:
+      widget: select
+      relation: party
+      multiple: false
+
+  - id: currency_id
+    name: 币种
+    type: integer
+    db_column: currency_id
+    nullable: true
+    description: 结算币种（结算行金额快照的计价币种）
+    semantics:
+      meaning: 结算币种
+      display:
+        type: association
+        target_type: currency
+        display_field: name
+    ui:
+      widget: select
+      relation: currency
+      multiple: false
+      clearable: true
+
+  - id: period_start
+    name: 期间开始
+    type: date
+    db_column: period_start
+    required: true
+    description: 结算期间开始日期（含）
+    semantics:
+      meaning: 结算期间开始
+      filterable: true
+      filter_type: date
+      filter_label: 期间开始
+      filter_scope: local
+    ui:
+      widget: date
+
+  - id: period_end
+    name: 期间结束
+    type: date
+    db_column: period_end
+    required: true
+    description: 结算期间结束日期（含）
+    semantics:
+      meaning: 结算期间结束
+      filterable: true
+      filter_type: date
+      filter_label: 期间结束
+      filter_scope: local
+    ui:
+      widget: date
+
+  - id: frequency
+    name: 结算频率
+    type: string
+    db_column: frequency
+    required: true
+    default: monthly
+    max_length: 20
+    description: 结算频率（生成时快照；来源控制参数）
+    semantics:
+      meaning: 结算频率快照
+      data_category: code
+    ui:
+      widget: input
+
+  - id: total_qty
+    name: 结算总数量
+    type: number
+    db_column: total_qty
+    required: true
+    default: 0
+    description: 结算总数量（issue 时冻结；draft 期实时汇总）
+    constraints:
+      - type: numeric_range
+        decimal_places: 6
+    semantics:
+      meaning: 结算总数量
+    ui:
+      widget: number
+      editable: false
+
+  - id: total_amount
+    name: 结算总金额
+    type: number
+    db_column: total_amount
+    required: true
+    default: 0
+    description: 结算总金额（issue 时冻结；draft 期实时汇总）
+    constraints:
+      - type: numeric_range
+        decimal_places: 4
+    semantics:
+      meaning: 结算总金额
+    ui:
+      widget: number
+      editable: false
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    default: draft
+    max_length: 20
+    description: 结算单状态（草稿 / 已发布 / 已关闭 / 已红冲）
+    enum_values:
+      - value: draft
+        label: 草稿
+        color: info
+        category: draft
+        is_initial: true
+      - value: issued
+        label: 已发布
+        color: primary
+        category: active
+      - value: closed
+        label: 已关闭
+        color: success
+        category: inactive
+      - value: reversed
+        label: 已红冲
+        color: danger
+        category: inactive
+    semantics:
+      meaning: 结算单状态
+      filterable: true
+      filter_type: enum
+      filter_label: 状态
+      filter_scope: local
+    ui:
+      widget: select
+      editable: false
+
+  - id: issued_at
+    name: 发布时间
+    type: datetime
+    db_column: issued_at
+    nullable: true
+    description: 对供应商可见的时间（issue 时写入）
+    semantics:
+      meaning: 结算发布时间
+    ui:
+      widget: datetime
+      editable: false
+
+  - id: supplier_confirmed_at
+    name: 供应商确认时间
+    type: datetime
+    db_column: supplier_confirmed_at
+    nullable: true
+    description: 供应商确认时间（不阻断开票）
+    semantics:
+      meaning: 供应商确认时间
+    ui:
+      widget: datetime
+      editable: false
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+    ui:
+      widget: datetime
+      hidden_in_form: true
+      editable: false
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+    ui:
+      widget: datetime
+      hidden_in_form: true
+      editable: false
+
+# 单据画像：编号 / 业务日期 / 状态字段 / 行对象（供通用单据能力识别）
+document:
+  number_field: settlement_no
+  business_date_field: period_end
+  state_field: status
+  posting_state: issued
+  line_object: consignment_settlement_line
+  line_parent_field: settlement_id
+  line_sequence_field: line_no
+
+# 取号：scope_bo 分支（头类型未绑定具体类型时取该 scope 的首个 header 类型序列）
+numbering:
+  no_field: settlement_no
+  date_field: period_end
+  type_table: type_definitions
+  scope_bo: consignment_settlement
+  fallback_sequence_code: CSL
+
+# ────────────────────────────────────────────
+# 状态流转（声明式；§4.2）
+# ────────────────────────────────────────────
+rules:
+  - id: issue_consignment_settlement
+    name: 发布结算
+    type: state_transition
+    action_ref: consignment_settlement:issue
+    state_field: status
+    from_states: [draft]
+    to_state: issued
+    triggers: [before_update]
+    ui_hints:
+      label: 发布
+      icon: send
+      confirm_message: "发布后对供应商可见并冻结合计，确定发布？"
+
+  - id: close_consignment_settlement
+    name: 关闭结算
+    type: state_transition
+    action_ref: consignment_settlement:close
+    state_field: status
+    from_states: [issued]
+    to_state: closed
+    triggers: [before_update]
+    ui_hints:
+      label: 关闭
+      icon: archive
+      confirm_message: "关闭后不可再开票，确定关闭？"
+
+  - id: reverse_consignment_settlement
+    name: 红冲结算
+    type: state_transition
+    action_ref: consignment_settlement:reverse
+    state_field: status
+    from_states: [draft, issued]
+    to_state: reversed
+    triggers: [before_update]
+    ui_hints:
+      label: 红冲
+      icon: close
+      confirm_message: "红冲后该结算单作废，确定继续？"
+
+indexes:
+  - fields: [settlement_no]
+    unique: true
+    name: uidx_consignment_settlement_no
+  - fields: [supplier_party_id, period_start, period_end]
+    unique: true
+    name: uidx_consignment_settlement_period
+  - fields: [org_id, status]
+    name: idx_consignment_settlement_org_status
+
+relations:
+  - id: consignment_settlement_to_org
+    name: 库存组织
+    type: reference
+    target: org
+    source_field: org_id
+    target_field: id
+    cardinality: N:1
+    description: 结算组织引用
+  - id: consignment_settlement_to_supplier
+    name: 供应商
+    type: reference
+    target: party
+    source_field: supplier_party_id
+    target_field: id
+    cardinality: N:1
+    description: 结算供应商引用
+
+ui_view_config:
+  skip_auto_menu: true
+  showChangeHistory: true
+  list:
+    detail_mode: drawer
+    title: 供应商寄售结算
+    description: 期间级结算；兼作消耗建议与发票唯一锚点
+    columns:
+      - field: settlement_no
+        width: 160
+        sortable: true
+      - field: org_id
+        width: 140
+      - field: supplier_party_id
+        width: 180
+      - field: period_start
+        width: 120
+        format: date
+      - field: period_end
+        width: 120
+        format: date
+      - field: total_qty
+        width: 110
+      - field: total_amount
+        width: 120
+      - field: status
+        width: 100
+        filterable: true
+        filter_type: select
+    selection:
+      enabled: true
+      mode: multiple
+    searchFields:
+      - settlement_no
+    defaultSort:
+      field: settlement_no
+      order: desc
+
+  form:
+    title: 供应商寄售结算
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [settlement_no, frequency]
+          - fields: [org_id, supplier_party_id]
+          - fields: [currency_id, status]
+      - title: 结算期间
+        columns:
+          - fields: [period_start, period_end]
+      - title: 合计（发布时冻结）
+        columns:
+          - fields: [total_qty, total_amount]
+      - title: 确认
+        columns:
+          - fields: [issued_at, supplier_confirmed_at]

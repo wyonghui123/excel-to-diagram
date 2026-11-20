@@ -266,6 +266,29 @@ fields:
       relation: receipt_line
       multiple: false
 
+  # [CONSIGN 2026-11-20] 供应商寄售结算行锚点：寄售发票唯一合法锚点，
+  # 与 receipt_line_id / schedule_id / shipment_line_id 互斥（守卫 + 唯一索引）。
+  - id: consignment_settlement_line_id
+    name: 寄售结算行
+    type: integer
+    db_column: consignment_settlement_line_id
+    nullable: true
+    description: 寄售结算行（consignment_based 下必填；与收货行/订单计划行互斥）
+    semantics:
+      meaning: 来源寄售结算行
+      display:
+        type: association
+        target_type: consignment_settlement_line
+        display_field: line_no
+      filterable: true
+      filter_type: relation
+      filter_label: 寄售结算行
+      filter_scope: local
+    ui:
+      widget: select
+      relation: consignment_settlement_line
+      multiple: false
+
   - id: item_id
     name: 物料
     type: integer
@@ -793,6 +816,9 @@ indexes:
     name: idx_vendor_invoice_line_invoice_line
   - fields: [return_line_id]
     name: idx_vendor_invoice_line_return
+  - fields: [consignment_settlement_line_id]
+    unique: true
+    name: uidx_vendor_invoice_line_consignment_settlement
   - fields: [item_id]
     name: idx_vendor_invoice_line_item
 

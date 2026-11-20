@@ -147,6 +147,15 @@ fields:
     name: 归档时间
     type: datetime
     db_column: archived_at
+  # [v321 2026-11-20] 打印模板字段集：空串 = 全量白名单（历史模板行为不变）
+  - id: field_set
+    name: 字段集
+    type: string
+    db_column: field_set
+    required: true
+    max_length: 200
+    default: ''
+    description: 字段集编码（空串 = 全量白名单）
 
 indexes:
   - fields: [bo_code, type_code, code, version]

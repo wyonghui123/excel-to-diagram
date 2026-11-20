@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-11-20 12:19:18.738892
+-- 生成时间: 2026-11-20 17:45:32.704436
 
 -- 地址: 结构化地址库（支持对象）：国家 / 省 / 市 / 区 / 街道 / 门牌 / 邮编分列 + 格式化全文；只被引用，不承载用途 / 角色
 CREATE TABLE IF NOT EXISTS addresses (
@@ -816,6 +816,96 @@ CREATE TABLE IF NOT EXISTS config_rule_terms (
     FOREIGN KEY (rule_id) REFERENCES config_rules(id),
     FOREIGN KEY (target_line_id) REFERENCES item_structure_lines(id),
     FOREIGN KEY (target_class_item_id) REFERENCES items(id)
+)
+
+-- 供应商寄售消耗: 供应商寄售消耗（事件级；确认时转移所有权并快照价格）
+CREATE TABLE IF NOT EXISTS consignment_consumptions (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    consumption_no VARCHAR(30) NOT NULL,
+    org_id INTEGER NOT NULL,
+    supplier_party_id INTEGER NOT NULL,
+    consumption_date DATETIME NOT NULL,
+    status VARCHAR(20) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'confirmed', 'reversed')),
+    source_doc_type VARCHAR(40),
+    source_doc_id INTEGER,
+    idempotency_key VARCHAR(120) NOT NULL,
+    remark TEXT,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    FOREIGN KEY (org_id) REFERENCES orgs(id),
+    FOREIGN KEY (supplier_party_id) REFERENCES parties(id)
+)
+
+-- 供应商寄售消耗行: 供应商寄售消耗行（数量 / 库存定位 / 目标 / 价格快照）
+CREATE TABLE IF NOT EXISTS consignment_consumption_lines (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    consignment_id INTEGER NOT NULL,
+    line_no INTEGER NOT NULL,
+    item_id INTEGER NOT NULL,
+    uom_id INTEGER NOT NULL,
+    qty REAL NOT NULL,
+    lot_no VARCHAR(60),
+    serial_no VARCHAR(60),
+    location_id INTEGER NOT NULL,
+    target_type VARCHAR(30) NOT NULL,
+    target_ref_id INTEGER,
+    unit_price REAL NOT NULL DEFAULT 0,
+    price_source VARCHAR(20),
+    price_ref_id INTEGER,
+    amount REAL NOT NULL DEFAULT 0,
+    transaction_out_id INTEGER,
+    transaction_in_id INTEGER,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    FOREIGN KEY (consignment_id) REFERENCES consignment_consumptions(id),
+    FOREIGN KEY (item_id) REFERENCES items(id),
+    FOREIGN KEY (uom_id) REFERENCES uoms(id),
+    FOREIGN KEY (location_id) REFERENCES locations(id)
+)
+
+-- 供应商寄售结算: 供应商寄售结算单（期间级；兼作消耗建议 / 发票唯一锚点）
+CREATE TABLE IF NOT EXISTS consignment_settlements (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    settlement_no VARCHAR(30) NOT NULL,
+    org_id INTEGER NOT NULL,
+    supplier_party_id INTEGER NOT NULL,
+    currency_id INTEGER,
+    period_start DATETIME NOT NULL,
+    period_end DATETIME NOT NULL,
+    frequency VARCHAR(20) NOT NULL DEFAULT 'monthly',
+    total_qty REAL NOT NULL DEFAULT 0,
+    total_amount REAL NOT NULL DEFAULT 0,
+    status VARCHAR(20) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'issued', 'closed', 'reversed')),
+    issued_at DATETIME,
+    supplier_confirmed_at DATETIME,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    FOREIGN KEY (org_id) REFERENCES orgs(id),
+    FOREIGN KEY (supplier_party_id) REFERENCES parties(id)
+)
+
+-- 供应商寄售结算行: 供应商寄售结算行（引用消耗行，1:1；不复制数量与金额）
+CREATE TABLE IF NOT EXISTS consignment_settlement_lines (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    settlement_id INTEGER NOT NULL,
+    line_no INTEGER NOT NULL,
+    consumption_line_id INTEGER NOT NULL,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    FOREIGN KEY (settlement_id) REFERENCES consignment_settlements(id),
+    FOREIGN KEY (consumption_line_id) REFERENCES consignment_consumption_lines(id)
 )
 
 -- 控制参数定义: 控制参数定义（参数名字典，含值类型与兜底默认值）
@@ -2976,7 +3066,6 @@ CREATE TABLE IF NOT EXISTS print_templates (
     html TEXT NOT NULL,
     css TEXT DEFAULT '',
     variables_json TEXT NOT NULL,
-    field_set VARCHAR(200) NOT NULL DEFAULT '',
     paper_size VARCHAR(200) DEFAULT 'A4',
     orientation VARCHAR(200) DEFAULT 'portrait',
     margin_top REAL DEFAULT 10,
@@ -2991,6 +3080,7 @@ CREATE TABLE IF NOT EXISTS print_templates (
     created_at DATETIME NOT NULL,
     published_at DATETIME,
     archived_at DATETIME,
+    field_set VARCHAR(200) NOT NULL DEFAULT '',
     tenant_id INTEGER NOT NULL DEFAULT 1
 )
 
@@ -5285,6 +5375,7 @@ CREATE TABLE IF NOT EXISTS vendor_invoice_lines (
     shipment_line_id INTEGER,
     invoice_line_id INTEGER,
     return_line_id INTEGER,
+    consignment_settlement_line_id INTEGER,
     item_id INTEGER,
     item_group_id INTEGER,
     line_type_id INTEGER,
@@ -5906,6 +5997,34 @@ CREATE UNIQUE INDEX IF NOT EXISTS uidx_config_rule_term_seq ON config_rule_terms
 CREATE INDEX IF NOT EXISTS idx_config_rule_term_line ON config_rule_terms(target_line_id)
 CREATE INDEX IF NOT EXISTS idx_config_rule_term_attribute ON config_rule_terms(attribute_code)
 CREATE INDEX IF NOT EXISTS idx_config_rule_terms_tenant ON config_rule_terms(tenant_id)
+
+-- Indexes for 供应商寄售消耗
+CREATE INDEX IF NOT EXISTS idx_consignment_consumptions_org_id ON consignment_consumptions(org_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_consignment_consumption_no ON consignment_consumptions(tenant_id, consumption_no)
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_consignment_consumption_idem ON consignment_consumptions(tenant_id, idempotency_key)
+CREATE INDEX IF NOT EXISTS idx_consignment_consumption_supplier_date ON consignment_consumptions(supplier_party_id, consumption_date)
+CREATE INDEX IF NOT EXISTS idx_consignment_consumption_source ON consignment_consumptions(source_doc_type, source_doc_id)
+CREATE INDEX IF NOT EXISTS idx_consignment_consumption_org_status ON consignment_consumptions(org_id, status)
+CREATE INDEX IF NOT EXISTS idx_consignment_consumptions_tenant ON consignment_consumptions(tenant_id)
+
+-- Indexes for 供应商寄售消耗行
+CREATE INDEX IF NOT EXISTS idx_consignment_consumption_lines_uom_id ON consignment_consumption_lines(uom_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_consignment_consumption_line_no ON consignment_consumption_lines(tenant_id, consignment_id, line_no)
+CREATE INDEX IF NOT EXISTS idx_consignment_consumption_line_item ON consignment_consumption_lines(item_id)
+CREATE INDEX IF NOT EXISTS idx_consignment_consumption_line_location ON consignment_consumption_lines(location_id)
+CREATE INDEX IF NOT EXISTS idx_consignment_consumption_lines_tenant ON consignment_consumption_lines(tenant_id)
+
+-- Indexes for 供应商寄售结算
+CREATE INDEX IF NOT EXISTS idx_consignment_settlements_org_id ON consignment_settlements(org_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_consignment_settlement_no ON consignment_settlements(tenant_id, settlement_no)
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_consignment_settlement_period ON consignment_settlements(tenant_id, supplier_party_id, period_start, period_end)
+CREATE INDEX IF NOT EXISTS idx_consignment_settlement_org_status ON consignment_settlements(org_id, status)
+CREATE INDEX IF NOT EXISTS idx_consignment_settlements_tenant ON consignment_settlements(tenant_id)
+
+-- Indexes for 供应商寄售结算行
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_consignment_settlement_line_no ON consignment_settlement_lines(tenant_id, settlement_id, line_no)
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_consignment_settlement_line_consumption ON consignment_settlement_lines(tenant_id, consumption_line_id)
+CREATE INDEX IF NOT EXISTS idx_consignment_settlement_lines_tenant ON consignment_settlement_lines(tenant_id)
 
 -- Indexes for 控制参数定义
 CREATE INDEX IF NOT EXISTS idx_control_parameter_defs_enum_type_id ON control_parameter_defs(enum_type_id)
@@ -7088,6 +7207,7 @@ CREATE INDEX IF NOT EXISTS idx_vendor_invoice_line_receipt ON vendor_invoice_lin
 CREATE INDEX IF NOT EXISTS idx_vendor_invoice_line_shipment ON vendor_invoice_lines(shipment_line_id)
 CREATE INDEX IF NOT EXISTS idx_vendor_invoice_line_invoice_line ON vendor_invoice_lines(invoice_line_id)
 CREATE INDEX IF NOT EXISTS idx_vendor_invoice_line_return ON vendor_invoice_lines(return_line_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_vendor_invoice_line_consignment_settlement ON vendor_invoice_lines(tenant_id, consignment_settlement_line_id)
 CREATE INDEX IF NOT EXISTS idx_vendor_invoice_line_item ON vendor_invoice_lines(item_id)
 CREATE INDEX IF NOT EXISTS idx_vendor_invoice_lines_tenant ON vendor_invoice_lines(tenant_id)
 

@@ -1,0 +1,372 @@
+# 供应商寄售消耗（Consignment Consumption）— 事件级所有权转移
+# 依据: docs/specs/spec-supplier-consignment-2026-11-20.md §3.2 / §4.1 / §14
+#
+# 定位: 寄售库存「消耗」的唯一业务事实（按事件一行头 + 行明细）。
+#   ① 所有权只允许 consume / return_to_vendor / transfer_to_owned 三类转移
+#      （owner 由头 supplier_party_id 唯一确定，行级不复制）；
+#   ② 数量事实 = 行 qty；库存事务量在 confirm 时派生并校验相等；
+#   ③ 价格 = 消耗时点快照（unit_price / price_source / price_ref_id），结算不重算；
+#   ④ 是否已结算由 consignment_settlement_lines 存在性派生，本表无 settled 状态；
+#   ⑤ 状态迁移全部声明式（rules: state_transition），服务层不写 if 判断。
+
+id: consignment_consumption
+name: 供应商寄售消耗
+table_name: consignment_consumptions
+description: 供应商寄售消耗（事件级；确认时转移所有权并快照价格）
+display_name_field: consumption_no
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 供应商寄售消耗确认单
+  category: business_object
+  business_key: [consumption_no]
+  aliases:
+    - 寄售消耗
+    - Consignment Consumption
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude:
+      - id
+      - created_at
+      - updated_at
+  delete:
+    enabled: true
+    fields: business_only
+    exclude:
+      - id
+      - created_at
+      - updated_at
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: consumption_no
+    name: 消耗单号
+    type: string
+    db_column: consumption_no
+    required: true
+    max_length: 30
+    description: 消耗单号（CNS-年月-6 位流水）
+    semantics:
+      meaning: 消耗单业务编号
+      data_category: code
+      searchable: true
+    ui:
+      widget: input
+
+  - id: org_id
+    name: 库存组织
+    type: integer
+    db_column: org_id
+    required: true
+    description: 库存组织（消耗发生组织）
+    semantics:
+      meaning: 库存组织
+      display:
+        type: association
+        target_type: org
+        display_field: name
+      filterable: true
+      filter_type: relation
+      filter_label: 库存组织
+      filter_scope: local
+    ui:
+      widget: select
+      relation: org
+      multiple: false
+
+  - id: supplier_party_id
+    name: 供应商
+    type: integer
+    db_column: supplier_party_id
+    required: true
+    description: 供应商（寄售所有权方；唯一 owner 来源，行级不复制）
+    semantics:
+      meaning: 寄售所有权方
+      display:
+        type: association
+        target_type: party
+        display_field: name
+      filterable: true
+      filter_type: relation
+      filter_label: 供应商
+      filter_scope: local
+    ui:
+      widget: select
+      relation: party
+      multiple: false
+
+  - id: consumption_date
+    name: 消耗日期
+    type: datetime
+    db_column: consumption_date
+    required: true
+    description: 消耗日期（取价与结算期间归属的唯一基准）
+    semantics:
+      meaning: 消耗发生日期
+      filterable: true
+      filter_type: date
+      filter_label: 消耗日期
+      filter_scope: local
+    ui:
+      widget: date
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    default: draft
+    max_length: 20
+    description: 消耗单状态（草稿 / 已确认 / 已红冲）
+    enum_values:
+      - value: draft
+        label: 草稿
+        color: info
+        category: draft
+        is_initial: true
+      - value: confirmed
+        label: 已确认
+        color: success
+        category: active
+      - value: reversed
+        label: 已红冲
+        color: danger
+        category: inactive
+    semantics:
+      meaning: 消耗单状态
+      filterable: true
+      filter_type: enum
+      filter_label: 状态
+      filter_scope: local
+    ui:
+      widget: select
+      editable: false
+
+  - id: source_doc_type
+    name: 来源单据类型
+    type: string
+    db_column: source_doc_type
+    nullable: true
+    max_length: 40
+    description: 来源单据类型（如 receipt / manual；通用来源三元组之一）
+    semantics:
+      meaning: 来源单据类型
+      data_category: code
+      filterable: true
+      filter_type: text
+      filter_label: 来源类型
+      filter_scope: local
+    ui:
+      widget: input
+
+  - id: source_doc_id
+    name: 来源单据
+    type: integer
+    db_column: source_doc_id
+    nullable: true
+    description: 来源单据 id（与 source_doc_type 成对；手工消耗为空）
+    semantics:
+      meaning: 来源单据标识
+    ui:
+      widget: number
+
+  - id: idempotency_key
+    name: 幂等键
+    type: string
+    db_column: idempotency_key
+    required: true
+    max_length: 120
+    description: 幂等键（唯一；重复提交返回既有结果）
+    semantics:
+      meaning: 幂等键
+      data_category: code
+    ui:
+      widget: input
+
+  - id: remark
+    name: 备注
+    type: text
+    db_column: remark
+    nullable: true
+    description: 备注
+    semantics:
+      meaning: 备注
+      data_category: text
+    ui:
+      widget: textarea
+      rows: 2
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+    ui:
+      widget: datetime
+      hidden_in_form: true
+      editable: false
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+    ui:
+      widget: datetime
+      hidden_in_form: true
+      editable: false
+
+# 单据画像：编号 / 业务日期 / 状态字段 / 行对象（供通用单据能力识别）
+document:
+  number_field: consumption_no
+  business_date_field: consumption_date
+  state_field: status
+  posting_state: confirmed
+  line_object: consignment_consumption_line
+  line_parent_field: consignment_id
+  line_sequence_field: line_no
+
+# 取号：scope_bo 分支（头类型未绑定具体类型时取该 scope 的首个 header 类型序列）
+numbering:
+  no_field: consumption_no
+  date_field: consumption_date
+  type_table: type_definitions
+  scope_bo: consignment_consumption
+  fallback_sequence_code: CNS
+
+# ────────────────────────────────────────────
+# 状态流转（声明式；§4.1）
+# ────────────────────────────────────────────
+rules:
+  - id: confirm_consignment_consumption
+    name: 确认消耗
+    type: state_transition
+    action_ref: consignment_consumption:confirm
+    state_field: status
+    from_states: [draft]
+    to_state: confirmed
+    triggers: [before_update]
+    ui_hints:
+      label: 确认
+      icon: check
+      confirm_message: "确认消耗并生成库存分录？"
+
+  - id: reverse_consignment_consumption
+    name: 红冲消耗
+    type: state_transition
+    action_ref: consignment_consumption:reverse
+    state_field: status
+    from_states: [confirmed]
+    to_state: reversed
+    triggers: [before_update]
+    ui_hints:
+      label: 红冲
+      icon: close
+      confirm_message: "红冲后生成反向库存分录，确定继续？"
+
+indexes:
+  - fields: [consumption_no]
+    unique: true
+    name: uidx_consignment_consumption_no
+  - fields: [idempotency_key]
+    unique: true
+    name: uidx_consignment_consumption_idem
+  - fields: [supplier_party_id, consumption_date]
+    name: idx_consignment_consumption_supplier_date
+  - fields: [source_doc_type, source_doc_id]
+    name: idx_consignment_consumption_source
+  - fields: [org_id, status]
+    name: idx_consignment_consumption_org_status
+
+relations:
+  - id: consignment_consumption_to_org
+    name: 库存组织
+    type: reference
+    target: org
+    source_field: org_id
+    target_field: id
+    cardinality: N:1
+    description: 库存组织引用
+  - id: consignment_consumption_to_supplier
+    name: 供应商
+    type: reference
+    target: party
+    source_field: supplier_party_id
+    target_field: id
+    cardinality: N:1
+    description: 寄售所有权方（供应商伙伴）引用
+
+ui_view_config:
+  skip_auto_menu: true
+  showChangeHistory: true
+  list:
+    detail_mode: drawer
+    title: 供应商寄售消耗
+    description: 事件级消耗事实；确认时转移所有权并快照价格
+    columns:
+      - field: consumption_no
+        width: 160
+        sortable: true
+      - field: org_id
+        width: 140
+      - field: supplier_party_id
+        width: 180
+      - field: consumption_date
+        width: 130
+        format: date
+      - field: status
+        width: 100
+        filterable: true
+        filter_type: select
+    selection:
+      enabled: true
+      mode: multiple
+    searchFields:
+      - consumption_no
+    defaultSort:
+      field: consumption_no
+      order: desc
+
+  form:
+    title: 供应商寄售消耗
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [consumption_no, consumption_date]
+          - fields: [org_id, supplier_party_id]
+      - title: 来源
+        columns:
+          - fields: [source_doc_type, source_doc_id]
+      - title: 其他
+        columns:
+          - fields: [status, idempotency_key]
+          - fields: [remark]

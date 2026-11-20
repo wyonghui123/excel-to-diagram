@@ -1,0 +1,192 @@
+# 供应商寄售结算行（Consignment Settlement Line）— 消耗行引用（1:1）
+# 依据: docs/specs/spec-supplier-consignment-2026-11-20.md §3.2 / §14.1 / §14.2 第 6 条
+#
+# 定位: 结算行只引用消耗行，不复制数量 / 单价 / 金额（事实唯一归属消耗行）。
+#   ① consumption_line_id 唯一（1:1），同一消耗行不得进入两张结算单；
+#   ② 该行是 AP 匹配池的唯一源对象（POOLS_BY_SOURCE_BO 登记）。
+
+id: consignment_settlement_line
+name: 供应商寄售结算行
+table_name: consignment_settlement_lines
+description: 供应商寄售结算行（引用消耗行，1:1；不复制数量与金额）
+display_name_field: line_no
+parent_object: consignment_settlement
+aspects: [audit_aspect]
+
+hierarchy:
+  enabled: true
+  parent_field: settlement_id
+
+semantics:
+  meaning: 供应商寄售结算行
+  category: business_document_line
+  business_key: [settlement_id, line_no]
+
+deletion_policy:
+  mode: cascade
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude:
+      - id
+      - created_at
+      - updated_at
+  delete:
+    enabled: true
+    fields: business_only
+    exclude:
+      - id
+      - created_at
+      - updated_at
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: settlement_id
+    name: 所属结算单
+    type: integer
+    db_column: settlement_id
+    required: true
+    description: 所属寄售结算单（父字段）
+    semantics:
+      meaning: 所属结算单
+      display:
+        type: association
+        target_type: consignment_settlement
+        display_field: settlement_no
+    ui:
+      widget: select
+      relation: consignment_settlement
+      hidden_in_form: true
+
+  - id: line_no
+    name: 行号
+    type: integer
+    db_column: line_no
+    required: true
+    description: 结算单内行号（从 1 递增）
+    semantics:
+      meaning: 行号
+      data_category: code
+      filterable: true
+      filter_type: number
+      filter_label: 行号
+      filter_scope: local
+    ui:
+      widget: number
+
+  - id: consumption_line_id
+    name: 消耗行
+    type: integer
+    db_column: consumption_line_id
+    required: true
+    description: 被结算的消耗行（1:1 唯一；数量与金额事实归属该行）
+    semantics:
+      meaning: 结算来源消耗行
+      display:
+        type: association
+        target_type: consignment_consumption_line
+        display_field: line_no
+      filterable: true
+      filter_type: relation
+      filter_label: 消耗行
+      filter_scope: local
+    ui:
+      widget: select
+      relation: consignment_consumption_line
+      multiple: false
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+    ui:
+      widget: datetime
+      hidden_in_form: true
+      editable: false
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+    ui:
+      widget: datetime
+      hidden_in_form: true
+      editable: false
+
+indexes:
+  - fields: [settlement_id, line_no]
+    unique: true
+    name: uidx_consignment_settlement_line_no
+  - fields: [consumption_line_id]
+    unique: true
+    name: uidx_consignment_settlement_line_consumption
+
+relations:
+  - id: consignment_settlement_line_to_header
+    name: 所属结算单
+    type: reference
+    target: consignment_settlement
+    source_field: settlement_id
+    target_field: id
+    cardinality: N:1
+    description: 所属结算单引用
+  - id: consignment_settlement_line_to_consumption_line
+    name: 消耗行
+    type: reference
+    target: consignment_consumption_line
+    source_field: consumption_line_id
+    target_field: id
+    cardinality: N:1
+    description: 被结算消耗行引用（1:1）
+
+ui_view_config:
+  skip_auto_menu: true
+  list:
+    detail_mode: drawer
+    title: 结算行
+    columns:
+      - field: line_no
+        width: 80
+        sortable: true
+      - field: consumption_line_id
+        width: 220
+    selection:
+      enabled: true
+      mode: multiple
+    defaultSort:
+      field: line_no
+      order: asc
+
+  form:
+    title: 结算行信息
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [line_no, consumption_line_id]
