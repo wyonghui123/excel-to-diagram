@@ -222,7 +222,8 @@ class TestThreeStates:
         outcome = BOActionExecutor(registry).start(ds, tid)
 
         assert outcome["status"] == OUTCOME_FAILED
-        assert "Unknown action" in _column(ds, tid, "fail_reason")
+        # [e6a41735 统一错误出口] 未注册 action 的消息已本地化并带 error_code
+        assert "未知的操作" in _column(ds, tid, "fail_reason")
 
     def test_TC_B2_017_needs_review未配置审核人归位failed(self, ds, registry):
         _register(registry, "demo.review2",

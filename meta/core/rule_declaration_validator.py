@@ -354,8 +354,9 @@ def validate_hit_policies(
     1. 显式声明的 ``hit_policy`` 必须落在封闭词表 ``first / all / unique`` 内；
        未声明视为默认 ``first``，不报错。
     2. 非选择型 ``rule_type``（见 :data:`SELECTIVE_RULE_TYPE_VALUES`）
-       **显式声明** ``first/unique`` 报 ``RULE_HIT_POLICY_UNSUPPORTED``：
+       **显式声明** ``first`` 报 ``RULE_HIT_POLICY_UNSUPPORTED``：
        这些类型全量求值，声明值不会被任何代码消费（§11.1 #3）。
+       ``unique`` 不在此列：它本就不进运行期，只在建模期做静态重叠检查。
     3. ``unique`` 只做建模期静态重叠检查：同一对象、同一 ``rule_type`` 下
        条件文本相同的多条 ``unique`` 规则即视为「规则重叠」。这是 lint 下界，
        不做语义重叠识别（§11.1 #4）。
@@ -378,7 +379,7 @@ def validate_hit_policies(
             declared_text = str(declared or '').strip().lower()
             rule_type = getattr(rule, 'rule_type', None)
             rule_type_value = str(getattr(rule_type, 'value', rule_type) or '')
-            if (declared_text in ('first', 'unique')
+            if (declared_text == 'first'
                     and rule_type_value not in SELECTIVE_RULE_TYPE_VALUES):
                 errors.append(DeclarationError(
                     'RULE_HIT_POLICY_UNSUPPORTED', object_id,

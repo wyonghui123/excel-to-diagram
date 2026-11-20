@@ -431,17 +431,8 @@ def enqueue_event(
         validate_event_name(event_name)
     except EventNameError as exc:
         raise EventContractError(str(exc)) from exc
-    if dedupe_key:
-        existing = data_source.execute(
-            f"SELECT event_id FROM {OUTBOX_TABLE} WHERE dedupe_key = ? LIMIT 1",
-            (dedupe_key,),
-        ).fetchone()
-        if existing:
-            logger.debug(
-                "[EventOutbox] dedupe_key 已存在, 幂等返回: %s key=%s",
-                existing[0], dedupe_key,
-            )
-            return existing[0]
+    # 同事务去重先行：同一 (event_name, entity_id, transaction_id) 视为同一业务写，
+    # 返回 None 表示「本次未新增」；跨事务重复由 dedupe_key 幂等返回既有 event_id。
     if transaction_id and entity_id is not None:
         existing = data_source.execute(
             f"SELECT id FROM {OUTBOX_TABLE} WHERE event_name = ? AND entity_id = ? "
@@ -454,6 +445,17 @@ def enqueue_event(
                 event_name, entity_id, transaction_id,
             )
             return None
+    if dedupe_key:
+        existing = data_source.execute(
+            f"SELECT event_id FROM {OUTBOX_TABLE} WHERE dedupe_key = ? LIMIT 1",
+            (dedupe_key,),
+        ).fetchone()
+        if existing:
+            logger.debug(
+                "[EventOutbox] dedupe_key 已存在, 幂等返回: %s key=%s",
+                existing[0], dedupe_key,
+            )
+            return existing[0]
 
     event_id = f"evt-{uuid.uuid4().hex[:16]}"
     try:

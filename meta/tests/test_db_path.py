@@ -25,7 +25,9 @@ class TestMetaDbPath:
         assert get_meta_db_path() == custom
 
     def test_fallback_to_repo_meta(self, monkeypatch):
+        # db_path 的文档优先级包含次级兼容项 ARCH_DB_PATH，测试必须一并清空
         monkeypatch.delenv('SQLITE_DB_PATH', raising=False)
+        monkeypatch.delenv('ARCH_DB_PATH', raising=False)
         path = get_meta_db_path()
         assert os.path.isabs(path)
         assert path.endswith(os.path.join('meta', 'architecture.db'))

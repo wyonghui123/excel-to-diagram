@@ -439,6 +439,7 @@ relations:
 # 状态机:
 #   draft → submitted → approved → completed → closed
 #                       submitted → rejected
+#   rejected → draft（[D-SU-02] 驳回可重提，rejected 非终态）
 #   draft / submitted / approved → cancelled
 # 审批执行复用 tasks(type=approval)；本状态机只描述单据自身状态。
 rules:

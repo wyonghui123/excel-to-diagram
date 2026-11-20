@@ -24,7 +24,14 @@ sys.path.insert(0, _FIXTURES_DIR)
 
 from admin_token import get_admin_cookie  # noqa: E402
 
-BASE_URL = os.environ.get('TEST_API_URL', 'http://localhost:3010')
+BASE_URL = (
+    os.environ.get('BO_API_BASE')
+    or os.environ.get('TEST_API_URL')
+    or 'http://{0}:{1}'.format(
+        os.environ.get('TEST_HOST', 'localhost'),
+        os.environ.get('TEST_PORT') or os.environ.get('AGENT_PORT') or '3010',
+    )
+)
 
 
 def _server_check():

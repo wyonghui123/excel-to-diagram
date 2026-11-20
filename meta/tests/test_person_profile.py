@@ -128,10 +128,12 @@ class TestStructure:
         assert fields['email'].get('nullable') is True
         assert fields['email'].get('max_length') == 200
 
-    def test_aspects_declared_no_top_semantics(self):
+    def test_aspects_declared_and_object_semantics(self):
         data = _pp_yaml()
         assert data.get('aspects') == ['audit_aspect']
-        assert 'semantics' not in data
+        # [P0.5 2026-11-12] 对象级 semantics.category 纳入三层承载位模型
+        # （受控枚举 ObjectSemanticsCategory）；person_profile 为 person 私有档案 → core_entity。
+        assert (data.get('semantics') or {}).get('category') == 'core_entity'
 
     def test_sensitivity_marking_for_pii_fields(self):
         """[P3 2026-10-29 口径变更] PII 字段显式声明 sensitivity: restricted

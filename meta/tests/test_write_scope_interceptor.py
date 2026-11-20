@@ -407,8 +407,10 @@ class TestPerformance:
         # 沿 chain 查 product.owner
         result = interceptor._resolve_root_owner(ctx, 'domain', record)
         assert result == 333
-        # 关键: 只执行了 1 次 SQL
-        assert len(ds.executed_queries) == 1
+        # 关键: 数据查询只执行 1 次 SQL（PRAGMA 为租户列探针，属只读元数据查询）
+        data_queries = [q for q in ds.executed_queries
+                        if not q[0].lstrip().upper().startswith('PRAGMA')]
+        assert len(data_queries) == 1
 
     def test_sub_domain_uses_single_sql_query(self):
         """sub_domain chain (sub→domain→version→product) 用 1 次 SQL"""
@@ -419,8 +421,10 @@ class TestPerformance:
 
         result = interceptor._resolve_root_owner(ctx, 'sub_domain', record)
         assert result == 333
-        # 关键: 1 次 SQL
-        assert len(ds.executed_queries) == 1
+        # 关键: 数据查询 1 次 SQL（PRAGMA 为租户列探针，属只读元数据查询）
+        data_queries = [q for q in ds.executed_queries
+                        if not q[0].lstrip().upper().startswith('PRAGMA')]
+        assert len(data_queries) == 1
 
 
 # ============================================================================

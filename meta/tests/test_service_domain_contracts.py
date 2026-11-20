@@ -54,6 +54,8 @@ def test_lifecycle_edges_match_documented_machine():
         (('draft',), 'submitted'),
         (('submitted',), 'approved'),
         (('submitted',), 'rejected'),
+        # [D-SU-02] 驳回可重提：rejected 不是终态
+        (('rejected',), 'draft'),
         (('approved',), 'completed'),
         (('completed',), 'closed'),
         (('draft', 'submitted', 'approved'), 'cancelled'),

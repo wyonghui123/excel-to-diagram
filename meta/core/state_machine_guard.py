@@ -38,6 +38,24 @@ def _text(value: Any) -> str:
     return '' if value is None else str(value)
 
 
+_TRUE_STATES = frozenset({'true', '1', 'yes', 'on'})
+_FALSE_STATES = frozenset({'false', '0', 'no', 'off'})
+
+
+def _norm_state(value: Any) -> str:
+    """状态值归一：布尔态 YAML 写 ``true/false``，数据库存 ``1/0``。
+
+    两者表示同一状态，比较前统一为 ``true`` / ``false``；
+    非布尔态（draft/approved...）仅做小写去空白。
+    """
+    text = _text(value).strip().lower()
+    if text in _TRUE_STATES:
+        return 'true'
+    if text in _FALSE_STATES:
+        return 'false'
+    return text
+
+
 def _rule_type_value(rule: Any) -> str:
     rule_type = getattr(rule, 'rule_type', '')
     return _text(getattr(rule_type, 'value', rule_type))
@@ -93,13 +111,14 @@ def _evaluate(meta_object: Any, rules: List[Any], field: str,
         return _text(getattr(rule, 'state_field', ''))
 
     def from_list(rule: Any) -> List[str]:
-        return [_text(x) for x in (getattr(rule, 'from_states', None) or [])]
+        return [_norm_state(x) for x in (getattr(rule, 'from_states', None) or [])]
 
     field_rules = [r for r in rules if rule_field(r) == field]
-    old_text = _text(old_value)
-    new_text = _text(new_value)
+    old_text = _norm_state(old_value)
+    new_text = _norm_state(new_value)
 
-    matched = [r for r in field_rules if _text(getattr(r, 'to_state', '')) == new_text]
+    matched = [r for r in field_rules
+               if _norm_state(getattr(r, 'to_state', '')) == new_text]
     allowed_targets = sorted({
         _text(getattr(r, 'to_state', ''))
         for r in field_rules
@@ -203,7 +222,7 @@ def check_declared_state_transition(meta_object: Any,
         new_value = changes.get(field)
         if old_value is None or _text(old_value) == '':
             continue
-        if _text(old_value) == _text(new_value):
+        if _norm_state(old_value) == _norm_state(new_value):
             continue
 
         violation = _evaluate(meta_object, rules, field, old_value, new_value)

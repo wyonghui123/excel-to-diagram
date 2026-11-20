@@ -167,7 +167,8 @@ class TestNotificationApi:
         r = c.post('/api/v1/notifications/subscriptions',
                    data=json.dumps({'object_type': 'user', 'event_type': 'update'}),
                    headers=h)
-        assert r.status_code in [201, 200, 400, 401, 404, 500]
+        # 409 = 同一用户+对象类型+通道重复订阅（P2-1 契约）
+        assert r.status_code in [201, 200, 400, 401, 404, 409, 500]
 
     def test_create_subscription_empty_body(self):
         c, h = _client_and_headers()

@@ -34,6 +34,11 @@ class ActionResult:
     status_code: Optional[int] = None
     code: Optional[str] = None
 
+    @property
+    def error(self) -> Optional[str]:
+        """历史兼容别名：`ActionExecutor.ActionResult.error` 与本类 `code` 同义。"""
+        return self.code
+
 
 @dataclass
 class ActionContext:

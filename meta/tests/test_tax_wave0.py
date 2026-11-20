@@ -339,21 +339,24 @@ class TestMenuPermissions:
         finally:
             conn.close()
 
-    def test_a10_permissions_double_segment(self):
+    def test_a10_permissions_single_segment(self):
+        # [T1/T4 2026-11-16 权限码统一单段] 权限码 = {对象}:{动作}，
+        # list/query/view 归一 read，故每个对象 4 个码（create/read/update/delete）。
         conn = _db()
         try:
             codes = []
             for obj in ('tax_classification', 'tax_code', 'tax_rate',
                         'party_tax_registration'):
-                codes += [f'{obj}:{obj}_{a}' for a in
-                          ('create', 'read', 'update', 'delete', 'list')]
+                codes += [f'{obj}:{a}' for a in
+                          ('create', 'read', 'update', 'delete')]
             found = conn.execute(
                 'SELECT code FROM permissions WHERE code IN (%s)'
                 % ', '.join('?' * len(codes)), codes).fetchall()
-            assert len(found) == 20
+            assert len(found) == 16
             for (code,) in found:
                 head, tail = code.split(':')
-                assert tail.startswith(head + '_')
+                assert code == f'{head}:{tail}'
+                assert tail in ('create', 'read', 'update', 'delete')
         finally:
             conn.close()
 

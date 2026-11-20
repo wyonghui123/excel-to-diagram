@@ -30,6 +30,7 @@ from meta.core.rule_keys import (
     control_parameter_key,
     doc_flow_key,
     line_type_key,
+    numbering_key,
     sourcing_key,
 )
 from meta.core.rule_trace_service import TRACE_SCENARIOS
@@ -247,6 +248,29 @@ def _bo_yaml_descriptors(*, include_draft: bool = False) -> List[Dict[str, Any]]
                 source_tags=tags,
                 layer='L1',
                 detail=detail,
+            ))
+        # 状态目录（S1 states）：与 validation 同范式挂 bo_yaml 载体，用 source_tags 区分页签
+        for state in (getattr(meta_obj, 'states', []) or []):
+            code = str(getattr(state, 'code', '') or '')
+            if not code:
+                continue
+            items.append(_descriptor(
+                'bo_yaml',
+                bo_yaml_key(bo_id, f'state.{code}'),
+                str(getattr(state, 'label', '') or code),
+                rule_type='state_machine',
+                scope_bo=bo_id,
+                configurable=False,
+                status='active',
+                source_tags=['state_machine'],
+                layer='L1',
+                detail={
+                    'code': code,
+                    'category': str(getattr(state, 'category', '') or ''),
+                    'is_system_locked': bool(getattr(state, 'is_system_locked', False)),
+                    'seq': int(getattr(state, 'seq', 0) or 0),
+                    'declared_at': f'meta/schemas/{bo_id}.yaml#states',
+                },
             ))
     return items
 
@@ -518,6 +542,69 @@ def _integration_descriptors(*, include_draft: bool = False) -> List[Dict[str, A
     return items
 
 
+def _numbering_descriptors(*, include_draft: bool = False) -> List[Dict[str, Any]]:
+    """编号序列只读目录：``number_sequences`` + 单据类型的默认序列引用。
+
+    只回答「有哪些号段、被哪些单据类型使用」，不参与运行时取号
+    （取号见 ``document_number_service``），也不进入 trace 求值。
+    """
+    data_source = _meta_db()
+    sequences = _query(
+        data_source,
+        'SELECT id, code, name, pattern, date_field, start_value, on_exhaust, status '
+        'FROM number_sequences ORDER BY code')
+    try:
+        links = _query(
+            data_source,
+            'SELECT scope_bo, code, name, number_sequence_id FROM type_definitions '
+            'WHERE number_sequence_id IS NOT NULL')
+    except RuleCatalogError as exc:  # 类型引用缺失不阻断号段本身可见
+        logger.warning('[rule_catalog] numbering 类型引用读取失败: %s', exc)
+        links = []
+
+    by_sequence: Dict[str, List[Dict[str, Any]]] = {}
+    for row in links:
+        by_sequence.setdefault(str(row.get('number_sequence_id')), []).append(row)
+
+    items: List[Dict[str, Any]] = []
+    for sequence in sequences:
+        code = str(sequence.get('code') or '')
+        status = str(sequence.get('status') or 'active')
+        if not include_draft and status != 'active':
+            continue
+        doc_types = by_sequence.get(str(sequence.get('id')), [])
+        items.append(_descriptor(
+            'numbering',
+            numbering_key(code),
+            str(sequence.get('name') or code),
+            rule_type='numbering',
+            scope_bo=str((doc_types[0].get('scope_bo') if doc_types else '') or ''),
+            configurable=False,
+            status=status,
+            factors={
+                'document_types': ','.join(
+                    str(item.get('code') or '') for item in doc_types),
+                'usage_count': len(doc_types),
+            },
+            source_tags=['numbering'],
+            detail={
+                'pattern': str(sequence.get('pattern') or ''),
+                'scope_fields': str(sequence.get('scope_fields') or ''),
+                'date_field': str(sequence.get('date_field') or ''),
+                'start_value': sequence.get('start_value'),
+                'on_exhaust': str(sequence.get('on_exhaust') or ''),
+                'document_types': [
+                    {'code': str(item.get('code') or ''),
+                     'name': str(item.get('name') or ''),
+                     'scope_bo': str(item.get('scope_bo') or '')}
+                    for item in doc_types
+                ],
+                'declared_at': 'number_sequences',
+            },
+        ))
+    return items
+
+
 _ADAPTERS = {
     'bo_yaml': _bo_yaml_descriptors,
     'control_parameter': _control_parameter_descriptors,
@@ -526,6 +613,7 @@ _ADAPTERS = {
     'approval': _approval_descriptors,
     'sourcing': _sourcing_descriptors,
     'integration': _integration_descriptors,
+    'numbering': _numbering_descriptors,
 }
 
 

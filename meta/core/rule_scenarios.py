@@ -148,11 +148,17 @@ SOURCE_ORDER: Tuple[str, ...] = (
     'integration',
 )
 
-# 逻辑来源 → 实际载体（validation / notification 由 bo_yaml 规则以 source_tags 承载）
+# 逻辑来源 → 实际载体（validation / notification 由 bo_yaml 规则以 source_tags 承载；
+# state_machine 的「状态目录」同样声明在 BO YAML 的 states 段，由 bo_yaml 适配器输出）
 SOURCE_CARRIERS: Mapping[str, str] = {
     'validation': 'bo_yaml',
     'notification': 'bo_yaml',
+    'state_machine': 'bo_yaml',
 }
+
+# 只读目录来源：有统一读取 adapter（规则中心可见），但不参与 trace 求值。
+# 与 SOURCE_CARRIERS 的区别：它的载体不是任何 instrumented 场景，故单独登记。
+READ_ONLY_SOURCES: Tuple[str, ...] = ('numbering',)
 
 # 全部载体：显式顺序 + 注册表场景引入的新载体
 SOURCES: Tuple[str, ...] = tuple(dict.fromkeys(
@@ -161,10 +167,10 @@ SOURCES: Tuple[str, ...] = tuple(dict.fromkeys(
 
 
 def _covered_sources() -> frozenset:
-    """已有统一读取入口的载体：instrumented 场景来源 + 逻辑来源的载体。"""
+    """已有统一读取入口的载体：instrumented 场景来源 + 逻辑来源载体 + 只读来源。"""
     return frozenset(
         [spec.source for spec in SCENARIOS if spec.instrumented]
-    ) | frozenset(SOURCE_CARRIERS)
+    ) | frozenset(SOURCE_CARRIERS) | frozenset(READ_ONLY_SOURCES)
 
 
 NOT_INSTRUMENTED_SOURCES: Tuple[str, ...] = tuple(
