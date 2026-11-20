@@ -4,7 +4,7 @@
 > 路线: **B — 平台通用内核**，不做交付专用 `delivery_dispositions`
 > 首个实例: 统一交付 T14 签收差异（`case_type = delivery_discrepancy`）
 > 关联: `docs/specs/spec-unified-delivery-2026-11-18.md` §21 / §22 / §34.4
-> 状态: 待审批；本轮只写 spec，不写实现代码
+> 状态: 已实现（K1–K8，2026-11-20）
 
 ---
 

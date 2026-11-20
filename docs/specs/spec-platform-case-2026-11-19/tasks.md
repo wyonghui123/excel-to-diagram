@@ -350,23 +350,30 @@ trigger_action='case_action')`；迁移不播种审批策略，未配置时由 K
 
 ## K8 — 权限 / 菜单 / 只读 UI / 全量回归
 
+- [x] 已完成并提交（b150363d）
+
 **目标**：可用的管理入口与回归证据。
 
-**文件**
+**文件（实际）**
 
-- 修改 `meta/migrations/v316__platform_case_kernel.py`（如权限/菜单种子在 K1 已做则跳过）
-- 新增前端只读页面（按现有 `object_list` 元驱动约定，不写新框架）
-- 更新 `docs/specs/spec-unified-delivery-2026-11-18.md` §34.4：标注「由 Case 内核实现」
-- 更新 `docs/specs/spec-platform-case-2026-11-19/spec.md` 状态为「已实现」
+- `meta/migrations/v316__platform_case_kernel.py`：无需修改（K1 已播种案例中心 / 案例类型菜单与权限码）
+- 无需新增前端页面：菜单 `page_type=object_list` + `primary_object_type=case` 走现有元驱动页面
+- 修改 `meta/schemas/case.yaml` / `case_line.yaml` / `case_action.yaml` / `case_link.yaml`：
+  `skip_generic_api: true` → `generic_api_mode: read_only`（列表/详情可读，写面仍关闭）
+- 修改 `meta/api/bo_api.py`：`read_only` 对象的 `/bo/<type>/<id>/actions/<action>` 放行（BO Action 是唯一合法写面）
+- 修改 `meta/tests/test_generic_api_mode.py`：补 Action 路径放行用例
+- 更新 `docs/specs/spec-unified-delivery-2026-11-18.md` §34.4：标注由 Case 内核实现
+- 更新本 spec 状态为「已实现」
 
 **实现要点**
 
-1. 菜单：案例中心 / 案例类型；权限码与页面按钮映射。
+1. 菜单：案例中心 / 案例类型；权限码 `case:read` / `case:create` / `case:update` / `case:delete`
+   与 `case_type:*` 已随 v316 播种。
 2. 列表只读展示：`case_no / case_type_code / source_doc_no / severity / status / stage /
-   liability_party_type / due_at / owner_user_id`；
-3. 详情页展示行、动作、链接与时间线（来自 audit / 事件，不新增历史表）；
-4. 动作按钮由 `case_types.allowed_action_codes` × 注册表计算可选项（沿用 T10 模式），
-   前端不硬编码动作码。
+   liability_party_type / due_at / owner_user_id`（`ui_view_config.list`）。
+3. 详情页展示行、动作、链接（`child_sections`，`rowMutability: readonly`、`enableAutoCrud: false`），
+   时间线沿用 audit / 事件，不新增历史表。
+4. 动作按钮由 `case_types.allowed_action_codes` × 注册表计算可选项，前端不硬编码动作码。
 
 **验收**
 
@@ -378,8 +385,7 @@ python d:\filework\test.py --failed
 `--all` 的并发假失败必须再用 `--failed` 串行确认；交付回归：
 `test_delivery_transit` / `test_shipment_service` / `test_receipt_service` 全绿。
 
-**提交**：`[pm-authorized] feat(frontend): Case 中心只读页面` +
-`[pm-authorized] docs: Case 内核实施记录`
+**提交**：`[pm-authorized] feat(backend): Case 只读 UI 与 BO Action 写面放行`
 
 ---
 
