@@ -172,6 +172,13 @@ def register_all_bo_actions(registry=None):
         create_sales_return_handler as sales_order_create_return_handler,
         returnable_lines_handler as sales_order_returnable_lines_handler,
     )
+    # 供应商寄售消耗: 建单 / 确认 / 红冲（spec-supplier-consignment-2026-11-20 §5）
+    from meta.services.consignment_consumption_actions import (
+        create_handler as consignment_consumption_create_handler,
+        confirm_handler as consignment_consumption_confirm_handler,
+        reverse_handler as consignment_consumption_reverse_handler,
+    )
+
 
     # S8 Wave A: 销售发票由发货单生成（spec-s8-customer-invoice-wave-a §13）
     from meta.services.customer_invoice_actions import (
@@ -3041,6 +3048,91 @@ def register_all_bo_actions(registry=None):
             'properties': dict(_case_id_props, reason={'type': 'string'}),
         },
         output_schema=_case_output_schema,
+        requires_auth=True,
+        idempotent=True,
+    )
+
+    # ==================== 41-43: 供应商寄售消耗（spec §5 / §13 P0-2） ====================
+    _consignment_consumption_output_schema = {
+        'type': 'object',
+        'properties': {
+            'id': {'type': 'integer'},
+            'consumption_no': {'type': 'string'},
+            'status': {'type': 'string'},
+            'idempotent': {'type': 'boolean'},
+            'line_count': {'type': 'integer'},
+            'lines': {'type': 'array', 'items': {'type': 'object'}},
+        },
+    }
+    registry.register(
+        'consignment_consumption.create',
+        consignment_consumption_create_handler,
+        governance='audit_scope',
+        org_scope={'param_field': 'org_id'},
+        description='创建寄售消耗草稿（幂等键唯一；行做寄售白名单与目标校验）',
+        object_type='consignment_consumption',
+        category='business',
+        permission_required='consignment_consumption:create',
+        input_schema={
+            'type': 'object',
+            'required': ['org_id', 'supplier_party_id', 'lines'],
+            'properties': {
+                'org_id': {'type': 'integer'},
+                'supplier_party_id': {'type': 'integer'},
+                'consumption_date': {'type': 'string'},
+                'source_doc_type': {'type': 'string'},
+                'source_doc_id': {'type': 'integer'},
+                'idempotency_key': {'type': 'string'},
+                'remark': {'type': 'string'},
+                'lines': {'type': 'array', 'items': {'type': 'object'}},
+            },
+        },
+        output_schema=_consignment_consumption_output_schema,
+        requires_auth=True,
+        idempotent=True,
+    )
+    registry.register(
+        'consignment_consumption.confirm',
+        consignment_consumption_confirm_handler,
+        governance='audit',
+        description='确认寄售消耗（draft → confirmed：写库存 + 价格快照）',
+        object_type='consignment_consumption',
+        category='business',
+        permission_required='consignment_consumption:confirm',
+        input_schema={
+            'type': 'object',
+            'properties': {
+                'consumption_id': {'type': 'integer'},
+                'consignment_id': {'type': 'integer'},
+                'consumption_no': {'type': 'string'},
+                'id': {'type': 'integer'},
+                'transaction_date': {'type': 'string'},
+            },
+        },
+        output_schema=_consignment_consumption_output_schema,
+        requires_auth=True,
+        idempotent=True,
+    )
+    registry.register(
+        'consignment_consumption.reverse',
+        consignment_consumption_reverse_handler,
+        governance='audit',
+        description='红冲寄售消耗（confirmed → reversed；已结算行拒绝）',
+        object_type='consignment_consumption',
+        category='business',
+        permission_required='consignment_consumption:reverse',
+        input_schema={
+            'type': 'object',
+            'properties': {
+                'consumption_id': {'type': 'integer'},
+                'consignment_id': {'type': 'integer'},
+                'consumption_no': {'type': 'string'},
+                'id': {'type': 'integer'},
+                'reason': {'type': 'string'},
+                'transaction_date': {'type': 'string'},
+            },
+        },
+        output_schema=_consignment_consumption_output_schema,
         requires_auth=True,
         idempotent=True,
     )

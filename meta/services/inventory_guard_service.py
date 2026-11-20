@@ -37,9 +37,14 @@ INV_TYPE_INVALID = 'INV_TYPE_INVALID'
 INV_DUPLICATE_SOURCE = 'INV_DUPLICATE_SOURCE'
 INV_POSTING_DISABLED = 'INV_POSTING_DISABLED'
 INV_COUNT_BLOCKED = 'INV_COUNT_BLOCKED'
+CONSIGN_SEGMENT_FORBIDDEN = 'CONSIGN_SEGMENT_FORBIDDEN'
 
 DAILY_STATUSES = ('unrestricted',)
 ALL_STATUSES = ('unrestricted', 'inspection', 'blocked')
+
+#: 寄售直接消耗：只允许供应商寄售段的单边出库（spec §7 寄售库存守卫）
+CONSIGN_CONSUME_TYPE = 'CONSIGN_CONSUME'
+SEGMENT_SUPPLIER_CONSIGNMENT = 'supplier_consignment'
 
 PARAM_ALLOW_NEGATIVE = 'inventory_allow_negative'
 PARAM_POSTING_ENABLED = 'inventory_posting_enabled'
@@ -304,7 +309,7 @@ class InventoryGuardService:
         base_qty = self.resolve_base_qty(entry.get('item_id'),
                                          entry.get('uom_id'), qty)
 
-        return {
+        normalized = {
             'transaction_type_id': txn_type['id'],
             'transaction_type_code': txn_type.get('code'),
             'affects_on_hand': txn_type.get('affects_on_hand', 1),
@@ -329,6 +334,25 @@ class InventoryGuardService:
             'remark': entry.get('remark'),
             'created_by': entry.get('created_by'),
         }
+        self._assert_segment_type(normalized)
+        return normalized
+
+    @staticmethod
+    def _assert_segment_type(entry: Dict[str, Any]) -> None:
+        """寄售直接消耗只能是供应商寄售段的单边出库（§7）。"""
+        if entry.get('transaction_type_code') != CONSIGN_CONSUME_TYPE:
+            return
+        if entry.get('direction') == 'out' \
+                and entry.get('stock_segment_type') == SEGMENT_SUPPLIER_CONSIGNMENT \
+                and entry.get('owner_party_id'):
+            return
+        raise InventoryError(
+            CONSIGN_SEGMENT_FORBIDDEN,
+            '寄售直接消耗（CONSIGN_CONSUME）只允许供应商寄售段单边出库，'
+            '且必须携带所有权方',
+            {'stock_segment_type': entry.get('stock_segment_type'),
+             'direction': entry.get('direction'),
+             'owner_party_id': entry.get('owner_party_id')})
 
     def check_negative(self, entry: Dict[str, Any],
                        current_qty: float) -> None:
