@@ -57,7 +57,8 @@ def _unique_index_columns(cursor: sqlite3.Cursor, table: str):
             continue
         cursor.execute('PRAGMA index_info(%s)' % _quote(name))
         columns = [info[2] for info in cursor.fetchall()]
-        if columns:
+        # 表达式索引的列名为 None，无法与普通列比较，直接跳过避免误判/崩溃
+        if columns and all(col is not None for col in columns):
             result.append(columns)
     return result
 
@@ -87,6 +88,81 @@ def _key_entries(objects):
     return entries
 
 
+def _scan_entries(cursor, entries):
+    """只读扫描：返回 (planned, duplicates)，不创建任何索引。
+
+    planned: [(table, key_columns, target_columns)]
+    duplicates: [(table, key_id, values, count)]
+    """
+    planned = []
+    duplicates = []
+
+    for table, group, key_columns in entries:
+        existing_columns = _table_columns(cursor, table)
+        if not existing_columns:
+            print('[v318][SKIP] 表不存在: %s (%s)' % (table, group.key_id))
+            continue
+        missing = [c for c in key_columns if c not in existing_columns]
+        if missing:
+            print('[v318][SKIP] 列不存在: %s.%s (%s)' % (table, ','.join(missing), group.key_id))
+            continue
+
+        has_tenant = 'tenant_id' in existing_columns
+        target = (['tenant_id'] if has_tenant else []) + list(key_columns)
+        covered = any(
+            sorted(cols) == sorted(target)
+            or sorted([c for c in cols if c != 'tenant_id']) == sorted(key_columns)
+            for cols in _unique_index_columns(cursor, table)
+        )
+        if covered:
+            print('[v318][SKIP] 已有等价唯一索引: %s (%s)' % (table, group.key_id))
+            continue
+
+        where = ' AND '.join('%s IS NOT NULL' % _quote(c) for c in key_columns)
+        group_by = ', '.join(_quote(c) for c in target)
+        cursor.execute(
+            'SELECT %s, COUNT(*) FROM %s WHERE %s GROUP BY %s HAVING COUNT(*) > 1 LIMIT %d'
+            % (group_by, _quote(table), where, group_by, DUPLICATE_LIMIT)
+        )
+        rows = cursor.fetchall()
+        if rows:
+            duplicates.extend(
+                (table, group.key_id, tuple(row[:-1]), row[-1]) for row in rows
+            )
+            continue
+        planned.append((table, key_columns, target))
+
+    return planned, duplicates
+
+
+def _print_duplicates(duplicates) -> None:
+    print('[v318][ABORT] 存量数据存在重复键，未创建任何索引。请先清理以下记录：')
+    for table, key_id, values, count in duplicates[:DUPLICATE_LIMIT]:
+        print('  - %s %s=%s 共 %d 行' % (table, key_id, values, count))
+
+
+def check(db_path) -> bool:
+    """只读预检：有重复键返回 False（不创建索引、不写库）。"""
+    try:
+        objects = _load_objects()
+        entries = _key_entries(objects)
+    except Exception as exc:
+        print('[v318][check] 加载 schema 失败: %s' % exc)
+        return False
+
+    conn = sqlite3.connect(db_path)
+    try:
+        _planned, duplicates = _scan_entries(conn.cursor(), entries)
+    finally:
+        conn.close()
+
+    if duplicates:
+        _print_duplicates(duplicates)
+        return False
+    print('[v318][check] 未发现重复键，可执行迁移')
+    return True
+
+
 def migrate(db_path, skip_backup: bool = False) -> bool:
     try:
         objects = _load_objects()
@@ -98,48 +174,10 @@ def migrate(db_path, skip_backup: bool = False) -> bool:
     conn = sqlite3.connect(db_path)
     try:
         cursor = conn.cursor()
-        planned = []
-        duplicates = []
-
-        for table, group, key_columns in entries:
-            existing_columns = _table_columns(cursor, table)
-            if not existing_columns:
-                print('[v318][SKIP] 表不存在: %s (%s)' % (table, group.key_id))
-                continue
-            missing = [c for c in key_columns if c not in existing_columns]
-            if missing:
-                print('[v318][SKIP] 列不存在: %s.%s (%s)' % (table, ','.join(missing), group.key_id))
-                continue
-
-            has_tenant = 'tenant_id' in existing_columns
-            target = (['tenant_id'] if has_tenant else []) + list(key_columns)
-            covered = any(
-                sorted(cols) == sorted(target)
-                or sorted([c for c in cols if c != 'tenant_id']) == sorted(key_columns)
-                for cols in _unique_index_columns(cursor, table)
-            )
-            if covered:
-                print('[v318][SKIP] 已有等价唯一索引: %s (%s)' % (table, group.key_id))
-                continue
-
-            where = ' AND '.join('%s IS NOT NULL' % _quote(c) for c in key_columns)
-            group_by = ', '.join(_quote(c) for c in target)
-            cursor.execute(
-                'SELECT %s, COUNT(*) FROM %s WHERE %s GROUP BY %s HAVING COUNT(*) > 1 LIMIT %d'
-                % (group_by, _quote(table), where, group_by, DUPLICATE_LIMIT)
-            )
-            rows = cursor.fetchall()
-            if rows:
-                duplicates.extend(
-                    (table, group.key_id, tuple(row[:-1]), row[-1]) for row in rows
-                )
-                continue
-            planned.append((table, key_columns, target))
+        planned, duplicates = _scan_entries(cursor, entries)
 
         if duplicates:
-            print('[v318][ABORT] 存量数据存在重复键，未创建任何索引。请先清理以下记录：')
-            for table, key_id, values, count in duplicates[:DUPLICATE_LIMIT]:
-                print('  - %s %s=%s 共 %d 行' % (table, key_id, values, count))
+            _print_duplicates(duplicates)
             return False
 
         from meta.core.business_key_resolver import unique_index_name
@@ -202,5 +240,12 @@ def verify(db_path) -> bool:
 
 
 if __name__ == '__main__':
-    target = sys.argv[1] if len(sys.argv) > 1 else 'data/app.db'
+    # 用法: python -m meta.migrations.v318__business_key_unique_indexes <db> [--check]
+    # --check = 只读重复键预检（不建索引、不写库），部署前必跑。
+    raw_args = sys.argv[1:]
+    check_only = '--check' in raw_args
+    positional = [a for a in raw_args if not a.startswith('--')]
+    target = positional[0] if positional else 'data/app.db'
+    if check_only:
+        sys.exit(0 if check(target) else 1)
     sys.exit(0 if migrate(target) else 1)

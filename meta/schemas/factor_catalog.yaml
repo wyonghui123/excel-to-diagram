@@ -283,4 +283,4 @@ import_export:
   cascade_export: false
   cascade_import: false
   conflict_strategy: upsert
-  conflict_key: field_id
+  conflict_key: object_type,field_id

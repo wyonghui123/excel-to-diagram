@@ -680,8 +680,12 @@ class SchemaGenerator:
 
             # [keys SSOT] 解析器组已覆盖的 unique 索引（相等或真子集）在此抑制，
             # 由下方 resolver_entries 统一产出，避免同一约束出现两种名字。
-            if index.unique and any(set(columns) <= set(group_cols)
-                                    for group_cols in resolver_cols_all):
+            # 例外：YAML 显式声明的等价唯一索引保留原名，否则「声明被抑制 + 解析器
+            # 因 declared_unique 跳过」会两头落空，把唯一约束从新库里丢掉。
+            if (index.unique
+                    and tuple(getattr(index, "fields", []) or []) not in declared_unique
+                    and any(set(columns) <= set(group_cols)
+                            for group_cols in resolver_cols_all)):
                 continue
 
             # [T7.6] 租户表的唯一索引补 tenant_id 前导列，避免新表跨租户同值冲突

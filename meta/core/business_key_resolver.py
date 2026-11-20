@@ -128,7 +128,8 @@ def resolve_business_keys(meta_object: Any) -> List[BusinessKeyGroup]:
             lookup=False,
         ))
 
-    # 按字段元组去重：先声明者优先；同元组时 unique=True 覆盖 unique=False
+    # 按字段元组去重：unique / lookup 取并集，来源优先保留可反查的替代键
+    # （避免「alternative lookup 键 + 同字段 business_key」时 lookup 被吞掉）
     deduped: List[BusinessKeyGroup] = []
     positions = {}
     for group in groups:
@@ -136,8 +137,25 @@ def resolve_business_keys(meta_object: Any) -> List[BusinessKeyGroup]:
         if position is None:
             positions[group.field_ids] = len(deduped)
             deduped.append(group)
-        elif not deduped[position].unique and group.unique:
-            deduped[position] = group
+            continue
+        existing = deduped[position]
+        if (group.unique and not existing.unique) or (group.lookup and not existing.lookup):
+            alternative = next(
+                (g for g in (existing, group) if g.source == SOURCE_ALTERNATIVE), None)
+            if alternative is not None and alternative.lookup:
+                # 可反查的替代键优先保留来源，保证 lookup 不被 business_key 吞掉
+                source, key_id = alternative.source, alternative.key_id
+            elif group.unique and not existing.unique:
+                source, key_id = group.source, group.key_id
+            else:
+                source, key_id = existing.source, existing.key_id
+            deduped[position] = BusinessKeyGroup(
+                source=source,
+                key_id=key_id,
+                field_ids=existing.field_ids,
+                unique=existing.unique or group.unique,
+                lookup=existing.lookup or group.lookup,
+            )
     return deduped
 
 

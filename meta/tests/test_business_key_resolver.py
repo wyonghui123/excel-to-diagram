@@ -36,7 +36,8 @@ from meta.core.business_key_resolver import (
 from meta.core.metadata_driven_validator import MetadataDrivenValidator
 from meta.core.yaml_loader import parse_alternative_keys
 from meta.core.models import (
-    FieldStorage, FieldType, ImportExportConfig, MetaAlternativeKey, MetaField, MetaObject,
+    FieldStorage, FieldType, ImportExportConfig, MetaAlternativeKey, MetaField,
+    MetaIndex, MetaObject,
 )
 from meta.core.models_annotations import SemanticAnnotation
 from meta.core.schema_generator import SchemaGenerator
@@ -174,6 +175,18 @@ class TestLookupKeys:
         )
         assert resolve_lookup_keys(obj) == []
 
+    def test_lookup_preserved_when_fields_equal_business_key(self):
+        """同字段的 alternative(lookup) + business_key 去重后仍可反查。"""
+        obj = _make_object(
+            "x", "xs", [_make_field("code", business_key=True)],
+            alternative_keys=[
+                MetaAlternativeKey(id="code", fields=["code"], unique=False, lookup=True),
+            ],
+        )
+        assert [g.key_id for g in resolve_lookup_keys(obj)] == ["code"]
+        groups = resolve_unique_keys(obj)
+        assert len(groups) == 1 and groups[0].unique is True
+
 
 class TestAlternativeKeyParsing:
     def _fields(self):
@@ -246,6 +259,24 @@ class TestSchemaGeneratorIndexes:
         assert any("uidx_versions_product_id_name" in sql for sql in unique_lines)
         assert not any(sql.rstrip().endswith("(name)") for sql in unique_lines)
 
+    def test_declared_unique_index_kept_when_resolver_group_matches(self):
+        """YAML 显式声明的等价唯一索引必须保留，不能被抑制后两头落空。"""
+        obj = _make_object(
+            "sales_quotation", "sales_quotations",
+            [_make_field("quote_no", business_key=True)],
+            alternative_keys=[
+                MetaAlternativeKey(id="quote_no", fields=["quote_no"], primary=True),
+            ],
+        )
+        obj.indexes = [
+            MetaIndex(fields=["quote_no"], name="uidx_sales_quotation_no", unique=True),
+        ]
+        sqls = SchemaGenerator().generate_create_index(obj)
+        unique_lines = [sql for sql in sqls if "CREATE UNIQUE INDEX" in sql]
+        assert len(unique_lines) == 1
+        assert "uidx_sales_quotation_no" in unique_lines[0]
+        assert "uidx_sales_quotations_quote_no" not in "\n".join(sqls)
+
 
 class TestMigrationV318:
     @pytest.fixture
@@ -286,6 +317,27 @@ class TestMigrationV318:
         names = [row[1] for row in conn.execute("PRAGMA index_list(versions)").fetchall()]
         conn.close()
         assert names.count("uidx_versions_product_id_name") == 1
+
+    def test_check_is_read_only_and_detects_duplicates(self, tmp_path, mod, monkeypatch):
+        monkeypatch.setattr(mod, "_load_objects", lambda: [_version_like()])
+        conn, db_path = self._setup_db(tmp_path, [{"product_id": 1, "name": "A"},
+                                                  {"product_id": 1, "name": "A"}])
+        conn.close()
+        assert mod.check(db_path) is False
+        conn = sqlite3.connect(db_path)
+        names = [row[1] for row in conn.execute("PRAGMA index_list(versions)").fetchall()]
+        conn.close()
+        assert names == []
+
+    def test_check_passes_on_clean_db(self, tmp_path, mod, monkeypatch):
+        monkeypatch.setattr(mod, "_load_objects", lambda: [_version_like()])
+        conn, db_path = self._setup_db(tmp_path, [{"product_id": 1, "name": "A"}])
+        conn.close()
+        assert mod.check(db_path) is True
+        conn = sqlite3.connect(db_path)
+        names = [row[1] for row in conn.execute("PRAGMA index_list(versions)").fetchall()]
+        conn.close()
+        assert "uidx_versions_product_id_name" not in names
 
 
 class TestLintBusinessKeys:

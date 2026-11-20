@@ -66,3 +66,15 @@
   `*.py`/`*.sql`（跳过 `_` 前缀与 superseded.txt），`v318__business_key_unique_indexes`
   无需显式注册；部署 PHASE 2.6 与 server 启动兜底均会执行。
 
+## 二次处理记录（2026-11-20 12:20）
+
+| 项 | 处置 | 验证 |
+|---|---|---|
+| 唯一索引丢失 | `schema_generator` 抑制规则加例外：YAML 显式声明的等价唯一索引保留原名，否则「声明被抑制 + 解析器跳过」会两头落空 | 新增 `test_declared_unique_index_kept_when_resolver_group_matches`；重生成 SQL 后无 `-CREATE UNIQUE` 行 |
+| lookup 被吞 | 解析器去重改为 unique/lookup 取并集，可反查替代键优先保留来源 | 新增 `test_lookup_preserved_when_fields_equal_business_key` |
+| 重复数据预检 | v318 新增只读 `--check`：`python -m meta.migrations.v318__business_key_unique_indexes <db> --check` | 新增 2 个用例；表达式索引列名 None 导致的崩溃已修 |
+| 存量重复 | 预检定位到 `factor_catalogs`：`conflict_key: field_id` 过窄，实际身份是 `(object_type, field_id)`（库内已有该组合唯一索引），两行属合法数据 | 改为 `object_type,field_id` 后副本预检 0 重复，迁移在副本上成功新建 7 个索引 |
+| generated_schema.sql | 已重生成：仅新增 7 个解析器唯一索引 + `idx_item_barcode` 换为 `uidx_items_barcode`；文件还含其他 agent 的 ISO 列变更，故与那批 YAML 一起提交，不单独进本批 | `git diff` 无删除唯一索引 |
+
+说明：`idx_item_code` / `uq_customer_invoice_no` 等 YAML 已声明的唯一索引在重生成后全部保留，索引名不变。
+
