@@ -149,6 +149,22 @@ field_policies:
       - when: "'viewer' in user.roles"
         value: false
 
+alternative_keys:
+  - id: quote_no
+    fields: [quote_no]
+    unique: true
+    lookup: true
+
+field_sets:
+  - id: export_min
+    name: 最简导出
+    fields: [quote_no, quote_date, customer_account_id, status, currency_id,
+             net_amount, tax_amount, gross_amount]
+  - id: print_header
+    name: 打印表头
+    fields: [quote_no, quote_date, valid_to, customer_account_id, contact_party_id,
+             salesperson_id, status, currency_id, net_amount, tax_amount, gross_amount]
+
 fields:
   - id: id
     name: ID

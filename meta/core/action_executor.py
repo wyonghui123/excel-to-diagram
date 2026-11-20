@@ -705,49 +705,34 @@ class ActionExecutor:
 
     def _validate_business_key_uniqueness(self, meta_object: MetaObject, data: Dict[str, Any], 
                                           exclude_id: Any = None) -> Optional[str]:
-        """校验业务键唯一性（支持组合键）
-        
-        Args:
-            meta_object: 元模型对象
-            data: 数据字典
-            exclude_id: 排除的记录ID（用于更新时排除自身）
-            
-        Returns:
-            如果校验失败返回错误消息，否则返回 None
+        """按身份解析器的唯一键组逐组校验（与 MetadataDrivenValidator 同口径）。
+
+        键组来源与支配消解见 meta/core/business_key_resolver.py；本方法只负责
+        拼查询与返回文案，不再自行决定「哪些字段构成业务键」。
         """
-        bk_fields = self._get_business_key_fields(meta_object)
-        
-        if not bk_fields:
-            return None
-        
-        bk_values = []
-        for bk_field in bk_fields:
-            value = data.get(bk_field.id)
-            if value is not None and str(value).strip() != "":
+        from meta.core.business_key_resolver import resolve_unique_keys
+
+        for group in resolve_unique_keys(meta_object):
+            bk_values = []
+            for field_id in group.field_ids:
+                bk_field = meta_object.get_field(field_id)
+                if bk_field is None:
+                    bk_values = []
+                    break
+                value = data.get(field_id)
+                if value is None or str(value).strip() == "":
+                    bk_values = []
+                    break
                 bk_values.append((bk_field, str(value).strip()))
-        
-        if not bk_values:
-            return None
-        
-        if len(bk_values) == 1:
-            bk_field, bk_value = bk_values[0]
-            query = f"SELECT id FROM {meta_object.table_name} WHERE {bk_field.db_column} = ?"
-            params = [bk_value]
-            # [SYMBOL] 关键修复：添加版本隔离条件
-            has_version_id = any(f.id == 'version_id' for f in meta_object.fields)
-            version_id_value = data.get('version_id')
-            if has_version_id and version_id_value is not None:
-                query += " AND version_id = ?"
-                params.append(version_id_value)
-            if exclude_id:
-                query += " AND id != ?"
-                params.append(exclude_id)
-        else:
+            if not bk_values:
+                continue
+
             where_clauses = []
             params = []
             for bk_field, bk_value in bk_values:
                 where_clauses.append(f"{bk_field.db_column} = ?")
                 params.append(bk_value)
+
             # [SYMBOL] 关键修复：添加版本隔离条件
             has_version_id = any(f.id == 'version_id' for f in meta_object.fields)
             version_id_value = data.get('version_id')
@@ -758,22 +743,23 @@ class ActionExecutor:
             if exclude_id:
                 query += " AND id != ?"
                 params.append(exclude_id)
-        
-        try:
-            cursor = self.ds.execute(query, tuple(params))
-            row = cursor.fetchone()
-            if row:
-                bk_field_names = "、".join([f.name for f, v in bk_values])
-                bk_value_str = " + ".join([v for f, v in bk_values])
-                # [NEW v1.2.13 2026-06-19] 单字段时不显示"组合"
-                if len(bk_values) == 1:
-                    return ValidationMessageRegistry.get("validation.object.business_key_single",
-                                                          field_name=bk_values[0][0].name,
-                                                          value=bk_values[0][1])
-                return ValidationMessageRegistry.get("validation.object.business_key_composite",
-                                                       field_names=bk_field_names, values=bk_value_str)
-        except Exception:
-            pass
+
+            try:
+                cursor = self.ds.execute(query, tuple(params))
+                if cursor.fetchone():
+                    bk_field_names = "、".join([f.name for f, v in bk_values])
+                    bk_value_str = " + ".join([v for f, v in bk_values])
+                    # [NEW v1.2.13 2026-06-19] 单字段时不显示"组合"
+                    if len(bk_values) == 1:
+                        return ValidationMessageRegistry.get(
+                            "validation.object.business_key_single",
+                            field_name=bk_values[0][0].name,
+                            value=bk_values[0][1])
+                    return ValidationMessageRegistry.get(
+                        "validation.object.business_key_composite",
+                        field_names=bk_field_names, values=bk_value_str)
+            except Exception:
+                pass
 
         return None
 

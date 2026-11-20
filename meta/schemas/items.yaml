@@ -96,6 +96,17 @@ revision_policy:
 org_scope:
   mode: global
 
+alternative_keys:
+  - id: code
+    fields: [code]
+    unique: true
+    lookup: true
+    primary: true
+  - id: barcode
+    fields: [barcode]
+    unique: true
+    lookup: true
+
 fields:
   - id: id
     name: ID
@@ -925,8 +936,6 @@ indexes:
     name: idx_item_base_uom
   - fields: [sales_uom]
     name: idx_item_sales_uom
-  - fields: [barcode]
-    name: idx_item_barcode
   - fields: [tax_classification_id]
     name: idx_item_tax_classification
 

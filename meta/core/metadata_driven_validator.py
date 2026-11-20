@@ -575,24 +575,37 @@ class MetadataDrivenValidator:
 
     def _check_business_key_composite(self, meta_object: 'MetaObject', data: Dict[str, Any],
                                        exclude_id: Any = None) -> List[ValidationDetail]:
-        bk_fields = []
-        for f in meta_object.fields:
-            if getattr(f.semantics, 'business_key', False):
-                is_virtual = (hasattr(f, 'storage') and f.storage.value == 'virtual') or \
-                             getattr(f.semantics, 'virtual', False)
-                if not is_virtual:
-                    bk_fields.append(f)
-        if not bk_fields:
-            return []
+        """按身份解析器的唯一键组逐组校验（唯一运行期裁决点）。
 
+        键组来源见 meta/core/business_key_resolver.py：
+        alternative_keys → semantics.business_key → import_export.conflict_key，
+        并做支配消解（更宽的组生效，被包含的窄组不单独裁决）。
+        """
+        from meta.core.business_key_resolver import resolve_unique_keys
+
+        errors: List[ValidationDetail] = []
+        for group in resolve_unique_keys(meta_object):
+            detail = self._check_key_group(meta_object, data, group, exclude_id)
+            if detail is not None:
+                errors.append(detail)
+        return errors
+
+    def _check_key_group(self, meta_object: 'MetaObject', data: Dict[str, Any],
+                         group, exclude_id: Any = None) -> Optional[ValidationDetail]:
+        """单组唯一性校验：组内字段必须齐全，否则跳过。"""
+        from meta.core.business_key_resolver import SOURCE_ALTERNATIVE
+
+        field_map = {f.id: f for f in meta_object.fields}
         bk_values = []
-        for bk_field in bk_fields:
-            value = data.get(bk_field.id)
-            if value is not None and str(value).strip() != "":
-                bk_values.append((bk_field, str(value).strip()))
-
-        if not bk_values:
-            return []
+        for field_id in group.field_ids:
+            bk_field = field_map.get(field_id)
+            if bk_field is None:
+                return None
+            value = data.get(field_id)
+            if value is None or str(value).strip() == "":
+                # 组合键缺分量无法裁决，跳过本组（不拼部分 WHERE）
+                return None
+            bk_values.append((bk_field, str(value).strip()))
 
         where_clauses = []
         params = []
@@ -606,9 +619,9 @@ class MetadataDrivenValidator:
             where_clauses.append("version_id = ?")
             params.append(version_id_value)
 
-        # [BMRD 2026-06-14 FIX] BUG-V006: business_key 配合 FK 字段实现"范围内唯一"
-        # 例: version.name semantics.meaning="产品内唯一" → 加 AND product_id = ?
-        # 规则: 检测 bk_field.semantics.meaning 含"X内唯一", 自动找对应 FK 字段
+        # [BMRD 2026-06-14 FIX] 语义作用域兜底：无替代键/冲突键声明的对象仍按
+        # semantics.meaning 关键词补 FK 作用域（如「产品内唯一」→ product_id）。
+        # 已声明组合键的对象，组内 FK 条件已存在，此处自动跳过。
         for bk_field, _ in bk_values:
             meaning = (getattr(bk_field.semantics, 'meaning', '') or '').lower()
             scope_fk_map = {
@@ -628,8 +641,6 @@ class MetadataDrivenValidator:
                             if fk_value is not None and f"{fk_field.db_column} = ?" not in where_clauses:
                                 where_clauses.append(f"{fk_field.db_column} = ?")
                                 params.append(fk_value)
-                                import logging
-                                logging.info(f"[BusinessKey] BUG-V006 fix: 加 {fk_field.db_column}={fk_value} 到唯一检查")
                     break
 
         query = f"SELECT id FROM {meta_object.table_name} WHERE {' AND '.join(where_clauses)}"
@@ -641,24 +652,31 @@ class MetadataDrivenValidator:
             cursor = self.ds.execute(query, tuple(params))
             row = cursor.fetchone()
             if row:
-                bk_field_names = "、".join([f.name for f, v in bk_values])
-                bk_value_str = " + ".join([v for f, v in bk_values])
-                # [NEW v1.2.13 2026-06-19] 单字段时不显示"组合"
-                if len(bk_values) == 1:
-                    msg_key = "validation.object.business_key_single"
-                    msg_params = {"field_name": bk_values[0][0].name, "value": bk_values[0][1]}
+                field_names = "、".join([f.name for f, v in bk_values])
+                value_str = " + ".join([v for f, v in bk_values])
+                if group.source == SOURCE_ALTERNATIVE:
+                    i18n_key = "validation.object.alternative_key_duplicate"
+                    msg_params = {"key_name": group.key_id, "values": value_str}
+                elif len(bk_values) == 1:
+                    i18n_key = "validation.object.business_key_single"
+                    msg_params = {
+                        "field_name": bk_values[0][0].name,
+                        "value": bk_values[0][1],
+                    }
                 else:
-                    msg_key = "validation.object.business_key_composite"
-                    msg_params = {"field_names": bk_field_names, "values": bk_value_str}
-                return [ValidationDetail(
-                    rule="business_key_composite",
-                    message=ValidationMessageRegistry.get(msg_key, **msg_params),
-                    i18n_key=msg_key,
-                    params=msg_params
-                )]
+                    i18n_key = "validation.object.business_key_composite"
+                    msg_params = {"field_names": field_names, "values": value_str}
+                return ValidationDetail(
+                    rule=("alternative_key_duplicate"
+                          if group.source == SOURCE_ALTERNATIVE
+                          else "business_key_composite"),
+                    message=ValidationMessageRegistry.get(i18n_key, **msg_params),
+                    i18n_key=i18n_key,
+                    params=msg_params,
+                )
         except Exception:
             pass
-        return []
+        return None
 
     def _check_unique_indexes(self, meta_object: 'MetaObject', data: Dict[str, Any],
                                exclude_id: Any = None) -> List[ValidationDetail]:

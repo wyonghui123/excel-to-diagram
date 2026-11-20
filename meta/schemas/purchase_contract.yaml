@@ -124,6 +124,23 @@ approval:
   table: purchase_contracts
   amount_fields: [net_amount, gross_amount]
 
+alternative_keys:
+  - id: contract_no
+    fields: [contract_no]
+    unique: true
+    lookup: true
+
+field_sets:
+  - id: export_min
+    name: 最简导出
+    fields: [contract_no, contract_date, supplier_party_id, status, currency_id,
+             net_amount, tax_amount, gross_amount]
+  - id: print_header
+    name: 打印表头
+    fields: [contract_no, contract_title, supplier_party_id, contract_date,
+             effective_from, effective_to, status, approval_status, currency_id,
+             net_amount, tax_amount, gross_amount]
+
 fields:
   - id: id
     name: ID

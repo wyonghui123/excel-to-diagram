@@ -98,6 +98,33 @@ def _strip_party_detail_section(config: dict) -> None:
         ]
 
 
+@meta_bp.route('/objects/<object_type>/field-sets', methods=['GET'])
+def list_object_field_sets(object_type: str):
+    """对象声明的 FieldSet 清单（导出 / 导入模板 / 打印候选共用）。
+
+    契约：200 → {'success': True, 'data': [{id, name, fields, deprecated}], 'total': n}
+    未声明 field_sets 的对象返回空列表（不是 404）；对象不存在返回 404。
+    """
+    _ensure_fresh_meta()
+    obj = registry.get(object_type)
+    if not obj:
+        return jsonify({
+            'success': False,
+            'error': f'Object type not found: {object_type}',
+        }), 404
+
+    data = [
+        {
+            'id': fs.id,
+            'name': fs.name or fs.id,
+            'fields': list(fs.fields),
+            'deprecated': bool(fs.deprecated),
+        }
+        for fs in (getattr(obj, 'field_sets', None) or [])
+    ]
+    return jsonify({'success': True, 'data': data, 'total': len(data)})
+
+
 @meta_bp.route('/objects', methods=['GET'])
 def list_objects():
     """获取所有对象类型列表"""

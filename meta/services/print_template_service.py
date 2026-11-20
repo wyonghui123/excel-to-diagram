@@ -106,16 +106,37 @@ def _child_sections(obj: Any) -> List[Any]:
 
 # ------------------------------------------------------------- 白名单派生
 
-def derive_variables(bo_code: str) -> Dict[str, Any]:
-    """派生单打印接入点的变量白名单（不落库、无时间戳，便于漂移比对）。"""
+def _resolve_field_set(obj: Any, field_set: str) -> Any:
+    """取对象声明的 field_set；未声明即报 field_set_unknown（400）。"""
+    declared = {
+        fs.id: fs for fs in (getattr(obj, 'field_sets', None) or [])
+    }
+    resolved = declared.get(str(field_set))
+    if resolved is None:
+        raise PrintTemplateError(
+            'field_set_unknown',
+            '对象 %s 未声明 field_set: %s' % (getattr(obj, 'id', ''), field_set))
+    return resolved
+
+
+def derive_variables(bo_code: str, field_set: Optional[str] = None) -> Dict[str, Any]:
+    """派生单打印接入点的变量白名单（不落库、无时间戳，便于漂移比对）。
+
+    field_set 传入时只收窄根对象 fields 候选（collections 与签名不变）；
+    不传时与改造前逐字段一致。
+    """
     obj = _meta_object(bo_code)
     if obj is None:
         raise PrintTemplateError('bo_not_found', '未知 BO: %s' % bo_code)
+    fields = _field_map(obj)
+    if field_set:
+        allowed = set(_resolve_field_set(obj, field_set).fields)
+        fields = {k: v for k, v in fields.items() if k in allowed}
     variables: Dict[str, Any] = {
         'bo_code': bo_code,
         'root': ROOT_ALIAS,
         'literals': list(LITERAL_VALUES),
-        'fields': _field_map(obj),
+        'fields': fields,
         'collections': {},
         # 租户变量：值在渲染期由 tenant_summary() 注入，快照只声明可用字段
         'tenant': {

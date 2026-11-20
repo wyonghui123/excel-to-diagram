@@ -1010,6 +1010,33 @@ class ImportExportConfig:
 
 
 @dataclass
+class MetaAlternativeKey:
+    """替代键声明（身份语义 SSOT 的第一优先级来源）。
+
+    单一解析规则见 meta/core/business_key_resolver.py；本类只承载声明，
+    不自行决定唯一性/反查行为（由解析器统一裁决）。
+    """
+    id: str                                       # 键标识（对象内唯一）
+    fields: List[str] = field(default_factory=list)  # 字段 id，按声明顺序
+    unique: bool = True                           # False = 仅反查，不建唯一索引
+    lookup: bool = False                          # 是否开放按键反查（默认关闭，显式声明才暴露）
+    primary: bool = False                         # 主身份键；每对象最多 1 个
+
+
+@dataclass
+class MetaFieldSet:
+    """命名的非渲染字段子集（导出 / 导入模板 / 打印候选共用清单）。
+
+    与 ui_view_config 的分工：本类只承载「导出/打印/集成」的字段子集，
+    不决定列表列、表单分区等渲染布局。v1 只做缩窄，不做权限放大。
+    """
+    id: str                                       # 对象内唯一，不可改名
+    name: str = ""
+    fields: List[str] = field(default_factory=list)  # 本对象非 virtual 字段 id
+    deprecated: bool = False                      # 废弃标记（v1 只透出，不拦截使用）
+
+
+@dataclass
 class AuditActionConfig:
     """单个动作的审计配置"""
     enabled: bool = True
@@ -1200,6 +1227,12 @@ class MetaObject:
     
     # 导入导出配置
     import_export: ImportExportConfig = field(default_factory=ImportExportConfig)
+
+    # 替代键声明（优先于 semantics.business_key / import_export.conflict_key）
+    alternative_keys: List[MetaAlternativeKey] = field(default_factory=list)
+
+    # [FieldSet 2026-11-20] 命名的非渲染字段子集（导出/导入模板/打印候选）
+    field_sets: List[MetaFieldSet] = field(default_factory=list)
     
     # 审计日志配置
     audit: AuditConfig = field(default_factory=AuditConfig)

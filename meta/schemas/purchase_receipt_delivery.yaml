@@ -26,6 +26,15 @@ import_export:
 semantics:
   category: receipt_anchor
 
+field_sets:
+  - id: export_min
+    name: 最简导出
+    fields: [receipt_no, receipt_date, supplier_party_id, source_doc_no, status]
+  - id: print_header
+    name: 打印表头
+    fields: [receipt_no, receipt_date, supplier_party_id, supplier_delivery_no,
+             source_doc_no, deliver_to_location_id, status]
+
 fields:
   - id: id
     name: ID

@@ -42,6 +42,18 @@ IMPORT_ERRORS_GLOBAL_CAP = 2000
 IMPORT_MODES = ('create', 'upsert', 'update_only', 'delete')
 
 
+class FieldSetUnknownError(ValueError):
+    """导出/导入模板引用了对象未声明的 field_set（API 映射为 400）。"""
+
+    code = 'field_set_unknown'
+
+    def __init__(self, object_type: str, field_set: str):
+        self.object_type = object_type
+        self.field_set = field_set
+        super().__init__(
+            "对象 {0} 未声明 field_set: {1}".format(object_type, field_set))
+
+
 
 # [FIX v1.2.55 2026-06-22] 删除模块级 GLOBAL_MENU_PREFIX_MAP
 # 历史: 2026-06-19 v3.20 引入时只有模块级定义 (L41-43),
@@ -1975,6 +1987,21 @@ class ImportExportService:
             trace_id=self._get_current_trace_id(),
         )
 
+    def _resolve_field_set(self, meta_obj: MetaObject, options: Optional[Dict[str, Any]]):
+        """按 options['field_set'] 取对象声明的字段集；未传返回 None。
+
+        对象未声明该 field_set（或完全未声明 field_sets）→ FieldSetUnknownError，
+        由 API 层映射为 400 field_set_unknown（禁止静默退化为全量导出）。
+        """
+        field_set_id = str((options or {}).get('field_set') or '').strip()
+        if not field_set_id:
+            return None
+        declared = {fs.id: fs for fs in (getattr(meta_obj, 'field_sets', None) or [])}
+        field_set = declared.get(field_set_id)
+        if field_set is None:
+            raise FieldSetUnknownError(meta_obj.id, field_set_id)
+        return field_set
+
     def _get_export_headers_with_editable(self, meta_obj: MetaObject, options: Optional[Dict[str, Any]], mode: str = 'update') -> tuple:
         """获取导出表头及可编辑列索引
 
@@ -2020,8 +2047,15 @@ class ImportExportService:
         def should_export_field(f):
             return self._should_export_field(meta_obj, f)
 
+        # [FieldSet 2026-11-20] 声明了 options.field_set 时先按清单缩窄，
+        # 再走 should_export_field（权限/敏感性仍是最终关卡，field_set 只缩窄）。
+        field_set = self._resolve_field_set(meta_obj, options)
+
         # 调试日志
         all_fields = list(meta_obj.fields)
+        if field_set is not None:
+            allowed = set(field_set.fields)
+            all_fields = [f for f in all_fields if f.id in allowed]
         excluded_by_default = [f for f in all_fields if f.id in default_exclude_fields]
         excluded_by_storage = [f for f in all_fields if f.storage.value == "virtual" and not hasattr(f, 'ui')]
         passed_fields = [f for f in all_fields if should_export_field(f)]

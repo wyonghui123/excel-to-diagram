@@ -83,6 +83,7 @@ _ZH_CN: Dict[str, str] = {
     # ---------- 校验：对象 / 关联 ----------
     "validation.object.business_key_single": "编号「{field_name}」值已存在：{value}",
     "validation.object.business_key_composite": "编号「{field_names}」组合值已存在：{values}",
+    "validation.object.alternative_key_duplicate": "替代键「{key_name}」值已存在：{values}",
     "validation.object.index_unique_single": "唯一性冲突：{field_name} 值已存在",
     "validation.object.index_unique": "唯一性冲突：{field_names} 组合值已存在",
     "validation.object.addability_denied": "{message}",
@@ -185,6 +186,7 @@ _EN_US: Dict[str, str] = {
     "validation.numeric.decimal_places": "{field_name} allows at most {max_places} decimal places (currently {places})",
     "validation.object.business_key_single": "Business key '{field_name}' value already exists: {value}",
     "validation.object.business_key_composite": "Business key '{field_names}' combination already exists: {values}",
+    "validation.object.alternative_key_duplicate": "Alternative key '{key_name}' already exists: {values}",
     "validation.object.index_unique_single": "Unique constraint violation: {field_name} value already exists",
     "validation.object.index_unique": "Unique constraint violation: {field_names} combination already exists",
     "validation.object.addability_denied": "{message}",

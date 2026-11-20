@@ -629,8 +629,30 @@ class SchemaGenerator:
             return []
         
         from meta.core.index_rule_engine import IndexRuleEngine
+        from meta.core.business_key_resolver import (
+            group_db_columns, resolve_index_keys, unique_index_name,
+        )
         rule_engine = IndexRuleEngine()
         all_indexes = rule_engine.derive_indexes(meta_object)
+
+        # [keys SSOT 2026-11-20] 身份解析器产出的唯一索引（alternative_key / conflict_key）。
+        # 与规则引擎的 business_key 单列索引统一口径：更宽的组生效，被包含的窄索引不再单独建。
+        declared_unique = {
+            tuple(getattr(index, "fields", []) or [])
+            for index in (meta_object.indexes or [])
+            if getattr(index, "unique", False)
+        }
+        resolver_cols_all = []
+        resolver_entries = []
+        for group in resolve_index_keys(meta_object):
+            columns = group_db_columns(meta_object, group)
+            if not columns:
+                continue
+            resolver_cols_all.append(columns)
+            if tuple(group.field_ids) in declared_unique:
+                # YAML 已显式声明等价唯一索引，避免重复创建
+                continue
+            resolver_entries.append(columns)
         
         indexes = []
         for index in all_indexes:
@@ -654,6 +676,12 @@ class SchemaGenerator:
                         columns.append(field.db_column)
             
             if not columns:
+                continue
+
+            # [keys SSOT] 解析器组已覆盖的 unique 索引（相等或真子集）在此抑制，
+            # 由下方 resolver_entries 统一产出，避免同一约束出现两种名字。
+            if index.unique and any(set(columns) <= set(group_cols)
+                                    for group_cols in resolver_cols_all):
                 continue
 
             # [T7.6] 租户表的唯一索引补 tenant_id 前导列，避免新表跨租户同值冲突
@@ -682,6 +710,20 @@ class SchemaGenerator:
                         idx_name, meta_object.table_name, columns_str
                     )
                 )
+
+        # [keys SSOT 2026-11-20] 解析器唯一索引：列集合固定 (tenant_id?, <键列>)
+        for key_columns in resolver_entries:
+            out_columns = list(key_columns)
+            if resolve_tenancy(meta_object) == "tenant":
+                if not any(str(col).lower() == "tenant_id" for col in out_columns):
+                    out_columns = ["tenant_id"] + out_columns
+            indexes.append(
+                "CREATE UNIQUE INDEX IF NOT EXISTS {0} ON {1}({2})".format(
+                    unique_index_name(meta_object.table_name, key_columns),
+                    meta_object.table_name,
+                    ", ".join(out_columns),
+                )
+            )
 
         # [租户 P1 2026-11-17] 租户过滤索引（与 v286 迁移生成的索引同名）
         # [阶段二 2026-11-19] 写锚不拥有物理表，索引由主对象生成，避免同名 DDL 重复

@@ -111,6 +111,23 @@ transitions:
     to: reversed
     action: reverse
 
+alternative_keys:
+  - id: delivery_no
+    fields: [delivery_no]
+    unique: true
+    lookup: true
+
+field_sets:
+  - id: export_min
+    name: 最简导出
+    fields: [delivery_no, doc_type, direction, order_no, from_party_id,
+             to_party_id, planned_date, status]
+  - id: print_header
+    name: 打印表头
+    fields: [delivery_no, doc_type, direction, order_no, from_party_id,
+             from_location_id, to_party_id, to_location_id, to_address_text,
+             carrier_name, tracking_no, planned_date, status]
+
 fields:
   - id: id
     name: ID

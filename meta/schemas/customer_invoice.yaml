@@ -76,6 +76,23 @@ numbering:
   date_field: invoice_date
   type_table: type_definitions
 
+alternative_keys:
+  - id: invoice_no
+    fields: [invoice_no]
+    unique: true
+    lookup: true
+
+field_sets:
+  - id: export_min
+    name: 最简导出
+    fields: [invoice_no, invoice_date, customer_account_id, status, currency_id,
+             net_amount, tax_amount, gross_amount]
+  - id: print_header
+    name: 打印表头
+    fields: [invoice_no, invoice_date, customer_account_id, bill_to_account_id,
+             bill_to_address_text, tax_registration_no, status, currency_id,
+             net_amount, tax_amount, gross_amount]
+
 fields:
   - id: id
     name: ID

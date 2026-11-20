@@ -54,6 +54,13 @@ org_scope:
 semantics:
   category: core_entity
 
+alternative_keys:
+  - id: code
+    fields: [code]
+    unique: true
+    lookup: true
+    primary: true
+
 fields:
   - id: id
     name: ID

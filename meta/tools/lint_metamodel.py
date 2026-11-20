@@ -1343,6 +1343,154 @@ def lint_ui_config(docs=None) -> tuple:
     return violations, scanned
 
 
+def lint_business_keys(docs=None):
+    """身份键声明 lint（alternative_keys / import_export.conflict_key）。
+
+    - alternative_keys 段结构、id 唯一、fields 非空且字段存在、非 virtual；
+    - 每对象最多 1 个 primary，且 primary 必须 unique；
+    - 同对象内两个键字段集合完全相同 → 重复声明；
+    - conflict_key 的每个字段必须存在（存量 30+ 声明一次性受检）。
+
+    返回 (violations, scanned)。
+    """
+    violations = []
+    scanned = 0
+    for label, raw in _iter_raw_docs(docs):
+        if not isinstance(raw, dict) or raw.get("_error"):
+            continue
+        fields = raw.get("fields") or []
+        field_map = {
+            f.get("id"): f for f in fields
+            if isinstance(f, dict) and f.get("id")
+        }
+        scanned += 1
+
+        declared_sets = {}
+        seen_ids = set()
+        primary_count = 0
+        keys = raw.get("alternative_keys")
+
+        if keys is not None and not isinstance(keys, list):
+            violations.append((label, "alternative_keys", "必须是列表"))
+            keys = []
+        for index, item in enumerate(keys or []):
+            where = "alternative_keys[%d]" % index
+            if not isinstance(item, dict):
+                violations.append((label, where, "必须是映射"))
+                continue
+            key_id = str(item.get("id") or "").strip()
+            if not key_id:
+                violations.append((label, where, "缺少 id"))
+                continue
+            where = "alternative_keys.%s" % key_id
+            if key_id in seen_ids:
+                violations.append((label, where, "id 重复"))
+            seen_ids.add(key_id)
+
+            key_fields = item.get("fields")
+            if not isinstance(key_fields, list) or not key_fields:
+                violations.append((label, where, "fields 必须是非空列表"))
+                continue
+            field_ok = True
+            for field_id in key_fields:
+                if not isinstance(field_id, str) or field_id not in field_map:
+                    violations.append((label, where, "字段不存在: %r" % (field_id,)))
+                    field_ok = False
+                    continue
+                field = field_map[field_id]
+                semantics = field.get("semantics") or {}
+                if field.get("storage") == "virtual" or (
+                        isinstance(semantics, dict) and semantics.get("virtual")):
+                    violations.append((label, where, "字段 %s 是 virtual" % field_id))
+                    field_ok = False
+            if not field_ok:
+                continue
+
+            field_set = frozenset(key_fields)
+            if field_set in declared_sets:
+                violations.append(
+                    (label, where, "与 %s 字段集合完全相同" % declared_sets[field_set]))
+            else:
+                declared_sets[field_set] = where
+
+            if item.get("primary") is True:
+                primary_count += 1
+                if primary_count > 1:
+                    violations.append((label, where, "primary 替代键最多 1 个"))
+                if item.get("unique") is False:
+                    violations.append((label, where, "primary 必须 unique"))
+
+        import_export = raw.get("import_export")
+        conflict_key = import_export.get("conflict_key") if isinstance(import_export, dict) else None
+        if isinstance(conflict_key, str) and conflict_key.strip():
+            parts = [p.strip() for p in conflict_key.replace("，", ",").split(",") if p.strip()]
+            for field_id in parts:
+                if field_id not in field_map:
+                    violations.append(
+                        (label, "import_export.conflict_key", "字段不存在: %s" % field_id))
+
+    return violations, scanned
+
+
+def lint_field_sets(docs=None):
+    """FieldSet 声明 lint（field_sets）。
+
+    - field_sets 段结构、id 唯一、fields 非空且字段存在、非 virtual；
+    - 未声明 field_sets 的对象不参与（零影响）。
+
+    返回 (violations, scanned)。
+    """
+    violations = []
+    scanned = 0
+    for label, raw in _iter_raw_docs(docs):
+        if not isinstance(raw, dict) or raw.get("_error"):
+            continue
+        fields = raw.get("fields") or []
+        field_map = {
+            f.get("id"): f for f in fields
+            if isinstance(f, dict) and f.get("id")
+        }
+        scanned += 1
+
+        sets = raw.get("field_sets")
+        if sets is None:
+            continue
+        if not isinstance(sets, list):
+            violations.append((label, "field_sets", "必须是列表"))
+            continue
+
+        seen_ids = set()
+        for index, item in enumerate(sets):
+            where = "field_sets[%d]" % index
+            if not isinstance(item, dict):
+                violations.append((label, where, "必须是映射"))
+                continue
+            set_id = str(item.get("id") or "").strip()
+            if not set_id:
+                violations.append((label, where, "缺少 id"))
+                continue
+            where = "field_sets.%s" % set_id
+            if set_id in seen_ids:
+                violations.append((label, where, "id 重复"))
+            seen_ids.add(set_id)
+
+            set_fields = item.get("fields")
+            if not isinstance(set_fields, list) or not set_fields:
+                violations.append((label, where, "fields 必须是非空列表"))
+                continue
+            for field_id in set_fields:
+                if not isinstance(field_id, str) or field_id not in field_map:
+                    violations.append((label, where, "字段不存在: %r" % (field_id,)))
+                    continue
+                field = field_map[field_id]
+                semantics = field.get("semantics") or {}
+                if field.get("storage") == "virtual" or (
+                        isinstance(semantics, dict) and semantics.get("virtual")):
+                    violations.append((label, where, "字段 %s 是 virtual" % field_id))
+
+    return violations, scanned
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--relations", action="store_true",
@@ -1359,15 +1507,21 @@ def main() -> int:
                         help="R24/R28 能力维度单层承运 lint")
     parser.add_argument("--ui-config", action="store_true",
                         help="R-UI-01..08 ui_view_config / variants / 条件文法 lint")
+    parser.add_argument("--keys", action="store_true",
+                        help="身份键声明 lint（alternative_keys / conflict_key）")
+    parser.add_argument("--field-sets", action="store_true",
+                        help="FieldSet 声明 lint（field_sets 引用/非 virtual/id 唯一）")
     parser.add_argument("--all", action="store_true",
                         help="全部已实现 lint（relations + actions + permissions + "
-                             "doc-flow + field-policies + capabilities + ui-config）")
+                             "doc-flow + field-policies + capabilities + ui-config + "
+                             "keys + field-sets）")
     args = parser.parse_args()
 
     # 无参数时默认执行全部已实现项，便于直接 `python meta/tools/lint_metamodel.py`
     run_all = args.all or not (
         args.relations or args.actions or args.permissions or args.doc_flow
-        or args.field_policies or args.capabilities or args.ui_config
+        or args.field_policies or args.capabilities or args.ui_config or args.keys
+        or args.field_sets
     )
 
     failed = False
@@ -1431,6 +1585,22 @@ def main() -> int:
         for file_label, field, reason in violations:
             print("[ui-config] %s :: %s — %s" % (file_label, field, reason))
         print("[ui-config] %d ui_view_config(s) scanned, %d violation(s)"
+              % (scanned, len(violations)))
+        failed = failed or bool(violations)
+
+    if run_all or args.keys:
+        violations, scanned = lint_business_keys()
+        for file_label, where, reason in violations:
+            print("[keys] %s :: %s — %s" % (file_label, where, reason))
+        print("[keys] %d schema(s) scanned, %d violation(s)"
+              % (scanned, len(violations)))
+        failed = failed or bool(violations)
+
+    if run_all or args.field_sets:
+        violations, scanned = lint_field_sets()
+        for file_label, where, reason in violations:
+            print("[field-sets] %s :: %s — %s" % (file_label, where, reason))
+        print("[field-sets] %d schema(s) scanned, %d violation(s)"
               % (scanned, len(violations)))
         failed = failed or bool(violations)
 

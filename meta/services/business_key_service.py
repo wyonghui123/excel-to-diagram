@@ -14,6 +14,31 @@ from meta.core.yaml_loader import registry
 logger = logging.getLogger(__name__)
 
 
+def _display_key_fields(meta_obj):
+    """展示键字段（单一事实源优先，其他对象零回归）。
+
+    - 对象声明了 ``alternative_keys`` 且解析出主键分组：用声明顺序（新能力）；
+    - 否则沿用 ``semantics.business_key`` + ``import_order``（历史口径，含
+      conflict_key / 纯 business_key 对象），保证既有展示完全不变。
+    """
+    from meta.core.business_key_resolver import (
+        SOURCE_ALTERNATIVE,
+        resolve_primary_key,
+    )
+
+    group = resolve_primary_key(meta_obj)
+    if group is not None and group.source == SOURCE_ALTERNATIVE:
+        field_map = {f.id: f for f in meta_obj.fields}
+        picked = [field_map[fid] for fid in group.field_ids if fid in field_map]
+        if picked:
+            return picked, False
+
+    return [
+        f for f in meta_obj.fields
+        if f.semantics and f.semantics.business_key
+    ], True
+
+
 class BusinessKeyService:
     """
     业务键转换服务
@@ -64,10 +89,9 @@ class BusinessKeyService:
                 logger.warning(f"Object type '{object_type}' not found in registry")
                 return f"{object_type}:{object_id}"
             
-            bk_fields = [
-                f for f in meta_obj.fields
-                if f.semantics and f.semantics.business_key
-            ]
+            # [身份语义 SSOT 2026-11-20] 声明了 alternative_keys 的对象与
+            # 校验/索引/反查同源；未声明的对象沿用历史 business_key 口径。
+            bk_fields, legacy_order = _display_key_fields(meta_obj)
 
             # [FIX 2026-06-11] Fallback: 当没有 business_key: true 字段时 (e.g. annotation),
             # 按 display_name_field / display_name semantic / name-like 字段构造展示名
@@ -78,7 +102,15 @@ class BusinessKeyService:
                 logger.warning(f"No business_key fields defined for '{object_type}'")
                 return f"{object_type}:{object_id}"
 
-            bk_fields_sorted = sorted(bk_fields, key=lambda f: f.semantics.import_order if f.semantics.import_order is not None else 100)
+            if legacy_order:
+                bk_fields_sorted = sorted(
+                    bk_fields,
+                    key=lambda f: (
+                        f.semantics.import_order
+                        if f.semantics and f.semantics.import_order is not None
+                        else 100))
+            else:
+                bk_fields_sorted = bk_fields
             
             field_names = []
             for f in bk_fields_sorted:
@@ -225,17 +257,23 @@ class BusinessKeyService:
                     results[(object_type, object_id)] = f"{object_type}:{object_id}"
                 continue
             
-            bk_fields = [
-                f for f in meta_obj.fields 
-                if f.semantics and f.semantics.business_key
-            ]
-            
+            # [身份语义 SSOT 2026-11-20] 与 id_to_business_key 同源
+            bk_fields, legacy_order = _display_key_fields(meta_obj)
+
             if not bk_fields:
                 for object_id in object_ids:
                     results[(object_type, object_id)] = f"{object_type}:{object_id}"
                 continue
-            
-            bk_fields_sorted = sorted(bk_fields, key=lambda f: f.semantics.import_order if f.semantics.import_order is not None else 100)
+
+            if legacy_order:
+                bk_fields_sorted = sorted(
+                    bk_fields,
+                    key=lambda f: (
+                        f.semantics.import_order
+                        if f.semantics and f.semantics.import_order is not None
+                        else 100))
+            else:
+                bk_fields_sorted = bk_fields
             
             field_names = []
             for f in bk_fields_sorted:

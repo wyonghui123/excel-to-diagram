@@ -1251,6 +1251,84 @@ def evaluate_bo_conditions(object_type):
     return ok(result)
 
 
+@bo_bp.route('/<object_type>/lookup', methods=['GET'])
+@login_required
+@declare_permission('crud_read')
+def lookup_bo_by_alternative_key(object_type):
+    """按键反查单条记录（仅 ``alternative_keys`` 中 ``lookup: true`` 的键）。
+
+    读取链与详情接口一致（dim scope + bo.read + 脱敏），不另写 SQL 裁剪（R13）；
+    租户谓词由 sql_adapters 重写层注入，不手拼 tenant_id。
+    """
+    from meta.core.business_key_resolver import group_db_columns, resolve_lookup_keys
+
+    meta_obj = registry.get(object_type)
+    if meta_obj is None:
+        return error_response('对象不存在或无访问权限', status=404)
+
+    key_id = (request.args.get('key') or '').strip()
+    lookup_groups = resolve_lookup_keys(meta_obj)
+    group = next((g for g in lookup_groups if g.key_id == key_id), None)
+    if group is None:
+        return error_response(
+            '替代键不支持反查: {0}'.format(key_id or '(missing)'),
+            error_code='alternative_key_unknown',
+            status=400,
+            errors=[{
+                'message': '可用键: ' + ', '.join(g.key_id for g in lookup_groups)
+            }],
+        )
+
+    raw_value = request.args.get('value')
+    if raw_value is None or not str(raw_value).strip():
+        return error_response(
+            '缺少 value 参数', error_code='lookup_invalid_value', status=400)
+    if len(group.field_ids) > 1:
+        values = [part.strip() for part in str(raw_value).split(',')]
+    else:
+        values = [str(raw_value)]
+    if len(values) != len(group.field_ids) or any(v == '' for v in values):
+        return error_response(
+            '替代键 {0} 需要 {1} 个值'.format(group.key_id, len(group.field_ids)),
+            error_code='lookup_invalid_value',
+            status=400,
+        )
+
+    columns = group_db_columns(meta_obj, group)
+    if not columns:
+        return error_response(
+            '替代键缺少持久化列', error_code='alternative_key_unknown', status=400)
+
+    where = ' AND '.join('{0} = ?'.format(col) for col in columns)
+    rows = _get_data_source().query(
+        'SELECT id FROM {0} WHERE {1} LIMIT 2'.format(meta_obj.table_name, where),
+        values)
+    if not rows:
+        return error_response('对象不存在或无访问权限', status=404)
+    if len(rows) > 1:
+        return error_response(
+            '按键反查命中多条', error_code='lookup_ambiguous', status=409)
+
+    obj_id = (rows[0] or {}).get('id')
+    if _check_single_bo_in_dim_scope(object_type, obj_id):
+        return error_response('对象不存在或无访问权限', status=404)
+    result = _get_bo().read(object_type, obj_id)
+    if not result.success:
+        return error_response(result.message, status=404)
+
+    record = mask_record(object_type, result.data)
+    fields = [f.strip() for f in (request.args.get('fields') or '').split(',')
+              if f.strip()]
+    if fields:
+        record = {k: v for k, v in record.items() if k in fields or k == 'id'}
+    return ok({
+        'id': obj_id,
+        'key_id': group.key_id,
+        'values': dict(zip(group.field_ids, values)),
+        'record': record,
+    })
+
+
 @bo_bp.route('/<object_type>/<path:obj_id>', methods=['GET'])
 @login_required
 def read_bo_by_string_id(object_type, obj_id):

@@ -148,6 +148,8 @@ from meta.core.models import (
     MetaFunction,
     SemanticAnnotation,
     ImportExportConfig,
+    MetaAlternativeKey,
+    MetaFieldSet,
     FieldType,
     RelationType,
     ActionType,
@@ -531,6 +533,159 @@ def parse_import_export_config(data: Dict[str, Any]) -> ImportExportConfig:
         conflict_key=data.get("conflict_key", ""),
         description_for_agent=data.get("description_for_agent", ""),
     )
+
+
+def parse_alternative_keys(raw: Any, fields: List[MetaField],
+                           obj_id: str = "",
+                           source_file: str = "") -> List[MetaAlternativeKey]:
+    """解析 ``alternative_keys:`` 段（身份语义 SSOT）。
+
+    声明错误在加载期直接失败（与 metrics 段同口径），避免「写了不生效」：
+      · 段必须是列表，项必须是映射；
+      · id 必填且对象内唯一；
+      · fields 必须是非空字段 id 列表，且字段存在、非 virtual；
+      · 每对象最多 1 个 primary，且 primary 必须 unique。
+    """
+    if raw in (None, ""):
+        return []
+    if not isinstance(raw, list):
+        raise ValueError(
+            "[keys] {0}: alternative_keys 必须是列表（{1}）".format(
+                obj_id, source_file or "?"))
+    field_map = {f.id: f for f in fields}
+    seen_ids = set()
+    primary_count = 0
+    result: List[MetaAlternativeKey] = []
+    for index, item in enumerate(raw):
+        if not isinstance(item, dict):
+            raise ValueError(
+                "[keys] {0}: alternative_keys[{1}] 必须是映射".format(
+                    obj_id, index))
+        key_id = str(item.get("id") or "").strip()
+        if not key_id:
+            raise ValueError(
+                "[keys] {0}: alternative_keys[{1}] 缺少 id".format(obj_id, index))
+        if key_id in seen_ids:
+            raise ValueError(
+                "[keys] {0}: alternative_keys id 重复: {1}".format(obj_id, key_id))
+        seen_ids.add(key_id)
+
+        raw_fields = item.get("fields")
+        if not isinstance(raw_fields, list) or not raw_fields:
+            raise ValueError(
+                "[keys] {0}.{1}: fields 必须是非空列表".format(obj_id, key_id))
+        key_fields: List[str] = []
+        for raw_field in raw_fields:
+            if not isinstance(raw_field, str) or not raw_field.strip():
+                raise ValueError(
+                    "[keys] {0}.{1}: fields 含非法项 {2!r}".format(
+                        obj_id, key_id, raw_field))
+            field_id = raw_field.strip()
+            field = field_map.get(field_id)
+            if field is None:
+                raise ValueError(
+                    "[keys] {0}.{1}: 字段 {2!r} 不存在".format(
+                        obj_id, key_id, field_id))
+            if (getattr(field.storage, "value", "") == "virtual"
+                    or bool(getattr(field.semantics, "virtual", False))):
+                raise ValueError(
+                    "[keys] {0}.{1}: 字段 {2!r} 是 virtual，不能作为替代键".format(
+                        obj_id, key_id, field_id))
+            key_fields.append(field_id)
+
+        unique = bool(item.get("unique", True))
+        primary = bool(item.get("primary", False))
+        if primary:
+            primary_count += 1
+            if primary_count > 1:
+                raise ValueError(
+                    "[keys] {0}: primary 替代键最多 1 个".format(obj_id))
+            if not unique:
+                raise ValueError(
+                    "[keys] {0}.{1}: primary 必须 unique".format(obj_id, key_id))
+
+        result.append(MetaAlternativeKey(
+            id=key_id,
+            fields=key_fields,
+            unique=unique,
+            lookup=bool(item.get("lookup", False)),
+            primary=primary,
+        ))
+
+    # primary 与字段级 business_key 是同一事实的两种写法，必须一致（禁止双真源）
+    primary_keys = [key for key in result if key.primary]
+    if primary_keys:
+        business_fields = {
+            field.id for field in fields
+            if getattr(getattr(field, "semantics", None), "business_key", False)
+            and getattr(getattr(field, "storage", None), "value", "") != "virtual"
+            and not getattr(getattr(field, "semantics", None), "virtual", False)
+        }
+        if business_fields:
+            primary_fields = set(primary_keys[0].fields)
+            if primary_fields != business_fields:
+                raise ValueError(
+                    "[keys] {0}.{1}: primary 与 business_key 不一致"
+                    "（primary={2}, business_key={3}）".format(
+                        obj_id, primary_keys[0].id,
+                        sorted(primary_fields), sorted(business_fields)))
+    return result
+
+
+def parse_field_sets(raw: Any, obj_id: str = "",
+                     source_file: str = "") -> List[MetaFieldSet]:
+    """解析 ``field_sets:`` 段（命名的非渲染字段子集）。
+
+    加载期只做结构校验（引用存在性 / virtual 交由 lint_metamodel --field-sets）：
+      · 段必须是列表，项必须是映射；
+      · id 必填且对象内唯一；
+      · fields 必须是非空字符串列表，同一集合内不重复。
+    """
+    if raw in (None, ""):
+        return []
+    if not isinstance(raw, list):
+        raise ValueError(
+            "[field-set] {0}: field_sets 必须是列表（{1}）".format(
+                obj_id, source_file or "?"))
+    seen_ids = set()
+    result: List[MetaFieldSet] = []
+    for index, item in enumerate(raw):
+        if not isinstance(item, dict):
+            raise ValueError(
+                "[field-set] {0}: field_sets[{1}] 必须是映射".format(obj_id, index))
+        set_id = str(item.get("id") or "").strip()
+        if not set_id:
+            raise ValueError(
+                "[field-set] {0}: field_sets[{1}] 缺少 id".format(obj_id, index))
+        if set_id in seen_ids:
+            raise ValueError(
+                "[field-set] {0}: field_sets id 重复: {1}".format(obj_id, set_id))
+        seen_ids.add(set_id)
+
+        raw_fields = item.get("fields")
+        if not isinstance(raw_fields, list) or not raw_fields:
+            raise ValueError(
+                "[field-set] {0}.{1}: fields 必须是非空列表".format(obj_id, set_id))
+        fields: List[str] = []
+        for raw_field in raw_fields:
+            if not isinstance(raw_field, str) or not raw_field.strip():
+                raise ValueError(
+                    "[field-set] {0}.{1}: fields 含非法项 {2!r}".format(
+                        obj_id, set_id, raw_field))
+            field_id = raw_field.strip()
+            if field_id in fields:
+                raise ValueError(
+                    "[field-set] {0}.{1}: 字段 {2!r} 重复".format(
+                        obj_id, set_id, field_id))
+            fields.append(field_id)
+
+        result.append(MetaFieldSet(
+            id=set_id,
+            name=str(item.get("name") or ""),
+            fields=fields,
+            deprecated=bool(item.get("deprecated", False)),
+        ))
+    return result
 
 
 def parse_audit_action_config(data: Dict[str, Any]) -> "AuditActionConfig":
@@ -3333,6 +3488,10 @@ _KNOWN_OBJECT_KEYS = frozenset({
     # 删除 / 审计 / 权限 / 导入导出
     "deletability", "addability", "deletion_policy", "audit", "audit_levels",
     "authorization", "security", "import_export", "routes",
+    # [keys SSOT 2026-11-20] 替代键声明（身份语义单一来源）
+    "alternative_keys",
+    # [FieldSet 2026-11-20] 命名的非渲染字段子集（导出/导入模板/打印候选）
+    "field_sets",
     "soft_delete", "soft_delete_field", "soft_delete_value",
     "soft_delete_undelete_value",
     # 编号 / 状态机 / 修订 / 单据六件套 / 行级策略
@@ -3476,6 +3635,11 @@ def parse_meta_object(data: Dict[str, Any], source_file: str = "") -> MetaObject
         parent_object=data.get("parent_object", data.get("parent", "")),
         semantics=parse_semantics(data.get("semantics", {})),
         import_export=parse_import_export_config(data.get("import_export", {})),
+        alternative_keys=parse_alternative_keys(
+            data.get("alternative_keys"), fields,
+            data.get("id", ""), source_file),
+        field_sets=parse_field_sets(
+            data.get("field_sets"), data.get("id", ""), source_file),
         audit=parse_audit_config(data.get("audit", {})),
         analytical_model=data.get("analytical_model", {}),
         # [Rule Model M6a-3 2026-11-10] 派生度量声明（metrics: 段）
@@ -3879,7 +4043,9 @@ def ensure_crud_actions(obj: 'MetaObject') -> 'MetaObject':
 # 原子替换，避免并发进程读到半成品。持久化结构变化时 _DIR_CACHE_VERSION +1。
 # v2 (2026-11-13): UIDetailViewConfig 新增 rule_trace / amount_trace，
 #   v1 pickle 反序列化出的旧实例缺这两个属性 ⇒ asdict 抛 AttributeError。
-_DIR_CACHE_VERSION = 2
+# v3 (2026-11-20): MetaObject 新增 field_sets（FieldSet v1）；旧进程写入的
+#   v2 pickle 反序列化实例缺该属性 ⇒ 访问时 AttributeError。
+_DIR_CACHE_VERSION = 3
 
 
 def _dir_dependency_stamp() -> str:

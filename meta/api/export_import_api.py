@@ -20,7 +20,8 @@ from meta.services.import_export_service import (
     ImportExportService,
     ExportResult,
     ImportPreview,
-    ImportResult
+    ImportResult,
+    FieldSetUnknownError,
 )
 from meta.core.datasource import get_data_source
 from meta.services.manage_service import ManageService
@@ -523,6 +524,14 @@ def export_data():
             "skipped_types": skipped_types  # [H15.2 SAP风格] 返回被跳过的object_types
         })
     
+    except FieldSetUnknownError as e:
+        # [FieldSet 2026-11-20] 未声明的 field_set 是调用方参数错误 → 400
+        return jsonify({
+            "success": False,
+            "code": e.code,
+            "message": str(e),
+        }), 400
+
     except Exception as e:
         import traceback
         error_trace = traceback.format_exc()
@@ -1171,15 +1180,21 @@ def download_template(object_type):
 
         # [NEW v3.20 2026-06-19] menu_code query param
         menu_code = request.args.get('menu_code')
+        # [FieldSet 2026-11-20] 导入模板与主导出列同源：?field_set=export_min
+        field_set = (request.args.get('field_set') or '').strip()
+
+        options = {
+            "include_operation_mode": True,
+            "include_hierarchy_path": True,
+            "include_hierarchy_ids": True,
+        }
+        if field_set:
+            options["field_set"] = field_set
 
         service = get_import_export_service()
         result = service.export_template(
             [object_type],
-            {
-                "include_operation_mode": True,
-                "include_hierarchy_path": True,
-                "include_hierarchy_ids": True,
-            },
+            options,
             menu_code=menu_code,
         )
 
@@ -1198,6 +1213,14 @@ def download_template(object_type):
             as_attachment=True,
             download_name=file_name
         )
+
+    except FieldSetUnknownError as e:
+        # [FieldSet 2026-11-20] 未声明的 field_set 是调用方参数错误 → 400
+        return jsonify({
+            "success": False,
+            "code": e.code,
+            "message": str(e),
+        }), 400
 
     except Exception as e:
         import traceback

@@ -84,6 +84,22 @@ approval:
   table: requisitions
   amount_fields: []
 
+alternative_keys:
+  - id: requisition_no
+    fields: [requisition_no]
+    unique: true
+    lookup: true
+
+field_sets:
+  - id: export_min
+    name: 最简导出
+    fields: [requisition_no, need_date, requester_org_id, deliver_to_org_id,
+             status, priority]
+  - id: print_header
+    name: 打印表头
+    fields: [requisition_no, need_date, requester_org_id, deliver_to_org_id,
+             deliver_to_location_id, requested_by_party_id, status, priority]
+
 fields:
   - id: id
     name: ID
