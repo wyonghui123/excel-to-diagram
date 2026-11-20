@@ -353,19 +353,30 @@ ui_view_config:
   list:
     detail_mode: drawer
     title: 供应商寻源
-    markers:
-      overdue:
-        field: due_at
-        status_field: status
-        terminal: [awarded, cancelled, closed]
-      evaluating:
-        field: status
-        values: [evaluating]
-    queues:
-      - { id: all, label: 全部 }
-      - { id: mine, label: 我的队列, filter: { buyer_user_id: $current_user } }
-      - { id: evaluating, label: 待授标, filter: { status: evaluating } }
-      - { id: draft, label: 草稿, filter: { status: draft } }
+    # 列表筛选（平台能力为 filterFields；队列/标记需指标服务，P0 不实现）
+    filterFields:
+      - key: status
+        label: 状态
+        type: select
+        options:
+          - { value: draft, label: 草稿 }
+          - { value: published, label: 已发布 }
+          - { value: closed, label: 已截止 }
+          - { value: evaluating, label: 评估中 }
+          - { value: awarded, label: 已授标 }
+          - { value: cancelled, label: 已取消 }
+      - key: negotiation_type
+        label: 类型
+        type: select
+        options:
+          - { value: rfq, label: 询价 }
+          - { value: rfi, label: 信息邀请 }
+      - key: due_at
+        label: 截止时间
+        type: date
+      - key: buyer_user_id
+        label: 采购员
+        type: text
     columns:
       - { field: negotiation_no, width: 160, sortable: true }
       - { field: title, width: 220 }
