@@ -544,7 +544,7 @@ doc_flow:
 
 | 证据 | 位置 |
 |---|---|
-| `MetaDocumentProfile` 12 字段 | `meta/core/models.py:702-720` |
+| `MetaDocumentProfile` 12 字段 | `meta/core/models.py:703-724` |
 | document profile 查询/判别 | `meta/services/document_profile_service.py:17-50` |
 | `POOLS_BY_SOURCE_BO` / `ALL_POOLS` | `meta/core/doc_flow_schema.py:64-98`（TODO 在 `:77-79`） |
 | 谓词原子 | `meta/core/rule_atoms.py`（279 行，`exists` / `edge_consumed` / `expression_context`） |
@@ -589,8 +589,136 @@ Select-String -Path meta\services\*.py -Pattern 'InventoryPostingService' -List
 
 ---
 
-## 14. CHANGELOG
+## 14. C11 存量对象适配与二次核查（v1.1 增补）
+
+> 触发：TP-01..TP-17 完成后，复核「这批能力是否只对寄售 BO 有效、其他 BO 是否要适配」。
+> 结论：**平台代码是通用的；257 个 BO 中大多数处于「能力可用、声明未接」状态**。
+> 需要适配，但以 YAML 声明为主，平台代码只补 6 个小口子。
+
+### 14.1 实测基线（2026-11-21，只读审计）
+
+审计脚本：`.runtime/audit_profile_adoption.py`（不提交），输出 `.runtime/profile_adoption_audit.json`。
+
+| 指标 | 实测 | 解读 |
+|---|---:|---|
+| BO 对象总数 | 257 | 按 YAML 顶层 `id` 计 |
+| `document:` | 21 | 能吃到 C7 全套能力的对象 |
+| `reversal_profile` | 3 | 仅 receipt / shipment / transfer_shipment |
+| `posting_state` | 5 | 且 5/5 的 state code 都在 `states` 中（一致性通过） |
+| `snapshot_fields` | 2 | 仅 purchase_order / sales_quotation |
+| `numbering` | 7 | 其余 14 个单据靠旧编号表回落 |
+| `line_object` | 19 | 行对象声明较完整 |
+| `seeds` | 4 | sales_quotation + 3 个寄售 BO |
+| `seeds.menus` | 3 | 仅本批新增的 3 个寄售 BO |
+| `doc_effect` | 8 | 逆向/过账声明面 |
+| `doc_effect` 无可用档位 | 3 | inventory_adjustment / inventory_count / transfer_order |
+| `doc_flow.pools` | 12 个 BO | 与 TP-08 的 12 个 source_bo 一致（通过） |
+| `guards`（含声明式） | 4 个 BO | task + 3 个寄售相关对象 |
+| `skip_auto_menu: true` | 165 | 9 个行对象 + **156 个非行对象**；其中 128 个有 list 配置、80 个已有 detail |
+| `ui_view_config.detail` | 151 有 / 59 仅 list / 47 都没有 | 59 个是 C9 派生候选 |
+| 迁移文件 | 340 | 112 个写 permissions、73 个写 menus、53 个写 type_definitions、37 个写 control_parameters、27 个写 number_sequences |
+
+### 14.2 能力适用性矩阵
+
+| 能力 | 平台代码 | 当前声明覆盖 | 其他 BO 是否适用 | 适配类型 |
+|---|---|---|---|---|
+| C0/C1 声明闸门 / 引用完整性 | 通用 | 全量 YAML | 是 | 无需适配 |
+| C2 doc_flow 池 | 通用 | 12/12 | 是 | 新池只改 YAML |
+| C4 posting 原语 | 通用 | 8 个 doc_effect，仅 receipt 验证接线 | 是 | 领域逐单接线 |
+| C5 守卫泛化 | 通用 | 4 个 BO | 是 | 新守卫只改 YAML |
+| C7 document profile | 通用 | 21 个 BO，字段覆盖不均 | 是 | YAML 补声明 + 加载期校验 |
+| C8 seeds / menus | 通用 | 4 个 BO | 是 | YAML 声明 + 生成器补 menus |
+| C9 detail 派生 | 通用（TP-12） | 151 有 detail，59 仅 list | 是 | YAML/后端派生，0 前端 |
+| C10 余额/账龄 | 仅 customer_consignment 有 `balance()` | 1 个服务 | 暂不适用 | 有余额语义时按同模式接 |
+| S3 声明包 manifest | 通用入口 | 仅 2 个寄售 BO 演练 | 是 | 扩展依赖锚点 |
+
+### 14.3 平台适配（必须改代码，6 项）
+
+#### A1 `reversal_profile` 加载期校验
+
+- 现状：[yaml_loader.py](../meta/core/yaml_loader.py) 只在同一 YAML 顶层声明 `reversal_profiles` 时校验；全仓 0 个文件这么写，因此任意档位名都能通过，直到运行期 `KeyError`。
+- 目标：`parse_document_profile` 用「平台 `REVERSAL_PROFILES` ∪ 本文件 `reversal_profiles`」校验；未知档位 → 加载期 `ValueError`，错误信息给出 `difflib` 近似候选。
+- 同时把 `reversal_profiles` 加入 `declaration_schema._BO_KEYS`，避免自定义档位被未知键闸门误杀。
+- 验收：拼错档位加载即失败且含建议；现有 3 个声明与 5 个平台档位回归全绿。
+
+#### A2 `resolve_profile` 错误语义
+
+- 现状：未声明 `reversal_profile` 且对象名不在平台档位表时抛裸 `KeyError`，无法定位是「没声明」还是「档位名错」。
+- 目标：区分两种错误并带对象名、可选档位列表；保留「声明优先、对象名回落」的兼容顺序。
+- 验收：transfer_order / inventory_count / inventory_adjustment 调用时得到可读错误；receipt / customer_invoice 行为不变。
+
+#### A3 `declaration_package` 依赖锚点
+
+- 现状：闭包只跟 `document.line_object`，对靠字段引用 / `doc_flow` / 规则字面量关联的 BO，manifest 不是真闭包。
+- 目标锚点：
+  1. `document.line_object`
+  2. `fields[*].object_id` / `fields[*].value_help.object_id`（目标 YAML 存在时入闭包，不存在则记 `WARN` 并进基线）
+  3. `doc_flow.pools[*].source_bo`（若有）
+  4. 规则表达式 `exists('<bo>'` / `edge_consumed('<bo>'`
+- 验收：对 transfer_order、inventory_count、purchase_order 生成 manifest，引用对象全部入闭包；缺失依赖仍 `ERROR`。
+
+#### A4 `seed_generator` 支持 `menus`
+
+- 现状（补精）：`render_migration` 只产出 `TYPES / NUMBERING / PERMISSIONS / CONTROL_PARAMETERS / DOC_FLOW`，没有 `MENUS` 常量，`migrate()` 也不写 `menus`；而 `UPDATE_WHITELIST` 已经放了 `menus` / `menu_permissions`（`--update` 路径认识这两张表）。因此 `seeds.menus` 实际只有 `MenuAutoGenerator` 一个写点。
+- 目标：create 路径补 `MENUS` 常量与 `INSERT OR IGNORE INTO menus`（先 `_table_exists('menus')`，缺表跳过）；与 `MenuAutoGenerator` 使用同一 `menu_code`。
+- 验收：dry-run diff 可见 menus 段；连续执行两次 0 变更。
+
+#### A5 消费者精确登记
+
+- 现状：`document.number_field / business_date_field / state_field / document_type_field` 只靠 `document` 兜底（解析即算消费），"无人读"判定偏松。
+- 目标：显式登记到 `document_number_service` / `document_invariants` / 状态机 / `print_service`；`document` 兜底仅保留给确实泛化的键。
+- 验收：`test_declaration_consumers.py` 断言上述键的消费者不是 `parse_meta_object`。
+
+#### A6 菜单资格策略
+
+- 现状：165 个 `skip_auto_menu` 里 9 个行对象、156 个非行对象；不能一刀切删除，且 73 个迁移已手写 menus，存在重复风险。
+- 二次核查纠正：`menu_auto_generator.generate_all`（`:354-377`）已经在「无 `ui_view_config.list.columns`」时不生成菜单，所以「无 list 必须 skip」不是缺口；真正缺的只有「行对象（`document.line_object`）不得自动生成菜单」这一条，且它目前靠 165 个手工 `skip_auto_menu` 兜着。
+- 规则：`document.line_object` 存在 → 必须 skip（新增硬规则）；显式 `skip_auto_menu` 继续优先；其余为候选（128 个）。
+- 首批只放开 10 个高频表头 BO，逐个确认无手写菜单冲突后再扩。
+- 验收：候选清单入库/入文档；首批 10 个菜单可见且与手写菜单不重复。
+
+### 14.4 声明适配（逐 BO，YAML）
+
+| 批次 | 范围 | 改动 | 验收 |
+|---|---|---|---|
+| P3-A 档位 | 3 个 `doc_effect` 无档位对象 | 补 `document.reversal_profile` 或平台档位 | 冲销入口不再 `KeyError` |
+| P3-B 过账面 | 16 个无 `posting_state`、19 个无 `snapshot_fields` 的 document BO | 按业务补声明；`posting_state` 必须出现在 `states` | 过账锁/冻结生效，加载 0 ERROR |
+| P3-C seeds | 4/257 → 首批 3 个高变更 BO | 声明 types/numbering/permissions/control_parameters/menus，迁移由生成器产出 | 生成迁移两次幂等 |
+| P3-D detail | 59 个仅 list 的 BO | 首批 10 个由后端派生 detail | 前端 0 改动，页面可用 |
+
+### 14.5 二次核查新增发现（易遗漏）
+
+1. **aspect 字段导致假阳性**：purchase_order 的 `snapshot_fields` 含 `document_type_id`，它由 `document_type_aspect` 提供，不在本地 `fields` 列表。正式校验由 yaml_loader S7 负责（已通过），但审计脚本与后续「引用校验」必须展开 aspects，否则会误报。补一条「aspect 字段可作为 snapshot」回归。
+2. **raw-SQL 守卫生效导致整文件静默 skip**：`test_seeds_consignment.py` 因测试内联 `INSERT INTO` 被整文件跳过，TP-06 的 3 条测试此前实际未运行。TP-17 已改走真实落库路径。后续验收必须看 `P=` 通过数，不能只看 exit 0。
+3. **TP 完成但 `PLANNED` 未清**：`seeds.menus` 在 TP-17 后仍挂在 `PLANNED`，已由 `b79c0ab1` 修正。后续每个 TP 收尾必须检查 `PLANNED` 为空。
+4. **菜单重复风险**：73 个迁移手写 menus，与放开自动菜单可能重复；按 A6 先做冲突清单。
+5. **`guards` 只覆盖 4 个 BO**：这是声明采用率问题，不是能力缺口；新 BO 可直接用声明式守卫。
+6. **字段计数口径（二检纠正）**：`MetaDocumentProfile`（`models.py:703-724`）实为 **12 个字段**（含 `version_field` / `numbering`）。此前「11 个字段」的纠正结论有误，v1.0 的「12 字段」口径正确，TP-14 按 12 个字段验收。
+7. **`posting_state` 一致性通过**：5 个声明全部能在 `states` 找到，说明 TP-04 的跨块校验有效；后续补声明沿用同一校验即可。
+8. **文件数 ≠ 对象数**：`meta/schemas` 有 269 个 YAML 文件，但顶层 `id` 只有 257 个（其余是配置/片段文件）。审计、基线与「257 个 BO」口径都按对象计；写「269 个 YAML」时不要与 BO 数混用。
+9. **A6 的「无 list 必须 skip」已存在**：`generate_all` 只在 `ui_view_config.list.columns` 非空时生成菜单，因此 TP-22 只需新增「行对象不得生成」一条，避免重复实现或误删既有分支。
+10. **迁移版本已推进**：本文件 TP-06 曾写「v329 为当前最大版本号」，实测当前最大为 `v333`；P3 生成迁移前必须以 `meta/migrations` 实际最大值为准（下一号从 `v334` 起）。
+11. **`seed_generator` 并非完全不懂 menus**：`UPDATE_WHITELIST` 已含 `menus` / `menu_permissions`，缺的是 create 路径的 `MENUS` 常量与写入段（见 A4）；TP-20 工作量应按「补 create 路径」估算，而不是从零接一张新表。
+12. **`doc_effect` 8 个 vs `posting:` 4 个**：`doc_effect` 覆盖 receipt / shipment / transfer_shipment / customer_invoice / vendor_invoice / transfer_order / inventory_count / inventory_adjustment；其中只有 receipt / shipment / customer_invoice / vendor_invoice 写了 `posting:`，transfer_shipment 只有逆向声明。TP-23 的「8 个可解析档位」与「首批 5 个过账面」是两个独立指标，不要合并验收。
+
+### 14.6 批次验收（G3）
+
+| 门禁 | 条件 |
+|---|---|
+| G3-A 平台加固 | A1/A2/A5 完成；拼错档位加载期报错；consumers 无「解析即消费」 |
+| G3-B 发布闭环 | A3/A4 完成；3 个 doc_effect BO 的 manifest 闭包完整；menus 迁移幂等 |
+| G3-C 存量铺开 | P3-A 3 个档位 + P3-B 首批 5 个过账面 + P3-C 首批 3 个 seeds + A6 首批 10 个菜单 |
+
+### 14.7 非目标与回滚
+
+- 非目标：一次性给 257 个 BO 补全声明；一次性迁移 340 个迁移文件；重构 `MenuAutoGenerator`。
+- 回滚：A1 可用 `METADATA_CONTRACT=warn` 降级；A4 生成迁移独立文件可整体回滚；P3 的 YAML 按对象单文件回滚；A6 菜单按 `menu_code` 删除后恢复 `skip_auto_menu`。
+
+---
+
+## 15. CHANGELOG
 
 | 版本 | 日期 | 变更 |
 |---|---|---|
 | v1.0 | 2026-11-21 | 初稿：二次确认证据、三条根因、10 项能力、P0/P1/P2、量化验收 |
+| v1.1 | 2026-11-21 | 增补 C11 存量对象适配与二次核查：257 个 BO 实测基线、6 项平台适配、4 类声明铺开、7 条遗漏发现、G3 门禁 |

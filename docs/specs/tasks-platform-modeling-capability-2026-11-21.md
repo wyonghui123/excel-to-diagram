@@ -216,7 +216,7 @@ seeds:
 python -m meta.core.seed_generator --bo customer_consignment_consumption --dry-run
 python -m meta.core.seed_generator --bo customer_consignment_consumption --out meta/migrations/v330__customer_consignment_seed.py
 ```
-（v329 为当前最大版本号；生成后人工审阅，再跑一次确认幂等。）
+（生成前以 `meta/migrations` 实际最大版本为准；截至二次核查为 `v333`，下一号从 `v334` 起。生成后人工审阅，再跑一次确认幂等。）
 
 **注意**：编号已在 `document.numbering` 声明，`seeds.numbering` 只补序列本身，避免双写（由 `declaration_consumers` 登记归属）。
 
@@ -468,33 +468,188 @@ python d:\filework\test.py --single meta/tests/test_consignment_consumption.py
 
 ---
 
-## 4. 横切约定
+## 4. P3：存量对象适配与平台加固（v1.1 增补）
 
-### 4.1 提交策略
+> 上游：`spec-platform-modeling-capability-2026-11-21.md` §14（C11）。
+> 目标：让 TP-01..TP-17 的能力从「寄售可用」扩到「任意 BO 按声明可用」。
+> 范围：6 项平台加固（TP-18..TP-22）+ 3 类存量铺开（TP-23..TP-25）。
+> 实测基线：257 个 BO；`document` 21、`reversal_profile` 3、`seeds` 4、`skip_auto_menu` 165（9 行对象 / 156 非行对象，其中 128 有 list）。
+
+| ID | 任务 | 能力 | 依赖 | 复杂度 |
+|---|---|---|---|---|
+| TP-18 | `reversal_profile` 加载期校验 + `resolve_profile` 错误语义 | C7 加固 | — | S |
+| TP-19 | `declaration_package` 依赖锚点扩展 | S3 加固 | — | M |
+| TP-20 | `seed_generator` 支持 `menus` | C8 加固 | — | M |
+| TP-21 | 消费者精确登记（document 子键） | C1 加固 | — | S |
+| TP-22 | 菜单资格策略与首批放开 | C8 加固 | — | M |
+| TP-23 | `doc_effect` 档位补全 + 首批过账面声明 | C4/C7 | TP-18 | M |
+| TP-24 | seeds 迁移首批（3 个高变更 BO） | C8 | TP-20 | L |
+| TP-25 | detail 派生首批验证（10 个仅 list BO） | C9 | TP-12 | S |
+
+### TP-18 `reversal_profile` 加载期校验 + 错误语义
+
+**对应**：A1 / A2。
+
+**修改点**
+- `meta/core/yaml_loader.py` `parse_document_profile`：`profiles = dict(REVERSAL_PROFILES); profiles.update(data.get('reversal_profiles') or {})`；声明值不在集合内 → `ValueError`，消息带对象 id、声明值、`difflib.get_close_matches` 候选。
+- `meta/core/declaration_schema.py` `_BO_KEYS`：加入 `reversal_profiles`（实测当前 `_BO_KEYS` 没有这个键，而 `document` 块已有单数 `reversal_profile`），防止自定义档位被未知键闸门误杀。
+- `meta/core/reversal_orchestrator.py` `resolve_profile`：区分「未声明且无同名档位」与「声明值未知」，抛 `ValueError` 并附可用档位；保留「声明优先、对象名回落」。
+
+**现状核实（二检）**
+- 平台档位共 5 个：`receipt / shipment / transfer_shipment / customer_invoice / vendor_invoice`。
+- YAML 显式声明 `reversal_profile` 的只有 3 个：`receipt / shipment / transfer_shipment`；`customer_invoice / vendor_invoice` 靠对象名回落。
+- 全仓 0 个 YAML 写 `reversal_profiles`，所以「自定义档位」路径目前无存量可回归，只需新增用例。
+
+**验收**
+- `test_document_profile.py` 新增 3 条：拼错档位加载失败且含建议、自定义档位可通过、`transfer_order` 调用 `resolve_profile` 得可读错误。
+- receipt / customer_invoice / vendor_invoice 行为不变（现有测试全绿）。
+- `METADATA_CONTRACT=warn` 时降级为 `WARN`，不阻断加载。
+
+### TP-19 `declaration_package` 依赖锚点扩展
+
+**对应**：A3。
+
+**修改点**
+- `meta/core/declaration_package.py`：
+  - `dependencies_of(data)` 收集四类锚点：`document.line_object`、字段 `object_id` / `value_help.object_id`、`doc_flow.pools[*].source_bo`、规则表达式 `exists('...')` / `edge_consumed('...')`。
+  - 目标 YAML 存在 → 入闭包；不存在（共享对象/平台对象）→ 记 `unresolved` 并返回 `WARN`，不阻断。
+  - manifest 增加 `unresolved` 与 `anchors` 字段，便于 dry-run 审阅。
+
+**验收**
+- `test_migrations_contracts.py` 新增：`transfer_order` / `inventory_count` / `purchase_order` 的 manifest 包含其引用对象；手工注入未知依赖仍 `ERROR`。
+- 现有两个寄售 BO 的 manifest 结果不回归。
+
+### TP-20 `seed_generator` 支持 `menus`
+
+**对应**：A4。
+
+**修改点**
+- `meta/core/seed_generator.py`：
+  - create 路径新增 `MENUS = <decl.menus>` 常量与渲染段（`render_migration` 当前只渲染 TYPES/NUMBERING/PERMISSIONS/CONTROL_PARAMETERS/DOC_FLOW）。
+  - 生成迁移执行 `INSERT OR IGNORE INTO menus (menu_code, menu_name, menu_path, ...)`；先 `_table_exists('menus')`，缺表跳过。
+  - `menu_code` 与 `MenuAutoGenerator` 保持同一口径（`<bo-id>-list`）。
+
+**现状核实（二检）**
+- `UPDATE_WHITELIST` 已含 `menus` / `menu_permissions`，说明 `--update` 路径已认识这两张表；本任务只补 create 路径，不要重写 update 白名单。
+
+**验收**
+- 生成 `--dry-run` diff 可见 menus 段；对已声明 menus 的 3 个寄售 BO 重新生成，menus 段与库内一致。
+- 连续执行两次迁移，第二次 0 变更。
+- `test_migrations_contracts.py` / `test_seeds_consignment.py` 全绿。
+
+### TP-21 消费者精确登记
+
+**对应**：A5。
+
+**修改点**
+- `meta/core/declaration_consumers.py` 为 `document.number_field` / `business_date_field` / `state_field` / `document_type_field` 增加显式消费者：
+  - `number_field` / `numbering` → `meta.services.document_number_service.resolve_document_numbering`
+  - `business_date_field` → 同上（日期基准）
+  - `state_field` → `meta.services.document_invariants`
+  - `document_type_field` → `meta.services.print_service`
+- 保留 `document` 兜底，但测试不再接受「仅解析」作为上述键的消费者。
+
+**验收**
+- `test_declaration_consumers.py` 新增断言：上述 4 个键的消费者列表不含 `parse_meta_object`。
+- 全量 YAML 加载 0 ERROR。
+
+### TP-22 菜单资格策略与首批放开
+
+**对应**：A6。
+
+**修改点**
+- `meta/services/menu_auto_generator.py` 增加 `menu_eligibility(obj)`：
+  - 有 `document.line_object` → `False`（行对象）
+  - 其余 → `True`（显式 `skip_auto_menu` 在调用方先判，优先级不变）
+- 二次核查纠正：`generate_all`（`:375`）已经只在 `ui_view_config.list.columns` 非空时生成菜单，「无 list 不生成」是既有行为，不需要也不应重复实现。
+- `generate_all` 先看显式 `skip_auto_menu`，再看 `menu_eligibility`；保持存量 skip 行为不变。
+- 首批放开 10 个高频表头 BO：sales_order、purchase_order、transfer_order、inventory_adjustment、inventory_count、requisition、receipt、shipment、customer_invoice、vendor_invoice（逐个核对 73 个手写 menus 迁移，冲突则不放开）。
+
+**验收**
+- 新增 `meta/tests/test_menu_eligibility.py`：行对象 / 有 list 的表头 / 无 list 的表头 各 1 条（其中无 list 用例断言沿用既有生成条件）。
+- 首批 BO 菜单生成后与手写菜单 `menu_code` 不重复；`MenuAutoGenerator` 连续执行两次行数不变。
+
+### TP-23 `doc_effect` 档位补全 + 首批过账面声明
+
+**对应**：P3-A / P3-B。
+
+**修改点**
+- `meta/core/reversal_profiles.py` 补 3 个平台档位（结构照现有条目，`edges` 先空）：
+  - `transfer_order` → `counter`
+  - `inventory_count` → `red_reverse`
+  - `inventory_adjustment` → `red_reverse`
+- 三个 YAML 的 `document:` 补 `reversal_profile`。
+- 首批 5 个单据补 `posting_state` / `snapshot_fields`（先确认目标状态已存在于 `states`）：receipt、shipment、transfer_shipment、inventory_adjustment、inventory_count；快照至少包含编号、业务日期、往来方、金额。
+- 若某个对象当前无 `document:`，先补最小 `document:`（编号/日期/状态/行对象）再加字段。
+
+**验收**
+- 8 个 `doc_effect` 对象的 `resolve_profile` 全部可解析（3 个新档位 + 5 个既有）。
+- `posting_state` 全部能在 `states` 找到；`snapshot_fields` 全部能在本地字段或 aspects 展开后找到。
+- `test_document_profile.py` / `test_lifecycle_schema_contracts.py` 全绿。
+
+### TP-24 seeds 迁移首批（3 个高变更 BO）
+
+**对应**：P3-C。
+
+**范围**：`sales_order`、`purchase_order`、`transfer_order`（优先选手写迁移多、变更频繁的对象）。
+
+**步骤**
+1. 每个 BO 声明 `seeds.types / numbering / permissions / control_parameters`（按现状迁移内容逐项对齐）。
+2. `python -m meta.core.seed_generator --bo <bo> --dry-run`，与现有迁移 diff 对比；差异只允许「同值不同写法」。
+3. 生成迁移文件（独立版本号，需先查当前最大版本），连续执行两次确认 0 变更。
+4. 原手写迁移保留一个版本周期，不立即删除。
+
+**验收**
+- 3 个 BO 的 `check_declaration` 0 ERROR。
+- 生成迁移两次幂等；`test_seeds_consignment.py` + `test_migrations_contracts.py` 全绿。
+
+### TP-25 detail 派生首批验证（10 个仅 list BO）
+
+**对应**：P3-D。
+
+**说明**：TP-12 已实现「无显式 detail 时后端派生」；本任务只验证 59 个仅 list 对象中的 10 个，不新增前端代码。
+
+**步骤**
+- 从 59 个对象中选 10 个高频表头 BO，逐个调用 detail 派生入口，核对字段集合 = list 列 + 主键 + 状态。
+- 派生结果异常的对象补 1 条 `ui_view_config.detail` 显式声明作为兜底。
+- 新增 `meta/tests/test_detail_derivation_samples.py`（参数化 10 个对象）。
+
+**验收**
+- 10 个对象派生成功；显式 detail 对象不受影响；前端 0 改动。
+
+---
+
+## 5. 横切约定
+
+### 5.1 提交策略
 
 | 阶段 | commit 粒度 | message 前缀 |
 |---|---|---|
 | P0 | TP-01/02 合并 1 个，TP-03/04 合并 1 个，TP-05/06/07 各 1 个 | `feat(metadata-gate):` |
 | P1 | 每个 TP 1 个 | `feat(platform-modeling):` |
 | P2 | 每个 TP 1 个 | `feat(platform-modeling):` |
+| P3 | 平台加固每个 TP 1 个；存量铺开每个 BO 1 个 | `feat(platform-modeling):` / `chore(metadata-adoption):` |
 
 每个 commit 必须通过 pre-commit；提交前跑对应 `--single` 测试。
 
-### 4.2 测试矩阵（受影响面）
+### 5.2 测试矩阵（受影响面）
 
 | 测试文件 | 受影响任务 |
 |---|---|
-| `test_lifecycle_schema_contracts.py` | TP-01/02/04/11 |
+| `test_lifecycle_schema_contracts.py` | TP-01/02/04/11/23 |
 | `test_metadata_contract.py` | TP-01/02/03 |
-| `test_document_profile.py` | TP-02/14 |
+| `test_document_profile.py` | TP-02/14/18/23 |
 | `test_customer_consignment_schema.py` | TP-01/06 |
 | `test_customer_consignment_guard.py` | TP-11/13 |
 | `test_customer_consignment_consumption.py` | TP-08/10/13 |
 | `test_consignment_settlement_match.py` | TP-08 |
 | `test_customer_consignment_balance.py` | TP-15 |
-| `test_migrations_contracts.py` | TP-06/16 |
+| `test_migrations_contracts.py` | TP-06/16/19/20/24 |
+| `test_declaration_consumers.py` | TP-03/21 |
+| `test_menu_eligibility.py`（新） | TP-22 |
+| `test_detail_derivation_samples.py`（新） | TP-25 |
 
-### 4.3 风险登记
+### 5.3 风险登记
 
 | 风险 | 任务 | 缓解 |
 |---|---|---|
@@ -503,19 +658,36 @@ python d:\filework\test.py --single meta/tests/test_consignment_consumption.py
 | 管线改动引发单据回归 | TP-10/13 | 新入口先行，单据逐个迁移；账务逐笔比对 |
 | 守卫泛化误伤存量状态迁移 | TP-11 | 只对声明了 `guards` 的对象生效；未声明零影响 |
 | UI 派生覆盖人工配置 | TP-12 | 显式 `detail` 永远优先 |
-| 生成迁移与手写迁移冲突 | TP-06 | 先 `--dry-run` 对比 diff，人工确认后替换 |
+| 生成迁移与手写迁移冲突 | TP-06/24 | 先 `--dry-run` 对比 diff，人工确认后替换 |
+| 新档位校验误杀自定义 `reversal_profiles` | TP-18 | 平台档位 ∪ 本文件档位；`warn` 可降级 |
+| 菜单自动放开与 73 个手写迁移重复 | TP-22 | 先出冲突清单，逐 BO 确认后再删 `skip_auto_menu` |
+| aspect 字段被判定为悬空 | TP-19/23 | 引用与审计统一展开 aspects；补回归用例 |
+| 测试文件被 raw-SQL 守卫整文件 skip | 全部 | 验收看 `P=` 通过数，不只看 exit 0 |
 
-### 4.4 待决定（实施前确认）
+### 5.4 待决定（实施前确认）
 
 1. 存量基线粒度：按「文件 + 键指纹」还是按对象整包豁免？（建议前者）
 2. `doc_flow.pools` 的落点：各 BO YAML 内，还是独立 `meta/schemas/doc_flow.yaml`？（建议 BO 内，无 YAML 的少数先留默认表）
 3. UI 派生放后端还是前端？（建议后端，前端零改动）
 4. 是否允许在 TP-08 中修改 `POOLS_BY_SOURCE_BO` 的 3 个消费点签名？（建议允许，一次性改完）
+5. P3 首放开菜单的 10 个 BO 最终名单，以及是否允许删除对应 `skip_auto_menu`？（建议先 dry-run 出冲突清单再定）
 
 ---
 
-## 5. CHANGELOG
+### 5.5 二次核查补遗（实施时必看）
+
+1. **对象数口径**：`meta/schemas` 269 个 YAML 文件，顶层 `id` 只有 257 个；审计、基线一律按对象计，不按文件计。
+2. **A6 已有一半**：`MenuAutoGenerator.generate_all` 只在 `ui_view_config.list.columns` 非空时生成菜单；TP-22 只补「行对象不得生成」一条。
+3. **迁移版本**：当前最大 `v333`，TP-06 文中 `v330` 示例与旧 `v329` 说明均已过期；P3 生成迁移前先查实际最大值。
+4. **`seed_generator` 的 update 白名单已覆盖 menus**：TP-20 只补 create 路径，避免重复劳动。
+5. **aspect 字段**：`snapshot_fields` 可能引用 aspect 提供字段（如 `purchase_order.document_type_id`）；引用校验/审计必须展开 aspects，否则假阳性。
+6. **raw-SQL 守卫**：测试文件内联 `INSERT INTO` 会导致整文件 skip；验收必须看 `P=` 通过数，不能只看 exit 0。
+
+---
+
+## 6. CHANGELOG
 
 | 版本 | 日期 | 变更 |
 |---|---|---|
 | v1.0 | 2026-11-21 | 初稿：17 个任务、P0/P1/P2 批次、依赖图、验收与风险 |
+| v1.1 | 2026-11-21 | 增补 P3 存量对象适配与平台加固：TP-18..TP-25、257 BO 基线、6 项平台加固、二次核查补遗（A6 既有行为 / 迁移 v333 / seed_generator update 白名单 / aspect / raw-SQL 验收） |
