@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-11-21 14:17:39.205173
+-- 生成时间: 2026-11-21 14:20:34.353079
 
 -- 地址: 结构化地址库（支持对象）：国家 / 省 / 市 / 区 / 街道 / 门牌 / 邮编分列 + 格式化全文；只被引用，不承载用途 / 角色
 CREATE TABLE IF NOT EXISTS addresses (
@@ -1461,7 +1461,8 @@ CREATE VIEW IF NOT EXISTS v_demand_trace_graph AS SELECT
   NULL AS plan_version,
   NULL AS valid_from,
   NULL AS valid_to,
-  e.derived_at AS occurred_at
+  e.derived_at AS occurred_at,
+  e.tenant_id AS tenant_id
 FROM doc_flow_edges e
 UNION ALL
 SELECT
@@ -1481,7 +1482,8 @@ SELECT
   t.plan_version AS plan_version,
   t.valid_from AS valid_from,
   t.valid_to AS valid_to,
-  t.computed_at AS occurred_at
+  t.computed_at AS occurred_at,
+  t.tenant_id AS tenant_id
 FROM demand_trace_links t
 
 

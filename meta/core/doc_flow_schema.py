@@ -165,6 +165,8 @@ def _build_edge_meta() -> MetaObject:
            description="active / reversed（Phase 2 起冲销引擎维护）"),
         _f("pool", FieldType.STRING, required=True, default="default",
            description="消耗池（§6.5：同池规则共享上限校验，异池各自独立）"),
+        _f("tenant_id", FieldType.INTEGER, default=1,
+           description="租户 ID（平台机制表，随源单据租户；存量默认 1）"),
         # Phase 0 预留（跨实例字段，Phase 1 恒空串）
         _f("source_instance_id", FieldType.STRING, default="",
            description="预留：源实例 ID（跨实例派生，Phase 3 启用）"),
@@ -227,13 +229,13 @@ def _build_consumed_view_meta() -> MetaObject:
     恒 normal，等价于 Σ(quantity WHERE active)。
     """
     sql = (
-        "SELECT source_bo, source_id, source_item, pool, "
+        "SELECT tenant_id, source_bo, source_id, source_item, pool, "
         "SUM(CASE WHEN status='active' AND quantity_sign='normal' "
         "         THEN quantity ELSE 0 END) "
         "- SUM(CASE WHEN status='active' AND quantity_sign='red' "
         "         THEN quantity ELSE 0 END) AS consumed_qty "
         "FROM doc_flow_edges "
-        "GROUP BY source_bo, source_id, source_item, pool"
+        "GROUP BY tenant_id, source_bo, source_id, source_item, pool"
     )
     return MetaObject(
         id="doc_flow_consumed_view",

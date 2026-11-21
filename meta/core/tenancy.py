@@ -56,6 +56,10 @@ EXEMPT_TABLES = frozenset({
     "party_attribute_values",
 })
 
+# 平台运维总览视图：跨租户审计检索，仅管理员入口，不做租户行级过滤。
+# 与 EXEMPT_TABLES 分开，避免稀释「属性表豁免」的语义。
+PLATFORM_VIEWS = frozenset({"v_audit_all"})
+
 # 其余全部业务/身份/平台能力运行表：P1 迁移统一加 tenant_id 并回填 1。
 LEGACY_TENANT_TABLES = frozenset({
     "addresses",
@@ -260,9 +264,12 @@ LEGACY_TENANT_TABLES = frozenset({
 # B2：schema 声明为真源（tools/gen_tenant_tables.py 生成），手工清单只作历史存量，取并集不丢表。
 # 平台表优先于默认归类，保证三个集合仍然互斥。
 EXEMPT_TABLES = (EXEMPT_TABLES | SCHEMA_EXEMPT_TABLES) - PLATFORM_TABLES
-TENANT_SCOPED_TABLES = (LEGACY_TENANT_TABLES | SCHEMA_TENANT_TABLES) - PLATFORM_TABLES - EXEMPT_TABLES
+TENANT_SCOPED_TABLES = (
+    (LEGACY_TENANT_TABLES | SCHEMA_TENANT_TABLES)
+    - PLATFORM_TABLES - EXEMPT_TABLES - PLATFORM_VIEWS
+)
 
-ALL_TABLES = PLATFORM_TABLES | EXEMPT_TABLES | TENANT_SCOPED_TABLES
+ALL_TABLES = PLATFORM_TABLES | EXEMPT_TABLES | PLATFORM_VIEWS | TENANT_SCOPED_TABLES
 
 
 def is_tenant_scoped(table: str) -> bool:
@@ -274,7 +281,11 @@ def is_tenant_scoped(table: str) -> bool:
     """
     if not table:
         return False
-    return table not in PLATFORM_TABLES and table not in EXEMPT_TABLES
+    return (
+        table not in PLATFORM_TABLES
+        and table not in EXEMPT_TABLES
+        and table not in PLATFORM_VIEWS
+    )
 
 
 def resolve_tenant_db(tenant_id: int) -> str:

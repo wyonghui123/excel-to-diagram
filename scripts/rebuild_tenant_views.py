@@ -19,6 +19,8 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 SQL_FILE = ROOT / 'meta' / 'schemas' / 'generated_schema.sql'
 DEFAULT_DB = ROOT / 'meta' / 'architecture.db'
 
@@ -70,17 +72,12 @@ def view_columns(conn: sqlite3.Connection, name: str):
 
 
 def ensure_edges(conn: sqlite3.Connection) -> None:
-    """doc_flow_edges 由运行时 DDL 创建；缺失时先补齐，否则视图建了也查不了。"""
-    row = conn.execute(
-        "SELECT name FROM sqlite_master WHERE type='table' AND name='doc_flow_edges'"
-    ).fetchone()
-    if row:
-        return
+    """doc_flow_edges 由运行时 DDL 创建；缺表/缺列时先补齐（幂等）。"""
     from meta.core.datasource import get_platform_data_source
     from meta.core.doc_flow_schema import ensure_doc_flow_edge_tables
 
     created = ensure_doc_flow_edge_tables(get_platform_data_source())
-    print('[view] ensured doc_flow_edges tables=%s' % created)
+    print('[view] ensured doc_flow_edges objects=%s' % created)
 
 
 def main() -> int:
@@ -120,7 +117,7 @@ def main() -> int:
             return 0
 
         statements = [extract_view(sql_text, name) for name in pending]
-        if 'v_demand_trace_graph' in pending:
+        if 'v_demand_trace_graph' in pending or 'v_doc_flow_consumed_qty' in pending:
             ensure_edges(conn)
         conn.execute('BEGIN IMMEDIATE')
         try:
