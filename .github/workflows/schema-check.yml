@@ -12,6 +12,7 @@ on:
       - 'meta/tools/sync_schema.py'
       - 'tools/gen_tenant_tables.py'
       - 'meta/core/tenant_tables_generated.py'
+      - 'tools/tenant_enforce_gate.py'
   push:
     branches: [ main ]
     paths:
@@ -21,6 +22,7 @@ on:
       - 'meta/tools/sync_schema.py'
       - 'tools/gen_tenant_tables.py'
       - 'meta/core/tenant_tables_generated.py'
+      - 'tools/tenant_enforce_gate.py'
   workflow_dispatch:
 
 jobs:
@@ -52,6 +54,10 @@ jobs:
     - name: Check tenant table registry drift
       run: |
         python tools/gen_tenant_tables.py --check
+
+    - name: Check tenant enforce deadline
+      run: |
+        python tools/tenant_enforce_gate.py
 
     - name: How to fix
       if: failure()
