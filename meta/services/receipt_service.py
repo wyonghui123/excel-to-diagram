@@ -2086,6 +2086,7 @@ class ReceiptService:
         返回 ``{收货行 id: 库存事务 id}``，供 DOC_FLOW attach 边定位目标行；
         开关关闭 / 无分录时返回空映射。
         """
+        from meta.core.posting_primitives import PostingContext, build_entries
         from meta.services.consignment_service import ConsignmentService
         from meta.services.inventory_guard_service import (
             InventoryError, InventoryGuardService)
@@ -2105,7 +2106,7 @@ class ReceiptService:
         consignment_service = ConsignmentService(self.ds)
         service_item_ids = self._service_item_ids(
             [(item.get('line') or {}).get('item_id') for item in checked])
-        entries = []
+        posting_lines: List[Dict[str, Any]] = []
         for item in checked:
             line = item.get('line') or {}
             net = float(item.get('net') or 0)
@@ -2138,24 +2139,32 @@ class ReceiptService:
             if consignment['is_consignment']:
                 context['owner_party_id'] = consignment['owner_party_id']
             segment = segments.resolve_segment(context)
-            entry = {
-                'transaction_type': transaction_type,
-                'direction': direction,
-                'transaction_date': header.get('receipt_date'),
-                'org_id': org_id,
-                'location_id': location_id,
+            # [C4 TP-09] entry 组装收敛到声明式原语（receipt.yaml doc_effect.posting）；
+            # 过账仍由本方法调用 InventoryPostingService.post，替换可回滚。
+            posting_lines.append({
                 'item_id': line.get('item_id'),
                 'uom_id': line.get('uom_id'),
                 'qty': net,
                 'batch_id': self._resolve_batch_id(
                     org_id, line.get('item_id'), line.get('lot_no')),
-                'stock_status': 'unrestricted',
                 'source_line_id': line.get('id'),
-                'remark': ('退货出库 %s' if direction == 'out' else '收货单 %s')
-                          % header.get('receipt_no'),
-            }
-            entry.update(segment)
-            entries.append(entry)
+                'segment': segment,
+            })
+        entries = build_entries(
+            self._receipt_posting_declaration(),
+            PostingContext(
+                bo='receipt', header=header, lines=posting_lines,
+                params={
+                    'transaction_type': transaction_type,
+                    'direction': direction,
+                    'transaction_date': header.get('receipt_date'),
+                    'org_id': org_id,
+                    'location_id': location_id,
+                    'remark': ('退货出库 %s' if direction == 'out'
+                               else '收货单 %s') % header.get('receipt_no'),
+                },
+            ),
+        )
         if not entries:
             return {}
 
@@ -2180,6 +2189,22 @@ class ReceiptService:
             'WHERE source_event_key = ?', [source['source_event_key']])
         return {int(row['source_line_id']): row['id']
                 for row in rows if row.get('source_line_id') is not None}
+
+    @staticmethod
+    def _receipt_posting_declaration() -> Dict[str, Any]:
+        """[C4 TP-09] 取 receipt 的正向过账声明（doc_effect.posting）。
+
+        元模型未加载（单测直接构造服务）时回退最小声明，保证过账保持既有行为。
+        """
+        try:
+            from meta.core.yaml_loader import get_meta_object
+            obj = get_meta_object('receipt')
+            posting = (getattr(obj, 'doc_effect', None) or {}).get('posting') or {}
+            if posting.get('primitives'):
+                return dict(posting)
+        except Exception as exc:  # noqa: BLE001 - 声明不可用不阻断过账
+            logger.warning('[receipt] 读取正向过账声明失败，使用默认声明: %s', exc)
+        return {'primitives': [{'name': 'inventory_in'}]}
 
     def _write_receipt_inbound_edges(self, checked: List[Dict[str, Any]],
                                      txns: Dict[int, Any],

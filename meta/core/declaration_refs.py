@@ -11,6 +11,8 @@
     doc_flow.pools[*].pool                    doc_flow_schema.ALL_POOLS
     states[*].guards                          任务状态机 GUARDS
     doc_effect.faces[*].primitive             逆向原语 PRIMITIVES
+    doc_effect.posting.primitives[*].name     正向原语 POSTING_PRIMITIVES
+    doc_effect.posting.faces[*]（字符串简写）  同上
     规则 condition 中的 exists('bo')         已加载对象
     规则 condition 中的 edge_consumed('bo')  已加载对象
 
@@ -37,6 +39,7 @@ class ReferenceSnapshot:
     objects: frozenset = frozenset()
     guards: frozenset = frozenset()
     primitives: frozenset = frozenset()
+    posting_primitives: frozenset = frozenset()
     pools: frozenset = frozenset()
     #: 可选动作注册表（duck-typed：提供 has(action_id)）；None = 跳过动作校验。
     action_registry: Any = None
@@ -64,6 +67,14 @@ def _pool_names() -> frozenset:
     return frozenset(str(name) for name in all_pools())
 
 
+def _posting_primitive_names() -> frozenset:
+    try:
+        from meta.core.posting_primitives import POSTING_PRIMITIVES
+        return frozenset(str(name) for name in POSTING_PRIMITIVES)
+    except Exception:  # noqa: BLE001 - 注册表不可用时跳过该项，避免误报
+        return frozenset()
+
+
 def build_snapshot(objects: Sequence[Any] = (),
                    action_registry: Any = None) -> ReferenceSnapshot:
     """从已加载对象构建快照（对象 id / 池 / 守卫 / 原语）。"""
@@ -71,6 +82,7 @@ def build_snapshot(objects: Sequence[Any] = (),
         objects=frozenset(str(getattr(obj, 'id', '') or '') for obj in objects),
         guards=_guard_names(),
         primitives=_primitive_names(),
+        posting_primitives=_posting_primitive_names(),
         pools=_pool_names(),
         action_registry=action_registry,
     )
@@ -122,6 +134,31 @@ def validate_local(data: Any, source: str = '',
                     source, 'doc_effect.faces[{0}].primitive'.format(index), name,
                     '引用了未注册的逆向原语 {0!r}（在 reversal_primitives.PRIMITIVES 注册）'
                     .format(name)))
+
+        # doc_effect.posting → 正向过账原语（C4，TP-09）
+        posting = doc_effect.get('posting')
+        if isinstance(posting, Mapping):
+            for index, item in enumerate(_as_list(posting.get('primitives'))):
+                name = str(item.get('name') or '') \
+                    if isinstance(item, Mapping) else ''
+                if not name:
+                    continue
+                if snap.posting_primitives and name not in snap.posting_primitives:
+                    issues.append(_issue(
+                        source,
+                        'doc_effect.posting.primitives[{0}].name'.format(index),
+                        name,
+                        '引用了未注册的正向原语 {0!r}'
+                        '（在 posting_primitives.REGISTRY 注册）'.format(name)))
+            for index, item in enumerate(_as_list(posting.get('faces'))):
+                name = str(item) if isinstance(item, str) else ''
+                if not name:
+                    continue
+                if snap.posting_primitives and name not in snap.posting_primitives:
+                    issues.append(_issue(
+                        source, 'doc_effect.posting.faces[{0}]'.format(index), name,
+                        '引用了未注册的正向原语 {0!r}'
+                        '（在 posting_primitives.REGISTRY 注册）'.format(name)))
 
     issues.extend(_validate_rule_literals(data.get('rules'), source, snap.objects))
     return issues

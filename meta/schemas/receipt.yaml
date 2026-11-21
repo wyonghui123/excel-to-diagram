@@ -754,6 +754,10 @@ fields:
 doc_effect:
   posting:
     event_key: "receipt:{id}:post"
+    # [C4 2026-11-21] 正向过账原语：库存入库分录由 posting_primitives.inventory_in
+    # 生成（纯函数），过账仍由 ReceiptService 调 InventoryPostingService.post。
+    primitives:
+      - name: inventory_in
   faces:
     - id: inventory
       primitive: inventory_reverse_by_event

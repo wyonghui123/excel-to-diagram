@@ -111,7 +111,11 @@ KNOWN_KEYS: Dict[str, frozenset] = {
     'doc_effect': frozenset({
         "posting", "faces", "projections", "reversal", "reversal_waiver",
     }),
-    'doc_effect.posting': frozenset({"event_key", "direction_field"}),
+    # [C4 2026-11-21] 正向过账面：primitives（原语 + 字段映射）/ faces（原语名简写）
+    'doc_effect.posting': frozenset({
+        "event_key", "direction_field", "primitives", "faces",
+    }),
+    'doc_effect.posting_item': frozenset({"name", "args"}),
     'doc_effect.faces_item': frozenset({
         "id", "primitive", "args", "on_missing", "enabled_when",
     }),
@@ -236,8 +240,14 @@ def validate_declaration(data: Any, source: str = '') -> List[DeclarationIssue]:
     issues.extend(validate_keys('doc_effect', doc_effect, source=source,
                                 prefix='doc_effect'))
     if isinstance(doc_effect, Mapping):
-        issues.extend(validate_keys('doc_effect.posting', doc_effect.get('posting'),
+        posting = doc_effect.get('posting')
+        issues.extend(validate_keys('doc_effect.posting', posting,
                                     source=source, prefix='doc_effect.posting'))
+        if isinstance(posting, Mapping):
+            for index, item in enumerate(_as_list(posting.get('primitives'))):
+                issues.extend(validate_keys(
+                    'doc_effect.posting_item', item, source=source,
+                    prefix='doc_effect.posting.primitives[{0}]'.format(index)))
         for index, item in enumerate(_as_list(doc_effect.get('faces'))):
             issues.extend(validate_keys(
                 'doc_effect.faces_item', item, source=source,

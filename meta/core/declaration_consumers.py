@@ -70,6 +70,11 @@ CONSUMERS: Dict[str, Tuple[str, ...]] = {
     'doc_effect.posting': (
         'meta.core.doc_effect_validator._validate_placeholders',
         'meta.core.reversal_orchestrator',
+        'meta.core.posting_primitives.build_entries',
+    ),
+    'doc_effect.posting_item': (
+        'meta.core.posting_primitives.build_entries',
+        'meta.core.declaration_refs.validate_local',
     ),
     'doc_effect.faces_item': (
         'meta.core.reversal_primitives.PRIMITIVES',
