@@ -11,6 +11,7 @@
 > - `docs/specs/spec-tenant-model-2026-11-17/industry-research.md`（行业头部产品租户模型对标）
 > - `docs/specs/spec-tenant-model-2026-11-17/industry-research-agent-era-2026-11-21.md`（智能体作为开发/运维主体的趋势校验；修正"默认 Silo"为项目特定补偿策略）
 > - `docs/specs/spec-tenant-model-2026-11-17/infrastructure-roadmap-2026-11-21.md`（隔离与多实例运维的基础设施路线图、分期与验收标准）
+> - `docs/specs/spec-tenant-model-2026-11-17/infrastructure-deep-design-2026-11-21.md`（威胁模型、不变量、方案取舍与 ADR 的深入设计）
 
 ---
 

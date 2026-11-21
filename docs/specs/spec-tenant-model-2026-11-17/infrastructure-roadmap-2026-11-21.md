@@ -3,6 +3,7 @@
 > 版本：v1.0（2026-11-21）
 > 定位：把 [industry-research-agent-era-2026-11-21.md](./industry-research-agent-era-2026-11-21.md) 的研究结论落成**可验收的工程能力清单**。
 > 上游：[spec.md](./spec.md)（租户模型主结论）、[TODOS.md](../../TODOS.md)（P0 租户归属）、[tasks.md](./tasks.md)（T7 全量审计）。
+> 设计层展开：[infrastructure-deep-design-2026-11-21.md](./infrastructure-deep-design-2026-11-21.md)（威胁模型、不变量、方案取舍、ADR）。
 > 原则：**先强制层、后拓扑；先门禁、后扩实例；每项必须有可测验收标准**。
 
 ---
@@ -29,9 +30,9 @@
 
 | # | 能力 | 现状（已核实） | 目标 | 缺口 | 优先级 |
 |---|---|---|---|---|---|
-| A1 | 写入归属强制 | `insert` / `batch_insert` 已在数据源层收口（[datasource.py](../../../meta/core/datasource.py#L190)、[sql_adapters.py](../../../meta/core/sql_adapters.py#L267)、[L631](../../../meta/core/sql_adapters.py#L631)）；但 schema 仍有 `DEFAULT 1` 兜底 | 缺上下文必须报错，禁止静默默认 | 去掉默认值 + enforce 默认开启 | P0 |
-| A2 | 读取过滤 | [tenant_isolation_interceptor.py](../../../meta/core/interceptors/tenant_isolation_interceptor.py#L67) 仅对 `TENANT_SCOPED_TABLES` 且存在 `tenant_id` 列的 `crud_*` action 生效；平台租户 0 直通 | 所有读路径统一过滤，含 raw SQL | 拦截器覆盖盲区；`tenant_sql_guard` 对 f-string / 动态表名 / CTE 无效 | P0 |
-| A3 | 裸 SQL 守卫 | [tenant_sql_guard.py](../../../meta/core/tenant_sql_guard.py#L90) 可追加 `tenant_id = ?`；`TENANT_ENFORCE_ENABLED=0` 时原样放行 | 守卫默认开启，未覆盖形态直接失败 | enforce 默认值、AST 级识别、审计留痕 | P0 |
+| A1 | 写入归属强制 | `insert` / `batch_insert` 已在数据源层收口（[datasource.py](../../../meta/core/datasource.py#L190)、[sql_adapters.py](../../../meta/core/sql_adapters.py#L267)、[L631](../../../meta/core/sql_adapters.py#L631)）；但 `tenant_id=None` 会被剔除并交给 `DEFAULT 1` | 写租户表必须显式携带租户 | 去 `DEFAULT 1` 兜底；显式 None 拒绝；探针失败改为阻断 | P0 |
+| A2 | 读取过滤 | [tenant_isolation_interceptor.py](../../../meta/core/interceptors/tenant_isolation_interceptor.py#L67) 仅对 `TENANT_SCOPED_TABLES` 且存在 `tenant_id` 列的 `crud_*` action 生效；平台租户 0 直通；`find_by_id` 等数据源原语无谓词 | 所有读路径统一过滤，含 raw SQL | 拦截器覆盖盲区（直调数据源/非 crud 动作）；改写器默认 off；动态表名无法识别 | P0 |
+| A3 | 裸 SQL 守卫 / 改写 | 已有 [tenant_sql_rewriter.py](../../../meta/core/tenant_sql_rewriter.py#L1)（sqlglot AST + shadow 统计），但 `TENANT_SQL_REWRITE` **默认 off**；[tenant_sql_guard.py](../../../meta/core/tenant_sql_guard.py#L90) 需调用点显式使用 | 执行入口统一改写，失败即拒绝 | 接主链路、失败关闭、多语句拒绝、灰度放量 | P0 |
 | A4 | 视图 / 唯一键 / 索引 | 部分唯一键已带 tenant（T7.6）；视图存在无 tenant 列（如 `v_doc_flow_consumed_qty`） | 生成器统一注入；视图必须暴露 tenant | 无自动校验 | P1 |
 | A5 | 缓存 / 导出 / 批量 / 异步 | 分散在各服务；异步链路缺少租户上下文 | 统一从 scope 对象取，禁止全局读取 | 无统一入口 | P1 |
 | A6 | 数据库层兜底 | 无 RLS / 触发器 / 生成列；`resolve_tenant_db()` 当前恒返回主库（[tenancy.py](../../../meta/core/tenancy.py#L261)） | 适配器 + 视图 + 生成列达到 RLS 等价强度 | 底座能力缺失 | P2 |
@@ -59,8 +60,8 @@
 ### 阶段 0：阻断类（先解当前 P0）
 
 1. 修寻源 5 张表的租户归属，解除「读时派生」阻塞；
-2. `TENANT_ENFORCE_ENABLED` 改为**默认开启**，无上下文抛错，平台操作走显式 `system_scope`；
-3. 移除业务表的 `tenant_id DEFAULT 1` 兜底（存量数据先回填）；
+2. 消除 `current_tenant_id()` 的无上下文回落（强制开关已默认开启）；系统操作走显式 `system_scope(reason)` 并审计；
+3. 移除业务表的 `tenant_id DEFAULT 1` 兜底（存量数据先回填）；显式 `tenant_id=None` 视为错误；
 4. 静态门禁 v1：只覆盖**新增/修改的 SQL**，先拦无条件 `SELECT/UPDATE/DELETE`；
 5. agent 的部署与迁移通道改为默认 plan-only。
 
@@ -104,7 +105,7 @@
 | # | 决策 | 建议 | 触发再评估的条件 |
 |---|---|---|---|
 | 1 | SQLite 还是 PostgreSQL | 暂不换底座，用「适配器 + 生成器 + 视图」达到 RLS 等价强制 | 需要跨实例聚合、并发写入成为瓶颈、或必须托管多实例时 |
-| 2 | enforce 默认值 | 默认开启，平台操作显式声明 | — |
+| 2 | 上下文与强制语义 | 强制开关保持默认开启；移除无上下文回落；改写模式先 shadow 再 enforce | — |
 | 3 | 裸 SQL 策略 | 存量登记 + 守卫；禁止新增无条件 SQL | 裸 SQL 数量降到基线以下后转「禁止」 |
 | 4 | 单制品边界 | 只允许配置差异，禁止 schema/代码分支 | 出现第二个需要定制 schema 的客户时 |
 | 5 | tenant 的层级 | 产品线级开关，不做平台全局默认 | 网络平台形态成为主营收时 |
