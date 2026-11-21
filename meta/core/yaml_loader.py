@@ -1761,6 +1761,8 @@ def parse_ui_view_config(data: Dict[str, Any], fields: List[Dict[str, Any]] = No
         hub=data.get("hub", {}) or {},
         # [P9 2026-11-06] 报表页配置；未声明时为 None。
         report=parse_ui_report_config(data.get("report")),
+        # [C8 加固 2026-11-21] 菜单资格开关（此前该键被静默丢弃）。
+        skip_auto_menu=bool(data.get("skip_auto_menu", False)),
     )
 
 

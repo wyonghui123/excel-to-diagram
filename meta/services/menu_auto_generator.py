@@ -151,6 +151,27 @@ def _write_guard(data_source, declaration_hash: str) -> None:
          datetime.now().isoformat(timespec='seconds')])
 
 
+def menu_eligibility(meta_obj: MetaObject) -> bool:
+    """[C8 加固 2026-11-21] 对象是否有资格生成独立菜单。
+
+    行对象只在单据详情的子表里渲染，不做独立导航项。判定口径：对象自身
+    ``parent_object`` 指向的父对象，其 ``document.line_object`` 正是本对象。
+    未找到父对象时按「无法确认行对象」处理，返回 True（避免误杀）。
+
+    注意：``document.line_object`` 描述的是「该对象有哪些行」，单据头自己
+    也声明 line_object，因此不能仅凭「声明了 line_object」判定为行对象。
+
+    显式 ``skip_auto_menu`` 由调用方先判，优先级高于本函数。
+    """
+    obj_id = str(getattr(meta_obj, 'id', '') or '')
+    parent_id = str(getattr(meta_obj, 'parent_object', '') or '').strip()
+    if not obj_id or not parent_id:
+        return True
+    parent = registry.get(parent_id)
+    profile = getattr(parent, 'document_profile', None) if parent is not None else None
+    return str(getattr(profile, 'line_object', '') or '') != obj_id
+
+
 class MenuAutoGenerator:
 
     def generate_object_list_menu(self, meta_obj: MetaObject) -> Dict:
@@ -367,11 +388,15 @@ class MenuAutoGenerator:
                 continue
             
             if obj.ui_view_config:
-                skip_auto_menu = getattr(obj.ui_view_config, 'skip_auto_menu', False)
-                if skip_auto_menu:
+                # 显式声明优先；行对象不单独成菜单（TP-22）。
+                if getattr(obj.ui_view_config, 'skip_auto_menu', False):
                     logger.debug(f"MenuAutoGenerator: skipping {obj_id} (skip_auto_menu=True)")
                     continue
-                
+
+                if not menu_eligibility(obj):
+                    logger.debug(f"MenuAutoGenerator: skipping {obj_id} (line object)")
+                    continue
+
                 if obj.ui_view_config.list and obj.ui_view_config.list.columns:
                     menus.append(self.generate_object_list_menu(obj))
         return menus

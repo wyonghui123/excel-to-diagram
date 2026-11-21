@@ -374,3 +374,6 @@ class UIViewConfig:
     # [M0] 对象级变体 patch（原样保留，不在加载期求值；合并语义见
     #   meta/core/ui_config/variant_merge.py）。键 = 变体名。
     variants: Dict[str, Dict[str, Any]] = field(default_factory=dict)
+    # [C8 加固 2026-11-21] 菜单资格开关。此前 YAML 写了该键但解析器不收，
+    #   menu_auto_generator 的 getattr 恒取到 False（165 个声明静默失效）。
+    skip_auto_menu: bool = False

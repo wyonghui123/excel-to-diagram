@@ -1217,6 +1217,9 @@ relations:
     description: 期次生成的发票指向采购合同（可空）
 
 ui_view_config:
+  # [TP-22 2026-11-21] 菜单由 v255 手写迁移提供（vendor-invoice-management），
+  #   自动生成器不再产出已退役的 vendor_invoice-list。
+  skip_auto_menu: true
   list:
     detail_mode: drawer
     title: 采购发票
