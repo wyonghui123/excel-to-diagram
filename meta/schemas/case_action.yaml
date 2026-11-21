@@ -599,3 +599,11 @@ ui_view_config:
         label: 审批与执行
         type: fields
         fields: [approval_required, approval_task_id, decided_by, decided_at, executed_by, executed_at, external_ref, result, remark]
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only

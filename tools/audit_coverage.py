@@ -35,7 +35,7 @@ BLOCK = """audit:
 # 只追加不更新的表用 id/rowid 水位线即可；视图无法审计。
 APPEND_ONLY = {
     'audit_logs', 'change_events', 'inventory_transactions', 'serial_transactions',
-    'hu_transactions', 'print_runs', 'task_events',
+    'hu_transactions', 'print_runs', 'task_events', 'import_staging_rows',
 }
 
 

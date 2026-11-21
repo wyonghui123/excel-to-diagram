@@ -307,3 +307,11 @@ indexes:
     name: idx_ec_status
   - fields: [project_id]
     name: idx_ec_project
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only

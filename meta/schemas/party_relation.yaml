@@ -679,3 +679,11 @@ ui_view_config:
             label: 新建供应商档案
             variant: primary
             permission: vendor_account:create
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only

@@ -248,3 +248,11 @@ indexes:
     name: idx_ecl_component
   - fields: [target_structure_id]
     name: idx_ecl_target
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only

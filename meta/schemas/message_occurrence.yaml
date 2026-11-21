@@ -180,3 +180,11 @@ indexes:
   - fields: [expires_at]
     name: idx_occurrence_expires
     description: 过期清理
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only

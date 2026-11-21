@@ -167,3 +167,11 @@ indexes:
 ui_view_config:
   # 模板管理由 M6 前端独占入口（/api/print/templates），不走 auto menu
   skip_auto_menu: true
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only

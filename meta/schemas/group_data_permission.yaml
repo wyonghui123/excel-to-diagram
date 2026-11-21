@@ -94,3 +94,11 @@ nested:
 persistence:
   strategy: audit_log
   survive_reload: True
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only

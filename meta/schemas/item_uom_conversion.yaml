@@ -234,3 +234,11 @@ nested:
   enabled: true
   parent: item
   children: []
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only

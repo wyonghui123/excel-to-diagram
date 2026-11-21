@@ -358,3 +358,11 @@ ui_view_config:
         type: fields
         fields: [hu_id, content_type, item_id, batch_id, serial_id,
                  child_hu_id, qty, uom_id, created_at]
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only

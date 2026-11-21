@@ -233,3 +233,11 @@ ui_view_config:
           - progress
           - result
           - error
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only

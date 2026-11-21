@@ -221,3 +221,11 @@ ui_view_config:
         label: 基本信息
         type: fields
         fields: [doc_type, doc_id, line_id, serial_id, direction, created_at]
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only

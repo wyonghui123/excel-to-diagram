@@ -476,3 +476,11 @@ ui_view_config:
         sales_order_line_id: sales_order_line_id
         owner_party_id: owner_party_id
         as_of: as_of
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only

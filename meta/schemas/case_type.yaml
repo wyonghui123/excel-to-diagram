@@ -506,3 +506,11 @@ category_config:
   update_permission: case_type:manage
   delete_permission: case_type:manage
   owner_auto_permission: false
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only

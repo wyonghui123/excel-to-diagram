@@ -203,3 +203,11 @@ ui_view_config:
           - fields: [relation, object_type]
           - fields: [object_id, direction]
           - fields: [remark]
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only

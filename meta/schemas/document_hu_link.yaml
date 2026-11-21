@@ -330,3 +330,11 @@ ui_view_config:
                  tentative, qty, org_id, remark]
       - title: 审计
         fields: [created_at, updated_at]
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only

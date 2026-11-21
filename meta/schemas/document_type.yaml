@@ -442,3 +442,11 @@ category_config:
   update_permission: document_type:update
   delete_permission: document_type:delete
   owner_auto_permission: false
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only

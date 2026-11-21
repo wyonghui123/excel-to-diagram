@@ -924,3 +924,11 @@ category_config:
   update_permission: case:update
   delete_permission: case:delete
   owner_auto_permission: false
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only

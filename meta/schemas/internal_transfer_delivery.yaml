@@ -102,3 +102,11 @@ fields:
 
 ui_view_config:
   skip_auto_menu: true
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only

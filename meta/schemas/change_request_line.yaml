@@ -99,3 +99,11 @@ indexes:
   - fields: [change_request_id, line_key, field_name]
     unique: true
     name: uq_crl_cr_line_field
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only

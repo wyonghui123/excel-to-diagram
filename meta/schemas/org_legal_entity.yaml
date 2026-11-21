@@ -257,3 +257,11 @@ ui_view_config:
           - parent_id
           - manager_id
           - status
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only

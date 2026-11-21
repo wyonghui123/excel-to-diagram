@@ -290,3 +290,11 @@ ui_view_config:
         mode: none
       party_relation:
         mode: none
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only

@@ -432,3 +432,11 @@ ui_view_config:
         label: 活动时间线
         type: history
         order: 90
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only

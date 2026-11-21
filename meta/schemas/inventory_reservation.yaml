@@ -643,3 +643,11 @@ ui_view_config:
                  qty_reserved, qty_fulfilled, peg_type, status,
                  valid_from, valid_to, reservation_key, remark,
                  created_by, created_at, updated_at]
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only

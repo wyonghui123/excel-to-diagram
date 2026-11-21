@@ -344,3 +344,11 @@ ui_view_config:
                  demand_object_type, demand_object_id, demand_line_id,
                  trace_type, peg_type, allocated_qty, plan_version,
                  valid_from, valid_to, remark, computed_at, created_at]
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only

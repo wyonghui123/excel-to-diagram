@@ -682,3 +682,11 @@ ui_view_config:
           source_id_field: source_object_id
           label: 相关案例
           limit: 20
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only

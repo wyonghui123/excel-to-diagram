@@ -317,3 +317,11 @@ ui_view_config:
         label: 运行参数
         type: fields
         fields: [timeout_ms, retry_max, created_at, updated_at]
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only

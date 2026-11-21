@@ -180,3 +180,11 @@ ui_view_config:
           - name
           - org_type
           - status
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only

@@ -394,3 +394,11 @@ ui_view_config:
         label: 状态机
         type: fields
         fields: [status, attempts, next_retry_at, delivered_at, last_error]
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only

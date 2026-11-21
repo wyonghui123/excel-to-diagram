@@ -363,3 +363,11 @@ ui_view_config:
           - fields: [source_line_type, source_line_id]
           - fields: [defect_code, batch_key]
           - fields: [defect_text, remark]
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only

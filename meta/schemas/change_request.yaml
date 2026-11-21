@@ -438,3 +438,11 @@ states:
     label: 已取消
     category: terminal
     seq: 8
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
