@@ -26,6 +26,7 @@ spec-platform-metadata-behavior-capabilities-2026-11-18 §15.2。
 """
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
@@ -47,6 +48,8 @@ class SeedDeclaration:
     control_parameters: Tuple[Dict[str, Any], ...] = ()
     doc_flow: Tuple[Dict[str, Any], ...] = ()
     menus: Tuple[Dict[str, Any], ...] = ()
+    # [C2 / TP-27 2026-11-21] 审批策略声明：policy / condition / step 三表
+    approval: Tuple[Dict[str, Any], ...] = ()
 
 
 def _normalize_params(items: Sequence[Any]) -> Tuple[Dict[str, Any], ...]:
@@ -82,6 +85,7 @@ def load_declarations(schema_dir: Optional[Path] = None) -> Dict[str, SeedDeclar
             control_parameters=_normalize_params(seeds.get('control_parameters')),
             doc_flow=tuple(dict(item) for item in seeds.get('doc_flow') or () if item),
             menus=tuple(dict(item) for item in seeds.get('menus') or () if item),
+            approval=tuple(dict(item) for item in seeds.get('approval') or () if item),
         )
     return declarations
 
@@ -99,6 +103,20 @@ def _table_exists(handle, table: str) -> bool:
 def _one(handle, sql: str, params: Sequence = ()):
     row = handle.execute(sql, list(params)).fetchone()
     return row[0] if row else None
+
+
+def _approval_values(cond: Dict[str, Any]):
+    """审批条件取值三选一：text / number / json（对象序列化为文本）。"""
+    if cond.get('value_text') is not None:
+        return cond['value_text'], None, None
+    if cond.get('value_number') is not None:
+        return None, cond['value_number'], None
+    value_json = cond.get('value_json')
+    if value_json is not None:
+        if isinstance(value_json, (dict, list)):
+            value_json = json.dumps(value_json, ensure_ascii=False)
+        return None, None, value_json
+    return None, None, None
 
 
 def check_declaration(decl: SeedDeclaration, handle) -> List[Any]:
@@ -188,6 +206,59 @@ def check_declaration(decl: SeedDeclaration, handle) -> List[Any]:
             issues.append(_issue(
                 ERROR, decl.bo, 'seeds.menus.{0}'.format(code),
                 'YAML 已声明菜单但库中不存在', '执行 MenuAutoGenerator 同步'))
+
+    # [C2 / TP-27 2026-11-21] 审批策略：policy / condition / step 三段比对。
+    if decl.approval:
+        tables = ('approval_policies', 'approval_policy_conditions',
+                  'approval_policy_steps')
+        missing = [name for name in tables if not _table_exists(handle, name)]
+        for item in decl.approval:
+            code = item.get('code')
+            if not code:
+                continue
+            if missing:
+                issues.append(_issue(
+                    WARN, decl.bo, 'seeds.approval.{0}'.format(code),
+                    '审批表缺失（{0}），跳过审批种子校验'.format('、'.join(missing)),
+                    '先执行审批模型迁移'))
+                continue
+            policy_id = _one(
+                handle, 'SELECT id FROM approval_policies WHERE code=?', (code,))
+            if policy_id is None:
+                issues.append(_issue(
+                    ERROR, decl.bo, 'seeds.approval.{0}'.format(code),
+                    'YAML 已声明审批策略但库中不存在', '补 approval_policies 种子'))
+                continue
+            for index, cond in enumerate(item.get('conditions') or (), 1):
+                group_no = int(cond.get('group_no') or 1)
+                field_id = cond.get('field_id') or cond.get('field') or ''
+                operator = cond.get('operator') or '='
+                value_text, value_number, value_json = _approval_values(cond)
+                found = _one(
+                    handle,
+                    'SELECT 1 FROM approval_policy_conditions WHERE policy_id=? '
+                    'AND group_no=? AND field_id=? AND operator=? '
+                    "AND IFNULL(value_text,'')=IFNULL(?,'') "
+                    'AND IFNULL(value_number,-1)=IFNULL(?,-1) '
+                    "AND IFNULL(value_json,'')=IFNULL(?,'')",
+                    (policy_id, group_no, field_id, operator,
+                     value_text, value_number, value_json))
+                if found is None:
+                    issues.append(_issue(
+                        ERROR, decl.bo,
+                        'seeds.approval.{0}.conditions.{1}'.format(code, index),
+                        'YAML 已声明审批条件但库中不存在', '补审批条件种子'))
+            for index, step in enumerate(item.get('steps') or (), 1):
+                step_no = int(step.get('step_no') or index)
+                found = _one(
+                    handle,
+                    'SELECT 1 FROM approval_policy_steps '
+                    'WHERE policy_id=? AND step_no=?', (policy_id, step_no))
+                if found is None:
+                    issues.append(_issue(
+                        ERROR, decl.bo,
+                        'seeds.approval.{0}.steps.{1}'.format(code, step_no),
+                        'YAML 已声明审批步骤但库中不存在', '补审批步骤种子'))
     return issues
 
 

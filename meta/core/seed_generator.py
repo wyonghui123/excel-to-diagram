@@ -88,6 +88,9 @@ CONTROL_PARAMETERS = {params}
 DOC_FLOW = {doc_flow}
 MENUS = {menus}
 
+# [C2 / TP-27 2026-11-21] 审批策略声明（policy / condition / step）
+APPROVALS = {approvals}
+
 
 def _exists(conn, sql, params):
     return conn.execute(sql, params).fetchone() is not None
@@ -125,6 +128,91 @@ def _insert_type(conn, item, default_type_id=None, seq_id=None):
         % (', '.join(cols), ', '.join('?' * len(cols))), vals)
     print('  + INSERT type %s/%s' % (level, code))
     return cur.lastrowid
+
+
+def _seed_approvals(conn):
+    """[C2 / TP-27 2026-11-21] 审批策略：policy/condition/step 三段幂等补种。"""
+    if not APPROVALS:
+        return
+    for table in ('approval_policies', 'approval_policy_conditions',
+                  'approval_policy_steps'):
+        if not _table_exists(conn, table):
+            print('  SKIP approvals: %s 不存在' % table)
+            return
+    for item in APPROVALS:
+        code = item.get('code') or ''
+        if not code:
+            continue
+        row = conn.execute('SELECT id FROM approval_policies WHERE code=?',
+                           (code,)).fetchone()
+        if row:
+            policy_id = int(row[0])
+            print('  SKIP approval policy %s' % code)
+        else:
+            cur = conn.execute(
+                'INSERT INTO approval_policies (code, name, scope_bo, '
+                'trigger_action, priority, status, description, created_at) '
+                "VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now'))",
+                (code, item.get('name') or code, SCOPE_BO,
+                 item.get('trigger_action') or 'submit',
+                 int(item.get('priority') or 100),
+                 item.get('status') or 'active',
+                 item.get('description') or ''))
+            policy_id = int(cur.lastrowid)
+            print('  + INSERT approval policy %s' % code)
+
+        for index, cond in enumerate(item.get('conditions') or (), 1):
+            group_no = int(cond.get('group_no') or 1)
+            field_id = cond.get('field_id') or cond.get('field') or ''
+            operator = cond.get('operator') or '='
+            if cond.get('value_text') is not None:
+                value_text = cond['value_text']
+                value_number = value_json = None
+            elif cond.get('value_number') is not None:
+                value_number = cond['value_number']
+                value_text = value_json = None
+            else:
+                value_json = cond.get('value_json')
+                if isinstance(value_json, (dict, list)):
+                    value_json = json.dumps(value_json, ensure_ascii=False)
+                value_text = value_number = None
+            exists = conn.execute(
+                'SELECT 1 FROM approval_policy_conditions WHERE policy_id=? '
+                'AND group_no=? AND field_id=? AND operator=? '
+                "AND IFNULL(value_text,'')=IFNULL(?,'') "
+                'AND IFNULL(value_number,-1)=IFNULL(?,-1) '
+                "AND IFNULL(value_json,'')=IFNULL(?,'')",
+                (policy_id, group_no, field_id, operator,
+                 value_text, value_number, value_json)).fetchone()
+            if exists:
+                print('  SKIP approval condition %s#%s' % (code, index))
+                continue
+            conn.execute(
+                'INSERT INTO approval_policy_conditions (policy_id, group_no, '
+                'logic, field_id, operator, value_text, value_number, '
+                "value_json, created_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))",
+                (policy_id, group_no, cond.get('logic') or 'and', field_id,
+                 operator, value_text, value_number, value_json))
+            print('  + INSERT approval condition %s#%s' % (code, index))
+
+        for index, step in enumerate(item.get('steps') or (), 1):
+            step_no = int(step.get('step_no') or index)
+            exists = conn.execute(
+                'SELECT 1 FROM approval_policy_steps '
+                'WHERE policy_id=? AND step_no=?',
+                (policy_id, step_no)).fetchone()
+            if exists:
+                print('  SKIP approval step %s#%s' % (code, step_no))
+                continue
+            conn.execute(
+                'INSERT INTO approval_policy_steps (policy_id, step_no, '
+                'approver_type, approver_ref, approve_mode, created_at) '
+                "VALUES (?, ?, ?, ?, ?, datetime('now'))",
+                (policy_id, step_no, step.get('approver_type') or 'role',
+                 step.get('approver_ref') or '',
+                 step.get('approve_mode') or 'any'))
+            print('  + INSERT approval step %s#%s' % (code, step_no))
 
 
 def migrate(db_path, skip_backup=False):
@@ -228,6 +316,8 @@ def migrate(db_path, skip_backup=False):
                      menu.get('parent_menu') or ''))
                 print('  + INSERT menu %s' % menu_code)
 
+        _seed_approvals(conn)
+
 {update_block}
         conn.commit()
         print('[seed] {bo} 完成')
@@ -249,6 +339,7 @@ def migrate(db_path, skip_backup=False):
         params=_pyliteral(list(decl.control_parameters)),
         doc_flow=_pyliteral(list(decl.doc_flow)),
         menus=_pyliteral(list(decl.menus)),
+        approvals=_pyliteral(list(decl.approval)),
         update_block=_render_update_block(decl) if update else '',
     )
     return body
