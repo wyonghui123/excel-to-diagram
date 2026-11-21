@@ -291,6 +291,21 @@
 
 门禁实现：`ConnectionGate`（`authorize_outbound` / `authorize_inbound`）+ `SQLConnectionStore`（只读，不缓存）。
 
+### 12.11 HTTP + HMAC 线格式（S4.6）
+
+出站请求头：`X-Instance-Code`（发送方实例码）、`X-Message-Id`（投递行 ID，重试不变）、`X-Timestamp`（unix 秒）、`X-Signature: sha256=<hex>`；签名串为 `timestamp + "." + 原始 body`，密钥由 `integration_connection.secret_ref` 解析（只存引用）。
+
+入站顺序：`ConnectionGate.authorize_inbound` → 时间偏差 ≤ 300s → HMAC 常量时间比对 → JSON 反序列化 → 接收端幂等判定。任一步失败不落业务表。
+
+出站结果映射：
+
+| HTTP | business_state | status | 是否重试 |
+|---|---|---|---|
+| 2xx | 响应体 `business_state`，缺省 `accepted` | delivered | 否 |
+| 409 | disputed | delivered | 否 |
+| 408 / 429 / 5xx | none | failed | 是 |
+| 其余 4xx | rejected | dead | 否 |
+
 ## 13. 实现细化（按 S1–S4 拆到文件）
 
 ### S1 身份落地（不改变业务行为）
@@ -334,7 +349,7 @@
 
 **S3 实施状态（2026-11-21）**：写路径已接线（单条 + 批量）；回填工具 `--check` 实测当前库只有 `deliveries` 具备三列且无存量非空值（其余引用表使用 `order_no` 等各自列名，不在本口径内），故本次回填为 **0 改写**；后续写入由 `_stamp_source_uid` 自动归一。`receipts_pre_v267_backup` 等备份表已从扫描中排除。
 
-**S4 实施状态（2026-11-21）**：`meta/core/collaboration_port.py` 已落地（`InstanceExchangePort` 协议 / `LocalTransport` / `B2bTransport` / `SQLDeliveryStore` / `InMemoryReceiver` / `ConnectionGate` / `SQLConnectionStore`）；`notification_deliveries` 扩 7 列 + 部分唯一索引（`v331`），`integration_connection` 增 `peer_instance_code` / `exchange_scope` + 启用中对端唯一索引（`v332`），均已应用并 verify；契约测试 25 passed（含元数据与单一事实门禁）。`test_integration_metadata_consistency.py` 因并行分支重构移除了 `DELIVERY_CHANNELS` 常量而无法导入，本次未改动该文件。`B2bTransport` 的连接门禁已实现，HTTP/HMAC 发送与入站验签仍为占位。
+**S4 实施状态（2026-11-21）**：`meta/core/collaboration_port.py` 已落地（`InstanceExchangePort` 协议 / `LocalTransport` / `B2bTransport` / `SQLDeliveryStore` / `InMemoryReceiver` / `ConnectionGate` / `SQLConnectionStore`）；`notification_deliveries` 扩 7 列 + 部分唯一索引（`v331`），`integration_connection` 增 `peer_instance_code` / `exchange_scope` + 启用中对端唯一索引（`v332`），均已应用并 verify；契约测试 35 passed（含元数据、单一事实门禁与 HTTP/HMAC 收发）。`test_integration_metadata_consistency.py` 因并行分支重构移除了 `DELIVERY_CHANNELS` 常量而无法导入，本次未改动该文件。`B2bTransport` 已实现 HTTP 发送与入站验签（端点 / secret_ref / timeout / header_template 全部取自连接行）。
 
 ### S4 跨实例投递骨架（元数据先行，不建表）
 

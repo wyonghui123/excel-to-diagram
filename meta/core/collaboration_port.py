@@ -17,7 +17,11 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
-from dataclasses import dataclass, replace
+import os
+import time
+import urllib.error
+import urllib.request
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import Any, Dict, Mapping, Optional, Protocol, runtime_checkable
 
@@ -272,6 +276,11 @@ class ConnectionPolicy:
     peer_instance_code: str
     direction: str
     exchange_scope: tuple = ()
+    endpoint: str = ''
+    auth_type: str = 'none'
+    secret_ref: str = ''
+    timeout_ms: int = 15000
+    header_template: Mapping[str, Any] = field(default_factory=dict)
 
 
 @runtime_checkable
@@ -300,6 +309,21 @@ def _scope_list(raw: Any) -> tuple:
             raise ConnectionDenied('invalid_scope', '应为数组: %r' % (raw,))
         return tuple(str(item) for item in parsed)
     raise ConnectionDenied('invalid_scope', '类型非法: %r' % (type(raw),))
+
+
+def _header_template(raw: Any) -> Mapping[str, Any]:
+    """解析 ``header_template``（JSON 对象）；空或非法返回空字典。"""
+    if not raw:
+        return {}
+    if isinstance(raw, Mapping):
+        return dict(raw)
+    if isinstance(raw, str):
+        try:
+            parsed = json.loads(raw)
+        except ValueError:
+            return {}
+        return dict(parsed) if isinstance(parsed, Mapping) else {}
+    return {}
 
 
 class ConnectionGate:
@@ -351,6 +375,11 @@ class ConnectionGate:
             peer_instance_code=peer,
             direction=direction,
             exchange_scope=_scope_list(connection.get('exchange_scope')),
+            endpoint=str(connection.get('endpoint') or ''),
+            auth_type=str(connection.get('auth_type') or 'none'),
+            secret_ref=str(connection.get('secret_ref') or ''),
+            timeout_ms=int(connection.get('timeout_ms') or 15000),
+            header_template=_header_template(connection.get('header_template')),
         )
 
     @staticmethod
@@ -396,11 +425,142 @@ class SQLConnectionStore:
         )
 
 
-class B2bTransport:
-    """跨实例真实传输占位：连接门禁已实现，HTTP/HMAC 发送待落地。"""
+#: HTTP 传输头（入站出站共用）
+INSTANCE_HEADER = 'X-Instance-Code'
+MESSAGE_ID_HEADER = 'X-Message-Id'
+TIMESTAMP_HEADER = 'X-Timestamp'
+SIGNATURE_HEADER = 'X-Signature'
+#: 允许的时钟偏差（秒），超出即拒（防重放）
+MAX_CLOCK_SKEW_SECONDS = 300
 
-    def __init__(self, gate: Optional[ConnectionGate] = None) -> None:
+
+class SignatureInvalid(CollaborationError):
+    """入站签名 / 时间戳校验失败。"""
+
+
+def sign_body(secret: str, timestamp: str, body: bytes) -> str:
+    """HMAC-SHA256(secret, ``timestamp + '.' + raw_body``)，返回十六进制。"""
+    import hmac
+
+    return hmac.new(
+        str(secret).encode('utf-8'),
+        str(timestamp).encode('ascii') + b'.' + body,
+        hashlib.sha256,
+    ).hexdigest()
+
+
+def verify_body(secret: str, timestamp, body: bytes, signature: str,
+                now: Optional[int] = None) -> None:
+    """校验入站签名与时间偏差；失败抛 :class:`SignatureInvalid`。"""
+    import hmac
+
+    if not secret or not signature:
+        raise SignatureInvalid('缺少密钥或签名')
+    try:
+        issued_at = int(timestamp)
+    except (TypeError, ValueError):
+        raise SignatureInvalid('时间戳非法: %r' % (timestamp,))
+    current = int(time.time()) if now is None else int(now)
+    if abs(current - issued_at) > MAX_CLOCK_SKEW_SECONDS:
+        raise SignatureInvalid('时间戳超出允许偏差: %s' % issued_at)
+    expected = sign_body(secret, str(issued_at), body)
+    if not hmac.compare_digest(expected, str(signature).strip()):
+        raise SignatureInvalid('签名不匹配')
+
+
+def document_to_bytes(document: OutboundDocument) -> bytes:
+    """报文序列化（排序键，签名与发送用同一份字节）。"""
+    from dataclasses import asdict
+
+    return json.dumps(
+        asdict(document), sort_keys=True, separators=(',', ':'), ensure_ascii=False
+    ).encode('utf-8')
+
+
+def document_from_mapping(data: Mapping[str, Any]) -> OutboundDocument:
+    """反序列化并做必填校验。"""
+    required = ('message_id', 'uid', 'object_type', 'doc_version', 'action')
+    missing = [key for key in required if not data.get(key)]
+    if missing:
+        raise InvalidPayload('报文缺字段: %s' % ','.join(missing))
+    try:
+        doc_version = int(data['doc_version'])
+    except (TypeError, ValueError):
+        raise InvalidPayload('doc_version 非法: %r' % (data.get('doc_version'),))
+    payload = data.get('payload') or {}
+    if not isinstance(payload, Mapping):
+        raise InvalidPayload('payload 必须是对象')
+    return OutboundDocument(
+        message_id=str(data['message_id']),
+        uid=str(data['uid']),
+        object_type=str(data['object_type']),
+        doc_version=doc_version,
+        action=str(data['action']),
+        payload=dict(payload),
+        sender_instance=str(data.get('sender_instance') or ''),
+    )
+
+
+def _default_http_post(url: str, body: bytes, headers: Mapping[str, str],
+                       timeout_s: float):
+    """标准库 HTTP POST，返回 ``(status_code, response_body)``。"""
+    request = urllib.request.Request(
+        url, data=body, headers=dict(headers), method='POST'
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=timeout_s) as response:
+            return int(getattr(response, 'status', 200)), response.read()
+    except urllib.error.HTTPError as exc:
+        return int(exc.code), exc.read()
+
+
+def _default_secret_resolver(secret_ref: str) -> str:
+    """复用集成模块的密钥解析（只存引用，不存明文）。"""
+    if not secret_ref:
+        return ''
+    from meta.services.integration_connection_service import resolve_secret
+
+    return (resolve_secret(secret_ref) or '').strip()
+
+
+def _parse_remote_result(status_code: int, raw: bytes):
+    """把 HTTP 结果映射为 ``(business_state, detail)``；none 表示可重试。"""
+    parsed: Mapping[str, Any] = {}
+    try:
+        candidate = json.loads(raw.decode('utf-8') or '{}')
+        if isinstance(candidate, Mapping):
+            parsed = candidate
+    except (ValueError, UnicodeDecodeError):
+        parsed = {}
+
+    detail = str(parsed.get('detail') or '')
+    state = str(parsed.get('business_state') or '')
+    if 200 <= status_code < 300:
+        return (state if state in BUSINESS_STATES else BUSINESS_ACCEPTED), detail
+    if status_code in (408, 429) or status_code >= 500:
+        return BUSINESS_NONE, detail or 'HTTP %s' % status_code
+    if status_code == 409:
+        return BUSINESS_DISPUTED, detail or 'HTTP 409'
+    return BUSINESS_REJECTED, detail or 'HTTP %s' % status_code
+
+
+class B2bTransport:
+    """跨实例 HTTP + HMAC 传输（S4.6）。
+
+    传输级幂等 = ``X-Message-Id``（投递行），业务级幂等由接收端判定。
+    连接门禁（endpoint / secret_ref / timeout_ms / header_template）全部来自
+    ``integration_connection`` 行，本类不保存任何对端配置。
+    """
+
+    def __init__(self, gate: Optional[ConnectionGate] = None,
+                 store: Optional[DeliveryStore] = None,
+                 receiver: Optional[ExchangeReceiver] = None,
+                 http_post=None, secret_resolver=None) -> None:
         self._gate = gate
+        self._store = store
+        self._receiver = receiver
+        self._http_post = http_post or _default_http_post
+        self._resolve_secret = secret_resolver or _default_secret_resolver
 
     def authorize_outbound(self, connection_id: int,
                            object_type: str) -> ConnectionPolicy:
@@ -415,14 +575,142 @@ class B2bTransport:
         return self._gate.authorize_inbound(sender_instance, object_type)
 
     def deliver(self, delivery_id: int) -> DeliveryOutcome:
-        raise NotImplementedError(
-            'B2bTransport 尚未实现 HTTP/HMAC 发送（见 spec §14）'
+        if self._gate is None or self._store is None:
+            raise NotImplementedError('B2bTransport 需要 gate 与 store')
+
+        delivery = self._store.get_delivery(delivery_id)
+        if delivery is None:
+            raise UnknownDelivery('投递记录不存在: %s' % delivery_id)
+
+        message_id = str(delivery.get('message_id') or delivery_id)
+        status = delivery.get('status')
+        if status in CLOSED_STATUSES:
+            return DeliveryOutcome(
+                status=status,
+                business_state=delivery.get('business_state') or BUSINESS_NONE,
+                message_id=message_id,
+                detail='已终态，幂等返回',
+            )
+
+        attempts = int(delivery.get('attempts') or 0) + 1
+        try:
+            document = self._store.build_document(delivery)
+            document = replace(document, message_id=message_id)
+            LocalTransport._validate(document)
+            digest = payload_hash(document.payload)
+            connection_id = delivery.get('connection_id')
+            if not connection_id:
+                raise InvalidPayload('投递记录缺少 connection_id')
+            policy = self._gate.authorize_outbound(
+                int(connection_id), document.object_type
+            )
+            if not policy.endpoint:
+                raise InvalidPayload('连接未配置 endpoint: %s' % policy.code)
+            body = document_to_bytes(document)
+            secret = self._resolve_secret(policy.secret_ref)
+            headers = self._build_headers(policy, secret, message_id, body)
+            timeout_s = max(1, int(policy.timeout_ms or 15000)) / 1000.0
+            status_code, raw = self._http_post(
+                policy.endpoint, body, headers, timeout_s
+            )
+        except CollaborationError as exc:
+            self._store.update_delivery(
+                delivery_id, status='failed', last_error=str(exc),
+                attempts=attempts,
+            )
+            return DeliveryOutcome('failed', BUSINESS_NONE, message_id, str(exc))
+        except OSError as exc:
+            self._store.update_delivery(
+                delivery_id, status='failed', last_error='network: %s' % exc,
+                attempts=attempts,
+            )
+            return DeliveryOutcome(
+                'failed', BUSINESS_NONE, message_id, 'network: %s' % exc
+            )
+
+        business_state, detail = _parse_remote_result(status_code, raw)
+        fields: Dict[str, Any] = {
+            'message_id': message_id,
+            'payload_hash': digest,
+            'attempts': attempts,
+        }
+        if business_state == BUSINESS_NONE:
+            fields.update(status='failed', last_error=detail)
+        elif business_state == BUSINESS_REJECTED:
+            # 非重试类失败：4xx 终态，避免无限重试
+            fields.update(status='dead', business_state=business_state,
+                          last_error=detail, received_at=_now())
+        else:
+            fields.update(status='delivered', business_state=business_state,
+                          received_at=_now())
+            if business_state == BUSINESS_ACCEPTED:
+                fields['delivered_at'] = _now()
+        self._store.update_delivery(delivery_id, **fields)
+        return DeliveryOutcome(
+            fields['status'], business_state, message_id, detail
         )
 
     def receive(self, document: OutboundDocument) -> SendResult:
-        raise NotImplementedError(
-            'B2bTransport 尚未实现入站验签（见 spec §14）'
+        if self._gate is None:
+            raise NotImplementedError('B2bTransport 未配置 ConnectionGate')
+        if not document.sender_instance:
+            raise InvalidPayload('缺少 sender_instance')
+        self._gate.authorize_inbound(
+            document.sender_instance, document.object_type
         )
+        if self._receiver is None:
+            raise NotImplementedError('B2bTransport 未配置 receiver')
+        return self._receiver.receive(document)
+
+    def receive_http(self, raw_body: bytes, headers: Mapping[str, str],
+                     receiver: Optional[ExchangeReceiver] = None) -> SendResult:
+        """入站入口：连接门禁 → 验签 → 时间偏差 → 反序列化 → 接收端。"""
+        if self._gate is None:
+            raise NotImplementedError('B2bTransport 未配置 ConnectionGate')
+
+        lowered = {str(key).lower(): str(value) for key, value in headers.items()}
+        sender = lowered.get(INSTANCE_HEADER.lower(), '')
+        if not sender:
+            raise SignatureInvalid('缺少 %s' % INSTANCE_HEADER)
+        try:
+            data = json.loads(raw_body.decode('utf-8'))
+        except (ValueError, UnicodeDecodeError):
+            raise InvalidPayload('报文不是合法 JSON')
+        if not isinstance(data, Mapping):
+            raise InvalidPayload('报文必须是 JSON 对象')
+
+        document = document_from_mapping(data)
+        policy = self._gate.authorize_inbound(sender, document.object_type)
+        secret = self._resolve_secret(policy.secret_ref)
+        signature = lowered.get(SIGNATURE_HEADER.lower(), '')
+        if signature.startswith('sha256='):
+            signature = signature[len('sha256='):]
+        verify_body(
+            secret, lowered.get(TIMESTAMP_HEADER.lower()), raw_body, signature
+        )
+
+        deliver_to = receiver or self._receiver
+        if deliver_to is None:
+            raise NotImplementedError('B2bTransport 未配置 receiver')
+        if not document.sender_instance:
+            document = replace(document, sender_instance=sender)
+        return deliver_to.receive(document)
+
+    @staticmethod
+    def _build_headers(policy: ConnectionPolicy, secret: str, message_id: str,
+                       body: bytes) -> Dict[str, str]:
+        headers = {'Content-Type': 'application/json'}
+        for name, value in (policy.header_template or {}).items():
+            headers[str(name)] = str(value).replace('${secret}', secret)
+        headers[INSTANCE_HEADER] = os.environ.get('INSTANCE_CODE', '')
+        headers[MESSAGE_ID_HEADER] = message_id
+        timestamp = str(int(time.time()))
+        if secret:
+            headers[TIMESTAMP_HEADER] = timestamp
+            headers[SIGNATURE_HEADER] = 'sha256=' + sign_body(
+                secret, timestamp, body
+            )
+        return headers
 
 
 class SQLDeliveryStore:

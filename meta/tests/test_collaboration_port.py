@@ -9,11 +9,12 @@
   5. receive 旧 doc_version → accepted 且不采信
   6. payload 不可序列化 → failed，无半状态
   7. uid 格式非法 → failed
-  8. B2bTransport 全方法 NotImplementedError
+  8. B2bTransport 未配置 gate/store 时拒绝；配置后按连接行发 HTTP + HMAC
 """
 
 import pytest
 import re
+import time
 import yaml
 from pathlib import Path
 
@@ -24,11 +25,20 @@ from meta.core.collaboration_port import (
     B2bTransport,
     ConnectionDenied,
     ConnectionGate,
+    INSTANCE_HEADER,
+    InMemoryReceiver,
     InvalidPayload,
     LocalTransport,
+    MESSAGE_ID_HEADER,
     OutboundDocument,
+    SIGNATURE_HEADER,
+    SignatureInvalid,
+    TIMESTAMP_HEADER,
     UnknownDelivery,
+    document_to_bytes,
     payload_hash,
+    sign_body,
+    verify_body,
 )
 
 UID = 'SZ01-PO-01J8ZQ7K3M4N5P6Q7R8S9T0V1W'
@@ -265,6 +275,11 @@ def _connection(**overrides):
         'enabled': 1,
         'peer_instance_code': 'HQ01',
         'exchange_scope': None,
+        'endpoint': 'https://peer.example/api/collab/inbound',
+        'auth_type': 'hmac',
+        'secret_ref': 'PEER_HQ_SECRET',
+        'timeout_ms': 2000,
+        'header_template': None,
     }
     row.update(overrides)
     return row
@@ -367,3 +382,132 @@ def test_no_hardcoded_instance_code_in_core_modules():
     for name in ('collaboration_port.py', 'collab_ref.py'):
         source = (core / name).read_text(encoding='utf-8')
         assert not pattern.search(source), name
+
+
+# ── B2B HTTP + HMAC（S4.6）──────────────────────────────────────────
+
+def _b2b(store, http_post=None, **connection_overrides):
+    return B2bTransport(
+        gate=ConnectionGate(FakeConnectionStore([_connection(**connection_overrides)])),
+        store=store,
+        secret_resolver=lambda ref: 'topsecret' if ref else '',
+        http_post=http_post,
+    )
+
+
+def test_sign_and_verify_roundtrip():
+    body = b'{"a":1}'
+    signature = sign_body('s', '1700000000', body)
+    verify_body('s', '1700000000', body, signature, now=1700000000)
+    with pytest.raises(SignatureInvalid):
+        verify_body('s', '1700000000', b'{"a":2}', signature, now=1700000000)
+
+
+def test_verify_rejects_stale_timestamp():
+    body = b'{}'
+    signature = sign_body('s', '1700000000', body)
+    with pytest.raises(SignatureInvalid):
+        verify_body('s', '1700000000', body, signature, now=1700000000 + 301)
+
+
+def test_b2b_deliver_success_signs_body_and_writes_receipt():
+    captured = {}
+
+    def http_post(url, body, headers, timeout_s):
+        captured.update(url=url, body=body, headers=headers, timeout=timeout_s)
+        return 200, b'{"business_state":"accepted","receipt_id":"r-1"}'
+
+    store = _store(connection_id=1)
+    outcome = _b2b(store, http_post=http_post).deliver(101)
+
+    assert outcome.status == 'delivered'
+    assert outcome.business_state == 'accepted'
+    assert captured['url'] == 'https://peer.example/api/collab/inbound'
+    assert captured['headers'][MESSAGE_ID_HEADER] == '101'
+    assert captured['headers'][SIGNATURE_HEADER].startswith('sha256=')
+    verify_body(
+        'topsecret',
+        captured['headers'][TIMESTAMP_HEADER],
+        captured['body'],
+        captured['headers'][SIGNATURE_HEADER][len('sha256='):],
+    )
+    assert store.updates[-1]['status'] == 'delivered'
+    assert store.updates[-1]['payload_hash'] == payload_hash(_document().payload)
+
+
+def test_b2b_deliver_maps_409_to_disputed():
+    store = _store(connection_id=1)
+    outcome = _b2b(store, http_post=lambda *a: (409, b'{"detail":"dup"}')).deliver(101)
+    assert outcome.status == 'delivered'
+    assert outcome.business_state == 'disputed'
+    assert store.updates[-1]['business_state'] == 'disputed'
+
+
+def test_b2b_deliver_maps_5xx_to_retryable_failure():
+    store = _store(connection_id=1)
+    outcome = _b2b(store, http_post=lambda *a: (503, b'')).deliver(101)
+    assert outcome.status == 'failed'
+    assert store.updates[-1]['status'] == 'failed'
+
+
+def test_b2b_deliver_maps_4xx_to_dead():
+    store = _store(connection_id=1)
+    outcome = _b2b(store, http_post=lambda *a: (404, b'')).deliver(101)
+    assert outcome.status == 'dead'
+    assert outcome.business_state == 'rejected'
+
+
+def test_b2b_deliver_rejects_object_outside_scope():
+    store = _store(connection_id=1)
+    outcome = _b2b(
+        store, http_post=lambda *a: (200, b''), exchange_scope='["delivery"]'
+    ).deliver(101)
+    assert outcome.status == 'failed'
+    assert 'out_of_scope' in outcome.detail
+
+
+def test_b2b_deliver_requires_connection_id():
+    store = _store()
+    outcome = _b2b(store, http_post=lambda *a: (200, b'')).deliver(101)
+    assert outcome.status == 'failed'
+    assert 'connection_id' in outcome.detail
+
+
+def test_receive_http_verifies_signature_then_accepts():
+    document = _document()
+    body = document_to_bytes(document)
+    timestamp = str(int(time.time()))
+    headers = {
+        INSTANCE_HEADER: 'HQ01',
+        TIMESTAMP_HEADER: timestamp,
+        SIGNATURE_HEADER: 'sha256=' + sign_body('topsecret', timestamp, body),
+    }
+    transport = B2bTransport(
+        gate=ConnectionGate(FakeConnectionStore([_connection()])),
+        receiver=InMemoryReceiver(),
+        secret_resolver=lambda ref: 'topsecret',
+    )
+    result = transport.receive_http(body, headers)
+    assert result.business_state == 'accepted'
+
+    with pytest.raises(SignatureInvalid):
+        transport.receive_http(body + b' ', headers)
+
+
+def test_receive_http_rejects_unknown_peer():
+    document = _document()
+    body = document_to_bytes(document)
+    timestamp = str(int(time.time()))
+    headers = {
+        INSTANCE_HEADER: 'XX99',
+        TIMESTAMP_HEADER: timestamp,
+        SIGNATURE_HEADER: 'sha256=' + sign_body('topsecret', timestamp, body),
+    }
+    transport = B2bTransport(
+        gate=ConnectionGate(FakeConnectionStore([_connection()])),
+        receiver=InMemoryReceiver(),
+        secret_resolver=lambda ref: 'topsecret',
+    )
+    with pytest.raises(ConnectionDenied) as exc:
+        transport.receive_http(body, headers)
+    assert exc.value.reason == 'unknown_peer'
