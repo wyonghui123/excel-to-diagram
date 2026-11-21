@@ -712,6 +712,42 @@ relations:
     cardinality: N:1
     description: 反向调拨引用的原调拨单（可空）
 
+# [C8 / TP-24 2026-11-21] 种子声明：与 v190 / v191 迁移内容逐项对齐。
+# 权限码为 v249 归一后的单段式 {bo}:{action}（list 已并入 read）。
+seeds:
+  types:
+    - {level: header, code: TRF_STD, name: 标准调拨单, status: active,
+       document_category: standard, default_type: TRF_GOODS}
+    - {level: line, code: TRF_GOODS, name: 标准物料行, status: active,
+       line_category: material, delivery_relevant: true}
+    - {level: line, code: TRF_SERVICE, name: 服务行, status: active,
+       line_category: service, delivery_relevant: false}
+    - {level: line, code: TRF_ASSET, name: 资产行, status: active,
+       line_category: asset, delivery_relevant: false}
+    - {level: line, code: TRF_TEXT, name: 文本行, status: active,
+       line_category: text, delivery_relevant: false}
+  numbering:
+    code: TRF
+    name: 调拨单编号
+    pattern: 'TRF-{DATE:yyyymm}-{SEQ:6}'
+    date_field: transfer_date
+    start_value: 1
+    on_exhaust: error
+  permissions:
+    - transfer_order:create
+    - transfer_order:read
+    - transfer_order:update
+    - transfer_order:delete
+    - transfer_order:release
+    - transfer_order:ship
+    - transfer_order:receive
+    - transfer_order:cancel
+    - transfer_order:close
+  control_parameters:
+    - {code: transfer_over_ship_percent, name: 调拨超发容差（%）}
+    - {code: transfer_over_receive_percent, name: 调拨超收容差（%）}
+  doc_flow: []
+
 ui_view_config:
   # 菜单由 v190 迁移手工声明（procurement / transfer-order-management）
   skip_auto_menu: true

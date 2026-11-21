@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import pprint
 import sys
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence
@@ -55,7 +56,8 @@ def allowed_updates(table: str, fields: Iterable[str]) -> List[str]:
 
 
 def _pyliteral(value: Any) -> str:
-    return json.dumps(value, ensure_ascii=False, indent=4)
+    """输出 Python 字面量（布尔/None 必须为 True/False/None，不能是 JSON 的 true/null）。"""
+    return pprint.pformat(value, indent=4, width=79, sort_dicts=False)
 
 
 def _split_types(types: Sequence[Dict[str, Any]]):
@@ -105,14 +107,22 @@ def _insert_type(conn, item, default_type_id=None, seq_id=None):
         return conn.execute('SELECT id FROM type_definitions WHERE scope_bo=? '
                             'AND level=? AND code=?',
                             (SCOPE_BO, level, code)).fetchone()[0]
+    cols = ['scope_bo', 'level', 'code', 'name', 'status',
+            'document_category', 'line_category', 'is_default',
+            'default_type_id', 'number_sequence_id']
+    vals = [SCOPE_BO, level, code, item.get('name') or code,
+            item.get('status') or 'active', item.get('document_category'),
+            item.get('line_category'), int(item.get('is_default') or 0),
+            default_type_id, seq_id]
+    # [TP-24 2026-11-21] 行类型的 delivery_relevant 与说明是业务语义，
+    # 仅在声明显式给出时写入，避免影响未使用这两个键的对象。
+    for key in ('delivery_relevant', 'description'):
+        if key in item:
+            cols.append(key)
+            vals.append(item[key])
     cur = conn.execute(
-        'INSERT INTO type_definitions (scope_bo, level, code, name, status, '
-        'document_category, line_category, is_default, default_type_id, '
-        'number_sequence_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        (SCOPE_BO, level, code, item.get('name') or code,
-         item.get('status') or 'active', item.get('document_category'),
-         item.get('line_category'), int(item.get('is_default') or 0),
-         default_type_id, seq_id))
+        'INSERT INTO type_definitions (%s) VALUES (%s)'
+        % (', '.join(cols), ', '.join('?' * len(cols))), vals)
     print('  + INSERT type %s/%s' % (level, code))
     return cur.lastrowid
 

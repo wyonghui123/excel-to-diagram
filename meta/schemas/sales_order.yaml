@@ -1836,6 +1836,55 @@ relations:
     cardinality: N:1
     description: 来源销售报价引用（可空；转化服务写入）
 
+# [C8 / TP-24 2026-11-21] 种子声明：类型字典 / 编号序列 / 权限 / 控制参数。
+# 编号只声明主序列 SO_STD；退货序列 SO_RET 由 v120 迁移维护
+# （单序列声明结构无法表达两条序列，保留在迁移中避免语义丢失）。
+seeds:
+  types:
+    - {level: header, code: TA, name: 标准销售订单, status: active,
+       document_category: standard, default_type: STD}
+    - {level: header, code: RE, name: 退货订单, status: active,
+       document_category: return, default_type: RET}
+    - {level: line, code: STD, name: 标准物料行, status: active,
+       line_category: material}
+    - {level: line, code: SVC, name: 服务行, status: active,
+       line_category: service}
+    - {level: line, code: RET, name: 退货行, status: active,
+       line_category: return}
+    - {level: line, code: FOC, name: 免费行, status: active,
+       line_category: free_of_charge}
+    - {level: line, code: TXT, name: 文本行, status: active,
+       line_category: text}
+  numbering:
+    code: SO_STD
+    name: 标准销售订单编号
+    pattern: 'SO-{DATE:yyyymm}-{SEQ:6}'
+    date_field: order_date
+    start_value: 1
+    on_exhaust: error
+  permissions:
+    - sales_order:create
+    - sales_order:read
+    - sales_order:update
+    - sales_order:delete
+  control_parameters:
+    - {code: allow_partial_delivery, name: 允许部分交货}
+    - {code: allow_over_delivery, name: 允许超量交货}
+    - {code: allow_under_delivery, name: 允许欠量交货}
+    - {code: pricing_relevant, name: 行参与定价}
+    - {code: billing_relevant, name: 行参与开票}
+    - {code: inventory_effect, name: 行影响库存}
+    - {code: cost_relevant, name: 行参与成本}
+    - {code: require_customer_po, name: 客户订单号必填}
+    - {code: default_payment_term, name: 默认付款条件}
+    - {code: qty_required, name: 行数量必录}
+    - {code: price_required, name: 行单价必录}
+    - {code: default_incoterm, name: 默认贸易条款}
+    - {code: default_tax_code, name: 默认税码}
+    - {code: tax_included_pricing, name: 价格含税}
+    - {code: tax_date_basis, name: 税率取用基准日}
+  doc_flow: []
+
 ui_view_config:
   # 菜单由波次 0 迁移手工声明
   skip_auto_menu: true

@@ -1559,6 +1559,55 @@ relations:
     cardinality: N:1
     description: 来源采购合同引用（可空，只读溯源）
 
+# [C8 / TP-24 2026-11-21] 种子声明：与 v177 / v178 / v179 迁移内容逐项对齐。
+# 权限码为 v249 归一后的单段式 {bo}:{action}（list 已并入 read）。
+seeds:
+  types:
+    - {level: header, code: PO_STD, name: 标准采购订单, status: active,
+       document_category: standard, default_type: PO_GOODS}
+    - {level: line, code: PO_GOODS, name: 标准物料行, status: active,
+       line_category: material, delivery_relevant: true}
+    - {level: line, code: PO_SUBCONTRACT, name: 委外加工行, status: active,
+       line_category: subcontract, delivery_relevant: true}
+    - {level: line, code: PO_ASSET, name: 资产采购行, status: active,
+       line_category: asset, delivery_relevant: true}
+    - {level: line, code: PO_SERVICE, name: 服务采购行, status: active,
+       line_category: service, delivery_relevant: false}
+    - {level: line, code: PO_EXPENSE, name: 费用采购行, status: active,
+       line_category: expense, delivery_relevant: false}
+    - {level: line, code: PO_TEXT, name: 文本行, status: active,
+       line_category: text, delivery_relevant: false}
+  numbering:
+    code: PO_STD
+    name: 标准采购订单编号
+    pattern: 'PO-{DATE:yyyymm}-{SEQ:6}'
+    date_field: order_date
+    start_value: 1
+    on_exhaust: error
+  permissions:
+    - purchase_order:create
+    - purchase_order:read
+    - purchase_order:update
+    - purchase_order:delete
+    - purchase_order:approve
+    - purchase_order:reject
+    - purchase_order_line:create
+    - purchase_order_line:read
+    - purchase_order_line:update
+    - purchase_order_line:delete
+    - purchase_order_schedule:create
+    - purchase_order_schedule:read
+    - purchase_order_schedule:update
+    - purchase_order_schedule:delete
+    - demand_allocation:create
+    - demand_allocation:read
+    - demand_allocation:update
+    - demand_allocation:delete
+  control_parameters:
+    - {code: approval_enabled, name: 采购订单审批总开关}
+    - {code: price_break_cumulative, name: 价格阶梯是否按累计数量选档}
+  doc_flow: []
+
 ui_view_config:
   # 菜单由 v177 迁移手工声明（procurement / purchase-order-management）
   skip_auto_menu: true
