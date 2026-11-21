@@ -134,7 +134,7 @@ Ghostferry 靠 binlog 持续追平；SQLite 没有 binlog。可选替代：
 
 **停写窗口估算（D 级，需实测校准）**：`窗口 ≈ 冻结前最后一次写量 / 传输速率 + 校验时间`；对 198 MiB 库、秒级写速率，窗口在**秒级**；对高写入实例可能到十秒级。**不随库总量线性增长**。
 
-**实测（2026-11-21，242.6 MiB 备份副本，本地磁盘，脚本 `scripts/debug/verify/bench_migration.py`）**：
+**实测（2026-11-21，242.6 MiB 备份副本，本地磁盘，脚本 `scripts/bench_migration.py`）**：
 
 | 步骤 | 耗时 | 说明 |
 |---|---|---|
@@ -202,4 +202,4 @@ Ghostferry 靠 binlog 持续追平；SQLite 没有 binlog。可选替代：
 | 2026-11-21 | v1.1 补实测：`TENANT_SCOPED_TABLES` 197 张 / YAML 仅声明 14 张（双真源导致 93% 低估）；缺 `updated_at` 38 张，其中 26 张为可更新表，需作为 P1.5 前置工程 |
 | 2026-11-21 | v1.2 **纠正 v1.1 的处方**：`updated_at` 为 `audit_aspect` 虚拟字段，不可也不应加物理列；变更源应为 `audit_logs`（提交后刷写，best-effort）。实测 `audit_aspect` 覆盖 131/197，66 张未接入，按追加型/主数据型分别处置 |
 | 2026-11-21 | v1.3 完成 66 张的分类：52 张声明可写、9 张替换式写入（`inventory_balances`/`org_members` 等）、2 张无 schema、3 张真追加型可豁免；**需接入审计 63 张**；补反例「API 只读 ≠ 数据不变」 |
-| 2026-11-21 | v1.4 实测耗时（242.6 MiB）：VACUUM INTO 5.29 s、backup API 3.73 s、integrity_check 8.60 s、281 表对账 0.34 s；结论修正为「校验可移出冻结窗口，停写压到秒级」；新增基准脚本 `scripts/debug/verify/bench_migration.py` |
+| 2026-11-21 | v1.4 实测耗时（242.6 MiB）：VACUUM INTO 5.29 s、backup API 3.73 s、integrity_check 8.60 s、281 表对账 0.34 s；结论修正为「校验可移出冻结窗口，停写压到秒级」；新增基准脚本 `scripts/bench_migration.py` |
