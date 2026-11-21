@@ -139,3 +139,46 @@
 2. **单据编号唯一性**：`doc_no` 是否需要跨实例全局唯一（含实例前缀）。
 3. **金额与税**：跨系统时以哪一方的计算为准（建议：发出方为准，接收方只校验）。
 4. **跨租户的信任模型**：是平台代管（平台做中间人）还是双方直连（各自暴露 API）。
+
+## 11. 哪些对象需要 `system_id`（判定规则与候选清单）
+
+`system_id` **不是加给所有业务对象的**，只加给「边界对象」。给内部对象加列只是噪声；漏给边界对象加，则拆分时无法定位上游。
+
+### 11.1 三类对象
+
+| 类 | 判据 | 是否带 `system_id` |
+|---|---|---|
+| **边界对象（单据头）** | 有独立单号 + 有生命周期状态 + 可打印/可发送 + 有行子表 | **是**（本单据的发布系统） |
+| **内部对象** | 仅为父单据的分解/派生（行、排程、分摊、流水、追溯边） | 否（继承父单据） |
+| **引用型主数据** | 被边界对象引用，且可能由他系统拥有（供应商、物料、价格、单位换算） | 引用处存 `source_system_id` + 快照 |
+
+**注意这里刻意不按「哪些 BO 会跨租户」来分类。** 那是部署期才知道的事；按它分类等于把部署知识写回代码，正是要避免的。
+
+### 11.2 候选清单（从 `meta/schemas` 现有结构推导）
+
+**边界对象（建议带 `system_id`，需业务确认）**
+`sales_quotation`、`purchase_order`、`purchase_contract`、`sales_order`、`purchase_receipt_delivery`、`receipt`、`vendor_invoice`、`customer_invoice`、`service_request`、`transfer_order`、`fulfillment_order`
+
+**内部对象（明确不加）**
+`*_line`、`*_schedule`、`allocation_result`、`inventory_transaction`、`demand_trace_link`、`doc_flow_edges`
+
+**引用型（在引用处带来源系统）**
+`party` / `supplier`、`item`、`price` / `rate_table`、`uom_conversion`
+
+### 11.3 现有字段已经覆盖了一半
+
+实测现有 schema 已有可复用的契约字段：
+
+| 已有字段 | 出现位置 | 作用 |
+|---|---|---|
+| `revision_no` | `purchase_order`、`sales_quotation` | 版本维度已具备 |
+| `customer_reference_no` / `supplier_reference_no` | 同上 | 「对方的单号」惯例已存在 |
+| `source_doc_type` / `source_doc_id` / `source_doc_no` | 10+ 张表 | 松散引用已成型 |
+
+**唯一缺的是「来源系统」这一维**：`source_system_id`。补上它，现有引用就从「本地引用」升级为「可跨实例引用」，改动量很小。
+
+### 11.4 需要拍板的三件事
+
+1. 上面 11 个边界对象是否完整（是否有遗漏的单据头，例如寻源 RFQ、付款申请）；
+2. `system_id` 取值用实例编码还是租户编码（建议实例编码，租户可变、实例相对稳定）；
+3. 行表是否允许带 `system_id`（建议禁止，统一从单据头继承，避免两处不一致）。
