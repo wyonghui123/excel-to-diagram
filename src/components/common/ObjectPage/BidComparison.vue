@@ -106,7 +106,7 @@
                 </el-table-column>
                 <el-table-column label="单价" width="120">
                   <template #default="{ row: offer }">
-                    <span :class="{ 'bc-best': isBestOffer(row, offer) }">{{ formatPrice(offer.unit_price) }}</span>
+                    <span :class="{ 'bc-best': isBestOffer(offer) }">{{ formatPrice(offer.unit_price) }}</span>
                   </template>
                 </el-table-column>
                 <el-table-column label="币种" width="80">
@@ -272,27 +272,21 @@ function formatDate(value) {
   return String(value).replace('T', ' ').slice(0, 16)
 }
 
-function lowestOffer(line) {
-  let best = null
-  for (const offer of line.offers || []) {
-    const price = Number(offer.unit_price)
-    if (Number.isNaN(price)) continue
-    if (!best || price < best.price) best = { price, offer }
-  }
-  return best
+function bestOffer(line) {
+  return (line.offers || []).find((offer) => offer.is_best) || null
 }
 
 function lowestPriceText(line) {
-  const best = lowestOffer(line)
-  if (!best) return '—'
-  const currency = best.offer.currency || negotiationInfo.value.currency || ''
-  const name = best.offer.supplier_name ? `（${best.offer.supplier_name}）` : ''
-  return `${best.price.toFixed(2)} ${currency}${name}`
+  const best = bestOffer(line)
+  const price = line.best_price_base ?? best?.price_base ?? best?.unit_price
+  if (price === null || price === undefined) return '—'
+  const currency = best?.currency || negotiationInfo.value.currency || ''
+  const name = best?.supplier_name ? `（${best.supplier_name}）` : ''
+  return `${Number(price).toFixed(2)} ${currency}${name}`
 }
 
-function isBestOffer(line, offer) {
-  const best = lowestOffer(line)
-  return !!best && best.offer === offer
+function isBestOffer(offer) {
+  return offer.is_best === true
 }
 
 function isSealedError(res) {

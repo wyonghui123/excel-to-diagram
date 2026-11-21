@@ -237,16 +237,18 @@ def withdraw_response(ds, response_id: Any, *, user_id: Any = None) -> Dict[str,
     return updated[0] if updated else response
 
 
-def effective_responses(ds, negotiation_id: Any) -> List[Dict[str, Any]]:
-    """N-24 有效响应列表（复用谈判服务口径）。"""
-    return _effective_responses(ds, negotiation_id)
+def effective_responses(ds, negotiation_id: Any, *,
+                        now: Any = None) -> List[Dict[str, Any]]:
+    """N-24 有效响应列表（复用谈判服务口径，含有效期过滤）。"""
+    return _effective_responses(ds, negotiation_id, now=now)
 
 
 def effective_response_for_supplier(ds, negotiation_id: Any,
-                                    supplier_party_id: Any) -> Optional[Dict[str, Any]]:
+                                    supplier_party_id: Any,
+                                    *, now: Any = None) -> Optional[Dict[str, Any]]:
     """某供应商在谈判下的有效响应（N-24）；无则返回 None。"""
     supplier_id = _int_or_none(supplier_party_id)
-    for response in _effective_responses(ds, negotiation_id):
+    for response in _effective_responses(ds, negotiation_id, now=now):
         if _int_or_none(response.get('supplier_party_id')) == supplier_id:
             return response
     return None

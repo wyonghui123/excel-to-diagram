@@ -20,6 +20,11 @@ from datetime import date, timedelta
 from typing import Any, Dict, List, Optional
 
 from meta.core.number_sequence_engine import NumberSequenceEngine
+from meta.services.supplier_compare_service import (
+    DEFAULT_FX_RATE_TYPE,
+    _fx_rate,
+    _uom_factor,
+)
 from meta.services.supplier_negotiation_service import (
     NEGOTIATION_LINE_TABLE,
     RESPONSE_LINE_TABLE,
@@ -85,6 +90,58 @@ def _currency_code(ds, currency_id: Any) -> Optional[str]:
 
 def _today() -> str:
     return date.today().isoformat()
+
+
+def _control_parameter(ds, code: str, default: Any = None) -> Any:
+    """读取控制参数；缺失定义 / 表时回落默认值。"""
+    try:
+        from meta.services.control_parameter_service import (
+            ControlParameterResolver,
+        )
+        value = ControlParameterResolver(ds).resolve(code, {})
+    except Exception:  # noqa: BLE001 - 参数缺失不应阻断授标
+        return default
+    return default if value is None else value
+
+
+def _is_expired(valid_to: Any, on_date: str) -> bool:
+    """报价有效期是否已过（空值视为长期有效）。"""
+    if valid_to in (None, ''):
+        return False
+    try:
+        return str(valid_to)[:10] < on_date
+    except (TypeError, ValueError):
+        return False
+
+
+def _resolve_tax_rate(ds, tax_code_id: Any, on_date: str) -> Optional[float]:
+    """按税码取当前生效税率（%）；无税码 / 无税率返回 None。"""
+    if tax_code_id in (None, ''):
+        return None
+    try:
+        rows = ds.query(
+            'SELECT rate_percent FROM tax_rates '
+            ' WHERE tax_code_id = ? '
+            '   AND (effective_from IS NULL OR date(effective_from) <= date(?)) '
+            '   AND (effective_to IS NULL OR date(effective_to) >= date(?)) '
+            ' ORDER BY effective_from DESC, id DESC LIMIT 1',
+            [tax_code_id, on_date, on_date])
+    except Exception:  # noqa: BLE001 - 税率表缺失按无税处理
+        return None
+    if not rows:
+        return None
+    try:
+        return float(rows[0].get('rate_percent'))
+    except (TypeError, ValueError):
+        return None
+
+
+def _amounts(qty: float, unit_price: float,
+             tax_rate_percent: Optional[float]) -> Dict[str, float]:
+    """按行重算 net / tax / gross。"""
+    net = qty * unit_price
+    tax = net * tax_rate_percent / 100.0 if tax_rate_percent else 0.0
+    return {'net': net, 'tax': tax, 'gross': net + tax}
 
 
 # ---------------------------------------------------------------------------
@@ -216,6 +273,12 @@ def award(ds, negotiation_id: Any, awards: List[Dict[str, Any]], *,
         ds, [item['response_line_id'] for item in prepared])
     negotiation_lines = _load_negotiation_lines(ds, negotiation_id)
     allow_over_award = bool(negotiation.get('allow_over_award'))
+    on_date = _today()
+    allow_expired = bool(_control_parameter(
+        ds, 'supplier_sourcing.allow_expired_award', False))
+    fx_rate_type = str(_control_parameter(
+        ds, 'supplier_sourcing.fx_rate_type', DEFAULT_FX_RATE_TYPE)
+        or DEFAULT_FX_RATE_TYPE)
 
     requested_by_line: Dict[int, float] = {}
     for item in prepared:
@@ -233,6 +296,15 @@ def award(ds, negotiation_id: Any, awards: List[Dict[str, Any]], *,
             raise SupplierSourcingError(
                 'RESPONSE_WITHDRAWN',
                 '报价 {0} 已撤回，不能授标'.format(row.get('response_no')))
+        expired_to = row.get('valid_to') or row.get('response_valid_to')
+        if str(row.get('response_status')) == 'expired' or (
+                not allow_expired and _is_expired(expired_to, on_date)):
+            raise SupplierSourcingError(
+                'RESPONSE_EXPIRED',
+                '报价 {0} 已过有效期（{1}），不能授标'.format(
+                    row.get('response_no'), expired_to or 'expired'),
+                hint='如需授标过期报价，请开启参数 '
+                     'supplier_sourcing.allow_expired_award')
         neg_line_id = int(row.get('negotiation_line_id'))
         if neg_line_id not in negotiation_lines:
             raise SupplierSourcingError(
@@ -265,6 +337,26 @@ def award(ds, negotiation_id: Any, awards: List[Dict[str, Any]], *,
     for item in prepared:
         row = response_rows[item['response_line_id']]
         neg_line = negotiation_lines[int(row['negotiation_line_id'])]
+        response_uom_id = row.get('uom_id') or neg_line.get('uom_id')
+        negotiation_uom_id = neg_line.get('uom_id')
+        uom_factor = _uom_factor(ds, neg_line.get('item_id'), response_uom_id,
+                                 negotiation_uom_id)
+        if uom_factor is None:
+            raise SupplierSourcingError(
+                'UOM_CONVERSION_MISSING',
+                '响应行 {0} 的计量单位与谈判行无法换算'.format(row.get('id')),
+                hint='请在 item_uom_conversions / uom_conversions 维护换算关系')
+        response_currency_id = (row.get('response_currency_id')
+                                or negotiation.get('currency_id'))
+        currency_id = negotiation.get('currency_id') or response_currency_id
+        fx_rate = _fx_rate(ds, response_currency_id, currency_id,
+                           fx_rate_type, on_date)
+        if fx_rate is None:
+            raise SupplierSourcingError(
+                'FX_RATE_MISSING',
+                '响应行 {0} 缺少到谈判币的汇率'.format(row.get('id')),
+                hint='请在 currency_rates 维护对应汇率')
+        price_original = float(row.get('unit_price') or 0)
         merged = dict(row)
         merged.update({
             'response_line_id': int(row['id']),
@@ -272,8 +364,17 @@ def award(ds, negotiation_id: Any, awards: List[Dict[str, Any]], *,
             'line_type': neg_line.get('line_type') or 'goods',
             'item_id': neg_line.get('item_id'),
             'description': neg_line.get('description'),
-            'uom_id': row.get('uom_id') or neg_line.get('uom_id'),
-            'currency_id': row.get('response_currency_id') or negotiation.get('currency_id'),
+            'uom_id': negotiation_uom_id,
+            'currency_id': currency_id,
+            'unit_price': price_original / uom_factor * fx_rate,
+            'price_original': price_original,
+            'fx_rate': fx_rate,
+            'uom_factor': uom_factor,
+            'tax_code_id': row.get('tax_code_id'),
+            'tax_rate_percent': _resolve_tax_rate(
+                ds, row.get('tax_code_id'), on_date),
+            'valid_from': row.get('valid_from') or row.get('response_valid_from'),
+            'valid_to': row.get('valid_to') or row.get('response_valid_to'),
             'awarded_qty': item['awarded_qty'],
             'award_reason': item['award_reason'],
         })
@@ -341,7 +442,7 @@ def award(ds, negotiation_id: Any, awards: List[Dict[str, Any]], *,
 def _refresh_response_statuses(ds, negotiation_id: Any, stamp: str, *,
                                user_id: Any = None) -> None:
     """按完成度刷新有效响应头：awarded / partially_awarded / lost。"""
-    responses = effective_responses(ds, negotiation_id)
+    responses = effective_responses(ds, negotiation_id, now=stamp)
     if not responses:
         return
     response_ids = [int(row['id']) for row in responses]
@@ -410,6 +511,16 @@ def project_price_facts(ds, negotiation: Dict[str, Any],
         supplier_id = row.get('supplier_party_id')
         if supplier_id in (None, ''):
             continue
+        if row.get('item_id') in (None, ''):
+            # 无物料行的报价无法定位取价键，不写价格事实，只留审计告警
+            _write_audit(
+                ds, RESPONSE_LINE_AUDIT_OBJECT_TYPE,
+                row.get('response_line_id'), 'price_fact_skipped',
+                user_id=user_id,
+                extra={'reason': 'missing_item_id',
+                       'negotiation_id': negotiation_id,
+                       'description': row.get('description')})
+            continue
         groups.setdefault(int(supplier_id), []).append(row)
 
     stamp = _now_text()
@@ -443,21 +554,21 @@ def project_price_facts(ds, negotiation: Dict[str, Any],
             [rate_table_id] + row_ids)
 
         for row in rows:
-            keys = ({'item_id': row['item_id']} if row.get('item_id') not in (None, '')
-                    else {'description': row.get('description')})
+            keys = {'item_id': row['item_id']}
             ds.execute(
                 'INSERT INTO rate_records (code, rate_table_id, key_schema_id, '
                 ' keys, rate_type_id, rate, currency, rate_qty, qty_from, qty_to, '
-                ' source_response_line_id, status, priority, hit_policy, '
-                ' distribution_basis, created_at, updated_at) '
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', 100, "
+                ' source_response_line_id, valid_from, valid_to, status, priority, '
+                ' hit_policy, distribution_basis, created_at, updated_at) '
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', 100, "
                 " 'exclusive', 'none', ?, ?)",
                 ['SN-{0}-{1}-S{2}'.format(negotiation_no, row.get('line_no'), supplier_id),
                  rate_table_id, key_schema_id,
                  json.dumps(keys, ensure_ascii=False), rate_type_id,
                  row.get('unit_price'), currency, 1,
                  row.get('qty_from'), row.get('qty_to'),
-                 row['response_line_id'], stamp, stamp])
+                 row['response_line_id'],
+                 row.get('valid_from'), row.get('valid_to'), stamp, stamp])
     return last_table_id
 
 
@@ -563,16 +674,20 @@ def create_po_drafts(ds, negotiation: Dict[str, Any],
         for seq, row in enumerate(rows, start=1):
             qty = float(row.get('awarded_qty') or 0)
             unit_price = float(row.get('unit_price') or 0)
+            tax_rate = row.get('tax_rate_percent')
+            amounts = _amounts(qty, unit_price, tax_rate)
             line_cursor = ds.execute(
                 'INSERT INTO purchase_order_lines (order_id, line_no, line_type_id, '
                 ' item_id, description, qty, uom_id, unit_price, net_amount, '
-                ' price_source, source_quotation_line_id, created_by, created_at, '
-                ' updated_at) '
-                'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                ' tax_code_id, tax_base_amount, tax_rate_percent, tax_amount, '
+                ' gross_amount, price_source, source_quotation_line_id, created_by, '
+                ' created_at, updated_at) '
+                'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
                 [order_id, str(seq), line_type_id, row.get('item_id'),
                  row.get('description'), qty, row.get('uom_id'), unit_price,
-                 qty * unit_price, 'quotation', row['response_line_id'],
-                 user_id, stamp, stamp])
+                 amounts['net'], row.get('tax_code_id'), amounts['net'],
+                 tax_rate, amounts['tax'], amounts['gross'], 'quotation',
+                 row['response_line_id'], user_id, stamp, stamp])
             po_line_id = int(getattr(line_cursor, 'lastrowid', 0) or 0)
             if po_line_id:
                 po_line_edges.append(
@@ -725,9 +840,14 @@ def create_contract_drafts(ds, negotiation: Dict[str, Any],
 
         effective_from = rows[0].get('response_valid_from') or contract_date
         effective_to = rows[0].get('response_valid_to') or default_to
-        net_amount = sum(
-            float(row.get('awarded_qty') or 0) * float(row.get('unit_price') or 0)
-            for row in rows)
+        line_amounts = [
+            _amounts(float(row.get('awarded_qty') or 0),
+                     float(row.get('unit_price') or 0),
+                     row.get('tax_rate_percent'))
+            for row in rows]
+        net_amount = sum(item['net'] for item in line_amounts)
+        tax_amount = sum(item['tax'] for item in line_amounts)
+        gross_amount = sum(item['gross'] for item in line_amounts)
         cursor = ds.execute(
             'INSERT INTO purchase_contracts (contract_no, contract_title, '
             ' supplier_party_id, purchase_org_id, org_id, document_type_id, '
@@ -735,7 +855,7 @@ def create_contract_drafts(ds, negotiation: Dict[str, Any],
             ' payment_term_id, incoterm_code, net_amount, tax_amount, '
             ' gross_amount, status, approval_status, over_release_mode, '
             ' source_negotiation_id, created_by, created_at) '
-            'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, '
+            'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '
             "        'draft', 'not_required', 'warn', ?, ?, ?)",
             [contract_no,
              '{0} - {1}'.format(negotiation.get('title') or '',
@@ -746,26 +866,28 @@ def create_contract_drafts(ds, negotiation: Dict[str, Any],
              or negotiation.get('default_payment_term_id'),
              rows[0].get('response_incoterm_code')
              or negotiation.get('incoterm_code'),
-             net_amount, net_amount, negotiation_id, user_id, stamp])
+             net_amount, tax_amount, gross_amount, negotiation_id, user_id, stamp])
         contract_id = _inserted_id(cursor)
 
         for seq, row in enumerate(rows, start=1):
             qty = float(row.get('awarded_qty') or 0)
             unit_price = float(row.get('unit_price') or 0)
-            amount = qty * unit_price
+            tax_rate = row.get('tax_rate_percent')
+            amounts = _amounts(qty, unit_price, tax_rate)
             line_type_id = line_type_ids[str(row.get('line_type') or 'goods')]
             line_cursor = ds.execute(
                 'INSERT INTO purchase_contract_lines (contract_id, line_no, '
                 ' line_type_id, item_id, description, uom_id, measure, '
                 ' contract_qty, contract_amount, unit_price, price_source, '
-                ' tax_code_id, net_amount, tax_amount, gross_amount, '
-                ' line_from, line_to, status, source_response_line_id, '
-                ' created_by, created_at) '
+                ' tax_code_id, tax_rate_percent, net_amount, tax_amount, '
+                ' gross_amount, line_from, line_to, status, '
+                ' source_response_line_id, created_by, created_at) '
                 "VALUES (?, ?, ?, ?, ?, ?, 'quantity', ?, ?, ?, 'quotation', "
-                "        ?, ?, 0, ?, ?, ?, 'open', ?, ?, ?)",
+                "        ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?)",
                 [contract_id, str(seq).zfill(5), line_type_id, row.get('item_id'),
-                 row.get('description'), row.get('uom_id'), qty, amount,
-                 unit_price, row.get('tax_code_id'), amount, amount,
+                 row.get('description'), row.get('uom_id'), qty, amounts['net'],
+                 unit_price, row.get('tax_code_id'), tax_rate, amounts['net'],
+                 amounts['tax'], amounts['gross'],
                  row.get('valid_from'), row.get('valid_to'),
                  row['response_line_id'], user_id, stamp])
             contract_line_id = int(getattr(line_cursor, 'lastrowid', 0) or 0)

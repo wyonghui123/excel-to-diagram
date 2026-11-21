@@ -669,8 +669,15 @@ def convert_to_rfq(ds, negotiation_id: Any, *, user_id: Any = None) -> Dict[str,
             'revision_no': revision_no}
 
 
-def effective_responses(ds, negotiation_id: Any) -> List[Dict[str, Any]]:
-    """N-24 有效响应：同谈判同供应商 revision_no 最大且未撤回。"""
+def effective_responses(ds, negotiation_id: Any, *,
+                        now: Any = None) -> List[Dict[str, Any]]:
+    """N-24 有效响应：同谈判同供应商 revision_no 最大、未撤回且未过期。
+
+    报价有效期（spec §17.4）：
+      · `status = 'expired'` 直接排除；
+      · 头级 `valid_to` 早于当前日期时排除（空值视为长期有效）。
+    """
+    stamp = _now_text(now)
     return ds.query(
         'SELECT r.* FROM {0} r '
         '  JOIN (SELECT supplier_party_id, MAX(revision_no) AS max_revision '
@@ -678,9 +685,11 @@ def effective_responses(ds, negotiation_id: Any) -> List[Dict[str, Any]]:
         '         GROUP BY supplier_party_id) latest '
         '    ON latest.supplier_party_id = r.supplier_party_id '
         '   AND latest.max_revision = r.revision_no '
-        " WHERE r.negotiation_id = ? AND r.status <> 'withdrawn' "
+        " WHERE r.negotiation_id = ? AND r.status NOT IN ('withdrawn', 'expired') "
+        "   AND (r.valid_to IS NULL OR r.valid_to = '' "
+        '        OR date(r.valid_to) >= date(?)) '
         ' ORDER BY r.supplier_party_id ASC, r.id ASC'.format(RESPONSE_TABLE),
-        [negotiation_id, negotiation_id])
+        [negotiation_id, negotiation_id, stamp])
 
 
 def line_awarded_qty(ds, negotiation_id: Any) -> Dict[int, float]:

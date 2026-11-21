@@ -230,3 +230,143 @@ def test_award_writes_audit_with_qty_reason_and_negotiation(tmp_path):
         assert extra['negotiation_id'] == negotiation_id
     finally:
         conn.close()
+
+
+def test_expired_response_cannot_be_awarded(tmp_path):
+    """报价有效期已过 → RESPONSE_EXPIRED（参数 allow_expired_award 默认关闭）。"""
+    conn, ds, negotiation_id, line_ids, response_a, _response_b = \
+        _prepare_evaluating(tmp_path)
+    try:
+        line_a = response_line_id_of(ds, response_a, line_ids[0])
+        ds.execute("UPDATE supplier_responses SET valid_to = '2020-01-01' "
+                   ' WHERE id = ?', [response_a])
+
+        with pytest.raises(SupplierSourcingError) as excinfo:
+            award(ds, negotiation_id,
+                  [{'response_line_id': line_a, 'awarded_qty': 60}], user_id=1)
+
+        assert excinfo.value.code == 'RESPONSE_EXPIRED'
+        assert line_awarded_qty(ds, negotiation_id) == {}
+    finally:
+        conn.close()
+
+
+def test_award_writes_tax_amounts_and_price_validity(tmp_path):
+    """授标生成 PO 时按税码重算 net/tax/gross，价格事实带有效期。"""
+    conn, ds, negotiation_id, line_ids, response_a, _response_b = \
+        _prepare_evaluating(tmp_path)
+    try:
+        ds.execute(
+            'CREATE TABLE tax_rates ('
+            ' id INTEGER PRIMARY KEY AUTOINCREMENT,'
+            ' tax_code_id INTEGER, rate_percent REAL,'
+            ' effective_from TEXT, effective_to TEXT)')
+        ds.execute("INSERT INTO tax_rates (tax_code_id, rate_percent, "
+                   " effective_from) VALUES (1, 13, '2020-01-01')")
+        line_a = response_line_id_of(ds, response_a, line_ids[0])
+        ds.execute(
+            "UPDATE supplier_response_lines SET tax_code_id = 1, "
+            " valid_from = '2026-01-01', valid_to = '2026-12-31' WHERE id = ?",
+            [line_a])
+
+        award(ds, negotiation_id,
+              [{'response_line_id': line_a, 'awarded_qty': 60}], user_id=1)
+
+        po_line = ds.query(
+            'SELECT unit_price, net_amount, tax_rate_percent, tax_amount, '
+            '       gross_amount FROM purchase_order_lines')[0]
+        assert po_line['unit_price'] == 10.0
+        assert po_line['net_amount'] == 600.0
+        assert po_line['tax_rate_percent'] == 13.0
+        assert po_line['tax_amount'] == 78.0
+        assert po_line['gross_amount'] == 678.0
+
+        record = ds.query(
+            'SELECT rate, currency, valid_from, valid_to FROM rate_records')[0]
+        assert record['rate'] == 10.0
+        assert record['currency'] == 'CNY'
+        assert record['valid_from'] == '2026-01-01'
+        assert record['valid_to'] == '2026-12-31'
+    finally:
+        conn.close()
+
+
+def test_award_normalizes_currency_and_uom(tmp_path):
+    """响应币 → 谈判币、响应单位 → 谈判单位后，价格事实与 PO 同币同单位。"""
+    conn, ds, negotiation_id, line_ids, response_a, _response_b = \
+        _prepare_evaluating(tmp_path)
+    try:
+        ds.execute("INSERT INTO uoms (id, code, name) VALUES (4, 'KG', '千克')")
+        ds.execute('CREATE TABLE items (id INTEGER PRIMARY KEY, base_uom INTEGER)')
+        ds.execute(
+            'CREATE TABLE item_uom_conversions ('
+            ' id INTEGER PRIMARY KEY AUTOINCREMENT,'
+            ' item_id INTEGER, uom_id INTEGER, factor REAL)')
+        ds.execute('INSERT INTO items (id, base_uom) VALUES (901, 4)')
+        # 1 PCS = 1000 KG
+        ds.execute('INSERT INTO item_uom_conversions (item_id, uom_id, factor) '
+                   'VALUES (901, 3, 1000)')
+        ds.execute("INSERT INTO currencies (id, code, name) "
+                   "VALUES (2, 'USD', '美元')")
+        ds.execute(
+            'CREATE TABLE currency_rates ('
+            ' id INTEGER PRIMARY KEY AUTOINCREMENT,'
+            ' currency_id INTEGER, to_currency_id INTEGER, rate_type TEXT,'
+            ' rate REAL, valid_from TEXT, valid_to TEXT)')
+        ds.execute("INSERT INTO currency_rates (currency_id, to_currency_id, "
+                   " rate_type, rate, valid_from) "
+                   "VALUES (2, 1, 'spot', 7, '2020-01-01')")
+
+        line_id = line_ids[0]
+        ds.execute('UPDATE supplier_negotiation_lines SET uom_id = 4 '
+                   ' WHERE id = ?', [line_id])
+        line_a = response_line_id_of(ds, response_a, line_id)
+        ds.execute('UPDATE supplier_response_lines SET uom_id = 3, '
+                   ' unit_price = 5000 WHERE id = ?', [line_a])
+        ds.execute('UPDATE supplier_responses SET currency_id = 2 WHERE id = ?',
+                   [response_a])
+
+        # 5000 USD/PCS ÷ 1000 (PCS→KG) × 7 (USD→CNY) = 35 CNY/KG
+        award(ds, negotiation_id,
+              [{'response_line_id': line_a, 'awarded_qty': 4}], user_id=1)
+
+        po = ds.query('SELECT currency_id FROM purchase_orders')[0]
+        assert po['currency_id'] == 1
+        po_line = ds.query(
+            'SELECT qty, uom_id, unit_price, net_amount '
+            '  FROM purchase_order_lines')[0]
+        assert po_line['qty'] == 4.0
+        assert po_line['uom_id'] == 4
+        assert po_line['unit_price'] == 35.0
+        assert po_line['net_amount'] == 140.0
+
+        record = ds.query('SELECT rate, currency FROM rate_records')[0]
+        assert record['rate'] == 35.0
+        assert record['currency'] == 'CNY'
+    finally:
+        conn.close()
+
+
+def test_award_skips_price_fact_without_item_id(tmp_path):
+    """无物料行不写价格事实，只留 price_fact_skipped 审计告警。"""
+    conn, ds, negotiation_id, line_ids, response_a, _response_b = \
+        _prepare_evaluating(tmp_path)
+    try:
+        ds.execute('UPDATE supplier_negotiation_lines SET item_id = NULL '
+                   ' WHERE id = ?', [line_ids[0]])
+        line_a = response_line_id_of(ds, response_a, line_ids[0])
+
+        award(ds, negotiation_id,
+              [{'response_line_id': line_a, 'awarded_qty': 60}], user_id=1)
+
+        assert ds.query(
+            'SELECT COUNT(1) AS cnt FROM rate_tables')[0]['cnt'] == 0
+        assert ds.query(
+            'SELECT COUNT(1) AS cnt FROM rate_records')[0]['cnt'] == 0
+        audit = ds.query(
+            "SELECT extra_data FROM audit_logs WHERE object_type = "
+            "'supplier_response_line' AND action = 'price_fact_skipped' "
+            ' AND object_id = ?', [line_a])[0]
+        assert json.loads(audit['extra_data'])['reason'] == 'missing_item_id'
+    finally:
+        conn.close()

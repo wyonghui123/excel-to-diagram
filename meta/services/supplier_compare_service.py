@@ -12,7 +12,8 @@
 """
 
 import logging
-from typing import Any, Dict, List
+from datetime import date
+from typing import Any, Dict, List, Optional, Tuple
 
 from meta.services.supplier_negotiation_service import (
     NEGOTIATION_LINE_TABLE,
@@ -23,6 +24,7 @@ from meta.services.supplier_negotiation_service import (
     _parse_datetime,
     effective_responses,
 )
+from meta.services.uom_quantity_service import UomQuantityService
 
 logger = logging.getLogger(__name__)
 
@@ -30,6 +32,8 @@ logger = logging.getLogger(__name__)
 SEALED_MODES = ('sealed', 'blind')
 #: 已授标后密封失效的状态
 AWARDED_STATUS = 'awarded'
+#: 汇率类型兜底（v327 参数 supplier_sourcing.fx_rate_type）
+DEFAULT_FX_RATE_TYPE = 'spot'
 
 
 def _codes(ds, table: str, ids: List[Any]) -> Dict[int, str]:
@@ -73,6 +77,81 @@ def _price_break(line: Dict[str, Any]) -> List[Dict[str, Any]]:
              'unit_price': line.get('unit_price')}]
 
 
+def _control_parameter(ds, code: str, default: Any = None) -> Any:
+    """读取控制参数；表 / 定义缺失时回落默认值（不阻断比价）。"""
+    try:
+        from meta.services.control_parameter_service import (
+            ControlParameterResolver,
+        )
+        value = ControlParameterResolver(ds).resolve(code, {})
+    except Exception as error:  # noqa: BLE001 - 参数缺失不应阻断比价
+        logger.warning('[supplier_compare] 读取参数 %s 失败: %s', code, error)
+        return default
+    return default if value is None else value
+
+
+def _fx_rate(ds, from_currency_id: Any, to_currency_id: Any,
+             rate_type: str, on_date: str) -> Optional[float]:
+    """响应币 → 谈判币汇率；同币种返回 1.0，缺失返回 None。"""
+    if from_currency_id in (None, '') or to_currency_id in (None, ''):
+        return None
+    if str(from_currency_id) == str(to_currency_id):
+        return 1.0
+    try:
+        rows = ds.query(
+            'SELECT rate FROM currency_rates '
+            ' WHERE currency_id = ? AND to_currency_id = ? AND rate_type = ? '
+            '   AND valid_from <= ? '
+            ' ORDER BY valid_from DESC, id DESC LIMIT 1',
+            [from_currency_id, to_currency_id, rate_type or DEFAULT_FX_RATE_TYPE,
+             on_date])
+    except Exception as error:  # noqa: BLE001 - 汇率表缺失按无汇率处理
+        logger.warning('[supplier_compare] 读取汇率失败: %s', error)
+        return None
+    if not rows:
+        return None
+    try:
+        rate = float(rows[0].get('rate'))
+    except (TypeError, ValueError):
+        return None
+    return rate if rate > 0 else None
+
+
+def _uom_factor(ds, item_id: Any, from_uom_id: Any,
+                to_uom_id: Any) -> Optional[float]:
+    """响应单位 → 谈判单位的数量换算率；同单位返回 1.0，无法换算返回 None。"""
+    if from_uom_id in (None, '') or to_uom_id in (None, ''):
+        return None
+    if str(from_uom_id) == str(to_uom_id):
+        return 1.0
+    factor, _determinable = UomQuantityService(ds).resolve(
+        item_id, from_uom_id, to_uom_id)
+    return float(factor) if factor is not None else None
+
+
+def _to_float(value: Any) -> Optional[float]:
+    if value in (None, ''):
+        return None
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _mark_best_offer(offers: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """按折算价标记每行最优报价（价格相同时取先出现的响应行）。"""
+    best = None
+    for offer in offers:
+        price = offer.get('price_base')
+        if price is None:
+            continue
+        if best is None or price < best['price_base']:
+            best = offer
+    if best is not None:
+        best['is_best'] = True
+    return best
+
+
 def build_comparison(ds, negotiation_id: Any, *, user_id: Any = None,
                      now: Any = None) -> Dict[str, Any]:
     """构建比价矩阵；密封未截止时抛 403。"""
@@ -94,7 +173,7 @@ def build_comparison(ds, negotiation_id: Any, *, user_id: Any = None,
             hint='请在 {0} 之后查看比价'.format(negotiation.get('due_at')),
             status_code=403)
 
-    responses = effective_responses(ds, negotiation_id)
+    responses = effective_responses(ds, negotiation_id, now=stamp)
     response_ids = [row['id'] for row in responses]
     response_by_id = {int(row['id']): row for row in responses}
 
@@ -106,6 +185,7 @@ def build_comparison(ds, negotiation_id: Any, *, user_id: Any = None,
         'SELECT * FROM {0} WHERE negotiation_id = ? AND status = ? '
         ' ORDER BY line_no ASC, id ASC'.format(NEGOTIATION_LINE_TABLE),
         [negotiation_id, 'open'])
+    negotiation_line_by_id = {int(line['id']): line for line in negotiation_lines}
     uom_codes = _codes(ds, 'uoms', [line.get('uom_id') for line in negotiation_lines])
 
     response_lines: List[Dict[str, Any]] = []
@@ -119,51 +199,115 @@ def build_comparison(ds, negotiation_id: Any, *, user_id: Any = None,
     currency_ids = ([row.get('currency_id') for row in responses]
                     + [negotiation.get('currency_id')])
     currency_codes = _codes(ds, 'currencies', currency_ids)
+    negotiation_currency_id = negotiation.get('currency_id')
     negotiation_currency = currency_codes.get(
-        int(negotiation.get('currency_id'))
-    ) if negotiation.get('currency_id') not in (None, '') else None
+        int(negotiation_currency_id)
+    ) if negotiation_currency_id not in (None, '') else None
+
+    fx_rate_type = str(_control_parameter(
+        ds, 'supplier_sourcing.fx_rate_type', DEFAULT_FX_RATE_TYPE)
+        or DEFAULT_FX_RATE_TYPE)
+    on_date = date.today().isoformat()
 
     offers_by_line: Dict[int, List[Dict[str, Any]]] = {}
     awarded_qty_total = 0.0
+    fx_cache: Dict[Tuple[Any, Any], Optional[float]] = {}
+    uom_cache: Dict[Tuple[Any, Any, Any], Optional[float]] = {}
+
+    def _rate_for(from_currency_id: Any) -> Optional[float]:
+        key = (from_currency_id, negotiation_currency_id)
+        if key not in fx_cache:
+            fx_cache[key] = _fx_rate(ds, from_currency_id,
+                                     negotiation_currency_id, fx_rate_type,
+                                     on_date)
+        return fx_cache[key]
+
+    def _factor_for(item_id: Any, from_uom: Any, to_uom: Any):
+        key = (item_id, from_uom, to_uom)
+        if key not in uom_cache:
+            uom_cache[key] = _uom_factor(ds, item_id, from_uom, to_uom)
+        return uom_cache[key]
+
     for line in response_lines:
         response = response_by_id.get(int(line.get('response_id')))
         if response is None:
             continue
+        neg_line = negotiation_line_by_id.get(
+            int(line.get('negotiation_line_id'))) or {}
         supplier_id = response.get('supplier_party_id')
         supplier_name = None
         if masked:
             supplier_name = '***'
         elif supplier_id not in (None, ''):
             supplier_name = supplier_names.get(int(supplier_id))
-        currency_id = response.get('currency_id')
+
+        response_uom_id = line.get('uom_id') or neg_line.get('uom_id')
+        negotiation_uom_id = neg_line.get('uom_id')
+        uom_factor = _factor_for(neg_line.get('item_id'), response_uom_id,
+                                 negotiation_uom_id)
+        if uom_factor is None:
+            raise SupplierSourcingError(
+                'UOM_CONVERSION_MISSING',
+                '响应行 {0} 的计量单位与谈判行无法换算'.format(line.get('id')),
+                hint='请在 item_uom_conversions / uom_conversions 维护换算关系')
+
+        currency_id = response.get('currency_id') or negotiation_currency_id
         currency = (currency_codes.get(int(currency_id))
                     if currency_id not in (None, '') else negotiation_currency)
+        fx_rate = _rate_for(currency_id)
+        if fx_rate is None:
+            raise SupplierSourcingError(
+                'FX_RATE_MISSING',
+                '响应行 {0} 缺少 {1} → {2} 的汇率'.format(
+                    line.get('id'), currency, negotiation_currency or '谈判币'),
+                hint='请在 currency_rates 维护对应汇率')
+
+        price_original = _to_float(line.get('unit_price'))
+        price_base = None
+        if price_original is not None:
+            price_base = price_original / uom_factor * fx_rate
+
         offer = {
             'response_id': int(line.get('response_id')),
             'response_line_id': int(line.get('id')),
             'supplier_party_id': supplier_id,
             'supplier_name': supplier_name,
-            'unit_price': line.get('unit_price'),
-            'currency': currency,
+            'unit_price': price_base,
+            'price_original': price_original,
+            'price_base': price_base,
+            'fx_rate': fx_rate,
+            'uom_factor': uom_factor,
+            'currency': negotiation_currency or currency,
+            'price_currency': currency,
+            'uom': uom_codes.get(int(negotiation_uom_id))
+            if negotiation_uom_id not in (None, '') else None,
             'moq': line.get('moq'),
             'lead_time_days': line.get('lead_time_days'),
             'valid_to': line.get('valid_to'),
             'award_status': line.get('award_status'),
             'awarded_qty': line.get('awarded_qty') or 0,
+            'is_best': False,
             'price_break': _price_break(line),
         }
         offers_by_line.setdefault(int(line.get('negotiation_line_id')), []).append(offer)
         if str(line.get('award_status')) == 'awarded':
             awarded_qty_total += float(line.get('awarded_qty') or 0)
 
-    lines_out = [{
-        'negotiation_line_id': int(line['id']),
-        'line_no': line.get('line_no'),
-        'description': line.get('description'),
-        'qty': line.get('qty'),
-        'uom': uom_codes.get(int(line['uom_id'])) if line.get('uom_id') not in (None, '') else None,
-        'offers': offers_by_line.get(int(line['id']), []),
-    } for line in negotiation_lines]
+    lines_out = []
+    for line in negotiation_lines:
+        offers = offers_by_line.get(int(line['id']), [])
+        best = _mark_best_offer(offers)
+        lines_out.append({
+            'negotiation_line_id': int(line['id']),
+            'line_no': line.get('line_no'),
+            'description': line.get('description'),
+            'qty': line.get('qty'),
+            'uom': uom_codes.get(int(line['uom_id'])) if line.get('uom_id') not in (None, '') else None,
+            'offers': offers,
+            'best_response_line_id': best.get('response_line_id') if best else None,
+            'best_supplier_id': best.get('supplier_party_id') if best else None,
+            'best_price_base': best.get('price_base') if best else None,
+        })
 
     responses_out = []
     for row in responses:
