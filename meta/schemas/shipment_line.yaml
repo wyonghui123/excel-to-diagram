@@ -419,3 +419,10 @@ ui_view_config:
       - title: 批次与序列
         columns:
           - fields: [lot_no, serial_no]
+
+doc_flow:
+  pools:
+    - pool: inventory_issue
+    - pool: inventory_return
+    - pool: billing
+    - pool: ap_match

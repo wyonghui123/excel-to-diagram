@@ -596,3 +596,7 @@ ui_view_config:
       - title: 状态
         columns:
           - fields: [status]
+
+doc_flow:
+  pools:
+    - pool: purchasing

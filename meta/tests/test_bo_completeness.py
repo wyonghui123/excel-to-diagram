@@ -99,7 +99,7 @@ def _seed_from_declaration(conn, bo):
                      "VALUES (?, 'active')", (req['approval_policy'],))
     sources = req.get('doc_flow_source_bo') or []
     source_bo = sources[0] if sources else bo + '_line'
-    pool = bc.POOLS_BY_SOURCE_BO.get(source_bo) or source_bo
+    pool = bc.get_pools(source_bo) or source_bo
     if isinstance(pool, (tuple, list)):
         pool = pool[0]
     for rule_id in req.get('doc_flow_rules') or []:

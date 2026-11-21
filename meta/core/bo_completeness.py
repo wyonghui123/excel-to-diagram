@@ -33,7 +33,7 @@ from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 from meta.core.db_path import get_meta_db_path
-from meta.core.doc_flow_schema import POOLS_BY_SOURCE_BO
+from meta.core.doc_flow_registry import get_pools
 
 ERROR = 'ERROR'
 WARN = 'WARN'
@@ -474,13 +474,13 @@ def _check_doc_flow(handle, bo: str, req: Dict[str, Any]) -> List[Issue]:
                 '规则未启用（status={0}）'.format(status),
                 "UPDATE doc_flow_rule SET status='active' WHERE rule_id='{0}'".format(
                     rule_id)))
-        if pool not in POOLS_BY_SOURCE_BO.get(source_bo, ()):
+        if pool not in get_pools(source_bo):
             issues.append(_issue(
                 ERROR, bo, 'doc_flow.pool',
                 '规则 {0} 的池 {1!r} 未登记到 source_bo {2!r}'.format(
                     rule_id, pool, source_bo),
-                '在 meta/core/doc_flow_schema.py 声明池常量并在 '
-                'POOLS_BY_SOURCE_BO 登记 source_bo 映射'))
+                '在源 BO YAML 的 doc_flow.pools 登记该池'
+                '（或确认 doc_flow_registry 的默认回落表）'))
     return issues
 
 

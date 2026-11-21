@@ -550,3 +550,9 @@ ui_view_config:
       - title: 其他
         columns:
           - fields: [remark]
+
+doc_flow:
+  pools:
+    - pool: transfer_move
+    - pool: transfer_receipt
+    - pool: transfer_shipment

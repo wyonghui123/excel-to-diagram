@@ -59,8 +59,9 @@ def _primitive_names() -> frozenset:
 
 
 def _pool_names() -> frozenset:
-    from meta.core.doc_flow_schema import ALL_POOLS
-    return frozenset(str(name) for name in ALL_POOLS)
+    """全部已知池 = 常量池 ∪ BO YAML 声明池（TP-08 起从声明汇总）。"""
+    from meta.core.doc_flow_registry import all_pools
+    return frozenset(str(name) for name in all_pools())
 
 
 def build_snapshot(objects: Sequence[Any] = (),

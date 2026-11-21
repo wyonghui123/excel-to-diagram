@@ -886,3 +886,7 @@ ui_view_config:
     title: 合同行详情
     showChangeHistory: true
     showRelations: true
+
+doc_flow:
+  pools:
+    - pool: purchase_contract

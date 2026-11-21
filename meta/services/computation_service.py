@@ -785,7 +785,7 @@ class ComputationService:
         单次 ``IN (...)`` 批量聚合，禁止 N+1。「余量」按 measure 口径二选一
         （C-R10 / C-PC-10）：quantity 行只出 remaining_qty，value 行只出 remaining_amount。
 
-        释放池按 BO 选择（唯一事实源 = doc_flow_schema.POOLS_BY_SOURCE_BO）：
+        释放池按 BO 选择（唯一事实源 = doc_flow_registry.get_pools，声明优先）：
         销售合同行 → POOL_SALES_CONTRACT，采购合同行 → POOL_PURCHASE_CONTRACT
         （两池互不可见，写错池余量恒满）。未登记对象回落到历史默认池，
         保证零行为变更。

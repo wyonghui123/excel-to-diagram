@@ -903,7 +903,9 @@ def _prepare_doc_flow(platform_data_source, manifests: List[AppManifest],
     from meta.core.doc_flow_rule_store import (
         ensure_doc_flow_rule_table, upsert_rules,
     )
-    from meta.core.doc_flow_schema import ensure_doc_flow_edge_tables
+    from meta.core.doc_flow_schema import (
+        ensure_doc_flow_edge_tables, validate_pool_registry,
+    )
 
     ensure_doc_flow_rule_table(platform_data_source)
 
@@ -928,6 +930,9 @@ def _prepare_doc_flow(platform_data_source, manifests: List[AppManifest],
                 )
 
         edge_ds = _resolve_app_table_target(platform_data_source, manifest)
+        # [C2 2026-11-21 / TP-08] 启动期用声明汇总结果校验规则池登记（fail-closed）
+        validate_pool_registry(
+            [rule.to_store_dict() for rule in manifest.doc_flow_rules])
         ensure_doc_flow_edge_tables(edge_ds)
         upsert_rules(
             platform_data_source,

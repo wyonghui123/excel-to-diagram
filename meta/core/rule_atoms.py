@@ -25,7 +25,6 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import Any, Dict, Iterable, List, Optional
 
-from meta.core.doc_flow_schema import ALL_POOLS, POOLS_BY_SOURCE_BO
 from meta.core.formula_functions import FormulaFunctionRegistry
 from meta.core.models import registry
 from meta.core.table_name_validator import (
@@ -194,12 +193,13 @@ def edge_consumed(source_bo: Any, key_field: Any = 'id',
     ``source_bo`` 必须登记在 ``POOLS_BY_SOURCE_BO``，``pool`` 必须是其登记池；
     数据口径复用 ``v_doc_flow_consumed_qty``（含红字冲减）；无记录返回 0。
     """
-    pools = POOLS_BY_SOURCE_BO.get(source_bo)
+    from meta.core.doc_flow_registry import all_pools, get_pools
+    pools = get_pools(source_bo)
     if not pools:
         raise RuleAtomError(
             "edge_consumed(): source_bo {0!r} 未登记 POOLS_BY_SOURCE_BO".format(
                 source_bo))
-    if pool not in ALL_POOLS:
+    if pool not in all_pools():
         raise RuleAtomError(
             "edge_consumed(): 未注册的池 {0!r}".format(pool))
     if pool not in pools:

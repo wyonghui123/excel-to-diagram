@@ -688,3 +688,8 @@ ui_view_config:
         permission: customer_invoice:create
         action: customer_invoice.create_from_service_confirmation
         visible_when: "schedule_kind == 'service' and status == 'completed'"
+
+doc_flow:
+  pools:
+    - pool: sales_delivery
+    - pool: billing

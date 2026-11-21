@@ -598,3 +598,8 @@ ui_view_config:
         columns:
           - fields: [promised_date, promised_qty, received_qty]
           - fields: [rejected_qty, deliver_to_location_id]
+
+doc_flow:
+  pools:
+    - pool: purchasing
+    - pool: billing

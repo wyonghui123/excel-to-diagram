@@ -862,3 +862,7 @@ ui_view_config:
       - title: 项目
         columns:
           - fields: [project_id, project_task_id]
+
+doc_flow:
+  pools:
+    - pool: billing

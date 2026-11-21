@@ -190,3 +190,7 @@ ui_view_config:
       - title: 基本信息
         columns:
           - fields: [line_no, consumption_line_id]
+
+doc_flow:
+  pools:
+    - pool: ap_match

@@ -32,7 +32,10 @@ PLANNED: Dict[str, str] = {
 CONSUMERS: Dict[str, Tuple[str, ...]] = {
     # ── 对象顶层 ──────────────────────────────────────────────────────
     'bo': ('meta.core.yaml_loader.parse_meta_object',),
-    'bo.doc_flow': ('meta.core.declaration_refs.validate_local',),
+    'bo.doc_flow': (
+        'meta.core.doc_flow_registry.build',
+        'meta.core.declaration_refs.validate_local',
+    ),
 
     # ── document（单据六件套）─────────────────────────────────────────
     'document': ('meta.core.yaml_loader.parse_document_profile',),
@@ -78,8 +81,14 @@ CONSUMERS: Dict[str, Tuple[str, ...]] = {
     ),
 
     # ── doc_flow（池声明；TP-08 起由 doc_flow_registry 汇总）──────────
-    'doc_flow': ('meta.core.declaration_refs.validate_local',),
-    'doc_flow.pool_item': ('meta.core.declaration_refs.validate_local',),
+    'doc_flow': (
+        'meta.core.doc_flow_registry.build',
+        'meta.core.declaration_refs.validate_local',
+    ),
+    'doc_flow.pool_item': (
+        'meta.core.doc_flow_registry.build',
+        'meta.core.declaration_refs.validate_local',
+    ),
 
     # ── ui_view_config ──────────────────────────────────────────────
     'ui_view_config': (

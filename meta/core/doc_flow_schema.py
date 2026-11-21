@@ -20,6 +20,8 @@
 """
 from __future__ import annotations
 
+import warnings
+
 from meta.core.models import (
     FieldType, IndexSource, MetaField, MetaIndex, MetaObject, ObjectType,
 )
@@ -60,7 +62,7 @@ POOL_TRANSFER_MOVE = "transfer_move"
 POOL_TRANSFER_RECEIPT = "transfer_receipt"
 POOL_TRANSFER_SHIPMENT = "transfer_shipment"
 
-#: 全部已注册池（校验用；新增池必须同时进 POOLS_BY_SOURCE_BO）。
+#: 全部已注册池常量（``all_pools()`` 的常量基座；声明期新池只需写 BO YAML）。
 ALL_POOLS = frozenset({
     POOL_BILLING, POOL_AP_MATCH, POOL_SALES_CONTRACT, POOL_PURCHASE_CONTRACT,
     POOL_PURCHASING, POOL_INVENTORY_ISSUE, POOL_INVENTORY_RECEIPT,
@@ -74,10 +76,11 @@ ALL_POOLS = frozenset({
 #: （如 receipt_line 既有入库池又有应付匹配池），因此值是元组而非单值。
 #: 新增 doc_flow 规则前必须先在这里登记，否则 validate_pool_registry 会报错。
 #:
-#: TODO(平台化 P1，spec-platform-modeling-capability-2026-11-21 §6.2)：
-#:   本字典是「声明式 doc_flow」的最后一个 Python 硬编码点，新 BO 必须改代码；
-#:   目标改为由 BO YAML `doc_flow.pools` 声明、启动期汇总生成本结构后删除。
-POOLS_BY_SOURCE_BO = {
+#: [C2 2026-11-21 / TP-08] 默认回落表：仅当对象的 BO YAML 未声明
+#: ``doc_flow.pools`` 时使用。运行期唯一读取入口是
+#: ``doc_flow_registry.get_pools()`` / ``all_pools()``，禁止直接引用本表。
+#: 存量 12 个 source_bo 已在对应 YAML 落地声明，本表只兜底无 YAML 的对象。
+_DEFAULT_POOLS_BY_SOURCE_BO = {
     "requisition_line": (POOL_PURCHASING,),
     "purchase_order_schedule": (POOL_PURCHASING, POOL_BILLING),
     "receipt_line": (POOL_INVENTORY_RECEIPT, POOL_AP_MATCH,
@@ -98,13 +101,30 @@ POOLS_BY_SOURCE_BO = {
 }
 
 
+def __getattr__(name: str):
+    """[TP-08 过渡期] 保留 ``POOLS_BY_SOURCE_BO`` 同名导出一个版本周期。
+
+    该名已降级为默认回落表；运行期请改用
+    ``doc_flow_registry.get_pools()``（声明优先），否则新池声明不会生效。
+    """
+    if name == 'POOLS_BY_SOURCE_BO':
+        warnings.warn(
+            'doc_flow_schema.POOLS_BY_SOURCE_BO 已降级为默认表，'
+            '运行期请使用 doc_flow_registry.get_pools()',
+            DeprecationWarning, stacklevel=2)
+        return _DEFAULT_POOLS_BY_SOURCE_BO
+    raise AttributeError(
+        'module {0!r} has no attribute {1!r}'.format(__name__, name))
+
+
 def pool_for(source_bo):
     """该对象唯一的消耗池；未登记或有多池时返回 None。
 
     供「按对象取一个池」的派生列使用（合同行释放量）；多池对象由具体规则
     决定池，不能靠本函数猜。
     """
-    pools = POOLS_BY_SOURCE_BO.get(source_bo) or ()
+    from meta.core.doc_flow_registry import get_pools
+    pools = get_pools(source_bo) or ()
     return pools[0] if len(pools) == 1 else None
 
 
@@ -114,20 +134,23 @@ def validate_pool_registry(rule_rows) -> None:
     rule_rows: 可迭代，元素为 dict（含 source_bo / pool）或 (source_bo, pool)。
     违反任一条抛 ValueError：池无常量 / 池未登记到该 source_bo。
     """
+    from meta.core.doc_flow_registry import all_pools, get_pools
+    known_pools = all_pools()
     for row in rule_rows:
         if isinstance(row, dict):
             source_bo, pool = row.get("source_bo"), row.get("pool")
         else:
             source_bo, pool = row[0], row[1]
-        if pool not in ALL_POOLS:
+        if pool not in known_pools:
             raise ValueError(
                 "doc_flow_rule 使用了未注册的池 {0!r}（source_bo={1!r}）；"
-                "先在 doc_flow_schema 声明 POOL_* 常量".format(pool, source_bo))
-        registered = POOLS_BY_SOURCE_BO.get(source_bo)
+                "在 BO YAML doc_flow.pools 声明，或在 doc_flow_schema "
+                "声明 POOL_* 常量".format(pool, source_bo))
+        registered = get_pools(source_bo)
         if not registered:
             raise ValueError(
-                "doc_flow_rule 的 source_bo {0!r} 未登记 POOLS_BY_SOURCE_BO".format(
-                    source_bo))
+                "doc_flow_rule 的 source_bo {0!r} 未登记 POOLS_BY_SOURCE_BO"
+                "（或该 BO YAML 的 doc_flow.pools）".format(source_bo))
         if pool not in registered:
             raise ValueError(
                 "doc_flow_rule 的池 {0!r} 未登记到 source_bo {1!r}（已登记: {2}）"

@@ -606,12 +606,13 @@ def validate_quantity_limits(
     1. ``quantity_field`` 必须是本对象真实字段（未声明即报错）；
     2. 上限来源（``limit`` / ``limit_parameter`` / ``cap_field``）必须且只能声明一项，
        字面量 ``limit`` 必须可解析为数值，``cap_field`` 必须是本对象真实字段；
-    3. ``source_bo`` 与 ``pool`` 必须成对声明，且须登记于 ``POOLS_BY_SOURCE_BO``；
+    3. ``source_bo`` 与 ``pool`` 必须成对声明，且须登记于
+       ``doc_flow_registry.get_pools()``（声明优先，回落默认表）；
     4. ``disposition`` 必须落在该 rule_type 的动作矩阵内。
     """
     from decimal import Decimal, InvalidOperation
 
-    from meta.core.doc_flow_schema import POOLS_BY_SOURCE_BO
+    from meta.core.doc_flow_registry import get_pools
 
     errors: List[DeclarationError] = []
     for meta_object in _objects(objects):
@@ -659,7 +660,7 @@ def validate_quantity_limits(
                     'RULE_QUANTITY_LIMIT_INVALID', object_id,
                     '%s：source_bo 与 pool 必须成对声明' % prefix))
             elif source_bo:
-                registered = POOLS_BY_SOURCE_BO.get(source_bo)
+                registered = get_pools(source_bo)
                 if not registered:
                     errors.append(DeclarationError(
                         'RULE_QUANTITY_LIMIT_INVALID', object_id,

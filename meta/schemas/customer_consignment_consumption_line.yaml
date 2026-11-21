@@ -402,3 +402,7 @@ ui_view_config:
         type: fieldGroup
         fields:
           - remark
+
+doc_flow:
+  pools:
+    - pool: billing

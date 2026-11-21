@@ -646,3 +646,7 @@ ui_view_config:
       - title: 状态
         columns:
           - fields: [status, reversed_at]
+
+doc_flow:
+  pools:
+    - pool: transfer

@@ -721,3 +721,9 @@ ui_view_config:
         columns:
           - fields: [lot_no, serial_no]
           - fields: [putaway_location_id]
+
+doc_flow:
+  pools:
+    - pool: inventory_receipt
+    - pool: ap_match
+    - pool: inventory_return_out

@@ -17,7 +17,8 @@ import yaml
 
 os.environ.setdefault('ALLOW_RAW_SQL', '1')
 
-from meta.core.doc_flow_schema import POOL_BILLING, POOLS_BY_SOURCE_BO
+from meta.core.doc_flow_registry import get_pools
+from meta.core.doc_flow_schema import POOL_BILLING
 from meta.services.customer_invoice_service import (
     CONSIGNMENT_DOC_FLOW_RULE_ID,
     LINE_SOURCE_CONSIGNMENT,
@@ -88,7 +89,7 @@ def test_lineage_edges_declares_consumption_rule():
 
 
 def test_billing_pool_registered_for_consumption_line():
-    pools = POOLS_BY_SOURCE_BO.get('customer_consignment_consumption_line')
+    pools = get_pools('customer_consignment_consumption_line')
     assert pools == (POOL_BILLING,)
 
 
