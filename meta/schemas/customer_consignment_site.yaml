@@ -29,6 +29,18 @@ deletion_policy:
   restrict_on: []
   cascade_delete: []
 
+# [C5 2026-11-21] R8 地点映射唯一：site 库位 / 组织一致 / 同库位不被其他客户占用。
+# 守卫实现在 meta/core/guard_registry.py，声明未实现 → 加载期 fail-closed。
+guards:
+  - name: site_location_mapping
+    actions: [crud_create, crud_update]
+    params:
+      location_field: location_id
+      org_field: org_id
+      customer_field: customer_account_id
+      location_table: locations
+      site_table: customer_consignment_sites
+
 audit:
   enabled: true
   create:

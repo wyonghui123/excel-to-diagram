@@ -435,6 +435,24 @@ states:
     category: terminal
     seq: 3
 
+# [C5 2026-11-21] 守卫声明（实现在 meta/core/guard_registry.py）：
+#   R2 消耗头客户 / 组织必须与寄售地点映射一致（写前）；
+#   R6 非草稿消耗单禁删，一律走冲销。
+guards:
+  - name: consumption_site_consistency
+    actions: [crud_create, crud_update]
+    params:
+      site_field: site_id
+      customer_field: customer_account_id
+      org_field: org_id
+      site_table: customer_consignment_sites
+  - name: record_state_is_draft
+    actions: [crud_delete]
+    params:
+      state_field: status
+      allowed_states: [draft]
+      label: 消耗单
+
 numbering:
   enabled: true
   code: CCC

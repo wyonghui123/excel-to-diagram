@@ -9,7 +9,7 @@
 
     声明位置                                 必须存在
     doc_flow.pools[*].pool                    doc_flow_schema.ALL_POOLS
-    states[*].guards                          任务状态机 GUARDS
+    states[*].guards / 对象级 guards          守卫注册表 GUARDS（C5）
     doc_effect.faces[*].primitive             逆向原语 PRIMITIVES
     doc_effect.posting.primitives[*].name     正向原语 POSTING_PRIMITIVES
     doc_effect.posting.faces[*]（字符串简写）  同上
@@ -46,11 +46,39 @@ class ReferenceSnapshot:
 
 
 def _guard_names() -> frozenset:
+    """全部已实现守卫名 = 单据守卫注册表 ∪ 任务状态机守卫。"""
+    names = set()
     try:
-        from meta.core.task_state_machine import GUARDS
-        return frozenset(str(name) for name in GUARDS)
+        from meta.core.guard_registry import GUARDS as _GUARDS
+        names.update(str(name) for name in _GUARDS)
     except Exception:  # noqa: BLE001 - 注册表不可用时跳过该项，避免误报
-        return frozenset()
+        pass
+    try:
+        from meta.core.task_state_machine import GUARDS as _TASK_GUARDS
+        names.update(str(name) for name in _TASK_GUARDS)
+    except Exception:  # noqa: BLE001 - 同上
+        pass
+    return frozenset(names)
+
+
+def _guard_name_of(item: Any) -> str:
+    """守卫声明项 → 守卫名（支持字符串简写 / {name: ...} 映射）。"""
+    if isinstance(item, str):
+        return item.strip()
+    if isinstance(item, Mapping):
+        return str(item.get('name') or '').strip()
+    return ''
+
+
+def _validate_guard_list(raw: Any, known: frozenset, source: str, path: str,
+                         issues: List[DeclarationIssue]) -> None:
+    for item in _as_list(raw):
+        name = _guard_name_of(item)
+        if known and name and name not in known:
+            issues.append(_issue(
+                source, path, name,
+                '引用了未实现的守卫 {0!r}'
+                '（在 guard_registry.GUARDS 注册）'.format(name)))
 
 
 def _primitive_names() -> frozenset:
@@ -110,17 +138,14 @@ def validate_local(data: Any, source: str = '',
                     '引用了未注册的池 {0!r}（先在 doc_flow_schema 声明 POOL_* 常量）'
                     .format(pool)))
 
-    # states[*].guards → 任务状态机守卫
+    # states[*].guards / 对象级 guards → 守卫注册表
     for index, item in enumerate(_as_list(data.get('states'))):
         if not isinstance(item, Mapping):
             continue
-        for guard in _as_list(item.get('guards')):
-            name = str(guard)
-            if snap.guards and name not in snap.guards:
-                issues.append(_issue(
-                    source, 'states[{0}].guards'.format(index), name,
-                    '引用了未实现的守卫 {0!r}（在 task_state_machine.GUARDS 注册）'
-                    .format(name)))
+        _validate_guard_list(item.get('guards'), snap.guards, source,
+                             'states[{0}].guards'.format(index), issues)
+    _validate_guard_list(data.get('guards'), snap.guards, source, 'guards',
+                         issues)
 
     # doc_effect.faces[*].primitive → 逆向原语
     doc_effect = data.get('doc_effect')
@@ -161,6 +186,23 @@ def validate_local(data: Any, source: str = '',
                         '（在 posting_primitives.REGISTRY 注册）'.format(name)))
 
     issues.extend(_validate_rule_literals(data.get('rules'), source, snap.objects))
+    return issues
+
+
+def validate_guard_references(data: Any,
+                              source: str = '') -> List[DeclarationIssue]:
+    """[C5] 只校验守卫名是否已实现（加载期 fail-closed，不受基线降级影响）。"""
+    if not isinstance(data, Mapping) or 'id' not in data:
+        return []
+    known = _guard_names()
+    if not known:
+        return []
+    issues: List[DeclarationIssue] = []
+    for index, item in enumerate(_as_list(data.get('states'))):
+        if isinstance(item, Mapping):
+            _validate_guard_list(item.get('guards'), known, source,
+                                 'states[{0}].guards'.format(index), issues)
+    _validate_guard_list(data.get('guards'), known, source, 'guards', issues)
     return issues
 
 

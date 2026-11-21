@@ -20,6 +20,17 @@ hierarchy:
   enabled: true
   parent_field: consumption_id
 
+# [C5 2026-11-21] R6 行只读：父消耗单非 draft 时禁止增改删明细行（一律走冲销）。
+guards:
+  - name: parent_state_is_draft
+    actions: [crud_create, crud_update, crud_delete]
+    params:
+      parent_field: consumption_id
+      parent_object: customer_consignment_consumption
+      state_field: status
+      allowed_states: [draft]
+      label: 消耗单
+
 semantics:
   meaning: 客户寄售消耗行
   category: business_document_line

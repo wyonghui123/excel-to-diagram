@@ -425,14 +425,11 @@ class ApplicationBuilder:
         #   与 server.py create_app() 同位登记 —— 两条启动路径缺一会静默失效。
         from meta.core.interceptors.consignment_guard_interceptor import ConsignmentGuardInterceptor
         bo_framework.register_interceptor(ConsignmentGuardInterceptor())
-        # [CUSTOMER_CONSIGNMENT 2026-11-21] 客户寄售守卫（P48，早于供应商寄售）：
-        #   地点映射 R8（location_type=site / 不被其他客户占用 / 组织一致）与
-        #   消耗头 R2（客户、组织必须与 site 映射一致）写前校验。
+        # [C5 2026-11-21] 声明式守卫（P48，早于供应商寄售）：读取对象 YAML 的
+        #   guards / states[*].guards 执行注册表实现（客户寄售 R2/R6/R8 已声明化）。
         #   与 server.py create_app() 同位登记 —— 两条启动路径缺一会静默失效。
-        from meta.core.interceptors.customer_consignment_guard_interceptor import (
-            CustomerConsignmentGuardInterceptor,
-        )
-        bo_framework.register_interceptor(CustomerConsignmentGuardInterceptor())
+        from meta.core.interceptors.declarative_guard_interceptor import DeclarativeGuardInterceptor
+        bo_framework.register_interceptor(DeclarativeGuardInterceptor())
         # [G15 2026-11-04] 项目任务执行守卫（P51）：工单 G1-G5 项目归属与发布后锁定，
         #   项目任务删除 / 取消的 G9 引用检查。
         #   与 server.py create_app() 同位登记 —— 两条启动路径缺一会静默失效。

@@ -662,6 +662,8 @@ class MetaStateDefinition:
     category: str = "normal"
     is_system_locked: bool = False
     seq: int = 0                         # 展示排序
+    # [C5 2026-11-21] 状态作用域守卫声明（当前记录处于该状态时执行）。
+    guards: List[Dict[str, Any]] = field(default_factory=list)
 
 
 @dataclass
@@ -1437,6 +1439,9 @@ class MetaObject:
     # 默认空 = 完全向后兼容；未声明 state_field_policies 的对象行为不变。
     states: List[MetaStateDefinition] = field(default_factory=list)
     state_field_policies: Dict[str, MetaStateFieldPolicy] = field(default_factory=dict)
+    # [C5 2026-11-21] 对象级守卫声明（declarative_guard_interceptor 读取）：
+    # [{'name': ..., 'actions': [...], 'when': ..., 'params': {...}}]；默认空 = 行为不变。
+    guards: List[Dict[str, Any]] = field(default_factory=list)
 
     # [T3 2026-11-19] 交付里程碑链 + 迁移表（delivery_state_machine 消费）
     milestones: List[MetaMilestone] = field(default_factory=list)

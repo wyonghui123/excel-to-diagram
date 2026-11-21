@@ -229,7 +229,11 @@ from meta.core.declaration_schema import (
     validate_declaration,
 )
 from meta.core.declaration_schema import KNOWN_KEYS as _DECLARATION_KNOWN_KEYS
-from meta.core.declaration_refs import validate_cross, validate_local as validate_local_references
+from meta.core.declaration_refs import (
+    validate_cross,
+    validate_guard_references,
+    validate_local as validate_local_references,
+)
 
 
 def _derive_object_category(data: Dict[str, Any], source_file: str = "") -> tuple:
@@ -3440,6 +3444,74 @@ def _aspect_field_ids_by_name(schema_dir: str) -> Dict[str, set]:
     return index
 
 
+def _parse_guard_items(raw: Any, object_id: str, source_file: str = "",
+                       where: str = "guards") -> List[Dict[str, Any]]:
+    """[C5 2026-11-21] 解析守卫声明：字符串名简写或 ``{name, when, params, on}``。
+
+    只做形态校验；守卫名是否存在由 ``declaration_refs.validate_guard_references``
+    在加载期 fail-closed 校验（未实现 → 加载失败）。
+    """
+    if raw is None:
+        return []
+    suffix = " ({0})".format(source_file) if source_file else ""
+    if not isinstance(raw, list):
+        raise ValueError("[S3] {0}: {1} 必须是数组{2}".format(
+            object_id, where, suffix))
+    from meta.core.guard_registry import validate_when
+
+    items: List[Dict[str, Any]] = []
+    seen = set()
+    for index, item in enumerate(raw):
+        if isinstance(item, str):
+            name = item.strip()
+            declaration: Dict[str, Any] = {'name': name}
+        elif isinstance(item, dict):
+            name = str(item.get('name') or '').strip()
+            declaration = {'name': name}
+            when = item.get('when')
+            if when is not None:
+                if not isinstance(when, str) or not when.strip():
+                    raise ValueError(
+                        "[S3] {0}: {1}[{2}].when 必须是非空字符串{3}".format(
+                            object_id, where, index, suffix))
+                try:
+                    validate_when(when)
+                except ValueError as exc:
+                    raise ValueError(
+                        "[S3] {0}: {1}[{2}].when 非法：{3}{4}".format(
+                            object_id, where, index, exc, suffix))
+                declaration['when'] = when.strip()
+            params = item.get('params')
+            if params is not None:
+                if not isinstance(params, dict):
+                    raise ValueError(
+                        "[S3] {0}: {1}[{2}].params 必须是映射{3}".format(
+                            object_id, where, index, suffix))
+                declaration['params'] = dict(params)
+            actions = item.get('actions')
+            if actions is not None:
+                if not isinstance(actions, list) or not actions:
+                    raise ValueError(
+                        "[S3] {0}: {1}[{2}].actions 必须是非空动作数组{3}".format(
+                            object_id, where, index, suffix))
+                declaration['actions'] = [str(value) for value in actions]
+        else:
+            raise ValueError(
+                "[S3] {0}: {1}[{2}] 必须是守卫名字符串或映射{3}".format(
+                    object_id, where, index, suffix))
+        if not name:
+            raise ValueError(
+                "[S3] {0}: {1}[{2}] 缺少 name{3}".format(
+                    object_id, where, index, suffix))
+        if name in seen:
+            raise ValueError(
+                "[S3] {0}: {1} 重复声明守卫 {2!r}{3}".format(
+                    object_id, where, name, suffix))
+        seen.add(name)
+        items.append(declaration)
+    return items
+
+
 def _validate_raw_states(raw: Any, object_id: str, source_file: str = "") -> None:
     """[C6 2026-11-21] states 声明形态校验（在任何过滤/默认值之前）。
 
@@ -3474,6 +3546,8 @@ def _validate_raw_states(raw: Any, object_id: str, source_file: str = "") -> Non
             raise ValueError(
                 "[S1] {0}: state {1!r} 的 seq={2!r} 不能为负{3}".format(
                     object_id, item.get("code"), seq, where))
+        _parse_guard_items(item.get("guards"), object_id, source_file,
+                           "state {0!r} 的 guards".format(item.get("code")))
 
 
 def _validate_state_declarations(obj: MetaObject, source_file: str = "") -> None:
@@ -3867,6 +3941,9 @@ def parse_meta_object(data: Dict[str, Any], source_file: str = "") -> MetaObject
             category=item.get("category", "normal"),
             is_system_locked=bool(item.get("is_system_locked", False)),
             seq=int(item.get("seq", 0) or 0),
+            guards=_parse_guard_items(item.get("guards"), obj.id, source_file,
+                                      "state {0!r} 的 guards".format(
+                                          item.get("code"))),
         )
         for item in (data.get("states") or [])
         if isinstance(item, dict) and item.get("code")
@@ -3882,6 +3959,8 @@ def parse_meta_object(data: Dict[str, Any], source_file: str = "") -> MetaObject
             required=list(policy.get("required") or []),
             hidden=list(policy.get("hidden") or []),
         )
+    # [C5 2026-11-21] 对象级守卫声明（declarative_guard_interceptor 读取）。
+    obj.guards = _parse_guard_items(data.get("guards"), obj.id, source_file)
     # [T3 2026-11-19] 交付里程碑链 + 迁移表（delivery.yaml；lifecycle 消费）
     obj.milestones = [
         MetaMilestone(
@@ -4102,6 +4181,11 @@ def load_yaml_file(file_path: str, shared_props: Dict[str, List[Dict[str, Any]]]
         # 存量问题命中基线 → WARN；基线外新增在 METADATA_CONTRACT=enforce 时抛错。
         emit_issues(validate_declaration(data, source=file_path), source=file_path)
         emit_issues(validate_local_references(data, source=file_path), source=file_path)
+        # [C5 2026-11-21] 守卫名 fail-closed：声明了未实现的守卫 → 加载期直接失败，
+        # 不降级为 WARN（守卫缺失等于写保护整体消失）。
+        guard_issues = validate_guard_references(data, source=file_path)
+        if guard_issues:
+            raise DeclarationError(guard_issues)
 
         if aspects_defs:
             data = _resolve_aspects(data, aspects_defs, shared_props=shared_props)

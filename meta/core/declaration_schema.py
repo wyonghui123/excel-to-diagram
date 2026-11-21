@@ -82,6 +82,8 @@ _BO_KEYS = frozenset({
     "seeds",
     # [C2 2026-11-21] doc_flow 池声明（doc_flow_registry 消费；TP-08 接线）
     "doc_flow",
+    # [C5 2026-11-21] 对象级守卫声明（declarative_guard_interceptor 消费）
+    "guards",
 })
 
 #: 各声明块允许的键。kind 命名与 parse_* 函数一一对应。
@@ -97,6 +99,8 @@ KNOWN_KEYS: Dict[str, frozenset] = {
     'state_item': frozenset({
         "code", "label", "category", "seq", "is_system_locked", "guards",
     }),
+    # [C5 2026-11-21] 守卫项：name 必填；when/actions 选作用域；params 透传实现
+    'guard_item': frozenset({"name", "when", "params", "actions"}),
     # seed_declaration.load_declarations + seed_generator
     'seeds': frozenset({
         "bo", "types", "numbering", "permissions", "control_parameters",
@@ -227,6 +231,16 @@ def validate_declaration(data: Any, source: str = '') -> List[DeclarationIssue]:
     for index, item in enumerate(_as_list(data.get('states'))):
         issues.extend(validate_keys(
             'state_item', item, source=source, prefix='states[{0}]'.format(index)))
+        if isinstance(item, Mapping):
+            for guard_index, guard in enumerate(_as_list(item.get('guards'))):
+                issues.extend(validate_keys(
+                    'guard_item', guard, source=source,
+                    prefix='states[{0}].guards[{1}]'.format(index, guard_index)))
+
+    # [C5 2026-11-21] 对象级守卫声明
+    for index, item in enumerate(_as_list(data.get('guards'))):
+        issues.extend(validate_keys(
+            'guard_item', item, source=source, prefix='guards[{0}]'.format(index)))
 
     seeds = data.get('seeds')
     issues.extend(validate_keys('seeds', seeds, source=source, prefix='seeds'))
