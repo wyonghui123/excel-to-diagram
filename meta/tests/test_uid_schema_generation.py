@@ -7,7 +7,7 @@
 
 import pytest
 
-from meta.core.models import FieldType, MetaField, MetaObject
+from meta.core.models import FieldType, MetaField, MetaObject, SemanticAnnotation
 from meta.core.schema_generator import (
     SchemaGenerator,
     resolve_system_fields,
@@ -20,12 +20,13 @@ TABLE = "uid_gen_probe_objects"
 register_table_name(TABLE)
 
 
-def _object(tenancy: str) -> MetaObject:
+def _object(tenancy: str, category: str = "business_document") -> MetaObject:
     return MetaObject(
         id="uid_gen_probe",
         name="UID 生成探针",
         table_name=TABLE,
         tenancy=tenancy,
+        semantics=SemanticAnnotation(category=category),
         fields=[
             MetaField(id="id", name="ID", field_type=FieldType.INTEGER,
                       db_column="id", required=True, unique=True),
@@ -35,10 +36,29 @@ def _object(tenancy: str) -> MetaObject:
     )
 
 
-def test_resolve_system_fields_only_for_tenant():
+def test_resolve_system_fields_only_for_tenant_documents():
     assert resolve_system_fields(_object("tenant")) == ["uid TEXT(40)"]
     assert resolve_system_fields(_object("platform")) == []
     assert resolve_system_fields(_object("exempt")) == []
+
+
+@pytest.mark.parametrize("category", ["master_data", "core_entity", "transactional", "business_object"])
+def test_master_data_and_documents_need_uid(category):
+    assert resolve_system_fields(_object("tenant", category)) == ["uid TEXT(40)"]
+
+
+@pytest.mark.parametrize("category", [
+    "business_document_line",
+    "business_config",
+    "configuration",
+    "relationship",
+    "system_entity",
+    "security_entity",
+    "",
+])
+def test_lines_config_relations_need_no_uid(category):
+    """v1.2 收紧：行 / 配置 / 关系 / 系统对象不做跨实例身份。"""
+    assert resolve_system_fields(_object("tenant", category)) == []
 
 
 def test_tenant_object_gets_uid_column_and_unique_index():

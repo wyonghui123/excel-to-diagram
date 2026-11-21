@@ -77,11 +77,14 @@ UID_COLUMN_DEFINITION = "uid TEXT(40)"
 
 
 def resolve_system_fields(meta_object) -> List[str]:
-    """系统身份字段列定义：仅 ``tenancy == 'tenant'`` 返回 ``uid`` 列。
+    """系统身份字段列定义：仅「单据头 + 主数据」返回 ``uid`` 列。
 
-    ``platform`` / ``exempt`` 对象不参与跨实例身份（spec §3.2 NFR-4）。
+    覆盖范围见 :mod:`meta.core.uid_scope`（v1.2 收紧：行、配置、关系、
+    平台对象不参与跨实例身份，但仍保留租户隔离列 ``tenant_id``）。
     """
-    if resolve_tenancy(meta_object) != "tenant":
+    from meta.core.uid_scope import needs_uid
+
+    if not needs_uid(meta_object):
         return []
     return [UID_COLUMN_DEFINITION]
 
@@ -762,7 +765,11 @@ class SchemaGenerator:
                     meta_object.table_name
                 )
             )
-            # [uid S1 2026-11-21] 跨实例身份唯一索引（与 tenant_id 索引并列，互不影响）
+
+        # [uid S1 2026-11-21] 跨实例身份唯一索引：仅单据头 + 主数据（uid_scope）
+        from meta.core.uid_scope import needs_uid
+
+        if needs_uid(meta_object) and not is_write_anchor(meta_object):
             indexes.append(
                 "CREATE UNIQUE INDEX IF NOT EXISTS ux_{0}_uid ON {0}(uid)".format(
                     meta_object.table_name

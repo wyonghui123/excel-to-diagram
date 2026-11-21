@@ -5,8 +5,8 @@
       §12.1 类型码注册表 / §13 S1 步骤 1
 
 规则：
-- 来源 = ``meta/schemas/*.yaml`` 中 ``tenancy: tenant`` 的表 + ``TENANT_SCOPED_TABLES``
-  （未声明 tenancy 的表默认按租户表处理，因此必须并入）；
+- 来源 = ``meta/schemas/*.yaml`` 中「单据头 + 主数据」对象（``meta/core/uid_scope.py``
+  白名单）：行、配置、关系、系统/平台对象不生成（spec v1.2 收紧 FR-1）；
 - 派生算法确定：表名去复数后缀 → 多词取词首字母 / 单词取前 4 位 → 大写 →
   截断至 6 位；冲突或命中保留段（SY/ST/TS）时追加数字（2 起）；
 - 同一 ``type_code`` 不得映射两个表；一旦发布不复用（本文件是契约，改名需人工评审）。
@@ -32,13 +32,24 @@ TARGET = ROOT / "meta" / "uid_type_codes.yaml"
 RESERVED_CODES = frozenset({"SY", "ST", "TS"})
 
 HEADER = """# uid 类型码注册表（自动生成，请勿手改）。
-# 来源: meta/schemas/*.yaml 的 tenancy: tenant + meta/core/tenancy.py 的 TENANT_SCOPED_TABLES
+# 来源: meta/schemas/*.yaml 中「单据头 + 主数据」对象（meta/core/uid_scope.py 白名单）
 # 生成器: tools/gen_uid_type_codes.py
 # 规则: 2-6 位大写字母数字；SY/ST/TS 保留；对象废弃后类型码永久保留（不复用）。
 """
 
 
-def _schema_tenant_tables() -> set:
+def _schema_uid_tables() -> set:
+    """收集需要 uid 的表（与 :func:`meta.core.uid_scope.needs_uid` 同口径）。
+
+    专家对象（core_entity / master_data）多数未显式声明 ``tenancy``，租户归属由
+    ``tenancy.py`` 的分类集合决定，因此这里复用 ``resolve_tenancy`` 而不是自行推断。
+    """
+    sys.path.insert(0, str(ROOT))
+    from types import SimpleNamespace
+
+    from meta.core.schema_generator import resolve_tenancy
+    from meta.core.uid_scope import UID_CATEGORIES, UID_DENYLIST, normalize_category
+
     tables = set()
     for path in sorted(SCHEMA_DIR.glob("*.yaml")):
         try:
@@ -47,19 +58,28 @@ def _schema_tenant_tables() -> set:
             continue
         if not isinstance(doc, dict):
             continue
-        if str(doc.get("tenancy") or "").strip().lower() != "tenant":
+        if doc.get("is_view") or str(doc.get("object_type") or "").lower() == "view":
             continue
         table = doc.get("table_name")
-        if table:
-            tables.add(str(table))
+        if not table or str(table) in UID_DENYLIST:
+            continue
+        raw_category = (doc.get("semantics") or {}).get("category")
+        if normalize_category(raw_category) not in UID_CATEGORIES:
+            continue
+        shim = SimpleNamespace(
+            table_name=str(table),
+            tenancy=str(doc.get("tenancy") or ""),
+            semantics=SimpleNamespace(category=raw_category),
+            is_view=False,
+        )
+        if resolve_tenancy(shim) != "tenant":
+            continue
+        tables.add(str(table))
     return tables
 
 
 def collect_tables() -> list:
-    sys.path.insert(0, str(ROOT))
-    from meta.core.tenancy import TENANT_SCOPED_TABLES
-
-    return sorted(_schema_tenant_tables() | set(TENANT_SCOPED_TABLES))
+    return sorted(_schema_uid_tables())
 
 
 def _stem(table: str) -> str:

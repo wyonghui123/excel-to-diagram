@@ -1,6 +1,6 @@
 # Specification：跨实例对象身份与单据协作
 
-> 版本 v1.1（2026-11-21，补 uid 形态修订、缺口条款、实现细化）。上位设计见
+> 版本 v1.2（2026-11-21，收紧 uid 覆盖范围：单据头 + 主数据；行/配置/关系/平台对象不参与）。上位设计见
 > [cross-instance-process-design-2026-11-21.md](./cross-instance-process-design-2026-11-21.md)。
 > 本文只规定「可实施、可验收」的部分；行业论证不在此重复。
 
@@ -29,7 +29,7 @@
 
 | ID | 需求 | 优先级 |
 |---|---|---|
-| FR-1 | 所有业务表（非平台表）默认具备 `uid` 列，由框架在插入时自动盖章 | P0 |
+| FR-1 | **单据头 + 主数据**默认具备 `uid` 列（判定见 §3.3），由框架在插入时自动盖章 | P0 |
 | FR-2 | `uid` 全局唯一：同一实例内、跨实例均不重复 | P0 |
 | FR-3 | `uid` 不可变：任何更新路径都不得改写 | P0 |
 | FR-4 | `uid` 可从字符串解析出实例码，用于路由与追责 | P0 |
@@ -48,6 +48,23 @@
 | NFR-2 | 生成开销 < 1 ms/次，不增加额外往返 |
 | NFR-3 | 新增索引后，主要写入路径的 p95 不退化超过 5% |
 | NFR-4 | 平台表（租户表 0 域）不参与本规范 |
+
+### 3.3 uid 覆盖范围（v1.2）
+
+判据只有一条：**会不会被跨实例单独引用**。实现见 [uid_scope.py](file:///d:/filework/excel-to-diagram/meta/core/uid_scope.py)。
+
+| 类别 | 需要 uid | 说明 |
+|---|---|---|
+| 业务单据头（`business_document` / `transactional`） | ✅ | 本身是可寄送凭证 |
+| 主数据（`master_data` / `core_entity` / `business_object`） | ✅ | 可能由他系统主控，必须能被引用 |
+| 单据行（`business_document_line`） | ❌ | 用「父 uid + 行号」定位（`SZ01-PO-xxx#10`），与 EDI/Peppol 行标识一致 |
+| 配置/参数/字典（`business_config`） | ❌ | 随实例走；跨实例需要的是「配置同步」而不是对象身份（`number_sequences` 等 schema 误标 `core_entity` 的配置表进 `UID_DENYLIST`） |
+| 关系/投影/流水（`relationship` / `auxiliary`） | ❌ | 派生数据，回填成本高、收益低 |
+| 系统 / 安全 / 平台对象 | ❌ | 不属于任何租户 |
+
+**注意**：上述对象**仍然需要 `tenant_id`**（租户隔离），只是不需要跨实例 `uid`。身份与隔离是两件事。
+
+收紧后注册表为 **96 张表**（原全量口径 217 张），回填与重建成本相应下降约 56%。
 
 ## 4. 数据模型
 
@@ -76,7 +93,7 @@
 
 | 对象 | 字段 | 类型 | 约束 |
 |---|---|---|---|
-| 所有业务表 | `uid` | TEXT(40) | NOT NULL、UNIQUE |
+| 所有「单据头 + 主数据」对象 | `uid` | TEXT(40) | NOT NULL、UNIQUE |
 | 引用侧表 | `source_doc_uid` | TEXT(40) | 可空；非空时须能解析出实例码 |
 | 引用侧表 | `source_doc_type` | TEXT | 保留现有 |
 
@@ -233,7 +250,7 @@
 | 步骤 | 触点 | 说明 |
 |---|---|---|
 | 1 | 新增 `meta/core/uid.py` | `new_uid(type_code)` / `parse_uid(uid)` / `is_valid_uid()`；`INSTANCE_CODE` 缺失即 `raise` |
-| 2 | `meta/core/schema_generator.py` | 在 `resolve_tenancy()` 旁新增 `resolve_system_fields()`，为 `tenant` 对象追加 `uid` + 唯一索引；`platform`/`exempt` 跳过 |
+| 2 | `meta/core/schema_generator.py` | 在 `resolve_tenancy()` 旁新增 `resolve_system_fields()`，按 `uid_scope.needs_uid()` 追加 `uid` + 唯一索引；行/配置/关系/平台对象跳过 |
 | 3 | `meta/core/sql_adapters.py` | `insert` / `batch_insert` 在 tenant 盖章旁盖 uid；显式传入时校验格式与唯一性；`update` 路径把 `uid` 列入禁止改写字段 |
 | 4 | 新增 `tools/backfill_uids.py` | 按 `created_at, id` 升序、`WHERE uid IS NULL`、每批 1000；`--check` 只统计不写 |
 | 5 | SQLite 约束顺序 | 先 `ADD COLUMN`（可空）→ 回填 → 用 `rebuild_table_with_checks` 重建为 `NOT NULL`；否则存量行无法满足 NOT NULL |
