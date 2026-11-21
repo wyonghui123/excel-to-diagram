@@ -594,3 +594,53 @@ ui_view_config:
       - title: 其他
         columns:
           - fields: [remark]
+
+  detail:
+    showChangeHistory: true
+    showRelations: true
+    # 已确认消耗可生成销售发票（后端 create_from_consumption 再次校验状态与可开票数量）
+    actions:
+      - id: generate_invoice
+        label: 生成销售发票
+        icon: plus
+        variant: secondary
+        permission: customer_invoice:create
+        action: customer_invoice.create_from_consumption
+        visible_when: "status == 'confirmed'"
+    facets:
+      - title: 基本信息
+        id: cc_consumption_basic
+        type: fieldGroup
+        fields:
+          - consumption_no
+          - consumption_date
+          - org_id
+          - customer_account_id
+          - site_id
+          - status
+      - title: 期间与来源
+        id: cc_consumption_source
+        type: fieldGroup
+        fields:
+          - period_start
+          - period_end
+          - source_type
+          - source_ref
+      - title: 汇总
+        id: cc_consumption_totals
+        type: fieldGroup
+        fields:
+          - total_qty
+          - total_amount
+      - title: 冲销信息
+        id: cc_consumption_reverse
+        type: fieldGroup
+        fields:
+          - confirmed_at
+          - reversed_at
+          - reverse_reason
+      - title: 备注
+        id: cc_consumption_remark
+        type: fieldGroup
+        fields:
+          - remark

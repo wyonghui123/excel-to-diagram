@@ -1380,13 +1380,6 @@ def create_app(db_path=None):
     from meta.services.bo_action_registrations import register_all_bo_actions
     register_all_bo_actions()
 
-    # [CUSTOMER_CONSIGNMENT 2026-11-21] 客户寄售消耗动作（create/confirm/reverse）
-    from meta.services.customer_consignment_actions import (
-        register_customer_consignment_actions,
-    )
-    from meta.core.bo_action_registry import bo_action_registry
-    register_customer_consignment_actions(bo_action_registry)
-
     # [批次 4b] 履约编排节点 handler（8 业务 action + 1 返工控制动作）
     from meta.services.fulfillment_action_registrations import (
         register_fulfillment_actions,

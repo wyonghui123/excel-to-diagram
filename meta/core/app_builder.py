@@ -140,12 +140,6 @@ class ApplicationBuilder:
         from meta.core.bo_action_registry import bo_action_registry
         register_all_bo_actions(bo_action_registry)
         register_fulfillment_actions(bo_action_registry)
-        # [CUSTOMER_CONSIGNMENT 2026-11-21] 客户寄售消耗动作（create/confirm/reverse）；
-        #   不改共享 bo_action_registrations.py（spec §13）。
-        from meta.services.customer_consignment_actions import (
-            register_customer_consignment_actions,
-        )
-        register_customer_consignment_actions(bo_action_registry)
         logger.info(f"[AppBuilder] BO actions registered: {len(bo_action_registry.list_ids())}")
         return self
 

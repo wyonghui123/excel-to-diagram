@@ -372,3 +372,33 @@ ui_view_config:
       - title: 其他
         columns:
           - fields: [remark]
+
+  detail:
+    facets:
+      - title: 基本信息
+        id: cc_line_basic
+        type: fieldGroup
+        fields:
+          - line_no
+          - item_id
+          - qty
+          - uom_id
+      - title: 批次
+        id: cc_line_batch
+        type: fieldGroup
+        fields:
+          - lot_no
+          - batch_id
+      - title: 价格与金额
+        id: cc_line_price
+        type: fieldGroup
+        fields:
+          - unit_price
+          - amount
+          - price_source
+          - price_ref_id
+      - title: 备注
+        id: cc_line_remark
+        type: fieldGroup
+        fields:
+          - remark

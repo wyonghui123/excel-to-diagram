@@ -15,6 +15,11 @@ R7（退货必须有原票）不在本拦截器：由既有
   customer_consignment_consumption
     · R2 消耗必须客户匹配：头客户 / 组织必须与 site 映射一致（写时兜底，
       确认时由 CustomerConsignmentService._assert_site 再次校验）。
+  customer_consignment_consumption_line
+    · 行只读：父单状态 != draft 时禁止新增 / 修改明细行（R6 红冲只追加）。
+
+删除动作（crud_delete）：父单 / 行所属消耗单状态 != draft 时拒绝删除，
+已确认 / 已冲销一律走冲销（R6）。
 
 已知边界：单测夹具是精简库，所有 DB 读取一律 try/except 后 fail-open
 （表 / 列不存在时跳过校验，不影响既有对象写入）。
@@ -30,11 +35,14 @@ logger = logging.getLogger(__name__)
 
 SITE_OBJECT = 'customer_consignment_site'
 CONSUMPTION_OBJECT = 'customer_consignment_consumption'
+CONSUMPTION_LINE_OBJECT = 'customer_consignment_consumption_line'
 
 CC_SITE_INVALID = 'CC_SITE_INVALID'
 CC_CUSTOMER_MISMATCH = 'CC_CUSTOMER_MISMATCH'
+CC_STATE_INVALID = 'CC_STATE_INVALID'
 
 _WRITE_ACTIONS = ('crud_create', 'crud_update')
+_DELETE_ACTIONS = ('crud_delete',)
 
 
 def _to_int(value: Any) -> int:
@@ -55,16 +63,27 @@ class CustomerConsignmentGuardInterceptor(Interceptor):
 
     def should_execute(self, context: 'Any') -> bool:
         object_id = getattr(context.meta_object, 'id', None)
-        if object_id not in (SITE_OBJECT, CONSUMPTION_OBJECT):
+        if object_id not in (SITE_OBJECT, CONSUMPTION_OBJECT,
+                             CONSUMPTION_LINE_OBJECT):
             return False
-        return context.action in _WRITE_ACTIONS
+        if context.action in _WRITE_ACTIONS:
+            return True
+        # 站点映射可自由删除；消耗头 / 行只允许删除草稿（见 _guard_delete）。
+        return (context.action in _DELETE_ACTIONS
+                and object_id in (CONSUMPTION_OBJECT,
+                                  CONSUMPTION_LINE_OBJECT))
 
     def before_action(self, context: 'Any') -> None:
         object_id = getattr(context.meta_object, 'id', None)
+        if context.action in _DELETE_ACTIONS:
+            self._guard_delete(context, object_id)
+            return
         if object_id == SITE_OBJECT:
             self._guard_site(context)
         elif object_id == CONSUMPTION_OBJECT:
             self._guard_consumption(context)
+        elif object_id == CONSUMPTION_LINE_OBJECT:
+            self._guard_consumption_line(context)
 
     def after_action(self, context: 'Any') -> None:
         return None
@@ -143,7 +162,54 @@ class CustomerConsignmentGuardInterceptor(Interceptor):
             self._raise('客户寄售地点已停用，不能新建消耗单', 'site_id',
                         CC_SITE_INVALID)
 
+    def _guard_consumption_line(self, context: 'Any') -> None:
+        """R6：父单非 draft 时禁止增改明细行（已过账数量不可漂移）。"""
+        data = self._effective_data(context)
+        consumption_id = _to_int(data.get('consumption_id'))
+        if not consumption_id:
+            return
+        status = self._load_consumption_status(context.data_source,
+                                               consumption_id)
+        if status is None or not status:
+            return  # 缺表 / 行不存在：交给外键与服务层
+        if status != 'draft':
+            self._raise(
+                '消耗单已确认（%s），不能修改明细行；如需更正请先冲销' % status,
+                'consumption_id', CC_STATE_INVALID)
+
+    def _guard_delete(self, context: 'Any', object_id: str) -> None:
+        """R6：已确认 / 已冲销的消耗头与明细行禁止删除，一律走冲销。"""
+        if object_id == CONSUMPTION_OBJECT:
+            status = self._load_consumption_status(
+                context.data_source,
+                _to_int(getattr(context, 'object_id', None)))
+        else:
+            old = dict(context.old_data or {})
+            status = self._load_consumption_status(
+                context.data_source, _to_int(old.get('consumption_id')))
+        if status is None or not status:
+            return
+        if status != 'draft':
+            self._raise(
+                '消耗单已确认（%s），不能删除；请使用冲销' % status,
+                'status', CC_STATE_INVALID)
+
     # ---------------------------------------------------------------- 读取
+    @staticmethod
+    def _load_consumption_status(data_source, consumption_id: int):
+        """返回消耗单状态；表缺失返回 None（fail-open），行不存在返回 ''。"""
+        if not consumption_id:
+            return None
+        try:
+            rows = data_source.query(
+                'SELECT status FROM customer_consignment_consumptions '
+                'WHERE id = ?', [consumption_id])
+        except Exception:  # noqa: BLE001 - 精简夹具缺表
+            return None
+        if not rows:
+            return ''
+        return str(rows[0].get('status') or '')
+
     @staticmethod
     def _load_location(data_source, location_id: int):
         """返回库位行；表/列缺失返回 None（fail-open），不存在返回 {}。"""

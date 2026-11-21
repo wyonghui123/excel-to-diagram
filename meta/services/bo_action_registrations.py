@@ -3441,6 +3441,14 @@ def register_all_bo_actions(registry=None):
         idempotent=True,
     )
 
+    # [CUSTOMER_CONSIGNMENT 2026-11-21] 客户寄售消耗动作（create/confirm/reverse/
+    #   generate_invoice）；动作在 YAML ui_view_config 中声明，元数据契约要求
+    #   registry 可解析，故随 register_all_bo_actions 一并注册。
+    from meta.services.customer_consignment_actions import (
+        register_customer_consignment_actions,
+    )
+    register_customer_consignment_actions(registry)
+
     logger.info(f"[BO Action] Registered {len(registry.list_ids())} business action(s)")
 
     # [B1 2026-10-02] 注册契约机器校验（idempotent / 前置条件 / 参数 schema / 返回契约）

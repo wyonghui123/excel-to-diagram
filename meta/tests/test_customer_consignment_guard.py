@@ -1,11 +1,12 @@
 # -*- coding: utf-8 -*-
-"""批次 C：客户寄售守卫（spec §10 R1/R2/R5/R6/R7/R8）。
+"""批次 C：客户寄售守卫（spec §10 R1/R2/R5/R6/R8）。
 
 覆盖:
-  · R8/R7 地点映射：location_type 必须 site、不得被其他客户占用、组织一致
+  · R8 地点映射：location_type 必须 site、不得被其他客户占用、组织一致
   · R2 消耗头客户 / 组织必须与 site 映射一致（写时兜底）
+  · R6 已确认消耗的行只读 / 单据禁删（一律走冲销）
   · R1 客户现场仓只接受寄售动作（库存过账侧 InventoryGuardService）
-  · R5 已开票消耗不可红冲 / R6 红冲只追加（服务层，复用批次 B 夹具）
+  · R5 已开票消耗不可红冲（服务层，复用批次 B 夹具）
 
 夹具：内存 SQLite 精简库（inventory_test_doubles + v328 寄售表）。
 """
@@ -62,6 +63,7 @@ DAY = '2026-11-20'
 
 _INTERCEPTOR = CustomerConsignmentGuardInterceptor()
 _SITE_DDL = dict(TABLE_DDL)['customer_consignment_sites']
+_CONSUMPTION_DDL = dict(TABLE_DDL)['customer_consignment_consumptions']
 
 
 # ----------------------------------------------------------------------
@@ -323,3 +325,69 @@ def test_r6_reverse_draft_rejected():
     with pytest.raises(CustomerConsignmentError) as error:
         service.reverse(created['id'], '草稿')
     assert error.value.rule == CC_STATE_INVALID
+
+
+# ----------------------------------------------------------------------
+# R6 已确认单据行只读 / 禁删（拦截器层）
+# ----------------------------------------------------------------------
+def _consumption_row(conn, status='draft', cid=900):
+    conn.execute(_CONSUMPTION_DDL)
+    conn.execute(
+        'INSERT INTO customer_consignment_consumptions (id, consumption_no, '
+        'org_id, customer_account_id, site_id, consumption_date, status) '
+        "VALUES (?, 'CCC-T', ?, ?, ?, '2026-11-20', ?)",
+        [cid, ORG_ID, CUSTOMER_ID, SITE_ID, status])
+    conn.commit()
+    return cid
+
+
+def test_confirmed_consumption_line_write_rejected():
+    conn = _env()
+    cid = _consumption_row(conn, status='confirmed')
+    with pytest.raises(ValidationFailedError) as error:
+        _INTERCEPTOR.before_action(_ctx(
+            MemDS(conn), 'customer_consignment_consumption_line', 'crud_create',
+            {'consumption_id': cid, 'item_id': ITEM_ID, 'qty': 1}))
+    assert _rule(error) == CC_STATE_INVALID
+    assert error.value.details[0]['field_name'] == 'consumption_id'
+
+
+def test_draft_consumption_line_write_accepted():
+    conn = _env()
+    cid = _consumption_row(conn, status='draft')
+    _INTERCEPTOR.before_action(_ctx(
+        MemDS(conn), 'customer_consignment_consumption_line', 'crud_create',
+        {'consumption_id': cid, 'item_id': ITEM_ID, 'qty': 1}))
+
+
+def test_confirmed_consumption_delete_rejected():
+    conn = _env()
+    cid = _consumption_row(conn, status='confirmed')
+    with pytest.raises(ValidationFailedError) as error:
+        _INTERCEPTOR.before_action(_ctx(
+            MemDS(conn), 'customer_consignment_consumption', 'crud_delete',
+            {}, row_id=cid))
+    assert _rule(error) == CC_STATE_INVALID
+
+
+def test_reversed_line_delete_rejected():
+    conn = _env()
+    cid = _consumption_row(conn, status='reversed')
+    with pytest.raises(ValidationFailedError) as error:
+        _INTERCEPTOR.before_action(_ctx(
+            MemDS(conn), 'customer_consignment_consumption_line', 'crud_delete',
+            {}, old_data={'consumption_id': cid}, row_id=1))
+    assert _rule(error) == CC_STATE_INVALID
+
+
+def test_draft_consumption_delete_accepted():
+    conn = _env()
+    cid = _consumption_row(conn, status='draft')
+    _INTERCEPTOR.before_action(_ctx(
+        MemDS(conn), 'customer_consignment_consumption', 'crud_delete', {},
+        row_id=cid))
+
+
+def test_site_delete_not_guarded():
+    ctx = _ctx(MemDS(_env()), 'customer_consignment_site', 'crud_delete', {})
+    assert _INTERCEPTOR.should_execute(ctx) is False

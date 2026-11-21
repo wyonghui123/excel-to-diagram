@@ -339,7 +339,7 @@ v0.2 口径变化：补货/回收是调拨，`transfer_order_line` **本来就�
 | R3 | 消耗必须有库存 | 确认时客户现场仓余额不足 | `CC_STOCK_INSUFFICIENT` |
 | R4 | 调拨不得开票 | 由 `transfer_order_line` 发起开票 | `INVOICE_SOURCE_NOT_BILLABLE` |
 | R5 | 已开票消耗不可红冲 | 消耗行存在发票边且红冲会破坏已开票数量 | `CC_INVOICED_LOCKED` |
-| R6 | 红冲只追加 | 红冲写反向事务，不改原行 | `CC_STATE_INVALID` |
+| R6 | 红冲只追加（已确认后单据冻结） | 红冲写反向事务不改原行；父单非 draft 时禁止增改明细行 / 删除单据 | `CC_STATE_INVALID` |
 | R7 | 退货必须有原票 | 退货未关联原发票/贷项 | `INVOICE_RETURN_ORIGIN_MISSING`（复用） |
 | R8 | 地点映射唯一 | 同一 location 多客户 / `location_type != site` | `CC_SITE_INVALID` |
 
@@ -349,7 +349,7 @@ v0.2 口径变化：补货/回收是调拨，`transfer_order_line` **本来就�
 |---|---|
 | R1 | `InventoryGuardService._assert_consignment_site_action`（来源白名单，仅出库方向） |
 | R2 / R8 | `meta/core/interceptors/customer_consignment_guard_interceptor.py`（P48，写前） |
-| R3 / R5 / R6 | `CustomerConsignmentService.confirm / reverse` |
+| R3 / R5 / R6 | `CustomerConsignmentService.confirm / reverse` + 拦截器行只读 / 禁删 |
 | R4 | `CustomerInvoiceService.create_from_transfer` 一律拒绝 |
 | R7 | `CustomerInvoiceService.create_credit_from_return_shipment`（R-INV-22，`INVOICE_RETURN_ORIGIN_MISSING`） |
 
@@ -387,7 +387,7 @@ v0.3 修正：**不新增 source，也不改 `rule_scenarios.SOURCE_ORDER` / `_A
 |---|---|
 | `customer_consignment_site` | `{bo}:read/create/update/delete` |
 | `customer_consignment_consumption` | `{bo}:read/create/update/delete` + action `confirm/reverse` |
-| 菜单 | 库存 → 寄售 → 客户寄售（地点 / 消耗确认 / 余额） |
+| 菜单 | 库存 → 寄售 → 客户寄售（地点 / 消耗确认 / 余额）；**P1 未实现**（`skip_auto_menu: true`，待定父菜单与前端路由后补种子） |
 
 ---
 
@@ -413,10 +413,12 @@ v0.3 修正：**不新增 source，也不改 `rule_scenarios.SOURCE_ORDER` / `_A
 | BO CRUD（通用） | `customer_consignment_site`、`customer_consignment_consumption` |
 | action `confirm` | 校验余额、写库存出库、冻结汇总、快照价 |
 | action `reverse` | 仅无发票边可红冲；写反向事务；`reversed` |
-| action `generate_invoice` | 由消耗行生成/追加发票行，写 doc_flow 边 |
+| action `generate_invoice` | 已实现：由消耗行生成草稿发票（`customer_invoice.create_from_consumption`），复用 `create_from_consumption` 与 doc_flow 边 |
 | 余额查询 | `GET /api/v1/customer-consignment/balance?customer_id=&item_id=&site_id=` |
 
-动作注册：新增 `meta/services/customer_consignment_actions.py`，由 `app_builder.with_bo_actions()` 调用；**不改共享的 `bo_action_registrations.py`**（多会话冲突，Case K10a）。
+动作注册：`meta/services/customer_consignment_actions.py` 提供 4 个动作；注册调用放在
+`register_all_bo_actions()` 末尾（元数据契约 `C1_ACTION_MISSING` 要求 YAML 声明的
+action 必须在同一 registry 可解析），`app_builder` / `server` 不再重复注册。
 
 ---
 
@@ -498,7 +500,7 @@ v0.3 修正：**不新增 source，也不改 `rule_scenarios.SOURCE_ORDER` / `_A
 | O3 | 映射表与 `location_type` 双校验 | 只靠映射表可能被绕过 | 拦截器 + 测试覆盖 |
 | O4 | 补货与消耗数量不闭环 | 允许期初寄售库存 | 只卡非负，不强制来源匹配 |
 | O5 | 批次追溯 | 补货批次是否必须原批次消耗 | P0 允许批次为空 |
-| O6 | 共享文件冲突 | `bo_action_registrations.py` 被多会话使用 | 新动作独立模块 |
+| O6 | 共享文件冲突 | `bo_action_registrations.py` 被多会话使用 | 动作实现仍独立成模块；仅在 `register_all_bo_actions()` 末尾追加 5 行注册（元数据契约要求），冲突已消化 |
 | O7 | 财务凭证 | 平台无 GL | 只到应收期次 |
 | O8 | `CONSIGN_CONSUME` 是否可复用 | 现有实现可能写死供应商方向 | 先参数化；不可行才新增类型，并记录决策 |
 | O9 | 调拨两步履约成本 | 调拨有 ship/receive 两段，客户现场仓收货需操作 | 评估是否提供单步“直送客户仓”快捷动作 |
@@ -629,8 +631,9 @@ class CustomerConsignmentService:
 
 ### 19.6 动作与守卫
 
-- `meta/services/customer_consignment_actions.py`：注册 `confirm / reverse`，不改 `bo_action_registrations.py`；
-- 守卫模块 `meta/core/interceptors/customer_consignment_guard_interceptor.py`：R2 / R8（R1、R3–R7 落点见 §10）；`server.py` 与 `app_builder.py` 双路径挂载；
+- `meta/services/customer_consignment_actions.py`：`create / confirm / reverse / generate_invoice` 四个动作，均声明 `governance='audit'`；注册在 `register_all_bo_actions()` 末尾调用（元数据契约 `C1_ACTION_MISSING`），实现仍独立成模块；
+- 消耗 YAML `ui_view_config.detail.actions` 声明 `customer_invoice.create_from_consumption`（`visible_when: status == 'confirmed'`）；三个 BO 的 `ui_view_config` 均补齐 `list / form / detail` 三态；
+- 守卫模块 `meta/core/interceptors/customer_consignment_guard_interceptor.py`：R2 / R8 + R6 行只读 / 禁删（R1、R3–R5、R7 落点见 §10）；`server.py` 与 `app_builder.py` 双路径挂载；
 - 余额 API：`GET /api/v1/customer-consignment/balance`，权限 `customer_consignment_consumption:read`。
 
 ### 19.7 执行批次与验证
@@ -639,7 +642,8 @@ class CustomerConsignmentService:
 |---|---|---|---|
 | A | S1/S2/S3：3 个 YAML + v328 迁移 + 迁移测试 + schema 测试 | 完成 | schema 5 passed / v328 6 passed |
 | B | S5–S8：服务 + 开票来源 + doc_flow + action | 完成 | consumption 12 passed / invoice_flow 11 passed |
-| C | S9–S12：守卫 + 双路径挂载 + 余额 + 规则中心 | 完成 | guard 17 passed / balance 5 passed / actions 3 passed / rule_center 2 passed / v329 4 passed |
-| 回归 | 开票守卫 + 行来源策略 + 规则中心 API | 完成 | invoice_guard 41 passed / line_source_policy 9 passed / rule_center_api 32 passed |
+| C | S9–S12：守卫 + 双路径挂载 + 余额 + 规则中心 | 完成 | guard 23 passed / balance 5 passed / actions 7 passed / rule_center 2 passed / v329 4 passed |
+| 补漏 | UI 三态 + `generate_invoice` 动作 + R6 行冻结 | 完成 | metadata_contract 7 passed / action_contract 39 / governance 8 / openapi 9 / ui_actions 31 |
+| 回归 | 开票守卫 + 行来源策略 + 规则中心 API + UI 契约 | 完成 | invoice_guard 41 / line_source_policy 9 / rule_center_api 32 / case_ui_contracts 8 / lifecycle 16 |
 
 每批结束跑 Ruff（`--select E9,F821,F401`）与相关回归；测试唯一入口为 `python d:\filework\test.py`（禁直接 pytest）。
