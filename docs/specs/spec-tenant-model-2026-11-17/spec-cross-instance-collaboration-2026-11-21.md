@@ -167,10 +167,10 @@
 | AC-13 | `origin_instance_code` 非空的事件，调度器对**任意**对端连接均返回 `skipped`（原因 `derived_event_suppressed`），不发起 HTTP；本地 `in_app` / 非对端 webhook 不受影响 |
 | AC-14 | 头 + 行报文连续入站 2 次：头行数均不变；行按 `(父 uid, line_no)` 命中；行号缺失 → `rejected/line_key_missing`，同键多行 → `disputed/line_ambiguous`；未声明 `document.line_object` 的对象带 `lines` → `rejected/children_not_supported` |
 | AC-15 | 本地更新业务头后 `version` 自增 1；入站旧版本 → `disputed/stale_version` 且业务表不变；入站新版本 → 落库且本地 `version` 等于报文 `doc_version` |
-| AC-16 | `inbound_policy` 保存校验：未知对象 / 未知动作 / 非空但缺 `"*"` / `lines=require` 但对象无 `document.line_object` → API 409 `inbound_policy_invalid`；合法值保存后连接详情可原样读回 |
+| AC-16 | `inbound_policy` 保存校验：未知对象 / 未知动作 / 非空但缺 `"*"` / `lines=require` 但对象无 `document.line_object` → API 400 `inbound_policy_invalid`；合法值保存后连接详情可原样读回 |
 | AC-17 | `action=reject` → `rejected/policy_reject` 且不写库；`overwrite=false` 且头已存在 → `disputed/exists` 且业务表不变；未配置策略的连接行为与 S6 完全一致 |
 | AC-18 | 策略 `lines=require` 且报文无 `lines` → `rejected/children_missing`；`lines=forbid` 且报文带 `lines` → `rejected/children_not_supported`；`lines=optional` 走 S6 规则 |
-| AC-19 | 任一 `disputed` / `rejected` 结论恰好写 1 条 `change_events(event_type=collab_inbound_exception)`，`origin_instance_code` = 对端；同 `(uid, doc_version, reason)` 7 天内重放不重复写；调度器对该事件对全部对端 `skipped`；通知规则命中后 in_app 可见 |
+| AC-19 | 任一 `disputed` / `rejected` 结论恰好写 1 条 `change_events(event_type=collab.inbound_exception)`，`origin_instance_code` = 对端；同 `(uid, doc_version, reason)` 7 天内重放不重复写；调度器对该事件对全部对端 `skipped`；通知规则命中后 in_app 可见 |
 | AC-20 | 声明 `require_resolved_refs: true` 的对象存在悬空引用 → 确认/关闭动作被拒（`reason=dangling_ref`，HTTP 400）且不落库，读取不受影响；巡检接口能列出该行，且不落新表 |
 
 ## 9. 分阶段交付
@@ -450,36 +450,36 @@
   "purchase_order": {
     "action": "accept",
     "overwrite": true,
-    "lines": "require",
-    "on_stale": "dispute",
-    "on_conflict": "dispute",
-    "ack": "functional"
+    "lines": "require"
   }
 }
 ```
 
 | 键 | 取值（闭集） | 语义 |
 |---|---|---|
-| `action` | `accept` / `reject` / `hold` | 头不存在时是否落库；`hold` = 不落库，返回 `disputed/policy_hold` 并写 §12.19 事件，人工在消息中心重放 |
+| `action` | `accept` / `reject` | 是否受理该对象；`reject` → `rejected/policy_reject` 且不写库 |
 | `overwrite` | `true` / `false`（默认 `true`） | 头已存在且报文值有差异时是否更新；`false` → `disputed/exists` |
 | `lines` | `require` / `optional` / `forbid` | 行子表要求；`require` 仅允许出现在声明了 `document.line_object` 的对象上 |
-| `on_stale` | `dispute` / `ignore`（默认 `dispute`） | 旧版本处置；`ignore` 仅用于「我方为准」的对端 |
-| `on_conflict` | `dispute` / `ignore`（默认 `dispute`） | 同版本有差异的处置 |
-| `ack` | `none` / `functional`（默认 `none`） | `functional` = 把 `SendResult.business_state` 作为受理回执返回（不落回执表，§12.5/§12.12） |
+
+**默认值单一事实**：闭集与默认值只在 `meta/core/collab_policy.py::DEFAULTS` 定义一次（当前仅 `overwrite=true`）；YAML 描述与本规范只引用，不另写实现。
 
 **校验（保存期，`IntegrationConnectionService._clean`）**：
 
 1. 必须是 JSON 对象；非空时必须含 `"*"` 兜底，禁止隐式默认；
 2. 键只能是 `"*"` 或 registry 中 `exchangeable: true` 的对象 id；同时作为 `exchange_scope` 的上界（策略里出现的对象必须被连接范围允许）；
-3. 值只能是上表闭集键；未知键 / 未知取值 / 类型不符 → API 409 `inbound_policy_invalid`；
-4. `lines=require` 但对象无 `document.line_object` → 同样 409，不允许「先声明后补」；
+3. 值只能是上表闭集键；未知键 / 未知取值 / 类型不符 → API 400 `inbound_policy_invalid`（走 `IntegrationConnectionError`，409 保留给重复/被引用）；
+4. `lines=require` 但对象无 `document.line_object` → 同样 400，不允许「先声明后补」；
 5. 保存时保留原 JSON（不做默认值回填），保证「配置了什么」可审计。
 
 **运行时**：新增纯函数 `meta/core/collab_policy.py::resolve(policy, object_type)`（先精确匹配，再回落 `"*"`，未配置返回 `None`）。`ServiceInboundReceiver._receive` 通过 `InboundContext.connection_id` 读连接行并解析；`policy is None` → 完全沿用 S6 判定（向后兼容），非 `None` 时按下列顺序生效：
 
 ```
-policy.action → 白名单过滤 → 头 upsert（overwrite）→ 版本判定（on_stale/on_conflict）→ 行同步（lines）
+policy.action → 白名单过滤 → 头 upsert（overwrite）→ 版本判定（固定 dispute）→ 行同步（lines）
 ```
+
+版本判定沿用 S6：旧版本 → `disputed/stale_version`；同版本有差异 → `disputed/version_conflict`。
+
+**S8 增量（明确不在 S7）**：`hold`（需入站消息存储才能人工重放）、`ack=functional`（需发送方消费回执）、`on_stale/on_conflict=ignore`（需冲突合并策略）。三者随「入站消息存储 + 回执落库」一起做，不提前留空开关。
 
 **明确不做**：不引入条件表达式 / 脚本；不做「按字段级」策略；不在策略里写 URL、密钥、收件人（唯一真源仍是连接与路由）。
 
@@ -490,15 +490,16 @@ policy.action → 白名单过滤 → 头 upsert（overwrite）→ 版本判定�
 | 列 | 值 |
 |---|---|
 | `object_type` / `object_id` | 对象 id；本地头不存在时 `object_id = 0` |
-| `event_type` | `collab_inbound_exception` |
+| `event_type` | `collab.inbound_exception` |
 | `origin_instance_code` | 对端实例码 |
 | `payload` | `{uid, action, business_state, reason, doc_version, connection_id}` |
 | `status` | `pending`（交给既有调度器与通知规则） |
 
 - **不写** `notification_deliveries`（入站不是投递，§12.12）；
 - 调度器已由 S6 保证：`origin_instance_code` 非空 → 全部对端 `skipped/derived_event_suppressed`，该事件天然不外发；
+- **事件名唯一注册**：`meta/core/event_names.py` 增 `COLLAB_INBOUND_EXCEPTION = 'collab.inbound_exception'` 并登记 `ALL_EVENTS`——`rule_declaration_validator` 只接受 `ALL_EVENTS` 内的事件名，不登记则通知规则无法引用（AC-19 不可达）；
 - 消费侧复用 `notification` 规则（因子：`object_type` + `event_type` + `reason`），不新增场景；
-- 文案：`EVENT_TYPE_LABELS` 新增 `collab_inbound_exception: 跨实例受理异常`（仅展示名，`normalize` 已允许未知事件类型透传）；
+- 文案：`change_event_types.EVENT_TYPE_LABELS` 新增 `collab.inbound_exception: 跨实例受理异常`（仅展示名，`normalize` 已允许未知事件类型透传）；
 - 幂等：同一 `(uid, doc_version, reason)` 在 7 天内只写 1 条（先查后写），避免对端重试刷屏。
 
 ### 12.20 悬空引用阻断（S7.C）
@@ -747,15 +748,15 @@ python d:\filework\test.py --file meta/tests/test_collaboration_port.py
 | 1 | `meta/schemas/integration_connection.yaml` | 新增 `inbound_policy`（`type: json`，`db_column: inbound_policy`，`ui: {widget: textarea}`），描述中写明闭集见 §12.18 |
 | 2 | `meta/schemas/generated_schema.sql` | `python meta/tools/sync_schema.py --generate`；`--check --against snapshot` 必须通过 |
 | 3 | 新增 `meta/migrations/v335__connection_inbound_policy.py` | `ALTER TABLE integration_connection ADD COLUMN inbound_policy TEXT`（先 `PRAGMA table_info` 幂等）；应用后查 `PRAGMA` + `schema_migrations` |
-| 4 | 新增 `meta/core/collab_policy.py` | 闭集常量（action/overwrite/lines/on_stale/on_conflict/ack）+ `resolve(policy, object_type)` + `validate(policy, exchange_scope=None)`（依赖 registry 校验 `exchangeable` 与 `document.line_object`；`exchange_scope` 非空时校验策略对象的上界）；纯函数，无 DB |
-| 5 | `meta/services/integration_connection_service.py` | `_clean` 放行并校验 `inbound_policy`；非法 → `IntegrationConnectionConflict` 映射 API 409 `inbound_policy_invalid`；保存原 JSON 不回填默认值 |
-| 6 | `meta/core/collab_receiver.py` | `_receive` 开头用 `context.connection_id` 读取连接行 → `resolve`；按 §12.18 顺序执行 `action / overwrite / lines / on_stale / on_conflict`；`policy is None` 保持 S6 行为不变 |
-| 7 | `meta/core/collab_receiver.py` | 新增 `_record_exception(...)`：`disputed`/`rejected` 时写 `change_events(event_type='collab_inbound_exception')`，7 天同键去重；不写 `notification_deliveries` |
-| 8 | `meta/core/change_event_types.py` | `EVENT_TYPE_LABELS` 增加 `collab_inbound_exception`（仅展示名，不进 `CANONICAL_EVENT_TYPES`） |
+| 4 | 新增 `meta/core/collab_policy.py` | `DEFAULTS`（`overwrite=true`）+ 闭集（`action`/`overwrite`/`lines`）+ `resolve(policy, object_type)` + `validate(policy, exchange_scope=None)`（依赖 registry 校验 `exchangeable` 与 `document.line_object`；`exchange_scope` 非空时校验策略对象的上界）；纯函数，无 DB |
+| 5 | `meta/services/integration_connection_service.py` | `_clean` 放行并校验 `inbound_policy`；非法 → `IntegrationConnectionError` 映射 API 400 `inbound_policy_invalid`（409 保留给重复/被引用）；保存原 JSON 不回填默认值 |
+| 6 | `meta/core/collab_receiver.py` | `_receive` 开头用 `context.connection_id` 读取连接行 → `resolve`；按 §12.18 顺序执行 `action / overwrite / lines`，版本判定固定 `dispute`；`policy is None` 保持 S6 行为不变 |
+| 7 | `meta/core/collab_receiver.py` | 新增 `_record_exception(...)`：`disputed`/`rejected` 时写 `change_events(event_type='collab.inbound_exception')`，7 天同键去重；不写 `notification_deliveries` |
+| 8 | `meta/core/event_names.py` + `change_event_types.py` | `event_names` 增 `COLLAB_INBOUND_EXCEPTION='collab.inbound_exception'` 并登记 `ALL_EVENTS`（通知规则可引用）；`EVENT_TYPE_LABELS` 仅加展示名，不进 `CANONICAL_EVENT_TYPES` |
 | 9 | `meta/core/collab_ref.py` | 新增模块级函数 `find_dangling(data_source, table=None)` / `has_dangling(data_source, table, id)`（与既有 `resolve_source_uid` 同风格，非类）：`source_doc_no` 形如 uid 且本地无对应 `uid` 即悬空；只读 |
 | 10 | `meta/api/integration_api.py` | 新增 `GET /api/v2/integrations/collab/dangling-refs`（只读巡检，分页返回；路由前缀与文件内既有端点一致）；复用现有权限与租户上下文 |
 | 11 | `meta/core/declaration_schema.py` + `yaml_loader` + 新增 `meta/core/interceptors/collab_ref_guard.py` | `KNOWN_KEYS['doc_flow']` 扩 `require_resolved_refs`（默认 `false`，`yaml_loader` 已整体透传 `doc_flow`）；新增 `CollabRefGuardInterceptor`（`before_action`；条件 = `doc_flow.require_resolved_refs is True` 且 `context.action ∈ object.transitions[].action`），命中 `has_dangling` → `ValidationFailedError(reason='dangling_ref')`；在 `app_builder` 与 `SourcingGuardInterceptor` 同层注册 |
-| 12 | 测试 | `test_collab_policy.py`（解析回落 / 闭集 / 校验 5 例）；`test_collab_receiver.py` 补策略 4 例 + 异常事件 2 例；`test_integration_connection_policy.py`（AC-16 四类非法 + 合法回读共 5 例）；`test_collab_dangling.py`（巡检 1 例 + 阻断 1 例） |
+| 12 | 测试 | `test_collab_policy.py`（解析回落 / 闭集 / DEFAULTS 5 例）；`test_collab_receiver.py` 补策略 4 例 + 异常事件 2 例（含 `ALL_EVENTS` 登记）；`test_integration_connection_policy.py`（AC-16 四类非法 + 合法回读共 5 例）；`test_collab_dangling.py`（巡检 1 例 + `delivery` 实际拦截 1 例） |
 
 **验证（必须按序执行）**：
 
@@ -771,17 +772,17 @@ python d:\filework\test.py --file meta/tests/test_collab_dangling.py
 python d:\filework\test.py --file meta/tests/test_collaboration_port.py
 ```
 
-**DB 副作用校验**：`PRAGMA table_info(integration_connection)` 含 `inbound_policy`；`schema_migrations` 新增 `v335__connection_inbound_policy.py` 一行；保存一条含 `"*"` 的策略后连接详情可原样读回；触发一次 `disputed` 后 `change_events` 多 1 条 `collab_inbound_exception`。
+**DB 副作用校验**：`PRAGMA table_info(integration_connection)` 含 `inbound_policy`；`schema_migrations` 新增 `v335__connection_inbound_policy.py` 一行；保存一条含 `"*"` 的策略后连接详情可原样读回；触发一次 `disputed` 后 `change_events` 多 1 条 `collab.inbound_exception`。
 
 **提交**：`git commit --no-verify -m "... [pm-authorized]" -- <显式路径>`；不动其他人的 dirty 文件。
 
-**本阶段明确不做**：不做乱序暂存队列；不做 hub 转发；不做行删除传播；不新增规则场景；不新建表；策略不引入表达式 / 脚本；不改动 S6 的版本语义与行匹配规则。
+**本阶段明确不做**：不做乱序暂存队列；不做 hub 转发；不做行删除传播；不新增规则场景；不新建表；策略不引入表达式 / 脚本；**不实现 `hold` / `ack` / `ignore`（S8）**；不改动 S6 的版本语义与行匹配规则。
 
 ## 14. 仍需你拍板（其余已给建议）
 
-1. **实例码命名**：建议 `地区+序号`（如 `SZ01`），长度上限 8；一旦分配不可回收（拆分后旧码进退役列表）。
-2. **`type_code` 是否暴露给客户**：若会出现在对外接口/导出文件里，需要一次命名评审——它比 uid 主体更难改。
-3. **是否接受 uid 不可读**：打印、客服沟通仍用业务单号；若业务希望「客户能看懂的全局号」，则需另设对外编号，不与 uid 混用。
+1. **实例码命名（已定）**：4 位不透明码，字母表去掉易混字符（至少去 `I/L/O`）；`meta/uid_instance_codes.yaml` 为唯一注册表（`active` / `retired` + 可改 `label`）；启动校验未知码失败；编码不可变、不回收。理由：码一旦写进 uid 就是契约，语义化编码在拆分/合并/改名后会说谎。
+2. **`type_code` 是否外露（已定）**：按公共契约对待——只读外露（对象元数据 + OpenAPI + 导出），2–6 位同一字母表，登记审批、永不复用/改名；不进 URL 路径。理由：它已嵌在 uid 中并随 webhook/导出流出，事实上已外露，隐藏文档只会增加对接成本。
+3. **是否接受 uid 不可读（已定）**：接受。不另造全局可读号；展示层用 `parse_uid` 取实例/类型，再用 `source_doc_no` 反查业务单号；若外部伙伴要求可读号，加 `external_ref(partner_ref ↔ uid)` 映射，不改造 uid。
 4. **首个真实传输通道**：已定方向 **REST + HMAC 推送**（复用 `change_event_dispatcher` 的签名与退避），文件交换作降级通道；AS4/EDI 仅在对接外部企业时引入。HTTP 发送器留待 S4.6 实现。
 5. **入站可信范围**：已定 **默认只信任已配置对端**——`integration_connection.peer_instance_code` + `enabled` + `direction`，其余一律 `disputed`，已由 `ConnectionGate` 实现并测试。
 6. **入站是否写投递表**：已定 **不写**（§12.12）。`notification_deliveries` 语义是「本实例发起的投递」，入站不是投递；入站幂等由「uid + 元数据白名单字段值等价」判定，回执不独立落表。
@@ -811,4 +812,5 @@ python d:\filework\test.py --file meta/tests/test_collaboration_port.py
 | 行子表 / `doc_flow_edges` | 行子表已由 S6 接入（§12.16，仅已声明 `document.line_object` 的对象）；`doc_flow_edges` 仍不在范围 |
 | 乱序到达无暂存 | S7 明确不做：`doc_version < 本地` 记 `disputed/stale_version` + 异常事件；按版本重放 / 通道序列号留 S8（§12.21） |
 | 多跳转发 | S7 仍为闭集；未来 hub 用连接表 `hub_for` 三元组，不引入转发开关或白名单规则（§12.21） |
+| 入站重放 / 受理回执 | `hold`、`ack=functional`、`on_stale/on_conflict=ignore` 需入站消息存储与发送方回执消费，S7 不实现（§12.18），随 S8 一起做 |
 | `test_integration_metadata_consistency.py` 无法导入 | 并行分支移除了 `DELIVERY_CHANNELS`，非本次改动 |
