@@ -25,6 +25,7 @@ from meta.core.collaboration_port import (
     B2bTransport,
     ConnectionDenied,
     ConnectionGate,
+    DeliveryOutcome,
     INSTANCE_HEADER,
     InMemoryReceiver,
     InvalidPayload,
@@ -511,3 +512,57 @@ def test_receive_http_rejects_unknown_peer():
     with pytest.raises(ConnectionDenied) as exc:
         transport.receive_http(body, headers)
     assert exc.value.reason == 'unknown_peer'
+
+
+# ── 调度器路由：跨实例连接走 B2B，不走事件 webhook ─────────────────────
+
+def _bare_dispatcher(connection):
+    from meta.services.change_event_dispatcher import ChangeEventDispatcher
+
+    dispatcher = ChangeEventDispatcher.__new__(ChangeEventDispatcher)
+    dispatcher.ds = object()
+    dispatcher._last_error = ''
+    dispatcher._permanent = False
+    dispatcher._resolve_connection = lambda sub: connection
+    return dispatcher
+
+
+def test_webhook_with_peer_connection_routes_to_b2b(monkeypatch):
+    from meta.core import collaboration_port
+
+    captured = {}
+
+    class FakeTransport:
+        def deliver(self, delivery_id):
+            captured['delivery_id'] = delivery_id
+            return DeliveryOutcome('delivered', 'accepted', '101', '')
+
+    monkeypatch.setattr(
+        collaboration_port, 'build_b2b_transport',
+        lambda ds, receiver=None: FakeTransport(),
+    )
+    dispatcher = _bare_dispatcher({'peer_instance_code': 'HQ01'})
+    assert dispatcher._route_webhook({'connection_id': 1}, {'id': 1}, 101) == 'delivered'
+    assert captured['delivery_id'] == 101
+
+
+def test_webhook_b2b_dead_marks_permanent(monkeypatch):
+    from meta.core import collaboration_port
+
+    class FakeTransport:
+        def deliver(self, delivery_id):
+            return DeliveryOutcome('dead', 'rejected', '101', 'HTTP 404')
+
+    monkeypatch.setattr(
+        collaboration_port, 'build_b2b_transport',
+        lambda ds, receiver=None: FakeTransport(),
+    )
+    dispatcher = _bare_dispatcher({'peer_instance_code': 'HQ01'})
+    assert dispatcher._route_webhook({}, {}, 101) == 'failed'
+    assert dispatcher._permanent is True
+    assert 'HTTP 404' in dispatcher._last_error
+
+
+def test_webhook_b2b_without_delivery_is_skipped():
+    dispatcher = _bare_dispatcher({'peer_instance_code': 'HQ01'})
+    assert dispatcher._route_webhook({}, {}, None) == 'skipped'

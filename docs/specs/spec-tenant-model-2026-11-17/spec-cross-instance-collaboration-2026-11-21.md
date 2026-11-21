@@ -306,6 +306,12 @@
 | 408 / 429 / 5xx | none | failed | 是 |
 | 其余 4xx | rejected | dead | 否 |
 
+**接入点（2026-11-21）**：
+
+- 入站路由 `POST /api/v2/collab/inbound`：不使用登录态，身份由 `X-Instance-Code` + 连接行 + HMAC 共同证明；拒绝映射 `403`（门禁）/ `401`（签名）/ `400`（报文）/ `501`（未配置接收端）。
+- 出站分流 `ChangeEventDispatcher._route_webhook`：投递行 `channel ∈ {webhook, im}` 且连接 `peer_instance_code` 非空 → `B2bTransport.deliver`；否则保持事件 webhook 旧路径。
+- 接收端（业务落库）未配置时返回 501，不伪造 `accepted`。
+
 ## 13. 实现细化（按 S1–S4 拆到文件）
 
 ### S1 身份落地（不改变业务行为）
@@ -349,7 +355,7 @@
 
 **S3 实施状态（2026-11-21）**：写路径已接线（单条 + 批量）；回填工具 `--check` 实测当前库只有 `deliveries` 具备三列且无存量非空值（其余引用表使用 `order_no` 等各自列名，不在本口径内），故本次回填为 **0 改写**；后续写入由 `_stamp_source_uid` 自动归一。`receipts_pre_v267_backup` 等备份表已从扫描中排除。
 
-**S4 实施状态（2026-11-21）**：`meta/core/collaboration_port.py` 已落地（`InstanceExchangePort` 协议 / `LocalTransport` / `B2bTransport` / `SQLDeliveryStore` / `InMemoryReceiver` / `ConnectionGate` / `SQLConnectionStore`）；`notification_deliveries` 扩 7 列 + 部分唯一索引（`v331`），`integration_connection` 增 `peer_instance_code` / `exchange_scope` + 启用中对端唯一索引（`v332`），均已应用并 verify；契约测试 35 passed（含元数据、单一事实门禁与 HTTP/HMAC 收发）。`test_integration_metadata_consistency.py` 因并行分支重构移除了 `DELIVERY_CHANNELS` 常量而无法导入，本次未改动该文件。`B2bTransport` 已实现 HTTP 发送与入站验签（端点 / secret_ref / timeout / header_template 全部取自连接行）。
+**S4 实施状态（2026-11-21）**：`meta/core/collaboration_port.py` 已落地（`InstanceExchangePort` 协议 / `LocalTransport` / `B2bTransport` / `SQLDeliveryStore` / `InMemoryReceiver` / `ConnectionGate` / `SQLConnectionStore`）；`notification_deliveries` 扩 7 列 + 部分唯一索引（`v331`），`integration_connection` 增 `peer_instance_code` / `exchange_scope` + 启用中对端唯一索引（`v332`），均已应用并 verify；契约测试 38 passed、入站路由 6 passed（含元数据、单一事实门禁与 HTTP/HMAC 收发）。`test_integration_metadata_consistency.py` 因并行分支重构移除了 `DELIVERY_CHANNELS` 常量而无法导入，本次未改动该文件。`B2bTransport` 已实现 HTTP 发送与入站验签（端点 / secret_ref / timeout / header_template 全部取自连接行），并已接入调度器分流与 `POST /api/v2/collab/inbound`。
 
 ### S4 跨实例投递骨架（元数据先行，不建表）
 

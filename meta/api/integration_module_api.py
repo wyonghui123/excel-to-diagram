@@ -45,6 +45,8 @@ logger = logging.getLogger(__name__)
 integration_module_bp = Blueprint('integration_module', __name__)
 
 ds = None
+#: 跨实例入站接收端（S4.6）；None 表示仅验签、不落业务表
+_collab_receiver = None
 
 DELIVERY_TABLE = 'notification_deliveries'
 
@@ -55,9 +57,17 @@ MAX_PAGE_SIZE = 200
 DEFAULT_PAGE_SIZE = 20
 
 
-def init_integration_module_api(datasource) -> None:
-    global ds
+def init_integration_module_api(datasource, collab_receiver=None) -> None:
+    global ds, _collab_receiver
     ds = datasource
+    _collab_receiver = collab_receiver
+
+
+def _collab_transport():
+    """按当前数据源组装 B2bTransport（测试可替换）。"""
+    from meta.core.collaboration_port import build_b2b_transport
+
+    return build_b2b_transport(ds, receiver=_collab_receiver)
 
 
 def _service() -> IntegrationConnectionService:
@@ -707,3 +717,37 @@ def download_import_error_report(batch_no):
         return error_response('该批次没有失败行', status=404)
     return send_file(path, mimetype='text/csv', as_attachment=True,
                      download_name=os.path.basename(path))
+
+
+# ── 跨实例入站（S4.6）────────────────────────────────────────────────
+
+@integration_module_bp.route('/api/v2/collab/inbound', methods=['POST'])
+def collab_inbound():
+    """跨实例入站：连接门禁 → HMAC/时间戳 → 反序列化 → 接收端。
+
+    不使用登录态：身份由 ``X-Instance-Code`` + 连接行 + HMAC 共同证明。
+    """
+    if ds is None:
+        return error_response('Service not initialized', status=500)
+
+    from meta.core.collaboration_port import (
+        ConnectionDenied,
+        InvalidPayload,
+        SignatureInvalid,
+    )
+
+    raw = request.get_data() or b''
+    try:
+        result = _collab_transport().receive_http(raw, request.headers)
+    except ConnectionDenied as exc:
+        logger.warning('[collab] 入站被门禁拒绝: %s', exc)
+        return error_response(str(exc), status=403)
+    except SignatureInvalid as exc:
+        logger.warning('[collab] 入站签名校验失败: %s', exc)
+        return error_response(str(exc), status=401)
+    except InvalidPayload as exc:
+        return error_response(str(exc), status=400)
+    except NotImplementedError as exc:
+        return error_response(str(exc), status=501)
+    return ok({'business_state': result.business_state,
+               'receipt_id': result.receipt_id})

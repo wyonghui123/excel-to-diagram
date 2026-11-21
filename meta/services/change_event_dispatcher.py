@@ -1103,7 +1103,7 @@ class ChangeEventDispatcher:
                 return 'skipped'
         try:
             if channel in ('webhook', 'im'):
-                outcome = self._deliver_webhook(sub, event)
+                outcome = self._route_webhook(sub, event, delivery_id)
             elif channel in ('email', 'sms'):
                 logger.debug(
                     "[change_event] channel=%s 本期未启用，跳过订阅 %s", channel, sub.get('id')
@@ -1226,6 +1226,35 @@ class ChangeEventDispatcher:
             self._last_error = 'webhook 投递失败'
         # spec P1-7：4xx（408/429 除外）为永久错误，不再自动重试
         self._permanent = not self.is_retryable_status(result.status_code)
+        return 'failed'
+
+    def _route_webhook(self, sub: Dict[str, Any], event: Dict[str, Any],
+                       delivery_id: Optional[int]) -> str:
+        """webhook/im 通道分流：跨实例连接走 B2B，其余保持事件 webhook。"""
+        connection = self._resolve_connection(sub)
+        if connection and connection.get('peer_instance_code'):
+            return self._deliver_b2b(connection, delivery_id)
+        return self._deliver_webhook(sub, event)
+
+    def _deliver_b2b(self, connection: Dict[str, Any],
+                     delivery_id: Optional[int]) -> str:
+        """跨实例 HTTP + HMAC 投递（端点 / 密钥全部来自连接行）。"""
+        if delivery_id is None:
+            self._last_error = '跨实例连接不支持测试发送（需真实投递记录）'
+            return 'skipped'
+        from meta.core.collaboration_port import build_b2b_transport
+
+        try:
+            outcome = build_b2b_transport(self.ds).deliver(int(delivery_id))
+        except Exception as exc:  # noqa: BLE001 - 失败由调度器记录并重试
+            self._last_error = str(exc)
+            return 'failed'
+        if outcome.detail:
+            self._last_error = outcome.detail
+        if outcome.status == 'delivered':
+            return 'delivered'
+        if outcome.status == 'dead':
+            self._permanent = True
         return 'failed'
 
     def _deliver_feishu_im(

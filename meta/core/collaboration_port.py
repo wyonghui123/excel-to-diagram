@@ -592,7 +592,10 @@ class B2bTransport:
                 detail='已终态，幂等返回',
             )
 
-        attempts = int(delivery.get('attempts') or 0) + 1
+        attempts = int(delivery.get('attempts') or 0)
+        # 调度器在真实投递前已置 sending 且 attempts+1，避免重复计数
+        if str(status or '') != 'sending':
+            attempts += 1
         try:
             document = self._store.build_document(delivery)
             document = replace(document, message_id=message_id)
@@ -711,6 +714,18 @@ class B2bTransport:
                 secret, timestamp, body
             )
         return headers
+
+
+def build_b2b_transport(data_source, receiver: Optional[ExchangeReceiver] = None,
+                        http_post=None, secret_resolver=None) -> B2bTransport:
+    """按数据源组装 B2bTransport（连接行 = 部署事实，不缓存）。"""
+    return B2bTransport(
+        gate=ConnectionGate(SQLConnectionStore(data_source)),
+        store=SQLDeliveryStore(data_source),
+        receiver=receiver,
+        http_post=http_post,
+        secret_resolver=secret_resolver,
+    )
 
 
 class SQLDeliveryStore:
