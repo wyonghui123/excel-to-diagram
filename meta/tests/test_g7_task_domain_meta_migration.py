@@ -43,6 +43,9 @@ EXPECTED_OBJECTS = {
 
 # ---------------------------------------------------------------------------
 # 迁移前基线（改动前由代码 MetaObject 经 SchemaGenerator 生成的 DDL，逐行抄录）
+# 2026-11-21 重基线：租户 P1（2026-11-17）对 TENANT_SCOPED_TABLES 统一注入
+# tenant_id 系统列（schema_generator.py:454-458）与租户索引（同文件 691-736），
+# 六表均属租户表，故基线补 tenant_id 列/索引；YAML 不声明该列（平台注入）。
 # ---------------------------------------------------------------------------
 
 EXPECTED_COLUMNS = {
@@ -61,6 +64,7 @@ EXPECTED_COLUMNS = {
         "created_by VARCHAR(200)",
         "created_at DATETIME",
         "updated_at DATETIME",
+        "tenant_id INTEGER NOT NULL DEFAULT 1",
     ],
     "task_template": [
         "id VARCHAR(200) PRIMARY KEY",
@@ -90,6 +94,7 @@ EXPECTED_COLUMNS = {
         "meta TEXT",
         "created_at DATETIME",
         "updated_at DATETIME",
+        "tenant_id INTEGER NOT NULL DEFAULT 1",
     ],
     "workflow_run": [
         "id VARCHAR(200) PRIMARY KEY",
@@ -109,6 +114,7 @@ EXPECTED_COLUMNS = {
         "finished_at DATETIME",
         "meta TEXT",
         "updated_at DATETIME",
+        "tenant_id INTEGER NOT NULL DEFAULT 1",
     ],
     "task": [
         "id VARCHAR(200) PRIMARY KEY",
@@ -154,6 +160,7 @@ EXPECTED_COLUMNS = {
         "fail_reason VARCHAR(200)",
         "meta TEXT",
         "updated_at DATETIME",
+        "tenant_id INTEGER NOT NULL DEFAULT 1",
     ],
     "task_event": [
         "id VARCHAR(200) PRIMARY KEY",
@@ -172,6 +179,7 @@ EXPECTED_COLUMNS = {
         "trace_id VARCHAR(200)",
         "occurred_at DATETIME NOT NULL",
         "created_at DATETIME",
+        "tenant_id INTEGER NOT NULL DEFAULT 1",
     ],
     "task_worklog": [
         "id VARCHAR(200) PRIMARY KEY",
@@ -190,25 +198,29 @@ EXPECTED_COLUMNS = {
         "trace_id VARCHAR(200)",
         "occurred_at DATETIME NOT NULL",
         "created_at DATETIME",
+        "tenant_id INTEGER NOT NULL DEFAULT 1",
     ],
 }
 
 EXPECTED_INDEXES = {
     "workflow": [
-        "CREATE UNIQUE INDEX IF NOT EXISTS uq_workflow_key_version ON workflows(workflow_key, version)",
+        "CREATE UNIQUE INDEX IF NOT EXISTS uq_workflow_key_version ON workflows(tenant_id, workflow_key, version)",
         "CREATE INDEX IF NOT EXISTS idx_workflow_key ON workflows(workflow_key)",
+        "CREATE INDEX IF NOT EXISTS idx_workflows_tenant ON workflows(tenant_id)",
     ],
     "task_template": [
-        "CREATE UNIQUE INDEX IF NOT EXISTS uq_task_template_node ON task_templates(workflow_id, workflow_version, node_id)",
+        "CREATE UNIQUE INDEX IF NOT EXISTS uq_task_template_node ON task_templates(tenant_id, workflow_id, workflow_version, node_id)",
         "CREATE INDEX IF NOT EXISTS idx_task_template_wf ON task_templates(workflow_id, workflow_version)",
+        "CREATE INDEX IF NOT EXISTS idx_task_templates_tenant ON task_templates(tenant_id)",
     ],
     "workflow_run": [
-        "CREATE UNIQUE INDEX IF NOT EXISTS uq_run_idempotency ON workflow_runs(idempotency_key)",
+        "CREATE UNIQUE INDEX IF NOT EXISTS uq_run_idempotency ON workflow_runs(tenant_id, idempotency_key)",
         "CREATE INDEX IF NOT EXISTS idx_run_workflow ON workflow_runs(workflow_id)",
         "CREATE INDEX IF NOT EXISTS idx_run_key ON workflow_runs(workflow_key)",
+        "CREATE INDEX IF NOT EXISTS idx_workflow_runs_tenant ON workflow_runs(tenant_id)",
     ],
     "task": [
-        "CREATE UNIQUE INDEX IF NOT EXISTS uq_tasks_code ON tasks(code)",
+        "CREATE UNIQUE INDEX IF NOT EXISTS uq_tasks_code ON tasks(tenant_id, code)",
         "CREATE INDEX IF NOT EXISTS idx_tasks_status ON tasks(status, priority)",
         "CREATE INDEX IF NOT EXISTS idx_tasks_inbox ON tasks(app_id, status)",
         "CREATE INDEX IF NOT EXISTS idx_tasks_assignee ON tasks(executor_type, executor_assignee, status)",
@@ -216,6 +228,7 @@ EXPECTED_INDEXES = {
         "CREATE INDEX IF NOT EXISTS idx_tasks_parent ON tasks(parent_task_id)",
         "CREATE INDEX IF NOT EXISTS idx_tasks_doc ON tasks(doc_ref)",
         "CREATE INDEX IF NOT EXISTS idx_tasks_approval_ref ON tasks(doc_ref_type, doc_ref_id, status)",
+        "CREATE INDEX IF NOT EXISTS idx_tasks_tenant ON tasks(tenant_id)",
     ],
     "task_event": [
         "CREATE INDEX IF NOT EXISTS idx_task_events_task ON task_events(task_id, occurred_at)",
@@ -223,11 +236,13 @@ EXPECTED_INDEXES = {
         "CREATE INDEX IF NOT EXISTS idx_task_events_type ON task_events(event_type, occurred_at)",
         "CREATE INDEX IF NOT EXISTS idx_task_events_doc ON task_events(doc_ref)",
         "CREATE INDEX IF NOT EXISTS idx_task_events_trace ON task_events(trace_id)",
+        "CREATE INDEX IF NOT EXISTS idx_task_events_tenant ON task_events(tenant_id)",
     ],
     "task_worklog": [
         "CREATE INDEX IF NOT EXISTS idx_task_worklogs_task ON task_worklogs(task_id, occurred_at)",
         "CREATE INDEX IF NOT EXISTS idx_task_worklogs_run ON task_worklogs(workflow_run_id)",
         "CREATE INDEX IF NOT EXISTS idx_task_worklogs_event ON task_worklogs(event_id)",
+        "CREATE INDEX IF NOT EXISTS idx_task_worklogs_tenant ON task_worklogs(tenant_id)",
     ],
 }
 
@@ -392,6 +407,10 @@ class TestV154Provisioning:
             "idx_task_events_doc", "idx_task_events_trace",
             "idx_task_worklogs_task", "idx_task_worklogs_run",
             "idx_task_worklogs_event",
+            # 租户 P1（2026-11-17）统一追加的租户过滤索引
+            "idx_workflows_tenant", "idx_task_templates_tenant",
+            "idx_workflow_runs_tenant", "idx_tasks_tenant",
+            "idx_task_events_tenant", "idx_task_worklogs_tenant",
         }
         assert expected_index_names.issubset(indexes)
         for table, expected in EXPECTED_COLUMNS.items():
