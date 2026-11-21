@@ -1,7 +1,7 @@
 {
   "objects": {
     "address": {
-      "hash": "a4f32d11a5886f90c06f414ef9740fd9",
+      "hash": "63d13a1666c71cbdc358d51868ae9a96",
       "fields": [
         "updated_at",
         "created_by",
@@ -160,7 +160,7 @@
       "table": "attachment_links"
     },
     "attribute_definition": {
-      "hash": "b6c65672e0914a688a781dad3dfa86eb",
+      "hash": "c6e463076207d76b3a4d0a8403602126",
       "fields": [
         "updated_at",
         "created_by",
@@ -184,7 +184,7 @@
       "table": "attribute_definitions"
     },
     "attribute_scope": {
-      "hash": "a7982b6fc80a5e7645973bf125ec364c",
+      "hash": "534b5236783297eafa0ae63b3f6dbfde",
       "fields": [
         "updated_at",
         "created_by",
@@ -203,7 +203,7 @@
       "table": "attribute_scopes"
     },
     "audit_log": {
-      "hash": "fabcf2b00996e538603dc0acf8ba6d67",
+      "hash": "44429d96da243a6f41ddd4d874ca3211",
       "fields": [
         "updated_at",
         "created_by",
@@ -445,7 +445,7 @@
       "table": "calc_results"
     },
     "calendar": {
-      "hash": "c1d0be0f77a8366a063af48467f01aa8",
+      "hash": "0e59e8a5032839f9e85c7e25d16af554",
       "fields": [
         "updated_at",
         "created_by",
@@ -674,7 +674,7 @@
       "table": "case_types"
     },
     "change_event": {
-      "hash": "abe6077d3fd2f6c5bb715cac14fec845",
+      "hash": "60b56c647a61a388dcd4115b09e2ea85",
       "fields": [
         "id",
         "object_type",
@@ -697,7 +697,7 @@
       "table": "change_events"
     },
     "change_request": {
-      "hash": "e46bb2ef58c5fe463cb723b702ccad07",
+      "hash": "921103c091a7c9870815306ff138fb56",
       "fields": [
         "created_by",
         "updated_by",
@@ -734,7 +734,7 @@
       "table": "change_request_lines"
     },
     "change_subscription": {
-      "hash": "afe99c04a226297a9511df561837959f",
+      "hash": "8cdf2e6769c076e2cdef3ff87e10bf4c",
       "fields": [
         "id",
         "user_id",
@@ -752,7 +752,7 @@
       "table": "change_subscriptions"
     },
     "configuration": {
-      "hash": "8a11ba0febe05f101cc261a26aad8a24",
+      "hash": "2541706f6bc3e9ce5dbfe4d87749e1d2",
       "fields": [
         "created_at",
         "updated_at",
@@ -861,7 +861,7 @@
       "table": "config_rule_terms"
     },
     "consignment_consumption": {
-      "hash": "1bbc274e8c6010b243c5ecd154ee37ee",
+      "hash": "90f5ca0fc1d2d9bc9e7d3093477aaf30",
       "fields": [
         "created_by",
         "updated_by",
@@ -908,7 +908,7 @@
       "table": "consignment_consumption_lines"
     },
     "consignment_settlement": {
-      "hash": "6245b88ce8bc321bc8abe763727d4ca6",
+      "hash": "8505baa0410b0197d16dacf6cd16826c",
       "fields": [
         "created_by",
         "updated_by",
@@ -945,7 +945,7 @@
       "table": "consignment_settlement_lines"
     },
     "control_parameter_def": {
-      "hash": "6d07b9a9daa7aae58300985d2221c54b",
+      "hash": "e139991dc365718cf2aa289161681440",
       "fields": [
         "updated_at",
         "created_by",
@@ -1001,7 +1001,7 @@
       "table": "cumulative_usages"
     },
     "currency": {
-      "hash": "128feb45b3949c29ad06225322b146bc",
+      "hash": "169fe959d0d66f755761f237e5e84c5d",
       "fields": [
         "updated_at",
         "created_by",
@@ -1050,7 +1050,7 @@
       "table": "customer_accounts"
     },
     "customer_invoice": {
-      "hash": "6dd1f6dfae1cf130b2f1671e1ca2dfd0",
+      "hash": "f0df3cadd59edb5eb35c9eab856e1bde",
       "fields": [
         "created_by",
         "updated_by",
@@ -1341,7 +1341,7 @@
       "table": "delivery_lines"
     },
     "demand_allocation": {
-      "hash": "8b5e95b80216548746f8e7db2f405dbb",
+      "hash": "bdb82d7bb73658d308cfd9927d78e30b",
       "fields": [
         "created_by",
         "updated_by",
@@ -1600,7 +1600,7 @@
       "table": "employee_shift_assignments"
     },
     "engineering_change": {
-      "hash": "12ce44c8f5b468e911b75761530c571d",
+      "hash": "122e3ab312091e90572d40839fff64fb",
       "fields": [
         "created_at",
         "updated_at",
@@ -1901,7 +1901,7 @@
       "table": "import_staging_rows"
     },
     "incoterm": {
-      "hash": "7641891a7e20a67c670beaae3264978e",
+      "hash": "9fe09d9e581b654acaf93281acdbae45",
       "fields": [
         "updated_at",
         "created_by",
@@ -1979,7 +1979,7 @@
       "table": "delivery_lines"
     },
     "inventory_adjustment": {
-      "hash": "b0f36f4b1fd048d067b2339e8ac91ca6",
+      "hash": "fc84eba9b28d38dcb0e32dba1c29b45d",
       "fields": [
         "updated_by",
         "id",
@@ -2046,7 +2046,7 @@
       "table": "inventory_balances"
     },
     "inventory_count": {
-      "hash": "20e51c32a22800ca7ed839d937ead8fd",
+      "hash": "c83ce5f0e802dc59a247d84b6841c83d",
       "fields": [
         "updated_by",
         "id",
@@ -2071,7 +2071,7 @@
       "table": "inventory_counts"
     },
     "inventory_count_line": {
-      "hash": "66b0c6777e1571a068a5b9f6b48e1da1",
+      "hash": "836a6e239254383394b1ba81f906f223",
       "fields": [
         "id",
         "count_id",
@@ -2163,7 +2163,7 @@
       "table": "inventory_transactions"
     },
     "item": {
-      "hash": "12f6397950819e8c3231745311b0b3ae",
+      "hash": "bf1da5b8caaa43dc78ccdc58ae3265e8",
       "fields": [
         "updated_at",
         "created_by",
@@ -2225,7 +2225,7 @@
       "table": "item_attribute_values"
     },
     "item_group": {
-      "hash": "913f823d939259961f632234d6dff728",
+      "hash": "00ee78f4daf546b54bd29ace64e824f0",
       "fields": [
         "updated_at",
         "created_by",
@@ -2378,7 +2378,7 @@
       "table": "line_type_assignments"
     },
     "location": {
-      "hash": "3ab5709e5f39d85bd22f7cc3d79b85a1",
+      "hash": "1bf4e8f3350d5ff75fb3fa0a41e06cb6",
       "fields": [
         "updated_at",
         "created_by",
@@ -2510,7 +2510,7 @@
       "table": "notification_deliveries"
     },
     "number_sequence": {
-      "hash": "cf78c44e8238a529bba16ab476c379bb",
+      "hash": "8208c4663ff43c1c437c119c93c23418",
       "fields": [
         "updated_at",
         "created_by",
@@ -2554,7 +2554,7 @@
       "table": "operation_resource_requirements"
     },
     "org": {
-      "hash": "cd7afa214c514d060807036f6fcd3ad0",
+      "hash": "13fe1f96b25403d3abb3a363294f5451",
       "fields": [
         "updated_at",
         "created_by",
@@ -2623,7 +2623,7 @@
       "table": "org_sales_org"
     },
     "party": {
-      "hash": "d2276d6dbc72bedcd40c96ec18368c8d",
+      "hash": "ed29ac25c093f184359ec2fcb5ce315d",
       "fields": [
         "id",
         "code",
@@ -2682,7 +2682,7 @@
       "table": "party_attribute_values"
     },
     "party_group": {
-      "hash": "625bb8fcc0fee587bdb3f08cd1681b2a",
+      "hash": "f82a7724292ef17d8c71dc1084b3fab3",
       "fields": [
         "updated_at",
         "created_by",
@@ -2712,7 +2712,7 @@
       "table": "party_internal"
     },
     "party_relation": {
-      "hash": "1963d2befb25d5d0b5b1352206edf48f",
+      "hash": "944ac7acee97ac68ed49fa46b3b631ba",
       "fields": [
         "id",
         "party1_id",
@@ -2726,7 +2726,7 @@
       "table": "party_relations"
     },
     "party_tax_registration": {
-      "hash": "76282aa92ba710d37e8c59e2303b6b1d",
+      "hash": "c179b1d35585da4b1f59c8a1b68d6e8d",
       "fields": [
         "id",
         "party_id",
@@ -2742,7 +2742,7 @@
       "table": "party_tax_registrations"
     },
     "payment_term": {
-      "hash": "9d2d33096eedfffbb389019ea8e74df7",
+      "hash": "9bd8807ee7bf5fa3b902e82e56979b81",
       "fields": [
         "updated_at",
         "created_by",
@@ -2852,7 +2852,7 @@
       "table": "permission_rules"
     },
     "permission_set": {
-      "hash": "3dd24bde3bdfad3da168f8dfac24fec5",
+      "hash": "55223b14a303bbdcbb5935cad8c6be66",
       "fields": [
         "updated_at",
         "created_by",
@@ -3090,7 +3090,7 @@
       "table": "process_instructions"
     },
     "product": {
-      "hash": "c5a339fe2fde1caff1860192151b178c",
+      "hash": "a362f07d8c444bd0b6f860af0a826247",
       "fields": [
         "created_at",
         "updated_at",
@@ -3132,7 +3132,7 @@
       "table": "production_versions"
     },
     "project": {
-      "hash": "8308efc8e96c6ebf7a32bce07ebbc9f1",
+      "hash": "75949c13d483af492dbc5aa92d1c45b1",
       "fields": [
         "created_by",
         "updated_by",
@@ -3171,7 +3171,7 @@
       "table": "project_structure_baselines"
     },
     "project_task": {
-      "hash": "e4995ad07bb2ad553618bf788e6d414f",
+      "hash": "269744a56d24f8eda9edb50cd0c507a7",
       "fields": [
         "created_by",
         "updated_by",
@@ -3208,7 +3208,7 @@
       "table": "project_task_dependencies"
     },
     "purchase_contract": {
-      "hash": "7f36118858c51bfed127dbdddd2b5193",
+      "hash": "497024632bc3e760fea39df3928cd9bf",
       "fields": [
         "created_at",
         "updated_at",
@@ -3312,7 +3312,7 @@
       "table": "purchase_contract_schedules"
     },
     "purchase_order": {
-      "hash": "3621bcc01f15acf19d3f84bdcafe541f",
+      "hash": "7efe9d2547e1449617305131b79e7834",
       "fields": [
         "created_by",
         "updated_by",
@@ -3366,7 +3366,7 @@
       "table": "purchase_orders"
     },
     "purchase_order_line": {
-      "hash": "4b3941f1060fe14dcd80974f78280448",
+      "hash": "088de7f303251c75166358a377de5615",
       "fields": [
         "created_by",
         "updated_by",
@@ -3421,7 +3421,7 @@
       "table": "purchase_order_lines"
     },
     "purchase_order_schedule": {
-      "hash": "636c4242bea6655a0973ef958f8c0e79",
+      "hash": "b963eff8cd98e77dce0016350ff71eab",
       "fields": [
         "created_by",
         "updated_by",
@@ -3537,7 +3537,7 @@
       "table": "rate_records"
     },
     "rate_table": {
-      "hash": "2cdb80eebba7c45deaaf9652db8bb437",
+      "hash": "8636cd1e850d077ca4f3f39b968c8484",
       "fields": [
         "created_by",
         "updated_by",
@@ -3583,7 +3583,7 @@
       "table": "rate_types"
     },
     "receipt": {
-      "hash": "776445a1f40854342690d2b85e5852ca",
+      "hash": "c2b753602e4a01ce9e8e33206c295bfa",
       "fields": [
         "created_by",
         "updated_by",
@@ -3645,7 +3645,7 @@
       "table": "receipt_lines"
     },
     "region": {
-      "hash": "b3fdf0deea3fb99ad1434dc49b4424e1",
+      "hash": "34880a756bb4db3ca411a629e503d345",
       "fields": [
         "updated_at",
         "created_by",
@@ -3661,7 +3661,7 @@
       "table": "regions"
     },
     "relationship": {
-      "hash": "d0878b3fc3b3fbb7c6b7501ae16ed0a6",
+      "hash": "d0299de120e2a5b3e7543bb8f099b85f",
       "fields": [
         "product_code",
         "created_at",
@@ -3711,7 +3711,7 @@
       "table": "relationships"
     },
     "requisition": {
-      "hash": "1075dd56117b5877d6239f5967300d03",
+      "hash": "46873299fcf9563869b7a172026b206c",
       "fields": [
         "created_by",
         "updated_by",
@@ -3733,7 +3733,7 @@
       "table": "requisitions"
     },
     "requisition_line": {
-      "hash": "77e9441ba40cbbe837fa1e75784a4d29",
+      "hash": "29175dfbef6c27f9c9c010442f067673",
       "fields": [
         "created_by",
         "updated_by",
@@ -3965,7 +3965,7 @@
       "table": "holds"
     },
     "salesperson": {
-      "hash": "e12cb7273ad2b760abda77d1ad12b00c",
+      "hash": "6f8042d859d96fd78b651687e85dad8e",
       "fields": [
         "created_by",
         "updated_by",
@@ -3998,7 +3998,7 @@
       "table": "salesperson_territory_assignments"
     },
     "sales_contract": {
-      "hash": "0fa6a465441ce1ed59703f9cbf4721c2",
+      "hash": "a8935f22c92ddd3d361cb61b0f9e81d5",
       "fields": [
         "created_at",
         "updated_at",
@@ -4087,7 +4087,7 @@
       "table": "sales_contract_schedules"
     },
     "sales_order": {
-      "hash": "c67b34bd5c6dcda79f99fd764c14efb6",
+      "hash": "95e1c1dcd43972cebfd1ddc31916866b",
       "fields": [
         "created_by",
         "updated_by",
@@ -4148,7 +4148,7 @@
       "table": "sales_orders"
     },
     "sales_order_line": {
-      "hash": "7ac62144afc6b1e140cd380edbcf18de",
+      "hash": "37765f4f98fdd653f8b0f444625834fe",
       "fields": [
         "created_by",
         "updated_by",
@@ -4210,7 +4210,7 @@
       "table": "sales_order_lines"
     },
     "sales_order_schedule": {
-      "hash": "1c99e7ea2d52025f451ddfc9b5d5edbe",
+      "hash": "0e705adf60ceca7608fbc0b9d2b8ec5b",
       "fields": [
         "created_by",
         "updated_by",
@@ -4237,7 +4237,7 @@
       "table": "sales_order_schedules"
     },
     "sales_quotation": {
-      "hash": "7ba54bd83bc03b15fe5e2101b12463e9",
+      "hash": "437dc0e347390be101c588be2c24453d",
       "fields": [
         "created_by",
         "updated_by",
@@ -4303,7 +4303,7 @@
       "table": "sales_quotation_conversions"
     },
     "sales_quotation_line": {
-      "hash": "500ee3b447056d604b4e27dfc1f180b7",
+      "hash": "df410624577fce05ad19254e99f43e7d",
       "fields": [
         "created_by",
         "updated_by",
@@ -4339,7 +4339,7 @@
       "table": "sales_quotation_lines"
     },
     "serial_number": {
-      "hash": "7c31a8f915395fb3c5cf58057dcc0053",
+      "hash": "1f429ccc12479117b5ea98ae367e268b",
       "fields": [
         "created_by",
         "updated_by",
@@ -4397,7 +4397,7 @@
       "table": "serial_transactions"
     },
     "service_catalog_item": {
-      "hash": "a46e9c1c8703f261240c8bf4d4677c9a",
+      "hash": "e9bb5ad36c3242643a0c6a970dcaf444",
       "fields": [
         "created_by",
         "updated_by",
@@ -4456,7 +4456,7 @@
       "table": "service_modules"
     },
     "service_request": {
-      "hash": "eac08583a7a538513192b2a1158b0c8c",
+      "hash": "ad20bdc543cc88473a817524f8a55a12",
       "fields": [
         "created_by",
         "updated_by",
@@ -4478,7 +4478,7 @@
       "table": "service_requests"
     },
     "service_request_line": {
-      "hash": "098098bbb948adbc832d2dda20d8e5d5",
+      "hash": "67a4f3df3775df558cecccfca6bd2a5a",
       "fields": [
         "created_by",
         "updated_by",
@@ -4522,7 +4522,7 @@
       "table": "shifts"
     },
     "shipment": {
-      "hash": "24e8248bb92b80ea33150f718dc44fe7",
+      "hash": "e1939fabdbf461626aaf0600f3c35ef1",
       "fields": [
         "created_by",
         "updated_by",
@@ -4716,7 +4716,7 @@
       "table": "sourcing_mode_policies"
     },
     "sourcing_rule": {
-      "hash": "2e8b19feb8e1f393bf24c3bf52ec49bd",
+      "hash": "2fc989f8cdb44e7e8dca416c71fe60ad",
       "fields": [
         "created_by",
         "updated_by",
@@ -4803,7 +4803,7 @@
       "table": "sub_domains"
     },
     "supplier_negotiation": {
-      "hash": "05a9a5c49aab5fccbc5f6220223202e8",
+      "hash": "6f080d642a5c4dbc634aba4b60931011",
       "fields": [
         "created_by",
         "updated_by",
@@ -5089,7 +5089,7 @@
       "table": "task_worklogs"
     },
     "tax_classification": {
-      "hash": "23c25f374b54fe00713a9d0e8f8f0eac",
+      "hash": "3ea89f5e547bc0284c5e2bc52ba032b3",
       "fields": [
         "updated_at",
         "created_by",
@@ -5106,7 +5106,7 @@
       "table": "tax_classifications"
     },
     "tax_code": {
-      "hash": "90fbb1fedaa0265dae5d82617d9ad3cf",
+      "hash": "589f64ed8d00ea48afc5a44dc6a0337f",
       "fields": [
         "updated_at",
         "created_by",
@@ -5165,7 +5165,7 @@
       "table": "tenants"
     },
     "territory": {
-      "hash": "cf564baa5034ae2f12d8e8e4909b9733",
+      "hash": "42b945b0c2fadbbe3b59fab6438d75fb",
       "fields": [
         "created_by",
         "updated_by",
@@ -5244,7 +5244,7 @@
       "table": "time_entries"
     },
     "transfer_order": {
-      "hash": "1f713ebd1e4b9bd004f9d44feb1cdd5c",
+      "hash": "fc6c1cd90988baafb1a7dca6b08b12b1",
       "fields": [
         "created_by",
         "updated_by",
@@ -5329,7 +5329,7 @@
       "table": "transfer_shipment_lines"
     },
     "type_definition": {
-      "hash": "bdcb2e8a48b79f371382d90f66674fd5",
+      "hash": "98fdae0e097ede9c4395d27e13c0282a",
       "fields": [
         "updated_at",
         "created_by",
@@ -5369,7 +5369,7 @@
       "table": "type_definitions"
     },
     "uom": {
-      "hash": "b3a1ad5146ef0ca7f7ef53240423d508",
+      "hash": "e5e9fb36a56e338b03f716d2474b9178",
       "fields": [
         "updated_at",
         "created_by",
@@ -5397,7 +5397,7 @@
       "table": "uom_conversions"
     },
     "uom_group": {
-      "hash": "b55a9c99b3ffe6ec86e21c35f2b46023",
+      "hash": "c0099b2981045968f7e06a74ffacfd7f",
       "fields": [
         "updated_at",
         "created_by",
@@ -5430,7 +5430,7 @@
       "table": "usage_groups"
     },
     "user": {
-      "hash": "b847729e2fb5bb4594c45144d964116c",
+      "hash": "9fa7fe53d4fb5b005e64fc458448a3ec",
       "fields": [
         "updated_at",
         "created_by",
@@ -5478,7 +5478,7 @@
       "table": "vendor_accounts"
     },
     "vendor_invoice": {
-      "hash": "04ccbc5a8a6d0069e7f4076afd61af7f",
+      "hash": "78d54d5a7329f49af2a45b4e47d34188",
       "fields": [
         "id",
         "invoice_no",
@@ -5528,7 +5528,7 @@
       "table": "vendor_invoices"
     },
     "vendor_invoice_line": {
-      "hash": "cf31fb455c6c76465c418e9d8719a580",
+      "hash": "6034c636b5a1e9956fdbaa4a4e3d07ab",
       "fields": [
         "id",
         "invoice_id",
@@ -5593,7 +5593,7 @@
       "table": "vendor_invoice_schedules"
     },
     "version": {
-      "hash": "844d152a271ce975568641da9f00c4a5",
+      "hash": "149535435235c5816b3230c212e1caf1",
       "fields": [
         "created_at",
         "updated_at",
@@ -5743,7 +5743,7 @@
       "table": "work_definition_sequences"
     },
     "work_order": {
-      "hash": "fd2ef9e5a34dccc0f20e6893025f8d3f",
+      "hash": "fa433863a909cded352cb3d1cef1d327",
       "fields": [
         "created_by",
         "updated_by",
@@ -5817,5 +5817,5 @@
       "table": "work_order_operations"
     }
   },
-  "last_sync": "2026-11-21T10:07:36.794246"
+  "last_sync": "2026-11-21T10:27:56.462681"
 }

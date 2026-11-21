@@ -12,7 +12,7 @@
 
 from typing import List, Dict, Any, Optional, Callable, Tuple
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 import re
 import ast
@@ -69,6 +69,8 @@ class RuleExecutionReport:
     warnings: int = 0
     skipped: int = 0
     results: List[RuleResult] = field(default_factory=list)
+    # [R5 2026-11-21] dry_run 规则本应产生的违规（不阻断，供试算输出）。
+    dry_run_violations: List[Dict[str, Any]] = field(default_factory=list)
     
     @property
     def success(self) -> bool:
@@ -84,9 +86,15 @@ class RuleExecutionReport:
                 self.warnings += 1
             else:
                 self.failed += 1
+
+    def add_skipped(self, result: RuleResult) -> None:
+        """[R5 2026-11-21] 生效区间外跳过的规则：计数进 ``skipped``，不计失败。"""
+        self.results.append(result)
+        self.total_rules += 1
+        self.skipped += 1
     
     def to_dict(self) -> Dict[str, Any]:
-        return {
+        payload = {
             "trigger": self.trigger.value,
             "success": self.success,
             "total_rules": self.total_rules,
@@ -96,6 +104,12 @@ class RuleExecutionReport:
             "skipped": self.skipped,
             "results": [r.to_dict() for r in self.results],
         }
+        # 只有 dry-run 产生违规时才补 ``data``，未声明 dry_run 的报告序列化不变。
+        if self.dry_run_violations:
+            payload["data"] = {
+                "dry_run_violations": [dict(item)
+                                       for item in self.dry_run_violations]}
+        return payload
 
 
 @dataclass
@@ -1840,6 +1854,63 @@ class _QuantityLimitDeclaredError(ValueError):
     """数量上限声明/取值不合法（执行期 fail-closed 用）。"""
 
 
+def _declared_hit_policy(rule: Any) -> str:
+    """[R5 2026-11-21] 规则**显式声明**的 hit_policy（未声明返回空串）。
+
+    不能用 :func:`meta.core.rule_hit_policy.normalize_hit_policy`：它把空值
+    补成 ``first``，会让未声明的新老规则一律短路，破坏默认行为。这里只看
+    原始声明值，空串即「默认 all = 现状」。
+    """
+    return str(getattr(rule, 'hit_policy', '') or '').strip().lower()
+
+
+def _parse_iso_date(value: Any) -> Optional[datetime]:
+    """把 ``YYYY-MM-DD`` / datetime / date 解析为 datetime；失败返回 None。"""
+    if isinstance(value, datetime):
+        return value
+    if isinstance(value, date):
+        return datetime(value.year, value.month, value.day)
+    text = str(value or '').strip()
+    if not text:
+        return None
+    try:
+        return datetime.strptime(text[:10], '%Y-%m-%d')
+    except ValueError:
+        return None
+
+
+def _rule_business_date(meta_object: Any, data: Optional[Dict[str, Any]]) -> date:
+    """规则生效区间判定用的「业务日期」。
+
+    取 ``context.data[document.business_date_field]``（默认单据六件套声明）；
+    字段未声明 / 值缺失 / 无法解析时回退当天，绝不因缺日期而跳过规则。
+    """
+    profile = getattr(meta_object, 'document_profile', None)
+    field_name = str(getattr(profile, 'business_date_field', '') or '')
+    raw = (data or {}).get(field_name) if field_name else None
+    parsed = _parse_iso_date(raw)
+    return parsed.date() if parsed else date.today()
+
+
+def _inactive_reason(meta_object: Any, rule: Any,
+                     data: Optional[Dict[str, Any]]) -> str:
+    """[R5 2026-11-21] 规则不在生效区间时返回原因，生效（或未声明）返回空串。"""
+    start_text = str(getattr(rule, 'effective_from', '') or '').strip()
+    end_text = str(getattr(rule, 'effective_to', '') or '').strip()
+    if not start_text and not end_text:
+        return ''
+    business_date = _rule_business_date(meta_object, data)
+    start = _parse_iso_date(start_text)
+    if start is not None and business_date < start.date():
+        return ('business date %s is before effective_from %s'
+                % (business_date.isoformat(), start_text))
+    end = _parse_iso_date(end_text)
+    if end is not None and business_date > end.date():
+        return ('business date %s is after effective_to %s'
+                % (business_date.isoformat(), end_text))
+    return ''
+
+
 class RuleEngine:
     """
     规则引擎
@@ -1908,13 +1979,66 @@ class RuleEngine:
         rules = self._order_rules_by_dependency(meta_object, rules)
         
         for rule in rules:
+            # [R5 2026-11-21] 规则生命周期：生效区间外跳过（记 skipped_inactive，
+            # 不算失败，原因进结果 data 供 explain / 试算查看）。
+            inactive = _inactive_reason(meta_object, rule, context.data)
+            if inactive:
+                report.add_skipped(self._inactive_result(rule, inactive))
+                continue
             result = self._execute_rule(rule, context)
+            # [R5 2026-11-21] dry_run：照常求值，但违规只进 dry_run_violations，
+            # 永不阻断（结果翻成 success，整体 success 仍为 True）。
+            if getattr(rule, 'dry_run', False) is True and not result.success:
+                result = self._apply_dry_run(report, result)
             report.add_result(result)
             
             if not result.success and result.severity == ValidationSeverity.ERROR:
                 break
+            # [R5 2026-11-21] hit_policy=first：该规则失败后停止后续规则求值
+            # （性能敏感对象）。未声明 = 默认 all，走上面的既有分支，行为不变。
+            if not result.success and _declared_hit_policy(rule) == 'first':
+                break
         
         return report
+
+    def _inactive_result(self, rule: MetaRule, reason: str) -> RuleResult:
+        """生效区间外规则的跳过结果（success=True，仅记原因与计数）。"""
+        return RuleResult(
+            success=True,
+            rule_id=rule.id,
+            rule_name=rule.name,
+            message="Rule inactive: {0}".format(reason),
+            data={
+                "skipped_inactive": True,
+                "reason": reason,
+                "effective_from": str(getattr(rule, 'effective_from', '') or ''),
+                "effective_to": str(getattr(rule, 'effective_to', '') or ''),
+            },
+        )
+
+    def _apply_dry_run(self, report: RuleExecutionReport,
+                       result: RuleResult) -> RuleResult:
+        """把 dry_run 规则的违规收敛成不阻断结果，并登记到报告。"""
+        violation = {
+            "rule_id": result.rule_id,
+            "rule_name": result.rule_name,
+            "message": result.message,
+            "severity": result.severity.value,
+            "error_code": str((result.data or {}).get("error_code") or ""),
+            "data": dict(result.data or {}),
+        }
+        report.dry_run_violations.append(violation)
+        logger.warning(
+            "[dry_run] rule %s would fail: %s (error_code=%s)",
+            result.rule_id, result.message, violation["error_code"])
+        return RuleResult(
+            success=True,
+            rule_id=result.rule_id,
+            rule_name=result.rule_name,
+            message="{0} (dry_run: not blocking)".format(result.message),
+            severity=result.severity,
+            data=dict(result.data or {}, dry_run=True, violation=violation),
+        )
     
     def _execute_rule(self, rule: MetaRule, context: RuleContext) -> RuleResult:
         """根据规则类型注册表声明的 executor_key 选择执行器"""

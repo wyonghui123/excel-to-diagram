@@ -3,7 +3,8 @@
 
 覆盖：
   1. 未知 rule_type 默认抛 RULE_TYPE_UNKNOWN；RULE_LOAD_ALLOW_UNKNOWN=1 降级
-  2. 非选择型 rule_type 声明 hit_policy=first → RULE_HIT_POLICY_UNSUPPORTED
+  2. 无执行器的 rule_type 声明 hit_policy=first → RULE_HIT_POLICY_UNSUPPORTED
+     （R5 起有执行器的类型都消费 first，故此处用 permission）
   3. 选择型（default）声明 hit_policy=first → 不报
   4. 未声明 hit_policy → 不误报
   5. load_yaml_file 接线：默认告警缓存；RULE_DECLARATION_STRICT=1 抛错
@@ -18,6 +19,7 @@ from meta.core.models_enums import RuleTrigger, RuleType
 from meta.core.rule_declaration_validator import (
     RuleDeclarationError,
     validate_hit_policies,
+    validate_rule_lifecycle,
 )
 
 
@@ -58,11 +60,20 @@ def _object(rules):
 
 
 def test_non_selective_rule_type_first_is_unsupported():
+    # permission 无执行器：声明 first 没有运行期消费点，仍报不支持。
     errors = validate_hit_policies([_object([
-        _rule('R1', 'first', rule_type='validation'),
+        _rule('R1', 'first', rule_type='permission'),
     ])])
     assert [error.code for error in errors] == ['RULE_HIT_POLICY_UNSUPPORTED']
     assert 'R1' in errors[0].message
+
+
+def test_validation_rule_type_first_is_allowed():
+    # [R5 2026-11-21] RuleEngine 单对象循环消费 first，validation 声明合法。
+    errors = validate_hit_policies([_object([
+        _rule('R1', 'first', rule_type='validation'),
+    ])])
+    assert errors == []
 
 
 def test_selective_rule_type_first_is_allowed():
@@ -90,7 +101,7 @@ fields:
 rules:
   - id: first_hit_check
     name: 首命中声明
-    type: validation
+    type: permission
     condition: amount > 100
     hit_policy: first
 """
@@ -640,3 +651,103 @@ def test_quantity_limit_undeclared_object_unchanged(tmp_path):
     assert [res.rule_id for res in report.results] == ['plain_validation']
     assert all(res.data.get('error_code') != 'QUANTITY_LIMIT_EXCEEDED'
                for res in report.results)
+
+
+# ────────────────────────────────────────
+# 9. 规则生命周期：effective_from / effective_to / dry_run / hit_policy
+#    （R5 / spec §4.5）
+# ────────────────────────────────────────
+def test_parse_rule_lifecycle_fields_default_and_declared():
+    """① 四个字段未声明时保持空 / False（默认行为不变）；声明时原样解析。"""
+    default = yaml_loader.parse_rule({'id': 'R1', 'name': '无生命周期声明',
+                                      'type': 'validation'})
+    assert default.effective_from == ''
+    assert default.effective_to == ''
+    assert default.dry_run is False
+    assert default.hit_policy == ''
+
+    declared = yaml_loader.parse_rule({
+        'id': 'R2', 'name': '生命周期声明', 'type': 'validation',
+        'effective_from': '2026-01-01', 'effective_to': '2026-12-31',
+        'dry_run': True, 'hit_policy': 'FIRST',
+    })
+    assert declared.effective_from == '2026-01-01'
+    assert declared.effective_to == '2026-12-31'
+    assert declared.dry_run is True
+    assert declared.hit_policy == 'first'
+
+
+def _lifecycle_rule(rule_id='R1', start='', end='', dry_run=False,
+                    hit_policy='', rule_type='validation'):
+    return type('Rule', (), {
+        'id': rule_id,
+        'effective_from': start,
+        'effective_to': end,
+        'dry_run': dry_run,
+        'hit_policy': hit_policy,
+        'condition': 'amount > 100',
+        'rule_type': rule_type,
+    })()
+
+
+def test_rule_lifecycle_undeclared_is_valid():
+    """② 未声明生命周期字段：不报错（存量 YAML 不受影响）。"""
+    assert validate_rule_lifecycle([_object([_lifecycle_rule()])]) == []
+
+
+def test_rule_lifecycle_invalid_date_and_range_reported():
+    """⑥ 非法日期 / 倒置区间 → 加载期报错。"""
+    errors = validate_rule_lifecycle([_object([
+        _lifecycle_rule('BAD_DATE', start='2026-13-01'),
+        _lifecycle_rule('BAD_RANGE', start='2026-12-31', end='2026-01-01'),
+        _lifecycle_rule('OK', start='2026-01-01', end='2026-01-01'),
+    ])])
+    assert [error.code for error in errors] == [
+        'RULE_EFFECTIVE_DATE_INVALID', 'RULE_EFFECTIVE_RANGE_INVALID']
+
+
+def test_rule_lifecycle_dry_run_must_be_bool():
+    """⑥ dry_run 非布尔（如 'yes'）→ RULE_DRY_RUN_INVALID。"""
+    errors = validate_rule_lifecycle([_object([
+        _lifecycle_rule('R1', dry_run='yes')])])
+    assert [error.code for error in errors] == ['RULE_DRY_RUN_INVALID']
+
+
+def test_rule_lifecycle_illegal_hit_policy_reported():
+    """⑥ hit_policy 非法值 → RULE_HIT_POLICY_INVALID。"""
+    errors = validate_hit_policies([_object([_rule('R1', 'sometimes')])])
+    assert [error.code for error in errors] == ['RULE_HIT_POLICY_INVALID']
+
+
+_LIFECYCLE_DECLARATION = """\
+id: lifecycle_demo
+name: 生命周期演示
+table_name: lifecycle_demos
+fields:
+  - id: name
+    name: 名称
+    type: string
+rules:
+  - id: bad_effective_date
+    name: 非法生效日
+    type: validation
+    condition: amount > 100
+    effective_from: '2026/01/01'
+"""
+
+
+def test_load_yaml_file_reports_invalid_effective_date(tmp_path, monkeypatch):
+    """⑥ load_yaml_file 接线：非法日期进声明错误缓存。"""
+    monkeypatch.delenv('RULE_DECLARATION_STRICT', raising=False)
+    path = tmp_path / '_lifecycle_demo.yaml'
+    path.write_text(_LIFECYCLE_DECLARATION, encoding='utf-8')
+    yaml_loader._yaml_cache.clear()
+    yaml_loader._declaration_errors.clear()
+    try:
+        obj = yaml_loader.load_yaml_file(str(path))
+        assert obj is not None
+        errors = yaml_loader._declaration_errors.get(str(path)) or []
+        assert 'RULE_EFFECTIVE_DATE_INVALID' in [e.code for e in errors]
+    finally:
+        yaml_loader._yaml_cache.clear()
+        yaml_loader._declaration_errors.clear()

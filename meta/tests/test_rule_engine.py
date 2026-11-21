@@ -12,6 +12,7 @@ StateTransitionExecutor, TriggerExecutor, DerivationExecutor
 
 import sys
 import os
+from datetime import date
 import pytest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
@@ -24,7 +25,8 @@ from meta.core.models import (
     MetaObject, MetaField, MetaValidation, MetaComputation,
     MetaStateTransition, MetaTrigger, MetaDerivation,
     DerivationType, DerivationStrategy, DerivationAggregate, DerivationMapping,
-    FieldType, RuleType, RuleTrigger, ValidationSeverity
+    FieldType, RuleType, RuleTrigger, ValidationSeverity,
+    MetaDocumentProfile
 )
 
 
@@ -617,6 +619,137 @@ def test_compute_only_computes_and_ignores_validation():
 
     print("  a={0}, b={1}（compute 只做计算）".format(result["a"], result["b"]))
     print("[PASS] compute() 只做计算（G3）测试通过")
+
+
+# ────────────────────────────────────────
+# R5 规则生命周期（spec §4.5）：effective_from / effective_to / dry_run / hit_policy
+# ────────────────────────────────────────
+def _lifecycle_object(rules, business_date_field="order_date"):
+    obj = MetaObject(
+        id="lifecycle_obj",
+        name="生命周期对象",
+        table_name="lifecycle_objs",
+        fields=[MetaField(id="order_date", name="业务日期",
+                          field_type=FieldType.STRING, db_column="order_date")],
+        rules=rules,
+    )
+    obj.document_profile = MetaDocumentProfile(
+        business_date_field=business_date_field)
+    return obj
+
+
+def _failing_validation(rule_id, **overrides):
+    params = dict(
+        id=rule_id,
+        name=rule_id,
+        rule_type=RuleType.VALIDATION,
+        condition="",
+        action="1 == 2",
+        message="校验不通过：" + rule_id,
+        triggers=[RuleTrigger.BEFORE_SAVE],
+    )
+    params.update(overrides)
+    return MetaValidation(**params)
+
+
+def test_rule_lifecycle_inside_window_executes():
+    """① 业务日期在 [from, to] 内：正常执行。"""
+    rule = _failing_validation("in_window",
+                               effective_from="2026-01-01",
+                               effective_to="2026-12-31")
+    report = RuleEngine().execute_rules(
+        _lifecycle_object([rule]), RuleTrigger.BEFORE_SAVE,
+        {"order_date": "2026-06-01"})
+    assert report.success is False
+    assert report.skipped == 0
+    assert report.results[0].rule_id == "in_window"
+
+
+def test_rule_lifecycle_outside_window_skipped_with_reason():
+    """② 早于 from / 晚于 to：跳过并记录 skipped_inactive 与原因（不计失败）。"""
+    rule = _failing_validation("windowed",
+                               effective_from="2026-01-01",
+                               effective_to="2026-12-31")
+    obj = _lifecycle_object([rule])
+    before = RuleEngine().execute_rules(
+        obj, RuleTrigger.BEFORE_SAVE, {"order_date": "2025-12-31"})
+    assert before.success is True
+    assert before.skipped == 1
+    entry = before.results[0]
+    assert entry.success is True
+    assert entry.data["skipped_inactive"] is True
+    assert "before effective_from 2026-01-01" in entry.data["reason"]
+
+    after = RuleEngine().execute_rules(
+        obj, RuleTrigger.BEFORE_SAVE, {"order_date": "2027-01-01"})
+    assert after.success is True
+    assert "after effective_to 2026-12-31" in after.results[0].data["reason"]
+
+
+def test_rule_lifecycle_missing_business_date_falls_back_to_today():
+    """③ 业务日期缺失：回退当天（今日边界内仍执行）。"""
+    today = date.today().isoformat()
+    rule = _failing_validation("today_window",
+                               effective_from=today, effective_to=today)
+    report = RuleEngine().execute_rules(
+        _lifecycle_object([rule]), RuleTrigger.BEFORE_SAVE, {})
+    assert report.success is False
+    assert report.skipped == 0
+
+
+def test_rule_dry_run_never_blocks_and_reports_violations():
+    """④ dry_run：违规进 data['dry_run_violations']，success 仍为 True。"""
+    dry = _failing_validation("dry_check", dry_run=True)
+    passed = _failing_validation("after_dry", condition="", action="1 == 1")
+    report = RuleEngine().execute_rules(
+        _lifecycle_object([dry, passed]), RuleTrigger.BEFORE_SAVE, {})
+
+    assert report.success is True
+    assert report.failed == 0
+    assert [r.rule_id for r in report.results] == ["dry_check", "after_dry"]
+    assert report.dry_run_violations[0]["rule_id"] == "dry_check"
+    assert report.dry_run_violations[0]["message"] == "校验不通过：dry_check"
+    payload = report.to_dict()
+    assert payload["data"]["dry_run_violations"][0]["rule_id"] == "dry_check"
+
+
+def test_rule_hit_policy_first_stops_after_first_failure():
+    """⑤ first：同一对象命中第一条失败后停止；all（默认）报全部。"""
+    rules = [
+        _failing_validation("warn_a", severity=ValidationSeverity.WARNING,
+                            priority=10),
+        _failing_validation("warn_b", severity=ValidationSeverity.WARNING,
+                            priority=20),
+        _failing_validation("warn_c", severity=ValidationSeverity.WARNING,
+                            priority=30),
+    ]
+    all_report = RuleEngine().execute_rules(
+        _lifecycle_object(rules), RuleTrigger.BEFORE_SAVE, {})
+    assert [r.rule_id for r in all_report.results] == [
+        "warn_a", "warn_b", "warn_c"]
+    assert all_report.warnings == 3
+
+    rules[0].hit_policy = "first"
+    first_report = RuleEngine().execute_rules(
+        _lifecycle_object(rules), RuleTrigger.BEFORE_SAVE, {})
+    assert [r.rule_id for r in first_report.results] == ["warn_a"]
+    assert first_report.warnings == 1
+
+
+def test_rule_without_lifecycle_fields_behavior_unchanged():
+    """⑦ 未声明四个字段：错误码 / 消息 / 短路行为与现状逐字一致。"""
+    rules = [
+        _failing_validation("plain_a", priority=10),
+        _failing_validation("plain_b", priority=20),
+    ]
+    report = RuleEngine().execute_rules(
+        _lifecycle_object(rules), RuleTrigger.BEFORE_SAVE, {})
+    assert report.success is False
+    assert report.failed == 1
+    assert [r.rule_id for r in report.results] == ["plain_a"]
+    assert report.results[0].message == "校验不通过：plain_a"
+    assert report.results[0].data == {}
+    assert "data" not in report.to_dict()
 
 
 def run_all_tests():

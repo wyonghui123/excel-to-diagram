@@ -12,6 +12,8 @@
   动作    RULE_ACTION_INVALID
   类型    RULE_TYPE_UNKNOWN
   命中    RULE_HIT_POLICY_INVALID / RULE_HIT_POLICY_UNSUPPORTED / RULE_OVERLAP
+  生命周期 RULE_EFFECTIVE_DATE_INVALID / RULE_EFFECTIVE_RANGE_INVALID /
+          RULE_DRY_RUN_INVALID
   聚合    RULE_COMBINE_MODE_INVALID / RULE_KEY_INVALID
   约束    RULE_HOLD_RELEASE_MISSING
   锚点    RULE_ANCHOR_INVALID / RULE_ANCHOR_FIELD_UNKNOWN
@@ -29,6 +31,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 
 from meta.core.condition_converter import ConditionParseError, validate_condition_text
@@ -48,7 +51,7 @@ from meta.core.rule_decisions import FAILURE_ACTIONS
 from meta.core.rule_hit_policy import normalize_hit_policy, validate_hit_policy
 from meta.core.rule_keys import bo_yaml_key
 from meta.core.rule_scenarios import SCENARIOS
-from meta.core.rule_type_registry import allowed_fields_for
+from meta.core.rule_type_registry import RULE_TYPE_SPECS, allowed_fields_for
 from meta.core.safe_expr_evaluator import validate_expression
 
 
@@ -74,14 +77,17 @@ class RuleDeclarationError(Exception):
         super().__init__('\n'.join(str(item) for item in self.errors))
 
 
-#: 「选择型」规则类型（M7-1 / §11.1 #3）：只有它们存在真实的「首命中」语义，
-#: 声明 ``hit_policy=first/unique`` 才有运行期意义。
+#: 「选择型」规则类型（M7-1 / §11.1 #3）：只有它们声明 ``hit_policy=first``
+#: 才有运行期消费，其余类型声明 ``first`` 报 ``RULE_HIT_POLICY_UNSUPPORTED``。
 #:
 #: 依据：``rule_executor.py`` 的 DEFAULT 域按 ``(priority, id)`` 升序执行，
 #: 同一 ``target_field`` 组内首个命中获胜（未获胜者记
-#: ``skip_reason=not_first_match``）。L1 的 validation / constraint 是
-#: 全量求值，等价于 ``all``，声明 ``first/unique`` 不会被任何代码消费。
-SELECTIVE_RULE_TYPE_VALUES = frozenset({RuleType.DEFAULT.value})
+#: ``skip_reason=not_first_match``）。[R5 2026-11-21] 起 ``execute_rules``
+#: 的单对象规则循环也消费 ``first``（该规则失败后停止求值后续规则），
+#: 因此所有有执行器的规则类型都是「选择型」；没有执行器的类型（如
+#: permission）声明 first 仍无消费点，保持报错。派生自注册表，不另立清单。
+SELECTIVE_RULE_TYPE_VALUES = frozenset(
+    spec.id for spec in RULE_TYPE_SPECS if spec.executor_key)
 
 
 def _objects(objects: Optional[Iterable[Any]] = None) -> List[Any]:
@@ -401,6 +407,59 @@ def validate_hit_policies(
             else:
                 seen[signature] = rule_key
     return errors
+
+
+def validate_rule_lifecycle(
+        objects: Optional[Iterable[Any]] = None) -> List[DeclarationError]:
+    """规则生命周期声明校验（R5 / spec §4.5）。
+
+    1. ``effective_from`` / ``effective_to`` 必须是 ``YYYY-MM-DD``（闭区间）；
+    2. ``effective_from`` 不得晚于 ``effective_to``；
+    3. ``dry_run`` 必须是布尔值（字符串 "true" 之类不接受，避免加载期静默转换）。
+
+    未声明（空串 / 缺省 False）不报错 —— 存量 YAML 行为与错误码逐字不变。
+    """
+    errors: List[DeclarationError] = []
+    for meta_object in _objects(objects):
+        object_id = str(getattr(meta_object, 'id', '') or '')
+        for rule in (getattr(meta_object, 'rules', None) or []):
+            rule_key = bo_yaml_key(object_id, getattr(rule, 'id', ''))
+            parsed: Dict[str, str] = {}
+            for field_name in ('effective_from', 'effective_to'):
+                text = str(getattr(rule, field_name, '') or '').strip()
+                if not text:
+                    continue
+                if not _is_iso_date(text):
+                    errors.append(DeclarationError(
+                        'RULE_EFFECTIVE_DATE_INVALID', object_id,
+                        '%s：%s=%r 不是 YYYY-MM-DD'
+                        % (rule_key, field_name, text)))
+                    continue
+                parsed[field_name] = text
+            start = parsed.get('effective_from')
+            end = parsed.get('effective_to')
+            if start and end and start > end:
+                errors.append(DeclarationError(
+                    'RULE_EFFECTIVE_RANGE_INVALID', object_id,
+                    '%s：effective_from=%s 晚于 effective_to=%s'
+                    % (rule_key, start, end)))
+            dry_run = getattr(rule, 'dry_run', False)
+            if not isinstance(dry_run, bool):
+                errors.append(DeclarationError(
+                    'RULE_DRY_RUN_INVALID', object_id,
+                    '%s：dry_run=%r 必须是布尔值' % (rule_key, dry_run)))
+    return errors
+
+
+def _is_iso_date(text: str) -> bool:
+    """严格判定 ``YYYY-MM-DD``（正则 + 真实日期，拒绝 2026-13-01）。"""
+    if not re.match(r'^\d{4}-\d{2}-\d{2}$', text):
+        return False
+    try:
+        datetime.strptime(text, '%Y-%m-%d')
+    except ValueError:
+        return False
+    return True
 
 
 def validate_combine_modes(
@@ -914,6 +973,7 @@ def validate_all(
     # 非场景维度的横向校验（对象声明本身，与规则场景无关）
     errors.extend(validate_numbering(target))
     errors.extend(validate_hit_policies(target))
+    errors.extend(validate_rule_lifecycle(target))
     errors.extend(validate_combine_modes(target))
     errors.extend(validate_constraint_keys(target))
     errors.extend(validate_anchor_policies(target))

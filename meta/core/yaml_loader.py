@@ -2778,6 +2778,10 @@ def parse_rule(data: Dict[str, Any], bo_id: str = "") -> MetaRule:
     # [规则模型 M5 2026-11-10] 命中策略显式声明（合法性由
     # rule_declaration_validator.validate_hit_policies 在加载期校验）。
     rule.hit_policy = str(data.get("hit_policy") or "").lower()
+    # [R5 2026-11-21] 试运行声明（spec §4.5）：原样保留，不在此处 bool() 猜测
+    # 转换——非布尔值由 rule_declaration_validator.validate_rule_lifecycle
+    # 在加载期报 RULE_DRY_RUN_INVALID，运行期按「严格等于 True」判定。
+    rule.dry_run = data.get("dry_run", False)
     # [规则模型 M6b 2026-11-10] 判定聚合方式（any / all，默认 all）；
     # 合法性由 rule_declaration_validator.validate_combine_modes 在加载期校验。
     rule.combine_mode = str(data.get("combine_mode") or "").lower()

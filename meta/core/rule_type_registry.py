@@ -26,7 +26,7 @@ COMMON_RULE_FIELDS: FrozenSet[str] = frozenset({
     'id', 'name', 'type', 'rule_type', 'scope', 'triggers', 'condition',
     'action', 'priority', 'enabled', 'message', 'description', 'semantics',
     'depends_on', 'source_tags', 'disposition', 'hit_policy', 'combine_mode',
-    'version', 'effective_from', 'effective_to', 'order_by',
+    'version', 'effective_from', 'effective_to', 'order_by', 'dry_run',
 })
 
 

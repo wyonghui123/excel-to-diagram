@@ -170,7 +170,14 @@ class MetaRule:
     disposition: str = ""
     # [规则模型 M5 2026-11-10] 命中策略：first / all / unique（空值按 first）。
     # unique 仅参与加载期静态重叠检查，不进入运行期（FR-006）。
+    # [R5 2026-11-21] 运行期消费：RuleEngine 单对象规则循环里显式声明
+    # ``first`` 时，该规则失败后不再求值后续规则；未声明（默认 all）= 现状。
     hit_policy: str = ""
+    # [R5 2026-11-21] 试运行声明：true = 照常求值但永不阻断，命中的违规信息
+    # 进 RuleExecutionReport.data['dry_run_violations']。原样保留 YAML 值
+    # （非布尔值由 rule_declaration_validator 在加载期报 RULE_DRY_RUN_INVALID，
+    # 运行期按「严格等于 True」判定，不做 bool() 猜测转换）。
+    dry_run: Any = False
     # [规则模型 M6b 2026-11-10] 判定聚合方式：any / all（空值按 all）。
     # 当前由 constraint 规则的多 key 判定使用；合法性由
     # rule_declaration_validator.validate_combine_modes 在加载期校验。

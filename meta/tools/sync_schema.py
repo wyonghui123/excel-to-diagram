@@ -88,6 +88,9 @@ RULE_FINGERPRINT_FIELDS = (
     'condition', 'error_code', 'required_field', 'forbidden_fields',
     'limit', 'limit_parameter', 'pool', 'source_bo', 'key_field',
     'quantity_field', 'disposition', 'severity', 'triggers', 'ui_hints',
+    # [R5 2026-11-21] 规则生命周期声明：生效区间、试运行、命中策略
+    # （spec §4.5）同样决定判定行为，必须参与指纹。
+    'effective_from', 'effective_to', 'dry_run', 'hit_policy',
 )
 
 
