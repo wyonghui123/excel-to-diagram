@@ -449,3 +449,42 @@ def test_declaration_manifest_missing_file_is_error():
     }
     codes = [issue.code for issue in verify(manifest, schema_dir=SCHEMA_DIR)]
     assert 'PACKAGE_FILE_MISSING' in codes
+
+
+# [TP-19 2026-11-21] 依赖锚点扩展：line_object / 字段引用 / doc_flow / 规则字面量
+
+@pytest.mark.parametrize("bo, expected_refs", [
+    ("transfer_order", {"transfer_order_line", "org", "location", "project"}),
+    ("inventory_count", {"inventory_count_line"}),
+    ("purchase_order", {"purchase_order_line", "party", "vendor_account"}),
+])
+def test_declaration_manifest_expands_anchor_references(bo, expected_refs):
+    from meta.core.declaration_package import build_manifest
+
+    manifest = build_manifest([bo], schema_dir=SCHEMA_DIR)
+    assert expected_refs <= set(manifest['anchors'][bo])
+    assert expected_refs <= set(manifest['dependencies'][bo])
+    assert expected_refs <= set(manifest['objects'])
+
+
+def test_declaration_manifest_unresolved_reference_is_warning(tmp_path):
+    from meta.core.declaration_package import build_manifest, verify
+
+    (tmp_path / 'anchor_demo.yaml').write_text(
+        "id: anchor_demo\n"
+        "name: 锚点示例\n"
+        "fields:\n"
+        "  - id: partner_id\n"
+        "    name: 伙伴\n"
+        "    type: integer\n"
+        "    value_help:\n"
+        "      source:\n"
+        "        target_bo: shared_platform_bo\n",
+        encoding='utf-8')
+    manifest = build_manifest(['anchor_demo'], schema_dir=tmp_path)
+
+    assert manifest['dependencies']['anchor_demo'] == []
+    assert manifest['unresolved']['anchor_demo'] == ['shared_platform_bo']
+    issues = verify(manifest, schema_dir=tmp_path)
+    assert [(issue.level, issue.code) for issue in issues] == [
+        ('WARN', 'PACKAGE_DEPENDENCY_UNRESOLVED')]

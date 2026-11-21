@@ -5,13 +5,18 @@
 
 口径：
 - `build_manifest(bo_list)`：从 `meta/schemas/*.yaml` 汇总对象、关联文件、
-  `seeds` 声明与依赖闭包（当前闭包只跟 `document.line_object`，规则表达式
-  里的动态引用不在静态闭包内）。
+  `seeds` 声明与依赖闭包。闭包锚点（TP-19）：
+    1. `document.line_object`
+    2. 字段 `object_id` / `value_help.object_id` / `value_help.source.target_bo`
+    3. `doc_flow.pools[*].source_bo`
+    4. 规则表达式里的 `exists('<bo>'` / `edge_consumed('<bo>'` 字面量
+  目标 YAML 存在 → 进闭包；不存在（共享/平台对象）→ 记 `unresolved`（WARN，不阻断）。
 - `verify(manifest)`：dry-run 校验——文件必须存在、依赖必须已在闭包内、
   `seeds` 必须是映射；返回问题列表，不抛异常。
 """
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional
@@ -47,13 +52,55 @@ def _load(bo: str, directory: Path) -> Optional[Dict[str, Any]]:
     return data if isinstance(data, dict) else {}
 
 
+_RULE_ANCHOR_RE = re.compile(
+    r"(?:exists|edge_consumed)\(\s*['\"]([A-Za-z_][A-Za-z0-9_]*)['\"]")
+
+
+def _as_list(value: Any) -> List[Any]:
+    return value if isinstance(value, list) else []
+
+
+def anchors_of(data: Dict[str, Any]) -> List[str]:
+    """对象的静态依赖锚点（四类，去重保序）。"""
+    anchors: List[str] = []
+
+    def add(name: Any) -> None:
+        value = str(name or '')
+        if value and value not in anchors:
+            anchors.append(value)
+
+    document = data.get('document')
+    if isinstance(document, dict):
+        add(document.get('line_object'))
+
+    for field in _as_list(data.get('fields')):
+        if not isinstance(field, dict):
+            continue
+        add(field.get('object_id'))
+        value_help = field.get('value_help')
+        if isinstance(value_help, dict):
+            add(value_help.get('object_id'))
+            source = value_help.get('source')
+            if isinstance(source, dict):
+                add(source.get('target_bo'))
+
+    doc_flow = data.get('doc_flow')
+    if isinstance(doc_flow, dict):
+        for pool in _as_list(doc_flow.get('pools')):
+            if isinstance(pool, dict):
+                add(pool.get('source_bo'))
+
+    # 规则表达式只认字面量锚点，动态拼接的引用不在静态闭包内。
+    rules_text = repr(data.get('rules') or '')
+    for name in _RULE_ANCHOR_RE.findall(rules_text):
+        add(name)
+
+    return anchors
+
+
 def dependencies_of(data: Dict[str, Any]) -> List[str]:
-    """静态依赖：行子对象（`document.line_object`），后续可扩展更多锚点。"""
-    document = data.get('document') or {}
-    if not isinstance(document, dict):
-        return []
-    line_object = str(document.get('line_object') or '')
-    return [line_object] if line_object else []
+    """对象声明的全部依赖锚点（未按 YAML 存在性过滤）。"""
+    return anchors_of(data)
 
 
 def build_manifest(bo_list: Iterable[str],
@@ -64,6 +111,8 @@ def build_manifest(bo_list: Iterable[str],
     objects: List[str] = []
     files: Dict[str, str] = {}
     dependencies: Dict[str, List[str]] = {}
+    anchors: Dict[str, List[str]] = {}
+    unresolved: Dict[str, List[str]] = {}
     seeds: Dict[str, Any] = {}
     missing: List[str] = []
     seen = set()
@@ -80,10 +129,15 @@ def build_manifest(bo_list: Iterable[str],
         objects.append(bo)
         files[bo] = str(Path('meta/schemas') / '{0}.yaml'.format(bo))
         declared = dependencies_of(data)
-        dependencies[bo] = declared
+        # 目标 YAML 存在才进闭包；其余（共享/平台对象）只记 unresolved。
+        resolved = [dep for dep in declared
+                    if (directory / '{0}.yaml'.format(dep)).exists()]
+        anchors[bo] = declared
+        unresolved[bo] = [dep for dep in declared if dep not in resolved]
+        dependencies[bo] = resolved
         if data.get('seeds') is not None:
             seeds[bo] = data.get('seeds')
-        for dep in declared:
+        for dep in resolved:
             if dep not in seen:
                 queue.append(dep)
 
@@ -93,6 +147,8 @@ def build_manifest(bo_list: Iterable[str],
         'files': files,
         'seeds': seeds,
         'dependencies': dependencies,
+        'anchors': anchors,
+        'unresolved': unresolved,
         'missing': sorted(missing),
     }
 
@@ -122,5 +178,13 @@ def verify(manifest: Dict[str, Any],
             issues.append(PackageIssue(
                 ERROR, 'PACKAGE_SEEDS_INVALID', bo,
                 'seeds 必须是映射'))
+
+    # 引用对象无 YAML：按共享/平台对象处理，只告警，不阻断 dry-run。
+    for bo, names in (manifest.get('unresolved') or {}).items():
+        for name in names or []:
+            issues.append(PackageIssue(
+                WARN, 'PACKAGE_DEPENDENCY_UNRESOLVED', bo,
+                '依赖对象无 YAML 声明（按共享/平台对象处理）: {0} → {1}'.format(
+                    bo, name)))
 
     return issues
