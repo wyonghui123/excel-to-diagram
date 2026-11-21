@@ -15,6 +15,7 @@
 """
 from __future__ import annotations
 
+import difflib
 import logging
 import re
 from dataclasses import dataclass, field
@@ -35,6 +36,7 @@ from meta.core.reversal_profiles import (
     MODE_COUNTER,
     MODE_RED_INK,
     MODE_RED_REVERSE,
+    REVERSAL_PROFILES,
     get_profile,
 )
 
@@ -81,14 +83,32 @@ def resolve_profile(document_type):
 
     [C7 2026-11-21] 优先读取 ``document.reversal_profile`` 声明；未声明时
     回落到「按对象名查档位」的存量口径，保证未迁移对象行为不变。
+
+    [C7 加固 2026-11-21] 失败语义区分两种情形并一律抛 ``ValueError``
+    （原先抛裸 ``KeyError``，无法判断是「没声明」还是「档位名写错」）：
+      · 声明了未知档位 → 报声明值 + 近似候选；
+      · 未声明且对象名不在档位表 → 报对象名 + 可用档位。
     """
-    profile_id = document_type
     schema = _load_schema(document_type)
     document_profile = _get(schema, "document_profile") if schema is not None else None
     declared = str(_get(document_profile, "reversal_profile", "") or "")
+    available = sorted(REVERSAL_PROFILES)
     if declared:
-        profile_id = declared
-    return get_profile(profile_id)
+        if declared not in REVERSAL_PROFILES:
+            candidates = difflib.get_close_matches(declared, available, n=3)
+            raise ValueError(
+                "对象 {0} 的 document.reversal_profile={1!r} 未登记在平台档位表；"
+                "可用档位={2}{3}".format(
+                    document_type, declared, available,
+                    "；是否想写 {0}？".format(candidates) if candidates else ""))
+        return get_profile(declared)
+    if document_type not in REVERSAL_PROFILES:
+        raise ValueError(
+            "对象 {0} 未声明 document.reversal_profile，且对象名不在平台档位表中；"
+            "可用档位={1}。如需新档位请在 YAML 顶层声明 reversal_profiles，"
+            "并在 reversal_profiles.py 登记平台档位".format(
+                document_type, available))
+    return get_profile(document_type)
 
 
 def resolve_mode(document_type):

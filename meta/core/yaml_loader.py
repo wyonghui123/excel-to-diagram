@@ -14,6 +14,7 @@ import sys
 import pickle
 import hashlib
 import logging
+import difflib
 from meta.core import yaml_compat as yaml
 from typing import List, Dict, Any, Optional
 from pathlib import Path
@@ -226,6 +227,7 @@ from meta.core.models_enums import (
 from meta.core.declaration_schema import (
     DeclarationError,
     emit_issues,
+    enforcement_mode,
     validate_declaration,
 )
 from meta.core.declaration_schema import KNOWN_KEYS as _DECLARATION_KNOWN_KEYS
@@ -3645,7 +3647,8 @@ def parse_document_profile(
     field_ids = {f.id for f in obj.fields}
     # document_type_field 常由 aspect（document_type_aspect）提供；parse_meta_object
     # 直接解析原始 YAML 时切面尚未合并，故此处只校验自有字段，跨对象校验时再验类型字段。
-    _IN_OBJECT_FIELDS = ("number_field", "business_date_field", "state_field")
+    _IN_OBJECT_FIELDS = ("number_field", "business_date_field", "state_field",
+                         "version_field")
     for key in _IN_OBJECT_FIELDS:
         value = str(raw.get(key) or "")
         if value and value not in field_ids:
@@ -3668,11 +3671,25 @@ def parse_document_profile(
 
     reversal_profile = str(raw.get("reversal_profile") or "")
     if reversal_profile:
-        profiles = data.get("reversal_profiles") or {}
-        if profiles and reversal_profile not in profiles:
-            raise ValueError(
-                "[S7] {0}: document.reversal_profile={1!r} 未在 reversal_profiles 中声明{2}".format(
-                    obj.id, reversal_profile, where))
+        # [C7 加固 2026-11-21] 档位必须在「平台 REVERSAL_PROFILES ∪ 本文件顶层
+        # reversal_profiles」内；否则加载期即失败（拼错的档位此前要跑到运行期
+        # 冲销才 KeyError）。enforce 之外（默认 warn）只告警，保留降级回滚通道。
+        from meta.core.reversal_profiles import REVERSAL_PROFILES
+        profiles = dict(REVERSAL_PROFILES)
+        custom = data.get("reversal_profiles")
+        if isinstance(custom, dict):
+            profiles.update(custom)
+        if reversal_profile not in profiles:
+            candidates = difflib.get_close_matches(
+                reversal_profile, sorted(profiles), n=3)
+            message = (
+                "[S7] {0}: document.reversal_profile={1!r} 不是已注册的冲销档位{2}；"
+                "可用档位={3}{4}".format(
+                    obj.id, reversal_profile, where, sorted(profiles),
+                    "；是否想写 {0}？".format(candidates) if candidates else ""))
+            if enforcement_mode() == 'enforce':
+                raise ValueError(message)
+            logger.warning("[C7] %s", message)
 
     snapshot_fields = [str(f) for f in (raw.get("snapshot_fields") or [])]
     numbering = raw.get("numbering") or {}
@@ -3691,6 +3708,7 @@ def parse_document_profile(
         line_sequence_field=str(raw.get("line_sequence_field") or ""),
         reversal_profile=reversal_profile,
         snapshot_fields=snapshot_fields,
+        version_field=str(raw.get("version_field") or "version"),
         numbering=dict(numbering),
     )
 

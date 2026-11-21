@@ -82,6 +82,9 @@ _BO_KEYS = frozenset({
     "seeds",
     # [C2 2026-11-21] doc_flow 池声明（doc_flow_registry 消费；TP-08 接线）
     "doc_flow",
+    # [C7 加固 2026-11-21] 本文件自定义冲销档位（parse_document_profile 并入
+    # 平台档位后校验 document.reversal_profile，避免自定义档位被误杀）
+    "reversal_profiles",
     # [C5 2026-11-21] 对象级守卫声明（declarative_guard_interceptor 消费）
     "guards",
 })
@@ -94,6 +97,8 @@ KNOWN_KEYS: Dict[str, frozenset] = {
         "number_field", "business_date_field", "state_field", "posting_state",
         "document_type_field", "line_object", "line_parent_field",
         "line_sequence_field", "reversal_profile", "snapshot_fields", "numbering",
+        # [S6 2026-11-21] 版本字段（默认 version）
+        "version_field",
     }),
     # states: 列表项（parse_meta_object L3851-3861）
     'state_item': frozenset({

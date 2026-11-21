@@ -56,7 +56,8 @@ def test_resolve_mode_uses_profile():
 
 
 def test_unknown_document_raises():
-    with pytest.raises(KeyError):
+    """[TP-18] 未声明且对象名不在档位表 → 可读 ValueError（不再抛裸 KeyError）。"""
+    with pytest.raises(ValueError, match='未声明 document.reversal_profile'):
         resolve_mode('no_such_doc')
 
 

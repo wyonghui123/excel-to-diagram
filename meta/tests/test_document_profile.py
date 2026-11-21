@@ -312,7 +312,7 @@ def test_reversal_profile_selects_orchestrator_strategy():
 
 
 def test_reversal_profile_unknown_fails_closed():
-    """声明了未注册的档位 → 直接报错，不做隐式兜底。"""
+    """声明了未注册的档位 → 直接报错，不做隐式兜底（TP-18 起带可用档位）。"""
     from meta.core.models import MetaDocumentProfile, MetaObject, registry
     from meta.core.reversal_orchestrator import resolve_profile
 
@@ -321,8 +321,10 @@ def test_reversal_profile_unknown_fails_closed():
         document_profile=MetaDocumentProfile(reversal_profile="ghost_profile"),
     ))
     try:
-        with pytest.raises(KeyError):
+        with pytest.raises(ValueError) as exc:
             resolve_profile("tp14_rev_bad")
+        assert "ghost_profile" in str(exc.value)
+        assert "可用档位" in str(exc.value)
     finally:
         registry.unregister(obj.id)
 
@@ -363,3 +365,45 @@ def test_receipt_declares_reversal_profile(monkeypatch):
     import meta.core.reversal_orchestrator as orchestrator
     monkeypatch.setattr(orchestrator, "_load_schema", lambda _id: obj)
     assert orchestrator.resolve_profile("receipt")["mode"] == "red_reverse"
+
+
+# ── [C7 加固 2026-11-21] reversal_profile 加载期校验与错误语义（TP-18） ─────
+
+def test_reversal_profile_typo_fails_at_load_with_suggestion(monkeypatch):
+    """拼错的档位在加载期失败，错误信息给出近似候选。"""
+    monkeypatch.setenv("METADATA_CONTRACT", "enforce")
+    with pytest.raises(ValueError) as exc:
+        parse_meta_object(_base(document={"reversal_profile": "reciept"}))
+    message = str(exc.value)
+    assert "document.reversal_profile" in message
+    assert "是否想写" in message
+    assert "receipt" in message
+
+
+def test_custom_reversal_profile_passes_load(monkeypatch):
+    """本文件顶层自定义 reversal_profiles 的档位可通过加载期校验。"""
+    monkeypatch.setenv("METADATA_CONTRACT", "enforce")
+    obj = parse_meta_object(_base(
+        reversal_profiles={"site_transfer": {"mode": "counter"}},
+        document={"reversal_profile": "site_transfer"},
+    ))
+    assert obj.document_profile.reversal_profile == "site_transfer"
+
+
+def test_reversal_profile_typo_warn_mode_does_not_block(monkeypatch):
+    """默认 warn 模式只告警，不阻断加载（保留降级回滚通道）。"""
+    monkeypatch.delenv("METADATA_CONTRACT", raising=False)
+    obj = parse_meta_object(_base(document={"reversal_profile": "reciept"}))
+    assert obj.document_profile.reversal_profile == "reciept"
+
+
+def test_resolve_profile_undeclared_object_gives_readable_error():
+    """未声明档位且对象名不在档位表 → 可读错误（带对象名与可用档位）。"""
+    from meta.core.reversal_orchestrator import resolve_profile
+
+    with pytest.raises(ValueError) as exc:
+        resolve_profile("transfer_order")
+    message = str(exc.value)
+    assert "transfer_order" in message
+    assert "未声明 document.reversal_profile" in message
+    assert "可用档位" in message
