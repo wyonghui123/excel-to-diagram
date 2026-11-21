@@ -3876,6 +3876,8 @@ def parse_meta_object(data: Dict[str, Any], source_file: str = "") -> MetaObject
         key_template=parse_key_template(data),
         ui_view_config=ui_view_config,
         ui_view_configs=ui_view_configs,
+        # [C9 2026-11-21] 按钮声明（ui_detail_derivation 消费，派生 detail.actions）
+        ui_actions=data.get("ui_actions") or {},
         authorization=authorization,
         deletability=parse_deletability(data),
         addability=parse_addability(data),

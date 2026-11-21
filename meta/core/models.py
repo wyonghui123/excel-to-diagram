@@ -1442,6 +1442,9 @@ class MetaObject:
     # [C5 2026-11-21] 对象级守卫声明（declarative_guard_interceptor 读取）：
     # [{'name': ..., 'actions': [...], 'when': ..., 'params': {...}}]；默认空 = 行为不变。
     guards: List[Dict[str, Any]] = field(default_factory=list)
+    # [C9 2026-11-21] 对象级按钮声明：{action_id: {label/icon/type/permission/
+    #   action/endpoint/method/visible_when}}；ui_detail_derivation 消费。
+    ui_actions: Dict[str, Any] = field(default_factory=dict)
 
     # [T3 2026-11-19] 交付里程碑链 + 迁移表（delivery_state_machine 消费）
     milestones: List[MetaMilestone] = field(default_factory=list)

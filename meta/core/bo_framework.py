@@ -621,8 +621,13 @@ class BOFramework:
             'addability': self._make_json_safe(getattr(meta_obj, 'addability', None)) if getattr(meta_obj, 'addability', None) else {},
         }
         ui_view_config = getattr(meta_obj, 'ui_view_config', None)
-        if ui_view_config:
-            schema['ui_view_config'] = self._make_json_safe(ui_view_config)
+        # [C9 2026-11-21] detail 缺省时由对象声明派生（字段/控件/状态/动作），
+        # 显式 detail 优先，不覆盖。
+        from meta.core.ui_view_derivation import ensure_detail
+        ui_config_dict = self._make_json_safe(ui_view_config) if ui_view_config else {}
+        ui_config_dict = ensure_detail(ui_config_dict, meta_obj)
+        if ui_config_dict:
+            schema['ui_view_config'] = ui_config_dict
         ui_view_configs = getattr(meta_obj, 'ui_view_configs', None)
         if ui_view_configs:
             schema['ui_view_configs'] = self._make_json_safe(ui_view_configs)
