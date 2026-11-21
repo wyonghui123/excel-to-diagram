@@ -261,22 +261,39 @@ python d:\filework\test.py --single meta/tests/test_sourcing_resolver.py
 
 ---
 
-## TP-31（可选）存量菜单归一 / 对象落地体检
+## TP-31 存量菜单权限单段归一（已确认执行，本次只做第 1 项）
 
-**决策门槛**：TP-26~TP-30 全绿，且用户确认需要统一存量 sourcing 菜单权限口径或需要 `--audit` 时执行。
+**背景**：v107 手写权限与菜单均为双段码 `sourcing_rule:sourcing_rule_create`；
+平台新口径 `MenuBOLinker._permission_code` 为单段 `sourcing_rule:create`
+（`list/query/view` 归一为 `read`）。真实库 `data/app.db` 核查结果：
+`permissions` 仅 10 条双段码、无单段码，两个菜单（`menus` 与
+`menu_permissions`）的 `required_permissions` 也全是双段码；双段码当前
+没有任何 `role_permissions` 授权。
 
-**内容（二选一或都做）**
-1. 存量菜单归一迁移：
-   - 把 `sourcing-rule-management` / `sourcing-mode-policy-management` 的 `required_permissions` 从双段改为单段并去重；
-   - 把两个菜单声明进各自 YAML `seeds.menus`（含 `show_in_sidebar: 0`、`data_permission_hint`）；
-   - 迁移需手写 UPDATE（生成器只 create），在文件中注明原因。
-2. `--audit`：
-   - `python -m meta.core.seed_generator --bo <bo> --audit` 只读输出能力矩阵；
-   - 不写库、不生成文件、退出码 0。
+**方案（additive，不删任何行）**
+1. 新增手写迁移 `v342__sourcing_permission_single_segment.py`：
+   - 兜底 `INSERT OR IGNORE` 8 条单段权限（与 v340/v341 重复也无害）；
+   - 把 `sourcing-rule-management` / `sourcing-mode-policy-management` 在
+     `menus` 与 `menu_permissions` 的 `required_permissions` 从双段映射为
+     单段并去重（5 → 4，`list` 并入 `read`）；
+   - 双段权限码与既有授权保留，角色授权交给既有菜单授权同步
+     （`init_menu_permissions`）按单段码补齐。
+2. 两个 YAML 增加 `seeds.menus` 声明（单段码、`show_in_sidebar: 0`、
+   `data_permission_hint`），让 `check_declaration` 覆盖菜单存在性与
+   权限码有效性。
 
-**验收**：菜单行 JSON 归一后无重复、`check_declaration` 0 ERROR；audit 输出 9 项能力状态。
+**验收**
+```powershell
+python d:\filework\test.py --single meta/tests/test_sourcing_permission_normalization.py
+python d:\filework\test.py --single meta/tests/test_sourcing_rule_seeds.py
+python d:\filework\test.py --single meta/tests/test_migrations_contracts.py
+python d:\filework\test.py --single meta/tests/test_sourcing_api.py
+```
 
-**提交**：`feat(platform-modeling): TP-31 寻源菜单归一与落地体检 [pm-authorized]`
+**提交**：`feat(platform-modeling): TP-31 存量寻源菜单权限单段归一 [pm-authorized]`
+
+**回滚**：删除 v342；菜单 JSON 可用 `downgrade` 之外的备份恢复（迁移只改
+JSON 字符串，建议执行前备份 `data/app.db`）。`--audit` 未在本次范围。
 
 ---
 

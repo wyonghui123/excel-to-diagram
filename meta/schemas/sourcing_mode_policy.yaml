@@ -277,6 +277,7 @@ import_export:
   conflict_key: item_group_id, item_id, org_id
 
 # [TP-30 2026-11-21] 权限码声明（单段口径；list 并入 read，不单独声明）
+# [TP-31 2026-11-21] 菜单声明：与 v107 手写菜单对齐，供 check_declaration 校验
 seeds:
   bo: sourcing_mode_policy
   permissions:
@@ -284,3 +285,27 @@ seeds:
     - sourcing_mode_policy:read
     - sourcing_mode_policy:update
     - sourcing_mode_policy:delete
+  menus:
+    - menu_code: sourcing-mode-policy-management
+      menu_name: 供应方式策略
+      menu_path: /sourcing-mode-policies
+      page_type: object_list
+      primary_object_type: sourcing_mode_policy
+      object_types: [sourcing_mode_policy]
+      bo_bindings:
+        - {bo_id: sourcing_mode_policy, role: primary,
+           include_actions: [create, read, update, delete, list]}
+      required_permissions: [sourcing_mode_policy:create,
+                             sourcing_mode_policy:read,
+                             sourcing_mode_policy:update,
+                             sourcing_mode_policy:delete]
+      parent_menu: master-data
+      icon: Share
+      color: '#0ea5e9'
+      description: 物料组 / 物料在目标组织上的供应方式基线（自制 / 采购 / 调拨）
+      sort_order: 73
+      show_in_sidebar: 0
+      auto_generated: 0
+      data_permission_hint:
+        resource_types: [sourcing_mode_policy]
+        message: 建议分配供应方式策略数据权限
