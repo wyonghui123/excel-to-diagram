@@ -113,6 +113,9 @@ def test_consumption_header_state_transitions():
     assert profile is not None
     assert profile.line_object == 'customer_consignment_consumption_line'
     assert profile.line_parent_field == 'consumption_id'
+    # 平台只认 posting_state（单数）；写成 posting_states 会静默失效
+    assert profile.posting_state == 'confirmed'
+    assert {s.code for s in obj.states} == {'draft', 'confirmed', 'reversed'}
     assert obj.numbering.get('code') == 'CCC'
 
 

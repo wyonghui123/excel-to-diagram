@@ -378,6 +378,7 @@ def test_register_actions_exposes_three_actions():
         'customer_consignment_consumption.create',
         'customer_consignment_consumption.confirm',
         'customer_consignment_consumption.reverse',
+        'customer_invoice.create_from_consumption',
     }
     assert by_name['customer_consignment_consumption.create'][
         'permission_required'] == 'customer_consignment_consumption:create'

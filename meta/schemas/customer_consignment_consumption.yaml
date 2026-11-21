@@ -413,37 +413,27 @@ document:
   number_field: consumption_no
   business_date_field: consumption_date
   state_field: status
-  posting_states: [confirmed]
+  posting_state: confirmed
   line_object: customer_consignment_consumption_line
   line_parent_field: consumption_id
   line_sequence_field: line_no
   numbering:
     scope_bo: customer_consignment_consumption
-    fallback:
-      allow_reserve: true
-      allow_direct: false
-      fallback_code: CCC
+    fallback_sequence_code: CCC
 
 states:
-  - id: draft
-    name: 草稿
-    color: info
-    category: draft
-    editable: true
-    initial: true
-    sequence: 1
-  - id: confirmed
-    name: 已确认
-    color: success
-    category: posted
-    editable: false
-    sequence: 2
-  - id: reversed
-    name: 已冲销
-    color: danger
+  - code: draft
+    label: 草稿
+    category: initial
+    seq: 1
+  - code: confirmed
+    label: 已确认
+    category: normal
+    seq: 2
+  - code: reversed
+    label: 已冲销
     category: terminal
-    editable: false
-    sequence: 3
+    seq: 3
 
 numbering:
   enabled: true
@@ -455,8 +445,6 @@ numbering:
   type_table: type_definitions
   scope_bo: customer_consignment_consumption
   fallback_sequence_code: CCC
-  allow_reserve: true
-  allow_direct: false
   fields:
     - seq
     - date

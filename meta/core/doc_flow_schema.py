@@ -73,6 +73,10 @@ ALL_POOLS = frozenset({
 #: 多数对象单池；收货行 / 销售计划行 / 发运行 / 采购计划行 / 调拨行同时进多个池
 #: （如 receipt_line 既有入库池又有应付匹配池），因此值是元组而非单值。
 #: 新增 doc_flow 规则前必须先在这里登记，否则 validate_pool_registry 会报错。
+#:
+#: TODO(平台化 P1，spec-platform-modeling-capability-2026-11-21 §6.2)：
+#:   本字典是「声明式 doc_flow」的最后一个 Python 硬编码点，新 BO 必须改代码；
+#:   目标改为由 BO YAML `doc_flow.pools` 声明、启动期汇总生成本结构后删除。
 POOLS_BY_SOURCE_BO = {
     "requisition_line": (POOL_PURCHASING,),
     "purchase_order_schedule": (POOL_PURCHASING, POOL_BILLING),
