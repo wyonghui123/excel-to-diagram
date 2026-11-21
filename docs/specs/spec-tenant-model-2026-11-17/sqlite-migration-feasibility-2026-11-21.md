@@ -15,6 +15,7 @@
 4. **没有 CDC 是唯一硬缺口**。Ghostferry 靠 binlog 持续追平；SQLite 没有等价物。可行替代是「`updated_at` 水位线 + 短冻结」，前提是**所有租户表都有可靠的更新时间和索引**——目前没有覆盖，这是一项必须先补的检查（见 §4.5）。
 5. **成本模型要改**：搬迁成本不取决于库大小（198 MiB 在现代磁盘上是秒级），而取决于 ① pass1 期间的写入速率（决定第二次增量大小）② 租户的 FK 闭包（决定逻辑搬迁工作量）③ journal_mode（DELETE 模式下长读会阻塞写，无法在线跑基线）。
 6. **对 Silo 的定价含义**：一客户一实例的平均搬迁成本很低，**真正的成本在「拆租户」的正确性验证**（行数、校验和、跨租户引用），而不是数据搬运本身。这支持「Silo 作为档位」而非「Silo 作为默认」。
+7. **另有一个意外测量结果**：运行期 `TENANT_SCOPED_TABLES` 有 **197 张**表，而 schema YAML 里声明 `tenancy: tenant` 的只有 **14 张**——相差一个数量级。这是「手工清单与 yaml 双真源」的实测证据，也说明**任何基于 yaml 的覆盖率统计都严重低估**。
 
 ---
 
@@ -88,8 +89,21 @@ Ghostferry 靠 binlog 持续追平；SQLite 没有 binlog。可选替代：
 | 双写（应用层同时写源/目标） | 改造写入路径，风险高 | 不推荐 |
 | 直接停机全量 | 无 | 兜底：租户数据量小（<10 万行）时可接受 |
 
-**必须先做的检查**：统计「租户表总数 / 有 `updated_at` 的表数 / 有索引的表数」，得出水位线方案的覆盖率。覆盖率不足时，只能对缺失表做「冻结期全量重搬」。
-**当前实测（YAML 口径）**：声明为租户表的 14 个中只有 5 个含 `updated_at`（≈36%），意味着**大部分租户表无法参与增量追平**，只能冻结期重搬或先补审计字段。
+**必须先做的检查**：统计「租户表总数 / 有 `updated_at` 的表数」，得出水位线方案的覆盖率。覆盖率不足时，只能对缺失表做「冻结期全量重搬」。
+
+**当前实测（2026-11-21）**：
+- 运行期 `TENANT_SCOPED_TABLES` = **197 张**；在 schema YAML 中可匹配到 195 张。
+- 其中 **38 张缺 `updated_at`（约 19%）**，且集中在**主数据与权限表**——恰恰是最需要增量追平的部分：`products`、`users`、`orgs`、`parties`、`org_members`、`item_uom_conversions`、`item_xrefs`、`holds`、`engineering_changes`、各类 `*_data_permissions`。
+- **YAML 中声明 `tenancy: tenant` 的只有 14 张**，与运行期 197 张相差一个数量级 → 双真源问题（B2）在覆盖率统计上会直接导致 93% 的低估。
+
+按类型可分开处理：
+
+| 类型 | 表（缺 `updated_at`） | 处理 |
+|---|---|---|
+| 追加型（疑似，待确认） | `audit_logs`、`change_events`、`hu_transactions`、`import_staging_rows`、`inventory_transactions`、`message_occurrences`、`notification_deliveries`、`print_runs`、`serial_transactions`、`service_events`、`task_events`、`task_worklogs` | 不复用 `updated_at`，改用 `id`/`rowid` 水位线（只追加、不更新） |
+| 可更新型 | `products`、`users`、`orgs`、`org_members`、`parties`、`party_relations`、`case_actions`、`case_lines`、`case_links`、`case_types`、`change_request_lines`、`change_subscriptions`、`data_permissions`、`demand_trace_links`、`document_serial_links`、`employee_data_scopes`、`engineering_changes`、`engineering_change_lines`、`group_data_permissions`、`handling_unit_items`、`holds`、`item_uom_conversions`、`item_xrefs`、`org_data_permissions`、`print_templates`、`project_structure_baselines` | 补 `updated_at`（新增列 + 回填 + 写入路径维护），否则该表必须冻结期全量重搬 |
+
+**结论**：增量追平不是「加个 where」的事，**先要补 26 张可更新表的审计字段**，否则拆租户只能退化为「冻结期全量」。这是 P1.5 之前的一项前置工程。
 
 ---
 
@@ -130,7 +144,7 @@ Ghostferry 靠 binlog 持续追平；SQLite 没有 binlog。可选替代：
 |---|---|
 | 真实切库窗口 | 需在测试实例上跑完整协议并计时（198 MiB 基线） |
 | `sqlite3_rsync` 在本项目环境的可用性 | Windows 下需自行编译；Python `sqlite3` 模块不自带该工具，需评估是否改为「backup API 增量 + 自研页 diff」 |
-| 水位线覆盖率 | **已实测（YAML 口径）**：`meta/schemas/*.yaml` 共 266 个，声明 `tenancy: tenant` 的 14 个，其中含 `updated_at` 的 **5 个**（覆盖率 ≈ 36%）。注：运行期真实集合以 `meta/core/tenancy.py` 的 `TENANT_SCOPED_TABLES` 为准，可能大于 14，需另行核对 |
+| 水位线覆盖率 | **已实测**：运行期 197 张，YAML 可匹配 195 张，缺 `updated_at` 38 张（≈19%）；按追加型/可更新型分类见 §4.5，其中 26 张需补字段 |
 | DELETE 模式的实例占比 | 生产是否全部 WAL，需要 doctor 输出确认 |
 
 ---
@@ -155,3 +169,4 @@ Ghostferry 靠 binlog 持续追平；SQLite 没有 binlog。可选替代：
 | 日期 | 变更 |
 |---|---|
 | 2026-11-21 | v1.0 创建：区分整库搬迁与租户拆出；确认 SQLite 可用官方工具做在线基线 + 秒级冻结；指出无 CDC 是唯一硬缺口，并给出水位线替代与前置检查 |
+| 2026-11-21 | v1.1 补实测：`TENANT_SCOPED_TABLES` 197 张 / YAML 仅声明 14 张（双真源导致 93% 低估）；缺 `updated_at` 38 张，其中 26 张为可更新表，需作为 P1.5 前置工程 |
