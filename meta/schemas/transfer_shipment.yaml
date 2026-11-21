@@ -47,6 +47,7 @@ document:
   line_object: transfer_shipment_line
   line_parent_field: transfer_shipment_id
   line_sequence_field: line_no
+  reversal_profile: transfer_shipment
   numbering:
     scope_bo: transfer_shipment
     fallback_sequence_code: TRS

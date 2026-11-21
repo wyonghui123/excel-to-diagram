@@ -424,6 +424,14 @@ python d:\filework\test.py --single meta/tests/test_consignment_consumption.py
 - `declaration_consumers` 中把空元组清空为有消费者。
 - 验收：12 字段各有 1 条行为测试；`test_document_profile.py` 扩充。
 
+**实测（2026-11-21）**：
+- `reversal_orchestrator` 新增 `resolve_profile()`：优先读 `document.reversal_profile`，未声明回落对象名；档位分派改为 `STRATEGIES` 注册表（`red_reverse / red_ink / counter`），`reverse_document` 不再内联 if/elif。
+- `receipt` / `shipment` / `transfer_shipment` 三个 YAML 的 `document:` 补 `reversal_profile`；`resolve_profile('receipt')` 运行期可读到 `red_reverse`。
+- `document_invariants` 新增 `readonly_fields()`，`derive_default_state_policy` 改为调用它；`number_field + snapshot_fields` 去重保序。
+- `declaration_consumers`：`document.reversal_profile` 登记到 `resolve_profile` 并移出 `PLANNED`；同时补 `guard_item`（TP-11 遗留）消费者，`test_declaration_consumers.py` 恢复全绿。
+- `MetaDocumentProfile` 实为 11 个字段（spec 写 12 为计数口径差异）；`test_document_profile.py` 24 条全绿，含 reversal_profile / snapshot_fields 行为测试。
+
+
 ### TP-15 报表/账龄复用（C10）
 
 - `customer_consignment_service.balance()` 改调 `InventoryAgingService.detail()`，新增维度参数 `customer_id` / `site_id`（`inventory_aging_service.py:248`），不新增聚合 SQL。

@@ -25,7 +25,6 @@ DOCUMENTATION_ONLY = frozenset({
 
 #: 已登记、消费方在后续批次落地的键；实施完成后必须移出本集合。
 PLANNED: Dict[str, str] = {
-    'document.reversal_profile': 'TP-14 document profile 全字段消费',
     'seeds.menus': 'TP-17 菜单种子',
 }
 
@@ -49,10 +48,15 @@ CONSUMERS: Dict[str, Tuple[str, ...]] = {
     'document.line_object': ('meta.core.yaml_loader.validate_document_profiles',),
     'document.line_parent_field': ('meta.core.yaml_loader.validate_document_profiles',),
     'document.line_sequence_field': ('meta.core.yaml_loader.validate_document_profiles',),
-    'document.reversal_profile': (),   # PLANNED: TP-14
+    'document.reversal_profile': ('meta.core.reversal_orchestrator.resolve_profile',),
 
     # ── states 列表项 ────────────────────────────────────────────────
     'state_item': ('meta.core.yaml_loader.parse_meta_object',),
+    'guard_item': (
+        'meta.core.yaml_loader._parse_guard_items',
+        'meta.core.guard_registry',
+        'meta.core.interceptors.declarative_guard_interceptor',
+    ),
 
     # ── seeds（种子声明）─────────────────────────────────────────────
     'seeds': ('meta.core.seed_declaration.load_declarations',),

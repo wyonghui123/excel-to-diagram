@@ -76,9 +76,24 @@ class ReversalOutcome:
 # 既有档位分派（兼容期保留）
 # ─────────────────────────────────────────────────────────────────────────────
 
+def resolve_profile(document_type):
+    """返回单据的冲销档位（声明优先）。
+
+    [C7 2026-11-21] 优先读取 ``document.reversal_profile`` 声明；未声明时
+    回落到「按对象名查档位」的存量口径，保证未迁移对象行为不变。
+    """
+    profile_id = document_type
+    schema = _load_schema(document_type)
+    document_profile = _get(schema, "document_profile") if schema is not None else None
+    declared = str(_get(document_profile, "reversal_profile", "") or "")
+    if declared:
+        profile_id = declared
+    return get_profile(profile_id)
+
+
 def resolve_mode(document_type):
     """返回单据的冲销档位。"""
-    return get_profile(document_type)['mode']
+    return resolve_profile(document_type)['mode']
 
 
 def _require_reason(document_type, profile, reason):
@@ -86,25 +101,48 @@ def _require_reason(document_type, profile, reason):
         raise ValueError('{0} 冲销原因必填'.format(document_type))
 
 
+def _strategy_red_reverse(app_ds, platform_ds, *, edge_id, reason, ref_id,
+                          quantity, return_rule_id, target_data):
+    red_ink_edge(app_ds, edge_id, quantity=quantity,
+                 ref_id=str(ref_id), derived_by=reason)
+    return reverse_edge(app_ds, edge_id, reversed_by=reason)
+
+
+def _strategy_red_ink(app_ds, platform_ds, *, edge_id, reason, ref_id,
+                      quantity, return_rule_id, target_data):
+    return red_ink_edge(app_ds, edge_id, quantity=quantity,
+                        ref_id=str(ref_id), derived_by=reason)
+
+
+def _strategy_counter(app_ds, platform_ds, *, edge_id, reason, ref_id,
+                      quantity, return_rule_id, target_data):
+    return counter_edge(app_ds, platform_ds, edge_id,
+                        return_rule_id=return_rule_id,
+                        quantity=quantity, ref_id=ref_id,
+                        target_data=target_data, derived_by=reason)
+
+
+#: mode → 冲销策略。新增档位只登记策略，不改分派分支。
+STRATEGIES = {
+    MODE_RED_REVERSE: _strategy_red_reverse,
+    MODE_RED_INK: _strategy_red_ink,
+    MODE_COUNTER: _strategy_counter,
+}
+
+
 def reverse_document(app_ds, platform_ds, document_type, *, edge_id,
                      reason, ref_id, quantity=None, return_rule_id=None,
                      target_data=None):
-    """单边冲销；档位由 profile 决定，承诺处理由调用方钩子承担。"""
-    profile = get_profile(document_type)
+    """单边冲销；档位由 profile 决定，策略按 mode 从注册表选取。"""
+    profile = resolve_profile(document_type)
     _require_reason(document_type, profile, reason)
-    mode = profile['mode']
-
-    if mode == MODE_RED_REVERSE:
-        red_ink_edge(app_ds, edge_id, quantity=quantity,
-                     ref_id=str(ref_id), derived_by=reason)
-        return reverse_edge(app_ds, edge_id, reversed_by=reason)
-    if mode == MODE_COUNTER:
-        return counter_edge(app_ds, platform_ds, edge_id,
-                            return_rule_id=return_rule_id,
-                            quantity=quantity, ref_id=ref_id,
-                            target_data=target_data, derived_by=reason)
-    return red_ink_edge(app_ds, edge_id, quantity=quantity,
-                        ref_id=str(ref_id), derived_by=reason)
+    strategy = STRATEGIES.get(profile['mode'])
+    if strategy is None:
+        raise ValueError('{0} 档位 {1} 未注册冲销策略'.format(
+            document_type, profile['mode']))
+    return strategy(app_ds, platform_ds, edge_id=edge_id, reason=reason,
+                    ref_id=ref_id, quantity=quantity,
+                    return_rule_id=return_rule_id, target_data=target_data)
 
 
 def reverse_document_edges(app_ds, platform_ds, document_type, source_id, *,
@@ -113,7 +151,7 @@ def reverse_document_edges(app_ds, platform_ds, document_type, source_id, *,
 
     边表缺失 / 单边失败由 doc_flow_attach 降级为告警，不阻断业务红冲。
     """
-    profile = get_profile(document_type)
+    profile = resolve_profile(document_type)
     _require_reason(document_type, profile, reason)
     if profile['mode'] != MODE_RED_REVERSE:
         raise ValueError(

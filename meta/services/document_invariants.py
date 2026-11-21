@@ -13,6 +13,21 @@ from typing import Dict, List
 from meta.services.document_profile_service import get_profile
 
 
+def readonly_fields(object_type: str) -> List[str]:
+    """过账后只读字段：编号字段 + snapshot_fields（去重保序）。
+
+    [C7 2026-11-21] 供 state_field_policies 与测试统一读取，避免两处各拼一次。
+    """
+    profile = get_profile(object_type)
+    if profile is None:
+        return []
+    readonly: List[str] = []
+    for name in [profile.number_field] + list(profile.snapshot_fields or []):
+        if name and name not in readonly:
+            readonly.append(name)
+    return readonly
+
+
 def derive_default_state_policy(object_type: str) -> Dict[str, Dict[str, List[str]]]:
     """由 document_profile 推导终端状态的默认只读字段集合。
 
@@ -21,10 +36,7 @@ def derive_default_state_policy(object_type: str) -> Dict[str, Dict[str, List[st
     profile = get_profile(object_type)
     if profile is None or not profile.posting_state:
         return {}
-    readonly = []
-    for name in [profile.number_field] + list(profile.snapshot_fields or []):
-        if name and name not in readonly:
-            readonly.append(name)
+    readonly = readonly_fields(object_type)
     if not readonly:
         return {}
     return {profile.posting_state: {'readonly': readonly}}

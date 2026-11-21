@@ -44,8 +44,8 @@ def _base(**overrides):
             "state_field": "status", "from_states": ["draft"], "to_state": "confirmed",
         }],
         "states": [
-            {"code": "draft", "label": "草稿", "category": "initial"},
-            {"code": "confirmed", "label": "已确认"},
+            {"code": "draft", "label": "草稿", "category": "initial", "seq": 1},
+            {"code": "confirmed", "label": "已确认", "category": "normal", "seq": 2},
         ],
     }
     data.update(overrides)
@@ -280,3 +280,86 @@ def test_resolve_numbering_falls_back_to_legacy_table():
     assert resolve_document_numbering("transfer_order")["no_field"] == \
         "transfer_order_no"
     assert resolve_document_numbering("no_such_object") is None
+
+
+# ── [C7 2026-11-21] document profile 字段级消费（TP-14） ─────────────────
+
+def test_parse_reversal_profile():
+    """document.reversal_profile 可解析（声明面到位）。"""
+    obj = parse_meta_object(_base(document={
+        "number_field": "order_no",
+        "business_date_field": "order_date",
+        "reversal_profile": "receipt",
+    }))
+    assert obj.document_profile.reversal_profile == "receipt"
+
+
+def test_reversal_profile_selects_orchestrator_strategy():
+    """reversal_profile 声明 → 冲销编排按声明档位选择策略。"""
+    from meta.core.models import MetaDocumentProfile, MetaObject, registry
+    from meta.core.reversal_orchestrator import resolve_mode, resolve_profile
+
+    obj = _register(MetaObject(
+        id="tp14_rev_decl", name="冲销声明", table_name="tp14_rev_decl",
+        document_profile=MetaDocumentProfile(
+            number_field="doc_no", reversal_profile="shipment"),
+    ))
+    try:
+        assert resolve_profile("tp14_rev_decl")["mode"] == "counter"
+        assert resolve_mode("tp14_rev_decl") == "counter"
+    finally:
+        registry.unregister(obj.id)
+
+
+def test_reversal_profile_unknown_fails_closed():
+    """声明了未注册的档位 → 直接报错，不做隐式兜底。"""
+    from meta.core.models import MetaDocumentProfile, MetaObject, registry
+    from meta.core.reversal_orchestrator import resolve_profile
+
+    obj = _register(MetaObject(
+        id="tp14_rev_bad", name="冲销声明", table_name="tp14_rev_bad",
+        document_profile=MetaDocumentProfile(reversal_profile="ghost_profile"),
+    ))
+    try:
+        with pytest.raises(KeyError):
+            resolve_profile("tp14_rev_bad")
+    finally:
+        registry.unregister(obj.id)
+
+
+def test_snapshot_fields_feed_readonly_fields():
+    """snapshot_fields + number_field → document_invariants.readonly_fields。"""
+    from meta.core.models import MetaDocumentProfile, MetaObject, registry
+    from meta.services.document_invariants import (
+        derive_default_state_policy,
+        readonly_fields,
+    )
+
+    obj = _register(MetaObject(
+        id="tp14_snapshot", name="快照单据", table_name="tp14_snapshot",
+        document_profile=MetaDocumentProfile(
+            number_field="doc_no", posting_state="posted",
+            snapshot_fields=["doc_no", "amount", "partner_id"]),
+    ))
+    try:
+        assert readonly_fields("tp14_snapshot") == \
+            ["doc_no", "amount", "partner_id"]
+        assert derive_default_state_policy("tp14_snapshot") == {
+            "posted": {"readonly": ["doc_no", "amount", "partner_id"]}}
+    finally:
+        registry.unregister(obj.id)
+
+
+def test_receipt_declares_reversal_profile(monkeypatch):
+    """迁移样例：receipt.yaml 通过 document.reversal_profile 接通冲销档位。"""
+    schema_dir = Path(__file__).resolve().parents[1] / "schemas"
+    obj = load_yaml_file(
+        str(schema_dir / "receipt.yaml"),
+        shared_props=parse_shared_properties(str(schema_dir)),
+        aspects_defs=parse_aspects_yaml(str(schema_dir)),
+    )
+    assert obj.document_profile.reversal_profile == "receipt"
+
+    import meta.core.reversal_orchestrator as orchestrator
+    monkeypatch.setattr(orchestrator, "_load_schema", lambda _id: obj)
+    assert orchestrator.resolve_profile("receipt")["mode"] == "red_reverse"

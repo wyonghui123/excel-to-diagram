@@ -36,6 +36,7 @@ document:
   state_field: status
   line_object: shipment_line
   line_parent_field: delivery_id
+  reversal_profile: shipment
   # [T7 2026-11-19] 统一取号：交付单号走 DocumentNumberService。
   # delivery 类型无常量 scope 字段，按 scope_bo 取首个已绑序列；未绑定时
   # 回落 DLV 序列（v307 种子），再没有才用旧自增格式。

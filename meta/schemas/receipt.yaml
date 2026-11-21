@@ -43,6 +43,7 @@ document:
   line_object: receipt_line
   line_parent_field: receipt_id
   line_sequence_field: line_no
+  reversal_profile: receipt
 # [阶段二 M2 2026-11-19] 读写面分离：
 #   物理数据统一到 deliveries（doc_type ∈ purchase_delivery / sales_return /
 #   purchase_return / 调拨收货 internal_transfer+arrival），本对象改为只读兼容视图；
