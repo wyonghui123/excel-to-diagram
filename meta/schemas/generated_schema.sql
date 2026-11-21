@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-11-21 19:16:58.481267
+-- 生成时间: 2026-11-21 20:06:11.902026
 
 -- 地址: 结构化地址库（支持对象）：国家 / 省 / 市 / 区 / 街道 / 门牌 / 邮编分列 + 格式化全文；只被引用，不承载用途 / 角色
 CREATE TABLE IF NOT EXISTS addresses (
@@ -2682,6 +2682,13 @@ CREATE TABLE IF NOT EXISTS notification_deliveries (
     last_error TEXT,
     next_retry_at DATETIME,
     delivered_at DATETIME,
+    message_id VARCHAR(64),
+    payload_hash VARCHAR(64),
+    business_state VARCHAR(20) DEFAULT 'none' CHECK (business_state IN ('none', 'accepted', 'disputed', 'rejected', 'in_progress')),
+    receipt_type VARCHAR(20) DEFAULT 'none' CHECK (receipt_type IN ('none', 'transport', 'business', 'signed')),
+    receipt_payload TEXT,
+    signed INTEGER DEFAULT 0,
+    received_at DATETIME,
     created_at DATETIME NOT NULL,
     tenant_id INTEGER NOT NULL DEFAULT 1,
     FOREIGN KEY (event_id) REFERENCES change_events(id),
@@ -6849,6 +6856,8 @@ CREATE INDEX IF NOT EXISTS idx_notification_deliveries_message_occurrence_id ON 
 CREATE INDEX IF NOT EXISTS idx_delivery_status_retry ON notification_deliveries(status, next_retry_at)
 CREATE INDEX IF NOT EXISTS idx_delivery_event ON notification_deliveries(event_id)
 CREATE INDEX IF NOT EXISTS idx_delivery_source ON notification_deliveries(source_type, source_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_delivery_message ON notification_deliveries(tenant_id, message_id) WHERE message_id IS NOT NULL
+CREATE INDEX IF NOT EXISTS idx_delivery_business_state ON notification_deliveries(business_state)
 CREATE INDEX IF NOT EXISTS idx_notification_deliveries_id ON notification_deliveries(id)
 CREATE INDEX IF NOT EXISTS idx_notification_deliveries_tenant ON notification_deliveries(tenant_id)
 

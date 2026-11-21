@@ -204,6 +204,80 @@ fields:
     type: datetime
     db_column: delivered_at
     ui: {widget: datetime, title: 投递时间, width: 170}
+  # [S4 2026-11-21] 跨实例投递：传输级幂等与业务回执（spec §12.3 / §12.5）
+  # status 仍是投递状态机；business_state 是业务受理结论，两列互不覆盖。
+  - id: message_id
+    name: 消息 ID
+    type: string
+    db_column: message_id
+    max_length: 64
+    description: 传输级唯一标识（默认 = 行 id）；远程重试复用，用于重投去重
+    semantics: {export_visible: false}
+    ui: {widget: text, title: 消息 ID, width: 200}
+  - id: payload_hash
+    name: 报文哈希
+    type: string
+    db_column: payload_hash
+    max_length: 64
+    description: 规范化 JSON 的 sha256；用于同幂等键不同参数检测
+    semantics: {export_visible: false}
+    ui: {widget: text, title: 报文哈希, width: 200, visible: false}
+  - id: business_state
+    name: 业务受理
+    type: string
+    db_column: business_state
+    default: none
+    max_length: 20
+    description: 对端业务受理结论；与投递 status 分离
+    semantics: {filterable: true, filter_type: enum}
+    enum_values:
+      - {value: none, label: 未回执, color: gray}
+      - {value: accepted, label: 已受理, color: success}
+      - {value: disputed, label: 有争议, color: warning}
+      - {value: rejected, label: 已拒绝, color: danger}
+      - {value: in_progress, label: 处理中, color: info}
+    ui:
+      widget: select
+      title: 业务受理
+      width: 110
+  - id: receipt_type
+    name: 回执类型
+    type: string
+    db_column: receipt_type
+    default: none
+    max_length: 20
+    description: 回执层级（传输回执 ≠ 业务受理）
+    semantics: {filterable: true, filter_type: enum}
+    enum_values:
+      - {value: none, label: 无回执}
+      - {value: transport, label: 传输回执}
+      - {value: business, label: 业务回执}
+      - {value: signed, label: 签名回执}
+    ui:
+      widget: select
+      title: 回执类型
+      width: 110
+  - id: receipt_payload
+    name: 回执原文
+    type: text
+    db_column: receipt_payload
+    description: 回执报文原文（签名回执时保留，便于非否认审计）
+    semantics: {export_visible: false}
+    ui: {widget: textarea, title: 回执原文}
+  - id: signed
+    name: 已签名
+    type: boolean
+    db_column: signed
+    default: false
+    description: 是否为签名回执（AS4 NRR 对应物）
+    semantics: {export_visible: false}
+    ui: {widget: switch, title: 已签名, width: 90}
+  - id: received_at
+    name: 回执时间
+    type: datetime
+    db_column: received_at
+    description: 回执到达时刻
+    ui: {widget: datetime, title: 回执时间, width: 170}
   - id: created_at
     name: 创建时间
     type: datetime
@@ -221,6 +295,16 @@ indexes:
   - fields: [source_type, source_id]
     name: idx_delivery_source
     description: 按来源（事件/消息）查询投递
+  # [S4 2026-11-21] 传输级幂等：同一 message_id 只允许一条投递记录
+  - fields: [message_id]
+    unique: true
+    type: partial
+    condition: "message_id IS NOT NULL"
+    name: uq_delivery_message
+    description: 传输级幂等（远程重投去重）
+  - fields: [business_state]
+    name: idx_delivery_business_state
+    description: 按业务受理结论筛选
 
 relations:
   - id: event

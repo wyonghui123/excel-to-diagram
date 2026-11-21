@@ -313,6 +313,8 @@
 
 **S3 实施状态（2026-11-21）**：写路径已接线（单条 + 批量）；回填工具 `--check` 实测当前库只有 `deliveries` 具备三列且无存量非空值（其余引用表使用 `order_no` 等各自列名，不在本口径内），故本次回填为 **0 改写**；后续写入由 `_stamp_source_uid` 自动归一。`receipts_pre_v267_backup` 等备份表已从扫描中排除。
 
+**S4 实施状态（2026-11-21）**：`meta/core/collaboration_port.py` 已落地（`InstanceExchangePort` 协议 / `LocalTransport` / `B2bTransport` / `SQLDeliveryStore` / `InMemoryReceiver`）；`notification_deliveries` 扩 7 列 + 部分唯一索引，迁移 `v331__cross_instance_delivery` 已应用并 verify；契约测试 13 passed（含元数据一致性门禁）。`test_integration_metadata_consistency.py` 因并行分支重构移除了 `DELIVERY_CHANNELS` 常量而无法导入，本次未改动该文件，相关断言暂并入 S4 契约测试。`B2bTransport` 保持 `NotImplementedError`。
+
 ### S4 跨实例投递骨架（元数据先行，不建表）
 
 **原则**：配置在 YAML（唯一事实），事实落既有四张表，代码只做搬运；**不新建回执表 / 文档镜像表**。
