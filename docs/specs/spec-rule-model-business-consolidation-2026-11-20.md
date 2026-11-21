@@ -472,4 +472,6 @@ v299 已把 5 个阈值种进参数表，但判定仍在 [sales_quotation_guard_
 11. 结算单生成会计凭证（SAP MRKO 行为）放到阶段 2 的财务集成，本期只在 spec 明示差异；
 12. 字段策略合并方案~~二选一~~ → **已定方案 C（§4.6）**：加载期归一 + 限制性合并，存量 YAML 不动；待确认的只剩「步骤 2 何时开启 deprecated 告警」与是否允许 `allow_override`；
 13. YAML 规则生命周期二选一：YAML 只读 + 发布快照，或允许 UI 编辑并回写文件（涉及规则目录的写入边界）；
-14. 规则并入 `compute_meta_hash` 后，`sync_schema --check` 会把存量规则差异全部报出，需确认是否一次性建基线，或给规则单独一条 drift 通道。
+14. 规则并入 `compute_meta_hash` 后，`sync_schema --check` 会把存量规则差异全部报出，需确认是否一次性建基线，或给规则单独一条 drift 通道。~~已定：一次性重建基线（R6b，`--write-version`）~~；
+15. **R3d 前置发现（2026-11-21）**：收货/退货的数量上限不是「同行字段 + doc_flow 池」形态，而是「父行额度占用」——上限取来源行字段（`purchase_shipments_line.qty`、`arrived_qty - rejected_qty`），已用量按来源行聚合（`_reverse_received_qty` / `_reverse_consumed_qty`，可带 `group_by: item_id` 与 `exclude_line_id`），且判定发生在收货事务内部。现有 `quantity_limit` 契约无法表达，需先扩展两个通用能力再迁移：① `cap_from: {object, key_field, field, subtract_field?}`（父行取上限）；② `consumed_from: {object, key_field, qty_field, group_by?}`（按父行聚合已用量，替代仅支持池的 `edge`）。同时需决策：服务事务内调用规则引擎是否可接受（额外查询 + 注册表访问），否则保留服务判定、仅把阈值声明化。~~已定（2026-11-21）：按方案 C 处理——不扩展 `quantity_limit`，改为「契约解释器收敛」（`reverse_policy_service.evaluate_line_limit` 统一收货/退货额度判定，已提交 `050eba42`）+ 规则中心只读索引（与规则中心改版同期）~~；
+16. **R6b 第二半结论（2026-11-21）**：核查发现「分层解析 + explain」在可配置层已由 `control_parameter_service` 提供（按 `specificity_rank` 升序命中、`resolve_many`、`explain` 返回命中层）。YAML 规则承载的是结构性判定（状态边、锚点），不承担按组织调参的职责，因此**不再新建规则 resolver**，避免为假设需求造抽象。若将来出现「某组织禁用/覆盖某条结构性规则」的真实诉求，再以控制参数承载开关，而不是给 YAML 规则加覆盖层。
