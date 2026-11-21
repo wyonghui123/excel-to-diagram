@@ -143,14 +143,27 @@ def explicit_tenant_id() -> Optional[int]:
 def current_tenant_id() -> int:
     """当前租户 ID。override → g → session → 默认租户 1（兼容旧调用）。
 
-    回落会记一次探针（``TENANT_FALLBACK_PROBE``，默认开，按调用点去重），
-    用于 A1b「移除回落」前采集真实影响面。行为本身不变。
+    ``TENANT_REQUIRE_CONTEXT=1``（A1b）时不再回落：无显式上下文直接抛
+    ``TenantContextMissingError``（继承 ``BaseException``，不会被业务
+    ``except Exception`` 吞掉）。默认关闭，等回落探针清单为空再开。
     """
     tenant_id = explicit_tenant_id()
     if tenant_id is None:
+        if _require_context():
+            from meta.core.tenant_sql_rewriter import TenantContextMissingError
+
+            raise TenantContextMissingError(
+                'tenant context is required (TENANT_REQUIRE_CONTEXT=1)'
+            )
         _record_fallback()
         return DEFAULT_TENANT_ID
     return tenant_id
+
+
+def _require_context() -> bool:
+    """是否强制要求显式租户上下文（``TENANT_REQUIRE_CONTEXT``，默认关）。"""
+    raw = os.environ.get('TENANT_REQUIRE_CONTEXT', '0')
+    return str(raw).strip().lower() not in ('0', 'false', 'off', 'no')
 
 
 _FALLBACK_SITES: set = set()

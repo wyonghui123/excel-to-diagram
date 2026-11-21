@@ -32,8 +32,8 @@
 
 | # | 能力 | 现状（已核实） | 目标 | 缺口 | 优先级 |
 |---|---|---|---|---|---|
-| A1 | 写入归属强制 | `insert` / `batch_insert` 已在数据源层收口（[datasource.py](../../../meta/core/datasource.py#L190)、[sql_adapters.py](../../../meta/core/sql_adapters.py#L267)、[L631](../../../meta/core/sql_adapters.py#L631)）；但 `tenant_id=None` 会被剔除并交给 `DEFAULT 1` | 写租户表必须显式携带租户；**无上下文 = 抛错或空集，回落默认租户不合法（不变量 I1）** | 去 `DEFAULT 1` 兜底；显式 None 拒绝；探针失败在 enforce 下已改为阻断（2026-11-21） | P0 |
-| A2 | 读取过滤 | [tenant_isolation_interceptor.py](../../../meta/core/interceptors/tenant_isolation_interceptor.py#L67) 仅对 `TENANT_SCOPED_TABLES` 且存在 `tenant_id` 列的 `crud_*` action 生效；平台租户 0 直通；`find_by_id` 经 `execute` 执行，enforce 下会被注入谓词 | 所有读路径统一过滤，含 raw SQL | 拦截器覆盖盲区（直调数据源/非 crud 动作）；改写器已默认 shadow（原默认 off）；动态表名无法识别 | P0 |
+| A1 | 写入归属强制 | `insert` / `batch_insert` 已在数据源层收口（[datasource.py](../../../meta/core/datasource.py#L190)、[sql_adapters.py](../../../meta/core/sql_adapters.py#L267)、[L631](../../../meta/core/sql_adapters.py#L631)）；回落探针已采集（A1a） | 写租户表必须显式携带租户；**无上下文 = 抛错或空集（不变量 I1）** | ✅ `TENANT_REQUIRE_CONTEXT=1` 即抛错（A1b 能力就绪，默认关，待探针清单为空再开）；显式 None 拒绝；探针失败已阻断 | P0 |
+| A2 | 读取过滤 | [tenant_isolation_interceptor.py](../../../meta/core/interceptors/tenant_isolation_interceptor.py#L67) 改为 `is_tenant_scoped()` **反向默认**（平台/exempt 之外一律隔离，再用 `tenant_id` 列探针确认）；平台租户 0 直通；`find_by_id` 经 `execute` 执行，enforce 下会被注入谓词 | 所有读路径统一过滤，含 raw SQL | 非 crud 动作与直调数据源的盲区仍在；改写器已默认 shadow；动态表名无法识别 | P0 |
 | A3 | 裸 SQL 守卫 / 改写 | 已有 [tenant_sql_rewriter.py](../../../meta/core/tenant_sql_rewriter.py#L1)（sqlglot AST + shadow 统计），`TENANT_SQL_REWRITE` **默认 shadow**（2026-11-21 由 off 改） | 执行入口统一改写，失败即拒绝 | **默认 off 本身就是缺陷**；已 shadow 起步，需设 enforce 到期日（30 天，逾期算 P0 缺陷）；多语句拒绝已有 | P0 |
 | A4 | 视图 / 唯一键 / 索引 | 部分唯一键已带 tenant（T7.6）；视图存在无 tenant 列（如 `v_doc_flow_consumed_qty`） | 生成器统一注入；视图必须暴露 tenant | 无自动校验 | P1 |
 | A5 | 缓存 / 导出 / 批量 / 异步 | 分散在各服务；异步链路缺少租户上下文 | 统一从 scope 对象取，禁止全局读取 | 无统一入口 | P1 |

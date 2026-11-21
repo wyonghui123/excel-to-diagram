@@ -152,6 +152,18 @@ def test_fallback_probe_records_call_site(monkeypatch):
     assert any(__file__ in site for site in stats['sites'])
 
 
+def test_require_context_rejects_missing_context(monkeypatch):
+    """A1b：TENANT_REQUIRE_CONTEXT=1 时无上下文抛错，有 tenant_scope 则正常。"""
+    from meta.core.tenant_context import tenant_scope
+    from meta.core.tenant_sql_rewriter import TenantContextMissingError
+
+    monkeypatch.setenv('TENANT_REQUIRE_CONTEXT', '1')
+    with pytest.raises(TenantContextMissingError):
+        current_tenant_id()
+    with tenant_scope(7):
+        assert current_tenant_id() == 7
+
+
 # ----------------------------------------------------------------------
 # MySQL / PostgreSQL 适配器共用改写入口
 # ----------------------------------------------------------------------
