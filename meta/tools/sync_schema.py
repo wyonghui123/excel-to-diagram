@@ -20,13 +20,13 @@ from pathlib import Path
 from datetime import datetime
 
 from meta import registry, get_meta_object
-from meta.core.datasource import DataSource, DataSourceType, get_data_source, DataSourceFactory
+from meta.core.datasource import DataSource, get_data_source, DataSourceFactory
 from meta.core.schema_generator import (
-    SchemaGenerator, SchemaMigrator, sync_schema_from_meta,
+    SchemaGenerator, SchemaMigrator,
     allowed_check_values, normalize_sql_type, parse_schema_text,
     rebuild_table_with_checks, resolve_tenancy, sqlite_type_affinity,
 )
-from meta.core.models import MetaObject, MetaField, FieldType, ObjectType
+from meta.core.models import MetaObject, ObjectType
 from meta.core.yaml_loader import register_from_directory, get_yaml_schema_dir
 
 
@@ -82,12 +82,62 @@ def get_all_meta_objects() -> List:
     return objects
 
 
+#: [R6b 2026-11-21] 进入元数据指纹的规则声明字段（不含运行期/时间戳字段）。
+RULE_FINGERPRINT_FIELDS = (
+    'id', 'type', 'action_ref', 'state_field', 'from_states', 'to_state',
+    'condition', 'error_code', 'required_field', 'forbidden_fields',
+    'limit', 'limit_parameter', 'pool', 'source_bo', 'key_field',
+    'quantity_field', 'disposition', 'severity', 'triggers', 'ui_hints',
+)
+
+
+def _rule_summary(rule: Any) -> Dict[str, Any]:
+    """单条规则的声明摘要：只取 RULE_FINGERPRINT_FIELDS 中存在的字段。
+
+    规则对象是 dataclass 时按 ``dataclasses.asdict`` 读取；普通对象
+    （测试替身 / 适配层）走 ``getattr``。字段不存在就跳过，不臆造空值。
+    """
+    is_dataclass = dataclasses.is_dataclass(rule) and not isinstance(rule, type)
+    source = dataclasses.asdict(rule) if is_dataclass else {}
+    summary = {}
+    for key in RULE_FINGERPRINT_FIELDS:
+        attr = 'rule_type' if key == 'type' else key
+        if is_dataclass:
+            if attr not in source:
+                continue
+            value = source[attr]
+        else:
+            if not hasattr(rule, attr):
+                continue
+            value = getattr(rule, attr)
+        if dataclasses.is_dataclass(value) and not isinstance(value, type):
+            value = dataclasses.asdict(value)
+        summary[key] = value
+    return summary
+
+
+def _rules_fingerprint(meta_object: MetaObject) -> str:
+    """[R6b 2026-11-21] 规则声明指纹：按 id 排序后序列化。
+
+    规则不改变 DDL，但决定校验/状态机/数量上限等行为。此前指纹只看列 +
+    document / revision_policy，于是「只改了一条规则」会被 detect_changes
+    判为「无变化」。这里按 id 排序，保证 YAML 条目重排不产生虚假变更。
+    """
+    rules = getattr(meta_object, 'rules', None) or []
+    if not rules:
+        return ""
+    summaries = sorted((_rule_summary(rule) for rule in rules),
+                       key=lambda item: str(item.get('id', '')))
+    return json.dumps(summaries, sort_keys=True, default=str)
+
+
 def _aux_meta_fingerprint(meta_object: MetaObject) -> str:
-    """[P1-4 2026-11-06] 非列级元数据指纹（document / revision_policy）。
+    """[P1-4 2026-11-06] 非列级元数据指纹（document / revision_policy / rules）。
 
     这些声明不改变 DDL，但决定取号、状态机、修订等行为。此前
     compute_meta_hash 只看列，于是「只改了单据六件套 / 修订策略」会被
     detect_changes 判为「无变化」，元数据变更在版本基线里静默丢失。
+    [R6b 2026-11-21] 规则声明一并纳入（见 _rules_fingerprint）。
     """
     payload = {}
     profile = getattr(meta_object, 'document_profile', None)
@@ -100,6 +150,9 @@ def _aux_meta_fingerprint(meta_object: MetaObject) -> str:
         payload['revision_policy'] = (
             dataclasses.asdict(policy) if dataclasses.is_dataclass(policy)
             else str(policy))
+    rules = _rules_fingerprint(meta_object)
+    if rules:
+        payload['rules'] = rules
     if not payload:
         return ""
     return json.dumps(payload, sort_keys=True, ensure_ascii=False, default=str)
@@ -199,6 +252,25 @@ def detect_changes(meta_objects: List[MetaObject]) -> Dict[str, Any]:
             })
     
     return changes
+
+
+def write_schema_version_baseline(meta_objects: List[MetaObject]) -> int:
+    """[R6b 2026-11-21] 重建元数据指纹基线（只写 .schema_version.json，不触碰 DB）。
+
+    与 sync_with_datasource 的版本写入口径一致，供只改声明（规则 / 单据
+    六件套 / 修订策略）而无需迁移库结构时刷新基线。
+    """
+    version_data = {"objects": {}}
+    for obj in meta_objects:
+        version_data["objects"][obj.id] = {
+            "hash": compute_meta_hash(obj),
+            "fields": [f.db_column for f in obj.fields],
+            "table": obj.table_name,
+        }
+    save_schema_version(version_data)
+    print("Schema 版本基线已写入: {0}（对象 {1} 个）".format(
+        SCHEMA_VERSION_FILE, len(version_data["objects"])))
+    return 0
 
 
 def show_diff(meta_objects: List[MetaObject]):
@@ -633,6 +705,8 @@ def main() -> int:
                         help="仅补齐 ADD COLUMN 与 CHECK（不处理 DROP / 类型变更）")
     parser.add_argument("--strict", action="store_true",
                         help="忽略 drift_allowlist.json，报告全部漂移")
+    parser.add_argument("--write-version", action="store_true",
+                        help="重建元数据指纹基线（只写 .schema_version.json，不改库）")
 
     parser.add_argument("--source", type=str, default="sqlite", 
                         help="数据源类型 (sqlite, mysql, postgresql)")
@@ -651,6 +725,8 @@ def main() -> int:
         list_supported_sources()
     elif args.generate:
         generate_schema()
+    elif args.write_version:
+        return write_schema_version_baseline(get_all_meta_objects())
     elif args.check:
         return check_schema(args)
     elif args.diff:
