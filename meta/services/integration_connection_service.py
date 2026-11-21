@@ -199,6 +199,7 @@ class IntegrationConnectionService:
     def create(self, payload: Dict[str, Any],
                user_id: Optional[int] = None) -> Dict[str, Any]:
         data = self._clean(payload, partial=False)
+        self._validate_inbound_policy(data)
         if self.get_by_code(data['code']):
             raise IntegrationConnectionConflict(
                 '连接编码已存在: %s' % data['code'], {'code': 1})
@@ -224,6 +225,7 @@ class IntegrationConnectionService:
             return None
         changes = self._clean(payload, partial=True)
         changes.pop('code', None)
+        self._validate_inbound_policy(changes, existing)
         if not changes:
             return self._public(existing)
         changes['updated_at'] = _now()
@@ -332,6 +334,27 @@ class IntegrationConnectionService:
         item['enabled'] = bool(item.get('enabled'))
         return item
 
+    def _validate_inbound_policy(
+            self, data: Dict[str, Any],
+            existing: Optional[Dict[str, Any]] = None) -> None:
+        """保存期校验入站策略：闭集 + exchangeable + exchange_scope 上界。
+
+        partial 更新时取「更新后的有效值」，避免只改范围却绕过上界校验。
+        """
+        from meta.core.collab_policy import InboundPolicyError, validate
+
+        policy = data.get('inbound_policy')
+        scope = data.get('exchange_scope')
+        if existing is not None:
+            if 'inbound_policy' not in data:
+                policy = existing.get('inbound_policy')
+            if 'exchange_scope' not in data:
+                scope = existing.get('exchange_scope')
+        try:
+            validate(policy, scope)
+        except InboundPolicyError as exc:
+            raise IntegrationConnectionError('inbound_policy_invalid: %s' % exc)
+
     def _clean(self, payload: Dict[str, Any],
                partial: bool) -> Dict[str, Any]:
         if not isinstance(payload, dict):
@@ -371,6 +394,17 @@ class IntegrationConnectionService:
         if not partial or 'exchange_scope' in payload:
             data['exchange_scope'] = _json_array(
                 payload.get('exchange_scope'), 'exchange_scope')
+
+        # [S7 2026-11-21] 连接级入站协议参数（spec §12.18）：保存原 JSON，
+        # 不回填默认值；闭集与上界校验见 _validate_inbound_policy。
+        # 未携带该字段 = 不改动（create 时落 NULL），显式 null 表示清空。
+        if 'inbound_policy' in payload:
+            try:
+                data['inbound_policy'] = _json_object(
+                    payload.get('inbound_policy'), 'inbound_policy')
+            except IntegrationConnectionError as exc:
+                raise IntegrationConnectionError(
+                    'inbound_policy_invalid: %s' % exc)
 
         if not partial or 'endpoint' in payload:
             data['endpoint'] = _text(

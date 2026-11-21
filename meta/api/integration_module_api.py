@@ -293,6 +293,34 @@ def delete_connection(code):
 
 
 @integration_module_bp.route(
+    '/api/v2/integrations/collab/dangling-refs', methods=['GET'])
+@login_required
+def list_collab_dangling_refs():
+    """跨实例悬空引用巡检（只读，不落表；spec §12.20）。
+
+    扫描 ``source_doc_no`` 形如 uid 但本地无对应行的记录，分页返回
+    ``{table, id, source_doc_no}``；结果供 doctor / 运维排查，不参与门禁。
+    """
+    denied = _require_service() or _require_admin()
+    if denied:
+        return denied
+    from meta.core.collab_ref import find_dangling
+
+    table = (request.args.get('table') or '').strip() or None
+    try:
+        rows = find_dangling(ds, table=table)
+    except Exception as exc:  # noqa: BLE001 - 巡检失败不影响连接配置
+        logger.error('[integration] 悬空引用巡检失败: %s', exc)
+        return error_response('悬空引用巡检失败', status=500)
+    rows = _sort_rows(rows, {'table', 'id'})
+    page = _int_arg('page', 1, 1)
+    page_size = _int_arg('page_size', DEFAULT_PAGE_SIZE, 1, MAX_PAGE_SIZE)
+    start = (page - 1) * page_size
+    return ok_list(rows[start:start + page_size], total=len(rows),
+                   page=page, page_size=page_size)
+
+
+@integration_module_bp.route(
     '/api/v2/integrations/connections/<string:code>/test', methods=['POST'])
 @login_required
 def test_connection(code):

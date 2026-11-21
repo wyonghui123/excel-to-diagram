@@ -254,6 +254,11 @@ class ApplicationBuilder:
         #   与 server.py create_app() 同位登记 —— 两条启动路径缺一会静默失效。
         from meta.core.interceptors.sourcing_guard_interceptor import SourcingGuardInterceptor
         bo_framework.register_interceptor(SourcingGuardInterceptor())
+        # [S7 2026-11-21] 跨实例悬空引用写前守卫（P43）：对象声明
+        #   doc_flow.require_resolved_refs 且动作为 transitions[].action 时，
+        #   source_doc_no 指向的 uid 必须能在本实例解析。与 server.py 同位登记。
+        from meta.core.interceptors.collab_ref_guard_interceptor import CollabRefGuardInterceptor
+        bo_framework.register_interceptor(CollabRefGuardInterceptor())
         # [CURRENCY 2026-10-24] 汇率单向存储守卫（R1/R2/R3）：自反、同日镜像行、双币种启用。
         #   与 server.py create_app() 同位登记 —— 两条启动路径缺一会静默失效。
         from meta.core.interceptors.currency_rate_guard_interceptor import CurrencyRateGuardInterceptor

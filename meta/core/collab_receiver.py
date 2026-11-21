@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import logging
+from datetime import datetime, timedelta
 from typing import Any, Dict, Mapping, Optional, Set, Tuple
 
 from meta.core.change_event_types import normalize
@@ -30,6 +31,8 @@ from meta.core.collaboration_port import (
 from meta.core.tenant_context import tenant_scope
 from meta.core.uid import UidError, parse_uid, type_code_for_table
 from meta.services.change_notification_service import (
+    ChangeEventRequest,
+    ChangeNotificationService,
     reset_inbound_origin,
     set_inbound_origin,
 )
@@ -53,6 +56,15 @@ LINES_KEY = 'lines'
 
 #: 可落库的动作（canonical 过去式）；其余显式拒绝
 SUPPORTED_ACTIONS = frozenset({'created', 'updated'})
+
+#: 受理异常事件（S7.B，spec §12.19）；事件名登记见 meta/core/event_names.py
+EXCEPTION_EVENT_TYPE = 'collab.inbound_exception'
+
+#: 异常事件同键去重窗口（天）：同一 (uid, doc_version, reason) 只写 1 条
+EXCEPTION_DEDUPE_DAYS = 7
+
+#: uid 不可解析时的来源实例码兜底：非空即触发调度器「派生事件不外发」
+UNKNOWN_SENDER = 'UNKNOWN'
 
 
 def _canonical(value: Any) -> Any:
@@ -87,13 +99,15 @@ class ServiceInboundReceiver:
                 context: Optional[InboundContext] = None) -> SendResult:
         context = context or InboundContext()
         try:
-            return self._receive(document, context)
+            result = self._receive(document, context)
         except UidError as exc:
-            return self._rejected('uid_type_mismatch', str(exc))
+            result = self._rejected('uid_type_mismatch', str(exc))
         except Exception as exc:  # noqa: BLE001 - 接收端异常必须转成业务结论
             logger.error('入站落库失败: uid=%s err=%s', document.uid, exc,
                          exc_info=True)
-            return self._rejected('write_failed', str(exc))
+            result = self._rejected('write_failed', str(exc))
+        self._record_exception(document, context, result)
+        return result
 
     # ------------------------------------------------------------------
     # 内部
@@ -117,6 +131,12 @@ class ServiceInboundReceiver:
                 '%s 不属于 %s' % (type_code, meta_object.table_name),
             )
 
+        # [S7 2026-11-21] 连接级入站协议参数（spec §12.18）；
+        # 未配置策略 → 完全沿用 S6 判定。
+        policy = self._resolve_policy(context, meta_object.id)
+        if policy is not None and policy.get('action') == 'reject':
+            return self._rejected('policy_reject', meta_object.id)
+
         table = meta_object.table_name
         columns = self._ds.get_table_columns(table) or {}
         if 'uid' not in columns:
@@ -134,6 +154,15 @@ class ServiceInboundReceiver:
         # §12.16 行子表：lines 不是头表字段，先剥离再按白名单校验
         raw_lines = payload.pop(LINES_KEY, None)
         profile = getattr(meta_object, 'document_profile', None)
+
+        # §12.18 lines 闭集：require / forbid 在结构解析前判定
+        if policy is not None:
+            lines_mode = str(policy.get('lines') or 'optional')
+            if lines_mode == 'require' and raw_lines is None:
+                return self._rejected('children_missing', str(LINES_KEY))
+            if lines_mode == 'forbid' and raw_lines is not None:
+                return self._rejected('children_not_supported', str(LINES_KEY))
+
         line_plan = None
         if raw_lines is not None:
             line_plan, line_problem = self._prepare_lines(profile, raw_lines, action)
@@ -152,7 +181,8 @@ class ServiceInboundReceiver:
         try:
             with tenant_scope(tenant_id):
                 result = self._upsert(
-                    meta_object, document, data, action, sender, columns)
+                    meta_object, document, data, action, sender, columns,
+                    policy=policy)
                 if line_plan is not None \
                         and result.business_state == BUSINESS_ACCEPTED:
                     header = self._ds.find(
@@ -166,9 +196,29 @@ class ServiceInboundReceiver:
         finally:
             reset_inbound_origin(token)
 
+    def _resolve_policy(self, context: InboundContext,
+                        object_type: str) -> Optional[Dict[str, Any]]:
+        """读连接行并解析对象策略；未配置 / 读不到 → ``None``（S6 行为）。"""
+        from meta.core.collab_policy import resolve
+
+        connection_id = int(getattr(context, 'connection_id', 0) or 0)
+        if connection_id <= 0:
+            return None
+        try:
+            rows = self._ds.find(
+                'integration_connection',
+                filters={'id': connection_id}, limit=1)
+        except Exception as exc:  # noqa: BLE001 - 旧库无连接表
+            logger.debug('[collab] 读取连接行失败 id=%s: %s', connection_id, exc)
+            return None
+        if not rows:
+            return None
+        return resolve(rows[0].get('inbound_policy'), object_type)
+
     def _upsert(self, meta_object, document: OutboundDocument,
                 data: Dict[str, Any], action: str, sender: str,
-                columns: Mapping[str, Any]) -> SendResult:
+                columns: Mapping[str, Any],
+                policy: Optional[Mapping[str, Any]] = None) -> SendResult:
         table = meta_object.table_name
         # §12.17 版本列只从 document.version_field 读；报文侧唯一事实是 doc_version
         profile = getattr(meta_object, 'document_profile', None)
@@ -194,11 +244,6 @@ class ServiceInboundReceiver:
 
         row = existing[0]
         local_version = int(row.get(version_field) or 0) if versioned else 0
-        if versioned and document.doc_version < local_version:
-            return SendResult(
-                TRANSPORT_RECEIVED, BUSINESS_DISPUTED, document.uid,
-                'stale_version: %s < %s' % (document.doc_version, local_version),
-            )
         changed = {
             key: value for key, value in data.items()
             if key in row and not _same(row.get(key), value)
@@ -207,6 +252,17 @@ class ServiceInboundReceiver:
             return SendResult(
                 TRANSPORT_RECEIVED, BUSINESS_ACCEPTED, document.uid,
                 'idempotent: 白名单字段值等价',
+            )
+        # §12.18 overwrite=false：头已存在且报文值有差异 → 不更新
+        if policy is not None and policy.get('overwrite') is False:
+            return SendResult(
+                TRANSPORT_RECEIVED, BUSINESS_DISPUTED, document.uid,
+                'exists: 连接策略 overwrite=false，头部已存在',
+            )
+        if versioned and document.doc_version < local_version:
+            return SendResult(
+                TRANSPORT_RECEIVED, BUSINESS_DISPUTED, document.uid,
+                'stale_version: %s < %s' % (document.doc_version, local_version),
             )
         if versioned and document.doc_version == local_version:
             return SendResult(
@@ -376,3 +432,117 @@ class ServiceInboundReceiver:
             TRANSPORT_RECEIVED, BUSINESS_REJECTED, None,
             '%s: %s' % (reason, detail) if detail else reason,
         )
+
+    # ------------------------------------------------------------------
+    # 受理异常事件（S7.B，spec §12.19）
+    # ------------------------------------------------------------------
+    def _record_exception(self, document: OutboundDocument,
+                          context: InboundContext, result: SendResult) -> None:
+        """disputed / rejected 恰好写 1 条 ``collab.inbound_exception``。
+
+        异常记账失败不得改变业务结论（已被调用方设为最终结果）。
+        """
+        if result.business_state not in (BUSINESS_DISPUTED, BUSINESS_REJECTED):
+            return
+        try:
+            self._write_exception(document, context, result)
+        except Exception as exc:  # noqa: BLE001 - 审计旁路，不影响受理结论
+            logger.warning('[collab] 写入受理异常事件失败 uid=%s: %s',
+                           document.uid, exc)
+
+    def _write_exception(self, document: OutboundDocument,
+                         context: InboundContext, result: SendResult) -> None:
+        from meta import get_meta_object
+
+        reason = str(result.detail or '').split(':', 1)[0].strip() or 'unknown'
+        sender = (context.sender_instance or context.peer_instance_code or '')
+        sender = sender.strip()
+        if not sender:
+            try:
+                sender = parse_uid(document.uid)[0]
+            except Exception:  # noqa: BLE001 - uid 不可解析
+                sender = ''
+        sender = sender or UNKNOWN_SENDER
+
+        meta_object = get_meta_object(document.object_type)
+        object_type = getattr(meta_object, 'id', None) or document.object_type
+        object_id = 0
+        if meta_object is not None:
+            try:
+                rows = self._ds.find(
+                    meta_object.table_name,
+                    filters={'uid': document.uid}, limit=1)
+                if rows:
+                    object_id = rows[0].get('id') or 0
+            except Exception:  # noqa: BLE001 - 表不存在 / 旧库
+                object_id = 0
+
+        doc_version = int(document.doc_version or 0)
+        if self._exception_exists(document.uid, doc_version, reason, sender):
+            return
+
+        payload = {
+            'uid': document.uid,
+            'action': document.action,
+            'business_state': result.business_state,
+            'reason': reason,
+            'doc_version': doc_version,
+            'connection_id': int(getattr(context, 'connection_id', 0) or 0),
+        }
+        service = ChangeNotificationService(self._ds)
+        tenant_id = int(context.tenant_id or 0)
+
+        def _publish() -> None:
+            token = set_inbound_origin(sender)
+            try:
+                service.publish_event(ChangeEventRequest(
+                    object_type=object_type,
+                    object_id=object_id,
+                    event_type=EXCEPTION_EVENT_TYPE,
+                    payload=payload,
+                    channels=['in_app'],
+                    force=True,
+                ))
+            finally:
+                reset_inbound_origin(token)
+
+        if tenant_id > 0:
+            with tenant_scope(tenant_id):
+                _publish()
+        else:
+            _publish()
+
+    def _exception_exists(self, uid: str, doc_version: int,
+                          reason: str, sender: str) -> bool:
+        """同一 (uid, doc_version, reason) 在去重窗口内是否已写过。"""
+        cutoff = (datetime.now()
+                  - timedelta(days=EXCEPTION_DEDUPE_DAYS)).isoformat()
+        try:
+            rows = self._ds.find(
+                'change_events',
+                filters={'event_type': EXCEPTION_EVENT_TYPE},
+                order_by='id DESC', limit=50) or []
+        except Exception as exc:  # noqa: BLE001 - 旧库无事件表
+            logger.debug('[collab] 异常事件去重查询失败: %s', exc)
+            return False
+        for row in rows:
+            created = str(row.get('created_at') or '')
+            if created and created < cutoff:
+                continue
+            origin = str(row.get('origin_instance_code') or '')
+            if sender and origin and origin != sender:
+                continue
+            try:
+                payload = json.loads(row.get('payload') or '{}')
+            except ValueError:
+                continue
+            if not isinstance(payload, Mapping):
+                continue
+            if str(payload.get('uid')) != str(uid):
+                continue
+            if int(payload.get('doc_version') or 0) != int(doc_version or 0):
+                continue
+            if payload.get('reason') != reason:
+                continue
+            return True
+        return False

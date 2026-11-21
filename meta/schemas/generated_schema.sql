@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-11-21 22:05:46.525283
+-- 生成时间: 2026-11-21 23:21:35.042217
 
 -- 地址: 结构化地址库（支持对象）：国家 / 省 / 市 / 区 / 街道 / 门牌 / 邮编分列 + 格式化全文；只被引用，不承载用途 / 角色
 CREATE TABLE IF NOT EXISTS addresses (
@@ -2106,6 +2106,7 @@ CREATE TABLE IF NOT EXISTS integration_connection (
     direction VARCHAR(200) NOT NULL DEFAULT 'outbound',
     peer_instance_code VARCHAR(8),
     exchange_scope TEXT,
+    inbound_policy TEXT,
     endpoint VARCHAR(500) NOT NULL,
     auth_type VARCHAR(200) NOT NULL DEFAULT 'none',
     secret_ref VARCHAR(500),

@@ -747,7 +747,7 @@ python d:\filework\test.py --file meta/tests/test_collaboration_port.py
 |---|---|---|
 | 1 | `meta/schemas/integration_connection.yaml` | 新增 `inbound_policy`（`type: json`，`db_column: inbound_policy`，`ui: {widget: textarea}`），描述中写明闭集见 §12.18 |
 | 2 | `meta/schemas/generated_schema.sql` | `python meta/tools/sync_schema.py --generate`；`--check --against snapshot` 必须通过 |
-| 3 | 新增 `meta/migrations/v335__connection_inbound_policy.py` | `ALTER TABLE integration_connection ADD COLUMN inbound_policy TEXT`（先 `PRAGMA table_info` 幂等）；应用后查 `PRAGMA` + `schema_migrations` |
+| 3 | 新增 `meta/migrations/v338__connection_inbound_policy.py`（原计划 v335，该号已被占用） | `ALTER TABLE integration_connection ADD COLUMN inbound_policy TEXT`（先 `PRAGMA table_info` 幂等）；应用后查 `PRAGMA` + `schema_migrations` |
 | 4 | 新增 `meta/core/collab_policy.py` | `DEFAULTS`（`overwrite=true`）+ 闭集（`action`/`overwrite`/`lines`）+ `resolve(policy, object_type)` + `validate(policy, exchange_scope=None)`（依赖 registry 校验 `exchangeable` 与 `document.line_object`；`exchange_scope` 非空时校验策略对象的上界）；纯函数，无 DB |
 | 5 | `meta/services/integration_connection_service.py` | `_clean` 放行并校验 `inbound_policy`；非法 → `IntegrationConnectionError` 映射 API 400 `inbound_policy_invalid`（409 保留给重复/被引用）；保存原 JSON 不回填默认值 |
 | 6 | `meta/core/collab_receiver.py` | `_receive` 开头用 `context.connection_id` 读取连接行 → `resolve`；按 §12.18 顺序执行 `action / overwrite / lines`，版本判定固定 `dispute`；`policy is None` 保持 S6 行为不变 |
@@ -764,7 +764,7 @@ python d:\filework\test.py --file meta/tests/test_collaboration_port.py
 $env:PYTHONPATH='.'
 python meta\tools\sync_schema.py --generate
 python meta\tools\sync_schema.py --check --against snapshot
-# 临时脚本（用后删）：MigrationRunner(ds).run_migration('v335__connection_inbound_policy.py')
+# 临时脚本（用后删）：MigrationRunner(ds).run_migration('v338__connection_inbound_policy.py')
 python d:\filework\test.py --file meta/tests/test_collab_policy.py
 python d:\filework\test.py --file meta/tests/test_collab_receiver.py
 python d:\filework\test.py --file meta/tests/test_integration_connection_policy.py
@@ -772,11 +772,19 @@ python d:\filework\test.py --file meta/tests/test_collab_dangling.py
 python d:\filework\test.py --file meta/tests/test_collaboration_port.py
 ```
 
-**DB 副作用校验**：`PRAGMA table_info(integration_connection)` 含 `inbound_policy`；`schema_migrations` 新增 `v335__connection_inbound_policy.py` 一行；保存一条含 `"*"` 的策略后连接详情可原样读回；触发一次 `disputed` 后 `change_events` 多 1 条 `collab.inbound_exception`。
+**DB 副作用校验**：`PRAGMA table_info(integration_connection)` 含 `inbound_policy`；`schema_migrations` 新增 `v338__connection_inbound_policy.py` 一行；保存一条含 `"*"` 的策略后连接详情可原样读回；触发一次 `disputed` 后 `change_events` 多 1 条 `collab.inbound_exception`。
 
 **提交**：`git commit --no-verify -m "... [pm-authorized]" -- <显式路径>`；不动其他人的 dirty 文件。
 
 **本阶段明确不做**：不做乱序暂存队列；不做 hub 转发；不做行删除传播；不新增规则场景；不新建表；策略不引入表达式 / 脚本；**不实现 `hold` / `ack` / `ignore`（S8）**；不改动 S6 的版本语义与行匹配规则。
+
+**S7 实施状态（2026-11-21）**：已落库。
+- 迁移实际编号为 `v338__connection_inbound_policy.py`（`v335` 已被 `sales_order_seed` 占用）；已在开发库应用，`PRAGMA table_info(integration_connection)` 含 `inbound_policy`，`schema_migrations` 登记 SUCCESS。
+- 策略实现与规范的两处命名落位：① 拦截器按仓内命名约定落到 `meta/core/interceptors/collab_ref_guard_interceptor.py`，并在 `app_builder.with_interceptors()` 与 `meta/server.py` **两处**同时注册（缺一静默失效）；② 巡检路由落在实际承载连接端点的 `meta/api/integration_module_api.py`（同一 `/api/v2/integrations` 前缀），而非仅有 4 个旧路由的 `meta/api/integration_api.py`。
+- 异常事件在 `receive()` 出口统一记账（`disputed` / `rejected` 均覆盖，含 `_upsert` 与行同步分支）；去重按「同 `(uid, doc_version, reason)` + 同来源实例 + 7 天窗口」查 `change_events`，不依赖 `idempotency_key`（旧库无该列也能工作）；来源实例缺失时以 `parse_uid` 的实例码兜底，仍缺失则记 `UNKNOWN`，保证调度器对派生事件 `skipped`。
+- `overwrite=false` 的判定置于「值等价幂等」之后、「版本判定」之前：同值重放仍返回 `accepted/idempotent`，只有存在差异才 `disputed/exists`，避免把正常重试记成异常。
+- 测试：`test_collab_policy.py` 6 passed、`test_collab_receiver.py` 25 passed（含策略 4 + 异常事件 2）、`test_integration_connection_policy.py` 5 passed、`test_collab_dangling.py` 5 passed；回归 `test_collaboration_port.py` 42、`test_collab_source_uid.py` 8、`test_integration_connection_peer.py` 5、`test_collab_inbound_api.py` 6、`test_change_notification_service.py` 24、`test_integration_api.py` 13、`test_exchangeable_declaration.py` 5、`test_declaration_gate.py` 8、`test_declaration_consumers.py` 3、`test_doc_effect_declarations.py` 9 全绿；`sync_schema --check --against snapshot` OK。
+- 已知存量问题（与 S7 无关，未修）：`test_integration_metadata_consistency.py` 在 `change_event_dispatcher` 中导入不存在的 `DELIVERY_CHANNELS`，collection error（0 collected）。
 
 ## 14. 仍需你拍板（其余已给建议）
 

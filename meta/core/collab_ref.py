@@ -95,3 +95,120 @@ def normalize_source_ref(data_source, data: Dict[str, Any]) -> Dict[str, Any]:
     if not uid:
         return data
     return dict(data, **{SOURCE_NO_FIELD: uid})
+
+
+# ---------------------------------------------------------------------------
+# 悬空引用巡检（S7.C，spec §12.20）
+# ---------------------------------------------------------------------------
+
+_type_table_cache: Optional[Dict[str, Optional[str]]] = None
+
+
+def _table_for_type(type_code: str) -> Optional[str]:
+    """类型码 → 本实例物理表（注册表反查；未知返回 ``None``）。"""
+    global _type_table_cache
+    if _type_table_cache is None:
+        from meta.core.uid import UidError, _load_registry
+
+        try:
+            registry = _load_registry()
+        except UidError as exc:
+            logger.debug('[collab_ref] uid registry unavailable: %s', exc)
+            return None
+        _type_table_cache = {code: table for table, code in registry.items()}
+    return _type_table_cache.get(str(type_code))
+
+
+def _uid_exists(data_source, uid: str) -> bool:
+    """uid 的 type_code 对应的本地表里是否存在该 uid。"""
+    from meta.core.uid import UidError, parse_uid
+
+    try:
+        _instance, type_code, _body = parse_uid(uid)
+    except UidError:
+        return False
+    table = _table_for_type(type_code)
+    if not table:
+        return False
+    try:
+        cursor = data_source.execute(
+            'SELECT 1 FROM "%s" WHERE uid = ? LIMIT 1' % table, [uid])
+        return cursor.fetchone() is not None
+    except Exception as exc:  # noqa: BLE001 - 表不存在 / 旧库无 uid 列
+        logger.debug('[collab_ref] uid lookup failed table=%s: %s', table, exc)
+        return False
+
+
+def _referencing_tables(data_source) -> list:
+    """声明了 ``source_doc_no`` 的业务表（只看 uid 注册表内的表）。"""
+    from meta.core.uid import UidError, _load_registry
+
+    try:
+        tables = list(_load_registry())
+    except UidError as exc:
+        logger.debug('[collab_ref] uid registry unavailable: %s', exc)
+        return []
+    result = []
+    for table in tables:
+        try:
+            columns = data_source.get_table_columns(table) or {}
+        except Exception:  # noqa: BLE001 - 表不存在
+            continue
+        if SOURCE_NO_FIELD in columns:
+            result.append(table)
+    return result
+
+
+def find_dangling(data_source, table: Optional[str] = None) -> list:
+    """扫描形如 uid 但本地无对应行的 ``source_doc_no``；只读、不落表。
+
+    返回 ``[{table, id, source_doc_no}]``；``source_doc_no`` 非 uid 形态的行
+    不算悬空（可能是存量业务单号，§5.3 不阻断）。
+    """
+    from meta.core.uid import is_valid_uid
+
+    tables = [table] if table else _referencing_tables(data_source)
+    dangling = []
+    for name in tables:
+        try:
+            cursor = data_source.execute(
+                'SELECT id, source_doc_no FROM "%s" WHERE source_doc_no IS NOT NULL'
+                " AND source_doc_no <> ''" % name)
+            rows = cursor.fetchall()
+        except Exception as exc:  # noqa: BLE001 - 表不存在
+            logger.debug('[collab_ref] scan failed table=%s: %s', name, exc)
+            continue
+        for row in rows:
+            uid = str(row[1])
+            if not is_valid_uid(uid):
+                continue
+            if _uid_exists(data_source, uid):
+                continue
+            dangling.append({
+                'table': name,
+                'id': row[0],
+                'source_doc_no': uid,
+            })
+    return dangling
+
+
+def has_dangling(data_source, table: str, object_id: Any) -> bool:
+    """单行是否有悬空引用（写前守卫用；读取路径不调用）。"""
+    from meta.core.uid import is_valid_uid
+
+    if object_id in (None, '', 0):
+        return False
+    try:
+        cursor = data_source.execute(
+            'SELECT source_doc_no FROM "%s" WHERE id = ?' % table,
+            [int(object_id)])
+        row = cursor.fetchone()
+    except Exception as exc:  # noqa: BLE001 - 表不存在 / 无该列
+        logger.debug('[collab_ref] has_dangling failed table=%s: %s', table, exc)
+        return False
+    if not row or not row[0]:
+        return False
+    uid = str(row[0])
+    if not is_valid_uid(uid):
+        return False
+    return not _uid_exists(data_source, uid)

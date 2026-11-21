@@ -763,3 +763,122 @@ def test_build_document_includes_ordered_lines(lines_env):
     assert [line['line_no'] for line in document.payload['lines']] == [1, 2]
     assert document.payload['lines'][0]['item_name'] == 'A'
 
+
+# ── S7.A 连接级入站协议参数（AC-17 / AC-18）─────────────────────────────
+
+_CONNECTION_DDL = """
+    CREATE TABLE IF NOT EXISTS integration_connection (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        inbound_policy TEXT
+    )
+"""
+
+
+def _set_policy(adapter, policy):
+    """给连接行（id=1）写入 inbound_policy；空表首次插入即 id=1。"""
+    import json
+
+    adapter.execute(_CONNECTION_DDL)
+    value = policy if isinstance(policy, str) else json.dumps(
+        policy, ensure_ascii=False)
+    existing = adapter.find(
+        'integration_connection', filters={'id': 1}, limit=1)
+    if existing:
+        adapter.update('integration_connection', 1, {'inbound_policy': value})
+    else:
+        adapter.insert('integration_connection', {'inbound_policy': value})
+    adapter.commit()
+
+
+def test_policy_reject_writes_nothing(collab_env):
+    adapter, receiver = collab_env
+    _set_policy(adapter, {'*': {'action': 'reject'}})
+
+    result = receiver.receive(_document(), _context())
+
+    assert result.business_state == 'rejected'
+    assert result.detail.startswith('policy_reject')
+    assert _rows(adapter) == []
+
+
+def test_policy_overwrite_false_disputes_existing(collab_env):
+    adapter, receiver = collab_env
+    assert receiver.receive(_document(), _context()).business_state == 'accepted'
+    _set_policy(adapter, {'*': {'action': 'accept', 'overwrite': False}})
+
+    result = receiver.receive(
+        _document(action='updated', payload=_snapshot(name='改后')), _context())
+
+    assert result.business_state == 'disputed'
+    assert result.detail.startswith('exists')
+    assert _rows(adapter)[0]['name'] == '初始名称', 'overwrite=false 不得更新头部'
+
+
+def test_policy_lines_require_rejects_missing(lines_env):
+    adapter, receiver = lines_env
+    _set_policy(adapter, {
+        '*': {'action': 'accept'},
+        DOC_OBJECT: {'action': 'accept', 'lines': 'require'},
+    })
+
+    result = receiver.receive(_doc_document(), _context())
+
+    assert result.business_state == 'rejected'
+    assert result.detail.startswith('children_missing')
+    assert adapter.find(DOC_TABLE) == []
+
+
+def test_policy_lines_forbid_rejects_present(lines_env):
+    adapter, receiver = lines_env
+    _set_policy(adapter, {
+        '*': {'action': 'accept'},
+        DOC_OBJECT: {'action': 'accept', 'lines': 'forbid'},
+    })
+
+    result = receiver.receive(_doc_document([_line(1)]), _context())
+
+    assert result.business_state == 'rejected'
+    assert result.detail.startswith('children_not_supported')
+    assert adapter.find(DOC_TABLE) == []
+    assert _doc_lines(adapter) == []
+
+
+# ── S7.B 受理异常事件（AC-19）──────────────────────────────────────────
+
+def test_exception_event_written_once_per_key(collab_env):
+    import json
+
+    adapter, receiver = collab_env
+    _set_policy(adapter, {'*': {'action': 'reject'}})
+
+    first = receiver.receive(_document(), _context())
+    second = receiver.receive(_document(), _context())
+
+    assert first.business_state == 'rejected'
+    assert second.business_state == 'rejected'
+    exceptions = [
+        row for row in _events(adapter)
+        if row['event_type'] == 'collab.inbound_exception'
+    ]
+    assert len(exceptions) == 1, '同 (uid, doc_version, reason) 7 天内只写 1 条'
+    payload = json.loads(exceptions[0]['payload'])
+    assert payload['uid'] == UID
+    assert payload['reason'] == 'policy_reject'
+    assert payload['business_state'] == 'rejected'
+    assert payload['doc_version'] == 1
+    assert payload['connection_id'] == 1
+    assert exceptions[0]['origin_instance_code'] == OTHER_INSTANCE
+
+
+def test_exception_event_name_is_registered():
+    from meta.core import event_names
+    from meta.core.change_event_types import (
+        CANONICAL_EVENT_TYPES,
+        EVENT_TYPE_LABELS,
+    )
+
+    assert event_names.COLLAB_INBOUND_EXCEPTION == 'collab.inbound_exception'
+    assert event_names.is_known_event('collab.inbound_exception')
+    assert 'collab.inbound_exception' in EVENT_TYPE_LABELS
+    assert 'collab.inbound_exception' not in CANONICAL_EVENT_TYPES
+

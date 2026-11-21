@@ -135,7 +135,9 @@ KNOWN_KEYS: Dict[str, frozenset] = {
     # [C2] 声明式 doc_flow 池（TP-08 起由 doc_flow_registry 汇总）。
     # 只放行当前有消费者的字段；source_field/qty_field/note 等原语在 TP-08
     # 真正接入后再加入，避免先声明一堆无人读的键。
-    'doc_flow': frozenset({"pools"}),
+    # [S7 2026-11-21] require_resolved_refs：写前守卫要求 source_doc_no
+    # 指向的本地 uid 必须存在（默认 false，见 collab_ref_guard）
+    'doc_flow': frozenset({"pools", "require_resolved_refs"}),
     'doc_flow.pool_item': frozenset({"pool"}),
     # parse_ui_view_config（yaml_loader.py L1704-1749）
     'ui_view_config': frozenset({

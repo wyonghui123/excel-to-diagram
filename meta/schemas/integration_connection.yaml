@@ -88,6 +88,15 @@ fields:
     db_column: exchange_scope
     description: JSON 数组，允许的 object_type；空 = 全部 exchangeable 对象（只能收窄，不能越权）
     ui: {widget: textarea, title: 交换对象范围}
+  # [S7 2026-11-21] 连接级入站协议参数（spec §12.18）
+  # 闭集 {action: accept|reject, overwrite: bool, lines: require|optional|forbid}；
+  # 键只能是 "*" 或 exchangeable 对象 id；默认值只在 meta/core/collab_policy.py::DEFAULTS。
+  - id: inbound_policy
+    name: 入站协议参数
+    type: json
+    db_column: inbound_policy
+    description: JSON 对象，按对象类型声明入站动作；空 = 未配置（沿用 S6 行为）。闭集见 spec §12.18
+    ui: {widget: textarea, title: 入站协议参数}
   - id: endpoint
     name: 端点
     type: string

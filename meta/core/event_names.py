@@ -35,6 +35,9 @@ DELIVERY_TRANSIT_OVERDUE = 'delivery.transit_overdue'
 #: [T13b 2026-11-19] 在途日结不平（transit 段余额 ≠ 在途派生量）
 DELIVERY_TRANSIT_MISMATCH = 'delivery.transit_mismatch'
 
+#: [S7 2026-11-21] 跨实例受理异常（disputed / rejected；spec §12.19）
+COLLAB_INBOUND_EXCEPTION = 'collab.inbound_exception'
+
 # ── [K2 2026-11-20] 平台级 Case 内核事件（spec-platform-case §7）─────────────
 #: Case 创建成功
 CASE_OPENED = 'case.opened'
@@ -63,6 +66,7 @@ ALL_EVENTS = frozenset({
     OUTBOUND_COMPLETED,
     DELIVERY_TRANSIT_OVERDUE,
     DELIVERY_TRANSIT_MISMATCH,
+    COLLAB_INBOUND_EXCEPTION,
     CASE_OPENED,
     CASE_STAGE_CHANGED,
     CASE_ACTION_PROPOSED,

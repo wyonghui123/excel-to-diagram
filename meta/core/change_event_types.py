@@ -38,6 +38,8 @@ EVENT_TYPE_LABELS = {
     DELETED: '删除',
     STATE_CHANGED: '状态变更',
     'action_required': '待处理',
+    # [S7 2026-11-21] 跨实例受理异常（仅展示名，不进 CANONICAL_EVENT_TYPES）
+    'collab.inbound_exception': '跨实例受理异常',
 }
 
 # 别名 → canonical。键统一小写后比较。

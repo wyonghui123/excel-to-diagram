@@ -572,6 +572,10 @@ def create_app(db_path=None):
     #   与 app_builder.with_interceptors() 同位补齐 —— 缺任一启动路径都会静默失效。
     from meta.core.interceptors.sourcing_guard_interceptor import SourcingGuardInterceptor
     bo_framework.register_interceptor(SourcingGuardInterceptor())
+    # [S7 2026-11-21] 跨实例悬空引用写前守卫（P43）。
+    #   与 app_builder.with_interceptors() 同位补齐 —— 缺任一启动路径都会静默失效。
+    from meta.core.interceptors.collab_ref_guard_interceptor import CollabRefGuardInterceptor
+    bo_framework.register_interceptor(CollabRefGuardInterceptor())
     # [CURRENCY 2026-10-24] 汇率单向存储守卫（R1/R2/R3）。
     #   与 app_builder.with_interceptors() 同位补齐 —— 缺任一启动路径都会静默失效。
     from meta.core.interceptors.currency_rate_guard_interceptor import CurrencyRateGuardInterceptor
