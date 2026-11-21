@@ -1,0 +1,288 @@
+# 寻源域能力平台化 Tasks（TP-26 ~ TP-31）
+
+> 版本：v0.1（2026-11-21）
+> 对应 spec：`docs/specs/spec-sourcing-platformization-2026-11-21.md`
+> 执行约定：每个 TP 一个 commit；先跑新增测试，再跑受影响回归；只显式 `git add` 本 TP 文件；message 形如 `feat(platform-modeling): TP-xx ... [pm-authorized]`。
+> 测试唯一入口：`python d:\filework\test.py --single <path>`（禁直接 pytest）。
+> 不重启共享服务（3006/3010）；不动他人未提交文件。
+> 测试夹具优先直接构造 `SeedDeclaration(...)`（避免依赖 `load_declarations` 是否接受目录参数）；需要验证 YAML 解析时再使用真实 schema 目录。
+
+---
+
+## 批次总览
+
+| TP | 能力 | 产出 | 依赖 |
+|---|---|---|---|
+| TP-26 | C1 状态徽标回退 | `ui_view_derivation.py` + 测试 | 无 |
+| TP-27 | C2 approval 声明化 | `seed_declaration.py` / `seed_generator.py` + 测试 | 无 |
+| TP-28 | C3 菜单字段 + C3b types 透传 | `seed_generator.py` / `seed_declaration.py` + 测试 | 无 |
+| TP-29 | supplier_negotiation 全量声明 | YAML + 生成迁移 v338 + 测试 | TP-27、TP-28 |
+| TP-30 | sourcing 权限声明 + C4 守卫 | 2 YAML + 生成迁移 v339/v340 + 测试 | TP-27 |
+| TP-31 | （可选）存量菜单归一 / audit | 1–2 文件 + 测试 | TP-28~30 |
+
+**停止条件**（任一出现即暂停并回报，不连续重试）：
+1. 生成迁移与 v107 / v325 现有行存在「值不同」（非写法不同）。
+2. `check_declaration` 出现无法用声明解释的 ERROR。
+3. 需要改共享服务或触碰他人未提交文件。
+4. 迁移版本号被其他 Agent 占用且无法顺延确认。
+
+---
+
+## TP-26 状态徽标派生回退 `enum_values`
+
+**目标**：无顶层 `states` 但 `status` 字段有 `enum_values` 的对象，详情派生也返回状态块。
+
+**改动文件**
+- `meta/core/ui_view_derivation.py`（`_status_block`）
+- 新增 `meta/tests/test_status_derivation.py`
+
+**步骤**
+1. `_status_block` 保留现有 `states` 分支不动。
+2. `states` 为空时：
+   - `state_field = document_profile.state_field or 'status'`；
+   - 在 `meta_obj.fields` 找 `id == state_field` 的字段；
+   - 读取其 `enum_values`；兼容 dict 项与对象项（`value/code`、`label`、`color/category`）。
+3. 有选项则返回同结构 `{'field': state_field, 'options': [...]}`；无选项返回 `None`。
+4. `tone` 取 `color`，缺省空串；`label` 缺省回退 `value`。
+
+**新增测试**
+- `sourcing_rule`：status options = `['draft', 'active', 'inactive']`。
+- `allocation_rule`：若存在 status 字段则 options 非空（用字段存在性守卫）。
+- `customer_consignment_consumption`（有 `states`）：选项与现状一致。
+- `customer_consignment_site`（无 status）：详情无 `status` 键。
+
+**验收**
+```
+python d:\filework\test.py --single meta/tests/test_status_derivation.py
+python d:\filework\test.py --single meta/tests/test_ui_detail_derivation.py
+python d:\filework\test.py --single meta/tests/test_detail_derivation_samples.py
+```
+
+**提交**：`feat(platform-modeling): TP-26 状态徽标派生回退 enum_values [pm-authorized]`
+
+**回滚**：删除 `_status_block` 的 fallback 分支与新增测试文件。
+
+---
+
+## TP-27 approval 声明化（平台能力）
+
+**目标**：`seeds.approval` 可声明 policy / condition / step；生成器产出幂等迁移；闸门可校验。
+
+**改动文件**
+- `meta/core/seed_declaration.py`
+- `meta/core/seed_generator.py`
+- 新增 `meta/tests/test_seed_approval.py`
+
+**步骤**
+
+1. `SeedDeclaration` 增加字段：
+   ```python
+   approval: Tuple[Dict[str, Any], ...] = ()
+   ```
+2. `load_declarations` 解析：
+   ```python
+   approval=tuple(dict(item) for item in seeds.get('approval') or () if item),
+   ```
+3. `check_declaration` 增加 approval 段：
+   - 三张表任一缺失 → `WARN`（`seeds.approval.{code}`，提示先建表）。
+   - policy 按 `code` 查不到 → `ERROR`。
+   - condition 存在性（NULL 安全）：
+     ```sql
+     SELECT 1 FROM approval_policy_conditions
+     WHERE policy_id=? AND group_no=? AND field_id=? AND operator=?
+       AND IFNULL(value_text,'')=IFNULL(?,'')
+       AND IFNULL(value_number,-1)=IFNULL(?,-1)
+       AND IFNULL(value_json,'')=IFNULL(?,'')
+     ```
+   - step 按 `(policy_id, step_no)` 查不到 → `ERROR`。
+4. `seed_generator` 模板：
+   - 增加常量 `APPROVALS = {approvals}`；
+   - 增加 `_seed_approvals(conn)`，在菜单段之后、`{update_block}` 之前调用；
+   - 幂等：policy 按 `code`；condition 按步骤 3 的复合键；step 按 `(policy_id, step_no)`；
+   - policy 已存在时只补缺失 condition/step，不 UPDATE 既有行；
+   - 缺表打印 `SKIP`，不抛错；
+   - `--update` 不处理 approval。
+5. `render_migration` 传参 `approvals=_pyliteral(list(decl.approval))`。
+6. 归一化默认值：`group_no=1`、`logic='and'`、`operator='='`、`priority=100`、`status='active'`、`step_no=列表序号`、`approve_mode='any'`。
+
+**新增测试**
+- fixture：`tmp_path` 下写一个最小 YAML（`id: demo_approval`，`seeds.approval` 含 1 policy / 1 condition / 1 step）。
+- `tmp_path` 建 sqlite：`type_definitions`（`check_declaration` 前置判断需要）、`approval_policies`、`approval_policy_conditions`、`approval_policy_steps`。
+- 用 `render_migration(decl)` 写临时 `.py` 并导入，`migrate` 跑两遍：
+  - 第一次 policy/condition/step 各 +1；
+  - 第二次全部 SKIP，行数不变。
+- `check_declaration` 0 ERROR；手工删 step 后出现 1 条 ERROR。
+- 缺 approval 表时返回 WARN 且不抛异常。
+
+**验收**
+```
+python d:\filework\test.py --single meta/tests/test_seed_approval.py
+python d:\filework\test.py --single meta/tests/test_seed_generator.py
+python d:\filework\test.py --single meta/tests/test_seeds_consignment.py
+```
+
+**提交**：`feat(platform-modeling): TP-27 seeds 支持 approval 声明 [pm-authorized]`
+
+**回滚**：移除 `approval` 字段、解析、闸门段与模板函数。
+
+---
+
+## TP-28 菜单字段补全与 types 透传
+
+**目标**：`seeds.menus` 无损表达 icon/color/description/sort_order/show_in_sidebar/data_permission_hint/required_any_permission；`seeds.types` 透传 `document_role`/`direction`。
+
+**改动文件**
+- `meta/core/seed_generator.py`
+- `meta/core/seed_declaration.py`（菜单权限联动校验）
+- 新增 `meta/tests/test_menu_seed_fields.py`
+- 新增 `meta/tests/test_type_seed_fields.py`
+
+**步骤**
+
+1. 菜单 INSERT 列补全（在现有列基础上追加）：
+   `icon, color, description, sort_order, show_in_sidebar`
+   并把 `data_permission_hint`、`required_any_permission`、`is_active`、`auto_generated`
+   从硬编码改为声明值。
+   - 缺省：`''`、`''`、`''`、`0`、`1`、`{}`、`0`、`1`、`1`。
+   - `required_any_permission` 为列表时 `json.dumps`，否则写 `0`。
+   - v107 两个手写菜单声明 `auto_generated: 0`。
+2. `check_declaration` 菜单段追加：
+   - 声明菜单的每条 `required_permissions` 在 `permissions` 表不存在 → `ERROR`。
+3. `_insert_type` 的可选透传键扩展为：
+   ```python
+   ('delivery_relevant', 'description', 'document_role', 'direction')
+   ```
+   仍只在键存在时追加列，避免影响既有声明。
+4. 测试：
+   - `test_menu_seed_fields.py`：`tmp_path` 建 `menus` 表；fixture 菜单含 7 个新增字段（取 v107 的 `show_in_sidebar: 0` 与 v325 的 `icon/color/sort_order`）；跑两遍断言字段值与行数；缺权限时 `check_declaration` 报 ERROR。
+   - `test_type_seed_fields.py`：`tmp_path` 建 `type_definitions`；fixture 头类型含 `document_role='negotiation'`、`direction=1`；断言写入；再断言未声明这两个键的 fixture 生成的 INSERT 列集合不含它们。
+
+**验收**
+```
+python d:\filework\test.py --single meta/tests/test_menu_seed_fields.py
+python d:\filework\test.py --single meta/tests/test_type_seed_fields.py
+python d:\filework\test.py --single meta/tests/test_seed_generator.py
+python d:\filework\test.py --single meta/tests/test_migrations_contracts.py
+```
+
+**提交**：`feat(platform-modeling): TP-28 菜单种子字段补全与类型透传 [pm-authorized]`
+
+**回滚**：恢复菜单 INSERT 列集合与 `_insert_type` 透传列表。
+
+---
+
+## TP-29 supplier_negotiation 全量 seeds 声明化
+
+**目标**：用 YAML 声明替代 v325 的类型/序列/权限/参数/菜单/审批种子，生成独立迁移。
+
+**改动文件**
+- `meta/schemas/supplier_negotiation.yaml`（新增 `seeds`）
+- 生成 `meta/migrations/v338__supplier_negotiation_seed.py`（版本以生成时实际最大号为准）
+- 新增 `meta/tests/test_supplier_negotiation_seeds.py`
+
+**YAML 内容**（逐项对齐 `v325:234-308`）
+- `types`：
+  - `SN_RFQ`（header，`document_category: rfq`，`document_role: negotiation`，`direction: 1`，`is_default: true`，`default_type: SNL_GOODS`）
+  - `SN_RFI`（header，`document_category: rfi`，`document_role: negotiation`，`direction: 1`，`is_default: false`，`default_type: SNL_GOODS`）
+  - `SNL_GOODS`（line，`material`，`delivery_relevant: true`）
+  - `SNL_SERVICE`（line，`service`，`delivery_relevant: false`）
+- `numbering`：`RFQ`（`RFQ-{DATE:yyyymm}-{SEQ:5}`，`date_field: created_at`）。
+  - **已知限制**：`RFI` 序列仍由 v325 维护；单序列声明无法表达两条，YAML 注释留档。
+- `permissions`：11 条（`supplier_negotiation:*` 8 条、`supplier_response:*` 3 条）。
+- `control_parameters`：3 条，保持 `supplier_sourcing.*` 原名。
+- `menus`：`supplier-sourcing`，含 `icon/color/description/sort_order/parent_menu/bo_bindings/required_permissions`。
+- `approval`：`SN_AWARD`（`trigger_action: award`，`priority: 100`，1 condition `revision_no >= 0`，1 step `role:purchase_manager/any`）。
+
+**步骤**
+1. 生成前复查当前最大迁移版本（当前 337），确定输出号。
+2. `python -m meta.core.seed_generator --bo supplier_negotiation --dry-run`，与 v325 常量逐项 diff。
+3. 生成迁移文件；内容检查：
+   - 头类型 INSERT 含 `document_role/direction/is_default`；
+   - 行类型含 `delivery_relevant`；
+   - 菜单 INSERT 含 7 个展示字段；
+   - approval 段在菜单之后。
+4. 在临时 DB 连续执行两次：
+   - 第一次写入类型 4 / 序列 1 / 权限 11 / 参数 3 / 菜单 1 / policy 1 / condition 1 / step 1；
+   - 第二次全部 SKIP，行数不变。
+5. `check_declaration` 0 ERROR。
+
+**新增测试**
+- 参数化断言声明量：types 4、permissions 11、params 3、menus 1、approval 1。
+- 与 v325 常量对比：头/行类型 code 集合、权限 code 集合、参数 code 集合、菜单关键字段一致。
+- 临时 DB 双跑幂等 + `check_declaration` 0 ERROR。
+
+**验收**
+```
+python d:\filework\test.py --single meta/tests/test_supplier_negotiation_seeds.py
+python d:\filework\test.py --single meta/tests/test_supplier_sourcing.py
+python d:\filework\test.py --single meta/tests/test_supplier_sourcing_flow.py
+python d:\filework\test.py --single meta/tests/test_seeds_consignment.py
+```
+
+**提交**：`feat(platform-modeling): TP-29 supplier_negotiation 种子声明化 [pm-authorized]`
+
+**回滚**：删除生成的 v338 与 YAML `seeds` 块；v325 仍在，功能不受影响。
+
+---
+
+## TP-30 sourcing_rule / sourcing_mode_policy 权限声明化 + C4 守卫
+
+**目标**：两个寻源配置对象权限进入声明面，统一单段码；闸门提示双段旧码。
+
+**改动文件**
+- `meta/schemas/sourcing_rule.yaml`（新增 `seeds.permissions`）
+- `meta/schemas/sourcing_mode_policy.yaml`（新增 `seeds.permissions`）
+- 生成 `meta/migrations/v339__sourcing_rule_seed.py`、`v340__sourcing_mode_policy_seed.py`（或合并为一个；以生成器实际输出为准）
+- `meta/core/seed_declaration.py`（C4 守卫）
+- 新增 `meta/tests/test_sourcing_rule_seeds.py`、`meta/tests/test_permission_code_guard.py`
+
+**步骤**
+1. YAML 声明单段权限：
+   - `sourcing_rule:create/read/update/delete`
+   - `sourcing_mode_policy:create/read/update/delete`
+   （`list` 按 v249 口径并入 `read`，不单独声明。）
+2. C4：`check_declaration` 对声明码匹配 `^([a-z0-9_]+):\1_` 时追加 `WARN`，消息给出建议单段码。
+3. 生成迁移；在已有迁移链的 DB 上应全部 SKIP。
+4. 临时 DB 双跑幂等；`check_declaration` 0 ERROR。
+
+**验收**
+```
+python d:\filework\test.py --single meta/tests/test_sourcing_rule_seeds.py
+python d:\filework\test.py --single meta/tests/test_permission_code_guard.py
+python d:\filework\test.py --single meta/tests/test_sourcing_api.py
+python d:\filework\test.py --single meta/tests/test_sourcing_resolver.py
+```
+
+**提交**：`feat(platform-modeling): TP-30 寻源配置对象权限声明化 [pm-authorized]`
+
+**回滚**：删除两个 YAML `seeds` 块与生成迁移；守卫分支可独立回退。
+
+---
+
+## TP-31（可选）存量菜单归一 / 对象落地体检
+
+**决策门槛**：TP-26~TP-30 全绿，且用户确认需要统一存量 sourcing 菜单权限口径或需要 `--audit` 时执行。
+
+**内容（二选一或都做）**
+1. 存量菜单归一迁移：
+   - 把 `sourcing-rule-management` / `sourcing-mode-policy-management` 的 `required_permissions` 从双段改为单段并去重；
+   - 把两个菜单声明进各自 YAML `seeds.menus`（含 `show_in_sidebar: 0`、`data_permission_hint`）；
+   - 迁移需手写 UPDATE（生成器只 create），在文件中注明原因。
+2. `--audit`：
+   - `python -m meta.core.seed_generator --bo <bo> --audit` 只读输出能力矩阵；
+   - 不写库、不生成文件、退出码 0。
+
+**验收**：菜单行 JSON 归一后无重复、`check_declaration` 0 ERROR；audit 输出 9 项能力状态。
+
+**提交**：`feat(platform-modeling): TP-31 寻源菜单归一与落地体检 [pm-authorized]`
+
+---
+
+## 批次完成定义
+
+1. 每个 TP 独立 commit，message 含 TP 号与 `[pm-authorized]`；
+2. 新增测试 + 受影响回归全绿；
+3. 生成迁移双跑幂等（TP-29/30）；
+4. 声明对象 `check_declaration` 0 ERROR；
+5. 不删 v107 / v325，不改共享服务，不动他人文件；
+6. 最终回报：TP 清单、commit hash、测试结果、已知限制（RFI 序列、存量菜单权限口径）。
