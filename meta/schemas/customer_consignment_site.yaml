@@ -284,7 +284,6 @@ relations:
     description: 客户现场库存位置引用（必须 site）
 
 ui_view_config:
-  skip_auto_menu: true
   showChangeHistory: true
   list:
     detail_mode: drawer
@@ -334,3 +333,9 @@ ui_view_config:
       - title: 其他
         columns:
           - fields: [remark]
+
+# [C8 2026-11-21] 菜单种子：由 MenuAutoGenerator 按声明幂等落库。
+seeds:
+  bo: customer_consignment_site
+  menus:
+    - {menu_code: customer_consignment_site-list, menu_path: /customer-consignment-site, required_permissions: [customer_consignment_site:read]}

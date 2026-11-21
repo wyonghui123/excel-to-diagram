@@ -344,7 +344,6 @@ relations:
     description: 寄售所有权方（供应商伙伴）引用
 
 ui_view_config:
-  skip_auto_menu: true
   showChangeHistory: true
   list:
     detail_mode: drawer
@@ -389,3 +388,9 @@ ui_view_config:
         columns:
           - fields: [status, idempotency_key]
           - fields: [remark]
+
+# [C8 2026-11-21] 菜单种子：由 MenuAutoGenerator 按声明幂等落库。
+seeds:
+  bo: consignment_consumption
+  menus:
+    - {menu_code: consignment_consumption-list, menu_path: /consignment-consumption, required_permissions: [consignment_consumption:read]}

@@ -546,7 +546,6 @@ relations:
     description: 客户寄售地点引用
 
 ui_view_config:
-  skip_auto_menu: true
   showChangeHistory: true
   list:
     detail_mode: drawer
@@ -626,3 +625,6 @@ seeds:
     - customer_consignment_consumption:reverse
   control_parameters:
     - {code: inventory.customer_consignment_price_source, name: 客户寄售取价来源顺序, domain: inventory}
+  # [C8 2026-11-21] 菜单种子：由 MenuAutoGenerator 按声明幂等落库。
+  menus:
+    - {menu_code: customer_consignment_consumption-list, menu_path: /customer-consignment-consumption, required_permissions: [customer_consignment_consumption:read]}

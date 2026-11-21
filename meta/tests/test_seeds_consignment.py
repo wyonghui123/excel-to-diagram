@@ -8,7 +8,19 @@ import pytest
 
 pytestmark = pytest.mark.unit
 
-from meta.core.seed_declaration import load_declarations
+from meta.core.seed_declaration import check_declaration, load_declarations
+
+SCHEMA_DIR = Path(__file__).resolve().parents[1] / 'schemas'
+CONSIGNMENT_BOS = (
+    'customer_consignment_consumption',
+    'customer_consignment_site',
+    'consignment_consumption',
+)
+MENU_CODES = {
+    'customer_consignment_consumption': 'customer_consignment_consumption-list',
+    'customer_consignment_site': 'customer_consignment_site-list',
+    'consignment_consumption': 'consignment_consumption-list',
+}
 
 MIGRATION = Path(__file__).resolve().parents[1] / 'migrations' / \
     'v330__customer_consignment_seed.py'
@@ -38,6 +50,14 @@ def _temp_db(tmp_path):
         CREATE TABLE control_parameter_defs (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             code TEXT, name TEXT, domain TEXT, target_bo TEXT);
+        CREATE TABLE menus (
+            menu_code TEXT PRIMARY KEY, menu_name TEXT, menu_path TEXT,
+            page_type TEXT, object_types TEXT, primary_object_type TEXT,
+            bo_bindings TEXT, required_permissions TEXT,
+            required_any_permission INTEGER, data_permission_hint TEXT,
+            page_config TEXT, parent_menu TEXT, icon TEXT, color TEXT,
+            description TEXT, sort_order INTEGER, is_active INTEGER,
+            show_in_sidebar INTEGER, auto_generated INTEGER);
     """)
     conn.commit()
     return conn
@@ -86,3 +106,59 @@ def test_migration_is_idempotent(tmp_path):
         'permissions': 2,
         'control_parameter_defs': 1,
     }
+
+
+# ── [C8 / TP-17 2026-11-21] 菜单种子 ─────────────────────────────────────
+
+def test_menu_seed_declared_for_consignment_bos():
+    declarations = load_declarations()
+    for bo, menu_code in MENU_CODES.items():
+        assert bo in declarations, '缺少 seeds 声明: {0}'.format(bo)
+        codes = [item.get('menu_code') for item in declarations[bo].menus]
+        assert codes == [menu_code]
+
+
+def test_menu_seed_missing_reports_error(tmp_path):
+    from meta.services.menu_auto_generator import MenuAutoGenerator
+
+    conn = _temp_db(tmp_path)
+    declaration = load_declarations()['customer_consignment_site']
+    issues = check_declaration(declaration, conn)
+    assert any(issue.level == 'ERROR' and
+               issue.item.startswith('seeds.menus') for issue in issues)
+
+    # 走真实菜单落库路径（INSERT OR IGNORE），避免测试内联 raw SQL。
+    MenuAutoGenerator().persist_to_db(conn, [{
+        'menu_code': 'customer_consignment_site-list',
+        'menu_name': '客户寄售地点管理',
+        'menu_path': '/customer-consignment-site',
+    }], force=True)
+    issues = check_declaration(declaration, conn)
+    assert not [i for i in issues if i.item.startswith('seeds.menus')]
+    conn.close()
+
+
+def test_menu_auto_generator_is_idempotent(tmp_path):
+    from meta.core.yaml_loader import (
+        load_yaml_file, parse_aspects_yaml, parse_shared_properties,
+    )
+    from meta.services.menu_auto_generator import MenuAutoGenerator
+
+    shared = parse_shared_properties(str(SCHEMA_DIR))
+    aspects = parse_aspects_yaml(str(SCHEMA_DIR))
+    generator = MenuAutoGenerator()
+    menus = [
+        generator.generate_object_list_menu(load_yaml_file(
+            str(SCHEMA_DIR / '{0}.yaml'.format(bo)),
+            shared_props=shared, aspects_defs=aspects))
+        for bo in CONSIGNMENT_BOS
+    ]
+    assert [menu['menu_code'] for menu in menus] == \
+        [MENU_CODES[bo] for bo in CONSIGNMENT_BOS]
+
+    conn = _temp_db(tmp_path)
+    generator.persist_to_db(conn, menus, force=True)
+    generator.persist_to_db(conn, menus, force=True)
+    count = conn.execute('SELECT COUNT(*) FROM menus').fetchone()[0]
+    conn.close()
+    assert count == len(CONSIGNMENT_BOS)

@@ -460,6 +460,12 @@ python d:\filework\test.py --single meta/tests/test_consignment_consumption.py
 - 三个寄售 BO 去掉 `skip_auto_menu: true` 或显式声明菜单项。
 - 验收：菜单种子幂等；E2E 菜单可见。
 
+**实测（2026-11-21）**：
+- `SeedDeclaration` 新增 `menus` 并解析 `seeds.menus`；`check_declaration` 校验 `menu_code` 是否已落 `menus` 表（缺表 `WARN`，缺行 `ERROR`）。
+- 三个寄售 BO（客户消耗 / 客户站点 / 供应商消耗）补 `seeds.menus` 并移除 `skip_auto_menu: true`，菜单由 `MenuAutoGenerator` 的 `INSERT OR IGNORE` 路径产出。
+- 新增 3 条测试：声明可读、缺菜单报 `ERROR`、生成器连续执行两次行数不变；`test_seeds_consignment.py` 6 条全绿（此前整文件被 raw-SQL 守卫静默 skip，已改走真实落库路径）。
+- E2E 菜单可见未在本批次跑（需前端环境），留待集成回归。
+
 ---
 
 ## 4. 横切约定

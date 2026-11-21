@@ -46,6 +46,7 @@ class SeedDeclaration:
     permissions: Tuple[str, ...] = ()
     control_parameters: Tuple[Dict[str, Any], ...] = ()
     doc_flow: Tuple[Dict[str, Any], ...] = ()
+    menus: Tuple[Dict[str, Any], ...] = ()
 
 
 def _normalize_params(items: Sequence[Any]) -> Tuple[Dict[str, Any], ...]:
@@ -80,6 +81,7 @@ def load_declarations(schema_dir: Optional[Path] = None) -> Dict[str, SeedDeclar
             permissions=tuple(seeds.get('permissions') or ()),
             control_parameters=_normalize_params(seeds.get('control_parameters')),
             doc_flow=tuple(dict(item) for item in seeds.get('doc_flow') or () if item),
+            menus=tuple(dict(item) for item in seeds.get('menus') or () if item),
         )
     return declarations
 
@@ -172,6 +174,20 @@ def check_declaration(decl: SeedDeclaration, handle) -> List[Any]:
             issues.append(_issue(
                 ERROR, decl.bo, 'seeds.doc_flow.{0}'.format(rule_id),
                 'YAML 已声明 doc_flow 规则但库中不存在', '补 doc_flow_rule 种子'))
+
+    for item in decl.menus:
+        code = item.get('menu_code')
+        if not code:
+            continue
+        if not _table_exists(handle, 'menus'):
+            issues.append(_issue(
+                WARN, decl.bo, 'seeds.menus.{0}'.format(code),
+                '菜单表不存在，跳过菜单种子校验', '确认菜单同步已执行'))
+            continue
+        if _one(handle, 'SELECT 1 FROM menus WHERE menu_code=?', (code,)) is None:
+            issues.append(_issue(
+                ERROR, decl.bo, 'seeds.menus.{0}'.format(code),
+                'YAML 已声明菜单但库中不存在', '执行 MenuAutoGenerator 同步'))
     return issues
 
 
