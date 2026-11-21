@@ -1,6 +1,7 @@
 # Specification：跨实例对象身份与单据协作
 
-> 版本 v1.2（2026-11-21，收紧 uid 覆盖范围：单据头 + 主数据；行/配置/关系/平台对象不参与）。上位设计见
+> 版本 v1.3（2026-11-21，S4 改为「寄生于既有集成事实表」：不新建回执/文档表，投递与回执落 `notification_deliveries`）。
+> 上一版 v1.2（收紧 uid 覆盖范围：单据头 + 主数据；行/配置/关系/平台对象不参与）。上位设计见
 > [cross-instance-process-design-2026-11-21.md](./cross-instance-process-design-2026-11-21.md)。
 > 本文只规定「可实施、可验收」的部分；行业论证不在此重复。
 
@@ -10,8 +11,8 @@
 |---|---|
 | 全局唯一 `uid` 的格式、生成、回填、索引 | 跨实例消息投递实现（HTTP / MQ） |
 | `exchangeable` 可交换性声明与 CI 校验 | 跨租户 B2B 的信任模型与签名 |
-| 引用侧 `source_doc_uid` 的口径 | 权限体系改造 |
-| `LocalPort` 契约与验收测试骨架 | `RemotePort` 的具体协议 |
+| 引用侧 `source_doc_no` 的口径（存来源 uid） | 权限体系改造 |
+| `InstanceExchangePort` 契约与验收测试骨架（LocalTransport） | `B2bTransport` 的具体协议与签名 |
 
 ## 2. 术语
 
@@ -35,10 +36,10 @@
 | FR-4 | `uid` 可从字符串解析出实例码，用于路由与追责 | P0 |
 | FR-5 | 对象可在 schema 中声明 `exchangeable: true`；未声明的默认 `false` | P0 |
 | FR-6 | 跨边界引用只能指向 `exchangeable: true` 的对象（CI 强制） | P0 |
-| FR-7 | 引用侧字段统一为 `source_doc_uid`，禁止新增 `source_system_id` | P1 |
+| FR-7 | 引用侧 `source_doc_no` 统一存来源 uid，禁止新增 `source_system_id` | P1 |
 | FR-8 | 存量数据回填：生成顺序稳定、可重入、可校验 | P0 |
 | FR-9 | 实例迁移时导入保留原 `uid`，不重新发号 | P1 |
-| FR-10 | `LocalPort` 与 `RemotePort` 共用同一份契约测试（本期只实现 Local） | P1 |
+| FR-10 | `InstanceExchangePort` 的 Local / B2B 共用同一份契约测试（本期只实现 LocalTransport） | P1 |
 
 ### 3.2 非功能需求
 
@@ -94,8 +95,8 @@
 | 对象 | 字段 | 类型 | 约束 |
 |---|---|---|---|
 | 所有「单据头 + 主数据」对象 | `uid` | TEXT(40) | NOT NULL、UNIQUE |
-| 引用侧表 | `source_doc_uid` | TEXT(40) | 可空；非空时须能解析出实例码 |
-| 引用侧表 | `source_doc_type` | TEXT | 保留现有 |
+| 引用侧表 | `source_doc_no`（已有列） | 沿用 TEXT(40) | 语义改为存来源 uid；非空时须能解析出实例码 |
+| 引用侧表 | `source_doc_type` / `source_doc_id` | 保留现有 | 本地解析键；展示单号按 id 反查 |
 
 `ulid_body` 由 `meta/core/uid.py` 进程内生成（无 DB 依赖）；**不复用** `number_sequence_engine`，原因见 §4.1。
 
@@ -104,7 +105,7 @@
 | 索引 | 目的 |
 |---|---|
 | `ux_<table>_uid`（UNIQUE） | 唯一性约束 + 按 uid 反查 |
-| `ix_<table>_src_uid`（引用侧） | 按上游 uid 查下游单据 |
+| `ix_<table>_src_no`（引用侧） | 按上游 uid（存于 `source_doc_no`）查下游单据 |
 
 ## 5. 行为契约
 
@@ -124,9 +125,9 @@
 
 | 场景 | 结果 |
 |---|---|
-| `source_doc_uid` 指向 `exchangeable: true` 的表 | 通过 |
+| `source_doc_no` 指向 `exchangeable: true` 的表 | 通过 |
 | 指向内部对象（如行表） | **CI 失败** |
-| `source_doc_uid` 无法解析实例码 | 写入时拒绝 |
+| `source_doc_no` 无法解析实例码 | 写入时保持原值（不阻断），计入悬空引用日检 |
 
 ## 6. 回填与迁移
 
@@ -158,6 +159,8 @@
 | AC-6 | 回填脚本连跑 3 次，结果一致（幂等） |
 | AC-7 | 存量边界引用表回填后，唯一性与非空校验通过 |
 | AC-8 | 迁移导出→导入后，`uid` 与原值完全一致 |
+| AC-9 | 视图/写锚声明 `exchangeable` → CI 失败；缺状态字段/单号列/行子表的对象声明 → CI 失败 |
+| AC-10 | 契约测试：`LocalTransport` 全绿、`B2bTransport` 按接口跳过；同 `message_id` 重投不产生二次投递/事件；同幂等键不同 payload → `disputed` |
 
 ## 9. 分阶段交付
 
@@ -166,7 +169,7 @@
 | S1 | 生成器 + 框架盖章 + 索引 + 回填 + AC-1/2/3/6/7 | 否（只增列） |
 | S2 | `exchangeable` 声明 + CI 引用校验 + AC-4/5 | 否 |
 | S3 | 引用侧 `source_doc_no` 口径升级为来源 uid（不新增列）+ AC-8 | 否（值等价） |
-| S4 | `LocalPort` + 契约测试骨架 + AC-10 | 否（本地直调） |
+| S4 | `InstanceExchangePort` + `LocalTransport` + 契约测试骨架 + AC-9/AC-10 | 否（本地直调） |
 
 ## 10. 风险与对策
 
@@ -203,23 +206,47 @@
 
 依据：GitLab 的路径 redirect 只在原路径未被占用时有效；Salesforce merge 用 `masterRecordId` 指向主记录、旧 ID 不自动重定向——**重定向是有条件的，不能当永久保证**。
 
-### 12.3 版本与身份分离
-- `uid` **不含版本**；版本独立为 `doc_version`（整数，每次业务变更 +1）；
-- 跨边界消息体为 `(uid, doc_version, action)`，接收方以 `(uid, doc_version, action)` 做幂等键；
-- 并发更新用 `If-Match: <doc_version>` 语义，冲突返回 409 而非覆盖。
+### 12.3 版本与身份分离（两层幂等）
 
-依据：FHIR 的 `meta.versionId` 映射为弱 ETag，身份是 `type + logical id`，版本不属于身份。
+| 层 | 键 | 承载 | 作用 |
+|---|---|---|---|
+| 传输层 | `message_id` | `notification_deliveries.id`（远程时随报文发送） | 网络重试不产生第二次投递 |
+| 业务层 | `(uid, doc_version, action)` | `notification_deliveries` 行 + `payload_hash` | 同一业务动作不重复执行 |
 
-### 12.4 幂等窗口写死
-- 窗口 **7 天**（Stripe 为 ≥24 小时，我们取更长以覆盖对账周期）；
-- 窗口内重复请求：返回**首次**的状态码与响应体；
-- 同 key 但参数哈希不同：**409**，不执行；
-- 窗口外：**409 + 提示重新取号**，不做“静默重放”。
+- `uid` **不含版本**；版本独立为 `doc_version`（整数，每次业务变更 +1，映射业务表 `version`）；
+- 并发更新用 `If-Match: <doc_version>` 语义，冲突返回 409 而非覆盖；
+- `action` **不新增词表**，直接取对象 `transitions[].action`；
+- `Object_type` 取 `MetaObject.id`；报文快照取 `field_sets`（优先 `export_min`）。
 
-### 12.5 送达凭证（不能以 HTTP 200 结案）
-- 新增 `collab_receipt(uid, doc_version, action, receiver_instance, receipt_type, payload_hash, received_at, signed)`；
-- `RemotePort` 发送后进入 `sent`；收到回执才转 `accepted`；超时 → `disputed`；
-- 跨租户场景要求**签名回执**（对应 AS2 MDN / Peppol AS4 的非否认回执）。
+依据：FHIR 的 `meta.versionId` 映射为弱 ETag，身份是 `type + logical id`，版本不属于身份；Stripe / Salesforce 的「重试复用同一消息 ID」对应投递行主键不变。
+
+### 12.4 幂等窗口与结论
+
+- 业务幂等窗口 **7 天**（Stripe 为 ≥24 小时，我们取更长以覆盖对账周期）；
+- 窗口内同键同 `payload_hash`：返回**首次**结论，不重复执行；
+- 同键但 `payload_hash` 不同：**`disputed`**（409 语义），不执行；
+- 窗口外：**`disputed` + 提示重新取号**，不做「静默重放」；
+- 传输层不受 7 天限制：以投递记录保留期为准，`message_id` 已存在即视为重复投递。
+
+### 12.5 送达凭证（寄生于投递事实表）
+
+**不新建回执表**。`notification_deliveries` 是「送达某个订阅方了吗」的唯一承载，跨实例投递是其 `target_type=system` 的特例。扩列（YAML 先行）：
+
+| 列 | 类型 | 语义 |
+|---|---|---|
+| `message_id` | string(64) | 传输级唯一，默认 = 行 `id`；远程重试复用 |
+| `payload_hash` | string(64) | canonical JSON 的 sha256，用于同键不同参检测 |
+| `business_state` | string(20) | `none / accepted / disputed / rejected / in_progress` |
+| `receipt_type` | string(20) | `none / transport / business / signed` |
+| `receipt_payload` | text | 回执原文（签名回执时保留原文） |
+| `signed` | boolean | 是否为签名回执（AS4 NRR 对应物） |
+| `received_at` | datetime | 回执到达时刻 |
+
+**状态分离**：`status` 仍是投递状态机（`pending/sending/delivered/failed/dead/skipped`），`business_state` 是业务受理结论；两列互不覆盖，不做派生列冗余。
+
+- `LocalTransport`：同步 `delivered + accepted`，`receipt_type=none`；
+- `B2bTransport`：发送后 `delivered`（传输已送达），等回执再写 `business_state`；超时 → `disputed`；
+- 「传输回执」不等于「业务受理」（Peppol MLR），`receipt_type` 区分两者。
 
 ### 12.6 引用完整性
 - **同库**：引用列删除策略三选一并显式声明（`restrict` / `set_null` / `cascade`），**禁止默认 cascade**；Salesforce 的 lookup 默认是 `SetNull`，与我们「默认保守」一致；
@@ -230,7 +257,7 @@
 `NumberSequenceEngine.allocate()` 在事务内直接抛错，因此 uid 必须进程内生成（§4.1）。这条是**实现约束**，不是偏好——任何「用号段表发 uid」的方案都不可行。
 
 ### 12.8 `exchangeable` 的撤销
-- 撤销前必须校验**外部引用计数为 0**（含 `collab_receipt` 与 `dangling_refs`）；
+- 撤销前必须校验**外部引用计数为 0**（含 `notification_deliveries` 回执与 `dangling_refs`）；
 - 撤销后历史引用**只读保留**，不删除；
 - 撤销记录写入 schema 变更历史，CI 对「撤销后仍被引用」报错。
 
@@ -286,17 +313,97 @@
 
 **S3 实施状态（2026-11-21）**：写路径已接线（单条 + 批量）；回填工具 `--check` 实测当前库只有 `deliveries` 具备三列且无存量非空值（其余引用表使用 `order_no` 等各自列名，不在本口径内），故本次回填为 **0 改写**；后续写入由 `_stamp_source_uid` 自动归一。`receipts_pre_v267_backup` 等备份表已从扫描中排除。
 
-### S4 协作端口骨架
+### S4 跨实例投递骨架（元数据先行，不建表）
+
+**原则**：配置在 YAML（唯一事实），事实落既有四张表，代码只做搬运；**不新建回执表 / 文档镜像表**。
+
+#### S4.1 事实层复用映射
+
+| 职责 | 承载（已有） | 说明 |
+|---|---|---|
+| 业务变更事实 | `change_events` | **不加 `uid` / `doc_version`**；投递时按 `(object_type, object_id)` 用 `collab_ref` 解析 uid 与业务表 `version`，避免事实表冗余 |
+| 投递 / 重试 / 回执 | `notification_deliveries` | 一行 = 一次 `事件 × 订阅 × 通道 × 目标`；行 `id` 即传输级 `message_id`，重试复用同一行 |
+| 跨实例消耗边 | `doc_flow_edges` | 启用预留列 `source_instance_id / target_instance_id / derive_key`（Phase 3 已预留） |
+| 入站原始行 | `import_staging_rows` | 入站先 staging 再 upsert（可选，失败可重放） |
+
+依据：[spec-integration-module-2026-11-15.md](../spec-integration-module-2026-11-15.md) §3 单一事实模型（硬约束）。
+
+#### S4.2 配置层（字面量只允许在 YAML）
+
+| 需要的东西 | 唯一来源 | 禁止 |
+|---|---|---|
+| 连接 / 方向 / 渠道 | `integration_connection`（`channel_type` 已含 `b2b`） | 代码里写字面量 |
+| 是否可跨实例 | `exchangeable`（S2） | 在代码里维护对象白名单 |
+| 动作词表 | 对象 `transitions[].action` | 新建 `CollaborationAction` 枚举 |
+| 报文快照 | 对象 `field_sets`（优先 `export_min`）+ `export_visible` | Port 自定义 payload 结构 |
+| 版本 | 业务表 `version`（与 `update_with_version` 同源） | 事件表另存版本 |
+| 回执 / 投递状态 | `notification_delivery.yaml` 的 `enum_values`（S4.4 扩列） | Python 常量枚举 |
+
+#### S4.3 运行层接口
+
+```python
+class InstanceExchangePort(Protocol):
+    def deliver(self, delivery_id: int) -> DeliveryOutcome: ...
+    def receive(self, envelope: InboundEnvelope) -> ReceiveOutcome: ...
+
+class DeliveryOutcome:
+    status: str            # notification_deliveries.status
+    business_state: str    # none / accepted / disputed / rejected / in_progress
+    message_id: str
+    detail: str
+```
+
+`deliver(delivery_id)` 步骤：
+
+1. 读投递行；`status in (delivered, skipped)` → 直接返回首次结论（传输幂等）；
+2. 由 `event_id` 取 `change_events`，用 `(object_type, object_id)` 解析 `uid`、`version`；
+3. 校验对象 `exchangeable`；按 `field_sets` 生成全量快照并算 `payload_hash`；
+4. 按连接发送（Local：内存 sink；B2B：`NotImplementedError`）；
+5. 回写 `status / business_state / attempts / message_id / payload_hash`。
+
+`receive(envelope)` 步骤：
+
+1. `message_id` 去重 → 已存在直接返回首次结论；
+2. `(uid, doc_version, action)` + `payload_hash` 去重 → hash 不同即 `disputed`；
+3. 按 uid **upsert**（`doc_version` 小于现值 → `accepted` 但不改数据）；
+4. 写 `change_events` + `doc_flow_edges`（跨实例边写 uid 与实例列）；
+5. 返回业务回执，写回投递行 `business_state / receipt_* / received_at`。
+
+#### S4.4 YAML → 迁移 → 代码的实施顺序
 
 | 步骤 | 触点 | 说明 |
 |---|---|---|
-| 1 | 新增 `meta/core/collaboration_port.py` | 协议 + `LocalPort`；`RemotePort` 仅留接口，抛 `NotImplementedError` |
-| 2 | 新增 `collab_receipt` 表 | §12.5 字段；**延后到 RemotePort 落地时创建**，LocalPort 阶段不建空表 |
-| 3 | 契约测试 | 同一组用例参数化跑 Local（全绿）与 Remote（skip） |
-| 4 | 验收 | AC-10 |
+| 1 | `meta/schemas/notification_delivery.yaml` | 追加 §12.5 七列与 `business_state / receipt_type` 枚举，`message_id` 建部分唯一索引 |
+| 2 | `generated_schema.sql` + `sync_schema --check` | 先 YAML 后生成，禁止手写 DDL |
+| 3 | `meta/migrations/v331__cross_instance_delivery.py` | `ALTER TABLE` 加列（可空）+ 部分唯一索引 `WHERE message_id IS NOT NULL` |
+| 4 | 新增 `meta/core/collaboration_port.py` | Protocol + `LocalTransport` + `B2bTransport`（抛 `NotImplementedError`） |
+| 5 | 新增 `meta/tests/test_collaboration_port.py` | S4.5 契约矩阵 |
+| 6 | `meta/tests/test_integration_metadata_consistency.py` | 断言新枚举 ⊆ YAML、`business_state` 与 `status` 取值无交集 |
+
+#### S4.5 契约测试矩阵（参数化 transport）
+
+| # | 用例 | 期望 |
+|---|---|---|
+| 1 | deliver 待发送行 | `delivered + accepted`，`message_id` 落库 |
+| 2 | 重复 deliver 同一行 | `receive` 调用次数仍为 1，结论同首次 |
+| 3 | receive 同 `message_id` 两次 | 第二次幂等返回，不新增事件/边 |
+| 4 | 同幂等键、不同 `payload_hash` | `disputed`，不写事件 |
+| 5 | receive 旧 `doc_version` | `accepted` 且业务表不变 |
+| 6 | payload 不可 JSON 序列化 | `failed` + `last_error`，无半状态 |
+| 7 | uid 格式非法 | `failed`（`UidError`），不发送 |
+| 8 | `B2bTransport` 全方法 | `NotImplementedError`，签名与 Protocol 一致 |
+
+#### S4.6 明确不做
+
+- 不实现 HTTP/MQ 传输、签名回执、7 天窗口（`B2bTransport` 阶段）；
+- 不把 uid / 版本冗余进 `change_events`；
+- 不新建 `collab_receipt`、不建文档镜像表；
+- 不改业务表写路径（`deliver` / `receive` 复用既有 insert/update 与 tenant/uid 盖章）。
 
 ## 14. 仍需你拍板（其余已给建议）
 
 1. **实例码命名**：建议 `地区+序号`（如 `SZ01`），长度上限 8；一旦分配不可回收（拆分后旧码进退役列表）。
 2. **`type_code` 是否暴露给客户**：若会出现在对外接口/导出文件里，需要一次命名评审——它比 uid 主体更难改。
 3. **是否接受 uid 不可读**：打印、客服沟通仍用业务单号；若业务希望「客户能看懂的全局号」，则需另设对外编号，不与 uid 混用。
+4. **首个真实传输通道**：`b2b / rest / file` 三选一（S4 只留接口）；选定后才决定是否需要 `signed` 回执与网关依赖。
+5. **入站可信范围**：是否只接受 `integration_connection` 已配置对端的 `instance_code`；建议默认只信任已配置对端，其余进 `disputed`。
