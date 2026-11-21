@@ -25,6 +25,7 @@ from meta.core.document_lifecycle import (
     LifecycleHooks,
 )
 from meta.core.tenant_sql_guard import apply_tenant_scope
+from meta.services.inventory_aging_service import InventoryAgingService
 from meta.services.inventory_guard_service import InventoryError
 
 logger = logging.getLogger(__name__)
@@ -715,56 +716,72 @@ class CustomerConsignmentService:
     # ------------------------------------------------------------------
     def balance(self, customer_id: Any = None, item_id: Any = None,
                 site_id: Any = None) -> List[Dict[str, Any]]:
-        """客户现场仓余额：customer + site + location + item 维度聚合。"""
+        """客户现场仓余额：customer + site + location + item 维度聚合。
+
+        [C10 2026-11-21] 余额口径复用平台库龄服务 ``InventoryAgingService.report()``，
+        本服务不再持有聚合 SQL；站点/customer 维度由本对象自己的映射表解析。
+        """
         if not (self._table_exists(SITE_TABLE)
                 and self._table_exists(BALANCE_TABLE)):
             return []
-        clauses = [
-            "b.stock_segment_type = 'owned'",
-            "b.stock_status = 'unrestricted'",
-            's.is_active = 1',
-        ]
+        clauses = ['is_active = 1']
         params: List[Any] = []
         if _to_int(customer_id):
-            clauses.append('s.customer_account_id = ?')
+            clauses.append('customer_account_id = ?')
             params.append(_to_int(customer_id))
-        if _to_int(item_id):
-            clauses.append('b.item_id = ?')
-            params.append(_to_int(item_id))
         if _to_int(site_id):
-            clauses.append('s.id = ?')
+            clauses.append('id = ?')
             params.append(_to_int(site_id))
-        sql = (
-            'SELECT s.customer_account_id AS customer_account_id, '
-            '       s.id AS site_id, b.location_id AS location_id, '
-            '       b.item_id AS item_id, 0 AS uom_id, '
-            '       SUM(b.qty_on_hand) AS qty, 0.0 AS amount '
-            '  FROM %s b '
-            '  JOIN %s s ON s.location_id = b.location_id '
-            ' WHERE %s '
-            ' GROUP BY s.customer_account_id, s.id, b.location_id, b.item_id '
-            ' ORDER BY s.customer_account_id, s.id, b.item_id'
-            % (BALANCE_TABLE, SITE_TABLE, ' AND '.join(clauses)))
         try:
-            rows = self.ds.query(sql, params)
-        except Exception as exc:  # noqa: BLE001 - 余额表结构差异
-            logger.debug('[customer_consignment] 余额聚合失败: %s', exc)
+            sites = self.ds.query(
+                'SELECT id, org_id, customer_account_id, location_id '
+                '  FROM %s WHERE %s' % (SITE_TABLE, ' AND '.join(clauses)),
+                params)
+        except Exception as exc:  # noqa: BLE001 - 站点表结构差异
+            logger.debug('[customer_consignment] 站点解析失败: %s', exc)
             return []
-        # 余额表无金额 / 单位列（spec 与平台现状偏差），uom 取物料基本单位
-        uom_by_item = self._item_base_uom([row['item_id'] for row in rows])
-        result = []
-        for row in rows:
-            item = _to_int(row.get('item_id'))
-            result.append({
-                'customer_account_id': _to_int(row.get('customer_account_id')),
-                'site_id': _to_int(row.get('site_id')),
-                'location_id': _to_int(row.get('location_id')),
-                'item_id': item,
-                'uom_id': uom_by_item.get(item, 0),
-                'qty': round(float(row.get('qty') or 0), 6),
-                'amount': 0.0,
-            })
-        return result
+        if not sites:
+            return []
+
+        site_by_location = {
+            _to_int(site.get('location_id')): site for site in sites}
+        org_ids = sorted({_to_int(site.get('org_id')) for site in sites
+                          if _to_int(site.get('org_id'))})
+        aging = InventoryAgingService(self.ds)
+        totals: Dict[tuple, float] = {}
+        for org_id in org_ids:
+            try:
+                report = aging.report(org_id=org_id,
+                                      stock_status='unrestricted')
+            except Exception as exc:  # noqa: BLE001 - 余额表结构差异
+                logger.debug('[customer_consignment] 库龄余额复用失败 org=%s: %s',
+                             org_id, exc)
+                continue
+            for row in report.get('rows') or []:
+                if str(row.get('stock_segment_type') or '') != 'owned':
+                    continue
+                site = site_by_location.get(_to_int(row.get('location_id')))
+                if site is None:
+                    continue
+                item = _to_int(row.get('item_id'))
+                if _to_int(item_id) and item != _to_int(item_id):
+                    continue
+                key = (_to_int(site.get('customer_account_id')),
+                       _to_int(site.get('id')),
+                       _to_int(row.get('location_id')), item)
+                totals[key] = totals.get(key, 0.0) + \
+                    float(row.get('qty_on_hand') or 0)
+
+        uom_by_item = self._item_base_uom([key[3] for key in totals])
+        return [{
+            'customer_account_id': key[0],
+            'site_id': key[1],
+            'location_id': key[2],
+            'item_id': key[3],
+            'uom_id': uom_by_item.get(key[3], 0),
+            'qty': round(qty, 6),
+            'amount': 0.0,
+        } for key, qty in sorted(totals.items())]
 
     def _item_base_uom(self, item_ids: List[Any]) -> Dict[int, int]:
         ids = sorted({_to_int(item) for item in item_ids if _to_int(item)})

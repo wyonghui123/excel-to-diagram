@@ -437,6 +437,12 @@ python d:\filework\test.py --single meta/tests/test_consignment_consumption.py
 - `customer_consignment_service.balance()` 改调 `InventoryAgingService.detail()`，新增维度参数 `customer_id` / `site_id`（`inventory_aging_service.py:248`），不新增聚合 SQL。
 - 验收：`test_customer_consignment_balance.py`（5 条）与新旧结果逐行相等。
 
+**实测（2026-11-21）**：
+- `balance()` 已移除自有聚合 SQL，改为复用 `InventoryAgingService.report()`：站点映射表解析 `customer_id / site_id`，按 `org_id` 调平台库龄报表，内存归并 `owned + unrestricted` 余额。
+- `detail()` 是**单键 FIFO 钻取**（需 org + 全部余额键），不适合列表级余额；列表级复用 `report()`，单键精确对账仍可另调 `detail()`。
+- `test_customer_consignment_balance.py` 5 条全绿，聚合结果与旧 SQL 逐行相等（含 segment/status 过滤与 uom 回填）。
+
+
 ### TP-16 单一发布单元骨架（S3）
 
 - 新增 `meta/core/declaration_package.py`：`build_manifest(bo_list)`（元数据文件 + seeds + 依赖闭包 JSON）；`verify(manifest)` dry-run。

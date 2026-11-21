@@ -108,7 +108,9 @@ CREATE TABLE customer_consignment_sites (
 CREATE TABLE inventory_balances (
     id INTEGER PRIMARY KEY AUTOINCREMENT, org_id INTEGER, location_id INTEGER,
     item_id INTEGER, qty_on_hand REAL, stock_segment_type TEXT,
-    stock_status TEXT
+    stock_status TEXT, batch_id INTEGER, project_id INTEGER,
+    project_task_id INTEGER, sales_order_line_id INTEGER,
+    owner_party_id INTEGER, first_received_date TEXT
 );
 CREATE TABLE items (id INTEGER PRIMARY KEY, base_uom INTEGER);
 """
