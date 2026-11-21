@@ -60,6 +60,20 @@ def test_core_business_tables_are_tenant_scoped():
         assert not tenancy.is_tenant_scoped(table), f"{table} 属属性域例外表"
 
 
+def test_undeclared_table_defaults_to_tenant_scoped():
+    """B2 反向默认：未登记的新表按租户表处理，避免新 BO 静默变成跨租户可见。"""
+    assert tenancy.is_tenant_scoped('zz_brand_new_bo_table') is True
+    assert tenancy.is_tenant_scoped('') is False
+
+
+def test_schema_declared_tenant_tables_are_registered():
+    """schema 默认归类的表必须进入租户集合（平台表与 exempt 由加载时剔除）。"""
+    from meta.core.tenant_tables_generated import SCHEMA_TENANT_TABLES
+
+    effective = SCHEMA_TENANT_TABLES - tenancy.PLATFORM_TABLES - tenancy.EXEMPT_TABLES
+    assert effective <= tenancy.TENANT_SCOPED_TABLES
+
+
 def test_global_dictionaries_are_platform():
     """全局标准字典：所有租户共享同一份，不参与行级租户过滤（2026-11-18 复核）。"""
     for table in ("regions", "incoterms"):

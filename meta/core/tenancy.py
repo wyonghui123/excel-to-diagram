@@ -10,6 +10,8 @@
 
 from __future__ import annotations
 
+from meta.core.tenant_tables_generated import SCHEMA_EXEMPT_TABLES, SCHEMA_TENANT_TABLES
+
 PLATFORM_TENANT_ID = 0
 DEFAULT_TENANT_ID = 1
 TENANT_TYPES = ("platform", "self", "customer")
@@ -55,7 +57,7 @@ EXEMPT_TABLES = frozenset({
 })
 
 # 其余全部业务/身份/平台能力运行表：P1 迁移统一加 tenant_id 并回填 1。
-TENANT_SCOPED_TABLES = frozenset({
+LEGACY_TENANT_TABLES = frozenset({
     "addresses",
     "adjustments",
     "allocation_results",
@@ -255,12 +257,24 @@ TENANT_SCOPED_TABLES = frozenset({
     "workflows",
 })
 
+# B2：schema 声明为真源（tools/gen_tenant_tables.py 生成），手工清单只作历史存量，取并集不丢表。
+# 平台表优先于默认归类，保证三个集合仍然互斥。
+EXEMPT_TABLES = (EXEMPT_TABLES | SCHEMA_EXEMPT_TABLES) - PLATFORM_TABLES
+TENANT_SCOPED_TABLES = (LEGACY_TENANT_TABLES | SCHEMA_TENANT_TABLES) - PLATFORM_TABLES - EXEMPT_TABLES
+
 ALL_TABLES = PLATFORM_TABLES | EXEMPT_TABLES | TENANT_SCOPED_TABLES
 
 
 def is_tenant_scoped(table: str) -> bool:
-    """该表是否参与行级租户隔离（EXEMPT 与 PLATFORM 均返回 False）。"""
-    return table in TENANT_SCOPED_TABLES
+    """该表是否参与行级租户隔离（**反向默认**：未登记的表按租户表处理）。
+
+    平台层与 EXEMPT 表返回 False；其余一律 True，由调用方再用
+    ``has_tenant_column`` 探针确认表上确有 ``tenant_id`` 列。
+    这样新 BO 即使忘了登记，也不会默认变成跨租户可见。
+    """
+    if not table:
+        return False
+    return table not in PLATFORM_TABLES and table not in EXEMPT_TABLES
 
 
 def resolve_tenant_db(tenant_id: int) -> str:

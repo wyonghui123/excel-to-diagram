@@ -10,6 +10,8 @@ on:
       - 'meta/core/schema_generator.py'
       - 'meta/core/yaml_loader.py'
       - 'meta/tools/sync_schema.py'
+      - 'tools/gen_tenant_tables.py'
+      - 'meta/core/tenant_tables_generated.py'
   push:
     branches: [ main ]
     paths:
@@ -17,6 +19,8 @@ on:
       - 'meta/core/schema_generator.py'
       - 'meta/core/yaml_loader.py'
       - 'meta/tools/sync_schema.py'
+      - 'tools/gen_tenant_tables.py'
+      - 'meta/core/tenant_tables_generated.py'
   workflow_dispatch:
 
 jobs:
@@ -44,6 +48,10 @@ jobs:
     - name: Check schema drift
       run: |
         python -m meta.tools.sync_schema --check --against snapshot
+
+    - name: Check tenant table registry drift
+      run: |
+        python tools/gen_tenant_tables.py --check
 
     - name: How to fix
       if: failure()

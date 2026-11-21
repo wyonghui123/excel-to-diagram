@@ -39,7 +39,7 @@
 | A5 | 缓存 / 导出 / 批量 / 异步 | 分散在各服务；异步链路缺少租户上下文 | 统一从 scope 对象取，禁止全局读取 | 无统一入口 | P1 |
 | A6 | 数据库层兜底 | 无 RLS / 触发器 / 生成列；`resolve_tenant_db()` 当前恒返回主库（[tenancy.py](../../../meta/core/tenancy.py#L261)） | **弱等价**兜底（适配器 + 视图 + 生成列）；SQLite 无行级机制，**达不到 RLS 强度** | 底座能力缺失；迁 PG 三触发：①出现无法收口的裸 SQL 通道 ②同库混租 ③合规要求可证明隔离 | P2 |
 | B1 | Schema 生成注入 | `tenancy: tenant` 已入 yaml；`sync_schema --check --against snapshot` 可校验单源 | DDL / 索引 / 唯一键 / 视图由声明统一生成 | 生成器尚未覆盖约束与视图 | P1 |
-| B2 | 新表分类 | `tenancy.py` 手工维护三张表清单 | **默认租户表**；`tenancy: shared` 需显式声明 + 理由（反向默认） | 手工清单 197 张 vs yaml 声明 14 张（93% 低估） | P1 |
+| B2 | 新表分类 | ✅ 2026-11-21：`tools/gen_tenant_tables.py` 从 schema 生成 `tenant_tables_generated.py`，手工清单只作存量并集；`is_tenant_scoped()` 改为**反向默认**（未登记 = 租户表） | 新 BO **建表 + 写 schema 即自动纳入**，无需登记代码 | 改写器仍用显式集合；`shared` 声明尚无首个案例 | P1 |
 | B3 | 破坏性变更拦截 | 本次检查仅比对缺失/类型/CHECK；未拦截 DROP/ALTER | 迁移 lint：DROP / 收窄类型 / 去列需显式白名单 | 无 | P1 |
 | C1 | 静态门禁（**辅助防线，非主力**） | 有 `tools/scan_ai_content.py`；CI 有 lint / schema-check / tests / docs-ci | 新增 SQL 缺租户谓词即失败 | 无租户专用规则；正则在 f-string 上误报；只能兜住可被正则识别的通道 | P1 |
 | C2 | 新域脚手架 | 无统一脚手架 | 新服务自动生成 Scope 对象 + 两租户测试 | 无 | P1 |

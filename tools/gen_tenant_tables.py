@@ -1,0 +1,111 @@
+# -*- coding: utf-8 -*-
+"""从 meta/schemas/*.yaml 生成租户表清单（B2）。
+
+规则（反向默认）：
+- ``tenancy: tenant``   → 租户表
+- ``tenancy: exempt``   → 豁免表（沿用旧 tenant_id 语义或按 org 隔离）
+- ``tenancy: shared``   → 共享表，**必须**同时写 ``tenancy_reason``
+- 未声明 ``tenancy``    → **默认租户表**（不再默认共享）
+
+产物：meta/core/tenant_tables_generated.py（提交到仓库，导入零解析成本）。
+
+用法：
+    python tools/gen_tenant_tables.py            # 重新生成
+    python tools/gen_tenant_tables.py --check     # 只校验，漂移则 exit 1
+"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+
+import yaml
+
+ROOT = Path(__file__).resolve().parents[1]
+SCHEMA_DIR = ROOT / 'meta' / 'schemas'
+TARGET = ROOT / 'meta' / 'core' / 'tenant_tables_generated.py'
+
+HEADER = '''# -*- coding: utf-8 -*-
+"""租户表清单（自动生成，请勿手改）。
+
+来源：meta/schemas/*.yaml，生成器：tools/gen_tenant_tables.py
+规则：未声明 tenancy 的表默认按租户表处理；shared 必须写 tenancy_reason。
+平台表在 tenancy.py 加载时被剔除（PLATFORM_TABLES 优先），本文件只记录 schema 声明结果。
+"""
+
+'''
+
+
+def collect():
+    tenant, exempt, shared, skipped = set(), set(), set(), []
+    for path in sorted(SCHEMA_DIR.glob('*.yaml')):
+        try:
+            doc = yaml.safe_load(path.read_text(encoding='utf-8'))
+        except Exception as e:  # noqa: BLE001 - 单个文件损坏不应中断生成
+            skipped.append('%s(%s)' % (path.name, e))
+            continue
+        if not isinstance(doc, dict):
+            skipped.append('%s(non-dict)' % path.name)
+            continue
+        table = doc.get('table_name')
+        if not table:
+            skipped.append('%s(no table_name)' % path.name)
+            continue
+        tenancy = str(doc.get('tenancy') or '').strip().lower()
+        if tenancy == 'exempt':
+            exempt.add(table)
+        elif tenancy == 'shared':
+            if not doc.get('tenancy_reason'):
+                raise SystemExit('shared table without tenancy_reason: %s' % path.name)
+            shared.add(table)
+        else:
+            tenant.add(table)
+    return tenant, exempt, shared, skipped
+
+
+def render(tenant, exempt, shared):
+    def block(name, values, comment):
+        lines = ['%s = frozenset({  # %s' % (name, comment)]
+        lines.extend('    %r,' % v for v in sorted(values))
+        lines.append('})')
+        return '\n'.join(lines)
+
+    return (
+        HEADER
+        + block('SCHEMA_TENANT_TABLES', tenant, '显式 tenant + 未声明（默认租户）')
+        + '\n\n'
+        + block('SCHEMA_EXEMPT_TABLES', exempt, 'tenancy: exempt')
+        + '\n\n'
+        + block('SCHEMA_SHARED_TABLES', shared, 'tenancy: shared（需 tenancy_reason）')
+        + '\n'
+    )
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--check', action='store_true')
+    args = parser.parse_args()
+
+    tenant, exempt, shared, skipped = collect()
+    content = render(tenant, exempt, shared)
+
+    if args.check:
+        current = TARGET.read_text(encoding='utf-8') if TARGET.exists() else ''
+        if current != content:
+            print('[gen_tenant_tables] DRIFT: %s 需要重新生成' % TARGET.name)
+            return 1
+        print('[gen_tenant_tables] OK tenant=%d exempt=%d shared=%d'
+              % (len(tenant), len(exempt), len(shared)))
+        return 0
+
+    TARGET.write_text(content, encoding='utf-8')
+    print('[gen_tenant_tables] wrote %s tenant=%d exempt=%d shared=%d skipped=%d'
+          % (TARGET.name, len(tenant), len(exempt), len(shared), len(skipped)))
+    for item in skipped[:10]:
+        print('  skipped: %s' % item)
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

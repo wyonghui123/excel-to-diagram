@@ -22,7 +22,7 @@ import os
 from typing import Any, Optional
 
 from meta.core.interceptors.base import Interceptor
-from meta.core.tenancy import PLATFORM_TENANT_ID, TENANT_SCOPED_TABLES
+from meta.core.tenancy import PLATFORM_TENANT_ID, is_tenant_scoped
 
 logger = logging.getLogger(__name__)
 
@@ -66,9 +66,9 @@ class TenantIsolationInterceptor(Interceptor):
 
     def should_execute(self, context) -> bool:
         table = getattr(getattr(context, 'meta_object', None), 'table_name', None)
-        if not table or table not in TENANT_SCOPED_TABLES:
+        if not table or not is_tenant_scoped(table):
             return False
-        # 兼容历史/最小测试库：表上确实有 tenant_id 列才启用隔离
+        # 反向默认：未登记的表也按租户表处理，但表上必须确有 tenant_id 列
         return _has_tenant_column(getattr(context, 'data_source', None), table)
 
     # ------------------------------------------------------------------
