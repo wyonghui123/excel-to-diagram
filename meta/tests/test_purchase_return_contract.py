@@ -195,3 +195,41 @@ def test_statuses_for_basis_mapping():
     assert statuses_for_basis('posted') == ('posted',)
     assert statuses_for_basis('posted+draft') == ('draft', 'posted')
     assert statuses_for_basis(None) == ('posted',)
+
+
+# ------------------------------------------------------ 契约额度解释器（R3d-C）
+
+def test_limit_decision_line_qty_boundary_allows_equal():
+    contract = {'limit': {'source': 'reference_line.qty'}}
+    decision = rps.evaluate_line_limit(
+        contract, source_line={'qty': 10}, used=6, increment=4)
+    assert decision.applicable is True
+    assert decision.allowed is True
+    assert (decision.cap, decision.total) == (10.0, 10.0)
+
+
+def test_limit_decision_line_qty_rejects_overflow():
+    contract = {'limit': {'source': 'shipment_line.qty'}}
+    decision = rps.evaluate_line_limit(
+        contract, source_line={'qty': 10}, used=9, increment=2)
+    assert decision.allowed is False
+    assert decision.total == 11.0
+
+
+def test_limit_decision_net_arrived_subtracts_rejected():
+    contract = {'limit': {'source': 'delivery_line.net_arrived_qty'}}
+    decision = rps.evaluate_line_limit(
+        contract, source_line={'arrived_qty': 10, 'rejected_qty': 3},
+        used=7, increment=0.5, epsilon=1e-9)
+    assert decision.cap == 7.0
+    assert decision.allowed is False
+
+
+def test_limit_decision_skips_when_source_not_line_level():
+    assert rps.evaluate_line_limit(
+        {'limit': {'source': 'posted_qty'}},
+        source_line={'qty': 1}, used=99, increment=99).applicable is False
+    assert rps.evaluate_line_limit(
+        {}, source_line={'qty': 1}, used=99, increment=99).applicable is False
+    assert rps.evaluate_line_limit(
+        None, source_line={}, used=0, increment=0).allowed is True

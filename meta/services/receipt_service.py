@@ -682,13 +682,16 @@ class ReceiptService:
         # R-RV-5：累计实收不得超过来源行数量
         limit_source = ((contract.get('limit') or {}).get('source') or '')
         if limit_source.endswith('.qty'):
+            from meta.services.reverse_policy_service import evaluate_line_limit
             already = self._reverse_received_qty(
                 source_line_id, header.get('source_doc_type'),
                 exclude_line_id=line.get('id'))
-            limit_qty = float(source_line.get('qty') or 0)
-            if already + received > limit_qty:
+            decision = evaluate_line_limit(contract, source_line=source_line,
+                                           used=already, increment=received)
+            if decision.applicable and not decision.allowed:
                 raise ReceiptError(
-                    '累计收货 %.4f 超过来源行数量 %.4f' % (already + received, limit_qty),
+                    '累计收货 %.4f 超过来源行数量 %.4f'
+                    % (decision.total, decision.cap),
                     field_name='qty_received', rule='RV_RECEIVE_EXCEEDED')
 
         return {'line': line, 'shipment_line': source_line,
@@ -824,16 +827,18 @@ class ReceiptService:
         # R-RV-19：同一 group_by 键的累计已退量（含本单）≤ 原行净到货量
         limit = contract.get('limit') or {}
         if str(limit.get('source') or '').endswith('net_arrived_qty'):
+            from meta.services.reverse_policy_service import evaluate_line_limit
             group_by = limit.get('group_by') or []
             already = self._reverse_consumed_qty(
                 source_line_id, limit, exclude_line_id=line.get('id'),
                 item_id=(line.get('item_id') if 'item_id' in group_by else None))
-            available = (float(source_line.get('arrived_qty') or 0)
-                         - float(source_line.get('rejected_qty') or 0))
-            if already + received > available + 1e-9:
+            decision = evaluate_line_limit(contract, source_line=source_line,
+                                           used=already, increment=received,
+                                           epsilon=1e-9)
+            if decision.applicable and not decision.allowed:
                 raise ReceiptError(
                     '退货数量超过可退量（可退 %s，已退 %s，本次 %s）'
-                    % (available, already, received),
+                    % (decision.cap, decision.used, decision.increment),
                     field_name='qty_received', rule='RV_RETURN_OVER_LIMIT')
 
         return {'line': line, 'source_line': source_line, 'origin': origin,

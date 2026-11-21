@@ -11,7 +11,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, NamedTuple, Optional
 
 import yaml
 
@@ -219,3 +219,56 @@ def lint_reverse_policies(policies: Optional[List[Dict[str, Any]]] = None) -> Li
                 errors.append("%s: enabled 契约 edge.rule 必填" % prefix)
 
     return errors
+
+
+# ---------------------------------------------------------------------------
+# 额度判定（契约解释器）
+#
+# 形态固定为「父行额度 + 已用量」，由 `limit.source` 决定上限取值来源；
+# 已用量由调用方按 `limit.basis` / `limit.group_by` 聚合后传入，本层不访问 DB。
+# 这样 receipt / purchase_return 等多处调用点共用同一判定，避免各写一份
+# `source.endswith(...)` 分支。
+# ---------------------------------------------------------------------------
+
+
+class LimitDecision(NamedTuple):
+    """额度判定结果。`applicable=False` 表示该契约未声明行级额度。"""
+
+    applicable: bool
+    allowed: bool
+    cap: float
+    used: float
+    increment: float
+
+    @property
+    def total(self) -> float:
+        """本次记录后的累计量。"""
+        return self.used + self.increment
+
+
+def _resolve_line_cap(source: str, source_line: Dict[str, Any]) -> Optional[float]:
+    """按 `limit.source` 解析行级上限；非行级来源返回 None（由调用方自行处理）。"""
+    if not source:
+        return None
+    if source.endswith("net_arrived_qty"):
+        return (float(source_line.get("arrived_qty") or 0)
+                - float(source_line.get("rejected_qty") or 0))
+    if source.endswith(".qty"):
+        return float(source_line.get("qty") or 0)
+    return None
+
+
+def evaluate_line_limit(contract: Optional[Dict[str, Any]], *,
+                        source_line: Dict[str, Any],
+                        used: float, increment: float,
+                        epsilon: float = 0.0) -> LimitDecision:
+    """判定「已用量 + 本次量」是否超过父行额度。
+
+    `epsilon` 用于浮点容差：`used + increment > cap + epsilon` 才算超限。
+    """
+    limit = (contract or {}).get("limit") or {}
+    cap = _resolve_line_cap(str(limit.get("source") or ""), source_line or {})
+    if cap is None:
+        return LimitDecision(False, True, 0.0, float(used), float(increment))
+    allowed = (float(used) + float(increment)) <= cap + float(epsilon)
+    return LimitDecision(True, allowed, cap, float(used), float(increment))
