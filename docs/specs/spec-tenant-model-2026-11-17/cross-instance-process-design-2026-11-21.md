@@ -258,3 +258,23 @@
 | 不可解析（纯 ULID） | `01J8Z...` | 必须补 `source_system_id`，否则不知道该去哪个实例查 |
 
 结论：**选可解析 uid，就不需要 `source_system_id`**——实例归属直接从 uid 前缀解析，路由和追责都够了。人看的单号（`PO-2026-0001`）继续保留，两者可以不同。
+
+### 12.6 更多独立核实（跨机构标准与传统系统）
+
+| 系统/标准 | 本地 ID | 全局标识 | 引用侧存什么 | 官方依据 |
+|---|---|---|---|---|
+| **HL7 FHIR** | `Resource.id` 原文限定「同一服务器内同类型资源唯一」 | 跨服务器引用必须用**绝对 URL**；或 `Reference.identifier`（业务标识） | 绝对 URL / Business Identifier | [FHIR R5 Resource](https://www.hl7.org/fhir/R5/resource.html)、[References](https://www.hl7.org/fhir/R5/references.html) |
+| **HL7 v2** | 标识符值本身 | **assigning authority**（命名空间）给出唯一性，官方原文即「This scheme gives the identifier uniqueness」 | 值 + assigning authority | [IHE TF 附录 E](https://profiles.ihe.net/ITI/TF/Volume2/ch-E.html) |
+| **Peppol / UBL** | `cbc:ID` 只在**卖方记录范围**内唯一 | 叠加发送方 participant ID（endpoint）才全局唯一；UBL 另有可选 `cbc:UUID`（PINT-SG 强制） | ID + 发送方身份 | [Peppol BIS 3.0](https://docs.peppol.eu/poacc/billing/3.0/syntax/ubl-invoice/) |
+| **Oracle NetSuite** | `internalid`（系统内） | `externalid`（外部应用设置） | 两个身份维度并存；upsert 只按 externalId 匹配，且禁止传 internalid | [NetSuite IDs](https://docs.oracle.com/en/cloud/saas/netsuite/ns-online-help/section_N3432681.html) |
+| **SAP** | 数值主键 + `LOGSYS`（引用侧） | GUID 字段（`GUID_16`/`RAW16`） | 两套并存 | 公开字典页需登录，**未找到一手来源** |
+| **DICOM** | 无独立本地键 | `SOP Instance UID` = 组织根 + 唯一后缀，跨站点/厂商/设备唯一 | UID 即身份 | [DICOM PS3.5 §9](https://dicom.nema.org/medical/dicom/current/output/chtml/part05/chapter_9.html) |
+
+**反例（值得知道代价）**：Microsoft Dataverse 直接用**全局 GUID 当主键**，官方推荐用 alternate key（业务列唯一组合）来接外部系统，理由写得很直白——**「external system doesn't store the GUID IDs」**（[alternate keys](https://learn.microsoft.com/en-us/power-apps/maker/data-platform/define-alternate-keys-reference-records)）。GUID 主键的问题是不可读、索引膨胀，最终仍要补一层业务键。
+
+### 12.7 判断
+
+1. **「本地 id + 全局标识 + 引用存全局标识」是跨机构系统的主流做法**，不是我们自创：FHIR、HL7 v2、Peppol、NetSuite、SAP 全部如此。
+2. 我们的「可解析 uid（实例码-类型-序号）」对应的是 **HL7 v2 的 assigning authority** 与 **Peppol 的 ID + 发送方**：靠命名空间获得全局唯一。纯 ULID 对应 DICOM 的路线：全局唯一但不可解析、不可路由。
+3. 反面教材是 Dataverse：一步到位用 GUID 主键，最后还得补业务键接外部系统——**先做全局主键，往往等于做两次**。
+4. 因此 12.4 的方案（本地 id 不动 + 11 张单据头加 uid + 引用处存 uid）与行业一致，可以定稿。
