@@ -1,5 +1,6 @@
 # 租户隔离与多实例运维：基础设施建设路线图（2026-11）
 
+> ⚠️ **本文件的条目排序已被 [architecture-rebaseline-2026-11-21.md](./architecture-rebaseline-2026-11-21.md) §4 取代**（2026-11-21 重新定基）；条目内容多数保留，位置与优先级变化见该文 §5。阅读顺序：先看定基文，再回本文件查条目细节。
 > 版本：v1.0（2026-11-21）
 > 定位：把 [industry-research-agent-era-2026-11-21.md](./industry-research-agent-era-2026-11-21.md) 的研究结论落成**可验收的工程能力清单**。
 > 上游：[spec.md](./spec.md)（租户模型主结论）、[TODOS.md](../../TODOS.md)（P0 租户归属）、[tasks.md](./tasks.md)（T7 全量审计）。
