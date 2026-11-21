@@ -7781,6 +7781,15 @@ class ImportExportService:
                                 else:
                                     logger.warning(f"[Import] 未找到父对象: {parent_info['parent_type']}.code={parent_code}")
 
+            # [P1-10 2026-11-21] 受限导入注入父单据字段（如 negotiation_id）。
+            # 父键后写覆盖，避免上传文件篡改父单据；字段不存在则忽略。
+            _parent_fields = context.get('parent_fields') or {}
+            if _parent_fields:
+                _valid_field_ids = {f.id for f in obj.fields}
+                record.update({
+                    key: value for key, value in _parent_fields.items()
+                    if key in _valid_field_ids})
+
             # [FIX 2026-06-16 BMRD] 先过滤, 再做动态 FK 解析
             # 之前 FK 解析在过滤之前, 导致解析出来的 target_id (import_visible=false) 被过滤掉
             # 导致创建时报 "关联对象ID 不能为空" 错
@@ -8194,6 +8203,16 @@ class ImportExportService:
             conflict_key = obj.import_export.conflict_key
 
         if conflict_key:
+            # [P1-10 2026-11-21] 支持逗号分隔组合键（如 negotiation_id, line_no）。
+            conflict_fields = [
+                part.strip() for part in str(conflict_key).split(',')
+                if part.strip()]
+            if len(conflict_fields) > 1:
+                existing = self._find_by_conflict_values(
+                    object_type, conflict_fields, record, version_id)
+                if existing:
+                    return existing
+                return self._find_by_unique_index(object_type, record, version_id)
             key_value = record.get(conflict_key)
             if key_value is not None:
                 return self._find_by_key(object_type, conflict_key, key_value, version_id)
@@ -8237,6 +8256,38 @@ class ImportExportService:
             # [SYMBOL] 传入 version_id，只在指定版本内查找
             return self._find_by_composite_key(object_type, bk_fields, key_values, version_id)
 
+    def _find_by_conflict_values(self, object_type: str, fields: List[str],
+                                 record: Dict[str, Any],
+                                 version_id: Optional[int] = None):
+        """按逗号分隔的组合冲突键查找现有记录（P1-10 导入 upsert）。
+
+        组合键任一为空时返回 None，交由调用方回退到唯一索引查找。
+        """
+        try:
+            obj_meta = registry.get(object_type)
+            if not obj_meta:
+                return None
+            values = []
+            for field_id in fields:
+                value = record.get(field_id)
+                if (value is None or value == '') and field_id == 'version_id':
+                    value = version_id
+                if value is None or value == '':
+                    return None
+                values.append(value)
+            where = ' AND '.join('{0} = ?'.format(f) for f in fields)
+            sql = 'SELECT * FROM {0} WHERE {1} LIMIT 1'.format(
+                obj_meta.table_name, where)
+            cursor = self.data_source.execute(sql, tuple(values))
+            row = cursor.fetchone()
+            if not row:
+                return None
+            columns = [item[0] for item in cursor.description]
+            return dict(zip(columns, row))
+        except Exception as exc:  # noqa: BLE001 - 查询失败按未命中处理
+            logger.warning(f"[Import] _find_by_conflict_values failed: {exc}")
+            return None
+
     def _find_by_unique_index(self, object_type: str, record: Dict[str, Any],
                               version_id: Optional[int] = None) -> Optional[Dict[str, Any]]:
         """[FIX BUG-V053b 2026-07-10] 用 unique index 字段查找已存在记录
@@ -8260,6 +8311,8 @@ class ImportExportService:
                 index_fields = []
                 if isinstance(index, dict):
                     index_type_str = index.get('type', '')
+                    if not index_type_str and index.get('unique'):
+                        index_type_str = 'unique'
                     index_fields = index.get('fields', [])
                 else:
                     idx_type = getattr(index, 'index_type', None)

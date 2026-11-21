@@ -25,7 +25,7 @@
 """
 from typing import Optional
 
-from flask import Blueprint
+from flask import Blueprint, request
 
 from meta.api._response_contract import error_response, ok
 from meta.api.decorators import require_permission
@@ -38,13 +38,17 @@ from meta.api.pricing_api import (
     _req_int,
 )
 from meta.services.auth_middleware import get_current_user, login_required
-from meta.services.supplier_award_service import award as award_service
+from meta.services.supplier_award_service import (
+    award as award_service,
+    reopen_award,
+)
 from meta.services.supplier_compare_service import build_comparison
 from meta.services.supplier_negotiation_service import (
     SupplierSourcingError,
     cancel as cancel_negotiation,
     close as close_negotiation,
     convert_to_rfq,
+    create_from_requisition,
     publish as publish_negotiation,
     start_evaluation,
 )
@@ -52,9 +56,20 @@ from meta.services.supplier_response_service import (
     submit_response,
     withdraw_response,
 )
+from meta.services.supplier_sourcing_import_service import (
+    LINE_OBJECT,
+    SUPPLIER_OBJECT,
+    cleanup_upload,
+    import_children,
+    save_upload,
+)
 
 supplier_sourcing_bp = Blueprint(
     'supplier_sourcing', __name__, url_prefix='/api/v2/supplier-sourcing')
+
+#: 请购转寻源的薄适配蓝图（spec §19.1）。
+requisition_sourcing_bp = Blueprint(
+    'requisition_sourcing', __name__, url_prefix='/api/v2/requisitions')
 
 _data_source: Optional[object] = None
 
@@ -94,6 +109,16 @@ def _fail(exc: Exception):
     raise exc
 
 
+def _optional_text(value, field: str, limit: int = 200) -> str:
+    """可选文本参数：空白归空串，超长报 400。"""
+    if _is_blank(value):
+        return ''
+    text = str(value).strip()
+    if len(text) > limit:
+        raise _ParamError('{0} 不能超过 {1} 个字符'.format(field, limit))
+    return text
+
+
 # ----------------------------------------------------------------------
 # 比价
 # ----------------------------------------------------------------------
@@ -131,10 +156,19 @@ def publish(negotiation_id: int):
 @login_required
 @require_permission('supplier_negotiation:update')
 def close(negotiation_id: int):
-    """关闭谈判：published → closed。"""
+    """关闭谈判：published → closed（无中标结论与原因写入审计）。
+
+    请求体（可空）：
+        conclusion  选填  关闭结论（≤200 字符）
+        reason      选填  关闭原因
+    """
     try:
+        body = _json_body()
+        conclusion = _optional_text(body.get('conclusion'), 'conclusion')
+        reason = _optional_text(body.get('reason'), 'reason')
         return ok(close_negotiation(
-            _ds(), negotiation_id, user_id=_user_id()))
+            _ds(), negotiation_id, user_id=_user_id(),
+            conclusion=conclusion, reason=reason))
     except (SupplierSourcingError, _ParamError) as exc:
         return _fail(exc)
 
@@ -168,16 +202,19 @@ def start_negotiation_evaluation(negotiation_id: int):
 @login_required
 @require_permission('supplier_negotiation:update')
 def cancel(negotiation_id: int):
-    """取消谈判（头 + 行置 cancelled，审计记录原因）。
+    """取消谈判（头 + 行置 cancelled，审计记录结论/原因）。
 
     请求体（可空）：
-        reason  选填  取消原因
+        conclusion  选填  取消结论（≤200 字符）
+        reason      选填  取消原因
     """
     try:
-        reason = _json_body().get('reason')
-        reason = '' if _is_blank(reason) else str(reason).strip()
+        body = _json_body()
+        conclusion = _optional_text(body.get('conclusion'), 'conclusion')
+        reason = _optional_text(body.get('reason'), 'reason')
         return ok(cancel_negotiation(
-            _ds(), negotiation_id, user_id=_user_id(), reason=reason))
+            _ds(), negotiation_id, user_id=_user_id(),
+            reason=reason, conclusion=conclusion))
     except (SupplierSourcingError, _ParamError) as exc:
         return _fail(exc)
 
@@ -231,6 +268,24 @@ def award(negotiation_id: int):
         return _fail(exc)
 
 
+@supplier_sourcing_bp.route(
+    '/negotiations/<int:negotiation_id>/award/reopen', methods=['POST'])
+@login_required
+@require_permission('supplier_negotiation:award')
+def reopen_award_route(negotiation_id: int):
+    """撤销授标：awarded → evaluating（下游单据须已 draft/cancelled）。
+
+    请求体（可空）：
+        reason  选填  撤销原因
+    """
+    try:
+        reason = _optional_text(_json_body().get('reason'), 'reason')
+        return ok(reopen_award(
+            _ds(), negotiation_id, user_id=_user_id(), reason=reason))
+    except (SupplierSourcingError, _ParamError) as exc:
+        return _fail(exc)
+
+
 # ----------------------------------------------------------------------
 # 报价
 # ----------------------------------------------------------------------
@@ -268,5 +323,90 @@ def withdraw(response_id: int):
     try:
         return ok(withdraw_response(
             _ds(), response_id, user_id=_user_id()))
+    except (SupplierSourcingError, _ParamError) as exc:
+        return _fail(exc)
+
+
+# ----------------------------------------------------------------------
+# 受限 Excel 导入（spec §16.2 / §19.3）
+# ----------------------------------------------------------------------
+def _run_import(negotiation_id: int, object_type: str):
+    """公共导入流程：保存临时文件 → 校验/写入 → 清理。"""
+    path = None
+    try:
+        path = save_upload(request.files.get('file'))
+        return ok(import_children(
+            _ds(), negotiation_id, object_type, path,
+            mode=(request.form.get('mode') or 'preview'),
+            conflict_strategy=(request.form.get('conflict_strategy')
+                               or 'upsert'),
+            user_id=_user_id()))
+    except (SupplierSourcingError, _ParamError) as exc:
+        return _fail(exc)
+    finally:
+        cleanup_upload(path)
+
+
+@supplier_sourcing_bp.route(
+    '/negotiations/<int:negotiation_id>/lines/import', methods=['POST'])
+@login_required
+@require_permission('supplier_negotiation:update')
+def import_lines(negotiation_id: int):
+    """导入谈判需求行（仅草稿；`mode=preview|execute`）。"""
+    return _run_import(negotiation_id, LINE_OBJECT)
+
+
+@supplier_sourcing_bp.route(
+    '/negotiations/<int:negotiation_id>/suppliers/import', methods=['POST'])
+@login_required
+@require_permission('supplier_negotiation:update')
+def import_suppliers(negotiation_id: int):
+    """导入受邀供应商（仅草稿；`mode=preview|execute`）。"""
+    return _run_import(negotiation_id, SUPPLIER_OBJECT)
+
+
+# ----------------------------------------------------------------------
+# 请购转寻源（薄适配：转调供应商寻源服务）
+# ----------------------------------------------------------------------
+@requisition_sourcing_bp.route(
+    '/<int:requisition_id>/to-sourcing', methods=['POST'])
+@login_required
+@require_permission('supplier_negotiation:create')
+def to_sourcing(requisition_id: int):
+    """把已批准请购的选定行转为一张 draft 询价单。
+
+    请求体：
+        line_ids         必填  请购行 id 数组
+        buyer_user_id    必填  采购员用户 id
+        due_at           必填  报价截止时间
+        negotiation_type 选填  rfq（默认）/ rfi
+        supplier_ids     选填  受邀供应商 id 数组
+        visibility_mode  选填  open / blind / sealed
+        title / currency_id / award_outcome / remarks  选填
+    """
+    try:
+        body = _json_body()
+        line_ids = body.get('line_ids')
+        if not isinstance(line_ids, list) or not line_ids:
+            raise _ParamError('line_ids 必须为非空数组')
+        line_ids = [_as_int(v, 'line_ids') for v in line_ids]
+        _req_int(body, 'buyer_user_id')
+        if _is_blank(body.get('due_at')):
+            raise _ParamError('due_at 不能为空')
+
+        payload = dict(body)
+        payload['line_ids'] = line_ids
+        payload['requisition_id'] = requisition_id
+        data = create_from_requisition(
+            _ds(), payload, user_id=_user_id())
+        return ok({
+            'negotiation_ids': [data['negotiation_id']],
+            'negotiation_id': data['negotiation_id'],
+            'negotiation_no': data['negotiation_no'],
+            'line_ids': data['line_ids'],
+            'supplier_ids': data['supplier_ids'],
+            'status': data['status'],
+            'requisition_id': data['requisition_id'],
+        })
     except (SupplierSourcingError, _ParamError) as exc:
         return _fail(exc)

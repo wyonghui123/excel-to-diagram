@@ -19,6 +19,14 @@ hierarchy:
   enabled: true
   parent_field: negotiation_id
 
+# 受限 Excel 导入（spec §16.2 / §19.3）：父键 negotiation_id 由端点注入。
+import_export:
+  import_enabled: true
+  export_enabled: true
+  cascade_import: false
+  conflict_strategy: upsert
+  conflict_key: negotiation_id, line_no
+
 semantics:
   meaning: 询价谈判需求行
   category: business_document_line
@@ -70,6 +78,8 @@ fields:
     description: 所属询价谈判（父字段）
     semantics:
       meaning: 所属谈判
+      parent_key: true
+      import_order: 1
       display:
         type: association
         target_type: supplier_negotiation
@@ -84,6 +94,7 @@ fields:
     description: 谈判内行号（同一谈判内唯一，从 1 递增）
     semantics:
       meaning: 需求行号
+      import_order: 2
       data_category: code
       filterable: true
       filter_type: number

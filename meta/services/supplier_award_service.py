@@ -232,10 +232,10 @@ def award(ds, negotiation_id: Any, awards: List[Dict[str, Any]], *,
           now: Any = None) -> Dict[str, Any]:
     """行级授标：校验 → 写响应行 / 响应头 / 谈判 → 价格事实 → PO 草稿。"""
     negotiation = _load(ds, negotiation_id)
-    if str(negotiation.get('status')) != 'evaluating':
+    if str(negotiation.get('status')) not in ('closed', 'evaluating'):
         raise SupplierSourcingError(
             'NEGOTIATION_NOT_EVALUATING',
-            '谈判 {0} 当前状态 {1}，只有 evaluating 才能授标'.format(
+            '谈判 {0} 当前状态 {1}，只有 closed / evaluating 才能授标'.format(
                 negotiation.get('negotiation_no'), negotiation.get('status')),
             status_code=409)
     if not isinstance(awards, list) or not awards:
@@ -395,6 +395,18 @@ def award(ds, negotiation_id: Any, awards: List[Dict[str, Any]], *,
 
     stamp = _now_text(now)
     with _transaction(ds):
+        cursor = ds.execute(
+            'UPDATE {0} SET status = ?, awarded_at = ?, updated_at = ? '
+            " WHERE id = ? AND status IN ('closed', 'evaluating')".format(
+                'supplier_negotiations'),
+            ['awarded', stamp, stamp, negotiation_id])
+        if int(getattr(cursor, 'rowcount', 0) or 0) == 0:
+            raise SupplierSourcingError(
+                'CONCURRENT_AWARD',
+                '谈判 {0} 状态已被其他操作变更，请刷新后重试'.format(
+                    negotiation.get('negotiation_no')),
+                status_code=409)
+
         for item in prepared:
             ds.execute(
                 'UPDATE {0} SET award_status = ?, awarded_qty = ?, '
@@ -411,10 +423,6 @@ def award(ds, negotiation_id: Any, awards: List[Dict[str, Any]], *,
                        'negotiation_id': negotiation_id}, now=stamp)
 
         _refresh_response_statuses(ds, negotiation_id, stamp, user_id=user_id)
-        ds.execute(
-            'UPDATE {0} SET status = ?, awarded_at = ?, updated_at = ? WHERE id = ?'
-            .format('supplier_negotiations'),
-            ['awarded', stamp, stamp, negotiation_id])
 
         rate_table_id = project_price_facts(
             ds, negotiation, awarded_rows, user_id=user_id)
@@ -436,6 +444,8 @@ def award(ds, negotiation_id: Any, awards: List[Dict[str, Any]], *,
         'rate_table_id': rate_table_id,
         'purchase_order_ids': purchase_order_ids,
         'contracts': contracts,
+        # [spec §17.3.4] 合同产出为草稿，需经审批生效后才可被 PO 匹配。
+        'activation_required': outcome == 'contract',
     }
 
 
@@ -474,6 +484,231 @@ def _refresh_response_statuses(ds, negotiation_id: Any, stamp: str, *,
             [new_status,
              stamp if awarded_lines > 0 else response.get('awarded_at'),
              stamp, int(response['id'])])
+
+
+# ---------------------------------------------------------------------------
+# Reopen Award（撤销授标）
+# ---------------------------------------------------------------------------
+
+def _rows_safe(ds, sql: str, params: List[Any]) -> List[Dict[str, Any]]:
+    """可选表缺失时按空结果处理（老库 / 精简测试库）。"""
+    try:
+        return ds.query(sql, params)
+    except Exception:  # noqa: BLE001 - 下游表缺失不应阻断撤销校验
+        return []
+
+
+def _count_safe(ds, sql: str, params: List[Any]) -> int:
+    rows = _rows_safe(ds, sql, params)
+    if not rows:
+        return 0
+    try:
+        return int(rows[0].get('cnt') or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def _negotiation_response_lines(ds, negotiation_id: Any) -> List[Dict[str, Any]]:
+    return _rows_safe(
+        ds,
+        'SELECT l.id AS response_line_id, l.award_status, l.awarded_qty, '
+        '       r.id AS response_id, r.supplier_party_id AS supplier_party_id '
+        '  FROM {0} l JOIN {1} r ON r.id = l.response_id '
+        ' WHERE r.negotiation_id = ?'.format(RESPONSE_LINE_TABLE, RESPONSE_TABLE),
+        [negotiation_id])
+
+
+def _downstream_po_lines(ds, response_line_ids: List[int]) -> List[Dict[str, Any]]:
+    if not response_line_ids:
+        return []
+    placeholders = ', '.join('?' * len(response_line_ids))
+    return _rows_safe(
+        ds,
+        'SELECT l.id AS po_line_id, l.order_id, po.order_no, '
+        '       po.status AS po_status '
+        '  FROM purchase_order_lines l '
+        '  JOIN purchase_orders po ON po.id = l.order_id '
+        ' WHERE l.source_quotation_line_id IN ({0})'.format(placeholders),
+        response_line_ids)
+
+
+def _downstream_contract_lines(ds, contract_ids: List[int]) -> List[int]:
+    if not contract_ids:
+        return []
+    placeholders = ', '.join('?' * len(contract_ids))
+    rows = _rows_safe(
+        ds,
+        'SELECT id FROM purchase_contract_lines '
+        ' WHERE contract_id IN ({0})'.format(placeholders), contract_ids)
+    return [int(row['id']) for row in rows]
+
+
+def reopen_award(ds, negotiation_id: Any, *, user_id: Any = None,
+                 reason: str = '', now: Any = None) -> Dict[str, Any]:
+    """撤销授标：校验下游 → 取消 draft 单据 → 复位响应/价格事实 → 回 evaluating。"""
+    negotiation = _load(ds, negotiation_id)
+    if str(negotiation.get('status')) != 'awarded':
+        raise SupplierSourcingError(
+            'NEGOTIATION_NOT_AWARDED',
+            '谈判 {0} 当前状态 {1}，只有 awarded 才能撤销授标'.format(
+                negotiation.get('negotiation_no'), negotiation.get('status')),
+            status_code=409)
+
+    response_rows = _negotiation_response_lines(ds, negotiation_id)
+    response_line_ids = [int(row['response_line_id']) for row in response_rows]
+    response_ids = sorted({int(row['response_id']) for row in response_rows})
+
+    po_lines = _downstream_po_lines(ds, response_line_ids)
+    draft_po_ids = set()
+    active_pos: Dict[int, Any] = {}
+    for row in po_lines:
+        status = str(row.get('po_status') or '')
+        if status == 'draft':
+            draft_po_ids.add(int(row['order_id']))
+        elif status != 'cancelled':
+            active_pos[int(row['order_id'])] = row.get('order_no')
+    if active_pos:
+        raise SupplierSourcingError(
+            'REOPEN_DOWNSTREAM_PO_ACTIVE',
+            '存在未取消的采购订单，请先取消后再撤销授标',
+            status_code=409,
+            extra={'purchase_order_ids': sorted(active_pos),
+                   'order_nos': [v for v in active_pos.values() if v]})
+
+    po_line_ids = [int(row['po_line_id']) for row in po_lines]
+    if po_line_ids:
+        placeholders = ', '.join('?' * len(po_line_ids))
+        receipt_schedules = _count_safe(
+            ds,
+            'SELECT COUNT(1) AS cnt FROM purchase_order_schedules '
+            ' WHERE line_id IN ({0}) '
+            '   AND COALESCE(received_qty, 0) > 0'.format(placeholders),
+            po_line_ids)
+        receipt_lines = _count_safe(
+            ds,
+            'SELECT COUNT(1) AS cnt FROM receipt_lines rl '
+            '  JOIN purchase_order_schedules s ON s.id = rl.schedule_id '
+            ' WHERE s.line_id IN ({0}) '
+            '   AND COALESCE(rl.qty_received, 0) > 0'.format(placeholders),
+            po_line_ids)
+        if receipt_schedules > 0 or receipt_lines > 0:
+            raise SupplierSourcingError(
+                'REOPEN_RECEIPT_EXISTS',
+                '关联采购订单已有收货记录，不能撤销授标', status_code=409)
+        invoices = _count_safe(
+            ds,
+            'SELECT COUNT(1) AS cnt FROM vendor_invoice_lines il '
+            '  JOIN vendor_invoices vi ON vi.id = il.invoice_id '
+            ' WHERE il.order_line_id IN ({0}) '
+            "   AND vi.status NOT IN ('cancelled', 'reversed')".format(
+                placeholders),
+            po_line_ids)
+        if invoices > 0:
+            raise SupplierSourcingError(
+                'REOPEN_INVOICE_EXISTS',
+                '关联采购订单已有发票，不能撤销授标', status_code=409)
+
+    contracts = _rows_safe(
+        ds,
+        'SELECT id, contract_no, status FROM purchase_contracts '
+        ' WHERE source_negotiation_id = ?', [negotiation_id])
+    draft_contract_ids = [int(row['id']) for row in contracts
+                          if str(row.get('status')) == 'draft']
+    active_contracts = [int(row['id']) for row in contracts
+                        if str(row.get('status')) not in ('draft', 'cancelled')]
+    if active_contracts:
+        raise SupplierSourcingError(
+            'REOPEN_CONTRACT_ACTIVE',
+            '存在未取消的采购合同，请先取消后再撤销授标',
+            status_code=409, extra={'contract_ids': active_contracts})
+    contract_line_ids = _downstream_contract_lines(ds, draft_contract_ids)
+
+    stamp = _now_text(now)
+    from meta.core.doc_flow_attach import reverse_edges_by_target
+
+    with _transaction(ds):
+        for po_id in sorted(draft_po_ids):
+            ds.execute(
+                'UPDATE purchase_orders SET status = ?, updated_at = ? '
+                ' WHERE id = ? AND status = ?',
+                ['cancelled', stamp, po_id, 'draft'])
+        for row in po_lines:
+            if int(row['order_id']) not in draft_po_ids:
+                continue
+            reverse_edges_by_target(
+                ds, 'SOURCING_TO_PO', 'purchase_order_line',
+                row['po_line_id'],
+                ref_id='reopen:{0}:{1}:{2}'.format(
+                    negotiation_id, stamp, row['po_line_id']),
+                derived_by='supplier_award_service')
+        for contract_id in draft_contract_ids:
+            ds.execute(
+                'UPDATE purchase_contracts SET status = ?, updated_at = ? '
+                ' WHERE id = ? AND status = ?',
+                ['cancelled', stamp, contract_id, 'draft'])
+        for line_id in contract_line_ids:
+            reverse_edges_by_target(
+                ds, 'SOURCING_TO_CONTRACT', 'purchase_contract_line',
+                line_id,
+                ref_id='reopen:{0}:{1}:c{2}'.format(
+                    negotiation_id, stamp, line_id),
+                derived_by='supplier_award_service')
+
+        if response_ids:
+            placeholders = ', '.join('?' * len(response_ids))
+            ds.execute(
+                'UPDATE {0} SET award_status = ?, awarded_qty = 0, '
+                '       award_reason = NULL, awarded_at = NULL, updated_at = ? '
+                ' WHERE response_id IN ({1})'.format(
+                    RESPONSE_LINE_TABLE, placeholders),
+                ['none', stamp] + response_ids)
+            ds.execute(
+                'UPDATE {0} SET status = ?, awarded_at = NULL, updated_at = ? '
+                ' WHERE id IN ({1}) '
+                "   AND status IN ('awarded', 'partially_awarded', 'lost')"
+                .format(RESPONSE_TABLE, placeholders),
+                ['submitted', stamp] + response_ids)
+
+        table_rows = _rows_safe(
+            ds, 'SELECT COUNT(1) AS cnt FROM rate_tables '
+                ' WHERE source_negotiation_id = ?', [negotiation_id])
+        deleted_tables = 0
+        if table_rows:
+            deleted_tables = int(table_rows[0].get('cnt') or 0)
+        if response_line_ids:
+            placeholders = ', '.join('?' * len(response_line_ids))
+            ds.execute(
+                'DELETE FROM rate_records WHERE source_response_line_id '
+                'IN ({0})'.format(placeholders), response_line_ids)
+        ds.execute(
+            'DELETE FROM rate_records WHERE rate_table_id IN '
+            ' (SELECT id FROM rate_tables WHERE source_negotiation_id = ?)',
+            [negotiation_id])
+        ds.execute(
+            'DELETE FROM rate_tables WHERE source_negotiation_id = ?',
+            [negotiation_id])
+
+        ds.execute(
+            'UPDATE supplier_negotiations SET status = ?, awarded_at = NULL, '
+            '       updated_at = ? WHERE id = ?',
+            ['evaluating', stamp, negotiation_id])
+        _write_audit(
+            ds, NEGOTIATION_AUDIT_OBJECT_TYPE, negotiation_id, 'reopen_award',
+            user_id=user_id,
+            extra={'reason': reason,
+                   'reset_line_count': len(response_line_ids),
+                   'cancelled_po_ids': sorted(draft_po_ids),
+                   'cancelled_contract_ids': draft_contract_ids,
+                   'deleted_rate_table_count': deleted_tables}, now=stamp)
+
+    return {
+        'negotiation_id': int(negotiation_id),
+        'status': 'evaluating',
+        'reset_line_count': len(response_line_ids),
+        'cancelled_po_ids': sorted(draft_po_ids),
+        'cancelled_contract_ids': draft_contract_ids,
+        'deleted_rate_table_count': deleted_tables,
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -583,8 +818,11 @@ def _suppliers_needing_po(ds, awarded_rows: List[Dict[str, Any]]) -> List[int]:
     if row_ids:
         placeholders = ', '.join('?' * len(row_ids))
         rows = ds.query(
-            'SELECT source_quotation_line_id FROM purchase_order_lines '
-            ' WHERE source_quotation_line_id IN ({0})'.format(placeholders), row_ids)
+            'SELECT l.source_quotation_line_id '
+            '  FROM purchase_order_lines l '
+            '  JOIN purchase_orders po ON po.id = l.order_id '
+            ' WHERE l.source_quotation_line_id IN ({0}) '
+            "   AND po.status <> 'cancelled'".format(placeholders), row_ids)
         existing = {int(row['source_quotation_line_id']) for row in rows
                     if row.get('source_quotation_line_id') is not None}
     needed: List[int] = []
@@ -619,8 +857,11 @@ def create_po_drafts(ds, negotiation: Dict[str, Any],
     row_ids = [int(row['response_line_id']) for row in awarded_rows]
     placeholders = ', '.join('?' * len(row_ids))
     existing_rows = ds.query(
-        'SELECT source_quotation_line_id FROM purchase_order_lines '
-        ' WHERE source_quotation_line_id IN ({0})'.format(placeholders), row_ids)
+        'SELECT l.source_quotation_line_id '
+        '  FROM purchase_order_lines l '
+        '  JOIN purchase_orders po ON po.id = l.order_id '
+        ' WHERE l.source_quotation_line_id IN ({0}) '
+        "   AND po.status <> 'cancelled'".format(placeholders), row_ids)
     existing = {int(row['source_quotation_line_id']) for row in existing_rows
                 if row.get('source_quotation_line_id') is not None}
 
@@ -718,7 +959,8 @@ def _suppliers_needing_contract(ds, negotiation_id: Any,
     try:
         rows = ds.query(
             'SELECT supplier_party_id FROM purchase_contracts '
-            ' WHERE source_negotiation_id = ?', [negotiation_id])
+            " WHERE source_negotiation_id = ? AND status <> 'cancelled'",
+            [negotiation_id])
     except Exception:  # 合同表未落地（老库）时按全部新建处理
         return supplier_ids
     have = {int(row['supplier_party_id']) for row in rows

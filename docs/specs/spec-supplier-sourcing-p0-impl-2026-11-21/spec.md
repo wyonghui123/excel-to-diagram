@@ -531,10 +531,87 @@ v327 种子 `doc_flow_rule`（字段与 v254 一致）：
 
 ### 17.5 S2 异常闭环
 
-- **无中标**：`close`/`cancel` 增加结论与原因；未授标行标记 `cancelled`；释放未消费的单据流边。
-- **Reopen Award**：`POST /api/v2/supplier-negotiations/<id>/award/reopen`；前置条件为已生成的 PO/合同均为 `draft`/`cancelled` 且无收货/发票；重置响应 `award_status` 与 `awarded_qty`，谈判回到 `evaluating`。
-- **并发**：授标使用带状态条件的更新（`WHERE status IN ('closed','evaluating')`），影响行数为 0 返回 409。
 - **合同与 PO 共存**：明确写入规格——授标只产出其一，后续 PO 由请购转单产生并匹配合同。
+
+#### 17.5.1 无中标（close / cancel）
+
+实现文件：`meta/services/supplier_negotiation_service.py`、`meta/api/supplier_sourcing_api.py`。
+
+- `close(ds, negotiation_id, *, user_id=None, now=None, conclusion='', reason='')`
+  - 保持前置 `published → closed`；
+  - **无中标判定**：`conclusion` 或 `reason` 非空即视为“无中标终态”；两者都为空时仍是普通阶段流转（`published → closed → evaluating`），不动行与边；
+  - 无中标时，事务内把本谈判**未授标行**（`line_awarded_qty` 中不存在的行）置 `status='cancelled'`；
+  - 逐行调用 `reverse_edges_by_target(ds, 'REQ_TO_SOURCING', 'supplier_negotiation_line', line_id, ref_id=ref_id, derived_by='supplier_negotiation_service')` 释放未消费的请购→寻源边；`ref_id='close:{negotiation_id}:{stamp}'`；
+  - 审计 `action='close'`，`extra_data` 增 `conclusion`、`reason`、`released_edges`。
+- `cancel(..., conclusion='', reason='')`
+  - 头 + 行仍全部置 `cancelled`（沿用现状）；
+  - 同样逐行 `reverse_edges_by_target` 释放 `REQ_TO_SOURCING`；`ref_id='cancel:{negotiation_id}:{stamp}'`；
+  - 审计 `extra_data` 增 `conclusion`。
+- API：`close` / `cancel` 请求体新增可选 `conclusion`（≤200 字符）与 `reason`，原样透传服务层；缺失按空串。
+
+验收：关闭/取消后行状态为 `cancelled`，审计含结论与原因；边补偿失败只告警不阻断（沿用 `doc_flow_attach` 降级口径）。
+
+#### 17.5.2 Reopen Award
+
+实现文件：`meta/services/supplier_award_service.py`、`meta/api/supplier_sourcing_api.py`。
+
+新增 `reopen_award(ds, negotiation_id, *, user_id=None, reason='', now=None) -> dict`：
+
+1. 前置：`_load` 取谈判，`status == 'awarded'`，否则 409 `NEGOTIATION_NOT_AWARDED`。
+2. 收集本谈判响应行：`supplier_response_lines l JOIN supplier_responses r ON r.id=l.response_id WHERE r.negotiation_id=?`。
+3. 下游校验（全部只读；表缺失时按“无数据”降级，不阻断）：
+   - PO：`purchase_order_lines.source_quotation_line_id IN (...)` join `purchase_orders`；状态 ∉ `draft/cancelled` → 409 `REOPEN_DOWNSTREAM_PO_ACTIVE`（extra 带 po_ids）。
+   - 收货：`purchase_order_schedules.line_id IN (po_line_ids)` 且 `COALESCE(received_qty,0) > 0`，或 `receipt_lines rl JOIN purchase_order_schedules s ON s.id=rl.schedule_id` 且 `qty_received > 0` → 409 `REOPEN_RECEIPT_EXISTS`。
+   - 发票：`vendor_invoice_lines.order_line_id IN (po_line_ids) JOIN vendor_invoices vi ON vi.id=invoice_id` 且 `vi.status NOT IN ('cancelled','reversed')` → 409 `REOPEN_INVOICE_EXISTS`。
+   - 合同：`purchase_contracts.source_negotiation_id=?`；状态 ∉ `draft/cancelled` → 409 `REOPEN_CONTRACT_ACTIVE`。
+4. 事务内按序执行：
+   - 将本谈判**仍为 draft 的 PO** 置 `status='cancelled'`（已 cancelled 的不动），并对这些 PO 的寻源行调用 `reverse_edges_by_target(..., 'SOURCING_TO_PO', 'purchase_order_line', line_id, ref_id='reopen:{negotiation_id}:{stamp}:{line_id}')`；
+   - 将本谈判产出且**仍为 draft 的合同**置 `status='cancelled'`，同样补偿 `SOURCING_TO_CONTRACT` 边；
+   - 重置响应行：`award_status='none', awarded_qty=0, award_reason=NULL, awarded_at=NULL`；
+   - 重置响应头：本谈判内 `status IN ('awarded','partially_awarded','lost')` → `status='submitted', awarded_at=NULL`；
+   - 删除本寻源价格事实：先 `DELETE FROM rate_records WHERE source_response_line_id IN (...)`，再 `DELETE FROM rate_tables WHERE source_negotiation_id=?`；
+   - 谈判回 `status='evaluating', awarded_at=NULL`；
+   - 审计 `supplier_negotiation` / `action='reopen_award'`，extra 含 `reason`、`reset_line_count`、`cancelled_po_ids`、`cancelled_contract_ids`、`deleted_rate_table_count`。
+5. 返回 `{negotiation_id, status:'evaluating', reset_line_count, cancelled_po_ids, cancelled_contract_ids, deleted_rate_table_count}`。
+
+配套改造（保证重授标可重新建单）：
+- `_suppliers_needing_po` 与 `create_po_drafts` 的“已存在”判定改为 join `purchase_orders` 且 `po.status <> 'cancelled'`；
+- `_suppliers_needing_contract` 增加 `purchase_contracts.status <> 'cancelled'` 过滤。
+
+API：`POST /api/v2/supplier-sourcing/negotiations/<id>/award/reopen`（沿用现有蓝图前缀；原文 `/api/v2/supplier-negotiations/...` 按实现口径修正），权限 `supplier_negotiation:award`，请求体可选 `reason`。
+
+验收：reopen 成功后谈判为 `evaluating`、响应行/头复位、价格事实清空、draft PO/合同转 `cancelled`；存在有效 PO/收货/发票时 409 且无任何写入。
+
+#### 17.5.3 并发授标
+
+实现文件：`meta/services/supplier_award_service.py`。
+
+- 前置状态放宽为 `status IN ('closed','evaluating')`（原文 §17.5 口径）；
+- 事务内**第一条**执行：
+
+```sql
+UPDATE supplier_negotiations
+   SET status = 'awarded', awarded_at = ?, updated_at = ?
+ WHERE id = ? AND status IN ('closed','evaluating')
+```
+
+- `cursor.rowcount == 0` → 抛 `SupplierSourcingError('CONCURRENT_AWARD', ..., status_code=409)`，事务回滚；
+- 删除原先事务尾部无条件写 `status='awarded'` 的 UPDATE，避免二次状态写。
+
+验收：正常授标仍成功；预检通过但库内状态已被他处改变时返回 409 `CONCURRENT_AWARD`，无任何授标副作用。
+
+#### 17.5.4 测试
+
+新增 `meta/tests/test_supplier_award_reopen.py`（复用 `test_supplier_sourcing.py` 的 `build_db / create_negotiation / response_line_id_of`）：
+
+1. reopen 成功：授标（po）→ reopen → 断言谈判 `evaluating`、响应行 `award_status='none'/awarded_qty=0`、响应头 `submitted`、`rate_tables/rate_records` 清空、draft PO 为 `cancelled`。
+2. reopen 被有效 PO 拒绝：把 PO 置 `approved` → `REOPEN_DOWNSTREAM_PO_ACTIVE`。
+3. reopen 被收货拒绝：建 `purchase_order_schedules` 并写入 `received_qty>0` → `REOPEN_RECEIPT_EXISTS`。
+4. 并发：monkeypatch `supplier_award_service._load` 返回过期的 `status='evaluating'` 快照、库内实为 `cancelled` → `CONCURRENT_AWARD`。
+5. 无中标 close：publish → close(conclusion/reason) → 行 `cancelled`，审计含结论/原因。
+6. cancel：审计 extra 含 `conclusion`。
+
+执行：`python d:\filework\test.py --single meta/tests/test_supplier_award_reopen.py`，并回归 `test_supplier_award.py` / `test_supplier_sourcing.py`。不新增测试登记（`env_flags.py` 无需改动）。
 
 ### 17.6 验收（E2E）
 
@@ -547,16 +624,16 @@ v327 种子 `doc_flow_rule`（字段与 v254 一致）：
 
 ### 17.7 P1 任务清单
 
-- [ ] P1-1 通用写面恢复 + 守卫拦截器（§17.3.1）
-- [ ] P1-2 组合创建 BO action + 页面新建（§17.3.1）
-- [ ] P1-3 请购转寻源 BO action（§17.3.2）
+- [x] P1-1 通用写面恢复 + 守卫拦截器（§17.3.1）
+- [x] P1-2 组合创建 BO action + 页面新建（§17.3.1）
+- [x] P1-3 请购转寻源 BO action（§17.3.2）——BO action + REST 薄适配均已落地（§19.1）
 - [x] P1-4 v327 单据流规则 + 覆盖投影 + 历史回填（§17.3.3、§18.3）
 - [x] P1-5 合同生效与消费链路（§17.3.4、§16.1）——授标产出合同草稿已落地；生效/消费沿用采购合同既有链路
 - [x] P1-6 有效期/多币种/UOM/税/价格有效期（§17.4）
 - [ ] P1-7 单源收敛：授标状态投影 + 最优价后端化（§17.4、§17.8）——最优价已后端化，授标状态投影待做
-- [ ] P1-8 无中标 / Reopen Award / 并发（§17.5）
-- [ ] P1-9 E2E 与负例测试（§17.6）
-- [ ] P1-10 Excel 导入（§16.2）
+- [x] P1-8 无中标 / Reopen Award / 并发（§17.5）
+- [x] P1-9 E2E 与负例测试（§17.6）
+- [x] P1-10 Excel 导入（§16.2）
 - [ ] P2-1 `supplier_award` 决策对象（§17.8）
 
 ### 17.8 单一事实与元数据对齐（设计决策）
@@ -679,3 +756,188 @@ v327 种子 `doc_flow_rule`（字段与 v254 一致）：
 - 全仓 Grep 校验：除 award 服务外无 `awarded_qty` 写入；无新增覆盖数量列；无硬编码状态转移列表。
 - `doc-flow/trace` 可展示完整链路；迁移连跑两次幂等。
 - 文档同步：§16/§17/§18 与本清单一致。
+
+## 19. P1 剩余项实现细化（已批准，2026-11-21 实施完成）
+
+> 前置事实（已核实）：P1-1 / P1-2 / P1-4 / P1-5 / P1-6 / P1-8 已落地；P1-3 已补 REST 薄适配；P1-7 受租户 P0 阻塞（§17.8），本阶段不动。
+
+### 19.1 P1-3 请购转寻源：REST 薄适配（§17.3.2 收尾）
+
+**现状**：`supplier_negotiation_service.create_from_requisition`（L398）与 BO action `supplier_negotiation.create_from_requisition`（`supplier_negotiation_action.py` L61，注册于 `bo_action_registrations.py` L1239）均已就绪；全仓无 `/to-sourcing` 路由。
+
+**文件**：`meta/api/supplier_sourcing_api.py`（唯一改动文件，不新建模块）。
+
+1. 新增第二蓝图（与 `supplier_sourcing_bp` 同文件）：
+
+```python
+requisition_sourcing_bp = Blueprint(
+    'requisition_sourcing', __name__, url_prefix='/api/v2/requisitions')
+```
+
+2. 端点：
+
+```python
+@requisition_sourcing_bp.route('/<int:requisition_id>/to-sourcing', methods=['POST'])
+@login_required
+@require_permission('supplier_negotiation:create')
+def to_sourcing(requisition_id: int): ...
+```
+
+3. 请求体与校验（api 层只做类型校验，业务校验留在服务层）：
+
+| 字段 | 必填 | api 层动作 |
+|---|---|---|
+| `line_ids` | 是 | 必须为非空数组，逐项 `int` 转换 |
+| `buyer_user_id` | 是 | `_req_int` |
+| `due_at` | 是 | 非空字符串（格式由服务层 `_parse_datetime` 校验） |
+| `negotiation_type` / `supplier_ids` / `visibility_mode` / `title` / `currency_id` / `award_outcome` / `remarks` | 否 | 原样透传 |
+| `requisition_id` | — | **由路径注入并覆盖 body 同名值** |
+
+4. 调用与响应：
+
+```python
+payload = dict(body or {})
+payload['requisition_id'] = requisition_id
+data = create_from_requisition(_ds(), payload, user_id=_user_id())
+return ok({
+    'negotiation_ids': [data['negotiation_id']],
+    'negotiation_id': data['negotiation_id'],
+    'negotiation_no': data['negotiation_no'],
+    'line_ids': data['line_ids'],
+    'supplier_ids': data['supplier_ids'],
+    'status': data['status'],
+    'requisition_id': data['requisition_id'],
+})
+```
+
+异常统一走 `_fail`（`SupplierSourcingError` 原码返回；`_ParamError` → 400 `INVALID_PARAM`）。
+
+5. 注册（两处启动路径各补一行，位置紧邻 `supplier_sourcing_bp`）：
+   - `meta/server.py` L1289-1290 之后：import 两个蓝图并 `app.register_blueprint(requisition_sourcing_bp)`。
+   - `meta/core/app_builder.py` L566 import、L656 register 同址补齐。
+
+6. 测试：并入 §19.2 的 `test_supplier_sourcing_e2e.py`，用 Flask test client 断言：approved 请购 200 且返回 `negotiation_ids` 长度 1；`draft` 请购返回 422 `VALIDATION_FAILED`；`line_ids` 为空返回 400 `INVALID_PARAM`；无权限返回 403。
+
+### 19.2 P1-9 E2E 与负例测试（§17.6）
+
+**文件**：`meta/tests/test_supplier_sourcing_e2e.py`（新增，不改 `env_flags.py`）。
+
+**夹具**：复用 `meta/tests/test_supplier_sourcing.py` 的 `build_db(tmp_path, name)` / `create_negotiation` / `response_line_id_of`，并按需补充 `create_requisition(ds)`（approved + 3 行）与 `create_response(ds, ...)`。
+
+**用例（与 §17.6 六步一一对应）**：
+
+| # | 用例 | 断言要点 |
+|---|---|---|
+| E1 | 请购→转寻源 | 调服务 `create_from_requisition` + REST 端点各一次；谈判 `draft`；`doc_flow_edges` 有 3 条 `REQ_TO_SOURCING`；重复转换同一行 → `INVALID_PARAM` |
+| E2 | 发布 + 双供应商报价 | `publish` 成功；两家供应商 `submit_response`（币种不同，其中一行 UOM 不同且已插 `item_uom_conversions`）；`build_comparison` 返回 `price_base`/`fx_rate` 且 `uom` 统一为谈判 UOM |
+| E3 | 拆分授标 | 一行拆两家；断言 `supplier_response_lines.award_status/awarded_qty`、`rate_tables.source_negotiation_id`、`rate_records.source_response_line_id`、PO 草稿数 |
+| E4 | 合同链路口径 | 用 `award_outcome='contract'` 断言合同 `draft` + `activation_required`；不重复建合同 |
+| E5 | 追溯 | `SOURCING_TO_PO` 边存在；`GET /api/v2/doc-flow/trace`（或 `list_edges`）能从请购行追到 PO 行 |
+| E6 | 四类负例 | 见下 |
+
+负例错误码（以服务层现值为准，已核实）：
+
+| 场景 | 触发 | 期望 code |
+|---|---|---|
+| 过期报价 | `valid_to < now` 后授标 | `RESPONSE_EXPIRED` (422) |
+| 超量 | 累计 `awarded_qty > line.qty` | `AWARD_OVER_QTY` (422) |
+| UOM 无换算 | 响应 UOM ≠ 行 UOM 且无 `item_uom_conversions` | `UOM_CONVERSION_MISSING` (422) |
+| Reopen 有收货 | `purchase_order_schedules.received_qty > 0` | `REOPEN_RECEIPT_EXISTS` (409) |
+| 密封可见性 | `sealed` 且 `now < due_at` 调 comparison | `SEALED_BEFORE_DUE` (403) |
+| 逾时报价 | `due_at` 已过且 `allow_late_response=false` | `LATE_RESPONSE_NOT_ALLOWED` (409) |
+
+**执行**：`python d:\filework\test.py --single meta/tests/test_supplier_sourcing_e2e.py`，随后回归 `--single meta/tests/test_supplier_sourcing.py`。
+
+### 19.3 P1-10 Excel 导入（§16.2）
+
+**范围决策**：只开 `supplier_negotiation_line` 与 `supplier_negotiation_supplier`；头与报价对象不开。端点沿用实现口径前缀 `/api/v2/supplier-sourcing`（与 §17.5.2 的修正一致，不再用 §16.2 原文的 `/api/v1/supplier-negotiations`）。
+
+#### 19.3.1 YAML 配置（2 个文件）
+
+`meta/schemas/supplier_negotiation_line.yaml` 顶层追加：
+
+```yaml
+import_export:
+  import_enabled: true
+  export_enabled: true
+  cascade_import: false
+  conflict_strategy: upsert
+  conflict_key: negotiation_id, line_no
+```
+
+`negotiation_id` 字段的 `semantics` 增 `parent_key: true` / `import_order: 1`；`line_no` 增 `import_order: 2`。
+
+`meta/schemas/supplier_negotiation_supplier.yaml` 同理，`conflict_key: negotiation_id, supplier_party_id`。
+
+#### 19.3.2 导入内核改动（`meta/services/import_export_service.py`）
+
+1. `_import_sheet`：在每行 `record` 组装完成、进入 `_filter_import_record` / BO 写入之前，执行
+
+```python
+parent_fields = context.get('parent_fields') or {}
+if parent_fields:
+    record.update({k: v for k, v in parent_fields.items()
+                   if k in {f.id for f in obj.fields}})
+```
+
+父键后写覆盖 Excel 同名列，避免被上传文件篡改父单据。`import_cascade` 已把 `context` 透传，无需改签名。
+2. 不改 `import_rows`（该内核不注入 context，受限端点自行注入行数据）。
+
+#### 19.3.3 受限导入端点（`meta/api/supplier_sourcing_api.py` + 新服务）
+
+新增服务 `meta/services/supplier_sourcing_import_service.py`：
+
+```python
+LINE_OBJECT = 'supplier_negotiation_line'
+SUPPLIER_OBJECT = 'supplier_negotiation_supplier'
+LINE_FIELDS = {'line_no', 'line_type', 'item_id', 'item_code', 'description',
+               'uom_id', 'uom_code', 'qty', 'need_date', 'target_price', 'remarks'}
+SUPPLIER_FIELDS = {'supplier_party_id', 'supplier_code'}
+
+def import_children(ds, negotiation_id, object_type, file_path, *,
+                    mode='preview', conflict_strategy='upsert',
+                    user_id=None) -> dict
+```
+
+执行顺序（任一步失败 → 整批不写）：
+1. 加载谈判，`status != 'draft'` → `SupplierSourcingError('NEGOTIATION_NOT_DRAFT', '仅草稿谈判可导入', 409)`。
+2. 校验 `object_type` ∈ {行, 供应商}；对象 `import_export.import_enabled` 为假 → `IMPORT_DISABLED` (400)。
+3. 读工作簿首个 sheet：表头 `_auto_map_fields` 映射到字段 id。
+4. 逐行：白名单过滤（表头不在白名单 → 行级错误 `FIELD_NOT_IMPORTABLE`）；`item_code`/`uom_code`/`supplier_code` 按 registry 元数据表名解析为 id（失败 `CODE_NOT_FOUND`）；注入 `negotiation_id`；丢弃任何 `status` / `award_status` / `awarded_qty` 列。
+5. 全行预校验通过后，`ImportExportService(ds).import_rows(object_type, rows, import_mode='upsert', context={'parent_fields': {'negotiation_id': negotiation_id}})`。
+   预校验失败抛 `IMPORT_VALIDATION_FAILED`（422，`extra.errors` 带行级错误），**整批不写**；写入阶段 `failed > 0` 时返回行级错误并标记 `rolled_back: true`。
+6. 返回 `{mode, object_type, negotiation_id, total, success, failed, errors, created, updated, rolled_back}`。
+
+端点（并入 `supplier_sourcing_bp`）：
+
+```python
+POST /api/v2/supplier-sourcing/negotiations/<id>/lines/import
+POST /api/v2/supplier-sourcing/negotiations/<id>/suppliers/import
+```
+
+- 权限 `supplier_negotiation:update`；`multipart/form-data`：`file`（仅 `.xlsx`）、`mode=preview|execute`、`conflict_strategy`。
+- 临时文件写入 `uploads/`（复用 `allowed_file` 同口径），处理完即删。
+- 错误映射：服务异常 → `_fail`；缺文件 → 400 `INVALID_PARAM`。
+
+#### 19.3.4 测试（`meta/tests/test_supplier_sourcing_import.py`）
+
+| # | 用例 | 期望 |
+|---|---|---|
+| I1 | draft 谈判导入 2 行 | `success=2`；`line_no` 重复按 `upsert` 更新 |
+| I2 | published 谈判导入 | `NEGOTIATION_NOT_DRAFT` (409)，无写入 |
+| I3 | `item_code` 不存在 | `IMPORT_VALIDATION_FAILED` (422)，`extra.errors[0].code=CODE_NOT_FOUND`，无写入 |
+| I4 | 请求 `supplier_response_line` 导入 | `IMPORT_DISABLED` (400) |
+| I5 | Excel 含 `award_status/awarded_qty` 列 | 列被丢弃，库内两列保持默认 |
+| I6 | 供应商导入 `supplier_code` 命中 | 创建邀请行；重复按 `upsert` 不新增 |
+
+**执行**：`python d:\filework\test.py --single meta/tests/test_supplier_sourcing_import.py`；回归 `--single meta/tests/test_supplier_sourcing.py`。
+
+### 19.4 P1-7 明确阻塞
+
+租户作用域 P0（`docs/TODOS.md#L168`）完成前不推进读时 SQL 派生状态；本轮只在 tasks.md 标注依赖，不改代码。
+
+### 19.5 审批与顺序
+
+- 本节 §19.1 / §19.2 / §19.3 已于 2026-11-21 获用户批准并实施完成。
+- 实施顺序：19.1（路由）→ 19.2（E2E，覆盖 19.1 端点）→ 19.3（导入）。
+- 每步已跑对应 `test.py --single` 并勾选 tasks.md；未自动 git commit。

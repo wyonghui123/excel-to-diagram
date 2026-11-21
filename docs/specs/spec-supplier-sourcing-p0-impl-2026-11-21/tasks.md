@@ -69,6 +69,49 @@
 
 验收：全部通过；迁移幂等复跑通过；汇总结果附命令与输出。
 
+## T6 异常闭环（P1-8，§17.5）
+
+- [x] T6.1 无中标：`supplier_negotiation_service.close/cancel` 增加 `conclusion` / `reason`；带结论/原因的 close 将未授标行置 `cancelled`；两者逐行 `reverse_edges_by_target('REQ_TO_SOURCING', ...)` 释放边；审计写入结论/原因/释放边数。
+- [x] T6.2 API：`close` / `cancel` 接收并透传 `conclusion`（≤200）/ `reason`。
+- [x] T6.3 Reopen Award：`supplier_award_service.reopen_award`（前置 `awarded`；校验 PO/合同状态、收货、发票；取消 draft PO/合同并补偿 `SOURCING_TO_PO` / `SOURCING_TO_CONTRACT` 边；复位响应行/头；删除本寻源价格事实；谈判回 `evaluating`；写审计）。
+- [x] T6.4 重授标兼容：`_suppliers_needing_po` / `create_po_drafts` / `_suppliers_needing_contract` 排除 `cancelled` 下游单据。
+- [x] T6.5 API：`POST /api/v2/supplier-sourcing/negotiations/<id>/award/reopen`，权限 `supplier_negotiation:award`。
+- [x] T6.6 并发：award 前置放宽到 `closed/evaluating`；事务首条条件 UPDATE，`rowcount=0` → 409 `CONCURRENT_AWARD`；删除尾部无条件状态写。
+- [x] T6.7 新增 `meta/tests/test_supplier_award_reopen.py`（reopen 成功 / 有效 PO 拒绝 / 收货拒绝 / 并发 409 / 无中标 close / cancel 审计）。
+- [x] T6.8 执行 `python d:\filework\test.py --single meta/tests/test_supplier_award_reopen.py` + 回归 `test_supplier_award.py` / `test_supplier_sourcing.py`；更新 spec P1-8 勾选。
+
+验收：§17.5.1-17.5.4 全部通过；失败路径无副作用（事务回滚）。
+
+## T7 请购转寻源 REST 薄适配（P1-3，§19.1）
+
+- [x] T7.1 `meta/api/supplier_sourcing_api.py` 新增 `requisition_sourcing_bp`（`url_prefix=/api/v2/requisitions`）与 `POST /<int:requisition_id>/to-sourcing`；路径注入 `requisition_id` 覆盖 body；返回 `negotiation_ids` 等字段。
+- [x] T7.2 `meta/server.py`（L1289-1290 之后）与 `meta/core/app_builder.py`（L566/L656）登记新蓝图。
+- [x] T7.3 接口断言并入 T8.1（approved 200 / draft 422 / `line_ids` 空 400 / 无权限 403）。
+
+验收：`POST /api/v2/requisitions/<id>/to-sourcing` 可创建 draft 谈判并返回 `negotiation_ids`；无权限 403。
+
+## T8 E2E 与负例测试（P1-9，§19.2）
+
+- [x] T8.1 新增 `meta/tests/test_supplier_sourcing_e2e.py`：§17.6 六步（转换/发布报价/拆分授标/合同/追溯/负例）。
+- [x] T8.2 负例覆盖：`RESPONSE_EXPIRED`、`AWARD_OVER_QTY`、`UOM_CONVERSION_MISSING`、`REOPEN_RECEIPT_EXISTS`、`SEALED_BEFORE_DUE`、`LATE_RESPONSE_NOT_ALLOWED`。
+- [x] T8.3 执行 `python d:\filework\test.py --single meta/tests/test_supplier_sourcing_e2e.py` + 回归 `test_supplier_sourcing.py`。
+
+验收：新文件全绿；负例不产生副作用。
+
+## T9 Excel 导入（P1-10，§19.3）
+
+- [x] T9.1 `supplier_negotiation_line.yaml` / `supplier_negotiation_supplier.yaml` 增 `import_export` 配置与 `parent_key` / `import_order`。
+- [x] T9.2 `import_export_service._import_sheet` 支持 `context['parent_fields']`（父键后写覆盖）。
+- [x] T9.3 新增 `meta/services/supplier_sourcing_import_service.py`：draft 守卫、字段白名单、code→id 解析、整批预校验。
+- [x] T9.4 `supplier_sourcing_api.py` 新增 `POST .../negotiations/<id>/lines/import` 与 `/suppliers/import`。
+- [x] T9.5 新增 `meta/tests/test_supplier_sourcing_import.py`（I1-I6）并执行 `--single`。
+
+验收：I1-I6 全绿；published 导入 409；`award_status/awarded_qty` 不可导入。
+
+## T10 P1-7（阻塞，不改代码）
+
+- [x] T10.1 依赖租户作用域 P0（`docs/TODOS.md#L168`）；完成前不推进读时 SQL 派生状态。本阶段仅在文档标注。
+
 ## 依赖顺序
 
 ```

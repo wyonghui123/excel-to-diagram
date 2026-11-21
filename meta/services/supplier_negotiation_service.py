@@ -169,6 +169,25 @@ def _write_requisition_edges(ds, lines: List[Dict[str, Any]],
             derived_by='supplier_negotiation_service')
 
 
+def _release_sourcing_edges(ds, negotiation_id: Any, *,
+                            ref_id: str = '') -> int:
+    """释放本谈判全部谈判行的 REQ_TO_SOURCING 未消费边（追加补偿）。
+
+    规则/边表缺失或补偿失败只告警，不阻断关闭 / 取消（与 attach 同口径）。
+    """
+    from meta.core.doc_flow_attach import reverse_edges_by_target
+    rows = ds.query(
+        'SELECT id FROM {0} WHERE negotiation_id = ?'.format(
+            NEGOTIATION_LINE_TABLE), [negotiation_id])
+    released = 0
+    for row in rows:
+        released += reverse_edges_by_target(
+            ds, 'REQ_TO_SOURCING', 'supplier_negotiation_line',
+            row.get('id'), ref_id=ref_id,
+            derived_by='supplier_negotiation_service')
+    return released
+
+
 # ---------------------------------------------------------------------------
 # 公开接口
 # ---------------------------------------------------------------------------
@@ -515,8 +534,14 @@ def publish(ds, negotiation_id: Any, *, user_id: Any = None,
 
 
 def close(ds, negotiation_id: Any, *, user_id: Any = None,
-          now: Any = None) -> Dict[str, Any]:
-    """关闭谈判：published → closed，写 closed_at。"""
+          now: Any = None, conclusion: str = '',
+          reason: str = '') -> Dict[str, Any]:
+    """关闭谈判：published → closed，写 closed_at。
+
+    无中标口径（spec §17.5.1）：带 `conclusion` / `reason` 的关闭视为“无中标”
+    终态——未授标行置 `cancelled`，释放请购→寻源边，结论与原因写入审计；
+    不带结论的关闭仍是 `published → closed → evaluating` 的普通流转，不动行与边。
+    """
     negotiation = _load(ds, negotiation_id)
     if str(negotiation.get('status')) != 'published':
         raise SupplierSourcingError(
@@ -525,14 +550,39 @@ def close(ds, negotiation_id: Any, *, user_id: Any = None,
                 negotiation.get('negotiation_no'), negotiation.get('status')),
             status_code=409)
     stamp = _now_text(now)
+    no_award = bool(str(conclusion or '').strip() or str(reason or '').strip())
+    awarded = line_awarded_qty(ds, negotiation_id) if no_award else {}
+    unawarded_ids: List[int] = []
+    if no_award:
+        lines = ds.query(
+            'SELECT id, status FROM {0} WHERE negotiation_id = ?'.format(
+                NEGOTIATION_LINE_TABLE), [negotiation_id])
+        unawarded_ids = [
+            int(row['id']) for row in lines
+            if str(row.get('status')) != 'cancelled'
+            and awarded.get(int(row['id']), 0.0) <= 0]
+    released = 0
     with _transaction(ds):
         ds.execute(
             'UPDATE {0} SET status = ?, closed_at = ?, updated_at = ? '
             'WHERE id = ?'.format(NEGOTIATION_TABLE),
             ['closed', stamp, stamp, negotiation_id])
+        if unawarded_ids:
+            placeholders = ', '.join('?' * len(unawarded_ids))
+            ds.execute(
+                'UPDATE {0} SET status = ?, updated_at = ? '
+                'WHERE id IN ({1})'.format(NEGOTIATION_LINE_TABLE, placeholders),
+                ['cancelled', stamp] + unawarded_ids)
+        if no_award:
+            released = _release_sourcing_edges(
+                ds, negotiation_id, ref_id='close:{0}:{1}'.format(
+                    negotiation_id, stamp))
         _write_audit(ds, AUDIT_OBJECT_TYPE, negotiation_id, 'close',
                      user_id=user_id,
-                     extra={'from_status': 'published', 'to_status': 'closed'},
+                     extra={'from_status': 'published', 'to_status': 'closed',
+                            'conclusion': conclusion, 'reason': reason,
+                            'cancelled_line_count': len(unawarded_ids),
+                            'released_edges': released},
                      now=stamp)
     return _load(ds, negotiation_id)
 
@@ -571,8 +621,8 @@ def start_evaluation(ds, negotiation_id: Any, *, user_id: Any = None,
 
 
 def cancel(ds, negotiation_id: Any, *, user_id: Any = None,
-           reason: str = '') -> Dict[str, Any]:
-    """取消谈判：头 + 行置 cancelled，审计记录原因。"""
+           reason: str = '', conclusion: str = '') -> Dict[str, Any]:
+    """取消谈判：头 + 行置 cancelled，释放请购→寻源边，审计记录结论/原因。"""
     negotiation = _load(ds, negotiation_id)
     status = str(negotiation.get('status'))
     if status not in CANCELLABLE_STATUSES:
@@ -582,6 +632,7 @@ def cancel(ds, negotiation_id: Any, *, user_id: Any = None,
                 negotiation.get('negotiation_no'), status),
             status_code=409)
     stamp = _now_text()
+    released = 0
     with _transaction(ds):
         ds.execute(
             'UPDATE {0} SET status = ?, updated_at = ? WHERE id = ?'.format(
@@ -589,10 +640,14 @@ def cancel(ds, negotiation_id: Any, *, user_id: Any = None,
         ds.execute(
             'UPDATE {0} SET status = ?, updated_at = ? WHERE negotiation_id = ?'
             .format(NEGOTIATION_LINE_TABLE), ['cancelled', stamp, negotiation_id])
+        released = _release_sourcing_edges(
+            ds, negotiation_id, ref_id='cancel:{0}:{1}'.format(
+                negotiation_id, stamp))
         _write_audit(ds, AUDIT_OBJECT_TYPE, negotiation_id, 'cancel',
                      user_id=user_id,
                      extra={'from_status': status, 'to_status': 'cancelled',
-                            'reason': reason}, now=stamp)
+                            'conclusion': conclusion, 'reason': reason,
+                            'released_edges': released}, now=stamp)
     return _load(ds, negotiation_id)
 
 
