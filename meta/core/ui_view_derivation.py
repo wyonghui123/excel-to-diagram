@@ -110,19 +110,46 @@ def _is_visible(field: Any) -> bool:
 
 def _status_block(meta_obj: Any) -> Optional[Dict[str, Any]]:
     states = list(getattr(meta_obj, 'states', None) or [])
-    if not states:
-        return None
     profile = getattr(meta_obj, 'document_profile', None)
     state_field = getattr(profile, 'state_field', None) or 'status'
-    ordered = sorted(states, key=lambda item: getattr(item, 'seq', 0) or 0)
-    return {
-        'field': str(state_field),
-        'options': [{
-            'value': str(getattr(state, 'code', '')),
-            'label': str(getattr(state, 'label', '') or getattr(state, 'code', '')),
-            'tone': str(getattr(state, 'category', '') or ''),
-        } for state in ordered],
-    }
+    if states:
+        ordered = sorted(states, key=lambda item: getattr(item, 'seq', 0) or 0)
+        return {
+            'field': str(state_field),
+            'options': [{
+                'value': str(getattr(state, 'code', '')),
+                'label': str(getattr(state, 'label', '') or getattr(state, 'code', '')),
+                'tone': str(getattr(state, 'category', '') or ''),
+            } for state in ordered],
+        }
+
+    # [C1 / TP-26 2026-11-21] 无顶层 states 的配置型对象，回退到 status 字段的
+    # enum_values，使 sourcing_rule 等对象详情页也有状态徽标，无需逐对象补 states。
+    field = next(
+        (item for item in (getattr(meta_obj, 'fields', None) or [])
+         if str(getattr(item, 'id', '')) == str(state_field)),
+        None,
+    )
+    options: List[Dict[str, str]] = []
+    for enum_item in (getattr(field, 'enum_values', None) or []):
+        if isinstance(enum_item, Mapping):
+            value = enum_item.get('value', enum_item.get('code'))
+            label = enum_item.get('label') or value
+            tone = enum_item.get('color') or ''
+        else:
+            value = getattr(enum_item, 'value', getattr(enum_item, 'code', ''))
+            label = getattr(enum_item, 'label', '') or value
+            tone = getattr(enum_item, 'color', '') or ''
+        if value is None or str(value) == '':
+            continue
+        options.append({
+            'value': str(value),
+            'label': str(label or value),
+            'tone': str(tone),
+        })
+    if not options:
+        return None
+    return {'field': str(state_field), 'options': options}
 
 
 def _action_item(action_id: str, config: Mapping) -> Optional[Dict[str, Any]]:
