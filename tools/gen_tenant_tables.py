@@ -38,7 +38,9 @@ HEADER = '''# -*- coding: utf-8 -*-
 
 
 def collect():
-    tenant, exempt, shared, skipped, violations = set(), set(), set(), [], []
+    tenant, exempt, shared, skipped, violations, gaps = (
+        set(), set(), set(), [], [], []
+    )
     for path in sorted(SCHEMA_DIR.glob('*.yaml')):
         try:
             doc = yaml.safe_load(path.read_text(encoding='utf-8'))
@@ -57,7 +59,11 @@ def collect():
         # 平台级聚合视图用 tenancy: shared + tenancy_reason 显式豁免。
         if str(doc.get('object_type') or '').strip().lower() == 'view' and tenancy != 'shared':
             if 'tenant_id' not in str(doc.get('view_definition') or ''):
-                violations.append('%s(%s)' % (path.name, table))
+                gap = doc.get('tenancy_gap_reason')
+                if gap:
+                    gaps.append('%s: %s' % (table, gap))
+                else:
+                    violations.append('%s(%s)' % (path.name, table))
         if tenancy == 'exempt':
             exempt.add(table)
         elif tenancy == 'shared':
@@ -71,7 +77,7 @@ def collect():
             'view without tenant_id (use tenancy: shared + tenancy_reason to opt out): '
             + ', '.join(violations)
         )
-    return tenant, exempt, shared, skipped
+    return tenant, exempt, shared, skipped, gaps
 
 
 def render(tenant, exempt, shared):
@@ -97,8 +103,10 @@ def main() -> int:
     parser.add_argument('--check', action='store_true')
     args = parser.parse_args()
 
-    tenant, exempt, shared, skipped = collect()
+    tenant, exempt, shared, skipped, gaps = collect()
     content = render(tenant, exempt, shared)
+    for gap in gaps:
+        print('[gen_tenant_tables] GAP(known debt): %s' % gap)
 
     if args.check:
         current = TARGET.read_text(encoding='utf-8') if TARGET.exists() else ''

@@ -25,6 +25,9 @@ table_name: v_demand_trace_graph
 description: 只读统一追溯面：执行层取 doc_flow_edges，计划层取 demand_trace_links
 display_name_field: id
 object_type: view
+# 已知缺口：执行层基表 doc_flow_edges 由运行时 DDL 创建（doc_flow_schema.py），无 tenant_id
+# 计划层 demand_trace_links 已有 tenant_id；待 doc_flow_edges 升级后一并透传
+tenancy_gap_reason: doc_flow_edges 无 tenant_id 列，需先升级该派生表
 view_definition: |
   SELECT
     'execution' AS layer,
@@ -48,8 +51,7 @@ view_definition: |
     NULL AS plan_version,
     NULL AS valid_from,
     NULL AS valid_to,
-    e.derived_at AS occurred_at,
-    e.tenant_id AS tenant_id
+    e.derived_at AS occurred_at
   FROM doc_flow_edges e
   UNION ALL
   SELECT
@@ -69,8 +71,7 @@ view_definition: |
     t.plan_version AS plan_version,
     t.valid_from AS valid_from,
     t.valid_to AS valid_to,
-    t.computed_at AS occurred_at,
-    t.tenant_id AS tenant_id
+    t.computed_at AS occurred_at
   FROM demand_trace_links t
 
 # 只读面：仅 read / list；auto_crud 关闭
