@@ -76,4 +76,5 @@ python scripts/backup_db.py --db meta/architecture.db --backup-dir <target> --no
 
 - **无 CDC**：DELETE 模式下没有 binlog，增量只能靠 `audit_logs` 补，且审计是提交后刷写（best-effort）。因此本 runbook 采用「冻结 + 全量」，冻结窗口随库增长线性上升。
 - **审计覆盖**：53 张可更新租户表已接入（2026-11-21），追加型表用 `id` 水位线；未接入的表只能冻结期全量搬。
+- **机制表租户值**：`doc_flow_edges.tenant_id` 为 2026-11-21 新增，存量行默认 1（当前单租户，取值正确）。**开启 Pool 前**必须按源单据回填该列，否则引用边会跨租户可见。
 - **触发迁 PG**：停机窗口超过业务上限且 WAL 五前置无法满足。
