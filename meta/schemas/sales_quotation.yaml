@@ -40,6 +40,7 @@ document:
   line_object: sales_quotation_line
   line_parent_field: quote_id
   line_sequence_field: line_no
+  version_field: version
   snapshot_fields:
     - customer_account_id
     - quote_date
@@ -1278,6 +1279,21 @@ fields:
       meaning: 记录更新时间
     ui:
       editable: false
+
+  # [S6 2026-11-21] 跨实例同步版本：本地更新自增，入站按 If-Match 语义比对
+  - id: version
+    name: 数据版本
+    type: integer
+    db_column: version
+    required: true
+    default: 0
+    description: 跨实例同步版本号（平台写入，界面只读）
+    semantics:
+      meaning: 每次业务变更 +1，用于入站陈旧版本检测
+      data_category: number
+    ui:
+      editable: false
+      hidden_in_form: true
 
 # 平台状态机顶层词表：category 只能用 initial / normal / terminal / system
 states:

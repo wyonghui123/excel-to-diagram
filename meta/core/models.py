@@ -718,6 +718,8 @@ class MetaDocumentProfile:
     line_sequence_field: str = ""         # 行号字段（如 line_no）
     reversal_profile: str = ""            # 冲销策略 id（复用 reversal_profiles）
     snapshot_fields: List[str] = field(default_factory=list)  # 过账时点冻结字段
+    # [S6 2026-11-21] 版本字段（映射业务表 version；入站 If-Match 与陈旧检测）
+    version_field: str = "version"
     # [P1 2026-11-06] 取号绑定（type_table / scope_bo / fallback_sequence_code）
     numbering: Dict[str, Any] = field(default_factory=dict)
 

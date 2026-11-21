@@ -34,6 +34,7 @@ document:
   line_object: transfer_order_line
   line_parent_field: transfer_order_id
   line_sequence_field: line_no
+  version_field: version
 table_name: transfer_orders
 exchangeable: true
 description: 调拨单头（行见 transfer_order_line）
@@ -609,6 +610,21 @@ fields:
     semantics:
       meaning: 记录更新时间
       audit_field: true
+
+  # [S6 2026-11-21] 跨实例同步版本：本地更新自增，入站按 If-Match 语义比对
+  - id: version
+    name: 数据版本
+    type: integer
+    db_column: version
+    required: true
+    default: 0
+    description: 跨实例同步版本号（平台写入，界面只读）
+    semantics:
+      meaning: 每次业务变更 +1，用于入站陈旧版本检测
+      data_category: number
+    ui:
+      editable: false
+      hidden_in_form: true
 
 indexes:
   - fields: [transfer_order_no]

@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-11-21 21:36:04.620446
+-- 生成时间: 2026-11-21 22:05:46.525283
 
 -- 地址: 结构化地址库（支持对象）：国家 / 省 / 市 / 区 / 街道 / 门牌 / 邮编分列 + 格式化全文；只被引用，不承载用途 / 角色
 CREATE TABLE IF NOT EXISTS addresses (
@@ -1159,6 +1159,7 @@ CREATE TABLE IF NOT EXISTS customer_invoices (
     remark VARCHAR(500),
     created_at DATETIME,
     updated_at DATETIME,
+    version INTEGER NOT NULL DEFAULT 0,
     tenant_id INTEGER NOT NULL DEFAULT 1,
     uid TEXT(40),
     FOREIGN KEY (document_type_id) REFERENCES type_definitions(id),
@@ -1352,6 +1353,7 @@ CREATE TABLE IF NOT EXISTS deliveries (
     remark TEXT,
     created_at DATETIME,
     updated_at DATETIME,
+    version INTEGER NOT NULL DEFAULT 0,
     tenant_id INTEGER NOT NULL DEFAULT 1,
     uid TEXT(40),
     UNIQUE (tenant_id, delivery_no)
@@ -3414,6 +3416,7 @@ CREATE TABLE IF NOT EXISTS purchase_contracts (
     reopen_reason VARCHAR(200),
     previous_contract_id INTEGER,
     remark VARCHAR(500),
+    version INTEGER NOT NULL DEFAULT 0,
     tenant_id INTEGER NOT NULL DEFAULT 1,
     uid TEXT(40),
     FOREIGN KEY (supplier_party_id) REFERENCES parties(id),
@@ -3530,6 +3533,7 @@ CREATE TABLE IF NOT EXISTS purchase_orders (
     revision_no INTEGER NOT NULL DEFAULT 1,
     created_at DATETIME,
     updated_at DATETIME,
+    version INTEGER NOT NULL DEFAULT 0,
     tenant_id INTEGER NOT NULL DEFAULT 1,
     uid TEXT(40),
     UNIQUE (tenant_id, order_no),
@@ -4278,6 +4282,7 @@ CREATE TABLE IF NOT EXISTS sales_orders (
     billing_status VARCHAR(16) NOT NULL DEFAULT 'none' CHECK (billing_status IN ('none', 'partial', 'full')),
     billing_derived_at DATETIME,
     revision_no INTEGER NOT NULL DEFAULT 1,
+    version INTEGER NOT NULL DEFAULT 0,
     tenant_id INTEGER NOT NULL DEFAULT 1,
     uid TEXT(40),
     FOREIGN KEY (document_type_id) REFERENCES type_definitions(id),
@@ -4445,6 +4450,7 @@ CREATE TABLE IF NOT EXISTS sales_quotations (
     description TEXT,
     created_at DATETIME,
     updated_at DATETIME,
+    version INTEGER NOT NULL DEFAULT 0,
     tenant_id INTEGER NOT NULL DEFAULT 1,
     uid TEXT(40),
     FOREIGN KEY (document_type_id) REFERENCES type_definitions(id),
@@ -4646,6 +4652,7 @@ CREATE TABLE IF NOT EXISTS service_requests (
     closed_at DATETIME,
     created_at DATETIME,
     updated_at DATETIME,
+    version INTEGER NOT NULL DEFAULT 0,
     tenant_id INTEGER NOT NULL DEFAULT 1,
     uid TEXT(40),
     UNIQUE (tenant_id, request_no),
@@ -5420,6 +5427,7 @@ CREATE TABLE IF NOT EXISTS transfer_orders (
     reversal_of_transfer_id INTEGER,
     created_at DATETIME,
     updated_at DATETIME,
+    version INTEGER NOT NULL DEFAULT 0,
     tenant_id INTEGER NOT NULL DEFAULT 1,
     uid TEXT(40),
     UNIQUE (tenant_id, transfer_order_no),
@@ -5689,6 +5697,7 @@ CREATE TABLE IF NOT EXISTS vendor_invoices (
     created_by VARCHAR(200),
     updated_at DATETIME,
     updated_by VARCHAR(200),
+    version INTEGER NOT NULL DEFAULT 0,
     tenant_id INTEGER NOT NULL DEFAULT 1,
     uid TEXT(40),
     FOREIGN KEY (document_type_id) REFERENCES type_definitions(id),

@@ -1003,6 +1003,21 @@ fields:
       hidden_in_form: true
       editable: false
 
+  # [S6 2026-11-21] 跨实例同步版本：本地更新自增，入站按 If-Match 语义比对
+  - id: version
+    name: 数据版本
+    type: integer
+    db_column: version
+    required: true
+    default: 0
+    description: 跨实例同步版本号（平台写入，界面只读）
+    semantics:
+      meaning: 每次业务变更 +1，用于入站陈旧版本检测
+      data_category: number
+    ui:
+      editable: false
+      hidden_in_form: true
+
 # 状态机：提交 / 过账 / 取消 / 红冲由 vendor_invoice_guard_interceptor 委托
 # vendor_invoice_match_service 执行（跨表副作用唯一写入口）。
 # 过账前置：match_status ∈ {matched, overridden} 且重复票硬拦通过（§6.1）。

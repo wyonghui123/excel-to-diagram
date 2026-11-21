@@ -608,15 +608,20 @@ class SQLDataSource(DataSource):
             else:
                 sanitized[k] = v
 
-        set_clause = ", ".join([
-            "{0} = {1}".format(k, self._placeholder()) for k in sanitized.keys()
-        ])
+        set_parts = ["{0} = {1}".format(k, self._placeholder())
+                     for k in sanitized.keys()]
+        params = list(sanitized.values())
+        # [S6 2026-11-21] 单据头带 version 列且调用方未显式给值时自动 +1
+        # （跨实例入站的陈旧版本检测依赖该列，语义同 update_with_version）
+        if 'version' not in sanitized and \
+                'version' in self._get_scalar_columns(table_name):
+            set_parts.append("version = version + 1")
 
         sql = "UPDATE {0} SET {1} WHERE id = {2}".format(
-            table_name, set_clause, self._placeholder()
+            table_name, ", ".join(set_parts), self._placeholder()
         )
 
-        params = list(sanitized.values()) + [id_value]
+        params.append(id_value)
         self.execute(sql, tuple(params))
         if not self.in_transaction:
             self.commit()

@@ -41,6 +41,7 @@ document:
   line_object: purchase_contract_line
   line_parent_field: contract_id
   line_sequence_field: line_no
+  version_field: version
 table_name: purchase_contracts
 exchangeable: true
 description: 采购合同头（承诺单据；行见 purchase_contract_line）
@@ -928,6 +929,21 @@ fields:
       searchable: true
     ui:
       widget: textarea
+
+  # [S6 2026-11-21] 跨实例同步版本：本地更新自增，入站按 If-Match 语义比对
+  - id: version
+    name: 数据版本
+    type: integer
+    db_column: version
+    required: true
+    default: 0
+    description: 跨实例同步版本号（平台写入，界面只读）
+    semantics:
+      meaning: 每次业务变更 +1，用于入站陈旧版本检测
+      data_category: number
+    ui:
+      editable: false
+      hidden_in_form: true
 
 # 状态迁移：draft→active、active→closed、active→terminated、closed→active（受控重开）。
 # terminated 为终态（无出边）；不给 draft→closed / closed→terminated 等跨级转换。

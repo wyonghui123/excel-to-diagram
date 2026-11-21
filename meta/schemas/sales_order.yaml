@@ -42,6 +42,7 @@ document:
   line_object: sales_order_line
   line_parent_field: order_id
   line_sequence_field: line_no
+  version_field: version
 table_name: sales_orders
 exchangeable: true
 description: 销售订单头（行见 sales_order_line）
@@ -1596,6 +1597,21 @@ fields:
       meaning: 每次内容变更 +1，用于版本快照与并发冲突检测
     ui:
       editable: false
+
+  # [S6 2026-11-21] 跨实例同步版本：本地更新自增，入站按 If-Match 语义比对
+  - id: version
+    name: 数据版本
+    type: integer
+    db_column: version
+    required: true
+    default: 0
+    description: 跨实例同步版本号（平台写入，界面只读）
+    semantics:
+      meaning: 每次业务变更 +1，用于入站陈旧版本检测
+      data_category: number
+    ui:
+      editable: false
+      hidden_in_form: true
 
 # 状态机（波次 0）：draft → submitted → confirmed → closed；任意态可 cancelled
 # 迁移由平台状态接口按 PUT status 执行；本波次不引入额外 action 权限码，
