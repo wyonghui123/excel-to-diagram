@@ -28,7 +28,7 @@ NOT_INSTRUMENTED_SOURCES = _SCENARIO_NOT_INSTRUMENTED
 # rule_type 白名单 = RuleType 8 值 + 已登记来源派生值
 DERIVED_RULE_TYPES = (
     'control_parameter', 'line_type_assignment', 'doc_flow', 'approval', 'sourcing',
-    'state_machine', 'numbering',
+    'state_machine', 'numbering', 'reverse_contract',
 )
 RULE_TYPES = tuple(item.value for item in RuleType) + DERIVED_RULE_TYPES
 

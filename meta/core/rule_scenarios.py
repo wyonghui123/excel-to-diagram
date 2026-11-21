@@ -145,7 +145,7 @@ SCENARIOS: Tuple[ScenarioSpec, ...] = (
 SOURCE_ORDER: Tuple[str, ...] = (
     'bo_yaml', 'doc_flow', 'approval', 'control_parameter',
     'line_type', 'state_machine', 'numbering', 'validation', 'notification',
-    'integration',
+    'integration', 'reverse_contract',
 )
 
 # 逻辑来源 → 实际载体（validation / notification 由 bo_yaml 规则以 source_tags 承载；
@@ -158,7 +158,7 @@ SOURCE_CARRIERS: Mapping[str, str] = {
 
 # 只读目录来源：有统一读取 adapter（规则中心可见），但不参与 trace 求值。
 # 与 SOURCE_CARRIERS 的区别：它的载体不是任何 instrumented 场景，故单独登记。
-READ_ONLY_SOURCES: Tuple[str, ...] = ('numbering',)
+READ_ONLY_SOURCES: Tuple[str, ...] = ('numbering', 'reverse_contract')
 
 # 全部载体：显式顺序 + 注册表场景引入的新载体
 SOURCES: Tuple[str, ...] = tuple(dict.fromkeys(

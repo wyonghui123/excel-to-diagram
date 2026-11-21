@@ -227,6 +227,65 @@ field_policies:
 2. 支持新语法，`state_field_policies` 标记 deprecated 并输出告警；
 3. 脚本批量改写剩余 YAML，删除旧键与旧分支。
 
+### 4.7 规则中心改版：外部契约只读索引（方案 C 第二半）
+
+**目标与边界**：规则中心只承担「可观测」——让服务层执行、引擎不执行的契约（`reverse_policy` 的 `limit`）在目录中可见、可 explain、可追溯来源；**不承担第二写入口**，不给编辑/发布/回滚动作。
+
+现状（2026-11-21 核对）：
+
+| 层 | 事实 |
+|---|---|
+| 视图声明 | `meta/schemas/rule_center_view.yaml` 声明 11 个 `sources` + 13 个 `tabs`，页签自带 `columns/filters/actions` |
+| 前端 | `RuleCenterPage.vue` 按声明渲染，仅 `kind`（simulate/trace/holds/health/approval_policy）走专用面板，普通页签零硬编码 |
+| 新类型 | `anchor_policy` / `quantity_limit` 的 `catalog_group=validation`，已自动落入「校验与默认值」页签 |
+| 生命周期 | `validation` 页签已声明 `version/effective_from/effective_to/priority/disposition/hit_policy/order_by` |
+| 缺口 | ① `reverse_policy` 契约不可见；② `dry_run` 无列；③ task 迁移守卫不可见；④ `rule_type` 过滤项可能未收录新类型 |
+
+**设计**
+
+1. `reverse_contract` 只读来源
+   - 适配器读 `reverse_policy_service.load_reverse_policies()`，映射为统一行形状；
+   - `rule_key = "reverse:<contract_id>"`（独立键空间，测试断言全表 `rule_key` 唯一）；
+   - 强制 `source=reverse_contract`（来源枚举，供页签/筛选使用）、`configurable=false`、`publishable=false`；契约执行方写在 `detail.executor`（`service:reverse_policy_service`）以示与引擎规则的差别；
+   - 仅提供 `detail` 与 `view_source`（指向 `meta/seeds/reverse_policy.yaml`）。
+2. 页签与列
+   - 新页签 `reverse_contract`：`columns=[rule_key, name, scope_bo, rule_type, factors, status]`（只取 `_descriptor` 保证存在的字段，避免依赖前端从 `detail` 取列），`filters=[scope_bo, status, keyword]`；契约细节（`mode / limit_source / basis / group_by / executor`）放在 `detail`；
+   - 「校验与默认值」补 `dry_run` 列（已落地）；`guards` 列暂缓——迁移守卫挂在 `transitions` 而非 `rules`，当前目录不返回 transition 行，加了会恒为空列。
+3. 模拟范围
+   - `simulate` 只服务「按参数代码 / 行类型」的候选规则，`reverse_contract` 不提供试算入口（避免「模拟通过但实际不可编辑」的错觉）；若将来要模拟，必须与 `reverse_policy` 的编辑通道一起设计。
+4. 诊断信息
+   - `detail` 返回来源文件与 `limit.source` 词表解释，便于排障时区分「服务层执行」与「引擎执行」。
+
+**行业对标确认（2026-11-21）**
+
+| 产品 | 做法 | 对本设计的含义 |
+|---|---|---|
+| SAP BRFplus | Rules Repository 是版本化的中央规则库，规则以对象形式集中存储与维护 | 目录应从仓库同源派生，而不是另建台账 |
+| FICO Blaze Advisor | 集中式规则仓库 + 决策服务独立部署，规则更新无需重启应用 | 「目录」与「执行」解耦，目录可见不等于目录可写 |
+| DMN / Red Hat Decision Manager | 决策服务封装逻辑供调用方复用，调用方引用而非复制模型 | 外部契约应以引用形式出现在目录，禁止复制成第二份 |
+
+结论：**目录联邦化 + 单一写入口**是头部产品的共同做法，与「只读索引」一致；差异只在它们通常还有配套的版本与生效期视图，我们在 §4.5 已覆盖。
+
+**实施与验收**
+
+| 步 | 改动 | 验收 |
+|---|---|---|
+| S1 | `rule_center_view.yaml` 加 source + tab + 列；`rule_center_service` 加只读适配器 | API 返回新页签；契约行 `configurable=false`；契约数 ≥ 现有 YAML 条目数 |
+| S2 | 补 `dry_run` / `guards` 列 | 两条规则可取值，空值不报错 |
+| S3 | `test_rule_center_api`：页签断言改为「包含某页签」而非精确数量；新增「只读」「无编辑动作」「rule_key 唯一」断言 | 全绿 |
+| S4 | 本文档与本节的边界记录 | 评审通过 |
+
+**风险**
+
+| 风险 | 对策 |
+|---|---|
+| 页签数量断言再次过期（已发生 11→13） | 断言集合包含关系，期望值集中一处常量 |
+| `sources` 未注册导致视图加载失败 | 适配器与 YAML 同提交，先注册 source 再加 tab |
+| 用户误以为可编辑 | `source/configurable/status` 三重标记 + `view_source` |
+| 规则键冲突 | `reverse:` 前缀 + 唯一性测试 |
+
+**开放项**：17. `reverse_contract` 是否需要「按组织覆盖 limit」的编辑通道（若需要，应扩展 `reverse_policy` 的 DB 化与版本，而不是把它搬进 schema 规则，见 §4.7 第 3 条）。
+
 ---
 
 ## 5. 逐项细化

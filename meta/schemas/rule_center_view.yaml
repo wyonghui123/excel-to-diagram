@@ -39,6 +39,9 @@ sources:
     label: 通知路由
   - id: integration
     label: 集成路由
+  # [§4.7 2026-11-21] 逆向契约只读索引：真源 meta/seeds/reverse_policy.yaml
+  - id: reverse_contract
+    label: 逆向契约
 
 # 列/筛选的展示文案（前端壳只读这里的映射，不得在组件内写死中文）
 column_labels:
@@ -79,6 +82,8 @@ column_labels:
   hit_policy: 命中策略
   order_by: 排序口径
   effective_to: 失效日期
+  # [§4.7 2026-11-21] R5 试运行开关
+  dry_run: 试运行
   # [规则模型 M7-3 2026-11-12] 挂起页签列（rule_holds 表字段）
   id: 挂起 ID
   code: 挂起编码
@@ -130,7 +135,7 @@ tabs:
     label: 全部规则
     default: true
     # 表格页签覆盖全部已接入来源（state_machine / numbering 自 2026-11-16 起有只读入口）
-    sources: [bo_yaml, doc_flow, approval, control_parameter, line_type, state_machine, numbering, validation]
+    sources: [bo_yaml, doc_flow, approval, control_parameter, line_type, state_machine, numbering, validation, reverse_contract]
     columns: [rule_key, name, rule_type, source, scope_bo, factors, configurable, status, updated_at]
     filters: [domain, rule_type, source, configurable, status, keyword]
     actions: [detail, edit, view_source, simulate, copy_key]
@@ -171,7 +176,7 @@ tabs:
     label: 校验与默认值
     sources: [validation]
     # [规则模型 M7-2 2026-11-12] 治理字段（处置动作 / 命中策略 / 排序口径 / 失效日期）上列
-    columns: [rule_key, name, rule_type, scope_bo, severity, enabled, version, effective_from, effective_to, priority, disposition, hit_policy, order_by]
+    columns: [rule_key, name, rule_type, scope_bo, severity, enabled, version, effective_from, effective_to, dry_run, priority, disposition, hit_policy, order_by]
     filters: [scope_bo, rule_type, severity, enabled, keyword]
     actions: [detail, view_source, copy_key]
 
@@ -190,6 +195,14 @@ tabs:
     columns: [rule_key, name, scope_bo, factors, status]
     filters: [scope_bo, status, keyword]
     actions: [detail, copy_key]
+
+  # [§4.7 2026-11-21] 逆向契约只读索引（服务层执行，引擎不求值）
+  - id: reverse_contract
+    label: 逆向契约
+    sources: [reverse_contract]
+    columns: [rule_key, name, scope_bo, rule_type, factors, status]
+    filters: [scope_bo, status, keyword]
+    actions: [detail, view_source, copy_key]
 
   # [notification M8-4 2026-11-17] 通知规则页签：来源仍为 bo_yaml（trigger），
   #   通过 source_tags=[notification] 归集，不新增载体（spec §13.3）。

@@ -141,6 +141,8 @@ def _descriptor(
     hit_policy: str = '',
     order_by: Optional[List[str]] = None,
     effective_to: str = '',
+    # [§4.7 2026-11-21] R5 试运行开关：来源未声明时留空，不臆造默认值。
+    dry_run: Optional[bool] = None,
     source_tags: Optional[Iterable[str]] = None,
     detail: Optional[Dict[str, Any]] = None,
     layer: str = 'L2',
@@ -171,6 +173,7 @@ def _descriptor(
         'hit_policy': hit_policy or '',
         'order_by': list(order_by or []),
         'effective_to': effective_to or '',
+        'dry_run': dry_run,
         'detail': detail or {},
     }
     if links:
@@ -246,6 +249,11 @@ def _bo_yaml_descriptors(*, include_draft: bool = False) -> List[Dict[str, Any]]
                 hit_policy=str(getattr(rule, 'hit_policy', '') or ''),
                 order_by=list(getattr(rule, 'order_by', []) or []),
                 effective_to=str(getattr(rule, 'effective_to', '') or ''),
+                dry_run=(
+                    getattr(rule, 'dry_run', None)
+                    if getattr(rule, 'dry_run', None) is not None
+                    else custom.get('dry_run')
+                ),
                 source_tags=tags,
                 layer='L1',
                 detail=detail,
@@ -606,6 +614,54 @@ def _numbering_descriptors(*, include_draft: bool = False) -> List[Dict[str, Any
     return items
 
 
+def _reverse_contract_descriptors(*, include_draft: bool = False) -> List[Dict[str, Any]]:
+    """[§4.7 2026-11-21] 逆向契约只读索引。
+
+    契约真源 = meta/seeds/reverse_policy.yaml；执行方是服务层
+    （receipt / shipment），规则引擎不求值，因此本来源只提供
+    detail / view_source，不提供编辑、发布与试算。
+    """
+    from meta.services.reverse_policy_service import load_reverse_policies
+
+    items: List[Dict[str, Any]] = []
+    for contract in load_reverse_policies():
+        contract_id = str(contract.get('id') or '')
+        if not contract_id:
+            continue
+        limit = contract.get('limit') or {}
+        doc_type = str(contract.get('doc_type') or contract.get('source_doc_type') or '')
+        items.append(_descriptor(
+            'reverse_contract',
+            f'reverse:{contract_id}',
+            f"逆向契约 {contract_id}",
+            rule_type='reverse_contract',
+            scope_bo=str(contract.get('bo') or ''),
+            factors={'document_type': doc_type},
+            configurable=False,
+            publishable=False,
+            status='active' if contract.get('enabled') else 'inactive',
+            enabled=bool(contract.get('enabled')),
+            source_tags=['reverse_contract'],
+            detail={
+                'mode': str(contract.get('mode') or ''),
+                'role': str(contract.get('role') or ''),
+                'line_bo': str(contract.get('line_bo') or ''),
+                'document_type': doc_type,
+                'direction': str(contract.get('direction') or ''),
+                'limit_source': str(limit.get('source') or ''),
+                'basis': str(limit.get('basis') or ''),
+                'group_by': str(limit.get('group_by') or ''),
+                'posting': str(contract.get('posting') or ''),
+                'numbering': str(contract.get('numbering') or ''),
+                'executor': 'service:reverse_policy_service',
+                'declared_at': 'meta/seeds/reverse_policy.yaml',
+            },
+            layer='L1',
+            links={'source': {'file': 'meta/seeds/reverse_policy.yaml'}},
+        ))
+    return items
+
+
 _ADAPTERS = {
     'bo_yaml': _bo_yaml_descriptors,
     'control_parameter': _control_parameter_descriptors,
@@ -615,6 +671,7 @@ _ADAPTERS = {
     'sourcing': _sourcing_descriptors,
     'integration': _integration_descriptors,
     'numbering': _numbering_descriptors,
+    'reverse_contract': _reverse_contract_descriptors,
 }
 
 

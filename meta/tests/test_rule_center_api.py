@@ -41,11 +41,12 @@ def test_view_config_has_expected_tabs(service):
 
     tabs = config['tabs']
     tab_ids = [tab['id'] for tab in tabs]
-    assert tab_ids == [
-        'all', 'control_parameter', 'line_type', 'doc_flow',
-        'approval', 'validation', 'state_machine', 'numbering',
+    # [§4.7 2026-11-21] 集合包含断言：新增页签不再需要改这里
+    assert {
+        'all', 'control_parameter', 'line_type', 'doc_flow', 'approval',
+        'validation', 'state_machine', 'numbering', 'reverse_contract',
         'notification', 'simulate', 'health', 'trace', 'holds',
-    ]
+    } <= set(tab_ids)
     assert len(set(tab_ids)) == len(tab_ids)
 
     for tab in tabs:
@@ -560,7 +561,10 @@ class TestRuleCenterEndpoints:
 
         body = resp.get_json()
         assert body['success'] is True
-        assert len(body['data']['tabs']) == 13
+        # [§4.7 2026-11-21] 页签断言改为集合包含，避免每次加页签都要改精确数量
+        tab_ids = [tab['id'] for tab in body['data']['tabs']]
+        assert {'validation', 'state_machine', 'reverse_contract'} <= set(tab_ids)
+        assert len(tab_ids) == len(set(tab_ids))
 
     def test_trace_metadata_complete(self):
         """新增渲染语义必须可由 YAML 提供，前端不得回退到硬编码。"""
@@ -613,3 +617,31 @@ class TestRuleCenterEndpoints:
 
         assert menu == ('rule_center', '/system/rule-center')
         assert perm and 'rule_center:read' in perm[0]
+
+
+# ----------------------------------------------------------------------
+# [§4.7 2026-11-21] 逆向契约只读索引
+# ----------------------------------------------------------------------
+
+def test_reverse_contract_is_read_only(service):
+    result = service.list_rules(sources=['reverse_contract'], limit=100)
+
+    assert result['items'], '逆向契约应以只读条目出现在规则目录'
+    keys = [item['rule_key'] for item in result['items']]
+    assert len(keys) == len(set(keys)), 'reverse 键空间必须唯一'
+    for item in result['items']:
+        assert item['rule_key'].startswith('reverse:')
+        assert item['source'] == 'reverse_contract'
+        assert item['configurable'] is False
+        assert item['publishable'] is False
+        assert item['detail']['executor'] == 'service:reverse_policy_service'
+
+
+def test_reverse_contract_tab_has_no_write_actions(service):
+    config = service.get_view_config()
+    tabs = {tab['id']: tab for tab in config['tabs']}
+
+    assert 'reverse_contract' in tabs
+    actions = tabs['reverse_contract']['actions']
+    for forbidden in ('edit', 'publish', 'rollback', 'simulate'):
+        assert forbidden not in actions
