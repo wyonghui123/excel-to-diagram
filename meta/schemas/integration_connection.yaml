@@ -65,7 +65,7 @@ fields:
     required: true
     default: outbound
     max_length: 200
-    description: outbound / inbound / both
+    description: outbound / inbound / both；**方向权限的唯一事实**（与 enabled 相乘即门禁，不另设 allow_* 开关）
     ui:
       widget: select
       title: 方向
@@ -74,6 +74,20 @@ fields:
         - {value: outbound, label: 出站}
         - {value: inbound, label: 入站}
         - {value: both, label: 双向}
+  # [S4 2026-11-21] 跨实例对端（spec §12.10 连接级门禁）
+  - id: peer_instance_code
+    name: 对端实例码
+    type: string
+    db_column: peer_instance_code
+    max_length: 8
+    description: 对端 INSTANCE_CODE；空 = 非跨实例连接。同一对端只允许一条启用连接
+    ui: {widget: text, title: 对端实例码, width: 130}
+  - id: exchange_scope
+    name: 交换对象范围
+    type: json
+    db_column: exchange_scope
+    description: JSON 数组，允许的 object_type；空 = 全部 exchangeable 对象（只能收窄，不能越权）
+    ui: {widget: textarea, title: 交换对象范围}
   - id: endpoint
     name: 端点
     type: string
@@ -163,6 +177,13 @@ indexes:
     name: uq_integration_connection_code
   - fields: [channel_type, enabled]
     name: idx_integration_connection_channel
+  # [S4 2026-11-21] 同一对端只允许一条启用连接：入站验签与出站选路必须唯一
+  - fields: [peer_instance_code]
+    unique: true
+    type: partial
+    condition: "peer_instance_code IS NOT NULL AND enabled = 1"
+    name: uq_integration_connection_peer
+    description: 启用中的对端实例码唯一（跨实例门禁）
 
 ui_view_config:
   # 平台配置对象：关闭自动菜单，入口由下方 menu 声明 + 静态路由渲染 IntegrationConnections.vue
@@ -292,6 +313,7 @@ ui_view_config:
         columns:
           - fields: [code, name]
           - fields: [channel_type, direction]
+          - fields: [peer_instance_code, exchange_scope]
       - title: 端点与认证
         columns:
           - fields: [endpoint]
@@ -308,7 +330,7 @@ ui_view_config:
       - id: basic
         label: 基本信息
         type: fields
-        fields: [code, name, channel_type, direction, enabled, owner_user_id]
+        fields: [code, name, channel_type, direction, peer_instance_code, exchange_scope, enabled, owner_user_id]
       - id: endpoint
         label: 端点与认证
         type: fields

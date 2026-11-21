@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-11-21 20:06:11.902026
+-- 生成时间: 2026-11-21 20:37:30.620482
 
 -- 地址: 结构化地址库（支持对象）：国家 / 省 / 市 / 区 / 街道 / 门牌 / 邮编分列 + 格式化全文；只被引用，不承载用途 / 角色
 CREATE TABLE IF NOT EXISTS addresses (
@@ -2101,6 +2101,8 @@ CREATE TABLE IF NOT EXISTS integration_connection (
     name VARCHAR(200) NOT NULL,
     channel_type VARCHAR(200) NOT NULL,
     direction VARCHAR(200) NOT NULL DEFAULT 'outbound',
+    peer_instance_code VARCHAR(8),
+    exchange_scope TEXT,
     endpoint VARCHAR(500) NOT NULL,
     auth_type VARCHAR(200) NOT NULL DEFAULT 'none',
     secret_ref VARCHAR(500),
@@ -6682,6 +6684,7 @@ CREATE INDEX IF NOT EXISTS idx_incoterms_name ON incoterms(name)
 -- Indexes for 集成连接
 CREATE UNIQUE INDEX IF NOT EXISTS uq_integration_connection_code ON integration_connection(tenant_id, code)
 CREATE INDEX IF NOT EXISTS idx_integration_connection_channel ON integration_connection(channel_type, enabled)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_integration_connection_peer ON integration_connection(tenant_id, peer_instance_code) WHERE peer_instance_code IS NOT NULL AND enabled = 1
 CREATE INDEX IF NOT EXISTS idx_integration_connection_updated_at ON integration_connection(updated_at)
 CREATE INDEX IF NOT EXISTS idx_integration_connection_tenant ON integration_connection(tenant_id)
 

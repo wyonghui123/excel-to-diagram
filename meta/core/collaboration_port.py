@@ -255,14 +255,174 @@ class LocalTransport:
             raise InvalidPayload('action 不能为空')
 
 
+class ConnectionDenied(CollaborationError):
+    """连接级门禁拒绝：部署事实（连接行）不满足要求。"""
+
+    def __init__(self, reason: str, detail: str = '') -> None:
+        self.reason = reason
+        super().__init__('%s: %s' % (reason, detail) if detail else reason)
+
+
+@dataclass(frozen=True)
+class ConnectionPolicy:
+    """通过门禁后的连接策略（只读，不缓存）。"""
+
+    connection_id: int
+    code: str
+    peer_instance_code: str
+    direction: str
+    exchange_scope: tuple = ()
+
+
+@runtime_checkable
+class ConnectionStore(Protocol):
+    def get_connection(self, connection_id: int) -> Optional[Mapping[str, Any]]:
+        ...
+
+    def find_connection_by_peer(
+        self, peer_instance_code: str
+    ) -> Optional[Mapping[str, Any]]:
+        ...
+
+
+def _scope_list(raw: Any) -> tuple:
+    """解析 ``exchange_scope``：空 = 不额外收窄，非法直接拒绝。"""
+    if raw is None or raw == '':
+        return ()
+    if isinstance(raw, (list, tuple)):
+        return tuple(str(item) for item in raw)
+    if isinstance(raw, str):
+        try:
+            parsed = json.loads(raw)
+        except ValueError:
+            raise ConnectionDenied('invalid_scope', '不是合法 JSON: %r' % (raw,))
+        if not isinstance(parsed, list):
+            raise ConnectionDenied('invalid_scope', '应为数组: %r' % (raw,))
+        return tuple(str(item) for item in parsed)
+    raise ConnectionDenied('invalid_scope', '类型非法: %r' % (type(raw),))
+
+
+class ConnectionGate:
+    """连接级门禁：``enabled × direction × peer × exchangeable × exchange_scope``。
+
+    单一事实：方向权限只读 ``direction``，不引入 allow_inbound/allow_outbound；
+    对象范围先看对象 YAML 的 ``exchangeable``，再由连接 ``exchange_scope`` 收窄。
+    """
+
+    _DIRECTIONS = {
+        'outbound': frozenset({'outbound', 'both'}),
+        'inbound': frozenset({'inbound', 'both'}),
+    }
+
+    def __init__(self, store: ConnectionStore) -> None:
+        self._store = store
+
+    def authorize_outbound(self, connection_id: int,
+                           object_type: str) -> ConnectionPolicy:
+        connection = self._store.get_connection(int(connection_id))
+        if connection is None:
+            raise ConnectionDenied('unknown_connection', str(connection_id))
+        return self._authorize(connection, 'outbound', object_type)
+
+    def authorize_inbound(self, sender_instance: str,
+                          object_type: str) -> ConnectionPolicy:
+        connection = self._store.find_connection_by_peer(str(sender_instance))
+        if connection is None:
+            raise ConnectionDenied('unknown_peer', str(sender_instance))
+        return self._authorize(connection, 'inbound', object_type)
+
+    def _authorize(self, connection: Mapping[str, Any], required: str,
+                   object_type: str) -> ConnectionPolicy:
+        if not int(connection.get('enabled') or 0):
+            raise ConnectionDenied('disabled', str(connection.get('code')))
+        peer = str(connection.get('peer_instance_code') or '')
+        if not peer:
+            raise ConnectionDenied('not_cross_instance', str(connection.get('code')))
+        direction = str(connection.get('direction') or '')
+        if direction not in self._DIRECTIONS[required]:
+            raise ConnectionDenied(
+                'direction_denied',
+                '%s 不允许 %s' % (direction or '?', required),
+            )
+        self._ensure_object(connection, object_type)
+        return ConnectionPolicy(
+            connection_id=int(connection['id']),
+            code=str(connection.get('code') or ''),
+            peer_instance_code=peer,
+            direction=direction,
+            exchange_scope=_scope_list(connection.get('exchange_scope')),
+        )
+
+    @staticmethod
+    def _ensure_object(connection: Mapping[str, Any], object_type: str) -> None:
+        from meta import get_meta_object
+
+        meta_object = get_meta_object(object_type)
+        if meta_object is None:
+            raise ConnectionDenied('unknown_object', object_type)
+        if not getattr(meta_object, 'exchangeable', False):
+            raise ConnectionDenied('not_exchangeable', object_type)
+        scope = _scope_list(connection.get('exchange_scope'))
+        if scope and object_type not in scope:
+            raise ConnectionDenied('out_of_scope', object_type)
+
+
+class SQLConnectionStore:
+    """``integration_connection`` 的只读实现（部署事实，不缓存）。"""
+
+    def __init__(self, data_source) -> None:
+        self._data_source = data_source
+
+    def _fetch(self, sql: str, params) -> Optional[Mapping[str, Any]]:
+        cursor = self._data_source.execute(sql, params)
+        row = cursor.fetchone()
+        if not row:
+            return None
+        columns = [item[0] for item in cursor.description]
+        return dict(zip(columns, row))
+
+    def get_connection(self, connection_id: int) -> Optional[Mapping[str, Any]]:
+        return self._fetch(
+            'SELECT * FROM integration_connection WHERE id = ?', [int(connection_id)]
+        )
+
+    def find_connection_by_peer(
+        self, peer_instance_code: str
+    ) -> Optional[Mapping[str, Any]]:
+        return self._fetch(
+            'SELECT * FROM integration_connection '
+            'WHERE peer_instance_code = ? AND enabled = 1',
+            [str(peer_instance_code)],
+        )
+
+
 class B2bTransport:
-    """跨实例真实传输占位：接口与 Local 一致，落地前一律拒绝。"""
+    """跨实例真实传输占位：连接门禁已实现，HTTP/HMAC 发送待落地。"""
+
+    def __init__(self, gate: Optional[ConnectionGate] = None) -> None:
+        self._gate = gate
+
+    def authorize_outbound(self, connection_id: int,
+                           object_type: str) -> ConnectionPolicy:
+        if self._gate is None:
+            raise NotImplementedError('B2bTransport 未配置 ConnectionGate')
+        return self._gate.authorize_outbound(connection_id, object_type)
+
+    def authorize_inbound(self, sender_instance: str,
+                          object_type: str) -> ConnectionPolicy:
+        if self._gate is None:
+            raise NotImplementedError('B2bTransport 未配置 ConnectionGate')
+        return self._gate.authorize_inbound(sender_instance, object_type)
 
     def deliver(self, delivery_id: int) -> DeliveryOutcome:
-        raise NotImplementedError('B2bTransport 尚未实现（见 spec §14 待拍板）')
+        raise NotImplementedError(
+            'B2bTransport 尚未实现 HTTP/HMAC 发送（见 spec §14）'
+        )
 
     def receive(self, document: OutboundDocument) -> SendResult:
-        raise NotImplementedError('B2bTransport 尚未实现（见 spec §14 待拍板）')
+        raise NotImplementedError(
+            'B2bTransport 尚未实现入站验签（见 spec §14）'
+        )
 
 
 class SQLDeliveryStore:

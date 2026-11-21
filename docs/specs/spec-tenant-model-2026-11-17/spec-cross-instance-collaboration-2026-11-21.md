@@ -270,6 +270,27 @@
 | 回执超时数 | 超 30 分钟未回执即计入 |
 | 幂等 409 率 | 突增说明上游重试风暴 |
 
+### 12.10 连接级门禁（单一事实）
+
+| 事实 | 唯一源 | 说明 |
+|---|---|---|
+| 能否跨实例 | 对象 YAML 的 `exchangeable` | 对象声明，连接配置不得越权 |
+| 这个对端能否收发 | `integration_connection.enabled` × `direction` | **不新增 `allow_inbound/allow_outbound`**：方向事实只有 `direction` |
+| 该连接能收哪些对象 | `integration_connection.exchange_scope` | JSON 数组；空 = 全部 `exchangeable`；**只能收窄** |
+| 对端是谁 | `integration_connection.peer_instance_code` | 空 = 非跨实例连接；启用中的对端码唯一 |
+| 某次投递结论 | `notification_deliveries` | 运行层不缓存部署层结论 |
+
+硬约束：
+
+1. `exchange_scope` 与 `exchangeable` 取交集，连接不得越权；
+2. 方向权限只有 `direction ∈ {outbound, inbound, both}`，与 `enabled` 相乘；禁止再加第二个方向开关；
+3. 入站按 `peer_instance_code` 查找必须唯一：同一租户下启用中的对端码唯一（部分唯一索引），查找不到即拒绝；
+4. 代码与 env 不得保存对端清单或实例码字面量（CI 静态检查 `meta/core/collaboration_port.py` / `collab_ref.py`）。
+
+拒绝原因码：`unknown_connection` / `unknown_peer` / `disabled` / `not_cross_instance` / `direction_denied` / `unknown_object` / `not_exchangeable` / `out_of_scope` / `invalid_scope`。
+
+门禁实现：`ConnectionGate`（`authorize_outbound` / `authorize_inbound`）+ `SQLConnectionStore`（只读，不缓存）。
+
 ## 13. 实现细化（按 S1–S4 拆到文件）
 
 ### S1 身份落地（不改变业务行为）
@@ -313,7 +334,7 @@
 
 **S3 实施状态（2026-11-21）**：写路径已接线（单条 + 批量）；回填工具 `--check` 实测当前库只有 `deliveries` 具备三列且无存量非空值（其余引用表使用 `order_no` 等各自列名，不在本口径内），故本次回填为 **0 改写**；后续写入由 `_stamp_source_uid` 自动归一。`receipts_pre_v267_backup` 等备份表已从扫描中排除。
 
-**S4 实施状态（2026-11-21）**：`meta/core/collaboration_port.py` 已落地（`InstanceExchangePort` 协议 / `LocalTransport` / `B2bTransport` / `SQLDeliveryStore` / `InMemoryReceiver`）；`notification_deliveries` 扩 7 列 + 部分唯一索引，迁移 `v331__cross_instance_delivery` 已应用并 verify；契约测试 13 passed（含元数据一致性门禁）。`test_integration_metadata_consistency.py` 因并行分支重构移除了 `DELIVERY_CHANNELS` 常量而无法导入，本次未改动该文件，相关断言暂并入 S4 契约测试。`B2bTransport` 保持 `NotImplementedError`。
+**S4 实施状态（2026-11-21）**：`meta/core/collaboration_port.py` 已落地（`InstanceExchangePort` 协议 / `LocalTransport` / `B2bTransport` / `SQLDeliveryStore` / `InMemoryReceiver` / `ConnectionGate` / `SQLConnectionStore`）；`notification_deliveries` 扩 7 列 + 部分唯一索引（`v331`），`integration_connection` 增 `peer_instance_code` / `exchange_scope` + 启用中对端唯一索引（`v332`），均已应用并 verify；契约测试 25 passed（含元数据与单一事实门禁）。`test_integration_metadata_consistency.py` 因并行分支重构移除了 `DELIVERY_CHANNELS` 常量而无法导入，本次未改动该文件。`B2bTransport` 的连接门禁已实现，HTTP/HMAC 发送与入站验签仍为占位。
 
 ### S4 跨实例投递骨架（元数据先行，不建表）
 
@@ -407,5 +428,5 @@ class DeliveryOutcome:
 1. **实例码命名**：建议 `地区+序号`（如 `SZ01`），长度上限 8；一旦分配不可回收（拆分后旧码进退役列表）。
 2. **`type_code` 是否暴露给客户**：若会出现在对外接口/导出文件里，需要一次命名评审——它比 uid 主体更难改。
 3. **是否接受 uid 不可读**：打印、客服沟通仍用业务单号；若业务希望「客户能看懂的全局号」，则需另设对外编号，不与 uid 混用。
-4. **首个真实传输通道**：`b2b / rest / file` 三选一（S4 只留接口）；选定后才决定是否需要 `signed` 回执与网关依赖。
-5. **入站可信范围**：是否只接受 `integration_connection` 已配置对端的 `instance_code`；建议默认只信任已配置对端，其余进 `disputed`。
+4. **首个真实传输通道**：已定方向 **REST + HMAC 推送**（复用 `change_event_dispatcher` 的签名与退避），文件交换作降级通道；AS4/EDI 仅在对接外部企业时引入。HTTP 发送器留待 S4.6 实现。
+5. **入站可信范围**：已定 **默认只信任已配置对端**——`integration_connection.peer_instance_code` + `enabled` + `direction`，其余一律 `disputed`，已由 `ConnectionGate` 实现并测试。

@@ -13,6 +13,7 @@
 """
 
 import pytest
+import re
 import yaml
 from pathlib import Path
 
@@ -21,6 +22,8 @@ pytestmark = pytest.mark.unit
 from meta.core.collaboration_port import (
     BUSINESS_STATES,
     B2bTransport,
+    ConnectionDenied,
+    ConnectionGate,
     InvalidPayload,
     LocalTransport,
     OutboundDocument,
@@ -32,6 +35,7 @@ UID = 'SZ01-PO-01J8ZQ7K3M4N5P6Q7R8S9T0V1W'
 
 SCHEMA_DIR = Path(__file__).resolve().parents[1] / 'schemas'
 SCHEMA_PATH = SCHEMA_DIR / 'notification_delivery.yaml'
+CONNECTION_SCHEMA = SCHEMA_DIR / 'integration_connection.yaml'
 GENERATED_SCHEMA = SCHEMA_DIR / 'generated_schema.sql'
 
 
@@ -232,3 +236,134 @@ def test_generated_snapshot_contains_collaboration_columns():
         assert column in sql
     assert 'uq_delivery_message' in sql
     assert 'idx_delivery_business_state' in sql
+
+
+# ── 连接级门禁（spec §12.10）────────────────────────────────────────
+
+class FakeConnectionStore:
+    def __init__(self, rows):
+        self.rows = {row['id']: row for row in rows}
+
+    def get_connection(self, connection_id):
+        row = self.rows.get(connection_id)
+        return dict(row) if row else None
+
+    def find_connection_by_peer(self, peer_instance_code):
+        for row in self.rows.values():
+            if (row.get('peer_instance_code') == peer_instance_code
+                    and int(row.get('enabled') or 0)):
+                return dict(row)
+        return None
+
+
+def _connection(**overrides):
+    row = {
+        'id': 1,
+        'code': 'peer-hq',
+        'channel_type': 'rest',
+        'direction': 'both',
+        'enabled': 1,
+        'peer_instance_code': 'HQ01',
+        'exchange_scope': None,
+    }
+    row.update(overrides)
+    return row
+
+
+def _gate(**overrides):
+    return ConnectionGate(FakeConnectionStore([_connection(**overrides)]))
+
+
+def test_gate_allows_configured_peer():
+    policy = _gate().authorize_outbound(1, 'purchase_order')
+    assert policy.peer_instance_code == 'HQ01'
+    assert policy.exchange_scope == ()
+
+    inbound = _gate().authorize_inbound('HQ01', 'purchase_order')
+    assert inbound.connection_id == 1
+
+
+def test_gate_rejects_unknown_connection_and_peer():
+    with pytest.raises(ConnectionDenied) as exc:
+        _gate().authorize_outbound(999, 'purchase_order')
+    assert exc.value.reason == 'unknown_connection'
+
+    with pytest.raises(ConnectionDenied) as exc:
+        _gate().authorize_inbound('SH01', 'purchase_order')
+    assert exc.value.reason == 'unknown_peer'
+
+
+def test_gate_rejects_disabled_connection():
+    with pytest.raises(ConnectionDenied) as exc:
+        _gate(enabled=0).authorize_outbound(1, 'purchase_order')
+    assert exc.value.reason == 'disabled'
+
+
+def test_gate_rejects_wrong_direction():
+    with pytest.raises(ConnectionDenied) as exc:
+        _gate(direction='inbound').authorize_outbound(1, 'purchase_order')
+    assert exc.value.reason == 'direction_denied'
+
+    with pytest.raises(ConnectionDenied) as exc:
+        _gate(direction='outbound').authorize_inbound('HQ01', 'purchase_order')
+    assert exc.value.reason == 'direction_denied'
+
+
+def test_gate_rejects_non_cross_instance_connection():
+    with pytest.raises(ConnectionDenied) as exc:
+        _gate(peer_instance_code=None).authorize_outbound(1, 'purchase_order')
+    assert exc.value.reason == 'not_cross_instance'
+
+
+def test_gate_rejects_object_not_declared_exchangeable():
+    with pytest.raises(ConnectionDenied) as exc:
+        _gate().authorize_outbound(1, 'purchase_order_line')
+    assert exc.value.reason == 'not_exchangeable'
+
+
+def test_gate_scope_only_narrows():
+    with pytest.raises(ConnectionDenied) as exc:
+        _gate(exchange_scope='["delivery"]').authorize_outbound(1, 'purchase_order')
+    assert exc.value.reason == 'out_of_scope'
+
+    policy = _gate(exchange_scope='["purchase_order"]').authorize_outbound(
+        1, 'purchase_order'
+    )
+    assert policy.exchange_scope == ('purchase_order',)
+
+
+def test_gate_rejects_invalid_scope_json():
+    with pytest.raises(ConnectionDenied) as exc:
+        _gate(exchange_scope='{bad').authorize_outbound(1, 'purchase_order')
+    assert exc.value.reason == 'invalid_scope'
+
+
+def test_b2b_transport_delegates_authorization_to_gate():
+    transport = B2bTransport(_gate())
+    assert transport.authorize_outbound(1, 'purchase_order').peer_instance_code == 'HQ01'
+    with pytest.raises(NotImplementedError):
+        B2bTransport().authorize_outbound(1, 'purchase_order')
+
+
+# ── 单一事实门禁：连接方向不新增开关 ─────────────────────────────────
+
+def test_connection_schema_has_no_duplicate_direction_switches():
+    data = yaml.safe_load(CONNECTION_SCHEMA.read_text(encoding='utf-8'))
+    field_ids = {item['id'] for item in data['fields']}
+    assert 'direction' in field_ids
+    assert not ({'allow_inbound', 'allow_outbound'} & field_ids)
+
+
+def test_generated_schema_contains_peer_gate_columns():
+    sql = GENERATED_SCHEMA.read_text(encoding='utf-8')
+    assert 'peer_instance_code' in sql
+    assert 'exchange_scope' in sql
+    assert 'uq_integration_connection_peer' in sql
+
+
+def test_no_hardcoded_instance_code_in_core_modules():
+    pattern = re.compile(r"['\"][A-Z]{2,8}[0-9]{2}['\"]")
+    core = Path(__file__).resolve().parents[1] / 'core'
+    for name in ('collaboration_port.py', 'collab_ref.py'):
+        source = (core / name).read_text(encoding='utf-8')
+        assert not pattern.search(source), name
