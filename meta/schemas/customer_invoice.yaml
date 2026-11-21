@@ -20,6 +20,7 @@
 id: customer_invoice
 name: 销售发票
 table_name: customer_invoices
+exchangeable: true
 description: 销售发票头（行见 customer_invoice_line，期次见 customer_invoice_schedule）
 display_name_field: invoice_no
 aspects: [audit_aspect, document_type_aspect]

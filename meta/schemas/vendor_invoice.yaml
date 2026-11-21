@@ -15,6 +15,7 @@
 id: vendor_invoice
 name: 采购发票
 table_name: vendor_invoices
+exchangeable: true
 description: 采购发票头（供应商来票 / 贷项 / 借项 / 取消单）
 display_name_field: invoice_no
 

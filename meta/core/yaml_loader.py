@@ -3805,6 +3805,8 @@ def parse_meta_object(data: Dict[str, Any], source_file: str = "") -> MetaObject
         authorization=authorization,
         deletability=parse_deletability(data),
         addability=parse_addability(data),
+        # [跨实例协作 S2 2026-11-21] 可交换对象声明；校验见 tools/validate_exchangeable.py
+        exchangeable=bool(data.get("exchangeable", False)),
         display_name_field=data.get("display_name_field"),
         skip_generic_api=data.get("skip_generic_api", False),
         # [P3 2026-11-10] 通用 API 档位；skip_generic_api=True 时归一为 disabled
@@ -3817,6 +3819,9 @@ def parse_meta_object(data: Dict[str, Any], source_file: str = "") -> MetaObject
         state_machine_required=data.get("requires_state_machine", False),
         # [Reversal Platform D1 2026-11-06] 逆向写面声明（规格 §7）
         doc_effect=data.get("doc_effect") or {},
+        # [C2 2026-11-21 / TP-08] 单据流消耗池声明（doc_flow.pools）
+        doc_flow=(data.get("doc_flow")
+                  if isinstance(data.get("doc_flow"), dict) else {}),
         # [Spec 24 T1 2026-11-06] 业务对象组织边界声明
         org_scope=data.get("org_scope") or {},
         # [Rule Convergence M1 2026-11-07] 单据编号声明
@@ -4327,6 +4332,9 @@ def load_yaml_directory(dir_path: str) -> List[MetaObject]:
             # 保持与全量解析一致的全局副作用（共享文件失效检查 + _TYPE_SPECS）
             _check_and_invalidate_shared_cache(shared_path, aspects_path)
             load_type_specs(str(dir_path))
+            # [C2 2026-11-21 / TP-08] 缓存命中也要刷新 doc_flow 池声明
+            from meta.core.doc_flow_registry import refresh as _refresh_doc_flow
+            _refresh_doc_flow(cached)
             _info("[YAML Loader] Loaded {0} objects from directory cache".format(
                 len(cached)))
             return cached
@@ -4367,6 +4375,12 @@ def load_yaml_directory(dir_path: str) -> List[MetaObject]:
     validate_document_profiles(objects)
     # [C1 2026-11-21] 声明引用完整性：规则表达式里的对象字面量必须已加载。
     emit_issues(validate_cross(objects))
+
+    # [C2 2026-11-21 / TP-08] 汇总 BO doc_flow.pools 声明 → 运行期池注册表。
+    # 增量刷新（只覆盖本次目录声明的对象），平台 schemas 与 apps 分目录加载
+    # 时互不抹除。
+    from meta.core.doc_flow_registry import refresh as _refresh_doc_flow
+    _refresh_doc_flow(objects)
 
     if decl_hash:
         _write_dir_cache(dir_path, decl_hash, objects)

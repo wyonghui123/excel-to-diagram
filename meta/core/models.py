@@ -1349,6 +1349,10 @@ class MetaObject:
     deletability: Optional[DeletabilityConfig] = None
     addability: Optional[AddabilityConfig] = None
 
+    # [跨实例协作 S2 2026-11-21] 是否允许作为可交换对象跨实例引用（默认否）
+    # 依据: docs/specs/spec-tenant-model-2026-11-17/spec-cross-instance-collaboration-2026-11-21.md §3.2
+    exchangeable: bool = False
+
     # Phase 13: 对象级显示名称字段（如 "name"），关联选择器/删除确认/面包屑等场景使用
     display_name_field: Optional[str] = None
 
@@ -1372,6 +1376,10 @@ class MetaObject:
     # [Reversal Platform D1 2026-11-06] 逆向写面声明（规格 §7）；
     # 空 = 未声明逆向能力（编排器拒绝，D8）
     doc_effect: Dict[str, Any] = field(default_factory=dict)
+
+    # [C2 2026-11-21 / TP-08] 单据流消耗池声明（doc_flow.pools）；
+    # 空 = 回落 doc_flow_schema._DEFAULT_POOLS_BY_SOURCE_BO。
+    doc_flow: Dict[str, Any] = field(default_factory=dict)
 
     # [Spec 24 T1 2026-11-06] 业务对象组织边界声明（owning org）；
     # 空 = 未声明（V6 一致性测试拦截，不阻塞启动）

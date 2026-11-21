@@ -43,6 +43,7 @@ document:
   line_parent_field: order_id
   line_sequence_field: line_no
 table_name: sales_orders
+exchangeable: true
 description: 销售订单头（行见 sales_order_line）
 display_name_field: order_no
 aspects: [audit_aspect]

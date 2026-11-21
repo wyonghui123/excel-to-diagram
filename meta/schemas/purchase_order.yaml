@@ -31,6 +31,7 @@
 id: purchase_order
 name: 采购订单
 table_name: purchase_orders
+exchangeable: true
 description: 采购订单头（行见 purchase_order_line）
 display_name_field: order_no
 aspects: [audit_aspect, document_type_aspect]

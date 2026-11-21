@@ -42,6 +42,7 @@ document:
   line_parent_field: contract_id
   line_sequence_field: line_no
 table_name: purchase_contracts
+exchangeable: true
 description: 采购合同头（承诺单据；行见 purchase_contract_line）
 display_name_field: contract_no
 aspects: [audit_aspect]

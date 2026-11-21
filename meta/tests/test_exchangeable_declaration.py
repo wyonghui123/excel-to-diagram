@@ -1,0 +1,63 @@
+# -*- coding: utf-8 -*-
+"""``exchangeable`` 声明校验（S2）回归测试。
+
+依据: docs/specs/spec-tenant-model-2026-11-17/spec-cross-instance-collaboration-2026-11-21.md §13 S2
+"""
+
+import importlib.util
+import sys
+from pathlib import Path
+
+import pytest
+
+pytestmark = pytest.mark.unit
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def _load_tool():
+    path = ROOT / "tools" / "validate_exchangeable.py"
+    spec = importlib.util.spec_from_file_location("validate_exchangeable_tool", path)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_declared_objects_are_all_valid():
+    tool = _load_tool()
+    schemas = tool.load_schemas()
+    children = tool._children_index(schemas)
+    import yaml
+
+    registry = set(
+        (yaml.safe_load(tool.REGISTRY.read_text(encoding="utf-8")) or {}).keys()
+    )
+    declared = [d for d in schemas if d.get("exchangeable") is True]
+    assert declared, "至少应有 8 个边界对象声明 exchangeable"
+    for doc in declared:
+        assert tool.evaluate(doc, children, registry) == [], doc.get("file")
+
+
+def test_purchase_order_is_declared():
+    tool = _load_tool()
+    doc = next(d for d in tool.load_schemas() if d.get("id") == "purchase_order")
+    assert doc.get("exchangeable") is True
+
+
+def test_view_anchor_cannot_be_exchangeable():
+    """写锚没有自有物理表，声明 exchangeable 必须被拒绝。"""
+    tool = _load_tool()
+    doc = {
+        "id": "probe_anchor",
+        "table_name": "probe_table",
+        "is_view": True,
+        "fields": [{"id": "status"}, {"id": "doc_no"}],
+    }
+    problems = tool.evaluate(doc, {"probe_anchor": ["line"]}, {"probe_table"})
+    assert any("视图" in p for p in problems)
+
+
+def test_main_returns_zero():
+    tool = _load_tool()
+    assert tool.main([]) == 0

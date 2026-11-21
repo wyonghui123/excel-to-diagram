@@ -28,6 +28,7 @@ document:
   line_parent_field: request_id
   line_sequence_field: line_no
 table_name: service_requests
+exchangeable: true
 description: 服务请求头（事件型需求单；行见 service_request_line）
 display_name_field: title
 aspects: [audit_aspect, document_type_aspect]

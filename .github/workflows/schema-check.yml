@@ -13,6 +13,10 @@ on:
       - 'tools/gen_tenant_tables.py'
       - 'meta/core/tenant_tables_generated.py'
       - 'tools/tenant_enforce_gate.py'
+      - 'tools/gen_uid_type_codes.py'
+      - 'tools/validate_exchangeable.py'
+      - 'meta/uid_type_codes.yaml'
+      - 'meta/core/uid_scope.py'
   push:
     branches: [ main ]
     paths:
@@ -23,6 +27,10 @@ on:
       - 'tools/gen_tenant_tables.py'
       - 'meta/core/tenant_tables_generated.py'
       - 'tools/tenant_enforce_gate.py'
+      - 'tools/gen_uid_type_codes.py'
+      - 'tools/validate_exchangeable.py'
+      - 'meta/uid_type_codes.yaml'
+      - 'meta/core/uid_scope.py'
   workflow_dispatch:
 
 jobs:
@@ -58,6 +66,10 @@ jobs:
     - name: Check tenant enforce deadline
       run: |
         python tools/tenant_enforce_gate.py
+
+    - name: Check exchangeable declarations
+      run: |
+        python tools/validate_exchangeable.py
 
     - name: How to fix
       if: failure()

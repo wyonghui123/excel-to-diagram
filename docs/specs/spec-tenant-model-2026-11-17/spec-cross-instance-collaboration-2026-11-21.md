@@ -257,6 +257,8 @@
 | 6 | 新增测试 | `test_uid_identity.py`（格式/唯一/不可变/批量盖章/回填幂等）、`test_schema_uid_column.py` |
 | 7 | 验收 | AC-1 / AC-2 / AC-3 / AC-6 / AC-7 |
 
+**S2 实施状态（2026-11-21）**：已声明 8 个对象（`sales_quotation` / `purchase_order` / `purchase_contract` / `sales_order` / `vendor_invoice` / `customer_invoice` / `service_request` / `transfer_order`），校验工具 `tools/validate_exchangeable.py` 已接入 CI。3 个候选被拦下：`purchase_receipt_delivery`（写锚，无自有物理表）、`receipt`（未纳入租户/uid 注册表）、`fulfillment_order`（无行子表）。
+
 **S1 实施状态（2026-11-21）**：已落库。`--add-columns` 为 90 张现存表补列 + 唯一索引（注册表 96 张，其余 6 张尚未在库中创建）；`--apply` 回填完成，`--check` 显示 **uid 空值行 0 / 缺列 0**。备份：`meta/backups/architecture.db.bak-preuid-*`。`NOT NULL` 重建与 6 张缺表留待下次整表重建一并处理。
 
 ### S2 可交换性

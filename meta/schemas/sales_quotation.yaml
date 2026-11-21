@@ -51,6 +51,7 @@ document:
     - gross_amount
 
 table_name: sales_quotations
+exchangeable: true
 description: 销售报价单头（行见 sales_quotation_line）
 display_name_field: quote_no
 aspects: [audit_aspect]
