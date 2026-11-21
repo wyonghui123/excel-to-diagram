@@ -9,8 +9,11 @@
 
 from __future__ import annotations
 
+import atexit
+import json
 import logging
 import os
+import sys
 from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import Any, Dict, Optional
@@ -138,9 +141,67 @@ def explicit_tenant_id() -> Optional[int]:
 
 
 def current_tenant_id() -> int:
-    """当前租户 ID。override → g → session → 默认租户 1（兼容旧调用）。"""
+    """当前租户 ID。override → g → session → 默认租户 1（兼容旧调用）。
+
+    回落会记一次探针（``TENANT_FALLBACK_PROBE``，默认开，按调用点去重），
+    用于 A1b「移除回落」前采集真实影响面。行为本身不变。
+    """
     tenant_id = explicit_tenant_id()
-    return DEFAULT_TENANT_ID if tenant_id is None else tenant_id
+    if tenant_id is None:
+        _record_fallback()
+        return DEFAULT_TENANT_ID
+    return tenant_id
+
+
+_FALLBACK_SITES: set = set()
+_FALLBACK_COUNT = 0
+_fallback_logger = logging.getLogger('meta.tenant.fallback')
+
+
+def _fallback_site() -> str:
+    """回落发生的位置：第一个不在本模块内的调用帧。"""
+    frame = sys._getframe(1)
+    while frame is not None and frame.f_globals.get('__name__') == __name__:
+        frame = frame.f_back
+    if frame is None:
+        return 'unknown'
+    return '%s:%d' % (frame.f_code.co_filename, frame.f_lineno)
+
+
+def _record_fallback() -> None:
+    """记录一次「无上下文回落默认租户」；同一调用点只告警一次。"""
+    global _FALLBACK_COUNT
+    _FALLBACK_COUNT += 1
+    raw = os.environ.get('TENANT_FALLBACK_PROBE', '1')
+    if str(raw).strip().lower() in ('0', 'false', 'off', 'no'):
+        return
+    site = _fallback_site()
+    if site in _FALLBACK_SITES:
+        return
+    _FALLBACK_SITES.add(site)
+    _fallback_logger.warning(
+        '[TenantFallback] no tenant context, fallback to %s at %s', DEFAULT_TENANT_ID, site
+    )
+
+
+def get_fallback_stats() -> Dict[str, Any]:
+    """探针统计：回落次数 + 去重后的调用点（A1b 影响面清单）。"""
+    return {'count': _FALLBACK_COUNT, 'sites': sorted(_FALLBACK_SITES)}
+
+
+def reset_fallback_stats() -> None:
+    global _FALLBACK_COUNT
+    _FALLBACK_COUNT = 0
+    _FALLBACK_SITES.clear()
+
+
+if os.environ.get('TENANT_FALLBACK_STATS'):
+    atexit.register(
+        lambda: print(
+            '[TenantFallback][stats] ' + json.dumps(get_fallback_stats(), ensure_ascii=False),
+            file=sys.stderr,
+        )
+    )
 
 
 def resolve_user_tenant(user_id: Any, data_source: Any = None) -> Optional[int]:

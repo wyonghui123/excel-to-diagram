@@ -140,6 +140,18 @@ def test_batch_insert_enforce_without_context_is_rejected(ds, monkeypatch):
         ds.batch_insert(TABLE, [{'name': 'a'}, {'name': 'b'}])
 
 
+def test_fallback_probe_records_call_site(monkeypatch):
+    """A1a 探针：无上下文回落时记录调用点，行为仍是返回默认租户 1。"""
+    from meta.core.tenant_context import get_fallback_stats, reset_fallback_stats
+
+    monkeypatch.delenv('TENANT_FALLBACK_PROBE', raising=False)
+    reset_fallback_stats()
+    assert current_tenant_id() == 1
+    stats = get_fallback_stats()
+    assert stats['count'] >= 1
+    assert any(__file__ in site for site in stats['sites'])
+
+
 # ----------------------------------------------------------------------
 # MySQL / PostgreSQL 适配器共用改写入口
 # ----------------------------------------------------------------------
