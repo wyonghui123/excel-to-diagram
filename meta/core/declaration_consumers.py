@@ -35,6 +35,23 @@ CONSUMERS: Dict[str, Tuple[str, ...]] = {
     ),
 
     # ── document（单据六件套）─────────────────────────────────────────
+    # [C1 加固 2026-11-21] 子键显式登记：只靠 `document` 兜底等于「解析即消费」，
+    # 写错或无人读的键看不出来。以下 4 个键逐个指向真实调用点。
+    'document.number_field': (
+        'meta.services.document_number_service.resolve_document_numbering',
+        'meta.services.print_template_service.default_template_source',
+    ),
+    'document.business_date_field': (
+        'meta.services.document_number_service.resolve_document_numbering',
+    ),
+    'document.state_field': (
+        'meta.core.action_executor._document_posting_entry',
+        'meta.core.ui_view_derivation._status_block',
+    ),
+    # 仅存量工具（过账锁定字段矩阵）读取；运行期尚无类型派生实现（A5 缺口留档）。
+    'document.document_type_field': (
+        'meta.tools.gen_state_field_matrix',
+    ),
     'document': ('meta.core.yaml_loader.parse_document_profile',),
     'document.posting_state': (
         'meta.services.action_executor._enters_posting_state',
