@@ -2618,6 +2618,36 @@ def parse_state_transition_ui_hints(data: Dict[str, Any]) -> Optional["StateTran
     )
 
 
+def parse_state_transition_guards(data: Dict[str, Any]) -> List[str]:
+    """解析 ``state_transition`` 的 ``guards``（守卫名有序列表；缺省 = 无守卫）。
+
+    [R1 2026-11-21] spec §5.7 第 2 步：YAML 只声明「这条边跑哪些守卫、按什么
+    顺序」，守卫实现留在代码。此处只校验字段形态（字符串数组 / 非空 / 不重复）；
+    守卫名是否真的实现由消费方（如 ``task_state_machine``）在构建期 fail-closed，
+    本模块不 import 服务层，避免循环依赖。
+    """
+    raw = data.get("guards")
+    if raw is None:
+        return []
+    rule_id = str(data.get("id", "") or "?")
+    if not isinstance(raw, list):
+        raise ValueError(
+            "[S1] rule %s: guards 必须是字符串数组（有序；空数组 = 无守卫）"
+            % rule_id)
+    names: List[str] = []
+    for index, item in enumerate(raw, 1):
+        if not isinstance(item, str) or not item.strip():
+            raise ValueError(
+                "[S1] rule %s: guards[%d]=%r 必须是非空字符串"
+                % (rule_id, index, item))
+        name = item.strip()
+        if name in names:
+            raise ValueError(
+                "[S1] rule %s: guards 重复声明 %r" % (rule_id, name))
+        names.append(name)
+    return names
+
+
 def parse_state_transition(data: Dict[str, Any]) -> MetaStateTransition:
     """解析状态转换规则"""
     scope_str = data.get("scope", "object").lower()
@@ -2651,6 +2681,7 @@ def parse_state_transition(data: Dict[str, Any]) -> MetaStateTransition:
         side_effects=side_effects,
         ui_hints=parse_state_transition_ui_hints(data),
         preconditions=data.get("preconditions", []),
+        guards=parse_state_transition_guards(data),
         semantics=parse_semantics(data.get("semantics", {})),
     )
 

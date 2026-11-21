@@ -437,6 +437,9 @@ class MetaStateTransition(MetaRule):
     # 转换前置条件（引擎按名字分派，业务判据由 YAML 声明）。
     # 当前唯一取值：reference_restrict —— 走 deletion_policy.restrict_on 的引用检查。
     preconditions: List[str] = field(default_factory=list)
+    # [R1 2026-11-21] 迁移守卫名（有序；空 = 无守卫）。YAML 只声明「这条边
+    # 跑哪些守卫、按什么顺序」，实现与存在性校验在消费方（如任务状态机）。
+    guards: List[str] = field(default_factory=list)
     
     def __post_init__(self):
         if not self.state_field:

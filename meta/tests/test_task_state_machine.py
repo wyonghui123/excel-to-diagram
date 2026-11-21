@@ -177,8 +177,8 @@ class TestGuards:
     def test_every_rule_guard_is_registered(self):
         """TC-TSM-020: 迁移表引用的守卫均已注册"""
         for rule in TRANSITION_TABLE:
-            if rule.guard is not None:
-                assert rule.guard in GUARDS, f"未注册守卫: {rule.guard}"
+            for name in rule.guards:
+                assert name in GUARDS, f"未注册守卫: {name}"
 
     def test_every_guard_passes_with_satisfying_ctx(self):
         """TC-TSM-021: 每个守卫在满足上下文时放行"""
@@ -404,17 +404,147 @@ class TestYamlDeclaration:
         assert edges == EXPECTED_TRANSITIONS
 
     def test_guard_names_declared_in_yaml(self):
-        """TC-TSM-061: 守卫名经 semantics.custom.guard 声明，与代码守卫表一致"""
+        """TC-TSM-061: 守卫名经顶层 guards 声明（有序），与代码守卫表一致"""
         data = self._yaml()
         declared = {}
         for rule in data["rules"]:
             if rule["type"] != "state_transition":
                 continue
-            guard = ((rule.get("semantics") or {}).get("custom") or {}).get("guard")
+            guards = tuple(rule.get("guards") or ())
+            # 不得回到 semantics.custom.guard 的第二份名单
+            custom = (rule.get("semantics") or {}).get("custom") or {}
+            assert "guard" not in custom, rule["id"]
             for from_state in rule["from_states"]:
-                declared[(from_state, rule["to_state"])] = guard
-        actual = {(r.from_state, r.to_state): r.guard for r in TRANSITION_TABLE}
+                declared[(from_state, rule["to_state"])] = guards
+        actual = {(r.from_state, r.to_state): r.guards for r in TRANSITION_TABLE}
         assert actual == declared
-        for guard in declared.values():
-            if guard:
+        for guards in declared.values():
+            for guard in guards:
                 assert guard in GUARDS
+
+
+# [R1 2026-11-21] 改动前（commit 2bf86e45 之前）代码内 TRANSITION_TABLE 的守卫
+# 名单基线：用于逐条证明「YAML guards 声明 == 原代码映射」，值与顺序均已写死。
+LEGACY_EDGE_GUARDS = {
+    ("pending", "ready"): ("deps_satisfied",),
+    ("pending", "cancelled"): (),
+    ("ready", "claimed"): ("claimable",),
+    ("ready", "skipped"): ("edge_condition_failed",),
+    ("ready", "cancelled"): (),
+    ("claimed", "in_progress"): (),
+    ("claimed", "ready"): ("claim_timed_out",),
+    ("claimed", "cancelled"): (),
+    ("in_progress", "waiting_approval"): ("reviewer_configured",),
+    ("waiting_approval", "in_progress"): ("review_permission",),
+    ("waiting_approval", "done"): ("approve_authorized",),
+    ("waiting_approval", "failed"): ("review_permission",),
+    ("waiting_approval", "cancelled"): (),
+    ("in_progress", "blocked"): (),
+    ("blocked", "in_progress"): (),
+    ("in_progress", "done"): ("acceptance_passed",),
+    ("in_progress", "failed"): (),
+    ("in_progress", "cancelled"): (),
+    ("failed", "ready"): ("retry_available",),
+    ("failed", "dead"): ("retry_exhausted",),
+    ("failed", "cancelled"): (),
+    ("dead", "ready"): (),
+}
+
+
+class TestGuardDeclaration:
+    """[R1 2026-11-21] spec §5.7 第 2 步：守卫名单声明化后的等价性/失败语义"""
+
+    def test_guard_sequence_matches_legacy_code_baseline(self):
+        """TC-TSM-070: 22 条边的守卫名序列与原代码映射逐条等价（含顺序）"""
+        actual = {
+            (rule.from_state, rule.to_state): tuple(rule.guards)
+            for rule in TRANSITION_TABLE
+        }
+        assert actual == LEGACY_EDGE_GUARDS
+
+    def test_guard_names_resolve_to_callables_at_build(self):
+        """TC-TSM-071: 构建期已把守卫名解析为 callable，数量与声明一致"""
+        from meta.core.task_state_machine import _TRANSITION_GUARDS
+
+        for rule in TRANSITION_TABLE:
+            fns = _TRANSITION_GUARDS[(rule.from_state, rule.to_state)]
+            assert len(fns) == len(rule.guards)
+            assert all(callable(fn) for fn in fns)
+            for name, fn in zip(rule.guards, fns):
+                assert fn is GUARDS[name]
+
+    def test_unknown_guard_name_fails_transition_table_build(self):
+        """TC-TSM-072: YAML 声明了未实现的守卫名 → 构建迁移表即报错（fail-closed）"""
+        from types import SimpleNamespace
+
+        from meta.core import task_state_machine as tsm
+
+        bad_rule = SimpleNamespace(
+            rule_type=tsm.RuleType.STATE_TRANSITION,
+            from_states=["ready"], to_state="claimed", name="坏守卫",
+            guards=["no_such_guard"], description="")
+        with pytest.raises(RuntimeError) as exc:
+            tsm._build_transition_table(SimpleNamespace(rules=[bad_rule]))
+        assert "no_such_guard" in str(exc.value)
+
+    def test_edge_without_guards_behaves_as_before(self):
+        """TC-TSM-073: 无 guards 字段的边 = 无守卫，行为与原实现一致"""
+        rule = {(r.from_state, r.to_state): r for r in TRANSITION_TABLE}[
+            ("blocked", "in_progress")]
+        assert rule.guards == ()
+        assert rule.guard is None
+        assert evaluate_transition("blocked", "in_progress").ok is True
+        assert require_transition("blocked", "in_progress") is rule
+
+    def test_guard_failure_messages_unchanged(self):
+        """TC-TSM-074: 守卫拒绝的错误码前缀 / 文案逐字不变"""
+        result = evaluate_transition(
+            "in_progress", "done", TransitionContext(acceptance_passed=False))
+        assert result.ok is False
+        assert result.reason == "验收未通过（checklist / eval 阈值）"
+
+        with pytest.raises(TaskTransitionError) as exc:
+            require_transition("in_progress", "done",
+                               TransitionContext(acceptance_passed=False))
+        assert str(exc.value) == (
+            "迁移被拒: in_progress → done：验收未通过（checklist / eval 阈值）")
+
+        assert evaluate_transition("pending", "ready").reason == (
+            "guard context missing: deps_satisfied")
+
+
+class TestGuardFieldParsing:
+    """yaml_loader 对 guards 字段的形态校验（不 import 服务层）"""
+
+    def _parse(self, value):
+        from meta.core.yaml_loader import parse_state_transition_guards
+
+        return parse_state_transition_guards(
+            {"id": "task_demo", "guards": value})
+
+    def test_absent_guards_means_no_guard(self):
+        """TC-TSM-080: 缺省 / 空数组 = 无守卫"""
+        assert self._parse(None) == []
+        assert self._parse([]) == []
+
+    def test_guards_preserve_order(self):
+        """TC-TSM-081: 守卫顺序原样保留（执行顺序由声明决定）"""
+        assert self._parse(["a", "b"]) == ["a", "b"]
+
+    def test_guards_must_be_list(self):
+        """TC-TSM-082: 非数组形态报错"""
+        with pytest.raises(ValueError):
+            self._parse("deps_satisfied")
+        with pytest.raises(ValueError):
+            self._parse({"guard": "deps_satisfied"})
+
+    def test_guards_reject_empty_or_non_string(self):
+        """TC-TSM-083: 空串 / 空白 / 非字符串报错"""
+        for bad in ([""], ["  "], [None], [1], ["ok", ""]):
+            with pytest.raises(ValueError):
+                self._parse(bad)
+
+    def test_guards_reject_duplicates(self):
+        """TC-TSM-084: 同一条边重复声明同一守卫报错"""
+        with pytest.raises(ValueError):
+            self._parse(["deps_satisfied", "deps_satisfied"])

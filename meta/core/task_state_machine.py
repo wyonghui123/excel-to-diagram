@@ -22,7 +22,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Callable, Dict, FrozenSet, Optional, Tuple
+from typing import Callable, Dict, FrozenSet, List, Optional, Tuple
 
 from meta.core.models import RuleType
 from meta.core.task_schema import TASK_STATUSES
@@ -42,13 +42,19 @@ class TransitionRule:
     from_state: str
     to_state: str
     trigger: str = ""          # 触发者 / 场景（文档口径）
-    guard: Optional[str] = None  # 守卫名（None = 无守卫）
+    guards: Tuple[str, ...] = ()  # 守卫名（有序；空 = 无守卫）
     side_effect: str = ""      # 副作用（文档口径，由引擎实现）
+
+    @property
+    def guard(self) -> Optional[str]:
+        """首个守卫名（兼容既有单守卫口径；无守卫为 None）。"""
+        return self.guards[0] if self.guards else None
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# 迁移表（[R1 2026-11-21] spec §5.7 第一步：唯一事实源 = meta/schemas/task.yaml）
-# 守卫实现仍在本模块（§5.7 第 2 步未做），守卫名由规则的 semantics.custom.guard 声明。
+# 迁移表（[R1 2026-11-21] spec §5.7：唯一事实源 = meta/schemas/task.yaml）
+# 状态目录 / 迁移边 / 每条边跑哪些守卫（有序）均由 YAML 声明；
+# 守卫实现仍在本模块 `GUARDS`，声明了未实现的守卫名 → 构建期 fail-closed。
 # ─────────────────────────────────────────────────────────────────────────────
 
 def _load_declared_task_meta():
@@ -67,12 +73,6 @@ def _load_declared_task_meta():
     return meta_object
 
 
-def _guard_name(rule) -> Optional[str]:
-    semantics = getattr(rule, 'semantics', None)
-    custom = getattr(semantics, 'custom', None) or {}
-    return custom.get('guard') or None
-
-
 _TASK_META = _load_declared_task_meta()
 
 # 终态：进入后不再有出边（done / cancelled / skipped；dead 可人工重放故非终态）
@@ -80,24 +80,6 @@ TERMINAL_STATES: FrozenSet[str] = frozenset(
     state.code for state in (getattr(_TASK_META, 'states', None) or [])
     if state.category == 'terminal'
 )
-
-TRANSITION_TABLE: Tuple[TransitionRule, ...] = tuple(
-    TransitionRule(from_state, rule.to_state, rule.name,
-                   _guard_name(rule), rule.description)
-    for rule in (getattr(_TASK_META, 'rules', None) or [])
-    if getattr(rule, 'rule_type', None) == RuleType.STATE_TRANSITION
-    for from_state in (rule.from_states or [])
-)
-
-# 索引：from → {to...}
-TRANSITIONS: Dict[str, FrozenSet[str]] = {}
-for _r in TRANSITION_TABLE:
-    TRANSITIONS.setdefault(_r.from_state, frozenset())  # type: ignore[arg-type]
-    TRANSITIONS[_r.from_state] = TRANSITIONS[_r.from_state] | {_r.to_state}
-
-_RULES_BY_PAIR: Dict[Tuple[str, str], TransitionRule] = {
-    (r.from_state, r.to_state): r for r in TRANSITION_TABLE
-}
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -231,6 +213,53 @@ GUARDS: Dict[str, Callable[[TransitionContext], GuardResult]] = {
 
 
 # ─────────────────────────────────────────────────────────────────────────────
+# 迁移表构建（YAML 声明 → 代码守卫 callable；未知守卫名 = 启动失败）
+# ─────────────────────────────────────────────────────────────────────────────
+
+def _build_transition_table(meta_object) -> Tuple[TransitionRule, ...]:
+    """由 task.yaml 的 state_transition 规则构建迁移表。
+
+    每条边按 YAML 的 ``guards`` 顺序声明守卫名；任一守卫名未在 ``GUARDS``
+    实现即抛 ``RuntimeError``（fail-closed，不静默跳过）。
+    """
+    table: List[TransitionRule] = []
+    for rule in (getattr(meta_object, 'rules', None) or []):
+        if getattr(rule, 'rule_type', None) != RuleType.STATE_TRANSITION:
+            continue
+        guards = tuple(getattr(rule, 'guards', None) or ())
+        unknown = [name for name in guards if name not in GUARDS]
+        if unknown:
+            raise RuntimeError(
+                'task.yaml 声明的迁移守卫未在代码实现: %s → %s guards=%r'
+                % (list(rule.from_states or []), rule.to_state, unknown))
+        for from_state in (rule.from_states or []):
+            table.append(TransitionRule(
+                from_state, rule.to_state, rule.name, guards, rule.description))
+    return tuple(table)
+
+
+TRANSITION_TABLE: Tuple[TransitionRule, ...] = _build_transition_table(_TASK_META)
+
+# 守卫名 → callable（构建期一次性解析；执行顺序 = YAML 声明顺序）
+_TRANSITION_GUARDS: Dict[
+    Tuple[str, str], Tuple[Callable[[TransitionContext], GuardResult], ...]
+] = {
+    (r.from_state, r.to_state): tuple(GUARDS[name] for name in r.guards)
+    for r in TRANSITION_TABLE
+}
+
+# 索引：from → {to...}
+TRANSITIONS: Dict[str, FrozenSet[str]] = {}
+for _r in TRANSITION_TABLE:
+    TRANSITIONS.setdefault(_r.from_state, frozenset())  # type: ignore[arg-type]
+    TRANSITIONS[_r.from_state] = TRANSITIONS[_r.from_state] | {_r.to_state}
+
+_RULES_BY_PAIR: Dict[Tuple[str, str], TransitionRule] = {
+    (r.from_state, r.to_state): r for r in TRANSITION_TABLE
+}
+
+
+# ─────────────────────────────────────────────────────────────────────────────
 # 公开 API
 # ─────────────────────────────────────────────────────────────────────────────
 
@@ -279,13 +308,17 @@ def evaluate_transition(from_state: str, to_state: str,
     except TaskTransitionError as e:
         return GuardResult(False, str(e))
 
-    if rule.guard is None:
+    guard_fns = _TRANSITION_GUARDS.get((from_state, to_state)) or ()
+    if not guard_fns:
         return GuardResult(True)
 
-    guard_fn = GUARDS[rule.guard]
     if ctx is None:
-        return GuardResult(False, f"guard context missing: {rule.guard}")
-    return guard_fn(ctx)
+        return GuardResult(False, f"guard context missing: {rule.guards[0]}")
+    for guard_fn in guard_fns:
+        result = guard_fn(ctx)
+        if not result.ok:
+            return result
+    return GuardResult(True)
 
 
 def require_transition(from_state: str, to_state: str,

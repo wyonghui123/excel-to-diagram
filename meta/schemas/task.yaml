@@ -270,10 +270,10 @@ indexes:
     fields: [doc_ref_type, doc_ref_id, status]
     description: 审批在途判重（type=approval + 单据 + 非终态）
 
-# [R1 2026-11-21] 任务状态机声明化（spec §5.7 第一步）：
+# [R1 2026-11-21] 任务状态机声明化（spec §5.7）：
 # 状态目录与迁移边是本对象生命周期的唯一事实源；`task_state_machine.py` 读此
-# 声明构建 TRANSITIONS / TERMINAL_STATES。守卫实现仍在代码（§5.7 第 2 步未做），
-# 守卫名通过规则的 `semantics.custom.guard` 关联到 `GUARDS`。
+# 声明构建 TRANSITIONS / TERMINAL_STATES。每条边用顶层 `guards` 声明「跑哪些
+# 守卫、按什么顺序」，守卫实现与存在性校验在代码（`GUARDS`，构建期 fail-closed）。
 states:
   - code: pending
     label: 待调度
@@ -323,9 +323,7 @@ rules:
     to_state: ready
     triggers: [before_update]
     description: 引擎调度器；发 task.ready 事件，进入分配队列
-    semantics:
-      custom:
-        guard: deps_satisfied
+    guards: [deps_satisfied]
 
   - id: task_pending_to_cancelled
     name: 取消（待调度）
@@ -344,9 +342,7 @@ rules:
     to_state: claimed
     triggers: [before_update]
     description: human 抢单 / 引擎自动分派；记 claim 人与时间
-    semantics:
-      custom:
-        guard: claimable
+    guards: [claimable]
 
   - id: task_ready_to_skipped
     name: 条件边跳过
@@ -356,9 +352,7 @@ rules:
     to_state: skipped
     triggers: [before_update]
     description: 引擎（条件边判定）；通知依赖方按 skipped 语义处理
-    semantics:
-      custom:
-        guard: edge_condition_failed
+    guards: [edge_condition_failed]
 
   - id: task_ready_to_cancelled
     name: 取消（就绪）
@@ -386,9 +380,7 @@ rules:
     to_state: ready
     triggers: [before_update]
     description: 引擎自动回收；通知原认领人
-    semantics:
-      custom:
-        guard: claim_timed_out
+    guards: [claim_timed_out]
 
   - id: task_claimed_to_cancelled
     name: 取消（已认领）
@@ -407,9 +399,7 @@ rules:
     to_state: waiting_approval
     triggers: [before_update]
     description: executor（needs_review / interrupt / 人工提交）；生成审核子任务
-    semantics:
-      custom:
-        guard: reviewer_configured
+    guards: [reviewer_configured]
 
   - id: task_waiting_approval_to_in_progress
     name: 驳回返修
@@ -419,9 +409,7 @@ rules:
     to_state: in_progress
     triggers: [before_update]
     description: 审核人驳回返修；审核意见写入 WORKLOG
-    semantics:
-      custom:
-        guard: review_permission
+    guards: [review_permission]
 
   - id: task_waiting_approval_to_done
     name: 审核通过
@@ -431,9 +419,7 @@ rules:
     to_state: done
     triggers: [before_update]
     description: 审核人通过
-    semantics:
-      custom:
-        guard: approve_authorized
+    guards: [approve_authorized]
 
   - id: task_waiting_approval_to_failed
     name: 审核拒绝
@@ -443,9 +429,7 @@ rules:
     to_state: failed
     triggers: [before_update]
     description: 审核人拒绝且不可返修
-    semantics:
-      custom:
-        guard: review_permission
+    guards: [review_permission]
 
   - id: task_waiting_approval_to_cancelled
     name: 取消（待审批）
@@ -482,9 +466,7 @@ rules:
     to_state: done
     triggers: [before_update]
     description: executor 完成；outputs 回写，触发下游 deps 重算
-    semantics:
-      custom:
-        guard: acceptance_passed
+    guards: [acceptance_passed]
 
   - id: task_in_progress_to_failed
     name: 执行失败
@@ -512,9 +494,7 @@ rules:
     to_state: ready
     triggers: [before_update]
     description: 引擎（retry 未超限，指数退避）
-    semantics:
-      custom:
-        guard: retry_available
+    guards: [retry_available]
 
   - id: task_failed_to_dead
     name: 转死信
@@ -524,9 +504,7 @@ rules:
     to_state: dead
     triggers: [before_update]
     description: 引擎（retry 超限）；死信 + 告警
-    semantics:
-      custom:
-        guard: retry_exhausted
+    guards: [retry_exhausted]
 
   - id: task_failed_to_cancelled
     name: 取消（已失败）

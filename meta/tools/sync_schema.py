@@ -91,6 +91,8 @@ RULE_FINGERPRINT_FIELDS = (
     # [R5 2026-11-21] 规则生命周期声明：生效区间、试运行、命中策略
     # （spec §4.5）同样决定判定行为，必须参与指纹。
     'effective_from', 'effective_to', 'dry_run', 'hit_policy',
+    # [§5.7-2 2026-11-21] 守卫名单决定迁移前置校验，同属判定行为。
+    'guards',
 )
 
 

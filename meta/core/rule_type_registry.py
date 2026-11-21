@@ -80,7 +80,7 @@ RULE_TYPE_SPECS: Tuple[RuleTypeSpec, ...] = (
         allowed_fields=COMMON_RULE_FIELDS | frozenset({
             'state_field', 'from_states', 'to_state', 'action_ref',
             'allowed_roles', 'validation_expression', 'validation_message',
-            'side_effects', 'ui_hints', 'preconditions',
+            'side_effects', 'ui_hints', 'preconditions', 'guards',
         }),
         executor_key='state_transition',
         catalog_group='',
