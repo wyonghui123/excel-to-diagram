@@ -15,9 +15,23 @@
 |---|---|---|
 | 「`TENANT_ENFORCE_ENABLED` 默认关」 | [tenant_isolation_interceptor.py](../../../meta/core/interceptors/tenant_isolation_interceptor.py#L40) 的 `is_tenant_enforce_enabled()` 默认 **1** | 强制开关默认是开的；真正的漏洞是**改写模式**默认 off + 上下文回落 |
 | 「裸 SQL 无统一入口」 | 已有 `tenant_sql_rewriter`（sqlglot AST 改写）+ `TENANT_SQL_REWRITE` 三档（off/shadow/enforce）+ shadow 统计（[tenant_sql_rewriter.py](../../../meta/core/tenant_sql_rewriter.py#L1-L60)） | 基础设施**已存在但未接主链路**，默认 off；缺的是灰度推进与失败关闭，不是从零建设 |
-| 「读取过滤已由拦截器覆盖」 | 拦截器只覆盖 `crud_*` 与查询动作；数据源原语 `find_by_id` 直接 `SELECT * WHERE id=?`，无租户谓词（[sql_adapters.py](../../../meta/core/sql_adapters.py#L310-L322)） | 服务层直调数据源是**独立盲区**，与 raw SQL 盲区并列 |
+| 「读取过滤已由拦截器覆盖」 | 拦截器只覆盖 `crud_*` 与查询动作；数据源原语 `find_by_id` 直接 `SELECT * WHERE id=?`，无租户谓词（[sql_adapters.py](../../../meta/core/sql_adapters.py#L310-L322)） | 原语在 off/shadow 下是盲区；但它经 `self.execute()` 执行，**enforce 下会被注入谓词**——不是独立盲区，而是依赖改写模式 |
 
 这三处修正把阶段 0 的成本显著下调：**不是造新轮子，而是把已造好的轮子装上并关掉兜底**。
+
+### 0.1 行业证据回写（2026-11-21）
+
+来源：[infrastructure-items-industry-evidence-2026-11-21.md](./infrastructure-items-industry-evidence-2026-11-21.md) §9。下列 5 条改变本文的设计表述：
+
+| # | 原表述 | 修正后 | 影响章节 |
+|---|---|---|---|
+| 1 | 无上下文回落默认租户 1（IO 兼容行为） | **无上下文 = 抛错或空集**，写成不变量 I1 | §2、§3.2 |
+| 2 | 「适配器 + 视图 + 生成列达到 RLS 等价强度」 | **弱等价，达不到 RLS**；SQLite 无行级机制；迁 PG 三触发条件 | §3.6、ADR-1 |
+| 3 | 表分类以 YAML 声明为准 | **默认租户表**，`shared` 需显式声明 + 理由；双真源实测 197 vs 14 | §4 |
+| 4 | 迁移台账只有版本号 | 补 **script checksum + 显式 repair**；逐实例 ledger 与失败隔离 | §5 |
+| 5 | 备份验收「可恢复」 | 验收 = **演练报告 + 实测 RPO/RTO** | §6 |
+
+另有两条实施进展（非表述修正）：改写器默认值已由 `off` 改为 `shadow`；enforce 下租户列探针失败改为抛 `TenantRewriteError`。
 
 ---
 

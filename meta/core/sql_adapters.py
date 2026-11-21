@@ -211,8 +211,8 @@ class SQLDataSource(DataSource):
     
     @staticmethod
     def _tenant_sql_rewrite_mode() -> str:
-        """租户 SQL 改写模式（``TENANT_SQL_REWRITE``，默认 off）。"""
-        return os.environ.get('TENANT_SQL_REWRITE', 'off').strip().lower()
+        """租户 SQL 改写模式（``TENANT_SQL_REWRITE``，默认 shadow）。"""
+        return os.environ.get('TENANT_SQL_REWRITE', 'shadow').strip().lower()
 
     def _tenant_rewrite_sql(self, command: str, params: Optional[tuple]):
         """执行入口统一改写租户谓词（T5.2 / T7.5，MySQL/PG 共用）。
@@ -240,7 +240,7 @@ class SQLDataSource(DataSource):
     def _tenant_write_value(self, table_name: str) -> Optional[int]:
         """写路径应落库的租户 ID（fail-closed，T7.5）。
 
-        - 默认 ``off`` / ``shadow``：沿用 ``current_tenant_id()``（无上下文回落 1，保持旧行为）
+        - ``off`` / ``shadow``（默认 shadow）：沿用 ``current_tenant_id()``（无上下文回落 1，保持旧行为）
         - ``enforce``：只接受显式上下文，缺失抛 ``TenantContextMissingError``
         - ``system_scope``：返回 None，表示旁路由调用方显式 data / 列默认值决定
         """
@@ -281,7 +281,13 @@ class SQLDataSource(DataSource):
                     tenant_id = self._tenant_write_value(table_name)
                     if tenant_id is not None:
                         data = dict(data, tenant_id=tenant_id)
-            except Exception:  # noqa: BLE001 - 探针失败不阻断写入
+            except Exception:  # noqa: BLE001 - 探针失败在 off/shadow 不阻断
+                if self._tenant_sql_rewrite_mode() == 'enforce':
+                    from meta.core.tenant_sql_rewriter import TenantRewriteError
+
+                    raise TenantRewriteError(
+                        'tenant column probe failed, refuse write: %s' % table_name
+                    )
                 logger.debug('[SQLDataSource.insert] tenant_id 自动落值跳过 table=%s', table_name)
         columns = list(data.keys())
         placeholders = self._placeholders(len(columns))
@@ -654,7 +660,13 @@ class SQLDataSource(DataSource):
                         else:
                             normalized.append(dict(item, tenant_id=tid))
                 data_list = normalized
-        except Exception:  # noqa: BLE001 - 探针失败不阻断写入
+        except Exception:  # noqa: BLE001 - 探针失败在 off/shadow 不阻断
+            if self._tenant_sql_rewrite_mode() == 'enforce':
+                from meta.core.tenant_sql_rewriter import TenantRewriteError
+
+                raise TenantRewriteError(
+                    'tenant column probe failed, refuse batch write: %s' % table_name
+                )
             logger.debug('[SQLDataSource.batch_insert] tenant_id 自动落值跳过 table=%s', table_name)
 
         columns = list(data_list[0].keys())

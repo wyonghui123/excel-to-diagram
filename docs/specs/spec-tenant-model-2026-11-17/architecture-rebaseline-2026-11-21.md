@@ -110,6 +110,8 @@ Shopify 用 Ghostferry 在线搬迁才敢做 pod 划分；ServiceNow 有实例�
 | 多语句拒绝、解析失败 fail-closed | 解析不了就不执行，不能「原样执行」 |
 | 设 enforce 到期日（建议 30 天），逾期视为 P0 缺陷 | 否则 shadow 会永久停留 |
 
+**实施状态（2026-11-21）**：默认值已由 `off` 改为 `shadow`（`meta/core/sql_adapters.py`、`meta/core/tenant_sql_rewriter.py`）；enforce 下租户列探针失败改为抛 `TenantRewriteError`（不再静默跳过）；相关 51 项测试通过。下一步是积累覆盖率后设 enforce 到期日。
+
 **注意**：改写器是**补网**，不是承重墙。它只能覆盖「经过统一入口且能被 sqlglot 解析的 SQL」。把它当强制层，就是我们被推翻的那条假设。
 
 ### P1 把合规变成生成结果

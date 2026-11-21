@@ -7,8 +7,8 @@
 本模块只做**纯函数式改写**，不执行 SQL、不碰连接、不影响事务。
 
 模式（环境变量 ``TENANT_SQL_REWRITE``）：
-    off      关闭（默认，未接主链路）
-    shadow   只记录改写结果，返回原 SQL
+    off      关闭（显式设置才生效）
+    shadow   只记录改写结果，返回原 SQL（默认：采集覆盖率）
     enforce  返回改写后的 SQL；缺少租户值时拒绝
 
 错误类型继承 ``BaseException``：现有代码大量使用 ``except Exception``，
@@ -89,7 +89,7 @@ _TENANT_TABLES_LOWER = frozenset(t.lower() for t in TENANT_SCOPED_TABLES)
 
 
 def _mode(value: Optional[str] = None) -> str:
-    mode = (value or os.environ.get(MODE_ENV, MODE_OFF)).strip().lower()
+    mode = (value or os.environ.get(MODE_ENV, MODE_SHADOW)).strip().lower()
     if mode not in _MODES:
         logger.warning('[TenantSqlRewrite] unknown mode=%r, fallback to off', mode)
         return MODE_OFF

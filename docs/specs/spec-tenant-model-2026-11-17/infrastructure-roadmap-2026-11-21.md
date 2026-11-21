@@ -32,27 +32,27 @@
 
 | # | 能力 | 现状（已核实） | 目标 | 缺口 | 优先级 |
 |---|---|---|---|---|---|
-| A1 | 写入归属强制 | `insert` / `batch_insert` 已在数据源层收口（[datasource.py](../../../meta/core/datasource.py#L190)、[sql_adapters.py](../../../meta/core/sql_adapters.py#L267)、[L631](../../../meta/core/sql_adapters.py#L631)）；但 `tenant_id=None` 会被剔除并交给 `DEFAULT 1` | 写租户表必须显式携带租户 | 去 `DEFAULT 1` 兜底；显式 None 拒绝；探针失败改为阻断 | P0 |
-| A2 | 读取过滤 | [tenant_isolation_interceptor.py](../../../meta/core/interceptors/tenant_isolation_interceptor.py#L67) 仅对 `TENANT_SCOPED_TABLES` 且存在 `tenant_id` 列的 `crud_*` action 生效；平台租户 0 直通；`find_by_id` 等数据源原语无谓词 | 所有读路径统一过滤，含 raw SQL | 拦截器覆盖盲区（直调数据源/非 crud 动作）；改写器默认 off；动态表名无法识别 | P0 |
-| A3 | 裸 SQL 守卫 / 改写 | 已有 [tenant_sql_rewriter.py](../../../meta/core/tenant_sql_rewriter.py#L1)（sqlglot AST + shadow 统计），但 `TENANT_SQL_REWRITE` **默认 off**；[tenant_sql_guard.py](../../../meta/core/tenant_sql_guard.py#L90) 需调用点显式使用 | 执行入口统一改写，失败即拒绝 | 接主链路、失败关闭、多语句拒绝、灰度放量 | P0 |
+| A1 | 写入归属强制 | `insert` / `batch_insert` 已在数据源层收口（[datasource.py](../../../meta/core/datasource.py#L190)、[sql_adapters.py](../../../meta/core/sql_adapters.py#L267)、[L631](../../../meta/core/sql_adapters.py#L631)）；但 `tenant_id=None` 会被剔除并交给 `DEFAULT 1` | 写租户表必须显式携带租户；**无上下文 = 抛错或空集，回落默认租户不合法（不变量 I1）** | 去 `DEFAULT 1` 兜底；显式 None 拒绝；探针失败在 enforce 下已改为阻断（2026-11-21） | P0 |
+| A2 | 读取过滤 | [tenant_isolation_interceptor.py](../../../meta/core/interceptors/tenant_isolation_interceptor.py#L67) 仅对 `TENANT_SCOPED_TABLES` 且存在 `tenant_id` 列的 `crud_*` action 生效；平台租户 0 直通；`find_by_id` 经 `execute` 执行，enforce 下会被注入谓词 | 所有读路径统一过滤，含 raw SQL | 拦截器覆盖盲区（直调数据源/非 crud 动作）；改写器已默认 shadow（原默认 off）；动态表名无法识别 | P0 |
+| A3 | 裸 SQL 守卫 / 改写 | 已有 [tenant_sql_rewriter.py](../../../meta/core/tenant_sql_rewriter.py#L1)（sqlglot AST + shadow 统计），`TENANT_SQL_REWRITE` **默认 shadow**（2026-11-21 由 off 改） | 执行入口统一改写，失败即拒绝 | **默认 off 本身就是缺陷**；已 shadow 起步，需设 enforce 到期日（30 天，逾期算 P0 缺陷）；多语句拒绝已有 | P0 |
 | A4 | 视图 / 唯一键 / 索引 | 部分唯一键已带 tenant（T7.6）；视图存在无 tenant 列（如 `v_doc_flow_consumed_qty`） | 生成器统一注入；视图必须暴露 tenant | 无自动校验 | P1 |
 | A5 | 缓存 / 导出 / 批量 / 异步 | 分散在各服务；异步链路缺少租户上下文 | 统一从 scope 对象取，禁止全局读取 | 无统一入口 | P1 |
-| A6 | 数据库层兜底 | 无 RLS / 触发器 / 生成列；`resolve_tenant_db()` 当前恒返回主库（[tenancy.py](../../../meta/core/tenancy.py#L261)） | 适配器 + 视图 + 生成列达到 RLS 等价强度 | 底座能力缺失 | P2 |
+| A6 | 数据库层兜底 | 无 RLS / 触发器 / 生成列；`resolve_tenant_db()` 当前恒返回主库（[tenancy.py](../../../meta/core/tenancy.py#L261)） | **弱等价**兜底（适配器 + 视图 + 生成列）；SQLite 无行级机制，**达不到 RLS 强度** | 底座能力缺失；迁 PG 三触发：①出现无法收口的裸 SQL 通道 ②同库混租 ③合规要求可证明隔离 | P2 |
 | B1 | Schema 生成注入 | `tenancy: tenant` 已入 yaml；`sync_schema --check --against snapshot` 可校验单源 | DDL / 索引 / 唯一键 / 视图由声明统一生成 | 生成器尚未覆盖约束与视图 | P1 |
-| B2 | 新表分类 | `tenancy.py` 手工维护三张表清单 | 分类由 schema 声明推导，冲突即报错 | 手工清单与 yaml 双真源 | P1 |
+| B2 | 新表分类 | `tenancy.py` 手工维护三张表清单 | **默认租户表**；`tenancy: shared` 需显式声明 + 理由（反向默认） | 手工清单 197 张 vs yaml 声明 14 张（93% 低估） | P1 |
 | B3 | 破坏性变更拦截 | 本次检查仅比对缺失/类型/CHECK；未拦截 DROP/ALTER | 迁移 lint：DROP / 收窄类型 / 去列需显式白名单 | 无 | P1 |
-| C1 | 静态门禁 | 有 `tools/scan_ai_content.py`；CI 有 lint / schema-check / tests / docs-ci | 新增 SQL 缺租户谓词即失败 | 无租户专用规则；正则在 f-string 上误报 | P0 |
+| C1 | 静态门禁（**辅助防线，非主力**） | 有 `tools/scan_ai_content.py`；CI 有 lint / schema-check / tests / docs-ci | 新增 SQL 缺租户谓词即失败 | 无租户专用规则；正则在 f-string 上误报；只能兜住可被正则识别的通道 | P1 |
 | C2 | 新域脚手架 | 无统一脚手架 | 新服务自动生成 Scope 对象 + 两租户测试 | 无 | P1 |
 | C3 | 两租户回归 | 有 [test_tenant_isolation.py](../../../meta/tests/test_tenant_isolation.py) | 每个新域强制含跨租户用例 | 未纳入 Definition of Done | P1 |
 | D1 | 实例清单 | **未发现**（`service_manager` 管进程与端口，不是实例） | 实例 ID / 连接 / 版本 / 客户 / 产品线 / 备份策略 | 无 | P1 |
 | D2 | 单制品与版本对账 | 有 schema 单源校验；无 build/实例版本对账 | 构建 hash + schema hash 对账 | 无 | P2 |
-| D3 | 迁移编排 | 迁移脚本按版本号串行（v322–v327 连续）；服务启动执行 | 幂等 / 可重入 / 断点续跑 / 失败隔离 | 仅单库，无 fan-out | P1 |
-| D4 | 漂移检测 | `sync_schema --check` 可发现漂移（本次即发现 1 处：`supplier_negotiations.award_outcome`） | 定时对账 + 告警 + 阻断发布 | 无定时任务与告警 | P1 |
-| D5 | 备份 / 恢复 | 有 `scripts/backup.sh`、`backup_db.py`、`backup.conf`、`backup-scheduler.sh` 与 `meta/backups/*.bak` | 恢复演练可验证 RPO/RTO | 无恢复演练与验收 | P1 |
+| D3 | 迁移编排 | 迁移脚本按版本号串行（v322–v327 连续）；服务启动执行 | 幂等 / 可重入 / 断点续跑 / **脚本 checksum + 显式 repair** / 逐实例 ledger 与失败隔离（证据文档编号 C3） | 仅单库，无 fan-out；台账只有版本号，脚本改动无法检测 | P1 |
+| D4 | 漂移检测 | `sync_schema --check` 可发现漂移（本次即发现 1 处：`supplier_negotiations.award_outcome`） | 定时对账 + 告警 + 阻断发布；**范围含索引 / 视图 / 触发器 / 唯一键** | 无定时任务与告警 | P1 |
+| D5 | 备份 / 恢复 | 有 `scripts/backup.sh`、`backup_db.py`、`backup.conf`、`backup-scheduler.sh` 与 `meta/backups/*.bak` | **验收 = 演练报告 + 实测 RPO/RTO**；没演练过的备份不算备份 | 无恢复演练与验收 | P1 |
 | D6 | 凭据与防误连 | 未发现实例级凭据管理与连接前缀校验 | 每实例最小权限 + 误连即拒绝 | 无 | P2 |
 | E1 | Agent 运维通道 | 当前无「默认只读 / plan-only / 审批」机制 | 部署与迁移默认 plan-only，apply 走审批 | 无 | P0 |
 | E2 | 会话沙箱 | 有多 worktree 隔离（开发期），非执行沙箱 | 一会话一隔离执行环境 | 无 | P2 |
-| E3 | 记忆 / 上下文隔离 | 未发现命名空间机制 | 按租户硬分区（非 metadata 过滤） | 无 | P2 |
+| E3 | 记忆 / 上下文隔离 | 未发现命名空间机制 | 按租户**物理分区**；禁用 metadata / 过滤式隔离 | 无 | P2 |
 | E4 | 审计 | 未发现统一的「谁 / 哪实例 / 哪租户 / 改了什么」 | 全量操作审计 | 无 | P2 |
 
 ---
