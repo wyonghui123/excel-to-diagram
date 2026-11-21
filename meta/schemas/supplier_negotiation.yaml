@@ -440,3 +440,80 @@ audit:
   update:
     enabled: true
     fields: changed_only
+
+# [TP-29 2026-11-21] 种子声明：替代 v325 手写种子，生成
+# meta/migrations/v339__supplier_negotiation_seed.py。
+# 已知限制：RFI 序列仍由 v325 维护（单序列声明只能表达一条）。
+seeds:
+  bo: supplier_negotiation
+  types:
+    - {level: header, code: SN_RFQ, name: 询价, document_category: rfq,
+       document_role: negotiation, direction: 1, is_default: true,
+       default_type: SNL_GOODS,
+       description: '标准询价：需求行 + 邀请供应商 + 报价 + 比价授标'}
+    - {level: header, code: SN_RFI, name: 信息征询, document_category: rfi,
+       document_role: negotiation, direction: 1, is_default: false,
+       default_type: SNL_GOODS,
+       description: '信息征询：只收集供应商信息，不产生价格事实'}
+    - {level: line, code: SNL_GOODS, name: 物料行, line_category: material,
+       delivery_relevant: true, description: '默认物料行：可报价、可授标'}
+    - {level: line, code: SNL_SERVICE, name: 服务行, line_category: service,
+       delivery_relevant: false, description: '服务行：item_id 可空'}
+  numbering:
+    code: RFQ
+    name: 询价单编号
+    pattern: 'RFQ-{DATE:yyyymm}-{SEQ:5}'
+    date_field: created_at
+    start_value: 1
+    on_exhaust: error
+  permissions:
+    - supplier_negotiation:create
+    - supplier_negotiation:read
+    - supplier_negotiation:update
+    - supplier_negotiation:delete
+    - supplier_negotiation:publish
+    - supplier_negotiation:award
+    - supplier_negotiation:approve
+    - supplier_negotiation:reject
+    - supplier_response:create
+    - supplier_response:read
+    - supplier_response:update
+  control_parameters:
+    - {code: supplier_sourcing.award_outcome_default, name: 授标默认产出模式,
+       domain: procurement}
+    - {code: supplier_sourcing.allow_late_response_default, name: 默认是否接受迟到报价,
+       domain: procurement}
+    - {code: supplier_sourcing.sealed_visibility_default, name: 默认报价可见性,
+       domain: procurement}
+  menus:
+    - menu_code: supplier-sourcing
+      menu_name: 供应商寻源
+      menu_path: /supplier-negotiations
+      page_type: object_list
+      primary_object_type: supplier_negotiation
+      object_types: [supplier_negotiation]
+      bo_bindings:
+        - {bo_id: supplier_negotiation, role: primary,
+           include_actions: [create, read, update, delete, list]}
+      required_permissions: [supplier_negotiation:read,
+                             supplier_negotiation:create,
+                             supplier_negotiation:update,
+                             supplier_negotiation:delete]
+      parent_menu: procurement
+      icon: Files
+      color: '#10b981'
+      description: '供应商寻源：询价 / 报价 / 比价 / 授标'
+      sort_order: 40
+      show_in_sidebar: 1
+      auto_generated: 0
+  approval:
+    - code: SN_AWARD
+      name: 询价授标审批（默认）
+      trigger_action: award
+      priority: 100
+      conditions:
+        - {group_no: 1, logic: and, field_id: revision_no, operator: '>=',
+           value_number: 0.0}
+      steps:
+        - {step_no: 1, approver_type: role, approver_ref: purchase_manager,
+           approve_mode: any}
