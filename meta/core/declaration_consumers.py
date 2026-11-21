@@ -24,9 +24,7 @@ DOCUMENTATION_ONLY = frozenset({
 })
 
 #: 已登记、消费方在后续批次落地的键；实施完成后必须移出本集合。
-PLANNED: Dict[str, str] = {
-    'seeds.menus': 'TP-17 菜单种子',
-}
+PLANNED: Dict[str, str] = {}
 
 CONSUMERS: Dict[str, Tuple[str, ...]] = {
     # ── 对象顶层 ──────────────────────────────────────────────────────
@@ -64,7 +62,10 @@ CONSUMERS: Dict[str, Tuple[str, ...]] = {
         'meta.core.seed_declaration.load_declarations',
         'meta.core.seed_generator.render_migration',
     ),
-    'seeds.menus': (),                 # PLANNED: TP-17
+    'seeds.menus': (
+        'meta.core.seed_declaration.load_declarations',
+        'meta.core.seed_declaration.check_declaration',
+    ),
 
     # ── doc_effect（逆向声明）────────────────────────────────────────
     'doc_effect': (
