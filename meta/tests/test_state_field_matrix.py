@@ -222,12 +222,23 @@ def test_purchase_order_pilot_declared():
         "draft", "submitted", "confirmed", "closed", "cancelled",
     ]
     assert obj.states[0].category == "initial"
-    confirmed = obj.state_field_policies["confirmed"]
-    assert "exchange_rate" in confirmed.readonly
-    assert "supplier_party_id" in confirmed.readonly
-    assert "payment_term_id" in obj.state_field_policies["closed"].readonly
+    # [R2 2026-11-21] 矩阵走单一归一模型（旧 state_field_policies 已并入列表语法）。
+    from meta.core.field_policy_model import (
+        EFFECT_READONLY,
+        normalize_field_policies,
+    )
+
+    readonly_by_state = {}
+    for entry in normalize_field_policies(obj).entries:
+        if entry.effect != EFFECT_READONLY:
+            continue
+        for state in entry.when_states:
+            readonly_by_state.setdefault(state, set()).update(entry.fields)
+    assert "exchange_rate" in readonly_by_state["confirmed"]
+    assert "supplier_party_id" in readonly_by_state["confirmed"]
+    assert "payment_term_id" in readonly_by_state["closed"]
     # 草稿未声明矩阵 ⇒ 行为不变
-    assert "draft" not in obj.state_field_policies
+    assert "draft" not in readonly_by_state
 
 
 # ---------------------------------------------------------------------------

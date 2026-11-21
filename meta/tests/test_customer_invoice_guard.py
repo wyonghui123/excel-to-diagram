@@ -190,6 +190,10 @@ def test_submitted_same_month_invoice_date_allowed():
 
 
 def _yaml_submitted_readonly():
+    from meta.core.field_policy_model import (
+        EFFECT_READONLY,
+        normalize_field_policies,
+    )
     from meta.core.yaml_loader import (
         get_meta_object,
         get_yaml_schema_dir,
@@ -200,7 +204,12 @@ def _yaml_submitted_readonly():
     if meta is None:
         register_from_directory(get_yaml_schema_dir())
         meta = get_meta_object('customer_invoice')
-    return tuple(meta.state_field_policies['submitted'].readonly)
+    # [R2 2026-11-21] 矩阵走单一归一模型（旧键已并入 field_policies 列表语法）。
+    fields = []
+    for entry in normalize_field_policies(meta).entries:
+        if entry.effect == EFFECT_READONLY and 'submitted' in entry.when_states:
+            fields.extend(entry.fields)
+    return tuple(fields)
 
 
 def _changed_value(field, header):

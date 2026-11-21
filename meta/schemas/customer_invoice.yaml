@@ -815,12 +815,15 @@ fields:
       meaning: 记录更新时间
       audit_field: true
 
-state_field_policies:
-  draft:
-    readonly:
+# [R2 2026-11-21] 字段策略统一声明（原 state_field_policies + 角色映射已合并为列表语法）
+field_policies:
+  - id: customer_invoice_draft_readonly
+    fields:
       - direction
-  submitted:
-    readonly:
+    when: {state: [draft]}
+    effect: readonly
+  - id: customer_invoice_submitted_readonly
+    fields:
       - invoice_no
       - document_type_id
       - document_category
@@ -834,8 +837,10 @@ state_field_policies:
       - exchange_rate_date
       - org_id
       - sales_org_id
-  posted:
-    readonly:
+    when: {state: [submitted]}
+    effect: readonly
+  - id: customer_invoice_posted_readonly
+    fields:
       - invoice_no
       - document_type_id
       - document_category
@@ -859,8 +864,10 @@ state_field_policies:
       - org_id
       - sales_org_id
       - project_id
-  reversed:
-    readonly:
+    when: {state: [posted]}
+    effect: readonly
+  - id: customer_invoice_reversed_readonly
+    fields:
       - invoice_no
       - document_type_id
       - document_category
@@ -886,8 +893,10 @@ state_field_policies:
       - project_id
       - reversal_of_invoice_id
       - reversal_reason
-  cancelled:
-    readonly:
+    when: {state: [reversed]}
+    effect: readonly
+  - id: customer_invoice_cancelled_readonly
+    fields:
       - invoice_no
       - document_type_id
       - document_category
@@ -911,19 +920,17 @@ state_field_policies:
       - org_id
       - sales_org_id
       - project_id
-
-# 状态机：提交 / 过账 / 取消 / 红冲均由 customer_invoice_guard_interceptor
-# 委托 customer_invoice_service 执行（跨表副作用唯一写入口）。
-# [S7.2 2026-11-12] 角色 × 字段策略：when 中的角色名必须是 permission_sets.code（admin/editor/viewer）
-field_policies:
-  exchange_rate:
-    editable:
-      - when: "'viewer' in user.roles"
-        value: false
-  gross_amount:
-    visible:
-      - when: "'viewer' in user.roles"
-        value: false
+    when: {state: [cancelled]}
+    effect: readonly
+  # [S7.2 2026-11-12] 角色 × 字段策略：when 中的角色名必须是 permission_sets.code（admin/editor/viewer）
+  - id: customer_invoice_exchange_rate_viewer_readonly
+    fields: [exchange_rate]
+    when: {role: [viewer]}
+    effect: readonly
+  - id: customer_invoice_gross_amount_viewer_hidden
+    fields: [gross_amount]
+    when: {role: [viewer]}
+    effect: hidden
 
 rules:
   - id: submit_customer_invoice

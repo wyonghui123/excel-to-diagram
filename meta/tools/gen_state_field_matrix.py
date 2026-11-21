@@ -7,6 +7,9 @@
 - **只读生成物，不是判定源**。运行期判定仍走 `FieldPolicyEngine`：
   `state_field_policies`（显式声明）→ `document_invariants.derive_default_state_policy`
   （过账只读兜底）。本文件只用于覆盖度 diff 与前端版本失效。
+- [R2c 2026-11-21] `field_policies` 列表形态（`fields` + `when{state}` + `effect`）
+  与旧 `state_field_policies` 同等参与扫描；解析复用
+  `meta.core.field_policy_model.parse_inline_field_policies`，不复制校验逻辑。
 - `version` = 内容哈希前 12 位；内容不变则字节一致（R11 幂等）。
 - 过渡态（非 `category: initial`）的 `writable_fields` 默认 `[]`；初始态才展开可写字段。
 - `--check`：产物与磁盘不一致时退出 1，供 lint / CI 使用。
@@ -76,6 +79,47 @@ def _policy_entry(state, policy, fields, categories) -> dict:
     }
 
 
+def _inline_state_policies(raw, object_id, filename, errors) -> dict:
+    """[R2c] `field_policies` 列表形态 → {state: {effect: [fields]}}。
+
+    解析/校验复用 `field_policy_model.parse_inline_field_policies`（不复制逻辑）；
+    字段白名单交给 `yaml_loader`，此处不传 `field_ids`（切面字段不在 raw.fields 内）。
+    """
+    from meta.core.field_policy_model import parse_inline_field_policies
+
+    declared = raw.get("field_policies")
+    if not isinstance(declared, list):
+        return {}
+    try:
+        entries = parse_inline_field_policies(declared, object_id, None, filename)
+    except ValueError as exc:
+        errors.append({"file": filename, "error": str(exc)})
+        return {}
+    states = {}
+    for entry in entries:
+        for state in entry.when_states:
+            bucket = states.setdefault(state, {})
+            for effect_field in entry.fields:
+                bucket.setdefault(entry.effect, []).append(effect_field)
+    return states
+
+
+def _merge_state_policies(declared, inline) -> dict:
+    """合并旧矩阵与列表形态的同状态声明（加载期已禁止同字段双写，此处只做并集）。"""
+    merged = {}
+    for state in set(declared) | set(inline):
+        policy = {}
+        for source in (declared.get(state), inline.get(state)):
+            if not isinstance(source, dict):
+                continue
+            for effect in ("readonly", "hidden", "required"):
+                values = _as_list(source.get(effect))
+                if values:
+                    policy[effect] = list(policy.get(effect) or []) + values
+        merged[state] = policy
+    return merged
+
+
 def _collect():
     objects = {}
     fact_ids = []
@@ -96,9 +140,11 @@ def _collect():
         document = raw.get("document") if isinstance(raw.get("document"), dict) else {}
         declared = raw.get("state_field_policies") if isinstance(
             raw.get("state_field_policies"), dict) else {}
+        # [R2c] 旧矩阵与 `field_policies` 列表形态同为状态维度声明。
+        inline = _inline_state_policies(raw, object_id, path.name, errors)
 
         # 事实单据 = 声明了单据画像，或已声明状态字段矩阵（spec §5.2 的 15 张口径）。
-        if not document and not declared:
+        if not document and not declared and not inline:
             continue
 
         fact_ids.append(object_id)
@@ -107,11 +153,13 @@ def _collect():
         state_field = str(document.get("state_field") or "")
         posting_state = str(document.get("posting_state") or "")
 
+        combined = _merge_state_policies(declared, inline)
         states = {}
-        for state in sorted(declared):
-            states[str(state)] = _policy_entry(str(state), declared.get(state), fields, categories)
+        for state in sorted(combined):
+            states[str(state)] = _policy_entry(
+                str(state), combined.get(state), fields, categories)
 
-        source = "declared" if declared else "none"
+        source = "declared" if combined else "none"
         if posting_state and posting_state not in states:
             locked = [str(document.get(k)) for k in POSTING_LOCK_KEYS if document.get(k)]
             states[posting_state] = _policy_entry(
@@ -120,7 +168,7 @@ def _collect():
         if not states:
             source = "none"
 
-        if declared:
+        if combined:
             declared_ids.append(object_id)
 
         objects[object_id] = {

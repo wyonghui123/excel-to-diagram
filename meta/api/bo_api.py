@@ -3374,11 +3374,18 @@ def get_object_schema(object_type):
             # [S1 2026-11-06] 状态目录 + 状态×字段矩阵下发给前端，供按状态渲染只读/必填。
             if getattr(meta_obj, 'states', None):
                 schema['states'] = [_to_json_dict(s) for s in meta_obj.states]
-            if getattr(meta_obj, 'state_field_policies', None):
-                schema['state_field_policies'] = {
-                    code: _to_json_dict(policy)
-                    for code, policy in meta_obj.state_field_policies.items()
-                }
+            # [R2 2026-11-21] 单一模型：旧 state_field_policies 与列表语法统一由归一器展开，
+            # 只下发状态维度（角色维度不下发，保持既有契约）。
+            from meta.core.field_policy_model import normalize_field_policies
+
+            state_policies = {}
+            for entry in normalize_field_policies(meta_obj).entries:
+                for state in entry.when_states:
+                    bucket = state_policies.setdefault(
+                        state, {'readonly': [], 'required': [], 'hidden': []})
+                    bucket[entry.effect].extend(entry.fields)
+            if state_policies:
+                schema['state_field_policies'] = state_policies
 
             if object_type == 'relationship':
                 scope_rules = _load_scope_rules()

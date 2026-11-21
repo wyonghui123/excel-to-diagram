@@ -117,9 +117,22 @@ def test_header_policies_and_cascade():
     assert schema['org_scope']['field'] == 'sales_org_id'
     assert schema['numbering']['no_field'] == 'quote_no'
     # valid_to 不能进 readonly：renew 需要写
-    policies = schema['state_field_policies']
-    assert 'valid_to' not in policies['submitted']['readonly']
-    assert 'valid_to' not in policies['expired']['readonly']
+    # [R2 2026-11-21] 矩阵走单一归一模型（旧 state_field_policies 已并入列表语法）。
+    from meta.core.field_policy_model import (
+        EFFECT_READONLY,
+        normalize_field_policies,
+    )
+    from meta.core.yaml_loader import load_yaml_file
+
+    obj = load_yaml_file(str(_SCHEMA_DIR / 'sales_quotation.yaml'))
+    readonly_by_state = {}
+    for entry in normalize_field_policies(obj).entries:
+        if entry.effect != EFFECT_READONLY:
+            continue
+        for state in entry.when_states:
+            readonly_by_state.setdefault(state, set()).update(entry.fields)
+    assert 'valid_to' not in readonly_by_state['submitted']
+    assert 'valid_to' not in readonly_by_state['expired']
 
 
 # ---------------------------------------------------------------------------

@@ -109,7 +109,7 @@ def _to_param(value: Any) -> Any:
 def state_readonly_fields(state: str) -> tuple:
     """读取 customer_invoice.yaml 中某状态的只读字段集合。
 
-    [S8 Wave D FR-7] 冻结策略唯一事实源 = YAML `state_field_policies`；
+    [S8 Wave D FR-7] 冻结策略唯一事实源 = YAML 字段策略声明；
     Python 不再维护镜像常量（AC-7.1/7.2）。注册表未初始化时按需加载
     schema 目录，兼容直接调用拦截器的单元测试。
     """
@@ -126,11 +126,20 @@ def state_readonly_fields(state: str) -> tuple:
         except Exception:  # pragma: no cover - 元数据损坏属部署故障
             logger.exception('加载 customer_invoice 元数据失败，冻结策略降级为空')
         meta = get_meta_object(HEADER_OBJECT)
-    policies = (getattr(meta, 'state_field_policies', None) or {}) if meta else {}
-    policy = policies.get(state)
-    if not policy:
+    if meta is None:
         return ()
-    return tuple(getattr(policy, 'readonly', None) or ())
+    # [R2 2026-11-21] 单一模型：旧 state_field_policies 与列表语法统一走归一器，
+    # 只取状态维度的 readonly（角色维度与冻结无关）。
+    from meta.core.field_policy_model import EFFECT_READONLY, normalize_field_policies
+
+    fields: list = []
+    for entry in normalize_field_policies(meta).entries:
+        if entry.effect != EFFECT_READONLY or state not in entry.when_states:
+            continue
+        for field_id in entry.fields:
+            if field_id not in fields:
+                fields.append(field_id)
+    return tuple(fields)
 
 
 def _same_value(left: Any, right: Any) -> bool:

@@ -84,7 +84,7 @@ def _load_schema(name):
 def test_a_03_1_lint_reports_full_fact_coverage_disclosure():
     violations, _scanned, report = lint_field_policies(_seed_role_codes())
     assert violations == []
-    assert report["total"] == 15
+    assert report["total"] == 21
 
     matrix = (_build_payload(*_collect()))
     # lint 覆盖度与生成物 coverage 必须同口径（同一套事实单据判定）
@@ -98,7 +98,8 @@ def test_a_03_3_field_policies_declared_at_least_three():
         if path.name.startswith("_"):
             continue
         raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
-        if isinstance(raw, dict) and isinstance(raw.get("field_policies"), dict):
+        # [R2 2026-11-21] 映射形态（旧）与列表形态（统一语法）都是声明。
+        if isinstance(raw, dict) and isinstance(raw.get("field_policies"), (dict, list)):
             declared.append(raw.get("id") or path.stem)
     assert len(declared) >= 3, "顶层 field_policies 声明数不足：%s" % declared
 
@@ -121,11 +122,21 @@ def test_a_03_4_rejection_error_carries_400():
 
 
 def test_a_03_4_purchase_order_declares_posting_lock():
+    from meta.core.field_policy_model import (
+        EFFECT_READONLY,
+        normalize_field_policies,
+    )
+    from meta.core.yaml_loader import load_yaml_file
+
     raw = _load_schema("purchase_order.yaml")
     document = raw.get("document") or {}
     assert document.get("posting_state") == "confirmed"
-    readonly = (raw.get("state_field_policies") or {}).get("confirmed", {}).get(
-        "readonly") or []
+    # [R2 2026-11-21] 矩阵走单一归一模型（旧键已并入 field_policies 列表语法）。
+    obj = load_yaml_file(str(SCHEMAS_DIR / "purchase_order.yaml"))
+    readonly = set()
+    for entry in normalize_field_policies(obj).entries:
+        if entry.effect == EFFECT_READONLY and "confirmed" in entry.when_states:
+            readonly.update(entry.fields)
     # 过账锁：编号 / 业务日期 / 单据类型在已确认态必须一起锁死
     for key in ("number_field", "business_date_field", "document_type_field"):
         assert document.get(key) in readonly

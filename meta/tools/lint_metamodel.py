@@ -897,8 +897,12 @@ def lint_field_policies(role_codes=None):
         document = raw.get("document") if isinstance(raw.get("document"), dict) else {}
         declared_states = raw.get("state_field_policies") if isinstance(
             raw.get("state_field_policies"), dict) else {}
-        field_policies = raw.get("field_policies") if isinstance(
-            raw.get("field_policies"), dict) else {}
+        raw_field_policies = raw.get("field_policies")
+        field_policies = raw_field_policies if isinstance(
+            raw_field_policies, dict) else {}
+        # [R2 2026-11-21] `field_policies` 列表形态与旧矩阵同为字段策略声明。
+        inline_policies = raw_field_policies if isinstance(
+            raw_field_policies, list) else []
 
         is_fact = bool(document) or bool(declared_states)
         if is_fact:
@@ -908,7 +912,7 @@ def lint_field_policies(role_codes=None):
             else:
                 uncovered.append(object_id)
 
-        if not declared_states and not field_policies:
+        if not declared_states and not field_policies and not inline_policies:
             continue
         scanned += 1
 
@@ -971,6 +975,29 @@ def lint_field_policies(role_codes=None):
                                                "field_policies.%s.%s" % (field_id, kind),
                                                "角色 %r 不在 permission_sets.code（%s）"
                                                % (role, "/".join(sorted(valid_roles)))))
+
+        if inline_policies:
+            # [R2 2026-11-21] 列表形态复用加载期同一解析器（未知键 / effect / when / 字段）。
+            from meta.core.field_policy_model import parse_inline_field_policies
+
+            try:
+                entries = parse_inline_field_policies(
+                    inline_policies, object_id, valid_fields, path.name)
+            except ValueError as exc:
+                violations.append((path.name, "field_policies", str(exc)))
+            else:
+                for entry in entries:
+                    for state in entry.when_states:
+                        if state_codes and state not in state_codes:
+                            violations.append((
+                                path.name, "field_policies.%s" % state,
+                                "状态未在 states[].code 中声明"))
+                    for role in entry.when_roles:
+                        if valid_roles and role not in valid_roles:
+                            violations.append((
+                                path.name, "field_policies",
+                                "角色 %r 不在 permission_sets.code（%s）"
+                                % (role, "/".join(sorted(valid_roles)))))
 
     # R10：派生矩阵必须与 schema 一致（缺失或过期都视为未生成）。
     objects, coverage, errors = _collect()
