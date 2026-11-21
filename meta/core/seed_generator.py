@@ -73,6 +73,7 @@ def render_migration(decl: SeedDeclaration, update: bool = False) -> str:
 由 meta/core/seed_generator.py 生成，请勿手工编辑。
 语义: create-only；每张表先查后插，整包可重复执行。
 """
+import json
 import sqlite3
 from pathlib import Path
 
@@ -83,10 +84,16 @@ NUMBERING = {numbering}
 PERMISSIONS = {permissions}
 CONTROL_PARAMETERS = {params}
 DOC_FLOW = {doc_flow}
+MENUS = {menus}
 
 
 def _exists(conn, sql, params):
     return conn.execute(sql, params).fetchone() is not None
+
+
+def _table_exists(conn, table):
+    return _exists(conn, "SELECT name FROM sqlite_master WHERE type='table' AND name=?",
+                   (table,))
 
 
 def _insert_type(conn, item, default_type_id=None, seq_id=None):
@@ -181,6 +188,36 @@ def migrate(db_path, skip_backup=False):
                  rule.get('target_bo') or '', rule.get('pool') or 'default'))
             print('  + INSERT doc_flow %s' % rule_id)
 
+        # [C8 加固 2026-11-21] 菜单种子：缺表跳过；menu_code 与 MenuAutoGenerator 同口径。
+        if MENUS and _table_exists(conn, 'menus'):
+            for menu in MENUS:
+                menu_code = menu.get('menu_code') or ''
+                if not menu_code:
+                    continue
+                if _exists(conn, 'SELECT 1 FROM menus WHERE menu_code=?', (menu_code,)):
+                    print('  SKIP menu %s' % menu_code)
+                    continue
+                conn.execute(
+                    'INSERT OR IGNORE INTO menus (menu_code, menu_name, menu_path, '
+                    'page_type, object_types, primary_object_type, bo_bindings, '
+                    'required_permissions, required_any_permission, '
+                    'data_permission_hint, page_config, parent_menu, is_active, '
+                    'auto_generated) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, 1, 1)',
+                    (menu_code,
+                     menu.get('menu_name') or menu_code,
+                     menu.get('menu_path') or '',
+                     menu.get('page_type') or 'object_list',
+                     json.dumps(menu.get('object_types') or [SCOPE_BO],
+                                ensure_ascii=False),
+                     menu.get('primary_object_type') or SCOPE_BO,
+                     json.dumps(menu.get('bo_bindings') or [], ensure_ascii=False),
+                     json.dumps(menu.get('required_permissions') or [],
+                                ensure_ascii=False),
+                     json.dumps({{}}, ensure_ascii=False),
+                     json.dumps(menu.get('page_config') or {{}}, ensure_ascii=False),
+                     menu.get('parent_menu') or ''))
+                print('  + INSERT menu %s' % menu_code)
+
 {update_block}
         conn.commit()
         print('[seed] {bo} 完成')
@@ -201,6 +238,7 @@ def migrate(db_path, skip_backup=False):
         permissions=_pyliteral(list(decl.permissions)),
         params=_pyliteral(list(decl.control_parameters)),
         doc_flow=_pyliteral(list(decl.doc_flow)),
+        menus=_pyliteral(list(decl.menus)),
         update_block=_render_update_block(decl) if update else '',
     )
     return body

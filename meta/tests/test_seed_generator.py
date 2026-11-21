@@ -30,6 +30,18 @@ DDL = (
     "CREATE TABLE doc_flow_rule (rule_id TEXT PRIMARY KEY, source_bo TEXT NOT NULL, "
     "target_bo TEXT NOT NULL, pool TEXT NOT NULL DEFAULT 'default', "
     "status TEXT NOT NULL DEFAULT 'active')",
+    "CREATE TABLE menus (menu_code TEXT PRIMARY KEY, "
+    "menu_name TEXT NOT NULL DEFAULT '', menu_path TEXT NOT NULL DEFAULT '', "
+    "page_type TEXT NOT NULL DEFAULT 'object_list', "
+    "object_types TEXT NOT NULL DEFAULT '[]', "
+    "primary_object_type TEXT NOT NULL DEFAULT '', "
+    "bo_bindings TEXT NOT NULL DEFAULT '[]', "
+    "required_permissions TEXT NOT NULL DEFAULT '[]', "
+    "required_any_permission INTEGER NOT NULL DEFAULT 0, "
+    "data_permission_hint TEXT NOT NULL DEFAULT '{}', "
+    "page_config TEXT NOT NULL DEFAULT '{}', "
+    "parent_menu TEXT NOT NULL DEFAULT '', is_active INTEGER NOT NULL DEFAULT 1, "
+    "auto_generated INTEGER NOT NULL DEFAULT 0)",
 )
 
 DECL = SeedDeclaration(
@@ -148,3 +160,40 @@ def test_allowed_updates_rejects_non_whitelisted():
 def test_render_requires_declaration():
     with pytest.raises(KeyError):
         sg.emit('no_such_bo', declarations={})
+
+
+# ── [C8 加固 2026-11-21] menus 段生成（TP-20） ────────────────────────────
+
+DECL_WITH_MENUS = SeedDeclaration(
+    bo='demo_menu_bo',
+    source='demo_menu.yaml',
+    menus=({'menu_code': 'demo_menu_bo-list',
+            'menu_path': '/demo-menu-bo',
+            'required_permissions': ['demo_menu_bo:read']},),
+)
+
+
+def test_generated_migration_inserts_menus_idempotently(db, tmp_path):
+    source = sg.render_migration(DECL_WITH_MENUS)
+    assert 'MENUS =' in source
+
+    module = _load_module(source, tmp_path, 'seed_menus')
+    assert module.migrate(db, skip_backup=True) is True
+    assert module.migrate(db, skip_backup=True) is True
+
+    conn = sqlite3.connect(str(db))
+    rows = conn.execute(
+        'SELECT menu_code, menu_name, menu_path, object_types, '
+        'required_permissions FROM menus').fetchall()
+    conn.close()
+    assert rows == [(
+        'demo_menu_bo-list', 'demo_menu_bo-list', '/demo-menu-bo',
+        '["demo_menu_bo"]', '["demo_menu_bo:read"]')]
+
+
+def test_generated_migration_skips_menus_without_table(tmp_path):
+    module = _load_module(
+        sg.render_migration(DECL_WITH_MENUS), tmp_path, 'seed_menus_no_table')
+    empty_db = tmp_path / 'empty.db'
+    sqlite3.connect(str(empty_db)).close()
+    assert module.migrate(empty_db, skip_backup=True) is True
