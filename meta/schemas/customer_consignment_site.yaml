@@ -1,0 +1,324 @@
+# 客户寄售地点（Customer Consignment Site）— 客户现场库存位置映射
+# 依据: docs/specs/spec-customer-consignment-2026-11-21.md §5.1 / §19.1 / §19.2
+#
+# 定位: 把「客户现场仓」表达为既有 locations(site) + 本映射表，
+#       不改 locations 表结构、不新增库存所有权维度。
+#   ① location_id 必须是 location_type='site'（服务层 / 拦截器校验，R8）；
+#   ② 同一地点只映射一个客户，避免串客户：unique(location_id)；
+#   ③ 同一组织 + 客户 + 地点只允许一条映射：unique(org, customer, location)；
+#   ④ 本表只承载映射与生效期，不承载库存余额（余额真源仍为 inventory_balance）。
+
+id: customer_consignment_site
+name: 客户寄售地点
+table_name: customer_consignment_sites
+description: 客户寄售地点（客户现场库存位置映射；locations 表结构不变）
+display_name_field: code
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 客户寄售地点
+  category: business_object
+  business_key: [org_id, customer_account_id, location_id]
+  aliases:
+    - 客户寄售地点
+    - 客户现场仓
+    - Customer Consignment Site
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude:
+      - id
+      - created_at
+      - updated_at
+  delete:
+    enabled: true
+    fields: business_only
+    exclude:
+      - id
+      - created_at
+      - updated_at
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: code
+    name: 地点编码
+    type: string
+    db_column: code
+    required: true
+    max_length: 32
+    description: 客户寄售地点编码（显示名 / 业务检索键）
+    semantics:
+      meaning: 客户寄售地点业务编码
+      data_category: code
+      searchable: true
+    ui:
+      widget: input
+
+  - id: org_id
+    name: 库存组织
+    type: integer
+    db_column: org_id
+    required: true
+    description: 库存组织（客户现场仓所属库存组织）
+    semantics:
+      meaning: 库存组织
+      display:
+        type: association
+        target_type: org
+        display_field: name
+      filterable: true
+      filter_type: relation
+      filter_label: 库存组织
+      filter_scope: local
+    ui:
+      widget: select
+      relation: org
+      multiple: false
+
+  - id: customer_account_id
+    name: 客户
+    type: integer
+    db_column: customer_account_id
+    required: true
+    description: 客户（售达方；该地点唯一对应的客户）
+    semantics:
+      meaning: 客户（售达方）
+      display:
+        type: association
+        target_type: customer_account
+        display_field: name
+      filterable: true
+      filter_type: relation
+      filter_label: 客户
+      filter_scope: local
+    ui:
+      widget: select
+      relation: customer_account
+      multiple: false
+
+  - id: location_id
+    name: 库位
+    type: integer
+    db_column: location_id
+    required: true
+    description: 库位（必须 location_type='site'；一个地点只映射一个客户）
+    semantics:
+      meaning: 客户现场库存位置
+      display:
+        type: association
+        target_type: location
+        display_field: name
+      filterable: true
+      filter_type: relation
+      filter_label: 库位
+      filter_scope: local
+    ui:
+      widget: select
+      relation: location
+      multiple: false
+
+  - id: effective_from
+    name: 生效开始
+    type: date
+    db_column: effective_from
+    nullable: true
+    description: 生效开始日期（含；空 = 无开始限制）
+    semantics:
+      meaning: 映射生效开始
+      filterable: true
+      filter_type: date
+      filter_label: 生效开始
+      filter_scope: local
+    ui:
+      widget: date
+
+  - id: effective_to
+    name: 生效结束
+    type: date
+    db_column: effective_to
+    nullable: true
+    description: 生效结束日期（含；空 = 无结束限制）
+    semantics:
+      meaning: 映射生效结束
+      filterable: true
+      filter_type: date
+      filter_label: 生效结束
+      filter_scope: local
+    ui:
+      widget: date
+
+  - id: is_active
+    name: 是否启用
+    type: boolean
+    db_column: is_active
+    required: true
+    default: true
+    description: 是否启用（停用后不允许新增寄售动作）
+    semantics:
+      meaning: 映射启用状态
+      filterable: true
+      filter_type: enum
+      filter_label: 启用
+      filter_scope: local
+    enum_values:
+      - value: true
+        label: 启用
+        color: success
+        category: active
+        is_initial: true
+      - value: false
+        label: 停用
+        color: info
+        category: inactive
+    ui:
+      widget: switch
+
+  - id: remark
+    name: 备注
+    type: text
+    db_column: remark
+    nullable: true
+    description: 备注
+    semantics:
+      meaning: 备注
+      data_category: text
+    ui:
+      widget: textarea
+      rows: 2
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+    ui:
+      widget: datetime
+      hidden_in_form: true
+      editable: false
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+    ui:
+      widget: datetime
+      hidden_in_form: true
+      editable: false
+
+indexes:
+  - fields: [org_id, customer_account_id, location_id]
+    unique: true
+    name: uidx_customer_consignment_site_scope
+  - fields: [location_id]
+    unique: true
+    name: uidx_customer_consignment_site_location
+  - fields: [org_id]
+    name: idx_customer_consignment_site_org
+  - fields: [customer_account_id]
+    name: idx_customer_consignment_site_customer
+
+relations:
+  - id: customer_consignment_site_to_org
+    name: 库存组织
+    type: reference
+    target: org
+    source_field: org_id
+    target_field: id
+    cardinality: N:1
+    description: 库存组织引用
+  - id: customer_consignment_site_to_customer
+    name: 客户
+    type: reference
+    target: customer_account
+    source_field: customer_account_id
+    target_field: id
+    cardinality: N:1
+    description: 客户（售达方）引用
+  - id: customer_consignment_site_to_location
+    name: 库位
+    type: reference
+    target: location
+    source_field: location_id
+    target_field: id
+    cardinality: N:1
+    description: 客户现场库存位置引用（必须 site）
+
+ui_view_config:
+  skip_auto_menu: true
+  showChangeHistory: true
+  list:
+    detail_mode: drawer
+    title: 客户寄售地点
+    description: 客户现场库存位置映射（locations 表结构不变）
+    columns:
+      - field: code
+        width: 140
+        sortable: true
+      - field: org_id
+        width: 160
+      - field: customer_account_id
+        width: 180
+      - field: location_id
+        width: 180
+      - field: effective_from
+        width: 120
+        format: date
+      - field: effective_to
+        width: 120
+        format: date
+      - field: is_active
+        width: 90
+        filterable: true
+        filter_type: select
+    selection:
+      enabled: true
+      mode: multiple
+    searchFields:
+      - code
+    defaultSort:
+      field: code
+      order: asc
+
+  form:
+    title: 客户寄售地点
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [code, is_active]
+          - fields: [org_id, customer_account_id]
+          - fields: [location_id]
+      - title: 生效期
+        columns:
+          - fields: [effective_from, effective_to]
+      - title: 其他
+        columns:
+          - fields: [remark]

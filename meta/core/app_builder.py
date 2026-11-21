@@ -140,6 +140,12 @@ class ApplicationBuilder:
         from meta.core.bo_action_registry import bo_action_registry
         register_all_bo_actions(bo_action_registry)
         register_fulfillment_actions(bo_action_registry)
+        # [CUSTOMER_CONSIGNMENT 2026-11-21] 客户寄售消耗动作（create/confirm/reverse）；
+        #   不改共享 bo_action_registrations.py（spec §13）。
+        from meta.services.customer_consignment_actions import (
+            register_customer_consignment_actions,
+        )
+        register_customer_consignment_actions(bo_action_registry)
         logger.info(f"[AppBuilder] BO actions registered: {len(bo_action_registry.list_ids())}")
         return self
 
@@ -425,6 +431,14 @@ class ApplicationBuilder:
         #   与 server.py create_app() 同位登记 —— 两条启动路径缺一会静默失效。
         from meta.core.interceptors.consignment_guard_interceptor import ConsignmentGuardInterceptor
         bo_framework.register_interceptor(ConsignmentGuardInterceptor())
+        # [CUSTOMER_CONSIGNMENT 2026-11-21] 客户寄售守卫（P48，早于供应商寄售）：
+        #   地点映射 R8（location_type=site / 不被其他客户占用 / 组织一致）与
+        #   消耗头 R2（客户、组织必须与 site 映射一致）写前校验。
+        #   与 server.py create_app() 同位登记 —— 两条启动路径缺一会静默失效。
+        from meta.core.interceptors.customer_consignment_guard_interceptor import (
+            CustomerConsignmentGuardInterceptor,
+        )
+        bo_framework.register_interceptor(CustomerConsignmentGuardInterceptor())
         # [G15 2026-11-04] 项目任务执行守卫（P51）：工单 G1-G5 项目归属与发布后锁定，
         #   项目任务删除 / 取消的 G9 引用检查。
         #   与 server.py create_app() 同位登记 —— 两条启动路径缺一会静默失效。
@@ -517,6 +531,8 @@ class ApplicationBuilder:
         from meta.api.meta_api import meta_bp
         from meta.api.agent_api import agent_bp
         from meta.api.export_import_api import export_import_bp
+        from meta.api.consignment_settlement_api import consignment_settlement_bp
+        from meta.api.customer_consignment_api import customer_consignment_bp
         from meta.api.stats_api import stats_bp
         from meta.api.schema_api import schema_bp
         from meta.api.auth_api import auth_bp, session_bp
@@ -592,6 +608,8 @@ class ApplicationBuilder:
         app.register_blueprint(meta_bp)
         app.register_blueprint(agent_bp)
         app.register_blueprint(export_import_bp)
+        app.register_blueprint(consignment_settlement_bp)
+        app.register_blueprint(customer_consignment_bp)
         app.register_blueprint(stats_bp)
         app.register_blueprint(schema_bp)
         app.register_blueprint(auth_bp)

@@ -147,7 +147,7 @@ fields:
     db_column: source_doc_type
     required: true
     max_length: 32
-    description: 来源单据类型（发货单 / 销售订单 / 手工 / 开票期次 / 服务确认 / 退货发货）
+    description: 来源单据类型（发货单 / 销售订单 / 手工 / 开票期次 / 服务确认 / 退货发货 / 客户寄售消耗）
     enum_values:
       - value: shipment
         label: 发货单
@@ -173,6 +173,10 @@ fields:
       - value: return_shipment
         label: 退货发货
         color: danger
+        category: active
+      - value: consignment_consumption
+        label: 客户寄售消耗
+        color: warning
         category: active
     semantics:
       meaning: 发票行来源类型

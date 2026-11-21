@@ -88,11 +88,21 @@ SOURCE_PLAN = 'billing_schedule'
 SOURCE_SERVICE = 'service_confirmation'
 #: Wave C：退货发货单来源（贷项行的 source_doc_type）
 SOURCE_RETURN_SHIPMENT = 'return_shipment'
+#: 客户寄售消耗行来源（批次 B；spec §8 / §19.4）
+SOURCE_CONSIGNMENT_CONSUMPTION = 'consignment_consumption'
+#: 调拨行禁止作为发票行来源（R4：补货 / 回收只走库存事实）
+SOURCE_TRANSFER_ORDER_LINE = 'transfer_order_line'
 
-SOURCE_TYPES = (SOURCE_SHIPMENT, SOURCE_ORDER, SOURCE_MANUAL)
+SOURCE_TYPES = (SOURCE_SHIPMENT, SOURCE_ORDER, SOURCE_MANUAL,
+                SOURCE_CONSIGNMENT_CONSUMPTION)
 
 #: 发货单允许开票的状态
 SHIPMENT_BILLABLE_STATUSES = ('shipped', 'delivered')
+
+#: 客户寄售消耗单允许开票的状态（批次 B）
+CONSIGNMENT_TABLE = 'customer_consignment_consumptions'
+CONSIGNMENT_LINE_TABLE = 'customer_consignment_consumption_lines'
+CONSIGNMENT_BILLABLE_STATUSES = ('confirmed',)
 
 #: 行）——Wave A 只允许数量/金额
 BILLING_BASES = ('quantity', 'percent', 'amount')
@@ -116,6 +126,10 @@ PLAN_DOC_FLOW_RULE_ID = 'billing_schedule_to_customer_invoice'
 
 #: TBD-11 A：已兑现服务期次 → 发票行的正向事实边规则（v248 播种）
 SERVICE_DOC_FLOW_RULE_ID = 'service_confirmation_to_invoice_line'
+
+#: 批次 B：客户寄售消耗行 → 发票行的正向事实边规则（v328 播种）
+CONSIGNMENT_DOC_FLOW_RULE_ID = \
+    'consignment_consumption_line_to_customer_invoice_line'
 
 #: Wave B：计划期次开票口径
 SCHEDULE_BILLING_KIND = 'billing'
@@ -240,17 +254,25 @@ LINE_SOURCE_PLAN = 'plan'
 LINE_SOURCE_MANUAL = 'manual'
 #: TBD-11 A：服务确认行（期次 schedule_kind = service）
 LINE_SOURCE_SERVICE = 'service_confirmation'
+#: 批次 B：客户寄售消耗行（customer_invoice.yaml line_source_policy 同值）
+LINE_SOURCE_CONSIGNMENT = 'consignment_consumption_line'
 
 
 def _line_source_kind(line: Dict[str, Any], role: str) -> str:
-    """识别行来源种类（优先级：退货 > 原票行 > 发货行 > 服务确认 > 计划期次 > 订单行 > 手工）。"""
+    """识别行来源种类（优先级：退货 > 原票行 > 发货行 > 寄售消耗 > 服务确认 > 计划期次 > 订单行 > 手工）。"""
     source_type = str(line.get('source_doc_type') or '')
+    if source_type == SOURCE_TRANSFER_ORDER_LINE:
+        raise CustomerInvoiceError(
+            '调拨行不能作为销售发票行来源，请先确认客户寄售消耗',
+            field_name='source_doc_type', rule='INVOICE_SOURCE_NOT_BILLABLE')
     if source_type == SOURCE_RETURN_SHIPMENT:
         return LINE_SOURCE_RETURN
     if not _blank(line.get('original_invoice_line_id')):
         return LINE_SOURCE_INVOICE
     if not _blank(line.get('shipment_line_id')):
         return LINE_SOURCE_SHIPMENT
+    if source_type == SOURCE_CONSIGNMENT_CONSUMPTION:
+        return LINE_SOURCE_CONSIGNMENT
     if source_type == SOURCE_SERVICE:
         return LINE_SOURCE_SERVICE
     if not _blank(line.get('schedule_id')) or source_type == SOURCE_PLAN:
@@ -335,6 +357,14 @@ def expected_lineage_edges(line: Dict[str, Any]) -> List[Dict[str, Any]]:
             'rule_id': DOC_FLOW_RULE_ID,
             'source_bo': 'shipment_line',
             'source_id': str(shipment_line_id),
+        }]
+    if (str(line.get('source_doc_type') or '') == SOURCE_CONSIGNMENT_CONSUMPTION
+            and not _blank(line.get('source_line_id'))):
+        return [{
+            'field': 'source_line_id',
+            'rule_id': CONSIGNMENT_DOC_FLOW_RULE_ID,
+            'source_bo': 'customer_consignment_consumption_line',
+            'source_id': str(line.get('source_line_id')),
         }]
     return []
 
@@ -489,6 +519,203 @@ class CustomerInvoiceService:
         return {'id': invoice_id, 'invoice_no': header['invoice_no'],
                 'status': header['status'], 'shipment_id': shipment['id'],
                 'line_ids': line_ids, 'amounts': totals}
+
+    def create_from_consumption(self, payload: Dict[str, Any]) -> Dict[str, Any]:
+        """客户寄售消耗（已确认）→ 销售发票草稿（按行部分开票，批次 B）。
+
+        消耗单只存数量 / 单价快照，不含币种；币种 / 汇率 / 付款条件由请求提供。
+        消耗行与发票行的血缘边在过账时由 `_write_doc_flow_edges` 写入。
+        """
+        payload = dict(payload or {})
+        consumption_id = (payload.get('consumption_id')
+                          or payload.get('source_doc_id'))
+        consumption = self._require_consumption(consumption_id)
+        if consumption.get('status') not in CONSIGNMENT_BILLABLE_STATUSES:
+            raise CustomerInvoiceError(
+                '仅已确认的客户寄售消耗单可开票（当前状态：%s）'
+                % consumption.get('status'), field_name='consumption_id',
+                rule='INVOICE_SOURCE_NOT_BILLABLE')
+
+        lines = self._load_consumption_lines(consumption['id'])
+        by_id = {int(line['id']): line for line in lines}
+        requested = payload.get('lines')
+        if requested is None:
+            requested = []
+            for line in lines:
+                available = self._available_consumption_qty(line)
+                if available > 0:
+                    requested.append({'consumption_line_id': line['id'],
+                                      'qty': available})
+
+        normalized = []
+        for item in requested:
+            item = dict(item or {})
+            if str(item.get('source_doc_type') or '') == SOURCE_TRANSFER_ORDER_LINE:
+                raise CustomerInvoiceError(
+                    '调拨行不能作为销售发票行来源，请先确认客户寄售消耗',
+                    field_name='source_doc_type',
+                    rule='INVOICE_SOURCE_NOT_BILLABLE')
+            line_id = (item.get('consumption_line_id')
+                       or item.get('source_line_id'))
+            line = by_id.get(int(line_id or 0))
+            if line is None:
+                raise CustomerInvoiceError(
+                    '消耗行不存在或不属于该消耗单',
+                    field_name='consumption_line_id',
+                    rule='INVOICE_SOURCE_MISMATCH')
+            qty = item.get('qty')
+            if _blank(qty):
+                qty = self._available_consumption_qty(line)
+            tax_code_id = item.get('tax_code_id')
+            if _blank(tax_code_id):
+                tax_code_id = payload.get('tax_code_id')
+            normalized.append(
+                self._build_line_from_consumption_line(
+                    line, qty, tax_code_id=tax_code_id))
+
+        if not normalized:
+            raise CustomerInvoiceError(
+                '没有可开票的客户寄售消耗行', field_name='lines',
+                rule='INVOICE_SOURCE_INVALID')
+
+        header_payload = dict(payload)
+        for key in ('lines', 'consumption_id', 'source_doc_id'):
+            header_payload.pop(key, None)
+        customer_id = consumption.get('customer_account_id')
+        header_payload.update({
+            'customer_account_id': customer_id,
+            'bill_to_account_id': customer_id,
+            'payer_account_id': customer_id,
+            'org_id': consumption.get('org_id'),
+        })
+        if _blank(header_payload.get('invoice_date')):
+            header_payload['invoice_date'] = _date_text(
+                consumption.get('consumption_date'))
+        header_payload['document_type_id'] = (
+            payload.get('document_type_id')
+            or self._default_type_id(DEFAULT_INVOICE_TYPE_CODE, 'header'))
+        header = self.prepare_header(header_payload)
+
+        with _atomic(self.ds):
+            invoice_id = self._insert_header(header)
+            line_ids = self._insert_lines(invoice_id, normalized)
+            totals = self._recalc_impl(invoice_id)
+        logger.info('[customer_invoice] create_from_consumption id=%s no=%s '
+                    'consumption=%s lines=%s', invoice_id, header['invoice_no'],
+                    consumption['id'], len(line_ids))
+        return {'id': invoice_id, 'invoice_no': header['invoice_no'],
+                'status': header['status'],
+                'consumption_id': consumption['id'],
+                'line_ids': line_ids, 'amounts': totals}
+
+    def _require_consumption(self, consumption_id: Any) -> Dict[str, Any]:
+        if _blank(consumption_id):
+            raise CustomerInvoiceError('客户寄售消耗单 ID 不能为空',
+                                       field_name='consumption_id',
+                                       rule='INVOICE_SOURCE_INVALID')
+        try:
+            rows = self.ds.query(
+                'SELECT * FROM %s WHERE id = ?' % CONSIGNMENT_TABLE,
+                [int(consumption_id)])
+        except Exception as exc:  # noqa: BLE001 - 表未建（批次 C 迁移前）
+            raise CustomerInvoiceError(
+                '客户寄售消耗表不可用：%s' % exc,
+                field_name='consumption_id',
+                rule='INVOICE_SOURCE_INVALID') from exc
+        if not rows:
+            raise CustomerInvoiceError(
+                '客户寄售消耗单 %s 不存在' % consumption_id,
+                field_name='consumption_id', rule='INVOICE_SOURCE_INVALID')
+        return rows[0]
+
+    def _load_consumption_lines(self,
+                                consumption_id: Any) -> List[Dict[str, Any]]:
+        try:
+            return self.ds.query(
+                'SELECT * FROM %s WHERE consumption_id = ? ORDER BY line_no'
+                % CONSIGNMENT_LINE_TABLE, [int(consumption_id)])
+        except Exception as exc:  # noqa: BLE001 - 表未建
+            raise CustomerInvoiceError(
+                '客户寄售消耗行表不可用：%s' % exc, field_name='consumption_id',
+                rule='INVOICE_SOURCE_INVALID') from exc
+
+    def _available_consumption_qty(self, line: Dict[str, Any]) -> float:
+        """消耗行剩余可开票量 = 行数量 - 已存在的发票边数量。"""
+        total = float(_to_decimal(line.get('qty')))
+        consumed = self._consumed_consumption_qty(line.get('id'))
+        return max(0.0, total - consumed)
+
+    def _consumed_consumption_qty(self, line_id: Any) -> float:
+        if _blank(line_id) or not self._table_exists(DOC_FLOW_EDGE_TABLE):
+            return 0.0
+        try:
+            rows = self.ds.query(
+                'SELECT COALESCE(SUM(quantity), 0) AS qty FROM %s '
+                'WHERE rule_id = ? AND source_bo = ? AND source_id = ? '
+                "AND target_bo = ? AND status = 'active'"
+                % DOC_FLOW_EDGE_TABLE,
+                [CONSIGNMENT_DOC_FLOW_RULE_ID,
+                 'customer_consignment_consumption_line', str(line_id),
+                 LINEAGE_TARGET_BO])
+        except Exception as exc:  # noqa: BLE001 - 边表结构不完整
+            logger.debug('[customer_invoice] 消耗行已开票量查询跳过: %s', exc)
+            return 0.0
+        return float((rows[0] or {}).get('qty') or 0) if rows else 0.0
+
+    def _build_line_from_consumption_line(
+            self, line: Dict[str, Any], qty: Any,
+            tax_code_id: Any = None) -> Dict[str, Any]:
+        """消耗行 → 发票行：价格取 confirm 时的行快照，不重新取价。"""
+        qty_decimal = _to_decimal(qty)
+        available = self._available_consumption_qty(line)
+        if qty_decimal <= 0:
+            raise CustomerInvoiceError('开票数量必须大于 0', field_name='qty',
+                                       rule='INVOICE_QTY_EXCEEDED')
+        if qty_decimal > _to_decimal(available) + EPSILON:
+            raise CustomerInvoiceError(
+                '开票数量 %s 超过消耗行可开票量 %s' % (qty_decimal, available),
+                field_name='qty', rule='INVOICE_QTY_EXCEEDED')
+        unit_price = _to_decimal(line.get('unit_price'))
+        if unit_price <= 0:
+            raise CustomerInvoiceError(
+                '消耗行未确认价格，请先确认消耗', field_name='unit_price',
+                rule='INVOICE_PRICE_MISSING')
+        amount = _round(qty_decimal * unit_price)
+        return {
+            'line_no': None,
+            'line_type_id': self._default_type_id(DEFAULT_LINE_TYPE_CODE, 'line'),
+            'source_doc_type': SOURCE_CONSIGNMENT_CONSUMPTION,
+            'source_doc_id': line.get('consumption_id'),
+            'source_line_id': line.get('id'),
+            'shipment_line_id': None,
+            'schedule_id': None,
+            'order_line_id': None,
+            'item_id': line.get('item_id'),
+            'description': (line.get('remark')
+                            or '客户寄售消耗行#%s' % line.get('line_no')),
+            'uom_id': line.get('uom_id'),
+            'qty': qty_decimal,
+            'billing_basis': 'quantity',
+            'unit_price': unit_price,
+            'net_amount': amount,
+            'header_discount_amount': Decimal('0'),
+            'header_surcharge_amount': Decimal('0'),
+            'tax_code_id': _to_decimal(
+                tax_code_id if tax_code_id is not None
+                else line.get('tax_code_id')),
+            'tax_rate_percent': Decimal('0'),
+            'tax_amount': Decimal('0'),
+            'gross_amount': Decimal('0'),
+            'project_id': None,
+            'project_task_id': None,
+            'billing_percent': None,
+            'billing_base_amount': None,
+            'price_source': line.get('price_source') or 'consignment',
+            'order_unit_price': None,
+            'price_change_reason': None,
+            'price_change_approved_by': None,
+            'original_invoice_line_id': None,
+        }
 
     def create_from_schedule(self, payload: Dict[str, Any]) -> Dict[str, Any]:
         """从开票计划期次生成草稿发票（一期可分次 / 多期合并一张）。"""
@@ -1233,6 +1460,16 @@ class CustomerInvoiceService:
 
         # 手工金额行
         source_doc_type = row.get('source_doc_type') or SOURCE_MANUAL
+        if source_doc_type == SOURCE_TRANSFER_ORDER_LINE:
+            raise CustomerInvoiceError(
+                '调拨行不能作为销售发票行来源，请先确认客户寄售消耗',
+                field_name='source_doc_type',
+                rule='INVOICE_SOURCE_NOT_BILLABLE')
+        if source_doc_type == SOURCE_CONSIGNMENT_CONSUMPTION:
+            raise CustomerInvoiceError(
+                '客户寄售消耗行请使用 create_from_consumption 开票',
+                field_name='source_doc_type',
+                rule='INVOICE_SOURCE_MISMATCH')
         if source_doc_type not in SOURCE_TYPES:
             raise CustomerInvoiceError(
                 '不支持的来源类型 %s' % source_doc_type,
@@ -1947,6 +2184,20 @@ class CustomerInvoiceService:
                 continue
             shipment_line_id = line.get('shipment_line_id')
             if _blank(shipment_line_id):
+                # 批次 B：客户寄售消耗行 → 发票行（数量 / 金额取正）
+                if (str(line.get('source_doc_type') or '')
+                        == SOURCE_CONSIGNMENT_CONSUMPTION
+                        and not _blank(line.get('source_line_id'))):
+                    attach_edge(
+                        self.ds, self.platform_ds,
+                        CONSIGNMENT_DOC_FLOW_RULE_ID,
+                        line.get('source_line_id'), line['id'],
+                        abs(float(_to_decimal(line.get('qty')))),
+                        target_item=str(line['id']),
+                        unit=str(line.get('uom_id') or ''),
+                        amount=abs(float(_to_decimal(
+                            line.get('net_amount')))),
+                        derived_by='customer_invoice_service')
                 continue
             attach_edge(
                 self.ds, self.platform_ds, DOC_FLOW_RULE_ID,

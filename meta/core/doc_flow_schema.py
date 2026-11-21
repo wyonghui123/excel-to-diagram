@@ -83,6 +83,8 @@ POOLS_BY_SOURCE_BO = {
                       POOL_BILLING, POOL_AP_MATCH),
     # 寄售结算行：应付只锚定结算行（v323 规则 consignment_settlement_line_to_vendor_invoice_line）
     "consignment_settlement_line": (POOL_AP_MATCH,),
+    # 客户寄售消耗行：消耗量只被销售发票行消耗（批次 B v328 规则）
+    "customer_consignment_consumption_line": (POOL_BILLING,),
     "demand_allocation": (POOL_TRANSFER,),
     "transfer_order_line": (POOL_TRANSFER_MOVE, POOL_TRANSFER_RECEIPT,
                             POOL_TRANSFER_SHIPMENT),

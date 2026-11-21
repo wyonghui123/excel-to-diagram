@@ -1,0 +1,596 @@
+# 客户寄售消耗单（Customer Consignment Consumption）— 消耗头
+# 依据: docs/specs/spec-customer-consignment-2026-11-21.md §5.2 / §11 / §19.1
+#
+# 定位: 记录「客户现场寄售库存被实际消耗」的确认/冲销，是本波唯一写入口。
+#   ① status 只允许 draft / confirmed / reversed，禁止删除（冲销替代）；
+#   ② 确认不直接改库存，由库存移动凭证明细驱动（本波不建库存移动，仅落单据）；
+#   ③ idempotency_key 由服务层按 (org, customer, site, 日期, 来源) 生成，
+#      NULL 允许多行（SQLite 唯一索引对 NULL 不生效）；
+#   ④ 金额与数量真源是本单行，确认后不可改；冲销通过反向单处理。
+
+id: customer_consignment_consumption
+name: 客户寄售消耗单
+table_name: customer_consignment_consumptions
+description: 客户寄售消耗单（客户现场库存消耗确认 / 冲销）
+display_name_field: consumption_no
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 客户寄售消耗单
+  category: business_object
+  business_key: [consumption_no]
+  aliases:
+    - 客户寄售消耗单
+    - 寄售消耗
+    - Customer Consignment Consumption
+
+deletion_policy:
+  mode: restrict
+  restrict_on:
+    - customer_consignment_consumption_line
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude:
+      - id
+      - created_at
+      - updated_at
+  delete:
+    enabled: false
+  associate:
+    enabled: true
+  dissociate:
+    enabled: true
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: consumption_no
+    name: 消耗单号
+    type: string
+    db_column: consumption_no
+    required: true
+    max_length: 40
+    description: 消耗单号（CCC-{yyyymm}-{序号}）
+    semantics:
+      meaning: 客户寄售消耗单业务单号
+      data_category: code
+      searchable: true
+    ui:
+      widget: input
+
+  - id: org_id
+    name: 库存组织
+    type: integer
+    db_column: org_id
+    required: true
+    description: 库存组织
+    semantics:
+      meaning: 库存组织
+      display:
+        type: association
+        target_type: org
+        display_field: name
+      filterable: true
+      filter_type: relation
+      filter_label: 库存组织
+      filter_scope: local
+    ui:
+      widget: select
+      relation: org
+      multiple: false
+
+  - id: customer_account_id
+    name: 客户
+    type: integer
+    db_column: customer_account_id
+    required: true
+    description: 客户（售达方）
+    semantics:
+      meaning: 客户（售达方）
+      display:
+        type: association
+        target_type: customer_account
+        display_field: name
+      filterable: true
+      filter_type: relation
+      filter_label: 客户
+      filter_scope: local
+    ui:
+      widget: select
+      relation: customer_account
+      multiple: false
+
+  - id: site_id
+    name: 客户寄售地点
+    type: integer
+    db_column: site_id
+    required: true
+    description: 客户寄售地点（customer_consignment_site）
+    semantics:
+      meaning: 客户寄售地点
+      display:
+        type: association
+        target_type: customer_consignment_site
+        display_field: code
+      filterable: true
+      filter_type: relation
+      filter_label: 客户寄售地点
+      filter_scope: local
+    ui:
+      widget: select
+      relation: customer_consignment_site
+      multiple: false
+
+  - id: consumption_date
+    name: 消耗日期
+    type: date
+    db_column: consumption_date
+    required: true
+    description: 消耗业务日期（编号与期间归属基准）
+    semantics:
+      meaning: 消耗业务日期
+      filterable: true
+      filter_type: date
+      filter_label: 消耗日期
+      filter_scope: local
+    ui:
+      widget: date
+
+  - id: period_start
+    name: 期间开始
+    type: date
+    db_column: period_start
+    nullable: true
+    description: 消耗所属期间开始（用于对账窗口）
+    ui:
+      widget: date
+
+  - id: period_end
+    name: 期间结束
+    type: date
+    db_column: period_end
+    nullable: true
+    description: 消耗所属期间结束（用于对账窗口）
+    ui:
+      widget: date
+
+  - id: source_type
+    name: 来源类型
+    type: string
+    db_column: source_type
+    required: true
+    default: manual
+    max_length: 20
+    description: 来源类型（手工 / 发货匹配 / 导入）
+    semantics:
+      meaning: 消耗单来源
+      filterable: true
+      filter_type: enum
+      filter_label: 来源类型
+      filter_scope: local
+    enum_values:
+      - value: manual
+        label: 手工
+        color: info
+        category: source
+        is_initial: true
+      - value: delivery_match
+        label: 发货匹配
+        color: primary
+        category: source
+      - value: import
+        label: 导入
+        color: warning
+        category: source
+    ui:
+      widget: select
+
+  - id: source_ref
+    name: 来源单据
+    type: string
+    db_column: source_ref
+    nullable: true
+    max_length: 120
+    description: 来源单据引用（发货匹配 / 导入时有值，手工为空）
+    semantics:
+      meaning: 来源单据号或追溯键
+      searchable: true
+    ui:
+      widget: input
+
+  - id: idempotency_key
+    name: 幂等键
+    type: string
+    db_column: idempotency_key
+    nullable: true
+    max_length: 120
+    description: 幂等键（service 层生成；为空时不参与唯一约束）
+    semantics:
+      meaning: 防重复写入口幂等键
+    ui:
+      widget: input
+      hidden_in_form: true
+
+  - id: total_qty
+    name: 消耗数量合计
+    type: number
+    db_column: total_qty
+    required: true
+    default: 0
+    decimal_places: 6
+    description: 消耗数量合计（行汇总）
+    semantics:
+      meaning: 消耗数量合计
+    ui:
+      widget: number
+      editable: false
+
+  - id: total_amount
+    name: 消耗金额合计
+    type: number
+    db_column: total_amount
+    required: true
+    default: 0
+    decimal_places: 4
+    description: 消耗金额合计（行汇总）
+    semantics:
+      meaning: 消耗金额合计
+    ui:
+      widget: number
+      editable: false
+
+  - id: status
+    name: 单据状态
+    type: string
+    db_column: status
+    required: true
+    default: draft
+    max_length: 20
+    description: 单据状态（draft / confirmed / reversed）
+    semantics:
+      meaning: 消耗单状态
+      filterable: true
+      filter_type: enum
+      filter_label: 状态
+      filter_scope: local
+    enum_values:
+      - value: draft
+        label: 草稿
+        color: info
+        category: draft
+        is_initial: true
+      - value: confirmed
+        label: 已确认
+        color: success
+        category: posted
+      - value: reversed
+        label: 已冲销
+        color: danger
+        category: terminal
+    state_role: state_field
+    state_rules:
+      - from: draft
+        to: confirmed
+      - from: confirmed
+        to: reversed
+    ui:
+      widget: badge
+
+  - id: confirmed_at
+    name: 确认时间
+    type: datetime
+    db_column: confirmed_at
+    nullable: true
+    description: 确认时间
+    semantics:
+      meaning: 确认时间
+      audit_field: true
+    ui:
+      widget: datetime
+      hidden_in_form: true
+      editable: false
+
+  - id: confirmed_by
+    name: 确认人
+    type: integer
+    db_column: confirmed_by
+    nullable: true
+    description: 确认人用户 ID
+    semantics:
+      meaning: 确认人
+      display:
+        type: association
+        target_type: user
+        display_field: name
+    ui:
+      widget: select
+      relation: user
+      hidden_in_form: true
+      editable: false
+
+  - id: reversed_at
+    name: 冲销时间
+    type: datetime
+    db_column: reversed_at
+    nullable: true
+    description: 冲销时间
+    semantics:
+      meaning: 冲销时间
+      audit_field: true
+    ui:
+      widget: datetime
+      hidden_in_form: true
+      editable: false
+
+  - id: reversed_by
+    name: 冲销人
+    type: integer
+    db_column: reversed_by
+    nullable: true
+    description: 冲销人用户 ID
+    semantics:
+      meaning: 冲销人
+      display:
+        type: association
+        target_type: user
+        display_field: name
+    ui:
+      widget: select
+      relation: user
+      hidden_in_form: true
+      editable: false
+
+  - id: reverse_reason
+    name: 冲销原因
+    type: text
+    db_column: reverse_reason
+    nullable: true
+    description: 冲销原因
+    semantics:
+      meaning: 冲销原因
+      data_category: text
+    ui:
+      widget: textarea
+      rows: 2
+
+  - id: remark
+    name: 备注
+    type: text
+    db_column: remark
+    nullable: true
+    description: 备注
+    semantics:
+      meaning: 备注
+      data_category: text
+    ui:
+      widget: textarea
+      rows: 2
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+    ui:
+      widget: datetime
+      hidden_in_form: true
+      editable: false
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+    ui:
+      widget: datetime
+      hidden_in_form: true
+      editable: false
+
+document:
+  number_field: consumption_no
+  business_date_field: consumption_date
+  state_field: status
+  posting_states: [confirmed]
+  line_object: customer_consignment_consumption_line
+  line_parent_field: consumption_id
+  line_sequence_field: line_no
+  numbering:
+    scope_bo: customer_consignment_consumption
+    fallback:
+      allow_reserve: true
+      allow_direct: false
+      fallback_code: CCC
+
+states:
+  - id: draft
+    name: 草稿
+    color: info
+    category: draft
+    editable: true
+    initial: true
+    sequence: 1
+  - id: confirmed
+    name: 已确认
+    color: success
+    category: posted
+    editable: false
+    sequence: 2
+  - id: reversed
+    name: 已冲销
+    color: danger
+    category: terminal
+    editable: false
+    sequence: 3
+
+numbering:
+  enabled: true
+  code: CCC
+  name: 客户寄售消耗单编号
+  pattern: CCC-{DATE:yyyymm}-{SEQ:6}
+  no_field: consumption_no
+  date_field: consumption_date
+  type_table: type_definitions
+  scope_bo: customer_consignment_consumption
+  fallback_sequence_code: CCC
+  allow_reserve: true
+  allow_direct: false
+  fields:
+    - seq
+    - date
+
+rules:
+  - id: confirm_customer_consignment_consumption
+    name: 确认客户寄售消耗单
+    type: state_transition
+    action_ref: customer_consignment_consumption:confirm
+    state_field: status
+    from_states: [draft]
+    to_state: confirmed
+    description: 草稿 → 已确认（不改库存，库存移动由后续波次落地）
+    validation_expression: "has_lines"
+    validation_message: 消耗单至少需要一行明细
+    side_effects:
+      - type: set_field
+        target: confirmed_at
+        value: now
+      - type: set_field
+        target: confirmed_by
+        value: current_user
+  - id: reverse_customer_consignment_consumption
+    name: 冲销客户寄售消耗单
+    type: state_transition
+    action_ref: customer_consignment_consumption:reverse
+    state_field: status
+    from_states: [confirmed]
+    to_state: reversed
+    description: 已确认 → 已冲销（需填写冲销原因）
+    validation_expression: "reverse_reason != None"
+    validation_message: 冲销必须填写冲销原因
+    side_effects:
+      - type: set_field
+        target: reversed_at
+        value: now
+      - type: set_field
+        target: reversed_by
+        value: current_user
+
+indexes:
+  - fields: [consumption_no]
+    unique: true
+    name: uidx_customer_consignment_consumption_no
+  - fields: [idempotency_key]
+    unique: true
+    name: uidx_customer_consignment_consumption_idem
+  - fields: [org_id, status]
+    name: idx_customer_consignment_consumption_org_status
+  - fields: [customer_account_id]
+    name: idx_customer_consignment_consumption_customer
+  - fields: [site_id]
+    name: idx_customer_consignment_consumption_site
+  - fields: [consumption_date]
+    name: idx_customer_consignment_consumption_date
+
+relations:
+  - id: customer_consignment_consumption_to_org
+    name: 库存组织
+    type: reference
+    target: org
+    source_field: org_id
+    target_field: id
+    cardinality: N:1
+    description: 库存组织引用
+  - id: customer_consignment_consumption_to_customer
+    name: 客户
+    type: reference
+    target: customer_account
+    source_field: customer_account_id
+    target_field: id
+    cardinality: N:1
+    description: 客户（售达方）引用
+  - id: customer_consignment_consumption_to_site
+    name: 客户寄售地点
+    type: reference
+    target: customer_consignment_site
+    source_field: site_id
+    target_field: id
+    cardinality: N:1
+    description: 客户寄售地点引用
+
+ui_view_config:
+  skip_auto_menu: true
+  showChangeHistory: true
+  list:
+    detail_mode: drawer
+    title: 客户寄售消耗单
+    description: 客户现场寄售库存消耗确认 / 冲销
+    columns:
+      - field: consumption_no
+        width: 170
+        sortable: true
+      - field: consumption_date
+        width: 120
+        format: date
+      - field: customer_account_id
+        width: 180
+      - field: site_id
+        width: 160
+      - field: total_qty
+        width: 120
+        align: right
+      - field: total_amount
+        width: 140
+        align: right
+      - field: status
+        width: 100
+        filterable: true
+        filter_type: select
+    selection:
+      enabled: true
+      mode: multiple
+    searchFields:
+      - consumption_no
+      - source_ref
+    defaultSort:
+      field: consumption_date
+      order: desc
+
+  form:
+    title: 客户寄售消耗单
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [consumption_no, consumption_date]
+          - fields: [org_id, customer_account_id]
+          - fields: [site_id, source_type]
+          - fields: [period_start, period_end]
+          - fields: [source_ref]
+      - title: 汇总
+        columns:
+          - fields: [total_qty, total_amount, status]
+      - title: 其他
+        columns:
+          - fields: [remark]

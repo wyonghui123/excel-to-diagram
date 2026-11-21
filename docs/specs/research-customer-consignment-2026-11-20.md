@@ -1,9 +1,9 @@
 # 客户寄售（Customer Consignment）场景与流程研究 —— SAP / Oracle Fusion
 
-> 版本：v0.1（2026-11-20）
+> 版本：v0.2（2026-11-21，补充 NetSuite / D365 / Infor LN / 金蝶 / 用友）
 > 范围：**客户寄售**（货物放在客户处、所有权仍归我方、客户消耗时才结算）。
 > 不含供应商寄售（Vendor / Supplier Consignment，方向相反），仅在需要对照时提及。
-> 结论优先：SAP 有原生四流程标准方案；Oracle Fusion 只有**供应商寄售**原生能力，**客户寄售无标准流程**，需用替代方案拼装。
+> 结论优先：SAP、Infor LN、金蝶云星空有原生（或准原生）客户寄售；Oracle Fusion、NetSuite、Dynamics 365 原生只有**供应商寄售**；用友为部分支持（调拨/委托代销拼装）。
 
 ---
 
@@ -13,6 +13,11 @@
 |---|---|---|
 | SAP S/4HANA / ECC（SD） | **有**，四流程 KB / KE / KA / KR | 特殊库存 W（客户处、仍属我方）+ 消耗开票 |
 | Oracle Fusion Cloud SCM | **无**（原生只有供应商寄售） | On-loan SO + 独立子库存/库存组织 + 消耗后开票，或按供应商寄售反向套用（不推荐） |
+| Infor LN | **有**，仓库类型 Consignment (Owned) | 客户处寄售仓 + 消耗记录生成发票行 / Consignment Invoicing |
+| 金蝶云星空 | **有** | 客户属性仓（货主=企业、保管方=客户）+ 寄售结算单 → 应收 |
+| NetSuite | **无**（原生仅 vendor consignment） | 客户现场 Location + 转移单 + 手工/导入发票 |
+| Dynamics 365 SCM | **无**（原生仅 vendor consignment） | 客户站点/库位 + 转移单 + 消耗报表 → 销售订单开票 |
+| 用友 YonSuite / U8 | **部分**（调拨交易类型/委托代销） | 客户寄售补货调拨 + 结算单/发货单开票（YonSuite 待实施确认） |
 
 判断一个方案是否真的是「客户寄售」，只看四点：
 1. 货物物理位置在客户处；
@@ -216,7 +221,40 @@ Oracle Support 与 Cloud Customer Connect 上的公开问答均指向同一结�
 
 ---
 
-## 6. 参考来源
+## 6. 其他头部产品（2026-11-21 补充）
+
+> 口径：只把厂商官方文档/帮助中心称作「原生」；博客与社区方案标「替代/定制」，不确定处显式标注。
+
+### 6.1 对照表
+
+| 产品 | 原生支持 | 库存载体 | 补货是否开票 | 消耗触发开票 | 回收/退货 | 主要限制 |
+|---|---|---|---|---|---|---|
+| NetSuite | 否（原生仅 vendor consignment） | 客户现场独立 Location + 库存状态/批次 | 否（转移单） | 手工/导入独立发票或销售订单，无消耗确认单 | 反向转移单退回主仓 | 无客户寄售专用单据/货权字段；盘点对账需定制 |
+| Dynamics 365 SCM | 否（原生仅 vendor consignment） | 客户站点/仓库 + 库位/库存状态 + 转移单 | 否（转移单） | 导入客户消耗报表 → 按寄售仓建销售订单开票 | 转移单退回；期末对账 + 贷项 | Owner 维度仅绑供应商；消耗确认需接口定制 |
+| Infor LN | **是**：仓库类型 Consignment (Owned) | 客户处寄售仓，货权仍属我方、仍在自有库存账 | 否（补货订单不下达开票） | 消耗记录（tdsls4140m000）→ 发票行（tdsls4290m000）；支持客户自开票 | 仓单退货，寄售行 Allocated → Processed | 需仓库/开票参数配置；VMI 对账依赖 EDI |
+| 金蝶云星空 | **是** | 客户属性仓：货主=企业、保管方=代销人 | 否（寄售直接调拨单） | 寄售结算单审核 → 寄售出库单 + 应收单（可参数化自动生成） | 调拨退回；已结算走「结算退回」→ 销售退货单 + 负数应收 | 需寄售客户类别 + 客户仓；期初寄售不能走库存初始化 |
+| 用友 YonSuite / U8 | 部分 | 调拨订单交易类型「客户寄售补货」+ 寄售客户字段；U8 用发货单 | 否 | 不确定：YonSuite 未见「寄售结算」专文；U8 为委托代销结算单 → 发票 | 调拨退货 / 结算退回 | 结算与货权单据在 YonSuite 侧未获证实，须实施确认 |
+| SAP S/4HANA | **是**（SD KB/KE/KA/KR） | 特殊库存 W | 否（KB） | KE 寄售提取 → 开票 | KA 回收 / KR 退货 | 能力集中在 SD；Advanced ATP 未见寄售库存参与 ATP 的官方说明 |
+
+### 6.2 关键判读
+
+1. **NetSuite / D365 的「客户寄售」不是产品能力，是实施拼装**：两者官方 Consigned Inventory 都限定「供应商所有、存我方」，客户方向用「客户库位 + 转移单 + 手工开票」，因此没有消耗确认对象、没有补货不开票的强制守卫——这正是本平台不能照抄的地方。
+2. **Infor LN 与金蝶的共性**：库存仍在自有账上，只换「保管方/存放地」；补货零收入零应收；唯一开票入口是消耗/结算单。与本 spec 的 D1/D3/D4 完全一致。
+3. **退货必须分两条路径**（所有产品共识）：
+   - 未结算退回：只动库存、不动应收（对应 SAP KA）；
+   - 已结算退回：销售退货 + 负数应收/贷项（对应 SAP KR）。
+4. **对账报表是刚需**：Infor（寄售库存余额）、金蝶（寄售仓库余额表/发货结算报表）都把「客户处库存余额 + 已发未结数量」做成标准报表，而不是让客户线下对账。
+5. **消耗来源要支持三种**（金蝶/LN 的共同做法）：选单匹配、自动匹配发货、批量导入；单一手工录入无法支撑月结。
+
+### 6.3 对本平台的 3 条结论
+
+1. 不新建「寄售库存」余额对象，用「客户处虚拟仓 + 货权不变」承载，复用现有库存查询/盘点/可用量；
+2. 补货与开票彻底解耦：补货单据零收入零应收，唯一开票入口是消耗确认单；
+3. 退货分「未结算/已结算」两条路径，并提供「客户处库存余额 + 已发未结」标准报表。
+
+---
+
+## 7. 参考来源
 
 - SAP SD Consignment Process — Fill-Up, Issue, Return & Pickup（theSDVault，2026-09 更新）
 - Consignment Process in SAP SD（Guru99）
@@ -227,3 +265,14 @@ Oracle Support 与 Cloud Customer Connect 上的公开问答均指向同一结�
 - Oracle Support Note《Is There Any Functionality Related To Customer Consignment》
 - Oracle Cloud Customer Connect：Managing customer consignment stock by using a sales order
 - Oracle Cloud Customer Connect：Customer Consignment Stock Guidance
+
+### 7.1 2026-11-21 补充来源
+
+- NetSuite Consigned Inventory Management（官方帮助）：https://docs.oracle.com/en/cloud/saas/netsuite/ns-online-help/article_94502112.html
+- NetSuite 寄售库存退回转移单（实施博客）：https://trycadbury.com/guide/return-consigned-stock-with-a-transfer-order-in-netsuite
+- Dynamics 365 SCM Consignment（官方）：https://learn.microsoft.com/en-us/dynamics365/supply-chain/inventory/consignment
+- Dynamics 365 F&O 寄售实施说明：https://www.solvingdynamics365.com/guides/consignment-inventory-in-f-and-o
+- Infor LN 寄售仓库定义：https://docs.infor.com/ln/10.5/en-us/lnolh/help/wh/onlinemanual/000018.html
+- Infor LN 寄售开票（Consignment Invoicing）：https://docs.infor.com/ln/10.5/en-us/lnolh/help/wh/onlinemanual/000493.html
+- 金蝶云星空寄售业务帮助：https://help.open.kingdee.com/dokuwiki/doku.php?id=%E5%AF%84%E5%94%AE%E4%B8%9A%E5%8A%A1
+- 用友 YonSuite 调拨订单（客户寄售补货交易类型）：https://c2.yonyoucloud.com/iuap-hc-client/ucf-wh/client/index.html#/detail/st_transferapplylist?nodeId=de6e07dd-42e0-4de2-b756-eee2bd6e610c&productline=diwork&type=&localeHelp=zh_CN

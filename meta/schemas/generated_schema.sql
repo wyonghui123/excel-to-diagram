@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-11-21 14:20:34.353079
+-- 生成时间: 2026-11-21 15:14:08.208950
 
 -- 地址: 结构化地址库（支持对象）：国家 / 省 / 市 / 区 / 街道 / 门牌 / 邮编分列 + 格式化全文；只被引用，不承载用途 / 角色
 CREATE TABLE IF NOT EXISTS addresses (
@@ -1020,6 +1020,84 @@ CREATE TABLE IF NOT EXISTS customer_accounts (
     FOREIGN KEY (default_rate_table_id) REFERENCES rate_tables(id)
 )
 
+-- 客户寄售消耗单: 客户寄售消耗单（客户现场库存消耗确认 / 冲销）
+CREATE TABLE IF NOT EXISTS customer_consignment_consumptions (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    consumption_no VARCHAR(40) NOT NULL,
+    org_id INTEGER NOT NULL,
+    customer_account_id INTEGER NOT NULL,
+    site_id INTEGER NOT NULL,
+    consumption_date DATETIME NOT NULL,
+    period_start DATETIME,
+    period_end DATETIME,
+    source_type VARCHAR(20) NOT NULL DEFAULT 'manual' CHECK (source_type IN ('manual', 'delivery_match', 'import')),
+    source_ref VARCHAR(120),
+    idempotency_key VARCHAR(120),
+    total_qty REAL NOT NULL DEFAULT 0,
+    total_amount REAL NOT NULL DEFAULT 0,
+    status VARCHAR(20) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'confirmed', 'reversed')),
+    confirmed_at DATETIME,
+    confirmed_by INTEGER,
+    reversed_at DATETIME,
+    reversed_by INTEGER,
+    reverse_reason TEXT,
+    remark TEXT,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    FOREIGN KEY (org_id) REFERENCES orgs(id),
+    FOREIGN KEY (customer_account_id) REFERENCES customer_accounts(id),
+    FOREIGN KEY (site_id) REFERENCES customer_consignment_sites(id)
+)
+
+-- 客户寄售消耗行: 客户寄售消耗行（数量 / 批次 / 价格快照 / 金额）
+CREATE TABLE IF NOT EXISTS customer_consignment_consumption_lines (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    consumption_id INTEGER NOT NULL,
+    line_no INTEGER NOT NULL,
+    item_id INTEGER NOT NULL,
+    uom_id INTEGER NOT NULL,
+    qty REAL NOT NULL,
+    lot_no VARCHAR(60),
+    batch_id INTEGER,
+    unit_price REAL NOT NULL DEFAULT 0,
+    price_source VARCHAR(20) CHECK (price_source IN ('rate_record', 'price_list', 'contract', 'manual')),
+    price_ref_id INTEGER,
+    amount REAL NOT NULL DEFAULT 0,
+    remark TEXT,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    FOREIGN KEY (consumption_id) REFERENCES customer_consignment_consumptions(id),
+    FOREIGN KEY (item_id) REFERENCES items(id),
+    FOREIGN KEY (uom_id) REFERENCES uoms(id)
+)
+
+-- 客户寄售地点: 客户寄售地点（客户现场库存位置映射；locations 表结构不变）
+CREATE TABLE IF NOT EXISTS customer_consignment_sites (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code VARCHAR(32) NOT NULL,
+    org_id INTEGER NOT NULL,
+    customer_account_id INTEGER NOT NULL,
+    location_id INTEGER NOT NULL,
+    effective_from DATETIME,
+    effective_to DATETIME,
+    is_active INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN ('1', '0')),
+    remark TEXT,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    FOREIGN KEY (org_id) REFERENCES orgs(id),
+    FOREIGN KEY (customer_account_id) REFERENCES customer_accounts(id),
+    FOREIGN KEY (location_id) REFERENCES locations(id)
+)
+
 -- 销售发票: 销售发票头（行见 customer_invoice_line，期次见 customer_invoice_schedule）
 CREATE TABLE IF NOT EXISTS customer_invoices (
     created_by VARCHAR(200),
@@ -1073,7 +1151,7 @@ CREATE TABLE IF NOT EXISTS customer_invoice_lines (
     invoice_id INTEGER NOT NULL,
     line_no INTEGER NOT NULL,
     line_type_id INTEGER NOT NULL,
-    source_doc_type VARCHAR(32) NOT NULL CHECK (source_doc_type IN ('shipment', 'sales_order', 'manual', 'billing_schedule', 'service_confirmation', 'return_shipment')),
+    source_doc_type VARCHAR(32) NOT NULL CHECK (source_doc_type IN ('shipment', 'sales_order', 'manual', 'billing_schedule', 'service_confirmation', 'return_shipment', 'consignment_consumption')),
     source_doc_id INTEGER,
     source_line_id INTEGER,
     shipment_line_id INTEGER,
@@ -6221,6 +6299,31 @@ CREATE INDEX IF NOT EXISTS idx_customer_accounts_tax_classification_id ON custom
 CREATE UNIQUE INDEX IF NOT EXISTS idx_customer_account_relation_unique ON customer_accounts(tenant_id, relation_id)
 CREATE INDEX IF NOT EXISTS idx_customer_accounts_name ON customer_accounts(name)
 CREATE INDEX IF NOT EXISTS idx_customer_accounts_tenant ON customer_accounts(tenant_id)
+
+-- Indexes for 客户寄售消耗单
+CREATE INDEX IF NOT EXISTS idx_customer_consignment_consumptions_org_id ON customer_consignment_consumptions(org_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_customer_consignment_consumption_no ON customer_consignment_consumptions(tenant_id, consumption_no)
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_customer_consignment_consumption_idem ON customer_consignment_consumptions(tenant_id, idempotency_key)
+CREATE INDEX IF NOT EXISTS idx_customer_consignment_consumption_org_status ON customer_consignment_consumptions(org_id, status)
+CREATE INDEX IF NOT EXISTS idx_customer_consignment_consumption_customer ON customer_consignment_consumptions(customer_account_id)
+CREATE INDEX IF NOT EXISTS idx_customer_consignment_consumption_site ON customer_consignment_consumptions(site_id)
+CREATE INDEX IF NOT EXISTS idx_customer_consignment_consumption_date ON customer_consignment_consumptions(consumption_date)
+CREATE INDEX IF NOT EXISTS idx_customer_consignment_consumptions_tenant ON customer_consignment_consumptions(tenant_id)
+
+-- Indexes for 客户寄售消耗行
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_customer_consignment_consumption_line_no ON customer_consignment_consumption_lines(tenant_id, consumption_id, line_no)
+CREATE INDEX IF NOT EXISTS idx_customer_consignment_consumption_line_item ON customer_consignment_consumption_lines(item_id)
+CREATE INDEX IF NOT EXISTS idx_customer_consignment_consumption_line_uom ON customer_consignment_consumption_lines(uom_id)
+CREATE INDEX IF NOT EXISTS idx_customer_consignment_consumption_line_header ON customer_consignment_consumption_lines(consumption_id)
+CREATE INDEX IF NOT EXISTS idx_customer_consignment_consumption_lines_tenant ON customer_consignment_consumption_lines(tenant_id)
+
+-- Indexes for 客户寄售地点
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_customer_consignment_site_scope ON customer_consignment_sites(tenant_id, org_id, customer_account_id, location_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_customer_consignment_site_location ON customer_consignment_sites(tenant_id, location_id)
+CREATE INDEX IF NOT EXISTS idx_customer_consignment_site_org ON customer_consignment_sites(org_id)
+CREATE INDEX IF NOT EXISTS idx_customer_consignment_site_customer ON customer_consignment_sites(customer_account_id)
+CREATE INDEX IF NOT EXISTS idx_customer_consignment_sites_code ON customer_consignment_sites(code)
+CREATE INDEX IF NOT EXISTS idx_customer_consignment_sites_tenant ON customer_consignment_sites(tenant_id)
 
 -- Indexes for 销售发票
 CREATE INDEX IF NOT EXISTS idx_customer_invoices_currency_id ON customer_invoices(currency_id)

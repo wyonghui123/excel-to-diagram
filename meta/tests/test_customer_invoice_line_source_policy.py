@@ -29,7 +29,8 @@ from meta.tests.factories._customer_invoice_helpers import (
 
 POLICY = {
     'invoice': ['shipment_line', 'order_line', 'plan',
-                'service_confirmation', 'manual'],
+                'service_confirmation', 'consignment_consumption_line',
+                'manual'],
     'credit_memo': ['invoice_line', 'return_line', 'manual'],
     'debit_memo': ['manual', 'order_line_readonly'],
 }

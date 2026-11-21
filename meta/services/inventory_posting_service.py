@@ -154,7 +154,8 @@ class InventoryPostingService:
                     {'source_event_key': source_event_key, 'entry': entry})
             normalized = self.guard.normalize_entry(
                 payload, allow_non_unrestricted=allow_non_unrestricted,
-                allow_blocked_batch=allow_blocked_batch)
+                allow_blocked_batch=allow_blocked_batch,
+                source_doc_type=doc_type)
             # G8：段类型与伙伴列双向校验（project_task 必带 project+task；
             # owned 必须全 0），无论 normalize 是否补默认段都走同一校验入口。
             normalized.update(
@@ -316,7 +317,8 @@ class InventoryPostingService:
             }
             normalized = self.guard.normalize_entry(
                 payload, allow_non_unrestricted=True,
-                allow_blocked_batch=allow_blocked_batch)
+                allow_blocked_batch=allow_blocked_batch,
+                source_doc_type=doc_type)
             if not bypass_posting_block and self._posting_block_active(
                     normalized.get('org_id'),
                     normalized.get('location_id')):

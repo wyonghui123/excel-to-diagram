@@ -1,0 +1,374 @@
+# 客户寄售消耗行（Customer Consignment Consumption Line）— 消耗行
+# 依据: docs/specs/spec-customer-consignment-2026-11-21.md §5.3 / §19.1
+#
+# 定位: 消耗单的行级事实（物料 / 数量 / 批次 / 价格快照 / 金额）。
+#   ① 行不存客户与地点：由头 customer_account_id / site_id 唯一决定；
+#   ② qty > 0（数据库 CHECK 兜底），确认后不可改；
+#   ③ price_source 取值固定为 rate_record / price_list / contract / manual，
+#      来源参数见 control_parameters.inventory.customer_consignment_price_source；
+#   ④ 本波不落库存事务，因此不建 transaction_*_id 字段（后续波次补）。
+
+id: customer_consignment_consumption_line
+name: 客户寄售消耗行
+table_name: customer_consignment_consumption_lines
+description: 客户寄售消耗行（数量 / 批次 / 价格快照 / 金额）
+display_name_field: line_no
+parent_object: customer_consignment_consumption
+aspects: [audit_aspect]
+
+hierarchy:
+  enabled: true
+  parent_field: consumption_id
+
+semantics:
+  meaning: 客户寄售消耗行
+  category: business_document_line
+  business_key: [consumption_id, line_no]
+
+deletion_policy:
+  mode: cascade
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude:
+      - id
+      - created_at
+      - updated_at
+  delete:
+    enabled: true
+    fields: business_only
+    exclude:
+      - id
+      - created_at
+      - updated_at
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: consumption_id
+    name: 所属消耗单
+    type: integer
+    db_column: consumption_id
+    required: true
+    description: 所属客户寄售消耗单（父字段）
+    semantics:
+      meaning: 所属消耗单
+      display:
+        type: association
+        target_type: customer_consignment_consumption
+        display_field: consumption_no
+    ui:
+      widget: select
+      relation: customer_consignment_consumption
+      hidden_in_form: true
+
+  - id: line_no
+    name: 行号
+    type: integer
+    db_column: line_no
+    required: true
+    description: 消耗单内行号（从 1 递增）
+    semantics:
+      meaning: 行号
+      data_category: code
+      filterable: true
+      filter_type: number
+      filter_label: 行号
+      filter_scope: local
+    ui:
+      widget: number
+
+  - id: item_id
+    name: 物料
+    type: integer
+    db_column: item_id
+    required: true
+    description: 物料（消耗对象）
+    semantics:
+      meaning: 消耗物料
+      display:
+        type: association
+        target_type: item
+        display_field: name
+      filterable: true
+      filter_type: relation
+      filter_label: 物料
+      filter_scope: local
+    ui:
+      widget: select
+      relation: item
+      multiple: false
+
+  - id: uom_id
+    name: 计量单位
+    type: integer
+    db_column: uom_id
+    required: true
+    description: 计量单位
+    semantics:
+      meaning: 计量单位
+      display:
+        type: association
+        target_type: uom
+        display_field: name
+    ui:
+      widget: select
+      relation: uom
+      multiple: false
+
+  - id: qty
+    name: 消耗数量
+    type: number
+    db_column: qty
+    required: true
+    description: 消耗数量（必须大于 0）
+    constraints:
+      - type: numeric_range
+        gt: 0
+        decimal_places: 6
+    semantics:
+      meaning: 消耗数量
+    ui:
+      widget: number
+
+  - id: lot_no
+    name: 批次号
+    type: string
+    db_column: lot_no
+    nullable: true
+    max_length: 60
+    description: 批次号（库存定位）
+    semantics:
+      meaning: 批次号
+      data_category: code
+    ui:
+      widget: input
+
+  - id: batch_id
+    name: 批次
+    type: integer
+    db_column: batch_id
+    nullable: true
+    description: 批次主数据引用（可选；与 lot_no 二选一或并存，由服务层校验）
+    semantics:
+      meaning: 批次引用
+    ui:
+      widget: number
+
+  - id: unit_price
+    name: 消耗单价
+    type: number
+    db_column: unit_price
+    required: true
+    default: 0
+    description: 消耗时点单价快照（价目表 / 协议价）
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 6
+    semantics:
+      meaning: 消耗价格快照
+    ui:
+      widget: number
+
+  - id: price_source
+    name: 价格来源
+    type: string
+    db_column: price_source
+    nullable: true
+    max_length: 20
+    description: 价格来源（rate_record / price_list / contract / manual）
+    semantics:
+      meaning: 价格来源
+      data_category: code
+      filterable: true
+      filter_type: enum
+      filter_label: 价格来源
+      filter_scope: local
+    enum_values:
+      - value: rate_record
+        label: 价格记录
+        color: info
+        category: price
+      - value: price_list
+        label: 价目表
+        color: primary
+        category: price
+      - value: contract
+        label: 合同价
+        color: success
+        category: price
+      - value: manual
+        label: 手工
+        color: warning
+        category: price
+    ui:
+      widget: select
+
+  - id: price_ref_id
+    name: 价格引用
+    type: integer
+    db_column: price_ref_id
+    nullable: true
+    description: 价格引用（价格记录 / 价目表行 id；手工为空）
+    semantics:
+      meaning: 价格来源记录标识
+    ui:
+      widget: number
+
+  - id: amount
+    name: 消耗金额
+    type: number
+    db_column: amount
+    required: true
+    default: 0
+    description: 消耗金额（qty × unit_price，确认时快照）
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 4
+    semantics:
+      meaning: 消耗金额
+    ui:
+      widget: number
+      editable: false
+
+  - id: remark
+    name: 备注
+    type: text
+    db_column: remark
+    nullable: true
+    description: 备注
+    semantics:
+      meaning: 备注
+      data_category: text
+    ui:
+      widget: textarea
+      rows: 2
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+    ui:
+      widget: datetime
+      hidden_in_form: true
+      editable: false
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+    ui:
+      widget: datetime
+      hidden_in_form: true
+      editable: false
+
+indexes:
+  - fields: [consumption_id, line_no]
+    unique: true
+    name: uidx_customer_consignment_consumption_line_no
+  - fields: [item_id]
+    name: idx_customer_consignment_consumption_line_item
+  - fields: [uom_id]
+    name: idx_customer_consignment_consumption_line_uom
+  - fields: [consumption_id]
+    name: idx_customer_consignment_consumption_line_header
+
+relations:
+  - id: customer_consignment_consumption_line_to_header
+    name: 所属消耗单
+    type: reference
+    target: customer_consignment_consumption
+    source_field: consumption_id
+    target_field: id
+    cardinality: N:1
+    description: 所属消耗单引用
+  - id: customer_consignment_consumption_line_to_item
+    name: 物料
+    type: reference
+    target: item
+    source_field: item_id
+    target_field: id
+    cardinality: N:1
+    description: 消耗物料引用
+  - id: customer_consignment_consumption_line_to_uom
+    name: 计量单位
+    type: reference
+    target: uom
+    source_field: uom_id
+    target_field: id
+    cardinality: N:1
+    description: 计量单位引用
+
+ui_view_config:
+  skip_auto_menu: true
+  list:
+    detail_mode: drawer
+    title: 消耗行
+    columns:
+      - field: line_no
+        width: 80
+        sortable: true
+      - field: item_id
+        width: 180
+      - field: qty
+        width: 110
+      - field: uom_id
+        width: 90
+      - field: lot_no
+        width: 120
+      - field: unit_price
+        width: 110
+      - field: amount
+        width: 120
+    selection:
+      enabled: true
+      mode: multiple
+    defaultSort:
+      field: line_no
+      order: asc
+
+  form:
+    title: 消耗行信息
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [line_no, item_id]
+          - fields: [qty, uom_id]
+      - title: 批次
+        columns:
+          - fields: [lot_no, batch_id]
+      - title: 价格与金额
+        columns:
+          - fields: [unit_price, amount]
+          - fields: [price_source, price_ref_id]
+      - title: 其他
+        columns:
+          - fields: [remark]

@@ -38,13 +38,21 @@ INV_DUPLICATE_SOURCE = 'INV_DUPLICATE_SOURCE'
 INV_POSTING_DISABLED = 'INV_POSTING_DISABLED'
 INV_COUNT_BLOCKED = 'INV_COUNT_BLOCKED'
 CONSIGN_SEGMENT_FORBIDDEN = 'CONSIGN_SEGMENT_FORBIDDEN'
+#: R1：普通出库 / 非寄售动作触碰客户现场仓
+CONSIGN_SITE_ACTION_DENIED = 'CONSIGN_SITE_ACTION_DENIED'
 
 DAILY_STATUSES = ('unrestricted',)
 ALL_STATUSES = ('unrestricted', 'inspection', 'blocked')
 
-#: 寄售直接消耗：只允许供应商寄售段的单边出库（spec §7 寄售库存守卫）
+#: 寄售直接消耗：供应商寄售段（带所有权方）或客户现场仓自有段（无所有权方）单边出库
 CONSIGN_CONSUME_TYPE = 'CONSIGN_CONSUME'
 SEGMENT_SUPPLIER_CONSIGNMENT = 'supplier_consignment'
+SEGMENT_OWNED = 'owned'
+
+#: R1 允许触碰客户现场仓的来源单据（库存出库侧；补货入库不在此拦截）
+CONSIGN_SITE_ALLOWED_SOURCES = (
+    'transfer_order', 'transfer_shipment',
+    'customer_consignment_consumption', 'return_shipment')
 
 PARAM_ALLOW_NEGATIVE = 'inventory_allow_negative'
 PARAM_POSTING_ENABLED = 'inventory_posting_enabled'
@@ -263,8 +271,12 @@ class InventoryGuardService:
     # ------------------------------------------------------------------
     def normalize_entry(self, entry: Dict[str, Any],
                         allow_non_unrestricted: bool = False,
-                        allow_blocked_batch: bool = False) -> Dict[str, Any]:
-        """校验并归一一条分录；返回可直接落库的规范化字典。"""
+                        allow_blocked_batch: bool = False,
+                        source_doc_type: Optional[str] = None) -> Dict[str, Any]:
+        """校验并归一一条分录；返回可直接落库的规范化字典。
+
+        ``source_doc_type`` 仅用于 R1 客户现场仓动作守卫（调用方从过账来源透传）。
+        """
         qty = _decimal(entry.get('qty'))
         if qty is None or qty <= 0:
             raise InventoryError(INV_QTY_INVALID,
@@ -335,21 +347,69 @@ class InventoryGuardService:
             'created_by': entry.get('created_by'),
         }
         self._assert_segment_type(normalized)
+        self._assert_consignment_site_action(normalized, source_doc_type)
         return normalized
+
+    def _assert_consignment_site_action(
+            self, entry: Dict[str, Any],
+            source_doc_type: Optional[str] = None) -> None:
+        """R1：客户现场仓只能被寄售动作触碰（出库侧）。
+
+        判定顺序：入库（补货 / 期初 / 红冲入）不在此拦截；寄售直接消耗
+        （CONSIGN_CONSUME）与冲销分录放行；其余出库仅允许调拨 / 寄售消耗 /
+        退货来源。客户现场仓表不存在（精简夹具）时跳过。
+        """
+        if entry.get('direction') != 'out':
+            return
+        if entry.get('transaction_type_code') in (CONSIGN_CONSUME_TYPE,
+                                                 'REVERSAL'):
+            return
+        source = str(source_doc_type or '').strip().lower()
+        if source in CONSIGN_SITE_ALLOWED_SOURCES:
+            return
+        try:
+            rows = self.ds.query(
+                'SELECT 1 FROM customer_consignment_sites '
+                'WHERE location_id = ? AND is_active = 1',
+                [entry.get('location_id')])
+        except Exception:  # noqa: BLE001 - 客户寄售表未建（精简夹具）
+            return
+        if not rows:
+            return
+        raise InventoryError(
+            CONSIGN_SITE_ACTION_DENIED,
+            '库位 %s 是客户现场仓，只接受寄售调拨 / 消耗 / 退货动作'
+            '（来源 %s）' % (entry.get('location_id'), source or '(未指定)'),
+            {'location_id': entry.get('location_id'),
+             'source_doc_type': source,
+             'transaction_type_code': entry.get('transaction_type_code')})
 
     @staticmethod
     def _assert_segment_type(entry: Dict[str, Any]) -> None:
-        """寄售直接消耗只能是供应商寄售段的单边出库（§7）。"""
+        """寄售直接消耗：供应商寄售段带所有权方出库，或客户现场仓自有段出库（§7）。
+
+        客户寄售场景下库存已在客户现场仓的自有段（无第三方所有权方），
+        消耗确认是单边 out，故允许 owned + 无 owner_party_id。
+        """
         if entry.get('transaction_type_code') != CONSIGN_CONSUME_TYPE:
             return
-        if entry.get('direction') == 'out' \
-                and entry.get('stock_segment_type') == SEGMENT_SUPPLIER_CONSIGNMENT \
-                and entry.get('owner_party_id'):
+        if entry.get('direction') != 'out':
+            raise InventoryError(
+                CONSIGN_SEGMENT_FORBIDDEN,
+                '寄售直接消耗（CONSIGN_CONSUME）只允许单边出库',
+                {'stock_segment_type': entry.get('stock_segment_type'),
+                 'direction': entry.get('direction'),
+                 'owner_party_id': entry.get('owner_party_id')})
+        segment = entry.get('stock_segment_type')
+        owner_party_id = entry.get('owner_party_id')
+        if segment == SEGMENT_SUPPLIER_CONSIGNMENT and owner_party_id:
+            return
+        if segment == SEGMENT_OWNED and not owner_party_id:
             return
         raise InventoryError(
             CONSIGN_SEGMENT_FORBIDDEN,
             '寄售直接消耗（CONSIGN_CONSUME）只允许供应商寄售段单边出库，'
-            '且必须携带所有权方',
+            '且必须携带所有权方；客户寄售则为自有段无所有权方',
             {'stock_segment_type': entry.get('stock_segment_type'),
              'direction': entry.get('direction'),
              'owner_party_id': entry.get('owner_party_id')})

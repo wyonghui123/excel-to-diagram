@@ -113,6 +113,9 @@ from meta.api.manage_api import manage_bp, init_services as init_manage_services
 from meta.api.meta_api import meta_bp
 from meta.api.agent_api import agent_bp
 from meta.api.export_import_api import export_import_bp
+from meta.api.consignment_settlement_api import consignment_settlement_bp
+# [CUSTOMER_CONSIGNMENT 2026-11-21] /api/v1/customer-consignment/*（两处启动路径同址登记）。
+from meta.api.customer_consignment_api import customer_consignment_bp
 from meta.api.stats_api import stats_bp
 from meta.api.schema_api import schema_bp
 from meta.api.notification_api import (
@@ -739,6 +742,13 @@ def create_app(db_path=None):
     #   与 app_builder.with_interceptors() 同位补齐 —— 缺任一启动路径都会静默失效。
     from meta.core.interceptors.consignment_guard_interceptor import ConsignmentGuardInterceptor
     bo_framework.register_interceptor(ConsignmentGuardInterceptor())
+    # [CUSTOMER_CONSIGNMENT 2026-11-21] 客户寄售守卫（P48，早于供应商寄售）：
+    #   地点映射 R8 与消耗头 R2 写前校验。
+    #   与 app_builder.with_interceptors() 同位补齐 —— 缺任一启动路径都会静默失效。
+    from meta.core.interceptors.customer_consignment_guard_interceptor import (
+        CustomerConsignmentGuardInterceptor,
+    )
+    bo_framework.register_interceptor(CustomerConsignmentGuardInterceptor())
     # [G15 2026-11-04] 项目任务执行守卫（P51）：工单 G1-G5 项目归属与发布后锁定，
     #   项目任务删除 / 取消的 G9 引用检查。
     #   与 app_builder.with_interceptors() 同位补齐 —— 缺任一启动路径都会静默失效。
@@ -1178,6 +1188,8 @@ def create_app(db_path=None):
     app.register_blueprint(meta_bp)
     app.register_blueprint(agent_bp)
     app.register_blueprint(export_import_bp)
+    app.register_blueprint(consignment_settlement_bp)
+    app.register_blueprint(customer_consignment_bp)
     app.register_blueprint(stats_bp)
     app.register_blueprint(schema_bp)
     app.register_blueprint(auth_bp)
@@ -1367,6 +1379,13 @@ def create_app(db_path=None):
     # 21 个 register 调用 → 单行 register_all_bo_actions()
     from meta.services.bo_action_registrations import register_all_bo_actions
     register_all_bo_actions()
+
+    # [CUSTOMER_CONSIGNMENT 2026-11-21] 客户寄售消耗动作（create/confirm/reverse）
+    from meta.services.customer_consignment_actions import (
+        register_customer_consignment_actions,
+    )
+    from meta.core.bo_action_registry import bo_action_registry
+    register_customer_consignment_actions(bo_action_registry)
 
     # [批次 4b] 履约编排节点 handler（8 业务 action + 1 返工控制动作）
     from meta.services.fulfillment_action_registrations import (
