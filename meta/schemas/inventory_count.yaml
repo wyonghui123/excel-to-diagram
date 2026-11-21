@@ -25,6 +25,10 @@ document:
   line_object: inventory_count_line
   line_parent_field: count_id
   line_sequence_field: line_no
+  # [A7 2026-11-21] 补冲销档位与过账快照（此前反向直接 KeyError）。
+  reversal_profile: inventory_count
+  posting_state: posted
+  snapshot_fields: [count_no, org_id, location_id]
 doc_effect:
   # W14 R-VI-60（spec §25.11.3）：盘点单过账后保持 posted 不可逆——更正不由本单红冲承载，
   # 而是对 post 生成的「盘点差异调整单」发起反向调整；红字镜像行复制 source_count_line_id，
@@ -573,3 +577,12 @@ ui_view_config:
       useMetaList: true
       enableDetail: true
       enableAutoCrud: true
+
+# [A7 2026-11-21] 状态目录（与 status 字段 enum_values 同口径）；posting_state 需在目录内。
+states:
+  - {code: draft, label: 草稿, category: initial, seq: 1}
+  - {code: counting, label: 盘点中, category: normal, seq: 2}
+  - {code: submitted, label: 已提交, category: normal, seq: 3}
+  - {code: approved, label: 已审批, category: normal, seq: 4}
+  - {code: posted, label: 已过账, category: normal, seq: 5}
+  - {code: cancelled, label: 已取消, category: terminal, seq: 6}

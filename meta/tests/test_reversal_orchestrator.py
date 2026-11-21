@@ -61,6 +61,48 @@ def test_unknown_document_raises():
         resolve_mode('no_such_doc')
 
 
+# [A7 2026-11-21] doc_effect 对象档位补全与过账快照声明
+
+DOC_EFFECT_BOS = (
+    'receipt', 'shipment', 'transfer_shipment', 'vendor_invoice',
+    'customer_invoice', 'transfer_order', 'inventory_count',
+    'inventory_adjustment',
+)
+
+
+def test_doc_effect_objects_all_have_profile_and_valid_snapshot():
+    from meta.core.reversal_profiles import VALID_MODES as PROFILE_MODES
+    from meta.core.yaml_loader import load_yaml_file
+
+    for bo in DOC_EFFECT_BOS:
+        obj = load_yaml_file('meta/schemas/{0}.yaml'.format(bo))
+        assert obj is not None, bo
+        assert resolve_mode(bo) in PROFILE_MODES, bo
+
+        document = obj.document_profile
+        if document is None:
+            continue
+        field_ids = {f.id for f in obj.fields}
+        for name in document.snapshot_fields:
+            assert name in field_ids, '{0}.{1}'.format(bo, name)
+        if document.posting_state:
+            status = next(f for f in obj.fields if f.id == document.state_field)
+            values = {item.get('value') for item in status.enum_values}
+            assert document.posting_state in values, bo
+
+
+def test_posting_state_declared_for_first_batch():
+    """[A7] 首批 5 个单据必须声明 posting_state + snapshot_fields。"""
+    from meta.core.yaml_loader import load_yaml_file
+
+    for bo in ('receipt', 'shipment', 'transfer_shipment',
+               'inventory_adjustment', 'inventory_count'):
+        obj = load_yaml_file('meta/schemas/{0}.yaml'.format(bo))
+        assert obj is not None, bo
+        assert obj.document_profile.posting_state, bo
+        assert obj.document_profile.snapshot_fields, bo
+
+
 def test_reason_required_before_touching_edges(app_ds):
     _edge(app_ds, 'e1')
     with pytest.raises(ValueError):

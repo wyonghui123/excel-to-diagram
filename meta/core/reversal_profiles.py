@@ -46,6 +46,30 @@ REVERSAL_PROFILES = {
         'reason_required': True,
         'edges': (),
     },
+    # [A7 2026-11-21] 调拨单：反向调拨单承载回运；承诺剩余量随原单关闭释放。
+    'transfer_order': {
+        'mode': MODE_COUNTER,
+        'commitment': 'release_remaining',
+        'close_guard': True,
+        'reason_required': True,
+        'edges': (),
+    },
+    # [A7 2026-11-21] 盘点单：红字边 + 原边置 reversed（差异事实保留）。
+    'inventory_count': {
+        'mode': MODE_RED_REVERSE,
+        'commitment': 'no_revert',
+        'close_guard': True,
+        'reason_required': True,
+        'edges': (),
+    },
+    # [A7 2026-11-21] 库存调整单：红冲，无承诺量。
+    'inventory_adjustment': {
+        'mode': MODE_RED_REVERSE,
+        'commitment': 'no_revert',
+        'close_guard': True,
+        'reason_required': True,
+        'edges': (),
+    },
     'customer_invoice': {
         'mode': MODE_RED_REVERSE,
         'commitment': 'release_remaining',

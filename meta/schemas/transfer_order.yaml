@@ -35,6 +35,7 @@ document:
   line_parent_field: transfer_order_id
   line_sequence_field: line_no
   version_field: version
+  reversal_profile: transfer_order
 table_name: transfer_orders
 exchangeable: true
 description: 调拨单头（行见 transfer_order_line）

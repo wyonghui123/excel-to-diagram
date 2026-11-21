@@ -398,12 +398,15 @@ def test_reversal_profile_typo_warn_mode_does_not_block(monkeypatch):
 
 
 def test_resolve_profile_undeclared_object_gives_readable_error():
-    """未声明档位且对象名不在档位表 → 可读错误（带对象名与可用档位）。"""
+    """未声明档位且对象名不在档位表 → 可读错误（带对象名与可用档位）。
+
+    注：transfer_order 自 TP-23 起已登记平台档位，故改用未登记对象名。
+    """
     from meta.core.reversal_orchestrator import resolve_profile
 
     with pytest.raises(ValueError) as exc:
-        resolve_profile("transfer_order")
+        resolve_profile("demo_unregistered_doc")
     message = str(exc.value)
-    assert "transfer_order" in message
+    assert "demo_unregistered_doc" in message
     assert "未声明 document.reversal_profile" in message
     assert "可用档位" in message

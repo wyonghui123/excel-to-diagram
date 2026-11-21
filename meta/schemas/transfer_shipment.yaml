@@ -48,6 +48,9 @@ document:
   line_parent_field: transfer_shipment_id
   line_sequence_field: line_no
   reversal_profile: transfer_shipment
+  # [A7 2026-11-21] 过账后锁定发运快照。
+  posting_state: posted
+  snapshot_fields: [shipment_no, ship_date, transfer_order_id]
   numbering:
     scope_bo: transfer_shipment
     fallback_sequence_code: TRS
@@ -368,3 +371,9 @@ ui_view_config:
       useMetaList: true
       enableDetail: true
       enableAutoCrud: true
+
+# [A7 2026-11-21] 状态目录（与 status 字段 enum_values 同口径）；posting_state 需在目录内。
+states:
+  - {code: draft, label: 草稿, category: initial, seq: 1}
+  - {code: posted, label: 已过账, category: normal, seq: 2}
+  - {code: cancelled, label: 已取消, category: terminal, seq: 3}

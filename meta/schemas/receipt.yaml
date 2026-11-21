@@ -44,6 +44,9 @@ document:
   line_parent_field: receipt_id
   line_sequence_field: line_no
   reversal_profile: receipt
+  # [A7 2026-11-21] 过账后锁定快照（含归属维度，数量/金额以行为准）。
+  posting_state: posted
+  snapshot_fields: [receipt_no, receipt_date, org_id, project_id]
 # [阶段二 M2 2026-11-19] 读写面分离：
 #   物理数据统一到 deliveries（doc_type ∈ purchase_delivery / sales_return /
 #   purchase_return / 调拨收货 internal_transfer+arrival），本对象改为只读兼容视图；
@@ -1013,3 +1016,10 @@ ui_view_config:
       useMetaList: true
       enableDetail: true
       enableAutoCrud: true
+
+# [A7 2026-11-21] 状态目录（与 status 字段 enum_values 同口径）；posting_state 需在目录内。
+states:
+  - {code: draft, label: 草稿, category: initial, seq: 1}
+  - {code: posted, label: 已过账, category: normal, seq: 2}
+  - {code: reversed, label: 已冲销, category: terminal, seq: 3}
+  - {code: cancelled, label: 已取消, category: terminal, seq: 4}

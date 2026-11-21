@@ -27,6 +27,10 @@ document:
   line_object: inventory_adjustment_line
   line_parent_field: adjustment_id
   line_sequence_field: line_no
+  # [A7 2026-11-21] 补冲销档位与过账快照（此前反向直接 KeyError）。
+  reversal_profile: inventory_adjustment
+  posting_state: posted
+  snapshot_fields: [adjustment_no, posting_date, org_id, location_id]
 table_name: inventory_adjustments
 description: 库存调整单头（数量调整 / 报废 / 状态变更 / 盘点差异）
 display_name_field: adjustment_no
@@ -586,3 +590,11 @@ ui_view_config:
       useMetaList: true
       enableDetail: true
       enableAutoCrud: true
+
+# [A7 2026-11-21] 状态目录（与 status 字段 enum_values 同口径）；posting_state 需在目录内。
+states:
+  - {code: draft, label: 草稿, category: initial, seq: 1}
+  - {code: released, label: 已下达, category: normal, seq: 2}
+  - {code: posted, label: 已过账, category: normal, seq: 3}
+  - {code: reversed, label: 已红冲, category: terminal, seq: 4}
+  - {code: cancelled, label: 已取消, category: terminal, seq: 5}
