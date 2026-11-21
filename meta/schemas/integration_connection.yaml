@@ -257,6 +257,11 @@ ui_view_config:
       - field: direction
         width: 100
         filterable: false
+      # [S4/S5] 跨实例对端实例码：部署事实，空 = 非跨实例连接
+      - field: peer_instance_code
+        title: 对端实例
+        width: 120
+        filterable: false
       - field: endpoint
         width: 240
         type: ellipsis
@@ -301,7 +306,7 @@ ui_view_config:
         filterable: false
     selection:
       enabled: false
-    searchFields: [code, name, endpoint]
+    searchFields: [code, name, endpoint, peer_instance_code]
     defaultSort:
       field: updated_at
       order: desc

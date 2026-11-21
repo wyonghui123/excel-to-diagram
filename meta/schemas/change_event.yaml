@@ -200,6 +200,10 @@ fields:
     db_column: origin_instance_code
     max_length: 8
     description: 跨实例入站来源；空 = 本地产生
+    ui:
+      widget: text
+      title: 来源实例
+      width: 110
     semantics:
       meaning: 产生本次变更的实例码，用于阻止回发给来源对端（防回环）
 

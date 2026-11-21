@@ -339,6 +339,7 @@ def list_deliveries():
     _eq('subscription_id', _int_arg('subscription_id'))
     _eq('connection_id', _int_arg('connection_id'))
     _eq('status', request.args.get('status') or None)
+    _eq('business_state', request.args.get('business_state') or None)
     _eq('target_type', request.args.get('target_type') or None)
     _eq('direction', request.args.get('direction') or None)
 
@@ -367,10 +368,11 @@ def list_deliveries():
 
     cursor = ds.execute(
         'SELECT d.id, d.event_id, d.subscription_id, d.user_id, d.channel, '
-        'd.target, d.status, d.attempts, d.last_error, d.next_retry_at, '
+        'd.target, d.status, d.business_state, d.message_id, d.receipt_type, '
+        'd.signed, d.received_at, d.attempts, d.last_error, d.next_retry_at, '
         'd.delivered_at, d.created_at, d.connection_id, d.target_type, '
         'd.direction, e.object_type, e.object_id, e.event_type, '
-        'c.code AS connection_code '
+        'e.origin_instance_code, c.code AS connection_code '
         'FROM %s d '
         'LEFT JOIN change_events e ON e.id = d.event_id '
         'LEFT JOIN integration_connection c ON c.id = d.connection_id'

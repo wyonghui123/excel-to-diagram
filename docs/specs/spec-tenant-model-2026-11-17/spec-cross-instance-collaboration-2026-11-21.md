@@ -536,3 +536,28 @@ python d:\filework\test.py --file meta/tests/test_integration_route_delivery.py
 4. **首个真实传输通道**：已定方向 **REST + HMAC 推送**（复用 `change_event_dispatcher` 的签名与退避），文件交换作降级通道；AS4/EDI 仅在对接外部企业时引入。HTTP 发送器留待 S4.6 实现。
 5. **入站可信范围**：已定 **默认只信任已配置对端**——`integration_connection.peer_instance_code` + `enabled` + `direction`，其余一律 `disputed`，已由 `ConnectionGate` 实现并测试。
 6. **入站是否写投递表**：已定 **不写**（§12.12）。`notification_deliveries` 语义是「本实例发起的投递」，入站不是投递；入站幂等由「uid + 元数据白名单字段值等价」判定，回执不独立落表。
+
+## 15. 二次检查（2026-11-21，S5 后）
+
+### 15.1 已补的遗漏
+
+| # | 遗漏 | 后果 | 处理 |
+|---|---|---|---|
+| 1 | `IntegrationConnectionService._clean` 未放行 `peer_instance_code` / `exchange_scope` | YAML/UI 已声明，但保存时被静默丢弃 → 连接永远无法成为跨实例连接 | 写入白名单放行；实例码规范化为大写并校验 `^[A-Z0-9]{2,8}$`；`exchange_scope` 校验为字符串 JSON 数组 |
+| 2 | 启用中对端码的部分唯一索引冲突未映射 | 重复对端直接 500 | `create` / `update` 捕获 `sqlite3.IntegrityError` → `IntegrationConnectionConflict`（API 409） |
+| 3 | 连接列表 API/UI 未展示对端 | 运维看不到部署事实，且关键词搜不到 | 列表加「对端实例」列；`searchFields` 与后端 keyword 同步支持 `peer_instance_code` |
+| 4 | 投递列表 API 未返回业务受理与回执列 | 新增 UI 列会空白 | `GET /integrations/deliveries` 增 `business_state / message_id / receipt_type / signed / received_at / origin_instance_code`，并支持 `business_state` 筛选 |
+| 5 | 投递 UI 只声明了字段 widget，未进列表/表单/详情 | 受理结论、消息 ID、回执时间不可见 | 列表加 3 列；表单加「回执」分组；详情加「回执」页签（含 `payload_hash / receipt_payload`） |
+| 6 | `origin_instance_code` 无 UI 声明 | 事件页面出现原始列名 | 补 `ui: {widget: text, title: 来源实例}` |
+| 7 | 对端/回执相关测试缺失 | 回归无保护 | 新增 `test_integration_connection_peer.py`（5 例）；`test_ui_meta_data_source.py` / 投递统计回归通过 |
+
+### 15.2 已知未补（有意为之或有前置依赖）
+
+| 项 | 说明 |
+|---|---|
+| `uid` 未逐对象写入 YAML `fields` | 通用列表是 `SELECT *`，`uid` 会随行返回且 `?uid=` 可过滤（按列透传）；但不在 OpenAPI/对象元数据中展示。若加入 YAML，会改变生成 DDL 的列序并与既有快照漂移，**留到整表重建时统一**；UI 不展示 uid（内部身份，符合 §11） |
+| 投递统计只按 `status` 分组 | `business_state` 分布可作为后续指标，避免一次改动运行面 |
+| `exchange_scope` 保存时未校验对象是否 `exchangeable` | 运行时由 `ConnectionGate` 做交集（越权无效）；保存期校验需引入 registry 依赖，留作硬化项 |
+| 入站 `doc_version` 不做单调比较 | 可交换对象当前无 `version` 列（§12.12 已声明） |
+| 行子表 / `doc_flow_edges` | 明确不在 S5 范围 |
+| `test_integration_metadata_consistency.py` 无法导入 | 并行分支移除了 `DELIVERY_CHANNELS`，非本次改动 |

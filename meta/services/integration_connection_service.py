@@ -17,6 +17,7 @@ import json
 import logging
 import os
 import re
+import sqlite3
 import time
 from datetime import datetime
 from pathlib import Path
@@ -45,6 +46,8 @@ TIMEOUT_MS_MAX = 300000
 SECRET_REF_PREFIXES = ('env:', 'vault:')
 
 _CODE_RE = re.compile(r'^[A-Za-z][A-Za-z0-9_.:-]{1,199}$')
+#: 对端实例码：2-8 位大写字母/数字（与 uid / X-Instance-Code 同格式）
+_PEER_RE = re.compile(r'^[A-Z0-9]{2,8}$')
 
 
 class IntegrationConnectionError(ValueError):
@@ -138,6 +141,27 @@ def _json_object(value: Any, field: str) -> Optional[str]:
     return json.dumps(parsed, ensure_ascii=False)
 
 
+def _json_array(value: Any, field: str) -> Optional[str]:
+    """exchange_scope 统一落库为 JSON 数组文本（list 或 JSON 字符串入参）。"""
+    if value is None or value == '':
+        return None
+    if isinstance(value, str):
+        try:
+            parsed = json.loads(value)
+        except ValueError:
+            raise IntegrationConnectionError('%s 必须是合法 JSON 数组' % field)
+    else:
+        parsed = value
+    if not isinstance(parsed, list):
+        raise IntegrationConnectionError('%s 必须是 JSON 数组' % field)
+    items = []
+    for item in parsed:
+        if not isinstance(item, str) or not item.strip():
+            raise IntegrationConnectionError('%s 元素必须是非空字符串' % field)
+        items.append(item.strip())
+    return json.dumps(items, ensure_ascii=False) if items else None
+
+
 class IntegrationConnectionService:
     """连接配置的 CRUD + 连通性测试 + 删除前引用检查。"""
 
@@ -163,6 +187,7 @@ class IntegrationConnectionService:
                 if needle in str(row.get('code') or '').lower()
                 or needle in str(row.get('name') or '').lower()
                 or needle in str(row.get('endpoint') or '').lower()
+                or needle in str(row.get('peer_instance_code') or '').lower()
             ]
         return [self._public(row) for row in rows]
 
@@ -182,7 +207,12 @@ class IntegrationConnectionService:
             data['owner_user_id'] = user_id
         data['created_at'] = now
         data['updated_at'] = now
-        new_id = self.ds.insert(TABLE, data)
+        try:
+            new_id = self.ds.insert(TABLE, data)
+        except sqlite3.IntegrityError as exc:
+            # 部分唯一索引：同一租户下启用中的对端码只能有一条连接
+            raise IntegrationConnectionConflict(
+                '唯一约束冲突（对端实例码或连接编码已存在）: %s' % exc)
         logger.info('integration_connection created: id=%s code=%s user=%s',
                     new_id, data['code'], user_id)
         return self._public(self.ds.find_by_id(TABLE, new_id))
@@ -197,7 +227,11 @@ class IntegrationConnectionService:
         if not changes:
             return self._public(existing)
         changes['updated_at'] = _now()
-        self.ds.update(TABLE, existing['id'], changes)
+        try:
+            self.ds.update(TABLE, existing['id'], changes)
+        except sqlite3.IntegrityError as exc:
+            raise IntegrationConnectionConflict(
+                '唯一约束冲突（对端实例码已被其他启用连接占用）: %s' % exc)
         logger.info('integration_connection updated: id=%s code=%s fields=%s',
                     existing['id'], code, sorted(changes))
         return self._public(self.ds.find_by_id(TABLE, existing['id']))
@@ -321,6 +355,22 @@ class IntegrationConnectionService:
         if not partial or 'direction' in payload:
             data['direction'] = _enum(
                 payload.get('direction'), 'direction', DIRECTIONS, 'outbound')
+
+        # [S4/S5 2026-11-21] 跨实例对端与对象范围：部署事实，写入白名单必须放行，
+        # 否则 YAML/UI 已声明但保存会被静默丢弃。
+        if not partial or 'peer_instance_code' in payload:
+            peer = _text(payload.get('peer_instance_code'),
+                         'peer_instance_code', max_len=8)
+            if peer:
+                peer = peer.upper()
+                if not _PEER_RE.match(peer):
+                    raise IntegrationConnectionError(
+                        'peer_instance_code 必须是 2-8 位大写字母或数字')
+            data['peer_instance_code'] = peer or None
+
+        if not partial or 'exchange_scope' in payload:
+            data['exchange_scope'] = _json_array(
+                payload.get('exchange_scope'), 'exchange_scope')
 
         if not partial or 'endpoint' in payload:
             data['endpoint'] = _text(

@@ -377,8 +377,8 @@ ui_view_config:
         refresh: true
         enabled_when: {field: status, in: [failed, skipped, dead]}
     # 列 / 表头筛选的唯一真源。筛选只声明后端真正支持的参数
-    # （GET /integrations/deliveries 支持 status / direction / target_type /
-    #  connection_id / event_id / subscription_id / since / until），
+    # （GET /integrations/deliveries 支持 status / business_state / direction /
+    #  target_type / connection_id / event_id / subscription_id / since / until），
     # 只读列（事件、目标、错误信息）不挂筛选。
     columns:
       - field: id
@@ -417,6 +417,23 @@ ui_view_config:
         width: 110
         filterable: true
         filter_type: select
+      # [S4/S5] 业务受理结论：与投递状态机分列，不互相派生
+      - field: business_state
+        title: 受理结论
+        width: 110
+        filterable: true
+        filter_type: select
+      - field: message_id
+        title: 消息ID
+        width: 200
+        type: ellipsis
+        filterable: false
+      - field: received_at
+        title: 回执时间
+        width: 170
+        format: datetime
+        filterable: false
+        sortable: false
       - field: attempts
         width: 90
         filterable: false
@@ -462,6 +479,11 @@ ui_view_config:
         columns:
           - fields: [status, attempts]
           - fields: [next_retry_at, delivered_at]
+      - title: 回执
+        columns:
+          - fields: [business_state, receipt_type]
+          - fields: [message_id, received_at]
+          - fields: [signed, payload_hash]
       - title: 失败信息
         columns:
           - fields: [last_error]
@@ -477,7 +499,13 @@ ui_view_config:
       - id: state
         label: 状态机
         type: fields
-        fields: [status, attempts, next_retry_at, delivered_at, last_error]
+        fields: [status, business_state, attempts, next_retry_at, delivered_at,
+                 last_error]
+      - id: receipt
+        label: 回执
+        type: fields
+        fields: [message_id, payload_hash, receipt_type, receipt_payload,
+                 signed, received_at]
 audit:
   enabled: true
   create:
