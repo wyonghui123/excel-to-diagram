@@ -456,7 +456,7 @@ draft --issue--> issued --close--> closed
 | 编号 | 内容 | 现状（2026-11-20） |
 |---|---|---|
 | S12 | 追溯调价 delta 行 | 参数 `inventory.consignment_repricing_enabled` 已种默认 `0`；服务不含调价逻辑，消耗价确认即快照 ⇒ 关闭态即现行行为 |
-| S13 | 供应商门户 / advice 导出 | 不新增路由；结算单头可走现有导出，行级 advice 需联查消耗行，随门户一期做 |
+| S13 | 供应商门户 / advice 导出 | **advice 导出已做（2026-11-21）**：`GET /api/v1/consignment-settlements/<id>/advice` 输出单 sheet xlsx（`issued/closed` 可导，draft 拒绝）；供应商门户仍随一期做 |
 | S14 | `work_order / cost_center` 目标 handler | `CONSUME_TARGET_HANDLERS` 仅 `owned / scrap`，其余目标返回 `CONSIGN_TARGET_UNSUPPORTED` |
 
 > 三项已确认顺延到 P2，不阻塞 P0/P1 验收；P2 开工前无需改动现有代码。
@@ -604,7 +604,7 @@ python scripts/service_manager.py doctor
 | G3 | `inventory_count` 无 owner 维度守卫 | 盘点差异可能记到自有段 | P1 补守卫（S9） |
 | G4 | 关账后滞后期消耗策略未定 | 可能跨期改数 | 建议：拒绝入已关账期间，顺延到下一开期间并写 `late_consumption` 标记 |
 | G5 | 多币种消耗合并结算 | 汇率/金额不一致 | 按币种拆单（L8） |
-| G6 | 供应商门户 / advice 导出缺失 | 对账靠线下 | 阶段 2，走现有打印/导出，不新增路由 |
+| G6 | 供应商门户 / advice 导出缺失 | 对账靠线下 | advice 导出已补专用端点（单 sheet，不带元数据列）；门户交互随一期做 |
 | G7 | 追溯调价（Retroactive Price Update） | 已结算金额不可回溯 | 参数关闭；开启时只生成 delta 消耗行，不改历史 |
 | G8 | Consignment Aging 报表缺失 | 长账龄寄售不可见 | 阶段 2 只读视图，不建表 |
 

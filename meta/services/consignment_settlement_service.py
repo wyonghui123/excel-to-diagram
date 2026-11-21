@@ -113,6 +113,32 @@ class ConsignmentSettlementService:
             'SELECT * FROM consignment_settlement_lines WHERE settlement_id = ? '
             'ORDER BY line_no', [settlement_id])
 
+    def advice_data(self, settlement_id: Any = None) -> Dict[str, Any]:
+        """[P2-1 2026-11-21] 消耗建议导出视图（只读）。
+
+        建议单在 issued 后才对供应商可见，因此 draft 一律拒绝；closed
+        仍允许补导（供应商存档）。明细按结算行顺序取消耗行快照价。
+        """
+        header = self._load_header(settlement_id=settlement_id)
+        if not header:
+            raise ConsignmentSettlementError(
+                '结算单不存在', field_name='id', rule='CONSIGN_NOT_FOUND')
+        if str(header.get('status')) not in ('issued', 'closed'):
+            raise ConsignmentSettlementError(
+                '仅已发布或已关闭的结算单可导出消耗建议',
+                field_name='status', rule=CONSIGN_STATE_INVALID)
+        # 结算行 → 消耗行 → 物料名；跨表 JOIN 用裸 query 避免别名租户谓词歧义
+        rows = self.ds.query(
+            'SELECT l.line_no, c.consumption_no, c.consumption_date, '
+            'c.item_id, i.name AS item_name, c.qty, c.uom_id, c.lot_no, '
+            'c.unit_price, c.amount, c.price_source '
+            'FROM consignment_settlement_lines l '
+            'JOIN consignment_consumption_lines c ON c.id = l.consumption_line_id '
+            'LEFT JOIN items i ON i.id = c.item_id '
+            'WHERE l.settlement_id = ? ORDER BY l.line_no',
+            [int(header['id'])])
+        return {'header': header, 'lines': rows}
+
     def _frequency(self) -> str:
         try:
             from meta.services.control_parameter_service import (
