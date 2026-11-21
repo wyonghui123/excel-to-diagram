@@ -206,6 +206,17 @@ def check_declaration(decl: SeedDeclaration, handle) -> List[Any]:
             issues.append(_issue(
                 ERROR, decl.bo, 'seeds.menus.{0}'.format(code),
                 'YAML 已声明菜单但库中不存在', '执行 MenuAutoGenerator 同步'))
+            continue
+        # [C3 / TP-28 2026-11-21] 菜单声明的 required_permissions 必须真实存在，
+        # 否则菜单落库后按钮/入口会静默不显示。
+        if _table_exists(handle, 'permissions'):
+            for perm in (item.get('required_permissions') or ()):
+                if _one(handle, 'SELECT 1 FROM permissions WHERE code=?', (perm,)) is None:
+                    issues.append(_issue(
+                        ERROR, decl.bo,
+                        'seeds.menus.{0}.required_permissions.{1}'.format(code, perm),
+                        '菜单要求声明的权限码在库中不存在',
+                        '补 permissions 种子或改用实际权限码'))
 
     # [C2 / TP-27 2026-11-21] 审批策略：policy / condition / step 三段比对。
     if decl.approval:

@@ -63,6 +63,20 @@ def _temp_db(tmp_path):
     return conn
 
 
+def _seed_permissions(db_path, *codes):
+    """[C3 / TP-28 2026-11-21] 用生成器把权限码落库，避免测试内联 raw SQL。"""
+    from meta.core.seed_declaration import SeedDeclaration
+    from meta.core.seed_generator import render_migration
+
+    decl = SeedDeclaration(bo='demo', source='inline', permissions=tuple(codes))
+    path = db_path.parent / 'perm_seed.py'
+    path.write_text(render_migration(decl), encoding='utf-8')
+    spec = importlib.util.spec_from_file_location('perm_seed', path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.migrate(db_path)
+
+
 def test_declaration_loaded():
     declaration = load_declarations().get('customer_consignment_consumption')
     assert declaration is not None
@@ -133,6 +147,10 @@ def test_menu_seed_missing_reports_error(tmp_path):
         'menu_name': '客户寄售地点管理',
         'menu_path': '/customer-consignment-site',
     }], force=True)
+    conn.commit()  # 释放写锁，供生成器另开连接补种权限
+    # [C3 / TP-28 2026-11-21] 菜单权限联动校验：权限码须在库，用生成器补种。
+    assert _seed_permissions(tmp_path / 'seed.db',
+                             'customer_consignment_site:read') is True
     issues = check_declaration(declaration, conn)
     assert not [i for i in issues if i.item.startswith('seeds.menus')]
     conn.close()

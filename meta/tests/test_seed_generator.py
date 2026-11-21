@@ -41,6 +41,10 @@ DDL = (
     "data_permission_hint TEXT NOT NULL DEFAULT '{}', "
     "page_config TEXT NOT NULL DEFAULT '{}', "
     "parent_menu TEXT NOT NULL DEFAULT '', is_active INTEGER NOT NULL DEFAULT 1, "
+    # [C3 / TP-28 2026-11-21] 生成器现在写入展示字段
+    "icon TEXT NOT NULL DEFAULT '', color TEXT NOT NULL DEFAULT '', "
+    "description TEXT NOT NULL DEFAULT '', sort_order INTEGER NOT NULL DEFAULT 0, "
+    "show_in_sidebar INTEGER NOT NULL DEFAULT 1, "
     "auto_generated INTEGER NOT NULL DEFAULT 0)",
 )
 

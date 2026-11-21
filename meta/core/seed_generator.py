@@ -119,7 +119,8 @@ def _insert_type(conn, item, default_type_id=None, seq_id=None):
             default_type_id, seq_id]
     # [TP-24 2026-11-21] 行类型的 delivery_relevant 与说明是业务语义，
     # 仅在声明显式给出时写入，避免影响未使用这两个键的对象。
-    for key in ('delivery_relevant', 'description'):
+    # [C3b / TP-28 2026-11-21] 头类型的 document_role / direction 同样按需透传。
+    for key in ('delivery_relevant', 'description', 'document_role', 'direction'):
         if key in item:
             cols.append(key)
             vals.append(item[key])
@@ -287,6 +288,7 @@ def migrate(db_path, skip_backup=False):
             print('  + INSERT doc_flow %s' % rule_id)
 
         # [C8 加固 2026-11-21] 菜单种子：缺表跳过；menu_code 与 MenuAutoGenerator 同口径。
+        # [C3 / TP-28 2026-11-21] 展示字段与权限字段改为声明值，缺省保持既有行为。
         if MENUS and _table_exists(conn, 'menus'):
             for menu in MENUS:
                 menu_code = menu.get('menu_code') or ''
@@ -295,12 +297,30 @@ def migrate(db_path, skip_backup=False):
                 if _exists(conn, 'SELECT 1 FROM menus WHERE menu_code=?', (menu_code,)):
                     print('  SKIP menu %s' % menu_code)
                     continue
+                any_permission = menu.get('required_any_permission')
+                if isinstance(any_permission, (list, tuple, dict)):
+                    any_permission = json.dumps(any_permission, ensure_ascii=False)
+                else:
+                    any_permission = int(any_permission or 0)
+                hint = menu.get('data_permission_hint')
+                if isinstance(hint, (dict, list)):
+                    hint = json.dumps(hint, ensure_ascii=False)
+                elif hint is None:
+                    hint = json.dumps({{}}, ensure_ascii=False)
+                is_active = menu.get('is_active')
+                is_active = 1 if is_active is None else int(is_active)
+                show_in_sidebar = menu.get('show_in_sidebar')
+                show_in_sidebar = 1 if show_in_sidebar is None else int(show_in_sidebar)
+                auto_generated = menu.get('auto_generated')
+                auto_generated = 1 if auto_generated is None else int(auto_generated)
                 conn.execute(
                     'INSERT OR IGNORE INTO menus (menu_code, menu_name, menu_path, '
                     'page_type, object_types, primary_object_type, bo_bindings, '
                     'required_permissions, required_any_permission, '
-                    'data_permission_hint, page_config, parent_menu, is_active, '
-                    'auto_generated) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, 1, 1)',
+                    'data_permission_hint, page_config, parent_menu, icon, color, '
+                    'description, sort_order, is_active, show_in_sidebar, '
+                    'auto_generated) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '
+                    '?, ?, ?, ?, ?)',
                     (menu_code,
                      menu.get('menu_name') or menu_code,
                      menu.get('menu_path') or '',
@@ -311,9 +331,17 @@ def migrate(db_path, skip_backup=False):
                      json.dumps(menu.get('bo_bindings') or [], ensure_ascii=False),
                      json.dumps(menu.get('required_permissions') or [],
                                 ensure_ascii=False),
-                     json.dumps({{}}, ensure_ascii=False),
+                     any_permission,
+                     hint,
                      json.dumps(menu.get('page_config') or {{}}, ensure_ascii=False),
-                     menu.get('parent_menu') or ''))
+                     menu.get('parent_menu') or '',
+                     menu.get('icon') or '',
+                     menu.get('color') or '',
+                     menu.get('description') or '',
+                     int(menu.get('sort_order') or 0),
+                     is_active,
+                     show_in_sidebar,
+                     auto_generated))
                 print('  + INSERT menu %s' % menu_code)
 
         _seed_approvals(conn)
