@@ -15,7 +15,8 @@ description: 对外档案面：恒排除 source='org' 的内部组织表示（�
 display_name_field: name
 object_type: view
 view_definition: |
-  SELECT id, code, name, party_type, source, org_id, status
+  SELECT id, code, name, party_type, source, org_id, status,
+         tenant_id AS tenant_id
   FROM parties
   WHERE COALESCE(source, '') <> 'org'
 

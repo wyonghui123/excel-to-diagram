@@ -38,7 +38,7 @@ HEADER = '''# -*- coding: utf-8 -*-
 
 
 def collect():
-    tenant, exempt, shared, skipped = set(), set(), set(), []
+    tenant, exempt, shared, skipped, violations = set(), set(), set(), [], []
     for path in sorted(SCHEMA_DIR.glob('*.yaml')):
         try:
             doc = yaml.safe_load(path.read_text(encoding='utf-8'))
@@ -53,6 +53,11 @@ def collect():
             skipped.append('%s(no table_name)' % path.name)
             continue
         tenancy = str(doc.get('tenancy') or '').strip().lower()
+        # 视图必须能按 tenant_id 过滤，否则反向默认会因「缺列」静默跳过。
+        # 平台级聚合视图用 tenancy: shared + tenancy_reason 显式豁免。
+        if str(doc.get('object_type') or '').strip().lower() == 'view' and tenancy != 'shared':
+            if 'tenant_id' not in str(doc.get('view_definition') or ''):
+                violations.append('%s(%s)' % (path.name, table))
         if tenancy == 'exempt':
             exempt.add(table)
         elif tenancy == 'shared':
@@ -61,6 +66,11 @@ def collect():
             shared.add(table)
         else:
             tenant.add(table)
+    if violations:
+        raise SystemExit(
+            'view without tenant_id (use tenancy: shared + tenancy_reason to opt out): '
+            + ', '.join(violations)
+        )
     return tenant, exempt, shared, skipped
 
 

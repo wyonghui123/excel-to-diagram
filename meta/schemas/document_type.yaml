@@ -19,6 +19,9 @@ table_name: document_types
 description: 单据类型（type_definitions 的 header 切片，只读）
 display_name_field: name
 object_type: view
+# 平台字典：type_definitions 无 tenant_id，全租户共享，故显式豁免租户隔离
+tenancy: shared
+tenancy_reason: 平台级单据类型字典（type_definitions 全局配置），无租户维度
 view_definition: |
   SELECT id, code, name,
          document_category AS category,

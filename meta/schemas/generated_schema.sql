@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-11-21 04:36:20.926594
+-- 生成时间: 2026-11-21 13:56:07.473936
 
 -- 地址: 结构化地址库（支持对象）：国家 / 省 / 市 / 区 / 街道 / 门牌 / 邮编分列 + 格式化全文；只被引用，不承载用途 / 角色
 CREATE TABLE IF NOT EXISTS addresses (
@@ -1255,6 +1255,7 @@ CREATE TABLE IF NOT EXISTS deliveries (
 
 -- 交付台账: 只读统一交付台账：出站交货 / 入站收货 / 内部调拨三方向行级投影
 CREATE VIEW IF NOT EXISTS v_delivery_line_unified AS SELECT
+  h.tenant_id                                     AS tenant_id,
   'shipment' || ':' || CAST(l.id AS TEXT)         AS id,
   'shipment'                                      AS source_object,
   l.id                                            AS source_line_id,
@@ -1295,6 +1296,7 @@ FROM shipment_lines l
 JOIN shipments h ON h.id = l.delivery_id
 UNION ALL
 SELECT
+  h.tenant_id                                     AS tenant_id,
   'receipt' || ':' || CAST(l.id AS TEXT)          AS id,
   'receipt'                                       AS source_object,
   l.id                                            AS source_line_id,
@@ -1332,6 +1334,7 @@ FROM receipt_lines l
 JOIN receipts h ON h.id = l.receipt_id
 UNION ALL
 SELECT
+  h.tenant_id                                      AS tenant_id,
   'transfer_shipment' || ':' || CAST(l.id AS TEXT) AS id,
   'transfer_shipment'                             AS source_object,
   l.id                                            AS source_line_id,
@@ -1458,7 +1461,8 @@ CREATE VIEW IF NOT EXISTS v_demand_trace_graph AS SELECT
   NULL AS plan_version,
   NULL AS valid_from,
   NULL AS valid_to,
-  e.derived_at AS occurred_at
+  e.derived_at AS occurred_at,
+  e.tenant_id AS tenant_id
 FROM doc_flow_edges e
 UNION ALL
 SELECT
@@ -1478,7 +1482,8 @@ SELECT
   t.plan_version AS plan_version,
   t.valid_from AS valid_from,
   t.valid_to AS valid_to,
-  t.computed_at AS occurred_at
+  t.computed_at AS occurred_at,
+  t.tenant_id AS tenant_id
 FROM demand_trace_links t
 
 
@@ -1560,7 +1565,8 @@ CREATE VIEW IF NOT EXISTS document_hu_link_view AS SELECT
   l.tentative AS tentative,
   l.qty AS qty,
   l.org_id AS org_id,
-  l.created_at AS created_at
+  l.created_at AS created_at,
+  l.tenant_id AS tenant_id
 FROM document_hu_links l
 LEFT JOIN handling_units h ON h.id = l.hu_id
 LEFT JOIN receipts r ON l.doc_type = 'receipt' AND r.id = l.doc_id
@@ -2642,7 +2648,8 @@ CREATE TABLE IF NOT EXISTS org_data_permissions (
 )
 
 -- 法人主体: 法人主体面：恒取具备 legal_entity 职能的 org（候选集口径由视图 SQL 结构强制）
-CREATE VIEW IF NOT EXISTS org_legal_entity AS SELECT o.id, o.code, o.name, o.org_type, o.parent_id, o.manager_id, o.status
+CREATE VIEW IF NOT EXISTS org_legal_entity AS SELECT o.id, o.code, o.name, o.org_type, o.parent_id, o.manager_id, o.status,
+       o.tenant_id AS tenant_id
 FROM orgs o
 WHERE EXISTS (
   SELECT 1 FROM org_functions f
@@ -2661,7 +2668,8 @@ CREATE TABLE IF NOT EXISTS org_members (
 )
 
 -- 销售组织: 销售组织面：恒取具备 sales 职能的 org（候选集口径由视图 SQL 结构强制）
-CREATE VIEW IF NOT EXISTS org_sales_org AS SELECT o.id, o.code, o.name, o.org_type, o.status
+CREATE VIEW IF NOT EXISTS org_sales_org AS SELECT o.id, o.code, o.name, o.org_type, o.status,
+       o.tenant_id AS tenant_id
 FROM orgs o
 WHERE EXISTS (
   SELECT 1 FROM org_functions f
@@ -2700,7 +2708,8 @@ CREATE TABLE IF NOT EXISTS party_addresses (
 )
 
 -- 身份档案（对外）: 对外档案面：恒排除 source='org' 的内部组织表示（口径由视图 SQL 结构强制）
-CREATE VIEW IF NOT EXISTS party_archive AS SELECT id, code, name, party_type, source, org_id, status
+CREATE VIEW IF NOT EXISTS party_archive AS SELECT id, code, name, party_type, source, org_id, status,
+       tenant_id AS tenant_id
 FROM parties
 WHERE COALESCE(source, '') <> 'org'
 
@@ -2741,7 +2750,8 @@ CREATE TABLE IF NOT EXISTS party_groups (
 )
 
 -- 内部治理台账: 内部治理台账面：取 source='org' 且该 org 当前具备我方主体职能（法人 / 管理单元）的内部组织表示（经 org 维度范围注入过滤）
-CREATE VIEW IF NOT EXISTS party_internal AS SELECT p.id, p.code, p.name, p.party_type, p.source, p.org_id, p.status
+CREATE VIEW IF NOT EXISTS party_internal AS SELECT p.id, p.code, p.name, p.party_type, p.source, p.org_id, p.status,
+       p.tenant_id AS tenant_id
 FROM parties p
 WHERE p.source = 'org'
   AND EXISTS (

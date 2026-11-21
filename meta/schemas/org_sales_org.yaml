@@ -25,7 +25,8 @@ description: 销售组织面：恒取具备 sales 职能的 org（候选集口�
 display_name_field: name
 object_type: view
 view_definition: |
-  SELECT o.id, o.code, o.name, o.org_type, o.status
+  SELECT o.id, o.code, o.name, o.org_type, o.status,
+         o.tenant_id AS tenant_id
   FROM orgs o
   WHERE EXISTS (
     SELECT 1 FROM org_functions f

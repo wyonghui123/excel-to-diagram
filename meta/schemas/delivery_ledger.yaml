@@ -26,6 +26,7 @@ display_name_field: delivery_no
 object_type: view
 view_definition: |
   SELECT
+    h.tenant_id                                     AS tenant_id,
     'shipment' || ':' || CAST(l.id AS TEXT)         AS id,
     'shipment'                                      AS source_object,
     l.id                                            AS source_line_id,
@@ -66,6 +67,7 @@ view_definition: |
   JOIN shipments h ON h.id = l.delivery_id
   UNION ALL
   SELECT
+    h.tenant_id                                     AS tenant_id,
     'receipt' || ':' || CAST(l.id AS TEXT)          AS id,
     'receipt'                                       AS source_object,
     l.id                                            AS source_line_id,
@@ -103,6 +105,7 @@ view_definition: |
   JOIN receipts h ON h.id = l.receipt_id
   UNION ALL
   SELECT
+    h.tenant_id                                      AS tenant_id,
     'transfer_shipment' || ':' || CAST(l.id AS TEXT) AS id,
     'transfer_shipment'                             AS source_object,
     l.id                                            AS source_line_id,

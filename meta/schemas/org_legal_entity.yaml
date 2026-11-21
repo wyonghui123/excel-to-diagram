@@ -35,7 +35,8 @@ description: 法人主体面：恒取具备 legal_entity 职能的 org（候选�
 display_name_field: name
 object_type: view
 view_definition: |
-  SELECT o.id, o.code, o.name, o.org_type, o.parent_id, o.manager_id, o.status
+  SELECT o.id, o.code, o.name, o.org_type, o.parent_id, o.manager_id, o.status,
+         o.tenant_id AS tenant_id
   FROM orgs o
   WHERE EXISTS (
     SELECT 1 FROM org_functions f

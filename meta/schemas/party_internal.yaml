@@ -28,7 +28,8 @@ description: 内部治理台账面：取 source='org' 且该 org 当前具备我
 display_name_field: name
 object_type: view
 view_definition: |
-  SELECT p.id, p.code, p.name, p.party_type, p.source, p.org_id, p.status
+  SELECT p.id, p.code, p.name, p.party_type, p.source, p.org_id, p.status,
+         p.tenant_id AS tenant_id
   FROM parties p
   WHERE p.source = 'org'
     AND EXISTS (

@@ -64,7 +64,6 @@ SCHEMA_TENANT_TABLES = frozenset({  # 显式 tenant + 未声明（默认租户�
     'document_hu_link_view',
     'document_hu_links',
     'document_serial_links',
-    'document_types',
     'domains',
     'employee_data_scopes',
     'employee_shift_assignments',
@@ -103,7 +102,6 @@ SCHEMA_TENANT_TABLES = frozenset({  # 显式 tenant + 未声明（默认租户�
     'items',
     'key_schemas',
     'line_type_assignments',
-    'line_types',
     'locations',
     'lookup_sequences',
     'menu_permissions',
@@ -257,4 +255,6 @@ SCHEMA_EXEMPT_TABLES = frozenset({  # tenancy: exempt
 })
 
 SCHEMA_SHARED_TABLES = frozenset({  # tenancy: shared（需 tenancy_reason）
+    'document_types',
+    'line_types',
 })

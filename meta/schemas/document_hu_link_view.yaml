@@ -41,7 +41,8 @@ view_definition: |
     l.tentative AS tentative,
     l.qty AS qty,
     l.org_id AS org_id,
-    l.created_at AS created_at
+    l.created_at AS created_at,
+    l.tenant_id AS tenant_id
   FROM document_hu_links l
   LEFT JOIN handling_units h ON h.id = l.hu_id
   LEFT JOIN receipts r ON l.doc_type = 'receipt' AND r.id = l.doc_id
