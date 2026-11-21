@@ -34,8 +34,8 @@
 |---|---|---|---|---|---|
 | A1 | 写入归属强制 | `insert` / `batch_insert` 已在数据源层收口（[datasource.py](../../../meta/core/datasource.py#L190)、[sql_adapters.py](../../../meta/core/sql_adapters.py#L267)、[L631](../../../meta/core/sql_adapters.py#L631)）；回落探针已采集（A1a） | 写租户表必须显式携带租户；**无上下文 = 抛错或空集（不变量 I1）** | ✅ `TENANT_REQUIRE_CONTEXT=1` 即抛错（A1b 能力就绪，默认关，待探针清单为空再开）；显式 None 拒绝；探针失败已阻断 | P0 |
 | A2 | 读取过滤 | [tenant_isolation_interceptor.py](../../../meta/core/interceptors/tenant_isolation_interceptor.py#L67) 改为 `is_tenant_scoped()` **反向默认**（平台/exempt 之外一律隔离，再用 `tenant_id` 列探针确认）；平台租户 0 直通；`find_by_id` 经 `execute` 执行，enforce 下会被注入谓词 | 所有读路径统一过滤，含 raw SQL | 非 crud 动作与直调数据源的盲区仍在；改写器已默认 shadow；动态表名无法识别 | P0 |
-| A3 | 裸 SQL 守卫 / 改写 | 已有 [tenant_sql_rewriter.py](../../../meta/core/tenant_sql_rewriter.py#L1)（sqlglot AST + shadow 统计），`TENANT_SQL_REWRITE` **默认 shadow**（2026-11-21 由 off 改） | 执行入口统一改写，失败即拒绝 | **默认 off 本身就是缺陷**；已 shadow 起步，需设 enforce 到期日（30 天，逾期算 P0 缺陷）；多语句拒绝已有 | P0 |
-| A4 | 视图 / 唯一键 / 索引 | 部分唯一键已带 tenant（T7.6）；视图存在无 tenant 列（如 `v_doc_flow_consumed_qty`） | 生成器统一注入；视图必须暴露 tenant | 无自动校验 | P1 |
+| A3 | 裸 SQL 守卫 / 改写 | 已有 [tenant_sql_rewriter.py](../../../meta/core/tenant_sql_rewriter.py#L1)（sqlglot AST + shadow 统计），`TENANT_SQL_REWRITE` **默认 shadow**（2026-11-21 由 off 改） | 执行入口统一改写，失败即拒绝 | **默认 off 本身就是缺陷**；已 shadow 起步，需设 enforce 到期日（30 天，逾期算 P0 缺陷）；`tools/tenant_enforce_gate.py` 已接入 CI（截止 2026-12-21）；多语句拒绝已有 | P0 |
+| A4 | 视图 / 唯一键 / 索引 | 部分唯一键已带 tenant（T7.6）；✅ 2026-11-21：7 个视图全部透传 `tenant_id`（含 UNION 分支对齐、聚合视图 GROUP BY 含租户），`v_audit_all` 显式 `PLATFORM_VIEWS` | 生成器统一注入；视图必须暴露 tenant | 生成器强制未来视图：无 `tenant_id` 且无 `tenancy_gap_reason` 即失败；存量库需 `scripts/rebuild_tenant_views.py` 重建 | P1 |
 | A5 | 缓存 / 导出 / 批量 / 异步 | 分散在各服务；异步链路缺少租户上下文 | 统一从 scope 对象取，禁止全局读取 | 无统一入口 | P1 |
 | A6 | 数据库层兜底 | 无 RLS / 触发器 / 生成列；`resolve_tenant_db()` 当前恒返回主库（[tenancy.py](../../../meta/core/tenancy.py#L261)） | **弱等价**兜底（适配器 + 视图 + 生成列）；SQLite 无行级机制，**达不到 RLS 强度** | 底座能力缺失；迁 PG 三触发：①出现无法收口的裸 SQL 通道 ②同库混租 ③合规要求可证明隔离 | P2 |
 | B1 | Schema 生成注入 | `tenancy: tenant` 已入 yaml；`sync_schema --check --against snapshot` 可校验单源 | DDL / 索引 / 唯一键 / 视图由声明统一生成 | 生成器尚未覆盖约束与视图 | P1 |

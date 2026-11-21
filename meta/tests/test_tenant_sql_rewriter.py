@@ -186,12 +186,14 @@ def test_adapter_shadow_mode_invokes_rewriter(monkeypatch, tmp_path):
     from meta.core.datasource import get_data_source
     import meta.core.tenant_sql_rewriter as rewriter_module
 
+    # 本用例固定验证 shadow，需排除外部 enforce / require-context 环境干扰
+    monkeypatch.delenv('TENANT_REQUIRE_CONTEXT', raising=False)
+    monkeypatch.setenv('TENANT_SQL_REWRITE', 'shadow')
     ds = get_data_source('sqlite', database=str(tmp_path / 'shadow.db'))
     ds.execute('CREATE TABLE users (id INTEGER PRIMARY KEY, tenant_id INTEGER)')
     ds.execute('INSERT INTO users (id, tenant_id) VALUES (?, ?)', [1, 1])
 
     rewriter_module.reset_rewrite_stats()
-    monkeypatch.setenv('TENANT_SQL_REWRITE', 'shadow')
     ds.execute('SELECT * FROM users')
 
     stats = rewriter_module.get_rewrite_stats()

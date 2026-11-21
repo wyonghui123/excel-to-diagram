@@ -14,6 +14,9 @@
 > - `docs/specs/spec-tenant-model-2026-11-17/infrastructure-deep-design-2026-11-21.md`（威胁模型、不变量、方案取舍与 ADR 的深入设计）
 > - `docs/specs/spec-tenant-model-2026-11-17/industry-research-platform-giants-2026-11-21.md`（第三轮：Shopify/Salesforce/ServiceNow/Google 等 11 家头部平台一手架构对照；tenant≈domain 正名）
 > - `docs/specs/spec-tenant-model-2026-11-17/architecture-rebaseline-2026-11-21.md`（**重新定基**：三问题解耦 + 四条原理；取代路线图的条目排序）
+> - `docs/specs/spec-tenant-model-2026-11-17/infrastructure-items-industry-evidence-2026-11-21.md`（逐条基础设施项的一手行业对照与判定）
+> - `docs/specs/spec-tenant-model-2026-11-17/sqlite-migration-feasibility-2026-11-21.md`（搬迁可行性实测：停机窗口、审计增量覆盖）
+> - `docs/specs/spec-tenant-model-2026-11-17/tenant-shard-out-runbook-2026-11-21.md`（单租户拆出 runbook：前置、冻结、对账、回滚）
 
 ---
 
