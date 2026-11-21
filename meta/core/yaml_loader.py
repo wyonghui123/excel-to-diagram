@@ -136,6 +136,7 @@ from meta.core.models import (
     MetaComputation,
     MetaDefaultRule,
     MetaAnchorPolicy,
+    MetaQuantityLimit,
     MetaStateTransition,
     MetaStateDefinition,
     MetaStateFieldPolicy,
@@ -2771,7 +2772,8 @@ def parse_rule(data: Dict[str, Any], bo_id: str = "") -> MetaRule:
     rule.disposition = str(data.get("disposition") or "").lower()
     # [R3a 2026-11-21] §4.3 词表用 warn 表示「仅告警」，既有处置词表里对应
     # WARN_ACK（不新增处置动作），在此归一以免加载期矩阵误报。
-    if rule.rule_type == RuleType.ANCHOR_POLICY and rule.disposition == "warn":
+    if rule.rule_type in (RuleType.ANCHOR_POLICY, RuleType.QUANTITY_LIMIT) \
+            and rule.disposition == "warn":
         rule.disposition = "warn_ack"
     # [规则模型 M5 2026-11-10] 命中策略显式声明（合法性由
     # rule_declaration_validator.validate_hit_policies 在加载期校验）。
@@ -2869,6 +2871,68 @@ def parse_anchor_policy_rule(data: Dict[str, Any]) -> MetaAnchorPolicy:
         ],
         resolution=str(data.get("resolution") or "single").strip().lower(),
         max_anchors=max_anchors,
+        semantics=parse_semantics(data.get("semantics", {})),
+        custom={str(key): value for key, value in data.items()
+                if key not in consumed},
+    )
+
+
+def parse_quantity_limit_rule(data: Dict[str, Any]) -> MetaQuantityLimit:
+    """解析数量上限规则（spec §4.3 / R3c）。
+
+    兼容 §4.3 的嵌套写法（``edge.source_bo/pool``、``measure.increment/cap``）
+    与扁平写法（``source_bo`` / ``pool`` / ``increment`` / ``cap``）。
+    未登记的声明字段不静默丢弃：原样保留在 ``rule.custom``。
+    """
+    scope_str = str(data.get("scope", "line")).lower()
+    scope = RULE_SCOPE_MAP.get(scope_str, RuleScope.CROSS_FIELD)
+
+    edge = data.get("edge") if isinstance(data.get("edge"), dict) else {}
+    measure = data.get("measure") if isinstance(data.get("measure"), dict) else {}
+
+    def _pick(*keys: str) -> str:
+        for key in keys:
+            if key not in data:
+                continue
+            value = data.get(key)
+            if value is None:
+                continue
+            text = str(value).strip()
+            if text:
+                return text
+        return ""
+
+    consumed = set(rule_type_registry.COMMON_RULE_FIELDS) | {
+        "severity", "error_code", "quantity_field", "increment",
+        "cap", "cap_field", "limit", "limit_parameter",
+        "edge", "measure", "source_bo", "pool", "key_field",
+        "tolerance_parameter",
+    }
+
+    return MetaQuantityLimit(
+        id=data.get("id", ""),
+        name=data.get("name", ""),
+        scope=scope,
+        triggers=_parse_triggers(data.get("triggers", [])),
+        condition=data.get("condition", ""),
+        action=data.get("action", ""),
+        priority=data.get("priority", 100),
+        enabled=data.get("enabled", True),
+        message=data.get("message", ""),
+        description=data.get("description", ""),
+        error_code=data.get("error_code", ""),
+        severity=SEVERITY_MAP.get(
+            str(data.get("severity", "error")).lower(), ValidationSeverity.ERROR),
+        quantity_field=_pick("quantity_field", "increment") or str(
+            measure.get("increment") or "").strip(),
+        cap_field=_pick("cap_field", "cap") or str(
+            measure.get("cap") or "").strip(),
+        limit=data.get("limit"),
+        limit_parameter=str(data.get("limit_parameter") or "").strip(),
+        source_bo=str(edge.get("source_bo") or _pick("source_bo")),
+        pool=str(edge.get("pool") or _pick("pool")),
+        key_field=str(edge.get("key_field") or _pick("key_field") or "id"),
+        tolerance_parameter=str(data.get("tolerance_parameter") or "").strip(),
         semantics=parse_semantics(data.get("semantics", {})),
         custom={str(key): value for key, value in data.items()
                 if key not in consumed},

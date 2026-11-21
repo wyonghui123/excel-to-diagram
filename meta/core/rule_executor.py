@@ -13,6 +13,7 @@
 from typing import List, Dict, Any, Optional, Callable, Tuple
 from dataclasses import dataclass, field
 from datetime import datetime
+from decimal import Decimal, InvalidOperation
 import re
 import ast
 import logging
@@ -23,6 +24,7 @@ from meta.core.models import (
     MetaObject, MetaField, MetaRule, MetaValidation, MetaComputation,
     MetaDefaultRule,
     MetaAnchorPolicy,
+    MetaQuantityLimit,
     MetaStateTransition, MetaTrigger, MetaConstraint, MetaFunction, MetaDerivation,
     RuleType, RuleScope, RuleTrigger, ValidationSeverity, FieldType,
     ObjectType, MetricReference, registry
@@ -1609,6 +1611,235 @@ class AnchorPolicyExecutor(RuleExecutor):
         )
 
 
+class QuantityLimitExecutor(RuleExecutor):
+    """数量上限执行器（spec §4.3 / R3c）。
+
+    只判定**声明了** ``quantity_limit`` 规则的对象；未声明时本执行器不参与任何
+    执行路径（注册表分派保证）。判定语义：
+
+        used + increment <= cap + tolerance
+
+    - ``increment``：``quantity_field`` 的本次数量（None 视为 0）；
+    - ``used``：``source_bo``/``pool`` 上的已占用量，复用 ``rule_atoms.edge_consumed``
+      （内部走 ``vendor_invoice_match_service._consumed_qty``，不重写 SQL）；
+    - ``cap``：字面量 ``limit`` / 参数 ``limit_parameter`` / 字段 ``cap_field`` 三选一；
+    - ``tolerance``：复用 ``control_parameter_service`` 解析；按参数定义
+      ``tolerance_basis``（percent 默认 → ``cap × tol / 100``，absolute → 原值）。
+
+    上限或容差解析失败一律 fail-closed（返回 ``QUANTITY_LIMIT_INVALID`` 结果）。
+    处置动作按既有词表：``block`` → ERROR；``hold`` → WARNING+``requires_release``；
+    ``warn_ack`` → 通过但 ``requires_ack``。
+    """
+
+    QUANTITY_LIMIT_EXCEEDED = 'QUANTITY_LIMIT_EXCEEDED'
+    QUANTITY_LIMIT_INVALID = 'QUANTITY_LIMIT_INVALID'
+    DEFAULT_TOLERANCE_PARAMETER = 'vi_qty_tolerance_receipt'
+
+    def _do_execute(self, rule: MetaRule, context: RuleContext) -> RuleResult:
+        if not isinstance(rule, MetaQuantityLimit):
+            return RuleResult(
+                success=True,
+                rule_id=rule.id,
+                rule_name=rule.name,
+                message="Not a quantity limit rule",
+            )
+
+        try:
+            increment = self._number(context.data.get(rule.quantity_field))
+            cap = self._cap(rule, context)
+            tolerance = self._tolerance(rule, cap, context)
+            used = self._used(rule, context)
+        except _QuantityLimitDeclaredError as exc:
+            return self._invalid(rule, str(exc))
+
+        payload = {
+            'error_code': self.QUANTITY_LIMIT_EXCEEDED,
+            'rule_id': rule.error_code or rule.id,
+            'action': '',
+            'reason': '',
+            'quantity_field': rule.quantity_field,
+            'increment': float(increment),
+            'used': float(used),
+            'cap': float(cap),
+            'tolerance': float(tolerance),
+        }
+        total = used + increment
+        if total <= cap + tolerance:
+            payload['action'] = ''
+            return RuleResult(
+                success=True,
+                rule_id=rule.id,
+                rule_name=rule.name,
+                message="Quantity limit satisfied",
+                data=payload,
+            )
+
+        reason = '数量 %s + 已占用 %s = %s 超过上限 %s + 容差 %s' % (
+            self._text(increment), self._text(used), self._text(total),
+            self._text(cap), self._text(tolerance))
+        payload['reason'] = reason
+        return self._violation(rule, payload, reason)
+
+    # ---------- 取值辅助 ----------
+
+    @staticmethod
+    def _number(value: Any) -> Decimal:
+        """数值 → Decimal；None / 空串视为 0，其余无法解析即声明错误（fail-closed）。"""
+        if value is None or (isinstance(value, str) and not value.strip()):
+            return Decimal(0)
+        try:
+            number = Decimal(str(value).strip())
+        except (InvalidOperation, TypeError, ValueError):
+            raise _QuantityLimitDeclaredError('数量 %r 不是合法数值' % (value,))
+        if not number.is_finite():
+            raise _QuantityLimitDeclaredError('数量 %r 不是有限数值' % (value,))
+        return number
+
+    def _cap(self, rule: MetaQuantityLimit, context: RuleContext) -> Decimal:
+        declared = [
+            rule.limit is not None and str(rule.limit).strip() != '',
+            bool(str(rule.limit_parameter or '').strip()),
+            bool(str(rule.cap_field or '').strip()),
+        ]
+        if sum(declared) != 1:
+            raise _QuantityLimitDeclaredError(
+                '上限来源必须且只能声明一项（limit / limit_parameter / measure.cap）')
+        if declared[0]:
+            return self._number(rule.limit)
+        if declared[1]:
+            code = str(rule.limit_parameter).strip()
+            raw = self._resolver().resolve(code, self._dims(context))
+            if raw is None:
+                raise _QuantityLimitDeclaredError('上限参数 %s 无有效取值' % code)
+            return self._number(raw)
+        raw = context.data.get(rule.cap_field)
+        if raw is None or (isinstance(raw, str) and not raw.strip()):
+            raise _QuantityLimitDeclaredError(
+                '上限字段 %s 无取值（fail-closed）' % rule.cap_field)
+        return self._number(raw)
+
+    def _tolerance(self, rule: MetaQuantityLimit, cap: Decimal,
+                   context: RuleContext) -> Decimal:
+        code = str(rule.tolerance_parameter or '').strip() \
+            or self.DEFAULT_TOLERANCE_PARAMETER
+        dims = self._dims(context)
+        try:
+            resolver = self._resolver()
+            raw = resolver.resolve(code, dims)
+            if raw is None:
+                return Decimal(0)
+            tolerance = self._number(raw)
+            basis = 'percent'
+            candidates = getattr(resolver, 'candidates', None)
+            if callable(candidates):
+                try:
+                    definition = (candidates(code, dims) or {}).get('definition') or {}
+                    basis = str(definition.get('tolerance_basis') or 'percent').lower()
+                except Exception:  # 定义读取失败按既有默认口径（percent）
+                    basis = 'percent'
+            if basis == 'absolute':
+                return tolerance
+            return cap * tolerance / Decimal(100)
+        except _QuantityLimitDeclaredError:
+            raise
+        except Exception as exc:
+            raise _QuantityLimitDeclaredError(
+                '容差参数 %s 解析失败: %s' % (code, exc))
+
+    def _used(self, rule: MetaQuantityLimit, context: RuleContext) -> Decimal:
+        source_bo = str(rule.source_bo or '').strip()
+        pool = str(rule.pool or '').strip()
+        if not source_bo and not pool:
+            return Decimal(0)
+        if not source_bo or not pool:
+            raise _QuantityLimitDeclaredError(
+                '已占用来源必须同时声明 source_bo 与 pool')
+        key_field = str(rule.key_field or 'id').strip() or 'id'
+        key_value = (context.data or {}).get(key_field)
+        if key_value is None:
+            return Decimal(0)
+        try:
+            consumed = rule_atoms.edge_consumed(
+                source_bo, key_field, key_value, pool)
+        except Exception as exc:
+            raise _QuantityLimitDeclaredError(
+                '已占用量聚合失败: %s' % exc)
+        return self._number(consumed)
+
+    @staticmethod
+    def _resolver():
+        from meta.services.control_parameter_service import (
+            get_control_parameter_resolver,
+        )
+        return get_control_parameter_resolver()
+
+    @staticmethod
+    def _dims(context: RuleContext) -> Dict[str, Any]:
+        from meta.core.rule_keys import DIMENSION_FIELDS
+        data = context.data or {}
+        dims = {}
+        for name in DIMENSION_FIELDS:
+            value = data.get(name)
+            if value is not None and value != '':
+                dims[name] = value
+        return dims
+
+    @staticmethod
+    def _text(value: Decimal) -> str:
+        return format(value.normalize(), 'f')
+
+    # ---------- 结果辅助 ----------
+
+    def _disposition(self, rule: MetaQuantityLimit) -> str:
+        declared = str(getattr(rule, 'disposition', '') or '').strip().lower()
+        if declared in (BLOCK, HOLD, WARN_ACK):
+            return declared
+        if declared == 'warn':
+            return WARN_ACK
+        if declared:
+            # 加载期矩阵已拦截非法组合；运行期遇未知值按 block 处置（fail-closed）。
+            return BLOCK
+        return BLOCK if rule.severity == ValidationSeverity.ERROR else WARN_ACK
+
+    def _violation(self, rule: MetaQuantityLimit, payload: Dict[str, Any],
+                   reason: str) -> RuleResult:
+        disposition = self._disposition(rule)
+        payload = dict(payload, action=disposition, reason=reason)
+        message = rule.message or '数量上限不满足：%s' % reason
+        if disposition == HOLD:
+            return RuleResult(
+                success=False, rule_id=rule.id, rule_name=rule.name,
+                message=message, severity=ValidationSeverity.WARNING,
+                data=dict(payload, requires_release=True),
+            )
+        if disposition == WARN_ACK:
+            logger.warning('quantity_limit %s: %s', rule.id, message)
+            return RuleResult(
+                success=True, rule_id=rule.id, rule_name=rule.name,
+                message=message, severity=rule.severity,
+                data=dict(payload, requires_ack=True),
+            )
+        return RuleResult(
+            success=False, rule_id=rule.id, rule_name=rule.name,
+            message=message, severity=ValidationSeverity.ERROR,
+            data=payload,
+        )
+
+    def _invalid(self, rule: MetaQuantityLimit, message: str) -> RuleResult:
+        return RuleResult(
+            success=False, rule_id=rule.id, rule_name=rule.name,
+            message='%s: %s' % (self.QUANTITY_LIMIT_INVALID, message),
+            severity=ValidationSeverity.ERROR,
+            data={'error_code': self.QUANTITY_LIMIT_INVALID,
+                  'rule_id': rule.error_code or rule.id,
+                  'reason': message},
+        )
+
+
+class _QuantityLimitDeclaredError(ValueError):
+    """数量上限声明/取值不合法（执行期 fail-closed 用）。"""
+
+
 class RuleEngine:
     """
     规则引擎
@@ -1627,6 +1858,8 @@ class RuleEngine:
         self.default_executor = DefaultExecutor()
         # [R3a 2026-11-21] 锚点策略执行器（§4.3）
         self.anchor_policy_executor = AnchorPolicyExecutor()
+        # [R3c 2026-11-21] 数量上限执行器（§4.3）
+        self.quantity_limit_executor = QuantityLimitExecutor()
         # [R6a 2026-11-20] executor_key → 执行器实例；key 由规则类型注册表声明，
         # 新增类型只需在注册表登记 executor_key，不再改 _execute_rule 的 if/elif。
         self._executors = {
@@ -1637,6 +1870,7 @@ class RuleEngine:
             'derivation': self.derivation_executor,
             'default': self.default_executor,
             'anchor_policy': self.anchor_policy_executor,
+            'quantity_limit': self.quantity_limit_executor,
         }
     
     def execute_rules(self, meta_object: MetaObject, trigger: RuleTrigger,

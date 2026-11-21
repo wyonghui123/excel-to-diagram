@@ -368,3 +368,275 @@ def test_anchor_policy_unknown_field_rejected(tmp_path):
     })
     assert report.success is False
     assert report.results[0].data['error_code'] == 'ANCHOR_FIELD_UNKNOWN'
+
+
+# ────────────────────────────────────────
+# 8. quantity_limit 规则类型（R3c / spec §4.3）
+# ────────────────────────────────────────
+_QUANTITY_FIELDS = """\
+fields:
+  - id: line_no
+    name: 行号
+    type: integer
+  - id: received_qty
+    name: 本次收货数量
+    type: float
+  - id: schedule_qty
+    name: 计划数量
+    type: float
+"""
+
+
+def _quantity_rule(rule_id='receipt_over_receive', disposition=''):
+    disposition_line = ('    disposition: %s\n' % disposition) if disposition else ''
+    return (
+        '  - id: %s\n'
+        '    name: 收货数量不得超过计划剩余可收\n'
+        '    type: quantity_limit\n'
+        '    scope: line\n'
+        '    edge: {source_bo: purchase_order_schedule, pool: purchasing}\n'
+        '    measure: {increment: received_qty, cap: schedule_qty, used: edge_consumed}\n'
+        '    tolerance_parameter: vi_qty_tolerance_receipt\n'
+        '    message: 收货数量超过计划剩余可收量\n'
+        '    severity: error\n'
+        '    priority: 100\n'
+        '%s' % (rule_id, disposition_line))
+
+
+def _load_quantity_object(tmp_path, rules, object_id='quantity_demo'):
+    path = tmp_path / ('_%s.yaml' % object_id)
+    path.write_text(
+        'id: {oid}\nname: 数量上限演示\ntable_name: {oid}s\n{fields}\nrules:\n{rules}'
+        .format(oid=object_id, fields=_QUANTITY_FIELDS, rules=rules),
+        encoding='utf-8')
+    yaml_loader._yaml_cache.clear()
+    yaml_loader._declaration_errors.clear()
+    return yaml_loader.load_yaml_file(str(path))
+
+
+def _run_quantity(obj, data):
+    from meta.core.rule_executor import RuleEngine
+    return RuleEngine().execute_rules(obj, RuleTrigger.BEFORE_SAVE, data)
+
+
+class _FakeParamResolver:
+    """最小参数解析器替身：避免测试依赖真实 control_parameter 表。"""
+
+    def __init__(self, values=None, definitions=None):
+        self._values = dict(values or {})
+        self._definitions = dict(definitions or {})
+
+    def resolve(self, code, dims):
+        return self._values.get(code)
+
+    def candidates(self, code, dims):
+        return {'definition': self._definitions.get(code)}
+
+
+def _patch_params(monkeypatch, values=None, definitions=None):
+    fake = _FakeParamResolver(values, definitions)
+    monkeypatch.setattr(
+        'meta.services.control_parameter_service.get_control_parameter_resolver',
+        lambda: fake)
+    return fake
+
+
+def _patch_used(monkeypatch, quantity):
+    monkeypatch.setattr(
+        'meta.core.rule_atoms.edge_consumed',
+        lambda *args, **kwargs: quantity)
+
+
+def test_quantity_limit_registered_in_enum_registry_and_matrix():
+    """① 枚举 / 注册表 1:1，且类型元数据与动作矩阵均已登记。"""
+    from meta.core.rule_action_matrix import allowed_actions
+    from meta.core.rule_type_registry import get_rule_type_spec
+
+    assert RuleType.QUANTITY_LIMIT.value == 'quantity_limit'
+    assert yaml_loader.RULE_TYPE_MAP['quantity_limit'] == RuleType.QUANTITY_LIMIT
+
+    spec = get_rule_type_spec(RuleType.QUANTITY_LIMIT)
+    assert spec is not None
+    assert spec.executor_key == 'quantity_limit'
+    assert spec.parser == 'parse_quantity_limit_rule'
+    assert spec.catalog_group == 'validation'
+    assert {
+        'edge', 'measure', 'source_bo', 'pool', 'key_field',
+        'limit', 'limit_parameter', 'cap_field', 'quantity_field',
+        'tolerance_parameter', 'severity', 'disposition', 'error_code',
+    } <= spec.allowed_fields
+    assert allowed_actions(RuleType.QUANTITY_LIMIT) == frozenset(
+        {'block', 'hold', 'warn_ack'})
+
+
+def test_parse_quantity_limit_rule_keeps_unknown_fields():
+    """② §4.3 合法声明可解析（edge/measure 嵌套）；未登记字段保留在 custom。"""
+    from meta.core.models import MetaQuantityLimit
+    from meta.core.models_enums import RuleScope
+
+    rule = yaml_loader.parse_rule({
+        'id': 'receipt_over_receive',
+        'name': '收货数量不得超过计划剩余可收',
+        'type': 'quantity_limit',
+        'scope': 'line',
+        'edge': {'source_bo': 'purchase_order_schedule', 'pool': 'purchasing'},
+        'measure': {'increment': 'received_qty', 'cap': 'schedule_qty',
+                    'used': 'edge_consumed'},
+        'tolerance_parameter': 'vi_qty_tolerance_receipt',
+        'message': '收货数量超过计划剩余可收量',
+        'severity': 'error',
+        'priority': 100,
+        'future_field': 'keep-me',
+    })
+
+    assert isinstance(rule, MetaQuantityLimit)
+    assert rule.rule_type == RuleType.QUANTITY_LIMIT
+    assert rule.scope == RuleScope.CROSS_FIELD
+    assert rule.quantity_field == 'received_qty'
+    assert rule.cap_field == 'schedule_qty'
+    assert rule.source_bo == 'purchase_order_schedule'
+    assert rule.pool == 'purchasing'
+    assert rule.key_field == 'id'
+    assert rule.tolerance_parameter == 'vi_qty_tolerance_receipt'
+    assert rule.custom['future_field'] == 'keep-me'
+
+
+def test_quantity_limit_within_cap_passes(tmp_path, monkeypatch):
+    """③ 已占用 + 本次 <= 上限 → 通过。"""
+    _patch_params(monkeypatch, {'vi_qty_tolerance_receipt': 0})
+    _patch_used(monkeypatch, 5)
+    obj = _load_quantity_object(tmp_path, _quantity_rule())
+    report = _run_quantity(obj, {'id': 'S-1', 'received_qty': 4,
+                                 'schedule_qty': 10})
+    assert report.success is True
+    assert report.results[0].success is True
+    assert report.results[0].data['used'] == 5.0
+
+
+def test_quantity_limit_exceeded_blocks(tmp_path, monkeypatch):
+    """④ 超限 → block，错误码 QUANTITY_LIMIT_EXCEEDED。"""
+    _patch_params(monkeypatch, {'vi_qty_tolerance_receipt': 0})
+    _patch_used(monkeypatch, 8)
+    obj = _load_quantity_object(tmp_path, _quantity_rule())
+    report = _run_quantity(obj, {'id': 'S-1', 'received_qty': 5,
+                                 'schedule_qty': 10})
+    result = report.results[0]
+    assert report.success is False
+    assert result.success is False
+    assert result.data['error_code'] == 'QUANTITY_LIMIT_EXCEEDED'
+    assert result.data['action'] == 'block'
+    assert result.data['rule_id'] == 'receipt_over_receive'
+
+
+def test_quantity_limit_tolerance_parameter_changes_behavior(tmp_path, monkeypatch):
+    """⑤ 容差内放行；容差参数变更后同一输入行为随之变化。"""
+    _patch_used(monkeypatch, 8)
+    data = {'id': 'S-1', 'received_qty': 3, 'schedule_qty': 10}
+
+    _patch_params(monkeypatch, {'vi_qty_tolerance_receipt': 0})
+    strict = _run_quantity(
+        _load_quantity_object(tmp_path, _quantity_rule(), 'quantity_strict'),
+        dict(data))
+    assert strict.success is False
+    assert strict.results[0].data['error_code'] == 'QUANTITY_LIMIT_EXCEEDED'
+    assert strict.results[0].data['tolerance'] == 0.0
+
+    _patch_params(monkeypatch, {'vi_qty_tolerance_receipt': 10})
+    lenient = _run_quantity(
+        _load_quantity_object(tmp_path, _quantity_rule(), 'quantity_lenient'),
+        dict(data))
+    assert lenient.success is True
+    # 10% × cap 10 = 1：8 + 3 = 11 <= 10 + 1
+    assert lenient.results[0].data['tolerance'] == 1.0
+
+
+def test_quantity_limit_cap_from_parameter(tmp_path, monkeypatch):
+    """上限来源支持参数（limit_parameter），复用 control_parameters 读取。"""
+    _patch_params(monkeypatch, {'receipt_qty_cap': '10',
+                                'vi_qty_tolerance_receipt': 0})
+    _patch_used(monkeypatch, 7)
+    rule = (
+        '  - id: receipt_cap_param\n'
+        '    name: 收货数量不得超过参数上限\n'
+        '    type: quantity_limit\n'
+        '    scope: line\n'
+        '    edge: {source_bo: purchase_order_schedule, pool: purchasing}\n'
+        '    measure: {increment: received_qty}\n'
+        '    limit_parameter: receipt_qty_cap\n'
+        '    tolerance_parameter: vi_qty_tolerance_receipt\n'
+        '    severity: error\n')
+    obj = _load_quantity_object(tmp_path, rule, 'quantity_param_cap')
+    report = _run_quantity(obj, {'id': 'S-1', 'received_qty': 3})
+    assert report.success is True
+    assert report.results[0].data['cap'] == 10.0
+
+
+def test_quantity_limit_hold_and_warn_dispositions(tmp_path, monkeypatch):
+    """⑥ hold 需人工释放；warn 归一为 warn_ack 仅记录。"""
+    _patch_params(monkeypatch, {'vi_qty_tolerance_receipt': 0})
+    _patch_used(monkeypatch, 8)
+    bad_data = {'id': 'S-1', 'received_qty': 5, 'schedule_qty': 10}
+
+    hold_obj = _load_quantity_object(
+        tmp_path, _quantity_rule(disposition='hold'), 'quantity_hold')
+    hold_report = _run_quantity(hold_obj, dict(bad_data))
+    hold_result = hold_report.results[0]
+    assert hold_result.success is False
+    assert hold_result.data['action'] == 'hold'
+    assert hold_result.data['requires_release'] is True
+    assert hold_report.success is True
+    assert hold_report.warnings == 1
+
+    warn_obj = _load_quantity_object(
+        tmp_path, _quantity_rule(disposition='warn'), 'quantity_warn')
+    assert warn_obj.rules[0].disposition == 'warn_ack'
+    warn_result = _run_quantity(warn_obj, dict(bad_data)).results[0]
+    assert warn_result.success is True
+    assert warn_result.data['action'] == 'warn_ack'
+    assert warn_result.data['requires_ack'] is True
+
+
+def test_quantity_limit_invalid_pool_and_double_cap_rejected(tmp_path):
+    """⑦ 非法 pool / 双上限来源 → 加载期声明错误。"""
+    bad_pool_rule = _quantity_rule().replace('pool: purchasing', 'pool: no_such_pool')
+    _load_quantity_object(tmp_path, bad_pool_rule, 'quantity_bad_pool')
+    codes = [error.code for items in yaml_loader.get_declaration_errors().values()
+             for error in items]
+    assert 'RULE_QUANTITY_LIMIT_INVALID' in codes
+
+    double_cap_rule = (
+        '  - id: double_cap_source\n'
+        '    name: 双上限来源\n'
+        '    type: quantity_limit\n'
+        '    scope: line\n'
+        '    measure: {increment: received_qty}\n'
+        '    limit: 100\n'
+        '    limit_parameter: vi_qty_tolerance_receipt\n'
+        '    severity: error\n')
+    _load_quantity_object(tmp_path, double_cap_rule, 'quantity_double_cap')
+    codes = [error.code for items in yaml_loader.get_declaration_errors().values()
+             for error in items]
+    assert 'RULE_QUANTITY_LIMIT_INVALID' in codes
+
+
+def test_quantity_limit_missing_cap_fails_closed(tmp_path, monkeypatch):
+    """上限解析失败 fail-closed：返回声明错误结果，不静默放行。"""
+    _patch_params(monkeypatch, {'vi_qty_tolerance_receipt': 0})
+    _patch_used(monkeypatch, 0)
+    obj = _load_quantity_object(tmp_path, _quantity_rule(), 'quantity_missing_cap')
+    report = _run_quantity(obj, {'id': 'S-1', 'received_qty': 1})
+    assert report.success is False
+    assert report.results[0].data['error_code'] == 'QUANTITY_LIMIT_INVALID'
+
+
+def test_quantity_limit_undeclared_object_unchanged(tmp_path):
+    """⑧ 未声明 quantity_limit 的对象：旧执行路径与结果不变。"""
+    obj = _load_quantity_object(
+        tmp_path,
+        '  - id: plain_validation\n    name: 普通校验\n    type: validation\n',
+        'quantity_plain')
+    report = _run_quantity(obj, {'received_qty': 999, 'schedule_qty': 1})
+    assert report.success is True
+    assert [res.rule_id for res in report.results] == ['plain_validation']
+    assert all(res.data.get('error_code') != 'QUANTITY_LIMIT_EXCEEDED'
+               for res in report.results)

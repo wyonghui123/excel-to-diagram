@@ -45,6 +45,8 @@ RULE_ACTION_MATRIX: Dict[str, FrozenSet[str]] = {
     RuleType.TRIGGER.value: frozenset({ROUTE, NOTIFY, HOLD, DEFAULT}),
     # [R3a 2026-11-21] 锚点策略：block / hold / warn（§4.3 —— warn 走既有 WARN_ACK）。
     RuleType.ANCHOR_POLICY.value: frozenset({BLOCK, HOLD, WARN_ACK}),
+    # [R3c 2026-11-21] 数量上限：与锚点同处置词表（warn 走既有 WARN_ACK）。
+    RuleType.QUANTITY_LIMIT.value: frozenset({BLOCK, HOLD, WARN_ACK}),
     APPROVAL_RULE_TYPE: frozenset({HOLD, ROUTE, NOTIFY}),
 }
 

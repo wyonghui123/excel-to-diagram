@@ -106,6 +106,9 @@ class RuleType(Enum):
     # [R3a 2026-11-21] 锚点策略：同一行只允许命中声明的锚点字段组合
     # （spec-rule-model-business-consolidation §4.3）。只做单对象字段判定。
     ANCHOR_POLICY = "anchor_policy"
+    # [R3c 2026-11-21] 数量上限：本次数量 + 已占用量 <= 上限 + 容差
+    # （spec-rule-model-business-consolidation §4.3）。
+    QUANTITY_LIMIT = "quantity_limit"
 
 
 class RuleScope(Enum):

@@ -15,6 +15,7 @@
   聚合    RULE_COMBINE_MODE_INVALID / RULE_KEY_INVALID
   约束    RULE_HOLD_RELEASE_MISSING
   锚点    RULE_ANCHOR_INVALID / RULE_ANCHOR_FIELD_UNKNOWN
+  数量    RULE_QUANTITY_LIMIT_INVALID / RULE_QUANTITY_LIMIT_FIELD_UNKNOWN
   度量    METRIC_DEFINITION_INVALID
   集成    INT_RULE_INVALID / INT_RULE_KEY_INVALID / INT_RULE_DUPLICATE /
           INT_RULE_TYPE_INVALID / INT_OBJECT_UNKNOWN / INT_EVENT_UNKNOWN /
@@ -539,6 +540,87 @@ def validate_anchor_policies(
     return errors
 
 
+def validate_quantity_limits(
+        objects: Optional[Iterable[Any]] = None) -> List[DeclarationError]:
+    """数量上限声明校验（spec §4.3 / R3c）。
+
+    1. ``quantity_field`` 必须是本对象真实字段（未声明即报错）；
+    2. 上限来源（``limit`` / ``limit_parameter`` / ``cap_field``）必须且只能声明一项，
+       字面量 ``limit`` 必须可解析为数值，``cap_field`` 必须是本对象真实字段；
+    3. ``source_bo`` 与 ``pool`` 必须成对声明，且须登记于 ``POOLS_BY_SOURCE_BO``；
+    4. ``disposition`` 必须落在该 rule_type 的动作矩阵内。
+    """
+    from decimal import Decimal, InvalidOperation
+
+    from meta.core.doc_flow_schema import POOLS_BY_SOURCE_BO
+
+    errors: List[DeclarationError] = []
+    for meta_object in _objects(objects):
+        object_id = str(getattr(meta_object, 'id', '') or '')
+        known_fields = _field_names(meta_object)
+        for rule in (getattr(meta_object, 'rules', None) or []):
+            rule_type = getattr(rule, 'rule_type', None)
+            if str(getattr(rule_type, 'value', rule_type) or '') != \
+                    RuleType.QUANTITY_LIMIT.value:
+                continue
+            prefix = bo_yaml_key(object_id, getattr(rule, 'id', ''))
+
+            quantity_field = str(getattr(rule, 'quantity_field', '') or '').strip()
+            if not quantity_field or quantity_field not in known_fields:
+                errors.append(DeclarationError(
+                    'RULE_QUANTITY_LIMIT_FIELD_UNKNOWN', object_id,
+                    '%s：数量字段 %r 不属于对象' % (prefix, quantity_field)))
+
+            cap_field = str(getattr(rule, 'cap_field', '') or '').strip()
+            limit = getattr(rule, 'limit', None)
+            has_limit = limit is not None and str(limit).strip() != ''
+            limit_parameter = str(getattr(rule, 'limit_parameter', '') or '').strip()
+            sources = [has_limit, bool(limit_parameter), bool(cap_field)]
+            if sum(sources) != 1:
+                errors.append(DeclarationError(
+                    'RULE_QUANTITY_LIMIT_INVALID', object_id,
+                    '%s：上限来源必须且只能声明一项'
+                    '（limit / limit_parameter / measure.cap）' % prefix))
+            if has_limit:
+                try:
+                    Decimal(str(limit).strip())
+                except (InvalidOperation, TypeError, ValueError):
+                    errors.append(DeclarationError(
+                        'RULE_QUANTITY_LIMIT_INVALID', object_id,
+                        '%s：limit 必须是数值（当前 %r）' % (prefix, limit)))
+            if cap_field and cap_field not in known_fields:
+                errors.append(DeclarationError(
+                    'RULE_QUANTITY_LIMIT_FIELD_UNKNOWN', object_id,
+                    '%s：上限字段 %r 不属于对象' % (prefix, cap_field)))
+
+            source_bo = str(getattr(rule, 'source_bo', '') or '').strip()
+            pool = str(getattr(rule, 'pool', '') or '').strip()
+            if bool(source_bo) != bool(pool):
+                errors.append(DeclarationError(
+                    'RULE_QUANTITY_LIMIT_INVALID', object_id,
+                    '%s：source_bo 与 pool 必须成对声明' % prefix))
+            elif source_bo:
+                registered = POOLS_BY_SOURCE_BO.get(source_bo)
+                if not registered:
+                    errors.append(DeclarationError(
+                        'RULE_QUANTITY_LIMIT_INVALID', object_id,
+                        '%s：source_bo %r 未登记 POOLS_BY_SOURCE_BO'
+                        % (prefix, source_bo)))
+                elif pool not in registered:
+                    errors.append(DeclarationError(
+                        'RULE_QUANTITY_LIMIT_INVALID', object_id,
+                        '%s：pool %r 未登记到 source_bo %r（已登记: %s）'
+                        % (prefix, pool, source_bo, list(registered))))
+
+            action_reason = validate_action(
+                rule_type, getattr(rule, 'disposition', ''))
+            if action_reason:
+                errors.append(DeclarationError(
+                    'RULE_QUANTITY_LIMIT_INVALID', object_id,
+                    '%s：%s' % (prefix, action_reason)))
+    return errors
+
+
 def validate_metric_definitions(
         metric_registry: Any = None,
         known_fields: Optional[Dict[str, Iterable[str]]] = None,
@@ -835,6 +917,7 @@ def validate_all(
     errors.extend(validate_combine_modes(target))
     errors.extend(validate_constraint_keys(target))
     errors.extend(validate_anchor_policies(target))
+    errors.extend(validate_quantity_limits(target))
     # [Rule Model M6a-3 2026-11-10] 传入对象字段表：度量的 inputs 必须
     # 是「已声明度量」或「该对象字段」，加载期即可拦下拼写错误。
     known_fields = {

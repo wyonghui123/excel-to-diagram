@@ -351,6 +351,38 @@ class MetaAnchorPolicy(MetaRule):
 
 
 @dataclass
+class MetaQuantityLimit(MetaRule):
+    """数量上限规则（spec-rule-model-business-consolidation §4.3 / R3c）。
+
+    声明「本次数量 + 已占用量不得超过上限（含容差）」，承载收货/退货/计划承诺量
+    等重复的数量判定。已占用量走单据流边聚合（``rule_atoms.edge_consumed``），
+    不在此重写 SQL。
+
+    - ``quantity_field``     本次增量数量字段（YAML ``measure.increment``）；
+    - ``cap_field``          上限字段（YAML ``measure.cap``）；
+    - ``limit``              字面量上限（与 ``limit_parameter`` / ``cap_field`` 三选一）；
+    - ``limit_parameter``    上限参数（``control_parameter_defs.code``）；
+    - ``source_bo``/``pool`` 已占用量的来源对象与消耗池（可选，声明即须成对）；
+    - ``key_field``          在 ``source_bo`` 上定位行的字段（默认 id）；
+    - ``tolerance_parameter``容差参数，缺省沿用收货容差键。
+    """
+    rule_type: RuleType = field(default=RuleType.QUANTITY_LIMIT)
+    severity: ValidationSeverity = ValidationSeverity.ERROR
+    quantity_field: str = ""
+    cap_field: str = ""
+    limit: Any = None
+    limit_parameter: str = ""
+    source_bo: str = ""
+    pool: str = ""
+    key_field: str = "id"
+    tolerance_parameter: str = ""
+
+    def __post_init__(self):
+        if not self.triggers:
+            self.triggers = [RuleTrigger.BEFORE_SAVE]
+
+
+@dataclass
 class StateTransitionSideEffect:
     """状态转换副作用"""
     type: str = ""

@@ -142,6 +142,19 @@ RULE_TYPE_SPECS: Tuple[RuleTypeSpec, ...] = (
         description='锚点策略：声明锚点字段的必填/互斥与命中上限（§4.3）',
         parser='parse_anchor_policy_rule',
     ),
+    RuleTypeSpec(
+        id=RuleType.QUANTITY_LIMIT.value,
+        allowed_fields=COMMON_RULE_FIELDS | frozenset({
+            'severity', 'error_code', 'quantity_field', 'increment',
+            'cap', 'cap_field', 'limit', 'limit_parameter',
+            'edge', 'measure', 'source_bo', 'pool', 'key_field',
+            'tolerance_parameter',
+        }),
+        executor_key='quantity_limit',
+        catalog_group='validation',
+        description='数量上限：本次数量 + 已占用量不得超过上限（含容差参数，§4.3）',
+        parser='parse_quantity_limit_rule',
+    ),
 )
 
 #: ``rule_type 字面量 → RuleType``（``yaml_loader.RULE_TYPE_MAP`` 的派生源）。
