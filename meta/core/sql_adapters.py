@@ -286,6 +286,31 @@ class SQLDataSource(DataSource):
             return data
         return dict(data, uid=new_uid(type_code_for_table(table_name)))
 
+    def _stamp_source_uid(self, table_name: str, data: Dict[str, Any]) -> Dict[str, Any]:
+        """[S3 2026-11-21] ``source_doc_no`` 统一存来源 uid。
+
+        只有同时给了 ``source_doc_type`` 与 ``source_doc_id`` 且原值不是合法 uid
+        时才解析；解析失败保持原值（不阻断写入，悬空由每日检测兜底）。
+        """
+        from meta.core.collab_ref import (
+            SOURCE_ID_FIELD,
+            SOURCE_NO_FIELD,
+            SOURCE_TYPE_FIELD,
+            normalize_source_ref,
+        )
+
+        if data.get(SOURCE_TYPE_FIELD) is None or data.get(SOURCE_ID_FIELD) is None:
+            return data
+        from meta.core.tenant_sql_guard import has_uid_column
+
+        if not has_uid_column(self, table_name):
+            return data
+        try:
+            return normalize_source_ref(self, data)
+        except Exception as exc:  # noqa: BLE001 - 引用解析失败不阻断业务写入
+            logger.debug('[insert] source uid normalize skipped table=%s: %s', table_name, exc)
+            return data
+
     def insert(self, table_name: str, data: Dict[str, Any]) -> Optional[Any]:
         """插入记录"""
         table_name = validate_table_name(table_name)
@@ -313,6 +338,8 @@ class SQLDataSource(DataSource):
                 logger.debug('[SQLDataSource.insert] tenant_id 自动落值跳过 table=%s', table_name)
         # [uid S1 2026-11-21] 身份盖章：仅表有 uid 列时生效，显式传入校验后保留
         data = self._stamp_uid(table_name, data)
+        # [S3 2026-11-21] 来源引用统一存 uid（source_doc_no）
+        data = self._stamp_source_uid(table_name, data)
         columns = list(data.keys())
         placeholders = self._placeholders(len(columns))
         
@@ -702,6 +729,8 @@ class SQLDataSource(DataSource):
 
         # [uid S1 2026-11-21] 批量身份盖章（与单条 insert 同口径）
         data_list = [self._stamp_uid(table_name, item) for item in data_list]
+        # [S3 2026-11-21] 来源引用统一存 uid（与单条 insert 同口径）
+        data_list = [self._stamp_source_uid(table_name, item) for item in data_list]
 
         columns = list(data_list[0].keys())
         placeholders = self._placeholders(len(columns))

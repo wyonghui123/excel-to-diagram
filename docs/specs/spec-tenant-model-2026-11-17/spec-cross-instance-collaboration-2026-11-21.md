@@ -156,7 +156,7 @@
 | AC-4 | 尝试更新 `uid` → 被拒绝且记录审计 |
 | AC-5 | 跨边界引用指向行表 → CI 失败并给出对象名 |
 | AC-6 | 回填脚本连跑 3 次，结果一致（幂等） |
-| AC-7 | 存量 11 张边界表回填后，唯一性与非空校验通过 |
+| AC-7 | 存量边界引用表回填后，唯一性与非空校验通过 |
 | AC-8 | 迁移导出→导入后，`uid` 与原值完全一致 |
 
 ## 9. 分阶段交付
@@ -165,7 +165,7 @@
 |---|---|---|
 | S1 | 生成器 + 框架盖章 + 索引 + 回填 + AC-1/2/3/6/7 | 否（只增列） |
 | S2 | `exchangeable` 声明 + CI 引用校验 + AC-4/5 | 否 |
-| S3 | 引用侧 `source_doc_no` → `source_doc_uid` 口径统一 + AC-8 | 否（值等价） |
+| S3 | 引用侧 `source_doc_no` 口径升级为来源 uid（不新增列）+ AC-8 | 否（值等价） |
 | S4 | `LocalPort` + 契约测试骨架 + AC-10 | 否（本地直调） |
 
 ## 10. 风险与对策
@@ -273,12 +273,18 @@
 
 ### S3 引用口径统一
 
+口径已定（v1.2）：**不新增 `source_doc_uid` 列**，`source_doc_no` 本身改为存来源 uid；
+`source_doc_type` + `source_doc_id` 保留为本地解析键，展示用单号由前端按 id 反查。
+
 | 步骤 | 触点 | 说明 |
 |---|---|---|
-| 1 | 读路径 | 优先 `source_doc_uid`，为空时回退 `source_doc_no`（兼容期） |
-| 2 | 写路径 | 统一写 `source_doc_uid` |
-| 3 | 对照表 | 生成「业务键 → uid」映射，供历史数据转换 |
-| 4 | 验收 | AC-8（导出→导入 uid 不变） |
+| 1 | 新增 `meta/core/collab_ref.py` | `table_for_object` / `resolve_source_uid` / `normalize_source_ref`（已是 uid 原样保留，解析不到不阻断） |
+| 2 | `meta/core/sql_adapters.py` | `insert` / `batch_insert` 在 uid 盖章后调用 `_stamp_source_uid`（仅三列齐备且表有 `uid` 列时生效） |
+| 3 | 新增 `tools/backfill_source_uids.py` | `--check` / `--apply`；动态发现「三列齐备」的引用表，已是 uid 跳过，解析不到计入 unresolved |
+| 4 | 测试 | `meta/tests/test_collab_source_uid.py`（解析 / 规范化 / 单条与批量接线） |
+| 5 | 验收 | AC-8（导出→导入 uid 不变） |
+
+**S3 实施状态（2026-11-21）**：写路径已接线（单条 + 批量）；回填工具 `--check` 实测当前库只有 `deliveries` 具备三列且无存量非空值（其余引用表使用 `order_no` 等各自列名，不在本口径内），故本次回填为 **0 改写**；后续写入由 `_stamp_source_uid` 自动归一。`receipts_pre_v267_backup` 等备份表已从扫描中排除。
 
 ### S4 协作端口骨架
 

@@ -43,6 +43,7 @@ class _StubDataSource:
 
     # 写路径真实实现（insert / batch_insert / update / uid 盖章）
     _stamp_uid = SQLDataSource._stamp_uid
+    _stamp_source_uid = SQLDataSource._stamp_source_uid
     _tenant_write_value = SQLDataSource._tenant_write_value
     _tenant_sql_rewrite_mode = SQLDataSource._tenant_sql_rewrite_mode
     _get_scalar_columns = SQLDataSource._get_scalar_columns

@@ -72,6 +72,9 @@ _BO_KEYS = frozenset({
     "generic_api_mode", "module", "extra_entity_tables", "tenancy",
     # [租户 P1] shared 表豁免理由：tools/gen_tenant_tables.py 读取并校验
     "tenancy_reason",
+    # [S2 2026-11-21] 跨实例可交换声明（yaml_loader → MetaObject.exchangeable；
+    # tools/validate_exchangeable.py 消费）
+    "exchangeable",
     "dimension_profiles",
     # [M1-04 2026-11-16] 附件目标声明式白名单（D-PC-10）
     "attachment",
