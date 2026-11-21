@@ -410,3 +410,42 @@ def test_rollback_drops_index_only(tmp_path):
             (TABLE,)).fetchone()
     finally:
         conn.close()
+
+
+# ---------------------------------------------------------------------------
+# [S3 / TP-16 2026-11-21] 单一发布单元骨架：manifest + 依赖闭包 dry-run
+# ---------------------------------------------------------------------------
+
+
+def test_declaration_manifest_closure_for_consignment():
+    from meta.core.declaration_package import build_manifest, verify
+
+    manifest = build_manifest(
+        ['customer_consignment_consumption', 'customer_consignment_site'],
+        schema_dir=SCHEMA_DIR)
+    assert 'customer_consignment_consumption_line' in manifest['objects']
+    assert manifest['missing'] == []
+    assert 'customer_consignment_consumption' in manifest['seeds']
+    assert verify(manifest, schema_dir=SCHEMA_DIR) == []
+
+
+def test_declaration_manifest_missing_dependency_is_error():
+    from meta.core.declaration_package import build_manifest, verify
+
+    manifest = build_manifest(
+        ['customer_consignment_consumption'], schema_dir=SCHEMA_DIR)
+    manifest['dependencies']['customer_consignment_consumption'].append(
+        'ghost_line')
+    codes = [issue.code for issue in verify(manifest, schema_dir=SCHEMA_DIR)]
+    assert 'PACKAGE_DEPENDENCY_MISSING' in codes
+
+
+def test_declaration_manifest_missing_file_is_error():
+    from meta.core.declaration_package import verify
+
+    manifest = {
+        'version': 1, 'objects': ['ghost_bo'], 'files': {},
+        'seeds': {}, 'dependencies': {}, 'missing': [],
+    }
+    codes = [issue.code for issue in verify(manifest, schema_dir=SCHEMA_DIR)]
+    assert 'PACKAGE_FILE_MISSING' in codes

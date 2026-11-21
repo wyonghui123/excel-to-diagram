@@ -449,6 +449,11 @@ python d:\filework\test.py --single meta/tests/test_consignment_consumption.py
 - 本批次**不接管部署**，只产出 manifest 与依赖闭包校验。
 - 验收：对两个寄售 BO 生成 manifest，依赖闭包完整；缺依赖 → `ERROR`。
 
+**实测（2026-11-21）**：
+- `build_manifest()` 广度优先汇总 `objects / files / seeds / dependencies`，静态闭包锚点为 `document.line_object`；`verify()` 返回 `PackageIssue`，覆盖文件缺失、依赖未入闭包、`seeds` 非映射。
+- 两个寄售 BO 的 manifest 自动带入 `customer_consignment_consumption_line`，`missing=[]`，dry-run 0 问题。
+- `test_migrations_contracts.py` 新增 3 条，20 条全绿。
+
 ### TP-17 菜单种子（C8）
 
 - `seeds.menus` 键（TP-01 白名单已预留）；生成菜单种子写入 `app_registry` / `menu_auto_generator` 路径。
