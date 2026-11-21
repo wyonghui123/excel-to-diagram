@@ -4,6 +4,7 @@
 > 定位：把 [industry-research-agent-era-2026-11-21.md](./industry-research-agent-era-2026-11-21.md) 的研究结论落成**可验收的工程能力清单**。
 > 上游：[spec.md](./spec.md)（租户模型主结论）、[TODOS.md](../../TODOS.md)（P0 租户归属）、[tasks.md](./tasks.md)（T7 全量审计）。
 > 设计层展开：[infrastructure-deep-design-2026-11-21.md](./infrastructure-deep-design-2026-11-21.md)（威胁模型、不变量、方案取舍、ADR）。
+> 逐条目的行业对照：[infrastructure-items-industry-evidence-2026-11-21.md](./infrastructure-items-industry-evidence-2026-11-21.md)（A/B/C/D/E 每组条目 → 头部产品做法 → 照搬/调整/不适用；含 10 条待改项）。
 > 原则：**先强制层、后拓扑；先门禁、后扩实例；每项必须有可测验收标准**。
 
 ---
