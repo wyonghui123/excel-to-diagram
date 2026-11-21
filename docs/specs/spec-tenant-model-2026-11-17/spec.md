@@ -18,6 +18,7 @@
 > - `docs/specs/spec-tenant-model-2026-11-17/sqlite-migration-feasibility-2026-11-21.md`（搬迁可行性实测：停机窗口、审计增量覆盖）
 > - `docs/specs/spec-tenant-model-2026-11-17/tenant-shard-out-runbook-2026-11-21.md`（单租户拆出 runbook：前置、冻结、对账、回滚）
 > - `docs/specs/spec-tenant-model-2026-11-17/db-native-multitenancy-2026-11-21.md`（数据库原生 Pool/Silo 能力与「上层无感」三档；PG RLS / Oracle App Containers 对照）
+> - `docs/specs/spec-tenant-model-2026-11-17/cross-instance-process-design-2026-11-21.md`（流程跨实例/跨租户拆分：契约在开发期、绑定在部署期）
 
 ---
 
