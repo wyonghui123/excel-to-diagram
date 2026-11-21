@@ -223,7 +223,7 @@
 
 ### 12.6 引用完整性
 - **同库**：引用列删除策略三选一并显式声明（`restrict` / `set_null` / `cascade`），**禁止默认 cascade**；Salesforce 的 lookup 默认是 `SetNull`，与我们「默认保守」一致；
-- **跨库**：软引用无外键，靠每日**悬空检测**任务（`source_doc_uid` 解析不到 → 记入 `dangling_refs`）；
+- **跨库**：软引用无外键，靠每日**悬空检测**任务（`source_doc_no` 内存的 uid 解析不到 → 记入 `dangling_refs`）；
 - 悬空引用**不阻断读取**，但**阻断确认/关闭动作**（避免带着断链推进流程）。
 
 ### 12.7 uid 生成不得依赖 DB 事务
