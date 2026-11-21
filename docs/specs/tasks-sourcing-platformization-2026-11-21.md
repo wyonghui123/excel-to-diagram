@@ -11,14 +11,16 @@
 
 ## 批次总览
 
-| TP | 能力 | 产出 | 依赖 |
-|---|---|---|---|
-| TP-26 | C1 状态徽标回退 | `ui_view_derivation.py` + 测试 | 无 |
-| TP-27 | C2 approval 声明化 | `seed_declaration.py` / `seed_generator.py` + 测试 | 无 |
-| TP-28 | C3 菜单字段 + C3b types 透传 | `seed_generator.py` / `seed_declaration.py` + 测试 | 无 |
-| TP-29 | supplier_negotiation 全量声明 | YAML + 生成迁移 v338 + 测试 | TP-27、TP-28 |
-| TP-30 | sourcing 权限声明 + C4 守卫 | 2 YAML + 生成迁移 v339/v340 + 测试 | TP-27 |
-| TP-31 | （可选）存量菜单归一 / audit | 1–2 文件 + 测试 | TP-28~30 |
+| TP | 能力 | 产出 | 依赖 | 状态 / commit |
+|---|---|---|---|---|
+| TP-26 | C1 状态徽标回退 | `ui_view_derivation.py` + 测试 | 无 | ✅ 已完成 |
+| TP-27 | C2 approval 声明化 | `seed_declaration.py` / `seed_generator.py` + 测试 | 无 | ✅ cad05958 |
+| TP-28 | C3 菜单字段 + C3b types 透传 | `seed_generator.py` / `seed_declaration.py` + 测试 | 无 | ✅ 7e8da4dd |
+| TP-29 | supplier_negotiation 全量声明 | YAML + 生成迁移 v339 + 测试 | TP-27、TP-28 | ✅ 881701f3 |
+| TP-30 | sourcing 权限声明 + C4 守卫 | 2 YAML + 生成迁移 v340/v341 + 测试 | TP-27 | ✅ d6a02a6b |
+| TP-31 | （可选）存量菜单归一 / audit | 1–2 文件 + 测试 | TP-28~30 | ⏸ 待确认 |
+
+> 版本号说明：v338 已被并行会话（S7 入站策略）占用，本批次从 v339 起编号。
 
 **停止条件**（任一出现即暂停并回报，不连续重试）：
 1. 生成迁移与 v107 / v325 现有行存在「值不同」（非写法不同）。
