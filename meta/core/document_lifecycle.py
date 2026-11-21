@@ -26,6 +26,7 @@
 from __future__ import annotations
 
 import re
+from contextlib import nullcontext
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Mapping, Optional
 
@@ -74,6 +75,12 @@ def _message_of(issue: Any) -> str:
     return _text(getattr(issue, 'message', '') or issue)
 
 
+def _domain_code(exc: Exception, default: str) -> str:
+    """领域异常的错误码透传：优先 `rule` / `code` 属性，缺省回落到通用码。"""
+    code = getattr(exc, 'rule', None) or getattr(exc, 'code', None)
+    return _text(code) or default
+
+
 @dataclass
 class LifecycleHooks:
     """领域层可插拔点（全部可选；缺省 = 平台默认口径）。"""
@@ -87,6 +94,10 @@ class LifecycleHooks:
                                       Mapping[str, Any]]] = None
     #: (line) -> float，写边时的领域数量口径
     qty_basis: Optional[Callable[[Mapping[str, Any]], float]] = None
+    #: (header, lines, params) -> dict，在管线托管事务内执行领域过账；
+    #: 提供时替代声明式 `doc_effect.posting`，返回值进 `LifecycleResult.posting`
+    post: Optional[Callable[[Dict[str, Any], List[Dict[str, Any]],
+                             Mapping[str, Any]], Mapping[str, Any]]] = None
 
 
 @dataclass
@@ -97,6 +108,8 @@ class LifecycleResult:
     step: str
     error_code: str = ''
     message: str = ''
+    #: 失败时的原始领域异常（供调用方按类型透传，如 InventoryError）
+    cause: Any = None
     header: Dict[str, Any] = field(default_factory=dict)
     lines: List[Dict[str, Any]] = field(default_factory=list)
     issues: List[Any] = field(default_factory=list)
@@ -151,15 +164,18 @@ class DocumentLifecycleService:
             obj, profile, header, lines = self._load(bo, header_id, result)
             original_header = dict(header)
 
-            self._validate(obj, header, lines, hooks, result)
-            self._guard(obj, profile, header, actor, trace_id, result)
-            self._compute(obj, header, lines, hooks, result)
-            self._post(obj, header, lines, hooks, actor, result)
-            changed = self._transition(obj, profile, header, original_header,
-                                       header_id, actor, trace_id, result)
-            self._write_edges(bo, lines, hooks, result)
-            self._snapshot(profile, header, result)
-            self._audit(bo, header_id, actor, trace_id, result)
+            # [TP-13] 2–9 步由管线托管事务：任一步失败整体回滚，
+            # header 保持原状态、库存不出现半截扣减。
+            with self._transaction():
+                self._validate(obj, header, lines, hooks, result)
+                self._guard(obj, profile, header, actor, trace_id, result)
+                self._compute(obj, header, lines, hooks, result)
+                self._post(obj, header, lines, hooks, actor, result)
+                self._transition(obj, profile, header, original_header,
+                                 header_id, actor, trace_id, result)
+                self._write_edges(bo, lines, hooks, result)
+                self._snapshot(profile, header, result)
+                self._audit(bo, header_id, actor, trace_id, result)
         except _StepFailure as failure:
             result.success = False
             result.step = failure.step
@@ -214,8 +230,9 @@ class DocumentLifecycleService:
             try:
                 issues.extend(hooks.validate(header, lines) or [])
             except Exception as exc:  # noqa: BLE001 - 领域校验自身异常
-                raise _StepFailure(STEP_VALIDATE, 'VALIDATE_ERROR',
-                                   str(exc)) from exc
+                raise _StepFailure(
+                    STEP_VALIDATE, _domain_code(exc, 'VALIDATE_ERROR'),
+                    _message_of(exc)) from exc
 
         engine = self._engine()
         if engine is not None and getattr(obj, 'rules', None):
@@ -262,8 +279,9 @@ class DocumentLifecycleService:
             try:
                 hooks.compute(header, lines)
             except Exception as exc:  # noqa: BLE001 - 领域公式异常
-                raise _StepFailure(STEP_COMPUTE, 'COMPUTE_ERROR',
-                                   str(exc)) from exc
+                raise _StepFailure(
+                    STEP_COMPUTE, _domain_code(exc, 'COMPUTE_ERROR'),
+                    _message_of(exc)) from exc
         try:
             from meta.services.computation_service import computation_service
             columns = computation_service.collect_computed_columns(obj)
@@ -280,19 +298,31 @@ class DocumentLifecycleService:
     def _post(self, obj: Any, header: Dict[str, Any],
               lines: List[Dict[str, Any]], hooks: LifecycleHooks,
               actor: str, result: LifecycleResult) -> None:
-        doc_effect = getattr(obj, 'doc_effect', None) or {}
-        posting_decl = doc_effect.get('posting') if isinstance(
-            doc_effect, Mapping) else None
-        if not posting_decl:
-            return
-
         params: Dict[str, Any] = {'actor': actor}
         if hooks.posting_params is not None:
             try:
                 params.update(dict(hooks.posting_params(header, lines) or {}))
             except Exception as exc:  # noqa: BLE001 - 科目映射参数异常
-                raise _StepFailure(STEP_POST, 'POSTING_PARAMS_ERROR',
-                                   str(exc)) from exc
+                raise _StepFailure(
+                    STEP_POST, _domain_code(exc, 'POSTING_PARAMS_ERROR'),
+                    _message_of(exc)) from exc
+
+        # [TP-13] 第 5 钩子：领域过账在管线事务内执行，替代声明式 posting。
+        if hooks.post is not None:
+            try:
+                result.posting = dict(hooks.post(header, lines, params) or {})
+            except Exception as exc:  # noqa: BLE001 - 库存/批次/科目等过账异常
+                result.cause = exc
+                raise _StepFailure(
+                    STEP_POST, _domain_code(exc, 'POSTING_FAILED'),
+                    _message_of(exc)) from exc
+            return
+
+        doc_effect = getattr(obj, 'doc_effect', None) or {}
+        posting_decl = doc_effect.get('posting') if isinstance(
+            doc_effect, Mapping) else None
+        if not posting_decl:
+            return
         try:
             entries = build_entries(
                 posting_decl,
@@ -317,7 +347,8 @@ class DocumentLifecycleService:
         try:
             result.posting = service.post(entries, source) or {}
         except Exception as exc:  # noqa: BLE001 - 过账失败（库存/批次/开关）
-            raise _StepFailure(STEP_POST, 'POSTING_FAILED', str(exc)) from exc
+            raise _StepFailure(STEP_POST, _domain_code(exc, 'POSTING_FAILED'),
+                               _message_of(exc)) from exc
 
     # ── 6 transition ───────────────────────────────────────────────────
     def _transition(self, obj: Any, profile: Any, header: Dict[str, Any],
@@ -391,6 +422,13 @@ class DocumentLifecycleService:
             raise _StepFailure(STEP_AUDIT, 'AUDIT_FAILED', str(exc)) from exc
 
     # ── 内部工具 ───────────────────────────────────────────────────────
+    def _transaction(self):
+        """管线托管事务；数据源无 transaction 能力时退化为无事务。"""
+        transaction = getattr(self.ds, 'transaction', None)
+        if callable(transaction):
+            return transaction()
+        return nullcontext()
+
     @staticmethod
     def _target_state(profile: Any) -> str:
         return _text(getattr(profile, 'posting_state', ''))

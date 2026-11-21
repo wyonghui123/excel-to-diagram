@@ -154,6 +154,40 @@ class MemDS:
     def execute(self, sql, params=None):
         return self.conn.execute(sql, list(params or []))
 
+    # [TP-13] 补齐 DataSource 读/写契约，供 DocumentLifecycleService 使用。
+    def find_by_id(self, table_name, id_value):
+        rows = self.query('SELECT * FROM %s WHERE id = ?' % table_name,
+                          [id_value])
+        return rows[0] if rows else None
+
+    def find(self, table_name, filters=None, order_by=None, limit=None,
+             offset=None):
+        sql = 'SELECT * FROM %s' % table_name
+        keys = list((filters or {}).keys())
+        params = []
+        if keys:
+            sql += ' WHERE ' + ' AND '.join('%s = ?' % key for key in keys)
+            params = [filters[key] for key in keys]
+        if order_by:
+            sql += ' ORDER BY %s' % order_by
+        rows = self.query(sql, params)
+        if offset:
+            rows = rows[offset:]
+        if limit is not None:
+            rows = rows[:limit]
+        return rows
+
+    def update(self, table_name, id_value, data):
+        keys = list(data.keys())
+        if not keys:
+            return False
+        sql = 'UPDATE %s SET %s WHERE id = ?' % (
+            table_name, ', '.join('%s = ?' % key for key in keys))
+        cursor = self.execute(sql, [data[key] for key in keys] + [id_value])
+        if not self.in_transaction:
+            self.conn.commit()
+        return cursor.rowcount > 0
+
     def list_tables(self):
         """镜像 SQLDataSource.list_tables（sync_schema.load_db_schema 依赖）。"""
         cur = self.conn.execute(

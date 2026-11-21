@@ -20,6 +20,10 @@ import logging
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
+from meta.core.document_lifecycle import (
+    DocumentLifecycleService,
+    LifecycleHooks,
+)
 from meta.core.tenant_sql_guard import apply_tenant_scope
 from meta.services.inventory_guard_service import InventoryError
 
@@ -299,7 +303,11 @@ class CustomerConsignmentService:
     # confirm
     # ------------------------------------------------------------------
     def confirm(self, consumption_id: Any, operator: Any = None) -> Dict[str, Any]:
-        """草稿 → 已确认：逐行校验地点 + 取价 + 写库存，快照行金额。"""
+        """草稿 → 已确认：走管线的 9 步（校验地点 → 取价 → 过账 → 迁移）。
+
+        [TP-13] 流程交由 `DocumentLifecycleService`，本类只保留领域钩子；
+        事务归管线：任一步失败整体回滚，header 保持 draft、库存不半截。
+        """
         header = self._load_header(consumption_id)
         if not header:
             raise CustomerConsignmentError(
@@ -310,34 +318,60 @@ class CustomerConsignmentService:
 
         if header.get('status') == STATUS_CONFIRMED:
             return self._summary(header, idempotent=True, lines=lines)
-        if header.get('status') != STATUS_DRAFT:
-            raise CustomerConsignmentError(
-                '仅草稿消耗单可确认（当前 %s）' % header.get('status'),
-                field_name='status', rule=CC_STATE_INVALID)
-        if not lines:
-            raise CustomerConsignmentError(
-                '消耗单没有行，不能确认', field_name='lines',
-                rule=CC_STATE_INVALID)
 
-        site = self._assert_site(header)
-        txn_date = _day(header.get('consumption_date'))
-        org_id = _to_int(header.get('org_id'))
-        location_id = _to_int(site.get('location_id'))
         operator_id = _to_int(operator) or None
-        result_lines: List[Dict[str, Any]] = []
-        total_qty = 0.0
-        total_amount = 0.0
+        site_box: Dict[str, Any] = {}
 
-        with self.ds.transaction():
+        def validate(header, lines):
+            if header.get('status') != STATUS_DRAFT:
+                raise CustomerConsignmentError(
+                    '仅草稿消耗单可确认（当前 %s）' % header.get('status'),
+                    field_name='status', rule=CC_STATE_INVALID)
+            if not lines:
+                raise CustomerConsignmentError(
+                    '消耗单没有行，不能确认', field_name='lines',
+                    rule=CC_STATE_INVALID)
+            site_box['site'] = self._assert_site(header)
+
+        def compute(header, lines):
+            txn_date = _day(header.get('consumption_date'))
+            total_qty = 0.0
+            total_amount = 0.0
             for line in lines:
                 price = self._resolve_price(header, line, txn_date)
+                qty = _num(line.get('qty')) or 0.0
+                amount = round(qty * price['unit_price'], 4)
+                line['unit_price'] = price['unit_price']
+                line['price_source'] = price.get('price_source')
+                line['price_ref_id'] = price.get('price_ref_id')
+                line['amount'] = amount
+                total_qty += qty
+                total_amount += amount
+            header['total_qty'] = round(total_qty, 6)
+            header['total_amount'] = round(total_amount, 4)
+            header['confirmed_at'] = _now()
+            header['confirmed_by'] = operator_id
+            header['updated_at'] = _now()
+
+        def posting_params(header, lines):
+            site = site_box.get('site') or {}
+            return {
+                'org_id': _to_int(header.get('org_id')),
+                'location_id': _to_int(site.get('location_id')),
+                'transaction_date': _day(header.get('consumption_date')),
+            }
+
+        def post(header, lines, params):
+            txn_date = params.get('transaction_date')
+            result_lines: List[Dict[str, Any]] = []
+            for line in lines:
                 qty = _num(line.get('qty')) or 0.0
                 entry = {
                     'transaction_type': CONSIGN_CONSUME_TYPE,
                     'direction': 'out',
                     'transaction_date': txn_date,
-                    'org_id': org_id,
-                    'location_id': location_id,
+                    'org_id': params.get('org_id'),
+                    'location_id': params.get('location_id'),
                     'item_id': _to_int(line.get('item_id')),
                     'uom_id': _to_int(line.get('uom_id')),
                     'qty': qty,
@@ -346,7 +380,7 @@ class CustomerConsignmentService:
                     'stock_status': 'unrestricted',
                     'stock_segment_type': SEGMENT_OWNED,
                     'source_line_id': _to_int(line.get('line_no')),
-                    'remark': '客户寄售消耗(%s)' % price.get('price_source'),
+                    'remark': '客户寄售消耗(%s)' % line.get('price_source'),
                 }
                 event_key = 'ccc:%s:%s' % (header_id, line.get('line_no'))
                 try:
@@ -360,33 +394,40 @@ class CustomerConsignmentService:
                     raise self._inventory_error(error, line) from error
                 txns = list(posted.get('transactions') or [])
                 self._assert_txn_qty(line, txns)
-
-                amount = round(qty * price['unit_price'], 4)
                 self.ds.execute(
                     'UPDATE %s SET unit_price = ?, price_source = ?, '
                     ' price_ref_id = ?, amount = ?, updated_at = ? '
                     'WHERE id = ?' % LINE_TABLE,
-                    [price['unit_price'], price.get('price_source'),
-                     price.get('price_ref_id'), amount, _now(), line['id']])
-                total_qty += qty
-                total_amount += amount
+                    [line['unit_price'], line.get('price_source'),
+                     line.get('price_ref_id'), line.get('amount'), _now(),
+                     line['id']])
                 result_lines.append({
                     'line_id': _to_int(line['id']),
                     'line_no': _to_int(line.get('line_no')),
-                    'unit_price': price['unit_price'],
-                    'price_source': price.get('price_source'),
-                    'amount': amount,
+                    'unit_price': line['unit_price'],
+                    'price_source': line.get('price_source'),
+                    'amount': line.get('amount'),
                     'transaction_ids': [_to_int(t.get('id')) for t in txns],
                 })
+            return {'lines': result_lines}
 
-            self.ds.execute(
-                "UPDATE %s SET status = 'confirmed', confirmed_at = ?, "
-                ' confirmed_by = ?, total_qty = ?, total_amount = ?, '
-                ' updated_at = ? WHERE id = ?' % HEADER_TABLE,
-                [_now(), operator_id, round(total_qty, 6),
-                 round(total_amount, 4), _now(), header_id])
+        result = DocumentLifecycleService(
+            self.ds, posting_service=self._posting_service()).confirm(
+                DOC_TYPE, header_id,
+                hooks=LifecycleHooks(
+                    validate=validate, compute=compute,
+                    posting_params=posting_params,
+                    qty_basis=lambda line: _num(line.get('qty')) or 0.0,
+                    post=post),
+                actor='' if operator_id is None else str(operator_id))
+
+        if not result.success:
+            raise CustomerConsignmentError(
+                result.message or '客户寄售消耗确认失败',
+                rule=result.error_code or CC_STATE_INVALID)
 
         header = self._load_header(header_id)
+        result_lines = list((result.posting or {}).get('lines') or [])
         logger.info('[customer_consignment] 确认消耗单 %s（%s 行）',
                     header.get('consumption_no'), len(result_lines))
         return self._summary(header, idempotent=False, lines=result_lines)

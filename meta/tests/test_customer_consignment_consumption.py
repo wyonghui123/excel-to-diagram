@@ -237,6 +237,30 @@ def test_confirm_rejects_price_missing():
     assert _owned_balance(conn) == pytest.approx(OPENING_QTY)
 
 
+def test_confirm_rollback_keeps_price_snapshot_unwritten():
+    """[TP-13] 过账失败整体回滚：header 仍 draft、库存不变、行价格未落库。"""
+    conn = _env()
+    service = _service(conn)
+    created = service.create_draft(_payload(qty=OPENING_QTY + 1,
+                                            idem='ccc-rollback'))
+    with pytest.raises(CustomerConsignmentError) as error:
+        service.confirm(created['id'])
+    assert error.value.rule == CC_STOCK_INSUFFICIENT
+    header = conn.execute(
+        'SELECT status, confirmed_at FROM customer_consignment_consumptions '
+        'WHERE id = ?', [created['id']]).fetchone()
+    assert header[0] == 'draft'
+    assert header[1] is None
+    line = conn.execute(
+        'SELECT unit_price, price_source, amount FROM '
+        'customer_consignment_consumption_lines WHERE consumption_id = ?',
+        [created['id']]).fetchone()
+    assert not line[0]
+    assert line[1] is None
+    assert float(line[2] or 0) == pytest.approx(0)
+    assert _owned_balance(conn) == pytest.approx(OPENING_QTY)
+
+
 def test_confirm_rejects_customer_site_mismatch():
     conn = _env()
     service = _service(conn)

@@ -19,7 +19,12 @@ import logging
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
+from meta.core.document_lifecycle import (
+    DocumentLifecycleService,
+    LifecycleHooks,
+)
 from meta.core.tenant_sql_guard import apply_tenant_scope
+from meta.services.inventory_guard_service import InventoryError
 
 logger = logging.getLogger(__name__)
 
@@ -286,7 +291,11 @@ class ConsignmentConsumptionService:
     def confirm(self, consumption_id: Any = None,
                 consumption_no: Any = None,
                 transaction_date: Any = None) -> Dict[str, Any]:
-        """草稿 → 已确认：逐行写库存 + 价格快照；重复调用幂等。"""
+        """草稿 → 已确认：走管线 9 步（校验 → 取价 → 过账 → 迁移）。
+
+        [TP-13] 流程交由 `DocumentLifecycleService`，本类只保留领域钩子；
+        事务归管线：任一步失败整体回滚，header 保持 draft、库存不半截。
+        """
         header = self._load_header(consumption_id, consumption_no)
         if not header:
             raise ConsignmentConsumptionError(
@@ -297,22 +306,46 @@ class ConsignmentConsumptionService:
 
         if header.get('status') == STATUS_CONFIRMED:
             return self._summary(header, idempotent=True, lines=lines)
-        if header.get('status') != STATUS_DRAFT:
-            raise ConsignmentConsumptionError(
-                '仅草稿消耗单可确认（当前 %s）' % header.get('status'),
-                field_name='status', rule=CONSIGN_STATE_INVALID)
-        if not lines:
-            raise ConsignmentConsumptionError(
-                '消耗单没有行，不能确认', field_name='lines',
-                rule=CONSIGN_LINES_REQUIRED)
 
-        txn_date = transaction_date or header.get('consumption_date') or _now()[:10]
-        org_id = _to_int(header.get('org_id'))
-        supplier_id = _to_int(header.get('supplier_party_id'))
-        idem = str(header.get('idempotency_key') or 'CNS:%s' % header_id)
-        result_lines: List[Dict[str, Any]] = []
+        def _txn_date(header):
+            return (transaction_date or header.get('consumption_date')
+                    or _now()[:10])
 
-        with self.ds.transaction():
+        def validate(header, lines):
+            if header.get('status') != STATUS_DRAFT:
+                raise ConsignmentConsumptionError(
+                    '仅草稿消耗单可确认（当前 %s）' % header.get('status'),
+                    field_name='status', rule=CONSIGN_STATE_INVALID)
+            if not lines:
+                raise ConsignmentConsumptionError(
+                    '消耗单没有行，不能确认', field_name='lines',
+                    rule=CONSIGN_LINES_REQUIRED)
+            for line in lines:
+                target = str(line.get('target_type') or '')
+                if target not in CONSUME_TARGET_HANDLERS:
+                    raise ConsignmentConsumptionError(
+                        '未注册的消耗目标: %s' % target,
+                        field_name='target_type',
+                        rule=CONSIGN_TARGET_UNSUPPORTED)
+
+        def compute(header, lines):
+            txn_date = _txn_date(header)
+            for line in lines:
+                price = self._resolve_price(header, line, txn_date)
+                line['unit_price'] = price['unit_price']
+                line['price_source'] = price.get('price_source')
+                line['price_ref_id'] = price.get('price_ref_id')
+                line['amount'] = round(
+                    float(line.get('qty') or 0) * price['unit_price'], 4)
+            header['updated_at'] = _now()
+
+        def posting_params(header, lines):
+            return {'transaction_date': _txn_date(header)}
+
+        def post(header, lines, params):
+            txn_date = params.get('transaction_date')
+            idem = str(header.get('idempotency_key') or 'CNS:%s' % header_id)
+            result_lines: List[Dict[str, Any]] = []
             for line in lines:
                 target = str(line.get('target_type') or '')
                 handler = CONSUME_TARGET_HANDLERS.get(target)
@@ -321,34 +354,51 @@ class ConsignmentConsumptionService:
                         '未注册的消耗目标: %s' % target,
                         field_name='target_type',
                         rule=CONSIGN_TARGET_UNSUPPORTED)
-                price = self._resolve_price(header, line, txn_date)
+                price = {
+                    'unit_price': line.get('unit_price'),
+                    'price_source': line.get('price_source'),
+                    'price_ref_id': line.get('price_ref_id'),
+                }
                 event_key = '%s:%s' % (idem, line.get('line_no'))
                 out_id, in_id = handler(self, header, line, price, event_key,
                                         txn_date)
-                amount = round(float(line.get('qty') or 0)
-                               * price['unit_price'], 4)
                 self.ds.execute(
                     'UPDATE consignment_consumption_lines SET unit_price = ?, '
                     'price_source = ?, price_ref_id = ?, amount = ?, '
                     'transaction_out_id = ?, transaction_in_id = ?, '
                     'updated_at = ? WHERE id = ?',
-                    [price['unit_price'], price.get('price_source'),
-                     price.get('price_ref_id'), amount, out_id, in_id,
-                     _now(), line['id']])
+                    [line['unit_price'], line.get('price_source'),
+                     line.get('price_ref_id'), line.get('amount'), out_id,
+                     in_id, _now(), line['id']])
                 result_lines.append({
                     'line_id': _to_int(line['id']),
                     'line_no': _to_int(line.get('line_no')),
-                    'unit_price': price['unit_price'],
-                    'price_source': price.get('price_source'),
-                    'amount': amount,
+                    'unit_price': line['unit_price'],
+                    'price_source': line.get('price_source'),
+                    'amount': line.get('amount'),
                     'transaction_out_id': out_id,
                     'transaction_in_id': in_id,
                 })
-            self.ds.execute(
-                "UPDATE consignment_consumptions SET status = 'confirmed', "
-                'updated_at = ? WHERE id = ?', [_now(), header_id])
+            return {'lines': result_lines}
+
+        result = DocumentLifecycleService(
+            self.ds, posting_service=self._posting_service()).confirm(
+                'consignment_consumption', header_id,
+                hooks=LifecycleHooks(
+                    validate=validate, compute=compute,
+                    posting_params=posting_params,
+                    qty_basis=lambda line: _num(line.get('qty')) or 0.0,
+                    post=post))
+
+        if not result.success:
+            if isinstance(result.cause, InventoryError):
+                raise result.cause
+            raise ConsignmentConsumptionError(
+                result.message or '寄售消耗确认失败',
+                rule=result.error_code or CONSIGN_INVALID)
 
         header = self._load_header(header_id)
+        result_lines = list((result.posting or {}).get('lines') or [])
         logger.info('[consignment] 确认消耗单 %s（%s 行）',
                     header.get('consumption_no'), len(result_lines))
         return self._summary(header, idempotent=False, lines=result_lines)

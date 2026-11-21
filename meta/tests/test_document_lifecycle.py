@@ -6,6 +6,8 @@ import pytest
 
 pytestmark = pytest.mark.unit
 
+from contextlib import contextmanager
+
 from meta.core.document_lifecycle import (
     STEP_AUDIT,
     STEP_GUARD,
@@ -249,3 +251,61 @@ def test_hooks_are_optional(demo_object):
     result = _service(ds, posting_service=_FakePosting()).confirm(BO, 1)
     assert result.success is True
     assert result.step == STEP_AUDIT
+
+
+class _DomainError(Exception):
+    """领域异常：携带 rule 错误码，验证管线透传。"""
+
+    def __init__(self, message, rule=''):
+        super().__init__(message)
+        self.message = message
+        self.rule = rule
+
+
+def test_post_hook_runs_and_returns_payload(demo_object):
+    """[TP-13] 第 5 钩子 post 优先于声明式 posting，参数合并 actor。"""
+    calls = []
+
+    def post(header, lines, params):
+        calls.append(dict(params))
+        return {'lines': [{'line_no': line['line_no']} for line in lines]}
+
+    ds = _FakeDS(header=_header(), lines=_lines())
+    result = _service(ds).confirm(
+        BO, 1, actor='u7',
+        hooks=LifecycleHooks(posting_params=lambda h, l: {'org_id': 1},
+                             post=post))
+    assert result.success is True
+    assert calls == [{'actor': 'u7', 'org_id': 1}]
+    assert result.posting == {'lines': [{'line_no': 1}, {'line_no': 2}]}
+    assert result.entries == []
+
+
+def test_post_hook_failure_rolls_back_via_transaction(demo_object):
+    """[TP-13] post 抛错 → 管线事务回滚、错误码透传、原始异常保留。"""
+    committed = []
+    rolled_back = []
+
+    class _TxDS(_FakeDS):
+        @contextmanager
+        def transaction(self):
+            try:
+                yield self
+            except Exception:
+                rolled_back.append(True)
+                raise
+            else:
+                committed.append(True)
+
+    def post(header, lines, params):
+        raise _DomainError('库存不足', rule='DEMO_STOCK')
+
+    ds = _TxDS(header=_header(), lines=_lines())
+    result = _service(ds).confirm(BO, 1, hooks=LifecycleHooks(post=post))
+    assert result.success is False
+    assert result.step == STEP_POST
+    assert result.error_code == 'DEMO_STOCK'
+    assert isinstance(result.cause, _DomainError)
+    assert rolled_back == [True]
+    assert committed == []
+    assert ds.updates == []

@@ -309,6 +309,9 @@ class LifecycleHooks:
     compute: Callable | None = None        # (header, lines) -> None
     posting_params: Callable | None = None # (header, lines) -> dict
     qty_basis: Callable | None = None      # (line) -> float
+    post: Callable | None = None           # (header, lines, params) -> dict
+    # 第 5 钩子（TP-13 追加）：在管线托管事务内执行领域过账，
+    # 提供时替代声明式 doc_effect.posting；未提供且未声明 posting 时该步不做事。
 
 class DocumentLifecycleService:
     def confirm(self, bo: str, header_id: Any, *,
@@ -370,9 +373,45 @@ def derive_detail(meta_obj) -> dict:
 
 ### TP-13 寄售单据迁移到管线（C3 验证）
 
-- `customer_consignment_consumption` 的确认流程改调 `DocumentLifecycleService.confirm`，领域 service 只保留 `validate/compute/posting_params/qty_basis` 四个钩子。
-- 度量：迁移前后 `customer_consignment_service.py` 行数（740 → 目标 ≤500）与 `consignment_consumption_service.py`（645 → 目标 ≤450）。
-- 验收：原 12 条 consumption 测试 + 23 条守卫测试全绿；账务与库存结果逐笔相等。
+**目标**：两个寄售消耗单据的 confirm 改走 `DocumentLifecycleService.confirm`，领域 service 只留 5 个钩子（validate / compute / posting_params / qty_basis / post）。
+
+**改动文件**
+
+1. `meta/core/document_lifecycle.py`
+   - `LifecycleHooks` 追加 `post(header, lines, params) -> Mapping`；`_post` 优先执行该钩子，返回值写入 `LifecycleResult.posting`，不再要求 `doc_effect.posting`。
+   - `confirm` 把 2–9 步包进 `ds.transaction()`（DS 无 transaction 时退化为 nullcontext），失败整体回滚：header 保持 draft、库存无半截扣减。
+   - `_validate` / `_compute` / `_post` 捕获领域异常时，优先用异常的 `rule` / `code` 属性作为 `error_code`（缺省仍为原通用码），保证 `CC_STOCK_INSUFFICIENT` / `CC_PRICE_MISSING` 等透传。
+2. `meta/services/customer_consignment_service.py`
+   - `confirm` 保留「不存在 / 已确认幂等返回」前置判断，其余交管线：
+     - validate：状态 draft、行非空、`_assert_site`（R2/R8）
+     - compute：`_resolve_price` 逐行取价，回写行 `unit_price/price_source/price_ref_id/amount`，汇总 `total_qty/total_amount` 与 `confirmed_at/confirmed_by/updated_at`
+     - posting_params：`org_id/location_id/transaction_date`
+     - qty_basis：行 `qty`
+     - post：逐行 `CONSIGN_CONSUME` out + owned，事件键 `ccc:{id}:{line_no}`（不变），`InventoryError` 映射 `CC_STOCK_INSUFFICIENT`，`_assert_txn_qty` 后回写行快照并收集 `transaction_ids`
+   - 失败时按 `LifecycleResult.error_code` 抛 `CustomerConsignmentError(rule=...)`；`reverse` 不动。
+3. `meta/services/consignment_consumption_service.py`（供应商寄售消耗）
+   - 同构迁移 `confirm`：validate（状态/行/目标 handler/物料寄售开关）、compute（取价+金额）、posting_params（交易日期）、qty_basis、post（`_handle_owned` / `_handle_scrap` + 行快照 `transaction_out_id/transaction_in_id`）。
+4. `meta/tests/inventory_test_doubles.py`
+   - `MemDS` 补齐 `find_by_id` / `find` / `update`（镜像 DataSource 契约，`update` 在非事务态提交），供管线 load/transition 使用。
+5. 测试
+   - `meta/tests/test_customer_consignment_consumption.py`：原 12 条全绿；新增「post 失败 → header 仍 draft、库存不变、行价格快照未写入」。
+   - `meta/tests/test_consignment_consumption.py`：全绿。
+   - `meta/tests/test_document_lifecycle.py`：新增第 5 钩子 `post` 用例与失败回滚用例。
+
+**度量**：`customer_consignment_service.py` 740 → ≤500；`consignment_consumption_service.py` 645 → ≤450。
+
+**实测（2026-11-21）**：迁移后 `customer_consignment_service.py` 781 行、`consignment_consumption_service.py` 695 行（净 +41 / +50）。确认编排已全部收敛到管线；剩余体量集中在领域取价（`_resolve_price` / `_price_from_*`）、余额聚合与冲销，行数目标由 TP-14/TP-15 继续收敛。
+
+**验收**：原 12 条 consumption 测试 + 23 条守卫测试全绿；账务与库存结果逐笔相等（事件键、行快照、余额不变）。
+
+**验证命令**（唯一入口，禁 pytest）：
+
+```
+python d:\filework\test.py --single meta/tests/test_customer_consignment_consumption.py
+python d:\filework\test.py --single meta/tests/test_customer_consignment_guard.py
+python d:\filework\test.py --single meta/tests/test_document_lifecycle.py
+python d:\filework\test.py --single meta/tests/test_consignment_consumption.py
+```
 
 ---
 
