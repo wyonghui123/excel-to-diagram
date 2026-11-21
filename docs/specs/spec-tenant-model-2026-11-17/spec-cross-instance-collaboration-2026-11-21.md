@@ -1,6 +1,6 @@
 # Specification：跨实例对象身份与单据协作
 
-> 版本 v1.0（2026-11-21）。上位设计见
+> 版本 v1.1（2026-11-21，补 uid 形态修订、缺口条款、实现细化）。上位设计见
 > [cross-instance-process-design-2026-11-21.md](./cross-instance-process-design-2026-11-21.md)。
 > 本文只规定「可实施、可验收」的部分；行业论证不在此重复。
 
@@ -51,22 +51,26 @@
 
 ## 4. 数据模型
 
-### 4.1 uid 格式
+### 4.1 uid 格式（v1.1 修订）
 
 ```
-<instance_code>-<type_code>-<seq>
-例：SZ01-PO-000000123
+<instance_code>-<type_code>-<ulid_body>
+例：SZ01-PO-01J8ZQ7K3M4N5P6Q7R8S9T0V1W
 ```
 
 | 段 | 规则 |
 |---|---|
 | `instance_code` | 2–8 位大写字母数字，部署时确定，全局唯一 |
-| `type_code` | 2–6 位大写，由 `semantics.category` + 表名映射得到，一经发布不得变更 |
-| `seq` | 该实例内 **全局** 递增序号，定长 12 位零填充 |
+| `type_code` | 2–6 位大写，由**注册表**分配（见 §12.1），一经发布不得变更 |
+| `ulid_body` | 26 位 Crockford Base32，前 10 位时间戳 + 16 位随机，进程内生成 |
 
-**为什么不用业务单号**：业务单号可含年份、可跳号、部分表允许多套编号规则；`uid` 需要与业务编号解耦，避免业务改规则时影响身份。
+**v1.0 用「DB 递增序号」不可行**：`NumberSequenceEngine.allocate()` 明确要求独立事务，在调用方事务内直接抛 `NumberSequenceError`（见 [number_sequence_engine.py](file:///d:/filework/excel-to-diagram/meta/core/number_sequence_engine.py#L133-L138)）。而 `uid` 必须在插入时盖章，插入本身常在事务中，两者冲突。
 
-**为什么不复用 ULID**：ULID 不可解析，引用侧必须再存 `source_system_id` 才能路由（见上位设计 §12.5）。
+改用 **ULID 主体**后：进程内生成、无 DB 往返、无锁竞争，且时间有序（便于按 uid 排序与分页）。
+
+**为什么仍要加前缀**：纯 ULID 不可解析，引用侧必须再存 `source_system_id` 才能路由（上位设计 §12.5）。加 `instance_code` + `type_code` 前缀后，既能路由又能追责，同时保留 ULID 的全局唯一性。
+
+**代价**：`uid` 不再连续、不可读，不能当业务单号展示（本来也不该）。
 
 ### 4.2 字段定义
 
@@ -76,7 +80,7 @@
 | 引用侧表 | `source_doc_uid` | TEXT(40) | 可空；非空时须能解析出实例码 |
 | 引用侧表 | `source_doc_type` | TEXT | 保留现有 |
 
-`seq` 的发号源：新增序列 `document_uid`（复用 [number_sequence_engine.py](file:///d:/filework/excel-to-diagram/meta/core/number_sequence_engine.py)），每实例一个、不按类型分段。
+`ulid_body` 由 `meta/core/uid.py` 进程内生成（无 DB 依赖）；**不复用** `number_sequence_engine`，原因见 §4.1。
 
 ### 4.3 索引
 
@@ -130,7 +134,7 @@
 | ID | 可观测断言 |
 |---|---|
 | AC-1 | 新建 BO 不写任何租户/身份代码，插入后 `uid` 非空且格式合法 |
-| AC-2 | 并发插入 10,000 条，`uid` 无重复、无空洞（允许跳号但须单调） |
+| AC-2 | 并发插入 10,000 条，`uid` 无重复；同一毫秒内生成亦不冲突（ULID 随机段） |
 | AC-3 | 两个实例（不同 `instance_code`）生成的 uid 集合无交集 |
 | AC-4 | 尝试更新 `uid` → 被拒绝且记录审计 |
 | AC-5 | 跨边界引用指向行表 → CI 失败并给出对象名 |
@@ -153,13 +157,119 @@
 |---|---|
 | 全量加列导致 schema 漂移 | 生成器统一改，`schema-check.yml` 已有漂移检测 |
 | 索引拖慢写入 | S1 后跑写入基准，超过 5% 则只对 `exchangeable` 建索引 |
-| 历史数据跨表 uid 冲突 | 回填按全局序列单调生成，天然不冲突 |
+| 历史数据跨表 uid 冲突 | 回填用进程内 ULID（全局唯一），回填前后各做一次唯一性校验 |
 | 有人把 `uid` 当业务主键使用 | 文档 + 代码评审；`uid` 不出现在任何 UI 主键位置 |
 | 实例码填错导致撞号 | 启动时校验格式；跨实例联调时校验前缀集合 |
 
-## 11. 开放问题（需拍板）
+## 11. 原开放问题的建议答案（含行业依据）
 
-1. **11 个边界对象是否完整**：寻源 RFQ、付款申请是否单独设单据头？
-2. **`type_code` 命名规则**：按 `semantics.category` 派生，还是人工登记表？
-3. **内部对象是否也建唯一索引**：FR-1 要求全量有列，但索引可按对象分级（建议全建，规模可接受）。
-4. **`uid` 是否对外暴露**：建议 API 只读、不用于 URL 路径（避免与现有 `id` 路径混用）。
+| TBD | 建议 | 依据 |
+|---|---|---|
+| 11 个边界对象是否完整 | **先按 11 个定稿**；RFQ、付款申请在各自模块立项时再申报 `exchangeable` | 申报可增量（`exchangeable` 与 uid 解耦），不阻塞 S1；先定能避免「凭想象补单」 |
+| `type_code` 派生还是登记 | **人工登记表**（含保留位与冲突仲裁） | Salesforce 的 keyPrefix 由平台分配、开发者不可自选，且无公开改名入口——说明「名字一旦对外就是契约」，不能靠派生（`semantics.category` 改名会导致已发出的 uid 语义漂移） |
+| 内部对象是否建唯一索引 | **全量建**；S1 后做写入基准，p95 退化 > 5% 再降级为「仅 `exchangeable` 建」 | 当前 198 MiB 规模索引成本可忽略；但先量测再承诺 |
+| `uid` 是否对外暴露 | **API 只读字段 + 支持 `?uid=` 过滤**，不进 URL 路径 | FHIR 用绝对 URL 引用、Stripe 用 id 做路径，两者都成立；我们不进路径是为了避免与现有 `/id` 路由并存造成两套语义 |
+
+## 12. 缺口补充条款（v1.1 新增）
+
+以下 9 条是核实头部产品后补的，v1.0 均未覆盖。
+
+### 12.1 类型码注册表
+- `type_code` 由 `meta/uid_type_codes.yaml` 登记，**新增对象必须登记，未登记则 schema 生成失败**；
+- 保留段 `SY`/`ST`/`TS` 不可分配；同一 `type_code` 不得映射两个表；
+- 对象废弃后 `type_code` **永久保留**（不复用），避免历史 uid 指向新语义。
+
+### 12.2 墓碑与别名（合并 / 拆分）
+- 合并时**保留主对象 uid**，被合并对象写墓碑：`uid_alias(alias_uid, canonical_uid, reason, created_at)`；
+- 别名解析**只允许一层**，禁止链式（A→B→C）；解析不到即视为无效引用；
+- 拆分实例时**保留原 uid**（§6.5），新对象用新实例码；旧实例码进入 `retired_instance_codes` 列表，用于识别历史数据。
+
+依据：GitLab 的路径 redirect 只在原路径未被占用时有效；Salesforce merge 用 `masterRecordId` 指向主记录、旧 ID 不自动重定向——**重定向是有条件的，不能当永久保证**。
+
+### 12.3 版本与身份分离
+- `uid` **不含版本**；版本独立为 `doc_version`（整数，每次业务变更 +1）；
+- 跨边界消息体为 `(uid, doc_version, action)`，接收方以 `(uid, doc_version, action)` 做幂等键；
+- 并发更新用 `If-Match: <doc_version>` 语义，冲突返回 409 而非覆盖。
+
+依据：FHIR 的 `meta.versionId` 映射为弱 ETag，身份是 `type + logical id`，版本不属于身份。
+
+### 12.4 幂等窗口写死
+- 窗口 **7 天**（Stripe 为 ≥24 小时，我们取更长以覆盖对账周期）；
+- 窗口内重复请求：返回**首次**的状态码与响应体；
+- 同 key 但参数哈希不同：**409**，不执行；
+- 窗口外：**409 + 提示重新取号**，不做“静默重放”。
+
+### 12.5 送达凭证（不能以 HTTP 200 结案）
+- 新增 `collab_receipt(uid, doc_version, action, receiver_instance, receipt_type, payload_hash, received_at, signed)`；
+- `RemotePort` 发送后进入 `sent`；收到回执才转 `accepted`；超时 → `disputed`；
+- 跨租户场景要求**签名回执**（对应 AS2 MDN / Peppol AS4 的非否认回执）。
+
+### 12.6 引用完整性
+- **同库**：引用列删除策略三选一并显式声明（`restrict` / `set_null` / `cascade`），**禁止默认 cascade**；Salesforce 的 lookup 默认是 `SetNull`，与我们「默认保守」一致；
+- **跨库**：软引用无外键，靠每日**悬空检测**任务（`source_doc_uid` 解析不到 → 记入 `dangling_refs`）；
+- 悬空引用**不阻断读取**，但**阻断确认/关闭动作**（避免带着断链推进流程）。
+
+### 12.7 uid 生成不得依赖 DB 事务
+`NumberSequenceEngine.allocate()` 在事务内直接抛错，因此 uid 必须进程内生成（§4.1）。这条是**实现约束**，不是偏好——任何「用号段表发 uid」的方案都不可行。
+
+### 12.8 `exchangeable` 的撤销
+- 撤销前必须校验**外部引用计数为 0**（含 `collab_receipt` 与 `dangling_refs`）；
+- 撤销后历史引用**只读保留**，不删除；
+- 撤销记录写入 schema 变更历史，CI 对「撤销后仍被引用」报错。
+
+### 12.9 可观测指标
+| 指标 | 阈值 |
+|---|---|
+| uid 生成失败率 | > 0 即告警 |
+| uid 唯一性冲突 | > 0 即告警（说明并发或导入异常） |
+| 悬空引用数 | 日增 > 0 需排查 |
+| 回执超时数 | 超 30 分钟未回执即计入 |
+| 幂等 409 率 | 突增说明上游重试风暴 |
+
+## 13. 实现细化（按 S1–S4 拆到文件）
+
+### S1 身份落地（不改变业务行为）
+
+| 步骤 | 触点 | 说明 |
+|---|---|---|
+| 1 | 新增 `meta/core/uid.py` | `new_uid(type_code)` / `parse_uid(uid)` / `is_valid_uid()`；`INSTANCE_CODE` 缺失即 `raise` |
+| 2 | `meta/core/schema_generator.py` | 在 `resolve_tenancy()` 旁新增 `resolve_system_fields()`，为 `tenant` 对象追加 `uid` + 唯一索引；`platform`/`exempt` 跳过 |
+| 3 | `meta/core/sql_adapters.py` | `insert` / `batch_insert` 在 tenant 盖章旁盖 uid；显式传入时校验格式与唯一性；`update` 路径把 `uid` 列入禁止改写字段 |
+| 4 | 新增 `tools/backfill_uids.py` | 按 `created_at, id` 升序、`WHERE uid IS NULL`、每批 1000；`--check` 只统计不写 |
+| 5 | SQLite 约束顺序 | 先 `ADD COLUMN`（可空）→ 回填 → 用 `rebuild_table_with_checks` 重建为 `NOT NULL`；否则存量行无法满足 NOT NULL |
+| 6 | 新增测试 | `test_uid_identity.py`（格式/唯一/不可变/批量盖章/回填幂等）、`test_schema_uid_column.py` |
+| 7 | 验收 | AC-1 / AC-2 / AC-3 / AC-6 / AC-7 |
+
+### S2 可交换性
+
+| 步骤 | 触点 | 说明 |
+|---|---|---|
+| 1 | `meta/core/bo_schema_loader.py` | 解析 `exchangeable`，默认 `False` |
+| 2 | 新增 `tools/validate_exchangeable.py` | 三条申报条件（状态字段/单号列/行子表）+ `type_code` 已登记 |
+| 3 | `.github/workflows/schema-check.yml` | 增加「跨边界引用只能指向 exchangeable」扫描 |
+| 4 | 测试 | 负例：引用行表 → 失败；未登记 type_code → 失败 |
+| 5 | 验收 | AC-4 / AC-5 |
+
+### S3 引用口径统一
+
+| 步骤 | 触点 | 说明 |
+|---|---|---|
+| 1 | 读路径 | 优先 `source_doc_uid`，为空时回退 `source_doc_no`（兼容期） |
+| 2 | 写路径 | 统一写 `source_doc_uid` |
+| 3 | 对照表 | 生成「业务键 → uid」映射，供历史数据转换 |
+| 4 | 验收 | AC-8（导出→导入 uid 不变） |
+
+### S4 协作端口骨架
+
+| 步骤 | 触点 | 说明 |
+|---|---|---|
+| 1 | 新增 `meta/core/collaboration_port.py` | 协议 + `LocalPort`；`RemotePort` 仅留接口，抛 `NotImplementedError` |
+| 2 | 新增 `collab_receipt` 表 | §12.5 字段 |
+| 3 | 契约测试 | 同一组用例参数化跑 Local（全绿）与 Remote（skip） |
+| 4 | 验收 | AC-10 |
+
+## 14. 仍需你拍板（其余已给建议）
+
+1. **实例码命名**：建议 `地区+序号`（如 `SZ01`），长度上限 8；一旦分配不可回收（拆分后旧码进退役列表）。
+2. **`type_code` 是否暴露给客户**：若会出现在对外接口/导出文件里，需要一次命名评审——它比 uid 主体更难改。
+3. **是否接受 uid 不可读**：打印、客服沟通仍用业务单号；若业务希望「客户能看懂的全局号」，则需另设对外编号，不与 uid 混用。
