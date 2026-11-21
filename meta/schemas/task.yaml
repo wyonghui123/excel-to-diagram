@@ -270,5 +270,281 @@ indexes:
     fields: [doc_ref_type, doc_ref_id, status]
     description: 审批在途判重（type=approval + 单据 + 非终态）
 
+# [R1 2026-11-21] 任务状态机声明化（spec §5.7 第一步）：
+# 状态目录与迁移边是本对象生命周期的唯一事实源；`task_state_machine.py` 读此
+# 声明构建 TRANSITIONS / TERMINAL_STATES。守卫实现仍在代码（§5.7 第 2 步未做），
+# 守卫名通过规则的 `semantics.custom.guard` 关联到 `GUARDS`。
+states:
+  - code: pending
+    label: 待调度
+    category: initial
+    seq: 1
+  - code: ready
+    label: 就绪
+    seq: 2
+  - code: claimed
+    label: 已认领
+    seq: 3
+  - code: in_progress
+    label: 执行中
+    seq: 4
+  - code: blocked
+    label: 阻塞
+    seq: 5
+  - code: waiting_approval
+    label: 待审批
+    seq: 6
+  - code: done
+    label: 已完成
+    category: terminal
+    seq: 7
+  - code: failed
+    label: 已失败
+    seq: 8
+  - code: cancelled
+    label: 已取消
+    category: terminal
+    seq: 9
+  - code: skipped
+    label: 已跳过
+    category: terminal
+    seq: 10
+  - code: dead
+    label: 死信
+    seq: 11
+
+# 迁移表（§7.2 mermaid 18 条 + §9.13.4.2-3 取消出边 4 条 = 22 条）
+rules:
+  - id: task_pending_to_ready
+    name: 调度就绪
+    type: state_transition
+    state_field: status
+    from_states: [pending]
+    to_state: ready
+    triggers: [before_update]
+    description: 引擎调度器；发 task.ready 事件，进入分配队列
+    semantics:
+      custom:
+        guard: deps_satisfied
+
+  - id: task_pending_to_cancelled
+    name: 取消（待调度）
+    type: state_transition
+    state_field: status
+    from_states: [pending]
+    to_state: cancelled
+    triggers: [before_update]
+    description: 创建者/引擎取消
+
+  - id: task_ready_to_claimed
+    name: 认领
+    type: state_transition
+    state_field: status
+    from_states: [ready]
+    to_state: claimed
+    triggers: [before_update]
+    description: human 抢单 / 引擎自动分派；记 claim 人与时间
+    semantics:
+      custom:
+        guard: claimable
+
+  - id: task_ready_to_skipped
+    name: 条件边跳过
+    type: state_transition
+    state_field: status
+    from_states: [ready]
+    to_state: skipped
+    triggers: [before_update]
+    description: 引擎（条件边判定）；通知依赖方按 skipped 语义处理
+    semantics:
+      custom:
+        guard: edge_condition_failed
+
+  - id: task_ready_to_cancelled
+    name: 取消（就绪）
+    type: state_transition
+    state_field: status
+    from_states: [ready]
+    to_state: cancelled
+    triggers: [before_update]
+    description: 创建者/管理员取消
+
+  - id: task_claimed_to_in_progress
+    name: 开始执行
+    type: state_transition
+    state_field: status
+    from_states: [claimed]
+    to_state: in_progress
+    triggers: [before_update]
+    description: executor 接手；注入 trace span
+
+  - id: task_claimed_to_ready
+    name: 认领回收
+    type: state_transition
+    state_field: status
+    from_states: [claimed]
+    to_state: ready
+    triggers: [before_update]
+    description: 引擎自动回收；通知原认领人
+    semantics:
+      custom:
+        guard: claim_timed_out
+
+  - id: task_claimed_to_cancelled
+    name: 取消（已认领）
+    type: state_transition
+    state_field: status
+    from_states: [claimed]
+    to_state: cancelled
+    triggers: [before_update]
+    description: 创建者/管理员取消
+
+  - id: task_in_progress_to_waiting_approval
+    name: 进入审批
+    type: state_transition
+    state_field: status
+    from_states: [in_progress]
+    to_state: waiting_approval
+    triggers: [before_update]
+    description: executor（needs_review / interrupt / 人工提交）；生成审核子任务
+    semantics:
+      custom:
+        guard: reviewer_configured
+
+  - id: task_waiting_approval_to_in_progress
+    name: 驳回返修
+    type: state_transition
+    state_field: status
+    from_states: [waiting_approval]
+    to_state: in_progress
+    triggers: [before_update]
+    description: 审核人驳回返修；审核意见写入 WORKLOG
+    semantics:
+      custom:
+        guard: review_permission
+
+  - id: task_waiting_approval_to_done
+    name: 审核通过
+    type: state_transition
+    state_field: status
+    from_states: [waiting_approval]
+    to_state: done
+    triggers: [before_update]
+    description: 审核人通过
+    semantics:
+      custom:
+        guard: approve_authorized
+
+  - id: task_waiting_approval_to_failed
+    name: 审核拒绝
+    type: state_transition
+    state_field: status
+    from_states: [waiting_approval]
+    to_state: failed
+    triggers: [before_update]
+    description: 审核人拒绝且不可返修
+    semantics:
+      custom:
+        guard: review_permission
+
+  - id: task_waiting_approval_to_cancelled
+    name: 取消（待审批）
+    type: state_transition
+    state_field: status
+    from_states: [waiting_approval]
+    to_state: cancelled
+    triggers: [before_update]
+    description: 创建者/管理员取消
+
+  - id: task_in_progress_to_blocked
+    name: 阻塞
+    type: state_transition
+    state_field: status
+    from_states: [in_progress]
+    to_state: blocked
+    triggers: [before_update]
+    description: executor（外部等待/依赖失败）
+
+  - id: task_blocked_to_in_progress
+    name: 阻塞解除
+    type: state_transition
+    state_field: status
+    from_states: [blocked]
+    to_state: in_progress
+    triggers: [before_update]
+    description: 引擎（阻塞解除）
+
+  - id: task_in_progress_to_done
+    name: 执行完成
+    type: state_transition
+    state_field: status
+    from_states: [in_progress]
+    to_state: done
+    triggers: [before_update]
+    description: executor 完成；outputs 回写，触发下游 deps 重算
+    semantics:
+      custom:
+        guard: acceptance_passed
+
+  - id: task_in_progress_to_failed
+    name: 执行失败
+    type: state_transition
+    state_field: status
+    from_states: [in_progress]
+    to_state: failed
+    triggers: [before_update]
+    description: executor 异常 / timeout / cancel；按 retry_policy 判定后续
+
+  - id: task_in_progress_to_cancelled
+    name: 取消（执行中）
+    type: state_transition
+    state_field: status
+    from_states: [in_progress]
+    to_state: cancelled
+    triggers: [before_update]
+    description: 创建者/引擎（若可中断）
+
+  - id: task_failed_to_ready
+    name: 重试就绪
+    type: state_transition
+    state_field: status
+    from_states: [failed]
+    to_state: ready
+    triggers: [before_update]
+    description: 引擎（retry 未超限，指数退避）
+    semantics:
+      custom:
+        guard: retry_available
+
+  - id: task_failed_to_dead
+    name: 转死信
+    type: state_transition
+    state_field: status
+    from_states: [failed]
+    to_state: dead
+    triggers: [before_update]
+    description: 引擎（retry 超限）；死信 + 告警
+    semantics:
+      custom:
+        guard: retry_exhausted
+
+  - id: task_failed_to_cancelled
+    name: 取消（已失败）
+    type: state_transition
+    state_field: status
+    from_states: [failed]
+    to_state: cancelled
+    triggers: [before_update]
+    description: 创建者/管理员取消
+
+  - id: task_dead_to_ready
+    name: 死信重放
+    type: state_transition
+    state_field: status
+    from_states: [dead]
+    to_state: ready
+    triggers: [before_update]
+    description: 人工干预后重放
+
 ui_view_config:
   skip_auto_menu: true

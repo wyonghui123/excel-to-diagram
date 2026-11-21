@@ -378,3 +378,43 @@ class TestTaskActions:
         assert "delegate" not in default
         assert "delegate" in full
         assert "release" not in full   # claimed 专用（allowed_from 先于 available 过滤）
+
+
+class TestYamlDeclaration:
+    """[R1 2026-11-21] task.yaml 为状态机唯一事实源（spec §5.7 第一步）"""
+
+    def _yaml(self):
+        import yaml
+        from pathlib import Path
+
+        path = Path(__file__).resolve().parents[1] / "schemas" / "task.yaml"
+        return yaml.safe_load(path.read_text(encoding="utf-8"))
+
+    def test_states_and_transitions_declared_in_yaml(self):
+        """TC-TSM-060: YAML states/迁移边与 spec 期望集合一致（代码由其派生）"""
+        data = self._yaml()
+        states = {s["code"]: s.get("category", "normal") for s in data["states"]}
+        assert set(states) == TASK_STATES == EXPECTED_STATES
+        assert {c for c, cat in states.items() if cat == "terminal"} == TERMINAL_STATES
+
+        rules = [r for r in data["rules"] if r["type"] == "state_transition"]
+        assert len(rules) == len({r["id"] for r in rules}) == len(EXPECTED_TRANSITIONS)
+        edges = {(from_state, r["to_state"])
+                 for r in rules for from_state in r["from_states"]}
+        assert edges == EXPECTED_TRANSITIONS
+
+    def test_guard_names_declared_in_yaml(self):
+        """TC-TSM-061: 守卫名经 semantics.custom.guard 声明，与代码守卫表一致"""
+        data = self._yaml()
+        declared = {}
+        for rule in data["rules"]:
+            if rule["type"] != "state_transition":
+                continue
+            guard = ((rule.get("semantics") or {}).get("custom") or {}).get("guard")
+            for from_state in rule["from_states"]:
+                declared[(from_state, rule["to_state"])] = guard
+        actual = {(r.from_state, r.to_state): r.guard for r in TRANSITION_TABLE}
+        assert actual == declared
+        for guard in declared.values():
+            if guard:
+                assert guard in GUARDS

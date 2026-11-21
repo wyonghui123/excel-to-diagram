@@ -9,6 +9,8 @@
 
 分层纪律:
 - 状态集合单一事实源：直接引用 `task_schema.TASK_STATUSES`，不另立副本。
+- 迁移边与终态单一事实源：`meta/schemas/task.yaml` 的 `states:` + `rules:`
+  （type=state_transition，[R1 2026-11-21] spec §5.7 第一步）。
 - 守卫 **fail-closed**：上下文缺字段 = 拒绝（宁可拦住，不可放行越权）。
 - 守卫**不看库**：所有外部事实（deps 状态、候选池、超时秒数……）由调用方
   （引擎 A4/A5）查好后放进 `TransitionContext`——本模块因此可单测、无副作用。
@@ -22,14 +24,11 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Callable, Dict, FrozenSet, Optional, Tuple
 
+from meta.core.models import RuleType
 from meta.core.task_schema import TASK_STATUSES
 
-# 状态全集（单一事实源：task_schema）
+# 状态全集（单一事实源：task_schema.TASK_STATUSES；YAML states 必须与之对齐）
 TASK_STATES: FrozenSet[str] = frozenset(TASK_STATUSES)
-
-# 终态：进入后不再有出边（§7.2 mermaid 中 done / cancelled / skipped 指向 [*]）
-# 注意：`dead` 不是终态——`dead --> ready: 人工干预后重放`
-TERMINAL_STATES: FrozenSet[str] = frozenset({"done", "cancelled", "skipped"})
 
 
 class TaskTransitionError(Exception):
@@ -48,41 +47,46 @@ class TransitionRule:
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# 迁移表（§7.2 mermaid 18 条 + §9.13.4.2-3 补齐取消出边 4 条 = 22 条；不发明）
+# 迁移表（[R1 2026-11-21] spec §5.7 第一步：唯一事实源 = meta/schemas/task.yaml）
+# 守卫实现仍在本模块（§5.7 第 2 步未做），守卫名由规则的 semantics.custom.guard 声明。
 # ─────────────────────────────────────────────────────────────────────────────
 
-TRANSITION_TABLE: Tuple[TransitionRule, ...] = (
-    TransitionRule("pending", "ready", "引擎调度器", "deps_satisfied",
-                   "发 task.ready 事件；进入分配队列"),
-    TransitionRule("pending", "cancelled", "创建者/引擎", None, ""),
-    TransitionRule("ready", "claimed", "human 抢单 / 引擎自动分派", "claimable",
-                   "记 claim 人与时间"),
-    TransitionRule("ready", "skipped", "引擎（条件边判定）", "edge_condition_failed",
-                   "通知依赖方按 skipped 语义处理"),
-    TransitionRule("ready", "cancelled", "创建者/管理员（取消）", None, ""),
-    TransitionRule("claimed", "in_progress", "executor", None, "注入 trace span"),
-    TransitionRule("claimed", "ready", "引擎（自动回收）", "claim_timed_out",
-                   "回收进入队列，通知原认领人"),
-    TransitionRule("claimed", "cancelled", "创建者/管理员（取消）", None, ""),
-    TransitionRule("in_progress", "waiting_approval", "executor（needs_review / interrupt / 人工提交）",
-                   "reviewer_configured", "生成审核子任务（human + type=approval）"),
-    TransitionRule("waiting_approval", "in_progress", "审核人（驳回返修）", "review_permission",
-                   "审核意见写入 WORKLOG"),
-    TransitionRule("waiting_approval", "done", "审核人（通过）", "approve_authorized", ""),
-    TransitionRule("waiting_approval", "failed", "审核人（拒绝且不可返修）", "review_permission", ""),
-    TransitionRule("waiting_approval", "cancelled", "创建者/管理员（取消）", None, ""),
-    TransitionRule("in_progress", "blocked", "executor（外部等待/依赖失败）", None, ""),
-    TransitionRule("blocked", "in_progress", "引擎（阻塞解除）", None, ""),
-    TransitionRule("in_progress", "done", "executor 完成", "acceptance_passed",
-                   "outputs 回写；触发下游 deps 重算"),
-    TransitionRule("in_progress", "failed", "executor 异常 / timeout / cancel", None,
-                   "按 retry_policy 判定：未超限 → ready，超限 → dead"),
-    TransitionRule("in_progress", "cancelled", "创建者/引擎（若可中断）", None, ""),
-    TransitionRule("failed", "ready", "引擎（retry 未超限，指数退避）", "retry_available", ""),
-    TransitionRule("failed", "dead", "引擎（retry 超限）", "retry_exhausted",
-                   "死信 + 告警"),
-    TransitionRule("failed", "cancelled", "创建者/管理员（取消）", None, ""),
-    TransitionRule("dead", "ready", "人工干预后重放", None, ""),
+def _load_declared_task_meta():
+    """读取 task.yaml 声明的状态目录与迁移边；缺失/漂移即启动失败。"""
+    from meta.services.state_rule_meta import get_meta_object
+
+    meta_object = get_meta_object('task')
+    if meta_object is None:
+        raise RuntimeError('任务状态机元数据缺失：meta/schemas/task.yaml')
+    declared = frozenset(
+        state.code for state in (getattr(meta_object, 'states', None) or []))
+    if declared != TASK_STATES:
+        raise RuntimeError(
+            'task.yaml states 与 TASK_STATUSES 不一致：%r'
+            % sorted(declared ^ TASK_STATES))
+    return meta_object
+
+
+def _guard_name(rule) -> Optional[str]:
+    semantics = getattr(rule, 'semantics', None)
+    custom = getattr(semantics, 'custom', None) or {}
+    return custom.get('guard') or None
+
+
+_TASK_META = _load_declared_task_meta()
+
+# 终态：进入后不再有出边（done / cancelled / skipped；dead 可人工重放故非终态）
+TERMINAL_STATES: FrozenSet[str] = frozenset(
+    state.code for state in (getattr(_TASK_META, 'states', None) or [])
+    if state.category == 'terminal'
+)
+
+TRANSITION_TABLE: Tuple[TransitionRule, ...] = tuple(
+    TransitionRule(from_state, rule.to_state, rule.name,
+                   _guard_name(rule), rule.description)
+    for rule in (getattr(_TASK_META, 'rules', None) or [])
+    if getattr(rule, 'rule_type', None) == RuleType.STATE_TRANSITION
+    for from_state in (rule.from_states or [])
 )
 
 # 索引：from → {to...}

@@ -95,6 +95,18 @@ def test_same_status_is_skipped():
         _meta('sales_order'), {'status': 'draft'}, {'status': 'draft'})
 
 
+class _TaskMachineStub:
+    """无 YAML state_transition 规则、但 requires_state_machine=True 的回落对象。"""
+
+    id = 'task'
+    name = '任务'
+    rules = []
+
+    @staticmethod
+    def requires_state_machine():
+        return True
+
+
 def test_task_fallback_rejects_illegal_transition():
     from meta.core.task_state_machine import TRANSITIONS
 
@@ -107,7 +119,7 @@ def test_task_fallback_rejects_illegal_transition():
 
     with pytest.raises(StateMachineViolationError) as exc_info:
         check_declared_state_transition(
-            _meta('task'), {'status': old_state}, {'status': illegal_target})
+            _TaskMachineStub(), {'status': old_state}, {'status': illegal_target})
 
     detail = exc_info.value.details[0]
     assert detail['reason'] == 'task_state_machine'

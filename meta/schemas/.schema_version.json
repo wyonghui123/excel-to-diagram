@@ -4935,7 +4935,7 @@
       "table": "supplier_response_lines"
     },
     "task": {
-      "hash": "1099ee91bb56bbdfd59aeeb3bfa07707",
+      "hash": "5be69bdee693bad6a2022d059bd5b67f",
       "fields": [
         "id",
         "code",
@@ -5817,5 +5817,5 @@
       "table": "work_order_operations"
     }
   },
-  "last_sync": "2026-11-21T10:27:56.462681"
+  "last_sync": "2026-11-21T11:27:15.901566"
 }
