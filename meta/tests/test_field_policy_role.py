@@ -245,3 +245,63 @@ def test_no_field_policies_behavior_unchanged():
     engine = FieldPolicyEngine(_build_object())
     assert engine.is_field_editable("remark", _ctx(roles=["auditor"])) is True
     assert engine.is_field_editable("amount", _ctx(state="submitted")) is False
+
+
+# ---------------------------------------------------------------------------
+# [R2b 2026-11-21] `field_policies` 列表形态的角色维度
+# ---------------------------------------------------------------------------
+
+def _inline_yaml(**overrides):
+    data = {
+        "id": "po_inline_role",
+        "name": "列表角色策略",
+        "table_name": "po_inline_role",
+        "fields": [
+            {"id": "amount", "name": "金额", "type": "string"},
+            {"id": "remark", "name": "备注", "type": "string"},
+        ],
+        "rules": [{
+            "id": "po_submit", "name": "提交", "type": "state_transition",
+            "state_field": "status", "from_states": ["draft"], "to_state": "submitted",
+        }],
+        "states": [{"code": "draft", "label": "草稿", "category": "initial"},
+                   {"code": "submitted", "label": "已提交"}],
+    }
+    data.update(overrides)
+    return data
+
+
+def test_inline_list_role_effect_applies_only_to_matching_role():
+    """② 列表形态 when.role 生效，且只对命中角色起作用。"""
+    from meta.core.yaml_loader import parse_meta_object
+
+    obj = parse_meta_object(_inline_yaml(field_policies=[{
+        "id": "gross_amount_hidden_for_viewer",
+        "fields": ["remark"],
+        "when": {"role": ["viewer"]},
+        "effect": "hidden",
+    }]))
+    engine = FieldPolicyEngine(obj)
+    assert engine.is_field_visible("remark", _ctx(roles=["viewer"])) is False
+    assert engine.is_field_visible("remark", _ctx(roles=["clerk"])) is True
+
+
+def test_inline_list_role_cannot_relax_state_matrix():
+    """② 列表形态角色策略只能收紧：不解除状态矩阵的 hidden。"""
+    from meta.core.yaml_loader import parse_meta_object
+
+    obj = parse_meta_object(_inline_yaml(
+        state_field_policies={"submitted": {"hidden": ["remark"]}},
+        field_policies=[{
+            "fields": ["amount"],
+            "when": {"role": ["viewer"]},
+            "effect": "required",
+        }],
+    ))
+    engine = FieldPolicyEngine(obj)
+    viewer = _ctx(state="submitted", roles=["viewer"])
+    assert engine.is_field_visible("remark", viewer) is False
+    assert engine.is_field_required("remark", viewer) is False
+    # 角色维度收紧在未受状态矩阵约束的字段上生效
+    assert engine.is_field_required("amount", _ctx(state="draft", roles=["viewer"])) is True
+    assert engine.is_field_required("amount", _ctx(state="draft", roles=["clerk"])) is False

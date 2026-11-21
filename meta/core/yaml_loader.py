@@ -3859,7 +3859,41 @@ def parse_meta_object(data: Dict[str, Any], source_file: str = "") -> MetaObject
     _validate_state_declarations(obj, source_file)
     # [S7.1/S7.2 2026-11-06] 事实单据六件套 + 对象级字段策略声明。
     obj.document_profile = parse_document_profile(obj, data, source_file)
-    obj.field_policies = data.get("field_policies") or {}
+    # [R2b 2026-11-21] `field_policies` 支持两种形态（同一键按结构自动区分）：
+    #   · 映射形态 = 旧语法（字段 → editable/visible/required[{when,value}]）；
+    #   · 列表形态 = 统一语法（`fields` + `when{state,role}` + `effect`）。
+    raw_field_policies = data.get("field_policies")
+    if isinstance(raw_field_policies, list):
+        from meta.core.field_policy_model import parse_inline_field_policies
+
+        policy_field_ids = {f.id for f in obj.fields}
+        if obj.aspects:
+            aspect_index = _aspect_field_ids_by_name(_resolve_schema_dir(source_file))
+            for aspect_name in obj.aspects:
+                policy_field_ids |= aspect_index.get(str(aspect_name), set())
+        legacy_fields: Dict[str, str] = {}
+        for state, policy in obj.state_field_policies.items():
+            for kind in ("hidden", "readonly", "required"):
+                for field_id in getattr(policy, kind, []) or []:
+                    legacy_fields.setdefault(
+                        str(field_id), "state_field_policies.{0}.{1}".format(state, kind))
+        obj.inline_field_policies = parse_inline_field_policies(
+            raw_field_policies, obj.id, policy_field_ids, source_file,
+            legacy_fields=legacy_fields)
+        obj.field_policies = {}
+    else:
+        obj.field_policies = raw_field_policies or {}
+
+    # [R2b 2026-11-21] 旧 `state_field_policies` 的弃用告警：开关控制，默认关闭
+    # （FIELD_POLICY_LEGACY_WARN，见 meta/core/feature_flags.py），避免逐对象刷屏。
+    if obj.state_field_policies:
+        from meta.core.feature_flags import is_enabled
+        if is_enabled("FIELD_POLICY_LEGACY_WARN"):
+            logger.warning(
+                "[R2] %s: state_field_policies 已弃用，请迁移为 field_policies 列表语法"
+                "（fields + when{state} + effect）%s",
+                obj.id, " (文件: {0})".format(source_file) if source_file else "")
+
     # [R2 2026-11-20] 两套字段策略声明归一后的冲突校验：
     # 同一 fields + when 同时 hidden 与 required → 加载期报错（隐藏字段不可能必填）。
     from meta.core.field_policy_model import (

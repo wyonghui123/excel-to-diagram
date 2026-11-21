@@ -228,3 +228,132 @@ def test_purchase_order_pilot_declared():
     assert "payment_term_id" in obj.state_field_policies["closed"].readonly
     # 草稿未声明矩阵 ⇒ 行为不变
     assert "draft" not in obj.state_field_policies
+
+
+# ---------------------------------------------------------------------------
+# [R2b 2026-11-21] `field_policies` 列表形态（统一语法 + when 维度）
+# ---------------------------------------------------------------------------
+
+def _inline_yaml(**overrides):
+    data = {
+        "id": "po_inline",
+        "name": "列表策略",
+        "table_name": "po_inline",
+        "fields": [
+            {"id": "amount", "name": "金额", "type": "string"},
+            {"id": "remark", "name": "备注", "type": "string"},
+        ],
+        "rules": [{
+            "id": "po_confirm", "name": "确认", "type": "state_transition",
+            "state_field": "status", "from_states": ["draft"], "to_state": "confirmed",
+        }],
+        "states": [{"code": "draft", "label": "草稿", "category": "initial"},
+                   {"code": "confirmed", "label": "已确认"}],
+    }
+    data.update(overrides)
+    return data
+
+
+def test_inline_list_state_effect_applies():
+    """① 列表形态按 when.state 生效，并经归一器（source='inline'）复用。"""
+    from meta.core.field_policy_model import normalize_field_policies
+
+    obj = parse_meta_object(_inline_yaml(field_policies=[{
+        "id": "amount_locked_when_confirmed",
+        "fields": ["amount", "remark"],
+        "when": {"state": ["confirmed"]},
+        "effect": "readonly",
+        "allow_override": False,
+    }]))
+    entries = normalize_field_policies(obj).entries
+    assert any(
+        e.fields == ("amount", "remark")
+        and e.effect == "readonly"
+        and e.when_states == ("confirmed",)
+        and e.source == "inline"
+        and e.allow_override is False
+        for e in entries
+    )
+    engine = FieldPolicyEngine(obj)
+    assert engine.is_field_editable("amount", _ctx("confirmed")) is False
+    assert engine.is_field_editable("amount", _ctx("draft")) is True
+
+
+def test_inline_and_state_field_policies_same_field_fails_fast():
+    """③ 同一字段同时被列表形态与旧 state_field_policies 约束 → 加载期报错。"""
+    with pytest.raises(ValueError, match="同时被 state_field_policies"):
+        parse_meta_object(_inline_yaml(
+            state_field_policies={"confirmed": {"readonly": ["amount"]}},
+            field_policies=[{
+                "fields": ["amount"],
+                "when": {"state": ["draft"]},
+                "effect": "readonly",
+            }],
+        ))
+
+
+def test_inline_invalid_effect_fails_fast():
+    """④ effect 只允许 hidden / readonly / required。"""
+    with pytest.raises(ValueError, match="effect"):
+        parse_meta_object(_inline_yaml(field_policies=[{
+            "fields": ["amount"], "when": {"state": ["confirmed"]},
+            "effect": "editable",
+        }]))
+
+
+def test_inline_missing_when_fails_fast():
+    """④ when 必须至少含 state 或 role。"""
+    with pytest.raises(ValueError, match="when"):
+        parse_meta_object(_inline_yaml(field_policies=[{
+            "fields": ["amount"], "effect": "readonly", "when": {},
+        }]))
+
+
+def test_inline_unknown_field_fails_fast():
+    """④ 字段必须属于对象。"""
+    with pytest.raises(ValueError, match="不存在的字段"):
+        parse_meta_object(_inline_yaml(field_policies=[{
+            "fields": ["ghost_field"], "when": {"state": ["confirmed"]},
+            "effect": "readonly",
+        }]))
+
+
+def test_inline_unknown_key_fails_fast():
+    """④ 未知键报错（沿用 yaml_loader 现有报错风格）。"""
+    with pytest.raises(ValueError, match="未知键"):
+        parse_meta_object(_inline_yaml(field_policies=[{
+            "fields": ["amount"], "when": {"state": ["confirmed"]},
+            "effect": "readonly", "editable": False,
+        }]))
+
+
+def test_legacy_state_field_policies_warning_toggle(caplog):
+    """⑤ 告警开关 FIELD_POLICY_LEGACY_WARN 默认关闭，打开后输出 1 条 warning。"""
+    from meta.core import feature_flags
+
+    data = _inline_yaml(state_field_policies={"confirmed": {"readonly": ["amount"]}})
+    feature_flags.clear_cache()
+    try:
+        with caplog.at_level("WARNING", logger="meta.core.yaml_loader"):
+            parse_meta_object(data)
+        assert not [r for r in caplog.records if "已弃用" in r.getMessage()]
+
+        caplog.clear()
+        feature_flags.set_flag("FIELD_POLICY_LEGACY_WARN", True)
+        with caplog.at_level("WARNING", logger="meta.core.yaml_loader"):
+            parse_meta_object(data)
+        warnings = [r for r in caplog.records if "已弃用" in r.getMessage()]
+        assert len(warnings) == 1
+    finally:
+        feature_flags.clear_cache()
+
+
+def test_legacy_mapping_field_policies_still_dict():
+    """⑥ 旧映射形态行为不变：仍以 dict 挂在 field_policies，不产生 inline 条目。"""
+    obj = parse_meta_object(_inline_yaml(field_policies={
+        "amount": {"editable": [{"when": "'clerk' in user.roles", "value": False}]},
+    }))
+    assert isinstance(obj.field_policies, dict)
+    assert obj.inline_field_policies == []
+    engine = FieldPolicyEngine(obj)
+    assert engine.is_field_editable("amount", _ctx("draft")) is True

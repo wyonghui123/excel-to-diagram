@@ -23,6 +23,7 @@ from meta.core.field_policy_model import (
     EFFECT_ORDER,
     EFFECT_READONLY,
     EFFECT_REQUIRED,
+    SOURCE_INLINE,
     SOURCE_STATE_MATRIX,
     NormalizedFieldPolicy,
     NormalizedFieldPolicySet,
@@ -138,12 +139,20 @@ class FieldPolicyEngine:
         entry: NormalizedFieldPolicy,
         context: Optional[PolicyContext]
     ) -> bool:
-        """条目是否命中当前上下文：状态维度看 state，角色/表达式维度求值 when_expr。"""
-        if entry.source == SOURCE_STATE_MATRIX:
+        """条目是否命中当前上下文：状态维度看 state，角色/表达式维度求值 when_expr。
+
+        [R2b 2026-11-21] 列表形态（source='inline'）只有 `when.state` / `when.role`
+        两个维度：state 走 `when_states` 命中；role 无表达式，直接比对 roles。
+        先判 when_expr 再判 when_roles，保持旧映射形态的表达式语义不变。
+        """
+        if entry.when_states:
             return bool(context and context.state
                         and context.state in entry.when_states)
         if entry.when_expr:
             return self._evaluate_rule(PolicyRule(when_expr=entry.when_expr), context)
+        if entry.when_roles:
+            roles = getattr(getattr(context, "user_context", None), "roles", None)
+            return bool(set(entry.when_roles) & set(roles or ()))
         return True
 
     def _resolve_effects(
@@ -249,7 +258,7 @@ class FieldPolicyEngine:
         if context.state in policy_set.state_keys:
             effects = {
                 entry.effect for entry in self._policies_for(field_id)
-                if entry.source == SOURCE_STATE_MATRIX
+                if entry.source in (SOURCE_STATE_MATRIX, SOURCE_INLINE)
                 and entry.tighten
                 and context.state in entry.when_states
             }

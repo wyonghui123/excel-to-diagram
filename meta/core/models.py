@@ -1428,6 +1428,9 @@ class MetaObject:
     document_profile: Optional['MetaDocumentProfile'] = None
     # [S7.2 2026-11-06] 对象级字段策略（含角色 when_expr）；由 FieldPolicyEngine 装载。
     field_policies: Dict[str, Any] = field(default_factory=dict)
+    # [R2b 2026-11-21] `field_policies` 列表形态（统一语法 + when 维度）解析后的条目，
+    # 由 yaml_loader 校验并挂载；FieldPolicyEngine 经归一器复用，不另写判定。
+    inline_field_policies: List[Any] = field(default_factory=list)
 
     def __post_init__(self):
         """初始化时自动应用分类模板"""

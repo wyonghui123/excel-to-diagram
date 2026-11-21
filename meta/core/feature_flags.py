@@ -52,6 +52,9 @@ DEFAULT_FLAGS = {
     # 灰度打开：USE_V2_QUERY_LIST=true 切到 ListService
     'USE_V2_QUERY_LIST': False,
     'USE_V2_QUERY_ASSOC': False,
+    # [R2b 2026-11-21] 旧 `state_field_policies` 弃用告警（默认关闭，避免逐对象刷屏）。
+    # 打开：FIELD_POLICY_LEGACY_WARN=true
+    'FIELD_POLICY_LEGACY_WARN': False,
 }
 
 

@@ -3,7 +3,9 @@
 
 加载期把两套顶层声明归一为同一列表：
   · `state_field_policies`（状态 × 字段）→ `when_states=[state]`
-  · `field_policies`（表达式/角色 × 字段）→ `when_roles` / `when_expr`
+  · `field_policies`（表达式/角色 × 字段，映射形态）→ `when_roles` / `when_expr`
+  · `field_policies` 列表形态（统一语法 + `when` 维度）→ `source='inline'`
+    （R2b 2026-11-21；由 `parse_inline_field_policies` 解析并校验）
 
 判定顺序（限制性合并）：hidden > readonly > required > 字段定义默认。
 角色策略只能比状态矩阵更严格；更宽松的声明被忽略并告警
@@ -29,6 +31,12 @@ EFFECT_ORDER = (EFFECT_HIDDEN, EFFECT_READONLY, EFFECT_REQUIRED)
 
 SOURCE_STATE_MATRIX = "state_field_policies"
 SOURCE_FIELD_POLICIES = "field_policies"
+# [R2b 2026-11-21] `field_policies` 列表形态（统一语法 + `when` 维度）的来源标记。
+SOURCE_INLINE = "inline"
+
+# 列表形态单条策略允许的键；`when` 只接受 state / role 两个维度。
+_INLINE_KEYS = ("id", "field", "fields", "when", "effect", "allow_override")
+_INLINE_WHEN_KEYS = ("state", "role")
 
 # `'viewer' in user.roles` / `"admin" in user.roles`
 _ROLE_EXPR_RE = re.compile(r"""['"]([^'"]+)['"]\s+in\s+user\.roles""")
@@ -124,6 +132,121 @@ def _role_rule_effect(kind: str, value: Any) -> Optional[Tuple[str, bool]]:
     return None
 
 
+def _text_list(raw: Any, label: str, where: str, suffix: str) -> Tuple[str, ...]:
+    """`when.state` / `when.role` 归一为字符串元组（字符串或列表均可）。"""
+    if raw is None:
+        return ()
+    if isinstance(raw, str):
+        values = [raw]
+    elif isinstance(raw, (list, tuple)):
+        values = list(raw)
+    else:
+        raise ValueError(
+            "{0} 的 {1} 必须是字符串或字符串列表{2}".format(where, label, suffix))
+    result = tuple(str(value) for value in values if str(value))
+    if not result:
+        raise ValueError("{0} 的 {1} 不能为空{2}".format(where, label, suffix))
+    return result
+
+
+def parse_inline_field_policies(
+    raw: Any,
+    object_id: str = "",
+    field_ids: Any = None,
+    source_file: str = "",
+    legacy_fields: Optional[Dict[str, str]] = None,
+) -> List[NormalizedFieldPolicy]:
+    """[R2b 2026-11-21] 解析 `field_policies` 的列表形态（统一语法 + `when` 维度）。
+
+    单条允许的键：`id` / `field` / `fields` / `when` / `effect` / `allow_override`；
+    `when` 只接受 `state` / `role`，且至少含其一。加载期 fail-fast：
+      · `effect` 必须属于 hidden / readonly / required；
+      · 字段必须属于对象（`field_ids` 为空时跳过该检查）；
+      · 同一字段不得同时被列表形态与旧 `state_field_policies` 约束
+        （`legacy_fields` 给出旧声明位置，避免隐式优先级）。
+
+    列表形态的 effect 本来就是收紧语义（不存在“放松”写法），故 `tighten=True`。
+    """
+    suffix = "（文件: {0}）".format(source_file) if source_file else ""
+    if not isinstance(raw, (list, tuple)):
+        raise ValueError(
+            "[R2] {0}: field_policies 列表形态必须是列表{1}".format(
+                object_id, suffix))
+
+    valid_fields = {str(fid) for fid in (field_ids or ())}
+    legacy = dict(legacy_fields or {})
+    entries: List[NormalizedFieldPolicy] = []
+
+    for index, item in enumerate(raw):
+        where = "[R2] {0}: field_policies[{1}]".format(object_id, index)
+        if not isinstance(item, dict):
+            raise ValueError("{0} 必须是映射{1}".format(where, suffix))
+
+        unknown = sorted(str(key) for key in item if str(key) not in _INLINE_KEYS)
+        if unknown:
+            raise ValueError(
+                "{0} 含未知键 {1}（允许 {2}）{3}".format(
+                    where, unknown, list(_INLINE_KEYS), suffix))
+
+        raw_fields = item.get("fields")
+        if raw_fields is None:
+            raw_fields = item.get("field")
+        if isinstance(raw_fields, str):
+            raw_fields = [raw_fields]
+        if not isinstance(raw_fields, (list, tuple)) or not raw_fields:
+            raise ValueError("{0} 缺少 field/fields{1}".format(where, suffix))
+        fields = tuple(str(fid) for fid in raw_fields if str(fid))
+        if not fields:
+            raise ValueError("{0} 的 field/fields 不能为空{1}".format(where, suffix))
+
+        effect = str(item.get("effect") or "")
+        if effect not in EFFECT_ORDER:
+            raise ValueError(
+                "{0} 的 effect={1!r} 非法（只允许 {2}）{3}".format(
+                    where, item.get("effect"), list(EFFECT_ORDER), suffix))
+
+        when = item.get("when")
+        if not isinstance(when, dict):
+            raise ValueError(
+                "{0} 缺少 when 映射（需至少含 state 或 role）{1}".format(where, suffix))
+        unknown_when = sorted(
+            str(key) for key in when if str(key) not in _INLINE_WHEN_KEYS)
+        if unknown_when:
+            raise ValueError(
+                "{0}.when 含未知键 {1}（允许 {2}）{3}".format(
+                    where, unknown_when, list(_INLINE_WHEN_KEYS), suffix))
+        when_states = _text_list(when.get("state"), "when.state", where, suffix)
+        when_roles = _text_list(when.get("role"), "when.role", where, suffix)
+        if not when_states and not when_roles:
+            raise ValueError(
+                "{0} 的 when 必须至少含 state 或 role 之一{1}".format(where, suffix))
+
+        missing = [fid for fid in fields if valid_fields and fid not in valid_fields]
+        if missing:
+            raise ValueError(
+                "{0} 引用了不存在的字段 {1}{2}".format(where, missing, suffix))
+
+        overlap = [fid for fid in fields if fid in legacy]
+        if overlap:
+            raise ValueError(
+                "{0} 的字段 {1} 同时被 state_field_policies（{2}）约束；"
+                "同一字段不得同时使用新旧字段策略写法（避免隐式优先级）{3}".format(
+                    where, overlap, legacy[overlap[0]], suffix))
+
+        entries.append(NormalizedFieldPolicy(
+            fields=fields,
+            effect=effect,
+            when_states=when_states,
+            when_roles=when_roles,
+            allow_override=bool(item.get("allow_override", False)),
+            source=SOURCE_INLINE,
+            rule_key="{0}.{1}.{2}".format(
+                SOURCE_INLINE, item.get("id") or index, effect),
+        ))
+
+    return entries
+
+
 def normalize_field_policies(meta_object) -> NormalizedFieldPolicySet:
     """把对象的 `state_field_policies` + `field_policies` 归一为同一列表。"""
     entries: List[NormalizedFieldPolicy] = []
@@ -142,8 +265,15 @@ def normalize_field_policies(meta_object) -> NormalizedFieldPolicySet:
                     rule_key="{0}.{1}.{2}".format(SOURCE_STATE_MATRIX, state, effect),
                 ))
 
-    declared = getattr(meta_object, "field_policies", None) or {}
-    if isinstance(declared, dict):
+    declared = getattr(meta_object, "field_policies", None)
+    if isinstance(declared, list):
+        # [R2b 2026-11-21] 列表形态（统一语法）：直接复用加载期同一解析/校验实现。
+        entries.extend(parse_inline_field_policies(
+            declared,
+            getattr(meta_object, "id", "") or "",
+            [getattr(f, "id", "") for f in (getattr(meta_object, "fields", None) or [])],
+        ))
+    elif isinstance(declared, dict):
         for field_id, spec in declared.items():
             if not isinstance(spec, dict):
                 continue
@@ -171,6 +301,14 @@ def normalize_field_policies(meta_object) -> NormalizedFieldPolicySet:
                     rule_key="{0}.{1}.{2}.{3}".format(
                         SOURCE_FIELD_POLICIES, field_id, kind, expr_text),
                 ))
+
+    # [R2b 2026-11-21] 列表形态由 yaml_loader 解析后挂在 `inline_field_policies`；
+    # 归一集合必须包含它们，并把这些状态并入 `state_keys`（供状态维度兜底判定）。
+    for entry in getattr(meta_object, "inline_field_policies", None) or []:
+        entries.append(entry)
+        if entry.when_states:
+            state_keys = state_keys + tuple(
+                state for state in entry.when_states if state not in state_keys)
 
     return NormalizedFieldPolicySet(entries=entries, state_keys=state_keys)
 
