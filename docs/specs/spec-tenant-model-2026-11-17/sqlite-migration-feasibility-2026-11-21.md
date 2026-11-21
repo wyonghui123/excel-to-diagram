@@ -60,10 +60,30 @@
 
 **实测结论（2026-11-21）**：`meta/architecture.db` 头部字节为 `write_version=1 / read_version=1`，即 **legacy rollback journal，不是 WAL**。所以当前生产实例**不能**直接跑在线基线。两条出路：
 
-1. **一次性切 WAL**：`PRAGMA journal_mode=WAL` 需短暂独占（秒级），之后所有基线/追平都可在线；这是长期解。
+1. **一次性切 WAL**：`PRAGMA journal_mode=WAL` 需短暂独占（秒级），之后所有基线/追平都可在线；**但在当前环境是禁止项，见 §3.2**。
 2. **接受停机全量**：实测裸拷贝 0.25 s，`integrity_check` 8.6 s 可在切换前对副本先做，真正的停写窗口只剩拷贝 + 少量校验。198 MiB 规模下这条路已经足够便宜。
 
-**判定**：短期用 ②（成本已实测可接受），一旦单实例超过约 1 GiB 或写入并发上升，必须切 ①。
+**判定（已按经验文档修正）**：② 不是「短期权宜」，而是**当前唯一可行路径**——WAL 在本环境属禁止项（§3.2）。因此搬迁必须按「计划停机」组织，不能对外承诺「在线迁移」。当前置条件满足后可重新评估；在此之前，实例增长只会让停机窗口线性变长，超过阈值即触发迁 PG（§5.1）。
+
+### 3.2 为什么不能「顺手切 WAL」
+
+本仓库已有三次与 WAL 直接相关的教训：
+
+| 证据 | 内容 |
+|---|---|
+| `docs/HANDOFF_LOG_SERVICE.md` §12.3 | 运维端点 `/api/manage/journal_mode` 的场景写的就是「**WAL 模式导致 disk I/O error，需远程切换到 DELETE 模式**」——WAL 是事故后的**回退目标**，不是推荐配置 |
+| `docs/spec-sqlite-corruption-fix.md` §1.1 | 该库至少损坏 4 次；识别的 6 个根因包含多进程持连接（Flask reloader、ops_server 独立写连接）、残留 `-wal`/`-shm`、运行时 `VACUUM` |
+| 同上 + 本次实测 | Python 运行时 SQLite = **3.50.4**；该版本有官方确认的 **WAL-Reset Bug**（多连接/多进程同时写或 checkpoint 时触发），3.51.3 才修复 |
+
+**结论：WAL 在当前环境是被禁止项，不是候选方案。** 切换前必须同时满足 5 个前置条件：
+
+1. SQLite ≥ 3.51.3（升级运行时或换驱动自带的 SQLite）；
+2. 单写进程（`use_reloader=False`；`ops_server` 不独立持写连接）；
+3. 数据库位于**本地 NTFS**，禁止网络盘 / 共享盘；
+4. 启动时清理孤立 `-wal` / `-shm`；
+5. 禁用运行时 `VACUUM`（改 `incremental_vacuum` 或 `VACUUM INTO`）。
+
+任何一条不满足，**保持 DELETE 模式 + 停机全量搬迁**。这也解释了为什么生产库文件头是 `1/1`：它是事故后被人为切回去的结果，不是遗漏。**擅自切 WAL 等于重放一次已知事故。**
 
 ---
 
@@ -152,6 +172,7 @@ Ghostferry 靠 binlog 持续追平；SQLite 没有 binlog。可选替代：
 | 281 张表逐表 `COUNT(*)` 对账（源 + 目标） | 0.34 s | 差异 0 |
 | 库内表总数 | 281 | 其中租户表 197 |
 | **生产库 journal_mode** | **legacy（header 1/1）** | 非 WAL → 在线基线当前不可用，见 §3.1 |
+| 运行时 SQLite 版本 | **3.50.4** | 含 WAL-Reset Bug（3.51.3 修复），是 WAL 禁止项的直接原因 |
 
 **结论修正**：**停写窗口可以压到秒级**——最贵的 `integrity_check`（8.6 s）可以在**冻结前**对目标库跑完；冻结期内只需「最后一次增量 + 逐表 COUNT 对账（0.34 s）」。所以 §5 公式里的大头不是校验，而是最后一次增量传输。
 
@@ -162,6 +183,7 @@ Ghostferry 靠 binlog 持续追平；SQLite 没有 binlog。可选替代：
 在原三条触发条件（§ rebaseline）基础上，补一条可观测指标：
 
 4. **单租户拆出的冻结窗口连续三次超过业务可接受阈值**（例如 > 30 s）→ 说明当前底座无法支撑 Silo 档位的承诺。
+5. **停机全量窗口随规模增长超过业务上限，且 WAL 的 5 个前置条件无法满足**（§3.2）→ 底座已到极限，不是优化能解决的。
 
 ---
 
@@ -184,6 +206,7 @@ Ghostferry 靠 binlog 持续追平；SQLite 没有 binlog。可选替代：
 | `sqlite3_rsync` 在本项目环境的可用性 | Windows 下需自行编译；Python `sqlite3` 模块不自带该工具，需评估是否改为「backup API 增量 + 自研页 diff」 |
 | 水位线覆盖率 | **已实测并分类**：197 张中 131 张接入 `audit_aspect`；未接入的 66 张 = 52 张声明可写 + 9 张替换式写入 + 2 张无 schema + **3 张真追加型（可豁免）**（见 §4.5） |
 | DELETE 模式的实例占比 | **已测生产主库**：`meta/architecture.db` header 为 `1/1`（legacy rollback journal），非 WAL；其余实例未逐一测量，需部署时纳入实例清单 |
+| WAL 前置条件（5 项） | **全部未满足**：运行时 3.50.4（含 WAL-Reset Bug）、库至少损坏 4 次、曾因 WAL 报 disk I/O error 而回退；在条件满足前**禁止切换**（§3.2） |
 
 ---
 
@@ -212,3 +235,4 @@ Ghostferry 靠 binlog 持续追平；SQLite 没有 binlog。可选替代：
 | 2026-11-21 | v1.3 完成 66 张的分类：52 张声明可写、9 张替换式写入（`inventory_balances`/`org_members` 等）、2 张无 schema、3 张真追加型可豁免；**需接入审计 63 张**；补反例「API 只读 ≠ 数据不变」 |
 | 2026-11-21 | v1.4 实测耗时（242.6 MiB）：VACUUM INTO 5.29 s、backup API 3.73 s、integrity_check 8.60 s、281 表对账 0.34 s；结论修正为「校验可移出冻结窗口，停写压到秒级」；新增基准脚本 `scripts/bench_migration.py` |
 | 2026-11-21 | v1.5 **关键前提被实测推翻**：生产主库文件头为 `1/1`（legacy rollback journal，非 WAL），在线基线当前不可用；短期改为「停机全量（拷贝 0.25 s）」，长期切 WAL。补方法论：判断持久模式看文件头而非副本 |
+| 2026-11-21 | v1.6 **修正 v1.5 的「长期切 WAL」**：查经验文档发现 WAL 在本项目是禁止项（`/api/manage/journal_mode` 的用途就是 WAL→IO error 后回退 DELETE；库至少损坏 4 次；运行时 3.50.4 含 WAL-Reset Bug）。改为「停机全量是唯一可行路径」，并给出 WAL 的 5 个前置信条件与迁 PG 新触发条件 |

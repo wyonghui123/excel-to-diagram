@@ -132,7 +132,7 @@ Shopify 用 Ghostferry 在线搬迁才敢做 pod 划分；ServiceNow 有实例�
 | 漂移检测扩到索引/视图/触发器/唯一键 | 只比列等于只看一半 |
 | 备份 + **恢复演练报告**（实测 RPO/RTO） | 没演练过的备份不算备份 |
 | 连接守卫：实例 ID ↔ 数据文件路径一致性校验，不一致拒绝启动 | 凭据即边界，比代码判断可靠 |
-| 单实例在线搬迁方案（对标 Ghostferry 的最小版） | 这是「敢承诺独占」的实际前提；已单独验证，结论见 [sqlite-migration-feasibility-2026-11-21.md](./sqlite-migration-feasibility-2026-11-21.md)：**整库搬迁可用官方工具做到秒级停写；租户拆出没有数据库级 CDC，改用 `audit_logs` 作变更源 + 短冻结** |
+| 单实例在线搬迁方案（对标 Ghostferry 的最小版） | 这是「敢承诺独占」的实际前提；已单独验证，结论见 [sqlite-migration-feasibility-2026-11-21.md](./sqlite-migration-feasibility-2026-11-21.md)：**整库搬迁按「计划停机全量」组织（拷贝 0.1–0.3 s；WAL 在线基线在本项目属禁止项）；租户拆出没有数据库级 CDC，改用 `audit_logs` 作变更源 + 短冻结** |
 | 63 张未接入 `audit_aspect` 的租户表接入审计（3 张追加型豁免） | 实测覆盖 131/197；仅 `inventory_transactions` / `serial_transactions` / `hu_transactions` 可免；替换式写入（`org_members` 等）用 rowid 水位线看不见删除 |
 
 **这条从「阶段 2 规模化」前移**，因为 Silo 已经在对外承诺，而入场券还没买。
@@ -205,9 +205,10 @@ Shopify 用 Ghostferry 在线搬迁才敢做 pod 划分；ServiceNow 有实例�
 | 项 | 状态 |
 |---|---|
 | SQLite `authorizer` 能否作为生产级表级兜底 | 未取得一手案例；只作补充，不作基础 |
-| 单实例在线搬迁在 SQLite 上的可行性（无 binlog） | **已解**：整库搬迁可用 `sqlite3_rsync` / `VACUUM INTO` / backup API 做「在线基线 + 秒级冻结」；租户拆出无 CDC，需 `updated_at` 水位线，覆盖率待统计。详见 [sqlite-migration-feasibility-2026-11-21.md](./sqlite-migration-feasibility-2026-11-21.md) |
+| 单实例搬迁在 SQLite 上的可行性 | **已解**：整库搬迁走「计划停机全量」（拷贝 0.1–0.3 s；在线基线因 WAL 被禁止而不可用）；租户拆出用 `audit_logs` 作变更源（覆盖 131/197，63 张需先接入）。详见 [sqlite-migration-feasibility-2026-11-21.md](./sqlite-migration-feasibility-2026-11-21.md) |
 | 「旁路通道数」的可度量性 | 依赖 P0 的通道盘点质量；盘点不全则指标失真 |
 | agent 直连数据库的可能性 | 若 agent 能拿到文件路径，一切应用层强制失效；这是把「凭据即边界」放 P0 并行的原因 |
+| **做 WAL 切换** | **禁止**：本库历史 4 次损坏、曾因 WAL 报 disk I/O error 回退 DELETE，且运行时 SQLite 3.50.4 含 WAL-Reset Bug。5 个前置条件（≥3.51.3 / 单写进程 / 本地 NTFS / 清理孤立 WAL / 禁用 runtime VACUUM）满足前不得启用 |
 
 **风险**：P0 的「收口唯一通道」是纯重构，短期不产生可见功能，容易被业务压力挤掉。建议把它拆成「按模块收口 + 每模块一条回归用例」，用小步交付换持续推进。
 

@@ -62,6 +62,7 @@ def main() -> int:
         'source': str(source),
         'source_mib': round(source.stat().st_size / 1024 / 1024, 1),
         'workdir': str(workdir),
+        'sqlite_version': sqlite3.sqlite_version,
     }
 
     # 1) 裸文件拷贝（仅在无写入时一致，作为下限基线）
