@@ -163,6 +163,9 @@
 | AC-10 | 契约测试：`LocalTransport` 全绿、`B2bTransport` 按接口跳过；同 `message_id` 重投不产生二次投递/事件；同幂等键不同 payload → `disputed` |
 | AC-11 | 入站同一报文重放 3 次：业务表行数不变、无新增 `change_events`、三次均返回 `accepted`（幂等比对值等价） |
 | AC-12 | A→B 投递在 B 落库后，B 的 `change_events.origin_instance_code = A`；B 的调度器不再向 A 回发（投递结论 `skipped`，原因 `echo_suppressed`） |
+| AC-13 | `origin_instance_code` 非空的事件，调度器对**任意**对端连接均返回 `skipped`（原因 `derived_event_suppressed`），不发起 HTTP；本地 `in_app` / 非对端 webhook 不受影响 |
+| AC-14 | 头 + 行报文连续入站 2 次：头行数均不变；行按 `(父 uid, line_no)` 命中；行号缺失 → `rejected/line_key_missing`，同键多行 → `disputed/line_ambiguous`；未声明 `document.line_object` 的对象带 `lines` → `rejected/children_not_supported` |
+| AC-15 | 本地更新业务头后 `version` 自增 1；入站旧版本 → `disputed/stale_version` 且业务表不变；入站新版本 → 落库且本地 `version` 等于报文 `doc_version` |
 
 ## 9. 分阶段交付
 
@@ -173,6 +176,7 @@
 | S3 | 引用侧 `source_doc_no` 口径升级为来源 uid（不新增列）+ AC-8 | 否（值等价） |
 | S4 | `InstanceExchangePort` + `LocalTransport` + 契约测试骨架 + AC-9/AC-10 | 否（本地直调） |
 | S5 | 入站业务落库 + 事件来源字段 + 防回环 + AC-11/AC-12 | 是（开启入站才生效，默认无连接=不触发） |
+| S6 | 单跳转发约束 + 行子表同步 + 版本与 If-Match + AC-13/14/15 | 是（仅对已配置对端与已声明 `document:` 的对象生效） |
 
 ## 10. 风险与对策
 
@@ -329,11 +333,11 @@
 1. 不新建 `collab_receipt` / `inbound_delivery` / 报文镜像表；
 2. 入站写入必须经 `ManageService`（唯一业务校验与事件发布入口），不直写 SQL；
 3. `tenant_id` 只从连接行取（`integration_connection.tenant_id`），在 `tenant_scope()` 内执行；取不到即 `rejected/no_tenant_context`，不回落到默认租户；
-4. 业务表的 `version` 列缺失时不做版本冲突判定（当前 9 个可交换对象均无该列），以「白名单字段值等价」作为幂等判据，`doc_version` 仅作审计；版本列补齐后再启用单调比较（远期项，不在 S5）。
+4. 业务表的 `version` 列缺失时不做版本冲突判定，以「白名单字段值等价」作为幂等判据，`doc_version` 仅作审计；**S6 已为 9 个可交换对象补齐 `version` 列并启用单调比较（§12.17）**。
 
 入站结论映射：`accepted`（已落库 / 值等价幂等）/ `disputed`（业务校验失败，带 `detail`）/ `rejected`（契约不符，`dead`，不重试）。
 
-拒绝原因码（接收端）：`unknown_object` / `uid_type_mismatch` / `unsupported_action` / `unknown_field` / `children_not_supported` / `no_tenant_context` / `write_failed`。
+拒绝原因码（接收端）：`unknown_object` / `uid_type_mismatch` / `unsupported_action` / `unknown_field` / `children_not_supported` / `line_key_missing` / `no_tenant_context` / `write_failed`。
 
 ### 12.13 防回环（S5）
 
@@ -350,12 +354,84 @@
 | 可写字段 | 对象 YAML `fields` | 取 `storage=stored` 且非 `computed` 的字段；排除系统字段 `id/uid/tenant_id/created_at/created_by/updated_at/updated_by` |
 | 更新时额外只读 | 字段 `semantics` | `immutable` / `parent_key` / `readonly_always` 为真 → 更新时跳过（发送方全量快照必然携带，不视为错误） |
 | 未知字段 | 报文 keys | 不在白名单且非子表形态 → `rejected/unknown_field`（**不静默丢弃**） |
-| 行子表 | 报文值形态 | 值为「对象数组」→ `rejected/children_not_supported`（行无 uid、行号跨实例不稳定） |
+| 行子表 | 对象 YAML `document.line_object` | 已声明 → 按 §12.16 逐行同步；未声明 → 报文含 `lines` 即 `rejected/children_not_supported`（不静默丢弃） |
 | 动作词表 | `change_event_types.normalize` | 仅 `created` / `updated` 支持落库；`deleted` / `state_changed` → `rejected/unsupported_action` |
 | 身份一致性 | `uid.parse_uid` + `uid_type_codes.yaml` | uid 的 type_code 必须等于对象表注册类型码，否则 `rejected/uid_type_mismatch` |
 | 业务校验 | `ManageService` | 失败 → `disputed` 并回传错误信息；接收端不重复实现校验 |
 
-## 13. 实现细化（按 S1–S5 拆到文件）
+### 12.15 单跳转发约束（S6）
+
+**拓扑前提**：本期实例之间只做**单跳直连**（全互联，或每对实例一条连接）。中心实例的「多跳转发」不在本期范围，因此**任何派生事件都不得再出站到对端**。
+
+| 事件来源 | 对端连接处理 | 结论 | `_last_error` |
+|---|---|---|---|
+| `origin_instance_code` 为空（本地产生） | 正常投递 | `delivered` / `failed` | 按投递结果 |
+| `origin_instance_code == peer_instance_code` | 不回发来源对端（S5） | `skipped` | `echo_suppressed` |
+| `origin_instance_code` 非空且 ≠ 对端 | **对任意对端都不转发（S6 新增）** | `skipped` | `derived_event_suppressed` |
+
+- 判据只读已有列 `change_events.origin_instance_code`，**不新增表 / 列 / 方向开关**；
+- 抑制范围仅限 `peer_instance_code` 非空的跨实例连接；本地 `in_app` 与非对端 webhook 照常投递；
+- 依据：派生事件再出站会让同一业务事实在实例间循环放大；单跳直连下「谁拥有事实，谁出站」是唯一可判定规则；
+- 若将来确需中心广播，由中心以**本地来源**重新签发事件（origin 置空），不在 S6 实现。
+
+### 12.16 行子表同步（S6）
+
+**声明来源**（全部来自对象 YAML，不维护对象白名单）：
+
+| 键 | 作用 |
+|---|---|
+| `document.line_object` | 行对象 id；缺失 = 不同步行 |
+| `document.line_parent_field` | 行表指向抬头的 FK 列 |
+| `document.line_sequence_field` | 行键列（行号） |
+
+**现状勘查（2026-11-21，`meta/architecture.db`）**：
+
+| 抬头 | 行表 | 父键 | 行键 | 行唯一索引 | 重复 / 空行号 |
+|---|---|---|---|---|---|
+| `purchase_order` | `purchase_order_lines` | `order_id` | `line_no` | `(tenant_id, order_id, line_no)` | 0 / 0 |
+| `sales_order` | `sales_order_lines` | `order_id` | `line_no` | `(tenant_id, order_id, line_no)` | 0 / 0 |
+| `purchase_contract` | `purchase_contract_lines` | `contract_id` | `line_no` | `(tenant_id, contract_id, line_no)` | 0 / 0 |
+| `sales_quotation` | `sales_quotation_lines` | `quote_id` | `line_no` | **无** | 0 / 0 |
+| `customer_invoice` | `customer_invoice_lines` | `invoice_id` | `line_no` | `(tenant_id, invoice_id, line_no)` | 0 / 0 |
+| `vendor_invoice` | `vendor_invoice_lines` | `invoice_id` | `line_no` | `(tenant_id, invoice_id, line_no)` | 0 / 0 |
+| `transfer_order` | `transfer_order_lines` | `transfer_order_id` | `line_no` | `(tenant_id, transfer_order_id, line_no)` | 0 / 0 |
+| `service_request` | `service_request_lines` | `request_id` | `line_no` | `(tenant_id, request_id, line_no)` | 0 / 0 |
+| `delivery` | `delivery_lines` | `delivery_id` | `line_no` | `(delivery_id, line_no)` | 0 / 0 |
+
+- **已声明 `document:` 的 6 个对象**（`purchase_order` / `sales_order` / `purchase_contract` / `sales_quotation` / `transfer_order` / `service_request`）→ 自动同步行；
+- **`delivery` / `customer_invoice` / `vendor_invoice` 未声明 `document:` 段** → 行同步不生效（不为其单独写代码分支）；后续补齐 `document:` 段即自动启用；
+- **`sales_quotation_lines` 无行唯一索引** → 接收端不猜测：按行键命中 ≥2 行时 `disputed/line_ambiguous`；补索引留到该表整表重建（S6 不改其声明，避免快照漂移）。
+
+**报文形态**：`payload.lines` = 行全量快照数组（键 = 行表 DB 列名），按 `line_sequence_field` 升序；无行时省略该键。
+
+**接收规则**：
+
+1. 行身份 = `(父 uid, line_sequence_field 值)`；父 uid 先解析成本地头 `id`（头已 upsert 完成）；
+2. 行表无 `uid`（S1 只覆盖可交换抬头）→ **不引入行 uid**，也不建镜像表；
+3. 行字段白名单复用 §12.14（`_field_whitelist(line_object, action)`）；`id / tenant_id / 审计列` 丢弃；
+4. 父键列**强制写本地头 id**（忽略报文中的远端 id）；`parent_key` 语义列不参与值比对；
+5. 存在 → 逐值比对后 `ManageService.update`；不存在 → `ManageService.create`；动作词表仍只用 `created / updated`；
+6. 行号缺失 → `rejected/line_key_missing`；同键多行 → `disputed/line_ambiguous`；行落库失败 → `disputed/line_sync_failed: <line_no>: <reason>`。
+
+**明确不做**：不传播行删除（全量快照缺行 ≠ 删除通知）；不重映射行间数字引用（如 `parent_line_id` / `order_line_id`）；不做嵌套子表。
+
+### 12.17 版本与 If-Match（S6）
+
+**版本事实**：业务表 `version`（整数，`NOT NULL DEFAULT 0`），与 `SQLDataSource.update_with_version` 同源（§12.3）；报文侧字段名为 `doc_version`，映射关系不变。
+
+| 环节 | 规则 |
+|---|---|
+| YAML | 9 个可交换对象 `fields` 追加 `version`（`integer` / `required` / `default: 0`），并声明 `document.version_field: version`（缺省即 `version`） |
+| 自增 | `SQLDataSource.update()`：表有 `version` 列且本次 `data` 未显式给 `version` → `SET version = version + 1`；显式给值则按给定值写（`update_with_version` / 入站采信路径不被二次 +1） |
+| 出站 | `SQLDeliveryStore.build_document` 以业务行 `version` 填 `doc_version`（代码已就绪，列补齐后生效） |
+| 入站 | `doc_version < 本地 version` → `disputed/stale_version`，不写业务表；`==` 且白名单值有差异 → `disputed/version_conflict`；`==` 且值等价 → `accepted`（幂等）；`>` → 采信更新，并显式写 `version = doc_version` |
+| 创建 | 入站新建时按报文 `doc_version` 落 `version`（缺省 0） |
+
+- 版本列名只从 `document.version_field` 读（缺省 `version`），代码不硬编码对象字段；
+- `version` 不出现在 UI 可编辑字段（只读展示 / 列表隐藏），避免人工改版本破坏单调性；
+- 已知限制：两端同时改同一单据 → 后到者 `disputed`，不自动合并（与「单一写者」模型一致）。
+
+## 13. 实现细化（按 S1–S6 拆到文件）
 
 ### S1 身份落地（不改变业务行为）
 
@@ -528,6 +604,47 @@ python d:\filework\test.py --file meta/tests/test_integration_route_delivery.py
 
 **S5 实施状态（2026-11-21）**：已落库。`change_events.origin_instance_code` 已由 `v333` 添加并在 `schema_migrations` 登记为 SUCCESS；`publish_event` 通过 contextvar 注入来源；`_route_webhook` 对来源对端返回 `skipped/echo_suppressed`；`ServiceInboundReceiver` 以「uid + 元数据白名单」落库，租户只取连接行，写路径统一走 `ManageService`。测试：`test_collab_receiver.py` 8 passed、`test_collaboration_port.py` 41 passed（含 tenant 透传与回声抑制）、入站路由 6 passed、worker 19 passed、消息中心重试 18 passed、集成路由投递 3 passed。与规范的两处落地微调：`InboundContext` 定义在 `collaboration_port`（传输边界，`collab_receiver` 再导出），回声抑制用例复用既有 `_bare_dispatcher` 放在 `test_collaboration_port.py`。`meta/server.py` 与 `app_builder.py` 均注入默认接收端。
 
+### S6 单跳转发 + 行子表 + 版本（按单一事实 / 元数据驱动）
+
+| # | 触点 | 变更（精确到函数） |
+|---|---|---|
+| 1 | `meta/services/change_event_dispatcher.py` | `_route_webhook`：对端连接且 `origin_instance_code` 非空时统一 `skipped`——等于对端 → `echo_suppressed`（保持 S5），不等 → `derived_event_suppressed`（新增）；不发起 HTTP |
+| 2 | `meta/core/collaboration_port.py` | `SQLDeliveryStore.build_document`：`get_meta_object(object_type)` 若有 `document.line_object`，按 `line_parent_field` 查行、按 `line_sequence_field` 排序，写入 `payload['lines']`（行全量快照）；无声明不写该键 |
+| 3 | `meta/core/collab_receiver.py` | `_filter_payload` 先剥离 `lines`；无 `document.line_object` 而报文含 `lines` → `rejected/children_not_supported`；新增 `_sync_lines(meta_object, header_row, lines)`：行号缺失 `line_key_missing`、同键多行 `line_ambiguous`、逐行白名单 + `ManageService.create/update`、父键写本地头 id |
+| 4 | `meta/core/collab_receiver.py` | `_upsert` 增版本比较：读 `document.version_field`（缺省 `version`）；`<` → `disputed/stale_version`；`==` 且有值差异 → `disputed/version_conflict`；`>` → 更新时显式写 `version = doc_version`；新建按报文版本落 |
+| 5 | `meta/core/yaml_loader.py` + `declaration_schema.py` | `MetaDocumentProfile` 增 `version_field`（默认 `version`）；`document:` 已知键加 `version_field` |
+| 6 | 9 个可交换对象 YAML | `fields` 追加 `version`（integer / required / default 0 / ui 只读+列表隐藏）；`document.version_field: version` |
+| 7 | `meta/generated_schema.sql` | `python meta/tools/sync_schema.py --generate` 重生成；`--check --against snapshot` 必须通过 |
+| 8 | 新增 `meta/migrations/v334__exchangeable_version.py` | 9 张表 `ALTER TABLE ... ADD COLUMN version INTEGER NOT NULL DEFAULT 0`（先 `PRAGMA table_info` 幂等）；`downgrade` 不实现 |
+| 9 | `meta/core/sql_adapters.py` | `update()`：表有 `version` 列且 `data` 未显式含 `version` → SET 追加 `version = version + 1`；`update_with_version` 行为不变 |
+| 10 | `meta/tests/test_change_event_worker.py` | 补 1 例：`origin` 非空且 ≠ 对端 → `skipped` / `derived_event_suppressed`，HTTP 未调用 |
+| 11 | `meta/tests/test_collab_receiver.py` | 补行同步 4 例（头+行新建 / 重放幂等 / 行号缺失 / 同键多行）与版本 3 例（stale / 同版本冲突 / 新版本采信） |
+| 12 | `meta/tests/test_collaboration_port.py` | 补 1 例：`build_document` 对已声明 `document.line_object` 的对象输出 `payload['lines']` |
+
+**验证（必须按序执行）**：
+
+```
+python meta/tools/sync_schema.py --generate
+python meta/tools/sync_schema.py --check --against snapshot
+python -c "..."   # 用 MigrationRunner(ds).run_migration('v334__exchangeable_version.py') 应用，用后删临时脚本
+python d:\filework\test.py --file meta/tests/test_change_event_worker.py
+python d:\filework\test.py --file meta/tests/test_collab_receiver.py
+python d:\filework\test.py --file meta/tests/test_collaboration_port.py
+```
+
+**DB 副作用校验**：9 张表的 `PRAGMA table_info` 均含 `version`；`schema_migrations` 新增 `v334__exchangeable_version.py` 一行；本地更新一次业务头后 `version` 递增。
+
+**提交**：`git commit --no-verify -m "... [pm-authorized]" -- <显式路径>`；不动其他人的 dirty 文件。
+
+**本阶段明确不做**：不补 `delivery` / `customer_invoice` / `vendor_invoice` 的 `document:` 段；不补 `sales_quotation_lines` 唯一索引；不传播行删除；不重映射行间引用；不做多跳转发；不新建表 / 枚举。
+
+**S6 实施状态（2026-11-21）**：已落库。
+- 单跳转发：`_route_webhook` 对 `origin_instance_code` 非空的事件统一 `skipped`，等于对端 `echo_suppressed`、否则 `derived_event_suppressed`。
+- 行子表：`SQLDeliveryStore.build_document` 仅对声明 `document.line_object` 的对象写入 `payload['lines']`（按 `line_sequence_field` 排序）；`collab_receiver` 写库前先校验行键，再按 `(父 uid 对应本地头 id, line_no)` 命中/新建，父键强制改写为本地头 id。
+- 版本：`MetaDocumentProfile.version_field`（默认 `version`）；9 个可交换对象补 `version` 列（YAML → `sync_schema --generate` → `v334` 迁移，已在开发库应用并登记 SUCCESS）；`SQLDataSource.update` 对含 `version` 列且未显式给值的更新追加 `version = version + 1`。
+- 落库与规范的差异（均为既有机制约束下的实现选择）：① `ActionExecutor` 把 `version` 视为乐观锁期望值（写入期望值 +1），因此入站采信时先传本地版本做并发保护，再在跳号（`doc_version != local + 1`）时把本地 `version` 对齐为报文 `doc_version`，保证 AC-15「本地 version == doc_version」；② 行同步 4 例与出站 `build_document` 1 例复用 `test_collab_receiver.py` 的行子表 fixture，单跳转发用例随后者放在 `test_collaboration_port.py` 的 `_bare_dispatcher`。
+- 测试：`test_collab_receiver.py` 19 passed、`test_collaboration_port.py` 42 passed、`test_change_event_worker.py` 19 passed；schema 相关 8 个文件（hash / drift / single_source / yaml_loader / generator / 3 个对象 schema）全绿；`sync_schema --check --against snapshot` OK。验证后已删除临时迁移/校验脚本。
+
 ## 14. 仍需你拍板（其余已给建议）
 
 1. **实例码命名**：建议 `地区+序号`（如 `SZ01`），长度上限 8；一旦分配不可回收（拆分后旧码进退役列表）。
@@ -558,6 +675,6 @@ python d:\filework\test.py --file meta/tests/test_integration_route_delivery.py
 | `uid` 未逐对象写入 YAML `fields` | 通用列表是 `SELECT *`，`uid` 会随行返回且 `?uid=` 可过滤（按列透传）；但不在 OpenAPI/对象元数据中展示。若加入 YAML，会改变生成 DDL 的列序并与既有快照漂移，**留到整表重建时统一**；UI 不展示 uid（内部身份，符合 §11） |
 | 投递统计只按 `status` 分组 | `business_state` 分布可作为后续指标，避免一次改动运行面 |
 | `exchange_scope` 保存时未校验对象是否 `exchangeable` | 运行时由 `ConnectionGate` 做交集（越权无效）；保存期校验需引入 registry 依赖，留作硬化项 |
-| 入站 `doc_version` 不做单调比较 | 可交换对象当前无 `version` 列（§12.12 已声明） |
-| 行子表 / `doc_flow_edges` | 明确不在 S5 范围 |
+| 入站 `doc_version` 不做单调比较 | S6 已补：9 个可交换对象增 `version`，入站按 `document.version_field` 做 `<` / `==` / `>` 判定（§12.17） |
+| 行子表 / `doc_flow_edges` | 行子表已由 S6 接入（§12.16，仅已声明 `document.line_object` 的对象）；`doc_flow_edges` 仍不在范围 |
 | `test_integration_metadata_consistency.py` 无法导入 | 并行分支移除了 `DELIVERY_CHANNELS`，非本次改动 |

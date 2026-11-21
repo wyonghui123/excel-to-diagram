@@ -48,6 +48,9 @@ SYSTEM_COLUMNS = frozenset({
 #: 更新时即使出现在白名单也要跳过的语义标记（发送方全量快照必然携带）
 UPDATE_READONLY_SEMANTICS = ('immutable', 'parent_key', 'readonly_always')
 
+#: 头 + 行报文中的行子表键（§12.16）
+LINES_KEY = 'lines'
+
 #: 可落库的动作（canonical 过去式）；其余显式拒绝
 SUPPORTED_ACTIONS = frozenset({'created', 'updated'})
 
@@ -128,6 +131,18 @@ class ServiceInboundReceiver:
 
         allowed, update_skip = self._field_whitelist(meta_object, action)
         payload = dict(document.payload or {})
+        # §12.16 行子表：lines 不是头表字段，先剥离再按白名单校验
+        raw_lines = payload.pop(LINES_KEY, None)
+        profile = getattr(meta_object, 'document_profile', None)
+        line_plan = None
+        if raw_lines is not None:
+            line_plan, line_problem = self._prepare_lines(profile, raw_lines, action)
+            if line_problem:
+                return SendResult(
+                    TRANSPORT_RECEIVED, line_problem[0], document.uid,
+                    line_problem[1],
+                )
+
         data, problem = self._filter_payload(payload, allowed, update_skip)
         if problem:
             return self._rejected(problem[0], problem[1])
@@ -136,19 +151,39 @@ class ServiceInboundReceiver:
         token = set_inbound_origin(sender)
         try:
             with tenant_scope(tenant_id):
-                return self._upsert(meta_object, document, data, action, sender)
+                result = self._upsert(
+                    meta_object, document, data, action, sender, columns)
+                if line_plan is not None \
+                        and result.business_state == BUSINESS_ACCEPTED:
+                    header = self._ds.find(
+                        meta_object.table_name,
+                        filters={'uid': document.uid}, limit=1)
+                    if not header:
+                        return self._rejected('write_failed', '头部行不可见')
+                    return self._sync_lines(
+                        document, profile, line_plan, header[0])
+                return result
         finally:
             reset_inbound_origin(token)
 
     def _upsert(self, meta_object, document: OutboundDocument,
-                data: Dict[str, Any], action: str, sender: str) -> SendResult:
+                data: Dict[str, Any], action: str, sender: str,
+                columns: Mapping[str, Any]) -> SendResult:
         table = meta_object.table_name
+        # §12.17 版本列只从 document.version_field 读；报文侧唯一事实是 doc_version
+        profile = getattr(meta_object, 'document_profile', None)
+        version_field = str(getattr(profile, 'version_field', '') or 'version')
+        versioned = version_field in columns
+        if versioned:
+            data.pop(version_field, None)
         existing = self._ds.find(table, filters={'uid': document.uid}, limit=1)
         self._service.set_audit_user(user_name='instance:%s' % sender)
 
         if not existing:
             create_data = dict(data)
             create_data['uid'] = document.uid
+            if versioned:
+                create_data[version_field] = int(document.doc_version or 0)
             result = self._service.create(
                 CreateRequest(object_type=meta_object.id, data=create_data)
             )
@@ -158,6 +193,12 @@ class ServiceInboundReceiver:
             )
 
         row = existing[0]
+        local_version = int(row.get(version_field) or 0) if versioned else 0
+        if versioned and document.doc_version < local_version:
+            return SendResult(
+                TRANSPORT_RECEIVED, BUSINESS_DISPUTED, document.uid,
+                'stale_version: %s < %s' % (document.doc_version, local_version),
+            )
         changed = {
             key: value for key, value in data.items()
             if key in row and not _same(row.get(key), value)
@@ -167,6 +208,14 @@ class ServiceInboundReceiver:
                 TRANSPORT_RECEIVED, BUSINESS_ACCEPTED, document.uid,
                 'idempotent: 白名单字段值等价',
             )
+        if versioned and document.doc_version == local_version:
+            return SendResult(
+                TRANSPORT_RECEIVED, BUSINESS_DISPUTED, document.uid,
+                'version_conflict: %s' % document.doc_version,
+            )
+        if versioned:
+            # 交给 ActionExecutor 做乐观锁：expected=本地版本 → 写入本地版本 +1
+            changed[version_field] = local_version
 
         result = self._service.update(
             UpdateRequest(
@@ -175,9 +224,94 @@ class ServiceInboundReceiver:
                 data=changed,
             )
         )
+        # §12.17：采信后本地 version 必须等于报文 doc_version（跨版本号跳号时对齐）
+        if versioned and getattr(result, 'success', False) \
+                and int(document.doc_version) != local_version + 1:
+            self._ds.update(
+                table, row.get('id'),
+                {version_field: int(document.doc_version)})
         return self._from_action_result(
             result, document.uid, 'updated',
             '按 uid 更新失败',
+        )
+
+    def _prepare_lines(self, profile, raw_lines, action: str):
+        """校验行子表结构（写库前完成，避免头部被半途写入）。"""
+        from meta import get_meta_object
+
+        line_object = str(getattr(profile, 'line_object', '') or '')
+        seq_field = str(getattr(profile, 'line_sequence_field', '') or '')
+        child = get_meta_object(line_object) if line_object else None
+        if child is None or not seq_field:
+            return None, (BUSINESS_REJECTED,
+                          'children_not_supported: %s' % LINES_KEY)
+        if not isinstance(raw_lines, list):
+            return None, (BUSINESS_REJECTED, 'line_invalid: lines 必须是列表')
+
+        allowed, update_skip = self._field_whitelist(child, action)
+        seen = set()
+        plan = []
+        for item in raw_lines:
+            if not isinstance(item, Mapping):
+                return None, (BUSINESS_REJECTED, 'line_invalid: 行必须是映射')
+            seq = item.get(seq_field)
+            if seq in (None, ''):
+                return None, (BUSINESS_REJECTED,
+                              'line_key_missing: %s' % seq_field)
+            key = str(seq)
+            if key in seen:
+                return None, (BUSINESS_DISPUTED,
+                              'line_ambiguous: %s=%s' % (seq_field, seq))
+            seen.add(key)
+            line_data, problem = self._filter_payload(item, allowed, update_skip)
+            if problem:
+                return None, (BUSINESS_REJECTED,
+                              '%s: %s' % (problem[0], problem[1]))
+            plan.append((key, line_data))
+        return plan, None
+
+    def _sync_lines(self, document: OutboundDocument, profile,
+                    plan, header_row: Mapping[str, Any]) -> SendResult:
+        """按 (父 uid 对应的本地头 id, 行号) 命中行，逐行走 ManageService。"""
+        from meta import get_meta_object
+
+        child = get_meta_object(profile.line_object)
+        parent_field = str(getattr(profile, 'line_parent_field', '') or '')
+        seq_field = str(getattr(profile, 'line_sequence_field', '') or '')
+        header_id = header_row.get('id')
+        existing = self._ds.find(child.table_name,
+                                 filters={parent_field: header_id})
+        by_key = {str(row.get(seq_field)): row for row in existing}
+
+        changed = 0
+        for key, line_data in plan:
+            data = dict(line_data)
+            data[parent_field] = header_id  # 父键强制指向本地头 id
+            row = by_key.get(key)
+            if row is None:
+                result = self._service.create(
+                    CreateRequest(object_type=child.id, data=data))
+                fallback = '行新建失败'
+            else:
+                diff = {name: value for name, value in data.items()
+                        if name in row and not _same(row.get(name), value)}
+                if not diff:
+                    continue
+                result = self._service.update(
+                    UpdateRequest(object_type=child.id, id=row.get('id'),
+                                  data=diff))
+                fallback = '行更新失败'
+            if not getattr(result, 'success', False):
+                detail = getattr(result, 'message', '') \
+                    or getattr(result, 'error', '') or '未知错误'
+                return SendResult(
+                    TRANSPORT_RECEIVED, BUSINESS_DISPUTED, document.uid,
+                    '%s: %s' % (fallback, detail),
+                )
+            changed += 1
+        return SendResult(
+            TRANSPORT_RECEIVED, BUSINESS_ACCEPTED, document.uid,
+            'lines_synced: %d' % changed,
         )
 
     @staticmethod

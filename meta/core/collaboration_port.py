@@ -829,12 +829,43 @@ class SQLDeliveryStore:
         if isinstance(event_payload, Mapping) and event_payload.get('action'):
             action = str(event_payload['action'])
 
+        from meta import get_meta_object
+
+        profile = getattr(get_meta_object(object_type), 'document_profile', None)
+        version_field = str(getattr(profile, 'version_field', '') or 'version')
+        payload = dict(snapshot)
+        # §12.16 行子表：只对声明了 document.line_object 的对象带出全量行快照
+        lines = self._line_snapshot(profile, object_id)
+        if lines is not None:
+            payload['lines'] = lines
+
         return OutboundDocument(
             message_id=str(delivery.get('message_id') or delivery.get('id')),
             uid=str(uid),
             object_type=str(object_type),
-            doc_version=int(snapshot.get('version') or 0),
+            doc_version=int(snapshot.get(version_field) or 0),
             action=str(action),
-            payload=snapshot,
+            payload=payload,
             sender_instance=str(uid).split('-')[0],
         )
+
+    def _line_snapshot(self, profile, parent_id: Any) -> Optional[list]:
+        """按 document 声明读取行子表全量快照（未声明行对象返回 None）。"""
+        line_object = str(getattr(profile, 'line_object', '') or '')
+        parent_field = str(getattr(profile, 'line_parent_field', '') or '')
+        if not line_object or not parent_field:
+            return None
+        from meta import get_meta_object
+
+        child = get_meta_object(line_object)
+        if child is None:
+            return None
+        seq_field = str(getattr(profile, 'line_sequence_field', '') or '')
+        order = ' ORDER BY "%s"' % seq_field if seq_field else ''
+        cursor = self._data_source.execute(
+            'SELECT * FROM "%s" WHERE "%s" = ?%s'
+            % (child.table_name, parent_field, order),
+            [int(parent_id)],
+        )
+        columns = [item[0] for item in cursor.description]
+        return [dict(zip(columns, row)) for row in cursor.fetchall()]

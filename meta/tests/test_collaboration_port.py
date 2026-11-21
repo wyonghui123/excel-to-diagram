@@ -562,6 +562,16 @@ def test_webhook_echo_from_peer_is_suppressed():
     assert dispatcher._last_error == 'echo_suppressed'
 
 
+def test_webhook_derived_event_is_not_forwarded_to_other_peer():
+    """S6 单跳转发：入站派生事件对任意对端连接都不再转发。"""
+    dispatcher = _bare_dispatcher(_connection())
+    result = dispatcher._route_webhook(
+        {'channel': 'webhook'}, {'origin_instance_code': 'SZ01'}, 1
+    )
+    assert result == 'skipped'
+    assert dispatcher._last_error == 'derived_event_suppressed'
+
+
 # ── 调度器路由：跨实例连接走 B2B，不走事件 webhook ─────────────────────
 
 def _bare_dispatcher(connection):

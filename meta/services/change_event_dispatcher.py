@@ -1234,9 +1234,14 @@ class ChangeEventDispatcher:
         connection = self._resolve_connection(sub)
         if connection and connection.get('peer_instance_code'):
             peer = connection.get('peer_instance_code')
+            origin = event.get('origin_instance_code') or ''
             # S5 防回环：事件由该对端入站产生时，不再回发给它
-            if (event.get('origin_instance_code') or '') == peer:
+            if origin and origin == peer:
                 self._last_error = 'echo_suppressed'
+                return 'skipped'
+            # S6 单跳转发：入站派生的任何事件都不再向其他对端二次转发
+            if origin:
+                self._last_error = 'derived_event_suppressed'
                 return 'skipped'
             return self._deliver_b2b(connection, delivery_id)
         return self._deliver_webhook(sub, event)

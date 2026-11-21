@@ -13,6 +13,8 @@
   6. state_changed rejected/unsupported_action
   7. uid type_code 与对象不匹配 rejected/uid_type_mismatch
   8. 连接行无 tenant_id rejected/no_tenant_context
+  9. 版本：旧版本 disputed/stale_version，同版本有差异 disputed/version_conflict，
+     新版本采信且本地 version == doc_version（AC-15）
 """
 
 import os
@@ -30,6 +32,7 @@ from meta.core.models import (
     ChangeNotificationConfig,
     FieldType,
     MetaAction,
+    MetaDocumentProfile,
     MetaField,
     MetaObject,
     UIViewConfig,
@@ -49,7 +52,22 @@ UID = 'SZ01-CO-01J8ZQ7K3M4N5P6Q7R8S9T0V1W'
 UID_WRONG_TYPE = 'SZ01-PO-01J8ZQ7K3M4N5P6Q7R8S9T0V1W'
 OTHER_INSTANCE = 'SZ01'
 
+VERSIONED_TABLE = 'collab_versioned_orders'
+VERSIONED_OBJECT = 'collab_versioned_order'
+VERSIONED_TYPE_CODE = 'CV'
+VERSIONED_UID = 'SZ01-CV-01J8ZQ7K3M4N5P6Q7R8S9T0V1W'
+
+DOC_TABLE = 'collab_doc_orders'
+DOC_LINE_TABLE = 'collab_doc_order_lines'
+DOC_OBJECT = 'collab_doc_order'
+DOC_LINE_OBJECT = 'collab_doc_order_line'
+DOC_TYPE_CODE = 'CD'
+DOC_UID = 'SZ01-CD-01J8ZQ7K3M4N5P6Q7R8S9T0V1W'
+
 register_table_name(TABLE)
+register_table_name(VERSIONED_TABLE)
+register_table_name(DOC_TABLE)
+register_table_name(DOC_LINE_TABLE)
 
 _ORDERS_DDL = """
     CREATE TABLE IF NOT EXISTS collab_orders (
@@ -85,6 +103,50 @@ _CHANGE_EVENTS_DDL = """
         audit_log_id INTEGER,
         origin_instance_code TEXT,
         retention_until TEXT
+    )
+"""
+
+_VERSIONED_DDL = """
+    CREATE TABLE IF NOT EXISTS collab_versioned_orders (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        uid TEXT,
+        tenant_id INTEGER DEFAULT 1,
+        order_no TEXT,
+        name TEXT,
+        status TEXT,
+        amount REAL,
+        version INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT,
+        created_by TEXT,
+        updated_at TEXT,
+        updated_by TEXT
+    )
+"""
+
+_DOC_DDL = """
+    CREATE TABLE IF NOT EXISTS collab_doc_orders (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        uid TEXT,
+        tenant_id INTEGER DEFAULT 1,
+        order_no TEXT,
+        name TEXT,
+        status TEXT,
+        created_at TEXT,
+        created_by TEXT,
+        updated_at TEXT,
+        updated_by TEXT
+    );
+    CREATE TABLE IF NOT EXISTS collab_doc_order_lines (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        tenant_id INTEGER DEFAULT 1,
+        order_id INTEGER,
+        line_no INTEGER,
+        item_name TEXT,
+        qty REAL,
+        created_at TEXT,
+        created_by TEXT,
+        updated_at TEXT,
+        updated_by TEXT
     )
 """
 
@@ -184,6 +246,125 @@ def _register_object():
     registry.register(meta_object)
 
 
+def _register_versioned_object():
+    """带 document.version_field 的对象：用于 AC-15 版本语义。"""
+    meta_object = MetaObject(
+        id=VERSIONED_OBJECT,
+        name='协作订单（带版本）',
+        table_name=VERSIONED_TABLE,
+        document_profile=MetaDocumentProfile(
+            number_field='order_no', version_field='version'),
+        fields=[
+            MetaField(id='id', name='ID', field_type=FieldType.INTEGER, db_column='id'),
+            MetaField(id='uid', name='uid', field_type=FieldType.STRING, db_column='uid'),
+            MetaField(id='tenant_id', name='租户', field_type=FieldType.INTEGER,
+                      db_column='tenant_id'),
+            MetaField(id='order_no', name='单号', field_type=FieldType.STRING,
+                      db_column='order_no'),
+            MetaField(id='name', name='名称', field_type=FieldType.STRING,
+                      db_column='name'),
+            MetaField(id='status', name='状态', field_type=FieldType.STRING,
+                      db_column='status'),
+            MetaField(id='amount', name='金额', field_type=FieldType.FLOAT,
+                      db_column='amount'),
+            MetaField(id='version', name='数据版本', field_type=FieldType.INTEGER,
+                      db_column='version'),
+            MetaField(id='created_at', name='创建时间', field_type=FieldType.DATETIME,
+                      db_column='created_at'),
+            MetaField(id='created_by', name='创建人', field_type=FieldType.STRING,
+                      db_column='created_by'),
+            MetaField(id='updated_at', name='更新时间', field_type=FieldType.DATETIME,
+                      db_column='updated_at'),
+            MetaField(id='updated_by', name='更新人', field_type=FieldType.STRING,
+                      db_column='updated_by'),
+        ],
+        actions=[
+            MetaAction(id='crud_create', name='创建', action_type=ActionType.CRUD,
+                       method='POST', path='/api/collab_versioned_orders'),
+            MetaAction(id='crud_update', name='更新', action_type=ActionType.CRUD,
+                       method='PUT', path='/api/collab_versioned_orders/{id}'),
+        ],
+    )
+    registry.register(meta_object)
+
+
+def _register_doc_objects():
+    """头 + 行子表对象：document.line_object 声明齐全。"""
+    registry.register(MetaObject(
+        id=DOC_OBJECT,
+        name='协作单据头',
+        table_name=DOC_TABLE,
+        document_profile=MetaDocumentProfile(
+            number_field='order_no',
+            line_object=DOC_LINE_OBJECT,
+            line_parent_field='order_id',
+            line_sequence_field='line_no',
+        ),
+        fields=[
+            MetaField(id='id', name='ID', field_type=FieldType.INTEGER,
+                      db_column='id'),
+            MetaField(id='uid', name='uid', field_type=FieldType.STRING,
+                      db_column='uid'),
+            MetaField(id='tenant_id', name='租户', field_type=FieldType.INTEGER,
+                      db_column='tenant_id'),
+            MetaField(id='order_no', name='单号', field_type=FieldType.STRING,
+                      db_column='order_no'),
+            MetaField(id='name', name='名称', field_type=FieldType.STRING,
+                      db_column='name'),
+            MetaField(id='status', name='状态', field_type=FieldType.STRING,
+                      db_column='status'),
+            MetaField(id='created_at', name='创建时间',
+                      field_type=FieldType.DATETIME, db_column='created_at'),
+            MetaField(id='created_by', name='创建人', field_type=FieldType.STRING,
+                      db_column='created_by'),
+            MetaField(id='updated_at', name='更新时间',
+                      field_type=FieldType.DATETIME, db_column='updated_at'),
+            MetaField(id='updated_by', name='更新人', field_type=FieldType.STRING,
+                      db_column='updated_by'),
+        ],
+        actions=[
+            MetaAction(id='crud_create', name='创建', action_type=ActionType.CRUD,
+                       method='POST', path='/api/collab_doc_orders'),
+            MetaAction(id='crud_update', name='更新', action_type=ActionType.CRUD,
+                       method='PUT', path='/api/collab_doc_orders/{id}'),
+        ],
+    ))
+    registry.register(MetaObject(
+        id=DOC_LINE_OBJECT,
+        name='协作单据行',
+        table_name=DOC_LINE_TABLE,
+        fields=[
+            MetaField(id='id', name='ID', field_type=FieldType.INTEGER,
+                      db_column='id'),
+            MetaField(id='tenant_id', name='租户', field_type=FieldType.INTEGER,
+                      db_column='tenant_id'),
+            MetaField(id='order_id', name='父单ID',
+                      field_type=FieldType.INTEGER, db_column='order_id',
+                      semantics=SemanticAnnotation(parent_key=True)),
+            MetaField(id='line_no', name='行号', field_type=FieldType.INTEGER,
+                      db_column='line_no'),
+            MetaField(id='item_name', name='物料', field_type=FieldType.STRING,
+                      db_column='item_name'),
+            MetaField(id='qty', name='数量', field_type=FieldType.FLOAT,
+                      db_column='qty'),
+            MetaField(id='created_at', name='创建时间',
+                      field_type=FieldType.DATETIME, db_column='created_at'),
+            MetaField(id='created_by', name='创建人', field_type=FieldType.STRING,
+                      db_column='created_by'),
+            MetaField(id='updated_at', name='更新时间',
+                      field_type=FieldType.DATETIME, db_column='updated_at'),
+            MetaField(id='updated_by', name='更新人', field_type=FieldType.STRING,
+                      db_column='updated_by'),
+        ],
+        actions=[
+            MetaAction(id='crud_create', name='创建', action_type=ActionType.CRUD,
+                       method='POST', path='/api/collab_doc_order_lines'),
+            MetaAction(id='crud_update', name='更新', action_type=ActionType.CRUD,
+                       method='PUT', path='/api/collab_doc_order_lines/{id}'),
+        ],
+    ))
+
+
 @pytest.fixture(autouse=True)
 def _env(monkeypatch):
     monkeypatch.setenv('INSTANCE_CODE', OTHER_INSTANCE)
@@ -195,12 +376,33 @@ def _env(monkeypatch):
 @pytest.fixture
 def collab_env(monkeypatch):
     """临时库 + 测试对象元数据 + 同步审计路径。"""
+    yield from _build_env(
+        monkeypatch, TABLE, TYPE_CODE, _register_object, _ORDERS_DDL)
+
+
+@pytest.fixture
+def versioned_env(monkeypatch):
+    """带 version 列的临时库（AC-15 版本语义）。"""
+    yield from _build_env(
+        monkeypatch, VERSIONED_TABLE, VERSIONED_TYPE_CODE,
+        _register_versioned_object, _VERSIONED_DDL)
+
+
+@pytest.fixture
+def lines_env(monkeypatch):
+    """头 + 行子表的临时库（AC-14 行同步）。"""
+    yield from _build_env(
+        monkeypatch, DOC_TABLE, DOC_TYPE_CODE,
+        _register_doc_objects, _DOC_DDL)
+
+
+def _build_env(monkeypatch, table_name, type_code, register_fn, ddl):
     real_registry = dict(uid_module._load_registry())
-    real_registry[TABLE] = TYPE_CODE
+    real_registry[table_name] = type_code
     monkeypatch.setattr(uid_module, '_registry_cache', real_registry)
 
     original_objects = dict(registry._objects)
-    _register_object()
+    register_fn()
 
     from meta.services import async_audit_writer as aaw
     original_audit_ds = aaw.async_audit_writer._ds
@@ -212,20 +414,23 @@ def collab_env(monkeypatch):
 
     adapter = SQLiteAdapter()
     adapter.connect(path=db_path)
-    adapter.execute(_ORDERS_DDL)
+    for statement in ddl.split(';'):
+        if statement.strip():
+            adapter.execute(statement)
     adapter.execute(_CHANGE_EVENTS_DDL)
     create_audit_logs(adapter)
     adapter.commit()
 
-    yield adapter, ServiceInboundReceiver(adapter)
-
-    aaw.async_audit_writer.set_data_source(original_audit_ds)
-    registry._objects = original_objects
-    adapter.disconnect()
     try:
-        os.unlink(db_path)
-    except OSError:
-        pass
+        yield adapter, ServiceInboundReceiver(adapter)
+    finally:
+        aaw.async_audit_writer.set_data_source(original_audit_ds)
+        registry._objects = original_objects
+        adapter.disconnect()
+        try:
+            os.unlink(db_path)
+        except OSError:
+            pass
 
 
 def _rows(adapter):
@@ -333,3 +538,228 @@ def test_missing_tenant_is_rejected(collab_env):
     assert result.business_state == 'rejected'
     assert result.detail.startswith('no_tenant_context')
     assert _rows(adapter) == []
+
+
+# ── AC-15 版本语义（document.version_field = version） ──────────────────
+
+def _versioned_document(action='created', doc_version=3, payload=None,
+                        message_id='v-1'):
+    data = {
+        'uid': VERSIONED_UID,
+        'tenant_id': 9,
+        'order_no': 'CV-001',
+        'name': '初始名称',
+        'status': 'draft',
+        'amount': 10.0,
+    }
+    data.update(payload or {})
+    return OutboundDocument(
+        message_id=message_id,
+        uid=VERSIONED_UID,
+        object_type=VERSIONED_OBJECT,
+        doc_version=doc_version,
+        action=action,
+        payload=data,
+        sender_instance=OTHER_INSTANCE,
+    )
+
+
+def _versioned_rows(adapter):
+    return adapter.find(VERSIONED_TABLE)
+
+
+def test_inbound_create_writes_doc_version(versioned_env):
+    adapter, receiver = versioned_env
+
+    result = receiver.receive(_versioned_document(doc_version=3), _context())
+
+    assert result.business_state == 'accepted'
+    row = _versioned_rows(adapter)[0]
+    assert row['version'] == 3, '新建按报文 doc_version 落 version'
+
+
+def test_stale_version_is_disputed_and_not_written(versioned_env):
+    adapter, receiver = versioned_env
+    receiver.receive(_versioned_document(doc_version=3), _context())
+
+    result = receiver.receive(
+        _versioned_document(
+            action='updated', doc_version=2, message_id='v-2',
+            payload={'name': '旧版本改名', 'version': 99}),
+        _context(),
+    )
+
+    assert result.business_state == 'disputed'
+    assert result.detail.startswith('stale_version')
+    row = _versioned_rows(adapter)[0]
+    assert row['name'] == '初始名称'
+    assert row['version'] == 3, '报文 version 字段不得直接落库'
+
+
+def test_same_version_with_changes_is_conflict(versioned_env):
+    adapter, receiver = versioned_env
+    receiver.receive(_versioned_document(doc_version=3), _context())
+
+    result = receiver.receive(
+        _versioned_document(
+            action='updated', doc_version=3, message_id='v-2',
+            payload={'name': '同版本改名'}),
+        _context(),
+    )
+
+    assert result.business_state == 'disputed'
+    assert result.detail.startswith('version_conflict')
+    row = _versioned_rows(adapter)[0]
+    assert row['name'] == '初始名称'
+    assert row['version'] == 3
+
+
+def test_local_update_bumps_version_once(versioned_env):
+    """§12.17 自增：本地更新 +1；显式给值按给定值写。"""
+    adapter, receiver = versioned_env
+    receiver.receive(_versioned_document(doc_version=3), _context())
+    row = _versioned_rows(adapter)[0]
+
+    adapter.update(VERSIONED_TABLE, row['id'], {'name': '本地改名'})
+    assert _versioned_rows(adapter)[0]['version'] == 4
+
+    adapter.update(VERSIONED_TABLE, row['id'], {'name': '显式版本', 'version': 9})
+    assert _versioned_rows(adapter)[0]['version'] == 9
+
+
+def test_newer_version_is_accepted_and_persisted(versioned_env):
+    adapter, receiver = versioned_env
+    receiver.receive(_versioned_document(doc_version=3), _context())
+
+    result = receiver.receive(
+        _versioned_document(
+            action='updated', doc_version=4, message_id='v-2',
+            payload={'name': '新版本改名'}),
+        _context(),
+    )
+
+    assert result.business_state == 'accepted', result.detail
+    row = _versioned_rows(adapter)[0]
+    assert row['name'] == '新版本改名'
+    assert row['version'] == 4, '采信写入后本地 version 应等于 doc_version（不二次 +1）'
+
+
+# ── AC-14 行子表同步 ───────────────────────────────────────────────────
+
+def _doc_document(lines=None, action='created', message_id='d-1'):
+    data = {
+        'uid': DOC_UID,
+        'tenant_id': 9,
+        'order_no': 'CD-001',
+        'name': '协作头',
+        'status': 'draft',
+    }
+    if lines is not None:
+        data['lines'] = lines
+    return OutboundDocument(
+        message_id=message_id,
+        uid=DOC_UID,
+        object_type=DOC_OBJECT,
+        doc_version=1,
+        action=action,
+        payload=data,
+        sender_instance=OTHER_INSTANCE,
+    )
+
+
+def _line(no, name='物料', qty=1.0, parent_id=9999):
+    return {'order_id': parent_id, 'line_no': no, 'item_name': name, 'qty': qty}
+
+
+def _doc_lines(adapter):
+    return adapter.find(DOC_LINE_TABLE)
+
+
+def test_create_syncs_lines_with_local_parent_id(lines_env):
+    adapter, receiver = lines_env
+
+    result = receiver.receive(
+        _doc_document([_line(1, 'A', 1.0), _line(2, 'B', 2.0)]), _context())
+
+    assert result.business_state == 'accepted', result.detail
+    header = adapter.find(DOC_TABLE)[0]
+    rows = _doc_lines(adapter)
+    assert [row['line_no'] for row in rows] == [1, 2]
+    assert {row['order_id'] for row in rows} == {header['id']}
+    assert [row['item_name'] for row in rows] == ['A', 'B']
+
+
+def test_replay_lines_is_idempotent(lines_env):
+    adapter, receiver = lines_env
+    document = _doc_document([_line(1, 'A', 1.0), _line(2, 'B', 2.0)])
+    receiver.receive(document, _context())
+
+    result = receiver.receive(document, _context())
+
+    assert result.business_state == 'accepted', result.detail
+    assert len(_doc_lines(adapter)) == 2
+
+
+def test_updated_line_is_matched_by_line_no(lines_env):
+    adapter, receiver = lines_env
+    receiver.receive(
+        _doc_document([_line(1, 'A', 1.0), _line(2, 'B', 2.0)]), _context())
+
+    result = receiver.receive(
+        _doc_document([_line(1, 'A', 5.0), _line(2, 'B', 2.0)],
+                      action='updated', message_id='d-2'),
+        _context(),
+    )
+
+    assert result.business_state == 'accepted', result.detail
+    rows = _doc_lines(adapter)
+    assert len(rows) == 2, '按 (父 uid, line_no) 命中，不新增行'
+    assert [row['qty'] for row in rows] == [5.0, 2.0]
+
+
+def test_line_without_key_is_rejected_before_header_write(lines_env):
+    adapter, receiver = lines_env
+    broken = _line(1)
+    broken.pop('line_no')
+
+    result = receiver.receive(_doc_document([broken]), _context())
+
+    assert result.business_state == 'rejected'
+    assert result.detail.startswith('line_key_missing')
+    assert adapter.find(DOC_TABLE) == [], '校验失败不得写入头部'
+
+
+def test_duplicate_line_key_is_disputed(lines_env):
+    adapter, receiver = lines_env
+
+    result = receiver.receive(
+        _doc_document([_line(1, 'A'), _line(1, 'B')]), _context())
+
+    assert result.business_state == 'disputed'
+    assert result.detail.startswith('line_ambiguous')
+    assert adapter.find(DOC_TABLE) == []
+    assert _doc_lines(adapter) == []
+
+
+def test_build_document_includes_ordered_lines(lines_env):
+    """出站报文带全量行快照，按 line_sequence_field 排序。"""
+    from meta.core.collaboration_port import SQLDeliveryStore
+
+    adapter, receiver = lines_env
+    receiver.receive(
+        _doc_document([_line(2, 'B', 2.0), _line(1, 'A', 1.0)]), _context())
+    header = adapter.find(DOC_TABLE)[0]
+    adapter.insert('change_events', {
+        'object_type': DOC_OBJECT,
+        'object_id': header['id'],
+        'event_type': 'updated',
+    })
+    event_id = adapter.find('change_events')[-1]['id']
+
+    document = SQLDeliveryStore(adapter).build_document(
+        {'id': 77, 'event_id': event_id})
+
+    assert document is not None
+    assert [line['line_no'] for line in document.payload['lines']] == [1, 2]
+    assert document.payload['lines'][0]['item_name'] == 'A'
+
