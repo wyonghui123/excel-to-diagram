@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "generated_at": "2026-11-21",
+  "note": "声明面存量问题基线（只允许缩小，不允许扩大）。重新生成：python scripts/audit_declaration.py --json .runtime/declaration_audit.json",
+  "unknown_top_level_keys": [],
+  "fingerprints": []
+}

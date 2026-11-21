@@ -1,0 +1,127 @@
+# -*- coding: utf-8 -*-
+"""[C1 2026-11-21] 声明键 → 消费者登记表。
+
+目的：防止「新增一个 YAML 键，但没有任何代码读它」——这类键永远不会生效，
+却让人误以为能力已声明。`declaration_schema.KNOWN_KEYS` 里的每个键都必须能
+在这里找到消费者，否则测试失败。
+
+查找顺序：`<kind>.<key>` → `<kind>.*` → `<kind>`。
+`DOCUMENTATION_ONLY` 是显式豁免的「仅用于评审/审计注释」键；
+`PLANNED` 是已登记但消费方尚未落地的键（实施期结束后必须清空）。
+"""
+from __future__ import annotations
+
+import logging
+from typing import Dict, Tuple
+
+from meta.core.declaration_schema import KNOWN_KEYS
+
+logger = logging.getLogger(__name__)
+
+#: 仅作人类可读说明、无运行期消费者的键（显式豁免，不允许匿名存在）。
+DOCUMENTATION_ONLY = frozenset({
+    'doc_effect.reversal_waiver',
+})
+
+#: 已登记、消费方在后续批次落地的键；实施完成后必须移出本集合。
+PLANNED: Dict[str, str] = {
+    'document.reversal_profile': 'TP-14 document profile 全字段消费',
+    'seeds.menus': 'TP-17 菜单种子',
+}
+
+CONSUMERS: Dict[str, Tuple[str, ...]] = {
+    # ── 对象顶层 ──────────────────────────────────────────────────────
+    'bo': ('meta.core.yaml_loader.parse_meta_object',),
+    'bo.doc_flow': ('meta.core.declaration_refs.validate_local',),
+
+    # ── document（单据六件套）─────────────────────────────────────────
+    'document': ('meta.core.yaml_loader.parse_document_profile',),
+    'document.posting_state': (
+        'meta.services.action_executor._enters_posting_state',
+        'meta.services.document_invariants.readonly_fields',
+    ),
+    'document.snapshot_fields': ('meta.services.document_invariants.readonly_fields',),
+    'document.numbering': (
+        'meta.services.document_number_service.resolve_document_numbering',),
+    'document.line_object': ('meta.core.yaml_loader.validate_document_profiles',),
+    'document.line_parent_field': ('meta.core.yaml_loader.validate_document_profiles',),
+    'document.line_sequence_field': ('meta.core.yaml_loader.validate_document_profiles',),
+    'document.reversal_profile': (),   # PLANNED: TP-14
+
+    # ── states 列表项 ────────────────────────────────────────────────
+    'state_item': ('meta.core.yaml_loader.parse_meta_object',),
+
+    # ── seeds（种子声明）─────────────────────────────────────────────
+    'seeds': ('meta.core.seed_declaration.load_declarations',),
+    'seeds.type_item': (
+        'meta.core.seed_declaration.load_declarations',
+        'meta.core.seed_generator.render_migration',
+    ),
+    'seeds.menus': (),                 # PLANNED: TP-17
+
+    # ── doc_effect（逆向声明）────────────────────────────────────────
+    'doc_effect': (
+        'meta.core.doc_effect_validator',
+        'meta.core.reversal_orchestrator',
+    ),
+    'doc_effect.posting': (
+        'meta.core.doc_effect_validator._validate_placeholders',
+        'meta.core.reversal_orchestrator',
+    ),
+    'doc_effect.faces_item': (
+        'meta.core.reversal_primitives.PRIMITIVES',
+        'meta.core.reversal_orchestrator',
+    ),
+    'doc_effect.reversal': (
+        'meta.core.reversal_profiles',
+        'meta.core.reversal_orchestrator',
+    ),
+
+    # ── doc_flow（池声明；TP-08 起由 doc_flow_registry 汇总）──────────
+    'doc_flow': ('meta.core.declaration_refs.validate_local',),
+    'doc_flow.pool_item': ('meta.core.declaration_refs.validate_local',),
+
+    # ── ui_view_config ──────────────────────────────────────────────
+    'ui_view_config': (
+        'meta.core.yaml_loader.parse_ui_view_config',
+        'meta.core.bo_framework',
+    ),
+}
+
+
+def consumers_for(kind: str, key: str) -> Tuple[str, ...]:
+    """按 `kind.key` → `kind.*` → `kind` 顺序取消费者。"""
+    for candidate in ('{0}.{1}'.format(kind, key), '{0}.*'.format(kind), kind):
+        if candidate in CONSUMERS:
+            return CONSUMERS[candidate]
+    return ()
+
+
+def unconsumed_keys() -> Dict[str, str]:
+    """返回「白名单里有、但没有消费者」的键 → 原因。"""
+    result: Dict[str, str] = {}
+    for kind, keys in KNOWN_KEYS.items():
+        for key in keys:
+            path = '{0}.{1}'.format(kind, key)
+            if path in DOCUMENTATION_ONLY:
+                continue
+            if consumers_for(kind, key):
+                continue
+            result[path] = PLANNED.get(path, '未登记消费者')
+    return result
+
+
+_warned = False
+
+
+def warn_unconsumed() -> None:
+    """启动期提示一次：计划内键 DEBUG，未登记键 WARNING。"""
+    global _warned
+    if _warned:
+        return
+    _warned = True
+    for path, reason in sorted(unconsumed_keys().items()):
+        if path in PLANNED:
+            logger.debug("[C1] 声明键 %s 暂无消费者（%s）", path, reason)
+        else:
+            logger.warning("[C1] 声明键 %s 无消费者且未登记（%s）", path, reason)

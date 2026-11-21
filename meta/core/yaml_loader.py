@@ -221,6 +221,15 @@ from meta.core.models_enums import (
     BO_CATEGORY_VALUE_MAP,
     normalize_association_kind,
 )
+# [C1 2026-11-21] 声明面完整性闸门（未知键白名单 / 基线 / enforce 开关）。
+# 白名单唯一写点在 declaration_schema，本模块只消费，避免两处维护。
+from meta.core.declaration_schema import (
+    DeclarationError,
+    emit_issues,
+    validate_declaration,
+)
+from meta.core.declaration_schema import KNOWN_KEYS as _DECLARATION_KNOWN_KEYS
+from meta.core.declaration_refs import validate_cross, validate_local as validate_local_references
 
 
 def _derive_object_category(data: Dict[str, Any], source_file: str = "") -> tuple:
@@ -3431,6 +3440,42 @@ def _aspect_field_ids_by_name(schema_dir: str) -> Dict[str, set]:
     return index
 
 
+def _validate_raw_states(raw: Any, object_id: str, source_file: str = "") -> None:
+    """[C6 2026-11-21] states 声明形态校验（在任何过滤/默认值之前）。
+
+    历史问题：解析器用 `if item.get("code")` 过滤，缺 code / 写成 id/name/sequence
+    的整项被静默丢弃，状态机空转。这里改为 fail-fast：
+      · 项必须是映射；
+      · code / label / seq 必填（seq 必须是非负整数）；
+      · category 由 _validate_state_declarations 校验。
+    """
+    where = " ({0})".format(source_file) if source_file else ""
+    for index, item in enumerate(raw or []):
+        if not isinstance(item, dict):
+            raise ValueError("[S1] {0}: states[{1}] 必须是映射{2}".format(
+                object_id, index, where))
+        if not str(item.get("code") or "").strip():
+            raise ValueError("[S1] {0}: states[{1}] 缺少 code{2}".format(
+                object_id, index, where))
+        if not str(item.get("label") or "").strip():
+            raise ValueError("[S1] {0}: state {1!r} 缺少 label{2}".format(
+                object_id, item.get("code"), where))
+        seq = item.get("seq")
+        if seq is None or seq == "":
+            raise ValueError("[S1] {0}: state {1!r} 缺少 seq{2}".format(
+                object_id, item.get("code"), where))
+        try:
+            seq_value = int(seq)
+        except (TypeError, ValueError):
+            raise ValueError(
+                "[S1] {0}: state {1!r} 的 seq={2!r} 不是整数{3}".format(
+                    object_id, item.get("code"), seq, where))
+        if seq_value < 0:
+            raise ValueError(
+                "[S1] {0}: state {1!r} 的 seq={2!r} 不能为负{3}".format(
+                    object_id, item.get("code"), seq, where))
+
+
 def _validate_state_declarations(obj: MetaObject, source_file: str = "") -> None:
     """[S1] 状态目录/矩阵的 fail-fast 校验。
 
@@ -3612,53 +3657,13 @@ def validate_document_profiles(objects: List[MetaObject]) -> None:
 
 # [P1-2 2026-11-06] 对象定义 YAML 的顶层键白名单。
 #
-# 背景：`parse_meta_object` 只消费它认识的键，拼错（如 `relatons:` / `feilds:`）
-# 会被静默忽略 —— 对象照常注册，但声明的能力（关系 / 字段 / 单号）整体消失，
-# 且没有任何报错。此处枚举解析器真正消费的键，未知键在加载期告警。
+# [C1 2026-11-21] 白名单已迁到 declaration_schema.KNOWN_KEYS['bo']（唯一写点）；
+# 此处保留同名别名，既有脚本 / 测试的 import 不受影响。
 #
 # 注意：只对「含顶层 id: 的对象定义」生效。schemas/ 目录里另有配置字典
 # （hierarchies.yaml / dimension_object_mapping.yaml / shared_properties.yaml 等），
 # 其顶层就是业务键，不做本校验（判据同 load_yaml_directory 的对象定义判据）。
-_KNOWN_OBJECT_KEYS = frozenset({
-    # 标识 / 展示
-    "id", "name", "description", "table_name", "object_type", "display_name_field",
-    "bo_category", "bo_sub_category", "skip_generic_api", "skip_auto_menu",
-    "is_view", "view_definition", "virtual_config", "view_config", "base_objects",
-    "persistent", "persistence", "resource", "write_anchor", "parent_object", "parent",
-    # 结构
-    "fields", "relations", "indexes", "actions", "ui_actions", "rules", "queries",
-    "functions", "includes", "aspects", "aliases", "nested", "list",
-    "semantics", "ui_badge", "ui_view_config", "ui_view_configs",
-    # 关联 / 层级 / 维度
-    "associations", "hierarchy", "hierarchies", "hierarchy_paths",
-    "hierarchy_scopes", "context", "context_levels", "cascade_select",
-    "dimensions", "dimension_bindings", "dimension_object_mappings",
-    "dimension_priority", "filter_dependencies", "api_mappings",
-    "combination_policy", "category_config", "analytical_model",
-    # 删除 / 审计 / 权限 / 导入导出
-    "deletability", "addability", "deletion_policy", "audit", "audit_levels",
-    "authorization", "security", "import_export", "routes",
-    # [keys SSOT 2026-11-20] 替代键声明（身份语义单一来源）
-    "alternative_keys",
-    # [FieldSet 2026-11-20] 命名的非渲染字段子集（导出/导入模板/打印候选）
-    "field_sets",
-    "soft_delete", "soft_delete_field", "soft_delete_value",
-    "soft_delete_undelete_value",
-    # 编号 / 状态机 / 修订 / 单据六件套 / 行级策略
-    "key_template", "states", "state_field_policies", "requires_state_machine",
-    # [T2 2026-11-19] 交付里程碑链 + 迁移表（delivery_state_machine 消费）
-    "milestones", "transitions",
-    "revision_policy", "document", "doc_effect",
-    "field_policies", "conditional_required_examples", "metrics",
-    # 组织口径 / 取号 / 审批 / 来源策略 / 任务运行
-    "org_scope", "numbering", "approval", "line_source_policy",
-    "generic_api_mode", "module", "extra_entity_tables", "tenancy",
-    "dimension_profiles",
-    # [M1-04 2026-11-16] 附件目标声明式白名单（D-PC-10）
-    "attachment",
-    # [FR-003 阶段 A] 种子声明（类型/编号等初始数据，由种子生成器消费）
-    "seeds",
-})
+_KNOWN_OBJECT_KEYS = _DECLARATION_KNOWN_KEYS['bo']
 
 
 def find_unknown_keys(data: Dict[str, Any]) -> List[str]:
@@ -3848,6 +3853,8 @@ def parse_meta_object(data: Dict[str, Any], source_file: str = "") -> MetaObject
     obj.cascade_select = parse_cascade_select(data)
 
     # [S1 2026-11-06] 状态目录 + 状态×字段矩阵；默认空 = 行为不变。
+    # [C6 2026-11-21] 先校验原始形态，避免缺 code 的项被过滤后静默丢失。
+    _validate_raw_states(data.get("states"), obj.id, source_file)
     obj.states = [
         MetaStateDefinition(
             code=str(item.get("code", "")),
@@ -4085,14 +4092,11 @@ def load_yaml_file(file_path: str, shared_props: Dict[str, List[Dict[str, Any]]]
                 .format(file_path)
             )
 
-        # [P1-2 2026-11-06] 未知顶层键告警（拼写错误会让整段声明静默失效）。
-        # 先告警一版，不直接 raise：schemas/ 之外的调用方（tests / tools）可能
-        # 传入带自定义顶层键的临时 YAML，直接失败会误伤。
-        unknown_keys = find_unknown_keys(data)
-        if unknown_keys:
-            logger.warning(
-                "[P1-2] %s: 未知顶层键 %s（拼写错误？该键不会被任何解析器消费）",
-                file_path, unknown_keys)
+        # [C1 2026-11-21] 声明面完整性闸门：顶层键 + document/states/seeds/
+        # doc_effect/doc_flow/ui_view_config 的未知键一次列全。
+        # 存量问题命中基线 → WARN；基线外新增在 METADATA_CONTRACT=enforce 时抛错。
+        emit_issues(validate_declaration(data, source=file_path), source=file_path)
+        emit_issues(validate_local_references(data, source=file_path), source=file_path)
 
         if aspects_defs:
             data = _resolve_aspects(data, aspects_defs, shared_props=shared_props)
@@ -4111,7 +4115,7 @@ def load_yaml_file(file_path: str, shared_props: Dict[str, List[Dict[str, Any]]]
             _yaml_cache[cache_key] = obj
         return obj
     except (DeprecatedSchemaSectionError, UnknownFieldTypeError,
-            RuleDeclarationError):
+            RuleDeclarationError, DeclarationError):
         raise
     except Exception as e:
         print("[YAML Loader] Error loading {0}: {1}".format(file_path, str(e)))
@@ -4361,6 +4365,8 @@ def load_yaml_directory(dir_path: str) -> List[MetaObject]:
     validate_line_policies(objects)
     # [S7.1] 单据六件套的跨对象校验（line_object / line_parent_field / line_sequence_field）
     validate_document_profiles(objects)
+    # [C1 2026-11-21] 声明引用完整性：规则表达式里的对象字面量必须已加载。
+    emit_issues(validate_cross(objects))
 
     if decl_hash:
         _write_dir_cache(dir_path, decl_hash, objects)

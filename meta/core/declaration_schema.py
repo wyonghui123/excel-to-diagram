@@ -1,0 +1,324 @@
+# -*- coding: utf-8 -*-
+"""[C1 2026-11-21] 声明面「已知键白名单 + 未知键校验」。
+
+背景（spec-platform-modeling-capability-2026-11-21 §2.3）：
+  解析器只消费它认识的键，写错的键会被静默忽略——对象照常加载，能力整体消失，
+  且没有任何报错。真实事故：
+    · `document.posting_states`（复数）→ 过账锁 / 禁删 / 快照只读全部不生效；
+    · `states` 写成 `id/name/sequence` → 三个状态被丢弃，状态机空转；
+    · `allow_reserve` / `document.numbering.fallback` → 无人读。
+
+本模块是「键 → 允许集合」的唯一写点：
+  · `KNOWN_KEYS` 与解析器（yaml_loader）同批次维护；
+  · 未知键报 `ERROR`，并用 difflib 给出最接近的正确键；
+  · 存量问题走基线（`meta/schemas/.declaration_baseline.json`）降级为 `WARN`，
+    基线外的新问题才阻断（`METADATA_CONTRACT=enforce` 时抛 `DeclarationError`）。
+
+默认 `warn`：加载期告警、不阻断，便于存量渐进收敛；新对象目录可直接开 `enforce`。
+"""
+from __future__ import annotations
+
+import difflib
+import json
+import logging
+import os
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
+
+logger = logging.getLogger(__name__)
+
+ERROR = 'ERROR'
+WARN = 'WARN'
+
+#: 存量问题基线（指纹列表）；只允许缩小，不允许扩大。
+BASELINE_PATH = Path(__file__).resolve().parents[1] / 'schemas' / '.declaration_baseline.json'
+
+#: 对象定义（顶层有 id:）允许的键。
+#: 依据：parse_meta_object 实际读取的键 + 有外部消费者的标注键。
+_BO_KEYS = frozenset({
+    # 标识 / 展示
+    "id", "name", "description", "table_name", "object_type", "display_name_field",
+    "bo_category", "bo_sub_category", "skip_generic_api", "skip_auto_menu",
+    "is_view", "view_definition", "virtual_config", "view_config", "base_objects",
+    "persistent", "persistence", "resource", "write_anchor", "parent_object", "parent",
+    # 结构
+    "fields", "relations", "indexes", "actions", "ui_actions", "rules", "queries",
+    "functions", "includes", "aspects", "aliases", "nested", "list",
+    "semantics", "ui_badge", "ui_view_config", "ui_view_configs",
+    # 关联 / 层级 / 维度
+    "associations", "hierarchy", "hierarchies", "hierarchy_paths",
+    "hierarchy_scopes", "context", "context_levels", "cascade_select",
+    "dimensions", "dimension_bindings", "dimension_object_mappings",
+    "dimension_priority", "filter_dependencies", "api_mappings",
+    "combination_policy", "category_config", "analytical_model",
+    # 删除 / 审计 / 权限 / 导入导出
+    "deletability", "addability", "deletion_policy", "audit", "audit_levels",
+    "authorization", "security", "import_export", "routes",
+    # [keys SSOT 2026-11-20] 替代键声明（身份语义单一来源）
+    "alternative_keys",
+    # [FieldSet 2026-11-20] 命名的非渲染字段子集（导出/导入模板/打印候选）
+    "field_sets",
+    "soft_delete", "soft_delete_field", "soft_delete_value",
+    "soft_delete_undelete_value",
+    # 编号 / 状态机 / 修订 / 单据六件套 / 行级策略
+    "key_template", "states", "state_field_policies", "requires_state_machine",
+    # [T2 2026-11-19] 交付里程碑链 + 迁移表（delivery_state_machine 消费）
+    "milestones", "transitions",
+    "revision_policy", "document", "doc_effect",
+    "field_policies", "conditional_required_examples", "metrics",
+    # 组织口径 / 取号 / 审批 / 来源策略 / 任务运行
+    "org_scope", "numbering", "approval", "line_source_policy",
+    "generic_api_mode", "module", "extra_entity_tables", "tenancy",
+    # [租户 P1] shared 表豁免理由：tools/gen_tenant_tables.py 读取并校验
+    "tenancy_reason",
+    "dimension_profiles",
+    # [M1-04 2026-11-16] 附件目标声明式白名单（D-PC-10）
+    "attachment",
+    # [FR-003 阶段 A] 种子声明（类型/编号等初始数据，由种子生成器消费）
+    "seeds",
+    # [C2 2026-11-21] doc_flow 池声明（doc_flow_registry 消费；TP-08 接线）
+    "doc_flow",
+})
+
+#: 各声明块允许的键。kind 命名与 parse_* 函数一一对应。
+KNOWN_KEYS: Dict[str, frozenset] = {
+    'bo': _BO_KEYS,
+    # parse_document_profile（yaml_loader.py）
+    'document': frozenset({
+        "number_field", "business_date_field", "state_field", "posting_state",
+        "document_type_field", "line_object", "line_parent_field",
+        "line_sequence_field", "reversal_profile", "snapshot_fields", "numbering",
+    }),
+    # states: 列表项（parse_meta_object L3851-3861）
+    'state_item': frozenset({
+        "code", "label", "category", "seq", "is_system_locked", "guards",
+    }),
+    # seed_declaration.load_declarations + seed_generator
+    'seeds': frozenset({
+        "bo", "types", "numbering", "permissions", "control_parameters",
+        "doc_flow", "menus",
+    }),
+    # seed_generator._insert_type 实际写入的列
+    'seeds.type_item': frozenset({
+        "level", "code", "name", "default_type", "status",
+        "document_category", "line_category", "is_default",
+    }),
+    # 逆向声明（doc_effect_validator / reversal_orchestrator / reversal_profiles）
+    'doc_effect': frozenset({
+        "posting", "faces", "projections", "reversal", "reversal_waiver",
+    }),
+    'doc_effect.posting': frozenset({"event_key", "direction_field"}),
+    'doc_effect.faces_item': frozenset({
+        "id", "primitive", "args", "on_missing", "enabled_when",
+    }),
+    'doc_effect.reversal': frozenset({
+        "from_states", "to_state", "idempotent_states", "order",
+        "create_document", "write_audit_fields",
+    }),
+    # [C2] 声明式 doc_flow 池（TP-08 起由 doc_flow_registry 汇总）。
+    # 只放行当前有消费者的字段；source_field/qty_field/note 等原语在 TP-08
+    # 真正接入后再加入，避免先声明一堆无人读的键。
+    'doc_flow': frozenset({"pools"}),
+    'doc_flow.pool_item': frozenset({"pool"}),
+    # parse_ui_view_config（yaml_loader.py L1704-1749）
+    'ui_view_config': frozenset({
+        "version", "variants", "list", "detail", "form", "filter",
+        "change_notification", "child_sections", "hub", "report",
+        "skip_auto_menu", "showChangeHistory", "menu", "object_types", "ui_actions",
+        "tabs", "kpi",
+    }),
+}
+
+
+@dataclass(frozen=True)
+class DeclarationIssue:
+    """一条声明问题（未知键 / 形态错误）。"""
+
+    level: str
+    path: str           # 'document.posting_states'
+    message: str
+    key: str = ''
+    suggestion: str = ''
+    source: str = ''
+    line: int = 0
+
+    def fingerprint(self) -> str:
+        """基线指纹：文件 + 路径 + 键；不含行号，避免改注释就失配。"""
+        return '|'.join((self.source, self.path, self.key))
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            'level': self.level,
+            'path': self.path,
+            'key': self.key,
+            'message': self.message,
+            'suggestion': self.suggestion,
+            'source': self.source,
+            'line': self.line,
+        }
+
+
+class DeclarationError(ValueError):
+    """enforce 模式下存在基线外未知键。"""
+
+    def __init__(self, issues: Sequence[DeclarationIssue]):
+        self.issues = tuple(issues)
+        lines = [
+            "[DECLARATION] {0}: {1}（建议 {2}）".format(
+                item.source, item.message, item.suggestion or '—')
+            for item in self.issues
+        ]
+        super().__init__(
+            '声明面存在 {0} 个未知键：\n{1}'.format(len(self.issues), '\n'.join(lines)))
+
+
+def enforcement_mode() -> str:
+    """`enforce` 抛错 / 其他值（默认 warn）只告警。"""
+    return os.environ.get('METADATA_CONTRACT', 'warn').strip().lower()
+
+
+def validate_keys(kind: str, payload: Any, *, source: str = '',
+                  prefix: str = '') -> List[DeclarationIssue]:
+    """校验一个声明块的键集合；未知键返回 ERROR 级问题。"""
+    allowed = KNOWN_KEYS.get(kind)
+    if allowed is None or not isinstance(payload, Mapping):
+        return []
+    issues: List[DeclarationIssue] = []
+    for raw_key in payload.keys():
+        key = str(raw_key)
+        if key in allowed:
+            continue
+        candidates = difflib.get_close_matches(key, sorted(allowed), n=1, cutoff=0.6)
+        suggestion = candidates[0] if candidates else ''
+        path = '{0}.{1}'.format(prefix, key) if prefix else key
+        issues.append(DeclarationIssue(
+            level=ERROR,
+            path=path,
+            message='未知声明键 {0!r}（该键不会被任何解析器消费）'.format(key),
+            key=key,
+            suggestion=suggestion,
+            source=source,
+        ))
+    return issues
+
+
+def validate_declaration(data: Any, source: str = '') -> List[DeclarationIssue]:
+    """校验一个对象定义 YAML 的顶层及所有已知嵌套块。
+
+    非对象定义（无顶层 `id:`）直接跳过——配置字典的顶层就是业务键。
+    """
+    if not isinstance(data, Mapping) or 'id' not in data:
+        return []
+
+    issues = validate_keys('bo', data, source=source)
+
+    document = data.get('document')
+    issues.extend(validate_keys('document', document, source=source,
+                                prefix='document'))
+
+    for index, item in enumerate(_as_list(data.get('states'))):
+        issues.extend(validate_keys(
+            'state_item', item, source=source, prefix='states[{0}]'.format(index)))
+
+    seeds = data.get('seeds')
+    issues.extend(validate_keys('seeds', seeds, source=source, prefix='seeds'))
+    if isinstance(seeds, Mapping):
+        for index, item in enumerate(_as_list(seeds.get('types'))):
+            issues.extend(validate_keys(
+                'seeds.type_item', item, source=source,
+                prefix='seeds.types[{0}]'.format(index)))
+
+    doc_effect = data.get('doc_effect')
+    issues.extend(validate_keys('doc_effect', doc_effect, source=source,
+                                prefix='doc_effect'))
+    if isinstance(doc_effect, Mapping):
+        issues.extend(validate_keys('doc_effect.posting', doc_effect.get('posting'),
+                                    source=source, prefix='doc_effect.posting'))
+        for index, item in enumerate(_as_list(doc_effect.get('faces'))):
+            issues.extend(validate_keys(
+                'doc_effect.faces_item', item, source=source,
+                prefix='doc_effect.faces[{0}]'.format(index)))
+        issues.extend(validate_keys('doc_effect.reversal', doc_effect.get('reversal'),
+                                    source=source, prefix='doc_effect.reversal'))
+
+    doc_flow = data.get('doc_flow')
+    issues.extend(validate_keys('doc_flow', doc_flow, source=source,
+                                prefix='doc_flow'))
+    if isinstance(doc_flow, Mapping):
+        for index, item in enumerate(_as_list(doc_flow.get('pools'))):
+            issues.extend(validate_keys(
+                'doc_flow.pool_item', item, source=source,
+                prefix='doc_flow.pools[{0}]'.format(index)))
+
+    ui_config = data.get('ui_view_config')
+    issues.extend(validate_keys('ui_view_config', ui_config, source=source,
+                                prefix='ui_view_config'))
+    for name, config in _as_dict(data.get('ui_view_configs')).items():
+        issues.extend(validate_keys(
+            'ui_view_config', config, source=source,
+            prefix='ui_view_configs.{0}'.format(name)))
+    return issues
+
+
+def apply_baseline(issues: Iterable[DeclarationIssue],
+                   baseline: Optional[Iterable[str]] = None
+                   ) -> Tuple[List[DeclarationIssue], List[DeclarationIssue]]:
+    """把命中基线的 ERROR 降级为 WARN。
+
+    返回 `(remaining_errors, downgraded_warnings)`。基线为空时原样返回。
+    """
+    known = set(baseline if baseline is not None else load_baseline())
+    remaining: List[DeclarationIssue] = []
+    downgraded: List[DeclarationIssue] = []
+    for issue in issues:
+        if issue.level == ERROR and issue.fingerprint() in known:
+            downgraded.append(DeclarationIssue(
+                level=WARN, path=issue.path, message=issue.message, key=issue.key,
+                suggestion=issue.suggestion, source=issue.source, line=issue.line))
+        else:
+            remaining.append(issue)
+    return remaining, downgraded
+
+
+def emit_issues(issues: Iterable[DeclarationIssue], *, source: str = '') -> None:
+    """统一的出口：基线内降级 WARN；基线外按 `METADATA_CONTRACT` 告警或抛错。"""
+    issues = list(issues)
+    if not issues:
+        return
+    new_errors, baselined = apply_baseline(issues)
+    for item in baselined:
+        logger.warning("[DECLARATION] %s: %s（基线内，暂不阻断）",
+                       source or item.source, item.message)
+    if not new_errors:
+        return
+    if enforcement_mode() == 'enforce':
+        raise DeclarationError(new_errors)
+    for item in new_errors:
+        logger.warning(
+            "[C1] %s: %s%s", source or item.source, item.message,
+            "（建议 {0}）".format(item.suggestion) if item.suggestion else '')
+
+
+def load_baseline(path: Optional[Path] = None) -> List[str]:
+    """读取基线指纹；文件缺失/损坏时返回空列表（不阻断加载）。"""
+    target = Path(path) if path else BASELINE_PATH
+    try:
+        data = json.loads(target.read_text(encoding='utf-8'))
+    except Exception:  # noqa: BLE001 - 基线只是豁免清单，读不到按空处理
+        return []
+    if isinstance(data, list):
+        return [str(item) for item in data]
+    if isinstance(data, Mapping):
+        fingerprints = data.get('fingerprints')
+        if isinstance(fingerprints, list):
+            return [str(item) for item in fingerprints]
+    return []
+
+
+def _as_list(value: Any) -> List[Any]:
+    return value if isinstance(value, list) else []
+
+
+def _as_dict(value: Any) -> Dict[str, Any]:
+    return value if isinstance(value, Mapping) else {}

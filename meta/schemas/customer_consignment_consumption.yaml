@@ -632,3 +632,19 @@ ui_view_config:
         type: fieldGroup
         fields:
           - remark
+
+# [C8 2026-11-21] 种子声明：与 v328 手工迁移等价，后续由 seed_generator 产出迁移。
+# `document.numbering` 已声明取号；此处只补序列本身，避免两处语义漂移。
+seeds:
+  types:
+    - {level: header, code: CCC_STD, name: 客户寄售消耗确认, document_category: standard}
+  numbering:
+    code: CCC
+    name: 客户寄售消耗单编号
+    pattern: 'CCC-{DATE:yyyymm}-{SEQ:6}'
+    date_field: consumption_date
+  permissions:
+    - customer_consignment_consumption:confirm
+    - customer_consignment_consumption:reverse
+  control_parameters:
+    - {code: inventory.customer_consignment_price_source, name: 客户寄售取价来源顺序, domain: inventory}
