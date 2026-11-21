@@ -7,6 +7,7 @@
 > 上游：[spec.md](./spec.md)（租户模型主结论）、[industry-research.md](./industry-research.md)（2026-11-19 智能体视角的三档模型）、[spec-low-invasiveness.md](./spec-low-invasiveness.md)（低侵入方案）。
 > 方法：公开资料网络调研（官方文档为主，厂商研究/学术/媒体为辅），证据分级见 §2。
 > 补充：v1.1 追加第二轮调研（§5.1）——前沿论文与 AI 原生（agent-first）公司，回应「第一轮证据偏向传统上市公司」的问题。
+> 第三轮（头部平台一手架构：Shopify/Salesforce/ServiceNow/Google/AWS/Microsoft 等）见 [industry-research-platform-giants-2026-11-21.md](./industry-research-platform-giants-2026-11-21.md)，该文修正了本文 TL;DR 第 1 条的表述范围，并给出「tenant ≈ ServiceNow domain」的正名。
 
 ---
 
