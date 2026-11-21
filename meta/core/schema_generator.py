@@ -71,6 +71,21 @@ def resolve_tenancy(meta_object) -> str:
     return "tenant" if category.startswith("business") else "platform"
 
 
+# [uid S1 2026-11-21] 跨实例身份列：S1 只增列，先可空（存量表需 ADD COLUMN →
+# 回填 → 重建 NOT NULL，见 spec §13 S1 步骤 5），唯一性由 ux_<table>_uid 保证。
+UID_COLUMN_DEFINITION = "uid TEXT(40)"
+
+
+def resolve_system_fields(meta_object) -> List[str]:
+    """系统身份字段列定义：仅 ``tenancy == 'tenant'`` 返回 ``uid`` 列。
+
+    ``platform`` / ``exempt`` 对象不参与跨实例身份（spec §3.2 NFR-4）。
+    """
+    if resolve_tenancy(meta_object) != "tenant":
+        return []
+    return [UID_COLUMN_DEFINITION]
+
+
 def _field_max_length(field: MetaField) -> int:
     """字段长度：semantics.max_length 优先，其次顶层 max_length，缺省 200。"""
     return (getattr(field.semantics, 'max_length', None)
@@ -457,6 +472,16 @@ class SchemaGenerator:
                 "tenant_id INTEGER NOT NULL DEFAULT {0}".format(DEFAULT_TENANT_ID)
             )
 
+        # [uid S1 2026-11-21] 系统身份列紧邻 tenant_id 追加；platform/exempt 不生成。
+        # 已有同名列（YAML 显式声明）时跳过，避免重复列。
+        if tenant_scope:
+            for column_def in resolve_system_fields(meta_object):
+                column_name = column_def.split()[0]
+                if column_name in seen_db_columns:
+                    continue
+                seen_db_columns.add(column_name)
+                columns.append(column_def)
+
         for column in tenant_unique_columns:
             columns.append("UNIQUE (tenant_id, {0})".format(column))
         
@@ -734,6 +759,12 @@ class SchemaGenerator:
         if resolve_tenancy(meta_object) == "tenant" and not is_write_anchor(meta_object):
             indexes.append(
                 "CREATE INDEX IF NOT EXISTS idx_{0}_tenant ON {0}(tenant_id)".format(
+                    meta_object.table_name
+                )
+            )
+            # [uid S1 2026-11-21] 跨实例身份唯一索引（与 tenant_id 索引并列，互不影响）
+            indexes.append(
+                "CREATE UNIQUE INDEX IF NOT EXISTS ux_{0}_uid ON {0}(uid)".format(
                     meta_object.table_name
                 )
             )

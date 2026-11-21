@@ -264,6 +264,28 @@ class SQLDataSource(DataSource):
             )
         return tenant_id
 
+    def _stamp_uid(self, table_name: str, data: Dict[str, Any]) -> Dict[str, Any]:
+        """[uid S1 2026-11-21] 插入路径身份盖章（与 tenant_id 同一层）。
+
+        - 表无 ``uid`` 列（未迁移旧库）→ 原样返回，不阻断旧库写入；
+        - 调用方显式传 ``uid``（迁移导入）→ 保留原值，但必须格式合法；
+        - 其余情况按注册表类型码生成新 uid；类型码未登记抛 ``UidError``。
+        """
+        from meta.core.uid import UidError, is_valid_uid, new_uid, type_code_for_table
+
+        if data.get('uid') is not None:
+            if not is_valid_uid(data['uid']):
+                raise UidError('uid 格式非法: %r' % (data['uid'],))
+            return data
+        # 显式 uid=None 视为未提供（交给盖章 / 后续回填）
+        data = {k: v for k, v in data.items() if k != 'uid'}
+
+        from meta.core.tenant_sql_guard import has_uid_column
+
+        if not has_uid_column(self, table_name):
+            return data
+        return dict(data, uid=new_uid(type_code_for_table(table_name)))
+
     def insert(self, table_name: str, data: Dict[str, Any]) -> Optional[Any]:
         """插入记录"""
         table_name = validate_table_name(table_name)
@@ -289,6 +311,8 @@ class SQLDataSource(DataSource):
                         'tenant column probe failed, refuse write: %s' % table_name
                     )
                 logger.debug('[SQLDataSource.insert] tenant_id 自动落值跳过 table=%s', table_name)
+        # [uid S1 2026-11-21] 身份盖章：仅表有 uid 列时生效，显式传入校验后保留
+        data = self._stamp_uid(table_name, data)
         columns = list(data.keys())
         placeholders = self._placeholders(len(columns))
         
@@ -540,6 +564,9 @@ class SQLDataSource(DataSource):
     def update(self, table_name: str, id_value: Any, data: Dict[str, Any]) -> bool:
         """更新记录"""
         table_name = validate_table_name(table_name)
+        # [uid S1 2026-11-21] uid 一经生成不可变：更新路径出现即拒绝（spec §5.1）
+        if 'uid' in data:
+            raise ValueError('uid 不可变，禁止在更新路径改写: %s' % table_name)
         # [租户模型 P2] 禁止把 tenant_id 更新为 NULL（归属不可变）
         if data.get('tenant_id', 0) is None:
             data = {k: v for k, v in data.items() if k != 'tenant_id'}
@@ -596,6 +623,10 @@ class SQLDataSource(DataSource):
         """
         table_name = validate_table_name(table_name)
         from meta.core.exceptions import ConcurrentModificationError
+
+        # [uid S1 2026-11-21] uid 不可变：乐观锁更新同样拒绝改写
+        if 'uid' in data:
+            raise ValueError('uid 不可变，禁止在更新路径改写: %s' % table_name)
 
         if expected_version is not None:
             try:
@@ -668,6 +699,9 @@ class SQLDataSource(DataSource):
                     'tenant column probe failed, refuse batch write: %s' % table_name
                 )
             logger.debug('[SQLDataSource.batch_insert] tenant_id 自动落值跳过 table=%s', table_name)
+
+        # [uid S1 2026-11-21] 批量身份盖章（与单条 insert 同口径）
+        data_list = [self._stamp_uid(table_name, item) for item in data_list]
 
         columns = list(data_list[0].keys())
         placeholders = self._placeholders(len(columns))

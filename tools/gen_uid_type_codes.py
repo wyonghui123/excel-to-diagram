@@ -1,0 +1,139 @@
+# -*- coding: utf-8 -*-
+"""生成 uid 类型码注册表 ``meta/uid_type_codes.yaml``（S1）。
+
+依据: docs/specs/spec-tenant-model-2026-11-17/spec-cross-instance-collaboration-2026-11-21.md
+      §12.1 类型码注册表 / §13 S1 步骤 1
+
+规则：
+- 来源 = ``meta/schemas/*.yaml`` 中 ``tenancy: tenant`` 的表 + ``TENANT_SCOPED_TABLES``
+  （未声明 tenancy 的表默认按租户表处理，因此必须并入）；
+- 派生算法确定：表名去复数后缀 → 多词取词首字母 / 单词取前 4 位 → 大写 →
+  截断至 6 位；冲突或命中保留段（SY/ST/TS）时追加数字（2 起）；
+- 同一 ``type_code`` 不得映射两个表；一旦发布不复用（本文件是契约，改名需人工评审）。
+
+用法：
+    python tools/gen_uid_type_codes.py            # 重新生成
+    python tools/gen_uid_type_codes.py --check     # 只校验，漂移则 exit 1
+"""
+
+from __future__ import annotations
+
+import argparse
+import re
+import sys
+from pathlib import Path
+
+import yaml
+
+ROOT = Path(__file__).resolve().parents[1]
+SCHEMA_DIR = ROOT / "meta" / "schemas"
+TARGET = ROOT / "meta" / "uid_type_codes.yaml"
+
+RESERVED_CODES = frozenset({"SY", "ST", "TS"})
+
+HEADER = """# uid 类型码注册表（自动生成，请勿手改）。
+# 来源: meta/schemas/*.yaml 的 tenancy: tenant + meta/core/tenancy.py 的 TENANT_SCOPED_TABLES
+# 生成器: tools/gen_uid_type_codes.py
+# 规则: 2-6 位大写字母数字；SY/ST/TS 保留；对象废弃后类型码永久保留（不复用）。
+"""
+
+
+def _schema_tenant_tables() -> set:
+    tables = set()
+    for path in sorted(SCHEMA_DIR.glob("*.yaml")):
+        try:
+            doc = yaml.safe_load(path.read_text(encoding="utf-8"))
+        except Exception:  # noqa: BLE001 - 单个文件损坏不中断收集
+            continue
+        if not isinstance(doc, dict):
+            continue
+        if str(doc.get("tenancy") or "").strip().lower() != "tenant":
+            continue
+        table = doc.get("table_name")
+        if table:
+            tables.add(str(table))
+    return tables
+
+
+def collect_tables() -> list:
+    sys.path.insert(0, str(ROOT))
+    from meta.core.tenancy import TENANT_SCOPED_TABLES
+
+    return sorted(_schema_tenant_tables() | set(TENANT_SCOPED_TABLES))
+
+
+def _stem(table: str) -> str:
+    stem = table.strip().lower()
+    if stem.endswith("ies") and len(stem) > 4:
+        stem = stem[:-3] + "y"
+    elif stem.endswith("es") and len(stem) > 3:
+        stem = stem[:-2]
+    elif stem.endswith("s") and len(stem) > 2:
+        stem = stem[:-1]
+    return stem
+
+
+def _base_code(table: str) -> str:
+    stem = _stem(table)
+    tokens = [t for t in re.split(r"[^a-z0-9]+", stem) if t]
+    if len(tokens) >= 2:
+        base = "".join(token[0] for token in tokens)
+    elif tokens:
+        base = tokens[0][:4]
+    else:
+        base = ""
+    base = re.sub(r"[^A-Z0-9]", "", base.upper())
+    if len(base) < 2:
+        base = (re.sub(r"[^A-Z0-9]", "", table.upper()) + "XX")[:2]
+    return base[:6]
+
+
+def build_mapping(tables: list) -> dict:
+    mapping = {}
+    used = set(RESERVED_CODES)
+    for table in tables:
+        base = _base_code(table)
+        candidate = base
+        suffix = 2
+        while candidate in used:
+            digits = str(suffix)
+            candidate = base[: 6 - len(digits)] + digits
+            suffix += 1
+        mapping[table] = candidate
+        used.add(candidate)
+    return mapping
+
+
+def render(mapping: dict) -> str:
+    lines = [HEADER.rstrip("\n"), ""]
+    for table in sorted(mapping):
+        # 值必须加引号：YAML 1.1 会把 NO/ON/OFF/YES 等裸值解析成布尔，
+        # 让注册表悄悄变成 False/True。
+        lines.append('%s: "%s"' % (table, mapping[table]))
+    return "\n".join(lines) + "\n"
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--check", action="store_true")
+    args = parser.parse_args()
+
+    tables = collect_tables()
+    mapping = build_mapping(tables)
+    content = render(mapping)
+
+    if args.check:
+        current = TARGET.read_text(encoding="utf-8") if TARGET.exists() else ""
+        if current != content:
+            print("[gen_uid_type_codes] DRIFT: %s 需要重新生成" % TARGET.name)
+            return 1
+        print("[gen_uid_type_codes] OK tables=%d" % len(mapping))
+        return 0
+
+    TARGET.write_text(content, encoding="utf-8")
+    print("[gen_uid_type_codes] wrote %s tables=%d" % (TARGET.name, len(mapping)))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

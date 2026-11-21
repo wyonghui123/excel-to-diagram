@@ -87,6 +87,29 @@ def has_tenant_column(data_source: Any, table: str) -> bool:
     return has
 
 
+def has_uid_column(data_source: Any, table_name: str) -> bool:
+    """探测表是否有 ``uid`` 列（与 tenant_id 探针同缓存 / 同失效策略）。
+
+    未迁移的旧库返回 False，写路径据此跳过身份盖章（fail-safe，不阻断旧库）。
+    """
+    if data_source is None:
+        return False
+    # 前缀 'uid' 避免与 tenant_id 探针共用键；key[-1] 仍是表名，
+    # 因此 ``reset_tenant_column_cache(table)`` 会同时清掉两种探针。
+    key = ('uid',) + _cache_key(data_source, table_name)
+    cached = _COLUMN_CACHE.get(key)
+    if cached is not None:
+        return cached
+    try:
+        rows = data_source.execute('PRAGMA table_info("%s")' % table_name).fetchall()
+        has = any(row[1] == 'uid' for row in rows)
+    except Exception as e:  # noqa: BLE001 - 兼容桩数据源 / 未连接
+        logger.debug('[TenantSqlGuard] uid probe %s failed: %s', table_name, e)
+        has = False
+    _COLUMN_CACHE[key] = has
+    return has
+
+
 def apply_tenant_scope(
     sql: str,
     params: Optional[Sequence[Any]] = None,
