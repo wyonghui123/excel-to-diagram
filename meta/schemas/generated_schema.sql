@@ -4777,7 +4777,7 @@ CREATE TABLE IF NOT EXISTS supplier_negotiations (
     allow_late_response INTEGER DEFAULT 0,
     allow_over_award INTEGER DEFAULT 0,
     allow_multi_currency INTEGER DEFAULT 0,
-    award_outcome VARCHAR(200) NOT NULL DEFAULT 'po' CHECK (award_outcome IN ('po', 'price_only')),
+    award_outcome VARCHAR(200) NOT NULL DEFAULT 'po' CHECK (award_outcome IN ('po', 'price_only', 'contract')),
     requisition_id INTEGER,
     parent_negotiation_id INTEGER,
     revision_no INTEGER DEFAULT 1,

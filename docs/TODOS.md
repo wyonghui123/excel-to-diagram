@@ -165,6 +165,73 @@
 
 ---
 
+## P0 - 2026-11-21 供应商寻源：忽略租户 / 租户侵入（待其他智能体处理）
+
+> **状态**: 待处理（未指派）
+> **优先级**: P0（安全，前置阻塞寻源 P1 的状态投影改造）
+> **来源**: 寻源 P0 单一事实/投影设计评审
+> **关联规格**: `docs/specs/spec-supplier-sourcing-p0-impl-2026-11-21/spec.md` §17.8（R8 待补）
+> **注意**: 这是 P0 交付时就存在的技术债，不是 P1 引入；修复前不要推进“读时 SQL 派生状态”。
+
+### 1.1 根因
+
+AI 编码阶段直接使用 `ds.query` / `ds.execute` 写读业务表，**绕过了 `TenantIsolationInterceptor`**：
+
+- 该拦截器只挂在 action/CRUD 执行器（`context.action` 为 `crud_query/crud_create/...`），
+  裸 SQL 不经过（见 `meta/core/interceptors/tenant_isolation_interceptor.py` 文件头行为说明）。
+- 服务 INSERT 未显式写 `tenant_id`，而五张表定义为 `tenant_id NOT NULL DEFAULT 1`
+  （v325 建表语句），数据会**静默落进 1 号租户**。
+- 拦截器本身还受 `TENANT_ENFORCE_ENABLED` 开关与“平台租户 0 不过滤”影响。
+
+### 1.2 影响面
+
+| 文件 | 函数 | 现状 |
+|---|---|---|
+| `meta/services/supplier_negotiation_service.py` | `_load`、`publish`、`close`、`start_evaluation`、`cancel`、`convert_to_rfq`、`effective_responses`、`line_awarded_qty` | 全部 SQL 无 `tenant_id` |
+| `meta/services/supplier_response_service.py` | `submit_response`、`withdraw_response`、`effective_responses`、`effective_response_for_supplier` | 同上 |
+| `meta/services/supplier_compare_service.py` | `_codes`、`_party_names`、`build_comparison` | 同上 |
+| `meta/services/supplier_award_service.py` | `award`、`_load_response_rows`、`_load_negotiation_lines`、`project_price_facts`、`create_po_drafts`、`_refresh_response_statuses` | 同上 |
+| `meta/api/supplier_sourcing_api.py` | 9 个端点 | 按 id 直取，未校验租户归属 |
+| `v_doc_flow_consumed_qty`（v231 定义） | 视图 | 仅 5 列，**无 tenant_id**，无法按租户过滤 |
+
+**风险**：拿到跨租户的 `negotiation_id` / `response_id` 即可读取密封报价与授标结果；写入则污染 1 号租户。
+
+### 1.3 取证
+
+```powershell
+# 期望 0，当前为 0 说明完全未做租户过滤
+Grep "tenant_id|current_tenant" in meta/services/supplier_*.py
+
+# 视图列（无 tenant_id）
+Grep "v_doc_flow_consumed_qty" in meta/migrations
+```
+
+### 1.4 修复要求
+
+1. 新增 `SourcingScope(tenant_id, org_ids)` 与统一 `_append_scope()`，参数化拼接，禁止字符串拼接。
+2. 所有服务入口取 `current_tenant_id()`（`meta/core/tenancy.py`）；仅平台租户 0 允许跨租户。
+3. 所有 `INSERT` 显式写 `tenant_id`，不依赖 `DEFAULT 1`；`UPDATE/DELETE` 必带租户条件。
+4. **新建** `v_doc_flow_consumed_qty_scoped`（含 `tenant_id`、`org_id`），不要修改旧视图
+   （v254 `verify` 断言旧视图必须 5 列，改动会导致迁移校验失败）。
+5. API 层按 id 取数后校验租户归属，不匹配返回 404（不泄露存在性）。
+6. 增加静态门禁：`FROM supplier_` 的查询必须出现 `tenant_id`。
+
+### 1.5 验收
+
+- 新增 `meta/tests/test_supplier_tenant_isolation.py`：两租户各建谈判/报价/授标，A 读不到 B；A 不能对 B 的响应行授标。
+- 跨租户读取返回 404/空；跨租户授标抛 403/404。
+- 写入后直查 DB：`tenant_id` 等于当前租户，无 `DEFAULT 1` 兜底。
+- 平台租户 0 仍可跨租户（运维场景）。
+- 用 `python d:\filework\test.py --single meta/tests/test_supplier_tenant_isolation.py` 验证。
+
+### 1.6 约束
+
+- 不要顺手改 P1 状态投影（`spec.md` §17.3/§17.8），本项只修租户作用域。
+- 不要修改其他会话正在改的 `meta/core/*` 文件；如需改拦截器，先确认无并发改动。
+- 修复完成后，在 `spec.md` §17.8 补 R8 并勾掉本项。
+
+---
+
 ## 已完成记录
 
 | 日期 | 任务 | 说明 |

@@ -207,7 +207,7 @@ def award(negotiation_id: int):
 
     请求体：
         awards:[{response_line_id, awarded_qty, award_reason}]  必填
-        award_outcome      选填  po | price_only（缺省取谈判头）
+        award_outcome      选填  po | price_only | contract（缺省取谈判头）
         reason             选填  授标原因（逐行未填时兜底）
         approval_task_id   选填  关联审批任务 id
     """

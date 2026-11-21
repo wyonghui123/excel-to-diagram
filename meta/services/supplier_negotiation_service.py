@@ -152,6 +152,23 @@ def _inserted_id(cursor: Any) -> int:
     return value
 
 
+def _write_requisition_edges(ds, lines: List[Dict[str, Any]],
+                             line_ids: List[int]) -> None:
+    """请购行 → 谈判行（REQ_TO_SOURCING，attach 模式）。
+
+    规则未注册或派生失败时 `attach_edge` 只告警、不阻断建单（与调拨一致）。
+    """
+    from meta.core.doc_flow_attach import attach_edge
+    for line, target_id in zip(lines, line_ids):
+        source_id = line.get('requisition_line_id')
+        if source_id in (None, ''):
+            continue
+        attach_edge(
+            ds, None, 'REQ_TO_SOURCING', source_id, target_id,
+            float(line.get('qty') or 0),
+            derived_by='supplier_negotiation_service')
+
+
 # ---------------------------------------------------------------------------
 # 公开接口
 # ---------------------------------------------------------------------------
@@ -166,6 +183,295 @@ def _load(ds, negotiation_id: Any) -> Dict[str, Any]:
             '询价谈判 {0} 不存在'.format(negotiation_id),
             hint='请确认谈判 id 是否正确', status_code=404)
     return row
+
+
+def _invalid(field: str, message: str) -> SupplierSourcingError:
+    return SupplierSourcingError(
+        'VALIDATION_FAILED', message, hint='请检查字段：{0}'.format(field),
+        status_code=422, extra={'field': field})
+
+
+def _required_text(payload: Dict[str, Any], field: str, label: str,
+                   max_length: Optional[int] = None) -> str:
+    value = str(payload.get(field) or '').strip()
+    if not value:
+        raise _invalid(field, '{0}不能为空'.format(label))
+    if max_length and len(value) > max_length:
+        raise _invalid(field, '{0}长度不能超过 {1}'.format(label, max_length))
+    return value
+
+
+def _required_int(payload: Dict[str, Any], field: str, label: str) -> int:
+    value = payload.get(field)
+    try:
+        parsed = int(value)
+    except (TypeError, ValueError):
+        raise _invalid(field, '{0}必须是整数'.format(label))
+    if parsed <= 0:
+        raise _invalid(field, '{0}必须大于 0'.format(label))
+    return parsed
+
+
+def create_negotiation(ds, payload: Dict[str, Any], *,
+                       user_id: Any = None,
+                       now: Any = None) -> Dict[str, Any]:
+    """组合创建谈判（头 + 行 + 受邀供应商，单事务）。
+
+    写入口径：头对象仍为只读档位，创建统一经本服务 / `supplier_negotiation.create`
+    BO action；所有行在写库前完成校验，避免部分写入。
+    """
+    if not isinstance(payload, dict):
+        raise _invalid('payload', '请求体必须是对象')
+
+    title = _required_text(payload, 'title', '标题', 200)
+    negotiation_type = str(payload.get('negotiation_type') or 'rfq').strip().lower()
+    # P0 只开放 RFQ / RFI（各有独立序列）；auction 待 P1 补序列与规则
+    if negotiation_type not in ('rfq', 'rfi'):
+        raise _invalid('negotiation_type', '谈判类型当前只支持 rfq / rfi')
+    purchase_org_id = _required_int(payload, 'purchase_org_id', '采购组织')
+    buyer_user_id = _required_int(payload, 'buyer_user_id', '采购员')
+
+    due_at = str(payload.get('due_at') or '').strip()
+    if not due_at:
+        raise _invalid('due_at', '截止时间不能为空')
+    if _parse_datetime(due_at) is None:
+        raise _invalid('due_at', '截止时间格式不合法')
+
+    visibility_mode = str(payload.get('visibility_mode') or 'sealed').strip().lower()
+    if visibility_mode not in ('open', 'blind', 'sealed'):
+        raise _invalid('visibility_mode', '可见性只能是 open / blind / sealed')
+    award_outcome = str(payload.get('award_outcome') or 'po').strip().lower()
+    if award_outcome not in ('po', 'price_only', 'contract'):
+        raise _invalid('award_outcome', '授标产出只能是 po / price_only / contract')
+
+    raw_lines = payload.get('lines')
+    if not isinstance(raw_lines, list) or not raw_lines:
+        raise _invalid('lines', '至少需要一行需求')
+    lines: List[Dict[str, Any]] = []
+    for index, raw in enumerate(raw_lines, start=1):
+        if not isinstance(raw, dict):
+            raise _invalid('lines[{0}]'.format(index), '需求行必须是对象')
+        description = _required_text(raw, 'description', '行描述', 500)
+        line_type = str(raw.get('line_type') or 'goods').strip().lower()
+        if line_type not in ('goods', 'service'):
+            raise _invalid('lines[{0}].line_type'.format(index),
+                           '行类型只能是 goods / service')
+        uom_id = _required_int(raw, 'uom_id', '计量单位')
+        try:
+            qty = float(raw.get('qty'))
+        except (TypeError, ValueError):
+            raise _invalid('lines[{0}].qty'.format(index), '数量必须是数字')
+        if qty <= 0:
+            raise _invalid('lines[{0}].qty'.format(index), '数量必须大于 0')
+        lines.append({
+            'line_no': index,
+            'line_type': line_type,
+            'item_id': raw.get('item_id'),
+            'description': description,
+            'uom_id': uom_id,
+            'qty': qty,
+            'need_date': raw.get('need_date'),
+            'lot_code': raw.get('lot_code'),
+            'target_price': raw.get('target_price'),
+            'requisition_line_id': raw.get('requisition_line_id'),
+            'remarks': raw.get('remarks'),
+        })
+
+    raw_suppliers = payload.get('supplier_ids') or []
+    if not isinstance(raw_suppliers, list):
+        raise _invalid('supplier_ids', '受邀供应商必须是数组')
+    supplier_ids: List[int] = []
+    for value in raw_suppliers:
+        try:
+            supplier_id = int(value)
+        except (TypeError, ValueError):
+            raise _invalid('supplier_ids', '供应商 id 必须是整数')
+        if supplier_id <= 0:
+            raise _invalid('supplier_ids', '供应商 id 必须大于 0')
+        if supplier_id not in supplier_ids:
+            supplier_ids.append(supplier_id)
+
+    # 取号必须在业务事务外（NumberSequenceEngine 硬约束）
+    negotiation_no = _allocate_negotiation_no(ds, negotiation_type)
+    if not negotiation_no:
+        raise SupplierSourcingError(
+            'NUMBER_SEQUENCE_MISSING',
+            '编号序列 {0} 缺失，无法创建询价单'.format(
+                _SEQUENCE_CODE_BY_TYPE.get(negotiation_type, 'RFQ')),
+            hint='请检查 number_sequences / type_definitions 种子',
+            status_code=500)
+
+    stamp = _now_text(now)
+    actor = str(user_id) if user_id not in (None, '') else 'system'
+    currency_id = payload.get('currency_id')
+    if currency_id in ('', None):
+        currency_id = None
+    else:
+        try:
+            currency_id = int(currency_id)
+        except (TypeError, ValueError):
+            raise _invalid('currency_id', '币种 id 必须是整数')
+
+    with _transaction(ds):
+        cursor = ds.execute(
+            'INSERT INTO {0} (negotiation_no, title, negotiation_type, status, '
+            ' purchase_org_id, buyer_user_id, currency_id, due_at, visibility_mode, '
+            ' allow_late_response, allow_over_award, allow_multi_currency, '
+            ' award_outcome, parent_negotiation_id, requisition_id, revision_no, '
+            ' approval_status, default_payment_term_id, incoterm_code, remarks, '
+            ' created_by, updated_by, created_at, updated_at) '
+            'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+            .format(NEGOTIATION_TABLE),
+            [negotiation_no, title, negotiation_type, 'draft',
+             purchase_org_id, buyer_user_id, currency_id, due_at, visibility_mode,
+             1 if payload.get('allow_late_response') else 0,
+             1 if payload.get('allow_over_award') else 0,
+             1 if payload.get('allow_multi_currency') else 0,
+             award_outcome, None, None, 1, 'none',
+             payload.get('default_payment_term_id'), payload.get('incoterm_code'),
+             payload.get('remarks'), actor, actor, stamp, stamp])
+        negotiation_id = _inserted_id(cursor)
+
+        line_ids: List[int] = []
+        for line in lines:
+            line_cursor = ds.execute(
+                'INSERT INTO {0} (negotiation_id, line_no, line_type, item_id, '
+                ' description, uom_id, qty, need_date, lot_code, target_price, '
+                ' requisition_line_id, status, remarks, created_by, created_at, '
+                ' updated_at) '
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, ?)"
+                .format(NEGOTIATION_LINE_TABLE),
+                [negotiation_id, line['line_no'], line['line_type'],
+                 line['item_id'], line['description'], line['uom_id'], line['qty'],
+                 line['need_date'], line['lot_code'], line['target_price'],
+                 line['requisition_line_id'], line['remarks'], actor, stamp, stamp])
+            line_ids.append(_inserted_id(line_cursor))
+
+        invited_ids: List[int] = []
+        for supplier_id in supplier_ids:
+            supplier_cursor = ds.execute(
+                'INSERT INTO {0} (negotiation_id, supplier_party_id, '
+                ' invitation_status, invited_at, invitation_source, created_by, '
+                ' created_at, updated_at) '
+                "VALUES (?, ?, 'invited', ?, 'manual', ?, ?, ?)"
+                .format(SUPPLIER_TABLE),
+                [negotiation_id, supplier_id, stamp, actor, stamp, stamp])
+            invited_ids.append(_inserted_id(supplier_cursor))
+
+        _write_requisition_edges(ds, lines, line_ids)
+
+        _write_audit(ds, AUDIT_OBJECT_TYPE, negotiation_id, 'create',
+                     user_id=user_id,
+                     extra={'negotiation_no': negotiation_no,
+                            'line_count': len(line_ids),
+                            'supplier_count': len(invited_ids)},
+                     now=stamp)
+
+    return {
+        'negotiation_id': negotiation_id,
+        'negotiation_no': negotiation_no,
+        'line_ids': line_ids,
+        'supplier_ids': invited_ids,
+        'status': 'draft',
+    }
+
+
+def create_from_requisition(ds, payload: Dict[str, Any], *,
+                            user_id: Any = None,
+                            now: Any = None) -> Dict[str, Any]:
+    """请购转寻源：选定请购行 → 组合创建询价单。
+
+    口径（spec §17.3.2）:
+      · 只有 approved 请购单、且行为 open 才可转；
+      · 同一请购行不得被多张未取消的询价单重复占用；
+      · 请购归属只落行级 `requisition_line_id`，不写头级 `requisition_id`；
+      · 行写入同事务补 `REQ_TO_SOURCING` 单据流边（规则由 v327 种子注册）。
+    """
+    if not isinstance(payload, dict):
+        raise _invalid('payload', '请求体必须是对象')
+    try:
+        requisition_id = int(payload.get('requisition_id'))
+    except (TypeError, ValueError):
+        raise _invalid('requisition_id', '请购单 id 必须是整数')
+
+    raw_ids = payload.get('line_ids')
+    if not isinstance(raw_ids, list) or not raw_ids:
+        raise _invalid('line_ids', '至少选择一行请购行')
+    line_ids: List[int] = []
+    for value in raw_ids:
+        try:
+            line_id = int(value)
+        except (TypeError, ValueError):
+            raise _invalid('line_ids', '请购行 id 必须是整数')
+        if line_id not in line_ids:
+            line_ids.append(line_id)
+
+    buyer_user_id = _required_int(payload, 'buyer_user_id', '采购员')
+    due_at = str(payload.get('due_at') or '').strip()
+    if not due_at or _parse_datetime(due_at) is None:
+        raise _invalid('due_at', '截止时间不能为空且格式合法')
+
+    requisition_rows = ds.query(
+        'SELECT * FROM requisitions WHERE id = ? LIMIT 1', [requisition_id])
+    if not requisition_rows:
+        raise _invalid('requisition_id', '请购单不存在')
+    requisition = dict(requisition_rows[0])
+    if str(requisition.get('status') or '') != 'approved':
+        raise _invalid('requisition_id', '仅已批准的请购单可转寻源')
+
+    placeholders = ','.join('?' for _ in line_ids)
+    rows = ds.query(
+        'SELECT * FROM requisition_lines WHERE requisition_id = ? '
+        'AND id IN ({0})'.format(placeholders), [requisition_id] + line_ids)
+    if len(rows) != len(line_ids):
+        raise _invalid('line_ids', '请购行不存在或不属于该请购单')
+    mapping = {int(row['id']): dict(row) for row in rows}
+    if any(str(row.get('status') or '') != 'open' for row in mapping.values()):
+        raise _invalid('line_ids', '已关闭或取消的请购行不可转寻源')
+
+    duplicated = ds.query(
+        'SELECT l.requisition_line_id AS rid FROM supplier_negotiation_lines l '
+        'JOIN supplier_negotiations n ON n.id = l.negotiation_id '
+        'WHERE l.requisition_line_id IN ({0}) AND n.status <> ?'
+        .format(placeholders), line_ids + ['cancelled'])
+    if duplicated:
+        raise _invalid('line_ids', '请购行已被其他询价单占用')
+
+    lines: List[Dict[str, Any]] = []
+    for line_id in line_ids:
+        row = mapping[line_id]
+        uom_id = row.get('uom_id')
+        if uom_id in (None, ''):
+            raise _invalid('line_ids', '请购行 {0} 缺少计量单位'.format(
+                row.get('line_no') or line_id))
+        lines.append({
+            'line_type': str(row.get('line_type') or 'goods'),
+            'item_id': row.get('item_id'),
+            'description': str(row.get('description') or '').strip()
+            or '请购行 {0}'.format(row.get('line_no') or line_id),
+            'uom_id': int(uom_id),
+            'qty': float(row.get('qty') or 0),
+            'need_date': row.get('need_date'),
+            'requisition_line_id': line_id,
+        })
+
+    create_payload = {
+        'title': str(payload.get('title') or '').strip()
+        or '{0} 寻源'.format(requisition.get('requisition_no') or requisition_id),
+        'negotiation_type': payload.get('negotiation_type') or 'rfq',
+        'purchase_org_id': int(requisition.get('requester_org_id')),
+        'buyer_user_id': buyer_user_id,
+        'currency_id': payload.get('currency_id'),
+        'due_at': due_at,
+        'visibility_mode': payload.get('visibility_mode') or 'sealed',
+        'award_outcome': payload.get('award_outcome') or 'po',
+        'remarks': payload.get('remarks'),
+        'supplier_ids': payload.get('supplier_ids') or [],
+        'lines': lines,
+    }
+    result = create_negotiation(ds, create_payload, user_id=user_id, now=now)
+    result['requisition_id'] = requisition_id
+    return result
 
 
 def publish(ds, negotiation_id: Any, *, user_id: Any = None,

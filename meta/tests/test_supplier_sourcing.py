@@ -34,6 +34,8 @@ from meta.services.supplier_negotiation_service import (
     cancel,
     close,
     convert_to_rfq,
+    create_negotiation as create_negotiation_record,
+    create_from_requisition as create_from_requisition_record,
     effective_responses,
     publish,
 )
@@ -696,3 +698,186 @@ def test_describe_stages_inline_stages_does_not_touch_data_source():
     assert info['current_index'] == 1
     assert info['total'] == 2
     assert [stage['value'] for stage in info['stages']] == ['draft', 'published']
+
+
+# ---------------------------------------------------------------------------
+# 组合创建（spec §17.3.1 / P1-1）
+# ---------------------------------------------------------------------------
+
+def _create_payload(lines=None):
+    return {
+        'title': '液压件年度询价',
+        'negotiation_type': 'rfq',
+        'purchase_org_id': 1,
+        'buyer_user_id': 1,
+        'currency_id': 1,
+        'due_at': DUE_FUTURE,
+        'visibility_mode': 'sealed',
+        'lines': lines if lines is not None else [
+            {'description': '液压泵', 'uom_id': 3, 'qty': 10, 'item_id': 101},
+            {'description': '密封圈', 'uom_id': 3, 'qty': 5},
+        ],
+        'supplier_ids': [SUPPLIER_A, SUPPLIER_B, SUPPLIER_A],
+    }
+
+
+def test_create_negotiation_writes_header_lines_and_suppliers(tmp_path):
+    """头 + 行 + 受邀供应商单事务写入，供应商去重，写 create 审计。"""
+    _conn, ds = build_db(tmp_path, 'create_ok.db')
+
+    result = create_negotiation_record(ds, _create_payload(),
+                                       user_id='tester', now=STAMP)
+
+    assert result['negotiation_no'].startswith('RFQ-')
+    assert result['status'] == 'draft'
+    header = ds.query('SELECT * FROM supplier_negotiations WHERE id = ?',
+                      [result['negotiation_id']])[0]
+    assert header['status'] == 'draft'
+    assert header['visibility_mode'] == 'sealed'
+    assert header['revision_no'] == 1
+    assert header['created_by'] == 'tester'
+
+    lines = ds.query(
+        'SELECT * FROM supplier_negotiation_lines WHERE negotiation_id = ? '
+        'ORDER BY line_no', [result['negotiation_id']])
+    assert [row['line_no'] for row in lines] == [1, 2]
+    assert [float(row['qty']) for row in lines] == [10.0, 5.0]
+    assert {row['status'] for row in lines} == {'open'}
+
+    suppliers = ds.query(
+        'SELECT * FROM supplier_negotiation_suppliers WHERE negotiation_id = ?',
+        [result['negotiation_id']])
+    assert len(suppliers) == 2
+    assert {row['supplier_party_id'] for row in suppliers} == {SUPPLIER_A, SUPPLIER_B}
+    assert {row['invitation_status'] for row in suppliers} == {'invited'}
+
+    audits = ds.query(
+        "SELECT * FROM audit_logs WHERE object_type = 'supplier_negotiation' "
+        "AND object_id = ? AND action = 'create'", [result['negotiation_id']])
+    assert len(audits) == 1
+
+
+def test_create_negotiation_requires_lines(tmp_path):
+    """无需求行直接拒绝，且不产生任何头记录。"""
+    _conn, ds = build_db(tmp_path, 'create_no_lines.db')
+
+    with pytest.raises(SupplierSourcingError) as exc:
+        create_negotiation_record(ds, _create_payload(lines=[]))
+
+    assert exc.value.code == 'VALIDATION_FAILED'
+    assert exc.value.extra.get('field') == 'lines'
+    assert ds.query('SELECT COUNT(*) AS c FROM supplier_negotiations')[0]['c'] == 0
+
+
+def test_create_negotiation_is_atomic_on_invalid_line(tmp_path):
+    """任一行非法时整单不落库（校验先于写库）。"""
+    _conn, ds = build_db(tmp_path, 'create_bad_line.db')
+    payload = _create_payload(lines=[
+        {'description': '液压泵', 'uom_id': 3, 'qty': 10},
+        {'description': '密封圈', 'uom_id': 3, 'qty': 0},
+    ])
+
+    with pytest.raises(SupplierSourcingError) as exc:
+        create_negotiation_record(ds, payload)
+
+    assert exc.value.code == 'VALIDATION_FAILED'
+    assert exc.value.extra.get('field') == 'lines[2].qty'
+    for table in ('supplier_negotiations', 'supplier_negotiation_lines',
+                  'supplier_negotiation_suppliers'):
+        assert ds.query('SELECT COUNT(*) AS c FROM {0}'.format(table))[0]['c'] == 0
+
+
+# ---------------------------------------------------------------------------
+# 请购转寻源（spec §17.3.2）
+# ---------------------------------------------------------------------------
+
+def _insert_requisition(ds, status='approved'):
+    # 该测试库只建了寻源相关表，请购表按需补齐（最小列集）
+    ds.execute(
+        'CREATE TABLE IF NOT EXISTS requisitions ('
+        ' id INTEGER PRIMARY KEY AUTOINCREMENT, requisition_no TEXT,'
+        ' status TEXT DEFAULT \'draft\', requester_org_id INTEGER,'
+        ' deliver_to_org_id INTEGER, need_date TEXT, created_at TEXT,'
+        ' updated_at TEXT, tenant_id INTEGER NOT NULL DEFAULT 1)')
+    ds.execute(
+        'CREATE TABLE IF NOT EXISTS requisition_lines ('
+        ' id INTEGER PRIMARY KEY AUTOINCREMENT, requisition_id INTEGER,'
+        ' line_no TEXT, line_type TEXT DEFAULT \'goods\', item_id INTEGER,'
+        ' description TEXT, qty REAL, uom_id INTEGER, need_date TEXT,'
+        ' status TEXT DEFAULT \'open\', created_at TEXT, updated_at TEXT,'
+        ' tenant_id INTEGER NOT NULL DEFAULT 1)')
+    cursor = ds.execute(
+        'INSERT INTO requisitions (requisition_no, status, requester_org_id, '
+        ' deliver_to_org_id, need_date, created_at, updated_at) '
+        'VALUES (?, ?, ?, ?, ?, ?, ?)',
+        ['REQ-TEST-1', status, 1, 1, DUE_FUTURE, STAMP, STAMP])
+    requisition_id = cursor.lastrowid
+    line_ids = []
+    for line_no, qty in (('10', 3), ('20', 4)):
+        line_cursor = ds.execute(
+            'INSERT INTO requisition_lines (requisition_id, line_no, line_type, '
+            ' description, qty, uom_id, status, created_at, updated_at) '
+            "VALUES (?, ?, 'goods', ?, ?, ?, 'open', ?, ?)",
+            [requisition_id, line_no, '需求 {0}'.format(line_no), qty, 3,
+             STAMP, STAMP])
+        line_ids.append(line_cursor.lastrowid)
+    return requisition_id, line_ids
+
+
+def _from_requisition_payload(requisition_id, line_ids):
+    return {
+        'requisition_id': requisition_id,
+        'line_ids': line_ids,
+        'buyer_user_id': 1,
+        'due_at': DUE_FUTURE,
+        'supplier_ids': [SUPPLIER_A],
+    }
+
+
+def test_create_from_requisition_links_lines(tmp_path):
+    """approved 请购单转寻源：生成 draft 询价单并回填行级请购引用。"""
+    _conn, ds = build_db(tmp_path, 'req_to_sourcing.db')
+    requisition_id, line_ids = _insert_requisition(ds)
+
+    result = create_from_requisition_record(
+        ds, _from_requisition_payload(requisition_id, line_ids),
+        user_id='tester', now=STAMP)
+
+    assert result['requisition_id'] == requisition_id
+    assert result['status'] == 'draft'
+    assert result['negotiation_no'].startswith('RFQ-')
+    rows = ds.query(
+        'SELECT requisition_line_id, qty FROM supplier_negotiation_lines '
+        'WHERE negotiation_id = ? ORDER BY line_no', [result['negotiation_id']])
+    assert [row['requisition_line_id'] for row in rows] == line_ids
+    assert [float(row['qty']) for row in rows] == [3.0, 4.0]
+    header = ds.query('SELECT title FROM supplier_negotiations WHERE id = ?',
+                      [result['negotiation_id']])[0]
+    assert 'REQ-TEST-1' in header['title']
+
+
+def test_create_from_requisition_requires_approved(tmp_path):
+    """非 approved 请购单直接拒绝。"""
+    _conn, ds = build_db(tmp_path, 'req_not_approved.db')
+    requisition_id, line_ids = _insert_requisition(ds, status='submitted')
+
+    with pytest.raises(SupplierSourcingError) as exc:
+        create_from_requisition_record(
+            ds, _from_requisition_payload(requisition_id, line_ids))
+
+    assert exc.value.code == 'VALIDATION_FAILED'
+    assert exc.value.extra.get('field') == 'requisition_id'
+
+
+def test_create_from_requisition_rejects_duplicate_sourcing(tmp_path):
+    """同一请购行不得被两张未取消的询价单占用。"""
+    _conn, ds = build_db(tmp_path, 'req_duplicate.db')
+    requisition_id, line_ids = _insert_requisition(ds)
+    payload = _from_requisition_payload(requisition_id, line_ids)
+    create_from_requisition_record(ds, payload, user_id='tester', now=STAMP)
+
+    with pytest.raises(SupplierSourcingError) as exc:
+        create_from_requisition_record(ds, payload, user_id='tester', now=STAMP)
+
+    assert exc.value.code == 'VALIDATION_FAILED'
+    assert exc.value.extra.get('field') == 'line_ids'

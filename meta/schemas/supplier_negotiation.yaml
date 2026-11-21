@@ -2,7 +2,8 @@
 # 依据: docs/specs/spec-supplier-sourcing-object-model-2026-11-20.md v1.2 §4.3 / §6 / §9
 #
 # 定位: 单一聚合根。RFQ / RFI 用 negotiation_type 区分。
-#   ① 写面只经 /api/v2/supplier-sourcing 端点（generic_api_mode: read_only）；
+#   ① 写面：创建只经 supplier_negotiation.create 动作；头/行改动由
+#      SupplierNegotiationGuardInterceptor 守卫（仅 draft），状态类字段不可直改；
 #   ② 授标真源在 supplier_response_line，头不存 award_status；
 #   ③ 状态迁移声明式（rules），发布/关闭/评估/取消同时受状态守卫。
 id: supplier_negotiation
@@ -10,7 +11,7 @@ name: 供应商谈判
 table_name: supplier_negotiations
 description: 供应商寻源谈判（询价 / 信息征询）
 display_name_field: negotiation_no
-generic_api_mode: read_only
+generic_api_mode: full
 aspects: [audit_aspect]
 
 semantics:
@@ -166,8 +167,8 @@ fields:
     db_column: award_outcome
     required: true
     default: po
-    enum_values: [po, price_only]
-    description: po=生成采购订单草稿；price_only=仅写价格事实
+    enum_values: [po, price_only, contract]
+    description: po=生成采购订单草稿；price_only=仅写价格事实；contract=生成采购合同草稿
     ui: { widget: select }
 
   - id: requisition_id

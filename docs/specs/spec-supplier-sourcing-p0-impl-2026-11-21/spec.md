@@ -187,21 +187,22 @@ P0 交付一条可用闭环：请购行 → 询价（RFQ/RFI）→ 邀请 → �
   - 行级矩阵表：每行一个谈判行；列 = 有效响应；单元格显示单价/币种/MOQ/交期/有效期/阶梯价；授标列显示 `awarded_qty`。
   - 底部汇总（响应数/已授标行数/总授标量）。
 - 失败：403 sealed → 空态「密封报价截止后可见」；其他错误 `ElMessage.error`。
-- Emits：`refresh`、`award`（透传选中行给父/自身打开 AwardDialog）、`updated`。
+- Emits：`updated`（授标/状态变更后通知父级刷新详情）。
 
 ### 8.2 `src/components/common/ObjectPage/AwardDialog.vue`
 - Props：`visible`、`negotiationId`、`comparison`、`mode`（`partial` 默认）。
 - 表单：每个谈判行可勾选一个或多个响应行，填写 `awarded_qty`（默认剩余量）、`award_reason`；`allow_over_award=0` 时前端限制总量。
 - 提交：`POST /negotiations/{id}/award`，body `{awards:[{response_line_id,awarded_qty,award_reason}], award_outcome?, reason?}`。
-- 成功：`ElMessage.success`，emit `success` 并关闭；失败展示后端 message。
+- 成功：`ElMessage.success`，emit `success` + `update:visible(false)` 关闭；失败展示后端 message。
 
 ### 8.3 详情页接入 `src/views/ObjectDetailPage.vue`
 - 在 `DetailPage` 内新增（仅 `objectType === 'supplier_negotiation'`）：
-  - `<template #section-bid_comparison><BidComparison :negotiation-id="Number(id)" @refresh="handleRefresh" /></template>`
+  - `<template #section-bid_comparison="{ data }"><BidComparison :negotiation-id="Number(id)" :negotiation="data" @updated="handleRefresh" /></template>`
 - 不新建独立路由页面；`/detail/supplier_negotiation/<id>` 即可用。
 
 ### 8.4 列表
-- 仅 YAML 配置（queues/markers/stage/activity），不改 MetaListPage 代码。
+- 仅 YAML 配置（`filterFields` + `columns` + `defaultSort`），不改 MetaListPage 代码。
+- 平台列表不支持 `queues`/`markers`（无对应消费逻辑），P0 用受支持的筛选器替代；真正的「我的队列 / 超期标记」需平台新增队列或指标能力。
 
 ## 9. 取价引擎改造
 
@@ -236,11 +237,45 @@ P0 交付一条可用闭环：请购行 → 询价（RFQ/RFI）→ 邀请 → �
 5. `npm run build`（前端）
 6. 迁移幂等：连续执行两次迁移，第二次全部 `[SKIP]`。
 
-## 12. 非目标（P0 不做）
+## 12. 头部产品调研与界面形态取舍（2026-11-21 补充）
+
+### 12.1 调研结论
+
+头部采购套件均把比价与授标做成**独立专用工作台/页签**，而非终端用户可声明的通用表格：
+
+| 产品 | 比价形态 | 拆分授标 |
+|---|---|---|
+| SAP Ariba | Bid Analysis 为独立页签（表格+图形、事件级/行项目级视图），由管理员开关 `Application.ACM.EnableBidAnalysisTab` 控制 | 按数量或百分比拆给多供应商；在 Bid Analysis 点 Award 自动生成 scenario |
+| Oracle Fusion | Award Workbench / Award Response / Award Line 专用流程页，Award Line 横向并排该行全部响应 | 逐行录入 Award Quantity 拆分，可拆给同供应商不同备选行 |
+| Coupa | 基础 Sourcing 逐行比价；CSO 为独立优化工作台，比较场景而非逐行 | split allocation：单行按数量/百分比拆多供应商 |
+| JAGGAER / Ivalua / GEP | “3-bid comparison view”、Sourcing Decision Center、“side by side” | line-level split allocation、场景建模 |
+
+关键事实：
+- 唯一被产品化的通用 pivot 在**报表层**（Ariba Analytical Report 的 Pivot Layout），不在授标 UI。
+- 通用化发生在**数据模型与求解器层**（award scenario / optimization），不在页面层。
+- 未发现厂商把比价矩阵抽象为元数据或低代码原语。
+
+来源：
+- SAP Ariba Bid Analysis：https://support.ariba.com/item/view/197962_en
+- SAP Ariba 拆分授标：https://support.ariba.com/item/view/199908_en
+- Oracle Award Line 拆分授标：http://docs.oracle.com/en/cloud/saas/procurement/25c/oaprc/example-of-awarding-a-negotiation-by-splitting-negotiation-lines.html
+- Coupa split allocation：https://docs.coupa.com/en/coupa-glossary/overview/s
+- Coupa CSO：https://www.coupa.com/products/source-to-contract/advanced-sourcing-optimization/
+
+### 12.2 对本实现的取舍
+
+- **保留专用组件**：`bid_comparison` 页签 ≈ Ariba Bid Analysis；`AwardDialog` 的行级 `awarded_qty` 拆分 ≈ Oracle Award Line；授标写回价目表/PO ≈ award 产出。页签本身仍由 YAML 声明，组件是声明式扩展点内的叶子实现。
+- **不新增声明式矩阵原语**：现有原语无法表达「行对象 × 列维度 × 单元格派生 + 跨行写入约束」；为单一场景引入 pivot/allocation DSL 会形成只有本平台使用的抽象。
+- **抽象触发条件**：当「矩阵 + 拆量」在 ≥2 个其他对象上重复（报价对比、合同价格对比、调拨分配）时，再新增 `type: matrix` / `type: allocation` 两个通用页签原语，并将现有组件降级为配置。
+- **P1 优先补 Award Scenario**（多套授标方案并存、对比、择优），对齐 Ariba Scenario Maker / Coupa CSO；这属于业务能力，不是 UI 抽象问题。
+
+## 13. 非目标（P0 不做）
 
 供应商门户、反向拍卖、两阶段信封、资质域、Award 优化器、BPA 对象、多轮 BAFO、合同产出（`award_outcome='contract'`）、CSV 导入 UI（先保留接口能力，不做页面）。
 
-## 13. 风险与回滚
+其中「合同产出」与「导入」的 P1 实现细化见 §16。
+
+## 14. 风险与回滚
 
 | 风险 | 处置 |
 |---|---|
@@ -250,7 +285,397 @@ P0 交付一条可用闭环：请购行 → 询价（RFQ/RFI）→ 邀请 → �
 | 前端矩阵列过多 | 横向滚动 + 固定首列 |
 | 回滚 | `rollback` 删 5 表与新增列/索引；`rate_tables` 重建回原枚举；不动既有业务数据 |
 
-## 14. 审批门
+## 15. 审批门
 
-本规格需要用户明确批准后才开始编码。批准词示例：「批准，按 spec.md 执行」。
-未获批准前不创建迁移、YAML、服务、API、前端组件或测试文件。
+本规格已于 2026-11-21 获用户批准，并完成 P0 实施（提交 `cce8caac`、`280e3998`）。本节保留为流程记录：后续范围变更需重新评审后再执行。
+
+## 16. P1 细化：合同产出与导入（2026-11-21 补充）
+
+### 16.1 授标产出采购合同（`award_outcome='contract'`）
+
+**可复用现状**
+
+| 能力 | 事实 |
+|---|---|
+| 合同头 | `purchase_contract` / `purchase_contracts`，状态 `draft/active/closed/terminated` |
+| 合同行 | `purchase_contract_line` / `purchase_contract_lines`，`contract_id` + `line_no` |
+| 单据类型 | 头类型 `PC`，行类型 `PCL_STD`（物料）/ `PCL_SVC`（服务），`scope_bo='purchase_contract'` |
+| 编号 | 序列 `PC`，pattern `PC-{DATE:yyyymm}-{SEQ:5}`，`date_field=contract_date` |
+| 审批 | 已注册 `purchase_contract` 审批（submit → purchase_manager），并有 approve/reject BO action |
+
+**边界决策**
+- 一份合同只对应一个供应商；多供应商授标拆多份合同。
+- 合同停在 `draft`，`approval_status='not_required'`，**不自动提交审批**，避免授标审批 + 合同审批双重审批。
+- 不新建业务表，只加来源列与扩展枚举。
+- `po` / `contract` / `price_only` 三选一，不同时产出 PO 与合同。
+
+**迁移 v326**
+1. 重建 `supplier_negotiations`（SQLite 无法修改 CHECK）：新表复制数据，`award_outcome` CHECK 扩展为 `('po','price_only','contract')`，重建全部 `idx_sn_*` 索引。
+2. `ALTER TABLE purchase_contracts ADD COLUMN source_negotiation_id INTEGER`。
+3. `ALTER TABLE purchase_contract_lines ADD COLUMN source_response_line_id INTEGER`。
+4. 索引：`idx_pc_source_neg(source_negotiation_id)`；`UNIQUE uidx_pcl_source_resp(source_response_line_id)`（SQLite 允许多个 NULL，用于幂等）。
+
+**服务改造**
+- `AWARD_OUTCOMES` 增加 `contract`。
+- 新增 `create_contract_drafts(ds, negotiation, response_rows, *, user_id) -> List[int]`：按 `supplier_party_id` 分组，逐供应商取号并插入头/行。
+- 头字段映射：
+
+| 合同列 | 来源 |
+|---|---|
+| `contract_no` | `NumberSequenceEngine.allocate(sequence PC, {}, {'contract_date': 授标日})` |
+| `contract_title` | `negotiation.title` + 供应商名 |
+| `supplier_party_id` | `response.supplier_party_id` |
+| `purchase_org_id` / `org_id` | `negotiation.purchase_org_id`（`org_id` 回退同值） |
+| `document_type_id` | `type_definitions` 中 `PC` |
+| `contract_date` | 授标日 |
+| `effective_from` / `effective_to` | `response.valid_from/to`；缺失则授标日 / 授标日 + 365 天 |
+| `currency_id` | `response.currency_id` → `negotiation.currency_id` |
+| `payment_term_id` / `incoterm_code` | 响应优先，回退谈判头 |
+| `net_amount` / `tax_amount` / `gross_amount` | 行汇总 |
+| `status` / `approval_status` / `over_release_mode` | `draft` / `not_required` / `warn` |
+| `source_negotiation_id` | `negotiation.id` |
+
+- 行字段映射：`line_no` 顺序编号；`line_type_id` 按谈判行 `line_type` 取 `PCL_STD` / `PCL_SVC`；`item_id`、`description`、`uom_id` 取谈判行（`uom_id` 优先响应行）；`contract_qty=awarded_qty`、`unit_price`、`contract_amount=qty×price`、`tax_code_id`、`line_from/to` 取响应行；`price_source='quotation'`；`source_response_line_id` 写入来源。
+- 幂等：同一 `response_line` 已生成合同行时抛 `CONTRACT_ALREADY_CREATED`；同一 `(source_negotiation_id, supplier_party_id)` 已存在合同时跳过并返回已有 id。
+- `award()` 按 outcome 分派：`contract` 先写价格事实，再建合同；`price_only`、`po` 行为不变。
+
+**接口与前端**
+- 接口不变：`POST /api/v1/supplier-negotiations/<id>/award`，`outcome='contract'`。
+- 返回增加 `contracts: [{contract_id, contract_no, supplier_party_id}]`。
+- `AwardDialog` 增加「生成采购合同」选项；成功提示展示合同号。
+
+**测试（新增 `meta/tests/test_supplier_award_contract.py`）**
+1. 两供应商授标 → 两份 `draft` 合同，行数量/单价/金额与来源列正确。
+2. 重复授标幂等，不新增合同或行。
+3. 类型 `PC`/`PCL_STD`/`PCL_SVC` 解析正确；缺失时返回 400 与可执行提示。
+4. 合同 `approval_status='not_required'`，未产生审批任务。
+5. `price_only`、`po` 均不产生合同。
+
+**风险**
+- `org_id` 与法人：谈判头只有 `purchase_org_id`，`org_id` 先回退；需要真实法人时在授标请求中补充。
+- 有效期缺失：按授标日与 +365 天兜底，合同生效前需人工确认。
+- 重复承诺：三选一约束必须在服务层校验，不能只靠前端。
+
+### 16.2 导入：先开 Excel，不做 CSV
+
+**现状事实**
+- 通用导入：`POST /api/v1/import`（preview/execute）、`POST /api/v1/import/async`、`GET /api/v1/import-export/config/<object_type>`。
+- 上传仅接受 `.xlsx`（`allowed_file` 拒绝其他格式）；前端 `ImportDialog` 也只接受 `.xlsx/.xls`。
+- 冲突策略 `upsert | skip | replace`；对象开关为 `import_export.import_enabled`，列表按钮自动出现。
+- 同步导入的 `context` 只支持 `version_id` / `product_id`，**无法注入父单据 id**。
+
+**开放范围**
+
+| 对象 | 导入 | 理由 |
+|---|---|---|
+| `supplier_negotiation_line` | 开放 | 批量维护行，业务价值高 |
+| `supplier_negotiation_supplier` | 开放 | 批量邀请供应商 |
+| `supplier_negotiation` 头 | 不开放 | `read_only`；应由请购转换或表单创建 |
+| `supplier_response` / `supplier_response_line` | 不开放 | 会绕过密封规则、N-24 修订与代录权限 |
+
+**元数据配置示例（行）**
+
+```yaml
+import_export:
+  import_enabled: true
+  export_enabled: true
+  cascade_import: false
+  conflict_strategy: upsert
+  conflict_key: negotiation_id, line_no
+```
+
+字段级（`semantics` 内）：
+
+```yaml
+    semantics:
+      parent_key: true
+      import_order: 1
+```
+
+供应商对象用 `conflict_key: negotiation_id, supplier_party_id`。
+
+**必需的内核改动（只改 YAML 不够）**
+1. `import_cascade` / `_import_sheet` 支持 `context['parent_fields']`，逐行合并父键（如 `negotiation_id`），避免依赖业务键猜父单据。
+2. 对象级导入守卫：目标谈判必须 `status='draft'`，否则整批拒绝（`NEGOTIATION_NOT_DRAFT`）。
+3. 权限沿用 `supplier_negotiation:update`；`read_only` 头对象不开放导入端点。
+4. 字段白名单：只允许 `line_no/item_code/qty/uom_code/need_date` 与 `supplier_code`；`status`、`award_status`、`awarded_qty` 禁止导入。
+5. 关联解析：`item_code/uom_code/supplier_code` 在导入前置解析为 id，失败返回行级错误并整体回滚。
+
+**后端入口（受限包装，不复用通用 context）**
+- `POST /api/v1/supplier-negotiations/<id>/lines/import`
+- `POST /api/v1/supplier-negotiations/<id>/suppliers/import`
+- 参数：`file`、`mode=preview|execute`、`conflict_strategy`；由路由注入 `parent_fields={'negotiation_id': id}`。
+
+**前端**
+- 行/供应商页签工具栏增加「导入/模板下载」，由 `import_enabled` 驱动；预览结果展示行级错误。
+- 本阶段不做 CSV 上传入口。
+
+**测试（新增 `meta/tests/test_supplier_sourcing_import.py`）**
+1. `draft` 谈判导入 2 行成功；`line_no` 冲突按 `upsert` 更新。
+2. `published` 谈判导入被拒，返回 `NEGOTIATION_NOT_DRAFT`。
+3. `item_code` 不存在 → 行级错误且整批回滚。
+4. 响应对象配置返回 `import_enabled=false`，直接调用被拒。
+5. 导入不会写入 `award_status` / `awarded_qty`。
+
+### 16.3 CSV 延后理由与触发条件
+
+- 当前通用内核与前端弹窗均为 Excel 专用，支持 CSV 需改全局上传白名单、解析分支与通用弹窗，影响所有对象并需全量回归。
+- 现阶段 Excel 模板已覆盖内部批量维护需求。
+- 触发条件：外部供应商/客户明确要求 CSV，或 ≥2 个对象需要 CSV。届时的最小改动是在 `allowed_file` 与 `_import_sheet` 增加 CSV 分支（`utf-8-sig`、逗号分隔、首行表头），复用现有预览与冲突策略。
+
+## 17. 端到端流程打通（P1，2026-11-21 补充）
+
+### 17.1 目标链路
+
+```
+请购(approved) ──转换──▶ 寻源单(draft) ──发布──▶ 报价 ──授标──▶ {价格事实 | 合同 | PO}
+                                                    │
+                                          合同(active) ◀── 请购转 PO 自动匹配
+```
+
+- 授标是**决策**，产出可配置：`po` / `contract` / `price_only`。
+- 合同不直接替代 PO：合同生效后，后续需求走「请购转 PO」，由现有合同匹配逻辑消费。
+- 已寻源/已转数量**从单据流边派生**，不新增冗余列；请购行覆盖率达标后关闭。
+- 合同必须 `active` 才能被 PO 匹配（现有逻辑见 [requisition_contract_sourcing.py](file:///d:/filework/excel-to-diagram/meta/services/requisition_contract_sourcing.py#L153)）。
+
+### 17.2 头部产品对标
+
+| 主题 | 行业做法（事实） | 对本次取舍的影响 |
+|---|---|---|
+| 请购转寻源 | Ariba：请购可发起寻源，状态变 Sourcing Request Sent，寻源后回写价格；Oracle：寻源行挂 backing requisition，授标按行分摊，未分摊行退回；Coupa：无合同请购可自动路由寻源 | 必须做显式转换 + 行级回写，不能只留 `requisition_id` 字段 |
+| 授标产出 | Oracle：可建 PO、采购协议或不建 PO，合同与 PO 分离、PO 引用有效合同；Ariba：授标可生成合同；Coupa：PO 行可挂 contract | 合同与 PO 应可共存，三选一只是“本次授标直接产出”的边界 |
+| 报价有效期 | Oracle：有 Response Valid Until，但过期仍允许授标（提示而非硬拦，KB 2406279）；Ariba/Coupa 主要用事件截止时间 | 默认硬拦（可配开关），比行业更严但更安全 |
+| 多币种 | Oracle：谈判币 + 响应币，按 Conversion Rate Type 折算，比价同时显示两种金额；Ariba：汇率集导入、投标币种汇率；Coupa：`reporting-price-amount` 统一口径 | 比价必须折算到谈判币并留痕 |
+| 计量单位 | Oracle：数量 UOM 与定价 UOM 分离，无换算关系不能下单；Ariba：订单单位/定价单位可配置换算 | 有换算表则换算，无换算则拒绝 |
+| 税 | Oracle：按税收国家/财税分类分组建 PO；Ariba：税码映射到请购/发票行；Coupa：PO 行带 `order_line_tax_detail` | 税码必须下传到合同/PO 行 |
+| 撤销/重授标 | Oracle：Reopen Award，须先取消下游单据，请购行释放后可重授；Ariba/Coupa 无“一键 un-award” | 做 Reopen Award，不做自动回滚 |
+| 追溯 | Oracle：Document History 串联审批/PO/变更；Ariba：Related Documents；Coupa：PO 行带 `requisition_line_id` | 用单据流边提供同一视图 |
+
+来源：
+- Ariba 请购寻源：https://support.ariba.com/item/view/200195
+- Oracle 授标分摊：https://docs.oracle.com/en/cloud/saas/procurement/25b/oaprc/how-you-award-negotiations.html
+- Oracle PO 与合同差异：https://docs.oracle.com/en/cloud/saas/procurement/26c/oaprc/what-s-the-difference-between-a-purchase-order-and-a-purchase-agreement.html
+- Oracle 过期授标 KB：https://support.oracle.com/knowledge/Oracle%20Fusion%20Applications/2406279_1.html
+- Oracle 比价与折算：https://docs.oracle.com/en/cloud/saas/procurement/25b/oaprc/how-you-analyze-and-award-an-auction-or-rfq-by-spreadsheet.html
+- Oracle UOM：https://docs.oracle.com/en/cloud/saas/procurement/26b/oaprc/source-documents-and-requisitions.html
+- Oracle Reopen Award：https://docs.oracle.com/en/cloud/saas/procurement/25b/oaprc/how-you-reopen-award-decision-after-negotiation-is-completed.html
+
+**结论**：行业通行的是「请购行与寻源行建立 backing 关系并回写 + 授标产出合同/PO + 折基准币 + 单据追溯」；少见的是「强制一对一」「一键撤销授标并自动回滚下游」。本规格采纳通行做法，撤销采用 Reopen Award。
+
+### 17.3 S0 阻断项改造
+
+#### 17.3.1 恢复通用写面 + 拦截器（不建第二套写 API）
+
+现状：头对象 `generic_api_mode: read_only`（写操作 404），API 无 create，BO action 也无创建。
+
+决策：回归平台单一写面，不新增手写 create/update 路由。
+
+- `supplier_negotiation.yaml` 改为 `generic_api_mode: full`，但必须先注册守卫拦截器再切换。
+- 新增 `meta/core/interceptors/supplier_negotiation_guard_interceptor.py`（仿 `purchase_contract_guard_interceptor.py`）：
+  - 仅 `draft` 允许头/行/供应商写；
+  - 头字段白名单：禁 `status`、`award_outcome`、`awarded_*`、`approval_status`；
+  - 行/供应商写入校验父单为 draft 且属于当前组织；
+  - 发布后任何写返回 409 `NEGOTIATION_NOT_DRAFT`。
+- 组合创建（头 + 行 + 供应商一次提交）注册 BO action `supplier_negotiation.create`，handler 委托 `create_negotiation`；复用 `registry.register(name, handler, governance='audit', object_type=..., permission_required=..., input_schema=..., idempotent=True)`。
+- 编号统一 `DocumentNumberService.allocate_for('supplier_negotiation', payload)`，不再在服务内直接调序列引擎。
+- 权限沿用已种子的 `supplier_negotiation:create/update`。
+- 前端：列表「新建」走通用表单；详情基本信息在 draft 可编辑。
+- 测试：draft 可改、published 写返回 409、白名单外字段被拒、组合创建原子性（任一行失败全回滚）。
+
+#### 17.3.2 请购转寻源（BO action）
+
+- 注册 `supplier_negotiation.create_from_requisition`：`object_type=supplier_negotiation`，`permission_required=supplier_negotiation:create`，`idempotent=False`。
+- 入参：`requisition_id`、`line_ids[]`（空=全部可寻源行）、`negotiation_type`、`supplier_ids[]`、`due_at`、`visibility_mode`。
+- 校验：请购 `status='approved'`；行未关闭且数量 > 0；按 `(purchase_org_id, currency_id)` 分组成单。
+- 写入：复制为谈判行并回填 `requisition_line_id`（不可变来源快照）；**不再写头级 `requisition_id`**；同事务写 `REQ_TO_SOURCING` 边。
+- 返回：`{negotiation_ids: [...]}`。
+- REST 仅作薄适配：`POST /api/v2/requisitions/<id>/to-sourcing` 转调该 action。
+- 测试：approved 可转、draft/rejected 拒绝、重复转换允许（部分寻源）、数量为 0 拒绝。
+
+#### 17.3.3 单据流边（数量的唯一事实）
+
+v327 种子 `doc_flow_rule`（字段与 v254 一致）：
+
+| rule_id | source_bo | target_bo | source_qty_field | target_qty_field | pool |
+|---|---|---|---|---|---|
+| `REQ_TO_SOURCING` | `requisition_line` | `supplier_negotiation_line` | `qty` | `qty` | `sourcing` |
+| `SOURCING_TO_PO` | `supplier_negotiation_line` | `purchase_order_line` | `awarded_qty` | `qty` | `po` |
+| `SOURCING_TO_CONTRACT` | `supplier_negotiation_line` | `purchase_contract_line` | `awarded_qty` | `contract_qty` | `contract` |
+
+- 写边统一走 `DocFlowService.derive`，不手写 `INSERT INTO doc_flow_edges`。
+- 已寻源/已授标数量只从 `v_doc_flow_consumed_qty` / `v_doc_flow_consumed_amount` 读取，**不新增 `sourced_qty` 等冗余列**。
+- 请购行关闭是投影：`covered >= qty` 且无 open 边时置终态，由边写入事件触发一次。
+- `GET /doc-flow/trace` 展示「请购→寻源→授标→合同/PO」。
+- 测试：转换后 trace 可见；部分授标覆盖率正确；全覆盖后请购行关闭；重复授标不重复计边。
+
+#### 17.3.4 合同可消费
+
+- 授标产出合同为 `draft`，返回 `activation_required: true` 与合同号。
+- 复用合同既有审批（`purchase_contract.approve/reject` BO action）完成 `draft → active`；**生效后**才允许 PO 匹配。
+- 未生效合同在授标结果与详情页标记「待生效，下游不可引用」。
+- 合同产出不直接建 PO；后续需求走请购转 PO，由 `requisition_contract_sourcing` 匹配 active 合同。
+- 测试：draft 合同不匹配、active 合同匹配并带出合同价、超量按 `over_release_mode` 处理。
+
+### 17.4 S1 数据正确性
+
+| 项 | 改造 |
+|---|---|
+| 多币种 | 比价折算到谈判币，输出 `price_original` + `price_base` + `fx_rate`；汇率缺失时拒绝；授标价格事实统一以谈判币写入 |
+| 最优价 | 由后端 `build_comparison` 返回 `is_best` / `best_price_base` / `best_supplier_id`；删除前端 `lowestOffer()` 计算，前端只渲染 |
+| 授标状态 | 只写 `supplier_response_lines.award_status/awarded_qty`；`supplier_responses.status` 与 `supplier_negotiations.status` 改为 SQL 投影，不再二次 UPDATE |
+| 报价有效期 | `effective_responses` 增加 `valid_to` 未过期过滤，并排除 `expired`；授标默认拒绝过期（控制参数 `supplier_sourcing.allow_expired_award=false`） |
+| 计量单位 | 响应 UOM 与谈判行不一致时，用 `item_uom_conversions` 换算；无换算关系返回 `UOM_CONVERSION_MISSING`；授标量统一按谈判 UOM 记录 |
+| 税 | 授标建 PO/合同时写入 `tax_code_id`、`tax_rate_percent`，并按行重算 `net/tax/gross` |
+| 价格有效期 | `rate_records` 写入 `valid_from/valid_to`（来自响应行），取价引擎已支持过期过滤 |
+| 无物料行 | 无 `item_id` 的报价不写价格事实（只写审计告警），避免 `description` 键命中任意物料 |
+
+### 17.5 S2 异常闭环
+
+- **无中标**：`close`/`cancel` 增加结论与原因；未授标行标记 `cancelled`；释放未消费的单据流边。
+- **Reopen Award**：`POST /api/v2/supplier-negotiations/<id>/award/reopen`；前置条件为已生成的 PO/合同均为 `draft`/`cancelled` 且无收货/发票；重置响应 `award_status` 与 `awarded_qty`，谈判回到 `evaluating`。
+- **并发**：授标使用带状态条件的更新（`WHERE status IN ('closed','evaluating')`），影响行数为 0 返回 409。
+- **合同与 PO 共存**：明确写入规格——授标只产出其一，后续 PO 由请购转单产生并匹配合同。
+
+### 17.6 验收（E2E）
+
+1. 请购审批 → 转寻源（生成谈判 + 追溯边）→ 邀请供应商 → 发布。
+2. 两家供应商提交（不同币种、不同 UOM）→ 比价显示折算价与统一 UOM。
+3. 拆分授标 → 价格事实、合同（draft）生成；合同提交审批并生效。
+4. 请购转 PO → 自动匹配 active 合同、带出合同价、维护释放边。
+5. `doc-flow/trace` 能完整展示请购→寻源→授标→合同→PO。
+6. 负例：过期报价被拒、超量被拒、UOM 无换算被拒、Reopen 时有已收货 PO 被拒。
+
+### 17.7 P1 任务清单
+
+- [ ] P1-1 通用写面恢复 + 守卫拦截器（§17.3.1）
+- [ ] P1-2 组合创建 BO action + 页面新建（§17.3.1）
+- [ ] P1-3 请购转寻源 BO action（§17.3.2）
+- [x] P1-4 v327 单据流规则 + 覆盖投影 + 历史回填（§17.3.3、§18.3）
+- [x] P1-5 合同生效与消费链路（§17.3.4、§16.1）——授标产出合同草稿已落地；生效/消费沿用采购合同既有链路
+- [ ] P1-6 有效期/多币种/UOM/税/价格有效期（§17.4）
+- [ ] P1-7 单源收敛：授标状态投影 + 最优价后端化（§17.4、§17.8）
+- [ ] P1-8 无中标 / Reopen Award / 并发（§17.5）
+- [ ] P1-9 E2E 与负例测试（§17.6）
+- [ ] P1-10 Excel 导入（§16.2）
+- [ ] P2-1 `supplier_award` 决策对象（§17.8）
+
+### 17.8 单一事实与元数据对齐（设计决策）
+
+| 事实 | 唯一归属 | 其它表示 | 规则 |
+|---|---|---|---|
+| 授标决策 | `supplier_response_lines.award_status/awarded_qty` | 响应/谈判状态、合同、PO、价格事实均为投影 | 只允许 award 服务写入；状态用 SQL 派生，不再二次 UPDATE |
+| 请购关联 | `doc_flow_edges`（数量与消耗） | 行级 `requisition_line_id`、头级 `requisition_id` | 行级 FK 是不可变来源快照；头级字段废弃；数量只读边 |
+| 已寻源数量 | `v_doc_flow_consumed_qty` | 请购行终态 | 不加 `sourced_qty`；关闭是投影，由边写入事件触发一次 |
+| 参考价 | `rate_tables/rate_records` | PO/合同行价格 | 参考价可过期、可取价；交易单据价格是不可变快照 |
+| 状态机 | YAML `states` + `rules.state_transition` | 服务校验、DB CHECK | 服务从元数据构建允许转移表；CHECK 仅兜底；不再硬编码 |
+| 动作与权限 | `bo_action_registrations` + `permissions` | REST 路由、前端按钮 | 动作先注册再暴露；REST 只做薄适配；按钮由动作元数据派生 |
+| 审批 | `approval_policies` + `tasks` | `approval_status` 字段 | 只经审批引擎；字段是投影 |
+| 最优价 | `build_comparison` 返回的 `is_best/best_price_base` | 前端渲染 | 业务计算只在后端一处 |
+
+**强制约束**
+
+- R1 决策单写：除 award 服务外，任何代码不得写 `award_status/awarded_qty`。
+- R2 数量单算：不得新增覆盖数量列；覆盖率统一查视图。
+- R3 状态单一来源：服务不得出现硬编码 `from -> to` 列表；从 `meta_obj.states/rules` 读取。
+- R4 能力注册：新增动作必须先注册 BO action，再决定是否需要 REST 适配。
+- R5 计算后置：前端不做价格比较、折算、覆盖率计算。
+- R6 审批唯一：不得用 `approval_status` 代替审批任务。
+- R7 快照边界：跨单据复制价格必须显式注明“快照”，并保留来源字段。
+
+**P1 / P2 边界**
+
+- **前置依赖**：寻源服务当前忽略租户作用域（裸 SQL 绕过 `TenantIsolationInterceptor`，写入依赖 `DEFAULT 1`）。修复项已登记在 [TODOS.md 的 P0 条目](file:///d:/filework/excel-to-diagram/docs/TODOS.md#L168)，**完成前不得推进“读时 SQL 派生状态”**。
+- P1 用“响应行为唯一事实 + 投影”满足单源要求，不新增表。
+- P2 若出现“同一报价行分别授给不同用途/合同”或多方案对比，才建 `supplier_award` / `supplier_award_line`，届时合同、PO、价格事实改为其投影；需单独评审。
+
+## 18. 实现方案
+
+### 18.1 实施顺序
+
+| 阶段 | 内容 | 依赖 | 产出 |
+|---|---|---|---|
+| Phase 0 | 元数据对齐：守卫拦截器、`generic_api_mode: full`、动作注册、统一取号、状态图加载 | 无 | 写面回归平台，行为不变 |
+| Phase 1 | 创建与转换：`create`、`create_from_requisition`、v327 规则与回填 | Phase 0 | 链路有起点、追溯可见 |
+| Phase 2 | 单源收敛：去掉二次状态写、状态投影、最优价后端化 | Phase 1 | 同一事实一处写入 |
+| Phase 3 | 正确性：有效期、汇率、UOM、税、价格有效期、无物料行 | Phase 2 | 比价/授标金额可信 |
+| Phase 4 | 合同产出与生效：v326、合同建单、激活、消费 | Phase 3 | `contract` outcome 可用 |
+| Phase 5 | 异常闭环：无中标、Reopen Award、并发 409 | Phase 4 | 可纠错 |
+| Phase 6 | 导入与 E2E 验收 | Phase 5 | 全链路可演示 |
+
+原则：每个 Phase 单独可发布；Phase 0 不改业务行为，只换实现路径，便于回滚。
+
+### 18.2 文件级改动
+
+新增：
+
+| 文件 | 作用 |
+|---|---|
+| `meta/core/interceptors/supplier_negotiation_guard_interceptor.py` | draft-only、字段白名单、父单/组织校验 |
+| `meta/migrations/v326__supplier_award_contract.py` | `award_outcome` CHECK 重建、合同来源列、索引 |
+| `meta/migrations/v327__supplier_sourcing_flow.py` | 三条 `doc_flow_rule`、控制参数、历史边回填 |
+| `meta/tests/test_supplier_negotiation_create.py` | 创建/编辑/守卫 |
+| `meta/tests/test_supplier_requisition_sourcing.py` | 转换、分组、追溯边 |
+| `meta/tests/test_supplier_single_source.py` | 状态投影、最优价、数量视图 |
+| `meta/tests/test_supplier_award_contract.py` | 合同产出与生效（§16.1） |
+
+修改：
+
+| 文件 | 改动 |
+|---|---|
+| `meta/schemas/supplier_negotiation.yaml` | `full`、字段白名单提示、`award_outcome` 加 `contract` |
+| `meta/services/bo_action_registrations.py` | 注册 create / create_from_requisition / reopen 等动作 |
+| `meta/services/supplier_negotiation_service.py` | 创建/转换、状态投影、状态图加载、取号改 `DocumentNumberService` |
+| `meta/services/supplier_response_service.py` | 有效期过滤、UOM/汇率校验 |
+| `meta/services/supplier_compare_service.py` | 折算、最优价、UOM 统一 |
+| `meta/services/supplier_award_service.py` | 去掉二次状态写、税/价格有效期、合同产出 |
+| `src/components/common/ObjectPage/BidComparison.vue` | 删除最优价本地计算，改用后端字段 |
+| `src/views/ObjectDetailPage.vue` | 合同「待生效」提示与激活入口 |
+
+### 18.3 迁移与回填
+
+- **v326**：重建 `supplier_negotiations` 扩展 CHECK；`purchase_contracts.source_negotiation_id`；`purchase_contract_lines.source_response_line_id` + 唯一索引。
+- **v327**：
+  - 三条 `doc_flow_rule`（幂等 UPSERT）；
+  - 控制参数 `supplier_sourcing.allow_expired_award`（默认 0）、`supplier_sourcing.fx_rate_type`；
+  - **历史回填**：按现有 `supplier_negotiation_lines.requisition_line_id` 与已授标行生成缺失的边，按 `(rule_id, source_id, target_id)` 幂等，重复执行不新增。
+- 两个迁移均需 `verify` 校验规则数、列存在、索引存在、回填条数。
+
+### 18.3.1 v327 实现决策（决策完成，可直接编码）
+
+| 项 | 决策（含与上文表格的差异） |
+|---|---|
+| 写边入口 | 统一用 `meta/core/doc_flow_attach.py::attach_edge`（内部走派生引擎 attach 模式），**不手写 `INSERT INTO doc_flow_edges`**；存量迁移的回填是唯一例外（迁移层只有裸连接） |
+| 规则源/目标 | `REQ_TO_SOURCING`：`requisition_line` → `supplier_negotiation_line`，`qty` → `qty`，pool=`sourcing`；`SOURCING_TO_PO`：`supplier_negotiation_line` → `purchase_order_line`，pool=`po`；`SOURCING_TO_CONTRACT`：`supplier_negotiation_line` → `purchase_contract_line`，`contract_qty`，pool=`contract` |
+| 源数量字段修正 | `supplier_negotiation_line` 无 `awarded_qty` 列（§2 决策 3 禁止新增），故 `SOURCING_TO_PO` / `SOURCING_TO_CONTRACT` 的 `source_qty_field` 取 `qty`；"已转 PO / 已转合同"数量改由 `v_doc_flow_consumed_qty` 的 `po` / `contract` 池读取，调用方以授标量作为本次边数量。与 §17.3.3 表格的 `awarded_qty` 差异在此生效 |
+| 写入点 | `supplier_negotiation_service.create_negotiation` 行写入事务内按 `line['requisition_line_id']` 写 `REQ_TO_SOURCING`；`supplier_award_service` 生成 PO 行后按 `(negotiation_line_id, po_line_id)` 写 `SOURCING_TO_PO`；合同产出（Phase 4）同理 |
+| 回填范围 | `REQ_TO_SOURCING`：按 `supplier_negotiation_lines.requisition_line_id`；`SOURCING_TO_PO`：按 `purchase_order_lines.source_quotation_line_id` → `supplier_response_lines.negotiation_line_id`；`SOURCING_TO_CONTRACT` 仅在 `purchase_contract_lines.source_response_line_id` 列存在时回填（v326 未落地则跳过） |
+| 回填幂等 | `INSERT OR IGNORE`，唯一键 `uq_doc_flow_idem`（7 元组），重复执行不新增 |
+| 控制参数 | 仅补 `supplier_sourcing.allow_expired_award`（bool，默认 0）与 `supplier_sourcing.fx_rate_type`（text，默认 `spot`）；其余已在 v325 |
+| 验证 | 迁移连跑两次：第二次全部 `[SKIP]`；`verify` 校验规则数=3、回填条数 ≥0；测试断言转换后 `list_edges(requisition_line)` 可见、重复转换同边不新增、PO 产出后 `SOURCING_TO_PO` 边存在 |
+
+新增测试文件：`meta/tests/test_supplier_sourcing_flow.py`；运行 `python d:\filework\test.py --single meta/tests/test_supplier_sourcing_flow.py`。
+
+### 18.4 测试矩阵
+
+| 层 | 覆盖 |
+|---|---|
+| 服务单测 | 创建原子性、转换分组、状态投影、最优价、汇率/UOM/税、有效期 |
+| 迁移测试 | 二次执行全 `[SKIP]`、CHECK 生效、回填幂等 |
+| API 契约 | 动作权限、409 守卫、返回结构 |
+| E2E | §17.6 六步 + 四类负例 |
+
+### 18.5 风险与回滚
+
+| 风险 | 缓解 |
+|---|---|
+| `full` 打开后绕过业务校验 | 先注册拦截器并跑守卫测试，再切换；异常时可回退 `read_only` |
+| 状态投影改动导致页面状态不一致 | Phase 2 一次性切换写入点，测试覆盖读模型；保留旧字段值 |
+| 历史数据无边 | v327 幂等回填，trace 对缺边数据降级显示 FK 链 |
+| 合同激活依赖审批 | 授标结果显式提示；未激活不参与 PO 匹配，不阻塞其它流程 |
+
+### 18.6 DoD
+
+- 四个新测试文件全绿；`test_purchase_pricing_service.py` 回归通过；`npm run build` 通过。
+- 全仓 Grep 校验：除 award 服务外无 `awarded_qty` 写入；无新增覆盖数量列；无硬编码状态转移列表。
+- `doc-flow/trace` 可展示完整链路；迁移连跑两次幂等。
+- 文档同步：§16/§17/§18 与本清单一致。

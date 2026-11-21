@@ -130,6 +130,11 @@ def register_all_bo_actions(registry=None):
     from meta.services.purchase_contract_invoice_action import (
         purchase_contract_generate_invoice_handler,
     )
+    # 供应商寻源: 组合创建（spec §17.3.1）
+    from meta.services.supplier_negotiation_action import (
+        supplier_negotiation_create_from_requisition_handler,
+        supplier_negotiation_create_handler,
+    )
     # M3 采购订单: 需求转单（同 spec §14 步 23）
     from meta.services.requisition_po_conversion import (
         create_from_requisition_handler,
@@ -1181,6 +1186,96 @@ def register_all_bo_actions(registry=None):
         },
         requires_auth=True,
         idempotent=True,
+    )
+
+    # ==================== 供应商寻源: 组合创建（spec §17.3.1） ====================
+    registry.register(
+        'supplier_negotiation.create',
+        supplier_negotiation_create_handler,
+        governance='audit',
+        description='创建询价单（头 + 行 + 受邀供应商，单事务）',
+        object_type='supplier_negotiation',
+        category='business',
+        permission_required='supplier_negotiation:create',
+        input_schema={
+            'type': 'object',
+            'required': ['title', 'purchase_org_id', 'buyer_user_id',
+                         'due_at', 'lines'],
+            'properties': {
+                'title': {'type': 'string'},
+                'negotiation_type': {'type': 'string', 'enum': ['rfq', 'rfi']},
+                'purchase_org_id': {'type': 'integer'},
+                'buyer_user_id': {'type': 'integer'},
+                'currency_id': {'type': 'integer'},
+                'due_at': {'type': 'string'},
+                'visibility_mode': {
+                    'type': 'string', 'enum': ['open', 'blind', 'sealed']},
+                'award_outcome': {
+                    'type': 'string',
+                    'enum': ['po', 'price_only', 'contract']},
+                'allow_late_response': {'type': 'boolean'},
+                'allow_over_award': {'type': 'boolean'},
+                'remarks': {'type': 'string'},
+                'supplier_ids': {'type': 'array', 'items': {'type': 'integer'}},
+                'lines': {'type': 'array', 'items': {'type': 'object'}},
+            },
+        },
+        output_schema={
+            'type': 'object',
+            'properties': {
+                'negotiation_id': {'type': 'integer'},
+                'negotiation_no': {'type': 'string'},
+                'line_ids': {'type': 'array'},
+                'supplier_ids': {'type': 'array'},
+                'status': {'type': 'string'},
+            },
+        },
+        requires_auth=True,
+        idempotent=False,
+    )
+
+    # ==================== 供应商寻源: 请购转寻源（spec §17.3.2） ====================
+    registry.register(
+        'supplier_negotiation.create_from_requisition',
+        supplier_negotiation_create_from_requisition_handler,
+        governance='audit',
+        description='按选定的已批准请购行创建询价单',
+        object_type='supplier_negotiation',
+        category='business',
+        permission_required='supplier_negotiation:create',
+        input_schema={
+            'type': 'object',
+            'required': ['requisition_id', 'line_ids', 'buyer_user_id', 'due_at'],
+            'properties': {
+                'requisition_id': {'type': 'integer'},
+                'line_ids': {'type': 'array', 'items': {'type': 'integer'}},
+                'buyer_user_id': {'type': 'integer'},
+                'due_at': {'type': 'string'},
+                'title': {'type': 'string'},
+                'negotiation_type': {'type': 'string', 'enum': ['rfq', 'rfi']},
+                'currency_id': {'type': 'integer'},
+                'visibility_mode': {
+                    'type': 'string', 'enum': ['open', 'blind', 'sealed']},
+                'award_outcome': {
+                    'type': 'string',
+                    'enum': ['po', 'price_only', 'contract']},
+                'remarks': {'type': 'string'},
+                'supplier_ids': {'type': 'array', 'items': {'type': 'integer'}},
+            },
+        },
+        output_schema={
+            'type': 'object',
+            'properties': {
+                'negotiation_id': {'type': 'integer'},
+                'negotiation_no': {'type': 'string'},
+                'requisition_id': {'type': 'integer'},
+                'line_ids': {'type': 'array'},
+                'supplier_ids': {'type': 'array'},
+                'status': {'type': 'string'},
+            },
+        },
+        requires_auth=True,
+        idempotent=False,
     )
 
     # ==================== 采购合同期次开票（Wave B / T12.2） ====================

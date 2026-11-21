@@ -7,7 +7,7 @@
 口径:
   · 授标真源 = `supplier_response_lines.award_status / awarded_qty / award_reason`，
     不落任何缓存列；谈判行完成度由 `SUM(awarded_qty)` 派生；
-  · 前置：谈判 `evaluating`；`award_outcome ∈ po/price_only` 且与头一致；
+  · 前置：谈判 `evaluating`；`award_outcome ∈ po/price_only/contract` 且与头一致；
   · `allow_over_award=0` 时同一谈判行累计授标不得超过行数量；
   · 价格事实写回 `rate_tables(type='quotation')` + `rate_records`，按
     `source_negotiation_id + supplier_party_id` 幂等定位，重复授标不产生重复记录；
@@ -16,7 +16,7 @@
 """
 
 import json
-from datetime import date
+from datetime import date, timedelta
 from typing import Any, Dict, List, Optional
 
 from meta.core.number_sequence_engine import NumberSequenceEngine
@@ -39,7 +39,7 @@ NEGOTIATION_AUDIT_OBJECT_TYPE = 'supplier_negotiation'
 RESPONSE_LINE_AUDIT_OBJECT_TYPE = 'supplier_response_line'
 
 #: 授标产出模式
-AWARD_OUTCOMES = ('po', 'price_only')
+AWARD_OUTCOMES = ('po', 'price_only', 'contract')
 
 #: 不改写响应头状态的状态（已退出竞争）
 FROZEN_RESPONSE_STATUSES = ('withdrawn', 'disqualified', 'expired')
@@ -55,6 +55,15 @@ _PO_SEQUENCE_SQL = (
     " WHERE t.scope_bo = 'purchase_order' AND t.level = 'header' "
     "   AND t.status = 'active' "
     " ORDER BY (CASE WHEN t.code = 'PO_STD' THEN 0 ELSE 1 END), t.id LIMIT 1")
+
+_CONTRACT_SEQUENCE_SQL = (
+    'SELECT seq.code, seq.pattern, seq.scope_fields, seq.date_field, '
+    '       seq.start_value, seq.on_exhaust '
+    '  FROM number_sequences seq '
+    '  JOIN type_definitions t ON t.number_sequence_id = seq.id '
+    " WHERE t.scope_bo = 'purchase_contract' AND t.level = 'header' "
+    "   AND t.status = 'active' "
+    " ORDER BY (CASE WHEN t.code = 'PC' THEN 0 ELSE 1 END), t.id LIMIT 1")
 
 
 def _number(value: Any) -> Optional[float]:
@@ -100,6 +109,24 @@ def _allocate_po_numbers(ds, supplier_ids: List[Any]) -> Dict[int, str]:
     return numbers
 
 
+def _allocate_contract_numbers(ds, supplier_ids: List[Any]) -> Dict[int, str]:
+    """为一组供应商各分配一个合同号；PC 序列缺失抛错。"""
+    rows = ds.query(_CONTRACT_SEQUENCE_SQL, [])
+    if not rows:
+        raise SupplierSourcingError(
+            'CONTRACT_SEQUENCE_MISSING',
+            '未找到采购合同编号序列绑定（type_definitions / number_sequences）',
+            hint='请确认 PC 合同类型已绑定编号序列（v288 种子）', status_code=400)
+    config = dict(rows[0])
+    engine = NumberSequenceEngine(ds)
+    contract_date = _today()
+    numbers: Dict[int, str] = {}
+    for supplier_id in supplier_ids:
+        numbers[int(supplier_id)] = engine.allocate(
+            config, {}, {'contract_date': contract_date})
+    return numbers
+
+
 # ---------------------------------------------------------------------------
 # 授标
 # ---------------------------------------------------------------------------
@@ -112,7 +139,11 @@ def _load_response_rows(ds, response_line_ids: List[int]) -> Dict[int, Dict[str,
         'SELECT l.*, r.negotiation_id AS negotiation_id, '
         '       r.supplier_party_id AS supplier_party_id, '
         '       r.status AS response_status, r.response_no AS response_no, '
-        '       r.currency_id AS response_currency_id '
+        '       r.currency_id AS response_currency_id, '
+        '       r.payment_term_id AS response_payment_term_id, '
+        '       r.incoterm_code AS response_incoterm_code, '
+        '       r.valid_from AS response_valid_from, '
+        '       r.valid_to AS response_valid_to '
         '  FROM {0} l JOIN {1} r ON r.id = l.response_id '
         ' WHERE l.id IN ({2})'.format(RESPONSE_LINE_TABLE, RESPONSE_TABLE,
                                       placeholders), response_line_ids)
@@ -157,7 +188,7 @@ def award(ds, negotiation_id: Any, awards: List[Dict[str, Any]], *,
     outcome = str(award_outcome or header_outcome)
     if outcome not in AWARD_OUTCOMES:
         raise SupplierSourcingError(
-            'AWARD_OUTCOME_INVALID', '授标产出模式必须是 po / price_only')
+            'AWARD_OUTCOME_INVALID', '授标产出模式必须是 po / price_only / contract')
     if outcome != header_outcome:
         raise SupplierSourcingError(
             'AWARD_OUTCOME_MISMATCH',
@@ -238,6 +269,7 @@ def award(ds, negotiation_id: Any, awards: List[Dict[str, Any]], *,
         merged.update({
             'response_line_id': int(row['id']),
             'line_no': neg_line.get('line_no'),
+            'line_type': neg_line.get('line_type') or 'goods',
             'item_id': neg_line.get('item_id'),
             'description': neg_line.get('description'),
             'uom_id': row.get('uom_id') or neg_line.get('uom_id'),
@@ -249,10 +281,16 @@ def award(ds, negotiation_id: Any, awards: List[Dict[str, Any]], *,
 
     # 取号必须在事务外（NumberSequenceEngine 硬约束）
     order_nos: Dict[int, str] = {}
+    contract_nos: Dict[int, str] = {}
     if outcome == 'po':
         new_supplier_ids = _suppliers_needing_po(ds, awarded_rows)
         if new_supplier_ids:
             order_nos = _allocate_po_numbers(ds, new_supplier_ids)
+    elif outcome == 'contract':
+        new_supplier_ids = _suppliers_needing_contract(
+            ds, negotiation_id, awarded_rows)
+        if new_supplier_ids:
+            contract_nos = _allocate_contract_numbers(ds, new_supplier_ids)
 
     stamp = _now_text(now)
     with _transaction(ds):
@@ -280,10 +318,15 @@ def award(ds, negotiation_id: Any, awards: List[Dict[str, Any]], *,
         rate_table_id = project_price_facts(
             ds, negotiation, awarded_rows, user_id=user_id)
         purchase_order_ids: List[int] = []
+        contracts: List[Dict[str, Any]] = []
         if outcome == 'po':
             purchase_order_ids = create_po_drafts(
                 ds, negotiation, awarded_rows, user_id=user_id,
                 order_nos=order_nos)
+        elif outcome == 'contract':
+            contracts = create_contract_drafts(
+                ds, negotiation, awarded_rows, user_id=user_id,
+                contract_nos=contract_nos)
 
     return {
         'negotiation_id': int(negotiation_id),
@@ -291,6 +334,7 @@ def award(ds, negotiation_id: Any, awards: List[Dict[str, Any]], *,
         'awarded_line_count': len(prepared),
         'rate_table_id': rate_table_id,
         'purchase_order_ids': purchase_order_ids,
+        'contracts': contracts,
     }
 
 
@@ -491,6 +535,7 @@ def create_po_drafts(ds, negotiation: Dict[str, Any],
     stamp = _now_text()
     order_date = _today()
     po_ids: List[int] = []
+    po_line_edges: List[tuple] = []
     for supplier_id, rows in groups.items():
         order_no = (order_nos or {}).get(supplier_id)
         if not order_no:
@@ -518,7 +563,7 @@ def create_po_drafts(ds, negotiation: Dict[str, Any],
         for seq, row in enumerate(rows, start=1):
             qty = float(row.get('awarded_qty') or 0)
             unit_price = float(row.get('unit_price') or 0)
-            ds.execute(
+            line_cursor = ds.execute(
                 'INSERT INTO purchase_order_lines (order_id, line_no, line_type_id, '
                 ' item_id, description, qty, uom_id, unit_price, net_amount, '
                 ' price_source, source_quotation_line_id, created_by, created_at, '
@@ -528,4 +573,220 @@ def create_po_drafts(ds, negotiation: Dict[str, Any],
                  row.get('description'), qty, row.get('uom_id'), unit_price,
                  qty * unit_price, 'quotation', row['response_line_id'],
                  user_id, stamp, stamp])
+            po_line_id = int(getattr(line_cursor, 'lastrowid', 0) or 0)
+            if po_line_id:
+                po_line_edges.append(
+                    (int(row['negotiation_line_id']), po_line_id, qty))
+
+    _write_po_edges(ds, po_line_edges)
     return po_ids
+
+
+def _write_po_edges(ds, pairs: List[tuple]) -> None:
+    """谈判行 → PO 行（SOURCING_TO_PO，attach 模式；失败降级不阻断授标）。"""
+    from meta.core.doc_flow_attach import attach_edge
+    for negotiation_line_id, po_line_id, qty in pairs:
+        attach_edge(
+            ds, None, 'SOURCING_TO_PO', negotiation_line_id, po_line_id, qty,
+            derived_by='supplier_award_service')
+
+
+# ---------------------------------------------------------------------------
+# 合同草稿（outcome='contract'）
+# ---------------------------------------------------------------------------
+
+def _suppliers_needing_contract(ds, negotiation_id: Any,
+                                awarded_rows: List[Dict[str, Any]]) -> List[int]:
+    supplier_ids = sorted({
+        int(row['supplier_party_id']) for row in awarded_rows
+        if row.get('supplier_party_id') not in (None, '')})
+    try:
+        rows = ds.query(
+            'SELECT supplier_party_id FROM purchase_contracts '
+            ' WHERE source_negotiation_id = ?', [negotiation_id])
+    except Exception:  # 合同表未落地（老库）时按全部新建处理
+        return supplier_ids
+    have = {int(row['supplier_party_id']) for row in rows
+            if row.get('supplier_party_id') is not None}
+    return [sid for sid in supplier_ids if sid not in have]
+
+
+def _resolve_contract_type_ids(ds, required_lines: set) -> tuple:
+    """解析合同头类型（PC）与行类型（PCL_STD / PCL_SVC）；缺失抛 400。"""
+    doc = _first(
+        ds,
+        "SELECT id FROM type_definitions WHERE scope_bo = 'purchase_contract' "
+        "   AND level = 'header' AND COALESCE(status, 'active') = 'active' "
+        " ORDER BY (CASE WHEN code = 'PC' THEN 0 ELSE 1 END), id LIMIT 1", [])
+    line_types: Dict[str, int] = {}
+    for key, code in (('goods', 'PCL_STD'), ('service', 'PCL_SVC')):
+        row = _first(
+            ds,
+            'SELECT id FROM type_definitions WHERE code = ? '
+            "   AND scope_bo = 'purchase_contract' AND level = 'line' "
+            "   AND COALESCE(status, 'active') = 'active' ORDER BY id LIMIT 1",
+            [code])
+        if row:
+            line_types[key] = int(row['id'])
+    missing = [code for key, code in (('goods', 'PCL_STD'), ('service', 'PCL_SVC'))
+               if key in required_lines and key not in line_types]
+    if not doc or missing:
+        raise SupplierSourcingError(
+            'CONTRACT_TYPE_MISSING',
+            '未找到采购合同类型（PC / {0}）'.format(' / '.join(missing) or 'PCL_STD'),
+            hint='请确认 v288 采购合同类型与 PC 编号序列种子已落地', status_code=400)
+    return int(doc['id']), line_types
+
+
+def _supplier_label(ds, supplier_id: int) -> str:
+    try:
+        row = _first(ds, 'SELECT name FROM parties WHERE id = ?', [supplier_id])
+    except Exception:
+        row = None
+    return (row or {}).get('name') or '供应商 {0}'.format(supplier_id)
+
+
+def create_contract_drafts(ds, negotiation: Dict[str, Any],
+                           awarded_rows: List[Dict[str, Any]], *,
+                           user_id: Any = None,
+                           contract_nos: Optional[Dict[int, str]] = None
+                           ) -> List[Dict[str, Any]]:
+    """按供应商生成采购合同草稿（draft，不自动提交审批）。
+
+    `contract_nos` 由调用方在事务外预先取号；缺失时按供应商现取。
+    """
+    if not awarded_rows:
+        return []
+    negotiation_id = negotiation.get('id')
+
+    row_ids = [int(row['response_line_id']) for row in awarded_rows]
+    placeholders = ', '.join('?' * len(row_ids))
+    existing_rows = ds.query(
+        'SELECT source_response_line_id FROM purchase_contract_lines '
+        ' WHERE source_response_line_id IN ({0})'.format(placeholders), row_ids)
+    existing_line_ids = {
+        int(row['source_response_line_id']) for row in existing_rows
+        if row.get('source_response_line_id') is not None}
+    if existing_line_ids:
+        raise SupplierSourcingError(
+            'CONTRACT_ALREADY_CREATED',
+            '响应行 {0} 已生成合同行'.format(sorted(existing_line_ids)[0]),
+            hint='同一报价行只允许生成一条合同行，请改用变更流程',
+            status_code=400)
+
+    groups: Dict[int, List[Dict[str, Any]]] = {}
+    for row in awarded_rows:
+        supplier_id = row.get('supplier_party_id')
+        if supplier_id in (None, ''):
+            continue
+        groups.setdefault(int(supplier_id), []).append(row)
+    if not groups:
+        return []
+
+    existing_contracts: Dict[int, Dict[str, Any]] = {}
+    try:
+        for row in ds.query(
+                'SELECT id, contract_no, supplier_party_id '
+                '  FROM purchase_contracts WHERE source_negotiation_id = ?',
+                [negotiation_id]):
+            existing_contracts[int(row['supplier_party_id'])] = row
+    except Exception:
+        existing_contracts = {}
+
+    required_types = {
+        str((rows[0].get('line_type') or 'goods')) for rows in groups.values()}
+    doc_type_id, line_type_ids = _resolve_contract_type_ids(ds, required_types)
+
+    stamp = _now_text()
+    contract_date = _today()
+    default_to = (date.today() + timedelta(days=365)).isoformat()
+    purchase_org_id = negotiation.get('purchase_org_id')
+
+    results: List[Dict[str, Any]] = []
+    edge_pairs: List[tuple] = []
+    for supplier_id, rows in groups.items():
+        if supplier_id in existing_contracts:
+            existing = existing_contracts[supplier_id]
+            results.append({
+                'contract_id': int(existing['id']),
+                'contract_no': existing.get('contract_no'),
+                'supplier_party_id': supplier_id,
+            })
+            continue
+
+        currency_id = rows[0].get('currency_id') or negotiation.get('currency_id')
+        if currency_id in (None, ''):
+            raise SupplierSourcingError(
+                'CONTRACT_CURRENCY_REQUIRED',
+                '供应商 {0} 的授标结果缺少币种，无法生成采购合同'.format(supplier_id))
+        contract_no = (contract_nos or {}).get(supplier_id)
+        if not contract_no:
+            contract_no = _allocate_contract_numbers(ds, [supplier_id])[supplier_id]
+
+        effective_from = rows[0].get('response_valid_from') or contract_date
+        effective_to = rows[0].get('response_valid_to') or default_to
+        net_amount = sum(
+            float(row.get('awarded_qty') or 0) * float(row.get('unit_price') or 0)
+            for row in rows)
+        cursor = ds.execute(
+            'INSERT INTO purchase_contracts (contract_no, contract_title, '
+            ' supplier_party_id, purchase_org_id, org_id, document_type_id, '
+            ' contract_date, effective_from, effective_to, currency_id, '
+            ' payment_term_id, incoterm_code, net_amount, tax_amount, '
+            ' gross_amount, status, approval_status, over_release_mode, '
+            ' source_negotiation_id, created_by, created_at) '
+            'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, '
+            "        'draft', 'not_required', 'warn', ?, ?, ?)",
+            [contract_no,
+             '{0} - {1}'.format(negotiation.get('title') or '',
+                                _supplier_label(ds, supplier_id)),
+             supplier_id, purchase_org_id, purchase_org_id, doc_type_id,
+             contract_date, effective_from, effective_to, currency_id,
+             rows[0].get('response_payment_term_id')
+             or negotiation.get('default_payment_term_id'),
+             rows[0].get('response_incoterm_code')
+             or negotiation.get('incoterm_code'),
+             net_amount, net_amount, negotiation_id, user_id, stamp])
+        contract_id = _inserted_id(cursor)
+
+        for seq, row in enumerate(rows, start=1):
+            qty = float(row.get('awarded_qty') or 0)
+            unit_price = float(row.get('unit_price') or 0)
+            amount = qty * unit_price
+            line_type_id = line_type_ids[str(row.get('line_type') or 'goods')]
+            line_cursor = ds.execute(
+                'INSERT INTO purchase_contract_lines (contract_id, line_no, '
+                ' line_type_id, item_id, description, uom_id, measure, '
+                ' contract_qty, contract_amount, unit_price, price_source, '
+                ' tax_code_id, net_amount, tax_amount, gross_amount, '
+                ' line_from, line_to, status, source_response_line_id, '
+                ' created_by, created_at) '
+                "VALUES (?, ?, ?, ?, ?, ?, 'quantity', ?, ?, ?, 'quotation', "
+                "        ?, ?, 0, ?, ?, ?, 'open', ?, ?, ?)",
+                [contract_id, str(seq).zfill(5), line_type_id, row.get('item_id'),
+                 row.get('description'), row.get('uom_id'), qty, amount,
+                 unit_price, row.get('tax_code_id'), amount, amount,
+                 row.get('valid_from'), row.get('valid_to'),
+                 row['response_line_id'], user_id, stamp])
+            contract_line_id = int(getattr(line_cursor, 'lastrowid', 0) or 0)
+            if contract_line_id:
+                edge_pairs.append(
+                    (int(row['negotiation_line_id']), contract_line_id, qty))
+
+        results.append({
+            'contract_id': contract_id,
+            'contract_no': contract_no,
+            'supplier_party_id': supplier_id,
+        })
+
+    _write_contract_edges(ds, edge_pairs)
+    return results
+
+
+def _write_contract_edges(ds, pairs: List[tuple]) -> None:
+    """谈判行 → 合同行（SOURCING_TO_CONTRACT，attach 模式；失败降级）。"""
+    from meta.core.doc_flow_attach import attach_edge
+    for negotiation_line_id, contract_line_id, qty in pairs:
+        attach_edge(
+            ds, None, 'SOURCING_TO_CONTRACT', negotiation_line_id,
+            contract_line_id, qty, derived_by='supplier_award_service')

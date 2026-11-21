@@ -315,6 +315,13 @@ class ApplicationBuilder:
         #   与 server.py create_app() 同位登记 —— 两条启动路径缺一会静默失效。
         from meta.core.interceptors.purchase_contract_guard_interceptor import PurchaseContractGuardInterceptor
         bo_framework.register_interceptor(PurchaseContractGuardInterceptor())
+        # [SUPPLIER_SOURCING 2026-11-21] 询价单守卫（P47）：禁止通用创建；仅 draft
+        #   可改头/行/供应商；状态、编号、授标字段不可直改。
+        #   与 server.py create_app() 同位登记 —— 两条启动路径缺一会静默失效。
+        from meta.core.interceptors.supplier_negotiation_guard_interceptor import (
+            SupplierNegotiationGuardInterceptor,
+        )
+        bo_framework.register_interceptor(SupplierNegotiationGuardInterceptor())
         # [SHIPMENT 2026-10-30] 交货单守卫（P51）：抬头状态迁移委托服务（计划行
         #   delivered_qty 回写 / 行级联）、行冗余列校验回填、删除保护；after 派生履约状态。
         #   与 server.py create_app() 同位登记 —— 两条启动路径缺一会静默失效。
