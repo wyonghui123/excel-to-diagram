@@ -100,16 +100,25 @@ Ghostferry 靠 binlog 持续追平；SQLite 没有 binlog。可选替代：
 - 运行期 `TENANT_SCOPED_TABLES` = **197 张**；schema YAML 中声明 `tenancy: tenant` 的只有 **14 张**（差一个数量级 → 双真源，见 B2）。
 - 接入 `audit_aspect` 的 **131 张（66%）**；**66 张未接入**，其中有大量主数据与库存表：`products`、`users`、`orgs`、`parties`、`inventory_balances`、`item_uom_conversions`、`holds`、`tasks`、`workflows`。
 
-按类型分开处理：
+**按声明动作面分类（2026-11-21 实测）**：
 
-| 类型 | 代表表（未接入 audit_aspect） | 处理 |
+| 组 | 数量 | 处理 |
 |---|---|---|
-| 追加型（只插入、不更新） | `inventory_transactions`、`serial_transactions`、`hu_transactions`、`message_occurrences`、`print_runs`、`task_events`、`service_events`、`import_staging_rows` | `max(id)` / rowid 水位线即可，不需要审计 |
-| 主数据 / 可更新 | `products`、`users`、`orgs`、`org_members`、`parties`、`party_relations`、`inventory_balances`、`item_uom_conversions`、`item_xrefs`、`holds`、`tasks`、`workflows`、各类 `*_data_permissions` | 接入 `audit_aspect`（成本低，改 schema 声明），否则必须**冻结期全量重搬** |
+| 已接入 `audit_aspect` | 131 | 用 `audit_logs` 做增量 |
+| 未接入，声明可写（auto CRUD 或无 `actions:`，或含 POST/PUT/PATCH/DELETE） | 52 | 接入 `audit_aspect` |
+| 未接入，声明只读但代码里有 UPDATE/DELETE | 9 | 关系/投影表，替换式写入；接入 audit 或冻结期重搬 |
+| 未接入，且有 UPDATE/DELETE 的典型：`inventory_balances`(3+1)、`org_members`(1+5)、`org_data_permissions`、`document_serial_links` | — | 同上 |
+| 未接入，无 schema 的业务运行表 | 2 | `app_deployments`、`migration_profiles`，单独处置 |
+| 未接入，声明只读且无 UPDATE/DELETE | 3 | `inventory_transactions`、`serial_transactions`、`hu_transactions`，可用 `max(id)` 水位线 |
+
+实测中发现的反例（重要）：
+
+- **API 只读 ≠ 数据不变**。`inventory_balances` 接口只暴露 read/list，但代码里有 3 处 UPDATE、1 处 DELETE——它是 `inventory_transactions` 的投影表。
+- **替换式写入看不见删除**。`org_members`、`org_data_permissions`、`document_serial_links` 都是「先 DELETE 再 INSERT」，`max(id)` 水位线无法感知被删的行。
+
+**结论**：真正可豁免的只有 **3 张**（`inventory_transactions`、`serial_transactions`、`hu_transactions`）；其余 **63 张需要接入 `audit_aspect` 或冻结期全量重搬**。改 schema 声明是声明式改动，比逐个补列便宜——但前提仍是 P0 的「收口唯一通道」，否则旁路写入不会产生审计。
 
 **切换前必须对账**（因为审计是提交后刷写，存在「数据已提交、审计未落」的窗口）：停止写入 → 等待 pending flush 排空 → 逐表比对 `COUNT(*)` 与 `MAX(id)` → 对改动表做抽样校验和 → 才允许切换。
-
-**结论**：增量追平的前置工程不是「加 26 个列」，而是**让 66 张表接入 `audit_aspect`**（其中追加型的可豁免）。这个改动是声明式的（改 schema + 重建），比逐个补列便宜得多——但前提仍是 P0 的「收口唯一通道」，否则旁路写入不会产生审计。
 
 ---
 
@@ -150,7 +159,7 @@ Ghostferry 靠 binlog 持续追平；SQLite 没有 binlog。可选替代：
 |---|---|
 | 真实切库窗口 | 需在测试实例上跑完整协议并计时（198 MiB 基线） |
 | `sqlite3_rsync` 在本项目环境的可用性 | Windows 下需自行编译；Python `sqlite3` 模块不自带该工具，需评估是否改为「backup API 增量 + 自研页 diff」 |
-| 水位线覆盖率 | **已实测**：197 张中 131 张接入 `audit_aspect`（66%），66 张未接入；追加型走 `rowid`/`max(id)`，主数据型需接入 `audit_aspect` 或冻结期重搬（见 §4.5） |
+| 水位线覆盖率 | **已实测并分类**：197 张中 131 张接入 `audit_aspect`；未接入的 66 张 = 52 张声明可写 + 9 张替换式写入 + 2 张无 schema + **3 张真追加型（可豁免）**（见 §4.5） |
 | DELETE 模式的实例占比 | 生产是否全部 WAL，需要 doctor 输出确认 |
 
 ---
@@ -177,3 +186,4 @@ Ghostferry 靠 binlog 持续追平；SQLite 没有 binlog。可选替代：
 | 2026-11-21 | v1.0 创建：区分整库搬迁与租户拆出；确认 SQLite 可用官方工具做在线基线 + 秒级冻结；指出无 CDC 是唯一硬缺口，并给出水位线替代与前置检查 |
 | 2026-11-21 | v1.1 补实测：`TENANT_SCOPED_TABLES` 197 张 / YAML 仅声明 14 张（双真源导致 93% 低估）；缺 `updated_at` 38 张，其中 26 张为可更新表，需作为 P1.5 前置工程 |
 | 2026-11-21 | v1.2 **纠正 v1.1 的处方**：`updated_at` 为 `audit_aspect` 虚拟字段，不可也不应加物理列；变更源应为 `audit_logs`（提交后刷写，best-effort）。实测 `audit_aspect` 覆盖 131/197，66 张未接入，按追加型/主数据型分别处置 |
+| 2026-11-21 | v1.3 完成 66 张的分类：52 张声明可写、9 张替换式写入（`inventory_balances`/`org_members` 等）、2 张无 schema、3 张真追加型可豁免；**需接入审计 63 张**；补反例「API 只读 ≠ 数据不变」 |

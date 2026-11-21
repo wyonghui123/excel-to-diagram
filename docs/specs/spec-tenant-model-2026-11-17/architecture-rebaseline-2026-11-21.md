@@ -132,8 +132,8 @@ Shopify 用 Ghostferry 在线搬迁才敢做 pod 划分；ServiceNow 有实例�
 | 漂移检测扩到索引/视图/触发器/唯一键 | 只比列等于只看一半 |
 | 备份 + **恢复演练报告**（实测 RPO/RTO） | 没演练过的备份不算备份 |
 | 连接守卫：实例 ID ↔ 数据文件路径一致性校验，不一致拒绝启动 | 凭据即边界，比代码判断可靠 |
-| 单实例在线搬迁方案（对标 Ghostferry 的最小版） | 这是「敢承诺独占」的实际前提；已单独验证，结论见 [sqlite-migration-feasibility-2026-11-21.md](./sqlite-migration-feasibility-2026-11-21.md)：**整库搬迁可用官方工具做到秒级停写，租户拆出因无 CDC 需自建水位线 + 短冻结** |
-| 66 张未接入 `audit_aspect` 的租户表：追加型走 rowid 水位线，主数据型接入 `audit_aspect` | `updated_at` 是虚拟字段，不能靠加列解决；实测覆盖率 131/197，未覆盖的主数据表在拆租户时只能冻结期重搬 |
+| 单实例在线搬迁方案（对标 Ghostferry 的最小版） | 这是「敢承诺独占」的实际前提；已单独验证，结论见 [sqlite-migration-feasibility-2026-11-21.md](./sqlite-migration-feasibility-2026-11-21.md)：**整库搬迁可用官方工具做到秒级停写；租户拆出没有数据库级 CDC，改用 `audit_logs` 作变更源 + 短冻结** |
+| 63 张未接入 `audit_aspect` 的租户表接入审计（3 张追加型豁免） | 实测覆盖 131/197；仅 `inventory_transactions` / `serial_transactions` / `hu_transactions` 可免；替换式写入（`org_members` 等）用 rowid 水位线看不见删除 |
 
 **这条从「阶段 2 规模化」前移**，因为 Silo 已经在对外承诺，而入场券还没买。
 
