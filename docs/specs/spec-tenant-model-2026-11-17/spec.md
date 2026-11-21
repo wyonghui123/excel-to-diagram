@@ -9,6 +9,7 @@
 > - `docs/platform/MULTI_PRODUCT_PLATFORM_ROADMAP.md`（应用轴 vs 租户轴、G7 库命名二维）
 > - `docs/specs/spec-print-platform-2026-11-15.md`（print scope_type）
 > - `docs/specs/spec-tenant-model-2026-11-17/industry-research.md`（行业头部产品租户模型对标）
+> - `docs/specs/spec-tenant-model-2026-11-17/industry-research-agent-era-2026-11-21.md`（智能体作为开发/运维主体的趋势校验；修正"默认 Silo"为项目特定补偿策略）
 
 ---
 
