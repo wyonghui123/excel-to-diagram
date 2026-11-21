@@ -27,6 +27,7 @@ spec-platform-metadata-behavior-capabilities-2026-11-18 §15.2。
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
@@ -105,6 +106,10 @@ def _one(handle, sql: str, params: Sequence = ()):
     return row[0] if row else None
 
 
+#: [C4 / TP-30 2026-11-21] 双段旧码：`bo:bo_action`，单段口径为 `bo:action`。
+_DOUBLE_SEGMENT = re.compile(r'^([a-z0-9_]+):\1_(.+)$')
+
+
 def _approval_values(cond: Dict[str, Any]):
     """审批条件取值三选一：text / number / json（对象序列化为文本）。"""
     if cond.get('value_text') is not None:
@@ -169,6 +174,14 @@ def check_declaration(decl: SeedDeclaration, handle) -> List[Any]:
             issues.append(_issue(
                 ERROR, decl.bo, 'seeds.permissions.{0}'.format(code),
                 'YAML 已声明权限码但库中不存在', '补 permissions 种子'))
+        # [C4 / TP-30 2026-11-21] 双段旧码（bo:bo_action）提示改用单段口径。
+        matched = _DOUBLE_SEGMENT.match(str(code))
+        if matched:
+            suggested = '{0}:{1}'.format(matched.group(1), matched.group(2))
+            issues.append(_issue(
+                WARN, decl.bo, 'seeds.permissions.{0}'.format(code),
+                '权限码疑似双段旧码，单段口径为 {0}'.format(suggested),
+                '改用 {0}'.format(suggested)))
 
     for item in decl.control_parameters:
         code = item.get('code')

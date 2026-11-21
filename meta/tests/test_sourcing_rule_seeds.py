@@ -1,0 +1,71 @@
+# -*- coding: utf-8 -*-
+"""[TP-30 2026-11-21] sourcing_rule / sourcing_mode_policy 权限种子声明。"""
+import importlib.util
+import sqlite3
+from pathlib import Path
+
+import pytest
+
+pytestmark = pytest.mark.unit
+
+from meta.core.seed_declaration import check_declaration, load_declarations
+
+MIGRATIONS_DIR = Path(__file__).resolve().parents[1] / 'migrations'
+CASES = (
+    ('sourcing_rule', MIGRATIONS_DIR / 'v340__sourcing_rule_seed.py'),
+    ('sourcing_mode_policy', MIGRATIONS_DIR / 'v341__sourcing_mode_policy_seed.py'),
+)
+
+DDL = """
+CREATE TABLE type_definitions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    scope_bo TEXT, level TEXT, code TEXT, name TEXT, status TEXT);
+CREATE TABLE permissions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT UNIQUE, name TEXT);
+"""
+
+
+def _load_migration(path, name):
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _make_db(tmp_path):
+    db_path = tmp_path / 'seed.db'
+    conn = sqlite3.connect(str(db_path))
+    try:
+        conn.executescript(DDL)
+        conn.commit()
+    finally:
+        conn.close()
+    return db_path
+
+
+@pytest.mark.parametrize('bo,path', CASES)
+def test_declaration_uses_single_segment_codes(bo, path):
+    decl = load_declarations()[bo]
+    assert list(decl.permissions) == [
+        bo + ':create', bo + ':read', bo + ':update', bo + ':delete']
+    module = _load_migration(path, 'seed_' + bo)
+    assert list(module.PERMISSIONS) == list(decl.permissions)
+
+
+@pytest.mark.parametrize('bo,path', CASES)
+def test_migration_idempotent_and_gate_clean(bo, path, tmp_path):
+    module = _load_migration(path, 'seed_' + bo)
+    db_path = _make_db(tmp_path)
+
+    assert module.migrate(db_path) is True
+    assert module.migrate(db_path) is True
+
+    conn = sqlite3.connect(str(db_path))
+    try:
+        total = conn.execute('SELECT COUNT(*) FROM permissions').fetchone()[0]
+        errors = [item for item in check_declaration(load_declarations()[bo], conn)
+                  if item.level == 'ERROR']
+    finally:
+        conn.close()
+    assert total == 4
+    assert errors == []

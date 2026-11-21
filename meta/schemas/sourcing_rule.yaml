@@ -354,3 +354,12 @@ import_export:
   cascade_import: true
   conflict_strategy: upsert
   conflict_key: code
+
+# [TP-30 2026-11-21] 权限码声明（单段口径；list 并入 read，不单独声明）
+seeds:
+  bo: sourcing_rule
+  permissions:
+    - sourcing_rule:create
+    - sourcing_rule:read
+    - sourcing_rule:update
+    - sourcing_rule:delete
