@@ -15,6 +15,9 @@
 id: delivery
 name: 交付单
 table_name: deliveries
+# [S2 2026-11-21] 跨实例可交换：收货单（receipt 视图）与写锚共享本表，
+# 对外身份统一由 delivery 承载
+exchangeable: true
 description: 统一交付头（出站 / 入站 / 内部调拨）
 display_name_field: delivery_no
 aspects: [audit_aspect]

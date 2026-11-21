@@ -45,6 +45,16 @@ def test_purchase_order_is_declared():
     assert doc.get("exchangeable") is True
 
 
+def test_delivery_is_declared():
+    """收货面以 delivery 承载（receipt 视图与写锚共享该表）。"""
+    tool = _load_tool()
+    doc = next(d for d in tool.load_schemas() if d.get("id") == "delivery")
+    assert doc.get("exchangeable") is True
+    assert "delivery" in tool.BOUNDARY_CANDIDATES
+    assert "receipt" not in tool.BOUNDARY_CANDIDATES
+    assert "purchase_receipt_delivery" not in tool.BOUNDARY_CANDIDATES
+
+
 def test_view_anchor_cannot_be_exchangeable():
     """写锚没有自有物理表，声明 exchangeable 必须被拒绝。"""
     tool = _load_tool()

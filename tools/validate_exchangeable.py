@@ -35,13 +35,14 @@ SCHEMA_DIR = ROOT / "meta" / "schemas"
 REGISTRY = ROOT / "meta" / "uid_type_codes.yaml"
 
 #: 候选边界对象（部署期可跨实例流通的单据头，见 spec §3.3 与流程设计 §11）
+#: 收货面以 delivery 为准：receipt 是视图、purchase_receipt_delivery 是写锚，
+#: 两者都没有自有物理行（详见 spec §13 S2 实施状态）。
 BOUNDARY_CANDIDATES = (
     "sales_quotation",
     "purchase_order",
     "purchase_contract",
     "sales_order",
-    "purchase_receipt_delivery",
-    "receipt",
+    "delivery",
     "vendor_invoice",
     "customer_invoice",
     "service_request",
