@@ -194,6 +194,15 @@ fields:
     semantics:
       meaning: 关联的审计日志记录ID
 
+  - id: origin_instance_code
+    name: 来源实例码
+    type: string
+    db_column: origin_instance_code
+    max_length: 8
+    description: 跨实例入站来源；空 = 本地产生
+    semantics:
+      meaning: 产生本次变更的实例码，用于阻止回发给来源对端（防回环）
+
   - id: delivery_latency_seconds
     name: 投递延迟秒数
     type: integer

@@ -161,6 +161,8 @@
 | AC-8 | 迁移导出→导入后，`uid` 与原值完全一致 |
 | AC-9 | 视图/写锚声明 `exchangeable` → CI 失败；缺状态字段/单号列/行子表的对象声明 → CI 失败 |
 | AC-10 | 契约测试：`LocalTransport` 全绿、`B2bTransport` 按接口跳过；同 `message_id` 重投不产生二次投递/事件；同幂等键不同 payload → `disputed` |
+| AC-11 | 入站同一报文重放 3 次：业务表行数不变、无新增 `change_events`、三次均返回 `accepted`（幂等比对值等价） |
+| AC-12 | A→B 投递在 B 落库后，B 的 `change_events.origin_instance_code = A`；B 的调度器不再向 A 回发（投递结论 `skipped`，原因 `echo_suppressed`） |
 
 ## 9. 分阶段交付
 
@@ -170,6 +172,7 @@
 | S2 | `exchangeable` 声明 + CI 引用校验 + AC-4/5 | 否 |
 | S3 | 引用侧 `source_doc_no` 口径升级为来源 uid（不新增列）+ AC-8 | 否（值等价） |
 | S4 | `InstanceExchangePort` + `LocalTransport` + 契约测试骨架 + AC-9/AC-10 | 否（本地直调） |
+| S5 | 入站业务落库 + 事件来源字段 + 防回环 + AC-11/AC-12 | 是（开启入站才生效，默认无连接=不触发） |
 
 ## 10. 风险与对策
 
@@ -312,7 +315,47 @@
 - 出站分流 `ChangeEventDispatcher._route_webhook`：投递行 `channel ∈ {webhook, im}` 且连接 `peer_instance_code` 非空 → `B2bTransport.deliver`；否则保持事件 webhook 旧路径。
 - 接收端（业务落库）未配置时返回 501，不伪造 `accepted`。
 
-## 13. 实现细化（按 S1–S4 拆到文件）
+### 12.12 入站落库（单一事实，S5）
+
+| 事实 | 唯一源 | 本阶段决定 |
+|---|---|---|
+| 出站投递 / 重试 / 回执 | `notification_deliveries` | **入站不写该表**：它记录的是「本实例发起」的投递，入站行会造成同一事实两个语义 |
+| 入站幂等证据 | 业务表当前快照 | 按 `uid` 定位本地行，与「元数据白名单字段」逐值比对；全等 → `accepted` 且不写库 |
+| 入站来源 | `change_events.origin_instance_code` | **只加 1 列**，不存 `message_id`（传输级去重是发送方职责，接收方按业务等价判定） |
+| 跨实例消耗边 | `doc_flow_edges` | 本期不写（行子表 / 派生边不在本轮范围） |
+
+硬约束：
+
+1. 不新建 `collab_receipt` / `inbound_delivery` / 报文镜像表；
+2. 入站写入必须经 `ManageService`（唯一业务校验与事件发布入口），不直写 SQL；
+3. `tenant_id` 只从连接行取（`integration_connection.tenant_id`），在 `tenant_scope()` 内执行；取不到即 `rejected/no_tenant_context`，不回落到默认租户；
+4. 业务表的 `version` 列缺失时不做版本冲突判定（当前 9 个可交换对象均无该列），以「白名单字段值等价」作为幂等判据，`doc_version` 仅作审计；版本列补齐后再启用单调比较（远期项，不在 S5）。
+
+入站结论映射：`accepted`（已落库 / 值等价幂等）/ `disputed`（业务校验失败，带 `detail`）/ `rejected`（契约不符，`dead`，不重试）。
+
+拒绝原因码（接收端）：`unknown_object` / `uid_type_mismatch` / `unsupported_action` / `unknown_field` / `children_not_supported` / `no_tenant_context` / `write_failed`。
+
+### 12.13 防回环（S5）
+
+- 事件来源只有一列：`change_events.origin_instance_code`（可空；空 = 本地产生）；
+- 入站接收端在调用 `ManageService` 前注入「本次来源实例」，`ChangeNotificationService.publish_event` 落库时写入该列；**不新增第二个来源字段**；
+- `ChangeEventDispatcher._route_webhook` 出站前比对：`event.origin_instance_code == connection.peer_instance_code` → 返回 `skipped`，`_last_error='echo_suppressed'`；
+- 仅抑制「回发给来源对端」这一条边；本地 `in_app` 与其它对端不受影响；
+- 不使用「已发送 message_id 表」去重（会形成第二事实源，也与 §12.12 冲突）。
+
+### 12.14 元数据驱动的入站字段白名单与动作词表（S5）
+
+| 维度 | 唯一来源 | 规则 |
+|---|---|---|
+| 可写字段 | 对象 YAML `fields` | 取 `storage=stored` 且非 `computed` 的字段；排除系统字段 `id/uid/tenant_id/created_at/created_by/updated_at/updated_by` |
+| 更新时额外只读 | 字段 `semantics` | `immutable` / `parent_key` / `readonly_always` 为真 → 更新时跳过（发送方全量快照必然携带，不视为错误） |
+| 未知字段 | 报文 keys | 不在白名单且非子表形态 → `rejected/unknown_field`（**不静默丢弃**） |
+| 行子表 | 报文值形态 | 值为「对象数组」→ `rejected/children_not_supported`（行无 uid、行号跨实例不稳定） |
+| 动作词表 | `change_event_types.normalize` | 仅 `created` / `updated` 支持落库；`deleted` / `state_changed` → `rejected/unsupported_action` |
+| 身份一致性 | `uid.parse_uid` + `uid_type_codes.yaml` | uid 的 type_code 必须等于对象表注册类型码，否则 `rejected/uid_type_mismatch` |
+| 业务校验 | `ManageService` | 失败 → `disputed` 并回传错误信息；接收端不重复实现校验 |
+
+## 13. 实现细化（按 S1–S5 拆到文件）
 
 ### S1 身份落地（不改变业务行为）
 
@@ -444,6 +487,47 @@ class DeliveryOutcome:
 - 不新建 `collab_receipt`、不建文档镜像表；
 - 不改业务表写路径（`deliver` / `receive` 复用既有 insert/update 与 tenant/uid 盖章）。
 
+### S5 入站落库 + 防回环（S5，按单一事实 / 元数据驱动）
+
+**总原则**：不新建表、不新增方向开关、不复制校验；事实只落既有表，白名单只从对象 YAML 读。
+
+| # | 触点 | 变更（精确到函数） |
+|---|---|---|
+| 1 | `meta/schemas/change_event.yaml` | `fields` 追加 `origin_instance_code`（string, `db_column: origin_instance_code`, 非必填）；描述写明「跨实例入站来源；空 = 本地产生」 |
+| 2 | `meta/generated_schema.sql` | 由 `python meta/tools/sync_schema.py --generate` 重生成，禁止手改；`--check --against snapshot` 必须通过 |
+| 3 | 新增 `meta/migrations/v333__change_event_origin.py` | `upgrade`：`ALTER TABLE change_events ADD COLUMN origin_instance_code VARCHAR(8)`（可空，幂等：先查 `PRAGMA table_info`）；`downgrade` 不实现（SQLite 删列需重建） |
+| 4 | `meta/services/change_notification_service.py` | 新增模块级 `_INBOUND_ORIGIN: ContextVar[Optional[str]]` + `set_inbound_origin(sender) / reset_inbound_origin(token)`；`publish_event` 的 `event_data` 增加 `'origin_instance_code': _INBOUND_ORIGIN.get()`；**`ChangeEventRequest` 签名不变** |
+| 5 | `meta/services/change_event_dispatcher.py` | `_route_webhook`：`connection.peer_instance_code` 非空且 `event.get('origin_instance_code') == connection['peer_instance_code']` → `self._last_error='echo_suppressed'`，返回 `'skipped'`；其余逻辑不动 |
+| 6 | 新增 `meta/core/collab_receiver.py` | `InboundContext(connection_id, peer_instance_code, tenant_id, message_id, sender_instance)`；`ServiceInboundReceiver(data_source).receive(document, context=None)` 按 §12.12/§12.14 执行：`uid` 解析 → 对象/类型码校验 → 动作白名单 → 白名单字段过滤与未知/子表拒绝 → `tenant_scope(context.tenant_id)` 内按 `uid` 查行、逐值比对、`ManageService.create/update` → `SendResult('received', state, receipt_id=uid, detail)` |
+| 7 | `meta/core/collaboration_port.py` | `ExchangeReceiver.receive(self, document, context=None)`；`InMemoryReceiver.receive` 同步加 `context=None`；`LocalTransport.receive` 透传；`ConnectionPolicy` 增 `tenant_id: int = 0`（`_authorize` 取 `int(connection.get('tenant_id') or 0)`）；`B2bTransport.receive_http` 用 policy + `X-Message-Id` 构造 `InboundContext` 传给接收端；`build_b2b_transport` 不变 |
+| 8 | `meta/api/integration_module_api.py` | `_collab_transport()` 已有 `collab_receiver` 注入点，不改；仅补 `ConnectionDenied` → 403 已存在 |
+| 9 | `meta/core/app_builder.py:694` | `init_integration_module_api(self._data_source, collab_receiver=ServiceInboundReceiver(self._data_source))`（延迟导入，避免循环依赖） |
+| 10 | 新增测试 `meta/tests/test_collab_receiver.py` | 8 例：新建落库 / 同报文重放值等价不写库 / 更新 immutable 跳过 / 未知字段 rejected / 子表 rejected / `state_changed` rejected / uid type_code 不匹配 rejected / 无 tenant rejected |
+| 11 | `meta/tests/test_collaboration_port.py` | 补 2 例：`ConnectionPolicy.tenant_id` 来自连接行；`receive_http` 把 `InboundContext.tenant_id` 传给接收端 |
+| 12 | `meta/tests/test_change_event_worker.py` | 补 1 例：`origin_instance_code == peer` 时 `_route_webhook` 返回 `skipped` 且不调用 HTTP |
+
+**验证（必须按序执行）**：
+
+```
+python meta/tools/sync_schema.py --generate
+python meta/tools/sync_schema.py --check --against snapshot
+python meta/migrations/runner.py --apply v333   # 或项目既有迁移入口
+python d:\filework\test.py --file meta/tests/test_collab_receiver.py
+python d:\filework\test.py --file meta/tests/test_collaboration_port.py
+python d:\filework\test.py --file meta/tests/api/test_collab_inbound_api.py
+python d:\filework\test.py --file meta/tests/test_change_event_worker.py
+python d:\filework\test.py --file meta/tests/test_message_center_retry.py
+python d:\filework\test.py --file meta/tests/test_integration_route_delivery.py
+```
+
+**DB 副作用校验**：`PRAGMA table_info(change_events)` 含 `origin_instance_code`；`schema_migrations` 新增 `v333__change_event_origin.py` 一行（不信脚本 stdout，直接查 DB）。
+
+**提交**：`git commit -- <显式路径>`，message 头部 `[pm-authorized]`；不动其他人的 dirty 文件。
+
+**本阶段明确不做**：行子表同步、`doc_flow_edges` 写入、`version` 列补齐与冲突判定、入站写 `notification_deliveries`、新表 / 新枚举 / 新方向开关。
+
+**S5 实施状态（2026-11-21）**：已落库。`change_events.origin_instance_code` 已由 `v333` 添加并在 `schema_migrations` 登记为 SUCCESS；`publish_event` 通过 contextvar 注入来源；`_route_webhook` 对来源对端返回 `skipped/echo_suppressed`；`ServiceInboundReceiver` 以「uid + 元数据白名单」落库，租户只取连接行，写路径统一走 `ManageService`。测试：`test_collab_receiver.py` 8 passed、`test_collaboration_port.py` 41 passed（含 tenant 透传与回声抑制）、入站路由 6 passed、worker 19 passed、消息中心重试 18 passed、集成路由投递 3 passed。与规范的两处落地微调：`InboundContext` 定义在 `collaboration_port`（传输边界，`collab_receiver` 再导出），回声抑制用例复用既有 `_bare_dispatcher` 放在 `test_collaboration_port.py`。`meta/server.py` 与 `app_builder.py` 均注入默认接收端。
+
 ## 14. 仍需你拍板（其余已给建议）
 
 1. **实例码命名**：建议 `地区+序号`（如 `SZ01`），长度上限 8；一旦分配不可回收（拆分后旧码进退役列表）。
@@ -451,3 +535,4 @@ class DeliveryOutcome:
 3. **是否接受 uid 不可读**：打印、客服沟通仍用业务单号；若业务希望「客户能看懂的全局号」，则需另设对外编号，不与 uid 混用。
 4. **首个真实传输通道**：已定方向 **REST + HMAC 推送**（复用 `change_event_dispatcher` 的签名与退避），文件交换作降级通道；AS4/EDI 仅在对接外部企业时引入。HTTP 发送器留待 S4.6 实现。
 5. **入站可信范围**：已定 **默认只信任已配置对端**——`integration_connection.peer_instance_code` + `enabled` + `direction`，其余一律 `disputed`，已由 `ConnectionGate` 实现并测试。
+6. **入站是否写投递表**：已定 **不写**（§12.12）。`notification_deliveries` 语义是「本实例发起的投递」，入站不是投递；入站幂等由「uid + 元数据白名单字段值等价」判定，回执不独立落表。

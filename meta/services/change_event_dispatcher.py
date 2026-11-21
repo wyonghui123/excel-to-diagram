@@ -1233,6 +1233,11 @@ class ChangeEventDispatcher:
         """webhook/im 通道分流：跨实例连接走 B2B，其余保持事件 webhook。"""
         connection = self._resolve_connection(sub)
         if connection and connection.get('peer_instance_code'):
+            peer = connection.get('peer_instance_code')
+            # S5 防回环：事件由该对端入站产生时，不再回发给它
+            if (event.get('origin_instance_code') or '') == peer:
+                self._last_error = 'echo_suppressed'
+                return 'skipped'
             return self._deliver_b2b(connection, delivery_id)
         return self._deliver_webhook(sub, event)
 

@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-11-21 20:37:30.620482
+-- 生成时间: 2026-11-21 21:15:55.107715
 
 -- 地址: 结构化地址库（支持对象）：国家 / 省 / 市 / 区 / 街道 / 门牌 / 邮编分列 + 格式化全文；只被引用，不承载用途 / 角色
 CREATE TABLE IF NOT EXISTS addresses (
@@ -657,6 +657,7 @@ CREATE TABLE IF NOT EXISTS change_events (
     delivered_at DATETIME,
     retention_until DATETIME,
     audit_log_id INTEGER,
+    origin_instance_code VARCHAR(8),
     tenant_id INTEGER NOT NULL DEFAULT 1,
     FOREIGN KEY (audit_log_id) REFERENCES audit_logs(id)
 )

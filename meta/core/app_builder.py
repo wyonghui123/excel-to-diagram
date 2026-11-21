@@ -691,7 +691,12 @@ class ApplicationBuilder:
         app.register_blueprint(integration_bp)
         # [集成模块 M2 2026-11-15] 连接管理 + 投递运行面（与 meta/server.py 同址）。
         app.register_blueprint(integration_module_bp)
-        init_integration_module_api(self._data_source)
+        # [S5 2026-11-21] 入站业务落库：按 uid 幂等，字段白名单来自对象元数据。
+        from meta.core.collab_receiver import ServiceInboundReceiver
+        init_integration_module_api(
+            self._data_source,
+            collab_receiver=ServiceInboundReceiver(self._data_source),
+        )
         # [FR-009/010/012] 运维可观测端点（与生产入口一致）。
         from meta.api.ops_api import ops_bp
         app.register_blueprint(ops_bp)

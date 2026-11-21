@@ -1248,7 +1248,11 @@ def create_app(db_path=None):
     from meta.api.integration_module_api import (
         integration_module_bp, init_integration_module_api)
     app.register_blueprint(integration_module_bp)
-    init_integration_module_api(data_source)
+    # [S5 2026-11-21] 入站业务落库（与 app_builder 同址）。
+    from meta.core.collab_receiver import ServiceInboundReceiver
+    init_integration_module_api(
+        data_source, collab_receiver=ServiceInboundReceiver(data_source)
+    )
     # [roadmap v1.32.0 §6.2.4] 任务体系 = 部署级可关闭的平台模块。
     # 不注册 blueprint ⇒ 路由真 404（不只是前端看不见），须与菜单种子同门。
     _tasks_enabled = is_module_enabled('tasks')

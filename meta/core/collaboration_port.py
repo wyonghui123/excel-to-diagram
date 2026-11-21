@@ -95,6 +95,20 @@ class SendResult:
 
 
 @dataclass(frozen=True)
+class InboundContext:
+    """接收端上下文（部署事实 + 传输标识），由传输层注入。
+
+    ``tenant_id`` 只来自连接行（单一事实），接收端不得自行猜测租户。
+    """
+
+    connection_id: int = 0
+    peer_instance_code: str = ''
+    tenant_id: int = 0
+    message_id: str = ''
+    sender_instance: str = ''
+
+
+@dataclass(frozen=True)
 class DeliveryOutcome:
     """``deliver`` 的最终结果（对应投递行回写后的状态）。"""
 
@@ -122,7 +136,8 @@ class DeliveryStore(Protocol):
 class ExchangeReceiver(Protocol):
     """接收侧：``receive`` 幂等、按版本判新旧，不在此做业务落库。"""
 
-    def receive(self, document: OutboundDocument) -> SendResult:
+    def receive(self, document: OutboundDocument,
+                context: Optional[InboundContext] = None) -> SendResult:
         ...
 
 
@@ -139,7 +154,8 @@ class InMemoryReceiver:
         self._versions: Dict[str, int] = {}
         self.received: list = []
 
-    def receive(self, document: OutboundDocument) -> SendResult:
+    def receive(self, document: OutboundDocument,
+                context: Optional[InboundContext] = None) -> SendResult:
         digest = payload_hash(document.payload)
 
         cached = self._by_message.get(document.message_id)
@@ -243,9 +259,10 @@ class LocalTransport:
             'delivered', result.business_state, message_id, result.detail,
         )
 
-    def receive(self, document: OutboundDocument) -> SendResult:
+    def receive(self, document: OutboundDocument,
+                context: Optional[InboundContext] = None) -> SendResult:
         self._validate(document)
-        return self._receiver.receive(document)
+        return self._receiver.receive(document, context)
 
     @staticmethod
     def _validate(document: OutboundDocument) -> None:
@@ -281,6 +298,8 @@ class ConnectionPolicy:
     secret_ref: str = ''
     timeout_ms: int = 15000
     header_template: Mapping[str, Any] = field(default_factory=dict)
+    #: 部署事实：连接行所属租户（入站落库的唯一租户来源）
+    tenant_id: int = 0
 
 
 @runtime_checkable
@@ -380,6 +399,7 @@ class ConnectionGate:
             secret_ref=str(connection.get('secret_ref') or ''),
             timeout_ms=int(connection.get('timeout_ms') or 15000),
             header_template=_header_template(connection.get('header_template')),
+            tenant_id=int(connection.get('tenant_id') or 0),
         )
 
     @staticmethod
@@ -653,17 +673,26 @@ class B2bTransport:
             fields['status'], business_state, message_id, detail
         )
 
-    def receive(self, document: OutboundDocument) -> SendResult:
+    def receive(self, document: OutboundDocument,
+                context: Optional[InboundContext] = None) -> SendResult:
         if self._gate is None:
             raise NotImplementedError('B2bTransport 未配置 ConnectionGate')
         if not document.sender_instance:
             raise InvalidPayload('缺少 sender_instance')
-        self._gate.authorize_inbound(
+        policy = self._gate.authorize_inbound(
             document.sender_instance, document.object_type
         )
         if self._receiver is None:
             raise NotImplementedError('B2bTransport 未配置 receiver')
-        return self._receiver.receive(document)
+        if context is None:
+            context = InboundContext(
+                connection_id=policy.connection_id,
+                peer_instance_code=policy.peer_instance_code,
+                tenant_id=policy.tenant_id,
+                message_id=document.message_id,
+                sender_instance=document.sender_instance,
+            )
+        return self._receiver.receive(document, context)
 
     def receive_http(self, raw_body: bytes, headers: Mapping[str, str],
                      receiver: Optional[ExchangeReceiver] = None) -> SendResult:
@@ -697,7 +726,14 @@ class B2bTransport:
             raise NotImplementedError('B2bTransport 未配置 receiver')
         if not document.sender_instance:
             document = replace(document, sender_instance=sender)
-        return deliver_to.receive(document)
+        context = InboundContext(
+            connection_id=policy.connection_id,
+            peer_instance_code=policy.peer_instance_code,
+            tenant_id=policy.tenant_id,
+            message_id=document.message_id,
+            sender_instance=sender,
+        )
+        return deliver_to.receive(document, context)
 
     @staticmethod
     def _build_headers(policy: ConnectionPolicy, secret: str, message_id: str,

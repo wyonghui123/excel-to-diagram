@@ -21,6 +21,7 @@ from pathlib import Path
 pytestmark = pytest.mark.unit
 
 from meta.core.collaboration_port import (
+    BUSINESS_ACCEPTED,
     BUSINESS_STATES,
     B2bTransport,
     ConnectionDenied,
@@ -33,8 +34,10 @@ from meta.core.collaboration_port import (
     MESSAGE_ID_HEADER,
     OutboundDocument,
     SIGNATURE_HEADER,
+    SendResult,
     SignatureInvalid,
     TIMESTAMP_HEADER,
+    TRANSPORT_RECEIVED,
     UnknownDelivery,
     document_to_bytes,
     payload_hash,
@@ -512,6 +515,51 @@ def test_receive_http_rejects_unknown_peer():
     with pytest.raises(ConnectionDenied) as exc:
         transport.receive_http(body, headers)
     assert exc.value.reason == 'unknown_peer'
+
+
+def test_policy_tenant_id_comes_from_connection_row():
+    policy = _gate(tenant_id=7).authorize_outbound(1, 'purchase_order')
+    assert policy.tenant_id == 7
+    assert _gate().authorize_outbound(1, 'purchase_order').tenant_id == 0
+
+
+def test_receive_http_passes_inbound_context_to_receiver():
+    class CapturingReceiver:
+        def __init__(self):
+            self.context = None
+
+        def receive(self, document, context=None):
+            self.context = context
+            return SendResult(TRANSPORT_RECEIVED, BUSINESS_ACCEPTED, document.uid)
+
+    receiver = CapturingReceiver()
+    document = _document()
+    body = document_to_bytes(document)
+    timestamp = str(int(time.time()))
+    headers = {
+        INSTANCE_HEADER: 'HQ01',
+        TIMESTAMP_HEADER: timestamp,
+        SIGNATURE_HEADER: 'sha256=' + sign_body('topsecret', timestamp, body),
+    }
+    transport = B2bTransport(
+        gate=ConnectionGate(FakeConnectionStore([_connection(tenant_id=5)])),
+        receiver=receiver,
+        secret_resolver=lambda ref: 'topsecret',
+    )
+    transport.receive_http(body, headers)
+
+    assert receiver.context.tenant_id == 5
+    assert receiver.context.peer_instance_code == 'HQ01'
+    assert receiver.context.message_id == document.message_id
+
+
+def test_webhook_echo_from_peer_is_suppressed():
+    dispatcher = _bare_dispatcher(_connection())
+    result = dispatcher._route_webhook(
+        {'channel': 'webhook'}, {'origin_instance_code': 'HQ01'}, 1
+    )
+    assert result == 'skipped'
+    assert dispatcher._last_error == 'echo_suppressed'
 
 
 # ── 调度器路由：跨实例连接走 B2B，不走事件 webhook ─────────────────────

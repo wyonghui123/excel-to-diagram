@@ -9,6 +9,7 @@
 """
 
 import logging
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import List, Dict, Any, Optional
 from datetime import datetime, timedelta
@@ -18,6 +19,22 @@ from meta.core.models import registry, ChangeNotificationConfig, ChangeEventConf
 from meta.core.change_event_types import normalize, UPDATED, DEFAULT_RETENTION_DAYS
 
 logger = logging.getLogger(__name__)
+
+#: 入站来源实例码（S5 防回环）：由入站接收端在调用 ManageService 前设置，
+#: publish_event 落库时写入 change_events.origin_instance_code；空 = 本地产生。
+_INBOUND_ORIGIN: ContextVar[Optional[str]] = ContextVar(
+    'inbound_origin', default=None
+)
+
+
+def set_inbound_origin(sender: Optional[str]):
+    """标记本次业务写入来自哪个实例；返回供 :func:`reset_inbound_origin` 的 token。"""
+    return _INBOUND_ORIGIN.set((sender or '').strip() or None)
+
+
+def reset_inbound_origin(token) -> None:
+    """恢复入站来源上下文。"""
+    _INBOUND_ORIGIN.reset(token)
 
 
 @dataclass
@@ -201,6 +218,8 @@ class ChangeNotificationService:
                 'created_at': datetime.now().isoformat(),
                 'audit_log_id': request.audit_log_id,
                 'idempotency_key': request.idempotency_key,
+                # S5 防回环：只有入站接收端设置了来源才有值
+                'origin_instance_code': _INBOUND_ORIGIN.get(),
                 # 与 change_events 保留期一致，供收件箱行直接复用
                 'retention_until': (
                     datetime.now() + timedelta(days=self.RETENTION_DAYS)
@@ -484,6 +503,9 @@ class ChangeNotificationService:
         # 兼容测试/历史库中未执行该迁移的 change_events 表。
         if event_data.get('idempotency_key'):
             record['idempotency_key'] = event_data['idempotency_key']
+        # 来源实例码列为 v333 引入；为空时不写，兼容未执行迁移的历史库。
+        if event_data.get('origin_instance_code'):
+            record['origin_instance_code'] = event_data['origin_instance_code']
         
         try:
             return self.ds.insert(self.CHANGE_EVENTS_TABLE, record)
