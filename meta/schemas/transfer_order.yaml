@@ -938,3 +938,228 @@ doc_effect:
     order: declared
     write_audit_fields:
       updated_at: "{now}"
+
+# ==================== 动作运行期声明（P2-M2-B2 2026-11-22） ====================
+# 权限码双段式 `transfer_order:transfer_order_{action}`（与 v190 权限种子一致）
+# approval_status 正交于 status：提交/撤回/通过/驳回只动审批字段（TBD-9）。
+action_runtime:
+  - action_ref: transfer_order.release
+    handler: meta.services.transfer_order_actions:release_handler
+    description: "调拨单下达（draft → released，校验组织 / 法人 / 行完整性）"
+    permission: transfer_order:release
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      required:
+        - transfer_order_id
+      properties:
+        transfer_order_id: {type: integer}
+        id: {type: integer}
+    output_schema: &transfer_order_output
+      type: object
+      properties:
+        id: {type: integer}
+        status: {type: string}
+        fulfillment_status: {type: string}
+        idempotent: {type: boolean}
+        line_count: {type: integer}
+        line_ids: {type: array, items: {type: integer}}
+        actual_ship_date: {type: string}
+        receipt_no: {type: string}
+        transfer_order_id: {type: integer}
+        approval_status: {type: string}
+        required: {type: boolean}
+        policy_code: {type: string}
+        task_id: {type: string}
+
+  - action_ref: transfer_order.ship
+    handler: meta.services.transfer_order_actions:ship_handler
+    description: "调拨单发货（released 下累加行 qty_shipped，不建发货单 / 不碰库存）"
+    permission: transfer_order:ship
+    governance: audit
+    idempotent: false
+    input_schema:
+      type: object
+      required:
+        - transfer_order_id
+        - lines
+      properties:
+        transfer_order_id: {type: integer}
+        id: {type: integer}
+        ship_date: {type: string}
+        lines:
+          type: array
+          items:
+            type: object
+            properties:
+              line_id: {type: integer}
+              qty: {type: number}
+              carrier_name: {type: string}
+              waybill_no: {type: string}
+              ship_date: {type: string}
+    output_schema: *transfer_order_output
+
+  - action_ref: transfer_order.receive
+    handler: meta.services.transfer_order_actions:receive_handler
+    description: "调拨单收货（按发运余量生成 TO 来源草稿收货单）"
+    permission: transfer_order:receive
+    governance: audit
+    idempotent: false
+    input_schema:
+      type: object
+      required:
+        - transfer_order_id
+      properties:
+        transfer_order_id: {type: integer}
+        id: {type: integer}
+        line_ids: {type: array, items: {type: integer}}
+    output_schema: *transfer_order_output
+
+  - action_ref: transfer_order.cancel
+    handler: meta.services.transfer_order_actions:cancel_handler
+    description: "调拨单取消（draft / released → cancelled，已发货拒绝取消）"
+    permission: transfer_order:cancel
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      required:
+        - transfer_order_id
+      properties:
+        transfer_order_id: {type: integer}
+        id: {type: integer}
+    output_schema: *transfer_order_output
+
+  - action_ref: transfer_order.close
+    handler: meta.services.transfer_order_actions:close_handler
+    description: "调拨单关闭（released → closed，在途量为 0 且已收货）"
+    permission: transfer_order:close
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      required:
+        - transfer_order_id
+      properties:
+        transfer_order_id: {type: integer}
+        id: {type: integer}
+    output_schema: *transfer_order_output
+
+  - action_ref: transfer_order.reverse_shipment
+    handler: meta.services.transfer_order_actions:reverse_shipment_handler
+    description: "调拨发货红冲（released → reversed，原地回退库存/序列号/容器/边）"
+    permission: transfer_order:reverse_shipment
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      required:
+        - transfer_order_id
+      properties:
+        transfer_order_id: {type: integer}
+        id: {type: integer}
+        reason: {type: string}
+        remark: {type: string}
+    output_schema: *transfer_order_output
+
+  - action_ref: transfer_order.submit
+    handler: meta.services.transfer_order_actions:submit_handler
+    description: "调拨单提交审批（草稿态；按策略落 pending 并建审批任务）"
+    permission: transfer_order:submit
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      required:
+        - transfer_order_id
+      properties:
+        transfer_order_id: {type: integer}
+        id: {type: integer}
+    output_schema: *transfer_order_output
+
+  - action_ref: transfer_order.withdraw
+    handler: meta.services.transfer_order_actions:withdraw_handler
+    description: "调拨单撤回审批（pending → not_required，关闭在途审批任务）"
+    permission: transfer_order:withdraw
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      required:
+        - transfer_order_id
+      properties:
+        transfer_order_id: {type: integer}
+        id: {type: integer}
+    output_schema: *transfer_order_output
+
+  - action_ref: transfer_order.approve
+    handler: meta.services.transfer_order_actions:approve_handler
+    description: "调拨单审批通过（pending → approved，任务归位 done）"
+    permission: transfer_order:approve
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      required:
+        - transfer_order_id
+      properties:
+        transfer_order_id: {type: integer}
+        id: {type: integer}
+    output_schema: *transfer_order_output
+
+  - action_ref: transfer_order.reject
+    handler: meta.services.transfer_order_actions:reject_handler
+    description: "调拨单审批驳回（pending → rejected，任务归位 failed）"
+    permission: transfer_order:reject
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      required:
+        - transfer_order_id
+      properties:
+        transfer_order_id: {type: integer}
+        id: {type: integer}
+    output_schema: *transfer_order_output
+
+  # 复用创建权限 `transfer_order:create`；不写库存台账 / 在途。
+  - action_ref: transfer_order.create_from_allocation
+    handler: meta.services.transfer_order_from_allocation:create_from_allocation_handler
+    description: "需求分配转调拨单（active 分配 → 草稿 TO + 分配回写）"
+    permission: transfer_order:create
+    governance: audit_scope
+    org_scope:
+      param_field: from_org_id
+    idempotent: false
+    input_schema:
+      type: object
+      required:
+        - allocation_ids
+        - from_org_id
+        - to_org_id
+        - transfer_date
+      properties:
+        allocation_ids: {type: array, items: {type: integer}}
+        demand_allocation_ids: {type: array, items: {type: integer}}
+        from_org_id: {type: integer}
+        to_org_id: {type: integer}
+        transfer_date: {type: string}
+        document_type_id: {type: integer}
+        project_id: {type: integer}
+        remark: {type: string}
+        from_location_id: {type: integer}
+        to_location_id: {type: integer}
+    output_schema:
+      type: object
+      properties:
+        success: {type: boolean}
+        data:
+          type: object
+          properties:
+            transfer_order_id: {type: integer}
+            transfer_order_no: {type: string}
+            lines: {type: array, items: {type: object}}
+            allocations: {type: array, items: {type: integer}}
+        message: {type: string}
+        code: {type: string}

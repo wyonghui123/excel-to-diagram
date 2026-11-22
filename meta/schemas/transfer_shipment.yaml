@@ -377,3 +377,74 @@ states:
   - {code: draft, label: 草稿, category: initial, seq: 1}
   - {code: posted, label: 已过账, category: normal, seq: 2}
   - {code: cancelled, label: 已取消, category: terminal, seq: 3}
+
+# ==================== 动作运行期声明（P2-M2-B2 2026-11-22） ====================
+# 权限码双段式 `transfer_shipment:transfer_shipment_{action}`（与 v193 权限种子一致）
+action_runtime:
+  - action_ref: transfer_shipment.create
+    handler: meta.services.transfer_shipment_actions:create_handler
+    description: "调拨发货单建单（released 调拨单下建草稿发货单，取号 + 行校验）"
+    permission: transfer_shipment:create
+    governance: audit
+    idempotent: false
+    input_schema:
+      type: object
+      required:
+        - transfer_order_id
+        - ship_date
+        - lines
+      properties:
+        transfer_order_id: {type: integer}
+        ship_date: {type: string}
+        carrier_name: {type: string}
+        waybill_no: {type: string}
+        remark: {type: string}
+        lines:
+          type: array
+          items:
+            type: object
+            properties:
+              transfer_order_line_id: {type: integer}
+              qty: {type: number}
+              remark: {type: string}
+    output_schema: &shipment_output
+      type: object
+      properties:
+        id: {type: integer}
+        shipment_no: {type: string}
+        status: {type: string}
+        transfer_order_id: {type: integer}
+        fulfillment_status: {type: string}
+        line_count: {type: integer}
+
+  - action_ref: transfer_shipment.post
+    handler: meta.services.transfer_shipment_actions:post_handler
+    description: "调拨发货单过账（调 TO ship 累加调拨行 qty_shipped，失败保持草稿）"
+    permission: transfer_shipment:post
+    governance: audit
+    idempotent: false
+    input_schema:
+      type: object
+      required:
+        - shipment_id
+      properties:
+        shipment_id: {type: integer}
+        transfer_shipment_id: {type: integer}
+        id: {type: integer}
+    output_schema: *shipment_output
+
+  - action_ref: transfer_shipment.cancel
+    handler: meta.services.transfer_shipment_actions:cancel_handler
+    description: "调拨发货单取消（draft → cancelled，不触碰调拨单数量）"
+    permission: transfer_shipment:cancel
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      required:
+        - shipment_id
+      properties:
+        shipment_id: {type: integer}
+        transfer_shipment_id: {type: integer}
+        id: {type: integer}
+    output_schema: *shipment_output

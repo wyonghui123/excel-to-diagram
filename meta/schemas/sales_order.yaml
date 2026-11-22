@@ -2154,3 +2154,90 @@ revision_policy:
       - when: "line_type_id == 3"      # 服务行
         editable: [service_start_date, service_end_date, description]
         via_change_request: [unit_price, gross_amount, service_duration, billing_method]
+
+# ==================== 动作运行期声明（P2-M2-B2 2026-11-22） ====================
+action_runtime:
+  - action_ref: sales_order.recalc_header_discount
+    handler: meta.services.sales_order_header_discount_apply:sales_order_recalc_header_discount_handler
+    description: "按当前行基额重摊抬头折扣 / 附加费（非草稿也允许手动重算）"
+    governance: audit
+    category: allocation
+    idempotent: true
+    input_schema:
+      type: object
+      properties:
+        order_id: {type: integer}
+        id: {type: integer}
+    output_schema:
+      type: object
+      properties:
+        success: {type: boolean}
+        data: {type: object}
+        message: {type: string}
+
+  - action_ref: sales_order.create_return
+    handler: meta.services.sales_order_return_actions:create_sales_return_handler
+    description: "由已确认原销售订单生成退货订单（复制价格 + 自动建交货计划行）"
+    permission: sales_order:create
+    governance: audit
+    idempotent: false
+    input_schema:
+      type: object
+      required:
+        - source_order_id
+        - lines
+      properties:
+        source_order_id: {type: integer}
+        order_id: {type: integer}
+        return_date: {type: string}
+        return_reason: {type: string}
+        price_override: {type: boolean}
+        lines: {type: array}
+    output_schema:
+      type: object
+      properties:
+        order_id: {type: integer}
+        order_no: {type: string}
+        lines: {type: array}
+
+  # 退货建单弹窗：只读可退行清单（口径与 R-RET-8 一致）
+  - action_ref: sales_order.returnable_lines
+    handler: meta.services.sales_order_return_actions:returnable_lines_handler
+    description: "读取原销售订单可退行清单（原数量 / 已退 / 可退）"
+    permission: sales_order:read
+    governance: none
+    idempotent: true
+    input_schema:
+      type: object
+      properties:
+        source_order_id: {type: integer}
+        order_id: {type: integer}
+    output_schema:
+      type: object
+      properties:
+        order_id: {type: integer}
+        order_no: {type: string}
+        lines: {type: array}
+
+  - action_ref: sales_order.generate_billing_plan
+    handler: meta.services.billing_plan_actions:generate_billing_plan_handler
+    description: "为已确认订单补生成 billing 开票计划期次（幂等，不重算已开票金额）"
+    permission: sales_order:update
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      properties:
+        order_id: {type: integer}
+        triggered_by: {type: string}
+    output_schema:
+      type: object
+      properties:
+        success: {type: boolean}
+        data:
+          type: object
+          properties:
+            order_id: {type: integer}
+            created: {type: array, items: {type: integer}}
+            skipped: {type: boolean}
+        message: {type: string}
