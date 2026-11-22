@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """销售发票 BO Action（S8 Wave A / B2，spec §13）。
 
-注册于 `meta/services/bo_action_registrations.py`：
+声明于 `meta/schemas/customer_invoice.yaml` 的 `action_runtime:` 块：
 
   · `customer_invoice.create_from_shipment` —— 由已发运/已签收发货单
     生成草稿销售发票（可按行部分开票）

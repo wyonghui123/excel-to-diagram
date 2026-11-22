@@ -10,7 +10,7 @@
   · 不改需求行状态：是否整行转完由用户手工关闭（M1 出口判据的 close 动作）。
 
 入口：BO Action `purchase_order.create_from_requisition`
-（注册于 `meta/services/bo_action_registrations.py`）。
+（声明于 `meta/schemas/purchase_order.yaml` 的 `action_runtime:` 块）。
 """
 
 import logging

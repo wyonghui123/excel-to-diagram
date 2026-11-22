@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """寄售结算 BO Action（spec-supplier-consignment-2026-11-20 §5 / §13 S6）。
 
-注册于 `meta/services/bo_action_registrations.py`，共 5 个：
+声明于 `meta/schemas/consignment_settlement.yaml` 的 `action_runtime:` 块，共 5 个：
 
   · `consignment_settlement.generate`        —— 按供应商 + 期间建草稿
   · `consignment_settlement.issue`           —— 草稿 → 已发布（冻结合计）

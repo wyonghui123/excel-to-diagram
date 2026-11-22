@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """调拨单 BO Action（spec-transfer-order-object-model §6 / §7）。
 
-注册于 `meta/services/bo_action_registrations.py`，共 10 个：
+声明于 `meta/schemas/transfer_order.yaml` 的 `action_runtime:` 块，共 10 个：
 
   · `transfer_order.release`  —— 草稿 → 已下达
   · `transfer_order.ship`     —— 已下达 → 累计发货（不建发货单 / 不碰库存）

@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """寄售消耗 BO Action（spec-supplier-consignment-2026-11-20 §5 / §13 S5）。
 
-注册于 `meta/services/bo_action_registrations.py`，共 3 个：
+声明于 `meta/schemas/consignment_consumption.yaml` 的 `action_runtime:` 块，共 3 个：
 
   · `consignment_consumption.create`  —— 建草稿消耗单（幂等键唯一）
   · `consignment_consumption.confirm` —— 草稿 → 已确认（唯一写库存的转换）

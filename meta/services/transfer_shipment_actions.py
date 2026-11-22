@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """调拨发货单 BO Action（TBD-3 独立发货单）。
 
-注册于 `meta/services/bo_action_registrations.py`，共 3 个：
+声明于 `meta/schemas/transfer_shipment.yaml` 的 `action_runtime:` 块，共 3 个：
 
   · `transfer_shipment.create` —— 建草稿发货单（取号 + 行校验，不动已发量）
   · `transfer_shipment.post`   —— 草稿 → 已过账（调 TO ship 累加已发量）

@@ -15,7 +15,7 @@
   · 不写库存台账 / 可用量 / 在途表。
 
 入口：BO Action `transfer_order.create_from_allocation`
-（注册于 `meta/services/bo_action_registrations.py`）。
+（声明于 `meta/schemas/transfer_order.yaml` 的 `action_runtime:` 块）。
 """
 
 import logging

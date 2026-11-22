@@ -199,7 +199,8 @@ def check_object(obj: Any, registry: Any, allowed_permissions: Optional[Set[str]
             issues.append(Issue(
                 ERROR, object_id, 'C1_ACTION_MISSING',
                 'YAML 声明的动作 %r 未在 BO action registry 注册' % action_id,
-                '在 meta/services/bo_action_registrations.py 注册该动作，或从 YAML 移除'))
+                '在对应 BO YAML 的 action_runtime 声明该动作（大 schema 用 *_ref 外置），'
+                '或从 YAML 移除'))
             continue
 
         meta = registry.get(action_id)

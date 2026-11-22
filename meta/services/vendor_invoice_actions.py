@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """采购发票 BO Action（Spec §12 页面动作 / §13 W5）。
 
-注册于 `meta/services/bo_action_registrations.py`：
+声明于 `meta/schemas/vendor_invoice.yaml` 的 `action_runtime:` 块：
 
   · `vendor_invoice.match`              —— 重新计算三单匹配（只算不写边）
   · `vendor_invoice.override_match`     —— 行级例外放行

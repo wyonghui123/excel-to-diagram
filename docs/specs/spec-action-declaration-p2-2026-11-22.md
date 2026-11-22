@@ -118,22 +118,27 @@ register_declared_actions(registry)
 产出：`action_runtime_loader`、`platform_check --actions` 门禁、`action_runtime` 声明、
 声明字段测试、行数棘轮。实测：3,515 → 3,271 行，122 → 113 个 register。
 
-**M2 按域批量**（每批一个 commit，禁止跨域混提交）：
+**M2 按域批量 — 已实施**（每批一个 commit，禁止跨域混提交）：
 
-| 批次 | 对象（动作数） | 备注 |
+| 批次 | 对象（动作数） | 结果 |
 |---|---|---|
-| B1 商务 | sales_quotation 10、sales_contract 2、purchase_contract 4、supplier_negotiation 2 | 审批决策动作先迁 |
-| B2 履约 | transfer_order 11、transfer_shipment 3、sales_order 4、receipt 已迁 | 跨对象动作（如 create_from_schedule）单独标注 |
-| B3 财务 | customer_invoice 11、vendor_invoice 8、consignment_settlement 5、consignment_consumption 3 | 金额动作带 `idempotent` + `preconditions` |
-| B4 执行/治理 | case 15、change_request 3、project_structure_baseline 2、inventory_count 1 | case 动作最多，最后做 |
+| B1 商务 | sales_quotation 13（含行对象 reject）、sales_contract 2、purchase_contract 4、supplier_negotiation 2 = 22 | 已迁 `4e04d74f` |
+| B2 履约 | transfer_order 11、transfer_shipment 3、sales_order 4 = 18 | 已迁 `3eb4ba63` |
+| B3 财务 | customer_invoice 11、vendor_invoice 8、consignment_consumption 3、consignment_settlement 5 = 27 | 已迁 `eba676f1` / `57bb0c36` / `c92c28d8` |
+| B4 执行/治理 | case 15 | 已迁 `3e64ccde` |
+| B5 收尾 | change_request 3、service_request 2、requisition 2、inventory_count 1、master_data.merge 2 = 10 | 已迁 `2a9f4c0b` |
 
-**M3 平台动作决策**：user / enum_type / audit_log / aggregate / version /
-change_subscription 共 ≈16 个，推荐**保持 Python**（显式注册块），
-理由是它们不挂在业务 BO YAML 上，声明化收益低、破坏面大。
-（详见 §9 的分析。）
+M1 + M2 合计 101 个动作声明化。`bo_action_registrations.py` 实测
+3,515 → 834 行、122 → 26 个 register。
 
-**M4 收口**：删除 `bo_action_registrations.py` 中已迁移的 106 个注册块；
-棘轮基线下调；`metadata_contract` 的修复提示改为「在 BO YAML 的 action_runtime 声明」。
+**M3 平台动作决策 — 已决策**：user / enum_type / audit / aggregate / version /
+subscription / batch_save / batch_delete / allocation / amount.recalc /
+project_structure_baseline / doc_flow 共 26 个，**保持 Python**（显式注册块）。
+理由是它们不挂在业务 BO YAML 上，声明化收益低、破坏面大（详见 §9 的分析）。
+
+**M4 收口 — 已完成**：`bo_action_registrations.py` 中已迁移的注册块全部删除；
+棘轮基线收敛至 834 行 / 26 个 register；`metadata_contract` 的修复提示已改为
+「在对应 BO YAML 的 action_runtime 声明该动作」。
 
 ---
 

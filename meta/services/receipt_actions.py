@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """收货单 BO Action（spec-receipt-object-model §13 步骤 7）。
 
-注册于 `meta/services/bo_action_registrations.py`，共 5 个：
+声明于 `meta/schemas/receipt.yaml` 的 `action_runtime:` 块，共 5 个：
 
   · `receipt.create_from_schedule` —— 由 PO 计划行批量生成草稿收货单
   · `receipt.create_vendor_return` —— 由原收货单生成退货采购单 + 退货出库草稿（D6）
