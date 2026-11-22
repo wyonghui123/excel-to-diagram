@@ -93,6 +93,9 @@ class SemanticAnnotation:
     """语义标注"""
     meaning: str = ""
     business_key: bool = False
+    # [MDM 2026-11-22] 关键数据字段（CDE）：只有 cde=true 的字段允许声明 mastered_by。
+    # 消费点：meta/tools/lint_metamodel.py（声明校验）。不是权限位，不改变读写行为。
+    cde: bool = False
     display_name: bool = False
     pattern: str = ""
     # [TBD-12 2026-10-06] 允许在 semantics 下声明长度上限（与顶层 max_length 双读兼容）

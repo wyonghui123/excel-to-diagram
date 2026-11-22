@@ -86,6 +86,8 @@ _BO_KEYS = frozenset({
     "computed",
     # [DP-05 2026-11-22] 字段校验声明（record_validations 消费）
     "validations",
+    # [MDM 2026-11-22] 字段主控与合成顺序声明（master_data.resolve_field_conflicts 消费）
+    "mastered_by",
     # [C2 2026-11-21] doc_flow 池声明（doc_flow_registry 消费；TP-08 接线）
     "doc_flow",
     # [C7 加固 2026-11-21] 本文件自定义冲销档位（parse_document_profile 并入
@@ -130,6 +132,12 @@ KNOWN_KEYS: Dict[str, frozenset] = {
     # 字段校验项：[DP-05 2026-11-22] record_validations.validate_record
     'validations.item': frozenset({
         "field", "rule", "value", "values", "other_field", "message",
+    }),
+    # 字段主控项：[MDM 2026-11-22] master_data.resolve_field_conflicts
+    # 注：data_quality 不进本白名单——其真源是 meta/quality/rules/*.yaml（独立 loader），
+    # 写在对象顶层应视为未知键，避免出现第二份 DQ 声明位置。
+    'mastered_by.item': frozenset({
+        "field", "source", "compose", "on_conflict",
     }),
     # seed_generator._insert_type 实际写入的列
     'seeds.type_item': frozenset({
@@ -304,6 +312,12 @@ def validate_declaration(data: Any, source: str = '') -> List[DeclarationIssue]:
         issues.extend(validate_keys(
             'validations.item', item, source=source,
             prefix='validations[{0}]'.format(index)))
+
+    # [MDM 2026-11-22] 字段主控声明：字段 / 来源 / 合成顺序 / 冲突动作
+    for index, item in enumerate(_as_list(data.get('mastered_by'))):
+        issues.extend(validate_keys(
+            'mastered_by.item', item, source=source,
+            prefix='mastered_by[{0}]'.format(index)))
 
     doc_effect = data.get('doc_effect')
     issues.extend(validate_keys('doc_effect', doc_effect, source=source,

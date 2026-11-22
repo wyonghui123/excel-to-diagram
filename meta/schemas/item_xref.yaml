@@ -161,6 +161,20 @@ fields:
     ui:
       widget: textarea
 
+# [MDM 2026-11-22] 身份语义声明（单一事实）：
+#   item_partner_key 的字段组必须与下方 indexes.idx_item_xref_unique 一致；
+#   schema_generator 对 declared_unique 命中的组跳过，不会重复建索引。
+#   partner_part_no_key 仅反查（unique: false），允许一码多物，不参与唯一性裁决。
+alternative_keys:
+  - id: item_partner_key
+    fields: [item_id, partner_type, partner_id]
+    unique: true
+    primary: true
+  - id: partner_part_no_key
+    fields: [partner_type, partner_id, part_no]
+    unique: false
+    lookup: true
+
 indexes:
   - fields: [item_id, partner_type, partner_id]
     unique: true

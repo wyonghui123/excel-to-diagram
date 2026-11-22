@@ -1459,6 +1459,143 @@ def lint_business_keys(docs=None):
     return violations, scanned
 
 
+# [MDM 2026-11-22] 主数据声明闭集
+_MASTER_COMPOSE_TOKENS = frozenset({
+    "source", "most_recent", "most_frequent", "tiebreaker_keep_local",
+})
+_MASTER_ON_CONFLICT = frozenset({"reject", "accept_with_flag", "manual"})
+
+
+def lint_master_data(docs=None):
+    """主数据声明 lint（mastered_by / alternative_keys 与 indexes 一致性）。
+
+    - mastered_by：字段存在、非 virtual、标注 ``semantics.cde: true``；
+      compose 非空且 token 闭集；``source="*"`` 时 compose 不得以 source 开头；
+      on_conflict 闭集；同字段不得重复声明。
+    - alternative_keys 与 indexes：唯一性声明不得与物理索引互相矛盾；
+      indexes 内不得出现重复的唯一字段组。
+    - 唯一替代键没有对应物理索引**不算错误**——schema_generator 会按声明建索引；
+      此处只拦截「声明与索引打架」。
+
+    返回 (violations, scanned)。
+    """
+    violations = []
+    scanned = 0
+    for label, raw in _iter_raw_docs(docs):
+        if not isinstance(raw, dict) or raw.get("_error"):
+            continue
+        declared = raw.get("mastered_by")
+        indexes = raw.get("indexes")
+        if declared is None and indexes is None:
+            continue
+        scanned += 1
+        fields = raw.get("fields") or []
+        field_map = {
+            f.get("id"): f for f in fields
+            if isinstance(f, dict) and f.get("id")
+        }
+
+        # --- mastered_by ---
+        if declared is not None and not isinstance(declared, list):
+            violations.append((label, "mastered_by", "必须是列表"))
+            declared = []
+        seen_fields = set()
+        for index, item in enumerate(declared or []):
+            where = "mastered_by[%d]" % index
+            if not isinstance(item, dict):
+                violations.append((label, where, "必须是映射"))
+                continue
+            field_id = str(item.get("field") or "").strip()
+            if not field_id:
+                violations.append((label, where, "缺少 field"))
+                continue
+            where = "mastered_by.%s" % field_id
+            if field_id in seen_fields:
+                violations.append((label, where, "字段重复声明"))
+            seen_fields.add(field_id)
+
+            field = field_map.get(field_id)
+            if field is None:
+                violations.append((label, where, "字段不存在: %r" % (field_id,)))
+                continue
+            semantics = field.get("semantics") or {}
+            if field.get("storage") == "virtual" or (
+                    isinstance(semantics, dict) and semantics.get("virtual")):
+                violations.append((label, where, "字段是 virtual，不能声明主控"))
+            if not (isinstance(semantics, dict) and semantics.get("cde")):
+                violations.append((label, where, "字段必须标注 semantics.cde: true"))
+
+            source = item.get("source")
+            if not isinstance(source, str) or not source.strip():
+                violations.append((label, where, "缺少 source"))
+
+            compose = item.get("compose")
+            if not isinstance(compose, list) or not compose:
+                violations.append(
+                    (label, where, "compose 必须是非空列表（禁止隐式合并）"))
+                compose = []
+            if len(set(compose)) != len(compose):
+                violations.append((label, where, "compose 存在重复 token"))
+            for token in compose:
+                if token not in _MASTER_COMPOSE_TOKENS:
+                    violations.append(
+                        (label, where, "未知 compose token: %r" % (token,)))
+            if source == "*" and compose and compose[0] == "source":
+                violations.append(
+                    (label, where, "source='*' 时 compose 不得以 source 开头"))
+
+            on_conflict = item.get("on_conflict")
+            if on_conflict not in _MASTER_ON_CONFLICT:
+                violations.append(
+                    (label, where, "on_conflict 必须是 %s 之一"
+                     % "/".join(sorted(_MASTER_ON_CONFLICT))))
+
+        # --- alternative_keys vs indexes ---
+        index_rows = []
+        if isinstance(indexes, list):
+            for idx, row in enumerate(indexes):
+                if not isinstance(row, dict):
+                    continue
+                cols = row.get("fields")
+                if not isinstance(cols, list) or not cols:
+                    continue
+                index_rows.append((tuple(cols), bool(row.get("unique")), idx))
+        unique_tuples = {cols for cols, is_unique, _ in index_rows if is_unique}
+        all_tuples = {cols: is_unique for cols, is_unique, _ in index_rows}
+
+        seen_unique = set()
+        for cols, is_unique, idx in index_rows:
+            if not is_unique:
+                continue
+            if cols in seen_unique:
+                violations.append(
+                    (label, "indexes[%d]" % idx,
+                     "重复的唯一索引字段组: %s" % ",".join(cols)))
+            seen_unique.add(cols)
+
+        keys = raw.get("alternative_keys")
+        if isinstance(keys, list):
+            for index, item in enumerate(keys):
+                if not isinstance(item, dict):
+                    continue
+                key_fields = item.get("fields")
+                if not isinstance(key_fields, list) or not key_fields:
+                    continue
+                key_id = str(item.get("id") or "alternative_keys[%d]" % index)
+                cols = tuple(key_fields)
+                declared_unique = item.get("unique", True)
+                if declared_unique and cols in all_tuples and not all_tuples[cols]:
+                    violations.append(
+                        (label, "alternative_keys.%s" % key_id,
+                         "声明 unique=true，但同字段组索引非唯一"))
+                if (not declared_unique) and cols in unique_tuples:
+                    violations.append(
+                        (label, "alternative_keys.%s" % key_id,
+                         "声明 unique=false，但存在唯一索引"))
+
+    return violations, scanned
+
+
 def lint_field_sets(docs=None):
     """FieldSet 声明 lint（field_sets）。
 
@@ -1579,6 +1716,8 @@ def main() -> int:
                         help="身份键声明 lint（alternative_keys / conflict_key）")
     parser.add_argument("--field-sets", action="store_true",
                         help="FieldSet 声明 lint（field_sets 引用/非 virtual/id 唯一）")
+    parser.add_argument("--master-data", action="store_true",
+                        help="主数据声明 lint（mastered_by / alternative_keys 与 indexes 一致性）")
     parser.add_argument("--all", action="store_true",
                         help="全部已实现 lint（relations + actions + permissions + "
                              "doc-flow + field-policies + capabilities + ui-config + "
@@ -1589,7 +1728,7 @@ def main() -> int:
     run_all = args.all or not (
         args.relations or args.actions or args.permissions or args.doc_flow
         or args.field_policies or args.capabilities or args.ui_config or args.keys
-        or args.field_sets
+        or args.field_sets or args.master_data
     )
 
     failed = False
@@ -1661,6 +1800,14 @@ def main() -> int:
         for file_label, where, reason in violations:
             print("[keys] %s :: %s — %s" % (file_label, where, reason))
         print("[keys] %d schema(s) scanned, %d violation(s)"
+              % (scanned, len(violations)))
+        failed = failed or bool(violations)
+
+    if run_all or args.master_data:
+        violations, scanned = lint_master_data()
+        for file_label, where, reason in violations:
+            print("[master-data] %s :: %s — %s" % (file_label, where, reason))
+        print("[master-data] %d schema(s) scanned, %d violation(s)"
               % (scanned, len(violations)))
         failed = failed or bool(violations)
 

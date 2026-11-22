@@ -1355,6 +1355,10 @@ class MetaObject:
     # [DP-05 2026-11-22] 字段校验声明（meta/core/record_validations.py 消费）
     validations: List[Dict[str, Any]] = field(default_factory=list)
 
+    # [MDM 2026-11-22] 字段主控与合成顺序声明（meta/core/master_data.py 消费）
+    # 每项：{field, source, compose[], on_conflict}；compose 强制显式，无默认值。
+    mastered_by: List[Dict[str, Any]] = field(default_factory=list)
+
     ui_view_config: UIViewConfig = field(default_factory=UIViewConfig)
     ui_view_configs: Dict[str, UIViewConfig] = field(default_factory=dict)
     authorization: Optional[Dict] = None

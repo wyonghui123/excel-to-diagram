@@ -472,6 +472,8 @@ def parse_semantics(data: Dict[str, Any]) -> SemanticAnnotation:
     return SemanticAnnotation(
         meaning=data.get("meaning", ""),
         business_key=data.get("business_key", False),
+        # [MDM 2026-11-22] CDE 标记必须透传，否则 mastered_by 的 lint 会成为死声明
+        cde=bool(data.get("cde", False)),
         display_name=data.get("display_name", False),
         pattern=data.get("pattern", ""),
         examples=data.get("examples", []),
@@ -3902,6 +3904,9 @@ def parse_meta_object(data: Dict[str, Any], source_file: str = "") -> MetaObject
                   if isinstance(item, dict)],
         # [DP-05 2026-11-22] 字段校验声明（record_validations 消费）
         validations=[dict(item) for item in (data.get("validations") or [])
+                     if isinstance(item, dict)],
+        # [MDM 2026-11-22] 字段主控与合成顺序声明（master_data 消费）
+        mastered_by=[dict(item) for item in (data.get("mastered_by") or [])
                      if isinstance(item, dict)],
         ui_view_config=ui_view_config,
         ui_view_configs=ui_view_configs,

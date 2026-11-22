@@ -131,6 +131,11 @@ CONSUMERS: Dict[str, Tuple[str, ...]] = {
         'meta.core.declaration_refs.validate_local',
     ),
 
+    # ── mastered_by（字段主控 / 合成顺序，MDM-P0）─────────────────────
+    'bo.mastered_by': ('meta.core.master_data.resolve_field_conflicts',),
+    'mastered_by': ('meta.core.master_data.resolve_field_conflicts',),
+    'mastered_by.item': ('meta.core.master_data.resolve_field_conflicts',),
+
     # ── ui_view_config ──────────────────────────────────────────────
     'ui_view_config': (
         'meta.core.yaml_loader.parse_ui_view_config',

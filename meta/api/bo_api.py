@@ -1231,6 +1231,50 @@ def lookup_bo_by_alternative_key(object_type):
     })
 
 
+@bo_bp.route('/<object_type>/duplicate-check', methods=['POST'])
+@login_required
+@declare_permission('crud_read')
+def duplicate_check_bo(object_type):
+    """[MDM-P0 2026-11-22] 新建前查重预览（只读）。
+
+    强键命中 → ``decision=block``；弱键（``lookup: true``）命中 → ``decision=warn``；
+    不写业务表、不发事件。判定与保存/导入共用 ``business_key_resolver``。
+    """
+    from meta.core.master_data import check_duplicates
+
+    meta_obj = registry.get(object_type)
+    if meta_obj is None:
+        return error_response('对象不存在或无访问权限', status=404)
+
+    body = request.get_json(silent=True) or {}
+    candidate = body.get('candidate')
+    if not isinstance(candidate, dict) or not candidate:
+        return error_response('candidate 必须是非空对象',
+                              error_code='INVALID_ARGUMENT', status=400)
+
+    unknown = [key for key in candidate if meta_obj.get_field(key) is None]
+    if unknown:
+        return error_response(
+            '未知字段: ' + ', '.join(sorted(unknown)),
+            error_code='duplicate_field_unknown',
+            status=400,
+        )
+
+    exclude_id = body.get('exclude_id')
+    result = check_duplicates(
+        meta_obj, candidate, exclude_id=exclude_id,
+        data_source=_get_data_source(),
+    )
+    return ok({
+        'decision': result.decision,
+        'level': result.level,
+        'overridable': result.overridable,
+        'override_permission': ('duplicate_override' if result.overridable
+                                else None),
+        'hits': [hit.as_dict() for hit in result.hits],
+    })
+
+
 @bo_bp.route('/<object_type>/<path:obj_id>', methods=['GET'])
 @login_required
 def read_bo_by_string_id(object_type, obj_id):
