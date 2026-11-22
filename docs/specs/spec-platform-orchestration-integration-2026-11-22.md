@@ -159,8 +159,11 @@
 ### P1-4 集成安全
 
 **数据模型**
-- `integration_connection` 增：`signature: {algorithm, header, tolerance_seconds}`、`credential_rotation_days`；
-- 新增 mapping 对象 `integration_mapping`：`connection_id / local_object / direction / rules[]`（`{local_field, external_field, required, transform: none|trim|upper}`，禁止脚本）。
+- `integration_connection` 增：`signature_tolerance_seconds`（默认 300）、`credential_rotation_days`（默认 90）——已落地；
+- **不新建 mapping 对象**：映射复用 `doc_flow_rules` 的 `field_map / transform / lookup_ref`
+  （依据 `research-fusion-integration-2026-11-15.md` §8「不要新建第二套 mapping 引擎」、
+  `spec-tenant-model-2026-11-17/spec.md` §3.8「不建 integration_mappings」）；
+- 连接上增 `mapping_ref` / `mapping_version`（发布哈希），用于引用与版本对齐——待落地。
 
 **校验**
 - A 增加：YAML 中出现疑似明文密钥（`key/token/secret/password` 赋值且长度 > 16、非 `*_ref`/`${...}`）→ ERROR；

@@ -99,7 +99,7 @@ workflow 声明（YAML，源） ──发布──► workflows / 节点 / 边�
 | 段 | 声明内容 | 运行时职责 | 现状 |
 |---|---|---|---|
 | **connection** | 渠道、端点、认证引用、超时/限流 | 建立连接、解析 secret | 已有对象 |
-| **mapping** | 本地对象/字段 ↔ 外部字段，必填/转换 | 序列化与转换 | **缺声明**，建议新增 `integration_mapping` 段或对象 |
+| **mapping** | 本地对象/字段 ↔ 外部字段，必填/转换 | 序列化与转换 | **复用既有**：doc_flow 映射链（`field_map` / `transform` / `lookup_ref`）+ 连接上的 `mapping_ref` / `mapping_version`；**不新建对象** |
 | **subscription** | 事件名 + 过滤条件（引用 guards 谓词）+ 目标 connection + 重试策略 | 匹配、投递、重试 | 部分有（订阅对象），条件仍偏代码 |
 
 **约束**：
@@ -133,7 +133,7 @@ workflow 声明（YAML，源） ──发布──► workflows / 节点 / 边�
 | 11 | 视图/菜单 | 视图配置 + `seeds.menus` | 是（`seed_declaration` 比对） |
 | 12 | 审计 | 框架自动 | 是（隐式） |
 | 13 | 事件 | 建议新增 `events[]` | **否** |
-| 14 | 集成映射 | 建议新增 `integration_mapping` | **否** |
+| 14 | 集成映射 | 复用 doc_flow 映射链（不新建对象） | 是（缺 `mapping_ref` / `mapping_version`） |
 
 ### 4.2 完整性检查（防遗漏的关键）
 
