@@ -110,7 +110,7 @@ S11       ：轻目录（寻址/能力/证书）+ 本地路由清单；不做报
 
 索引：`(connection_id, peer_message_id)` 唯一；`(status, expires_at)`；`(uid, doc_version)`。
 
-**单一事实约束**：hold 不复制投递行、不新增回执表；`collab_inbound_hold` 是**唯一**保存「待处理原始报文」的表，按 `object_type` 通用（不为每种单据建表）。表必须 YAML 先行（`generic_api_mode: disabled`、无菜单、`tenancy: tenant`），迁移由 schema 生成，不手写 DDL。
+**单一事实约束**：hold 不复制投递行、不新增回执表；`collab_inbound_hold` 是**唯一**保存「待处理原始报文」的表，按 `object_type` 通用（不为每种单据建表）。表必须 YAML 先行（`generic_api_mode: disabled`、菜单 `integration-collab-holds`、`tenancy: tenant`），迁移由 schema 生成，不手写 DDL。
 
 ### 2.4 状态机
 
@@ -339,7 +339,7 @@ S11（路由/轻目录）──────────── 依赖 S9 伙伴�
 | 2 | `meta/core/collab_hold.py` | 新建：暂存写入、重放、丢弃、过期扫描 |
 | 3 | `meta/core/collab_receiver.py` | `action=hold` 分支；受理结论 `in_progress/held` |
 | 4 | `meta/api/integration_module_api.py` | holds 列表 / replay / discard / reconcile / directory 端点 |
-| 5 | `meta/migrations/v345__inbound_hold.py` + `meta/schemas/collab_inbound_hold.yaml` | 新建 hold 表（YAML 先行）：`generic_api_mode: disabled`、无菜单 |
+| 5 | `meta/migrations/v345__inbound_hold.py` + `meta/schemas/collab_inbound_hold.yaml` | 新建 hold 表（YAML 先行）：`generic_api_mode: disabled`、菜单 `integration-collab-holds`（运行面只读 + 行内重放/丢弃） |
 | 6 | `meta/migrations/v346__identity_alias.py` + `meta/schemas/collab_identity_alias.yaml` | 新建身份别名表 + 两个唯一索引（external_ref / uid_alias 共用） |
 | 6b | `meta/migrations/v347__collab_links.py` | `purchase_contract.source_doc_no`；**不注册** `collab.link.*` 规则 |
 | 6c | `meta/core/doc_flow_schema.py` | 消耗视图加 `edge_kind <> 'collab'`，重生成快照 |
@@ -403,7 +403,8 @@ S11（路由/轻目录）──────────── 依赖 S9 伙伴�
 
 **关键路径**：W0 → W2 → W3 → W6。W1 与 W2 互不阻塞；W4 等 W1/W2 双双完成。
 
-**进度**：W0、W1 已于 2026-11-22 完成（实现细节与验证见
+**进度**：W0、W1 已于 2026-11-22 完成（W1 含 UI 运行面：菜单 `integration-collab-holds` + 列表 + 行内重放/丢弃，
+列表端点收紧为管理员；实现细节与验证见
 [spec-w1-inbound-hold-2026-11-22.md](./spec-w1-inbound-hold-2026-11-22.md) 与
 [tasks-w1-inbound-hold-2026-11-22.md](./tasks-w1-inbound-hold-2026-11-22.md)）。
 

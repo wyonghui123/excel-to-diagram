@@ -58,6 +58,7 @@ def test_list_passes_filters_and_shapes_pagination(app, monkeypatch):
     from meta.core import collab_hold
     monkeypatch.setattr(collab_hold, 'list_holds', fake_list)
     monkeypatch.setattr(api, '_require_service', lambda: None)
+    monkeypatch.setattr(api, '_require_admin', lambda: None)
     monkeypatch.setattr(api, 'ds', object())
 
     with app.test_request_context(
@@ -74,6 +75,14 @@ def test_list_passes_filters_and_shapes_pagination(app, monkeypatch):
     assert captured['uid'] == 'U-1'
     assert captured['page'] == 2
     assert captured['page_size'] == 5
+
+
+def test_list_requires_admin(app, monkeypatch):
+    """列表与重放/丢弃同门槛：暂存行含完整报文，非管理员不得读取。"""
+    monkeypatch.setattr(api, '_require_service', lambda: None)
+    with app.test_request_context(HOLDS):
+        response = api.list_collab_holds.__wrapped__()
+    assert _status(response) == 403
 
 
 def test_replay_requires_receiver(app, monkeypatch):

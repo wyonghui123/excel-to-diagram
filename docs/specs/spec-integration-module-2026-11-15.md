@@ -294,6 +294,7 @@ staging → validating → validated → importing → imported
 | | `/system/integration-subscriptions` | 订阅绑定连接到事件、启停、目标类型 | P1（待建视图；后端订阅 API 已支持 `connection_id`，POST/PUT 均可绑定/解绑） |
 | | `/system/integration-mappings` | 复制规则与三钩子编辑器（YAML 表单 + 校验） | P2（未实现） |
 | **运行面** | `/system/integration-deliveries` | 投递实例列表：状态、attempts、last_error、next_retry_at；单条重投 | P1（已实现） |
+| | `/system/integration-collab-holds` | 入站暂存列表：连接、对端消息 ID、uid、status、过期时间；行内重放/丢弃（仅 holding） | P1（已实现，S8-P0） |
 | | `/system/integration-imports` | 批次列表 + 批次详情抽屉（行级错误表、按 error_code 过滤、下载报告） | P1（已实现，详情为抽屉非独立路由） |
 | **交付面** | `/system/integration-packages` | Package 导出/导入 | P2（未实现） |
 

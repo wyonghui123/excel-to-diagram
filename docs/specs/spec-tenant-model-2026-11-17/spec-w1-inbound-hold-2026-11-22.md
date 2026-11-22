@@ -1,6 +1,6 @@
 # W1 实施规格：S8-P0 入站暂存（hold / replay / discard / expire）
 
-> 版本 v1.0（2026-11-22）
+> 版本 v1.1（2026-11-22，补 UI 运行面接入与列表鉴权）
 > 上游契约：[spec-cross-instance-roadmap-2026-11-22.md](./spec-cross-instance-roadmap-2026-11-22.md) §2（S8）、§12 W1。
 > 本文只覆盖 **W1 一个波次**，把 roadmap 的契约落成可执行改动；行业论证、S9–S11 不在本文范围。
 > 迁移号：**v345**（已核实 `v344` / `v344a` 占用）。
@@ -26,11 +26,13 @@
 | `inbound_policy.action=hold` 暂存原始报文 | 自动重排乱序报文 |
 | 人工 replay / discard，幂等 | 字段级合并 |
 | TTL 7 天过期 + 异常事件 | 多跳转发 / 新回执表 |
-| 列表/重放/丢弃三个端点 | 前端页面（本波次只做 API） |
+| 列表/重放/丢弃三个端点 | 自动重排乱序报文 |
+| 前端运行面：菜单 + 列表 + 行内重放/丢弃 | 批量重放 / 报文编辑器 |
+| 暂存列表仅管理员可读 | 普通用户自助查看暂存报文 |
 
 ## 2. 数据模型（唯一新表）
 
-表 `collab_inbound_hold`（YAML 先行，`generic_api_mode: disabled`、`tenancy: tenant`、无菜单）：
+表 `collab_inbound_hold`（YAML 先行，`generic_api_mode: disabled`、`tenancy: tenant`、菜单 `integration-collab-holds`）：
 
 | 列 | 类型 | 约束/说明 |
 |---|---|---|
@@ -57,7 +59,7 @@
 
 ### 3.1 新增 `meta/schemas/collab_inbound_hold.yaml`
 
-按上表声明字段与三条索引；`semantics.category: auxiliary`；`module: integration`；不写 `ui_view_config`（无 UI，列表由专属端点提供）。执行 `python -m meta.tools.sync_schema --generate` 重生成 `meta/schemas/generated_schema.sql`。
+按上表声明字段与三条索引；`semantics.category: auxiliary`；`module: integration`；`ui_view_config` 见 §3.9。执行 `python -m meta.tools.sync_schema --generate` 重生成 `meta/schemas/generated_schema.sql`。
 
 ### 3.2 修改 `meta/core/collab_policy.py`
 
@@ -111,7 +113,7 @@ if policy is not None and policy.get('action') == 'hold':
 
 | 方法 | 路径 | 行为 |
 |---|---|---|
-| GET | `/api/v2/integrations/collab/holds` | 参数 `status/connection_id/uid/page/page_size`；返回 `{items,total}`（与 `list_deliveries` 同形状）；`@login_required` |
+| GET | `/api/v2/integrations/collab/holds` | 参数 `status/connection_id/uid/page/page_size`；返回 `{items,total}`（与 `list_deliveries` 同形状）；`_require_admin()`（行内含完整报文，与同族端点同门槛） |
 | POST | `/api/v2/integrations/collab/holds/<int:hold_id>/replay` | `_require_admin()`；`ds` 与 `_collab_receiver` 必须就绪（否则 500）；调用 `collab_hold.replay` |
 | POST | `/api/v2/integrations/collab/holds/<int:hold_id>/discard` | `_require_admin()`；调用 `discard` |
 
@@ -131,7 +133,19 @@ if policy is not None and policy.get('action') == 'hold':
 
 照 v338 模板：`MIGRATION_NAME='v345__inbound_hold'`；`CREATE TABLE IF NOT EXISTS collab_inbound_hold(...)` + `CREATE UNIQUE INDEX IF NOT EXISTS uq_inbound_hold_message ON collab_inbound_hold(tenant_id, connection_id, peer_message_id)` + 两条普通索引；`verify()` 断言表与索引存在。DDL 与 YAML 同构，由 `sync_schema --check --against snapshot` 兜底防漂移。
 
-## 4. 验收断言（AC-31～AC-34）
+### 3.9 UI 运行面接入（2026-11-22 补充）
+
+复用 `notification_delivery` 的运行面范式，三处成对声明（任一处缺失即不显示或启动报错）：
+
+| 文件 | 改动 |
+|---|---|
+| `meta/schemas/collab_inbound_hold.yaml` | `ui_view_config`：`skip_auto_menu: true`；`menu`（`integration-collab-holds` / 入站暂存 / `/system/integration-collab-holds` / `Timer` / `#8b5cf6` / `sort_order: 59` / `parent: system`）；`list`（`data_source.url=/api/v2/integrations/collab/holds`、`items_path: data.items`、行内 `replay`/`discard` 动作、`enabled_when.status in [holding]`）；`form` / `detail` 三态同备 |
+| `meta/scripts/init_menu_permissions.py` | `system_menus` 追加 `integration-collab-holds`（`page_type: custom_page`、无 BO 绑定、`required_permissions: ['*']`）——YAML 声明了 menu code 而此处无条目会 `raise ValueError` |
+| `src/router/modules/system.js` | 追加 `/system/integration-collab-holds`，复用 `IntegrationResourceView.vue`，`meta.requiresAdmin: true` + `integrationResource.objectType: 'collab_inbound_hold'` |
+
+菜单展示字段只写 YAML；菜单声明哈希覆盖全部 schema yaml 字节，新增 `ui_view_config` 会自动触发一次全量同步，无需 bump `_SYNC_DECLARATION_VERSION`。
+
+## 4. 验收断言（AC-31～AC-36）
 
 | AC | 断言 |
 |---|---|
@@ -140,6 +154,7 @@ if policy is not None and policy.get('action') == 'hold':
 | AC-33 | discard：hold → `discarded`，业务表仍 0 行；二次 discard 幂等 |
 | AC-34 | 过期：`expires_at` 已过的 holding → `expired`，且仅 1 条 `collab.inbound_exception(reason=hold_expired)`；再次扫描不再写第二条 |
 | AC-35 | 保存期策略：`action=hold` 通过 `collab_policy.validate`，未知 action 仍 400 |
+| AC-36 | UI 契约：`collab_inbound_hold.yaml` 声明 `data_source` 且 ui-meta 返回同源配置、不注入默认动作；菜单 `integration-collab-holds` 在 YAML 与 `init_menu_permissions.py` 双向存在；GET 列表非管理员 403 |
 
 ## 5. 验证命令
 
@@ -147,6 +162,7 @@ if policy is not None and policy.get('action') == 'hold':
 python -m meta.tools.sync_schema --generate
 python -m meta.tools.sync_schema --check --against snapshot
 python d:\filework\test.py --file meta/tests/test_collab_hold.py,meta/tests/test_collab_policy.py,meta/tests/test_collab_receiver.py,meta/tests/test_maintenance_scheduler.py --force
+python d:\filework\test.py --file meta/tests/api/test_ui_meta_data_source.py,meta/tests/api/test_collab_holds_api.py,meta/tests/test_integration_metadata_consistency.py --force
 ```
 
 ## 6. 风险与回滚

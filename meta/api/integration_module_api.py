@@ -788,7 +788,7 @@ def collab_inbound():
 @login_required
 def list_collab_holds():
     """入站暂存列表（按状态 / 连接 / uid 过滤，分页）。"""
-    denied = _require_service()
+    denied = _require_service() or _require_admin()
     if denied:
         return denied
 

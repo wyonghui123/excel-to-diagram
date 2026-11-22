@@ -144,6 +144,152 @@ indexes:
     name: idx_inbound_hold_uid_version
     description: 按对象定位暂存报文
 
+ui_view_config:
+  # 运行面事实对象：关闭自动菜单，入口由下方 menu 声明 + 静态路由
+  # /system/integration-collab-holds 渲染 IntegrationResourceView.vue（2026-11-22 补）
+  skip_auto_menu: true
+  menu:
+    code: integration-collab-holds
+    label: 入站暂存
+    route: /system/integration-collab-holds
+    icon: Timer
+    color: '#8b5cf6'
+    sort_order: 59
+    parent: system
+  list:
+    detail_mode: drawer
+    title: 入站暂存
+    description: 策略命中后暂存的入站报文（人工重放 / 丢弃 / 到期自动过期）
+    # 声明式数据源：暂存表不是通用 BO 端点，列表由专属端点提供
+    data_source:
+      url: /api/v2/integrations/collab/holds
+      method: get
+      items_path: data.items
+      total_path: data.total
+      params_map: {page_size: pageSize, page: page}
+    # 只对 holding 开放：终态（replayed / discarded / expired）置灰
+    actions:
+      - id: replay
+        label: 重放
+        position: row
+        http: {method: post, url: '/api/v2/integrations/collab/holds/{row.id}/replay'}
+        success_message: '已提交重放，结果见状态'
+        refresh: true
+        enabled_when: {field: status, in: [holding]}
+      - id: discard
+        label: 丢弃
+        position: row
+        http: {method: post, url: '/api/v2/integrations/collab/holds/{row.id}/discard'}
+        confirm: '确认丢弃暂存报文 #{row.id}？丢弃后不可重放。'
+        success_message: '已丢弃'
+        refresh: true
+        enabled_when: {field: status, in: [holding]}
+    # 列 / 表头筛选（只声明后端真正支持的参数：status / connection_id / uid）
+    columns:
+      - field: id
+        width: 80
+        sortable: true
+        filterable: false
+      - field: connection_id
+        title: 集成连接
+        width: 110
+        filterable: true
+        filter_type: number
+      - field: peer_message_id
+        title: 对端消息 ID
+        width: 200
+        type: ellipsis
+        filterable: false
+      - field: uid
+        title: 对象 uid
+        width: 240
+        type: ellipsis
+        filterable: true
+        filter_type: text
+      - field: object_type
+        title: 业务对象
+        width: 150
+        filterable: false
+      - field: doc_version
+        title: 报文版本
+        width: 100
+        filterable: false
+        sortable: false
+      - field: status
+        width: 110
+        filterable: true
+        filter_type: select
+      - field: reason
+        title: 暂存原因
+        width: 160
+        filterable: false
+      - field: received_at
+        title: 入站时间
+        width: 170
+        format: datetime
+        filterable: false
+      - field: expires_at
+        title: 过期时间
+        width: 170
+        format: datetime
+        filterable: false
+      - field: last_error
+        title: 最近错误
+        width: 220
+        type: ellipsis
+        filterable: false
+      - field: created_at
+        title: 创建时间
+        width: 170
+        format: datetime
+        filterable: false
+        sortable: true
+      - field: actions
+        title: 操作
+        width: 130
+        sortable: false
+        filterable: false
+    selection:
+      enabled: false
+    # 后端列表不支持 keyword 搜索（status / connection_id / uid 走表头筛选）
+    searchFields: []
+    defaultSort:
+      field: id
+      order: desc
+  form:
+    title: 入站暂存
+    layout: vertical
+    sections:
+      - title: 定位
+        columns:
+          - fields: [connection_id, peer_message_id]
+          - fields: [uid, object_type]
+          - fields: [doc_version, status]
+      - title: 时间与原因
+        columns:
+          - fields: [reason, received_at]
+          - fields: [expires_at, replayed_at]
+      - title: 失败信息
+        columns:
+          - fields: [last_error, payload_hash]
+  detail:
+    layout: tabs
+    title: "暂存 {record.id}"
+    tabs:
+      - id: basic
+        label: 定位
+        type: fields
+        fields: [id, connection_id, peer_message_id, uid, object_type,
+                 doc_version, status, reason]
+      - id: time
+        label: 时间
+        type: fields
+        fields: [received_at, expires_at, replayed_at, created_at]
+      - id: raw
+        label: 报文
+        type: fields
+        fields: [payload_hash, last_error, payload]
+
 audit:
   enabled: true
   create:

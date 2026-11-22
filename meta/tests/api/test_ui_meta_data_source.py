@@ -31,6 +31,8 @@ _INTEGRATION_RESOURCES = {
                               '/api/v2/integrations/deliveries'),
     'import_staging_rows': ('import_staging_rows.yaml',
                             '/api/v2/integrations/imports'),
+    'collab_inbound_hold': ('collab_inbound_hold.yaml',
+                            '/api/v2/integrations/collab/holds'),
 }
 
 

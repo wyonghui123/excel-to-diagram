@@ -15,10 +15,11 @@
 | [x] T1-7 | 每日过期作业 | `meta/handlers/collab_handlers.py`、`meta/core/maintenance_scheduler.py`、`meta/server.py` | `test_maintenance_scheduler.py` 全绿 | 完成 |
 | [x] T1-8 | 迁移 v345 | `meta/migrations/v345__inbound_hold.py` | 连跑两次幂等 + `verify()` OK | 完成 |
 | [x] T1-9 | 回写状态 | roadmap §12 进度、本表 | 文档自查 | 完成 |
+| [x] T1-10 | UI 运行面 + 列表鉴权 | `meta/schemas/collab_inbound_hold.yaml`（`ui_view_config`）、`meta/scripts/init_menu_permissions.py`、`src/router/modules/system.js`、`meta/api/integration_module_api.py` | `api/test_ui_meta_data_source.py` + `api/test_collab_holds_api.py` + `test_integration_metadata_consistency.py`（40 passed） | 完成 |
 
 ## 执行顺序
 
-T1-1 → T1-2 → T1-3 → T1-4 → T1-5 → T1-8 → T1-6 → T1-7 → T1-9
+T1-1 → T1-2 → T1-3 → T1-4 → T1-5 → T1-8 → T1-6 → T1-7 → T1-10 → T1-9
 
 ## 收尾验证（一次性）
 
@@ -26,6 +27,7 @@ T1-1 → T1-2 → T1-3 → T1-4 → T1-5 → T1-8 → T1-6 → T1-7 → T1-9
 python -m meta.tools.sync_schema --generate
 python -m meta.tools.sync_schema --check --against snapshot
 python d:\filework\test.py --file meta/tests/test_collab_hold.py,meta/tests/test_collab_policy.py,meta/tests/test_collab_receiver.py,meta/tests/test_maintenance_scheduler.py --force
+python d:\filework\test.py --file meta/tests/api/test_ui_meta_data_source.py,meta/tests/api/test_collab_holds_api.py,meta/tests/test_integration_metadata_consistency.py --force
 ```
 
 ## 提交

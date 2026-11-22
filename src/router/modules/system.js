@@ -117,6 +117,24 @@ export default [
     }
   },
   {
+    // 集成模块·入站暂存（S8-P0 2026-11-22）：策略 hold 的原始报文，人工重放/丢弃
+    // 视图由 route.meta.integrationResource + collab_inbound_hold.yaml 驱动
+    path: '/system/integration-collab-holds',
+    name: 'integration-collab-holds',
+    component: () => import('@/views/SystemManagement/IntegrationResourceView.vue'),
+    meta: {
+      title: '入站暂存',
+      requiresAuth: true,
+      requiresAdmin: true,
+      integrationResource: {
+        objectType: 'collab_inbound_hold',
+        title: '入站暂存',
+        subtitle: '跨实例协作：策略命中暂存的原始报文，可人工重放或丢弃',
+        cardTitle: '暂存报文'
+      }
+    }
+  },
+  {
     // 集成模块·交付面（§8 视图三）：导入批次聚合 + 行级错误 + 错误报告下载
     path: '/system/integration-imports',
     name: 'integration-imports',

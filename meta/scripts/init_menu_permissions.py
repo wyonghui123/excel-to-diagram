@@ -564,6 +564,19 @@ def init_menu_permissions(db_path):
             'data_permission_hint': None
         },
         {
+            # [S8-P0 2026-11-22] 入站暂存：策略 action=hold 暂存的原始报文，
+            #   行内动作 = 重放 / 丢弃（仅 holding 可点）。
+            #   形态同上：无 BO 绑定，权限门槛 ['*']；展示字段见
+            #   collab_inbound_hold.yaml 的 ui_view_config.menu。
+            'menu_code': 'integration-collab-holds',
+            'page_type': 'custom_page',
+            'primary_object_type': '',
+            'object_types': json.dumps([]),
+            'bo_bindings': json.dumps([]),
+            'required_permissions': json.dumps(['*']),
+            'data_permission_hint': None
+        },
+        {
             # [MOMP 通用化 2026-08-30] 组织管理页（org 单类型 MOMP）
             #   - menu_path=/org-management 对应前端路由 name=org-management
             #   - [FIX 2026-09-01 v2] 改为 user-permission 父菜单下的子菜单 (parent_menu='user-permission'),

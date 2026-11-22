@@ -19,8 +19,9 @@ pytestmark = pytest.mark.unit
 
 from meta.core.yaml_loader import load_yaml_file
 from meta.api.integration_module_api import RETRYABLE_STATUSES
+from meta.core.notification_contract import DELIVERY_CHANNELS
 from meta.services.change_event_dispatcher import (
-    DELIVERY_CHANNELS,
+    STATUS_DEAD,
     STATUS_DELIVERED,
     STATUS_FAILED,
     STATUS_PENDING,
@@ -69,7 +70,7 @@ def test_status_enum_matches_dispatcher_constants():
     obj = load_yaml_file(SCHEMA)
     assert set(_enum_values(obj, 'status')) == {
         STATUS_PENDING, STATUS_SENDING, STATUS_DELIVERED,
-        STATUS_FAILED, STATUS_SKIPPED,
+        STATUS_FAILED, STATUS_DEAD, STATUS_SKIPPED,
     }
 
 
@@ -91,7 +92,7 @@ def test_generated_snapshot_contains_table_and_indexes():
         sql = handle.read()
     assert 'CREATE TABLE IF NOT EXISTS notification_deliveries' in sql
     assert ("CHECK (status IN ('pending', 'sending', 'delivered', "
-            "'failed', 'skipped'))") in sql
+            "'failed', 'dead', 'skipped'))") in sql
     assert 'idx_delivery_status_retry' in sql
     assert 'idx_delivery_event' in sql
 
@@ -101,6 +102,7 @@ def test_generated_snapshot_contains_table_and_indexes():
 _INTEGRATION_MENUS = (
     ('integration-connections', '集成连接', '/system/integration-connections'),
     ('integration-deliveries', '消息运行面', '/system/integration-deliveries'),
+    ('integration-collab-holds', '入站暂存', '/system/integration-collab-holds'),
     ('integration-imports', '导入交付面', '/system/integration-imports'),
 )
 
