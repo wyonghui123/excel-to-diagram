@@ -110,11 +110,16 @@ KNOWN_KEYS: Dict[str, frozenset] = {
     'seeds': frozenset({
         "bo", "types", "numbering", "permissions", "control_parameters",
         "doc_flow", "menus",
+        # [DP-01A 2026-11-22] 审批策略声明（TP-27）：policy/condition/step
+        "approval",
     }),
     # seed_generator._insert_type 实际写入的列
     'seeds.type_item': frozenset({
         "level", "code", "name", "default_type", "status",
         "document_category", "line_category", "is_default",
+        # [DP-01A 2026-11-22] TP-24/28/32 引入的类型声明键
+        "document_role", "direction", "numbering",
+        "description", "delivery_relevant",
     }),
     # 逆向声明（doc_effect_validator / reversal_orchestrator / reversal_profiles）
     'doc_effect': frozenset({
