@@ -1612,6 +1612,22 @@ def create_app(db_path=None):
 
     # [FR-009/010/012] 结构化日志 + 告警聚合线程 + 监控采集。
     _start_observability()
+
+    # [DP-01D 2026-11-22] 声明闸门启动自检：未知键/未登记消费者直接拒绝启动。
+    # 测试进程跳过（conftest 已用 METADATA_CONTRACT=enforce 兜底，避免重复全量扫描）。
+    # 应急关闭：DECLARATION_GATE_ON_START=0。
+    if (not _is_test_process()
+            and os.environ.get('DECLARATION_GATE_ON_START', '1') != '0'):
+        from meta.tools.declaration_gate import collect_consumer_errors, collect_errors
+
+        gate_errors = collect_errors()
+        if gate_errors:
+            raise RuntimeError('声明闸门失败: {0} 条，首条 {1}'.format(
+                len(gate_errors), gate_errors[0]))
+        consumer_errors = collect_consumer_errors()
+        if consumer_errors:
+            raise RuntimeError('声明消费者缺失: {0} 条，首条 {1}'.format(
+                len(consumer_errors), consumer_errors[0]))
     return app
 
 

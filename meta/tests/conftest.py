@@ -32,6 +32,10 @@ except ImportError:  # 相对导入回退（从 meta/tests 目录内运行时）
 
 apply_early_flags()
 
+# [DP-01D 2026-11-22] 声明闸门默认 enforce：未知声明键会让测试直接失败。
+# 需要临时放宽时显式设置 METADATA_CONTRACT=warn。
+os.environ.setdefault('METADATA_CONTRACT', 'enforce')
+
 # [NEW 2026-10-29] 排除脚本型伪测试:
 # test_export_e2e.py 模块顶层即连 http://localhost:3011 做 dev-login, 服务未起时
 # 在 import 阶段抛 ConnectionRefusedError, 导致整个 pytest 收集期 exit 2,
