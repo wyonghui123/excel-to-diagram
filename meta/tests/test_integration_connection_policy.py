@@ -111,7 +111,8 @@ def test_unknown_object_is_rejected(service):
 
 
 def test_unknown_action_is_rejected(service):
-    _assert_invalid(service, {'*': {'action': 'hold'}})
+    # S8 起 hold 已纳入闭集（ACTIONS = accept/reject/hold），改用仍未纳入的 ack
+    _assert_invalid(service, {'*': {'action': 'ack'}})
 
 
 def test_missing_wildcard_is_rejected(service):
