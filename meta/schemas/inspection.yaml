@@ -1,0 +1,1017 @@
+# 检验单（Inspection）—— 质量检验 P0
+# 依据: docs/specs/spec-quality-inspection-p0-2026-11-21.md §3.5 / §17.15.6 / §17.13.4
+#
+# 定位:
+#   一次检验事件（检验批）：来源（收货行 / 手工）、批次或序列、数量、结果、判定、处置。
+#   检验单是历史事实：建单时快照计划行的检验项与规格，计划后续变更不影响在检单。
+#
+# 状态机:
+#   pending --start--> in_progress --complete--> accepted / rejected
+#   pending / in_progress --cancel--> cancelled
+#
+# 不变量（服务层守卫，D9）:
+#   status=accepted ⇔ result=pass 且 disposition=accept；其余终态一律 rejected。
+#   accepted_qty / rejected_qty / sampling_quantity 为派生字段，不落库。
+#
+# 幂等 / 并发:
+#   source_key NOT NULL 唯一（幂等键）；active_scope_key 可空唯一（同批同序列仅一个未完结）。
+#
+# 父子关系:
+#   行见 inspection_line，通过 child_sections 挂载。
+
+id: inspection
+name: 检验单
+table_name: inspections
+description: 检验单头（一次检验事件与判定）
+display_name_field: inspection_no
+aspects: [audit_aspect, document_type_aspect]
+
+document:
+  number_field: inspection_no
+  business_date_field: inspection_date
+  state_field: status
+  line_object: inspection_line
+  line_parent_field: inspection_id
+  line_sequence_field: line_no
+
+numbering:
+  no_field: inspection_no
+  date_field: inspection_date
+  type_table: type_definitions
+
+authorization:
+  check: true
+  permissions:
+    read: quality_inspection:read
+    list: quality_inspection:read
+    create: quality_inspection:create
+    update: quality_inspection:record
+    delete: quality_inspection:cancel
+    record: quality_inspection:record
+    complete: quality_inspection:complete
+    cancel: quality_inspection:cancel
+    override_release: quality_inspection:override_release
+
+semantics:
+  meaning: 检验单
+  category: business_document
+  business_key: [inspection_no]
+  display_name_field: inspection_no
+  aliases:
+    - 检验单
+    - 检验批
+    - Inspection
+    - Inspection Lot
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete:
+    - inspection_lines
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+org_scope:
+  mode: direct
+  field: org_id
+  function: inventory
+  write_check: true
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  # document_type_id 由 document_type_aspect 提供（头类型默认 QIN_STD）
+
+  - id: inspection_no
+    name: 检验单号
+    type: string
+    db_column: inspection_no
+    required: true
+    unique: true
+    max_length: 30
+    description: 检验单号（QIN-年月-6 位流水，取号生成后不可改）
+    semantics:
+      meaning: 检验单业务编号
+      business_key: true
+      immutable: true
+      data_category: code
+      searchable: true
+    ui:
+      widget: input
+      editable: false
+
+  - id: inspection_type
+    name: 检验类型
+    type: string
+    db_column: inspection_type
+    required: true
+    max_length: 20
+    description: 检验类型（由来源派生，写一次；production 为 P1 预留，D6）
+    enum_values:
+      - value: receiving
+        label: 收货检验
+        color: info
+      - value: inventory
+        label: 库存检验
+        color: warning
+      - value: production
+        label: 生产检验（P1）
+        color: muted
+    semantics:
+      meaning: 检验类型
+      filterable: true
+      filter_type: enum
+      filter_label: 检验类型
+    ui:
+      widget: select
+      editable: false
+
+  - id: source_doc_type
+    name: 来源单据类型
+    type: string
+    db_column: source_doc_type
+    required: true
+    max_length: 30
+    description: 来源类型（建单服务写一次）
+    enum_values:
+      - value: receipt
+        label: 收货
+      - value: delivery
+        label: 交货
+      - value: inventory
+        label: 库存
+      - value: manual
+        label: 手工
+      - value: production
+        label: 生产（P1）
+    semantics:
+      meaning: 来源单据类型
+      filterable: true
+      filter_type: enum
+      filter_label: 来源类型
+    ui:
+      widget: select
+      editable: false
+
+  - id: source_doc_id
+    name: 来源单据
+    type: integer
+    db_column: source_doc_id
+    nullable: true
+    description: 来源单据 ID（manual 为空）
+    semantics:
+      meaning: 来源单据引用（逻辑）
+
+  - id: source_line_id
+    name: 来源单据行
+    type: integer
+    db_column: source_line_id
+    nullable: true
+    description: 来源单据行 ID（manual 为空；收货时为 delivery_lines.id）
+    semantics:
+      meaning: 来源单据行引用（逻辑）
+
+  - id: source_doc_no
+    name: 来源单号
+    type: string
+    db_column: source_doc_no
+    nullable: true
+    max_length: 60
+    description: 来源单号快照（列表展示用）
+    semantics:
+      meaning: 来源单号快照
+      searchable: true
+
+  - id: source_key
+    name: 幂等键
+    type: string
+    db_column: source_key
+    required: true
+    unique: true
+    max_length: 80
+    description: 幂等键：receipt_line:{line_id} / serial:{serial_id} / batch:{batch_id} / manual:{uuid}
+    semantics:
+      meaning: 建单幂等键
+      data_category: code
+      immutable: true
+
+  - id: org_id
+    name: 库存组织
+    type: integer
+    db_column: org_id
+    required: true
+    description: 库存组织
+    semantics:
+      meaning: 库存组织引用
+      display:
+        type: association
+        target_type: org
+        display_field: name
+      filterable: true
+      filter_type: relation
+      filter_label: 库存组织
+    ui:
+      widget: select
+      relation: org
+
+  - id: item_id
+    name: 物料
+    type: integer
+    db_column: item_id
+    required: true
+    description: 被检验物料（P0 仅 item_type='goods'，D11）
+    semantics:
+      meaning: 物料引用
+      display:
+        type: association
+        target_type: item
+        display_field: name
+      filterable: true
+      filter_type: relation
+      filter_label: 物料
+    ui:
+      widget: select
+      relation: item
+
+  - id: batch_id
+    name: 批次
+    type: integer
+    db_column: batch_id
+    nullable: true
+    description: 批次引用（受控时与 serial_id 至少一个；逻辑引用，不建 FK，D8）
+    semantics:
+      meaning: 批次引用（逻辑）
+      display:
+        type: association
+        target_type: batch
+        display_field: batch_no
+        placeholder: "无批次"
+      filterable: true
+      filter_type: relation
+      filter_label: 批次
+
+  - id: serial_id
+    name: 序列号
+    type: integer
+    db_column: serial_id
+    nullable: true
+    description: 序列号引用（逻辑引用，不建 FK，D8）
+    semantics:
+      meaning: 序列号引用（逻辑）
+      display:
+        type: association
+        target_type: serial_number
+        display_field: serial_no
+        placeholder: "无序列"
+      filterable: true
+      filter_type: relation
+      filter_label: 序列号
+
+  - id: uom_id
+    name: 单位
+    type: integer
+    db_column: uom_id
+    nullable: true
+    description: 来源数量单位
+    semantics:
+      meaning: 单位引用
+      display:
+        type: association
+        target_type: uom
+        display_field: name
+
+  - id: lot_qty
+    name: 检验批量
+    type: number
+    db_column: lot_qty
+    required: true
+    description: 来源净收量（序列件为 1）；必须 > 0
+    constraints:
+      - type: numeric_range
+        gt: 0
+        decimal_places: 6
+    semantics:
+      meaning: 检验批量
+
+  - id: quality_status_before
+    name: 建单前质量状态
+    type: string
+    db_column: quality_status_before
+    required: true
+    max_length: 20
+    description: 创建前物料质量状态（取消时恢复）；写一次后只读
+    enum_values:
+      - value: unrestricted
+        label: 可用
+        color: success
+      - value: inspection
+        label: 检验中
+        color: warning
+      - value: blocked
+        label: 冻结
+        color: danger
+    semantics:
+      meaning: 建单前质量状态
+    ui:
+      widget: select
+      editable: false
+
+  - id: scope_type
+    name: 范围类型
+    type: string
+    db_column: scope_type
+    required: true
+    max_length: 20
+    description: 检验范围粒度
+    enum_values:
+      - value: batch
+        label: 批次
+      - value: serial_set
+        label: 序列集合
+      - value: receipt_line
+        label: 收货行
+    semantics:
+      meaning: 检验范围类型
+      filterable: true
+      filter_type: enum
+      filter_label: 范围类型
+    ui:
+      widget: select
+      editable: false
+
+  - id: active_scope_key
+    name: 未完结范围键
+    type: string
+    db_column: active_scope_key
+    nullable: true
+    unique: true
+    max_length: 120
+    description: 未完结检验占位键：{org_id}|{item_id}|batch:{batch_id} 或 |serial:{serial_id}；终态置 NULL（D5）
+    semantics:
+      meaning: 未完结检验范围唯一键
+      data_category: code
+
+  - id: sampling_method
+    name: 抽样方式
+    type: string
+    db_column: sampling_method
+    required: true
+    default: full
+    max_length: 20
+    description: P0 固定 full（全检）；其余值为 P1 预留（D3）
+    enum_values:
+      - value: full
+        label: 全检
+        color: success
+      - value: fixed
+        label: 固定样本（P1）
+        color: muted
+      - value: percentage
+        label: 百分比（P1）
+        color: muted
+      - value: aql
+        label: AQL（P1）
+        color: muted
+    semantics:
+      meaning: 抽样方式
+    ui:
+      widget: select
+      editable: false
+
+  - id: sample_size
+    name: 样本量
+    type: number
+    db_column: sample_size
+    required: true
+    description: 样本量；P0 全检要求 sample_size = lot_qty
+    constraints:
+      - type: numeric_range
+        gt: 0
+        decimal_places: 6
+    semantics:
+      meaning: 样本量
+
+  - id: sample_qty_per_unit
+    name: 单位样本量
+    type: number
+    db_column: sample_qty_per_unit
+    required: true
+    default: 1
+    description: 每个样本的计量数量（默认 1）
+    constraints:
+      - type: numeric_range
+        gt: 0
+        decimal_places: 6
+    semantics:
+      meaning: 单位样本量
+
+  # 派生：不落库（spec C7 / T0-22 fallback 见 §17.1.2）
+  - id: sampling_quantity
+    name: 检验总量(派生)
+    type: number
+    db_column: null
+    computed: true
+    description: 只读派生：sample_size × sample_qty_per_unit
+    semantics:
+      meaning: 检验总量
+      virtual: true
+    computation:
+      type: formula
+      formula: "sample_size * sample_qty_per_unit"
+    ui:
+      widget: number
+      editable: false
+
+  - id: sample_uom
+    name: 样本单位
+    type: integer
+    db_column: sample_uom
+    nullable: true
+    description: 样本计量单位
+    semantics:
+      meaning: 样本单位引用
+      display:
+        type: association
+        target_type: uom
+        display_field: name
+
+  - id: serial_disposition_mode
+    name: 序列处置粒度
+    type: string
+    db_column: serial_disposition_mode
+    required: true
+    default: lot
+    max_length: 10
+    description: 序列件按整批（lot）还是逐件（unit）处置
+    enum_values:
+      - value: lot
+        label: 整批
+      - value: unit
+        label: 逐件
+    semantics:
+      meaning: 序列处置粒度
+
+  - id: plan_id
+    name: 检验计划
+    type: integer
+    db_column: plan_id
+    nullable: true
+    description: 命中计划（warn 策略下可为空，待补计划）
+    semantics:
+      meaning: 检验计划引用
+      display:
+        type: association
+        target_type: inspection_plan
+        display_field: plan_no
+        placeholder: "无计划"
+      filterable: true
+      filter_type: relation
+      filter_label: 检验计划
+    ui:
+      widget: select
+      relation: inspection_plan
+      clearable: true
+
+  - id: plan_version
+    name: 计划版本快照
+    type: integer
+    db_column: plan_version
+    nullable: true
+    description: 建单时计划版本
+    semantics:
+      meaning: 计划版本快照
+    ui:
+      widget: number
+      editable: false
+
+  - id: plan_priority
+    name: 计划优先级快照
+    type: integer
+    db_column: plan_priority
+    nullable: true
+    description: 建单时计划优先级
+    semantics:
+      meaning: 计划优先级快照
+    ui:
+      widget: number
+      editable: false
+
+  - id: plan_specificity_rank
+    name: 计划匹配精确度
+    type: integer
+    db_column: plan_specificity_rank
+    nullable: true
+    description: 建单时计划匹配精确度（越小越精确）
+    semantics:
+      meaning: 计划匹配精确度快照
+    ui:
+      widget: number
+      editable: false
+
+  - id: matched_reason
+    name: 匹配依据
+    type: string
+    db_column: matched_reason
+    nullable: true
+    max_length: 40
+    description: 命中计划的原因（建单快照）
+    enum_values:
+      - value: item_supplier_site
+        label: 物料+供应商地点
+      - value: item_supplier
+        label: 物料+供应商
+      - value: item
+        label: 物料
+      - value: item_category
+        label: 物料类别
+      - value: no_plan
+        label: 无计划
+    semantics:
+      meaning: 计划匹配依据
+      filterable: true
+      filter_type: enum
+      filter_label: 匹配依据
+
+  - id: policy_value
+    name: 无计划策略取值
+    type: string
+    db_column: policy_value
+    nullable: true
+    max_length: 20
+    description: 无计划时的策略取值（建单快照）
+    enum_values:
+      - value: block
+        label: 阻断
+        color: danger
+      - value: warn
+        label: 警告
+        color: warning
+      - value: skip
+        label: 跳过
+        color: info
+    semantics:
+      meaning: 无计划策略取值
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    default: pending
+    max_length: 20
+    description: 检验单状态
+    enum_values:
+      - value: pending
+        label: 待检验
+        color: info
+        is_initial: true
+      - value: in_progress
+        label: 检验中
+        color: warning
+      - value: accepted
+        label: 已接受
+        color: success
+      - value: rejected
+        label: 已拒收
+        color: danger
+      - value: cancelled
+        label: 已取消
+        color: muted
+    semantics:
+      meaning: 检验单状态
+      filterable: true
+      filter_type: enum
+      filter_label: 状态
+
+  - id: result
+    name: 判定结果
+    type: string
+    db_column: result
+    nullable: true
+    max_length: 10
+    description: complete 时写一次后冻结
+    enum_values:
+      - value: pass
+        label: 合格
+        color: success
+      - value: fail
+        label: 不合格
+        color: danger
+    semantics:
+      meaning: 判定结果
+      filterable: true
+      filter_type: enum
+      filter_label: 判定结果
+
+  - id: disposition
+    name: 处置
+    type: string
+    db_column: disposition
+    nullable: true
+    max_length: 20
+    description: 判定后的物料去向（由判定服务写入）
+    enum_values:
+      - value: accept
+        label: 接收
+        color: success
+      - value: use_as_is
+        label: 让步接收
+        color: warning
+      - value: rework
+        label: 返工
+        color: warning
+      - value: scrap
+        label: 报废
+        color: danger
+      - value: return
+        label: 退货
+        color: danger
+      - value: pending_mrb
+        label: 待 MRB
+        color: info
+    semantics:
+      meaning: 物料处置
+      filterable: true
+      filter_type: enum
+      filter_label: 处置
+
+  - id: disposition_note
+    name: 处置理由
+    type: text
+    db_column: disposition_note
+    nullable: true
+    description: 非 accept 处置必填（≥5 字，服务层校验）
+    semantics:
+      meaning: 处置理由
+      searchable: true
+    ui:
+      widget: textarea
+
+  - id: inspection_date
+    name: 检验日期
+    type: date
+    db_column: inspection_date
+    nullable: true
+    description: 检验业务日期；取号日期段基准
+    semantics:
+      meaning: 检验日期
+      filterable: true
+      filter_type: date
+      filter_label: 检验日期
+    ui:
+      widget: date
+
+  - id: started_at
+    name: 开始时间
+    type: datetime
+    db_column: started_at
+    nullable: true
+    description: 开始检验时间（状态副作用写入）
+    semantics:
+      meaning: 开始检验时间
+      audit_field: true
+
+  - id: ended_at
+    name: 结束时间
+    type: datetime
+    db_column: ended_at
+    nullable: true
+    description: 判定 / 取消时间（状态副作用写入）
+    semantics:
+      meaning: 检验结束时间
+      audit_field: true
+
+  # 派生：不落库；disposition 为空时均为 0（spec §17.15.14）
+  - id: accepted_qty
+    name: 接受数量(派生)
+    type: number
+    db_column: null
+    computed: true
+    description: 只读派生：accept / use_as_is 时为 lot_qty，否则 0
+    semantics:
+      meaning: 接受数量
+      virtual: true
+    computation:
+      type: formula
+      formula: "lot_qty if disposition == 'accept' or disposition == 'use_as_is' else 0"
+    ui:
+      widget: number
+      editable: false
+
+  - id: rejected_qty
+    name: 拒收数量(派生)
+    type: number
+    db_column: null
+    computed: true
+    description: 只读派生：rework / scrap / return / pending_mrb 时为 lot_qty，否则 0
+    semantics:
+      meaning: 拒收数量
+      virtual: true
+    computation:
+      type: formula
+      formula: "lot_qty if disposition in ('rework', 'scrap', 'return', 'pending_mrb') else 0"
+    ui:
+      widget: number
+      editable: false
+
+  - id: note
+    name: 备注
+    type: text
+    db_column: note
+    nullable: true
+    description: 备注
+    semantics:
+      meaning: 备注
+      searchable: true
+    ui:
+      widget: textarea
+
+rules:
+  - id: start_inspection
+    name: 开始检验
+    type: state_transition
+    action_ref: quality_inspection:record
+    state_field: status
+    from_states: [pending]
+    to_state: in_progress
+    triggers: [before_update]
+    ui_hints:
+      label: 开始检验
+      icon: play_circle
+      confirm_message: "开始检验后结果可录入，确定开始吗？"
+
+  - id: accept_inspection
+    name: 判定合格
+    type: state_transition
+    action_ref: quality_inspection:complete
+    state_field: status
+    from_states: [in_progress]
+    to_state: accepted
+    triggers: [before_update]
+    ui_hints:
+      label: 判定合格
+      icon: check_circle
+      highlight: true
+      confirm_message: "判定合格后单据只读且批次/序列转为可用，确定提交吗？"
+
+  - id: reject_inspection
+    name: 判定不合格
+    type: state_transition
+    action_ref: quality_inspection:complete
+    state_field: status
+    from_states: [in_progress]
+    to_state: rejected
+    triggers: [before_update]
+    ui_hints:
+      label: 判定不合格
+      icon: close
+      confirm_message: "判定不合格将按处置冻结物料，确定提交吗？"
+
+  - id: cancel_inspection
+    name: 取消检验
+    type: state_transition
+    action_ref: quality_inspection:cancel
+    state_field: status
+    from_states: [pending, in_progress]
+    to_state: cancelled
+    triggers: [before_update]
+    ui_hints:
+      label: 取消检验
+      icon: close
+      confirm_message: "取消后单据作废，物料状态恢复到建单前，确定取消吗？"
+
+ui_actions:
+  start:
+    label: 开始检验
+    icon: play_circle
+    type: primary
+    permission: quality_inspection:record
+    action_ref: start_inspection
+    visible_when: "status == 'pending'"
+  complete:
+    label: 判定
+    icon: check_circle
+    type: primary
+    permission: quality_inspection:complete
+    action_ref: accept_inspection
+    visible_when: "status == 'in_progress'"
+  cancel:
+    label: 取消
+    icon: close
+    type: default
+    permission: quality_inspection:cancel
+    action_ref: cancel_inspection
+    visible_when: "status == 'pending' or status == 'in_progress'"
+
+indexes:
+  - fields: [inspection_no]
+    unique: true
+    name: uq_inspection_no
+  - fields: [source_key]
+    unique: true
+    name: uq_inspection_source_key
+  - fields: [active_scope_key]
+    unique: true
+    name: uq_inspection_active_scope
+  - fields: [org_id, status]
+    name: idx_inspection_org_status
+  - fields: [batch_id]
+    name: idx_inspection_batch
+  - fields: [serial_id]
+    name: idx_inspection_serial
+  - fields: [item_id]
+    name: idx_inspection_item
+  - fields: [plan_id]
+    name: idx_inspection_plan
+
+relations:
+  - id: inspection_to_org
+    name: 库存组织
+    type: reference
+    target: org
+    source_field: org_id
+    target_field: id
+    cardinality: N:1
+  - id: inspection_to_item
+    name: 物料
+    type: reference
+    target: item
+    source_field: item_id
+    target_field: id
+    cardinality: N:1
+  - id: inspection_to_uom
+    name: 单位
+    type: reference
+    target: uom
+    source_field: uom_id
+    target_field: id
+    cardinality: N:1
+  - id: inspection_to_sample_uom
+    name: 样本单位
+    type: reference
+    target: uom
+    source_field: sample_uom
+    target_field: id
+    cardinality: N:1
+  # plan_id 在 warn 策略下可为空；仍建真外键（空值不约束）
+  - id: inspection_to_plan
+    name: 检验计划
+    type: reference
+    target: inspection_plan
+    source_field: plan_id
+    target_field: id
+    cardinality: N:1
+
+# 状态目录（与 status 字段 enum_values 同口径）
+states:
+  - {code: pending, label: 待检验, category: initial, seq: 1}
+  - {code: in_progress, label: 检验中, category: normal, seq: 2}
+  - {code: accepted, label: 已接受, category: terminal, seq: 3}
+  - {code: rejected, label: 已拒收, category: terminal, seq: 4}
+  - {code: cancelled, label: 已取消, category: terminal, seq: 5}
+
+ui_view_config:
+  skip_auto_menu: true
+  showChangeHistory: true
+  list:
+    detail_mode: page
+    title: 检验单
+    description: 收货在线检验与库存临时检验
+    columns:
+      - field: inspection_no
+        width: 170
+        sortable: true
+      - field: status
+        width: 100
+        filterable: true
+        filter_type: select
+      - field: inspection_type
+        width: 110
+        filterable: true
+        filter_type: select
+      - field: item_id
+        width: 180
+        render_as: association
+        target_type: item
+        display_field: name
+      - field: batch_id
+        width: 130
+        render_as: association
+        target_type: batch
+        display_field: batch_no
+      - field: source_doc_no
+        width: 160
+      - field: lot_qty
+        width: 110
+      - field: result
+        width: 90
+      - field: disposition
+        width: 110
+      - field: inspection_date
+        width: 120
+        format: date
+        sortable: true
+    selection:
+      enabled: true
+      mode: multiple
+    searchFields: [inspection_no, source_doc_no]
+    actions:
+      - id: create
+        label: 新建检验单
+        icon: plus
+        type: primary
+        permission: quality_inspection:create
+      - id: export
+        label: 导出
+        icon: download
+        type: default
+    defaultSort:
+      field: inspection_no
+      order: desc
+  form:
+    title: 检验单信息
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [inspection_no, inspection_type]
+          - fields: [status, inspection_date]
+      - title: 来源
+        columns:
+          - fields: [source_doc_type, source_doc_no]
+          - fields: [source_key]
+      - title: 对象
+        columns:
+          - fields: [org_id, item_id]
+          - fields: [batch_id, serial_id]
+          - fields: [uom_id, lot_qty]
+      - title: 抽样
+        columns:
+          - fields: [sampling_method, sample_size]
+          - fields: [sample_qty_per_unit, sampling_quantity]
+          - fields: [sample_uom, serial_disposition_mode]
+      - title: 计划快照
+        columns:
+          - fields: [plan_id, plan_version]
+          - fields: [plan_priority, plan_specificity_rank]
+          - fields: [matched_reason, policy_value]
+      - title: 判定与处置
+        columns:
+          - fields: [result, disposition]
+          - fields: [accepted_qty, rejected_qty]
+          - fields: [disposition_note]
+      - title: 其他
+        columns:
+          - fields: [started_at, ended_at]
+          - fields: [note]
+  detail:
+    layout: tabs
+    title: "检验单 {record.inspection_no}"
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields: [inspection_no, inspection_type, source_doc_type, source_doc_no,
+                 source_key, org_id, item_id, batch_id, serial_id, uom_id, lot_qty,
+                 quality_status_before, scope_type, active_scope_key,
+                 sampling_method, sample_size, sample_qty_per_unit,
+                 sampling_quantity, sample_uom, serial_disposition_mode,
+                 plan_id, plan_version, plan_priority, plan_specificity_rank,
+                 matched_reason, policy_value, status, result, disposition,
+                 disposition_note, accepted_qty, rejected_qty, inspection_date,
+                 started_at, ended_at, note, created_at, updated_at]
+  child_sections:
+    - child_object: inspection_line
+      title: 检验结果
+      display: tab
+      pageSize: 20
+      useMetaList: true
+      enableDetail: true
+      enableAutoCrud: true
+
+category_config:
+  create_permission: quality_inspection:create
+  update_permission: quality_inspection:record
+  delete_permission: quality_inspection:cancel
+  owner_auto_permission: false

@@ -172,6 +172,9 @@ REJECTION_DISPOSITIONS = ('return_to_supplier', 'concession', 'scrap', 'rework')
 
 TOLERANCE_PARAM = 'receipt_over_tolerance_percent'
 
+#: [QUALITY 2026-11-22] 检验触发策略（§17.11.5）：inherit / force_on / force_off
+INSPECTION_MODE_PARAM = 'quality.inspection.mode'
+
 #: 已过账后不可删除的抬头状态（R-RC-13）
 UNDELETABLE_STATUSES = (STATUS_POSTED, STATUS_REVERSED)
 
@@ -1294,6 +1297,10 @@ class ReceiptService:
         self._mark_lines_posted(header['id'], now)
         self._mark_header_posted(header['id'], actual_arrival_date, now)
 
+        # 5.5 [QUALITY 2026-11-22] 收货建检：同事务、库存分录之前、服务行过滤之后
+        #     （§17.13.5-a / T0-25：无库存落点不建单；block 策略抛错即整单回滚）
+        self._create_quality_inspections(header, checked)
+
         # 6. 库存过账（同事务；开关关闭时内部自动跳过）
         #    · standard：入库 RCV_PO，边规则 receipt_line_to_inventory_txn；
         #    · 退货    ：走 `_post_reverse_receipt` / `_post_reverse_delivery`
@@ -1659,15 +1666,26 @@ class ReceiptService:
             receipt_no = self.allocate_reversal_no(header['id'], receipt_date)
 
         from meta.core.reversal_orchestrator import ReversalError, execute
+        from meta.services.quality_inspection_service import (
+            QualityInspectionService)
+        from meta.services.quality_decision import QualityError
         try:
-            outcome = execute(
-                self.ds, schema_id='receipt', doc_id=header['id'],
-                reason=remark or ('红冲 %s' % header.get('receipt_no')),
-                params={'receipt_date': receipt_date,
-                        'receipt_no': receipt_no,
-                        'remark': remark})
+            with self.ds.transaction():
+                # §5.5：先作废 pending 检验；in_progress / 有结果 → 409 阻断冲销
+                if self._quality_tables_ready():
+                    QualityInspectionService(self.ds).void_for_source(
+                        'receipt', header['id'])
+                outcome = execute(
+                    self.ds, schema_id='receipt', doc_id=header['id'],
+                    reason=remark or ('红冲 %s' % header.get('receipt_no')),
+                    params={'receipt_date': receipt_date,
+                            'receipt_no': receipt_no,
+                            'remark': remark})
         except ReversalError as error:
             raise self._map_reversal_error(error) from error
+        except QualityError as error:
+            raise ReceiptError(str(error), field_name='status',
+                               rule=error.code) from error
 
         document = outcome.document or {}
         result = {
@@ -2031,6 +2049,112 @@ class ReceiptService:
                 'line_ids': [line['id'] for line, _ in source_items],
                 'schedules': [], 'returned_schedules': [], 'order_ids': [],
                 'transaction_date': date}
+
+    # ------------------------------------------------------------ 质量建检
+    def _resolve_serial_id(self, org_id: Any, item_id: Any,
+                           serial_no: Any) -> Optional[int]:
+        """收货行 serial_no → 序列 id（无匹配返回 None，不阻断过账）。"""
+        if _blank(serial_no) or _blank(item_id):
+            return None
+        rows = self._scoped_query(
+            'serial_numbers',
+            'SELECT id FROM serial_numbers WHERE item_id = ? AND serial_no = ?',
+            [item_id, serial_no])
+        return rows[0]['id'] if rows else None
+
+    def _quality_tables_ready(self) -> bool:
+        """质量表未部署（老库 / 精简测试库）时静默跳过建检。"""
+        try:
+            rows = self.ds.query(
+                "SELECT name FROM sqlite_master WHERE type='table' AND name IN "
+                "('items', 'inspections', 'inspection_lines')", [])
+        except Exception as exc:  # noqa: BLE001
+            logger.debug('[receipt] 质量表探测失败: %s', exc)
+            return False
+        return len(rows) >= 3
+
+    def _resolve_inspection_required(self, item_id: Any,
+                                     header: Dict[str, Any]) -> bool:
+        """三值解析（§17.11.5）：force_on / force_off / inherit→items 列。"""
+        try:
+            rows = self._scoped_query(
+                'items',
+                'SELECT inspection_required, item_group_id FROM items WHERE id = ?',
+                [item_id])
+        except Exception as exc:  # noqa: BLE001 - v344a 前无该列
+            logger.debug('[receipt] 读取物料检验开关失败: %s', exc)
+            return False
+        if not rows:
+            return False
+        item = rows[0]
+        mode = 'inherit'
+        try:
+            from meta.services.control_parameter_service import (
+                ControlParameterResolver)
+            mode = ControlParameterResolver(self.ds).resolve(
+                INSPECTION_MODE_PARAM,
+                {'org_id': header.get('inventory_org_id') or header.get('org_id'),
+                 'document_type_id': header.get('document_type_id'),
+                 'item_group_id': item.get('item_group_id')})
+        except Exception as exc:  # noqa: BLE001 - 参数表缺失时按物料默认值
+            logger.debug('[receipt] 读取检验模式失败，回落 inherit: %s', exc)
+        mode = str(mode or 'inherit').strip().lower()
+        if mode == 'force_on':
+            return True
+        if mode == 'force_off':
+            return False
+        return bool(item.get('inspection_required'))
+
+    def _create_quality_inspections(self, header: Dict[str, Any],
+                                    checked: List[Dict[str, Any]]) -> None:
+        """收货过账内建检（同事务；服务行 / 零净收 / 无落点均跳过）。"""
+        from meta.services.quality_inspection_service import (
+            QualityInspectionService)
+        from meta.services.quality_decision import QualityError
+
+        if not self._quality_tables_ready():
+            return
+        org_id = header.get('inventory_org_id') or header.get('org_id')
+        service_item_ids = self._service_item_ids(
+            [(item.get('line') or {}).get('item_id') for item in checked])
+        rows = []
+        for item in checked:
+            line = item.get('line') or {}
+            net = float(item.get('net') or 0)
+            if net <= 0:
+                continue
+            if str(line.get('item_id')) in service_item_ids:
+                continue
+            if (item.get('schedule') or {}).get('schedule_kind') == \
+                    SCHEDULE_KIND_SERVICE:
+                continue
+            if not self._resolve_inspection_required(line.get('item_id'), header):
+                continue
+            batch_id = self._resolve_batch_id(
+                org_id, line.get('item_id'), line.get('lot_no'))
+            serial_id = self._resolve_serial_id(
+                org_id, line.get('item_id'), line.get('serial_no'))
+            if batch_id is None and serial_id is None and line.get('id') is None:
+                # T0-25：无库存落点（批次 / 序列 / 来源行）不建单
+                continue
+            rows.append({
+                'line_id': line.get('id'), 'org_id': org_id,
+                'item_id': line.get('item_id'), 'batch_id': batch_id,
+                'serial_id': serial_id, 'uom_id': line.get('uom_id'),
+                'net_qty': net, 'supplier_id': header.get('supplier_id'),
+                'supplier_site_id': header.get('supplier_site_id'),
+                'inspection_required': True,
+                'receipt_no': header.get('receipt_no'),
+            })
+        if not rows:
+            return
+        try:
+            QualityInspectionService(self.ds).create_from_receipt(
+                header['id'], user_id=header.get('created_by'), lines=rows)
+        except QualityError as error:
+            # no_plan_policy=block / 重复未完结 → 抛业务错误，整单回滚
+            raise ReceiptError(str(error), field_name='quality',
+                               rule=error.code) from error
 
     # ------------------------------------------------------------- 库存过账
     def _service_item_ids(self, item_ids: List[Any]) -> set:

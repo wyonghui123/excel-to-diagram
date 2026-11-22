@@ -1,0 +1,281 @@
+# 检验计划行（Inspection Plan Line）—— 质量检验 P0
+# 依据: docs/specs/spec-quality-inspection-p0-2026-11-21.md §3.4 / §17.15.5
+#
+# 父子关系:
+#   parent_object=inspection_plan，父字段 plan_id；
+#   通过 inspection_plan.yaml 的 child_sections 挂载，本对象不单独成菜单。
+#
+# 行口径:
+#   · 覆盖值（target / 上下限 / uom / is_required）为空 = 继承检验项。
+#   · 仅 draft 可增删改；approved / on_hold 只读。
+
+id: inspection_plan_line
+name: 检验计划行
+table_name: inspection_plan_lines
+description: 检验计划行（检验项 + 覆盖值）
+display_name_field: line_no
+parent_object: inspection_plan
+
+hierarchy:
+  parent_field: plan_id
+
+authorization:
+  check: true
+  permissions:
+    read: quality_plan:manage
+    list: quality_plan:manage
+    create: quality_plan:manage
+    update: quality_plan:manage
+    delete: quality_plan:manage
+
+import_export:
+  auto_crud: false
+
+semantics:
+  meaning: 检验计划行
+  category: business_document_line
+  business_key: []
+  aliases:
+    - 计划行
+    - 检验计划检验项
+    - Inspection Plan Line
+
+deletion_policy:
+  mode: cascade
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+org_scope:
+  mode: chain
+  via: plan_id
+  host: inspection_plan
+  field: org_id
+  function: inventory
+  write_check: true
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: plan_id
+    name: 检验计划
+    type: integer
+    db_column: plan_id
+    required: true
+    description: 所属检验计划（父字段）
+    semantics:
+      meaning: 所属检验计划
+      display:
+        type: association
+        target_type: inspection_plan
+        display_field: plan_no
+    ui:
+      widget: select
+      relation: inspection_plan
+      hidden_in_form: true
+
+  - id: line_no
+    name: 行号
+    type: integer
+    db_column: line_no
+    required: true
+    description: 计划内行号（10 起、步长 10；与检验行保持一致）
+    semantics:
+      meaning: 行号
+      searchable: true
+
+  - id: characteristic_id
+    name: 检验项
+    type: integer
+    db_column: characteristic_id
+    required: true
+    description: 检验项引用（仅 draft 可改）
+    semantics:
+      meaning: 检验项引用
+      display:
+        type: association
+        target_type: inspection_characteristic
+        display_field: name
+      filterable: true
+      filter_type: relation
+      filter_label: 检验项
+    ui:
+      widget: select
+      relation: inspection_characteristic
+
+  - id: target_value
+    name: 目标值覆盖
+    type: string
+    db_column: target_value
+    nullable: true
+    max_length: 80
+    description: 空 = 继承检验项目标值
+    semantics:
+      meaning: 目标值覆盖
+    ui:
+      widget: input
+
+  - id: lower_limit
+    name: 下限覆盖
+    type: number
+    db_column: lower_limit
+    nullable: true
+    description: 空 = 继承检验项下限；继承后必须 lower ≤ upper
+    semantics:
+      meaning: 规格下限覆盖
+    ui:
+      widget: number
+
+  - id: upper_limit
+    name: 上限覆盖
+    type: number
+    db_column: upper_limit
+    nullable: true
+    description: 空 = 继承检验项上限
+    semantics:
+      meaning: 规格上限覆盖
+    ui:
+      widget: number
+
+  - id: uom_id
+    name: 单位覆盖
+    type: integer
+    db_column: uom_id
+    nullable: true
+    description: 空 = 继承检验项单位
+    semantics:
+      meaning: 单位覆盖
+      display:
+        type: association
+        target_type: uom
+        display_field: name
+    ui:
+      widget: select
+      relation: uom
+      clearable: true
+
+  - id: is_required
+    name: 是否必填覆盖
+    type: boolean
+    db_column: is_required
+    nullable: true
+    description: 空 = 继承检验项是否必填
+    semantics:
+      meaning: 必填标记覆盖
+    ui:
+      widget: switch
+
+  - id: note
+    name: 行备注
+    type: text
+    db_column: note
+    nullable: true
+    description: 行说明
+    semantics:
+      meaning: 行备注
+      searchable: true
+    ui:
+      widget: textarea
+
+indexes:
+  - fields: [plan_id, line_no]
+    unique: true
+    name: uq_inspection_plan_line_no
+  - fields: [plan_id, characteristic_id]
+    unique: true
+    name: uq_inspection_plan_line_characteristic
+  - fields: [characteristic_id]
+    name: idx_inspection_plan_line_characteristic
+
+relations:
+  - id: inspection_plan_line_to_header
+    name: 检验计划
+    type: reference
+    target: inspection_plan
+    source_field: plan_id
+    target_field: id
+    cardinality: N:1
+  - id: inspection_plan_line_to_characteristic
+    name: 检验项
+    type: reference
+    target: inspection_characteristic
+    source_field: characteristic_id
+    target_field: id
+    cardinality: N:1
+  - id: inspection_plan_line_to_uom
+    name: 单位
+    type: reference
+    target: uom
+    source_field: uom_id
+    target_field: id
+    cardinality: N:1
+
+ui_view_config:
+  skip_auto_menu: true
+  list:
+    detail_mode: drawer
+    title: 检验计划行
+    columns:
+      - field: line_no
+        width: 80
+        sortable: true
+      - field: characteristic_id
+        width: 220
+        render_as: association
+        target_type: inspection_characteristic
+        display_field: name
+      - field: target_value
+        width: 130
+      - field: lower_limit
+        width: 110
+      - field: upper_limit
+        width: 110
+      - field: uom_id
+        width: 110
+        render_as: association
+        target_type: uom
+        display_field: name
+      - field: is_required
+        width: 100
+      - field: note
+        width: 180
+    selection:
+      enabled: true
+      mode: multiple
+    searchFields: [note]
+    actions: []
+  form:
+    title: 检验计划行
+    layout: vertical
+    sections:
+      - title: 检验项
+        columns:
+          - fields: [line_no, characteristic_id]
+      - title: 覆盖值（空 = 继承检验项）
+        columns:
+          - fields: [target_value]
+          - fields: [lower_limit, upper_limit]
+          - fields: [uom_id, is_required]
+      - title: 其他
+        columns:
+          - fields: [note]

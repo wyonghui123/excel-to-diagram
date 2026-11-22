@@ -116,6 +116,8 @@ from meta.api.export_import_api import export_import_bp
 from meta.api.consignment_settlement_api import consignment_settlement_bp
 # [CUSTOMER_CONSIGNMENT 2026-11-21] /api/v1/customer-consignment/*（两处启动路径同址登记）。
 from meta.api.customer_consignment_api import customer_consignment_bp
+# [QUALITY 2026-11-22] /api/v1/quality/inspections/*（两处启动路径同址登记）。
+from meta.api.quality_inspection_api import quality_inspection_bp
 from meta.api.stats_api import stats_bp
 from meta.api.schema_api import schema_bp
 from meta.api.notification_api import (
@@ -1192,6 +1194,7 @@ def create_app(db_path=None):
     app.register_blueprint(export_import_bp)
     app.register_blueprint(consignment_settlement_bp)
     app.register_blueprint(customer_consignment_bp)
+    app.register_blueprint(quality_inspection_bp)
     app.register_blueprint(stats_bp)
     app.register_blueprint(schema_bp)
     app.register_blueprint(auth_bp)
@@ -1493,6 +1496,9 @@ def create_app(db_path=None):
         # 缺白名单会被本中间件误判为 410（实测 GET /api/v1/attachments/by-target → 410）。
         'attachments',       # /api/v1/attachments、/attachments/by-target 等
         'attachment-links',  # /api/v1/attachment-links/<id>（解绑）
+        # [质量检验 P0 2026-11-22] 质量检验是独立 Blueprint 的域内命令端点
+        # （建单/开始/录结果/判定/取消），非 BO CRUD；缺白名单会被误判为 410。
+        'quality',           # /api/v1/quality/inspections/*
     }
 
     # v1.4 P8 Sunset (2026-06-05): 应当 sunset 到 v2 的主表 CRUD 资源

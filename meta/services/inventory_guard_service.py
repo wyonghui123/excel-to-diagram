@@ -19,6 +19,8 @@ import logging
 from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, Optional
 
+from meta.services.quality_gate_service import RELEASABLE_ONLY
+
 logger = logging.getLogger(__name__)
 
 #: 错误码（与 spec 9.3 错误码表一致）
@@ -43,6 +45,22 @@ CONSIGN_SITE_ACTION_DENIED = 'CONSIGN_SITE_ACTION_DENIED'
 
 DAILY_STATUSES = ('unrestricted',)
 ALL_STATUSES = ('unrestricted', 'inspection', 'blocked')
+
+
+def _quality_action(movement_type: Optional[str], direction: str) -> str:
+    """移动类型 → 质量动作（§17.11.3 分级）。
+
+    调拨 / 盘点 / 报废属 FREE_PASS（状态保持）；其余出库按 issue 处理，
+    入账动作不做质量断言。
+    """
+    code = str(movement_type or '').upper()
+    if 'TRANSFER' in code:
+        return 'transfer_out' if direction == 'out' else 'transfer_in'
+    if 'COUNT' in code:
+        return 'count'
+    if 'SCRAP' in code:
+        return 'scrap'
+    return 'issue' if direction == 'out' else 'receipt'
 
 #: 寄售直接消耗：供应商寄售段（带所有权方）或客户现场仓自有段（无所有权方）单边出库
 CONSIGN_CONSUME_TYPE = 'CONSIGN_CONSUME'
@@ -191,7 +209,8 @@ class InventoryGuardService:
 
     def resolve_batch(self, batch_id: Any, item_id: Any, org_id: Any,
                       direction: str, stock_status: str = 'unrestricted',
-                      allow_blocked: bool = False) -> Optional[Dict[str, Any]]:
+                      allow_blocked: bool = False,
+                      movement_type: Optional[str] = None) -> Optional[Dict[str, Any]]:
         if _blank(batch_id):
             return None
         rows = self.ds.query(
@@ -211,16 +230,30 @@ class InventoryGuardService:
                  'batch_item_id': batch.get('item_id'),
                  'batch_org_id': batch.get('org_id')})
         quality = (batch.get('quality_status') or 'unrestricted')
-        # INV-4 FR-009：批次冻结只拦截 unrestricted 桶的日常出库；
-        # 非可用桶（inspection / blocked）的报废、盘亏、状态转移允许执行。
-        blocked_scope = (direction == 'out' and quality == 'blocked'
-                         and (stock_status == 'unrestricted'
-                              or not allow_blocked))
-        if blocked_scope:
-            raise InventoryError(
-                INV_BATCH_BLOCKED,
-                '批次 %s 已冻结，禁止出库' % batch['batch_no'],
-                {'batch_id': batch_id, 'quality_status': quality})
+        # [QUALITY 2026-11-22] 按移动类型分级（§17.11.3）：
+        #   领料/消耗/发货 → 必须 unrestricted；调拨/盘点/报废放行（状态保持）。
+        action = _quality_action(movement_type, direction)
+        if action in RELEASABLE_ONLY:
+            # allow_blocked + 非可用桶 = 处理该冻结桶自身（如报废 blocked 桶）
+            if quality != 'unrestricted' and not (
+                    allow_blocked and stock_status != 'unrestricted'):
+                raise InventoryError(
+                    INV_BATCH_BLOCKED,
+                    '批次 %s 质量状态为 %s，禁止 %s'
+                    % (batch['batch_no'], quality, movement_type or '出库'),
+                    {'batch_id': batch_id, 'quality_status': quality,
+                     'movement_type': movement_type})
+        else:
+            # INV-4 FR-009：未知移动类型沿用旧口径，仅拦 blocked 的可用桶出库
+            blocked_scope = (not movement_type and direction == 'out'
+                             and quality == 'blocked'
+                             and (stock_status == 'unrestricted'
+                                  or not allow_blocked))
+            if blocked_scope:
+                raise InventoryError(
+                    INV_BATCH_BLOCKED,
+                    '批次 %s 已冻结，禁止出库' % batch['batch_no'],
+                    {'batch_id': batch_id, 'quality_status': quality})
         return batch
 
     def resolve_type(self, code_or_id: Any) -> Dict[str, Any]:
@@ -317,7 +350,8 @@ class InventoryGuardService:
         batch = self.resolve_batch(
             entry.get('batch_id'), entry.get('item_id'),
             entry.get('org_id'), direction, stock_status,
-            allow_blocked=allow_blocked_batch)
+            allow_blocked=allow_blocked_batch,
+            movement_type=txn_type.get('code'))
         base_qty = self.resolve_base_qty(entry.get('item_id'),
                                          entry.get('uom_id'), qty)
 

@@ -1,0 +1,875 @@
+# -*- coding: utf-8 -*-
+"""质量检验领域服务（P0）。
+
+依据: docs/specs/spec-quality-inspection-p0-2026-11-21.md
+      §17.13.4（服务契约）、§17.13.5（入口接线）、§17.15.6/.7（字段）、
+      §17.15.11（服务端校验）、§17.15.16（服务物料边界）
+
+设计约束:
+  · 服务不自开事务：conn 由 API / ReceiptService 传入，失败由调用方回滚。
+  · 状态、批次质量状态、派生数量只由本服务写；禁止前端 / 通用 CRUD 直改。
+  · 判定纯函数在 quality_decision.py；本模块只做读写与编排。
+  · 物料可用性唯一真源 = batches.quality_status / serial_numbers.quality_status。
+"""
+
+from __future__ import annotations
+
+import logging
+import sqlite3
+import uuid
+from datetime import date, datetime
+from typing import Any, Iterable, Mapping, Optional, Sequence
+
+from meta.services import quality_decision as decision
+from meta.services.quality_decision import QualityError
+
+logger = logging.getLogger(__name__)
+
+#: 未完结状态
+OPEN_STATUSES = ('pending', 'in_progress')
+#: 终态
+FINAL_STATUSES = ('accepted', 'rejected', 'cancelled')
+#: 检验类型 ↔ 来源类型
+SOURCE_INSPECTION_TYPE = {
+    'receipt': 'receiving',
+    'delivery': 'receiving',
+    'inventory': 'inventory',
+    'manual': 'inventory',
+    'production': 'production',
+}
+
+INSPECTION_COLUMNS = (
+    'id', 'inspection_no', 'inspection_type', 'source_doc_type', 'source_doc_id',
+    'source_line_id', 'source_doc_no', 'source_key', 'org_id', 'item_id',
+    'batch_id', 'serial_id', 'uom_id', 'lot_qty', 'quality_status_before',
+    'scope_type', 'active_scope_key', 'sampling_method', 'sample_size',
+    'sample_qty_per_unit', 'sample_uom', 'serial_disposition_mode',
+    'plan_id', 'plan_version', 'plan_priority', 'plan_specificity_rank',
+    'matched_reason', 'policy_value', 'status', 'result', 'disposition',
+    'disposition_note', 'inspection_date', 'started_at', 'ended_at', 'note',
+)
+
+LINE_COLUMNS = (
+    'id', 'inspection_id', 'line_no', 'sample_no', 'characteristic_id',
+    'characteristic_code', 'characteristic_name', 'data_type', 'severity',
+    'is_required', 'target_value', 'lower_limit', 'upper_limit', 'uom_id',
+    'result_value', 'result_note', 'result_state',
+)
+
+PLAN_COLUMNS = (
+    'id', 'plan_no', 'inspection_type', 'org_id', 'item_id', 'item_category_id',
+    'supplier_id', 'supplier_site_id', 'priority', 'version', 'status',
+    'approved_scope_key',
+)
+
+
+def _now() -> str:
+    return datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+
+
+def _today() -> str:
+    return date.today().isoformat()
+
+
+def _exec(conn: Any, sql: str, params: Sequence = ()) -> Any:
+    return conn.execute(sql, tuple(params)) if params else conn.execute(sql)
+
+
+def _rows(conn: Any, sql: str, params: Sequence = ()) -> list:
+    cursor = _exec(conn, sql, params)
+    if hasattr(cursor, 'fetchall'):
+        return list(cursor.fetchall())
+    return list(cursor or [])
+
+
+def _row(conn: Any, sql: str, params: Sequence = ()) -> Optional[Any]:
+    rows = _rows(conn, sql, params)
+    return rows[0] if rows else None
+
+
+def _dict(row: Any, columns: Sequence[str]) -> dict:
+    if row is None:
+        return {}
+    if hasattr(row, 'keys'):
+        return {key: row[key] for key in columns if key in row.keys()}
+    return dict(zip(columns, row))
+
+
+def _bool(value: Any) -> bool:
+    if isinstance(value, bool):
+        return value
+    if value in (None, ''):
+        return False
+    return str(value).strip().lower() in decision.TRUE_TOKENS
+
+
+def _qty(value: Any, field: str) -> Any:
+    return decision.to_decimal(value, field, 6)
+
+
+class QualityInspectionService:
+    """检验单读写 + 判定编排。"""
+
+    def __init__(self, conn: Any):
+        self.conn = conn
+
+    # ──────────────────────────────────────────────────────────────
+    # 读取工具
+    # ──────────────────────────────────────────────────────────────
+
+    def _select_inspection(self, inspection_id) -> Optional[dict]:
+        row = _row(self.conn,
+                   'SELECT %s FROM inspections WHERE id=?' % ', '.join(INSPECTION_COLUMNS),
+                   (inspection_id,))
+        return _dict(row, INSPECTION_COLUMNS) or None
+
+    def _require_inspection(self, inspection_id) -> dict:
+        inspection = self._select_inspection(inspection_id)
+        if not inspection:
+            raise QualityError('QUALITY_NOT_FOUND',
+                               '检验单不存在: {0!r}'.format(inspection_id))
+        return inspection
+
+    def _lines(self, inspection_id) -> list:
+        rows = _rows(
+            self.conn,
+            'SELECT %s FROM inspection_lines WHERE inspection_id=? ORDER BY line_no, sample_no'
+            % ', '.join(LINE_COLUMNS), (inspection_id,))
+        return [_dict(row, LINE_COLUMNS) for row in rows]
+
+    # ──────────────────────────────────────────────────────────────
+    # 编号 / 范围键
+    # ──────────────────────────────────────────────────────────────
+
+    @staticmethod
+    def _next_no(conn: Any, table: str, field: str, prefix: str,
+                 business_date: str) -> str:
+        month = str(business_date or _today())[:7].replace('-', '')
+        like = '{0}-{1}-%'.format(prefix, month)
+        row = _row(conn,
+                   'SELECT {0} FROM {1} WHERE {0} LIKE ? ORDER BY {0} DESC LIMIT 1'
+                   .format(field, table), (like,))
+        seq = 1
+        if row:
+            try:
+                seq = int(str(row[0]).rsplit('-', 1)[-1]) + 1
+            except (TypeError, ValueError):
+                seq = 1
+        return '{0}-{1}-{2:06d}'.format(prefix, month, seq)
+
+    @staticmethod
+    def build_scope_key(*, org_id, item_id, batch_id=None, serial_id=None) -> Optional[str]:
+        if batch_id not in (None, ''):
+            return '{0}|{1}|batch:{2}'.format(org_id, item_id, batch_id)
+        if serial_id not in (None, ''):
+            return '{0}|{1}|serial:{2}'.format(org_id, item_id, serial_id)
+        return None
+
+    @staticmethod
+    def build_plan_scope_key(plan: Mapping) -> str:
+        def norm(value):
+            return '*' if value in (None, '') else str(value)
+        return '|'.join((
+            norm(plan.get('org_id')),
+            norm(plan.get('item_id')),
+            norm(plan.get('item_category_id')),
+            norm(plan.get('supplier_id')),
+            norm(plan.get('supplier_site_id')),
+            norm(plan.get('inspection_type')),
+        ))
+
+    # ──────────────────────────────────────────────────────────────
+    # 计划解析
+    # ──────────────────────────────────────────────────────────────
+
+    def resolve_plan(self, *, org_id, item_id, item_category_id=None,
+                     supplier_id=None, supplier_site_id=None,
+                     inspection_type: str = 'receiving',
+                     on_date: Optional[str] = None) -> Optional[dict]:
+        """按组织+物料/类别+供应商匹配已批准计划；返回最佳命中或 None。"""
+        if on_date is None:
+            on_date = _today()
+        rows = _rows(
+            self.conn,
+            'SELECT %s FROM inspection_plans '
+            'WHERE status=\'approved\' AND org_id=? AND inspection_type=? '
+            'AND (item_id=? OR (item_id IS NULL AND item_category_id=?)) '
+            'AND (supplier_id IS NULL OR supplier_id=?) '
+            "AND (supplier_site_id IS NULL OR supplier_site_id=?)"
+            % ', '.join(PLAN_COLUMNS),
+            (org_id, inspection_type, item_id,
+             item_category_id if item_category_id not in (None, '') else -1,
+             supplier_id if supplier_id not in (None, '') else -1,
+             supplier_site_id if supplier_site_id not in (None, '') else -1))
+        if not rows:
+            return None
+
+        candidates = []
+        for row in rows:
+            plan = _dict(row, PLAN_COLUMNS)
+            rank, reason = self._specificity(plan)
+            candidates.append((int(plan.get('priority') or 100), rank,
+                               int(plan.get('id')), plan, reason))
+        candidates.sort(key=lambda item: (item[0], item[1], item[2]))
+        _, rank, _, plan, reason = candidates[0]
+        return {
+            'plan_id': plan['id'],
+            'plan_version': plan.get('version'),
+            'priority': plan.get('priority'),
+            'specificity_rank': rank,
+            'matched_reason': reason,
+            'plan': plan,
+        }
+
+    @staticmethod
+    def _specificity(plan: Mapping):
+        has_item = plan.get('item_id') not in (None, '')
+        has_site = plan.get('supplier_site_id') not in (None, '')
+        has_supplier = plan.get('supplier_id') not in (None, '')
+        if has_item and has_site:
+            return 1, 'item_supplier_site'
+        if has_item and has_supplier:
+            return 2, 'item_supplier'
+        if has_item:
+            return 3, 'item'
+        return 4, 'item_category'
+
+    def no_plan_policy(self, org_id=None) -> str:
+        """读取控制参数 quality.inspection.no_plan_policy（组织级优先，默认 block）。"""
+        sql = (
+            'SELECT v.value FROM control_parameter_values v '
+            'JOIN control_parameter_defs d ON d.id = v.control_parameter_id '
+            "WHERE d.code='quality.inspection.no_plan_policy' AND v.status='active' "
+            'AND (v.org_id=? OR v.org_id IS NULL) '
+            'ORDER BY (v.org_id IS NULL) ASC, v.specificity_rank ASC LIMIT 1'
+        )
+        try:
+            row = _row(self.conn, sql, (org_id,))
+        except Exception as exc:  # noqa: BLE001 - 精简库/旧参数表结构
+            logger.debug('[quality] 读取无计划策略失败，回落 block: %s', exc)
+            row = None
+        value = str(row[0]).strip().lower() if row else 'block'
+        return value if value in ('block', 'warn', 'skip') else 'block'
+
+    # ──────────────────────────────────────────────────────────────
+    # 前置守卫
+    # ──────────────────────────────────────────────────────────────
+
+    def _item_type(self, item_id) -> Optional[str]:
+        """物料类型；老库无 item_type 列时返回 None（按实物处理）。"""
+        try:
+            row = _row(self.conn, 'SELECT item_type FROM items WHERE id=?', (item_id,))
+        except Exception as exc:  # noqa: BLE001 - v344a 前 / 精简库无该列
+            logger.debug('[quality] items.item_type 不可读: %s', exc)
+            return None
+        return str(row[0] or '') if row else None
+
+    def _assert_item_testable(self, item_id) -> None:
+        if not _row(self.conn, 'SELECT 1 FROM items WHERE id=?', (item_id,)):
+            raise QualityError('QUALITY_NOT_FOUND', '物料不存在: {0!r}'.format(item_id),
+                               'item_id')
+        if self._item_type(item_id) == 'service':
+            raise QualityError(
+                'QUALITY_SERVICE_ITEM',
+                '服务物料不建立检验单（P0 仅支持实物 item_type=goods）', 'item_id')
+
+    def _is_service_item(self, item_id) -> bool:
+        """批量入口用：服务物料不建检验单（按 P0 边界跳过，不报错）。"""
+        return self._item_type(item_id) == 'service'
+
+    def assert_no_active(self, *, org_id, item_id, batch_id=None,
+                         serial_id=None) -> None:
+        scope_key = self.build_scope_key(
+            org_id=org_id, item_id=item_id, batch_id=batch_id, serial_id=serial_id)
+        if not scope_key:
+            return
+        row = _row(self.conn,
+                   'SELECT id FROM inspections WHERE active_scope_key=? '
+                   'AND status IN (?, ?)', (scope_key,) + OPEN_STATUSES)
+        if row:
+            raise QualityError(
+                'QUALITY_DUPLICATE_ACTIVE',
+                '该批次/序列已有未完结检验单: {0}'.format(row[0]), 'active_scope_key',
+                {'inspection_id': row[0]})
+
+    def _quality_status(self, *, batch_id=None, serial_id=None) -> str:
+        if batch_id not in (None, ''):
+            row = _row(self.conn, 'SELECT quality_status FROM batches WHERE id=?',
+                       (batch_id,))
+            if row is None:
+                raise QualityError('QUALITY_NOT_FOUND', '批次不存在: {0!r}'.format(batch_id),
+                                   'batch_id')
+            return str(row[0] or 'unrestricted')
+        if serial_id not in (None, ''):
+            row = _row(self.conn, 'SELECT quality_status FROM serial_numbers WHERE id=?',
+                       (serial_id,))
+            if row is None:
+                raise QualityError('QUALITY_NOT_FOUND',
+                                   '序列号不存在: {0!r}'.format(serial_id), 'serial_id')
+            return str(row[0] or 'unrestricted')
+        return 'unrestricted'
+
+    def freeze_material(self, *, batch_id=None, serial_id=None) -> str:
+        """把物料置为 inspection（blocked 不回退），返回原状态。"""
+        before = self._quality_status(batch_id=batch_id, serial_id=serial_id)
+        if batch_id not in (None, ''):
+            _exec(self.conn,
+                  "UPDATE batches SET quality_status='inspection' "
+                  "WHERE id=? AND quality_status<>'blocked'", (batch_id,))
+        elif serial_id not in (None, ''):
+            _exec(self.conn,
+                  "UPDATE serial_numbers SET quality_status='inspection' "
+                  "WHERE id=? AND quality_status<>'blocked'", (serial_id,))
+        return before
+
+    def set_material_status(self, *, batch_id=None, serial_id=None,
+                            status: str = 'unrestricted') -> None:
+        if status not in ('unrestricted', 'inspection', 'blocked'):
+            raise QualityError('QUALITY_STATE_INVALID',
+                               '非法物料质量状态: {0!r}'.format(status))
+        if batch_id not in (None, ''):
+            _exec(self.conn, 'UPDATE batches SET quality_status=? WHERE id=?',
+                  (status, batch_id))
+        elif serial_id not in (None, ''):
+            _exec(self.conn, 'UPDATE serial_numbers SET quality_status=? WHERE id=?',
+                  (status, serial_id))
+
+    # ──────────────────────────────────────────────────────────────
+    # 建单
+    # ──────────────────────────────────────────────────────────────
+
+    def _snapshot_lines(self, plan_line_rows: Iterable[Mapping]) -> list:
+        lines = []
+        for index, row in enumerate(plan_line_rows, start=1):
+            item = dict(row)
+            uom_id = item.get('uom_id')
+            is_required = item.get('is_required')
+            lines.append({
+                'line_no': item.get('line_no') or index * 10,
+                'sample_no': 1,
+                'characteristic_id': item['characteristic_id'],
+                'characteristic_code': item.get('characteristic_code'),
+                'characteristic_name': item.get('characteristic_name'),
+                'data_type': item.get('data_type'),
+                'severity': item.get('severity') or 'major',
+                'is_required': 1 if is_required in (None, '') else (
+                    1 if _bool(is_required) else 0),
+                'target_value': item.get('override_target')
+                if item.get('override_target') not in (None, '')
+                else item.get('target_value'),
+                'lower_limit': item.get('override_lower')
+                if item.get('override_lower') not in (None, '')
+                else item.get('lower_limit'),
+                'upper_limit': item.get('override_upper')
+                if item.get('override_upper') not in (None, '')
+                else item.get('upper_limit'),
+                'uom_id': uom_id if uom_id not in (None, '') else item.get('default_uom_id'),
+            })
+        return lines
+
+    def _plan_lines(self, plan_id) -> list:
+        cursor = _exec(
+            self.conn,
+            'SELECT l.line_no, l.characteristic_id, '
+            'l.target_value AS override_target, '
+            'l.lower_limit AS override_lower, l.upper_limit AS override_upper, '
+            'l.uom_id, l.is_required, '
+            'c.code AS characteristic_code, c.name AS characteristic_name, '
+            'c.data_type, c.severity, c.target_value, c.lower_limit, '
+            'c.upper_limit, c.uom_id AS default_uom_id '
+            'FROM inspection_plan_lines l '
+            'JOIN inspection_characteristics c ON c.id = l.characteristic_id '
+            'WHERE l.plan_id=? ORDER BY l.line_no',
+            (plan_id,))
+        columns = [desc[0] for desc in cursor.description]
+        return [dict(zip(columns, row)) for row in cursor.fetchall()]
+
+    def insert_inspection(self, *, source_doc_type: str, inspection_type: str,
+                          source_doc_id=None, source_line_id=None,
+                          source_doc_no=None, source_key=None,
+                          org_id, item_id, batch_id=None, serial_id=None,
+                          uom_id=None, lot_qty, scope_type: str,
+                          snapshot: Optional[Mapping] = None,
+                          lines: Optional[Sequence[Mapping]] = None,
+                          supplier_id=None, supplier_site_id=None,
+                          sample_uom=None, serial_disposition_mode: str = 'lot',
+                          inspection_date=None, user_id=None,
+                          check_active: bool = True) -> dict:
+        """插入检验单 + 行快照；返回 {inspection_id, inspection_no, quality_status_before}。"""
+        if snapshot and str(snapshot.get('sampling_method') or 'full') != 'full':
+            raise QualityError('QUALITY_SAMPLING_NOT_SUPPORTED',
+                               'P0 仅支持全检（sampling_method=full）')
+        if batch_id in (None, '') and serial_id in (None, '') and source_line_id in (None, ''):
+            raise QualityError('QUALITY_NO_INVENTORY_ANCHOR',
+                               '至少需要一个库存落点（批次 / 序列 / 来源行）')
+
+        self._assert_item_testable(item_id)
+        lot = _qty(lot_qty, 'lot_qty')
+        if lot <= 0:
+            raise QualityError('QUALITY_RESULT_INVALID', '检验批量必须大于 0', 'lot_qty')
+
+        scope_key = self.build_scope_key(
+            org_id=org_id, item_id=item_id, batch_id=batch_id, serial_id=serial_id)
+        active_key = scope_key
+        if check_active:
+            self.assert_no_active(org_id=org_id, item_id=item_id,
+                                  batch_id=batch_id, serial_id=serial_id)
+
+        before = self.freeze_material(batch_id=batch_id, serial_id=serial_id)
+        business_date = str(inspection_date or _today())[:10]
+        inspection_no = self._next_no(self.conn, 'inspections', 'inspection_no',
+                                      'QIN', business_date)
+        if not source_key:
+            source_key = 'manual:{0}'.format(uuid.uuid4().hex)
+
+        plan = dict(snapshot or {})
+        plan_id = plan.get('plan_id')
+        now = _now()
+        _exec(
+            self.conn,
+            'INSERT INTO inspections (inspection_no, inspection_type, source_doc_type, '
+            'source_doc_id, source_line_id, source_doc_no, source_key, org_id, item_id, '
+            'batch_id, serial_id, uom_id, lot_qty, quality_status_before, scope_type, '
+            'active_scope_key, sampling_method, sample_size, sample_qty_per_unit, '
+            'sample_uom, serial_disposition_mode, plan_id, plan_version, plan_priority, '
+            'plan_specificity_rank, matched_reason, policy_value, status, '
+            'inspection_date, created_at, created_by) '
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'full', ?, 1, ?, ?, "
+            "?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?)",
+            (inspection_no, inspection_type, source_doc_type, source_doc_id,
+             source_line_id, source_doc_no, source_key, org_id, item_id, batch_id,
+             serial_id, uom_id, float(lot), before, scope_type, active_key,
+             float(lot), sample_uom, serial_disposition_mode, plan_id,
+             plan.get('plan_version'), plan.get('priority'),
+             plan.get('specificity_rank'), plan.get('matched_reason'),
+             plan.get('policy_value'), business_date, now,
+             str(user_id) if user_id is not None else None))
+        row = _row(self.conn, 'SELECT last_insert_rowid()')
+        inspection_id = row[0]
+
+        snapshot_rows = list(lines) if lines is not None else (
+            self._snapshot_lines(self._plan_lines(plan_id)) if plan_id else [])
+        for line in snapshot_rows:
+            _exec(
+                self.conn,
+                'INSERT INTO inspection_lines (inspection_id, line_no, sample_no, '
+                'characteristic_id, characteristic_code, characteristic_name, '
+                'data_type, severity, is_required, target_value, lower_limit, '
+                'upper_limit, uom_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                (inspection_id, line.get('line_no'), line.get('sample_no') or 1,
+                 line.get('characteristic_id'), line.get('characteristic_code'),
+                 line.get('characteristic_name'), line.get('data_type'),
+                 line.get('severity') or 'major',
+                 1 if line.get('is_required') is None else int(bool(line.get('is_required'))),
+                 line.get('target_value'),
+                 line.get('lower_limit'), line.get('upper_limit'), line.get('uom_id')))
+
+        return {
+            'inspection_id': inspection_id,
+            'inspection_no': inspection_no,
+            'source_key': source_key,
+            'quality_status_before': before,
+        }
+
+    def create_manual(self, payload: Mapping, user_id=None) -> dict:
+        """手工建单（库存临时检验 / 无计划补单）。"""
+        data = dict(payload or {})
+        item_id = data.get('item_id')
+        org_id = data.get('org_id')
+        if item_id in (None, '') or org_id in (None, ''):
+            raise QualityError('QUALITY_NO_INVENTORY_ANCHOR',
+                               '手工建单必须提供 org_id 与 item_id')
+        batch_id = data.get('batch_id')
+        serial_id = data.get('serial_id')
+        if batch_id in (None, '') and serial_id in (None, ''):
+            raise QualityError('QUALITY_NO_INVENTORY_ANCHOR',
+                               '手工建单必须指定批次或序列号')
+
+        snapshot = data.get('snapshot')
+        if snapshot is None:
+            snapshot = self.resolve_plan(
+                org_id=org_id, item_id=item_id,
+                item_category_id=data.get('item_category_id'),
+                supplier_id=data.get('supplier_id'),
+                supplier_site_id=data.get('supplier_site_id'),
+                inspection_type='inventory')
+            if snapshot is not None:
+                snapshot = dict(snapshot)
+                snapshot['policy_value'] = None
+            else:
+                snapshot = {'plan_id': None,
+                            'matched_reason': 'no_plan',
+                            'policy_value': 'warn'}
+
+        scope_type = data.get('scope_type') or (
+            'batch' if batch_id not in (None, '') else 'serial_set')
+        inspection_type = data.get('inspection_type') or 'inventory'
+        result = self.insert_inspection(
+            source_doc_type='manual', inspection_type=inspection_type,
+            source_doc_id=None, source_line_id=None,
+            source_doc_no=data.get('source_doc_no'),
+            source_key=data.get('source_key'),
+            org_id=org_id, item_id=item_id, batch_id=batch_id, serial_id=serial_id,
+            uom_id=data.get('uom_id'), lot_qty=data.get('lot_qty'),
+            scope_type=scope_type, snapshot=snapshot,
+            lines=data.get('lines'), inspection_date=data.get('inspection_date'),
+            sample_uom=data.get('sample_uom'), user_id=user_id)
+        return result
+
+    def _receipt_rows(self, receipt_id) -> list:
+        """把收货行归一化为建检行（lot_no/serial_no → 批次/序列 id）。"""
+        columns = ('line_id', 'org_id', 'item_id', 'lot_no', 'serial_no',
+                   'uom_id', 'net_qty', 'supplier_id', 'supplier_site_id',
+                   'receipt_no')
+        result = []
+        for row in _rows(
+                self.conn,
+                'SELECT l.id AS line_id, d.org_id, l.item_id, l.lot_no, '
+                'l.serial_no, l.uom_id, '
+                'COALESCE(l.posted_qty, l.arrived_qty, l.planned_qty) AS net_qty, '
+                'd.supplier_id, d.supplier_site_id, '
+                'd.delivery_no AS receipt_no '
+                'FROM delivery_lines l JOIN deliveries d ON d.id = l.delivery_id '
+                'WHERE l.delivery_id=? ORDER BY l.line_no', (receipt_id,)):
+            data = _dict(row, columns)
+            data['batch_id'] = None
+            data['serial_id'] = None
+            if data.get('lot_no'):
+                found = _row(self.conn,
+                             'SELECT id FROM batches WHERE item_id=? AND org_id=? '
+                             'AND batch_no=?',
+                             (data['item_id'], data['org_id'], data['lot_no']))
+                data['batch_id'] = found[0] if found else None
+            if data.get('serial_no'):
+                found = _row(self.conn,
+                             'SELECT id FROM serial_numbers WHERE item_id=? '
+                             'AND serial_no=?',
+                             (data['item_id'], data['serial_no']))
+                data['serial_id'] = found[0] if found else None
+            flag = _row(self.conn,
+                        'SELECT inspection_required FROM items WHERE id=?',
+                        (data['item_id'],))
+            data['inspection_required'] = 1 if flag and flag[0] else 0
+            result.append(data)
+        return result
+
+    def create_from_receipt(self, receipt_id, user_id=None,
+                            lines: Optional[Sequence[Mapping]] = None) -> dict:
+        """收货单整体建检：按行构建幂等键，已存在即计 duplicates。"""
+        rows = list(lines or [])
+        if not rows:
+            rows = self._receipt_rows(receipt_id)
+        created, skipped, duplicates = [], [], []
+        for row in rows:
+            if not _bool(row.get('inspection_required')):
+                skipped.append(row.get('line_id'))
+                continue
+            if float(row.get('net_qty') or 0) <= 0:
+                skipped.append(row.get('line_id'))
+                continue
+            if self._is_service_item(row.get('item_id')):
+                skipped.append(row.get('line_id'))
+                continue
+            source_key = 'receipt_line:{0}'.format(row.get('line_id'))
+            if row.get('serial_id') not in (None, ''):
+                source_key += ':{0}'.format(row['serial_id'])
+            exists = _row(self.conn,
+                          'SELECT id FROM inspections WHERE source_key=?', (source_key,))
+            if exists:
+                duplicates.append(exists[0])
+                continue
+            snapshot = self.resolve_plan(
+                org_id=row.get('org_id'), item_id=row.get('item_id'),
+                supplier_id=row.get('supplier_id'),
+                supplier_site_id=row.get('supplier_site_id'),
+                inspection_type='receiving')
+            policy = self.no_plan_policy(row.get('org_id'))
+            if snapshot is None:
+                if policy == 'block':
+                    raise QualityError(
+                        'NO_INSPECTION_PLAN',
+                        '物料 {0} 无已批准检验计划，且策略为 block'.format(row.get('item_id')))
+                if policy == 'skip':
+                    skipped.append(row.get('line_id'))
+                    continue
+                snapshot = {'plan_id': None, 'matched_reason': 'no_plan',
+                            'policy_value': 'warn'}
+            else:
+                snapshot['policy_value'] = policy
+            scope_type = 'serial_set' if row.get('serial_id') not in (None, '') else 'batch'
+            result = self.insert_inspection(
+                source_doc_type='receipt', inspection_type='receiving',
+                source_doc_id=receipt_id, source_line_id=row.get('line_id'),
+                source_doc_no=row.get('receipt_no'), source_key=source_key,
+                org_id=row.get('org_id'), item_id=row.get('item_id'),
+                batch_id=row.get('batch_id'), serial_id=row.get('serial_id'),
+                uom_id=row.get('uom_id'), lot_qty=row.get('net_qty'),
+                scope_type=scope_type, snapshot=snapshot, user_id=user_id)
+            created.append(result['inspection_id'])
+        return {'created': created, 'skipped': skipped, 'duplicates': duplicates}
+
+    # ──────────────────────────────────────────────────────────────
+    # 录入 / 判定 / 取消 / 冲销
+    # ──────────────────────────────────────────────────────────────
+
+    def save_results(self, inspection_id, lines: Sequence[Mapping],
+                     user_id=None) -> dict:
+        inspection = self._require_inspection(inspection_id)
+        if inspection['status'] not in OPEN_STATUSES:
+            raise QualityError('QUALITY_STATE_INVALID',
+                               '当前状态 {0} 不允许录入结果'.format(inspection['status']),
+                               'status')
+        existing = {row['id']: row for row in self._lines(inspection_id)}
+        if not lines:
+            raise QualityError('QUALITY_LINE_INCOMPLETE', '未提交任何检验行', 'lines')
+
+        updated = 0
+        for payload in lines:
+            line_id = payload.get('id') or payload.get('line_id')
+            current = existing.get(line_id)
+            if not current:
+                raise QualityError('QUALITY_NOT_FOUND',
+                                   '检验行不存在: {0!r}'.format(line_id), 'lines')
+            data_type = current['data_type']
+            value = payload.get('result_value')
+            if value in (None, ''):
+                _exec(self.conn,
+                      'UPDATE inspection_lines SET result_value=NULL, result_note=NULL, '
+                      'result_state=NULL WHERE id=?', (line_id,))
+                updated += 1
+                continue
+            normalized = decision.normalize_result(data_type, value)
+            computed = decision.evaluate_line(
+                data_type, normalized, current.get('target_value'),
+                current.get('lower_limit'), current.get('upper_limit'), 6)
+            state = computed or str(payload.get('result_state') or '').strip() or None
+            if state is not None and state not in decision.RESULTS:
+                raise QualityError('QUALITY_RESULT_INVALID',
+                                   '单项判定非法: {0!r}'.format(state), 'result_state')
+            _exec(self.conn,
+                  'UPDATE inspection_lines SET result_value=?, result_note=?, '
+                  'result_state=? WHERE id=?',
+                  (normalized, payload.get('result_note'), state, line_id))
+            updated += 1
+        return {'line_count': updated,
+                'result': self._preview_result(inspection_id)}
+
+    def _preview_result(self, inspection_id) -> Optional[str]:
+        states = [row.get('result_state') for row in self._lines(inspection_id)
+                  if row.get('result_value') not in (None, '')]
+        if not states or any(state not in decision.RESULTS for state in states):
+            return None
+        return 'fail' if 'fail' in states else 'pass'
+
+    def complete(self, inspection_id, disposition, note=None, user_id=None,
+                 case_service=None) -> dict:
+        inspection = self._require_inspection(inspection_id)
+        if inspection['status'] != 'in_progress':
+            raise QualityError(
+                'QUALITY_STATE_INVALID',
+                '只有检验中（in_progress）可判定，当前 {0}'.format(inspection['status']),
+                'status')
+        lines = self._lines(inspection_id)
+        for line in lines:
+            characteristic = _row(
+                self.conn,
+                'SELECT precision FROM inspection_characteristics WHERE id=?',
+                (line['characteristic_id'],))
+            line['precision'] = characteristic[0] if characteristic else 6
+        verdict = decision.validate_complete(lines, disposition, note)
+        result = verdict['result']
+        code = verdict['disposition']
+
+        target_status = 'unrestricted' if code in decision.RELEASING_DISPOSITIONS \
+            else 'blocked'
+        self.set_material_status(batch_id=inspection.get('batch_id'),
+                                 serial_id=inspection.get('serial_id'),
+                                 status=target_status)
+        now = _now()
+        _exec(
+            self.conn,
+            'UPDATE inspections SET status=?, result=?, disposition=?, '
+            'disposition_note=?, ended_at=?, active_scope_key=NULL '
+            'WHERE id=?',
+            ('accepted' if result == 'pass' else 'rejected', result, code,
+             note, now, inspection_id))
+
+        case_id = None
+        if result == 'fail' and case_service is not None:
+            payload = {
+                'case_type_code': 'QUALITY',
+                'source_object_type': 'inspection',
+                'source_object_id': str(inspection_id),
+                'severity': 'major',
+                'title': '检验不合格 {0}'.format(inspection['inspection_no']),
+                'description': note or '',
+                'detected_at': now,
+            }
+            opened = case_service.open_case(payload, actor=str(user_id or ''),
+                                           commit=False)
+            case_id = opened.get('id') if isinstance(opened, Mapping) else opened
+        return {
+            'status': 'accepted' if result == 'pass' else 'rejected',
+            'result': result,
+            'disposition': code,
+            'case_id': case_id,
+        }
+
+    def start(self, inspection_id, user_id=None) -> dict:
+        inspection = self._require_inspection(inspection_id)
+        if inspection['status'] != 'pending':
+            raise QualityError(
+                'QUALITY_STATE_INVALID',
+                '只有待检验（pending）可开始，当前 {0}'.format(inspection['status']),
+                'status')
+        _exec(self.conn,
+              "UPDATE inspections SET status='in_progress', started_at=? WHERE id=?",
+              (_now(), inspection_id))
+        return {'status': 'in_progress'}
+
+    def cancel(self, inspection_id, reason=None, user_id=None) -> dict:
+        inspection = self._require_inspection(inspection_id)
+        # §6.8：来源单据（收货等）不允许人工取消，只能走来源冲销
+        if str(inspection.get('source_doc_type') or 'manual') != 'manual':
+            raise QualityError(
+                'QUALITY_STATE_INVALID',
+                '来源单据检验不支持人工取消，请走来源冲销流程', 'source_doc_type')
+        return self._cancel_open(inspection, reason)
+
+    def _cancel_open(self, inspection: Mapping, reason=None) -> dict:
+        """取消未完结且无结果的检验单，并恢复物料原状态。"""
+        inspection_id = inspection['id']
+        if inspection['status'] not in OPEN_STATUSES:
+            raise QualityError('QUALITY_STATE_INVALID',
+                               '当前状态 {0} 不可取消'.format(inspection['status']),
+                               'status')
+        if _row(self.conn,
+                'SELECT 1 FROM inspection_lines WHERE inspection_id=? '
+                "AND result_value IS NOT NULL AND TRIM(result_value) <> '' LIMIT 1",
+                (inspection_id,)):
+            raise QualityError('QUALITY_STATE_INVALID',
+                               '已有检验结果，禁止直接取消', 'status')
+        before = inspection.get('quality_status_before') or 'unrestricted'
+        self.set_material_status(batch_id=inspection.get('batch_id'),
+                                 serial_id=inspection.get('serial_id'),
+                                 status=before)
+        _exec(self.conn,
+              "UPDATE inspections SET status='cancelled', disposition_note=?, "
+              'ended_at=?, active_scope_key=NULL WHERE id=?',
+              (reason, _now(), inspection_id))
+        return {'status': 'cancelled',
+                'quality_status_restored': before}
+
+    def void_for_source(self, source_doc_type, source_doc_id, user_id=None) -> dict:
+        rows = _rows(self.conn,
+                     'SELECT i.id, i.status, '
+                     '(SELECT COUNT(1) FROM inspection_lines l '
+                     ' WHERE l.inspection_id = i.id AND l.result_value IS NOT NULL '
+                     " AND TRIM(l.result_value) <> '') AS filled "
+                     'FROM inspections i WHERE i.source_doc_type=? '
+                     'AND i.source_doc_id=? AND i.status IN (?, ?)',
+                     (source_doc_type, source_doc_id) + OPEN_STATUSES)
+        # §5.5：in_progress 或已有结果 → 409，由质量负责人先处理
+        for row in rows:
+            if str(row[1]) == 'in_progress' or int(row[2] or 0) > 0:
+                raise QualityError(
+                    'INSPECTION_IN_PROGRESS',
+                    '检验 {0} 已开始或有结果，禁止来源冲销'.format(row[0]),
+                    'status', {'inspection_id': row[0]})
+        voided = 0
+        for row in rows:
+            self._cancel_open(self._require_inspection(row[0]),
+                              reason='来源单据冲销')
+            voided += 1
+        return {'voided': voided}
+
+    # ──────────────────────────────────────────────────────────────
+    # 计划状态（approve / hold / obsolete）
+    # ──────────────────────────────────────────────────────────────
+
+    def approve_plan(self, plan_id, user_id=None) -> dict:
+        plan = _dict(_row(self.conn,
+                          'SELECT %s FROM inspection_plans WHERE id=?'
+                          % ', '.join(PLAN_COLUMNS), (plan_id,)), PLAN_COLUMNS)
+        if not plan:
+            raise QualityError('QUALITY_NOT_FOUND', '检验计划不存在', 'plan_id')
+        if plan['status'] not in ('draft', 'on_hold'):
+            raise QualityError('QUALITY_STATE_INVALID',
+                               '当前状态 {0} 不可批准'.format(plan['status']))
+        if plan.get('item_id') in (None, '') \
+                and plan.get('item_category_id') in (None, ''):
+            raise QualityError('QUALITY_PLAN_INVALID',
+                               '计划必须指定物料或物料类别', 'item_id')
+        if plan.get('supplier_site_id') not in (None, '') \
+                and plan.get('supplier_id') in (None, ''):
+            raise QualityError('QUALITY_PLAN_INVALID',
+                               '指定供应商地点时必须指定供应商', 'supplier_id')
+        line_count = _row(self.conn,
+                          'SELECT COUNT(*) FROM inspection_plan_lines WHERE plan_id=?',
+                          (plan_id,))[0]
+        if not line_count:
+            raise QualityError('QUALITY_PLAN_INVALID', '计划至少需要一行检验项', 'lines')
+
+        scope_key = self.build_plan_scope_key(plan)
+        version = int(plan.get('version') or 1)
+        if plan['status'] == 'on_hold':
+            version += 1
+        try:
+            _exec(
+                self.conn,
+                "UPDATE inspection_plans SET status='approved', approved_scope_key=?, "
+                'approved_at=?, approved_by=?, version=? WHERE id=?',
+                (scope_key, _now(), user_id, version, plan_id))
+        except sqlite3.IntegrityError:
+            raise QualityError(
+                'QUALITY_PLAN_SCOPE_CONFLICT',
+                '同一适用范围已有生效计划，请先挂起原计划', 'approved_scope_key')
+        return {'status': 'approved', 'version': version,
+                'approved_scope_key': scope_key}
+
+    def hold_plan(self, plan_id, user_id=None) -> dict:
+        plan = _dict(_row(self.conn,
+                          'SELECT %s FROM inspection_plans WHERE id=?'
+                          % ', '.join(PLAN_COLUMNS), (plan_id,)), PLAN_COLUMNS)
+        if not plan:
+            raise QualityError('QUALITY_NOT_FOUND', '检验计划不存在', 'plan_id')
+        if plan['status'] != 'approved':
+            raise QualityError('QUALITY_STATE_INVALID',
+                               '只有已批准计划可挂起，当前 {0}'.format(plan['status']))
+        _exec(self.conn,
+              "UPDATE inspection_plans SET status='on_hold', approved_scope_key=NULL "
+              'WHERE id=?', (plan_id,))
+        return {'status': 'on_hold'}
+
+    def obsolete_plan(self, plan_id, user_id=None) -> dict:
+        plan = _dict(_row(self.conn,
+                          'SELECT %s FROM inspection_plans WHERE id=?'
+                          % ', '.join(PLAN_COLUMNS), (plan_id,)), PLAN_COLUMNS)
+        if not plan:
+            raise QualityError('QUALITY_NOT_FOUND', '检验计划不存在', 'plan_id')
+        if plan['status'] == 'obsolete':
+            return {'status': 'obsolete'}
+        active = _row(self.conn,
+                      'SELECT id FROM inspections WHERE plan_id=? AND status IN (?, ?)',
+                      (plan_id,) + OPEN_STATUSES)
+        if active:
+            raise QualityError(
+                'QUALITY_PLAN_IMMUTABLE',
+                '存在未完结检验单 {0}，不能作废计划'.format(active[0]), 'plan_id')
+        _exec(self.conn,
+              "UPDATE inspection_plans SET status='obsolete', approved_scope_key=NULL "
+              'WHERE id=?', (plan_id,))
+        return {'status': 'obsolete'}
+
+    # ──────────────────────────────────────────────────────────────
+    # 计划行写入守卫
+    # ──────────────────────────────────────────────────────────────
+
+    def assert_plan_editable(self, plan_id) -> None:
+        row = _row(self.conn, 'SELECT status FROM inspection_plans WHERE id=?',
+                   (plan_id,))
+        if not row:
+            raise QualityError('QUALITY_NOT_FOUND', '检验计划不存在', 'plan_id')
+        if str(row[0]) != 'draft':
+            raise QualityError('QUALITY_PLAN_IMMUTABLE',
+                               '只有草稿计划可编辑检验项', 'status')

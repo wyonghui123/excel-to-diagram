@@ -529,6 +529,8 @@ class ApplicationBuilder:
         from meta.api.export_import_api import export_import_bp
         from meta.api.consignment_settlement_api import consignment_settlement_bp
         from meta.api.customer_consignment_api import customer_consignment_bp
+        # [QUALITY 2026-11-22] 质量检验 P0：/api/v1/quality/inspections/*
+        from meta.api.quality_inspection_api import quality_inspection_bp
         from meta.api.stats_api import stats_bp
         from meta.api.schema_api import schema_bp
         from meta.api.auth_api import auth_bp, session_bp
@@ -606,6 +608,7 @@ class ApplicationBuilder:
         app.register_blueprint(export_import_bp)
         app.register_blueprint(consignment_settlement_bp)
         app.register_blueprint(customer_consignment_bp)
+        app.register_blueprint(quality_inspection_bp)
         app.register_blueprint(stats_bp)
         app.register_blueprint(schema_bp)
         app.register_blueprint(auth_bp)

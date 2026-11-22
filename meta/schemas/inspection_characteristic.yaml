@@ -1,0 +1,423 @@
+# 检验项（Inspection Characteristic）—— 质量检验 P0
+# 依据: docs/specs/spec-quality-inspection-p0-2026-11-21.md §3.3 / §17.15.3 / D1
+#
+# 定位:
+#   全局主数据（不设 org_id）：定义"测什么"——数据类型、目标值、规格上下限、单位。
+#   组织差异由检验计划（inspection_plan）承载，检验项本身全局共享（D1）。
+#   被计划行 / 检验行引用后不可删除，只能 status=inactive。
+#
+# 数据类型（spec D10，四值）:
+#   numeric —— 数值，可带上下限，uom_id 必填
+#   text    —— 文本 / 证书号（CoA/MTC 等文档型证据，D12）
+#   boolean —— 是否（归一 true/false）
+#   date    —— 日期（yyyy-mm-dd）
+
+id: inspection_characteristic
+name: 检验项
+table_name: inspection_characteristics
+description: 检验项主数据（数据类型 / 目标值 / 规格上下限 / 单位）
+display_name_field: name
+aspects: [audit_aspect]
+
+authorization:
+  check: true
+  permissions:
+    read: quality_characteristic:manage
+    list: quality_characteristic:manage
+    create: quality_characteristic:manage
+    update: quality_characteristic:manage
+    delete: quality_characteristic:manage
+
+semantics:
+  meaning: 检验项
+  category: core_entity
+  business_key: [code]
+  display_name_field: name
+  aliases:
+    - 检验项
+    - 检验特性
+    - Inspection Characteristic
+
+deletion_policy:
+  mode: restrict
+  restrict_on:
+    - table: inspection_plan_lines
+      foreign_key: characteristic_id
+      message: 该检验项已被检验计划引用，请停用而非删除
+    - table: inspection_lines
+      foreign_key: characteristic_id
+      message: 该检验项已被检验单引用，不可删除
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+org_scope:
+  mode: global
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: code
+    name: 检验项编码
+    type: string
+    db_column: code
+    required: true
+    unique: true
+    max_length: 30
+    pattern: "^[A-Za-z0-9][A-Za-z0-9_\\-]*$"
+    description: 检验项唯一编码（全局唯一；被引用后不可改）
+    semantics:
+      meaning: 检验项业务编码
+      business_key: true
+      immutable: true
+      data_category: code
+      searchable: true
+    ui:
+      widget: input
+
+  - id: name
+    name: 检验项名称
+    type: string
+    db_column: name
+    required: true
+    max_length: 120
+    description: 检验项显示名称
+    semantics:
+      meaning: 检验项显示名称
+      display_name: true
+      data_category: text
+      searchable: true
+    ui:
+      widget: input
+
+  - id: data_type
+    name: 数据类型
+    type: string
+    db_column: data_type
+    required: true
+    max_length: 10
+    description: 结果录入类型；被检验行引用后不可改（D10）
+    enum_values:
+      - value: numeric
+        label: 数值
+        color: info
+      - value: text
+        label: 文本
+        color: info
+      - value: boolean
+        label: 布尔
+        color: info
+      - value: date
+        label: 日期
+        color: info
+    semantics:
+      meaning: 检验项结果数据类型
+      filterable: true
+      filter_type: enum
+      filter_label: 数据类型
+    ui:
+      widget: select
+
+  - id: uom_id
+    name: 单位
+    type: integer
+    db_column: uom_id
+    nullable: true
+    description: 计量单位；data_type=numeric 时必填（服务层校验）
+    semantics:
+      meaning: 单位引用
+      display:
+        type: association
+        target_type: uom
+        display_field: name
+      filterable: true
+      filter_type: relation
+      filter_label: 单位
+    ui:
+      widget: select
+      relation: uom
+      clearable: true
+
+  - id: target_value
+    name: 目标值
+    type: string
+    db_column: target_value
+    nullable: true
+    max_length: 80
+    description: 目标值；四类数据类型统一存字符串（boolean 归一 true/false，date 用 yyyy-mm-dd）
+    semantics:
+      meaning: 目标值
+      searchable: true
+    ui:
+      widget: input
+
+  - id: lower_limit
+    name: 下限
+    type: number
+    db_column: lower_limit
+    nullable: true
+    description: 规格下限（仅 numeric；lower ≤ target ≤ upper）
+    semantics:
+      meaning: 规格下限
+    ui:
+      widget: number
+
+  - id: upper_limit
+    name: 上限
+    type: number
+    db_column: upper_limit
+    nullable: true
+    description: 规格上限（仅 numeric；lower ≤ target ≤ upper）
+    semantics:
+      meaning: 规格上限
+    ui:
+      widget: number
+
+  # 展示用精度（0..6）；DDL 为 REAL，实际量化由服务层 Decimal 保证（spec C3）
+  - id: precision
+    name: 小数位
+    type: integer
+    db_column: precision
+    nullable: true
+    default: 3
+    description: 数值结果允许的小数位（0..6，默认 3；仅展示与校验用）
+    constraints:
+      - type: numeric_range
+        gte: 0
+        lte: 6
+    semantics:
+      meaning: 数值精度
+    ui:
+      widget: number
+
+  - id: is_required
+    name: 是否必填
+    type: boolean
+    db_column: is_required
+    required: true
+    default: true
+    description: 检验该项是否必填（计划行可覆盖）
+    semantics:
+      meaning: 检验项必填标记
+    ui:
+      widget: switch
+
+  - id: severity
+    name: 严重度
+    type: string
+    db_column: severity
+    required: true
+    default: major
+    max_length: 10
+    description: 不合格时的严重度，用于议题分级
+    enum_values:
+      - value: critical
+        label: 严重
+        color: danger
+      - value: major
+        label: 主要
+        color: warning
+      - value: minor
+        label: 次要
+        color: info
+    semantics:
+      meaning: 检验项严重度
+      filterable: true
+      filter_type: enum
+      filter_label: 严重度
+    ui:
+      widget: select
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    default: active
+    max_length: 10
+    description: 检验项状态；有未完结检验引用时禁止停用
+    enum_values:
+      - value: active
+        label: 启用
+        color: success
+        category: active
+        is_initial: true
+      - value: inactive
+        label: 停用
+        color: info
+        category: inactive
+    semantics:
+      meaning: 检验项启用状态
+      filterable: true
+      filter_type: enum
+      filter_label: 状态
+    ui:
+      widget: select
+
+  - id: description
+    name: 检验方法说明
+    type: text
+    db_column: description
+    nullable: true
+    description: 检验方法 / 取样要求 / 判定说明
+    semantics:
+      meaning: 检验方法说明
+      searchable: true
+    ui:
+      widget: textarea
+
+indexes:
+  - fields: [code]
+    unique: true
+    name: uq_inspection_characteristic_code
+  - fields: [status]
+    name: idx_inspection_characteristic_status
+  - fields: [data_type]
+    name: idx_inspection_characteristic_data_type
+
+relations:
+  - id: inspection_characteristic_to_uom
+    name: 单位
+    type: reference
+    target: uom
+    source_field: uom_id
+    target_field: id
+    cardinality: N:1
+
+rules:
+  - id: activate_inspection_characteristic
+    name: 启用检验项
+    type: state_transition
+    action_ref: activate
+    state_field: status
+    from_states: [inactive]
+    to_state: active
+    triggers: [before_update]
+    ui_hints:
+      label: 启用
+      icon: check_circle
+      confirm_message: "确定要启用此检验项吗？启用后可被新计划引用。"
+      highlight: true
+
+  - id: deactivate_inspection_characteristic
+    name: 停用检验项
+    type: state_transition
+    action_ref: deactivate
+    state_field: status
+    from_states: [active]
+    to_state: inactive
+    triggers: [before_update]
+    ui_hints:
+      label: 停用
+      icon: pause_circle
+      confirm_message: "确定要停用此检验项吗？停用后不进入新计划候选，已引用计划/检验单不受影响。"
+
+ui_view_config:
+  # 菜单由 v344 种子显式声明（/quality/characteristics），不自动生成
+  skip_auto_menu: true
+  showChangeHistory: true
+  list:
+    detail_mode: drawer
+    title: 检验项
+    description: 检验项主数据（数据类型 / 规格上下限 / 单位）
+    columns:
+      - field: code
+        width: 140
+        sortable: true
+      - field: name
+        width: 220
+      - field: data_type
+        width: 110
+        filterable: true
+        filter_type: select
+      - field: uom_id
+        width: 120
+        render_as: association
+        target_type: uom
+        display_field: name
+      - field: target_value
+        width: 140
+      - field: severity
+        width: 100
+        filterable: true
+        filter_type: select
+      - field: status
+        width: 90
+        filterable: true
+        filter_type: select
+      - field: updated_at
+        width: 160
+        format: datetime
+    selection:
+      enabled: true
+      mode: multiple
+    searchFields: [code, name]
+    actions:
+      - id: create
+        label: 新建检验项
+        icon: plus
+        type: primary
+        permission: quality_characteristic:manage
+      - id: export
+        label: 导出
+        icon: download
+        type: default
+    defaultSort:
+      field: code
+      order: asc
+
+  form:
+    title: 检验项信息
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [code, name]
+          - fields: [data_type, uom_id]
+          - fields: [severity, status]
+      - title: 规格
+        columns:
+          - fields: [target_value]
+          - fields: [lower_limit, upper_limit]
+          - fields: [precision, is_required]
+      - title: 说明
+        columns:
+          - fields: [description]
+
+  detail:
+    layout: tabs
+    title: "{record.name} 详情"
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields: [code, name, data_type, uom_id, severity, status, target_value,
+                 lower_limit, upper_limit, precision, is_required, description,
+                 created_at, updated_at]
+
+category_config:
+  create_permission: quality_characteristic:manage
+  update_permission: quality_characteristic:manage
+  delete_permission: quality_characteristic:manage
+  owner_auto_permission: false

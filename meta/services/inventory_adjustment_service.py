@@ -241,6 +241,9 @@ class InventoryAdjustmentService:
         serial_ready = self._serial_ready()
         if serial_ready:
             self._precheck_serials(header['id'])
+        # [QUALITY 2026-11-22] 状态转移转「可用」前置授权（§17.11.3）
+        if header.get('adjustment_type') == TYPE_STATUS_TRANSFER:
+            self._assert_release_authorized(header, lines, user_info)
         entries = self._build_entries(header, lines, user_info)
         source = {
             'source_doc_type': 'inventory_adjustment',
@@ -468,6 +471,37 @@ class InventoryAdjustmentService:
         return self.ds.query(
             'SELECT * FROM %s WHERE adjustment_id = ? ORDER BY line_no'
             % ADJ_LINE_TABLE, [adjustment_id])
+
+    def _assert_release_authorized(self, header: Dict[str, Any],
+                                   lines: List[Dict[str, Any]],
+                                   user_info: Optional[Dict[str, Any]]) -> None:
+        """status_transfer 转「可用」前置授权（§17.11.3）。
+
+        有 accepted 检验 → 放行；否则要求 quality_inspection:override_release
+        授权 + 单头理由（≥5 字）；qty 不阻断。
+        """
+        from meta.core.permission_gate import evaluate_code
+        from meta.services.quality_decision import QualityError
+        from meta.services.quality_gate_service import (
+            assert_status_transfer_allowed)
+
+        has_override = bool(evaluate_code(
+            user_info or {}, 'quality_inspection:override_release'))
+        reason = header.get('reason_text') or ''
+        for line in lines:
+            try:
+                assert_status_transfer_allowed(
+                    self.ds, line.get('from_stock_status'),
+                    line.get('to_stock_status'), reason=reason,
+                    user_id=(user_info or {}).get('id'),
+                    batch_id=line.get('batch_id'),
+                    serial_id=line.get('serial_id'),
+                    has_override=has_override)
+            except QualityError as error:
+                raise InventoryError(
+                    error.code, str(error),
+                    {'line_id': line.get('id'),
+                     'field': getattr(error, 'field', None)}) from error
 
     def _validate_lines(self, header: Dict[str, Any],
                         lines: List[Dict[str, Any]]) -> None:

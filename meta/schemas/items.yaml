@@ -205,6 +205,23 @@ fields:
     ui:
       widget: radio
 
+  # [Quality P0 2026-11-22] 收货建检触发开关。物理列由 v344a 迁移补齐
+  # （既有库加列），YAML 声明避免 schema_sync 重复加列；服务物料 P0 不建检验单（D11）。
+  - id: inspection_required
+    name: 需检验
+    type: boolean
+    db_column: inspection_required
+    required: true
+    default: false
+    description: 收货入库时是否触发质量检验（仅实物物料有效）
+    semantics:
+      meaning: 收货需检验
+      filterable: true
+      filter_type: enum
+      filter_label: 需检验
+    ui:
+      widget: switch
+
   # ---- 服务属性（仅 item_type='service' 有意义；订单行按此带出默认值）----
   # 决策: 不建 item_service_profile 独立表 —— 服务属性是物料本体的 1:1 属性，
   #   拆表只增加一次 join 与一套权限域；Oracle / SAP / Salesforce 均无此表。

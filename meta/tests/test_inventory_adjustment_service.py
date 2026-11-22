@@ -39,7 +39,7 @@ def _rows(conn, sql, params=None):
 
 
 def _create(conn, adj_type='qty_increase', qty=5.0, reason_code=None,
-            lines=None):
+            lines=None, reason_text=None):
     service = adj.adjustment_service(conn)
     payload = {
         'adjustment_type': adj_type,
@@ -49,6 +49,8 @@ def _create(conn, adj_type='qty_increase', qty=5.0, reason_code=None,
     }
     if reason_code is not None:
         payload['reason_code'] = reason_code
+    if reason_text is not None:
+        payload['reason_text'] = reason_text
     header = service.prepare_create(payload)
     header_id = adj.insert_adjustment(conn, header)
     if lines is None:
@@ -473,7 +475,7 @@ def test_blocked_batch_unrestricted_outbound_is_rejected():
 
 
 def test_status_transfer_from_blocked_bucket_allows_blocked_batch():
-    """FR-009：blocked 批次从 blocked 桶转 unrestricted 允许（盘点/状态变更场景）。"""
+    """FR-009 + §17.11.3：blocked→unrestricted 需 override 授权且带理由。"""
     conn = adj.build_adjustment_db()
     conn.execute("UPDATE batches SET quality_status='blocked' WHERE id=?",
                  [inv.BATCH_ID])
@@ -482,15 +484,36 @@ def test_status_transfer_from_blocked_bucket_allows_blocked_batch():
                      stock_status='blocked')
 
     header_id, _header, service = _create(
-        conn, 'status_transfer', 5,
+        conn, 'status_transfer', 5, reason_text='MRB 让步放行',
         lines=[{'batch_id': inv.BATCH_ID,
                 'from_stock_status': 'blocked',
                 'to_stock_status': 'unrestricted'}])
     service.release(header_id)
-    result = service.post(header_id)
+    result = service.post(header_id, user_info={'id': 91, 'username': 'qa',
+                                                'permissions': [
+                                                    'quality_inspection:override_release']})
 
     assert result['created'] == 2
     assert adj.balance_qty(conn, batch_id=inv.BATCH_ID,
                            stock_status='blocked') == 0.0
     assert adj.balance_qty(conn, batch_id=inv.BATCH_ID,
                            stock_status='unrestricted') == 5.0
+
+
+def test_status_transfer_to_unrestricted_requires_override():
+    """无 accepted 检验且无 override 授权 → 拒绝转可用。"""
+    conn = adj.build_adjustment_db()
+    conn.execute("UPDATE batches SET quality_status='blocked' WHERE id=?",
+                 [inv.BATCH_ID])
+    conn.commit()
+    adj.post_balance(conn, 5, batch_id=inv.BATCH_ID, stock_status='blocked')
+
+    header_id, _header, service = _create(
+        conn, 'status_transfer', 5, reason_text='尝试放行',
+        lines=[{'batch_id': inv.BATCH_ID,
+                'from_stock_status': 'blocked',
+                'to_stock_status': 'unrestricted'}])
+    service.release(header_id)
+    with pytest.raises(Exception) as exc:
+        service.post(header_id, user_info={'id': 92, 'username': 'op'})
+    assert 'QUALITY_OVERRIDE_FORBIDDEN' in str(exc.value)

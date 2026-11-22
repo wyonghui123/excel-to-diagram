@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-11-21 23:21:35.042217
+-- 生成时间: 2026-11-22 11:45:58.469612
 
 -- 地址: 结构化地址库（支持对象）：国家 / 省 / 市 / 区 / 街道 / 门牌 / 邮编分列 + 格式化全文；只被引用，不承载用途 / 角色
 CREATE TABLE IF NOT EXISTS addresses (
@@ -715,6 +715,26 @@ CREATE TABLE IF NOT EXISTS change_subscriptions (
     tenant_id INTEGER NOT NULL DEFAULT 1,
     FOREIGN KEY (user_id) REFERENCES users(id),
     FOREIGN KEY (connection_id) REFERENCES integration_connection(id)
+)
+
+-- 跨实例入站暂存: 连接策略 action=hold 时暂存的入站原始报文（人工重放/丢弃/过期）
+CREATE TABLE IF NOT EXISTS collab_inbound_hold (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    connection_id INTEGER,
+    peer_message_id VARCHAR(128),
+    uid VARCHAR(40),
+    object_type VARCHAR(64),
+    doc_version INTEGER DEFAULT 0,
+    payload TEXT,
+    payload_hash VARCHAR(64),
+    status VARCHAR(20) NOT NULL DEFAULT 'holding' CHECK (status IN ('holding', 'replayed', 'discarded', 'expired')),
+    reason VARCHAR(200),
+    received_at DATETIME,
+    expires_at DATETIME,
+    replayed_at DATETIME,
+    last_error TEXT,
+    created_at DATETIME NOT NULL,
+    tenant_id INTEGER NOT NULL DEFAULT 1
 )
 
 -- 配置实例: 配置实例头（模型版本 / 状态 / hash / 求解上下文）
@@ -2097,6 +2117,155 @@ CREATE TABLE IF NOT EXISTS incoterms (
     created_at DATETIME
 )
 
+-- 检验单: 检验单头（一次检验事件与判定）
+CREATE TABLE IF NOT EXISTS inspections (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    document_type_id INTEGER,
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    inspection_no VARCHAR(30) NOT NULL,
+    inspection_type VARCHAR(20) NOT NULL CHECK (inspection_type IN ('receiving', 'inventory', 'production')),
+    source_doc_type VARCHAR(30) NOT NULL CHECK (source_doc_type IN ('receipt', 'delivery', 'inventory', 'manual', 'production')),
+    source_doc_id INTEGER,
+    source_line_id INTEGER,
+    source_doc_no VARCHAR(60),
+    source_key VARCHAR(80) NOT NULL,
+    org_id INTEGER NOT NULL,
+    item_id INTEGER NOT NULL,
+    batch_id INTEGER,
+    serial_id INTEGER,
+    uom_id INTEGER,
+    lot_qty REAL NOT NULL,
+    quality_status_before VARCHAR(20) NOT NULL CHECK (quality_status_before IN ('unrestricted', 'inspection', 'blocked')),
+    scope_type VARCHAR(20) NOT NULL CHECK (scope_type IN ('batch', 'serial_set', 'receipt_line')),
+    active_scope_key VARCHAR(120),
+    sampling_method VARCHAR(20) NOT NULL DEFAULT 'full' CHECK (sampling_method IN ('full', 'fixed', 'percentage', 'aql')),
+    sample_size REAL NOT NULL,
+    sample_qty_per_unit REAL NOT NULL DEFAULT 1,
+    sample_uom INTEGER,
+    serial_disposition_mode VARCHAR(10) NOT NULL DEFAULT 'lot' CHECK (serial_disposition_mode IN ('lot', 'unit')),
+    plan_id INTEGER,
+    plan_version INTEGER,
+    plan_priority INTEGER,
+    plan_specificity_rank INTEGER,
+    matched_reason VARCHAR(40) CHECK (matched_reason IN ('item_supplier_site', 'item_supplier', 'item', 'item_category', 'no_plan')),
+    policy_value VARCHAR(20) CHECK (policy_value IN ('block', 'warn', 'skip')),
+    status VARCHAR(20) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'in_progress', 'accepted', 'rejected', 'cancelled')),
+    result VARCHAR(10) CHECK (result IN ('pass', 'fail')),
+    disposition VARCHAR(20) CHECK (disposition IN ('accept', 'use_as_is', 'rework', 'scrap', 'return', 'pending_mrb')),
+    disposition_note TEXT,
+    inspection_date DATETIME,
+    started_at DATETIME,
+    ended_at DATETIME,
+    note TEXT,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    UNIQUE (tenant_id, inspection_no),
+    UNIQUE (tenant_id, source_key),
+    UNIQUE (tenant_id, active_scope_key),
+    FOREIGN KEY (org_id) REFERENCES orgs(id),
+    FOREIGN KEY (item_id) REFERENCES items(id),
+    FOREIGN KEY (uom_id) REFERENCES uoms(id),
+    FOREIGN KEY (sample_uom) REFERENCES uoms(id),
+    FOREIGN KEY (plan_id) REFERENCES inspection_plans(id)
+)
+
+-- 检验项: 检验项主数据（数据类型 / 目标值 / 规格上下限 / 单位）
+CREATE TABLE IF NOT EXISTS inspection_characteristics (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code VARCHAR(30) UNIQUE NOT NULL,
+    name VARCHAR(120) NOT NULL,
+    data_type VARCHAR(10) NOT NULL CHECK (data_type IN ('numeric', 'text', 'boolean', 'date')),
+    uom_id INTEGER,
+    target_value VARCHAR(80),
+    lower_limit REAL,
+    upper_limit REAL,
+    precision INTEGER DEFAULT 3,
+    is_required INTEGER NOT NULL DEFAULT 1,
+    severity VARCHAR(10) NOT NULL DEFAULT 'major' CHECK (severity IN ('critical', 'major', 'minor')),
+    status VARCHAR(10) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive')),
+    description TEXT,
+    FOREIGN KEY (uom_id) REFERENCES uoms(id)
+)
+
+-- 检验行: 检验行（检验项结果与单项判定）
+CREATE TABLE IF NOT EXISTS inspection_lines (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    inspection_id INTEGER NOT NULL,
+    line_no INTEGER NOT NULL,
+    sample_no INTEGER NOT NULL DEFAULT 1,
+    characteristic_id INTEGER NOT NULL,
+    characteristic_code VARCHAR(30) NOT NULL,
+    characteristic_name VARCHAR(120) NOT NULL,
+    data_type VARCHAR(10) NOT NULL CHECK (data_type IN ('numeric', 'text', 'boolean', 'date')),
+    severity VARCHAR(10) NOT NULL CHECK (severity IN ('critical', 'major', 'minor')),
+    is_required INTEGER NOT NULL DEFAULT 1,
+    target_value VARCHAR(80),
+    lower_limit REAL,
+    upper_limit REAL,
+    uom_id INTEGER,
+    result_value VARCHAR(200),
+    result_note TEXT,
+    result_state VARCHAR(10) CHECK (result_state IN ('pass', 'fail')),
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    FOREIGN KEY (inspection_id) REFERENCES inspections(id),
+    FOREIGN KEY (characteristic_id) REFERENCES inspection_characteristics(id),
+    FOREIGN KEY (uom_id) REFERENCES uoms(id)
+)
+
+-- 检验计划: 检验计划头（适用范围 + 优先级 + 检验项清单）
+CREATE TABLE IF NOT EXISTS inspection_plans (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    document_type_id INTEGER,
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    plan_no VARCHAR(30) NOT NULL,
+    name VARCHAR(160) NOT NULL,
+    inspection_type VARCHAR(20) NOT NULL CHECK (inspection_type IN ('receiving', 'inventory', 'production')),
+    org_id INTEGER NOT NULL,
+    item_id INTEGER,
+    item_category_id INTEGER,
+    supplier_id INTEGER,
+    supplier_site_id INTEGER,
+    priority INTEGER NOT NULL DEFAULT 100,
+    version INTEGER NOT NULL DEFAULT 1,
+    status VARCHAR(20) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'approved', 'on_hold', 'obsolete')),
+    approved_scope_key VARCHAR(200),
+    approved_at DATETIME,
+    approved_by INTEGER,
+    note TEXT,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    UNIQUE (tenant_id, plan_no),
+    UNIQUE (tenant_id, approved_scope_key),
+    FOREIGN KEY (org_id) REFERENCES orgs(id),
+    FOREIGN KEY (item_id) REFERENCES items(id),
+    FOREIGN KEY (supplier_id) REFERENCES parties(id)
+)
+
+-- 检验计划行: 检验计划行（检验项 + 覆盖值）
+CREATE TABLE IF NOT EXISTS inspection_plan_lines (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    plan_id INTEGER NOT NULL,
+    line_no INTEGER NOT NULL,
+    characteristic_id INTEGER NOT NULL,
+    target_value VARCHAR(80),
+    lower_limit REAL,
+    upper_limit REAL,
+    uom_id INTEGER,
+    is_required INTEGER,
+    note TEXT,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    FOREIGN KEY (plan_id) REFERENCES inspection_plans(id),
+    FOREIGN KEY (characteristic_id) REFERENCES inspection_characteristics(id),
+    FOREIGN KEY (uom_id) REFERENCES uoms(id)
+)
+
 -- 集成连接: 外部系统连接配置（渠道 / 方向 / 端点 / 认证引用；密钥只存引用不存明文）
 CREATE TABLE IF NOT EXISTS integration_connection (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -2348,6 +2517,7 @@ CREATE TABLE IF NOT EXISTS items (
     spec VARCHAR(120),
     description TEXT,
     item_type VARCHAR(200) NOT NULL DEFAULT 'goods' CHECK (item_type IN ('goods', 'service')),
+    inspection_required INTEGER NOT NULL DEFAULT 0,
     billing_method_default VARCHAR(30) CHECK (billing_method_default IN ('fixed_price', 'time_and_material', 'milestone')),
     required_resource_type VARCHAR(30) CHECK (required_resource_type IN ('technician', 'engineer', 'consultant')),
     standard_duration REAL,
@@ -6331,6 +6501,12 @@ CREATE INDEX IF NOT EXISTS idx_change_subscriptions_connection_id ON change_subs
 CREATE UNIQUE INDEX IF NOT EXISTS uq_change_subscriptions_user_object_channel ON change_subscriptions(tenant_id, user_id, object_type, channel)
 CREATE INDEX IF NOT EXISTS idx_change_subscriptions_tenant ON change_subscriptions(tenant_id)
 
+-- Indexes for 跨实例入站暂存
+CREATE UNIQUE INDEX IF NOT EXISTS uq_inbound_hold_message ON collab_inbound_hold(tenant_id, connection_id, peer_message_id)
+CREATE INDEX IF NOT EXISTS idx_inbound_hold_expiry ON collab_inbound_hold(status, expires_at)
+CREATE INDEX IF NOT EXISTS idx_inbound_hold_uid_version ON collab_inbound_hold(uid, doc_version)
+CREATE INDEX IF NOT EXISTS idx_collab_inbound_hold_tenant ON collab_inbound_hold(tenant_id)
+
 -- Indexes for 配置实例
 CREATE INDEX IF NOT EXISTS idx_configuration_structure_hash ON configurations(structure_id, config_hash)
 CREATE INDEX IF NOT EXISTS idx_configuration_model_status ON configurations(model_item_id, status)
@@ -6691,6 +6867,51 @@ CREATE INDEX IF NOT EXISTS idx_import_staging_rows_tenant ON import_staging_rows
 -- Indexes for 国际贸易术语
 CREATE UNIQUE INDEX IF NOT EXISTS idx_incoterm_code_edition ON incoterms(code, edition)
 CREATE INDEX IF NOT EXISTS idx_incoterms_name ON incoterms(name)
+
+-- Indexes for 检验单
+CREATE INDEX IF NOT EXISTS idx_inspections_org_id ON inspections(org_id)
+CREATE INDEX IF NOT EXISTS idx_inspections_uom_id ON inspections(uom_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_inspection_no ON inspections(tenant_id, inspection_no)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_inspection_source_key ON inspections(tenant_id, source_key)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_inspection_active_scope ON inspections(tenant_id, active_scope_key)
+CREATE INDEX IF NOT EXISTS idx_inspection_org_status ON inspections(org_id, status)
+CREATE INDEX IF NOT EXISTS idx_inspection_batch ON inspections(batch_id)
+CREATE INDEX IF NOT EXISTS idx_inspection_serial ON inspections(serial_id)
+CREATE INDEX IF NOT EXISTS idx_inspection_item ON inspections(item_id)
+CREATE INDEX IF NOT EXISTS idx_inspection_plan ON inspections(plan_id)
+CREATE INDEX IF NOT EXISTS idx_inspections_tenant ON inspections(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_inspections_uid ON inspections(uid)
+
+-- Indexes for 检验项
+CREATE INDEX IF NOT EXISTS idx_inspection_characteristics_uom_id ON inspection_characteristics(uom_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_inspection_characteristic_code ON inspection_characteristics(code)
+CREATE INDEX IF NOT EXISTS idx_inspection_characteristic_status ON inspection_characteristics(status)
+CREATE INDEX IF NOT EXISTS idx_inspection_characteristic_data_type ON inspection_characteristics(data_type)
+CREATE INDEX IF NOT EXISTS idx_inspection_characteristics_name ON inspection_characteristics(name)
+
+-- Indexes for 检验行
+CREATE INDEX IF NOT EXISTS idx_inspection_lines_inspection_id ON inspection_lines(inspection_id)
+CREATE INDEX IF NOT EXISTS idx_inspection_lines_uom_id ON inspection_lines(uom_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_inspection_line_sample_characteristic ON inspection_lines(tenant_id, inspection_id, sample_no, characteristic_id)
+CREATE INDEX IF NOT EXISTS idx_inspection_line_characteristic ON inspection_lines(characteristic_id)
+CREATE INDEX IF NOT EXISTS idx_inspection_lines_tenant ON inspection_lines(tenant_id)
+
+-- Indexes for 检验计划
+CREATE INDEX IF NOT EXISTS idx_inspection_plans_org_id ON inspection_plans(org_id)
+CREATE INDEX IF NOT EXISTS idx_inspection_plans_item_id ON inspection_plans(item_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_inspection_plan_no ON inspection_plans(tenant_id, plan_no)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_inspection_plan_approved_scope ON inspection_plans(tenant_id, approved_scope_key)
+CREATE INDEX IF NOT EXISTS idx_inspection_plan_org_item_status ON inspection_plans(org_id, item_id, status)
+CREATE INDEX IF NOT EXISTS idx_inspection_plan_org_category_status ON inspection_plans(org_id, item_category_id, status)
+CREATE INDEX IF NOT EXISTS idx_inspection_plans_tenant ON inspection_plans(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_inspection_plans_uid ON inspection_plans(uid)
+
+-- Indexes for 检验计划行
+CREATE INDEX IF NOT EXISTS idx_inspection_plan_lines_uom_id ON inspection_plan_lines(uom_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_inspection_plan_line_no ON inspection_plan_lines(tenant_id, plan_id, line_no)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_inspection_plan_line_characteristic ON inspection_plan_lines(tenant_id, plan_id, characteristic_id)
+CREATE INDEX IF NOT EXISTS idx_inspection_plan_line_characteristic ON inspection_plan_lines(characteristic_id)
+CREATE INDEX IF NOT EXISTS idx_inspection_plan_lines_tenant ON inspection_plan_lines(tenant_id)
 
 -- Indexes for 集成连接
 CREATE UNIQUE INDEX IF NOT EXISTS uq_integration_connection_code ON integration_connection(tenant_id, code)

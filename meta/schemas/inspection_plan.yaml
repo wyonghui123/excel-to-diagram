@@ -1,0 +1,533 @@
+# 检验计划（Inspection Plan）—— 质量检验 P0
+# 依据: docs/specs/spec-quality-inspection-p0-2026-11-21.md §3.4 / §17.15.4 / D4 / D5
+#
+# 定位:
+#   检验规则主数据：按物料（P0）/ 物料类别（P1）+ 供应商 + 组织定义"按什么规则检"。
+#   计划是未来规则，检验单是历史事实；建单时快照检验项，计划后续变更不影响在检单。
+#
+# 状态机:
+#   draft --approve--> approved --hold--> on_hold --approve--> approved(+version)
+#   draft / approved / on_hold --obsolete--> obsolete
+#
+# 唯一性:
+#   plan_no 全局唯一；approved_scope_key 可空唯一（终态/挂起置 NULL，同范围仅一版生效）。
+#
+# 父子关系:
+#   行见 inspection_plan_line，通过 child_sections 挂载，行不单独成菜单。
+
+id: inspection_plan
+name: 检验计划
+table_name: inspection_plans
+description: 检验计划头（适用范围 + 优先级 + 检验项清单）
+display_name_field: plan_no
+aspects: [audit_aspect, document_type_aspect]
+
+document:
+  number_field: plan_no
+  # 计划无业务日期列：取号日期段以 created_at 为准
+  state_field: status
+  line_object: inspection_plan_line
+  line_parent_field: plan_id
+  line_sequence_field: line_no
+  version_field: version
+
+numbering:
+  no_field: plan_no
+  date_field: created_at
+  type_table: type_definitions
+
+authorization:
+  check: true
+  permissions:
+    read: quality_plan:manage
+    list: quality_plan:manage
+    create: quality_plan:manage
+    update: quality_plan:manage
+    delete: quality_plan:manage
+    approve: quality_plan:approve
+    hold: quality_plan:approve
+    obsolete: quality_plan:manage
+
+semantics:
+  meaning: 检验计划
+  category: business_document
+  business_key: [plan_no]
+  display_name_field: plan_no
+  aliases:
+    - 检验计划
+    - 质检计划
+    - Inspection Plan
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete:
+    - inspection_plan_lines
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+org_scope:
+  mode: direct
+  field: org_id
+  function: inventory
+  write_check: true
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  # document_type_id 由 document_type_aspect 提供（头类型默认 QPL_STD）
+
+  - id: plan_no
+    name: 计划单号
+    type: string
+    db_column: plan_no
+    required: true
+    unique: true
+    max_length: 30
+    description: 计划单号（QPL-年月-6 位流水，取号生成后不可改）
+    semantics:
+      meaning: 检验计划业务编号
+      business_key: true
+      immutable: true
+      data_category: code
+      searchable: true
+    ui:
+      widget: input
+      editable: false
+
+  - id: name
+    name: 计划名称
+    type: string
+    db_column: name
+    required: true
+    max_length: 160
+    description: 计划名称
+    semantics:
+      meaning: 检验计划名称
+      searchable: true
+    ui:
+      widget: input
+
+  - id: inspection_type
+    name: 检验类型
+    type: string
+    db_column: inspection_type
+    required: true
+    max_length: 20
+    description: 检验类型；P0 只产生 receiving / inventory，production 为 P1 预留（D6）
+    enum_values:
+      - value: receiving
+        label: 收货检验
+        color: info
+      - value: inventory
+        label: 库存检验
+        color: warning
+      - value: production
+        label: 生产检验（P1）
+        color: muted
+    semantics:
+      meaning: 检验类型
+      filterable: true
+      filter_type: enum
+      filter_label: 检验类型
+    ui:
+      widget: select
+
+  - id: org_id
+    name: 库存组织
+    type: integer
+    db_column: org_id
+    required: true
+    description: 计划适用库存组织
+    semantics:
+      meaning: 库存组织引用
+      display:
+        type: association
+        target_type: org
+        display_field: name
+      filterable: true
+      filter_type: relation
+      filter_label: 库存组织
+    ui:
+      widget: select
+      relation: org
+
+  - id: item_id
+    name: 物料
+    type: integer
+    db_column: item_id
+    nullable: true
+    description: 适用物料（P0 物料级；与 item_category_id 至少一个）
+    semantics:
+      meaning: 物料引用
+      display:
+        type: association
+        target_type: item
+        display_field: name
+      filterable: true
+      filter_type: relation
+      filter_label: 物料
+    ui:
+      widget: select
+      relation: item
+      clearable: true
+
+  - id: item_category_id
+    name: 物料类别
+    type: integer
+    db_column: item_category_id
+    nullable: true
+    description: 适用物料类别（P1；逻辑引用，平台暂无独立类别对象）
+    semantics:
+      meaning: 物料类别引用（逻辑）
+      filterable: true
+      filter_type: relation
+      filter_label: 物料类别
+
+  - id: supplier_id
+    name: 供应商
+    type: integer
+    db_column: supplier_id
+    nullable: true
+    description: 适用供应商；空 = 所有供应商
+    semantics:
+      meaning: 供应商引用
+      display:
+        type: association
+        target_type: party
+        display_field: name
+      filterable: true
+      filter_type: relation
+      filter_label: 供应商
+    ui:
+      widget: select
+      relation: party
+      clearable: true
+
+  - id: supplier_site_id
+    name: 供应商地点
+    type: integer
+    db_column: supplier_site_id
+    nullable: true
+    description: 适用供应商地点；空 = 该供应商全部地点；有值时 supplier_id 必填（逻辑引用）
+    semantics:
+      meaning: 供应商地点引用（逻辑）
+
+  - id: priority
+    name: 优先级
+    type: integer
+    db_column: priority
+    required: true
+    default: 100
+    description: 匹配优先级，越小越优先（ASC）
+    constraints:
+      - type: numeric_range
+        gte: 0
+        lte: 9999
+    semantics:
+      meaning: 计划匹配优先级
+    ui:
+      widget: number
+
+  - id: version
+    name: 版本
+    type: integer
+    db_column: version
+    required: true
+    default: 1
+    description: 计划版本；on_hold → approved 时递增
+    semantics:
+      meaning: 计划版本号
+      immutable: true
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    default: draft
+    max_length: 20
+    description: 计划状态
+    enum_values:
+      - value: draft
+        label: 草稿
+        color: info
+        is_initial: true
+      - value: approved
+        label: 已批准
+        color: success
+      - value: on_hold
+        label: 已挂起
+        color: warning
+      - value: obsolete
+        label: 已作废
+        color: muted
+    semantics:
+      meaning: 计划状态
+      filterable: true
+      filter_type: enum
+      filter_label: 状态
+
+  - id: approved_scope_key
+    name: 生效范围键
+    type: string
+    db_column: approved_scope_key
+    nullable: true
+    unique: true
+    max_length: 200
+    description: 已批准计划的适用范围归一键；approve 写入，hold / obsolete 置 NULL（D5）
+    semantics:
+      meaning: 计划生效范围唯一键
+      data_category: code
+
+  - id: approved_at
+    name: 批准时间
+    type: datetime
+    db_column: approved_at
+    nullable: true
+    description: 最近一次批准时间（与状态同事务写）
+    semantics:
+      meaning: 批准时间
+      audit_field: true
+
+  - id: approved_by
+    name: 批准人
+    type: integer
+    db_column: approved_by
+    nullable: true
+    description: 最近一次批准人（user.id）
+    semantics:
+      meaning: 批准人
+
+  - id: note
+    name: 备注
+    type: text
+    db_column: note
+    nullable: true
+    description: 计划说明
+    semantics:
+      meaning: 备注
+      searchable: true
+    ui:
+      widget: textarea
+
+rules:
+  - id: approve_inspection_plan
+    name: 批准检验计划
+    type: state_transition
+    action_ref: quality_plan:approve
+    state_field: status
+    from_states: [draft]
+    to_state: approved
+    triggers: [before_update]
+    ui_hints:
+      label: 批准
+      icon: check_circle
+      highlight: true
+      confirm_message: "批准后计划只读，并成为该范围唯一生效版本，确定批准吗？"
+
+  - id: hold_inspection_plan
+    name: 挂起检验计划
+    type: state_transition
+    action_ref: quality_plan:approve
+    state_field: status
+    from_states: [approved]
+    to_state: on_hold
+    triggers: [before_update]
+    ui_hints:
+      label: 挂起
+      icon: pause_circle
+      confirm_message: "挂起后该范围不再命中本计划，确定挂起吗？"
+
+  - id: resume_inspection_plan
+    name: 恢复检验计划
+    type: state_transition
+    action_ref: quality_plan:approve
+    state_field: status
+    from_states: [on_hold]
+    to_state: approved
+    triggers: [before_update]
+    ui_hints:
+      label: 恢复
+      icon: play_circle
+      confirm_message: "恢复将生成新版本并重新生效，确定恢复吗？"
+
+  - id: obsolete_inspection_plan
+    name: 作废检验计划
+    type: state_transition
+    action_ref: quality_plan:manage
+    state_field: status
+    from_states: [draft, approved, on_hold]
+    to_state: obsolete
+    triggers: [before_update]
+    ui_hints:
+      label: 作废
+      icon: close
+      confirm_message: "作废后不可恢复；存在未完结检验单时将被拒绝，确定作废吗？"
+
+indexes:
+  - fields: [plan_no]
+    unique: true
+    name: uq_inspection_plan_no
+  - fields: [approved_scope_key]
+    unique: true
+    name: uq_inspection_plan_approved_scope
+  - fields: [org_id, item_id, status]
+    name: idx_inspection_plan_org_item_status
+  - fields: [org_id, item_category_id, status]
+    name: idx_inspection_plan_org_category_status
+
+relations:
+  - id: inspection_plan_to_org
+    name: 库存组织
+    type: reference
+    target: org
+    source_field: org_id
+    target_field: id
+    cardinality: N:1
+  - id: inspection_plan_to_item
+    name: 物料
+    type: reference
+    target: item
+    source_field: item_id
+    target_field: id
+    cardinality: N:1
+  - id: inspection_plan_to_supplier
+    name: 供应商
+    type: reference
+    target: party
+    source_field: supplier_id
+    target_field: id
+    cardinality: N:1
+
+# 状态目录（与 status 字段 enum_values 同口径）
+states:
+  - {code: draft, label: 草稿, category: initial, seq: 1}
+  - {code: approved, label: 已批准, category: normal, seq: 2}
+  - {code: on_hold, label: 已挂起, category: normal, seq: 3}
+  - {code: obsolete, label: 已作废, category: terminal, seq: 4}
+
+ui_view_config:
+  skip_auto_menu: true
+  showChangeHistory: true
+  list:
+    detail_mode: page
+    title: 检验计划
+    description: 按物料 / 供应商 / 组织定义检验规则
+    columns:
+      - field: plan_no
+        width: 170
+        sortable: true
+      - field: name
+        width: 220
+      - field: inspection_type
+        width: 120
+        filterable: true
+        filter_type: select
+      - field: org_id
+        width: 160
+        render_as: association
+        target_type: org
+        display_field: name
+      - field: item_id
+        width: 180
+        render_as: association
+        target_type: item
+        display_field: name
+      - field: supplier_id
+        width: 160
+        render_as: association
+        target_type: party
+        display_field: name
+      - field: priority
+        width: 90
+      - field: version
+        width: 80
+      - field: status
+        width: 100
+        filterable: true
+        filter_type: select
+      - field: approved_at
+        width: 160
+        format: datetime
+    selection:
+      enabled: true
+      mode: multiple
+    searchFields: [plan_no, name]
+    actions:
+      - id: create
+        label: 新建检验计划
+        icon: plus
+        type: primary
+        permission: quality_plan:manage
+      - id: export
+        label: 导出
+        icon: download
+        type: default
+    defaultSort:
+      field: plan_no
+      order: desc
+  form:
+    title: 检验计划信息
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [plan_no, name]
+          - fields: [inspection_type, status]
+      - title: 适用范围
+        columns:
+          - fields: [org_id, item_id]
+          - fields: [item_category_id]
+          - fields: [supplier_id, supplier_site_id]
+          - fields: [priority, version]
+      - title: 其他
+        columns:
+          - fields: [approved_at, approved_by]
+          - fields: [note]
+  detail:
+    layout: tabs
+    title: "检验计划 {record.plan_no}"
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields: [plan_no, name, inspection_type, org_id, item_id, item_category_id,
+                 supplier_id, supplier_site_id, priority, version, status,
+                 approved_scope_key, approved_at, approved_by, note,
+                 created_at, updated_at]
+  child_sections:
+    - child_object: inspection_plan_line
+      title: 检验项
+      display: tab
+      pageSize: 10
+      useMetaList: true
+      enableDetail: true
+      enableAutoCrud: true
+
+category_config:
+  create_permission: quality_plan:manage
+  update_permission: quality_plan:manage
+  delete_permission: quality_plan:manage
+  owner_auto_permission: false

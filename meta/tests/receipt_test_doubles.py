@@ -395,6 +395,12 @@ def add_order_line(conn, lid=100, oid=1, item_id=900, uom_id=3, qty=100.0,
         [lid, oid, line_type_id, item_id, uom_id, qty, status])
 
 
+def set_order_item(conn, item_id, lid=100):
+    """把既有 PO 行改挂到指定物料（质量建检用例）。"""
+    conn.execute('UPDATE purchase_order_lines SET item_id = ? WHERE id = ?',
+                 [item_id, lid])
+
+
 def add_schedule(conn, sid=1, oid=1, lid=100, kind='delivery',
                  promised_date='2026-11-05', promised_qty=100.0,
                  received_qty=0.0, rejected_qty=0.0, status='planned',
@@ -417,6 +423,12 @@ def add_vendor(conn, party_id=500):
 def add_location(conn, location_id=7, status='active', org_id=None):
     conn.execute('INSERT INTO locations (id, status, org_id) VALUES (?, ?, ?)',
                  [location_id, status, org_id])
+
+
+def assign_location_org(conn, location_id=7, org_id=1):
+    """把既有库位归属到组织（默认库位由 seed 预置但 org_id 为空）。"""
+    conn.execute('UPDATE locations SET org_id = ? WHERE id = ?',
+                 [org_id, location_id])
 
 
 def add_item(conn, item_id=900, code='ITEM900', name='物料900', base_uom=3):
@@ -476,6 +488,12 @@ def add_org_function(conn, org_id, function_type='inventory',
     conn.execute(
         'INSERT INTO org_functions (org_id, function_type, status) '
         'VALUES (?, ?, ?)', [org_id, function_type, status])
+
+
+def set_org_default_location(conn, org_id, location_id):
+    """设置组织的默认库存库位（库存过账用例）。"""
+    conn.execute('UPDATE orgs SET default_inventory_location_id = ? WHERE id = ?',
+                 [location_id, org_id])
 
 
 def add_org_tree(conn):
