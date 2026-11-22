@@ -336,6 +336,38 @@ python d:\filework\test.py --single meta/tests/test_sourcing_rule_seeds.py
 
 ---
 
+## TP-33 存量双段权限码退役（已执行）
+
+**前置核查**：全仓 grep 生产代码零引用（仅 v107 迁移自身、v342 注释、文档、
+测试引用）；真实库 10 条双段码无角色 / 权限集 / 权限包引用，唯一引用是
+`menus` / `menu_permissions`（v342 已归一）。
+
+**方案**：新增手写迁移 `v343__sourcing_permission_retirement.py`
+1. 兜底确保 8 条单段权限存在；
+2. 兜底归一 `menus` / `menu_permissions`（防止跳版执行）；
+3. 角色授权 / 权限集授权按 `legacy_id → single_id` 复制后删除旧行；
+4. `permission_bundles.function_permissions` 文本逐条 `REPLACE`；
+5. 删除 10 条双段权限行；
+6. `verify()`：双段 0 条、单段 8 条、授权无悬空。
+
+**顺序**：v343 必须晚于 v342（单段码与菜单归一）与 v340/v341（单段码种子）。
+新库执行链为 v107 → … → v342 → v343，最终只保留单段码。
+
+**验收**
+```powershell
+python d:\filework\test.py --single meta/tests/test_sourcing_permission_retirement.py
+python d:\filework\test.py --single meta/tests/test_sourcing_permission_normalization.py
+python d:\filework\test.py --single meta/tests/test_migrations_contracts.py
+python d:\filework\test.py --single meta/tests/test_sourcing_api.py
+```
+
+**提交**：`feat(platform-modeling): TP-33 退役存量双段寻源权限码 [pm-authorized]`
+
+**回滚**：v107 保留不动，重跑 v107 可重建双段码；生产环境建议先备份
+`data/app.db`。v343 删除行前已做授权映射，回滚不会产生悬空授权。
+
+---
+
 ## 批次完成定义
 
 1. 每个 TP 独立 commit，message 含 TP 号与 `[pm-authorized]`；
@@ -343,5 +375,5 @@ python d:\filework\test.py --single meta/tests/test_sourcing_rule_seeds.py
 3. 生成迁移双跑幂等（TP-29/30）；
 4. 声明对象 `check_declaration` 0 ERROR；
 5. 不删 v107 / v325，不改共享服务，不动他人文件；
-6. 最终回报：TP 清单、commit hash、测试结果、已知限制（存量双段权限码待退役、
-   v338 编号被并行会话占用）。
+6. 最终回报：TP 清单、commit hash、测试结果、已知限制（v338 编号被并行会话
+   占用；双段权限码已在 v343 退役）。
