@@ -298,3 +298,36 @@ audit:
   update:
     enabled: true
     fields: changed_only
+# ==================== 动作运行期声明（P2-M2-B5 2026-11-22） ====================
+# MDM-P1 FR-7：主数据整单合并审批（对象恒为 party，源/目标可为 party/item 等）。
+action_runtime:
+  - action_ref: master_data.merge.approve
+    handler: meta.services.master_data_merge_actions:master_data_merge_approve_handler
+    description: "主数据整单合并审批通过（回执 new_status）"
+    permission: master_data:merge_approve
+    governance: audit
+    idempotent: true
+    input_schema: &merge_input
+      type: object
+      properties:
+        object_type: {type: string}
+        source_id: {type: [integer, string]}
+        target_id: {type: [integer, string]}
+        source_uid: {type: string}
+        target_uid: {type: string}
+        comment: {type: string}
+    output_schema: &merge_envelope
+      type: object
+      properties:
+        success: {type: boolean}
+        data: {type: object}
+        message: {type: string}
+
+  - action_ref: master_data.merge.reject
+    handler: meta.services.master_data_merge_actions:master_data_merge_reject_handler
+    description: "主数据整单合并审批驳回（回执 new_status）"
+    permission: master_data:merge_reject
+    governance: audit
+    idempotent: true
+    input_schema: *merge_input
+    output_schema: *merge_envelope

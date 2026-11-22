@@ -15,9 +15,9 @@ pytestmark = pytest.mark.unit
 TARGET = Path(__file__).resolve().parents[1] / 'services' / 'bo_action_registrations.py'
 
 #: M1 迁移后的基线；后续每迁一批只允许下调。
-#: M2-B1（22）→ B2（18）→ B3（27）→ B4 平台级 Case（15）实测：1058 行 / 34 次 register。
-MAX_LINES = 1058
-MAX_REGISTERS = 34
+#: M2 全量收口（M1 9 + B1 22 + B2 18 + B3 27 + B4 15 + B5 10）实测：834 行 / 26 次 register。
+MAX_LINES = 834
+MAX_REGISTERS = 26
 
 
 def test_registration_file_line_count_only_shrinks():

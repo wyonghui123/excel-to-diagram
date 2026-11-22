@@ -648,3 +648,37 @@ import_export:
   cascade_import: false
   conflict_strategy: upsert
   conflict_key: request_no
+# ==================== 动作运行期声明（P2-M2-B5 2026-11-22） ====================
+# 提交时按目录项审批策略落 tasks(type=approval)，decision_effect 调 approve / reject，
+# 回执 new_status 为归位依据。
+action_runtime:
+  - action_ref: service_request.approve
+    handler: meta.services.demand_entry_decision:service_request_approve_handler
+    description: "服务请求审批通过（submitted → approved，回执 new_status=approved）"
+    permission: service_request:approve
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      properties:
+        service_request_id: {type: integer}
+        id: {type: integer}
+    output_schema: &sr_envelope
+      type: object
+      properties:
+        success: {type: boolean}
+        data: {type: object}
+        message: {type: string}
+
+  - action_ref: service_request.reject
+    handler: meta.services.demand_entry_decision:service_request_reject_handler
+    description: "服务请求驳回（submitted → rejected，回执 new_status=rejected）"
+    permission: service_request:reject
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      properties:
+        service_request_id: {type: integer}
+        id: {type: integer}
+    output_schema: *sr_envelope

@@ -586,3 +586,35 @@ states:
   - {code: approved, label: 已审批, category: normal, seq: 4}
   - {code: posted, label: 已过账, category: normal, seq: 5}
   - {code: cancelled, label: 已取消, category: terminal, seq: 6}
+# ==================== 动作运行期声明（P2-M2-B5 2026-11-22） ====================
+# 盘点单保持 posted 不可逆；更正 = 红冲 post 生成的差异调整单（差异回写链闭合）。
+action_runtime:
+  - action_ref: inventory_count.correct
+    handler: meta.services.inventory_count_actions:correct_handler
+    description: "已过账盘点更正（红冲差异调整单，盘点单保持 posted 不可逆）"
+    permission: inventory_count:correct
+    governance: audit
+    idempotent: false
+    input_schema:
+      type: object
+      required:
+        - reason
+      properties:
+        count_id: {type: integer}
+        inventory_count_id: {type: integer}
+        id: {type: integer}
+        reason: {type: string}
+        correction_reason: {type: string}
+    output_schema:
+      type: object
+      properties:
+        count_id: {type: integer}
+        count_no: {type: string}
+        status: {type: string}
+        adjustment_id: {type: integer}
+        adjustment_no: {type: string}
+        reversal_adjustment_id: {type: integer}
+        reversal_adjustment_no: {type: string}
+        reversal_status: {type: string}
+        created: {type: integer}
+        correction_reason: {type: string}

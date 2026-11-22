@@ -446,3 +446,52 @@ audit:
   update:
     enabled: true
     fields: changed_only
+# ==================== 动作运行期声明（P2-M2-B5 2026-11-22） ====================
+# 决策-生效协议（decision_effect）按 executor_config.decision_actions 调 approve/reject；
+# apply 由 POST /bo/change_request/{id}/actions/change_request.apply 触发。
+action_runtime:
+  - action_ref: change_request.approve
+    handler: meta.services.change_request_decision:change_request_approve_handler
+    description: "变更申请审批通过（submitted → approved，回执 new_status=approved）"
+    permission: change_request:approve
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      properties:
+        change_request_id: {type: integer}
+        id: {type: integer}
+        comment: {type: string}
+    output_schema: &cr_envelope
+      type: object
+      properties:
+        success: {type: boolean}
+        data: {type: object}
+        message: {type: string}
+
+  - action_ref: change_request.reject
+    handler: meta.services.change_request_decision:change_request_reject_handler
+    description: "变更申请审批驳回（submitted → rejected，回执 new_status=rejected）"
+    permission: change_request:reject
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      properties:
+        change_request_id: {type: integer}
+        id: {type: integer}
+        comment: {type: string}
+    output_schema: *cr_envelope
+
+  - action_ref: change_request.apply
+    handler: meta.services.change_request_decision:change_request_apply_handler
+    description: "变更申请生效（approved → applied，经唯一写漏斗写目标单据）"
+    permission: change_request:apply
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      properties:
+        change_request_id: {type: integer}
+        id: {type: integer}
+    output_schema: *cr_envelope

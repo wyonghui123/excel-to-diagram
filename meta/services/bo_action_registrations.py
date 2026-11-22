@@ -95,20 +95,10 @@ def register_all_bo_actions(registry=None):
     # 通用金额重算（四类单据共用，草稿态）
     from meta.services.amount_recalc_service import amount_recalc_handler
 
-    # M3 变更申请: 审批决策 + 生效（docs/superpowers/specs/2026-10-29-m3-change-request §5.3/§6.3）
-    from meta.services.change_request_decision import (
-        change_request_approve_handler,
-        change_request_reject_handler,
-        change_request_apply_handler,
-    )
+    # M3 变更申请动作：已迁至 change_request.yaml 的 action_runtime 声明（P2-M2-B5）
 
-    # M1 需求入口: 审批决策（service_request / requisition 复用 tasks(type=approval)）
-    from meta.services.demand_entry_decision import (
-        service_request_approve_handler,
-        service_request_reject_handler,
-        requisition_approve_handler,
-        requisition_reject_handler,
-    )
+    # M1 需求入口审批动作：已迁至 service_request.yaml / requisition.yaml 的
+    # action_runtime 声明（P2-M2-B5）
 
     # 销售合同审批决策 / 采购合同审批决策·取价·期次开票 / 供应商寻源建单
     # / 销售报价转化与状态推进：已迁至对应 BO YAML 的 action_runtime 声明（P2-M2-B1）
@@ -116,11 +106,7 @@ def register_all_bo_actions(registry=None):
     # 销售退货订单建单 / 可退行清单：已迁至 sales_order.yaml 的 action_runtime 声明（P2-M2-B2）
     # 供应商寄售消耗 / 结算动作：已迁至 consignment_*.yaml 的 action_runtime 声明（P2-M2-B3）
 
-    # MDM-P1 FR-7: 主数据整单合并审批决策（spec-master-data-governance §14）
-    from meta.services.master_data_merge_actions import (
-        master_data_merge_approve_handler,
-        master_data_merge_reject_handler,
-    )
+    # MDM-P1 主数据合并审批动作：已迁至 party.yaml 的 action_runtime 声明（P2-M2-B5）
 
     # S8 销售发票动作：已迁至 customer_invoice.yaml 的 action_runtime 声明（P2-M2-B3）
 
@@ -129,10 +115,7 @@ def register_all_bo_actions(registry=None):
     # M4 调拨单 / 调拨发货单动作：已迁至 transfer_order.yaml / transfer_shipment.yaml
     # 的 action_runtime 声明（P2-M2-B2）
 
-    # W14 R-VI-60: 已过账盘点的定向更正（反向调整单 + 差异回写链）
-    from meta.services.inventory_count_actions import (
-        correct_handler as inventory_count_correct_handler,
-    )
+    # W14 盘点更正动作：已迁至 inventory_count.yaml 的 action_runtime 声明（P2-M2-B5）
 
     # G15 ETO P2-2: 项目结构基线漂移检查 / 刷新
     from meta.services.project_structure_baseline_service import (
@@ -653,133 +636,10 @@ def register_all_bo_actions(registry=None):
     # ==================== 22b: 开票计划补跑 ====================
     # 已迁至 sales_order.yaml 的 action_runtime 声明（P2-M2-B2）。
 
-    # ==================== 23-25: 变更申请（M3 T5） ====================
-    # 决策-生效协议（decision_effect）按 executor_config.decision_actions 调 approve/reject；
-    # apply 由 POST /bo/change_request/{id}/actions/change_request.apply 触发。
-    _cr_output_schema = {
-        'type': 'object',
-        'properties': {
-            'success': {'type': 'boolean'},
-            'data': {'type': 'object'},
-            'message': {'type': 'string'},
-        }
-    }
-    registry.register(
-        'change_request.approve',
-        change_request_approve_handler,
-        governance='audit',
-        description='变更申请审批通过（submitted → approved，回执 new_status=approved）',
-        object_type='change_request',
-        category='business',
-        permission_required='change_request:approve',
-        input_schema={
-            'type': 'object',
-            'properties': {
-                'change_request_id': {'type': 'integer'},
-                'id': {'type': 'integer'},
-                'comment': {'type': 'string'},
-            }
-        },
-        output_schema=_cr_output_schema,
-        requires_auth=True,
-        idempotent=True,
-    )
-    registry.register(
-        'change_request.reject',
-        change_request_reject_handler,
-        governance='audit',
-        description='变更申请审批驳回（submitted → rejected，回执 new_status=rejected）',
-        object_type='change_request',
-        category='business',
-        permission_required='change_request:reject',
-        input_schema={
-            'type': 'object',
-            'properties': {
-                'change_request_id': {'type': 'integer'},
-                'id': {'type': 'integer'},
-                'comment': {'type': 'string'},
-            }
-        },
-        output_schema=_cr_output_schema,
-        requires_auth=True,
-        idempotent=True,
-    )
-    registry.register(
-        'change_request.apply',
-        change_request_apply_handler,
-        governance='audit',
-        description='变更申请生效（approved → applied，经唯一写漏斗写目标单据）',
-        object_type='change_request',
-        category='business',
-        permission_required='change_request:apply',
-        input_schema={
-            'type': 'object',
-            'properties': {
-                'change_request_id': {'type': 'integer'},
-                'id': {'type': 'integer'},
-            }
-        },
-        output_schema=_cr_output_schema,
-        requires_auth=True,
-        idempotent=True,
-    )
-
-    # ==================== 26-29: 需求入口审批（M1） ====================
-    # 提交时按目录项审批策略落 tasks(type=approval)，decision_effect 按
-    # executor_config.decision_actions 调 approve / reject，回执 new_status 为归位依据。
-    _demand_output_schema = {
-        'type': 'object',
-        'properties': {
-            'success': {'type': 'boolean'},
-            'data': {'type': 'object'},
-            'message': {'type': 'string'},
-        }
-    }
-    _demand_decision_actions = (
-        ('service_request', 'service_request_approve_handler', 'service_request_reject_handler'),
-        ('requisition', 'requisition_approve_handler', 'requisition_reject_handler'),
-    )
-    _demand_handlers = {
-        'service_request_approve_handler': service_request_approve_handler,
-        'service_request_reject_handler': service_request_reject_handler,
-        'requisition_approve_handler': requisition_approve_handler,
-        'requisition_reject_handler': requisition_reject_handler,
-    }
-    for object_type, approve_name, reject_name in _demand_decision_actions:
-        label = '服务请求' if object_type == 'service_request' else '采购申请'
-        id_key = '{0}_id'.format(object_type)
-        registry.register(
-            '{0}.approve'.format(object_type),
-            _demand_handlers[approve_name],
-            governance='audit',
-            description='{0}审批通过（submitted → approved，回执 new_status=approved）'.format(label),
-            object_type=object_type,
-            category='business',
-            permission_required='{0}:approve'.format(object_type),
-            input_schema={
-                'type': 'object',
-                'properties': {id_key: {'type': 'integer'}, 'id': {'type': 'integer'}}
-            },
-            output_schema=_demand_output_schema,
-            requires_auth=True,
-            idempotent=True,
-        )
-        registry.register(
-            '{0}.reject'.format(object_type),
-            _demand_handlers[reject_name],
-            governance='audit',
-            description='{0}驳回（submitted → rejected，回执 new_status=rejected）'.format(label),
-            object_type=object_type,
-            category='business',
-            permission_required='{0}:reject'.format(object_type),
-            input_schema={
-                'type': 'object',
-                'properties': {id_key: {'type': 'integer'}, 'id': {'type': 'integer'}}
-            },
-            output_schema=_demand_output_schema,
-            requires_auth=True,
-            idempotent=True,
-        )
+    # ==================== 23-29: 变更申请 / 需求入口审批 ====================
+    # change_request 3 个 + service_request / requisition 4 个动作已迁至
+    # change_request.yaml / service_request.yaml / requisition.yaml 的
+    # action_runtime 声明（P2-M2-B5）。
 
     # 采购订单审批 / 需求转单 / 内部派发已迁至 purchase_order.yaml 的 action_runtime 声明
 
@@ -930,45 +790,7 @@ def register_all_bo_actions(registry=None):
     )
 
     # ==================== W14: 盘点更正（R-VI-60） ====================
-    # 盘点单保持 posted 不可逆；更正 = 红冲 post 生成的差异调整单（差异回写链闭合）
-    _inventory_count_output_schema = {
-        'type': 'object',
-        'properties': {
-            'count_id': {'type': 'integer'},
-            'count_no': {'type': 'string'},
-            'status': {'type': 'string'},
-            'adjustment_id': {'type': 'integer'},
-            'adjustment_no': {'type': 'string'},
-            'reversal_adjustment_id': {'type': 'integer'},
-            'reversal_adjustment_no': {'type': 'string'},
-            'reversal_status': {'type': 'string'},
-            'created': {'type': 'integer'},
-            'correction_reason': {'type': 'string'},
-        },
-    }
-    registry.register(
-        'inventory_count.correct',
-        inventory_count_correct_handler,
-        governance='audit',
-        description='已过账盘点更正（红冲差异调整单，盘点单保持 posted 不可逆）',
-        object_type='inventory_count',
-        category='business',
-        permission_required='inventory_count:correct',
-        input_schema={
-            'type': 'object',
-            'required': ['reason'],
-            'properties': {
-                'count_id': {'type': 'integer'},
-                'inventory_count_id': {'type': 'integer'},
-                'id': {'type': 'integer'},
-                'reason': {'type': 'string'},
-                'correction_reason': {'type': 'string'},
-            },
-        },
-        output_schema=_inventory_count_output_schema,
-        requires_auth=True,
-        idempotent=False,
-    )
+    # 已迁至 inventory_count.yaml 的 action_runtime 声明（P2-M2-B5）。
 
     # ==================== 41-45: 销售报价转化 / 状态推进 / 审批 / 行拒绝 ====================
     # convert / revise / renew / copy / submit / accept / withdraw / cancel / reject /
@@ -999,53 +821,7 @@ def register_all_bo_actions(registry=None):
     register_customer_consignment_actions(registry)
 
     # ==================== MDM-P1: 主数据整单合并审批（FR-7） ====================
-    _merge_output_schema = {
-        'type': 'object',
-        'properties': {
-            'success': {'type': 'boolean'},
-            'data': {'type': 'object'},
-            'message': {'type': 'string'},
-        },
-    }
-    _merge_input_schema = {
-        'type': 'object',
-        'properties': {
-            'object_type': {'type': 'string'},
-            'source_id': {'type': ['integer', 'string']},
-            'target_id': {'type': ['integer', 'string']},
-            'source_uid': {'type': 'string'},
-            'target_uid': {'type': 'string'},
-            'comment': {'type': 'string'},
-        },
-    }
-    # 权限码必须写成字面量：门禁 R1 的声明位 D 只静态识别
-    # ``permission_required='...'``，拼接写法会让 R2 漏检。
-    registry.register(
-        'master_data.merge.approve',
-        master_data_merge_approve_handler,
-        governance='audit',
-        description='主数据整单合并审批通过（回执 new_status）',
-        object_type='party',
-        category='business',
-        permission_required='master_data:merge_approve',
-        input_schema=_merge_input_schema,
-        output_schema=_merge_output_schema,
-        requires_auth=True,
-        idempotent=True,
-    )
-    registry.register(
-        'master_data.merge.reject',
-        master_data_merge_reject_handler,
-        governance='audit',
-        description='主数据整单合并审批驳回（回执 new_status）',
-        object_type='party',
-        category='business',
-        permission_required='master_data:merge_reject',
-        input_schema=_merge_input_schema,
-        output_schema=_merge_output_schema,
-        requires_auth=True,
-        idempotent=True,
-    )
+    # 2 个动作已迁至 party.yaml 的 action_runtime 声明（P2-M2-B5）。
 
     logger.info(f"[BO Action] Registered {len(registry.list_ids())} business action(s)")
 
