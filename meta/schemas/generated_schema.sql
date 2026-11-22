@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-11-22 11:45:58.469612
+-- 生成时间: 2026-11-22 15:58:41.411036
 
 -- 地址: 结构化地址库（支持对象）：国家 / 省 / 市 / 区 / 街道 / 门牌 / 邮编分列 + 格式化全文；只被引用，不承载用途 / 角色
 CREATE TABLE IF NOT EXISTS addresses (
@@ -715,6 +715,21 @@ CREATE TABLE IF NOT EXISTS change_subscriptions (
     tenant_id INTEGER NOT NULL DEFAULT 1,
     FOREIGN KEY (user_id) REFERENCES users(id),
     FOREIGN KEY (connection_id) REFERENCES integration_connection(id)
+)
+
+-- 跨实例身份别名: 外部身份 / 合并别名到本地 uid 的解析表（单跳，禁止链式）
+CREATE TABLE IF NOT EXISTS collab_identity_alias (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    alias_type VARCHAR(20) NOT NULL CHECK (alias_type IN ('uid_alias', 'external_ref')),
+    scope VARCHAR(64) NOT NULL DEFAULT 'local',
+    alias_value VARCHAR(200) NOT NULL,
+    alias_normalized VARCHAR(200) NOT NULL,
+    uid VARCHAR(40),
+    object_type VARCHAR(64),
+    status VARCHAR(20) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'retired')),
+    reason VARCHAR(200),
+    created_at DATETIME NOT NULL,
+    tenant_id INTEGER NOT NULL DEFAULT 1
 )
 
 -- 跨实例入站暂存: 连接策略 action=hold 时暂存的入站原始报文（人工重放/丢弃/过期）
@@ -6501,10 +6516,17 @@ CREATE INDEX IF NOT EXISTS idx_change_subscriptions_connection_id ON change_subs
 CREATE UNIQUE INDEX IF NOT EXISTS uq_change_subscriptions_user_object_channel ON change_subscriptions(tenant_id, user_id, object_type, channel)
 CREATE INDEX IF NOT EXISTS idx_change_subscriptions_tenant ON change_subscriptions(tenant_id)
 
+-- Indexes for 跨实例身份别名
+CREATE UNIQUE INDEX IF NOT EXISTS uq_identity_alias ON collab_identity_alias(tenant_id, alias_type, scope, alias_normalized)
+CREATE INDEX IF NOT EXISTS idx_identity_alias_uid ON collab_identity_alias(uid)
+CREATE INDEX IF NOT EXISTS idx_identity_alias_uid_status ON collab_identity_alias(uid, alias_type, status)
+CREATE INDEX IF NOT EXISTS idx_collab_identity_alias_tenant ON collab_identity_alias(tenant_id)
+
 -- Indexes for 跨实例入站暂存
 CREATE UNIQUE INDEX IF NOT EXISTS uq_inbound_hold_message ON collab_inbound_hold(tenant_id, connection_id, peer_message_id)
 CREATE INDEX IF NOT EXISTS idx_inbound_hold_expiry ON collab_inbound_hold(status, expires_at)
 CREATE INDEX IF NOT EXISTS idx_inbound_hold_uid_version ON collab_inbound_hold(uid, doc_version)
+CREATE INDEX IF NOT EXISTS idx_collab_inbound_hold_id ON collab_inbound_hold(id)
 CREATE INDEX IF NOT EXISTS idx_collab_inbound_hold_tenant ON collab_inbound_hold(tenant_id)
 
 -- Indexes for 配置实例

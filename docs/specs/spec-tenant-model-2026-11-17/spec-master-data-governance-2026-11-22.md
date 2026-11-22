@@ -808,6 +808,75 @@ W6 分发稳定 ──────────────> MDM-P1（水位 + �
 
 ---
 
+## 14. MDM-P1 整单合并实施方案（FR-7，已实施）
+
+> **状态：已批准并实施（2026-11-22，方案 A）。** 实施记录见 `tasks-mdm-p1-merge-2026-11-22.md`。
+> 实现说明：物理 `status` 列受既有 CHECK 闭集约束（`parties: active/inactive`；
+> `items: draft/active/frozen/inactive`），**不含 `retired`**。合并时落 `inactive`，
+> 由 `collab_identity_alias` 的 `uid_alias` 行表达 `retired` 语义（`effective_status`），
+> 审批回执返回 `new_status='retired'`；不重建业务表、不改 CHECK。
+
+### 14.1 阻塞点（已核实）
+
+FR-7 要求「被合并方 `status=retired` + 原 uid 作为 `uid_alias` 反查主记录」。当前仓库：
+
+| 检查 | 事实 |
+|---|---|
+| `meta/schemas/collab_identity_alias.yaml` | 不存在（W3 未落地；仅 `collab_inbound_hold.yaml` 已落） |
+| `meta/core/collab_identity.py` | 不存在 |
+| `parties` / `items` 的 `uid_alias` / `merged_into` 列 | 不存在 |
+| `uid` 物理列 | 已存在（`generated_schema.sql` 含 `uid TEXT(40)`） |
+| 既有审批框架 | `tasks(type='approval')` + `decision_effect` + BO Action 注册，可复用；无需新流程引擎 |
+
+因此完整实现 FR-7 必须新增持久化载体，需要用户在以下方案中拍板：
+
+| 方案 | 载体 | 迁移 | 结论 |
+|---|---|---|---|
+| **A（推荐）** | 提前落地 W3 表 `collab_identity_alias`，本阶段只用 `alias_type='uid_alias'` | v351 新建表 + 3 索引 | 与路线图 §3.1 / 协作 §12.2 同一张别名表；不产生第二套别名语义；但违反「P1 新增表 0」需批准 |
+| B | 给 `parties` / `items` 各加 `uid_alias` 列 | v351 加 2 列 | 改动最小，但形成第三套身份承载，违反 §3.1 单一身份层 |
+| C | 仅做审批 + `status='retired'`，别名解析留 W3 | 无 | 不满足 AC-MDM-13「原 uid 可反查主记录」，不算完成 |
+
+### 14.2 按方案 A 的落地清单
+
+| # | 文件 | 动作与关键实现 |
+|---|---|---|
+| 1 | `meta/schemas/collab_identity_alias.yaml` | 新建：`tenancy: tenant`、`generic_api_mode: disabled`、`semantics.category: auxiliary`（不生成 uid）；列按路线图 §3.1：`alias_type / scope / alias_value / alias_normalized / uid / object_type / status / created_at`；唯一索引 `(alias_type, scope, alias_normalized)`、索引 `(uid)`、`(uid, alias_type, status)` |
+| 2 | `meta/migrations/v351__collab_identity_alias.py` | 新建：与 YAML 同构的 `CREATE TABLE/INDEX IF NOT EXISTS`，`migrate/verify/upgrade` 形态对齐 `v345__inbound_hold.py` |
+| 3 | `meta/core/collab_identity.py` | 新建：`ALIAS_TYPES = ('external_ref', 'uid_alias')` 闭集；`normalize(value)`（小写+去空白）；`write_uid_alias(ds, *, alias_uid, canonical_uid, object_type, scope, reason)`（同 `(alias_type, scope, alias_normalized)` 冲突 → 抛 `IdentityAliasConflict`，不覆盖）；`resolve_uid_alias(ds, uid) -> Optional[str]`（**只解析一层**，禁止链式）；`retire_uid_alias(ds, ...)` |
+| 4 | `meta/core/master_data_merge.py` | 新建：`MergeError`；`validate_merge(ds, object_type, source_id, target_id)`（同对象/同租户/非自身/双方 `status` 可合并/被合并方 `uid` 非空/无环）；`preview_merge(...)`（只读：返回计划 + 受影响引用计数，零写入）；`execute_merge(plan, actor)`（事务内：源行 `status='retired'`；写 `uid_alias` 行 `alias_value=源 uid, uid=主 uid`；审计留痕；**不回写历史单据**；返回 `{'new_status': 'retired'}` 作为决策回执）；`execute_unmerge(plan, actor)`（源行恢复原状态、别名行 `status='retired'`，不回滚已发生引用） |
+| 5 | `meta/services/master_data_merge_actions.py` | 新建：`master_data_merge_approve_handler` / `master_data_merge_reject_handler`，从 `task.inputs` 读计划，调用 `execute_merge` / 记录拒绝；返回含 `data.new_status` 的生效回执 |
+| 6 | `meta/services/bo_action_registrations.py` | 注册 `master_data.merge.approve` / `master_data.merge.reject`（与既有 `change_request.*` 同节） |
+| 7 | `meta/api/master_data_api.py` | 新增：`POST /api/v2/master-data/merge/preview`（`crud_read`，只读）；`POST /api/v2/master-data/merge/request`（`crud_update`，校验后向 `tasks` 插入 `type='approval'`、`doc_ref_type='master_data_merge'`、`inputs=计划`、`executor_config.decision_actions` 指向上面两个 Action 的审批任务；不新建流程引擎）；`POST /api/v2/master-data/merge/unmerge`（管理员，审计） |
+| 8 | `meta/tests/test_master_data_merge.py` | 新建：AC-MDM-13 全链路 |
+
+### 14.3 行为约束（不可偏离）
+
+- 合并**只改**源记录 `status` 与别名行，**不改**任何历史单据行、不改主记录业务字段；
+- 别名解析**只允许一层**，`A→B→C` 视为无效；
+- 审计：合并/拆分/拒绝均写 `audit_log`（actor、reason、前后状态、uid 对）；
+- 幂等：同一 `(alias_type, scope, alias_normalized)` 重复合并不覆盖，返回冲突；
+- 审批决策复用 `meta/core/decision_effect.py` 的 `{task_id}:{attempt}` 幂等键。
+
+### 14.4 验证
+
+```
+python d:\filework\test.py --file meta\tests\test_master_data_merge.py
+python d:\filework\test.py --file meta\tests\test_master_data.py
+python d:\filework\test.py --file meta\tests\test_duplicate_check_api.py
+```
+
+迁移验证：`verify()` 幂等；`sync_schema --check` 无漂移。
+
+### 14.5 验收映射
+
+| AC | 断言 |
+|---|---|
+| AC-MDM-13 | 合并后源行 `retired`；`collab_identity_alias` 有 `uid_alias` 行；`resolve_uid_alias(源 uid)` 返回主 uid；历史单据行零修改 |
+| §4.7 拆分 | unmerge 后源行恢复 `active`，别名行 `retired`；已发生引用不回滚 |
+| §4.7 审批 | 无审批任务不产生 `retired`；拒绝路径零业务写入 |
+
+---
+
 ## 13. 来源
 
 行业论证与出处见前置研究，本文不重复：

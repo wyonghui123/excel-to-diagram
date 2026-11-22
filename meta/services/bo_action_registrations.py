@@ -192,6 +192,12 @@ def register_all_bo_actions(registry=None):
         confirm_supplier_handler as consignment_settlement_confirm_supplier_handler,
     )
 
+    # MDM-P1 FR-7: 主数据整单合并审批决策（spec-master-data-governance §14）
+    from meta.services.master_data_merge_actions import (
+        master_data_merge_approve_handler,
+        master_data_merge_reject_handler,
+    )
+
 
 
     # S8 Wave A: 销售发票由发货单生成（spec-s8-customer-invoice-wave-a §13）
@@ -3448,6 +3454,43 @@ def register_all_bo_actions(registry=None):
         register_customer_consignment_actions,
     )
     register_customer_consignment_actions(registry)
+
+    # ==================== MDM-P1: 主数据整单合并审批（FR-7） ====================
+    _merge_output_schema = {
+        'type': 'object',
+        'properties': {
+            'success': {'type': 'boolean'},
+            'data': {'type': 'object'},
+            'message': {'type': 'string'},
+        },
+    }
+    for suffix, handler in (
+        ('approve', master_data_merge_approve_handler),
+        ('reject', master_data_merge_reject_handler),
+    ):
+        registry.register(
+            'master_data.merge.{0}'.format(suffix),
+            handler,
+            governance='audit',
+            description='主数据整单合并审批{0}（回执 new_status）'.format(suffix),
+            object_type='party',
+            category='business',
+            permission_required='master_data:merge_{0}'.format(suffix),
+            input_schema={
+                'type': 'object',
+                'properties': {
+                    'object_type': {'type': 'string'},
+                    'source_id': {'type': ['integer', 'string']},
+                    'target_id': {'type': ['integer', 'string']},
+                    'source_uid': {'type': 'string'},
+                    'target_uid': {'type': 'string'},
+                    'comment': {'type': 'string'},
+                },
+            },
+            output_schema=_merge_output_schema,
+            requires_auth=True,
+            idempotent=True,
+        )
 
     logger.info(f"[BO Action] Registered {len(registry.list_ids())} business action(s)")
 

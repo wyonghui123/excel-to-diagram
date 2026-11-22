@@ -15,12 +15,14 @@ from __future__ import annotations
 import csv
 import io
 import json
+import uuid
+from datetime import datetime
 
 from flask import Blueprint, Response, request
 
 from meta.api._response_contract import error_response, ok
 from meta.core.permission_gate import declare_permission
-from meta.services.auth_middleware import is_admin, login_required
+from meta.services.auth_middleware import get_current_user, is_admin, login_required
 
 master_data_bp = Blueprint('master_data', __name__,
                            url_prefix='/api/v2/master-data')
@@ -162,3 +164,130 @@ def trigger_dq_scan():
     except DqRuleError as exc:
         return error_response(str(exc), error_code='DQ_RULE_INVALID', status=400)
     return ok(report.as_dict())
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# 整单合并 / 拆分（MDM-P1 FR-7）
+# ─────────────────────────────────────────────────────────────────────────────
+
+def _merge_body():
+    body = request.get_json(silent=True) or {}
+    if not isinstance(body, dict):
+        return None, error_response('请求体必须是 JSON 对象',
+                                    error_code='INVALID_ARGUMENT', status=400)
+    object_type = body.get('object_type')
+    source_id = body.get('source_id')
+    target_id = body.get('target_id')
+    if not isinstance(object_type, str) or not object_type.strip():
+        return None, error_response('缺少 object_type',
+                                    error_code='INVALID_ARGUMENT', status=400)
+    if source_id in (None, '') or target_id in (None, ''):
+        return None, error_response('缺少 source_id / target_id',
+                                    error_code='INVALID_ARGUMENT', status=400)
+    return body, None
+
+
+def _actor_label() -> str:
+    try:
+        user = get_current_user() or {}
+    except Exception:
+        return 'system'
+    return str(user.get('user_id') or user.get('username') or 'system')
+
+
+@master_data_bp.route('/merge/preview', methods=['POST'])
+@login_required
+@declare_permission('crud_read')
+def preview_merge():
+    """只读合并预览：返回计划与引用处理口径，零写入。"""
+    from meta.core.master_data_merge import MergeError, preview_merge as _preview
+
+    body, error = _merge_body()
+    if error:
+        return error
+    try:
+        result = _preview(body['object_type'], body['source_id'],
+                          body['target_id'])
+    except MergeError as exc:
+        return error_response(exc.message, error_code=exc.code,
+                              status=exc.status_code)
+    return ok(result)
+
+
+@master_data_bp.route('/merge/request', methods=['POST'])
+@login_required
+@declare_permission('crud_update')
+def request_merge():
+    """发起合并审批：校验后落 tasks(type=approval)，不直接改业务表。"""
+    from meta.core.master_data_merge import MergeError, validate_merge
+
+    body, error = _merge_body()
+    if error:
+        return error
+    try:
+        plan = validate_merge(body['object_type'], body['source_id'],
+                              body['target_id'])
+    except MergeError as exc:
+        return error_response(exc.message, error_code=exc.code,
+                              status=exc.status_code)
+
+    plan['reason'] = (body.get('reason') or '')[:200]
+    task_id = 'mdm-merge-' + uuid.uuid4().hex
+    actor = _actor_label()
+    title = '主数据合并：{0} #{1} → #{2}'.format(
+        plan['object_type'], plan['source_id'], plan['target_id'])
+
+    from meta.core.db_path import get_meta_db_path
+    from meta.core.datasource import get_data_source
+
+    ds = get_data_source('sqlite', database=get_meta_db_path())
+    ds.execute(
+        'INSERT INTO tasks (id, title, type, status, priority, executor_type, '
+        'assign_policy, executor_candidates, executor_config, inputs, doc_ref, '
+        'doc_ref_type, doc_ref_id, created_by, created_at, attempt) '
+        'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        [
+            task_id, title, 'approval', 'waiting_approval', 'P1', 'human',
+            'claim', json.dumps([], ensure_ascii=False),
+            json.dumps({
+                'decision_actions': {
+                    'approve': 'master_data.merge.approve',
+                    'reject': 'master_data.merge.reject',
+                },
+                'action_type': 'approve',
+                'completion_mode': 'all',
+            }, ensure_ascii=False),
+            json.dumps(plan, ensure_ascii=False, default=str),
+            'master_data_merge:{0}#{1}->#{2}'.format(
+                plan['object_type'], plan['source_id'], plan['target_id']),
+            'master_data_merge',
+            'master_data_merge:{0}#{1}->#{2}'.format(
+                plan['object_type'], plan['source_id'], plan['target_id']),
+            actor,
+            datetime.now().isoformat(timespec='seconds'),
+            1,
+        ])
+
+    return ok({'task_id': task_id, 'status': 'waiting_approval', 'plan': plan})
+
+
+@master_data_bp.route('/merge/unmerge', methods=['POST'])
+@login_required
+def unmerge():
+    """拆分（管理员）：恢复被合并记录，别名置 retired；不回滚已发生引用。"""
+    if not is_admin():
+        return error_response('需要管理员权限', error_code='FORBIDDEN', status=403)
+
+    from meta.core.master_data_merge import MergeError, execute_unmerge
+
+    body, error = _merge_body()
+    if error:
+        return error
+    try:
+        result = execute_unmerge(
+            body['object_type'], body['source_id'], body['target_id'],
+            actor=_actor_label(), reason=(body.get('reason') or '')[:200])
+    except MergeError as exc:
+        return error_response(exc.message, error_code=exc.code,
+                              status=exc.status_code)
+    return ok(result)

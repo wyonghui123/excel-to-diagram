@@ -1,0 +1,257 @@
+# -*- coding: utf-8 -*-
+"""MDM-P1 FR-7 整单合并 / 拆分测试。
+
+覆盖：
+- 预览零写入；
+- 合并：被合并方物理 inactive / 语义 retired、uid_alias 反查、历史单据零改写；
+- 自身合并 / 非 active / 已别名 / 目标为别名 → 拒绝；
+- 别名冲突不覆盖；一层解析（A→B→C 无效）；
+- 审批 approve 生效、reject 零业务写入；
+- 拆分恢复 active、别名 retired。
+
+种子 DML 集中在 ``meta/tests/factories/master_data_merge_fixture.py``。
+"""
+
+import sqlite3
+import unittest
+from types import SimpleNamespace
+
+from meta.core import collab_identity as ci
+from meta.core.master_data_merge import (
+    MergeError,
+    execute_merge,
+    execute_unmerge,
+    preview_merge,
+    record_rejection,
+    validate_merge,
+)
+from meta.services.master_data_merge_actions import (
+    master_data_merge_approve_handler,
+    master_data_merge_reject_handler,
+)
+from meta.tests.factories.master_data_merge_fixture import (
+    seed_parties,
+    seed_sales_order,
+    set_party_status,
+)
+
+
+class _DS:
+    """最小数据源适配器（sqlite3 内存库）。"""
+
+    def __init__(self, conn):
+        self.conn = conn
+
+    def query(self, sql, params=None):
+        cur = self.conn.execute(sql, list(params or ()))
+        cols = [d[0] for d in cur.description]
+        return [dict(zip(cols, row)) for row in cur.fetchall()]
+
+    def execute(self, sql, params=None):
+        cur = self.conn.execute(sql, list(params or ()))
+        self.conn.commit()
+        return cur
+
+
+class MasterDataMergeTest(unittest.TestCase):
+    def setUp(self):
+        self.conn = sqlite3.connect(':memory:')
+        self.conn.executescript(
+            """
+            CREATE TABLE parties (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                uid VARCHAR(40),
+                name VARCHAR(200),
+                status VARCHAR(20) NOT NULL DEFAULT 'active'
+                    CHECK (status IN ('active', 'inactive')),
+                tenant_id INTEGER NOT NULL DEFAULT 1
+            );
+            CREATE TABLE collab_identity_alias (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                alias_type VARCHAR(20) NOT NULL,
+                scope VARCHAR(64) NOT NULL DEFAULT 'local',
+                alias_value VARCHAR(200) NOT NULL,
+                alias_normalized VARCHAR(200) NOT NULL,
+                uid VARCHAR(40),
+                object_type VARCHAR(64),
+                status VARCHAR(20) NOT NULL DEFAULT 'active',
+                reason VARCHAR(200),
+                created_at DATETIME NOT NULL,
+                tenant_id INTEGER NOT NULL DEFAULT 1
+            );
+            CREATE TABLE audit_logs (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                log_category VARCHAR(20),
+                log_level VARCHAR(20),
+                object_type VARCHAR(64) NOT NULL,
+                object_id VARCHAR(64) NOT NULL,
+                action VARCHAR(64) NOT NULL,
+                field_name VARCHAR(64),
+                old_value TEXT,
+                new_value TEXT,
+                user_id INTEGER,
+                user_name VARCHAR(64),
+                created_at DATETIME,
+                reason_code VARCHAR(64),
+                extra_data TEXT
+            );
+            CREATE TABLE sales_orders (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                party_id INTEGER,
+                amount REAL
+            );
+            """
+        )
+        self.ds = _DS(self.conn)
+        self.meta = SimpleNamespace(table_name='parties', id='party')
+        seed_parties(self.conn)
+        seed_sales_order(self.conn, 1)
+
+    def tearDown(self):
+        self.conn.close()
+
+    def _row(self, uid):
+        return self.ds.query(
+            'SELECT * FROM parties WHERE uid = ?', [uid])[0]
+
+    def _plan(self, source_id=1, target_id=2):
+        return validate_merge('party', source_id, target_id,
+                              data_source=self.ds, meta_obj=self.meta)
+
+    def _ctx(self):
+        return {'actor': 'tester', 'data_source': self.ds,
+                'meta_obj': self.meta}
+
+    # ── 预览 ────────────────────────────────────────────────────────────
+    def test_preview_is_read_only(self):
+        before = self.conn.execute(
+            'SELECT COUNT(*) FROM parties').fetchone()[0]
+        result = preview_merge('party', 1, 2, data_source=self.ds,
+                               meta_obj=self.meta)
+        after = self.conn.execute(
+            'SELECT COUNT(*) FROM parties').fetchone()[0]
+        self.assertEqual(before, after)
+        self.assertEqual(result['plan']['source_uid'], 'uid-A')
+        self.assertEqual(result['plan']['target_uid'], 'uid-B')
+        self.assertFalse(result['references']['history_rewrite'])
+        self.assertEqual(self._row('uid-A')['status'], 'active')
+
+    # ── 合并 ────────────────────────────────────────────────────────────
+    def test_merge_retires_and_writes_alias(self):
+        order_before = self.ds.query('SELECT * FROM sales_orders')[0]
+        result = execute_merge(self._plan(), actor='tester',
+                               data_source=self.ds, meta_obj=self.meta)
+
+        self.assertEqual(result['new_status'], 'retired')
+        self.assertEqual(result['physical_status'], 'inactive')
+        source = self._row('uid-A')
+        self.assertEqual(source['status'], 'inactive')
+        self.assertEqual(source['name'], 'A')  # 业务字段不动
+        self.assertEqual(ci.resolve_uid_alias(self.ds, 'uid-A'), 'uid-B')
+
+        alias = self.ds.query(
+            "SELECT * FROM collab_identity_alias WHERE alias_type='uid_alias'")
+        self.assertEqual(len(alias), 1)
+        self.assertEqual(alias[0]['alias_normalized'], 'uid-a')
+        self.assertEqual(alias[0]['uid'], 'uid-B')
+        self.assertEqual(alias[0]['status'], 'active')
+
+        # 历史单据零改写
+        self.assertEqual(self.ds.query('SELECT * FROM sales_orders')[0],
+                         order_before)
+        # 审计留痕
+        audit = self.ds.query(
+            "SELECT * FROM audit_logs WHERE action='MERGE'")
+        self.assertEqual(len(audit), 1)
+        self.assertEqual(str(audit[0]['object_id']), '1')
+
+    def test_merge_rejects_self(self):
+        with self.assertRaises(MergeError) as ctx:
+            self._plan(1, 1)
+        self.assertEqual(ctx.exception.code, 'MERGE_SELF_REFERENCE')
+
+    def test_merge_rejects_non_active_source(self):
+        set_party_status(self.conn, 3, 'inactive')
+        with self.assertRaises(MergeError) as ctx:
+            self._plan(3, 2)
+        self.assertEqual(ctx.exception.code, 'MERGE_SOURCE_STATUS_INVALID')
+
+    def test_merge_rejects_already_aliased_source(self):
+        execute_merge(self._plan(1, 2), actor='tester',
+                      data_source=self.ds, meta_obj=self.meta)
+        with self.assertRaises(MergeError) as ctx:
+            self._plan(1, 3)
+        self.assertEqual(ctx.exception.code, 'MERGE_SOURCE_ALREADY_ALIASED')
+
+    def test_merge_rejects_target_that_is_alias(self):
+        execute_merge(self._plan(1, 2), actor='tester',
+                      data_source=self.ds, meta_obj=self.meta)
+        with self.assertRaises(MergeError) as ctx:
+            self._plan(3, 1)
+        self.assertIn(ctx.exception.code,
+                      ('MERGE_TARGET_STATUS_INVALID', 'MERGE_TARGET_IS_ALIAS'))
+
+    def test_alias_conflict_not_overwritten(self):
+        ci.write_uid_alias(self.ds, alias_uid='uid-A',
+                           canonical_uid='uid-B', object_type='party')
+        with self.assertRaises(ci.IdentityAliasConflict):
+            ci.write_uid_alias(self.ds, alias_uid='uid-A',
+                               canonical_uid='uid-C', object_type='party')
+        row = self.ds.query(
+            "SELECT uid FROM collab_identity_alias "
+            "WHERE alias_normalized='uid-a'")[0]
+        self.assertEqual(row['uid'], 'uid-B')
+
+    def test_alias_resolve_is_single_hop(self):
+        ci.write_uid_alias(self.ds, alias_uid='uid-A',
+                           canonical_uid='uid-B', object_type='party')
+        ci.write_uid_alias(self.ds, alias_uid='uid-B',
+                           canonical_uid='uid-C', object_type='party')
+        self.assertIsNone(ci.resolve_uid_alias(self.ds, 'uid-A'))
+
+    # ── 拆分 ────────────────────────────────────────────────────────────
+    def test_unmerge_restores_and_retires_alias(self):
+        execute_merge(self._plan(), actor='tester',
+                      data_source=self.ds, meta_obj=self.meta)
+        result = execute_unmerge('party', 1, 2, actor='tester',
+                                 data_source=self.ds, meta_obj=self.meta)
+        self.assertEqual(result['new_status'], 'active')
+        self.assertEqual(self._row('uid-A')['status'], 'active')
+        self.assertIsNone(ci.resolve_uid_alias(self.ds, 'uid-A'))
+        alias = self.ds.query(
+            "SELECT * FROM collab_identity_alias "
+            "WHERE alias_normalized='uid-a'")
+        self.assertEqual(alias[0]['status'], 'retired')
+        audit = self.ds.query(
+            "SELECT * FROM audit_logs WHERE action='UNMERGE'")
+        self.assertEqual(len(audit), 1)
+
+    # ── 审批 ────────────────────────────────────────────────────────────
+    def test_approve_handler_merges(self):
+        out = master_data_merge_approve_handler(self._plan(), self._ctx())
+        self.assertTrue(out['success'])
+        self.assertEqual(out['data']['new_status'], 'retired')
+        self.assertEqual(self._row('uid-A')['status'], 'inactive')
+
+    def test_reject_handler_writes_nothing(self):
+        plan = self._plan()
+        parties_before = self.ds.query('SELECT * FROM parties')
+        out = master_data_merge_reject_handler(plan, self._ctx())
+        self.assertTrue(out['success'])
+        self.assertEqual(out['data']['new_status'], 'rejected')
+        self.assertEqual(self.ds.query('SELECT * FROM parties'), parties_before)
+        self.assertIsNone(ci.resolve_uid_alias(self.ds, 'uid-A'))
+        audit = self.ds.query(
+            "SELECT * FROM audit_logs WHERE action='MERGE_REJECT'")
+        self.assertEqual(len(audit), 1)
+
+    def test_record_rejection_is_audit_only(self):
+        plan = self._plan()
+        out = record_rejection(plan, actor='tester', reason='不合并',
+                               data_source=self.ds)
+        self.assertEqual(out['new_status'], 'rejected')
+        self.assertEqual(self._row('uid-A')['status'], 'active')
+
+
+if __name__ == '__main__':
+    unittest.main()

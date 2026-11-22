@@ -1,0 +1,122 @@
+# 跨实例身份别名（W3 提前落地，MDM-P1 FR-7 合并使用）
+# 纪律：单一身份别名表；upsert 只允许 uid_alias / external_ref 两类，解析只允许一层。
+#       本表不存业务字段（客户/供应商料号仍以 item_xref 为真源）。
+id: collab_identity_alias
+name: 跨实例身份别名
+table_name: collab_identity_alias
+tenancy: tenant
+description: 外部身份 / 合并别名到本地 uid 的解析表（单跳，禁止链式）
+module: integration
+generic_api_mode: disabled
+
+semantics:
+  meaning: 身份别名
+  category: auxiliary
+  aliases: [身份别名, 别名, IdentityAlias, alias]
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics: {meaning: 自增主键, primary_key: true, export_visible: false}
+  - id: alias_type
+    name: 别名类型
+    type: string
+    db_column: alias_type
+    required: true
+    max_length: 20
+    description: 闭集 uid_alias（合并别名）/ external_ref（伙伴外部码）
+    enum_values:
+      - {value: uid_alias, label: 合并别名, color: warning}
+      - {value: external_ref, label: 外部码, color: info}
+    ui: {widget: select, title: 别名类型, width: 120}
+  - id: scope
+    name: 作用域
+    type: string
+    db_column: scope
+    required: true
+    default: local
+    max_length: 64
+    description: 命名空间；uid_alias 固定 local，external_ref 为伙伴/原实例码
+    ui: {widget: text, title: 作用域, width: 120}
+  - id: alias_value
+    name: 别名原值
+    type: string
+    db_column: alias_value
+    required: true
+    max_length: 200
+    description: 原始别名（保留大小写）
+    ui: {widget: text, title: 别名原值, width: 240}
+  - id: alias_normalized
+    name: 别名规范值
+    type: string
+    db_column: alias_normalized
+    required: true
+    max_length: 200
+    description: 小写 + 去空白后的查询键
+    semantics: {export_visible: false}
+    ui: {widget: text, title: 别名规范值, width: 240, visible: false}
+  - id: uid
+    name: 主记录 uid
+    type: string
+    db_column: uid
+    max_length: 40
+    description: 解析目标（本地对象 uid / 合并后的主记录 uid）
+    ui: {widget: text, title: 主记录 uid, width: 240}
+  - id: object_type
+    name: 业务对象
+    type: string
+    db_column: object_type
+    max_length: 64
+    description: MetaObject.id
+    ui: {widget: text, title: 业务对象, width: 150}
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    default: active
+    max_length: 20
+    description: active 参与解析；retired 已拆分/失效
+    enum_values:
+      - {value: active, label: 生效, color: success}
+      - {value: retired, label: 已失效, color: gray}
+    ui:
+      widget: select
+      title: 状态
+      width: 110
+      options:
+        - {value: active, label: 生效, color: success}
+        - {value: retired, label: 已失效, color: gray}
+  - id: reason
+    name: 原因
+    type: string
+    db_column: reason
+    max_length: 200
+    description: 合并/拆分原因（审计线索）
+    ui: {widget: text, title: 原因, width: 200}
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    required: true
+    ui: {widget: datetime, title: 创建时间, width: 170, sortable: true}
+
+indexes:
+  - fields: [alias_type, scope, alias_normalized]
+    unique: true
+    name: uq_identity_alias
+    description: 同一类型同一作用域下别名唯一
+  - fields: [uid]
+    name: idx_identity_alias_uid
+    description: 按主记录反查别名
+  - fields: [uid, alias_type, status]
+    name: idx_identity_alias_uid_status
+    description: 生效别名解析
+
+ui_view_config:
+  skip_auto_menu: true
