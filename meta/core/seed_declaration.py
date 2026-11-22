@@ -45,6 +45,9 @@ class SeedDeclaration:
     source: str
     types: Tuple[Dict[str, Any], ...] = ()
     numbering: Optional[Dict[str, Any]] = None
+    # [TP-32 2026-11-21] 多序列声明：`seeds.numbering` 可为单条或列表；
+    # `numbering` 始终指向首条，保持存量调用与断言不变。
+    numberings: Tuple[Dict[str, Any], ...] = ()
     permissions: Tuple[str, ...] = ()
     control_parameters: Tuple[Dict[str, Any], ...] = ()
     doc_flow: Tuple[Dict[str, Any], ...] = ()
@@ -64,6 +67,16 @@ def _normalize_params(items: Sequence[Any]) -> Tuple[Dict[str, Any], ...]:
     return tuple(out)
 
 
+def _normalize_numberings(value: Any) -> Tuple[Dict[str, Any], ...]:
+    """[TP-32] `seeds.numbering` 兼容单条 dict 与列表，统一为 tuple。"""
+    if isinstance(value, dict):
+        return (dict(value),) if value else ()
+    if isinstance(value, list):
+        return tuple(dict(item) for item in value
+                     if isinstance(item, dict) and item)
+    return ()
+
+
 def load_declarations(schema_dir: Optional[Path] = None) -> Dict[str, SeedDeclaration]:
     """扫描 schema 目录，返回 {bo: SeedDeclaration}（无 seeds 的 YAML 自动跳过）。"""
     directory = Path(schema_dir) if schema_dir else Path(get_yaml_schema_dir())
@@ -77,11 +90,13 @@ def load_declarations(schema_dir: Optional[Path] = None) -> Dict[str, SeedDeclar
         if not isinstance(seeds, dict):
             continue
         bo = str(seeds.get('bo') or data.get('id') or path.stem)
+        numberings = _normalize_numberings(seeds.get('numbering'))
         declarations[bo] = SeedDeclaration(
             bo=bo,
             source=path.name,
             types=tuple(dict(item) for item in seeds.get('types') or () if item),
-            numbering=dict(seeds['numbering']) if seeds.get('numbering') else None,
+            numbering=numberings[0] if numberings else None,
+            numberings=numberings,
             permissions=tuple(seeds.get('permissions') or ()),
             control_parameters=_normalize_params(seeds.get('control_parameters')),
             doc_flow=tuple(dict(item) for item in seeds.get('doc_flow') or () if item),
@@ -153,21 +168,54 @@ def check_declaration(decl: SeedDeclaration, handle) -> List[Any]:
                 '状态漂移：YAML={0} 库={1}'.format(item['status'], status),
                 '确认以哪边为准后同步（生成器不回写 status）'))
 
-    numbering = decl.numbering or {}
-    if numbering.get('code'):
-        status = _one(handle, 'SELECT status FROM number_sequences WHERE code=?',
-                      (numbering['code'],))
+    numberings = decl.numberings or ((decl.numbering,) if decl.numbering else ())
+    sequence_codes = set()
+    for numbering in numberings:
+        code = numbering.get('code')
+        if not code:
+            issues.append(_issue(
+                ERROR, decl.bo, 'seeds.numbering',
+                '编号序列声明缺少 code', '补 code 字段'))
+            continue
+        sequence_codes.add(code)
+        status = _one(handle, 'SELECT status FROM number_sequences WHERE code=?', (code,))
         if status is None:
             issues.append(_issue(
-                ERROR, decl.bo, 'seeds.numbering.{0}'.format(numbering['code']),
+                ERROR, decl.bo, 'seeds.numbering.{0}'.format(code),
                 'YAML 已声明编号序列但库中不存在',
                 '补 number_sequences 种子'))
         elif status != 'active':
             issues.append(_issue(
-                WARN, decl.bo, 'seeds.numbering.{0}'.format(numbering['code']),
+                WARN, decl.bo, 'seeds.numbering.{0}'.format(code),
                 '编号序列未启用（status={0}）'.format(status),
-                "UPDATE number_sequences SET status='active' WHERE code='{0}'".format(
-                    numbering['code'])))
+                "UPDATE number_sequences SET status='active' WHERE code='{0}'".format(code)))
+
+    # [TP-32 2026-11-21] 头类型 → 序列绑定校验：声明了 numbering 的类型
+    # 必须绑到该序列，避免多条序列时静默错绑。
+    for item in decl.types:
+        expected = item.get('numbering')
+        if not expected:
+            continue
+        level = item.get('level') or 'header'
+        item_key = 'seeds.types.{0}.{1}.numbering'.format(level, item.get('code'))
+        if expected not in sequence_codes:
+            issues.append(_issue(
+                ERROR, decl.bo, item_key,
+                '类型声明的序列 {0} 未在 seeds.numbering 中'.format(expected),
+                '在 seeds.numbering 补充 {0}'.format(expected)))
+            continue
+        row = handle.execute(
+            'SELECT ns.code FROM type_definitions td '
+            'LEFT JOIN number_sequences ns ON ns.id = td.number_sequence_id '
+            'WHERE td.scope_bo=? AND td.level=? AND td.code=?',
+            (decl.bo, level, item.get('code'))).fetchone()
+        if row is None:
+            continue  # 类型缺失已由上方 types 校验报 ERROR
+        if row[0] != expected:
+            issues.append(_issue(
+                WARN, decl.bo, item_key,
+                '类型当前绑定序列 {0}，声明期望 {1}'.format(row[0], expected),
+                '确认后同步 type_definitions.number_sequence_id'))
 
     for code in decl.permissions:
         if _one(handle, 'SELECT 1 FROM permissions WHERE code=?', (code,)) is None:

@@ -67,9 +67,18 @@ def _split_types(types: Sequence[Dict[str, Any]]):
     return lines, headers
 
 
+def _numbering_items(decl: SeedDeclaration) -> List[Dict[str, Any]]:
+    """[TP-32 2026-11-21] 多序列：优先 numberings；手工构造只填
+    numbering 时回退为单条，保持旧用法可用。"""
+    if decl.numberings:
+        return [dict(item) for item in decl.numberings]
+    return [dict(decl.numbering)] if decl.numbering else []
+
+
 def render_migration(decl: SeedDeclaration, update: bool = False) -> str:
     """生成一个可导入的迁移模块源码（create-only，可选白名单 update）。"""
     lines, headers = _split_types(decl.types)
+    numbering_items = _numbering_items(decl)
     body = '''# -*- coding: utf-8 -*-
 """[generated] {bo} 种子（来源: {source}#seeds）
 
@@ -84,6 +93,8 @@ SCOPE_BO = {bo_literal}
 TYPES_LINE = {types_line}
 TYPES_HEADER = {types_header}
 NUMBERING = {numbering}
+# [TP-32 2026-11-21] 多序列声明（NUMBERING 保留为首条，兼容既有断言）
+NUMBERINGS = {numberings}
 PERMISSIONS = {permissions}
 CONTROL_PARAMETERS = {params}
 DOC_FLOW = {doc_flow}
@@ -224,34 +235,45 @@ def migrate(db_path, skip_backup=False):
         return False
     conn = sqlite3.connect(str(db_path))
     try:
-        seq_id = None
-        if NUMBERING:
-            code = NUMBERING['code']
+        seq_ids = {{}}
+        for item in NUMBERINGS:
+            code = item['code']
             row = conn.execute('SELECT id FROM number_sequences WHERE code=?',
                                (code,)).fetchone()
             if row:
-                seq_id = row[0]
+                seq_ids[code] = row[0]
                 print('  SKIP number_sequence %s' % code)
-            else:
-                cur = conn.execute(
-                    'INSERT INTO number_sequences (code, name, pattern, date_field, '
-                    'start_value, on_exhaust, status) VALUES (?, ?, ?, ?, ?, ?, ?)',
-                    (code, NUMBERING.get('name') or code,
-                     NUMBERING.get('pattern') or '{{SEQ:6}}',
-                     NUMBERING.get('date_field') or 'order_date',
-                     int(NUMBERING.get('start_value') or 1),
-                     NUMBERING.get('on_exhaust') or 'error',
-                     NUMBERING.get('status') or 'active'))
-                seq_id = cur.lastrowid
-                print('  + INSERT number_sequence %s' % code)
+                continue
+            cur = conn.execute(
+                'INSERT INTO number_sequences (code, name, pattern, date_field, '
+                'start_value, on_exhaust, status) VALUES (?, ?, ?, ?, ?, ?, ?)',
+                (code, item.get('name') or code,
+                 item.get('pattern') or '{{SEQ:6}}',
+                 item.get('date_field') or 'order_date',
+                 int(item.get('start_value') or 1),
+                 item.get('on_exhaust') or 'error',
+                 item.get('status') or 'active'))
+            seq_ids[code] = cur.lastrowid
+            print('  + INSERT number_sequence %s' % code)
 
         line_ids = {{}}
         for item in TYPES_LINE:
             line_ids[item['code']] = _insert_type(conn, item)
+        # [TP-32 2026-11-21] 多条序列时不再默认绑第一条：
+        # 类型显式声明 numbering 才绑定；仅一条序列时保持旧行为。
+        only_seq_id = next(iter(seq_ids.values())) if len(seq_ids) == 1 else None
         for item in TYPES_HEADER:
             default_id = line_ids.get(item.get('default_type'))
             if item.get('default_type') and default_id is None:
                 raise ValueError('默认行类型 %s 未在声明中' % item['default_type'])
+            expected = item.get('numbering')
+            if expected:
+                if expected not in seq_ids:
+                    raise ValueError('类型 %s 声明的序列 %s 未在 seeds.numbering 中'
+                                     % (item['code'], expected))
+                seq_id = seq_ids[expected]
+            else:
+                seq_id = only_seq_id
             _insert_type(conn, item, default_type_id=default_id, seq_id=seq_id)
 
         for code in PERMISSIONS:
@@ -363,7 +385,8 @@ def migrate(db_path, skip_backup=False):
         source=decl.source,
         types_line=_pyliteral(lines),
         types_header=_pyliteral(headers),
-        numbering=_pyliteral(decl.numbering or {}),
+        numbering=_pyliteral(decl.numbering or (numbering_items[0] if numbering_items else {})),
+        numberings=_pyliteral(numbering_items),
         permissions=_pyliteral(list(decl.permissions)),
         params=_pyliteral(list(decl.control_parameters)),
         doc_flow=_pyliteral(list(decl.doc_flow)),

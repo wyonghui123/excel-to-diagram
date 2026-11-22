@@ -443,29 +443,36 @@ audit:
 
 # [TP-29 2026-11-21] 种子声明：替代 v325 手写种子，生成
 # meta/migrations/v339__supplier_negotiation_seed.py。
-# 已知限制：RFI 序列仍由 v325 维护（单序列声明只能表达一条）。
+# [TP-32 2026-11-21] 支持多序列：RFQ / RFI 各一条，并在头类型上声明绑定。
+# 注意：v339 已发布，不要用本声明重新生成 v339（会造成同版本内容漂移）。
 seeds:
   bo: supplier_negotiation
   types:
     - {level: header, code: SN_RFQ, name: 询价, document_category: rfq,
        document_role: negotiation, direction: 1, is_default: true,
-       default_type: SNL_GOODS,
+       default_type: SNL_GOODS, numbering: RFQ,
        description: '标准询价：需求行 + 邀请供应商 + 报价 + 比价授标'}
     - {level: header, code: SN_RFI, name: 信息征询, document_category: rfi,
        document_role: negotiation, direction: 1, is_default: false,
-       default_type: SNL_GOODS,
+       default_type: SNL_GOODS, numbering: RFI,
        description: '信息征询：只收集供应商信息，不产生价格事实'}
     - {level: line, code: SNL_GOODS, name: 物料行, line_category: material,
        delivery_relevant: true, description: '默认物料行：可报价、可授标'}
     - {level: line, code: SNL_SERVICE, name: 服务行, line_category: service,
        delivery_relevant: false, description: '服务行：item_id 可空'}
   numbering:
-    code: RFQ
-    name: 询价单编号
-    pattern: 'RFQ-{DATE:yyyymm}-{SEQ:5}'
-    date_field: created_at
-    start_value: 1
-    on_exhaust: error
+    - code: RFQ
+      name: 询价单编号
+      pattern: 'RFQ-{DATE:yyyymm}-{SEQ:5}'
+      date_field: created_at
+      start_value: 1
+      on_exhaust: error
+    - code: RFI
+      name: 信息征询单编号
+      pattern: 'RFI-{DATE:yyyymm}-{SEQ:5}'
+      date_field: created_at
+      start_value: 1
+      on_exhaust: error
   permissions:
     - supplier_negotiation:create
     - supplier_negotiation:read

@@ -302,6 +302,40 @@ JSON 字符串，建议执行前备份 `data/app.db`）。`--audit` 为只读，
 
 ---
 
+## TP-32 seeds.numbering 多序列声明（已执行）
+
+**背景**：`SeedDeclaration.numbering` 只能一条，生成器把唯一 `seq_id` 绑给
+所有 header 类型；supplier_negotiation 的 RFI 序列只能由 v325 手写维护。
+
+**方案（兼容优先）**
+1. 声明层：新增 `numberings: Tuple[Dict, ...]`；`seeds.numbering` 同时接受
+   dict 与 list，`numbering` 始终指向首条（存量断言不变）。
+2. 校验层：遍历 `numberings` 校验序列存在/启用；新增"头类型 → 序列"绑定
+   校验——声明序列不在 `seeds.numbering` 中报 ERROR，库中绑定与声明不一致报 WARN。
+3. 生成层：模板新增 `NUMBERINGS`（`NUMBERING` 保留为首条）；migrate 逐条
+   upsert 并构建 `{code: id}`；头类型按 `numbering` 绑定，多条序列且未声明
+   时不绑定（仅一条时保持旧行为）。
+4. YAML：supplier_negotiation 声明 RFQ / RFI 两条，`SN_RFQ` / `SN_RFI`
+   各声明 `numbering`，字段与 v325 `SEQUENCES` / `TYPE_SEQUENCE_BINDINGS` 对齐。
+5. 不新增迁移：v325 已建两条序列与绑定；禁止用新声明重新生成 v339。
+
+**验收**
+```powershell
+python d:\filework\test.py --single meta/tests/test_seeds_multi_numbering.py
+python d:\filework\test.py --single meta/tests/test_supplier_negotiation_seeds.py
+python d:\filework\test.py --single meta/tests/test_seeds_consignment.py
+python d:\filework\test.py --single meta/tests/test_seed_generator.py
+python d:\filework\test.py --single meta/tests/test_seed_approval.py
+python d:\filework\test.py --single meta/tests/test_sourcing_rule_seeds.py
+```
+
+**提交**：`feat(platform-modeling): TP-32 seeds 支持多编号序列 [pm-authorized]`
+
+**回滚**：YAML 恢复单条 `numbering`；删除 `numberings` 字段与生成器分支。
+无数据迁移，回滚不影响库。
+
+---
+
 ## 批次完成定义
 
 1. 每个 TP 独立 commit，message 含 TP 号与 `[pm-authorized]`；
@@ -309,4 +343,5 @@ JSON 字符串，建议执行前备份 `data/app.db`）。`--audit` 为只读，
 3. 生成迁移双跑幂等（TP-29/30）；
 4. 声明对象 `check_declaration` 0 ERROR；
 5. 不删 v107 / v325，不改共享服务，不动他人文件；
-6. 最终回报：TP 清单、commit hash、测试结果、已知限制（RFI 序列、存量菜单权限口径）。
+6. 最终回报：TP 清单、commit hash、测试结果、已知限制（存量双段权限码待退役、
+   v338 编号被并行会话占用）。

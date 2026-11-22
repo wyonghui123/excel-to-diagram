@@ -24,8 +24,9 @@ CREATE TABLE type_definitions (
     description TEXT);
 CREATE TABLE number_sequences (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    code TEXT, name TEXT, pattern TEXT, date_field TEXT,
-    start_value INTEGER, on_exhaust TEXT, status TEXT);
+    code TEXT, name TEXT, pattern TEXT, scope_fields TEXT, date_field TEXT,
+    start_value INTEGER, on_exhaust TEXT, preview TEXT, status TEXT,
+    description TEXT, created_at TEXT);
 CREATE TABLE permissions (
     id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT, name TEXT);
 CREATE TABLE control_parameter_defs (
@@ -91,6 +92,9 @@ def test_declaration_counts_and_bo():
     assert len(decl.menus) == 1
     assert len(decl.approval) == 1
     assert decl.approval[0]['code'] == 'SN_AWARD'
+    # [TP-32 2026-11-21] RFQ / RFI 双序列已声明，首条保持兼容字段
+    assert [item['code'] for item in decl.numberings] == ['RFQ', 'RFI']
+    assert decl.numbering['code'] == 'RFQ'
 
 
 def test_migration_matches_v325_constants():
@@ -113,8 +117,18 @@ def test_migration_matches_v325_constants():
 
 
 def test_migration_idempotent_and_gate_clean(tmp_path):
+    v325 = importlib.import_module('meta.migrations.v325__supplier_sourcing')
     module = _load_migration()
     db_path = _make_db(tmp_path)
+
+    # [TP-32 2026-11-21] 模拟 v325 已落地 RFQ + RFI 两条序列；
+    # v339 只声明 RFQ，RFI 由 v325 负责，声明侧校验需要两条都在。
+    conn = sqlite3.connect(str(db_path))
+    try:
+        v325._do_sequences(conn)
+        conn.commit()
+    finally:
+        conn.close()
 
     assert module.migrate(db_path) is True
     assert module.migrate(db_path) is True
@@ -124,7 +138,7 @@ def test_migration_idempotent_and_gate_clean(tmp_path):
         'control_parameter_defs', 'menus', 'approval_policies',
         'approval_policy_conditions', 'approval_policy_steps')}
     assert counts == {
-        'type_definitions': 4, 'number_sequences': 1, 'permissions': 11,
+        'type_definitions': 4, 'number_sequences': 2, 'permissions': 11,
         'control_parameter_defs': 3, 'menus': 1, 'approval_policies': 1,
         'approval_policy_conditions': 1, 'approval_policy_steps': 1,
     }
