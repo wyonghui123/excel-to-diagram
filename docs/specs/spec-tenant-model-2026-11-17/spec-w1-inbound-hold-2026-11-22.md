@@ -116,6 +116,7 @@ if policy is not None and policy.get('action') == 'hold':
 | POST | `/api/v2/integrations/collab/holds/<int:hold_id>/discard` | `_require_admin()`；调用 `discard` |
 
 `replay` 的 `InboundContext` 取 hold 行的 `connection_id`、`object_type` 对应连接行的 `tenant_id`、`peer_message_id`。
+`replay` / `discard` 各写一条应用日志（`id / status / detail`）作为操作留痕；行内 `status / replayed_at / last_error` 是业务事实，不额外写 `audit_logs`（与 `notification_deliveries` 现状一致）。
 
 ### 3.6 新增 `meta/handlers/collab_handlers.py`
 

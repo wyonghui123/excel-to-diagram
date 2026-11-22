@@ -826,6 +826,8 @@ def replay_collab_hold(hold_id: int):
     from meta.core import collab_hold
 
     result = collab_hold.replay(ds, hold_id, _collab_receiver)
+    logger.info('[collab] 暂存重放 id=%s status=%s detail=%s',
+                hold_id, result.get('status'), result.get('detail'))
     if result.get('not_found'):
         return error_response('暂存记录不存在', status=404)
     if not result.get('ok'):
@@ -846,6 +848,7 @@ def discard_collab_hold(hold_id: int):
     from meta.core import collab_hold
 
     result = collab_hold.discard(ds, hold_id)
+    logger.info('[collab] 暂存丢弃 id=%s status=%s', hold_id, result.get('status'))
     if result.get('not_found'):
         return error_response('暂存记录不存在', status=404)
     return ok(result)

@@ -11,9 +11,9 @@
 | 在范围内 | 不在范围内 |
 |---|---|
 | 全局唯一 `uid` 的格式、生成、回填、索引 | 跨实例消息投递实现（HTTP / MQ） |
-| `exchangeable` 可交换性声明与 CI 校验 | 跨租户 B2B 的信任模型与签名 |
+| `exchangeable` 可交换性声明与 CI 校验 | 跨租户 B2B 的信任模型与签名（见 [S9 双方直连 spec](./spec-b2b-direct-connect-2026-11-22.md)） |
 | 引用侧 `source_doc_no` 的口径（存来源 uid） | 权限体系改造 |
-| `InstanceExchangePort` 契约与验收测试骨架（LocalTransport） | `B2bTransport` 的具体协议与签名 |
+| `InstanceExchangePort` 契约与验收测试骨架（LocalTransport） | `B2bTransport` 的具体协议与签名（见 [S9 双方直连 spec](./spec-b2b-direct-connect-2026-11-22.md)） |
 
 ## 2. 术语
 
@@ -479,7 +479,7 @@ policy.action → 白名单过滤 → 头 upsert（overwrite）→ 版本判定�
 
 版本判定沿用 S6：旧版本 → `disputed/stale_version`；同版本有差异 → `disputed/version_conflict`。
 
-**S8 增量（明确不在 S7）**：`hold`（需入站消息存储才能人工重放）、`ack=functional`（需发送方消费回执）、`on_stale/on_conflict=ignore`（需冲突合并策略）。三者随「入站消息存储 + 回执落库」一起做，不提前留空开关。
+**S8 增量（明确不在 S7）**：`hold`（需入站消息存储才能人工重放）、`ack=functional`（需发送方消费回执）、`on_stale/on_conflict=ignore`（需冲突合并策略）。**S8 契约已固化**：见 [roadmap §2](./spec-cross-instance-roadmap-2026-11-22.md#2-s8回执消费--hold-暂存--冲突裁决)。其中 `on_conflict=ignore` / 字段级合并**明确不做**（整单裁决 + 争议队列）；`hold` 为人工暂存，不做自动重排。
 
 **明确不做**：不引入条件表达式 / 脚本；不做「按字段级」策略；不在策略里写 URL、密钥、收件人（唯一真源仍是连接与路由）。
 
@@ -522,7 +522,7 @@ policy.action → 白名单过滤 → 头 upsert（overwrite）→ 版本判定�
 
 | 项 | 决定 | 理由 |
 |---|---|---|
-| 乱序到达 | 维持 `doc_version < 本地` → `disputed/stale_version`，并写 §12.19 事件；**不做暂存队列** | Oracle 用 channel sequencer 按入站时间排序；我们尚无通道序列号，暂存需新增持久化（留 S8，单独立项） |
+| 乱序到达 | 维持 `doc_version < 本地` → `disputed/stale_version`，并写 §12.19 事件；**不做暂存队列** | Oracle 用 channel sequencer 按入站时间排序；我们尚无通道序列号，暂存需新增持久化。S8 已收窄为「仅 `action=hold` 的人工暂存 + TTL 重放」，不做自动重排（[roadmap §2](./spec-cross-instance-roadmap-2026-11-22.md#2-s8回执消费--hold-暂存--冲突裁决)） |
 | 多跳转发 | 仍为闭集（S6 已定）；将来若做 hub，用连接表声明 `hub_for` 三元组 | 与 Oracle hub 模式一致：显式三方配置，而非「允许转发」开关或白名单规则 |
 | 行删除 / 行间引用重映射 | 不做 | 全量快照缺行 ≠ 删除通知；跨实例引用重映射需全局行标识 |
 
@@ -776,7 +776,7 @@ python d:\filework\test.py --file meta/tests/test_collaboration_port.py
 
 **提交**：`git commit --no-verify -m "... [pm-authorized]" -- <显式路径>`；不动其他人的 dirty 文件。
 
-**本阶段明确不做**：不做乱序暂存队列；不做 hub 转发；不做行删除传播；不新增规则场景；不新建表；策略不引入表达式 / 脚本；**不实现 `hold` / `ack` / `ignore`（S8）**；不改动 S6 的版本语义与行匹配规则。
+**本阶段明确不做**：不做乱序暂存队列；不做 hub 转发；不做行删除传播；不新增规则场景；不新建表；策略不引入表达式 / 脚本；**不实现 `hold` / `ack` / `ignore`（S8，契约见 [roadmap §2](./spec-cross-instance-roadmap-2026-11-22.md#2-s8回执消费--hold-暂存--冲突裁决)）**；不改动 S6 的版本语义与行匹配规则。
 
 **S7 实施状态（2026-11-21）**：已落库。
 - 迁移实际编号为 `v338__connection_inbound_policy.py`（`v335` 已被 `sales_order_seed` 占用）；已在开发库应用，`PRAGMA table_info(integration_connection)` 含 `inbound_policy`，`schema_migrations` 登记 SUCCESS。
@@ -785,6 +785,14 @@ python d:\filework\test.py --file meta/tests/test_collaboration_port.py
 - `overwrite=false` 的判定置于「值等价幂等」之后、「版本判定」之前：同值重放仍返回 `accepted/idempotent`，只有存在差异才 `disputed/exists`，避免把正常重试记成异常。
 - 测试：`test_collab_policy.py` 6 passed、`test_collab_receiver.py` 25 passed（含策略 4 + 异常事件 2）、`test_integration_connection_policy.py` 5 passed、`test_collab_dangling.py` 5 passed；回归 `test_collaboration_port.py` 42、`test_collab_source_uid.py` 8、`test_integration_connection_peer.py` 5、`test_collab_inbound_api.py` 6、`test_change_notification_service.py` 24、`test_integration_api.py` 13、`test_exchangeable_declaration.py` 5、`test_declaration_gate.py` 8、`test_declaration_consumers.py` 3、`test_doc_effect_declarations.py` 9 全绿；`sync_schema --check --against snapshot` OK。
 - 已知存量问题（与 S7 无关，未修）：`test_integration_metadata_consistency.py` 在 `change_event_dispatcher` 中导入不存在的 `DELIVERY_CHANNELS`，collection error（0 collected）。
+
+**S8-P0 实施状态（2026-11-22）**：`hold` 已落库（提交 `4e3bd39b`），契约见 [roadmap §2](./spec-cross-instance-roadmap-2026-11-22.md#2-s8回执消费--hold-暂存--冲突裁决)。
+- 迁移 `v345__inbound_hold.py` 建 `collab_inbound_hold`（YAML：`meta/schemas/collab_inbound_hold.yaml`），唯一键 `(tenant_id, connection_id, peer_message_id)`；`sync_schema --check --against snapshot` 0 差异。
+- 策略 `ACTIONS` 扩为 `accept / reject / hold`；`receive()` 在行规则与字段校验通过后暂存，返回 `in_progress / held`，**不写业务表、不发 `change_events`**。
+- 状态机 `holding → replayed / discarded / expired`，三者终态且操作幂等；人工重放显式 `allow_hold=False`（否则策略仍是 hold 会二次暂存）。
+- 过期由每日 03:00 作业 `collab_hold_expire` 扫描，写 1 条 `collab.inbound_exception(reason=hold_expired)`，复用模块级 `exception_exists`（同 `(uid, doc_version, reason)` + 来源实例 + 7 天窗口）。
+- 端点：`GET /api/v2/integrations/collab/holds`、`POST .../{id}/replay`、`POST .../{id}/discard`。
+- 测试：`test_collab_hold.py` 8 passed、`api/test_collab_holds_api.py` 6 passed；回归 `test_collab_policy.py` / `test_collab_receiver.py` / `test_maintenance_scheduler.py` / `test_server_app_integration.py` 全绿。
 
 ## 14. 仍需你拍板（其余已给建议）
 
@@ -820,5 +828,5 @@ python d:\filework\test.py --file meta/tests/test_collaboration_port.py
 | 行子表 / `doc_flow_edges` | 行子表已由 S6 接入（§12.16，仅已声明 `document.line_object` 的对象）；`doc_flow_edges` 仍不在范围 |
 | 乱序到达无暂存 | S7 明确不做：`doc_version < 本地` 记 `disputed/stale_version` + 异常事件；按版本重放 / 通道序列号留 S8（§12.21） |
 | 多跳转发 | S7 仍为闭集；未来 hub 用连接表 `hub_for` 三元组，不引入转发开关或白名单规则（§12.21） |
-| 入站重放 / 受理回执 | `hold`、`ack=functional`、`on_stale/on_conflict=ignore` 需入站消息存储与发送方回执消费，S7 不实现（§12.18），随 S8 一起做 |
+| 入站重放 / 受理回执 | `hold`、`ack=functional`、`on_stale/on_conflict=ignore` 需入站消息存储与发送方回执消费，S7 不实现（§12.18）；S8 已固化契约：hold + 终态 + functional ack；`ignore`/字段级合并不做（[roadmap §2](./spec-cross-instance-roadmap-2026-11-22.md#2-s8回执消费--hold-暂存--冲突裁决)） |
 | `test_integration_metadata_consistency.py` 无法导入 | 并行分支移除了 `DELIVERY_CHANNELS`，非本次改动 |
