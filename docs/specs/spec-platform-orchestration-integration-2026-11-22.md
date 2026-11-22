@@ -127,20 +127,18 @@
 
 ### P1-2 投递语义（outbox / inbox / DLQ）
 
-**数据模型**
-- `change_subscription` 增：`delivery_mode`（默认 `at_least_once`）、`idempotency_key`（模板，如 `{event_id}:{subscriber}`）、`max_attempts`、`backoff`、`dlq_after`；
-- 新表 `event_outbox`：`id / event_id / subscriber / payload / status / attempts / next_retry_at`；
-- 新表 `event_inbox`：`(event_id, subscriber)` 唯一键，写入即去重；
-- `notification_delivery` 关联 `outbox_id`，状态机保持现状。
+**核实结论（2026-11-22）：本项已具备，不新建 outbox / inbox 表。**
 
-**规则**
-- **事务可行性已核实**：`datasource.transaction()` 存在，`action_executor` 在写路径已多处使用 `with self.ds.transaction():`（另有 `bo_api` 等），outbox 插入点与 `change_event` 写入同处、同数据源即可；
-- 外部投递不在业务事务内（异步 worker 只读 outbox）；
-- 投递前查 inbox；超 `max_attempts` → `dlq_after` 状态 + 告警。
+| 原计划 | 实际现状（证据） | 结论 |
+|---|---|---|
+| 幂等 | `change_events.idempotency_key` + 部分唯一索引（`migrations/add_change_event_retry_columns.sql`）+ 接收前查重（`change_notification_service.py` L124–134） | 已具备 |
+| 重试/退避 | `notification_delivery.retry_count / next_retry_at / last_error`，重试逻辑在 `alert_service` | 已具备 |
+| DLQ | `migrations/v291__notification_delivery_dead_status.py`：`status='dead'` 终态 + 手动重试动作 | 已具备 |
+| 事务性写入 | `datasource.transaction()` 已用于 `action_executor` 写路径 | 已具备 |
+| 投递水位 | `meta/core/delivery_watermark.py`（零 DDL 只读推导，含 blocking 明细） | 已具备 |
+| 仅剩差异 | 投递行级去重（同一 event 多订阅是正常业务，不应加唯一约束） | 不做 |
 
-**验收**
-- 同一 `event_id` 投两次 → 只有 1 条 delivery；
-- 强制失败 N 次 → 进入 DLQ 且不再重试。
+**结论**：只有在引入外部消息中间件（跨库/异步投递）时才需要 outbox；当前单库同步投递下，新建 outbox 属重复建设。原验收「同一 event 投两次只有 1 条」已由事件级幂等拦截覆盖。
 
 ### P1-3 事件契约（复用现有词表，不新建目录）
 
