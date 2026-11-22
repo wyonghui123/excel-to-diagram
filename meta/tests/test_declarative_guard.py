@@ -141,6 +141,22 @@ def test_consignment_guards_declared_in_yaml():
     assert [item['name'] for item in line.guards] == ['parent_state_is_draft']
 
 
+def test_purchase_order_line_guard_scope_excludes_update():
+    """R-PO-6：已确认订单仍需允许行状态变更（行取消 → 分配冲销），不得封禁 crud_update。"""
+    from meta.core.guard_registry import action_matches
+    from meta.core.models import registry
+
+    line = registry.get('purchase_order_line')
+    assert line is not None
+    declarations = [item for item in line.guards
+                    if item.get('name') == 'parent_state_is_draft']
+    assert declarations, '采购订单行应声明 parent_state_is_draft'
+    item = declarations[0]
+    assert action_matches(item, 'crud_create') is True
+    assert action_matches(item, 'crud_delete') is True
+    assert action_matches(item, 'crud_update') is False
+
+
 def test_interceptor_scopes_by_declaration():
     from meta.core.interceptors.declarative_guard_interceptor import (
         DeclarativeGuardInterceptor,

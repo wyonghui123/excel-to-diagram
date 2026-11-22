@@ -75,11 +75,12 @@ org_scope:
 semantics:
   category: business_document_line
 
-# [GUARD-P1 2026-11-22] R-PO-6 行只读：父采购订单非 draft 时禁止增改删明细行。
-# 与 purchase_order_guard_service 的判定同义，声明在此供 bo_api 写路径统一执行。
+# [GUARD-P1 2026-11-22] R-PO-6 行只读：父采购订单非 draft 时禁止新增 / 删除明细行。
+# 不含 crud_update：已确认订单仍允许改行状态（行取消 → 分配冲销，R-PO-10），
+# 价格 / 税字段冻结由 purchase_order_guard_service 按字段判定，不能整行封禁。
 guards:
   - name: parent_state_is_draft
-    actions: [crud_create, crud_update, crud_delete]
+    actions: [crud_create, crud_delete]
     params:
       parent_field: order_id
       parent_object: purchase_order
