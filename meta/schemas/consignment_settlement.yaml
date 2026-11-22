@@ -48,6 +48,19 @@ audit:
       - created_at
       - updated_at
 
+# [DP-04 2026-11-22] 计算字段声明（meta/core/computed_fields.py 消费）
+computed:
+  - field: total_qty
+    from: lines
+    aggregate: sum
+    source_field: qty
+    scale: 6
+  - field: total_amount
+    from: lines
+    aggregate: sum
+    source_field: amount
+    scale: 4
+
 fields:
   - id: id
     name: ID

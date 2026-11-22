@@ -88,6 +88,10 @@ CONSUMERS: Dict[str, Tuple[str, ...]] = {
     'bo.defaults': ('meta.core.defaults_resolver.apply_defaults',),
     'defaults.item': ('meta.core.defaults_resolver.apply_defaults',),
 
+    # ── computed（计算字段，DP-04）──────────────────────────────────
+    'bo.computed': ('meta.core.computed_fields.apply_computed',),
+    'computed.item': ('meta.core.computed_fields.apply_computed',),
+
     # ── doc_effect（逆向声明）────────────────────────────────────────
     'doc_effect': (
         'meta.core.doc_effect_validator',

@@ -3897,6 +3897,9 @@ def parse_meta_object(data: Dict[str, Any], source_file: str = "") -> MetaObject
         # [DP-02 2026-11-22] 默认值推导声明（defaults_resolver 消费）
         defaults=[dict(item) for item in (data.get("defaults") or [])
                   if isinstance(item, dict)],
+        # [DP-04 2026-11-22] 计算字段声明（computed_fields 消费）
+        computed=[dict(item) for item in (data.get("computed") or [])
+                  if isinstance(item, dict)],
         ui_view_config=ui_view_config,
         ui_view_configs=ui_view_configs,
         # [C9 2026-11-21] 按钮声明（ui_detail_derivation 消费，派生 detail.actions）

@@ -228,8 +228,12 @@ class ConsignmentSettlementService:
         settlement_no = DocumentNumberService(self.ds).allocate_for(
             'consignment_settlement', {'period_end': period_end}, required=True)
         frequency = self._frequency()
-        total_qty = round(sum(_num(row.get('qty')) for row in rows), 6)
-        total_amount = round(sum(_num(row.get('amount')) for row in rows), 4)
+        # [DP-04 2026-11-22] 表头合计走 computed: 声明（字段/聚合/精度见 YAML）
+        from meta.core.computed_fields import apply_computed
+        from meta.core.yaml_loader import get_meta_object
+        computed = apply_computed(get_meta_object('consignment_settlement'), rows)
+        total_qty = computed['total_qty']
+        total_amount = computed['total_amount']
 
         with self.ds.transaction():
             cur = self.ds.execute(

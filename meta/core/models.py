@@ -1349,6 +1349,9 @@ class MetaObject:
     # [DP-02 2026-11-22] 默认值推导声明（meta/core/defaults_resolver.py 消费）
     defaults: List[Dict[str, Any]] = field(default_factory=list)
 
+    # [DP-04 2026-11-22] 计算字段声明（meta/core/computed_fields.py 消费）
+    computed: List[Dict[str, Any]] = field(default_factory=list)
+
     ui_view_config: UIViewConfig = field(default_factory=UIViewConfig)
     ui_view_configs: Dict[str, UIViewConfig] = field(default_factory=dict)
     authorization: Optional[Dict] = None
