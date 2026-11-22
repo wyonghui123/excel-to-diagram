@@ -105,7 +105,7 @@
 | 查 | `--audit` 兜底 | 现有 CLI | 仅作最后防线 |
 
 **单一真源规则**：白名单中出现的每个键，必须在 `declaration_consumers` 有消费方，
-或在 `PENDING_CONSUMERS` 显式登记（附原因与 TP 号）。两者都没有 → 门禁失败。
+或在 `PLANNED` 显式登记（附原因与 TP 号）。两者都没有 → 门禁失败。
 
 ### D1 声明键一致性（前置）
 
@@ -217,14 +217,14 @@ actions:
 - 提交：`test(platform-modeling): DP-01B 全量声明闸门 [pm-authorized]`
 
 **DP-01C consumer 覆盖检查**
-- 文件：`meta/core/declaration_consumers.py`、`meta/tools/declaration_gate.py`、
-  `meta/tests/test_consumer_coverage.py`（新）
+- 文件：`meta/tools/declaration_gate.py`、`meta/tests/test_declaration_gate_full.py`
+- 说明：`declaration_consumers` 已有 `unconsumed_keys()` / `PLANNED` / `DOCUMENTATION_ONLY`，
+  本步只把它接入门禁，不新建第二套挂账结构。
 - 步骤：
-  1. 新增 `PENDING_CONSUMERS: Dict[str, str]`，值写明原因与 TP 号。
-  2. 新增 `assert_covers_schema()`：遍历白名单全部键，`consumers_for` 为空且不在
-     `PENDING_CONSUMERS` → 报错（含 `kind.key` 路径）。
-  3. CLI 同时执行该检查。
-- 验收：故意删一条 consumer 映射，门禁报错并指出键路径；恢复后 0 失败。
+  1. `collect_consumer_errors()` 过滤 `PLANNED` 后返回未登记消费者的键路径。
+  2. `declaration_gate.main()` 汇总该检查，非空即退出码 1。
+  3. 测试覆盖：正常为空；monkeypatch 删 `seeds` 映射后必须点名 `seeds.approval`。
+- 验收：`python -m meta.tools.declaration_gate` 退出码 0；单测全绿。
 - 提交：`feat(platform-modeling): DP-01C consumer 覆盖门禁 [pm-authorized]`
 
 **DP-01D 默认 enforce + 启动自检**

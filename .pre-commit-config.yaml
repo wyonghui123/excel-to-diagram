@@ -75,3 +75,12 @@ repos:
         pass_filenames: false
         files: ^(meta/messages/.*\.ya?ml|meta/core/message_catalog\.py|meta/core/error_codes\.py)$
         stages: [pre-commit]
+
+      # 8. 声明闸门：schema 键合法 + 消费者已登记（DP-01E）
+      - id: declaration-gate
+        name: Declaration gate (schema keys + consumers)
+        entry: python -m meta.tools.declaration_gate
+        language: system
+        pass_filenames: false
+        files: ^(meta/schemas/.*\.ya?ml|meta/core/declaration_(schema|consumers)\.py)$
+        stages: [pre-commit]

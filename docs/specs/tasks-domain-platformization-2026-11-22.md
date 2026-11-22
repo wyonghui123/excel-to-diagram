@@ -77,26 +77,18 @@ python d:\filework\test.py --single meta/tests/test_declaration_gate_full.py
 
 ## DP-01C consumer 覆盖检查
 
-**文件**：`meta/core/declaration_consumers.py`、`meta/tools/declaration_gate.py`
+**文件**：`meta/tools/declaration_gate.py`、`meta/tests/test_declaration_gate_full.py`
+
+**说明**：`declaration_consumers` 已内置 `unconsumed_keys()`、`PLANNED`、
+`DOCUMENTATION_ONLY`，且 `test_declaration_consumers.py` 已断言
+`unconsumed_keys() == PLANNED`。本步只接入门禁，不新建挂账结构。
 
 **改动**
-1. 新增结构：
-```python
-#: 白名单已允许、但暂未接入消费者的键；值必须写原因与 TP 号
-PENDING_CONSUMERS: Dict[str, str] = {
-    # 'document.document_type_field': '仅存量工具读取，A5 缺口（DP-04）',
-}
-```
-2. 新增函数：
-```python
-def assert_covers_schema() -> List[str]:
-    """返回未登记消费方的 kind.key 列表（PENDING 白名单除外）。"""
-```
-3. `declaration_gate.main()` 汇总该检查，非空即退出码 1。
-
-**测试**：`meta/tests/test_consumer_coverage.py`
-- 正常态：返回空。
-- 临时 monkeypatch 删一条映射 → 返回该键路径。
+1. `collect_consumer_errors()`：过滤 `PLANNED` 后返回未登记消费者的键。
+2. `declaration_gate.main()` 汇总，非空即退出码 1。
+3. 测试并入 `test_declaration_gate_full.py`：
+   - 正常态为空；
+   - monkeypatch 删除 `CONSUMERS['seeds']` → 必须点名 `seeds.approval`。
 
 **验收**：`python -m meta.tools.declaration_gate` 退出码 0；单测全绿。
 
@@ -148,9 +140,9 @@ if os.environ.get('DECLARATION_GATE_ON_START', '1') != '0':
 
 **验收**
 ```powershell
-pre-commit run declaration-gate --files meta/schemas/supplier_negotiation.yaml
+python -m pre_commit run declaration-gate --files meta/schemas/supplier_negotiation.yaml
 ```
-- 正常：退出码 0。
+- 正常：退出码 0（本机 `pre-commit` CLI 未安装时用 `python -m pre_commit`）。
 - 临时加未知键：退出码 1 并指出键路径。
 
 ---
