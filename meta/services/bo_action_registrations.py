@@ -29,8 +29,18 @@ import logging
 logger = logging.getLogger(__name__)
 
 
+def _register_declared(registry):
+    """[P2-M1 2026-11-22] 按 BO YAML 的 `action_runtime:` 声明注册动作。
+
+    声明优先：同 action_ref 若仍有 Python 注册块，后注册会覆盖声明并告警；
+    因此迁移完成的动作必须从本文件删除对应注册块（棘轮测试守住）。
+    """
+    from meta.core.action_runtime_loader import register_declared_actions
+    return register_declared_actions(registry)
+
+
 def register_all_bo_actions(registry=None):
-    """注册所有 19 个 BO Action handler
+    """注册所有 BO Action handler
 
     Args:
         registry: BoActionRegistry 实例，None 时使用全局单例
@@ -41,6 +51,9 @@ def register_all_bo_actions(registry=None):
     if registry is None:
         from meta.core.bo_action_registry import bo_action_registry
         registry = bo_action_registry
+
+    # 声明优先：先按 YAML `action_runtime:` 注册，再由下方 Python 块补齐存量动作
+    _register_declared(registry)
 
     # ==================== Imports（懒加载以避免循环依赖） ====================
     from meta.services.user_authenticate import user_authenticate_handler
@@ -107,11 +120,6 @@ def register_all_bo_actions(registry=None):
         requisition_reject_handler,
     )
 
-    # M3 采购订单: 审批决策（spec-purchase-order-object-model §6.3）
-    from meta.services.document_approval_decision import (
-        purchase_order_approve_handler,
-        purchase_order_reject_handler,
-    )
     # D5 销售合同: 审批决策（spec-sales-contract-object-model 立项 ②）
     from meta.services.sales_contract_approval_decision import (
         sales_contract_approve_handler,
@@ -135,10 +143,6 @@ def register_all_bo_actions(registry=None):
         supplier_negotiation_create_from_requisition_handler,
         supplier_negotiation_create_handler,
     )
-    # M3 采购订单: 需求转单（同 spec §14 步 23）
-    from meta.services.requisition_po_conversion import (
-        create_from_requisition_handler,
-    )
     # 销售报价 P1: 转化 / 修订 / 延期 / 复制
     from meta.services.sales_quotation_conversion_service import (
         PRICE_MODES as QUOTE_PRICE_MODES,
@@ -161,15 +165,6 @@ def register_all_bo_actions(registry=None):
     from meta.services.sales_quotation_approval_decision import (
         sales_quotation_approve_handler,
         sales_quotation_reject_handler,
-    )
-
-    # M3 收货单: 建单 / 过账 / 整单红冲 / 取消（spec-receipt-object-model §13 步 7）
-    from meta.services.receipt_actions import (
-        create_from_schedule_handler,
-        create_vendor_return_handler as receipt_create_vendor_return_handler,
-        post_handler as receipt_post_handler,
-        reverse_handler as receipt_reverse_handler,
-        cancel_handler as receipt_cancel_handler,
     )
 
     # 销售退货订单: 原销售订单 → 退货订单（spec-sales-return-order-2026-11-19 §4）
@@ -1027,49 +1022,7 @@ def register_all_bo_actions(registry=None):
             idempotent=True,
         )
 
-    # ==================== 30-31: 采购订单审批（M3） ====================
-    # 权限码用双段式 `{bo}:{bo}_{action}`（与 v177 权限种子一致）；
-    # decision_effect 以 '*' 通配放行管理员，普通审批人须被授予对应权限。
-    registry.register(
-        'purchase_order.approve',
-        purchase_order_approve_handler,
-        governance='audit',
-        description='采购订单审批通过（submitted → confirmed，approval_status=approved）',
-        object_type='purchase_order',
-        category='business',
-        permission_required='purchase_order:approve',
-        input_schema={
-            'type': 'object',
-            'properties': {
-                'purchase_order_id': {'type': 'integer'},
-                'id': {'type': 'integer'},
-                'comment': {'type': 'string'},
-            }
-        },
-        output_schema=_demand_output_schema,
-        requires_auth=True,
-        idempotent=True,
-    )
-    registry.register(
-        'purchase_order.reject',
-        purchase_order_reject_handler,
-        governance='audit',
-        description='采购订单审批驳回（submitted → draft，approval_status=rejected）',
-        object_type='purchase_order',
-        category='business',
-        permission_required='purchase_order:reject',
-        input_schema={
-            'type': 'object',
-            'properties': {
-                'purchase_order_id': {'type': 'integer'},
-                'id': {'type': 'integer'},
-                'comment': {'type': 'string'},
-            }
-        },
-        output_schema=_demand_output_schema,
-        requires_auth=True,
-        idempotent=True,
-    )
+    # 采购订单审批 / 需求转单 / 内部派发已迁至 purchase_order.yaml 的 action_runtime 声明
 
     # ==================== 销售合同审批决策（D5） ====================
     # 合同无 submitted 中间态：提交审批时 status 保持 draft + approval_status=pending；
@@ -1321,207 +1274,10 @@ def register_all_bo_actions(registry=None):
     )
 
     # ==================== 32: 采购订单需求转单（M3） ====================
-    registry.register(
-        'purchase_order.create_from_requisition',
-        create_from_requisition_handler,
-        governance='audit_scope',
-        org_scope={'param_field': 'org_id'},
-        description='采购申请转采购订单（approved 申请 → 草稿 PO + 需求分配）',
-        object_type='purchase_order',
-        category='business',
-        permission_required='purchase_order:create',
-        input_schema={
-            'type': 'object',
-            'required': ['requisition_id'],
-            'properties': {
-                'requisition_id': {'type': 'integer'},
-                'supplier_party_id': {'type': 'integer'},
-                'document_type_id': {'type': 'integer'},
-                'purchase_org_id': {'type': 'integer'},
-                'org_id': {'type': 'integer'},
-                'currency_id': {'type': 'integer'},
-                'payment_term_id': {'type': 'integer'},
-                'autosource': {'type': 'boolean'},
-                'order_date': {'type': 'string'},
-                'requested_date': {'type': 'string'},
-                'deliver_to_location_id': {'type': 'integer'},
-                'description': {'type': 'string'},
-                'supplier_reference_no': {'type': 'string'},
-                'lines': {'type': 'array'},
-            },
-        },
-        output_schema=_demand_output_schema,
-        requires_auth=True,
-        idempotent=False,
-    )
-
-    # ==================== 32b: 内部 PO 派发内部 SO（ISO P2-2） ====================
-    from meta.services.internal_iso_actions import create_internal_so_handler
-    registry.register(
-        'purchase_order.create_internal_so',
-        create_internal_so_handler,
-        governance='audit',
-        description='内部采购订单派发内部销售订单（跨法人 ISO 配对，幂等）',
-        object_type='purchase_order',
-        category='business',
-        permission_required='sales_order:create',
-        input_schema={
-            'type': 'object',
-            'required': ['purchase_order_id'],
-            'properties': {
-                'purchase_order_id': {'type': 'integer'},
-            },
-        },
-        output_schema={
-            'type': 'object',
-            'properties': {
-                'sales_order_id': {'type': 'integer'},
-                'order_no': {'type': 'string'},
-                'created': {'type': 'boolean'},
-                'lines': {'type': 'array'},
-            },
-        },
-        requires_auth=True,
-        idempotent=True,
-    )
+    # 已迁至 purchase_order.yaml 的 action_runtime 声明
 
     # ==================== 33-37: 收货单（M3） ====================
-    # 权限码双段式 `receipt:receipt_{action}`（与 v186 权限种子一致）
-    _receipt_output_schema = {
-        'type': 'object',
-        'properties': {
-            'id': {'type': 'integer'},
-            'receipt_no': {'type': 'string'},
-            'status': {'type': 'string'},
-            'idempotent': {'type': 'boolean'},
-            'order_ids': {'type': 'array', 'items': {'type': 'integer'}},
-            'reversal_receipt_id': {'type': 'integer'},
-            'reversal_receipt_no': {'type': 'string'},
-        }
-    }
-    registry.register(
-        'receipt.create_from_schedule',
-        create_from_schedule_handler,
-        governance='audit_scope',
-        org_scope={'param_field': 'org_id'},
-        description='由采购订单计划行批量生成草稿收货单（取号 + 收货行冗余列反查）',
-        object_type='receipt',
-        category='business',
-        permission_required='receipt:create',
-        input_schema={
-            'type': 'object',
-            'properties': {
-                'source_doc_id': {'type': 'integer'},
-                'purchase_order_id': {'type': 'integer'},
-                'document_type_id': {'type': 'integer'},
-                'receipt_date': {'type': 'string'},
-                'actual_arrival_date': {'type': 'string'},
-                'supplier_party_id': {'type': 'integer'},
-                'supplier_delivery_no': {'type': 'string'},
-                'org_id': {'type': 'integer'},
-                'purchase_org_id': {'type': 'integer'},
-                'deliver_to_location_id': {'type': 'integer'},
-                'project_id': {'type': 'integer'},
-                'received_by': {'type': 'string'},
-                'remark': {'type': 'string'},
-                'lines': {'type': 'array'},
-            },
-        },
-        output_schema=_receipt_output_schema,
-        requires_auth=True,
-        idempotent=False,
-    )
-    registry.register(
-        'receipt.create_vendor_return',
-        receipt_create_vendor_return_handler,
-        governance='audit',
-        description='由已过账收货单生成退货采购单 + 采购退货出库草稿（D6）',
-        object_type='receipt',
-        category='business',
-        permission_required='receipt:create_vendor_return',
-        input_schema={
-            'type': 'object',
-            'properties': {
-                'receipt_id': {'type': 'integer'},
-                'lines': {'type': 'array'},
-                'return_reason': {'type': 'string'},
-                'receipt_date': {'type': 'string'},
-            },
-            'required': ['receipt_id'],
-        },
-        output_schema={
-            'type': 'object',
-            'properties': {
-                'purchase_order_id': {'type': 'integer'},
-                'purchase_order_no': {'type': 'string'},
-                'receipt_id': {'type': 'integer'},
-                'receipt_no': {'type': 'string'},
-                'lines': {'type': 'array'},
-            },
-        },
-        requires_auth=True,
-        idempotent=False,
-    )
-    registry.register(
-        'receipt.post',
-        receipt_post_handler,
-        governance='audit',
-        description='收货单过账（draft → posted：分配 / 计划行回写 / 履约派生）',
-        object_type='receipt',
-        category='business',
-        permission_required='receipt:post',
-        input_schema={
-            'type': 'object',
-            'properties': {
-                'receipt_id': {'type': 'integer'},
-                'id': {'type': 'integer'},
-                'actual_arrival_date': {'type': 'string'},
-            },
-        },
-        output_schema=_receipt_output_schema,
-        requires_auth=True,
-        idempotent=True,
-    )
-    registry.register(
-        'receipt.reverse',
-        receipt_reverse_handler,
-        governance='audit',
-        description='收货单整单红冲（posted → reversed，新建红字单并过账）',
-        object_type='receipt',
-        category='business',
-        permission_required='receipt:reverse',
-        input_schema={
-            'type': 'object',
-            'properties': {
-                'receipt_id': {'type': 'integer'},
-                'id': {'type': 'integer'},
-                'receipt_date': {'type': 'string'},
-                'remark': {'type': 'string'},
-            },
-        },
-        output_schema=_receipt_output_schema,
-        requires_auth=True,
-        idempotent=False,
-    )
-    registry.register(
-        'receipt.cancel',
-        receipt_cancel_handler,
-        governance='audit',
-        description='收货单取消（draft → cancelled，行一并取消）',
-        object_type='receipt',
-        category='business',
-        permission_required='receipt:cancel',
-        input_schema={
-            'type': 'object',
-            'properties': {
-                'receipt_id': {'type': 'integer'},
-                'id': {'type': 'integer'},
-            },
-        },
-        output_schema=_receipt_output_schema,
-        requires_auth=True,
-        idempotent=True,
-    )
+    # 5 个动作已迁至 receipt.yaml 的 action_runtime 声明
 
     # ==================== 37-41: 调拨单（M4） ====================
     # 权限码双段式 `transfer_order:transfer_order_{action}`（与 v190 权限种子一致）

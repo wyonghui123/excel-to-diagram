@@ -1023,3 +1023,99 @@ states:
   - {code: posted, label: 已过账, category: normal, seq: 2}
   - {code: reversed, label: 已冲销, category: terminal, seq: 3}
   - {code: cancelled, label: 已取消, category: terminal, seq: 4}
+
+# [P2-M1 2026-11-22] 动作运行期声明：服务后端注册表（handler / 治理 / schema）。
+# 不驱动前端按钮——按钮仍由上方 actions[] 声明，故此处不新增任何按钮。
+action_runtime:
+  - action_ref: receipt.create_from_schedule
+    handler: meta.services.receipt_actions:create_from_schedule_handler
+    description: "由采购订单计划行批量生成草稿收货单（取号 + 收货行冗余列反查）"
+    permission: receipt:create
+    governance: audit_scope
+    org_scope:
+      param_field: org_id
+    idempotent: false
+    input_schema:
+      type: object
+      properties:
+        source_doc_id: {type: integer}
+        purchase_order_id: {type: integer}
+        document_type_id: {type: integer}
+        receipt_date: {type: string}
+        actual_arrival_date: {type: string}
+        supplier_party_id: {type: integer}
+        supplier_delivery_no: {type: string}
+        org_id: {type: integer}
+        purchase_org_id: {type: integer}
+        deliver_to_location_id: {type: integer}
+        project_id: {type: integer}
+        received_by: {type: string}
+        remark: {type: string}
+        lines: {type: array}
+    output_schema_ref: action_schemas/receipt_action_output.json
+
+  - action_ref: receipt.create_vendor_return
+    handler: meta.services.receipt_actions:create_vendor_return_handler
+    description: "由已过账收货单生成退货采购单 + 采购退货出库草稿（D6）"
+    permission: receipt:create_vendor_return
+    governance: audit
+    idempotent: false
+    input_schema:
+      type: object
+      required:
+        - receipt_id
+      properties:
+        receipt_id: {type: integer}
+        lines: {type: array}
+        return_reason: {type: string}
+        receipt_date: {type: string}
+    output_schema:
+      type: object
+      properties:
+        purchase_order_id: {type: integer}
+        purchase_order_no: {type: string}
+        receipt_id: {type: integer}
+        receipt_no: {type: string}
+        lines: {type: array}
+
+  - action_ref: receipt.post
+    handler: meta.services.receipt_actions:post_handler
+    description: "收货单过账（draft → posted：分配 / 计划行回写 / 履约派生）"
+    permission: receipt:post
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      properties:
+        receipt_id: {type: integer}
+        id: {type: integer}
+        actual_arrival_date: {type: string}
+    output_schema_ref: action_schemas/receipt_action_output.json
+
+  - action_ref: receipt.reverse
+    handler: meta.services.receipt_actions:reverse_handler
+    description: "收货单整单红冲（posted → reversed，新建红字单并过账）"
+    permission: receipt:reverse
+    governance: audit
+    idempotent: false
+    input_schema:
+      type: object
+      properties:
+        receipt_id: {type: integer}
+        id: {type: integer}
+        receipt_date: {type: string}
+        remark: {type: string}
+    output_schema_ref: action_schemas/receipt_action_output.json
+
+  - action_ref: receipt.cancel
+    handler: meta.services.receipt_actions:cancel_handler
+    description: "收货单取消（draft → cancelled，行一并取消）"
+    permission: receipt:cancel
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      properties:
+        receipt_id: {type: integer}
+        id: {type: integer}
+    output_schema_ref: action_schemas/receipt_action_output.json

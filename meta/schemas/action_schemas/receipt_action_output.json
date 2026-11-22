@@ -1,0 +1,12 @@
+{
+  "type": "object",
+  "properties": {
+    "id": {"type": "integer"},
+    "receipt_no": {"type": "string"},
+    "status": {"type": "string"},
+    "idempotent": {"type": "boolean"},
+    "order_ids": {"type": "array", "items": {"type": "integer"}},
+    "reversal_receipt_id": {"type": "integer"},
+    "reversal_receipt_no": {"type": "string"}
+  }
+}

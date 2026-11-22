@@ -31,6 +31,8 @@ CONSUMERS: Dict[str, Tuple[str, ...]] = {
     'bo': ('meta.core.yaml_loader.parse_meta_object',),
     # [DP-06 2026-11-22] API 动作声明契约（id 唯一、crud 的 method/path）
     'bo.actions': ('meta.core.api_action_contract.check_actions',),
+    # [P2-M1 2026-11-22] 动作运行期声明（handler / 治理 / schema → 注册表）
+    'bo.action_runtime': ('meta.core.action_runtime_loader.load_declarations',),
     'bo.doc_flow': (
         'meta.core.doc_flow_registry.build',
         'meta.core.declaration_refs.validate_local',

@@ -95,6 +95,9 @@ _BO_KEYS = frozenset({
     "reversal_profiles",
     # [C5 2026-11-21] 对象级守卫声明（declarative_guard_interceptor 消费）
     "guards",
+    # [P2-M1 2026-11-22] 动作运行期声明（action_runtime_loader 消费；
+    # 与 actions[] 分离：actions[] 驱动前端按钮，action_runtime 只服务注册表）
+    "action_runtime",
 })
 
 #: 各声明块允许的键。kind 命名与 parse_* 函数一一对应。

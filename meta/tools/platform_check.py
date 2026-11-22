@@ -11,10 +11,15 @@
     订阅事件类型必须是 change_event_types.py 词表中的值，
     避免拼错字符串导致订阅静默失效。
 
+另附带一项增量检查（P2-M1）：
+    BO YAML `action_runtime:` 声明 ↔ BO action 注册表双向一致，
+    且 handler 的 module:function 引用可导入。
+
 用法：
     python -m meta.tools.platform_check --all
     python -m meta.tools.platform_check --schema --json
     python -m meta.tools.platform_check --seeds --db
+    python -m meta.tools.platform_check --actions
 """
 from __future__ import annotations
 
@@ -27,7 +32,7 @@ from typing import Any, Dict, Iterable, List, Optional
 
 ERROR = 'ERROR'
 WARN = 'WARN'
-MECHANISMS = ('schema', 'seeds', 'db', 'subscriptions')
+MECHANISMS = ('schema', 'seeds', 'db', 'subscriptions', 'actions')
 
 
 def _issue(mechanism: str, level: str, bo: str, item: str,
@@ -133,6 +138,56 @@ def collect_subscriptions(handle) -> List[Dict[str, str]]:
 
 # ── 汇总 ──
 
+def collect_actions() -> List[Dict[str, str]]:
+    """[P2-M1] 动作声明 ↔ 注册表一致性（声明可加载 / handler 可导入 / 注册齐全）。"""
+    from meta.core.action_runtime_loader import (
+        DeclarationError, load_declarations, resolve_handler)
+
+    try:
+        declarations = load_declarations()
+    except DeclarationError as exc:
+        return [_issue('actions', ERROR, '<platform>', 'action_runtime', str(exc),
+                       '修正 meta/schemas/*.yaml 的 action_runtime 声明')]
+
+    issues: List[Dict[str, str]] = []
+    for declaration in declarations:
+        try:
+            resolve_handler(declaration.handler_ref)
+        except DeclarationError as exc:
+            issues.append(_issue(
+                'actions', ERROR, declaration.action_ref, 'handler', str(exc),
+                '修正 handler 的 module:function 引用'))
+
+    from meta.core.bo_action_registry import bo_action_registry
+    from meta.services.bo_action_registrations import register_all_bo_actions
+
+    try:
+        register_all_bo_actions(bo_action_registry)
+    except Exception as exc:  # noqa: BLE001 - 启动期异常即门禁失败
+        issues.append(_issue('actions', ERROR, '<platform>', 'register', str(exc),
+                             '检查注册期异常（含 handler 导入失败）'))
+        return issues
+
+    declared = {d.action_ref for d in declarations}
+    registered = set(bo_action_registry.list_ids())
+    for action_ref in sorted(declared - registered):
+        issues.append(_issue('actions', ERROR, action_ref, 'registry',
+                             'YAML 已声明但注册表缺失',
+                             '确认 register_all_bo_actions 调用了 _register_declared'))
+
+    # 反向：已有 action_runtime 声明的对象，其动作必须全部来自 YAML，
+    # 防止「再补一个 Python 注册块」绕过声明（声明优先会让它被静默覆盖）。
+    migrated = {d.object_type for d in declarations}
+    for action_id in sorted(registered):
+        meta = bo_action_registry.get(action_id)
+        if getattr(meta, 'object_type', None) in migrated and action_id not in declared:
+            issues.append(_issue(
+                'actions', ERROR, action_id, 'registry',
+                '对象已有 action_runtime 声明，但该动作仍由 Python 注册',
+                '迁入 YAML 的 action_runtime，或确认其不属于声明范围'))
+    return issues
+
+
 def collect(mechanisms: Iterable[str] = MECHANISMS) -> List[Dict[str, str]]:
     selected = set(mechanisms)
     issues: List[Dict[str, str]] = []
@@ -150,6 +205,8 @@ def collect(mechanisms: Iterable[str] = MECHANISMS) -> List[Dict[str, str]]:
             issues.extend(collect_db())
         if 'subscriptions' in selected:
             issues.extend(collect_subscriptions(handle))
+        if 'actions' in selected:
+            issues.extend(collect_actions())
     finally:
         if handle is not None:
             handle.close()
@@ -162,6 +219,7 @@ def _parse_args(argv: Optional[List[str]]) -> argparse.Namespace:
     parser.add_argument('--seeds', action='store_true', help='seeds 声明 vs 库')
     parser.add_argument('--db', action='store_true', help='种子完备性')
     parser.add_argument('--subscriptions', action='store_true', help='订阅事件类型校验')
+    parser.add_argument('--actions', action='store_true', help='动作声明 vs 注册表一致性')
     parser.add_argument('--all', action='store_true', help='等价于全部打开')
     parser.add_argument('--json', action='store_true', help='JSON 输出（CI 用）')
     return parser.parse_args(argv)

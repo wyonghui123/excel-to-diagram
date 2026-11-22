@@ -1,0 +1,183 @@
+# -*- coding: utf-8 -*-
+"""[P2-M1 2026-11-22] 动作运行期声明加载器。
+
+BO YAML 顶层 ``action_runtime:`` 声明动作的运行期元数据，代码只保留 handler 逻辑：
+
+    action_runtime:
+      - action_ref: receipt.post
+        handler: meta.services.receipt_actions:post_handler
+        description: 收货单过账
+        permission: receipt:post
+        governance: audit
+        idempotent: true
+        input_schema: {...}
+
+为什么不用 ``actions[]`` 的嵌套子块：``actions[]`` 是前端按钮的驱动源，
+在其中补全未声明的动作会凭空生成按钮；``action_runtime`` 只服务后端注册表。
+
+读取方式刻意用 ``yaml.safe_load`` 而非 ``yaml_loader``：后者产出 MetaObject 会
+丢弃未建模的键，导致本声明的字段被静默忽略。
+"""
+from __future__ import annotations
+
+import importlib
+import json
+import logging
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Dict, Iterator, List, Optional, Tuple
+
+import yaml
+
+logger = logging.getLogger(__name__)
+
+#: 声明目录（与 yaml_loader.get_yaml_schema_dir 同源，直接推导避免重依赖导入）
+SCHEMA_DIR = Path(__file__).resolve().parents[1] / 'schemas'
+
+#: 单个声明项允许的键；写错键在加载期即报错，而不是静默忽略。
+ALLOWED_ITEM_KEYS = frozenset({
+    'action_ref', 'handler', 'description', 'object_type', 'category',
+    'permission', 'governance', 'org_scope', 'operation_type',
+    'requires_auth', 'requires_admin', 'idempotent', 'async_supported',
+    'visibility', 'cacheable', 'cache_ttl', 'preconditions',
+    'input_schema', 'output_schema', 'input_schema_ref', 'output_schema_ref',
+})
+
+
+class DeclarationError(ValueError):
+    """动作运行期声明非法（缺键 / 重复 / 未知键 / handler 不可用）。"""
+
+
+@dataclass(frozen=True)
+class ActionRuntimeDeclaration:
+    """一条动作运行期声明。"""
+
+    action_ref: str
+    handler_ref: str
+    object_type: str
+    kwargs: Dict[str, Any]
+    source: str
+
+    def register_into(self, registry) -> None:
+        """按声明注册到给定 registry（handler 此处才真正导入）。"""
+        registry.register(
+            self.action_ref,
+            resolve_handler(self.handler_ref),
+            object_type=self.object_type,
+            **self.kwargs
+        )
+
+
+def _iter_declarations(schema_dir: Path) -> Iterator[Tuple[str, str, list]]:
+    """按文件名升序产出 (文件名, 对象 id, action_runtime 列表)。"""
+    for path in sorted(schema_dir.glob('*.yaml'), key=lambda p: p.name):
+        try:
+            text = path.read_text(encoding='utf-8')
+        except OSError:
+            continue
+        if 'action_runtime' not in text:
+            continue
+        data = yaml.safe_load(text) or {}
+        if not isinstance(data, dict):
+            continue
+        object_id = data.get('id')
+        items = data.get('action_runtime') or []
+        if not object_id or not isinstance(items, list):
+            # 缺 id 的文件不是对象定义（如 hierarchies.yaml / 模板），直接跳过
+            continue
+        yield path.name, str(object_id), items
+
+
+def _load_schema_ref(base: Path, ref: str) -> Dict[str, Any]:
+    """加载外置 schema（相对 schema 目录的 JSON），避免 YAML 内重复大块 schema。"""
+    path = (base / ref).resolve()
+    try:
+        with path.open('r', encoding='utf-8') as handle:
+            schema = json.load(handle)
+    except (OSError, ValueError) as exc:
+        raise DeclarationError('schema 引用加载失败 {0}: {1}'.format(ref, exc))
+    if not isinstance(schema, dict):
+        raise DeclarationError('schema 引用必须是 JSON 对象 {0}'.format(ref))
+    return schema
+
+
+def load_declarations(schema_dir: Optional[Path] = None) -> List[ActionRuntimeDeclaration]:
+    """加载全部声明；重复 action_ref / 未知键 / 缺必填键一律抛 DeclarationError。
+
+    顺序确定：文件名升序 + 文件内原序，避免「后注册覆盖前注册」的隐式顺序依赖。
+    """
+    base = Path(schema_dir) if schema_dir else SCHEMA_DIR
+    declarations: List[ActionRuntimeDeclaration] = []
+    seen: Dict[str, str] = {}
+
+    for filename, object_id, items in _iter_declarations(base):
+        for index, item in enumerate(items):
+            where = '{0}[{1}]'.format(filename, index)
+            if not isinstance(item, dict):
+                raise DeclarationError('{0}: action_runtime 项必须是映射'.format(where))
+
+            unknown = set(item) - ALLOWED_ITEM_KEYS
+            if unknown:
+                raise DeclarationError('{0}: 未知键 {1}'.format(
+                    where, ', '.join(sorted(unknown))))
+
+            action_ref = str(item.get('action_ref') or '')
+            handler_ref = str(item.get('handler') or '')
+            if not action_ref or not handler_ref:
+                raise DeclarationError('{0}: 缺少 action_ref / handler'.format(where))
+            if action_ref in seen:
+                raise DeclarationError('动作 {0} 重复声明：{1} 与 {2}'.format(
+                    action_ref, seen[action_ref], where))
+            seen[action_ref] = where
+
+            kwargs = {
+                key: value for key, value in item.items()
+                if key not in ('action_ref', 'handler', 'object_type')
+            }
+            if 'permission' in kwargs:
+                kwargs['permission_required'] = kwargs.pop('permission')
+            for field in ('input_schema', 'output_schema'):
+                ref_key = '{0}_ref'.format(field)
+                if ref_key not in kwargs:
+                    continue
+                if field in kwargs:
+                    raise DeclarationError('{0}: {1} 与 {2} 只能二选一'.format(
+                        where, field, ref_key))
+                kwargs[field] = _load_schema_ref(base, str(kwargs.pop(ref_key)))
+
+            declarations.append(ActionRuntimeDeclaration(
+                action_ref=action_ref,
+                handler_ref=handler_ref,
+                object_type=str(item.get('object_type') or object_id),
+                kwargs=kwargs,
+                source=where,
+            ))
+
+    return declarations
+
+
+def resolve_handler(handler_ref: str):
+    """把 ``module:function`` 解析为可调用对象；失败抛 DeclarationError。"""
+    module_path, sep, attr = handler_ref.partition(':')
+    if not sep or not module_path or not attr:
+        raise DeclarationError('handler 必须写成 module:function，实际 {0!r}'.format(
+            handler_ref))
+    try:
+        module = importlib.import_module(module_path)
+    except ImportError as exc:
+        raise DeclarationError('handler 模块导入失败 {0}: {1}'.format(
+            module_path, exc))
+    handler = getattr(module, attr, None)
+    if not callable(handler):
+        raise DeclarationError('handler 不可调用 {0}'.format(handler_ref))
+    return handler
+
+
+def register_declared_actions(registry, schema_dir: Optional[Path] = None) -> int:
+    """把 YAML 声明注册到 registry，返回注册数量。"""
+    declarations = load_declarations(schema_dir)
+    for declaration in declarations:
+        declaration.register_into(registry)
+    if declarations:
+        logger.info('[ActionRuntime] 声明注册 %d 个动作', len(declarations))
+    return len(declarations)

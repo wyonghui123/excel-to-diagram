@@ -1756,3 +1756,98 @@ ui_view_config:
       useMetaList: true
       enableDetail: true
       enableAutoCrud: true
+
+# [P2-M1 2026-11-22] 动作运行期声明：服务后端注册表（handler / 治理 / schema）。
+# 本对象无 actions[] 声明，故此处不生成任何前端按钮。
+action_runtime:
+  - action_ref: purchase_order.approve
+    handler: meta.services.document_approval_decision:purchase_order_approve_handler
+    description: "采购订单审批通过（submitted → confirmed，approval_status=approved）"
+    permission: purchase_order:approve
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      properties:
+        purchase_order_id: {type: integer}
+        id: {type: integer}
+        comment: {type: string}
+    output_schema:
+      type: object
+      properties:
+        success: {type: boolean}
+        data: {type: object}
+        message: {type: string}
+
+  - action_ref: purchase_order.reject
+    handler: meta.services.document_approval_decision:purchase_order_reject_handler
+    description: "采购订单审批驳回（submitted → draft，approval_status=rejected）"
+    permission: purchase_order:reject
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      properties:
+        purchase_order_id: {type: integer}
+        id: {type: integer}
+        comment: {type: string}
+    output_schema:
+      type: object
+      properties:
+        success: {type: boolean}
+        data: {type: object}
+        message: {type: string}
+
+  - action_ref: purchase_order.create_from_requisition
+    handler: meta.services.requisition_po_conversion:create_from_requisition_handler
+    description: "采购申请转采购订单（approved 申请 → 草稿 PO + 需求分配）"
+    permission: purchase_order:create
+    governance: audit_scope
+    org_scope:
+      param_field: org_id
+    idempotent: false
+    input_schema:
+      type: object
+      required:
+        - requisition_id
+      properties:
+        requisition_id: {type: integer}
+        supplier_party_id: {type: integer}
+        document_type_id: {type: integer}
+        purchase_org_id: {type: integer}
+        org_id: {type: integer}
+        currency_id: {type: integer}
+        payment_term_id: {type: integer}
+        autosource: {type: boolean}
+        order_date: {type: string}
+        requested_date: {type: string}
+        deliver_to_location_id: {type: integer}
+        description: {type: string}
+        supplier_reference_no: {type: string}
+        lines: {type: array}
+    output_schema:
+      type: object
+      properties:
+        success: {type: boolean}
+        data: {type: object}
+        message: {type: string}
+
+  - action_ref: purchase_order.create_internal_so
+    handler: meta.services.internal_iso_actions:create_internal_so_handler
+    description: "内部采购订单派发内部销售订单（跨法人 ISO 配对，幂等）"
+    permission: sales_order:create
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      required:
+        - purchase_order_id
+      properties:
+        purchase_order_id: {type: integer}
+    output_schema:
+      type: object
+      properties:
+        sales_order_id: {type: integer}
+        order_no: {type: string}
+        created: {type: boolean}
+        lines: {type: array}
