@@ -865,3 +865,46 @@ ui_view_config:
       useMetaList: true
       enableDetail: true
       enableAutoCrud: true
+
+# ==================== 动作运行期声明（P2-M2-B1 2026-11-22） ====================
+# 合同无 submitted 中间态：提交审批时 status 保持 draft + approval_status=pending；
+# approve → active（并写 approved_by / approved_at），reject → 保持 draft + rejected。
+action_runtime:
+  - action_ref: sales_contract.approve
+    handler: meta.services.sales_contract_approval_decision:sales_contract_approve_handler
+    description: "销售合同审批通过（draft → active，approval_status=approved）"
+    permission: sales_contract:approve
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      properties:
+        sales_contract_id: {type: integer}
+        id: {type: integer}
+        approved_by: {type: integer}
+        comment: {type: string}
+    output_schema:
+      type: object
+      properties:
+        success: {type: boolean}
+        data: {type: object}
+        message: {type: string}
+
+  - action_ref: sales_contract.reject
+    handler: meta.services.sales_contract_approval_decision:sales_contract_reject_handler
+    description: "销售合同审批驳回（保持 draft，approval_status=rejected）"
+    permission: sales_contract:reject
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      properties:
+        sales_contract_id: {type: integer}
+        id: {type: integer}
+        comment: {type: string}
+    output_schema:
+      type: object
+      properties:
+        success: {type: boolean}
+        data: {type: object}
+        message: {type: string}

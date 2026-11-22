@@ -866,3 +866,32 @@ ui_view_config:
           - fields: [parent_line_id, configuration_id]
           - fields: [status]
           - fields: [reject_reason]
+
+# ==================== 动作运行期声明（P2-M2-B1 2026-11-22） ====================
+# 行级拒绝挂在行对象上（object_type 缺省取本文件 id = sales_quotation_line）
+action_runtime:
+  - action_ref: sales_quotation_line.reject
+    handler: meta.services.sales_quotation_actions:reject_line_handler
+    description: "行级拒绝（置行 cancelled 并落 reject_reason，ABGRU）"
+    permission: sales_quotation:update
+    governance: audit_scope
+    org_scope:
+      param_field: org_id
+    idempotent: true
+    input_schema:
+      type: object
+      required:
+        - reason
+      properties:
+        sales_quotation_line_id: {type: integer}
+        line_id: {type: integer}
+        source_doc_id: {type: integer}
+        id: {type: integer}
+        org_id: {type: integer}
+        reason: {type: string}
+    output_schema:
+      type: object
+      properties:
+        new_status: {type: string}
+        sales_quotation_line_id: {type: integer}
+        reject_reason: {type: string}

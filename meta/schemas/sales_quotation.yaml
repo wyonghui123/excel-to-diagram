@@ -1814,3 +1814,286 @@ ui_view_config:
       enableDetail: true
       enableAutoCrud: true
       rowMutability: fullEditable
+
+# ==================== 动作运行期声明（P2-M2-B1 2026-11-22） ====================
+action_runtime:
+  - action_ref: sales_quotation.convert
+    handler: meta.services.sales_quotation_conversion_service:convert_quotation_handler
+    description: "已接受报价转销售订单（复制式转化 + 转化记录 + 回链）"
+    permission: sales_quotation:create
+    governance: audit_scope
+    org_scope:
+      param_field: org_id
+    idempotent: false
+    input_schema:
+      type: object
+      required:
+        - quote_id
+      properties:
+        quote_id: {type: integer}
+        org_id: {type: integer}
+        document_type_id: {type: integer}
+        order_no: {type: string}
+        order_date: {type: string}
+        price_mode:
+          type: string
+          enum: [carry, recompute_amount, repricing]
+        lines: {type: array}
+    output_schema:
+      type: object
+      properties:
+        order_id: {type: integer}
+        order_no: {type: string}
+        quote_id: {type: integer}
+        quote_no: {type: string}
+        price_mode: {type: string}
+        conversion_id: {type: integer}
+        lines: {type: array}
+
+  - action_ref: sales_quotation.revise
+    handler: meta.services.sales_quotation_conversion_service:revise_quotation_handler
+    description: "修订报价（旧单置 revised，复制生成新单 draft）"
+    permission: sales_quotation:update
+    governance: audit_scope
+    org_scope:
+      param_field: org_id
+    idempotent: false
+    input_schema:
+      type: object
+      required:
+        - quote_id
+      properties:
+        quote_id: {type: integer}
+        org_id: {type: integer}
+        document_type_id: {type: integer}
+        valid_from: {type: string}
+        valid_to: {type: string}
+    output_schema:
+      type: object
+      properties:
+        quote_id: {type: integer}
+        revised_from_id: {type: integer}
+        revision_no: {type: integer}
+
+  - action_ref: sales_quotation.renew
+    handler: meta.services.sales_quotation_conversion_service:renew_quotation_handler
+    description: "报价延期（只延长 valid_to；expired → submitted）"
+    permission: sales_quotation:update
+    governance: audit_scope
+    org_scope:
+      param_field: org_id
+    idempotent: false
+    input_schema:
+      type: object
+      required:
+        - quote_id
+        - valid_to
+      properties:
+        quote_id: {type: integer}
+        org_id: {type: integer}
+        valid_to: {type: string}
+    output_schema:
+      type: object
+      properties:
+        quote_id: {type: integer}
+        valid_to: {type: string}
+        status: {type: string}
+
+  - action_ref: sales_quotation.copy
+    handler: meta.services.sales_quotation_conversion_service:copy_quotation_handler
+    description: "复制报价（新单号 + 行与价格完整复制，不继承修订链）"
+    permission: sales_quotation:create
+    governance: audit_scope
+    org_scope:
+      param_field: org_id
+    idempotent: false
+    input_schema:
+      type: object
+      required:
+        - quote_id
+      properties:
+        quote_id: {type: integer}
+        org_id: {type: integer}
+    output_schema:
+      type: object
+      properties:
+        quote_id: {type: integer}
+        copied_from_id: {type: integer}
+
+  # ---- 状态推进（submit / accept / withdraw / cancel）----
+  - action_ref: sales_quotation.submit
+    handler: meta.services.sales_quotation_actions:submit_quotation_handler
+    description: "提交报价（draft → submitted）"
+    permission: sales_quotation:update
+    governance: audit_scope
+    org_scope:
+      param_field: org_id
+    idempotent: true
+    input_schema:
+      type: object
+      properties:
+        sales_quotation_id: {type: integer}
+        source_doc_id: {type: integer}
+        org_id: {type: integer}
+        id: {type: integer}
+    output_schema: &quote_state_output
+      type: object
+      properties:
+        new_status: {type: string}
+        sales_quotation_id: {type: integer}
+        approval_status: {type: string}
+
+  - action_ref: sales_quotation.accept
+    handler: meta.services.sales_quotation_actions:accept_quotation_handler
+    description: "接受报价（submitted → accepted）"
+    permission: sales_quotation:update
+    governance: audit_scope
+    org_scope:
+      param_field: org_id
+    idempotent: true
+    input_schema:
+      type: object
+      properties:
+        sales_quotation_id: {type: integer}
+        source_doc_id: {type: integer}
+        org_id: {type: integer}
+        id: {type: integer}
+    output_schema: *quote_state_output
+
+  - action_ref: sales_quotation.withdraw
+    handler: meta.services.sales_quotation_actions:withdraw_quotation_handler
+    description: "撤回报价（submitted → draft，并作废在途审批）"
+    permission: sales_quotation:update
+    governance: audit_scope
+    org_scope:
+      param_field: org_id
+    idempotent: true
+    input_schema:
+      type: object
+      properties:
+        sales_quotation_id: {type: integer}
+        source_doc_id: {type: integer}
+        org_id: {type: integer}
+        id: {type: integer}
+    output_schema: *quote_state_output
+
+  - action_ref: sales_quotation.cancel
+    handler: meta.services.sales_quotation_actions:cancel_quotation_handler
+    description: "取消报价（draft / submitted → cancelled）"
+    permission: sales_quotation:update
+    governance: audit_scope
+    org_scope:
+      param_field: org_id
+    idempotent: true
+    input_schema:
+      type: object
+      properties:
+        sales_quotation_id: {type: integer}
+        source_doc_id: {type: integer}
+        org_id: {type: integer}
+        id: {type: integer}
+    output_schema: *quote_state_output
+
+  - action_ref: sales_quotation.reject
+    handler: meta.services.sales_quotation_actions:reject_quotation_handler
+    description: "客户拒绝报价（submitted → rejected，原因必填）"
+    permission: sales_quotation:update
+    governance: audit_scope
+    org_scope:
+      param_field: org_id
+    idempotent: false
+    input_schema:
+      type: object
+      required:
+        - reason
+      properties:
+        sales_quotation_id: {type: integer}
+        source_doc_id: {type: integer}
+        org_id: {type: integer}
+        id: {type: integer}
+        reason: {type: string}
+    output_schema: *quote_state_output
+
+  # ---- 审批决策（approval_status 正交于 status）----
+  - action_ref: sales_quotation.approve
+    handler: meta.services.sales_quotation_approval_decision:sales_quotation_approve_handler
+    description: "报价审批通过（保持 submitted，approval_status=approved）"
+    permission: sales_quotation:update
+    governance: audit_scope
+    org_scope:
+      param_field: org_id
+    idempotent: true
+    input_schema:
+      type: object
+      properties:
+        sales_quotation_id: {type: integer}
+        source_doc_id: {type: integer}
+        org_id: {type: integer}
+        id: {type: integer}
+        comment: {type: string}
+    output_schema: *quote_state_output
+
+  - action_ref: sales_quotation.approval_reject
+    handler: meta.services.sales_quotation_approval_decision:sales_quotation_reject_handler
+    description: "报价审批驳回（保持 submitted，approval_status=rejected）"
+    permission: sales_quotation:update
+    governance: audit_scope
+    org_scope:
+      param_field: org_id
+    idempotent: true
+    input_schema:
+      type: object
+      properties:
+        sales_quotation_id: {type: integer}
+        source_doc_id: {type: integer}
+        org_id: {type: integer}
+        id: {type: integer}
+        comment: {type: string}
+    output_schema: *quote_state_output
+
+  - action_ref: sales_quotation.expire_stale
+    handler: meta.services.sales_quotation_actions:expire_stale_handler
+    description: "批量惰性过期（submitted 且 valid_to < today，支持 dry_run）"
+    permission: sales_quotation:update
+    governance: audit_scope
+    org_scope:
+      param_field: org_id
+    idempotent: true
+    input_schema:
+      type: object
+      properties:
+        org_id: {type: integer}
+        dry_run: {type: boolean}
+        limit: {type: integer}
+    output_schema:
+      type: object
+      properties:
+        dry_run: {type: boolean}
+        count: {type: integer}
+        quotes: {type: array}
+
+  - action_ref: sales_quotation.margin_preview
+    handler: meta.services.sales_quotation_actions:margin_preview_handler
+    description: "毛利预览（只读；成本读 calc_result result_semantic=cost）"
+    permission: sales_quotation:read
+    governance: audit_scope
+    org_scope:
+      param_field: org_id
+    category: query
+    idempotent: true
+    input_schema:
+      type: object
+      properties:
+        sales_quotation_id: {type: integer}
+        source_doc_id: {type: integer}
+        org_id: {type: integer}
+        id: {type: integer}
+    output_schema:
+      type: object
+      properties:
+        quote_id: {type: integer}
+        quote_no: {type: string}
+        lines: {type: array}
+        total_revenue: {type: number}
+        total_cost: {type: number}
+        total_margin_percent: {type: number}

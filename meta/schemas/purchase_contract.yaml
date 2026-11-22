@@ -1127,3 +1127,97 @@ ui_view_config:
       useMetaList: true
       enableDetail: true
       enableAutoCrud: true
+
+# ==================== 动作运行期声明（P2-M2-B1 2026-11-22） ====================
+# 合同无 submitted 中间态：提交审批时 status 保持 draft + approval_status=pending；
+# approve → active（并写 approved_by / approved_at），reject → 保持 draft + rejected。
+action_runtime:
+  - action_ref: purchase_contract.approve
+    handler: meta.services.purchase_contract_approval_decision:purchase_contract_approve_handler
+    description: "采购合同审批通过（draft → active，approval_status=approved）"
+    permission: purchase_contract:approve
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      properties:
+        purchase_contract_id: {type: integer}
+        id: {type: integer}
+        approved_by: {type: integer}
+        comment: {type: string}
+    output_schema:
+      type: object
+      properties:
+        success: {type: boolean}
+        data: {type: object}
+        message: {type: string}
+
+  - action_ref: purchase_contract.reject
+    handler: meta.services.purchase_contract_approval_decision:purchase_contract_reject_handler
+    description: "采购合同审批驳回（保持 draft，approval_status=rejected）"
+    permission: purchase_contract:reject
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      properties:
+        purchase_contract_id: {type: integer}
+        id: {type: integer}
+        comment: {type: string}
+    output_schema:
+      type: object
+      properties:
+        success: {type: boolean}
+        data: {type: object}
+        message: {type: string}
+
+  # 复用采购取价链路（价格协议 / 采购信息记录）；仅写 unit_price + price_source，
+  # 手工行默认跳过（force=true 可覆盖），无命中回落 manual。
+  - action_ref: purchase_contract.price_line
+    handler: meta.services.purchase_contract_price_action:purchase_contract_price_line_handler
+    description: "采购合同行取价（价格协议 / 采购信息记录 → unit_price + price_source）"
+    permission: purchase_contract:update
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      required:
+        - line_id
+      properties:
+        line_id: {type: integer}
+        purchase_contract_line_id: {type: integer}
+        force: {type: boolean}
+    output_schema:
+      type: object
+      properties:
+        line_id: {type: integer}
+        price_source: {type: string}
+        unit_price: {type: number}
+        price_trace: {type: object}
+
+  # 期次 → 草稿采购发票（advance ⇒ VENDOR_PREPAYMENT，其余 ⇒ VENDOR_INVOICE）；
+  # 幂等：期次已挂发票直接返回（ALREADY_INVOICED）。
+  - action_ref: purchase_contract.generate_invoice
+    handler: meta.services.purchase_contract_invoice_action:purchase_contract_generate_invoice_handler
+    description: "采购合同期次生成草稿采购发票（预付款 / 里程碑）"
+    permission: purchase_contract:invoice
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      required:
+        - schedule_id
+      properties:
+        schedule_id: {type: integer}
+        purchase_contract_schedule_id: {type: integer}
+        invoice_date: {type: string}
+        dry_run: {type: boolean}
+    output_schema:
+      type: object
+      properties:
+        invoice_id: {type: integer}
+        invoice_no: {type: string}
+        document_type_code: {type: string}
+        document_category: {type: string}
+        net_amount: {type: number}
+        dry_run: {type: boolean}

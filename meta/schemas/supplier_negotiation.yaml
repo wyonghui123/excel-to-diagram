@@ -525,3 +525,89 @@ seeds:
       steps:
         - {step_no: 1, approver_type: role, approver_ref: purchase_manager,
            approve_mode: any}
+
+# ==================== 动作运行期声明（P2-M2-B1 2026-11-22） ====================
+action_runtime:
+  - action_ref: supplier_negotiation.create
+    handler: meta.services.supplier_negotiation_action:supplier_negotiation_create_handler
+    description: "创建询价单（头 + 行 + 受邀供应商，单事务）"
+    permission: supplier_negotiation:create
+    governance: audit
+    idempotent: false
+    input_schema:
+      type: object
+      required:
+        - title
+        - purchase_org_id
+        - buyer_user_id
+        - due_at
+        - lines
+      properties:
+        title: {type: string}
+        negotiation_type:
+          type: string
+          enum: [rfq, rfi]
+        purchase_org_id: {type: integer}
+        buyer_user_id: {type: integer}
+        currency_id: {type: integer}
+        due_at: {type: string}
+        visibility_mode:
+          type: string
+          enum: [open, blind, sealed]
+        award_outcome:
+          type: string
+          enum: [po, price_only, contract]
+        allow_late_response: {type: boolean}
+        allow_over_award: {type: boolean}
+        remarks: {type: string}
+        supplier_ids: {type: array, items: {type: integer}}
+        lines: {type: array, items: {type: object}}
+    output_schema:
+      type: object
+      properties:
+        negotiation_id: {type: integer}
+        negotiation_no: {type: string}
+        line_ids: {type: array}
+        supplier_ids: {type: array}
+        status: {type: string}
+
+  - action_ref: supplier_negotiation.create_from_requisition
+    handler: meta.services.supplier_negotiation_action:supplier_negotiation_create_from_requisition_handler
+    description: "按选定的已批准请购行创建询价单"
+    permission: supplier_negotiation:create
+    governance: audit
+    idempotent: false
+    input_schema:
+      type: object
+      required:
+        - requisition_id
+        - line_ids
+        - buyer_user_id
+        - due_at
+      properties:
+        requisition_id: {type: integer}
+        line_ids: {type: array, items: {type: integer}}
+        buyer_user_id: {type: integer}
+        due_at: {type: string}
+        title: {type: string}
+        negotiation_type:
+          type: string
+          enum: [rfq, rfi]
+        currency_id: {type: integer}
+        visibility_mode:
+          type: string
+          enum: [open, blind, sealed]
+        award_outcome:
+          type: string
+          enum: [po, price_only, contract]
+        remarks: {type: string}
+        supplier_ids: {type: array, items: {type: integer}}
+    output_schema:
+      type: object
+      properties:
+        negotiation_id: {type: integer}
+        negotiation_no: {type: string}
+        requisition_id: {type: integer}
+        line_ids: {type: array}
+        supplier_ids: {type: array}
+        status: {type: string}
