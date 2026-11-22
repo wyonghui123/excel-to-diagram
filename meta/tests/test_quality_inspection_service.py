@@ -46,6 +46,11 @@ def _batch_status(conn, batch_id=1):
     return batch_quality_status(conn, batch_id)
 
 
+def _serial_status(conn, serial_id=1):
+    return conn.execute('SELECT quality_status FROM serial_numbers WHERE id=?',
+                        (serial_id,)).fetchone()[0]
+
+
 # ── 计划解析 ────────────────────────────────────────────────────────
 
 def test_resolve_plan_hit(conn):
@@ -145,6 +150,35 @@ def test_complete_fail_scrap_blocks_material(conn):
     verdict = service.complete(inspection_id, 'scrap', '尺寸超差报废')
     assert verdict['status'] == 'rejected'
     assert verdict['result'] == 'fail'
+    assert _batch_status(conn) == 'blocked'
+
+
+def test_lot_complete_syncs_batch_serials(conn):
+    """lot 处置：批次级检验冻结批内序列，判定后同步放行。"""
+    service = QualityInspectionService(conn)
+    inspection_id = service.create_manual(_manual_payload())['inspection_id']
+    assert _serial_status(conn) == 'inspection'
+    service.start(inspection_id)
+    line = service._lines(inspection_id)[0]
+    service.save_results(inspection_id, [{'id': line['id'], 'result_value': '5'}])
+    service.complete(inspection_id, 'accept')
+    assert _serial_status(conn) == 'unrestricted'
+    assert _batch_status(conn) == 'unrestricted'
+
+
+def test_serial_inspection_rolls_up_batch_status(conn):
+    """序列级检验：批次状态按批内序列汇总（rejected → blocked）。"""
+    service = QualityInspectionService(conn)
+    created = service.create_manual(_manual_payload(batch_id=None, serial_id=1))
+    inspection_id = created['inspection_id']
+    assert _serial_status(conn) == 'inspection'
+    service.start(inspection_id)
+    line = service._lines(inspection_id)[0]
+    service.save_results(inspection_id, [{'id': line['id'], 'result_value': '9'}])
+
+    verdict = service.complete(inspection_id, 'rework', '尺寸超差返工')
+    assert verdict['status'] == 'rejected'
+    assert _serial_status(conn) == 'blocked'
     assert _batch_status(conn) == 'blocked'
 
 

@@ -1961,3 +1961,56 @@ QM 不天然等于"实物检验"，但**三层要分开**，否则会把三种�
 | # | 待验证 | 失败时处置 | 结论（2026-11-22） |
 |---|---|---|---|
 | T0-25 | `ReceiptService` 对 `service_item_ids` 的跳过发生在建检**之前**（否则先建单再跳过，留下孤儿检验） | 把建检放在服务行过滤之后，并加一条“无库存落点不建单”的断言 | ✅ 通过：建检位于服务物料/无库存落点过滤之后（`test_receipt_quality_hook` 覆盖建检、block 回滚、未开关跳过） |
+
+---
+
+## 18. 待确认项研究与建议（2026-11-22）
+
+> 本节只做分析，**不改行为**；结论需确认后再进 tasks。P0 主体已按 T1–T14 交付。
+> **落地（2026-11-22）**：18.1 按 A1、18.2 按 B1、18.3 按 C1 已实现（tasks §6 T15–T17）。
+
+### 18.1 序列质量状态直改守卫（§2.1 G4 与 §17.11.3 的矛盾）
+
+**现状证据**
+
+- [serial_number_service.py](file:///d:/filework/excel-to-diagram/meta/services/serial_number_service.py#L835-L862) 的 `change_quality_status` 三值自由流转；生产侧唯一调用方是 `SerialNumberGuardInterceptor`（BO `crud_update`）。
+- 库存移动对序列状态的同步走服务内直写（同文件 L1179+），**不经过** `change_quality_status`，因此加闸不会影响收货/调拨/盘点等既有链路。
+- 批次侧已有 `quality_gate_service.assert_status_transfer_allowed` + `inventory_adjustment_service` 授权闸门；序列侧没有对应闸门。
+
+**影响**：具备 `serial_number` 编辑权限的用户可把 `inspection/blocked` 直接改为 `unrestricted`，绕过「accepted 检验或 `quality_inspection:override_release` + 理由」，与 §13 闸门口径不一致；审计仅有状态变更事件，无授权证据。
+
+**方案**
+
+- **A1（推荐）**：在 `change_quality_status` 内加闸——`current ∈ {inspection, blocked}` 且 `to = unrestricted` 时调用 `assert_status_transfer_allowed(..., batch_id=serial.batch_id, serial_id=id, has_override=override)`；`override` 由拦截器用 `context.user_info` 调 `evaluate_code(..., 'quality_inspection:override_release')` 后经 `doc` 传入；理由 <5 字返回 `QUALITY_OVERRIDE_REASON_REQUIRED`。
+- **A2（否决）**：只在拦截器加闸。服务/脚本仍可绕过，违背「服务层唯一写入口」。
+
+**兼容性**：现有测试仅覆盖 `unrestricted → inspection` 与已报废拒绝，不受影响。**建议纳入 P0 补丁**（约 30 行 + 2 条测试）。
+
+### 18.2 序列联动（§17.6 T6）缺位
+
+**证据**：§17.6 T6 标注为 P0 且 §1473 的 W3 出口含「rollup、冻结并发」；§436 要求「每个序列一张检验单，更新序列后调用 `recompute_batch_quality(batch_id)`」；§738（S4 风险）、§934（lot/unit 模式互斥）、§1291（测试 7）、§1306（检查项）均依赖该能力。**tasks 清单未包含 T6**。
+
+**现状**
+
+- 收货行带 `serial_no` 时会逐序列建单（`scope_type=serial_set`），该分支成立。
+- 但缺失：① 无 `recompute_batch_quality`，序列判定后批次状态不汇总；② `serial_disposition_mode=lot` 时批次冻结不复制到同批全序列，序列仍可出库；③ 序列化批次仅按 lot 收货时，未抽序列不受检即放行（与测试 7「未抽序列不可发」不符）。
+
+**影响**：序列物料存在「批次已拦、单件可发」的绕过路径，闭环不完整。
+
+**方案**
+
+- **B1（推荐）**：新增 `quality_rollup.py` 的 `recompute_batch_quality(conn, batch_id)`（任一 blocked→blocked；否则任一 inspection→inspection；全 unrestricted→unrestricted），在 complete/cancel 写序列后调用；batch-scope 冻结时按 `batch_id` 批量置序列 `inspection`（lot 模式），释放按处置批量回写。约 1 个服务 + 4 条测试。
+- **B2**：只做 batch→serial 复制，rollup 留 P1；代价是状态持续漂移。
+- **B3**：声明序列物料不在 P0 闭环，同时删改 §17.6/§17.7 相关条目（与现 spec 冲突，不推荐）。
+
+**建议**：B1，需要确认是否把 T6 补回 P0。
+
+### 18.3 E2E 的 fail→case 实际落库
+
+**现状**：单测用 fake `case_service` 断言调用契约（类型 QUALITY、来源 inspection、`case_id` 回传）；E2E 未覆盖落库，依赖 `case_types('QUALITY')` 种子与 `case_no` 取号（事务内取号引擎限制，与 QPL/QIN 同源）。
+
+**方案**：C1（推荐）在 `seed_e2e_quality` 增加 `INSERT OR IGNORE case_types`，E2E 断言 fail 判定 200 + `rejected`，`case_id` 允许为空（验证「下游失败不阻断判定」）；C2 另建 cases 表 subset 测试覆盖 one-per-inspection 幂等（中等成本，可选）。
+
+### 18.4 `generated_schema.sql` 前向引用
+
+已核实 `python -m meta.tools.sync_schema --check --against snapshot` 只检查 `missing_tables/missing_columns/missing checks`，**不检查快照多余表**；快照为超集即可通过。首个提交包含 `collab_inbound_hold` 的 DDL 不影响漂移门禁，待并发任务提交其 YAML 后自然一致。**结论：无需动作**；如追求纯净，可在对方提交后重新生成快照。

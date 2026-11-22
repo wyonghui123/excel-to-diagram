@@ -107,11 +107,17 @@ class SerialNumberGuardInterceptor(Interceptor):
         if old and quality is not None \
                 and quality != (old.get('quality_status') or 'unrestricted'):
             # FR-008：质量状态只能经服务流转（写 status_change 事件）
+            # 解冻到 unrestricted 需 override 授权 + 理由（§17.11.3）
+            from meta.core.permission_gate import evaluate_code
             from meta.services.serial_number_service import SerialNumberService
+            user_info = getattr(context, 'user_info', None) or {}
             SerialNumberService(context.data_source).change_quality_status(
                 old.get('id'), quality,
-                reason=params.get('remark') or '序列号质量状态变更',
-                doc={'doc_type': 'serial_number', 'doc_id': old.get('id')})
+                reason=str(params.get('remark') or ''),
+                doc={'doc_type': 'serial_number', 'doc_id': old.get('id'),
+                     'has_override': bool(evaluate_code(
+                         user_info, 'quality_inspection:override_release')),
+                     'user_id': user_info.get('id')})
         source_type = params.get('source_type')
         if not old and source_type is not None \
                 and source_type not in SOURCE_TYPES:

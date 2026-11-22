@@ -86,3 +86,18 @@ python d:\filework\test.py --failed
 3. 服务验收 `acceptance`（P1）。
 4. 自动退货/报废/返工过账、CAPA/8D、电子签名、文档培训审计。
 5. 通用规则引擎、`inspection_skip` 表、独立序列关联表。
+
+---
+
+## 6. 追加任务（PM 已确认，2026-11-22 执行）
+
+> 依据 spec §18 的研究结论；按 A1/B1/C1 采纳，纳入 P0。
+
+| # | 前置 | 交付 | 关键点 | 验收 | 状态 |
+|---|---|---|---|---|---|
+| T15 | spec §18.1 | 序列质量状态释放闸门 | `SerialNumberService.change_quality_status` 内接 `assert_status_transfer_allowed`；拦截器传 `override`（`quality_inspection:override_release`）与理由 | inspection/blocked→unrestricted 无授权 403；有授权无理由 400；内部库存移动不受影响 | 已完成 |
+| T16 | spec §18.2（T6 属 P0） | `quality_rollup.py` + 序列冻结/释放联动 | `recompute_batch_quality(batch_id)`；lot 模式 batch→serial 复制；序列判定后 rollup | 测试矩阵 #7 通过；序列化批次无「批次已拦、单件可发」路径 | 已完成 |
+| T17 | spec §18.3 | E2E fail→case 覆盖 | `seed_e2e_quality` 补 `case_types('QUALITY')`；断言 fail 判定 200 + rejected + `case_id` | 下游失败不阻断判定；单测契约保持 | 已完成 |
+
+> §18.4（快照前向引用）结论为「无需动作」，不列任务。
+> 实现补充：`CaseService.next_case_no` 预取编号（事务外），`quality_case_executors` 注册 QUALITY 处置动作执行器（no-op，满足 case_kernel L12）。

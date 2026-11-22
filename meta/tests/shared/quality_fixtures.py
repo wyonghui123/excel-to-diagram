@@ -170,7 +170,17 @@ def seed_e2e_quality(conn: Any, *, org_id: int = None, uom_id: int = None) -> di
     if org_id is None or uom_id is None:
         raise AssertionError('E2E 夹具需要 orgs / uoms 至少各一条记录')
     conn.executescript(_E2E_SEED_SQL.format(org=int(org_id), uom=int(uom_id)))
+    _ensure_quality_case_type(conn)
     return {'org_id': int(org_id), 'uom_id': int(uom_id)}
+
+
+def _ensure_quality_case_type(conn: Any) -> None:
+    """补 QUALITY 议题类型（复用 v344 种子，幂等；表缺失时跳过）。"""
+    try:
+        from meta.migrations.v344__quality_inspection_seed import _seed_case_type
+        _seed_case_type(conn)
+    except Exception:  # 精简库无 case_types / 列不齐：交议题链路自行降级
+        pass
 
 
 def e2e_connection(db_path: str):

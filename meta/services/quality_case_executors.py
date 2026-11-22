@@ -1,0 +1,75 @@
+# -*- coding: utf-8 -*-
+"""质量议题动作执行器（P0 占位）。
+
+依据: docs/specs/spec-quality-inspection-p0-2026-11-21.md §6.5、§12
+
+P0 只做质量状态联动：检验单已承载处置后果（放行 / 冻结），议题动作
+只做追溯记录，不自动过账退货 / 报废 / 返工。这里注册 no-op 执行器，
+满足 case_kernel L12「case_types.allowed_action_codes 必须已注册」。
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from meta.core.case_kernel.executors import (
+    EXECUTION_STATUS_EXECUTED,
+    CaseActionContext,
+    CaseActionDef,
+    CaseExecutionResult,
+    CaseExecutionError,
+    register_case_executor,
+)
+
+CASE_TYPE_CODE = 'QUALITY'
+
+#: (code, name, action_group, qty_mode)
+QUALITY_ACTIONS = (
+    ('use_as_is', '让步接收', 'disposition', 'optional'),
+    ('rework', '返工', 'disposition', 'optional'),
+    ('scrap', '报废', 'disposition', 'optional'),
+    ('return', '退货', 'disposition', 'optional'),
+    ('pending_mrb', '待 MRB', 'disposition', 'optional'),
+)
+
+_registered = False
+
+
+class _QualityDispositionExecutor:
+    """P0 占位执行器：记录动作，不改库存 / 物料状态。"""
+
+    def __init__(self, action_code: str):
+        self.action_code = action_code
+
+    def validate(self, ctx: CaseActionContext) -> None:
+        return None
+
+    def execute(self, ctx: CaseActionContext) -> CaseExecutionResult:
+        return CaseExecutionResult(
+            status=EXECUTION_STATUS_EXECUTED,
+            result={'quality_action': self.action_code, 'actor': ctx.actor},
+            side_effects=(),
+        )
+
+
+def ensure_registered() -> None:
+    """幂等注册 QUALITY 类型动作执行器。"""
+    global _registered
+    if _registered:
+        return
+    for code, name, group, qty_mode in QUALITY_ACTIONS:
+        try:
+            register_case_executor(
+                _QualityDispositionExecutor(code),
+                CaseActionDef(code, name, group, qty_mode, '*:{0}'.format(code)),
+                case_type_code=CASE_TYPE_CODE)
+        except CaseExecutionError as error:  # 已有注册（重复调用 / 测试重载）
+            if 'CASE_EXECUTOR_DUPLICATE' not in str(error):
+                raise
+    _registered = True
+
+
+def registered_actions() -> Any:
+    """已注册动作码（诊断 / 测试用）。"""
+    from meta.core.case_kernel.executors import registered_action_codes
+    return registered_action_codes(CASE_TYPE_CODE)

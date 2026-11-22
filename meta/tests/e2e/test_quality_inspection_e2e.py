@@ -7,6 +7,7 @@
      · 批次质量状态 inspection → unrestricted
   2. 负例: 服务物料建单 → 400 QUALITY_SERVICE_ITEM
   3. 负例: 合格结果却选择返工 → 400 QUALITY_DISPOSITION_INVALID
+  4. 拒收: 不合格结果 → rejected + 批次 blocked + 自动建质量议题
 
 运行: python d:\\filework\\test.py --file meta/tests/e2e/test_quality_inspection_e2e.py
 """
@@ -110,6 +111,39 @@ def test_manual_chain_to_release(client, seeded, db_path):
     conn = e2e_connection(db_path)
     try:
         assert batch_quality_status(conn, BATCH_ID) == 'unrestricted'
+    finally:
+        conn.close()
+
+
+def test_rejected_opens_quality_case(client, seeded, db_path):
+    """拒收：不合格结果 → 判定 rejected、批次 blocked、议题落库（T14/T17）。"""
+    created = _create_manual(client, seeded)
+    inspection_id = created.get_json()['data']['inspection_id']
+
+    detail = client.get('{0}/{1}'.format(BASE, inspection_id)).get_json()['data']
+    line_id = detail['lines'][0]['id']
+
+    client.post('{0}/{1}/start'.format(BASE, inspection_id))
+    client.post('{0}/{1}/results'.format(BASE, inspection_id),
+                json={'lines': [{'id': line_id, 'result_value': '9'}]})
+
+    done = client.post('{0}/{1}/complete'.format(BASE, inspection_id),
+                       json={'disposition': 'rework', 'note': '尺寸超上限'})
+    body = done.get_json()
+    assert done.status_code == 200, body
+    assert body['data']['status'] == 'rejected'
+    assert body['data']['disposition'] == 'rework'
+    assert body['data']['case_id'], '拒收应自动建质量议题'
+
+    from meta.tests.shared.quality_fixtures import batch_quality_status, e2e_connection
+
+    conn = e2e_connection(db_path)
+    try:
+        assert batch_quality_status(conn, BATCH_ID) == 'blocked'
+        row = conn.execute(
+            "SELECT id FROM cases WHERE source_object_type='inspection' "
+            "AND source_object_id=?", (str(inspection_id),)).fetchone()
+        assert row is not None
     finally:
         conn.close()
 

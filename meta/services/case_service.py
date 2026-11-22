@@ -563,6 +563,18 @@ class CaseService:
                 '案件类型不存在: id={0!r} code={1!r}'.format(type_id, type_code))
         return rows[0]
 
+    def next_case_no(self, case_type_code: str) -> str:
+        """预取案件编号；必须在业务事务外调用（开案事务内不可取号）。"""
+        if getattr(self._ds, 'in_transaction', False):
+            raise CaseError(
+                'CASE_NO_REQUIRED',
+                '开案取号必须在事务外执行，调用方需先取号并传 case_no')
+        type_row = self._locate_case_type({'case_type_code': case_type_code})
+        cfg = CaseTypeConfig.from_row(type_row)
+        return NumberSequenceEngine(self._ds).allocate(
+            self._sequence_config(cfg),
+            date_values={'detected_date': datetime.now()})
+
     def _sequence_config(self, cfg: CaseTypeConfig) -> Dict[str, Any]:
         if cfg.number_sequence_id is not None:
             rows = self._ds.query(

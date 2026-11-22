@@ -835,7 +835,11 @@ class SerialNumberService:
     def change_quality_status(self, serial_id: Any, to_quality: str,
                               reason: str = '',
                               doc: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
-        """三值质量状态自由流转；只改 quality_status，不动用途轴（D12）。"""
+        """三值质量状态流转；改 quality_status，不动用途轴（D12）。
+
+        `inspection|blocked → unrestricted` 走质量释放闸门：需要覆盖该序列的
+        accepted 检验，或 `quality_inspection:override_release` 授权 + 理由 ≥5 字。
+        """
         serial = self._require_row(_serial_table(), serial_id, '序列号',
                                    'SERIAL_NOT_FOUND')
         self._assert_quality_status(to_quality)
@@ -848,6 +852,8 @@ class SerialNumberService:
             return {'id': serial_id, 'from': current, 'to': to_quality,
                     'idempotent': True}
         doc = dict(doc or {})
+        self._assert_quality_release(serial_id, current, to_quality,
+                                     reason, doc)
         now = _now()
         with self.ds.transaction():
             self._insert_txn(
@@ -863,6 +869,24 @@ class SerialNumberService:
                 % _serial_table(), [to_quality, now, serial_id])
         return {'id': serial_id, 'from': current, 'to': to_quality,
                 'idempotent': False}
+
+    def _assert_quality_release(self, serial_id: Any, from_quality: str,
+                                to_quality: str, reason: str,
+                                doc: Dict[str, Any]) -> None:
+        """解冻序列号质量状态前的释放闸门（§17.11.3）。"""
+        from meta.services.quality_decision import QualityError
+        from meta.services.quality_gate_service import (
+            assert_status_transfer_allowed)
+        try:
+            assert_status_transfer_allowed(
+                self.ds, from_quality, to_quality, reason=reason,
+                user_id=doc.get('user_id'),
+                serial_id=serial_id,
+                has_override=bool(doc.get('has_override')))
+        except QualityError as error:
+            raise SerialNumberError(str(error),
+                                    field_name='quality_status',
+                                    rule=error.code) from error
 
     def return_serial(self, serial_id: Any, location_id: Any = None,
                       batch_id: Any = None, to_stores: bool = False,

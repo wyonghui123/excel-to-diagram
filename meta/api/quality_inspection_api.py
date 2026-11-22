@@ -21,6 +21,8 @@
 
 from typing import Any, Dict, Optional
 
+import logging
+
 from flask import Blueprint, request
 
 from meta.api._response_contract import error_response, ok, ok_list
@@ -33,6 +35,8 @@ from meta.services.quality_inspection_service import QualityInspectionService
 
 quality_inspection_bp = Blueprint(
     'quality_inspection', __name__, url_prefix='/api/v1/quality/inspections')
+
+logger = logging.getLogger(__name__)
 
 READ = 'quality_inspection:read'
 CREATE = 'quality_inspection:create'
@@ -80,16 +84,6 @@ def _call(fn):
     try:
         with ds.transaction():
             return ok(fn(QualityInspectionService(ds)))
-    except QualityError as exc:
-        return _fail(exc)
-
-
-def _call_with_ds(fn):
-    """同 `_call`，额外把数据源交给调用方（判定需要注入 CaseService）。"""
-    ds = _data_source()
-    try:
-        with ds.transaction():
-            return ok(fn(QualityInspectionService(ds), ds))
     except QualityError as exc:
         return _fail(exc)
 
@@ -194,15 +188,29 @@ def complete_inspection(inspection_id):
         return _forbidden(COMPLETE)
     payload = _body()
     user = get_current_user() or {}
-
-    def _complete(service, ds):
+    ds = _data_source()
+    try:
         from meta.services.case_service import CaseService
 
-        return service.complete(
-            inspection_id, payload.get('disposition'), payload.get('note'),
-            user.get('id'), case_service=CaseService(ds))
-
-    return _call_with_ds(_complete)
+        service = QualityInspectionService(ds)
+        case_service = CaseService(ds)
+        disposition = payload.get('disposition')
+        note = payload.get('note')
+        # 取号必须在事务外（CaseService 拒绝事务内取号）；仅拒收才预取
+        verdict = service.preview_complete(inspection_id, disposition, note)
+        case_no = None
+        if verdict['result'] == 'fail':
+            try:
+                case_no = case_service.next_case_no('QUALITY')
+            except Exception as error:  # noqa: BLE001 - 议题编号失败不阻断判定
+                logger.warning('[quality] 预取议题编号失败: %s', error)
+        with ds.transaction():
+            data = service.complete(
+                inspection_id, disposition, note, user.get('id'),
+                case_service=case_service, case_no=case_no)
+        return ok(data)
+    except QualityError as exc:
+        return _fail(exc)
 
 
 @quality_inspection_bp.route('/<int:inspection_id>/cancel', methods=['POST'])

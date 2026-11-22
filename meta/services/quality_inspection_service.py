@@ -22,6 +22,10 @@ from typing import Any, Iterable, Mapping, Optional, Sequence
 
 from meta.services import quality_decision as decision
 from meta.services.quality_decision import QualityError
+from meta.services.quality_rollup import (
+    recompute_batch_quality,
+    set_batch_serials_status,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -334,6 +338,22 @@ class QualityInspectionService:
             _exec(self.conn, 'UPDATE serial_numbers SET quality_status=? WHERE id=?',
                   (status, serial_id))
 
+    def _apply_material_status(self, inspection: Mapping, status: str) -> None:
+        """判定/取消后写回物料状态（串联序列与批次汇总，§18.2）。"""
+        batch_id = inspection.get('batch_id')
+        serial_id = inspection.get('serial_id')
+        mode = str(inspection.get('serial_disposition_mode') or 'lot')
+        if serial_id not in (None, ''):
+            self.set_material_status(serial_id=serial_id, status=status)
+            row = _row(self.conn, 'SELECT batch_id FROM serial_numbers WHERE id=?',
+                       (serial_id,))
+            if row and row[0] not in (None, ''):
+                recompute_batch_quality(self.conn, row[0])
+            return
+        self.set_material_status(batch_id=batch_id, status=status)
+        if mode == 'lot' and batch_id not in (None, ''):
+            set_batch_serials_status(self.conn, batch_id, status)
+
     # ──────────────────────────────────────────────────────────────
     # 建单
     # ──────────────────────────────────────────────────────────────
@@ -416,6 +436,10 @@ class QualityInspectionService:
                                   batch_id=batch_id, serial_id=serial_id)
 
         before = self.freeze_material(batch_id=batch_id, serial_id=serial_id)
+        if batch_id not in (None, '') and serial_id in (None, '') \
+                and str(serial_disposition_mode or 'lot') == 'lot':
+            # lot 处置：批次级检验同时冻结批内序列
+            set_batch_serials_status(self.conn, batch_id, 'inspection')
         business_date = str(inspection_date or _today())[:10]
         inspection_no = self._next_no(self.conn, 'inspections', 'inspection_no',
                                       'QIN', business_date)
@@ -661,14 +685,7 @@ class QualityInspectionService:
             return None
         return 'fail' if 'fail' in states else 'pass'
 
-    def complete(self, inspection_id, disposition, note=None, user_id=None,
-                 case_service=None) -> dict:
-        inspection = self._require_inspection(inspection_id)
-        if inspection['status'] != 'in_progress':
-            raise QualityError(
-                'QUALITY_STATE_INVALID',
-                '只有检验中（in_progress）可判定，当前 {0}'.format(inspection['status']),
-                'status')
+    def _lines_with_precision(self, inspection_id) -> list:
         lines = self._lines(inspection_id)
         for line in lines:
             characteristic = _row(
@@ -676,15 +693,36 @@ class QualityInspectionService:
                 'SELECT precision FROM inspection_characteristics WHERE id=?',
                 (line['characteristic_id'],))
             line['precision'] = characteristic[0] if characteristic else 6
+        return lines
+
+    def preview_complete(self, inspection_id, disposition,
+                         note=None) -> dict:
+        """判定预演（只读），供事务外预取案件编号。"""
+        inspection = self._require_inspection(inspection_id)
+        if inspection['status'] != 'in_progress':
+            raise QualityError(
+                'QUALITY_STATE_INVALID',
+                '只有检验中（in_progress）可判定，当前 {0}'.format(inspection['status']),
+                'status')
+        return decision.validate_complete(
+            self._lines_with_precision(inspection_id), disposition, note)
+
+    def complete(self, inspection_id, disposition, note=None, user_id=None,
+                 case_service=None, case_no=None) -> dict:
+        inspection = self._require_inspection(inspection_id)
+        if inspection['status'] != 'in_progress':
+            raise QualityError(
+                'QUALITY_STATE_INVALID',
+                '只有检验中（in_progress）可判定，当前 {0}'.format(inspection['status']),
+                'status')
+        lines = self._lines_with_precision(inspection_id)
         verdict = decision.validate_complete(lines, disposition, note)
         result = verdict['result']
         code = verdict['disposition']
 
         target_status = 'unrestricted' if code in decision.RELEASING_DISPOSITIONS \
             else 'blocked'
-        self.set_material_status(batch_id=inspection.get('batch_id'),
-                                 serial_id=inspection.get('serial_id'),
-                                 status=target_status)
+        self._apply_material_status(inspection, target_status)
         now = _now()
         _exec(
             self.conn,
@@ -697,7 +735,8 @@ class QualityInspectionService:
         case_id = None
         if result == 'fail' and case_service is not None:
             case_id = self._open_quality_case(
-                inspection_id, inspection, note, user_id, now, case_service)
+                inspection_id, inspection, note, user_id, now, case_service,
+                case_no=case_no)
         return {
             'status': 'accepted' if result == 'pass' else 'rejected',
             'result': result,
@@ -706,7 +745,7 @@ class QualityInspectionService:
         }
 
     def _open_quality_case(self, inspection_id, inspection, note, user_id,
-                           now, case_service) -> Optional[Any]:
+                           now, case_service, case_no=None) -> Optional[Any]:
         """拒收自动建议题（§6.5，one-per-inspection，幂等）。
 
         case 表缺失或案件类型未种子时只记 warning：质量判定已落库，
@@ -726,6 +765,7 @@ class QualityInspectionService:
 
         payload = {
             'case_type_code': 'QUALITY',
+            'case_no': case_no,
             'source_object_type': 'inspection',
             'source_object_id': str(inspection_id),
             'severity': 'major',
@@ -734,6 +774,8 @@ class QualityInspectionService:
             'detected_at': now,
         }
         try:
+            from meta.services.quality_case_executors import ensure_registered
+            ensure_registered()
             opened = case_service.open_case(
                 payload, actor=str(user_id or ''), commit=False)
         except Exception as error:  # noqa: BLE001 - 下游追溯失败不阻断判定
@@ -777,9 +819,7 @@ class QualityInspectionService:
             raise QualityError('QUALITY_STATE_INVALID',
                                '已有检验结果，禁止直接取消', 'status')
         before = inspection.get('quality_status_before') or 'unrestricted'
-        self.set_material_status(batch_id=inspection.get('batch_id'),
-                                 serial_id=inspection.get('serial_id'),
-                                 status=before)
+        self._apply_material_status(inspection, before)
         _exec(self.conn,
               "UPDATE inspections SET status='cancelled', disposition_note=?, "
               'ended_at=?, active_scope_key=NULL WHERE id=?',

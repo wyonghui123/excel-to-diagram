@@ -302,6 +302,58 @@ def test_change_quality_status_rejects_unknown_value_and_scrapped():
     assert exc.value.rule == 'SERIAL_STATUS_TRANSITION_INVALID'
 
 
+def test_change_quality_status_release_requires_override():
+    conn = _db()
+    _add_item(conn)
+    service = _svc(conn)
+    serial = service.create_serial(
+        {'item_id': 900, 'org_id': 1, 'serial_no': 'SN-001'})
+    service.change_quality_status(serial['id'], 'blocked', '冻结')
+
+    with pytest.raises(SerialNumberError) as exc:
+        service.change_quality_status(serial['id'], 'unrestricted', '解冻放行')
+    assert exc.value.rule == 'QUALITY_OVERRIDE_FORBIDDEN'
+    assert _find(conn, 'SN-001')[0]['quality_status'] == 'blocked'
+
+
+def test_change_quality_status_override_requires_reason():
+    conn = _db()
+    _add_item(conn)
+    service = _svc(conn)
+    serial = service.create_serial(
+        {'item_id': 900, 'org_id': 1, 'serial_no': 'SN-001'})
+    service.change_quality_status(serial['id'], 'inspection', '质检中')
+
+    with pytest.raises(SerialNumberError) as exc:
+        service.change_quality_status(
+            serial['id'], 'unrestricted', '放行',
+            doc={'has_override': True, 'user_id': 1})
+    assert exc.value.rule == 'QUALITY_OVERRIDE_REASON_REQUIRED'
+
+    result = service.change_quality_status(
+        serial['id'], 'unrestricted', '客户特批放行',
+        doc={'has_override': True, 'user_id': 1})
+    assert result['to'] == 'unrestricted'
+    assert _find(conn, 'SN-001')[0]['quality_status'] == 'unrestricted'
+
+
+def test_change_quality_status_release_with_accepted_inspection():
+    conn = _db()
+    conn.execute('CREATE TABLE inspections (id INTEGER PRIMARY KEY, '
+                 'serial_id INTEGER, status TEXT)')
+    _add_item(conn)
+    service = _svc(conn)
+    serial = service.create_serial(
+        {'item_id': 900, 'org_id': 1, 'serial_no': 'SN-001'})
+    service.change_quality_status(serial['id'], 'inspection', '质检中')
+    conn.execute("INSERT INTO inspections (id, serial_id, status) "
+                 "VALUES (1, ?, 'accepted')", [serial['id']])
+
+    result = service.change_quality_status(
+        serial['id'], 'unrestricted', '检验合格')
+    assert result['to'] == 'unrestricted'
+
+
 def test_return_serial_moves_issued_to_returned_then_in_stores():
     conn = _db()
     _add_item(conn)
