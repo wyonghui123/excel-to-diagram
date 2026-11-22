@@ -254,14 +254,17 @@ BO_SEED_REQUIREMENTS: Dict[str, Dict[str, Any]] = {
     },
 }
 
-#: 豁免：{bo: (reason, owner, expire_date)}；expire 过期即恢复 ERROR。
-#: 禁止无 owner 的豁免（check 会直接报 ERROR）。
-EXEMPTIONS: Dict[str, Tuple[str, str, str]] = {
+#: 豁免：{bo: (reason, owner, justification, approved_by, expire_date)}。
+#: justification 说明「为什么可以暂缺」，approved_by 为批准人（PM / 架构负责人）。
+#: 缺任一字段或过期即恢复 ERROR；禁止无批准人、无理由的豁免。
+EXEMPTIONS: Dict[str, Tuple[str, str, str, str, str]] = {
     # [TBD-13 B3 2026-11-18] 骨架对象：只有 STD 头类型，行/审批/流程未落地，
     # 暂不按完整种子登记；需求落地后删除豁免并登记。
     'fulfillment_order': (
         '骨架对象：仅 STD 头类型，无行类型 / doc_flow / 编号，功能未落地',
         'platform-metadata',
+        '功能尚未交付，先保留骨架；需求落地后补齐种子并删除豁免',
+        'PM',
         '2027-03-31',
     ),
 }
@@ -562,24 +565,30 @@ def _check_org_scope(bo: str) -> List[Issue]:
 # ─────────────────────────────────────────────────────────────────────────────
 
 def _exemption_state(bo: str) -> Tuple[bool, Optional[str]]:
-    """返回 (是否仍生效, 说明)。说明含 reason / owner / expire。"""
+    """返回 (是否仍生效, 说明)。说明含 reason / owner / justification / approved_by / expire。"""
     entry = EXEMPTIONS.get(bo)
     if not entry:
         return False, None
     try:
-        reason, owner, expire = entry
+        reason, owner, justification, approved_by, expire = entry
     except (TypeError, ValueError):
-        return False, 'EXEMPTIONS[{0}] 结构非法（应为 (reason, owner, expire)）'.format(bo)
+        return False, 'EXEMPTIONS[{0}] 结构非法（应为 (reason, owner, justification, approved_by, expire)）'.format(bo)
     if not owner:
         return False, 'EXEMPTIONS[{0}] 缺少 owner'.format(bo)
+    # [PLAT-01 2026-11-22] 豁免必须留痕：无 justification / approved_by 一律不生效
+    if not (justification or '').strip():
+        return False, 'EXEMPTIONS[{0}] 缺少 justification'.format(bo)
+    if not (approved_by or '').strip():
+        return False, 'EXEMPTIONS[{0}] 缺少 approved_by'.format(bo)
     try:
         expired = date.fromisoformat(str(expire)) < date.today()
     except ValueError:
         return False, 'EXEMPTIONS[{0}] expire 不是 ISO 日期: {1!r}'.format(bo, expire)
     if expired:
-        return False, 'EXEMPTIONS[{0}] 已于 {1} 过期（owner={2}）'.format(
-            bo, expire, owner)
-    return True, '豁免生效至 {0}（owner={1}）：{2}'.format(expire, owner, reason)
+        return False, 'EXEMPTIONS[{0}] 已于 {1} 过期（owner={2}, approved_by={3}）'.format(
+            bo, expire, owner, approved_by)
+    return True, '豁免生效至 {0}（owner={1}, approved_by={2}）：{3}'.format(
+        expire, owner, approved_by, reason)
 
 
 def _apply_exemption(bo: str, issues: List[Issue]) -> List[Issue]:

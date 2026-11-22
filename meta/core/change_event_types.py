@@ -17,7 +17,8 @@
 """
 from __future__ import annotations
 
-from typing import Any, Optional
+import json
+from typing import Any, Optional, Tuple
 
 CREATED = 'created'
 UPDATED = 'updated'
@@ -55,6 +56,27 @@ _ALIASES = {
     'status_change': STATE_CHANGED,
     'status_changed': STATE_CHANGED,
 }
+
+
+def parse_subscription_types(raw: Any) -> Tuple[str, ...]:
+    """解析订阅的 event_types 字段并归一（全平台唯一解析入口）。
+
+    支持 JSON 数组、逗号分隔字符串、列表/元组；空值返回 ()。
+    """
+    if raw is None or raw == '':
+        return ()
+    if isinstance(raw, (list, tuple)):
+        items: Any = raw
+    elif isinstance(raw, str):
+        text = raw.strip()
+        try:
+            parsed = json.loads(text)
+            items = parsed if isinstance(parsed, list) else [parsed]
+        except Exception:
+            items = text.split(',')
+    else:
+        items = [raw]
+    return tuple(t for t in (normalize(i) for i in items) if t)
 
 
 def normalize(event_type: Any) -> Optional[str]:

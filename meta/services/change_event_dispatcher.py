@@ -499,20 +499,9 @@ class ChangeEventDispatcher:
 
     @staticmethod
     def _event_types(raw: Any) -> List[str]:
-        if raw is None or raw == '':
-            return []
-        if isinstance(raw, (list, tuple)):
-            items: Iterable[Any] = raw
-        elif isinstance(raw, str):
-            text = raw.strip()
-            try:
-                parsed = json.loads(text)
-                items = parsed if isinstance(parsed, list) else [parsed]
-            except Exception:
-                items = [p for p in text.split(',')]
-        else:
-            items = [raw]
-        return [t for t in (normalize(i) for i in items) if t]
+        # [PLAT-01 2026-11-22] 解析规则统一到 change_event_types，避免两套实现
+        from meta.core.change_event_types import parse_subscription_types
+        return list(parse_subscription_types(raw))
 
     @staticmethod
     def _filter_ok(raw: Any, event: Dict[str, Any]) -> bool:

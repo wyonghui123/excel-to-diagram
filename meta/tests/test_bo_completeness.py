@@ -205,7 +205,8 @@ def test_active_exemption_downgrades_to_warn(conn, monkeypatch):
     conn.execute("DELETE FROM type_definitions WHERE code='PCL_SVC'")
     conn.commit()
     monkeypatch.setitem(
-        bc.EXEMPTIONS, 'purchase_contract', ('临时豁免', 'pm', '2999-01-01'))
+        bc.EXEMPTIONS, 'purchase_contract',
+        ('临时豁免', 'pm', '验收期临时豁免', 'PM', '2999-01-01'))
 
     issues = bc.check('purchase_contract', ds=conn)
     assert not _errors(issues), bc.format_issues(issues)
@@ -217,7 +218,8 @@ def test_expired_exemption_keeps_error(conn, monkeypatch):
     conn.execute("DELETE FROM type_definitions WHERE code='PCL_SVC'")
     conn.commit()
     monkeypatch.setitem(
-        bc.EXEMPTIONS, 'purchase_contract', ('临时豁免', 'pm', '2000-01-01'))
+        bc.EXEMPTIONS, 'purchase_contract',
+        ('临时豁免', 'pm', '验收期临时豁免', 'PM', '2000-01-01'))
 
     issues = bc.check('purchase_contract', ds=conn)
     assert [i for i in issues if i.level == bc.ERROR and 'PCL_SVC' in i.item]
@@ -297,7 +299,7 @@ def test_exemption_visible_for_unregistered_bo(conn, monkeypatch):
                  "VALUES ('mystery_bo', 'header', 'X', 'active')")
     conn.commit()
     monkeypatch.setitem(bc.EXEMPTIONS, 'mystery_bo',
-                        ('骨架对象', 'pm', '2999-01-01'))
+                        ('骨架对象', 'pm', '骨架对象先保留', 'PM', '2999-01-01'))
 
     issues = bc.check_all(ds=conn, include_seeds=False)
     assert not [i for i in issues
