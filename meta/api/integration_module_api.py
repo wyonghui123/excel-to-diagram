@@ -781,3 +781,71 @@ def collab_inbound():
         return error_response(str(exc), status=501)
     return ok({'business_state': result.business_state,
                'receipt_id': result.receipt_id})
+
+
+# ---------------------------------------------------------------- 入站暂存（S8）
+@integration_module_bp.route('/api/v2/integrations/collab/holds', methods=['GET'])
+@login_required
+def list_collab_holds():
+    """入站暂存列表（按状态 / 连接 / uid 过滤，分页）。"""
+    denied = _require_service()
+    if denied:
+        return denied
+
+    from meta.core import collab_hold
+
+    page = _int_arg('page', 1, 1)
+    page_size = _int_arg('page_size', DEFAULT_PAGE_SIZE, 1, MAX_PAGE_SIZE)
+    try:
+        items, total = collab_hold.list_holds(
+            ds,
+            status=request.args.get('status') or None,
+            connection_id=_int_arg('connection_id'),
+            uid=request.args.get('uid') or None,
+            page=page,
+            page_size=page_size,
+        )
+    except Exception as exc:  # noqa: BLE001 - 旧库无暂存表
+        logger.warning('[collab] 读取入站暂存失败: %s', exc)
+        return error_response('入站暂存表未就绪，请执行 v345 迁移', status=503)
+    return ok_list(items, total=total, page=page, page_size=page_size)
+
+
+@integration_module_bp.route(
+    '/api/v2/integrations/collab/holds/<int:hold_id>/replay',
+    methods=['POST'])
+@login_required
+def replay_collab_hold(hold_id: int):
+    """人工重放暂存报文（走正常受理路径，幂等）。"""
+    denied = _require_service() or _require_admin()
+    if denied:
+        return denied
+    if _collab_receiver is None:
+        return error_response('入站接收端未初始化', status=500)
+
+    from meta.core import collab_hold
+
+    result = collab_hold.replay(ds, hold_id, _collab_receiver)
+    if result.get('not_found'):
+        return error_response('暂存记录不存在', status=404)
+    if not result.get('ok'):
+        return error_response(result.get('detail') or '重放未被受理', status=409)
+    return ok(result)
+
+
+@integration_module_bp.route(
+    '/api/v2/integrations/collab/holds/<int:hold_id>/discard',
+    methods=['POST'])
+@login_required
+def discard_collab_hold(hold_id: int):
+    """人工丢弃暂存报文（终态，幂等）。"""
+    denied = _require_service() or _require_admin()
+    if denied:
+        return denied
+
+    from meta.core import collab_hold
+
+    result = collab_hold.discard(ds, hold_id)
+    if result.get('not_found'):
+        return error_response('暂存记录不存在', status=404)
+    return ok(result)

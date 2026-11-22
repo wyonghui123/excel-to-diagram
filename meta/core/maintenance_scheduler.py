@@ -80,6 +80,9 @@ DEFAULT_JOBS: List[Dict] = [
     # ── 消息平台运维 ──
     {'code': 'change_event_archive', 'handler': 'change_event_archive',
      'schedule': '0 3 * * *', 'trigger_mode': 'cron', 'enabled': True},
+    # ── 跨实例协作（S8）：入站暂存过期 ──
+    {'code': 'collab_hold_expire', 'handler': 'collab_hold_expire',
+     'schedule': '0 3 * * *', 'trigger_mode': 'cron', 'enabled': True},
 ]
 
 #: 任务域专属作业 —— **不由本调度器管辖**。

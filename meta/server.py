@@ -173,6 +173,7 @@ from meta.handlers.audit_handlers import (
     AuditFailureRetryHandler
 )
 from meta.handlers.import_handlers import ImportQueueHandler
+from meta.handlers.collab_handlers import CollabHoldExpireHandler
 from meta.handlers.platform_handlers import PlatformTickHandler
 from meta.services.change_event_archive import ChangeEventArchiveHandler
 from meta.api.task_api import task_api_bp, set_scheduler as set_task_scheduler
@@ -937,6 +938,7 @@ def create_app(db_path=None):
             'audit_log_archive': AuditLogArchiveHandler(),
             'import_queue_processor': ImportQueueHandler(),
             'change_event_archive': ChangeEventArchiveHandler(),
+            'collab_hold_expire': CollabHoldExpireHandler(),
         }
 
         maintenance_scheduler = MaintenanceScheduler(

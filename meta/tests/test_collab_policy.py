@@ -88,7 +88,7 @@ def test_defaults_applied_at_runtime_not_persisted(policy_registry):
 def test_validate_rejects_closed_set_violations(policy_registry):
     cases = [
         {'*': {'action': 'accept', 'unknown': 1}},
-        {'*': {'action': 'hold'}},
+        {'*': {'action': 'defer'}},
         {'*': {'action': 'accept', 'overwrite': 'yes'}},
         {'*': {'action': 'accept', 'lines': 'sometimes'}},
         {'*': {'action': 'accept', 'lines': 'require'}},

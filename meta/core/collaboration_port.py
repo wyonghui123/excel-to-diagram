@@ -33,6 +33,8 @@ BUSINESS_NONE = 'none'
 BUSINESS_ACCEPTED = 'accepted'
 BUSINESS_DISPUTED = 'disputed'
 BUSINESS_REJECTED = 'rejected'
+#: 已收到且校验通过、业务待处理（S8：hold 暂存 / 功能确认）
+BUSINESS_IN_PROGRESS = 'in_progress'
 
 #: 投递已终态，重复投递直接返回首次结论
 CLOSED_STATUSES = frozenset({'delivered', 'skipped'})

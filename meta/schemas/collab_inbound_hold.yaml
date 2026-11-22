@@ -1,0 +1,154 @@
+# 跨实例入站暂存（S8-P0，spec-cross-instance-roadmap §2）
+# 纪律：唯一保存「待处理原始报文」的表，按 object_type 通用，不为每种单据建表；
+#       暂存期间不写业务表、不发 change_events；终态 = replayed / discarded / expired。
+#       投递与回执仍在 notification_deliveries，本表不复制投递行。
+id: collab_inbound_hold
+name: 跨实例入站暂存
+table_name: collab_inbound_hold
+tenancy: tenant
+description: 连接策略 action=hold 时暂存的入站原始报文（人工重放/丢弃/过期）
+module: integration
+generic_api_mode: disabled
+
+semantics:
+  meaning: 入站暂存报文
+  category: auxiliary
+  aliases: [入站暂存, 暂存报文, InboundHold, hold]
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics: {meaning: 自增主键, primary_key: true, export_visible: false}
+  - id: connection_id
+    name: 集成连接
+    type: integer
+    db_column: connection_id
+    description: 来源连接 integration_connection.id
+    ui: {widget: number, title: 集成连接, width: 110}
+  - id: peer_message_id
+    name: 对端消息 ID
+    type: string
+    db_column: peer_message_id
+    max_length: 128
+    description: 对端传输级 ID（重投去重键之一）
+    ui: {widget: text, title: 对端消息 ID, width: 200}
+  - id: uid
+    name: 对象 uid
+    type: string
+    db_column: uid
+    max_length: 40
+    description: 报文对象 uid（显式声明；暂存表属 auxiliary，不自动生成身份列）
+    ui: {widget: text, title: 对象 uid, width: 240}
+  - id: object_type
+    name: 业务对象
+    type: string
+    db_column: object_type
+    max_length: 64
+    description: MetaObject.id
+    ui: {widget: text, title: 业务对象, width: 150}
+  - id: doc_version
+    name: 报文版本
+    type: integer
+    db_column: doc_version
+    default: 0
+    description: 报文 doc_version
+    ui: {widget: number, title: 报文版本, width: 100}
+  - id: payload
+    name: 原始报文
+    type: text
+    db_column: payload
+    description: 入站原始报文（信封 {"action","payload"}；action 为重放必需）
+    semantics: {export_visible: false}
+    ui: {widget: textarea, title: 原始报文}
+  - id: payload_hash
+    name: 报文哈希
+    type: string
+    db_column: payload_hash
+    max_length: 64
+    description: 规范化 JSON 的 sha256
+    semantics: {export_visible: false}
+    ui: {widget: text, title: 报文哈希, width: 200, visible: false}
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    default: holding
+    max_length: 20
+    description: 状态机（holding → replayed / discarded / expired，后三者为终态）
+    enum_values:
+      - {value: holding, label: 暂存中, color: warning}
+      - {value: replayed, label: 已重放, color: success}
+      - {value: discarded, label: 已丢弃, color: gray}
+      - {value: expired, label: 已过期, color: danger}
+    ui:
+      widget: select
+      title: 状态
+      width: 110
+      options:
+        - {value: holding, label: 暂存中, color: warning}
+        - {value: replayed, label: 已重放, color: success}
+        - {value: discarded, label: 已丢弃, color: gray}
+        - {value: expired, label: 已过期, color: danger}
+  - id: reason
+    name: 暂存原因
+    type: string
+    db_column: reason
+    max_length: 200
+    description: policy_hold（策略命中）/ manual（人工）
+    ui: {widget: text, title: 暂存原因, width: 160}
+  - id: received_at
+    name: 入站时间
+    type: datetime
+    db_column: received_at
+    description: 报文到达时刻
+    ui: {widget: datetime, title: 入站时间, width: 170}
+  - id: expires_at
+    name: 过期时间
+    type: datetime
+    db_column: expires_at
+    description: 默认 received_at + 7 天
+    ui: {widget: datetime, title: 过期时间, width: 170}
+  - id: replayed_at
+    name: 重放时间
+    type: datetime
+    db_column: replayed_at
+    ui: {widget: datetime, title: 重放时间, width: 170}
+  - id: last_error
+    name: 最近错误
+    type: text
+    db_column: last_error
+    description: 重放失败原因（不改状态）
+    ui: {widget: textarea, title: 最近错误}
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    required: true
+    ui: {widget: datetime, title: 创建时间, width: 170, sortable: true}
+
+indexes:
+  - fields: [connection_id, peer_message_id]
+    unique: true
+    name: uq_inbound_hold_message
+    description: 同一连接的同一传输消息只暂存一次
+  - fields: [status, expires_at]
+    name: idx_inbound_hold_expiry
+    description: 过期扫描（holding + 到期）
+  - fields: [uid, doc_version]
+    name: idx_inbound_hold_uid_version
+    description: 按对象定位暂存报文
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only

@@ -9,8 +9,9 @@
 - 保存期校验与运行期解析共用同一份闭集，YAML 描述与规范只引用、不另写实现；
 - 纯函数、无 DB 依赖；对象是否 ``exchangeable`` / 是否有行子表一律查元数据。
 
-不做（S8 增量）: ``hold`` / ``ack`` / ``on_stale`` / ``on_conflict`` 均不在闭集内，
-出现即视为非法值（与其提前留空开关，不如明确拒绝）。
+S8 增量: ``hold`` 已纳入闭集（暂存原始报文，人工重放/丢弃/过期，见
+``meta/core/collab_hold.py``）；``ack`` / ``on_stale`` / ``on_conflict`` 仍不在
+闭集内，出现即视为非法值（与其提前留空开关，不如明确拒绝）。
 """
 
 from __future__ import annotations
@@ -25,7 +26,7 @@ logger = logging.getLogger(__name__)
 WILDCARD = '*'
 
 #: 协议参数闭集
-ACTIONS = ('accept', 'reject')
+ACTIONS = ('accept', 'reject', 'hold')
 LINES = ('require', 'optional', 'forbid')
 POLICY_KEYS = frozenset({'action', 'overwrite', 'lines'})
 

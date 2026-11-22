@@ -22,6 +22,7 @@ from meta.core.change_event_types import normalize
 from meta.core.collaboration_port import (
     BUSINESS_ACCEPTED,
     BUSINESS_DISPUTED,
+    BUSINESS_IN_PROGRESS,
     BUSINESS_REJECTED,
     TRANSPORT_RECEIVED,
     InboundContext,
@@ -67,6 +68,45 @@ EXCEPTION_DEDUPE_DAYS = 7
 UNKNOWN_SENDER = 'UNKNOWN'
 
 
+def exception_exists(data_source, uid: str, doc_version: int,
+                     reason: str, sender: str) -> bool:
+    """同一 (uid, doc_version, reason) 在去重窗口内是否已写异常事件。
+
+    模块级纯查询：S7 入站异常与 S8 暂存过期异常共用同一去重口径。
+    """
+    cutoff = (datetime.now()
+              - timedelta(days=EXCEPTION_DEDUPE_DAYS)).isoformat()
+    try:
+        rows = data_source.find(
+            'change_events',
+            filters={'event_type': EXCEPTION_EVENT_TYPE},
+            order_by='id DESC', limit=50) or []
+    except Exception as exc:  # noqa: BLE001 - 旧库无事件表
+        logger.debug('[collab] 异常事件去重查询失败: %s', exc)
+        return False
+    for row in rows:
+        created = str(row.get('created_at') or '')
+        if created and created < cutoff:
+            continue
+        origin = str(row.get('origin_instance_code') or '')
+        if sender and origin and origin != sender:
+            continue
+        try:
+            payload = json.loads(row.get('payload') or '{}')
+        except ValueError:
+            continue
+        if not isinstance(payload, Mapping):
+            continue
+        if str(payload.get('uid')) != str(uid):
+            continue
+        if int(payload.get('doc_version') or 0) != int(doc_version or 0):
+            continue
+        if payload.get('reason') != reason:
+            continue
+        return True
+    return False
+
+
 def _canonical(value: Any) -> Any:
     """JSON 值归一：dict/list 与 JSON 字符串按同一形态比较。"""
     if isinstance(value, (dict, list)):
@@ -96,10 +136,11 @@ class ServiceInboundReceiver:
     # ExchangeReceiver
     # ------------------------------------------------------------------
     def receive(self, document: OutboundDocument,
-                context: Optional[InboundContext] = None) -> SendResult:
+                context: Optional[InboundContext] = None,
+                *, allow_hold: bool = True) -> SendResult:
         context = context or InboundContext()
         try:
-            result = self._receive(document, context)
+            result = self._receive(document, context, allow_hold=allow_hold)
         except UidError as exc:
             result = self._rejected('uid_type_mismatch', str(exc))
         except Exception as exc:  # noqa: BLE001 - 接收端异常必须转成业务结论
@@ -113,7 +154,8 @@ class ServiceInboundReceiver:
     # 内部
     # ------------------------------------------------------------------
     def _receive(self, document: OutboundDocument,
-                 context: InboundContext) -> SendResult:
+                 context: InboundContext,
+                 *, allow_hold: bool = True) -> SendResult:
         from meta import get_meta_object
 
         action = normalize(document.action) or document.action
@@ -180,6 +222,20 @@ class ServiceInboundReceiver:
         token = set_inbound_origin(sender)
         try:
             with tenant_scope(tenant_id):
+                # [S8 2026-11-22] 策略 action=hold：行规则与字段白名单已校验，
+                # 此处只暂存原始报文，不写业务表、不发 change_events。
+                if allow_hold and policy is not None \
+                        and policy.get('action') == 'hold':
+                    hold = self._hold(
+                        meta_object, document, context, tenant_id)
+                    if hold.get('conflict'):
+                        return SendResult(
+                            TRANSPORT_RECEIVED, BUSINESS_DISPUTED,
+                            document.uid, 'replay_conflict: 同消息 ID 报文不同')
+                    return SendResult(
+                        TRANSPORT_RECEIVED, BUSINESS_IN_PROGRESS,
+                        document.uid, 'held: %s' % hold.get('id'))
+
                 result = self._upsert(
                     meta_object, document, data, action, sender, columns,
                     policy=policy)
@@ -214,6 +270,24 @@ class ServiceInboundReceiver:
         if not rows:
             return None
         return resolve(rows[0].get('inbound_policy'), object_type)
+
+    def _hold(self, meta_object, document: OutboundDocument,
+              context: InboundContext, tenant_id: int) -> Dict[str, Any]:
+        """S8：把原始报文交给暂存表（不写业务表、不发 change_events）。"""
+        from meta.core import collab_hold
+
+        return collab_hold.create(
+            self._ds,
+            connection_id=int(getattr(context, 'connection_id', 0) or 0),
+            peer_message_id=str(context.message_id or document.message_id or ''),
+            uid=document.uid,
+            object_type=meta_object.id,
+            doc_version=int(document.doc_version or 0),
+            action=str(document.action or ''),
+            payload=dict(document.payload or {}),
+            tenant_id=tenant_id,
+            reason=collab_hold.REASON_POLICY_HOLD,
+        )
 
     def _upsert(self, meta_object, document: OutboundDocument,
                 data: Dict[str, Any], action: str, sender: str,
@@ -515,34 +589,4 @@ class ServiceInboundReceiver:
     def _exception_exists(self, uid: str, doc_version: int,
                           reason: str, sender: str) -> bool:
         """同一 (uid, doc_version, reason) 在去重窗口内是否已写过。"""
-        cutoff = (datetime.now()
-                  - timedelta(days=EXCEPTION_DEDUPE_DAYS)).isoformat()
-        try:
-            rows = self._ds.find(
-                'change_events',
-                filters={'event_type': EXCEPTION_EVENT_TYPE},
-                order_by='id DESC', limit=50) or []
-        except Exception as exc:  # noqa: BLE001 - 旧库无事件表
-            logger.debug('[collab] 异常事件去重查询失败: %s', exc)
-            return False
-        for row in rows:
-            created = str(row.get('created_at') or '')
-            if created and created < cutoff:
-                continue
-            origin = str(row.get('origin_instance_code') or '')
-            if sender and origin and origin != sender:
-                continue
-            try:
-                payload = json.loads(row.get('payload') or '{}')
-            except ValueError:
-                continue
-            if not isinstance(payload, Mapping):
-                continue
-            if str(payload.get('uid')) != str(uid):
-                continue
-            if int(payload.get('doc_version') or 0) != int(doc_version or 0):
-                continue
-            if payload.get('reason') != reason:
-                continue
-            return True
-        return False
+        return exception_exists(self._ds, uid, doc_version, reason, sender)
