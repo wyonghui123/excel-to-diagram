@@ -9,7 +9,7 @@
      停用行忽略、零配置零回归、fail-open
   2. `CustomerSalesOrgGuardService.validate_write` —— W1-R11 销售职能
   3. 守卫拦截器（P49）—— 可实例化、作用域收窄、更新时合并旧行
-  4. `bo_api._reapply_sales_order_defaults` —— 客户/组织变更时重算，
+  4. `bo_api._reapply_declared_defaults` —— 客户/组织变更时重算，
      用户手改值不覆盖
 
 测试数据经 `meta/tests/factories/_customer_sales_org_helpers.py`
@@ -282,7 +282,7 @@ class TestReapply:
             account=ACC)
         _install(monkeypatch, fake)
 
-        out = bo_api._reapply_sales_order_defaults(
+        out = bo_api._reapply_declared_defaults(
             'sales_order', 11, {'sales_org_id': 320})
         assert out['payment_term_id'] == 2
         assert out['incoterm_code'] == 'FOB'
@@ -296,7 +296,7 @@ class TestReapply:
             account=ACC)
         _install(monkeypatch, fake)
 
-        out = bo_api._reapply_sales_order_defaults(
+        out = bo_api._reapply_declared_defaults(
             'sales_order', 11, {'sales_org_id': 320})
         assert out['payment_term_id'] == 1
         assert out['incoterm_code'] == 'EXW'
@@ -310,7 +310,7 @@ class TestReapply:
             account=ACC)
         _install(monkeypatch, fake)
 
-        out = bo_api._reapply_sales_order_defaults(
+        out = bo_api._reapply_declared_defaults(
             'sales_order', 11, {'sales_org_id': 320})
         assert 'payment_term_id' not in out  # 手改的 99 保持
         assert out['incoterm_code'] == 'FOB'
@@ -324,7 +324,7 @@ class TestReapply:
             account=ACC)
         _install(monkeypatch, fake)
 
-        out = bo_api._reapply_sales_order_defaults(
+        out = bo_api._reapply_declared_defaults(
             'sales_order', 11,
             {'sales_org_id': 320, 'payment_term_id': 5, 'incoterm_code': ''})
         assert out['payment_term_id'] == 5
@@ -340,7 +340,7 @@ class TestReapply:
         _install(monkeypatch, fake)
 
         data = {'sales_org_id': 318, 'note': 'x'}
-        out = bo_api._reapply_sales_order_defaults('sales_order', 11, data)
+        out = bo_api._reapply_declared_defaults('sales_order', 11, data)
         assert out == data
 
     def test_unrelated_update_untouched(self, monkeypatch):
@@ -349,19 +349,20 @@ class TestReapply:
 
         monkeypatch.setattr(bo_api, '_get_data_source', _boom)
         data = {'note': 'x'}
-        out = bo_api._reapply_sales_order_defaults('sales_order', 11, data)
+        out = bo_api._reapply_declared_defaults('sales_order', 11, data)
         assert out == data
 
     def test_other_object_untouched(self):
         data = {'sales_org_id': 320}
-        assert bo_api._reapply_sales_order_defaults(
-            'customer_sales_org', 1, data) is data
+        # 未声明 defaults 的对象返回 None，由调用方回退到原 payload
+        assert bo_api._reapply_declared_defaults(
+            'customer_sales_org', 1, data) is None
 
     def test_order_not_found_returns_as_is(self, monkeypatch):
         fake = _OrderDS(order=None, account=ACC)
         _install(monkeypatch, fake)
         data = {'sales_org_id': 320}
-        assert bo_api._reapply_sales_order_defaults(
+        assert bo_api._reapply_declared_defaults(
             'sales_order', 999, data) == data
 
     def test_query_error_returns_as_is(self, monkeypatch):
@@ -371,7 +372,7 @@ class TestReapply:
 
         _install(monkeypatch, _Broken())
         data = {'sales_org_id': 320}
-        assert bo_api._reapply_sales_order_defaults(
+        assert bo_api._reapply_declared_defaults(
             'sales_order', 11, data) == data
 
     def test_empty_result_uses_control_parameter(self, monkeypatch):
@@ -392,7 +393,7 @@ class TestReapply:
         monkeypatch.setattr(cps, 'get_control_parameter_resolver',
                             lambda: _Resolver())
 
-        out = bo_api._reapply_sales_order_defaults(
+        out = bo_api._reapply_declared_defaults(
             'sales_order', 11, {'sales_org_id': 320})
         assert out['payment_term_id'] == 7
         assert out['incoterm_code'] == 'CPT'
@@ -415,7 +416,7 @@ class TestReapply:
         monkeypatch.setattr(cps, 'get_control_parameter_resolver',
                             lambda: _Resolver())
 
-        out = bo_api._reapply_sales_order_defaults(
+        out = bo_api._reapply_declared_defaults(
             'sales_order', 11, {'sales_org_id': 320})
         assert out['payment_term_id'] is None
         assert out['incoterm_code'] is None

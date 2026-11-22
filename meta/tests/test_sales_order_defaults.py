@@ -55,29 +55,29 @@ def ds(monkeypatch):
 class TestSalesOrderDefaults:
 
     def test_account_defaults_fill_blank_fields(self, ds):
-        out = bo_api._apply_sales_order_defaults('sales_order', dict(BASE))
+        out = bo_api._apply_create_defaults('sales_order', dict(BASE))
         assert out['payment_term_id'] == 1
         assert out['incoterm_code'] == 'EXW'
 
     def test_explicit_values_are_not_overridden(self, ds):
         data = dict(BASE, payment_term_id=99, incoterm_code='FOB')
-        out = bo_api._apply_sales_order_defaults('sales_order', data)
+        out = bo_api._apply_create_defaults('sales_order', data)
         assert out['payment_term_id'] == 99
         assert out['incoterm_code'] == 'FOB'
 
     def test_exchange_rate_date_filled_from_order_date(self, ds):
-        out = bo_api._apply_sales_order_defaults(
+        out = bo_api._apply_create_defaults(
             'sales_order', dict(BASE, exchange_rate=7.08))
         assert out['exchange_rate_date'] == '2026-10-25'
 
     def test_exchange_rate_date_kept_when_given(self, ds):
-        out = bo_api._apply_sales_order_defaults(
+        out = bo_api._apply_create_defaults(
             'sales_order',
             dict(BASE, exchange_rate=7.08, exchange_rate_date='2026-10-20'))
         assert out['exchange_rate_date'] == '2026-10-20'
 
     def test_exchange_rate_date_blank_for_local_currency(self, ds):
-        out = bo_api._apply_sales_order_defaults('sales_order', dict(BASE))
+        out = bo_api._apply_create_defaults('sales_order', dict(BASE))
         assert out.get('exchange_rate_date') is None
 
     def test_control_parameter_fallback(self, monkeypatch):
@@ -88,7 +88,7 @@ class TestSalesOrderDefaults:
                                   'default_incoterm': 'CPT'})
         monkeypatch.setattr(cps, 'get_control_parameter_resolver', lambda: resolver)
 
-        out = bo_api._apply_sales_order_defaults('sales_order', dict(BASE))
+        out = bo_api._apply_create_defaults('sales_order', dict(BASE))
         assert out['payment_term_id'] == 7
         assert out['incoterm_code'] == 'CPT'
         codes, dims, domain = resolver.calls[0]
@@ -102,10 +102,10 @@ class TestSalesOrderDefaults:
         monkeypatch.setattr(
             cps, 'get_control_parameter_resolver',
             lambda: _FakeResolver({}))
-        out = bo_api._apply_sales_order_defaults('sales_order', dict(BASE))
+        out = bo_api._apply_create_defaults('sales_order', dict(BASE))
         assert out.get('payment_term_id') is None
         assert out.get('incoterm_code') is None
 
     def test_other_objects_untouched(self):
         data = {'foo': 1}
-        assert bo_api._apply_sales_order_defaults('customer_account', data) is data
+        assert bo_api._apply_create_defaults('customer_account', data) is data

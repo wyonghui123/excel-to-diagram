@@ -85,7 +85,10 @@ def apply_defaults(meta_obj: Any, payload: Mapping[str, Any], *,
                 continue  # 仅创建期推导（如汇率日期）
             if triggers and not any(item in out for item in triggers):
                 continue
-            new_values = _resolve_source(source, out, data_source, cache)
+            # 解析上下文 = 现值 + 本次改动（改动优先）：更新请求通常只带
+            # 变更字段，若只用 out 解析会丢失 customer_account_id 等锚点。
+            context = {**current, **out}
+            new_values = _resolve_source(source, context, data_source, cache)
             old_values = _resolve_source(source, current, data_source, {})
             old_default = old_values.get(field)
             present = current.get(field)

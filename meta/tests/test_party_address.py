@@ -131,7 +131,7 @@ class TestCreate:
         seed_party_address(conn, party_id=5, address_id=1, role='bill_to')
         _install(monkeypatch, SqliteDS(conn))
 
-        out = bo_api._apply_sales_order_address_defaults(
+        out = bo_api._apply_create_defaults('sales_order', 
             {'customer_account_id': 1})
         assert out['ship_to_address_id'] == 1
         assert out['bill_to_address_id'] == 1
@@ -143,8 +143,8 @@ class TestCreate:
         seed_party_address(conn, party_id=5, address_id=1)
         _install(monkeypatch, SqliteDS(conn))
 
-        out = bo_api._apply_sales_order_address_defaults(
-            {'customer_account_id': 1, 'ship_to_address_id': 88})
+        out = bo_api._apply_create_defaults(
+            'sales_order', {'customer_account_id': 1, 'ship_to_address_id': 88})
         assert out['ship_to_address_id'] == 88
 
     def test_all_explicit_skips_lookup(self, monkeypatch):
@@ -154,14 +154,14 @@ class TestCreate:
 
         _install(monkeypatch, _DS())
         data = {'ship_to_address_id': 1, 'bill_to_address_id': 2}
-        assert bo_api._apply_sales_order_address_defaults(data) is data
+        assert bo_api._apply_create_defaults('sales_order', data) == data
 
     def test_lookup_error_does_not_block_save(self, monkeypatch):
         def _boom():
             raise RuntimeError('db down')
 
         monkeypatch.setattr(bo_api, '_get_data_source', _boom)
-        out = bo_api._apply_sales_order_address_defaults(
+        out = bo_api._apply_create_defaults('sales_order', 
             {'customer_account_id': 1})
         assert out == {'customer_account_id': 1}
 
@@ -177,7 +177,7 @@ class TestReapply:
         seed_order(conn, id=11, ship_to_party_id=7, ship_to_address_id=1)
         _install(monkeypatch, SqliteDS(conn))
 
-        out = bo_api._reapply_sales_order_addresses(
+        out = bo_api._reapply_declared_defaults(
             'sales_order', 11, {'ship_to_party_id': 8})
         assert out['ship_to_address_id'] == 2
 
@@ -187,7 +187,7 @@ class TestReapply:
         seed_order(conn, id=11, ship_to_party_id=7, ship_to_address_id=1)
         _install(monkeypatch, SqliteDS(conn))
 
-        out = bo_api._reapply_sales_order_addresses(
+        out = bo_api._reapply_declared_defaults(
             'sales_order', 11, {'ship_to_party_id': 8})
         assert out['ship_to_address_id'] is None
 
@@ -199,7 +199,7 @@ class TestReapply:
         seed_order(conn, id=11, ship_to_party_id=7, ship_to_address_id=99)
         _install(monkeypatch, SqliteDS(conn))
 
-        out = bo_api._reapply_sales_order_addresses(
+        out = bo_api._reapply_declared_defaults(
             'sales_order', 11, {'ship_to_party_id': 8})
         assert 'ship_to_address_id' not in out
 
@@ -211,7 +211,7 @@ class TestReapply:
         seed_order(conn, id=11, ship_to_party_id=7, ship_to_address_id=1)
         _install(monkeypatch, SqliteDS(conn))
 
-        out = bo_api._reapply_sales_order_addresses(
+        out = bo_api._reapply_declared_defaults(
             'sales_order', 11,
             {'ship_to_party_id': 8, 'ship_to_address_id': 55})
         assert out['ship_to_address_id'] == 55
@@ -228,13 +228,14 @@ class TestReapply:
         seed_order(conn, id=11, customer_account_id=1, bill_to_address_id=3)
         _install(monkeypatch, SqliteDS(conn))
 
-        out = bo_api._reapply_sales_order_addresses(
+        out = bo_api._reapply_declared_defaults(
             'sales_order', 11, {'customer_account_id': 2})
         assert out['bill_to_address_id'] == 4
 
     def test_non_sales_order_returns_same_object(self):
         data = {'ship_to_party_id': 8}
-        assert bo_api._reapply_sales_order_addresses('item', 1, data) is data
+        # 未声明 defaults 的对象返回 None，由调用方回退到原 payload
+        assert bo_api._reapply_declared_defaults('item', 1, data) is None
 
     def test_no_trigger_field_skips_lookup(self, monkeypatch):
         def _boom():
@@ -242,12 +243,12 @@ class TestReapply:
 
         monkeypatch.setattr(bo_api, '_get_data_source', _boom)
         data = {'description': 'x'}
-        assert bo_api._reapply_sales_order_addresses(
+        assert bo_api._reapply_declared_defaults(
             'sales_order', 11, data) == data
 
     def test_order_not_found_returns_payload(self, conn, monkeypatch):
         _install(monkeypatch, SqliteDS(conn))
-        out = bo_api._reapply_sales_order_addresses(
+        out = bo_api._reapply_declared_defaults(
             'sales_order', 999, {'ship_to_party_id': 8})
         assert out == {'ship_to_party_id': 8}
 
@@ -257,6 +258,6 @@ class TestReapply:
                 raise RuntimeError('db down')
 
         _install(monkeypatch, _DS())
-        out = bo_api._reapply_sales_order_addresses(
+        out = bo_api._reapply_declared_defaults(
             'sales_order', 11, {'ship_to_party_id': 8})
         assert out == {'ship_to_party_id': 8}

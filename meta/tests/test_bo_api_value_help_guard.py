@@ -173,7 +173,7 @@ class TestCreateBoValueHelpGuard:
         body = resp.get_json()
         assert body['success'] is False
         assert body['error_code'] == 'VALUE_HELP_VALIDATION_FAILED'
-        assert body['errors'] and 'NOT_EXIST' in body['errors'][0]
+        assert body['errors'] and 'NOT_EXIST' in body['errors'][0]['message']
         assert fake_bo.calls == []
 
     def test_valid_value_passes_through(self, app_client, admin_headers, monkeypatch):

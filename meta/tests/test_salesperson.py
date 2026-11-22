@@ -127,26 +127,26 @@ class TestCreate:
         seed_assignment(conn, customer_account_id=1, salesperson_id=1)
         _install(monkeypatch, SqliteDS(conn))
         payload = {'customer_account_id': 1, 'sales_org_id': 318}
-        out = bo_api._apply_sales_order_salesperson('sales_order', payload)
+        out = bo_api._apply_create_defaults('sales_order', payload)
         assert out['salesperson_id'] == 1
 
     def test_explicit_value_kept_without_query(self, monkeypatch):
         _install(monkeypatch, _RaisingDS())
         payload = {'customer_account_id': 1, 'sales_org_id': 318,
                    'salesperson_id': 99}
-        out = bo_api._apply_sales_order_salesperson('sales_order', payload)
+        out = bo_api._apply_create_defaults('sales_order', payload)
         assert out['salesperson_id'] == 99
 
     def test_other_object_untouched(self, monkeypatch):
         _install(monkeypatch, _RaisingDS())
         payload = {'customer_account_id': 1, 'sales_org_id': 318}
-        out = bo_api._apply_sales_order_salesperson('customer_account', payload)
+        out = bo_api._apply_create_defaults('customer_account', payload)
         assert 'salesperson_id' not in out
 
     def test_query_error_does_not_block(self, monkeypatch):
         _install(monkeypatch, _RaisingDS())
         payload = {'customer_account_id': 1, 'sales_org_id': 318}
-        out = bo_api._apply_sales_order_salesperson('sales_order', payload)
+        out = bo_api._apply_create_defaults('sales_order', payload)
         assert 'salesperson_id' not in out
 
 
@@ -159,7 +159,7 @@ class TestReapply:
         seed_assignment(conn, customer_account_id=2, salesperson_id=2)
         seed_order(conn, customer_account_id=1, salesperson_id=1)
         _install(monkeypatch, SqliteDS(conn))
-        out = bo_api._reapply_sales_order_salesperson(
+        out = bo_api._reapply_declared_defaults(
             'sales_order', 1, {'customer_account_id': 2})
         assert out['salesperson_id'] == 2
 
@@ -168,7 +168,7 @@ class TestReapply:
         seed_assignment(conn, customer_account_id=1, salesperson_id=1)
         seed_order(conn, customer_account_id=1, salesperson_id=1)
         _install(monkeypatch, SqliteDS(conn))
-        out = bo_api._reapply_sales_order_salesperson(
+        out = bo_api._reapply_declared_defaults(
             'sales_order', 1, {'customer_account_id': 2})
         assert out['salesperson_id'] is None
 
@@ -177,7 +177,7 @@ class TestReapply:
         seed_assignment(conn, customer_account_id=1, salesperson_id=1)
         seed_order(conn, customer_account_id=1, salesperson_id=99)
         _install(monkeypatch, SqliteDS(conn))
-        out = bo_api._reapply_sales_order_salesperson(
+        out = bo_api._reapply_declared_defaults(
             'sales_order', 1, {'customer_account_id': 2})
         assert 'salesperson_id' not in out
 
@@ -186,30 +186,31 @@ class TestReapply:
         seed_assignment(conn, customer_account_id=1, salesperson_id=1)
         seed_order(conn, customer_account_id=1, salesperson_id=1)
         _install(monkeypatch, SqliteDS(conn))
-        out = bo_api._reapply_sales_order_salesperson(
+        out = bo_api._reapply_declared_defaults(
             'sales_order', 1, {'customer_account_id': 2, 'salesperson_id': 5})
         assert out['salesperson_id'] == 5
 
     def test_no_trigger_skips_query(self, monkeypatch):
         _install(monkeypatch, _RaisingDS())
-        out = bo_api._reapply_sales_order_salesperson(
+        out = bo_api._reapply_declared_defaults(
             'sales_order', 1, {'order_no': 'SO-1'})
         assert out == {'order_no': 'SO-1'}
 
     def test_order_not_found_untouched(self, conn, monkeypatch):
         _install(monkeypatch, SqliteDS(conn))
-        out = bo_api._reapply_sales_order_salesperson(
+        out = bo_api._reapply_declared_defaults(
             'sales_order', 999, {'customer_account_id': 2})
         assert out == {'customer_account_id': 2}
 
     def test_other_object_untouched(self, monkeypatch):
         _install(monkeypatch, _RaisingDS())
-        out = bo_api._reapply_sales_order_salesperson(
+        # 未声明 defaults 的对象返回 None，由调用方回退到原 payload
+        out = bo_api._reapply_declared_defaults(
             'customer_account', 1, {'customer_account_id': 2})
-        assert out == {'customer_account_id': 2}
+        assert out is None
 
     def test_query_error_untouched(self, monkeypatch):
         _install(monkeypatch, _RaisingDS())
-        out = bo_api._reapply_sales_order_salesperson(
+        out = bo_api._reapply_declared_defaults(
             'sales_order', 1, {'customer_account_id': 2})
         assert out == {'customer_account_id': 2}

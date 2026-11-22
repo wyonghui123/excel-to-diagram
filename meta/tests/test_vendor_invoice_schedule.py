@@ -261,14 +261,14 @@ def test_create_hook_fills_supplier_default_only_when_blank(tmp_path, monkeypatc
     from meta.api import bo_api
     monkeypatch.setattr(bo_api, '_get_data_source', lambda: ds)
 
-    filled = bo_api._apply_vendor_invoice_defaults(
+    filled = bo_api._apply_create_defaults(
         'vendor_invoice', {'supplier_account_id': SUPPLIER_ACCOUNT_ID})
     assert filled['payment_term_id'] == PAYMENT_TERM_ID
 
-    explicit = bo_api._apply_vendor_invoice_defaults(
+    explicit = bo_api._apply_create_defaults(
         'vendor_invoice',
         {'supplier_account_id': SUPPLIER_ACCOUNT_ID, 'payment_term_id': 9})
     assert explicit['payment_term_id'] == 9
 
     other = {'supplier_account_id': SUPPLIER_ACCOUNT_ID}
-    assert bo_api._apply_vendor_invoice_defaults('vendor_account', other) is other
+    assert bo_api._apply_create_defaults('vendor_account', other) is other
