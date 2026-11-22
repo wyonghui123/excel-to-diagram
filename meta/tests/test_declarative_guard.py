@@ -57,9 +57,60 @@ def test_unknown_guard_hard_fails_load(tmp_path):
 def test_builtin_guards_are_registered():
     for name in ('site_location_mapping', 'consumption_site_consistency',
                  'parent_state_is_draft', 'record_state_is_draft',
-                 'consumed_not_exceed_available'):
+                 'consumed_not_exceed_available',
+                 'field_non_empty', 'qty_available', 'no_open_downstream'):
         assert name in GUARDS
         assert resolve([name])
+
+
+def _guard_ctx(payload, declaration, row_id=None, data_source=None):
+    from meta.core.guard_registry import GuardContext
+    return GuardContext(params=payload, declaration=declaration,
+                        row_id=row_id, data_source=data_source)
+
+
+def test_field_non_empty_guard():
+    from meta.core.guard_registry import field_non_empty
+
+    declaration = {'params': {'fields': ['name', 'code']}}
+    assert field_non_empty(_guard_ctx(
+        {'name': '甲', 'code': 'A'}, declaration)).ok
+    blank = field_non_empty(_guard_ctx({'name': '  ', 'code': 'A'}, declaration))
+    assert not blank.ok
+    assert blank.field_name == 'name'
+
+
+def test_qty_available_guard():
+    from meta.core.guard_registry import qty_available
+
+    declaration = {'params': {'available_field': 'available_qty'}}
+    assert qty_available(_guard_ctx(
+        {'qty': 5, 'available_qty': 10}, declaration)).ok
+    exceeded = qty_available(_guard_ctx(
+        {'qty': 11, 'available_qty': 10}, declaration))
+    assert not exceeded.ok
+    assert exceeded.field_name == 'qty'
+    # 可用量缺失时 fail-open，交给领域服务
+    assert qty_available(_guard_ctx({'qty': 11}, declaration)).ok
+
+
+def test_no_open_downstream_guard():
+    from meta.core.guard_registry import no_open_downstream
+
+    class _DS:
+        def __init__(self, rows):
+            self.rows = rows
+
+        def query(self, sql, params):
+            return self.rows
+
+    declaration = {'params': {'table': 'downstreams', 'fk_field': 'parent_id'}}
+    assert no_open_downstream(_guard_ctx(
+        {'id': 7}, declaration, row_id=7, data_source=_DS([]))).ok
+    blocked = no_open_downstream(_guard_ctx(
+        {'id': 7}, declaration, row_id=7, data_source=_DS([{'1': 1}])))
+    assert not blocked.ok
+    assert blocked.field_name == 'parent_id'
 
 
 def test_resolve_unknown_raises():

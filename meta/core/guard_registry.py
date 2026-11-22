@@ -417,3 +417,93 @@ def consumed_not_exceed_available(ctx: GuardContext) -> GuardResult:
             % (consumed, qty, available_value),
             qty_field, GUARD_CONSUMED_EXCEEDED)
     return GuardResult.pass_()
+
+
+# ---------------------------------------------------------------- 通用守卫
+def _is_blank(value: Any) -> bool:
+    if value is None:
+        return True
+    if isinstance(value, str):
+        return value.strip() == ''
+    if isinstance(value, (list, tuple, dict, set)):
+        return len(value) == 0
+    return False
+
+
+@register('field_non_empty')
+def field_non_empty(ctx: GuardContext) -> GuardResult:
+    """通用必填：声明字段在「写入后的有效行」上不得为空。
+
+    ``params``：``fields``（列表）或 ``field``（单个）；可选 ``message``。
+    """
+    fields = ctx.param('fields')
+    if not isinstance(fields, (list, tuple)):
+        single = str(ctx.param('field', '') or '')
+        fields = [single] if single else []
+    data = ctx.effective_data
+    for field in fields:
+        name = str(field)
+        if name and _is_blank(data.get(name)):
+            message = str(ctx.param('message', '')).strip() or (
+                '字段 {0} 不能为空'.format(name))
+            return GuardResult.fail(message, name)
+    return GuardResult.pass_()
+
+
+@register('qty_available')
+def qty_available(ctx: GuardContext) -> GuardResult:
+    """通用数量上限：本次数量不得超过同一行上的可用量字段。
+
+    ``params``：``qty_field``（默认 qty）/ ``available_field``（必填）。
+    任一值不可解析或可用量缺失时跳过（交给必填 / 领域服务兜底）。
+    """
+    available_field = str(ctx.param('available_field', '') or '').strip()
+    if not available_field:
+        return GuardResult.pass_()
+    data = ctx.effective_data
+    available = data.get(available_field)
+    if available is None or available == '':
+        return GuardResult.pass_()
+    qty_field = str(ctx.param('qty_field', 'qty') or 'qty')
+    try:
+        qty = float(data.get(qty_field) or 0)
+        available_value = float(available)
+    except (TypeError, ValueError):
+        return GuardResult.pass_()
+    if qty > available_value:
+        return GuardResult.fail(
+            '数量 {0} 超过可用量 {1}'.format(qty, available_value), qty_field)
+    return GuardResult.pass_()
+
+
+@register('no_open_downstream')
+def no_open_downstream(ctx: GuardContext) -> GuardResult:
+    """通用下游守卫：存在未关闭的下游记录时禁止写操作（典型：禁删 / 禁取消）。
+
+    ``params``：``table``（下游表，必填）/ ``fk_field``（下游指向本行的列，必填）
+    / ``status_field``（默认 status）/ ``open_statuses``（默认常见未关闭状态）
+    / ``message``。表或列缺失时跳过（精简夹具 fail-open）。
+    """
+    table = str(ctx.param('table', '') or '').strip()
+    fk_field = str(ctx.param('fk_field', '') or '').strip()
+    if not table or not fk_field:
+        return GuardResult.pass_()
+    key = _to_int(ctx.row_id or ctx.effective_data.get('id'))
+    if not key:
+        return GuardResult.pass_()
+
+    status_field = str(ctx.param('status_field', 'status') or 'status')
+    open_statuses = ctx.param('open_statuses') or [
+        'active', 'open', 'planned', 'draft', 'released']
+    statuses = [str(item) for item in open_statuses]
+    placeholders = ','.join('?' for _ in statuses)
+    row = _load_one(
+        ctx,
+        'SELECT 1 FROM {0} WHERE {1} = ? AND {2} IN ({3}) LIMIT 1'.format(
+            table, fk_field, status_field, placeholders),
+        [key] + statuses)
+    if not row:
+        return GuardResult.pass_()
+    message = str(ctx.param('message', '')).strip() or (
+        '存在未关闭的下游记录（{0}），禁止该操作'.format(table))
+    return GuardResult.fail(message, fk_field)
