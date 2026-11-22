@@ -66,6 +66,28 @@ def test_unknown_source_does_not_raise(monkeypatch):
     assert apply_defaults(obj, {'a': 1}) == {'a': 1}
 
 
+def test_update_writes_none_when_new_default_empty(monkeypatch):
+    """[DP-03B] 新解析为空时写 None，回退到账户级/控制参数/留空。"""
+    def resolver(payload, data_source):
+        return {'x_id': 5} if payload.get('customer_id') == 7 else {}
+
+    monkeypatch.setitem(RESOLVERS, 'shrinking_source', resolver)
+    obj = SimpleNamespace(defaults=[
+        {'field': 'x_id', 'from': 'shrinking_source', 'triggers': ['customer_id']},
+    ])
+    current = {'customer_id': 7, 'x_id': 5}
+    result = apply_defaults(obj, {'customer_id': 8}, current=current, mode='update')
+    assert result['x_id'] is None
+
+
+def test_update_respects_update_false(meta_obj, source):
+    """[DP-03B] update: false 的字段只在创建期推导。"""
+    meta_obj.defaults[0]['update'] = False
+    current = {'customer_id': 7, 'payment_term_id': 'PT-7'}
+    result = apply_defaults(meta_obj, {'customer_id': 8}, current=current, mode='update')
+    assert 'payment_term_id' not in result
+
+
 def test_sales_order_declares_defaults():
     """[DP-03] 销售订单走声明路径：6 个字段、来源与触发器齐全。"""
     from meta.core.yaml_loader import get_meta_object

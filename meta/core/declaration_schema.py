@@ -117,7 +117,7 @@ KNOWN_KEYS: Dict[str, frozenset] = {
     }),
     # 默认值推导项：[DP-02 2026-11-22] defaults_resolver.apply_defaults
     'defaults.item': frozenset({
-        "field", "from", "triggers", "only_if_empty",
+        "field", "from", "triggers", "only_if_empty", "update",
     }),
     # seed_generator._insert_type 实际写入的列
     'seeds.type_item': frozenset({

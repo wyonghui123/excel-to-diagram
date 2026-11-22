@@ -1905,6 +1905,7 @@ defaults:
   - field: exchange_rate_date
     from: exchange_rate_date
     triggers: [order_date, exchange_rate]
+    update: false          # 仅创建期推导；更新时不重算
 
 ui_view_config:
   # 菜单由波次 0 迁移手工声明

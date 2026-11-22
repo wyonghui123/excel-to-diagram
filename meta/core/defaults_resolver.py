@@ -81,11 +81,11 @@ def apply_defaults(meta_obj: Any, payload: Mapping[str, Any], *,
         triggers = [str(item) for item in (decl.get('triggers') or ())]
 
         if mode == 'update':
+            if decl.get('update', True) is False:
+                continue  # 仅创建期推导（如汇率日期）
             if triggers and not any(item in out for item in triggers):
                 continue
             new_values = _resolve_source(source, out, data_source, cache)
-            if field not in new_values:
-                continue
             old_values = _resolve_source(source, current, data_source, {})
             old_default = old_values.get(field)
             present = current.get(field)
@@ -93,9 +93,11 @@ def apply_defaults(meta_obj: Any, payload: Mapping[str, Any], *,
                 continue  # 用户显式传值
             if present is not None and present != old_default:
                 continue  # 已被改成非默认值
-            if present == new_values[field]:
+            # 解析为空时写 None（回退到账户级/控制参数/留空），与旧实现一致
+            new_value = new_values.get(field)
+            if present == new_value:
                 continue
-            out[field] = new_values[field]
+            out[field] = new_value
             continue
 
         # create

@@ -285,6 +285,47 @@ def _resolve_sales_order_control_defaults(context: dict) -> dict:
         return {}
 
 
+def _reapply_declared_defaults(object_type: str, obj_id, data: dict):
+    """[DP-03B 2026-11-22] 声明驱动的更新期默认值重算。
+
+    返回 None 表示该对象未声明 defaults，调用方回退存量逻辑。
+    判定口径与旧实现一致：触发器确实变化、调用方未显式给值、现值仍等于
+    变更前解析结果，三者同时成立才改写；解析为空写 None。
+    """
+    meta_obj = registry.get(object_type)
+    decls = list(getattr(meta_obj, 'defaults', None) or ())
+    if not decls:
+        return None
+    if object_type != SALES_ORDER_OBJECT:
+        return data  # 目前仅销售订单有更新期重算语义
+
+    triggers = {t for decl in decls for t in (decl.get('triggers') or ())}
+    payload = dict(data)
+    if not any(t in payload for t in triggers):
+        return payload
+
+    ds = _get_data_source()
+    try:
+        rows = ds.query(*apply_tenant_scope(
+            f'SELECT * FROM {_SALES_ORDERS_TABLE} WHERE id = ?',
+            [obj_id], _SALES_ORDERS_TABLE, data_source=ds))
+    except Exception as e:
+        logger.warning('[bo_api] 读取订单现值失败（不重算默认值）: %s', e)
+        return payload
+    if not rows:
+        return payload
+
+    current = rows[0]
+    if not any(t in payload and not _same_value(payload.get(t), current.get(t))
+               for t in triggers):
+        return payload
+
+    from meta.services import default_resolvers  # noqa: F401 - 触发来源注册
+    from meta.core.defaults_resolver import apply_defaults
+    return apply_defaults(meta_obj, payload, current=current, mode='update',
+                          data_source=ds)
+
+
 def _apply_sales_order_defaults(object_type: str, data: dict) -> dict:
     """销售订单商务默认值：组织差异 → 客户账户默认 → 单据类型控制参数 → 留空。
 
@@ -1808,9 +1849,11 @@ def deep_insert_bo(object_type):
 def update_bo(object_type, obj_id):
     bo = _get_bo()
     data = request.get_json(silent=True) or {}
-    data = _reapply_sales_order_defaults(object_type, obj_id, data)
-    data = _reapply_sales_order_addresses(object_type, obj_id, data)
-    data = _reapply_sales_order_salesperson(object_type, obj_id, data)
+    data = _reapply_declared_defaults(object_type, obj_id, data)
+    if data is None:
+        data = _reapply_sales_order_defaults(object_type, obj_id, data)
+        data = _reapply_sales_order_addresses(object_type, obj_id, data)
+        data = _reapply_sales_order_salesperson(object_type, obj_id, data)
     errors = _validate_value_helps(object_type, data)
     if errors:
         return error_response(
@@ -1833,9 +1876,11 @@ def update_bo(object_type, obj_id):
 def update_bo_by_string_id(object_type, obj_id):
     bo = _get_bo()
     data = request.get_json(silent=True) or {}
-    data = _reapply_sales_order_defaults(object_type, obj_id, data)
-    data = _reapply_sales_order_addresses(object_type, obj_id, data)
-    data = _reapply_sales_order_salesperson(object_type, obj_id, data)
+    data = _reapply_declared_defaults(object_type, obj_id, data)
+    if data is None:
+        data = _reapply_sales_order_defaults(object_type, obj_id, data)
+        data = _reapply_sales_order_addresses(object_type, obj_id, data)
+        data = _reapply_sales_order_salesperson(object_type, obj_id, data)
     errors = _validate_value_helps(object_type, data)
     if errors:
         return error_response(
