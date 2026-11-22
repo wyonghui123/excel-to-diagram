@@ -29,6 +29,8 @@ PLANNED: Dict[str, str] = {}
 CONSUMERS: Dict[str, Tuple[str, ...]] = {
     # ── 对象顶层 ──────────────────────────────────────────────────────
     'bo': ('meta.core.yaml_loader.parse_meta_object',),
+    # [DP-06 2026-11-22] API 动作声明契约（id 唯一、crud 的 method/path）
+    'bo.actions': ('meta.core.api_action_contract.check_actions',),
     'bo.doc_flow': (
         'meta.core.doc_flow_registry.build',
         'meta.core.declaration_refs.validate_local',

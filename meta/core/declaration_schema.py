@@ -254,6 +254,13 @@ def validate_declaration(data: Any, source: str = '') -> List[DeclarationIssue]:
 
     issues = validate_keys('bo', data, source=source)
 
+    # [DP-06 2026-11-22] API 动作声明契约（id 唯一、crud 的 method/path）
+    from meta.core.api_action_contract import check_actions
+    for path, message in check_actions(_as_list(data.get('actions'))):
+        issues.append(DeclarationIssue(
+            level=ERROR, path=path, message=message, key='actions',
+            suggestion='', source=source))
+
     document = data.get('document')
     issues.extend(validate_keys('document', document, source=source,
                                 prefix='document'))
