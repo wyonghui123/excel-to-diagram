@@ -64,3 +64,24 @@ def test_unknown_source_does_not_raise(monkeypatch):
         {'field': 'x_id', 'from': 'missing_source'},
     ])
     assert apply_defaults(obj, {'a': 1}) == {'a': 1}
+
+
+def test_sales_order_declares_defaults():
+    """[DP-03] 销售订单走声明路径：6 个字段、来源与触发器齐全。"""
+    from meta.core.yaml_loader import get_meta_object
+
+    obj = get_meta_object('sales_order')
+    fields = {item['field'] for item in obj.defaults}
+    assert fields == {
+        'payment_term_id', 'incoterm_code', 'ship_to_address_id',
+        'bill_to_address_id', 'salesperson_id', 'exchange_rate_date',
+    }
+    assert all(item.get('from') and item.get('triggers') for item in obj.defaults)
+
+
+def test_vendor_invoice_declares_payment_term():
+    """[DP-03] 采购发票默认付款条件由声明驱动。"""
+    from meta.core.yaml_loader import get_meta_object
+
+    obj = get_meta_object('vendor_invoice')
+    assert [item['field'] for item in obj.defaults] == ['payment_term_id']

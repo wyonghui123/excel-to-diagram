@@ -1885,6 +1885,27 @@ seeds:
     - {code: tax_date_basis, name: 税率取用基准日}
   doc_flow: []
 
+# [DP-03 2026-11-22] 默认值推导声明（meta/core/defaults_resolver.py 消费）
+defaults:
+  - field: payment_term_id
+    from: customer_sales_org
+    triggers: [customer_account_id, sales_org_id, document_type_id]
+  - field: incoterm_code
+    from: customer_sales_org
+    triggers: [customer_account_id, sales_org_id, document_type_id]
+  - field: ship_to_address_id
+    from: party_address
+    triggers: [customer_account_id, ship_to_party_id, bill_to_account_id]
+  - field: bill_to_address_id
+    from: party_address
+    triggers: [customer_account_id, ship_to_party_id, bill_to_account_id]
+  - field: salesperson_id
+    from: salesperson
+    triggers: [customer_account_id, sales_org_id, price_date]
+  - field: exchange_rate_date
+    from: exchange_rate_date
+    triggers: [order_date, exchange_rate]
+
 ui_view_config:
   # 菜单由波次 0 迁移手工声明
   skip_auto_menu: true

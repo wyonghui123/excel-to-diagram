@@ -68,6 +68,12 @@ org_scope:
   function: accounting
   write_check: true
 
+# [DP-03 2026-11-22] 默认值推导声明（meta/core/defaults_resolver.py 消费）
+defaults:
+  - field: payment_term_id
+    from: vendor_payment_term
+    triggers: [supplier_account_id, lines]
+
 numbering:
   no_field: invoice_no
   date_field: invoice_date
