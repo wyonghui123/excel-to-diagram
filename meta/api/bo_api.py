@@ -174,11 +174,12 @@ def _get_data_source():
     return resolve_data_source(_data_source)
 
 
-def _validate_value_helps(object_type: str, data: dict) -> list:
-    """写入口 value_help 校验（manage_api / bo_api / Excel 批量共用同一判据）。
+def _validate_value_helps(object_type: str, data: dict, mode: str = 'create') -> list:
+    """写入口校验（manage_api / bo_api / Excel 批量共用同一判据）。
 
     判据解释在 `meta.core.value_help_accessor`，这里只负责定位对象与数据源。
     视图面写入会转发到锚对象执行，因此按锚对象的字段声明校验。
+    [DP-05 2026-11-22] 追加 YAML `validations:` 声明校验；未声明零影响。
     """
     from meta.core.value_help_accessor import validate_value_helps
 
@@ -186,7 +187,10 @@ def _validate_value_helps(object_type: str, data: dict) -> list:
     if meta_obj is None:
         return []
     anchor = resolve_write_anchor(meta_obj) or meta_obj
-    return validate_value_helps(_get_data_source(), anchor, data)
+    errors = validate_value_helps(_get_data_source(), anchor, data)
+    from meta.core.record_validations import validate_record
+    errors.extend(validate_record(anchor, data, mode=mode))
+    return errors
 
 
 # ── [R0-2 2026-06-11] 422 ComputationNotSupportedError 统一拦截 ──
@@ -1850,7 +1854,7 @@ def update_bo(object_type, obj_id):
         data = _reapply_sales_order_defaults(object_type, obj_id, data)
         data = _reapply_sales_order_addresses(object_type, obj_id, data)
         data = _reapply_sales_order_salesperson(object_type, obj_id, data)
-    errors = _validate_value_helps(object_type, data)
+    errors = _validate_value_helps(object_type, data, mode='update')
     if errors:
         return error_response(
             '值校验失败: ' + '; '.join(errors),
@@ -1877,7 +1881,7 @@ def update_bo_by_string_id(object_type, obj_id):
         data = _reapply_sales_order_defaults(object_type, obj_id, data)
         data = _reapply_sales_order_addresses(object_type, obj_id, data)
         data = _reapply_sales_order_salesperson(object_type, obj_id, data)
-    errors = _validate_value_helps(object_type, data)
+    errors = _validate_value_helps(object_type, data, mode='update')
     if errors:
         return error_response(
             '值校验失败: ' + '; '.join(errors),

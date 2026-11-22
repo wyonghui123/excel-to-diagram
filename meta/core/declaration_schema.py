@@ -84,6 +84,8 @@ _BO_KEYS = frozenset({
     "defaults",
     # [DP-04 2026-11-22] 计算字段声明（computed_fields 消费）
     "computed",
+    # [DP-05 2026-11-22] 字段校验声明（record_validations 消费）
+    "validations",
     # [C2 2026-11-21] doc_flow 池声明（doc_flow_registry 消费；TP-08 接线）
     "doc_flow",
     # [C7 加固 2026-11-21] 本文件自定义冲销档位（parse_document_profile 并入
@@ -124,6 +126,10 @@ KNOWN_KEYS: Dict[str, frozenset] = {
     # 计算字段项：[DP-04 2026-11-22] computed_fields.apply_computed
     'computed.item': frozenset({
         "field", "from", "aggregate", "source_field", "scale",
+    }),
+    # 字段校验项：[DP-05 2026-11-22] record_validations.validate_record
+    'validations.item': frozenset({
+        "field", "rule", "value", "values", "other_field", "message",
     }),
     # seed_generator._insert_type 实际写入的列
     'seeds.type_item': frozenset({
@@ -285,6 +291,12 @@ def validate_declaration(data: Any, source: str = '') -> List[DeclarationIssue]:
         issues.extend(validate_keys(
             'computed.item', item, source=source,
             prefix='computed[{0}]'.format(index)))
+
+    # [DP-05 2026-11-22] 字段校验声明
+    for index, item in enumerate(_as_list(data.get('validations'))):
+        issues.extend(validate_keys(
+            'validations.item', item, source=source,
+            prefix='validations[{0}]'.format(index)))
 
     doc_effect = data.get('doc_effect')
     issues.extend(validate_keys('doc_effect', doc_effect, source=source,

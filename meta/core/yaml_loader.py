@@ -3900,6 +3900,9 @@ def parse_meta_object(data: Dict[str, Any], source_file: str = "") -> MetaObject
         # [DP-04 2026-11-22] 计算字段声明（computed_fields 消费）
         computed=[dict(item) for item in (data.get("computed") or [])
                   if isinstance(item, dict)],
+        # [DP-05 2026-11-22] 字段校验声明（record_validations 消费）
+        validations=[dict(item) for item in (data.get("validations") or [])
+                     if isinstance(item, dict)],
         ui_view_config=ui_view_config,
         ui_view_configs=ui_view_configs,
         # [C9 2026-11-21] 按钮声明（ui_detail_derivation 消费，派生 detail.actions）

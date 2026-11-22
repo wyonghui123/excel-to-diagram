@@ -92,6 +92,10 @@ CONSUMERS: Dict[str, Tuple[str, ...]] = {
     'bo.computed': ('meta.core.computed_fields.apply_computed',),
     'computed.item': ('meta.core.computed_fields.apply_computed',),
 
+    # ── validations（字段校验，DP-05）───────────────────────────────
+    'bo.validations': ('meta.core.record_validations.validate_record',),
+    'validations.item': ('meta.core.record_validations.validate_record',),
+
     # ── doc_effect（逆向声明）────────────────────────────────────────
     'doc_effect': (
         'meta.core.doc_effect_validator',
