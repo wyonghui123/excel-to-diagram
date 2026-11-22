@@ -21,6 +21,7 @@ from __future__ import annotations
 import argparse
 import json
 import pprint
+import sqlite3
 import sys
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence
@@ -402,6 +403,160 @@ def emit(bo: str, out_path: Optional[str] = None, update: bool = False,
     return source
 
 
+# ─────────────────────────────────────────────────────────────────────────────
+# [C5 / TP-31 2026-11-21] 对象落地体检：只读输出能力矩阵
+# ─────────────────────────────────────────────────────────────────────────────
+
+AUDIT_CAPABILITIES = (
+    'types', 'numbering', 'permissions', 'control_parameters',
+    'menus', 'approval', 'status', 'detail', 'doc_flow',
+)
+
+
+_AUDIT_SCHEMA_LOADED = False
+
+
+def _audit_meta_object(bo: str):
+    """按 BO 取元数据；registry 未初始化时先加载 schema 目录。"""
+    global _AUDIT_SCHEMA_LOADED
+    try:
+        from meta.core.yaml_loader import (
+            get_meta_object, get_yaml_schema_dir, register_from_directory)
+        found = get_meta_object(bo)
+        if found is not None:
+            return found
+        if not _AUDIT_SCHEMA_LOADED:
+            register_from_directory(get_yaml_schema_dir())
+            _AUDIT_SCHEMA_LOADED = True
+        return get_meta_object(bo)
+    except Exception:  # noqa: BLE001 - 体检不因元数据加载失败中断
+        return None
+
+
+def _audit_table_exists(handle, table: str) -> bool:
+    return handle.execute(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name=?",
+        (table,)).fetchone() is not None
+
+
+def _audit_flag(value: Any) -> str:
+    if value is None:
+        return 'n/a'
+    return 'yes' if value else 'no'
+
+
+def _audit_seed_capability(decl: SeedDeclaration, handle, capability: str):
+    """返回 (declared, present)；present 为 None 表示无法判定。"""
+    table_map = {
+        'types': ('type_definitions', 'code'),
+        'numbering': ('number_sequences', 'code'),
+        'permissions': ('permissions', 'code'),
+        'control_parameters': ('control_parameter_defs', 'code'),
+        'menus': ('menus', 'menu_code'),
+        'approval': ('approval_policies', 'code'),
+        'doc_flow': ('doc_flow_rule', 'rule_id'),
+    }
+    if capability not in table_map:
+        return None, None
+    table, key = table_map[capability]
+    declared_items = {
+        'types': list(decl.types),
+        'numbering': [decl.numbering] if decl.numbering else [],
+        'permissions': list(decl.permissions),
+        'control_parameters': list(decl.control_parameters),
+        'menus': list(decl.menus),
+        'approval': list(decl.approval),
+        'doc_flow': list(decl.doc_flow),
+    }[capability]
+    declared = bool(declared_items)
+    if handle is None or not _audit_table_exists(handle, table):
+        return declared, None
+    if not declared_items:
+        return declared, None
+    missing = []
+    for item in declared_items:
+        value = item if isinstance(item, str) else item.get(key)
+        if value is None:
+            missing.append(item)
+            continue
+        sql = 'SELECT 1 FROM {0} WHERE {1}=?'.format(table, key)
+        params = [value]
+        if capability == 'approval':
+            sql += ' AND scope_bo=?'
+            params.append(decl.bo)
+        elif capability == 'types':
+            sql = ('SELECT 1 FROM type_definitions WHERE scope_bo=? AND level=? '
+                   'AND code=?')
+            params = [decl.bo, item.get('level') or 'header', value]
+        if handle.execute(sql, params).fetchone() is None:
+            missing.append(value)
+    return declared, not missing
+
+
+def audit_capabilities(bo: str, db_path: Optional[str] = None,
+                       declarations: Optional[Dict[str, SeedDeclaration]] = None):
+    """只读能力矩阵：每项返回 {capability, declared, present}。"""
+    items = declarations if declarations is not None else load_declarations()
+    if bo not in items:
+        raise KeyError('未找到 seeds 声明: {0}'.format(bo))
+    decl = items[bo]
+
+    handle = None
+    if db_path:
+        path = Path(db_path)
+        if not path.exists():
+            raise FileNotFoundError('DB 不存在: {0}'.format(db_path))
+        handle = sqlite3.connect(str(path))
+    try:
+        meta_obj = _audit_meta_object(bo)
+        derive_detail = None
+        if meta_obj is not None:
+            try:
+                from meta.core.ui_view_derivation import derive_detail
+                derive_detail = derive_detail(meta_obj)
+            except Exception:  # noqa: BLE001 - 派生失败按 n/a 处理
+                derive_detail = None
+
+        rows = []
+        for capability in AUDIT_CAPABILITIES:
+            if capability in ('status', 'detail'):
+                if meta_obj is None or derive_detail is None:
+                    declared = present = None
+                elif capability == 'status':
+                    field_ids = [str(getattr(field, 'id', ''))
+                                 for field in (getattr(meta_obj, 'fields', None) or [])]
+                    declared = bool(getattr(meta_obj, 'states', None)) or 'status' in field_ids
+                    present = bool(derive_detail.get('status'))
+                else:
+                    config = getattr(meta_obj, 'ui_view_config', None) or {}
+                    explicit = config.get('detail') if isinstance(config, dict) else None
+                    declared = bool(isinstance(explicit, dict) and (
+                        explicit.get('facets') or explicit.get('section_tabs')))
+                    present = bool(derive_detail.get('facets'))
+            else:
+                declared, present = _audit_seed_capability(decl, handle, capability)
+            rows.append({'capability': capability,
+                         'declared': _audit_flag(declared),
+                         'present': _audit_flag(present)})
+        return rows
+    finally:
+        if handle is not None:
+            handle.close()
+
+
+def render_audit(bo: str, db_path: Optional[str] = None,
+                 declarations: Optional[Dict[str, SeedDeclaration]] = None) -> str:
+    """把能力矩阵渲染成对齐文本。"""
+    rows = audit_capabilities(bo, db_path, declarations)
+    lines = ['[audit] BO={0} 库={1}'.format(bo, db_path or '(未指定 --db)'),
+             '{0:<20}{1:<10}{2:<10}'.format('capability', 'declared', 'present'),
+             '{0:<20}{1:<10}{2:<10}'.format('-' * 18, '-' * 8, '-' * 8)]
+    for row in rows:
+        lines.append('{0:<20}{1:<10}{2:<10}'.format(
+            row['capability'], row['declared'], row['present']))
+    return '\n'.join(lines)
+
+
 def _cli_main(argv: Optional[Sequence[str]] = None) -> int:
     parser = argparse.ArgumentParser(description='从 YAML seeds 生成迁移')
     parser.add_argument('--bo', required=True, help='业务对象 ID')
@@ -410,7 +565,20 @@ def _cli_main(argv: Optional[Sequence[str]] = None) -> int:
                         help='追加白名单字段的守卫式 UPDATE（TBD-15）')
     parser.add_argument('--dry-run', action='store_true',
                         help='只打印，不落盘（等价于省略 --out）')
+    parser.add_argument('--audit', action='store_true',
+                        help='[C5] 只读输出能力矩阵（不写库、不生成文件）')
+    parser.add_argument('--db', default=None, help='[C5] 体检所用数据库路径')
     args = parser.parse_args(argv)
+    if args.audit:
+        try:
+            print(render_audit(args.bo, args.db))
+        except KeyError as error:
+            print('! {0}'.format(error))
+            return 2
+        except FileNotFoundError as error:
+            print('! {0}'.format(error))
+            return 2
+        return 0
     try:
         source = emit(args.bo, None if args.dry_run else args.out,
                       update=args.update)

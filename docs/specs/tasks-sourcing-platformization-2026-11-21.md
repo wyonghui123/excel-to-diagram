@@ -281,6 +281,10 @@ python d:\filework\test.py --single meta/tests/test_sourcing_resolver.py
 2. 两个 YAML 增加 `seeds.menus` 声明（单段码、`show_in_sidebar: 0`、
    `data_permission_hint`），让 `check_declaration` 覆盖菜单存在性与
    权限码有效性。
+3. C5 `--audit`：`python -m meta.core.seed_generator --bo <bo> --audit [--db <path>]`
+   只读输出 9 项能力矩阵（`types / numbering / permissions /
+   control_parameters / menus / approval / status / detail / doc_flow`），
+   每项给 `declared` 与 `present`；不写库、不生成文件，成功退出码 0。
 
 **验收**
 ```powershell
@@ -288,12 +292,13 @@ python d:\filework\test.py --single meta/tests/test_sourcing_permission_normaliz
 python d:\filework\test.py --single meta/tests/test_sourcing_rule_seeds.py
 python d:\filework\test.py --single meta/tests/test_migrations_contracts.py
 python d:\filework\test.py --single meta/tests/test_sourcing_api.py
+python d:\filework\test.py --single meta/tests/test_seed_audit.py
 ```
 
 **提交**：`feat(platform-modeling): TP-31 存量寻源菜单权限单段归一 [pm-authorized]`
 
 **回滚**：删除 v342；菜单 JSON 可用 `downgrade` 之外的备份恢复（迁移只改
-JSON 字符串，建议执行前备份 `data/app.db`）。`--audit` 未在本次范围。
+JSON 字符串，建议执行前备份 `data/app.db`）。`--audit` 为只读，无需回滚。
 
 ---
 
