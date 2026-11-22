@@ -477,3 +477,96 @@ ui_view_config:
       - title: 确认
         columns:
           - fields: [issued_at, supplier_confirmed_at]
+
+# ==================== 动作运行期声明（P2-M2-B3 2026-11-22） ====================
+# 生成按「供应商 + 期间」幂等；发布冻结合计；有匹配边拒绝红冲。
+action_runtime:
+  - action_ref: consignment_settlement.generate
+    handler: meta.services.consignment_settlement_actions:generate_handler
+    description: "按供应商 + 期间生成寄售结算草稿（同一期间幂等）"
+    permission: consignment_settlement:generate
+    governance: audit_scope
+    org_scope:
+      param_field: org_id
+    idempotent: true
+    input_schema:
+      type: object
+      required:
+        - org_id
+        - supplier_party_id
+        - period_start
+        - period_end
+      properties:
+        org_id: {type: integer}
+        supplier_party_id: {type: integer}
+        currency_id: {type: integer}
+        period_start: {type: string}
+        period_end: {type: string}
+    output_schema: &settlement_output
+      type: object
+      properties:
+        id: {type: integer}
+        settlement_no: {type: string}
+        status: {type: string}
+        total_qty: {type: number}
+        total_amount: {type: number}
+        idempotent: {type: boolean}
+        line_count: {type: integer}
+        lines: {type: array, items: {type: object}}
+
+  - action_ref: consignment_settlement.issue
+    handler: meta.services.consignment_settlement_actions:issue_handler
+    description: "发布寄售结算单（draft → issued：合计冻结）"
+    permission: consignment_settlement:issue
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      properties:
+        settlement_id: {type: integer}
+        settlement_no: {type: string}
+        id: {type: integer}
+    output_schema: *settlement_output
+
+  - action_ref: consignment_settlement.reverse
+    handler: meta.services.consignment_settlement_actions:reverse_handler
+    description: "红冲寄售结算单（draft/issued → reversed；有匹配边拒绝）"
+    permission: consignment_settlement:reverse
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      properties:
+        settlement_id: {type: integer}
+        settlement_no: {type: string}
+        id: {type: integer}
+        reason: {type: string}
+    output_schema: *settlement_output
+
+  - action_ref: consignment_settlement.close
+    handler: meta.services.consignment_settlement_actions:close_handler
+    description: "关闭寄售结算单（issued → closed）"
+    permission: consignment_settlement:close
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      properties:
+        settlement_id: {type: integer}
+        settlement_no: {type: string}
+        id: {type: integer}
+    output_schema: *settlement_output
+
+  - action_ref: consignment_settlement.confirm_supplier
+    handler: meta.services.consignment_settlement_actions:confirm_supplier_handler
+    description: "登记供应商对结算单的确认时间"
+    permission: consignment_settlement:confirm_supplier
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      properties:
+        settlement_id: {type: integer}
+        settlement_no: {type: string}
+        id: {type: integer}
+    output_schema: *settlement_output

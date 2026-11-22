@@ -394,3 +394,72 @@ seeds:
   bo: consignment_consumption
   menus:
     - {menu_code: consignment_consumption-list, menu_path: /consignment-consumption, required_permissions: [consignment_consumption:read]}
+
+# ==================== 动作运行期声明（P2-M2-B3 2026-11-22） ====================
+# 建单靠 idempotency_key 幂等；确认才写库存与价格快照；已结算行拒绝红冲。
+action_runtime:
+  - action_ref: consignment_consumption.create
+    handler: meta.services.consignment_consumption_actions:create_handler
+    description: "创建寄售消耗草稿（幂等键唯一；行做寄售白名单与目标校验）"
+    permission: consignment_consumption:create
+    governance: audit_scope
+    org_scope:
+      param_field: org_id
+    idempotent: true
+    input_schema:
+      type: object
+      required:
+        - org_id
+        - supplier_party_id
+        - lines
+      properties:
+        org_id: {type: integer}
+        supplier_party_id: {type: integer}
+        consumption_date: {type: string}
+        source_doc_type: {type: string}
+        source_doc_id: {type: integer}
+        idempotency_key: {type: string}
+        remark: {type: string}
+        lines: {type: array, items: {type: object}}
+    output_schema: &consumption_output
+      type: object
+      properties:
+        id: {type: integer}
+        consumption_no: {type: string}
+        status: {type: string}
+        idempotent: {type: boolean}
+        line_count: {type: integer}
+        lines: {type: array, items: {type: object}}
+
+  - action_ref: consignment_consumption.confirm
+    handler: meta.services.consignment_consumption_actions:confirm_handler
+    description: "确认寄售消耗（draft → confirmed：写库存 + 价格快照）"
+    permission: consignment_consumption:confirm
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      properties:
+        consumption_id: {type: integer}
+        consignment_id: {type: integer}
+        consumption_no: {type: string}
+        id: {type: integer}
+        transaction_date: {type: string}
+    output_schema: *consumption_output
+
+  - action_ref: consignment_consumption.reverse
+    handler: meta.services.consignment_consumption_actions:reverse_handler
+    description: "红冲寄售消耗（confirmed → reversed；已结算行拒绝）"
+    permission: consignment_consumption:reverse
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      properties:
+        consumption_id: {type: integer}
+        consignment_id: {type: integer}
+        consumption_no: {type: string}
+        id: {type: integer}
+        reason: {type: string}
+        transaction_date: {type: string}
+    output_schema: *consumption_output
