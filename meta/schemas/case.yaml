@@ -932,3 +932,273 @@ audit:
   update:
     enabled: true
     fields: changed_only
+
+# ==================== 动作运行期声明（P2-M2-B4 2026-11-22） ====================
+# 平台级 Case（K4/K5）：开案 → 阶段推进 → 处置动作（提出/审批/执行/取消）→ 解决 →
+# 效果验证 → 关闭 → 重开/取消。动作可用性由 case_action_policy 单独注入。
+action_runtime:
+  - action_ref: case.open
+    handler: meta.services.case_service:case_open_handler
+    description: "开案（取号、写行/链接、发 case.opened）"
+    permission: case:create
+    governance: audit
+    idempotent: false
+    input_schema:
+      type: object
+      properties:
+        case_type_id: {type: integer}
+        case_type_code: {type: string}
+        source_object_type: {type: string}
+        source_object_id: {type: string}
+        source_doc_no: {type: string}
+        title: {type: string}
+        description: {type: string}
+        reason_code: {type: string}
+        reason_text: {type: string}
+        severity: {type: string}
+        detected_at: {type: string}
+        due_at: {type: string}
+        case_no: {type: string}
+        currency: {type: string}
+        liability_party_type: {type: string}
+        org_id: {type: integer}
+        lines: {type: array}
+        links: {type: array}
+    output_schema: &case_envelope
+      type: object
+      properties:
+        success: {type: boolean}
+        data: {type: object}
+        message: {type: string}
+
+  - action_ref: case.change_stage
+    handler: meta.services.case_service:case_change_stage_handler
+    description: "推进案件阶段（只能前进，阶段须在类型配置内）"
+    permission: case:update
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      required:
+        - stage
+      properties: &case_id_props
+        case_id: {type: integer}
+        id: {type: integer}
+        stage: {type: string}
+    output_schema: *case_envelope
+
+  - action_ref: case.propose_action
+    handler: meta.services.case_service:case_propose_action_handler
+    description: "提出处置/措施动作（数量守恒、责任方、审批判定）"
+    permission: case:propose_action
+    governance: audit
+    idempotent: false
+    input_schema:
+      type: object
+      required:
+        - action_code
+      properties:
+        case_id: {type: integer}
+        id: {type: integer}
+        action_code: {type: string}
+        case_line_id: {type: integer}
+        qty: {type: number}
+        amount: {type: number}
+        reason_code: {type: string}
+        batch_key: {type: string}
+        liability_party_type: {type: string}
+        external_ref: {type: string}
+        remark: {type: string}
+    output_schema: *case_envelope
+
+  - action_ref: case.add_line
+    handler: meta.services.case_service:case_add_line_handler
+    description: "新增案例受影响行（仅未终态案件）"
+    permission: case:update
+    governance: audit
+    idempotent: false
+    input_schema:
+      type: object
+      required:
+        - qty_affected
+      properties:
+        case_id: {type: integer}
+        id: {type: integer}
+        source_line_type: {type: string}
+        source_line_id: {type: string}
+        item_id: {type: integer}
+        qty_affected: {type: number}
+        batch_key: {type: string}
+        remark: {type: string}
+    output_schema: *case_envelope
+
+  - action_ref: case.add_link
+    handler: meta.services.case_service:case_add_link_handler
+    description: "新增案例关联（多态对象引用）"
+    permission: case:update
+    governance: audit
+    idempotent: false
+    input_schema:
+      type: object
+      required:
+        - relation
+        - object_type
+        - object_id
+      properties:
+        case_id: {type: integer}
+        id: {type: integer}
+        relation: {type: string}
+        object_type: {type: string}
+        object_id: {type: string}
+        direction: {type: string}
+        remark: {type: string}
+    output_schema: *case_envelope
+
+  - action_ref: case.remove_link
+    handler: meta.services.case_service:case_remove_link_handler
+    description: "移除案例关联（按 case_id 限定）"
+    permission: case:update
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      required:
+        - link_id
+      properties:
+        case_id: {type: integer}
+        id: {type: integer}
+        link_id: {type: integer}
+    output_schema: *case_envelope
+
+  - action_ref: case.approve_action
+    handler: meta.services.case_service:case_approve_action_handler
+    description: "审批通过动作（K5 接线审批任务）"
+    permission: case:approve_action
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      properties: &case_action_id_props
+        case_action_id: {type: integer}
+        action_id: {type: integer}
+        id: {type: integer}
+        comment: {type: string}
+    output_schema: *case_envelope
+
+  - action_ref: case.reject_action
+    handler: meta.services.case_service:case_reject_action_handler
+    description: "审批驳回动作（K5 接线审批任务）"
+    permission: case:approve_action
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      properties:
+        case_action_id: {type: integer}
+        action_id: {type: integer}
+        id: {type: integer}
+        comment: {type: string}
+    output_schema: *case_envelope
+
+  - action_ref: case.execute_action
+    handler: meta.services.case_service:case_execute_action_handler
+    description: "执行已批准动作（CAS 幂等，落 result/外部引用）"
+    permission: case:execute_action
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      properties:
+        case_action_id: {type: integer}
+        action_id: {type: integer}
+        id: {type: integer}
+    output_schema: *case_envelope
+
+  - action_ref: case.cancel_action
+    handler: meta.services.case_service:case_cancel_action_handler
+    description: "取消未执行动作"
+    permission: case:cancel_action
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      properties:
+        case_action_id: {type: integer}
+        action_id: {type: integer}
+        id: {type: integer}
+        reason: {type: string}
+    output_schema: *case_envelope
+
+  - action_ref: case.resolve
+    handler: meta.services.case_service:case_resolve_handler
+    description: "标记解决（处置动作须已终结）"
+    permission: case:resolve
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      properties:
+        case_id: {type: integer}
+        id: {type: integer}
+        close_code: {type: string}
+        note: {type: string}
+    output_schema: *case_envelope
+
+  - action_ref: case.verify_effectiveness
+    handler: meta.services.case_service:case_verify_effectiveness_handler
+    description: "效果验证（建并执行 effectiveness_verify 动作）"
+    permission: case:resolve
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      properties:
+        case_id: {type: integer}
+        id: {type: integer}
+        evidence_ref: {type: string}
+        effective: {type: boolean}
+    output_schema: *case_envelope
+
+  - action_ref: case.close
+    handler: meta.services.case_service:case_close_handler
+    description: "关闭案件（校验验证/证据要求）"
+    permission: case:close
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      properties:
+        case_id: {type: integer}
+        id: {type: integer}
+        evidence_ref: {type: string}
+    output_schema: *case_envelope
+
+  - action_ref: case.reopen
+    handler: meta.services.case_service:case_reopen_handler
+    description: "重开已关闭案件（原因必填，reopen_count+1）"
+    permission: case:reopen
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      required:
+        - reason
+      properties:
+        case_id: {type: integer}
+        id: {type: integer}
+        reason: {type: string}
+    output_schema: *case_envelope
+
+  - action_ref: case.cancel
+    handler: meta.services.case_service:case_cancel_handler
+    description: "取消案件（非终态；释放 critical 挂起）"
+    permission: case:cancel
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      properties:
+        case_id: {type: integer}
+        id: {type: integer}
+        reason: {type: string}
+    output_schema: *case_envelope
