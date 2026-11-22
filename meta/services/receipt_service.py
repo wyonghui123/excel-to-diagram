@@ -3169,15 +3169,13 @@ class ReceiptService:
 
     def _apply_header_defaults(self, header: Dict[str, Any],
                                order: Dict[str, Any]) -> Dict[str, Any]:
-        header = dict(header)
+        """[DP-10 2026-11-22] 抬头默认值按 YAML `defaults:` 声明解析。
+
+        来源是采购订单头，经 extra_context 传入；库存组织推导与全部业务校验
+        （法人一致 / 组织职能 / 库位组织）仍留在这里，错误码不变。
+        """
+        header = self._declared_header_defaults(header, order)
         header['source_doc_type'] = SOURCE_PURCHASE_ORDER
-        for key, source in (('org_id', 'org_id'),
-                            ('purchase_org_id', 'purchase_org_id'),
-                            ('supplier_party_id', 'supplier_party_id'),
-                            ('project_id', 'project_id'),
-                            ('deliver_to_location_id', 'deliver_to_location_id')):
-            if _blank(header.get(key)) and not _blank(order.get(source)):
-                header[key] = order[source]
         if _blank(header.get('org_id')):
             raise ReceiptError('无法推导收货方法人（org_id）',
                                field_name='org_id', rule='RC_ORG_REQUIRED')
@@ -3199,6 +3197,24 @@ class ReceiptService:
         # TBD-7：收货库位所属组织（org_id 非空时）须等于收货库存组织
         self._validate_location_org(header)
         return header
+
+    def _declared_header_defaults(self, header: Dict[str, Any],
+                                  order: Dict[str, Any]) -> Dict[str, Any]:
+        try:
+            from meta.core.models import registry, resolve_write_anchor
+            from meta.core.defaults_resolver import apply_defaults
+            from meta.services import default_resolvers  # noqa: F401 - 注册来源
+
+            meta_obj = registry.get('receipt')
+            anchor = (resolve_write_anchor(meta_obj) if meta_obj else None) or meta_obj
+            if anchor is None:
+                return dict(header)
+            return apply_defaults(
+                anchor, header, mode='create', data_source=self.ds,
+                extra_context={'_source_order': order})
+        except Exception as e:
+            logger.warning('[receipt] 默认值声明解析失败（不阻断创建）: %s', e)
+            return dict(header)
 
     def _inventory_org_from_purchase(self, order: Dict[str, Any]) -> Optional[Any]:
         """采购订单来源的收货库存组织：`purchase_org_id` 具 inventory 职能才取。"""

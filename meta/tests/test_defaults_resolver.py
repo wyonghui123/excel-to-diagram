@@ -166,3 +166,30 @@ def test_shipment_from_order_resolver():
         'planned_ship_date': '2026-12-01',
     }
     assert resolve_shipment_from_order({}, None) == {}
+
+
+def test_purchase_receipt_anchor_declares_header_defaults():
+    """[DP-10] 收货写锚的 5 个抬头默认值由声明驱动。"""
+    from meta.core.yaml_loader import get_meta_object
+
+    obj = get_meta_object('purchase_receipt_delivery')
+    assert {item['field'] for item in obj.defaults} == {
+        'org_id', 'purchase_org_id', 'supplier_party_id',
+        'project_id', 'deliver_to_location_id'}
+
+
+def test_receipt_from_order_resolver():
+    from meta.services.default_resolvers import resolve_receipt_from_order
+
+    values = resolve_receipt_from_order({
+        '_source_order': {
+            'org_id': 1, 'purchase_org_id': 2, 'supplier_party_id': 3,
+            'project_id': None, 'deliver_to_location_id': 4,
+        },
+    }, None)
+
+    assert values == {
+        'org_id': 1, 'purchase_org_id': 2,
+        'supplier_party_id': 3, 'deliver_to_location_id': 4,
+    }
+    assert resolve_receipt_from_order({}, None) == {}

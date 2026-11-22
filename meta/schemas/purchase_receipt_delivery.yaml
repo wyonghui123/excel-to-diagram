@@ -26,6 +26,20 @@ import_export:
 semantics:
   category: receipt_anchor
 
+# [DP-10 2026-11-22] 抬头默认值声明：来源 = 采购订单头
+# （ReceiptService 创建时显式调用 apply_defaults，extra_context 传入）
+defaults:
+  - field: org_id
+    from: receipt_from_order
+  - field: purchase_org_id
+    from: receipt_from_order
+  - field: supplier_party_id
+    from: receipt_from_order
+  - field: project_id
+    from: receipt_from_order
+  - field: deliver_to_location_id
+    from: receipt_from_order
+
 field_sets:
   - id: export_min
     name: 最简导出

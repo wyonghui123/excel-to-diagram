@@ -131,3 +131,17 @@ def resolve_shipment_from_order(payload: Mapping[str, Any],
         if dates:
             values['planned_ship_date'] = min(dates)
     return values
+
+
+@register_resolver('receipt_from_order')
+def resolve_receipt_from_order(payload: Mapping[str, Any],
+                               data_source: Any) -> Dict[str, Any]:
+    """[DP-10] 收货单抬头默认值：采购订单头字段快照。
+
+    库存组织的推导（需查组织职能）仍留在 ReceiptService，不放进声明层。
+    """
+    order = payload.get('_source_order') or {}
+    fields = ('org_id', 'purchase_org_id', 'supplier_party_id',
+              'project_id', 'deliver_to_location_id')
+    return {field: order[field] for field in fields
+            if order.get(field) not in (None, '')}
