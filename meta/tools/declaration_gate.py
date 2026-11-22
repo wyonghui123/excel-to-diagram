@@ -12,9 +12,10 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from pathlib import Path
-from typing import List, Optional, Tuple
+from typing import Any, List, Optional, Tuple
 
 import yaml
 
@@ -30,6 +31,50 @@ def collect_consumer_errors() -> List[str]:
             if path not in PLANNED]
 
 
+#: [P1-4 2026-11-22] 疑似密钥键名（不含 *_ref / ref 后缀）
+_SECRET_KEY_RE = re.compile(
+    r'(?i)^(?:.*[_-])?(api[_-]?key|secret|password|passwd|token|credential)s?$')
+#: 合法写法：引用而非明文
+_REF_PREFIXES = ('${', 'env:', 'vault:', 'kms:')
+_MIN_SECRET_LEN = 16
+
+
+def _is_secret_key(key: str) -> bool:
+    name = str(key)
+    if name.lower().endswith(('_ref', 'ref')):
+        return False
+    return bool(_SECRET_KEY_RE.match(name))
+
+
+def scan_plaintext_secrets(data: Any, source: str = '') -> List[Tuple[str, str, str]]:
+    """扫描 YAML 中的明文密钥（P1-4）。
+
+    判据：键名像密钥 且 值为长度 >= 16 的字符串 且 不是引用写法。
+    只报 ERROR，不做任何自动改写。
+    """
+    issues: List[Tuple[str, str, str]] = []
+
+    def walk(node: Any, trail: str) -> None:
+        if isinstance(node, dict):
+            for key, value in node.items():
+                path = '{0}.{1}'.format(trail, key) if trail else str(key)
+                if _is_secret_key(key) and isinstance(value, str):
+                    text = value.strip()
+                    if (len(text) >= _MIN_SECRET_LEN
+                            and not text.startswith(_REF_PREFIXES)
+                            and not text.startswith('*')):
+                        issues.append((
+                            source, path,
+                            '疑似明文密钥（长度 {0}）：密钥必须用 *_ref 引用（env:/vault:）'.format(len(text))))
+                walk(value, path)
+        elif isinstance(node, list):
+            for index, item in enumerate(node):
+                walk(item, '{0}[{1}]'.format(trail, index))
+
+    walk(data, '')
+    return issues
+
+
 def collect_errors(schema_dir: Optional[str] = None) -> List[Tuple[str, str, str]]:
     """遍历 schema 目录，返回 [(文件名, 键路径, 说明), ...]。"""
     directory = Path(schema_dir) if schema_dir else Path(get_yaml_schema_dir())
@@ -43,6 +88,7 @@ def collect_errors(schema_dir: Optional[str] = None) -> List[Tuple[str, str, str
         for item in validate_declaration(data, source=path.name):
             if item.level == ERROR:
                 errors.append((path.name, item.path, item.message))
+        errors.extend(scan_plaintext_secrets(data, source=path.name))
     return errors
 
 
