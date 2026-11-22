@@ -1462,3 +1462,153 @@ ui_view_config:
       useMetaList: true
       enableDetail: true
       enableAutoCrud: false
+
+# ==================== 动作运行期声明（P2-M2-B3 2026-11-22） ====================
+# W5 三单匹配：match 只算不落库（persist 才写匹配快照）；
+# 例外放行与红冲必须留原因，调整单走 create_adjustment。
+action_runtime:
+  - action_ref: vendor_invoice.match
+    handler: meta.services.vendor_invoice_actions:match_handler
+    description: "执行采购发票三单匹配（PO 计划行 / 收货行 → 发票行，只算不落库）"
+    permission: vendor_invoice:match
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      properties:
+        invoice_id: {type: integer}
+        id: {type: integer}
+        persist: {type: boolean}
+    output_schema: &vi_output
+      type: object
+      properties:
+        id: {type: integer}
+        invoice_no: {type: string}
+        status: {type: string}
+        match_status: {type: string}
+        match_mode: {type: string}
+        duplicate_of: {type: integer}
+        lines: {type: array, items: {type: object}}
+        amounts: {type: object}
+
+  - action_ref: vendor_invoice.override_match
+    handler: meta.services.vendor_invoice_actions:override_match_handler
+    description: "匹配差异例外放行（须填写原因，留痕后再提交/过账）"
+    permission: vendor_invoice:override_match
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      required:
+        - reason
+      properties:
+        invoice_id: {type: integer}
+        id: {type: integer}
+        reason: {type: string}
+        override_reason: {type: string}
+        line_ids: {type: array, items: {type: integer}}
+    output_schema: *vi_output
+
+  - action_ref: vendor_invoice.override_duplicate
+    handler: meta.services.vendor_invoice_actions:override_duplicate_handler
+    description: "重复发票例外放行（同一供应商发票号重复，须填写原因并留痕）"
+    permission: vendor_invoice:override_duplicate
+    governance: audit
+    idempotent: false
+    input_schema:
+      type: object
+      required:
+        - reason
+      properties:
+        invoice_id: {type: integer}
+        id: {type: integer}
+        reason: {type: string}
+        override_reason: {type: string}
+        duplicate_override_reason: {type: string}
+    output_schema: *vi_output
+
+  - action_ref: vendor_invoice.submit
+    handler: meta.services.vendor_invoice_actions:submit_handler
+    description: "提交采购发票（草稿 → 已提交；匹配必须无 exception）"
+    permission: vendor_invoice:submit
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      properties:
+        invoice_id: {type: integer}
+        id: {type: integer}
+    output_schema: *vi_output
+
+  - action_ref: vendor_invoice.post
+    handler: meta.services.vendor_invoice_actions:post_handler
+    description: "过账采购发票（已提交 → 已过账；写 billing / ap_match 单据流边）"
+    permission: vendor_invoice:post
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      properties:
+        invoice_id: {type: integer}
+        id: {type: integer}
+        posting_date: {type: string}
+    output_schema: *vi_output
+
+  - action_ref: vendor_invoice.cancel
+    handler: meta.services.vendor_invoice_actions:cancel_handler
+    description: "取消采购发票（草稿/已提交 → 已取消；已过账须走冲销）"
+    permission: vendor_invoice:cancel
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      required:
+        - reason
+      properties:
+        invoice_id: {type: integer}
+        id: {type: integer}
+        reason: {type: string}
+    output_schema: *vi_output
+
+  - action_ref: vendor_invoice.reverse
+    handler: meta.services.vendor_invoice_actions:reverse_handler
+    description: "红冲已过账采购发票（posted → reversed；生成红字采购贷项凭证并写红字单据流边）"
+    permission: vendor_invoice:reverse
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      properties:
+        invoice_id: {type: integer}
+        id: {type: integer}
+        reason: {type: string}
+        reversal_reason: {type: string}
+        invoice_date: {type: string}
+    output_schema: *vi_output
+
+  - action_ref: vendor_invoice.create_adjustment
+    handler: meta.services.vendor_invoice_actions:create_adjustment_handler
+    description: "基于已过账采购发票创建正向调整单（increase 追加 / decrease 冲减；原票保持 posted）"
+    permission: vendor_invoice:create
+    governance: audit
+    idempotent: false
+    input_schema:
+      type: object
+      required:
+        - direction
+      properties:
+        invoice_id: {type: integer}
+        id: {type: integer}
+        direction:
+          type: string
+          enum: [increase, decrease]
+        adjustment_direction:
+          type: string
+          enum: [increase, decrease]
+        reason: {type: string}
+        adjustment_reason: {type: string}
+        invoice_date: {type: string}
+        lines:
+          type: array
+          description: "可选；为空表示整单全额调整。元素: invoice_line_id / qty / unit_price / net_amount / tax_amount"
+    output_schema: *vi_output
