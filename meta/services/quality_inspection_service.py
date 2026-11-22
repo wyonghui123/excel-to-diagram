@@ -696,24 +696,51 @@ class QualityInspectionService:
 
         case_id = None
         if result == 'fail' and case_service is not None:
-            payload = {
-                'case_type_code': 'QUALITY',
-                'source_object_type': 'inspection',
-                'source_object_id': str(inspection_id),
-                'severity': 'major',
-                'title': '检验不合格 {0}'.format(inspection['inspection_no']),
-                'description': note or '',
-                'detected_at': now,
-            }
-            opened = case_service.open_case(payload, actor=str(user_id or ''),
-                                           commit=False)
-            case_id = opened.get('id') if isinstance(opened, Mapping) else opened
+            case_id = self._open_quality_case(
+                inspection_id, inspection, note, user_id, now, case_service)
         return {
             'status': 'accepted' if result == 'pass' else 'rejected',
             'result': result,
             'disposition': code,
             'case_id': case_id,
         }
+
+    def _open_quality_case(self, inspection_id, inspection, note, user_id,
+                           now, case_service) -> Optional[Any]:
+        """拒收自动建议题（§6.5，one-per-inspection，幂等）。
+
+        case 表缺失或案件类型未种子时只记 warning：质量判定已落库，
+        不因下游追溯失败而回滚（与 §12「P0 只做状态联动」一致）。
+        """
+        try:
+            existing = _rows(
+                self.conn,
+                "SELECT id FROM cases WHERE source_object_type='inspection' "
+                "AND source_object_id=? AND status<>'cancelled' "
+                "ORDER BY id LIMIT 1",
+                (str(inspection_id),))
+        except Exception:  # 精简 schema / 老库无 cases 表
+            existing = []
+        if existing:
+            return existing[0][0]
+
+        payload = {
+            'case_type_code': 'QUALITY',
+            'source_object_type': 'inspection',
+            'source_object_id': str(inspection_id),
+            'severity': 'major',
+            'title': '检验不合格 {0}'.format(inspection['inspection_no']),
+            'description': note or '',
+            'detected_at': now,
+        }
+        try:
+            opened = case_service.open_case(
+                payload, actor=str(user_id or ''), commit=False)
+        except Exception as error:  # noqa: BLE001 - 下游追溯失败不阻断判定
+            logger.warning('[quality] 拒收议题未创建（%s）: %s',
+                           inspection['inspection_no'], error)
+            return None
+        return opened.get('id') if isinstance(opened, Mapping) else opened
 
     def start(self, inspection_id, user_id=None) -> dict:
         inspection = self._require_inspection(inspection_id)

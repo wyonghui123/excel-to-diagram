@@ -9,7 +9,7 @@
 ## 0. 执行契约（动手前只读本段）
 
 1. **5 个新对象**：`inspection_characteristic` / `inspection_plan` / `inspection_plan_line` / `inspection` / `inspection_line`。
-2. **表名**：`quality_inspection_characteristic` / `quality_inspection_plan` / `quality_inspection_plan_line` / `quality_inspection` / `quality_inspection_line`。
+2. **表名**：`inspection_characteristics` / `inspection_plans` / `inspection_plan_lines` / `inspections` / `inspection_lines`（spec §3.1 为唯一真源；早期 `quality_inspection_*` 命名已废弃）。
 3. **字段口径**：严格按 spec §17.15.3–.8；枚举一律 `type: string + enum_values`；数量一律 `type: number`；派生数量用 `computed: true + computation.type: formula`。
 4. **种子改走 migration**：`meta/seeds/` 只放平台级特殊种子（pricing/reverse_policy），本模块用 `v344__quality_inspection_seed.py`（参照 `v337__transfer_order_seed.py`）。spec §17.13.1 的 `meta/seeds/quality.yaml` 不建。
 5. **事务归属**：领域服务不自开事务，`conn` 由调用方（API / ReceiptService）传入。
@@ -32,9 +32,10 @@
 | T8 | W3 | 闸门服务 | 新建 `meta/services/quality_gate_service.py` | `assert_quality_releasable(batch/serial, action)`；`assert_status_transfer_allowed(from,to,reason,user)`；`RELEASABLE_ONLY={issue,consume,ship}`、`FREE_PASS={transfer_out,transfer_in,count,scrap}` | 未授权转可用抛 `QUALITY_OVERRIDE_FORBIDDEN`；缺理由抛 400 |
 | T9 | W4 | API | 新建 `meta/api/quality_inspection_api.py` | 8 个端点（list/get/create-from-receipt/create-manual/save-results/start/complete/cancel），权限与异常映射 | 端点注册成功；错误码映射与 §17.13.4 一致 |
 | T10 | W4 | 收货接线 | 改 `meta/services/receipt_service.py` | `post` 同事务、库存分录之前建检；**服务行过滤之后**（T0-25）；`item_type='goods'` + 有库存落点；`no_plan_policy=block` 时回滚 | 收货失败回滚无孤儿检验；重复过账幂等 |
-| T11 | W5 | 库存闸门 | 改 `meta/services/inventory_guard_service.py`、`meta/services/inventory_adjustment_service.py` | `resolve_*` 增 `movement_type` 并只对 `RELEASABLE_ONLY` 断言；`status_transfer` 前置授权断言 | 投料/发货拦 `inspection`；调拨/盘点/报废放行 |
+| T11 | W5 | 库存/关批闸门 | 改 `meta/services/inventory_guard_service.py`、`meta/services/inventory_adjustment_service.py`、`meta/services/batch_service.py` | `resolve_*` 增 `movement_type` 并只对 `RELEASABLE_ONLY` 断言；`status_transfer` 前置授权断言；`inspection` 批次禁止关闭 | 投料/发货/关批拦 `inspection`；调拨/盘点/报废放行 |
 | T12 | W6 | 测试 | 新建 `meta/tests/test_quality_decision.py`、`test_quality_inspection_service.py`、`test_quality_gate.py`、`test_quality_inspection_api.py`、`test_receipt_quality_hook.py`、`test_quality_schema_contract.py`、`meta/tests/e2e/test_quality_inspection_e2e.py` | spec §17.7 + §17.15.14 用例；E2E 主链 + 负例 | 见 §3 验收命令 |
 | T13 | W7 | 回归与 T0 回填 | 改 spec §17.10/§17.15.13 结论列 | 跑完 T0-17..25，结论回填 | 无未关闭 T0（允许带明确 fallback） |
+| T14 | W7 | 拒收议题接线 | 改 `meta/services/quality_inspection_service.py`、`meta/api/quality_inspection_api.py` | `complete` fail 时自动建 `case_type=QUALITY` 议题（one-per-inspection 幂等）；API 注入 `CaseService(ds)`；下游失败仅告警不回滚判定 | 单测断言来源与类型；`--failed` 零失败 |
 
 ---
 

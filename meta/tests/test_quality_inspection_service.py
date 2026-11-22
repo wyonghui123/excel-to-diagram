@@ -148,6 +148,32 @@ def test_complete_fail_scrap_blocks_material(conn):
     assert _batch_status(conn) == 'blocked'
 
 
+class _FakeCaseService:
+    def __init__(self):
+        self.calls = []
+
+    def open_case(self, payload, actor='', commit=True):
+        self.calls.append(payload)
+        return {'id': 777}
+
+
+def test_complete_fail_opens_quality_case(conn):
+    service = QualityInspectionService(conn)
+    inspection_id = service.create_manual(_manual_payload())['inspection_id']
+    service.start(inspection_id)
+    line = service._lines(inspection_id)[0]
+    service.save_results(inspection_id, [{'id': line['id'], 'result_value': '9'}])
+
+    fake = _FakeCaseService()
+    verdict = service.complete(inspection_id, 'scrap', '尺寸超差报废',
+                               user_id=1, case_service=fake)
+    assert verdict['status'] == 'rejected'
+    assert verdict['case_id'] == 777
+    assert fake.calls[0]['case_type_code'] == 'QUALITY'
+    assert fake.calls[0]['source_object_type'] == 'inspection'
+    assert fake.calls[0]['source_object_id'] == str(inspection_id)
+
+
 def test_complete_requires_note_for_non_accept(conn):
     service = QualityInspectionService(conn)
     inspection_id = service.create_manual(_manual_payload())['inspection_id']

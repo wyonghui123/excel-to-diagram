@@ -444,6 +444,14 @@ def test_blocked_cannot_close():
         _payload(quality_status='unrestricted', status='closed'))['status'] == 'closed'
 
 
+def test_inspection_cannot_close():
+    """检验中的批次必须先完成判定（unrestricted / blocked）才能关闭。"""
+    conn = _build_db()
+    _expect_rule(_batch_service(conn),
+                 _payload(quality_status='inspection', status='closed'),
+                 'BATCH_INSPECTION_CANNOT_CLOSE')
+
+
 def test_expiry_must_not_precede_produced():
     conn = _build_db()
     _expect_rule(_batch_service(conn),

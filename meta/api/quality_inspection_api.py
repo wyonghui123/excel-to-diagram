@@ -84,6 +84,16 @@ def _call(fn):
         return _fail(exc)
 
 
+def _call_with_ds(fn):
+    """同 `_call`，额外把数据源交给调用方（判定需要注入 CaseService）。"""
+    ds = _data_source()
+    try:
+        with ds.transaction():
+            return ok(fn(QualityInspectionService(ds), ds))
+    except QualityError as exc:
+        return _fail(exc)
+
+
 # ── 查询 ────────────────────────────────────────────────────────────
 
 @quality_inspection_bp.route('', methods=['GET'])
@@ -184,9 +194,15 @@ def complete_inspection(inspection_id):
         return _forbidden(COMPLETE)
     payload = _body()
     user = get_current_user() or {}
-    return _call(lambda service: service.complete(
-        inspection_id, payload.get('disposition'), payload.get('note'),
-        user.get('id')))
+
+    def _complete(service, ds):
+        from meta.services.case_service import CaseService
+
+        return service.complete(
+            inspection_id, payload.get('disposition'), payload.get('note'),
+            user.get('id'), case_service=CaseService(ds))
+
+    return _call_with_ds(_complete)
 
 
 @quality_inspection_bp.route('/<int:inspection_id>/cancel', methods=['POST'])

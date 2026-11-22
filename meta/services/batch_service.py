@@ -140,11 +140,17 @@ class BatchService:
             _text(merged.get('quality_status') or QUALITY_UNRESTRICTED).lower())
         merged['source'] = _text(merged.get('source') or SOURCE_MANUAL).lower()
 
-        if (merged['quality_status'] == QUALITY_BLOCKED
-                and merged['status'] == STATUS_CLOSED):
-            raise BatchError(
-                '质量状态为冻结的批次不能关闭，请先解冻。',
-                field_name='quality_status', rule='BATCH_BLOCKED_CANNOT_CLOSE')
+        if merged['status'] == STATUS_CLOSED:
+            if merged['quality_status'] == QUALITY_BLOCKED:
+                raise BatchError(
+                    '质量状态为冻结的批次不能关闭，请先解冻。',
+                    field_name='quality_status',
+                    rule='BATCH_BLOCKED_CANNOT_CLOSE')
+            if merged['quality_status'] == QUALITY_INSPECTION:
+                raise BatchError(
+                    '质量状态为检验中的批次不能关闭，请先完成检验判定。',
+                    field_name='quality_status',
+                    rule='BATCH_INSPECTION_CANNOT_CLOSE')
 
         if batch_id is not None:
             item_group_code = self._item_group_code(merged.get('item_id'))
