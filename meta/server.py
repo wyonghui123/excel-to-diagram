@@ -158,6 +158,8 @@ from meta.api.special_routes_api import special_bp, init_special_services
 from meta.api.annotation_routes_api import annotation_bp, init_annotation_services
 from meta.api.audit_management_api import audit_mgmt_bp, init_audit_mgmt_services
 from meta.api.meta_utility_routes_api import meta_util_bp
+# [MDM-P1 2026-11-22] 主数据治理只读端点（分发水位 / 导出）。
+from meta.api.master_data_api import master_data_bp
 from meta.core.datasource import get_data_source, get_platform_data_source
 from meta.core.yaml_loader import register_from_directory, get_yaml_schema_dir
 from meta.core.migration_runner import init_change_notification_tables
@@ -1257,6 +1259,8 @@ def create_app(db_path=None):
     from meta.api.integration_module_api import (
         integration_module_bp, init_integration_module_api)
     app.register_blueprint(integration_module_bp)
+    # [MDM-P1 2026-11-22] /api/v2/master-data/*（水位查询 + CSV 导出）。
+    app.register_blueprint(master_data_bp)
     # [S5 2026-11-21] 入站业务落库（与 app_builder 同址）。
     from meta.core.collab_receiver import ServiceInboundReceiver
     init_integration_module_api(

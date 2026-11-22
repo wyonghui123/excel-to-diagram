@@ -1,0 +1,34 @@
+# 数据质量规则：单据行料号快照 vs item_xref 当前对照（AC-MDM-20）
+# 口径：只报告、不回写；已关闭/已取消行按历史快照豁免。
+# 说明（DQ-D3）：销售行/采购行没有 partner_id，item_xref.partner_id 与
+#   sales_order.customer_account_id 不同源，不能等值连接；P1 按
+#   (item_id, partner_type) 下的 part_no 集合判定「可证明的不一致 / 无法解析」。
+version: 1
+rules:
+  - id: sales_line_customer_item_code_snapshot
+    object: sales_order_line
+    severity: warning
+    check: xref_snapshot_mismatch
+    field: customer_item_code
+    params:
+      item_field: item_id
+      partner_type: customer
+      target_object: item_xref
+      target_field: part_no
+      exempt:
+        field: status
+        values: [closed, cancelled]
+
+  - id: purchase_line_supplier_item_code_snapshot
+    object: purchase_order_line
+    severity: warning
+    check: xref_snapshot_mismatch
+    field: supplier_item_code
+    params:
+      item_field: item_id
+      partner_type: vendor
+      target_object: item_xref
+      target_field: part_no
+      exempt:
+        field: status
+        values: [closed, cancelled]

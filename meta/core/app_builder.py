@@ -591,6 +591,8 @@ class ApplicationBuilder:
         from meta.api.integration_api import integration_bp
         from meta.api.integration_module_api import (
             integration_module_bp, init_integration_module_api)
+        # [MDM-P1 2026-11-22] 主数据治理只读端点（分发水位 / 导出）。
+        from meta.api.master_data_api import master_data_bp
         from meta.api.engineering_change_api import engineering_change_bp
         from meta.api.inventory_aging_api import inventory_aging_bp
         from meta.api.rule_center_api import rule_center_bp, rule_trace_bp
@@ -699,6 +701,8 @@ class ApplicationBuilder:
         app.register_blueprint(integration_bp)
         # [集成模块 M2 2026-11-15] 连接管理 + 投递运行面（与 meta/server.py 同址）。
         app.register_blueprint(integration_module_bp)
+        # [MDM-P1 2026-11-22] /api/v2/master-data/*（水位查询 + CSV 导出）。
+        app.register_blueprint(master_data_bp)
         # [S5 2026-11-21] 入站业务落库：按 uid 幂等，字段白名单来自对象元数据。
         from meta.core.collab_receiver import ServiceInboundReceiver
         init_integration_module_api(

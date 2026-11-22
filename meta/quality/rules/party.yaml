@@ -1,0 +1,22 @@
+# 数据质量规则：往来单位（party）
+# 真源：spec-master-data-governance-2026-11-22 §3.4（独立 YAML，不进 parse_meta_object）
+# 闭集 check：required / unique；只读扫描，不阻断写入，不落表。
+version: 1
+rules:
+  - id: party_name_required
+    object: party
+    severity: error
+    check: required
+    field: name
+
+  - id: party_code_required
+    object: party
+    severity: error
+    check: required
+    field: code
+
+  - id: party_code_unique
+    object: party
+    severity: error
+    check: unique
+    field: code

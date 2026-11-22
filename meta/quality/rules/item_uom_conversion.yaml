@@ -1,0 +1,12 @@
+# 数据质量规则：物料单位换算（item_uom_conversion）
+# factor = 1 个换算单位折合的基本单位数，必须 > 0；字段级约束之外的批量兜底报告。
+version: 1
+rules:
+  - id: item_uom_factor_positive
+    object: item_uom_conversion
+    severity: warning
+    check: range
+    field: factor
+    params:
+      min: 0
+      exclusive_min: true

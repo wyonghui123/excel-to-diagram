@@ -196,30 +196,34 @@ mastered_by:
 ```yaml
 version: 1
 rules:
-  - id: party_tax_id_required
+  - id: party_name_required
     object: party
     severity: error           # error | warning | info
     check: required           # 闭集，见下
-    field: tax_id
-  - id: item_uom_rate_positive
+    field: name
+  - id: item_uom_factor_positive
     object: item_uom_conversion
     severity: warning
     check: range
-    field: rate
+    field: factor
     params: {min: 0, exclusive_min: true}
 ```
+
+> 注：示例字段以真实 schema 为准（`party.name` / `item_uom_conversion.factor`）；
+> 早期草稿中的 `party.tax_id`、`item_uom_conversion.rate` 在 `meta/schemas/` 中不存在。
 
 `check` 闭集（**不允许自由表达式 / 脚本**）：
 
 | check | 参数 | 语义 |
 |---|---|---|
 | `required` | — | 非空率 = 100% 才算通过 |
-| `unique` | — | 按 `group` 分组后值唯一 |
+| `unique` | `group`（可选） | 按 `group + field` 分组后值唯一 |
 | `regex` | `pattern` | 值匹配正则 |
 | `range` | `min / max / exclusive_*` | 数值区间 |
-| `enum_membership` | `enum_type` | 值属于指定枚举 |
+| `enum_membership` | `enum_type`（可选校验） | 值属于指定枚举 |
 | `referential_exists` | `target_object / target_field` | 引用可解析（只读） |
 | `not_null_rate` | `threshold` | 非空率 ≥ 阈值（warning 级） |
+| `xref_snapshot_mismatch` | `item_field / partner_type / partner_type_field（可选，默认 partner_type）/ target_object / target_field / exempt（可选：field + values）` | 单据行快照值不在 `item_id + partner_type` 的对照值集合内；`exempt` 命中行豁免（AC-MDM-20，只报告不回写） |
 
 **不复活死字段**：`MetaField.data_quality_rules` 虽在 `models.py` L747 声明，但无 loader / 无 consumer，
 本文不使用它，避免出现「第二份 DQ 声明位置」。
