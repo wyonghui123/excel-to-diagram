@@ -3464,33 +3464,45 @@ def register_all_bo_actions(registry=None):
             'message': {'type': 'string'},
         },
     }
-    for suffix, handler in (
-        ('approve', master_data_merge_approve_handler),
-        ('reject', master_data_merge_reject_handler),
-    ):
-        registry.register(
-            'master_data.merge.{0}'.format(suffix),
-            handler,
-            governance='audit',
-            description='主数据整单合并审批{0}（回执 new_status）'.format(suffix),
-            object_type='party',
-            category='business',
-            permission_required='master_data:merge_{0}'.format(suffix),
-            input_schema={
-                'type': 'object',
-                'properties': {
-                    'object_type': {'type': 'string'},
-                    'source_id': {'type': ['integer', 'string']},
-                    'target_id': {'type': ['integer', 'string']},
-                    'source_uid': {'type': 'string'},
-                    'target_uid': {'type': 'string'},
-                    'comment': {'type': 'string'},
-                },
-            },
-            output_schema=_merge_output_schema,
-            requires_auth=True,
-            idempotent=True,
-        )
+    _merge_input_schema = {
+        'type': 'object',
+        'properties': {
+            'object_type': {'type': 'string'},
+            'source_id': {'type': ['integer', 'string']},
+            'target_id': {'type': ['integer', 'string']},
+            'source_uid': {'type': 'string'},
+            'target_uid': {'type': 'string'},
+            'comment': {'type': 'string'},
+        },
+    }
+    # 权限码必须写成字面量：门禁 R1 的声明位 D 只静态识别
+    # ``permission_required='...'``，拼接写法会让 R2 漏检。
+    registry.register(
+        'master_data.merge.approve',
+        master_data_merge_approve_handler,
+        governance='audit',
+        description='主数据整单合并审批通过（回执 new_status）',
+        object_type='party',
+        category='business',
+        permission_required='master_data:merge_approve',
+        input_schema=_merge_input_schema,
+        output_schema=_merge_output_schema,
+        requires_auth=True,
+        idempotent=True,
+    )
+    registry.register(
+        'master_data.merge.reject',
+        master_data_merge_reject_handler,
+        governance='audit',
+        description='主数据整单合并审批驳回（回执 new_status）',
+        object_type='party',
+        category='business',
+        permission_required='master_data:merge_reject',
+        input_schema=_merge_input_schema,
+        output_schema=_merge_output_schema,
+        requires_auth=True,
+        idempotent=True,
+    )
 
     logger.info(f"[BO Action] Registered {len(registry.list_ids())} business action(s)")
 

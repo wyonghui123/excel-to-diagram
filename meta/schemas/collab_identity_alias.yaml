@@ -119,4 +119,5 @@ indexes:
     description: 生效别名解析
 
 ui_view_config:
+  # 辅助身份表：不生成菜单/列表页（无管理 UI 节点）；对外只经合并解析与只读投影消费
   skip_auto_menu: true
