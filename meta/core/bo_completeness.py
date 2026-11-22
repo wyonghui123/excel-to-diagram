@@ -109,8 +109,7 @@ BO_SEED_REQUIREMENTS: Dict[str, Dict[str, Any]] = {
         'permissions': [
             'purchase_order:{0}'.format(action)
             for action in ('create', 'read', 'update', 'delete',
-                           'purchase_order_list', 'purchase_order_approve',
-                           'purchase_order_reject')
+                           'approve', 'reject')
         ],
         'doc_flow_rules': [],
         'doc_flow_source_bo': [],
@@ -140,10 +139,10 @@ BO_SEED_REQUIREMENTS: Dict[str, Dict[str, Any]] = {
         ],
         'numbering': 'RCV_STD',
         'permissions': [
+            # [v249 口径] 权限码统一单段 {bo}:{action}；list/query/view 归一为 read
             'receipt:{0}'.format(action)
             for action in ('create', 'read', 'update', 'delete',
-                           'create_vendor_return', 'receipt_post',
-                           'receipt_reverse')
+                           'create_vendor_return', 'post', 'reverse')
         ],
         'doc_flow_rules': [
             'receipt_line_to_inventory_txn',
@@ -172,11 +171,10 @@ BO_SEED_REQUIREMENTS: Dict[str, Dict[str, Any]] = {
         ],
         'numbering': 'TRF_STD',
         'permissions': [
+            # [v249 口径] 双段 transfer_order:transfer_order_x → transfer_order:x
             'transfer_order:{0}'.format(action)
             for action in ('create', 'read', 'update', 'delete',
-                           'transfer_order_release', 'transfer_order_ship',
-                           'transfer_order_receive', 'transfer_order_cancel',
-                           'transfer_order_close')
+                           'release', 'ship', 'receive', 'cancel', 'close')
         ],
         'doc_flow_rules': [
             'transfer_order_line_to_issue_txn',
