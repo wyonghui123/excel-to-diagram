@@ -298,6 +298,8 @@ class ConnectionPolicy:
     endpoint: str = ''
     auth_type: str = 'none'
     secret_ref: str = ''
+    #: 入站验签允许的时钟偏差（秒）；0 = 不校验时间戳（兼容旧对端）
+    signature_tolerance_seconds: int = 300
     timeout_ms: int = 15000
     header_template: Mapping[str, Any] = field(default_factory=dict)
     #: 部署事实：连接行所属租户（入站落库的唯一租户来源）
@@ -399,6 +401,8 @@ class ConnectionGate:
             endpoint=str(connection.get('endpoint') or ''),
             auth_type=str(connection.get('auth_type') or 'none'),
             secret_ref=str(connection.get('secret_ref') or ''),
+            signature_tolerance_seconds=_signature_tolerance(
+                connection.get('signature_tolerance_seconds')),
             timeout_ms=int(connection.get('timeout_ms') or 15000),
             header_template=_header_template(connection.get('header_template')),
             tenant_id=int(connection.get('tenant_id') or 0),
@@ -460,6 +464,17 @@ class SignatureInvalid(CollaborationError):
     """入站签名 / 时间戳校验失败。"""
 
 
+def _signature_tolerance(raw: Any) -> int:
+    """连接级验签时间容差：未设置/非法回退平台默认；0 表示不校验时间戳。"""
+    if raw is None or raw == '':
+        return MAX_CLOCK_SKEW_SECONDS
+    try:
+        value = int(raw)
+    except (TypeError, ValueError):
+        return MAX_CLOCK_SKEW_SECONDS
+    return value if value >= 0 else MAX_CLOCK_SKEW_SECONDS
+
+
 def sign_body(secret: str, timestamp: str, body: bytes) -> str:
     """HMAC-SHA256(secret, ``timestamp + '.' + raw_body``)，返回十六进制。"""
     import hmac
@@ -472,8 +487,13 @@ def sign_body(secret: str, timestamp: str, body: bytes) -> str:
 
 
 def verify_body(secret: str, timestamp, body: bytes, signature: str,
-                now: Optional[int] = None) -> None:
-    """校验入站签名与时间偏差；失败抛 :class:`SignatureInvalid`。"""
+                now: Optional[int] = None,
+                tolerance: Optional[int] = None) -> None:
+    """校验入站签名与时间偏差；失败抛 :class:`SignatureInvalid`。
+
+    ``tolerance`` 为空时用平台默认 300 秒；连接上声明 0 表示**不校验时间戳**
+    （仍是只有持有密钥的对端才能通过签名校验，但失去防重放窗口）。
+    """
     import hmac
 
     if not secret or not signature:
@@ -483,7 +503,8 @@ def verify_body(secret: str, timestamp, body: bytes, signature: str,
     except (TypeError, ValueError):
         raise SignatureInvalid('时间戳非法: %r' % (timestamp,))
     current = int(time.time()) if now is None else int(now)
-    if abs(current - issued_at) > MAX_CLOCK_SKEW_SECONDS:
+    limit = MAX_CLOCK_SKEW_SECONDS if tolerance is None else int(tolerance)
+    if limit > 0 and abs(current - issued_at) > limit:
         raise SignatureInvalid('时间戳超出允许偏差: %s' % issued_at)
     expected = sign_body(secret, str(issued_at), body)
     if not hmac.compare_digest(expected, str(signature).strip()):
@@ -720,7 +741,8 @@ class B2bTransport:
         if signature.startswith('sha256='):
             signature = signature[len('sha256='):]
         verify_body(
-            secret, lowered.get(TIMESTAMP_HEADER.lower()), raw_body, signature
+            secret, lowered.get(TIMESTAMP_HEADER.lower()), raw_body, signature,
+            tolerance=policy.signature_tolerance_seconds,
         )
 
         deliver_to = receiver or self._receiver

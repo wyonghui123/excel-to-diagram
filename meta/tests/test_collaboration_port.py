@@ -414,6 +414,28 @@ def test_verify_rejects_stale_timestamp():
         verify_body('s', '1700000000', body, signature, now=1700000000 + 301)
 
 
+def test_verify_uses_connection_tolerance():
+    """[集成运行时] 连接级容差覆盖平台默认 300 秒。"""
+    body = b'{}'
+    signature = sign_body('s', '1700000000', body)
+    verify_body('s', '1700000000', body, signature,
+                now=1700000000 + 60, tolerance=120)
+    with pytest.raises(SignatureInvalid):
+        verify_body('s', '1700000000', body, signature,
+                    now=1700000000 + 121, tolerance=120)
+
+
+def test_verify_tolerance_zero_skips_timestamp_check():
+    """容差 0 = 不校验时间戳，但签名仍必须正确。"""
+    body = b'{}'
+    signature = sign_body('s', '1700000000', body)
+    verify_body('s', '1700000000', body, signature,
+                now=1700000000 + 99999, tolerance=0)
+    with pytest.raises(SignatureInvalid):
+        verify_body('s', '1700000000', b'{"x":1}', signature,
+                    now=1700000000, tolerance=0)
+
+
 def test_b2b_deliver_success_signs_body_and_writes_receipt():
     captured = {}
 
