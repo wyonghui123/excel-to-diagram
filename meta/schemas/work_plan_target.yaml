@@ -1,0 +1,224 @@
+# 作业计划覆盖对象（Work Plan Target）—— 资产域 P0-4
+# 依据: docs/specs/asset-p0-schema-exec-2026-11-22/spec.md §3.7
+#
+# 口径:
+#   ① 多态覆盖：一个计划可覆盖多个设备/位置/物料/供应商；
+#      不用 coverage_type + 多个可空列的宽表写法。
+#   ② include_children=true 时，按设备树 / 位置子树展开（服务层）。
+#   ③ (plan_id, target_type, target_id) 唯一。
+#   ④ 本表不设 org_scope：组织由 work_plan.org_id 推导。
+
+id: work_plan_target
+name: 作业计划覆盖对象
+table_name: work_plan_targets
+description: 作业计划的覆盖对象（设备/位置/物料/供应商等多态）
+display_name_field: id
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 作业计划覆盖对象
+  category: fact
+  aliases:
+    - 计划覆盖
+    - 计划对象
+    - Work Plan Target
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+  associate:
+    enabled: true
+  dissociate:
+    enabled: true
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: plan_id
+    name: 作业计划
+    type: integer
+    db_column: plan_id
+    required: true
+    description: 所属作业计划
+    semantics:
+      meaning: 计划引用
+      display:
+        type: association
+        target_type: work_plan
+        display_field: plan_no
+    value_help:
+      source:
+        type: bo
+        target_bo: work_plan
+        value_field: id
+        display_field: plan_no
+        code_field: plan_no
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{plan_no} - {name}"
+        columns:
+          - field: plan_no
+            label: 计划编号
+            width: 160
+          - field: name
+            label: 计划名称
+            width: 220
+    ui:
+      widget: select
+      relation: work_plan
+      multiple: false
+      fieldGroup: 归属
+      fieldGroupPosition: 10
+
+  - id: target_type
+    name: 对象类型
+    type: string
+    db_column: target_type
+    required: true
+    max_length: 20
+    description: 覆盖对象类型
+    enum_values:
+      - value: EQUIPMENT
+        label: 设备
+        color: primary
+      - value: LOCATION
+        label: 位置
+        color: success
+      - value: ITEM
+        label: 物料
+        color: info
+      - value: ITEM_CATEGORY
+        label: 物料分类
+        color: warning
+      - value: SUPPLIER
+        label: 供应商
+        color: purple
+      - value: ORG
+        label: 组织
+        color: cyan
+      - value: OTHER
+        label: 其他
+        color: info
+    semantics:
+      meaning: 覆盖对象类型
+      filterable: true
+      filter_type: enum
+      filter_label: 对象类型
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 覆盖
+      fieldGroupPosition: 10
+
+  - id: target_id
+    name: 对象 ID
+    type: integer
+    db_column: target_id
+    required: true
+    description: 覆盖对象 id（与 target_type 联合定位）
+    semantics:
+      meaning: 覆盖对象 id
+    ui:
+      widget: number
+      fieldGroup: 覆盖
+      fieldGroupPosition: 20
+
+  - id: include_children
+    name: 含下级
+    type: boolean
+    db_column: include_children
+    required: true
+    default: false
+    description: 是否按设备树/位置子树展开覆盖
+    semantics:
+      meaning: 是否包含下级对象
+    ui:
+      widget: switch
+      fieldGroup: 覆盖
+      fieldGroupPosition: 30
+
+  - id: note
+    name: 备注
+    type: text
+    db_column: note
+    nullable: true
+    description: 备注
+    semantics:
+      meaning: 覆盖说明
+    ui:
+      widget: textarea
+      fieldGroup: 其他
+      fieldGroupPosition: 10
+
+indexes:
+  - fields: [plan_id, target_type, target_id]
+    name: uk_wpt_plan_target
+    unique: true
+  - fields: [target_type, target_id]
+    name: ix_wpt_target
+
+ui_view_config:
+  list:
+    detail_mode: drawer
+    title: 计划覆盖对象
+    columns:
+      - field: plan_id
+        width: 200
+      - field: target_type
+        width: 120
+        filterable: true
+        filter_type: select
+      - field: target_id
+        width: 120
+      - field: include_children
+        width: 100
+    defaultSort:
+      field: target_type
+      order: asc
+  form:
+    title: 计划覆盖对象
+    layout: vertical
+    sections:
+      - title: 覆盖
+        columns:
+          - fields: [plan_id, target_type]
+          - fields: [target_id, include_children]
+          - fields: [note]
+  detail:
+    layout: tabs
+    title: "覆盖对象 {record.id}"
+    tabs:
+      - id: basic
+        label: 覆盖
+        type: fields
+        fields: [plan_id, target_type, target_id, include_children, note]

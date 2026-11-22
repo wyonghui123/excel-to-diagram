@@ -1,0 +1,481 @@
+# 测量点（Measuring Point）—— 资产域 P0-3
+# 依据: docs/specs/spec-asset-p0-schema-2026-11-22.md §4
+#       docs/specs/spec-asset-management-domain-model-2026-11-22.md（I6/I7/I8）
+#
+# 口径（已定，勿重复讨论）:
+#   ① 测点是"对象上的一个可观测维度"，object_type ∈ {EQUIPMENT, LOCATION}；
+#      (object_type, object_id, code) 唯一（I6）。
+#   ② category=COUNTER 才允许填 rollover_value；MEASUREMENT 不允许。
+#   ③ lower_limit < upper_limit（两者同时非空时由服务层校验）。
+#   ④ last_reading_at / last_logical_value 是观测投影，只由读数服务回写。
+#   ⑤ characteristic_id 为 P1 引用（inspection_characteristic），本期可空。
+
+id: measuring_point
+name: 测量点
+table_name: measuring_points
+description: 测量点——设备/位置上的可观测维度（测量值或计数器）
+display_name_field: name
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 测量点
+  category: core_entity
+  business_key: [object_type, object_id, code]
+  display_name_field: name
+  aliases:
+    - 测量点
+    - 测点
+    - 计数器
+    - Measuring Point
+
+deletion_policy:
+  mode: restrict
+  restrict_on:
+    - table: measurement_records
+      foreign_key: measuring_point_id
+      message: 该测点存在观测记录，请先处理读数后再删除
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+  associate:
+    enabled: true
+  dissociate:
+    enabled: true
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: object_type
+    name: 对象类型
+    type: string
+    db_column: object_type
+    required: true
+    max_length: 16
+    description: 测点归属对象类型（设备/位置）
+    enum_values:
+      - value: EQUIPMENT
+        label: 设备
+        color: primary
+      - value: LOCATION
+        label: 位置
+        color: success
+    semantics:
+      meaning: 测点归属对象类型
+      filterable: true
+      filter_type: enum
+      filter_label: 对象类型
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 归属
+      fieldGroupPosition: 10
+
+  - id: object_id
+    name: 对象 ID
+    type: integer
+    db_column: object_id
+    required: true
+    description: 归属对象 id（与 object_type 联合定位）
+    semantics:
+      meaning: 归属对象 id
+    ui:
+      widget: number
+      fieldGroup: 归属
+      fieldGroupPosition: 20
+
+  - id: code
+    name: 测点编码
+    type: string
+    db_column: code
+    required: true
+    max_length: 40
+    description: 对象内唯一测点编码
+    semantics:
+      meaning: 测点业务编码（对象内唯一，I6）
+      business_key: true
+      data_category: code
+      searchable: true
+    ui:
+      widget: input
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+
+  - id: name
+    name: 测点名称
+    type: string
+    db_column: name
+    required: true
+    max_length: 200
+    description: 测点显示名称
+    semantics:
+      meaning: 测点显示名称
+      display_name: true
+      data_category: text
+      searchable: true
+    ui:
+      widget: input
+      fieldGroup: 基本信息
+      fieldGroupPosition: 20
+
+  - id: category
+    name: 测点类别
+    type: string
+    db_column: category
+    required: true
+    max_length: 16
+    description: 测点类别（测量值/计数器）
+    enum_values:
+      - value: MEASUREMENT
+        label: 测量值
+        color: primary
+      - value: COUNTER
+        label: 计数器
+        color: warning
+    semantics:
+      meaning: 测点类别（COUNTER 才允许回卷）
+      filterable: true
+      filter_type: enum
+      filter_label: 测点类别
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 基本信息
+      fieldGroupPosition: 30
+
+  - id: characteristic_id
+    name: 检验特性
+    type: integer
+    db_column: characteristic_id
+    nullable: true
+    description: 引用检验特性（P1 接线，本期可空）
+    semantics:
+      meaning: 检验特性引用
+      display:
+        type: association
+        target_type: inspection_characteristic
+        display_field: name
+        placeholder: "P1 接线"
+    value_help:
+      source:
+        type: bo
+        target_bo: inspection_characteristic
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 特性编码
+            width: 160
+          - field: name
+            label: 特性名称
+            width: 220
+    ui:
+      widget: select
+      relation: inspection_characteristic
+      multiple: false
+      clearable: true
+      fieldGroup: 基本信息
+      fieldGroupPosition: 40
+
+  - id: unit_id
+    name: 计量单位
+    type: integer
+    db_column: unit_id
+    required: true
+    description: 测点计量单位
+    semantics:
+      meaning: 计量单位引用
+      display:
+        type: association
+        target_type: uom
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: uom
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 单位编码
+            width: 140
+          - field: name
+            label: 单位名称
+            width: 180
+    ui:
+      widget: select
+      relation: uom
+      multiple: false
+      fieldGroup: 计量
+      fieldGroupPosition: 10
+
+  - id: direction
+    name: 读数方向
+    type: string
+    db_column: direction
+    required: true
+    default: ASC
+    max_length: 8
+    description: 读数方向（递增/递减）
+    enum_values:
+      - value: ASC
+        label: 递增
+        color: success
+        is_initial: true
+      - value: DESC
+        label: 递减
+        color: info
+    semantics:
+      meaning: 读数变化方向
+    ui:
+      widget: select
+      fieldGroup: 计量
+      fieldGroupPosition: 20
+
+  - id: lower_limit
+    name: 下限
+    type: number
+    db_column: lower_limit
+    nullable: true
+    decimal_places: 4
+    description: 正常范围下限
+    semantics:
+      meaning: 读数下限
+    ui:
+      widget: number
+      fieldGroup: 量程
+      fieldGroupPosition: 10
+
+  - id: upper_limit
+    name: 上限
+    type: number
+    db_column: upper_limit
+    nullable: true
+    decimal_places: 4
+    description: 正常范围上限（须大于下限）
+    semantics:
+      meaning: 读数上限
+    ui:
+      widget: number
+      fieldGroup: 量程
+      fieldGroupPosition: 20
+
+  - id: rollover_value
+    name: 回卷值
+    type: number
+    db_column: rollover_value
+    nullable: true
+    decimal_places: 4
+    description: 计数器回卷值（仅 COUNTER 可填）
+    semantics:
+      meaning: 计数器回卷阈值
+    ui:
+      widget: number
+      fieldGroup: 量程
+      fieldGroupPosition: 30
+
+  - id: decimal_places
+    name: 精度位数
+    type: integer
+    db_column: decimal_places
+    required: true
+    default: 2
+    description: 读数保留小数位
+    semantics:
+      meaning: 读数精度位数
+    ui:
+      widget: number
+      fieldGroup: 量程
+      fieldGroupPosition: 40
+
+  - id: is_mandatory
+    name: 必录
+    type: boolean
+    db_column: is_mandatory
+    required: true
+    default: false
+    description: 是否要求每次保养必录读数
+    semantics:
+      meaning: 读数是否必录
+    ui:
+      widget: switch
+      fieldGroup: 量程
+      fieldGroupPosition: 50
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    default: ACTIVE
+    max_length: 16
+    description: 测点状态
+    enum_values:
+      - value: ACTIVE
+        label: 启用
+        color: success
+        is_initial: true
+      - value: INACTIVE
+        label: 停用
+        color: info
+    semantics:
+      meaning: 测点启用状态
+      filterable: true
+      filter_type: enum
+      filter_label: 状态
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 状态
+      fieldGroupPosition: 10
+
+  # 投影字段：只由读数服务回写
+  - id: last_reading_at
+    name: 最近读数时刻
+    type: datetime
+    db_column: last_reading_at
+    nullable: true
+    description: 最近一次读数时刻（投影）
+    semantics:
+      meaning: 最近读数时刻（投影）
+    ui:
+      widget: datetime
+      fieldGroup: 状态
+      fieldGroupPosition: 20
+
+  - id: last_logical_value
+    name: 最近逻辑读数
+    type: number
+    db_column: last_logical_value
+    nullable: true
+    decimal_places: 4
+    description: 最近一次逻辑读数（计数器跨回卷累加，投影）
+    semantics:
+      meaning: 最近逻辑读数（投影）
+    ui:
+      widget: number
+      fieldGroup: 状态
+      fieldGroupPosition: 30
+
+  - id: note
+    name: 备注
+    type: text
+    db_column: note
+    nullable: true
+    description: 备注
+    semantics:
+      meaning: 测点补充说明
+    ui:
+      widget: textarea
+      fieldGroup: 其他
+      fieldGroupPosition: 10
+
+indexes:
+  - fields: [object_type, object_id, code]
+    name: uk_mp_code
+    unique: true
+    description: 同一对象内测点编码唯一（I6）
+  - fields: [object_type, object_id]
+    name: ix_mp_object
+
+ui_view_config:
+  list:
+    detail_mode: drawer
+    title: 测量点
+    columns:
+      - field: object_type
+        width: 110
+        filterable: true
+        filter_type: select
+      - field: object_id
+        width: 120
+      - field: code
+        width: 140
+        sortable: true
+      - field: name
+        width: 200
+        sortable: true
+      - field: category
+        width: 100
+        filterable: true
+        filter_type: select
+      - field: unit_id
+        width: 110
+      - field: status
+        width: 90
+        filterable: true
+        filter_type: select
+    searchFields: [code, name]
+    defaultSort:
+      field: code
+      order: asc
+  form:
+    title: 测量点
+    layout: vertical
+    sections:
+      - title: 归属
+        columns:
+          - fields: [object_type, object_id]
+      - title: 基本信息
+        columns:
+          - fields: [code, name]
+          - fields: [category, characteristic_id]
+          - fields: [unit_id, direction]
+      - title: 量程与精度
+        columns:
+          - fields: [lower_limit, upper_limit]
+          - fields: [rollover_value, decimal_places]
+          - fields: [is_mandatory, status]
+          - fields: [note]
+  detail:
+    layout: tabs
+    title: "{record.name} 详情"
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields: [object_type, object_id, code, name, category, characteristic_id, unit_id, direction, status]
+      - id: range
+        label: 量程与投影
+        type: fields
+        fields: [lower_limit, upper_limit, rollover_value, decimal_places, is_mandatory, last_reading_at, last_logical_value, note]

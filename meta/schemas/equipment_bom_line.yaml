@@ -1,0 +1,475 @@
+# 设备实际装配行（Equipment BOM Line）—— 资产域 P0-2
+# 依据: docs/specs/spec-asset-p0-schema-2026-11-22.md §3
+#       docs/specs/spec-asset-management-domain-model-2026-11-22.md（I9）
+#
+# 口径（已定，勿重复讨论）:
+#   ① 记录设备"实际装了什么"（as-maintained），可与设计 BOM（item_structure）不同。
+#   ② 唯一键 (equipment_id, position_no, valid_from)。
+#   ③ source=ITEM_STRUCTURE 时，item_id 必须存在于所引用的结构（服务层校验）；
+#      与设计 BOM 不一致的行必须给 deviation_reason。
+#   ④ valid_to 为空 = 当前有效；换件用新行 + 旧行置 REPLACED/REMOVED，不物理删除。
+#   ⑤ 本表不设 org_scope：组织由 equipment.org_id 推导。
+
+id: equipment_bom_line
+name: 设备装配行
+table_name: equipment_bom_lines
+description: 设备实际装配行（装配位置、组件、数量、序列与有效期）
+display_name_field: position_no
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 设备实际装配行
+  category: fact
+  aliases:
+    - 实际 BOM
+    - 装配行
+    - Equipment BOM Line
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+  associate:
+    enabled: true
+  dissociate:
+    enabled: true
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: equipment_id
+    name: 设备
+    type: integer
+    db_column: equipment_id
+    required: true
+    description: 所属设备
+    semantics:
+      meaning: 设备引用
+      display:
+        type: association
+        target_type: equipment
+        display_field: equipment_no
+    value_help:
+      source:
+        type: bo
+        target_bo: equipment
+        value_field: id
+        display_field: equipment_no
+        code_field: equipment_no
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{equipment_no} - {name}"
+        columns:
+          - field: equipment_no
+            label: 设备编号
+            width: 180
+          - field: name
+            label: 设备名称
+            width: 220
+    ui:
+      widget: select
+      relation: equipment
+      multiple: false
+      fieldGroup: 装配
+      fieldGroupPosition: 10
+
+  - id: position_no
+    name: 装配位置号
+    type: string
+    db_column: position_no
+    required: true
+    max_length: 20
+    description: 装配位置号（同一设备内标识安装位）
+    semantics:
+      meaning: 装配位置号
+      searchable: true
+    ui:
+      widget: input
+      fieldGroup: 装配
+      fieldGroupPosition: 20
+
+  - id: item_id
+    name: 组件物料
+    type: integer
+    db_column: item_id
+    required: true
+    description: 实际装配的组件物料
+    semantics:
+      meaning: 组件物料引用
+      display:
+        type: association
+        target_type: item
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: item
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 物料编码
+            width: 160
+          - field: name
+            label: 物料名称
+            width: 240
+    ui:
+      widget: select
+      relation: item
+      multiple: false
+      fieldGroup: 组件
+      fieldGroupPosition: 10
+
+  - id: qty
+    name: 数量
+    type: number
+    db_column: qty
+    required: true
+    default: 1
+    decimal_places: 4
+    description: 装配数量（decimal(18,4)，默认 1）
+    semantics:
+      meaning: 装配数量
+    ui:
+      widget: number
+      fieldGroup: 组件
+      fieldGroupPosition: 20
+
+  - id: uom_id
+    name: 单位
+    type: integer
+    db_column: uom_id
+    nullable: true
+    description: 数量单位
+    semantics:
+      meaning: 数量单位引用
+      display:
+        type: association
+        target_type: uom
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: uom
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 单位编码
+            width: 140
+          - field: name
+            label: 单位名称
+            width: 180
+    ui:
+      widget: select
+      relation: uom
+      multiple: false
+      clearable: true
+      fieldGroup: 组件
+      fieldGroupPosition: 30
+
+  - id: serial_number_id
+    name: 组件序列号
+    type: integer
+    db_column: serial_number_id
+    nullable: true
+    description: 实际装配的具体序列号（可选）
+    semantics:
+      meaning: 组件序列号引用
+      display:
+        type: association
+        target_type: serial_number
+        display_field: serial_no
+    value_help:
+      source:
+        type: bo
+        target_bo: serial_number
+        value_field: id
+        display_field: serial_no
+        code_field: serial_no
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{serial_no}"
+        columns:
+          - field: serial_no
+            label: 序列号
+            width: 200
+    ui:
+      widget: select
+      relation: serial_number
+      multiple: false
+      clearable: true
+      fieldGroup: 组件
+      fieldGroupPosition: 40
+
+  - id: valid_from
+    name: 生效日期
+    type: date
+    db_column: valid_from
+    required: true
+    description: 装配行生效日期
+    semantics:
+      meaning: 生效日期
+    ui:
+      widget: date
+      fieldGroup: 生效
+      fieldGroupPosition: 10
+
+  - id: valid_to
+    name: 失效日期
+    type: date
+    db_column: valid_to
+    nullable: true
+    description: 失效日期；空 = 当前有效
+    semantics:
+      meaning: 失效日期（空 = 当前有效）
+      filterable: true
+      filter_type: date
+      filter_label: 失效日期
+    ui:
+      widget: date
+      fieldGroup: 生效
+      fieldGroupPosition: 20
+
+  - id: source
+    name: 来源
+    type: string
+    db_column: source
+    required: true
+    default: MANUAL
+    max_length: 20
+    description: 来源（设计 BOM 展开 / 手工维护）
+    enum_values:
+      - value: ITEM_STRUCTURE
+        label: 设计 BOM
+        color: primary
+      - value: MANUAL
+        label: 手工
+        color: info
+        is_initial: true
+    semantics:
+      meaning: 装配行来源
+      filterable: true
+      filter_type: enum
+      filter_label: 来源
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 来源
+      fieldGroupPosition: 10
+
+  - id: source_structure_line_id
+    name: 设计 BOM 行
+    type: integer
+    db_column: source_structure_line_id
+    nullable: true
+    description: 来源设计 BOM 行（source=ITEM_STRUCTURE 时填写）
+    semantics:
+      meaning: 设计 BOM 行引用
+      display:
+        type: association
+        target_type: item_structure_line
+        display_field: line_no
+    value_help:
+      source:
+        type: bo
+        target_bo: item_structure_line
+        value_field: id
+        display_field: line_no
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{line_no}"
+        columns:
+          - field: line_no
+            label: 行号
+            width: 120
+    ui:
+      widget: select
+      relation: item_structure_line
+      multiple: false
+      clearable: true
+      fieldGroup: 来源
+      fieldGroupPosition: 20
+
+  - id: deviation_reason
+    name: 差异原因
+    type: string
+    db_column: deviation_reason
+    nullable: true
+    max_length: 200
+    description: 与设计 BOM 不一致时的差异原因（差异件必填）
+    semantics:
+      meaning: 装配差异原因
+    ui:
+      widget: input
+      fieldGroup: 来源
+      fieldGroupPosition: 30
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    default: ACTIVE
+    max_length: 16
+    description: 装配行状态（有效/已更换/已拆除）
+    enum_values:
+      - value: ACTIVE
+        label: 有效
+        color: success
+        is_initial: true
+      - value: REPLACED
+        label: 已更换
+        color: warning
+      - value: REMOVED
+        label: 已拆除
+        color: info
+    semantics:
+      meaning: 装配行状态
+      filterable: true
+      filter_type: enum
+      filter_label: 状态
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 生效
+      fieldGroupPosition: 30
+
+  - id: note
+    name: 备注
+    type: text
+    db_column: note
+    nullable: true
+    description: 备注
+    semantics:
+      meaning: 装配行补充说明
+    ui:
+      widget: textarea
+      fieldGroup: 其他
+      fieldGroupPosition: 10
+
+indexes:
+  - fields: [equipment_id, position_no, valid_from]
+    name: uk_bom_pos
+    unique: true
+    description: 同一设备同一装配位置同一生效日唯一
+  - fields: [item_id]
+    name: ix_bom_item
+  - fields: [serial_number_id]
+    name: ix_bom_serial
+
+ui_view_config:
+  list:
+    detail_mode: drawer
+    title: 设备装配行
+    columns:
+      - field: equipment_id
+        width: 180
+      - field: position_no
+        width: 110
+      - field: item_id
+        width: 200
+      - field: qty
+        width: 90
+      - field: uom_id
+        width: 90
+      - field: serial_number_id
+        width: 160
+      - field: valid_from
+        width: 120
+      - field: valid_to
+        width: 120
+      - field: status
+        width: 100
+        filterable: true
+        filter_type: select
+    defaultSort:
+      field: position_no
+      order: asc
+  form:
+    title: 设备装配行
+    layout: vertical
+    sections:
+      - title: 装配
+        columns:
+          - fields: [equipment_id, position_no]
+          - fields: [item_id, qty, uom_id]
+          - fields: [serial_number_id]
+      - title: 生效与来源
+        columns:
+          - fields: [valid_from, valid_to, status]
+          - fields: [source, source_structure_line_id]
+          - fields: [deviation_reason, note]
+  detail:
+    layout: tabs
+    title: "装配行 {record.position_no}"
+    tabs:
+      - id: basic
+        label: 装配
+        type: fields
+        fields: [equipment_id, position_no, item_id, qty, uom_id, serial_number_id]
+      - id: validity
+        label: 生效与来源
+        type: fields
+        fields: [valid_from, valid_to, status, source, source_structure_line_id, deviation_reason, note]

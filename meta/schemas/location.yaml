@@ -154,6 +154,40 @@ fields:
       widget: select
       filterable: true
 
+  # [P0-1 2026-11-22] 位置层级深度：父级为空时 level=1；安装目标仅 site / zone（I3/I4）。
+  - id: object_level
+    name: 层级深度
+    type: integer
+    db_column: object_level
+    nullable: true
+    description: 位置层级深度（1–8；安装目标仅 site / zone）
+    constraints:
+      - type: numeric_range
+        gte: 1
+        lte: 8
+        decimal_places: 0
+    semantics:
+      meaning: 位置层级深度
+      filterable: true
+      filter_type: number
+      filter_label: 层级深度
+      filter_scope: local
+    ui:
+      widget: number
+
+  # [P0-1 2026-11-22] 是否允许挂设备；warehouse / bin 强制 false（服务层校验）。
+  - id: serials_allowed
+    name: 允许挂设备
+    type: boolean
+    db_column: serials_allowed
+    required: true
+    default: false
+    description: 是否允许挂设备（warehouse / bin 强制 false）
+    semantics:
+      meaning: 是否允许在该位置安装设备
+    ui:
+      widget: switch
+
   # TBD-7（v198）：库位所属组织（对应 Oracle Locator 挂 Inventory Org /
   # SAP Storage Location 挂 Plant 的口径）。空值 = 共享 / 未归属，
   # 调拨与收货的库位归属校验据此放行（见 transfer_order_guard / receipt_service）。

@@ -625,10 +625,263 @@ fields:
     db_column: asset_ref
     nullable: true
     max_length: 200
-    description: 服务资产引用（设备号 / 序列号，可空）
+    description: 服务资产引用（设备号 / 序列号，可空；P0-5 起降级为只读兼容）
     semantics:
       meaning: 服务资产引用
       data_category: code
+
+  # [P0-5 2026-11-22] 设备域唯一资产挂载列；asset_ref 保留只读兼容，不再新写。
+  - id: equipment_id
+    name: 主设备
+    type: integer
+    db_column: equipment_id
+    nullable: true
+    description: 工单主设备（设备域；须与工单同 org / 同法人）
+    semantics:
+      meaning: 工单主设备
+      display:
+        type: association
+        target_type: equipment
+        display_field: equipment_no
+      filterable: true
+      filter_type: relation
+      filter_label: 主设备
+      filter_scope: local
+    value_help:
+      source:
+        type: bo
+        target_bo: equipment
+        value_field: id
+        display_field: equipment_no
+        code_field: equipment_no
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{equipment_no} - {name}"
+        columns:
+          - field: equipment_no
+            label: 设备编号
+            width: 160
+          - field: name
+            label: 设备名称
+            width: 220
+    ui:
+      widget: select
+      relation: equipment
+      multiple: false
+      clearable: true
+
+  # [P0-5 2026-11-22] 来源 case：只读溯源，唯一写入方为 case 动作执行器（T5）。
+  - id: source_case_id
+    name: 来源案例
+    type: integer
+    db_column: source_case_id
+    nullable: true
+    description: 来源 case（只读溯源；由 create_work_order 动作写入）
+    semantics:
+      meaning: 来源案例
+      display:
+        type: association
+        target_type: case
+        display_field: case_no
+      filterable: true
+      filter_type: relation
+      filter_label: 来源案例
+      filter_scope: local
+    ui:
+      widget: select
+      relation: case
+      editable: false
+      clearable: true
+
+  # [P0-5 2026-11-22] 作业计划追溯（R9：maintenance_plan / maintenance_item 已泛化为 work_plan / work_plan_line）。
+  - id: work_plan_id
+    name: 来源作业计划
+    type: integer
+    db_column: work_plan_id
+    nullable: true
+    description: 生成该工单的作业计划（只读溯源）
+    semantics:
+      meaning: 来源作业计划
+      display:
+        type: association
+        target_type: work_plan
+        display_field: plan_no
+      filterable: true
+      filter_type: relation
+      filter_label: 来源作业计划
+      filter_scope: local
+    ui:
+      widget: select
+      relation: work_plan
+      editable: false
+      clearable: true
+
+  - id: work_plan_line_id
+    name: 来源计划行
+    type: integer
+    db_column: work_plan_line_id
+    nullable: true
+    description: 生成该工单的作业计划行（只读溯源）
+    semantics:
+      meaning: 来源作业计划行
+      display:
+        type: association
+        target_type: work_plan_line
+        display_field: description
+      filterable: true
+      filter_type: relation
+      filter_label: 来源计划行
+      filter_scope: local
+    ui:
+      widget: select
+      relation: work_plan_line
+      editable: false
+      clearable: true
+
+  # 预测→工单幂等键（I12）；关系见 work_order_to_forecast。
+  - id: forecast_id
+    name: 来源预测
+    type: integer
+    db_column: forecast_id
+    nullable: true
+    description: 来源保养预测（预测→工单幂等键）
+    semantics:
+      meaning: 来源保养预测
+      display:
+        type: association
+        target_type: work_plan_forecast
+        display_field: id
+      filterable: true
+      filter_type: relation
+      filter_label: 来源预测
+      filter_scope: local
+    ui:
+      widget: select
+      relation: work_plan_forecast
+      editable: false
+      clearable: true
+
+  # [P0-5 2026-11-22] 释放：至少 1 道工序 + 无阻断许可 + 设备非退役（I14）。
+  - id: released_at
+    name: 释放时间
+    type: datetime
+    db_column: released_at
+    nullable: true
+    description: 工单释放时间（释放后才可以领料 / 报工时）
+    semantics:
+      meaning: 工单释放时间
+      filterable: true
+      filter_type: date
+      filter_label: 释放时间
+      filter_scope: local
+    ui:
+      widget: datetime
+      editable: false
+
+  - id: released_by
+    name: 释放人
+    type: integer
+    db_column: released_by
+    nullable: true
+    description: 释放操作人
+    semantics:
+      meaning: 释放操作人
+      display:
+        type: association
+        target_type: employee
+        display_field: name
+    ui:
+      widget: select
+      relation: employee
+      editable: false
+      clearable: true
+
+  # 技术完成（TECO）：count point 全确认或强制原因（I18）；与 resolved_at 语义不同。
+  - id: technically_completed_at
+    name: 技术完成时间
+    type: datetime
+    db_column: technically_completed_at
+    nullable: true
+    description: 技术完成时间（count point 全确认后写入）
+    semantics:
+      meaning: 技术完成时间
+      filterable: true
+      filter_type: date
+      filter_label: 技术完成时间
+      filter_scope: local
+    ui:
+      widget: datetime
+      editable: false
+
+  - id: failure_required
+    name: 要求故障代码
+    type: boolean
+    db_column: failure_required
+    required: true
+    default: false
+    description: 是否要求故障代码（故障类工单默认要求）
+    semantics:
+      meaning: 是否要求故障代码
+    ui:
+      widget: switch
+
+  - id: reopen_count
+    name: 重开次数
+    type: integer
+    db_column: reopen_count
+    required: true
+    default: 0
+    description: 关闭后重开的累计次数（关闭不可改，重开须写原因）
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 0
+    semantics:
+      meaning: 重开次数
+      filterable: true
+      filter_type: number
+      filter_label: 重开次数
+      filter_scope: local
+    ui:
+      widget: number
+      editable: false
+
+  # [P0-5 成本前置 2026-11-22] I19：关单前成本必须定稿；定稿后领料/工时只读。
+  - id: cost_finalized_at
+    name: 成本定稿时间
+    type: datetime
+    db_column: cost_finalized_at
+    nullable: true
+    description: 成本定稿时间（定稿后才允许关单）
+    semantics:
+      meaning: 成本定稿时间
+      filterable: true
+      filter_type: date
+      filter_label: 成本定稿时间
+      filter_scope: local
+    ui:
+      widget: datetime
+      editable: false
+
+  # I18：count point 未全确认时强制技术完成必须写原因。
+  - id: teco_override_reason
+    name: 强制完成原因
+    type: string
+    db_column: teco_override_reason
+    nullable: true
+    max_length: 200
+    description: 未经 count point 全确认而强制技术完成的原因
+    semantics:
+      meaning: 强制技术完成原因
+      data_category: text
+    ui:
+      widget: textarea
 
   - id: opened_at
     name: 受理时间
@@ -816,6 +1069,13 @@ indexes:
   # 项目 360 履约段按 project_id 原生过滤（AssociationSection 父键）
   - fields: [project_id]
     name: idx_work_order_project
+  # [P0-5 2026-11-22] 设备域主设备 / 来源 case / 作业计划追溯
+  - fields: [equipment_id]
+    name: idx_work_order_equipment
+  - fields: [source_case_id]
+    name: idx_work_order_source_case
+  - fields: [work_plan_id]
+    name: idx_work_order_work_plan
 
 relations:
   - id: work_order_to_document_type
@@ -866,6 +1126,47 @@ relations:
     target_field: id
     cardinality: N:1
     description: 命中的 SLA 覆盖引用（可空）
+  # [P0-5 2026-11-22] 设备域：主设备 / 来源 case / 作业计划追溯
+  - id: work_order_to_equipment
+    name: 主设备
+    type: reference
+    target: equipment
+    source_field: equipment_id
+    target_field: id
+    cardinality: N:1
+    description: 工单主设备引用（可空；真外键，restrict）
+  - id: work_order_to_source_case
+    name: 来源案例
+    type: reference
+    target: case
+    source_field: source_case_id
+    target_field: id
+    cardinality: N:1
+    description: 来源 case 引用（可空；只读溯源）
+  - id: work_order_to_work_plan
+    name: 来源作业计划
+    type: reference
+    target: work_plan
+    source_field: work_plan_id
+    target_field: id
+    cardinality: N:1
+    description: 来源作业计划引用（可空；只读溯源）
+  - id: work_order_to_work_plan_line
+    name: 来源计划行
+    type: reference
+    target: work_plan_line
+    source_field: work_plan_line_id
+    target_field: id
+    cardinality: N:1
+    description: 来源作业计划行引用（可空；只读溯源）
+  - id: work_order_to_forecast
+    name: 来源预测
+    type: reference
+    target: work_plan_forecast
+    source_field: forecast_id
+    target_field: id
+    cardinality: N:1
+    description: 来源到期预测引用（可空；表现层只读溯源，物理外键由预测反向持有）
 
 # 注：project_id 与 P1 的三处挂载同构，只声明字段 + 索引，不声明 reference 关系
 #     （避免存量库 ALTER 补列与全新建库 DDL 出现「有/无真外键」的双源漂移）
@@ -892,6 +1193,10 @@ ui_view_config:
         filter_type: select
       - field: schedule_id
         width: 140
+        filterable: true
+        filter_type: select
+      - field: equipment_id
+        width: 180
         filterable: true
         filter_type: select
       - field: severity
@@ -940,10 +1245,17 @@ ui_view_config:
         columns:
           - fields: [severity, channel]
           - fields: [coverage_id, asset_ref]
+      - title: 资产与来源
+        columns:
+          - fields: [equipment_id, source_case_id]
+          - fields: [work_plan_id, work_plan_line_id]
+          - fields: [forecast_id, failure_required]
       - title: 处理时间
         columns:
           - fields: [opened_at, first_response_at]
+          - fields: [released_at, technically_completed_at]
           - fields: [resolved_at, closed_at]
+          - fields: [reopen_count]
   detail:
     showChangeHistory: true
     showRelations: true
@@ -970,14 +1282,29 @@ ui_view_config:
           - channel
           - coverage_id
           - asset_ref
+      - title: 资产与来源
+        id: work_order_asset
+        type: fieldGroup
+        fields:
+          - equipment_id
+          - source_case_id
+          - work_plan_id
+          - work_plan_line_id
+          - forecast_id
+          - failure_required
       - title: 处理时间
         id: work_order_timeline
         type: fieldGroup
         fields:
           - opened_at
           - first_response_at
+          - released_at
+          - technically_completed_at
           - resolved_at
           - closed_at
+          - cost_finalized_at
+          - teco_override_reason
+          - reopen_count
       - title: 系统信息
         id: work_order_system
         type: fieldGroup
@@ -987,6 +1314,13 @@ ui_view_config:
 
   # 作业步骤子表：父字段由 work_order_operation.work_order_id 承载
   child_sections:
+    - child_object: work_order_equipment
+      title: 工单设备
+      display: tab
+      pageSize: 10
+      useMetaList: true
+      enableDetail: true
+      enableAutoCrud: true
     - child_object: work_order_operation
       title: 作业步骤
       display: tab

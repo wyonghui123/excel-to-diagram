@@ -1,0 +1,325 @@
+# 任务清单备件需求 (Work Definition Item Requirement) —— 资产域 P0-3 收口
+# 依据: docs/specs/spec-asset-p0-schema-2026-11-22.md §6
+#       docs/specs/plan-asset-management-p0-implementation-2026-11-22.md §12.3
+#
+# 定位: 作业定义（任务清单）的备件清单，回答"做这套工序要备什么料、每次多少"。
+#       工单建单时按来源任务清单展开为 work_order_component 需求行。
+#
+# 口径（已定）:
+#   ① 唯一键 (definition_id, operation_seq, item_id)；operation_seq 空 = 整单级需求。
+#   ② 字段名沿用 work_definition_operation 的 `definition_id`，不新造 work_definition_id。
+#   ③ qty_per > 0；uom 必须与物料基本单位可换算（服务层校验）。
+#   ④ 本表只描述"计划需求"，实际领料在 work_order_component。
+
+id: work_definition_item_requirement
+name: 任务清单备件需求
+table_name: work_definition_item_requirements
+description: 作业定义的备件需求（按工序或整单）
+display_name_field: id
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 任务清单备件需求
+  category: business_document_line
+  business_key: []
+  aliases:
+    - 备件需求
+    - 任务清单备件
+    - Item Requirement
+
+deletion_policy:
+  mode: restrict
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+  associate:
+    enabled: true
+  dissociate:
+    enabled: true
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: definition_id
+    name: 任务清单
+    type: integer
+    db_column: definition_id
+    required: true
+    description: 所属作业定义（父字段）
+    semantics:
+      meaning: 所属作业定义
+      display:
+        type: association
+        target_type: work_definition
+        display_field: name
+    ui:
+      widget: select
+      relation: work_definition
+      hidden_in_form: true
+
+  - id: operation_seq
+    name: 工序号
+    type: integer
+    db_column: operation_seq
+    nullable: true
+    description: 关联工序；空表示整单级需求
+    constraints:
+      - type: numeric_range
+        gt: 0
+        decimal_places: 0
+    semantics:
+      meaning: 关联工序号
+      filterable: true
+      filter_type: number
+      filter_label: 工序号
+      filter_scope: local
+    ui:
+      widget: number
+      clearable: true
+
+  - id: item_id
+    name: 备件
+    type: integer
+    db_column: item_id
+    required: true
+    description: 备件物料
+    semantics:
+      meaning: 备件物料
+      display:
+        type: association
+        target_type: item
+        display_field: name
+      filterable: true
+      filter_type: relation
+      filter_label: 备件
+      filter_scope: local
+    value_help:
+      source:
+        type: bo
+        target_bo: item
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 物料编码
+            width: 160
+          - field: name
+            label: 物料名称
+            width: 220
+    ui:
+      widget: select
+      relation: item
+      multiple: false
+
+  - id: qty_per
+    name: 每次数量
+    type: number
+    db_column: qty_per
+    required: true
+    decimal_places: 4
+    description: 每次执行的备件数量（> 0）
+    constraints:
+      - type: numeric_range
+        gt: 0
+        decimal_places: 4
+    semantics:
+      meaning: 每次数量
+      filterable: true
+      filter_type: number
+      filter_label: 每次数量
+      filter_scope: local
+    ui:
+      widget: number
+
+  - id: uom_id
+    name: 单位
+    type: integer
+    db_column: uom_id
+    required: true
+    description: 备件单位（须与物料基本单位可换算）
+    semantics:
+      meaning: 备件单位
+      display:
+        type: association
+        target_type: uom
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: uom
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 单位编码
+            width: 120
+          - field: name
+            label: 单位名称
+            width: 160
+    ui:
+      widget: select
+      relation: uom
+
+  - id: is_optional
+    name: 可选备件
+    type: boolean
+    db_column: is_optional
+    required: true
+    default: false
+    description: 是否可选备件（不强制随工单发出）
+    semantics:
+      meaning: 是否可选备件
+      filterable: true
+      filter_type: boolean
+      filter_label: 可选备件
+      filter_scope: local
+    ui:
+      widget: switch
+
+  - id: note
+    name: 备注
+    type: string
+    db_column: note
+    nullable: true
+    max_length: 500
+    description: 备注
+    semantics:
+      meaning: 备注
+    ui:
+      widget: textarea
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [definition_id, operation_seq, item_id]
+    unique: true
+    name: uk_wdir
+  - fields: [item_id]
+    name: ix_wdir_item
+
+relations:
+  - id: wdir_to_definition
+    name: 任务清单
+    type: reference
+    target: work_definition
+    source_field: definition_id
+    target_field: id
+    cardinality: N:1
+    description: 作业定义引用（真外键，restrict）
+  - id: wdir_to_item
+    name: 备件
+    type: reference
+    target: item
+    source_field: item_id
+    target_field: id
+    cardinality: N:1
+    description: 备件物料引用（真外键）
+  - id: wdir_to_uom
+    name: 单位
+    type: reference
+    target: uom
+    source_field: uom_id
+    target_field: id
+    cardinality: N:1
+    description: 单位引用（真外键）
+
+ui_view_config:
+  skip_auto_menu: true
+  list:
+    title: 备件需求
+    columns:
+      - field: item_id
+        width: 220
+        filterable: true
+        filter_type: select
+      - field: operation_seq
+        width: 100
+      - field: qty_per
+        width: 120
+      - field: uom_id
+        width: 120
+      - field: is_optional
+        width: 100
+      - field: note
+        width: 220
+    defaultSort:
+      field: operation_seq
+      order: asc
+  form:
+    title: 备件需求
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [operation_seq, item_id]
+          - fields: [qty_per, uom_id]
+          - fields: [is_optional, note]
+  detail:
+    facets:
+      - title: 基本信息
+        id: wdir_basic
+        type: fieldGroup
+        fields:
+          - definition_id
+          - operation_seq
+          - item_id
+          - qty_per
+          - uom_id
+          - is_optional
+          - note

@@ -1,0 +1,657 @@
+# 作业计划行（Work Plan Line）—— 资产域 P0-4
+# 依据: docs/specs/spec-asset-p0-schema-2026-11-22.md §8（修订）
+#       docs/specs/asset-p0-schema-exec-2026-11-22/spec.md §3.7
+#
+# 口径:
+#   ① 一行 = 一个作业内容 + 一套调度参数；计划头只放通用参数。
+#   ② 内容优先引用 work_definition（任务清单）；质检可引用 inspection_plan；
+#      MANUAL 时用 description 描述。
+#   ③ pm_type: FIXED = 固定日历锚点；FLOATING = 以上次完成时间为锚点。
+#   ④ cycle_type: CALENDAR / METER / MIXED；CALENDAR 填 interval_days，
+#      METER 填 interval_reading + meter_point_id。
+#   ⑤ last_done_at / last_done_reading 为执行回写投影，供下次推算。
+#   ⑥ parent_line_id 用于 P1 major/minor 任务轮换，本期可空。
+
+id: work_plan_line
+name: 作业计划行
+table_name: work_plan_lines
+description: 作业计划行——作业内容与周期/计量器调度参数
+display_name_field: id
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 作业计划行
+  category: fact
+  aliases:
+    - 计划行
+    - 保养行
+    - Work Plan Line
+
+deletion_policy:
+  mode: restrict
+  restrict_on:
+    - table: work_plan_lines
+      foreign_key: parent_line_id
+      message: 该计划行仍被其他行作为父行引用，请先处理子行
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+  associate:
+    enabled: true
+  dissociate:
+    enabled: true
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: plan_id
+    name: 作业计划
+    type: integer
+    db_column: plan_id
+    required: true
+    description: 所属作业计划
+    semantics:
+      meaning: 计划引用
+      display:
+        type: association
+        target_type: work_plan
+        display_field: plan_no
+    value_help:
+      source:
+        type: bo
+        target_bo: work_plan
+        value_field: id
+        display_field: plan_no
+        code_field: plan_no
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{plan_no} - {name}"
+        columns:
+          - field: plan_no
+            label: 计划编号
+            width: 160
+          - field: name
+            label: 计划名称
+            width: 220
+    ui:
+      widget: select
+      relation: work_plan
+      multiple: false
+      fieldGroup: 归属
+      fieldGroupPosition: 10
+
+  - id: seq
+    name: 行号
+    type: integer
+    db_column: seq
+    required: true
+    description: 计划内行号
+    semantics:
+      meaning: 计划内行号
+    ui:
+      widget: number
+      fieldGroup: 归属
+      fieldGroupPosition: 20
+
+  - id: content_type
+    name: 内容类型
+    type: string
+    db_column: content_type
+    required: true
+    default: WORK_DEFINITION
+    max_length: 20
+    description: 作业内容载体（任务清单/检验计划/手工描述）
+    enum_values:
+      - value: WORK_DEFINITION
+        label: 任务清单
+        color: primary
+        is_initial: true
+      - value: INSPECTION_PLAN
+        label: 检验计划
+        color: success
+      - value: MANUAL
+        label: 手工描述
+        color: info
+    semantics:
+      meaning: 作业内容载体类型
+      filterable: true
+      filter_type: enum
+      filter_label: 内容类型
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 内容
+      fieldGroupPosition: 10
+
+  - id: work_definition_id
+    name: 任务清单
+    type: integer
+    db_column: work_definition_id
+    nullable: true
+    description: 引用任务清单（content_type=WORK_DEFINITION）
+    semantics:
+      meaning: 任务清单引用
+      display:
+        type: association
+        target_type: work_definition
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: work_definition
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 清单编码
+            width: 160
+          - field: name
+            label: 清单名称
+            width: 240
+    ui:
+      widget: select
+      relation: work_definition
+      multiple: false
+      clearable: true
+      fieldGroup: 内容
+      fieldGroupPosition: 20
+
+  - id: inspection_plan_id
+    name: 检验计划
+    type: integer
+    db_column: inspection_plan_id
+    nullable: true
+    description: 引用检验计划模板（content_type=INSPECTION_PLAN）
+    semantics:
+      meaning: 检验计划模板引用
+      display:
+        type: association
+        target_type: inspection_plan
+        display_field: plan_no
+    value_help:
+      source:
+        type: bo
+        target_bo: inspection_plan
+        value_field: id
+        display_field: plan_no
+        code_field: plan_no
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{plan_no} - {name}"
+        columns:
+          - field: plan_no
+            label: 检验计划号
+            width: 170
+          - field: name
+            label: 名称
+            width: 220
+    ui:
+      widget: select
+      relation: inspection_plan
+      multiple: false
+      clearable: true
+      fieldGroup: 内容
+      fieldGroupPosition: 30
+
+  - id: description
+    name: 作业描述
+    type: string
+    db_column: description
+    nullable: true
+    max_length: 500
+    description: 手工描述（content_type=MANUAL）
+    semantics:
+      meaning: 作业内容描述
+      searchable: true
+    ui:
+      widget: input
+      fieldGroup: 内容
+      fieldGroupPosition: 40
+
+  - id: status
+    name: 行状态
+    type: string
+    db_column: status
+    required: true
+    default: ACTIVE
+    max_length: 16
+    description: 计划行状态
+    enum_values:
+      - value: ACTIVE
+        label: 有效
+        color: success
+        is_initial: true
+      - value: INACTIVE
+        label: 停用
+        color: info
+    semantics:
+      meaning: 计划行状态
+      filterable: true
+      filter_type: enum
+      filter_label: 行状态
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 状态
+      fieldGroupPosition: 10
+
+  - id: pm_type
+    name: 排程锚点
+    type: string
+    db_column: pm_type
+    required: true
+    default: FIXED
+    max_length: 10
+    description: 固定日历锚点 / 以上次完成时间为锚点
+    enum_values:
+      - value: FIXED
+        label: 固定日历
+        color: primary
+        is_initial: true
+      - value: FLOATING
+        label: 浮动（上次完成）
+        color: warning
+    semantics:
+      meaning: 排程锚点类型
+    ui:
+      widget: select
+      fieldGroup: 调度
+      fieldGroupPosition: 10
+
+  - id: cycle_type
+    name: 周期类型
+    type: string
+    db_column: cycle_type
+    required: true
+    default: CALENDAR
+    max_length: 12
+    description: 日历 / 计量器 / 混合
+    enum_values:
+      - value: CALENDAR
+        label: 日历
+        color: primary
+        is_initial: true
+      - value: METER
+        label: 计量器
+        color: success
+      - value: MIXED
+        label: 混合
+        color: warning
+    semantics:
+      meaning: 周期计算方式
+      filterable: true
+      filter_type: enum
+      filter_label: 周期类型
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 调度
+      fieldGroupPosition: 20
+
+  - id: interval_days
+    name: 日历周期（天）
+    type: integer
+    db_column: interval_days
+    nullable: true
+    description: 日历周期天数（CALENDAR/MIXED）
+    semantics:
+      meaning: 日历周期天数
+    ui:
+      widget: number
+      fieldGroup: 调度
+      fieldGroupPosition: 30
+
+  - id: interval_reading
+    name: 读数周期
+    type: number
+    db_column: interval_reading
+    nullable: true
+    decimal_places: 4
+    description: 计量器读数增量（METER/MIXED）
+    semantics:
+      meaning: 计量器触发增量
+    ui:
+      widget: number
+      fieldGroup: 调度
+      fieldGroupPosition: 40
+
+  - id: meter_point_id
+    name: 计量测点
+    type: integer
+    db_column: meter_point_id
+    nullable: true
+    description: 计量器测点（METER/MIXED）
+    semantics:
+      meaning: 计量测点引用
+      display:
+        type: association
+        target_type: measuring_point
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: measuring_point
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+        value_filter:
+          category: COUNTER
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 测点编码
+            width: 140
+          - field: name
+            label: 测点名称
+            width: 220
+    ui:
+      widget: select
+      relation: measuring_point
+      multiple: false
+      clearable: true
+      fieldGroup: 调度
+      fieldGroupPosition: 50
+
+  - id: start_date
+    name: 起始锚点
+    type: date
+    db_column: start_date
+    nullable: true
+    description: 首次到期锚点；空 = 用计划头生效日
+    semantics:
+      meaning: 行级起始锚点
+    ui:
+      widget: date
+      fieldGroup: 调度
+      fieldGroupPosition: 60
+
+  - id: lead_time_days
+    name: 提前期（天）
+    type: integer
+    db_column: lead_time_days
+    required: true
+    default: 0
+    description: 行级提前生成天数（覆盖计划头）
+    semantics:
+      meaning: 行级提前期
+    ui:
+      widget: number
+      fieldGroup: 调度
+      fieldGroupPosition: 70
+
+  - id: season_start
+    name: 季节开始
+    type: string
+    db_column: season_start
+    nullable: true
+    max_length: 5
+    description: 允许执行窗口开始（MM-DD）
+    semantics:
+      meaning: 季节窗口开始
+    ui:
+      widget: input
+      fieldGroup: 调度
+      fieldGroupPosition: 80
+
+  - id: season_end
+    name: 季节结束
+    type: string
+    db_column: season_end
+    nullable: true
+    max_length: 5
+    description: 允许执行窗口结束（MM-DD）
+    semantics:
+      meaning: 季节窗口结束
+    ui:
+      widget: input
+      fieldGroup: 调度
+      fieldGroupPosition: 90
+
+  - id: extend_days
+    name: 允许延伸（天）
+    type: integer
+    db_column: extend_days
+    required: true
+    default: 0
+    description: 到期后可延伸天数
+    semantics:
+      meaning: 到期延伸容忍天数
+    ui:
+      widget: number
+      fieldGroup: 调度
+      fieldGroupPosition: 100
+
+  - id: bypass_until
+    name: 临时绕过至
+    type: date
+    db_column: bypass_until
+    nullable: true
+    description: 停机检修等原因临时绕过截止日
+    semantics:
+      meaning: 临时绕过截止日期
+    ui:
+      widget: date
+      fieldGroup: 调度
+      fieldGroupPosition: 110
+
+  # 投影字段：执行完成后回写
+  - id: last_done_at
+    name: 上次完成时刻
+    type: datetime
+    db_column: last_done_at
+    nullable: true
+    description: 上次执行完成时刻（投影）
+    semantics:
+      meaning: 上次完成时刻（投影）
+    ui:
+      widget: datetime
+      fieldGroup: 执行投影
+      fieldGroupPosition: 10
+
+  - id: last_done_reading
+    name: 上次完成读数
+    type: number
+    db_column: last_done_reading
+    nullable: true
+    decimal_places: 4
+    description: 上次执行完成时的计量器读数（投影）
+    semantics:
+      meaning: 上次完成读数（投影）
+    ui:
+      widget: number
+      fieldGroup: 执行投影
+      fieldGroupPosition: 20
+
+  - id: parent_line_id
+    name: 父计划行
+    type: integer
+    db_column: parent_line_id
+    nullable: true
+    description: P1 major/minor 任务轮换的父行
+    semantics:
+      meaning: 父计划行引用（P1）
+      display:
+        type: association
+        target_type: work_plan_line
+        display_field: id
+    value_help:
+      source:
+        type: bo
+        target_bo: work_plan_line
+        value_field: id
+        display_field: id
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        exclude_self: true
+      presentation:
+        result_type: dialog
+        display_format: "{id}"
+    ui:
+      widget: select
+      relation: work_plan_line
+      multiple: false
+      clearable: true
+      fieldGroup: 模板
+      fieldGroupPosition: 10
+
+  - id: sequence_no
+    name: 轮换序号
+    type: integer
+    db_column: sequence_no
+    required: true
+    default: 1
+    description: 任务清单轮换序号（P1）
+    semantics:
+      meaning: 轮换序号
+    ui:
+      widget: number
+      fieldGroup: 模板
+      fieldGroupPosition: 20
+
+  - id: note
+    name: 备注
+    type: text
+    db_column: note
+    nullable: true
+    description: 备注
+    semantics:
+      meaning: 计划行补充说明
+    ui:
+      widget: textarea
+      fieldGroup: 其他
+      fieldGroupPosition: 10
+
+indexes:
+  - fields: [plan_id, seq]
+    name: uk_wpl_plan_seq
+    unique: true
+  - fields: [work_definition_id]
+    name: ix_wpl_work_definition
+  - fields: [inspection_plan_id]
+    name: ix_wpl_inspection_plan
+  - fields: [meter_point_id]
+    name: ix_wpl_meter_point
+
+ui_view_config:
+  list:
+    detail_mode: drawer
+    title: 作业计划行
+    columns:
+      - field: plan_id
+        width: 180
+      - field: seq
+        width: 80
+        sortable: true
+      - field: content_type
+        width: 110
+        filterable: true
+        filter_type: select
+      - field: work_definition_id
+        width: 200
+      - field: cycle_type
+        width: 100
+        filterable: true
+        filter_type: select
+      - field: interval_days
+        width: 100
+      - field: lead_time_days
+        width: 100
+      - field: status
+        width: 90
+    defaultSort:
+      field: seq
+      order: asc
+  form:
+    title: 作业计划行
+    layout: vertical
+    sections:
+      - title: 归属
+        columns:
+          - fields: [plan_id, seq, status]
+      - title: 内容
+        columns:
+          - fields: [content_type, work_definition_id]
+          - fields: [inspection_plan_id, description]
+      - title: 调度
+        columns:
+          - fields: [pm_type, cycle_type]
+          - fields: [interval_days, interval_reading]
+          - fields: [meter_point_id, start_date]
+          - fields: [lead_time_days, extend_days]
+          - fields: [season_start, season_end]
+          - fields: [bypass_until]
+      - title: 执行投影
+        columns:
+          - fields: [last_done_at, last_done_reading]
+          - fields: [parent_line_id, sequence_no]
+          - fields: [note]
+  detail:
+    layout: tabs
+    title: "计划行 {record.id}"
+    tabs:
+      - id: content
+        label: 内容
+        type: fields
+        fields: [plan_id, seq, content_type, work_definition_id, inspection_plan_id, description, status]
+      - id: schedule
+        label: 调度
+        type: fields
+        fields: [pm_type, cycle_type, interval_days, interval_reading, meter_point_id, start_date, lead_time_days, extend_days, season_start, season_end, bypass_until]
+      - id: exec
+        label: 执行投影
+        type: fields
+        fields: [last_done_at, last_done_reading, parent_line_id, sequence_no, note]

@@ -113,7 +113,7 @@ fields:
     db_column: definition_kind
     required: true
     default: routing
-    description: 定义类型（工艺路线 / 配方 / 服务模板）
+    description: 定义类型（工艺路线 / 配方 / 服务模板 / 保养清单）
     enum_values:
       - value: routing
         label: 工艺路线
@@ -125,6 +125,10 @@ fields:
       - value: service_template
         label: 服务模板
         color: success
+      # [P0-3 2026-11-22] 资产域保养任务清单（maintenance task list）
+      - value: maintenance
+        label: 保养清单
+        color: info
     value_help:
       source:
         type: enum

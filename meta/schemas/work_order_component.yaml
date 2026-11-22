@@ -205,6 +205,105 @@ fields:
       widget: number
       editable: false
 
+  # [P0-5 2026-11-22] 领料实际：qty_issued − qty_returned ≤ qty_required × (1 + 超领容差)；
+  #   超领必须写 deviation_reason（I16/I17）。
+  - id: qty_issued
+    name: 已发出数量
+    type: number
+    db_column: qty_issued
+    required: true
+    default: 0
+    decimal_places: 4
+    description: 已发出数量（默认 0；工单释放后才可领料）
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 4
+    semantics:
+      meaning: 已发出数量
+      filterable: true
+      filter_type: number
+      filter_label: 已发出数量
+      filter_scope: local
+    ui:
+      widget: number
+      editable: false
+
+  - id: qty_returned
+    name: 已退回数量
+    type: number
+    db_column: qty_returned
+    required: true
+    default: 0
+    decimal_places: 4
+    description: 已退回数量（默认 0；退回冲减领料成本）
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 4
+    semantics:
+      meaning: 已退回数量
+      filterable: true
+      filter_type: number
+      filter_label: 已退回数量
+      filter_scope: local
+    ui:
+      widget: number
+      editable: false
+
+  - id: deviation_reason
+    name: 超领原因
+    type: string
+    db_column: deviation_reason
+    nullable: true
+    max_length: 200
+    description: 超领原因（实际领料超过需求容差时必填）
+    semantics:
+      meaning: 超领原因
+      data_category: text
+    ui:
+      widget: textarea
+
+  # [P0-5 成本前置 2026-11-22] 领料时快照单位成本，避免后续物料调价污染历史工单成本。
+  - id: issue_unit_cost
+    name: 领料单位成本
+    type: number
+    db_column: issue_unit_cost
+    nullable: true
+    decimal_places: 4
+    description: 领料时快照的单位成本（4 位小数）
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 4
+    semantics:
+      meaning: 领料单位成本
+    ui:
+      widget: number
+      editable: false
+
+  - id: issue_cost_amount
+    name: 领料成本金额
+    type: number
+    db_column: issue_cost_amount
+    required: true
+    default: 0
+    decimal_places: 4
+    description: 累计领料成本（发出 − 退回，按快照单位成本计算）
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 4
+    semantics:
+      meaning: 领料成本金额
+      filterable: true
+      filter_type: number
+      filter_label: 领料成本
+      filter_scope: local
+    ui:
+      widget: number
+      editable: false
+
   - id: optional_flag
     name: 可选组件
     type: boolean

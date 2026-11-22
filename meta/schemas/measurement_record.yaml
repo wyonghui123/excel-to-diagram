@@ -1,0 +1,564 @@
+# 测量观测（Measurement Record）—— 资产域 P0-3
+# 依据: docs/specs/spec-asset-p0-schema-2026-11-22.md §5
+#       docs/specs/spec-asset-management-domain-model-2026-11-22.md（I7/I8）
+#
+# 口径（已定，勿重复讨论）:
+#   ① 一条记录 = 一次观测事实；subject_* 是多态主体，不建数据库 FK。
+#   ② measuring_point_id 与 characteristic_id 至少一个非空（服务层校验）。
+#   ③ (subject_type, subject_id, measuring_point_id, characteristic_id, observed_at, source_ref)
+#      唯一（I7）；可空列在 SQLite 下 NULL 互不冲突，落实到服务层做非空组合校验。
+#   ④ is_rollover / logical_value 非空时：主体必须是 EQUIPMENT 且测点为 COUNTER（I8）。
+#   ⑤ 冲销 = 新增一行 reversal_of_id 指向原行 + 原行 is_reversed=1；
+#      已冲销行不可再被冲销（服务层）。
+#   ⑥ 本表是事件账，只增不改；不使用软删除。
+
+id: measurement_record
+name: 测量观测
+table_name: measurement_records
+description: 测量观测——一次读数事实（数值/文本/计数器逻辑值），支持冲销
+display_name_field: id
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 测量观测记录
+  category: fact
+  aliases:
+    - 读数
+    - 观测记录
+    - Measurement Record
+
+deletion_policy:
+  mode: restrict
+  restrict_on:
+    - table: measurement_records
+      foreign_key: reversal_of_id
+      message: 该观测已被冲销记录引用，禁止删除
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+  associate:
+    enabled: true
+  dissociate:
+    enabled: true
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: subject_type
+    name: 主体类型
+    type: string
+    db_column: subject_type
+    required: true
+    max_length: 20
+    description: 观测主体类型（多态）
+    enum_values:
+      - value: EQUIPMENT
+        label: 设备
+        color: primary
+      - value: LOCATION
+        label: 位置
+        color: success
+      - value: ITEM
+        label: 物料
+        color: info
+      - value: LOT
+        label: 批次
+        color: warning
+      - value: SUPPLIER
+        label: 供应商
+        color: purple
+      - value: ORDER
+        label: 订单
+        color: cyan
+      - value: WORK_ORDER
+        label: 工单
+        color: danger
+      - value: RESOURCE
+        label: 资源
+        color: info
+    semantics:
+      meaning: 观测主体类型
+      filterable: true
+      filter_type: enum
+      filter_label: 主体类型
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 归属
+      fieldGroupPosition: 10
+
+  - id: subject_id
+    name: 主体 ID
+    type: integer
+    db_column: subject_id
+    required: true
+    description: 观测主体 id（与 subject_type 联合定位）
+    semantics:
+      meaning: 观测主体 id
+    ui:
+      widget: number
+      fieldGroup: 归属
+      fieldGroupPosition: 20
+
+  - id: measuring_point_id
+    name: 测量点
+    type: integer
+    db_column: measuring_point_id
+    nullable: true
+    description: 测量点（与 characteristic_id 至少一个非空）
+    semantics:
+      meaning: 测量点引用
+      display:
+        type: association
+        target_type: measuring_point
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: measuring_point
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 测点编码
+            width: 140
+          - field: name
+            label: 测点名称
+            width: 220
+    ui:
+      widget: select
+      relation: measuring_point
+      multiple: false
+      clearable: true
+      fieldGroup: 归属
+      fieldGroupPosition: 30
+
+  - id: characteristic_id
+    name: 检验特性
+    type: integer
+    db_column: characteristic_id
+    nullable: true
+    description: 通用量定义（与 measuring_point_id 至少一个非空）
+    semantics:
+      meaning: 检验特性引用
+      display:
+        type: association
+        target_type: inspection_characteristic
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: inspection_characteristic
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 特性编码
+            width: 160
+          - field: name
+            label: 特性名称
+            width: 220
+    ui:
+      widget: select
+      relation: inspection_characteristic
+      multiple: false
+      clearable: true
+      fieldGroup: 归属
+      fieldGroupPosition: 40
+
+  - id: value_num
+    name: 数值
+    type: number
+    db_column: value_num
+    nullable: true
+    decimal_places: 4
+    description: 数值型读数
+    semantics:
+      meaning: 数值读数
+    ui:
+      widget: number
+      fieldGroup: 读数
+      fieldGroupPosition: 10
+
+  - id: value_text
+    name: 文本值
+    type: string
+    db_column: value_text
+    nullable: true
+    max_length: 200
+    description: 非数值型读数
+    semantics:
+      meaning: 文本读数
+      searchable: true
+    ui:
+      widget: input
+      fieldGroup: 读数
+      fieldGroupPosition: 20
+
+  - id: uom_id
+    name: 单位
+    type: integer
+    db_column: uom_id
+    nullable: true
+    description: 读数单位
+    semantics:
+      meaning: 读数单位引用
+      display:
+        type: association
+        target_type: uom
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: uom
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 单位编码
+            width: 140
+          - field: name
+            label: 单位名称
+            width: 180
+    ui:
+      widget: select
+      relation: uom
+      multiple: false
+      clearable: true
+      fieldGroup: 读数
+      fieldGroupPosition: 30
+
+  - id: observed_at
+    name: 观测时刻
+    type: datetime
+    db_column: observed_at
+    required: true
+    description: 观测发生时刻（业务时间）
+    semantics:
+      meaning: 观测时刻
+      filterable: true
+      filter_type: date
+      filter_label: 观测时刻
+    ui:
+      widget: datetime
+      fieldGroup: 读数
+      fieldGroupPosition: 40
+
+  - id: source
+    name: 来源
+    type: string
+    db_column: source
+    required: true
+    default: MANUAL
+    max_length: 20
+    description: 读数来源
+    enum_values:
+      - value: MANUAL
+        label: 手工录入
+        color: info
+        is_initial: true
+      - value: IOT
+        label: 物联采集
+        color: primary
+      - value: INSPECTION
+        label: 检验
+        color: success
+      - value: WORK_ORDER
+        label: 工单
+        color: warning
+      - value: API
+        label: 接口
+        color: purple
+    semantics:
+      meaning: 读数来源渠道
+      filterable: true
+      filter_type: enum
+      filter_label: 来源
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 来源
+      fieldGroupPosition: 10
+
+  - id: source_ref
+    name: 来源引用
+    type: string
+    db_column: source_ref
+    nullable: true
+    max_length: 64
+    description: 来源单据号或设备报文 id
+    semantics:
+      meaning: 来源单据/报文引用
+      searchable: true
+    ui:
+      widget: input
+      fieldGroup: 来源
+      fieldGroupPosition: 20
+
+  - id: is_rollover
+    name: 是否回卷
+    type: boolean
+    db_column: is_rollover
+    required: true
+    default: false
+    description: 计数器回卷标记（仅 COUNTER 测点）
+    semantics:
+      meaning: 本次读数是否发生回卷
+    ui:
+      widget: switch
+      fieldGroup: 计数器
+      fieldGroupPosition: 10
+
+  - id: logical_value
+    name: 逻辑读数
+    type: number
+    db_column: logical_value
+    nullable: true
+    decimal_places: 4
+    description: 计数器跨回卷累加后的逻辑值（仅 COUNTER 测点）
+    semantics:
+      meaning: 计数器逻辑累加值
+    ui:
+      widget: number
+      fieldGroup: 计数器
+      fieldGroupPosition: 20
+
+  - id: is_reversed
+    name: 已冲销
+    type: boolean
+    db_column: is_reversed
+    required: true
+    default: false
+    description: 该观测是否已被冲销
+    semantics:
+      meaning: 冲销标记
+      filterable: true
+      filter_type: boolean
+      filter_label: 已冲销
+    ui:
+      widget: switch
+      fieldGroup: 冲销
+      fieldGroupPosition: 10
+
+  - id: reversal_of_id
+    name: 被冲销记录
+    type: integer
+    db_column: reversal_of_id
+    nullable: true
+    description: 本行作为冲销行时，指向被冲销的原观测
+    semantics:
+      meaning: 被冲销观测引用
+      display:
+        type: association
+        target_type: measurement_record
+        display_field: id
+    value_help:
+      source:
+        type: bo
+        target_bo: measurement_record
+        value_field: id
+        display_field: id
+        apply_target_permissions: true
+        value_filter:
+          is_reversed: false
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{id}"
+        columns:
+          - field: id
+            label: 记录 ID
+            width: 120
+          - field: observed_at
+            label: 观测时刻
+            width: 180
+    ui:
+      widget: select
+      relation: measurement_record
+      multiple: false
+      clearable: true
+      fieldGroup: 冲销
+      fieldGroupPosition: 20
+
+  - id: entered_by
+    name: 录入人
+    type: integer
+    db_column: entered_by
+    nullable: true
+    description: 读数录入人
+    semantics:
+      meaning: 录入人引用
+      display:
+        type: association
+        target_type: employee
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: employee
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 工号
+            width: 140
+          - field: name
+            label: 姓名
+            width: 160
+    ui:
+      widget: select
+      relation: employee
+      multiple: false
+      clearable: true
+      fieldGroup: 来源
+      fieldGroupPosition: 30
+
+  - id: note
+    name: 备注
+    type: text
+    db_column: note
+    nullable: true
+    description: 备注
+    semantics:
+      meaning: 观测补充说明
+    ui:
+      widget: textarea
+      fieldGroup: 其他
+      fieldGroupPosition: 10
+
+indexes:
+  - fields: [subject_type, subject_id, measuring_point_id, characteristic_id, observed_at, source_ref]
+    name: uk_mr_obs
+    unique: true
+    description: 同一主体同一测点同一时刻同一来源唯一（I7；可空列需服务层补校验）
+  - fields: [subject_type, subject_id, observed_at]
+    name: ix_mr_subject
+  - fields: [measuring_point_id, observed_at]
+    name: ix_mr_point
+
+ui_view_config:
+  list:
+    detail_mode: drawer
+    title: 测量观测
+    columns:
+      - field: subject_type
+        width: 110
+        filterable: true
+        filter_type: select
+      - field: subject_id
+        width: 110
+      - field: measuring_point_id
+        width: 160
+      - field: value_num
+        width: 110
+      - field: value_text
+        width: 120
+      - field: observed_at
+        width: 170
+        sortable: true
+      - field: source
+        width: 100
+        filterable: true
+        filter_type: select
+      - field: is_reversed
+        width: 90
+    defaultSort:
+      field: observed_at
+      order: desc
+  form:
+    title: 测量观测
+    layout: vertical
+    sections:
+      - title: 归属
+        columns:
+          - fields: [subject_type, subject_id]
+          - fields: [measuring_point_id, characteristic_id]
+      - title: 读数
+        columns:
+          - fields: [value_num, value_text]
+          - fields: [uom_id, observed_at]
+      - title: 来源与计数器
+        columns:
+          - fields: [source, source_ref, entered_by]
+          - fields: [is_rollover, logical_value]
+      - title: 冲销
+        columns:
+          - fields: [is_reversed, reversal_of_id]
+          - fields: [note]
+  detail:
+    layout: tabs
+    title: "观测记录 {record.id}"
+    tabs:
+      - id: basic
+        label: 读数
+        type: fields
+        fields: [subject_type, subject_id, measuring_point_id, characteristic_id, value_num, value_text, uom_id, observed_at]
+      - id: source
+        label: 来源与冲销
+        type: fields
+        fields: [source, source_ref, entered_by, is_rollover, logical_value, is_reversed, reversal_of_id, note]

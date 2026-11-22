@@ -91,7 +91,7 @@ fields:
     required: true
     default: generic
     max_length: 30
-    description: quality/delivery/service/audit/compliance/generic
+    description: quality/delivery/service/audit/compliance/maintenance/generic
     enum_values:
       - value: quality
         label: 质量
@@ -103,6 +103,9 @@ fields:
         label: 审计
       - value: compliance
         label: 合规
+      # [P0-1 2026-11-22] 资产域维保：报修（MAINT_NOTIFICATION）/ 故障（MAINT_FAILURE）
+      - value: maintenance
+        label: 维保
       - value: generic
         label: 通用
     semantics:
@@ -307,6 +310,20 @@ fields:
     description: 1 时 resolved 后必须有已执行的 effectiveness_verify
     semantics:
       meaning: 关闭是否要求有效性验证
+    ui:
+      widget: switch
+
+  # [P0-6 2026-11-22] R8：默认存在未完成关联工单时禁止关闭；
+  #   MAINT_NOTIFICATION 可配 true（仅登记类报修）。
+  - id: allow_close_with_open_order
+    name: 允许带未完工单关闭
+    type: boolean
+    db_column: allow_close_with_open_order
+    required: true
+    default: false
+    description: 是否允许存在 open 关联工单时关闭（默认 false）
+    semantics:
+      meaning: 是否允许带未完工单关闭
     ui:
       widget: switch
 

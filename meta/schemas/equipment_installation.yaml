@@ -1,0 +1,419 @@
+# 设备安装使用期（Equipment Installation）—— 资产域 P0-2
+# 依据: docs/specs/spec-asset-p0-schema-2026-11-22.md §2
+#       docs/specs/spec-asset-management-domain-model-2026-11-22.md（I3/I4/I24）
+#
+# 口径（已定，勿重复讨论）:
+#   ① 一条记录 = 一段安装使用期；dismantled_at 为空即 active。
+#   ② 同一设备最多一条 active 记录（部分唯一 uk_install_active）；
+#      同一设备使用期不得重叠 —— 平台 indexes 无法表达 WHERE / 区间约束，
+#      由服务层守卫落（本文件不声明普通唯一索引，避免误伤历史记录）。
+#   ③ 目标位置仅 site / zone，且 location.serials_allowed 必须为真（服务层校验）。
+#   ④ 安装 / 拆卸与 equipment.location_id 投影回写在同一事务内完成。
+#   ⑤ 本表不设 org_scope：组织由 equipment.org_id 推导；跨法人调拨走 R5。
+
+id: equipment_installation
+name: 设备安装使用期
+table_name: equipment_installations
+description: 设备安装使用期——设备在某位置的占用区间（active = 未拆卸）
+display_name_field: id
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 设备安装使用期
+  category: fact
+  aliases:
+    - 安装记录
+    - 使用期
+    - Equipment Installation
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+  associate:
+    enabled: true
+  dissociate:
+    enabled: true
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: equipment_id
+    name: 设备
+    type: integer
+    db_column: equipment_id
+    required: true
+    description: 被安装的设备
+    semantics:
+      meaning: 设备引用
+      display:
+        type: association
+        target_type: equipment
+        display_field: equipment_no
+    value_help:
+      source:
+        type: bo
+        target_bo: equipment
+        value_field: id
+        display_field: equipment_no
+        code_field: equipment_no
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{equipment_no} - {name}"
+        columns:
+          - field: equipment_no
+            label: 设备编号
+            width: 180
+          - field: name
+            label: 设备名称
+            width: 220
+    ui:
+      widget: select
+      relation: equipment
+      multiple: false
+      fieldGroup: 安装
+      fieldGroupPosition: 10
+
+  - id: location_id
+    name: 安装位置
+    type: integer
+    db_column: location_id
+    required: true
+    description: 安装目标位置（仅 site / zone，且 serials_allowed 为真）
+    semantics:
+      meaning: 安装位置引用
+      display:
+        type: association
+        target_type: location
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: location
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+        value_filter:
+          location_type: [site, zone]
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 位置编码
+            width: 140
+          - field: location_type
+            label: 类型
+            width: 100
+          - field: name
+            label: 位置名称
+            width: 220
+    ui:
+      widget: select
+      relation: location
+      multiple: false
+      fieldGroup: 安装
+      fieldGroupPosition: 20
+
+  - id: installed_at
+    name: 安装时刻
+    type: datetime
+    db_column: installed_at
+    required: true
+    description: 安装生效时刻
+    semantics:
+      meaning: 安装时刻
+    ui:
+      widget: datetime
+      fieldGroup: 安装
+      fieldGroupPosition: 30
+
+  - id: dismantled_at
+    name: 拆卸时刻
+    type: datetime
+    db_column: dismantled_at
+    nullable: true
+    description: 拆卸时刻；空 = active 使用期
+    semantics:
+      meaning: 拆卸时刻（空 = 当前在用）
+      filterable: true
+      filter_type: date
+      filter_label: 拆卸时刻
+    ui:
+      widget: datetime
+      fieldGroup: 安装
+      fieldGroupPosition: 40
+
+  - id: installed_by
+    name: 安装人
+    type: integer
+    db_column: installed_by
+    nullable: true
+    description: 安装执行人（员工）
+    semantics:
+      meaning: 安装人引用
+      display:
+        type: association
+        target_type: employee
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: employee
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 工号
+            width: 140
+          - field: name
+            label: 姓名
+            width: 160
+    ui:
+      widget: select
+      relation: employee
+      multiple: false
+      clearable: true
+      fieldGroup: 执行
+      fieldGroupPosition: 10
+
+  - id: dismantled_by
+    name: 拆卸人
+    type: integer
+    db_column: dismantled_by
+    nullable: true
+    description: 拆卸执行人（员工）
+    semantics:
+      meaning: 拆卸人引用
+      display:
+        type: association
+        target_type: employee
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: employee
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 工号
+            width: 140
+          - field: name
+            label: 姓名
+            width: 160
+    ui:
+      widget: select
+      relation: employee
+      multiple: false
+      clearable: true
+      fieldGroup: 执行
+      fieldGroupPosition: 20
+
+  - id: reason_code
+    name: 安装/拆卸原因
+    type: string
+    db_column: reason_code
+    nullable: true
+    max_length: 32
+    description: 安装或拆卸原因码（可配置）
+    semantics:
+      meaning: 安装/拆卸原因
+    ui:
+      widget: input
+      fieldGroup: 执行
+      fieldGroupPosition: 30
+
+  - id: work_order_id
+    name: 来源工单
+    type: integer
+    db_column: work_order_id
+    nullable: true
+    description: 触发安装/拆卸的工单（可选）
+    semantics:
+      meaning: 来源工单引用
+      display:
+        type: association
+        target_type: work_order
+        display_field: work_order_no
+    value_help:
+      source:
+        type: bo
+        target_bo: work_order
+        value_field: id
+        display_field: work_order_no
+        code_field: work_order_no
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{work_order_no}"
+        columns:
+          - field: work_order_no
+            label: 工单号
+            width: 180
+    ui:
+      widget: select
+      relation: work_order
+      multiple: false
+      clearable: true
+      fieldGroup: 执行
+      fieldGroupPosition: 40
+
+  - id: source_type
+    name: 来源类型
+    type: string
+    db_column: source_type
+    required: true
+    default: MANUAL
+    max_length: 20
+    description: 安装来源（手工/调拨/采购/维修）
+    enum_values:
+      - value: MANUAL
+        label: 手工
+        color: info
+        is_initial: true
+      - value: TRANSFER
+        label: 调拨
+        color: primary
+      - value: PURCHASE
+        label: 采购
+        color: success
+      - value: REPAIR
+        label: 维修
+        color: warning
+    semantics:
+      meaning: 安装记录来源类型
+      filterable: true
+      filter_type: enum
+      filter_label: 来源类型
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 执行
+      fieldGroupPosition: 50
+
+  - id: note
+    name: 备注
+    type: text
+    db_column: note
+    nullable: true
+    description: 备注
+    semantics:
+      meaning: 安装使用期补充说明
+    ui:
+      widget: textarea
+      fieldGroup: 其他
+      fieldGroupPosition: 10
+
+# 部分唯一（服务层守卫）：uk_install_active(equipment_id) WHERE dismantled_at IS NULL
+indexes:
+  - fields: [location_id, dismantled_at]
+    name: ix_install_location
+  - fields: [equipment_id, installed_at, dismantled_at]
+    name: ix_install_period
+
+ui_view_config:
+  list:
+    detail_mode: drawer
+    title: 设备安装使用期
+    columns:
+      - field: equipment_id
+        width: 200
+      - field: location_id
+        width: 180
+      - field: installed_at
+        width: 160
+      - field: dismantled_at
+        width: 160
+      - field: source_type
+        width: 100
+        filterable: true
+        filter_type: select
+    defaultSort:
+      field: installed_at
+      order: desc
+  form:
+    title: 设备安装使用期
+    layout: vertical
+    sections:
+      - title: 安装
+        columns:
+          - fields: [equipment_id, location_id]
+          - fields: [installed_at, dismantled_at]
+      - title: 执行
+        columns:
+          - fields: [installed_by, dismantled_by]
+          - fields: [work_order_id, source_type]
+          - fields: [reason_code, note]
+  detail:
+    layout: tabs
+    title: "安装记录 {record.id}"
+    tabs:
+      - id: basic
+        label: 安装
+        type: fields
+        fields: [equipment_id, location_id, installed_at, dismantled_at]
+      - id: exec
+        label: 执行
+        type: fields
+        fields: [installed_by, dismantled_by, work_order_id, source_type, reason_code, note]

@@ -1,0 +1,759 @@
+# 设备主数据（Equipment）—— 资产域 P0-2
+# 依据: docs/specs/spec-asset-p0-schema-2026-11-22.md §1
+#       docs/specs/spec-asset-management-domain-model-2026-11-22.md（I1/I2/I5/I22）
+#       docs/specs/decision-asset-p0-2026-11-22.md（R3/R5/R7/R8）
+#
+# 口径（已定，勿重复讨论）:
+#   ① equipment_no 唯一且不可改；编号序列 EQUIPMENT_NO = EQ-{DATE:yyyy}-{SEQ:6}。
+#   ② lifecycle_status 是设备生命周期真相；operational_status 是运行态投影。
+#   ③ location_id 是安装投影：只由 equipment_installation 服务在同一事务回写，
+#      设备表单不得直接编辑。
+#   ④ serial_number_id / resource_id 可空但唯一；填 serial 时必须与 item 同物料（I5）。
+#   ⑤ parent_equipment_id 必须同组织且禁止成环（I22）。
+#   ⑥ 退役（RETIRED/SCRAPPED）前置：无 active 安装、无未关闭工单、无未关闭 case（服务层）。
+
+id: equipment
+name: 设备
+table_name: equipment
+description: 设备主数据——可安装、可维护、可退役的物理资产（生产设备/设施/车辆/工装/IT/仪表）
+display_name_field: name
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 设备
+  category: core_entity
+  business_key: [equipment_no]
+  display_name_field: name
+  aliases:
+    - 设备
+    - 设备主数据
+    - 资产
+    - Equipment
+
+deletion_policy:
+  mode: restrict
+  restrict_on:
+    - table: equipment_installations
+      foreign_key: equipment_id
+      message: 该设备存在安装使用期记录，请先处理安装记录后再删除
+    - table: equipment_bom_lines
+      foreign_key: equipment_id
+      message: 该设备存在实际装配记录，请先处理装配行后再删除
+    - table: equipment
+      foreign_key: parent_equipment_id
+      message: 该设备仍被其他设备作为父设备引用，请先处理子设备
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+  associate:
+    enabled: true
+  dissociate:
+    enabled: true
+
+org_scope:
+  mode: direct
+  field: org_id
+  write_check: true
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: equipment_no
+    name: 设备编号
+    type: string
+    db_column: equipment_no
+    required: true
+    unique: true
+    max_length: 32
+    description: 设备唯一编号（EQUIPMENT_NO 序列生成，创建后不可修改）
+    semantics:
+      meaning: 设备业务标识
+      business_key: true
+      immutable: true
+      data_category: code
+      searchable: true
+    ui:
+      widget: input
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+
+  - id: name
+    name: 设备名称
+    type: string
+    db_column: name
+    required: true
+    max_length: 200
+    description: 设备显示名称
+    semantics:
+      meaning: 设备显示名称
+      display_name: true
+      data_category: text
+      searchable: true
+    ui:
+      widget: input
+      fieldGroup: 基本信息
+      fieldGroupPosition: 20
+
+  - id: asset_class
+    name: 设备类别
+    type: string
+    db_column: asset_class
+    required: true
+    description: 设备类别（生产/设施/车辆/工装/IT/仪表）
+    enum_values:
+      - value: PRODUCTION
+        label: 生产设备
+        color: primary
+      - value: FACILITY
+        label: 设施
+        color: success
+      - value: VEHICLE
+        label: 车辆
+        color: info
+      - value: TOOL
+        label: 工装
+        color: warning
+      - value: IT
+        label: IT 设备
+        color: purple
+      - value: METER
+        label: 仪表
+        color: cyan
+    semantics:
+      meaning: 设备类别
+      filterable: true
+      filter_type: enum
+      filter_label: 设备类别
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 基本信息
+      fieldGroupPosition: 30
+
+  - id: criticality
+    name: 关键度
+    type: string
+    db_column: criticality
+    nullable: true
+    max_length: 2
+    description: 关键度（A/B/C）；用于维保优先级
+    enum_values:
+      - value: A
+        label: A（关键）
+        color: danger
+      - value: B
+        label: B（重要）
+        color: warning
+      - value: C
+        label: C（一般）
+        color: info
+    semantics:
+      meaning: 设备关键度分级
+      filterable: true
+      filter_type: enum
+      filter_label: 关键度
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 基本信息
+      fieldGroupPosition: 40
+
+  - id: lifecycle_status
+    name: 生命周期状态
+    type: string
+    db_column: lifecycle_status
+    required: true
+    default: DRAFT
+    max_length: 20
+    description: 生命周期状态（草稿/已安装/在用/退役/报废）
+    enum_values:
+      - value: DRAFT
+        label: 草稿
+        color: info
+        category: draft
+        is_initial: true
+      - value: INSTALLED
+        label: 已安装
+        color: primary
+        category: active
+      - value: IN_SERVICE
+        label: 在用
+        color: success
+        category: active
+      - value: RETIRED
+        label: 退役
+        color: warning
+        category: inactive
+      - value: SCRAPPED
+        label: 报废
+        color: danger
+        category: inactive
+    semantics:
+      meaning: 设备生命周期状态（真相字段）
+      filterable: true
+      filter_type: enum
+      filter_label: 生命周期状态
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 状态
+      fieldGroupPosition: 10
+
+  # 投影字段：由运行/维保事件回写，不作为录入真源
+  - id: operational_status
+    name: 运行状态
+    type: string
+    db_column: operational_status
+    nullable: true
+    max_length: 16
+    description: 运行状态（投影：运行/空闲/停机/维保中）
+    enum_values:
+      - value: RUNNING
+        label: 运行
+        color: success
+      - value: IDLE
+        label: 空闲
+        color: info
+      - value: DOWN
+        label: 停机
+        color: danger
+      - value: MAINTENANCE
+        label: 维保中
+        color: warning
+    semantics:
+      meaning: 设备运行状态（投影字段）
+      filterable: true
+      filter_type: enum
+      filter_label: 运行状态
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 状态
+      fieldGroupPosition: 20
+
+  - id: org_id
+    name: 运维组织
+    type: integer
+    db_column: org_id
+    required: true
+    description: 设备运维归属组织（跨法人禁止直接改）
+    semantics:
+      meaning: 设备运维组织
+      display:
+        type: association
+        target_type: org
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: org
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+        value_filter:
+          status: active
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 组织编码
+            width: 140
+          - field: name
+            label: 组织名称
+            width: 220
+    ui:
+      widget: select
+      relation: org
+      multiple: false
+      fieldGroup: 归属
+      fieldGroupPosition: 10
+
+  # 投影字段：只由安装服务在同一事务回写，表单只读
+  - id: location_id
+    name: 当前安装位置
+    type: integer
+    db_column: location_id
+    nullable: true
+    description: 当前安装位置（安装使用期投影，只由安装服务回写）
+    semantics:
+      meaning: 当前安装位置（投影字段）
+      display:
+        type: association
+        target_type: location
+        display_field: name
+        placeholder: "未安装"
+    value_help:
+      source:
+        type: bo
+        target_bo: location
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 位置编码
+            width: 140
+          - field: location_type
+            label: 类型
+            width: 100
+          - field: name
+            label: 位置名称
+            width: 220
+    ui:
+      widget: select
+      relation: location
+      multiple: false
+      fieldGroup: 归属
+      fieldGroupPosition: 20
+
+  - id: parent_equipment_id
+    name: 父设备
+    type: integer
+    db_column: parent_equipment_id
+    nullable: true
+    description: 父设备；必须同组织，禁止成环
+    semantics:
+      meaning: 父设备引用（层级装配）
+      hierarchy_field: parent
+      display:
+        type: association
+        target_type: equipment
+        display_field: equipment_no
+        placeholder: "无父设备"
+    value_help:
+      source:
+        type: bo
+        target_bo: equipment
+        value_field: id
+        display_field: equipment_no
+        code_field: equipment_no
+        apply_target_permissions: true
+        hierarchy:
+          enabled: true
+          parent_field: parent_equipment_id
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        exclude_self: true
+      presentation:
+        result_type: dialog
+        display_mode: tree
+        display_format: "{equipment_no} - {name}"
+        columns:
+          - field: equipment_no
+            label: 设备编号
+            width: 180
+          - field: name
+            label: 设备名称
+            width: 220
+    ui:
+      widget: select
+      relation: equipment
+      multiple: false
+      clearable: true
+      fieldGroup: 归属
+      fieldGroupPosition: 30
+
+  - id: item_id
+    name: 型号物料
+    type: integer
+    db_column: item_id
+    nullable: true
+    description: 型号物料（设施/建筑类设备可为空，I2）
+    semantics:
+      meaning: 设备型号物料
+      display:
+        type: association
+        target_type: item
+        display_field: name
+        placeholder: "设施/建筑可空"
+    value_help:
+      source:
+        type: bo
+        target_bo: item
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 物料编码
+            width: 160
+          - field: name
+            label: 物料名称
+            width: 240
+    ui:
+      widget: select
+      relation: item
+      multiple: false
+      clearable: true
+      fieldGroup: 型号
+      fieldGroupPosition: 10
+
+  - id: serial_number_id
+    name: 序列号
+    type: integer
+    db_column: serial_number_id
+    nullable: true
+    unique: true
+    description: 设备序列号（唯一；填写时必须与型号物料同物料，I5）
+    semantics:
+      meaning: 设备序列号主档引用
+      display:
+        type: association
+        target_type: serial_number
+        display_field: serial_no
+        placeholder: "无序列主数据"
+    value_help:
+      source:
+        type: bo
+        target_bo: serial_number
+        value_field: id
+        display_field: serial_no
+        code_field: serial_no
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{serial_no}"
+        columns:
+          - field: serial_no
+            label: 序列号
+            width: 200
+    ui:
+      widget: select
+      relation: serial_number
+      multiple: false
+      clearable: true
+      fieldGroup: 型号
+      fieldGroupPosition: 20
+
+  - id: resource_id
+    name: 调度资源
+    type: integer
+    db_column: resource_id
+    nullable: true
+    unique: true
+    description: 对应调度资源（resource_kind=equipment；唯一）
+    semantics:
+      meaning: 设备在统一资源模型中的调度身份
+      display:
+        type: association
+        target_type: resource
+        display_field: name
+        placeholder: "未接入调度"
+    value_help:
+      source:
+        type: bo
+        target_bo: resource
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 资源编码
+            width: 160
+          - field: name
+            label: 资源名称
+            width: 220
+    ui:
+      widget: select
+      relation: resource
+      multiple: false
+      clearable: true
+      fieldGroup: 型号
+      fieldGroupPosition: 30
+
+  - id: manufacturer
+    name: 制造商
+    type: string
+    db_column: manufacturer
+    nullable: true
+    max_length: 200
+    description: 制造商名称
+    semantics:
+      meaning: 设备制造商
+      searchable: true
+    ui:
+      widget: input
+      fieldGroup: 出厂信息
+      fieldGroupPosition: 10
+
+  - id: model_no
+    name: 型号
+    type: string
+    db_column: model_no
+    nullable: true
+    max_length: 100
+    description: 厂商标称型号
+    semantics:
+      meaning: 厂商标称型号
+      searchable: true
+    ui:
+      widget: input
+      fieldGroup: 出厂信息
+      fieldGroupPosition: 20
+
+  - id: serial_no_text
+    name: 外部序列文本
+    type: string
+    db_column: serial_no_text
+    nullable: true
+    max_length: 100
+    description: 外部序列文本（无序列号主数据时使用）
+    semantics:
+      meaning: 厂商标称序列号文本
+      searchable: true
+    ui:
+      widget: input
+      fieldGroup: 出厂信息
+      fieldGroupPosition: 30
+
+  - id: manufacture_date
+    name: 出厂日期
+    type: date
+    db_column: manufacture_date
+    nullable: true
+    description: 设备出厂日期
+    semantics:
+      meaning: 出厂日期
+    ui:
+      widget: date
+      fieldGroup: 出厂信息
+      fieldGroupPosition: 40
+
+  - id: commission_date
+    name: 投运日期
+    type: date
+    db_column: commission_date
+    nullable: true
+    description: 设备投运日期
+    semantics:
+      meaning: 投运日期
+    ui:
+      widget: date
+      fieldGroup: 投运与保修
+      fieldGroupPosition: 10
+
+  - id: warranty_start
+    name: 保修开始
+    type: date
+    db_column: warranty_start
+    nullable: true
+    description: 保修期开始日期（P1 由 warranty_coverage 替代）
+    semantics:
+      meaning: 保修期开始
+    ui:
+      widget: date
+      fieldGroup: 投运与保修
+      fieldGroupPosition: 20
+
+  - id: warranty_end
+    name: 保修结束
+    type: date
+    db_column: warranty_end
+    nullable: true
+    description: 保修期结束日期（P1 由 warranty_coverage 替代）
+    semantics:
+      meaning: 保修期结束
+    ui:
+      widget: date
+      fieldGroup: 投运与保修
+      fieldGroupPosition: 30
+
+  - id: retirement_date
+    name: 退役日期
+    type: date
+    db_column: retirement_date
+    nullable: true
+    description: 退役日期（RETIRED/SCRAPPED 时填写）
+    semantics:
+      meaning: 退役日期
+    ui:
+      widget: date
+      fieldGroup: 退役
+      fieldGroupPosition: 10
+
+  - id: retirement_reason
+    name: 退役原因
+    type: string
+    db_column: retirement_reason
+    nullable: true
+    max_length: 200
+    description: 退役原因
+    semantics:
+      meaning: 退役原因
+    ui:
+      widget: input
+      fieldGroup: 退役
+      fieldGroupPosition: 20
+
+  - id: note
+    name: 备注
+    type: text
+    db_column: note
+    nullable: true
+    description: 备注
+    semantics:
+      meaning: 设备补充说明
+      searchable: true
+    ui:
+      widget: textarea
+      fieldGroup: 其他
+      fieldGroupPosition: 10
+
+indexes:
+  - fields: [equipment_no]
+    name: uk_equipment_no
+    unique: true
+    description: 设备编号全局唯一
+  - fields: [serial_number_id]
+    name: uk_equipment_serial
+    unique: true
+    description: 一个序列号最多对应一台设备（可空，NULL 不冲突）
+  - fields: [resource_id]
+    name: uk_equipment_resource
+    unique: true
+    description: 一个调度资源最多对应一台设备（可空，NULL 不冲突）
+  - fields: [org_id, lifecycle_status]
+    name: ix_equipment_org_status
+  - fields: [parent_equipment_id]
+    name: ix_equipment_parent
+  - fields: [location_id]
+    name: ix_equipment_location
+
+# 编号序列：EQ-{DATE:yyyy}-{SEQ:6}（spec §14.1）
+seeds:
+  numbering:
+    code: EQUIPMENT_NO
+    name: 设备编号
+    pattern: 'EQ-{DATE:yyyy}-{SEQ:6}'
+    date_field: created_at
+    start_value: 1
+    on_exhaust: error
+
+ui_view_config:
+  list:
+    detail_mode: drawer
+    title: 设备
+    columns:
+      - field: equipment_no
+        width: 180
+        sortable: true
+      - field: name
+        width: 220
+        sortable: true
+      - field: asset_class
+        width: 120
+        filterable: true
+        filter_type: select
+      - field: criticality
+        width: 90
+      - field: lifecycle_status
+        width: 110
+        filterable: true
+        filter_type: select
+      - field: location_id
+        width: 160
+      - field: org_id
+        width: 160
+    searchFields: [equipment_no, name, serial_no_text]
+    defaultSort:
+      field: equipment_no
+      order: asc
+  form:
+    title: 设备
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [equipment_no, name]
+          - fields: [asset_class, criticality]
+          - fields: [lifecycle_status, operational_status]
+          - fields: [org_id, parent_equipment_id]
+      - title: 型号与序列
+        columns:
+          - fields: [item_id, serial_number_id]
+          - fields: [resource_id, location_id]
+          - fields: [manufacturer, model_no]
+          - fields: [serial_no_text, manufacture_date]
+      - title: 投运与退役
+        columns:
+          - fields: [commission_date, warranty_start, warranty_end]
+          - fields: [retirement_date, retirement_reason]
+          - fields: [note]
+  detail:
+    layout: tabs
+    title: "{record.name} 详情"
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields: [equipment_no, name, asset_class, criticality, lifecycle_status, operational_status, org_id, location_id, parent_equipment_id]
+      - id: model
+        label: 型号与序列
+        type: fields
+        fields: [item_id, serial_number_id, resource_id, manufacturer, model_no, serial_no_text, manufacture_date]
+      - id: lifecycle
+        label: 投运与退役
+        type: fields
+        fields: [commission_date, warranty_start, warranty_end, retirement_date, retirement_reason, note]

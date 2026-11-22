@@ -1,0 +1,452 @@
+# 作业计划到期预测 (Work Plan Forecast) —— 资产域 P0-3 收口
+# 依据: docs/specs/spec-asset-p0-schema-2026-11-22.md §9（原 maintenance_forecast）
+#       docs/specs/plan-asset-management-p0-implementation-2026-11-22.md §12.2
+#
+# 定位: 计划行到期的运行时投影。由 work_plan_tick 按日历/读数/季节计算后写入，
+#       是"计划 → 工单"的唯一入口；转换后回写 work_order_id。
+#
+# 命名说明: R9 已把 maintenance_plan / maintenance_item 泛化为 work_plan / work_plan_line，
+#           预测表随之命名 work_plan_forecast，挂 work_plan_line_id（D1）。
+#
+# 口径（已定）:
+#   ① (work_plan_line_id, due_at) 唯一，重复扫描不产生重复预测（I11）。
+#   ② work_order_id 唯一；CONVERTED 必填，其余状态必须为空（I12）。
+#   ③ 一行计划行可有多个未来预测，但同一到期日只能一条。
+#   ④ 本表不保存 cron/next_run_at（技术调度归作业框架）。
+
+id: work_plan_forecast
+name: 到期预测
+table_name: work_plan_forecasts
+description: 作业计划行到期预测（计划转工单的幂等入口）
+display_name_field: id
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 作业计划到期预测
+  category: business_document
+  business_key: []
+  aliases:
+    - 到期预测
+    - 保养预测
+    - Work Plan Forecast
+
+deletion_policy:
+  mode: restrict
+  restrict_on:
+    - table: work_orders
+      foreign_key: forecast_id
+      message: 该预测已生成工单，不能删除
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+  associate:
+    enabled: true
+  dissociate:
+    enabled: true
+
+org_scope:
+  mode: direct
+  field: org_id
+  write_check: true
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: work_plan_line_id
+    name: 计划行
+    type: integer
+    db_column: work_plan_line_id
+    required: true
+    description: 到期来源计划行
+    semantics:
+      meaning: 来源计划行
+      display:
+        type: association
+        target_type: work_plan_line
+        display_field: description
+      filterable: true
+      filter_type: relation
+      filter_label: 计划行
+      filter_scope: local
+    value_help:
+      source:
+        type: bo
+        target_bo: work_plan_line
+        value_field: id
+        display_field: description
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{description}"
+        columns:
+          - field: seq
+            label: 行号
+            width: 80
+          - field: description
+            label: 作业内容
+            width: 260
+    ui:
+      widget: select
+      relation: work_plan_line
+      multiple: false
+
+  - id: due_at
+    name: 到期日
+    type: date
+    db_column: due_at
+    required: true
+    description: 计划到期日（与 plan_line 同到期日唯一）
+    semantics:
+      meaning: 到期日
+      filterable: true
+      filter_type: date
+      filter_label: 到期日
+      filter_scope: local
+    ui:
+      widget: date
+
+  - id: due_reading
+    name: 到期读数
+    type: number
+    db_column: due_reading
+    nullable: true
+    decimal_places: 4
+    description: 计量型计划的到期读数
+    semantics:
+      meaning: 到期读数
+    ui:
+      widget: number
+
+  - id: forecast_type
+    name: 预测类型
+    type: string
+    db_column: forecast_type
+    required: true
+    max_length: 16
+    description: 到期计算方式
+    enum_values:
+      - value: CALENDAR
+        label: 日历
+        color: primary
+        category: active
+        is_initial: true
+      - value: METER
+        label: 计量
+        color: info
+        category: active
+      - value: SEASON
+        label: 季节
+        color: info
+        category: active
+      - value: MANUAL
+        label: 手工
+        color: warning
+        category: active
+    semantics:
+      meaning: 预测类型
+      filterable: true
+      filter_type: enum
+      filter_label: 预测类型
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    default: PLANNED
+    max_length: 16
+    description: 预测状态（PLANNED/CONVERTED/SKIPPED/CANCELLED）
+    enum_values:
+      - value: PLANNED
+        label: 待转换
+        color: primary
+        category: active
+        is_initial: true
+      - value: CONVERTED
+        label: 已转工单
+        color: success
+        category: active
+      - value: SKIPPED
+        label: 已跳过
+        color: warning
+        category: active
+      - value: CANCELLED
+        label: 已取消
+        color: info
+        category: active
+    semantics:
+      meaning: 预测状态
+      filterable: true
+      filter_type: enum
+      filter_label: 状态
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: work_order_id
+    name: 生成工单
+    type: integer
+    db_column: work_order_id
+    nullable: true
+    unique: true
+    description: 转换后回写；CONVERTED 必填，其余为空
+    semantics:
+      meaning: 生成的工单
+      display:
+        type: association
+        target_type: work_order
+        display_field: work_order_no
+      filterable: true
+      filter_type: relation
+      filter_label: 生成工单
+      filter_scope: local
+    ui:
+      widget: select
+      relation: work_order
+      editable: false
+      clearable: true
+
+  - id: generated_at
+    name: 生成时刻
+    type: datetime
+    db_column: generated_at
+    required: true
+    description: 预测行生成时刻（扫描批次时间）
+    semantics:
+      meaning: 生成时刻
+    ui:
+      widget: datetime
+      editable: false
+
+  - id: window_start
+    name: 窗口起
+    type: date
+    db_column: window_start
+    nullable: true
+    description: 允许生成工单的窗口起始
+    semantics:
+      meaning: 计划窗口起
+    ui:
+      widget: date
+
+  - id: window_end
+    name: 窗口止
+    type: date
+    db_column: window_end
+    nullable: true
+    description: 允许生成工单的窗口截止
+    semantics:
+      meaning: 计划窗口止
+    ui:
+      widget: date
+
+  - id: is_extended
+    name: 已延伸
+    type: boolean
+    db_column: is_extended
+    required: true
+    default: false
+    description: 是否使用延伸窗口
+    semantics:
+      meaning: 是否延伸
+    ui:
+      widget: switch
+
+  - id: extended_due_at
+    name: 延伸到期日
+    type: date
+    db_column: extended_due_at
+    nullable: true
+    description: 延伸后到期日（≥ due_at）
+    semantics:
+      meaning: 延伸后到期日
+    ui:
+      widget: date
+
+  - id: note
+    name: 备注
+    type: string
+    db_column: note
+    nullable: true
+    max_length: 500
+    description: 跳过 / 异常原因
+    semantics:
+      meaning: 备注
+    ui:
+      widget: textarea
+
+  - id: org_id
+    name: 归属组织
+    type: integer
+    db_column: org_id
+    required: true
+    description: 预测归属组织
+    semantics:
+      meaning: 归属组织
+      display:
+        type: association
+        target_type: org
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: org
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+        value_filter:
+          status: active
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 组织编码
+            width: 150
+          - field: name
+            label: 组织名称
+            width: 220
+    ui:
+      widget: select
+      relation: org
+      hidden_in_form: true
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [work_plan_line_id, due_at]
+    unique: true
+    name: uk_wpf_line_due
+  - fields: [work_order_id]
+    unique: true
+    name: uk_wpf_wo
+  - fields: [status, due_at]
+    name: ix_wpf_status_due
+
+relations:
+  - id: work_plan_forecast_to_line
+    name: 计划行
+    type: reference
+    target: work_plan_line
+    source_field: work_plan_line_id
+    target_field: id
+    cardinality: N:1
+    description: 来源计划行引用（真外键）
+  - id: work_plan_forecast_to_work_order
+    name: 生成工单
+    type: reference
+    target: work_order
+    source_field: work_order_id
+    target_field: id
+    cardinality: N:1
+    description: 转换后的工单引用（唯一）
+  - id: work_plan_forecast_to_org
+    name: 归属组织
+    type: reference
+    target: org
+    source_field: org_id
+    target_field: id
+    cardinality: N:1
+    description: 组织引用（真外键）
+
+ui_view_config:
+  list:
+    title: 到期预测
+    columns:
+      - field: work_plan_line_id
+        width: 220
+        filterable: true
+        filter_type: select
+      - field: due_at
+        width: 120
+      - field: forecast_type
+        width: 100
+      - field: status
+        width: 110
+      - field: work_order_id
+        width: 180
+      - field: extended_due_at
+        width: 120
+    defaultSort:
+      field: due_at
+      order: asc
+  form:
+    title: 到期预测
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [work_plan_line_id, forecast_type]
+          - fields: [due_at, due_reading]
+          - fields: [status, work_order_id]
+          - fields: [window_start, window_end]
+          - fields: [is_extended, extended_due_at]
+          - fields: [note]
+  detail:
+    facets:
+      - title: 基本信息
+        id: work_plan_forecast_basic
+        type: fieldGroup
+        fields:
+          - work_plan_line_id
+          - due_at
+          - due_reading
+          - forecast_type
+          - status
+          - work_order_id
+          - generated_at
+          - window_start
+          - window_end
+          - is_extended
+          - extended_due_at
+          - note

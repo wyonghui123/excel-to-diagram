@@ -190,6 +190,78 @@ fields:
     ui:
       widget: number
 
+  # [P0-5 2026-11-22] 完成确认点：TECO 需所有 count_point 工序确认（I18）。
+  - id: count_point
+    name: 完成确认点
+    type: boolean
+    db_column: count_point
+    required: true
+    default: false
+    description: 是否完成确认点（技术完成需 count point 全确认）
+    semantics:
+      meaning: 完成确认点标记
+      filterable: true
+      filter_type: boolean
+      filter_label: 完成确认点
+      filter_scope: local
+    ui:
+      widget: switch
+
+  # [P0-5 2026-11-22] 工序控制码（如 PM01 / TECO 前的关卡码），可空。
+  - id: control_key
+    name: 工序控制码
+    type: string
+    db_column: control_key
+    nullable: true
+    max_length: 16
+    description: 工序控制码（如 PM01；可空）
+    semantics:
+      meaning: 工序控制码
+      data_category: code
+      filterable: true
+      filter_type: string
+      filter_label: 控制码
+      filter_scope: local
+    ui:
+      widget: input
+
+  - id: planned_duration_minutes
+    name: 计划工时
+    type: integer
+    db_column: planned_duration_minutes
+    nullable: true
+    description: 计划工时（分钟）
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 0
+    semantics:
+      meaning: 计划工时（分钟）
+    ui:
+      widget: number
+
+  - id: qty_confirmed
+    name: 已确认数量
+    type: number
+    db_column: qty_confirmed
+    required: true
+    default: 0
+    decimal_places: 4
+    description: 已确认数量（默认 0；累计不超工序计划量）
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 4
+    semantics:
+      meaning: 已确认数量
+      filterable: true
+      filter_type: number
+      filter_label: 已确认数量
+      filter_scope: local
+    ui:
+      widget: number
+      editable: false
+
   # [P2a 2026-11-01] 技能要求改为主数据引用（skill）；可空。
   - id: required_skill_id
     name: 所需技能

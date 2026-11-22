@@ -84,7 +84,7 @@ fields:
     db_column: relation
     required: true
     max_length: 30
-    description: counterparty_document/finance_document/claim/inventory_txn/service_request/other
+    description: counterparty_document/finance_document/claim/inventory_txn/service_request/work_order/other
     enum_values:
       - value: counterparty_document
         label: 对方单据
@@ -96,6 +96,9 @@ fields:
         label: 库存事务
       - value: service_request
         label: 服务受理单
+      # [P0-1 2026-11-22] 资产域：case ↔ 维修工单溯源
+      - value: work_order
+        label: 维修工单
       - value: other
         label: 其他
     semantics:

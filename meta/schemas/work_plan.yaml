@@ -1,0 +1,587 @@
+# 作业计划（Work Plan）—— 资产域 P0-4（由 maintenance_plan 泛化）
+# 依据: docs/specs/spec-asset-p0-schema-2026-11-22.md §7（修订）
+#       docs/specs/asset-p0-schema-exec-2026-11-22/spec.md §3.7
+#       docs/specs/spec-background-job-infrastructure-2026-11-10.md（技术调度分工）
+#
+# 定位: 一张通用的"作业计划头"，覆盖维修/点检/检测/质检/盘点/校准。
+#   计划只描述"何时该做什么"，不执行；到期由 work_plan_tick 作业扫描，
+#   按 generation_key=(plan_id, window_start) 幂等生成执行单据。
+#
+# 口径（已定，勿重复讨论）:
+#   ① 不按每个计划建 cron：技术侧只注册一个 work_plan_tick（见 spec §1 分工）。
+#   ② 计划 ≠ 调度作业：cron/next_run_at 属技术层；提前期、叫料窗口、错过补偿属本表。
+#   ③ 覆盖对象走 work_plan_target 多态，不用 coverage_type + 三个可空列。
+#   ④ 作业内容走 work_plan_line：优先引用 work_definition；质检可引用 inspection_plan。
+#   ⑤ 盘点只生成 inventory_count，不把盘点语义并入 work_order。
+#   ⑥ 本表不保存执行状态；执行状态在 work_order / inventory_count。
+
+id: work_plan
+name: 作业计划
+table_name: work_plans
+description: 作业计划头——维修/点检/检测/质检/盘点/校准的通用排程壳
+display_name_field: name
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 作业计划
+  category: core_entity
+  business_key: [plan_no]
+  display_name_field: name
+  aliases:
+    - 作业计划
+    - 工作计划
+    - 维修计划
+    - 保养计划
+    - Work Plan
+
+deletion_policy:
+  mode: restrict
+  restrict_on:
+    - table: work_plan_targets
+      foreign_key: plan_id
+      message: 该计划仍有覆盖对象，请先删除计划对象后再删除
+    - table: work_plan_lines
+      foreign_key: plan_id
+      message: 该计划仍有作业行，请先删除作业行后再删除
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+  associate:
+    enabled: true
+  dissociate:
+    enabled: true
+
+org_scope:
+  mode: direct
+  field: org_id
+  write_check: true
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: plan_no
+    name: 计划编号
+    type: string
+    db_column: plan_no
+    required: true
+    unique: true
+    max_length: 32
+    description: 计划唯一编号（WORK_PLAN_NO 序列生成，不可修改）
+    semantics:
+      meaning: 计划业务编码
+      business_key: true
+      immutable: true
+      data_category: code
+      searchable: true
+    ui:
+      widget: input
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+
+  - id: name
+    name: 计划名称
+    type: string
+    db_column: name
+    required: true
+    max_length: 200
+    description: 计划显示名称
+    semantics:
+      meaning: 计划显示名称
+      display_name: true
+      searchable: true
+    ui:
+      widget: input
+      fieldGroup: 基本信息
+      fieldGroupPosition: 20
+
+  - id: plan_type
+    name: 计划类型
+    type: string
+    db_column: plan_type
+    required: true
+    description: 计划类型（维修/点检/检测/质检/盘点/校准/其他）
+    enum_values:
+      - value: MAINTENANCE
+        label: 维修保养
+        color: primary
+      - value: INSPECTION
+        label: 点检巡检
+        color: success
+      - value: CONDITION_MONITORING
+        label: 状态检测
+        color: info
+      - value: QUALITY
+        label: 质量检验
+        color: warning
+      - value: STOCKTAKE
+        label: 盘点
+        color: purple
+      - value: CALIBRATION
+        label: 校准
+        color: cyan
+      - value: OTHER
+        label: 其他
+        color: info
+    semantics:
+      meaning: 计划类型（决定生成物与专属校验）
+      filterable: true
+      filter_type: enum
+      filter_label: 计划类型
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 基本信息
+      fieldGroupPosition: 30
+
+  - id: org_id
+    name: 归属组织
+    type: integer
+    db_column: org_id
+    required: true
+    description: 计划归属组织
+    semantics:
+      meaning: 计划归属组织
+      display:
+        type: association
+        target_type: org
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: org
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+        value_filter:
+          status: active
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 组织编码
+            width: 140
+          - field: name
+            label: 组织名称
+            width: 220
+    ui:
+      widget: select
+      relation: org
+      multiple: false
+      fieldGroup: 归属
+      fieldGroupPosition: 10
+
+  - id: owner_id
+    name: 责任人
+    type: integer
+    db_column: owner_id
+    nullable: true
+    description: 计划责任人
+    semantics:
+      meaning: 计划责任人
+      display:
+        type: association
+        target_type: employee
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: employee
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 工号
+            width: 140
+          - field: name
+            label: 姓名
+            width: 160
+    ui:
+      widget: select
+      relation: employee
+      multiple: false
+      clearable: true
+      fieldGroup: 归属
+      fieldGroupPosition: 20
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    default: DRAFT
+    max_length: 16
+    description: 计划状态
+    enum_values:
+      - value: DRAFT
+        label: 草稿
+        color: info
+        category: draft
+        is_initial: true
+      - value: ACTIVE
+        label: 生效
+        color: success
+        category: active
+      - value: INACTIVE
+        label: 停用
+        color: warning
+        category: inactive
+    semantics:
+      meaning: 计划状态
+      filterable: true
+      filter_type: enum
+      filter_label: 状态
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 状态
+      fieldGroupPosition: 10
+
+  - id: start_date
+    name: 生效日
+    type: date
+    db_column: start_date
+    required: true
+    description: 计划生效日期（首个调度锚点）
+    semantics:
+      meaning: 计划生效日期
+    ui:
+      widget: date
+      fieldGroup: 有效期
+      fieldGroupPosition: 10
+
+  - id: end_date
+    name: 失效日
+    type: date
+    db_column: end_date
+    nullable: true
+    description: 计划失效日期；空 = 长期有效
+    semantics:
+      meaning: 计划失效日期
+    ui:
+      widget: date
+      fieldGroup: 有效期
+      fieldGroupPosition: 20
+
+  - id: calendar_id
+    name: 排程日历
+    type: integer
+    db_column: calendar_id
+    nullable: true
+    description: 排程工作日历；空 = 自然日
+    semantics:
+      meaning: 排程日历引用
+      display:
+        type: association
+        target_type: calendar
+        display_field: name
+        placeholder: "自然日"
+    value_help:
+      source:
+        type: bo
+        target_bo: calendar
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 编码
+            width: 120
+          - field: name
+            label: 名称
+            width: 200
+    ui:
+      widget: select
+      relation: calendar
+      multiple: false
+      clearable: true
+      fieldGroup: 调度
+      fieldGroupPosition: 10
+
+  - id: schedule_type
+    name: 调度方式
+    type: string
+    db_column: schedule_type
+    required: true
+    default: CALENDAR
+    max_length: 12
+    description: 调度方式（日历/计量器/混合/事件）
+    enum_values:
+      - value: CALENDAR
+        label: 日历
+        color: primary
+        is_initial: true
+      - value: METER
+        label: 计量器
+        color: success
+      - value: MIXED
+        label: 混合
+        color: warning
+      - value: EVENT
+        label: 事件
+        color: info
+    semantics:
+      meaning: 计划调度方式
+      filterable: true
+      filter_type: enum
+      filter_label: 调度方式
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 调度
+      fieldGroupPosition: 20
+
+  - id: lead_time_days
+    name: 提前期（天）
+    type: integer
+    db_column: lead_time_days
+    required: true
+    default: 0
+    description: 到期前多少天生成执行单据
+    semantics:
+      meaning: 提前生成天数
+    ui:
+      widget: number
+      fieldGroup: 调度
+      fieldGroupPosition: 30
+
+  - id: call_horizon_pct
+    name: 叫料窗口（%）
+    type: integer
+    db_column: call_horizon_pct
+    required: true
+    default: 100
+    description: 提前生成比例；100 = 到期日，80–90 = 提前释放（借鉴 SAP Call Horizon）
+    semantics:
+      meaning: 计划窗口触发百分比
+    ui:
+      widget: number
+      fieldGroup: 调度
+      fieldGroupPosition: 40
+
+  - id: horizon_days
+    name: 预测窗口（天）
+    type: integer
+    db_column: horizon_days
+    required: true
+    default: 30
+    description: 每次扫描向前预测的天数
+    semantics:
+      meaning: 预测窗口长度
+    ui:
+      widget: number
+      fieldGroup: 调度
+      fieldGroupPosition: 50
+
+  - id: catch_up_policy
+    name: 错过补偿
+    type: string
+    db_column: catch_up_policy
+    required: true
+    default: SKIP
+    max_length: 12
+    description: 错过窗口后的处理策略（跳过/补一次/累计）
+    enum_values:
+      - value: SKIP
+        label: 跳过
+        color: info
+        is_initial: true
+      - value: ONCE
+        label: 补一次
+        color: warning
+      - value: ACCUMULATE
+        label: 累计
+        color: primary
+    semantics:
+      meaning: 错过窗口的补偿策略
+      filterable: true
+      filter_type: enum
+      filter_label: 错过补偿
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 调度
+      fieldGroupPosition: 60
+
+  - id: auto_release
+    name: 自动释放
+    type: boolean
+    db_column: auto_release
+    required: true
+    default: true
+    description: 到期是否自动生成并释放执行单据
+    semantics:
+      meaning: 自动生成/释放开关
+    ui:
+      widget: switch
+      fieldGroup: 调度
+      fieldGroupPosition: 70
+
+  - id: program_id
+    name: 计划模板
+    type: integer
+    db_column: program_id
+    nullable: true
+    description: P1 计划模板引用（本期保留空）
+    semantics:
+      meaning: 计划模板引用（P1）
+    ui:
+      widget: number
+      fieldGroup: 模板
+      fieldGroupPosition: 10
+
+  - id: revision
+    name: 修订号
+    type: integer
+    db_column: revision
+    required: true
+    default: 1
+    description: 计划修订号
+    semantics:
+      meaning: 计划修订号
+    ui:
+      widget: number
+      fieldGroup: 模板
+      fieldGroupPosition: 20
+
+  - id: note
+    name: 备注
+    type: text
+    db_column: note
+    nullable: true
+    description: 备注
+    semantics:
+      meaning: 计划补充说明
+    ui:
+      widget: textarea
+      fieldGroup: 其他
+      fieldGroupPosition: 10
+
+indexes:
+  - fields: [plan_no]
+    name: uk_work_plan_no
+    unique: true
+  - fields: [org_id, status]
+    name: ix_work_plan_org_status
+  - fields: [plan_type, status]
+    name: ix_work_plan_type_status
+  - fields: [start_date, end_date]
+    name: ix_work_plan_window
+
+seeds:
+  numbering:
+    code: WORK_PLAN_NO
+    name: 作业计划编号
+    pattern: 'WP-{DATE:yyyy}-{SEQ:5}'
+    date_field: created_at
+    start_value: 1
+    on_exhaust: error
+
+ui_view_config:
+  list:
+    detail_mode: drawer
+    title: 作业计划
+    columns:
+      - field: plan_no
+        width: 160
+        sortable: true
+      - field: name
+        width: 220
+        sortable: true
+      - field: plan_type
+        width: 120
+        filterable: true
+        filter_type: select
+      - field: schedule_type
+        width: 100
+        filterable: true
+        filter_type: select
+      - field: org_id
+        width: 160
+      - field: status
+        width: 90
+        filterable: true
+        filter_type: select
+      - field: start_date
+        width: 110
+    searchFields: [plan_no, name]
+    defaultSort:
+      field: plan_no
+      order: asc
+  form:
+    title: 作业计划
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [plan_no, name]
+          - fields: [plan_type, org_id]
+          - fields: [owner_id, status]
+      - title: 有效期
+        columns:
+          - fields: [start_date, end_date]
+          - fields: [calendar_id, schedule_type]
+      - title: 调度参数
+        columns:
+          - fields: [lead_time_days, call_horizon_pct]
+          - fields: [horizon_days, catch_up_policy]
+          - fields: [auto_release, revision]
+          - fields: [program_id, note]
+  detail:
+    layout: tabs
+    title: "{record.name} 详情"
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields: [plan_no, name, plan_type, org_id, owner_id, status, start_date, end_date]
+      - id: schedule
+        label: 调度
+        type: fields
+        fields: [calendar_id, schedule_type, lead_time_days, call_horizon_pct, horizon_days, catch_up_policy, auto_release, revision, program_id, note]

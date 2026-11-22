@@ -23,7 +23,8 @@ CASE_TYPE_INVALID = 'CASE_TYPE_INVALID'
 
 #: §4.1 L1 业务域白名单
 DOMAIN_WHITELIST: Tuple[str, ...] = (
-    'quality', 'delivery', 'service', 'audit', 'compliance', 'generic')
+    'quality', 'delivery', 'service', 'audit', 'compliance', 'maintenance',
+    'generic')
 
 SEVERITIES: Tuple[str, ...] = ('minor', 'major', 'critical')
 

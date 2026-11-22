@@ -1,0 +1,374 @@
+# 设备-财务资产关联 (Asset Financial Link) —— 资产域 P0-7
+# 依据: docs/specs/spec-asset-p0-schema-2026-11-22.md §12
+#       docs/specs/plan-asset-management-p0-implementation-2026-11-22.md §12.5
+#
+# 定位: 设备档案与外部固定资产系统（FA）的映射关系。P0 只落声明与唯一约束，
+#       同步动作、退役回写 valid_to 由服务层实现。
+#
+# 口径（已定）:
+#   ① uk(equipment_id, external_system, external_asset_id, valid_from)；
+#      同一设备同一 FA 系统同时只能有一条有效 SYNC 关联（部分唯一索引，服务层守卫）。
+#   ② valid_to > valid_from；退役时由设备服务回写 valid_to。
+#   ③ 法人归属必须来自 org_legal_entity（不允许任意 org）。
+#   ④ 本表不存金额/折旧；金额口径归外部 FA，P0 不做双向金额同步。
+
+id: asset_financial_link
+name: 设备财务关联
+table_name: asset_financial_links
+description: 设备与外部固定资产系统的映射（I23）
+display_name_field: external_asset_id
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 设备-财务资产关联
+  category: master_data
+  business_key: [equipment_id, external_system, external_asset_id, valid_from]
+  aliases:
+    - 财务资产关联
+    - 固定资产映射
+    - Asset Financial Link
+
+deletion_policy:
+  mode: restrict
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+  associate:
+    enabled: true
+  dissociate:
+    enabled: true
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: equipment_id
+    name: 设备
+    type: integer
+    db_column: equipment_id
+    required: true
+    description: 关联设备
+    semantics:
+      meaning: 设备引用
+      display:
+        type: association
+        target_type: equipment
+        display_field: equipment_no
+      filterable: true
+      filter_type: relation
+      filter_label: 设备
+      filter_scope: local
+    value_help:
+      source:
+        type: bo
+        target_bo: equipment
+        value_field: id
+        display_field: equipment_no
+        code_field: equipment_no
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{equipment_no} - {name}"
+        columns:
+          - field: equipment_no
+            label: 设备编号
+            width: 160
+          - field: name
+            label: 设备名称
+            width: 220
+    ui:
+      widget: select
+      relation: equipment
+      multiple: false
+
+  - id: legal_entity_org_id
+    name: 法人主体
+    type: integer
+    db_column: legal_entity_org_id
+    required: true
+    description: 法人主体（org_legal_entity）
+    semantics:
+      meaning: 法人主体
+      display:
+        type: association
+        target_type: org_legal_entity
+        display_field: name
+      filterable: true
+      filter_type: relation
+      filter_label: 法人主体
+      filter_scope: local
+    value_help:
+      source:
+        type: bo
+        target_bo: org_legal_entity
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 法人编码
+            width: 150
+          - field: name
+            label: 法人名称
+            width: 240
+    ui:
+      widget: select
+      relation: org_legal_entity
+
+  - id: external_system
+    name: FA 系统
+    type: string
+    db_column: external_system
+    required: true
+    max_length: 40
+    description: 外部固定资产系统标识（如 SAP-FI / EAM）
+    semantics:
+      meaning: 外部财务系统标识
+      data_category: code
+      filterable: true
+      filter_type: string
+      filter_label: FA 系统
+      filter_scope: local
+    ui:
+      widget: input
+
+  - id: external_asset_id
+    name: 外部资产号
+    type: string
+    db_column: external_asset_id
+    required: true
+    max_length: 64
+    description: 外部系统资产编号
+    semantics:
+      meaning: 外部资产编号
+      data_category: code
+      searchable: true
+      filterable: true
+      filter_type: string
+      filter_label: 外部资产号
+      filter_scope: local
+    ui:
+      widget: input
+
+  - id: external_asset_name
+    name: 外部资产名称
+    type: string
+    db_column: external_asset_name
+    nullable: true
+    max_length: 200
+    description: 外部系统资产名称快照
+    semantics:
+      meaning: 外部资产名称
+      data_category: text
+    ui:
+      widget: input
+
+  - id: link_type
+    name: 关联类型
+    type: string
+    db_column: link_type
+    required: true
+    default: REFERENCE
+    max_length: 12
+    description: SYNC（双向位置/状态同步）/ REFERENCE（仅引用）
+    enum_values:
+      - value: SYNC
+        label: 同步
+        color: primary
+        category: active
+      - value: REFERENCE
+        label: 引用
+        color: info
+        category: active
+        is_initial: true
+    semantics:
+      meaning: 关联类型
+      filterable: true
+      filter_type: enum
+      filter_label: 关联类型
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: sync_enabled
+    name: 启用同步
+    type: boolean
+    db_column: sync_enabled
+    required: true
+    default: false
+    description: 是否同步位置 / 退役状态到外部系统
+    semantics:
+      meaning: 是否启用同步
+      filterable: true
+      filter_type: boolean
+      filter_label: 启用同步
+      filter_scope: local
+    ui:
+      widget: switch
+
+  - id: valid_from
+    name: 生效日
+    type: date
+    db_column: valid_from
+    required: true
+    description: 关联生效日
+    semantics:
+      meaning: 关联生效日
+      filterable: true
+      filter_type: date
+      filter_label: 生效日
+      filter_scope: local
+    ui:
+      widget: date
+
+  - id: valid_to
+    name: 失效日
+    type: date
+    db_column: valid_to
+    nullable: true
+    description: 关联失效日（退役时回写；须 > valid_from）
+    semantics:
+      meaning: 关联失效日
+    ui:
+      widget: date
+
+  - id: note
+    name: 备注
+    type: string
+    db_column: note
+    nullable: true
+    max_length: 500
+    description: 备注
+    semantics:
+      meaning: 备注
+    ui:
+      widget: textarea
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [equipment_id, external_system, external_asset_id, valid_from]
+    unique: true
+    name: uk_afl
+  - fields: [external_system, external_asset_id]
+    name: ix_afl_external
+
+relations:
+  - id: asset_financial_link_to_equipment
+    name: 设备
+    type: reference
+    target: equipment
+    source_field: equipment_id
+    target_field: id
+    cardinality: N:1
+    description: 设备引用（真外键，restrict）
+  - id: asset_financial_link_to_legal_entity
+    name: 法人主体
+    type: reference
+    target: org_legal_entity
+    source_field: legal_entity_org_id
+    target_field: id
+    cardinality: N:1
+    description: 法人主体引用（真外键）
+
+ui_view_config:
+  list:
+    title: 设备财务关联
+    columns:
+      - field: equipment_id
+        width: 200
+        filterable: true
+        filter_type: select
+      - field: external_system
+        width: 120
+      - field: external_asset_id
+        width: 160
+      - field: external_asset_name
+        width: 220
+      - field: link_type
+        width: 100
+      - field: sync_enabled
+        width: 100
+      - field: valid_from
+        width: 120
+      - field: valid_to
+        width: 120
+    defaultSort:
+      field: valid_from
+      order: desc
+  form:
+    title: 设备财务关联
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [equipment_id, legal_entity_org_id]
+          - fields: [external_system, external_asset_id]
+          - fields: [external_asset_name, link_type]
+          - fields: [sync_enabled, valid_from]
+          - fields: [valid_to, note]
+  detail:
+    facets:
+      - title: 基本信息
+        id: asset_financial_link_basic
+        type: fieldGroup
+        fields:
+          - equipment_id
+          - legal_entity_org_id
+          - external_system
+          - external_asset_id
+          - external_asset_name
+          - link_type
+          - sync_enabled
+          - valid_from
+          - valid_to
+          - note

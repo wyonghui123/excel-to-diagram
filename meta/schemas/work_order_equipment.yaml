@@ -1,0 +1,254 @@
+# 工单设备清单 (Work Order Equipment) —— 资产域 P0-5
+# 依据: docs/specs/spec-asset-p0-schema-2026-11-22.md §10
+#       docs/specs/plan-asset-management-p0-implementation-2026-11-22.md（P0-5）
+#
+# 定位: 一个工单可覆盖多台设备（同位置多台、产线联修）；`is_primary=true` 的行
+#       作为工单主设备，工序默认继承该设备（R3：不加工序级 equipment_id）。
+#
+# 口径（已定，勿重复讨论）:
+#   ① 唯一键 (work_order_id, equipment_id)（I13）。
+#   ② 主设备唯一：partial unique `(work_order_id) WHERE is_primary`
+#      平台 indexes 表达不了 WHERE ⇒ 服务层守卫（同 equipment_installation 的处理）。
+#   ③ 设备与工单必须同 org / 同法人（服务层校验）。
+#   ④ 主设备必须在工单释放前确定（I14 释放校验）。
+#   ⑤ 本表不设 org_scope：组织由 work_order.org_id 推导。
+
+id: work_order_equipment
+name: 工单设备
+table_name: work_order_equipments
+description: 工单覆盖的设备清单（主设备唯一；工序默认继承主设备）
+display_name_field: id
+parent_object: work_order
+aspects: [audit_aspect]
+
+hierarchy:
+  parent_field: work_order_id
+
+semantics:
+  meaning: 工单设备清单行
+  category: business_document_line
+  business_key: []
+  aliases:
+    - 工单设备
+    - 工单资产清单
+    - Work Order Equipment
+
+deletion_policy:
+  mode: cascade
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude:
+      - id
+      - created_at
+      - updated_at
+  delete:
+    enabled: true
+    fields: business_only
+    exclude:
+      - id
+      - created_at
+      - updated_at
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: work_order_id
+    name: 工单
+    type: integer
+    db_column: work_order_id
+    required: true
+    description: 所属工单（父字段）
+    semantics:
+      meaning: 所属工单
+      display:
+        type: association
+        target_type: work_order
+        display_field: work_order_no
+    ui:
+      widget: select
+      relation: work_order
+      hidden_in_form: true
+
+  - id: equipment_id
+    name: 设备
+    type: integer
+    db_column: equipment_id
+    required: true
+    description: 工单覆盖的设备（须与工单同 org / 同法人）
+    semantics:
+      meaning: 设备引用
+      display:
+        type: association
+        target_type: equipment
+        display_field: equipment_no
+      filterable: true
+      filter_type: relation
+      filter_label: 设备
+      filter_scope: local
+    value_help:
+      source:
+        type: bo
+        target_bo: equipment
+        value_field: id
+        display_field: equipment_no
+        code_field: equipment_no
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{equipment_no} - {name}"
+        columns:
+          - field: equipment_no
+            label: 设备编号
+            width: 160
+          - field: name
+            label: 设备名称
+            width: 220
+    ui:
+      widget: select
+      relation: equipment
+      multiple: false
+
+  - id: is_primary
+    name: 主设备
+    type: boolean
+    db_column: is_primary
+    required: true
+    default: false
+    description: 是否主设备（同一工单最多一行；须在释放前确定）
+    semantics:
+      meaning: 主设备标记
+      filterable: true
+      filter_type: boolean
+      filter_label: 主设备
+      filter_scope: local
+    ui:
+      widget: switch
+
+  - id: sequence
+    name: 顺序
+    type: integer
+    db_column: sequence
+    required: true
+    default: 1
+    description: 工单内设备顺序号（从 1 开始）
+    constraints:
+      - type: numeric_range
+        gte: 1
+        decimal_places: 0
+    semantics:
+      meaning: 设备顺序
+    ui:
+      widget: number
+
+  - id: note
+    name: 备注
+    type: string
+    db_column: note
+    nullable: true
+    max_length: 500
+    description: 备注
+    semantics:
+      meaning: 备注
+    ui:
+      widget: textarea
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [work_order_id, equipment_id]
+    unique: true
+    name: uq_work_order_equipment
+  - fields: [equipment_id]
+    name: idx_work_order_equipment_equipment
+
+relations:
+  - id: work_order_equipment_to_work_order
+    name: 所属工单
+    type: reference
+    target: work_order
+    source_field: work_order_id
+    target_field: id
+    cardinality: N:1
+    description: 所属工单引用（真外键）
+  - id: work_order_equipment_to_equipment
+    name: 设备
+    type: reference
+    target: equipment
+    source_field: equipment_id
+    target_field: id
+    cardinality: N:1
+    description: 设备引用（真外键，restrict）
+
+ui_view_config:
+  skip_auto_menu: true
+  list:
+    title: 工单设备
+    columns:
+      - field: equipment_id
+        width: 200
+        filterable: true
+        filter_type: select
+      - field: is_primary
+        width: 100
+      - field: sequence
+        width: 80
+      - field: note
+        width: 240
+    defaultSort:
+      field: sequence
+      order: asc
+  form:
+    title: 工单设备
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [equipment_id, is_primary, sequence]
+          - fields: [note]
+  detail:
+    facets:
+      - title: 基本信息
+        id: work_order_equipment_basic
+        type: fieldGroup
+        fields:
+          - equipment_id
+          - is_primary
+          - sequence
+          - note
