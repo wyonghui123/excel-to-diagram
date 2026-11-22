@@ -1273,3 +1273,230 @@ ui_view_config:
       useMetaList: true
       enableDetail: true
       enableAutoCrud: false
+
+# ==================== 动作运行期声明（P2-M2-B3 2026-11-22） ====================
+# S8 Wave A/B/C/D：由发货单 / 开票计划 / 服务确认生成，及贷项·借项·状态推进。
+action_runtime:
+  - action_ref: customer_invoice.create_from_shipment
+    handler: meta.services.customer_invoice_actions:create_from_shipment_handler
+    description: "由已发运/已签收发货单生成草稿销售发票（可按行部分开票）"
+    permission: customer_invoice:create
+    governance: audit
+    idempotent: false
+    input_schema:
+      type: object
+      properties:
+        shipment_id: {type: integer}
+        source_doc_id: {type: integer}
+        invoice_date: {type: string}
+        posting_date: {type: string}
+        document_type_id: {type: integer}
+        payment_term_id: {type: integer}
+        incoterm_code: {type: string}
+        remark: {type: string}
+        lines: {type: array, items: {type: object}}
+    output_schema: &ci_output
+      type: object
+      properties:
+        id: {type: integer}
+        invoice_no: {type: string}
+        status: {type: string}
+        shipment_id: {type: integer}
+        line_ids: {type: array, items: {type: integer}}
+        amounts: {type: object}
+
+  - action_ref: customer_invoice.create_from_schedule
+    handler: meta.services.customer_invoice_actions:create_from_schedule_handler
+    description: "按开票计划期次生成草稿销售发票（支持一期分次 / 多期合并）"
+    permission: customer_invoice:create
+    governance: audit
+    idempotent: false
+    input_schema:
+      type: object
+      properties:
+        schedule_ids: {type: array, items: {type: integer}}
+        source_doc_id: {type: integer}
+        lines: {type: array, items: {type: object}}
+        invoice_date: {type: string}
+        posting_date: {type: string}
+        document_type_id: {type: integer}
+        payment_term_id: {type: integer}
+        incoterm_code: {type: string}
+        remark: {type: string}
+    output_schema: *ci_output
+
+  - action_ref: customer_invoice.create_from_service_confirmation
+    handler: meta.services.customer_invoice_actions:create_from_service_confirmation_handler
+    description: "按已兑现服务计划期次生成草稿销售发票（服务确认）"
+    permission: customer_invoice:create
+    governance: audit
+    idempotent: false
+    input_schema:
+      type: object
+      properties:
+        schedule_ids: {type: array, items: {type: integer}}
+        source_doc_id: {type: integer}
+        lines: {type: array, items: {type: object}}
+        invoice_date: {type: string}
+        posting_date: {type: string}
+        document_type_id: {type: integer}
+        payment_term_id: {type: integer}
+        incoterm_code: {type: string}
+        remark: {type: string}
+    output_schema: *ci_output
+
+  - action_ref: customer_invoice.list_due_schedules
+    handler: meta.services.customer_invoice_actions:list_due_schedules_handler
+    description: "查询到期开票计划期次（只读，不产生写操作）"
+    permission: customer_invoice:read
+    governance: none
+    category: query
+    idempotent: true
+    input_schema:
+      type: object
+      properties:
+        as_of: {type: string}
+        order_id: {type: integer}
+        page: {type: integer}
+        page_size: {type: integer}
+    output_schema:
+      type: object
+      properties:
+        items: {type: array, items: {type: object}}
+        total: {type: integer}
+        page: {type: integer}
+        page_size: {type: integer}
+        as_of: {type: string}
+
+  - action_ref: customer_invoice.create_credit_from_invoice
+    handler: meta.services.customer_invoice_actions:create_credit_from_invoice_handler
+    description: "按已过账发票生成独立贷项草稿（引用原单，可按行/数量/金额部分冲销）"
+    permission: customer_invoice:credit_memo
+    governance: audit
+    idempotent: false
+    input_schema:
+      type: object
+      properties:
+        source_invoice_id: {type: integer}
+        source_doc_id: {type: integer}
+        invoice_date: {type: string}
+        reason: {type: string}
+        remark: {type: string}
+        line_ids: {type: array, items: {type: integer}}
+        lines: {type: array, items: {type: object}}
+    output_schema: *ci_output
+
+  # S8 Wave C C4: on-account 贷项（spec-s8-customer-invoice-wave-c §6.4.2）
+  - action_ref: customer_invoice.create_credit_on_account
+    handler: meta.services.customer_invoice_actions:create_credit_on_account_handler
+    description: "生成不引用来源单据的 on-account 贷项草稿（负数行）"
+    permission: customer_invoice:credit_memo
+    governance: audit_scope
+    org_scope:
+      param_field: org_id
+    idempotent: false
+    input_schema:
+      type: object
+      required:
+        - lines
+      properties:
+        customer_id: {type: integer}
+        customer_account_id: {type: integer}
+        currency_id: {type: integer}
+        org_id: {type: integer}
+        invoice_date: {type: string}
+        reason: {type: string}
+        remark: {type: string}
+        lines: {type: array, items: {type: object}}
+    output_schema: *ci_output
+
+  # S8 Wave D D2: 手工借项通知单（spec-s8-customer-invoice-wave-d §6.2）
+  - action_ref: customer_invoice.create_debit_memo
+    handler: meta.services.customer_invoice_actions:create_debit_memo_handler
+    description: "生成手工借项通知单草稿（正数行，订单行只读引用）"
+    permission: customer_invoice:debit_memo
+    governance: audit_scope
+    org_scope:
+      param_field: org_id
+    idempotent: false
+    input_schema:
+      type: object
+      required:
+        - lines
+      properties:
+        customer_id: {type: integer}
+        customer_account_id: {type: integer}
+        currency_id: {type: integer}
+        org_id: {type: integer}
+        invoice_date: {type: string}
+        reason: {type: string}
+        remark: {type: string}
+        source_invoice_id: {type: integer}
+        lines: {type: array, items: {type: object}}
+    output_schema: *ci_output
+
+  # S8 Wave C C3: 退货发货单 → 贷项通知单（spec-s8-customer-invoice-wave-c §6.3）
+  - action_ref: customer_invoice.create_credit_from_return_shipment
+    handler: meta.services.customer_invoice_actions:create_credit_from_return_shipment_handler
+    description: "退货发货单追溯原发票行生成贷项草稿（FIFO 分配，负数行）"
+    permission: customer_invoice:credit_memo
+    governance: audit
+    idempotent: false
+    input_schema:
+      type: object
+      properties:
+        shipment_id: {type: integer}
+        return_shipment_id: {type: integer}
+        source_doc_id: {type: integer}
+        invoice_date: {type: string}
+        reason: {type: string}
+        remark: {type: string}
+        return_line_ids: {type: array, items: {type: integer}}
+        source_invoice_id: {type: integer}
+        invoice_line_ids: {type: array, items: {type: integer}}
+        auto_allocate: {type: string}
+    output_schema: *ci_output
+
+  - action_ref: customer_invoice.submit
+    handler: meta.services.customer_invoice_actions:submit_handler
+    description: "提交销售发票（draft → submitted；幂等）"
+    permission: customer_invoice:submit
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      properties:
+        invoice_id: {type: integer}
+        source_doc_id: {type: integer}
+    output_schema: *ci_output
+
+  - action_ref: customer_invoice.post
+    handler: meta.services.customer_invoice_actions:post_handler
+    description: "过账销售发票（submitted → posted；幂等）"
+    permission: customer_invoice:post
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      properties:
+        invoice_id: {type: integer}
+        source_doc_id: {type: integer}
+        posting_date: {type: string}
+    output_schema: *ci_output
+
+  - action_ref: customer_invoice.reverse
+    handler: meta.services.customer_invoice_actions:reverse_handler
+    description: "红冲已过账销售发票（posted → 红字 posted；幂等）"
+    permission: customer_invoice:reverse
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      required:
+        - reason
+      properties:
+        invoice_id: {type: integer}
+        source_doc_id: {type: integer}
+        reason: {type: string}
+        reversal_date: {type: string}
+    output_schema: *ci_output
