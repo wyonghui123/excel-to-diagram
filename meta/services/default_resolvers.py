@@ -103,3 +103,31 @@ def resolve_exchange_rate_date(payload: Mapping[str, Any],
         return {}
     order_date = payload.get('order_date')
     return {'exchange_rate_date': order_date} if order_date else {}
+
+
+@register_resolver('shipment_from_order')
+def resolve_shipment_from_order(payload: Mapping[str, Any],
+                                data_source: Any) -> Dict[str, Any]:
+    """[DP-10] 交货单抬头默认值：销售订单头 + 计划行。
+
+    收货方/收货地址取源单快照；发货库位取首行计划库位；计划发运日取
+    各行最早承诺日。源单/源单行由 ShipmentService 经 `extra_context` 传入。
+    """
+    order = payload.get('_source_order') or {}
+    lines = payload.get('_source_lines') or []
+    values: Dict[str, Any] = {}
+    for field in ('ship_to_party_id', 'ship_to_address_text'):
+        if order.get(field) not in (None, ''):
+            values[field] = order[field]
+
+    schedules = [(item or {}).get('schedule') or {} for item in lines
+                 if isinstance(item, Mapping)]
+    if schedules:
+        location = schedules[0].get('plant_location_id')
+        if location not in (None, ''):
+            values['ship_from_location_id'] = location
+        dates = [item.get('promised_date') for item in schedules
+                 if item.get('promised_date') not in (None, '')]
+        if dates:
+            values['planned_ship_date'] = min(dates)
+    return values

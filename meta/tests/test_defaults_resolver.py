@@ -107,3 +107,62 @@ def test_vendor_invoice_declares_payment_term():
 
     obj = get_meta_object('vendor_invoice')
     assert [item['field'] for item in obj.defaults] == ['payment_term_id']
+
+
+def test_extra_context_visible_to_source_and_not_leaked(monkeypatch):
+    """[DP-10] 来源可读内部上下文（源单/源单行），但内部键不写入结果。"""
+    def resolver(payload, data_source):
+        return {'x_id': payload.get('_source_order', {}).get('x_id')}
+
+    monkeypatch.setitem(RESOLVERS, 'ctx_source', resolver)
+    obj = SimpleNamespace(defaults=[{'field': 'x_id', 'from': 'ctx_source'}])
+
+    result = apply_defaults(
+        obj, {'a': 1}, extra_context={'_source_order': {'x_id': 7}})
+
+    assert result == {'a': 1, 'x_id': 7}
+
+
+def test_extra_context_does_not_override_payload(monkeypatch):
+    """payload 中的显式值优先于 extra_context 同名字段。"""
+    def resolver(payload, data_source):
+        return {'x_id': payload.get('x_id')}
+
+    monkeypatch.setitem(RESOLVERS, 'ctx_source', resolver)
+    obj = SimpleNamespace(defaults=[{'field': 'x_id', 'from': 'ctx_source'}])
+
+    result = apply_defaults(
+        obj, {'x_id': 3}, extra_context={'x_id': 9})
+
+    assert result == {'x_id': 3}
+
+
+def test_shipment_delivery_declares_header_defaults():
+    """[DP-10] 发货写锚的 4 个抬头默认值由声明驱动。"""
+    from meta.core.yaml_loader import get_meta_object
+
+    obj = get_meta_object('shipment_delivery')
+    assert {item['field'] for item in obj.defaults} == {
+        'ship_to_party_id', 'ship_to_address_text',
+        'ship_from_location_id', 'planned_ship_date'}
+
+
+def test_shipment_from_order_resolver():
+    """源单抬头 + 首行库位 + 最早承诺日。"""
+    from meta.services.default_resolvers import resolve_shipment_from_order
+
+    values = resolve_shipment_from_order({
+        '_source_order': {'ship_to_party_id': 7, 'ship_to_address_text': '上海仓'},
+        '_source_lines': [
+            {'schedule': {'plant_location_id': 3, 'promised_date': '2026-12-02'}},
+            {'schedule': {'plant_location_id': 3, 'promised_date': '2026-12-01'}},
+        ],
+    }, None)
+
+    assert values == {
+        'ship_to_party_id': 7,
+        'ship_to_address_text': '上海仓',
+        'ship_from_location_id': 3,
+        'planned_ship_date': '2026-12-01',
+    }
+    assert resolve_shipment_from_order({}, None) == {}

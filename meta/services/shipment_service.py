@@ -1452,27 +1452,38 @@ class ShipmentService:
     def _apply_header_defaults(self, header: Dict[str, Any],
                                order: Dict[str, Any],
                                lines: List[Dict[str, Any]]) -> Dict[str, Any]:
-        header = dict(header)
-        if 'ship_to_party_id' not in header:
-            header['ship_to_party_id'] = order.get('ship_to_party_id')
-        if _blank(header.get('ship_to_address_text')):
-            header['ship_to_address_text'] = order.get('ship_to_address_text')
+        """[DP-10 2026-11-22] 抬头默认值按 YAML `defaults:` 声明解析。
+
+        值来源是「源销售订单 + 计划行」，经 extra_context 传给解析器，
+        不写入库字段；解析失败不阻断创建（与声明层其它入口一致）。
+        """
+        header = self._declared_header_defaults(header, order, lines)
         if _blank(header.get('ship_to_address_text')):
             raise ShipmentError('缺少收货地址快照', field_name='ship_to_address_text',
                                 rule='DN_ADDRESS_REQUIRED')
-
-        if _blank(header.get('ship_from_location_id')) and lines:
-            header['ship_from_location_id'] = lines[0]['schedule'].get('plant_location_id')
         if _blank(header.get('ship_from_location_id')):
             raise ShipmentError('缺少发货库位', field_name='ship_from_location_id',
                                 rule='DN_LOCATION_REQUIRED')
-
-        if _blank(header.get('planned_ship_date')):
-            dates = [item['schedule'].get('promised_date') for item in lines
-                     if not _blank(item['schedule'].get('promised_date'))]
-            if dates:
-                header['planned_ship_date'] = min(dates)
         return header
+
+    def _declared_header_defaults(self, header: Dict[str, Any],
+                                  order: Dict[str, Any],
+                                  lines: List[Dict[str, Any]]) -> Dict[str, Any]:
+        try:
+            from meta.core.models import registry, resolve_write_anchor
+            from meta.core.defaults_resolver import apply_defaults
+            from meta.services import default_resolvers  # noqa: F401 - 注册来源
+
+            meta_obj = registry.get('shipment')
+            anchor = (resolve_write_anchor(meta_obj) if meta_obj else None) or meta_obj
+            if anchor is None:
+                return dict(header)
+            return apply_defaults(
+                anchor, header, mode='create', data_source=self.ds,
+                extra_context={'_source_order': order, '_source_lines': lines})
+        except Exception as e:
+            logger.warning('[shipment] 默认值声明解析失败（不阻断创建）: %s', e)
+            return dict(header)
 
     # ------------------------------------------------------------------ 持久化
 

@@ -65,14 +65,20 @@ def _resolve_source(name: str, payload: Mapping[str, Any], data_source: Any,
 
 def apply_defaults(meta_obj: Any, payload: Mapping[str, Any], *,
                    current: Mapping[str, Any] = None, mode: str = 'create',
-                   data_source: Any = None) -> Dict[str, Any]:
-    """按声明补齐（create）或重算（update）默认值；返回新 dict，不修改入参。"""
+                   data_source: Any = None,
+                   extra_context: Mapping[str, Any] = None) -> Dict[str, Any]:
+    """按声明补齐（create）或重算（update）默认值；返回新 dict，不修改入参。
+
+    `extra_context` 只参与来源解析（如收发货的 `_source_order` /
+    `_source_lines`），不会出现在返回值里，避免内部键被写库。
+    """
     decls = _declared(meta_obj)
     if not decls:
         return dict(payload or {})
 
     out: Dict[str, Any] = dict(payload or {})
     current: Dict[str, Any] = dict(current or {})
+    extra: Dict[str, Any] = dict(extra_context or {})
     cache: Dict[str, Dict[str, Any]] = {}
 
     for decl in decls:
@@ -87,7 +93,7 @@ def apply_defaults(meta_obj: Any, payload: Mapping[str, Any], *,
                 continue
             # 解析上下文 = 现值 + 本次改动（改动优先）：更新请求通常只带
             # 变更字段，若只用 out 解析会丢失 customer_account_id 等锚点。
-            context = {**current, **out}
+            context = {**extra, **current, **out}
             new_values = _resolve_source(source, context, data_source, cache)
             old_values = _resolve_source(source, current, data_source, {})
             old_default = old_values.get(field)
@@ -106,7 +112,7 @@ def apply_defaults(meta_obj: Any, payload: Mapping[str, Any], *,
         # create
         if decl.get('only_if_empty', True) and out.get(field) not in (None, '', []):
             continue
-        values = _resolve_source(source, out, data_source, cache)
+        values = _resolve_source(source, {**extra, **out}, data_source, cache)
         if values.get(field) is not None:
             out[field] = values[field]
 

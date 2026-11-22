@@ -28,6 +28,18 @@ import_export:
 semantics:
   category: shipment_anchor
 
+# [DP-10 2026-11-22] 抬头默认值声明：来源 = 源销售订单 + 计划行
+# （ShipmentService 创建时显式调用 apply_defaults，extra_context 传入）
+defaults:
+  - field: ship_to_party_id
+    from: shipment_from_order
+  - field: ship_to_address_text
+    from: shipment_from_order
+  - field: ship_from_location_id
+    from: shipment_from_order
+  - field: planned_ship_date
+    from: shipment_from_order
+
 fields:
   - id: id
     name: ID
