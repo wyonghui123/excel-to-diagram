@@ -24,6 +24,7 @@ NUMBERING = {
     "date_field": "consumption_date"
 }
 PERMISSIONS = [
+    "customer_consignment_consumption:read",
     "customer_consignment_consumption:confirm",
     "customer_consignment_consumption:reverse"
 ]

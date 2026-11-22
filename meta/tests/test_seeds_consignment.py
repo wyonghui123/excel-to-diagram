@@ -117,7 +117,7 @@ def test_migration_is_idempotent(tmp_path):
     assert counts == {
         'type_definitions': 1,
         'number_sequences': 1,
-        'permissions': 2,
+        'permissions': 3,
         'control_parameter_defs': 1,
     }
 

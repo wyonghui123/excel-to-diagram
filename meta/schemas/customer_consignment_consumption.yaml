@@ -621,6 +621,7 @@ seeds:
     pattern: 'CCC-{DATE:yyyymm}-{SEQ:6}'
     date_field: consumption_date
   permissions:
+    - customer_consignment_consumption:read
     - customer_consignment_consumption:confirm
     - customer_consignment_consumption:reverse
   control_parameters:
