@@ -139,7 +139,8 @@
       "created": "Created",
       "updated": "Updated",
       "deleted": "Deleted",
-      "state_changed": "State changed"
+      "state_changed": "State changed",
+      "mdm.outbound_validation_failed": "Outbound validation failed"
     },
     "messageType": {
       "error": "Error",

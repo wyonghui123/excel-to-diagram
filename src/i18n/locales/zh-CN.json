@@ -220,7 +220,8 @@
       "created": "新建",
       "updated": "更新",
       "deleted": "删除",
-      "state_changed": "状态变更"
+      "state_changed": "状态变更",
+      "mdm.outbound_validation_failed": "出站校验未通过"
     },
     "messageType": {
       "error": "错误",

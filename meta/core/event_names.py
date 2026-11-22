@@ -38,6 +38,10 @@ DELIVERY_TRANSIT_MISMATCH = 'delivery.transit_mismatch'
 #: [S7 2026-11-21] 跨实例受理异常（disputed / rejected；spec §12.19）
 COLLAB_INBOUND_EXCEPTION = 'collab.inbound_exception'
 
+#: [MDM-P1 2026-11-22] 出站校验不通过（payload 带 business_state=disputed；
+#: spec-master-data-governance §4.5 FR-5 / AC-MDM-15）
+MDM_OUTBOUND_VALIDATION_FAILED = 'mdm.outbound_validation_failed'
+
 # ── [K2 2026-11-20] 平台级 Case 内核事件（spec-platform-case §7）─────────────
 #: Case 创建成功
 CASE_OPENED = 'case.opened'
@@ -67,6 +71,7 @@ ALL_EVENTS = frozenset({
     DELIVERY_TRANSIT_OVERDUE,
     DELIVERY_TRANSIT_MISMATCH,
     COLLAB_INBOUND_EXCEPTION,
+    MDM_OUTBOUND_VALIDATION_FAILED,
     CASE_OPENED,
     CASE_STAGE_CHANGED,
     CASE_ACTION_PROPOSED,

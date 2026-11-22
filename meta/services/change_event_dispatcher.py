@@ -34,6 +34,10 @@ from typing import Any, Dict, Iterable, List, Optional
 
 from meta.core.change_event_types import EVENT_TYPE_LABELS, normalize
 from meta.core.notification_contract import normalize_channel
+from meta.core.outbound_validation import (
+    EXEMPT_EVENT_TYPES,
+    validate_outbound,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -54,6 +58,8 @@ STATUS_REASON_NO_SUBSCRIBER = 'no_subscriber'
 STATUS_REASON_PARTIAL = 'partial'
 STATUS_REASON_ALL_FAILED = 'all_failed'
 STATUS_REASON_ALL_SKIPPED = 'all_skipped'
+#: 出站校验不通过（MDM-P1 FR-5）
+STATUS_REASON_OUTBOUND_VALIDATION = 'outbound_validation_failed'
 
 #: 自动重试退避：1m / 5m / 15m / 1h / 6h
 RETRY_BACKOFF_SECONDS = (60, 300, 900, 3600, 21600)
@@ -213,6 +219,9 @@ class ChangeEventDispatcher:
             {'matched': n, 'delivered': n, 'failed': n, 'skipped': n}
         """
         stats = {'matched': 0, 'delivered': 0, 'failed': 0, 'skipped': 0}
+        # [MDM-P1 FR-5] 校验先于分发：不通过 → 零投递行 + disputed 证据
+        if not self._outbound_gate(event_id, event):
+            return stats
         try:
             subscriptions = self._match(event)
         except Exception as e:
@@ -289,6 +298,91 @@ class ChangeEventDispatcher:
             event_id, event.get('object_type'), event.get('event_type'), stats,
         )
         return stats
+
+    # -------------------------------------------------- outbound validation
+    def _outbound_gate(self, event_id: int, event: Dict[str, Any]) -> bool:
+        """校验先于分发（MDM-P1 FR-5 / AC-MDM-15）。
+
+        基础设施异常 fail-open；校验结论 fail-closed（无绕过入口）。
+        """
+        if self.ds is None:
+            return True
+        if str((event or {}).get('event_type') or '') in EXEMPT_EVENT_TYPES:
+            return True
+        try:
+            result = validate_outbound(self.ds, event)
+        except Exception as exc:  # noqa: BLE001 - 校验器异常不得阻断存量派发
+            logger.warning(
+                '[change_event] 出站校验异常，放行: event_id=%s err=%s', event_id, exc)
+            return True
+        if result.ok:
+            return True
+
+        try:
+            self._record_outbound_dispute(event_id, event, result)
+        except Exception as exc:  # noqa: BLE001 - 证据写失败不改变阻断结论
+            logger.warning(
+                '[change_event] 出站争议证据写入失败: event_id=%s err=%s', event_id, exc)
+        self._mark(event_id, STATUS_FAILED, STATUS_REASON_OUTBOUND_VALIDATION)
+        logger.warning(
+            '[change_event] 出站校验不通过，已阻断: event_id=%s object=%s/%s violations=%s',
+            event_id, event.get('object_type'), event.get('object_id'),
+            len(result.violations),
+        )
+        return False
+
+    def _record_outbound_dispute(self, event_id: int, event: Dict[str, Any],
+                                 result) -> None:
+        """写 ``mdm.outbound_validation_failed`` 证据事件（payload 带 disputed）。"""
+        from meta.core.event_names import MDM_OUTBOUND_VALIDATION_FAILED
+        from meta.services.change_notification_service import (
+            ChangeEventRequest,
+            ChangeNotificationService,
+        )
+
+        object_type = event.get('object_type')
+        object_id = event.get('object_id')
+        if self._dispute_exists(object_type, object_id, event_id):
+            return
+        payload = {
+            'business_state': 'disputed',
+            'source_event_id': int(event_id or 0),
+            'source_event_type': event.get('event_type'),
+            'violations': result.as_dict().get('violations') or [],
+            'checked_at': datetime.now().isoformat(),
+        }
+        ChangeNotificationService(self.ds).publish_event(ChangeEventRequest(
+            object_type=object_type,
+            object_id=object_id,
+            event_type=MDM_OUTBOUND_VALIDATION_FAILED,
+            payload=payload,
+            channels=['in_app'],
+            force=True,
+        ))
+
+    def _dispute_exists(self, object_type, object_id, event_id) -> bool:
+        """同一源事件是否已留下争议证据（重复派发不重复写）。"""
+        from meta.core.event_names import MDM_OUTBOUND_VALIDATION_FAILED
+
+        try:
+            rows = self.ds.find(EVENTS_TABLE, filters={
+                'object_type': object_type,
+                'object_id': object_id,
+                'event_type': MDM_OUTBOUND_VALIDATION_FAILED,
+            }) or []
+        except Exception:  # noqa: BLE001 - 旧库缺列时按未留证处理
+            return False
+        for row in rows:
+            payload = row.get('payload')
+            if isinstance(payload, str):
+                try:
+                    payload = json.loads(payload)
+                except Exception:  # noqa: BLE001
+                    continue
+            if (isinstance(payload, dict)
+                    and int(payload.get('source_event_id') or 0) == int(event_id or 0)):
+                return True
+        return False
 
     # ------------------------------------------------------------ retry entry
     def prepare_retry(self, event_id: int, now: Optional[datetime] = None) -> int:

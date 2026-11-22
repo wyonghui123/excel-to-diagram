@@ -41,6 +41,8 @@ EVENT_TYPE_LABELS = {
     'action_required': '待处理',
     # [S7 2026-11-21] 跨实例受理异常（仅展示名，不进 CANONICAL_EVENT_TYPES）
     'collab.inbound_exception': '跨实例受理异常',
+    # [MDM-P1 2026-11-22] 出站校验不通过（仅展示名）
+    'mdm.outbound_validation_failed': '出站校验未通过',
 }
 
 # 别名 → canonical。键统一小写后比较。
