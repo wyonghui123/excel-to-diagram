@@ -91,7 +91,8 @@ def test_generated_migration_matches_declaration():
     assert [item['code'] for item in module.TYPES_HEADER] == \
         [item['code'] for item in declaration.types]
     assert module.NUMBERING['code'] == declaration.numbering['code']
-    assert set(module.PERMISSIONS) == set(declaration.permissions)
+    # 已执行迁移快照不可改（checksum 校验），新增权限由后续迁移补齐，见 v354
+    assert set(module.PERMISSIONS) <= set(declaration.permissions)
     assert [item['code'] for item in module.CONTROL_PARAMETERS] == \
         [item['code'] for item in declaration.control_parameters]
 
@@ -117,7 +118,7 @@ def test_migration_is_idempotent(tmp_path):
     assert counts == {
         'type_definitions': 1,
         'number_sequences': 1,
-        'permissions': 3,
+        'permissions': 2,
         'control_parameter_defs': 1,
     }
 
