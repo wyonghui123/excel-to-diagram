@@ -89,6 +89,21 @@ fields:
     default: 90
     description: 凭据建议轮换周期，供运维提醒使用；不自动失效
     ui: {widget: number, title: 凭据轮换周期, width: 120}
+  # [P1-4 2026-11-22] 映射引用：复用 doc_flow 映射链，不新建映射对象
+  - id: mapping_ref
+    name: 映射引用
+    type: string
+    db_column: mapping_ref
+    max_length: 100
+    description: doc_flow 映射规则引用（规则编码），为空表示使用连接默认映射
+    ui: {widget: text, title: 映射引用, width: 160}
+  - id: mapping_version
+    name: 映射版本
+    type: string
+    db_column: mapping_version
+    max_length: 64
+    description: 映射发布哈希，用于与规则版本对齐；为空表示不校验版本
+    ui: {widget: text, title: 映射版本, width: 160}
   # [S4 2026-11-21] 跨实例对端（spec §12.10 连接级门禁）
   - id: peer_instance_code
     name: 对端实例码
