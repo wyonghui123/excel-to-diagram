@@ -10,7 +10,8 @@ import yaml
 
 from meta.core.declaration_schema import ERROR, validate_declaration
 from meta.core.yaml_loader import get_yaml_schema_dir
-from meta.tools.declaration_gate import collect_errors, main
+from meta.tools.declaration_gate import (
+    collect_consumer_errors, collect_errors, main)
 
 SCHEMA_DIR = Path(get_yaml_schema_dir())
 
@@ -28,6 +29,20 @@ def test_schema_declaration_clean(path):
 def test_collect_errors_is_empty():
     """当前仓库全量扫描应为零错误。"""
     assert collect_errors() == []
+
+
+def test_collect_consumer_errors_is_empty():
+    """白名单键都已登记消费者（或在 PLANNED 中显式挂账）。"""
+    assert collect_consumer_errors() == []
+
+
+def test_consumer_gate_flags_missing_consumer(monkeypatch):
+    """去掉 seeds 兜底消费者后，seeds.approval 必须被门禁点名。"""
+    from meta.core import declaration_consumers as dc
+
+    monkeypatch.delitem(dc.CONSUMERS, 'seeds', raising=False)
+    flagged = collect_consumer_errors()
+    assert any('seeds.approval' in item for item in flagged)
 
 
 def test_cli_exit_code_zero():

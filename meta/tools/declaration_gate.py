@@ -18,8 +18,16 @@ from typing import List, Optional, Tuple
 
 import yaml
 
+from meta.core.declaration_consumers import PLANNED, unconsumed_keys
 from meta.core.declaration_schema import ERROR, validate_declaration
 from meta.core.yaml_loader import get_yaml_schema_dir
+
+
+def collect_consumer_errors() -> List[str]:
+    """[DP-01C] 白名单键必须有消费者；`PLANNED` 显式挂账的除外。"""
+    return ['{0} | {1}'.format(path, reason)
+            for path, reason in sorted(unconsumed_keys().items())
+            if path not in PLANNED]
 
 
 def collect_errors(schema_dir: Optional[str] = None) -> List[Tuple[str, str, str]]:
@@ -45,16 +53,21 @@ def main(argv: Optional[List[str]] = None) -> int:
     args = parser.parse_args(argv)
 
     errors = collect_errors(args.schema_dir)
+    consumer_errors = collect_consumer_errors()
     if args.json:
         print(json.dumps(
-            [{'file': name, 'path': path, 'message': message}
-             for name, path, message in errors],
+            {'yaml': [{'file': name, 'path': path, 'message': message}
+                      for name, path, message in errors],
+             'consumers': consumer_errors},
             ensure_ascii=False, indent=2))
     else:
         for name, path, message in errors:
             print('ERROR {0} {1} | {2}'.format(name, path, message))
-        print('YAML 声明错误: {0}'.format(len(errors)))
-    return 1 if errors else 0
+        for item in consumer_errors:
+            print('ERROR consumer {0}'.format(item))
+        print('YAML 声明错误: {0}；未登记消费者的键: {1}'.format(
+            len(errors), len(consumer_errors)))
+    return 1 if (errors or consumer_errors) else 0
 
 
 if __name__ == '__main__':
