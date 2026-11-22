@@ -632,16 +632,26 @@ def check(bo: str, ds=None, unregistered_level: Optional[str] = None) -> List[Is
 
 
 def _unregistered_with_seeds(handle, level: str = WARN) -> List[Issue]:
-    """已有类型种子但未登记要求的 BO（防漏登记）。"""
+    """已有类型种子但未登记要求的 BO（防漏登记）。
+
+    [P0-2 单一事实] 已写 YAML ``seeds:`` 的 BO 由 ``seed_declaration.declared_issues``
+    直接对库校验（types / numbering / permissions / doc_flow / menus 全覆盖），
+    不再要求登记进冻结的 Python 字典，避免同一事实两处声明。
+    """
     if not _table_exists(handle, 'type_definitions'):
         return []
     registered = set(BO_SEED_REQUIREMENTS) | set(EXEMPTIONS)
+    try:
+        from meta.core.seed_declaration import load_declarations
+        registered |= set(load_declarations())
+    except Exception:  # noqa: BLE001 - 声明不可读时保持原行为，不阻断检查
+        pass
     scopes = {row[0] for row in _rows(
         handle, 'SELECT DISTINCT scope_bo FROM type_definitions') if row[0]}
     return [
         _issue(level, scope, 'registration',
                '已有类型种子但未登记完备性要求',
-               '在 BO_SEED_REQUIREMENTS 登记该 BO 的种子清单')
+               '在 BO YAML 写 `seeds:`，或登记到 BO_SEED_REQUIREMENTS 的存量白名单')
         for scope in sorted(scopes - registered)
     ]
 
