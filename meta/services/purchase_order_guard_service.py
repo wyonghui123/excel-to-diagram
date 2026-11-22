@@ -387,16 +387,12 @@ class PurchaseOrderGuardService:
         order_status = _status((order or {}).get('status')) or 'draft'
 
         if not is_create and order_status != 'draft':
-            # R-PO-6：非草稿禁删行；改行同样按「只能草稿改」执行
+            # R-PO-7：已确认订单的行价格 / 税字段冻结；行状态变更（取消）仍允许（R-PO-10）
             for field in _LINE_FROZEN_FIELDS:
                 if _changed(data, old, field):
                     raise PurchaseOrderGuardError(
                         '订单已确认，行字段 {0} 已冻结'.format(field),
                         field_name=field, rule='PO_LINE_FROZEN_AFTER_CONFIRM')
-        elif is_create and order_status not in ('draft',):
-            raise PurchaseOrderGuardError(
-                '仅草稿态采购订单允许新增行',
-                field_name='order_id', rule='PO_LINE_ONLY_DRAFT')
 
         line_type = self._validate_line_type(data.get('line_type_id'), order)
         category = str(line_type.get('line_category') or '').strip().lower()
@@ -428,14 +424,9 @@ class PurchaseOrderGuardService:
         self._validate_price_trace(data)
 
     def validate_line_delete(self, line_id: Any) -> None:
-        line = self._load_line(line_id)
-        if not line:
+        if not self._load_line(line_id):
             return
-        order = self._load_order(line.get('order_id'))
-        if _status((order or {}).get('status')) != 'draft':
-            raise PurchaseOrderGuardError(
-                '非草稿态采购订单禁止删除行',
-                field_name='status', rule='PO_LINE_DELETE_ONLY_DRAFT')
+        # R-PO-6「仅草稿父单可删行」由 purchase_order_line.yaml 声明式守卫执行
         active = self._query(
             "SELECT id FROM demand_allocations WHERE target_bo = 'purchase_order' "
             "  AND target_line_id = ? AND status = 'active' LIMIT 1", [line_id])

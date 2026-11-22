@@ -124,6 +124,22 @@ def _expect_rule(call, rule):
     assert caught.value.rule == rule
 
 
+def _run_declarative_guard(ds, object_id, action, params=None, old_data=None,
+                           row_id=None):
+    """按 YAML 声明执行声明式守卫（等价 bo_api 写路径）。"""
+    from types import SimpleNamespace
+
+    from meta.core.interceptors.declarative_guard_interceptor import (
+        DeclarativeGuardInterceptor,
+    )
+
+    ctx = SimpleNamespace(
+        meta_object=SimpleNamespace(id=object_id), action=action,
+        params=dict(params or {}), old_data=dict(old_data or {}),
+        data_source=ds, object_id=row_id)
+    DeclarativeGuardInterceptor().before_action(ctx)
+
+
 def _order(**overrides):
     row = {
         'id': 1, 'order_no': 'PO-202611-000001', 'status': 'draft',
@@ -318,10 +334,14 @@ def test_line_type_must_belong_to_purchase_order(conn, ds):
 
 
 def test_line_create_only_draft_order(conn, ds):
+    """R-PO-6：新增行仅草稿父单 —— 由 YAML 声明守卫执行（服务层不再重复）。"""
+    from meta.core.exceptions import ValidationFailedError
+
     _insert_order(conn, status='submitted')
-    guard = PurchaseOrderGuardService(ds)
-    _expect_rule(lambda: guard.validate_line_write(
-        _line(), is_create=True), 'PO_LINE_ONLY_DRAFT')
+    with pytest.raises(ValidationFailedError) as caught:
+        _run_declarative_guard(ds, 'purchase_order_line', 'crud_create',
+                               {'order_id': 1})
+    assert caught.value.details[0]['rule'] == 'PO_LINE_ONLY_DRAFT'
 
 
 def test_bundle_parent_constraints(conn, ds):
@@ -538,12 +558,19 @@ def test_source_structure_must_match_item(conn, ds):
 
 
 def test_line_delete_only_draft_and_no_active_allocation(conn, ds):
+    from meta.core.exceptions import ValidationFailedError
+
     _insert_order(conn, status='submitted')
     conn.execute(
         "INSERT INTO purchase_order_lines (id, order_id, line_no, line_type_id) "
         "VALUES (20, 1, '10', 111)")
+    # R-PO-6「仅草稿父单可删行」由 YAML 声明守卫执行
+    with pytest.raises(ValidationFailedError) as caught:
+        _run_declarative_guard(ds, 'purchase_order_line', 'crud_delete',
+                               old_data={'order_id': 1}, row_id=20)
+    assert caught.value.details[0]['rule'] == 'PO_LINE_DELETE_ONLY_DRAFT'
+
     guard = PurchaseOrderGuardService(ds)
-    _expect_rule(lambda: guard.validate_line_delete(20), 'PO_LINE_DELETE_ONLY_DRAFT')
     conn.execute("UPDATE purchase_orders SET status='draft' WHERE id=1")
     conn.execute(
         "INSERT INTO demand_allocations (id, demand_bo, demand_id, demand_line_id, "
