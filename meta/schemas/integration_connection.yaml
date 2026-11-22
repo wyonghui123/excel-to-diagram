@@ -74,6 +74,21 @@ fields:
         - {value: outbound, label: 出站}
         - {value: inbound, label: 入站}
         - {value: both, label: 双向}
+  # [P1-4 2026-11-22] 入站签名窗口与凭据轮换（可选；缺省行为不变）
+  - id: signature_tolerance_seconds
+    name: 签名容忍秒数
+    type: integer
+    db_column: signature_tolerance_seconds
+    default: 300
+    description: 入站请求时间戳容忍窗口（秒）；0 = 不校验时间戳。防重放
+    ui: {widget: number, title: 签名容忍秒数, width: 120}
+  - id: credential_rotation_days
+    name: 凭据轮换周期（天）
+    type: integer
+    db_column: credential_rotation_days
+    default: 90
+    description: 凭据建议轮换周期，供运维提醒使用；不自动失效
+    ui: {widget: number, title: 凭据轮换周期, width: 120}
   # [S4 2026-11-21] 跨实例对端（spec §12.10 连接级门禁）
   - id: peer_instance_code
     name: 对端实例码
