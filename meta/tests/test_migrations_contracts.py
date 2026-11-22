@@ -23,9 +23,7 @@ PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(_
 sys.path.insert(0, PROJECT_ROOT)
 
 from meta.core.rule_executor import RuleEngine  # noqa: E402
-from meta.core.yaml_loader import (  # noqa: E402
-    load_yaml_file, DeprecatedSchemaSectionError,
-)
+from meta.core.yaml_loader import load_yaml_file  # noqa: E402
 from meta.core.metadata_driven_validator import MetadataDrivenValidator  # noqa: E402
 
 from meta.migrations.v189__employee_tbd_p4 import (  # noqa: E402
@@ -270,22 +268,30 @@ def test_enum_type_id_business_key_not_skipped():
     assert dv._skip_field(plain_id, "create") is True, "普通 id 应保持跳过"
 
 
-def test_residual_validations_section_rejected(tmp_path):
-    """残留顶层 validations: 段必须在加载期被拒绝（防回流）。"""
-    bad_schema = tmp_path / "legacy_validations.yaml"
-    bad_schema.write_text(
-        "id: legacy\nname: 遗留\nvalidations:\n- id: x_required\n  type: field\n  rule: x is not None\n",
+def test_top_level_validations_section_loaded(tmp_path):
+    """[DP-06b 2026-11-22] 顶层 validations: 段重新启用，加载后进入 MetaObject.validations。"""
+    schema = tmp_path / "declared_validations.yaml"
+    schema.write_text(
+        "id: declared_demo\nname: 校验声明示例\nfields:\n"
+        "- id: start_date\n  name: 开始\n  type: date\n"
+        "- id: end_date\n  name: 结束\n  type: date\n"
+        "validations:\n"
+        "- field: end_date\n  rule: min\n  other_field: start_date\n  message: 结束不得早于开始\n",
         encoding="utf-8",
     )
-    with pytest.raises(DeprecatedSchemaSectionError):
-        load_yaml_file(str(bad_schema))
+    meta = load_yaml_file(str(schema))
+    assert meta is not None
+    assert meta.validations == [{
+        'field': 'end_date', 'rule': 'min',
+        'other_field': 'start_date', 'message': '结束不得早于开始',
+    }]
 
 
-def test_meta_object_no_validations_container():
+def test_meta_object_has_validations_container():
+    """validations 容器由 DP-05 引入，DP-06b 起为可用声明（不再是死字段）。"""
     from meta.core.models import MetaObject
 
-    assert "validations" not in MetaObject.__dataclass_fields__
-    assert not hasattr(MetaObject, "get_validations")
+    assert "validations" in MetaObject.__dataclass_fields__
 
 
 def test_parse_aspects_yaml_has_no_validations_key(tmp_path):

@@ -4180,7 +4180,7 @@ def _invalidate_yaml_cache():
 
 
 class DeprecatedSchemaSectionError(ValueError):
-    """Schema 使用了已废弃的 validations: 段（规则模型 P3，2026-10-03）"""
+    """历史异常类型：顶层 validations: 段已于 2026-11-22 重新启用，保留仅为兼容引用。"""
 
 
 def load_yaml_file(file_path: str, shared_props: Dict[str, List[Dict[str, Any]]] = None, aspects_defs: Dict[str, Dict] = None) -> Optional[MetaObject]:
@@ -4198,14 +4198,9 @@ def load_yaml_file(file_path: str, shared_props: Dict[str, List[Dict[str, Any]]]
         if not data:
             return None
 
-        # [规则模型 P3 2026-10-03] 顶层 validations: 段已废弃（运行时从未被消费）。
-        # 字段必填/唯一/格式/枚举请改用字段属性；跨字段/对象级校验请改用 rules:（type: validation）。
-        if isinstance(data, dict) and "validations" in data:
-            raise DeprecatedSchemaSectionError(
-                "Schema '{0}' 使用了已废弃的顶层 'validations:' 段；"
-                "请改用字段属性（required/unique/pattern/enum_values）或 rules:（type: validation）。"
-                .format(file_path)
-            )
+        # [DP-05/DP-06b 2026-11-22] 顶层 validations: 段重新启用（简单校验 DSL，
+        # 由 record_validations.validate_record 消费，覆盖 bo_api / 批量 / 深插入）。
+        # 与旧规则引擎的分工：表达式类复杂校验仍用 rules:（type: validation）。
 
         # [C1 2026-11-21] 声明面完整性闸门：顶层键 + document/states/seeds/
         # doc_effect/doc_flow/ui_view_config 的未知键一次列全。

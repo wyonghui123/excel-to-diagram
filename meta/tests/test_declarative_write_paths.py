@@ -2,9 +2,11 @@
 """[DP-09 2026-11-22] 声明能力在所有写入路径上的一致性。
 
 覆盖批量接口：默认值补齐、validations 校验、update 模式透传。
+[DP-06b 2026-11-22] 增补深插入路径：defaults / validations / skip_declarative。
 （单条 v2 路径由 test_sales_order_defaults / test_record_validations 覆盖。）
 """
 import contextlib
+import os
 from types import SimpleNamespace
 
 from meta.services.manage_service import ManageService
@@ -17,6 +19,9 @@ class _DS:
             yield
 
         return _cm()
+
+    def query(self, sql, params=None):
+        return [{'id': 1, 'customer_account_id': 9, 'payment_term_id': 1}]
 
 
 class _Executor:
@@ -83,3 +88,110 @@ def test_batch_update_passes_update_mode(monkeypatch):
     service.batch_update('demo', [{'id': 1, 'qty': 2}])
 
     assert seen == ['update']
+
+
+# ── 深插入路径（DP-06b） ──
+
+def _engine_with(monkeypatch, meta_obj):
+    from meta.core import deep_insert_engine
+
+    engine = deep_insert_engine.DeepInsertEngine()
+    monkeypatch.setattr(deep_insert_engine.registry, 'get', lambda object_type: meta_obj)
+    return engine
+
+
+def test_deep_insert_applies_declared_defaults(monkeypatch):
+    import meta.core.defaults_resolver as defaults_resolver
+
+    seen = {}
+
+    def _apply(meta, data, **kwargs):
+        seen.update(kwargs)
+        return {**dict(data), 'payment_term_id': 7}
+
+    monkeypatch.setattr(defaults_resolver, 'apply_defaults', _apply)
+    meta_obj = SimpleNamespace(
+        defaults=[{'field': 'payment_term_id', 'from': 'customer_sales_org'}],
+        validations=[], table_name='demo')
+    engine = _engine_with(monkeypatch, meta_obj)
+
+    payload, error = engine._prepare_declared_data(
+        'demo', {'customer_account_id': 1}, _DS(), {})
+
+    assert error is None
+    assert payload['payment_term_id'] == 7
+    assert seen['mode'] == 'create' and seen['current'] is None
+
+
+def test_deep_insert_runs_declared_validations(monkeypatch):
+    import meta.core.record_validations as record_validations
+
+    monkeypatch.setattr(
+        record_validations, 'validate_record',
+        lambda meta, data, mode='create': ['要求交货日不得早于订单日期'])
+    engine = _engine_with(monkeypatch, SimpleNamespace(
+        defaults=None, validations=[{}], table_name='demo'))
+
+    payload, error = engine._prepare_declared_data(
+        'demo', {'order_date': '2026-11-22'}, _DS(), {})
+
+    assert error is not None
+    assert error.success is False and error.status_code == 400
+    assert '要求交货日不得早于订单日期' in error.message
+    assert payload == {'order_date': '2026-11-22'}
+
+
+def test_deep_insert_skip_declarative(monkeypatch):
+    import meta.core.defaults_resolver as defaults_resolver
+    import meta.core.record_validations as record_validations
+
+    monkeypatch.setattr(
+        defaults_resolver, 'apply_defaults',
+        lambda *a, **kw: (_ for _ in ()).throw(AssertionError('不应解析默认值')))
+    monkeypatch.setattr(
+        record_validations, 'validate_record',
+        lambda *a, **kw: (_ for _ in ()).throw(AssertionError('不应校验')))
+    engine = _engine_with(monkeypatch, SimpleNamespace(
+        defaults=[{'field': 'x', 'from': 'y'}], validations=[{}],
+        table_name='demo'))
+
+    payload, error = engine._prepare_declared_data(
+        'demo', {'x': 1}, _DS(), {'skip_declarative': True})
+
+    assert error is None and payload == {'x': 1}
+
+
+def test_deep_insert_update_passes_current_row(monkeypatch):
+    import meta.core.defaults_resolver as defaults_resolver
+
+    seen = {}
+
+    def _apply(meta, data, **kwargs):
+        seen.update(kwargs)
+        return dict(data)
+
+    monkeypatch.setattr(defaults_resolver, 'apply_defaults', _apply)
+    engine = _engine_with(monkeypatch, SimpleNamespace(
+        defaults=[{'field': 'payment_term_id', 'from': 'x'}],
+        validations=[], table_name='sales_orders'))
+
+    engine._prepare_declared_data('demo', {'id': 1, 'customer_account_id': 2}, _DS(), {})
+
+    assert seen['mode'] == 'update'
+    assert seen['current']['payment_term_id'] == 1
+
+
+def test_sales_order_validations_declared_in_schema():
+    """首个真实 declarations：销售订单交期不得早于订单日期。"""
+    from meta.core.record_validations import validate_record
+    from meta.core.yaml_loader import get_yaml_schema_dir, load_yaml_file
+
+    meta_obj = load_yaml_file(os.path.join(get_yaml_schema_dir(), 'sales_order.yaml'))
+    assert meta_obj is not None and len(meta_obj.validations) >= 2
+
+    assert validate_record(
+        meta_obj, {'order_date': '2026-11-22', 'requested_date': '2026-11-01'}) \
+        == ['要求交货日不得早于订单日期']
+    assert validate_record(
+        meta_obj, {'order_date': '2026-11-22', 'requested_date': '2026-11-25'}) == []
+    assert validate_record(meta_obj, {'order_date': '2026-11-22'}) == []

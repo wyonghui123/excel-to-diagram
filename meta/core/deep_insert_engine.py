@@ -69,7 +69,7 @@ class DeepInsertEngine:
 
         try:
             with data_source.transaction():
-                parent_result = self._create_or_update_parent(object_type, parent_data, data_source)
+                parent_result = self._create_or_update_parent(object_type, parent_data, data_source, options)
                 if not parent_result.success:
                     raise _DeepInsertError(f"创建父对象失败: {parent_result.message}",
                                            stage='parent', detail=parent_result.message)
@@ -94,7 +94,7 @@ class DeepInsertEngine:
                         if fk_field:
                             child_item[fk_field] = parent_id
 
-                        child_result = self._create_or_update_child(child_type, child_item, data_source)
+                        child_result = self._create_or_update_child(child_type, child_item, data_source, options)
                         if not child_result.success:
                             raise _DeepInsertError(
                                 f"{child_type}[{i}]: {child_result.message}",
@@ -157,7 +157,7 @@ class DeepInsertEngine:
         created_children: Dict[str, List] = {}
 
         try:
-            parent_result = self._create_or_update_parent(object_type, parent_data, data_source)
+            parent_result = self._create_or_update_parent(object_type, parent_data, data_source, options)
             if not parent_result.success:
                 raise _DeepInsertError(
                     f"创建父对象失败: {parent_result.message}",
@@ -191,7 +191,7 @@ class DeepInsertEngine:
                     if fk_field:
                         child_item[fk_field] = parent_id
 
-                    child_result = self._create_or_update_child(child_type, child_item, data_source)
+                    child_result = self._create_or_update_child(child_type, child_item, data_source, options)
                     if not child_result.success:
                         raise _DeepInsertError(
                             f"{child_type}[{i}]: {child_result.message}",
@@ -220,7 +220,7 @@ class DeepInsertEngine:
 
     def _execute_without_transaction(self, object_type: str, parent_data: Dict,
                                       children_data: Dict, data_source, options: Dict) -> ActionResult:
-        parent_result = self._create_or_update_parent(object_type, parent_data, data_source)
+        parent_result = self._create_or_update_parent(object_type, parent_data, data_source, options)
         if not parent_result.success:
             return parent_result
 
@@ -248,7 +248,7 @@ class DeepInsertEngine:
                 if fk_field:
                     child_item[fk_field] = parent_id
 
-                child_result = self._create_or_update_child(child_type, child_item, data_source)
+                child_result = self._create_or_update_child(child_type, child_item, data_source, options)
                 if child_result.success:
                     created_children[child_type].append(child_result.data)
                 else:
@@ -273,9 +273,13 @@ class DeepInsertEngine:
             message=f"Deep insert completed: 1 {object_type} + {sum(len(v) for v in created_children.values())} children",
         )
 
-    def _create_or_update_parent(self, object_type: str, data: Dict, data_source) -> ActionResult:
+    def _create_or_update_parent(self, object_type: str, data: Dict, data_source,
+                                 options: Optional[Dict] = None) -> ActionResult:
         from meta.core.bo_framework import bo_framework
 
+        data, error = self._prepare_declared_data(object_type, data, data_source, options)
+        if error:
+            return error
         if data.get('id'):
             result = bo_framework.update(object_type, data['id'], data)
         else:
@@ -285,9 +289,13 @@ class DeepInsertEngine:
             result.data = data
         return result
 
-    def _create_or_update_child(self, child_type: str, data: Dict, data_source) -> ActionResult:
+    def _create_or_update_child(self, child_type: str, data: Dict, data_source,
+                                options: Optional[Dict] = None) -> ActionResult:
         from meta.core.bo_framework import bo_framework
 
+        data, error = self._prepare_declared_data(child_type, data, data_source, options)
+        if error:
+            return error
         if data.get('id'):
             result = bo_framework.update(child_type, data['id'], data)
         else:
@@ -296,6 +304,61 @@ class DeepInsertEngine:
         if result.success and not result.data:
             result.data = data
         return result
+
+    def _prepare_declared_data(self, object_type: str, data: Dict, data_source,
+                               options: Optional[Dict]) -> tuple:
+        """[DP-06b 2026-11-22] 深插入执行 defaults / validations 声明。
+
+        深插入经 BOFramework 只跑旧 `rules:` 引擎，此前不跑新
+        `defaults:` / `validations:`，导致同一对象「普通保存生效、深插入不生效」。
+        这里补齐同一判据；导入等需要保留原值的场景可传
+        `options.skip_declarative = True`。
+
+        返回 (payload, error)：error 非空时应直接作为失败结果返回。
+        """
+        if (options or {}).get('skip_declarative'):
+            return dict(data), None
+        meta_obj = registry.get(object_type)
+        if meta_obj is None:
+            return dict(data), None
+
+        payload = dict(data)
+        mode = 'update' if payload.get('id') else 'create'
+        if getattr(meta_obj, 'defaults', None):
+            try:
+                from meta.services import default_resolvers  # noqa: F401 - 触发来源注册
+                from meta.core.defaults_resolver import apply_defaults
+                current = (self._load_current(meta_obj, payload['id'], data_source)
+                           if mode == 'update' else None)
+                payload = apply_defaults(
+                    meta_obj, payload, current=current, mode=mode,
+                    data_source=data_source)
+            except Exception as e:
+                # 默认值解析失败不阻断写入（与 bo_api / 批量路径一致）
+                logger.warning('[deep_insert] 默认值解析失败（不阻断写入）: %s', e)
+
+        from meta.core.record_validations import validate_record
+        errors = validate_record(meta_obj, payload, mode=mode)
+        if errors:
+            return payload, ActionResult(
+                success=False,
+                message='值校验失败: ' + '; '.join(errors),
+                errors=[{'message': msg} for msg in errors],
+                status_code=400,
+            )
+        return payload, None
+
+    def _load_current(self, meta_obj, obj_id, data_source) -> Dict:
+        """更新期默认值重算需要旧记录做三方比较；读取失败按空记录处理。"""
+        from meta.core.table_name_validator import validate_table_name
+
+        try:
+            table = validate_table_name(meta_obj.table_name)
+            rows = data_source.query(f"SELECT * FROM {table} WHERE id = ?", [obj_id])
+            return dict(rows[0]) if rows else {}
+        except Exception as e:
+            logger.warning('[deep_insert] 读取旧记录失败，按空记录处理: %s', e)
+            return {}
 
     def _infer_fk_field(self, parent_type: str, child_type: str, child_meta) -> Optional[str]:
         for f in child_meta.fields:

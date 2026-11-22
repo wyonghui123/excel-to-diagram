@@ -1907,6 +1907,17 @@ defaults:
     triggers: [order_date, exchange_rate]
     update: false          # 仅创建期推导；更新时不重算
 
+# [DP-06b 2026-11-22] 字段校验声明：bo_api / 批量 / 深插入三处共用同一判据
+validations:
+  - field: requested_date
+    rule: min
+    other_field: order_date
+    message: 要求交货日不得早于订单日期
+  - field: confirmed_date
+    rule: min
+    other_field: order_date
+    message: 承诺交货日不得早于订单日期
+
 ui_view_config:
   # 菜单由波次 0 迁移手工声明
   skip_auto_menu: true
