@@ -600,3 +600,4 @@ ui_view_config:
 doc_flow:
   pools:
     - pool: purchasing
+    - pool: sourcing

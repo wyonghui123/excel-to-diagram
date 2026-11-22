@@ -52,6 +52,11 @@ POOL_AP_MATCH = "ap_match"
 POOL_SALES_CONTRACT = "sales_contract"
 POOL_PURCHASE_CONTRACT = "purchase_contract"
 POOL_PURCHASING = "purchasing"
+# sourcing（寻源/需求转采购消耗池，v327 supply sourcing flow 使用）。
+POOL_SOURCING = "sourcing"
+# po / contract（寻源需求行被采购订单行 / 采购合同行消耗，v327 使用）。
+POOL_PO = "po"
+POOL_CONTRACT = "contract"
 POOL_INVENTORY_ISSUE = "inventory_issue"
 POOL_INVENTORY_RECEIPT = "inventory_receipt"
 POOL_INVENTORY_RETURN = "inventory_return"
@@ -65,7 +70,8 @@ POOL_TRANSFER_SHIPMENT = "transfer_shipment"
 #: 全部已注册池常量（``all_pools()`` 的常量基座；声明期新池只需写 BO YAML）。
 ALL_POOLS = frozenset({
     POOL_BILLING, POOL_AP_MATCH, POOL_SALES_CONTRACT, POOL_PURCHASE_CONTRACT,
-    POOL_PURCHASING, POOL_INVENTORY_ISSUE, POOL_INVENTORY_RECEIPT,
+    POOL_PURCHASING, POOL_SOURCING, POOL_PO, POOL_CONTRACT,
+    POOL_INVENTORY_ISSUE, POOL_INVENTORY_RECEIPT,
     POOL_INVENTORY_RETURN, POOL_INVENTORY_RETURN_OUT, POOL_SALES_DELIVERY,
     POOL_TRANSFER, POOL_TRANSFER_MOVE, POOL_TRANSFER_RECEIPT,
     POOL_TRANSFER_SHIPMENT,
@@ -81,7 +87,9 @@ ALL_POOLS = frozenset({
 #: ``doc_flow_registry.get_pools()`` / ``all_pools()``，禁止直接引用本表。
 #: 存量 12 个 source_bo 已在对应 YAML 落地声明，本表只兜底无 YAML 的对象。
 _DEFAULT_POOLS_BY_SOURCE_BO = {
-    "requisition_line": (POOL_PURCHASING,),
+    "requisition_line": (POOL_PURCHASING, POOL_SOURCING),
+    # 寻源需求行：可用量被采购订单行（po）与采购合同行（contract）消耗（v327）
+    "supplier_negotiation_line": (POOL_PO, POOL_CONTRACT),
     "purchase_order_schedule": (POOL_PURCHASING, POOL_BILLING),
     "receipt_line": (POOL_INVENTORY_RECEIPT, POOL_AP_MATCH,
                      POOL_INVENTORY_RETURN_OUT),

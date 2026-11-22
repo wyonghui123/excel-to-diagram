@@ -354,3 +354,10 @@ ui_view_config:
         type: fields
         order: 10
         fields: [line_no, line_type, item_id, description, qty, uom_id, need_date, lot_code, target_price, requisition_line_id, status, remarks]
+
+# [v327] 寻源需求行的可用量分别被采购订单行（SOURCING_TO_PO）与
+# 采购合同行（SOURCING_TO_CONTRACT）消耗，两池在此登记后才允许建规则。
+doc_flow:
+  pools:
+    - pool: po
+    - pool: contract
