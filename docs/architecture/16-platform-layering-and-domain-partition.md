@@ -181,6 +181,12 @@ L0 技术基座      datasource、transaction、tenant、审计存储、日志�
 - 业务对象字面量按对象冻结，新增即失败；
 - 不做逐条白名单（256 条豁免没有实际约束力）。
 
+### 阶段 1.5：简单守卫声明化（已试点）
+- 已迁移两处纯状态判定，服务层重复分支同步删除：`purchase_order_line` 增删行仅草稿父单（R-PO-6）、`purchase_order` 仅草稿可删（R-PO-13）；
+- 保持既有 API 错误码：`parent_state_is_draft` / `record_state_is_draft` 的 `rule` 支持字符串或按动作映射（`{crud_create: ..., crud_delete: ...}`）；
+- 两条约束：① 同一对象内守卫名不可重复声明（加载期 S3 报错），按动作区分错误码应使用 `rule` 映射而非重复声明；② 不得对 `crud_update` 整行封禁——已确认订单仍需允许行状态变更（行取消 → 分配冲销）；
+- 覆盖面对齐：声明式守卫与采购守卫拦截器同处 bo_api 写路径，删除服务层重复判定不产生覆盖缺口（manage_api / Excel 导入原本就绕过拦截器链）。
+
 ### 阶段 2：依赖反转（触发式，不立专项）
 - 仅在下次改动内核时，把 `app_builder.py` 的 11 处注入改为 `register_runtime_pack()`；
 - 不设「降到个位数」目标：`reversal_primitives` 是跨域编排，正确出路是未来迁 C1，而不是在内核里重写。
