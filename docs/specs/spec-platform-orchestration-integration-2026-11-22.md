@@ -165,15 +165,18 @@
   `spec-tenant-model-2026-11-17/spec.md` §3.8「不建 integration_mappings」）；
 - 连接上增 `mapping_ref` / `mapping_version`（发布哈希），用于引用与版本对齐——已落地（可选字段，留空不校验）。
 
-**映射复用范围（doc_flow 链补三个钩子，不建第二套引擎）**
+**映射复用范围（核实结论：三钩子已具备，无需新增引擎）**
 
-| 钩子 | 现状 | 要补的声明 | 验收 |
-|---|---|---|---|
-| 条件 | `doc_flow_rules.condition` 已有 | 仅放行声明式谓词（字段比较 / 空值 / 枚举），禁止脚本 | 含 `eval` / 函数调用的条件 → gate 失败 |
-| 表达式 | `transform` 仅支持固定枚举（trim/upper 等） | 增加 `format`（模板串）与 `concat`，参数只能是字段引用 | 未知 transform → gate 失败；字段不存在 → gate 失败 |
-| 引用解析 | `lookup_ref` 已有 | 继续用规则内 `lookup_ref`；是否需要可配置引用表（新 Lookup 对象）单独立项评估，本批不做 | 引用不存在对象 → gate 失败 |
+| 钩子 | 现状（`DocFlowRule` + `rule_declaration_validator`） | 结论 |
+|---|---|---|
+| 条件 | `condition` 表达式 + `validate_expression` 静态校验（校验器 L320–325） | 已具备 |
+| 表达式 | `transform` `{目标字段: 表达式}`，目标字段存在性 + 表达式合法性双重校验（L314–319） | 已具备 |
+| 引用解析 | `lookup_ref` `{目标字段: 码表编码}`，仅校验目标字段存在（L301–313） | 缺「码表编码存在性」校验，待确认码表来源 |
 
-非目标：不做可视化映射编辑器、不做脚本沙箱、不为集成单独复制一份映射规则表。
+因此本批工作量只有：`integration_connection.mapping_ref / mapping_version`（已落地）。
+集成网关的运行时（读取规则、序列化、验签）单独排期，不在声明层。
+
+非目标：不新建映射对象、不做可视化映射编辑器、不为集成复制一份映射规则表。
 
 **校验**
 - A 增加：YAML 中出现疑似明文密钥（`key/token/secret/password` 赋值且长度 > 16、非 `*_ref`/`${...}`）→ ERROR；
