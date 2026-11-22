@@ -1,0 +1,131 @@
+# 集成字段映射（每 连接 × 对象 × 方向 一条）
+# 依据：docs/architecture/17-platform-orchestration-integration-declaration.md §3
+# 纪律：映射是配置事实，不承载运行状态；运行态（重试/游标）在投递与连接对象上。
+id: integration_mapping
+name: 集成字段映射
+table_name: integration_mappings
+tenancy: tenant
+description: 出站/入站字段映射与转换声明，供集成网关按连接与对象解析
+module: integration
+generic_api_mode: disabled
+
+semantics:
+  meaning: 集成字段映射
+  category: auxiliary
+  aliases: [字段映射, IntegrationMapping, 集成映射]
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics: {primary_key: true, export_visible: false}
+
+  - id: code
+    name: 映射编码
+    type: string
+    db_column: code
+    required: true
+    unique: true
+    max_length: 80
+    description: 全局唯一编码，供外部配置引用
+    ui: {widget: text, title: 映射编码, width: 160}
+
+  - id: connection_id
+    name: 集成连接
+    type: integer
+    db_column: connection_id
+    required: true
+    description: 引用的 integration_connection.id
+    ui: {widget: number, title: 集成连接, width: 120}
+
+  - id: direction
+    name: 方向
+    type: string
+    db_column: direction
+    required: true
+    default: outbound
+    max_length: 20
+    description: outbound / inbound，与连接的 direction 相乘生效
+    enum_values:
+      - {value: outbound, label: 出站}
+      - {value: inbound, label: 入站}
+    ui: {widget: select, title: 方向, width: 110}
+
+  - id: object_type
+    name: 对象类型
+    type: string
+    db_column: object_type
+    required: true
+    max_length: 80
+    description: 被映射的业务对象 id（如 sales_order）
+    semantics: {filterable: true}
+    ui: {widget: text, title: 对象类型, width: 150}
+
+  - id: mapping
+    name: 字段映射
+    type: json
+    db_column: mapping
+    required: true
+    description: "JSON，{本地字段: 外部字段}；转换规则只允许声明式表达式"
+    ui: {widget: textarea, title: 字段映射}
+
+  - id: enabled
+    name: 是否启用
+    type: boolean
+    db_column: enabled
+    required: true
+    default: true
+    description: 停用后该映射不参与解析
+    ui: {widget: switch, title: 是否启用}
+
+  - id: description
+    name: 说明
+    type: string
+    db_column: description
+    max_length: 200
+    description: 用途说明
+    ui: {widget: text, title: 说明, width: 200}
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    required: true
+    default: "NOW()"
+    description: 创建时间
+
+indexes:
+  - fields: [connection_id, object_type, direction]
+    name: uq_integration_mappings_scope
+    unique: true
+    description: 同一连接同一对象同一方向只允许一条映射
+  - fields: [enabled]
+    name: idx_integration_mappings_enabled
+    description: 按启用状态筛选
+
+relations:
+  - id: connection
+    name: 集成连接
+    type: reference
+    target: integration_connection
+    source_field: connection_id
+    target_field: id
+    cardinality: N:1
+    description: 映射所属的连接
+
+ui_view_config:
+  # 配置对象：不自动挂菜单，由集成配置页按连接聚合展示
+  skip_auto_menu: true
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
