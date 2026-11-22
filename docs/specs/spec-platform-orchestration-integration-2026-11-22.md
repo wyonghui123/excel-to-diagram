@@ -107,23 +107,17 @@
 
 ### P1-1 工作流定义与在途实例
 
-**数据模型**
-- 对象 YAML 新增顶层 `workflow:`（可选）：`id / steps[] / transitions[] / on_version_change / migration_map`；
-- `on_version_change ∈ {continue, migrate, terminate}`，默认 `continue`；
-- `migrate` 必须提供 `migration_map: {old_node: new_node}`，未覆盖在途节点则发布失败。
+**核实结论（2026-11-22）：版本化与校验已具备；仅「YAML 作为定义源」可选。**
 
-**发布流程**
-1. 校验：steps 引用的 action/state 必须存在（复用 A）；
-2. 计算 `definition_hash`；
-3. 物化到 `workflows`（新增 version 行）；
-4. 统计在途实例：非 0 且 `migrate`/`terminate` 时写审计表 `workflow_migrations`。
+| 原计划 | 实际现状（证据） | 结论 |
+|---|---|---|
+| 发布期结构校验 | `workflow_definition.py` 在 `workflow_store.publish_workflow()` 写库前校验 nodes/edges（含非通用 DAG 断言） | 已具备 |
+| 版本化 | `workflows` 多版本行；`workflow_run.workflow_version` 启动时固定 | 已具备 |
+| 旧实例继续用旧版本（continue） | 运行行固定 `workflow_version`，不随新版本漂移；`workflow_store` 按 `(workflow_id, version)` 取节点 | 已具备 |
+| migrate / terminate | 无（当前默认语义即 continue） | 暂不需要 |
+| YAML 作为定义源 | 定义为 DB 运行数据（同 case_types 定位），无 YAML | 可选，不列为必做 |
 
-**兼容**
-- 存量：一次性脚本 `--export-workflow-yaml` 从 DB 反向导出为 YAML，人工评审后作为源；双轨期用 hash 比对，不一致告警不阻断。
-
-**验收**
-- 3 条单测：continue / migrate（缺映射→失败）/ terminate；
-- 发布新版本后，旧实例仍可完成（continue）。
+**结论**：原 P1-1 的大部分目标已由现有 C1/C2 实现；`migrate` 等显式迁移语义在出现真实诉求前不实现。若未来确需 YAML 评审流，再单独立项「DB→YAML 导出 + hash 漂移告警」。
 
 ### P1-2 投递语义（outbox / inbox / DLQ）
 
