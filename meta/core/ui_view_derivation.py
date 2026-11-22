@@ -136,6 +136,12 @@ def _status_block(meta_obj: Any) -> Optional[Dict[str, Any]]:
             value = enum_item.get('value', enum_item.get('code'))
             label = enum_item.get('label') or value
             tone = enum_item.get('color') or ''
+        elif isinstance(enum_item, (str, int, float)):
+            # [FIX 2026-11-22] YAML 常写裸标量枚举（enum_values: [draft, published]），
+            # 之前只按对象取了 value/code 导致全部被跳过，状态块退化为空。
+            value = enum_item
+            label = str(enum_item)
+            tone = ''
         else:
             value = getattr(enum_item, 'value', getattr(enum_item, 'code', ''))
             label = getattr(enum_item, 'label', '') or value

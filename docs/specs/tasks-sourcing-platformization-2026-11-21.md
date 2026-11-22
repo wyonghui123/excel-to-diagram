@@ -392,8 +392,12 @@ rate_tables CHECK 含 quotation
 audit: types/numbering/permissions/params/menus/approval 全 yes
 ```
 
-**已知**：audit 的 `status` 仍为 `yes/no`——YAML 声明了状态，但库中状态元数据未落地，
-属 v325 既有缺口，不在本批范围。
+**补充修复（2026-11-22）**：audit 的 `status` 原为 `yes/no`。根因是
+`ui_view_derivation._status_block` 的回退分支只识别 dict / 对象形态的
+`enum_values`，而 supplier_negotiation 使用裸标量列表
+（`[draft, published, closed, evaluating, awarded, cancelled]`），
+导致选项全部被跳过、状态块退化为空。已兼容标量枚举，复查为 `yes/yes`，
+共派生 6 个状态。
 
 **注意**：v325 / v327 / v339 内容有变更，checksum 随之变化；仅影响尚未执行
 这些迁移的环境（本库执行前均未成功，故无历史记录冲突）。

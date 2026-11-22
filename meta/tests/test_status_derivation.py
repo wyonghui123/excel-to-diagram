@@ -44,6 +44,17 @@ def test_status_block_prefers_states_catalog():
     assert block['options'][0]['tone'] == 'normal'
 
 
+def test_status_block_supports_scalar_enum_values():
+    """[FIX 2026-11-22] enum_values 为裸标量列表（supplier_negotiation）
+    时也应派生状态块，而不是整块退化为空。"""
+    block = derive_detail(_obj('supplier_negotiation'))['status']
+
+    assert block['field'] == 'status'
+    assert [item['value'] for item in block['options']] == [
+        'draft', 'published', 'closed', 'evaluating', 'awarded', 'cancelled']
+    assert block['options'][0]['label'] == 'draft'
+
+
 def test_status_block_absent_without_states_or_enum():
     obj = SimpleNamespace(states=[], document_profile=None, fields=[])
     assert _status_block(obj) is None
