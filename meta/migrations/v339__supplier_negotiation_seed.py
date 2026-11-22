@@ -24,20 +24,22 @@ TYPES_LINE = [   {   'level': 'line',
 TYPES_HEADER = [   {   'level': 'header',
         'code': 'SN_RFQ',
         'name': '询价',
-        'document_category': 'rfq',
+        'document_category': 'standard',
         'document_role': 'negotiation',
         'direction': 1,
         'is_default': True,
         'default_type': 'SNL_GOODS',
+        'numbering': 'RFQ',
         'description': '标准询价：需求行 + 邀请供应商 + 报价 + 比价授标'},
     {   'level': 'header',
         'code': 'SN_RFI',
         'name': '信息征询',
-        'document_category': 'rfi',
+        'document_category': 'standard',
         'document_role': 'negotiation',
         'direction': 1,
         'is_default': False,
         'default_type': 'SNL_GOODS',
+        'numbering': 'RFI',
         'description': '信息征询：只收集供应商信息，不产生价格事实'}]
 NUMBERING = {   'code': 'RFQ',
     'name': '询价单编号',
@@ -45,6 +47,19 @@ NUMBERING = {   'code': 'RFQ',
     'date_field': 'created_at',
     'start_value': 1,
     'on_exhaust': 'error'}
+# [TP-32 2026-11-21] 多序列声明（NUMBERING 保留为首条，兼容既有断言）
+NUMBERINGS = [   {   'code': 'RFQ',
+        'name': '询价单编号',
+        'pattern': 'RFQ-{DATE:yyyymm}-{SEQ:5}',
+        'date_field': 'created_at',
+        'start_value': 1,
+        'on_exhaust': 'error'},
+    {   'code': 'RFI',
+        'name': '信息征询单编号',
+        'pattern': 'RFI-{DATE:yyyymm}-{SEQ:5}',
+        'date_field': 'created_at',
+        'start_value': 1,
+        'on_exhaust': 'error'}]
 PERMISSIONS = [   'supplier_negotiation:create',
     'supplier_negotiation:read',
     'supplier_negotiation:update',
@@ -238,34 +253,45 @@ def migrate(db_path, skip_backup=False):
         return False
     conn = sqlite3.connect(str(db_path))
     try:
-        seq_id = None
-        if NUMBERING:
-            code = NUMBERING['code']
+        seq_ids = {}
+        for item in NUMBERINGS:
+            code = item['code']
             row = conn.execute('SELECT id FROM number_sequences WHERE code=?',
                                (code,)).fetchone()
             if row:
-                seq_id = row[0]
+                seq_ids[code] = row[0]
                 print('  SKIP number_sequence %s' % code)
-            else:
-                cur = conn.execute(
-                    'INSERT INTO number_sequences (code, name, pattern, date_field, '
-                    'start_value, on_exhaust, status) VALUES (?, ?, ?, ?, ?, ?, ?)',
-                    (code, NUMBERING.get('name') or code,
-                     NUMBERING.get('pattern') or '{SEQ:6}',
-                     NUMBERING.get('date_field') or 'order_date',
-                     int(NUMBERING.get('start_value') or 1),
-                     NUMBERING.get('on_exhaust') or 'error',
-                     NUMBERING.get('status') or 'active'))
-                seq_id = cur.lastrowid
-                print('  + INSERT number_sequence %s' % code)
+                continue
+            cur = conn.execute(
+                'INSERT INTO number_sequences (code, name, pattern, date_field, '
+                'start_value, on_exhaust, status) VALUES (?, ?, ?, ?, ?, ?, ?)',
+                (code, item.get('name') or code,
+                 item.get('pattern') or '{SEQ:6}',
+                 item.get('date_field') or 'order_date',
+                 int(item.get('start_value') or 1),
+                 item.get('on_exhaust') or 'error',
+                 item.get('status') or 'active'))
+            seq_ids[code] = cur.lastrowid
+            print('  + INSERT number_sequence %s' % code)
 
         line_ids = {}
         for item in TYPES_LINE:
             line_ids[item['code']] = _insert_type(conn, item)
+        # [TP-32 2026-11-21] 多条序列时不再默认绑第一条：
+        # 类型显式声明 numbering 才绑定；仅一条序列时保持旧行为。
+        only_seq_id = next(iter(seq_ids.values())) if len(seq_ids) == 1 else None
         for item in TYPES_HEADER:
             default_id = line_ids.get(item.get('default_type'))
             if item.get('default_type') and default_id is None:
                 raise ValueError('默认行类型 %s 未在声明中' % item['default_type'])
+            expected = item.get('numbering')
+            if expected:
+                if expected not in seq_ids:
+                    raise ValueError('类型 %s 声明的序列 %s 未在 seeds.numbering 中'
+                                     % (item['code'], expected))
+                seq_id = seq_ids[expected]
+            else:
+                seq_id = only_seq_id
             _insert_type(conn, item, default_type_id=default_id, seq_id=seq_id)
 
         for code in PERMISSIONS:

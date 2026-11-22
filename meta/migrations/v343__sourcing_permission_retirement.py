@@ -78,6 +78,22 @@ def _remap_bundles(conn):
             'WHERE function_permissions LIKE ?', (legacy, single, '%' + legacy + '%'))
 
 
+def _purge_dangling_grants(conn):
+    """[FIX 2026-11-22] 清理指向不存在权限的授权行。
+
+    历史环境的授权表可能存在早于本迁移的悬空引用（权限已被删除），
+    与双段码退役无关但会让 verify 永久失败；这里一并收敛。
+    """
+    for table in ('role_permissions', 'permission_set_permissions'):
+        if not _table_exists(conn, table):
+            continue
+        cur = conn.execute(
+            'DELETE FROM {0} WHERE permission_id NOT IN '
+            '(SELECT id FROM permissions)'.format(table))
+        if cur.rowcount:
+            print('  - [PURGE] {0} 清理 {1} 条悬空授权'.format(table, cur.rowcount))
+
+
 def migrate(db_path, skip_backup=False):
     db_path = Path(db_path)
     if not db_path.exists():
@@ -104,6 +120,7 @@ def migrate(db_path, skip_backup=False):
             _remap_grants(conn, legacy_id, new_id)
             conn.execute('DELETE FROM permissions WHERE id=?', (legacy_id,))
             print('  - [RETIRED] {0} -> {1}'.format(legacy, single))
+        _purge_dangling_grants(conn)
         conn.commit()
         return True
     except Exception as exc:

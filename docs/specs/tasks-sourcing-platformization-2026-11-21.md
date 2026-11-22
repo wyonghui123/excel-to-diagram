@@ -368,6 +368,38 @@ python d:\filework\test.py --single meta/tests/test_sourcing_api.py
 
 ---
 
+## 迁移执行记录（2026-11-22）
+
+**目标库**：`meta/architecture.db`（`get_meta_db_path()` 默认值，非 `data/app.db`）。
+**备份**：`d:\filework\_backup_architecture_20261122.db`（208MB）。
+**结果**：Executed 345 / Superseded 34 / Pending 0；v343 `verify()` 通过。
+
+**执行中发现并修复的既有漂移**
+
+| 问题 | 修复 |
+|---|---|
+| v325 `rate_tables` 重建不可重入：残留 `rate_tables__v325`、建表语句带引号导致替换失效 | 重建前 `DROP TABLE IF EXISTS rate_tables__v325`；用正则兼容 `CREATE TABLE "rate_tables"` |
+| v325 头类型 `document_category='rfq'/'rfi'` 超出 CHECK 枚举 | v325 与 YAML 均改为 `standard`；RFQ/RFI 由 type code 区分（代码无按该字段分类的逻辑） |
+| v327 参数 `value_type='text'` 不在 CHECK 枚举 | 改为 `string` |
+| v343 `verify` 报 2 条历史悬空授权（非本次造成） | v343 增加 `_purge_dangling_grants`，清理指向不存在权限的授权行 |
+
+**落地验证**
+```text
+types=4  sequences=2  permissions=12  params=5  menu=1  approval=1
+legacy perms=0  dangling grants=0
+bindings: SN_RFQ->RFQ, SN_RFI->RFI
+rate_tables CHECK 含 quotation
+audit: types/numbering/permissions/params/menus/approval 全 yes
+```
+
+**已知**：audit 的 `status` 仍为 `yes/no`——YAML 声明了状态，但库中状态元数据未落地，
+属 v325 既有缺口，不在本批范围。
+
+**注意**：v325 / v327 / v339 内容有变更，checksum 随之变化；仅影响尚未执行
+这些迁移的环境（本库执行前均未成功，故无历史记录冲突）。
+
+---
+
 ## 批次完成定义
 
 1. 每个 TP 独立 commit，message 含 TP 号与 `[pm-authorized]`；

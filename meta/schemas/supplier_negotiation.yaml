@@ -444,15 +444,16 @@ audit:
 # [TP-29 2026-11-21] 种子声明：替代 v325 手写种子，生成
 # meta/migrations/v339__supplier_negotiation_seed.py。
 # [TP-32 2026-11-21] 支持多序列：RFQ / RFI 各一条，并在头类型上声明绑定。
-# 注意：v339 已发布，不要用本声明重新生成 v339（会造成同版本内容漂移）。
+# [FIX 2026-11-22] v339 因 document_category 与 CHECK 约束不符而重新生成；
+# 此后不要再用本声明覆盖 v339，避免同版本内容漂移。
 seeds:
   bo: supplier_negotiation
   types:
-    - {level: header, code: SN_RFQ, name: 询价, document_category: rfq,
+    - {level: header, code: SN_RFQ, name: 询价, document_category: standard,
        document_role: negotiation, direction: 1, is_default: true,
        default_type: SNL_GOODS, numbering: RFQ,
        description: '标准询价：需求行 + 邀请供应商 + 报价 + 比价授标'}
-    - {level: header, code: SN_RFI, name: 信息征询, document_category: rfi,
+    - {level: header, code: SN_RFI, name: 信息征询, document_category: standard,
        document_role: negotiation, direction: 1, is_default: false,
        default_type: SNL_GOODS, numbering: RFI,
        description: '信息征询：只收集供应商信息，不产生价格事实'}

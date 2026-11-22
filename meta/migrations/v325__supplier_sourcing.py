@@ -232,9 +232,11 @@ TYPE_NEW_CHECK = (
 )
 
 HEADER_TYPES = (
-    ('SN_RFQ', '询价', 1, 'SNL_GOODS', 'rfq',
+    # [FIX 2026-11-22] document_category 受 type_definitions 的 CHECK 约束
+    # （standard/rush/...），不含 rfq/rfi；询价与信息征询由 type code 区分。
+    ('SN_RFQ', '询价', 1, 'SNL_GOODS', 'standard',
      '标准询价：需求行 + 邀请供应商 + 报价 + 比价授标'),
-    ('SN_RFI', '信息征询', 0, 'SNL_GOODS', 'rfi',
+    ('SN_RFI', '信息征询', 0, 'SNL_GOODS', 'standard',
      '信息征询：只收集供应商信息，不产生价格事实'),
 )
 
@@ -345,9 +347,16 @@ def _ensure_rate_tables_enum(conn):
         print('  - [WARN] 未找到预期 CHECK，跳过 rate_tables 重建')
         return
     conn.execute('PRAGMA foreign_keys=OFF')
-    new_sql = sql.replace('CREATE TABLE rate_tables', 'CREATE TABLE rate_tables__v325')
-    new_sql = new_sql.replace('CREATE TABLE IF NOT EXISTS rate_tables',
-                              'CREATE TABLE IF NOT EXISTS rate_tables__v325')
+    # [FIX 2026-11-22] 重建不可重入：上次中断可能残留 rate_tables__v325，
+    # 或 RENAME 时 rate_tables 仍存在，重跑会报 "table already exists"。
+    conn.execute('DROP TABLE IF EXISTS rate_tables__v325')
+    # 建表语句可能是 CREATE TABLE "rate_tables"（带引号），不能只按裸表名替换。
+    import re
+    new_sql = re.sub(
+        r'(?i)(CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?)["\'\[\]]?rate_tables["\'\]\]]?',
+        r'\g<1>rate_tables__v325', sql, count=1)
+    if 'rate_tables__v325' not in new_sql:
+        raise ValueError('无法重写 rate_tables 建表语句: %s' % sql[:120])
     new_sql = new_sql.replace(TYPE_OLD_CHECK, TYPE_NEW_CHECK)
     conn.execute(new_sql)
     conn.execute('INSERT INTO rate_tables__v325 SELECT * FROM rate_tables')

@@ -63,7 +63,7 @@ PARAMS = (
      '授标时是否允许选择已过有效期的报价（默认 0 拒绝）'),
     ('supplier_sourcing.fx_rate_type',
      '寻源折算汇率类型',
-     'procurement', 'text', 'supplier_negotiation', 'spot',
+     'procurement', 'string', 'supplier_negotiation', 'spot',
      '多币种比价折算到谈判币时使用的汇率类型'),
 )
 
