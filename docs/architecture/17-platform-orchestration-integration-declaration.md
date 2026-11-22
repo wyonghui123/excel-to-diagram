@@ -167,7 +167,7 @@ workflow 声明（YAML，源） ──发布──► workflows / 节点 / 边�
 
 | 优先级 | 动作 | 状态（2026-11-22 核实） |
 |---|---|---|
-| P0 | 扩 declaration gate：引用存在性校验 + error/warning 分级 + 豁免留痕 | **部分完成**：豁免留痕（justification/approved_by/expiry）、订阅事件词表、明文密钥扫描、种子棘轮已落地；`approval / workflow` 的引用校验**未做** |
+| P0 | 扩 declaration gate：引用存在性校验 + error/warning 分级 + 豁免留痕 | **已完成**：豁免留痕、订阅事件词表、明文密钥扫描、种子棘轮；**审批块引用校验**（`table` / `amount_fields` / `title_field` / `decision_actions` / `context_object`）已接入。`workflow` 定义在 DB 运行数据中，不做静态引用校验 |
 | P1 | `workflow` 改为「YAML 声明为源」 | **降为可选**：版本化、发布期结构校验、运行固定版本已具备；YAML 源无真实诉求 |
 | P2 | 集成 `mapping` 段/对象 + `events[]` 声明 + 凭据明文扫描 | **已收敛**：映射复用 doc_flow 链（不建对象），`events[]` 由既有词表校验替代，明文密钥扫描已完成 |
 | P3 | `new_bo.py` + `bo_completeness` 输出「平台要素清单 + TODO」 | **未做**（仍有效） |
