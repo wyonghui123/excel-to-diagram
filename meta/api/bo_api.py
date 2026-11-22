@@ -252,19 +252,15 @@ def _apply_create_defaults(object_type: str, data: dict) -> dict:
     """[DP-03 2026-11-22] 优先按 YAML `defaults:` 声明补默认值。
 
     声明了 defaults 的对象走通用解析器（来源算法见
-    meta/services/default_resolvers.py）；未声明的对象回退到存量领域分支，
-    行为保持不变。迁移完成后可删除 fallback。
+    meta/services/default_resolvers.py）；未声明的对象原样返回。
     """
     meta_obj = registry.get(object_type)
-    if meta_obj is not None and getattr(meta_obj, 'defaults', None):
-        from meta.services import default_resolvers  # noqa: F401 - 触发来源注册
-        from meta.core.defaults_resolver import apply_defaults
-        return apply_defaults(
-            meta_obj, data, mode='create', data_source=_get_data_source())
-    data = _apply_sales_order_defaults(object_type, data)
-    data = _apply_vendor_invoice_defaults(object_type, data)
-    data = _apply_sales_order_salesperson(object_type, data)
-    return data
+    if meta_obj is None or not getattr(meta_obj, 'defaults', None):
+        return data
+    from meta.services import default_resolvers  # noqa: F401 - 触发来源注册
+    from meta.core.defaults_resolver import apply_defaults
+    return apply_defaults(
+        meta_obj, data, mode='create', data_source=_get_data_source())
 
 
 def _resolve_sales_order_control_defaults(context: dict) -> dict:
