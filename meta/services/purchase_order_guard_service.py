@@ -266,15 +266,6 @@ class PurchaseOrderGuardService:
         data['purchase_legal_entity_id'] = self.resolve_legal_entity(
             data.get('purchase_org_id'))
 
-    def validate_order_delete(self, order_id: Any) -> None:
-        order = self._load_order(order_id)
-        if not order:
-            return
-        if _status(order.get('status')) != 'draft':
-            raise PurchaseOrderGuardError(
-                '仅草稿态采购订单允许删除',
-                field_name='status', rule='PO_DELETE_ONLY_DRAFT')
-
     def _validate_status_transition(self, data: Dict[str, Any], old: Dict[str, Any],
                                     old_status: str, new_status: str) -> None:
         if new_status not in ORDER_STATUSES:

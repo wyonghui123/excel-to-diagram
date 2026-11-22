@@ -228,6 +228,16 @@ field_sets:
              purchase_org_id, status, approval_status, currency_id,
              net_amount, tax_amount, gross_amount]
 
+# [GUARD-P1 2026-11-22] R-PO-13 仅草稿态采购订单允许删除（声明式单点实现）。
+guards:
+  - name: record_state_is_draft
+    actions: [crud_delete]
+    params:
+      state_field: status
+      allowed_states: [draft]
+      label: 采购订单
+      rule: PO_DELETE_ONLY_DRAFT
+
 fields:
   - id: id
     name: ID

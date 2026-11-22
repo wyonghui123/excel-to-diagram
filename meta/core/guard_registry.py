@@ -378,7 +378,12 @@ def record_state_is_draft(ctx: GuardContext) -> GuardResult:
     message = str(ctx.param('message', '')).strip() or (
         '%s当前状态 %s，仅 %s 允许该操作；请使用冲销' % (
             label, state, '、'.join(allowed)))
-    return GuardResult.fail(message, state_field, CC_STATE_INVALID)
+    rule_conf = ctx.param('rule', '')
+    if isinstance(rule_conf, Mapping):
+        rule = str(rule_conf.get(ctx.action, '') or CC_STATE_INVALID)
+    else:
+        rule = str(rule_conf or CC_STATE_INVALID)
+    return GuardResult.fail(message, state_field, rule)
 
 
 @register('consumed_not_exceed_available')

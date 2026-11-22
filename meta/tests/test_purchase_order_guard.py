@@ -249,9 +249,14 @@ def test_submit_requires_purchasing_org(conn, ds):
 
 
 def test_delete_only_draft(conn, ds):
+    """R-PO-13：仅草稿态允许删除 —— 由 YAML 声明守卫执行（服务层不再重复）。"""
+    from meta.core.exceptions import ValidationFailedError
+
     _insert_order(conn, status='submitted')
-    guard = PurchaseOrderGuardService(ds)
-    _expect_rule(lambda: guard.validate_order_delete(1), 'PO_DELETE_ONLY_DRAFT')
+    with pytest.raises(ValidationFailedError) as caught:
+        _run_declarative_guard(ds, 'purchase_order', 'crud_delete',
+                               old_data={'status': 'submitted'}, row_id=1)
+    assert caught.value.details[0]['rule'] == 'PO_DELETE_ONLY_DRAFT'
 
 
 # ---------------- 采购法人快照（TBD-10） ----------------

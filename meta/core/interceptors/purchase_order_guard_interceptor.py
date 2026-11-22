@@ -82,7 +82,7 @@ class PurchaseOrderGuardInterceptor(Interceptor):
         try:
             if object_id == ORDER_OBJECT:
                 if context.action == 'crud_delete':
-                    guard.validate_order_delete(context.object_id)
+                    # 「仅草稿可删」由 purchase_order.yaml 声明式守卫在写前执行
                     return
                 if context.action == 'crud_update':
                     self._resolve_submit_approval(context)
