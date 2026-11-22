@@ -1421,7 +1421,20 @@ def validate_bo_payload(object_type):
     ]
     # FR-14：messages[] 是唯一可编辑数组；errors[] 保留为 E 的派生视图（兼容既有前端）
     messages = [err.to_message() for err in result.errors]
-    return ok({'valid': result.valid, 'errors': errors, 'messages': messages})
+
+    # [DP-09 2026-11-22] 预校验同步声明式 validations，避免"预校验通过、
+    # 真实创建被拒"的两套判定。
+    from meta.core.record_validations import validate_record
+    for message in validate_record(meta_obj, data, mode=mode):
+        errors.append({
+            'field_id': '',
+            'field_name': '',
+            'message': message,
+            'error_code': 'DECLARATION_VALIDATION_FAILED',
+        })
+        messages.append(message)
+
+    return ok({'valid': not errors, 'errors': errors, 'messages': messages})
 
 
 @bo_bp.route('/<object_type>/conditions/evaluate', methods=['POST'])
@@ -1848,10 +1861,12 @@ def deep_insert_bo(object_type):
 @declare_permission('crud_update')
 def update_bo(object_type, obj_id):
     bo = _get_bo()
-    data = request.get_json(silent=True) or {}
-    data = _reapply_declared_defaults(object_type, obj_id, data)
+    payload = request.get_json(silent=True) or {}
+    data = _reapply_declared_defaults(object_type, obj_id, payload)
     if data is None:
-        data = _reapply_sales_order_defaults(object_type, obj_id, data)
+        # [DP-09 修复] 未声明 defaults 的对象回退时要用原始 payload，
+        # 否则 data 保持 None 会让后续值校验/写库直接 500。
+        data = _reapply_sales_order_defaults(object_type, obj_id, payload)
         data = _reapply_sales_order_addresses(object_type, obj_id, data)
         data = _reapply_sales_order_salesperson(object_type, obj_id, data)
     errors = _validate_value_helps(object_type, data, mode='update')
@@ -1875,10 +1890,12 @@ def update_bo(object_type, obj_id):
 @declare_permission('crud_update')
 def update_bo_by_string_id(object_type, obj_id):
     bo = _get_bo()
-    data = request.get_json(silent=True) or {}
-    data = _reapply_declared_defaults(object_type, obj_id, data)
+    payload = request.get_json(silent=True) or {}
+    data = _reapply_declared_defaults(object_type, obj_id, payload)
     if data is None:
-        data = _reapply_sales_order_defaults(object_type, obj_id, data)
+        # [DP-09 修复] 未声明 defaults 的对象回退时要用原始 payload，
+        # 否则 data 保持 None 会让后续值校验/写库直接 500。
+        data = _reapply_sales_order_defaults(object_type, obj_id, payload)
         data = _reapply_sales_order_addresses(object_type, obj_id, data)
         data = _reapply_sales_order_salesperson(object_type, obj_id, data)
     errors = _validate_value_helps(object_type, data, mode='update')

@@ -605,11 +605,19 @@ class ManageService:
             return False
 
     def _validate_batch_value_helps(self, meta_obj: MetaObject,
-                                    rows: List[Dict[str, Any]]) -> Dict[int, str]:
-        """批量写入前逐行校验 value_help，返回 {1-based 行号: 错误消息}。"""
+                                    rows: List[Dict[str, Any]],
+                                    mode: str = 'create') -> Dict[int, str]:
+        """批量写入前逐行校验：value_help + 声明式 validations。
+
+        [DP-09 2026-11-22] 此前只有单条 v2 写入接入了 `validations:`，
+        批量接口会静默跳过声明校验——同一份 YAML 在两条路径上判定不一致。
+        """
+        from meta.core.record_validations import validate_record
+
         row_errors: Dict[int, str] = {}
         for idx, row in enumerate(rows, start=1):
             errors = self._validate_value_helps(meta_obj, row)
+            errors.extend(validate_record(meta_obj, row, mode=mode))
             if errors:
                 row_errors[idx] = f"第 {idx} 行: " + "; ".join(errors)
         return row_errors
@@ -619,6 +627,15 @@ class ManageService:
                      all_or_none: bool = True) -> BatchOperationResult:
         batch_result = BatchOperationResult()
         meta_obj = self._get_meta_object(object_type)
+        # [DP-09 2026-11-22] 批量创建按 `defaults:` 声明补齐默认值，
+        # 与单条创建路径保持一致（此前批量路径静默丢默认值）。
+        if getattr(meta_obj, 'defaults', None):
+            from meta.core.defaults_resolver import apply_defaults
+            from meta.services import default_resolvers  # noqa: F401 - 触发来源注册
+
+            data_list = [apply_defaults(meta_obj, row, mode='create',
+                                        data_source=self.data_source)
+                         for row in data_list]
         row_errors = self._validate_batch_value_helps(meta_obj, data_list)
 
         if all_or_none:
@@ -668,7 +685,10 @@ class ManageService:
                      all_or_none: bool = True) -> BatchOperationResult:
         batch_result = BatchOperationResult()
         meta_obj = self._get_meta_object(object_type)
-        row_errors = self._validate_batch_value_helps(meta_obj, updates)
+        # [DP-09 2026-11-22] 更新期声明校验；更新期默认值重算需要逐行读现值，
+        # 批量场景暂不接入（单条 v2 更新已覆盖）。
+        row_errors = self._validate_batch_value_helps(meta_obj, updates,
+                                                      mode='update')
 
         if all_or_none:
             if row_errors:
