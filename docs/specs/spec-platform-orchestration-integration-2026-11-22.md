@@ -163,7 +163,17 @@
 - **不新建 mapping 对象**：映射复用 `doc_flow_rules` 的 `field_map / transform / lookup_ref`
   （依据 `research-fusion-integration-2026-11-15.md` §8「不要新建第二套 mapping 引擎」、
   `spec-tenant-model-2026-11-17/spec.md` §3.8「不建 integration_mappings」）；
-- 连接上增 `mapping_ref` / `mapping_version`（发布哈希），用于引用与版本对齐——待落地。
+- 连接上增 `mapping_ref` / `mapping_version`（发布哈希），用于引用与版本对齐——已落地（可选字段，留空不校验）。
+
+**映射复用范围（doc_flow 链补三个钩子，不建第二套引擎）**
+
+| 钩子 | 现状 | 要补的声明 | 验收 |
+|---|---|---|---|
+| 条件 | `doc_flow_rules.condition` 已有 | 仅放行声明式谓词（字段比较 / 空值 / 枚举），禁止脚本 | 含 `eval` / 函数调用的条件 → gate 失败 |
+| 表达式 | `transform` 仅支持固定枚举（trim/upper 等） | 增加 `format`（模板串）与 `concat`，参数只能是字段引用 | 未知 transform → gate 失败；字段不存在 → gate 失败 |
+| 引用解析 | `lookup_ref` 已有 | 继续用规则内 `lookup_ref`；是否需要可配置引用表（新 Lookup 对象）单独立项评估，本批不做 | 引用不存在对象 → gate 失败 |
+
+非目标：不做可视化映射编辑器、不做脚本沙箱、不为集成单独复制一份映射规则表。
 
 **校验**
 - A 增加：YAML 中出现疑似明文密钥（`key/token/secret/password` 赋值且长度 > 16、非 `*_ref`/`${...}`）→ ERROR；
