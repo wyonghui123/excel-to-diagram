@@ -1,0 +1,108 @@
+# -*- coding: utf-8 -*-
+"""[DP-02 2026-11-22] 声明式默认值推导。
+
+YAML::
+
+    defaults:
+      - field: payment_term_id
+        from: customer_sales_org          # 来源名，对应 RESOLVERS 注册表
+        triggers: [customer_account_id, sales_org_id]
+        only_if_empty: true               # 仅创建时生效
+
+原则：
+  1. Python 只保留“来源算法”（RESOLVERS），声明只描述“哪个字段 / 来自哪里 / 何时重算”；
+  2. 未声明 `defaults` 的对象完全不受影响；
+  3. 来源缺失或解析异常只记 WARNING，不阻断主流程。
+
+更新语义（mode='update'）：
+  - 无触发器字段变更 → 不动；
+  - 用户显式传值 → 不动；
+  - 现值仍等于旧默认值 → 用新默认值覆盖；
+  - 现值已被改成其他值 → 不动。
+"""
+from __future__ import annotations
+
+import logging
+from typing import Any, Callable, Dict, List, Mapping
+
+logger = logging.getLogger(__name__)
+
+#: 来源名 -> (payload, data_source) -> {field: value}
+Resolver = Callable[[Mapping[str, Any], Any], Dict[str, Any]]
+RESOLVERS: Dict[str, Resolver] = {}
+
+
+def register_resolver(name: str) -> Callable[[Resolver], Resolver]:
+    """注册一个默认值来源（领域算法保留在 Python）。"""
+    def decorator(func: Resolver) -> Resolver:
+        RESOLVERS[name] = func
+        return func
+    return decorator
+
+
+def _declared(meta_obj: Any) -> List[Dict[str, Any]]:
+    return [item for item in (getattr(meta_obj, 'defaults', None) or ())
+            if isinstance(item, Mapping) and item.get('field') and item.get('from')]
+
+
+def _resolve_source(name: str, payload: Mapping[str, Any], data_source: Any,
+                    cache: Dict[str, Dict[str, Any]]) -> Dict[str, Any]:
+    if name in cache:
+        return cache[name]
+    resolver = RESOLVERS.get(name)
+    if resolver is None:
+        logger.warning('[defaults] 未注册的来源: %s', name)
+        cache[name] = {}
+        return {}
+    try:
+        values = resolver(payload, data_source) or {}
+    except Exception as exc:  # noqa: BLE001 - 默认值失败不应阻断单据
+        logger.warning('[defaults] 来源 %s 解析失败: %s', name, exc)
+        values = {}
+    cache[name] = values
+    return values
+
+
+def apply_defaults(meta_obj: Any, payload: Mapping[str, Any], *,
+                   current: Mapping[str, Any] = None, mode: str = 'create',
+                   data_source: Any = None) -> Dict[str, Any]:
+    """按声明补齐（create）或重算（update）默认值；返回新 dict，不修改入参。"""
+    decls = _declared(meta_obj)
+    if not decls:
+        return dict(payload or {})
+
+    out: Dict[str, Any] = dict(payload or {})
+    current: Dict[str, Any] = dict(current or {})
+    cache: Dict[str, Dict[str, Any]] = {}
+
+    for decl in decls:
+        field = str(decl['field'])
+        source = str(decl['from'])
+        triggers = [str(item) for item in (decl.get('triggers') or ())]
+
+        if mode == 'update':
+            if triggers and not any(item in out for item in triggers):
+                continue
+            new_values = _resolve_source(source, out, data_source, cache)
+            if field not in new_values:
+                continue
+            old_values = _resolve_source(source, current, data_source, {})
+            old_default = old_values.get(field)
+            present = current.get(field)
+            if field in out:
+                continue  # 用户显式传值
+            if present is not None and present != old_default:
+                continue  # 已被改成非默认值
+            if present == new_values[field]:
+                continue
+            out[field] = new_values[field]
+            continue
+
+        # create
+        if decl.get('only_if_empty', True) and out.get(field) not in (None, '', []):
+            continue
+        values = _resolve_source(source, out, data_source, cache)
+        if values.get(field) is not None:
+            out[field] = values[field]
+
+    return out

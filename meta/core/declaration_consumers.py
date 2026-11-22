@@ -84,6 +84,10 @@ CONSUMERS: Dict[str, Tuple[str, ...]] = {
         'meta.core.seed_declaration.check_declaration',
     ),
 
+    # ── defaults（默认值推导，DP-02）────────────────────────────────
+    'bo.defaults': ('meta.core.defaults_resolver.apply_defaults',),
+    'defaults.item': ('meta.core.defaults_resolver.apply_defaults',),
+
     # ── doc_effect（逆向声明）────────────────────────────────────────
     'doc_effect': (
         'meta.core.doc_effect_validator',

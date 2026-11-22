@@ -3894,6 +3894,9 @@ def parse_meta_object(data: Dict[str, Any], source_file: str = "") -> MetaObject
         # [Rule Model M6a-3 2026-11-10] 派生度量声明（metrics: 段）
         metrics=_parse_metric_definitions(data.get("id", ""), data.get("metrics")),
         key_template=parse_key_template(data),
+        # [DP-02 2026-11-22] 默认值推导声明（defaults_resolver 消费）
+        defaults=[dict(item) for item in (data.get("defaults") or [])
+                  if isinstance(item, dict)],
         ui_view_config=ui_view_config,
         ui_view_configs=ui_view_configs,
         # [C9 2026-11-21] 按钮声明（ui_detail_derivation 消费，派生 detail.actions）

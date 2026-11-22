@@ -80,6 +80,8 @@ _BO_KEYS = frozenset({
     "attachment",
     # [FR-003 阶段 A] 种子声明（类型/编号等初始数据，由种子生成器消费）
     "seeds",
+    # [DP-02 2026-11-22] 默认值推导声明（defaults_resolver 消费）
+    "defaults",
     # [C2 2026-11-21] doc_flow 池声明（doc_flow_registry 消费；TP-08 接线）
     "doc_flow",
     # [C7 加固 2026-11-21] 本文件自定义冲销档位（parse_document_profile 并入
@@ -112,6 +114,10 @@ KNOWN_KEYS: Dict[str, frozenset] = {
         "doc_flow", "menus",
         # [DP-01A 2026-11-22] 审批策略声明（TP-27）：policy/condition/step
         "approval",
+    }),
+    # 默认值推导项：[DP-02 2026-11-22] defaults_resolver.apply_defaults
+    'defaults.item': frozenset({
+        "field", "from", "triggers", "only_if_empty",
     }),
     # seed_generator._insert_type 实际写入的列
     'seeds.type_item': frozenset({
@@ -261,6 +267,12 @@ def validate_declaration(data: Any, source: str = '') -> List[DeclarationIssue]:
             issues.extend(validate_keys(
                 'seeds.type_item', item, source=source,
                 prefix='seeds.types[{0}]'.format(index)))
+
+    # [DP-02 2026-11-22] 默认值推导声明
+    for index, item in enumerate(_as_list(data.get('defaults'))):
+        issues.extend(validate_keys(
+            'defaults.item', item, source=source,
+            prefix='defaults[{0}]'.format(index)))
 
     doc_effect = data.get('doc_effect')
     issues.extend(validate_keys('doc_effect', doc_effect, source=source,
