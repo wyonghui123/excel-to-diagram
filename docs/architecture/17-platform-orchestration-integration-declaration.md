@@ -165,13 +165,13 @@ workflow 声明（YAML，源） ──发布──► workflows / 节点 / 边�
 
 ## 5. 路线建议（按价值/成本排序）
 
-| 优先级 | 动作 | 成本 | 价值 |
-|---|---|---|---|
-| P0 | 扩 declaration gate：`approval / workflow / notification / integration` 的**引用存在性**校验 + error/warning 分级 + 白名单 | 低 | 高（防遗漏、防运行期才炸） |
-| P1 | `workflow` 改为「YAML 声明为源，发布物化到版本表」 | 中 | 高（可 diff/review/回滚） |
-| P2 | 集成 `mapping` 段/对象 + `events[]` 声明 + 凭据明文扫描 | 中 | 中高 |
-| P3 | 扩展 `new_bo.py` + `bo_completeness`：生成时输出「平台要素清单 + 缺失项 TODO」，而不是静默通过 | 低 | 中 |
-| P4 | 编排/集成模拟（复用 `rule_simulate_service`） | 中 | 中 |
+| 优先级 | 动作 | 状态（2026-11-22 核实） |
+|---|---|---|
+| P0 | 扩 declaration gate：引用存在性校验 + error/warning 分级 + 豁免留痕 | **部分完成**：豁免留痕（justification/approved_by/expiry）、订阅事件词表、明文密钥扫描、种子棘轮已落地；`approval / workflow` 的引用校验**未做** |
+| P1 | `workflow` 改为「YAML 声明为源」 | **降为可选**：版本化、发布期结构校验、运行固定版本已具备；YAML 源无真实诉求 |
+| P2 | 集成 `mapping` 段/对象 + `events[]` 声明 + 凭据明文扫描 | **已收敛**：映射复用 doc_flow 链（不建对象），`events[]` 由既有词表校验替代，明文密钥扫描已完成 |
+| P3 | `new_bo.py` + `bo_completeness` 输出「平台要素清单 + TODO」 | **未做**（仍有效） |
+| P4 | 编排/集成模拟（复用 `rule_simulate_service`） | **未做** |
 
 > 不建议：重写编排引擎、统一事件总线、把所有 workflow 立即迁 YAML。这些都是「为架构而架构」，当期收益低。
 

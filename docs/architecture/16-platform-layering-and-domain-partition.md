@@ -18,9 +18,9 @@
    - 纵轴（依赖只向下）：`L0 技术基座 → L1 元模型与声明 → L2 通用运行时 → L3 领域 → L4 接入`；
    - 横轴（同层内分区）：`D1 商务 / D2 采购 / D3 履约 / D4 执行作业 / D5 财务`；
    - 横切能力：`C1 流程编排与协同`、`C2 平台治理与交付`。
-3. **当前最大的架构问题是依赖方向反了**：`meta/core` 直接 import `meta/services` 25+ 处（`app_builder.py` 12 处、`action_executor.py` 10+ 处等）。行业产品（Salesforce、Dataverse）都把「内核解释元数据」与「领域实现」分开，内核通过注册表/契约扩展，而不是反向 import。
+3. **当前最大的架构问题是依赖方向反了**：`meta/core` 直接 import `meta/services` **256 行（实测，约 60 个模块，88% 为函数内延迟 import；集中在 `reversal_primitives` 26、`action_executor` 12、`app_builder` 11）**。行业产品（Salesforce、Dataverse）都把「内核解释元数据」与「领域实现」分开，内核通过注册表/契约扩展，而不是反向 import。
 4. **编排是横切能力，不是某一层。** Salesforce Flow、ServiceNow Flow Designer、Power Automate 都把编排做成平台能力，跨应用复用；SAP 则把审批放在应用层 + BTP。我们的 `doc_flow / workflow / task / notification / case` 已经具备零件，缺统一入口与边界。
-5. 落地顺序：**先依赖守卫（止损）→ 依赖反转（收益最大）→ 逐域建 facade → 编排收口**。不做目录大搬迁式重构。
+5. 落地顺序（已按价值裁剪）：**依赖守卫（已落地）→ 依赖反转（触发式）→ 域边界（按需）→ 编排收口（延后）**。不做目录大搬迁，不做五域全量 facade。
 6. 落地细化（任务、验收、白名单治理、过度分层风险 R1–R12）见 `docs/specs/spec-platform-layering-2026-11-22.md`。
 
 ---
@@ -169,33 +169,29 @@ L0 技术基座      datasource、transaction、tenant、审计存储、日志�
 | R4 | `api` 只依赖 facade + kernel | 扫描 `meta/api` 是否 import 域内实现文件（非 facade） |
 | R5 | `schemas` 不 import 代码；跨对象只用 id/ref | YAML 静态检查（已有 declaration gate 扩展） |
 
-**检查落地**：新增 `meta/tests/test_layering_contract.py`，白名单冻结现有违规（`core → services` 25+ 处），新增违规即失败。这是「止血」步骤，必须先做。
+**检查落地**：`meta/tests/test_layering_contract.py` + `layering_baseline.json` 已实现**计数棘轮**——`core → services` 实测 256 行为基线，只减不增（实测变小自动收缩），另加域黑名单与业务对象字面量守卫；不做逐条白名单。
 
 ---
 
 ## 6. 迁移路线
 
-### 阶段 1：依赖守卫（先止损）
-- 新增 `test_layering_contract.py`，冻结白名单；
-- CI / pre-commit 跑一次；
-- 验收：新增 `core → services` import 立即失败。
+### 阶段 1：依赖守卫（已落地）
+- `test_layering_contract.py` + `layering_baseline.json`：core→services 实测 **256 行**为基线，只减不增，实测变小自动收缩；
+- 域黑名单：不得新增引用收发货 / 调拨 / 库存过账 / 两张发票服务；
+- 业务对象字面量按对象冻结，新增即失败；
+- 不做逐条白名单（256 条豁免没有实际约束力）。
 
-### 阶段 2：依赖反转（收益最大）
-- 把 `app_builder.py` 12 处 services 注入改为 `register_runtime_pack()` 注册表；
-- 内核只认接口（Protocol），领域在启动时注册；
-- 验收：`meta/core` 中 `from meta.services` 从 25+ 降到个位数（保留白名单内的基础设施适配）。
+### 阶段 2：依赖反转（触发式，不立专项）
+- 仅在下次改动内核时，把 `app_builder.py` 的 11 处注入改为 `register_runtime_pack()`；
+- 不设「降到个位数」目标：`reversal_primitives` 是跨域编排，正确出路是未来迁 C1，而不是在内核里重写。
 
-### 阶段 3：逐域建 facade
-- 新建 `meta/domains/<domain>/facade.py`，只导出用例级函数；内部 re-export 现有实现（零搬迁）；
-- 顺序：D5 财务 → D3 履约 → D4 执行作业 → D1 商务 → D2 采购（财务最容易被反向依赖，先钉边界）；
-- 每域补 3-5 条契约测试（只测 facade 输入输出，不测内部实现）；
-- 验收：`api` 对域内实现的直接 import 归零。
+### 阶段 3：域边界（砍掉全量 facade）
+- 不新建 5 个 facade：`api` 的 110 个服务引用中约半数为平台能力，建 facade 只会产生转发层；
+- 仅当出现「跨域 + ≥2 个消费者」时，才为该域抽 facade。
 
-### 阶段 4：编排收口
-- `doc_flow / workflow / task / notification / case` 统一挂到 `meta/orchestration`；
-- 事件只保留一个发布入口；
-- 禁止领域内直接 `start_runs_for_event`；
-- 验收：`git grep start_runs_for_event meta/services` 只出现在编排层适配器。
+### 阶段 4：编排收口（延后）
+- 不搬 `meta/orchestration` 目录，不重写事件总线；
+- 保留现有 `doc_flow / workflow / task / notification` 入口，先靠声明校验防遗漏。
 
 ### 风险与对策
 
@@ -214,7 +210,7 @@ L0 技术基座      datasource、transaction、tenant、审计存储、日志�
 |---|---|---|---|
 | ADR-1 | 业务域横向分区，不做垂直业务栈 | 跨域单据流（订单→发货→开票→收款）无法用垂直栈表达 | 垂直栈会导致 D1 依赖 D3 依赖 D5，变更传播极差 |
 | ADR-2 | 编排作为横切 C1，不归任何域 | Salesforce / ServiceNow / Power Automate 均如此；同一审批要服务多个域 | 放进履约域会导致其他域无法复用 |
-| ADR-3 | 内核通过注册表依赖反转 | 现网 25+ 处 `core → services` 已证明直接 import 会腐化 | 继续白名单豁免会使内核无法独立演进 |
+| ADR-3 | 内核通过注册表依赖反转 | 现网 256 行 `core → services` 已证明直接 import 会腐化 | 继续逐条白名单豁免会使内核无法独立演进 |
 | ADR-4 | 域间只走「声明 / 事件 / 端口」三通道 | 对齐 doc_flow 差异化和头部产品的 loose coupling | 直接服务调用会形成隐式双向依赖 |
 | ADR-5 | 不追求「一份知识只写一处」 | 头部 22 个平台无一做到（见研究 §0） | 过度追求会引入不可维护的生成器 |
 
