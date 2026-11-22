@@ -371,7 +371,8 @@ def test_component_issue_only_subcontract(conn, ds):
 
 _DOC_FLOW_DDL = """
 CREATE TABLE doc_flow_edges (
-    id TEXT PRIMARY KEY, rule_id TEXT, source_bo TEXT, source_id TEXT,
+    id TEXT PRIMARY KEY, tenant_id INTEGER DEFAULT 1,
+    rule_id TEXT, source_bo TEXT, source_id TEXT,
     source_item TEXT DEFAULT '', target_bo TEXT, target_id TEXT,
     target_item TEXT DEFAULT '', quantity REAL, amount REAL DEFAULT 0,
     quantity_sign TEXT DEFAULT 'normal', pool TEXT DEFAULT 'default',
