@@ -27,6 +27,8 @@ import logging
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from typing import Any, Dict, Optional
 
+from meta.core.guard_support import is_blank
+
 logger = logging.getLogger(__name__)
 
 _HUNDRED = Decimal('100')
@@ -43,16 +45,8 @@ class PaymentTermGuardError(ValueError):
         self.rule = rule
 
 
-def _is_blank(value: Any) -> bool:
-    if value is None:
-        return True
-    if isinstance(value, str):
-        return not value.strip()
-    return False
-
-
 def _to_decimal(value: Any) -> Decimal:
-    if _is_blank(value):
+    if is_blank(value):
         return Decimal('0')
     if isinstance(value, Decimal):
         return value
@@ -85,8 +79,8 @@ class PaymentTermGuardService:
         discount_days = data.get('discount_days')
 
         # G3：折扣率与折扣天数必须成对
-        has_percent = not _is_blank(discount_percent)
-        has_days = not _is_blank(discount_days)
+        has_percent = not is_blank(discount_percent)
+        has_days = not is_blank(discount_days)
         if has_percent != has_days:
             raise PaymentTermGuardError(
                 '折扣率与折扣天数必须同时填写或同时留空',
@@ -94,7 +88,7 @@ class PaymentTermGuardService:
                 rule='discount_pair_mismatch')
 
         # G4：折扣天数必须早于该行到期天数（仅无固定日时可比）
-        if has_percent and _is_blank(data.get('fixed_day_of_month')):
+        if has_percent and is_blank(data.get('fixed_day_of_month')):
             maturity_days = (
                 _to_decimal(data.get('offset_months')) * Decimal('30')
                 + _to_decimal(data.get('offset_days'))
@@ -107,7 +101,7 @@ class PaymentTermGuardService:
 
         # G1（上半）：合计不得超过 100
         term_id = data.get('payment_term_id')
-        if _is_blank(term_id):
+        if is_blank(term_id):
             return  # 缺父键交给必填校验兜底
         total = self._sum_percentage(term_id, exclude_id) + _to_decimal(data.get('percentage'))
         total_q = total.quantize(_PCT_TOLERANCE, rounding=ROUND_HALF_UP)

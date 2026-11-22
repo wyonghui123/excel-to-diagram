@@ -29,16 +29,14 @@
 import logging
 from typing import Any
 
+from meta.core.guard_support import is_blank
+
 logger = logging.getLogger(__name__)
 
 _TERRITORY_TABLE = 'territories'
 
 # 与 territory.yaml hierarchy_level.max_depth 对齐
 _MAX_DEPTH = 10
-
-
-def _is_blank(value: Any) -> bool:
-    return value is None or value == ''
 
 
 class TerritoryGuardError(Exception):
@@ -65,7 +63,7 @@ class TerritoryGuardService:
         返回 None 表示读侧异常 fail-open：调用方不应写入 level。
         """
         parent_id = data.get('parent_id')
-        if _is_blank(parent_id):
+        if is_blank(parent_id):
             return 1
         try:
             parent_id = int(parent_id)
@@ -84,7 +82,7 @@ class TerritoryGuardService:
         cursor = parent_id
         depth = 0
         try:
-            while not _is_blank(cursor):
+            while not is_blank(cursor):
                 if str(cursor) in chain:
                     raise TerritoryGuardError(
                         '上级区域形成环，请调整层级', rule='territory_parent_cycle',
@@ -173,14 +171,14 @@ class TerritoryGuardService:
         """
         effective_from = data.get('effective_from')
         effective_to = data.get('effective_to')
-        if (not _is_blank(effective_from) and not _is_blank(effective_to)
+        if (not is_blank(effective_from) and not is_blank(effective_to)
                 and str(effective_to) <= str(effective_from)):
             raise TerritoryGuardError(
                 '失效日必须晚于生效日', rule='assignment_date_range',
                 field_name='effective_to')
 
         territory_id = data.get('territory_id')
-        if _is_blank(territory_id):
+        if is_blank(territory_id):
             return
 
         try:

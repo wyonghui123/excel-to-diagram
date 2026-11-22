@@ -30,7 +30,7 @@ from meta.services.receipt_service import (
     STATUS_REVERSED,
 )
 
-logger = logging.getLogger(__name__)
+from meta.core.guard_support import as_status, is_empty
 
 #: 已过账 / 已冲销后仍允许变更的字段（R-RC-12：时间类字段允许补齐）
 POSTED_EDITABLE_FIELDS = ('status', 'actual_arrival_date', 'remark', 'updated_at')
@@ -39,14 +39,6 @@ IMMUTABLE_FIELDS = ('receipt_no', 'document_type_id', 'source_doc_type',
                     'source_doc_id', 'reversal_of_receipt_id')
 #: 允许由用户直接触发的状态迁移（reversed 只能由 reverse 产生）
 TRANSITION_TARGETS = (STATUS_POSTED, STATUS_CANCELLED)
-
-
-def _blank(value: Any) -> bool:
-    return value is None or value == ''
-
-
-def _status(value: Any) -> str:
-    return str(value or '').strip().lower()
 
 
 class ReceiptGuardService:
@@ -69,12 +61,12 @@ class ReceiptGuardService:
         else:
             header, _order, doc_type = self.service.prepare_header(header)
         if doc_type.get('document_category') == DOC_CATEGORY_STANDARD \
-                and not _blank(header.get('reversal_of_receipt_id')):
+                and not is_empty(header.get('reversal_of_receipt_id')):
             raise ReceiptError('标准收货单不得引用冲销原单',
                                field_name='reversal_of_receipt_id',
                                rule='RC_DOC_TYPE_INVALID')
         if doc_type.get('document_category') == DOC_CATEGORY_RETURN \
-                and _blank(header.get('reversal_of_receipt_id')):
+                and is_empty(header.get('reversal_of_receipt_id')):
             raise ReceiptError('红字收货单必须引用原单',
                                field_name='reversal_of_receipt_id',
                                rule='RC_DOC_TYPE_INVALID')
@@ -85,13 +77,13 @@ class ReceiptGuardService:
         """校验抬头更新；返回目标状态（无状态变更时返回 None）。"""
         data = dict(data or {})
         old = dict(old_data or {})
-        old_status = _status(old.get('status')) or STATUS_DRAFT
-        target = _status(data.get('status')) if 'status' in data else old_status
+        old_status = as_status(old.get('status')) or STATUS_DRAFT
+        target = as_status(data.get('status')) if 'status' in data else old_status
 
         for field in IMMUTABLE_FIELDS:
             if field not in data:
                 continue
-            if _blank(old.get(field)):
+            if is_empty(old.get(field)):
                 continue
             if data[field] != old.get(field):
                 raise ReceiptError(

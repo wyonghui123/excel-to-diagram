@@ -17,6 +17,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from meta.core.message_registry import t
 from meta.core.tenant_sql_guard import apply_tenant_scope
+from meta.core.guard_support import is_blank
 
 logger = logging.getLogger(__name__)
 
@@ -35,10 +36,6 @@ BUSINESS_DOCUMENT_CATEGORY = 'business_document'
 
 #: 单据类型切面名（声明即视为业务单据头）
 DOCUMENT_TYPE_ASPECT = 'document_type_aspect'
-
-
-def _blank(value: Any) -> bool:
-    return value is None or (isinstance(value, str) and value.strip() == '')
 
 
 def object_declares_document_type(meta_object: Any) -> bool:
@@ -109,17 +106,17 @@ class DocumentTypeGuardService:
                  is_create: bool = False) -> None:
         type_id = (payload or {}).get(DOCUMENT_TYPE_FIELD)
         if is_create:
-            if _blank(type_id):
+            if is_blank(type_id):
                 raise ValueError(t('validation.document_type.required'))
         else:
-            if _blank(type_id):
+            if is_blank(type_id):
                 return
             old_type = (old_data or {}).get(DOCUMENT_TYPE_FIELD)
-            if not _blank(old_type):
+            if not is_blank(old_type):
                 if str(type_id) == str(old_type):
                     return
                 current_status = (old_data or {}).get('status')
-                if not _blank(current_status) and str(current_status) != STATUS_DRAFT:
+                if not is_blank(current_status) and str(current_status) != STATUS_DRAFT:
                     raise ValueError(t('validation.document_type.immutable_after_draft'))
         self._assert_type(object_type, type_id)
 
