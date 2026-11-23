@@ -451,3 +451,74 @@ effects:
 - P3-2b 需要一次性对齐 23 个 guard 的"来源状态"校验，工作量集中在一次变更；
 - 不一致处必须显式登记（豁免清单入 git），不允许静默兼容；
 - 在 P3-2b 落地前，`transitions` 只是"读得出来但没生效"的声明，等同于 §13.1 的落地状态约束。
+
+---
+
+## 15. 确认令牌方案（单一事实源审视后定稿：A′ 服务端记录制）
+
+### 15.1 为什么否掉签名令牌（原方案 A）
+
+| 缺陷 | 说明 |
+|---|---|
+| 双实现 | 签发端与校验端各写一遍 HMAC 与字段拼接，等于两份事实规范；任一处改动即静默漂移 |
+| 无审计 | 确认事实只存在于客户端持有的字符串里，服务端没有"谁在何时确认了什么"的记录 |
+| 可重放 | 无状态令牌在 TTL 内可重复使用；要防重放就得加 jti 黑名单——而黑名单本身就是服务端状态，等于承认"真相必须在服务端" |
+| 绑定弱 | `action_ref|target_id|user_id|exp` 不绑定关键参数，确认 100 元却执行 999 元仍可通过（confused deputy） |
+
+### 15.2 定稿：令牌是引用，事实在表
+
+**表 `action_confirmations`**
+
+| 列 | 语义 |
+|---|---|
+| `id` | uuid，即令牌串本身（不透明，无内嵌声明） |
+| `action_ref` / `target_type` / `target_id` | 确认对象 |
+| `params_digest` | canonical JSON + sha256，绑定目标与关键参数 |
+| `issued_by` / `issued_at` | 谁在何时发起确认 |
+| `expires_at` | 默认 300s |
+| `consumed_at` / `consumed_by` | 一次性消费痕迹（CAS 置位） |
+
+**消费语义**：单条 CAS —— `UPDATE ... SET consumed_at=now() WHERE id=? AND consumed_at IS NULL AND expires_at>now()`。多实例天然安全，无需分布式锁。
+
+### 15.3 单一事实清单（SSOT）
+
+| 事实 | 唯一真源 | 消费方 | 明确禁止 |
+|---|---|---|---|
+| 该动作是否需要确认 | YAML `action_runtime.confirmation` | registry、端点、前端、Agent 清单 | 前端/handler 自行判断"是否危险操作" |
+| 确认是否已发生且未使用 | `action_confirmations` 行 | Kernel guard（唯一校验点） | 会话缓存、前端本地状态 |
+| 绑定的目标与参数 | 行内 `params_digest` | Kernel 重算比对 | 令牌内嵌参数 |
+| 失败语义 | 错误码枚举（`confirmation_required/invalid/expired/consumed/mismatch`） | 端点、Kernel、前端 | 各处自造字符串 |
+
+### 15.4 协议
+
+1. **签发**：`POST /api/v2/action/_confirm_token/<action_ref>`，body `{target_id, params?}`
+   - 已完成认证 → 动作存在 → 权限校验 → **该动作确实声明了 `confirmation: required`**（未声明的拒绝签发，防误用）→ 计算 digest → 插行 → 返回 `{token, expires_at}`；
+   - 同一用户同一动作未用令牌上限 3 个（防刷）。
+2. **执行**：原端点参数 `confirm_token`；Kernel `guard` 阶段：resolve target → CAS 消费 → 校验 `action_ref / target_id / user / digest / expiry`。
+3. **事务边界**：确认消费与业务写入**同一事务**——业务失败回滚则令牌不消耗（调用方可重试），成功则一并提交。
+4. **失败码**：`confirmation_required`（未带）/ `confirmation_invalid`（不存在或不属于该用户）/ `confirmation_expired` / `confirmation_consumed` / `confirmation_mismatch`（digest 不符）。
+
+### 15.5 分段落地
+
+| 步 | 内容 | 验收 |
+|---|---|---|
+| 1 | 建表迁移 + `confirmation_token_service` + 签发端点 | 签发/过期/重复签发上限的单测 |
+| 2 | Kernel guard 校验 + 错误码 | 无令牌被拒、错目标被拒、成功消费后二次使用被拒 |
+| 3 | 试点 `customer_invoice.reverse` 声明 `confirmation: required` | 端到端：签发→执行成功；不回滚时令牌失效；失败回滚后令牌仍可用 |
+| 4 | `ENFORCED_POLICIES += confirmation`，`--policy` 对该字段不再 WARN | `platform_check --strict` 通过 |
+
+### 15.6 代价与取舍
+
+- 每次破坏性动作多一次 INSERT + 一次 UPDATE（低频操作，可接受）；
+- 表需按 `expires_at` 建索引并定期清理过期行；
+- 换取：真实审计、可吊销、一次性、多实例一致、无密钥轮换负担。
+
+### 15.7 对标依据
+
+沿用 2026-11-23 前次研究（未新增联网核验）：Stripe idempotency key（服务端存储 24h）、GitHub sudo mode（服务端时效态势）、AWS MFA Delete（服务端开关）、OWASP synchronizer token（服务端状态）vs double-submit（无状态、绑定弱）。共性结论：**低频、高价值、破坏性操作一律服务端留痕；签名式无状态令牌只适用于高频且可容忍重放的场景**。
+
+### 15.8 实施前必须核实的 3 个事实
+
+1. 迁移号：当前工作区最大为 `v359`（属他人未提交 WIP），实施时取当时最大已提交号 +1；
+2. 错误码：`meta/core` 下未找到集中错误码枚举，需确认是新建 `error_codes.py` 还是沿用各域常量；
+3. 过期清理：`job_dispatcher` 已存在，需确认注册周期任务的方式后再接清理。
