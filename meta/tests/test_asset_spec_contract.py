@@ -145,6 +145,51 @@ def test_enum_values_declare_category(raw):
                                                               value.get('value'))
 
 
+def test_detail_actions_declare_lifecycle_buttons(raw):
+    """T12：详情页生命周期按钮组由 detail.actions 声明，权限复用 equipment:update。"""
+    detail = (raw.get('ui_view_config') or {}).get('detail') or {}
+    actions = detail.get('actions') or []
+    by_id = {}
+    for item in actions:
+        assert isinstance(item, dict) and item.get('action'), item
+        assert item['action'] in ACTION_REFS, item['action']
+        assert item.get('label'), item['action']
+        assert item.get('permission') == 'equipment:update', item['action']
+        for field in item.get('input_fields') or []:
+            assert field.get('field'), (item['action'], field)
+            assert field.get('label'), (item['action'], field)
+        by_id[item['action']] = item
+
+    # 6 个手工触发生命周期动作（建卡 2 个入口由收货/领用事件触发，不做按钮）
+    assert set(by_id) == {
+        'equipment.install',
+        'equipment.dismantle',
+        'equipment.commission',
+        'equipment.capitalize',
+        'equipment.reverse_capitalization',
+        'equipment.retire',
+    }
+    # 安装必须要求位置；冲销必须要求原因
+    install_fields = {f['field']: f for f in by_id['equipment.install']['input_fields']}
+    assert install_fields['location_id'].get('required') is True
+    reverse_fields = {
+        f['field']: f for f in by_id['equipment.reverse_capitalization']['input_fields']
+    }
+    assert reverse_fields['reason'].get('required') is True
+
+
+def test_financial_link_child_section_declared(raw):
+    """T12：详情页声明「财务关联」子表页签，只读展示 asset_financial_link。"""
+    sections = (raw.get('ui_view_config') or {}).get('child_sections') or []
+    targets = {section.get('child_object'): section for section in sections}
+    assert 'asset_financial_link' in targets
+    section = targets['asset_financial_link']
+    assert section.get('title') == '财务关联'
+    assert section.get('display') == 'tab'
+    assert section.get('useMetaList') is True
+    assert section.get('enableAutoCrud') is False
+
+
 def test_lifecycle_terminal_states_are_inactive(raw):
     lifecycle = {value['value']: value.get('category')
                  for value in _enum_values(raw, 'lifecycle_status')}

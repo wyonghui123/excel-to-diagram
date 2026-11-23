@@ -329,6 +329,10 @@ function inferSemantic(actionKey) {
 const processedActions = computed(() => {
   if (!props.actions || props.actions.length === 0) return []
   return (props.actions || []).map(action => ({
+    // [FIX 2026-11-23] 先透传原始动作字段：业务动作必须把 action（如 equipment.install）
+    //   以及 params / inputFields / dialog 交给上层 DetailPage 派发，否则这里裁剪只剩
+    //   展示字段，点击后 DetailPage 判定 action.action 为空 → 静默无响应。
+    ...action,
     key: action.id || action.key,
     label: action.label,
     icon: action.icon,

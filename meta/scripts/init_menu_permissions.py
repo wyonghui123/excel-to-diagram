@@ -817,6 +817,40 @@ def init_menu_permissions(db_path):
             })
         },
         {
+            # [ASSET-P0-8a T12 2026-11-23] 设备台账 —— 资产域设备主数据入口。
+            #   生命周期按钮（安装/拆卸/投运/资本化/冲销/退役）由
+            #   equipment.yaml 的 detail.actions 声明，动作实现走 action_runtime。
+            #   required_permissions 只列 permissions 表会真实播种的 CRUD 码：
+            #   启动时 init_auth_system → PermissionSyncService.sync_all() 从内存
+            #   registry 推导 equipment:{create,read,update,delete}，缺失码会让
+            #   前端路由守卫 (every) 把整页拦下。
+            'menu_code': 'equipment-list',
+            'menu_name': '设备台账',
+            'menu_path': '/equipment',
+            'icon': 'Box',
+            'color': '#0ea5e9',
+            'sort_order': 103,
+            'parent_menu': 'master-data',
+            'page_type': 'object_list',
+            'primary_object_type': 'equipment',
+            'object_types': json.dumps(['equipment']),
+            'bo_bindings': json.dumps([
+                {'bo_id': 'equipment', 'role': 'primary',
+                 'include_actions': ['create', 'read', 'update', 'delete', 'list']},
+            ]),
+            'required_permissions': json.dumps([
+                'equipment:create',
+                'equipment:read',
+                'equipment:update',
+                'equipment:delete',
+            ]),
+            'show_in_sidebar': 0,
+            'data_permission_hint': json.dumps({
+                'resource_types': ['equipment'],
+                'message': '建议分配设备数据权限'
+            })
+        },
+        {
             # [ADDR-MENU 2026-10-23] 地址管理 —— 由自动生成菜单升级为手工声明
             #   背景: address-list 原先是 menu_auto_generator 自动生成的 object_list 菜单
             #   (auto_generated=1, menu_path='/address')。地址是扁平列表 (结构化字段 +

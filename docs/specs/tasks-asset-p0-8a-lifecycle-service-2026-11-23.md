@@ -128,6 +128,12 @@ python d:\filework\test.py --file <Glob meta/tests/test_receipt*.py 实际文件
 | T5 服务 | 9 方法实现；修正 3 处物理列误写（equipment / equipment_installations 无 `tenant_id`、`updated_at`）；枚举派生用对象 id `equipment_installation`（非表名）；`inventory_transaction_types` 为历史字典表，跨域只读改 `ds.query` |
 | T6 单测 | 26 passed（收货拆卡/幂等/跳行、领用拆卡/拒绝、安装/拆卸/投运、资本化/冲销、退役/RTV） |
 | T7 回归 | case_kernel 27 ✅、case_service_grc 15 ✅、case_overdue 6 ✅、maintenance_case_executors 8 ✅、receipt_service 35 ✅ |
+| T8–T11 | 动作声明 / 契约测试 / 收货事件接线 / 领用链路已落地（随 commit `a4167852` 入库） |
+| T12 前端 | 设备台账菜单（`init_menu_permissions.py` 声明 `equipment-list`）+ `equipment.yaml` 6 个生命周期按钮 + `asset_financial_link` 财务关联页签；浏览器验证：菜单可见、6 按钮均打开入参弹窗、`POST /api/v2/action/equipment.install` 正常派发（域校验返回 `ASSET_LOCATION_INVALID`，属位置 `serials_allowed=false` 业务规则）、财务关联页签子表正常加载；`test_asset_spec_contract.py` 8 passed |
+
+> 修复的阻塞缺陷：`ObjectPageShell.processedActions` 原先把动作对象裁剪为展示字段（丢弃
+> `action` / `params` / `inputFields` / `dialog`），导致 DetailPage 的业务动作分支
+> `if (action.action)` 恒为假、点击静默无响应；已改为透传原始字段（2026-11-23）。
 
 命令：`python d:\filework\test.py --file meta/tests/test_asset_lifecycle_service.py`
 

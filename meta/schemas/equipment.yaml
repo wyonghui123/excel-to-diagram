@@ -1094,6 +1094,82 @@ ui_view_config:
         label: 投运与退役
         type: fields
         fields: [commission_date, warranty_start, warranty_end, retirement_date, retirement_reason, note]
+    # 生命周期按钮组（P0-8a T12）：`action` 指向 action_runtime 的动作引用，
+    #   点击后派发 POST /api/v2/action/{action}；入参由 input_fields 弹窗收集，
+    #   记录 id 由前端自动附带（handler 按 equipment_id / id 取值）。
+    actions:
+      - action: equipment.install
+        label: 安装
+        variant: primary
+        permission: equipment:update
+        confirm_message: 确认将该设备安装到指定位置？（将结束旧使用期并回写位置投影）
+        input_fields:
+          - {field: location_id, label: 安装位置 ID, type: number, required: true}
+          - {field: installed_at, label: 安装日期, type: date}
+          - {field: reason_code, label: 原因码}
+      - action: equipment.dismantle
+        label: 拆卸
+        permission: equipment:update
+        confirm_message: 确认拆卸该设备？（将结束当前使用期并清空位置投影）
+        input_fields:
+          - {field: dismantled_at, label: 拆卸日期, type: date}
+          - {field: reason_code, label: 原因码}
+      - action: equipment.commission
+        label: 投运
+        permission: equipment:update
+        input_fields:
+          - {field: commissioned_at, label: 投运日期, type: date}
+          - field: commission_result
+            label: 投运结论
+            type: select
+            default: PASS
+            options:
+              - {value: PASS, label: 通过}
+              - {value: CONDITIONAL, label: 有条件通过}
+              - {value: FAIL, label: 不通过}
+          - {field: commission_note, label: 投运说明, type: textarea}
+      - action: equipment.capitalize
+        label: 资本化
+        permission: equipment:update
+        input_fields:
+          - {field: capitalized_cost, label: 资本化金额, type: number}
+          - {field: capitalization_date, label: 资本化日期, type: date}
+          - {field: external_system, label: FA 系统}
+          - {field: external_asset_id, label: 外部资产号}
+          - {field: legal_entity_org_id, label: 法人主体 ID, type: number}
+      - action: equipment.reverse_capitalization
+        label: 资本化冲销
+        permission: equipment:update
+        confirm_message: 确认冲销该设备的资本化？（将收口有效财务关联）
+        input_fields:
+          - {field: reason, label: 冲销原因, type: textarea, required: true}
+      - action: equipment.retire
+        label: 退役/报废
+        variant: danger
+        permission: equipment:update
+        confirm_message: 退役前将校验无在用安装、无未关闭工单/案例，确认继续？
+        input_fields:
+          - {field: retired_at, label: 退役日期, type: date}
+          - {field: retirement_reason, label: 退役原因, type: textarea}
+          - field: scrapped
+            label: 同时报废
+            type: select
+            default: false
+            options:
+              - {value: false, label: 否}
+              - {value: true, label: 是}
+
+  # 财务关联页签（P0-7 / P0-8a T12）：设备 ↔ 外部固定资产系统映射。
+  #   关联行由资本化动作登记，退役时由服务回写 valid_to，故本页签只读展示
+  #   （enableAutoCrud: false，避免绕过服务直接插入关联行）。
+  child_sections:
+    - child_object: asset_financial_link
+      title: 财务关联
+      display: tab
+      pageSize: 10
+      useMetaList: true
+      enableDetail: true
+      enableAutoCrud: false
 
 # 生命周期动作运行期声明（P0-8a T8）：业务写入唯一入口 = AssetLifecycleService。
 # lifecycle_status 是投影，动作不接受该字段；事务边界由服务层自持。
