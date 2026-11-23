@@ -30,7 +30,7 @@ class _AuditConfig:
         self._config = config or _ActionConfig()
 
     def get_action_config(self, action):
-        return self._config if action == 'update' else None
+        return self._config if action == 'crud_update' else None
 
 
 class _Meta:

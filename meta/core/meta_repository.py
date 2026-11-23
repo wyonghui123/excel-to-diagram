@@ -19,8 +19,11 @@
 """
 from __future__ import annotations
 
+import logging
+import uuid
 from typing import Any, Dict, List, Mapping, Optional, Sequence
 
+from meta.core.action_constants import CRUD_CREATE, CRUD_UPDATE
 from meta.core.models_enums import FieldStorage
 from meta.core.tenant_context import current_tenant_id
 from meta.core.tenant_sql_guard import (
@@ -29,6 +32,8 @@ from meta.core.tenant_sql_guard import (
     tenant_condition,
 )
 from meta.core.tenancy import is_tenant_scoped
+
+logger = logging.getLogger(__name__)
 
 #: 所有 BO 共有的系统列（允许写入，但不必在 YAML fields 中逐个声明）
 SYSTEM_COLUMNS = (
@@ -98,6 +103,10 @@ class MetaRepository:
             field.db_column for field in self.meta.fields
             if field.storage == FieldStorage.STORED and not field.computed
         }
+        #: 物理列 → 字段 id（审计声明按字段 id 表达，写入按物理列执行）
+        self._field_id_by_column = {
+            field.db_column: field.id for field in self.meta.fields
+        }
 
     # ------------------------------------------------------------------ 元数据
     def column(self, name: str) -> str:
@@ -125,7 +134,8 @@ class MetaRepository:
 
     def query(self, where_sql: str = '', params: Sequence[Any] = (), *,
               columns: str = '*', order_by: Optional[str] = None,
-              limit: Optional[int] = None) -> List[Dict[str, Any]]:
+              limit: Optional[int] = None,
+              offset: Optional[int] = None) -> List[Dict[str, Any]]:
         """按 WHERE 片段查询；租户谓词由仓储追加。"""
         sql = 'SELECT {0} FROM {1}'.format(columns, self.table)
         if where_sql:
@@ -134,12 +144,19 @@ class MetaRepository:
             sql += ' ORDER BY ' + order_by
         if limit is not None:
             sql += ' LIMIT {0}'.format(int(limit))
+        if offset is not None:
+            sql += ' OFFSET {0}'.format(int(offset))
         sql, scoped = self._scope(sql, list(params))
         return _rows(self.ds, sql, scoped)
 
     # ------------------------------------------------------------------ 写
-    def insert(self, values: Mapping[str, Any]) -> int:
-        """插入一行（列白名单 + tenant_id 注入），返回自增主键。"""
+    def insert(self, values: Mapping[str, Any], *,
+               audit: bool = True) -> int:
+        """插入一行（列白名单 + tenant_id 注入），返回自增主键。
+
+        [P4-5b] 默认按对象 `audit.create.*` 写字段级审计；`audit=False`
+        仅供建表 / 迁移 / 种子脚本显式关闭。
+        """
         data = self._normalize(values, allow_system=True)
         if self._tenant_enabled() and self.tenant_column not in data:
             data[self.tenant_column] = self._resolve_tenant_id()
@@ -151,14 +168,25 @@ class MetaRepository:
         sql = 'INSERT INTO {0} ({1}) VALUES ({2})'.format(
             self.table, ', '.join(names), ', '.join('?' for _ in names))
         cursor = self.ds.execute(sql, [data[name] for name in names])
-        return int(getattr(cursor, 'lastrowid', 0) or 0)
+        new_id = int(getattr(cursor, 'lastrowid', 0) or 0)
+        if audit and new_id:
+            self._write_audit(CRUD_CREATE, new_id, None, data)
+        return new_id
 
     def update_allowed(self, record_id: Any,
-                       values: Mapping[str, Any]) -> bool:
-        """按 YAML 声明字段更新一行；未声明列直接报错。"""
+                       values: Mapping[str, Any], *,
+                       audit: bool = True) -> bool:
+        """按 YAML 声明字段更新一行；未声明列直接报错。
+
+        [P4-5b] 默认按对象 `audit.update.*` 写字段级审计（写前读旧值）。
+        """
         data = self._normalize(values, allow_system=True)
         if not data:
             return False
+        old_row = None
+        tracking = self._tracking(CRUD_UPDATE) if audit else None
+        if tracking is not None and tracking.enabled:
+            old_row = self.fetch(record_id)
         assignments = ', '.join('{0} = ?'.format(name) for name in data)
         sql = 'UPDATE {0} SET {1} WHERE id = ?'.format(self.table, assignments)
         params = list(data.values()) + [record_id]
@@ -168,9 +196,50 @@ class MetaRepository:
             sql += ' AND ' + condition
             params.extend(extra)
         cursor = self.ds.execute(sql, params)
-        return bool(getattr(cursor, 'rowcount', 1))
+        updated = bool(getattr(cursor, 'rowcount', 1))
+        if audit and updated:
+            self._write_audit(CRUD_UPDATE, record_id, old_row, data, tracking)
+        return updated
 
     # ------------------------------------------------------------------ 内部
+    def _tracking(self, action: str):
+        from meta.core import audit_field_policy
+
+        return audit_field_policy.resolve_tracking(self.meta, action)
+
+    def _write_audit(self, action: str, record_id: Any,
+                     old_row: Optional[Mapping[str, Any]],
+                     values: Mapping[str, Any], tracking=None) -> None:
+        """按 `audit.<action>.*` 写字段级审计；失败只告警（不阻塞业务写）。"""
+        try:
+            from meta.core import audit_field_policy
+
+            tracking = tracking or self._tracking(action)
+            if not tracking.enabled:
+                return
+            new_values = {self._field_id_by_column.get(key, key): value
+                          for key, value in values.items()}
+            old_values = {self._field_id_by_column.get(key, key): value
+                          for key, value in (old_row or {}).items()}
+            changes = audit_field_policy.select_changes(
+                tracking, old_values, new_values)
+            if not changes:
+                return
+
+            from meta.core.datasource import resolve_audit_data_source
+            from meta.services.audit_service import AuditService
+
+            service = AuditService(resolve_audit_data_source(self.ds))
+            change_set_id = uuid.uuid4().hex
+            for field_name, (old_value, new_value) in changes.items():
+                service.log(self.object_id, record_id, action,
+                            field_name=field_name,
+                            old_value=old_value, new_value=new_value,
+                            change_set_id=change_set_id)
+        except Exception as exc:  # noqa: BLE001 - 审计失败不得回滚业务
+            logger.warning('[meta_repo] 字段审计写入失败 %s.%s id=%s: %s',
+                           self.object_id, action, record_id, exc)
+
     def _normalize(self, values: Mapping[str, Any], *,
                    allow_system: bool) -> Dict[str, Any]:
         """键归一为物理列名 + 列白名单校验。"""

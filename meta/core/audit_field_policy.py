@@ -16,6 +16,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
+from meta.core.action_constants import CRUD_UPDATE
+
 #: business_only 模式排除的系统字段（与 AuditInterceptor 既有口径一致）
 SYSTEM_FIELDS = frozenset({
     'id', 'created_at', 'created_by', 'updated_at', 'updated_by',
@@ -39,8 +41,12 @@ class FieldTracking:
 DISABLED = FieldTracking()
 
 
-def resolve_tracking(meta_object: Any, action: str = 'update') -> FieldTracking:
-    """读取对象审计声明；任何缺失/关闭都返回 DISABLED（零写入）。"""
+def resolve_tracking(meta_object: Any, action: str = CRUD_UPDATE) -> FieldTracking:
+    """读取对象审计声明；任何缺失/关闭都返回 DISABLED（零写入）。
+
+    `action` 用平台动作常量（`crud_create` / `crud_update` / `crud_delete`），
+    与 `AuditConfig.get_action_config` 的键一致——不是 YAML 里的短名。
+    """
     audit = getattr(meta_object, 'audit', None) if meta_object is not None else None
     if audit is None or not getattr(audit, 'enabled', False):
         return DISABLED

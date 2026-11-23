@@ -75,3 +75,20 @@ def test_declared_months_is_single_source(monkeypatch):
                         lambda object_type: _Meta())
     assert audit_service._declared_retention_months('demo') == 24
     assert audit_service._declared_retention_months('') is None
+
+
+def test_resolve_retention_uses_declared_months(monkeypatch):
+    from meta.core.audit_constants import retention_days
+    from meta.services import audit_service
+
+    class _Meta:
+        audit_retention_months = 24
+
+    monkeypatch.setattr('meta.core.yaml_loader.get_meta_object',
+                        lambda object_type: _Meta())
+    assert audit_service.resolve_retention('demo', 'business') == 24 * 30
+
+    monkeypatch.setattr('meta.core.yaml_loader.get_meta_object',
+                        lambda object_type: None)
+    assert audit_service.resolve_retention(
+        'demo', 'business') == retention_days('business')

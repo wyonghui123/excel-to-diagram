@@ -69,3 +69,56 @@ def test_query_appends_tenant_filter(repo):
     with tenant_scope(TENANT):
         rows = repo.query(order_by='id')
     assert [row['id'] for row in rows] == [1]
+
+
+def test_query_supports_offset(repo):
+    with tenant_scope(TENANT):
+        assert repo.query(order_by='id', limit=1, offset=1) == []
+
+
+# ── [P4-5b-3] 审计写入 ────────────────────────────────────────────
+
+
+class _Recorder:
+    calls = []
+
+    def __init__(self, data_source):
+        self.data_source = data_source
+
+    def log(self, object_type, object_id, action, **kwargs):
+        _Recorder.calls.append((object_type, object_id, action, kwargs))
+        return True
+
+
+@pytest.fixture()
+def audit_recorder(monkeypatch):
+    _Recorder.calls = []
+    monkeypatch.setattr('meta.services.audit_service.AuditService', _Recorder)
+    monkeypatch.setattr('meta.core.datasource.resolve_audit_data_source',
+                        lambda data_source: data_source)
+    return _Recorder
+
+
+def test_update_allowed_writes_field_audit(repo, audit_recorder):
+    with tenant_scope(TENANT):
+        repo.update_allowed(1, {'status': 'arrived'})
+
+    captured = {call[3]['field_name']: (call[3]['old_value'], call[3]['new_value'])
+                for call in audit_recorder.calls}
+    assert captured == {'status': ('draft', 'arrived')}
+    assert {call[2] for call in audit_recorder.calls} == {'crud_update'}
+
+
+def test_insert_writes_create_audit(repo, audit_recorder):
+    with tenant_scope(TENANT):
+        repo.insert({'delivery_no': 'D-AUD', 'status': 'draft'})
+
+    names = {call[3]['field_name'] for call in audit_recorder.calls}
+    assert {'delivery_no', 'status'} <= names
+    assert {call[2] for call in audit_recorder.calls} == {'crud_create'}
+
+
+def test_audit_false_skips_writes(repo, audit_recorder):
+    with tenant_scope(TENANT):
+        repo.update_allowed(1, {'status': 'arrived'}, audit=False)
+    assert audit_recorder.calls == []

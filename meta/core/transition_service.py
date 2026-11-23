@@ -212,12 +212,13 @@ class TransitionService:
         """
         try:
             from meta.core import audit_field_policy
+            from meta.core.action_constants import CRUD_UPDATE
             from meta.core.yaml_loader import get_meta_object
             meta = get_meta_object(self.object_type)
         except Exception:  # noqa: BLE001 - 元数据未加载视为未声明审计
             return
 
-        tracking = audit_field_policy.resolve_tracking(meta, 'update')
+        tracking = audit_field_policy.resolve_tracking(meta, CRUD_UPDATE)
         if not tracking.enabled:
             return
 
@@ -236,7 +237,7 @@ class TransitionService:
             service = AuditService(resolve_audit_data_source(self.data_source))
             change_set_id = uuid.uuid4().hex
             for field_name, (old_value, new_value) in changes.items():
-                service.log(self.object_type, record_id, 'update',
+                service.log(self.object_type, record_id, CRUD_UPDATE,
                             field_name=field_name,
                             old_value=old_value, new_value=new_value,
                             change_set_id=change_set_id,

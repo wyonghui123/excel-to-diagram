@@ -334,6 +334,19 @@ def _declared_retention_months(object_type: str) -> Optional[int]:
     return months if isinstance(months, int) and months > 0 else None
 
 
+def resolve_retention(object_type: str, category: Optional[str] = None) -> int:
+    """[P4-5b] 审计保留天数：对象声明月数优先，否则按 audit category 策略。
+
+    单一入口（R5）：`log()` 只调用本函数，不再各自内置默认值。
+    声明 1 个月按 30 天计（与既有 retention_until 计算口径一致）。
+    """
+    from meta.core.audit_constants import retention_days
+
+    days = retention_days(category or 'business')
+    months = _declared_retention_months(object_type)
+    return months * 30 if months else days
+
+
 class AuditService:
 
     AUDIT_TABLE = "audit_logs"
@@ -660,7 +673,7 @@ class AuditService:
 
             # [v3.18 FR-003/004/013] 自动 derive 缺失的 log_category/log_level/retention_until
             from meta.core.audit_constants import (
-                derive_category, derive_level, retention_days,
+                derive_category, derive_level,
             )
             if not log_category:
                 log_category = derive_category(action, cascade=cascade)
@@ -668,11 +681,7 @@ class AuditService:
                 log_level = derive_level(action, outcome=outcome)
             if not retention_until:
                 from datetime import timedelta
-                days = retention_days(log_category)
-                # [P4-5b] 对象显式声明的 audit.retention_months 优先（1 月按 30 天）
-                months = _declared_retention_months(object_type)
-                if months:
-                    days = months * 30
+                days = resolve_retention(object_type, log_category)
                 retention_until = (datetime.now() + timedelta(days=days)).isoformat()
 
             # 获取对象标识
