@@ -685,6 +685,10 @@ action_runtime:
     permission: service_request:approve
     governance: audit
     idempotent: true
+    # [P4-5a 2026-11-23] T9 前端刷新提示：成功回执 data.ui_hints
+    ui_hints:
+      refresh: [header, list]
+      toast: "状态已更新"
     input_schema:
       type: object
       properties:

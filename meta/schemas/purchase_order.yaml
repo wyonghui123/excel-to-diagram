@@ -1789,6 +1789,10 @@ action_runtime:
     permission: purchase_order:approve
     governance: audit
     idempotent: true
+    # [P4-5a 2026-11-23] T9 前端刷新提示（带 handler 动作同样注入）
+    ui_hints:
+      refresh: [header, list]
+      toast: "状态已更新"
     input_schema:
       type: object
       properties:

@@ -20,6 +20,7 @@ BO YAML 顶层 ``action_runtime:`` 声明动作的运行期元数据，代码只
 """
 from __future__ import annotations
 
+import functools
 import importlib
 import json
 import logging
@@ -45,6 +46,13 @@ ALLOWED_ITEM_KEYS = frozenset({
     'side_effect', 'confirmation', 'rate_limit', 'timeout_ms', 'exposure',
     # [P4-2 2026-11-23] 带 handler 的动作必须说明为何不能通用执行（spec §4）
     'reason',
+    # [P4-5a 2026-11-23] 前端刷新/提示声明（成功回执注入，见 _wrap_with_ui_hints）
+    'ui_hints',
+})
+
+#: ui_hints.refresh 允许的刷新面（前端统一术语，新增面须同步前端消费方）
+UI_HINTS_REFRESH_TARGETS = frozenset({
+    'header', 'lines', 'list', 'detail', 'tasks',
 })
 
 #: 执行策略字段的取值域（声明期校验，不依赖 handler）
@@ -93,6 +101,54 @@ def _validate_policy(kwargs: Dict[str, Any], where: str) -> None:
                 where, ', '.join(sorted(unknown))))
 
 
+def _validate_ui_hints(kwargs: Dict[str, Any], where: str) -> None:
+    """校验 ui_hints 形状（[P4-5a] T9）；非法声明在加载期报错。"""
+    hints = kwargs.get('ui_hints')
+    if hints is None:
+        return
+    if not isinstance(hints, dict):
+        raise DeclarationError('{0}: ui_hints 必须是映射'.format(where))
+
+    unknown = set(hints) - {'refresh', 'toast'}
+    if unknown:
+        raise DeclarationError('{0}: ui_hints 含未知键 {1}'.format(
+            where, ', '.join(sorted(unknown))))
+
+    refresh = hints.get('refresh')
+    if refresh is not None:
+        if not isinstance(refresh, list) or not refresh:
+            raise DeclarationError('{0}: ui_hints.refresh 必须是非空列表'.format(where))
+        invalid = [item for item in refresh if item not in UI_HINTS_REFRESH_TARGETS]
+        if invalid:
+            raise DeclarationError('{0}: ui_hints.refresh 含未知刷新面 {1}'.format(
+                where, ', '.join(str(item) for item in invalid)))
+
+    toast = hints.get('toast')
+    if toast is not None:
+        if not isinstance(toast, str) or not toast.strip():
+            raise DeclarationError('{0}: ui_hints.toast 必须是非空字符串'.format(where))
+        if len(toast) > 100:
+            raise DeclarationError('{0}: ui_hints.toast 长度不得超过 100'.format(where))
+
+
+def _wrap_with_ui_hints(handler, hints: Dict[str, Any]):
+    """成功回执的 ``data`` 注入 ui_hints；失败回执保持原样。"""
+
+    @functools.wraps(handler)
+    def wrapped(params, context=None):
+        result = handler(params, context)
+        if not isinstance(result, dict) or not result.get('success'):
+            return result
+        data = result.get('data')
+        if isinstance(data, dict):
+            return dict(result, data=dict(data, ui_hints=hints))
+        if data is None:
+            return dict(result, data={'ui_hints': hints})
+        return result
+
+    return wrapped
+
+
 class DeclarationError(ValueError):
     """动作运行期声明非法（缺键 / 重复 / 未知键 / handler 不可用）。"""
 
@@ -115,6 +171,11 @@ class ActionRuntimeDeclaration:
     def is_generic(self) -> bool:
         return not self.handler_ref
 
+    @property
+    def ui_hints(self) -> Dict[str, Any]:
+        """前端刷新/提示声明（[P4-5a] T9）；未声明返回空字典。"""
+        return self.kwargs.get('ui_hints') or {}
+
     def register_into(self, registry) -> None:
         """按声明注册到给定 registry（handler 此处才真正导入）。"""
         if self.is_generic:
@@ -123,11 +184,17 @@ class ActionRuntimeDeclaration:
             handler = make_handler(self.object_type, self.action_name())
         else:
             handler = resolve_handler(self.handler_ref)
+        hints = self.ui_hints
+        if hints:
+            handler = _wrap_with_ui_hints(handler, hints)
+        kwargs = dict(self.kwargs)
+        # ui_hints 只影响回执包装，不进入注册表元数据（register 无该形参）
+        kwargs.pop('ui_hints', None)
         registry.register(
             self.action_ref,
             handler,
             object_type=self.object_type,
-            **self.kwargs
+            **kwargs
         )
 
     def action_name(self) -> str:
@@ -207,6 +274,7 @@ def load_declarations(schema_dir: Optional[Path] = None) -> List[ActionRuntimeDe
             if 'permission' in kwargs:
                 kwargs['permission_required'] = kwargs.pop('permission')
             _validate_policy(kwargs, where)
+            _validate_ui_hints(kwargs, where)
             for field in ('input_schema', 'output_schema'):
                 ref_key = '{0}_ref'.format(field)
                 if ref_key not in kwargs:

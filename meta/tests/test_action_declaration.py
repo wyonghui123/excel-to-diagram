@@ -13,6 +13,7 @@ import pytest
 pytestmark = pytest.mark.unit
 
 from meta.core.action_runtime_loader import (
+    ActionRuntimeDeclaration,
     DeclarationError,
     load_declarations,
     resolve_handler,
@@ -136,3 +137,91 @@ def test_missing_handler_rejected(tmp_path):
         encoding='utf-8')
     with pytest.raises(DeclarationError, match='不可调用'):
         resolve_handler(load_declarations(tmp_path)[0].handler_ref)
+
+
+# ── [P4-5a 2026-11-23] T9 ui_hints ────────────────────────────────────────
+
+PILOT_UI_HINTS = {'refresh': ['header', 'list'], 'toast': '状态已更新'}
+
+
+def test_ui_hints_declared_on_pilot_actions():
+    declarations = {d.action_ref: d for d in load_declarations()}
+    assert declarations['service_request.approve'].ui_hints == PILOT_UI_HINTS
+    assert declarations['purchase_order.approve'].ui_hints == PILOT_UI_HINTS
+    # 未声明的动作不得凭空出现该键
+    assert declarations['service_request.reject'].ui_hints == {}
+
+
+def _declaration(handler_ref, ui_hints=None):
+    kwargs = {} if ui_hints is None else {'ui_hints': ui_hints}
+    return ActionRuntimeDeclaration(
+        action_ref='demo.post',
+        handler_ref=handler_ref,
+        object_type='demo',
+        kwargs=kwargs,
+        source='test',
+    )
+
+
+def test_ui_hints_injected_on_success():
+    # action_kernel.success 作替身 handler：data 即入参，便于断言注入结果
+    recorder = _Recorder()
+    _declaration('meta.core.action_kernel:success',
+                 {'toast': 'ok'}).register_into(recorder)
+    result = recorder.calls['demo.post']['handler']({'id': 1}, None)
+    assert result == {'success': True, 'data': {'id': 1, 'ui_hints': {'toast': 'ok'}}}
+    # ui_hints 不进注册表元数据
+    assert 'ui_hints' not in recorder.calls['demo.post']
+
+
+def test_ui_hints_absent_keeps_receipt_shape():
+    recorder = _Recorder()
+    _declaration('meta.core.action_kernel:success').register_into(recorder)
+    result = recorder.calls['demo.post']['handler']({'id': 1}, None)
+    assert result == {'success': True, 'data': {'id': 1}}
+
+
+def test_ui_hints_not_injected_on_failure():
+    recorder = _Recorder()
+    _declaration('meta.core.action_kernel:failure',
+                 {'toast': 'ok'}).register_into(recorder)
+    result = recorder.calls['demo.post']['handler']('boom', 'E_X')
+    assert result['success'] is False
+    assert result['data'] is None
+    assert 'ui_hints' not in result
+
+
+def test_ui_hints_unknown_key_rejected(tmp_path):
+    (tmp_path / 'a.yaml').write_text(
+        'id: demo\n'
+        'action_runtime:\n'
+        '  - action_ref: demo.post\n'
+        '    ui_hints:\n'
+        '      reload: [list]\n',
+        encoding='utf-8')
+    with pytest.raises(DeclarationError, match='ui_hints 含未知键'):
+        load_declarations(tmp_path)
+
+
+def test_ui_hints_invalid_refresh_rejected(tmp_path):
+    (tmp_path / 'a.yaml').write_text(
+        'id: demo\n'
+        'action_runtime:\n'
+        '  - action_ref: demo.post\n'
+        '    ui_hints:\n'
+        '      refresh: [sidebar]\n',
+        encoding='utf-8')
+    with pytest.raises(DeclarationError, match='未知刷新面'):
+        load_declarations(tmp_path)
+
+
+def test_ui_hints_toast_too_long_rejected(tmp_path):
+    (tmp_path / 'a.yaml').write_text(
+        'id: demo\n'
+        'action_runtime:\n'
+        '  - action_ref: demo.post\n'
+        '    ui_hints:\n'
+        '      toast: "{0}"\n'.format('x' * 101),
+        encoding='utf-8')
+    with pytest.raises(DeclarationError, match='长度不得超过 100'):
+        load_declarations(tmp_path)
