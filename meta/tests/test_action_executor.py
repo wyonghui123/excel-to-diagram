@@ -25,6 +25,7 @@ from meta.core.models import (
     MetaValidation, MetaComputation,
     FieldType, RelationType, ActionType, RuleType, RuleTrigger, ValidationSeverity
 )
+from meta.core.models_annotations import SemanticAnnotation
 
 
 @pytest.fixture(scope='module')
@@ -342,6 +343,71 @@ def test_action_executor_audit_log(ds):
     assert len(rows) >= 3, "应该有至少 3 条审计日志 (create, update, delete)"
     
     print("[PASS] ActionExecutor 审计日志测试通过")
+
+
+class TestReadonlyAlwaysOnCreate:
+    """[P0-8a B1] 创建口剥离 readonly_always，豁免 parent_key / context_field。"""
+
+    @staticmethod
+    def _field(field_id, *, default=None, readonly=False, parent_key=False,
+               context_field=False, field_type=FieldType.STRING):
+        return MetaField(
+            id=field_id, name=field_id, field_type=field_type, db_column=field_id,
+            default=default,
+            semantics=SemanticAnnotation(
+                readonly_always=readonly,
+                parent_key=parent_key,
+                context_field=context_field,
+            ),
+        )
+
+    def test_create_strips_projection_fields(self, executor_setup):
+        """投影/派生只读字段丢弃调用方传值，保留 YAML 默认值。"""
+        _, executor, _ = executor_setup
+        fields = [
+            self._field('name'),
+            self._field('lifecycle_status', default='DRAFT', readonly=True),
+            self._field('card_seq', default=1, readonly=True, field_type=FieldType.INTEGER),
+            self._field('low_value_flag', default=False, readonly=True, field_type=FieldType.BOOLEAN),
+            self._field('location_id', readonly=True, field_type=FieldType.INTEGER),
+        ]
+        data = executor._prepare_data(fields, {
+            'name': 'EQ-1',
+            'lifecycle_status': 'IN_SERVICE',
+            'card_seq': 99,
+            'low_value_flag': True,
+            'location_id': 123,
+        }, for_create=True)
+
+        assert data['name'] == 'EQ-1'
+        assert data['lifecycle_status'] == 'DRAFT'
+        assert data['card_seq'] == 1
+        assert data['low_value_flag'] is False
+        assert 'location_id' not in data
+
+    def test_create_keeps_parent_key_and_context_field(self, executor_setup):
+        """结构父键（parent_key / context_field）创建期仍接受调用方传值。"""
+        _, executor, _ = executor_setup
+        fields = [
+            self._field('version_id', readonly=True, parent_key=True,
+                        context_field=True, field_type=FieldType.INTEGER),
+        ]
+        data = executor._prepare_data(fields, {'version_id': 7}, for_create=True)
+        assert data['version_id'] == 7
+
+    def test_update_still_strips_readonly(self, executor_setup):
+        """更新口行为不变：只读字段一律剔除。"""
+        _, executor, _ = executor_setup
+        fields = [
+            self._field('name'),
+            self._field('lifecycle_status', readonly=True),
+        ]
+        data = executor._prepare_data(fields, {
+            'name': 'EQ-1',
+            'lifecycle_status': 'IN_SERVICE',
+        }, for_update=True)
+        assert data['name'] == 'EQ-1'
+        assert 'lifecycle_status' not in data
 
 
 def run_all_tests():

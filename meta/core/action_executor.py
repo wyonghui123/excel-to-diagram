@@ -3418,7 +3418,20 @@ class ActionExecutor:
             if field.id == "id" and for_create:
                 continue
 
-            if for_update and hasattr(field, 'semantics') and field.semantics.readonly_always:
+            readonly_always = hasattr(field, 'semantics') and field.semantics.readonly_always
+
+            if for_update and readonly_always:
+                continue
+
+            # [P0-8a B1 2026-11-23] 创建口与更新口同规则：只读字段不接受调用方传值，
+            # 防止绕过服务直接写入投影字段（如 equipment.lifecycle_status）。
+            # 例外：parent_key / context_field 是创建期由上下文提供的结构字段
+            # （如 domain.version_id），创建后同样不可改；若一并剥离，层级对象会缺必填父键。
+            if for_create and readonly_always and not (
+                    getattr(field.semantics, 'parent_key', False)
+                    or getattr(field.semantics, 'context_field', False)):
+                if field.default is not None:
+                    data[field.db_column] = field.default
                 continue
 
             if for_update and hasattr(field, 'permission') and field.permission and not field.permission.writable:
