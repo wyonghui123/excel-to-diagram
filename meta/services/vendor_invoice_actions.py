@@ -20,6 +20,14 @@
 import logging
 from typing import Any, Dict, List, Optional
 
+from meta.core.action_kernel import (
+    ActionSpec,
+    failure,
+    inject_user_context,
+    resolve_target_id,
+    run as run_action,
+    success,
+)
 from meta.services.vendor_invoice_match_service import (
     VendorInvoiceError,
     VendorInvoiceMatchService,
@@ -28,21 +36,29 @@ from meta.services.vendor_invoice_match_service import (
 logger = logging.getLogger(__name__)
 
 
+# [P3-1] 回执 / ID 解析 / 用户上下文收敛到 action_kernel，本文件只留领域逻辑。
+_SPEC = ActionSpec(
+    action_ref='vendor_invoice.action',
+    object_type='vendor_invoice',
+    id_params=('invoice_id', 'id', 'source_doc_id'),
+    missing_id_code='VI_NOT_FOUND',
+)
+
+
 def _ok(data: Any, message: str) -> Dict[str, Any]:
-    return {'success': True, 'data': data, 'message': message}
+    return success(data, message)
 
 
 def _fail(message: str, code: str) -> Dict[str, Any]:
-    return {'success': False, 'data': None, 'message': message, 'code': code}
+    return failure(message, code)
 
 
 def _invoice_id(params: Dict[str, Any]) -> Any:
     """目标发票 ID：显式 invoice_id / id 优先，退化为详情页下发的 source_doc_id。
 
-    DetailPage 的业务动作统一以 `source_doc_id` 传入当前记录（见 useBoAction），
-    此前只认 invoice_id / id ⇒ match / override_* / reverse 均报「缺少采购发票 ID」。
+    DetailPage 的业务动作统一以 `source_doc_id` 传入当前记录（见 useBoAction）。
     """
-    return params.get('invoice_id') or params.get('id') or params.get('source_doc_id')
+    return resolve_target_id(params, _SPEC)
 
 
 def _current_user_name() -> str:
@@ -56,21 +72,7 @@ def _current_user_name() -> str:
 
 def _set_user_context() -> None:
     """把当前请求用户塞进 BO 框架上下文（审计 / 权限拦截器依赖）。"""
-    try:
-        from flask import request
-        from meta.services.auth_middleware import get_current_user
-        from meta.core.bo_framework import bo_framework
-        current_user = get_current_user()
-        if not current_user:
-            return
-        bo_framework.set_user_context(
-            user_id=current_user.get('user_id'),
-            user_name=current_user.get('display_name') or current_user.get(
-                'username', 'unknown'),
-            ip_address=request.remote_addr,
-        )
-    except Exception:  # noqa: BLE001
-        pass
+    inject_user_context()
 
 
 def _service() -> VendorInvoiceMatchService:
@@ -79,20 +81,26 @@ def _service() -> VendorInvoiceMatchService:
 
 def _handle(params: Dict[str, Any], action: str,
             runner) -> Dict[str, Any]:
-    invoice_id = _invoice_id(params or {})
-    if not invoice_id:
-        return _fail('缺少采购发票 ID', 'VI_NOT_FOUND')
-    _set_user_context()
-    service = _service()
-    try:
+    """统一走 Action Kernel：ID 解析 / 用户上下文 / 事务 / 异常映射。"""
+    spec = ActionSpec(
+        action_ref=_SPEC.action_ref,
+        object_type=_SPEC.object_type,
+        id_params=_SPEC.id_params,
+        ok_message='采购发票{0}成功'.format(action),
+        missing_id_code=_SPEC.missing_id_code,
+    )
+
+    def _execute(invoice_id):
+        service = _service()
         with service.ds.transaction():
-            data = runner(service, invoice_id)
-        return _ok(data, '采购发票{0}成功'.format(action))
-    except VendorInvoiceError as exc:
-        return _fail(exc.message, exc.rule)
-    except Exception as exc:  # noqa: BLE001 - 统一转业务失败，避免 500
-        logger.exception('[vendor_invoice] action %s failed', action)
-        return _fail(str(exc), 'VI_ACTION_FAILED')
+            return runner(service, invoice_id)
+
+    return run_action(
+        spec, params or {}, _execute,
+        domain_errors=(VendorInvoiceError,),
+        missing_id_message='缺少采购发票 ID',
+        unexpected_code='VI_ACTION_FAILED',
+    )
 
 
 def match_handler(params: Dict[str, Any], context: Any = None) -> Dict[str, Any]:

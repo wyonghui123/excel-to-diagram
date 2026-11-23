@@ -1,0 +1,159 @@
+# -*- coding: utf-8 -*-
+"""[P3-1 2026-11-23] 动作执行内核（最小件）。
+
+只收拢四类机械样板，不承载任何领域判断：
+
+1. 目标 ID 解析（`id` / `<object>_id` / `source_doc_id` 的优先级）；
+2. 用户上下文注入（原先 29 个服务文件各自 `_set_user_context`）；
+3. 统一回执（成功 / 失败同一形状，供 HTTP 层直接输出）；
+4. 事务与异常映射（领域异常 → 业务失败，未捕获异常 → 记录 trace 后转失败）。
+
+阶段顺序固定：prepare（解析）→ execute（业务）→ receipt（回执）。
+声明只能在各阶段内挂载，**不得新增或重排阶段**（见 spec-action-kernel-p3 §4.2）。
+"""
+from __future__ import annotations
+
+import logging
+from contextlib import nullcontext
+from dataclasses import dataclass
+from typing import Any, Callable, Dict, Iterable, Optional, Tuple
+
+logger = logging.getLogger(__name__)
+
+#: 失败时未指定错误码的兜底码（与既有 action 响应用法一致）
+DEFAULT_ERROR_CODE = 'action_handler_error'
+
+
+@dataclass(frozen=True)
+class ActionSpec:
+    """动作执行所需的静态声明（来自 `action_runtime:`，运行期不修改）。"""
+
+    action_ref: str
+    object_type: Optional[str] = None
+    id_params: Tuple[str, ...] = ()
+    ok_message: str = ''
+    #: 无（或无法解析）目标 ID 时的错误码；为空表示该动作不要求 ID
+    missing_id_code: str = ''
+
+    def id_candidates(self) -> Tuple[str, ...]:
+        """ID 取值顺序：显式声明优先，否则 `<object>_id` → `id` → `source_doc_id`。"""
+        if self.id_params:
+            return tuple(self.id_params)
+        keys = []
+        if self.object_type and self.object_type != '*':
+            keys.append('{0}_id'.format(self.object_type))
+        keys.extend(('id', 'source_doc_id'))
+        return tuple(keys)
+
+
+def resolve_target_id(params: Dict[str, Any], spec: ActionSpec) -> Any:
+    """按声明顺序取目标 ID；全部缺失返回 None（不猜、不拼 SQL）。"""
+    for key in spec.id_candidates():
+        value = (params or {}).get(key)
+        if value not in (None, ''):
+            return value
+    return None
+
+
+def success(data: Any = None, message: Optional[str] = None, **extra: Any) -> Dict[str, Any]:
+    """成功回执：`{success, data, message?, ...}`（与既有动作回执同形）。"""
+    payload: Dict[str, Any] = {'success': True, 'data': data}
+    if message:
+        payload['message'] = message
+    payload.update(extra)
+    return payload
+
+
+def failure(message: str, code: Optional[str] = None, **extra: Any) -> Dict[str, Any]:
+    """失败回执：`{success:false, data:None, message, code, ...}`。
+
+    错误码原样透传（若需映射到平台码表，由 HTTP 层统一处理），
+    避免改变既有动作的对外错误码。
+    """
+    payload: Dict[str, Any] = {
+        'success': False,
+        'data': None,
+        'message': message,
+        'code': code or DEFAULT_ERROR_CODE,
+    }
+    payload.update(extra)
+    return payload
+
+
+def inject_user_context(request_obj: Any = None) -> bool:
+    """把当前请求用户写入 BO 框架上下文；无上下文时静默跳过。
+
+    返回是否注入成功。可重复调用（幂等）。
+    """
+    try:
+        from flask import request as flask_request
+
+        from meta.core.bo_framework import bo_framework
+        from meta.services.auth_middleware import get_current_user
+
+        current = get_current_user()
+        if not current:
+            return False
+        req = request_obj or flask_request
+        bo_framework.set_user_context(
+            user_id=current.get('user_id'),
+            user_name=current.get('display_name') or current.get('username', 'unknown'),
+            ip_address=getattr(req, 'remote_addr', None),
+        )
+        return True
+    except Exception as exc:  # noqa: BLE001 - 无请求上下文/无 Flask app 时忽略
+        logger.debug('[action-kernel] 用户上下文注入跳过: %s', exc)
+        return False
+
+
+def _error_code(exc: BaseException, fallback: str) -> str:
+    """领域异常的错误码约定：`rule` 优先，其次 `code`，最后兜底。"""
+    for attr in ('rule', 'code', 'error_code'):
+        value = getattr(exc, attr, None)
+        if value:
+            return str(value)
+    return fallback
+
+
+def run(
+    spec: ActionSpec,
+    params: Dict[str, Any],
+    business_fn: Callable[[Any], Any],
+    *,
+    transaction: Optional[Callable[[], Any]] = None,
+    domain_errors: Iterable[type] = (),
+    missing_id_message: str = '缺少目标对象 ID',
+    unexpected_code: str = DEFAULT_ERROR_CODE,
+) -> Dict[str, Any]:
+    """执行一个动作，返回统一回执。
+
+    Args:
+        spec: 动作静态声明（ID 声明 / 成功消息 / 缺 ID 错误码）。
+        params: 入参；按 `spec.id_candidates()` 解析目标 ID。
+        business_fn: 业务函数，接收解析后的目标 ID；ID 解析为空时接收 None。
+        transaction: 事务上下文工厂（返回 contextmanager）；None 时不包事务，
+            由业务函数自持（如红冲编排）。
+        domain_errors: 需要映射为业务失败的异常类型；其 `rule`/`code` 作为错误码。
+        missing_id_message: 目标 ID 缺失时的提示文案。
+
+    Returns:
+        `{success: bool, data, message?, code?}`，不抛异常（除 BaseException）。
+    """
+    params = params or {}
+    target_id = resolve_target_id(params, spec)
+
+    if spec.missing_id_code and target_id is None:
+        return failure(missing_id_message, spec.missing_id_code)
+
+    inject_user_context()
+
+    try:
+        with (transaction() if transaction else nullcontext()):
+            data = business_fn(target_id)
+    except tuple(domain_errors) as exc:  # type: ignore[misc]
+        return failure(str(exc) or '业务校验失败', _error_code(exc, DEFAULT_ERROR_CODE))
+    except Exception as exc:  # noqa: BLE001 - 未捕获异常统一转失败，避免 500
+        logger.exception('[action-kernel] %s 执行失败', spec.action_ref)
+        return failure(str(exc), _error_code(exc, unexpected_code))
+
+    return success(data, spec.ok_message or None)
