@@ -118,3 +118,11 @@ def test_validate_schema_flags_unknown_state():
         to_state='ghost', source='demo[0]')]
     problems = engine.validate_schema('demo', transitions, ['draft', 'submitted'])
     assert problems and 'ghost' in problems[0]
+
+
+def test_real_schema_delivery_edges_load():
+    """真实 schema 目录必须能被引擎无损加载（delivery 是首个声明 transitions 的对象）。"""
+    result = engine.load_transitions()
+    assert 'delivery' in result
+    edge = engine.find_transition('delivery', 'draft', 'release', result['delivery'])
+    assert edge is not None and edge.to_state == 'released'
