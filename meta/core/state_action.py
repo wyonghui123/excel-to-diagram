@@ -18,9 +18,11 @@ from __future__ import annotations
 import logging
 from typing import Any, Callable, Dict, Iterable, Mapping, Optional
 
+from meta.core import concurrency_policy
 from meta.core import effects_loader
 from meta.core.transition_service import (
     CODE_RECORD_NOT_FOUND,
+    CODE_VERSION_CONFLICT,
     TransitionConflict,
     TransitionService,
 )
@@ -39,6 +41,8 @@ CODE_EFFECT_NOT_IMPLEMENTED = 'E_EFFECT_NOT_IMPLEMENTED'
 CODE_VALIDATION_FAILED = 'E_VALIDATION_FAILED'
 #: [P4-3 T3] determinations 计算失败（缺值 / 除零）
 CODE_DETERMINATION_FAILED = 'E_DETERMINATION_FAILED'
+#: [P4-5a] 声明 required 但调用方未带 version
+CODE_VERSION_REQUIRED = 'E_VERSION_REQUIRED'
 
 
 def _fetch_row(data_source, table: str, columns: Iterable[str],
@@ -195,6 +199,7 @@ def apply_state(data_source, object_type: str, table: str, action: str,
                 effects: Iterable[Callable[[], Any]] = (),
                 effect_handlers: Optional[Mapping[str, Callable]] = None,
                 reason_code: Optional[str] = None,
+                expected_version: Any = None,
                 error_factory: Optional[Callable[[TransitionConflict], Exception]] = None,
                 status_column: str = 'status',
                 updated_at_column: Optional[str] = 'updated_at',
@@ -211,9 +216,32 @@ def apply_state(data_source, object_type: str, table: str, action: str,
         transitions=tuple(transitions) if transitions is not None else None)
 
     try:
-        # 先读当前状态，再按 action + 状态解析声明
-        row = _fetch_row(data_source, table, [status_column], record_id)
+        # [P4-5a] 并发策略来自对象 YAML 声明；未声明 = 关闭（存量行为零变化）
+        policy = concurrency_policy.get_policy(object_type)
+        version_column = policy.field if policy and policy.enabled else None
+
+        # 先读当前状态（含行版本），再按 action + 状态解析声明
+        columns = [status_column]
+        if version_column and version_column != status_column:
+            columns.append(version_column)
+        row = _fetch_row(data_source, table, columns, record_id)
         from_state = row.get(status_column)
+
+        # [P4-5a] dry_run 不校验版本；其余情况缺 version / 版本过期即拒绝
+        if version_column and not dry_run:
+            if policy.required and expected_version is None:
+                raise TransitionConflict(
+                    '动作 {0} 需要行版本 version'.format(action),
+                    code=CODE_VERSION_REQUIRED, action=action,
+                    from_state=from_state)
+            if (expected_version is not None
+                    and str(row.get(version_column)) != str(expected_version)):
+                raise TransitionConflict(
+                    '行版本已变更（当前 {0!r}，期望 {1!r}）'.format(
+                        row.get(version_column), expected_version),
+                    code=CODE_VERSION_CONFLICT, action=action,
+                    from_state=from_state)
+
         transition = service.resolve(action, from_state)
         if transition is None:
             raise TransitionConflict(
@@ -286,7 +314,9 @@ def apply_state(data_source, object_type: str, table: str, action: str,
 
         scheduled = _resolve_effects(transition, effect_handlers, effects)
         return service.apply(action, record_id, from_state=from_state,
-                             extra_sets=merged_fields, effects=scheduled)
+                             extra_sets=merged_fields, effects=scheduled,
+                             expected_version=expected_version,
+                             version_column=version_column)
     except TransitionConflict as exc:
         if error_factory is not None:
             raise error_factory(exc)
@@ -296,5 +326,6 @@ def apply_state(data_source, object_type: str, table: str, action: str,
 __all__ = [
     'CODE_DETERMINATION_FAILED', 'CODE_EFFECT_NOT_IMPLEMENTED',
     'CODE_GATE_FAILED', 'CODE_REASON_INVALID', 'CODE_REASON_REQUIRED',
-    'CODE_VALIDATION_FAILED', 'apply_state',
+    'CODE_VALIDATION_FAILED', 'CODE_VERSION_CONFLICT', 'CODE_VERSION_REQUIRED',
+    'apply_state',
 ]

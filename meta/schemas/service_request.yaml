@@ -28,6 +28,10 @@ document:
   line_parent_field: request_id
   line_sequence_field: line_no
   version_field: version
+# [P4-5a] 状态动作乐观锁：声明 version 为并发令牌（未传 version 时仍自增，不强制）
+concurrency:
+  strategy: optimistic
+  required: false
 table_name: service_requests
 exchangeable: true
 description: 服务请求头（事件型需求单；行见 service_request_line）

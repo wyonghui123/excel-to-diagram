@@ -151,6 +151,11 @@ document:
     - exchange_rate
     - gross_amount
 
+# [P4-5a] 状态动作乐观锁：声明 version 为并发令牌（未传 version 时仍自增，不强制）
+concurrency:
+  strategy: optimistic
+  required: false
+
 deletion_policy:
   # 事实单据：非草稿禁止删除（守卫拦截器强制度）；草稿删除时级联清行
   mode: restrict

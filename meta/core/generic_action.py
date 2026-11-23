@@ -109,6 +109,7 @@ def execute(data_source, object_type: str, action: str,
                 extra_fields=_extra_values(transition, params, repo),
                 effect_handlers=effect_handlers,
                 reason_code=params.get('reason_code'),
+                expected_version=params.get('version'),
                 dry_run=dry_run,
             )
     except TransitionConflict as exc:

@@ -87,3 +87,33 @@ def amount_of(connection, entity_id=1):
 
 def priced_status_of(connection, entity_id=1):
     return connection.execute(_STATUS_SQL_PRICED, (entity_id,)).fetchone()[0]
+
+
+# ---------------------------------------------------------------- P4-5a T4
+# 带 version 列的对象表：验证状态动作的行版本自增与 CAS。
+VERSIONED_TABLE = 'demo_versioned'
+_VERSIONED_DDL = (
+    'CREATE TABLE {0} (id INTEGER PRIMARY KEY, status TEXT, '
+    'version INTEGER, updated_at TEXT)'.format(VERSIONED_TABLE))
+_VERSIONED_SQL = 'SELECT version FROM {0} WHERE id = ?'.format(VERSIONED_TABLE)
+_VERSIONED_STATUS_SQL = 'SELECT status FROM {0} WHERE id = ?'.format(
+    VERSIONED_TABLE)
+
+
+def new_versioned_connection():
+    """内存库：带 version 列的 demo 表（种子 version=3）+ outbox 表。"""
+    connection = sqlite3.connect(':memory:')
+    connection.execute(_VERSIONED_DDL)
+    connection.execute(
+        "INSERT INTO {0} (id, status, version) VALUES (1, 'draft', 3)".format(
+            VERSIONED_TABLE))
+    ensure_outbox_table(connection)
+    return connection
+
+
+def version_of(connection, entity_id=1):
+    return connection.execute(_VERSIONED_SQL, (entity_id,)).fetchone()[0]
+
+
+def versioned_status_of(connection, entity_id=1):
+    return connection.execute(_VERSIONED_STATUS_SQL, (entity_id,)).fetchone()[0]

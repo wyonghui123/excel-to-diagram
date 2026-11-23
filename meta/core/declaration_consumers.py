@@ -70,6 +70,12 @@ CONSUMERS: Dict[str, Tuple[str, ...]] = {
     'document.line_sequence_field': ('meta.core.yaml_loader.validate_document_profiles',),
     'document.reversal_profile': ('meta.core.reversal_orchestrator.resolve_profile',),
 
+    # ── concurrency（[P4-5a] 状态动作行版本）─────────────────────────
+    'concurrency': ('meta.core.concurrency_policy.get_policy',),
+    'concurrency.field': ('meta.core.concurrency_policy.get_policy',),
+    'concurrency.strategy': ('meta.core.concurrency_policy.get_policy',),
+    'concurrency.required': ('meta.core.concurrency_policy.get_policy',),
+
     # ── states 列表项 ────────────────────────────────────────────────
     'state_item': ('meta.core.yaml_loader.parse_meta_object',),
     'guard_item': (

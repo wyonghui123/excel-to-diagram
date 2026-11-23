@@ -98,6 +98,8 @@ _BO_KEYS = frozenset({
     # [P2-M1 2026-11-22] 动作运行期声明（action_runtime_loader 消费；
     # 与 actions[] 分离：actions[] 驱动前端按钮，action_runtime 只服务注册表）
     "action_runtime",
+    # [P4-5a 2026-11-23] 状态动作行版本（concurrency_policy 消费）
+    "concurrency",
 })
 
 #: 各声明块允许的键。kind 命名与 parse_* 函数一一对应。
@@ -111,6 +113,8 @@ KNOWN_KEYS: Dict[str, frozenset] = {
         # [S6 2026-11-21] 版本字段（默认 version）
         "version_field",
     }),
+    # [P4-5a 2026-11-23] 状态动作并发策略（concurrency_policy 消费）
+    'concurrency': frozenset({"field", "strategy", "required"}),
     # states: 列表项（parse_meta_object L3851-3861）
     'state_item': frozenset({
         "code", "label", "category", "seq", "is_system_locked", "guards",
@@ -275,6 +279,10 @@ def validate_declaration(data: Any, source: str = '') -> List[DeclarationIssue]:
     document = data.get('document')
     issues.extend(validate_keys('document', document, source=source,
                                 prefix='document'))
+
+    # [P4-5a 2026-11-23] 状态动作并发策略
+    issues.extend(validate_keys('concurrency', data.get('concurrency'),
+                                source=source, prefix='concurrency'))
 
     for index, item in enumerate(_as_list(data.get('states'))):
         issues.extend(validate_keys(

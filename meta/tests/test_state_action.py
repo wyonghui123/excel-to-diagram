@@ -4,6 +4,7 @@ import pytest
 
 from meta.core import bo_status_event
 from meta.core.bo_error import BoDomainError
+from meta.core.concurrency_policy import ConcurrencyPolicy
 from meta.core.event_outbox import EventContractRegistry
 from meta.core.state_action import apply_state
 from meta.core.transition_engine import Transition
@@ -270,4 +271,74 @@ def test_determination_with_non_numeric_input_is_rejected(priced_ds):
                     transitions=transitions)
 
     assert excinfo.value.code == 'E_DETERMINATION_FAILED'
+
+
+# ---------------------------------------------------------------- P4-5a T4
+VERSIONED_TABLE = fixtures.VERSIONED_TABLE
+
+
+@pytest.fixture()
+def versioned_ds(monkeypatch):
+    """带 version 列的内存库；并发策略固定为 optimistic。"""
+    monkeypatch.setattr('meta.core.table_name_validator.validate_table_name',
+                        lambda name: name)
+    monkeypatch.setattr(bo_status_event, '_contract_registry',
+                        EventContractRegistry)
+    monkeypatch.setattr('meta.core.transition_service.load_transitions',
+                        lambda: {BO_ID: TRANSITIONS})
+    monkeypatch.setattr(
+        'meta.core.concurrency_policy.get_policy',
+        lambda object_type: ConcurrencyPolicy(
+            object_type=object_type, field='version'))
+    connection = fixtures.new_versioned_connection()
+    yield connection
+    connection.close()
+
+
+def test_version_is_incremented_without_expected_value(versioned_ds):
+    result = apply_state(versioned_ds, BO_ID, VERSIONED_TABLE, 'submit', 1)
+
+    assert result['to_state'] == 'submitted'
+    assert 'new_version' not in result
+    assert fixtures.version_of(versioned_ds) == 4
+
+
+def test_expected_version_passes_and_reports_new_version(versioned_ds):
+    result = apply_state(versioned_ds, BO_ID, VERSIONED_TABLE, 'submit', 1,
+                         expected_version=3)
+
+    assert result['new_version'] == 4
+    assert fixtures.version_of(versioned_ds) == 4
+
+
+def test_stale_expected_version_is_rejected(versioned_ds):
+    with pytest.raises(TransitionConflict) as excinfo:
+        apply_state(versioned_ds, BO_ID, VERSIONED_TABLE, 'submit', 1,
+                    expected_version=2)
+
+    assert excinfo.value.code == 'E_VERSION_CONFLICT'
+    assert fixtures.versioned_status_of(versioned_ds) == 'draft'
+    assert fixtures.version_of(versioned_ds) == 3
+
+
+def test_required_version_missing_is_rejected(versioned_ds, monkeypatch):
+    monkeypatch.setattr(
+        'meta.core.concurrency_policy.get_policy',
+        lambda object_type: ConcurrencyPolicy(
+            object_type=object_type, field='version', required=True))
+
+    with pytest.raises(TransitionConflict) as excinfo:
+        apply_state(versioned_ds, BO_ID, VERSIONED_TABLE, 'submit', 1)
+
+    assert excinfo.value.code == 'E_VERSION_REQUIRED'
+    assert fixtures.versioned_status_of(versioned_ds) == 'draft'
+
+
+def test_dry_run_skips_version_check(versioned_ds):
+    plan = apply_state(versioned_ds, BO_ID, VERSIONED_TABLE, 'submit', 1,
+                       expected_version=1, dry_run=True)
+
+    assert plan['dry_run'] is True
+    assert fixtures.versioned_status_of(versioned_ds) == 'draft'
+    assert fixtures.version_of(versioned_ds) == 3
 

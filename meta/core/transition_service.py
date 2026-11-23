@@ -16,6 +16,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from datetime import datetime
 from typing import Any, Callable, Dict, Iterable, Optional, Sequence
 
@@ -26,6 +27,10 @@ logger = logging.getLogger(__name__)
 CODE_TRANSITION_NOT_ALLOWED = 'E_TRANSITION_NOT_ALLOWED'
 CODE_STATE_CONFLICT = 'E_STATE_CONFLICT'
 CODE_RECORD_NOT_FOUND = 'E_RECORD_NOT_FOUND'
+#: [P4-5a] 行版本不匹配（乐观锁冲突）
+CODE_VERSION_CONFLICT = 'E_VERSION_CONFLICT'
+#: 列名白名单：版本列只能来自声明，仍做一次形状校验（禁止拼接）
+_COLUMN_PATTERN = re.compile(r'^[A-Za-z_][A-Za-z0-9_]*$')
 
 
 class TransitionConflict(RuntimeError):
@@ -79,7 +84,9 @@ class TransitionService:
     def apply(self, action: str, record_id: Any, *, from_state: Any,
               to_state: Optional[str] = None,
               extra_sets: Optional[Dict[str, Any]] = None,
-              effects: Iterable[Callable[[], Any]] = ()) -> Dict[str, Any]:
+              effects: Iterable[Callable[[], Any]] = (),
+              expected_version: Any = None,
+              version_column: Optional[str] = None) -> Dict[str, Any]:
         """执行 guard → CAS → effects；返回本次迁移结果（不含业务数据）。
 
         `extra_sets` 用于状态同一事务内必须一起落库的字段（如 posted_by /
@@ -108,13 +115,33 @@ class TransitionService:
         for column, value in (extra_sets or {}).items():
             sets.append('{0} = ?'.format(column))
             params.append(value)
+
+        # [P4-5a] 行版本：声明了版本列时自增；调用方给出期望值时追加 CAS 条件
+        version_cas = expected_version is not None
+        if version_column:
+            if not _COLUMN_PATTERN.match(version_column):
+                raise TransitionConflict(
+                    '版本列名非法: {0!r}'.format(version_column),
+                    code=CODE_VERSION_CONFLICT, action=action)
+            sets.append('{0} = COALESCE({0}, 0) + 1'.format(version_column))
+
+        where = 'id = ? AND {0} = ?'.format(self.status_column)
         params.extend([record_id, from_state])
+        if version_cas:
+            where += ' AND {0} = ?'.format(version_column)
+            params.append(expected_version)
 
         cursor = self.data_source.execute(
-            'UPDATE {0} SET {1} WHERE id = ? AND {2} = ?'.format(
-                self.table, ', '.join(sets), self.status_column),
+            'UPDATE {0} SET {1} WHERE {2}'.format(
+                self.table, ', '.join(sets), where),
             params)
         if int(getattr(cursor, 'rowcount', 0) or 0) == 0:
+            if version_cas:
+                raise TransitionConflict(
+                    '{0} 行版本已变更，无法执行 {1}（期望版本 {2}）'.format(
+                        self.object_type, action, expected_version),
+                    code=CODE_VERSION_CONFLICT, action=action,
+                    from_state=from_state, to_state=target)
             raise TransitionConflict(
                 '{0} 状态已变更，无法执行 {1}（期望 {2} → {3}）'.format(
                     self.object_type, action, from_state, target),
@@ -133,13 +160,19 @@ class TransitionService:
 
         logger.info('[transition] %s.%s id=%s %s -> %s',
                     self.object_type, action, record_id, from_state, target)
-        return {
+        result = {
             'object_type': self.object_type,
             'id': record_id,
             'action': action,
             'from_state': '' if from_state is None else str(from_state),
             'to_state': target,
         }
+        if version_cas:
+            try:
+                result['new_version'] = int(expected_version) + 1
+            except (TypeError, ValueError):
+                pass
+        return result
 
 
 __all__ = [
