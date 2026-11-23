@@ -793,8 +793,9 @@ return True
 | 5 | B5 | `755417b3` | 授标生成采购订单单头改 `MetaRepository`；合同/行保留（未声明列 + 批量审计放大） |
 | 6 | 检查器 | `d168b6a6` | `platform_check` 新增 `--repo-audit` / `--raw-sql`（纳入 `--strict`），基线 247 条只减不增 |
 | 7 | B4 补 | `4ee6fef2` | `MetaRepository.update_allowed` 支持 `expected_version` + `version_column` CAS；`_update_case` 迁移（`doc_version` 自增），`case.audit.update.exclude` 增补 `doc_version` |
-| 8 | B5 补（②） | 本次提交 | `purchase_contract` / `purchase_contract_line` 补声明 v326 列（`ui.hidden`）并同步 `generated_schema.sql`；`supplier_award` 合同单头改 `MetaRepository('purchase_contract')` |
-| 9 | B3 补（①） | 本次提交 | `quality_inspection_service.insert_inspection` 头 + 行改 `MetaRepository('inspection' / 'inspection_line')`；`conn` 为 `DataSource` 时默认审计，裸连接降级 |
+| 8 | B5 补（②） | `d0e8eab8` | `purchase_contract` / `purchase_contract_line` 补声明 v326 列（`ui.hidden`）并同步 `generated_schema.sql`；`supplier_award` 合同单头改 `MetaRepository('purchase_contract')` |
+| 9 | B3 补（①） | `c2fcc99e` | `quality_inspection_service.insert_inspection` 头 + 行改 `MetaRepository('inspection' / 'inspection_line')`；`conn` 为 `DataSource` 时默认审计，裸连接降级 |
+| 10 | B5 补（④） | `2558c2fa` | 采购订单行 / 合同行改 `MetaRepository`；`purchase_order_line` 补声明 `source_quotation_line_id` 并同步快照；审计放大评估见 §13.4.2 |
 
 验收证据：
 
