@@ -16,6 +16,8 @@ import logging
 from typing import Any, Dict, Mapping, Optional
 
 from meta.core.case_kernel.config import CaseTypeConfig
+from meta.core.meta_repository import MetaRepository
+from meta.core.state_action import apply_state
 from meta.core.tenant_context import current_tenant_id
 from meta.services.case_service import CaseError, CaseService
 from meta.services.control_parameter_service import ControlParameterResolver
@@ -29,6 +31,9 @@ CASE_TYPE_COMPLAINT = 'CUSTOMER_COMPLAINT'
 
 #: 可开案来源状态
 OPENABLE_SOURCE_STATUSES = ('submitted', 'approved')
+
+#: 案件关闭时允许回写为 closed 的来源状态（与 transitions.close_on_case 一致）
+CLOSABLE_SOURCE_STATUSES = ('submitted', 'approved', 'completed')
 
 SEVERITY_CRITICAL_PARAM = 'case.severity.critical_threshold'
 SEVERITY_MAJOR_PARAM = 'case.severity.major_threshold'
@@ -216,13 +221,21 @@ def sync_source_on_close(data_source: Any, case_id: Any,
             return False
         if src_type != SOURCE_SERVICE_REQUEST:
             return False
-        cursor = data_source.execute(
-            "UPDATE service_requests SET status = 'closed', closed_at = ?, "
-            "updated_at = ?, updated_by = ? WHERE id = ? AND tenant_id = ? "
-            "AND status NOT IN ('closed', 'cancelled')",
-            [_ts(), _ts(), actor or None, case.get('source_object_id'),
-             int(current_tenant_id() or 1)])
-        return bool(getattr(cursor, 'rowcount', 0))
+        source_id = case.get('source_object_id')
+        if source_id in (None, ''):
+            return False
+        # 来源状态经仓储读取（含租户谓词），再按声明迁移关闭
+        source = MetaRepository(data_source, 'service_request').fetch(
+            source_id, columns='*')
+        if not source or str(source.get('status') or '') not in (
+                CLOSABLE_SOURCE_STATUSES):
+            return False
+        apply_state(
+            data_source, 'service_request', 'service_requests',
+            'close_on_case', source.get('id'),
+            extra_fields={'closed_at': _ts(), 'updated_by': actor or None},
+            record=source)
+        return True
     except Exception as exc:  # noqa: BLE001 - 回写失败不影响关闭
         logger.warning('sync_source_on_close 失败 case_id=%r: %s', case_id, exc)
         return False

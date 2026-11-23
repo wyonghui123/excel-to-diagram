@@ -486,6 +486,10 @@ transitions:
   - action: cancel
     from: [draft, submitted, approved]
     to: cancelled
+  # [P4-6] 案件关闭单向回写（case_intake.sync_source_on_close）；内部动作，不进 rules / UI
+  - action: close_on_case
+    from: [submitted, approved, completed]
+    to: closed
 
 rules:
   - id: submit_service_request

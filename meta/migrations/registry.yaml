@@ -270,10 +270,10 @@ objects:
     transitions_hash: 764f07c8e48b6e85
     updated_at: '2026-11-23'
   service_request:
-    declaration_version: 1
+    declaration_version: 2
     migrations: []
-    transitions_hash: 8c6b1aa1122d2220
-    updated_at: '2026-11-23'
+    transitions_hash: 37570d6f67648328
+    updated_at: '2026-11-24'
   service_request_line:
     declaration_version: 1
     migrations: []
