@@ -33,6 +33,8 @@ CONSUMERS: Dict[str, Tuple[str, ...]] = {
     'bo.actions': ('meta.core.api_action_contract.check_actions',),
     # [P2-M1 2026-11-22] 动作运行期声明（handler / 治理 / schema → 注册表）
     'bo.action_runtime': ('meta.core.action_runtime_loader.load_declarations',),
+    # [P3-2 2026-11-23] 状态迁移声明（from + action → to → 引擎索引）
+    'bo.transitions': ('meta.core.transition_engine.load_transitions',),
     'bo.doc_flow': (
         'meta.core.doc_flow_registry.build',
         'meta.core.declaration_refs.validate_local',
