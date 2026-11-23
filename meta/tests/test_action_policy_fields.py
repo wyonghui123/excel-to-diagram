@@ -56,3 +56,28 @@ def test_registry_meta_defaults_are_backward_compatible():
     assert meta.rate_limit is None
     assert meta.timeout_ms is None
     assert meta.exposure is None
+
+
+def test_declared_but_unenforced_policy_warns():
+    from meta.core.action_runtime_loader import ActionRuntimeDeclaration
+    from meta.tools.platform_check import collect_policies, ENFORCED_POLICIES
+
+    declaration = ActionRuntimeDeclaration(
+        action_ref='demo.reverse', handler_ref='m:f', object_type='demo',
+        kwargs={'confirmation': 'required'}, source='demo.yaml[0]')
+    assert 'confirmation' not in ENFORCED_POLICIES
+
+    issues = collect_policies([declaration])
+    assert len(issues) == 1
+    assert issues[0]['level'] == 'WARN'
+    assert 'confirmation' in issues[0]['message']
+
+
+def test_policy_check_silent_for_plain_declaration():
+    from meta.core.action_runtime_loader import ActionRuntimeDeclaration
+    from meta.tools.platform_check import collect_policies
+
+    declaration = ActionRuntimeDeclaration(
+        action_ref='demo.post', handler_ref='m:f', object_type='demo',
+        kwargs={}, source='demo.yaml[0]')
+    assert collect_policies([declaration]) == []

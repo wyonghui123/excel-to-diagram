@@ -374,6 +374,11 @@ effects:
 - `confirmation` 的令牌校验必须在 Kernel 的 guard 阶段（Dynamics 教训：客户端校验 = 假约束）；
 - 新增字段全部进 `declaration_schema._BO_KEYS` 与 `ALLOWED_ITEM_KEYS`，未登记字段加载期报错。
 
+**落地状态（v1.1 现状，必须如实标注）**
+- 9 个字段**都只完成了声明登记与加载期形状校验**，执行期尚未消费（P3-1b）；
+- `platform_check --policy` 对「已声明但未落地」的字段逐条报 WARN，落地一个就把字段加入 `ENFORCED_POLICIES`；
+- **在 P3-1b 完成前，任何一方都不得把 `confirmation/rate_limit/timeout_ms/exposure` 当作安全控制**，否则即复制 Dynamics「假约束」问题。
+
 ### 13.2 P0-2：声明集快照与 check-only 闸门
 
 对标结论：Camunda「部署生成新版本、实例不自动迁移」、Dataverse「不可变托管包」、Salesforce「validate 与 deploy 分离」——共同最小要素是**不可变制品 + 校验闸门 + 显式切换**，不是 SAP 式跨系统传输层。
@@ -385,10 +390,16 @@ effects:
 | `declaration_set` | `{version, files[{path, sha256}], schema_version, created_at, approved_by, published_at}`，写入后不可变 |
 | `active` 指针 | 单行表或配置项；发布 = 切指针；回滚 = 切回旧指针 |
 | 校验闸门 | `platform_check --strict` 作为唯一 check-only 入口，未通过不得发布 |
+| 闸门范围（已实现） | **静态**：`schema + actions + policy + declaration_set`；`seeds/db/subscriptions` 依赖运行库，属环境校验，**不在 strict 内** |
 | 审计 | 审计对象是**快照**而非逐个 YAML；审批留在 PR 层，系统只守「未审批快照不可 active」 |
 | 运行期追溯 | receipt / `action_events` 记 `declaration_version`，回答「当时按哪版执行」 |
 
 **不做**：SAP 式 transport request 容器、Dataverse 式多层覆盖（单库单仓，层叠只增加解释成本）、L3 影子仿真。
+
+**当前实现的边界（v1.1，不得夸大）**
+- 快照落在 `.runtime/declaration_sets/`（本机文件），`active.json` 无签名、`approved_by` 为自由文本；
+- 因此它是**追溯辅助**，不是强制闸门；成为真闸门的前提三条：①指针入库 ②CI 强制调用 `--strict` ③快照签名；
+- 三条落地前，任何文档与汇报不得宣称「未审批不可发布」。
 
 ### 13.3 dry-run 分级（P1，随 Kernel 交付）
 
@@ -407,3 +418,27 @@ effects:
 - **P3-1 增量**：Kernel 增加 `description/schema` 透传、`confirmation` 校验、`timeout_ms`、`exposure` 过滤；
 - **P3-2b / P3-3 / P3-4 不变**；
 - 明确**不采纳**：在线 Groovy/JS 编辑、DMN 全语义决策表（维持 §5.3 的 first-match 单输出）、BPMN 任意编排、多层解决方案覆盖。
+
+---
+
+## 14. ADR：状态机制单一真源（2026-11-23）
+
+**背景**：平台同时存在两套状态规则——`rules[].type=state_transition`（字段级"允许写入的 to 集合"，写库兜底）与顶层 `transitions:`（动作级 from+action→to）。`delivery` 两者并存，冲突时无任何告警。
+
+**决策**
+
+1. **单一真源 = 动作级 `transitions`**；
+2. `rules[].state_transition` 降级为**派生产物**（由 transitions 生成），不再手写；
+3. 并存期（P3-2b 完成前）：`platform_check` 必须校验"rules 中每条 (from, to) 都能在 transitions 找到来源"，否则 WARN；找不到来源的 rules 视为遗留，逐条登记豁免；
+4. 状态写入一律经 TransitionService（guard → CAS → effects → 事件），**禁止 handler 直接 UPDATE status**。
+
+**理由**：状态机是数据。两套等价表达必然漂移，而漂移在运行时表现为"某个动作偶发 409"。
+
+**否决方案**
+- 以 `rules` 为真源：无法表达"由哪个动作触发"，丢失 action 语义；
+- 运行时取交集：冲突时行为不可预测，且无法定位责任方。
+
+**后果与代价**
+- P3-2b 需要一次性对齐 23 个 guard 的"来源状态"校验，工作量集中在一次变更；
+- 不一致处必须显式登记（豁免清单入 git），不允许静默兼容；
+- 在 P3-2b 落地前，`transitions` 只是"读得出来但没生效"的声明，等同于 §13.1 的落地状态约束。

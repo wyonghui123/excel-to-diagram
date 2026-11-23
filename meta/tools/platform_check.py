@@ -32,10 +32,16 @@ from typing import Any, Dict, Iterable, List, Optional
 
 ERROR = 'ERROR'
 WARN = 'WARN'
-MECHANISMS = ('schema', 'seeds', 'db', 'subscriptions', 'actions')
+MECHANISMS = ('schema', 'seeds', 'db', 'subscriptions', 'actions', 'policy')
 
 #: 不依赖运行库的静态检查项（--strict 发布闸门使用）
-_STATIC_MECHANISMS = ('schema', 'actions')
+_STATIC_MECHANISMS = ('schema', 'actions', 'policy')
+
+#: 执行期已真正落地的策略字段；未列入者在声明时产生 WARN，
+#: 防止把「只声明未执行」误当成安全控制（见 spec §13.1 / §14）。
+ENFORCED_POLICIES = frozenset()
+
+POLICY_FIELDS = ('side_effect', 'confirmation', 'rate_limit', 'timeout_ms', 'exposure')
 
 
 def _issue(mechanism: str, level: str, bo: str, item: str,
@@ -191,11 +197,30 @@ def collect_actions() -> List[Dict[str, str]]:
     return issues
 
 
+def collect_policies(declarations=None) -> List[Dict[str, str]]:
+    """[P3-1 2026-11-23] 已声明但执行期未落地的策略字段（WARN）。"""
+    if declarations is None:
+        from meta.core.action_runtime_loader import load_declarations
+        declarations = load_declarations()
+
+    issues: List[Dict[str, str]] = []
+    for declaration in declarations:
+        for field in POLICY_FIELDS:
+            if field in declaration.kwargs and field not in ENFORCED_POLICIES:
+                issues.append(_issue(
+                    'policy', WARN, declaration.object_type, declaration.action_ref,
+                    '{0} 已声明但执行期未落地（P3-1b）'.format(field),
+                    '落地前不得依赖该字段做安全假设；落地后加入 ENFORCED_POLICIES'))
+    return issues
+
+
 def collect(mechanisms: Iterable[str] = MECHANISMS) -> List[Dict[str, str]]:
     selected = set(mechanisms)
     issues: List[Dict[str, str]] = []
     if 'schema' in selected:
         issues.extend(collect_schema())
+    if 'policy' in selected:
+        issues.extend(collect_policies())
 
     handle = None
     need_db = selected & {'seeds', 'db', 'subscriptions'}
@@ -236,8 +261,10 @@ def _parse_args(argv: Optional[List[str]]) -> argparse.Namespace:
     parser.add_argument('--db', action='store_true', help='种子完备性')
     parser.add_argument('--subscriptions', action='store_true', help='订阅事件类型校验')
     parser.add_argument('--actions', action='store_true', help='动作声明 vs 注册表一致性')
+    parser.add_argument('--policy', action='store_true',
+                        help='执行策略字段是否已落地（未落地为 WARN）')
     parser.add_argument('--strict', action='store_true',
-                        help='静态闸门：schema + actions + active 声明集一致性（不依赖 DB）')
+                        help='静态闸门：schema + actions + policy + active 声明集一致性（不依赖 DB）')
     parser.add_argument('--all', action='store_true', help='等价于全部打开')
     parser.add_argument('--json', action='store_true', help='JSON 输出（CI 用）')
     return parser.parse_args(argv)
