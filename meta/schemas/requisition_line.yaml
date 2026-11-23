@@ -136,6 +136,73 @@ fields:
     ui:
       widget: select
 
+  # 资产判定（P0-8）：提交时定一次，转 PO 时继承；金额阈值走 control_parameter
+  - id: expected_charge_basis
+    name: 预期费用性质
+    type: string
+    db_column: expected_charge_basis
+    required: true
+    default: INVENTORY
+    max_length: 20
+    description: 需求行预期费用性质（物料/资产/费用），PR 判定结果
+    enum_values:
+      - value: INVENTORY
+        label: 物料
+        color: info
+        category: goods
+        is_initial: true
+      - value: ASSET
+        label: 资产
+        color: primary
+        category: asset
+      - value: EXPENSE
+        label: 费用
+        color: warning
+        category: expense
+    semantics:
+      meaning: 需求行预期费用性质
+      filterable: true
+      filter_type: enum
+      filter_label: 费用性质
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 资产判定
+      fieldGroupPosition: 10
+
+  - id: estimated_amount
+    name: 预估金额
+    type: number
+    db_column: estimated_amount
+    required: true
+    default: 0
+    decimal_places: 4
+    description: 需求行预估金额（阈值判定输入）
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 4
+    semantics:
+      meaning: 需求行预估金额
+    ui:
+      widget: number
+      fieldGroup: 资产判定
+      fieldGroupPosition: 20
+
+  - id: asset_category_code
+    name: 资产类别
+    type: string
+    db_column: asset_category_code
+    nullable: true
+    max_length: 40
+    description: 预期资产类别（仅 ASSET 时有值；转 PO 行继承）
+    semantics:
+      meaning: 需求行资产类别
+    ui:
+      widget: input
+      fieldGroup: 资产判定
+      fieldGroupPosition: 30
+
   - id: item_id
     name: 物料
     type: integer

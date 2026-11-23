@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-11-22 18:58:07.957387
+-- 生成时间: 2026-11-23 11:44:34.267271
 
 -- 地址: 结构化地址库（支持对象）：国家 / 省 / 市 / 区 / 街道 / 门牌 / 邮编分列 + 格式化全文；只被引用，不承载用途 / 角色
 CREATE TABLE IF NOT EXISTS addresses (
@@ -118,6 +118,7 @@ CREATE TABLE IF NOT EXISTS asset_financial_links (
     created_by VARCHAR(200),
     updated_by VARCHAR(200),
     id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
     equipment_id INTEGER NOT NULL,
     legal_entity_org_id INTEGER NOT NULL,
     external_system VARCHAR(40) NOT NULL,
@@ -1541,6 +1542,10 @@ CREATE TABLE IF NOT EXISTS delivery_lines (
     line_no INTEGER NOT NULL,
     schedule_id INTEGER,
     order_line_id INTEGER,
+    charge_basis VARCHAR(20) NOT NULL DEFAULT 'INVENTORY' CHECK (charge_basis IN ('INVENTORY', 'ASSET', 'EXPENSE')),
+    asset_category_code VARCHAR(40),
+    capitalization_flag INTEGER NOT NULL DEFAULT 0,
+    asset_card_status VARCHAR(20) NOT NULL DEFAULT 'PENDING' CHECK (asset_card_status IN ('PENDING', 'CREATED', 'SKIPPED', 'FAILED')),
     order_id INTEGER,
     project_task_id INTEGER,
     source_line_id INTEGER,
@@ -1923,13 +1928,28 @@ CREATE TABLE IF NOT EXISTS equipment (
     name VARCHAR(200) NOT NULL,
     asset_class VARCHAR(200) NOT NULL CHECK (asset_class IN ('PRODUCTION', 'FACILITY', 'VEHICLE', 'TOOL', 'IT', 'METER')),
     criticality VARCHAR(2) CHECK (criticality IN ('A', 'B', 'C')),
-    lifecycle_status VARCHAR(20) NOT NULL DEFAULT 'DRAFT' CHECK (lifecycle_status IN ('DRAFT', 'INSTALLED', 'IN_SERVICE', 'RETIRED', 'SCRAPPED')),
+    lifecycle_status VARCHAR(20) NOT NULL DEFAULT 'DRAFT' CHECK (lifecycle_status IN ('DRAFT', 'IN_STOCK', 'INSTALLED', 'IN_SERVICE', 'RETIRED', 'SCRAPPED')),
     operational_status VARCHAR(16) CHECK (operational_status IN ('RUNNING', 'IDLE', 'DOWN', 'MAINTENANCE')),
     org_id INTEGER NOT NULL,
     location_id INTEGER,
     parent_equipment_id INTEGER,
     item_id INTEGER,
     serial_number_id INTEGER UNIQUE,
+    source_type VARCHAR(20) NOT NULL DEFAULT 'MANUAL' CHECK (source_type IN ('RECEIPT', 'INVENTORY_ISSUE', 'MANUAL')),
+    source_receipt_line_id INTEGER,
+    source_inventory_txn_id INTEGER,
+    supplier_party_id INTEGER,
+    quantity REAL NOT NULL DEFAULT 1,
+    unit_cost REAL NOT NULL DEFAULT 0,
+    acquisition_cost REAL NOT NULL DEFAULT 0,
+    currency VARCHAR(10) DEFAULT 'CNY',
+    low_value_flag INTEGER NOT NULL DEFAULT 0,
+    capitalization_status VARCHAR(20) NOT NULL DEFAULT 'NOT_CAPITALIZED' CHECK (capitalization_status IN ('NOT_CAPITALIZED', 'PENDING_REVIEW', 'CAPITALIZED', 'REVERSED')),
+    capitalized_cost REAL,
+    capitalization_date DATETIME,
+    card_seq INTEGER NOT NULL DEFAULT 1,
+    retirement_ref VARCHAR(64),
+    retired_at DATETIME,
     resource_id INTEGER UNIQUE,
     manufacturer VARCHAR(200),
     model_no VARCHAR(100),
@@ -1979,6 +1999,9 @@ CREATE TABLE IF NOT EXISTS equipment_installations (
     reason_code VARCHAR(32),
     work_order_id INTEGER,
     source_type VARCHAR(20) NOT NULL DEFAULT 'MANUAL' CHECK (source_type IN ('MANUAL', 'TRANSFER', 'PURCHASE', 'REPAIR')),
+    commissioned_at DATETIME,
+    commission_result VARCHAR(20) CHECK (commission_result IN ('PASS', 'CONDITIONAL', 'FAIL')),
+    commission_note TEXT,
     note TEXT
 )
 
@@ -2654,6 +2677,10 @@ CREATE TABLE IF NOT EXISTS items (
     hard_peg_default INTEGER NOT NULL DEFAULT 0,
     valuation_relevant INTEGER NOT NULL DEFAULT 1,
     allow_unordered_receipt INTEGER NOT NULL DEFAULT 0,
+    asset_managed INTEGER NOT NULL DEFAULT 0,
+    asset_category_code VARCHAR(40),
+    requires_installation INTEGER NOT NULL DEFAULT 0,
+    maintainable INTEGER NOT NULL DEFAULT 0,
     barcode VARCHAR(30),
     status VARCHAR(200) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'active', 'frozen', 'inactive')),
     revision_no INTEGER NOT NULL DEFAULT 1,
@@ -2692,6 +2719,8 @@ CREATE TABLE IF NOT EXISTS item_groups (
     code VARCHAR(50) NOT NULL,
     name VARCHAR(100) NOT NULL,
     status VARCHAR(200) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive')),
+    default_charge_basis VARCHAR(200) NOT NULL DEFAULT 'INVENTORY' CHECK (default_charge_basis IN ('INVENTORY', 'ASSET', 'EXPENSE')),
+    default_asset_category_code VARCHAR(40),
     parent_id INTEGER,
     description TEXT,
     created_at DATETIME,
@@ -4095,6 +4124,10 @@ CREATE VIEW IF NOT EXISTS receipt_lines AS SELECT l.id,
        l.source_line_id,
        l.order_id,
        l.order_line_id,
+       l.charge_basis,
+       l.asset_category_code,
+       l.capitalization_flag,
+       l.asset_card_status,
        l.item_id,
        l.project_task_id,
        l.uom_id,
@@ -4171,6 +4204,9 @@ CREATE TABLE IF NOT EXISTS requisition_lines (
     requisition_id INTEGER NOT NULL,
     line_no VARCHAR(6) NOT NULL,
     line_type VARCHAR(20) NOT NULL DEFAULT 'goods' CHECK (line_type IN ('goods', 'service')),
+    expected_charge_basis VARCHAR(20) NOT NULL DEFAULT 'INVENTORY' CHECK (expected_charge_basis IN ('INVENTORY', 'ASSET', 'EXPENSE')),
+    estimated_amount REAL NOT NULL DEFAULT 0,
+    asset_category_code VARCHAR(40),
     item_id INTEGER,
     description VARCHAR(300),
     qty REAL NOT NULL,
@@ -6353,6 +6389,41 @@ CREATE TABLE IF NOT EXISTS work_order_components (
     FOREIGN KEY (component_item_id) REFERENCES items(id)
 )
 
+-- 工单成本: 只读：工单直接成本汇总（物料实际 + 人工工时，外协/间接 P0 未启用）
+CREATE VIEW IF NOT EXISTS work_order_cost AS SELECT
+  wo.id AS id,
+  wo.id AS work_order_id,
+  wo.work_order_no AS work_order_no,
+  wo.order_type AS order_type,
+  wo.status AS status,
+  wo.equipment_id AS equipment_id,
+  COALESCE(m.material_actual_amount, 0) AS material_actual_amount,
+  COALESCE(t.labor_minutes, 0) AS labor_minutes,
+  0 AS labor_actual_amount,
+  0 AS outsourced_actual_amount,
+  0 AS overhead_allocated,
+  COALESCE(m.material_actual_amount, 0) AS total_actual_amount,
+  CASE WHEN wo.cost_finalized_at IS NOT NULL THEN 'finalized' ELSE 'draft' END
+    AS cost_status,
+  COALESCE(wo.cost_finalized_at, datetime('now')) AS as_of,
+  wo.cost_finalized_at AS cost_finalized_at,
+  wo.tenant_id AS tenant_id
+FROM work_orders wo
+LEFT JOIN (
+    SELECT work_order_id,
+           SUM(COALESCE(issue_cost_amount, 0)) AS material_actual_amount
+    FROM work_order_components
+    GROUP BY work_order_id
+) m ON m.work_order_id = wo.id
+LEFT JOIN (
+    SELECT work_order_id,
+           SUM(COALESCE(minutes, 0)) AS labor_minutes
+    FROM time_entries
+    WHERE work_order_id IS NOT NULL
+    GROUP BY work_order_id
+) t ON t.work_order_id = wo.id
+
+
 -- 工单设备: 工单覆盖的设备清单（主设备唯一；工序默认继承主设备）
 CREATE TABLE IF NOT EXISTS work_order_equipments (
     created_by VARCHAR(200),
@@ -7128,6 +7199,8 @@ CREATE UNIQUE INDEX IF NOT EXISTS uk_equipment_resource ON equipment(resource_id
 CREATE INDEX IF NOT EXISTS ix_equipment_org_status ON equipment(org_id, lifecycle_status)
 CREATE INDEX IF NOT EXISTS ix_equipment_parent ON equipment(parent_equipment_id)
 CREATE INDEX IF NOT EXISTS ix_equipment_location ON equipment(location_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uk_equipment_receipt_card ON equipment(source_receipt_line_id, card_seq)
+CREATE UNIQUE INDEX IF NOT EXISTS uk_equipment_issue_card ON equipment(source_inventory_txn_id, card_seq)
 CREATE INDEX IF NOT EXISTS idx_equipment_name ON equipment(name)
 
 -- Indexes for 设备装配行
@@ -7138,6 +7211,7 @@ CREATE INDEX IF NOT EXISTS ix_bom_serial ON equipment_bom_lines(serial_number_id
 -- Indexes for 设备安装使用期
 CREATE INDEX IF NOT EXISTS ix_install_location ON equipment_installations(location_id, dismantled_at)
 CREATE INDEX IF NOT EXISTS ix_install_period ON equipment_installations(equipment_id, installed_at, dismantled_at)
+CREATE UNIQUE INDEX IF NOT EXISTS uk_install_active ON equipment_installations(equipment_id) WHERE dismantled_at IS NULL
 
 -- Indexes for 排斥组
 CREATE UNIQUE INDEX IF NOT EXISTS idx_exclusion_group_code ON exclusion_groups(tenant_id, code)

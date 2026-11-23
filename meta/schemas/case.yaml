@@ -281,9 +281,11 @@ fields:
       - value: closed
         label: 已关闭
         color: success
+        category: inactive
       - value: cancelled
         label: 已取消
         color: danger
+        category: inactive
     semantics:
       meaning: Case 生命周期状态（固定，不可配置）
       filterable: true

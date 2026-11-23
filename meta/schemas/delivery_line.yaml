@@ -85,6 +85,105 @@ fields:
       meaning: 订单行引用
 
   # [阶段二 M2/M3 2026-11-19] 收货 / 发货行扩展列（v297 / v298 迁移追加）
+  # 资产快照（P0-8）：仅采购收货行使用；其他方向保持默认值，不参与资产判定
+  - id: charge_basis
+    name: 费用性质快照
+    type: string
+    db_column: charge_basis
+    required: true
+    default: INVENTORY
+    max_length: 20
+    description: 收货时点的费用性质快照（物料/资产/费用）
+    enum_values:
+      - value: INVENTORY
+        label: 物料
+        color: info
+        category: goods
+        is_initial: true
+      - value: ASSET
+        label: 资产
+        color: primary
+        category: asset
+      - value: EXPENSE
+        label: 费用
+        color: warning
+        category: expense
+    semantics:
+      meaning: 行费用性质快照
+      filterable: true
+      filter_type: enum
+      filter_label: 费用性质
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 资产快照
+      fieldGroupPosition: 10
+
+  - id: asset_category_code
+    name: 资产类别快照
+    type: string
+    db_column: asset_category_code
+    nullable: true
+    max_length: 40
+    description: 收货时点的资产类别快照
+    semantics:
+      meaning: 行资产类别快照
+    ui:
+      widget: input
+      fieldGroup: 资产快照
+      fieldGroupPosition: 20
+
+  - id: capitalization_flag
+    name: 需资本化
+    type: boolean
+    db_column: capitalization_flag
+    required: true
+    default: false
+    description: 收货时点的资本化标记快照
+    semantics:
+      meaning: 行是否需资本化
+    ui:
+      widget: switch
+      fieldGroup: 资产快照
+      fieldGroupPosition: 30
+
+  - id: asset_card_status
+    name: 建卡水位
+    type: string
+    db_column: asset_card_status
+    required: true
+    default: PENDING
+    max_length: 20
+    description: 建卡集成水位（仅重试/观测，不是业务真源）
+    enum_values:
+      - value: PENDING
+        label: 待建卡
+        color: info
+        category: pending
+        is_initial: true
+      - value: CREATED
+        label: 已建卡
+        color: success
+        category: done
+      - value: SKIPPED
+        label: 无需建卡
+        color: muted
+        category: skipped
+      - value: FAILED
+        label: 建卡失败
+        color: danger
+        category: error
+    semantics:
+      meaning: 建卡集成水位
+      filterable: true
+      filter_type: enum
+      filter_label: 建卡状态
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 资产快照
+      fieldGroupPosition: 40
+
   - id: order_id
     name: 来源订单
     type: integer

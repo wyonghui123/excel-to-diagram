@@ -193,6 +193,11 @@ fields:
         color: info
         category: draft
         is_initial: true
+      - value: IN_STOCK
+        label: 在库
+        color: info
+        category: active
+        description: 已建台账卡但尚未安装（普通可维护库存/待安装设备）
       - value: INSTALLED
         label: 已安装
         color: primary
@@ -210,13 +215,15 @@ fields:
         color: danger
         category: inactive
     semantics:
-      meaning: 设备生命周期状态（真相字段）
+      meaning: 设备生命周期状态（真相字段，只由资产服务转移）
+      readonly_always: true
       filterable: true
       filter_type: enum
       filter_label: 生命周期状态
       filter_scope: local
     ui:
       widget: select
+      editable: false
       fieldGroup: 状态
       fieldGroupPosition: 10
 
@@ -243,12 +250,14 @@ fields:
         color: warning
     semantics:
       meaning: 设备运行状态（投影字段）
+      readonly_always: true
       filterable: true
       filter_type: enum
       filter_label: 运行状态
       filter_scope: local
     ui:
       widget: select
+      editable: false
       fieldGroup: 状态
       fieldGroupPosition: 20
 
@@ -305,6 +314,7 @@ fields:
     description: 当前安装位置（安装使用期投影，只由安装服务回写）
     semantics:
       meaning: 当前安装位置（投影字段）
+      readonly_always: true
       display:
         type: association
         target_type: location
@@ -340,6 +350,7 @@ fields:
       widget: select
       relation: location
       multiple: false
+      editable: false
       fieldGroup: 归属
       fieldGroupPosition: 20
 
@@ -478,6 +489,320 @@ fields:
       fieldGroup: 型号
       fieldGroupPosition: 20
 
+  # 采购来源与成本快照（P0-8）：建卡时一次写入，之后不回读 PO 现值
+  - id: source_type
+    name: 建卡来源
+    type: string
+    db_column: source_type
+    required: true
+    default: MANUAL
+    max_length: 20
+    description: 建卡来源（收货/库存领用/手工）
+    enum_values:
+      - value: RECEIPT
+        label: 收货建卡
+        color: primary
+        category: receipt
+      - value: INVENTORY_ISSUE
+        label: 库存领用
+        color: warning
+        category: issue
+      - value: MANUAL
+        label: 手工
+        color: info
+        category: manual
+        is_initial: true
+    semantics:
+      meaning: 设备卡建卡来源
+      filterable: true
+      filter_type: enum
+      filter_label: 建卡来源
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 采购与成本
+      fieldGroupPosition: 10
+
+  - id: source_receipt_line_id
+    name: 来源收货行
+    type: integer
+    db_column: source_receipt_line_id
+    nullable: true
+    description: 建卡来源收货行（拆卡时与 card_seq 组合唯一）
+    semantics:
+      meaning: 设备卡来源收货行
+      display:
+        type: association
+        target_type: receipt_line
+        display_field: line_no
+      filterable: true
+      filter_type: relation
+      filter_label: 来源收货行
+      filter_scope: local
+    ui:
+      widget: select
+      relation: receipt_line
+      multiple: false
+      fieldGroup: 采购与成本
+      fieldGroupPosition: 20
+
+  - id: source_inventory_txn_id
+    name: 来源库存事务
+    type: integer
+    db_column: source_inventory_txn_id
+    nullable: true
+    description: 建卡来源库存事务（领用转资产；拆卡时与 card_seq 组合唯一）
+    semantics:
+      meaning: 设备卡来源库存事务
+      display:
+        type: association
+        target_type: inventory_transaction
+        display_field: transaction_no
+      filterable: true
+      filter_type: relation
+      filter_label: 来源库存事务
+      filter_scope: local
+    ui:
+      widget: select
+      relation: inventory_transaction
+      multiple: false
+      fieldGroup: 采购与成本
+      fieldGroupPosition: 25
+
+  - id: supplier_party_id
+    name: 供应商
+    type: integer
+    db_column: supplier_party_id
+    nullable: true
+    description: 采购供应商（party.id；来源收货行反查快照）
+    semantics:
+      meaning: 设备供应商
+      display:
+        type: association
+        target_type: party
+        display_field: name
+    ui:
+      widget: select
+      relation: party
+      multiple: false
+      fieldGroup: 采购与成本
+      fieldGroupPosition: 30
+
+  - id: quantity
+    name: 数量
+    type: number
+    db_column: quantity
+    required: true
+    default: 1
+    decimal_places: 4
+    description: 本卡数量（序列件固定 1；非序列件按拆卡策略）
+    constraints:
+      - type: numeric_range
+        gt: 0
+        decimal_places: 4
+    semantics:
+      meaning: 设备卡数量
+    ui:
+      widget: number
+      fieldGroup: 采购与成本
+      fieldGroupPosition: 40
+
+  - id: unit_cost
+    name: 单位成本
+    type: number
+    db_column: unit_cost
+    required: true
+    default: 0
+    decimal_places: 4
+    description: 建卡时单位成本快照（成本优先级见 D7）
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 4
+    semantics:
+      meaning: 设备单位成本
+    ui:
+      widget: number
+      fieldGroup: 采购与成本
+      fieldGroupPosition: 50
+
+  - id: acquisition_cost
+    name: 取得成本
+    type: number
+    db_column: acquisition_cost
+    required: true
+    default: 0
+    decimal_places: 4
+    description: quantity × unit_cost；附加成本只进 capitalized_cost
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 4
+    semantics:
+      meaning: 设备取得成本（派生：quantity × unit_cost）
+      readonly_always: true
+    ui:
+      widget: number
+      editable: false
+      fieldGroup: 采购与成本
+      fieldGroupPosition: 60
+
+  - id: currency
+    name: 币种
+    type: string
+    db_column: currency
+    nullable: true
+    max_length: 10
+    default: CNY
+    description: 成本币种
+    semantics:
+      meaning: 成本币种
+    ui:
+      widget: input
+      fieldGroup: 采购与成本
+      fieldGroupPosition: 70
+
+  - id: low_value_flag
+    name: 低值资产
+    type: boolean
+    db_column: low_value_flag
+    required: true
+    default: false
+    description: 低于低值线（建台账但不资本化）
+    semantics:
+      meaning: 是否低值资产（派生：成本 vs 阈值参数）
+      readonly_always: true
+    ui:
+      widget: switch
+      editable: false
+      fieldGroup: 采购与成本
+      fieldGroupPosition: 80
+
+  - id: capitalization_status
+    name: 资本化状态
+    type: string
+    db_column: capitalization_status
+    required: true
+    default: NOT_CAPITALIZED
+    max_length: 20
+    description: 资本化状态（未资本化/待复核/已资本化/已冲销）
+    enum_values:
+      - value: NOT_CAPITALIZED
+        label: 未资本化
+        color: info
+        category: draft
+        is_initial: true
+      - value: PENDING_REVIEW
+        label: 待复核
+        color: warning
+        category: active
+      - value: CAPITALIZED
+        label: 已资本化
+        color: success
+        category: active
+      - value: REVERSED
+        label: 已冲销
+        color: danger
+        category: inactive
+    semantics:
+      meaning: 设备资本化状态（只由资产服务写）
+      readonly_always: true
+      filterable: true
+      filter_type: enum
+      filter_label: 资本化状态
+      filter_scope: local
+    ui:
+      widget: select
+      editable: false
+      fieldGroup: 采购与成本
+      fieldGroupPosition: 90
+
+  - id: capitalized_cost
+    name: 资本化金额
+    type: number
+    db_column: capitalized_cost
+    nullable: true
+    decimal_places: 4
+    description: 实际转入财务资产的金额（含附加成本）
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 4
+    semantics:
+      meaning: 资本化金额（只由资本化服务写）
+      readonly_always: true
+    ui:
+      widget: number
+      editable: false
+      fieldGroup: 采购与成本
+      fieldGroupPosition: 100
+
+  - id: capitalization_date
+    name: 资本化日期
+    type: date
+    db_column: capitalization_date
+    nullable: true
+    description: 资本化时点（口径见 asset.capitalization.date_basis）
+    semantics:
+      meaning: 资本化日期（只由资本化服务写）
+      readonly_always: true
+      filterable: true
+      filter_type: date
+      filter_label: 资本化日期
+      filter_scope: local
+    ui:
+      widget: date
+      editable: false
+      fieldGroup: 采购与成本
+      fieldGroupPosition: 110
+
+  - id: card_seq
+    name: 拆卡序号
+    type: integer
+    db_column: card_seq
+    required: true
+    default: 1
+    description: 同一收货行拆卡序号（从 1 开始）
+    semantics:
+      meaning: 拆卡序号（建卡服务分配）
+      readonly_always: true
+    ui:
+      widget: number
+      editable: false
+      fieldGroup: 采购与成本
+      fieldGroupPosition: 120
+
+  - id: retirement_ref
+    name: 外部退役凭证
+    type: string
+    db_column: retirement_ref
+    nullable: true
+    max_length: 64
+    description: 外部固定资产系统退役单据号（只读同步）
+    semantics:
+      meaning: 外部退役凭证（退役服务同步）
+      readonly_always: true
+    ui:
+      widget: input
+      editable: false
+      fieldGroup: 采购与成本
+      fieldGroupPosition: 130
+
+  - id: retired_at
+    name: 退役时间
+    type: datetime
+    db_column: retired_at
+    nullable: true
+    description: 退役/报废生效时间
+    semantics:
+      meaning: 退役时间（退役服务写，真相字段）
+      readonly_always: true
+    ui:
+      widget: datetime
+      editable: false
+      fieldGroup: 采购与成本
+      fieldGroupPosition: 140
+
   - id: resource_id
     name: 调度资源
     type: integer
@@ -588,9 +913,11 @@ fields:
     nullable: true
     description: 设备投运日期
     semantics:
-      meaning: 投运日期
+      meaning: 投运日期（投影：取安装记录 commissioned_at）
+      readonly_always: true
     ui:
       widget: date
+      editable: false
       fieldGroup: 投运与保修
       fieldGroupPosition: 10
 
@@ -627,9 +954,11 @@ fields:
     nullable: true
     description: 退役日期（RETIRED/SCRAPPED 时填写）
     semantics:
-      meaning: 退役日期
+      meaning: 退役日期（投影：取 retired_at 的日期）
+      readonly_always: true
     ui:
       widget: date
+      editable: false
       fieldGroup: 退役
       fieldGroupPosition: 10
 
@@ -680,6 +1009,14 @@ indexes:
     name: ix_equipment_parent
   - fields: [location_id]
     name: ix_equipment_location
+  - fields: [source_receipt_line_id, card_seq]
+    name: uk_equipment_receipt_card
+    unique: true
+    description: 同一收货行同一拆卡序号只建一张卡（幂等兜底，NULL 不冲突）
+  - fields: [source_inventory_txn_id, card_seq]
+    name: uk_equipment_issue_card
+    unique: true
+    description: 同一领用事务同一拆卡序号只建一张卡（幂等兜底，NULL 不冲突）
 
 # 编号序列：EQ-{DATE:yyyy}-{SEQ:6}（spec §14.1）
 seeds:

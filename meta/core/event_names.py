@@ -64,6 +64,22 @@ CASE_REOPENED = 'case.reopened'
 #: Case / 动作超期（扫描器发布）
 CASE_OVERDUE = 'case.overdue'
 
+# ── [P0-8a 2026-11-23] 平台级资产设备事件（spec-asset-procurement-lifecycle）──
+#: 设备台账卡创建
+ASSET_REGISTERED = 'asset.registered'
+#: 设备安装（新使用期开始）
+ASSET_INSTALLED = 'asset.installed'
+#: 设备拆卸（使用期结束）
+ASSET_DISMANTLED = 'asset.dismantled'
+#: 设备投运
+ASSET_IN_SERVICE = 'asset.in_service'
+#: 设备资本化
+ASSET_CAPITALIZED = 'asset.capitalized'
+#: 资本化冲销
+ASSET_CAPITALIZATION_REVERSED = 'asset.capitalization_reversed'
+#: 设备退役/报废
+ASSET_RETIRED = 'asset.retired'
+
 #: 全部已知事件名（平台保留 + 仓内现存），用于 lint / 文档 / 可观测
 ALL_EVENTS = frozenset({
     BO_STATUS_CHANGED,
@@ -82,6 +98,13 @@ ALL_EVENTS = frozenset({
     CASE_CANCELLED,
     CASE_REOPENED,
     CASE_OVERDUE,
+    ASSET_REGISTERED,
+    ASSET_INSTALLED,
+    ASSET_DISMANTLED,
+    ASSET_IN_SERVICE,
+    ASSET_CAPITALIZED,
+    ASSET_CAPITALIZATION_REVERSED,
+    ASSET_RETIRED,
 })
 
 

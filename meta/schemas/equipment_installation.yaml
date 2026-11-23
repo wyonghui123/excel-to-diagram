@@ -352,6 +352,68 @@ fields:
       fieldGroup: 执行
       fieldGroupPosition: 50
 
+  # 投运与安装验收（P0-8）：结论唯一落点，equipment 不再冗余 acceptance 字段
+  - id: commissioned_at
+    name: 投运时间
+    type: datetime
+    db_column: commissioned_at
+    nullable: true
+    description: 安装调试完成并投运的时间（资本化日期基准之一）
+    semantics:
+      meaning: 投运时间
+      filterable: true
+      filter_type: date
+      filter_label: 投运时间
+      filter_scope: local
+    ui:
+      widget: datetime
+      fieldGroup: 投运
+      fieldGroupPosition: 10
+
+  - id: commission_result
+    name: 投运结论
+    type: string
+    db_column: commission_result
+    nullable: true
+    max_length: 20
+    description: 安装调试/验收结论（未填=尚未验收）
+    enum_values:
+      - value: PASS
+        label: 通过
+        color: success
+        category: pass
+      - value: CONDITIONAL
+        label: 有条件通过
+        color: warning
+        category: conditional
+      - value: FAIL
+        label: 不通过
+        color: danger
+        category: fail
+    semantics:
+      meaning: 投运结论
+      filterable: true
+      filter_type: enum
+      filter_label: 投运结论
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 投运
+      fieldGroupPosition: 20
+
+  - id: commission_note
+    name: 投运说明
+    type: text
+    db_column: commission_note
+    nullable: true
+    description: 调试/验收说明（缺陷另开 case，不在此堆叠）
+    semantics:
+      meaning: 投运说明
+    ui:
+      widget: textarea
+      fieldGroup: 投运
+      fieldGroupPosition: 30
+
   - id: note
     name: 备注
     type: text
@@ -371,6 +433,13 @@ indexes:
     name: ix_install_location
   - fields: [equipment_id, installed_at, dismantled_at]
     name: ix_install_period
+  # 同一设备最多一条有效使用期：DB 兜底 A3/A4 的「单 active 安装」不变量
+  - fields: [equipment_id]
+    name: uk_install_active
+    type: partial
+    unique: true
+    condition: dismantled_at IS NULL
+    description: 一个设备最多一条未拆卸的安装使用期（部分唯一索引）
 
 ui_view_config:
   list:

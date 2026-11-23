@@ -779,6 +779,63 @@ fields:
       fieldGroup: 库存段
       fieldGroupPosition: 280
 
+  # 资产属性（P0-8）：仅做默认判定与建卡条件；金额阈值走 control_parameter
+  - id: asset_managed
+    name: 资产管理
+    type: boolean
+    db_column: asset_managed
+    required: true
+    default: false
+    description: 物料默认按资产管理（PR 判定输入；不直接决定资本化）
+    semantics:
+      meaning: 物料是否默认按资产管理
+    ui:
+      widget: switch
+      fieldGroup: 资产段
+      fieldGroupPosition: 10
+
+  - id: asset_category_code
+    name: 资产类别
+    type: string
+    db_column: asset_category_code
+    nullable: true
+    max_length: 40
+    description: 默认资产类别编码（阈值按物料组映射类别解析）
+    semantics:
+      meaning: 物料默认资产类别
+    ui:
+      widget: input
+      fieldGroup: 资产段
+      fieldGroupPosition: 20
+
+  - id: requires_installation
+    name: 需安装
+    type: boolean
+    db_column: requires_installation
+    required: true
+    default: false
+    description: 收货后需安装调试（建台账卡并进入安装验收）
+    semantics:
+      meaning: 物料是否需安装
+    ui:
+      widget: switch
+      fieldGroup: 资产段
+      fieldGroupPosition: 30
+
+  - id: maintainable
+    name: 可维护
+    type: boolean
+    db_column: maintainable
+    required: true
+    default: false
+    description: 纳入维护台账（预防性保养/工单），不表示资本化
+    semantics:
+      meaning: 物料是否纳入维护台账
+    ui:
+      widget: switch
+      fieldGroup: 资产段
+      fieldGroupPosition: 40
+
   # I 外部标识（主值；配对值走 item_xref 子表）
   - id: barcode
     name: 主条码
