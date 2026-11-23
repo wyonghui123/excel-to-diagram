@@ -977,7 +977,7 @@ transitions:
     from: [Waiting]
     to: "In Progress"
   - action: resolve
-    from: ["In Progress", Waiting]
+    from: [New, "In Progress", Waiting]
     to: Resolved
   - action: close
     from: [Resolved]
@@ -1038,7 +1038,7 @@ rules:
     type: state_transition
     action_ref: work_order:resolve
     state_field: status
-    from_states: ["In Progress", "Waiting"]
+    from_states: ["New", "In Progress", "Waiting"]
     to_state: "Resolved"
     triggers: [before_update]
     ui_hints:

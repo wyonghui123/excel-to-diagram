@@ -20,6 +20,7 @@ from datetime import date, timedelta
 from typing import Any, Dict, List, Optional
 
 from meta.core.number_sequence_engine import NumberSequenceEngine
+from meta.core.transition_service import TransitionConflict, TransitionService
 from meta.services.supplier_compare_service import (
     DEFAULT_FX_RATE_TYPE,
     _fx_rate,
@@ -395,12 +396,17 @@ def award(ds, negotiation_id: Any, awards: List[Dict[str, Any]], *,
 
     stamp = _now_text(now)
     with _transaction(ds):
-        cursor = ds.execute(
-            'UPDATE {0} SET status = ?, awarded_at = ?, updated_at = ? '
-            " WHERE id = ? AND status IN ('closed', 'evaluating')".format(
-                'supplier_negotiations'),
-            ['awarded', stamp, stamp, negotiation_id])
-        if int(getattr(cursor, 'rowcount', 0) or 0) == 0:
+        # [P3-2b] 表头状态写入统一走 TransitionService（guard → CAS）；
+        # 声明允许 evaluating / closed → awarded，冲突保持原 CONCURRENT_AWARD(409)。
+        try:
+            TransitionService(ds, 'supplier_negotiation',
+                              'supplier_negotiations',
+                              updated_at_column=None).apply(
+                'award', negotiation_id,
+                from_state=str(negotiation.get('status') or ''),
+                to_state='awarded',
+                extra_sets={'awarded_at': stamp, 'updated_at': stamp})
+        except TransitionConflict:
             raise SupplierSourcingError(
                 'CONCURRENT_AWARD',
                 '谈判 {0} 状态已被其他操作变更，请刷新后重试'.format(

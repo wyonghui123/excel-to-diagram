@@ -259,7 +259,7 @@ transitions:
     to: cancelled
     permission: "supplier_negotiation:cancel"
   - action: award
-    from: [evaluating]
+    from: [evaluating, closed]
     to: awarded
     permission: "supplier_negotiation:award"
 
@@ -319,7 +319,7 @@ rules:
     type: state_transition
     action_ref: supplier_negotiation:award
     state_field: status
-    from_states: [evaluating]
+    from_states: [evaluating, closed]
     to_state: awarded
     triggers: [before_update]
     ui_hints:

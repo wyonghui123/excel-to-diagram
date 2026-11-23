@@ -468,7 +468,8 @@ effects:
 | 第六域 | `transfer_order.release / close / cancel` 接入；`reverse` 由 doc_effect 红冲链路执行（仅声明）；`updated_at` 沿用调用方 `now`，CAS 冲突映射 `TO_STATE_INVALID`；收货自动关闭/回退仍为派生写入 |
 | 批量声明 | 50 个对象一次性从 `rules` 派生 transitions（184 条边），声明层对未接入对象不改变运行行为 |
 | 第七批（handler） | `customer_invoice.submit / cancel`（红字 draft→posted 仍为创建期直写）、`vendor_invoice.submit / post / cancel`、`consignment_consumption.reverse`（备注保留 COALESCE 语义）接入；CAS 冲突分别映射 `INVOICE_STATE_INVALID` / `VI_STATE_INVALID` / `CONSIGN_STATE_INVALID` |
-| 跳过（规则与实现不一致，需先统一口径） | `work_order.resolve`（规则缺 New）、`supplier_award`（实现允许 closed→awarded，规则仅 evaluating）、`inventory_count.submit`（auto-approve 直跳 approved）、`case_intake` 回写 service_request（规则 close 仅 completed）、`shipment` / `receipt`（unified 与 legacy 双路径，状态由 `advance_milestone` 派生） |
+| 第八批（口径统一 + 接入） | `work_order.start→accept / pause→hold / resume / resolve_event→resolve` 接入 CAS；resolve 规则补 `New`（实现与测试长期允许从 New 直接解决）。`supplier_negotiation.award` 允许 `closed / evaluating`（与 supplier_award 实现一致），supplier_award 改走 CAS 并保留 `CONCURRENT_AWARD`(409) |
+| 跳过（规则与实现不一致，需先统一口径） | `inventory_count.submit`（auto-approve 直跳 approved）、`case_intake` 回写 service_request（规则 close 仅 completed）、`shipment` / `receipt`（unified 与 legacy 双路径，状态由 `advance_milestone` 派生） |
 | 未做 | 其余 handler 的 `UPDATE status` 尚未切换；事件投递仍由各域自处理 |
 
 ---

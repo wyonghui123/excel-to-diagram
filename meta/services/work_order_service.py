@@ -36,6 +36,7 @@ from datetime import datetime, time, timedelta
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Any, Dict, List, Optional
 
+from meta.core.transition_service import TransitionConflict, TransitionService
 from meta.services import project_task_guard
 
 logger = logging.getLogger(__name__)
@@ -958,10 +959,8 @@ class WorkOrderService:
                 created_by=created_by or 'system',
                 executor_type=executor_type)
 
-        self.ds.execute(
-            'UPDATE %s SET status = ?, updated_at = ? WHERE id = ?'
-            % WORK_ORDER_TABLE,
-            [STATUS_IN_PROGRESS, occurred, work_order.get('id')])
+        self._apply_transition('accept', work_order, STATUS_IN_PROGRESS,
+                               occurred=occurred)
         self._append_event(work_order.get('id'), 'start', occurred, actor, {})
         self._append_change_event(work_order.get('id'), 'state_changed',
                                   {'status': (STATUS_NEW, STATUS_IN_PROGRESS)})
@@ -980,9 +979,8 @@ class WorkOrderService:
                 '仅处理中的工单可挂起（当前 %s）' % work_order.get('status'),
                 field_name='status', rule='ST_STATE_INVALID')
 
-        self.ds.execute(
-            'UPDATE %s SET status = ?, updated_at = ? WHERE id = ?' % WORK_ORDER_TABLE,
-            [STATUS_WAITING, occurred, work_order.get('id')])
+        self._apply_transition('hold', work_order, STATUS_WAITING,
+                               occurred=occurred)
         self._append_event(work_order.get('id'), 'hold', occurred, actor,
                            {'note': note})
 
@@ -1033,9 +1031,8 @@ class WorkOrderService:
                             'due_at': due_at, 'warn_at': warn_at,
                             'paused_total_minutes': total})
 
-        self.ds.execute(
-            'UPDATE %s SET status = ?, updated_at = ? WHERE id = ?' % WORK_ORDER_TABLE,
-            [STATUS_IN_PROGRESS, occurred, work_order.get('id')])
+        self._apply_transition('resume', work_order, STATUS_IN_PROGRESS,
+                               occurred=occurred)
         self._append_event(work_order.get('id'), 'resume', occurred, actor,
                            {'note': note, 'paused_minutes': paused_minutes})
         self._append_change_event(work_order.get('id'), 'state_changed',
@@ -1066,10 +1063,9 @@ class WorkOrderService:
 
         self._append_event(work_order.get('id'), 'resolve', occurred, actor,
                            payload, note)
-        self.ds.execute(
-            'UPDATE %s SET status = ?, resolved_at = ?, updated_at = ? WHERE id = ?'
-            % WORK_ORDER_TABLE, [STATUS_RESOLVED, occurred, occurred,
-                                 work_order.get('id')])
+        self._apply_transition('resolve', work_order, STATUS_RESOLVED,
+                               occurred=occurred,
+                               extra_sets={'resolved_at': occurred})
 
         milestone_state = None
         for milestone in self._load_milestones(work_order.get('id')):
@@ -1320,6 +1316,27 @@ class WorkOrderService:
             raise WorkOrderError('工单不存在', field_name='id',
                                  rule='ST_NOT_FOUND')
         return rows[0]
+
+    def _apply_transition(self, action: str, work_order: Dict[str, Any],
+                          to_state: str, *, occurred: Any,
+                          extra_sets: Optional[Dict[str, Any]] = None) -> None:
+        """[P3-2b] 工单状态写入统一走 TransitionService（guard → CAS）。
+
+        `updated_at` 沿用调用方 `occurred`（事件时间与状态同批次一致），
+        CAS 冲突映射既有 ST_STATE_INVALID。
+        """
+        changes = {'updated_at': occurred}
+        changes.update(extra_sets or {})
+        try:
+            TransitionService(self.ds, 'work_order', WORK_ORDER_TABLE,
+                              updated_at_column=None).apply(
+                action, work_order.get('id'),
+                from_state=str(work_order.get('status') or ''),
+                to_state=to_state, extra_sets=changes)
+        except TransitionConflict as error:
+            raise WorkOrderError(
+                '工单状态已被并发修改，请刷新后重试', field_name='status',
+                rule='ST_STATE_INVALID') from error
 
     def _require_service_schedule(self, schedule_id: Any) -> Dict[str, Any]:
         if _blank(schedule_id):
