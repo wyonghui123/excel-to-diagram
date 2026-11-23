@@ -228,6 +228,30 @@ fields:
       widget: input
       editable: false
 
+# [P3-2b 2026-11-23] 动作级迁移单一真源（spec §14）：与下方 rules 同口径，
+# 供 TransitionService 做 guard → CAS；rules 保留给通用状态机兜底校验。
+transitions:
+  - action: submit
+    from: [draft]
+    to: in_review
+    permission: "engineering_change:create"
+  - action: approve
+    from: [in_review]
+    to: approved
+    permission: "engineering_change:approve"
+  - action: reject
+    from: [in_review]
+    to: rejected
+    permission: "engineering_change:approve"
+  - action: cancel
+    from: [draft, in_review, approved]
+    to: cancelled
+    permission: "engineering_change:create"
+  - action: apply
+    from: [approved]
+    to: applied
+    permission: "engineering_change:apply"
+
 # 状态机（spec §6.3）：draft → in_review → approved → applied；
 # rejected / cancelled 为终态。action_ref 对应 4 个权限键
 # （submit / cancel 归 engineering_change:create，reject 归 approve）。

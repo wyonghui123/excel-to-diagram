@@ -27,6 +27,7 @@ from contextlib import contextmanager
 from datetime import date, datetime, timedelta
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
+from meta.core.transition_service import TransitionConflict, TransitionService
 from meta.services.item_structure_explode_service import _covers
 
 logger = logging.getLogger(__name__)
@@ -761,18 +762,17 @@ class EngineeringChangeService:
     def _transition(self, change: Dict, to_status: str, action: str,
                     actor: Optional[str], note: Optional[str]) -> Dict[str, Any]:
         from_status = _text(change.get('status'))
-        now = _now()
         with self._transaction():
-            sql, params = self._tenant_scope(
-                HEADER_TABLE,
-                'UPDATE %s SET status = ?, updated_at = ?, updated_by = ? '
-                'WHERE id = ? AND status = ?' % HEADER_TABLE,
-                [to_status, now, _text(actor) or None, change['id'], from_status])
-            updated = self.ds.execute(sql, params)
-            if getattr(updated, 'rowcount', 0) == 0:
+            # [P3-2b] 状态写入统一走 TransitionService（guard → CAS → 审计）
+            try:
+                TransitionService(self.ds, 'engineering_change', HEADER_TABLE).apply(
+                    action, change['id'], from_state=from_status,
+                    to_state=to_status,
+                    extra_sets={'updated_by': _text(actor) or None})
+            except TransitionConflict as error:
                 raise EngineeringChangeError(
                     '状态已被并发修改，请刷新后重试', 'EC_STATE_INVALID', 'status',
-                    {'expected_status': from_status})
+                    {'expected_status': from_status}) from error
             self._audit(change['id'], action, actor, from_status, to_status, note)
         return self.get_change(change['id'])
 
@@ -844,21 +844,20 @@ class EngineeringChangeService:
         applied_lines = 0
         with self._transaction():
             # 先抢占状态（条件更新），防止两个线程同时 apply 同一张单
-            claim_sql, claim_params = self._tenant_scope(
-                HEADER_TABLE,
-                'UPDATE %s SET status = ?, applied_at = ?, applied_by = ?, '
-                'updated_at = ?, updated_by = ? WHERE id = ? AND status = ?'
-                % HEADER_TABLE,
-                [STATUS_APPLIED, now, actor, now, actor, change['id'],
-                 STATUS_APPROVED])
-            claim = self.ds.execute(claim_sql, claim_params)
-            if getattr(claim, 'rowcount', 0) == 0:
+            # [P3-2b] 统一走 TransitionService（guard → CAS），冲突时按已应用幂等返回
+            try:
+                TransitionService(self.ds, 'engineering_change', HEADER_TABLE).apply(
+                    'apply', change['id'], from_state=STATUS_APPROVED,
+                    to_state=STATUS_APPLIED,
+                    extra_sets={'applied_at': now, 'applied_by': actor,
+                                'updated_by': actor})
+            except TransitionConflict as error:
                 head = self._load_change(change_id)
                 if _text(head.get('status')) == STATUS_APPLIED:
                     return self._apply_result(head, already_applied=True)
                 raise EngineeringChangeError(
                     '变更单状态已被并发修改，应用中止', 'EC_STATE_INVALID', 'status',
-                    {'current_status': head.get('status')})
+                    {'current_status': head.get('status')}) from error
 
             next_line_no = self._max_line_no(lines[0]['target_structure_id'])
             for line in lines:

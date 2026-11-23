@@ -278,7 +278,12 @@ def _status_enum_values(documents=None) -> Dict[str, List[str]]:
 
 
 def _missing_edges(rule: Dict[str, Any], transitions) -> List[str]:
-    """返回 rule 中无法由 transitions 派生的 (from, action→to) 描述。"""
+    """返回 rule 中无法由 transitions 派生的 (from, action→to) 描述。
+
+    对齐口径有两种：transition.action 等于 action_ref 的动词 / 全名，
+    或 transition.permission 等于 action_ref（当规则复用一个权限码给多个动作时，
+    如 engineering_change 的 submit / cancel 共用 `:create`）。
+    """
     action_ref = str(rule.get('action_ref') or '').strip()
     verb = action_ref.split(':')[-1] if action_ref else ''
     to_state = str(rule.get('to_state') or '')
@@ -293,8 +298,9 @@ def _missing_edges(rule: Dict[str, Any], transitions) -> List[str]:
     for from_state in from_states:
         found = any(
             transition.to_state == to_state
-            and transition.action in (verb, action_ref)
             and from_state in transition.from_states
+            and (transition.action in (verb, action_ref)
+                 or (transition.permission or '') == action_ref)
             for transition in transitions)
         if not found:
             missing.append('{0} --{1}--> {2}'.format(from_state, verb or '?', to_state))
