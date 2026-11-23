@@ -29,7 +29,9 @@
 from __future__ import annotations
 
 import argparse
+import ast
 import json
+import re
 import sqlite3
 import sys
 from pathlib import Path
@@ -38,11 +40,11 @@ from typing import Any, Dict, Iterable, List, Optional
 ERROR = 'ERROR'
 WARN = 'WARN'
 MECHANISMS = ('schema', 'seeds', 'db', 'subscriptions', 'actions', 'policy',
-              'transitions', 'taxonomy', 'errors')
+              'transitions', 'taxonomy', 'errors', 'repo_audit', 'raw_sql')
 
 #: 不依赖运行库的静态检查项（--strict 发布闸门使用）
 _STATIC_MECHANISMS = ('schema', 'actions', 'policy', 'transitions', 'taxonomy',
-                      'errors')
+                      'errors', 'repo_audit', 'raw_sql')
 
 #: [P4-3] 存量问题基线：命中的 ERROR 降级为 WARN（只减不增）。
 #: 新增对象 / 新增条目不会命中基线，仍按 ERROR 阻断。
@@ -55,6 +57,17 @@ BASELINE_PATH = (Path(__file__).resolve().parents[1]
 ENFORCED_POLICIES = frozenset({'confirmation'})
 
 POLICY_FIELDS = ('side_effect', 'confirmation', 'rate_limit', 'timeout_ms', 'exposure')
+
+#: [P4-6 R10] 迁移目录调用仓储写入口必须显式声明 audit=False
+MIGRATION_DIRS = ('migrations',)
+#: [P4-6] 业务服务目录（直写 SQL 盘点范围）
+SERVICE_DIRNAME = 'services'
+#: 方法内出现这些调用即视为已走平台层，不再按「绕过平台层写入」处理
+AUDIT_AWARE_CALLS = frozenset({'apply_state', 'MetaRepository', 'AuditService'})
+#: 审计实现自身写 audit_logs，属平台层，不纳入盘点
+RAW_SQL_SKIP_FILES = frozenset({'audit_service.py'})
+_SQL_INSERT = re.compile(r'\bINSERT\s+INTO\s+([A-Za-z_]\w*)', re.IGNORECASE)
+_SQL_UPDATE = re.compile(r'\bUPDATE\s+([A-Za-z_]\w*)\s+SET\b', re.IGNORECASE)
 
 
 def _issue(mechanism: str, level: str, bo: str, item: str,
@@ -619,6 +632,133 @@ def collect_error_codes() -> List[Dict[str, str]]:
     return issues
 
 
+def _parse_module(path: Path) -> Optional[ast.Module]:
+    try:
+        return ast.parse(path.read_text(encoding='utf-8'))
+    except (OSError, SyntaxError, UnicodeDecodeError):
+        return None
+
+
+def _func_name(call: ast.Call) -> str:
+    func = call.func
+    if isinstance(func, ast.Attribute):
+        return func.attr
+    if isinstance(func, ast.Name):
+        return func.id
+    return ''
+
+
+def _repo_receivers(tree: ast.Module) -> set:
+    """收集 `name = MetaRepository(...)` 形式的接收者变量名。"""
+    names = set()
+    for node in ast.walk(tree):
+        if not isinstance(node, (ast.Assign, ast.AnnAssign)):
+            continue
+        value = node.value
+        if not isinstance(value, ast.Call):
+            continue
+        func = value.func
+        callee = (func.attr if isinstance(func, ast.Attribute)
+                  else getattr(func, 'id', ''))
+        if callee != 'MetaRepository':
+            continue
+        targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+        names.update(target.id for target in targets
+                     if isinstance(target, ast.Name))
+    return names
+
+
+def _is_repo_call(call: ast.Call, receivers: set) -> bool:
+    func = call.func
+    if not isinstance(func, ast.Attribute):
+        return False
+    owner = func.value
+    if isinstance(owner, ast.Call):
+        inner = owner.func
+        callee = (inner.attr if isinstance(inner, ast.Attribute)
+                  else getattr(inner, 'id', ''))
+        return callee == 'MetaRepository'
+    if isinstance(owner, ast.Name):
+        return owner.id in receivers
+    return False
+
+
+def _audit_disabled(call: ast.Call) -> bool:
+    for keyword in call.keywords:
+        if keyword.arg == 'audit':
+            return (isinstance(keyword.value, ast.Constant)
+                    and keyword.value.value is False)
+    return False
+
+
+def collect_repo_audit(root: Optional[Path] = None) -> List[Dict[str, str]]:
+    """[P4-6 R10] 迁移/种子脚本经仓储写业务表必须显式 audit=False。"""
+    base = Path(root) if root else Path(__file__).resolve().parents[1]
+    issues: List[Dict[str, str]] = []
+    for dirname in MIGRATION_DIRS:
+        for path in sorted((base / dirname).glob('*.py')):
+            tree = _parse_module(path)
+            if tree is None:
+                continue
+            receivers = _repo_receivers(tree)
+            for node in ast.walk(tree):
+                if not isinstance(node, ast.Call):
+                    continue
+                if _func_name(node) not in ('insert', 'update_allowed'):
+                    continue
+                if not _is_repo_call(node, receivers):
+                    continue
+                if _audit_disabled(node):
+                    continue
+                issues.append(_issue(
+                    'repo_audit', ERROR, path.stem, _func_name(node),
+                    '迁移/种子脚本经仓储写业务表必须显式 audit=False',
+                    '改为 ...insert(values, audit=False) / '
+                    'update_allowed(..., audit=False)'))
+    return issues
+
+
+def _raw_tables(func) -> set:
+    tables = set()
+    for node in ast.walk(func):
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            tables.update(_SQL_INSERT.findall(node.value))
+            tables.update(_SQL_UPDATE.findall(node.value))
+    return tables
+
+
+def collect_raw_sql(root: Optional[Path] = None) -> List[Dict[str, str]]:
+    """[P4-6 §12.7.1] 服务方法直写 INSERT/UPDATE 且未走平台写入入口。
+
+    命中项写入基线后降级为 WARN；基线外的**新增**直写仍按 ERROR 阻断，
+    保证清单只减不增。
+    """
+    base = Path(root) if root else Path(__file__).resolve().parents[1]
+    issues: List[Dict[str, str]] = []
+    for path in sorted((base / SERVICE_DIRNAME).glob('*.py')):
+        if path.name in RAW_SQL_SKIP_FILES:
+            continue
+        tree = _parse_module(path)
+        if tree is None:
+            continue
+        for node in ast.walk(tree):
+            if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                continue
+            called = {_func_name(call) for call in ast.walk(node)
+                      if isinstance(call, ast.Call)}
+            if called & AUDIT_AWARE_CALLS:
+                continue
+            tables = _raw_tables(node)
+            if not tables:
+                continue
+            issues.append(_issue(
+                'raw_sql', ERROR, path.stem, node.name,
+                '直写 SQL 未经平台层：{0}'.format(', '.join(sorted(tables))),
+                '改走 MetaRepository / apply_state；'
+                '派生回写需在 audit.update.exclude 声明'))
+    return issues
+
+
 def _issue_key(issue: Dict[str, str]) -> str:
     return '{0}|{1}|{2}'.format(issue['mechanism'], issue['bo'], issue['item'])
 
@@ -686,6 +826,10 @@ def collect(mechanisms: Iterable[str] = MECHANISMS, *,
         issues.extend(collect_taxonomy())
     if 'errors' in selected:
         issues.extend(collect_error_codes())
+    if 'repo_audit' in selected:
+        issues.extend(collect_repo_audit())
+    if 'raw_sql' in selected:
+        issues.extend(collect_raw_sql())
 
     handle = None
     need_db = selected & {'seeds', 'db', 'subscriptions'}
@@ -734,8 +878,13 @@ def _parse_args(argv: Optional[List[str]]) -> argparse.Namespace:
                         help='BO 类型模型 / 能力矩阵约束')
     parser.add_argument('--errors', action='store_true',
                         help='服务错误码 HTTP 映射覆盖率')
+    parser.add_argument('--repo-audit', action='store_true',
+                        help='迁移/种子脚本经仓储写业务表必须显式 audit=False')
+    parser.add_argument('--raw-sql', action='store_true',
+                        help='服务直写 SQL 盘点（基线外新增即 ERROR）')
     parser.add_argument('--strict', action='store_true',
-                        help='静态闸门：schema + actions + policy + transitions + taxonomy + errors + active 声明集一致性（不依赖 DB）')
+                        help='静态闸门：schema + actions + policy + transitions + '
+                             'taxonomy + errors + repo_audit + raw_sql + active 声明集一致性（不依赖 DB）')
     parser.add_argument('--write-baseline', action='store_true',
                         help='把当前 ERROR 写入存量基线（meta/config/platform_baseline.json）')
     parser.add_argument('--all', action='store_true', help='等价于全部打开')

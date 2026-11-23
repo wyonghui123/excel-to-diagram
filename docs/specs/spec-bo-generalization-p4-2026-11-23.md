@@ -605,8 +605,8 @@ T5 只承诺覆盖两条写入路径：`apply_state` / `TransitionService` 与 `
 
 #### 12.8.4 后续候选（本次未做）
 
-- R10 的检查器项：`platform_check` 尚未新增「迁移目录调用仓储必须显式 `audit=False`」的 AST 检查。
-- §12.7.1 的存量 raw SQL 盘点器（`INSERT INTO` / `UPDATE ... SET` 无审计调用 → WARN + 基线）尚未实现。
+- R10 的检查器项：已实现（2026-11-24）——`platform_check --repo-audit` AST 检查迁移目录内经 `MetaRepository.insert/update_allowed` 写业务表必须显式 `audit=False`，纳入 `--strict`。
+- §12.7.1 的存量 raw SQL 盘点器：已实现（2026-11-24）——`platform_check --raw-sql` 扫描 `meta/services/*.py` 中未调用 `apply_state` / `MetaRepository` / `AuditService` 的 `INSERT INTO` / `UPDATE ... SET`；当前 99 条进 `meta/config/platform_baseline.json`（基线内 WARN，新增即 ERROR，只减不增）。
 - R7 的在途数据盘点脚本（判别字段空值一次性修复）依赖真实上线对象，当前无声明 `applies_when` 的业务对象，暂不执行。
 - P4-6 收口后仍保留的绕过平台层写入（2026-11-24）：
   1. `transfer_order_actions` 写 `approval_status`（`transfer_order.yaml` 注明与 `status` 正交）→ 不进 `apply_state`，保留现状；
