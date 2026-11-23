@@ -46,3 +46,27 @@ jobs:
 
     - name: Run ESLint
       run: npx eslint src --ext .js,.vue
+
+  meta-lint:
+    name: Meta Lint (doc-flow / R21)
+    runs-on: ubuntu-latest
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+
+    - name: Setup Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: '3.11'
+        cache: 'pip'
+        cache-dependency-path: requirements*.txt
+
+    - name: Install dependencies
+      run: |
+        python -m pip install --upgrade pip
+        pip install -r requirements.txt
+
+    # 全量扫描实测 <1s，直接全量阻断；变更集过滤留待 L2-8 增量优化。
+    - name: Lint meta declarations (doc-flow)
+      run: python meta/tools/lint_metamodel.py --doc-flow

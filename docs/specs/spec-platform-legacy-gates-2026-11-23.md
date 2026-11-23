@@ -288,7 +288,24 @@ R21 的语义是「**冲销**不得改写原单行」，但实现用「全仓 + 
 - **Q3**：L-01（`declaration_refs.py` + 两个测试 + 三处声明）与 L-02（`lint_metamodel.py` +
   `.r21_baseline.json` + 测试 + 本文档）**分开提交**，便于独立回滚。
 
-### 7.5 未纳入本次范围
+### 7.5 后续待办复核（2026-11-23 更新）
 
-- L2-6（冲销实现集自动反查）/ L2-7（投影列 computed-readonly 豁免）/ L2-8（CI 增量门禁）。
-- `sync_schema --check --against db` 的其余 20 条存量漂移（collab/inspection/work_plan/vendor_invoices 等），另案。
+- **L2-8（CI 门禁）— 已落地**：`.github/workflows/lint.yml` 新增 `meta-lint` job，
+  PR/push 全量运行 `python meta/tools/lint_metamodel.py --doc-flow`（实测 <1s，无需增量）。
+- **L2-6（冲销实现集自动反查）— 复核后暂不实施**：`REVERSAL_PROFILES` 各档位不含
+  per-profile handler 路径（`reversal_profiles.py` 仅 `mode/commitment/edges`），实际实现
+  集中在 `reversal_primitives` + `reversal_orchestrator` 两个核心文件。当前显式集合
+  `R21_REVERSAL_IMPL_FILES` 已是正确语义边界，自动反查无增量收益，避免为反查而反查。
+- **D-01（sync_schema 存量漂移）— 复核为非代码问题**：`meta/architecture.db` 为 gitignore
+  的本地校验库，CI 由 `sync_schema` 从 YAML 现生成（`tests.yml:55`）。用 YAML 现生成临时库后
+  `--check --against db` **0 漂移**，证明 8 条（5 张 work_plan* 表缺失 + 3 处 CHECK）均为本地库
+  陈旧；`demand_allocations.target_bo` 的 `inventory_issue` 在 YAML 已声明，无需迁移。
+  操作项仅剩「按 sanctioned 命令刷新本地校验库」，属环境动作。
+- **L2-7（投影列 computed/readonly 豁免）— 复核后暂缓**：现有 6 条基线列
+  `planned_qty / arrived_qty / rejected_qty / total_qty / qty_dispositioned` 在 YAML 中
+  均**未**标记 `computed` / `semantics.readonly_always`（实测 `delivery_line.yaml`、
+  `case.yaml`、`case_line.yaml`），按语义豁免当前零收益；且直接标 `readonly_always`
+  会让写路径跳过落库，属建模决策而非 lint 改动。待投影列在 schema 中显式标记后再启用降噪。
+- **Q1（声明池拼写审计报告）— 已完成**：`scripts/audit_declaration.py` 新增
+  `doc_flow_pool_audit`（declared / constant 双向差集），报告级不阻断；实测差集为空、
+  退出码 0、无弃用告警。

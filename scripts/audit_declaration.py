@@ -201,6 +201,21 @@ def audit(directory: Path = SCHEMA_DIR) -> Dict[str, Any]:
         if key not in _known_object_keys()
     }
 
+    # [Q1] 声明池 vs 常量池差集：仅报告，供人工核对拼写 / 废弃（不阻断加载）。
+    from meta.core.doc_flow_schema import ALL_POOLS
+    declared_pools = sorted({
+        pool for bucket in doc_flow_pools.values() for pool in bucket['pools']
+    })
+    constant_pools = sorted(str(pool) for pool in ALL_POOLS)
+    pool_audit = {
+        'declared_pools': declared_pools,
+        'constant_pools': constant_pools,
+        'declared_not_in_constants': sorted(
+            set(declared_pools) - set(constant_pools)),
+        'constants_not_declared': sorted(
+            set(constant_pools) - set(declared_pools)),
+    }
+
     return {
         'generated_at': _dt.datetime.now().isoformat(timespec='seconds'),
         'schema_dir': str(directory),
@@ -217,6 +232,7 @@ def audit(directory: Path = SCHEMA_DIR) -> Dict[str, Any]:
         },
         'seeds_files': seeds_files,
         'doc_flow_pools': {bo: dict(value) for bo, value in sorted(doc_flow_pools.items())},
+        'doc_flow_pool_audit': pool_audit,
         'document_refs': document_refs,
         'posting_primitives': dict(sorted(posting_primitives.items())),
         'ui_actions': dict(sorted(ui_actions.items())),
