@@ -504,6 +504,11 @@ effects:
 
 ### 15.5 分段落地
 
+> 实施进展（2026-11-23）：1–4 步已完成。试点动作为 `customer_invoice.reverse`；
+> handler 在业务前调用 `consume_confirmation(skip_without_context=True)`，
+> 失败路径调用 `release_confirmation`；`ENFORCED_POLICIES` 已含 `confirmation`。
+> `side_effect` 属提示字段，不进入 `ENFORCED_POLICIES`，声明时仍会 WARN。
+
 | 步 | 内容 | 验收 |
 |---|---|---|
 | 1 | 建表迁移 + `confirmation_token_service` + 签发端点 | 签发/过期/重复签发上限的单测 |

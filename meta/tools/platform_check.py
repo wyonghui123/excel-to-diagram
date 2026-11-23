@@ -39,7 +39,8 @@ _STATIC_MECHANISMS = ('schema', 'actions', 'policy')
 
 #: 执行期已真正落地的策略字段；未列入者在声明时产生 WARN，
 #: 防止把「只声明未执行」误当成安全控制（见 spec §13.1 / §14）。
-ENFORCED_POLICIES = frozenset()
+#: confirmation：Kernel 与 customer_invoice.reverse 已接入 consume_confirmation。
+ENFORCED_POLICIES = frozenset({'confirmation'})
 
 POLICY_FIELDS = ('side_effect', 'confirmation', 'rate_limit', 'timeout_ms', 'exposure')
 

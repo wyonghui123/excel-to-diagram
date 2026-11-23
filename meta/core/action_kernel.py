@@ -126,36 +126,42 @@ def _error_code(exc: BaseException, fallback: str) -> str:
     return fallback
 
 
-def _requires_confirmation(spec: ActionSpec) -> bool:
-    """是否需要二次确认：声明（registry）与 spec 取**并集**，只收紧不放宽。
+def consume_confirmation(params: Dict[str, Any], action_ref: str,
+                         object_type: Optional[str], target_id: Any,
+                         *, skip_without_context: bool = False,
+                         forced: bool = False):
+    """确认门禁的唯一实现。
 
-    单一真源是 BO YAML 的 ``action_runtime.confirmation``；
-    spec 上的同名声明仅用于「声明漏写时仍强制」的收紧场景，不得用来放行。
+    Returns:
+        - ``None``：该动作不需要确认（或受信内部调用豁免）
+        - ``str``：已消费的令牌
+        - ``dict``：失败回执（fail-closed，调用方直接返回）
+
+    是否需要确认以 registry（BO YAML 声明）为唯一真源；``forced=True`` 仅供
+    ActionSpec 收紧使用。``skip_without_context=True`` 时，无请求上下文视为
+    受信内部调用（handler 直调 / 任务链）直接放行——HTTP 路径永远有上下文。
     """
-    required = spec.confirmation == 'required'
-    try:
-        from meta.core.bo_action_registry import bo_action_registry
-        meta = bo_action_registry.get(spec.action_ref)
-    except Exception:  # noqa: BLE001 - 注册表不可用时退化为 spec 判定
-        meta = None
-    return required or bool(meta is not None and meta.confirmation == 'required')
+    required = forced
+    if not required:
+        try:
+            from meta.core.bo_action_registry import bo_action_registry
+            meta = bo_action_registry.get(action_ref)
+            required = bool(meta is not None and meta.confirmation == 'required')
+        except Exception:  # noqa: BLE001 - 注册表不可用时不据此加门禁
+            required = False
+    if not required:
+        return None
 
-
-def _consume_confirmation(params: Dict[str, Any], spec: ActionSpec, target_id: Any):
-    """消费确认令牌：返回失败回执 dict，或已消费的 token。
-
-    失败一律 fail-closed：令牌缺失/不匹配/库不可用都拒绝执行。
-    """
     from meta.services.auth_middleware import get_current_user
     from meta.services.confirmation_token_service import (
         CODE_REQUIRED, CODE_UNAVAILABLE, ConfirmationError, consume,
     )
 
-    user = {}
     try:
         user = get_current_user() or {}
     except RuntimeError:
-        # 无 Flask 应用上下文（脚本/任务链）时视为无操作人
+        if skip_without_context:
+            return None
         user = {}
     user_id = user.get('user_id')
     if not user_id:
@@ -163,8 +169,8 @@ def _consume_confirmation(params: Dict[str, Any], spec: ActionSpec, target_id: A
 
     digest_params = {k: v for k, v in params.items() if k != 'confirm_token'}
     try:
-        consume(token=params.get('confirm_token'), action_ref=spec.action_ref,
-                user_id=user_id, target_type=spec.object_type,
+        consume(token=params.get('confirm_token'), action_ref=action_ref,
+                user_id=user_id, target_type=object_type,
                 target_id=target_id, params=digest_params)
     except ConfirmationError as exc:
         return failure(exc.message, exc.code)
@@ -174,7 +180,14 @@ def _consume_confirmation(params: Dict[str, Any], spec: ActionSpec, target_id: A
     return params.get('confirm_token')
 
 
-def _release_confirmation(token: Optional[str]) -> None:
+def _consume_confirmation(params: Dict[str, Any], spec: ActionSpec, target_id: Any):
+    """Kernel 内部包装：ActionSpec 可收紧（不能放宽）声明。"""
+    return consume_confirmation(
+        params, spec.action_ref, spec.object_type, target_id,
+        forced=spec.confirmation == 'required')
+
+
+def release_confirmation(token: Optional[str]) -> None:
     """业务未完成时释放令牌（补偿）；失败仅告警，令牌最迟随 TTL 失效。"""
     if not token:
         return
@@ -220,13 +233,11 @@ def run(
     if spec.missing_id_code and target_id is None:
         return failure(missing_id_message, spec.missing_id_code)
 
-    # 确认门禁：消费先行（CAS 一次性），业务失败再补偿释放
-    confirm_token = None
-    if _requires_confirmation(spec):
-        guard = _consume_confirmation(params, spec, target_id)
-        if isinstance(guard, dict):
-            return guard
-        confirm_token = guard
+    # 确认门禁：无需确认时返回 None；已消费则记下令牌用于失败补偿
+    guard = _consume_confirmation(params, spec, target_id)
+    if isinstance(guard, dict):
+        return guard
+    confirm_token = guard
 
     inject_user_context()
 
@@ -234,19 +245,19 @@ def run(
         with (transaction() if transaction else nullcontext()):
             data = business_fn(target_id)
     except ActionFailure as exc:
-        _release_confirmation(confirm_token)
+        release_confirmation(confirm_token)
         return failure(exc.message, exc.code)
     except tuple(domain_errors) as exc:  # type: ignore[misc]
-        _release_confirmation(confirm_token)
+        release_confirmation(confirm_token)
         return failure(str(exc) or '业务校验失败', _error_code(exc, domain_code))
     except Exception as exc:  # noqa: BLE001 - 未捕获异常统一转失败，避免 500
         logger.exception('[action-kernel] %s 执行失败', spec.action_ref)
-        _release_confirmation(confirm_token)
+        release_confirmation(confirm_token)
         return failure(str(exc), _error_code(exc, unexpected_code))
 
     # 业务返回失败回执（未抛异常）同样视为未完成，释放令牌
     if isinstance(data, dict) and data.get('success') is False:
-        _release_confirmation(confirm_token)
+        release_confirmation(confirm_token)
         return data
 
     message = spec.ok_message or None

@@ -19,8 +19,10 @@ from typing import Any, Dict
 
 from meta.core.action_kernel import (
     ActionSpec,
+    consume_confirmation,
     failure,
     inject_user_context,
+    release_confirmation,
     resolve_target_id,
     success,
 )
@@ -389,6 +391,14 @@ def reverse_handler(params: Dict[str, Any],
     if _blank(reason):
         return _fail('红冲原因必填', 'INVOICE_REVERSE_INVALID')
 
+    # 二次确认门禁（声明见 customer_invoice.yaml）；无请求上下文视为受信内部调用
+    guard = consume_confirmation(params, 'customer_invoice.reverse',
+                                 'customer_invoice', invoice_id,
+                                 skip_without_context=True)
+    if isinstance(guard, dict):
+        return guard
+    confirm_token = guard
+
     service = _service()
     try:
         header = service.load(invoice_id)['header']
@@ -405,6 +415,7 @@ def reverse_handler(params: Dict[str, Any],
             or params.get('invoice_date'))
         header = service.load(invoice_id)['header']
     except CustomerInvoiceError as exc:
+        release_confirmation(confirm_token)
         return _domain_failure(exc)
 
     logger.info('[customer_invoice_action] reverse id=%s red=%s',

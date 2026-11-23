@@ -147,3 +147,31 @@ def test_confirm_token_route_takes_precedence():
     endpoint, _args = adapter.match(
         '/api/v2/action/_confirm_token/customer_invoice.reverse', method='POST')
     assert endpoint.endswith('issue_confirm_token')
+
+
+def test_consume_confirmation_trusted_internal_skips_without_context():
+    """无请求上下文 + skip_without_context：受信内部调用放行。"""
+    from meta.core.action_kernel import consume_confirmation
+    from meta.core.bo_action_registry import bo_action_registry
+
+    ref = 'test.skip_confirm'
+    bo_action_registry.register(ref, lambda params: {}, object_type='t',
+                                confirmation='required')
+    try:
+        assert consume_confirmation({}, ref, 't', 1, skip_without_context=True) is None
+    finally:
+        bo_action_registry._actions.pop(ref, None)
+
+
+def test_consume_confirmation_strict_without_context_blocks():
+    from meta.core.action_kernel import consume_confirmation
+    from meta.core.bo_action_registry import bo_action_registry
+
+    ref = 'test.strict_confirm'
+    bo_action_registry.register(ref, lambda params: {}, object_type='t',
+                                confirmation='required')
+    try:
+        result = consume_confirmation({}, ref, 't', 1)
+    finally:
+        bo_action_registry._actions.pop(ref, None)
+    assert result['code'] == 'confirmation_required'

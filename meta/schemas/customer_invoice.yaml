@@ -1490,6 +1490,7 @@ action_runtime:
     permission: customer_invoice:reverse
     governance: audit
     idempotent: true
+    confirmation: required
     input_schema:
       type: object
       required:

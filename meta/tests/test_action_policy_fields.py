@@ -62,15 +62,25 @@ def test_declared_but_unenforced_policy_warns():
     from meta.core.action_runtime_loader import ActionRuntimeDeclaration
     from meta.tools.platform_check import collect_policies, ENFORCED_POLICIES
 
+    # rate_limit 尚未落地（confirmation 已在 P3-1b 试点落地）
     declaration = ActionRuntimeDeclaration(
         action_ref='demo.reverse', handler_ref='m:f', object_type='demo',
-        kwargs={'confirmation': 'required'}, source='demo.yaml[0]')
-    assert 'confirmation' not in ENFORCED_POLICIES
+        kwargs={'rate_limit': {'per_minute': 10}}, source='demo.yaml[0]')
+    assert 'rate_limit' not in ENFORCED_POLICIES
 
     issues = collect_policies([declaration])
     assert len(issues) == 1
-    assert issues[0]['level'] == 'WARN'
-    assert 'confirmation' in issues[0]['message']
+    assert 'rate_limit' in issues[0]['message']
+
+
+def test_enforced_policy_does_not_warn():
+    from meta.core.action_runtime_loader import ActionRuntimeDeclaration
+    from meta.tools.platform_check import collect_policies
+
+    declaration = ActionRuntimeDeclaration(
+        action_ref='demo.reverse', handler_ref='m:f', object_type='demo',
+        kwargs={'confirmation': 'required'}, source='demo.yaml[0]')
+    assert collect_policies([declaration]) == []
 
 
 def test_policy_check_silent_for_plain_declaration():
