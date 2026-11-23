@@ -45,6 +45,7 @@ from meta.core.doc_flow_reversal import red_ink_edge, reverse_edge
 from meta.core.doc_flow_schema import POOL_AP_MATCH, POOL_BILLING
 from meta.core.rounding import normalize_decimals, round_amount
 from meta.core.tenant_sql_guard import apply_tenant_scope, tenant_condition
+from meta.core.transition_service import TransitionConflict, TransitionService
 from meta.services.control_parameter_service import ControlParameterResolver
 from meta.services.sales_order_amount_service import (
     SalesOrderAmountError,
@@ -827,10 +828,7 @@ class VendorInvoiceMatchService:
         # W8-P1：匹配通过后、置 submitted 前，把本票费用行摊到本票物料行
         self._allocate_charges(invoice_id, header)
 
-        self.ds.execute(
-            'UPDATE {0} SET status = ?, updated_at = ? WHERE id = ?'.format(_header_table()),
-            [STATUS_SUBMITTED, _now(), _int(invoice_id)],
-        )
+        self._apply_header_transition(header, 'submit', STATUS_SUBMITTED)
         self._audit(invoice_id, 'submit', user_name=user_name,
                     extra={'match_status': result.get('match_status')})
         return dict(result, status=STATUS_SUBMITTED)
@@ -885,11 +883,12 @@ class VendorInvoiceMatchService:
             self._validate_return_credit_limit(header, normalized)
             self._write_edges(header, normalized)
 
-            self.ds.execute(
-                'UPDATE {0} SET status = ?, posting_date = COALESCE(posting_date, ?), '
-                'updated_at = ? WHERE id = ?'.format(_header_table()),
-                [STATUS_POSTED, header.get('invoice_date') or _now(), _now(), _int(invoice_id)],
-            )
+            # [P3-2b] 表头状态写入统一走 TransitionService（guard → CAS）；
+            # posting_date 沿用原 COALESCE 语义：已存在则保持。
+            posting_date = (header.get('posting_date')
+                            or header.get('invoice_date') or _now())
+            self._apply_header_transition(header, 'post', STATUS_POSTED,
+                                          {'posting_date': posting_date})
 
             # AP Payment Plan（R-VI-34~37）：过账即按期次生成；红字/取消单跳过
             self._generate_schedules(header, lines)
@@ -911,12 +910,24 @@ class VendorInvoiceMatchService:
             raise VendorInvoiceError(
                 '已过账发票不可取消，请走红冲: {0}'.format(header.get('status')),
                 'VI_STATE_INVALID', 'status')
-        self.ds.execute(
-            'UPDATE {0} SET status = ?, updated_at = ? WHERE id = ?'.format(_header_table()),
-            [STATUS_CANCELLED, _now(), _int(invoice_id)],
-        )
+        self._apply_header_transition(header, 'cancel', STATUS_CANCELLED)
         self._audit(invoice_id, 'cancel', user_name=user_name)
         return {'invoice_id': _int(invoice_id), 'status': STATUS_CANCELLED}
+
+    def _apply_header_transition(self, header: Dict[str, Any], action: str,
+                                 to_state: str,
+                                 extra_sets: Optional[Dict[str, Any]] = None) -> None:
+        """[P3-2b] 发票头状态写入统一走 TransitionService（guard → CAS）。"""
+        try:
+            TransitionService(self.ds, 'vendor_invoice',
+                              _header_table()).apply(
+                action, header['id'],
+                from_state=str(header.get('status') or ''),
+                to_state=to_state, extra_sets=extra_sets or {})
+        except TransitionConflict as error:
+            raise VendorInvoiceError(
+                '发票状态已被并发修改，请刷新后重试', 'VI_STATE_INVALID',
+                'status') from error
 
     # -------------------------------------------------------------- 应付期次（§23）
     def _generate_schedules(self, header: Dict[str, Any],

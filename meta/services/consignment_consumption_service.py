@@ -24,6 +24,7 @@ from meta.core.document_lifecycle import (
     LifecycleHooks,
 )
 from meta.core.tenant_sql_guard import apply_tenant_scope
+from meta.core.transition_service import TransitionConflict, TransitionService
 from meta.services.inventory_guard_service import InventoryError
 
 logger = logging.getLogger(__name__)
@@ -664,11 +665,23 @@ class ConsignmentConsumptionService:
                     'transaction_date': txn_date,
                     'remark': ('寄售消耗红冲 %s' % (reason or '')).strip(),
                 })
-            self.ds.execute(
-                "UPDATE consignment_consumptions SET status = 'reversed', "
-                'remark = COALESCE(?, remark), updated_at = ? WHERE id = ?',
-                [('%s 红冲: %s' % (header.get('remark') or '', reason)).strip()
-                 if reason else None, _now(), header_id])
+            # [P3-2b] 表头状态写入统一走 TransitionService（guard → CAS）；
+            # 备注沿用原 COALESCE 语义：有原因 → 追加，无原因 → 保持原值。
+            new_remark = (('%s 红冲: %s' % (header.get('remark') or '',
+                                           reason)).strip()
+                          if reason else header.get('remark'))
+            try:
+                TransitionService(
+                    self.ds, 'consignment_consumption',
+                    'consignment_consumptions').apply(
+                        'reverse', header_id,
+                        from_state=str(header.get('status') or ''),
+                        to_state=STATUS_REVERSED,
+                        extra_sets={'remark': new_remark})
+            except TransitionConflict as error:
+                raise ConsignmentConsumptionError(
+                    '状态已被并发修改，请刷新后重试', field_name='status',
+                    rule=CONSIGN_STATE_INVALID) from error
 
         header = self._load_header(header_id)
         logger.info('[consignment] 红冲消耗单 %s', header.get('consumption_no'))
