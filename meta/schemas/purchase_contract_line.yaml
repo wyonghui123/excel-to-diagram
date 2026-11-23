@@ -445,6 +445,19 @@ fields:
       multiple: false
       clearable: true
 
+  # [P4-6 B5 2026-11-24] 授标生成合同行的来源响应行（迁移 v326 加列 + 唯一索引）；平台派生只读
+  - id: source_response_line_id
+    name: 来源响应行
+    type: integer
+    db_column: source_response_line_id
+    nullable: true
+    description: 授标生成合同行的来源报价响应行（supplier_response_line.id；唯一索引保证幂等）
+    semantics:
+      meaning: 合同行来源响应行
+    ui:
+      widget: input
+      hidden: true
+
   - id: tax_code_id
     name: 税码
     type: integer

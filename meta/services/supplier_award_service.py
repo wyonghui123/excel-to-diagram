@@ -1100,26 +1100,35 @@ def create_contract_drafts(ds, negotiation: Dict[str, Any],
         net_amount = sum(item['net'] for item in line_amounts)
         tax_amount = sum(item['tax'] for item in line_amounts)
         gross_amount = sum(item['gross'] for item in line_amounts)
-        cursor = ds.execute(
-            'INSERT INTO purchase_contracts (contract_no, contract_title, '
-            ' supplier_party_id, purchase_org_id, org_id, document_type_id, '
-            ' contract_date, effective_from, effective_to, currency_id, '
-            ' payment_term_id, incoterm_code, net_amount, tax_amount, '
-            ' gross_amount, status, approval_status, over_release_mode, '
-            ' source_negotiation_id, created_by, created_at) '
-            'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '
-            "        'draft', 'not_required', 'warn', ?, ?, ?)",
-            [contract_no,
-             '{0} - {1}'.format(negotiation.get('title') or '',
-                                _supplier_label(ds, supplier_id)),
-             supplier_id, purchase_org_id, purchase_org_id, doc_type_id,
-             contract_date, effective_from, effective_to, currency_id,
-             rows[0].get('response_payment_term_id')
-             or negotiation.get('default_payment_term_id'),
-             rows[0].get('response_incoterm_code')
-             or negotiation.get('incoterm_code'),
-             net_amount, tax_amount, gross_amount, negotiation_id, user_id, stamp])
-        contract_id = _inserted_id(cursor)
+        contract_id = MetaRepository(ds, 'purchase_contract').insert({
+            'contract_no': contract_no,
+            'contract_title': '{0} - {1}'.format(
+                negotiation.get('title') or '',
+                _supplier_label(ds, supplier_id)),
+            'supplier_party_id': supplier_id,
+            'purchase_org_id': purchase_org_id,
+            'org_id': purchase_org_id,
+            'document_type_id': doc_type_id,
+            'contract_date': contract_date,
+            'effective_from': effective_from,
+            'effective_to': effective_to,
+            'currency_id': currency_id,
+            'payment_term_id': (
+                rows[0].get('response_payment_term_id')
+                or negotiation.get('default_payment_term_id')),
+            'incoterm_code': (
+                rows[0].get('response_incoterm_code')
+                or negotiation.get('incoterm_code')),
+            'net_amount': net_amount,
+            'tax_amount': tax_amount,
+            'gross_amount': gross_amount,
+            'status': 'draft',
+            'approval_status': 'not_required',
+            'over_release_mode': 'warn',
+            'source_negotiation_id': negotiation_id,
+            'created_by': user_id,
+            'created_at': stamp,
+        })
 
         for seq, row in enumerate(rows, start=1):
             qty = float(row.get('awarded_qty') or 0)

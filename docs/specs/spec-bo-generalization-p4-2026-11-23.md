@@ -612,7 +612,7 @@ T5 只承诺覆盖两条写入路径：`apply_state` / `TransitionService` 与 `
   1. `transfer_order_actions` 写 `approval_status`（`transfer_order.yaml` 注明与 `status` 正交）→ 不进 `apply_state`，保留现状；
   2. `sales_order_guard_service.freeze_line_address_text`（L727-754）→ 冻结地址文本需绕过「父单须草稿」，登记为显式豁免；
   3. `quality_inspection_service.create()` → `inspection` BO 已存在（`inspection.yaml`），阻塞点是服务持有裸连接（`self.conn`）而非 `DataSource`，仓储 / 审计链路不可用；需先改连接模型。
-  4. `supplier_award` 的采购合同单头/行 → `purchase_contracts.source_negotiation_id` 未在 YAML 声明（且需同步 `generated_schema.sql` 快照），暂留直写。
+  4. ~~`supplier_award` 的采购合同单头~~ → 已迁移（2026-11-24）：`purchase_contract.yaml` / `purchase_contract_line.yaml` 补声明迁移 v326 列（`source_negotiation_id` / `source_response_line_id`，`ui.hidden`），`generated_schema.sql` 快照同步，合同单头改 `MetaRepository('purchase_contract')`；合同行明细因批量审计放大仍留直写（§13.4.2）。
   5. ~~`case_service._update_case`~~ → 已迁移（2026-11-24）：`MetaRepository.update_allowed(expected_version, version_column)` 承载 `doc_version` CAS。
 
 ## 13. P4-6 绕过平台层写入收口（A/B/C/D，2026-11-24，已实施）
@@ -754,7 +754,7 @@ return True
 | B2 | 已迁移 | `consignment_settlement_service.create()` 头/行均改 `MetaRepository` |
 | B3 | **阻塞·登记** | `inspection` BO 已声明，但服务持有裸连接（`self.conn`）而非 `DataSource`，无法接仓储；保持直写 |
 | B4 | 已迁移 | `case_service._insert_line` 改 `MetaRepository('case_line')`；`_update_case` 改 `MetaRepository('case').update_allowed(expected_version, version_column='doc_version')` 承载 CAS |
-| B5 | 部分迁移 | 采购订单单头改 `MetaRepository('purchase_order')`；合同单头因 `source_negotiation_id` 未声明、行明细批量审计放大，保持直写 |
+| B5 | 已迁移（单头） | 采购订单单头改 `MetaRepository('purchase_order')`；合同单头改 `MetaRepository('purchase_contract')`（`source_negotiation_id` 已补声明 + 快照同步）；合同行明细因批量审计放大仍留直写（§13.4.2） |
 
 ### 13.5 D 组：文档与豁免登记
 
@@ -771,7 +771,7 @@ return True
 - [x] T4 B1 + B2（consignment 两处）+ 对象测试 + 提交。
 - [x] T5 B3（quality_inspection）：经取证无 BO 声明，登记为缺口（不迁仓储）。
 - [x] T6 B4（case_service 创建 / 编辑）：`_insert_line` 已迁；`_update_case` 因 CAS 保留并登记。
-- [x] T7 B5（supplier_award 单头）：采购订单单头已迁；合同/行降级为台账登记。
+- [x] T7 B5（supplier_award 单头）：采购订单单头已迁；合同单头经补声明 + 快照同步后已迁；合同行明细仍留直写（审计放大，§13.4.2）。
 - [x] T8 D：spec §12.7.1 / §12.8.4 回写 + 提交。
 
 ### 13.7 提交与验证约束
@@ -791,7 +791,8 @@ return True
 | 4 | B4 | `9ba9359e` | `case_line` 创建改 `MetaRepository`；`_update_case` 因 `doc_version` CAS 保留 |
 | 5 | B5 | `755417b3` | 授标生成采购订单单头改 `MetaRepository`；合同/行保留（未声明列 + 批量审计放大） |
 | 6 | 检查器 | `d168b6a6` | `platform_check` 新增 `--repo-audit` / `--raw-sql`（纳入 `--strict`），基线 247 条只减不增 |
-| 7 | B4 补 | 本次提交 | `MetaRepository.update_allowed` 支持 `expected_version` + `version_column` CAS；`_update_case` 迁移（`doc_version` 自增），`case.audit.update.exclude` 增补 `doc_version` |
+| 7 | B4 补 | `4ee6fef2` | `MetaRepository.update_allowed` 支持 `expected_version` + `version_column` CAS；`_update_case` 迁移（`doc_version` 自增），`case.audit.update.exclude` 增补 `doc_version` |
+| 8 | B5 补（②） | 本次提交 | `purchase_contract` / `purchase_contract_line` 补声明 v326 列（`ui.hidden`）并同步 `generated_schema.sql`；`supplier_award` 合同单头改 `MetaRepository('purchase_contract')` |
 
 验收证据：
 

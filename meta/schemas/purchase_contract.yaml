@@ -917,6 +917,23 @@ fields:
       relation: previous_contract
       multiple: false
 
+  # [P4-6 B5 2026-11-24] 授标生成合同的来源寻源单（迁移 v326 加列）；平台派生只读
+  - id: source_negotiation_id
+    name: 来源寻源单
+    type: integer
+    db_column: source_negotiation_id
+    nullable: true
+    description: 授标生成合同的来源寻源单（supplier_negotiation.id；与 supplier_party_id 组合定位幂等）
+    semantics:
+      meaning: 合同来源寻源单
+      display:
+        type: association
+        target_type: supplier_negotiation
+        display_field: negotiation_no
+    ui:
+      widget: input
+      hidden: true
+
   - id: remark
     name: 备注
     type: string
