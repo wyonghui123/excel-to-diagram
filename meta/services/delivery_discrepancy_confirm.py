@@ -18,6 +18,7 @@ from typing import Any, Dict, Iterable, List, Mapping, Optional
 from meta.core.delivery.lifecycle import DeliveryTypeConfig
 from meta.core.number_sequence_engine import NumberSequenceEngine
 from meta.core.tenant_context import current_tenant_id
+from meta.core.transition_service import TransitionConflict, TransitionService
 from meta.services.case_service import CaseService
 
 DLV_NOT_FOUND = 'DLV_NOT_FOUND'
@@ -225,10 +226,19 @@ def confirm_received(data_source: Any, delivery_id: Any,
                 [item['arrived_qty'], item['rejected_qty'],
                  item['variance_reason'], now, item['line_id']])
 
-        data_source.execute(
-            "UPDATE deliveries SET status = 'arrived', arrived_at = ?, "
-            'updated_at = ? WHERE id = ?',
-            [now, now, delivery_id])
+        delivery_row = _first_row(
+            data_source, 'SELECT status FROM deliveries WHERE id = ?',
+            [delivery_id])
+        try:
+            # [P3-2b] 表头状态写入走 CAS（声明 released/shipped → arrived）
+            TransitionService(data_source, 'delivery', 'deliveries').apply(
+                'confirm_received', delivery_id,
+                from_state=str((delivery_row or {}).get('status') or ''),
+                to_state='arrived', extra_sets={'arrived_at': now})
+        except TransitionConflict as error:
+            raise DeliveryDiscrepancyError(
+                'DELIVERY_STATE_INVALID',
+                '交付单状态已变化，无法确认收货：%s' % error) from error
 
         if new_items:
             service = case_service or CaseService(data_source)

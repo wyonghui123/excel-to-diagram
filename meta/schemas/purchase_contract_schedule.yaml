@@ -247,6 +247,13 @@ fields:
       meaning: 记录更新时间
       audit_field: true
 
+# [P3-2b 2026-11-23] 动作级迁移单一真源（spec §14）：本对象无状态规则，
+# 仅声明采购发票生成时实际发生的一条迁移，供 TransitionService 做 guard → CAS。
+transitions:
+  - action: invoice
+    from: [planned]
+    to: invoiced
+
 indexes:
   - fields: [contract_line_id, period_from]
     unique: true

@@ -28,6 +28,7 @@ from meta.services.vendor_invoice_match_service import (
     VendorInvoiceMatchService,
 )
 from meta.core.tenant_sql_guard import apply_tenant_scope
+from meta.core.transition_service import TransitionConflict, TransitionService
 
 logger = logging.getLogger(__name__)
 
@@ -219,13 +220,17 @@ class PurchaseContractInvoiceGenerator:
                 invoice_id, [dict(line_values, created_at=now)], now,
                 negate=False, match_status=MATCH_UNMATCHED,
                 link_original=False)
-            cursor = self.ds.execute(
-                'UPDATE {0} SET status = ?, invoice_id = ?, updated_at = ? '
-                'WHERE id = ? AND status = ?'.format(SCHEDULE_TABLE),
-                [STATUS_INVOICED, invoice_id, now, schedule_id, STATUS_PLANNED])
-            if getattr(cursor, 'rowcount', 1) == 0:
+            try:
+                # [P3-2b] 期次 planned → invoiced 走 CAS（updated_at 由本方法统一）
+                TransitionService(self.ds, 'purchase_contract_schedule',
+                                  SCHEDULE_TABLE,
+                                  updated_at_column=None).apply(
+                    'invoice', schedule_id, from_state=STATUS_PLANNED,
+                    to_state=STATUS_INVOICED,
+                    extra_sets={'invoice_id': invoice_id, 'updated_at': now})
+            except TransitionConflict as error:
                 raise PurchaseContractInvoiceError(
-                    '期次状态已变化，发票生成回滚', 'SCHEDULE_NOT_PLANNED')
+                    '期次状态已变化，发票生成回滚', 'SCHEDULE_NOT_PLANNED') from error
 
         self._audit(invoice_id)
 

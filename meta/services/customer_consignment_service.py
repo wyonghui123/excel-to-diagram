@@ -25,6 +25,7 @@ from meta.core.document_lifecycle import (
     LifecycleHooks,
 )
 from meta.core.tenant_sql_guard import apply_tenant_scope
+from meta.core.transition_service import TransitionConflict, TransitionService
 from meta.services.inventory_aging_service import InventoryAgingService
 from meta.services.inventory_guard_service import InventoryError
 
@@ -678,11 +679,21 @@ class CustomerConsignmentService:
                         }, transaction_date=txn_date)
                 except InventoryError as error:
                     raise self._inventory_error(error, line) from error
-            self.ds.execute(
-                "UPDATE %s SET status = 'reversed', reversed_at = ?, "
-                ' reversed_by = ?, reverse_reason = ?, updated_at = ? '
-                'WHERE id = ?' % HEADER_TABLE,
-                [_now(), operator_id, reason or None, _now(), header_id])
+            try:
+                # [P3-2b] 表头 confirmed → reversed 走 CAS（同事务携带冲销字段）
+                TransitionService(
+                    self.ds, 'customer_consignment_consumption',
+                    HEADER_TABLE).apply(
+                    'reverse', header_id,
+                    from_state=str(header.get('status') or ''),
+                    to_state='reversed',
+                    extra_sets={'reversed_at': _now(),
+                                'reversed_by': operator_id,
+                                'reverse_reason': reason or None})
+            except TransitionConflict as error:
+                raise CustomerConsignmentError(
+                    '消耗单状态已被并发修改，请刷新后重试',
+                    field_name='status', rule=CC_STATE_INVALID) from error
 
         header = self._load_header(header_id)
         logger.info('[customer_consignment] 冲销消耗单 %s',

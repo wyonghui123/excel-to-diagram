@@ -1672,14 +1672,11 @@ class CustomerInvoiceService:
                     field_name='document_type_id',
                     rule='INVOICE_DEBIT_BILLED_WRITEBACK_FORBIDDEN')
 
-            self.ds.execute(
-                'UPDATE %s SET status = ?, posting_date = ?, '
-                'net_amount = ?, tax_amount = ?, gross_amount = ?, '
-                'updated_at = ? WHERE id = ?' % HEADER_TABLE,
-                [STATUS_POSTED, post_date,
-                 self._db_value(totals['net_amount']),
-                 self._db_value(totals['tax_amount']),
-                 self._db_value(totals['gross_amount']), _now(), invoice_id])
+            self._apply_status(header, 'post', STATUS_POSTED, extra_sets={
+                'posting_date': post_date,
+                'net_amount': self._db_value(totals['net_amount']),
+                'tax_amount': self._db_value(totals['tax_amount']),
+                'gross_amount': self._db_value(totals['gross_amount'])})
             if is_invoice or is_red:
                 self._recompute_orders_for_lines(lines)
         self._emit_accounting_event_hook(header)
@@ -3163,8 +3160,9 @@ class CustomerInvoiceService:
                 'gross_amount': float(gross)}
 
     def _apply_status(self, header: Dict[str, Any], action: str,
-                      to_state: str) -> None:
-        """[P3-2b] 提交 / 取消走 TransitionService（guard → CAS）。
+                      to_state: str,
+                      extra_sets: Optional[Dict[str, Any]] = None) -> None:
+        """[P3-2b] 提交 / 过账 / 取消走 TransitionService（guard → CAS）。
 
         红字发票创建时由 draft 直接置 posted，不在声明状态机内，
         仍由 `_write_status` 写入（见 create_red_invoice）。
@@ -3173,7 +3171,7 @@ class CustomerInvoiceService:
             TransitionService(self.ds, 'customer_invoice', HEADER_TABLE).apply(
                 action, header['id'],
                 from_state=str(header.get('status') or ''),
-                to_state=to_state)
+                to_state=to_state, extra_sets=extra_sets)
         except TransitionConflict as error:
             raise CustomerInvoiceError(
                 '发票状态已被并发修改，请刷新后重试', field_name='status',

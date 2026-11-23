@@ -95,6 +95,10 @@ transitions:
   - from: shipped
     to: arrived
     action: confirm_received
+  # 重复确认收货保持幂等（服务允许对已 arrived 单据再次确认差异）
+  - from: arrived
+    to: arrived
+    action: confirm_received
   - from: shipped
     to: posted
     action: confirm_posted
