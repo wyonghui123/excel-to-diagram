@@ -210,8 +210,8 @@ repo.query(where_sql, params)       # 自动追加租户条件
 | P4-3 | G5 脚手架 + G6 检查器 + 一致性测试生成；T3 validations/determinations 分离 | 用脚手架新建 1 个演示 BO，从 YAML 到测试全绿，手写代码 ≤ 30 行；`transition_conformance` 对 71 个对象全量运行 0 失败 |
 | P4-4 | 文档与台账；T8 声明版本与迁移注册表 | 更新 `docs/specs/` 索引；本 spec 进展表回写；`deprecated_from` 宽限期可演练 |
 | P4-5a | T4 状态动作行版本 CAS（复用 `document.version_field`，不新增物理列）；T9 `ui_hints` 回执声明 | 已实施（2026-11-23）：声明式开启、缺省零变化；412/428 错误映射；见 §11 |
-| P4-5b（候选） | T5 字段级历史 | 需 DDL（`field_history` 表）+ 保留策略，先评审 |
-| P4-5c（候选） | T6 状态机变体/继承 | 先评审；仅评估 `applies_when`，`extends` 不采用 |
+| P4-5b | T5 字段级历史 | 已实施（2026-11-23）：复用 `audit_logs` + 既有 `audit.update.*` 声明，**不新增表/键**；`TransitionService` 与 `MetaRepository` 两条写入路径覆盖，保留期单一化；见 §12.2 / §12.8 |
+| P4-5c | T6 状态机变体 | 已实施（2026-11-23）：仅 `applies_when`（限定 `document.document_type_field` 的 `eq`/`in`），`extends` 不采用；见 §12.3 / §12.8 |
 
 ### 量化目标
 
@@ -286,8 +286,8 @@ repo.query(where_sql, params)       # 自动追加租户条件
 | T2 | 声明式门控 | 已落地为结构化条件列表 `transitions[].gate: [{field, op, value}]`（eq/ne/in/not_in/is_null/not_null 合取），比字符串表达式更易静态校验且无 eval 注入面；原文的 `condition: "..."` 字符串形式不采用 | 高 | P3-3 → P4-2 |
 | T3 | validations / determinations 分离 | `validations:` 拒绝型；`determinations:` 派生字段（如 `amount = qty * price`），执行器内按序、只读 pending 数据 | 中 | P4-3 |
 | T4 | 状态动作乐观锁 | 不新增列：复用 `document.version_field`（默认 `version`），对象顶层 `concurrency: {field?, strategy, required}` 声明式开启；`apply_state` / `TransitionService` 带 `expected_version` 做 CAS，冲突 412 / 缺版本 428；缺省关闭保证存量零变化（P4-5a 已落地） | 中 | P4-5a |
-| T5 | 字段级历史 | `audit.tracked_fields`；写入 `field_history`（对象/记录/字段/前后值/操作人） | 中 | P4-5 |
-| T6 | 状态机变体 / 继承 | `transitions[].applies_when: "order_type == 'service'"`；`extends: task` 继承公共边 | 低（先评审） | P4-5 |
+| T5 | 字段级历史 | ~~`audit.tracked_fields`；写入 `field_history`~~ → **改判**：复用 `audit_logs`（已有字段级列）与既有 `audit.update.fields/exclude` 声明，补状态写入路径覆盖；见 §12.2 | 中 | P4-5 |
+| T6 | 状态机变体 / 继承 | `transitions[].applies_when`（受限谓词，限 `document.document_type_field`）；`extends` 不采用；见 §12.3 | 低（先评审） | P4-5 |
 | T7 | 试运行 | `apply_state(..., dry_run=True)` 返回 `{from, to, extra_fields, effects}`，不落库；供 UI 确认与一致性测试使用 | 高（成本低） | P4-2 |
 | T8 | 声明版本与迁移 | 已落地：`meta/migrations/registry.yaml` 登记每个对象的 transitions 语义指纹与 `declaration_version`（`migration_registry.py --check/--register`）；`deprecated_from` + `deprecated_until` 宽限期在 `transition_engine` 静态校验（期内 WARN / 到期 ERROR），`meta/migrations/` 作为在途数据迁移登记位置 | 中 | P4-4 |
 | T9 | UI 副作用 | 已落地为 `action_runtime[].ui_hints`：`refresh: [header\|lines\|list\|detail\|tasks]`、`toast`（≤100 字）；成功回执 `data.ui_hints`，失败不注入；未声明不新增键（P4-5a 已落地） | 低 | P4-5a |
@@ -310,6 +310,8 @@ repo.query(where_sql, params)       # 自动追加租户条件
 | P4-3 | 已完成 | ① G5：新增 `meta/tools/scaffold_bo.py`，按已有 YAML 生成服务层（事务 + `apply_state` + `BoDomainError` 子类，每个声明动作一个方法）与一致性测试；复杂动作用 `--complex-actions` 生成 handler 骨架并打印 `action_runtime` 片段（不擅自改 YAML）。用临时演示 BO 验证：生成物可编译、单动作服务 ≤45 行、无手写状态写入代码；② G6：新增 `meta/config/bo_capabilities.yaml`（6 类 taxonomy + 能力矩阵 + 5 条约束）与 `meta/core/bo_capabilities.py`（未知能力列/约束键加载期报错）；`platform_check` 新增 `taxonomy` / `errors` 两个 ERROR 级机制，`validate_schema`、rules↔transitions 差异、handler 缺 `reason` 统一升为 ERROR；新增 `meta/core/error_mapping.py`（错误码→HTTP 状态，AST 扫描服务侧错误码，覆盖率 100%）；③ 新增 `meta/tools/transition_conformance.py`：按 `transitions` 生成成功边/非边并用内存 SQLite `dry_run` 执行，当前 71 个对象 / 0 失败；④ T3：`transition_engine` 新增 `validations`（拒绝型，支持 gt/gte/lt/lte）与 `determinations`（copy/add/sub/mul/div 派生），`apply_state` 先派生后校验、失败码 `E_VALIDATION_FAILED` / `E_DETERMINATION_FAILED`，dry_run 返回派生结果。**偏差**：存量违规 149 条（116 条 handler 缺 reason + 33 条 taxonomy）进入 `meta/config/platform_baseline.json` 基线，命中降级 WARN，新增对象/条目仍 ERROR；演示 BO 放在测试临时目录而非 `meta/schemas`，避免为演示对象引入建表/种子副作用 |
 | P4-4 | 已完成 | ① 文档索引：`docs/README.md` 补 P3/P4 spec 条目并刷新计数；② T8 声明版本：`transition_engine` 新增 `deprecated_from` / `deprecated_until`（宽限期内 platform_check 报 WARN，到期或未配对被 `validate_schema` 判 ERROR），新增 `deprecation_notices` 辅助；③ 迁移注册表：新增 `meta/tools/migration_registry.py` 与 `meta/migrations/registry.yaml`（71 个对象登记 transitions 语义指纹 + `declaration_version`），`--check` 发现指纹漂移即要求评估在途数据并 bump 版本，`--register` 自动递增；④ 新增 `test_migration_registry.py` 9 项用例（指纹稳定/变更、登记回环、漂移检测、宽限期/到期/子集/配对约束） |
 | P4-5a | 已完成 | T4 / T9 实施结果见 §11（2026-11-23） |
+| P4-5b | 已完成 | T5 字段级历史：`audit` 声明登记（`KNOWN_KEYS` / `CONSUMERS` / 形态校验）、保留期单一化（`audit.retention_months` 覆盖 → category 继承）、`TransitionService.apply` 为状态动作唯一审计写入点、`MetaRepository.insert/update_allowed` 默认写审计（`audit=False` 显式关闭）、新增 `audit_field_policy` 供两条路径共用；`test_meta_repository.py` / `test_field_history.py` / `test_audit_declaration.py` 29 项 + 关联 107 项通过，`platform_check --strict` error 0；见 §12.8 |
+| P4-5c | 已完成 | T6 状态机变体：`applies_when` 仅 `eq`/`in` 且仅判别字段、`select_transition` 为唯一选择点（0 命中 None / ≥2 `E_TRANSITION_AMBIGUOUS` / 缺上下文 `E_TRANSITION_CONTEXT_MISSING`）、加载期 5 条校验、`apply_state` / `TransitionService` / `generic_action` / conformance 全部接线；`test_transition_variants.py` 15 项通过，conformance 全量 0 失败；见 §12.8 |
 
 ---
 
@@ -347,5 +349,262 @@ repo.query(where_sql, params)       # 自动追加租户条件
 
 ### 11.4 未纳入 P4-5a
 
-- T5 字段级历史：需 `field_history` DDL 与保留策略 → P4-5b，待评审。
-- T6 状态机变体 / 继承：→ P4-5c，仅评估 `applies_when`，`extends` 不采用。
+- T5 字段级历史：已在 P4-5b 实施（见 §12.8）。
+- T6 状态机变体 / 继承：已在 P4-5c 实施，仅 `applies_when`，`extends` 不采用（见 §12.8）。
+
+---
+
+## 12. P4-5b / P4-5c 细化实现方案（已实施，2026-11-23）
+
+> 状态：已按 §12.4 顺序实施完毕，提交与验收见 §12.8。本节的结论已按「单一事实源」重新取证，**推翻 §9.2 中 T5 的两处原始设计**：
+> ① 不新增 `field_history` 表；② 不新增 `audit.tracked_fields` 键。
+
+### 12.1 取证结论（决定方案的事实）
+
+| # | 事实 | 证据位置 | 对方案的影响 |
+|---|---|---|---|
+| F1 | `audit_logs` 已是字段级结构：`field_name` / `old_value` / `new_value` / `reason_code` / `change_set_id` / `trace_id` / `transaction_id` / `status` / `retention_until` | `meta/schemas/audit_log.yaml` 字段段、`meta/services/audit_service.py` `log()` | 字段级历史**无需新表**，原 `field_history` DDL 撤销 |
+| F2 | 对象 YAML 已有 `audit:` 块：`enabled`、`retention_months`（默认 18）、`create/update/delete/associate` 各自的 `enabled/fields/exclude/log_message`、`actions`、`history.excluded_child_object_types` | `meta/core/yaml_loader.py` `parse_audit_config`（L729）→ `parse_meta_object`（L3894） | 字段集合与开关**已有单一声明点**，不新增 `tracked_fields` |
+| F3 | `audit` 声明确有消费者：`AuditInterceptor` 按动作取配置并裁剪字段 | `meta/core/interceptors/audit_interceptor.py` L143-159、`_get_fields_to_log` | 声明不是死键，缺的是「写入路径覆盖」 |
+| F4 | 状态写入路径**不写审计**：`state_action.py` / `transition_service.py` / `meta_repository.py` 全文无 audit 调用 | grep 结果 | T5 的真实缺口 = 覆盖 `apply_state` 等路径 |
+| F5 | 保留策略存在两处常量：`action_models.DEFAULT_RETENTION_DAYS` 与 `audit_constants._RETENTION_DAYS`（business 365 / security 730 / system 90） | `meta/core/action_models.py`、`meta/core/audit_constants.py` L177-190 | 必须收敛为一个 resolver |
+| F6 | `transitions` 索引为 `(from, action) → 单条`，重复即 `TransitionError`；`ALLOWED_KEYS` 无 `applies_when` | `meta/core/transition_engine.py` L35-44、`load_transitions`/`build_index`/`find_transition` | T6 必须把索引改为候选集 |
+| F7 | `apply_state` 目前只读 `status` + 版本列，不读谓词字段 | `meta/core/state_action.py` `_fetch_row` 调用处 | T6 需扩充一次性读取列 |
+| F8 | `audit` 仅在 `_BO_KEYS` 中，**没有** `KNOWN_KEYS['audit']` 与 `CONSUMERS['audit']`，子键当前未校验、消费者靠 `bo` 兜底 | `meta/core/declaration_schema.py` L56、`declaration_consumers.py` L29-151 | T5 前置：补齐声明闸门 |
+| F9 | 一致性测试生成器已存在，可按 `transitions` 生成边/非边并用内存 SQLite `dry_run` 执行 | `meta/tools/transition_conformance.py`（P4-3 落地，71 对象 0 失败） | 变体测试沿用该生成器扩展 |
+
+### 12.2 P4-5b（T5 字段级历史）细化
+
+#### 12.2.1 目标与非目标
+
+- 目标：任何写入路径修改「被声明跟踪」的字段时，`audit_logs` 都有 `(object_type, object_id, action, field_name, old_value, new_value, user, reason_code, change_set_id, created_at)`。
+- 非目标：不新增历史表；不做字段级回滚；不改变 `audit_logs` 现有 UI；不重做 `AuditInterceptor` 已有路径。
+
+#### 12.2.2 声明面（零新增键）
+
+```yaml
+audit:
+  enabled: true
+  retention_months: 18          # 1–60；缺省取 category 默认
+  update:
+    enabled: true
+    fields: changed_only        # all | changed_only | business_only | [field, ...]
+    exclude: [id, created_at, updated_at, created_by, updated_by]
+```
+
+- 「只跟踪关键字段」用 `update.fields: [status, promised_date]` 表达，**不引入 `tracked_fields`**。
+- 语义唯一来源：`audit.update.*`；`AuditInterceptor` 与新写入路径共用同一解析结果。
+
+#### 12.2.3 代码改动（精确到文件）
+
+| 步骤 | 文件 | 改动 |
+|---|---|---|
+| 1 | `meta/core/audit_field_policy.py`（新增） | 唯一策略层：`resolve_tracking(meta_object, action='update') -> FieldTracking`（读已解析的 `MetaObject.audit`，不二次读 YAML）；`select_changes(tracking, old_row, new_row) -> {field: (old,new)}`；`required_old_columns(tracking, extra)` 供一次性 SELECT |
+| 2 | `meta/core/state_action.py` | `_fetch_row` 的列集合扩展为 `{status} ∪ 版本列 ∪ tracking 所需列 ∪ extra_fields ∪ determinations 输出`；**本层不写审计**（唯一写入点在步骤 3，见 R2）；新增 `audit: bool = True` 逃生口，仅迁移/种子可显式关闭并注明原因 |
+| 3 | `meta/core/transition_service.py` | `apply` 在业务提交后 best-effort 写入状态列 + `extra_fields` + determinations 输出的审计（跨库不承诺原子，失败置 `pending/failed` 由既有补偿重试，见 R1）；`change_set_id` 每次动作生成一个 |
+| 4 | `meta/core/meta_repository.py` | `insert` / `update_allowed` 默认按对象策略写审计；`audit=False` 供建表/迁移脚本使用 |
+| 5 | `meta/services/audit_service.py` | 新增 `resolve_retention(object_type, category) -> days`：对象 `audit.retention_months` 优先，否则 category 表；`log()` 与 `BatchAuditContext` 全部改调它 |
+| 6 | `meta/core/action_models.py` / `meta/core/audit_constants.py` | 保留一份保留期表；另一处改为调用步骤 5 的 resolver（消除 F5 双源） |
+| 7 | `meta/core/declaration_schema.py` | 新增 `KNOWN_KEYS['audit']`（`enabled/retention_months/create/update/delete/associate/actions/history`）、`'audit.action'`（`enabled/fields/exclude/log_message`）、`'audit.history'`（`excluded_child_object_types`） |
+| 8 | `meta/core/declaration_consumers.py` | 登记 `audit → yaml_loader.parse_audit_config`、`audit.action → interceptors.audit_interceptor._get_fields_to_log`、`audit.history → ui_config.config_builder` + `schemas.schema_loader` |
+| 9 | `meta/tools/platform_check.py` | 新增 `audit` 声明校验：`fields` 取值域（`all/changed_only/business_only` 或字段列表）、`exclude` 字段必须存在、`retention_months` 为 1–60 的整数（>60 报 WARN） |
+
+#### 12.2.4 保留与清理（单一入口）
+
+- 写入：`retention_until = now + resolve_retention(object_type, category)`，只在 `AuditService.log` 计算一次。
+- 清理：复用 `meta/handlers/audit_handlers.py`（归档/删除）；其阈值改为读同一 resolver，不再自带常量。
+- 查询：沿用 `AuditService.get_object_history` 与 `GET /api/v1/audit/logs`；若需按字段过滤，在既有 `audit_api` 增加可选 `field_name` 参数，**不新增路由**。
+
+#### 12.2.5 验收用例（`meta/tests/test_field_history.py`）
+
+1. `apply_state` 改 `status` → 1 行状态审计，old/new 正确。
+2. `extra_fields` 多字段 → 每字段 1 行，共享同一 `change_set_id`。
+3. `update.exclude` 命中字段不写。
+4. `update.fields: [x]` → 只写 `x`。
+5. `audit.enabled: false` → 0 行。
+6. 审计写入抛错 → 状态仍提交（不回滚），记录失败告警。
+7. `MetaRepository.update_allowed` → 产生审计。
+8. `retention_until` 等于「声明月数」而非 category 默认。
+9. 回归：`test_state_action.py` / `test_meta_repository.py` / `test_audit_*`。
+10. `platform_check --strict` error 0。
+
+### 12.3 P4-5c（T6 状态机变体）细化
+
+#### 12.3.1 语义边界（单一事实）
+
+| 键 | 作用 | 不满足时 |
+|---|---|---|
+| `applies_when` | 在**多条**同 `(from, action)` 声明中选出唯一一条（变体） | 0 命中 → 「当前状态不允许该动作」；≥2 命中 → `E_TRANSITION_AMBIGUOUS` |
+| `gate` | 对**已选中**的那条边再做拒绝判断 | 拒绝本次迁移 |
+
+一条迁移可同时声明两者：先选边，再门控。`applies_when` 与 `gate` 共用同一算子白名单与字段校验函数（`_parse_conditions` / `GATE_OPS`），不引入字符串表达式或 `eval`。
+
+#### 12.3.2 声明形状（限定为「记录类型」判别）
+
+```yaml
+document:
+  document_type_field: order_type
+
+transitions:
+  - action: submit
+    from: [draft]
+    to: submitted
+    applies_when: [{field: order_type, op: eq, value: standard}]
+  - action: submit
+    from: [draft]
+    to: submitted_for_review
+    applies_when: [{field: order_type, op: eq, value: service}]
+```
+
+加载期强制规则（全部 ERROR）：
+
+1. `applies_when` 只允许 `eq` / `in`，且 `field` 必须是该对象的 `document.document_type_field`（对齐 Salesforce record types / D365 按实体类型的状态迁移集合）。
+2. 同一 `(from, action)` 的谓词取值不得重叠（`eq` 值唯一或 `in` 集合互斥）。
+3. 同一 `(from, action)` 不允许「默认边（无 `applies_when`）」与「谓词边」混用。
+4. `applies_when` 引用的字段必须在 `fields` 中声明。
+5. 仅 `semantics.category = business_document` 且声明了 `document.document_type_field` 的对象可用。
+
+#### 12.3.3 代码改动
+
+| 步骤 | 文件 | 改动 |
+|---|---|---|
+| 1 | `meta/core/transition_engine.py` | `ALLOWED_KEYS += {'applies_when'}`；`Transition.applies_when: Tuple[dict,...]`；`_parse_item` 复用 `_parse_conditions(..., 'applies_when', {'eq','in'})`；`build_index` 改为 `(from, action) → List[Transition]`；新增 `select_transition(object_type, from_state, action, record, transitions)`（0 → None，1 → 命中，>1 → `TransitionConflict(E_TRANSITION_AMBIGUOUS)`）；新增 `predicate_fields(object_type, transitions)` 供读取列 |
+| 2 | `meta/core/transition_service.py` | `resolve(action, from_state, record=None)`；对象声明了 `applies_when` 而未传 `record` → `E_TRANSITION_CONTEXT_MISSING`；`apply` 把已读行传入 |
+| 3 | `meta/core/state_action.py` | `_fetch_row` 列集合加入 `predicate_fields(...)`，与 12.2.3 步骤 2 的跟踪列合并为一次 SELECT；改调 `select_transition` |
+| 4 | `meta/core/generic_action.py` | 将已读记录快照传给 `apply_state`（不重复查询） |
+| 5 | `meta/tools/transition_conformance.py` | 每个变体生成一条满足谓词的最小记录；非边用例用谓词外的值；输出按变体命名 |
+| 6 | `meta/tools/platform_check.py` | 增加 12.3.2 的 5 条校验；`rules` 差异检查：多变体动作若各变体 `to` 不同，则 `rules` 不得写 `to_state`（写错 ERROR） |
+| 7 | `meta/core/declaration_consumers.py` | 登记 `bo.transitions.applies_when → transition_engine.select_transition` |
+
+#### 12.3.4 错误码
+
+| code | 场景 | HTTP |
+|---|---|---|
+| `E_TRANSITION_AMBIGUOUS` | 多条变体同时命中（声明或数据漂移） | 409 |
+| `E_TRANSITION_CONTEXT_MISSING` | 需要谓词但调用方未提供记录 | 400 |
+
+0 命中复用既有错误文案，不新增码；两个新码登记进 `meta/core/error_mapping.py`。
+
+#### 12.3.5 验收用例（`meta/tests/test_transition_variants.py`）
+
+1. `order_type=standard` / `service` 分别命中对应变体。
+2. 未提供记录 → `E_TRANSITION_CONTEXT_MISSING`。
+3. 谓词全不命中 → 既有「不允许」拒绝。
+4. 谓词取值重叠 → `load_transitions` 抛 `TransitionError`。
+5. 默认边与谓词边混用 → 加载期 ERROR。
+6. `dry_run=True` 返回正确的 `to`。
+7. `apply_state` 端到端：`order_type=service` 写入目标状态且审计行正确。
+8. `transition_conformance` 全量 0 失败；`platform_check --strict` error 0。
+
+#### 12.3.6 不采用 `extends` 的理由
+
+- 运行期继承会让「对象能做什么」取决于 YAML 之外的文件，破坏「对象 = 单文件」的可审计性；
+- `rules↔transitions`、capability、一致性测试都需做传递闭包，错误定位成本高；
+- 需要共享边时用**生成期展开**（构建脚本展开到各对象 YAML）或显式重复，代价可控且不引入运行期隐式规则。
+
+### 12.4 实施顺序与提交拆分
+
+| 顺序 | 批次 | 内容 | 验收 | 状态 |
+|---|---|---|---|---|
+| 1 | P4-5c-1 | `transition_engine` 解析/索引/选择 + 5 条校验 | `test_transition_variants.py` 前 5 项通过 | 已完成 `32b5d2d4` |
+| 2 | P4-5c-2 | `apply_state` / `TransitionService` / `generic_action` 接线 + conformance | 变体端到端 + 全量 conformance 0 失败 | 已完成 `e15081b5` |
+| 3 | P4-5b-1 | `audit` 声明登记（KNOWN_KEYS + CONSUMERS + platform_check）+ 保留期单一化 | 声明测试通过，error 0 | 已完成 `2911d99f` |
+| 4 | P4-5b-2 | `apply_state` / `transition_service` 审计写入 + 跟踪字段裁剪 | `test_field_history.py` 1–6 | 已完成 `10524da6` |
+| 5 | P4-5b-3 | `meta_repository` 审计 + 查询参数 + 台账 | 全部用例 + `platform_check --strict` | 已完成 `06edfada` |
+| 6 | 文档 | §6/§10 回写，移出候选行 | 台账与实际提交一致 | 已完成（本节） |
+
+先做 T6：无 DDL、改动集中在一个加载器；T5 涉及审计链路，放后面。
+
+### 12.5 单一事实检查清单（提交前逐条核对）
+
+- [x] 没有新增 `field_history` 表，也没有新增 `audit.tracked_fields` 键。
+- [x] 审计开关与字段集合只由 `audit.update.*` 决定，新路径与 `AuditInterceptor` 共用 `audit_field_policy`。
+- [x] 保留期只有一个 resolver；`DEFAULT_RETENTION_DAYS` 不再被直接使用。
+- [x] `applies_when` 与 `gate` 共用同一解析函数与算子白名单。
+- [x] 变体选择只在 `transition_engine.select_transition` 一处实现。
+- [x] 所有新增声明键在 `KNOWN_KEYS` 与 `CONSUMERS` 双向登记，声明闸门测试通过。
+- [x] `rules` 不承载执行语义；多变体动作不写 `to_state`。
+- [x] `platform_check --strict` error 0；`transition_conformance` 0 失败。
+
+### 12.6 实施期决策（已确认）
+
+1. `applies_when` 限定为「`document.document_type_field` 上的 `eq`/`in`」——采纳（可静态证明互斥）。
+2. 审计写入采用「业务提交后 best-effort + `pending/failed` 补偿」（审计库与业务库可能分离，无法同事务，见 R1）——采纳。
+3. `retention_months` 上限 60 是否可接受——采纳（校验区间 1–60）。
+4. `meta_repository` 默认写审计会放大日志量，是否接受（迁移脚本可 `audit=False` 关闭）——采纳。
+
+### 12.7 风险审查（对 §12.2 / §12.3 的自我复核，含必须修正项）
+
+> 复核方式：逐条核对「事务边界、写入点唯一性、声明闸门、在途数据、性能」五类。
+> **R1–R3 为阻断项**：不修正则 §12.2 的「同事务、唯一真源」不成立。
+
+| # | 等级 | 风险 | 证据 / 触发条件 | 修正（已并入方案） |
+|---|---|---|---|---|
+| R1 | 高·阻断 | 「同事务写审计」不成立：审计可能落在独立平台库 | `action_executor.py` L239-242 `resolve_audit_data_source`；L2914-2916 注释明确「审计可能落在平台库，业务事务在应用库」 | 删除 §12.2.3 的「同事务」表述；改为「业务提交后 best-effort 写入审计库，失败置 `status=pending/failed` 由既有补偿重试」。跨库不承诺原子性 |
+| R2 | 高·阻断 | 双层写入导致重复审计：`apply_state` → `TransitionService.apply`，若两处都写会各写一遍 | §12.2.3 步骤 2 与步骤 3 同时要求写审计 | 唯一写入点收敛到 `TransitionService.apply`（状态列 + `extra_fields` + determinations 输出）；`apply_state` 只负责读取与编排，不再写审计；`MetaRepository` 只负责非状态字段。三者共用 `change_set_id`，写前按 `(object_type, object_id, change_set_id, field_name)` 去重 |
+| R3 | 高·阻断 | 既有审计落点不一致：`AuditInterceptor` 写 `context.data_source`，`ActionExecutor` 写 `audit_ds` | `audit_interceptor.py` L90（`AuditService(context.data_source)`）vs `action_executor.py` L324（`AuditService(self.audit_ds)`） | T5 前置修复：两处统一走 `resolve_audit_data_source`。否则「字段历史写在哪、从哪查」取决于调用路径，直接违反单一事实 |
+| R4 | 高 | 收紧 `KNOWN_KEYS['audit']` 会让存量 30+ 个 `audit:` 块的未知子键变成 ERROR | `meta/schemas/*.yaml` 中 `^audit:` 已 30+ 处，当前子键完全未校验 | 先跑一次只读盘点并生成基线（沿用 `.declaration_baseline.json` 机制），再升 ERROR；禁止一步到位 |
+| R5 | 中 | 保留期默认值变更会静默改动存量行为：`_parse_retention_months` 缺省 18，若变成权威，声明了 `audit:` 的对象会从 category 的 12/24/3 月统一变成 18 月 | `yaml_loader.py` L714-726 | 缺省改为 `None`（继承 category），仅显式 `retention_months` 才覆盖；`resolve_retention` 用「显式 > category」两级 |
+| R6 | 中 | `_fetch_row` 扩展列可能选中虚拟/派生字段（`updated_at`/`created_by` 由 `audit_aspect` 虚拟计算，无物理列）导致 SQL 报错 | `audit_aspect` 的 virtual 字段设计；`sql_adapters.py` L480-556 已有同类防护 | 跟踪列与谓词列必须先经 YAML `db_column` 解析，并排除 `storage=virtual` / `source_of_truth` 字段；取不到物理列则跳过并告警 |
+| R7 | 中 | T6 上线后存量单据可能「无路可走」：判别字段为空或历史值与谓词不匹配 → 动作 fail-closed | 与 §8「声明演进与在途数据」同源 | 仅允许新对象/新声明使用 `applies_when`；上线前用 `migration_registry.py --check` + 判别字段空值盘点；空值对象提供一次性数据修复脚本 |
+| R8 | 中 | 一致性测试生成器需构造满足谓词的记录；虚拟字段会让内存库无对应列 | `transition_conformance.py` 用内存 SQLite `dry_run` | fixture 只写 `fields` 中 physical 列；谓词字段必须 physical，否则加载期 ERROR（与 R6 同一条约束） |
+| R9 | 中 | 写放大：每次状态动作多 1 次 SELECT + N 行审计；SQLite 写锁与异步 worker 压力 | 状态动作高频（审批/过账） | 只在 `changed_only` 且命中跟踪字段时写；批量插入；先在 2 个对象试点量化行数与耗时，再全量铺开 |
+| R10 | 低 | `meta_repository` 默认写审计会污染迁移/种子日志（操作人 `system`） | 迁移脚本共用仓储 | 迁移/种子显式 `audit=False`；`platform_check` 增加「迁移目录调用仓储必须显式声明 audit」的检查 |
+| R11 | 低 | 新错误码可能绕过 `error_mapping` 覆盖率检查（AST 只扫服务侧） | P4-3 的 `error_mapping` 扫描范围 | 把 `E_TRANSITION_*` 纳入映射表并补一条用例，确保 400/409 有断言 |
+| R12 | 低 | `rules↔transitions` 检查对「多变体、不同 to」收紧时可能误伤存量对象 | 新特性，存量无变体 | 检查器只对「声明了 `applies_when` 的对象」启用该分支；其余保持现状 |
+
+#### 12.7.1 覆盖边界（防止 T5 无界扩张）
+
+T5 只承诺覆盖两条写入路径：`apply_state` / `TransitionService` 与 `MetaRepository`。
+直接拼 SQL 的服务（存量 raw SQL 路径）**不在本次范围**，但需要用检查器登记为已知缺口：
+- `platform_check` 新增 AST 扫描：服务文件出现 `INSERT INTO` / `UPDATE <table> SET` 且方法内无审计调用 → WARN 并输出对象清单；
+- 清单进入 `meta/config/platform_baseline.json`，只允许缩小，不允许扩大。
+
+#### 12.7.2 复核结论
+
+- §12.2 的「同事务」与「两处都写审计」必须按 R1/R2 修正后才能实施；
+- R3 是既有缺陷，若不与 T5 一起修，「字段级历史」会出现两个存储落点；
+- 其余为实施期控制项，不改变方案骨架。
+
+**建议：R1/R2/R3/R5 先改文本与设计，再按 §12.4 开工。**
+
+### 12.8 实现台账与验收结论（2026-11-23）
+
+#### 12.8.1 提交
+
+| 顺序 | 批次 | commit | 主要内容 |
+|---|---|---|---|
+| 1 | P4-5c-1 | `32b5d2d4` | `transition_engine`：`applies_when` 解析、`build_index` 返回候选列表、`select_transition`、`check_applies_when` 5 条校验、`E_TRANSITION_AMBIGUOUS` / `E_TRANSITION_CONTEXT_MISSING` |
+| 2 | P4-5c-2 | `e15081b5` | `apply_state` / `TransitionService.resolve` / `generic_action._predicate_row` 接线；`transition_conformance` 按变体种子建表；`error_mapping` 409/400；`platform_check` 多变体禁写 `to_state` |
+| 3 | P4-5b-1 | `2911d99f` | `declaration_schema.KNOWN_KEYS` 登记 `audit` / `audit.action` / `audit.history` 与形态校验；`declaration_consumers` 登记；`yaml_loader._parse_retention_months` 缺省 None；`AuditConfig.retention_months`；`AuditService.resolve_retention` |
+| 4 | P4-5b-2 | `10524da6` | `TransitionService.apply` 唯一写入点（`_write_field_audit`）；`audit_field_policy`（`resolve_tracking` / `select_changes`）；`AuditInterceptor` 与 `ActionExecutor` 统一走 `resolve_audit_data_source` |
+| 5 | P4-5b-3 | `06edfada` | `MetaRepository.query(offset=)`、`insert/update_allowed` 默认审计与 `audit=False`；`MetaRepository._write_audit`；`test_meta_repository` 新增 offset / 审计 3 项 |
+
+#### 12.8.2 验收证据
+
+| 项 | 结果 |
+|---|---|
+| `test_transition_variants.py` | 15 项通过（变体选择、上下文缺失、无命中、重叠/混用加载期拒绝、dry_run、端到端写入） |
+| `transition_conformance` | 全量对象按变体生成成功边，0 失败 |
+| `test_meta_repository.py` / `test_field_history.py` / `test_audit_declaration.py` | 29 项通过 |
+| 关联回归（audit / state_action / transition） | 107 项通过、12 项跳过、Exit 0 |
+| `platform_check --strict --json` | `error_count = 0` |
+
+#### 12.8.3 与风险修正项的对应
+
+| 风险 | 落地情况 |
+|---|---|
+| R1 跨库不承诺原子 | 审计写入失败仅 `logger.warning`，不回滚业务 |
+| R2 写入点唯一 | 状态动作只在 `TransitionService.apply` 写；`apply_state` 只编排 |
+| R3 落点不一致 | `AuditInterceptor` / `ActionExecutor` / `TransitionService` / `MetaRepository` 统一 `resolve_audit_data_source` |
+| R4 存量 `audit` 未知子键 | `KNOWN_KEYS['audit']` 保留 legacy 键（`strategy/fields/description`），存量不破坏 |
+| R5 保留期缺省 | `retention_months` 缺省 `None` 继承 category，仅显式值覆盖 |
+| R6 虚拟列 | 跟踪列经 `select_changes` 只处理实际写入键；谓词列经 `db_column` 解析 |
+| R9 写放大 | 仅 `changed_only` 命中且值确实变化才写，同一动作共享 `change_set_id` |
+| R11 错误码映射 | `E_TRANSITION_AMBIGUOUS` → 409、`E_TRANSITION_CONTEXT_MISSING` → 400 已注册 |
+
+#### 12.8.4 后续候选（本次未做）
+
+- R10 的检查器项：`platform_check` 尚未新增「迁移目录调用仓储必须显式 `audit=False`」的 AST 检查。
+- §12.7.1 的存量 raw SQL 盘点器（`INSERT INTO` / `UPDATE ... SET` 无审计调用 → WARN + 基线）尚未实现。
+- R7 的在途数据盘点脚本（判别字段空值一次性修复）依赖真实上线对象，当前无声明 `applies_when` 的业务对象，暂不执行。
