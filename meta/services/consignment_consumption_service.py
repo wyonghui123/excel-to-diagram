@@ -23,6 +23,7 @@ from meta.core.document_lifecycle import (
     DocumentLifecycleService,
     LifecycleHooks,
 )
+from meta.core.meta_repository import MetaRepository
 from meta.core.tenant_sql_guard import apply_tenant_scope
 from meta.core.transition_service import TransitionConflict, TransitionService
 from meta.services.inventory_guard_service import InventoryError
@@ -227,27 +228,38 @@ class ConsignmentConsumptionService:
         consumption_no = self._allocate_no(consumption_date)
 
         with self.ds.transaction():
-            cur = self.ds.execute(
-                'INSERT INTO consignment_consumptions '
-                '(consumption_no, org_id, supplier_party_id, consumption_date, '
-                ' status, source_doc_type, source_doc_id, idempotency_key, '
-                ' remark, created_at, updated_at) '
-                "VALUES (?, ?, ?, ?, 'draft', ?, ?, ?, ?, ?, ?)",
-                [consumption_no, org_id, supplier_id, consumption_date,
-                 payload.get('source_doc_type'), payload.get('source_doc_id'),
-                 idem, payload.get('remark'), _now(), _now()])
-            header_id = cur.lastrowid
+            header_id = MetaRepository(
+                self.ds, 'consignment_consumption').insert({
+                    'consumption_no': consumption_no,
+                    'org_id': org_id,
+                    'supplier_party_id': supplier_id,
+                    'consumption_date': consumption_date,
+                    'status': STATUS_DRAFT,
+                    'source_doc_type': payload.get('source_doc_type'),
+                    'source_doc_id': payload.get('source_doc_id'),
+                    'idempotency_key': idem,
+                    'remark': payload.get('remark'),
+                    'created_at': _now(),
+                    'updated_at': _now(),
+                })
+            line_repo = MetaRepository(self.ds, 'consignment_consumption_line')
             for index, line in enumerate(prepared, start=1):
-                self.ds.execute(
-                    'INSERT INTO consignment_consumption_lines '
-                    '(consignment_id, line_no, item_id, uom_id, qty, lot_no, '
-                    ' serial_no, location_id, target_type, target_ref_id, '
-                    ' unit_price, amount, created_at, updated_at) '
-                    'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?)',
-                    [header_id, index, line['item_id'], line['uom_id'],
-                     line['qty'], line.get('lot_no'), line.get('serial_no'),
-                     line['location_id'], line['target_type'],
-                     line.get('target_ref_id'), _now(), _now()])
+                line_repo.insert({
+                    'consignment_id': header_id,
+                    'line_no': index,
+                    'item_id': line['item_id'],
+                    'uom_id': line['uom_id'],
+                    'qty': line['qty'],
+                    'lot_no': line.get('lot_no'),
+                    'serial_no': line.get('serial_no'),
+                    'location_id': line['location_id'],
+                    'target_type': line['target_type'],
+                    'target_ref_id': line.get('target_ref_id'),
+                    'unit_price': 0,
+                    'amount': 0,
+                    'created_at': _now(),
+                    'updated_at': _now(),
+                })
 
         header = self._load_header(header_id)
         logger.info('[consignment] 创建消耗单 %s（%s 行）',

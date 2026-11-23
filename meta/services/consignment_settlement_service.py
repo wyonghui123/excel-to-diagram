@@ -16,6 +16,7 @@ import logging
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
+from meta.core.meta_repository import MetaRepository
 from meta.core.tenant_sql_guard import apply_tenant_scope
 from meta.core.state_action import apply_state
 
@@ -251,23 +252,30 @@ class ConsignmentSettlementService:
         total_amount = computed['total_amount']
 
         with self.ds.transaction():
-            cur = self.ds.execute(
-                'INSERT INTO consignment_settlements '
-                '(settlement_no, org_id, supplier_party_id, currency_id, '
-                ' period_start, period_end, frequency, total_qty, total_amount, '
-                ' status, created_at, updated_at) '
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?)",
-                [settlement_no, org_id, supplier_id,
-                 payload.get('currency_id'), period_start, period_end,
-                 frequency, total_qty, total_amount, _now(), _now()])
-            settlement_id = cur.lastrowid
+            settlement_id = MetaRepository(
+                self.ds, 'consignment_settlement').insert({
+                    'settlement_no': settlement_no,
+                    'org_id': org_id,
+                    'supplier_party_id': supplier_id,
+                    'currency_id': payload.get('currency_id'),
+                    'period_start': period_start,
+                    'period_end': period_end,
+                    'frequency': frequency,
+                    'total_qty': total_qty,
+                    'total_amount': total_amount,
+                    'status': STATUS_DRAFT,
+                    'created_at': _now(),
+                    'updated_at': _now(),
+                })
+            line_repo = MetaRepository(self.ds, 'consignment_settlement_line')
             for index, row in enumerate(rows, start=1):
-                self.ds.execute(
-                    'INSERT INTO consignment_settlement_lines '
-                    '(settlement_id, line_no, consumption_line_id, '
-                    ' created_at, updated_at) VALUES (?, ?, ?, ?, ?)',
-                    [settlement_id, index, _to_int(row.get('id')),
-                     _now(), _now()])
+                line_repo.insert({
+                    'settlement_id': settlement_id,
+                    'line_no': index,
+                    'consumption_line_id': _to_int(row.get('id')),
+                    'created_at': _now(),
+                    'updated_at': _now(),
+                })
 
         header = self._load_header(settlement_id)
         logger.info('[consignment] 生成结算单 %s（%s 行）',
