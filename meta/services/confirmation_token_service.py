@@ -1,0 +1,163 @@
+# -*- coding: utf-8 -*-
+"""[P3-1b 2026-11-23] 动作二次确认令牌（服务端记录制，spec §15 A′）。
+
+单一事实源：
+- 动作是否需要确认 → BO YAML ``action_runtime.confirmation``（本模块不判断）；
+- 确认是否已发生且未使用 → ``action_confirmations`` 行（本模块是唯一读写方）；
+- 绑定的目标与参数 → ``params_digest``（canonical JSON + sha256，重新计算比对）。
+
+令牌是不透明 uuid，不内嵌任何声明；消费用单条 CAS，天然一次性且多实例安全。
+"""
+import hashlib
+import json
+import logging
+import sqlite3
+import uuid
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any, Dict, Optional
+
+from meta.core.db_path import get_meta_db_path
+
+logger = logging.getLogger(__name__)
+
+#: 默认有效期（秒）：够用户看清确认弹窗，又不至于长期悬空
+DEFAULT_TTL_SECONDS = 300
+
+#: 同一用户同一动作未使用令牌上限（防刷）
+MAX_UNUSED_PER_USER = 3
+
+
+class ConfirmationError(ValueError):
+    """确认令牌相关失败；``code`` 为对外错误码（spec §15.4.4）。"""
+
+    def __init__(self, code: str, message: str):
+        super().__init__(message)
+        self.code = code
+        self.message = message
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _iso(moment: datetime) -> str:
+    """统一存本地无时区字符串（与既有表 DATETIME 列一致）。"""
+    return moment.strftime('%Y-%m-%d %H:%M:%S')
+
+
+def canonical_digest(target_type: Optional[str], target_id: Any,
+                     params: Optional[Dict[str, Any]] = None) -> str:
+    """目标与关键参数的唯一摘要；签发与校验必须调用本函数（SSOT）。"""
+    payload = {
+        'target_type': target_type or '',
+        'target_id': '' if target_id is None else str(target_id),
+        'params': params or {},
+    }
+    text = json.dumps(payload, sort_keys=True, ensure_ascii=False,
+                      separators=(',', ':'), default=str)
+    return hashlib.sha256(text.encode('utf-8')).hexdigest()
+
+
+def _connect(db_path=None) -> sqlite3.Connection:
+    path = Path(db_path or get_meta_db_path())
+    conn = sqlite3.connect(str(path), timeout=10)
+    conn.row_factory = sqlite3.Row
+    return conn
+
+
+def issue(action_ref: str, target_id: Any, user_id: str,
+          target_type: Optional[str] = None,
+          params: Optional[Dict[str, Any]] = None,
+          ttl_seconds: int = DEFAULT_TTL_SECONDS,
+          db_path=None) -> Dict[str, Any]:
+    """签发一次性确认令牌；调用方必须先校验"该动作确实需要确认"。"""
+    if not action_ref or target_id in (None, '') or not user_id:
+        raise ConfirmationError(
+            'confirmation_invalid', '签发确认令牌需要 action_ref / target_id / user_id')
+
+    now = _now()
+    expires = now + timedelta(seconds=ttl_seconds)
+    token = uuid.uuid4().hex
+    conn = _connect(db_path)
+    try:
+        unused = conn.execute(
+            'SELECT COUNT(*) FROM action_confirmations '
+            'WHERE issued_by=? AND action_ref=? AND consumed_at IS NULL AND expires_at>?',
+            (user_id, action_ref, _iso(now))).fetchone()[0]
+        if unused >= MAX_UNUSED_PER_USER:
+            raise ConfirmationError(
+                'confirmation_rate_limited', '未使用的确认令牌过多，请先完成或等待过期')
+        conn.execute(
+            'INSERT INTO action_confirmations '
+            '(id, action_ref, target_type, target_id, params_digest, issued_by, issued_at, expires_at) '
+            'VALUES (?,?,?,?,?,?,?,?)',
+            (token, action_ref, target_type, str(target_id),
+             canonical_digest(target_type, target_id, params),
+             user_id, _iso(now), _iso(expires)))
+        conn.commit()
+    finally:
+        conn.close()
+
+    return {
+        'token': token,
+        'expires_at': _iso(expires),
+        'action_ref': action_ref,
+        'target_id': str(target_id),
+    }
+
+
+def consume(token: str, action_ref: str, user_id: str,
+            target_type: Optional[str] = None,
+            target_id: Any = None,
+            params: Optional[Dict[str, Any]] = None,
+            db_path=None) -> Dict[str, Any]:
+    """校验并消费令牌（CAS 一次性）；失败抛 ConfirmationError。"""
+    if not token:
+        raise ConfirmationError(
+            'confirmation_required', '该动作需要二次确认，请先获取确认令牌')
+
+    now = _iso(_now())
+    conn = _connect(db_path)
+    try:
+        row = conn.execute(
+            'SELECT * FROM action_confirmations WHERE id=?', (token,)).fetchone()
+        if not row:
+            raise ConfirmationError('confirmation_invalid', '确认令牌不存在')
+        if row['issued_by'] != user_id:
+            raise ConfirmationError('confirmation_invalid', '确认令牌不属于当前用户')
+        if row['action_ref'] != action_ref:
+            raise ConfirmationError('confirmation_mismatch', '确认令牌与动作不匹配')
+        if str(row['target_id']) != str(target_id):
+            raise ConfirmationError('confirmation_mismatch', '确认令牌与目标对象不匹配')
+        expected = canonical_digest(target_type or row['target_type'], target_id, params)
+        if row['params_digest'] != expected:
+            raise ConfirmationError('confirmation_mismatch', '确认令牌与参数不匹配')
+        if row['consumed_at']:
+            raise ConfirmationError('confirmation_consumed', '确认令牌已被使用')
+        if row['expires_at'] <= now:
+            raise ConfirmationError('confirmation_expired', '确认令牌已过期')
+
+        cursor = conn.execute(
+            'UPDATE action_confirmations SET consumed_at=?, consumed_by=? '
+            'WHERE id=? AND consumed_at IS NULL AND expires_at>?',
+            (now, user_id, token, now))
+        conn.commit()
+        if cursor.rowcount != 1:
+            raise ConfirmationError('confirmation_consumed', '确认令牌已被使用或已过期')
+        return dict(row)
+    finally:
+        conn.close()
+
+
+def purge_expired(keep_days: int = 7, db_path=None) -> int:
+    """清理过期且已消费/已过期的历史行；返回删除行数。"""
+    threshold = _iso(_now() - timedelta(days=keep_days))
+    conn = _connect(db_path)
+    try:
+        cursor = conn.execute(
+            'DELETE FROM action_confirmations WHERE expires_at < ?', (threshold,))
+        conn.commit()
+        return cursor.rowcount
+    finally:
+        conn.close()

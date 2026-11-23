@@ -90,6 +90,46 @@ def _build_user_context() -> Dict[str, Any]:
     }
 
 
+# [P3-1b 2026-11-23] 二次确认令牌签发（spec §15）
+# 静态段 /_confirm_token 优先匹配，不会被 <path:action_id> 吞掉。
+@bo_action_bp.route('/_confirm_token/<path:action_ref>', methods=['POST'])
+def issue_confirm_token(action_ref: str):
+    """为声明了 confirmation: required 的动作签发一次性令牌。
+
+    是否需要确认只读 registry（源自 BO YAML），不接受调用方自述。
+    """
+    user = get_current_user()
+    if not user:
+        return error_response('请先登录后再操作', error_code='unauthorized', status=401)
+
+    meta = bo_action_registry.get(action_ref)
+    if not meta:
+        return error_response(f'未知的操作：{action_ref}',
+                              error_code='action_not_found', status=404)
+    if meta.confirmation != 'required':
+        return error_response('该动作未声明需要二次确认',
+                              error_code='confirmation_not_required', status=400)
+
+    body = request.get_json(silent=True) or {}
+    target_id = body.get('target_id')
+    if target_id in (None, ''):
+        return error_response('缺少 target_id',
+                              error_code='confirmation_invalid', status=400)
+
+    from meta.services.confirmation_token_service import ConfirmationError, issue
+    try:
+        result = issue(
+            action_ref=action_ref,
+            target_id=target_id,
+            user_id=user.get('user_id'),
+            target_type=body.get('target_type') or meta.object_type,
+            params=body.get('params'),
+        )
+    except ConfirmationError as exc:
+        return error_response(exc.message, error_code=exc.code, status=400)
+    return ok(result, message='确认令牌已签发')
+
+
 @bo_action_bp.route('/<path:action_id>', methods=['GET', 'POST', 'PUT', 'DELETE'])
 def execute_action(action_id: str):
     """
