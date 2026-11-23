@@ -206,6 +206,7 @@ def apply_state(data_source, object_type: str, table: str, action: str,
                 updated_at_column: Optional[str] = 'updated_at',
                 dry_run: bool = False,
                 record: Optional[Mapping[str, Any]] = None,
+                audit: bool = True,
                 transitions: Optional[Iterable[Any]] = None) -> Dict[str, Any]:
     """按声明执行一次状态迁移；返回执行计划 / 迁移结果。
 
@@ -213,6 +214,7 @@ def apply_state(data_source, object_type: str, table: str, action: str,
     由 TransitionService 从 YAML 加载（避免第二处真源）。
     `record` 为调用方已读记录快照；用于状态机变体（applies_when）选择并
     避免重复查询，缺失的列仍由本模块补齐读取。
+    `audit=False` 只允许迁移/种子脚本显式关闭字段级审计（R10）。
     """
     service = TransitionService(
         data_source, object_type, table,
@@ -311,6 +313,12 @@ def apply_state(data_source, object_type: str, table: str, action: str,
         merged_fields = dict(extra_fields or {})
         merged_fields.update(derived)
 
+        # [P4-5b] 审计需要写入字段的旧值：与状态读取合并为尽量少的 SELECT
+        if not dry_run and merged_fields:
+            missing = [name for name in merged_fields if name not in row]
+            if missing:
+                row.update(_fetch_row(data_source, table, missing, record_id))
+
         # [P4-2 T7] dry_run 只返回计划：不 CAS、不执行 effects、不投递事件
         if dry_run:
             return {
@@ -330,7 +338,8 @@ def apply_state(data_source, object_type: str, table: str, action: str,
         return service.apply(action, record_id, from_state=from_state,
                              extra_sets=merged_fields, effects=scheduled,
                              expected_version=expected_version,
-                             version_column=version_column, record=row)
+                             version_column=version_column, record=row,
+                             audit=audit, reason_code=reason_code)
     except TransitionConflict as exc:
         if error_factory is not None:
             raise error_factory(exc)

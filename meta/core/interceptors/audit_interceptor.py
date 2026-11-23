@@ -85,9 +85,15 @@ class AuditInterceptor(Interceptor):
         self._structured_logger = structured_logger or StructuredLogger()
     
     def _get_audit_service(self, context: ActionContext) -> AuditService:
-        """获取审计服务实例"""
+        """获取审计服务实例
+
+        [P4-5b R3] 审计读写恒走平台库：与 `AuditLogger` 同样经过
+        `resolve_audit_data_source`，避免「字段历史写在哪 / 从哪查」随调用路径漂移。
+        """
         if self._audit_service is None:
-            self._audit_service = AuditService(context.data_source)
+            from meta.core.datasource import resolve_audit_data_source
+            self._audit_service = AuditService(
+                resolve_audit_data_source(context.data_source))
         return self._audit_service
     
     def before_action(self, context: ActionContext) -> None:
@@ -531,21 +537,13 @@ class AuditInterceptor(Interceptor):
 
     def _get_fields_to_log(self, meta_object, old_data: Dict, new_data: Dict, 
                           config: AuditActionConfig) -> List[str]:
-        """获取需要记录的字段列表"""
-        all_fields = [f.id for f in meta_object.fields]
-        
-        if config.fields == 'all':
-            fields = all_fields
-        elif config.fields == 'changed_only':
-            fields = list(set(list(old_data.keys()) + list(new_data.keys())))
-            fields = [f for f in fields if f in all_fields]
-        elif config.fields == 'business_only':
-            system_fields = {'id', 'created_at', 'updated_at', 'version', 'is_deleted'}
-            fields = [f for f in all_fields if f not in system_fields]
-        else:
-            fields = all_fields
-        
-        if config.exclude:
-            fields = [f for f in fields if f not in config.exclude]
-        
+        """获取需要记录的字段列表（[P4-5b] 与状态动作路径共用策略）"""
+        from meta.core import audit_field_policy
+
+        tracking = audit_field_policy.tracking_from_config(config)
+        fields = audit_field_policy.resolve_field_names(
+            tracking, [f.id for f in meta_object.fields])
+        if tracking.mode == 'changed_only':
+            touched = set(old_data) | set(new_data)
+            fields = [name for name in fields if name in touched]
         return fields
