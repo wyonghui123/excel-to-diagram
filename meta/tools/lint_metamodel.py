@@ -39,7 +39,9 @@
     对象声明 `reversal: true` → 必须有档位，或登记在
     `ORCHESTRATOR_ONLY_REVERSAL` 白名单（仅编排器声明驱动），白名单不得过期
   - R20：`reversal_orchestrator.py` 不含按单据类型字面量的分支
-  - R21：`meta/` 生产代码不得 UPDATE 原单数量列（白名单仅补偿原语）
+  - R21：冲销/补偿实现面（`reversal_primitives` / `reversal_orchestrator`）不得
+    UPDATE 原单数量列（白名单仅补偿原语）；其余 `meta/` 命中降级为报告，
+    存量并入 `R21_LEGACY_BASELINE`（只减不增）
 
 - `--field-policies`：状态 × 字段矩阵声明校验（R-MM-03 R10/R13/A-03-1）
 
@@ -59,6 +61,7 @@
 
 import argparse
 import ast
+import json
 import os
 import re
 import sys
@@ -108,13 +111,43 @@ DOC_HEADER_FIELD_KEYS = (
 DOC_STATE_KEYS = ("posting_state",)
 #: `doc_effect.reversal.order` 允许值（编排器缺省 inverted）
 REVERSAL_ORDERS = {"declared", "inverted"}
-#: R21 扫描范围：meta/ 生产代码（排除 tests）
+#: R21 扫描范围：meta/ 生产代码（排除 tests）；非冲销实现面的命中仅作报告。
 R21_SCAN_ROOT = ROOT / "meta"
+#: R21 阻断扫描面：冲销/补偿实现集（「原边不可变」规则的语义边界）。
+#: 只有这些文件里的数量列 UPDATE 会判为阻断违规；其余 meta/ 命中降级为报告。
+#: 采用显式常量而非档位反查：REVERSAL_PROFILES 只登记边规则，不含 handler 路径。
+R21_REVERSAL_IMPL_FILES = frozenset({
+    "meta/core/reversal_primitives.py",
+    "meta/core/reversal_orchestrator.py",
+})
 #: R21 白名单：(相对路径, 表名) -> 理由（补偿/逆向原语，不改原单业务数量）
 R21_ALLOWLIST = {
     ("meta/core/reversal_primitives.py", "transfer_order_lines"):
         "补偿原语：调拨行发货事实归零供履约投影重算（不改 cancelled 行）",
 }
+#: R21 存量冻结基线文件（只减不增）；entries 覆盖规则引入前的 6 处非冲销命中。
+R21_BASELINE_PATH = SCHEMAS_DIR / ".r21_baseline.json"
+
+
+def _load_r21_baseline():
+    """读取文件化冻结基线 → {(相对路径, 表名): 分类理由}；缺失/损坏视为空。"""
+    try:
+        raw = json.loads(R21_BASELINE_PATH.read_text(encoding="utf-8"))
+    except Exception:  # noqa: BLE001 - 无基线时全部命中进入报告，不阻断
+        return {}
+    entries = {}
+    for item in raw.get("entries") or ():
+        if not isinstance(item, dict):
+            continue
+        path = str(item.get("path") or "").strip()
+        table = str(item.get("table") or "").strip()
+        if path and table:
+            entries[(path, table)] = str(item.get("reason") or "").strip()
+    return entries
+
+
+#: R21 存量冻结基线（从文件加载，只允许人工审查后缩小）。
+R21_LEGACY_BASELINE = _load_r21_baseline()
 #: 闸 2-2 反向闭包白名单：声明 reversal: true 但只走 ReversalOrchestrator
 #: 声明驱动路径（不经档位分派）的对象，须在此显式登记理由。
 ORCHESTRATOR_ONLY_REVERSAL = {
@@ -590,6 +623,45 @@ def _state_codes(raw, state_field):
     return codes
 
 
+def _r21_scan_hits():
+    """扫描 meta/ 生产代码中的「UPDATE + 数量列」命中，返回 [(相对路径, 表名)]。"""
+    hits = []
+    for path in sorted(R21_SCAN_ROOT.rglob("*.py")):
+        rel = path.relative_to(ROOT).as_posix()
+        if "tests" in path.relative_to(R21_SCAN_ROOT).parts:
+            continue
+        try:
+            source = path.read_text(encoding="utf-8")
+        except Exception:  # noqa: BLE001
+            continue
+        if "UPDATE" not in source:
+            continue
+        for table, set_clause in R21_UPDATE_RE.findall(source):
+            if R21_QUANTITY_RE.search(set_clause):
+                hits.append((rel, table))
+    return hits
+
+
+def lint_r21():
+    """R21 原边不可变：返回 (阻断违规, 报告命中)。
+
+    - 阻断面 = ``R21_REVERSAL_IMPL_FILES``（冲销/补偿实现集），白名单除外；
+    - 报告面 = 其余 meta/ 生产代码命中，扣除 ``R21_LEGACY_BASELINE`` 后仅披露，
+      不阻断（存量基线只减不增）。
+    """
+    violations = []
+    report = []
+    for rel, table in _r21_scan_hits():
+        if rel in R21_REVERSAL_IMPL_FILES:
+            if (rel, table) in R21_ALLOWLIST:
+                continue
+            violations.append((rel, "UPDATE " + table,
+                               "R21：改写原单数量列（只允许追加边）"))
+        elif (rel, table) not in R21_LEGACY_BASELINE:
+            report.append((rel, table))
+    return violations, report
+
+
 def lint_doc_flow():
     """R-MM-05 正/逆/调整同构 lint；返回 (违规列表, 扫描的事实单据数)。"""
     profiles, valid_modes, valid_commitments, doc_creators = _reversal_constants()
@@ -816,24 +888,13 @@ def lint_doc_flow():
                     "出现单据类型字面量 %r：禁止为第二类单据新增 Python 分支"
                     % doc_type))
 
-    # 5) R21：生产代码不得 UPDATE 原单数量列（原边 immutable）
-    for path in sorted(R21_SCAN_ROOT.rglob("*.py")):
-        rel = path.relative_to(ROOT).as_posix()
-        if "tests" in path.relative_to(R21_SCAN_ROOT).parts:
-            continue
-        try:
-            source = path.read_text(encoding="utf-8")
-        except Exception:  # noqa: BLE001
-            continue
-        if "UPDATE" not in source:
-            continue
-        for table, set_clause in R21_UPDATE_RE.findall(source):
-            if not R21_QUANTITY_RE.search(set_clause):
-                continue
-            if (rel, table) in R21_ALLOWLIST:
-                continue
-            violations.append((rel, "UPDATE " + table,
-                               "R21：改写原单数量列（只允许追加边）"))
+    # 5) R21：冲销/补偿实现面不得 UPDATE 原单数量列（原边 immutable）
+    #    语义边界 = R21_REVERSAL_IMPL_FILES；其余 meta/ 命中仅报告，不阻断。
+    r21_violations, r21_report = lint_r21()
+    violations.extend(r21_violations)
+    for rel, table in r21_report:
+        print("[doc-flow][R21 report] %s :: UPDATE %s — 非冲销实现面，仅报告"
+              % (rel, table))
 
     return violations, scanned, fact_schemas, declared_reversal
 

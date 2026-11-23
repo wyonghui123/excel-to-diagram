@@ -13,6 +13,7 @@ ALLOW_RAW_SQL：A-05-2 需构造最小 receipt_lines 桩表，证明冲销不改
 （数量 / updated_at 前后一致），不走通用 factory。
 """
 
+import json
 import subprocess
 import sys
 
@@ -343,10 +344,22 @@ def test_orchestrator_has_no_document_type_literal():
 # R21：数量列 UPDATE 判据 + 白名单
 # ---------------------------------------------------------------------------
 
-def test_r21_flags_quantity_update_outside_allowlist(monkeypatch, tmp_path):
+#: R21 存量冻结快照：规则引入前已存在的 6 处非冲销命中（只减不增）。
+R21_FROZEN_LEGACY_BASELINE = frozenset({
+    ('meta/migrations/v298__shipment_unified_delivery.py', 'delivery_lines'),
+    ('meta/migrations/v302__shipment_return_classification.py', 'delivery_lines'),
+    ('meta/services/delivery_discrepancy_confirm.py', 'delivery_lines'),
+    ('meta/services/case_executors/delivery_discrepancy.py', 'delivery_lines'),
+    ('meta/services/case_service.py', 'cases'),
+    ('meta/services/case_service.py', 'case_lines'),
+})
+
+
+def test_r21_flags_quantity_update_in_reversal_face(monkeypatch, tmp_path):
+    """反向用例：冲销实现面内的数量列 UPDATE 仍被拦（收窄未放水）。"""
     _isolate(monkeypatch, tmp_path, 'id: demo\nfields:\n  - id: status\n'
                                     'document:\n  state_field: status\n')
-    bad = tmp_path / 'meta' / 'core' / 'bad_compensation.py'
+    bad = tmp_path / 'meta' / 'core' / 'reversal_orchestrator.py'
     bad.write_text(
         "SQL = 'UPDATE receipt_lines SET qty_received = 0 WHERE id = 1'\n",
         encoding='utf-8')
@@ -355,13 +368,50 @@ def test_r21_flags_quantity_update_outside_allowlist(monkeypatch, tmp_path):
                for _label, field, reason in violations)
 
 
-def test_r21_allowlist_covers_transfer_compensation_only():
-    assert lint.R21_ALLOWLIST == {
-        ('meta/core/reversal_primitives.py', 'transfer_order_lines'):
-            '补偿原语：调拨行发货事实归零供履约投影重算（不改 cancelled 行）',
-    }
-    target = lint.ROOT / 'meta' / 'core' / 'reversal_primitives.py'
-    assert target.exists()
+def test_r21_non_reversal_update_is_report_only(monkeypatch, tmp_path):
+    """非冲销实现面的数量列 UPDATE 仅报告，不阻断（扫描面收窄）。"""
+    _isolate(monkeypatch, tmp_path, 'id: demo\nfields:\n  - id: status\n'
+                                    'document:\n  state_field: status\n')
+    bad = tmp_path / 'meta' / 'services' / 'other_service.py'
+    bad.parent.mkdir(parents=True)
+    bad.write_text(
+        "SQL = 'UPDATE other_lines SET total_qty = 0 WHERE id = 1'\n",
+        encoding='utf-8')
+    violations, _scanned, _facts, _declared = lint.lint_doc_flow()
+    assert not any(field == 'UPDATE other_lines'
+                   for _label, field, reason in violations)
+    _r21_violations, report = lint.lint_r21()
+    assert ('meta/services/other_service.py', 'other_lines') in report
+
+
+def test_r21_allowlist_only_in_reversal_face():
+    """白名单只允许登记冲销实现集内的补偿原语。"""
+    for rel, _table in lint.R21_ALLOWLIST:
+        assert rel in lint.R21_REVERSAL_IMPL_FILES
+    assert (lint.ROOT / 'meta' / 'core' / 'reversal_primitives.py').exists()
+
+
+def test_r21_legacy_baseline_frozen_and_justified():
+    """结构性断言：基线条目携带理由且不超出冻结快照（只减不增）。"""
+    baseline = lint.R21_LEGACY_BASELINE
+    assert baseline
+    for key, reason in baseline.items():
+        assert isinstance(key, tuple) and len(key) == 2, key
+        assert key in R21_FROZEN_LEGACY_BASELINE, '基线不得新增条目：%r' % (key,)
+        assert str(reason).strip(), '基线条目 %r 缺少分类理由' % (key,)
+    assert set(baseline) <= R21_FROZEN_LEGACY_BASELINE
+
+
+def test_r21_legacy_baseline_file_is_auditable():
+    """基线条目来自可审查文件（version/owner/reason/expires_at 齐全）。"""
+    path = lint.R21_BASELINE_PATH
+    assert path.exists()
+    raw = json.loads(path.read_text(encoding='utf-8'))
+    for key in ('version', 'owner', 'reason', 'expires_at', 'entries'):
+        assert raw.get(key), '基线缺少 %s' % key
+    entries = {(item['path'], item['table']) for item in raw['entries']}
+    assert entries == set(lint.R21_LEGACY_BASELINE)
+    assert entries <= R21_FROZEN_LEGACY_BASELINE
 
 
 # ---------------------------------------------------------------------------

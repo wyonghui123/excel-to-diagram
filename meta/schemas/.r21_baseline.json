@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "generated_at": "2026-11-23",
+  "owner": "platform",
+  "reason": "R21 规则引入前已存在的非冲销数量列 UPDATE（业务投影 / 视图兼容触发器）；只允许缩小，不允许扩大。",
+  "expires_at": "2027-06-30",
+  "entries": [
+    {
+      "path": "meta/migrations/v298__shipment_unified_delivery.py",
+      "table": "delivery_lines",
+      "category": "view_compat_trigger",
+      "reason": "视图兼容层 INSTEAD OF UPDATE 触发器同步 planned_qty（迁移期）"
+    },
+    {
+      "path": "meta/migrations/v302__shipment_return_classification.py",
+      "table": "delivery_lines",
+      "category": "view_compat_trigger",
+      "reason": "视图兼容层 INSTEAD OF UPDATE 触发器重注册（迁移期）"
+    },
+    {
+      "path": "meta/services/delivery_discrepancy_confirm.py",
+      "table": "delivery_lines",
+      "category": "fact_projection",
+      "reason": "到货确认写收货事实：arrived_qty / rejected_qty 事实投影"
+    },
+    {
+      "path": "meta/services/case_executors/delivery_discrepancy.py",
+      "table": "delivery_lines",
+      "category": "business_disposition",
+      "reason": "差异关闭（backorder_close）计划量归零，业务处置非红冲"
+    },
+    {
+      "path": "meta/services/case_service.py",
+      "table": "cases",
+      "category": "derived_projection",
+      "reason": "案件合计重算：total_qty 派生投影"
+    },
+    {
+      "path": "meta/services/case_service.py",
+      "table": "case_lines",
+      "category": "derived_projection",
+      "reason": "行已处置量重算：qty_dispositioned 派生投影"
+    }
+  ]
+}
