@@ -115,6 +115,13 @@ class TransitionService:
         for effect in effects or ():
             effect()
 
+        # [P3-3] 状态变更统一投递：领域动作绕过 Kernel，按契约直接同事务入 outbox；
+        # 无契约（legacy / 应用未声明 events）时零查询跳过。
+        from meta.core.bo_status_event import emit_transition_event
+
+        emit_transition_event(self.data_source, self.object_type, self.table,
+                              record_id, from_state, target)
+
         logger.info('[transition] %s.%s id=%s %s -> %s',
                     self.object_type, action, record_id, from_state, target)
         return {

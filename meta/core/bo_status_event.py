@@ -134,3 +134,79 @@ def enqueue_bo_status_changed(
     return enqueue_event(
         data_source, contract, entity_id, payload, transaction_id,
         dedupe_key=dedupe_key)
+
+
+def _contract_registry():
+    """契约注册表读取点（独立可替换，便于测试隔离全局 monkeypatch）。"""
+    from meta.core.event_outbox import get_event_contract_registry
+
+    return get_event_contract_registry()
+
+
+def _app_id_for(object_type: str) -> str:
+    """BO → 应用 id 的映射读取点（独立可替换，同 `_contract_registry`）。"""
+    from meta.core.app_registry import get_app_id_for_bo
+
+    return get_app_id_for_bo(object_type)
+
+
+def emit_transition_event(
+    data_source,
+    object_type: str,
+    table_name: str,
+    entity_id: Any,
+    from_status: Any,
+    to_status: Any,
+    trigger: str = "after_update",
+) -> list:
+    """[P3-3] 状态迁移的统一投递入口（供 TransitionService 调用）。
+
+    与 `BoStatusInterceptor` 同一契约口径（`events.publish: bo.status_changed`），
+    区别只在于领域动作不经过 Kernel 的 ActionContext，因此在迁移落库后按
+    `object_type` 直接查契约、读后置行、同事务入队。
+
+    无契约时**零查询直接返回**（legacy 行为不变）；行不可读时仍按
+    `enqueue_bo_status_changed` 的既有口径入队（payload 只带 from/to）。
+    """
+    from meta.core.table_name_validator import validate_table_name
+
+    registry = _contract_registry()
+    if registry.is_empty:
+        return []
+    app_id = _app_id_for(object_type)
+    if not app_id:
+        return []
+    contracts = [
+        contract for contract in registry.publishers_for(
+            app_id, object_type, trigger)
+        if contract.name == BO_STATUS_CHANGED
+    ]
+    if not contracts:
+        return []
+
+    row = _load_row(data_source, validate_table_name(table_name), entity_id)
+    return [
+        enqueue_bo_status_changed(
+            data_source, contract, entity_id=entity_id, row=row,
+            from_status=str(from_status), to_status=str(to_status),
+            state_field=contract.state_field or STATUS_FIELD)
+        for contract in contracts
+    ]
+
+
+def _load_row(data_source, table: str, entity_id: Any) -> Optional[Dict[str, Any]]:
+    """读**写后**行（同一事务内可见）；失败返回 None（绑定方只带 from/to）。"""
+    try:
+        cursor = data_source.execute(
+            "SELECT * FROM {0} WHERE id = ?".format(table), [entity_id])
+        row = cursor.fetchone()
+        if not row:
+            return None
+        if isinstance(row, dict):
+            return dict(row)
+        columns = [desc[0] for desc in (cursor.description or [])]
+        return dict(zip(columns, row))
+    except Exception as exc:  # noqa: BLE001 - 行不可读不阻断迁移
+        logger.warning("[BoStatusEvent] 读后置行失败 %s id=%s: %s",
+                       table, entity_id, exc)
+        return None
