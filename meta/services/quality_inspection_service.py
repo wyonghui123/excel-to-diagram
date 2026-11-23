@@ -20,6 +20,7 @@ import uuid
 from datetime import date, datetime
 from typing import Any, Iterable, Mapping, Optional, Sequence
 
+from meta.core.meta_repository import MetaRepository
 from meta.core.state_action import apply_state
 from meta.services import quality_decision as decision
 from meta.services.quality_decision import QualityError
@@ -465,44 +466,64 @@ class QualityInspectionService:
         plan = dict(snapshot or {})
         plan_id = plan.get('plan_id')
         now = _now()
-        _exec(
-            self.conn,
-            'INSERT INTO inspections (inspection_no, inspection_type, source_doc_type, '
-            'source_doc_id, source_line_id, source_doc_no, source_key, org_id, item_id, '
-            'batch_id, serial_id, uom_id, lot_qty, quality_status_before, scope_type, '
-            'active_scope_key, sampling_method, sample_size, sample_qty_per_unit, '
-            'sample_uom, serial_disposition_mode, plan_id, plan_version, plan_priority, '
-            'plan_specificity_rank, matched_reason, policy_value, status, '
-            'inspection_date, created_at, created_by) '
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'full', ?, 1, ?, ?, "
-            "?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?)",
-            (inspection_no, inspection_type, source_doc_type, source_doc_id,
-             source_line_id, source_doc_no, source_key, org_id, item_id, batch_id,
-             serial_id, uom_id, float(lot), before, scope_type, active_key,
-             float(lot), sample_uom, serial_disposition_mode, plan_id,
-             plan.get('plan_version'), plan.get('priority'),
-             plan.get('specificity_rank'), plan.get('matched_reason'),
-             plan.get('policy_value'), business_date, now,
-             str(user_id) if user_id is not None else None))
-        row = _row(self.conn, 'SELECT last_insert_rowid()')
-        inspection_id = row[0]
+        # 生产环境 conn 为 DataSource（API / ReceiptService 传入），走平台审计；
+        # 单测夹具传裸 sqlite 连接，不具备审计写入能力（AuditService 需 DataSource）。
+        audit_enabled = hasattr(self.conn, 'insert')
+        inspection_id = MetaRepository(self.conn, 'inspection').insert({
+            'inspection_no': inspection_no,
+            'inspection_type': inspection_type,
+            'source_doc_type': source_doc_type,
+            'source_doc_id': source_doc_id,
+            'source_line_id': source_line_id,
+            'source_doc_no': source_doc_no,
+            'source_key': source_key,
+            'org_id': org_id,
+            'item_id': item_id,
+            'batch_id': batch_id,
+            'serial_id': serial_id,
+            'uom_id': uom_id,
+            'lot_qty': float(lot),
+            'quality_status_before': before,
+            'scope_type': scope_type,
+            'active_scope_key': active_key,
+            'sampling_method': 'full',
+            'sample_size': float(lot),
+            'sample_qty_per_unit': 1,
+            'sample_uom': sample_uom,
+            'serial_disposition_mode': serial_disposition_mode,
+            'plan_id': plan_id,
+            'plan_version': plan.get('plan_version'),
+            'plan_priority': plan.get('priority'),
+            'plan_specificity_rank': plan.get('specificity_rank'),
+            'matched_reason': plan.get('matched_reason'),
+            'policy_value': plan.get('policy_value'),
+            'status': 'pending',
+            'inspection_date': business_date,
+            'created_at': now,
+            'created_by': str(user_id) if user_id is not None else None,
+        }, audit=audit_enabled)
 
         snapshot_rows = list(lines) if lines is not None else (
             self._snapshot_lines(self._plan_lines(plan_id)) if plan_id else [])
+        line_repo = MetaRepository(self.conn, 'inspection_line')
         for line in snapshot_rows:
-            _exec(
-                self.conn,
-                'INSERT INTO inspection_lines (inspection_id, line_no, sample_no, '
-                'characteristic_id, characteristic_code, characteristic_name, '
-                'data_type, severity, is_required, target_value, lower_limit, '
-                'upper_limit, uom_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-                (inspection_id, line.get('line_no'), line.get('sample_no') or 1,
-                 line.get('characteristic_id'), line.get('characteristic_code'),
-                 line.get('characteristic_name'), line.get('data_type'),
-                 line.get('severity') or 'major',
-                 1 if line.get('is_required') is None else int(bool(line.get('is_required'))),
-                 line.get('target_value'),
-                 line.get('lower_limit'), line.get('upper_limit'), line.get('uom_id')))
+            line_repo.insert({
+                'inspection_id': inspection_id,
+                'line_no': line.get('line_no'),
+                'sample_no': line.get('sample_no') or 1,
+                'characteristic_id': line.get('characteristic_id'),
+                'characteristic_code': line.get('characteristic_code'),
+                'characteristic_name': line.get('characteristic_name'),
+                'data_type': line.get('data_type'),
+                'severity': line.get('severity') or 'major',
+                'is_required': (
+                    1 if line.get('is_required') is None
+                    else int(bool(line.get('is_required')))),
+                'target_value': line.get('target_value'),
+                'lower_limit': line.get('lower_limit'),
+                'upper_limit': line.get('upper_limit'),
+                'uom_id': line.get('uom_id'),
+            }, audit=audit_enabled)
 
         return {
             'inspection_id': inspection_id,
