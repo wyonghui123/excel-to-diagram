@@ -1225,19 +1225,22 @@ class ReceiptService:
                                rule='RC_STATE_INVALID')
 
         if header.get('source_doc_type') == SOURCE_TRANSFER_ORDER:
-            return self._post_transfer_order(header, actual_arrival_date)
+            return self._posted(header, self._post_transfer_order(
+                header, actual_arrival_date))
         if header.get('source_doc_type') == SOURCE_WORK_ORDER:
-            return self._post_work_order(header, actual_arrival_date)
+            return self._posted(header, self._post_work_order(
+                header, actual_arrival_date))
         if header.get('source_doc_type') == SOURCE_UNORDERED:
-            return self._post_unordered(header, actual_arrival_date)
+            return self._posted(header, self._post_unordered(
+                header, actual_arrival_date))
         # 逆向契约：过账动作由契约声明（方向 / 库存类型 / 边规则），不写来源分支
         contract = self._resolve_delivery_contract(header)
         if contract:
             if contract.get('line_bo') == 'delivery_line':
-                return self._post_reverse_delivery(
-                    header, contract, actual_arrival_date)
-            return self._post_reverse_receipt(
-                header, contract, actual_arrival_date)
+                return self._posted(header, self._post_reverse_delivery(
+                    header, contract, actual_arrival_date))
+            return self._posted(header, self._post_reverse_receipt(
+                header, contract, actual_arrival_date))
 
         doc_type = self._require_document_type(header.get('document_type_id'))
         category = doc_type['document_category']
@@ -1320,8 +1323,9 @@ class ReceiptService:
 
         logger.info('[receipt] posted id=%s lines=%s',
                     header['id'], len(checked))
-        return {'id': header['id'], 'status': STATUS_POSTED,
-                'idempotent': False, 'order_ids': sorted(order_ids)}
+        return self._posted(header, {
+            'id': header['id'], 'status': STATUS_POSTED,
+            'idempotent': False, 'order_ids': sorted(order_ids)})
 
     def _post_reverse_receipt(self, header: Dict[str, Any],
                               contract: Dict[str, Any],
@@ -1506,8 +1510,7 @@ class ReceiptService:
                 event_key='receipt:%s:post' % header['id'])
         # P6a-2 §11.5：成品按行 hu_no 装箱（仅成品行，组件在工单侧）
         self._register_receipt_hus(header)
-        # INV-2：完工收货是 P6c 唯一的组件消耗事件，按累计完工量核销组件承诺
-        self._fulfill_component_reservations(work_order['id'])
+        # INV-2：组件承诺核销统一由 post() 的 receipt.posted 全量派发完成
 
         logger.info('[receipt] posted work order id=%s work_order=%s lines=%s',
                     header['id'], work_order['id'], len(checked))
@@ -1551,21 +1554,36 @@ class ReceiptService:
         return {'id': header['id'], 'status': STATUS_POSTED,
                 'idempotent': False, 'order_ids': []}
 
-    def _fulfill_component_reservations(self, work_order_id: Any) -> None:
-        """发出完工过账事件，由承诺层按累计完工量核销组件预留。
+    def _posted(self, header: Dict[str, Any],
+                result: Dict[str, Any]) -> Dict[str, Any]:
+        """过账成功后的统一出口：先派发 receipt.posted，再返回结果。"""
+        self._dispatch_receipt_posted(header, result)
+        return result
 
-        预留层失败不阻断过账。
+    def _dispatch_receipt_posted(self, header: Dict[str, Any],
+                                 result: Dict[str, Any]) -> None:
+        """广播 receipt.posted（承诺核销 / 资产建卡等订阅方）。
+
+        订阅方异常只降级为告警，不回滚已完成的过账；无 work_order_id 时
+        承诺层自行 no-op（payload 不再假设工单来源）。
         """
+        payload: Dict[str, Any] = {
+            'data_source': self.ds,
+            'receipt_id': header.get('id'),
+            'source_doc_type': header.get('source_doc_type'),
+            'source_doc_id': header.get('source_doc_id'),
+            'reversal_of_receipt_id': header.get('reversal_of_receipt_id'),
+        }
+        work_order_id = result.get('work_order_id')
+        if work_order_id:
+            payload['work_order_id'] = work_order_id
+            payload['completed_qty'] = self._work_order_completed_qty(work_order_id)
         try:
+            from meta.services import asset_card_handlers  # noqa: F401 - 注册订阅
             from meta.services.commitment_handlers import dispatch
-            dispatch('receipt.posted', {
-                'data_source': self.ds,
-                'work_order_id': work_order_id,
-                'completed_qty': self._work_order_completed_qty(work_order_id),
-            })
-        except Exception as error:  # noqa: BLE001 - 承诺核销失败不阻断完工
-            logger.warning('[receipt] 工单 %s 组件承诺核销失败（跳过）: %s',
-                           work_order_id, error)
+            dispatch('receipt.posted', payload)
+        except Exception as error:  # noqa: BLE001 - 事件失败不阻断收货过账
+            logger.warning('[receipt] receipt.posted 派发失败（跳过）: %s', error)
 
     def _work_order_completed_qty(self, work_order_id: Any) -> float:
         """累计净完工量：只计已过账且未被红冲的完工收货单。"""

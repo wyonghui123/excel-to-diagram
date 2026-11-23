@@ -1094,3 +1094,152 @@ ui_view_config:
         label: 投运与退役
         type: fields
         fields: [commission_date, warranty_start, warranty_end, retirement_date, retirement_reason, note]
+
+# 生命周期动作运行期声明（P0-8a T8）：业务写入唯一入口 = AssetLifecycleService。
+# lifecycle_status 是投影，动作不接受该字段；事务边界由服务层自持。
+action_runtime:
+  - action_ref: equipment.create_from_receipt
+    handler: meta.services.asset_lifecycle_actions:create_from_receipt_handler
+    description: "收货过账后按 ASSET 行建卡（按数量/序列拆卡，幂等可重跑）"
+    permission: equipment:create
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      properties:
+        receipt_id: {type: integer}
+        delivery_id: {type: integer}
+        id: {type: integer}
+        asset_class: {type: string}
+        actor: {type: string}
+
+  - action_ref: equipment.create_from_inventory_issue
+    handler: meta.services.asset_lifecycle_actions:create_from_inventory_issue_handler
+    description: "领用出库事务（ISSUE_TO_ASSET）转资产建卡，必须已扣减库存"
+    permission: equipment:create
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      properties:
+        transaction_id: {type: integer}
+        inventory_txn_id: {type: integer}
+        id: {type: integer}
+        asset_class: {type: string}
+        actor: {type: string}
+
+  - action_ref: equipment.install
+    handler: meta.services.asset_lifecycle_actions:install_handler
+    description: "安装到位置（关闭旧使用期 + 新使用期 + 回写位置投影）"
+    permission: equipment:update
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      required:
+        - equipment_id
+        - location_id
+      properties:
+        equipment_id: {type: integer}
+        id: {type: integer}
+        location_id: {type: integer}
+        installed_at: {type: string}
+        installed_by: {type: string}
+        work_order_id: {type: integer}
+        source_type: {type: string}
+        reason_code: {type: string}
+        actor: {type: string}
+
+  - action_ref: equipment.dismantle
+    handler: meta.services.asset_lifecycle_actions:dismantle_handler
+    description: "拆卸（结束使用期 + 清空位置投影；无有效使用期时幂等返回）"
+    permission: equipment:update
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      required:
+        - equipment_id
+      properties:
+        equipment_id: {type: integer}
+        id: {type: integer}
+        dismantled_at: {type: string}
+        dismantled_by: {type: string}
+        reason_code: {type: string}
+        actor: {type: string}
+
+  - action_ref: equipment.commission
+    handler: meta.services.asset_lifecycle_actions:commission_handler
+    description: "投运（结论落安装记录事实，回写投运日期投影）"
+    permission: equipment:update
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      required:
+        - equipment_id
+      properties:
+        equipment_id: {type: integer}
+        id: {type: integer}
+        commissioned_at: {type: string}
+        commissioned_by: {type: string}
+        commission_result: {type: string}
+        commission_note: {type: string}
+        actor: {type: string}
+
+  - action_ref: equipment.capitalize
+    handler: meta.services.asset_lifecycle_actions:capitalize_handler
+    description: "资本化（前置：已投运且结论 pass/conditional；可同时登记财务关联）"
+    permission: equipment:update
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      required:
+        - equipment_id
+      properties:
+        equipment_id: {type: integer}
+        id: {type: integer}
+        capitalized_cost: {type: number}
+        capitalization_date: {type: string}
+        external_system: {type: string}
+        external_asset_id: {type: string}
+        legal_entity_org_id: {type: integer}
+        link_type: {type: string}
+        approved_by: {type: string}
+        actor: {type: string}
+
+  - action_ref: equipment.reverse_capitalization
+    handler: meta.services.asset_lifecycle_actions:reverse_capitalization_handler
+    description: "资本化冲销（CAPITALIZED → REVERSED，并收口有效财务关联）"
+    permission: equipment:update
+    governance: audit
+    idempotent: false
+    input_schema:
+      type: object
+      required:
+        - equipment_id
+      properties:
+        equipment_id: {type: integer}
+        id: {type: integer}
+        reason: {type: string}
+        actor: {type: string}
+
+  - action_ref: equipment.retire
+    handler: meta.services.asset_lifecycle_actions:retire_handler
+    description: "退役/报废（前置：无 active 安装、无未关闭工单/case）"
+    permission: equipment:update
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      required:
+        - equipment_id
+      properties:
+        equipment_id: {type: integer}
+        id: {type: integer}
+        retired_at: {type: string}
+        retirement_reason: {type: string}
+        retirement_ref: {type: string}
+        scrapped: {type: boolean}
+        actor: {type: string}

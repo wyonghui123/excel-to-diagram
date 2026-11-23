@@ -22,11 +22,18 @@ def dispatch(event, payload):
 
 
 def _handle_receipt_posted(payload):
-    """完工收货过账 → 按累计完工量核销工单组件承诺。"""
+    """完工收货过账 → 按累计完工量核销工单组件承诺。
+
+    receipt.posted 已改为全量派发，非工单来源无 work_order_id，直接 no-op。
+    """
+    work_order_id = payload.get('work_order_id')
+    if not work_order_id:
+        return
+
     from meta.services.commitment_service import CommitmentService
 
     CommitmentService(payload['data_source']).fulfill_work_order_components(
-        payload['work_order_id'], completed_qty=payload.get('completed_qty'))
+        work_order_id, completed_qty=payload.get('completed_qty'))
 
 
 register('receipt.posted', _handle_receipt_posted)

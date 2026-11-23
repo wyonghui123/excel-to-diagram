@@ -842,10 +842,10 @@ python d:\filework\test.py --file meta/tests/test_maintenance_case_executors.py
 
 | 任务 | 内容 | 验收 |
 |---|---|---|
-| T8 | `equipment.yaml` 增 `action_runtime:`（建卡/安装/拆卸/投运/资本化/冲销/退役），handler 落 `meta/services/asset_lifecycle_actions.py`；模式对齐 `meta/schemas/receipt.yaml:1029-1047` | schema 声明门禁 0 错误；动作可被 `bo_framework` 解析 |
-| T9 | `meta/tests/test_asset_spec_contract.py`：13 个只读字段 + 2 条唯一索引 + 动作声明 + 枚举 category | 新增测试通过 |
-| T10 | 事件接线：`receipt.posted` 由「仅工单完工」改为全量 dispatch（`receipt_service.py:1554-1568` 扩展），新增 `meta/services/asset_card_handlers.py` 以 `register/dispatch` 模式订阅；无 `work_order_id` 时 no-op；红冲不回撤已建卡（写入本 spec） | 收货单过账后自动建卡；工单收货不重复建卡 |
-| T11 | 领用链路：见 §13.11，出库扣减与建卡同事务（`InventoryPostingService.post` 在 asset 侧事务内调用） | 出库/序列/建卡三者要么全成要么全回滚 |
+| T8 | `equipment.yaml` 增 `action_runtime:`（建卡/安装/拆卸/投运/资本化/冲销/退役），handler 落 `meta/services/asset_lifecycle_actions.py`；模式对齐 `meta/schemas/receipt.yaml:1029-1047` | schema 声明门禁 0 错误；动作可被 `bo_framework` 解析（**已完成 2026-11-23**：8 个 action_ref，`platform_check --actions` 0 问题，声明门禁测试 8+8 passed） |
+| T9 | `meta/tests/test_asset_spec_contract.py`：13 个只读字段 + 2 条唯一索引 + 动作声明 + 枚举 category | 新增测试通过（**已完成 2026-11-23**：6 passed） |
+| T10 | 事件接线：`receipt.posted` 由「仅工单完工」改为全量 dispatch（`receipt_service.py:1554-1568` 扩展），新增 `meta/services/asset_card_handlers.py` 以 `register/dispatch` 模式订阅；无 `work_order_id` 时 no-op；红冲不回撤已建卡（写入本 spec） | 收货单过账后自动建卡；工单收货不重复建卡（**已完成 2026-11-23**：`_dispatch_receipt_posted` 统一出口；`test_asset_card_handlers` 9 passed，收货 35 + 红冲 11 + 无单 10 + 承诺 7 回归通过） |
+| T11 | 领用链路：见 §13.11，出库扣减与建卡同事务（`InventoryPostingService.post` 在 asset 侧事务内调用） | 出库/序列/建卡三者要么全成要么全回滚（**已完成 2026-11-23**：P0-8b `inventory_issue_service.issue` 内 `_SameTxnDataSource` 折叠建卡事务，`test_inventory_issue_service` 24 passed） |
 | T12 | 前端：设备台账菜单 + 生命周期按钮组 + 财务关联页签（`asset_financial_links`） | 浏览器验证通过 |
 | T13 | v361 迁移（原编号 v360 已被 `action_confirmations` 占用）：`equipment_installations` 部分唯一索引 `uk_install_active(equipment_id) WHERE dismantled_at IS NULL`；历史 `lifecycle_status` 按 `_derive_lifecycle` 回填 | 副本试跑 → 主库；verify 含回填行数断言 |
 
