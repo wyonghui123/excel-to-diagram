@@ -17,6 +17,13 @@ import logging
 from datetime import date
 from typing import Any, Dict
 
+from meta.core.action_kernel import (
+    ActionSpec,
+    failure,
+    inject_user_context,
+    resolve_target_id,
+    success,
+)
 from meta.services.customer_invoice_service import (
     CustomerInvoiceError,
     CustomerInvoiceService,
@@ -35,31 +42,31 @@ def _blank(value: Any) -> bool:
     return value is None or value == ''
 
 
+# [P3-1] 回执 / ID 解析 / 用户上下文收敛到 action_kernel，本文件只留领域逻辑。
+_INVOICE_SPEC = ActionSpec(
+    action_ref='customer_invoice.action',
+    object_type='customer_invoice',
+    id_params=('invoice_id', 'source_doc_id', 'source_id'),
+    missing_id_code='INVALID_ARGUMENT',
+)
+
+
 def _ok(data: Any, message: str) -> Dict[str, Any]:
-    return {'success': True, 'data': data, 'message': message}
+    return success(data, message)
 
 
 def _fail(message: str, code: str) -> Dict[str, Any]:
-    return {'success': False, 'data': None, 'message': message, 'code': code}
+    return failure(message, code)
+
+
+def _domain_failure(exc: CustomerInvoiceError) -> Dict[str, Any]:
+    """领域异常 → 失败回执：错误码优先取 `rule`，否则 `INVOICE_INVALID`。"""
+    return _fail(str(exc), getattr(exc, 'rule', '') or 'INVOICE_INVALID')
 
 
 def _set_user_context() -> None:
     """把当前请求用户塞进 BO 框架上下文（审计 / 权限拦截器依赖）。"""
-    try:
-        from flask import request
-        from meta.services.auth_middleware import get_current_user
-        from meta.core.bo_framework import bo_framework
-        current_user = get_current_user()
-        if not current_user:
-            return
-        bo_framework.set_user_context(
-            user_id=current_user.get('user_id'),
-            user_name=current_user.get('display_name') or current_user.get(
-                'username', 'unknown'),
-            ip_address=request.remote_addr,
-        )
-    except Exception:  # noqa: BLE001 - 无请求上下文（任务链路）时跳过审计用户
-        pass
+    inject_user_context()
 
 
 def _service() -> CustomerInvoiceService:
@@ -91,7 +98,7 @@ def create_from_shipment_handler(params: Dict[str, Any],
     try:
         data = _service().create_from_shipment(payload)
     except CustomerInvoiceError as exc:
-        return _fail(str(exc), getattr(exc, 'rule', '') or 'INVOICE_INVALID')
+        return _domain_failure(exc)
 
     logger.info('[customer_invoice_action] create_from_shipment shipment=%s '
                 'invoice=%s', shipment_id, data.get('invoice_no'))
@@ -126,7 +133,7 @@ def create_from_schedule_handler(params: Dict[str, Any],
     try:
         data = _service().create_from_schedule(payload)
     except CustomerInvoiceError as exc:
-        return _fail(str(exc), getattr(exc, 'rule', '') or 'INVOICE_INVALID')
+        return _domain_failure(exc)
 
     logger.info('[customer_invoice_action] create_from_schedule '
                 'schedules=%s invoice=%s', schedule_ids or source_doc_id,
@@ -163,7 +170,7 @@ def create_from_service_confirmation_handler(params: Dict[str, Any],
     try:
         data = _service().create_from_service_confirmation(payload)
     except CustomerInvoiceError as exc:
-        return _fail(str(exc), getattr(exc, 'rule', '') or 'INVOICE_INVALID')
+        return _domain_failure(exc)
 
     logger.info('[customer_invoice_action] create_from_service_confirmation '
                 'schedules=%s invoice=%s', schedule_ids or source_doc_id,
@@ -211,7 +218,7 @@ def create_credit_from_invoice_handler(params: Dict[str, Any],
     try:
         data = _service().create_credit_from_invoice(payload)
     except CustomerInvoiceError as exc:
-        return _fail(str(exc), getattr(exc, 'rule', '') or 'INVOICE_INVALID')
+        return _domain_failure(exc)
 
     logger.info('[customer_invoice_action] create_credit source=%s credit=%s',
                 source_id, data.get('invoice_no'))
@@ -239,7 +246,7 @@ def create_credit_on_account_handler(params: Dict[str, Any],
     try:
         data = _service().create_credit_on_account(payload)
     except CustomerInvoiceError as exc:
-        return _fail(str(exc), getattr(exc, 'rule', '') or 'INVOICE_INVALID')
+        return _domain_failure(exc)
 
     logger.info('[customer_invoice_action] on-account credit=%s',
                 data.get('invoice_no'))
@@ -267,7 +274,7 @@ def create_debit_memo_handler(params: Dict[str, Any],
     try:
         data = _service().create_debit_memo(payload)
     except CustomerInvoiceError as exc:
-        return _fail(str(exc), getattr(exc, 'rule', '') or 'INVOICE_INVALID')
+        return _domain_failure(exc)
 
     logger.info('[customer_invoice_action] debit memo=%s',
                 data.get('invoice_no'))
@@ -296,7 +303,7 @@ def create_credit_from_return_shipment_handler(params: Dict[str, Any],
     try:
         data = _service().create_credit_from_return_shipment(payload)
     except CustomerInvoiceError as exc:
-        return _fail(str(exc), getattr(exc, 'rule', '') or 'INVOICE_INVALID')
+        return _domain_failure(exc)
 
     logger.info('[customer_invoice_action] return credit shipment=%s credit=%s',
                 shipment_id, data.get('invoice_no'))
@@ -306,11 +313,7 @@ def create_credit_from_return_shipment_handler(params: Dict[str, Any],
 # --------------------------------------------------------- 单据动作（Wave C）
 
 def _invoice_id(params: Dict[str, Any]) -> Any:
-    for key in ('invoice_id', 'source_doc_id', 'source_id'):
-        value = params.get(key)
-        if not _blank(value):
-            return value
-    return None
+    return resolve_target_id(params, _INVOICE_SPEC)
 
 
 def _summary(header: Dict[str, Any], **extra: Any) -> Dict[str, Any]:
@@ -341,7 +344,7 @@ def submit_handler(params: Dict[str, Any],
         data = service.submit(invoice_id)
         header = service.load(invoice_id)['header']
     except CustomerInvoiceError as exc:
-        return _fail(str(exc), getattr(exc, 'rule', '') or 'INVOICE_INVALID')
+        return _domain_failure(exc)
 
     logger.info('[customer_invoice_action] submit id=%s status=%s',
                 invoice_id, data.get('status'))
@@ -366,7 +369,7 @@ def post_handler(params: Dict[str, Any],
         data = service.post(invoice_id, posting_date=params.get('posting_date'))
         header = service.load(invoice_id)['header']
     except CustomerInvoiceError as exc:
-        return _fail(str(exc), getattr(exc, 'rule', '') or 'INVOICE_INVALID')
+        return _domain_failure(exc)
 
     logger.info('[customer_invoice_action] post id=%s posting_date=%s',
                 invoice_id, data.get('posting_date'))
@@ -402,7 +405,7 @@ def reverse_handler(params: Dict[str, Any],
             or params.get('invoice_date'))
         header = service.load(invoice_id)['header']
     except CustomerInvoiceError as exc:
-        return _fail(str(exc), getattr(exc, 'rule', '') or 'INVOICE_INVALID')
+        return _domain_failure(exc)
 
     logger.info('[customer_invoice_action] reverse id=%s red=%s',
                 invoice_id, data.get('red_invoice_id'))
