@@ -2,11 +2,11 @@
 
 | 项 | 内容 |
 |---|---|
-| 版本 | v1.0（Draft，待评审） |
+| 版本 | v1.1（Draft，待评审） |
 | 日期 | 2026-11-23 |
 | 范围 | d:\filework\excel-to-diagram / meta |
 | 前序 | `spec-action-declaration-p2-2026-11-22.md`（动作注册声明化，101 个动作已迁） |
-| 状态 | 设计待评审，未开工 |
+| 状态 | §13 吸收第二轮对标（Oracle/NetSuite/Dataverse/Agentforce/MCP 等），新增两项 P0；仍未开工 |
 
 ---
 
@@ -247,6 +247,9 @@ effects:
 | `action_runtime[].tx` | 新增 | Kernel | 枚举 `required/none` |
 | `effects[].name/order/async/on` | 新增 | EffectPipeline | name 必须在注册单元内；禁止内联表达式 |
 | 错误码枚举 | 新增 | Kernel | 未登记的错误码加载期报错 |
+| `action_runtime[].description/input_schema/output_schema` | 新增（v1.1） | Kernel / OpenAPI / Agent 工具清单 | schema 必须是合法 JSON Schema |
+| `action_runtime[].side_effect/confirmation/rate_limit/timeout_ms/exposure` | 新增（v1.1） | Kernel | 枚举 + 数值范围；`confirmation` 由 guard 阶段强制 |
+| `declaration_set` 发布快照 | 新增（v1.1，DB 表非 YAML 键） | 发布脚本 / platform_check `--strict` | 未审批快照不可置 active |
 
 同步动作：
 1. `meta/core/declaration_schema.py` 白名单登记；
@@ -337,3 +340,70 @@ effects:
 2. `action_idempotency` 记录的保留期与归档策略。
 3. 多租户上下文是否进 ActionContext 的必需字段（影响 Kernel 接口稳定性）。
 4. `effects` 是否允许对象级默认 + 动作级覆盖（当前草案：允许，动作级优先）。
+5. OpenAPI 是否全量由 `input_schema/output_schema` 派生（当前倾向：派生，禁止手写第二份契约）。
+6. `effects[].compensation` 只允许 async 是否会漏掉「同库但不可回滚」的场景（当前倾向：坚持正向恢复优先）。
+7. `rate_limit` 的执行点放 Kernel 还是网关（当前倾向：Kernel 内按 `scope: user|tenant|global` 计数，网关兜底）。
+
+---
+
+## 13. 第二轮对标修订（v1.1）
+
+> 来源：`docs/research/head-vendor-action-kernel-2026-11-23.md` §12（Oracle / NetSuite / Workday / Power Platform / Camunda / Shopify·Stripe·Zuora / Agentforce·Joule·ServiceNow AI Agents / MCP·OpenAI·Anthropic）。
+> 本节只列**对 spec 的增量决策**；与 §4–§9 冲突处，以本节为准。
+
+### 13.1 P0-1：`action_runtime` 声明闭集扩展
+
+对标结论：**一家都没有把脚本源码内联进动作声明**（Oracle Groovy、NetSuite SuiteScript、Dataverse Plug-in 都是「命名、可寻址、随元数据版本化」的注册单元）。我们的 `handler` 已是脚本位，缺的是单元契约。
+
+新增 9 个字段（全部是声明，**不含任何逻辑**）：
+
+| 字段 | 取值 | 消费者 | 说明 |
+|---|---|---|---|
+| `description` | string | OpenAPI / UI / Agent 清单 | 人机共用的动作说明（模型据此选工具） |
+| `input_schema` | JSON Schema | Kernel / OpenAPI / UI / Agent | 与 `input_schema_ref` 二选一 |
+| `output_schema` | JSON Schema | OpenAPI / Agent | 同上 |
+| `side_effect` | `read_only \| write \| destructive` | Kernel / Agent | 仅作提示；**实际行为由 handler 兜底**，不得仅凭声明放行 |
+| `confirmation` | `none \| required` | Kernel（guard 阶段） | `required` 时无 `confirm_token` 直接返回 `E_CONFIRMATION_REQUIRED`，**不得只靠前端弹窗** |
+| `rate_limit` | `{per_minute, scope}` | Kernel | `scope ∈ user/tenant/global` |
+| `timeout_ms` | int | Kernel | 超时统一转失败回执并记录 trace |
+| `exposure` | `[ui, agent, webhook]` | 路由层 | 未声明的面不得调用该动作 |
+| `idempotency` | `{key, scope}` | Kernel | 沿用 §6 既有定义，key 来源仍限 `param/derived` |
+
+**约束**
+- 一份 schema 只能有一个真源：OpenAPI、UI 表单、Agent 工具清单全部从 `input_schema/output_schema` 派生；
+- `confirmation` 的令牌校验必须在 Kernel 的 guard 阶段（Dynamics 教训：客户端校验 = 假约束）；
+- 新增字段全部进 `declaration_schema._BO_KEYS` 与 `ALLOWED_ITEM_KEYS`，未登记字段加载期报错。
+
+### 13.2 P0-2：声明集快照与 check-only 闸门
+
+对标结论：Camunda「部署生成新版本、实例不自动迁移」、Dataverse「不可变托管包」、Salesforce「validate 与 deploy 分离」——共同最小要素是**不可变制品 + 校验闸门 + 显式切换**，不是 SAP 式跨系统传输层。
+
+最小方案（P3-0，独立小批次）：
+
+| 要素 | 设计 |
+|---|---|
+| `declaration_set` | `{version, files[{path, sha256}], schema_version, created_at, approved_by, published_at}`，写入后不可变 |
+| `active` 指针 | 单行表或配置项；发布 = 切指针；回滚 = 切回旧指针 |
+| 校验闸门 | `platform_check --strict` 作为唯一 check-only 入口，未通过不得发布 |
+| 审计 | 审计对象是**快照**而非逐个 YAML；审批留在 PR 层，系统只守「未审批快照不可 active」 |
+| 运行期追溯 | receipt / `action_events` 记 `declaration_version`，回答「当时按哪版执行」 |
+
+**不做**：SAP 式 transport request 容器、Dataverse 式多层覆盖（单库单仓，层叠只增加解释成本）、L3 影子仿真。
+
+### 13.3 dry-run 分级（P1，随 Kernel 交付）
+
+| 级别 | 做法 | 是否做 |
+|---|---|---|
+| L0 静态校验 | 声明与引用完整性 | 已有（platform_check） |
+| L1 check-only | 目标环境全量校验、不落数据 | **P0 纳入发布闸门**（与 13.2 合并） |
+| L2 事务内试跑后回滚 | 真执行 + 强制 rollback，回执 `dry_run: true`，async effects 跳过 | P1，仅 `side_effect=destructive` 动作 |
+| L3 影子/仿真 | 双跑对比、流程仿真 | 不做 |
+
+硬约束：L2 必须复用同一 Kernel 代码路径，禁止另写校验逻辑（否则必然与真实执行漂移）。
+
+### 13.4 对路线图的影响
+
+- **新增 P3-0**（声明集快照 + `--strict`）：无业务行为变化，可先于 P3-2b 交付；
+- **P3-1 增量**：Kernel 增加 `description/schema` 透传、`confirmation` 校验、`timeout_ms`、`exposure` 过滤；
+- **P3-2b / P3-3 / P3-4 不变**；
+- 明确**不采纳**：在线 Groovy/JS 编辑、DMN 全语义决策表（维持 §5.3 的 first-match 单输出）、BPMN 任意编排、多层解决方案覆盖。
