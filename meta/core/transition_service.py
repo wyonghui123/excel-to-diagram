@@ -25,6 +25,7 @@ logger = logging.getLogger(__name__)
 
 CODE_TRANSITION_NOT_ALLOWED = 'E_TRANSITION_NOT_ALLOWED'
 CODE_STATE_CONFLICT = 'E_STATE_CONFLICT'
+CODE_RECORD_NOT_FOUND = 'E_RECORD_NOT_FOUND'
 
 
 class TransitionConflict(RuntimeError):
@@ -85,7 +86,15 @@ class TransitionService:
         posted_at）；列名同样只能来自代码常量。
         """
         transition = self.resolve(action, from_state)
-        target = str(to_state or (transition.to_state if transition else '') or '')
+        # [P4-0] 目标状态只来自声明；调用方显式传入且与声明不一致时立即拒绝，
+        # 避免出现「绕过 transitions 的第二处真源」。
+        declared = str(transition.to_state or '') if transition else ''
+        if to_state and declared and str(to_state) != declared:
+            raise TransitionConflict(
+                '动作 {0} 声明目标状态为 {1}，调用方指定 {2}'.format(
+                    action, declared, to_state),
+                action=action, from_state=from_state, to_state=to_state)
+        target = declared or str(to_state or '')
         if not target:
             raise TransitionConflict(
                 '动作 {0} 未声明目标状态（transitions 缺失）'.format(action),
@@ -134,6 +143,6 @@ class TransitionService:
 
 
 __all__ = [
-    'CODE_STATE_CONFLICT', 'CODE_TRANSITION_NOT_ALLOWED',
+    'CODE_RECORD_NOT_FOUND', 'CODE_STATE_CONFLICT', 'CODE_TRANSITION_NOT_ALLOWED',
     'TransitionConflict', 'TransitionService',
 ]

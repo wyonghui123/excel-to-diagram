@@ -302,7 +302,7 @@ repo.query(where_sql, params)       # 自动追加租户条件
 
 | 批次 | 状态 | 说明 |
 |---|---|---|
-| P4-0 | 未开始 | |
+| P4-0 | 进行中 | `bo_error.py`（BoDomainError）、`state_action.py`（apply_state：读状态→guard→CAS→effects→error_factory，支持 dry_run）、`TransitionService.apply` 拒绝与声明不一致的显式 to_state 已完成，`test_state_action.py` 6 项用例通过；试点 `supplier_negotiation_service` 4 个动作已切到 `apply_state`（19 测试全绿）；其余包装待迁；`platform_check --strict` error 0 |
 | P4-1 | 未开始 | |
 | P4-2 | 未开始 | |
 | P4-3 | 未开始 | |
