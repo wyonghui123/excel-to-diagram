@@ -41,10 +41,20 @@ ALLOWED_KEYS = frozenset({
     'validations', 'determinations',
     # [P4-4 2026-11-23] 声明演进与在途数据宽限期（spec §9 T8）
     'deprecated_from', 'deprecated_until',
+    # [P4-5c 2026-11-23] 状态机变体：在同 (from, action) 的多条声明中选出唯一一条
+    'applies_when',
 })
 
 #: gate 条件允许的运算符（受限表达式：只做字段比较，不允许 eval / 函数调用）
 GATE_OPS = frozenset({'eq', 'ne', 'in', 'not_in', 'is_null', 'not_null'})
+
+#: [P4-5c] applies_when 只做「判别字段取值」判定，算子限制为等值/包含（可静态证明互斥）
+APPLIES_WHEN_OPS = frozenset({'eq', 'in'})
+
+#: [P4-5c] 多条变体同时命中（声明或数据漂移）
+CODE_TRANSITION_AMBIGUOUS = 'E_TRANSITION_AMBIGUOUS'
+#: [P4-5c] 声明了 applies_when 但调用方未提供记录上下文
+CODE_TRANSITION_CONTEXT_MISSING = 'E_TRANSITION_CONTEXT_MISSING'
 
 #: validations（拒绝型）在 gate 运算符基础上增加大小比较
 VALIDATION_OPS = GATE_OPS | frozenset({'gt', 'gte', 'lt', 'lte'})
@@ -80,6 +90,8 @@ class Transition:
     deprecated_from: Tuple[str, ...] = ()
     #: [P4-4 T8] 宽限截止日（YYYY-MM-DD）；空 = 未设截止，检查器报 WARN
     deprecated_until: str = ''
+    #: [P4-5c] 变体判别条件：同 (from, action) 多条声明时用于选出唯一一条
+    applies_when: Tuple[Dict[str, Any], ...] = ()
     source: str = ''
 
     def matches(self, from_state: Any, action: str) -> bool:
@@ -201,6 +213,8 @@ def _parse_item(object_id: str, where: str, item: Any) -> Transition:
         determinations=_parse_determinations(where, item.get('determinations')),
         deprecated_from=_as_tuple(item.get('deprecated_from')),
         deprecated_until=str(item.get('deprecated_until') or ''),
+        applies_when=_parse_conditions(where, item.get('applies_when'),
+                                       'applies_when', APPLIES_WHEN_OPS),
         source=where,
     )
 
@@ -208,7 +222,8 @@ def _parse_item(object_id: str, where: str, item: Any) -> Transition:
 def load_transitions(schema_dir: Optional[Path] = None) -> Dict[str, List[Transition]]:
     """按文件升序加载全部 `transitions:` 声明，返回 {object_id: [Transition]}。
 
-    同一对象内 (from, action) 重复 → TransitionError（隐式后覆盖前是事故源头）。
+    同一 (from, action) 允许多条声明（状态机变体），但只能通过 `applies_when`
+    区分；默认边（无 applies_when）与变体边不得混用，变体取值不得重叠。
     """
     base = Path(schema_dir) if schema_dir else SCHEMA_DIR
     result: Dict[str, List[Transition]] = {}
@@ -229,40 +244,211 @@ def load_transitions(schema_dir: Optional[Path] = None) -> Dict[str, List[Transi
             continue
 
         transitions: List[Transition] = []
-        seen: Dict[Tuple[str, str], str] = {}
         for index, item in enumerate(items):
-            transition = _parse_item(str(object_id), '{0}[{1}]'.format(path.name, index), item)
-            for from_state in transition.from_states:
-                key = (from_state, transition.action)
-                if key in seen:
-                    raise TransitionError(
-                        '动作 {0} 在状态 {1} 上重复声明（{2} 与 {3}）'.format(
-                            transition.action, from_state, seen[key], transition.source))
-                seen[key] = transition.source
-            transitions.append(transition)
+            transitions.append(_parse_item(
+                str(object_id), '{0}[{1}]'.format(path.name, index), item))
         if transitions:
+            problems = check_applies_when(str(object_id), data, transitions)
+            if problems:
+                raise TransitionError('；'.join(problems))
             result[str(object_id)] = transitions
 
     return result
 
 
 def build_index(object_id: str,
-                transitions: Sequence[Transition]) -> Dict[Tuple[str, str], Transition]:
-    """(from_state, action) → Transition 索引。"""
-    index: Dict[Tuple[str, str], Transition] = {}
+                transitions: Sequence[Transition]
+                ) -> Dict[Tuple[str, str], List[Transition]]:
+    """(from_state, action) → 候选 Transition 列表（变体场景可能 > 1）。"""
+    index: Dict[Tuple[str, str], List[Transition]] = {}
     for transition in transitions:
         for from_state in transition.from_states:
-            index.setdefault((from_state, transition.action), transition)
+            index.setdefault((from_state, transition.action), []).append(transition)
     return index
+
+
+def _variants(transitions: Sequence[Transition]) -> Dict[Tuple[str, str], List[Transition]]:
+    """按 (from_state, action) 分组；同一 Transition 只出现一次。"""
+    groups: Dict[Tuple[str, str], List[Transition]] = {}
+    for transition in transitions:
+        for from_state in transition.from_states:
+            bucket = groups.setdefault((from_state, transition.action), [])
+            if all(transition is not item for item in bucket):
+                bucket.append(transition)
+    return groups
+
+
+def _applies_when_values(transition: Transition) -> Optional[set]:
+    """返回 applies_when 在判别字段上的取值集合；无谓词返回 None（默认边）。"""
+    if not transition.applies_when:
+        return None
+    values: Optional[set] = None
+    for condition in transition.applies_when:
+        if condition['op'] == 'eq':
+            current = {str(condition['value'])}
+        else:  # in
+            current = {str(item) for item in (condition['value'] or ())}
+        values = current if values is None else values & current
+    return values
+
+
+def _predicate_matches(transition: Transition, record: Any) -> bool:
+    """applies_when 是否命中给定记录；无谓词恒为 True。"""
+    if not transition.applies_when:
+        return True
+    if record is None or not hasattr(record, 'get'):
+        return False
+    for condition in transition.applies_when:
+        actual = record.get(condition['field'])
+        if condition['op'] == 'eq':
+            if str(actual) != str(condition['value']):
+                return False
+        else:  # in
+            if str(actual) not in {str(item) for item in (condition['value'] or ())}:
+                return False
+    return True
+
+
+def check_applies_when(object_id: str, data: Dict[str, Any],
+                       transitions: Sequence[Transition]) -> List[str]:
+    """[P4-5c] 加载期校验状态机变体声明；返回问题列表（空 = 通过）。
+
+    规则（全部 ERROR）：
+      1. applies_when 只允许 eq / in（由 _parse_conditions 保证），字段必须是
+         `document.document_type_field`；
+      2. 同 (from, action) 的谓词取值不得重叠；
+      3. 同 (from, action) 不允许默认边与谓词边混用；
+      4. 谓词引用的字段必须在 `fields` 中声明；
+      5. 仅 `semantics.category = business_document` 且声明了判别字段的对象可用。
+    """
+    problems: List[str] = []
+    groups = _variants(transitions)
+    if not any(transition.applies_when for transition in transitions):
+        # 无变体时仍需拦住「重复声明」：同 (from, action) 出现两次以上即重复
+        for (from_state, action), bucket in sorted(groups.items()):
+            if len(bucket) > 1:
+                problems.append(
+                    '{0}: 动作 {1} 在状态 {2} 上重复声明（{3}）'.format(
+                        object_id, action, from_state,
+                        ' 与 '.join(item.source for item in bucket)))
+        return problems
+
+    document = data.get('document') or {}
+    type_field = ''
+    if isinstance(document, dict):
+        type_field = str(document.get('document_type_field') or '').strip()
+    semantics = data.get('semantics') or {}
+    category = str(semantics.get('category') or '').strip() if isinstance(semantics, dict) else ''
+    field_ids = {
+        str(field.get('id')) for field in (data.get('fields') or [])
+        if isinstance(field, dict) and field.get('id')
+    }
+
+    if category != 'business_document':
+        problems.append(
+            '{0}: applies_when 仅允许 business_document 使用（当前 {1!r}）'.format(
+                object_id, category))
+    if not type_field:
+        problems.append(
+            '{0}: applies_when 需要 document.document_type_field 声明判别字段'.format(
+                object_id))
+
+    for transition in transitions:
+        for condition in transition.applies_when:
+            if type_field and condition['field'] != type_field:
+                problems.append(
+                    '{0}: {1} 的 applies_when 只允许判别字段 {2}（实际 {3}）'.format(
+                        object_id, transition.source, type_field, condition['field']))
+            if field_ids and condition['field'] not in field_ids:
+                problems.append(
+                    '{0}: {1} 的 applies_when 引用未声明字段 {2}'.format(
+                        object_id, transition.source, condition['field']))
+
+    for (from_state, action), bucket in sorted(groups.items()):
+        if len(bucket) < 2:
+            continue
+        defaulted = [item for item in bucket if not item.applies_when]
+        if defaulted:
+            problems.append(
+                '{0}: 动作 {1} 在状态 {2} 上不允许默认边与 applies_when 变体混用（{3}）'.format(
+                    object_id, action, from_state,
+                    ' 与 '.join(item.source for item in bucket)))
+            continue
+        value_sets = [_applies_when_values(item) for item in bucket]
+        for index in range(len(bucket)):
+            for other in range(index + 1, len(bucket)):
+                left, right = value_sets[index], value_sets[other]
+                if left is None or right is None:
+                    continue
+                overlap = left & right
+                if overlap:
+                    problems.append(
+                        '{0}: 动作 {1} 在状态 {2} 上的 applies_when 取值重叠 {3}（{4}）'.format(
+                            object_id, action, from_state,
+                            ', '.join(sorted(overlap)),
+                            ' 与 '.join((bucket[index].source, bucket[other].source))))
+    return problems
+
+
+def select_transition(object_type: str, from_state: Any, action: str, record: Any,
+                      transitions: Optional[Sequence[Transition]] = None,
+                      schema_dir: Optional[Path] = None) -> Optional[Transition]:
+    """按记录上下文选择唯一一条迁移；变体场景的唯一实现点。
+
+    0 命中 → None（调用方按「当前状态不允许该动作」拒绝）；
+    1 命中 → 该条；
+    ≥2 命中 → TransitionConflict(E_TRANSITION_AMBIGUOUS)；
+    声明了谓词但未提供记录 → TransitionConflict(E_TRANSITION_CONTEXT_MISSING)。
+    """
+    if transitions is None:
+        transitions = load_transitions(schema_dir).get(object_type, [])
+    candidates = build_index(object_type, transitions).get((str(from_state), action)) or []
+    if not candidates:
+        return None
+    if record is None and any(item.applies_when for item in candidates):
+        raise _conflict(
+            '动作 {0} 需要记录上下文才能选择迁移变体'.format(action),
+            CODE_TRANSITION_CONTEXT_MISSING, action, from_state)
+    matched = [item for item in candidates if _predicate_matches(item, record)]
+    if not matched:
+        return None
+    if len(matched) > 1:
+        raise _conflict(
+            '动作 {0} 在状态 {1} 上命中 {2} 条迁移声明'.format(
+                action, from_state, len(matched)),
+            CODE_TRANSITION_AMBIGUOUS, action, from_state)
+    return matched[0]
+
+
+def predicate_fields(object_type: str,
+                     transitions: Optional[Sequence[Transition]] = None,
+                     schema_dir: Optional[Path] = None) -> Tuple[str, ...]:
+    """返回 applies_when 引用的字段（去重保序），供调用方一次性读取。"""
+    if transitions is None:
+        transitions = load_transitions(schema_dir).get(object_type, [])
+    fields: List[str] = []
+    for transition in transitions:
+        for condition in transition.applies_when:
+            if condition['field'] not in fields:
+                fields.append(condition['field'])
+    return tuple(fields)
+
+
+def _conflict(message: str, code: str, action: str = '', from_state: Any = ''):
+    """延迟导入过渡服务，避免 transition_service ↔ transition_engine 循环依赖。"""
+    from meta.core.transition_service import TransitionConflict
+
+    return TransitionConflict(message, code=code, action=action, from_state=from_state)
 
 
 def find_transition(object_id: str, from_state: Any, action: str,
                     transitions: Optional[Sequence[Transition]] = None,
                     schema_dir: Optional[Path] = None) -> Optional[Transition]:
-    """查询单个边；未声明返回 None（调用方决定是拒绝还是放行）。"""
+    """查询单个边；未声明或存在多条变体时返回 None（由 select_transition 决定）。"""
     if transitions is None:
         transitions = load_transitions(schema_dir).get(object_id, [])
-    return build_index(object_id, transitions).get((str(from_state), action))
+    candidates = build_index(object_id, transitions).get((str(from_state), action)) or []
+    return candidates[0] if len(candidates) == 1 else None
 
 
 def validate_schema(object_id: str, transitions: Sequence[Transition],
