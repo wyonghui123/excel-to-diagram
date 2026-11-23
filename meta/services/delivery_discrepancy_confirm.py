@@ -16,9 +16,10 @@ from datetime import datetime
 from typing import Any, Dict, Iterable, List, Mapping, Optional
 
 from meta.core.delivery.lifecycle import DeliveryTypeConfig
+from meta.core.meta_repository import MetaRepository
 from meta.core.number_sequence_engine import NumberSequenceEngine
+from meta.core.state_action import apply_state
 from meta.core.tenant_context import current_tenant_id
-from meta.core.transition_service import TransitionConflict, TransitionService
 from meta.services.case_service import CaseService
 
 DLV_NOT_FOUND = 'DLV_NOT_FOUND'
@@ -46,11 +47,6 @@ def _tenant_id() -> int:
     return int(current_tenant_id() or 1)
 
 
-def _first_row(data_source: Any, sql: str, params: list) -> Optional[Dict[str, Any]]:
-    rows = data_source.query(sql, params)
-    return rows[0] if rows else None
-
-
 def _number_of(value: Any, default: float = 0.0) -> float:
     if value in (None, ''):
         return default
@@ -59,53 +55,46 @@ def _number_of(value: Any, default: float = 0.0) -> float:
 
 def _load_delivery(data_source: Any, delivery_id: Any,
                    tenant_id: int) -> Optional[Dict[str, Any]]:
-    return _first_row(
-        data_source,
-        'SELECT * FROM deliveries WHERE id = ? AND tenant_id = ?',
-        [delivery_id, tenant_id])
+    # [P4-1] 表名 / 列名 / 租户谓词来自 delivery.yaml
+    return MetaRepository(data_source, 'delivery',
+                          tenant_id=tenant_id).fetch(delivery_id)
 
 
 def _load_lines(data_source: Any, delivery_id: Any) -> List[Dict[str, Any]]:
-    return data_source.query(
-        'SELECT * FROM delivery_lines WHERE delivery_id = ? ORDER BY line_no, id',
-        [delivery_id])
+    return MetaRepository(data_source, 'delivery_line').query(
+        'delivery_id = ?', [delivery_id], order_by='line_no, id')
 
 
 def _load_type_config(data_source: Any, delivery: Mapping[str, Any]):
     type_id = delivery.get('document_type_id')
     if type_id in (None, ''):
         return DeliveryTypeConfig()
-    row = _first_row(
-        data_source, 'SELECT * FROM type_definitions WHERE id = ?', [type_id])
+    row = MetaRepository(data_source, 'type_definition').fetch(type_id)
     return DeliveryTypeConfig.from_row(row)
 
 
 def _existing_case_id(data_source: Any, line_id: Any, tenant_id: int) -> Optional[int]:
-    row = _first_row(
-        data_source,
-        "SELECT id FROM cases WHERE tenant_id = ? "
-        "AND source_object_type = 'delivery_line' AND source_object_id = ? "
-        "AND status NOT IN (?, ?) ORDER BY id LIMIT 1",
-        [tenant_id, str(line_id), OPEN_CASE_STATUSES[0], OPEN_CASE_STATUSES[1]])
-    return int(row.get('id')) if row else None
+    rows = MetaRepository(data_source, 'case', tenant_id=tenant_id).query(
+        "source_object_type = 'delivery_line' AND source_object_id = ? "
+        "AND status NOT IN (?, ?)",
+        [str(line_id), OPEN_CASE_STATUSES[0], OPEN_CASE_STATUSES[1]],
+        columns='id', order_by='id', limit=1)
+    return int(rows[0].get('id')) if rows else None
 
 
 def _sequence_config(data_source: Any, tenant_id: int) -> Dict[str, Any]:
-    type_row = _first_row(
-        data_source,
-        'SELECT * FROM case_types WHERE code = ? AND tenant_id = ?',
-        [CASE_TYPE_CODE, tenant_id])
-    sequence_id = (type_row or {}).get('number_sequence_id')
+    type_rows = MetaRepository(data_source, 'case_type',
+                               tenant_id=tenant_id).query(
+        'code = ?', [CASE_TYPE_CODE], columns='number_sequence_id', limit=1)
+    sequence_id = (type_rows[0] if type_rows else {}).get('number_sequence_id')
+    sequence_repo = MetaRepository(data_source, 'number_sequence',
+                                   tenant_id=tenant_id)
     if sequence_id not in (None, ''):
-        rows = data_source.query(
-            'SELECT * FROM number_sequences WHERE id = ? AND status = ? '
-            'AND tenant_id = ?',
-            [sequence_id, 'active', tenant_id])
+        rows = sequence_repo.query('id = ? AND status = ?',
+                                   [sequence_id, 'active'])
     else:
-        rows = data_source.query(
-            'SELECT * FROM number_sequences WHERE code = ? AND status = ? '
-            'AND tenant_id = ?',
-            ['CASE_NO', 'active', tenant_id])
+        rows = sequence_repo.query('code = ? AND status = ?',
+                                   ['CASE_NO', 'active'])
     if not rows:
         raise DeliveryDiscrepancyError(
             DLV_DISCREPANCY_INVALID,
@@ -219,26 +208,23 @@ def confirm_received(data_source: Any, delivery_id: Any,
     if owns_tx:
         data_source.begin_transaction()
     try:
+        line_repo = MetaRepository(data_source, 'delivery_line')
         for item in prepared:
-            data_source.execute(
-                'UPDATE delivery_lines SET arrived_qty = ?, rejected_qty = ?, '
-                'variance_reason = ?, updated_at = ? WHERE id = ?',
-                [item['arrived_qty'], item['rejected_qty'],
-                 item['variance_reason'], now, item['line_id']])
+            line_repo.update_allowed(item['line_id'], {
+                'arrived_qty': item['arrived_qty'],
+                'rejected_qty': item['rejected_qty'],
+                'variance_reason': item['variance_reason'],
+                'updated_at': now,
+            })
 
-        delivery_row = _first_row(
-            data_source, 'SELECT status FROM deliveries WHERE id = ?',
-            [delivery_id])
-        try:
-            # [P3-2b] 表头状态写入走 CAS（声明 released/shipped → arrived）
-            TransitionService(data_source, 'delivery', 'deliveries').apply(
-                'confirm_received', delivery_id,
-                from_state=str((delivery_row or {}).get('status') or ''),
-                to_state='arrived', extra_sets={'arrived_at': now})
-        except TransitionConflict as error:
-            raise DeliveryDiscrepancyError(
+        # [P4-0] 表头状态写入走 apply_state（声明 released/shipped → arrived）
+        delivery_repo = MetaRepository(data_source, 'delivery')
+        apply_state(
+            data_source, 'delivery', delivery_repo.table, 'confirm_received',
+            delivery_id, extra_fields={'arrived_at': now},
+            error_factory=lambda error: DeliveryDiscrepancyError(
                 'DELIVERY_STATE_INVALID',
-                '交付单状态已变化，无法确认收货：%s' % error) from error
+                '交付单状态已变化，无法确认收货：%s' % error))
 
         if new_items:
             service = case_service or CaseService(data_source)

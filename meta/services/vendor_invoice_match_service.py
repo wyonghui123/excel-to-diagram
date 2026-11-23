@@ -2939,7 +2939,14 @@ class VendorInvoiceMatchService:
         return new_id
 
     def _insert_lines(self, invoice_id: int, lines: List[Dict[str, Any]],
-                      now: str, negate: bool = True) -> List[int]:
+                      now: str, negate: bool = True,
+                      match_status: str = MATCH_MATCHED,
+                      link_original: bool = True) -> List[int]:
+        """插入发票行。
+
+        `match_status` / `link_original` 供「合同期次生成发票」等
+        非匹配场景使用（默认值保持贷项镜像行的既有行为）。
+        """
         columns = self._columns(_line_table())
         new_ids: List[int] = []
         for index, line in enumerate(lines, start=1):
@@ -2954,8 +2961,10 @@ class VendorInvoiceMatchService:
             payload.update({
                 'invoice_id': int(invoice_id),
                 'line_no': index,
-                'invoice_line_id': _int(line.get('original_line_id') or line.get('id')),
-                'match_status': MATCH_MATCHED,
+                'invoice_line_id': (_int(line.get('original_line_id')
+                                        or line.get('id'))
+                                    if link_original else None),
+                'match_status': match_status,
                 'match_exception_reason': None,
                 'override_reason': None,
                 'overridden_by': None,

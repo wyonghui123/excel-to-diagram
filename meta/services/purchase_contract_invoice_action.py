@@ -22,20 +22,15 @@ from datetime import datetime
 from typing import Any, Callable, Dict, Optional
 
 from meta.core.action_kernel import inject_user_context
+from meta.core.meta_repository import MetaRepository
+from meta.core.state_action import apply_state
 from meta.services.vendor_invoice_amount_service import VendorInvoiceAmountService
 from meta.services.vendor_invoice_match_service import (
     MATCH_UNMATCHED,
     VendorInvoiceMatchService,
 )
-from meta.core.tenant_sql_guard import apply_tenant_scope
-from meta.core.transition_service import TransitionConflict, TransitionService
 
 logger = logging.getLogger(__name__)
-
-SCHEDULE_TABLE = 'purchase_contract_schedules'
-LINE_TABLE = 'purchase_contract_lines'
-CONTRACT_TABLE = 'purchase_contracts'
-HEADER_TABLE = 'vendor_invoices'
 
 TYPE_SCOPE_BO = 'vendor_invoice'
 TYPE_PREPAYMENT = 'VENDOR_PREPAYMENT'
@@ -43,7 +38,6 @@ TYPE_INVOICE = 'VENDOR_INVOICE'
 
 MILESTONE_TYPES = ('advance', 'milestone', 'final')
 STATUS_PLANNED = 'planned'
-STATUS_INVOICED = 'invoiced'
 
 
 def _envelope_error(message: str, code: str) -> Dict[str, Any]:
@@ -112,20 +106,21 @@ class PurchaseContractInvoiceGenerator:
     # ------------------------------------------------------------------ 主流程
     def _run(self, schedule_id: int, *, invoice_date: Optional[str],
              dry_run: bool) -> Dict[str, Any]:
-        schedule = self._one(
-            'SELECT id, contract_line_id, period_from, period_to, planned_qty, '
-            'ratio_percent, milestone_type, status, invoice_id '
-            'FROM {0} WHERE id = ?'.format(SCHEDULE_TABLE), [schedule_id],
-            SCHEDULE_TABLE)
+        # [P4-1] 表名 / 列名 / 租户谓词来自各 BO 的 YAML
+        schedule_repo = MetaRepository(self.ds, 'purchase_contract_schedule')
+        schedule = schedule_repo.fetch(
+            schedule_id,
+            columns='id, contract_line_id, period_from, period_to, planned_qty, '
+                    'ratio_percent, milestone_type, status, invoice_id')
         if not schedule:
             raise PurchaseContractInvoiceError('合同期次不存在', 'SCHEDULE_NOT_FOUND')
 
         existing_id = schedule.get('invoice_id')
         if not _blank(existing_id):
-            existing = self._one(
-                'SELECT id, invoice_no, document_type_id, document_category, '
-                'net_amount, status FROM {0} WHERE id = ?'.format(HEADER_TABLE),
-                [existing_id], HEADER_TABLE) or {}
+            existing = MetaRepository(self.ds, 'vendor_invoice').fetch(
+                existing_id,
+                columns='id, invoice_no, document_type_id, document_category, '
+                        'net_amount, status') or {}
             return {
                 'success': True,
                 'data': {
@@ -141,20 +136,20 @@ class PurchaseContractInvoiceGenerator:
                 'code': 'ALREADY_INVOICED',
             }
 
-        line = self._one(
-            'SELECT id, contract_id, item_id, description, uom_id, unit_price, '
-            'tax_code_id, tax_rate_percent, net_amount, contract_amount, '
-            'contract_qty, status FROM {0} WHERE id = ?'.format(LINE_TABLE),
-            [schedule.get('contract_line_id')], LINE_TABLE)
+        line = MetaRepository(self.ds, 'purchase_contract_line').fetch(
+            schedule.get('contract_line_id'),
+            columns='id, contract_id, item_id, description, uom_id, unit_price, '
+                    'tax_code_id, tax_rate_percent, net_amount, contract_amount, '
+                    'contract_qty, status')
         if not line:
             raise PurchaseContractInvoiceError('合同行不存在', 'CONTRACT_LINE_MISSING')
 
-        contract = self._one(
-            'SELECT id, contract_no, status, supplier_party_id, '
-            'supplier_account_id, currency_id, exchange_rate, '
-            'exchange_rate_type, exchange_rate_date, payment_term_id, '
-            'purchase_org_id, org_id FROM {0} WHERE id = ?'.format(CONTRACT_TABLE),
-            [line.get('contract_id')], CONTRACT_TABLE)
+        contract = MetaRepository(self.ds, 'purchase_contract').fetch(
+            line.get('contract_id'),
+            columns='id, contract_no, status, supplier_party_id, '
+                    'supplier_account_id, currency_id, exchange_rate, '
+                    'exchange_rate_type, exchange_rate_date, payment_term_id, '
+                    'purchase_org_id, org_id')
         if not contract:
             raise PurchaseContractInvoiceError('采购合同不存在', 'CONTRACT_NOT_FOUND')
         if str(contract.get('status') or '') != 'active':
@@ -220,17 +215,14 @@ class PurchaseContractInvoiceGenerator:
                 invoice_id, [dict(line_values, created_at=now)], now,
                 negate=False, match_status=MATCH_UNMATCHED,
                 link_original=False)
-            try:
-                # [P3-2b] 期次 planned → invoiced 走 CAS（updated_at 由本方法统一）
-                TransitionService(self.ds, 'purchase_contract_schedule',
-                                  SCHEDULE_TABLE,
-                                  updated_at_column=None).apply(
-                    'invoice', schedule_id, from_state=STATUS_PLANNED,
-                    to_state=STATUS_INVOICED,
-                    extra_sets={'invoice_id': invoice_id, 'updated_at': now})
-            except TransitionConflict as error:
-                raise PurchaseContractInvoiceError(
-                    '期次状态已变化，发票生成回滚', 'SCHEDULE_NOT_PLANNED') from error
+            # [P4-0] 期次 planned → invoiced 走 apply_state（updated_at 由本方法统一）
+            apply_state(
+                self.ds, 'purchase_contract_schedule',
+                schedule_repo.table, 'invoice', schedule_id,
+                extra_fields={'invoice_id': invoice_id, 'updated_at': now},
+                updated_at_column=None,
+                error_factory=lambda error: PurchaseContractInvoiceError(
+                    '期次状态已变化，发票生成回滚', 'SCHEDULE_NOT_PLANNED'))
 
         self._audit(invoice_id)
 
@@ -360,10 +352,9 @@ class PurchaseContractInvoiceGenerator:
 
     # ------------------------------------------------------------------ 查询
     def _resolve_type_id(self, code: str) -> Any:
-        rows = self.ds.query(
-            "SELECT id FROM type_definitions WHERE scope_bo = ? AND level = 'header' "
-            "AND code = ? AND status = 'active' ORDER BY id LIMIT 1",
-            [TYPE_SCOPE_BO, code])
+        rows = MetaRepository(self.ds, 'type_definition').query(
+            "scope_bo = ? AND level = 'header' AND code = ? AND status = 'active'",
+            [TYPE_SCOPE_BO, code], columns='id', order_by='id', limit=1)
         return rows[0].get('id') if rows else None
 
     def _resolve_supplier_account(self, contract: Dict[str, Any]) -> Any:
@@ -387,13 +378,6 @@ class PurchaseContractInvoiceGenerator:
                 '合同未指定供应商档案，且该供应商无默认档案',
                 'VENDOR_ACCOUNT_MISSING')
         return rows[0].get('id')
-
-    def _one(self, sql: str, params, table: str = '') -> Optional[Dict[str, Any]]:
-        if table:
-            sql, params = apply_tenant_scope(sql, list(params or []), table,
-                                             data_source=self.ds)
-        rows = self.ds.query(sql, params)
-        return rows[0] if rows else None
 
     def _audit(self, invoice_id: int) -> None:
         try:

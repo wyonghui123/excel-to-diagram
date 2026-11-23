@@ -303,7 +303,7 @@ repo.query(where_sql, params)       # 自动追加租户条件
 | 批次 | 状态 | 说明 |
 |---|---|---|
 | P4-0 | 已完成 | `bo_error.py`（BoDomainError）、`state_action.py`（apply_state：读状态→guard→CAS→effects→error_factory，支持 dry_run，兼容 DataSource/裸连接）、`TransitionService.apply` 拒绝与声明不一致的显式 to_state 已完成，`test_state_action.py` 6 项用例通过；7 处 `_apply_status` / `_apply_transition` 包装全部改为委托 `apply_state`（supplier_negotiation / quality_inspection / consignment_settlement / customer_invoice / inventory_count / work_order / transfer_order），调用点不再传 `to_state`；`platform_check --strict` error 0 |
-| P4-1 | 未开始 | |
+| P4-1 | 已完成 | 新增 `meta_repository.py`（`fetch` / `insert` / `update_allowed` / `query`；表名、列白名单、租户列全部取自 YAML，字段 id 与物理列名双向归一，未声明列报错，系统列白名单，`tenant_sql_guard` 自动追加租户谓词；兼容 DataSource 与裸连接）；三个试点服务改为仓储读写（`delivery_discrepancy_confirm` / `supplier_response_service` / `purchase_contract_invoice_action`），表头状态同步切到 `apply_state`；新增 `test_meta_repository.py` 6 项用例（表/列解析、租户注入与过滤、列白名单）；补齐 `MemDS.get_table_columns` 并恢复 `_insert_lines` 的 `match_status` / `link_original` 契约，81 项相关测试全绿 |
 | P4-2 | 未开始 | |
 | P4-3 | 未开始 | |
 | P4-4 | 未开始 | |

@@ -17,19 +17,15 @@
 
 from typing import Any, Dict, List, Optional
 
-from meta.core.transition_service import TransitionConflict, TransitionService
+from meta.core.meta_repository import MetaRepository
+from meta.core.state_action import apply_state
 from meta.services.supplier_negotiation_service import (
-    NEGOTIATION_LINE_TABLE,
-    RESPONSE_TABLE,
-    RESPONSE_LINE_TABLE,
-    SUPPLIER_TABLE,
     SupplierSourcingError,
     _load,
     _now_text,
     _parse_datetime,
     _transaction,
     _write_audit,
-    _inserted_id,
     effective_responses as _effective_responses,
 )
 
@@ -62,9 +58,8 @@ def _int_or_none(value: Any) -> Optional[int]:
 
 
 def _load_response_lines(ds, negotiation_id: Any) -> Dict[int, Dict[str, Any]]:
-    rows = ds.query(
-        'SELECT * FROM {0} WHERE negotiation_id = ?'.format(
-            NEGOTIATION_LINE_TABLE), [negotiation_id])
+    rows = MetaRepository(ds, 'supplier_negotiation_line').query(
+        'negotiation_id = ?', [negotiation_id])
     return {int(row['id']): row for row in rows}
 
 
@@ -84,10 +79,10 @@ def submit_response(ds, negotiation_id: Any, payload: Dict[str, Any], *,
     if not supplier_party_id:
         raise SupplierSourcingError('SUPPLIER_REQUIRED', '缺少 supplier_party_id')
 
-    invited = ds.query(
-        'SELECT id, invitation_status FROM {0} '
-        ' WHERE negotiation_id = ? AND supplier_party_id = ?'.format(SUPPLIER_TABLE),
-        [negotiation_id, supplier_party_id])
+    invited = MetaRepository(ds, 'supplier_negotiation_supplier').query(
+        'negotiation_id = ? AND supplier_party_id = ?',
+        [negotiation_id, supplier_party_id],
+        columns='id, invitation_status')
     if not invited or str(invited[0].get('invitation_status')) == 'withdrawn':
         raise SupplierSourcingError(
             'SUPPLIER_NOT_INVITED',
@@ -153,44 +148,59 @@ def submit_response(ds, negotiation_id: Any, payload: Dict[str, Any], *,
             'remarks': raw.get('remarks'),
         })
 
-    current_revision = ds.query(
-        'SELECT COALESCE(MAX(revision_no), 0) AS revision FROM {0} '
-        ' WHERE negotiation_id = ? AND supplier_party_id = ?'.format(RESPONSE_TABLE),
-        [negotiation_id, supplier_party_id])
+    response_repo = MetaRepository(ds, 'supplier_response')
+    current_revision = response_repo.query(
+        'negotiation_id = ? AND supplier_party_id = ?',
+        [negotiation_id, supplier_party_id],
+        columns='COALESCE(MAX({0}), 0) AS revision'.format(
+            response_repo.column('revision_no')))
     revision_no = int((current_revision[0].get('revision') if current_revision else 0) or 0) + 1
     response_no = '{0}-S{1}-R{2}'.format(
         negotiation.get('negotiation_no'), supplier_party_id, revision_no)
 
     with _transaction(ds):
-        cursor = ds.execute(
-            'INSERT INTO {0} (response_no, negotiation_id, supplier_party_id, '
-            ' revision_no, status, submitted_at, currency_id, fx_rate, '
-            ' incoterm_code, payment_term_id, valid_from, valid_to, remarks, '
-            ' created_by, created_at, updated_at) '
-            'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'.format(
-                RESPONSE_TABLE),
-            [response_no, negotiation_id, supplier_party_id, revision_no,
-             'submitted', stamp,
-             _int_or_none(payload.get('currency_id')) or negotiation.get('currency_id'),
-             _number(payload.get('fx_rate')),
-             payload.get('incoterm_code'), _int_or_none(payload.get('payment_term_id')),
-             payload.get('valid_from'), payload.get('valid_to'),
-             payload.get('remarks'), user_id, stamp, stamp])
-        response_id = _inserted_id(cursor)
+        response_id = response_repo.insert({
+            'response_no': response_no,
+            'negotiation_id': negotiation_id,
+            'supplier_party_id': supplier_party_id,
+            'revision_no': revision_no,
+            'status': 'submitted',
+            'submitted_at': stamp,
+            'currency_id': _int_or_none(payload.get('currency_id'))
+            or negotiation.get('currency_id'),
+            'fx_rate': _number(payload.get('fx_rate')),
+            'incoterm_code': payload.get('incoterm_code'),
+            'payment_term_id': _int_or_none(payload.get('payment_term_id')),
+            'valid_from': payload.get('valid_from'),
+            'valid_to': payload.get('valid_to'),
+            'remarks': payload.get('remarks'),
+            'created_by': user_id,
+            'created_at': stamp,
+            'updated_at': stamp,
+        })
 
+        line_repo = MetaRepository(ds, 'supplier_response_line')
         for line in prepared:
-            ds.execute(
-                'INSERT INTO {0} (response_id, negotiation_line_id, qty, '
-                ' unit_price, qty_from, qty_to, uom_id, lead_time_days, moq, '
-                ' valid_from, valid_to, tax_code_id, award_status, awarded_qty, '
-                ' remarks, created_by, created_at, updated_at) '
-                'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
-                .format(RESPONSE_LINE_TABLE),
-                [response_id, line['negotiation_line_id'], line['qty'],
-                 line['unit_price'], line['qty_from'], line['qty_to'],
-                 line['uom_id'], line['lead_time_days'], line['moq'],
-                 line['valid_from'], line['valid_to'], line['tax_code_id'],
-                 'none', 0, line['remarks'], user_id, stamp, stamp])
+            line_repo.insert({
+                'response_id': response_id,
+                'negotiation_line_id': line['negotiation_line_id'],
+                'qty': line['qty'],
+                'unit_price': line['unit_price'],
+                'qty_from': line['qty_from'],
+                'qty_to': line['qty_to'],
+                'uom_id': line['uom_id'],
+                'lead_time_days': line['lead_time_days'],
+                'moq': line['moq'],
+                'valid_from': line['valid_from'],
+                'valid_to': line['valid_to'],
+                'tax_code_id': line['tax_code_id'],
+                'award_status': 'none',
+                'awarded_qty': 0,
+                'remarks': line['remarks'],
+                'created_by': user_id,
+                'created_at': stamp,
+                'updated_at': stamp,
+            })
 
         _write_audit(ds, AUDIT_OBJECT_TYPE, response_id, 'submit',
                      user_id=user_id,
@@ -206,13 +216,12 @@ def submit_response(ds, negotiation_id: Any, payload: Dict[str, Any], *,
 
 def withdraw_response(ds, response_id: Any, *, user_id: Any = None) -> Dict[str, Any]:
     """撤回报价：仅 submitted / shortlisted 可撤回。"""
-    rows = ds.query('SELECT * FROM {0} WHERE id = ?'.format(RESPONSE_TABLE),
-                    [response_id])
-    if not rows:
+    repo = MetaRepository(ds, 'supplier_response')
+    response = repo.fetch(response_id)
+    if not response:
         raise SupplierSourcingError(
             'RESPONSE_NOT_FOUND', '报价 {0} 不存在'.format(response_id),
             status_code=404)
-    response = rows[0]
     status = str(response.get('status'))
     if status not in WITHDRAWABLE_STATUSES:
         raise SupplierSourcingError(
@@ -223,16 +232,13 @@ def withdraw_response(ds, response_id: Any, *, user_id: Any = None) -> Dict[str,
 
     stamp = _now_text()
     with _transaction(ds):
-        try:
-            # [P3-2b] 撤回走 CAS（supplier_response.yaml transitions 已声明）
-            TransitionService(ds, 'supplier_response', RESPONSE_TABLE,
-                              updated_at_column=None).apply(
-                'withdraw', response_id, from_state=status, to_state='withdrawn',
-                extra_sets={'updated_at': stamp})
-        except TransitionConflict as error:
-            raise SupplierSourcingError(
+        # [P4-0] 撤回走 apply_state（supplier_response.yaml transitions 已声明）
+        apply_state(
+            ds, 'supplier_response', repo.table, 'withdraw', response_id,
+            extra_fields={'updated_at': stamp}, updated_at_column=None,
+            error_factory=lambda error: SupplierSourcingError(
                 'RESPONSE_NOT_WITHDRAWABLE',
-                '报价状态已被并发修改，请刷新后重试', status_code=409) from error
+                '报价状态已被并发修改，请刷新后重试', status_code=409))
         _write_audit(ds, AUDIT_OBJECT_TYPE, response_id, 'withdraw',
                      user_id=user_id,
                      extra={'negotiation_id': response.get('negotiation_id'),
@@ -240,9 +246,7 @@ def withdraw_response(ds, response_id: Any, *, user_id: Any = None) -> Dict[str,
                             'response_no': response.get('response_no')},
                      now=stamp)
 
-    updated = ds.query('SELECT * FROM {0} WHERE id = ?'.format(RESPONSE_TABLE),
-                       [response_id])
-    return updated[0] if updated else response
+    return repo.fetch(response_id) or response
 
 
 def effective_responses(ds, negotiation_id: Any, *,

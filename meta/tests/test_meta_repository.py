@@ -1,0 +1,71 @@
+# -*- coding: utf-8 -*-
+"""[P4-1 2026-11-23] MetaRepository 用例（spec-bo-generalization-p4 §5 G3）。"""
+import pytest
+
+from meta.core.meta_repository import MetaRepository, MetaRepositoryError
+from meta.core.tenant_context import tenant_scope
+from meta.core.tenant_sql_guard import reset_tenant_column_cache
+from meta.tests.shared import meta_repository_fixtures as fixtures
+
+TENANT = 7
+
+
+@pytest.fixture()
+def conn():
+    reset_tenant_column_cache(fixtures.TABLE)
+    connection = fixtures.new_connection()
+    yield connection
+    connection.close()
+    reset_tenant_column_cache(fixtures.TABLE)
+
+
+@pytest.fixture()
+def repo(conn):
+    return MetaRepository(conn, 'delivery')
+
+
+def test_table_and_columns_resolved_from_yaml(repo):
+    assert repo.table == fixtures.TABLE
+    assert repo.column('delivery_no') == 'delivery_no'
+    assert 'status' in repo.columns()
+    with pytest.raises(MetaRepositoryError) as excinfo:
+        repo.column('not_declared')
+    assert excinfo.value.code == 'META_COLUMN_UNDECLARED'
+
+
+def test_insert_injects_tenant_and_normalizes_keys(repo, conn):
+    with tenant_scope(TENANT):
+        new_id = repo.insert({'delivery_no': 'D-NEW', 'status': 'draft'})
+
+    assert new_id > 0
+    row = fixtures.row_of(conn, new_id)
+    assert row['tenant_id'] == TENANT
+    assert row['delivery_no'] == 'D-NEW'
+
+
+def test_insert_rejects_undeclared_column(repo):
+    with pytest.raises(MetaRepositoryError) as excinfo:
+        repo.insert({'delivery_no': 'D-X', 'ghost_column': 1})
+    assert excinfo.value.code == 'META_COLUMN_UNDECLARED'
+    assert excinfo.value.field_name == 'ghost_column'
+
+
+def test_fetch_applies_tenant_scope(repo):
+    with tenant_scope(TENANT):
+        assert repo.fetch(1)['delivery_no'] == 'D-OWN'
+        assert repo.fetch(2) is None
+
+
+def test_update_allowed_only_declared(repo, conn):
+    with tenant_scope(TENANT):
+        assert repo.update_allowed(1, {'status': 'arrived'}) is True
+        with pytest.raises(MetaRepositoryError):
+            repo.update_allowed(1, {'ghost_column': 'x'})
+
+    assert fixtures.row_of(conn, 1)['status'] == 'arrived'
+
+
+def test_query_appends_tenant_filter(repo):
+    with tenant_scope(TENANT):
+        rows = repo.query(order_by='id')
+    assert [row['id'] for row in rows] == [1]

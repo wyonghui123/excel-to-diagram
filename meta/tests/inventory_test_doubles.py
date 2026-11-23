@@ -195,6 +195,11 @@ class MemDS:
             "AND name NOT LIKE 'sqlite_%'")
         return [row[0] for row in cur.fetchall()]
 
+    def get_table_columns(self, table_name):
+        """镜像 SQLDataSource.get_table_columns（列白名单 / 仓储探针依赖）。"""
+        cur = self.conn.execute('PRAGMA table_info("{0}")'.format(table_name))
+        return [row[1] for row in cur.fetchall()]
+
     def commit(self):
         self.conn.commit()
 
