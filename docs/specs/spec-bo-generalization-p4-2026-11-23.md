@@ -556,7 +556,7 @@ transitions:
 #### 12.7.1 覆盖边界（防止 T5 无界扩张）
 
 T5 只承诺覆盖两条写入路径：`apply_state` / `TransitionService` 与 `MetaRepository`。
-直接拼 SQL 的服务（存量 raw SQL 路径）**不在本次范围**，但需要用检查器登记为已知缺口：
+绕过平台层写入的服务（未经 `apply_state` / `MetaRepository` 的直写 SQL）**不在 T5 范围**，但需要用检查器登记为已知缺口：
 - `platform_check` 新增 AST 扫描：服务文件出现 `INSERT INTO` / `UPDATE <table> SET` 且方法内无审计调用 → WARN 并输出对象清单；
 - 清单进入 `meta/config/platform_baseline.json`，只允许缩小，不允许扩大。
 
@@ -608,3 +608,197 @@ T5 只承诺覆盖两条写入路径：`apply_state` / `TransitionService` 与 `
 - R10 的检查器项：`platform_check` 尚未新增「迁移目录调用仓储必须显式 `audit=False`」的 AST 检查。
 - §12.7.1 的存量 raw SQL 盘点器（`INSERT INTO` / `UPDATE ... SET` 无审计调用 → WARN + 基线）尚未实现。
 - R7 的在途数据盘点脚本（判别字段空值一次性修复）依赖真实上线对象，当前无声明 `applies_when` 的业务对象，暂不执行。
+- P4-6 收口后仍保留的绕过平台层写入（2026-11-24）：
+  1. `transfer_order_actions` 写 `approval_status`（`transfer_order.yaml` 注明与 `status` 正交）→ 不进 `apply_state`，保留现状；
+  2. `sales_order_guard_service.freeze_line_address_text`（L727-754）→ 冻结地址文本需绕过「父单须草稿」，登记为显式豁免；
+  3. `quality_inspection_service.create()` → `meta/schemas` 无该 BO 声明，无法使用 `MetaRepository`；
+  4. `supplier_award` 的采购合同单头/行 → `purchase_contracts.source_negotiation_id` 未在 YAML 声明，暂留直写；
+  5. `case_service._update_case` → `doc_version` 乐观锁 CAS 非仓储能力，保留直写（迁移将丢失并发保护）。
+
+## 13. P4-6 绕过平台层写入收口（A/B/C/D，2026-11-24，已实施）
+
+### 13.1 判据与适用范围
+
+「绕过平台层写入」= 业务服务直接 `data_source.execute('UPDATE / INSERT ...')` 写业务表，且不属于下列两条通道：
+
+- 状态推进：`apply_state`（声明 → guard → CAS → 事件 / 审计）；
+- 非状态写入：`MetaRepository.insert / update_allowed`（列白名单 → 租户注入 → `audit.create/update`）。
+
+合理例外只有两类，且必须显式登记：
+
+1. **派生回写列**：由父单 / 行动作触发的冗余列维护（父动作已有审计）；
+2. **显式豁免**：业务语义要求绕过通用校验的写入（如 `freeze_line_address_text` 冻结地址文本）。
+
+派生回写列不迁仓储，但必须在对象 `audit.update.exclude` 中声明「不单独审计」，否则父动作 + 派生回写会产生双份审计行。
+
+### 13.2 C 组：`case_intake.sync_source_on_close`（本次实施，最小改动）
+
+**现状**：[case_intake.py](file:///d:/filework/excel-to-diagram/meta/services/case_intake.py#L203-L228) 裸写 `UPDATE service_requests SET status='closed', closed_at=?, updated_at=?, updated_by=? WHERE ... AND status NOT IN ('closed','cancelled')`，返回 `bool(rowcount)`。
+
+**取证结论**：[service_request.yaml](file:///d:/filework/excel-to-diagram/meta/schemas/service_request.yaml#L467-L488) 的 `close` 仅声明 `completed → closed`；案件关闭时来源处于 `submitted / approved`，**没有可命中的声明边**。
+
+**改动 1（声明）**：`meta/schemas/service_request.yaml` 的 `transitions:` 末条（`cancel`）之后新增内部动作：
+
+```yaml
+  # [P4-6] 案件关闭单向回写（case_intake.sync_source_on_close）；内部动作，不进 rules / UI
+  - action: close_on_case
+    from: [submitted, approved, completed]
+    to: closed
+```
+
+不改既有 `close` 的 `from`：`bo_api.get_state_transitions` 只读 `rules`（[bo_api.py](file:///d:/filework/excel-to-diagram/meta/api/bo_api.py#L3007-L3045)），新增的 transitions-only 动作不会出现在 UI 动作列表，避免「未完成即可关闭」按钮外泄。
+
+**改动 2（实现）**：`sync_source_on_close` 的写库段替换为：
+
+```python
+source = MetaRepository(data_source, 'service_request').fetch(
+    case.get('source_object_id'), columns='*')      # 租户谓词由仓储追加
+if not source or str(source.get('status') or '') not in (
+        'submitted', 'approved', 'completed'):
+    return False
+apply_state(data_source, 'service_request', 'service_requests',
+            'close_on_case', source.get('id'),
+            extra_fields={'closed_at': _ts(), 'updated_by': actor or None},
+            record=source)
+return True
+```
+
+保留外层 `try/except` 只记日志、返回 `False`；不传 `expected_version`（service_request 未开并发策略）。
+
+**已知行为差异（接受）**：
+
+| 项 | 变化 | 说明 |
+|---|---|---|
+| 审计 | 首次写 `audit.update` 行（status / closed_at / updated_by） | 此前裸 SQL 无审计；`changed_only` 对实际变化列记录，符合平台口径 |
+| 已关闭 | `rowcount=0 → False` 改为「来源状态不在可关集合 → False」 | 返回值语义不变 |
+| 已取消 | 原 SQL 带 `NOT IN ('closed','cancelled')` | 新实现按状态白名单天然排除 |
+| `updated_at` | 由 `apply_state` 统一写 | 与 `closed_at` 同为秒级 `_ts()` |
+
+**验收**：
+
+- 测试：`python d:\filework\test.py --file meta/tests/test_case_intake.py meta/tests/test_state_action.py meta/tests/test_transition_engine.py`（用例文件以 T1 取证结果为准）。
+- `python -m meta.tools.platform_check --strict --json > .runtime\pc.json`，Grep 确认 `"error_count": 0`。
+- 反向核对：`close_on_case` 不出现在 `bo_api.get_state_transitions` 返回（只读 rules）。
+- 若 `python -m meta.tools.migration_registry --check` 因 service_request 指纹变化报错，执行 `--register` 登记新指纹（仅 service_request）。
+
+### 13.3 A 组：派生回写列补 `audit.update.exclude`
+
+**已核对的对象声明（2026-11-24）**：
+
+| 对象 YAML | `audit.update` | 现有 exclude |
+|---|---|---|
+| [case.yaml](file:///d:/filework/excel-to-diagram/meta/schemas/case.yaml#L929-L937) | enabled，`changed_only` | 无 |
+| [service_request.yaml](file:///d:/filework/excel-to-diagram/meta/schemas/service_request.yaml#L60-L83) | enabled，`changed_only` | id / created_at / updated_at |
+| [sales_order.yaml](file:///d:/filework/excel-to-diagram/meta/schemas/sales_order.yaml#L68-L78) | enabled，`changed_only` | 待 T1 取证 |
+| [purchase_order.yaml](file:///d:/filework/excel-to-diagram/meta/schemas/purchase_order.yaml#L166-L176) | enabled，`changed_only` | 待 T1 取证 |
+| `consignment_consumption.yaml` / `consignment_settlement.yaml` | enabled，`changed_only` | id / created_at / updated_at |
+| `quality_inspection.yaml` | 未命中 audit 块（`DISABLED`） | — |
+| `supplier_award.yaml` | 未命中 audit 块（`DISABLED`） | — |
+
+**规则（决策）**：
+
+1. 只对 `audit.update.enabled=true` 的对象补 `exclude`；**未启用的对象只登记台账，不擅自启用**（启用 = 新增审计行，属行为变更，需单独批准）。
+2. `exclude` 写**字段 id**（`audit_field_policy.select_changes` 比较口径）。
+3. 列名以服务 `UPDATE ... SET` 子句实际列为准；若该列是 `computed / VIRTUAL` 字段，平台本就不写它 → 跳过并在台账注明。
+
+**服务 → 对象映射（T1 逐条确认 SET 列后落台账 §13.3.2）**：
+
+| 服务文件 | 位置 | 对象 |
+|---|---|---|
+| case_service `_recompute_totals` | L291-301 | `case` |
+| case_service `_recompute_line_dispositioned` | L303-313 | `case_line` |
+| sales_order_amount_service | L394-412 | `sales_order` |
+| sales_order_pricing_service | L406-438 | 待确认（头 / 行） |
+| purchase_pricing_service | L612-630 | 待确认（头 / 行） |
+| sales_order_header_discount_service | L536-554 | `sales_order` |
+| sales_order_expand_service `_write_parent` | L402-419 | `sales_order` |
+| purchase_order_guard_service | L144-186 | `purchase_order` |
+
+#### 13.3.2 派生回写列台账（T1 已填充，2026-11-24）
+
+| 对象 | 列（字段 id） | 来源服务:行 | exclude 动作 |
+|---|---|---|---|
+| `case` | total_qty、total_amount | case_service `_recompute_totals` L291-301 | 加入 `audit.update.exclude`（原无 exclude） |
+| `case_line` | qty_dispositioned | case_service `_recompute_line_dispositioned` L303-313 | 加入 `audit.update.exclude` |
+| `sales_order` | net_amount、tax_amount、gross_amount、header_discount_amount、header_surcharge_amount、price_list_id、pricing_procedure_id、pricing_status、exchange_rate、exchange_rate_type、exchange_rate_date | sales_order_amount_service L394-412；sales_order_header_discount_service L536-554；sales_order_pricing_service L406-438 | 追加 exclude |
+| `sales_order_line` | net_amount、tax_base_amount、tax_rate_percent、tax_amount、gross_amount、header_discount_amount、header_surcharge_amount | sales_order_amount_service L394-412；sales_order_pricing_service L406-438；sales_order_header_discount_service L536-554；sales_order_expand_service `_write_parent` L402-419 | 追加 exclude（`unit_price` / `price_source` / `price_trace` / `configuration_id` / `pricing_mode` 保留审计：用户可手工改价） |
+| `purchase_order` | net_amount、tax_amount、gross_amount、header_discount_amount、header_surcharge_amount、price_list_id | purchase_pricing_service L612-630；purchase_order_guard_service L144-186 | 追加 exclude |
+| `purchase_order_line` | net_amount、tax_base_amount、tax_rate_percent、tax_amount、gross_amount、header_discount_amount、header_surcharge_amount、non_recoverable_tax_amount | purchase_pricing_service L612-630；purchase_order_guard_service L144-186 | 追加 exclude（`unit_price` / `price_source` / `price_trace` 保留审计） |
+| `quality_inspection` | — | quality_inspection_service.create() L468-505 | **仅登记**：`meta/schemas` 无该 BO 声明（`audit` DISABLED），B3 无法走 `MetaRepository` |
+| `supplier_award` | — | supplier_award_service L906-937 / L1100-1127 | **仅登记**：无该 BO 声明；B5 只对已声明的 `purchase_order` 单头走仓储 |
+
+### 13.4 B 组：创建 / 编辑裸 SQL 迁 `MetaRepository`
+
+按风险从低到高分批，每批独立提交：
+
+| 批次 | 调用点 | 迁移方式 | 保留语义 |
+|---|---|---|---|
+| B1 | consignment_consumption_service.create() L229-250 | `MetaRepository(ds,'consignment_consumption').insert(values)`，行表 `consignment_consumption_line` 同批 | 返回主键 / 行数；租户列由仓储注入 |
+| B2 | consignment_settlement_service.create() L253-270 | `MetaRepository(ds,'consignment_settlement')` + `consignment_settlement_line` | 同上 |
+| B3 | quality_inspection_service.create() L468-505 | `MetaRepository(ds,'quality_inspection')` | 该对象 `audit` 未启用 → `insert(audit=True)` 静默跳过，零行为变化 |
+| B4 | case_service `_update_case` L281-289 / `_insert_line` L325-354 | `MetaRepository(ds,'case').update_allowed(...)` / `MetaRepository(ds,'case_line').insert(...)` | 编辑非状态字段；`case` 已开 update 审计 → 首次产生审计行（与本任务目标一致） |
+| B5 | supplier_award_service L906-937、L1100-1127（建 PO / 合同） | 单头 `MetaRepository(ds,'purchase_order').insert(...)`；合同对象 id 以 YAML 取证为准 | 行明细批量暂留，§13.4.2 登记待评估（避免逐行 insert 放大审计） |
+
+**约束**：不得改变既有返回结构、时间戳来源（`_ts()` / `now`）、租户取值（`current_tenant_id()`）与事务边界；调用方已开事务时仓储复用同一 `data_source`。
+
+#### 13.4.2 待评估（不阻塞本次）
+
+- supplier_award 行明细批量插入的审计放大（N 行 → N 条 create 审计）；如需收敛，后续在对象 `audit.create` 声明或仓储层增加批量忽略口径。
+- 已存在的 `insert` 返回主键语义核对（`MetaRepository.insert` 返回自增 id）。
+
+#### 13.4.3 实施结果（2026-11-24）
+
+| 批次 | 结果 | 说明 |
+|---|---|---|
+| B1 | 已迁移 | `consignment_consumption_service.create()` 头/行均改 `MetaRepository` |
+| B2 | 已迁移 | `consignment_settlement_service.create()` 头/行均改 `MetaRepository` |
+| B3 | **阻塞·登记** | `meta/schemas` 无 `quality_inspection` BO 声明 → 仓储不可用；保持直写 |
+| B4 | 部分迁移 | `case_service._insert_line` 改 `MetaRepository('case_line')`；`_update_case` 保留（`doc_version` CAS 非仓储能力） |
+| B5 | 部分迁移 | 采购订单单头改 `MetaRepository('purchase_order')`；合同单头因 `source_negotiation_id` 未声明、行明细批量审计放大，保持直写 |
+
+### 13.5 D 组：文档与豁免登记
+
+- §12.7.1 判据由「无审计调用」改为「绕过平台层写入」（含 `MetaRepository` 通道）。
+- §12.8.4 增加两条缺口登记：
+  1. `transfer_order_actions` 写 `approval_status`（[transfer_order.yaml](file:///d:/filework/excel-to-diagram/meta/schemas/transfer_order.yaml#L964) 注明与 `status` 正交）→ 不进 `apply_state`，保留现状；
+  2. `sales_order_guard_service.freeze_line_address_text`（L727-754）→ 冻结地址文本需绕过「父单须草稿」，登记为显式豁免。
+
+### 13.6 任务清单（执行顺序）
+
+- [x] T1 前置取证：确认 A 组各服务 `UPDATE ... SET` 实际列与目标对象、B3/B5 对象 id、相关测试文件名；填充 §13.3.2 台账。
+- [x] T2 C：service_request.yaml 增加 `close_on_case` + case_intake 改造 + 相关测试 + platform_check + 提交。
+- [x] T3 A：按台账为已启用对象补 `exclude` + 声明测试 + platform_check + 提交。
+- [x] T4 B1 + B2（consignment 两处）+ 对象测试 + 提交。
+- [x] T5 B3（quality_inspection）：经取证无 BO 声明，登记为缺口（不迁仓储）。
+- [x] T6 B4（case_service 创建 / 编辑）：`_insert_line` 已迁；`_update_case` 因 CAS 保留并登记。
+- [x] T7 B5（supplier_award 单头）：采购订单单头已迁；合同/行降级为台账登记。
+- [x] T8 D：spec §12.7.1 / §12.8.4 回写 + 提交。
+
+### 13.7 提交与验证约束
+
+- 主工作树存在其他会话 WIP：只 `git add <本任务文件>` 并 `git commit --only -m "..." -- <paths>`；提交后 `git log --oneline -1` 验证。
+- 测试唯一入口 `python d:\filework\test.py --file <paths>`（禁 pytest）。
+- 每批结束：`python -m meta.tools.platform_check --strict --json > .runtime\pc.json` + Grep `"error_count": 0`。
+- **需批准的三处决策**：① C 新增内部动作 `close_on_case`；② A 只改 `audit.update.enabled` 对象、不擅自启用；③ B5 允许降级为「只补创建审计 + 台账登记」。
+
+### 13.8 实施台账与验收（2026-11-24）
+
+| 顺序 | 批次 | commit | 内容 |
+|---|---|---|---|
+| 1 | C | `3090c417` | `service_request.yaml` 新增 `close_on_case`（submitted/approved/completed → closed）；`case_intake.sync_source_on_close` 改 `MetaRepository.fetch + apply_state`，保留 `bool` 语义；`migration_registry` 重登记 |
+| 2 | A | `4e668621` | `case` / `case_line` / `sales_order` / `sales_order_line` / `purchase_order` / `purchase_order_line` 补派生列 `audit.update.exclude` |
+| 3 | B1/B2 | `1b2c94f1` | 寄售消耗、寄售结算创建（头 + 行）改 `MetaRepository` |
+| 4 | B4 | `9ba9359e` | `case_line` 创建改 `MetaRepository`；`_update_case` 因 `doc_version` CAS 保留 |
+| 5 | B5 | `755417b3` | 授标生成采购订单单头改 `MetaRepository`；合同/行保留（未声明列 + 批量审计放大） |
+
+验收证据：
+
+| 项 | 结果 |
+|---|---|
+| C：`test_case_service_grc` / `test_state_action` / `test_transition_engine` | 全绿 |
+| A：`test_audit_declaration` / `test_field_history` / `test_meta_repository` | 全绿 |
+| B1/B2：`test_consignment_consumption` / `test_consignment_settlement_match` / `test_consignment_guards` | 全绿 |
+| B4：`test_case_service_grc` / `test_case_actions` | 全绿 |
+| B5：`test_supplier_award` / `test_supplier_award_contract` / `test_supplier_sourcing_flow` | 全绿 |
+| `platform_check --strict --json`（每批提交后） | `error_count = 0` |
+| `migration_registry --check`（C 后） | 通过（service_request 指纹已重登记） |
