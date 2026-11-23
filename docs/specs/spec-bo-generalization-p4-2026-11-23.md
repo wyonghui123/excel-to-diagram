@@ -59,6 +59,8 @@ P3-2b 完成后，状态语义已经有单一真源（YAML `transitions`），�
 
 ### 约束（由 G6 检查器强制）
 
+能力矩阵本身必须是**元数据**：落在 `meta/config/bo_capabilities.yaml`，检查器、脚手架、通用执行器统一读取，禁止在 Python 里写死「某类型允许/禁止什么」。新增类型只需改这一份声明。
+
 1. `transactional` 对象**禁止**声明 `transitions` 之外的更新动作；冲正只能追加反向记录。
 2. `business_document` 若声明 `rules`，必须同时有 `document.state_field` 与 `transitions`。
 3. `business_document_line` 禁止独立 `transitions` / `action_runtime`。
@@ -79,6 +81,18 @@ P3-2b 完成后，状态语义已经有单一真源（YAML `transitions`），�
 
 规则：`rules` 中的 `from_states/to_state` 必须能由 `transitions` 派生（`platform_check --transitions` 已实现）；P4 起新增 `rules` 不再承载执行语义，仅保留 `ui_hints` 与 `action_ref`。
 
+**派生方向（单向，不允许反向写回）**：
+
+```
+transitions  ──生成──▶  rules（仅 ui_hints / action_ref）
+             ──生成──▶  actions[]（按钮 label / permission）
+             ──校验──▶  action_runtime（简单动作必须无 handler）
+```
+
+- 提供 `python -m meta.tools.emit_ui_meta --object <id>`：从 `transitions` 生成 `rules` 的 UI 片段，人工只补文案与图标。
+- 存量对象不强制重写，但 G6 检查器要求：`rules` 中出现的 `(from, to)` 必须在 `transitions` 中存在；反向不要求（声明了未接 UI 合法）。
+- `action_runtime` 中带 handler 的动作，必须能说明「为什么不能通用执行」（`reason` 字段，G6 校验非空）。
+
 ---
 
 ## 5. 设计
@@ -89,20 +103,22 @@ P3-2b 完成后，状态语义已经有单一真源（YAML `transitions`），�
 
 ```python
 def apply_state(ds, object_type: str, table: str, action: str, record_id,
-                *, from_state, to_state=None, extra_fields=None,
-                effects=(), error_factory=None, updated_at_column='updated_at'):
-    """guard → CAS → extra_fields → effects → 事件投递。
+                *, extra_fields=None, effects=(), error_factory=None,
+                updated_at_column='updated_at'):
+    """同一事务内读取当前状态 → guard → CAS → extra_fields → effects → 事件。
 
+    目标状态只能来自 YAML 声明，调用方不得覆盖（消除第二处真源）。
     error_factory: (TransitionConflict) -> Exception，用于保留各域既有错误码。
     未传 error_factory 时抛出 TransitionConflict。
     """
 ```
 
-- 内部复用 `TransitionService.apply`，不新增执行路径。
+- **调用方不再传 `from_state` / `to_state`**：当前状态由 `SELECT ... WHERE id=?` 在同一事务读取，紧随 CAS；`to_state` 一律取声明值。这条同时修掉 `TransitionService.apply` 允许覆盖 `to_state` 的口子（改为：传了且与声明不一致 → 立即报错）。
+- 需要「先校验再迁移」的域，可在调用前自行读一次（用于文案），但**不得把读到的状态传给 `apply_state`**。
 - 各域只需：
   ```python
   apply_state(self.ds, 'handling_unit', _hu_table(), 'seal', hu_id,
-              from_state=hu['status'], error_factory=_hu_error)
+              error_factory=_hu_error)
   ```
 - 迁移完成后删除 16 份 `_apply_status` / `_apply_transition` 包装。
 
@@ -151,7 +167,7 @@ repo.query(where_sql, params)       # 自动追加租户条件
 ```
 
 - `extra_fields`：同事务写入的字段名，加载期校验必须是该对象字段。
-- `effects`：枚举 `doc_flow / audit / event / numbering`；`event` 为默认（P3 已实现）。
+- `effects`：枚举 `doc_flow / audit / event / numbering`；`event` 为默认（P3 已实现）。枚举本身也由 `meta/config/effects.yaml` 声明（含 `implemented / enforced` 两列），检查器据此区分「已实现」「仅命名未实现」，与 `ENFORCED_POLICIES` 同一机制，禁止只写字符串。
 - `action_runtime` 未声明 handler 时，`action_executor` 使用**通用执行器**：
   1. 读取记录当前状态；
   2. 调 `apply_state`；
@@ -174,9 +190,13 @@ repo.query(where_sql, params)       # 自动追加租户条件
 `platform_check` 新增（全部为 ERROR，纳入 `--strict`）：
 
 - `extra_fields` / `effects` 键白名单与字段存在性。
-- taxonomy 约束（§3 的 5 条）。
+- taxonomy 约束（§3 的 5 条），且规则来自 `meta/config/bo_capabilities.yaml`。
+- 每个对象 `semantics.category` 必填且取值在能力矩阵内（新 BO 缺分类直接拒绝）。
 - 未声明 handler 的动作必须能被通用执行器覆盖（无 `extra_fields` 之外的隐式写入）。
+- 带 handler 的动作必须填 `reason`（说明为何不能通用）。
 - 同一对象 `rules` 与 `transitions` 的 from/to 差异必须为 0（现有 WARN 升为 ERROR）。
+- `rule → http_status` 映射覆盖率 100%：服务中出现的错误码必须在映射表内，防止静默 500。
+- **一致性测试生成**：`python -m meta.tools.transition_conformance [--object id]` 按 `transitions` 生成边/非边用例（每条声明边必须成功；每个非法组合必须拒绝），作为「元数据即测试」的常驻校验。
 
 ---
 
@@ -187,7 +207,7 @@ repo.query(where_sql, params)       # 自动追加租户条件
 | P4-0 | G2 错误基类 + G1 `apply_state`；替换 16 份包装 | `platform_check --strict` 0 error；P3 的 15 批回归全绿；行为零变化 |
 | P4-1 | G3 仓储；先迁 `delivery_discrepancy_confirm` / `purchase_contract_invoice_action` / `supplier_response_service` | 三服务无手写表/列名；租户用例通过 |
 | P4-2 | G4 `extra_fields` + 通用执行器；试点 `purchase_contract_schedule` / `delivery` / `handling_unit` | 至少 3 个 `action_runtime` handler 被删除；状态事件仍正常入 outbox |
-| P4-3 | G5 脚手架 + G6 检查器 | 用脚手架新建 1 个演示 BO，从 YAML 到测试全绿，手写代码 ≤ 30 行 |
+| P4-3 | G5 脚手架 + G6 检查器 + 一致性测试生成 | 用脚手架新建 1 个演示 BO，从 YAML 到测试全绿，手写代码 ≤ 30 行；`transition_conformance` 对 68 个对象全量运行 0 失败 |
 | P4-4 | 文档与台账 | 更新 `docs/specs/` 索引；本 spec 进展表回写 |
 
 ### 量化目标
@@ -214,7 +234,29 @@ repo.query(where_sql, params)       # 自动追加租户条件
 
 ---
 
-## 8. 进展台账
+## 8. 单一事实 / 元数据驱动自审
+
+以「同一语义只有一个可执行真源」「能力差异由声明而非代码表达」两条标准回审 §5，发现 7 处缺口，已在本文修正：
+
+| # | 原设计的缺口 | 判定 | 修正位置 |
+|---|---|---|---|
+| S1 | 能力矩阵写在 spec 与检查器代码里，新增类型要改代码 | 违反元数据驱动 | §3 前置：`meta/config/bo_capabilities.yaml` 为唯一来源 |
+| S2 | `apply_state` 仍让调用方传 `from_state`/`to_state`，声明可被绕过 | 违反单一事实 | §5 G1：状态由记录读取，目标只取声明值；`TransitionService` 覆盖 `to_state` 改为报错 |
+| S3 | `rules` 与 `transitions` 双写，检查器只做「差异告警」 | 双源 | §4 派生方向：`transitions → rules/actions[]`，提供 `emit_ui_meta` |
+| S4 | `effects` 是字符串枚举，无法区分「已实现 / 仅命名」 | 声明可能与执行脱节 | §5 G4：`meta/config/effects.yaml` 带 `implemented/enforced` |
+| S5 | `rule → http_status` 映射在代码表里，新增错误码易漏 | 静默 500 风险 | §5 G6：覆盖率 100% 检查 |
+| S6 | 声明了边但没有系统性验证，靠人写用例 | 元数据未被验证 | §5 G6：`transition_conformance` 按声明生成边/非边测试 |
+| S7 | `semantics.category` 允许缺省，能力矩阵无法适用 | 分类不可强制 | §5 G6：category 必填且在矩阵内 |
+
+### 仍未决（不在本 spec 承诺范围）
+
+- **声明演进与在途数据**：`transitions` 变更后，库里处于旧状态的在途单据可能变成「无处可去」。需在 P4-4 前决定方案（候选：transition 项增加 `deprecated_from` 宽限期，检查器对宽限期内非法边只 WARN；或提供一次性状态映射脚本）。
+- **`rules` 生成器落地前的过渡期**：通用状态机仍读 `rules`，双读窗口存在；G6 只保证两者不冲突，不做执行期收敛。
+- **跨对象效果**：`effects: [doc_flow]` 需要目标对象声明，属于领域契约而非平台元数据，维持显式 handler。
+
+---
+
+## 9. 进展台账
 
 | 批次 | 状态 | 说明 |
 |---|---|---|
