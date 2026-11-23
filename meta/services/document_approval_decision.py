@@ -16,6 +16,7 @@ approve 时同时写 `approval_status='approved'`，reject 时写 `'rejected'`�
 import logging
 from typing import Any, Dict
 
+from meta.core.action_kernel import inject_user_context
 from meta.core.tenant_sql_guard import apply_tenant_scope
 
 logger = logging.getLogger(__name__)
@@ -61,21 +62,8 @@ def _get_ds():
 
 
 def _set_user_context():
-    try:
-        from flask import request
-        from meta.services.auth_middleware import get_current_user
-        from meta.core.bo_framework import bo_framework
-        current_user = get_current_user()
-        bo_framework.set_user_context(
-            user_id=current_user.get('user_id'),
-            user_name=current_user.get(
-                'display_name', current_user.get('username', 'unknown')),
-            ip_address=request.remote_addr,
-        )
-    except Exception:  # noqa: BLE001 - 无请求上下文（任务链路）时跳过审计用户
-        pass
-
-
+    """写入审计日志的用户上下文（无请求上下文时静默跳过）。"""
+    return inject_user_context()
 def _execute_update(record_id: Any, status: str, approval_status: str):
     """经 BO 框架走 crud_update，让 YAML 状态机与守卫同时生效。"""
     from meta.core.bo_framework import bo_framework

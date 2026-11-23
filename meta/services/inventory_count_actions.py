@@ -13,6 +13,7 @@
 import logging
 from typing import Any, Dict
 
+from meta.core.action_kernel import inject_user_context
 from meta.services.inventory_count_service import InventoryCountService
 from meta.services.inventory_guard_service import InventoryError
 
@@ -41,24 +42,8 @@ def _current_user() -> Dict[str, Any]:
 
 
 def _set_user_context() -> None:
-    """把当前请求用户塞进 BO 框架上下文（审计 / 权限拦截器依赖）。"""
-    try:
-        from flask import request
-        from meta.services.auth_middleware import get_current_user
-        from meta.core.bo_framework import bo_framework
-        current_user = get_current_user()
-        if not current_user:
-            return
-        bo_framework.set_user_context(
-            user_id=current_user.get('user_id'),
-            user_name=current_user.get('display_name') or current_user.get(
-                'username', 'unknown'),
-            ip_address=request.remote_addr,
-        )
-    except Exception:  # noqa: BLE001
-        pass
-
-
+    """写入审计日志的用户上下文（无请求上下文时静默跳过）。"""
+    return inject_user_context()
 def _service() -> InventoryCountService:
     from meta.core.datasource import get_data_source
     from meta.core.db_path import get_meta_db_path

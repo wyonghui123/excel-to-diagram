@@ -8,24 +8,15 @@ BO 业务 Action: batch_delete (通用, 与 batch_save 对称)
 """
 import logging
 from typing import Any, Dict
+from meta.core.action_kernel import inject_user_context
 from meta.core.db_path import get_meta_db_path
 
 logger = logging.getLogger(__name__)
 
 
 def _set_user_context():
-    from meta.services.auth_middleware import get_current_user
-    from flask import request
-    from meta.core.bo_framework import bo_framework
-    current_user = get_current_user()
-    bo = bo_framework
-    bo.set_user_context(
-        user_id=current_user.get('user_id'),
-        user_name=current_user.get('display_name', current_user.get('username', 'unknown')),
-        ip_address=request.remote_addr,
-    )
-
-
+    """写入审计日志的用户上下文（无请求上下文时静默跳过）。"""
+    return inject_user_context()
 def batch_delete_handler(params: Dict[str, Any], context: Dict[str, Any]) -> Dict[str, Any]:
     """
     batch_delete Action 处理器

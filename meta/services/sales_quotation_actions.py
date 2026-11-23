@@ -15,6 +15,7 @@
 import logging
 from typing import Any, Dict, List
 
+from meta.core.action_kernel import inject_user_context
 from meta.core.tenant_sql_guard import apply_tenant_scope
 
 logger = logging.getLogger(__name__)
@@ -60,21 +61,8 @@ def _get_ds():
 
 
 def _set_user_context():
-    try:
-        from flask import request
-        from meta.services.auth_middleware import get_current_user
-        from meta.core.bo_framework import bo_framework
-        current_user = get_current_user()
-        bo_framework.set_user_context(
-            user_id=current_user.get('user_id'),
-            user_name=current_user.get(
-                'display_name', current_user.get('username', 'unknown')),
-            ip_address=request.remote_addr,
-        )
-    except Exception:  # noqa: BLE001 - 无请求上下文时跳过审计用户
-        pass
-
-
+    """写入审计日志的用户上下文（无请求上下文时静默跳过）。"""
+    return inject_user_context()
 def _load(ds, quote_id):
     sql, params = apply_tenant_scope(
         'SELECT id, quote_no, status, approval_status FROM {0} WHERE id = ?'

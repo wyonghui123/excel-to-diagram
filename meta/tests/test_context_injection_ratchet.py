@@ -11,10 +11,10 @@ from pathlib import Path
 SERVICES = Path(__file__).resolve().parents[1] / 'services'
 
 #: 允许保留的完整复制体上限（已改为 delegate 的文件不计入）
-MAX_LOCAL_IMPLEMENTATIONS = 18
+MAX_LOCAL_IMPLEMENTATIONS = 0
 
 _FUNCTION = re.compile(
-    r'def _set_user_context\([^)]*\)[^\n]*:\n((?:[ \t]+.*\n|\n)*)')
+    r'def _set_user_context\([^)]*\)[^\n]*:\n((?:[ \t]+.*(?:\n|$)|\n)*)')
 
 
 def _local_implementations():

@@ -20,26 +20,15 @@ meta/services/allocation_service.py。
 import logging
 from typing import Any, Dict
 
+from meta.core.action_kernel import inject_user_context
 from meta.core.db_path import get_meta_db_path
 
 logger = logging.getLogger(__name__)
 
 
 def _set_user_context():
-    """写入审计日志的用户上下文 (无请求上下文时静默跳过)。"""
-    from flask import request
-    from meta.services.auth_middleware import get_current_user
-    from meta.core.bo_framework import bo_framework
-    current_user = get_current_user()
-    bo_framework.set_user_context(
-        user_id=current_user.get('user_id'),
-        user_name=current_user.get(
-            'display_name', current_user.get('username', 'unknown')
-        ),
-        ip_address=request.remote_addr,
-    )
-
-
+    """写入审计日志的用户上下文（无请求上下文时静默跳过）。"""
+    return inject_user_context()
 def _get_ds():
     from meta.core.datasource import get_data_source
     return get_data_source('sqlite', database=get_meta_db_path())

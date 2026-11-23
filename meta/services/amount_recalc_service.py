@@ -15,6 +15,7 @@ import logging
 from decimal import Decimal
 from typing import Any, Dict
 
+from meta.core.action_kernel import inject_user_context
 from meta.core.db_path import get_meta_db_path
 
 logger = logging.getLogger(__name__)
@@ -173,13 +174,4 @@ def amount_recalc_handler(params: Dict[str, Any],
 
 def _set_user_context():
     """写入审计日志的用户上下文（无请求上下文时静默跳过）。"""
-    from flask import request
-    from meta.services.auth_middleware import get_current_user
-    from meta.core.bo_framework import bo_framework
-    current_user = get_current_user() or {}
-    bo_framework.set_user_context(
-        user_id=current_user.get('user_id'),
-        user_name=current_user.get(
-            'display_name', current_user.get('username', 'unknown')),
-        ip_address=request.remote_addr,
-    )
+    return inject_user_context()

@@ -13,6 +13,7 @@
 import logging
 from typing import Any, Dict
 
+from meta.core.action_kernel import inject_user_context
 from meta.services.consignment_settlement_service import (
     ConsignmentSettlementError,
     ConsignmentSettlementService,
@@ -39,23 +40,8 @@ def _fail(message: str, code: str) -> Dict[str, Any]:
 
 
 def _set_user_context() -> None:
-    try:
-        from flask import request
-        from meta.services.auth_middleware import get_current_user
-        from meta.core.bo_framework import bo_framework
-        current_user = get_current_user()
-        if not current_user:
-            return
-        bo_framework.set_user_context(
-            user_id=current_user.get('user_id'),
-            user_name=current_user.get('display_name') or current_user.get(
-                'username', 'unknown'),
-            ip_address=request.remote_addr,
-        )
-    except Exception:  # noqa: BLE001 - 无请求上下文（任务链路）时跳过
-        pass
-
-
+    """写入审计日志的用户上下文（无请求上下文时静默跳过）。"""
+    return inject_user_context()
 def _run(service_call, success_message):
     try:
         result = service_call()

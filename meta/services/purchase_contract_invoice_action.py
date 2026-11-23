@@ -21,6 +21,7 @@ import logging
 from datetime import datetime
 from typing import Any, Callable, Dict, Optional
 
+from meta.core.action_kernel import inject_user_context
 from meta.services.vendor_invoice_amount_service import VendorInvoiceAmountService
 from meta.services.vendor_invoice_match_service import (
     MATCH_UNMATCHED,
@@ -72,24 +73,8 @@ def _get_ds():
 
 
 def _set_user_context() -> None:
-    """把当前请求用户塞进 BO 框架上下文（审计 / 权限拦截器依赖）。"""
-    try:
-        from flask import request
-        from meta.services.auth_middleware import get_current_user
-        from meta.core.bo_framework import bo_framework
-        current_user = get_current_user()
-        if not current_user:
-            return
-        bo_framework.set_user_context(
-            user_id=current_user.get('user_id'),
-            user_name=current_user.get('display_name') or current_user.get(
-                'username', 'unknown'),
-            ip_address=request.remote_addr,
-        )
-    except Exception:  # noqa: BLE001 - 无请求上下文（任务链路）时跳过
-        pass
-
-
+    """写入审计日志的用户上下文（无请求上下文时静默跳过）。"""
+    return inject_user_context()
 class PurchaseContractInvoiceError(Exception):
     """带业务错误码的生成失败。"""
 

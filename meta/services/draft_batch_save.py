@@ -23,6 +23,7 @@ import logging
 from typing import Any, Dict, List
 
 from flask import g
+from meta.core.action_kernel import inject_user_context
 
 logger = logging.getLogger(__name__)
 
@@ -33,17 +34,8 @@ def _get_bo_framework():
 
 
 def _set_user_context():
-    from meta.services.auth_middleware import get_current_user
-    from flask import request
-    current_user = get_current_user()
-    bo = _get_bo_framework()
-    bo.set_user_context(
-        user_id=current_user.get('user_id'),
-        user_name=current_user.get('display_name', current_user.get('username', 'unknown')),
-        ip_address=request.remote_addr,
-    )
-
-
+    """写入审计日志的用户上下文（无请求上下文时静默跳过）。"""
+    return inject_user_context()
 def batch_save_handler(params: Dict[str, Any], context: Dict[str, Any]) -> Dict[str, Any]:
     """
     batch_save Action 处理器
