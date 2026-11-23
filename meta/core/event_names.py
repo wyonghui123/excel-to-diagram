@@ -80,6 +80,12 @@ ASSET_CAPITALIZATION_REVERSED = 'asset.capitalization_reversed'
 #: 设备退役/报废
 ASSET_RETIRED = 'asset.retired'
 
+# ── [P0-8b 2026-11-23] 平台级领料出库事件（spec-asset-p0-8b §2.3）──────────
+#: 领料出库单执行出库（库存事务 + 序列 + 分配回写落账后）
+INVENTORY_ISSUED = 'inventory.issued'
+#: 领料出库单红冲（红字单 + REVERSAL 事务 + 序列回库）
+INVENTORY_ISSUE_REVERSED = 'inventory.issue_reversed'
+
 #: 全部已知事件名（平台保留 + 仓内现存），用于 lint / 文档 / 可观测
 ALL_EVENTS = frozenset({
     BO_STATUS_CHANGED,
@@ -105,6 +111,8 @@ ALL_EVENTS = frozenset({
     ASSET_CAPITALIZED,
     ASSET_CAPITALIZATION_REVERSED,
     ASSET_RETIRED,
+    INVENTORY_ISSUED,
+    INVENTORY_ISSUE_REVERSED,
 })
 
 

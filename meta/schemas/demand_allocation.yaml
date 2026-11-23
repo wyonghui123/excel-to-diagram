@@ -263,6 +263,9 @@ fields:
       - value: sales_order
         label: 销售订单
         color: default
+      - value: inventory_issue
+        label: 出库单
+        color: warning
     semantics:
       meaning: 执行载体对象
       filterable: true
@@ -522,6 +525,12 @@ fields:
     semantics:
       meaning: 记录更新时间
       audit_field: true
+
+# [P3-2b 2026-11-23] 动作级迁移单一真源（spec §14）：由下方 rules 派生（批量）。
+transitions:
+  - action: reverse
+    from: [active]
+    to: reversed
 
 rules:
   - id: reverse_demand_allocation

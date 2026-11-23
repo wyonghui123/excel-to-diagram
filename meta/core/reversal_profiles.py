@@ -70,6 +70,17 @@ REVERSAL_PROFILES = {
         'reason_required': True,
         'edges': (),
     },
+    # [P0-8b 2026-11-23] 领料出库单：红字单 + 原单 red_reverse；未执行分配随红冲释放。
+    'inventory_issue': {
+        'mode': MODE_RED_REVERSE,
+        'commitment': 'release_remaining',
+        'close_guard': True,
+        'reason_required': True,
+        'edges': ({
+            'rule_id': 'issue_line_to_inventory_txn',
+            'source_bo': 'inventory_issue_line',
+        },),
+    },
     'customer_invoice': {
         'mode': MODE_RED_REVERSE,
         'commitment': 'release_remaining',

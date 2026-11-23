@@ -1,21 +1,25 @@
 # 由 meta/tools/gen_state_field_matrix.py 生成，请勿手工编辑（Spec §5 R10）。
 # 只读派生：判定源是 state_field_policies / field_policies；本文件仅用于覆盖度 diff
 # 与前端版本失效。重新生成：python -m meta.tools.gen_state_field_matrix
-version: 23dd0255ef95
+version: 0afdc38b2ed8
 generated_by: meta/tools/gen_state_field_matrix.py
 note: 派生只读产物：不是判定源，判定走 state_field_policies + FieldPolicyEngine
 coverage:
-  total: 21
+  total: 25
   covered: 3
   uncovered:
   - case
   - change_request
   - consignment_consumption
   - consignment_settlement
+  - customer_consignment_consumption
   - engineering_change
   - fulfillment_order
+  - inspection
+  - inspection_plan
   - inventory_adjustment
   - inventory_count
+  - inventory_issue
   - purchase_contract
   - receipt
   - requisition
@@ -62,6 +66,19 @@ objects:
         readonly:
         - period_end
         - settlement_no
+        hidden: []
+        required: []
+        writable_fields: []
+  customer_consignment_consumption:
+    schema: customer_consignment_consumption.yaml
+    state_field: status
+    posting_state: confirmed
+    source: derived
+    states:
+      confirmed:
+        readonly:
+        - consumption_date
+        - consumption_no
         hidden: []
         required: []
         writable_fields: []
@@ -193,14 +210,45 @@ objects:
     posting_state: ''
     source: none
     states: {}
-  inventory_adjustment:
-    schema: inventory_adjustment.yaml
+  inspection:
+    schema: inspection.yaml
     state_field: status
     posting_state: ''
     source: none
     states: {}
+  inspection_plan:
+    schema: inspection_plan.yaml
+    state_field: status
+    posting_state: ''
+    source: none
+    states: {}
+  inventory_adjustment:
+    schema: inventory_adjustment.yaml
+    state_field: status
+    posting_state: posted
+    source: derived
+    states:
+      posted:
+        readonly:
+        - adjustment_no
+        - posting_date
+        hidden: []
+        required: []
+        writable_fields: []
   inventory_count:
     schema: inventory_count.yaml
+    state_field: status
+    posting_state: posted
+    source: derived
+    states:
+      posted:
+        readonly:
+        - count_no
+        hidden: []
+        required: []
+        writable_fields: []
+  inventory_issue:
+    schema: inventory_issue.yaml
     state_field: status
     posting_state: ''
     source: none
@@ -265,9 +313,16 @@ objects:
   receipt:
     schema: receipt.yaml
     state_field: status
-    posting_state: ''
-    source: none
-    states: {}
+    posting_state: posted
+    source: derived
+    states:
+      posted:
+        readonly:
+        - receipt_date
+        - receipt_no
+        hidden: []
+        required: []
+        writable_fields: []
   requisition:
     schema: requisition.yaml
     state_field: status
@@ -403,9 +458,16 @@ objects:
   shipment:
     schema: shipment.yaml
     state_field: status
-    posting_state: ''
-    source: none
-    states: {}
+    posting_state: shipped
+    source: derived
+    states:
+      shipped:
+        readonly:
+        - actual_ship_date
+        - delivery_no
+        hidden: []
+        required: []
+        writable_fields: []
   transfer_order:
     schema: transfer_order.yaml
     state_field: status
@@ -415,9 +477,16 @@ objects:
   transfer_shipment:
     schema: transfer_shipment.yaml
     state_field: status
-    posting_state: ''
-    source: none
-    states: {}
+    posting_state: posted
+    source: derived
+    states:
+      posted:
+        readonly:
+        - ship_date
+        - shipment_no
+        hidden: []
+        required: []
+        writable_fields: []
   work_order:
     schema: work_order.yaml
     state_field: status

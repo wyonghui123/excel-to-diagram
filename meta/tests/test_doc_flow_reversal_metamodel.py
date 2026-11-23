@@ -78,6 +78,7 @@ def test_lint_doc_flow_passes_on_real_schemas():
     assert set(declared) == {
         'customer_invoice.yaml',
         'inventory_adjustment.yaml',
+        'inventory_issue.yaml',
         'receipt.yaml',
         'shipment.yaml',
         'transfer_order.yaml',

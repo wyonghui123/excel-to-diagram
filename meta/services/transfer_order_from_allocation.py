@@ -43,7 +43,8 @@ _ALLOCATION_REVERSED = 'reversed'
 #: 尚未落到具体执行载体的 target_bo（可整笔转换）
 _UNASSIGNED_TARGET_BOS = (None, '', 'inventory', 'transfer_order')
 #: 已落到其他执行载体 ⇒ 需求已被消耗
-_PEGGED_TARGET_BOS = ('purchase_order', 'receipt', 'work_order', 'sales_order')
+_PEGGED_TARGET_BOS = ('purchase_order', 'receipt', 'work_order', 'sales_order',
+                      'inventory_issue')
 from meta.core.action_kernel import inject_user_context
 
 

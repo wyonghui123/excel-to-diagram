@@ -126,3 +126,28 @@ contracts:
       field: reason_code
       required_when: "doc_type=purchase_return"
     enabled: true
+
+  # 领料出库单（plan §13.12.4 / spec-asset-p0-8b §2.4）
+  # 红字冲销：出库（out）取反为入库（in）；REVERSAL 事务由红字单承载，
+  # 原单不删只置 reversed。mode 取服务层闭集取值 reversal（plan 原文写作 reverse）。
+  - id: inventory_issue_reverse
+    mode: reversal
+    role: issue_reversal
+    bo: inventory_issue
+    line_bo: inventory_issue_line
+    source_doc_type: inventory_issue
+    direction: inbound
+    txn_type: REVERSAL
+    posting: independent
+    numbering: own
+    idempotency: repeatable
+    edge:
+      kind: reversal
+      rule: issue_line_to_inventory_txn
+    single_source: true
+    consistency: [item_id, uom_id]
+    reason:
+      scope: header
+      field: remark
+      required: true
+    enabled: true

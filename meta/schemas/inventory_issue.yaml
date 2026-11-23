@@ -1,0 +1,757 @@
+# 领料出库单（Inventory Issue）—— P0-8b / plan §13.12
+# 依据: docs/specs/spec-asset-p0-8b-inventory-issue-2026-11-23.md §2
+#
+# 定位:
+#   通用出库载体（不造 asset_issue 专用对象）。头 + 行两表；行见 inventory_issue_line，
+#   通过 child_sections 挂载，行对象不单独成菜单。
+#
+# 单一写入口:
+#   库存事实（inventory_transactions）只由 InventoryPostingService.post 写；
+#   本对象只写自己的头 / 行与需求分配指向，不直写余额。
+#
+# 状态机:
+#   draft(is_initial) --submit--> submitted --approve--> approved --issue--> issued --close--> closed
+#   draft / submitted / approved --cancel--> cancelled
+#   issued --reverse--> reversed（红字单 + REVERSAL 事务 + 序列回库）
+#   cancelled / reversed 为 category: inactive 终态，禁止用值名硬编码判断。
+#
+# issue_type × charge_basis → 移动类型映射（种子 ISSUE_TO_*）:
+#   production_issue → ISSUE_TO_WO（charge_basis 任意，按行归属落成本）
+#   asset_issue      → ISSUE_TO_ASSET（charge_basis=asset，必填 asset_category_code）
+#   expense_issue    → ISSUE_TO_COST_CENTER（charge_basis=expense，必填 cost_center_id）
+#   project_issue    → ISSUE_TO_PROJECT（charge_basis=project，必填 project_id）
+#   other_issue      → 按行 charge_basis 选择上述移动类型（无归属时按存货出库）
+#   实际选择在服务层按「头 issue_type 优先、行 charge_basis 兜底」计算，禁止前端传移动类型。
+
+id: inventory_issue
+name: 领料出库单
+
+# 事实单据六件套声明（plan §13.12.1）。
+document:
+  number_field: issue_no
+  business_date_field: issue_date
+  state_field: status
+  line_object: inventory_issue_line
+  line_parent_field: inventory_issue_id
+  line_sequence_field: line_no
+  version_field: version
+  # 需同时登记 meta/core/reversal_profiles.py（缺一 lint 失败）。
+  reversal_profile: inventory_issue
+table_name: inventory_issues
+description: 领料出库单头（出库行见 inventory_issue_line）
+display_name_field: issue_no
+aspects: [audit_aspect, document_type_aspect]
+
+authorization:
+  check: true
+  permissions:
+    read: inventory_issue:read
+    list: inventory_issue:read
+    create: inventory_issue:create
+    update: inventory_issue:update
+    delete: inventory_issue:update
+    submit: inventory_issue:submit
+    approve: inventory_issue:approve
+    issue: inventory_issue:issue
+    close: inventory_issue:close
+    cancel: inventory_issue:cancel
+    reverse: inventory_issue:reverse
+
+import_export:
+  auto_crud: false
+
+actions:
+  - id: inventory_issue_create_from_allocation
+    name: 由分配生成出库单
+    type: api
+    method: POST
+    path: "/api/v1/inventory_issues/from-allocation"
+    description: "由 active 需求分配生成草稿出库单（头+行、分配改指、attach_edge）"
+    action_ref: inventory_issue.create_from_allocation
+    authorization:
+      permission: inventory_issue:create_from_allocation
+  - id: inventory_issue_submit
+    name: 提交出库单
+    type: api
+    method: POST
+    path: "/api/v1/inventory_issues/{id}/submit"
+    description: "提交出库单（from_states: draft；取号在事务外）"
+    action_ref: inventory_issue.submit
+    from_states: [draft]
+    authorization:
+      permission: inventory_issue:submit
+  - id: inventory_issue_approve
+    name: 审批出库单
+    type: api
+    method: POST
+    path: "/api/v1/inventory_issues/{id}/approve"
+    description: "审批出库单（from_states: submitted）"
+    action_ref: inventory_issue.approve
+    from_states: [submitted]
+    authorization:
+      permission: inventory_issue:approve
+  - id: inventory_issue_issue
+    name: 执行出库
+    type: api
+    method: POST
+    path: "/api/v1/inventory_issues/{id}/issue"
+    description: "执行出库（from_states: approved；单事务过账 + 序列 + 行/头状态 + 分配回写 + 建卡）"
+    action_ref: inventory_issue.issue
+    from_states: [approved]
+    authorization:
+      permission: inventory_issue:issue
+  - id: inventory_issue_close
+    name: 关闭出库单
+    type: api
+    method: POST
+    path: "/api/v1/inventory_issues/{id}/close"
+    description: "关闭出库单（from_states: issued）"
+    action_ref: inventory_issue.close
+    from_states: [issued]
+    authorization:
+      permission: inventory_issue:close
+  - id: inventory_issue_cancel
+    name: 取消出库单
+    type: api
+    method: POST
+    path: "/api/v1/inventory_issues/{id}/cancel"
+    description: "取消出库单（from_states: draft / submitted / approved，无库存事实；分配解除指向）"
+    action_ref: inventory_issue.cancel
+    from_states: [draft, submitted, approved]
+    authorization:
+      permission: inventory_issue:cancel
+  - id: inventory_issue_reverse
+    name: 红冲出库单
+    type: api
+    method: POST
+    path: "/api/v1/inventory_issues/{id}/reverse"
+    description: "红冲出库单（from_states: issued；红字单 + REVERSAL 事务 + 序列回库 + 分配反向边）"
+    action_ref: inventory_issue.reverse
+    from_states: [issued]
+    authorization:
+      permission: inventory_issue:reverse
+
+semantics:
+  meaning: 领料出库单
+  category: business_document
+  business_key: [issue_no]
+  display_name_field: issue_no
+  aliases:
+    - 领料出库单
+    - 出库单
+    - 领料单
+    - Inventory Issue
+    - Issue
+
+deletion_policy:
+  # 事实单据：仅 draft 可删除（守卫拦截器强制度），行随头级联清理。
+  mode: restrict
+  restrict_on: []
+  cascade_delete:
+    - inventory_issue_lines
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+org_scope:
+  mode: direct
+  field: org_id
+  function: inventory
+  write_check: true
+
+numbering:
+  no_field: issue_no
+  date_field: issue_date
+  type_table: type_definitions
+
+# 审批中心挂载：金额字段为空（出库不落金额），标题取单号。
+approval:
+  table: inventory_issues
+  amount_fields: []
+  title_field: issue_no
+  app_id: inventory
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  # 取号由平台按「单据类型 → number_sequence_id」完成（ISSUE_NO），生成后不可改。
+  - id: issue_no
+    name: 出库单号
+    type: string
+    db_column: issue_no
+    required: true
+    unique: true
+    max_length: 40
+    description: 出库单号（业务键，取号生成后不可修改）
+    semantics:
+      meaning: 出库单业务编号
+      business_key: true
+      immutable: true
+      readonly_always: true
+      data_category: code
+      searchable: true
+    ui:
+      widget: input
+      editable: false
+
+  # 单据类型由切面 document_type_aspect 提供（T-D20）：document_type_id →
+  # type_definitions 的 header 行，承载编号 / 审批 / 打印 / 权限治理语义。
+  # 本对象不重复声明该字段（重复声明会覆盖切面定义，见 yaml_loader 切面合并规则）。
+
+  - id: issue_date
+    name: 出库日期
+    type: date
+    db_column: issue_date
+    required: true
+    description: 出库业务日期（取号日期基准）
+    semantics:
+      meaning: 出库业务日期
+      readonly_always: true
+      filterable: true
+      filter_type: date
+      filter_label: 出库日期
+      filter_scope: local
+    ui:
+      widget: date
+      editable: false
+
+  - id: org_id
+    name: 库存组织
+    type: integer
+    db_column: org_id
+    required: true
+    description: 库存组织（组织 / 库位 / 批次须同组织）
+    semantics:
+      meaning: 库存组织引用
+      readonly_always: true
+      display:
+        type: association
+        target_type: org
+        display_field: name
+      filterable: true
+      filter_type: relation
+      filter_label: 库存组织
+    ui:
+      widget: select
+      editable: false
+
+  - id: location_id
+    name: 发料库位
+    type: integer
+    db_column: location_id
+    required: true
+    description: 默认发料库位（行未指定 from_location_id 时回落；须具备 inventory 职能）
+    semantics:
+      meaning: 默认发料库位引用
+      readonly_always: true
+      display:
+        type: association
+        target_type: location
+        display_field: name
+      filterable: true
+      filter_type: relation
+      filter_label: 发料库位
+    ui:
+      widget: select
+      editable: false
+
+  - id: issue_type
+    name: 出库类型
+    type: string
+    db_column: issue_type
+    required: true
+    max_length: 30
+    description: 出库类型（决定移动类型映射；行 charge_basis 兜底）
+    enum_values:
+      - value: production_issue
+        label: 生产领料
+        color: primary
+      - value: asset_issue
+        label: 资产领用
+        color: success
+      - value: expense_issue
+        label: 费用领用
+        color: warning
+      - value: project_issue
+        label: 项目领料
+        color: info
+      - value: other_issue
+        label: 其他出库
+        color: default
+    semantics:
+      meaning: 出库类型（移动类型映射依据）
+      readonly_always: true
+      filterable: true
+      filter_type: enum
+      filter_label: 出库类型
+      data_category: code
+    ui:
+      widget: select
+      editable: false
+
+  - id: source_doc_type
+    name: 来源单据类型
+    type: string
+    db_column: source_doc_type
+    nullable: true
+    max_length: 40
+    description: 来源单据类型（多态，按上游需求承载解释；手工出库可为空）
+    semantics:
+      meaning: 来源单据类型（多态判别键）
+      readonly_always: true
+      searchable: true
+      data_category: code
+
+  - id: source_doc_id
+    name: 来源单据
+    type: integer
+    db_column: source_doc_id
+    nullable: true
+    description: 来源单据头 id（按 source_doc_type 解释；唯一约束保证同一业务单据只允许一张出库单）
+    semantics:
+      meaning: 来源单据头引用（多态）
+      readonly_always: true
+
+  - id: requested_by
+    name: 申请人
+    type: string
+    db_column: requested_by
+    nullable: true
+    max_length: 80
+    description: 申请人（快照）
+    semantics:
+      meaning: 申请人快照
+      searchable: true
+
+  - id: approved_by
+    name: 审批人
+    type: string
+    db_column: approved_by
+    nullable: true
+    max_length: 80
+    description: 审批人（快照，approve 动作写入）
+    semantics:
+      meaning: 审批人快照
+      searchable: true
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    default: draft
+    max_length: 20
+    description: 出库单状态（终态只按 category 判定）
+    enum_values:
+      - value: draft
+        label: 草稿
+        color: info
+        category: draft
+        is_initial: true
+      - value: submitted
+        label: 已提交
+        color: warning
+        category: active
+      - value: approved
+        label: 已审批
+        color: primary
+        category: active
+      - value: issued
+        label: 已出库
+        color: success
+        category: active
+      - value: closed
+        label: 已关闭
+        color: default
+        category: active
+      - value: cancelled
+        label: 已取消
+        color: danger
+        category: inactive
+      - value: reversed
+        label: 已红冲
+        color: muted
+        category: inactive
+    semantics:
+      meaning: 单据状态
+      readonly_always: true
+      filterable: true
+      filter_type: enum
+      filter_label: 状态
+      filter_scope: local
+    ui:
+      widget: select
+      editable: false
+
+  - id: closed_at
+    name: 关闭时间
+    type: datetime
+    db_column: closed_at
+    nullable: true
+    description: 关闭时间（close 动作写入）
+    semantics:
+      meaning: 关闭时间
+      readonly_always: true
+    ui:
+      editable: false
+
+  - id: reversal_of_issue_id
+    name: 冲销原单
+    type: integer
+    db_column: reversal_of_issue_id
+    nullable: true
+    description: 红字单指向的原出库单 id（正向单为空）
+    semantics:
+      meaning: 红冲原单引用
+      readonly_always: true
+      display:
+        type: association
+        target_type: inventory_issue
+        display_field: issue_no
+
+  - id: version
+    name: 数据版本
+    type: integer
+    db_column: version
+    required: true
+    default: 0
+    description: 跨实例同步版本号（平台写入，界面只读）
+    semantics:
+      meaning: 每次业务变更 +1，用于入站陈旧版本检测
+      data_category: number
+    ui:
+      editable: false
+      hidden_in_form: true
+
+  - id: remark
+    name: 备注
+    type: string
+    db_column: remark
+    nullable: true
+    max_length: 500
+    description: 备注（红冲原因等）
+    semantics:
+      meaning: 备注
+      searchable: true
+    ui:
+      widget: textarea
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [issue_no]
+    unique: true
+    name: uk_inventory_issue_no
+  - fields: [source_doc_type, source_doc_id]
+    unique: true
+    name: uk_inventory_issue_source
+  - fields: [status]
+    name: idx_inventory_issue_status
+
+relations:
+  - id: inventory_issue_to_org
+    name: 库存组织
+    type: reference
+    target: org
+    source_field: org_id
+    target_field: id
+    cardinality: N:1
+  - id: inventory_issue_to_location
+    name: 发料库位
+    type: reference
+    target: location
+    source_field: location_id
+    target_field: id
+    cardinality: N:1
+  - id: inventory_issue_to_reversal
+    name: 红冲原单
+    type: reference
+    target: inventory_issue
+    source_field: reversal_of_issue_id
+    target_field: id
+    cardinality: N:1
+
+# 过账 / 逆向副作用声明（plan §13.12.4，B7 红字创建器随逆向任务注册）。
+doc_effect:
+  posting:
+    event_key: "inventory_issue:{id}:issue"
+    # 正向过账原语：库存出库分录由 posting_primitives.inventory_issue 生成（纯函数），
+    # 实际落账仍由 InventoryPostingService.post 完成。
+    primitives: [inventory_issue]
+  faces:
+    - id: inventory
+      primitive: inventory_reverse_by_event
+      args:
+        event_key: "{posting.event_key}"
+        new_event_key: "inventory_issue:{id}:reverse"
+        source_doc_id: "{id}"
+        source_doc_no: "{issue_no}"
+        transaction_date: "{reversal.doc.transaction_date}"
+        remark: "领料出库单 {issue_no} 红冲"
+      on_missing: skip
+    - id: serial
+      primitive: serial_reverse_completion
+      args:
+        issue_id: "{id}"
+      on_missing: skip
+    - id: doc_flow
+      primitive: edge_compensate_by_source
+      args:
+        source_bo: inventory_issue_line
+        rule_ids: [issue_line_to_inventory_txn]
+        source_ids: "{reversal.doc.line_ids}"
+        ref: "{reversal.doc.id}"
+      on_missing: skip
+  reversal:
+    from_states: [issued]
+    to_state: reversed
+    idempotent_states: [reversed]
+    order: declared
+    # 红字单创建器（inventory_issue_red_letter）在 P0-8b B7 注册；
+    # 本轮仅声明层，先满足 REVERSAL_PROFILES 双向闭包。
+    write_audit_fields:
+      updated_at: "{now}"
+
+action_runtime:
+  - action_ref: inventory_issue.create_from_allocation
+    handler: meta.services.inventory_issue_actions:create_from_allocation_handler
+    description: "由 active 需求分配生成草稿出库单（头+行、分配改指、attach_edge）"
+    permission: inventory_issue:create_from_allocation
+    governance: audit_scope
+    org_scope:
+      param_field: org_id
+    idempotent: false
+    input_schema:
+      type: object
+      required:
+        - allocation_id
+      properties:
+        id: {type: integer}
+        allocation_id: {type: integer}
+        org_id: {type: integer}
+        issue_date: {type: string}
+        location_id: {type: integer}
+        remark: {type: string}
+        lines: {type: array}
+
+  - action_ref: inventory_issue.submit
+    handler: meta.services.inventory_issue_actions:submit_handler
+    description: "提交出库单（draft → submitted）"
+    permission: inventory_issue:submit
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      required:
+        - inventory_issue_id
+      properties:
+        inventory_issue_id: {type: integer}
+        id: {type: integer}
+
+  - action_ref: inventory_issue.approve
+    handler: meta.services.inventory_issue_actions:approve_handler
+    description: "审批出库单（submitted → approved）"
+    permission: inventory_issue:approve
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      required:
+        - inventory_issue_id
+      properties:
+        inventory_issue_id: {type: integer}
+        id: {type: integer}
+        approved_by: {type: string}
+
+  - action_ref: inventory_issue.issue
+    handler: meta.services.inventory_issue_actions:issue_handler
+    description: "执行出库（approved → issued：过账 / 序列 / 分配回写 / 建卡，单事务幂等）"
+    permission: inventory_issue:issue
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      required:
+        - inventory_issue_id
+      properties:
+        inventory_issue_id: {type: integer}
+        id: {type: integer}
+
+  - action_ref: inventory_issue.close
+    handler: meta.services.inventory_issue_actions:close_handler
+    description: "关闭出库单（issued → closed）"
+    permission: inventory_issue:close
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      required:
+        - inventory_issue_id
+      properties:
+        inventory_issue_id: {type: integer}
+        id: {type: integer}
+
+  - action_ref: inventory_issue.cancel
+    handler: meta.services.inventory_issue_actions:cancel_handler
+    description: "取消出库单（draft/submitted/approved → cancelled，分配解除指向）"
+    permission: inventory_issue:cancel
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      required:
+        - inventory_issue_id
+      properties:
+        inventory_issue_id: {type: integer}
+        id: {type: integer}
+        remark: {type: string}
+
+  - action_ref: inventory_issue.reverse
+    handler: meta.services.inventory_issue_actions:reverse_handler
+    description: "红冲出库单（issued → reversed：红字单 + REVERSAL 事务 + 序列回库）"
+    permission: inventory_issue:reverse
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      required:
+        - inventory_issue_id
+      properties:
+        inventory_issue_id: {type: integer}
+        id: {type: integer}
+        remark: {type: string}
+
+ui_view_config:
+  skip_auto_menu: true
+  showChangeHistory: true
+  list:
+    detail_mode: page
+    title: 领料出库单
+    description: 生产领料 / 资产领用 / 费用与项目领料出库
+    columns:
+      - field: issue_no
+        width: 180
+        sortable: true
+      - field: issue_type
+        width: 120
+        filterable: true
+        filter_type: select
+      - field: status
+        width: 100
+        filterable: true
+        filter_type: select
+      - field: org_id
+        width: 170
+        render_as: association
+        target_type: org
+        display_field: name
+      - field: location_id
+        width: 150
+        render_as: association
+        target_type: location
+        display_field: name
+      - field: issue_date
+        width: 120
+        format: date
+        sortable: true
+      - field: requested_by
+        width: 120
+    selection:
+      enabled: true
+      mode: multiple
+    searchFields: [issue_no, remark]
+    actions:
+      - id: export
+        label: 导出
+        icon: download
+        type: default
+    defaultSort:
+      field: issue_date
+      order: desc
+  form:
+    title: 领料出库单信息
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [issue_no, issue_date]
+          - fields: [issue_type, status]
+      - title: 组织与库位
+        columns:
+          - fields: [org_id, location_id]
+      - title: 来源与人员
+        columns:
+          - fields: [source_doc_type, source_doc_id]
+          - fields: [requested_by, approved_by]
+      - title: 追溯
+        columns:
+          - fields: [reversal_of_issue_id, closed_at]
+          - fields: [remark]
+  child_sections:
+    - child_object: inventory_issue_line
+      title: 出库行
+      display: tab
+      pageSize: 10
+      useMetaList: true
+      enableDetail: true
+      enableAutoCrud: true
+
+seeds:
+  types:
+    - {level: header, code: ISSUE_STD, name: 标准出库单, status: active,
+       document_category: standard}
+  numbering:
+    code: ISSUE_NO
+    name: 领料出库单编号
+    pattern: 'ISSUE-{DATE:yyyymm}-{SEQ:6}'
+    date_field: issue_date
+    start_value: 1
+    on_exhaust: error
+  permissions:
+    - inventory_issue:create
+    - inventory_issue:read
+    - inventory_issue:update
+    - inventory_issue:delete
+    - inventory_issue:create_from_allocation
+    - inventory_issue:submit
+    - inventory_issue:approve
+    - inventory_issue:issue
+    - inventory_issue:close
+    - inventory_issue:cancel
+    - inventory_issue:reverse

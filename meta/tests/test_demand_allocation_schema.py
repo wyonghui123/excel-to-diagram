@@ -126,7 +126,7 @@ def test_enum_values():
                           'sales_order_schedule', 'project_task'}
     target_bos = {v['value'] for v in fields['target_bo']['enum_values']}
     assert target_bos == {'purchase_order', 'receipt', 'transfer_order',
-                          'work_order', 'sales_order'}
+                          'work_order', 'sales_order', 'inventory_issue'}
     charge = {v['value'] for v in fields['charge_basis']['enum_values']}
     assert charge == {'inventory', 'project', 'expense', 'asset'}
     assert {v['value'] for v in fields['status']['enum_values']} == {

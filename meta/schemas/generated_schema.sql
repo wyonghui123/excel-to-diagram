@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-11-23 11:44:34.267271
+-- 生成时间: 2026-11-23 13:14:50.383294
 
 -- 地址: 结构化地址库（支持对象）：国家 / 省 / 市 / 区 / 街道 / 门牌 / 邮编分列 + 格式化全文；只被引用，不承载用途 / 角色
 CREATE TABLE IF NOT EXISTS addresses (
@@ -1586,7 +1586,7 @@ CREATE TABLE IF NOT EXISTS demand_allocations (
     demand_need_date DATETIME,
     project_id INTEGER,
     project_task_id INTEGER,
-    target_bo VARCHAR(40) NOT NULL CHECK (target_bo IN ('purchase_order', 'receipt', 'transfer_order', 'work_order', 'sales_order')),
+    target_bo VARCHAR(40) NOT NULL CHECK (target_bo IN ('purchase_order', 'receipt', 'transfer_order', 'work_order', 'sales_order', 'inventory_issue')),
     target_id INTEGER NOT NULL,
     target_line_id INTEGER NOT NULL,
     target_schedule_id INTEGER,
@@ -2556,6 +2556,64 @@ CREATE TABLE IF NOT EXISTS inventory_count_lines (
     FOREIGN KEY (location_id) REFERENCES locations(id),
     FOREIGN KEY (batch_id) REFERENCES batches(id),
     FOREIGN KEY (uom_id) REFERENCES uoms(id)
+)
+
+-- 领料出库单: 领料出库单头（出库行见 inventory_issue_line）
+CREATE TABLE IF NOT EXISTS inventory_issues (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    document_type_id INTEGER,
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    issue_no VARCHAR(40) NOT NULL,
+    issue_date DATETIME NOT NULL,
+    org_id INTEGER NOT NULL,
+    location_id INTEGER NOT NULL,
+    issue_type VARCHAR(30) NOT NULL CHECK (issue_type IN ('production_issue', 'asset_issue', 'expense_issue', 'project_issue', 'other_issue')),
+    source_doc_type VARCHAR(40),
+    source_doc_id INTEGER,
+    requested_by VARCHAR(80),
+    approved_by VARCHAR(80),
+    status VARCHAR(20) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'submitted', 'approved', 'issued', 'closed', 'cancelled', 'reversed')),
+    closed_at DATETIME,
+    reversal_of_issue_id INTEGER,
+    version INTEGER NOT NULL DEFAULT 0,
+    remark VARCHAR(500),
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    UNIQUE (tenant_id, issue_no),
+    FOREIGN KEY (org_id) REFERENCES orgs(id),
+    FOREIGN KEY (location_id) REFERENCES locations(id),
+    FOREIGN KEY (reversal_of_issue_id) REFERENCES inventory_issues(id)
+)
+
+-- 领料出库行: 领料出库单行
+CREATE TABLE IF NOT EXISTS inventory_issue_lines (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    inventory_issue_id INTEGER NOT NULL,
+    line_no INTEGER NOT NULL,
+    item_id INTEGER NOT NULL,
+    uom_id INTEGER NOT NULL,
+    qty REAL NOT NULL,
+    from_location_id INTEGER,
+    batch_id INTEGER,
+    unit_cost REAL,
+    charge_basis VARCHAR(20) NOT NULL DEFAULT 'inventory' CHECK (charge_basis IN ('inventory', 'project', 'expense', 'asset')),
+    asset_category_code VARCHAR(60),
+    project_id INTEGER,
+    project_task_id INTEGER,
+    cost_center_id INTEGER,
+    line_status VARCHAR(20) NOT NULL DEFAULT 'draft' CHECK (line_status IN ('draft', 'issued', 'reversed')),
+    issued_qty REAL NOT NULL DEFAULT 0,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    FOREIGN KEY (inventory_issue_id) REFERENCES inventory_issues(id),
+    FOREIGN KEY (item_id) REFERENCES items(id),
+    FOREIGN KEY (uom_id) REFERENCES uoms(id),
+    FOREIGN KEY (from_location_id) REFERENCES locations(id),
+    FOREIGN KEY (batch_id) REFERENCES batches(id)
 )
 
 -- 库存预留: 库存预留与 ATP 占用（需求节点 × 库存段 × 硬软钉）
@@ -7389,6 +7447,24 @@ CREATE INDEX IF NOT EXISTS idx_inventory_count_lines_location_id ON inventory_co
 CREATE INDEX IF NOT EXISTS idx_inventory_count_lines_batch_id ON inventory_count_lines(batch_id)
 CREATE INDEX IF NOT EXISTS idx_inventory_count_lines_uom_id ON inventory_count_lines(uom_id)
 CREATE INDEX IF NOT EXISTS idx_inventory_count_lines_tenant ON inventory_count_lines(tenant_id)
+
+-- Indexes for 领料出库单
+CREATE INDEX IF NOT EXISTS idx_inventory_issues_org_id ON inventory_issues(org_id)
+CREATE INDEX IF NOT EXISTS idx_inventory_issues_location_id ON inventory_issues(location_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uk_inventory_issue_no ON inventory_issues(tenant_id, issue_no)
+CREATE UNIQUE INDEX IF NOT EXISTS uk_inventory_issue_source ON inventory_issues(tenant_id, source_doc_type, source_doc_id)
+CREATE INDEX IF NOT EXISTS idx_inventory_issue_status ON inventory_issues(status)
+CREATE INDEX IF NOT EXISTS idx_inventory_issues_issue_date ON inventory_issues(issue_date)
+CREATE INDEX IF NOT EXISTS idx_inventory_issues_tenant ON inventory_issues(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_inventory_issues_uid ON inventory_issues(uid)
+
+-- Indexes for 领料出库行
+CREATE INDEX IF NOT EXISTS idx_inventory_issue_lines_item_id ON inventory_issue_lines(item_id)
+CREATE INDEX IF NOT EXISTS idx_inventory_issue_lines_uom_id ON inventory_issue_lines(uom_id)
+CREATE INDEX IF NOT EXISTS idx_inventory_issue_lines_batch_id ON inventory_issue_lines(batch_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uk_inventory_issue_line ON inventory_issue_lines(tenant_id, inventory_issue_id, line_no)
+CREATE INDEX IF NOT EXISTS idx_inventory_issue_line_issue ON inventory_issue_lines(inventory_issue_id)
+CREATE INDEX IF NOT EXISTS idx_inventory_issue_lines_tenant ON inventory_issue_lines(tenant_id)
 
 -- Indexes for 库存预留
 CREATE INDEX IF NOT EXISTS idx_inventory_reservations_org_id ON inventory_reservations(org_id)

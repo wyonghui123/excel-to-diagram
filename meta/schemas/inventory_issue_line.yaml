@@ -1,0 +1,442 @@
+# 领料出库行（Inventory Issue Line）—— P0-8b / plan §13.12
+# 依据: docs/specs/spec-asset-p0-8b-inventory-issue-2026-11-23.md §2
+#
+# 父子关系:
+#   parent_object=inventory_issue，父字段 inventory_issue_id；
+#   通过 inventory_issue.yaml 的 child_sections 挂载，本对象不单独成菜单。
+#
+# 行口径:
+#   · qty 恒为正数，方向恒为出库（out）；序列不落行，走 document_serial_links。
+#   · from_location_id 为空时取头 location_id；库位 / 批次须与头同组织。
+#   · charge_basis 复用 demand_allocation 四值，决定成本归属字段（守卫强制）：
+#       inventory → 无附加归属；project → project_id 必填；
+#       expense → cost_center_id 必填；asset → asset_category_code 必填。
+#   · issued_qty 为服务层派生累加值（只读），issued 后行不再可改。
+
+id: inventory_issue_line
+name: 领料出库行
+table_name: inventory_issue_lines
+description: 领料出库单行
+display_name_field: line_no
+parent_object: inventory_issue
+
+hierarchy:
+  parent_field: inventory_issue_id
+
+authorization:
+  check: true
+  permissions:
+    read: inventory_issue:read
+    list: inventory_issue:read
+    create: inventory_issue:update
+    update: inventory_issue:update
+    delete: inventory_issue:update
+
+import_export:
+  auto_crud: false
+
+semantics:
+  meaning: 领料出库行
+  category: business_document_line
+  business_key: []
+  aliases:
+    - 出库行
+    - 领料行
+    - Inventory Issue Line
+
+deletion_policy:
+  mode: cascade
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+org_scope:
+  mode: chain
+  via: inventory_issue_id
+  host: inventory_issue
+  field: org_id
+  function: inventory
+  write_check: true
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: inventory_issue_id
+    name: 出库单
+    type: integer
+    db_column: inventory_issue_id
+    required: true
+    description: 所属出库单（父字段）
+    semantics:
+      meaning: 所属出库单
+      display:
+        type: association
+        target_type: inventory_issue
+        display_field: issue_no
+    ui:
+      widget: select
+      relation: inventory_issue
+      hidden_in_form: true
+
+  - id: line_no
+    name: 行号
+    type: integer
+    db_column: line_no
+    required: true
+    description: 单据内行号（唯一）
+    semantics:
+      meaning: 行号
+      searchable: true
+
+  - id: item_id
+    name: 物料
+    type: integer
+    db_column: item_id
+    required: true
+    description: 出库物料（item_type='service' 的行由守卫拒绝）
+    semantics:
+      meaning: 物料引用
+      display:
+        type: association
+        target_type: item
+        display_field: name
+      filterable: true
+      filter_type: relation
+      filter_label: 物料
+
+  - id: uom_id
+    name: 单位
+    type: integer
+    db_column: uom_id
+    required: true
+    description: 计量单位
+    semantics:
+      meaning: 单位引用
+      display:
+        type: association
+        target_type: uom
+        display_field: name
+
+  - id: qty
+    name: 出库数量
+    type: number
+    db_column: qty
+    required: true
+    description: 出库数量（正数，方向恒为出库）
+    constraints:
+      - type: numeric_range
+        gt: 0
+    semantics:
+      meaning: 出库数量
+
+  - id: from_location_id
+    name: 发料库位
+    type: integer
+    db_column: from_location_id
+    nullable: true
+    description: 行级发料库位；为空时取头 location_id（须属本单据 org）
+    semantics:
+      meaning: 发料库位引用
+      display:
+        type: association
+        target_type: location
+        display_field: name
+      filterable: true
+      filter_type: relation
+      filter_label: 发料库位
+    ui:
+      widget: select
+
+  - id: batch_id
+    name: 批次
+    type: integer
+    db_column: batch_id
+    nullable: true
+    description: 批次（须与头同组织）
+    semantics:
+      meaning: 批次引用
+      display:
+        type: association
+        target_type: batch
+        display_field: batch_no
+    ui:
+      widget: select
+
+  - id: unit_cost
+    name: 单位成本
+    type: number
+    db_column: unit_cost
+    nullable: true
+    description: 出库单位成本（成本快照，不参与库存数量判定）
+    semantics:
+      meaning: 单位成本快照
+      data_category: amount
+
+  - id: charge_basis
+    name: 记账口径
+    type: string
+    db_column: charge_basis
+    required: true
+    default: inventory
+    max_length: 20
+    description: 记账口径（复用 demand_allocation 四值，决定成本归属必填字段）
+    enum_values:
+      - value: inventory
+        label: 存货
+        color: primary
+        category: active
+        is_initial: true
+      - value: project
+        label: 项目成本
+        color: info
+        category: active
+      - value: expense
+        label: 费用化
+        color: warning
+        category: active
+      - value: asset
+        label: 资本化
+        color: success
+        category: active
+    semantics:
+      meaning: 支出的记账口径
+      filterable: true
+      filter_type: enum
+      filter_label: 记账口径
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: asset_category_code
+    name: 资产分类
+    type: string
+    db_column: asset_category_code
+    nullable: true
+    max_length: 60
+    description: 资产分类编码（charge_basis='asset' 时必填）
+    semantics:
+      meaning: 资产分类编码
+      searchable: true
+      data_category: code
+
+  - id: project_id
+    name: 项目
+    type: integer
+    db_column: project_id
+    nullable: true
+    description: 项目归属（charge_basis='project' 时必填）
+    semantics:
+      meaning: 项目引用
+      display:
+        type: association
+        target_type: project
+        display_field: name
+      filterable: true
+      filter_type: relation
+      filter_label: 项目
+    ui:
+      widget: select
+
+  - id: project_task_id
+    name: 项目任务
+    type: integer
+    db_column: project_task_id
+    nullable: true
+    description: 项目任务归属（可选，project 口径下细化）
+    semantics:
+      meaning: 项目任务引用
+      display:
+        type: association
+        target_type: project_task
+        display_field: name
+
+  - id: cost_center_id
+    name: 成本中心
+    type: integer
+    db_column: cost_center_id
+    nullable: true
+    description: 费用归属成本中心（charge_basis='expense' 时必填；平台暂无主数据）
+    semantics:
+      meaning: 成本中心引用
+
+  - id: line_status
+    name: 行状态
+    type: string
+    db_column: line_status
+    required: true
+    default: draft
+    max_length: 20
+    description: 行状态（issued 后只读；reversed 随头红冲）
+    enum_values:
+      - value: draft
+        label: 草稿
+        color: info
+        category: draft
+        is_initial: true
+      - value: issued
+        label: 已出库
+        color: success
+        category: active
+      - value: reversed
+        label: 已红冲
+        color: muted
+        category: inactive
+    semantics:
+      meaning: 出库行状态
+      readonly_always: true
+      filterable: true
+      filter_type: enum
+      filter_label: 行状态
+      filter_scope: local
+    ui:
+      widget: select
+      editable: false
+
+  - id: issued_qty
+    name: 已出库数量
+    type: number
+    db_column: issued_qty
+    required: true
+    default: 0
+    description: 已出库累计数量（服务层派生，只读；issued_qty ≤ qty）
+    constraints:
+      - type: numeric_range
+        gte: 0
+    semantics:
+      meaning: 已出库累计数量（派生只读）
+      readonly_always: true
+      data_category: number
+    ui:
+      widget: number
+      editable: false
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [inventory_issue_id, line_no]
+    unique: true
+    name: uk_inventory_issue_line
+  - fields: [inventory_issue_id]
+    name: idx_inventory_issue_line_issue
+
+relations:
+  - id: inventory_issue_line_to_header
+    name: 出库单
+    type: reference
+    target: inventory_issue
+    source_field: inventory_issue_id
+    target_field: id
+    cardinality: N:1
+  - id: inventory_issue_line_to_item
+    name: 物料
+    type: reference
+    target: item
+    source_field: item_id
+    target_field: id
+    cardinality: N:1
+  - id: inventory_issue_line_to_uom
+    name: 单位
+    type: reference
+    target: uom
+    source_field: uom_id
+    target_field: id
+    cardinality: N:1
+  - id: inventory_issue_line_to_location
+    name: 发料库位
+    type: reference
+    target: location
+    source_field: from_location_id
+    target_field: id
+    cardinality: N:1
+  - id: inventory_issue_line_to_batch
+    name: 批次
+    type: reference
+    target: batch
+    source_field: batch_id
+    target_field: id
+    cardinality: N:1
+
+ui_view_config:
+  skip_auto_menu: true
+  list:
+    detail_mode: drawer
+    title: 出库行
+    columns:
+      - field: line_no
+        width: 80
+        sortable: true
+      - field: item_id
+        width: 180
+        render_as: association
+        target_type: item
+        display_field: name
+      - field: qty
+        width: 110
+      - field: uom_id
+        width: 100
+        render_as: association
+        target_type: uom
+        display_field: name
+      - field: from_location_id
+        width: 150
+        render_as: association
+        target_type: location
+        display_field: name
+      - field: charge_basis
+        width: 110
+      - field: line_status
+        width: 100
+      - field: issued_qty
+        width: 110
+  form:
+    title: 出库行信息
+    layout: vertical
+    sections:
+      - title: 物料与数量
+        columns:
+          - fields: [line_no, item_id]
+          - fields: [qty, uom_id]
+      - title: 来源库位
+        columns:
+          - fields: [from_location_id, batch_id]
+      - title: 成本归属
+        columns:
+          - fields: [charge_basis, unit_cost]
+          - fields: [asset_category_code, project_id]
+          - fields: [project_task_id, cost_center_id]

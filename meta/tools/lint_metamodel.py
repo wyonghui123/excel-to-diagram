@@ -118,8 +118,6 @@ R21_ALLOWLIST = {
 #: 闸 2-2 反向闭包白名单：声明 reversal: true 但只走 ReversalOrchestrator
 #: 声明驱动路径（不经档位分派）的对象，须在此显式登记理由。
 ORCHESTRATOR_ONLY_REVERSAL = {
-    "inventory_adjustment": "红冲由 ReversalOrchestrator 按 doc_effect 声明编排镜像单",
-    "transfer_order": "调拨单红冲按 doc_effect 声明编排，档位表仅登记 transfer_shipment",
 }
 #: R21：SET 子句中的数量列特征
 R21_QUANTITY_RE = re.compile(r"\b(?:quantity|qty[A-Za-z0-9_]*|[A-Za-z0-9_]+_qty)\b",
