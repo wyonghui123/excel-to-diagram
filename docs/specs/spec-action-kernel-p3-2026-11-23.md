@@ -508,6 +508,10 @@ effects:
 > handler 在业务前调用 `consume_confirmation(skip_without_context=True)`，
 > 失败路径调用 `release_confirmation`；`ENFORCED_POLICIES` 已含 `confirmation`。
 > `side_effect` 属提示字段，不进入 `ENFORCED_POLICIES`，声明时仍会 WARN。
+>
+> 清理与保留策略：`meta/tools/confirmation_purge.py`（`python -m meta.tools.confirmation_purge
+> --keep-days N`）由 cron/运维调度；默认过期后保留 **7 天**用于短期排障追溯，
+> 不注册为 dispatcher executor（后者承担用户异步作业，不是周期维护）。
 
 | 步 | 内容 | 验收 |
 |---|---|---|
