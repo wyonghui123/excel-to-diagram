@@ -45,7 +45,7 @@ audience: 全员
 | [page-type-matrix.md](./architecture/page-type-matrix.md) | 页面类型矩阵 |
 | [yaml-child-list-config-example.md](./architecture/yaml-child-list-config-example.md) | YAML 配置示例 |
 
-### 设计规范 [specs/](./specs/)（93 份）
+### 设计规范 [specs/](./specs/)（247 份）
 
 各子系统的设计规范与 RFC。
 
@@ -64,6 +64,8 @@ audience: 全员
 | [spec-pre-deployment-optimization-v2.md](./specs/spec-pre-deployment-optimization-v2.md) | 部署前优化 v2 |
 | [spec-code-health-phase2-2026-06-13.md](./specs/spec-code-health-phase2-2026-06-13.md) | 代码健康 Phase 2 (浅响应式迁移) |
 | [spec-use-metalist-split-2026-06-13.md](./specs/spec-use-metalist-split-2026-06-13.md) | useMetaList 拆分分析 + 实施报告 (154 passed / 0 failed) |
+| [spec-action-kernel-p3-2026-11-23.md](./specs/spec-action-kernel-p3-2026-11-23.md) | 动作内核 P3：68 对象 transitions 全覆盖 |
+| [spec-bo-generalization-p4-2026-11-23.md](./specs/spec-bo-generalization-p4-2026-11-23.md) | BO 通用化 P4：apply_state / 仓储 / 通用执行器 / taxonomy / 脚手架 / 一致性测试 |
 
 ### 权限体系升级专题 [spec_权限体系升级/](./spec_权限体系升级/)（7 份）
 

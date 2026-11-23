@@ -379,7 +379,7 @@ def collect_transitions() -> List[Dict[str, str]]:
       · 未迁移对象按对象汇总为一条台账 WARN。
     """
     from meta.core.transition_engine import (
-        TransitionError, load_transitions, validate_schema)
+        TransitionError, deprecation_notices, load_transitions, validate_schema)
 
     try:
         declared = load_transitions()
@@ -410,6 +410,11 @@ def collect_transitions() -> List[Dict[str, str]]:
             issues.append(_issue(
                 'transitions', ERROR, object_id, 'enum', problem,
                 '状态值 / extra_fields / gate / validations / determinations / effects 必须与声明一致'))
+        # [P4-4 T8] 宽限期内的旧状态仍接受，但必须可见（到期后 validate_schema 报 ERROR）
+        for notice in deprecation_notices(transitions):
+            issues.append(_issue(
+                'transitions', WARN, object_id, 'deprecated_from', notice,
+                '在 deprecated_until 前完成在途数据迁移并移除旧 from 状态'))
 
     backlog: List[str] = []
     backlog_edges = 0

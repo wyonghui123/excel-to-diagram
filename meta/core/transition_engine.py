@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
+from datetime import date
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
@@ -38,6 +39,8 @@ ALLOWED_KEYS = frozenset({
     'extra_fields', 'reason_codes', 'reason_required', 'gate',
     # [P4-3 2026-11-23] 校验 / 派生分离（spec §9 T3）
     'validations', 'determinations',
+    # [P4-4 2026-11-23] 声明演进与在途数据宽限期（spec §9 T8）
+    'deprecated_from', 'deprecated_until',
 })
 
 #: gate 条件允许的运算符（受限表达式：只做字段比较，不允许 eval / 函数调用）
@@ -73,6 +76,10 @@ class Transition:
     validations: Tuple[Dict[str, Any], ...] = ()
     #: [P4-3 T3] 派生型计算：按序写入 CAS，不允许拒绝
     determinations: Tuple[Dict[str, Any], ...] = ()
+    #: [P4-4 T8] 宽限期内仍接受、到期后必须移除的旧起始状态
+    deprecated_from: Tuple[str, ...] = ()
+    #: [P4-4 T8] 宽限截止日（YYYY-MM-DD）；空 = 未设截止，检查器报 WARN
+    deprecated_until: str = ''
     source: str = ''
 
     def matches(self, from_state: Any, action: str) -> bool:
@@ -192,6 +199,8 @@ def _parse_item(object_id: str, where: str, item: Any) -> Transition:
         validations=_parse_conditions(where, item.get('validations'),
                                       'validations', VALIDATION_OPS),
         determinations=_parse_determinations(where, item.get('determinations')),
+        deprecated_from=_as_tuple(item.get('deprecated_from')),
+        deprecated_until=str(item.get('deprecated_until') or ''),
         source=where,
     )
 
@@ -306,4 +315,53 @@ def validate_schema(object_id: str, transitions: Sequence[Transition],
         if transition.reason_codes and not transition.reason_required:
             problems.append('{0}: 声明 reason_codes 时必须 reason_required: true'.format(
                 transition.source))
+
+        # [P4-4 T8] deprecated_from 宽限期：只允许放宽已有边，到期必须移除
+        if transition.deprecated_from:
+            unknown = set(transition.deprecated_from) - set(transition.from_states)
+            if unknown:
+                problems.append('{0}: deprecated_from 不在 from 中: {1}'.format(
+                    transition.source, ', '.join(sorted(unknown))))
+            if transition.deprecated_until:
+                try:
+                    until = date.fromisoformat(transition.deprecated_until)
+                except ValueError:
+                    problems.append('{0}: deprecated_until 必须是 YYYY-MM-DD'.format(
+                        transition.source))
+                else:
+                    if until < date.today():
+                        problems.append(
+                            '{0}: deprecated_from 宽限期已于 {1} 结束，请移除'.format(
+                                transition.source, transition.deprecated_until))
+        elif transition.deprecated_until:
+            problems.append('{0}: deprecated_until 缺少 deprecated_from 配套'.format(
+                transition.source))
     return problems
+
+
+def deprecation_notices(transitions: Iterable[Transition],
+                        today: Optional[date] = None) -> List[str]:
+    """返回仍在宽限期内的 deprecated_from 提示（检查器按 WARN 输出）。
+
+    到期或未设截止日的情况分别由 `validate_schema`（ERROR）与调用方处理：
+      · 未设 deprecated_until —— 提示补截止日，便于排期清理；
+      · 仍在宽限期 —— 提示存量数据需要迁移脚本。
+    """
+    current = today or date.today()
+    notices: List[str] = []
+    for transition in transitions:
+        if not transition.deprecated_from:
+            continue
+        if not transition.deprecated_until:
+            notices.append('{0}: deprecated_from 未设 deprecated_until（建议尽快排期）'.format(
+                transition.source))
+            continue
+        try:
+            until = date.fromisoformat(transition.deprecated_until)
+        except ValueError:
+            continue
+        if until >= current:
+            notices.append('{0}: 宽限期内仍接受状态 {1}（至 {2}）'.format(
+                transition.source, ', '.join(transition.deprecated_from),
+                transition.deprecated_until))
+    return notices

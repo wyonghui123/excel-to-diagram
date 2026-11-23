@@ -1,0 +1,357 @@
+objects:
+  address:
+    declaration_version: 1
+    migrations: []
+    transitions_hash: 0e97505f72fd44ba
+    updated_at: '2026-11-23'
+  attribute_definition:
+    declaration_version: 1
+    migrations: []
+    transitions_hash: ca43640dd6a7fe79
+    updated_at: '2026-11-23'
+  attribute_scope:
+    declaration_version: 1
+    migrations: []
+    transitions_hash: 0e97505f72fd44ba
+    updated_at: '2026-11-23'
+  audit_log:
+    declaration_version: 1
+    migrations: []
+    transitions_hash: 7224bcd9cd5d7405
+    updated_at: '2026-11-23'
+  calendar:
+    declaration_version: 1
+    migrations: []
+    transitions_hash: 0e97505f72fd44ba
+    updated_at: '2026-11-23'
+  change_event:
+    declaration_version: 1
+    migrations: []
+    transitions_hash: fa25267aba4a5078
+    updated_at: '2026-11-23'
+  change_request:
+    declaration_version: 1
+    migrations: []
+    transitions_hash: e7496e7d4ffeef4f
+    updated_at: '2026-11-23'
+  configuration:
+    declaration_version: 1
+    migrations: []
+    transitions_hash: 201b043549175c4a
+    updated_at: '2026-11-23'
+  consignment_consumption:
+    declaration_version: 1
+    migrations: []
+    transitions_hash: 71057daad968f7ce
+    updated_at: '2026-11-23'
+  consignment_settlement:
+    declaration_version: 1
+    migrations: []
+    transitions_hash: 4828e32b7d5ab385
+    updated_at: '2026-11-23'
+  control_parameter_def:
+    declaration_version: 1
+    migrations: []
+    transitions_hash: 0e97505f72fd44ba
+    updated_at: '2026-11-23'
+  currency:
+    declaration_version: 1
+    migrations: []
+    transitions_hash: 0e97505f72fd44ba
+    updated_at: '2026-11-23'
+  customer_consignment_consumption:
+    declaration_version: 1
+    migrations: []
+    transitions_hash: 71057daad968f7ce
+    updated_at: '2026-11-23'
+  customer_invoice:
+    declaration_version: 1
+    migrations: []
+    transitions_hash: 2254aed7ae8083b7
+    updated_at: '2026-11-23'
+  delivery:
+    declaration_version: 1
+    migrations: []
+    transitions_hash: 1d0a3a4b0eae2fab
+    updated_at: '2026-11-23'
+  demand_allocation:
+    declaration_version: 1
+    migrations: []
+    transitions_hash: d0a619e783e03567
+    updated_at: '2026-11-23'
+  engineering_change:
+    declaration_version: 1
+    migrations: []
+    transitions_hash: 68bada68e83d8c06
+    updated_at: '2026-11-23'
+  handling_unit:
+    declaration_version: 1
+    migrations: []
+    transitions_hash: be7a4cb6d1c0243b
+    updated_at: '2026-11-23'
+  incoterm:
+    declaration_version: 1
+    migrations: []
+    transitions_hash: 0e97505f72fd44ba
+    updated_at: '2026-11-23'
+  inspection:
+    declaration_version: 1
+    migrations: []
+    transitions_hash: c0e46aba84efc842
+    updated_at: '2026-11-23'
+  inspection_characteristic:
+    declaration_version: 1
+    migrations: []
+    transitions_hash: 0e97505f72fd44ba
+    updated_at: '2026-11-23'
+  inspection_plan:
+    declaration_version: 1
+    migrations: []
+    transitions_hash: be9cf87e637080d4
+    updated_at: '2026-11-23'
+  inventory_adjustment:
+    declaration_version: 1
+    migrations: []
+    transitions_hash: 1808cc0e7c4368d3
+    updated_at: '2026-11-23'
+  inventory_count:
+    declaration_version: 1
+    migrations: []
+    transitions_hash: e78b4021ef901375
+    updated_at: '2026-11-23'
+  item:
+    declaration_version: 1
+    migrations: []
+    transitions_hash: f30e8268fefe0059
+    updated_at: '2026-11-23'
+  item_group:
+    declaration_version: 1
+    migrations: []
+    transitions_hash: 0e97505f72fd44ba
+    updated_at: '2026-11-23'
+  location:
+    declaration_version: 1
+    migrations: []
+    transitions_hash: 0e97505f72fd44ba
+    updated_at: '2026-11-23'
+  number_sequence:
+    declaration_version: 1
+    migrations: []
+    transitions_hash: 0e97505f72fd44ba
+    updated_at: '2026-11-23'
+  org:
+    declaration_version: 1
+    migrations: []
+    transitions_hash: 0e97505f72fd44ba
+    updated_at: '2026-11-23'
+  party:
+    declaration_version: 1
+    migrations: []
+    transitions_hash: 0e97505f72fd44ba
+    updated_at: '2026-11-23'
+  party_group:
+    declaration_version: 1
+    migrations: []
+    transitions_hash: 0e97505f72fd44ba
+    updated_at: '2026-11-23'
+  party_relation:
+    declaration_version: 1
+    migrations: []
+    transitions_hash: 0e97505f72fd44ba
+    updated_at: '2026-11-23'
+  party_tax_registration:
+    declaration_version: 1
+    migrations: []
+    transitions_hash: 0e97505f72fd44ba
+    updated_at: '2026-11-23'
+  payment_term:
+    declaration_version: 1
+    migrations: []
+    transitions_hash: 0e97505f72fd44ba
+    updated_at: '2026-11-23'
+  project:
+    declaration_version: 1
+    migrations: []
+    transitions_hash: 9e1f016ef2697852
+    updated_at: '2026-11-23'
+  project_task:
+    declaration_version: 1
+    migrations: []
+    transitions_hash: 19f9724173122adf
+    updated_at: '2026-11-23'
+  purchase_contract:
+    declaration_version: 1
+    migrations: []
+    transitions_hash: aa7bbfadc8ff1d65
+    updated_at: '2026-11-23'
+  purchase_contract_schedule:
+    declaration_version: 1
+    migrations: []
+    transitions_hash: 219c6a17df85d53a
+    updated_at: '2026-11-23'
+  purchase_order:
+    declaration_version: 1
+    migrations: []
+    transitions_hash: b93efa9780030e6a
+    updated_at: '2026-11-23'
+  purchase_order_line:
+    declaration_version: 1
+    migrations: []
+    transitions_hash: 8f99ed3cc8342680
+    updated_at: '2026-11-23'
+  purchase_order_schedule:
+    declaration_version: 1
+    migrations: []
+    transitions_hash: 4092c287f784e735
+    updated_at: '2026-11-23'
+  rate_table:
+    declaration_version: 1
+    migrations: []
+    transitions_hash: 96da9f9baee7e778
+    updated_at: '2026-11-23'
+  receipt:
+    declaration_version: 1
+    migrations: []
+    transitions_hash: c456adabea5e911d
+    updated_at: '2026-11-23'
+  region:
+    declaration_version: 1
+    migrations: []
+    transitions_hash: 0e97505f72fd44ba
+    updated_at: '2026-11-23'
+  requisition:
+    declaration_version: 1
+    migrations: []
+    transitions_hash: c7879e59b38ccc1c
+    updated_at: '2026-11-23'
+  requisition_line:
+    declaration_version: 1
+    migrations: []
+    transitions_hash: 8f99ed3cc8342680
+    updated_at: '2026-11-23'
+  sales_contract:
+    declaration_version: 1
+    migrations: []
+    transitions_hash: 99969982cc35302e
+    updated_at: '2026-11-23'
+  sales_order:
+    declaration_version: 1
+    migrations: []
+    transitions_hash: 6f1533e5e3f5856f
+    updated_at: '2026-11-23'
+  sales_order_line:
+    declaration_version: 1
+    migrations: []
+    transitions_hash: 8f99ed3cc8342680
+    updated_at: '2026-11-23'
+  sales_order_schedule:
+    declaration_version: 1
+    migrations: []
+    transitions_hash: 4092c287f784e735
+    updated_at: '2026-11-23'
+  sales_quotation:
+    declaration_version: 1
+    migrations: []
+    transitions_hash: f99cf3b2e007ae0a
+    updated_at: '2026-11-23'
+  sales_quotation_line:
+    declaration_version: 1
+    migrations: []
+    transitions_hash: 8f99ed3cc8342680
+    updated_at: '2026-11-23'
+  salesperson:
+    declaration_version: 1
+    migrations: []
+    transitions_hash: 0e97505f72fd44ba
+    updated_at: '2026-11-23'
+  service_catalog_item:
+    declaration_version: 1
+    migrations: []
+    transitions_hash: 764f07c8e48b6e85
+    updated_at: '2026-11-23'
+  service_request:
+    declaration_version: 1
+    migrations: []
+    transitions_hash: 8c6b1aa1122d2220
+    updated_at: '2026-11-23'
+  service_request_line:
+    declaration_version: 1
+    migrations: []
+    transitions_hash: 8f99ed3cc8342680
+    updated_at: '2026-11-23'
+  shipment:
+    declaration_version: 1
+    migrations: []
+    transitions_hash: 92fdf483c75220e7
+    updated_at: '2026-11-23'
+  sourcing_rule:
+    declaration_version: 1
+    migrations: []
+    transitions_hash: 764f07c8e48b6e85
+    updated_at: '2026-11-23'
+  supplier_negotiation:
+    declaration_version: 1
+    migrations: []
+    transitions_hash: f907aa4b58436334
+    updated_at: '2026-11-23'
+  supplier_response:
+    declaration_version: 1
+    migrations: []
+    transitions_hash: 46093d32e616c6e1
+    updated_at: '2026-11-23'
+  task:
+    declaration_version: 1
+    migrations: []
+    transitions_hash: b97b304fadc7031f
+    updated_at: '2026-11-23'
+  tax_classification:
+    declaration_version: 1
+    migrations: []
+    transitions_hash: 0e97505f72fd44ba
+    updated_at: '2026-11-23'
+  tax_code:
+    declaration_version: 1
+    migrations: []
+    transitions_hash: 0e97505f72fd44ba
+    updated_at: '2026-11-23'
+  territory:
+    declaration_version: 1
+    migrations: []
+    transitions_hash: 0e97505f72fd44ba
+    updated_at: '2026-11-23'
+  transfer_order:
+    declaration_version: 1
+    migrations: []
+    transitions_hash: ea4abe585bae5a68
+    updated_at: '2026-11-23'
+  type_definition:
+    declaration_version: 1
+    migrations: []
+    transitions_hash: 0e97505f72fd44ba
+    updated_at: '2026-11-23'
+  uom:
+    declaration_version: 1
+    migrations: []
+    transitions_hash: 0e97505f72fd44ba
+    updated_at: '2026-11-23'
+  uom_group:
+    declaration_version: 1
+    migrations: []
+    transitions_hash: 0e97505f72fd44ba
+    updated_at: '2026-11-23'
+  user:
+    declaration_version: 1
+    migrations: []
+    transitions_hash: 5a027ad2e38a1b86
+    updated_at: '2026-11-23'
+  vendor_invoice:
+    declaration_version: 1
+    migrations: []
+    transitions_hash: 2254aed7ae8083b7
+    updated_at: '2026-11-23'
+  work_order:
+    declaration_version: 1
+    migrations: []
+    transitions_hash: ca202a9e824662cb
+    updated_at: '2026-11-23'
+version: 1
