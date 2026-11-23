@@ -100,6 +100,14 @@ def collect_schema() -> List[Dict[str, str]]:
         _issue('schema', ERROR, '<platform>', 'consumer', message)
         for message in declaration_gate.collect_consumer_errors()
     )
+
+    # [P4-5a] 状态动作乐观锁声明（concurrency: 块）
+    from meta.core import concurrency_policy
+
+    issues.extend(
+        _issue('schema', ERROR, bo, path, message)
+        for bo, path, message in concurrency_policy.collect_errors()
+    )
     return issues
 
 
