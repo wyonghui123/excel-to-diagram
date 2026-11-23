@@ -280,8 +280,8 @@ repo.query(where_sql, params)       # 自动追加租户条件
 
 | # | 补充项 | 设计要点 | 优先级 | 落点 |
 |---|---|---|---|---|
-| T1 | 状态原因码 | `transitions[].reason_codes: [...]`、`reason_required: true`；`apply_state` 必收 `reason_code` 并写审计 | 高（成本低） | P4-2 |
-| T2 | 声明式门控 | `transitions[].condition: "total > 0 && partner_id != null"`；仅支持字段/常量/AND·OR·比较的受限表达式，禁止函数调用 | 高 | P3-3 → P4-2 |
+| T1 | 状态原因码 | `transitions[].reason_codes: [...]`、`reason_required: true`；`apply_state` 校验 `reason_code` 必填且在取值域内（P4-2 已执行校验；写审计留待 P4-3 字段级历史） | 高（成本低） | P4-2 |
+| T2 | 声明式门控 | 已落地为结构化条件列表 `transitions[].gate: [{field, op, value}]`（eq/ne/in/not_in/is_null/not_null 合取），比字符串表达式更易静态校验且无 eval 注入面；原文的 `condition: "..."` 字符串形式不采用 | 高 | P3-3 → P4-2 |
 | T3 | validations / determinations 分离 | `validations:` 拒绝型；`determinations:` 派生字段（如 `amount = qty * price`），执行器内按序、只读 pending 数据 | 中 | P4-3 |
 | T4 | 乐观锁 `row_version` | 每个可更新表加 `row_version`；仓储 `update(... expected_version)`；HTTP 映射 `If-Match` → 412 | 中（需 DDL） | P4-5 |
 | T5 | 字段级历史 | `audit.tracked_fields`；写入 `field_history`（对象/记录/字段/前后值/操作人） | 中 | P4-5 |
@@ -304,6 +304,6 @@ repo.query(where_sql, params)       # 自动追加租户条件
 |---|---|---|
 | P4-0 | 已完成 | `bo_error.py`（BoDomainError）、`state_action.py`（apply_state：读状态→guard→CAS→effects→error_factory，支持 dry_run，兼容 DataSource/裸连接）、`TransitionService.apply` 拒绝与声明不一致的显式 to_state 已完成，`test_state_action.py` 6 项用例通过；7 处 `_apply_status` / `_apply_transition` 包装全部改为委托 `apply_state`（supplier_negotiation / quality_inspection / consignment_settlement / customer_invoice / inventory_count / work_order / transfer_order），调用点不再传 `to_state`；`platform_check --strict` error 0 |
 | P4-1 | 已完成 | 新增 `meta_repository.py`（`fetch` / `insert` / `update_allowed` / `query`；表名、列白名单、租户列全部取自 YAML，字段 id 与物理列名双向归一，未声明列报错，系统列白名单，`tenant_sql_guard` 自动追加租户谓词；兼容 DataSource 与裸连接）；三个试点服务改为仓储读写（`delivery_discrepancy_confirm` / `supplier_response_service` / `purchase_contract_invoice_action`），表头状态同步切到 `apply_state`；新增 `test_meta_repository.py` 6 项用例（表/列解析、租户注入与过滤、列白名单）；补齐 `MemDS.get_table_columns` 并恢复 `_insert_lines` 的 `match_status` / `link_original` 契约，81 项相关测试全绿 |
-| P4-2 | 未开始 | |
+| P4-2 | 部分完成 | 已落地：① G4 声明扩展——`transition_engine` 接受 `extra_fields` / `reason_codes` / `reason_required` / `gate`（受限条件列表，仅 eq/ne/in/not_in/is_null/not_null），加载期校验字段与 effect 取值域；② `meta/config/effects.yaml` 声明 `event/audit/doc_flow/numbering` 并带 `implemented/enforced` 两列，新增 `effects_loader`；③ 新增 `generic_action.py` 通用执行器（解析 ID → 读状态 → `apply_state` → 返回 kernel 回执），`action_runtime` 允许省略 `handler`（带 handler 需 `reason`，当前 WARN，P4-3 升 ERROR），`platform_check` 校验「无 handler 必须命中 transitions」；④ T1/T2/T7 在 `apply_state` 强制执行（原因码必填/取值域、声明式 gate、dry_run 返回计划且不落库不执行 effects）。新增 4 个测试文件相关 47 项全绿，`platform_check --strict` error 0。**偏差**：三个试点对象当前均无 `action_runtime` handler（动作由服务方法暴露），且其迁移都带领域副作用（delivery 走里程碑事实、handling_unit 写事务流水、schedule.invoice 建发票），删除 handler 会改变行为，故本批不删，留待 P4-3 用一致性测试覆盖后再迁移 |
 | P4-3 | 未开始 | |
 | P4-4 | 未开始 | |

@@ -92,3 +92,105 @@ def test_explicit_to_state_conflicting_with_declaration_rejected(ds):
         service.apply('submit', 1, from_state='draft', to_state='closed')
 
     assert fixtures.status_of(ds) == 'draft'
+
+
+# ---------------------------------------------------------------- P4-2 T1/T2/T7
+
+def _transitions_with(**overrides):
+    kwargs = dict(object_type=BO_ID, action='submit',
+                  from_states=('draft',), to_state='submitted')
+    kwargs.update(overrides)
+    return (Transition(**kwargs),)
+
+
+def test_gate_satisfied_allows_transition(ds, monkeypatch):
+    monkeypatch.setattr(
+        'meta.core.transition_service.load_transitions',
+        lambda: {BO_ID: _transitions_with(
+            gate=({'field': 'code', 'op': 'eq', 'value': 'D1'},))})
+
+    result = apply_state(ds, BO_ID, TABLE, 'submit', 1)
+
+    assert result['to_state'] == 'submitted'
+    assert fixtures.status_of(ds) == 'submitted'
+
+
+def test_gate_unsatisfied_rejects_with_code_and_keeps_record(ds, monkeypatch):
+    monkeypatch.setattr(
+        'meta.core.transition_service.load_transitions',
+        lambda: {BO_ID: _transitions_with(
+            gate=({'field': 'code', 'op': 'eq', 'value': 'D9'},))})
+
+    with pytest.raises(TransitionConflict) as excinfo:
+        apply_state(ds, BO_ID, TABLE, 'submit', 1)
+
+    assert excinfo.value.code == 'E_TRANSITION_GATE_FAILED'
+    assert fixtures.status_of(ds) == 'draft'
+
+
+def test_reason_required_must_be_provided(ds, monkeypatch):
+    monkeypatch.setattr(
+        'meta.core.transition_service.load_transitions',
+        lambda: {BO_ID: _transitions_with(
+            reason_required=True, reason_codes=('PRICE', 'STOCK'))})
+
+    with pytest.raises(TransitionConflict) as excinfo:
+        apply_state(ds, BO_ID, TABLE, 'submit', 1)
+
+    assert excinfo.value.code == 'E_REASON_REQUIRED'
+    assert fixtures.status_of(ds) == 'draft'
+
+
+def test_reason_code_must_be_in_declared_domain(ds, monkeypatch):
+    monkeypatch.setattr(
+        'meta.core.transition_service.load_transitions',
+        lambda: {BO_ID: _transitions_with(
+            reason_required=True, reason_codes=('PRICE', 'STOCK'))})
+
+    with pytest.raises(TransitionConflict) as excinfo:
+        apply_state(ds, BO_ID, TABLE, 'submit', 1, reason_code='OTHER')
+
+    assert excinfo.value.code == 'E_REASON_INVALID'
+
+
+def test_valid_reason_code_passes_and_plan_reports_it(ds, monkeypatch):
+    monkeypatch.setattr(
+        'meta.core.transition_service.load_transitions',
+        lambda: {BO_ID: _transitions_with(
+            reason_required=True, reason_codes=('PRICE', 'STOCK'))})
+
+    plan = apply_state(ds, BO_ID, TABLE, 'submit', 1,
+                       reason_code='PRICE', dry_run=True)
+    assert plan['reason_code'] == 'PRICE'
+
+    result = apply_state(ds, BO_ID, TABLE, 'submit', 1, reason_code='PRICE')
+    assert result['to_state'] == 'submitted'
+
+
+def test_enforced_effect_without_executor_is_rejected(ds, monkeypatch):
+    monkeypatch.setattr(
+        'meta.core.transition_service.load_transitions',
+        lambda: {BO_ID: _transitions_with(effects=('audit',))})
+    monkeypatch.setattr('meta.core.state_action.effects_loader.is_enforced',
+                        lambda name: name == 'audit')
+
+    with pytest.raises(TransitionConflict) as excinfo:
+        apply_state(ds, BO_ID, TABLE, 'submit', 1)
+
+    assert excinfo.value.code == 'E_EFFECT_NOT_IMPLEMENTED'
+    assert fixtures.status_of(ds) == 'draft'
+
+
+def test_declared_effect_executor_runs_after_transition(ds, monkeypatch):
+    monkeypatch.setattr(
+        'meta.core.transition_service.load_transitions',
+        lambda: {BO_ID: _transitions_with(effects=('audit',))})
+    calls = []
+
+    result = apply_state(ds, BO_ID, TABLE, 'submit', 1,
+                         effect_handlers={'audit': lambda: calls.append('audit')})
+
+    assert result['to_state'] == 'submitted'
+    assert calls == ['audit']
+    assert fixtures.status_of(ds) == 'submitted'
+

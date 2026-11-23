@@ -167,12 +167,41 @@ def collect_actions() -> List[Dict[str, str]]:
 
     issues: List[Dict[str, str]] = []
     for declaration in declarations:
+        if declaration.is_generic:
+            # [P4-2] 无 handler = 通用执行器接管，必须能由 transitions 声明执行
+            continue
         try:
             resolve_handler(declaration.handler_ref)
         except DeclarationError as exc:
             issues.append(_issue(
                 'actions', ERROR, declaration.action_ref, 'handler', str(exc),
                 '修正 handler 的 module:function 引用'))
+        if not declaration.reason:
+            issues.append(_issue(
+                'actions', WARN, declaration.action_ref, 'reason',
+                '带 handler 的动作未说明为何不能通用执行',
+                '补 reason 字段；纯状态动作可删除 handler 交给通用执行器（P4-3 升 ERROR）'))
+
+    # [P4-2] 通用动作必须能命中 transitions 的 (action) 声明
+    from meta.core.transition_engine import TransitionError, load_transitions
+
+    try:
+        transitions = load_transitions()
+    except TransitionError as exc:
+        issues.append(_issue('actions', ERROR, '<platform>', 'transitions',
+                             str(exc), '修正 meta/schemas/*.yaml 的 transitions 声明'))
+        transitions = {}
+
+    for declaration in declarations:
+        if not declaration.is_generic:
+            continue
+        actions = {t.action for t in transitions.get(declaration.object_type, [])}
+        if declaration.action_name() not in actions:
+            issues.append(_issue(
+                'actions', ERROR, declaration.action_ref, 'generic',
+                '无 handler 但 transitions 未声明动作 {0}'.format(
+                    declaration.action_name()),
+                '补 transitions 声明，或改为显式 handler'))
 
     from meta.core.bo_action_registry import bo_action_registry
     from meta.services.bo_action_registrations import register_all_bo_actions
@@ -277,6 +306,20 @@ def _status_enum_values(documents=None) -> Dict[str, List[str]]:
     return result
 
 
+def _field_ids(documents=None) -> Dict[str, List[str]]:
+    """返回 {object_id: [字段 id]}，供 transitions.extra_fields / gate 字段校验。"""
+    result: Dict[str, List[str]] = {}
+    for data in (documents if documents is not None else _schema_documents()):
+        ids = [
+            str(field.get('id'))
+            for field in (data.get('fields') or [])
+            if isinstance(field, dict) and field.get('id')
+        ]
+        if ids:
+            result[str(data['id'])] = ids
+    return result
+
+
 def _missing_edges(rule: Dict[str, Any], transitions,
                    object_id: str = '') -> List[str]:
     """返回 rule 中无法由 transitions 派生的 (from, action→to) 描述。
@@ -343,12 +386,24 @@ def collect_transitions() -> List[Dict[str, str]]:
 
     # from / to 必须是 status 枚举内的值（spec §5.2）
     status_values = _status_enum_values(documents)
+    field_ids = _field_ids(documents)
+    from meta.core.effects_loader import declared_names as effect_names
+
+    try:
+        allowed_effects = effect_names()
+    except Exception as exc:  # noqa: BLE001 - 配置损坏按声明期错误报出
+        return [_issue('transitions', ERROR, '<platform>', 'effects',
+                       'effects.yaml 加载失败: {0}'.format(exc),
+                       '修正 meta/config/effects.yaml')]
+
     for object_id, transitions in sorted(declared.items()):
-        for problem in validate_schema(object_id, transitions,
-                                       status_values.get(object_id)):
+        for problem in validate_schema(
+                object_id, transitions, status_values.get(object_id),
+                field_ids=field_ids.get(object_id),
+                effect_names=allowed_effects):
             issues.append(_issue(
                 'transitions', WARN, object_id, 'enum', problem,
-                '状态值必须与 fields.status.enum_values 一致'))
+                '状态值 / extra_fields / gate / effects 必须与声明一致'))
 
     backlog: List[str] = []
     backlog_edges = 0

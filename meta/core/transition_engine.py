@@ -34,7 +34,12 @@ SCHEMA_DIR = Path(__file__).resolve().parents[1] / 'schemas'
 ALLOWED_KEYS = frozenset({
     'id', 'action', 'from', 'to', 'permission', 'guards', 'effects',
     'description', 'idempotent',
+    # [P4-2 2026-11-23] 通用执行器所需的声明（spec §5 G4 / §9 T1/T2）
+    'extra_fields', 'reason_codes', 'reason_required', 'gate',
 })
+
+#: gate 条件允许的运算符（受限表达式：只做字段比较，不允许 eval / 函数调用）
+GATE_OPS = frozenset({'eq', 'ne', 'in', 'not_in', 'is_null', 'not_null'})
 
 
 class TransitionError(ValueError):
@@ -52,6 +57,10 @@ class Transition:
     permission: Optional[str] = None
     guards: Tuple[str, ...] = ()
     effects: Tuple[str, ...] = ()
+    extra_fields: Tuple[str, ...] = ()
+    reason_codes: Tuple[str, ...] = ()
+    reason_required: bool = False
+    gate: Tuple[Dict[str, Any], ...] = ()
     source: str = ''
 
     def matches(self, from_state: Any, action: str) -> bool:
@@ -64,6 +73,43 @@ def _as_tuple(value: Any) -> Tuple[str, ...]:
     if isinstance(value, (list, tuple)):
         return tuple(str(item) for item in value if item not in (None, ''))
     return (str(value),)
+
+
+def _parse_gate(where: str, raw: Any) -> Tuple[Dict[str, Any], ...]:
+    """解析声明式门控（受限表达式）：只允许 `{field, op, value}` 的合取。
+
+    刻意不支持任意表达式字符串：门控必须能被静态校验、可被 UI 解释，
+    并且不能引入 eval 注入面。
+    """
+    if raw in (None, ''):
+        return ()
+    if not isinstance(raw, (list, tuple)):
+        raise TransitionError('{0}: gate 必须是条件列表'.format(where))
+
+    conditions: List[Dict[str, Any]] = []
+    for index, condition in enumerate(raw):
+        item_where = '{0}.gate[{1}]'.format(where, index)
+        if not isinstance(condition, dict):
+            raise TransitionError('{0}: 条件必须是映射'.format(item_where))
+        unknown = set(condition) - {'field', 'op', 'value'}
+        if unknown:
+            raise TransitionError('{0}: 未知键 {1}'.format(
+                item_where, ', '.join(sorted(unknown))))
+        field = str(condition.get('field') or '').strip()
+        op = str(condition.get('op') or 'eq').strip()
+        if not field:
+            raise TransitionError('{0}: 缺少 field'.format(item_where))
+        if op not in GATE_OPS:
+            raise TransitionError('{0}: op 取值必须是 {1}'.format(
+                item_where, '/'.join(sorted(GATE_OPS))))
+        if op in ('is_null', 'not_null'):
+            value = None
+        else:
+            if 'value' not in condition:
+                raise TransitionError('{0}: op={1} 需要 value'.format(item_where, op))
+            value = condition['value']
+        conditions.append({'field': field, 'op': op, 'value': value})
+    return tuple(conditions)
 
 
 def _parse_item(object_id: str, where: str, item: Any) -> Transition:
@@ -90,6 +136,10 @@ def _parse_item(object_id: str, where: str, item: Any) -> Transition:
         permission=str(item['permission']) if item.get('permission') else None,
         guards=_as_tuple(item.get('guards')),
         effects=_as_tuple(item.get('effects')),
+        extra_fields=_as_tuple(item.get('extra_fields')),
+        reason_codes=_as_tuple(item.get('reason_codes')),
+        reason_required=bool(item.get('reason_required')),
+        gate=_parse_gate(where, item.get('gate')),
         source=where,
     )
 
@@ -155,10 +205,14 @@ def find_transition(object_id: str, from_state: Any, action: str,
 
 
 def validate_schema(object_id: str, transitions: Sequence[Transition],
-                    status_values: Optional[Iterable[str]] = None) -> List[str]:
-    """校验迁移与状态枚举的一致性；返回问题列表（空 = 通过）。"""
+                    status_values: Optional[Iterable[str]] = None, *,
+                    field_ids: Optional[Iterable[str]] = None,
+                    effect_names: Optional[Iterable[str]] = None) -> List[str]:
+    """校验迁移与状态枚举 / 字段 / effect 取值域的一致性；返回问题列表（空 = 通过）。"""
     problems: List[str] = []
     allowed = set(str(value) for value in status_values) if status_values else None
+    allowed_fields = set(str(value) for value in field_ids) if field_ids else None
+    allowed_effects = set(str(value) for value in effect_names) if effect_names else None
     for transition in transitions:
         if transition.action.strip() == '':
             problems.append('{0}: action 为空'.format(transition.source))
@@ -167,4 +221,21 @@ def validate_schema(object_id: str, transitions: Sequence[Transition],
                 if state not in allowed:
                     problems.append('{0}: 状态 {1} 不在枚举内'.format(
                         transition.source, state))
+        if allowed_effects is not None:
+            for effect in transition.effects:
+                if effect not in allowed_effects:
+                    problems.append('{0}: effect {1} 未在 effects.yaml 声明'.format(
+                        transition.source, effect))
+        if allowed_fields is not None:
+            for field in transition.extra_fields:
+                if field not in allowed_fields:
+                    problems.append('{0}: extra_fields 含未声明字段 {1}'.format(
+                        transition.source, field))
+            for condition in transition.gate:
+                if condition['field'] not in allowed_fields:
+                    problems.append('{0}: gate 引用未声明字段 {1}'.format(
+                        transition.source, condition['field']))
+        if transition.reason_codes and not transition.reason_required:
+            problems.append('{0}: 声明 reason_codes 时必须 reason_required: true'.format(
+                transition.source))
     return problems

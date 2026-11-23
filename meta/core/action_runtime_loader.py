@@ -43,6 +43,8 @@ ALLOWED_ITEM_KEYS = frozenset({
     'input_schema', 'output_schema', 'input_schema_ref', 'output_schema_ref',
     # [P3-1 2026-11-23] 执行策略（见 spec-action-kernel-p3 §13.1）
     'side_effect', 'confirmation', 'rate_limit', 'timeout_ms', 'exposure',
+    # [P4-2 2026-11-23] 带 handler 的动作必须说明为何不能通用执行（spec §4）
+    'reason',
 })
 
 #: 执行策略字段的取值域（声明期校验，不依赖 handler）
@@ -97,22 +99,43 @@ class DeclarationError(ValueError):
 
 @dataclass(frozen=True)
 class ActionRuntimeDeclaration:
-    """一条动作运行期声明。"""
+    """一条动作运行期声明。
+
+    `handler_ref` 为空 = 通用执行器接管（[P4-2] 无 handler 的纯声明动作）。
+    """
 
     action_ref: str
-    handler_ref: str
+    handler_ref: Optional[str]
     object_type: str
     kwargs: Dict[str, Any]
     source: str
+    reason: str = ''
+
+    @property
+    def is_generic(self) -> bool:
+        return not self.handler_ref
 
     def register_into(self, registry) -> None:
         """按声明注册到给定 registry（handler 此处才真正导入）。"""
+        if self.is_generic:
+            from meta.core.generic_action import make_handler
+
+            handler = make_handler(self.object_type, self.action_name())
+        else:
+            handler = resolve_handler(self.handler_ref)
         registry.register(
             self.action_ref,
-            resolve_handler(self.handler_ref),
+            handler,
             object_type=self.object_type,
             **self.kwargs
         )
+
+    def action_name(self) -> str:
+        """action_ref 去掉对象前缀后的动作名（`delivery.release` → `release`）。"""
+        prefix = self.object_type + '.'
+        if self.action_ref.startswith(prefix):
+            return self.action_ref[len(prefix):]
+        return self.action_ref.rsplit('.', 1)[-1]
 
 
 def _iter_declarations(schema_dir: Path) -> Iterator[Tuple[str, str, list]]:
@@ -170,8 +193,8 @@ def load_declarations(schema_dir: Optional[Path] = None) -> List[ActionRuntimeDe
 
             action_ref = str(item.get('action_ref') or '')
             handler_ref = str(item.get('handler') or '')
-            if not action_ref or not handler_ref:
-                raise DeclarationError('{0}: 缺少 action_ref / handler'.format(where))
+            if not action_ref:
+                raise DeclarationError('{0}: 缺少 action_ref'.format(where))
             if action_ref in seen:
                 raise DeclarationError('动作 {0} 重复声明：{1} 与 {2}'.format(
                     action_ref, seen[action_ref], where))
@@ -179,7 +202,7 @@ def load_declarations(schema_dir: Optional[Path] = None) -> List[ActionRuntimeDe
 
             kwargs = {
                 key: value for key, value in item.items()
-                if key not in ('action_ref', 'handler', 'object_type')
+                if key not in ('action_ref', 'handler', 'object_type', 'reason')
             }
             if 'permission' in kwargs:
                 kwargs['permission_required'] = kwargs.pop('permission')
@@ -195,10 +218,11 @@ def load_declarations(schema_dir: Optional[Path] = None) -> List[ActionRuntimeDe
 
             declarations.append(ActionRuntimeDeclaration(
                 action_ref=action_ref,
-                handler_ref=handler_ref,
+                handler_ref=handler_ref or None,
                 object_type=str(item.get('object_type') or object_id),
                 kwargs=kwargs,
                 source=where,
+                reason=str(item.get('reason') or ''),
             ))
 
     return declarations

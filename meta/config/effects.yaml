@@ -1,0 +1,26 @@
+# [P4-2 2026-11-23] transitions.effects 取值域（spec-bo-generalization-p4 §5 G4）
+#
+# 为什么单独声明：effects 曾是裸字符串枚举，无法区分「已实现」与「只写了名字」，
+# 声明可能与执行脱节。这里给每条 effect 标注两列，检查器与执行器统一读取：
+#   implemented: 平台是否已有执行器（false = 目前只允许声明，不参与执行）
+#   enforced:    声明为 enforced 但缺执行器时，apply_state 直接拒绝（防静默失效）
+#
+# 与 platform_check 的 ENFORCED_POLICIES 同一机制：能力由声明决定，不在 Python 写死。
+version: 1
+effects:
+  - name: event
+    implemented: true
+    enforced: true
+    description: 状态迁移事件同事务写入 outbox（TransitionService.emit_transition_event）
+  - name: audit
+    implemented: false
+    enforced: false
+    description: 审计日志（由框架审计拦截器覆盖，迁移层不重复写）
+  - name: doc_flow
+    implemented: false
+    enforced: false
+    description: 单据流联动（跨对象契约，需显式 handler，不属于通用执行器）
+  - name: numbering
+    implemented: false
+    enforced: false
+    description: 取号（领域层显式调用 number_sequence_engine）
