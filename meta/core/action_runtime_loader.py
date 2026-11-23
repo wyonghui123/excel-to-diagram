@@ -41,7 +41,54 @@ ALLOWED_ITEM_KEYS = frozenset({
     'requires_auth', 'requires_admin', 'idempotent', 'async_supported',
     'visibility', 'cacheable', 'cache_ttl', 'preconditions',
     'input_schema', 'output_schema', 'input_schema_ref', 'output_schema_ref',
+    # [P3-1 2026-11-23] 执行策略（见 spec-action-kernel-p3 §13.1）
+    'side_effect', 'confirmation', 'rate_limit', 'timeout_ms', 'exposure',
 })
+
+#: 执行策略字段的取值域（声明期校验，不依赖 handler）
+SIDE_EFFECTS = frozenset({'read_only', 'write', 'destructive'})
+CONFIRMATIONS = frozenset({'none', 'required'})
+EXPOSURES = frozenset({'ui', 'agent', 'webhook'})
+RATE_LIMIT_SCOPES = frozenset({'user', 'tenant', 'global'})
+
+
+def _validate_policy(kwargs: Dict[str, Any], where: str) -> None:
+    """校验执行策略字段的形状；非法值在加载期报错而非运行期静默失效。"""
+    side_effect = kwargs.get('side_effect')
+    if side_effect is not None and side_effect not in SIDE_EFFECTS:
+        raise DeclarationError('{0}: side_effect 取值必须是 {1}'.format(
+            where, '/'.join(sorted(SIDE_EFFECTS))))
+
+    confirmation = kwargs.get('confirmation')
+    if confirmation is not None and confirmation not in CONFIRMATIONS:
+        raise DeclarationError('{0}: confirmation 取值必须是 {1}'.format(
+            where, '/'.join(sorted(CONFIRMATIONS))))
+
+    rate_limit = kwargs.get('rate_limit')
+    if rate_limit is not None:
+        if not isinstance(rate_limit, dict):
+            raise DeclarationError('{0}: rate_limit 必须是映射'.format(where))
+        per_minute = rate_limit.get('per_minute')
+        if not isinstance(per_minute, int) or isinstance(per_minute, bool) or per_minute <= 0:
+            raise DeclarationError('{0}: rate_limit.per_minute 必须是正整数'.format(where))
+        scope = rate_limit.get('scope', 'user')
+        if scope not in RATE_LIMIT_SCOPES:
+            raise DeclarationError('{0}: rate_limit.scope 必须是 {1}'.format(
+                where, '/'.join(sorted(RATE_LIMIT_SCOPES))))
+
+    timeout_ms = kwargs.get('timeout_ms')
+    if timeout_ms is not None and (
+            not isinstance(timeout_ms, int) or isinstance(timeout_ms, bool) or timeout_ms <= 0):
+        raise DeclarationError('{0}: timeout_ms 必须是正整数'.format(where))
+
+    exposure = kwargs.get('exposure')
+    if exposure is not None:
+        if not isinstance(exposure, list) or not exposure:
+            raise DeclarationError('{0}: exposure 必须是非空列表'.format(where))
+        unknown = set(exposure) - EXPOSURES
+        if unknown:
+            raise DeclarationError('{0}: exposure 含未知面 {1}'.format(
+                where, ', '.join(sorted(unknown))))
 
 
 class DeclarationError(ValueError):
@@ -136,6 +183,7 @@ def load_declarations(schema_dir: Optional[Path] = None) -> List[ActionRuntimeDe
             }
             if 'permission' in kwargs:
                 kwargs['permission_required'] = kwargs.pop('permission')
+            _validate_policy(kwargs, where)
             for field in ('input_schema', 'output_schema'):
                 ref_key = '{0}_ref'.format(field)
                 if ref_key not in kwargs:

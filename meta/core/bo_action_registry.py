@@ -122,6 +122,12 @@ class BusinessActionMeta:
     governance: Optional[str] = None
     # 仅 governance='audit_scope' 使用：{'param_field': 'org_id'}
     org_scope: Optional[Dict[str, Any]] = None
+    # [P3-1 2026-11-23] 执行策略声明（见 spec-action-kernel-p3 §13.1）
+    side_effect: str = 'write'            # read_only / write / destructive（提示性质）
+    confirmation: str = 'none'            # required 时须带 confirm_token，由 Kernel 校验
+    rate_limit: Optional[Dict[str, Any]] = None   # {'per_minute': int, 'scope': 'user'|'tenant'|'global'}
+    timeout_ms: Optional[int] = None      # 超时统一转失败回执
+    exposure: Optional[List[str]] = None  # ['ui','agent','webhook']；None = 不限制（兼容存量）
 
 
 class BoActionRegistry:
@@ -165,6 +171,12 @@ class BoActionRegistry:
         # [E3 2026-11-11] 治理级别与组织范围声明（形状校验见 bo_action_contract）
         governance: Optional[str] = None,
         org_scope: Optional[Dict[str, Any]] = None,
+        # [P3-1 2026-11-23] 执行策略声明（形状校验见 action_runtime_loader）
+        side_effect: str = 'write',
+        confirmation: str = 'none',
+        rate_limit: Optional[Dict[str, Any]] = None,
+        timeout_ms: Optional[int] = None,
+        exposure: Optional[List[str]] = None,
     ) -> 'BoActionRegistry':
         """注册一个业务 Action
 
@@ -197,6 +209,11 @@ class BoActionRegistry:
             preconditions=preconditions,
             governance=governance,
             org_scope=org_scope,
+            side_effect=side_effect,
+            confirmation=confirmation,
+            rate_limit=rate_limit,
+            timeout_ms=timeout_ms,
+            exposure=exposure,
         )
         logger.info(
             f"[BoActionRegistry] Registered: {action_id} "
@@ -244,6 +261,12 @@ class BoActionRegistry:
                 # [E3 2026-11-11] 治理声明随 schema 输出（OpenAPI 消费方可感知）
                 'governance': meta.governance or 'none',
                 'org_scope': meta.org_scope or {},
+                # [P3-1 2026-11-23] 执行策略随 schema 输出（OpenAPI / Agent 清单消费）
+                'side_effect': meta.side_effect,
+                'confirmation': meta.confirmation,
+                'rate_limit': meta.rate_limit or {},
+                'timeout_ms': meta.timeout_ms,
+                'exposure': meta.exposure or [],
             }
             for meta in self.list_all()
         ]
