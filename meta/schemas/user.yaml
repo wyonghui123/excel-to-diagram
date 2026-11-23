@@ -634,6 +634,27 @@ ui_view_config:
 #   - activate/deactivate: 业务启用/停用（释放 license）
 #   每个动作独立权限码——客服可只授权 unlock 而不能 lock
 # ────────────────────────────────────────────
+# [P3-2b 2026-11-23] 动作级迁移单一真源（spec §14）：由下方 rules 派生（批量）。
+transitions:
+  - action: activate
+    from: [inactive]
+    to: active
+  - action: deactivate
+    from: [active]
+    to: inactive
+  - action: lock
+    from: [active]
+    to: locked
+  - action: unlock
+    from: [locked]
+    to: active
+  - action: freeze
+    from: [active, locked]
+    to: frozen
+  - action: unfreeze
+    from: [frozen]
+    to: active
+
 rules:
   - id: activate_user
     name: 激活用户

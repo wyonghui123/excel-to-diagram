@@ -345,6 +345,15 @@ associations:
           label: 权重
           width: 100
 
+# [P3-2b 2026-11-23] 动作级迁移单一真源（spec §14）：由下方 rules 派生（批量）。
+transitions:
+  - action: approve
+    from: [draft]
+    to: approved
+  - action: deactivate
+    from: [approved]
+    to: inactive
+
 rules:
   # 状态流转：草稿 → 已发布 → 已停用（复用平台标准动作语义）
   - id: publish_rate_table

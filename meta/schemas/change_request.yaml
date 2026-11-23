@@ -273,6 +273,37 @@ fields:
 
 # 状态机（FR-008）：5 条边，全部 before_update + state_field=status
 # 推进由框架按 PUT status 执行；fail 边仅系统内部使用（ui_hints.hidden）
+# [P3-2b 2026-11-23] 动作级迁移单一真源（spec §14）：由下方 rules 派生（批量）。
+transitions:
+  - action: submit
+    from: [draft]
+    to: submitted
+  - action: approve
+    from: [submitted]
+    to: approved
+  - action: reject
+    from: [submitted]
+    to: rejected
+  - action: revise
+    from: [rejected]
+    to: draft
+  - action: apply
+    from: [approved]
+    to: applied
+  - action: fail
+    from: [approved]
+    to: failed
+    permission: "change_request:apply"
+  - action: retry
+    from: [failed]
+    to: approved
+  - action: close
+    from: [applied]
+    to: closed
+  - action: cancel
+    from: [submitted]
+    to: cancelled
+
 rules:
   - id: submit_change_request
     name: 提交审批

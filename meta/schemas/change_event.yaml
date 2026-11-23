@@ -267,6 +267,21 @@ relations:
     cardinality: N:1
     description: 关联的审计日志
 
+# [P3-2b 2026-11-23] 动作级迁移单一真源（spec §14）：由下方 rules 派生（批量）。
+transitions:
+  - action: process
+    from: [pending]
+    to: processing
+  - action: deliver
+    from: [processing]
+    to: delivered
+  - action: fail
+    from: [processing]
+    to: failed
+  - action: retry
+    from: [failed]
+    to: pending
+
 rules:
   - id: process_event
     name: 开始处理事件

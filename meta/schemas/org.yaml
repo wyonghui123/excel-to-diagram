@@ -426,6 +426,15 @@ relations:
 #   inactive --activate--> active
 #   active   --deactivate--> inactive
 #   仅两态两动作：不取 freeze/unfreeze（组织无"库存收发冻结"语义）
+# [P3-2b 2026-11-23] 动作级迁移单一真源（spec §14）：由下方 rules 派生（批量）。
+transitions:
+  - action: activate
+    from: [inactive]
+    to: active
+  - action: deactivate
+    from: [active]
+    to: inactive
+
 rules:
   - id: activate_org
     name: 启用组织

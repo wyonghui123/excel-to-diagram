@@ -464,6 +464,15 @@ deletion_policy:
 #   active   --deactivate--> inactive
 #   粒度 = 关系行（含 le_org_id 法人域）：同一对手在不同法人各行独立启停（对标 SAP KNB1/KNVV）
 #   仅两态两动作：不取 freeze/unfreeze（freeze 语义预留他域）
+# [P3-2b 2026-11-23] 动作级迁移单一真源（spec §14）：由下方 rules 派生（批量）。
+transitions:
+  - action: activate
+    from: [inactive]
+    to: active
+  - action: deactivate
+    from: [active]
+    to: inactive
+
 rules:
   - id: activate_party_relation
     name: 启用关系

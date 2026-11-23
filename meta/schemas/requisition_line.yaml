@@ -576,6 +576,15 @@ relations:
     cardinality: N:1
     description: sourcing 求值承接组织引用（可空）
 
+# [P3-2b 2026-11-23] 动作级迁移单一真源（spec §14）：由下方 rules 派生（批量）。
+transitions:
+  - action: close
+    from: [open]
+    to: closed
+  - action: cancel
+    from: [open]
+    to: cancelled
+
 rules:
   - id: close_requisition_line
     name: 关闭

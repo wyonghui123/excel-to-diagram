@@ -1389,6 +1389,24 @@ fields:
 # 状态机（spec §6.3）：draft → submitted → confirmed → closed；任意态可 cancelled
 # 审批驱动的 approve / reject 由 BO Action 调回（purchase_order.approve / .reject），
 # 仍走 status 迁移，落在同一 YAML 规则集内。
+# [P3-2b 2026-11-23] 动作级迁移单一真源（spec §14）：由下方 rules 派生（批量）。
+transitions:
+  - action: submit
+    from: [draft]
+    to: submitted
+  - action: reject
+    from: [submitted]
+    to: draft
+  - action: confirm
+    from: [submitted]
+    to: confirmed
+  - action: close
+    from: [confirmed]
+    to: closed
+  - action: cancel
+    from: [draft, confirmed]
+    to: cancelled
+
 rules:
   - id: submit_purchase_order
     name: 提交订单

@@ -965,6 +965,27 @@ fields:
 # 受理 = 客服/调度登记并产生首次响应（side_effect 回填 first_response_at）；
 # 「开始作业」也落在同一条 New→In Progress 边，差异由 first_response_at 是否已写区分。
 # Waiting ↔ In Progress 由 hold / resume 承担；SLA 里程碑随等待暂停 / 顺延。
+# [P3-2b 2026-11-23] 动作级迁移单一真源（spec §14）：由下方 rules 派生（批量）。
+transitions:
+  - action: accept
+    from: [New]
+    to: "In Progress"
+  - action: hold
+    from: ["In Progress"]
+    to: Waiting
+  - action: resume
+    from: [Waiting]
+    to: "In Progress"
+  - action: resolve
+    from: ["In Progress", Waiting]
+    to: Resolved
+  - action: close
+    from: [Resolved]
+    to: Closed
+  - action: cancel
+    from: [New, "In Progress", Waiting]
+    to: Cancelled
+
 rules:
   - id: accept_work_order
     name: 受理

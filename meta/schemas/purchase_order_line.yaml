@@ -1007,6 +1007,15 @@ fields:
       meaning: 记录更新时间
       audit_field: true
 
+# [P3-2b 2026-11-23] 动作级迁移单一真源（spec §14）：由下方 rules 派生（批量）。
+transitions:
+  - action: close
+    from: [open]
+    to: closed
+  - action: cancel
+    from: [open]
+    to: cancelled
+
 rules:
   - id: close_purchase_order_line
     name: 关闭

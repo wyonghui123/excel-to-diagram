@@ -832,6 +832,18 @@ doc_effect:
 # 状态机（spec §5.1）：draft → posted → reversed；draft 可 cancelled。
 # 三段均带跨表副作用，由 receipt_service 执行（receipt_guard_interceptor 委托），
 # 不走裸 PUT status（避免绕过计划行回写与分配拆分）。
+# [P3-2b 2026-11-23] 动作级迁移单一真源（spec §14）：由下方 rules 派生（批量）。
+transitions:
+  - action: post
+    from: [draft]
+    to: posted
+  - action: cancel
+    from: [draft]
+    to: cancelled
+  - action: reverse
+    from: [posted]
+    to: reversed
+
 rules:
   - id: post_receipt
     name: 过账

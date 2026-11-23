@@ -497,6 +497,27 @@ relations:
 #            submitted → rejected
 #   draft / submitted / approved → cancelled
 # 审批执行复用 tasks(type=approval)；审批通过不产生执行单据。
+# [P3-2b 2026-11-23] 动作级迁移单一真源（spec §14）：由下方 rules 派生（批量）。
+transitions:
+  - action: submit
+    from: [draft]
+    to: submitted
+  - action: approve
+    from: [submitted]
+    to: approved
+  - action: reject
+    from: [submitted]
+    to: rejected
+  - action: revise
+    from: [rejected]
+    to: draft
+  - action: close
+    from: [approved]
+    to: closed
+  - action: cancel
+    from: [draft, submitted, approved]
+    to: cancelled
+
 rules:
   - id: submit_requisition
     name: 提交

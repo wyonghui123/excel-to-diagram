@@ -750,6 +750,30 @@ doc_effect:
 # 迁移由平台状态接口按 PUT status 执行；带跨表副作用的四段
 # （shipped / delivered / cancelled / reversed）由 shipment_guard_interceptor
 # 委托 shipment_service 执行（delivered_qty 唯一写入口）。
+# [P3-2b 2026-11-23] 动作级迁移单一真源（spec §14）：由下方 rules 派生（批量）。
+transitions:
+  - action: release
+    from: [draft]
+    to: released
+  - action: stage
+    from: [released]
+    to: staged
+  - action: ship
+    from: [staged]
+    to: shipped
+  - action: receive
+    from: [shipped]
+    to: delivered
+  - action: reverse
+    from: [shipped, delivered]
+    to: reversed
+  - action: close
+    from: [delivered]
+    to: closed
+  - action: cancel
+    from: [draft, released, staged]
+    to: cancelled
+
 rules:
   - id: release_shipment
     name: 释放

@@ -471,6 +471,27 @@ fields:
 # ────────────────────────────────────────────
 # 状态流转（声明式；对象原则 7.3）
 # ────────────────────────────────────────────
+# [P3-2b 2026-11-23] 动作级迁移单一真源（spec §14）：由下方 rules 派生（批量）。
+transitions:
+  - action: activate
+    from: [draft, inactive]
+    to: active
+  - action: deactivate
+    from: [active]
+    to: inactive
+  - action: complete
+    from: [active]
+    to: pending_close
+  - action: close
+    from: [pending_close]
+    to: closed
+  - action: reopen
+    from: [pending_close]
+    to: active
+  - action: cancel
+    from: [draft, active]
+    to: cancelled
+
 rules:
   - id: activate_project
     name: 启用

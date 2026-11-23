@@ -404,6 +404,15 @@ fields:
       audit_field: true
 
 # 生命周期: 复用平台标准动作 activate / deactivate（蓝图 §5.4）
+# [P3-2b 2026-11-23] 动作级迁移单一真源（spec §14）：由下方 rules 派生（批量）。
+transitions:
+  - action: activate
+    from: [inactive]
+    to: active
+  - action: deactivate
+    from: [active]
+    to: inactive
+
 rules:
   - id: activate_address
     name: 启用地址

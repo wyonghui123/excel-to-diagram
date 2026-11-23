@@ -305,6 +305,15 @@ relations:
     target_field: id
     cardinality: N:1
 
+# [P3-2b 2026-11-23] 动作级迁移单一真源（spec §14）：由下方 rules 派生（批量）。
+transitions:
+  - action: activate
+    from: [inactive]
+    to: active
+  - action: deactivate
+    from: [active]
+    to: inactive
+
 rules:
   - id: activate_inspection_characteristic
     name: 启用检验项

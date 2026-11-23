@@ -332,6 +332,21 @@ fields:
     ui:
       widget: textarea
 
+# [P3-2b 2026-11-23] 动作级迁移单一真源（spec §14）：由下方 rules 派生（批量）。
+transitions:
+  - action: approve
+    from: [draft]
+    to: approved
+  - action: approve
+    from: [approved]
+    to: on_hold
+  - action: approve
+    from: [on_hold]
+    to: approved
+  - action: manage
+    from: [draft, approved, on_hold]
+    to: obsolete
+
 rules:
   - id: approve_inspection_plan
     name: 批准检验计划

@@ -459,6 +459,30 @@ relations:
 #   rejected → draft（[D-SU-02] 驳回可重提，rejected 非终态）
 #   draft / submitted / approved → cancelled
 # 审批执行复用 tasks(type=approval)；本状态机只描述单据自身状态。
+# [P3-2b 2026-11-23] 动作级迁移单一真源（spec §14）：由下方 rules 派生（批量）。
+transitions:
+  - action: submit
+    from: [draft]
+    to: submitted
+  - action: approve
+    from: [submitted]
+    to: approved
+  - action: reject
+    from: [submitted]
+    to: rejected
+  - action: revise
+    from: [rejected]
+    to: draft
+  - action: complete
+    from: [approved]
+    to: completed
+  - action: close
+    from: [completed]
+    to: closed
+  - action: cancel
+    from: [draft, submitted, approved]
+    to: cancelled
+
 rules:
   - id: submit_service_request
     name: 提交

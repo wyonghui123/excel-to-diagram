@@ -1030,6 +1030,21 @@ fields:
 # 红冲（posted → reversed）= 生成红字采购贷项凭证（direction=-1，回指原票）
 # + 对原票行已写出的 billing / ap_match 边写红字冲减，由 reversal_orchestrator
 # 按固定 7 步执行（自持事务，调用方只预取号）。
+# [P3-2b 2026-11-23] 动作级迁移单一真源（spec §14）：由下方 rules 派生（批量）。
+transitions:
+  - action: submit
+    from: [draft]
+    to: submitted
+  - action: post
+    from: [submitted]
+    to: posted
+  - action: cancel
+    from: [draft, submitted]
+    to: cancelled
+  - action: reverse
+    from: [posted]
+    to: reversed
+
 rules:
   - id: submit_vendor_invoice
     name: 提交

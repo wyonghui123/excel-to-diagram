@@ -467,6 +467,15 @@ numbering:
     - seq
     - date
 
+# [P3-2b 2026-11-23] 动作级迁移单一真源（spec §14）：由下方 rules 派生（批量）。
+transitions:
+  - action: confirm
+    from: [draft]
+    to: confirmed
+  - action: reverse
+    from: [confirmed]
+    to: reversed
+
 rules:
   - id: confirm_customer_consignment_consumption
     name: 确认客户寄售消耗单

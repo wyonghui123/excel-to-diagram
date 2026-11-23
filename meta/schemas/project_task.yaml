@@ -356,6 +356,21 @@ fields:
 # ────────────────────────────────────────────
 # 状态流转（声明式；对象原则 7.3）
 # ────────────────────────────────────────────
+# [P3-2b 2026-11-23] 动作级迁移单一真源（spec §14）：由下方 rules 派生（批量）。
+transitions:
+  - action: plan
+    from: [draft]
+    to: planned
+  - action: start
+    from: [planned]
+    to: in_progress
+  - action: complete
+    from: [in_progress]
+    to: done
+  - action: cancel
+    from: [draft, planned, in_progress]
+    to: cancelled
+
 rules:
   - id: plan_task
     name: 计划

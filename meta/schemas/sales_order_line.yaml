@@ -1321,6 +1321,15 @@ fields:
 # 迁移由平台状态接口按 PUT status 执行，写权限仍由 sales_order_line:update 收口。
 # 注意：fulfillment_status 是 delivery 计划行的聚合派生字段，禁止纳入 state_transition
 #      （Spec §4.8 INV：派生字段纳入状态机会导致人工转移与事实回写互相覆盖）。
+# [P3-2b 2026-11-23] 动作级迁移单一真源（spec §14）：由下方 rules 派生（批量）。
+transitions:
+  - action: close
+    from: [open]
+    to: closed
+  - action: cancel
+    from: [open]
+    to: cancelled
+
 rules:
   - id: close_sales_order_line
     name: 关闭

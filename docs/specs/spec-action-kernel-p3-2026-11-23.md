@@ -457,8 +457,8 @@ effects:
 | 项 | 状态 |
 |---|---|
 | 一致性校验 | `platform_check --transitions`（并入 `--strict`；派生不一致 / 状态不在枚举内 / 未迁移均只 WARN） |
-| 已声明 transitions 的对象 | delivery（既有）、currency、uom、region、incoterm、sales_order、inventory_adjustment、engineering_change、inspection、consignment_settlement、supplier_negotiation、transfer_order（12 个） |
-| 剩余台账 | 56 个对象 / 约 235 条边（仅统计 `state_field: status`；enabled / is_active / usage_status 不适用） |
+| 已声明 transitions 的对象 | 62 个（原 12 个手工 + 50 个由 `rules` 批量派生，一次性脚本写完即弃） |
+| 剩余台账 | 6 个对象 / 约 51 条边：configuration、purchase_contract、sales_contract、sales_quotation、sales_quotation_line、task —— 其 rules 无 `action_ref`，需先决定是否补（补即引入权限校验语义），不自动生成 |
 | 执行侧 | `meta/core/transition_service.py`：guard → CAS → effect（支持 `extra_sets`），CAS 冲突抛 `E_STATE_CONFLICT` |
 | 试点域 | `inventory_adjustment.release / post / cancel` 状态写入全部改走 TransitionService，冲突映射既有错误码 |
 | 第二域 | `engineering_change.submit / approve / reject / cancel / apply` 接入；`apply` 保留「已应用幂等返回」语义 |
@@ -466,6 +466,7 @@ effects:
 | 第四域 | `consignment_settlement.issue / close / reverse` 接入；`reverse` 保留「先释放消耗行再迁移」顺序，CAS 冲突映射 `CONSIGN_STATE_INVALID` |
 | 第五域 | `supplier_negotiation.publish / close / start_evaluation / cancel` 接入（`award` 仅声明）；时间戳沿用调用方 `stamp`（关闭自动 updated_at），CAS 冲突映射 `INVALID_STATUS`(409) |
 | 第六域 | `transfer_order.release / close / cancel` 接入；`reverse` 由 doc_effect 红冲链路执行（仅声明）；`updated_at` 沿用调用方 `now`，CAS 冲突映射 `TO_STATE_INVALID`；收货自动关闭/回退仍为派生写入 |
+| 批量声明 | 50 个对象一次性从 `rules` 派生 transitions（184 条边），声明层对未接入对象不改变运行行为 |
 | 未做 | 其余 handler 的 `UPDATE status` 尚未切换；事件投递仍由各域自处理 |
 
 ---

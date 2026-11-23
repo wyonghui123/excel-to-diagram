@@ -914,6 +914,21 @@ fields:
 #   draft --activate--> active --freeze--> frozen --unfreeze--> active
 #   active / frozen --deactivate--> inactive
 #   签发冻结字段集 = code / item_type / base_uom（业务规则，由领域校验/规则承接）
+# [P3-2b 2026-11-23] 动作级迁移单一真源（spec §14）：由下方 rules 派生（批量）。
+transitions:
+  - action: activate
+    from: [draft, inactive]
+    to: active
+  - action: deactivate
+    from: [active, frozen]
+    to: inactive
+  - action: freeze
+    from: [active]
+    to: frozen
+  - action: unfreeze
+    from: [frozen]
+    to: active
+
 rules:
   - id: activate_item
     name: 签发物料

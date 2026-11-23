@@ -958,6 +958,18 @@ queries:
 # 状态转换规则
 # 用于异步写入补偿场景
 # ────────────────────────────────────────────
+# [P3-2b 2026-11-23] 动作级迁移单一真源（spec §14）：由下方 rules 派生（批量）。
+transitions:
+  - action: mark_written
+    from: [pending]
+    to: written
+  - action: mark_failed
+    from: [pending]
+    to: failed
+  - action: retry_write
+    from: [failed]
+    to: pending
+
 rules:
   - id: mark_written
     name: 标记已写入

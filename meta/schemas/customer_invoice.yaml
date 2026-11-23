@@ -948,6 +948,21 @@ field_policies:
     when: {role: [viewer]}
     effect: hidden
 
+# [P3-2b 2026-11-23] 动作级迁移单一真源（spec §14）：由下方 rules 派生（批量）。
+transitions:
+  - action: submit
+    from: [draft]
+    to: submitted
+  - action: post
+    from: [submitted]
+    to: posted
+  - action: cancel
+    from: [draft, submitted]
+    to: cancelled
+  - action: reverse
+    from: [posted]
+    to: reversed
+
 rules:
   - id: submit_customer_invoice
     name: 提交

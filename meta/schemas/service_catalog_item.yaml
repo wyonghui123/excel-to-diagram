@@ -289,6 +289,15 @@ relations:
     cardinality: N:1
     description: 默认承接组织引用（可空）
 
+# [P3-2b 2026-11-23] 动作级迁移单一真源（spec §14）：由下方 rules 派生（批量）。
+transitions:
+  - action: activate
+    from: [draft, inactive]
+    to: active
+  - action: deactivate
+    from: [active]
+    to: inactive
+
 rules:
   - id: activate_service_catalog_item
     name: 启用目录项

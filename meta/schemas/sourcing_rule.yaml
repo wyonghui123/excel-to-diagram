@@ -230,6 +230,15 @@ relations: []
 # 生命周期: 复用平台标准动作
 #   draft/inactive --activate--> active
 #   active --deactivate--> inactive
+# [P3-2b 2026-11-23] 动作级迁移单一真源（spec §14）：由下方 rules 派生（批量）。
+transitions:
+  - action: activate
+    from: [draft, inactive]
+    to: active
+  - action: deactivate
+    from: [active]
+    to: inactive
+
 rules:
   - id: activate_sourcing_rule
     name: 启用供应来源规则
