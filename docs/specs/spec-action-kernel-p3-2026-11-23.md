@@ -470,7 +470,8 @@ effects:
 | 第七批（handler） | `customer_invoice.submit / cancel`（红字 draft→posted 仍为创建期直写）、`vendor_invoice.submit / post / cancel`、`consignment_consumption.reverse`（备注保留 COALESCE 语义）接入；CAS 冲突分别映射 `INVOICE_STATE_INVALID` / `VI_STATE_INVALID` / `CONSIGN_STATE_INVALID` |
 | 第八批（口径统一 + 接入） | `work_order.start→accept / pause→hold / resume / resolve_event→resolve` 接入 CAS；resolve 规则补 `New`（实现与测试长期允许从 New 直接解决）。`supplier_negotiation.award` 允许 `closed / evaluating`（与 supplier_award 实现一致），supplier_award 改走 CAS 并保留 `CONCURRENT_AWARD`(409) |
 | 第九批（声明收口） | configuration / purchase_contract / sales_contract / sales_quotation / sales_quotation_line / task 共 6 对象 / 51 边补齐 transitions（动作名取规则 id，心跳改名 `task_pending_to_ready` 等）；`platform_check` 对齐口径新增第三种：规则无 `action_ref` 时按规则 id / 去对象后缀匹配 transition.action（不引入权限语义） |
-| 跳过（规则与实现不一致，需先统一口径） | `inventory_count.submit`（auto-approve 直跳 approved）、`case_intake` 回写 service_request（规则 close 仅 completed）、`shipment` / `receipt`（unified 与 legacy 双路径，状态由 `advance_milestone` 派生） |
+| 第十批（inventory_count） | 新增 `auto_approve`（counting→approved，系统自动、无权限码），解决 submit 容差内直跳 approved 与规则声明分叉；`start / submit / auto_approve / approve / post / cancel` 六处写入改走 CAS，`snapshot_at / approved_by / approved_at / posted_at / generated_adjustment_id` 经 `extra_sets` 同事务落库，冲突映射 `INV_COUNT_STATE_INVALID` |
+| 保留直写（系统派生，不属动作状态机） | `case_intake` 回写 service_request（fail-open、`WHERE status NOT IN ('closed','cancelled')` 幂等）、`shipment` / `receipt`（`advance_milestone` 统一路径）、`transfer_order` 收货自动关闭/红冲回退、`customer_invoice` 红字创建即 posted |
 | 未做 | 其余 handler 的 `UPDATE status` 尚未切换；事件投递仍由各域自处理 |
 
 ---

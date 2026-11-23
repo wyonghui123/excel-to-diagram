@@ -31,6 +31,7 @@ from meta.core.rule_constraint_evaluator import evaluate_constraint_rule
 from meta.core.rule_dispatcher import RELEASE, dispatch
 from meta.core.rule_metrics import MetricSession
 from meta.core.tenant_sql_guard import tenant_condition
+from meta.core.transition_service import TransitionConflict, TransitionService
 from meta.services.audit_interceptor import AuditInterceptor
 from meta.services.control_parameter_service import ControlParameterResolver
 from meta.services.inventory_adjustment_service import (
@@ -310,10 +311,8 @@ class InventoryCountService:
                      row.get('stock_status') or 'unrestricted',
                      _float(row.get('qty_on_hand')), row.get('id'), now, now])
                 inserted += 1
-            self.ds.execute(
-                'UPDATE %s SET status = ?, snapshot_at = ?, updated_at = ? '
-                'WHERE id = ?' % CNT_TABLE,
-                [STATUS_COUNTING, now, now, header['id']])
+            self._apply_transition('start', header, STATUS_COUNTING, now=now,
+                                   extra_sets={'snapshot_at': now})
 
         logger.info('[inventory-count] start id=%s no=%s lines=%s',
                     header['id'], header.get('count_no'), inserted)
@@ -405,10 +404,13 @@ class InventoryCountService:
                     applied.append(line['id'])
                 elif any(item.get('action') == RELEASE for item in result.applied):
                     released.append(line['id'])
-            self.ds.execute(
-                'UPDATE %s SET status = ?, approved_by = ?, approved_at = ?, '
-                'updated_at = ? WHERE id = ?' % CNT_TABLE,
-                [target, approved_by, approved_at, now, header['id']])
+            # [P3-2b] 容差内直接转 approved，用独立动作 auto_approve 表达，
+            # 避免与规则声明的 submit(counting→submitted) 静默分叉。
+            action = 'submit' if target == STATUS_SUBMITTED else 'auto_approve'
+            self._apply_transition(
+                action, header, target, now=now,
+                extra_sets={'approved_by': approved_by,
+                            'approved_at': approved_at})
 
         reasons = {line['id']: str(line.get('variance_reason') or '').strip()
                    for line in lines}
@@ -448,10 +450,9 @@ class InventoryCountService:
                 if self.holds.release(CNT_LINE_OBJECT, line['id'],
                                       released_by=operator):
                     released.append(line['id'])
-            self.ds.execute(
-                'UPDATE %s SET status = ?, approved_by = ?, approved_at = ?, '
-                'updated_at = ? WHERE id = ?' % CNT_TABLE,
-                [STATUS_APPROVED, operator, now, now, header['id']])
+            self._apply_transition('approve', header, STATUS_APPROVED, now=now,
+                                   extra_sets={'approved_by': operator,
+                                               'approved_at': now})
         for line_id in released:
             self._audit_hold(line_id, {'hold': True},
                              {'hold': False, 'released_by': operator,
@@ -577,11 +578,10 @@ class InventoryCountService:
                 bypass_posting_block=True)
             if serial_ready:
                 self._register_serials(header['id'])
-            self.ds.execute(
-                'UPDATE %s SET status = ?, posted_at = ?, '
-                'generated_adjustment_id = ?, updated_at = ? WHERE id = ?'
-                % CNT_TABLE,
-                [STATUS_POSTED, now, adjustment_id, now, header['id']])
+            self._apply_transition(
+                'post', header, STATUS_POSTED, now=now,
+                extra_sets={'posted_at': now,
+                            'generated_adjustment_id': adjustment_id})
 
         logger.info(
             '[inventory-count] post id=%s no=%s adjustment=%s created=%s',
@@ -695,10 +695,8 @@ class InventoryCountService:
                 if self.holds.release(CNT_LINE_OBJECT, line['id'],
                                       released_by=cancelled_by):
                     released.append(line['id'])
-            self.ds.execute(
-                'UPDATE %s SET status = ?, updated_at = ? WHERE id = ?'
-                % CNT_TABLE,
-                [STATUS_CANCELLED, _now(), header['id']])
+            self._apply_transition('cancel', header, STATUS_CANCELLED,
+                                   now=_now())
         for line_id in released:
             self._audit_hold(line_id, {'hold': True},
                              {'hold': False, 'released_by': cancelled_by,
@@ -850,6 +848,26 @@ class InventoryCountService:
     # ------------------------------------------------------------------
     # 内部
     # ------------------------------------------------------------------
+    def _apply_transition(self, action: str, header: Dict[str, Any],
+                          to_state: str, *, now: Any,
+                          extra_sets: Optional[Dict[str, Any]] = None) -> None:
+        """[P3-2b] 盘点单状态写入统一走 TransitionService（guard → CAS）。
+
+        `updated_at` 沿用调用方 `now`；CAS 冲突映射既有 INV_COUNT_STATE_INVALID。
+        """
+        changes = {'updated_at': now}
+        changes.update(extra_sets or {})
+        try:
+            TransitionService(self.ds, 'inventory_count', CNT_TABLE,
+                              updated_at_column=None).apply(
+                action, header.get('id'),
+                from_state=str(header.get('status') or ''),
+                to_state=to_state, extra_sets=changes)
+        except TransitionConflict as error:
+            raise InventoryError(
+                INV_COUNT_STATE_INVALID, '盘点单状态已被并发修改，请刷新后重试',
+                {'count_id': header.get('id')}) from error
+
     def _load_header(self, count_id: Any) -> Dict[str, Any]:
         rows = self.ds.query('SELECT * FROM %s WHERE id = ?' % CNT_TABLE,
                              [count_id])

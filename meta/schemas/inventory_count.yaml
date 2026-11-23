@@ -394,6 +394,9 @@ transitions:
   - action: post
     from: [approved]
     to: posted
+  - action: auto_approve
+    from: [counting]
+    to: approved
   - action: cancel
     from: [draft, counting, submitted, approved]
     to: cancelled
