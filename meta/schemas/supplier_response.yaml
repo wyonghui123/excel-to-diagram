@@ -263,6 +263,14 @@ fields:
       audit_field: true
     ui: { widget: datetime, hidden_in_form: true, editable: false }
 
+# [P3-2b 2026-11-23] 动作级迁移单一真源（spec §14）。本对象原无状态规则，
+# 仅声明已落地的撤回边；shortlist / award / lost 等由授标批处理派生，
+# 待其写入接入 CAS 时再补声明（避免「只声明未执行」）。
+transitions:
+  - action: withdraw
+    from: [submitted, shortlisted]
+    to: withdrawn
+
 indexes:
   - fields: [response_no]
     unique: true

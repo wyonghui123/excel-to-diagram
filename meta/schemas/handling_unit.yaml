@@ -492,6 +492,39 @@ fields:
       meaning: 记录更新时间
       audit_field: true
 
+# [P3-2b 2026-11-23] 动作级迁移单一真源（spec §14）。
+# 口径参考 Oracle LPN（In Packing→Packed→Loaded→Shipped→Delivered）与
+# SAP HU（Packing→Packed→GI posted 后只读）：已发运不可复用/不可直接作废，
+# 冲销发运后回到 sealed。本对象原无状态规则，声明即为唯一真源。
+transitions:
+  - action: seal
+    from: [open, sealed]          # sealed→sealed 支持重复封箱幂等
+    to: sealed
+  - action: unseal
+    from: [sealed]
+    to: open
+  - action: reuse
+    from: [open, sealed]
+    to: open
+  - action: void
+    from: [open, sealed, in_transit]
+    to: void
+  - action: merge
+    from: [open, sealed, in_transit]
+    to: void
+  - action: ship
+    from: [sealed]
+    to: in_transit
+  - action: ship_direct
+    from: [sealed]
+    to: shipped
+  - action: unship
+    from: [shipped]
+    to: sealed
+  - action: receive
+    from: [in_transit]
+    to: shipped
+
 indexes:
   - fields: [org_id, hu_no]
     unique: true

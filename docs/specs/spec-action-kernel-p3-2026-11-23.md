@@ -476,7 +476,8 @@ effects:
 | 第十二批（A 组补漏） | `delivery.confirm_received`（补 `arrived→arrived` 幂等边）、`purchase_contract_schedule.invoice`（新建最小 transitions：planned→invoiced）、`customer_invoice.post`（extra_sets 承载 posting_date / 三项金额）、`customer_consignment_consumption.reverse`（同事务携带冲销字段）。`test_purchase_contract_invoice` 的 4 个 `INVOICE_INSERT_FAILED` 为既有失败（baseline 复现，非本批引入） |
 | 第十三批（补漏续） | `case_remediation_task.complete`（补 `task_ready_to_done` / `task_claimed_to_done` 两条边后按当前状态映射动作名走 CAS）、`attribute_promotion.transition / activate`（本对象无 YAML schema，无声明即 fail-open，仅做 CAS + 冲突映射，状态机仍以服务 `TRANSITIONS` 为准） |
 | 保留直写（补充） | `internal_iso_pairing._update_so_status`：系统侧状态传播，刻意绕开「用户单方取消」守卫；`transfer_shipment.cancel` 在无 `cancelled_at` 列时的 legacy 分支（统一路径已走 `advance_milestone`） |
-| 待迁候选（已核实仍有表头 `SET status`） | `handling_unit`（8 处，全生命周期，单独立批）、`supplier_response`（无 rules/transitions 声明，需先建模） |
+| 第十四批（建模 + 接入） | `supplier_response`：补 `withdraw: submitted/shortlisted → withdrawn` 声明并接入 CAS（其余 award/lost 由授标批处理派生，待其迁移再声明）。`handling_unit`：按 Oracle LPN（In Packing→Packed→Shipped→Delivered）与 SAP HU（Packed 后 GI 只读）口径建模 9 条边（seal / unseal / reuse / void / merge / ship / ship_direct / unship / receive），8 处表头写入全部改走 CAS；`ship`/`unship`/`receive` 逐行 CAS，前置校验文案保持不变 |
+| 待迁候选 | 无（68 个对象的声明与执行侧均已对齐；剩余 `attribute_promotion` 无 YAML schema，仍以服务内 `TRANSITIONS` 为真源） |
 
 ---
 

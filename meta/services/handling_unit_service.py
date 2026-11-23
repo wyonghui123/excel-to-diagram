@@ -18,6 +18,8 @@ import logging
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
+from meta.core.transition_service import TransitionConflict, TransitionService
+
 logger = logging.getLogger(__name__)
 
 
@@ -688,10 +690,18 @@ class HandlingUnitService:
         location = check['location_id']
         now = _now()
         with self.ds.transaction():
-            self.ds.execute(
-                'UPDATE %s SET status = ?, location_id = ?, sealed_at = ?, '
-                'updated_at = ? WHERE id = ?' % _hu_table(),
-                [STATUS_SEALED, location, now, now, hu['id']])
+            try:
+                # [P3-2b] 封箱走 CAS（sealed→sealed 幂等已在声明中）
+                TransitionService(self.ds, 'handling_unit', _hu_table(),
+                                  updated_at_column=None).apply(
+                    'seal', hu['id'], from_state=str(hu.get('status') or ''),
+                    to_state=STATUS_SEALED,
+                    extra_sets={'location_id': location, 'sealed_at': now,
+                                'updated_at': now})
+            except TransitionConflict as error:
+                raise HandlingUnitError(
+                    '容器状态已变化，无法封箱', field_name='status',
+                    rule='HU_STATUS_INVALID') from error
             self._insert_txn(hu['id'], TXN_SEAL, now,
                              from_location_id=hu.get('location_id'),
                              to_location_id=location, remark='密封')
@@ -705,9 +715,17 @@ class HandlingUnitService:
                                     rule='HU_STATUS_INVALID')
         now = _now()
         with self.ds.transaction():
-            self.ds.execute(
-                'UPDATE %s SET status = ?, sealed_at = NULL, updated_at = ? '
-                'WHERE id = ?' % _hu_table(), [STATUS_OPEN, now, hu['id']])
+            try:
+                # [P3-2b] 开封走 CAS
+                TransitionService(self.ds, 'handling_unit', _hu_table(),
+                                  updated_at_column=None).apply(
+                    'unseal', hu['id'], from_state=STATUS_SEALED,
+                    to_state=STATUS_OPEN,
+                    extra_sets={'sealed_at': None, 'updated_at': now})
+            except TransitionConflict as error:
+                raise HandlingUnitError(
+                    '容器状态已变化，无法开封', field_name='status',
+                    rule='HU_STATUS_INVALID') from error
             self._insert_txn(hu['id'], TXN_UNSEAL, now, remark='开封')
         return {'hu_id': hu['id'], 'status': STATUS_OPEN}
 
@@ -727,10 +745,18 @@ class HandlingUnitService:
         cycle_no = int(hu.get('cycle_no') or 1) + 1
         now = _now()
         with self.ds.transaction():
-            self.ds.execute(
-                'UPDATE %s SET status = ?, cycle_no = ?, sealed_at = NULL, '
-                'shipped_at = NULL, updated_at = ? WHERE id = ?' % _hu_table(),
-                [STATUS_OPEN, cycle_no, now, hu['id']])
+            try:
+                # [P3-2b] 复用（新循环）走 CAS
+                TransitionService(self.ds, 'handling_unit', _hu_table(),
+                                  updated_at_column=None).apply(
+                    'reuse', hu['id'],
+                    from_state=str(hu.get('status') or ''), to_state=STATUS_OPEN,
+                    extra_sets={'cycle_no': cycle_no, 'sealed_at': None,
+                                'shipped_at': None, 'updated_at': now})
+            except TransitionConflict as error:
+                raise HandlingUnitError(
+                    '容器状态已变化，无法复用', field_name='status',
+                    rule='HU_STATUS_INVALID') from error
             self._insert_txn(hu['id'], TXN_REUSE, now,
                              remark='复用第 %s 次' % cycle_no)
         return {'hu_id': hu['id'], 'status': STATUS_OPEN, 'cycle_no': cycle_no}
@@ -750,10 +776,18 @@ class HandlingUnitService:
                 self.ds.execute(
                     'DELETE FROM %s WHERE child_hu_id = ?' % ITEM_TABLE,
                     [hu['id']])
-            self.ds.execute(
-                'UPDATE %s SET status = ?, voided_at = ?, parent_hu_id = NULL, '
-                'updated_at = ? WHERE id = ?' % _hu_table(),
-                [STATUS_VOID, now, now, hu['id']])
+            try:
+                # [P3-2b] 作废走 CAS（已发运/已作废由前置校验拦截）
+                TransitionService(self.ds, 'handling_unit', _hu_table(),
+                                  updated_at_column=None).apply(
+                    'void', hu['id'], from_state=str(hu.get('status') or ''),
+                    to_state=STATUS_VOID,
+                    extra_sets={'voided_at': now, 'parent_hu_id': None,
+                                'updated_at': now})
+            except TransitionConflict as error:
+                raise HandlingUnitError(
+                    '容器状态已变化，无法作废', field_name='status',
+                    rule='HU_STATUS_INVALID') from error
             self._insert_txn(hu['id'], TXN_VOID, now,
                              remark=reason or '作废')
         return {'hu_id': hu['id'], 'status': STATUS_VOID}
@@ -849,10 +883,19 @@ class HandlingUnitService:
                                      to_hu_id=target['id'],
                                      **self._doc_keys(doc or {}))
                     moved += 1
-                self.ds.execute(
-                    'UPDATE %s SET status = ?, voided_at = ?, parent_hu_id = NULL, '
-                    'updated_at = ? WHERE id = ?' % _hu_table(),
-                    [STATUS_VOID, now, now, source['id']])
+                try:
+                    # [P3-2b] 合并后源容器作废走 CAS
+                    TransitionService(self.ds, 'handling_unit', _hu_table(),
+                                      updated_at_column=None).apply(
+                        'merge', source['id'],
+                        from_state=str(source.get('status') or ''),
+                        to_state=STATUS_VOID,
+                        extra_sets={'voided_at': now, 'parent_hu_id': None,
+                                    'updated_at': now})
+                except TransitionConflict as error:
+                    raise HandlingUnitError(
+                        '源容器状态已变化，无法合并', field_name='status',
+                        rule='HU_STATUS_INVALID') from error
                 self._insert_txn(source['id'], TXN_VOID, now,
                                  from_hu_id=source['id'],
                                  remark='合并到容器 %s' % target.get('hu_no'))
@@ -954,10 +997,20 @@ class HandlingUnitService:
                         field_name='serial_id', rule='HU_SERIAL_NOT_IN_STORES')
                 self._ship_serial(serial, hu, now, doc_type, doc_id)
             for hu_item in tree:
-                self.ds.execute(
-                    'UPDATE %s SET status = ?, location_id = NULL, '
-                    'shipped_at = ?, updated_at = ? WHERE id = ?' % _hu_table(),
-                    [target_status, None if in_transit else now, now, hu_item])
+                try:
+                    # [P3-2b] 整树发运逐行 CAS（根节点已校验 sealed）
+                    TransitionService(self.ds, 'handling_unit', _hu_table(),
+                                      updated_at_column=None).apply(
+                        'ship' if in_transit else 'ship_direct', hu_item,
+                        from_state=str(self._get_hu(hu_item).get('status') or ''),
+                        to_state=target_status,
+                        extra_sets={'location_id': None,
+                                    'shipped_at': None if in_transit else now,
+                                    'updated_at': now})
+                except (TransitionConflict, HandlingUnitError) as error:
+                    raise HandlingUnitError(
+                        '容器状态已变化，无法发运', field_name='status',
+                        rule='HU_SHIP_STATUS_INVALID') from error
                 self._insert_txn(hu_item, TXN_SHIP, now,
                                  from_location_id=hu.get('location_id'),
                                  from_hu_id=hu_item,
@@ -1032,9 +1085,17 @@ class HandlingUnitService:
             node = self._get_hu(hu_item)
             if node.get('status') != STATUS_SHIPPED:
                 continue
-            self.ds.execute(
-                'UPDATE %s SET status = ?, shipped_at = NULL, updated_at = ? '
-                'WHERE id = ?' % _hu_table(), [STATUS_SEALED, now, hu_item])
+            try:
+                # [P3-2b] 冲销发运：shipped → sealed 走 CAS
+                TransitionService(self.ds, 'handling_unit', _hu_table(),
+                                  updated_at_column=None).apply(
+                    'unship', hu_item, from_state=STATUS_SHIPPED,
+                    to_state=STATUS_SEALED,
+                    extra_sets={'shipped_at': None, 'updated_at': now})
+            except TransitionConflict as error:
+                raise HandlingUnitError(
+                    '容器状态已变化，无法冲销发运', field_name='status',
+                    rule='HU_SHIP_STATUS_INVALID') from error
         location = hu.get('location_id') or txn.get('from_location_id')
         for serial_id in self._leaf_serial_ids(hu['id']):
             serial = self._require_row(_serial_table(), serial_id, '序列号',
@@ -1303,10 +1364,17 @@ class HandlingUnitService:
             node = self._get_hu(hu_item)
             if node.get('status') != STATUS_IN_TRANSIT:
                 continue
-            self.ds.execute(
-                'UPDATE %s SET status = ?, shipped_at = ?, updated_at = ? '
-                'WHERE id = ?' % _hu_table(),
-                [STATUS_SHIPPED, now, now, hu_item])
+            try:
+                # [P3-2b] 在途 → 已收走 CAS
+                TransitionService(self.ds, 'handling_unit', _hu_table(),
+                                  updated_at_column=None).apply(
+                    'receive', hu_item, from_state=STATUS_IN_TRANSIT,
+                    to_state=STATUS_SHIPPED,
+                    extra_sets={'shipped_at': now, 'updated_at': now})
+            except TransitionConflict as error:
+                raise HandlingUnitError(
+                    '容器状态已变化，无法确认收货', field_name='status',
+                    rule='HU_SHIP_STATUS_INVALID') from error
             self._insert_txn(hu_item, TXN_SHIP, now, from_hu_id=hu_item,
                              doc_type=DOC_RECEIPT, doc_id=receipt_id,
                              line_id=line_id,

@@ -17,6 +17,7 @@
 
 from typing import Any, Dict, List, Optional
 
+from meta.core.transition_service import TransitionConflict, TransitionService
 from meta.services.supplier_negotiation_service import (
     NEGOTIATION_LINE_TABLE,
     RESPONSE_TABLE,
@@ -222,9 +223,16 @@ def withdraw_response(ds, response_id: Any, *, user_id: Any = None) -> Dict[str,
 
     stamp = _now_text()
     with _transaction(ds):
-        ds.execute(
-            'UPDATE {0} SET status = ?, updated_at = ? WHERE id = ?'.format(
-                RESPONSE_TABLE), ['withdrawn', stamp, response_id])
+        try:
+            # [P3-2b] 撤回走 CAS（supplier_response.yaml transitions 已声明）
+            TransitionService(ds, 'supplier_response', RESPONSE_TABLE,
+                              updated_at_column=None).apply(
+                'withdraw', response_id, from_state=status, to_state='withdrawn',
+                extra_sets={'updated_at': stamp})
+        except TransitionConflict as error:
+            raise SupplierSourcingError(
+                'RESPONSE_NOT_WITHDRAWABLE',
+                '报价状态已被并发修改，请刷新后重试', status_code=409) from error
         _write_audit(ds, AUDIT_OBJECT_TYPE, response_id, 'withdraw',
                      user_id=user_id,
                      extra={'negotiation_id': response.get('negotiation_id'),
