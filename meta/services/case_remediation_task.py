@@ -18,6 +18,7 @@ from typing import Any, Dict, Mapping, Optional
 from meta.core.approval_meta_loader import get_approval_meta
 from meta.core.task_event_schema import record_task_event
 from meta.core.tenant_context import current_tenant_id
+from meta.core.transition_service import TransitionConflict, TransitionService
 from meta.services.approval_task_service import _has_task_column, _scoped_task_row
 
 logger = logging.getLogger(__name__)
@@ -195,11 +196,20 @@ def complete(ds: Any, task_id: str, actor: str = '') -> Dict[str, Any]:
     if started:
         ds.begin_transaction()
     try:
-        placeholders = ', '.join('?' * len(COMPLETABLE_STATUSES))
-        ds.execute(
-            'UPDATE tasks SET status = ?, finished_at = ?, updated_at = ? '
-            'WHERE id = ? AND status IN ({0})'.format(placeholders),
-            ['done', _now(), _now(), task_id, *COMPLETABLE_STATUSES])
+        # [P3-2b] 完成写入走 CAS；动作名按当前状态映射到 task.yaml 的声明
+        done_action = {
+            'ready': 'task_ready_to_done',
+            'claimed': 'task_claimed_to_done',
+            'in_progress': 'task_in_progress_to_done',
+        }[status]
+        try:
+            TransitionService(ds, 'task', 'tasks', updated_at_column=None).apply(
+                done_action, task_id, from_state=status, to_state='done',
+                extra_sets={'finished_at': _now(), 'updated_at': _now()})
+        except TransitionConflict as error:
+            raise RemediationTaskError(
+                'CASE_ACTION_STATE_INVALID',
+                '整改任务状态已被并发修改，请刷新后重试') from error
         record_task_event(
             ds, task_id=task_id, event_type='status_changed',
             from_status=status, to_status='done', actor=actor or 'system',

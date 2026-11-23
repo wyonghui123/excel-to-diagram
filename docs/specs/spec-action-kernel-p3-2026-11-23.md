@@ -474,7 +474,9 @@ effects:
 | 保留直写（系统派生，不属动作状态机） | `case_intake` 回写 service_request（fail-open、`WHERE status NOT IN ('closed','cancelled')` 幂等）、`shipment` / `receipt`（`advance_milestone` 统一路径）、`transfer_order` 收货自动关闭/红冲回退、`customer_invoice` 红字创建即 posted |
 | 第十一批（事件投递统一） | `TransitionService.apply` 成功后统一经 `bo_status_event.emit_transition_event` 入 outbox：覆盖该对象全部 `after_update` 发布契约——`bo.status_changed` 走既有绑定器，自定义业务事件（如 `outbound_completed`）按 `condition` 求值 + `payload` 字段绑定；领域动作绕过 Kernel 的投递缺口由此补齐。无契约时零查询跳过（legacy 行为不变）；写后行不可读只降级/跳过，不阻断迁移。新增 `test_transition_service.py` 6 例 |
 | 第十二批（A 组补漏） | `delivery.confirm_received`（补 `arrived→arrived` 幂等边）、`purchase_contract_schedule.invoice`（新建最小 transitions：planned→invoiced）、`customer_invoice.post`（extra_sets 承载 posting_date / 三项金额）、`customer_consignment_consumption.reverse`（同事务携带冲销字段）。`test_purchase_contract_invoice` 的 4 个 `INVOICE_INSERT_FAILED` 为既有失败（baseline 复现，非本批引入） |
-| 待迁候选（已核实仍有表头 `SET status`） | `handling_unit`（8 处，全生命周期，单独立批）、`attribute_promotion`（2）、`internal_iso_pairing`（1，需确认是否派生）、`transfer_shipment`（1，legacy 分支）、`case_remediation_task`（1，`status IN` 复合条件需拆边）、`supplier_response`（无 rules/transitions 声明，需先建模） |
+| 第十三批（补漏续） | `case_remediation_task.complete`（补 `task_ready_to_done` / `task_claimed_to_done` 两条边后按当前状态映射动作名走 CAS）、`attribute_promotion.transition / activate`（本对象无 YAML schema，无声明即 fail-open，仅做 CAS + 冲突映射，状态机仍以服务 `TRANSITIONS` 为准） |
+| 保留直写（补充） | `internal_iso_pairing._update_so_status`：系统侧状态传播，刻意绕开「用户单方取消」守卫；`transfer_shipment.cancel` 在无 `cancelled_at` 列时的 legacy 分支（统一路径已走 `advance_milestone`） |
+| 待迁候选（已核实仍有表头 `SET status`） | `handling_unit`（8 处，全生命周期，单独立批）、`supplier_response`（无 rules/transitions 声明，需先建模） |
 
 ---
 

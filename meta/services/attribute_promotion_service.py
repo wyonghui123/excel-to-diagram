@@ -23,6 +23,8 @@ import time
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Sequence
 
+from meta.core.transition_service import TransitionConflict, TransitionService
+
 logger = logging.getLogger(__name__)
 
 PROMOTION_TABLE = 'attribute_promotion'
@@ -212,9 +214,18 @@ class AttributePromotionService:
                 rule='promotion_transition_invalid', field_name='status')
 
         now = _now()
-        self.ds.execute(
-            'UPDATE %s SET status = ?, updated_at = ? WHERE id = ?'
-            % PROMOTION_TABLE, [to_status, now, promotion_id])
+        try:
+            # [P3-2b] 状态写入走 CAS；状态机映射仍以本服务 TRANSITIONS 为准
+            # （本对象无 YAML schema，不声明 transitions，fail-open 只做 CAS）。
+            TransitionService(self.ds, 'attribute_promotion', PROMOTION_TABLE,
+                              updated_at_column=None).apply(
+                to_status, promotion_id, from_state=current, to_state=to_status,
+                extra_sets={'updated_at': now})
+        except TransitionConflict as error:
+            raise AttributePromotionError(
+                f'提升状态不能从 {current} 跃迁到 {to_status}。',
+                rule='promotion_transition_invalid',
+                field_name='status') from error
         self._commit()
         return self.get(promotion_id)
 
@@ -328,10 +339,18 @@ class AttributePromotionService:
                 rule='promotion_mismatch_pending', field_name='status')
 
         now = _now()
-        self.ds.execute(
-            'UPDATE %s SET status = ?, activated_at = ?, updated_at = ? '
-            'WHERE id = ?' % PROMOTION_TABLE,
-            [STATUS_ACTIVE, now, now, promotion_id])
+        try:
+            # [P3-2b] 切换写入走 CAS（同事务携带 activated_at）
+            TransitionService(self.ds, 'attribute_promotion', PROMOTION_TABLE,
+                              updated_at_column=None).apply(
+                STATUS_ACTIVE, promotion_id, from_state=STATUS_VERIFIED,
+                to_state=STATUS_ACTIVE,
+                extra_sets={'activated_at': now, 'updated_at': now})
+        except TransitionConflict as error:
+            raise AttributePromotionError(
+                '提升状态已被并发修改，请刷新后重试',
+                rule='promotion_transition_invalid',
+                field_name='status') from error
         self._commit()
 
         from meta.core.attribute_provider import AttributeProvider

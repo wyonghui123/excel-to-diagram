@@ -361,6 +361,13 @@ transitions:
   - action: task_blocked_to_in_progress
     from: [blocked]
     to: in_progress
+  # 整改任务可从 ready / claimed 直接完成（case_remediation_task.complete 口径）
+  - action: task_ready_to_done
+    from: [ready]
+    to: done
+  - action: task_claimed_to_done
+    from: [claimed]
+    to: done
   - action: task_in_progress_to_done
     from: [in_progress]
     to: done
