@@ -44,6 +44,8 @@ _ALLOCATION_REVERSED = 'reversed'
 _UNASSIGNED_TARGET_BOS = (None, '', 'inventory', 'transfer_order')
 #: 已落到其他执行载体 ⇒ 需求已被消耗
 _PEGGED_TARGET_BOS = ('purchase_order', 'receipt', 'work_order', 'sales_order')
+from meta.core.action_kernel import inject_user_context
+
 
 
 class ConversionError(Exception):
@@ -467,23 +469,10 @@ def _dec(value: Any) -> Decimal:
 
 
 # ---------------------------------------------------------------------- action
-def _set_user_context():
+
+def _set_user_context() -> None:
     """把当前请求用户塞进 BO 框架上下文（审计 / 权限拦截器依赖）。"""
-    try:
-        from flask import request
-        from meta.services.auth_middleware import get_current_user
-        from meta.core.bo_framework import bo_framework
-        current_user = get_current_user()
-        if not current_user:
-            return
-        bo_framework.set_user_context(
-            user_id=current_user.get('user_id'),
-            user_name=current_user.get('display_name') or current_user.get(
-                'username', 'unknown'),
-            ip_address=request.remote_addr,
-        )
-    except Exception:  # noqa: BLE001 - 无请求上下文（任务链路）时跳过审计用户
-        pass
+    inject_user_context()
 
 
 def create_from_allocation_handler(params: Dict[str, Any],

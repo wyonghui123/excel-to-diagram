@@ -21,6 +21,8 @@ from meta.core.doc_flow_attach import attach_edge
 logger = logging.getLogger(__name__)
 
 OBJECT_TYPE = 'purchase_order'
+from meta.core.action_kernel import inject_user_context
+
 def _table_name(entity: str, fallback: str) -> str:
     """表名走元模型 SSOT；未声明时回退字面量。"""
     from meta.core.metadata_resolver import MetadataResolver
@@ -435,23 +437,10 @@ def _today() -> str:
 
 
 # ---------------------------------------------------------------------- action
-def _set_user_context():
+
+def _set_user_context() -> None:
     """把当前请求用户塞进 BO 框架上下文（审计 / 权限拦截器依赖）。"""
-    try:
-        from flask import request
-        from meta.services.auth_middleware import get_current_user
-        from meta.core.bo_framework import bo_framework
-        current_user = get_current_user()
-        if not current_user:
-            return
-        bo_framework.set_user_context(
-            user_id=current_user.get('user_id'),
-            user_name=current_user.get('display_name') or current_user.get(
-                'username', 'unknown'),
-            ip_address=request.remote_addr,
-        )
-    except Exception:  # noqa: BLE001 - 无请求上下文（任务链路）时跳过审计用户
-        pass
+    inject_user_context()
 
 
 def create_from_requisition_handler(params: Dict[str, Any], context=None) -> Dict[str, Any]:
