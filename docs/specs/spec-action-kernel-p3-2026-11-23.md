@@ -495,7 +495,11 @@ effects:
    - 已完成认证 → 动作存在 → 权限校验 → **该动作确实声明了 `confirmation: required`**（未声明的拒绝签发，防误用）→ 计算 digest → 插行 → 返回 `{token, expires_at}`；
    - 同一用户同一动作未用令牌上限 3 个（防刷）。
 2. **执行**：原端点参数 `confirm_token`；Kernel `guard` 阶段：resolve target → CAS 消费 → 校验 `action_ref / target_id / user / digest / expiry`。
-3. **事务边界**：确认消费与业务写入**同一事务**——业务失败回滚则令牌不消耗（调用方可重试），成功则一并提交。
+3. **事务边界（实现修订 2026-11-23）**：Kernel 不持有业务连接，无法与业务写入同事务，故采用「**消费先行 + 失败补偿释放**」：
+   - 进入业务前用 CAS 消费令牌；业务抛异常或返回 `success:false` 时调用 `release` 还原；
+   - CAS 仍保证一次性与多实例互斥；差异仅在"业务失败后令牌可再度使用"这一体验语义，与同事务方案一致；
+   - 残余风险：`release` 本身失败时令牌会保持已消费直到过期（最长 TTL），日志告警，可由清理任务回收；
+   - 若将来 Kernel 拿到业务连接，再收敛为真正同事务（列入 P3-2 之后的机会项）。
 4. **失败码**：`confirmation_required`（未带）/ `confirmation_invalid`（不存在或不属于该用户）/ `confirmation_expired` / `confirmation_consumed` / `confirmation_mismatch`（digest 不符）。
 
 ### 15.5 分段落地

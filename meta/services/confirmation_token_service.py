@@ -150,6 +150,24 @@ def consume(token: str, action_ref: str, user_id: str,
         conn.close()
 
 
+def release(token: str, user_id: str, db_path=None) -> bool:
+    """补偿释放：业务失败时把已消费令牌还原为可用（仅限消费人本人）。
+
+    与 consume 的 CAS 互补；释放失败不影响动作结果，令牌随 TTL 自然过期。
+    """
+    if not token or not user_id:
+        return False
+    conn = _connect(db_path)
+    try:
+        cursor = conn.execute(
+            'UPDATE action_confirmations SET consumed_at=NULL, consumed_by=NULL '
+            'WHERE id=? AND consumed_by=? AND consumed_at IS NOT NULL', (token, user_id))
+        conn.commit()
+        return cursor.rowcount == 1
+    finally:
+        conn.close()
+
+
 def purge_expired(keep_days: int = 7, db_path=None) -> int:
     """清理过期且已消费/已过期的历史行；返回删除行数。"""
     threshold = _iso(_now() - timedelta(days=keep_days))

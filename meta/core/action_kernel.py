@@ -43,6 +43,8 @@ class ActionSpec:
     ok_message: str = ''
     #: 无（或无法解析）目标 ID 时的错误码；为空表示该动作不要求 ID
     missing_id_code: str = ''
+    #: [P3-1b 2026-11-23] 'required' 时强制校验并消费确认令牌（spec §15）
+    confirmation: str = 'none'
 
     def id_candidates(self) -> Tuple[str, ...]:
         """ID 取值顺序：显式声明优先，否则 `<object>_id` → `id` → `source_doc_id`。"""
@@ -124,6 +126,51 @@ def _error_code(exc: BaseException, fallback: str) -> str:
     return fallback
 
 
+def _consume_confirmation(params: Dict[str, Any], spec: ActionSpec, target_id: Any):
+    """消费确认令牌：返回失败回执 dict，或已消费的 token。
+
+    失败一律 fail-closed：令牌缺失/不匹配/库不可用都拒绝执行。
+    """
+    from meta.services.auth_middleware import get_current_user
+    from meta.services.confirmation_token_service import ConfirmationError, consume
+
+    user = {}
+    try:
+        user = get_current_user() or {}
+    except RuntimeError:
+        # 无 Flask 应用上下文（脚本/任务链）时视为无操作人
+        user = {}
+    user_id = user.get('user_id')
+    if not user_id:
+        return failure('未登录用户不能执行需要确认的动作', 'confirmation_required')
+
+    digest_params = {k: v for k, v in params.items() if k != 'confirm_token'}
+    try:
+        consume(token=params.get('confirm_token'), action_ref=spec.action_ref,
+                user_id=user_id, target_type=spec.object_type,
+                target_id=target_id, params=digest_params)
+    except ConfirmationError as exc:
+        return failure(exc.message, exc.code)
+    except Exception:  # noqa: BLE001 - 令牌库异常时拒绝执行，不放行
+        logger.exception('[action-kernel] 确认令牌校验失败')
+        return failure('确认校验暂不可用', 'confirmation_unavailable')
+    return params.get('confirm_token')
+
+
+def _release_confirmation(token: Optional[str]) -> None:
+    """业务未完成时释放令牌（补偿）；失败仅告警，令牌最迟随 TTL 失效。"""
+    if not token:
+        return
+    try:
+        from meta.services.auth_middleware import get_current_user
+        from meta.services.confirmation_token_service import release
+
+        user = get_current_user() or {}
+        release(token, user.get('user_id'))
+    except Exception:  # noqa: BLE001 - 补偿失败不改变动作结果
+        logger.warning('[action-kernel] 确认令牌释放失败，等待过期清理: %s', token)
+
+
 def run(
     spec: ActionSpec,
     params: Dict[str, Any],
@@ -156,18 +203,34 @@ def run(
     if spec.missing_id_code and target_id is None:
         return failure(missing_id_message, spec.missing_id_code)
 
+    # 确认门禁：消费先行（CAS 一次性），业务失败再补偿释放
+    confirm_token = None
+    if spec.confirmation == 'required':
+        guard = _consume_confirmation(params, spec, target_id)
+        if isinstance(guard, dict):
+            return guard
+        confirm_token = guard
+
     inject_user_context()
 
     try:
         with (transaction() if transaction else nullcontext()):
             data = business_fn(target_id)
     except ActionFailure as exc:
+        _release_confirmation(confirm_token)
         return failure(exc.message, exc.code)
     except tuple(domain_errors) as exc:  # type: ignore[misc]
+        _release_confirmation(confirm_token)
         return failure(str(exc) or '业务校验失败', _error_code(exc, domain_code))
     except Exception as exc:  # noqa: BLE001 - 未捕获异常统一转失败，避免 500
         logger.exception('[action-kernel] %s 执行失败', spec.action_ref)
+        _release_confirmation(confirm_token)
         return failure(str(exc), _error_code(exc, unexpected_code))
+
+    # 业务返回失败回执（未抛异常）同样视为未完成，释放令牌
+    if isinstance(data, dict) and data.get('success') is False:
+        _release_confirmation(confirm_token)
+        return data
 
     message = spec.ok_message or None
     if ok_message_builder is not None:

@@ -91,3 +91,25 @@ def test_purge_expired_rows(db):
     issue('a.b', 1, 'u1', ttl_seconds=-1, db_path=db)
     issue('a.b', 2, 'u1', db_path=db)
     assert purge_expired(keep_days=0, db_path=db) >= 1
+
+
+def test_release_restores_token(db):
+    from meta.services.confirmation_token_service import release
+    token = issue('a.b', 1, 'u1', db_path=db)['token']
+    consume(token, 'a.b', 'u1', target_id=1, db_path=db)
+    assert release(token, 'u1', db_path=db) is True
+    # 释放后可再次消费
+    consume(token, 'a.b', 'u1', target_id=1, db_path=db)
+
+
+def test_kernel_blocks_action_without_token():
+    """Kernel 确认门禁：缺令牌时不执行业务函数，fail-closed。"""
+    from meta.core.action_kernel import ActionSpec, run
+
+    called = []
+    spec = ActionSpec(action_ref='x.y', object_type='x', confirmation='required')
+    result = run(spec, {}, lambda _target: called.append(1))
+
+    assert result['success'] is False
+    assert result['code'] == 'confirmation_required'
+    assert called == []
