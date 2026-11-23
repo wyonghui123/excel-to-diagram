@@ -22,6 +22,7 @@ from datetime import date, datetime
 from typing import Any, Dict, List, Optional
 
 from meta.core.interceptors.permission_interceptor import PermissionDenied
+from meta.core.transition_service import TransitionConflict, TransitionService
 from meta.services.control_parameter_service import ControlParameterResolver
 from meta.services.inventory_document_sequence import next_document_no
 from meta.services.inventory_guard_service import (
@@ -187,10 +188,16 @@ class InventoryAdjustmentService:
         self._validate_lines(header, lines)
 
         with self.ds.transaction():
-            self.ds.execute(
-                'UPDATE %s SET status = ?, updated_at = ? WHERE id = ?'
-                % ADJ_TABLE,
-                [STATUS_RELEASED, _now(), header['id']])
+            # [P3-2b] 试点：状态写入统一走 TransitionService（guard → CAS）
+            try:
+                TransitionService(self.ds, 'inventory_adjustment', ADJ_TABLE).apply(
+                    'release', header['id'],
+                    from_state=STATUS_DRAFT, to_state=STATUS_RELEASED)
+            except TransitionConflict as error:
+                raise InventoryError(
+                    INV_ADJ_STATE_INVALID, str(error),
+                    {'adjustment_id': adjustment_id, 'status': header['status']}
+                ) from error
         logger.info('[inventory-adjustment] release id=%s no=%s',
                     header['id'], header['adjustment_no'])
         return {'adjustment_id': header['id'],

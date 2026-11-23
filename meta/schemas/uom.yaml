@@ -218,6 +218,14 @@ fields:
       audit_field: true
 
 # 生命周期: 复用平台标准动作 activate / deactivate（蓝图 §5.4）
+# 动作级迁移声明（spec §14 单一真源；下方 rules 为派生产物）
+transitions:
+  - from: inactive
+    to: active
+    action: activate
+  - from: active
+    to: inactive
+    action: deactivate
 rules:
   - id: activate_uom
     name: 启用单位

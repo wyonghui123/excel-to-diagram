@@ -226,6 +226,14 @@ fields:
       audit_field: true
 
 # 生命周期: 复用平台标准动作 activate / deactivate（完全照 uom.yaml / region.yaml，不自定义生命周期动作）
+# 动作级迁移声明（spec §14 单一真源；下方 rules 为派生产物）
+transitions:
+  - from: inactive
+    to: active
+    action: activate
+  - from: active
+    to: inactive
+    action: deactivate
 rules:
   - id: activate_currency
     name: 启用币种

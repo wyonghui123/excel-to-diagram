@@ -378,6 +378,14 @@ fields:
       meaning: 记录创建时间
       audit_field: true
 
+# 动作级迁移声明（spec §14 单一真源；下方 rules 为派生产物）
+transitions:
+  - from: inactive
+    to: active
+    action: activate
+  - from: active
+    to: inactive
+    action: deactivate
 rules:
   - id: activate_incoterm
     name: 启用术语

@@ -452,6 +452,17 @@ effects:
 - 不一致处必须显式登记（豁免清单入 git），不允许静默兼容；
 - 在 P3-2b 落地前，`transitions` 只是"读得出来但没生效"的声明，等同于 §13.1 的落地状态约束。
 
+**实施进展（P3-2b，2026-11-23）**
+
+| 项 | 状态 |
+|---|---|
+| 一致性校验 | `platform_check --transitions`（并入 `--strict`；不一致/未迁移只 WARN） |
+| 已声明 transitions 的对象 | delivery（既有）、currency、uom、region、incoterm、sales_order、inventory_adjustment（7 个） |
+| 剩余台账 | 61 个对象 / 约 264 条边（仅统计 `state_field: status`；enabled / is_active / usage_status 不适用） |
+| 执行侧 | `meta/core/transition_service.py`：guard → CAS → effect，CAS 冲突抛 `E_STATE_CONFLICT` |
+| 试点域 | `inventory_adjustment.release`：状态写入改走 TransitionService，冲突映射 `INV_ADJ_STATE_INVALID` |
+| 未做 | 其余 handler 的 `UPDATE status` 尚未切换；事件投递仍由各域自处理 |
+
 ---
 
 ## 15. 确认令牌方案（单一事实源审视后定稿：A′ 服务端记录制）

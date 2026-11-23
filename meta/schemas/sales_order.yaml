@@ -1616,6 +1616,20 @@ fields:
 # 状态机（波次 0）：draft → submitted → confirmed → closed；任意态可 cancelled
 # 迁移由平台状态接口按 PUT status 执行；本波次不引入额外 action 权限码，
 # 写权限仍由 sales_order:update 收口。
+# 动作级迁移声明（spec §14 单一真源；下方 rules 为派生产物）
+transitions:
+  - from: draft
+    to: submitted
+    action: submit
+  - from: submitted
+    to: confirmed
+    action: confirm
+  - from: confirmed
+    to: closed
+    action: close
+  - from: [draft, submitted, confirmed]
+    to: cancelled
+    action: cancel
 rules:
   - id: submit_sales_order
     name: 提交

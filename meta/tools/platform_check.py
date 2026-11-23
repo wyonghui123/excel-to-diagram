@@ -15,11 +15,16 @@
     BO YAML `action_runtime:` 声明 ↔ BO action 注册表双向一致，
     且 handler 的 module:function 引用可导入。
 
+另附带一项增量检查（P3-2b）：
+    `rules[].type=state_transition` 必须能由顶层 `transitions:` 派生
+    （spec §14 单一真源；不一致 WARN，未迁移对象汇总为一条台账）。
+
 用法：
     python -m meta.tools.platform_check --all
     python -m meta.tools.platform_check --schema --json
     python -m meta.tools.platform_check --seeds --db
     python -m meta.tools.platform_check --actions
+    python -m meta.tools.platform_check --transitions
 """
 from __future__ import annotations
 
@@ -32,10 +37,11 @@ from typing import Any, Dict, Iterable, List, Optional
 
 ERROR = 'ERROR'
 WARN = 'WARN'
-MECHANISMS = ('schema', 'seeds', 'db', 'subscriptions', 'actions', 'policy')
+MECHANISMS = ('schema', 'seeds', 'db', 'subscriptions', 'actions', 'policy',
+              'transitions')
 
 #: 不依赖运行库的静态检查项（--strict 发布闸门使用）
-_STATIC_MECHANISMS = ('schema', 'actions', 'policy')
+_STATIC_MECHANISMS = ('schema', 'actions', 'policy', 'transitions')
 
 #: 执行期已真正落地的策略字段；未列入者在声明时产生 WARN，
 #: 防止把「只声明未执行」误当成安全控制（见 spec §13.1 / §14）。
@@ -215,6 +221,107 @@ def collect_policies(declarations=None) -> List[Dict[str, str]]:
     return issues
 
 
+def _state_transition_rules() -> List[Dict[str, Any]]:
+    """按文件顺序读取声明了 `state_transition` 的 BO，返回 [{object, rules}]。
+
+    只取 ``state_field == status`` 的规则：顶层 `transitions:` 目前只描述
+    status（delivery 口径），enabled / is_active / usage_status 不适用。
+    """
+    from meta.core import yaml_compat as yaml
+    from meta.core.transition_engine import SCHEMA_DIR
+
+    result: List[Dict[str, Any]] = []
+    for path in sorted(SCHEMA_DIR.glob('*.yaml'), key=lambda p: p.name):
+        if path.name.startswith('_'):
+            continue
+        try:
+            data = yaml.safe_load(path.read_text(encoding='utf-8')) or {}
+        except Exception:  # noqa: BLE001 - 解析失败由 schema 机制报错
+            continue
+        if not isinstance(data, dict) or not data.get('id'):
+            continue
+        rules = [
+            raw for raw in (data.get('rules') or [])
+            if isinstance(raw, dict)
+            and str(raw.get('type') or raw.get('rule_type') or '').lower()
+            == 'state_transition'
+            and str(raw.get('state_field') or 'status') == 'status'
+        ]
+        if rules:
+            result.append({'object': str(data['id']), 'rules': rules})
+    return result
+
+
+def _missing_edges(rule: Dict[str, Any], transitions) -> List[str]:
+    """返回 rule 中无法由 transitions 派生的 (from, action→to) 描述。"""
+    action_ref = str(rule.get('action_ref') or '').strip()
+    verb = action_ref.split(':')[-1] if action_ref else ''
+    to_state = str(rule.get('to_state') or '')
+    from_states = [str(state) for state in (rule.get('from_states') or [])]
+
+    if not action_ref:
+        return ['规则未声明 action_ref']
+    if not from_states:
+        return ['规则无 from_states（通配边无法用 transitions 表达）']
+
+    missing: List[str] = []
+    for from_state in from_states:
+        found = any(
+            transition.to_state == to_state
+            and transition.action in (verb, action_ref)
+            and from_state in transition.from_states
+            for transition in transitions)
+        if not found:
+            missing.append('{0} --{1}--> {2}'.format(from_state, verb or '?', to_state))
+    return missing
+
+
+def collect_transitions() -> List[Dict[str, str]]:
+    """[P3-2b] `rules[].state_transition` 必须可由顶层 `transitions:` 派生。
+
+    spec §14 口径：动作级 transitions 为单一真源，rules 降为派生产物。
+    并存期只报 WARN，避免阻断他人 WIP：
+      · 已声明 transitions 的对象逐个校验 (action, from, to)；
+      · 未迁移对象按对象汇总为一条台账 WARN。
+    """
+    from meta.core.transition_engine import TransitionError, load_transitions
+
+    try:
+        declared = load_transitions()
+    except TransitionError as exc:
+        return [_issue('transitions', ERROR, '<platform>', 'transitions', str(exc),
+                       '修正 meta/schemas/*.yaml 的 transitions 声明')]
+
+    issues: List[Dict[str, str]] = []
+    backlog: List[str] = []
+    backlog_edges = 0
+
+    for entry in _state_transition_rules():
+        object_id = entry['object']
+        rules = entry['rules']
+        transitions = declared.get(object_id) or []
+        if not transitions:
+            backlog.append(object_id)
+            backlog_edges += sum(len(r.get('from_states') or []) or 1 for r in rules)
+            continue
+        for rule in rules:
+            missing = _missing_edges(rule, transitions)
+            if missing:
+                issues.append(_issue(
+                    'transitions', WARN, object_id, str(rule.get('id') or '?'),
+                    'state_transition 无法由顶层 transitions 派生: {0}'.format(
+                        '; '.join(missing)),
+                    '在 YAML 顶层补齐 transitions（动作级单一真源）'))
+
+    if backlog:
+        issues.append(_issue(
+            'transitions', WARN, '<platform>', 'backlog',
+            '{0} 个对象 / 约 {1} 条边尚未迁到顶层 transitions'.format(
+                len(backlog), backlog_edges),
+            '按对象逐步迁移；迁移后 rules 降为派生（spec §14）'))
+    return issues
+
+
 def collect(mechanisms: Iterable[str] = MECHANISMS) -> List[Dict[str, str]]:
     selected = set(mechanisms)
     issues: List[Dict[str, str]] = []
@@ -222,6 +329,8 @@ def collect(mechanisms: Iterable[str] = MECHANISMS) -> List[Dict[str, str]]:
         issues.extend(collect_schema())
     if 'policy' in selected:
         issues.extend(collect_policies())
+    if 'transitions' in selected:
+        issues.extend(collect_transitions())
 
     handle = None
     need_db = selected & {'seeds', 'db', 'subscriptions'}
@@ -264,8 +373,10 @@ def _parse_args(argv: Optional[List[str]]) -> argparse.Namespace:
     parser.add_argument('--actions', action='store_true', help='动作声明 vs 注册表一致性')
     parser.add_argument('--policy', action='store_true',
                         help='执行策略字段是否已落地（未落地为 WARN）')
+    parser.add_argument('--transitions', action='store_true',
+                        help='rules[].state_transition ↔ 顶层 transitions 派生一致性')
     parser.add_argument('--strict', action='store_true',
-                        help='静态闸门：schema + actions + policy + active 声明集一致性（不依赖 DB）')
+                        help='静态闸门：schema + actions + policy + transitions + active 声明集一致性（不依赖 DB）')
     parser.add_argument('--all', action='store_true', help='等价于全部打开')
     parser.add_argument('--json', action='store_true', help='JSON 输出（CI 用）')
     return parser.parse_args(argv)

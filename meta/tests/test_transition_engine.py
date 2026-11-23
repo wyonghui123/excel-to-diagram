@@ -126,3 +126,78 @@ def test_real_schema_delivery_edges_load():
     assert 'delivery' in result
     edge = engine.find_transition('delivery', 'draft', 'release', result['delivery'])
     assert edge is not None and edge.to_state == 'released'
+
+
+# ── [P3-2b] TransitionService：guard → CAS → effect（假数据源，无 DB） ──
+
+class _Cursor:
+    def __init__(self, rowcount):
+        self.rowcount = rowcount
+
+
+class _FakeDataSource:
+    def __init__(self, rowcount=1):
+        self.rowcount = rowcount
+        self.calls = []
+
+    def execute(self, sql, params):
+        self.calls.append((sql, list(params)))
+        return _Cursor(self.rowcount)
+
+
+def test_service_cas_then_effects():
+    from meta.core.transition_service import TransitionService
+    transitions = [engine.Transition(
+        object_type='demo', action='post', from_states=('draft',), to_state='posted')]
+    ds = _FakeDataSource(rowcount=1)
+    ran = []
+    result = TransitionService(ds, 'demo', 'demo_table', transitions=transitions).apply(
+        'post', 7, from_state='draft', effects=[lambda: ran.append('effect')])
+
+    sql, params = ds.calls[0]
+    assert 'SET status = ?' in sql and 'WHERE id = ? AND status = ?' in sql
+    assert params[0] == 'posted' and params[2:] == [7, 'draft']
+    assert result['to_state'] == 'posted'
+    assert ran == ['effect']
+
+
+def test_service_rejects_undeclared_edge():
+    from meta.core.transition_service import TransitionConflict, TransitionService
+    transitions = [engine.Transition(
+        object_type='demo', action='post', from_states=('draft',), to_state='posted')]
+    ds = _FakeDataSource()
+    with pytest.raises(TransitionConflict) as captured:
+        TransitionService(ds, 'demo', 'demo_table', transitions=transitions).apply(
+            'post', 1, from_state='posted')
+    assert captured.value.code == 'E_TRANSITION_NOT_ALLOWED'
+    assert ds.calls == []
+
+
+def test_service_cas_conflict_does_not_run_effects():
+    from meta.core.transition_service import TransitionConflict, TransitionService
+    transitions = [engine.Transition(
+        object_type='demo', action='post', from_states=('draft',), to_state='posted')]
+    ds = _FakeDataSource(rowcount=0)
+    ran = []
+    with pytest.raises(TransitionConflict) as captured:
+        TransitionService(ds, 'demo', 'demo_table', transitions=transitions).apply(
+            'post', 1, from_state='draft', effects=[lambda: ran.append('effect')])
+    assert captured.value.code == 'E_STATE_CONFLICT'
+    assert ran == []
+
+
+def test_service_fail_open_without_declaration():
+    from meta.core.transition_service import TransitionService
+    ds = _FakeDataSource()
+    TransitionService(ds, 'demo', 'demo_table', transitions=[]).apply(
+        'submit', 3, from_state='draft', to_state='submitted')
+    assert ds.calls[0][1][0] == 'submitted'
+
+
+def test_service_reads_real_inventory_adjustment_declaration():
+    from meta.core.transition_service import TransitionConflict, TransitionService
+    service = TransitionService(None, 'inventory_adjustment', 'inventory_adjustments')
+    edge = service.resolve('release', 'draft')
+    assert edge is not None and edge.to_state == 'released'
+    with pytest.raises(TransitionConflict):
+        service.resolve('release', 'released')

@@ -402,6 +402,20 @@ doc_effect:
     write_audit_fields:
       updated_at: "{now}"
 
+# 动作级迁移声明（spec §14 单一真源；下方 rules 为派生产物）
+transitions:
+  - from: draft
+    to: released
+    action: release
+  - from: [draft, released]
+    to: posted
+    action: post
+  - from: posted
+    to: reversed
+    action: reverse
+  - from: [draft, released]
+    to: cancelled
+    action: cancel
 rules:
   - id: release_inventory_adjustment
     name: 下达调整单
