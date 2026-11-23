@@ -126,13 +126,30 @@ def _error_code(exc: BaseException, fallback: str) -> str:
     return fallback
 
 
+def _requires_confirmation(spec: ActionSpec) -> bool:
+    """是否需要二次确认：声明（registry）与 spec 取**并集**，只收紧不放宽。
+
+    单一真源是 BO YAML 的 ``action_runtime.confirmation``；
+    spec 上的同名声明仅用于「声明漏写时仍强制」的收紧场景，不得用来放行。
+    """
+    required = spec.confirmation == 'required'
+    try:
+        from meta.core.bo_action_registry import bo_action_registry
+        meta = bo_action_registry.get(spec.action_ref)
+    except Exception:  # noqa: BLE001 - 注册表不可用时退化为 spec 判定
+        meta = None
+    return required or bool(meta is not None and meta.confirmation == 'required')
+
+
 def _consume_confirmation(params: Dict[str, Any], spec: ActionSpec, target_id: Any):
     """消费确认令牌：返回失败回执 dict，或已消费的 token。
 
     失败一律 fail-closed：令牌缺失/不匹配/库不可用都拒绝执行。
     """
     from meta.services.auth_middleware import get_current_user
-    from meta.services.confirmation_token_service import ConfirmationError, consume
+    from meta.services.confirmation_token_service import (
+        CODE_REQUIRED, CODE_UNAVAILABLE, ConfirmationError, consume,
+    )
 
     user = {}
     try:
@@ -142,7 +159,7 @@ def _consume_confirmation(params: Dict[str, Any], spec: ActionSpec, target_id: A
         user = {}
     user_id = user.get('user_id')
     if not user_id:
-        return failure('未登录用户不能执行需要确认的动作', 'confirmation_required')
+        return failure('未登录用户不能执行需要确认的动作', CODE_REQUIRED)
 
     digest_params = {k: v for k, v in params.items() if k != 'confirm_token'}
     try:
@@ -153,7 +170,7 @@ def _consume_confirmation(params: Dict[str, Any], spec: ActionSpec, target_id: A
         return failure(exc.message, exc.code)
     except Exception:  # noqa: BLE001 - 令牌库异常时拒绝执行，不放行
         logger.exception('[action-kernel] 确认令牌校验失败')
-        return failure('确认校验暂不可用', 'confirmation_unavailable')
+        return failure('确认校验暂不可用', CODE_UNAVAILABLE)
     return params.get('confirm_token')
 
 
@@ -205,7 +222,7 @@ def run(
 
     # 确认门禁：消费先行（CAS 一次性），业务失败再补偿释放
     confirm_token = None
-    if spec.confirmation == 'required':
+    if _requires_confirmation(spec):
         guard = _consume_confirmation(params, spec, target_id)
         if isinstance(guard, dict):
             return guard

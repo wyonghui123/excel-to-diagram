@@ -27,8 +27,7 @@ CREATE TABLE IF NOT EXISTS action_confirmations (
     issued_at DATETIME NOT NULL,
     expires_at DATETIME NOT NULL,
     consumed_at DATETIME,
-    consumed_by VARCHAR(64),
-    tenant_id INTEGER NOT NULL DEFAULT 1
+    consumed_by VARCHAR(64)
 )
 """
 

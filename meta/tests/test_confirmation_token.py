@@ -113,3 +113,37 @@ def test_kernel_blocks_action_without_token():
     assert result['success'] is False
     assert result['code'] == 'confirmation_required'
     assert called == []
+
+
+def test_kernel_enforces_declared_confirmation():
+    """声明为 required 的动作，即使 ActionSpec 没写也必须被门禁拦住（单一真源）。"""
+    from meta.core.action_kernel import ActionSpec, run
+    from meta.core.bo_action_registry import bo_action_registry
+
+    ref = 'test.declared_confirm'
+    bo_action_registry.register(ref, lambda params: {}, object_type='t',
+                                confirmation='required')
+    called = []
+    try:
+        result = run(ActionSpec(action_ref=ref, object_type='t'), {},
+                     lambda _target: called.append(1))
+    finally:
+        bo_action_registry._actions.pop(ref, None)
+
+    assert result['code'] == 'confirmation_required'
+    assert called == []
+
+
+def test_confirm_token_route_takes_precedence():
+    """签发路由必须优先于 <path:action_id>，否则请求会被当成动作执行。"""
+    from flask import Flask
+
+    from meta.api.bo_action_api import bo_action_bp
+
+    app = Flask(__name__)
+    app.register_blueprint(bo_action_bp)
+    adapter = app.url_map.bind('localhost')
+
+    endpoint, _args = adapter.match(
+        '/api/v2/action/_confirm_token/customer_invoice.reverse', method='POST')
+    assert endpoint.endswith('issue_confirm_token')

@@ -98,6 +98,10 @@ def issue_confirm_token(action_ref: str):
 
     是否需要确认只读 registry（源自 BO YAML），不接受调用方自述。
     """
+    from meta.services.confirmation_token_service import (
+        CODE_INVALID, CODE_MISMATCH, CODE_NOT_REQUIRED, ConfirmationError, issue,
+    )
+
     user = get_current_user()
     if not user:
         return error_response('请先登录后再操作', error_code='unauthorized', status=401)
@@ -108,21 +112,38 @@ def issue_confirm_token(action_ref: str):
                               error_code='action_not_found', status=404)
     if meta.confirmation != 'required':
         return error_response('该动作未声明需要二次确认',
-                              error_code='confirmation_not_required', status=400)
+                              error_code=CODE_NOT_REQUIRED, status=400)
+
+    # 权限校验：登录不等于有权（spec §15.4.1）；不可判定时 fail-closed
+    if meta.permission_required:
+        try:
+            from meta.services.permission_service import permission_service
+            allowed = permission_service.has_permission(
+                user.get('user_id'), meta.permission_required)
+        except Exception:  # noqa: BLE001 - 权限服务异常时拒绝签发
+            allowed = False
+        if not allowed:
+            return error_response('无权执行该动作，拒绝签发确认令牌',
+                                  error_code='permission_denied', status=403)
 
     body = request.get_json(silent=True) or {}
     target_id = body.get('target_id')
     if target_id in (None, ''):
         return error_response('缺少 target_id',
-                              error_code='confirmation_invalid', status=400)
+                              error_code=CODE_INVALID, status=400)
 
-    from meta.services.confirmation_token_service import ConfirmationError, issue
+    # 目标类型只认动作声明；客户端传入不同值时拒绝（防 digest 口径分叉）
+    client_type = body.get('target_type')
+    if client_type and client_type != meta.object_type:
+        return error_response('target_type 与动作声明不一致',
+                              error_code=CODE_MISMATCH, status=400)
+
     try:
         result = issue(
             action_ref=action_ref,
             target_id=target_id,
             user_id=user.get('user_id'),
-            target_type=body.get('target_type') or meta.object_type,
+            target_type=meta.object_type,
             params=body.get('params'),
         )
     except ConfirmationError as exc:

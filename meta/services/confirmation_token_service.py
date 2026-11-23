@@ -27,6 +27,22 @@ DEFAULT_TTL_SECONDS = 300
 #: 同一用户同一动作未使用令牌上限（防刷）
 MAX_UNUSED_PER_USER = 3
 
+# --- 对外错误码（唯一清单：端点 / Kernel / 前端只认这里的字符串）---
+CODE_REQUIRED = 'confirmation_required'
+CODE_INVALID = 'confirmation_invalid'
+CODE_EXPIRED = 'confirmation_expired'
+CODE_CONSUMED = 'confirmation_consumed'
+CODE_MISMATCH = 'confirmation_mismatch'
+CODE_RATE_LIMITED = 'confirmation_rate_limited'
+CODE_NOT_REQUIRED = 'confirmation_not_required'
+CODE_UNAVAILABLE = 'confirmation_unavailable'
+
+#: 全部确认相关错误码（供契约测试 / 文档生成遍历）
+ERROR_CODES = (
+    CODE_REQUIRED, CODE_INVALID, CODE_EXPIRED, CODE_CONSUMED,
+    CODE_MISMATCH, CODE_RATE_LIMITED, CODE_NOT_REQUIRED, CODE_UNAVAILABLE,
+)
+
 
 class ConfirmationError(ValueError):
     """确认令牌相关失败；``code`` 为对外错误码（spec §15.4.4）。"""
@@ -74,7 +90,7 @@ def issue(action_ref: str, target_id: Any, user_id: str,
     """签发一次性确认令牌；调用方必须先校验"该动作确实需要确认"。"""
     if not action_ref or target_id in (None, '') or not user_id:
         raise ConfirmationError(
-            'confirmation_invalid', '签发确认令牌需要 action_ref / target_id / user_id')
+            CODE_INVALID, '签发确认令牌需要 action_ref / target_id / user_id')
 
     now = _now()
     expires = now + timedelta(seconds=ttl_seconds)
@@ -87,7 +103,7 @@ def issue(action_ref: str, target_id: Any, user_id: str,
             (user_id, action_ref, _iso(now))).fetchone()[0]
         if unused >= MAX_UNUSED_PER_USER:
             raise ConfirmationError(
-                'confirmation_rate_limited', '未使用的确认令牌过多，请先完成或等待过期')
+                CODE_RATE_LIMITED, '未使用的确认令牌过多，请先完成或等待过期')
         conn.execute(
             'INSERT INTO action_confirmations '
             '(id, action_ref, target_type, target_id, params_digest, issued_by, issued_at, expires_at) '
@@ -115,7 +131,7 @@ def consume(token: str, action_ref: str, user_id: str,
     """校验并消费令牌（CAS 一次性）；失败抛 ConfirmationError。"""
     if not token:
         raise ConfirmationError(
-            'confirmation_required', '该动作需要二次确认，请先获取确认令牌')
+            CODE_REQUIRED, '该动作需要二次确认，请先获取确认令牌')
 
     now = _iso(_now())
     conn = _connect(db_path)
@@ -123,20 +139,20 @@ def consume(token: str, action_ref: str, user_id: str,
         row = conn.execute(
             'SELECT * FROM action_confirmations WHERE id=?', (token,)).fetchone()
         if not row:
-            raise ConfirmationError('confirmation_invalid', '确认令牌不存在')
+            raise ConfirmationError(CODE_INVALID, '确认令牌不存在')
         if row['issued_by'] != user_id:
-            raise ConfirmationError('confirmation_invalid', '确认令牌不属于当前用户')
+            raise ConfirmationError(CODE_INVALID, '确认令牌不属于当前用户')
         if row['action_ref'] != action_ref:
-            raise ConfirmationError('confirmation_mismatch', '确认令牌与动作不匹配')
+            raise ConfirmationError(CODE_MISMATCH, '确认令牌与动作不匹配')
         if str(row['target_id']) != str(target_id):
-            raise ConfirmationError('confirmation_mismatch', '确认令牌与目标对象不匹配')
+            raise ConfirmationError(CODE_MISMATCH, '确认令牌与目标对象不匹配')
         expected = canonical_digest(target_type or row['target_type'], target_id, params)
         if row['params_digest'] != expected:
-            raise ConfirmationError('confirmation_mismatch', '确认令牌与参数不匹配')
+            raise ConfirmationError(CODE_MISMATCH, '确认令牌与参数不匹配')
         if row['consumed_at']:
-            raise ConfirmationError('confirmation_consumed', '确认令牌已被使用')
+            raise ConfirmationError(CODE_CONSUMED, '确认令牌已被使用')
         if row['expires_at'] <= now:
-            raise ConfirmationError('confirmation_expired', '确认令牌已过期')
+            raise ConfirmationError(CODE_EXPIRED, '确认令牌已过期')
 
         cursor = conn.execute(
             'UPDATE action_confirmations SET consumed_at=?, consumed_by=? '
@@ -144,7 +160,7 @@ def consume(token: str, action_ref: str, user_id: str,
             (now, user_id, token, now))
         conn.commit()
         if cursor.rowcount != 1:
-            raise ConfirmationError('confirmation_consumed', '确认令牌已被使用或已过期')
+            raise ConfirmationError(CODE_CONSUMED, '确认令牌已被使用或已过期')
         return dict(row)
     finally:
         conn.close()
