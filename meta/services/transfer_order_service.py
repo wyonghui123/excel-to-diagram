@@ -24,6 +24,7 @@ from typing import Any, Dict, List, Optional
 
 from meta.core.doc_flow_reversal import release_target_edges
 from meta.core.tenant_sql_guard import apply_tenant_scope
+from meta.core.transition_service import TransitionConflict, TransitionService
 
 logger = logging.getLogger(__name__)
 
@@ -201,9 +202,9 @@ class TransferOrderService:
                     rule='TO_NO_LINES')
 
             now = _now()
-            self.ds.execute(
-                'UPDATE %s SET status = ?, updated_at = ? WHERE id = ?'
-                % HEADER_TABLE, [STATUS_RELEASED, now, header['id']])
+            # [P3-2b] 表头状态写入统一走 TransitionService（guard → CAS）
+            self._apply_transition('release', header, to_state=STATUS_RELEASED,
+                                   extra_sets={'updated_at': now})
             self._close_non_delivery_lines(header['id'], now)
             self.recompute_fulfillment(header['id'])
             logger.info('[transfer_order] released id=%s lines=%s',
@@ -778,9 +779,9 @@ class TransferOrderService:
                     field_name='status', rule='TO_SHIPPED_CANNOT_CANCEL')
 
             now = _now()
-            self.ds.execute(
-                'UPDATE %s SET status = ?, updated_at = ? WHERE id = ?'
-                % HEADER_TABLE, [STATUS_CANCELLED, now, header['id']])
+            # [P3-2b] 表头状态写入统一走 TransitionService（guard → CAS）
+            self._apply_transition('cancel', header, to_state=STATUS_CANCELLED,
+                                   extra_sets={'updated_at': now})
             self.ds.execute(
                 'UPDATE %s SET status = ?, updated_at = ? WHERE transfer_order_id = ?'
                 % LINE_TABLE, [LINE_STATUS_CANCELLED, now, header['id']])
@@ -822,9 +823,9 @@ class TransferOrderService:
                     rule='TO_NOTHING_RECEIVED')
 
             now = _now()
-            self.ds.execute(
-                'UPDATE %s SET status = ?, updated_at = ? WHERE id = ?'
-                % HEADER_TABLE, [STATUS_CLOSED, now, header['id']])
+            # [P3-2b] 表头状态写入统一走 TransitionService（guard → CAS）
+            self._apply_transition('close', header, to_state=STATUS_CLOSED,
+                                   extra_sets={'updated_at': now})
             self.ds.execute(
                 'UPDATE %s SET status = ?, updated_at = ? '
                 'WHERE transfer_order_id = ? AND status = ?'
@@ -1177,6 +1178,25 @@ class TransferOrderService:
             raise TransferOrderError('调拨单不存在', field_name='id',
                                      rule='TO_NOT_FOUND')
         return header
+
+    def _apply_transition(self, action: str, header: Dict[str, Any], *,
+                          to_state: str,
+                          extra_sets: Optional[Dict[str, Any]] = None) -> None:
+        """[P3-2b] 表头状态写入统一走 TransitionService（guard → CAS）。
+
+        updated_at 由调用方 `now` 显式写入（与行 / 履约同批次一致），故关闭自动时间戳；
+        CAS 冲突映射既有 TO_STATE_INVALID。
+        """
+        try:
+            TransitionService(self.ds, 'transfer_order', HEADER_TABLE,
+                              updated_at_column=None).apply(
+                action, header['id'],
+                from_state=_status(header.get('status')),
+                to_state=to_state, extra_sets=extra_sets or {})
+        except TransitionConflict as error:
+            raise TransferOrderError(
+                '状态已被并发修改，请刷新后重试', field_name='status',
+                rule='TO_STATE_INVALID') from error
 
     def _load_lines(self, transfer_order_id: Any) -> List[Dict[str, Any]]:
         return self.ds.query(

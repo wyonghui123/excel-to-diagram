@@ -838,6 +838,26 @@ ui_view_config:
       enableAutoCrud: true
       rowMutability: fullEditable
 
+# [P3-2b 2026-11-23] 动作级迁移单一真源（spec §14）：与下方 rules 同口径。
+# reverse 的执行仍走 doc_effect / 红冲服务，本声明供 guard 与台账对齐。
+transitions:
+  - action: release
+    from: [draft]
+    to: released
+    permission: "transfer_order:release"
+  - action: close
+    from: [released]
+    to: closed
+    permission: "transfer_order:close"
+  - action: cancel
+    from: [draft, released]
+    to: cancelled
+    permission: "transfer_order:cancel"
+  - action: reverse
+    from: [released]
+    to: reversed
+    permission: "transfer_order:reverse"
+
 rules:
   - id: release_transfer_order
     name: 下达
