@@ -20,7 +20,7 @@ import uuid
 from datetime import date, datetime
 from typing import Any, Iterable, Mapping, Optional, Sequence
 
-from meta.core.transition_service import TransitionConflict, TransitionService
+from meta.core.state_action import apply_state
 from meta.services import quality_decision as decision
 from meta.services.quality_decision import QualityError
 from meta.services.quality_rollup import (
@@ -136,23 +136,19 @@ class QualityInspectionService:
         return inspection
 
     def _apply_transition(self, action: str, inspection: Mapping, *,
-                          to_state: str,
                           extra_sets: Optional[dict] = None) -> None:
-        """[P3-2b] 状态写入统一走 TransitionService（guard → CAS）。
+        """[P4-0] 状态写入统一走 apply_state（读状态 → guard → CAS）。
 
-        inspections 表无 updated_at 列，故关闭时间戳写入；CAS 冲突转成领域错误，
-        避免 API 层把并发冲突当成 500。
+        inspections 表无 updated_at 列，故关闭时间戳写入；目标状态只来自声明，
+        CAS 冲突转成领域错误，避免 API 层把并发冲突当成 500。
         """
-        try:
-            TransitionService(self.conn, 'inspection', 'inspections',
-                              updated_at_column=None).apply(
-                action, inspection['id'],
-                from_state=str(inspection['status']),
-                to_state=to_state, extra_sets=extra_sets or {})
-        except TransitionConflict as error:
-            raise QualityError(
+        apply_state(
+            self.conn, 'inspection', 'inspections', action, inspection['id'],
+            extra_fields=extra_sets,
+            updated_at_column=None,
+            error_factory=lambda error: QualityError(
                 'QUALITY_STATE_INVALID', '状态已被并发修改，请刷新后重试',
-                'status') from error
+                'status'))
 
     def _lines(self, inspection_id) -> list:
         rows = _rows(
@@ -745,10 +741,9 @@ class QualityInspectionService:
         self._apply_material_status(inspection, target_status)
         now = _now()
         final_status = 'accepted' if result == 'pass' else 'rejected'
-        # [P3-2b] 状态写入统一走 TransitionService（guard → CAS）
+        # [P4-0] 状态写入统一走 apply_state（目标状态来自声明）
         self._apply_transition(
             'accept' if result == 'pass' else 'reject', inspection,
-            to_state=final_status,
             extra_sets={'result': result, 'disposition': code,
                         'disposition_note': note, 'ended_at': now,
                         'active_scope_key': None})
@@ -812,8 +807,8 @@ class QualityInspectionService:
                 'QUALITY_STATE_INVALID',
                 '只有待检验（pending）可开始，当前 {0}'.format(inspection['status']),
                 'status')
-        # [P3-2b] 状态写入统一走 TransitionService（guard → CAS）
-        self._apply_transition('start', inspection, to_state='in_progress',
+        # [P4-0] 状态写入统一走 apply_state（目标状态来自声明）
+        self._apply_transition('start', inspection,
                                extra_sets={'started_at': _now()})
         return {'status': 'in_progress'}
 
@@ -841,9 +836,9 @@ class QualityInspectionService:
                                '已有检验结果，禁止直接取消', 'status')
         before = inspection.get('quality_status_before') or 'unrestricted'
         self._apply_material_status(inspection, before)
-        # [P3-2b] 状态写入统一走 TransitionService（guard → CAS）
+        # [P4-0] 状态写入统一走 apply_state（目标状态来自声明）
         self._apply_transition(
-            'cancel', inspection, to_state='cancelled',
+            'cancel', inspection,
             extra_sets={'disposition_note': reason, 'ended_at': _now(),
                         'active_scope_key': None})
         return {'status': 'cancelled',

@@ -24,14 +24,24 @@ from meta.core.transition_service import (
 
 
 def _status_of(data_source, table: str, status_column: str, record_id: Any) -> Any:
-    rows = data_source.query(
-        'SELECT {0} FROM {1} WHERE id = ?'.format(status_column, table),
-        [record_id])
-    if not rows:
-        raise TransitionConflict(
-            '记录不存在: {0}#{1}'.format(table, record_id),
-            code=CODE_RECORD_NOT_FOUND)
-    return rows[0].get(status_column) if isinstance(rows[0], dict) else rows[0][0]
+    """读当前状态；兼容 DataSource（query）与裸连接（execute）。"""
+    sql = 'SELECT {0} FROM {1} WHERE id = ?'.format(status_column, table)
+    query = getattr(data_source, 'query', None)
+    if callable(query):
+        rows = query(sql, [record_id])
+        if rows:
+            row = rows[0]
+            return row.get(status_column) if isinstance(row, dict) else row[0]
+    else:
+        cursor = data_source.execute(sql, [record_id])
+        row = cursor.fetchone()
+        if row:
+            if isinstance(row, dict):
+                return row.get(status_column)
+            return row[0]
+    raise TransitionConflict(
+        '记录不存在: {0}#{1}'.format(table, record_id),
+        code=CODE_RECORD_NOT_FOUND)
 
 
 def apply_state(data_source, object_type: str, table: str, action: str,

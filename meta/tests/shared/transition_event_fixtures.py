@@ -35,32 +35,6 @@ def new_connection():
     return connection
 
 
-class MemoryDataSource:
-    """把 sqlite3.Connection 适配成 DataSource 接口（query 返回 dict 列表）。
-
-    `apply_state` 需要先读当前状态（query），而裸连接只有 execute，故测试侧做薄适配。
-    """
-
-    def __init__(self, connection):
-        self._connection = connection
-
-    def execute(self, sql, params=None):
-        return self._connection.execute(sql, [] if params is None else params)
-
-    def query(self, sql, params=None):
-        cursor = self.execute(sql, params)
-        rows = cursor.fetchall()
-        if not rows:
-            return []
-        columns = [desc[0] for desc in (cursor.description or [])]
-        return [dict(zip(columns, row)) for row in rows]
-
-
-def new_data_source():
-    """返回带 demo 种子的 DataSource 适配器（供 apply_state 测试使用）。"""
-    return MemoryDataSource(new_connection())
-
-
 def status_of(connection, entity_id=1):
     return connection.execute(_STATUS_SQL, (entity_id,)).fetchone()[0]
 
