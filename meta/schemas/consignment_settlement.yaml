@@ -350,6 +350,21 @@ numbering:
   scope_bo: consignment_settlement
   fallback_sequence_code: CSL
 
+# [P3-2b 2026-11-23] 动作级迁移单一真源（spec §14）：与下方 rules 同口径。
+transitions:
+  - action: issue
+    from: [draft]
+    to: issued
+    permission: "consignment_settlement:issue"
+  - action: close
+    from: [issued]
+    to: closed
+    permission: "consignment_settlement:close"
+  - action: reverse
+    from: [draft, issued]
+    to: reversed
+    permission: "consignment_settlement:reverse"
+
 # ────────────────────────────────────────────
 # 状态流转（声明式；§4.2）
 # ────────────────────────────────────────────

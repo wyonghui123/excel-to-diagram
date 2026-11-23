@@ -17,6 +17,7 @@ from datetime import datetime
 from typing import Any, Dict, List, Optional
 
 from meta.core.tenant_sql_guard import apply_tenant_scope
+from meta.core.transition_service import TransitionConflict, TransitionService
 
 logger = logging.getLogger(__name__)
 
@@ -87,6 +88,24 @@ class ConsignmentSettlementService:
         sql, params = apply_tenant_scope(
             sql, list(params or []), table, data_source=self.ds)
         return self.ds.query(sql, params)
+
+    def _apply_transition(self, action: str, header: Dict[str, Any], *,
+                          to_state: str,
+                          extra_sets: Optional[Dict[str, Any]] = None) -> None:
+        """[P3-2b] 状态写入统一走 TransitionService（guard → CAS）。
+
+        调用方已开事务；CAS 冲突转成领域错误，保持既有 rule 语义。
+        """
+        try:
+            TransitionService(self.ds, 'consignment_settlement',
+                              'consignment_settlements').apply(
+                action, header.get('id'),
+                from_state=str(header.get('status')),
+                to_state=to_state, extra_sets=extra_sets or {})
+        except TransitionConflict as error:
+            raise ConsignmentSettlementError(
+                '状态已被并发修改，请刷新后重试', field_name='status',
+                rule=CONSIGN_STATE_INVALID) from error
 
     # ------------------------------------------------------------------
     # 读取
@@ -285,12 +304,14 @@ class ConsignmentSettlementService:
                 rule=CONSIGN_NO_CONSUMPTION)
 
         totals = self._totals(header_id)
+        now = _now()
         with self.ds.transaction():
-            self.ds.execute(
-                "UPDATE consignment_settlements SET status = 'issued', "
-                'total_qty = ?, total_amount = ?, issued_at = ?, '
-                'updated_at = ? WHERE id = ?',
-                [totals['qty'], totals['amount'], _now(), _now(), header_id])
+            # [P3-2b] 状态写入统一走 TransitionService（guard → CAS）
+            self._apply_transition(
+                'issue', header, to_state=STATUS_ISSUED,
+                extra_sets={'total_qty': totals['qty'],
+                            'total_amount': totals['amount'],
+                            'issued_at': now})
 
         header = self._load_header(header_id)
         logger.info('[consignment] 发布结算单 %s', header.get('settlement_no'))
@@ -312,9 +333,8 @@ class ConsignmentSettlementService:
                 '仅已发布结算单可关闭（当前 %s）' % header.get('status'),
                 field_name='status', rule=CONSIGN_STATE_INVALID)
         with self.ds.transaction():
-            self.ds.execute(
-                "UPDATE consignment_settlements SET status = 'closed', "
-                'updated_at = ? WHERE id = ?', [_now(), header_id])
+            # [P3-2b] 状态写入统一走 TransitionService（guard → CAS）
+            self._apply_transition('close', header, to_state=STATUS_CLOSED)
         header = self._load_header(header_id)
         return self._summary(header, idempotent=False,
                              lines=self._load_lines(header_id))
@@ -372,10 +392,10 @@ class ConsignmentSettlementService:
             self.ds.execute(
                 'DELETE FROM consignment_settlement_lines WHERE settlement_id = ?',
                 [header_id])
-            self.ds.execute(
-                "UPDATE consignment_settlements SET status = 'reversed', "
-                'total_qty = 0, total_amount = 0, updated_at = ? '
-                'WHERE id = ?', [_now(), header_id])
+            # [P3-2b] 状态写入统一走 TransitionService（guard → CAS）
+            self._apply_transition(
+                'reverse', header, to_state=STATUS_REVERSED,
+                extra_sets={'total_qty': 0, 'total_amount': 0})
 
         header = self._load_header(header_id)
         logger.info('[consignment] 红冲结算单 %s（%s）',
