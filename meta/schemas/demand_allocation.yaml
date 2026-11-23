@@ -659,3 +659,4 @@ ui_view_config:
 doc_flow:
   pools:
     - pool: transfer
+    - pool: inventory_issue

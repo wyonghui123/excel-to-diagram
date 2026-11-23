@@ -100,7 +100,10 @@ _DEFAULT_POOLS_BY_SOURCE_BO = {
     "consignment_settlement_line": (POOL_AP_MATCH,),
     # 客户寄售消耗行：消耗量只被销售发票行消耗（批次 B v328 规则）
     "customer_consignment_consumption_line": (POOL_BILLING,),
-    "demand_allocation": (POOL_TRANSFER,),
+    "demand_allocation": (POOL_TRANSFER, POOL_INVENTORY_ISSUE),
+    # 领料出库行：被 allocation_to_issue_line / issue_line_to_inventory_txn
+    # / issue_line_to_asset_card 消耗（v363）
+    "inventory_issue_line": (POOL_INVENTORY_ISSUE,),
     "transfer_order_line": (POOL_TRANSFER_MOVE, POOL_TRANSFER_RECEIPT,
                             POOL_TRANSFER_SHIPMENT),
     "customer_invoice_line": (POOL_BILLING,),

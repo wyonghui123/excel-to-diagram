@@ -88,6 +88,12 @@ def test_new_pool_only_in_yaml(tmp_path):
         _DEFAULT_POOLS_BY_SOURCE_BO['receipt_line'])
 
 
+def test_rule_row_referencing_undeclared_pool_still_blocked():
+    """声明即注册，但规则行引用未声明到该 source_bo 的池仍被拦（门禁未丢）。"""
+    with pytest.raises(ValueError):
+        validate_pool_registry([('requisition_line', 'billing')])
+
+
 def test_refresh_is_incremental_and_revertible():
     """分目录加载不互相抹除；删除声明后回落默认表。"""
     class _Obj:

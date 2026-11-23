@@ -440,3 +440,7 @@ ui_view_config:
           - fields: [charge_basis, unit_cost]
           - fields: [asset_category_code, project_id]
           - fields: [project_task_id, cost_center_id]
+
+doc_flow:
+  pools:
+    - pool: inventory_issue

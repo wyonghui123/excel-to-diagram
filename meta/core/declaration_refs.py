@@ -5,10 +5,14 @@
 但值指向一个不存在的东西」——悬空引用。依据外部研究 S1：Odoo 视图引用未知
 字段直接 ParseError、Power Platform 依赖缺失导入失败、用友迁移前做引用校验。
 
+注意：`doc_flow.pools` 是池的**注册来源**（registry 由它构建），不再作为
+消费引用在加载期反查已注册池——声明即注册，避免「先有鸡还是先有蛋」。
+引用侧门禁由 RuleDeclarationValidator（规则行 pool 必须属于 source_bo 的池）
+与 `doc_flow_schema.validate_pool_registry`（启动期）覆盖。
+
 检查矩阵（均 ERROR）：
 
     声明位置                                 必须存在
-    doc_flow.pools[*].pool                    doc_flow_schema.ALL_POOLS
     states[*].guards / 对象级 guards          守卫注册表 GUARDS（C5）
     doc_effect.faces[*].primitive             逆向原语 PRIMITIVES
     doc_effect.posting.primitives[*].name     正向原语 POSTING_PRIMITIVES
@@ -40,7 +44,6 @@ class ReferenceSnapshot:
     guards: frozenset = frozenset()
     primitives: frozenset = frozenset()
     posting_primitives: frozenset = frozenset()
-    pools: frozenset = frozenset()
     #: 可选动作注册表（duck-typed：提供 has(action_id)）；None = 跳过动作校验。
     action_registry: Any = None
 
@@ -89,12 +92,6 @@ def _primitive_names() -> frozenset:
         return frozenset()
 
 
-def _pool_names() -> frozenset:
-    """全部已知池 = 常量池 ∪ BO YAML 声明池（TP-08 起从声明汇总）。"""
-    from meta.core.doc_flow_registry import all_pools
-    return frozenset(str(name) for name in all_pools())
-
-
 def _posting_primitive_names() -> frozenset:
     try:
         from meta.core.posting_primitives import POSTING_PRIMITIVES
@@ -105,13 +102,12 @@ def _posting_primitive_names() -> frozenset:
 
 def build_snapshot(objects: Sequence[Any] = (),
                    action_registry: Any = None) -> ReferenceSnapshot:
-    """从已加载对象构建快照（对象 id / 池 / 守卫 / 原语）。"""
+    """从已加载对象构建快照（对象 id / 守卫 / 原语）。"""
     return ReferenceSnapshot(
         objects=frozenset(str(getattr(obj, 'id', '') or '') for obj in objects),
         guards=_guard_names(),
         primitives=_primitive_names(),
         posting_primitives=_posting_primitive_names(),
-        pools=_pool_names(),
         action_registry=action_registry,
     )
 
@@ -124,19 +120,6 @@ def validate_local(data: Any, source: str = '',
         return []
     snap = snapshot or build_snapshot()
     issues: List[DeclarationIssue] = []
-
-    # doc_flow.pools → 已注册池
-    doc_flow = data.get('doc_flow')
-    if isinstance(doc_flow, Mapping):
-        for index, item in enumerate(_as_list(doc_flow.get('pools'))):
-            if not isinstance(item, Mapping) or not item.get('pool'):
-                continue
-            pool = str(item['pool'])
-            if snap.pools and pool not in snap.pools:
-                issues.append(_issue(
-                    source, 'doc_flow.pools[{0}].pool'.format(index), pool,
-                    '引用了未注册的池 {0!r}（先在 doc_flow_schema 声明 POOL_* 常量）'
-                    .format(pool)))
 
     # states[*].guards / 对象级 guards → 守卫注册表
     for index, item in enumerate(_as_list(data.get('states'))):

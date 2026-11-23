@@ -20,10 +20,11 @@ def _bo(**overrides):
     return data
 
 
-def test_unknown_pool_is_error():
-    issues = validate_local(_bo(doc_flow={'pools': [{'pool': 'no_such_pool'}]}))
-    assert [item.path for item in issues] == ['doc_flow.pools[0].pool']
-    assert 'no_such_pool' in issues[0].message
+def test_new_pool_declaration_does_not_require_preregistration():
+    """doc_flow.pools 是注册来源：声明新池不再在加载期被反查拦下。"""
+    issues = validate_local(_bo(doc_flow={
+        'pools': [{'pool': 'drill_brand_new_pool'}]}))
+    assert issues == []
 
 
 def test_known_pool_passes():

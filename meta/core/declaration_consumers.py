@@ -37,7 +37,6 @@ CONSUMERS: Dict[str, Tuple[str, ...]] = {
     'bo.transitions': ('meta.core.transition_engine.load_transitions',),
     'bo.doc_flow': (
         'meta.core.doc_flow_registry.build',
-        'meta.core.declaration_refs.validate_local',
     ),
 
     # ── document（单据六件套）─────────────────────────────────────────
@@ -125,14 +124,12 @@ CONSUMERS: Dict[str, Tuple[str, ...]] = {
         'meta.core.reversal_orchestrator',
     ),
 
-    # ── doc_flow（池声明；TP-08 起由 doc_flow_registry 汇总）──────────
+    # [C2 2026-11-21 / TP-08] 池声明由 registry 汇总注册；加载期不再反查
     'doc_flow': (
         'meta.core.doc_flow_registry.build',
-        'meta.core.declaration_refs.validate_local',
     ),
     'doc_flow.pool_item': (
         'meta.core.doc_flow_registry.build',
-        'meta.core.declaration_refs.validate_local',
     ),
 
     # ── mastered_by（字段主控 / 合成顺序，MDM-P0）─────────────────────
