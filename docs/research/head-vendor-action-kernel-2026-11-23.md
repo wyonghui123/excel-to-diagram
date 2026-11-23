@@ -90,3 +90,172 @@ Temporal 的核心是确定性重放，业务分支写成代码并受确定性�
 **未获取到官方资料**
 - SAP Help 门户 `help.sap.com/docs/abap-cloud/abap-rap/behavior-definition`、`behavior-implementation`：页面为 JS 渲染，抓取返回空，未能取得官方正文；RAP 结论以 SAP 官方 GitHub 教程 + 二手资料交叉验证，managed/unmanaged 细节标注为二手。
 - ServiceNow Flow Designer / State Model 官方页面同为 JS 渲染未取得正文；表内 Flow Designer 描述基于官方 Business Rules 文档中「新自动化改用 Workflow Studio」的迁移指引，未逐条验证 Flow 运行时细节。
+
+## 12. 第二轮补充研究（2026-11-23）
+
+> 本节只做对标与建议，不改 spec 结论；若建议与 spec 冲突，以 spec 待评审为准。
+> 补第一轮未覆盖的 A–H 方向（Oracle / NetSuite / Workday / Power Platform 细化 / Camunda 细化 / 事件驱动自动化 / AI Agent / ALM 治理），每条结论附官方链接，未取得官方正文的标「待核」。
+
+### 12.1 问题 1：声明与脚本的边界怎么划
+
+| 产品 | 声明面 | 脚本位 | 脚本受什么约束 |
+|---|---|---|---|
+| **Oracle Fusion** | Application Composer 的对象、字段、校验规则、页面布局；必须在 sandbox 内改 | Groovy「服务器脚本」：validation rules / triggers / object functions | 脚本挂在具体对象元数据下由平台执行；不在活跃 sandbox 内多数功能不可用，改动经 publish 上主线 |
+| **NetSuite** | SDF 项目：custom object / 字段 / 脚本部署均为 XML 文件 | SuiteScript 文件被 SDF 对象引用，随项目一起部署 | `project:deploy -v` 先客户端校验；含账号专有值默认拒绝部署；安装脚本在目标账号执行 |
+| **Dataverse** | 业务规则、计算/汇总字段、工作流、Custom API 消息定义 | Plug-in / Custom API 背后的代码 | 官方明确「能用声明先用声明，声明不满足才用 plug-in」；同步 plug-in 阻塞事务且有硬超时 |
+| **Workday** | BPF 步骤 + 条件规则（可复用、AND/OR）、计算字段 | 无内联脚本位，复杂逻辑走集成/扩展 | 计算字段运行时解析；条件规则必须能用业务对象上的字段表达 |
+
+**结论**：四家都留脚本位，但没有一家把源码**内联**进流程/动作声明；脚本一律是「命名、可寻址、随元数据一起版本化」的单元。我们的 `action_runtime.handler` 已经是脚本位，缺的不是位，而是单元契约：输入/输出 schema、超时、只读边界、执行沙箱。**不建议**做在线 Groovy/JS 编辑——Oracle 的 Groovy 有平台级 sandbox 与 MDS 隔离，我们没有对应能力，开放即等于 Odoo Server Action 反例。
+
+### 12.2 问题 2：动作/流程的版本化与环境晋级，最小可行方案
+
+| 产品 | 机制 | 可提炼的最小要素 |
+|---|---|---|
+| Oracle | sandbox 隔离改动 → publish 到主线元数据；跨环境靠导出（早期版本为 XML/MDS + ZIP，25C 现行路径**待核**） | 环境隔离 + 显式 publish |
+| NetSuite | SDF 项目即可 diff 的文件树；validate → deploy，部署内容由 `deploy.xml` 决定 | 制品 = 文件树 + 校验闸门 |
+| Dataverse | 非托管层（开发、入源码管理）→ 导出托管 → 导入测试/生产；层叠：系统层 < 托管层（后装在上）< 非托管层（永远最高） | 不可变制品 + 分层覆盖 |
+| ServiceNow | Update Set：一个中小任务一个 set；Complete 后 retrieve / preview / commit；大 set 难评审、易冲突 | 变更批次 + commit 历史 |
+| Salesforce | Change Set 先 Validate 再 Deploy；Metadata API `checkOnly` 只校验不落库 | validate 与 deploy 分离 |
+| Camunda | 部署生成新版本，运行中实例不自动迁移；8.10 起支持文件级版本 | 版本固定 + 显式迁移 |
+
+**建议（P0）**：最小方案 = 「声明集快照 + 校验闸门 + 指针切换」，不是 transport 容器。
+- 每次发布生成 `declaration_set{version, files[{path, sha256}], schema_version, created_at}`，写入后不可变；
+- `platform_check --strict` 充当 check-only 闸门；发布只做「切 active 指针」，回滚 = 切回旧指针；
+- 版本号 `YYYY.MM.DD-N` 与 git tag 对齐；receipt 记录 `declaration_version`，让运行期能回答「当时按哪版执行」。
+- 不做：SAP 式跨系统传输层、Dataverse 式多层覆盖（我们单库单仓，层叠只会增加解释成本）。
+
+### 12.3 问题 3：沙箱试运行 / dry-run / 仿真值不值得做
+
+| 级别 | 做法 | 厂商实例 | 成本 | 建议 |
+|---|---|---|---|---|
+| L0 静态校验 | 只校验声明与引用完整性 | 我们的 `platform_check`；NetSuite `-v`；Dataverse Solution Checker（**待核**） | 低 | 已有，保持 |
+| L1 check-only | 在目标环境完整走一遍校验，不落任何数据 | Salesforce `checkOnly` / `sf project deploy validate`；NetSuite「Validate Project Against Account」 | 低 | **P0 纳入发布闸门** |
+| L2 事务内试跑后回滚 | 真执行、强制 rollback，返回「将会发生什么」 | 需自建（Kernel dry_run + savepoint） | 中 | **P1，仅高风险动作** |
+| L3 影子/仿真 | 双跑对比、流程仿真 | Camunda 建模期仿真（**待核**）、Oracle sandbox 属环境级隔离而非请求级 | 高 | 不做 |
+
+**建议**：dry-run 必须复用同一 Kernel 代码路径（禁止另写一份校验逻辑，否则必然漂移）；强制 `tx` 回滚，`effects` 中 async 全部跳过，回执带 `dry_run: true`。价值不在「再检查一遍」，而在「让审批人看到将发生什么」。
+
+### 12.4 问题 4：决策表与 12 操作符 Guard DSL 的关系
+
+| 维度 | 单条 guard（现状） | 决策表 |
+|---|---|---|
+| 表达单元 | 一个 assert，pass/fail | 多规则 × 多输入，含命中策略（first/unique/priority/collect） |
+| 典型场景 | 「有效期 ≥ 报价日」 | 「客户等级 × 金额区间 × 区域 → 审批档位」 |
+| 厂商 | Workday 条件规则（可复用、AND/OR） | Camunda DMN 决策表；ServiceNow Decision Builder（可先测试再发布新版本） |
+
+**升级信号**（满足任一即考虑）：① 同一 `(action, state)` 下 guards ≥ 8 条且条件互相重叠；② 形态是「多输入选一档」而非单条不变量；③ 业务方要求自己维护规则。
+**建议（P2）**：扩为 `guards[].rules[]` + 固定 `hit_policy: first` + 单输出 `{pass, reason}`；12 操作符直接做单元格条件。**不引入 DMN 引擎**：我们要的是可评审的规则表，不是完整类型系统与表达式语言。
+
+### 12.5 问题 5：动作级可观测性
+
+| 指标 | 类型 | 标签 | 回答什么 |
+|---|---|---|---|
+| `action_executions_total` | counter | action, kind, status(ok/rejected/error) | 失败率、拒绝率 |
+| `action_duration_seconds` | histogram | action, kind | P50/P95 耗时 |
+| `action_guard_rejections_total` | counter | action, failed_guard | 哪条守卫最常拦 |
+| `action_idempotency_hits_total` | counter | action | 重试/重复提交规模 |
+| `effect_executions_total` | counter | effect, status, async | 副作用健康度 |
+| `action_outbox_backlog` | gauge | topic | 异步积压 |
+
+**厂商做法**：Camunda 暴露 Prometheus 指标（自管 `/actuator/prometheus`，SaaS 有 Cluster Metrics endpoint）；Dataverse 要求 plug-in 通过 ILogger 写 Application Insights；命名遵循 OpenTelemetry 约定（不带单位后缀、避免高基数标签）。
+**建议（P1）**：每动作写一条结构化事件到 `action_events`（action_ref、declaration_version、state_before/after、duration、failed_guard、effects），指标由该表聚合派生；`trace_id` 只进日志不进标签；禁止把 `instance_id` 当标签。
+
+### 12.6 问题 6：元数据变更本身要不要审计与审批
+
+| 产品 | 元数据变更记录 | 晋级闸门 |
+|---|---|---|
+| SAP | 变更须挂 transport request 才能离开开发系统（细节**待核**） | 传输层强制 |
+| ServiceNow | Update Set 记录变更集与 commit 历史 | Complete → 评审 → 下一环境 retrieve |
+| Salesforce | Setup Audit Trail 记录配置类变更（保留 6 个月，可导出） | Change Set 的 validate/deploy 分离 |
+| Dataverse | 解决方案版本与分层可追溯到发布包 | 托管/非托管 + 发布者 |
+
+**建议（P1）**：要审计，但审计对象是「声明集快照」而非逐个 YAML。
+- `meta_change_log(id, version, actor, files[{path, sha256, diff_summary}], approved_by, published_at, rollback_of)` 由发布脚本自动写入，不靠人工登记；
+- 审批留在 PR 层（已有 git 评审），系统内只保留一条硬闸门：**未审批快照不可置为 active**；不要再造第二套审批工作流；
+- 与业务 `audit_log` 明确分工：前者记「谁把哪版声明推上生产」，后者记「谁改了哪条业务数据」。
+
+### 12.7 问题 7：AI Agent 的动作声明，我们缺什么
+
+| 字段 | MCP / OpenAI / Anthropic | Agentforce | 我们 action_runtime |
+|---|---|---|---|
+| 描述 | `description`（模型据此选工具）；OpenAI `strict:true` 强制遵循 schema | 动作来自 Flow/Apex/prompt/API，带自然语言说明 | 缺（只有 handler 引用） |
+| 输入 schema | MCP `inputSchema`；Anthropic `input_schema` | 动作输入映射 | 缺（permission 不是入参契约） |
+| 输出 schema | MCP `outputSchema`（可选）；结构化结果 | 输出存变量，可选是否允许 LLM 展示 | 缺 |
+| 副作用语义 | `readOnlyHint / destructiveHint / idempotentHint / openWorldHint` | 动作类型区分 | 缺（只有 tx/idempotency） |
+| 确认策略 | destructive 提示确认；MCP 用户交互模型要求支持人工介入 | 会话内确认 | 缺 |
+| 限流 | 平台侧分级限速（Stripe：live 100/s、sandbox 25/s、单端点 25/s 为业界参照） | — | 缺 |
+| 计量/成本 | Joule 托管运行时自带 metering（口径**待核**） | — | 缺 |
+| 暴露面 | 工具可被任意 client 调用 | 仅 subagent 内 | 缺（无 UI/agent/webhook 区分） |
+
+**建议（P0/P1）**：`action_runtime` 扩一个**声明闭集**，不含任何逻辑：
+
+```yaml
+- name: submit
+  description: 提交销售订单（人类与 LLM 共用）
+  input_schema: {...}        # JSON Schema，同时生成 OpenAPI / UI / Agent 工具清单
+  output_schema: {...}
+  side_effect: write         # read_only | write | destructive
+  confirmation: none         # none | required
+  rate_limit: {per_minute: 60, scope: user}
+  timeout_ms: 5000
+  exposure: [ui, agent]
+```
+
+- `confirmation: required` 必须由 Kernel 在 guard 阶段强制（返回 `E_CONFIRMATION_REQUIRED` + confirm_token），不能只靠前端弹窗——Dynamics 教训：客户端校验即假约束；
+- 三个 schema 字段同时是 OpenAPI 与 Agent 工具清单的唯一来源，避免出现第三份契约；
+- MCP 官方明确 annotations 只是 hints、默认不可信，因此 `side_effect` 必须由服务端实际行为兜底，不能仅声明。
+
+### 12.8 问题 8：异步长事务与补偿（Saga）
+
+| 能力 | Camunda / Temporal | 我们（outbox + 幂等键） |
+|---|---|---|
+| 投递保证 | 作业重试 + 状态持久化 | at-least-once + 幂等消费 |
+| 版本固定 | 新部署生成新版本，实例不自动迁移 | 无（运行中动作无版本概念） |
+| 补偿 | 补偿边界事件 + 补偿处理器，显式声明 | 无，失败靠人工/对账 |
+| 编排 | 显式流程定义 + job worker 按 type 订阅 | effects 同事务按 order |
+
+**差距 3 点**：① 执行的声明版本不可追溯；② 外部副作用失败后无自动反向动作；③ 跨动作 saga 无载体。
+**建议**：P1 补「执行快照」（receipt + `action_events` 记 `declaration_version`）；P2 补 `effects[].compensation: {action_ref}`，只允许 async effect 声明，语义 = 同幂等键的反向动作。**坚持正向恢复优先**：补偿只用于不可回滚的外部调用（扣款、发运），单库失败继续用事务回滚；不做 BPMN 引擎与任意步骤编排。
+
+### 12.9 缺口 → 优先级 → 落地形态 → spec 章节
+
+| # | 缺口 | 优先级 | 建议落地形态 | spec 章节 |
+|---|---|---|---|---|
+| 1 | 声明集版本化与 check-only 晋级 | P0 | `declaration_set` 快照 + active 指针 + `platform_check --strict` | §6 / §7 / §9 |
+| 2 | 动作描述与输入/输出 schema | P0 | `action_runtime` 增 `description/input_schema/output_schema`，派生 OpenAPI 与 Agent 清单 | §6 |
+| 3 | 执行版本可追溯 | P1 | receipt + `action_events` 记 `declaration_version` | §5.1 / §10 |
+| 4 | 动作级指标与事件 | P1 | `action_events` 表 + OTel 命名指标派生 | §10 |
+| 5 | 元数据变更审计与审批 | P1 | `meta_change_log` + 「未审批快照不可 active」 | §9 |
+| 6 | dry-run（L1/L2） | P1 | Kernel `dry_run` + 强制回滚，复用同一代码路径 | §8 |
+| 7 | side_effect / confirmation / rate_limit | P1 | `action_runtime` 闭集扩展；confirmation 由 guard 强制 | §6 / §5.3 |
+| 8 | 脚本逃生舱规范 | P1 | handler 视为注册单元：schema + 超时 + 只读边界，禁 inline | §4.1 / §5.4 |
+| 9 | 决策表升级路径 | P2 | `guards[].rules[]` + first-match 单输出，不引 DMN | §5.3 |
+| 10 | 补偿声明 | P2 | `effects[].compensation` 仅 async | §5.4 |
+| 11 | OpenAPI 全量由声明生成 | P2 | 从 input/output schema 派生，禁止手写 | spec 尚未定义（并入 §12 开放问题） |
+
+### 12.10 五个最容易做偏的地方
+
+1. dry-run 写成第二套校验逻辑 → 必须复用 Kernel，否则与真实执行漂移。
+2. 为「业务可维护」开放在线脚本编辑 → 只开放注册单元（我们无 Oracle 级 sandbox）。
+3. 决策表一步做 DMN 全语义（多 hit policy + 类型系统）→ 先 first-match 单输出。
+4. 用 `instance_id` 做指标标签 → 高基数打爆时序库，只进日志。
+5. 元数据审批再造工作流 → 与 PR 审批双轨，最终无人信；系统只做 active 指针硬闸门。
+
+### 12.11 本轮新增来源
+
+- **Oracle**：[Server Scripts（Groovy 三类脚本）](https://docs.oracle.com/en/cloud/saas/applications-common/24b/oacex/server-scripts.html)、[Groovy Scripting Reference 25C](https://docs.oracle.com/en/cloud/saas/applications-common/25c/cgsac/groovy-scripting-reference.pdf)、[Sandboxes 概览 25C](https://docs.oracle.com/en/cloud/saas/applications-common/25c/oaext/configuring-and-extending-applications.pdf)、[Application Composer 26B](https://docs.oracle.com/en/cloud/saas/applications-common/26b/oacex/configuring-applications-using-application-composer.pdf)、[定制生命周期（XML/MDS 沙箱，11g 旧版）](http://docs.oracle.com/cd/E29597_01/fusionapps.1111/e16691/fa-cust-extend-lifecycle.htm)
+- **NetSuite**：[project:deploy](https://docs.cloud.oracle.com/en/cloud/saas/netsuite/ns-online-help/section_156044636320.html)、[账号专有值校验](http://docs.oracle.com/en/cloud/saas/netsuite/ns-online-help/section_1528397245.html)、[SDF 安装脚本](http://docs.oracle.com/en/cloud/saas/netsuite/ns-online-help/section_1548438348.html)
+- **Workday**：[Business Process Framework](https://doc.workday.com/workday-education/en-us/course-manuals/hcm-core-for-administrators/business-process-framework.html)、[Calculated Fields](https://doc.workday.com/workday-education/en-us/course-manuals/workday-reporting/calculated-fields.html)、[CF FAQ](https://doc.workday.com/admin-guide/en-us/manage-workday/tenant-configuration/calculated-fields/faq--calculated-fields.html)
+- **Power Platform**：[Plug-ins（声明优先官方提示）](https://learn.microsoft.com/en-us/power-apps/developer/data-platform/plug-ins)、[Custom API](https://learn.microsoft.com/en-us/power-apps/developer/data-platform/custom-api)、[业务逻辑选型](https://learn.microsoft.com/en-us/power-apps/maker/data-platform/processes)、[解决方案分层](https://learn.microsoft.com/en-us/power-apps/maker/data-platform/solution-layers)、[解决方案 ALM 概念](https://learn.microsoft.com/en-us/power-platform/alm/solution-concepts-alm)、[解决方案生命周期](https://learn.microsoft.com/en-us/power-apps/maker/data-platform/solutions-overview)
+- **ServiceNow**：[Update Set 规划指南（官方文档仓库）](https://raw.githubusercontent.com/ServiceNow/ServiceNowDocs/yokohama/markdown/application-development/system-update-sets/get-started-update-sets.md)、[Decision Builder](https://raw.githubusercontent.com/ServiceNow/ServiceNowDocs/australia/markdown/build-workflows/workflow-studio/exploring-decision-builder.md)、[测试决策表](https://raw.githubusercontent.com/ServiceNow/ServiceNowDocs/australia/markdown/build-workflows/test-decision-table-in-decision-builder.md)、[AI Agent Studio（legacy）](https://www.servicenow.com/docs/r/intelligent-experiences/na-ai-agents.html)
+- **Salesforce**：[DeployResult.checkOnly](https://developer.salesforce.com/docs/atlas.en-us.248.0.api_meta.meta/api_meta/meta_deployresult.htm)、[CLI project deploy validate](https://developer.salesforce.com/docs/platform/salesforce-cli-reference/guide/cli_reference_project_deploy_validate.html)、[开发生命周期 PDF（Change Set）](https://resources.docs.salesforce.com/196/latest/en-us/sfdc/pdf/salesforce_development_lifecycle.pdf)、[安全指南 PDF（Setup Audit Trail）](https://resources.docs.salesforce.com/260/latest/en-us/sfdc/pdf/salesforce_security_impl_guide.pdf)、[Agentforce Actions](https://developer.salesforce.com/docs/ai/agentforce/guide/ascript-ref-actions.html)、[Agentforce 动作类型](https://developer.salesforce.com/docs/ai/agentforce/guide/get-started-actions.html)
+- **Camunda**：[Job workers（按 type 订阅）](https://docs.camunda.io/docs/components/concepts/job-workers/)、[Service tasks](https://docs.camunda.io/docs/components/modeler/bpmn/service-tasks/)、[8.10 版本化模型](https://docs.camunda.io/docs/reference/announcements-release-notes/8100/whats-new-in-810/)、[DMN 决策表](https://docs.camunda.io/docs/8.9/components/modeler/dmn/decision-table/)、[组件指标](https://docs.camunda.io/docs/self-managed/operational-guides/monitoring/metrics/)
+- **事件驱动自动化**：[Shopify Flow 基础（trigger/condition/action）](https://help.shopify.com/en/manual/shopify-flow/getting-started)、[Flow Triggers](https://help.shopify.com/en/manual/shopify-flow/reference/triggers)、[Stripe 幂等键](https://docs.stripe.com/api/idempotent_requests)、[Stripe 限流](https://docs.stripe.com/rate-limits)、[Stripe 错误与重试](https://docs.stripe.com/error-low-level)、[Zuora Workflow（含人工任务）](https://docs.zuora.com/en/zuora-platform/extensibility/workflow/workflow-overview)
+- **AI Agent 规范**：[MCP Tools（inputSchema/outputSchema/annotations）](https://modelcontextprotocol.io/specification/2025-11-25/server/tools)、[MCP 工具注解概念（四个 hint）](https://modelcontextprotocol.io/docs/concepts/tools)、[MCP 注解风险说明](https://blog.modelcontextprotocol.io/posts/2026-03-16-tool-annotations/)、[OpenAI Function calling（strict / parallel_tool_calls）](https://platform.openai.com/docs/guides/function-calling)、[Anthropic Tool use](https://platform.claude.com/docs/en/agents-and-tools/tool-use/overview)、[Anthropic Define tools（tool_choice）](https://platform.claude.com/docs/en/agents-and-tools/tool-use/define-tools)
+- **SAP AI / 观测规范**：[Joule Skills 与 Joule Studio](https://architecture.learning.sap.com/docs/golden-path/ai-golden-path/build-and-deliver/joule-skills)、[SAP AI Agent 架构（Joule Studio）](https://architecture.learning.sap.com/docs/ref-arch/219c07)、[OpenTelemetry 指标命名](https://opentelemetry.io/docs/specs/semconv/general/naming/)
+
+**待核清单**
+- SAP Change and Transport System（CTS）官方 Help 未抓取成功，transport request 的强制语义仅按业界通识表述，细节待核。
+- Oracle 25C 下跨环境迁移定制的现行路径（旧版为 XML/MDS + sandbox 导出 ZIP），以最新文档为准。
+- Camunda 8.x 的流程仿真能力与「实例版本固定」原文未取得正文，仅按版本化发布说明推断。
+- Dataverse Solution Checker、Joule 的 metering 计量口径、ServiceNow AI Agents 的动作确认/审批细节、Workday Extend 是否提供脚本位：均待核。
