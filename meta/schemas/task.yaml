@@ -314,6 +314,75 @@ states:
     seq: 11
 
 # 迁移表（§7.2 mermaid 18 条 + §9.13.4.2-3 取消出边 4 条 = 22 条）
+# [P3-2b 2026-11-23] 动作级迁移单一真源（spec §14）：由下方 rules 派生（无 action_ref 的对象，动作名取规则 id）。
+transitions:
+  - action: task_pending_to_ready
+    from: [pending]
+    to: ready
+  - action: task_pending_to_cancelled
+    from: [pending]
+    to: cancelled
+  - action: task_ready_to_claimed
+    from: [ready]
+    to: claimed
+  - action: task_ready_to_skipped
+    from: [ready]
+    to: skipped
+  - action: task_ready_to_cancelled
+    from: [ready]
+    to: cancelled
+  - action: task_claimed_to_in_progress
+    from: [claimed]
+    to: in_progress
+  - action: task_claimed_to_ready
+    from: [claimed]
+    to: ready
+  - action: task_claimed_to_cancelled
+    from: [claimed]
+    to: cancelled
+  - action: task_in_progress_to_waiting_approval
+    from: [in_progress]
+    to: waiting_approval
+  - action: task_waiting_approval_to_in_progress
+    from: [waiting_approval]
+    to: in_progress
+  - action: task_waiting_approval_to_done
+    from: [waiting_approval]
+    to: done
+  - action: task_waiting_approval_to_failed
+    from: [waiting_approval]
+    to: failed
+  - action: task_waiting_approval_to_cancelled
+    from: [waiting_approval]
+    to: cancelled
+  - action: task_in_progress_to_blocked
+    from: [in_progress]
+    to: blocked
+  - action: task_blocked_to_in_progress
+    from: [blocked]
+    to: in_progress
+  - action: task_in_progress_to_done
+    from: [in_progress]
+    to: done
+  - action: task_in_progress_to_failed
+    from: [in_progress]
+    to: failed
+  - action: task_in_progress_to_cancelled
+    from: [in_progress]
+    to: cancelled
+  - action: task_failed_to_ready
+    from: [failed]
+    to: ready
+  - action: task_failed_to_dead
+    from: [failed]
+    to: dead
+  - action: task_failed_to_cancelled
+    from: [failed]
+    to: cancelled
+  - action: task_dead_to_ready
+    from: [dead]
+    to: ready
+
 rules:
   - id: task_pending_to_ready
     name: 调度就绪

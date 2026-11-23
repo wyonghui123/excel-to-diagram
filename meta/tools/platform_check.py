@@ -277,33 +277,47 @@ def _status_enum_values(documents=None) -> Dict[str, List[str]]:
     return result
 
 
-def _missing_edges(rule: Dict[str, Any], transitions) -> List[str]:
+def _missing_edges(rule: Dict[str, Any], transitions,
+                   object_id: str = '') -> List[str]:
     """返回 rule 中无法由 transitions 派生的 (from, action→to) 描述。
 
-    对齐口径有两种：transition.action 等于 action_ref 的动词 / 全名，
-    或 transition.permission 等于 action_ref（当规则复用一个权限码给多个动作时，
-    如 engineering_change 的 submit / cancel 共用 `:create`）。
+    对齐口径有三种：transition.action 等于 action_ref 的动词 / 全名；
+    transition.permission 等于 action_ref（当规则复用一个权限码给多个动作时，
+    如 engineering_change 的 submit / cancel 共用 `:create`）；
+    规则未声明 action_ref 时（内部迁移），transition.action 等于规则 id
+    或其去掉 `<object_id>` 后缀的动词（如 `task_pending_to_ready` → `pending_to_ready`）。
     """
     action_ref = str(rule.get('action_ref') or '').strip()
     verb = action_ref.split(':')[-1] if action_ref else ''
+    rule_id = str(rule.get('id') or '')
     to_state = str(rule.get('to_state') or '')
     from_states = [str(state) for state in (rule.get('from_states') or [])]
 
-    if not action_ref:
-        return ['规则未声明 action_ref']
     if not from_states:
         return ['规则无 from_states（通配边无法用 transitions 表达）']
+
+    actions = {verb, action_ref} if action_ref else set()
+    if rule_id:
+        actions.add(rule_id)
+        suffix = '_' + object_id if object_id else ''
+        if suffix and rule_id.endswith(suffix):
+            actions.add(rule_id[:-len(suffix)])
+    actions.discard('')
+
+    if not actions:
+        return ['规则未声明 action_ref 且无 id（无法对齐 transitions）']
 
     missing: List[str] = []
     for from_state in from_states:
         found = any(
             transition.to_state == to_state
             and from_state in transition.from_states
-            and (transition.action in (verb, action_ref)
-                 or (transition.permission or '') == action_ref)
+            and (transition.action in actions
+                 or (action_ref and (transition.permission or '') == action_ref))
             for transition in transitions)
         if not found:
-            missing.append('{0} --{1}--> {2}'.format(from_state, verb or '?', to_state))
+            missing.append('{0} --{1}--> {2}'.format(from_state, verb or rule_id or '?',
+                                                       to_state))
     return missing
 
 
@@ -348,7 +362,7 @@ def collect_transitions() -> List[Dict[str, str]]:
             backlog_edges += sum(len(r.get('from_states') or []) or 1 for r in rules)
             continue
         for rule in rules:
-            missing = _missing_edges(rule, transitions)
+            missing = _missing_edges(rule, transitions, object_id)
             if missing:
                 issues.append(_issue(
                     'transitions', WARN, object_id, str(rule.get('id') or '?'),

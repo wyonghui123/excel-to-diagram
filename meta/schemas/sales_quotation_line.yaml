@@ -701,6 +701,15 @@ states:
   - {code: closed, label: 已关闭, category: terminal, seq: 20}
   - {code: cancelled, label: 已取消, category: terminal, seq: 30}
 
+# [P3-2b 2026-11-23] 动作级迁移单一真源（spec §14）：由下方 rules 派生（无 action_ref 的对象，动作名取规则 id）。
+transitions:
+  - action: close
+    from: [open]
+    to: closed
+  - action: cancel
+    from: [open]
+    to: cancelled
+
 rules:
   - id: close_sales_quotation_line
     name: 关闭报价行

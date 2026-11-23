@@ -947,6 +947,21 @@ fields:
 
 # 状态迁移：draft→active、active→closed、active→terminated、closed→active（受控重开）。
 # terminated 为终态（无出边）；不给 draft→closed / closed→terminated 等跨级转换。
+# [P3-2b 2026-11-23] 动作级迁移单一真源（spec §14）：由下方 rules 派生（无 action_ref 的对象，动作名取规则 id）。
+transitions:
+  - action: activate
+    from: [draft]
+    to: active
+  - action: close
+    from: [active]
+    to: closed
+  - action: terminate
+    from: [active]
+    to: terminated
+  - action: reopen
+    from: [closed]
+    to: active
+
 rules:
   - id: activate_purchase_contract
     name: 审批生效

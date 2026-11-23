@@ -457,8 +457,8 @@ effects:
 | 项 | 状态 |
 |---|---|
 | 一致性校验 | `platform_check --transitions`（并入 `--strict`；派生不一致 / 状态不在枚举内 / 未迁移均只 WARN） |
-| 已声明 transitions 的对象 | 62 个（原 12 个手工 + 50 个由 `rules` 批量派生，一次性脚本写完即弃） |
-| 剩余台账 | 6 个对象 / 约 51 条边：configuration、purchase_contract、sales_contract、sales_quotation、sales_quotation_line、task —— 其 rules 无 `action_ref`，需先决定是否补（补即引入权限校验语义），不自动生成 |
+| 已声明 transitions 的对象 | 68 个（12 个手工 + 50 个 `rules` 批量派生 + 6 个无 `action_ref` 对象按规则 id 派生） |
+| 剩余台账 | 0（`platform_check --transitions` 无 backlog WARN） |
 | 执行侧 | `meta/core/transition_service.py`：guard → CAS → effect（支持 `extra_sets`），CAS 冲突抛 `E_STATE_CONFLICT` |
 | 试点域 | `inventory_adjustment.release / post / cancel` 状态写入全部改走 TransitionService，冲突映射既有错误码 |
 | 第二域 | `engineering_change.submit / approve / reject / cancel / apply` 接入；`apply` 保留「已应用幂等返回」语义 |
@@ -469,6 +469,7 @@ effects:
 | 批量声明 | 50 个对象一次性从 `rules` 派生 transitions（184 条边），声明层对未接入对象不改变运行行为 |
 | 第七批（handler） | `customer_invoice.submit / cancel`（红字 draft→posted 仍为创建期直写）、`vendor_invoice.submit / post / cancel`、`consignment_consumption.reverse`（备注保留 COALESCE 语义）接入；CAS 冲突分别映射 `INVOICE_STATE_INVALID` / `VI_STATE_INVALID` / `CONSIGN_STATE_INVALID` |
 | 第八批（口径统一 + 接入） | `work_order.start→accept / pause→hold / resume / resolve_event→resolve` 接入 CAS；resolve 规则补 `New`（实现与测试长期允许从 New 直接解决）。`supplier_negotiation.award` 允许 `closed / evaluating`（与 supplier_award 实现一致），supplier_award 改走 CAS 并保留 `CONCURRENT_AWARD`(409) |
+| 第九批（声明收口） | configuration / purchase_contract / sales_contract / sales_quotation / sales_quotation_line / task 共 6 对象 / 51 边补齐 transitions（动作名取规则 id，心跳改名 `task_pending_to_ready` 等）；`platform_check` 对齐口径新增第三种：规则无 `action_ref` 时按规则 id / 去对象后缀匹配 transition.action（不引入权限语义） |
 | 跳过（规则与实现不一致，需先统一口径） | `inventory_count.submit`（auto-approve 直跳 approved）、`case_intake` 回写 service_request（规则 close 仅 completed）、`shipment` / `receipt`（unified 与 legacy 双路径，状态由 `advance_milestone` 派生） |
 | 未做 | 其余 handler 的 `UPDATE status` 尚未切换；事件投递仍由各域自处理 |
 

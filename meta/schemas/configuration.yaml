@@ -491,6 +491,24 @@ states:
     category: terminal
     seq: 5
 
+# [P3-2b 2026-11-23] 动作级迁移单一真源（spec §14）：由下方 rules 派生（无 action_ref 的对象，动作名取规则 id）。
+transitions:
+  - action: solve
+    from: [draft, invalid]
+    to: solved
+  - action: invalidate
+    from: [draft]
+    to: invalid
+  - action: reopen
+    from: [invalid]
+    to: draft
+  - action: freeze
+    from: [solved]
+    to: frozen
+  - action: supersede
+    from: [solved, frozen]
+    to: superseded
+
 rules:
   - id: solve_configuration
     name: 求解完成

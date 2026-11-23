@@ -1306,6 +1306,33 @@ states:
   - {code: cancelled, label: 已取消, category: terminal, seq: 70}
 
 # 状态迁移只表达「谁能在什么状态下迁移」，不承载权限。
+# [P3-2b 2026-11-23] 动作级迁移单一真源（spec §14）：由下方 rules 派生（无 action_ref 的对象，动作名取规则 id）。
+transitions:
+  - action: submit_quotation
+    from: [draft]
+    to: submitted
+  - action: accept_quotation
+    from: [submitted]
+    to: accepted
+  - action: reject_quotation
+    from: [submitted]
+    to: rejected
+  - action: withdraw_quotation
+    from: [submitted]
+    to: draft
+  - action: expire_quotation
+    from: [submitted]
+    to: expired
+  - action: cancel_quotation
+    from: [draft, submitted]
+    to: cancelled
+  - action: revise_quotation
+    from: [draft, submitted, accepted]
+    to: revised
+  - action: renew_quotation
+    from: [submitted, accepted, expired]
+    to: submitted
+
 rules:
   - id: submit_quotation
     name: 提交报价
