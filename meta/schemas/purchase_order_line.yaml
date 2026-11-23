@@ -52,6 +52,15 @@ audit:
       - updated_at
       - fulfillment_status
       - fulfillment_derived_at
+      # [P4-6] 派生回写列：金额由定价/汇总动作触发（unit_price 保留审计）
+      - net_amount
+      - tax_base_amount
+      - tax_rate_percent
+      - tax_amount
+      - gross_amount
+      - header_discount_amount
+      - header_surcharge_amount
+      - non_recoverable_tax_amount
   delete:
     enabled: true
     fields: business_only

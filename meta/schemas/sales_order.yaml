@@ -87,6 +87,18 @@ audit:
       - fulfillment_derived_at
       - contact_name_text
       - contact_phone_text
+      # [P4-6] 派生回写列：金额/定价结果由行汇总与定价动作触发
+      - net_amount
+      - tax_amount
+      - gross_amount
+      - header_discount_amount
+      - header_surcharge_amount
+      - price_list_id
+      - pricing_procedure_id
+      - pricing_status
+      - exchange_rate
+      - exchange_rate_type
+      - exchange_rate_date
   delete:
     enabled: true
     fields: business_only

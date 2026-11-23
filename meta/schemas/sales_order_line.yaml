@@ -55,6 +55,14 @@ audit:
       - fulfillment_status
       # FR-011：派生时间戳同理，不重复记账
       - fulfillment_derived_at
+      # [P4-6] 派生回写列：金额由定价/折扣/汇总动作触发（unit_price 保留审计）
+      - net_amount
+      - tax_base_amount
+      - tax_rate_percent
+      - tax_amount
+      - gross_amount
+      - header_discount_amount
+      - header_surcharge_amount
   delete:
     enabled: true
     fields: business_only

@@ -371,3 +371,9 @@ audit:
   update:
     enabled: true
     fields: changed_only
+    exclude:
+      - id
+      - created_at
+      - updated_at
+      # [P4-6] 派生回写列：处置数量由处置动作触发
+      - qty_dispositioned
