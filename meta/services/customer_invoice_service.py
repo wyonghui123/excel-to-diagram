@@ -35,7 +35,7 @@ from meta.core.rounding import (
     normalize_decimals,
     round_amount,
 )
-from meta.core.transition_service import TransitionConflict, TransitionService
+from meta.core.state_action import apply_state
 from meta.services.invoice_pricing_adapter import (
     resolve_billing_pricing_mode,
     validate_pricing_mode,
@@ -1612,7 +1612,7 @@ class CustomerInvoiceService:
                 header.get('document_type_id'))['document_role']
             if role == DOCUMENT_CATEGORY_INVOICE and not self._is_red(header):
                 self._assert_lines_available(lines)
-            self._apply_status(header, 'submit', STATUS_SUBMITTED)
+            self._apply_status(header, 'submit')
         return {'id': int(invoice_id), 'status': STATUS_SUBMITTED}
 
     def cancel(self, invoice_id: Any) -> Dict[str, Any]:
@@ -1622,7 +1622,7 @@ class CustomerInvoiceService:
                 raise CustomerInvoiceError(
                     '仅草稿 / 已提交发票可取消', field_name='status',
                     rule='INVOICE_STATE_INVALID')
-            self._apply_status(header, 'cancel', STATUS_CANCELLED)
+            self._apply_status(header, 'cancel')
         return {'id': int(invoice_id), 'status': STATUS_CANCELLED}
 
     def post(self, invoice_id: Any,
@@ -1672,7 +1672,7 @@ class CustomerInvoiceService:
                     field_name='document_type_id',
                     rule='INVOICE_DEBIT_BILLED_WRITEBACK_FORBIDDEN')
 
-            self._apply_status(header, 'post', STATUS_POSTED, extra_sets={
+            self._apply_status(header, 'post', extra_sets={
                 'posting_date': post_date,
                 'net_amount': self._db_value(totals['net_amount']),
                 'tax_amount': self._db_value(totals['tax_amount']),
@@ -3159,23 +3159,19 @@ class CustomerInvoiceService:
         return {'net_amount': float(net), 'tax_amount': float(tax),
                 'gross_amount': float(gross)}
 
-    def _apply_status(self, header: Dict[str, Any], action: str,
-                      to_state: str,
+    def _apply_status(self, header: Dict[str, Any], action: str, *,
                       extra_sets: Optional[Dict[str, Any]] = None) -> None:
-        """[P3-2b] 提交 / 过账 / 取消走 TransitionService（guard → CAS）。
+        """[P4-0] 提交 / 过账 / 取消统一走 apply_state（读状态 → guard → CAS）。
 
         红字发票创建时由 draft 直接置 posted，不在声明状态机内，
         仍由 `_write_status` 写入（见 create_red_invoice）。
         """
-        try:
-            TransitionService(self.ds, 'customer_invoice', HEADER_TABLE).apply(
-                action, header['id'],
-                from_state=str(header.get('status') or ''),
-                to_state=to_state, extra_sets=extra_sets)
-        except TransitionConflict as error:
-            raise CustomerInvoiceError(
+        apply_state(
+            self.ds, 'customer_invoice', HEADER_TABLE, action, header['id'],
+            extra_fields=extra_sets,
+            error_factory=lambda error: CustomerInvoiceError(
                 '发票状态已被并发修改，请刷新后重试', field_name='status',
-                rule='INVOICE_STATE_INVALID') from error
+                rule='INVOICE_STATE_INVALID'))
 
     def _write_status(self, invoice_id: Any, status: str) -> None:
         self.ds.execute(
