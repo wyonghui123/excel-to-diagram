@@ -36,10 +36,18 @@ ALLOWED_KEYS = frozenset({
     'description', 'idempotent',
     # [P4-2 2026-11-23] 通用执行器所需的声明（spec §5 G4 / §9 T1/T2）
     'extra_fields', 'reason_codes', 'reason_required', 'gate',
+    # [P4-3 2026-11-23] 校验 / 派生分离（spec §9 T3）
+    'validations', 'determinations',
 })
 
 #: gate 条件允许的运算符（受限表达式：只做字段比较，不允许 eval / 函数调用）
 GATE_OPS = frozenset({'eq', 'ne', 'in', 'not_in', 'is_null', 'not_null'})
+
+#: validations（拒绝型）在 gate 运算符基础上增加大小比较
+VALIDATION_OPS = GATE_OPS | frozenset({'gt', 'gte', 'lt', 'lte'})
+
+#: determinations（派生型）允许的纯算术算子；不使用表达式字符串，禁止 eval
+DETERMINATION_OPS = frozenset({'copy', 'add', 'sub', 'mul', 'div'})
 
 
 class TransitionError(ValueError):
@@ -61,6 +69,10 @@ class Transition:
     reason_codes: Tuple[str, ...] = ()
     reason_required: bool = False
     gate: Tuple[Dict[str, Any], ...] = ()
+    #: [P4-3 T3] 拒绝型校验：不满足即拒绝（只读 pending 数据，不改库）
+    validations: Tuple[Dict[str, Any], ...] = ()
+    #: [P4-3 T3] 派生型计算：按序写入 CAS，不允许拒绝
+    determinations: Tuple[Dict[str, Any], ...] = ()
     source: str = ''
 
     def matches(self, from_state: Any, action: str) -> bool:
@@ -75,20 +87,21 @@ def _as_tuple(value: Any) -> Tuple[str, ...]:
     return (str(value),)
 
 
-def _parse_gate(where: str, raw: Any) -> Tuple[Dict[str, Any], ...]:
-    """解析声明式门控（受限表达式）：只允许 `{field, op, value}` 的合取。
+def _parse_conditions(where: str, raw: Any, key: str,
+                      ops: frozenset) -> Tuple[Dict[str, Any], ...]:
+    """解析声明式条件（受限表达式）：只允许 `{field, op, value}` 的合取。
 
-    刻意不支持任意表达式字符串：门控必须能被静态校验、可被 UI 解释，
-    并且不能引入 eval 注入面。
+    刻意不支持任意表达式字符串：条件必须能被静态校验、可被 UI 解释，
+    并且不能引入 eval 注入面。gate / validations 共用同一结构。
     """
     if raw in (None, ''):
         return ()
     if not isinstance(raw, (list, tuple)):
-        raise TransitionError('{0}: gate 必须是条件列表'.format(where))
+        raise TransitionError('{0}: {1} 必须是条件列表'.format(where, key))
 
     conditions: List[Dict[str, Any]] = []
     for index, condition in enumerate(raw):
-        item_where = '{0}.gate[{1}]'.format(where, index)
+        item_where = '{0}.{1}[{2}]'.format(where, key, index)
         if not isinstance(condition, dict):
             raise TransitionError('{0}: 条件必须是映射'.format(item_where))
         unknown = set(condition) - {'field', 'op', 'value'}
@@ -99,9 +112,9 @@ def _parse_gate(where: str, raw: Any) -> Tuple[Dict[str, Any], ...]:
         op = str(condition.get('op') or 'eq').strip()
         if not field:
             raise TransitionError('{0}: 缺少 field'.format(item_where))
-        if op not in GATE_OPS:
+        if op not in ops:
             raise TransitionError('{0}: op 取值必须是 {1}'.format(
-                item_where, '/'.join(sorted(GATE_OPS))))
+                item_where, '/'.join(sorted(ops))))
         if op in ('is_null', 'not_null'):
             value = None
         else:
@@ -110,6 +123,42 @@ def _parse_gate(where: str, raw: Any) -> Tuple[Dict[str, Any], ...]:
             value = condition['value']
         conditions.append({'field': field, 'op': op, 'value': value})
     return tuple(conditions)
+
+
+def _parse_gate(where: str, raw: Any) -> Tuple[Dict[str, Any], ...]:
+    return _parse_conditions(where, raw, 'gate', GATE_OPS)
+
+
+def _parse_determinations(where: str, raw: Any) -> Tuple[Dict[str, Any], ...]:
+    """解析派生计算：`{field, op, inputs}`，按声明顺序执行（不用表达式字符串）。"""
+    if raw in (None, ''):
+        return ()
+    if not isinstance(raw, (list, tuple)):
+        raise TransitionError('{0}: determinations 必须是列表'.format(where))
+
+    items: List[Dict[str, Any]] = []
+    for index, item in enumerate(raw):
+        item_where = '{0}.determinations[{1}]'.format(where, index)
+        if not isinstance(item, dict):
+            raise TransitionError('{0}: 项必须是映射'.format(item_where))
+        unknown = set(item) - {'field', 'op', 'inputs'}
+        if unknown:
+            raise TransitionError('{0}: 未知键 {1}'.format(
+                item_where, ', '.join(sorted(unknown))))
+        field = str(item.get('field') or '').strip()
+        op = str(item.get('op') or '').strip()
+        inputs = _as_tuple(item.get('inputs'))
+        if not field:
+            raise TransitionError('{0}: 缺少 field'.format(item_where))
+        if op not in DETERMINATION_OPS:
+            raise TransitionError('{0}: op 取值必须是 {1}'.format(
+                item_where, '/'.join(sorted(DETERMINATION_OPS))))
+        if not inputs:
+            raise TransitionError('{0}: inputs 不能为空'.format(item_where))
+        if op == 'copy' and len(inputs) != 1:
+            raise TransitionError('{0}: copy 只接受 1 个 input'.format(item_where))
+        items.append({'field': field, 'op': op, 'inputs': inputs})
+    return tuple(items)
 
 
 def _parse_item(object_id: str, where: str, item: Any) -> Transition:
@@ -140,6 +189,9 @@ def _parse_item(object_id: str, where: str, item: Any) -> Transition:
         reason_codes=_as_tuple(item.get('reason_codes')),
         reason_required=bool(item.get('reason_required')),
         gate=_parse_gate(where, item.get('gate')),
+        validations=_parse_conditions(where, item.get('validations'),
+                                      'validations', VALIDATION_OPS),
+        determinations=_parse_determinations(where, item.get('determinations')),
         source=where,
     )
 
@@ -235,6 +287,22 @@ def validate_schema(object_id: str, transitions: Sequence[Transition],
                 if condition['field'] not in allowed_fields:
                     problems.append('{0}: gate 引用未声明字段 {1}'.format(
                         transition.source, condition['field']))
+            for condition in transition.validations:
+                if condition['field'] not in allowed_fields:
+                    problems.append('{0}: validations 引用未声明字段 {1}'.format(
+                        transition.source, condition['field']))
+            for item in transition.determinations:
+                for field in (item['field'],) + tuple(item['inputs']):
+                    if field not in allowed_fields:
+                        problems.append('{0}: determinations 引用未声明字段 {1}'.format(
+                            transition.source, field))
+        # 同一字段既手写又派生会导致静默覆盖，声明期直接拒绝
+        derived = {item['field'] for item in transition.determinations}
+        for field in transition.extra_fields:
+            if field in derived:
+                problems.append(
+                    '{0}: 字段 {1} 同时出现在 extra_fields 与 determinations'.format(
+                        transition.source, field))
         if transition.reason_codes and not transition.reason_required:
             problems.append('{0}: 声明 reason_codes 时必须 reason_required: true'.format(
                 transition.source))

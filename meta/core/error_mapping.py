@@ -1,0 +1,122 @@
+# -*- coding: utf-8 -*-
+"""[P4-3 2026-11-23] 错误码 → HTTP 状态映射（spec-bo-generalization-p4 §5 G6）。
+
+问题：错误码散落在 30+ 服务里，新增错误码若忘记映射，API 层会静默回落 500。
+做法：映射表集中在本模块，platform_check 用 AST 扫描 `meta/services` 中出现的
+错误码，覆盖率不足 100% 直接报 ERROR（不是运行时才发现的 500）。
+
+新增错误码的流程：先在服务里使用，再把它登记到本表并选定状态码。
+"""
+from __future__ import annotations
+
+import ast
+from pathlib import Path
+from typing import Dict, Iterable, List, Set
+
+#: 未登记错误码的回落状态（仅作运行时兜底；检查器要求覆盖率为 100%）
+DEFAULT_HTTP_STATUS = 500
+
+#: 错误码 → HTTP 状态（唯一映射表；新增错误码必须登记）
+KNOWN_HTTP_STATUS: Dict[str, int] = {
+    # 平台通用
+    'INVALID_ARGUMENT': 400,
+    'NOT_FOUND': 404,
+    'E_TRANSITION_NOT_ALLOWED': 409,
+    'E_STATE_CONFLICT': 409,
+    'E_RECORD_NOT_FOUND': 404,
+    'E_TRANSITION_GATE_FAILED': 409,
+    'E_REASON_REQUIRED': 400,
+    'E_REASON_INVALID': 400,
+    'E_VALIDATION_FAILED': 400,
+    'E_EFFECT_NOT_IMPLEMENTED': 500,
+    # 认证 / 权限
+    'unauthorized': 401,
+    'token_expired': 401,
+    'token_blacklisted': 401,
+    'stale_session': 401,
+    'forbidden': 403,
+    'auth_service_error': 500,
+    'ORG_NOT_RESOLVED': 400,
+    # 配置域
+    'CONFIG_CONFLICT': 409,
+    'CONFIG_INCOMPLETE': 400,
+    'CONFIG_INVALID_VALUE': 400,
+    'CONFIG_PRICE_MISSING': 400,
+    'CONFIG_VERSION_MISMATCH': 409,
+    # 字段策略 / 层级
+    'FIELD_NOT_EDITABLE': 409,
+    'field_not_writable_in_state': 409,
+    'field_set_unknown': 400,
+    'invalid_params': 400,
+    'OBJECT_NOT_CREATABLE': 403,
+    'OBJECT_NOT_UPDATABLE': 403,
+    'OBJECT_NOT_DELETABLE': 403,
+    'OBJECT_NOT_FOUND': 404,
+    'PARENT_FIELD_IMMUTABLE': 409,
+    'HAS_CHILDREN': 409,
+    'STATE_MACHINE_VIOLATION': 409,
+    # 单据动作
+    'DOCUMENT_NUMBER_UNAVAILABLE': 503,
+    'TO_APPROVE_FAILED': 500,
+    'TO_REJECT_FAILED': 500,
+    'TRS_CREATE_FAILED': 500,
+    'TRS_POST_FAILED': 500,
+    'TRS_CANCEL_FAILED': 500,
+    'VI_ACTION_FAILED': 500,
+    'VI_NOT_FOUND': 404,
+}
+
+#: 扫描时视为「错误码」的关键字参数名
+CODE_KEYWORDS = frozenset({
+    'code', 'error_code', 'fallback_code', 'domain_code', 'unexpected_code',
+    'missing_id_code',
+})
+
+
+def http_status_for(code: str) -> int:
+    """错误码 → HTTP 状态；未登记回落 DEFAULT_HTTP_STATUS。"""
+    return KNOWN_HTTP_STATUS.get(str(code), DEFAULT_HTTP_STATUS)
+
+
+def collect_service_codes(services_dir: Path) -> Dict[str, List[str]]:
+    """AST 扫描服务代码中的错误码（关键字参数 + 类属性 `code`）。
+
+    返回 {code: [file:line, ...]}；语法错误的文件跳过（由 lint 负责）。
+    """
+    found: Dict[str, List[str]] = {}
+    for path in sorted(Path(services_dir).rglob('*.py')):
+        try:
+            tree = ast.parse(path.read_text(encoding='utf-8'))
+        except (OSError, SyntaxError):
+            continue
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Call):
+                for keyword in node.keywords:
+                    if keyword.arg in CODE_KEYWORDS and isinstance(
+                            keyword.value, ast.Constant) and isinstance(
+                            keyword.value.value, str):
+                        found.setdefault(keyword.value.value, []).append(
+                            '{0}:{1}'.format(path.as_posix(), node.lineno))
+            elif isinstance(node, ast.ClassDef):
+                for stmt in node.body:
+                    if not isinstance(stmt, ast.Assign):
+                        continue
+                    if not isinstance(stmt.value, ast.Constant) or not isinstance(
+                            stmt.value.value, str):
+                        continue
+                    for target in stmt.targets:
+                        if isinstance(target, ast.Name) and target.id == 'code':
+                            found.setdefault(stmt.value.value, []).append(
+                                '{0}:{1}'.format(path.as_posix(), stmt.lineno))
+    return found
+
+
+def missing_codes(codes: Iterable[str]) -> Set[str]:
+    """返回未登记在映射表内的错误码集合（覆盖率检查用）。"""
+    return {code for code in codes if code not in KNOWN_HTTP_STATUS}
+
+
+__all__ = [
+    'CODE_KEYWORDS', 'DEFAULT_HTTP_STATUS', 'KNOWN_HTTP_STATUS',
+    'collect_service_codes', 'http_status_for', 'missing_codes',
+]

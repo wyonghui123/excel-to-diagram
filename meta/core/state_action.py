@@ -35,6 +35,10 @@ CODE_REASON_REQUIRED = 'E_REASON_REQUIRED'
 CODE_REASON_INVALID = 'E_REASON_INVALID'
 #: effect 声明为 enforced 但平台没有对应执行器
 CODE_EFFECT_NOT_IMPLEMENTED = 'E_EFFECT_NOT_IMPLEMENTED'
+#: [P4-3 T3] validations 不满足（拒绝型，不落库）
+CODE_VALIDATION_FAILED = 'E_VALIDATION_FAILED'
+#: [P4-3 T3] determinations 计算失败（缺值 / 除零）
+CODE_DETERMINATION_FAILED = 'E_DETERMINATION_FAILED'
 
 
 def _fetch_row(data_source, table: str, columns: Iterable[str],
@@ -85,6 +89,86 @@ def _gate_failure(gate, row: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
     return None
 
 
+def _compare(op: str, actual: Any, value: Any) -> bool:
+    """单条条件判定（gate / validations 共用；大小比较按数值优先）。"""
+    if op == 'eq':
+        return actual == value
+    if op == 'ne':
+        return actual != value
+    if op == 'in':
+        return actual in (value or ())
+    if op == 'not_in':
+        return actual not in (value or ())
+    if op == 'is_null':
+        return actual in (None, '')
+    if op == 'not_null':
+        return actual not in (None, '')
+    if actual in (None, ''):
+        return False
+    try:
+        left, right = float(actual), float(value)
+    except (TypeError, ValueError):
+        left, right = str(actual), str(value)
+    if op == 'gt':
+        return left > right
+    if op == 'gte':
+        return left >= right
+    if op == 'lt':
+        return left < right
+    if op == 'lte':
+        return left <= right
+    return False
+
+
+def _validation_failure(validations, pending: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
+    """返回第一条不满足的 validations 条件；全部满足返回 None。"""
+    for condition in validations or ():
+        if not _compare(condition['op'], pending.get(condition['field']),
+                        condition['value']):
+            return condition
+    return None
+
+
+def _apply_determinations(determinations,
+                          pending: Mapping[str, Any]) -> Dict[str, Any]:
+    """按声明顺序计算派生字段；结果以字段 id 为键返回（调用方转物理列）。"""
+    results: Dict[str, Any] = {}
+    merged = dict(pending)
+    for item in determinations or ():
+        inputs = [merged.get(name) for name in item['inputs']]
+        if item['op'] == 'copy':
+            value = inputs[0]
+        else:
+            try:
+                numbers = [float(value) for value in inputs]
+            except (TypeError, ValueError):
+                raise TransitionConflict(
+                    '派生字段 {0} 的输入不是数值: {1}'.format(
+                        item['field'], item['inputs']),
+                    code=CODE_DETERMINATION_FAILED)
+            if item['op'] == 'add':
+                value = sum(numbers)
+            elif item['op'] == 'sub':
+                value = numbers[0] - sum(numbers[1:])
+            elif item['op'] == 'mul':
+                result = 1.0
+                for number in numbers:
+                    result *= number
+                value = result
+            else:  # div
+                if any(number == 0 for number in numbers[1:]):
+                    raise TransitionConflict(
+                        '派生字段 {0} 除数为 0'.format(item['field']),
+                        code=CODE_DETERMINATION_FAILED)
+                result = numbers[0]
+                for number in numbers[1:]:
+                    result /= number
+                value = result
+        results[item['field']] = value
+        merged[item['field']] = value
+    return results
+
+
 def _resolve_effects(transition, effect_handlers: Optional[Mapping[str, Callable]],
                      extra_effects: Iterable[Callable[[], Any]]) -> list:
     """按声明顺序解析 effect 执行器；enforced 却缺执行器时拒绝（防静默失效）。"""
@@ -114,11 +198,17 @@ def apply_state(data_source, object_type: str, table: str, action: str,
                 error_factory: Optional[Callable[[TransitionConflict], Exception]] = None,
                 status_column: str = 'status',
                 updated_at_column: Optional[str] = 'updated_at',
-                dry_run: bool = False) -> Dict[str, Any]:
-    """按声明执行一次状态迁移；返回执行计划 / 迁移结果。"""
+                dry_run: bool = False,
+                transitions: Optional[Iterable[Any]] = None) -> Dict[str, Any]:
+    """按声明执行一次状态迁移；返回执行计划 / 迁移结果。
+
+    `transitions` 仅供一致性测试 / 脚手架显式注入声明；生产调用传 None，
+    由 TransitionService 从 YAML 加载（避免第二处真源）。
+    """
     service = TransitionService(
         data_source, object_type, table,
-        status_column=status_column, updated_at_column=updated_at_column)
+        status_column=status_column, updated_at_column=updated_at_column,
+        transitions=tuple(transitions) if transitions is not None else None)
 
     try:
         # 先读当前状态，再按 action + 状态解析声明
@@ -130,19 +220,23 @@ def apply_state(data_source, object_type: str, table: str, action: str,
                 '{0} 未声明 transitions，无法执行 {1}'.format(object_type, action),
                 action=action, from_state=from_state)
 
-        # [P4-2 T2] 声明式门控：条件字段需再读一次（同事务，开销可忽略）
-        if transition.gate:
-            gate_fields = [condition['field'] for condition in transition.gate]
+        # [P4-2 T2 / P4-3 T3] 一次读齐门控 / 校验 / 派生所需字段（同事务）
+        needed = [condition['field'] for condition in transition.gate]
+        needed += [condition['field'] for condition in transition.validations]
+        for item in transition.determinations:
+            needed.extend(item['inputs'])
+        if needed:
             row = _fetch_row(data_source, table,
-                             [status_column] + gate_fields, record_id)
-            failed = _gate_failure(transition.gate, row)
-            if failed is not None:
-                raise TransitionConflict(
-                    '门控未满足: {0} {1} {2!r}（实际 {3!r}）'.format(
-                        failed['field'], failed['op'], failed['value'],
-                        row.get(failed['field'])),
-                    action=action, from_state=from_state,
-                    code=CODE_GATE_FAILED)
+                             [status_column] + needed, record_id)
+
+        failed = _gate_failure(transition.gate, row)
+        if failed is not None:
+            raise TransitionConflict(
+                '门控未满足: {0} {1} {2!r}（实际 {3!r}）'.format(
+                    failed['field'], failed['op'], failed['value'],
+                    row.get(failed['field'])),
+                action=action, from_state=from_state,
+                code=CODE_GATE_FAILED)
 
         # [P4-2 T1] 状态原因码：声明了原因必须给出且落在取值域内
         if transition.reason_required:
@@ -157,6 +251,24 @@ def apply_state(data_source, object_type: str, table: str, action: str,
                     code=CODE_REASON_INVALID, action=action,
                     from_state=from_state)
 
+        # [P4-3 T3] determinations 先算（派生），validations 后判（拒绝，不落库）
+        pending = dict(row)
+        pending.update(extra_fields or {})
+        derived = _apply_determinations(transition.determinations, pending)
+        pending.update(derived)
+
+        invalid = _validation_failure(transition.validations, pending)
+        if invalid is not None:
+            raise TransitionConflict(
+                '校验未通过: {0} {1} {2!r}（实际 {3!r}）'.format(
+                    invalid['field'], invalid['op'], invalid['value'],
+                    pending.get(invalid['field'])),
+                action=action, from_state=from_state,
+                code=CODE_VALIDATION_FAILED)
+
+        merged_fields = dict(extra_fields or {})
+        merged_fields.update(derived)
+
         # [P4-2 T7] dry_run 只返回计划：不 CAS、不执行 effects、不投递事件
         if dry_run:
             return {
@@ -165,7 +277,8 @@ def apply_state(data_source, object_type: str, table: str, action: str,
                 'action': action,
                 'from_state': '' if from_state is None else str(from_state),
                 'to_state': transition.to_state,
-                'extra_fields': dict(extra_fields or {}),
+                'extra_fields': merged_fields,
+                'determinations': derived,
                 'effects': list(transition.effects),
                 'reason_code': reason_code,
                 'dry_run': True,
@@ -173,7 +286,7 @@ def apply_state(data_source, object_type: str, table: str, action: str,
 
         scheduled = _resolve_effects(transition, effect_handlers, effects)
         return service.apply(action, record_id, from_state=from_state,
-                             extra_sets=extra_fields, effects=scheduled)
+                             extra_sets=merged_fields, effects=scheduled)
     except TransitionConflict as exc:
         if error_factory is not None:
             raise error_factory(exc)
@@ -181,6 +294,7 @@ def apply_state(data_source, object_type: str, table: str, action: str,
 
 
 __all__ = [
-    'CODE_EFFECT_NOT_IMPLEMENTED', 'CODE_GATE_FAILED',
-    'CODE_REASON_INVALID', 'CODE_REASON_REQUIRED', 'apply_state',
+    'CODE_DETERMINATION_FAILED', 'CODE_EFFECT_NOT_IMPLEMENTED',
+    'CODE_GATE_FAILED', 'CODE_REASON_INVALID', 'CODE_REASON_REQUIRED',
+    'CODE_VALIDATION_FAILED', 'apply_state',
 ]

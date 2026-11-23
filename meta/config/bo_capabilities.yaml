@@ -1,0 +1,92 @@
+# [P4-3 2026-11-23] BO 类型模型与能力矩阵（spec-bo-generalization-p4 §3 单一来源）
+#
+# 为什么单独声明：类型决定能力。检查器、脚手架、通用执行器都读这一份，
+# 禁止在 Python 里写死「某类型允许/禁止什么」；新增类型只改这里。
+#
+# 解析口径：
+#   · categories 按对象 YAML `semantics.category` 的**原值**匹配（优先）；
+#   · 未命中时按 models_enums.SEMANTICS_CATEGORY_ALIASES 归一后再匹配，
+#     保证 transactional / configuration 等别名与运行期读取层同口径；
+#   · 未命中任何类型 = 未分类（G6 报 ERROR，新 BO 必须显式分类）。
+#
+# constraints 为可执行约束（检查器按 id 实现判定逻辑）；未识别的约束键
+# 在加载期报错，避免「写了但没人执行」的假声明。
+version: 1
+
+types:
+  - id: document_header
+    label: 单据头
+    categories: [business_document, business_object, shipment_anchor, receipt_anchor, internal_anchor]
+    capabilities:
+      state_machine: required
+      lines: optional
+      posting: optional
+      generic_crud: restricted
+      events: state
+    constraints:
+      # §3 约束 2：声明 routes/规则的单据必须能落到 document.state_field + transitions
+      rules_require_document: true
+
+  - id: document_line
+    label: 单据行
+    categories: [business_document_line]
+    capabilities:
+      state_machine: forbidden
+      lines: none
+      posting: none
+      generic_crud: via_header
+      events: none
+    constraints:
+      # §3 约束 3：行对象随头，禁止独立状态机与动作
+      forbid_transitions: true
+      forbid_action_runtime: true
+
+  - id: master_data
+    label: 主数据
+    categories: [core_entity, master_data]
+    capabilities:
+      state_machine: optional
+      lines: none
+      posting: none
+      generic_crud: allowed
+      events: change
+    constraints:
+      # §3 约束 4：主数据状态机只允许 active / inactive（停用不删除）
+      allowed_status_values: [active, inactive]
+
+  - id: transaction
+    label: 交易/流水
+    categories: [transactional, fact]
+    capabilities:
+      state_machine: forbidden
+      lines: none
+      posting: none
+      generic_crud: readonly
+      events: posting
+    constraints:
+      # §3 约束 1：只追加；更正靠反向记录，不允许更新型状态迁移
+      forbid_transitions: true
+
+  - id: config
+    label: 配置
+    categories: [business_config, configuration]
+    capabilities:
+      state_machine: optional
+      lines: none
+      posting: none
+      generic_crud: allowed
+      events: published
+    constraints:
+      # §3 约束 5：发布流只允许 draft → published → archived，且必须投递状态事件
+      allowed_flows: [[draft, published], [published, archived]]
+      required_effects: [event]
+
+  - id: support
+    label: 系统/辅助
+    categories: [system_entity, auxiliary, security_entity, meta_object, relationship, test]
+    capabilities:
+      state_machine: forbidden
+      lines: none
+      posting: none
+      generic_crud: internal
+      events: none

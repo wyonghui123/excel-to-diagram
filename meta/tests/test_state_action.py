@@ -194,3 +194,80 @@ def test_declared_effect_executor_runs_after_transition(ds, monkeypatch):
     assert calls == ['audit']
     assert fixtures.status_of(ds) == 'submitted'
 
+
+# ---------------------------------------------------------------- P4-3 T3
+# validations（拒绝型）/ determinations（派生型）分离。
+
+PRICED_TABLE = fixtures.PRICED_TABLE
+
+
+@pytest.fixture()
+def priced_ds(monkeypatch):
+    monkeypatch.setattr('meta.core.table_name_validator.validate_table_name',
+                        lambda name: name)
+    monkeypatch.setattr(bo_status_event, '_contract_registry',
+                        EventContractRegistry)
+    connection = fixtures.new_priced_connection()
+    yield connection
+    connection.close()
+
+
+def _priced_transition(**kwargs):
+    return (Transition(object_type=BO_ID, action='post',
+                       from_states=('draft',), to_state='posted', **kwargs),)
+
+
+def test_determinations_are_computed_and_written(priced_ds):
+    transitions = _priced_transition(determinations=(
+        {'field': 'amount', 'op': 'mul', 'inputs': ('qty', 'price')},))
+
+    result = apply_state(priced_ds, BO_ID, PRICED_TABLE, 'post', 1,
+                         transitions=transitions)
+
+    assert result['to_state'] == 'posted'
+    assert fixtures.amount_of(priced_ds) == pytest.approx(7.0)
+
+
+def test_dry_run_reports_determinations_without_writing(priced_ds):
+    transitions = _priced_transition(determinations=(
+        {'field': 'amount', 'op': 'mul', 'inputs': ('qty', 'price')},))
+
+    plan = apply_state(priced_ds, BO_ID, PRICED_TABLE, 'post', 1,
+                       transitions=transitions, dry_run=True)
+
+    assert plan['determinations'] == pytest.approx({'amount': 7.0})
+    assert fixtures.amount_of(priced_ds) is None
+
+
+def test_validation_failure_rejects_without_writing(priced_ds):
+    transitions = _priced_transition(validations=(
+        {'field': 'qty', 'op': 'gte', 'value': 10},))
+
+    with pytest.raises(TransitionConflict) as excinfo:
+        apply_state(priced_ds, BO_ID, PRICED_TABLE, 'post', 1,
+                    transitions=transitions)
+
+    assert excinfo.value.code == 'E_VALIDATION_FAILED'
+    assert fixtures.priced_status_of(priced_ds) == 'draft'
+
+
+def test_validation_passes_when_condition_holds(priced_ds):
+    transitions = _priced_transition(validations=(
+        {'field': 'qty', 'op': 'gte', 'value': 1},))
+
+    result = apply_state(priced_ds, BO_ID, PRICED_TABLE, 'post', 1,
+                         transitions=transitions)
+
+    assert result['to_state'] == 'posted'
+
+
+def test_determination_with_non_numeric_input_is_rejected(priced_ds):
+    transitions = _priced_transition(determinations=(
+        {'field': 'amount', 'op': 'mul', 'inputs': ('qty', 'status')},))
+
+    with pytest.raises(TransitionConflict) as excinfo:
+        apply_state(priced_ds, BO_ID, PRICED_TABLE, 'post', 1,
+                    transitions=transitions)
+
+    assert excinfo.value.code == 'E_DETERMINATION_FAILED'
+

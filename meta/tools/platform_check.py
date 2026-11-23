@@ -38,10 +38,16 @@ from typing import Any, Dict, Iterable, List, Optional
 ERROR = 'ERROR'
 WARN = 'WARN'
 MECHANISMS = ('schema', 'seeds', 'db', 'subscriptions', 'actions', 'policy',
-              'transitions')
+              'transitions', 'taxonomy', 'errors')
 
 #: 不依赖运行库的静态检查项（--strict 发布闸门使用）
-_STATIC_MECHANISMS = ('schema', 'actions', 'policy', 'transitions')
+_STATIC_MECHANISMS = ('schema', 'actions', 'policy', 'transitions', 'taxonomy',
+                      'errors')
+
+#: [P4-3] 存量问题基线：命中的 ERROR 降级为 WARN（只减不增）。
+#: 新增对象 / 新增条目不会命中基线，仍按 ERROR 阻断。
+BASELINE_PATH = (Path(__file__).resolve().parents[1]
+                 / 'config' / 'platform_baseline.json')
 
 #: 执行期已真正落地的策略字段；未列入者在声明时产生 WARN，
 #: 防止把「只声明未执行」误当成安全控制（见 spec §13.1 / §14）。
@@ -178,9 +184,9 @@ def collect_actions() -> List[Dict[str, str]]:
                 '修正 handler 的 module:function 引用'))
         if not declaration.reason:
             issues.append(_issue(
-                'actions', WARN, declaration.action_ref, 'reason',
+                'actions', ERROR, declaration.action_ref, 'reason',
                 '带 handler 的动作未说明为何不能通用执行',
-                '补 reason 字段；纯状态动作可删除 handler 交给通用执行器（P4-3 升 ERROR）'))
+                '补 reason 字段；纯状态动作可删除 handler 交给通用执行器'))
 
     # [P4-2] 通用动作必须能命中 transitions 的 (action) 声明
     from meta.core.transition_engine import TransitionError, load_transitions
@@ -402,8 +408,8 @@ def collect_transitions() -> List[Dict[str, str]]:
                 field_ids=field_ids.get(object_id),
                 effect_names=allowed_effects):
             issues.append(_issue(
-                'transitions', WARN, object_id, 'enum', problem,
-                '状态值 / extra_fields / gate / effects 必须与声明一致'))
+                'transitions', ERROR, object_id, 'enum', problem,
+                '状态值 / extra_fields / gate / validations / determinations / effects 必须与声明一致'))
 
     backlog: List[str] = []
     backlog_edges = 0
@@ -420,21 +426,220 @@ def collect_transitions() -> List[Dict[str, str]]:
             missing = _missing_edges(rule, transitions, object_id)
             if missing:
                 issues.append(_issue(
-                    'transitions', WARN, object_id, str(rule.get('id') or '?'),
+                    'transitions', ERROR, object_id, str(rule.get('id') or '?'),
                     'state_transition 无法由顶层 transitions 派生: {0}'.format(
                         '; '.join(missing)),
                     '在 YAML 顶层补齐 transitions（动作级单一真源）'))
 
     if backlog:
         issues.append(_issue(
-            'transitions', WARN, '<platform>', 'backlog',
+            'transitions', ERROR, '<platform>', 'backlog',
             '{0} 个对象 / 约 {1} 条边尚未迁到顶层 transitions'.format(
                 len(backlog), backlog_edges),
             '按对象逐步迁移；迁移后 rules 降为派生（spec §14）'))
     return issues
 
 
-def collect(mechanisms: Iterable[str] = MECHANISMS) -> List[Dict[str, str]]:
+def _document_status_values(data: Dict[str, Any]) -> List[str]:
+    """返回单个对象 status 字段的枚举值。"""
+    for field in data.get('fields') or []:
+        if isinstance(field, dict) and field.get('id') == 'status':
+            return [
+                str(item.get('value'))
+                for item in (field.get('enum_values') or [])
+                if isinstance(item, dict) and item.get('value') not in (None, '')
+            ]
+    return []
+
+
+def _transition_flows(data: Dict[str, Any]) -> List[tuple]:
+    """返回对象 transitions 声明的 (from, to) 边列表。"""
+    flows: List[tuple] = []
+    for item in data.get('transitions') or []:
+        if not isinstance(item, dict):
+            continue
+        raw_from = item.get('from')
+        sources = raw_from if isinstance(raw_from, (list, tuple)) else [raw_from]
+        for source in sources:
+            if source not in (None, ''):
+                flows.append((str(source), str(item.get('to'))))
+    return flows
+
+
+def collect_taxonomy() -> List[Dict[str, str]]:
+    """[P4-3 G6] BO 类型模型约束（规则唯一来源：meta/config/bo_capabilities.yaml）。
+
+    校验项：
+      · 类型配置本身合法（未知能力列 / 未知约束键在加载期报错）；
+      · 每个对象必须显式分类，且 category 在能力矩阵内；
+      · 类型声明的约束（append-only / 行对象禁状态机 / 主数据两态 /
+        配置发布流 / 单据规则需 document + transitions）。
+    """
+    from meta.core.bo_capabilities import (
+        CapabilityConfigError, type_for_category, validate_config)
+
+    problems = validate_config()
+    if problems:
+        return [_issue('taxonomy', ERROR, '<platform>', 'bo_capabilities', problem,
+                       '修正 meta/config/bo_capabilities.yaml') for problem in problems]
+
+    issues: List[Dict[str, str]] = []
+    for data in _schema_documents():
+        object_id = str(data['id'])
+        category = str((data.get('semantics') or {}).get('category') or '').strip()
+        try:
+            type_def = type_for_category(category)
+        except CapabilityConfigError as exc:
+            issues.append(_issue('taxonomy', ERROR, '<platform>', 'bo_capabilities',
+                                 str(exc), '修正 meta/config/bo_capabilities.yaml'))
+            return issues
+
+        if type_def is None:
+            issues.append(_issue(
+                'taxonomy', ERROR, object_id, 'category',
+                '缺少或未知 semantics.category: {0!r}'.format(category),
+                '在对象 YAML 声明 semantics.category，并在能力矩阵登记该取值'))
+            continue
+
+        transitions = [item for item in (data.get('transitions') or [])
+                       if isinstance(item, dict)]
+        if type_def.flag('forbid_transitions') and transitions:
+            issues.append(_issue(
+                'taxonomy', ERROR, object_id, 'transitions',
+                '{0} 类型禁止声明 transitions（只追加 / 随头）'.format(type_def.label),
+                '删除 transitions，改由反向记录或头对象驱动'))
+
+        if type_def.flag('forbid_action_runtime') and data.get('action_runtime'):
+            issues.append(_issue(
+                'taxonomy', ERROR, object_id, 'action_runtime',
+                '{0} 类型禁止独立动作'.format(type_def.label),
+                '把动作挂到单据头对象'))
+
+        allowed_states = type_def.constraints.get('allowed_status_values')
+        if allowed_states:
+            declared_states = set(_document_status_values(data))
+            extra = sorted(declared_states - {str(item) for item in allowed_states})
+            if extra:
+                issues.append(_issue(
+                    'taxonomy', ERROR, object_id, 'status_enum',
+                    '{0} 状态只允许 {1}，出现 {2}'.format(
+                        type_def.label,
+                        '/'.join(str(item) for item in allowed_states),
+                        ', '.join(extra)),
+                    '停用不删除；主数据状态回到 active/inactive 两态'))
+
+        allowed_flows = type_def.constraints.get('allowed_flows')
+        if allowed_flows:
+            allowed = {(str(item[0]), str(item[1])) for item in allowed_flows}
+            illegal = sorted({flow for flow in _transition_flows(data)
+                              if flow not in allowed})
+            if illegal:
+                issues.append(_issue(
+                    'taxonomy', ERROR, object_id, 'allowed_flows',
+                    '{0} 状态迁移只允许 {1}，出现 {2}'.format(
+                        type_def.label,
+                        ', '.join('{0}→{1}'.format(*item) for item in sorted(allowed)),
+                        ', '.join('{0}→{1}'.format(*item) for item in illegal)),
+                    '按发布流声明 transitions；其余迁移改为新版本记录'))
+
+        required_effects = type_def.constraints.get('required_effects') or []
+        for transition in transitions:
+            effects = {str(item) for item in (transition.get('effects') or [])}
+            missing = [effect for effect in required_effects if effect not in effects]
+            if missing:
+                issues.append(_issue(
+                    'taxonomy', ERROR, object_id,
+                    'transitions.{0}.effects'.format(transition.get('action') or '?'),
+                    '{0} 迁移必须声明 effects: {1}'.format(
+                        type_def.label, ', '.join(missing)),
+                    '补 effects 声明，保证发布事件可被消费'))
+
+        if type_def.flag('rules_require_document'):
+            rules = [rule for rule in (data.get('rules') or [])
+                     if isinstance(rule, dict)
+                     and str(rule.get('type') or rule.get('rule_type') or '').lower()
+                     == 'state_transition'
+                     and str(rule.get('state_field') or 'status') == 'status']
+            state_field = (data.get('document') or {}).get('state_field')
+            if rules and not (state_field and transitions):
+                issues.append(_issue(
+                    'taxonomy', ERROR, object_id, 'document',
+                    '声明了 state_transition 规则，但缺少 document.state_field 或 transitions',
+                    '补齐 document 六件套与顶层 transitions（单一真源）'))
+    return issues
+
+
+def collect_error_codes() -> List[Dict[str, str]]:
+    """[P4-3 G6] 服务中出现的错误码必须在 error_mapping 内（覆盖率 100%）。"""
+    from meta.core.error_mapping import collect_service_codes, missing_codes
+
+    services_dir = Path(__file__).resolve().parents[1] / 'services'
+    found = collect_service_codes(services_dir)
+    issues: List[Dict[str, str]] = []
+    for code in sorted(missing_codes(found)):
+        locations = ', '.join(found[code][:2])
+        issues.append(_issue(
+            'errors', ERROR, '<platform>', code,
+            '错误码未登记 HTTP 映射: {0}'.format(locations),
+            '在 meta/core/error_mapping.KNOWN_HTTP_STATUS 登记状态码'))
+    return issues
+
+
+def _issue_key(issue: Dict[str, str]) -> str:
+    return '{0}|{1}|{2}'.format(issue['mechanism'], issue['bo'], issue['item'])
+
+
+def load_baseline(path: Optional[Path] = None) -> List[str]:
+    """读取存量基线（缺失 = 空基线）。"""
+    target = Path(path) if path else BASELINE_PATH
+    if not target.exists():
+        return []
+    try:
+        data = json.loads(target.read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return []
+    entries = data.get('entries') if isinstance(data, dict) else data
+    return [str(item) for item in entries or []]
+
+
+def save_baseline(issues: Iterable[Dict[str, str]],
+                  path: Optional[Path] = None) -> Path:
+    """把当前 ERROR 写入基线（只允许减少，不允许新增未登记项）。"""
+    target = Path(path) if path else BASELINE_PATH
+    entries = sorted({_issue_key(issue) for issue in issues
+                      if issue['level'] == ERROR})
+    payload = {
+        'version': 1,
+        'description': '平台静态检查存量问题基线（P4-3 起）；新增问题不得加入本文件',
+        'entries': entries,
+    }
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + '\n',
+                      encoding='utf-8')
+    return target
+
+
+def _apply_baseline(issues: List[Dict[str, str]],
+                    baseline: Optional[Iterable[str]] = None
+                    ) -> List[Dict[str, str]]:
+    """基线内的 ERROR 降级为 WARN（并标注存量），其余保持不变。"""
+    known = set(baseline if baseline is not None else load_baseline())
+    if not known:
+        return issues
+    result: List[Dict[str, str]] = []
+    for issue in issues:
+        if issue['level'] == ERROR and _issue_key(issue) in known:
+            downgraded = dict(issue)
+            downgraded['level'] = WARN
+            downgraded['message'] = issue['message'] + '（存量，基线豁免）'
+            result.append(downgraded)
+        else:
+            result.append(issue)
+    return result
+
+
+def collect(mechanisms: Iterable[str] = MECHANISMS, *,
+            apply_baseline: bool = True) -> List[Dict[str, str]]:
     selected = set(mechanisms)
     issues: List[Dict[str, str]] = []
     if 'schema' in selected:
@@ -443,6 +648,10 @@ def collect(mechanisms: Iterable[str] = MECHANISMS) -> List[Dict[str, str]]:
         issues.extend(collect_policies())
     if 'transitions' in selected:
         issues.extend(collect_transitions())
+    if 'taxonomy' in selected:
+        issues.extend(collect_taxonomy())
+    if 'errors' in selected:
+        issues.extend(collect_error_codes())
 
     handle = None
     need_db = selected & {'seeds', 'db', 'subscriptions'}
@@ -460,7 +669,7 @@ def collect(mechanisms: Iterable[str] = MECHANISMS) -> List[Dict[str, str]]:
     finally:
         if handle is not None:
             handle.close()
-    return issues
+    return _apply_baseline(issues) if apply_baseline else issues
 
 
 def _collect_declaration_set() -> List[Dict[str, str]]:
@@ -487,8 +696,14 @@ def _parse_args(argv: Optional[List[str]]) -> argparse.Namespace:
                         help='执行策略字段是否已落地（未落地为 WARN）')
     parser.add_argument('--transitions', action='store_true',
                         help='rules[].state_transition ↔ 顶层 transitions 派生一致性')
+    parser.add_argument('--taxonomy', action='store_true',
+                        help='BO 类型模型 / 能力矩阵约束')
+    parser.add_argument('--errors', action='store_true',
+                        help='服务错误码 HTTP 映射覆盖率')
     parser.add_argument('--strict', action='store_true',
-                        help='静态闸门：schema + actions + policy + transitions + active 声明集一致性（不依赖 DB）')
+                        help='静态闸门：schema + actions + policy + transitions + taxonomy + errors + active 声明集一致性（不依赖 DB）')
+    parser.add_argument('--write-baseline', action='store_true',
+                        help='把当前 ERROR 写入存量基线（meta/config/platform_baseline.json）')
     parser.add_argument('--all', action='store_true', help='等价于全部打开')
     parser.add_argument('--json', action='store_true', help='JSON 输出（CI 用）')
     return parser.parse_args(argv)
@@ -503,10 +718,17 @@ def main(argv: Optional[List[str]] = None) -> int:
     if args.all or not selected:
         selected = list(MECHANISMS)
 
+    if args.write_baseline:
+        issues = collect(selected, apply_baseline=False)
+        target = save_baseline(issues)
+        print('已写入基线: {0}（ERROR 条目 {1}）'.format(
+            target, len(load_baseline(target))))
+        return 0
+
     issues = collect(selected)
     if args.strict:
         selected.append('declaration_set')
-        issues.extend(_collect_declaration_set())
+        issues.extend(_apply_baseline(_collect_declaration_set()))
     errors = [i for i in issues if i['level'] == ERROR]
 
     if args.json:

@@ -53,3 +53,37 @@ def outbox_rows(connection):
 
 def outbox_count(connection):
     return connection.execute(_OUTBOX_COUNT_SQL).fetchone()[0]
+
+
+# ---------------------------------------------------------------- P4-3 T3
+# validations / determinations 需要数值列，单独一张表避免影响既有夹具。
+
+PRICED_TABLE = 'demo_priced'
+
+_PRICED_DDL = (
+    'CREATE TABLE {0} (id INTEGER PRIMARY KEY, status TEXT, '
+    'qty REAL, price REAL, amount REAL, updated_at TEXT)'.format(PRICED_TABLE)
+)
+_PRICED_SEED = (
+    "INSERT INTO {0} (id, status, qty, price) VALUES (1, 'draft', 2, 3.5)".format(
+        PRICED_TABLE)
+)
+_AMOUNT_SQL = 'SELECT amount FROM {0} WHERE id = ?'.format(PRICED_TABLE)
+_STATUS_SQL_PRICED = 'SELECT status FROM {0} WHERE id = ?'.format(PRICED_TABLE)
+
+
+def new_priced_connection():
+    """内存库：带 qty / price / amount 的对象表 + outbox 表。"""
+    connection = sqlite3.connect(':memory:')
+    connection.execute(_PRICED_DDL)
+    connection.execute(_PRICED_SEED)
+    ensure_outbox_table(connection)
+    return connection
+
+
+def amount_of(connection, entity_id=1):
+    return connection.execute(_AMOUNT_SQL, (entity_id,)).fetchone()[0]
+
+
+def priced_status_of(connection, entity_id=1):
+    return connection.execute(_STATUS_SQL_PRICED, (entity_id,)).fetchone()[0]
