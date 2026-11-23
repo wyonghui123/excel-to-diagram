@@ -63,6 +63,9 @@ def test_order_is_deterministic():
 
 def test_handlers_are_importable():
     for declaration in load_declarations():
+        # [P4-2] 无 handler 的动作由通用执行器接管（目标态/门控来自 transitions）
+        if declaration.is_generic:
+            continue
         assert callable(resolve_handler(declaration.handler_ref))
 
 

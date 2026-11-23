@@ -699,7 +699,6 @@ import_export:
 # 回执 new_status 为归位依据。
 action_runtime:
   - action_ref: requisition.approve
-    handler: meta.services.demand_entry_decision:requisition_approve_handler
     description: "采购申请审批通过（submitted → approved，回执 new_status=approved）"
     permission: requisition:approve
     governance: audit
@@ -717,7 +716,6 @@ action_runtime:
         message: {type: string}
 
   - action_ref: requisition.reject
-    handler: meta.services.demand_entry_decision:requisition_reject_handler
     description: "采购申请驳回（submitted → rejected，回执 new_status=rejected）"
     permission: requisition:reject
     governance: audit

@@ -8,7 +8,7 @@ before_action 修改的入参由随后的持久化链路消费，状态机规则
 受管范围:
   service_request / requisition —— crud_create 补单号；crud_update 且 status
     目标为 submitted 时补号 + 免审批直落；需审批时在 after_action 落一条
-    `tasks(type=approval)`（S7 / S-D5，决策动作见 demand_entry_decision）
+    `tasks(type=approval)`（S7 / S-D5，决策动作为声明式 approve / reject）
   service_request_line          —— crud_create / crud_update 的行级必填
 其余对象与动作零开销短路。
 

@@ -13,7 +13,9 @@ from meta.tests.shared import transition_event_fixtures as fixtures
 BO_ID = 'demo'
 TRANSITIONS = (Transition(object_type=BO_ID, action='submit',
                           from_states=('draft',), to_state='submitted',
-                          extra_fields=('code',)),)
+                          extra_fields=('code',)),
+               Transition(object_type=BO_ID, action='approve',
+                          from_states=('draft',), to_state='submitted'),)
 
 
 def _fake_meta():
@@ -56,11 +58,22 @@ def test_generic_execute_returns_kernel_receipt_and_applies_extra_fields(ds):
 
 
 def test_generic_execute_rejects_illegal_edge(ds):
-    result = generic_action.execute(ds, BO_ID, 'approve', {'id': 1})
+    result = generic_action.execute(ds, BO_ID, 'close', {'id': 1})
 
     assert result['success'] is False
     assert result['code'] == 'E_TRANSITION_NOT_ALLOWED'
     assert fixtures.status_of(ds) == 'draft'
+
+
+def test_generic_execute_is_noop_when_status_already_target(ds):
+    """已是声明目标态时重复执行返回成功（审批任务重试不会报错）。"""
+    assert generic_action.execute(ds, BO_ID, 'submit', {'id': 1})['success'] is True
+
+    result = generic_action.execute(ds, BO_ID, 'approve', {'id': 1})
+
+    assert result['success'] is True
+    assert result['data']['new_status'] == 'submitted'
+    assert fixtures.status_of(ds) == 'submitted'
 
 
 def test_generic_execute_reports_missing_id(ds):

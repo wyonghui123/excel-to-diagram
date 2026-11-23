@@ -677,7 +677,6 @@ import_export:
 # 回执 new_status 为归位依据。
 action_runtime:
   - action_ref: service_request.approve
-    handler: meta.services.demand_entry_decision:service_request_approve_handler
     description: "服务请求审批通过（submitted → approved，回执 new_status=approved）"
     permission: service_request:approve
     governance: audit
@@ -695,7 +694,6 @@ action_runtime:
         message: {type: string}
 
   - action_ref: service_request.reject
-    handler: meta.services.demand_entry_decision:service_request_reject_handler
     description: "服务请求驳回（submitted → rejected，回执 new_status=rejected）"
     permission: service_request:reject
     governance: audit

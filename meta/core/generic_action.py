@@ -27,6 +27,7 @@ from meta.core.action_kernel import (
 )
 from meta.core.meta_repository import MetaRepository, MetaRepositoryError
 from meta.core.state_action import apply_state
+from meta.core import transition_engine
 from meta.core.transition_engine import find_transition
 from meta.core.transition_service import TransitionConflict
 
@@ -51,6 +52,15 @@ def _extra_values(transition, params: Mapping[str, Any],
         elif column in params:
             values[column] = params[column]
     return values
+
+
+def _is_declared_target(object_type: str, action: str, status: str) -> bool:
+    """当前状态是否已是该动作某个声明边的目标（幂等 no-op 判定，只读声明）。"""
+    for candidate in transition_engine.load_transitions().get(object_type, ()):
+        if (candidate.action == action
+                and str(candidate.to_state) == str(status)):
+            return True
+    return False
 
 
 def execute(data_source, object_type: str, action: str,
@@ -80,6 +90,14 @@ def execute(data_source, object_type: str, action: str,
         from_state = record.get('status')
         transition = find_transition(object_type, from_state, action)
         if transition is None:
+            # [P4-2] 与既有 handler 的幂等语义一致：当前状态已是该动作的声明目标时，
+            # 重复执行按成功 no-op 返回（审批任务重试不会因目标态已达成而报错）。
+            if from_state not in (None, '') and _is_declared_target(
+                    object_type, action, from_state):
+                return success(
+                    {'new_status': from_state, 'object_type': object_type,
+                     'id': target_id},
+                    '状态已是 {0}（幂等）'.format(from_state))
             return failure(
                 '当前状态 {0} 不允许执行 {1}'.format(from_state or '空', action),
                 'E_TRANSITION_NOT_ALLOWED')

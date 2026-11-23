@@ -16,7 +16,8 @@
   · requisition 在本里程碑没有治理配置载体（审批开关属 M3 的法人对/组织对配置），
     一律视为免审批。
   · 需要审批时落 `tasks(type=approval)`（S7 / S-D5），决策回写走
-    `demand_entry_decision`；任务与单据状态迁移分开：本服务只建待办，不改单据状态。
+    `service_request.approve / reject` 声明式动作（通用执行器按 transitions 执行）；
+    任务与单据状态迁移分开：本服务只建待办，不改单据状态。
 """
 
 import logging
