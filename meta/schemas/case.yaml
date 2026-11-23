@@ -938,6 +938,8 @@ audit:
       - id
       - created_at
       - updated_at
+      # [P4-6] 并发版本列由 CAS 自增，不单独审计
+      - doc_version
       # [P4-6] 派生回写列：由案件行/动作触发，事实源在父动作审计
       - total_qty
       - total_amount

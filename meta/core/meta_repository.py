@@ -175,10 +175,14 @@ class MetaRepository:
 
     def update_allowed(self, record_id: Any,
                        values: Mapping[str, Any], *,
-                       audit: bool = True) -> bool:
+                       audit: bool = True,
+                       expected_version: Any = None,
+                       version_column: Optional[str] = None) -> bool:
         """按 YAML 声明字段更新一行；未声明列直接报错。
 
         [P4-5b] 默认按对象 `audit.update.*` 写字段级审计（写前读旧值）。
+        [P4-6] 传 `expected_version` + `version_column` 时按行版本 CAS，
+        并把版本列自增 1；返回 False 表示版本冲突 / 记录不存在。
         """
         data = self._normalize(values, allow_system=True)
         if not data:
@@ -187,9 +191,15 @@ class MetaRepository:
         tracking = self._tracking(CRUD_UPDATE) if audit else None
         if tracking is not None and tracking.enabled:
             old_row = self.fetch(record_id)
+        cas = version_column is not None and expected_version is not None
         assignments = ', '.join('{0} = ?'.format(name) for name in data)
+        if cas:
+            assignments += ', {0} = COALESCE({0}, 0) + 1'.format(version_column)
         sql = 'UPDATE {0} SET {1} WHERE id = ?'.format(self.table, assignments)
         params = list(data.values()) + [record_id]
+        if cas:
+            sql += ' AND {0} = ?'.format(version_column)
+            params.append(expected_version)
         condition, extra = tenant_condition(self.table, self.ds,
                                             self._tenant_id)
         if condition:

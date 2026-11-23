@@ -278,12 +278,10 @@ class CaseService:
         """乐观锁更新 cases（doc_version+1）；冲突抛 CASE_CONFLICT。"""
         version = int(case_row.get('doc_version') or 1)
         fields.setdefault('updated_at', _now())
-        assigns = ', '.join('{0} = ?'.format(key) for key in fields)
-        params = list(fields.values()) + [case_row.get('id'), version]
-        cursor = self._ds.execute(
-            'UPDATE cases SET {0}, doc_version = doc_version + 1 '
-            'WHERE id = ? AND doc_version = ?'.format(assigns), params)
-        if not getattr(cursor, 'rowcount', 0):
+        updated = MetaRepository(self._ds, 'case').update_allowed(
+            case_row.get('id'), fields,
+            expected_version=version, version_column='doc_version')
+        if not updated:
             raise CaseError(
                 'CASE_CONFLICT',
                 '案件并发冲突（doc_version={0}）'.format(version))

@@ -128,7 +128,6 @@
     "raw_sql|case_service|_recompute_line_dispositioned",
     "raw_sql|case_service|_recompute_totals",
     "raw_sql|case_service|_update_action",
-    "raw_sql|case_service|_update_case",
     "raw_sql|case_service|execute_action",
     "raw_sql|change_event_archive|_log_archive_action",
     "raw_sql|condition_permission_service|create_rule",
