@@ -19,6 +19,7 @@ import json
 from datetime import date, timedelta
 from typing import Any, Dict, List, Optional
 
+from meta.core.meta_repository import MetaRepository
 from meta.core.number_sequence_engine import NumberSequenceEngine
 from meta.core.transition_service import TransitionConflict, TransitionService
 from meta.services.supplier_compare_service import (
@@ -903,19 +904,22 @@ def create_po_drafts(ds, negotiation: Dict[str, Any],
             raise SupplierSourcingError(
                 'PO_CURRENCY_REQUIRED',
                 '供应商 {0} 的授标结果缺少币种，无法生成采购订单'.format(supplier_id))
-        cursor = ds.execute(
-            'INSERT INTO purchase_orders (order_no, order_date, status, '
-            ' supplier_party_id, org_id, purchase_org_id, currency_id, '
-            ' payment_term_id, incoterm_code, description, created_by, '
-            ' created_at, updated_at) '
-            'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-            [order_no, order_date, 'draft', supplier_id, purchase_org_id,
-             purchase_org_id, currency_id,
-             negotiation.get('default_payment_term_id'),
-             negotiation.get('incoterm_code'),
-             '由询价 {0} 授标生成'.format(negotiation.get('negotiation_no')),
-             user_id, stamp, stamp])
-        order_id = _inserted_id(cursor)
+        order_id = MetaRepository(ds, 'purchase_order').insert({
+            'order_no': order_no,
+            'order_date': order_date,
+            'status': 'draft',
+            'supplier_party_id': supplier_id,
+            'org_id': purchase_org_id,
+            'purchase_org_id': purchase_org_id,
+            'currency_id': currency_id,
+            'payment_term_id': negotiation.get('default_payment_term_id'),
+            'incoterm_code': negotiation.get('incoterm_code'),
+            'description': '由询价 {0} 授标生成'.format(
+                negotiation.get('negotiation_no')),
+            'created_by': user_id,
+            'created_at': stamp,
+            'updated_at': stamp,
+        })
         po_ids.append(order_id)
 
         for seq, row in enumerate(rows, start=1):
