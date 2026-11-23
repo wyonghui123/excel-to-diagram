@@ -267,11 +267,18 @@ class InventoryAdjustmentService:
                 entries, source, allow_non_unrestricted=True,
                 allow_blocked_batch=True,
                 bypass_posting_block=bypass_posting_block)
-            self.ds.execute(
-                'UPDATE %s SET status = ?, posted_by = ?, posted_at = ?, '
-                'updated_at = ? WHERE id = ?' % ADJ_TABLE,
-                [STATUS_POSTED, _user_name(user_info), _now(), _now(),
-                 header['id']])
+            # [P3-2b] 状态写入统一走 TransitionService（CAS 从读取时的状态）
+            try:
+                TransitionService(self.ds, 'inventory_adjustment', ADJ_TABLE).apply(
+                    'post', header['id'], from_state=status,
+                    to_state=STATUS_POSTED,
+                    extra_sets={'posted_by': _user_name(user_info),
+                                'posted_at': _now()})
+            except TransitionConflict as error:
+                raise InventoryError(
+                    INV_ADJ_STATE_INVALID, str(error),
+                    {'adjustment_id': adjustment_id, 'status': status}
+                ) from error
             if serial_ready:
                 self._register_serials(header['id'])
 
@@ -391,10 +398,16 @@ class InventoryAdjustmentService:
                 {'adjustment_id': adjustment_id,
                  'status': header['status']})
         with self.ds.transaction():
-            self.ds.execute(
-                'UPDATE %s SET status = ?, updated_at = ? WHERE id = ?'
-                % ADJ_TABLE,
-                [STATUS_CANCELLED, _now(), header['id']])
+            # [P3-2b] 状态写入统一走 TransitionService（CAS 从读取时的状态）
+            try:
+                TransitionService(self.ds, 'inventory_adjustment', ADJ_TABLE).apply(
+                    'cancel', header['id'], from_state=header['status'],
+                    to_state=STATUS_CANCELLED)
+            except TransitionConflict as error:
+                raise InventoryError(
+                    INV_DOC_POSTED_LOCKED, str(error),
+                    {'adjustment_id': adjustment_id, 'status': header['status']}
+                ) from error
         return {'adjustment_id': header['id'],
                 'adjustment_no': header['adjustment_no'],
                 'status': STATUS_CANCELLED}

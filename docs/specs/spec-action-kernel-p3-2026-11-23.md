@@ -456,11 +456,11 @@ effects:
 
 | 项 | 状态 |
 |---|---|
-| 一致性校验 | `platform_check --transitions`（并入 `--strict`；不一致/未迁移只 WARN） |
+| 一致性校验 | `platform_check --transitions`（并入 `--strict`；派生不一致 / 状态不在枚举内 / 未迁移均只 WARN） |
 | 已声明 transitions 的对象 | delivery（既有）、currency、uom、region、incoterm、sales_order、inventory_adjustment（7 个） |
 | 剩余台账 | 61 个对象 / 约 264 条边（仅统计 `state_field: status`；enabled / is_active / usage_status 不适用） |
-| 执行侧 | `meta/core/transition_service.py`：guard → CAS → effect，CAS 冲突抛 `E_STATE_CONFLICT` |
-| 试点域 | `inventory_adjustment.release`：状态写入改走 TransitionService，冲突映射 `INV_ADJ_STATE_INVALID` |
+| 执行侧 | `meta/core/transition_service.py`：guard → CAS → effect（支持 `extra_sets`），CAS 冲突抛 `E_STATE_CONFLICT` |
+| 试点域 | `inventory_adjustment.release / post / cancel` 状态写入全部改走 TransitionService，冲突映射既有错误码 |
 | 未做 | 其余 handler 的 `UPDATE status` 尚未切换；事件投递仍由各域自处理 |
 
 ---

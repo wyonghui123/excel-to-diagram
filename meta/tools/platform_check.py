@@ -221,16 +221,12 @@ def collect_policies(declarations=None) -> List[Dict[str, str]]:
     return issues
 
 
-def _state_transition_rules() -> List[Dict[str, Any]]:
-    """按文件顺序读取声明了 `state_transition` 的 BO，返回 [{object, rules}]。
-
-    只取 ``state_field == status`` 的规则：顶层 `transitions:` 目前只描述
-    status（delivery 口径），enabled / is_active / usage_status 不适用。
-    """
+def _schema_documents() -> List[Dict[str, Any]]:
+    """按文件顺序返回经过解析的 BO 声明（跳过下划线前缀 / 解析失败者）。"""
     from meta.core import yaml_compat as yaml
     from meta.core.transition_engine import SCHEMA_DIR
 
-    result: List[Dict[str, Any]] = []
+    documents: List[Dict[str, Any]] = []
     for path in sorted(SCHEMA_DIR.glob('*.yaml'), key=lambda p: p.name):
         if path.name.startswith('_'):
             continue
@@ -238,8 +234,19 @@ def _state_transition_rules() -> List[Dict[str, Any]]:
             data = yaml.safe_load(path.read_text(encoding='utf-8')) or {}
         except Exception:  # noqa: BLE001 - 解析失败由 schema 机制报错
             continue
-        if not isinstance(data, dict) or not data.get('id'):
-            continue
+        if isinstance(data, dict) and data.get('id'):
+            documents.append(data)
+    return documents
+
+
+def _state_transition_rules(documents=None) -> List[Dict[str, Any]]:
+    """返回声明了 `state_transition` 的 BO [{object, rules}]。
+
+    只取 ``state_field == status`` 的规则：顶层 `transitions:` 目前只描述
+    status（delivery 口径），enabled / is_active / usage_status 不适用。
+    """
+    result: List[Dict[str, Any]] = []
+    for data in (documents if documents is not None else _schema_documents()):
         rules = [
             raw for raw in (data.get('rules') or [])
             if isinstance(raw, dict)
@@ -249,6 +256,24 @@ def _state_transition_rules() -> List[Dict[str, Any]]:
         ]
         if rules:
             result.append({'object': str(data['id']), 'rules': rules})
+    return result
+
+
+def _status_enum_values(documents=None) -> Dict[str, List[str]]:
+    """返回 {object_id: status 字段枚举值}，供 transitions 状态合法性校验。"""
+    result: Dict[str, List[str]] = {}
+    for data in (documents if documents is not None else _schema_documents()):
+        for field in (data.get('fields') or []):
+            if not isinstance(field, dict) or field.get('id') != 'status':
+                continue
+            values = [
+                str(item.get('value'))
+                for item in (field.get('enum_values') or [])
+                if isinstance(item, dict) and item.get('value') not in (None, '')
+            ]
+            if values:
+                result[str(data['id'])] = values
+            break
     return result
 
 
@@ -284,7 +309,8 @@ def collect_transitions() -> List[Dict[str, str]]:
       · 已声明 transitions 的对象逐个校验 (action, from, to)；
       · 未迁移对象按对象汇总为一条台账 WARN。
     """
-    from meta.core.transition_engine import TransitionError, load_transitions
+    from meta.core.transition_engine import (
+        TransitionError, load_transitions, validate_schema)
 
     try:
         declared = load_transitions()
@@ -292,11 +318,22 @@ def collect_transitions() -> List[Dict[str, str]]:
         return [_issue('transitions', ERROR, '<platform>', 'transitions', str(exc),
                        '修正 meta/schemas/*.yaml 的 transitions 声明')]
 
+    documents = _schema_documents()
     issues: List[Dict[str, str]] = []
+
+    # from / to 必须是 status 枚举内的值（spec §5.2）
+    status_values = _status_enum_values(documents)
+    for object_id, transitions in sorted(declared.items()):
+        for problem in validate_schema(object_id, transitions,
+                                       status_values.get(object_id)):
+            issues.append(_issue(
+                'transitions', WARN, object_id, 'enum', problem,
+                '状态值必须与 fields.status.enum_values 一致'))
+
     backlog: List[str] = []
     backlog_edges = 0
 
-    for entry in _state_transition_rules():
+    for entry in _state_transition_rules(documents):
         object_id = entry['object']
         rules = entry['rules']
         transitions = declared.get(object_id) or []

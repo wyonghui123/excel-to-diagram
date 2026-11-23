@@ -77,8 +77,13 @@ class TransitionService:
 
     def apply(self, action: str, record_id: Any, *, from_state: Any,
               to_state: Optional[str] = None,
+              extra_sets: Optional[Dict[str, Any]] = None,
               effects: Iterable[Callable[[], Any]] = ()) -> Dict[str, Any]:
-        """执行 guard → CAS → effects；返回本次迁移结果（不含业务数据）。"""
+        """执行 guard → CAS → effects；返回本次迁移结果（不含业务数据）。
+
+        `extra_sets` 用于状态同一事务内必须一起落库的字段（如 posted_by /
+        posted_at）；列名同样只能来自代码常量。
+        """
         transition = self.resolve(action, from_state)
         target = str(to_state or (transition.to_state if transition else '') or '')
         if not target:
@@ -91,6 +96,9 @@ class TransitionService:
         if self.updated_at_column:
             sets.append('{0} = ?'.format(self.updated_at_column))
             params.append(_now())
+        for column, value in (extra_sets or {}).items():
+            sets.append('{0} = ?'.format(column))
+            params.append(value)
         params.extend([record_id, from_state])
 
         cursor = self.data_source.execute(

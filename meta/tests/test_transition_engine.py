@@ -194,6 +194,17 @@ def test_service_fail_open_without_declaration():
     assert ds.calls[0][1][0] == 'submitted'
 
 
+def test_service_extra_sets_are_written_with_status():
+    from meta.core.transition_service import TransitionService
+    transitions = [engine.Transition(
+        object_type='demo', action='post', from_states=('draft',), to_state='posted')]
+    ds = _FakeDataSource()
+    TransitionService(ds, 'demo', 'demo_table', transitions=transitions).apply(
+        'post', 1, from_state='draft', extra_sets={'posted_by': 'alice'})
+    sql, params = ds.calls[0]
+    assert 'posted_by = ?' in sql and 'alice' in params
+
+
 def test_service_reads_real_inventory_adjustment_declaration():
     from meta.core.transition_service import TransitionConflict, TransitionService
     service = TransitionService(None, 'inventory_adjustment', 'inventory_adjustments')
