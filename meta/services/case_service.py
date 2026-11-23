@@ -59,6 +59,7 @@ from meta.core.event_names import (
     CASE_STAGE_CHANGED,
 )
 from meta.core.event_outbox import PublisherContract, enqueue_event
+from meta.core.meta_repository import MetaRepository
 from meta.core.number_sequence_engine import NumberSequenceEngine
 from meta.core.tenant_context import current_tenant_id
 from meta.services.case_hold_bridge import on_case_closed, on_case_opened
@@ -328,7 +329,7 @@ class CaseService:
         if qty < 0:
             raise CaseError('CASE_QTY_INVALID', 'qty_affected 不能为负: {0}'.format(qty))
         now = _now()
-        return self._ds.insert('case_lines', {
+        return MetaRepository(self._ds, 'case_line').insert({
             'tenant_id': self._tenant_id,
             'case_id': case_id,
             'line_no': line_no,
