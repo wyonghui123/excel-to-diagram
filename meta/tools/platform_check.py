@@ -34,6 +34,9 @@ ERROR = 'ERROR'
 WARN = 'WARN'
 MECHANISMS = ('schema', 'seeds', 'db', 'subscriptions', 'actions')
 
+#: 不依赖运行库的静态检查项（--strict 发布闸门使用）
+_STATIC_MECHANISMS = ('schema', 'actions')
+
 
 def _issue(mechanism: str, level: str, bo: str, item: str,
            message: str, fix_hint: str = '') -> Dict[str, str]:
@@ -213,6 +216,19 @@ def collect(mechanisms: Iterable[str] = MECHANISMS) -> List[Dict[str, str]]:
     return issues
 
 
+def _collect_declaration_set() -> List[Dict[str, str]]:
+    """[P3-0] active 声明集快照一致性（发布闸门用）。"""
+    from meta.core.declaration_set import verify
+    return [{
+        'level': ERROR,
+        'mechanism': 'declaration_set',
+        'bo': '-',
+        'item': 'active',
+        'message': problem,
+        'fix_hint': 'python -m meta.core.declaration_set build / activate <version>',
+    } for problem in verify()]
+
+
 def _parse_args(argv: Optional[List[str]]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description='平台检查统一入口')
     parser.add_argument('--schema', action='store_true', help='YAML 结构校验')
@@ -220,6 +236,8 @@ def _parse_args(argv: Optional[List[str]]) -> argparse.Namespace:
     parser.add_argument('--db', action='store_true', help='种子完备性')
     parser.add_argument('--subscriptions', action='store_true', help='订阅事件类型校验')
     parser.add_argument('--actions', action='store_true', help='动作声明 vs 注册表一致性')
+    parser.add_argument('--strict', action='store_true',
+                        help='静态闸门：schema + actions + active 声明集一致性（不依赖 DB）')
     parser.add_argument('--all', action='store_true', help='等价于全部打开')
     parser.add_argument('--json', action='store_true', help='JSON 输出（CI 用）')
     return parser.parse_args(argv)
@@ -228,10 +246,16 @@ def _parse_args(argv: Optional[List[str]]) -> argparse.Namespace:
 def main(argv: Optional[List[str]] = None) -> int:
     args = _parse_args(argv)
     selected = [m for m in MECHANISMS if getattr(args, m)]
+    if args.strict and not args.all:
+        # 发布闸门只做静态校验；seeds/db 依赖运行库，由环境校验单独执行
+        selected = [m for m in selected if m in _STATIC_MECHANISMS] or list(_STATIC_MECHANISMS)
     if args.all or not selected:
         selected = list(MECHANISMS)
 
     issues = collect(selected)
+    if args.strict:
+        selected.append('declaration_set')
+        issues.extend(_collect_declaration_set())
     errors = [i for i in issues if i['level'] == ERROR]
 
     if args.json:
