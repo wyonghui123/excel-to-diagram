@@ -80,6 +80,11 @@ CONSUMERS: Dict[str, Tuple[str, ...]] = {
     'concurrency.strategy': ('meta.core.concurrency_policy.get_policy',),
     'concurrency.required': ('meta.core.concurrency_policy.get_policy',),
 
+    # ── audit（[P4-5b] 审计声明）────────────────────────────────────
+    'audit': ('meta.core.yaml_loader.parse_audit_config',),
+    'audit.action': ('meta.core.yaml_loader.parse_audit_action_config',),
+    'audit.history': ('meta.core.yaml_loader.parse_audit_config',),
+
     # ── states 列表项 ────────────────────────────────────────────────
     'state_item': ('meta.core.yaml_loader.parse_meta_object',),
     'guard_item': (

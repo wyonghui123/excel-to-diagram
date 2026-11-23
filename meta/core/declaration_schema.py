@@ -115,6 +115,17 @@ KNOWN_KEYS: Dict[str, frozenset] = {
     }),
     # [P4-5a 2026-11-23] 状态动作并发策略（concurrency_policy 消费）
     'concurrency': frozenset({"field", "strategy", "required"}),
+    # [P4-5b 2026-11-23] 审计声明（yaml_loader.parse_audit_config 消费）
+    # 注：`strategy` / `fields` / `description` 是旧式简写（现有 7 个对象使用），
+    # 解析器当前不消费；登记它们只为拦住*新增*的拼写错误，后续批次收敛。
+    'audit': frozenset({
+        "enabled", "retention_months", "create", "update", "delete",
+        "associate", "dissociate", "actions", "history",
+        "strategy", "fields", "description",
+    }),
+    # 单个动作的审计配置（create/update/delete/associate/dissociate/actions.*）
+    'audit.action': frozenset({"enabled", "fields", "exclude", "log_message"}),
+    'audit.history': frozenset({"excluded_child_object_types"}),
     # states: 列表项（parse_meta_object L3851-3861）
     'state_item': frozenset({
         "code", "label", "category", "seq", "is_system_locked", "guards",
@@ -259,6 +270,56 @@ def validate_keys(kind: str, payload: Any, *, source: str = '',
     return issues
 
 
+#: 审计动作块的 fields 取值（parse_audit_action_config 只认这三种语义）
+AUDIT_FIELD_MODES = frozenset({'all', 'changed_only', 'business_only'})
+
+
+def _validate_audit_shapes(audit: Mapping, source: str) -> List[DeclarationIssue]:
+    """[P4-5b] 审计块取值形态：retention 范围、fields 枚举、exclude 形状。"""
+    issues: List[DeclarationIssue] = []
+
+    def _error(path: str, message: str, key: str = '') -> None:
+        issues.append(DeclarationIssue(
+            level=ERROR, path=path, message=message, key=key,
+            suggestion='', source=source))
+
+    months = audit.get('retention_months')
+    if months not in (None, ''):
+        try:
+            value = int(months)
+        except (TypeError, ValueError):
+            value = -1
+        if not 1 <= value <= 60:
+            _error('audit.retention_months',
+                   'audit.retention_months 必须是 1–60 的整数（实际 {0!r}）'.format(months),
+                   'retention_months')
+
+    for name in ('create', 'update', 'delete', 'associate', 'dissociate'):
+        config = audit.get(name)
+        if not isinstance(config, Mapping):
+            continue
+        mode = config.get('fields')
+        if mode not in (None, '') and str(mode) not in AUDIT_FIELD_MODES:
+            _error('audit.{0}.fields'.format(name),
+                   'audit.{0}.fields 取值必须是 {1}（实际 {2!r}）'.format(
+                       name, '/'.join(sorted(AUDIT_FIELD_MODES)), mode),
+                   'fields')
+        exclude = config.get('exclude')
+        if exclude not in (None, '') and not isinstance(exclude, list):
+            _error('audit.{0}.exclude'.format(name),
+                   'audit.{0}.exclude 必须是字段列表'.format(name), 'exclude')
+    for name, config in _as_dict(audit.get('actions')).items():
+        if not isinstance(config, Mapping):
+            continue
+        mode = config.get('fields')
+        if mode not in (None, '') and str(mode) not in AUDIT_FIELD_MODES:
+            _error('audit.actions.{0}.fields'.format(name),
+                   'audit.actions.{0}.fields 取值必须是 {1}'.format(
+                       name, '/'.join(sorted(AUDIT_FIELD_MODES))),
+                   'fields')
+    return issues
+
+
 def validate_declaration(data: Any, source: str = '') -> List[DeclarationIssue]:
     """校验一个对象定义 YAML 的顶层及所有已知嵌套块。
 
@@ -283,6 +344,23 @@ def validate_declaration(data: Any, source: str = '') -> List[DeclarationIssue]:
     # [P4-5a 2026-11-23] 状态动作并发策略
     issues.extend(validate_keys('concurrency', data.get('concurrency'),
                                 source=source, prefix='concurrency'))
+
+    # [P4-5b 2026-11-23] 审计声明（动作块 + history）
+    audit = data.get('audit')
+    issues.extend(validate_keys('audit', audit, source=source, prefix='audit'))
+    if isinstance(audit, Mapping):
+        for name in ('create', 'update', 'delete', 'associate', 'dissociate'):
+            issues.extend(validate_keys(
+                'audit.action', audit.get(name), source=source,
+                prefix='audit.{0}'.format(name)))
+        for name, config in _as_dict(audit.get('actions')).items():
+            issues.extend(validate_keys(
+                'audit.action', config, source=source,
+                prefix='audit.actions.{0}'.format(name)))
+        issues.extend(validate_keys(
+            'audit.history', audit.get('history'), source=source,
+            prefix='audit.history'))
+        issues.extend(_validate_audit_shapes(audit, source))
 
     for index, item in enumerate(_as_list(data.get('states'))):
         issues.extend(validate_keys(

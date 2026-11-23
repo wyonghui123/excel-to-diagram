@@ -711,18 +711,22 @@ def parse_audit_action_config(data: Dict[str, Any]) -> "AuditActionConfig":
     )
 
 
-def _parse_retention_months(value: Any) -> int:
-    """[M2-04] `audit.retention_months`：默认 18；非法/非正数回落默认并告警。"""
+def _parse_retention_months(value: Any) -> Optional[int]:
+    """[P4-5b] `audit.retention_months`：缺省 None（继承审计 category 的保留期）。
+
+    只有显式声明为正整数才返回该值；非法/非正数告警并视为未声明，
+    避免「写错一个数就静默沿用旧默认」，也避免与 category 策略形成第二真源。
+    """
     if value is None or value == "":
-        return 18
+        return None
     try:
         months = int(value)
     except (TypeError, ValueError):
-        logger.warning("[yaml] audit.retention_months 非法: %r，回落 18", value)
-        return 18
+        logger.warning("[yaml] audit.retention_months 非法: %r，按未声明处理", value)
+        return None
     if months <= 0:
-        logger.warning("[yaml] audit.retention_months 必须为正: %r，回落 18", value)
-        return 18
+        logger.warning("[yaml] audit.retention_months 必须为正: %r，按未声明处理", value)
+        return None
     return months
 
 
@@ -745,6 +749,9 @@ def parse_audit_config(data: Dict[str, Any]) -> "AuditConfig":
         config.delete = parse_audit_action_config(data["delete"])
     if "associate" in data:
         config.associate = parse_audit_action_config(data["associate"])
+    # [P4-5b] dissociate 已有模型字段但此前未解析（129 个对象声明却恒为默认值）
+    if "dissociate" in data:
+        config.dissociate = parse_audit_action_config(data["dissociate"])
 
     if "actions" in data:
         for action_name, action_data in data["actions"].items():

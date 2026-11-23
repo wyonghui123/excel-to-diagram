@@ -1142,9 +1142,10 @@ class AuditConfig:
     """审计日志配置"""
     enabled: bool = True
 
-    #: [M2-04 2026-11-16] 审计独立保留期（月，D-PC-16；默认 18，对齐 Salesforce
-    #: Field Audit Trail / SAP CDHDR-CDPOS 独立保留策略，不随业务数据 GC）
-    retention_months: int = 18
+    #: [P4-5b 2026-11-23] 审计独立保留期（月）。None = 未声明，继承
+    #: `audit_constants.retention_days(category)`（按审计 category 的单一策略）；
+    #: 显式声明时才覆盖，避免 18 个月默认与 category 策略并存形成第二真源。
+    retention_months: Optional[int] = None
 
     create: AuditActionConfig = field(default_factory=lambda: AuditActionConfig(enabled=True, fields="all"))
     update: AuditActionConfig = field(default_factory=lambda: AuditActionConfig(enabled=True, fields="changed_only", exclude=["id", "created_at", "updated_at"]))
@@ -1322,18 +1323,20 @@ class MetaObject:
     audit: AuditConfig = field(default_factory=AuditConfig)
 
     @property
-    def audit_retention_months(self) -> int:
-        """[M2-04 2026-11-16] 审计独立保留期（月），默认 18（D-PC-16）。
+    def audit_retention_months(self) -> Optional[int]:
+        """[P4-5b] 审计独立保留期（月）；None = 未声明（继承 category 策略）。
 
-        单一事实源是 `audit.retention_months`（BO YAML 可覆盖）；本属性只做
-        空值/非法值兜底，避免各域自行读取时出现 0 或 None。
+        单一事实源是 `audit.retention_months`；本属性只做类型兜底，
+        不再提供 18 个月默认值（默认值由 audit_constants.retention_days 决定）。
         """
-        value = getattr(self.audit, "retention_months", 18)
+        value = getattr(self.audit, "retention_months", None)
+        if value in (None, ''):
+            return None
         try:
             months = int(value)
         except (TypeError, ValueError):
-            return 18
-        return months if months > 0 else 18
+            return None
+        return months if months > 0 else None
     
     # 分析模型配置
     analytical_model: Dict[str, Any] = field(default_factory=dict)

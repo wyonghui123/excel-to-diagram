@@ -212,17 +212,18 @@ def test_fingerprint_payload_is_order_insensitive():
 def test_audit_retention_defaults_and_yaml_override():
     meta = MetaObject(id='bo_demo', name='演示', table_name='bo_demo')
     assert isinstance(meta.audit, AuditConfig)
-    assert meta.audit_retention_months == 18
+    # [P4-5b] 未声明 = None（继承 category 保留期），不再内置 18 个月默认
+    assert meta.audit_retention_months is None
 
     meta.audit.retention_months = 24
     assert meta.audit_retention_months == 24
 
     meta.audit.retention_months = 0
-    assert meta.audit_retention_months == 18
+    assert meta.audit_retention_months is None
 
     assert parse_audit_config({'retention_months': 6}).retention_months == 6
-    assert parse_audit_config({}).retention_months == 18
-    assert parse_audit_config({'retention_months': 'bad'}).retention_months == 18
+    assert parse_audit_config({}).retention_months is None
+    assert parse_audit_config({'retention_months': 'bad'}).retention_months is None
 
 
 # ─────────────────────────────────────────────────────────────────────────────

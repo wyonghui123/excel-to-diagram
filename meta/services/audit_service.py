@@ -315,6 +315,25 @@ def _mask_audit_payload(object_type: str, field_logs: list, extra_data: Any):
     return masked_logs, extra_data
 
 
+def _declared_retention_months(object_type: str) -> Optional[int]:
+    """[P4-5b] 读取对象 YAML 的 `audit.retention_months`；未声明/读不到返回 None。
+
+    保留期单一事实源：对象未显式声明时由 `audit_constants.retention_days(category)`
+    决定，不在本模块内置默认月数。
+    """
+    if not object_type:
+        return None
+    try:
+        from meta.core.yaml_loader import get_meta_object
+        meta = get_meta_object(object_type)
+    except Exception:  # noqa: BLE001 - 元数据未加载时按未声明处理
+        return None
+    if meta is None:
+        return None
+    months = getattr(meta, 'audit_retention_months', None)
+    return months if isinstance(months, int) and months > 0 else None
+
+
 class AuditService:
 
     AUDIT_TABLE = "audit_logs"
@@ -650,6 +669,10 @@ class AuditService:
             if not retention_until:
                 from datetime import timedelta
                 days = retention_days(log_category)
+                # [P4-5b] 对象显式声明的 audit.retention_months 优先（1 月按 30 天）
+                months = _declared_retention_months(object_type)
+                if months:
+                    days = months * 30
                 retention_until = (datetime.now() + timedelta(days=days)).isoformat()
 
             # 获取对象标识
