@@ -472,7 +472,7 @@ effects:
 | 第九批（声明收口） | configuration / purchase_contract / sales_contract / sales_quotation / sales_quotation_line / task 共 6 对象 / 51 边补齐 transitions（动作名取规则 id，心跳改名 `task_pending_to_ready` 等）；`platform_check` 对齐口径新增第三种：规则无 `action_ref` 时按规则 id / 去对象后缀匹配 transition.action（不引入权限语义） |
 | 第十批（inventory_count） | 新增 `auto_approve`（counting→approved，系统自动、无权限码），解决 submit 容差内直跳 approved 与规则声明分叉；`start / submit / auto_approve / approve / post / cancel` 六处写入改走 CAS，`snapshot_at / approved_by / approved_at / posted_at / generated_adjustment_id` 经 `extra_sets` 同事务落库，冲突映射 `INV_COUNT_STATE_INVALID` |
 | 保留直写（系统派生，不属动作状态机） | `case_intake` 回写 service_request（fail-open、`WHERE status NOT IN ('closed','cancelled')` 幂等）、`shipment` / `receipt`（`advance_milestone` 统一路径）、`transfer_order` 收货自动关闭/红冲回退、`customer_invoice` 红字创建即 posted |
-| 未做 | 其余 handler 的 `UPDATE status` 尚未切换；事件投递仍由各域自处理 |
+| 收口状态 | 动作 handler 的状态写入已全部改走 TransitionService（除「保留直写」一栏的系统派生路径）；事件投递仍由各域自处理 |
 
 ---
 
