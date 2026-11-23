@@ -206,9 +206,10 @@ repo.query(where_sql, params)       # 自动追加租户条件
 |---|---|---|
 | P4-0 | G2 错误基类 + G1 `apply_state`；替换 16 份包装 | `platform_check --strict` 0 error；P3 的 15 批回归全绿；行为零变化 |
 | P4-1 | G3 仓储；先迁 `delivery_discrepancy_confirm` / `purchase_contract_invoice_action` / `supplier_response_service` | 三服务无手写表/列名；租户用例通过 |
-| P4-2 | G4 `extra_fields` + 通用执行器；试点 `purchase_contract_schedule` / `delivery` / `handling_unit` | 至少 3 个 `action_runtime` handler 被删除；状态事件仍正常入 outbox |
-| P4-3 | G5 脚手架 + G6 检查器 + 一致性测试生成 | 用脚手架新建 1 个演示 BO，从 YAML 到测试全绿，手写代码 ≤ 30 行；`transition_conformance` 对 68 个对象全量运行 0 失败 |
-| P4-4 | 文档与台账 | 更新 `docs/specs/` 索引；本 spec 进展表回写 |
+| P4-2 | G4 `extra_fields` + 通用执行器；试点 `purchase_contract_schedule` / `delivery` / `handling_unit`；落地 T1 状态原因码、T2 声明式门控（受限表达式）、T7 `dry_run` | 至少 3 个 `action_runtime` handler 被删除；状态事件仍正常入 outbox；门控与原因码在 `apply_state` 强制执行 |
+| P4-3 | G5 脚手架 + G6 检查器 + 一致性测试生成；T3 validations/determinations 分离 | 用脚手架新建 1 个演示 BO，从 YAML 到测试全绿，手写代码 ≤ 30 行；`transition_conformance` 对 68 个对象全量运行 0 失败 |
+| P4-4 | 文档与台账；T8 声明版本与迁移注册表 | 更新 `docs/specs/` 索引；本 spec 进展表回写；`deprecated_from` 宽限期可演练 |
+| P4-5（候选） | T4 `row_version` 乐观锁、T5 字段级历史、T6 状态机变体/继承、T9 UI 副作用 | 需 DDL 与前端配合，先评审再排期 |
 
 ### 量化目标
 
@@ -256,7 +257,48 @@ repo.query(where_sql, params)       # 自动追加租户条件
 
 ---
 
-## 9. 进展台账
+## 9. 头部产品对标与补充项
+
+对标对象：SAP S/4HANA RAP（behavior definition）、Salesforce 元数据平台（Metadata API）、ServiceNow（State Model / ACL / Business Rule）、Microsoft Dynamics 365（State + State Reason 框架）。
+
+### 9.1 对标结论
+
+| 机制 | 头部产品做法 | 我们的现状 | 结论 |
+|---|---|---|---|
+| 状态门控放置位置 | ServiceNow 明确规定：**transition 条件属于状态模型，禁止写在 Business Rule 里** | `transitions` 只校验 from/action，字段级条件散落在服务代码 | 方向一致，需把条件声明化（P3-3 升级为 P4 必做） |
+| 校验与派生分离 | RAP：`validations` 只报错不改数据，`determinations` 只派生不拒绝 | `extra_fields` 混合了「派生」与「随动作写入」 | 建议拆成两类声明 |
+| 状态原因 | D365：`State + State Reason + ReadOnly` 三元组；原因必填可配置 | 只有状态，原因在 `remark` 自由文本 | 值得补：`reason_codes` / `reason_required` |
+| 乐观锁 | RAP eTag：每次更新带版本，冲突即拒绝 | 仅状态列 CAS，普通字段更新无并发保护 | 值得补：`row_version`（需 DDL） |
+| 字段级历史 | Salesforce：字段级 `trackHistory` 开关 | `audit_aspect` 只记单据级变更 | 值得补：`tracked_fields` |
+| 类型/变体 | Salesforce record types；D365 entity 自定义状态迁移集合；ServiceNow 表继承（task → incident） | 单一状态机，无变体；无 BO 继承 | 中期补 `applies_when` 与 `extends` |
+| 权限 | ServiceNow ACL（资源 × 操作 × 条件）；RAP authorization | `permission` + `org_scope` 已有，但条件在代码里 | 补声明式条件（与门控同源） |
+| UI 副作用 | RAP `side effects`；D365 business events | 无声明，靠前端自行刷新 | 可选：`side_effects: [ui_refresh]` |
+| 试运行 | SAP 测试运行 / NetSuite 预览 | 无 | 低成本高价值：`dry_run` 返回执行计划 |
+| 元数据部署 | Salesforce Metadata API / NetSuite SDF：声明可打包、可版本化、可回滚 | 只有 `schema_version.json` | 中期：`declaration_version` + 迁移脚本注册表 |
+
+### 9.2 补充项（按优先级）
+
+| # | 补充项 | 设计要点 | 优先级 | 落点 |
+|---|---|---|---|---|
+| T1 | 状态原因码 | `transitions[].reason_codes: [...]`、`reason_required: true`；`apply_state` 必收 `reason_code` 并写审计 | 高（成本低） | P4-2 |
+| T2 | 声明式门控 | `transitions[].condition: "total > 0 && partner_id != null"`；仅支持字段/常量/AND·OR·比较的受限表达式，禁止函数调用 | 高 | P3-3 → P4-2 |
+| T3 | validations / determinations 分离 | `validations:` 拒绝型；`determinations:` 派生字段（如 `amount = qty * price`），执行器内按序、只读 pending 数据 | 中 | P4-3 |
+| T4 | 乐观锁 `row_version` | 每个可更新表加 `row_version`；仓储 `update(... expected_version)`；HTTP 映射 `If-Match` → 412 | 中（需 DDL） | P4-5 |
+| T5 | 字段级历史 | `audit.tracked_fields`；写入 `field_history`（对象/记录/字段/前后值/操作人） | 中 | P4-5 |
+| T6 | 状态机变体 / 继承 | `transitions[].applies_when: "order_type == 'service'"`；`extends: task` 继承公共边 | 低（先评审） | P4-5 |
+| T7 | 试运行 | `apply_state(..., dry_run=True)` 返回 `{from, to, extra_fields, effects}`，不落库；供 UI 确认与一致性测试使用 | 高（成本低） | P4-2 |
+| T8 | 声明版本与迁移 | `declaration_version` + `deprecated_from` 宽限期 + `meta/migrations/` 注册表 | 中 | P4-4 |
+| T9 | UI 副作用 | `side_effects: [ui_refresh]` 随 receipt 返回，前端按声明刷新 | 低 | P4-5 |
+
+### 9.3 反向教训（避免照搬）
+
+- **Odoo 演化**：早期声明式 workflow 最终被移除，复杂流程回到代码。结论：只把**状态、门控、原因、副作用**声明化；任何含算法或跨对象的流程继续写 handler，并在 `action_runtime.reason` 中说明。
+- **Salesforce 校验规则**在数据加载/集成场景经常被绕过（需 `bypass` 开关）。结论：门控必须在**执行入口**（`apply_state`）强制，而不是只在 UI 层。
+- **D365 的 Reason 字段**如果不做枚举约束会退化为自由文本。结论：T1 必须配 `reason_codes` 白名单，禁止空实现。
+
+---
+
+## 10. 进展台账
 
 | 批次 | 状态 | 说明 |
 |---|---|---|
