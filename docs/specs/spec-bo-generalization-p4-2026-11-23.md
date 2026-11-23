@@ -612,7 +612,7 @@ T5 只承诺覆盖两条写入路径：`apply_state` / `TransitionService` 与 `
   1. `transfer_order_actions` 写 `approval_status`（`transfer_order.yaml` 注明与 `status` 正交）→ 不进 `apply_state`，保留现状；
   2. `sales_order_guard_service.freeze_line_address_text`（L727-754）→ 冻结地址文本需绕过「父单须草稿」，登记为显式豁免；
   3. ~~`quality_inspection_service.insert_inspection()`~~ → 已迁移（2026-11-24）：BO 为 `inspection` / `inspection_line`（两者 `audit` 均启用）；生产 `conn` 是 `DataSource`（API / ReceiptService 传入）走默认审计，单测裸 `sqlite` 连接按能力降级 `audit=False`。
-  4. ~~`supplier_award` 的采购合同单头~~ → 已迁移（2026-11-24）：`purchase_contract.yaml` / `purchase_contract_line.yaml` 补声明迁移 v326 列（`source_negotiation_id` / `source_response_line_id`，`ui.hidden`），`generated_schema.sql` 快照同步，合同单头改 `MetaRepository('purchase_contract')`；合同行明细因批量审计放大仍留直写（§13.4.2）。
+  4. ~~`supplier_award` 的采购合同单头 / 行明细~~ → 已迁移（2026-11-24）：`purchase_contract.yaml` / `purchase_contract_line.yaml` / `purchase_order_line.yaml` 补声明迁移 v326 列（`source_negotiation_id` / `source_response_line_id` / `source_quotation_line_id`，`ui.hidden`），`generated_schema.sql` 快照同步；合同单头、合同行、采购订单行全部改 `MetaRepository`（逐行 `audit.create` 可接受，见 §13.4.2）。
   5. ~~`case_service._update_case`~~ → 已迁移（2026-11-24）：`MetaRepository.update_allowed(expected_version, version_column)` 承载 `doc_version` CAS。
 
 ## 13. P4-6 绕过平台层写入收口（A/B/C/D，2026-11-24，已实施）
@@ -737,14 +737,15 @@ return True
 | B2 | consignment_settlement_service.create() L253-270 | `MetaRepository(ds,'consignment_settlement')` + `consignment_settlement_line` | 同上 |
 | B3 | quality_inspection_service.insert_inspection() | `MetaRepository(conn,'inspection')` + `inspection_line` | 对象为 `inspection` / `inspection_line`（audit 均启用）；生产 conn 为 DataSource 走审计，单测裸连接降级 `audit=False` |
 | B4 | case_service `_update_case` L281-289 / `_insert_line` L325-354 | `MetaRepository(ds,'case').update_allowed(...)` / `MetaRepository(ds,'case_line').insert(...)` | 编辑非状态字段；`case` 已开 update 审计 → 首次产生审计行（与本任务目标一致） |
-| B5 | supplier_award_service L906-937、L1100-1127（建 PO / 合同） | 单头 `MetaRepository(ds,'purchase_order').insert(...)`；合同对象 id 以 YAML 取证为准 | 行明细批量暂留，§13.4.2 登记待评估（避免逐行 insert 放大审计） |
+| B5 | supplier_award_service（建 PO / 合同，含行明细） | 全部改 `MetaRepository(...).insert(...)`（`purchase_order` / `purchase_order_line` / `purchase_contract` / `purchase_contract_line`） | v326 列已补声明 + 快照同步；逐行审计评估见 §13.4.2 |
 
 **约束**：不得改变既有返回结构、时间戳来源（`_ts()` / `now`）、租户取值（`current_tenant_id()`）与事务边界；调用方已开事务时仓储复用同一 `data_source`。
 
-#### 13.4.2 待评估（不阻塞本次）
+#### 13.4.2 审计放大评估（2026-11-24）
 
-- supplier_award 行明细批量插入的审计放大（N 行 → N 条 create 审计）；如需收敛，后续在对象 `audit.create` 声明或仓储层增加批量忽略口径。
-- 已存在的 `insert` 返回主键语义核对（`MetaRepository.insert` 返回自增 id）。
+- 结论：授标行明细（采购订单行 / 合同行）改逐行 `MetaRepository.insert` 并保留默认 `audit.create`；单次授标行数受谈判行数约束，与 B1/B2 行明细口径一致，不做批量忽略。
+- 如未来出现大批量导入场景（单次 >500 行），再评估对象级 `audit.create` 收敛或仓储批量口径。
+- `MetaRepository.insert` 返回自增主键，语义与既有 `lastrowid` 一致（已核对）。
 
 #### 13.4.3 实施结果（2026-11-24）
 
@@ -754,7 +755,7 @@ return True
 | B2 | 已迁移 | `consignment_settlement_service.create()` 头/行均改 `MetaRepository` |
 | B3 | 已迁移 | `inspection` / `inspection_line` 头 + 行改 `MetaRepository`；生产 `conn` 为 `DataSource` 走默认审计，单测裸连接按能力降级 `audit=False` |
 | B4 | 已迁移 | `case_service._insert_line` 改 `MetaRepository('case_line')`；`_update_case` 改 `MetaRepository('case').update_allowed(expected_version, version_column='doc_version')` 承载 CAS |
-| B5 | 已迁移（单头） | 采购订单单头改 `MetaRepository('purchase_order')`；合同单头改 `MetaRepository('purchase_contract')`（`source_negotiation_id` 已补声明 + 快照同步）；合同行明细因批量审计放大仍留直写（§13.4.2） |
+| B5 | 已迁移 | 采购订单 / 合同单头 + 行明细全部改 `MetaRepository`；`source_negotiation_id` / `source_response_line_id` / `source_quotation_line_id` 已补声明 + 快照同步 |
 
 ### 13.5 D 组：文档与豁免登记
 
@@ -771,7 +772,7 @@ return True
 - [x] T4 B1 + B2（consignment 两处）+ 对象测试 + 提交。
 - [x] T5 B3（quality inspection）：`insert_inspection` 头 + 行改 `MetaRepository('inspection' / 'inspection_line')`；单测裸连接按能力降级审计。
 - [x] T6 B4（case_service 创建 / 编辑）：`_insert_line` 已迁；`_update_case` 经 `update_allowed` 版本 CAS 已迁。
-- [x] T7 B5（supplier_award 单头）：采购订单单头已迁；合同单头经补声明 + 快照同步后已迁；合同行明细仍留直写（审计放大，§13.4.2）。
+- [x] T7 B5（supplier_award）：采购订单 / 合同单头 + 行明细全部改 `MetaRepository`；v326 列已补声明 + 快照同步。
 - [x] T8 D：spec §12.7.1 / §12.8.4 回写 + 提交。
 
 ### 13.7 提交与验证约束

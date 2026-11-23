@@ -927,19 +927,27 @@ def create_po_drafts(ds, negotiation: Dict[str, Any],
             unit_price = float(row.get('unit_price') or 0)
             tax_rate = row.get('tax_rate_percent')
             amounts = _amounts(qty, unit_price, tax_rate)
-            line_cursor = ds.execute(
-                'INSERT INTO purchase_order_lines (order_id, line_no, line_type_id, '
-                ' item_id, description, qty, uom_id, unit_price, net_amount, '
-                ' tax_code_id, tax_base_amount, tax_rate_percent, tax_amount, '
-                ' gross_amount, price_source, source_quotation_line_id, created_by, '
-                ' created_at, updated_at) '
-                'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-                [order_id, str(seq), line_type_id, row.get('item_id'),
-                 row.get('description'), qty, row.get('uom_id'), unit_price,
-                 amounts['net'], row.get('tax_code_id'), amounts['net'],
-                 tax_rate, amounts['tax'], amounts['gross'], 'quotation',
-                 row['response_line_id'], user_id, stamp, stamp])
-            po_line_id = int(getattr(line_cursor, 'lastrowid', 0) or 0)
+            po_line_id = MetaRepository(ds, 'purchase_order_line').insert({
+                'order_id': order_id,
+                'line_no': str(seq),
+                'line_type_id': line_type_id,
+                'item_id': row.get('item_id'),
+                'description': row.get('description'),
+                'qty': qty,
+                'uom_id': row.get('uom_id'),
+                'unit_price': unit_price,
+                'net_amount': amounts['net'],
+                'tax_code_id': row.get('tax_code_id'),
+                'tax_base_amount': amounts['net'],
+                'tax_rate_percent': tax_rate,
+                'tax_amount': amounts['tax'],
+                'gross_amount': amounts['gross'],
+                'price_source': 'quotation',
+                'source_quotation_line_id': row['response_line_id'],
+                'created_by': user_id,
+                'created_at': stamp,
+                'updated_at': stamp,
+            })
             if po_line_id:
                 po_line_edges.append(
                     (int(row['negotiation_line_id']), po_line_id, qty))
@@ -1136,22 +1144,30 @@ def create_contract_drafts(ds, negotiation: Dict[str, Any],
             tax_rate = row.get('tax_rate_percent')
             amounts = _amounts(qty, unit_price, tax_rate)
             line_type_id = line_type_ids[str(row.get('line_type') or 'goods')]
-            line_cursor = ds.execute(
-                'INSERT INTO purchase_contract_lines (contract_id, line_no, '
-                ' line_type_id, item_id, description, uom_id, measure, '
-                ' contract_qty, contract_amount, unit_price, price_source, '
-                ' tax_code_id, tax_rate_percent, net_amount, tax_amount, '
-                ' gross_amount, line_from, line_to, status, '
-                ' source_response_line_id, created_by, created_at) '
-                "VALUES (?, ?, ?, ?, ?, ?, 'quantity', ?, ?, ?, 'quotation', "
-                "        ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?)",
-                [contract_id, str(seq).zfill(5), line_type_id, row.get('item_id'),
-                 row.get('description'), row.get('uom_id'), qty, amounts['net'],
-                 unit_price, row.get('tax_code_id'), tax_rate, amounts['net'],
-                 amounts['tax'], amounts['gross'],
-                 row.get('valid_from'), row.get('valid_to'),
-                 row['response_line_id'], user_id, stamp])
-            contract_line_id = int(getattr(line_cursor, 'lastrowid', 0) or 0)
+            contract_line_id = MetaRepository(ds, 'purchase_contract_line').insert({
+                'contract_id': contract_id,
+                'line_no': str(seq).zfill(5),
+                'line_type_id': line_type_id,
+                'item_id': row.get('item_id'),
+                'description': row.get('description'),
+                'uom_id': row.get('uom_id'),
+                'measure': 'quantity',
+                'contract_qty': qty,
+                'contract_amount': amounts['net'],
+                'unit_price': unit_price,
+                'price_source': 'quotation',
+                'tax_code_id': row.get('tax_code_id'),
+                'tax_rate_percent': tax_rate,
+                'net_amount': amounts['net'],
+                'tax_amount': amounts['tax'],
+                'gross_amount': amounts['gross'],
+                'line_from': row.get('valid_from'),
+                'line_to': row.get('valid_to'),
+                'status': 'open',
+                'source_response_line_id': row['response_line_id'],
+                'created_by': user_id,
+                'created_at': stamp,
+            })
             if contract_line_id:
                 edge_pairs.append(
                     (int(row['negotiation_line_id']), contract_line_id, qty))

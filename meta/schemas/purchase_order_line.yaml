@@ -757,6 +757,19 @@ fields:
       widget: textarea
       editable: false
 
+  # [P4-6 B5 2026-11-24] 授标生成订单行的来源报价行（迁移 v326 加列）；平台派生只读
+  - id: source_quotation_line_id
+    name: 来源报价行
+    type: integer
+    db_column: source_quotation_line_id
+    nullable: true
+    description: 授标生成订单行的来源报价行（supplier_response_line.id）
+    semantics:
+      meaning: 订单行来源报价行
+    ui:
+      widget: input
+      hidden: true
+
   - id: sourcing_rule_line_id
     name: 命中寻源规则行
     type: integer

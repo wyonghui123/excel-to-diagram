@@ -4008,6 +4008,7 @@ CREATE TABLE IF NOT EXISTS purchase_order_lines (
     cost_center_id INTEGER,
     price_source VARCHAR(20) CHECK (price_source IN ('manual', 'agreement', 'quotation', 'rate_table', 'last_po', 'standard_cost')),
     price_trace TEXT,
+    source_quotation_line_id INTEGER,
     sourcing_rule_line_id INTEGER,
     pricing_mode VARCHAR(30) NOT NULL DEFAULT 'standalone' CHECK (pricing_mode IN ('standalone', 'bundle_price', 'component_price', 'base_plus_option')),
     contract_line_id INTEGER,
