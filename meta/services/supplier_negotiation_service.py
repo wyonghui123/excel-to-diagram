@@ -20,6 +20,7 @@ from datetime import date, datetime
 from typing import Any, Dict, List, Optional
 
 from meta.core.number_sequence_engine import NumberSequenceEngine
+from meta.core.transition_service import TransitionConflict, TransitionService
 
 logger = logging.getLogger(__name__)
 
@@ -106,6 +107,24 @@ def _is_blank(value: Any) -> bool:
 def _first(ds, sql: str, params: List[Any]) -> Optional[Dict[str, Any]]:
     rows = ds.query(sql, params)
     return rows[0] if rows else None
+
+
+def _apply_transition(ds, negotiation: Dict[str, Any], action: str, *,
+                      to_state: str, extra_sets: Dict[str, Any]) -> None:
+    """[P3-2b] 表头状态写入统一走 TransitionService（guard → CAS）。
+
+    时间戳沿用调用方 `stamp`，经 extra_sets 显式写入，故关闭自动 updated_at。
+    """
+    try:
+        TransitionService(ds, 'supplier_negotiation', NEGOTIATION_TABLE,
+                          updated_at_column=None).apply(
+            action, negotiation.get('id'),
+            from_state=str(negotiation.get('status')),
+            to_state=to_state, extra_sets=extra_sets)
+    except TransitionConflict as error:
+        raise SupplierSourcingError(
+            'INVALID_STATUS', '状态已被并发修改，请刷新后重试',
+            status_code=409) from error
 
 
 @contextmanager
@@ -520,10 +539,10 @@ def publish(ds, negotiation_id: Any, *, user_id: Any = None,
 
     stamp = _now_text(now)
     with _transaction(ds):
-        ds.execute(
-            'UPDATE {0} SET status = ?, published_at = ?, updated_at = ? '
-            'WHERE id = ?'.format(NEGOTIATION_TABLE),
-            ['published', stamp, stamp, negotiation_id])
+        # [P3-2b] 表头状态写入统一走 TransitionService（guard → CAS）
+        _apply_transition(
+            ds, negotiation, 'publish', to_state='published',
+            extra_sets={'published_at': stamp, 'updated_at': stamp})
         _write_audit(ds, AUDIT_OBJECT_TYPE, negotiation_id, 'publish',
                      user_id=user_id,
                      extra={'from_status': 'draft', 'to_status': 'published',
@@ -563,10 +582,10 @@ def close(ds, negotiation_id: Any, *, user_id: Any = None,
             and awarded.get(int(row['id']), 0.0) <= 0]
     released = 0
     with _transaction(ds):
-        ds.execute(
-            'UPDATE {0} SET status = ?, closed_at = ?, updated_at = ? '
-            'WHERE id = ?'.format(NEGOTIATION_TABLE),
-            ['closed', stamp, stamp, negotiation_id])
+        # [P3-2b] 表头状态写入统一走 TransitionService（guard → CAS）
+        _apply_transition(
+            ds, negotiation, 'close', to_state='closed',
+            extra_sets={'closed_at': stamp, 'updated_at': stamp})
         if unawarded_ids:
             placeholders = ', '.join('?' * len(unawarded_ids))
             ds.execute(
@@ -601,9 +620,10 @@ def start_evaluation(ds, negotiation_id: Any, *, user_id: Any = None,
     stamp = _now_text(now)
     shortlisted: List[Any] = []
     with _transaction(ds):
-        ds.execute(
-            'UPDATE {0} SET status = ?, updated_at = ? WHERE id = ?'.format(
-                NEGOTIATION_TABLE), ['evaluating', stamp, negotiation_id])
+        # [P3-2b] 表头状态写入统一走 TransitionService（guard → CAS）
+        _apply_transition(
+            ds, negotiation, 'start_evaluation', to_state='evaluating',
+            extra_sets={'updated_at': stamp})
         ids = [int(rid) for rid in (response_ids or []) if rid not in (None, '')]
         if ids:
             placeholders = ', '.join('?' * len(ids))
@@ -634,9 +654,10 @@ def cancel(ds, negotiation_id: Any, *, user_id: Any = None,
     stamp = _now_text()
     released = 0
     with _transaction(ds):
-        ds.execute(
-            'UPDATE {0} SET status = ?, updated_at = ? WHERE id = ?'.format(
-                NEGOTIATION_TABLE), ['cancelled', stamp, negotiation_id])
+        # [P3-2b] 表头状态写入统一走 TransitionService（guard → CAS）
+        _apply_transition(
+            ds, negotiation, 'cancel', to_state='cancelled',
+            extra_sets={'updated_at': stamp})
         ds.execute(
             'UPDATE {0} SET status = ?, updated_at = ? WHERE negotiation_id = ?'
             .format(NEGOTIATION_LINE_TABLE), ['cancelled', stamp, negotiation_id])

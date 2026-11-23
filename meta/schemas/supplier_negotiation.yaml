@@ -240,6 +240,29 @@ fields:
     db_column: updated_at
     ui: { widget: datetime, editable: false, hidden_in_form: true }
 
+# [P3-2b 2026-11-23] 动作级迁移单一真源（spec §14）：与下方 rules 同口径。
+transitions:
+  - action: publish
+    from: [draft]
+    to: published
+    permission: "supplier_negotiation:publish"
+  - action: close
+    from: [published]
+    to: closed
+    permission: "supplier_negotiation:close"
+  - action: start_evaluation
+    from: [closed]
+    to: evaluating
+    permission: "supplier_negotiation:start_evaluation"
+  - action: cancel
+    from: [draft, published, closed, evaluating]
+    to: cancelled
+    permission: "supplier_negotiation:cancel"
+  - action: award
+    from: [evaluating]
+    to: awarded
+    permission: "supplier_negotiation:award"
+
 rules:
   - id: publish_negotiation
     name: 发布询价
