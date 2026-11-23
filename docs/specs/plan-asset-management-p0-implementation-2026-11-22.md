@@ -1029,7 +1029,11 @@ python d:\filework\test.py --file meta/tests/test_maintenance_case_executors.py
 
 ### 13.12 `inventory_issue` 实现方案（对象模型 / 上下游 / 逆向异常）
 
-> 状态：设计稿，待 D3 拍板后进入 P0-8b。原则：YAML 声明唯一真源；库存事实只由
+> 状态：**已实现（2026-11-23，P0-8b）**。实现与验收记录见
+> [spec-asset-p0-8b-inventory-issue-2026-11-23.md](file:///d:/filework/excel-to-diagram/docs/specs/spec-asset-p0-8b-inventory-issue-2026-11-23.md)
+> 与 [tasks-asset-p0-8b-inventory-issue-2026-11-23.md](file:///d:/filework/excel-to-diagram/docs/specs/tasks-asset-p0-8b-inventory-issue-2026-11-23.md)；
+> 迁移 v362（建表/种子）+ v363（doc_flow 边规则），`test_inventory_issue_service` 24 passed。
+> 原则不变：YAML 声明唯一真源；库存事实只由
 > `InventoryPostingService` 写；`inventory_issue` 只写自己的头/行与分配指向，不直写余额。
 
 #### 13.12.1 对象与声明骨架
