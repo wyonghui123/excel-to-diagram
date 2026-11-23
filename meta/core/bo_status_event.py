@@ -176,22 +176,40 @@ def emit_transition_event(
     app_id = _app_id_for(object_type)
     if not app_id:
         return []
-    contracts = [
-        contract for contract in registry.publishers_for(
-            app_id, object_type, trigger)
-        if contract.name == BO_STATUS_CHANGED
-    ]
+    contracts = list(registry.publishers_for(app_id, object_type, trigger))
     if not contracts:
         return []
 
+    from meta.core.event_outbox import (
+        build_dedupe_key, enqueue_event, evaluate_condition)
+
     row = _load_row(data_source, validate_table_name(table_name), entity_id)
-    return [
-        enqueue_bo_status_changed(
-            data_source, contract, entity_id=entity_id, row=row,
-            from_status=str(from_status), to_status=str(to_status),
-            state_field=contract.state_field or STATUS_FIELD)
-        for contract in contracts
-    ]
+    fingerprint = '{0}->{1}'.format(from_status, to_status)
+    results = []
+    for contract in contracts:
+        if contract.name == BO_STATUS_CHANGED:
+            results.append(enqueue_bo_status_changed(
+                data_source, contract, entity_id=entity_id, row=row,
+                from_status=str(from_status), to_status=str(to_status),
+                state_field=contract.state_field or STATUS_FIELD))
+            continue
+        # 自定义事件：需要写后行求值条件 / 绑定 payload；行不可读则跳过。
+        if row is None:
+            continue
+        if contract.condition:
+            try:
+                if not evaluate_condition(contract.condition, row):
+                    continue
+            except Exception as exc:  # noqa: BLE001 - 契约条件异常不阻断迁移
+                logger.warning("[BoStatusEvent] 条件求值失败 %s: %s",
+                               contract.name, exc)
+                continue
+        payload = {field: row.get(field) for field in contract.payload}
+        results.append(enqueue_event(
+            data_source, contract, entity_id, payload,
+            dedupe_key=build_dedupe_key(contract.name, contract.entity,
+                                        entity_id, fingerprint)))
+    return results
 
 
 def _load_row(data_source, table: str, entity_id: Any) -> Optional[Dict[str, Any]]:

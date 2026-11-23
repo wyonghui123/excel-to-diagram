@@ -41,6 +41,24 @@ def _registry():
     return registry
 
 
+class _CustomDecl:
+    """自定义业务事件（非 bo.status_changed）：条件命中才投递。"""
+
+    name = 'demo_submitted'
+    entity = BO_ID
+    trigger = 'after_update'
+    condition = "status == 'submitted'"
+    payload = ('code',)
+    state_field = 'status'
+
+
+def _custom_registry(condition="status == 'submitted'"):
+    decl = type('Decl', (_CustomDecl,), {'condition': condition})
+    registry = EventContractRegistry()
+    registry.register_publish('demo_app', decl())
+    return registry
+
+
 def _service(connection):
     return TransitionService(connection, BO_ID, TABLE, transitions=TRANSITIONS)
 
@@ -89,3 +107,28 @@ def test_unmatched_action_rejected_before_write(conn):
         _service(conn).apply('approve', 1, from_state='draft')
 
     assert fixtures.status_of(conn) == 'draft'
+
+
+def test_apply_emits_custom_contract_event_when_condition_matches(conn, monkeypatch):
+    monkeypatch.setattr(bo_status_event, '_contract_registry', _custom_registry)
+    monkeypatch.setattr(bo_status_event, '_app_id_for', lambda bo_id: 'demo_app')
+
+    _service(conn).apply('submit', 1, from_state='draft')
+
+    rows = fixtures.outbox_rows(conn)
+    assert len(rows) == 1
+    event_name, _source_app, _entity, entity_id, payload = rows[0]
+    assert event_name == 'demo_submitted'
+    assert entity_id == 1
+    assert '"code": "D1"' in payload
+
+
+def test_custom_contract_event_skipped_when_condition_false(conn, monkeypatch):
+    monkeypatch.setattr(bo_status_event, '_contract_registry',
+                        lambda: _custom_registry("status == 'closed'"))
+    monkeypatch.setattr(bo_status_event, '_app_id_for', lambda bo_id: 'demo_app')
+
+    _service(conn).apply('submit', 1, from_state='draft')
+
+    assert fixtures.status_of(conn) == 'submitted'
+    assert fixtures.outbox_count(conn) == 0
