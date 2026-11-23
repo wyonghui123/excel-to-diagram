@@ -379,6 +379,15 @@ effects:
 - `platform_check --policy` 对「已声明但未落地」的字段逐条报 WARN，落地一个就把字段加入 `ENFORCED_POLICIES`；
 - **在 P3-1b 完成前，任何一方都不得把 `confirmation/rate_limit/timeout_ms/exposure` 当作安全控制**，否则即复制 Dynamics「假约束」问题。
 
+**两项字段的现实约束（2026-11-23 审视结论）**
+
+| 字段 | 结论 | 依据与做法 |
+|---|---|---|
+| `timeout_ms` | 语义限定为「到点返回失败」，**不承诺中断执行** | Python 同步 handler 无法被可靠中断，超时后线程仍会跑完、可能已部分写入。真正的执行期上限由 DB `statement_timeout` 承担；Kernel 侧只做"超时即回执失败"并在 message 中标注 `timeout`，不得宣称已取消 |
+| `rate_limit` | 进程内计数**仅对单实例有效** | 多实例部署下需由 API 网关或共享存储（Redis/DB）承担；本字段在单实例环境生效，多实例时视为提示而非硬限制，spec 与运维文档须同时写明 |
+
+**`exposure` 的执行前提**：必须在请求侧存在可信的"调用面"标识（如网关注入的 `X-Client-Surface`）。当前统一端点 `bo_action_api.execute_action` 无法区分 UI/Agent/Webhook，因此 `exposure` **暂不具备执行条件**，列入 P3-1b 待办，不做"默认按 UI 放行"的伪实现。
+
 ### 13.2 P0-2：声明集快照与 check-only 闸门
 
 对标结论：Camunda「部署生成新版本、实例不自动迁移」、Dataverse「不可变托管包」、Salesforce「validate 与 deploy 分离」——共同最小要素是**不可变制品 + 校验闸门 + 显式切换**，不是 SAP 式跨系统传输层。
