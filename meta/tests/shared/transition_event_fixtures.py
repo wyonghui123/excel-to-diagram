@@ -117,3 +117,28 @@ def version_of(connection, entity_id=1):
 
 def versioned_status_of(connection, entity_id=1):
     return connection.execute(_VERSIONED_STATUS_SQL, (entity_id,)).fetchone()[0]
+
+
+# ---------------------------------------------------------------- P4-5c T6
+# 带判别字段（order_type）的对象表：验证状态机变体选择。
+VARIANT_TABLE = 'demo_variant'
+_VARIANT_DDL = (
+    'CREATE TABLE {0} (id INTEGER PRIMARY KEY, status TEXT, '
+    'order_type TEXT, updated_at TEXT)'.format(VARIANT_TABLE))
+_VARIANT_SEED = (
+    "INSERT INTO {0} (id, status, order_type) VALUES (1, 'draft', ?)".format(
+        VARIANT_TABLE))
+_VARIANT_STATUS_SQL = 'SELECT status FROM {0} WHERE id = ?'.format(VARIANT_TABLE)
+
+
+def new_variant_connection(order_type='standard'):
+    """内存库：带 order_type 判别字段的 demo 表 + outbox 表。"""
+    connection = sqlite3.connect(':memory:')
+    connection.execute(_VARIANT_DDL)
+    connection.execute(_VARIANT_SEED, (order_type,))
+    ensure_outbox_table(connection)
+    return connection
+
+
+def variant_status_of(connection, entity_id=1):
+    return connection.execute(_VARIANT_STATUS_SQL, (entity_id,)).fetchone()[0]

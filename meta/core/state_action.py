@@ -20,6 +20,7 @@ from typing import Any, Callable, Dict, Iterable, Mapping, Optional
 
 from meta.core import concurrency_policy
 from meta.core import effects_loader
+from meta.core.transition_engine import predicate_fields
 from meta.core.transition_service import (
     CODE_RECORD_NOT_FOUND,
     CODE_VERSION_CONFLICT,
@@ -204,11 +205,14 @@ def apply_state(data_source, object_type: str, table: str, action: str,
                 status_column: str = 'status',
                 updated_at_column: Optional[str] = 'updated_at',
                 dry_run: bool = False,
+                record: Optional[Mapping[str, Any]] = None,
                 transitions: Optional[Iterable[Any]] = None) -> Dict[str, Any]:
     """按声明执行一次状态迁移；返回执行计划 / 迁移结果。
 
     `transitions` 仅供一致性测试 / 脚手架显式注入声明；生产调用传 None，
     由 TransitionService 从 YAML 加载（避免第二处真源）。
+    `record` 为调用方已读记录快照；用于状态机变体（applies_when）选择并
+    避免重复查询，缺失的列仍由本模块补齐读取。
     """
     service = TransitionService(
         data_source, object_type, table,
@@ -220,11 +224,21 @@ def apply_state(data_source, object_type: str, table: str, action: str,
         policy = concurrency_policy.get_policy(object_type)
         version_column = policy.field if policy and policy.enabled else None
 
-        # 先读当前状态（含行版本），再按 action + 状态解析声明
+        # 先读当前状态（含行版本与变体判别字段），再按 action + 状态解析声明
         columns = [status_column]
         if version_column and version_column != status_column:
             columns.append(version_column)
-        row = _fetch_row(data_source, table, columns, record_id)
+        # [P4-5c] applies_when 所需判别字段与状态同一次 SELECT 读取
+        for name in predicate_fields(object_type, service.declarations):
+            if name not in columns:
+                columns.append(name)
+        if record is not None:
+            row = dict(record)
+            missing = [name for name in columns if name not in row]
+            if missing:
+                row.update(_fetch_row(data_source, table, missing, record_id))
+        else:
+            row = _fetch_row(data_source, table, columns, record_id)
         from_state = row.get(status_column)
 
         # [P4-5a] dry_run 不校验版本；其余情况缺 version / 版本过期即拒绝
@@ -242,7 +256,7 @@ def apply_state(data_source, object_type: str, table: str, action: str,
                     code=CODE_VERSION_CONFLICT, action=action,
                     from_state=from_state)
 
-        transition = service.resolve(action, from_state)
+        transition = service.resolve(action, from_state, record=row)
         if transition is None:
             raise TransitionConflict(
                 '{0} 未声明 transitions，无法执行 {1}'.format(object_type, action),
@@ -253,7 +267,7 @@ def apply_state(data_source, object_type: str, table: str, action: str,
         needed += [condition['field'] for condition in transition.validations]
         for item in transition.determinations:
             needed.extend(item['inputs'])
-        if needed:
+        if needed and not all(name in row for name in needed):
             row = _fetch_row(data_source, table,
                              [status_column] + needed, record_id)
 
@@ -316,7 +330,7 @@ def apply_state(data_source, object_type: str, table: str, action: str,
         return service.apply(action, record_id, from_state=from_state,
                              extra_sets=merged_fields, effects=scheduled,
                              expected_version=expected_version,
-                             version_column=version_column)
+                             version_column=version_column, record=row)
     except TransitionConflict as exc:
         if error_factory is not None:
             raise error_factory(exc)

@@ -1,13 +1,18 @@
 # -*- coding: utf-8 -*-
-"""[P4-5c 2026-11-23] 状态机变体（applies_when）单元测试（纯文件解析，无 DB）。
+"""[P4-5c 2026-11-23] 状态机变体（applies_when）测试。
 
-覆盖 spec §12.3.5 的第 1–5 项：变体选择、上下文缺失、无命中、取值重叠、混用默认边。
-运行期接线（apply_state / generic_action / conformance）由 P4-5c-2 覆盖。
+覆盖 spec §12.3.5：变体选择、上下文缺失、无命中、取值重叠、混用默认边、
+dry_run 计划、apply_state 端到端与一致性测试生成器。
 """
 import pytest
 
+from meta.core import bo_status_event
 from meta.core import transition_engine as engine
-from meta.core.transition_service import TransitionConflict
+from meta.core.event_outbox import EventContractRegistry
+from meta.core.state_action import apply_state
+from meta.core.transition_service import TransitionConflict, TransitionService
+from meta.tests.shared import transition_event_fixtures as fixtures
+from meta.tools import transition_conformance
 
 
 def _write(path, text):
@@ -28,6 +33,10 @@ def _document(transitions):
         '    type: string',
         '  - id: status',
         '    type: string',
+        '    enum_values:',
+        '      - value: draft',
+        '      - value: submitted',
+        '      - value: submitted_for_review',
         'transitions:',
         transitions,
     ])
@@ -180,3 +189,62 @@ def test_real_schema_dir_still_loads():
     declared = engine.load_transitions()
     assert declared
     assert engine.predicate_fields('delivery', declared.get('delivery')) == ()
+
+
+# ── [P4-5c-2] 运行期接线：TransitionService / apply_state / conformance ──
+
+
+def test_service_resolve_requires_record_for_variants(tmp_path):
+    """spec §12.3.5-2：服务层同样必须提供记录上下文。"""
+    _write(tmp_path / 'demo.yaml', _document(VARIANTS))
+    transitions = engine.load_transitions(tmp_path)['demo']
+    service = TransitionService(None, 'demo', 'demo', transitions=tuple(transitions))
+
+    with pytest.raises(TransitionConflict) as captured:
+        service.resolve('submit', 'draft')
+    assert captured.value.code == engine.CODE_TRANSITION_CONTEXT_MISSING
+
+    edge = service.resolve('submit', 'draft', record={'order_type': 'service'})
+    assert edge.to_state == 'submitted_for_review'
+
+
+def test_apply_state_dry_run_uses_variant(tmp_path):
+    """spec §12.3.5-6：dry_run 返回所选变体的目标状态。"""
+    _write(tmp_path / 'demo.yaml', _document(VARIANTS))
+    transitions = engine.load_transitions(tmp_path)['demo']
+    connection = fixtures.new_variant_connection('service')
+    try:
+        plan = apply_state(connection, 'demo', fixtures.VARIANT_TABLE,
+                           'submit', 1, dry_run=True, transitions=transitions)
+        assert plan['to_state'] == 'submitted_for_review'
+        assert fixtures.variant_status_of(connection) == 'draft'
+    finally:
+        connection.close()
+
+
+def test_apply_state_writes_variant_target(tmp_path, monkeypatch):
+    """spec §12.3.5-7：端到端按 order_type 写入对应目标状态。"""
+    monkeypatch.setattr('meta.core.table_name_validator.validate_table_name',
+                        lambda name: name)
+    monkeypatch.setattr(bo_status_event, '_contract_registry',
+                        EventContractRegistry)
+    _write(tmp_path / 'demo.yaml', _document(VARIANTS))
+    transitions = engine.load_transitions(tmp_path)['demo']
+    connection = fixtures.new_variant_connection('service')
+    try:
+        result = apply_state(connection, 'demo', fixtures.VARIANT_TABLE,
+                             'submit', 1, transitions=transitions)
+        assert result['to_state'] == 'submitted_for_review'
+        assert fixtures.variant_status_of(connection) == 'submitted_for_review'
+    finally:
+        connection.close()
+
+
+def test_conformance_generates_cases_per_variant(tmp_path):
+    """spec §12.3.5-8：每个变体生成一条成功边，非边仍被拒绝。"""
+    _write(tmp_path / 'demo.yaml', _document(VARIANTS))
+    summary = transition_conformance.run_all(['demo'], schema_dir=tmp_path)
+
+    assert summary['failed_objects'] == 0
+    assert summary['success_cases'] == 2
+    assert summary['reject_cases'] >= 1

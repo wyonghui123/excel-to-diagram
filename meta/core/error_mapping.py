@@ -32,6 +32,9 @@ KNOWN_HTTP_STATUS: Dict[str, int] = {
     'E_REASON_INVALID': 400,
     'E_VALIDATION_FAILED': 400,
     'E_EFFECT_NOT_IMPLEMENTED': 500,
+    # [P4-5c] 状态机变体（applies_when）
+    'E_TRANSITION_AMBIGUOUS': 409,
+    'E_TRANSITION_CONTEXT_MISSING': 400,
     # 认证 / 权限
     'unauthorized': 401,
     'token_expired': 401,

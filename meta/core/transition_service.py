@@ -20,7 +20,11 @@ import re
 from datetime import datetime
 from typing import Any, Callable, Dict, Iterable, Optional, Sequence
 
-from meta.core.transition_engine import Transition, find_transition, load_transitions
+from meta.core.transition_engine import (
+    Transition,
+    load_transitions,
+    select_transition,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -68,12 +72,23 @@ class TransitionService:
             self._declared = load_transitions().get(self.object_type) or ()
         return self._declared
 
-    def resolve(self, action: str, from_state: Any) -> Optional[Transition]:
-        """返回命中的迁移声明；对象未声明 transitions 时返回 None（fail-open）。"""
+    @property
+    def declarations(self) -> Sequence[Transition]:
+        """已加载的迁移声明（供调用方读取 applies_when 所需列）。"""
+        return self._transitions()
+
+    def resolve(self, action: str, from_state: Any,
+                record: Optional[Any] = None) -> Optional[Transition]:
+        """返回命中的迁移声明；对象未声明 transitions 时返回 None（fail-open）。
+
+        [P4-5c] 声明了 `applies_when` 的对象必须传入记录上下文；多条变体
+        同时命中抛 E_TRANSITION_AMBIGUOUS（选择逻辑只在 select_transition 一处）。
+        """
         transitions = self._transitions()
         if not transitions:
             return None
-        transition = find_transition(self.object_type, from_state, action, transitions)
+        transition = select_transition(
+            self.object_type, from_state, action, record, transitions)
         if transition is None:
             raise TransitionConflict(
                 '{0} 当前状态 {1} 不允许执行 {2}'.format(
@@ -86,13 +101,15 @@ class TransitionService:
               extra_sets: Optional[Dict[str, Any]] = None,
               effects: Iterable[Callable[[], Any]] = (),
               expected_version: Any = None,
-              version_column: Optional[str] = None) -> Dict[str, Any]:
+              version_column: Optional[str] = None,
+              record: Optional[Any] = None) -> Dict[str, Any]:
         """执行 guard → CAS → effects；返回本次迁移结果（不含业务数据）。
 
         `extra_sets` 用于状态同一事务内必须一起落库的字段（如 posted_by /
-        posted_at）；列名同样只能来自代码常量。
+        posted_at）；列名同样只能来自代码常量。`record` 为已读记录快照，
+        供 `applies_when` 变体选择使用。
         """
-        transition = self.resolve(action, from_state)
+        transition = self.resolve(action, from_state, record)
         # [P4-0] 目标状态只来自声明；调用方显式传入且与声明不一致时立即拒绝，
         # 避免出现「绕过 transitions 的第二处真源」。
         declared = str(transition.to_state or '') if transition else ''

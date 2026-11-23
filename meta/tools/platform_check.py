@@ -444,6 +444,27 @@ def collect_transitions() -> List[Dict[str, str]]:
                         '; '.join(missing)),
                     '在 YAML 顶层补齐 transitions（动作级单一真源）'))
 
+        # [P4-5c] 多变体动作各变体目标不同时，rules 不得写 to_state（单值无法表达）
+        multi: Dict[str, set] = {}
+        for transition in transitions:
+            if transition.applies_when:
+                multi.setdefault(transition.action, set()).add(transition.to_state)
+        multi = {action: targets for action, targets in multi.items()
+                 if len(targets) > 1}
+        if multi:
+            for rule in rules:
+                if not rule.get('to_state'):
+                    continue
+                action_ref = str(rule.get('action_ref') or '')
+                verb = (action_ref.split(':')[-1] if action_ref
+                        else str(rule.get('id') or ''))
+                if verb in multi:
+                    issues.append(_issue(
+                        'transitions', ERROR, object_id, str(rule.get('id') or '?'),
+                        '动作 {0} 存在多变体（目标 {1}），rules 不得声明 to_state'.format(
+                            verb, '/'.join(sorted(multi[verb]))),
+                        '删除 rule.to_state；UI 目标由 applies_when 变体决定'))
+
     if backlog:
         issues.append(_issue(
             'transitions', ERROR, '<platform>', 'backlog',

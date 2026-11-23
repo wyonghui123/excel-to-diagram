@@ -28,7 +28,6 @@ from meta.core.action_kernel import (
 from meta.core.meta_repository import MetaRepository, MetaRepositoryError
 from meta.core.state_action import apply_state
 from meta.core import transition_engine
-from meta.core.transition_engine import find_transition
 from meta.core.transition_service import TransitionConflict
 
 logger = logging.getLogger(__name__)
@@ -63,6 +62,22 @@ def _is_declared_target(object_type: str, action: str, status: str) -> bool:
     return False
 
 
+def _predicate_row(record: Mapping[str, Any], object_type: str,
+                   repo: MetaRepository) -> Dict[str, Any]:
+    """把 applies_when 字段 id 映射到已读快照（物理列名不同也能命中）。"""
+    snapshot = dict(record)
+    for field in transition_engine.predicate_fields(object_type):
+        if field in snapshot:
+            continue
+        try:
+            column = repo.column(field)
+        except MetaRepositoryError:
+            continue
+        if column in record:
+            snapshot[field] = record[column]
+    return snapshot
+
+
 def execute(data_source, object_type: str, action: str,
             params: Optional[Mapping[str, Any]] = None, *,
             context: Optional[Mapping[str, Any]] = None,
@@ -88,7 +103,9 @@ def execute(data_source, object_type: str, action: str,
             return failure(
                 '{0} 不存在: {1}'.format(object_type, target_id), 'NOT_FOUND')
         from_state = record.get('status')
-        transition = find_transition(object_type, from_state, action)
+        snapshot = _predicate_row(record, object_type, repo)
+        transition = transition_engine.select_transition(
+            object_type, from_state, action, snapshot)
         if transition is None:
             # [P4-2] 与既有 handler 的幂等语义一致：当前状态已是该动作的声明目标时，
             # 重复执行按成功 no-op 返回（审批任务重试不会因目标态已达成而报错）。
@@ -111,6 +128,7 @@ def execute(data_source, object_type: str, action: str,
                 reason_code=params.get('reason_code'),
                 expected_version=params.get('version'),
                 dry_run=dry_run,
+                record=snapshot,
             )
     except TransitionConflict as exc:
         return failure(str(exc), exc.code)

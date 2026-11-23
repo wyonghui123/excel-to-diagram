@@ -35,6 +35,10 @@ CONSUMERS: Dict[str, Tuple[str, ...]] = {
     'bo.action_runtime': ('meta.core.action_runtime_loader.load_declarations',),
     # [P3-2 2026-11-23] 状态迁移声明（from + action → to → 引擎索引）
     'bo.transitions': ('meta.core.transition_engine.load_transitions',),
+    # [P4-5c 2026-11-23] 状态机变体：同 (from, action) 多声明按判别字段选边
+    'bo.transitions.applies_when': (
+        'meta.core.transition_engine.select_transition',
+    ),
     'bo.doc_flow': (
         'meta.core.doc_flow_registry.build',
     ),

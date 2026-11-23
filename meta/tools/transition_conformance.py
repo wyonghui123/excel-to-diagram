@@ -25,6 +25,7 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence
 
 import yaml
 
+from meta.core import concurrency_policy
 from meta.core.state_action import apply_state
 from meta.core.transition_engine import SCHEMA_DIR, Transition, load_transitions
 from meta.core.transition_service import TransitionConflict
@@ -78,16 +79,24 @@ def _seed_value(condition: Dict[str, Any]) -> Any:
     return value
 
 
-def _needed_columns(transition: Transition) -> Dict[str, Any]:
-    """成功边执行所需的列与种子值。"""
+def _needed_columns(transition: Transition,
+                    object_type: Optional[str] = None) -> Dict[str, Any]:
+    """成功边执行所需的列与种子值（含 applies_when 判别字段 / 版本列）。"""
     seeds: Dict[str, Any] = {}
     for condition in transition.gate:
+        seeds[condition['field']] = _seed_value(condition)
+    # [P4-5c] 变体：构造满足谓词的最小记录，确保成功边命中该变体
+    for condition in transition.applies_when:
         seeds[condition['field']] = _seed_value(condition)
     for item in transition.determinations:
         for name in item['inputs']:
             seeds.setdefault(name, 1)
     for condition in transition.validations:
         seeds.setdefault(condition['field'], 1)
+    # [P4-5a] 并发策略启用的对象：状态动作会读取版本列，内存表必须有该列
+    policy = concurrency_policy.get_policy(object_type) if object_type else None
+    if policy and policy.enabled:
+        seeds.setdefault(policy.field, 1)
     seeds['updated_at'] = '2026-01-01 00:00:00'
     return seeds
 
@@ -98,6 +107,16 @@ def _open_table(seeds: Dict[str, Any]) -> sqlite3.Connection:
     columns.extend('{0} TEXT'.format(name) for name in seeds if name != 'updated_at')
     connection.execute('CREATE TABLE {0} ({1})'.format(TABLE, ', '.join(columns)))
     return connection
+
+
+def _predicate_seeds(transitions: Sequence[Transition],
+                     value: str = '__conformance_miss__') -> Dict[str, Any]:
+    """[P4-5c] 非边用例需要谓词列存在但不命中任何变体。"""
+    seeds: Dict[str, Any] = {}
+    for transition in transitions:
+        for condition in transition.applies_when:
+            seeds.setdefault(condition['field'], value)
+    return seeds
 
 
 def _seed_row(connection: sqlite3.Connection, from_state: str,
@@ -148,9 +167,10 @@ def run_success_case(case: Dict[str, Any],
                      transitions: Sequence[Transition]) -> List[str]:
     """执行一条成功边；返回问题列表（空 = 通过）。"""
     transition = case['transition']
-    connection = _open_table(_needed_columns(transition))
+    seeds = _needed_columns(transition, case['object_type'])
+    connection = _open_table(seeds)
     try:
-        _seed_row(connection, case['from_state'], _needed_columns(transition))
+        _seed_row(connection, case['from_state'], seeds)
         reason = (transition.reason_codes[0]
                   if transition.reason_codes else 'CONFORMANCE')
         try:
@@ -175,12 +195,23 @@ def run_success_case(case: Dict[str, Any],
         connection.close()
 
 
+def _case_seeds(object_type: str,
+                transitions: Sequence[Transition]) -> Dict[str, Any]:
+    """非边用例所需列：谓词列（不命中）+ 版本列（并发策略启用时）。"""
+    seeds = _predicate_seeds(transitions)
+    policy = concurrency_policy.get_policy(object_type)
+    if policy and policy.enabled:
+        seeds.setdefault(policy.field, 1)
+    return seeds
+
+
 def run_reject_case(case: Dict[str, Any],
                     transitions: Sequence[Transition]) -> List[str]:
-    """执行一条非边；必须被拒绝。"""
-    connection = _open_table({})
+    """执行一条非边；必须被拒绝（变体对象用谓词外的值构造记录）。"""
+    seeds = _case_seeds(case['object_type'], transitions)
+    connection = _open_table(seeds)
     try:
-        _seed_row(connection, case['from_state'], {})
+        _seed_row(connection, case['from_state'], seeds)
         try:
             apply_state(connection, case['object_type'], TABLE, case['action'], 1,
                         dry_run=True, transitions=transitions)
