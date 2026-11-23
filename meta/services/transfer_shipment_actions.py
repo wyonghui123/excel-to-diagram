@@ -16,6 +16,11 @@
 import logging
 from typing import Any, Dict, List
 
+from meta.core.action_kernel import (
+    ActionFailure,
+    ActionSpec,
+    run as run_action,
+)
 from meta.services.transfer_order_service import TransferOrderError
 from meta.services.transfer_shipment_service import (
     TransferShipmentError,
@@ -24,41 +29,21 @@ from meta.services.transfer_shipment_service import (
 
 logger = logging.getLogger(__name__)
 
+# [P3-1] 回执 / ID 解析 / 用户上下文收敛到 action_kernel，本文件只留领域逻辑。
+_SHIPMENT_ID_PARAMS = ('shipment_id', 'transfer_shipment_id', 'id')
+
 
 def _blank(value: Any) -> bool:
     return value is None or value == ''
 
 
-def _shipment_id(params: Dict[str, Any]) -> Any:
-    return params.get('shipment_id') or params.get('transfer_shipment_id') \
-        or params.get('id')
-
-
-def _ok(data: Any, message: str) -> Dict[str, Any]:
-    return {'success': True, 'data': data, 'message': message}
-
-
-def _fail(message: str, code: str) -> Dict[str, Any]:
-    return {'success': False, 'data': None, 'message': message, 'code': code}
-
-
-def _set_user_context() -> None:
-    """把当前请求用户塞进 BO 框架上下文（审计 / 权限拦截器依赖）。"""
-    try:
-        from flask import request
-        from meta.services.auth_middleware import get_current_user
-        from meta.core.bo_framework import bo_framework
-        current_user = get_current_user()
-        if not current_user:
-            return
-        bo_framework.set_user_context(
-            user_id=current_user.get('user_id'),
-            user_name=current_user.get('display_name') or current_user.get(
-                'username', 'unknown'),
-            ip_address=request.remote_addr,
-        )
-    except Exception:  # noqa: BLE001 - 无请求上下文（任务链路）时跳过审计用户
-        pass
+def _shipment_spec(action: str) -> ActionSpec:
+    return ActionSpec(
+        action_ref='transfer_shipment.{0}'.format(action),
+        object_type='transfer_shipment',
+        id_params=_SHIPMENT_ID_PARAMS,
+        missing_id_code='INVALID_ARGUMENT',
+    )
 
 
 def _create_lines(params: Dict[str, Any]) -> List[Dict[str, Any]]:
@@ -70,18 +55,17 @@ def _create_lines(params: Dict[str, Any]) -> List[Dict[str, Any]]:
 
 def create_handler(params: Dict[str, Any], context=None) -> Dict[str, Any]:
     """BO Action：`transfer_shipment.create`（建草稿发货单）。"""
-    _set_user_context()
-    transfer_order_id = params.get('transfer_order_id')
-    if _blank(transfer_order_id):
-        return _fail('缺少 transfer_order_id', 'INVALID_ARGUMENT')
-    lines = _create_lines(params)
-    if not lines:
-        return _fail('发货单至少需要一行（transfer_order_line_id + qty）',
-                     'INVALID_ARGUMENT')
+    params = params or {}
 
-    service = TransferShipmentService()
-    try:
-        result = service.create(
+    def _execute(_ignored):
+        transfer_order_id = params.get('transfer_order_id')
+        if _blank(transfer_order_id):
+            raise ActionFailure('缺少 transfer_order_id', 'INVALID_ARGUMENT')
+        lines = _create_lines(params)
+        if not lines:
+            raise ActionFailure(
+                '发货单至少需要一行（transfer_order_line_id + qty）', 'INVALID_ARGUMENT')
+        return TransferShipmentService().create(
             transfer_order_id,
             params.get('ship_date'),
             lines,
@@ -89,41 +73,37 @@ def create_handler(params: Dict[str, Any], context=None) -> Dict[str, Any]:
             waybill_no=params.get('waybill_no'),
             remark=params.get('remark'),
         )
-    except TransferShipmentError as e:
-        return _fail(e.message, e.rule or 'TRS_CREATE_FAILED')
 
-    return _ok(result, '已生成发货单 %s' % result.get('shipment_no'))
+    return run_action(
+        ActionSpec(action_ref='transfer_shipment.create'), params, _execute,
+        domain_errors=(TransferShipmentError,),
+        domain_code='TRS_CREATE_FAILED',
+        unexpected_code='TRS_CREATE_FAILED',
+        ok_message_builder=lambda d: '已生成发货单 %s' % (d or {}).get('shipment_no'),
+    )
 
 
 def post_handler(params: Dict[str, Any], context=None) -> Dict[str, Any]:
     """BO Action：`transfer_shipment.post`（draft → posted）。"""
-    _set_user_context()
-    shipment_id = _shipment_id(params)
-    if _blank(shipment_id):
-        return _fail('缺少 shipment_id', 'INVALID_ARGUMENT')
-
-    service = TransferShipmentService()
-    try:
-        result = service.post(shipment_id)
-    except TransferShipmentError as e:
-        return _fail(e.message, e.rule or 'TRS_POST_FAILED')
-    except TransferOrderError as e:
-        return _fail(e.message, e.rule or 'TRS_POST_FAILED')
-
-    return _ok(result, '发货单 %s 已过账' % result.get('shipment_no'))
+    return run_action(
+        _shipment_spec('post'), params or {},
+        lambda shipment_id: TransferShipmentService().post(shipment_id),
+        domain_errors=(TransferShipmentError, TransferOrderError),
+        missing_id_message='缺少 shipment_id',
+        domain_code='TRS_POST_FAILED',
+        unexpected_code='TRS_POST_FAILED',
+        ok_message_builder=lambda d: '发货单 %s 已过账' % (d or {}).get('shipment_no'),
+    )
 
 
 def cancel_handler(params: Dict[str, Any], context=None) -> Dict[str, Any]:
     """BO Action：`transfer_shipment.cancel`（draft → cancelled）。"""
-    _set_user_context()
-    shipment_id = _shipment_id(params)
-    if _blank(shipment_id):
-        return _fail('缺少 shipment_id', 'INVALID_ARGUMENT')
-
-    service = TransferShipmentService()
-    try:
-        result = service.cancel(shipment_id)
-    except TransferShipmentError as e:
-        return _fail(e.message, e.rule or 'TRS_CANCEL_FAILED')
-
-    return _ok(result, '发货单 %s 已取消' % result.get('shipment_no'))
+    return run_action(
+        _shipment_spec('cancel'), params or {},
+        lambda shipment_id: TransferShipmentService().cancel(shipment_id),
+        domain_errors=(TransferShipmentError,),
+        missing_id_message='缺少 shipment_id',
+        domain_code='TRS_CANCEL_FAILED',
+        unexpected_code='TRS_CANCEL_FAILED',
+        ok_message_builder=lambda d: '发货单 %s 已取消' % (d or {}).get('shipment_no'),
+    )

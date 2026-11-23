@@ -138,3 +138,36 @@ def test_run_transaction_ends_on_error(monkeypatch):
 def test_inject_user_context_without_request_is_safe():
     # 测试环境无 Flask 请求上下文：不得抛异常，只能返回 False
     assert kernel.inject_user_context() is False
+
+
+def test_run_action_failure_short_circuits(monkeypatch):
+    monkeypatch.setattr(kernel, 'inject_user_context', lambda *a, **k: True)
+
+    def fn(_id):
+        raise kernel.ActionFailure('缺少参数', 'INVALID_ARGUMENT')
+
+    result = kernel.run(SPEC, {'id': 1}, fn)
+    assert result == {'success': False, 'data': None,
+                      'message': '缺少参数', 'code': 'INVALID_ARGUMENT'}
+
+
+def test_run_ok_message_builder(monkeypatch):
+    monkeypatch.setattr(kernel, 'inject_user_context', lambda *a, **k: True)
+    result = kernel.run(
+        SPEC, {'id': 1}, lambda _id: {'no': 'TS-1'},
+        ok_message_builder=lambda d: '发货单 %s 已过账' % d.get('no'))
+    assert result['message'] == '发货单 TS-1 已过账'
+
+
+def test_run_domain_code_used_when_rule_empty(monkeypatch):
+    class DomainError(Exception):
+        rule = ''
+
+    monkeypatch.setattr(kernel, 'inject_user_context', lambda *a, **k: True)
+
+    def fn(_id):
+        raise DomainError('失败')
+
+    result = kernel.run(SPEC, {'id': 1}, fn,
+                        domain_errors=(DomainError,), domain_code='TRS_POST_FAILED')
+    assert result['code'] == 'TRS_POST_FAILED'

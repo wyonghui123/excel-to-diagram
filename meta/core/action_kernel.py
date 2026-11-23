@@ -24,6 +24,15 @@ logger = logging.getLogger(__name__)
 DEFAULT_ERROR_CODE = 'action_handler_error'
 
 
+class ActionFailure(Exception):
+    """业务函数内主动短路：由 Kernel 转成失败回执，不触发异常日志。"""
+
+    def __init__(self, message: str, code: str):
+        super().__init__(message)
+        self.message = message
+        self.code = code
+
+
 @dataclass(frozen=True)
 class ActionSpec:
     """动作执行所需的静态声明（来自 `action_runtime:`，运行期不修改）。"""
@@ -124,6 +133,8 @@ def run(
     domain_errors: Iterable[type] = (),
     missing_id_message: str = '缺少目标对象 ID',
     unexpected_code: str = DEFAULT_ERROR_CODE,
+    domain_code: str = DEFAULT_ERROR_CODE,
+    ok_message_builder: Optional[Callable[[Any], str]] = None,
 ) -> Dict[str, Any]:
     """执行一个动作，返回统一回执。
 
@@ -150,10 +161,18 @@ def run(
     try:
         with (transaction() if transaction else nullcontext()):
             data = business_fn(target_id)
+    except ActionFailure as exc:
+        return failure(exc.message, exc.code)
     except tuple(domain_errors) as exc:  # type: ignore[misc]
-        return failure(str(exc) or '业务校验失败', _error_code(exc, DEFAULT_ERROR_CODE))
+        return failure(str(exc) or '业务校验失败', _error_code(exc, domain_code))
     except Exception as exc:  # noqa: BLE001 - 未捕获异常统一转失败，避免 500
         logger.exception('[action-kernel] %s 执行失败', spec.action_ref)
         return failure(str(exc), _error_code(exc, unexpected_code))
 
-    return success(data, spec.ok_message or None)
+    message = spec.ok_message or None
+    if ok_message_builder is not None:
+        try:
+            message = ok_message_builder(data) or message
+        except Exception:  # noqa: BLE001 - 消息格式化失败不影响动作结果
+            logger.debug('[action-kernel] ok_message_builder 失败', exc_info=True)
+    return success(data, message)
