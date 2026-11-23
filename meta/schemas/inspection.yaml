@@ -747,6 +747,26 @@ fields:
     ui:
       widget: textarea
 
+# [P3-2b 2026-11-23] 动作级迁移单一真源（spec §14）：与下方 rules 同口径。
+# 合格 / 不合格共用一个权限码 quality_inspection:complete，故用 permission 对齐。
+transitions:
+  - action: start
+    from: [pending]
+    to: in_progress
+    permission: "quality_inspection:record"
+  - action: accept
+    from: [in_progress]
+    to: accepted
+    permission: "quality_inspection:complete"
+  - action: reject
+    from: [in_progress]
+    to: rejected
+    permission: "quality_inspection:complete"
+  - action: cancel
+    from: [pending, in_progress]
+    to: cancelled
+    permission: "quality_inspection:cancel"
+
 rules:
   - id: start_inspection
     name: 开始检验

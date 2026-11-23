@@ -20,6 +20,7 @@ import uuid
 from datetime import date, datetime
 from typing import Any, Iterable, Mapping, Optional, Sequence
 
+from meta.core.transition_service import TransitionConflict, TransitionService
 from meta.services import quality_decision as decision
 from meta.services.quality_decision import QualityError
 from meta.services.quality_rollup import (
@@ -133,6 +134,25 @@ class QualityInspectionService:
             raise QualityError('QUALITY_NOT_FOUND',
                                '检验单不存在: {0!r}'.format(inspection_id))
         return inspection
+
+    def _apply_transition(self, action: str, inspection: Mapping, *,
+                          to_state: str,
+                          extra_sets: Optional[dict] = None) -> None:
+        """[P3-2b] 状态写入统一走 TransitionService（guard → CAS）。
+
+        inspections 表无 updated_at 列，故关闭时间戳写入；CAS 冲突转成领域错误，
+        避免 API 层把并发冲突当成 500。
+        """
+        try:
+            TransitionService(self.conn, 'inspection', 'inspections',
+                              updated_at_column=None).apply(
+                action, inspection['id'],
+                from_state=str(inspection['status']),
+                to_state=to_state, extra_sets=extra_sets or {})
+        except TransitionConflict as error:
+            raise QualityError(
+                'QUALITY_STATE_INVALID', '状态已被并发修改，请刷新后重试',
+                'status') from error
 
     def _lines(self, inspection_id) -> list:
         rows = _rows(
@@ -724,13 +744,14 @@ class QualityInspectionService:
             else 'blocked'
         self._apply_material_status(inspection, target_status)
         now = _now()
-        _exec(
-            self.conn,
-            'UPDATE inspections SET status=?, result=?, disposition=?, '
-            'disposition_note=?, ended_at=?, active_scope_key=NULL '
-            'WHERE id=?',
-            ('accepted' if result == 'pass' else 'rejected', result, code,
-             note, now, inspection_id))
+        final_status = 'accepted' if result == 'pass' else 'rejected'
+        # [P3-2b] 状态写入统一走 TransitionService（guard → CAS）
+        self._apply_transition(
+            'accept' if result == 'pass' else 'reject', inspection,
+            to_state=final_status,
+            extra_sets={'result': result, 'disposition': code,
+                        'disposition_note': note, 'ended_at': now,
+                        'active_scope_key': None})
 
         case_id = None
         if result == 'fail' and case_service is not None:
@@ -738,7 +759,7 @@ class QualityInspectionService:
                 inspection_id, inspection, note, user_id, now, case_service,
                 case_no=case_no)
         return {
-            'status': 'accepted' if result == 'pass' else 'rejected',
+            'status': final_status,
             'result': result,
             'disposition': code,
             'case_id': case_id,
@@ -791,9 +812,9 @@ class QualityInspectionService:
                 'QUALITY_STATE_INVALID',
                 '只有待检验（pending）可开始，当前 {0}'.format(inspection['status']),
                 'status')
-        _exec(self.conn,
-              "UPDATE inspections SET status='in_progress', started_at=? WHERE id=?",
-              (_now(), inspection_id))
+        # [P3-2b] 状态写入统一走 TransitionService（guard → CAS）
+        self._apply_transition('start', inspection, to_state='in_progress',
+                               extra_sets={'started_at': _now()})
         return {'status': 'in_progress'}
 
     def cancel(self, inspection_id, reason=None, user_id=None) -> dict:
@@ -820,10 +841,11 @@ class QualityInspectionService:
                                '已有检验结果，禁止直接取消', 'status')
         before = inspection.get('quality_status_before') or 'unrestricted'
         self._apply_material_status(inspection, before)
-        _exec(self.conn,
-              "UPDATE inspections SET status='cancelled', disposition_note=?, "
-              'ended_at=?, active_scope_key=NULL WHERE id=?',
-              (reason, _now(), inspection_id))
+        # [P3-2b] 状态写入统一走 TransitionService（guard → CAS）
+        self._apply_transition(
+            'cancel', inspection, to_state='cancelled',
+            extra_sets={'disposition_note': reason, 'ended_at': _now(),
+                        'active_scope_key': None})
         return {'status': 'cancelled',
                 'quality_status_restored': before}
 
