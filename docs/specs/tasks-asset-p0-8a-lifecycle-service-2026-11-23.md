@@ -3,7 +3,7 @@
 > 2026-11-23（v2：按「YAML 单一事实 + 元数据模型驱动」复核后重写，替代 v1）
 > 依据：[§13.9 实现契约 v2](file:///d:/filework/excel-to-diagram/docs/specs/plan-asset-management-p0-implementation-2026-11-22.md)、
 > [01-principles.md](../architecture/01-principles.md)、[采购→资产全链 spec](file:///d:/filework/excel-to-diagram/docs/specs/spec-asset-procurement-lifecycle-2026-11-22.md)
-> 状态：**T1–T7 已完成**（2026-11-23；执行结果见文末）；**T8–T13 收口任务待批准**（方案见 plan §13.10 / §13.11）。
+> 状态：**T1–T13 已完成并验证**（T8 动作声明 / T9 契约测试 / T12 前端随 commit `e639f9b8`；T10/T11 已落地；T13 内容落 v361 且主库 `--verify` PASS；执行结果见文末）。
 > 注：T1 实际采用 `semantics.readonly_always: true` + `ui.editable: false`（只读投影），非 `computed`。
 
 ## 范围
@@ -128,8 +128,10 @@ python d:\filework\test.py --file <Glob meta/tests/test_receipt*.py 实际文件
 | T5 服务 | 9 方法实现；修正 3 处物理列误写（equipment / equipment_installations 无 `tenant_id`、`updated_at`）；枚举派生用对象 id `equipment_installation`（非表名）；`inventory_transaction_types` 为历史字典表，跨域只读改 `ds.query` |
 | T6 单测 | 26 passed（收货拆卡/幂等/跳行、领用拆卡/拒绝、安装/拆卸/投运、资本化/冲销、退役/RTV） |
 | T7 回归 | case_kernel 27 ✅、case_service_grc 15 ✅、case_overdue 6 ✅、maintenance_case_executors 8 ✅、receipt_service 35 ✅ |
-| T8–T11 | 动作声明 / 契约测试 / 收货事件接线 / 领用链路已落地（随 commit `a4167852` 入库） |
+| T8–T11 | 动作声明 / 契约测试 / 收货事件接线 / 领用链路已落地（T8 声明与 T9 契约随 `e639f9b8` 入库） |
 | T12 前端 | 设备台账菜单（`init_menu_permissions.py` 声明 `equipment-list`）+ `equipment.yaml` 6 个生命周期按钮 + `asset_financial_link` 财务关联页签；浏览器验证：菜单可见、6 按钮均打开入参弹窗、`POST /api/v2/action/equipment.install` 正常派发（域校验返回 `ASSET_LOCATION_INVALID`，属位置 `serials_allowed=false` 业务规则）、财务关联页签子表正常加载；`test_asset_spec_contract.py` 8 passed |
+| T13 迁移 | 内容落 [v361](../meta/migrations/v361__asset_lifecycle_derivation.py)（`uk_install_active` 部分唯一索引 + `lifecycle_status` 按 `_derive_lifecycle` 口径回填）；主库 `python -m meta.migrations.v361__asset_lifecycle_derivation --verify` → PASS（索引定义 / 多 active 安装 / 派生漂移三项均无异常） |
+| 前端单测 | `detail_page_l1_l3.spec.js` 全绿；`k10_platform_ui.spec.js` 13/14，唯一失败为 `ObjectRelationsSection` 用例的 pinia 环境缺失（与动作透传改动路径无关）；跑测试前需补齐 `node_modules/vitest/node_modules/@esbuild/win32-x64/esbuild.exe`（原缺失导致 esbuild 0.21.5/0.25.12 版本错配） |
 
 > 修复的阻塞缺陷：`ObjectPageShell.processedActions` 原先把动作对象裁剪为展示字段（丢弃
 > `action` / `params` / `inputFields` / `dialog`），导致 DetailPage 的业务动作分支
