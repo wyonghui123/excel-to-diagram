@@ -38,6 +38,9 @@ numbering:
   no_field: inspection_no
   date_field: inspection_date
   type_table: type_definitions
+  # [P4-3 R3-6 2026-11-24] 与 quality_inspection_service 的 QIN 序列同源
+  code: QIN
+  pattern: 'QIN-{DATE:yyyymm}-{SEQ:6}'
 
 authorization:
   check: true

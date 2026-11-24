@@ -1965,6 +1965,17 @@ python d:\filework\test.py --file meta/tests/test_seeds_multi_numbering.py
 python d:\filework\test.py --file meta/tests/test_quality_inspection_service.py
 ```
 
+> **已实施（2026-11-24，部分）**：`inventory_count` / `inventory_adjustment` 在
+> `document.numbering` 补 `code + pattern`；`inspection` 在顶层 `numbering` 补
+> `code + pattern`。**事实修正**：`inventory_reservation` 并无 `document` 六件套，
+> 故只增加顶层 `numbering`（不伪造 document 声明）。
+>
+> **替换引擎项暂缓（R3-6b）**：`demand_entry_service._next_document_no` 与
+> `quality_inspection_service._next_no` 的调用点均在调用方事务内（create/submit
+> 拦截器、收货过账逐行建检验单），而 `NumberSequenceEngine.allocate` 硬性拒绝事务内
+> 取号；一张收货单还可能生成多张检验单，无法在事务外预取固定数量。需先做
+> 「取号边界上提 + 批量预取」专项，禁止退化为 `peek`。验收：上述 91 passed。
+
 ### 18.7 R3-7 审批投影声明化（先盘点后改）
 
 1. 盘点：`grep -n "handler" meta/schemas/*.yaml` 与 `grep -n "approval_status\|approved_by\|approved_at" meta/services/*.py`，输出「动作 → handler → 写入字段」清单，判定是否纯投影（只写 `approval_status / approver_field / decided_at_field / copy_fields`）。

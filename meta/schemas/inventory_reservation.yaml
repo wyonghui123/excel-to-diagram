@@ -15,6 +15,13 @@ description: 库存预留与 ATP 占用（需求节点 × 库存段 × 硬软钉
 display_name_field: reservation_no
 aspects: [audit_aspect]
 
+# [P4-3 R3-6 2026-11-24] 取号声明（与 inventory_reservation_service 的 RSV 序列同源）。
+# 本对象无 document 六件套（预留非过账单据），故只声明 numbering，不挂 document。
+numbering:
+  no_field: reservation_no
+  code: RSV
+  pattern: 'RSV-{DATE:yyyymm}-{SEQ:6}'
+
 authorization:
   check: true
   permissions:

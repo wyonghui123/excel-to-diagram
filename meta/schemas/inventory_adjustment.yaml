@@ -27,6 +27,11 @@ document:
   line_object: inventory_adjustment_line
   line_parent_field: adjustment_id
   line_sequence_field: line_no
+  # [P4-3 R3-6 2026-11-24] 取号声明（与 inventory_adjustment_service 的 ADJ 序列同源）
+  numbering:
+    code: ADJ
+    pattern: 'ADJ-{DATE:yyyymm}-{SEQ:6}'
+    date_field: posting_date
   # [A7 2026-11-21] 补冲销档位与过账快照（此前反向直接 KeyError）。
   reversal_profile: inventory_adjustment
   posting_state: posted

@@ -25,6 +25,10 @@ document:
   line_object: inventory_count_line
   line_parent_field: count_id
   line_sequence_field: line_no
+  # [P4-3 R3-6 2026-11-24] 取号声明（与 inventory_count_service 的 CNT 序列同源）
+  numbering:
+    code: CNT
+    pattern: 'CNT-{DATE:yyyymm}-{SEQ:6}'
   # [A7 2026-11-21] 补冲销档位与过账快照（此前反向直接 KeyError）。
   reversal_profile: inventory_count
   posting_state: posted
