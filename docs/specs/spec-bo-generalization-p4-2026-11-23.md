@@ -1319,7 +1319,7 @@ items.insert(parent_id, rows, audit=False)         # 补父键；行内已带 se
 | 层 | 动作特征 | 承载方式 | 判定标准 |
 |---|---|---|---|
 | A 纯声明 | 只改状态 / 审批投影 / 字面字段映射，无跨表副作用 | `transitions` + `generic_action`（`framework_update` / `approval_only` / `copy_fields`） | 服务方法体内除状态/字段 UPDATE 外无其他写 |
-| B 服务调用 | 有领域副作用（取号、过账、建单、冲销、跨表回写），但只是「取 id → 调服务方法 → 回执」 | 新增 `service` / `method` / `arg_map` / `error_map` 声明（§16.2.2） | 服务方法签名满足 `(id, **kwargs) -> dict` |
+| B 服务调用 | 有领域副作用（取号、过账、建单、冲销、跨表回写），但只是「取 id → 调服务方法 → 回执」 | 新增 `service` / `method` / `arg_map` / `error_map` 声明（§16.2.2） | 服务方法签名满足 `(id, **kwargs) -> dict`，**且自身持有事务边界**（§16.9） |
 | C 保留 handler | 入参整形、组织范围推导、多服务编排、特殊回执 | 现有 `handler:` 不变 | 不满足 A/B |
 
 以 `inventory_issue` 七个 handler 为例的逐项核验（`inventory_issue_actions.py` 7 个 `def *_handler`，
@@ -1385,10 +1385,10 @@ action_runtime:
 | 1 | loader 增 4 键 + 校验 + 内置 handler 注册 | `test_standard_action_loader.py`、`test_action_declaration.py` + 新增非法声明用例 |
 | 2 | `meta/core/service_action.py` + 单测（成功/带 code 异常/未知异常/参数白名单） | 新测试文件全绿 |
 | 3 | 试点 `inventory_issue`：submit/close/cancel/issue/approve 改声明，删对应 handler | `test_inventory_issue_service.py` 24 passed；`test_action_dispatcher.py`、`test_generic_action.py` 全绿 |
-| 4 | 灰度 2–3 个对象，统计 handler 减少量 | 每对象 `*_actions.py` 行数下降 ≥60% |
+| 4 | 灰度 2–3 个对象，统计 handler 减少量 | 每个改声明动作的测试全绿；不按行数比例强制（C 层占比高的对象收益天然更小，见 §16.9） |
 
 预期收益：182 个 handler 中预计 **60–100 个**可归 B 层；仅 `inventory_issue` 即 7 → 2
-（保留 `create_from_allocation` / `reverse`），`inventory_issue_actions.py` 由 143 行压到约 60 行。
+（保留 `create_from_allocation` / `reverse`），`inventory_issue_actions.py` 由 143 行压到 102 行。
 不承诺一次清空，按对象灰度。
 
 ### 16.3 R2 LineItems 铺开
@@ -1476,5 +1476,20 @@ action_runtime:
   - `platform_check --actions` 问题 109 → 104，**无新增 ERROR**（仍为 §16.7 的 5 个存量）。
 - 回滚路径：把 5 个动作的 `service/method/arg_map/success_message` 还原为 `handler:`，
   并恢复被删的 handler 与基线条目（同批次提交，可单点回滚）。
+
+### 16.9 实施记录：R1b 步骤 4（2026-11-24，灰度第二对象 receipt）
+
+- 逐动作核验结论：`receipt` 5 个动作中只有 `cancel` 属 B 层——
+  `ReceiptService.cancel` 自带 `ds.transaction()`，handler 外层事务是冗余包裹。
+- `cancel` 改 service 声明（`service` + `method` + `arg_map: {receipt_id: "{id}"}`
+  + `success_message: "收货单 {id} 已取消"`），删除 `cancel_handler`；5 → 4 个 handler。
+- `post` / `reverse` 保留 handler 并补 `reason`（此前靠基线压制，现改为显式声明）：
+  - `post`：§6 六步依赖调用方事务，服务内部不开事务；`service_action` 明确不持有事务边界。
+  - `reverse`：红字单号须在开事务前分配（R-RC-8），再进事务编排，非单方法机械转发。
+- 基线同步移除 `actions|receipt.{cancel,post,reverse}|reason` 三条（基线只减不增）。
+- 验收：`test_receipt_service.py` 35 passed；`test_receipt_reversal.py` 11 passed；
+  `test_action_declaration.py` 14 passed；`platform_check --actions` 104 → 101，无新增 ERROR。
+- 结构性结论（写入判定标准）：**需要调用方事务边界的动作不可归 B 层**，必须保留 handler；
+  B 层判定再加一条——目标服务方法自身开事务（或纯读/单语句写）。
 
 

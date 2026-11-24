@@ -1092,6 +1092,7 @@ action_runtime:
 
   - action_ref: receipt.post
     handler: meta.services.receipt_actions:post_handler
+    reason: "过账六步依赖调用方事务（服务内部不开事务），service_action 不持有事务边界"
     description: "收货单过账（draft → posted：分配 / 计划行回写 / 履约派生）"
     permission: receipt:post
     governance: audit
@@ -1106,6 +1107,7 @@ action_runtime:
 
   - action_ref: receipt.reverse
     handler: meta.services.receipt_actions:reverse_handler
+    reason: "红字单号须在开事务前分配再进事务编排（R-RC-8），非单方法机械转发"
     description: "收货单整单红冲（posted → reversed，新建红字单并过账）"
     permission: receipt:reverse
     governance: audit
@@ -1120,7 +1122,11 @@ action_runtime:
     output_schema_ref: action_schemas/receipt_action_output.json
 
   - action_ref: receipt.cancel
-    handler: meta.services.receipt_actions:cancel_handler
+    service: "meta.services.receipt_service:ReceiptService"
+    method: cancel
+    arg_map:
+      receipt_id: "{id}"
+    success_message: "收货单 {id} 已取消"
     description: "收货单取消（draft → cancelled，行一并取消）"
     permission: receipt:cancel
     governance: audit

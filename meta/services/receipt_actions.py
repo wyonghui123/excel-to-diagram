@@ -1,13 +1,15 @@
 # -*- coding: utf-8 -*-
 """收货单 BO Action（spec-receipt-object-model §13 步骤 7）。
 
-声明于 `meta/schemas/receipt.yaml` 的 `action_runtime:` 块，共 5 个：
+声明于 `meta/schemas/receipt.yaml` 的 `action_runtime:` 块，共 4 个 handler：
 
   · `receipt.create_from_schedule` —— 由 PO 计划行批量生成草稿收货单
   · `receipt.create_vendor_return` —— 由原收货单生成退货采购单 + 退货出库草稿（D6）
   · `receipt.post`                —— 草稿 → 已过账（§6 六步）
   · `receipt.reverse`             —— 已过账 → 整单红冲（§7）
-  · `receipt.cancel`              —— 草稿 → 已取消
+
+`receipt.cancel` 已改为 service 调用型声明（`service` + `method` + `arg_map`），
+由 `meta/core/service_action.py` 直接转调 `ReceiptService.cancel`。
 
 口径：
   · 取号必须在事务之外（R-RC-8 / 编号引擎硬约束）⇒ `create_from_schedule`
@@ -387,21 +389,6 @@ def post_handler(params: Dict[str, Any], context=None) -> Dict[str, Any]:
     except ReceiptError as e:
         return _fail(e.message, e.rule or 'RC_POST_FAILED')
     return _ok(result, '收货单 %s 已过账' % result.get('id'))
-
-
-def cancel_handler(params: Dict[str, Any], context=None) -> Dict[str, Any]:
-    """BO Action：`receipt.cancel`（草稿 → 已取消）。"""
-    _set_user_context()
-    receipt_id = _receipt_id(params)
-    if _blank(receipt_id):
-        return _fail('缺少 receipt_id', 'INVALID_ARGUMENT')
-    service = ReceiptService()
-    try:
-        with service.ds.transaction():
-            result = service.cancel(receipt_id)
-    except ReceiptError as e:
-        return _fail(e.message, e.rule or 'RC_CANCEL_FAILED')
-    return _ok(result, '收货单 %s 已取消' % result.get('id'))
 
 
 def reverse_handler(params: Dict[str, Any], context=None) -> Dict[str, Any]:
