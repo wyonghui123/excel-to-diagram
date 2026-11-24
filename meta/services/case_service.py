@@ -59,6 +59,7 @@ from meta.core.event_names import (
     CASE_STAGE_CHANGED,
 )
 from meta.core.event_outbox import PublisherContract, enqueue_event
+from meta.core.line_items import LineItems
 from meta.core.meta_repository import MetaRepository
 from meta.core.number_sequence_engine import NumberSequenceEngine
 from meta.core.tenant_context import current_tenant_id
@@ -144,6 +145,11 @@ class CaseService:
     def _tenant_id(self) -> int:
         return int(current_tenant_id() or 1)
 
+    @property
+    def lines(self) -> LineItems:
+        """行明细读写（表名 / 父键 / 序号来自 BO YAML）。"""
+        return LineItems(self._ds, 'case', tenant_id=self._tenant_id)
+
     def _transaction(self, commit: bool) -> bool:
         """本方法自行开启事务时返回 True（commit=False 由调用方决定提交）。"""
         started = not self._ds.in_transaction
@@ -205,10 +211,7 @@ class CaseService:
     def _load_line(self, line_id: Any) -> Optional[Dict[str, Any]]:
         if line_id in (None, ''):
             return None
-        rows = self._ds.query(
-            'SELECT * FROM case_lines WHERE id = ? AND tenant_id = ?',
-            [line_id, self._tenant_id])
-        return rows[0] if rows else None
+        return self.lines.load_one(line_id)
 
     def _load_type_row(self, case: Mapping[str, Any]) -> Dict[str, Any]:
         rows = self._ds.query(
@@ -627,10 +630,7 @@ class CaseService:
                 '缺陷码 {0!r} 不在枚举 {1} 的启用值内'.format(
                     defect_code, cfg.defect_enum_type_id))
 
-        rows = self._ds.query(
-            'SELECT COALESCE(MAX(line_no), 0) AS line_no FROM case_lines '
-            'WHERE case_id = ?', [case_id])
-        next_line_no = int(rows[0].get('line_no') or 0) + 1 if rows else 1
+        next_line_no = self.lines.next_sequence(case_id)
 
         started = self._transaction(commit)
         try:

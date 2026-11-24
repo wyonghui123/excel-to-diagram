@@ -1566,4 +1566,28 @@ action_runtime:
   已用 `stash` 对照 HEAD 复现，与本轮无关。
 - 下一步：`case`（B1 最后一个对象）。
 
+### 16.14 实施记录：R2 B1 case（2026-11-24）— B1 收口
+
+- `CaseService` 增加 `self.lines` 属性：每次按当前租户构造
+  `LineItems(self._ds, 'case', tenant_id=self._tenant_id)`。
+  **不使用缓存**：`_tenant_id` 来自 `current_tenant_id()`，服务实例可能跨请求复用，
+  缓存会把构造时的租户固化进仓储。
+- `_load_line` 改为 `lines.load_one(line_id)`（租户谓词由内核注入，原有 `tenant_id = ?` 语义不变；
+  `None/''` 短路保留）；`add_line` 的 `COALESCE(MAX(line_no), 0) + 1` 改为 `lines.next_sequence(case_id)`。
+- **保留**：`_insert_line` 已使用 `MetaRepository('case_line').insert`（无手写 SQL），
+  行号由调用方显式传入，不再叠加内核续号。
+- 验收：`test_case_service_grc.py` 15 passed；`test_case_actions.py` 12 passed；
+  `test_case_approval.py` 10 passed；`test_case_delivery_discrepancy.py` 10 passed；
+  `test_case_p1_ui.py` 8 passed；`test_case_overdue.py` 6 passed；`test_case_kernel.py` 27 passed；
+  `test_case_ui_contracts.py` 8 passed；`test_case_remediation_task.py` 6 passed；
+  `test_case_executors.py` 10 passed。
+- **B1 完成**：`inventory_count` / `transfer_order` / `receipt` / `shipment` / `case` 五个对象
+  各自独立提交（`9b61527c` inventory_count / `36200659` transfer_order /
+  `fe9a70d9` receipt / `f5c5e334` shipment / case 本次提交）。B1 结论：
+  - 读路径（按父键读行 / 读单行 / 续号）已全部由 `LineItems` 接管；
+  - 写路径仅在「无兜底、无步长、无跨对象」时迁入内核（`inventory_count.start`、
+    `transfer_order.reverse` 红字行），其余保留服务的算法/兜底/条件更新；
+  - 下一步：B2（`purchase_order` / `sales_order` / `sales_quotation` / `requisition` /
+    `purchase_contract` / `sales_contract`），行金额与校验逻辑保留。
+
 
