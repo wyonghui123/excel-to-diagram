@@ -1137,7 +1137,7 @@ G-C 评估后选择低成本路径：**不统一视图/分支，只收口固定�
 | 阶段 | 内容 | 验收 |
 |---|---|---|
 | P1（本轮） | 表名 SSOT：`platform_check` 新增 `table_const` 闸门（存量入基线、新增 ERROR）；首个域 `inventory_adjustment` 改用 `MetadataResolver` | `--table-const` 0 ERROR；调整单测试全绿；基线只减不增 |
-| P2 | 行明细内核 `meta/core/line_items.py`：读行 / 批量替换 / 序号重排 / 合计重算；首个采用者 | 采用服务行数下降且测试全绿 |
+| P2 | 行明细内核 `meta/core/line_items.py`：读行 / 读单行 / 取序号 / 插行（见 §15.4 收窄说明）；首个采用者 `inventory_adjustment` | 采用服务裸 SQL 减少且测试全绿 |
 | P3 | 确认家族声明化：`source_router` + 现有 `Confirmation`，先迁 `transfer_shipment.post` | 该域测试全绿、分支行为不变 |
 | P4 | 动作 handler 再收口：`void/reverse` 复用 `reversal_profiles`，再评估 `close` | 每类动作声明化后 handler 数下降 |
 | P5（仅评估） | `import_export_service` 内部重复取证 | 输出评估结论，不排期 |
@@ -1151,3 +1151,59 @@ G-C 评估后选择低成本路径：**不统一视图/分支，只收口固定�
   `MetadataResolver.get_table_name(<object_id>) or <原字面量>`；`TX_TABLE`（库存流水表无 BO 声明）保留字面量并注明原因。
 - 验收：`python -m meta.tools.platform_check --table-const` **0 ERROR / 265 WARN（基线）**，基线合并后总条目 565；
   `--raw-write` 仍 0 ERROR；`test_inventory_adjustment_service.py` 17 passed；`test_platform_table_const.py` 3 passed。
+
+### 15.4 P2 细化（行明细内核，执行前定稿）
+
+**取证结论（决定收窄范围）**：
+
+- 320 个服务文件中「整组删行再重插」只有 1 处（`consignment_settlement.reverse` 释放消耗行占用），
+  不存在“批量替换 / 序号重排”的重复实现；按 YAGNI **本轮不实现 `replace` / `resequence`**，
+  等出现第二个真实采用者再补（届时以 `delete + insert(seq 从 1)` 组合表达）。
+- 合计已有单一真源：`meta/core/computed_fields.py` + YAML `computed:`（DP-04）。
+  320 个服务里只有 1 个对象声明了 `computed`，其余 `_total_*` 是跨表 JOIN 聚合（领域口径），
+  因此 **内核不提供 `totals`**，避免造第二个合计实现；后续按域补 `computed:` 声明即可。
+- 真正重复且形状一致的是「按父键读行 / 读单行（带父键校验）/ 取下一个序号 / 插行（补父键与序号）」
+  四件事，散落在 16 组 `_load_lines`、`_next_line_no`、裸 `INSERT INTO *_lines`。
+
+**内核 API（`meta/core/line_items.py`）**：
+
+```python
+items = LineItems(ds, 'inventory_adjustment')      # 行对象/父字段/序号字段取自 document:
+items.load(parent_id)                              # ORDER BY <seq>, id
+items.load_one(line_id, parent_id=None)            # 带父键校验，越父返回 None
+items.next_sequence(parent_id)                     # MAX(seq)+1
+items.insert(parent_id, rows, audit=False)         # 补父键；行内已带 seq 则保留
+```
+
+- 表名 / 列名 / 父字段 / 序号字段全部来自 `document:` 声明，禁止调用方手写；
+  写入统一走 `MetaRepository`（列白名单 + 租户谓词）。
+- 行对象缺失、`document.line_object` 未声明 → 构造期报 `LineItemsError`（code 明确）。
+- 不新开事务：批量插入由 `MetaRepository.batch_insert` 复用调用方事务。
+
+**首个采用者：`inventory_adjustment_service`**（同域已在 P1 迁移，回归成本最低）：
+
+| 原实现 | 迁移后 |
+|---|---|
+| `_load_lines` 裸 `SELECT * ... ORDER BY line_no` | `self.lines.load(id)` |
+| `_next_line_no` 裸 `MAX(line_no)` | `self.lines.next_sequence(id)` |
+| `_insert_line_from` 裸 `INSERT`（15 列手写） | `self.lines.insert(id, [row], audit=False)` |
+| `prepare_line_update` 裸 `SELECT ... id + adjustment_id` | `self.lines.load_one(line_id, parent_id)` |
+
+**行为保持**：沿用行对象既有错误码与字段名；`audit=False` 保持“行写入不写字段级审计”的现状
+（行审计接入另立需求，不在本轮改变事件量）；`ADJ_LINE_TABLE` 常量保留（`inventory_count_service`
+仍从此模块导入）。
+
+**验收**：`meta/tests/test_line_items.py` 覆盖 load / load_one（含越父）/ next_sequence / insert（自动序号、
+显式序号保留、父键补齐、未声明列拒绝）；`test_inventory_adjustment_service.py` 全绿；`--table-const` 基线不增。
+
+### 15.5 P2 实施记录（2026-11-24）
+
+- 新增 `meta/core/line_items.py`（`LineItems` / `LineItemsError`）：行对象、父字段、序号字段取自
+  `document:` 声明；读写经 `MetaRepository`（列白名单 + 租户谓词）；批量插入复用 `batch_insert` 的事务。
+- `inventory_adjustment_service` 迁移：`_load_lines` / `_next_line_no` / `_insert_line_from`
+  （15 列手写 INSERT → 一次 `insert`）/ `prepare_line_update` 行读取；`ADJ_LINE_TABLE` 常量保留
+  （`inventory_count_service` 仍从此模块导入）。行写入传 `audit=False`，事件量与迁移前一致。
+- 新增 `meta/tests/test_line_items.py`：7 用例。
+- 验收：`test_line_items.py` 7 passed；`test_inventory_adjustment_service.py` 17 passed；
+  `test_inventory_count_service.py` 21 passed（同表导入方回归）；`platform_check --table-const`
+  ERROR 0 / WARN 265（基线不增）。

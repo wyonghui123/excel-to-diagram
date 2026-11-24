@@ -23,6 +23,7 @@ from typing import Any, Dict, List, Optional
 
 from meta.core.document_confirmation import Confirmation
 from meta.core.interceptors.permission_interceptor import PermissionDenied
+from meta.core.line_items import LineItems
 from meta.core.metadata_resolver import MetadataResolver
 from meta.core.transition_service import TransitionConflict, TransitionService
 from meta.services.control_parameter_service import ControlParameterResolver
@@ -135,6 +136,8 @@ class InventoryAdjustmentService:
     def __init__(self, data_source, guard: Optional[InventoryGuardService] = None,
                  posting: Optional[InventoryPostingService] = None):
         self.ds = data_source
+        # [P2] 行明细读写统一走内核（表/父键/序号取自 document: 声明）
+        self.lines = LineItems(data_source, 'inventory_adjustment')
         self.guard = guard or InventoryGuardService(data_source)
         self.posting = posting or InventoryPostingService(data_source,
                                                           guard=self.guard)
@@ -482,13 +485,11 @@ class InventoryAdjustmentService:
                 {'adjustment_id': parent_id, 'status': header['status']})
         data = dict(payload or {})
         data['adjustment_id'] = header['id']
-        row = self.ds.query(
-            'SELECT * FROM %s WHERE id = ? AND adjustment_id = ?' % ADJ_LINE_TABLE,
-            [line_id, parent_id])
+        row = self.lines.load_one(line_id, parent_id)
         if not row:
             raise InventoryError(INV_ADJ_LINE_INVALID, '调整行不存在',
                                  {'line_id': line_id})
-        merged = dict(row[0])
+        merged = dict(row)
         merged.update(data)
         if _blank(merged.get('uom_id')):
             merged['uom_id'] = self._item_base_uom(merged.get('item_id'))
@@ -521,9 +522,7 @@ class InventoryAdjustmentService:
         return rows[0]
 
     def _load_lines(self, adjustment_id: Any) -> List[Dict[str, Any]]:
-        return self.ds.query(
-            'SELECT * FROM %s WHERE adjustment_id = ? ORDER BY line_no'
-            % ADJ_LINE_TABLE, [adjustment_id])
+        return self.lines.load(adjustment_id)
 
     def _assert_release_authorized(self, header: Dict[str, Any],
                                    lines: List[Dict[str, Any]],
@@ -790,25 +789,26 @@ class InventoryAdjustmentService:
         # 红冲镜像：状态变更互换 from/to；数量方向由 REVERSAL 分录表达
         if swap_status:
             from_status, to_status = to_status, from_status
-        self.ds.execute(
-            'INSERT INTO %s (adjustment_id, line_no, item_id, location_id, '
-            'batch_id, uom_id, qty, from_stock_status, to_stock_status, '
-            'cost_center_id, expense_account_code, '
-            'source_count_line_id, remark, created_at, updated_at) '
-            'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)' % ADJ_LINE_TABLE,
-            [adjustment_id, line['line_no'], line['item_id'],
-             line.get('location_id'), line.get('batch_id'), line['uom_id'],
-             line['qty'], from_status, to_status,
-             line.get('cost_center_id'), line.get('expense_account_code'),
-             line.get('source_count_line_id'), line.get('remark'),
-             _now(), _now()])
+        # audit=False：保持行写入不产生字段级审计的既有行为
+        self.lines.insert(adjustment_id, [{
+            'line_no': line['line_no'],
+            'item_id': line['item_id'],
+            'location_id': line.get('location_id'),
+            'batch_id': line.get('batch_id'),
+            'uom_id': line['uom_id'],
+            'qty': line['qty'],
+            'from_stock_status': from_status,
+            'to_stock_status': to_status,
+            'cost_center_id': line.get('cost_center_id'),
+            'expense_account_code': line.get('expense_account_code'),
+            'source_count_line_id': line.get('source_count_line_id'),
+            'remark': line.get('remark'),
+            'created_at': _now(),
+            'updated_at': _now(),
+        }], audit=False)
 
     def _next_line_no(self, adjustment_id: Any) -> int:
-        rows = self.ds.query(
-            'SELECT MAX(line_no) AS m FROM %s WHERE adjustment_id = ?'
-            % ADJ_LINE_TABLE, [adjustment_id])
-        current = int(rows[0].get('m') or 0) if rows else 0
-        return current + 1
+        return self.lines.next_sequence(adjustment_id)
 
     def _item_base_uom(self, item_id: Any) -> Any:
         rows = self.ds.query('SELECT base_uom FROM items WHERE id = ?',
