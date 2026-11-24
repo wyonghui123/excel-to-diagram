@@ -810,3 +810,256 @@ return True
 | B5：`test_supplier_award` / `test_supplier_award_contract` / `test_supplier_sourcing_flow` | 全绿 |
 | `platform_check --strict --json`（每批提交后） | `error_count = 0` |
 | `migration_registry --check`（C 后） | 通过（service_request 指纹已重登记） |
+
+## 14. 应用层通用化盘点（2026-11-24，分析，待批准）
+
+> 目标：回答「哪些应用层代码应该通用化，使新 BO / 新流程只需声明、领域层变薄」。
+> 本节只做盘点与方案，不改代码；§14.8 的三个决策需批准后才进入实施。
+
+### 14.0 结论
+
+平台侧能力不缺，缺的是**采用**。四类运行时（动作 / 审批 / 确认 / 仓储）都已有通用实现，
+但采用率分别是：22 个 YAML 已声明 `action_runtime`，却有 113 处仍挂 Python handler；
+审批决策 4 份复制；确认管线仅 2 个寄售服务采用；仓储仅 11 个文件采用（`_now()` 仍有 48 份）。
+因此本轮不新增抽象，而是：
+
+1. 把已有运行时补到「能承接审批型 / 无状态变更型动作」；
+2. 把重复的 4 份审批决策、48 份 `_now()` 写入样板收口到平台；
+3. 用 `platform_check` 闸门阻止新代码重新长出这些样板。
+
+### 14.1 取证（实测，2026-11-24）
+
+| 指标 | 实测 | 含义 |
+|---|---|---|
+| `meta/services/` 文件数 | ≥200 个 `.py` | 应用层体量已远大于平台层 |
+| `def _now()` 自定义 | 48 个文件各写一份（含 1 处返回 `datetime`） | 最大的单点重复；时间格式 48 份 |
+| `def _inserted_id(` | 1 个文件（`supplier_negotiation_service.py:164`） | 取号样板已基本收敛，不再是主要问题 |
+| `begin_transaction(` | 10 处 | 事务边界手写（部分为合法嵌套，迁移时需逐处判定） |
+| 使用 `MetaRepository` | 11 个文件 | 仓储采用率约 1/5 |
+| 使用 `apply_state` | 11 个文件 | 状态写入入口未统一 |
+| 手写 `UPDATE <t> SET status` | 16 处，其中**业务单据状态 7 处**（`case_actions`、`inspection_plans`×3、`purchase_orders`、`purchase_contracts`、`supplier_negotiations`），缓存 / 任务 / 审计 9 处 | 前 7 处应走 `apply_state`；后 9 处（`calc_results` / `allocation_results` / `tasks` / `audit_logs`）属合理例外，不纳入 |
+| `submit` 类动作 | 7 个 service 方法 + 4 个 `*_actions.submit_handler` | 同义动作 11 套实现 |
+| `cancel` 类动作 | 10 个 service 方法 + 5 个 handler | 同义动作 15 套实现 |
+| 确认入口命名 | `confirm` / `confirm_supplier` / `confirm_received` / `confirm_handler` 并存 | 命名不一致，注册表无法按动作名统一路由 |
+| `*_guard_service.py` | 21 个 | 大量常量与规则可声明化 |
+| 采用 `DocumentLifecycleService` | 2 个（`customer_consignment` / `consignment_consumption`） | 其余确认入口各写一遍 |
+| 审批决策模块 | 4 个（`document_approval_decision` / `purchase_contract_approval_decision` / `sales_contract_approval_decision` / `sales_quotation_approval_decision`） | `_envelope_error` / `_record_id` / `_get_ds` / `_set_user_context` / `_decide` 骨架近乎复制 |
+| `action_runtime:` 声明 | 22 个 YAML | 声明面已铺开 |
+| `handler: meta.services...` | 113 处，21 个文件 | 声明了却仍挂 Python handler |
+| `_standard_actions.yaml` 动作数 | 23（无 submit / withdraw / cancel / close） | 单据生命周期动作未纳入标准动作 |
+| `enqueue_event(` | 4 个文件 | 领域事件触发点分散 |
+
+### 14.2 通用化机会（按收益 / 风险排序）
+
+先用一张矩阵说明「七个通用化面」各自的现状与缺口，再逐项展开：
+
+| 通用化面 | 今天新 BO 要写 | 平台已有 | 缺口 |
+|---|---|---|---|
+| 写入 / 审计 / 租户 | 自写 INSERT/UPDATE、`_now()`、事务 | `MetaRepository`、`unified_mutation_facade`、`apply_tenant_scope` | 缺 `now()` / `transaction()` / `batch_insert()` |
+| 状态推进 | 自写 handler + `UPDATE t SET status` | `apply_state`、`transition_engine`、`generic_action` | 不支持 approval-only；审批人 / 时间不自动填 |
+| 审批 | 自写 `*_approval_decision.py` | `approval_meta_loader`、`ApprovalTaskService`、`DocumentApprovalResolver` | 无统一 start / decide / withdraw / close |
+| 确认 | 自写 load / guard / post / snapshot / audit | `DocumentLifecycleService`（9 步 4 钩子） | 采用率 2；缺 `post_commit`；入口命名不一 |
+| 字段守卫 | 自写 guard 常量与分支 | `state_machine_guard`、`field_policy_engine`、`document_invariants` | 无 YAML `guards:` 解析器 |
+| 标准动作 | YAML `handler:` 指向 Python | `_standard_actions.yaml`（23 个）+ `action_runtime_loader` | 缺 submit / withdraw / cancel / close |
+| 回执 / 错误码 | 自写 `_envelope_error` | `action_kernel.success/failure` | 4 份复制 |
+
+#### G-A（P0）单据动作运行时：`submit / withdraw / approve / reject / cancel`
+
+- 现状：`meta/core/action_runtime_loader.py` 已支持「无 `handler` ⇒ `generic_action.make_handler`」，
+  `meta/core/generic_action.py` 已能走 `apply_state` + `transitions` + `extra_fields` + 幂等 no-op；
+  但 113 处仍挂 handler，且 `generic_action` 有三处缺口使它接不住审批型动作：
+  ① 只改 `approval_status`、不改 `status` 的动作无法表达（`transitions` 不支持自环）；
+  ② 审批人 / 审批时间（`approved_by` / `approved_at`）只能靠 `extra_fields` 透传，语义不在声明里；
+  ③ 无 `before/after` 钩子（如采购合同 `draft → active` 需同时写审批人与时间）。
+- 通用化后：YAML 侧写 `action_runtime: [{action: submit, ...}]` 即可，领域层删掉 handler。
+- 重复证据（可直接定位）：
+  - 审批决策：`purchase_contract_approval_decision.py:80-146` 的 `_decide` 与
+    `document_approval_decision.py:77-146` 同构；`sales_contract_approval_decision.py`、
+    `sales_quotation_approval_decision.py` 同样骨架。
+  - 动作 handler：`transfer_order_actions.py`（`cancel:144` / `submit:203` / `withdraw:218`）、
+    `inventory_issue_actions.py`（`submit:90` / `cancel:148`）、
+    `vendor_invoice_actions.py`（`submit:142` / `cancel:152`）、
+    `customer_invoice_actions.py:331`。
+  - 服务方法：`transfer_order_service.py`（`submit:219` / `withdraw:278` / `cancel:765`）、
+    `customer_invoice_service.py`（`submit:1599` / `cancel:1618`）、
+    `vendor_invoice_match_service.py`（`submit:809` / `cancel:904`）、
+    `inventory_count_service.py`（`submit:322` / `cancel:666`）、
+    `inventory_issue_service.py`（`submit:462` / `cancel:528`）、
+    `engineering_change_service.py`（`submit:705` / `cancel:750`）。
+- 改动点：
+  - `meta/schemas/_standard_actions.yaml`：新增 `submit` / `withdraw` / `cancel` / `close` 四个标准动作定义
+    （`object_types: document`、`preconditions`、`effects`、`emits`、`audit` 与既有动作同格式）。
+  - `meta/core/generic_action.py`：`execute()` 增加 `approval_only` 分支（`approval_status` 写入 + 不要求 `to_state`）；
+    `extra_fields` 增加保留键 `approver` / `decided_at` 由 `inject_user_context` + `now` 自动填充。
+  - `meta/core/action_runtime_loader.py`：允许声明 `approval_only: true` 与 `effects: [approval_task_close]`。
+  - 首个试点：`meta/schemas/purchase_contract.yaml` 的 `approve` / `reject` 去掉 `handler:`，
+    删除 `meta/services/purchase_contract_approval_decision.py`（约 190 行）中仅做状态推进的部分。
+- 新 BO 省什么：每个审批型单据少 1 个 `*_approval_decision.py`（150–200 行）+ 2 个 handler 注册；
+  YAML 只增 8–12 行。
+- 验收：`test_document_approval_flow`、`test_purchase_contract_*`、`test_bo_action_registry` 全绿；
+  `platform_check --policy --json` 的 `actions` 机制 `error_count = 0`。
+
+#### G-B（P0）审批链路单点化：`ApprovalFlowService`
+
+- 现状：`meta/core/approval_meta_loader.py`（YAML `approval:` 真源）+ `meta/services/approval_task_service.py`
+  + `DocumentApprovalResolver` 已具备三件套，但每条业务线仍各自写 start / decide / withdraw / close。
+- 通用化后：新增 `meta/core/approval_flow.py`，只暴露 `start(object_type, id)` / `decide(...)` /
+  `withdraw(...)` / `close_on_terminal(...)` 四个入口；状态推进一律委托 G-A 的通用动作。
+- 改动点：4 个 `*_approval_decision.py` 改为薄适配（≤30 行）或直接删除并在 YAML 指向 `generic`。
+- 新 BO 省什么：审批零 Python 代码，只需 YAML `approval:` 段（策略 / 层级 / 决策动作）。
+- 验收：`test_approval_*`、`test_document_approval_flow`、`test_approval_task_service` 全绿；
+  审批任务在 approve / reject / withdraw 后均归位（`closed` / `cancelled`）。
+
+#### G-C（P1）确认管线收口到 `DocumentLifecycleService`
+
+- 现状：`meta/core/document_lifecycle.py` 固定 9 步（load/validate/guard/compute/post/transition/edges/snapshot/audit），
+  领域层只需 4 个钩子（`validate` / `compute` / `posting_params` / `qty_basis`），但只有 2 个寄售服务采用；
+  收货、发货、客户发票、供应商发票、调拨发运、质检、采购订单确认各写一遍。
+- 通用化后：逐服务替换 `def confirm(`，样板（加载 / 守卫 / 状态 / 边 / 快照 / 审计）由管线承担。
+- 改动点：`meta/services/receipt_service.py`（首个，约 3776 行中的 confirm 段）、
+  `shipment_service.py`、`customer_invoice_service.py`、`transfer_shipment_service.py`；
+  管线需补 1 个可选钩子 `post_commit`（发货 / 收货的库存过账在事务提交后触发事件）。
+- 新 BO 省什么：每个单据少 150–300 行样板，只写 4 个纯函数钩子；新增
+  「确认后不得修改」「确认幂等」「确认快照」自动继承。
+- 验收：每迁一个跑该服务全部 `test_*_confirm*`；`amount` / `qty` / 库存余额前后对比一致。
+- **实施结论（2026-11-24）：未实施，前提不成立（结构性阻塞）。** 取证：
+  1. `meta/services/` 全目录只有 2 个 `def confirm(`：`customer_consignment_service.py:307`、
+     `consignment_consumption_service.py:304` —— 即已采用管线的两个寄售服务，无第三个可迁；
+  2. `receipt` / `shipment` / `transfer_shipment` 三个对象均为 `object_type: view` +
+     `write_anchor`（[receipt.yaml](file:///d:/filework/excel-to-diagram/meta/schemas/receipt.yaml#L55-L56)、`shipment.yaml:55-56`、
+     `transfer_shipment.yaml:24`），物理表在 `deliveries`；管线 `_load` 的
+     `ds.find_by_id(table, id)` 与 `_transition` 的 `ds.update(table, id, ...)` 都直写对象表，
+     不识别 `write_anchor`，迁入会绕开读写面分离；
+  3. 收货确认的实体是 `ReceiptService.post()`（[receipt_service.py](file:///d:/filework/excel-to-diagram/meta/services/receipt_service.py#L1215-L1328)），
+     内有 5 条来源分支（transfer_order / work_order / unordered / 逆向契约 / 标准），
+     事务边界由 BO Action 的 `framework.transaction()` 托管（同文件 `:20-21`），
+     与管线「9 步固定 + 自持事务」的模型冲突。
+  结论：G-C 需要先做「管线支持 `write_anchor` + 分支路由」这一前置改造，不属本轮范围；
+  本轮不迁任何确认管线，避免绕过 `write_anchor` 破坏读写面分离。后续若启动，
+  应先补 `LifecycleHooks.branch`（返回实际写入 BO）与 `post_commit` 两个钩子。
+
+#### G-D（P1）守卫声明化：状态集合 / 冻结字段 / 不可变字段
+
+- 现状：21 个 guard 服务中，`purchase_order_guard_service.py` 的
+  `ORDER_STATUSES`、`LINE_STATUSES`、`_ORDER_FROZEN_FIELDS`、`_LINE_FROZEN_FIELDS`、
+  `_ORDER_IMMUTABLE_FIELDS` 是纯常量规则，与 YAML 字段声明重复。
+- 通用化后：YAML 增 `guards:` 段（`statuses` / `frozen_after: [confirmed, closed]` /
+  `immutable_after: [draft]` / `date_order` / `amount_bounds`），由新增
+  `meta/core/declarative_guard.py` 统一解析，`state_machine_guard` 在写前调用。
+- 改动点：`meta/schemas/purchase_order.yaml` + `purchase_order_line.yaml` 增 `guards:`；
+  `purchase_order_guard_service.py` 删除上述常量与对应分支，只保留跨对象规则
+  （需求分配、计划行、法人快照）。
+- 新 BO 省什么：单对象字段级守卫零 Python；跨对象规则才需要写 guard。
+- 验收：`test_purchase_order_guard`、`test_purchase_order_*` 全绿；
+  `platform_check --policy` 的 `schema-drift` 不新增未知守卫。
+
+#### G-E（P1）仓储 / 事务骨架全覆盖
+
+- 现状：51 个文件 60 处手写 `_now` / `_inserted_id` / `begin_transaction`；11 个文件 16 处手写状态 UPDATE。
+- 通用化后：`meta/core/meta_repository.py` 补三个能力 —— `now()`（统一时间格式）、
+  `transaction()`（复用 `DataSource.transaction` 且识别嵌套）、`batch_insert(rows)`（单事务批量 + 批量审计）。
+- 改动点：优先迁移「创建即写状态」的服务（`shipment_service`、`customer_invoice_service`、
+  `vendor_invoice_match_service`、`engineering_change_service`、`inventory_count_service`）。
+- 新 BO 省什么：取号 / 时间 / 事务 / 租户 / 审计 / 列白名单全部由仓储保证，新服务只写业务字段。
+- 验收：迁移文件不再命中 `_inserted_id` / `UPDATE \w+ SET status`；
+  `test_meta_repository` + 对应业务测试全绿；`platform_check --raw-sql --json` 基线只减不增。
+
+#### G-F（P2）回执 / 错误码 / 事件
+
+- `_envelope_error` 在 4 个审批决策模块中各写一份 → 收敛到 `meta/core/action_envelope.py`
+  （`error(message, code)` / `ok(data, message)`），由 `action_kernel` 复用。
+- `enqueue_event(` 仅 4 处 → 由 `apply_state` 的 `effects` 与仓储写路径统一触发，领域层不再手调。
+- 收益较小，排在 G-A~G-E 之后。
+
+### 14.4 新 BO 起手对比（估算，用于判断投入产出）
+
+| 产物 | 今天（带审批的单据 BO） | 通用化后 |
+|---|---|---|
+| schema YAML（字段 + transitions + approval） | 150–300 行（必需） | 180–350 行（多 action_runtime / guards） |
+| `*_service.py` | 400–800 行 | 100–300 行（仅业务钩子） |
+| `*_actions.py`（4–6 个 handler） | 120–250 行 | 0 |
+| `*_approval_decision.py` | 150–200 行 | 0 |
+| `*_guard_service.py` | 100–400 行 | 0（单对象）/ ≤100（跨对象） |
+| `_now` / 状态 UPDATE / 回执样板 | 30–60 行 | 0 |
+| **Python 合计** | **约 800–1700 行** | **约 100–400 行** |
+
+结论：通用化的收益不在"少写 YAML"，而在**把 Python 从 ~1000 行压到 ~200 行**，
+且新增能力（CAS、审计口径、审批归位、确认幂等）自动继承。
+
+### 14.5 建议落地顺序与提交拆分
+
+| 顺序 | 批次 | 内容 | 风险 |
+|---|---|---|---|
+| 1 | G-E 平台骨架 | `MetaRepository.now/transaction/batch_insert`（无行为变更） | 低 |
+| 2 | G-A 试点 | `_standard_actions.yaml` 补 4 动作；`generic_action` 支持 `approval_only`；`purchase_contract` 去 handler | 中 |
+| 3 | G-B | `meta/core/approval_flow.py` + 4 个 decision 模块收口 | 中 |
+| 4 | G-D 试点 | `purchase_order` 守卫声明化 | 中 |
+| 5 | G-C | `receipt_service.confirm` 迁 `DocumentLifecycleService`（逐个推进） | 高 |
+| 6 | 闸门 | `platform_check` 新增 `raw-write` 机制 + 基线 | 低 |
+
+### 14.6 明确不通用化的边界
+
+- 金额算术（`sales_order_amount_service`）、定价、库存过账、三单匹配（`vendor_invoice_match_service`）
+  保留领域实现，只共享仓储与确认管线。
+- 跨对象业务规则（如 PO → Receipt 法人与组织一致性、需求分配）继续留在 guard。
+- 不改前端动作白名单语义：`_standard_actions.yaml` 新增动作必须同时确认前端是否按 `object_types` 过滤。
+
+### 14.7 建议新增的检查器闸门（防回退）
+
+`meta/tools/platform_check.py` 新增 `raw-write` 机制（纳入 `--strict`，基线 `meta/config/platform_baseline.json` 只减不增）：
+
+| 规则 | 判据 | 处置 |
+|---|---|---|
+| 新服务禁自带时间 / 取号 | 新文件出现 `def _now(` 或 `def _inserted_id(` | error |
+| 禁手写状态 UPDATE | 新文件出现 `UPDATE \w+ SET status` | error |
+| 动作必须声明 | `action_runtime` 中 `handler` 指向 `meta.services.*` 且函数体仅做状态写入 | warn（提示可转通用） |
+
+### 14.8 需批准的决策
+
+1. **顺序**：是否按 G-E → G-A → G-B → G-D → G-C 推进（先补运行时与审批，再动确认管线）。
+2. **标准动作扩容**：`_standard_actions.yaml` 新增 `submit` / `withdraw` / `cancel` / `close`，需确认前端动作白名单按 `object_types` 过滤，不会误放行。
+3. **闸门强度**：`raw-write` 对新文件直接 `error`（存量入基线），还是先 `warn` 观察一个批次。
+
+### 14.9 实施台账（2026-11-24）
+
+状态：**已批准并实施**；获批决策 = 顺序按 14.5、标准动作扩容 4 个、`raw-write` 新文件直接 `error`（存量入基线）。
+
+| 批次 | 提交 | 落地内容 | 偏差 / 备注 |
+|---|---|---|---|
+| G-E | `5a04bc11` | `MetaRepository.now()`（统一 `%Y-%m-%d %H:%M:%S`）/ `transaction()`（复用 `DataSource.transaction`，裸 sqlite 用显式 `BEGIN`，否则降级 yield）/ `batch_insert(rows, *, audit=True)`；夹具 `new_connection()` 补 `commit()`；新增 4 项测试 | 无 |
+| G-A | `ceb26722` | `generic_action` 支持 `options.approval_only` / `approval_status` / `approver_field` / `decided_at_field`，审批人解析 `params → approved_by → context.actor`，缺人报 `APPROVER_REQUIRED`；`action_runtime_loader` 增 5 个键白名单 + 加载期校验；`_standard_actions.yaml` 补 `submit`/`withdraw`/`cancel`/`close`；`purchase_contract` 的 approve/reject 去 handler，删除 `purchase_contract_approval_decision.py` | transition 分支仍走 `apply_state`（带审批字段并入 `extra_fields`），非纯 approval 投影 |
+| G-B | `403dda55` | `sales_contract` approve/reject 改声明；删除 `sales_contract_approval_decision.py` | **未完全达成**：`sales_quotation_approval_decision.py` 保留（reject 需写 `reject_reason` 字面映射，通用路径暂不支持）；`document_approval_decision.py` 保留（仍被 `purchase_order` 与 withdraw 使用）；`meta/core/approval_flow.py` 未新建 |
+| 闸门 | `a67c5fbd` | `platform_check` 新增 `raw_write` 机制（`_now`/`_inserted_id`、`UPDATE <doc_table> SET ... status`）；`NON_DOCUMENT_STATUS_TABLES` 放行 tasks/audit_logs/calc_results/allocation_results；`RAW_WRITE_SKIP_FILES={'audit_service.py'}`；53 条存量入 `meta/config/platform_baseline.json`；新增 5 项测试 | 基线只减不增；`--raw-write` 当前 0 ERROR |
+| G-D | `a144e228` | 新增 `state_field_immutability` 守卫（`immutable_unless` + `frozen_when`）；`meta/core/declarative_field_policy.py` 从 YAML `guards:` 读同一份声明；`purchase_order_guard_service` 常量改为声明派生；`purchase_order.yaml` 增 `guards:` 段 | 行级冻结（`_LINE_FROZEN_FIELDS`，依赖头状态）当前 guard 无法表达，保留服务内；**该提交同时带入了另一会话未提交的主数据守卫**（见下） |
+| G-C | 未提交 | 评估后不实施 | 结构性阻塞，取证见 §G-C「实施结论」 |
+
+**提交 `a144e228` 的额外内容（需知悉）**：该提交 `meta/core/guard_registry.py` 显示 +312 行，
+其中约 50 行为 G-D 的 `state_field_immutability`，其余 262 行为另一会话正在开发的
+主数据守卫（`location_class_requires_bin` / `warehouse_role_requires_warehouse` /
+`location_class_policy_invariants` / `work_area_warehouse_is_warehouse` /
+`work_area_member_same_warehouse` / `warehouse_reference_is_warehouse` /
+`_location_warehouse` / `_is_true`）。原因：共享工作树中该文件已被对方修改，`git add` 整文件带上。
+处置：**不回滚**（回滚会删除对方未提交成果）；其对应 YAML（`location_class.yaml` / `work_area.yaml` /
+`inventory_lock.yaml` / `location_format.yaml`）仍未跟踪，未被任何 `guards:` 引用，
+因此当前无运行期影响。归属会话提交这些 YAML 时即自动对齐。
+
+**验证证据（2026-11-24，`python d:\filework\test.py --file ...`）**：
+
+| 测试文件 | 结果 |
+|---|---|
+| `meta/tests/test_meta_repository.py` | 14 passed |
+| `meta/tests/test_generic_action.py` | 10 passed |
+| `meta/tests/test_platform_write_guard.py` | 12 passed |
+| `meta/tests/test_declarative_guard.py` | 16 passed |
+| `meta/tests/test_purchase_order_guard.py` | 39 passed |
+| `meta/tests/test_purchase_contract_guard.py` | 54 passed |
+| `meta/tests/test_sales_contract_guard.py` | 39 passed |
+| `meta/tests/test_document_approval.py` | 29 passed |
+| `platform_check --policy` / `--schema` | 0 问题 |
+| `platform_check --raw-write` | 0 ERROR（53 条存量在基线内） |
+
+**遗留（不在本轮范围）**：
+
+1. G-C 需前置「管线支持 `write_anchor` + 分支路由 + `post_commit`」；
+2. G-B 剩余 2 个 decision 模块需通用执行器支持字面参数映射（如 `reject_reason`）后再收口；
+3. `platform_check --strict` 仍会因其他会话的 `location_class.yaml` / `inventory_lock.yaml` 报漂移，非本批引入。
