@@ -51,6 +51,8 @@ ALLOWED_ITEM_KEYS = frozenset({
     # [G-A 2026-11-24] 审批推进声明（无 handler 时由 generic_action 承接）
     'approval_status', 'approval_only', 'approval_from',
     'approver_field', 'decided_at_field',
+    # [G-B 2026-11-24] 字面入参映射 / 审批动作前置状态（承接 decision 模块）
+    'copy_fields', 'require_status',
 })
 
 #: 审批状态投影取值域（与 approval_status 列口径一致）
@@ -62,6 +64,7 @@ APPROVAL_STATUSES = frozenset({
 APPROVAL_KEYS = (
     'approval_status', 'approval_only', 'approval_from',
     'approver_field', 'decided_at_field',
+    'copy_fields', 'require_status',
 )
 
 
@@ -88,6 +91,29 @@ def _validate_approval(kwargs: Dict[str, Any], where: str) -> None:
         value = kwargs.get(key)
         if value is not None and (not isinstance(value, str) or not value.strip()):
             raise DeclarationError('{0}: {1} 必须是非空字符串'.format(where, key))
+
+    copy_fields = kwargs.get('copy_fields')
+    if copy_fields is not None:
+        if not isinstance(copy_fields, dict) or not copy_fields:
+            raise DeclarationError(
+                '{0}: copy_fields 必须是非空映射（列名 → 入参键）'.format(where))
+        for target, source in copy_fields.items():
+            if not isinstance(target, str) or not target.strip():
+                raise DeclarationError(
+                    '{0}: copy_fields 的列名必须是非空字符串'.format(where))
+            if not isinstance(source, str) or not source.strip():
+                raise DeclarationError(
+                    '{0}: copy_fields[{1}] 的入参键必须是非空字符串'.format(
+                        where, target))
+
+    require_status = kwargs.get('require_status')
+    if require_status is not None:
+        values = [require_status] if isinstance(require_status, str) else require_status
+        if (not isinstance(values, (list, tuple)) or not values
+                or any(not isinstance(item, str) or not item.strip()
+                       for item in values)):
+            raise DeclarationError(
+                '{0}: require_status 必须是非空字符串列表'.format(where))
 
 
 #: ui_hints.refresh 允许的刷新面（前端统一术语，新增面须同步前端消费方）

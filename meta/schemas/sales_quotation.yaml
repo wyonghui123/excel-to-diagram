@@ -2042,14 +2042,19 @@ action_runtime:
     output_schema: *quote_state_output
 
   # ---- 审批决策（approval_status 正交于 status）----
+  # [G-B 2026-11-24] 去掉 handler，由 generic_action 按声明推进审批投影；
+  # 语义与原 decision 模块一致：只接受 submitted + pending 的报价单。
   - action_ref: sales_quotation.approve
-    handler: meta.services.sales_quotation_approval_decision:sales_quotation_approve_handler
     description: "报价审批通过（保持 submitted，approval_status=approved）"
     permission: sales_quotation:update
     governance: audit_scope
     org_scope:
       param_field: org_id
     idempotent: true
+    approval_only: true
+    approval_status: approved
+    approval_from: pending
+    require_status: [submitted]
     input_schema:
       type: object
       properties:
@@ -2061,13 +2066,18 @@ action_runtime:
     output_schema: *quote_state_output
 
   - action_ref: sales_quotation.approval_reject
-    handler: meta.services.sales_quotation_approval_decision:sales_quotation_reject_handler
     description: "报价审批驳回（保持 submitted，approval_status=rejected）"
     permission: sales_quotation:update
     governance: audit_scope
     org_scope:
       param_field: org_id
     idempotent: true
+    approval_only: true
+    approval_status: rejected
+    approval_from: pending
+    require_status: [submitted]
+    copy_fields:
+      reject_reason: comment
     input_schema:
       type: object
       properties:

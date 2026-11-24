@@ -110,6 +110,12 @@ def _approval_values(options: Mapping[str, Any], params: Mapping[str, Any],
             decided_at_field = options.get('decided_at_field')
             if decided_at_field:
                 values[repo.column(decided_at_field)] = MetaRepository.now()
+        # [G-B] 字面入参映射：如 reject_reason ← comment；缺失/空串不写
+        for field, source in (options.get('copy_fields') or {}).items():
+            value = (params or {}).get(source)
+            if value in (None, ''):
+                continue
+            values[repo.column(field)] = value
     except MetaRepositoryError as exc:
         return {}, failure(str(exc), exc.code)
     return values, None
@@ -133,6 +139,17 @@ def _apply_approval_only(data_source, repo: MetaRepository, object_type: str,
         'object_type': object_type,
         'id': target_id,
     }
+    # [G-B] 前置状态白名单（如只允许 submitted 的报价单被审批）
+    required = options.get('require_status')
+    if required:
+        allowed = (required,) if isinstance(required, str) else tuple(required)
+        current_status = str(record.get('status') or '')
+        if current_status not in [str(item) for item in allowed]:
+            return failure(
+                '当前状态 {0} 不允许该审批动作（只接受 {1}）'.format(
+                    current_status or '空', '/'.join(str(i) for i in allowed)),
+                'INVALID_STATUS')
+
     if str(current or '') == str(target):
         return success(data, '审批状态已是 {0}（幂等）'.format(target))
 
@@ -161,9 +178,9 @@ def execute(data_source, object_type: str, action: str,
             options: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
     """执行一次声明式动作，返回 kernel 回执（不抛业务异常）。
 
-    `options` 来自 `action_runtime` 的审批推进声明（[G-A]）：
+    `options` 来自 `action_runtime` 的审批推进声明（[G-A]/[G-B]）：
     `approval_status` / `approval_only` / `approval_from` /
-    `approver_field` / `decided_at_field`。
+    `approver_field` / `decided_at_field` / `copy_fields` / `require_status`。
     """
     params = dict(params or {})
     options = dict(options or {})

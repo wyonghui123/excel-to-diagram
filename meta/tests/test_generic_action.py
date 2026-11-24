@@ -107,7 +107,7 @@ def _approval_meta():
             SimpleNamespace(id=name, db_column=name, storage=stored,
                             computed=False)
             for name in ('status', 'approval_status', 'approved_by',
-                         'approved_at')
+                         'approved_at', 'reject_reason')
         ],
     )
 
@@ -194,4 +194,30 @@ def test_approval_requires_approver(approval_ds):
     assert result['success'] is False
     assert result['code'] == 'APPROVER_REQUIRED'
     assert fixtures.approval_of(approval_ds)['status'] == 'draft'
+
+
+def test_approval_only_copies_literal_params(approval_ds):
+    """[G-B] copy_fields：入参 comment 映射到物理列 reject_reason。"""
+    result = generic_action.execute(
+        approval_ds, APPROVAL_BO, 'reject',
+        {'id': 1, 'comment': '折扣超限'},
+        options={'approval_only': True, 'approval_status': 'rejected',
+                 'copy_fields': {'reject_reason': 'comment'}})
+
+    assert result['success'] is True
+    snapshot = fixtures.approval_of(approval_ds)
+    assert snapshot['approval_status'] == 'rejected'
+    assert snapshot['reject_reason'] == '折扣超限'
+
+
+def test_approval_only_requires_declared_status(approval_ds):
+    """[G-B] require_status：草稿单不允许审批决策。"""
+    result = generic_action.execute(
+        approval_ds, APPROVAL_BO, 'reject', {'id': 1},
+        options={'approval_only': True, 'approval_status': 'rejected',
+                 'require_status': ['submitted']})
+
+    assert result['success'] is False
+    assert result['code'] == 'INVALID_STATUS'
+    assert fixtures.approval_of(approval_ds)['approval_status'] == 'pending'
 

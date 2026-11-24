@@ -149,14 +149,14 @@ def variant_status_of(connection, entity_id=1):
 APPROVAL_TABLE = 'demo_approval'
 _APPROVAL_DDL = (
     'CREATE TABLE {0} (id INTEGER PRIMARY KEY, status TEXT, approval_status TEXT, '
-    'approved_by INTEGER, approved_at TEXT, updated_at TEXT)'.format(
+    'approved_by INTEGER, approved_at TEXT, reject_reason TEXT, updated_at TEXT)'.format(
         APPROVAL_TABLE))
 _APPROVAL_SEED = (
     "INSERT INTO {0} (id, status, approval_status) VALUES (1, 'draft', ?)".format(
         APPROVAL_TABLE))
 _APPROVAL_SQL = (
-    'SELECT status, approval_status, approved_by, approved_at FROM {0} '
-    'WHERE id = ?'.format(APPROVAL_TABLE))
+    'SELECT status, approval_status, approved_by, approved_at, reject_reason '
+    'FROM {0} WHERE id = ?'.format(APPROVAL_TABLE))
 
 
 def new_approval_connection(approval_status='pending'):
@@ -176,4 +176,5 @@ def approval_of(connection, entity_id=1):
         'approval_status': row[1],
         'approved_by': row[2],
         'approved_at': row[3],
+        'reject_reason': row[4],
     }

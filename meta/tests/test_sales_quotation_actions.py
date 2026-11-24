@@ -24,8 +24,9 @@ pytestmark = pytest.mark.unit
 
 from meta.migrations import v301__sales_quotation_reject_reason as v301
 from meta.services import sales_quotation_actions as actions
-from meta.services import sales_quotation_approval_decision as decision
 from meta.services import sales_quotation_conversion_service as conversion
+from meta.core import generic_action
+from meta.core.action_kernel import ActionSpec, resolve_target_id
 from meta.core.approval_meta_loader import get_approval_meta
 from meta.tests.inventory_test_doubles import MemDS
 
@@ -73,9 +74,7 @@ def env(monkeypatch):
     ds = MemDS(conn)
     framework = _Framework(ds)
     monkeypatch.setattr(actions, '_get_ds', lambda: ds)
-    monkeypatch.setattr(decision, '_get_ds', lambda: ds)
     monkeypatch.setattr(actions, '_set_user_context', lambda: None)
-    monkeypatch.setattr(decision, '_set_user_context', lambda: None)
     import meta.core.bo_framework as bo_framework_module
     monkeypatch.setattr(bo_framework_module.bo_framework, 'execute',
                         framework.execute)
@@ -168,35 +167,74 @@ def test_withdraw_blocks_approved_and_cancels_pending_tasks(env):
 
 
 # ---------------------------------------------------------------------------
-# 审批决策
+# 审批决策（[G-B] 由 generic_action 按 YAML 声明执行，无 Python handler）
 # ---------------------------------------------------------------------------
 
+APPROVE_OPTIONS = {
+    'approval_only': True, 'approval_status': 'approved',
+    'approval_from': 'pending', 'require_status': ['submitted'],
+}
+REJECT_OPTIONS = {
+    'approval_only': True, 'approval_status': 'rejected',
+    'approval_from': 'pending', 'require_status': ['submitted'],
+    'copy_fields': {'reject_reason': 'comment'},
+}
+
+
 def test_approve_keeps_submitted_and_marks_approved(env):
-    conn, _ = env
+    conn, ds = env
     _quote(conn, status='submitted', approval='pending')
-    result = decision.sales_quotation_approve_handler({'id': 1})
+    result = generic_action.execute(
+        ds, 'sales_quotation', 'approve', {'id': 1}, options=APPROVE_OPTIONS)
     assert result['success'] is True
     assert result['data']['new_status'] == 'submitted'
     assert _row(conn)[:2] == ('submitted', 'approved')
 
 
 def test_approval_reject_marks_rejected_with_comment(env):
-    conn, _ = env
+    conn, ds = env
     _quote(conn, status='submitted', approval='pending')
-    result = decision.sales_quotation_reject_handler(
-        {'id': 1, 'comment': '折扣超限'})
+    result = generic_action.execute(
+        ds, 'sales_quotation', 'approval_reject',
+        {'id': 1, 'comment': '折扣超限'}, options=REJECT_OPTIONS)
     assert result['success'] is True
     assert _row(conn) == ('submitted', 'rejected', '折扣超限')
 
 
 def test_approval_requires_pending(env):
-    conn, _ = env
+    conn, ds = env
     _quote(conn, status='submitted', approval='approved')
-    result = decision.sales_quotation_approve_handler({'id': 1})
+    result = generic_action.execute(
+        ds, 'sales_quotation', 'approve', {'id': 1}, options=APPROVE_OPTIONS)
     assert result['success'] is True          # 同值幂等
-    result = decision.sales_quotation_reject_handler({'id': 1})
+    result = generic_action.execute(
+        ds, 'sales_quotation', 'approval_reject', {'id': 1},
+        options=REJECT_OPTIONS)
     assert result['success'] is False
     assert result['code'] == 'INVALID_STATUS'
+
+
+def test_approval_requires_submitted_status(env):
+    conn, ds = env
+    _quote(conn, status='draft', approval='pending')
+    result = generic_action.execute(
+        ds, 'sales_quotation', 'approve', {'id': 1}, options=APPROVE_OPTIONS)
+    assert result['success'] is False
+    assert result['code'] == 'INVALID_STATUS'
+
+
+def test_approval_actions_declared_without_handler():
+    from meta.core.action_runtime_loader import load_declarations
+
+    declarations = {item.action_ref: item for item in load_declarations()}
+    approve = declarations['sales_quotation.approve']
+    assert approve.is_generic
+    assert approve.generic_options()['approval_status'] == 'approved'
+    assert approve.generic_options()['require_status'] == ['submitted']
+    reject = declarations['sales_quotation.approval_reject']
+    assert reject.is_generic
+    assert reject.generic_options()['copy_fields'] == {
+        'reject_reason': 'comment'}
 
 
 # ---------------------------------------------------------------------------
@@ -205,7 +243,10 @@ def test_approval_requires_pending(env):
 
 def test_detail_page_source_doc_id_is_accepted():
     assert actions._record_id({'source_doc_id': 7}) == 7
-    assert decision._record_id({'source_doc_id': 8}) == 8
+    assert resolve_target_id(
+        {'source_doc_id': 8},
+        ActionSpec('sales_quotation.approve',
+                   object_type='sales_quotation')) == 8
     assert conversion._quote_id({'source_doc_id': 9}) == 9
 
 
