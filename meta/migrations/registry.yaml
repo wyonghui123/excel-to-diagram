@@ -230,10 +230,10 @@ objects:
     transitions_hash: 8f99ed3cc8342680
     updated_at: '2026-11-23'
   sales_contract:
-    declaration_version: 1
+    declaration_version: 2
     migrations: []
-    transitions_hash: 99969982cc35302e
-    updated_at: '2026-11-23'
+    transitions_hash: 065eb3b956fa896c
+    updated_at: '2026-11-24'
   sales_order:
     declaration_version: 1
     migrations: []

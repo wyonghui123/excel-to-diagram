@@ -712,6 +712,10 @@ transitions:
   - action: activate
     from: [draft]
     to: active
+  # [G-B 2026-11-24] 审批决策边（通用执行器）：draft → active
+  - action: approve
+    from: [draft]
+    to: active
   - action: close
     from: [active]
     to: closed
@@ -883,7 +887,10 @@ ui_view_config:
 # approve → active（并写 approved_by / approved_at），reject → 保持 draft + rejected。
 action_runtime:
   - action_ref: sales_contract.approve
-    handler: meta.services.sales_contract_approval_decision:sales_contract_approve_handler
+    # [G-B 2026-11-24] 通用执行器承接：状态边 transitions.action=approve
+    approval_status: approved
+    approver_field: approved_by
+    decided_at_field: approved_at
     description: "销售合同审批通过（draft → active，approval_status=approved）"
     permission: sales_contract:approve
     governance: audit
@@ -903,7 +910,9 @@ action_runtime:
         message: {type: string}
 
   - action_ref: sales_contract.reject
-    handler: meta.services.sales_contract_approval_decision:sales_contract_reject_handler
+    # [G-B 2026-11-24] 通用执行器承接：只推进审批投影，status 保持 draft
+    approval_only: true
+    approval_status: rejected
     description: "销售合同审批驳回（保持 draft，approval_status=rejected）"
     permission: sales_contract:reject
     governance: audit
