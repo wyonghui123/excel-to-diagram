@@ -48,7 +48,47 @@ ALLOWED_ITEM_KEYS = frozenset({
     'reason',
     # [P4-5a 2026-11-23] 前端刷新/提示声明（成功回执注入，见 _wrap_with_ui_hints）
     'ui_hints',
+    # [G-A 2026-11-24] 审批推进声明（无 handler 时由 generic_action 承接）
+    'approval_status', 'approval_only', 'approval_from',
+    'approver_field', 'decided_at_field',
 })
+
+#: 审批状态投影取值域（与 approval_status 列口径一致）
+APPROVAL_STATUSES = frozenset({
+    'not_required', 'pending', 'approved', 'rejected',
+})
+
+#: 审批推进相关键（只影响通用执行器，不进入 registry 元数据）
+APPROVAL_KEYS = (
+    'approval_status', 'approval_only', 'approval_from',
+    'approver_field', 'decided_at_field',
+)
+
+
+def _validate_approval(kwargs: Dict[str, Any], where: str) -> None:
+    """校验审批推进声明（[G-A]）；非法声明在加载期报错。"""
+    status = kwargs.get('approval_status')
+    if status is not None and status not in APPROVAL_STATUSES:
+        raise DeclarationError('{0}: approval_status 取值必须是 {1}'.format(
+            where, '/'.join(sorted(APPROVAL_STATUSES))))
+
+    approval_from = kwargs.get('approval_from')
+    if approval_from is not None and approval_from not in APPROVAL_STATUSES:
+        raise DeclarationError('{0}: approval_from 取值必须是 {1}'.format(
+            where, '/'.join(sorted(APPROVAL_STATUSES))))
+
+    approval_only = kwargs.get('approval_only')
+    if approval_only is not None and not isinstance(approval_only, bool):
+        raise DeclarationError('{0}: approval_only 必须是布尔值'.format(where))
+    if approval_only and status is None:
+        raise DeclarationError(
+            '{0}: approval_only 必须同时声明 approval_status'.format(where))
+
+    for key in ('approver_field', 'decided_at_field'):
+        value = kwargs.get(key)
+        if value is not None and (not isinstance(value, str) or not value.strip()):
+            raise DeclarationError('{0}: {1} 必须是非空字符串'.format(where, key))
+
 
 #: ui_hints.refresh 允许的刷新面（前端统一术语，新增面须同步前端消费方）
 UI_HINTS_REFRESH_TARGETS = frozenset({
@@ -176,20 +216,28 @@ class ActionRuntimeDeclaration:
         """前端刷新/提示声明（[P4-5a] T9）；未声明返回空字典。"""
         return self.kwargs.get('ui_hints') or {}
 
+    def generic_options(self) -> Dict[str, Any]:
+        """通用执行器专用声明（[G-A] 审批推进）；未声明返回空字典。"""
+        return {key: self.kwargs[key] for key in APPROVAL_KEYS
+                if key in self.kwargs}
+
     def register_into(self, registry) -> None:
         """按声明注册到给定 registry（handler 此处才真正导入）。"""
         if self.is_generic:
             from meta.core.generic_action import make_handler
 
-            handler = make_handler(self.object_type, self.action_name())
+            handler = make_handler(self.object_type, self.action_name(),
+                                   options=self.generic_options())
         else:
             handler = resolve_handler(self.handler_ref)
         hints = self.ui_hints
         if hints:
             handler = _wrap_with_ui_hints(handler, hints)
         kwargs = dict(self.kwargs)
-        # ui_hints 只影响回执包装，不进入注册表元数据（register 无该形参）
+        # ui_hints / 审批推进只影响回执与通用执行器，不进入注册表元数据
         kwargs.pop('ui_hints', None)
+        for key in APPROVAL_KEYS:
+            kwargs.pop(key, None)
         registry.register(
             self.action_ref,
             handler,
@@ -275,6 +323,7 @@ def load_declarations(schema_dir: Optional[Path] = None) -> List[ActionRuntimeDe
                 kwargs['permission_required'] = kwargs.pop('permission')
             _validate_policy(kwargs, where)
             _validate_ui_hints(kwargs, where)
+            _validate_approval(kwargs, where)
             for field in ('input_schema', 'output_schema'):
                 ref_key = '{0}_ref'.format(field)
                 if ref_key not in kwargs:

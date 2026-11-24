@@ -969,6 +969,11 @@ transitions:
   - action: activate
     from: [draft]
     to: active
+  # [G-A 2026-11-24] 审批决策边（通用执行器）：draft / closed 均可审批生效，
+  # closed → active 为重开合同 C-PC-12 的同一入口。
+  - action: approve
+    from: [draft, closed]
+    to: active
   - action: close
     from: [active]
     to: closed
@@ -1165,8 +1170,12 @@ ui_view_config:
 # approve → active（并写 approved_by / approved_at），reject → 保持 draft + rejected。
 action_runtime:
   - action_ref: purchase_contract.approve
-    handler: meta.services.purchase_contract_approval_decision:purchase_contract_approve_handler
-    description: "采购合同审批通过（draft → active，approval_status=approved）"
+    # [G-A 2026-11-24] 通用执行器承接：状态边 transitions.action=approve，
+    # 审批投影与审批人 / 时间由声明写入（原 handler 已删除）。
+    approval_status: approved
+    approver_field: approved_by
+    decided_at_field: approved_at
+    description: "采购合同审批通过（draft / closed → active，approval_status=approved）"
     permission: purchase_contract:approve
     governance: audit
     idempotent: true
@@ -1185,7 +1194,10 @@ action_runtime:
         message: {type: string}
 
   - action_ref: purchase_contract.reject
-    handler: meta.services.purchase_contract_approval_decision:purchase_contract_reject_handler
+    # [G-A 2026-11-24] 通用执行器承接：只推进审批投影，status 保持 draft；
+    # 审批状态由声明写入（原 handler 已删除）。
+    approval_only: true
+    approval_status: rejected
     description: "采购合同审批驳回（保持 draft，approval_status=rejected）"
     permission: purchase_contract:reject
     governance: audit

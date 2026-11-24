@@ -78,13 +78,95 @@ def _predicate_row(record: Mapping[str, Any], object_type: str,
     return snapshot
 
 
+def _resolve_approver(params: Mapping[str, Any], context,
+                      field: str) -> Optional[int]:
+    """审批人优先级：显式字段 → approved_by → 决策上下文 actor / run_as。"""
+    value = (params or {}).get(field)
+    if value in (None, ''):
+        value = (params or {}).get('approved_by')
+    if value in (None, ''):
+        ctx = context or {}
+        value = ctx.get('actor') or ctx.get('run_as')
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _approval_values(options: Mapping[str, Any], params: Mapping[str, Any],
+                     context, repo: MetaRepository):
+    """把声明解析为审批投影字段值（物理列）；缺审批人时返回失败回执。"""
+    target = options.get('approval_status')
+    try:
+        values: Dict[str, Any] = {repo.column('approval_status'): target}
+        approver_field = options.get('approver_field')
+        if approver_field:
+            approver = _resolve_approver(params, context, approver_field)
+            if approver is None:
+                return {}, failure(
+                    '缺少审批人（{0}）'.format(approver_field),
+                    'APPROVER_REQUIRED')
+            values[repo.column(approver_field)] = approver
+            decided_at_field = options.get('decided_at_field')
+            if decided_at_field:
+                values[repo.column(decided_at_field)] = MetaRepository.now()
+    except MetaRepositoryError as exc:
+        return {}, failure(str(exc), exc.code)
+    return values, None
+
+
+def _apply_approval_only(data_source, repo: MetaRepository, object_type: str,
+                         target_id: Any, record: Mapping[str, Any],
+                         approval_values: Mapping[str, Any],
+                         options: Mapping[str, Any],
+                         dry_run: bool) -> Dict[str, Any]:
+    """只推进审批投影、不改 status 的动作（[G-A] reject / withdraw 等）。"""
+    target = options.get('approval_status')
+    try:
+        column = repo.column('approval_status')
+    except MetaRepositoryError as exc:
+        return failure(str(exc), exc.code)
+    current = record.get(column)
+    data = {
+        'new_status': record.get('status'),
+        'approval_status': target,
+        'object_type': object_type,
+        'id': target_id,
+    }
+    if str(current or '') == str(target):
+        return success(data, '审批状态已是 {0}（幂等）'.format(target))
+
+    expected = options.get('approval_from') or 'pending'
+    if str(current or '') != expected:
+        return failure(
+            '当前审批状态 {0} 不允许决策（只接受 {1}）'.format(
+                current or '空', expected),
+            'INVALID_STATUS')
+    if dry_run:
+        return success(dict(data, dry_run=True), '试运行：未落库')
+
+    transaction = getattr(data_source, 'transaction', None)
+    with (transaction() if callable(transaction) else nullcontext()):
+        updated = repo.update_allowed(target_id, approval_values)
+    if not updated:
+        return failure('审批状态未生效（记录不存在）', 'EFFECT_NOT_APPLIED')
+    return success(data, '审批状态已更新为 {0}'.format(target))
+
+
 def execute(data_source, object_type: str, action: str,
             params: Optional[Mapping[str, Any]] = None, *,
             context: Optional[Mapping[str, Any]] = None,
             effect_handlers: Optional[Mapping[str, Callable]] = None,
-            dry_run: bool = False) -> Dict[str, Any]:
-    """执行一次声明式动作，返回 kernel 回执（不抛业务异常）。"""
+            dry_run: bool = False,
+            options: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
+    """执行一次声明式动作，返回 kernel 回执（不抛业务异常）。
+
+    `options` 来自 `action_runtime` 的审批推进声明（[G-A]）：
+    `approval_status` / `approval_only` / `approval_from` /
+    `approver_field` / `decided_at_field`。
+    """
     params = dict(params or {})
+    options = dict(options or {})
     spec = ActionSpec(
         action_ref='{0}.{1}'.format(object_type, action),
         object_type=object_type,
@@ -102,11 +184,24 @@ def execute(data_source, object_type: str, action: str,
         if record is None:
             return failure(
                 '{0} 不存在: {1}'.format(object_type, target_id), 'NOT_FOUND')
+
+        approval_values: Dict[str, Any] = {}
+        if options.get('approval_status'):
+            approval_values, approval_error = _approval_values(
+                options, params, context, repo)
+            if approval_error is not None:
+                return approval_error
+
         from_state = record.get('status')
         snapshot = _predicate_row(record, object_type, repo)
         transition = transition_engine.select_transition(
             object_type, from_state, action, snapshot)
         if transition is None:
+            # [G-A] 只改审批投影、不改 status 的动作（transitions 无自环）
+            if options.get('approval_only') and approval_values:
+                return _apply_approval_only(
+                    data_source, repo, object_type, target_id, record,
+                    approval_values, options, dry_run)
             # [P4-2] 与既有 handler 的幂等语义一致：当前状态已是该动作的声明目标时，
             # 重复执行按成功 no-op 返回（审批任务重试不会因目标态已达成而报错）。
             if from_state not in (None, '') and _is_declared_target(
@@ -119,11 +214,13 @@ def execute(data_source, object_type: str, action: str,
                 '当前状态 {0} 不允许执行 {1}'.format(from_state or '空', action),
                 'E_TRANSITION_NOT_ALLOWED')
 
+        extra = _extra_values(transition, params, repo)
+        extra.update(approval_values)
         transaction = getattr(data_source, 'transaction', None)
         with (transaction() if callable(transaction) else nullcontext()):
             result = apply_state(
                 data_source, object_type, repo.table, action, target_id,
-                extra_fields=_extra_values(transition, params, repo),
+                extra_fields=extra,
                 effect_handlers=effect_handlers,
                 reason_code=params.get('reason_code'),
                 expected_version=params.get('version'),
@@ -144,20 +241,25 @@ def execute(data_source, object_type: str, action: str,
         'object_type': object_type,
         'id': target_id,
     }
+    if approval_values:
+        data['approval_status'] = options.get('approval_status')
     if dry_run:
         data['dry_run'] = True
     return success(data, '状态已推进到 {0}'.format(new_status))
 
 
-def make_handler(object_type: str, action: str) -> Callable[..., Dict[str, Any]]:
+def make_handler(object_type: str, action: str,
+                 options: Optional[Mapping[str, Any]] = None
+                 ) -> Callable[..., Dict[str, Any]]:
     """生成 registry 可注册的 handler（签名与既有 handler 一致）。"""
+    declared = dict(options or {})
 
     def handler(params: Dict[str, Any], context: Dict[str, Any] = None) -> Dict[str, Any]:
         data_source = _default_data_source()
         if data_source is None:
             return failure('数据源未初始化', 'DATA_SOURCE_UNAVAILABLE')
         return execute(data_source, object_type, action, params or {},
-                       context=context)
+                       context=context, options=declared)
 
     handler.__name__ = 'generic_{0}_{1}_handler'.format(
         object_type.replace('.', '_'), action.replace('.', '_'))

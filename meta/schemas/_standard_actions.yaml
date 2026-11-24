@@ -83,6 +83,36 @@ standard_actions:
     method: POST
     description: 审批单个实例
 
+  # [G-A 2026-11-24] 单据生命周期动作；由对象 yaml action_runtime 声明引用，
+  # 纯状态/审批推进由 generic_action 通用执行器接管（领域层不写 handler）。
+  - id: submit
+    name: 提交
+    action_type: business
+    instance_scope: instance
+    method: POST
+    description: 提交单据进入审批或下游流程。
+
+  - id: withdraw
+    name: 撤回
+    action_type: business
+    instance_scope: instance
+    method: POST
+    description: 撤回已提交单据（回到草稿或上一状态）。
+
+  - id: cancel
+    name: 取消
+    action_type: business
+    instance_scope: instance
+    method: POST
+    description: 取消单据（终态，不可继续流转）。
+
+  - id: close
+    name: 关闭
+    action_type: business
+    instance_scope: instance
+    method: POST
+    description: 关闭单据（业务完成或终止后的归档态）。
+
   - id: search
     name: 搜索
     action_type: crud

@@ -180,10 +180,10 @@ objects:
     transitions_hash: 19f9724173122adf
     updated_at: '2026-11-23'
   purchase_contract:
-    declaration_version: 1
+    declaration_version: 2
     migrations: []
-    transitions_hash: aa7bbfadc8ff1d65
-    updated_at: '2026-11-23'
+    transitions_hash: 65dbce70b5bd7e47
+    updated_at: '2026-11-24'
   purchase_contract_schedule:
     declaration_version: 1
     migrations: []

@@ -142,3 +142,38 @@ def new_variant_connection(order_type='standard'):
 
 def variant_status_of(connection, entity_id=1):
     return connection.execute(_VARIANT_STATUS_SQL, (entity_id,)).fetchone()[0]
+
+
+# ---------------------------------------------------------------- G-A 2026-11-24
+# 带审批投影列的对象表：验证 approval_only / 审批人自动写入。
+APPROVAL_TABLE = 'demo_approval'
+_APPROVAL_DDL = (
+    'CREATE TABLE {0} (id INTEGER PRIMARY KEY, status TEXT, approval_status TEXT, '
+    'approved_by INTEGER, approved_at TEXT, updated_at TEXT)'.format(
+        APPROVAL_TABLE))
+_APPROVAL_SEED = (
+    "INSERT INTO {0} (id, status, approval_status) VALUES (1, 'draft', ?)".format(
+        APPROVAL_TABLE))
+_APPROVAL_SQL = (
+    'SELECT status, approval_status, approved_by, approved_at FROM {0} '
+    'WHERE id = ?'.format(APPROVAL_TABLE))
+
+
+def new_approval_connection(approval_status='pending'):
+    """内存库：带审批投影列的 demo 表（种子 status=draft）+ outbox。"""
+    connection = sqlite3.connect(':memory:')
+    connection.execute(_APPROVAL_DDL)
+    connection.execute(_APPROVAL_SEED, (approval_status,))
+    connection.commit()
+    ensure_outbox_table(connection)
+    return connection
+
+
+def approval_of(connection, entity_id=1):
+    row = connection.execute(_APPROVAL_SQL, (entity_id,)).fetchone()
+    return {
+        'status': row[0],
+        'approval_status': row[1],
+        'approved_by': row[2],
+        'approved_at': row[3],
+    }

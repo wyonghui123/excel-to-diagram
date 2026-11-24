@@ -88,3 +88,110 @@ def test_generic_execute_reports_missing_record(ds):
 
     assert result['success'] is False
     assert result['code'] == 'NOT_FOUND'
+
+
+# ---------------------------------------------------------------- G-A 2026-11-24
+
+APPROVAL_BO = 'demo_approval'
+APPROVAL_TRANSITIONS = (
+    Transition(object_type=APPROVAL_BO, action='activate',
+               from_states=('draft',), to_state='active'),
+)
+
+
+def _approval_meta():
+    stored = FieldStorage.STORED
+    return SimpleNamespace(
+        table_name=fixtures.APPROVAL_TABLE,
+        fields=[
+            SimpleNamespace(id=name, db_column=name, storage=stored,
+                            computed=False)
+            for name in ('status', 'approval_status', 'approved_by',
+                         'approved_at')
+        ],
+    )
+
+
+@pytest.fixture()
+def approval_ds(monkeypatch):
+    monkeypatch.setattr('meta.core.table_name_validator.validate_table_name',
+                        lambda name: name)
+    monkeypatch.setattr(bo_status_event, '_contract_registry',
+                        EventContractRegistry)
+    monkeypatch.setattr(
+        'meta.core.transition_service.load_transitions',
+        lambda *args, **kwargs: {APPROVAL_BO: APPROVAL_TRANSITIONS})
+    monkeypatch.setattr(
+        'meta.core.transition_engine.load_transitions',
+        lambda *args, **kwargs: {APPROVAL_BO: APPROVAL_TRANSITIONS})
+    monkeypatch.setattr('meta.core.meta_repository._load_meta_object',
+                        lambda object_id: _approval_meta())
+    data_source = fixtures.new_approval_connection()
+    yield data_source
+    data_source.close()
+
+
+def test_approval_only_updates_projection_without_status(approval_ds):
+    result = generic_action.execute(
+        approval_ds, APPROVAL_BO, 'reject', {'id': 1},
+        options={'approval_only': True, 'approval_status': 'rejected'})
+
+    assert result['success'] is True
+    snapshot = fixtures.approval_of(approval_ds)
+    assert snapshot['status'] == 'draft'
+    assert snapshot['approval_status'] == 'rejected'
+
+
+def test_approval_only_rejects_non_pending(approval_ds, monkeypatch):
+    monkeypatch.setattr('meta.core.meta_repository._load_meta_object',
+                        lambda object_id: _approval_meta())
+    rejected = fixtures.new_approval_connection('rejected')
+    try:
+        result = generic_action.execute(
+            rejected, APPROVAL_BO, 'reject', {'id': 1},
+            options={'approval_only': True, 'approval_status': 'approved'})
+        assert result['success'] is False
+        assert result['code'] == 'INVALID_STATUS'
+    finally:
+        rejected.close()
+
+
+def test_approval_only_is_idempotent(approval_ds):
+    options = {'approval_only': True, 'approval_status': 'rejected'}
+    assert generic_action.execute(
+        approval_ds, APPROVAL_BO, 'reject', {'id': 1}, options=options
+    )['success'] is True
+    assert generic_action.execute(
+        approval_ds, APPROVAL_BO, 'reject', {'id': 1}, options=options
+    )['success'] is True
+
+
+def test_transition_with_approval_writes_approver_and_time(approval_ds):
+    result = generic_action.execute(
+        approval_ds, APPROVAL_BO, 'activate', {'id': 1},
+        context={'actor': 7},
+        options={'approval_status': 'approved',
+                 'approver_field': 'approved_by',
+                 'decided_at_field': 'approved_at'})
+
+    assert result['success'] is True
+    assert result['data']['new_status'] == 'active'
+    assert result['data']['approval_status'] == 'approved'
+    snapshot = fixtures.approval_of(approval_ds)
+    assert snapshot['status'] == 'active'
+    assert snapshot['approval_status'] == 'approved'
+    assert snapshot['approved_by'] == 7
+    assert snapshot['approved_at']
+
+
+def test_approval_requires_approver(approval_ds):
+    result = generic_action.execute(
+        approval_ds, APPROVAL_BO, 'activate', {'id': 1},
+        options={'approval_status': 'approved',
+                 'approver_field': 'approved_by',
+                 'decided_at_field': 'approved_at'})
+
+    assert result['success'] is False
+    assert result['code'] == 'APPROVER_REQUIRED'
+    assert fixtures.approval_of(approval_ds)['status'] == 'draft'
+
