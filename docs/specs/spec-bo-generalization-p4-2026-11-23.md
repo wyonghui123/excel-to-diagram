@@ -1285,9 +1285,11 @@ items.insert(parent_id, rows, audit=False)         # 补父键；行内已带 se
 **验收**：
 
 - `python d:\filework\test.py --file meta/tests/test_inventory_issue_service.py`：
-  **20 passed / 4 failed**；4 项失败均为存量环境漂移——`UidError: 表未在 uid_type_codes.yaml
-  登记类型码: equipment`（`tools/gen_uid_type_codes.py --check` 报 DRIFT，失败栈在 `issue()` 建卡，
-  与本次改动路径无关），不属 P4 回归。
+  **24 passed**。期间定位到 4 个 `UidError: 表未在 uid_type_codes.yaml 登记类型码: equipment`，
+  根因为并行 tenant/uid 任务把 `equipment` 等 18 张表纳入租户范围（`tenant_tables_generated.py`
+  未提交改动 + 快照新增 `uid` 列）但注册表未增量补齐；已按「保留已发布码、只补新表」的安全增量
+  模式修复生成器并重新生成（`inventory_counts`/`inventory_issues` 等已发布码不变），
+  `tools/gen_uid_type_codes.py --check` 恢复 OK，`test_uid_identity.py` 19 passed。
 - `test_doc_effect_declarations.py` 9 passed；`test_reversal_orchestrator.py` 9 passed；
   `python -m meta.tools.platform_check --transitions` **0 问题（0 ERROR）**。
 

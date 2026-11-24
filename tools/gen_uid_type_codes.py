@@ -9,6 +9,8 @@
   白名单）：行、配置、关系、系统/平台对象不生成（spec v1.2 收紧 FR-1）；
 - 派生算法确定：表名去复数后缀 → 多词取词首字母 / 单词取前 4 位 → 大写 →
   截断至 6 位；冲突或命中保留段（SY/ST/TS）时追加数字（2 起）；
+- **增量模式**：已登记表的类型码保持不变（视为已发布契约），只为新表分配码；
+  已退出覆盖范围的表同样保留，避免类型码被复用（人工评审后才可删改）；
 - 同一 ``type_code`` 不得映射两个表；一旦发布不复用（本文件是契约，改名需人工评审）。
 
 用法：
@@ -108,10 +110,29 @@ def _base_code(table: str) -> str:
     return base[:6]
 
 
-def build_mapping(tables: list) -> dict:
-    mapping = {}
-    used = set(RESERVED_CODES)
+def _existing_mapping() -> dict:
+    """读取当前注册表（已发布类型码），作为增量分配的种子。"""
+    if not TARGET.exists():
+        return {}
+    import yaml
+
+    try:
+        data = yaml.safe_load(TARGET.read_text(encoding="utf-8")) or {}
+    except Exception:  # noqa: BLE001 - 损坏时按空表处理，由 --check 报漂移
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    return {str(table): str(code) for table, code in data.items()
+            if isinstance(code, str)}
+
+
+def build_mapping(tables: list, seed: dict = None) -> dict:
+    """已发布码保持不变，只为新表分配码（冲突追加数字，保留段跳过）。"""
+    mapping = dict(seed or {})
+    used = set(RESERVED_CODES) | set(mapping.values())
     for table in tables:
+        if table in mapping:
+            continue
         base = _base_code(table)
         candidate = base
         suffix = 2
@@ -139,7 +160,7 @@ def main() -> int:
     args = parser.parse_args()
 
     tables = collect_tables()
-    mapping = build_mapping(tables)
+    mapping = build_mapping(tables, _existing_mapping())
     content = render(mapping)
 
     if args.check:
