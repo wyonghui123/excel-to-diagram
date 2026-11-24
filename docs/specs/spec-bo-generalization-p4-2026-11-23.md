@@ -609,8 +609,8 @@ T5 只承诺覆盖两条写入路径：`apply_state` / `TransitionService` 与 `
 - §12.7.1 的存量 raw SQL 盘点器：已实现（2026-11-24）——`platform_check --raw-sql` 扫描 `meta/services/*.py` 中未调用 `apply_state` / `MetaRepository` / `AuditService` 的 `INSERT INTO` / `UPDATE ... SET`；当前 99 条进 `meta/config/platform_baseline.json`（基线内 WARN，新增即 ERROR，只减不增）。
 - R7 的在途数据盘点脚本（判别字段空值一次性修复）依赖真实上线对象，当前无声明 `applies_when` 的业务对象，暂不执行。
 - P4-6 收口后仍保留的绕过平台层写入（2026-11-24）：
-  1. `transfer_order_actions` 写 `approval_status`（`transfer_order.yaml` 注明与 `status` 正交）→ 不进 `apply_state`，保留现状；
-  2. `sales_order_guard_service.freeze_line_address_text`（L727-754）→ 冻结地址文本需绕过「父单须草稿」，登记为显式豁免；
+  1. ~~`transfer_order_actions` 写 `approval_status`~~ → 已迁移（2026-11-24）：`_decide` 与 `transfer_order_service.submit/withdraw` 改 `MetaRepository('transfer_order').update_allowed`，`changed_only` 审计记录审批结论；仍正交于 `status`，不进 `apply_state`。
+  2. ~~`sales_order_guard_service.freeze_line_address_text` 未显式豁免~~ → 已显式化（2026-11-24）：`sales_order_line.audit.update.exclude` 增 `ship_to_address_text` / `bill_to_address_text`，声明为派生快照不单独审计；批量直连 UPDATE 保留（需绕过「父单须草稿」+ 行只读守卫）。
   3. ~~`quality_inspection_service.insert_inspection()`~~ → 已迁移（2026-11-24）：BO 为 `inspection` / `inspection_line`（两者 `audit` 均启用）；生产 `conn` 是 `DataSource`（API / ReceiptService 传入）走默认审计，单测裸 `sqlite` 连接按能力降级 `audit=False`。
   4. ~~`supplier_award` 的采购合同单头 / 行明细~~ → 已迁移（2026-11-24）：`purchase_contract.yaml` / `purchase_contract_line.yaml` / `purchase_order_line.yaml` 补声明迁移 v326 列（`source_negotiation_id` / `source_response_line_id` / `source_quotation_line_id`，`ui.hidden`），`generated_schema.sql` 快照同步；合同单头、合同行、采购订单行全部改 `MetaRepository`（逐行 `audit.create` 可接受，见 §13.4.2）。
   5. ~~`case_service._update_case`~~ → 已迁移（2026-11-24）：`MetaRepository.update_allowed(expected_version, version_column)` 承载 `doc_version` CAS。
@@ -760,9 +760,9 @@ return True
 ### 13.5 D 组：文档与豁免登记
 
 - §12.7.1 判据由「无审计调用」改为「绕过平台层写入」（含 `MetaRepository` 通道）。
-- §12.8.4 增加两条缺口登记：
-  1. `transfer_order_actions` 写 `approval_status`（[transfer_order.yaml](file:///d:/filework/excel-to-diagram/meta/schemas/transfer_order.yaml#L964) 注明与 `status` 正交）→ 不进 `apply_state`，保留现状；
-  2. `sales_order_guard_service.freeze_line_address_text`（L727-754）→ 冻结地址文本需绕过「父单须草稿」，登记为显式豁免。
+- §12.8.4 增加两条缺口登记（2026-11-24 均已处理：`approval_status` 改仓储 + `changed_only` 审计；地址快照列进 `audit.update.exclude`）：
+  1. `transfer_order_actions` 写 `approval_status`（与 `status` 正交）→ 不进 `apply_state`；
+  2. `sales_order_guard_service.freeze_line_address_text` → 需绕过「父单须草稿」，显式豁免。
 
 ### 13.6 任务清单（执行顺序）
 
@@ -796,6 +796,8 @@ return True
 | 8 | B5 补（②） | `d0e8eab8` | `purchase_contract` / `purchase_contract_line` 补声明 v326 列（`ui.hidden`）并同步 `generated_schema.sql`；`supplier_award` 合同单头改 `MetaRepository('purchase_contract')` |
 | 9 | B3 补（①） | `c2fcc99e` | `quality_inspection_service.insert_inspection` 头 + 行改 `MetaRepository('inspection' / 'inspection_line')`；`conn` 为 `DataSource` 时默认审计，裸连接降级 |
 | 10 | B5 补（④） | `2558c2fa` | 采购订单行 / 合同行改 `MetaRepository`；`purchase_order_line` 补声明 `source_quotation_line_id` 并同步快照；审计放大评估见 §13.4.2 |
+| 11 | 长期缺口① | 本次提交 | `transfer_order` 审批结论（submit / withdraw / approve / reject）改 `MetaRepository.update_allowed`，`changed_only` 审计记录 `approval_status` 变更 |
+| 12 | 长期缺口② | 本次提交 | `sales_order_line.audit.update.exclude` 增 `ship_to_address_text` / `bill_to_address_text`，B7 地址快照豁免显式化（批量直连 UPDATE 保留） |
 
 验收证据：
 

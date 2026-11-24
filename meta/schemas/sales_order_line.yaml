@@ -63,6 +63,9 @@ audit:
       - gross_amount
       - header_discount_amount
       - header_surcharge_amount
+      # [P4-6] B7 确认动作系统回填的地址文本快照（派生自抬头，逐行冻结）
+      - ship_to_address_text
+      - bill_to_address_text
   delete:
     enabled: true
     fields: business_only

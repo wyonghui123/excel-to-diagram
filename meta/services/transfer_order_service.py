@@ -23,6 +23,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, List, Optional
 
 from meta.core.doc_flow_reversal import release_target_edges
+from meta.core.meta_repository import MetaRepository
 from meta.core.tenant_sql_guard import apply_tenant_scope
 from meta.core.state_action import apply_state
 
@@ -255,9 +256,9 @@ class TransferOrderService:
             required = bool(decision.get('required'))
             target = APPROVAL_PENDING if required else APPROVAL_APPROVED
             now = _now()
-            self.ds.execute(
-                'UPDATE %s SET approval_status = ?, updated_at = ? WHERE id = ?'
-                % HEADER_TABLE, [target, now, header['id']])
+            MetaRepository(self.ds, 'transfer_order').update_allowed(
+                header['id'],
+                {'approval_status': target, 'updated_at': now})
 
             task_id = None
             if required:
@@ -292,9 +293,9 @@ class TransferOrderService:
                     rule='TO_APPROVAL_NOT_PENDING')
 
             now = _now()
-            self.ds.execute(
-                'UPDATE %s SET approval_status = ?, updated_at = ? WHERE id = ?'
-                % HEADER_TABLE, [APPROVAL_NOT_REQUIRED, now, header['id']])
+            MetaRepository(self.ds, 'transfer_order').update_allowed(
+                header['id'],
+                {'approval_status': APPROVAL_NOT_REQUIRED, 'updated_at': now})
             self._close_approval_tasks(header['id'], 'cancelled')
             logger.info('[transfer_order] withdrawn approval id=%s', header['id'])
             return {'id': header['id'], 'status': header.get('status'),
