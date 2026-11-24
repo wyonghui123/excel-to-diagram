@@ -40,11 +40,12 @@ from typing import Any, Dict, Iterable, List, Optional
 ERROR = 'ERROR'
 WARN = 'WARN'
 MECHANISMS = ('schema', 'seeds', 'db', 'subscriptions', 'actions', 'policy',
-              'transitions', 'taxonomy', 'errors', 'repo_audit', 'raw_sql')
+              'transitions', 'taxonomy', 'errors', 'repo_audit', 'raw_sql',
+              'raw_write')
 
 #: 不依赖运行库的静态检查项（--strict 发布闸门使用）
 _STATIC_MECHANISMS = ('schema', 'actions', 'policy', 'transitions', 'taxonomy',
-                      'errors', 'repo_audit', 'raw_sql')
+                      'errors', 'repo_audit', 'raw_sql', 'raw_write')
 
 #: [P4-3] 存量问题基线：命中的 ERROR 降级为 WARN（只减不增）。
 #: 新增对象 / 新增条目不会命中基线，仍按 ERROR 阻断。
@@ -68,6 +69,15 @@ AUDIT_AWARE_CALLS = frozenset({'apply_state', 'MetaRepository', 'AuditService'})
 RAW_SQL_SKIP_FILES = frozenset({'audit_service.py'})
 _SQL_INSERT = re.compile(r'\bINSERT\s+INTO\s+([A-Za-z_]\w*)', re.IGNORECASE)
 _SQL_UPDATE = re.compile(r'\bUPDATE\s+([A-Za-z_]\w*)\s+SET\b', re.IGNORECASE)
+#: [G-E] 手写状态写入（应走 apply_state）；捕获目标表
+_SQL_STATUS_SET = re.compile(r'\bUPDATE\s+(\w+)\s+SET\b[^;]*?\bstatus\b',
+                             re.IGNORECASE)
+#: 非单据状态表（任务 / 缓存 / 审计重试）：手写 UPDATE 属合理例外
+NON_DOCUMENT_STATUS_TABLES = frozenset({
+    'tasks', 'audit_logs', 'calc_results', 'allocation_results',
+})
+#: [G-E] 服务自带时间 / 取号函数（应走 MetaRepository）
+RAW_WRITE_SKIP_FILES = frozenset({'audit_service.py'})
 
 
 def _issue(mechanism: str, level: str, bo: str, item: str,
@@ -759,6 +769,57 @@ def collect_raw_sql(root: Optional[Path] = None) -> List[Dict[str, str]]:
     return issues
 
 
+def collect_raw_write(root: Optional[Path] = None) -> List[Dict[str, str]]:
+    """[G-E] 应用层不得自带时间 / 取号函数，也不得手写单据状态 UPDATE。
+
+    存量命中进 `platform_baseline.json`（WARN）；**新增**文件或新增条目
+    不命中基线，按 ERROR 阻断，保证「新 BO 不重新长出样板」。
+    """
+    base = Path(root) if root else Path(__file__).resolve().parents[1]
+    issues: List[Dict[str, str]] = []
+    for path in sorted((base / SERVICE_DIRNAME).glob('*.py')):
+        if path.name in RAW_WRITE_SKIP_FILES:
+            continue
+        tree = _parse_module(path)
+        if tree is None:
+            continue
+
+        for node in tree.body:
+            if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                continue
+            if node.name == '_now':
+                issues.append(_issue(
+                    'raw_write', ERROR, path.stem, node.name,
+                    '服务自带时间函数 _now',
+                    '删除本文件 _now，改用 MetaRepository.now()'))
+            elif node.name == '_inserted_id':
+                issues.append(_issue(
+                    'raw_write', ERROR, path.stem, node.name,
+                    '服务自带取号函数 _inserted_id',
+                    '改用 MetaRepository.insert(...) 返回的主键'))
+
+        for node in ast.walk(tree):
+            if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                continue
+            for literal in ast.walk(node):
+                if not isinstance(literal, ast.Constant):
+                    continue
+                if not isinstance(literal.value, str):
+                    continue
+                matched = _SQL_STATUS_SET.search(literal.value)
+                if not matched:
+                    continue
+                if matched.group(1).lower() in NON_DOCUMENT_STATUS_TABLES:
+                    continue
+                issues.append(_issue(
+                    'raw_write', ERROR, path.stem, node.name,
+                    '手写单据状态 UPDATE（绕过 apply_state）：{0}'.format(
+                        matched.group(1)),
+                    '改用 apply_state(...)；派生回写须在 audit.update.exclude 声明'))
+                break
+    return issues
+
+
 def _issue_key(issue: Dict[str, str]) -> str:
     return '{0}|{1}|{2}'.format(issue['mechanism'], issue['bo'], issue['item'])
 
@@ -830,6 +891,8 @@ def collect(mechanisms: Iterable[str] = MECHANISMS, *,
         issues.extend(collect_repo_audit())
     if 'raw_sql' in selected:
         issues.extend(collect_raw_sql())
+    if 'raw_write' in selected:
+        issues.extend(collect_raw_write())
 
     handle = None
     need_db = selected & {'seeds', 'db', 'subscriptions'}
@@ -882,9 +945,11 @@ def _parse_args(argv: Optional[List[str]]) -> argparse.Namespace:
                         help='迁移/种子脚本经仓储写业务表必须显式 audit=False')
     parser.add_argument('--raw-sql', action='store_true',
                         help='服务直写 SQL 盘点（基线外新增即 ERROR）')
+    parser.add_argument('--raw-write', action='store_true',
+                        help='服务自带 _now/_inserted_id 与手写状态 UPDATE（基线外新增即 ERROR）')
     parser.add_argument('--strict', action='store_true',
                         help='静态闸门：schema + actions + policy + transitions + '
-                             'taxonomy + errors + repo_audit + raw_sql + active 声明集一致性（不依赖 DB）')
+                             'taxonomy + errors + repo_audit + raw_sql + raw_write + active 声明集一致性（不依赖 DB）')
     parser.add_argument('--write-baseline', action='store_true',
                         help='把当前 ERROR 写入存量基线（meta/config/platform_baseline.json）')
     parser.add_argument('--all', action='store_true', help='等价于全部打开')
