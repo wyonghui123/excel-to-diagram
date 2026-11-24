@@ -1207,3 +1207,42 @@ items.insert(parent_id, rows, audit=False)         # 补父键；行内已带 se
 - 验收：`test_line_items.py` 7 passed；`test_inventory_adjustment_service.py` 17 passed；
   `test_inventory_count_service.py` 21 passed（同表导入方回归）；`platform_check --table-const`
   ERROR 0 / WARN 265（基线不增）。
+
+### 15.6 P3 实施记录（2026-11-24，提交 be8966bb）
+
+- **放弃 `transfer_shipment` 采用者**：该对象为 view + `write_anchor`，确认写入必须经里程碑与视图映射，
+  与 §14.3 G-C「本轮不触碰视图确认」结论一致；原计划中的 `source_router` 也因缺少非视图多分支确认而取消。
+- `consignment_settlement.issue/close` 迁入 `Confirmation`（第三个采用者）：
+  - 新增 `_require_header`（不存在 → `CONSIGN_INVALID`）与 `_confirmation`（拼装配幂等回放 / 状态闸门 /
+    预检 / 事务 / 状态写入 / 错误工厂）；
+  - `_state_error` 把骨架的状态前提失败统一映射为 `CONSIGN_STATE_INVALID` / `field_name='status'`；
+  - `issue` 的合计冻结仍在事务外预检完成，经上下文传给 `apply_state` 的 `extra_sets`；
+  - 状态写入继续走 `_apply_transition → apply_state`，目标状态仍只来自 YAML。
+- 行为保持：幂等回执（`idempotent: true` 与合计）、错误 rule、`closed/issued` 顺序校验均不变；
+  仅「非法状态」的提示文案来自骨架（字段与错误码不变）。
+- 验收：`test_consignment_settlement_match.py` 9 passed；`test_consignment_guards.py` 10 passed。
+
+### 15.7 P5 评估结论（只评估，不排期）
+
+- 取证：`import_export_service.py` 7843 行、单类 80+ 方法；5 条长管线
+  （`import_rows` 215 行、`export_template` 208 行、`export_selected_types` 501 行、
+  `export_cascade` 401 行、`_write_child_sheet` 371 行），重复形状集中在
+  「遍历对象类型 → 取列 → 写表头/样式 → 逐行写值」与「读表头 → 自动映射 → 枚举转换」。
+- 已有可复用件：`_get_table_name_for_object`、`_build_parent_fk_columns`、`_convert_value`、
+  `_auto_map_fields`，说明字段映射层已部分收敛。
+- 结论：可按「字段映射 / 导入管线 / 导出管线」三块拆分，但三块都是行为密集区，
+  缺的是 Excel 级契约测试（列顺序、样式、枚举/BO 显示映射、级联 sheet 顺序）。
+  **本轮不拆**；建议以后仅在新增导出能力时按块抽取，并先补契约测试再动。
+
+### 15.8 P4 取证与建议（待决）
+
+- `reverse` 共 10 个实现：1 个是库存事务引擎（`inventory_posting.reverse`，不属单据级），
+  9 个单据级中 **5 个已走 `ReversalOrchestrator` + YAML `reversal` 声明**
+  （`inventory_adjustment`、`receipt`、`shipment`、`customer_invoice`、`vendor_invoice_match`）；
+  未接入的 4 个分两类：
+  - **有红字单**：`inventory_issue`（手工建红字单 + REVERSAL 事务 + 序列回库），
+    与已声明的 `reversal.create_document` 形状一致，属真实可迁移项；
+  - **纯状态作废**：`consignment_consumption`、`consignment_settlement`、`customer_consignment`，
+    没有红字单，`reversal_profile` 只能包裹一次状态翻转。
+- 建议：P4 收窄为「只迁 `inventory_issue.reverse`（有红字单），3 个纯作废保留现状并在 YAML 标注
+  `reversal: void_only` 供前端显示」；或直接关闭 P4、把 `close` 的评估并入后续。需确认后再执行。
