@@ -17,6 +17,7 @@ from typing import Any, Dict, List, Optional
 from meta.core.doc_flow_schema import DOC_FLOW_CONSUMED_VIEW, POOL_BILLING
 from meta.core.declarative_field_policy import field_policy
 from meta.core.exceptions import StateMachineViolationError
+from meta.core.line_items import LineItems
 from meta.core.state_machine_guard import check_declared_state_transition
 from meta.services.sales_order_amount_service import SalesOrderAmountService, _as_float
 from meta.services.state_rule_meta import get_meta_object
@@ -127,13 +128,11 @@ class _PurchaseOrderAmountService(SalesOrderAmountService):
         return '{0} AND {1}'.format(sql, clause), current + extra
 
     def _load_line(self, line_id: Any) -> Optional[Dict[str, Any]]:
-        sql, params = self._tenant_scope(
-            'purchase_order_lines',
-            'SELECT id, order_id, qty, unit_price, tax_code_id, tax_recoverable, '
-            'header_discount_amount, header_surcharge_amount '
-            'FROM purchase_order_lines WHERE id = ?', [line_id])
-        rows = self.ds.query(sql, params)
-        return rows[0] if rows else None
+        return LineItems(self.ds, 'purchase_order').load_one(
+            line_id,
+            columns=('id, order_id, qty, unit_price, tax_code_id, '
+                     'tax_recoverable, header_discount_amount, '
+                     'header_surcharge_amount'))
 
     def _load_order(self, order_id: Any) -> Optional[Dict[str, Any]]:
         sql, params = self._tenant_scope(
@@ -986,13 +985,11 @@ class PurchaseOrderGuardService:
     def _load_line(self, line_id: Any) -> Optional[Dict[str, Any]]:
         if _is_blank(line_id):
             return None
-        rows = self._query_scoped(
-            'purchase_order_lines',
-            'SELECT id, order_id, line_type_id, item_id, uom_id, qty, unit_price, '
-            '       tax_code_id, tax_rate_percent, tax_recoverable, parent_line_id, '
-            '       pricing_mode '
-            'FROM purchase_order_lines WHERE id = ?', [line_id])
-        return rows[0] if rows else None
+        return LineItems(self.ds, 'purchase_order').load_one(
+            line_id,
+            columns=('id, order_id, line_type_id, item_id, uom_id, qty, '
+                     'unit_price, tax_code_id, tax_rate_percent, '
+                     'tax_recoverable, parent_line_id, pricing_mode'))
 
     def _load_type(self, type_id: Any) -> Optional[Dict[str, Any]]:
         if _is_blank(type_id):

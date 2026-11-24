@@ -1590,4 +1590,18 @@ action_runtime:
   - 下一步：B2（`purchase_order` / `sales_order` / `sales_quotation` / `requisition` /
     `purchase_contract` / `sales_contract`），行金额与校验逻辑保留。
 
+### 16.15 实施记录：R2 B2 purchase_order（2026-11-24）
+
+- 入口不在独立 service：采购订单的创建/行写入已在 `supplier_award_service` 使用
+  `MetaRepository`，`purchase_order_fulfillment_service` 只做聚合；本轮处理
+  `purchase_order_guard_service` 内两处 `_load_line`。
+- `_PurchaseOrderAmountService._load_line`（金额重算用 8 列子集）与
+  `PurchaseOrderGuardService._load_line`（校验用 12 列子集）改为
+  `LineItems(self.ds, 'purchase_order').load_one(line_id, columns=...)`；
+  两处原有的 `_tenant_scope` / `_query_scoped` 租户谓词由 `MetaRepository` 等价接管。
+- 保留：`_load_order`（订单头，不是行域）、金额合计 SQL、行写入（`supplier_award_service`）。
+- 验收：`test_purchase_order_guard.py` 39 passed；`test_purchase_order_schedule.py` 14 passed；
+  `test_purchase_order_fulfillment_service.py` 9 passed。
+- 下一步：`sales_order`。
+
 
