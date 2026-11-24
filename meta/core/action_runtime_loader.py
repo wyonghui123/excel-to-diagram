@@ -53,6 +53,8 @@ ALLOWED_ITEM_KEYS = frozenset({
     'approver_field', 'decided_at_field',
     # [G-B 2026-11-24] 字面入参映射 / 审批动作前置状态（承接 decision 模块）
     'copy_fields', 'require_status',
+    # [G-B2 2026-11-24] 经 BO 框架推进状态（守卫在服务层的对象）
+    'framework_update', 'bo_status',
 })
 
 #: 审批状态投影取值域（与 approval_status 列口径一致）
@@ -65,6 +67,7 @@ APPROVAL_KEYS = (
     'approval_status', 'approval_only', 'approval_from',
     'approver_field', 'decided_at_field',
     'copy_fields', 'require_status',
+    'framework_update', 'bo_status',
 )
 
 
@@ -114,6 +117,20 @@ def _validate_approval(kwargs: Dict[str, Any], where: str) -> None:
                        for item in values)):
             raise DeclarationError(
                 '{0}: require_status 必须是非空字符串列表'.format(where))
+
+    framework_update = kwargs.get('framework_update')
+    if framework_update is not None and not isinstance(framework_update, bool):
+        raise DeclarationError('{0}: framework_update 必须是布尔值'.format(where))
+    bo_status = kwargs.get('bo_status')
+    if bo_status is not None and (not isinstance(bo_status, str)
+                                  or not bo_status.strip()):
+        raise DeclarationError('{0}: bo_status 必须是非空字符串'.format(where))
+    if framework_update and bo_status is None:
+        raise DeclarationError(
+            '{0}: framework_update 必须同时声明 bo_status'.format(where))
+    if framework_update and approval_only:
+        raise DeclarationError(
+            '{0}: framework_update 与 approval_only 不能同时声明'.format(where))
 
 
 #: ui_hints.refresh 允许的刷新面（前端统一术语，新增面须同步前端消费方）

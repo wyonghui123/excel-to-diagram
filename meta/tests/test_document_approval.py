@@ -18,13 +18,10 @@ import pytest
 
 pytestmark = pytest.mark.unit
 
+from meta.core import generic_action
 from meta.services import document_approval_decision
 from meta.services.approval_task_service import ApprovalTaskService
-from meta.services.document_approval_decision import (
-    purchase_order_approve_handler,
-    purchase_order_reject_handler,
-    withdraw_approval,
-)
+from meta.services.document_approval_decision import withdraw_approval
 from meta.services.document_approval_service import DocumentApprovalResolver
 
 _SCHEMA = """
@@ -337,28 +334,45 @@ def _ok_result():
     return SimpleNamespace(success=True, message='', error=None)
 
 
+# [G-B2] 审批决策已声明化：与 purchase_order.yaml 的 action_runtime 同口径
+APPROVE_OPTIONS = {
+    'approval_status': 'approved', 'require_status': ['submitted'],
+    'framework_update': True, 'bo_status': 'confirmed',
+}
+REJECT_OPTIONS = {
+    'approval_status': 'rejected', 'require_status': ['submitted'],
+    'framework_update': True, 'bo_status': 'draft',
+}
+
+
 def _patch_ds(monkeypatch, ds):
     monkeypatch.setattr(document_approval_decision, '_get_ds', lambda: ds)
 
 
 def _patch_update(conn, monkeypatch, apply_change=True):
-    def fake_update(record_id, status, approval_status):
+    """替换 BO 框架更新：模拟 crud_update 落库（守卫在真实框架里，这里只验形状）。"""
+    from meta.core.bo_framework import bo_framework
+
+    def fake_execute(object_type, action, payload):
         if apply_change:
             conn.execute(
                 'UPDATE purchase_orders SET status = ?, approval_status = ? '
-                'WHERE id = ?', [status, approval_status, record_id])
+                'WHERE id = ?',
+                [payload.get('status'), payload.get('approval_status'),
+                 payload.get('id')])
         return _ok_result()
 
-    monkeypatch.setattr(document_approval_decision, '_execute_update', fake_update)
+    monkeypatch.setattr(bo_framework, 'execute', fake_execute)
 
 
 def test_approve_moves_to_confirmed(conn, ds, monkeypatch):
     _insert_order(conn, status='submitted')
     conn.execute("UPDATE purchase_orders SET approval_status = 'pending'")
-    _patch_ds(monkeypatch, ds)
     _patch_update(conn, monkeypatch)
 
-    result = purchase_order_approve_handler({'purchase_order_id': 1}, {})
+    result = generic_action.execute(
+        ds, 'purchase_order', 'approve', {'purchase_order_id': 1},
+        options=APPROVE_OPTIONS)
     assert result['success'] is True
     assert result['data']['new_status'] == 'confirmed'
     row = ds.query('SELECT status, approval_status FROM purchase_orders WHERE id=1')[0]
@@ -369,10 +383,10 @@ def test_approve_moves_to_confirmed(conn, ds, monkeypatch):
 def test_reject_moves_back_to_draft(conn, ds, monkeypatch):
     _insert_order(conn, status='submitted')
     conn.execute("UPDATE purchase_orders SET approval_status = 'pending'")
-    _patch_ds(monkeypatch, ds)
     _patch_update(conn, monkeypatch)
 
-    result = purchase_order_reject_handler({'id': 1}, {})
+    result = generic_action.execute(
+        ds, 'purchase_order', 'reject', {'id': 1}, options=REJECT_OPTIONS)
     assert result['success'] is True
     assert result['data']['new_status'] == 'draft'
     row = ds.query('SELECT status, approval_status FROM purchase_orders WHERE id=1')[0]
@@ -381,31 +395,34 @@ def test_reject_moves_back_to_draft(conn, ds, monkeypatch):
 
 
 def test_decide_requires_id(conn, ds, monkeypatch):
-    _patch_ds(monkeypatch, ds)
-    result = purchase_order_approve_handler({}, {})
+    result = generic_action.execute(
+        ds, 'purchase_order', 'approve', {}, options=APPROVE_OPTIONS)
     assert result['success'] is False
-    assert 'purchase_order_id' in result['message']
+    assert 'ID' in result['message']
 
 
 def test_decide_missing_record(conn, ds, monkeypatch):
-    _patch_ds(monkeypatch, ds)
-    result = purchase_order_approve_handler({'purchase_order_id': 999}, {})
+    result = generic_action.execute(
+        ds, 'purchase_order', 'approve', {'purchase_order_id': 999},
+        options=APPROVE_OPTIONS)
     assert result['success'] is False
     assert result['code'] == 'NOT_FOUND'
 
 
 def test_decide_rejects_non_submitted(conn, ds, monkeypatch):
     _insert_order(conn, status='draft')
-    _patch_ds(monkeypatch, ds)
-    result = purchase_order_approve_handler({'purchase_order_id': 1}, {})
+    result = generic_action.execute(
+        ds, 'purchase_order', 'approve', {'purchase_order_id': 1},
+        options=APPROVE_OPTIONS)
     assert result['success'] is False
     assert result['code'] == 'INVALID_STATUS'
 
 
 def test_decide_same_status_is_noop_success(conn, ds, monkeypatch):
     _insert_order(conn, status='confirmed')
-    _patch_ds(monkeypatch, ds)
-    result = purchase_order_approve_handler({'purchase_order_id': 1}, {})
+    result = generic_action.execute(
+        ds, 'purchase_order', 'approve', {'purchase_order_id': 1},
+        options=APPROVE_OPTIONS)
     assert result['success'] is True
     assert result['data']['new_status'] == 'confirmed'
 
@@ -413,11 +430,27 @@ def test_decide_same_status_is_noop_success(conn, ds, monkeypatch):
 def test_decide_detects_effect_not_applied(conn, ds, monkeypatch):
     """框架对未知动作可能返回 success=True，必须复核落库结果。"""
     _insert_order(conn, status='submitted')
-    _patch_ds(monkeypatch, ds)
     _patch_update(conn, monkeypatch, apply_change=False)
-    result = purchase_order_approve_handler({'purchase_order_id': 1}, {})
+    result = generic_action.execute(
+        ds, 'purchase_order', 'approve', {'purchase_order_id': 1},
+        options=APPROVE_OPTIONS)
     assert result['success'] is False
     assert result['code'] == 'EFFECT_NOT_APPLIED'
+
+
+def test_approval_actions_declared_without_handler():
+    """[G-B2] 审批决策动作在 YAML 声明为 framework_update，不再挂 Python handler。"""
+    from meta.core.action_runtime_loader import load_declarations
+
+    declarations = {item.action_ref: item for item in load_declarations()}
+    approve = declarations['purchase_order.approve']
+    assert approve.is_generic
+    assert approve.generic_options()['framework_update'] is True
+    assert approve.generic_options()['bo_status'] == 'confirmed'
+    assert approve.generic_options()['require_status'] == ['submitted']
+    reject = declarations['purchase_order.reject']
+    assert reject.is_generic
+    assert reject.generic_options()['bo_status'] == 'draft'
 
 
 # ---------------- 撤回（withdraw） ----------------
@@ -443,11 +476,13 @@ def test_withdraw_is_idempotent_on_draft(conn, ds, monkeypatch):
     _patch_ds(monkeypatch, ds)
     called = []
 
-    def fake_update(record_id, status, approval_status):
-        called.append(record_id)
+    from meta.core.bo_framework import bo_framework
+
+    def fake_execute(object_type, action, payload):
+        called.append(payload.get('id'))
         return _ok_result()
 
-    monkeypatch.setattr(document_approval_decision, '_execute_update', fake_update)
+    monkeypatch.setattr(bo_framework, 'execute', fake_execute)
 
     result = withdraw_approval('purchase_order', 1)
 

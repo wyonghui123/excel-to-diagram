@@ -1803,11 +1803,15 @@ ui_view_config:
 # 本对象无 actions[] 声明，故此处不生成任何前端按钮。
 action_runtime:
   - action_ref: purchase_order.approve
-    handler: meta.services.document_approval_decision:purchase_order_approve_handler
     description: "采购订单审批通过（submitted → confirmed，approval_status=approved）"
     permission: purchase_order:approve
     governance: audit
     idempotent: true
+    # [G-B2 2026-11-24] 经 BO 框架推进：R-PO-8 / R-PO-12 在服务层，必须由框架守卫执行
+    approval_status: approved
+    require_status: [submitted]
+    framework_update: true
+    bo_status: confirmed
     # [P4-5a 2026-11-23] T9 前端刷新提示（带 handler 动作同样注入）
     ui_hints:
       refresh: [header, list]
@@ -1826,11 +1830,14 @@ action_runtime:
         message: {type: string}
 
   - action_ref: purchase_order.reject
-    handler: meta.services.document_approval_decision:purchase_order_reject_handler
     description: "采购订单审批驳回（submitted → draft，approval_status=rejected）"
     permission: purchase_order:reject
     governance: audit
     idempotent: true
+    approval_status: rejected
+    require_status: [submitted]
+    framework_update: true
+    bo_status: draft
     input_schema:
       type: object
       properties:

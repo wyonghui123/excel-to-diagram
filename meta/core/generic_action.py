@@ -121,6 +121,66 @@ def _approval_values(options: Mapping[str, Any], params: Mapping[str, Any],
     return values, None
 
 
+def _apply_framework_update(repo: MetaRepository, object_type: str,
+                            target_id: Any, record: Mapping[str, Any],
+                            approval_values: Mapping[str, Any],
+                            options: Mapping[str, Any],
+                            params: Mapping[str, Any],
+                            dry_run: bool) -> Dict[str, Any]:
+    """经 BO 框架推进状态（[G-B2] 守卫在服务层的对象）。
+
+    `apply_state` 只跑声明式守卫；采购订单等对象的 R-PO-8 / R-PO-12 在服务层，
+    因此这类动作必须回到 `bo_framework.execute('crud_update')`，否则会绕开守卫。
+    目标状态由声明 `bo_status` 给出，审批投影与状态在同一次 update 落库。
+    """
+    target_status = str(options.get('bo_status') or '')
+    current = str(record.get('status') or '')
+    data = {
+        'new_status': target_status,
+        'approval_status': options.get('approval_status'),
+        'object_type': object_type,
+        'id': target_id,
+    }
+    if current == target_status:
+        return success(data, '状态已是 {0}（幂等）'.format(current))
+
+    required = options.get('require_status')
+    if required:
+        allowed = (required,) if isinstance(required, str) else tuple(required)
+        if current not in [str(item) for item in allowed]:
+            return failure(
+                '当前状态 {0} 不允许该动作（只接受 {1}）'.format(
+                    current or '空', '/'.join(str(i) for i in allowed)),
+                'INVALID_STATUS')
+    if dry_run:
+        return success(dict(data, dry_run=True), '试运行：未落库')
+
+    from meta.core.bo_framework import bo_framework
+
+    payload: Dict[str, Any] = {'id': target_id, 'status': target_status}
+    if options.get('approval_status'):
+        payload['approval_status'] = options['approval_status']
+    for field, source in (options.get('copy_fields') or {}).items():
+        value = (params or {}).get(source)
+        if value not in (None, ''):
+            payload[field] = value
+
+    result = bo_framework.execute(object_type, 'crud_update', payload)
+    if not getattr(result, 'success', False):
+        return failure(
+            getattr(result, 'message', None) or '状态更新未生效',
+            getattr(result, 'error', None) or 'EFFECT_NOT_APPLIED')
+
+    actual = repo.fetch(target_id) or {}
+    if str(actual.get('status')) != target_status:
+        return failure(
+            '状态更新未生效（当前仍为 {0}）'.format(actual.get('status')),
+            'EFFECT_NOT_APPLIED')
+    data['approval_status'] = (actual.get('approval_status')
+                               or options.get('approval_status'))
+    return success(data, '状态已推进到 {0}'.format(target_status))
+
+
 def _apply_approval_only(data_source, repo: MetaRepository, object_type: str,
                          target_id: Any, record: Mapping[str, Any],
                          approval_values: Mapping[str, Any],
@@ -208,6 +268,12 @@ def execute(data_source, object_type: str, action: str,
                 options, params, context, repo)
             if approval_error is not None:
                 return approval_error
+
+        # [G-B2] 守卫在服务层的对象：回到 BO 框架推进状态，避免绕开 R-PO-8/12
+        if options.get('framework_update'):
+            return _apply_framework_update(
+                repo, object_type, target_id, record, approval_values,
+                options, params, dry_run)
 
         from_state = record.get('status')
         snapshot = _predicate_row(record, object_type, repo)
