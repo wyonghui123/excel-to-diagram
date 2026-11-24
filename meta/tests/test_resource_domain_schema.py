@@ -189,7 +189,8 @@ class TestDeclaration:
         group = _load_raw("resource_group")
         kind = _field(group, "group_kind")
         assert [v["value"] for v in kind["enum_values"]] == [
-            "work_center", "crew", "pool", "fleet", "site_group"]
+            "work_center", "crew", "pool", "fleet", "site_group",
+            "station", "work_unit"]
         assert kind["default"] == "work_center"
         assert kind["value_help"]["source"]["enum_type_id"] == "resource_group_kind"
         agg = _field(group, "capacity_aggregation")

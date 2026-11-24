@@ -253,6 +253,68 @@ fields:
       fieldGroup: 认定
       fieldGroupPosition: 50
 
+  - id: usage_per_unit
+    name: 单位用量
+    type: number
+    db_column: usage_per_unit
+    nullable: true
+    decimal_places: 6
+    description: 每单位产出的资源用量（工时/次数）；空表示按需求量
+    constraints:
+      - type: numeric_range
+        gt: 0
+        decimal_places: 6
+    semantics:
+      meaning: 每单位产出资源用量
+    ui:
+      widget: number
+      fieldGroup: 认定
+      fieldGroupPosition: 55
+
+  - id: usage_uom_id
+    name: 用量单位
+    type: integer
+    db_column: usage_uom_id
+    nullable: true
+    description: 用量单位（TIME / COUNT 组）；空表示按需求量的默认单位
+    semantics:
+      meaning: 用量单位引用
+      display:
+        type: association
+        target_type: uom
+        display_field: name
+        placeholder: "按需求量单位"
+    value_help:
+      source:
+        type: bo
+        target_bo: uom
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 单位编码
+            width: 120
+          - field: name
+            label: 单位名称
+            width: 160
+    ui:
+      widget: select
+      relation: uom
+      multiple: false
+      clearable: true
+      fieldGroup: 认定
+      fieldGroupPosition: 56
+
   - id: required_skill_id
     name: 要求技能
     type: integer
@@ -463,6 +525,14 @@ relations:
     target_field: id
     cardinality: N:1
     description: 技能引用（可空；真外键）
+  - id: requirement_to_usage_uom
+    name: 用量单位
+    type: reference
+    target: uom
+    source_field: usage_uom_id
+    target_field: id
+    cardinality: N:1
+    description: 用量单位引用（可空；真外键）
 
 ui_view_config:
   # 菜单由迁移 v176 手工声明（挂 master-data），不让自动生成器产出孤儿行

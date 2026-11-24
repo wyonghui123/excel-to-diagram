@@ -216,6 +216,72 @@ fields:
     ui:
       widget: switch
 
+  - id: is_adhoc
+    name: 临时物料
+    type: boolean
+    db_column: is_adhoc
+    required: true
+    default: false
+    description: 非 BOM 组件；true 时必须指定工序（operation_seq 非空）
+    semantics:
+      meaning: 是否临时物料
+      filterable: true
+      filter_type: boolean
+      filter_label: 临时物料
+      filter_scope: local
+    ui:
+      widget: switch
+
+  - id: substitute_group
+    name: 替代组
+    type: string
+    db_column: substitute_group
+    nullable: true
+    max_length: 30
+    description: 替代组；同工序同组内的备件可互换（至少 2 行）
+    semantics:
+      meaning: 备件替代组
+      data_category: code
+      searchable: true
+    ui:
+      widget: input
+
+  - id: supply_type
+    name: 供应方式
+    type: string
+    db_column: supply_type
+    nullable: true
+    default: push
+    max_length: 20
+    description: 供应方式（推式领料 / 拉式倒冲）
+    enum_values:
+      - value: push
+        label: 推式
+        color: primary
+        is_initial: true
+      - value: pull
+        label: 拉式
+        color: success
+    value_help:
+      source:
+        type: enum
+        enum_type_id: supply_type
+        sort_by: sort_order
+      behavior:
+        validation: true
+        binding_strength: strict
+        multiple: false
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 备件供应方式
+      filterable: true
+      filter_type: enum
+      filter_label: 供应方式
+      filter_scope: local
+    ui:
+      widget: select
+
   - id: note
     name: 备注
     type: string
@@ -252,6 +318,8 @@ indexes:
     name: uk_wdir
   - fields: [item_id]
     name: ix_wdir_item
+  - fields: [substitute_group]
+    name: idx_wd_item_req_subst
 
 relations:
   - id: wdir_to_definition

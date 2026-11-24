@@ -359,6 +359,117 @@ fields:
       fieldGroup: 工时
       fieldGroupPosition: 110
 
+  - id: source_standard_operation_id
+    name: 来源标准工序
+    type: integer
+    db_column: source_standard_operation_id
+    nullable: true
+    description: 引用的标准工序（目标 definition_kind=standard_operation）；弱引用，不建外键
+    semantics:
+      meaning: 来源标准工序
+    ui:
+      widget: number
+      fieldGroup: 标准工序
+      fieldGroupPosition: 45
+
+  - id: is_referenced
+    name: 仍引用标准工序
+    type: boolean
+    db_column: is_referenced
+    required: true
+    default: false
+    description: true = 仍引用标准工序；false = 已脱钩（保留来源痕迹）
+    semantics:
+      meaning: 是否仍引用标准工序
+      filterable: true
+      filter_type: boolean
+      filter_label: 引用标准工序
+      filter_scope: local
+    ui:
+      widget: switch
+      fieldGroup: 标准工序
+      fieldGroupPosition: 46
+
+  - id: is_count_point
+    name: 报工点
+    type: boolean
+    db_column: is_count_point
+    required: true
+    default: true
+    description: 是否报工点（与自动过账互斥）
+    semantics:
+      meaning: 是否报工点
+    ui:
+      widget: switch
+      fieldGroup: 执行属性
+      fieldGroupPosition: 47
+
+  - id: is_auto_transact
+    name: 自动过账
+    type: boolean
+    db_column: is_auto_transact
+    required: true
+    default: false
+    description: 是否自动过账（与报工点互斥）
+    semantics:
+      meaning: 是否自动过账
+    ui:
+      widget: switch
+      fieldGroup: 执行属性
+      fieldGroupPosition: 48
+
+  - id: is_outside_processing
+    name: 外协工序
+    type: boolean
+    db_column: is_outside_processing
+    required: true
+    default: false
+    description: 外协标记；P1 仅标记，不建外协链
+    semantics:
+      meaning: 是否外协工序
+      filterable: true
+      filter_type: boolean
+      filter_label: 外协工序
+      filter_scope: local
+    ui:
+      widget: switch
+      fieldGroup: 执行属性
+      fieldGroupPosition: 49
+
+  - id: min_queue_minutes
+    name: 最小排队工时（分钟）
+    type: number
+    db_column: min_queue_minutes
+    nullable: true
+    description: 排队时间下限；空表示不限
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 0
+    semantics:
+      meaning: 最小排队工时
+    ui:
+      widget: number
+      fieldGroup: 工时
+      fieldGroupPosition: 85
+
+  - id: max_queue_minutes
+    name: 最大排队工时（分钟）
+    type: number
+    db_column: max_queue_minutes
+    nullable: true
+    description: 排队时间上限；空表示无上限
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 0
+    semantics:
+      meaning: 最大排队工时
+    ui:
+      widget: number
+      fieldGroup: 工时
+      fieldGroupPosition: 86
+
   - id: status
     name: 状态
     type: string
@@ -427,6 +538,10 @@ indexes:
     name: idx_work_definition_operation_status
   - fields: [sequence_id]
     name: idx_work_definition_operation_sequence
+  - fields: [source_standard_operation_id]
+    name: idx_wd_operation_source_std
+  - fields: [is_outside_processing]
+    name: idx_wd_operation_outside
 
 relations:
   - id: work_definition_operation_to_definition
@@ -525,6 +640,11 @@ ui_view_config:
           - fields: [setup_minutes, teardown_minutes, run_minutes]
           - fields: [queue_minutes, move_minutes, travel_minutes]
           - fields: [qty_per]
+      - title: 标准工序与执行
+        columns:
+          - fields: [source_standard_operation_id, is_referenced]
+          - fields: [is_count_point, is_auto_transact, is_outside_processing]
+          - fields: [min_queue_minutes, max_queue_minutes]
   detail:
     layout: tabs
     title: "{record.operation_name} 详情"
@@ -535,7 +655,9 @@ ui_view_config:
         fields: [definition_id, seq, sequence_id, operation_name,
                  resource_group_id, setup_minutes, teardown_minutes,
                  run_minutes, queue_minutes, move_minutes, travel_minutes,
-                 qty_per, status]
+                 qty_per, source_standard_operation_id, is_referenced,
+                 is_count_point, is_auto_transact, is_outside_processing,
+                 min_queue_minutes, max_queue_minutes, status]
 
 category_config:
   create_permission: work_definition_operation:create

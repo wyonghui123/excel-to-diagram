@@ -1,0 +1,333 @@
+# 原因码（Reason Code）—— MES 主数据 P1
+# 依据: docs/specs/spec-mes-masterdata-2026-11-24.md §1 / §25
+#
+# 定位: 全局原因码字典，回答「停机/报废/拒收/偏差/异常属于哪一种原因」。
+#   生产工单、任务异常、运输交接等业务表只存 code 快照（+ 可选 id），禁止自由文本。
+#
+# 口径:
+#   ① 无 org_scope：全局字典，不按租户/组织割裂。
+#   ② (scope, code) 唯一；业务表弱引用，不建外键（避免字典清理被业务行锁死）。
+#   ③ 主数据禁止物理删除；被引用时 restrict。
+
+id: reason_code
+name: 原因码
+table_name: reason_codes
+description: 全局原因码字典（生产 / 质量 / 仓储 / 运输）
+display_name_field: name
+aspects: [audit_aspect]
+
+tenancy: shared
+tenancy_reason: 全局原因码字典（生产/质量/仓储/运输通用），无租户维度
+
+semantics:
+  meaning: 原因码
+  category: core_entity
+  business_key: [code]
+  display_name_field: name
+  aliases:
+    - 原因码
+    - 原因代码
+    - reason code
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+  associate:
+    enabled: true
+  dissociate:
+    enabled: true
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: scope
+    name: 适用范围
+    type: string
+    db_column: scope
+    required: true
+    max_length: 20
+    description: 原因码所属业务域
+    enum_values:
+      - value: production
+        label: 生产
+        color: primary
+        is_initial: true
+      - value: quality
+        label: 质量
+        color: success
+      - value: wms
+        label: 仓储
+        color: info
+      - value: transport
+        label: 运输
+        color: warning
+      - value: common
+        label: 通用
+        color: purple
+    value_help:
+      source:
+        type: enum
+        enum_type_id: reason_code_scope
+        sort_by: sort_order
+      behavior:
+        validation: true
+        binding_strength: strict
+        multiple: false
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 原因码适用范围
+      filterable: true
+      filter_type: enum
+      filter_label: 适用范围
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+
+  - id: code
+    name: 原因码
+    type: string
+    db_column: code
+    required: true
+    max_length: 30
+    description: 原因码业务编码（同 scope 内唯一）
+    semantics:
+      meaning: 原因码业务编码
+      business_key: true
+      immutable: true
+      data_category: code
+      searchable: true
+    ui:
+      widget: input
+      fieldGroup: 基本信息
+      fieldGroupPosition: 20
+
+  - id: name
+    name: 名称
+    type: string
+    db_column: name
+    required: true
+    max_length: 100
+    description: 原因码名称
+    semantics:
+      meaning: 原因码显示名称
+      display_name: true
+      data_category: text
+      searchable: true
+    ui:
+      widget: input
+      fieldGroup: 基本信息
+      fieldGroupPosition: 30
+
+  - id: category
+    name: 分类
+    type: string
+    db_column: category
+    nullable: true
+    max_length: 30
+    description: 原因码业务分类（可空）
+    enum_values:
+      - value: scrap
+        label: 报废
+        color: danger
+      - value: reject
+        label: 拒收
+        color: warning
+      - value: deviation
+        label: 偏差
+        color: info
+      - value: downtime
+        label: 停机
+        color: primary
+      - value: exception
+        label: 异常
+        color: success
+    value_help:
+      source:
+        type: enum
+        enum_type_id: reason_category
+        sort_by: sort_order
+      behavior:
+        validation: true
+        binding_strength: strict
+        multiple: false
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 原因码分类
+      filterable: true
+      filter_type: enum
+      filter_label: 分类
+      filter_scope: local
+    ui:
+      widget: select
+      clearable: true
+      fieldGroup: 基本信息
+      fieldGroupPosition: 40
+
+  - id: description
+    name: 说明
+    type: string
+    db_column: description
+    nullable: true
+    max_length: 255
+    description: 原因码说明
+    semantics:
+      meaning: 原因码说明
+    ui:
+      widget: textarea
+      fieldGroup: 其他
+      fieldGroupPosition: 50
+
+  - id: is_active
+    name: 启用
+    type: boolean
+    db_column: is_active
+    required: true
+    default: true
+    description: 是否启用；停用后不可新增引用，历史引用仍可读
+    semantics:
+      meaning: 原因码是否启用
+      filterable: true
+      filter_type: boolean
+      filter_label: 启用
+      filter_scope: local
+    ui:
+      widget: switch
+      fieldGroup: 其他
+      fieldGroupPosition: 60
+
+  - id: sort_order
+    name: 排序
+    type: integer
+    db_column: sort_order
+    nullable: true
+    description: 列表显示排序（升序）
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 0
+    semantics:
+      meaning: 显示排序号
+    ui:
+      widget: number
+      fieldGroup: 其他
+      fieldGroupPosition: 70
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [scope, code]
+    unique: true
+    name: uidx_reason_codes_scope_code
+  - fields: [scope, category, is_active]
+    name: idx_reason_codes_scope_category
+
+relations: []
+
+ui_view_config:
+  list:
+    detail_mode: drawer
+    title: 原因码
+    columns:
+      - field: scope
+        width: 110
+        filterable: true
+        filter_type: select
+      - field: code
+        width: 160
+      - field: name
+        width: 220
+      - field: category
+        width: 110
+        filterable: true
+        filter_type: select
+      - field: is_active
+        width: 90
+        filterable: true
+        filter_type: boolean
+      - field: sort_order
+        width: 90
+        sortable: true
+    selection:
+      enabled: true
+      mode: multiple
+    searchFields: [code, name]
+    actions:
+      - id: create
+        label: 新建原因码
+        icon: plus
+        type: primary
+        permission: reason_code:create
+    defaultSort:
+      field: sort_order
+      order: asc
+  form:
+    title: 原因码
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [scope, code]
+          - fields: [name, category]
+      - title: 其他
+        columns:
+          - fields: [description]
+          - fields: [is_active, sort_order]
+  detail:
+    layout: tabs
+    title: "{record.name} 详情"
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields: [scope, code, name, category, description,
+                 is_active, sort_order]
+
+category_config:
+  create_permission: reason_code:create
+  update_permission: reason_code:update
+  delete_permission: reason_code:delete
+  owner_auto_permission: false

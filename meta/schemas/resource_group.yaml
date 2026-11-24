@@ -135,7 +135,7 @@ fields:
     db_column: group_kind
     required: true
     default: work_center
-    description: 资源组类型（工作中心/班组/资源池/车队/场地组）
+    description: 资源组类型（工作中心/班组/资源池/车队/场地组/工位/工作单元）
     enum_values:
       - value: work_center
         label: 工作中心
@@ -153,6 +153,12 @@ fields:
       - value: site_group
         label: 场地组
         color: purple
+      - value: station
+        label: 工位
+        color: info
+      - value: work_unit
+        label: 工作单元
+        color: warning
     value_help:
       source:
         type: enum

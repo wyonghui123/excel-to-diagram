@@ -113,7 +113,7 @@ fields:
     db_column: definition_kind
     required: true
     default: routing
-    description: 定义类型（工艺路线 / 配方 / 服务模板 / 保养清单）
+    description: 定义类型（工艺路线 / 配方 / 服务模板 / 保养清单 / 标准工序）
     enum_values:
       - value: routing
         label: 工艺路线
@@ -129,6 +129,9 @@ fields:
       - value: maintenance
         label: 保养清单
         color: info
+      - value: standard_operation
+        label: 标准工序
+        color: primary
     value_help:
       source:
         type: enum
@@ -438,6 +441,8 @@ indexes:
     name: idx_work_definition_item
   - fields: [org_id]
     name: idx_work_definition_org
+  - fields: [valid_from, valid_to]
+    name: idx_work_definitions_validity
   - fields: [status]
     name: idx_work_definition_status
   - fields: [valid_from, valid_to]

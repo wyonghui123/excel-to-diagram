@@ -285,6 +285,59 @@ fields:
       fieldGroup: 产能
       fieldGroupPosition: 70
 
+  - id: is_available_24h
+    name: 24 小时可用
+    type: boolean
+    db_column: is_available_24h
+    required: true
+    default: false
+    description: 是否 24 小时可用；true 时 hours_per_day 必须为空
+    semantics:
+      meaning: 是否 24 小时可用
+      filterable: true
+      filter_type: boolean
+      filter_label: 24 小时可用
+      filter_scope: local
+    ui:
+      widget: switch
+      fieldGroup: 产能
+      fieldGroupPosition: 75
+
+  - id: efficiency_pct
+    name: 效率（%）
+    type: number
+    db_column: efficiency_pct
+    nullable: true
+    default: 100
+    description: 效率百分比（1–100）
+    constraints:
+      - type: numeric_range
+        gte: 1
+        lte: 100
+    semantics:
+      meaning: 产能效率百分比
+    ui:
+      widget: number
+      fieldGroup: 产能
+      fieldGroupPosition: 76
+
+  - id: hours_per_day
+    name: 每日可用小时
+    type: number
+    db_column: hours_per_day
+    nullable: true
+    description: 非 24 小时制时每日可用小时数（0–24）
+    constraints:
+      - type: numeric_range
+        gte: 0
+        lte: 24
+    semantics:
+      meaning: 每日可用小时数
+    ui:
+      widget: number
+      fieldGroup: 产能
+      fieldGroupPosition: 77
+
   - id: valid_from
     name: 有效期起
     type: date
