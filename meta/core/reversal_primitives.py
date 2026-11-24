@@ -570,6 +570,67 @@ def vendor_invoice_doc_flow_red_edge(ds, args, ctx) -> Dict[str, Any]:
 
 
 # ─────────────────────────────────────────────────────────────────────────────
+# 领料出库（P4）
+# ─────────────────────────────────────────────────────────────────────────────
+
+def inventory_issue_reverse_serials(ds, args, ctx) -> Dict[str, Any]:
+    """按原出库事务把序列号回库（无序列号时为空操作）。"""
+    from meta.services.serial_number_service import (
+        SerialNumberService, serial_schema_ready,
+    )
+
+    if not serial_schema_ready(ds):
+        return {"reversed": 0}
+    service = SerialNumberService(ds)
+    total = 0
+    for value in (args.get("txn_ids") or []):
+        if value in (None, ""):
+            continue
+        result = service.reverse_serial_event(int(value)) or {}
+        total += int(result.get("reversed") or 0)
+    return {"reversed": total}
+
+
+def inventory_issue_reverse_lines(ds, args, ctx) -> Dict[str, Any]:
+    """把原出库行置 reversed（红字行在创建时已是 reversed）。"""
+    ids = [int(value) for value in (args.get("source_ids") or [])
+           if value not in (None, "")]
+    if not ids:
+        return {"count": 0}
+    now = args.get("now") or ctx.now
+    cursor = ds.execute(
+        "UPDATE inventory_issue_lines SET line_status = 'reversed', updated_at = ? "
+        "WHERE id IN ({0}) AND line_status <> 'reversed'".format(
+            ",".join(["?"] * len(ids))), [now] + ids)
+    return {"count": int(getattr(cursor, "rowcount", 0) or 0)}
+
+
+def equipment_cards_reverse(ds, args, ctx) -> Dict[str, Any]:
+    """设备卡逆向前置校验 + 在库卡置 RETIRED（不删卡）。"""
+    from meta.services.inventory_issue_service import InventoryIssueService
+
+    txn_ids = [int(value) for value in (args.get("txn_ids") or [])
+               if value not in (None, "")]
+    service = InventoryIssueService(ds)
+    cards = service.reverse_guard(txn_ids)
+    service.retire_cards(cards, str(args.get("red_no") or ""),
+                         args.get("remark"), args.get("actor"))
+    return {"equipment_ids": [card["id"] for card in cards]}
+
+
+def bump_version(ds, args, ctx) -> Dict[str, Any]:
+    """乐观锁版本号 +1（红冲后拒绝前端按旧版本写入）。"""
+    table = str(args.get("table") or "")
+    field = str(args.get("field") or "version")
+    if not table.isidentifier() or not field.isidentifier():
+        raise ValueError("bump_version 表名/字段名非法")
+    cursor = ds.execute(
+        "UPDATE {0} SET {1} = COALESCE({1}, 0) + 1 WHERE id = ?".format(
+            table, field), [args.get("doc_id", ctx.doc_id)])
+    return {"count": int(getattr(cursor, "rowcount", 0) or 0)}
+
+
+# ─────────────────────────────────────────────────────────────────────────────
 # 注册表
 # ─────────────────────────────────────────────────────────────────────────────
 
@@ -599,6 +660,10 @@ PRIMITIVES: Dict[str, Primitive] = {
     "invoice_doc_flow_red_edge": invoice_doc_flow_red_edge,
     "recompute_customer_billing_status": recompute_customer_billing_status,
     "vendor_invoice_doc_flow_red_edge": vendor_invoice_doc_flow_red_edge,
+    "inventory_issue_reverse_serials": inventory_issue_reverse_serials,
+    "inventory_issue_reverse_lines": inventory_issue_reverse_lines,
+    "equipment_cards_reverse": equipment_cards_reverse,
+    "bump_version": bump_version,
 }
 
 
@@ -657,6 +722,17 @@ def vendor_invoice_red_letter(ds, ctx) -> Dict[str, Any]:
         reason=ctx.reason)
 
 
+def inventory_issue_red_letter(ds, ctx) -> Dict[str, Any]:
+    """领料出库：创建红字出库单（单号 / 业务日期由调用方事务外预分配后透传）。"""
+    from meta.services.inventory_issue_service import InventoryIssueService
+
+    params = ctx.params or {}
+    return InventoryIssueService(ds).create_reversal_document(
+        ctx.doc_id, issue_no=params.get("issue_no"),
+        issue_date=params.get("issue_date"), remark=params.get("remark"),
+        actor=params.get("actor"))
+
+
 DocCreator = Callable[[Any, ReversalContext], Dict[str, Any]]
 
 DOC_CREATORS: Dict[str, DocCreator] = {
@@ -664,6 +740,7 @@ DOC_CREATORS: Dict[str, DocCreator] = {
     "receipt_red_letter": receipt_red_letter,
     "customer_invoice_red_letter": customer_invoice_red_letter,
     "vendor_invoice_red_letter": vendor_invoice_red_letter,
+    "inventory_issue_red_letter": inventory_issue_red_letter,
 }
 
 

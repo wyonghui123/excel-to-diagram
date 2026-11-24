@@ -30,9 +30,11 @@ from contextlib import contextmanager
 from datetime import date, datetime
 from typing import Any, Dict, FrozenSet, Iterable, List, Optional, Tuple
 
-from meta.core.doc_flow_attach import attach_edge, reverse_edges_by_source
+from meta.core import reversal_orchestrator
+from meta.core.doc_flow_attach import attach_edge
 from meta.core.event_names import INVENTORY_ISSUE_REVERSED, INVENTORY_ISSUED
 from meta.core.event_outbox import PublisherContract, enqueue_event
+from meta.core.reversal_orchestrator import ReversalError
 from meta.services.asset_lifecycle_service import (
     AssetLifecycleError,
     AssetLifecycleService,
@@ -788,7 +790,11 @@ class InventoryIssueService:
     # ------------------------------------------------------------------ 红冲
     def reverse(self, issue_id: Any, remark: Optional[str] = None,
                 actor: Optional[str] = None) -> Dict[str, Any]:
-        """issued → reversed：红字单 + REVERSAL 事务 + 序列回库 + 卡状态校验。"""
+        """issued → reversed：红字单 + REVERSAL 事务 + 序列回库 + 卡状态校验。
+
+        [P4] 执行链路由 `doc_effect.reversal` 声明驱动（红字创建器 + 写面 + 状态推进），
+        本方法只保留：幂等/状态/事实前置判断、单号预分配、错误映射与事件。
+        """
         header = self._get_header(issue_id)
         status = str(header.get('status') or '')
         if status == STATUS_REVERSED:
@@ -810,65 +816,86 @@ class InventoryIssueService:
                     header.get('issue_no') or header['id']),
                 {'inventory_issue_id': header['id']})
         txn_ids = [row['id'] for row in original]
-        cards = self._reverse_guard(txn_ids)
-        red_no = self._allocate_issue_no(self._header_type(), _day(date.today()))
+        # 逆向前置矩阵在事务外先判（保持「先失败、不占号」）
+        self.reverse_guard(txn_ids)
+
+        today = _day(date.today())
+        red_no = self._allocate_issue_no(self._header_type(), today)
         if _blank(red_no):
             raise InventoryIssueError(
                 'ISSUE_STATE_INVALID', '红字出库单取号失败', {'field': 'issue_no'})
+        try:
+            outcome = reversal_orchestrator.execute(
+                self.ds, schema_id=ENTITY, doc_id=header['id'],
+                reason=remark or '',
+                user_info={'user_id': actor} if actor else None,
+                params={'issue_no': red_no, 'issue_date': today,
+                        'remark': remark, 'actor': actor or ''})
+        except ReversalError as error:
+            raise self._reversal_error(error) from error
+
+        if outcome.replay:
+            return self._reverse_result(header)
+        document = outcome.document or {}
+        faces = outcome.faces or {}
+        red_id = document.get('id')
+        red_issue_no = document.get('issue_no') or red_no
+        self._emit(INVENTORY_ISSUE_REVERSED, header['id'], {
+            'inventory_issue_id': header['id'],
+            'issue_no': header.get('issue_no'),
+            'red_issue_id': red_id,
+            'red_issue_no': red_issue_no,
+            'transaction_ids': (faces.get('inventory') or {}).get('txn_ids') or [],
+            'equipment_ids': (faces.get('equipment') or {}).get('equipment_ids') or [],
+        }, dedupe_key='inventory_issue:{0}:reverse'.format(header['id']))
+        return self._reverse_result(header, red_id=red_id, red_no=red_issue_no)
+
+    def create_reversal_document(self, issue_id: Any, *,
+                                 issue_no: Optional[str] = None,
+                                 issue_date: Optional[str] = None,
+                                 remark: Optional[str] = None,
+                                 actor: Optional[str] = None) -> Dict[str, Any]:
+        """红字单创建器（`reversal.create_document` 引用）。
+
+        只负责单据事实：红字头 + 行镜像（原单保留）；库存 / 序列 / 边 / 卡与
+        抬头状态由编排器的写面执行。
+        """
+        existing = self.ds.query(
+            'SELECT id, issue_no FROM %s WHERE reversal_of_issue_id = ? '
+            'ORDER BY id DESC LIMIT 1' % HEADER_TABLE, [issue_id])
+        if existing:
+            return {'id': existing[0].get('id'),
+                    'issue_no': existing[0].get('issue_no'), 'replay': True}
+        header = self._get_header(issue_id)
         lines = self._get_lines(header['id'])
         now = _now()
-        red_id = None
-        try:
-            with self.ds.transaction():
-                red_id = self._insert_red_letter(header, lines, red_no,
-                                                 remark, actor, now)
-                posted = InventoryPostingService(self.ds).reverse(
-                    txn_ids,
-                    {
-                        'source_event_key': 'inventory_issue:{0}:reverse'.format(
-                            header['id']),
-                        'source_doc_type': ENTITY,
-                        'source_doc_id': red_id,
-                        'transaction_date': _day(date.today()),
-                        'created_by': actor,
-                        'remark': remark,
-                    },
-                    transaction_date=_day(date.today()))
-                reversal_txns = posted.get('transactions') or []
-                self._reverse_serials(txn_ids)
-                for line in lines:
-                    self.ds.update(LINE_TABLE, line['id'], {
-                        'line_status': LINE_STATUS_REVERSED,
-                        'updated_at': now})
-                    reverse_edges_by_source(
-                        self.ds, EDGE_LINE_TO_TXN, LINE_ENTITY, line['id'],
-                        ref_id=red_id, derived_by=actor or '')
-                self.ds.update(HEADER_TABLE, header['id'], {
-                    'status': STATUS_REVERSED,
-                    'version': int(header.get('version') or 0) + 1,
-                    'updated_at': now,
-                })
-                self._retire_cards(cards, red_no, remark, actor)
-                self._emit(INVENTORY_ISSUE_REVERSED, header['id'], {
-                    'inventory_issue_id': header['id'],
-                    'issue_no': header.get('issue_no'),
-                    'red_issue_id': red_id,
-                    'red_issue_no': red_no,
-                    'transaction_ids': [row['id'] for row in reversal_txns],
-                    'equipment_ids': [card['id'] for card in cards],
-                }, dedupe_key='inventory_issue:{0}:reverse'.format(header['id']))
-        except InventoryIssueError:
-            raise
-        except InventoryError as error:
-            raise self._translate_inventory_error(error) from error
-        except (AssetLifecycleError, SerialNumberError,
-                DocumentNumberError) as error:
+        red_no = issue_no or self._allocate_issue_no(
+            self._header_type(), issue_date or _day(date.today()))
+        if _blank(red_no):
             raise InventoryIssueError(
-                'ISSUE_STATE_INVALID', str(error),
-                {'cause': type(error).__name__}) from error
-        return self._reverse_result(header, red_id=red_id, red_no=red_no)
+                'ISSUE_STATE_INVALID', '红字出库单取号失败', {'field': 'issue_no'})
+        red_id = self._insert_red_letter(header, lines, red_no, remark, actor, now)
+        return {
+            'id': red_id,
+            'issue_no': red_no,
+            'transaction_date': issue_date or _day(date.today()),
+            # doc_flow 面按「原单行」补偿边（红字行不挂正向边）
+            'line_ids': [line['id'] for line in lines],
+            'source_line_ids': [line['id'] for line in lines],
+            'actor': actor or '',
+        }
 
-    def _reverse_guard(self, txn_ids: List[int]) -> List[Dict[str, Any]]:
+    @staticmethod
+    def _reversal_error(error: ReversalError) -> 'InventoryIssueError':
+        """编排器错误 → 既有领料错误码（保持 API 契约）。"""
+        code = str(getattr(error, 'rule', '') or getattr(error, 'code', '') or '')
+        if code == 'ISSUE_NOT_REVERSIBLE':
+            return InventoryIssueError('ISSUE_NOT_REVERSIBLE', str(error),
+                                       {'cause': code})
+        return InventoryIssueError('ISSUE_STATE_INVALID', str(error),
+                                   {'cause': code or 'REVERSAL'})
+
+    def reverse_guard(self, txn_ids: List[int]) -> List[Dict[str, Any]]:
         """逆向前置矩阵：仅 IN_STOCK / RETIRED 可红冲，且在库卡不得已资本化。"""
         if not txn_ids:
             return []
@@ -942,20 +969,7 @@ class InventoryIssueService:
             })
         return red_id
 
-    def _reverse_serials(self, txn_ids: List[int]) -> int:
-        """按原出库事务把序列号回库（usage_status → in_stores）。"""
-        rows = self.ds.query(
-            'SELECT DISTINCT inventory_transaction_id FROM %s '
-            'WHERE inventory_transaction_id IN (%s)'
-            % (SERIAL_TXN_TABLE, ','.join(['?' for _ in txn_ids])), txn_ids)
-        service = SerialNumberService(self.ds)
-        reversed_count = 0
-        for row in rows:
-            result = service.reverse_serial_event(row['inventory_transaction_id'])
-            reversed_count += int(result.get('reversed') or 0)
-        return reversed_count
-
-    def _retire_cards(self, cards: List[Dict[str, Any]], red_no: str,
+    def retire_cards(self, cards: List[Dict[str, Any]], red_no: str,
                       remark: Optional[str], actor: Optional[str]) -> None:
         """在库卡置 RETIRED（不删卡）；已退役的保持原状。"""
         service = AssetLifecycleService(self.ds)

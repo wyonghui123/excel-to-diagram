@@ -526,9 +526,9 @@ doc_effect:
         remark: "领料出库单 {issue_no} 红冲"
       on_missing: skip
     - id: serial
-      primitive: serial_reverse_completion
+      primitive: inventory_issue_reverse_serials
       args:
-        issue_id: "{id}"
+        txn_ids: "{inventory.source_txn_ids}"
       on_missing: skip
     - id: doc_flow
       primitive: edge_compensate_by_source
@@ -538,15 +538,137 @@ doc_effect:
         source_ids: "{reversal.doc.line_ids}"
         ref: "{reversal.doc.id}"
       on_missing: skip
+    - id: lines
+      primitive: inventory_issue_reverse_lines
+      args:
+        source_ids: "{reversal.doc.source_line_ids}"
+        now: "{now}"
+      on_missing: skip
+    - id: equipment
+      primitive: equipment_cards_reverse
+      args:
+        txn_ids: "{inventory.source_txn_ids}"
+        red_no: "{reversal.doc.issue_no}"
+        remark: "{reason}"
+        actor: "{reversal.doc.actor}"
+      on_missing: skip
+    - id: version
+      primitive: bump_version
+      args:
+        table: inventory_issues
+        field: version
+        doc_id: "{id}"
+      on_missing: skip
   reversal:
     from_states: [issued]
     to_state: reversed
     idempotent_states: [reversed]
     order: declared
-    # 红字单创建器（inventory_issue_red_letter）在 P0-8b B7 注册；
-    # 本轮仅声明层，先满足 REVERSAL_PROFILES 双向闭包。
+    create_document:
+      primitive: inventory_issue_red_letter
     write_audit_fields:
       updated_at: "{now}"
+
+# 动作级迁移声明（spec §14 单一真源；下方 rules 为派生产物）
+transitions:
+  - action: submit
+    from: [draft]
+    to: submitted
+  - action: approve
+    from: [submitted]
+    to: approved
+  - action: issue
+    from: [approved]
+    to: issued
+  - action: close
+    from: [issued]
+    to: closed
+  - action: cancel
+    from: [draft, submitted, approved]
+    to: cancelled
+  - action: reverse
+    from: [issued]
+    to: reversed
+rules:
+  - id: submit_inventory_issue
+    name: 提交出库单
+    type: state_transition
+    state_field: status
+    from_states: [draft]
+    to_state: submitted
+    action_ref: inventory_issue.submit
+    triggers: [before_update]
+    ui_hints:
+      label: 提交
+      icon: send
+      confirm_message: "提交后单据内容锁定，确定提交吗？"
+
+  - id: approve_inventory_issue
+    name: 审批出库单
+    type: state_transition
+    state_field: status
+    from_states: [submitted]
+    to_state: approved
+    action_ref: inventory_issue.approve
+    triggers: [before_update]
+    ui_hints:
+      label: 审批
+      icon: check
+      highlight: true
+      confirm_message: "审批通过后可执行出库，确定审批吗？"
+
+  - id: issue_inventory_issue
+    name: 执行出库
+    type: state_transition
+    state_field: status
+    from_states: [approved]
+    to_state: issued
+    action_ref: inventory_issue.issue
+    triggers: [before_update]
+    ui_hints:
+      label: 出库
+      icon: check_circle
+      highlight: true
+      confirm_message: "出库将写入库存事务且不可修改，确定出库吗？"
+
+  - id: close_inventory_issue
+    name: 关闭出库单
+    type: state_transition
+    state_field: status
+    from_states: [issued]
+    to_state: closed
+    action_ref: inventory_issue.close
+    triggers: [before_update]
+    ui_hints:
+      label: 关闭
+      icon: lock
+      confirm_message: "关闭后出库单归档，确定关闭吗？"
+
+  - id: cancel_inventory_issue
+    name: 取消出库单
+    type: state_transition
+    state_field: status
+    from_states: [draft, submitted, approved]
+    to_state: cancelled
+    action_ref: inventory_issue.cancel
+    triggers: [before_update]
+    ui_hints:
+      label: 取消
+      icon: close
+      confirm_message: "取消后单据作废并解除分配指向，确定取消吗？"
+
+  - id: reverse_inventory_issue
+    name: 红冲出库单
+    type: state_transition
+    state_field: status
+    from_states: [issued]
+    to_state: reversed
+    action_ref: inventory_issue.reverse
+    triggers: [before_update]
+    ui_hints:
+      label: 红冲
+      icon: cancel
+      confirm_message: "红冲将生成红字出库单并写反向库存事务，确定红冲吗？"
 
 action_runtime:
   - action_ref: inventory_issue.create_from_allocation

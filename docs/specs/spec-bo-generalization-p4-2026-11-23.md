@@ -1139,7 +1139,7 @@ G-C 评估后选择低成本路径：**不统一视图/分支，只收口固定�
 | P1（本轮） | 表名 SSOT：`platform_check` 新增 `table_const` 闸门（存量入基线、新增 ERROR）；首个域 `inventory_adjustment` 改用 `MetadataResolver` | `--table-const` 0 ERROR；调整单测试全绿；基线只减不增 |
 | P2 | 行明细内核 `meta/core/line_items.py`：读行 / 读单行 / 取序号 / 插行（见 §15.4 收窄说明）；首个采用者 `inventory_adjustment` | 采用服务裸 SQL 减少且测试全绿 |
 | P3 | 确认家族声明化：**不迁视图对象**（`transfer_shipment` 为 view + `write_anchor`，同 §14.3 G-C 结论）；改用 `consignment_settlement.issue/close` 作为 `Confirmation` 第三采用者 | 该域测试全绿、幂等回执与错误码不变 |
-| P4 | 动作 handler 再收口：`void/reverse` 复用 `reversal_profiles`，再评估 `close` | 每类动作声明化后 handler 数下降 |
+| P4 | 动作 handler 再收口：`void/reverse` 复用 `reversal_profiles`，再评估 `close`（收窄为只迁 `inventory_issue.reverse`，见 §15.8 / §15.9） | 每类动作声明化后 handler 数下降 |
 | P5（仅评估） | `import_export_service` 内部重复取证 | 输出评估结论，不排期 |
 
 **约束**：每阶段独立提交；迁移必须保持 API 契约与错误码；不触碰视图 `write_anchor` 与来源分支。
@@ -1246,3 +1246,48 @@ items.insert(parent_id, rows, audit=False)         # 补父键；行内已带 se
     没有红字单，`reversal_profile` 只能包裹一次状态翻转。
 - 建议：P4 收窄为「只迁 `inventory_issue.reverse`（有红字单），3 个纯作废保留现状并在 YAML 标注
   `reversal: void_only` 供前端显示」；或直接关闭 P4、把 `close` 的评估并入后续。需确认后再执行。
+
+### 15.9 P4 实施记录（2026-11-24，只迁 `inventory_issue.reverse`）
+
+**取证收窄**：9 个单据级 `reverse` 中 5 个已走编排器；未接入的 4 个里仅 `inventory_issue`
+有红字单 + REVERSAL 事务 + 序列回库，属真实可迁移项；其余 3 个（`consignment_consumption` /
+`consignment_settlement` / `customer_consignment`）为纯状态作废，保持现状，`reversal: void_only`
+标注未落地（无消费方，属纯展示，避免新增无读取者的声明）。
+
+**服务层收口**（`meta/services/inventory_issue_service.py`）：
+
+- `reverse()` 只保留：幂等（`reversed` 直接回执）、状态闸门（仅 `issued`）、原事务存在性
+  （`source_event_key='inventory_issue:{id}:issue' AND reversal_of_transaction_id IS NULL`）、
+  事务外 `reverse_guard()` 与红字单号预分配，随后调
+  `reversal_orchestrator.execute(ds, schema_id='inventory_issue', doc_id=..., params={issue_no, issue_date, remark, actor})`；
+  失败经 `_reversal_error()` 映射回既有错误码（`ISSUE_NOT_REVERSIBLE` / `ISSUE_STATE_INVALID`）。
+- 新增 `create_reversal_document()`（红字头 + 行镜像，幂等）；`reverse_guard()` / `retire_cards()`
+  公开供原语复用；删除私有 `_reverse_serials()`。
+- 领域事件仍由服务层在编排器返回后 `_emit(INVENTORY_ISSUE_REVERSED, dedupe_key=...)`，保持原有时机（事务后）。
+
+**声明层**（`meta/schemas/inventory_issue.yaml` + `meta/core/reversal_primitives.py`）：
+
+- `doc_effect.faces` 六面：`inventory`（`inventory_reverse_by_event`）、`serial`
+  （新原语 `inventory_issue_reverse_serials`，逐个原事务回库）、`doc_flow`
+  （`edge_compensate_by_source`，按原单行补偿）、`lines`（新原语 `inventory_issue_reverse_lines`）、
+  `equipment`（新原语 `equipment_cards_reverse`，前置矩阵 + 在库卡退役）、
+  `version`（新原语 `bump_version`，保留既有乐观锁递增语义）。
+- `reversal.create_document` 注册 `inventory_issue_red_letter` 创建器。
+- **声明闭包修正**：`doc_effect_validator` V2 要求 `to_state=reversed` 存在同 `from_states`
+  的 `state_transition` 规则；按 spec §14「动作级 `transitions` 单一真源、`rules` 为派生产物」
+  补齐顶层 `transitions:`（submit/approve/issue/close/cancel/reverse）与对应 `rules:` 六条。
+  副作用：该对象自此启用写入口状态边校验（`state_machine_guard`），与 `actions[].from_states` 一致。
+
+**语义差异处理**：序列回库未复用 `serial_reverse_completion`（工单完工口径），改用按事务
+逐个 `SerialNumberService.reverse_serial_event`；`version` 递增用写面原语保留（编排器状态写入
+不递增 version）；红字单 `transaction_date` 由创建器回传给 `inventory` 面，保持原出库日期语义。
+
+**验收**：
+
+- `python d:\filework\test.py --file meta/tests/test_inventory_issue_service.py`：
+  **20 passed / 4 failed**；4 项失败均为存量环境漂移——`UidError: 表未在 uid_type_codes.yaml
+  登记类型码: equipment`（`tools/gen_uid_type_codes.py --check` 报 DRIFT，失败栈在 `issue()` 建卡，
+  与本次改动路径无关），不属 P4 回归。
+- `test_doc_effect_declarations.py` 9 passed；`test_reversal_orchestrator.py` 9 passed；
+  `python -m meta.tools.platform_check --transitions` **0 问题（0 ERROR）**。
+
