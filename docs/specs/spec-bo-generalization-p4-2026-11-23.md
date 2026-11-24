@@ -1492,4 +1492,21 @@ action_runtime:
 - 结构性结论（写入判定标准）：**需要调用方事务边界的动作不可归 B 层**，必须保留 handler；
   B 层判定再加一条——目标服务方法自身开事务（或纯读/单语句写）。
 
+### 16.10 实施记录：R2 B1 首对象 inventory_count（2026-11-24）
+
+- `InventoryCountService` 新增 `self.lines = LineItems(data_source, 'inventory_count')`，
+  表名/父键/序号全部来自 YAML `document:` 声明。
+- `start()` 的快照行由「`enumerate` + 手写 `INSERT INTO inventory_count_lines`（15 列）」
+  改为先组装 dict 列表、再 `self.lines.insert(count_id, entries, audit=False)`：
+  序号由内核按 `MAX(line_no)+1` 续号；显式 `audit=False` 保持原有「快照批量生成不写字段级审计」口径。
+  物料基本单位校验仍在组装阶段完成，异常语义与事务回滚不变。
+- 删除 `_load_lines` / `_load_line` / `_next_line_no` 三个复制方法（共 18 行），
+  调用点改为 `lines.load(count_id)` / `lines.load_one(line_id, parent_id)` / `lines.next_sequence(count_id)`。
+- 保留：`submit` 内 `UPDATE inventory_count_lines SET variance_qty`（批量写非内核职责）、
+  `post` 内写入 `inventory_adjustment_lines`（跨对象，属 `inventory_adjustment` 的行域）。
+- 验收：`test_inventory_count_service.py` **21 passed**；`test_line_items.py` 7 passed；
+  文件内 `FROM inventory_count_lines` / `INSERT INTO inventory_count_lines` 手写量 → 0
+  （仅剩 1 处 `UPDATE`）。
+- 下一步：B1 其余对象 `transfer_order` → `receipt` → `shipment` → `case`。
+
 

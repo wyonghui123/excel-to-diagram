@@ -26,6 +26,7 @@ from dataclasses import replace
 from datetime import date, datetime
 from typing import Any, Dict, List, Optional
 
+from meta.core.line_items import LineItems
 from meta.core.rule_action_matrix import HOLD
 from meta.core.rule_constraint_evaluator import evaluate_constraint_rule
 from meta.core.rule_dispatcher import RELEASE, dispatch
@@ -165,6 +166,8 @@ class InventoryCountService:
     def __init__(self, data_source, guard: Optional[InventoryGuardService] = None,
                  posting: Optional[InventoryPostingService] = None):
         self.ds = data_source
+        # [P4-R2] 行明细读写统一走 LineItems（表名/父键/序号来自 BO YAML）
+        self.lines = LineItems(data_source, 'inventory_count')
         self.guard = guard or InventoryGuardService(data_source)
         self.posting = posting or InventoryPostingService(data_source,
                                                           guard=self.guard)
@@ -286,31 +289,33 @@ class InventoryCountService:
         balances = self.ds.query(sql, params)
 
         now = _now()
-        inserted = 0
+        entries: List[Dict[str, Any]] = []
+        for row in balances:
+            uom_id = row.get('base_uom')
+            if _blank(uom_id):
+                raise InventoryError(
+                    INV_COUNT_LINE_INVALID,
+                    '物料 %s 未维护基本单位，无法生成盘点行'
+                    % row.get('item_id'),
+                    {'item_id': row.get('item_id')})
+            batch_id = row.get('batch_id')
+            if _blank(batch_id) or int(batch_id) == 0:
+                batch_id = None
+            entries.append({
+                'item_id': row.get('item_id'),
+                'location_id': row.get('location_id'),
+                'batch_id': batch_id,
+                'uom_id': uom_id,
+                'stock_status': row.get('stock_status') or 'unrestricted',
+                'snapshot_qty': _float(row.get('qty_on_hand')),
+                'source_balance_id': row.get('id'),
+                'created_at': now,
+                'updated_at': now,
+            })
+        inserted = len(entries)
         with self.ds.transaction():
-            for line_no, row in enumerate(balances, start=1):
-                uom_id = row.get('base_uom')
-                if _blank(uom_id):
-                    raise InventoryError(
-                        INV_COUNT_LINE_INVALID,
-                        '物料 %s 未维护基本单位，无法生成盘点行'
-                        % row.get('item_id'),
-                        {'item_id': row.get('item_id')})
-                batch_id = row.get('batch_id')
-                if _blank(batch_id) or int(batch_id) == 0:
-                    batch_id = None
-                self.ds.execute(
-                    'INSERT INTO %s (count_id, line_no, item_id, location_id, '
-                    'batch_id, uom_id, stock_status, snapshot_qty, counted_qty, '
-                    'variance_qty, variance_reason, source_balance_id, remark, '
-                    'created_at, updated_at) '
-                    'VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, ?, NULL, '
-                    '?, ?)' % CNT_LINE_TABLE,
-                    [header['id'], line_no, row.get('item_id'),
-                     row.get('location_id'), batch_id, uom_id,
-                     row.get('stock_status') or 'unrestricted',
-                     _float(row.get('qty_on_hand')), row.get('id'), now, now])
-                inserted += 1
+            # 快照行沿用既有口径：不写字段级审计（一次 start 可能生成上千行）
+            self.lines.insert(header['id'], entries, audit=False)
             self._apply_transition('start', header, now=now,
                                    extra_sets={'snapshot_at': now})
 
@@ -327,7 +332,7 @@ class InventoryCountService:
                 INV_COUNT_STATE_INVALID,
                 '仅盘点中单据可提交，当前状态: %s' % header['status'],
                 {'count_id': count_id, 'status': header['status']})
-        lines = self._load_lines(count_id)
+        lines = self.lines.load(count_id)
         if not lines:
             raise InventoryError(INV_COUNT_INCOMPLETE, '盘点单没有行，不能提交',
                                  {'count_id': count_id})
@@ -446,7 +451,7 @@ class InventoryCountService:
             # 审批放行：释放本单全部 active holds（不限 rule_key），保证其他规则
             # 挂起不会在审批后永久悬挂；规则声明 release_action=inventory_count.approve，
             # 首版由本动作直接释放，通用 release_action 执行器仍延后
-            for line in self._load_lines(count_id):
+            for line in self.lines.load(count_id):
                 if self.holds.release(CNT_LINE_OBJECT, line['id'],
                                       released_by=operator):
                     released.append(line['id'])
@@ -475,7 +480,7 @@ class InventoryCountService:
                                  '库存过账开关已关闭，禁止过账',
                                  {'count_id': count_id})
 
-        lines = self._load_lines(count_id)
+        lines = self.lines.load(count_id)
         missing = [int(line['line_no']) for line in lines
                    if line.get('counted_qty') is None]
         if missing:
@@ -691,7 +696,7 @@ class InventoryCountService:
                     delete_params.extend(tenant_params)
                 self.ds.execute(delete_sql, delete_params)
             # 取消后挂起失去意义：释放本单全部 active holds（不删行，保留历史）
-            for line in self._load_lines(count_id):
+            for line in self.lines.load(count_id):
                 if self.holds.release(CNT_LINE_OBJECT, line['id'],
                                       released_by=cancelled_by):
                     released.append(line['id'])
@@ -743,7 +748,7 @@ class InventoryCountService:
         data['source_balance_id'] = None
         data['variance_qty'] = None
         if _blank(data.get('line_no')):
-            data['line_no'] = self._next_line_no(header['id'])
+            data['line_no'] = self.lines.next_sequence(header['id'])
         data['stock_status'] = data.get('stock_status') or 'unrestricted'
         if _blank(data.get('location_id')):
             data['location_id'] = header.get('location_id')
@@ -767,7 +772,7 @@ class InventoryCountService:
                 INV_COUNT_STATE_INVALID,
                 '仅盘点中单据可编辑行，当前状态: %s' % header['status'],
                 {'count_id': parent_id, 'status': header['status']})
-        line = self._load_line(parent_id, line_id)
+        line = self.lines.load_one(line_id, parent_id)
         if not line:
             raise InventoryError(
                 INV_COUNT_LINE_INVALID, '盘点行 %s 不属于盘点单 %s'
@@ -798,7 +803,7 @@ class InventoryCountService:
                 INV_COUNT_STATE_INVALID,
                 '仅盘点中单据可删除行，当前状态: %s' % header['status'],
                 {'count_id': parent_id, 'status': header['status']})
-        line = self._load_line(parent_id, line_id)
+        line = self.lines.load_one(line_id, parent_id)
         if not line:
             raise InventoryError(
                 INV_COUNT_LINE_INVALID, '盘点行 %s 不存在' % line_id,
@@ -818,7 +823,7 @@ class InventoryCountService:
         供查询接口 / 前端挂起提示使用；状态始终由 holds 派生，不读冗余列。
         """
         result: List[Dict[str, Any]] = []
-        for line in self._load_lines(count_id):
+        for line in self.lines.load(count_id):
             holds = self.holds.active_holds(CNT_LINE_OBJECT, line['id'])
             if holds:
                 result.append({'line_id': line['id'],
@@ -834,7 +839,7 @@ class InventoryCountService:
         与删除同事务执行：删除失败回滚时释放动作一并回滚，不会误放行。
         """
         released_by = _user_name(user_info)
-        return sum(1 for line in self._load_lines(count_id)
+        return sum(1 for line in self.lines.load(count_id)
                    if self.holds.release(CNT_LINE_OBJECT, line['id'],
                                          released_by=released_by))
 
@@ -896,25 +901,6 @@ class InventoryCountService:
             raise InventoryError(
                 error.rule or 'SERIAL_COUNT_REGISTER_FAILED', str(error),
                 {'field_name': error.field_name or 'serial_no'})
-
-    def _load_lines(self, count_id: Any) -> List[Dict[str, Any]]:
-        return self.ds.query(
-            'SELECT * FROM %s WHERE count_id = ? ORDER BY line_no'
-            % CNT_LINE_TABLE, [count_id])
-
-    def _load_line(self, count_id: Any,
-                   line_id: Any) -> Optional[Dict[str, Any]]:
-        rows = self.ds.query(
-            'SELECT * FROM %s WHERE id = ? AND count_id = ?' % CNT_LINE_TABLE,
-            [line_id, count_id])
-        return rows[0] if rows else None
-
-    def _next_line_no(self, count_id: Any) -> int:
-        rows = self.ds.query(
-            'SELECT MAX(line_no) AS m FROM %s WHERE count_id = ?'
-            % CNT_LINE_TABLE, [count_id])
-        current = int(rows[0].get('m') or 0) if rows else 0
-        return current + 1
 
     def _item_base_uom(self, item_id: Any) -> Any:
         rows = self.ds.query('SELECT base_uom FROM %s WHERE id = ?' % ITEM_TABLE,
