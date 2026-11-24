@@ -123,11 +123,10 @@ def _approval_values(options: Mapping[str, Any], params: Mapping[str, Any],
 
 def _apply_framework_update(repo: MetaRepository, object_type: str,
                             target_id: Any, record: Mapping[str, Any],
-                            approval_values: Mapping[str, Any],
                             options: Mapping[str, Any],
                             params: Mapping[str, Any],
                             dry_run: bool) -> Dict[str, Any]:
-    """经 BO 框架推进状态（[G-B2] 守卫在服务层的对象）。
+    """经 BO 框架推进状态（[G-B3] 守卫在服务层的对象）。
 
     `apply_state` 只跑声明式守卫；采购订单等对象的 R-PO-8 / R-PO-12 在服务层，
     因此这类动作必须回到 `bo_framework.execute('crud_update')`，否则会绕开守卫。
@@ -269,11 +268,10 @@ def execute(data_source, object_type: str, action: str,
             if approval_error is not None:
                 return approval_error
 
-        # [G-B2] 守卫在服务层的对象：回到 BO 框架推进状态，避免绕开 R-PO-8/12
+        # [G-B3] 守卫在服务层的对象：回到 BO 框架推进状态，避免绕开 R-PO-8/12
         if options.get('framework_update'):
             return _apply_framework_update(
-                repo, object_type, target_id, record, approval_values,
-                options, params, dry_run)
+                repo, object_type, target_id, record, options, params, dry_run)
 
         from_state = record.get('status')
         snapshot = _predicate_row(record, object_type, repo)
