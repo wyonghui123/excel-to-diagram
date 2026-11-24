@@ -8,6 +8,8 @@
   4. 顺序确定性（两次加载一致）；
   5. 重复 action_ref / 未知键在加载期即报错。
 """
+import importlib
+
 import pytest
 
 pytestmark = pytest.mark.unit
@@ -66,6 +68,13 @@ def test_handlers_are_importable():
     for declaration in load_declarations():
         # [P4-2] 无 handler 的动作由通用执行器接管（目标态/门控来自 transitions）
         if declaration.is_generic:
+            continue
+        # [P4-6] service 调用型声明：校验服务与方法可解析（加载期只校验形态）
+        if declaration.is_service:
+            spec = declaration.service_spec()
+            module_path, _, attr = spec['service'].partition(':')
+            service = getattr(importlib.import_module(module_path), attr)
+            assert callable(getattr(service, spec['method'], None))
             continue
         assert callable(resolve_handler(declaration.handler_ref))
 

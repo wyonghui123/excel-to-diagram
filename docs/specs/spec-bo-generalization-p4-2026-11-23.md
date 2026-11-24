@@ -1454,4 +1454,27 @@ action_runtime:
   另一任务新增 submit/approve/cancel/close/withdraw 后未同步该测试。
 - 下一步：§16.2.3 步骤 3，试点 `inventory_issue` 五个动作改 service 声明并删除对应 handler。
 
+### 16.8 实施记录：R1b 步骤 3（2026-11-24，inventory_issue 试点）
+
+- `meta/schemas/inventory_issue.yaml`：`submit` / `approve` / `issue` / `close` / `cancel`
+  由 `handler:` 改为 `service` + `method` + `arg_map` + `success_message`；
+  `arg_map` 只映射 `issue_id`（`{id}`）、`actor`（`{actor}`）与必要入参
+  （`approve` 的 `{params.approved_by}`、`cancel` 的 `{params.remark}`）。
+- `meta/services/inventory_issue_actions.py`：7 → 2 个 handler（143 → 102 行）；
+  保留 `create_from_allocation_handler`（入参整形/组织推导）与 `reverse_handler`
+  （红字单回执取嵌套 `red_letter`），删除 5 个转发样板及其调用。
+- `meta/tools/platform_check.py`：`collect_actions` 跳过 `is_service` 声明
+  （无 `handler_ref`，`service`/`method` 已在加载期校验），避免 `resolve_handler(None)` 崩溃。
+- `meta/config/platform_baseline.json`：移除 5 条已消失的
+  `actions|inventory_issue.{submit,approve,issue,close,cancel}|reason` 基线（基线只减不增）。
+- `meta/tests/test_action_declaration.py`：`test_handlers_are_importable` 增加 service 分支，
+  校验 `module:Class` 与方法可解析（加载期只校验形态）。
+- 验收（均实际运行）：
+  - `test_inventory_issue_service.py` **24 passed**；
+  - `test_action_dispatcher.py` 8 passed；`test_generic_action.py` 12 passed；
+    `test_action_declaration.py` 14 passed；`test_service_action.py` 11 passed；
+  - `platform_check --actions` 问题 109 → 104，**无新增 ERROR**（仍为 §16.7 的 5 个存量）。
+- 回滚路径：把 5 个动作的 `service/method/arg_map/success_message` 还原为 `handler:`，
+  并恢复被删的 handler 与基线条目（同批次提交，可单点回滚）。
+
 

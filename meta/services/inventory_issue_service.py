@@ -20,7 +20,9 @@
 4. 所有写库只用 ds.insert / update / find / query；中文注释；错误码集中在
    ``InventoryIssueError`` 的调用点，模块顶部集中状态 / 移动类型常量。
 
-入口：BO Action ``meta/services/inventory_issue_actions.py``（7 个 handler）。
+入口：BO Action ``meta/services/inventory_issue_actions.py``（2 个 handler）；
+``submit`` / ``approve`` / ``issue`` / ``close`` / ``cancel`` 由 YAML ``service``
+声明经 ``meta/core/service_action.py`` 直接调用本服务。
 """
 
 from __future__ import annotations

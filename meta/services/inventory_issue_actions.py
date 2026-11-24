@@ -1,17 +1,16 @@
 # -*- coding: utf-8 -*-
 """领料出库单 BO Action（声明见 `meta/schemas/inventory_issue.yaml`）。
 
-`action_runtime:` 共 7 个 handler，模块内必须同名存在（启动期校验
+`action_runtime:` 中仅 2 个动作保留 handler，模块内必须同名存在（启动期校验
 `register_declared_actions` 会 import 本模块并 getattr，缺失即
 DeclarationError）：
 
-  · `inventory_issue.create_from_allocation_handler`
-  · `inventory_issue.submit_handler`
-  · `inventory_issue.approve_handler`
-  · `inventory_issue.issue_handler`
-  · `inventory_issue.close_handler`
-  · `inventory_issue.cancel_handler`
-  · `inventory_issue.reverse_handler`
+  · `inventory_issue.create_from_allocation_handler`（入参整形 + 组织推导）
+  · `inventory_issue.reverse_handler`（红字单回执取自嵌套 `red_letter`）
+
+`submit` / `approve` / `issue` / `close` / `cancel` 已改为 service 调用型声明
+（`service` + `method` + `arg_map`），由 `meta/core/service_action.py` 直接转调
+`InventoryIssueService`，本模块不再保留样板。
 
 口径与 ``receipt_actions`` 对齐：
   · ``inject_user_context`` 把请求用户塞进 BO 框架上下文（审计依赖）；
@@ -85,79 +84,6 @@ def create_from_allocation_handler(params: Dict[str, Any],
     except InventoryIssueError as error:
         return _fail(str(error), error.code)
     return _ok(result, '已生成领料出库单 %s' % result.get('issue_no'))
-
-
-def submit_handler(params: Dict[str, Any],
-                   context: Any = None) -> Dict[str, Any]:
-    """BO Action：draft → submitted。"""
-    inject_user_context()
-    issue_id = _issue_id(params)
-    if _blank(issue_id):
-        return _fail('缺少 inventory_issue_id', 'INVALID_ARGUMENT')
-    try:
-        result = _service().submit(issue_id, actor=_actor(params, context))
-    except InventoryIssueError as error:
-        return _fail(str(error), error.code)
-    return _ok(result, '领料出库单 %s 已提交' % result.get('issue_no'))
-
-
-def approve_handler(params: Dict[str, Any],
-                    context: Any = None) -> Dict[str, Any]:
-    """BO Action：submitted → approved。"""
-    inject_user_context()
-    issue_id = _issue_id(params)
-    if _blank(issue_id):
-        return _fail('缺少 inventory_issue_id', 'INVALID_ARGUMENT')
-    try:
-        result = _service().approve(
-            issue_id, approved_by=params.get('approved_by') or _actor(params, context),
-            actor=_actor(params, context))
-    except InventoryIssueError as error:
-        return _fail(str(error), error.code)
-    return _ok(result, '领料出库单 %s 已审批' % result.get('issue_no'))
-
-
-def issue_handler(params: Dict[str, Any],
-                  context: Any = None) -> Dict[str, Any]:
-    """BO Action：approved → issued（过账 / 序列 / 分配 / 建卡，幂等）。"""
-    inject_user_context()
-    issue_id = _issue_id(params)
-    if _blank(issue_id):
-        return _fail('缺少 inventory_issue_id', 'INVALID_ARGUMENT')
-    try:
-        result = _service().issue(issue_id, actor=_actor(params, context))
-    except InventoryIssueError as error:
-        return _fail(str(error), error.code)
-    return _ok(result, '领料出库单 %s 已出库' % result.get('issue_no'))
-
-
-def close_handler(params: Dict[str, Any],
-                  context: Any = None) -> Dict[str, Any]:
-    """BO Action：issued → closed。"""
-    inject_user_context()
-    issue_id = _issue_id(params)
-    if _blank(issue_id):
-        return _fail('缺少 inventory_issue_id', 'INVALID_ARGUMENT')
-    try:
-        result = _service().close(issue_id, actor=_actor(params, context))
-    except InventoryIssueError as error:
-        return _fail(str(error), error.code)
-    return _ok(result, '领料出库单 %s 已关闭' % result.get('issue_no'))
-
-
-def cancel_handler(params: Dict[str, Any],
-                   context: Any = None) -> Dict[str, Any]:
-    """BO Action：draft / submitted / approved → cancelled。"""
-    inject_user_context()
-    issue_id = _issue_id(params)
-    if _blank(issue_id):
-        return _fail('缺少 inventory_issue_id', 'INVALID_ARGUMENT')
-    try:
-        result = _service().cancel(
-            issue_id, remark=params.get('remark'), actor=_actor(params, context))
-    except InventoryIssueError as error:
-        return _fail(str(error), error.code)
-    return _ok(result, '领料出库单 %s 已取消' % result.get('issue_no'))
 
 
 def reverse_handler(params: Dict[str, Any],

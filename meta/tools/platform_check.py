@@ -205,8 +205,9 @@ def collect_actions() -> List[Dict[str, str]]:
 
     issues: List[Dict[str, str]] = []
     for declaration in declarations:
-        if declaration.is_generic:
+        if declaration.is_generic or declaration.is_service:
             # [P4-2] 无 handler = 通用执行器接管，必须能由 transitions 声明执行
+            # [P4-6] service 调用型声明无 handler_ref，service/method 由 loader 校验
             continue
         try:
             resolve_handler(declaration.handler_ref)

@@ -693,7 +693,12 @@ action_runtime:
         lines: {type: array}
 
   - action_ref: inventory_issue.submit
-    handler: meta.services.inventory_issue_actions:submit_handler
+    service: "meta.services.inventory_issue_service:InventoryIssueService"
+    method: submit
+    arg_map:
+      issue_id: "{id}"
+      actor: "{actor}"
+    success_message: "领料出库单 {issue_no} 已提交"
     description: "提交出库单（draft → submitted）"
     permission: inventory_issue:submit
     governance: audit
@@ -707,7 +712,13 @@ action_runtime:
         id: {type: integer}
 
   - action_ref: inventory_issue.approve
-    handler: meta.services.inventory_issue_actions:approve_handler
+    service: "meta.services.inventory_issue_service:InventoryIssueService"
+    method: approve
+    arg_map:
+      issue_id: "{id}"
+      approved_by: "{params.approved_by}"
+      actor: "{actor}"
+    success_message: "领料出库单 {issue_no} 已审批"
     description: "审批出库单（submitted → approved）"
     permission: inventory_issue:approve
     governance: audit
@@ -722,7 +733,12 @@ action_runtime:
         approved_by: {type: string}
 
   - action_ref: inventory_issue.issue
-    handler: meta.services.inventory_issue_actions:issue_handler
+    service: "meta.services.inventory_issue_service:InventoryIssueService"
+    method: issue
+    arg_map:
+      issue_id: "{id}"
+      actor: "{actor}"
+    success_message: "领料出库单 {issue_no} 已出库"
     description: "执行出库（approved → issued：过账 / 序列 / 分配回写 / 建卡，单事务幂等）"
     permission: inventory_issue:issue
     governance: audit
@@ -736,7 +752,12 @@ action_runtime:
         id: {type: integer}
 
   - action_ref: inventory_issue.close
-    handler: meta.services.inventory_issue_actions:close_handler
+    service: "meta.services.inventory_issue_service:InventoryIssueService"
+    method: close
+    arg_map:
+      issue_id: "{id}"
+      actor: "{actor}"
+    success_message: "领料出库单 {issue_no} 已关闭"
     description: "关闭出库单（issued → closed）"
     permission: inventory_issue:close
     governance: audit
@@ -750,7 +771,13 @@ action_runtime:
         id: {type: integer}
 
   - action_ref: inventory_issue.cancel
-    handler: meta.services.inventory_issue_actions:cancel_handler
+    service: "meta.services.inventory_issue_service:InventoryIssueService"
+    method: cancel
+    arg_map:
+      issue_id: "{id}"
+      remark: "{params.remark}"
+      actor: "{actor}"
+    success_message: "领料出库单 {issue_no} 已取消"
     description: "取消出库单（draft/submitted/approved → cancelled，分配解除指向）"
     permission: inventory_issue:cancel
     governance: audit
