@@ -1095,3 +1095,25 @@ return True
 
 **唯一未完成项**：G-C（确认管线统一），前提是管线支持视图对象的 `write_anchor` 与分支路由，
 建议作为下一份 spec 单独立项，不在本轮强行改造。
+
+#### 14.11 方案 A：确认骨架（2026-11-24）
+
+G-C 评估后选择低成本路径：**不统一视图/分支，只收口固定顺序**。
+
+新增 `meta/core/document_confirmation.py`（`Confirmation`）：
+`幂等回放 → 状态闸门 → 预检 → 事务（领域写入 → CAS 状态 → 事务内后置）→ 提交后副作用`。
+缺省 CAS 走 `TransitionService`，服务可注入自己的状态写入与领域异常（保留错误码/字段）。
+
+首批迁移（保持行为与事务边界不变）：
+
+| 服务 | 原重复段 | 迁移后 |
+|---|---|---|
+| `inventory_adjustment_service.post` | 幂等回放 + 状态闸门 + 事务 + TS CAS + 序列号登记（~30 行） | 全部走骨架，`after_write` 保留序列号顺序 |
+| `vendor_invoice_match_service.post` | 幂等回放 + 状态闸门 + 事务 + TS CAS + 期次生成（~25 行） | 全部走骨架，`after_write` 保留期次生成顺序 |
+
+**验证**：`test_document_confirmation.py` 6 passed；`test_inventory_adjustment_service.py` 17 passed；
+`test_serial_adjustment_count_posting.py` 7 passed；`test_vendor_invoice_schedule.py` 13 passed；
+`test_vendor_invoice_guard.py` 20 passed；`test_vendor_invoice_match_gaps.py` 15 passed。
+
+**边界不变**：视图对象 `write_anchor`、来源分支路由、跨单据编排仍由各服务负责；
+待出现第 3 个视图型确认单据或横切需求重复 ≥3 次时，再评估 G-C 立项。
