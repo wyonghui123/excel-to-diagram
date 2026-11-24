@@ -1405,11 +1405,17 @@ action_runtime:
 | B3 | `inspection`、`inspection_plan`、`service_request`、`change_request`、`engineering_change`、`transfer_shipment` | 低收益，按需 |
 
 **明确不迁**（只读消费行或非主子结构）：`vendor_invoice_match_service`、`purchase_pricing_service`、
-`stock_segment_service`、`inventory_posting_service`、`sales_order_*_service`（金额）、
-`purchase_order_guard_service`、`sourcing_service`、`demand_entry_service`、`project_overview_service`。
+`stock_segment_service`、`inventory_posting_service`、`sourcing_service`、`demand_entry_service`、
+`project_overview_service`。
+
+> 2026-11-24 修订：B2 落地时发现 `sales_order_*_service`（取价/金额/守卫）与
+> `purchase_order_guard_service` 的 `_load_line` 就是各域唯一的行读取入口，且都是固定列子集，
+> 已一并迁移（只换读口径，金额/校验/失败兜底逻辑零改动，见 §16.15–§16.16），故从"明确不迁"移除。
 
 **验收**：`FROM *_lines` 的服务文件数 34 → <20；每批对应测试文件全绿；
 `platform_check --table-const` 不新增 ERROR、WARN 不增；行对象 API 契约不变。
+**当前进度（2026-11-24）**：B1 + B2 完成后为 **31 个文件 / 80 处字面量**（基线 34 文件）；
+剩余多为 JOIN / 聚合 / UPDATE 与"明确不迁"清单，B3 为按需项。
 
 ### 16.4 本轮不做（二次确认）
 
