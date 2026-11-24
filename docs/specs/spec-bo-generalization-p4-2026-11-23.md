@@ -1668,4 +1668,20 @@ action_runtime:
   `test_purchase_contract_guard.py` 54 passed；`test_purchase_contract_doc_flow.py` 5 passed。
 - 下一步：`sales_contract`。
 
+### 16.20 实施记录：R2 B2 sales_contract（2026-11-24）— B2 收口
+
+- 唯一合同行读取在 `sales_contract_guard_service._load_contract_line`：
+  改为 `LineItems(self.ds, 'sales_contract').load_one(line_id, columns=<15 列>)`，
+  外层 `try/except` fail-open 保留；删除随之失效的 `CONTRACT_LINE_TABLE` 常量。
+- 保留：`_load_contract_previous`（合同头）、`_schedule_totals`（期次表，非行域）、
+  释放量计算与 JOIN 查询、行写入。
+- 验收：`test_sales_contract_guard.py` 39 passed。
+- **B2 完成**：`purchase_order` / `sales_order` / `sales_quotation` / `requisition` /
+  `purchase_contract` / `sales_contract` 六对象各自独立提交。B2 结论：
+  - 六个对象的读路径均已走 `LineItems`；父键差异统一用「读后显式别名」处理，
+    未改任何基类契约；
+  - 行金额、取价、校验、期次、步长编号（10 号步进 / 非数字行号过滤）全部保留，
+    未做语义改写；
+  - 失败兜底（guard 的 fail-open）逐个保留，未因迁移收紧或放宽。
+
 

@@ -47,6 +47,7 @@ import uuid
 from typing import Any, Dict, Optional
 
 from meta.core.doc_flow_schema import POOL_SALES_CONTRACT
+from meta.core.line_items import LineItems
 from meta.services.control_parameter_service import ControlParameterResolver
 
 logger = logging.getLogger(__name__)
@@ -58,7 +59,6 @@ ORDER_OBJECT = 'sales_order'
 ORDER_LINE_OBJECT = 'sales_order_line'
 
 CONTRACT_TABLE = 'sales_contracts'
-CONTRACT_LINE_TABLE = 'sales_contract_lines'
 CONTRACT_SCHEDULE_TABLE = 'sales_contract_schedules'
 ORDER_TABLE = 'sales_orders'
 ORDER_LINE_TABLE = 'sales_order_lines'
@@ -773,16 +773,16 @@ class SalesContractGuardService:
         if _is_blank(line_id):
             return None
         try:
-            rows = self.ds.query(
-                'SELECT id, contract_id, line_no, line_type_id, status, '
-                'contract_qty, min_release_qty, uom_id, unit_price, tax_code_id, '
-                'tax_rate_percent, line_from, line_to, measure, contract_amount '
-                'FROM %s WHERE id = ?' % CONTRACT_LINE_TABLE, [line_id])
+            return LineItems(self.ds, 'sales_contract').load_one(
+                line_id,
+                columns=('id, contract_id, line_no, line_type_id, status, '
+                         'contract_qty, min_release_qty, uom_id, unit_price, '
+                         'tax_code_id, tax_rate_percent, line_from, line_to, '
+                         'measure, contract_amount'))
         except Exception as exc:  # noqa: BLE001 - 查询失败 → fail-open
             logger.warning('[sales_contract_guard] 读取合同行 %s 失败: %s',
                            line_id, exc)
             return None
-        return rows[0] if rows else None
 
     def _load_contract_previous(self, contract_id: Any) -> Optional[Any]:
         """读取合同的 previous_contract_id（列不存在 / 查询失败 → None）。"""
