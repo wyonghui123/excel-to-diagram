@@ -1068,6 +1068,30 @@ return True
 **遗留（不在本轮范围）**：
 
 1. G-C 需前置「管线支持 `write_anchor` + 分支路由 + `post_commit`」；
-2. `document_approval_decision.py` 只剩 `withdraw_approval`（约 100 行），已无可迁移的决策动作；
-   如需彻底删除，应把它并入 `meta/core/task_withdraw.py`（唯一调用方），属命名整理、无功能收益；
+2. `document_approval_decision.py` 只剩 `withdraw_approval`（约 140 行）——**收尾结论：保持现状**。
+   它已是单一职责模块（任务撤回的单据回退），并入 `meta/core/task_withdraw.py` 只会把服务层逻辑
+   挪进 core，无功能收益、且会搅动撤回测试，不做；
 3. `platform_check --strict` 仍会因其他会话的 `location_class.yaml` / `inventory_lock.yaml` 报漂移，非本批引入。
+
+#### 14.10 收尾结论（2026-11-24）
+
+本轮 §14 通用化全部落地，累计删除 4 个 decision/专用服务模块：
+`purchase_contract_approval_decision`、`sales_contract_approval_decision`、
+`sales_quotation_approval_decision`，以及 `document_approval_decision` 的 approve/reject 段。
+审批类动作统一收敛为三种声明形态：
+
+| 形态 | 适用 | 落库方式 | 代表 |
+|---|---|---|---|
+| `approval_only` | 审批轴与状态轴正交（状态不变） | `MetaRepository.update_allowed` | `sales_quotation.approve` |
+| `transition + approval_status` | 有声明式状态边 | `apply_state` | `purchase_contract.approve` |
+| `framework_update + bo_status` | 守卫在服务层 | `bo_framework.execute('crud_update')` | `purchase_order.approve` |
+
+新增 BO / 新流程的起手成本：审批类动作不再写 Python，只需 `action_runtime` 声明 + （必要时）
+`transitions` 一条边；字段冻结/不可变由 `guards: state_field_immutability` 声明，服务层用
+`declarative_field_policy.field_policy()` 读同一份声明。
+
+**验证**：`test_purchase_order_schema.py` 12 passed、`test_purchase_order_fulfillment_service.py` 9 passed；
+其余批次证据见上表。
+
+**唯一未完成项**：G-C（确认管线统一），前提是管线支持视图对象的 `write_anchor` 与分支路由，
+建议作为下一份 spec 单独立项，不在本轮强行改造。
