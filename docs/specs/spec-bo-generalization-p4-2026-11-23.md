@@ -1293,3 +1293,141 @@ items.insert(parent_id, rows, audit=False)         # 补父键；行内已带 se
 - `test_doc_effect_declarations.py` 9 passed；`test_reversal_orchestrator.py` 9 passed；
   `python -m meta.tools.platform_check --transitions` **0 问题（0 ERROR）**。
 
+## 16. 第三轮通用化实施方案（2026-11-24，二次核验后定稿）
+
+### 16.1 二次核验：修正上一轮判断
+
+| 机制 | 实测现状 | 证据 |
+|---|---|---|
+| 通用动作执行器 | **已存在**（无 `handler` 即走 `generic_action`：transitions/审批/框架更新/copy_fields） | `meta/core/generic_action.py` 全文；`action_runtime_loader.py` L51-57 |
+| 动作声明采用率 | 116 条 `action_ref` 中 **106 条仍带 `handler`**，仅 ~10 条走通用执行器 | `meta/schemas/*.yaml` 计数 |
+| `service` 调用型声明 | **不存在**（YAML 中 0 条；`ALLOWED_ITEM_KEYS` 无该键） | `action_runtime_loader.py` L39-58 |
+| 行明细内核前提 | 22 个对象已声明 `document.line_object`，具备 `LineItems` 使用条件 | `meta/schemas/*.yaml` 22 处 |
+| 手写行 SQL | 34 个服务出现 `FROM *_lines`，其中含只读消费/跨对象，不能一概迁移 | `meta/services/*` 计数 |
+| 声明消费闸门 | 每个 YAML 键都已登记消费者，无死声明 | `meta/core/declaration_consumers.py` |
+
+结论修正三条：
+
+1. R1 缺的不是「执行器」，而是 **service 调用型声明** 与 **采用率**；纯状态动作已可零代码。
+2. 「handler 全部可删」不成立：动作是否有领域副作用决定归类，需逐动作判定（§16.2.1）。
+3. R2 的适用面不是 34 个服务，而是「已声明 `line_object` 且服务只做头下主子 CRUD」的子集（§16.3）。
+
+### 16.2 R1 动作声明化
+
+#### 16.2.1 三层判定（不新增白名单，按声明能力归类）
+
+| 层 | 动作特征 | 承载方式 | 判定标准 |
+|---|---|---|---|
+| A 纯声明 | 只改状态 / 审批投影 / 字面字段映射，无跨表副作用 | `transitions` + `generic_action`（`framework_update` / `approval_only` / `copy_fields`） | 服务方法体内除状态/字段 UPDATE 外无其他写 |
+| B 服务调用 | 有领域副作用（取号、过账、建单、冲销、跨表回写），但只是「取 id → 调服务方法 → 回执」 | 新增 `service` / `method` / `arg_map` / `error_map` 声明（§16.2.2） | 服务方法签名满足 `(id, **kwargs) -> dict` |
+| C 保留 handler | 入参整形、组织范围推导、多服务编排、特殊回执 | 现有 `handler:` 不变 | 不满足 A/B |
+
+以 `inventory_issue` 六个动作为例的逐项核验（`inventory_issue_service.py` L464-575）：
+
+| 动作 | 副作用 | 归类 |
+|---|---|---|
+| `submit` | 事务外取号 + 行非空校验 + 状态/version | B |
+| `approve` | 状态 + `approved_by` + version（无跨表写） | A 或 B（version 由谁递增需先定口径） |
+| `close` | 状态 + `closed_at` + version | B（`closed_at=now()` 不属字面入参映射） |
+| `cancel` | 状态 + remark + 分配解除指向（跨表） | B |
+| `issue` | 过账 + 序列 + 行/头 + 分配回写 + 建卡 | B（单事务领域编排） |
+| `create_from_allocation` | 入参整形 + 组织推导 + 建头建行 + attach_edge | C |
+
+结论：`version` 递增口径必须先统一。已核验 `meta/core/state_action.py` 只在动作入口做 CAS
+**校验**（`expected_version` 比对），**不做 +1**；现有服务在 `ds.update` 里手写 `version+1`。
+若 A 层接管写状态，必须显式声明 version 递增策略，否则乐观锁失效；B 层则保留服务内递增。
+**本轮以 B 层为主，A 层只做无 version 依赖的对象**。
+
+#### 16.2.2 B 层设计：service 调用型声明
+
+YAML 契约（只加键，不改 `actions[]` 的 path/permission）：
+
+```yaml
+action_runtime:
+  - action_ref: inventory_issue.issue
+    service: "meta.services.inventory_issue_service:InventoryIssueService"
+    method: issue
+    arg_map:
+      issue_id: "{id}"
+      actor: "{actor}"
+    error_map:
+      ISSUE_STATE_INVALID: "ISSUE_STATE_INVALID"
+    idempotent: true
+    governance: audit_scope
+```
+
+- **加载期**（`action_runtime_loader.py`）：
+  - `ALLOWED_ITEM_KEYS` 增 `service` / `method` / `arg_map` / `error_map`；
+  - 校验：`service` 与 `method` 必须成对；`service` 形如 `module:Class`（复用 `resolve_handler` 同一解析器）；
+    `method` 不得以 `_` 开头；`handler` 与 `service` 互斥；`arg_map` 占位符只允许 `{id}` / `{actor}` / `{run_as}` / `{params.<field>}`；
+  - 注册：解析为内置 handler 引用（如 `meta.core.service_action:invoke`）写入 `ActionMeta`，与现有注册表同构。
+- **运行期**（新增 `meta/core/service_action.py`）：
+  1. `inject_user_context` → `resolve_target_id`（复用 `action_kernel`）；
+  2. 实例化服务（构造签名统一为 `(data_source)`；数据源复用 `resolve_action_data_source`）；
+  3. 按 `arg_map` 组装 kwargs（只映射声明项，不透传整个 params）；
+  4. 调 `method(**kwargs)`；异常带 `.code` → `failure(str(exc), code)`，否则按 `error_map` 映射，仍未命中则原样抛出（500，不吞）；
+  5. 返回值经 `success(result, message=ui_hints)` 包装，**回执结构与现有 handler 一致**。
+- **边界**：服务方法必须是公开、幂等、自带事务；`service_action` 不开事务、不做补偿；
+  禁止声明 `method` 指向跨对象编排方法（跨对象仍需 C 层 handler）。
+- **单一事实**：动作语义仍由 `transitions` + `actions[]` 声明；`service` 只是「执行通道」，
+  不复制 from/to 状态——后者继续由 `transitions` 校验。
+
+#### 16.2.3 实施与验收
+
+| 步骤 | 内容 | 验收 |
+|---|---|---|
+| 1 | loader 增 4 键 + 校验 + 内置 handler 注册 | `test_standard_action_loader.py`、`test_action_declaration.py` + 新增非法声明用例 |
+| 2 | `meta/core/service_action.py` + 单测（成功/带 code 异常/未知异常/参数白名单） | 新测试文件全绿 |
+| 3 | 试点 `inventory_issue`：submit/close/cancel/issue/approve 改声明，删对应 handler | `test_inventory_issue_service.py` 24 passed；`test_action_dispatcher.py`、`test_generic_action.py` 全绿 |
+| 4 | 灰度 2–3 个对象，统计 handler 减少量 | 每对象 `*_actions.py` 行数下降 ≥60% |
+
+预期收益：182 个 handler 中预计 **60–100 个**可归 B 层；仅 `inventory_issue` 即 7 → 1，
+`inventory_issue_actions.py` 从 143 行（7 个 handler + 6 个私有辅助）压到 ~40 行。不承诺一次清空，按对象灰度。
+
+### 16.3 R2 LineItems 铺开
+
+**可迁判定**（同时满足）：① 对象声明 `document.line_object`；② 服务存在「按父键读行 / 插行 / 续号」；
+③ 行无独立状态机（有则保留行状态写，只迁读/插/序号）。
+
+**批次**：
+
+| 批次 | 对象/服务 | 风险 |
+|---|---|---|
+| B1 | `receipt`、`shipment`、`transfer_order`、`case`、`inventory_count` | 低（主子结构清晰） |
+| B2 | `purchase_order`、`sales_order`、`sales_quotation`、`requisition`、`purchase_contract`、`sales_contract` | 中（行校验/金额逻辑保留） |
+| B3 | `inspection`、`inspection_plan`、`service_request`、`change_request`、`engineering_change`、`transfer_shipment` | 低收益，按需 |
+
+**明确不迁**（只读消费行或非主子结构）：`vendor_invoice_match_service`、`purchase_pricing_service`、
+`stock_segment_service`、`inventory_posting_service`、`sales_order_*_service`（金额）、
+`purchase_order_guard_service`、`sourcing_service`、`demand_entry_service`、`project_overview_service`。
+
+**验收**：`FROM *_lines` 的服务文件数 34 → <20；每批对应测试文件全绿；
+`platform_check --table-const` 不新增 ERROR、WARN 不增；行对象 API 契约不变。
+
+### 16.4 本轮不做（二次确认）
+
+- `computed:` 铺开、确认管线合一（Confirmation × DocumentLifecycle）、纯作废 `void` 模式、
+  事件发送收口：保留结论，不实施（前者改动面大，后者需先定事件契约）。
+- 不拆 `import_export_service`（P5 结论不变）。
+- 不为展示用途新增无消费者的声明键（C1 闸门）。
+
+### 16.5 风险与回滚
+
+- **version 口径**：`state_action.py` 仅做 CAS 校验、不递增；A 层声明前必须显式定义递增策略，
+  同一动作只允许一处递增（B 层保留在服务内）。
+- **加载期严格性**：新键加入 `ALLOWED_ITEM_KEYS` 后，非法声明（缺 method、占位符越界、handler 与 service 并存）
+  必须在加载期报错，避免运行期 500。
+- **权限/组织范围**：`actions[]` 的 permission 与 `org_scope` 不变；`service_action` 不绕过 `governance: audit_scope`。
+- **回滚**：按对象回退 YAML 并将 handler 注册条目恢复；两类改动同批次提交，便于单点回滚。
+
+### 16.6 提交切分
+
+1. `feat(action-runtime): service 调用型声明（loader + service_action + 单测）`
+2. `refactor(inventory-issue): 动作改 service 声明，删 6 个 handler 样板`
+3. `refactor(<bo>): 动作灰度声明化`（每对象一提交）
+4. `refactor(<bo>): 行明细迁 LineItems`（每批一提交）
+
+每步验收命令：`python d:\filework\test.py --file <对应测试>` + `python -m meta.tools.platform_check --actions`
+（新增声明键后必须跑，确保注册表与 YAML 对齐）。
+
+
