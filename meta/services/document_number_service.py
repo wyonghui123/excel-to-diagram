@@ -7,19 +7,16 @@
 
 [Rule Convergence M1 2026-11-07] 对象 → 编号列 / 日期列 / 序列来源不再写死，
 统一读取各 BO YAML 的 `numbering` 声明（经 registry 加载；registry 未就绪时
-直接读取同名 schema 文件，保持同一真源）。
+经 ``declaration_loader`` 读取同名 schema 文件，保持同一真源）。
 """
 
 import os
 import re
 
-import yaml
+from meta.core.declaration_loader import load_declaration
 
 _SCHEMA_DIR = os.path.join(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'schemas')
-
-# 进程内声明缓存（仅用于 registry 未加载时的 YAML 直读路径）
-_numbering_cache = {}
 
 
 def _read_numbering(object_type):
@@ -30,20 +27,8 @@ def _read_numbering(object_type):
     if meta_obj is not None:
         return getattr(meta_obj, 'numbering', None) or None
 
-    if object_type in _numbering_cache:
-        return _numbering_cache[object_type]
-
-    config = None
-    path = os.path.join(_SCHEMA_DIR, '%s.yaml' % object_type)
-    if os.path.exists(path):
-        try:
-            with open(path, 'r', encoding='utf-8') as f:
-                data = yaml.safe_load(f) or {}
-            config = data.get('numbering') or None
-        except Exception:
-            config = None
-    _numbering_cache[object_type] = config
-    return config
+    declaration = load_declaration(object_type) or {}
+    return declaration.get('numbering') or None
 
 
 def get_numbering_map():

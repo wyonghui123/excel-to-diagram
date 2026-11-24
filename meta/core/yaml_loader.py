@@ -4093,7 +4093,9 @@ def parse_meta_object(data: Dict[str, Any], source_file: str = "") -> MetaObject
                 obj.hierarchy['path_field'] = derived_hierarchy_fields['path_field']
             if not obj.hierarchy.get('depth_field'):
                 obj.hierarchy['depth_field'] = derived_hierarchy_fields['depth_field']
-    
+
+    # [P4-3 R3-4] 保存加载期声明快照，供 declaration_loader 的 registry 优先读取。
+    obj.raw_declaration = data
     return obj
 
 

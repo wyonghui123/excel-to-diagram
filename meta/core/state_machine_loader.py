@@ -6,8 +6,8 @@
   · ``rules`` 中 ``type: state_transition`` 的迁移边（state_field / from_states / to_state）
 
 本模块只负责「把声明解析成有序状态图」，不执行副作用、不写库。
-registry 已加载时读 MetaObject；未加载（脚本 / 单测）时直接读同名 schema 文件，
-与 ``document_number_service._read_numbering`` 保持同一口径。
+registry 已加载时读 MetaObject；未加载（脚本 / 单测）时经
+``declaration_loader`` 读取同名 schema 文件（与取号同一入口）。
 
 口径:
   · ``transitions`` 按规则出现顺序构建（不排序），保证与旧常量逐项相等；
@@ -18,17 +18,10 @@ registry 已加载时读 MetaObject；未加载（脚本 / 单测）时直接读
 
 from __future__ import annotations
 
-import logging
-import os
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Tuple
 
-from meta.core import yaml_compat as yaml
-
-logger = logging.getLogger(__name__)
-
-_SCHEMA_DIR = os.path.join(
-    os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'schemas')
+from meta.core.declaration_loader import load_declaration
 
 _cache: Dict[Tuple[str, str], Optional['StateMachine']] = {}
 
@@ -74,14 +67,8 @@ def _declaration(object_type: str, state_field: str):
         ]
         return rules, state_codes, terminal_codes
 
-    path = os.path.join(_SCHEMA_DIR, '%s.yaml' % object_type)
-    if not os.path.exists(path):
-        return None
-    try:
-        with open(path, 'r', encoding='utf-8') as handle:
-            data = yaml.safe_load(handle) or {}
-    except Exception as exc:  # noqa: BLE001 - 读取失败按未声明处理
-        logger.warning('[state_machine] 读取 %s 失败: %s', path, exc)
+    data = load_declaration(object_type)
+    if data is None:
         return None
 
     from meta.core.yaml_loader import parse_state_transition
@@ -171,3 +158,5 @@ def get_state_machine(object_type: str,
 def reload() -> None:
     """清空进程内缓存（测试 / 热加载用）。"""
     _cache.clear()
+    from meta.core import declaration_loader
+    declaration_loader.clear_cache()

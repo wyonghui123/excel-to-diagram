@@ -1476,6 +1476,11 @@ class MetaObject:
     # 由 yaml_loader 校验并挂载；FieldPolicyEngine 经归一器复用，不另写判定。
     inline_field_policies: List[Any] = field(default_factory=list)
 
+    # [P4-3 R3-4] 加载期声明快照：declaration_loader 的 registry 优先读取来源。
+    # 不参与比较与打印，避免影响既有 dataclass 相等性 / 日志。
+    raw_declaration: Dict[str, Any] = field(
+        default_factory=dict, repr=False, compare=False)
+
     def __post_init__(self):
         """初始化时自动应用分类模板"""
         # 自动填充 category_config

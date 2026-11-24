@@ -1919,6 +1919,12 @@ python d:\filework\test.py --file meta/tests/test_number_sequence.py
 python d:\filework\test.py --file meta/tests/test_document_lifecycle.py
 ```
 
+> **已实施（2026-11-24）**：为让 `load_declaration` 真正「registry 优先」，
+> `MetaObject` 增加 `raw_declaration`（加载期快照，`repr=False/compare=False`），
+> 由 `parse_meta_object` 写入；未注册时读 YAML 并进程内缓存。
+> `state_machine_loader.reload()` 同时清空该缓存。新增
+> `meta/tests/test_declaration_loader.py`（3 条 L0 用例）。
+
 ### 18.5 R3-5 状态包装 7 处 → `apply_state`
 
 | 对象 | 文件:行 | 回归测试 |
