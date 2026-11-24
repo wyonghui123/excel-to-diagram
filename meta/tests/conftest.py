@@ -1354,16 +1354,45 @@ def _patch_create_app():
 
 # ─── pytest hooks ───
 
+# [TEST-LAYER 2026-11-24] 目录即分层: meta/tests/<layer>/ 是分层第一真源,
+# 文件名启发式只作兜底。根目录 1039 文件中约 439 个用 __file__ 推导项目根/数据目录,
+# 迁移前必须先改路径常量, 因此按域分批搬, 不在层目录内的仍走启发式。
+_LAYER_DIR_MARKERS = {
+    'declaration': (pytest.mark.unit,),
+    'unit': (pytest.mark.unit,),
+    'service': (pytest.mark.integration,),
+    'api': (pytest.mark.integration, pytest.mark.api),
+    'e2e': (pytest.mark.e2e,),
+}
+
+_TESTS_ROOT = os.path.dirname(os.path.abspath(__file__))
+
+
+def _layer_markers(filepath: str):
+    """按层目录返回应加的 marker; 不在层目录内返回空元组。"""
+    try:
+        rel = os.path.relpath(filepath, _TESTS_ROOT)
+    except ValueError:
+        return ()
+    parts = rel.replace('\\', '/').split('/')
+    if len(parts) < 2:
+        return ()
+    return _LAYER_DIR_MARKERS.get(parts[0], ())
+
 
 def pytest_collection_modifyitems(config, items):
     """
     自动为测试添加分层标记
-    
-    分层规则：
-    - unit: 纯逻辑测试，无外部依赖（文件名含 unit, engine, service, executor, validator）
-    - integration: 需要数据库或服务的集成测试（文件名含 integration, api, interceptor）
-    - e2e: 端到端测试（文件名含 e2e, 或在 tests/e2e/ 目录）
-    - slow: 慢速测试（文件名含 performance, concurrent, large_data）
+
+    分层规则（优先级从高到低）：
+    1. 显式 marker（文件内 pytestmark / @pytest.mark.*）——直接沿用
+    2. 层目录：meta/tests/<declaration|unit|service|api|e2e>/ 见 _LAYER_DIR_MARKERS
+    3. 文件名启发式（历史遗留，随迁移逐批减少）：
+       - slow: performance / concurrent / large_data
+       - e2e: 文件名含 e2e 或在 e2e/ 目录
+       - integration: api / interceptor / middleware / integration / service / comprehensive
+       - unit: unit / engine / executor / validator / evaluator / parser / builder / generator / resolver
+       - 兜底: integration
     """
     for item in items:
         filepath = str(item.fspath)
@@ -1383,7 +1412,15 @@ def pytest_collection_modifyitems(config, items):
             item.add_marker(pytest.mark.slow)
             item.add_marker(pytest.mark.integration)
             item.add_marker(pytest.mark.timeout(600))
-        elif 'e2e' in filename or '/e2e/' in filepath or '\\e2e\\' in filepath:
+            continue
+
+        layer_marks = _layer_markers(filepath)
+        if layer_marks:
+            for mark in layer_marks:
+                item.add_marker(mark)
+            continue
+
+        if 'e2e' in filename or '/e2e/' in filepath or '\\e2e\\' in filepath:
             item.add_marker(pytest.mark.e2e)
         elif any(kw in filename for kw in ['api', 'interceptor', 'middleware', 'integration',
                                             'service', 'comprehensive']):
