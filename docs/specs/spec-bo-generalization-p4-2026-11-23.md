@@ -1138,7 +1138,7 @@ G-C 评估后选择低成本路径：**不统一视图/分支，只收口固定�
 |---|---|---|
 | P1（本轮） | 表名 SSOT：`platform_check` 新增 `table_const` 闸门（存量入基线、新增 ERROR）；首个域 `inventory_adjustment` 改用 `MetadataResolver` | `--table-const` 0 ERROR；调整单测试全绿；基线只减不增 |
 | P2 | 行明细内核 `meta/core/line_items.py`：读行 / 读单行 / 取序号 / 插行（见 §15.4 收窄说明）；首个采用者 `inventory_adjustment` | 采用服务裸 SQL 减少且测试全绿 |
-| P3 | 确认家族声明化：`source_router` + 现有 `Confirmation`，先迁 `transfer_shipment.post` | 该域测试全绿、分支行为不变 |
+| P3 | 确认家族声明化：**不迁视图对象**（`transfer_shipment` 为 view + `write_anchor`，同 §14.3 G-C 结论）；改用 `consignment_settlement.issue/close` 作为 `Confirmation` 第三采用者 | 该域测试全绿、幂等回执与错误码不变 |
 | P4 | 动作 handler 再收口：`void/reverse` 复用 `reversal_profiles`，再评估 `close` | 每类动作声明化后 handler 数下降 |
 | P5（仅评估） | `import_export_service` 内部重复取证 | 输出评估结论，不排期 |
 

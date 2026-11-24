@@ -16,6 +16,7 @@ import logging
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
+from meta.core.document_confirmation import Confirmation
 from meta.core.meta_repository import MetaRepository
 from meta.core.tenant_sql_guard import apply_tenant_scope
 from meta.core.state_action import apply_state
@@ -58,6 +59,12 @@ def _num(value: Any) -> float:
 
 def _now() -> str:
     return datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+
+
+def _state_error(message: str, current: str) -> 'ConsignmentSettlementError':
+    """确认骨架的状态前提失败 → 保留既有 rule（错误码不变）。"""
+    return ConsignmentSettlementError(message, field_name='status',
+                                      rule=CONSIGN_STATE_INVALID)
 
 
 class ConsignmentSettlementError(ValueError):
@@ -286,59 +293,69 @@ class ConsignmentSettlementService:
     # ------------------------------------------------------------------
     # issue / close / confirm_supplier
     # ------------------------------------------------------------------
-    def issue(self, settlement_id: Any = None,
-              settlement_no: Any = None) -> Dict[str, Any]:
-        """草稿 → 已发布：汇总冻结到表头。重复发布幂等。"""
+    def _require_header(self, settlement_id: Any = None,
+                        settlement_no: Any = None) -> Dict[str, Any]:
         header = self._load_header(settlement_id, settlement_no)
         if not header:
             raise ConsignmentSettlementError(
                 '结算单不存在', field_name='settlement_id', rule=CONSIGN_INVALID)
-        header_id = _to_int(header.get('id'))
-        if header.get('status') == STATUS_ISSUED:
-            return self._summary(header, idempotent=True,
-                                 lines=self._load_lines(header_id))
-        if header.get('status') != STATUS_DRAFT:
-            raise ConsignmentSettlementError(
-                '仅草稿结算单可发布（当前 %s）' % header.get('status'),
-                field_name='status', rule=CONSIGN_STATE_INVALID)
-        lines = self._load_lines(header_id)
-        if not lines:
-            raise ConsignmentSettlementError(
-                '结算单没有行，不能发布', field_name='lines',
-                rule=CONSIGN_NO_CONSUMPTION)
+        return header
 
-        totals = self._totals(header_id)
-        now = _now()
-        with self.ds.transaction():
-            # [P4-0] 状态写入统一走 apply_state（目标状态来自声明）
-            self._apply_transition(
-                'issue', header,
-                extra_sets={'total_qty': totals['qty'],
-                            'total_amount': totals['amount'],
-                            'issued_at': now})
+    def _confirmation(self, settlement_id: Any, settlement_no: Any,
+                      to_status: str, *, from_status, action: str,
+                      effect, precheck=None) -> Confirmation:
+        """[P3] 确认家族统一骨架：幂等回放 → 状态闸门 → 预检 → 事务 → 状态写入。"""
+        return Confirmation(
+            ds=self.ds,
+            record_id=settlement_id if settlement_id is not None else settlement_no,
+            to_status=to_status,
+            load=lambda: self._require_header(settlement_id, settlement_no),
+            from_status=from_status,
+            replay=lambda row: self._summary(
+                row, idempotent=True,
+                lines=self._load_lines(_to_int(row.get('id')))),
+            precheck=precheck,
+            apply_status=effect,
+            action=action,
+            error=_state_error,
+        )
 
-        header = self._load_header(header_id)
+    def issue(self, settlement_id: Any = None,
+              settlement_no: Any = None) -> Dict[str, Any]:
+        """草稿 → 已发布：汇总冻结到表头。重复发布幂等。"""
+        def precheck(row: Dict[str, Any]) -> Dict[str, Any]:
+            header_id = _to_int(row.get('id'))
+            if not self._load_lines(header_id):
+                raise ConsignmentSettlementError(
+                    '结算单没有行，不能发布', field_name='lines',
+                    rule=CONSIGN_NO_CONSUMPTION)
+            return {'totals': self._totals(header_id)}
+
+        outcome = self._confirmation(
+            settlement_id, settlement_no, STATUS_ISSUED,
+            from_status=(STATUS_DRAFT,), action='issue', precheck=precheck,
+            effect=lambda row, context: self._apply_transition(
+                'issue', row,
+                extra_sets={'total_qty': context['totals']['qty'],
+                            'total_amount': context['totals']['amount'],
+                            'issued_at': _now()})).run()
+        if outcome.replayed:
+            return outcome.payload
+        header = self._load_header(_to_int(outcome.row.get('id')))
         logger.info('[consignment] 发布结算单 %s', header.get('settlement_no'))
-        return self._summary(header, idempotent=False, lines=lines)
+        return self._summary(header, idempotent=False,
+                             lines=self._load_lines(_to_int(header.get('id'))))
 
     def close(self, settlement_id: Any = None,
               settlement_no: Any = None) -> Dict[str, Any]:
         """已发布 → 已关闭（写 updated_at）。"""
-        header = self._load_header(settlement_id, settlement_no)
-        if not header:
-            raise ConsignmentSettlementError(
-                '结算单不存在', field_name='settlement_id', rule=CONSIGN_INVALID)
-        header_id = _to_int(header.get('id'))
-        if header.get('status') == STATUS_CLOSED:
-            return self._summary(header, idempotent=True,
-                                 lines=self._load_lines(header_id))
-        if header.get('status') != STATUS_ISSUED:
-            raise ConsignmentSettlementError(
-                '仅已发布结算单可关闭（当前 %s）' % header.get('status'),
-                field_name='status', rule=CONSIGN_STATE_INVALID)
-        with self.ds.transaction():
-            # [P4-0] 状态写入统一走 apply_state（目标状态来自声明）
-            self._apply_transition('close', header)
+        outcome = self._confirmation(
+            settlement_id, settlement_no, STATUS_CLOSED,
+            from_status=(STATUS_ISSUED,), action='close',
+            effect=lambda row, context: self._apply_transition('close', row)).run()
+        if outcome.replayed:
+            return outcome.payload
+        header_id = _to_int(outcome.row.get('id'))
         header = self._load_header(header_id)
         return self._summary(header, idempotent=False,
                              lines=self._load_lines(header_id))
