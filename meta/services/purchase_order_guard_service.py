@@ -15,6 +15,7 @@ from datetime import datetime
 from typing import Any, Dict, List, Optional
 
 from meta.core.doc_flow_schema import DOC_FLOW_CONSUMED_VIEW, POOL_BILLING
+from meta.core.declarative_field_policy import field_policy
 from meta.core.exceptions import StateMachineViolationError
 from meta.core.state_machine_guard import check_declared_state_transition
 from meta.services.sales_order_amount_service import SalesOrderAmountService, _as_float
@@ -58,13 +59,21 @@ TASK_TABLE = 'project_tasks'
 TASK_TYPE_ACTIVITY = 'activity'
 TASK_STATUSES = ('planned', 'in_progress')
 
+#: [G-D 2026-11-24] 状态字段冻结参数唯一真源 = purchase_order.yaml 的 guards 声明
+_ORDER_POLICY = field_policy('purchase_order')
+_IMMUTABLE_UNLESS = str(_ORDER_POLICY.get('immutable_unless') or 'draft')
+_FROZEN_WHEN = tuple(
+    _ORDER_POLICY.get('frozen_when') or ('confirmed', 'closed', 'cancelled'))
 #: 确认后冻结的头字段（R-PO-7）
-_ORDER_FROZEN_FIELDS = ('exchange_rate', 'exchange_rate_type', 'exchange_rate_date')
-#: 确认后冻结的行字段（R-PO-7）
+_ORDER_FROZEN_FIELDS = tuple(
+    _ORDER_POLICY.get('frozen_fields')
+    or ('exchange_rate', 'exchange_rate_type', 'exchange_rate_date'))
+#: 确认后冻结的行字段（R-PO-7；行状态与头状态不同口径，保持本地声明）
 _LINE_FROZEN_FIELDS = ('unit_price', 'tax_rate_percent', 'tax_code_id')
 #: 离开草稿后不可改的头字段（R-PO-2 / R-PO-6）
-_ORDER_IMMUTABLE_FIELDS = (
-    'order_no', 'document_type_id', 'currency_id', 'supplier_party_id')
+_ORDER_IMMUTABLE_FIELDS = tuple(
+    _ORDER_POLICY.get('immutable_fields')
+    or ('order_no', 'document_type_id', 'currency_id', 'supplier_party_id'))
 #: 分配载体（M3 至少三种，见 spec §9）
 ALLOCATION_TARGET_BOS = ('purchase_order', 'transfer_order', 'work_order')
 #: 计划行删除只允许 planned
@@ -219,14 +228,14 @@ class PurchaseOrderGuardService:
                     '采购订单号生成后不可修改',
                     field_name='order_no', rule='PO_ORDER_NO_IMMUTABLE')
             # R-PO-2：离开草稿后关键字段不可改
-            if old_status != 'draft':
+            if old_status != _IMMUTABLE_UNLESS:
                 for field in _ORDER_IMMUTABLE_FIELDS:
                     if _changed(data, old, field):
                         raise PurchaseOrderGuardError(
                             '单据已离开草稿，字段 {0} 不可修改'.format(field),
                             field_name=field, rule='PO_FIELD_IMMUTABLE')
             # R-PO-7：确认后冻结汇率
-            if old_status in ('confirmed', 'closed', 'cancelled'):
+            if old_status in _FROZEN_WHEN:
                 for field in _ORDER_FROZEN_FIELDS:
                     if _changed(data, old, field):
                         raise PurchaseOrderGuardError(

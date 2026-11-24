@@ -250,6 +250,18 @@ guards:
       label: 采购订单
       rule: PO_DELETE_ONLY_DRAFT
 
+  # [G-D 2026-11-24] 状态驱动字段冻结（声明唯一真源；purchase_order_guard_service 同源读取）
+  - name: state_field_immutability
+    actions: [crud_update]
+    params:
+      status_field: status
+      immutable_unless: draft
+      immutable_fields: [order_no, document_type_id, currency_id, supplier_party_id]
+      immutable_rule: PO_FIELD_IMMUTABLE
+      frozen_when: [confirmed, closed, cancelled]
+      frozen_fields: [exchange_rate, exchange_rate_type, exchange_rate_date]
+      frozen_rule: PO_FROZEN_AFTER_CONFIRM
+
 fields:
   - id: id
     name: ID

@@ -171,3 +171,61 @@ def test_interceptor_scopes_by_declaration():
 
     assert interceptor.should_execute(ctx('crud_create')) is True
     assert interceptor.should_execute(ctx('crud_delete')) is False
+
+
+# ── [G-D 2026-11-24] state_field_immutability：声明驱动的字段冻结 ──────
+
+
+def _run_field_guard(old_data, params, declaration_params):
+    from meta.core.guard_registry import GuardContext, resolve
+
+    context = GuardContext(
+        object_id='purchase_order',
+        action='crud_update',
+        params=params,
+        old_data=old_data,
+        declaration={'name': 'state_field_immutability',
+                     'params': declaration_params},
+    )
+    return resolve(['state_field_immutability'])[0](context)
+
+
+def test_state_field_guard_blocks_immutable_after_draft():
+    result = _run_field_guard(
+        {'status': 'confirmed', 'currency_id': 1},
+        {'currency_id': 2},
+        {'immutable_unless': 'draft', 'immutable_fields': ['currency_id']})
+
+    assert result.ok is False
+    assert result.field_name == 'currency_id'
+
+
+def test_state_field_guard_allows_immutable_in_draft():
+    result = _run_field_guard(
+        {'status': 'draft', 'currency_id': 1},
+        {'currency_id': 2},
+        {'immutable_unless': 'draft', 'immutable_fields': ['currency_id']})
+
+    assert result.ok is True
+
+
+def test_state_field_guard_blocks_frozen_fields():
+    result = _run_field_guard(
+        {'status': 'confirmed', 'exchange_rate': 7.1},
+        {'exchange_rate': 7.2},
+        {'frozen_when': ['confirmed', 'closed'],
+         'frozen_fields': ['exchange_rate']})
+
+    assert result.ok is False
+    assert result.field_name == 'exchange_rate'
+
+
+def test_field_policy_reads_purchase_order_yaml():
+    from meta.core import declarative_field_policy
+
+    policy = declarative_field_policy.field_policy('purchase_order')
+
+    assert policy['immutable_unless'] == 'draft'
+    assert policy['frozen_when'] == ['confirmed', 'closed', 'cancelled']
+    assert 'exchange_rate' in policy['frozen_fields']
+
