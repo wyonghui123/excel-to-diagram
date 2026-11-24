@@ -21,6 +21,7 @@ import logging
 from datetime import date, datetime
 from typing import Any, Dict, List, Optional
 
+from meta.core.document_confirmation import Confirmation
 from meta.core.interceptors.permission_interceptor import PermissionDenied
 from meta.core.transition_service import TransitionConflict, TransitionService
 from meta.services.control_parameter_service import ControlParameterResolver
@@ -207,87 +208,115 @@ class InventoryAdjustmentService:
     def post(self, adjustment_id: Any,
              bypass_posting_block: bool = False,
              user_info: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
-        header = self._load(adjustment_id)
-        status = header['status']
-        if status == STATUS_POSTED:
-            # FR-010：同一调整单重复 post 幂等返回 created=0，余额不变
-            existing = self.ds.query(
-                'SELECT id FROM %s WHERE source_event_key = ?' % TX_TABLE,
-                ['adjustment:%s' % header['adjustment_no']])
-            return {'adjustment_id': header['id'],
-                    'adjustment_no': header['adjustment_no'],
-                    'status': STATUS_POSTED,
-                    'created': 0,
-                    'existing': len(existing),
-                    'transactions': [row['id'] for row in existing]}
-        if status in (STATUS_REVERSED, STATUS_CANCELLED):
-            raise InventoryError(
-                INV_DOC_POSTED_LOCKED,
-                '单据已红冲/取消，不可过账',
-                {'adjustment_id': adjustment_id, 'status': status})
-        require_release = self._param_bool(PARAM_RELEASE_REQUIRED, True,
-                                           header.get('org_id'))
-        if status == STATUS_DRAFT and require_release:
-            raise InventoryError(
-                INV_ADJ_RELEASE_REQUIRED,
-                '调整单需先下达（release）才能过账',
-                {'adjustment_id': adjustment_id})
-        if status not in (STATUS_DRAFT, STATUS_RELEASED):
-            raise InventoryError(
-                INV_ADJ_STATE_INVALID, '当前状态不可过账: %s' % status,
-                {'adjustment_id': adjustment_id, 'status': status})
-        if not self.guard.posting_enabled():
-            raise InventoryError(INV_POSTING_DISABLED,
-                                 '库存过账开关已关闭，禁止过账')
-        self._assert_initialization_window(
-            header['adjustment_type'], header.get('org_id'),
-            header.get('posting_date'))
+        prepared: Dict[str, Any] = {}
 
-        lines = self._load_lines(adjustment_id)
-        self._validate_lines(header, lines)
-        serial_ready = self._serial_ready()
-        if serial_ready:
-            self._precheck_serials(header['id'])
-        # [QUALITY 2026-11-22] 状态转移转「可用」前置授权（§17.11.3）
-        if header.get('adjustment_type') == TYPE_STATUS_TRANSFER:
-            self._assert_release_authorized(header, lines, user_info)
-        entries = self._build_entries(header, lines, user_info)
-        source = {
-            'source_doc_type': 'inventory_adjustment',
-            'source_doc_id': header['id'],
-            'source_doc_no': header['adjustment_no'],
-            'source_event_key': 'adjustment:%s' % header['adjustment_no'],
-            'transaction_date': header.get('posting_date') or _today(),
-            'created_by': _user_name(user_info),
-            'remark': header.get('reason_text'),
-        }
+        def precheck(row: Dict[str, Any]) -> Dict[str, Any]:
+            status = row['status']
+            if status in (STATUS_REVERSED, STATUS_CANCELLED):
+                raise InventoryError(
+                    INV_DOC_POSTED_LOCKED,
+                    '单据已红冲/取消，不可过账',
+                    {'adjustment_id': adjustment_id, 'status': status})
+            require_release = self._param_bool(PARAM_RELEASE_REQUIRED, True,
+                                               row.get('org_id'))
+            if status == STATUS_DRAFT and require_release:
+                raise InventoryError(
+                    INV_ADJ_RELEASE_REQUIRED,
+                    '调整单需先下达（release）才能过账',
+                    {'adjustment_id': adjustment_id})
+            if status not in (STATUS_DRAFT, STATUS_RELEASED):
+                raise InventoryError(
+                    INV_ADJ_STATE_INVALID, '当前状态不可过账: %s' % status,
+                    {'adjustment_id': adjustment_id, 'status': status})
+            if not self.guard.posting_enabled():
+                raise InventoryError(INV_POSTING_DISABLED,
+                                     '库存过账开关已关闭，禁止过账')
+            self._assert_initialization_window(
+                row['adjustment_type'], row.get('org_id'),
+                row.get('posting_date'))
 
-        with self.ds.transaction():
-            result = self.posting.post(
-                entries, source, allow_non_unrestricted=True,
+            lines = self._load_lines(adjustment_id)
+            self._validate_lines(row, lines)
+            serial_ready = self._serial_ready()
+            if serial_ready:
+                self._precheck_serials(row['id'])
+            # [QUALITY 2026-11-22] 状态转移转「可用」前置授权（§17.11.3）
+            if row.get('adjustment_type') == TYPE_STATUS_TRANSFER:
+                self._assert_release_authorized(row, lines, user_info)
+            prepared['serial_ready'] = serial_ready
+            return {
+                'entries': self._build_entries(row, lines, user_info),
+                'source': {
+                    'source_doc_type': 'inventory_adjustment',
+                    'source_doc_id': row['id'],
+                    'source_doc_no': row['adjustment_no'],
+                    'source_event_key': 'adjustment:%s' % row['adjustment_no'],
+                    'transaction_date': row.get('posting_date') or _today(),
+                    'created_by': _user_name(user_info),
+                    'remark': row.get('reason_text'),
+                },
+            }
+
+        def work(row: Dict[str, Any], context: Dict[str, Any]):
+            return self.posting.post(
+                context['entries'], context['source'],
+                allow_non_unrestricted=True,
                 allow_blocked_batch=True,
                 bypass_posting_block=bypass_posting_block)
+
+        def apply_status(row: Dict[str, Any], context) -> None:
             # [P3-2b] 状态写入统一走 TransitionService（CAS 从读取时的状态）
             try:
                 TransitionService(self.ds, 'inventory_adjustment', ADJ_TABLE).apply(
-                    'post', header['id'], from_state=status,
+                    'post', row['id'], from_state=row['status'],
                     to_state=STATUS_POSTED,
                     extra_sets={'posted_by': _user_name(user_info),
                                 'posted_at': _now()})
             except TransitionConflict as error:
                 raise InventoryError(
                     INV_ADJ_STATE_INVALID, str(error),
-                    {'adjustment_id': adjustment_id, 'status': status}
+                    {'adjustment_id': adjustment_id, 'status': row['status']}
                 ) from error
-            if serial_ready:
-                self._register_serials(header['id'])
 
-        logger.info(
-            '[inventory-adjustment] post id=%s no=%s created=%s existing=%s',
-            header['id'], header['adjustment_no'], result.get('created'),
-            len(result.get('existing') or []))
-        return {'adjustment_id': header['id'],
-                'adjustment_no': header['adjustment_no'],
+        def after_commit(row: Dict[str, Any], result) -> None:
+            logger.info(
+                '[inventory-adjustment] post id=%s no=%s created=%s existing=%s',
+                row['id'], row['adjustment_no'], result.get('created'),
+                len(result.get('existing') or []))
+
+        def replay(row: Dict[str, Any]) -> Dict[str, Any]:
+            # FR-010：同一调整单重复 post 幂等返回 created=0，余额不变
+            existing = self.ds.query(
+                'SELECT id FROM %s WHERE source_event_key = ?' % TX_TABLE,
+                ['adjustment:%s' % row['adjustment_no']])
+            return {'adjustment_id': row['id'],
+                    'adjustment_no': row['adjustment_no'],
+                    'status': STATUS_POSTED,
+                    'created': 0,
+                    'existing': len(existing),
+                    'transactions': [item['id'] for item in existing]}
+
+        outcome = Confirmation(
+            self.ds, adjustment_id, STATUS_POSTED,
+            lambda: self._load(adjustment_id),
+            replay=replay,
+            precheck=precheck,
+            work=work,
+            apply_status=apply_status,
+            after_write=lambda row, result: (
+                self._register_serials(row['id'])
+                if prepared.get('serial_ready') else None),
+            after_commit=after_commit,
+            error=lambda message, current: InventoryError(
+                INV_ADJ_STATE_INVALID, message,
+                {'adjustment_id': adjustment_id, 'status': current}),
+        ).run()
+
+        if outcome.replayed:
+            return outcome.payload
+        row, result = outcome.row, outcome.work
+        return {'adjustment_id': row['id'],
+                'adjustment_no': row['adjustment_no'],
                 'status': STATUS_POSTED,
                 'created': result.get('created', 0),
                 'existing': len(result.get('existing') or []),

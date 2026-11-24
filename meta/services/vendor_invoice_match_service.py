@@ -43,6 +43,7 @@ from typing import Any, Dict, List, Optional
 from meta.core.doc_flow_attach import attach_edge
 from meta.core.doc_flow_reversal import red_ink_edge, reverse_edge
 from meta.core.doc_flow_schema import POOL_AP_MATCH, POOL_BILLING
+from meta.core.document_confirmation import Confirmation
 from meta.core.rounding import normalize_decimals, round_amount
 from meta.core.tenant_sql_guard import apply_tenant_scope, tenant_condition
 from meta.core.transition_service import TransitionConflict, TransitionService
@@ -847,22 +848,15 @@ class VendorInvoiceMatchService:
 
     def post(self, invoice_id: Any, *, user_name: str = 'system') -> Dict[str, Any]:
         """submitted → posted：写 billing + ap_match 边（贷项/取消单写红字冲减）。"""
-        header = self._require_header(invoice_id)
-        if header.get('status') == STATUS_POSTED:
-            return {'invoice_id': _int(invoice_id), 'status': STATUS_POSTED,
-                    'match_status': header.get('match_status'), 'already_posted': True}
-        if header.get('status') != STATUS_SUBMITTED:
-            raise VendorInvoiceError(
-                '只有已提交的发票可过账，当前: {0}'.format(header.get('status')),
-                'VI_STATE_INVALID', 'status')
 
-        lines = self._load_lines(invoice_id)
-        if not lines:
-            raise VendorInvoiceError('采购发票至少需要一行明细', 'VI_EMPTY', 'lines')
-        self._validate_exchange_rate(header)
+        def precheck(header: Dict[str, Any]) -> Dict[str, Any]:
+            lines = self._load_lines(invoice_id)
+            if not lines:
+                raise VendorInvoiceError('采购发票至少需要一行明细', 'VI_EMPTY', 'lines')
+            self._validate_exchange_rate(header)
+            return {'lines': lines}
 
-        # BEGIN IMMEDIATE（R-VI-18）：事务内重算剩余量后再写边
-        with self.ds.transaction():
+        def work(header: Dict[str, Any], context: Dict[str, Any]):
             result = self.match(invoice_id, user_name=user_name)
             match_status = result.get('match_status')
             if match_status not in (MATCH_MATCHED, MATCH_OVERRIDDEN):
@@ -879,10 +873,13 @@ class VendorInvoiceMatchService:
                         header.get('supplier_invoice_no'), duplicate.get('invoice_no')),
                     'VI_DUPLICATE', 'supplier_invoice_no')
 
-            normalized = [self._normalize_line_anchors(header, line) for line in lines]
+            normalized = [self._normalize_line_anchors(header, line)
+                          for line in context['lines']]
             self._validate_return_credit_limit(header, normalized)
             self._write_edges(header, normalized)
+            return {'match_status': match_status, 'lines': context['lines']}
 
+        def apply_status(header: Dict[str, Any], context) -> None:
             # [P3-2b] 表头状态写入统一走 TransitionService（guard → CAS）；
             # posting_date 沿用原 COALESCE 语义：已存在则保持。
             posting_date = (header.get('posting_date')
@@ -890,15 +887,37 @@ class VendorInvoiceMatchService:
             self._apply_header_transition(header, 'post', STATUS_POSTED,
                                           {'posting_date': posting_date})
 
-            # AP Payment Plan（R-VI-34~37）：过账即按期次生成；红字/取消单跳过
-            self._generate_schedules(header, lines)
+        def after_commit(header: Dict[str, Any], result) -> None:
+            self._audit(invoice_id, 'post', user_name=user_name,
+                        extra={'match_status': result['match_status'],
+                               'document_category': header.get('document_category')})
 
-        self._audit(invoice_id, 'post', user_name=user_name,
-                    extra={'match_status': match_status, 'document_category': header.get('document_category')})
+        outcome = Confirmation(
+            self.ds, invoice_id, STATUS_POSTED,
+            lambda: self._require_header(invoice_id),
+            from_status=(STATUS_SUBMITTED,),
+            replay=lambda header: {
+                'invoice_id': _int(invoice_id), 'status': STATUS_POSTED,
+                'match_status': header.get('match_status'),
+                'already_posted': True},
+            precheck=precheck,
+            work=work,
+            apply_status=apply_status,
+            # AP Payment Plan（R-VI-34~37）：过账即按期次生成；红字/取消单跳过
+            after_write=lambda header, result: self._generate_schedules(
+                header, result.get('lines')),
+            after_commit=after_commit,
+            error=lambda message, current: VendorInvoiceError(
+                '只有已提交的发票可过账，当前: {0}'.format(current),
+                'VI_STATE_INVALID', 'status'),
+        ).run()
+
+        if outcome.replayed:
+            return outcome.payload
         return {
             'invoice_id': _int(invoice_id),
             'status': STATUS_POSTED,
-            'match_status': match_status,
+            'match_status': outcome.work['match_status'],
         }
 
     def cancel(self, invoice_id: Any, *, user_name: str = 'system') -> Dict[str, Any]:
