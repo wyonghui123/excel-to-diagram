@@ -55,7 +55,8 @@ from typing import Any, List, Optional
 
 from flask import g, jsonify, request
 
-from meta.core.error_codes import ALL_CODES, ERROR_HTTP_STATUS
+from meta.core.error_codes import ALL_CODES
+from meta.core.error_mapping import KNOWN_HTTP_STATUS
 from meta.core.platform_flags import OFF, STRICT, contract_mode
 
 logger = logging.getLogger(__name__)
@@ -228,14 +229,15 @@ def error_response(
            errors?: any, messages?: any, details?: any, request_id: str}
 
     - `code` 为历史字段；`error_code` 为统一契约字段，两者同值输出。
-    - `status` 缺省时按 error_codes.ERROR_HTTP_STATUS 推导，未知码回落 400。
+    - `status` 缺省时按 `error_mapping.KNOWN_HTTP_STATUS`（平台码 ∪ 领域码）推导，
+      未知码回落 400。
     - `errors` 为字段级错误数组（ValidationDetail.to_dict() 结构）。
     - `messages` 为统一 Message DTO 数组（FR-14），前端优先消费。
     - `details` 由调用方决定内容；技术细节（堆栈等）仅在非生产环境传入。
     """
     final_code = error_code or code
     if status is None:
-        status = ERROR_HTTP_STATUS.get(final_code, 400) if final_code else 400
+        status = KNOWN_HTTP_STATUS.get(final_code, 400) if final_code else 400
 
     response = {
         'success': False,

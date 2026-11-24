@@ -7,7 +7,8 @@
 约定：
 - 任何 HTTP 错误都返回 JSON：``{success: false, message, code, error_code,
   errors?, details?, request_id}``
-- 未捕获异常一律 ``internal_error`` + 500，不向客户端泄露 ``str(e)``；
+- 已登记领域错误（``code`` 在 ``error_mapping.KNOWN_HTTP_STATUS`` 内）按声明状态
+  输出；其余未捕获异常一律 ``internal_error`` + 500，不向客户端泄露 ``str(e)``；
   ``details``（异常类型 / 堆栈）仅非生产环境输出。
 - ``PLATFORM_ERROR_CONTRACT_MODE=off`` 时回滚为旧式
   ``{success: false, error, message, status_code}``。
@@ -21,6 +22,7 @@ from werkzeug.exceptions import HTTPException
 
 from meta.api._response_contract import error_response
 from meta.core.error_codes import ErrorCode, HTTP_TO_ERROR_CODE
+from meta.core.error_mapping import KNOWN_HTTP_STATUS
 from meta.core.message_registry import t
 from meta.core.platform_flags import OFF, STRICT, error_contract_mode
 
@@ -126,6 +128,39 @@ def _build_http_exception_response(exc: HTTPException):
     return error_response(message, error_code=error_code, status=status, details=details)
 
 
+def _build_domain_response(exc: Exception):
+    """已登记领域错误 → 声明的 HTTP 状态；未登记返回 None（继续 500 兜底）。
+
+    [R3-2] 只认 `error_mapping.KNOWN_HTTP_STATUS` 内的码：
+    - 实例显式 `http_status` 优先（用 `__dict__` 判断，类默认值不得绕过登记表）；
+    - 4xx 不输出 details；5xx 仅在非生产输出异常类型（不含堆栈）。
+    """
+    code = str(getattr(exc, 'code', '') or '')
+    if not code or code not in KNOWN_HTTP_STATUS:
+        return None
+    message = getattr(exc, 'message', '')
+    if not message:
+        return None
+    status = int(exc.__dict__.get('http_status') or KNOWN_HTTP_STATUS[code])
+
+    log = logger.error if status >= 500 else logger.info
+    log(
+        "[error-handler] %s %s -> %s %s (%s)",
+        request.method, request.path, status, type(exc).__name__, code,
+        exc_info=exc if status >= 500 else None,
+    )
+    _observe_error(status, code)
+
+    if error_contract_mode() == OFF:
+        return _legacy_response(status, type(exc).__name__, message)
+
+    details = None
+    if status >= 500 and not is_production() and error_contract_mode() != STRICT:
+        details = {'exception': type(exc).__name__}
+    return error_response(message, error_code=code, status=status,
+                          details=details)
+
+
 def _build_unhandled_response(exc: Exception):
     logger.error(
         "[error-handler] 未捕获异常 %s %s -> %s",
@@ -162,4 +197,7 @@ def register_error_handlers(app) -> None:
     def handle_unhandled_exception(exc):
         if isinstance(exc, HTTPException):
             return _build_http_exception_response(exc)
+        domain = _build_domain_response(exc)
+        if domain is not None:
+            return domain
         return _build_unhandled_response(exc)

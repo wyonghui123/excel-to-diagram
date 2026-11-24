@@ -21,6 +21,21 @@ def test_unknown_code_falls_back_to_500():
     assert http_status_for('NOT_REGISTERED_CODE') == 500
 
 
+def test_domain_code_returns_declared_status():
+    assert http_status_for('E_VERSION_CONFLICT') == 412
+    assert http_status_for('E_TRANSITION_GATE_FAILED') == 409
+    assert http_status_for('DOCUMENT_NUMBER_UNAVAILABLE') == 503
+
+
+def test_bo_table_does_not_duplicate_platform_codes():
+    from meta.core.error_codes import ERROR_HTTP_STATUS
+    from meta.core.error_mapping import BO_HTTP_STATUS
+
+    duplicated = set(BO_HTTP_STATUS) & set(ERROR_HTTP_STATUS)
+    assert not duplicated, '领域码表重复声明平台码: {0}'.format(
+        sorted(duplicated))
+
+
 def test_all_service_codes_are_mapped():
     found = collect_service_codes(SERVICES_DIR)
     assert found, '扫描结果不应为空'

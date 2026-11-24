@@ -19,6 +19,7 @@ from meta.api._response_contract import (
     error_response,
     normalize_error_code,
 )
+from meta.core.bo_error import BoDomainError
 from meta.core.error_codes import ALL_CODES, ERROR_HTTP_STATUS, ErrorCode
 from meta.core.error_handlers import register_error_handlers
 from meta.core.platform_flags import ENV_ERROR_CONTRACT
@@ -64,6 +65,14 @@ def _app() -> Flask:
     @app.route('/manual')
     def _manual():
         return error_response('参数不对', error_code='data_invalid')
+
+    @app.route('/domain-error')
+    def _domain_error():
+        raise BoDomainError('版本冲突', code='E_VERSION_CONFLICT')
+
+    @app.route('/domain-unknown')
+    def _domain_unknown():
+        raise BoDomainError('内部细节 secret', code='E_NOT_REGISTERED')
 
     return app
 
@@ -182,3 +191,40 @@ def test_off_mode_rolls_back_to_legacy_shape(monkeypatch):
 ])
 def test_normalize_error_code_aliases(raw, expected):
     assert normalize_error_code(raw) == expected
+
+
+def test_domain_error_uses_declared_status(client):
+    resp = client.get('/domain-error')
+    body = resp.get_json()
+
+    assert resp.status_code == 412
+    assert body['success'] is False
+    assert body['error_code'] == 'E_VERSION_CONFLICT'
+    assert body['code'] == 'E_VERSION_CONFLICT'
+    assert body['message'] == '版本冲突'
+    assert 'details' not in body
+
+
+def test_unregistered_domain_code_stays_500(client):
+    resp = client.get('/domain-unknown')
+    body = resp.get_json()
+
+    assert resp.status_code == 500
+    assert body['error_code'] == 'internal_error'
+    assert 'secret' not in body['message']
+
+
+def test_domain_error_off_mode_rolls_back(monkeypatch):
+    monkeypatch.setenv(ENV_ERROR_CONTRACT, 'off')
+    resp = _app().test_client().get('/domain-error')
+    body = resp.get_json()
+
+    assert resp.status_code == 412
+    assert body['status_code'] == 412
+    assert 'error_code' not in body
+
+
+def test_error_response_derives_status_from_domain_code():
+    with _app().app_context():
+        _, status = error_response('x', error_code='E_VERSION_CONFLICT')
+    assert status == 412

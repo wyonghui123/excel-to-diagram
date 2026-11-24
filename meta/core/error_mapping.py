@@ -10,14 +10,22 @@
 from __future__ import annotations
 
 import ast
+import logging
 from pathlib import Path
 from typing import Dict, Iterable, List, Set
+
+from meta.core.error_codes import ERROR_HTTP_STATUS as _PLATFORM_STATUS
+
+logger = logging.getLogger(__name__)
 
 #: 未登记错误码的回落状态（仅作运行时兜底；检查器要求覆盖率为 100%）
 DEFAULT_HTTP_STATUS = 500
 
-#: 错误码 → HTTP 状态（唯一映射表；新增错误码必须登记）
-KNOWN_HTTP_STATUS: Dict[str, int] = {
+#: 领域码 → HTTP 状态（只登记 `ErrorCode` 枚举之外的业务码；
+#: 平台码的默认状态见 `meta/core/error_codes.py`，此处不重复声明）。
+#: [R3-1] 历史上 `auth_service_error=500`、`STATE_MACHINE_VIOLATION=400` 等
+#: 与平台表重复且取值不同，已统一以平台表为准，避免双源。
+BO_HTTP_STATUS: Dict[str, int] = {
     # 平台通用
     'INVALID_ARGUMENT': 400,
     'NOT_FOUND': 404,
@@ -35,13 +43,7 @@ KNOWN_HTTP_STATUS: Dict[str, int] = {
     # [P4-5c] 状态机变体（applies_when）
     'E_TRANSITION_AMBIGUOUS': 409,
     'E_TRANSITION_CONTEXT_MISSING': 400,
-    # 认证 / 权限
-    'unauthorized': 401,
-    'token_expired': 401,
-    'token_blacklisted': 401,
-    'stale_session': 401,
-    'forbidden': 403,
-    'auth_service_error': 500,
+    # 组织
     'ORG_NOT_RESOLVED': 400,
     # 配置域
     'CONFIG_CONFLICT': 409,
@@ -60,7 +62,6 @@ KNOWN_HTTP_STATUS: Dict[str, int] = {
     'OBJECT_NOT_FOUND': 404,
     'PARENT_FIELD_IMMUTABLE': 409,
     'HAS_CHILDREN': 409,
-    'STATE_MACHINE_VIOLATION': 409,
     # 单据动作
     'DOCUMENT_NUMBER_UNAVAILABLE': 503,
     'TO_APPROVE_FAILED': 500,
@@ -71,6 +72,19 @@ KNOWN_HTTP_STATUS: Dict[str, int] = {
     'VI_ACTION_FAILED': 500,
     'VI_NOT_FOUND': 404,
 }
+
+_CONFLICTS = {
+    code: (status, _PLATFORM_STATUS[code])
+    for code, status in BO_HTTP_STATUS.items()
+    if code in _PLATFORM_STATUS and _PLATFORM_STATUS[code] != status
+}
+if _CONFLICTS:
+    logger.error(
+        '[error_mapping] 领域码与平台码状态冲突（以平台码为准）: %s', _CONFLICTS)
+
+#: 错误码 → HTTP 状态（唯一查询表 = 领域码 ∪ 平台码，平台码优先）。
+#: 新增错误码流程：先在服务里使用，再登记到 `BO_HTTP_STATUS` 或 `ErrorCode`。
+KNOWN_HTTP_STATUS: Dict[str, int] = {**BO_HTTP_STATUS, **_PLATFORM_STATUS}
 
 #: 扫描时视为「错误码」的关键字参数名
 CODE_KEYWORDS = frozenset({

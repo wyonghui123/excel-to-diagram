@@ -1690,4 +1690,334 @@ action_runtime:
     未做语义改写；
   - 失败兜底（guard 的 fail-open）逐个保留，未因迁移收紧或放宽。
 
+---
+
+## 17. 通用化再盘点（2026-11-24，审计结论，未改业务代码）
+
+> 口径：只回答两个问题——「新 BO 还要手写什么」「同一语义是否只有一个可执行真源」。
+> 证据均来自当前工作区代码；本轮只读，不改业务代码。
+
+### 17.1 已通用化能力（新 BO 应直接复用，禁止再写一份）
+
+| 能力 | 单一入口 | 状态 |
+|---|---|---|
+| 单表读写 / 租户 / 列白名单 / 审计 / 事务 | `meta/core/meta_repository.py` | 已落地（P4-1 / P4-5b） |
+| 行明细读行 / 续号 / 插行 | `meta/core/line_items.py` | 已落地，11 对象接入（§16.10–16.20） |
+| 状态写入（guard / CAS / effects / reason） | `meta/core/state_action.py` | 已落地（G1 / T1 / T4） |
+| 声明式动作（含审批投影） | `meta/core/generic_action.py` | 已落地（G4 / G-A / G-B / G-B3） |
+| service 调用型动作（handler 声明化） | `meta/core/service_action.py` | 已落地（R1b） |
+| 取号声明消费 | `meta/core/declaration_consumers.py:49-74` → `meta/services/document_number_service.py` | 已落地 |
+| 统一错误出口（Flask 级） | `meta/core/error_handlers.py:154` | 已落地，但未识别领域异常（见 17.3-1） |
+| 领域错误基类 / 错误码→HTTP 表 | `meta/core/bo_error.py`、`meta/core/error_mapping.py` | 已建，业务侧采用率≈0 |
+
+结论：**新 BO 的读写、取号、状态、动作、审计已有单一入口**；剩余重复集中在「错误契约」「取号旧路径」「状态包装旧对象」「租户样板旧服务」。
+
+### 17.2 仍存在的重复点（按可收敛度排序）
+
+| # | 重复模式 | 证据 | 规模 |
+|---|---|---|---|
+| 1 | 错误码→HTTP 状态存在**两张表** | `error_mapping.py:20-73`（仅 platform_check/scaffold/tests 使用，grep 11 处） vs `error_codes.py:141` `ERROR_HTTP_STATUS`（被 `error_handlers.py:23`、`_response_contract.py:58` 使用），另有 `_response_contract.py:64` 第三处历史别名 | 2 张表 + 1 别名表 |
+| 2 | 领域异常不进全局出口，API 层手工映射 | `error_handlers.py:161-165` 非 `HTTPException` 一律 500；`BoDomainError.http_status`、`http_status_for()` 无人调用；`meta/api` 中 `except ... as` 598 处 / 79 文件 | 598 处，新增 BO 自定义 API 会被迫复制 |
+| 3 | 状态写入包装残留 | `consignment_settlement_service.py:100`、`customer_invoice_service.py:3162`、`inventory_count_service.py:856`、`quality_inspection_service.py:139`、`supplier_negotiation_service.py:112`、`transfer_order_service.py:1195`、`work_order_service.py:1316` | 7 处（原 16） |
+| 4 | 取号实现 5 套 | `inventory_document_sequence.py:48`、`demand_entry_service.py:119`、`quality_inspection_service.py:166`、`variant_item_materialize_service.py:257`、`number_sequence_engine.py` | 5 套 / 9 文件引用 |
+| 5 | 审批投影手写 | `meta/services` 中 `approval_status|approved_by|approved_at` 146 处 / 23 文件；声明式能力已在 `generic_action.py:96-229`，但只覆盖部分 `action_runtime` | 146 处 |
+| 6 | 租户 / 取行 / 插行样板 | `_tenant_scope`：`sales_order_guard_service.py:354`、`purchase_order_guard_service.py:120/953`、`org_service.py:47`、`engineering_change_service.py:175`、`data_permission_service.py:51`；模块级变体 6 处（`pricing_service.py:53`、`allocation_service.py:36`、`print_repository.py:76`、`workflow_engine.py:57/70`、`user_api.py:42`）；`_fetch_one/_fetch_all/_insert` 10 处 / 8 文件 | 12 + 10 处 |
+| 7 | BO→取号码表写死在 Python | `meta/core/bo_completeness.py:43-244` 逐个 BO 写 `numbering: 'PC'/'CT'/...` | 8 个 BO |
+| 8 | 「registry→schema 文件回落」读取重复（与取号无关） | `state_machine_loader.py:10` 注释声称与 `document_number_service._read_numbering` 同口径，但模块内已无 numbering 代码；实际重复是两处各自的 registry→YAML 回落加载 | 2 处读取 + 1 处过期注释 |
+| 9 | 行表读取残留 | `FROM *_lines`：`meta/services` 31 文件 / 80 处（R2 后基线） | 多为 JOIN / 聚合 / 跨对象 |
+
+### 17.3 单一事实缺口（违反「一个语义一个真源」）
+
+- **S-a 错误状态码双源**：`error_mapping.KNOWN_HTTP_STATUS` 与 `error_codes.ERROR_HTTP_STATUS` 可给出不同状态码；G6 只检查前者，运行时用后者 → 检查通过 ≠ 线上正确。
+- **S-b 声明能力与执行脱节**：G2 基类、G6 映射表已建，但执行入口（`error_handlers`）不消费，等于「设计了但没接线」。
+- **S-c 新 BO 完整性仍要改代码**：`bo_completeness.py` 的码表是 Python 常量，新增 BO 必须改代码，与「元数据驱动」冲突。
+
+### 17.4 分层结论与批次建议
+
+**A 级：单点替换、可零行为变化，先做**
+
+| 批次 | 内容 | 涉及文件 | 验收 |
+|---|---|---|---|
+| R3-1 | 错误码单一真源：`error_mapping` 改为从 `error_codes` 派生（或删表保留 `http_status_for` 薄封装），`_response_contract` 别名表并入 | `error_mapping.py`、`error_codes.py`、`_response_contract.py` | `python -m meta.tools.platform_check --table-const` ERROR 0；`python d:\filework\test.py --file meta/tests/test_error_mapping.py`；`--file meta/tests/test_error_contract.py` |
+| R3-2 | 全局出口识别领域异常：`error_handlers` 增加 `code/http_status` 分支，未登记码仍 500，保留 `PLATFORM_ERROR_CONTRACT_MODE=off` 回滚 | `meta/core/error_handlers.py` | 同上 + `--file meta/tests/test_error_contract.py`；新增 2 条用例（BoDomainError→409、未知码→500） |
+| R3-3 | `bo_completeness` 码表元数据化：从 BO YAML / 声明读取，Python 只保留读取逻辑 | `bo_completeness.py:43-244` | `python -m meta.tools.platform_check --strict` 0 error |
+| R3-4 | 声明读取单一入口：抽 `load_declaration(object)`（registry 优先、YAML 回落），`state_machine_loader` 与 `document_number_service` 共用；同时修正 `state_machine_loader.py:10` 过期注释 | `meta/core/declaration_loader.py`（新增）、`state_machine_loader.py`、`document_number_service.py` | `test.py --file meta/tests/test_rule_catalog_states_numbering.py` + `test_number_sequence.py` + `test_document_lifecycle.py` |
+
+**B 级：需小设计或逐对象验证**
+
+| 批次 | 内容 | 影响面 | 验收 |
+|---|---|---|---|
+| R3-5 | 7 处状态包装改 `apply_state`（逐对象、逐提交） | 7 服务 | 各对象测试 + `test.py --file meta/tests/test_state_action.py` |
+| R3-6 | 取号统一到 `document_number_service`（4 套旧实现） | 4 服务 / 9 引用 | `test_inventory_issue_service.py`、`test_inventory_count*`、报价/需求相关用例 |
+| R3-7 | 审批投影声明化：先挑 4 个纯投影动作（submit/withdraw/reject 无副作用者），其余保留并写 `reason` | 23 文件 / 146 处中约 1/3 | `test_action_kernel.py` + `test_generic_api_mode.py` |
+| R3-8 | `BoServiceBase`（`repo` + `lines` + `transition` + `transaction`）供 `scaffold_bo` 产物使用；若脚手架产物已满足则只做基类 | 新 BO 服务 ≤30 行 | `test.py --file meta/tests/test_scaffold_bo.py` |
+| R3-9 | 租户样板只迁仍在演进的 3 个服务（`engineering_change` / `org_service` / `work_order`） | 3 服务 | 各自测试；guard 服务不动 |
+
+**C 级：明确不抽象（维持现状）**
+
+- 域规则守卫（`purchase_order_guard` R-PO-8/12、`sales_order_guard`、各 `*_guard_service`）。
+- 算法域：`allocation_service`、`pricing_service`、`purchase_pricing_service`、`amount_recalc`、反冲/红冲编排。
+- 行表 JOIN / 聚合 / 跨对象读取（R2 后剩余 80 处中的绝大多数）。
+- 跨对象效果 `doc_flow`、审批流实例、反冲链路。
+
+### 17.5 量化目标（本轮审计后）
+
+| 指标 | 现状 | 目标 |
+|---|---|---|
+| 错误码→HTTP 表 | 2 张 + 1 别名表 | 1 张 |
+| 领域异常全局映射 | 0（全落 500） | 1 处入口，服务/API 零手写 |
+| 状态包装 | 7 | 0 |
+| 取号实现 | 5 套 | 1 套（声明驱动） |
+| BO 完整性码表 | Python 常量 | YAML/配置 |
+| 新 BO 服务手写量 | 参考 §6（≤30 行） | 保持 ≤30 行，含审批/取号零样板 |
+
+### 17.6 执行纪律与待确认
+
+- 工作区存在他人未提交改动（61 个文件），本轮及后续批次**只 add 本任务文件**、`commit --no-verify`，禁 stash 他人改动。
+- 每批次单独提交，测试统一入口 `python d:\filework\test.py`；`platform_check` 沿用既有 flag（`--table-const` / `--strict` / `--transitions`）。
+- 待用户确认：①是否按 R3-1 → R3-2 → R3-3 → R3-4 顺序实施 A 级；②B 级是否从 R3-5（状态包装 7 处）开始；③`scaffold_bo` 当前产物是否需要补 `MetaRepository`/`LineItems` 模板。
+
+---
+
+## 18. R3 实施细化方案（2026-11-24，待执行）
+
+### 18.0 总原则
+
+1. 每批一个提交；提交前只 `git add` 本批文件（工作区有他人 61 个未提交文件，禁 stash）。
+2. 先补测试再改实现；每批结束跑 `python d:\filework\test.py --failed` 串行确认。
+3. 行为变化只允许「错误状态码从 400 修正为声明值」这一处（R3-1），其余批次零行为变化。
+4. 回滚手段统一为 `PLATFORM_ERROR_CONTRACT_MODE=off`（R3-1/R3-2）与逐提交 revert；不新增开关。
+5. 存量已知失败 2 条（transfer_order org mismatch、shipment_return reconcile）不归因本方案，保持原样。
+
+### 18.1 R3-1 错误码单一真源
+
+**现状缺陷**：`_response_contract.error_response` 的缺省状态只查 `error_codes.ERROR_HTTP_STATUS`，查不到回落 400；因此 `E_VERSION_CONFLICT`（表里 412）、`E_TRANSITION_GATE_FAILED`（409）、`DOCUMENT_NUMBER_UNAVAILABLE`（503）在调用方不显式传 status 时全部返回 400。
+
+**改动**
+
+| 文件 | 具体改动 |
+|---|---|
+| `meta/core/error_mapping.py` | ① 顶部 `from meta.core.error_codes import ERROR_HTTP_STATUS as _PLATFORM_STATUS`；② 原 `KNOWN_HTTP_STATUS` 字面量改名为 `BO_HTTP_STATUS`，**只保留枚举表没有的领域码**（`E_*`、`OBJECT_NOT_*`、`PARENT_FIELD_IMMUTABLE`、`HAS_CHILDREN`、`FIELD_NOT_EDITABLE`、`DOCUMENT_NUMBER_UNAVAILABLE`、`ORG_NOT_RESOLVED` 等）；③ 合并：`KNOWN_HTTP_STATUS = {**_PLATFORM_STATUS, **BO_HTTP_STATUS}`；④ 同键不同值 → import 时 `logger.error` 且以**枚举表为准**，`platform_check` 报 ERROR；⑤ `http_status_for` 语义不变（未知回 500） |
+| `meta/api/_response_contract.py` | `error_response` 缺省状态改为 `KNOWN_HTTP_STATUS.get(final_code, 400)`（import `KNOWN_HTTP_STATUS`）；`_LEGACY_CODE_ALIASES` 保留（历史码收敛），不并入状态表 |
+| `meta/tools/platform_check.py` | 覆盖率检查改读合并后的 `KNOWN_HTTP_STATUS`（若已 import 则无需改，仅验证） |
+
+**删除清单（逐个核对后才删）**：`NOT_FOUND`、`STATE_MACHINE_VIOLATION`、`INVALID_QUERY` 等若已在 `ErrorCode`，从 `BO_HTTP_STATUS` 删除；`unauthorized/forbidden/token_*` 小写键在枚举表中为同名小写，保留枚举侧。
+
+**新增测试**（`meta/tests/test_error_mapping.py`）
+
+- `test_no_conflict_between_platform_and_bo_tables`：同键状态必须一致。
+- `test_domain_code_status`：`http_status_for('E_VERSION_CONFLICT') == 412`、`('E_TRANSITION_GATE_FAILED') == 409`、`('DOCUMENT_NUMBER_UNAVAILABLE') == 503`。
+- `test_unknown_code_falls_back_500`：保持现状。
+
+**新增测试**（`meta/tests/test_error_contract.py`）
+
+- `error_response('x', error_code='E_VERSION_CONFLICT')` → 412；不传 error_code → 400（零变化）。
+
+**验收**
+
+```
+python -m meta.tools.platform_check --table-const
+python d:\filework\test.py --file meta/tests/test_error_mapping.py
+python d:\filework\test.py --file meta/tests/test_error_contract.py
+```
+
+### 18.2 R3-2 全局出口识别领域异常
+
+**改动**（仅 `meta/core/error_handlers.py`）
+
+新增 `_domain_response(exc)`，在 `register_error_handlers` 的 `Exception` 分支中、`_build_unhandled_response` 之前调用：
+
+```python
+code = str(getattr(exc, 'code', '') or '')
+if not code or code not in KNOWN_HTTP_STATUS:
+    return None                      # 未登记 → 维持 500 现状
+status = exc.__dict__.get('http_status') or KNOWN_HTTP_STATUS[code]
+message = getattr(exc, 'message', '') or str(exc)
+```
+
+- 只认**已登记码**：`BoDomainError` 类默认 `http_status=409` 不得绕过登记表；未登记码（含 `META_REPO_INVALID` 等内部错）仍 500。
+- 4xx：`logger.info`，`details` 恒为 `None`；5xx：`logger.error`，非生产才附异常类型。
+- `error_contract_mode() == OFF` → `_legacy_response(status, type(exc).__name__, message)`。
+- 调 `_observe_error(status, code)`，保持告警/指标口径。
+- 消息只取 `exc.message`（`BoDomainError` 已定义）；无 `message` 的异常不进入本分支。
+
+**新增测试**（`test_error_contract.py`）
+
+1. 路由内抛 `BoDomainError('x', code='E_VERSION_CONFLICT')` → 412，`error_code` 原样输出。
+2. 抛 `BoDomainError('x', code='E_NOT_REGISTERED')` → 500 `internal_error`，不泄露原 message。
+3. `PLATFORM_ERROR_CONTRACT_MODE=off` → 旧式 `{success:false,error,message,status_code}`。
+4. 非生产 + 409 → 响应无 `traceback` 字段。
+
+**明确不做**：不批量删除 `meta/api` 现有 598 处 `except`；新端点/新 BO 依赖全局出口即可，旧端点按需增量清理。
+
+**验收**：R3-1 三条命令 + `python d:\filework\test.py --file meta/tests/test_action_executor_error_translation.py`。
+
+### 18.3 R3-3 种子要求元数据化
+
+**新增** `meta/config/bo_seed_requirements.yaml`：
+
+```yaml
+requirements:
+  purchase_contract:
+    types: [[header, PC], [line, PCL_STD], [line, PCL_SVC]]
+    numbering: PC            # 省略 = 从 BO YAML 顶层 numbering 派生；显式 null = 不适用
+    permissions: [...]
+    doc_flow_rules: [...]
+    doc_flow_source_bo: [...]
+    control_parameters: [...]
+    approval_policy: PC_APPROVAL_DEFAULT
+exemptions:
+  fulfillment_order:
+    reason: ...
+    owner: platform-metadata
+    justification: ...
+    approved_by: PM
+    expire_date: 2027-03-31
+```
+
+**改动 `meta/core/bo_completeness.py`**
+
+1. `BO_SEED_REQUIREMENTS` / `EXEMPTIONS` 改为 `_load_requirements()` 的返回值（模块级常量保留同名，兼容测试与调用方）。
+2. 加载规则：文件缺失或顶层键非法 → 抛 `RuntimeError`（禁止静默空表）；`requirements` 项出现未知键 → ERROR。
+3. `numbering` 键缺省时读 `get_meta_object(bo).numbering`（与取号同一真源）；显式 `null` 记为「不适用」。
+4. `EXEMPTIONS` 校验：字段齐全、`expire_date` 可解析、过期恢复 ERROR（沿用现有逻辑）。
+5. `--check` 输出格式与 Level 不变。
+
+**验收**
+
+```
+python -m meta.core.bo_completeness --check
+python d:\filework\test.py --file meta/tests/test_bo_completeness.py
+python d:\filework\test.py --file meta/tests/test_metadata_completeness.py
+```
+
+### 18.4 R3-4 声明读取单一入口
+
+**新增** `meta/core/declaration_loader.py`：
+
+```python
+def load_declaration(object_type: str) -> dict | None:
+    """registry 优先；未加载时读 meta/schemas/{id}.yaml（yaml_compat）。"""
+```
+
+- `state_machine_loader` 与 `document_number_service._read_numbering` 改为调用它，各自只保留「取需要的键」。
+- `document_number_service` 保留 `_read_numbering` 名称（内部转调），避免外部 import 断裂。
+- 删除 `state_machine_loader.py:10` 的过期注释，改为「声明读取见 declaration_loader」。
+- 缓存策略沿用调用方现有 cache（不新增全局缓存，避免测试间串数据）。
+
+**验收**
+
+```
+python d:\filework\test.py --file meta/tests/test_rule_catalog_states_numbering.py
+python d:\filework\test.py --file meta/tests/test_number_sequence.py
+python d:\filework\test.py --file meta/tests/test_document_lifecycle.py
+```
+
+### 18.5 R3-5 状态包装 7 处 → `apply_state`
+
+| 对象 | 文件:行 | 回归测试 |
+|---|---|---|
+| consignment_settlement | `consignment_settlement_service.py:100` | `test_consignment_settlement_match.py` |
+| customer_invoice | `customer_invoice_service.py:3162` | `test_customer_invoice_service.py`、`test_customer_invoice_actions.py` |
+| inventory_count | `inventory_count_service.py:856` | `test_inventory_count_service.py`、`test_inventory_counting_freeze.py` |
+| quality_inspection | `quality_inspection_service.py:139` | `test_quality_inspection_service.py` |
+| supplier_negotiation | `supplier_negotiation_service.py:112` | `test_supplier_negotiation_guard.py`、`test_supplier_negotiation_seeds.py` |
+| transfer_order | `transfer_order_service.py:1195` | `test_transfer_order_service.py`、`test_transfer_order_guard.py` |
+| work_order | `work_order_service.py:1316` | `test_work_order_service.py`、`test_work_order_production.py` |
+
+**逐文件步骤**
+
+1. 读包装函数，确认它只做「读当前状态 → 校验 → UPDATE status/updated_at → 事件」。
+2. 若还有额外写入，先拆：额外字段走 `extra_fields`，副作用走 `effects`，拆不动的留在本对象并记 `reason`。
+3. 包装体改为 `apply_state(self.ds, OBJECT, TABLE, action, record_id, error_factory=...)`；保留原错误类与错误码。
+4. `grep` 确认包装函数无其他调用后删除；有调用则保留为一行转调。
+5. 对象测试 + `test_state_action.py` 全绿后提交，**一个对象一个提交**。
+
+### 18.6 R3-6 取号统一（范围修正为 3 套）
+
+| 项 | 处理 |
+|---|---|
+| `inventory_document_sequence.py:48`（inventory_count/adjustment/reservation） | 三个 YAML 已有 `document.number_field` 但无 `document.numbering`；补 `numbering: {code: <序列>, pattern: ...}`，让 `resolve_document_numbering` 返回含 `code` 的配置 |
+| `demand_entry_service.py:119` | 改调 `NumberSequenceEngine.allocate(resolve_document_numbering('demand_entry'))` |
+| `quality_inspection_service.py:166` | 同上 |
+| `variant_item_materialize_service.py:257` | **归类 C（物料变体命名算法）**，不统一 |
+
+**关键约束**：`NumberSequenceEngine.allocate` 禁止在调用方事务内执行（`number_sequence_engine.py:135-138`）。实施时把取号调用**提升到 `with transaction()` 之前**；若当前调用点在事务内，先调整边界再替换，禁止 `peek` 代替。
+
+**验收**
+
+```
+python d:\filework\test.py --file meta/tests/test_number_sequence.py
+python d:\filework\test.py --file meta/tests/test_inventory_count_service.py
+python d:\filework\test.py --file meta/tests/test_seeds_multi_numbering.py
+python d:\filework\test.py --file meta/tests/test_quality_inspection_service.py
+```
+
+### 18.7 R3-7 审批投影声明化（先盘点后改）
+
+1. 盘点：`grep -n "handler" meta/schemas/*.yaml` 与 `grep -n "approval_status\|approved_by\|approved_at" meta/services/*.py`，输出「动作 → handler → 写入字段」清单，判定是否纯投影（只写 `approval_status / approver_field / decided_at_field / copy_fields`）。
+2. 纯投影动作改 YAML `action_runtime` 选项（`generic_action.py:241-242` 已支持）：`approval_status`、`approval_only`、`approval_from`、`approver_field`、`decided_at_field`、`copy_fields`、`require_status`。
+3. 首批目标 4 个：`service_request.approve/reject`、`requisition.approve/reject`（若仍带 handler）；不足 4 个则从合同/报价审批中补，**以盘点清单为准**。
+4. 有跨对象副作用（回写上游、生成下游）的动作保留 handler，并补 `reason`。
+
+**验收**：`test_action_kernel.py`、`test_generic_api_mode.py`、对应对象审批测试；`platform_check --actions`（若 flag 不存在则用 `--strict`）。
+
+### 18.8 R3-8 脚手架补 repo/lines
+
+**改 `meta/tools/scaffold_bo.py:render_service`**
+
+1. 生成头加 `from meta.core.meta_repository import MetaRepository`；YAML 声明 `document.line_object` 时加 `from meta.core.line_items import LineItems`。
+2. 构造器：`self.repo = MetaRepository(data_source, OBJECT_TYPE)`；有行对象时 `self.lines = LineItems(data_source, OBJECT_TYPE)`。
+3. 删除生成的 `TABLE = '{table}'` 常量；`apply_state` 的 table 参数改 `self.repo.table`，事务改 `with self.repo.transaction():`。
+4. `render_test` 增加 2 条断言：`service.repo.table == '<table>'`；声明行对象时 `service.lines.line_object_id == '<line>'`。
+
+**验收**
+
+```
+python -m meta.tools.scaffold_bo --id demo_bo --dry-run
+python d:\filework\test.py --file meta/tests/test_scaffold_bo.py
+```
+
+### 18.9 R3-9 租户样板（只迁 3 个演进中服务）
+
+| 文件 | 迁移点 | 保留 |
+|---|---|---|
+| `engineering_change_service.py` | `_tenant_scope:175`、`_fetch_one:185`、`_fetch_all:189`、`_insert:192` → `MetaRepository` | 变更单业务校验、审批编排 |
+| `org_service.py` | `_tenant_scope:47` → 仓储租户谓词 | 组织树算法、非租户表判断 |
+| `work_order_service.py` | `_fetch_one:1373` → `repo.fetch` | 工序/派工算法；R3-5 已完成后再动 |
+
+**不迁**：`purchase_order_guard`、`sales_order_guard`、`data_permission`、`pricing`、`allocation`、`print_repository`、`workflow_engine`（C 级）。
+
+**验收**：`test_engineering_change.py`、`test_org_service.py`、`test_org_service_edge.py`、`test_work_order_service.py`。
+
+### 18.10 执行顺序与提交拆分
+
+```
+R3-1 ──▶ R3-2 ──▶ R3-3 ──▶ R3-4 ──▶ R3-5(7 个提交) ──▶ R3-6 ──▶ R3-7 ──▶ R3-8 ──▶ R3-9
+```
+
+- R3-1、R3-2 必须相邻（同一错误链路，合跑一次全量 `--failed`）。
+- R3-5 与 R3-9 都改 `work_order_service.py`，必须先 R3-5 后 R3-9。
+- 每批提交信息格式：`refactor(r3-N): <一句话>`，body 写明「行为变化：无」或「行为变化：<码> 400→<声明值>」。
+
+### 18.11 全量验收清单
+
+```
+python -m meta.tools.platform_check --table-const     # ERROR 0，WARN 不超过 264
+python -m meta.core.bo_completeness --check           # ERROR 0
+python d:\filework\test.py --failed                   # 串行，0 新增失败
+python d:\filework\test.py --all                      # 收尾一次；并发假失败再跑 --failed
+```
+
+- 允许保留的既有失败仅 2 条（`test_transfer_order_tbd.py::test_receipt_rejects_org_mismatching_po_legal_entity`、`test_shipment_return_doc_flow.py::test_reconcile_detects_orphan_return_txn_and_dangling_edge`）。
+- 任一批次出现新增失败 → 先 revert 该批，不跨批修复。
+
+### 18.12 明确不做
+
+- 不重写 `action_runtime` 全部 handler；不为算法域建通用表达式引擎。
+- 不迁移 `FROM *_lines` 的 JOIN/聚合查询；不抽象 guard 规则。
+- 不动前端代码；不改 `skip_generic_api` 的 10 个对象。
+- 不引入新的全局开关；回滚只用既有 `PLATFORM_ERROR_CONTRACT_MODE`。
+
+
 
