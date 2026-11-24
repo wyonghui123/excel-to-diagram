@@ -1546,4 +1546,24 @@ action_runtime:
   `test_transfer_order_receipt_bridge.py` 13 passed。
 - 下一步：`shipment`。
 
+### 16.13 实施记录：R2 B1 shipment（2026-11-24）
+
+- `ShipmentService.__init__` 构造 `self.lines = LineItems(data_source, 'shipment')`
+  （该类 `data_source` 必传，可即时构造）。
+- `_load_lines` 改为 `self.lines.load(delivery_id)`（`SELECT *` + 默认按 `id` 排序，
+  与旧 `ORDER BY id` 一致；YAML 未声明 `line_sequence_field`，内核返回 `id` 排序）。
+- `_require_line` 改为 `self.lines.load_one(line_id, columns=<10 列子集>)`，
+  `DN_NOT_FOUND` 异常语义不变。
+- **不迁写入**：`_insert_line` 的 `INSERT` 带「触发器/视图下 `lastrowid=0` 回查」兜底，
+  且行写入需按 `item` 结构补 `schedule_id`，属服务算法；`LineItems.insert` 不接管该兜底，
+  迁入会改变异常路径，故保留。
+- 验收：`test_shipment_service.py` 34 passed；`test_shipment_reverse.py` 6 passed；
+  `test_shipment_single_fact.py` 6 passed；`test_shipment_guard_interceptor.py` 19 passed；
+  `test_shipment_issue_doc_flow.py` 6 passed。
+- 已知存量失败：`test_shipment_return_doc_flow.py::test_reconcile_detects_orphan_return_txn_and_dangling_edge`
+  —— `base_test.db` 被其他并行任务的 schema 改动（`location.yaml` / `items.yaml` /
+  `generated_schema.sql` 未提交）带偏，`reconcile` 先报 `EDGE_TABLE_COLUMNS_MISSING`；
+  已用 `stash` 对照 HEAD 复现，与本轮无关。
+- 下一步：`case`（B1 最后一个对象）。
+
 

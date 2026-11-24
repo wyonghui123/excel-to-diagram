@@ -25,6 +25,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, List, Optional
 
 from meta.core.doc_flow_reversal import release_target_edges
+from meta.core.line_items import LineItems
 from meta.core.tenant_sql_guard import tenant_condition
 from meta.core.delivery.lifecycle import (
     DLV_TRANSIT_CONFIG_INVALID,
@@ -160,6 +161,8 @@ class ShipmentService:
 
     def __init__(self, data_source, platform_data_source=None):
         self.ds = data_source
+        # [P4-R2] 行明细读取统一走 LineItems（表名/父键/序号来自 BO YAML）
+        self.lines = LineItems(data_source, 'shipment')
         # 平台库（doc_flow_rule）数据源；单库部署时与 self.ds 相同
         self.platform_ds = platform_data_source
 
@@ -1628,15 +1631,13 @@ class ShipmentService:
 
     def _load_lines(self, delivery_id: Any) -> List[Dict[str, Any]]:
         # 整行读取：兼容旧库缺 project_task_id 列
-        return self.ds.query(
-            'SELECT * FROM %s WHERE delivery_id = ? ORDER BY id' % _line_table(),
-            [delivery_id])
+        return self.lines.load(delivery_id)
 
     def _require_line(self, line_id: Any) -> Dict[str, Any]:
-        rows = self.ds.query(
-            'SELECT id, delivery_id, schedule_id, order_line_id, item_id, uom_id, '
-            'qty, lot_no, serial_no, status FROM %s WHERE id = ?' % _line_table(),
-            [line_id])
-        if not rows:
+        line = self.lines.load_one(
+            line_id,
+            columns=('id, delivery_id, schedule_id, order_line_id, item_id, '
+                     'uom_id, qty, lot_no, serial_no, status'))
+        if not line:
             raise ShipmentError('交货行不存在', field_name='id', rule='DN_NOT_FOUND')
-        return rows[0]
+        return line
