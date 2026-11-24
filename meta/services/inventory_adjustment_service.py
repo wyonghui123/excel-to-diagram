@@ -23,6 +23,7 @@ from typing import Any, Dict, List, Optional
 
 from meta.core.document_confirmation import Confirmation
 from meta.core.interceptors.permission_interceptor import PermissionDenied
+from meta.core.metadata_resolver import MetadataResolver
 from meta.core.transition_service import TransitionConflict, TransitionService
 from meta.services.control_parameter_service import ControlParameterResolver
 from meta.services.inventory_document_sequence import next_document_no
@@ -34,10 +35,13 @@ from meta.services.inventory_posting_service import InventoryPostingService
 
 logger = logging.getLogger(__name__)
 
-ADJ_TABLE = 'inventory_adjustments'
-ADJ_LINE_TABLE = 'inventory_adjustment_lines'
+# 表名唯一真源 = YAML `table_name`；仅当对象未声明时回退字面量。
+ADJ_TABLE = MetadataResolver.get_table_name('inventory_adjustment') or 'inventory_adjustments'
+ADJ_LINE_TABLE = (MetadataResolver.get_table_name('inventory_adjustment_line')
+                  or 'inventory_adjustment_lines')
+# 库存流水表只有物理表、未建模为 BO，无 table_name 声明，保留字面量（table_const 基线）
 TX_TABLE = 'inventory_transactions'
-CNT_TABLE = 'inventory_counts'
+CNT_TABLE = MetadataResolver.get_table_name('inventory_count') or 'inventory_counts'
 
 TYPE_QTY_INCREASE = 'qty_increase'
 TYPE_QTY_DECREASE = 'qty_decrease'

@@ -1117,3 +1117,37 @@ G-C 评估后选择低成本路径：**不统一视图/分支，只收口固定�
 
 **边界不变**：视图对象 `write_anchor`、来源分支路由、跨单据编排仍由各服务负责；
 待出现第 3 个视图型确认单据或横切需求重复 ≥3 次时，再评估 G-C 立项。
+
+## 15. 上层通用化第二轮（2026-11-24）
+
+### 15.1 取证基线
+
+| 指标 | 数值 |
+|---|---|
+| BO YAML / 对象 | 301 / 289 |
+| 服务文件 | 320；最大 `import_export_service` 7843 行、`customer_invoice_service` 3583、`receipt_service` 3430 |
+| `action_runtime` | 116 条声明，**106 条仍带 handler**（91% 动作仍 Python） |
+| 服务内 `*_TABLE = '...'` | 312 处；`MetadataResolver.get_table_name` 仅 63 处引用 |
+| `transitions:` 声明对象 | 77；手写 `status == '...'` 36 处 |
+| 行明细辅助函数变体 | 16 组 |
+| `meta/api` 路由注册 | 仅 `_dual_route` / `_response_contract` 含路由声明（API 层已通用） |
+
+### 15.2 分期与验收
+
+| 阶段 | 内容 | 验收 |
+|---|---|---|
+| P1（本轮） | 表名 SSOT：`platform_check` 新增 `table_const` 闸门（存量入基线、新增 ERROR）；首个域 `inventory_adjustment` 改用 `MetadataResolver` | `--table-const` 0 ERROR；调整单测试全绿；基线只减不增 |
+| P2 | 行明细内核 `meta/core/line_items.py`：读行 / 批量替换 / 序号重排 / 合计重算；首个采用者 | 采用服务行数下降且测试全绿 |
+| P3 | 确认家族声明化：`source_router` + 现有 `Confirmation`，先迁 `transfer_shipment.post` | 该域测试全绿、分支行为不变 |
+| P4 | 动作 handler 再收口：`void/reverse` 复用 `reversal_profiles`，再评估 `close` | 每类动作声明化后 handler 数下降 |
+| P5（仅评估） | `import_export_service` 内部重复取证 | 输出评估结论，不排期 |
+
+**约束**：每阶段独立提交；迁移必须保持 API 契约与错误码；不触碰视图 `write_anchor` 与来源分支。
+
+### 15.3 P1 实施记录
+
+- `platform_check`：新增机制 `table_const`，扫描 `meta/services/*.py` 模块级 `XXX_TABLE = '<literal>'`；存量进 `platform_baseline.json`。
+- 首个域迁移：`inventory_adjustment_service` 的 `ADJ_TABLE` / `ADJ_LINE_TABLE` / `CNT_TABLE` 改为
+  `MetadataResolver.get_table_name(<object_id>) or <原字面量>`；`TX_TABLE`（库存流水表无 BO 声明）保留字面量并注明原因。
+- 验收：`python -m meta.tools.platform_check --table-const` **0 ERROR / 265 WARN（基线）**，基线合并后总条目 565；
+  `--raw-write` 仍 0 ERROR；`test_inventory_adjustment_service.py` 17 passed；`test_platform_table_const.py` 3 passed。

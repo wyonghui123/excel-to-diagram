@@ -41,11 +41,12 @@ ERROR = 'ERROR'
 WARN = 'WARN'
 MECHANISMS = ('schema', 'seeds', 'db', 'subscriptions', 'actions', 'policy',
               'transitions', 'taxonomy', 'errors', 'repo_audit', 'raw_sql',
-              'raw_write')
+              'raw_write', 'table_const')
 
 #: 不依赖运行库的静态检查项（--strict 发布闸门使用）
 _STATIC_MECHANISMS = ('schema', 'actions', 'policy', 'transitions', 'taxonomy',
-                      'errors', 'repo_audit', 'raw_sql', 'raw_write')
+                      'errors', 'repo_audit', 'raw_sql', 'raw_write',
+                      'table_const')
 
 #: [P4-3] 存量问题基线：命中的 ERROR 降级为 WARN（只减不增）。
 #: 新增对象 / 新增条目不会命中基线，仍按 ERROR 阻断。
@@ -873,6 +874,35 @@ def _apply_baseline(issues: List[Dict[str, str]],
     return result
 
 
+def collect_table_const(root: Optional[Path] = None) -> List[Dict[str, str]]:
+    """[P1 2026-11-24] 服务层不得再新增表名字面量（单一事实：YAML `table_name`）。
+
+    存量 300+ 条进 `platform_baseline.json`（WARN）；新增条目按 ERROR 阻断。
+    例外：未建模为 BO 的物理表（如流水表）需在代码注释说明，并登记基线。
+    """
+    base = Path(root) if root else Path(__file__).resolve().parents[1]
+    issues: List[Dict[str, str]] = []
+    for path in sorted((base / SERVICE_DIRNAME).glob('*.py')):
+        tree = _parse_module(path)
+        if tree is None:
+            continue
+        for node in tree.body:
+            if not isinstance(node, ast.Assign) or len(node.targets) != 1:
+                continue
+            target = node.targets[0]
+            if not isinstance(target, ast.Name) or not target.id.endswith('_TABLE'):
+                continue
+            value = node.value
+            if not (isinstance(value, ast.Constant)
+                    and isinstance(value.value, str) and value.value.strip()):
+                continue
+            issues.append(_issue(
+                'table_const', ERROR, path.stem, target.id,
+                '表名字面量 {0} = {1!r}（第二真源）'.format(target.id, value.value),
+                '改用 MetadataResolver.get_table_name(<object_id>) 或声明 table_name'))
+    return issues
+
+
 def collect(mechanisms: Iterable[str] = MECHANISMS, *,
             apply_baseline: bool = True) -> List[Dict[str, str]]:
     selected = set(mechanisms)
@@ -893,6 +923,8 @@ def collect(mechanisms: Iterable[str] = MECHANISMS, *,
         issues.extend(collect_raw_sql())
     if 'raw_write' in selected:
         issues.extend(collect_raw_write())
+    if 'table_const' in selected:
+        issues.extend(collect_table_const())
 
     handle = None
     need_db = selected & {'seeds', 'db', 'subscriptions'}
@@ -947,9 +979,12 @@ def _parse_args(argv: Optional[List[str]]) -> argparse.Namespace:
                         help='服务直写 SQL 盘点（基线外新增即 ERROR）')
     parser.add_argument('--raw-write', action='store_true',
                         help='服务自带 _now/_inserted_id 与手写状态 UPDATE（基线外新增即 ERROR）')
+    parser.add_argument('--table-const', action='store_true',
+                        help='服务层表名字面量（单一事实应在 YAML table_name；基线外新增即 ERROR）')
     parser.add_argument('--strict', action='store_true',
                         help='静态闸门：schema + actions + policy + transitions + '
-                             'taxonomy + errors + repo_audit + raw_sql + raw_write + active 声明集一致性（不依赖 DB）')
+                             'taxonomy + errors + repo_audit + raw_sql + raw_write + '
+                             'table_const + active 声明集一致性（不依赖 DB）')
     parser.add_argument('--write-baseline', action='store_true',
                         help='把当前 ERROR 写入存量基线（meta/config/platform_baseline.json）')
     parser.add_argument('--all', action='store_true', help='等价于全部打开')
