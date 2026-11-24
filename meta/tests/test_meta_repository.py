@@ -122,3 +122,38 @@ def test_audit_false_skips_writes(repo, audit_recorder):
     with tenant_scope(TENANT):
         repo.update_allowed(1, {'status': 'arrived'}, audit=False)
     assert audit_recorder.calls == []
+
+
+# ── [G-E] 基础能力：now / transaction / batch_insert ──────────────
+
+
+def test_now_uses_platform_timestamp_format():
+    stamp = MetaRepository.now()
+    assert len(stamp) == 19
+    assert stamp[4] == '-' and stamp[10] == ' ' and stamp[13] == ':'
+
+
+def test_transaction_rolls_back_on_exception(repo):
+    with tenant_scope(TENANT):
+        with pytest.raises(RuntimeError):
+            with repo.transaction():
+                repo.insert({'delivery_no': 'D-RB', 'status': 'draft'},
+                            audit=False)
+                raise RuntimeError('boom')
+        assert repo.query('delivery_no = ?', ['D-RB']) == []
+
+
+def test_batch_insert_returns_ids_in_order(repo, conn):
+    with tenant_scope(TENANT):
+        ids = repo.batch_insert([
+            {'delivery_no': 'D-B1', 'status': 'draft'},
+            {'delivery_no': 'D-B2', 'status': 'draft'},
+        ], audit=False)
+    assert len(ids) == 2 and ids[0] < ids[1]
+    assert [fixtures.row_of(conn, item)['delivery_no'] for item in ids] == [
+        'D-B1', 'D-B2']
+
+
+def test_batch_insert_empty_returns_empty(repo):
+    assert repo.batch_insert([]) == []
+

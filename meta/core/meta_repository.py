@@ -9,6 +9,8 @@
     repo.insert({'delivery_no': 'D001'})    # 列白名单 + tenant_id 注入
     repo.update_allowed(delivery_id, {'status': 'arrived'})
     repo.query('status = ?', ['draft'], order_by='id')
+    with repo.transaction():                # 复用/降级事务边界
+        repo.batch_insert([{'delivery_no': 'D002'}, {'delivery_no': 'D003'}])
 
 口径:
   · 值键可以写字段 id 或物理列名，内部统一归一为 `db_column`；
@@ -21,7 +23,9 @@ from __future__ import annotations
 
 import logging
 import uuid
-from typing import Any, Dict, List, Mapping, Optional, Sequence
+from contextlib import contextmanager
+from datetime import datetime
+from typing import Any, Dict, Iterator, List, Mapping, Optional, Sequence
 
 from meta.core.action_constants import CRUD_CREATE, CRUD_UPDATE
 from meta.core.models_enums import FieldStorage
@@ -107,6 +111,49 @@ class MetaRepository:
         self._field_id_by_column = {
             field.db_column: field.id for field in self.meta.fields
         }
+
+    # ------------------------------------------------------------------ 基础
+    @staticmethod
+    def now() -> str:
+        """平台统一时间戳（秒级字符串），与既有服务 `_now()` 同口径。"""
+        return datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+
+    @contextmanager
+    def transaction(self) -> Iterator['MetaRepository']:
+        """复用 data_source 事务；无事务能力时降级为不加事务（不改变行为）。
+
+        [G-E] 服务不再各自写 `begin_transaction()`：DataSource 走 `transaction()`，
+        裸 sqlite 连接（单测夹具）用显式 BEGIN / commit / rollback。
+        """
+        ds = self.ds
+        tx = getattr(ds, 'transaction', None)
+        if callable(tx):
+            if getattr(ds, 'in_transaction', False):
+                yield self
+            else:
+                with tx():
+                    yield self
+            return
+
+        execute = getattr(ds, 'execute', None)
+        commit = getattr(ds, 'commit', None)
+        rollback = getattr(ds, 'rollback', None)
+        if (callable(execute) and callable(commit) and callable(rollback)
+                and not getattr(ds, 'in_transaction', False)):
+            try:
+                execute('BEGIN')
+            except Exception:  # noqa: BLE001 - 驱动不支持显式 BEGIN 时降级
+                yield self
+                return
+            try:
+                yield self
+                commit()
+            except Exception:
+                rollback()
+                raise
+            return
+
+        yield self
 
     # ------------------------------------------------------------------ 元数据
     def column(self, name: str) -> str:
@@ -210,6 +257,20 @@ class MetaRepository:
         if audit and updated:
             self._write_audit(CRUD_UPDATE, record_id, old_row, data, tracking)
         return updated
+
+    def batch_insert(self, rows: Sequence[Mapping[str, Any]], *,
+                     audit: bool = True) -> List[int]:
+        """在同一事务内批量插入，返回自增主键列表（[G-E]）。
+
+        任何一行失败即回滚整批；审计仍按对象 `audit.create.*` 逐行写入。
+        """
+        if not rows:
+            return []
+        ids: List[int] = []
+        with self.transaction():
+            for row in rows:
+                ids.append(self.insert(row, audit=audit))
+        return ids
 
     # ------------------------------------------------------------------ 内部
     def _tracking(self, action: str):

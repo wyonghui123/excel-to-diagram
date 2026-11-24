@@ -30,6 +30,8 @@ def new_connection():
     connection.execute(_DDL)
     connection.execute(_SEED_OWN)
     connection.execute(_SEED_OTHER)
+    # 提交种子，避免夹具自带隐式事务（否则 transaction() 只能降级复用）
+    connection.commit()
     return connection
 
 
