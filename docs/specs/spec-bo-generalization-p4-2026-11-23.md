@@ -1529,4 +1529,21 @@ action_runtime:
   （收货法人上溯用例，失败原因在 receipt/org 侧，不在调拨单服务）。
 - 下一步：`receipt`。
 
+### 16.12 实施记录：R2 B1 receipt（2026-11-24）
+
+- `ReceiptService` 增加惰性属性 `self.lines`（`LineItems(self.ds, 'receipt')`），
+  与 `TransferOrderService` 同因：构造期允许 `data_source=None`，不能提前连库。
+- `_load_lines` / `_require_line` 保留签名但内部改为委托内核：
+  `lines.load(receipt_id, columns=_LINE_COLUMNS)` + Python 侧 `status` 过滤；
+  列集提取为模块常量 `_LINE_COLUMNS`，8 处 `_load_lines` 与 2 处 `_require_line`
+  调用点零改动，异常码 `RC_NOT_FOUND` 不变。
+- **不迁写入**：`_insert_line` 落 `delivery_lines`（`_write_line_table()`），
+  读走 `receipt_lines` 兼容视图——这是跨对象写入，属 `delivery` 行域，留给后续批次；
+  迁到 `LineItems('receipt')` 会写错表，已明确排除。
+- 验收：`test_receipt_service.py` 35 passed；`test_receipt_reversal.py` 11 passed；
+  `test_receipt_unordered.py` 10 passed；`test_receipt_allocation.py` 6 passed；
+  `test_receipt_quality_hook.py` 3 passed；`test_inventory_receipt_bridge.py` 7 passed；
+  `test_transfer_order_receipt_bridge.py` 13 passed。
+- 下一步：`shipment`。
+
 

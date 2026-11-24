@@ -33,6 +33,7 @@ from typing import Any, Dict, List, Optional
 
 from meta.core.doc_flow_reversal import release_target_edges
 from meta.core.doc_flow_schema import POOL_AP_MATCH
+from meta.core.line_items import LineItems
 from meta.core.tenant_sql_guard import apply_tenant_scope, tenant_condition
 from meta.core.delivery.lifecycle import (
     DeliveryStateError,
@@ -59,6 +60,14 @@ def _header_table() -> str:
 
 def _line_table() -> str:
     return _table_name('receipt_line', 'receipt_lines')
+
+
+#: 收货行读取列集（行号 / 来源 / 数量 / 拒收 / 追溯）
+_LINE_COLUMNS = (
+    'id, receipt_id, line_no, schedule_id, source_line_id, order_id, '
+    'order_line_id, item_id, uom_id, qty_received, qty_rejected, '
+    'rejection_reason_code, rejection_disposition, lot_no, serial_no, '
+    'putaway_location_id, status, reversal_of_line_id')
 
 
 # [阶段二 M2 2026-11-19] 统一交付物理模型：读走 receipts / receipt_lines
@@ -227,6 +236,14 @@ class ReceiptService:
         self._ds = data_source
         # 平台库（doc_flow_rule）；单库部署时与 self.ds 相同
         self._platform_ds = platform_data_source
+        self._line_items: Optional[LineItems] = None
+
+    @property
+    def lines(self) -> LineItems:
+        """行明细读取（表名 / 父键 / 序号来自 BO YAML）。"""
+        if self._line_items is None:
+            self._line_items = LineItems(self.ds, 'receipt')
+        return self._line_items
 
     @property
     def ds(self):
@@ -3674,28 +3691,16 @@ class ReceiptService:
 
     def _load_lines(self, receipt_id: Any,
                     status: Optional[str] = None) -> List[Dict[str, Any]]:
-        sql = ('SELECT id, receipt_id, line_no, schedule_id, source_line_id, '
-               'order_id, order_line_id, item_id, uom_id, qty_received, '
-               'qty_rejected, rejection_reason_code, rejection_disposition, '
-               'lot_no, serial_no, putaway_location_id, status, '
-               'reversal_of_line_id FROM %s WHERE receipt_id = ?'
-               % _line_table())
-        params: List[Any] = [receipt_id]
+        rows = self.lines.load(receipt_id, columns=_LINE_COLUMNS)
         if status:
-            sql += ' AND status = ?'
-            params.append(status)
-        return self.ds.query(sql + ' ORDER BY line_no, id', params)
+            rows = [row for row in rows if row.get('status') == status]
+        return rows
 
     def _require_line(self, line_id: Any) -> Dict[str, Any]:
-        rows = self.ds.query(
-            'SELECT id, receipt_id, line_no, schedule_id, source_line_id, '
-            'order_id, order_line_id, item_id, uom_id, qty_received, qty_rejected, '
-            'rejection_reason_code, rejection_disposition, lot_no, serial_no, '
-            'putaway_location_id, status, reversal_of_line_id FROM %s WHERE id = ?'
-            % _line_table(), [line_id])
-        if not rows:
+        line = self.lines.load_one(line_id, columns=_LINE_COLUMNS)
+        if not line:
             raise ReceiptError('收货行不存在', field_name='id', rule='RC_NOT_FOUND')
-        return rows[0]
+        return line
 
     def _reversal_exists(self, receipt_id: Any) -> bool:
         rows = self.ds.query(
