@@ -1322,7 +1322,8 @@ items.insert(parent_id, rows, audit=False)         # 补父键；行内已带 se
 | B 服务调用 | 有领域副作用（取号、过账、建单、冲销、跨表回写），但只是「取 id → 调服务方法 → 回执」 | 新增 `service` / `method` / `arg_map` / `error_map` 声明（§16.2.2） | 服务方法签名满足 `(id, **kwargs) -> dict` |
 | C 保留 handler | 入参整形、组织范围推导、多服务编排、特殊回执 | 现有 `handler:` 不变 | 不满足 A/B |
 
-以 `inventory_issue` 六个动作为例的逐项核验（`inventory_issue_service.py` L464-575）：
+以 `inventory_issue` 七个 handler 为例的逐项核验（`inventory_issue_actions.py` 7 个 `def *_handler`，
+服务实现在 `inventory_issue_service.py` L464-575）：
 
 | 动作 | 副作用 | 归类 |
 |---|---|---|
@@ -1332,6 +1333,10 @@ items.insert(parent_id, rows, audit=False)         # 补父键；行内已带 se
 | `cancel` | 状态 + remark + 分配解除指向（跨表） | B |
 | `issue` | 过账 + 序列 + 行/头 + 分配回写 + 建卡 | B（单事务领域编排） |
 | `create_from_allocation` | 入参整形 + 组织推导 + 建头建行 + attach_edge | C |
+| `reverse` | 红字单建单 + 六面冲销（已走 `reversal_orchestrator`） | C（保留：改声明需先整形 `reason`/改动面入参） |
+
+A/B 试点范围为 `submit` / `approve` / `close` / `cancel` / `issue` 五个；`create_from_allocation`
+与 `reverse` 保留 handler，故本对象预期 7 → 2。
 
 结论：`version` 递增口径必须先统一。已核验 `meta/core/state_action.py` 只在动作入口做 CAS
 **校验**（`expected_version` 比对），**不做 +1**；现有服务在 `ds.update` 里手写 `version+1`。
@@ -1352,12 +1357,13 @@ action_runtime:
       actor: "{actor}"
     error_map:
       ISSUE_STATE_INVALID: "ISSUE_STATE_INVALID"
+    success_message: "领料出库单 {issue_no} 已提交"
     idempotent: true
     governance: audit_scope
 ```
 
 - **加载期**（`action_runtime_loader.py`）：
-  - `ALLOWED_ITEM_KEYS` 增 `service` / `method` / `arg_map` / `error_map`；
+  - `ALLOWED_ITEM_KEYS` 增 `service` / `method` / `arg_map` / `error_map` / `success_message`；
   - 校验：`service` 与 `method` 必须成对；`service` 形如 `module:Class`（复用 `resolve_handler` 同一解析器）；
     `method` 不得以 `_` 开头；`handler` 与 `service` 互斥；`arg_map` 占位符只允许 `{id}` / `{actor}` / `{run_as}` / `{params.<field>}`；
   - 注册：解析为内置 handler 引用（如 `meta.core.service_action:invoke`）写入 `ActionMeta`，与现有注册表同构。
@@ -1381,8 +1387,9 @@ action_runtime:
 | 3 | 试点 `inventory_issue`：submit/close/cancel/issue/approve 改声明，删对应 handler | `test_inventory_issue_service.py` 24 passed；`test_action_dispatcher.py`、`test_generic_action.py` 全绿 |
 | 4 | 灰度 2–3 个对象，统计 handler 减少量 | 每对象 `*_actions.py` 行数下降 ≥60% |
 
-预期收益：182 个 handler 中预计 **60–100 个**可归 B 层；仅 `inventory_issue` 即 7 → 1，
-`inventory_issue_actions.py` 从 143 行（7 个 handler + 6 个私有辅助）压到 ~40 行。不承诺一次清空，按对象灰度。
+预期收益：182 个 handler 中预计 **60–100 个**可归 B 层；仅 `inventory_issue` 即 7 → 2
+（保留 `create_from_allocation` / `reverse`），`inventory_issue_actions.py` 由 143 行压到约 60 行。
+不承诺一次清空，按对象灰度。
 
 ### 16.3 R2 LineItems 铺开
 
@@ -1423,11 +1430,28 @@ action_runtime:
 ### 16.6 提交切分
 
 1. `feat(action-runtime): service 调用型声明（loader + service_action + 单测）`
-2. `refactor(inventory-issue): 动作改 service 声明，删 6 个 handler 样板`
+2. `refactor(inventory-issue): 动作改 service 声明，删 5 个 handler 样板`
 3. `refactor(<bo>): 动作灰度声明化`（每对象一提交）
 4. `refactor(<bo>): 行明细迁 LineItems`（每批一提交）
 
 每步验收命令：`python d:\filework\test.py --file <对应测试>` + `python -m meta.tools.platform_check --actions`
 （新增声明键后必须跑，确保注册表与 YAML 对齐）。
+
+### 16.7 实施记录：R1b 步骤 1（2026-11-24，内核就绪）
+
+- 新增 `meta/core/service_action.py`：`make_handler` / `invoke`；按 `arg_map` 白名单组装 kwargs
+  （`{id}` / `{actor}` / `{run_as}` / `{params.<field>}`，其余字面量原样传）；领域异常按
+  `rule`/`code`/`error_code` 取码，命中 `error_map` 则改名，无码异常原样抛出；
+  `success_message` 支持 `{result_key}` 渲染。
+- 改造 `meta/core/action_runtime_loader.py`：新增 `SERVICE_KEYS` 与 `_validate_service`
+  （handler/service 互斥、`module:Class` 形态、method 非私有、占位符白名单、`error_map`/`success_message` 校验），
+  `is_service` 分流注册，service 键不进入 registry 元数据。
+- 验收：`test_service_action.py` **11 passed**；`test_generic_action.py` 12 passed；
+  `test_action_declaration.py` 14 passed；`platform_check --actions` 无新增问题
+  （仍有 5 个存量 ERROR：purchase_contract.reject / purchase_order.approve / sales_contract.reject /
+  sales_quotation.approve / sales_quotation.approval_reject，均为 generic 缺 transitions）。
+- 已知存量失败（与本轮无关）：`test_standard_action_loader.py` 9 failed——标准动作数 23→27，
+  另一任务新增 submit/approve/cancel/close/withdraw 后未同步该测试。
+- 下一步：§16.2.3 步骤 3，试点 `inventory_issue` 五个动作改 service 声明并删除对应 handler。
 
 

@@ -24,6 +24,7 @@ import functools
 import importlib
 import json
 import logging
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, Iterator, List, Optional, Tuple
@@ -55,6 +56,8 @@ ALLOWED_ITEM_KEYS = frozenset({
     'copy_fields', 'require_status',
     # [G-B2 2026-11-24] 经 BO 框架推进状态（守卫在服务层的对象）
     'framework_update', 'bo_status',
+    # [P4-6 2026-11-24] service 调用型动作（无 handler，由 service_action 承接）
+    'service', 'method', 'arg_map', 'error_map', 'success_message',
 })
 
 #: 审批状态投影取值域（与 approval_status 列口径一致）
@@ -69,6 +72,71 @@ APPROVAL_KEYS = (
     'copy_fields', 'require_status',
     'framework_update', 'bo_status',
 )
+
+#: service 调用型声明的键（只影响内置执行器，不进入 registry 元数据）
+SERVICE_KEYS = (
+    'service', 'method', 'arg_map', 'error_map', 'success_message',
+)
+
+#: arg_map 值中允许的占位符（其余占位符在加载期报错）
+ARG_PLACEHOLDERS = frozenset({'id', 'actor', 'run_as'})
+_ARG_PLACEHOLDER_RE = re.compile(r'\{([A-Za-z_][A-Za-z0-9_.]*)\}')
+
+
+def _validate_service(item: Dict[str, Any], where: str,
+                      handler_ref: str) -> None:
+    """校验 service 调用型声明；非法组合在加载期报错而非运行期 500。"""
+    service = item.get('service')
+    method = item.get('method')
+    if service is None and method is None:
+        return
+    if handler_ref:
+        raise DeclarationError('{0}: handler 与 service 只能二选一'.format(where))
+    if not isinstance(service, str) or ':' not in service:
+        raise DeclarationError('{0}: service 必须写成 module:Class'.format(where))
+    module_path, _, attr = service.partition(':')
+    if not module_path.strip() or not attr.strip():
+        raise DeclarationError('{0}: service 必须写成 module:Class'.format(where))
+    if not isinstance(method, str) or not re.match(
+            r'^[A-Za-z][A-Za-z0-9_]*$', method):
+        raise DeclarationError('{0}: method 非法 {1!r}'.format(where, method))
+
+    arg_map = item.get('arg_map')
+    if arg_map is not None:
+        if not isinstance(arg_map, dict) or not arg_map:
+            raise DeclarationError('{0}: arg_map 必须是非空映射'.format(where))
+        for param, template in arg_map.items():
+            if not re.match(r'^[A-Za-z_][A-Za-z0-9_]*$', str(param)):
+                raise DeclarationError(
+                    '{0}: arg_map 键必须是合法参数名 {1!r}'.format(where, param))
+            if not isinstance(template, str):
+                raise DeclarationError(
+                    '{0}: arg_map[{1}] 必须是字符串占位符或字面量'.format(where, param))
+            for token in _ARG_PLACEHOLDER_RE.findall(template):
+                if token in ARG_PLACEHOLDERS:
+                    continue
+                if token.startswith('params.') and len(token) > len('params.'):
+                    continue
+                raise DeclarationError(
+                    '{0}: arg_map[{1}] 含未支持占位符 {{{2}}}'.format(
+                        where, param, token))
+
+    error_map = item.get('error_map')
+    if error_map is not None:
+        if not isinstance(error_map, dict) or not error_map:
+            raise DeclarationError('{0}: error_map 必须是非空映射'.format(where))
+        for key, value in error_map.items():
+            if (not isinstance(key, str) or not isinstance(value, str)
+                    or not key.strip() or not value.strip()):
+                raise DeclarationError(
+                    '{0}: error_map 必须是「错误码 → 错误码」映射'.format(where))
+
+    success_message = item.get('success_message')
+    if success_message is not None and (
+            not isinstance(success_message, str)
+            or not success_message.strip()):
+        raise DeclarationError(
+            '{0}: success_message 必须是非空字符串'.format(where))
 
 
 def _validate_approval(kwargs: Dict[str, Any], where: str) -> None:
@@ -251,8 +319,13 @@ class ActionRuntimeDeclaration:
     reason: str = ''
 
     @property
+    def is_service(self) -> bool:
+        """service 调用型声明（[P4-6] 无 handler，由 service_action 承接）。"""
+        return not self.handler_ref and bool(self.kwargs.get('service'))
+
+    @property
     def is_generic(self) -> bool:
-        return not self.handler_ref
+        return not self.handler_ref and not self.is_service
 
     @property
     def ui_hints(self) -> Dict[str, Any]:
@@ -264,9 +337,19 @@ class ActionRuntimeDeclaration:
         return {key: self.kwargs[key] for key in APPROVAL_KEYS
                 if key in self.kwargs}
 
+    def service_spec(self) -> Dict[str, Any]:
+        """service 调用型声明（[P4-6]）；未声明返回空字典。"""
+        return {key: self.kwargs[key] for key in SERVICE_KEYS
+                if key in self.kwargs}
+
     def register_into(self, registry) -> None:
         """按声明注册到给定 registry（handler 此处才真正导入）。"""
-        if self.is_generic:
+        if self.is_service:
+            from meta.core.service_action import make_handler
+
+            handler = make_handler(self.object_type, self.action_ref,
+                                   self.service_spec())
+        elif self.is_generic:
             from meta.core.generic_action import make_handler
 
             handler = make_handler(self.object_type, self.action_name(),
@@ -277,9 +360,11 @@ class ActionRuntimeDeclaration:
         if hints:
             handler = _wrap_with_ui_hints(handler, hints)
         kwargs = dict(self.kwargs)
-        # ui_hints / 审批推进只影响回执与通用执行器，不进入注册表元数据
+        # ui_hints / 审批推进 / service 声明只影响回执与执行器，不进入注册表元数据
         kwargs.pop('ui_hints', None)
         for key in APPROVAL_KEYS:
+            kwargs.pop(key, None)
+        for key in SERVICE_KEYS:
             kwargs.pop(key, None)
         registry.register(
             self.action_ref,
@@ -357,6 +442,7 @@ def load_declarations(schema_dir: Optional[Path] = None) -> List[ActionRuntimeDe
                 raise DeclarationError('动作 {0} 重复声明：{1} 与 {2}'.format(
                     action_ref, seen[action_ref], where))
             seen[action_ref] = where
+            _validate_service(item, where, handler_ref)
 
             kwargs = {
                 key: value for key, value in item.items()
