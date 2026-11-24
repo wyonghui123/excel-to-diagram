@@ -1604,4 +1604,22 @@ action_runtime:
   `test_purchase_order_fulfillment_service.py` 9 passed。
 - 下一步：`sales_order`。
 
+### 16.16 实施记录：R2 B2 sales_order（2026-11-24）
+
+- 四个服务各改一处读口径，全部委托 `LineItems(self.ds, 'sales_order')`：
+  - `sales_order_pricing_service`：`_load_line`（9 列）、`_lines_for_order`（7 列，
+    `ORDER BY line_no, id` 与内核默认排序一致）；
+  - `sales_order_amount_service`：`_load_line`（7 列）、`_sum_lines`（3 列金额合计）；
+  - `sales_order_expand_service`：`_load_line`（16 列，`LINE_TABLE` 字面量移除）；
+  - `sales_order_guard_service`：`_load_line`（15 列），外层 `try/except` fail-open 保留。
+- **明确不迁**：
+  - `sales_order_expand_service._next_line_no`：`MAX(CAST(line_no AS INTEGER))` +
+    `NOT GLOB '*[^0-9]*'` + `LINE_NO_STEP=10` 步长，与内核「MAX+1」语义不同，保留；
+  - `_has_children`（按 `parent_line_id` 反查，不是父键读取）、退货行 JOIN 查询、
+    金额写回 UPDATE、行插入（`ds.insert` + `LINE_TABLE`）。
+- 验收：`test_sales_order_guard.py` 113 passed；`test_sales_order_amount.py` 19 passed；
+  `test_sales_order_expand.py` 28 passed；`test_sales_order_pricing_wire.py` 27 passed；
+  `test_sales_order_pricing_e2e.py` 4 passed；`test_sales_order_fulfillment_status.py` 35 passed。
+- 下一步：`sales_quotation`。
+
 

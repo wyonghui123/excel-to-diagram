@@ -42,6 +42,7 @@ import logging
 from datetime import date
 from typing import Any, Dict, List, Mapping, Optional
 
+from meta.core.line_items import LineItems
 from meta.core.tenant_sql_guard import apply_tenant_scope
 from meta.services.item_structure_config_service import (
     ItemStructureConfigError,
@@ -427,13 +428,12 @@ class SalesOrderExpandService:
         return rows[0] if rows else None
 
     def _load_line(self, line_id: Any) -> Optional[Dict[str, Any]]:
-        rows = self.ds.query(
-            "SELECT id, order_id, line_no, line_type_id, item_id, qty, uom_id, "
-            "       unit_price, tax_code_id, requested_date, plant_location_id, "
-            "       status, parent_line_id, component_no, configuration_id, "
-            "       pricing_mode "
-            f"FROM {LINE_TABLE} WHERE id = ?", [line_id])
-        return rows[0] if rows else None
+        return LineItems(self.ds, 'sales_order').load_one(
+            line_id,
+            columns=('id, order_id, line_no, line_type_id, item_id, qty, uom_id, '
+                     'unit_price, tax_code_id, requested_date, plant_location_id, '
+                     'status, parent_line_id, component_no, configuration_id, '
+                     'pricing_mode'))
 
     def _has_children(self, line_id: Any) -> bool:
         rows = self.ds.query(

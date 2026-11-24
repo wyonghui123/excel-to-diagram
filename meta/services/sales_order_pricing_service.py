@@ -26,6 +26,7 @@ import logging
 from datetime import date
 from typing import Any, Dict, List, Optional
 
+from meta.core.line_items import LineItems
 from meta.core.tenant_sql_guard import apply_tenant_scope
 
 from meta.services.customer_sales_org_service import CustomerSalesOrgService
@@ -305,11 +306,10 @@ class SalesOrderPricingService:
     # 查询 / 写入（可覆写，便于单测注入）
     # ------------------------------------------------------------------
     def _load_line(self, line_id: Any) -> Optional[Dict[str, Any]]:
-        rows = self.ds.query(
-            'SELECT id, order_id, line_no, item_id, qty, unit_price, '
-            'price_source, price_trace, status FROM sales_order_lines WHERE id = ?',
-            [line_id])
-        return rows[0] if rows else None
+        return LineItems(self.ds, 'sales_order').load_one(
+            line_id,
+            columns=('id, order_id, line_no, item_id, qty, unit_price, '
+                     'price_source, price_trace, status'))
 
     def _load_order(self, order_id: Any) -> Optional[Dict[str, Any]]:
         rows = self.ds.query(
@@ -332,9 +332,9 @@ class SalesOrderPricingService:
         return resolved.get('rate_table_id')
 
     def _lines_for_order(self, order_id: Any) -> List[Dict[str, Any]]:
-        return self.ds.query(
-            'SELECT id, item_id, qty, unit_price, price_source, price_trace, status '
-            'FROM sales_order_lines WHERE order_id = ? ORDER BY line_no, id', [order_id])
+        return LineItems(self.ds, 'sales_order').load(
+            order_id,
+            columns='id, item_id, qty, unit_price, price_source, price_trace, status')
 
     def _currency_code(self, currency_id: Any) -> Optional[str]:
         if currency_id in (None, ''):

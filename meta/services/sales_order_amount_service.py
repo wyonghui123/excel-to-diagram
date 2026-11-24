@@ -29,6 +29,8 @@ import logging
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from typing import Any, Dict, Optional
 
+from meta.core.line_items import LineItems
+
 from meta.core.rounding import is_valid_rounding_mode, resolve_rounding_mode
 from meta.core.tenant_sql_guard import apply_tenant_scope
 
@@ -310,11 +312,10 @@ class SalesOrderAmountService:
     # ---------------- 查询 / 写入（可覆写，便于单测注入） ----------------
 
     def _load_line(self, line_id: Any) -> Optional[Dict[str, Any]]:
-        rows = self.ds.query(
-            'SELECT id, order_id, qty, unit_price, tax_code_id, '
-            'header_discount_amount, header_surcharge_amount '
-            'FROM sales_order_lines WHERE id = ?', [line_id])
-        return rows[0] if rows else None
+        return LineItems(self.ds, 'sales_order').load_one(
+            line_id,
+            columns=('id, order_id, qty, unit_price, tax_code_id, '
+                     'header_discount_amount, header_surcharge_amount'))
 
     def _load_order(self, order_id: Any) -> Optional[Dict[str, Any]]:
         rows = self.ds.query(
@@ -323,9 +324,8 @@ class SalesOrderAmountService:
         return rows[0] if rows else None
 
     def _sum_lines(self, order_id: Any):
-        return self.ds.query(
-            'SELECT net_amount, tax_amount, gross_amount FROM sales_order_lines '
-            'WHERE order_id = ?', [order_id])
+        return LineItems(self.ds, 'sales_order').load(
+            order_id, columns='net_amount, tax_amount, gross_amount')
 
     def _currency_decimals(self, currency_id: Any) -> int:
         if currency_id in (None, ''):

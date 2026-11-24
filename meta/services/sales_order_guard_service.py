@@ -132,6 +132,7 @@ import re
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from typing import Any, Dict, Optional
 
+from meta.core.line_items import LineItems
 from meta.core.message_registry import t
 from meta.core.state_machine_loader import get_state_machine
 from meta.services import project_task_guard
@@ -1465,19 +1466,16 @@ class SalesOrderGuardService:
 
     def _load_line(self, line_id: Any) -> Optional[Dict[str, Any]]:
         try:
-            sql, params = self._tenant_scope(
-                'sales_order_lines',
-                'SELECT id, order_id, line_no, line_type_id, item_id, '
-                '       qty, uom_id, tax_code_id, customer_item_code, '
-                '       description, reference_line_id, '
-                '       parent_line_id, component_no, configuration_id, '
-                '       pricing_mode FROM sales_order_lines WHERE id = ?',
-                [line_id])
-            rows = self.ds.query(sql, params)
+            return LineItems(self.ds, 'sales_order').load_one(
+                line_id,
+                columns=('id, order_id, line_no, line_type_id, item_id, '
+                         'qty, uom_id, tax_code_id, customer_item_code, '
+                         'description, reference_line_id, '
+                         'parent_line_id, component_no, configuration_id, '
+                         'pricing_mode'))
         except Exception as e:  # 查询失败 → fail-open
             logger.warning(f'[sales_order_guard] 读取订单行 {line_id} 失败: {e}')
             return None
-        return rows[0] if rows else None
 
     def _load_reference_line(self, line_id: Any):
         """读取退货引用行及其订单上下文。
