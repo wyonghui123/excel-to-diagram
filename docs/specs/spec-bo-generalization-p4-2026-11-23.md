@@ -1945,6 +1945,10 @@ python d:\filework\test.py --file meta/tests/test_document_lifecycle.py
 4. `grep` 确认包装函数无其他调用后删除；有调用则保留为一行转调。
 5. 对象测试 + `test_state_action.py` 全绿后提交，**一个对象一个提交**。
 
+> **盘点结论（2026-11-24）**：7 处包装已在 P4-0 / P4-2 全部改为 `apply_state`
+> 的一行转调（保留各域 `error_factory` 与错误码），无旧 SQL 状态写入残留；
+> 逐对象提交的要求由那两批承担，本批次无需再改代码。验收见 §18.11。
+
 ### 18.6 R3-6 取号统一（范围修正为 3 套）
 
 | 项 | 处理 |
@@ -1985,6 +1989,12 @@ python d:\filework\test.py --file meta/tests/test_quality_inspection_service.py
 
 **验收**：`test_action_kernel.py`、`test_generic_api_mode.py`、对应对象审批测试；`platform_check --actions`（若 flag 不存在则用 `--strict`）。
 
+> **盘点结论（2026-11-24）**：`sales_contract` / `purchase_order` / `sales_quotation`
+> 审批动作已声明为 `approval_status + approval_only/copy_fields` 通用投影；
+> `service_request` / `requisition` 的 approve/reject 是 `type: state_transition`
+> （`before_update` 通用状态机），对象无 `approval_status` 字段、无 handler。
+> 4 个目标动作的纯投影 handler 已不存在，R3-7 无需代码改动。
+
 ### 18.8 R3-8 脚手架补 repo/lines
 
 **改 `meta/tools/scaffold_bo.py:render_service`**
@@ -2016,6 +2026,14 @@ python d:\filework\test.py --file meta/tests/test_scaffold_bo.py
 | `work_order_service.py` | `_fetch_one:1373` → `repo.fetch` | 工序/派工算法；R3-5 已完成后再动 |
 
 **不迁**：`purchase_order_guard`、`sales_order_guard`、`data_permission`、`pricing`、`allocation`、`print_repository`、`workflow_engine`（C 级）。
+
+> **盘点结论（2026-11-24）**：三项均不适用 / 已满足——`org_service._tenant_scope`
+> 已委托平台 `tenant_sql_guard.tenant_condition`（单一真源在平台层，无重复谓词）；
+> `work_order_service` 无 `_fetch_one`（行号漂移，仅有带列可用性回退的 `_insert`，
+> 属历史兼容，换仓会改变行为）；`engineering_change_service` 的 39 处辅助函数跨
+> `engineering_changes / item_structures / ...` 多表且 `_insert` 带列回退，
+> `MetaRepository` 只按单 BO 构造、无 table→object 反查。迁移需先补反查与多表语义，
+> 收益低于风险，转 R3-9b（可选，不阻塞本 spec）。
 
 **验收**：`test_engineering_change.py`、`test_org_service.py`、`test_org_service_edge.py`、`test_work_order_service.py`。
 
