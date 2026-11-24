@@ -9,6 +9,7 @@
     price_source 计算（pending/determined/manual；无 trace 不产生 failed）。
 """
 
+from meta.core.line_items import LineItems
 from meta.services.sales_order_pricing_service import SalesOrderPricingService
 
 from meta.services.sales_quotation_amount_service import (
@@ -42,11 +43,13 @@ class SalesQuotationPricingService(SalesOrderPricingService):
     # 查询钩子
     # ------------------------------------------------------------------
     def _load_line(self, line_id):
-        rows = self.ds.query(
-            'SELECT id, quote_id AS order_id, line_no, item_id, qty, unit_price, '
-            'price_source, line_type_id, status FROM %s WHERE id = ?' % LINE_TABLE,
-            [line_id])
-        return rows[0] if rows else None
+        line = LineItems(self.ds, 'sales_quotation').load_one(
+            line_id,
+            columns=('id, quote_id, line_no, item_id, qty, unit_price, '
+                     'price_source, line_type_id, status'))
+        if line:
+            line['order_id'] = line.get('quote_id')
+        return line
 
     def _load_order(self, order_id):
         rows = self.ds.query(
@@ -58,10 +61,13 @@ class SalesQuotationPricingService(SalesOrderPricingService):
         return rows[0] if rows else None
 
     def _lines_for_order(self, order_id):
-        return self.ds.query(
-            'SELECT id, quote_id AS order_id, line_no, item_id, qty, unit_price, '
-            'price_source, line_type_id, status FROM %s '
-            'WHERE quote_id = ? ORDER BY line_no, id' % LINE_TABLE, [order_id])
+        rows = LineItems(self.ds, 'sales_quotation').load(
+            order_id,
+            columns=('id, quote_id, line_no, item_id, qty, unit_price, '
+                     'price_source, line_type_id, status'))
+        for row in rows:
+            row['order_id'] = row.get('quote_id')
+        return rows
 
     # ------------------------------------------------------------------
     # 写回钩子

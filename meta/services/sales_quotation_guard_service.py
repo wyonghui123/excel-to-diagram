@@ -21,6 +21,8 @@
 
 from datetime import date, datetime, timedelta
 
+from meta.core.line_items import LineItems
+
 QUOTE_OBJECT = 'sales_quotation'
 LINE_OBJECT = 'sales_quotation_line'
 QUOTE_TABLE = 'sales_quotations'
@@ -593,9 +595,10 @@ class SalesQuotationGuardService:
         return count
 
     def quote_lines(self, quote_id):
-        return self._query(
-            'SELECT * FROM %s WHERE quote_id = ? ORDER BY line_no, id'
-            % LINE_TABLE, [quote_id])
+        try:
+            return LineItems(self.ds, 'sales_quotation').load(quote_id)
+        except Exception:  # 与 _query 相同的 fail-open 口径
+            return []
 
     def next_line_no(self, quote_id, step=10):
         """生成下一个行号（10, 20, 30...），同单唯一索引兜底。"""

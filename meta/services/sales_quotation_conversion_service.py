@@ -19,6 +19,7 @@ import logging
 from datetime import date, datetime, timedelta
 from typing import Any, Dict, List, Optional
 from meta.core.action_kernel import inject_user_context
+from meta.core.line_items import LineItems
 
 logger = logging.getLogger(__name__)
 
@@ -132,9 +133,7 @@ class SalesQuotationConversionService:
         return rows[0]
 
     def _load_lines(self, quote_id: Any) -> List[Dict[str, Any]]:
-        return self.ds.query(
-            'SELECT * FROM sales_quotation_lines WHERE quote_id = ? '
-            'ORDER BY line_no, id', [quote_id])
+        return LineItems(self.ds, 'sales_quotation').load(quote_id)
 
     def _conversions(self, quote_id: Any) -> List[Dict[str, Any]]:
         try:

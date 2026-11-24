@@ -7,6 +7,7 @@
 禁止复制公式或新建平行金额服务。
 """
 
+from meta.core.line_items import LineItems
 from meta.services.sales_order_amount_service import SalesOrderAmountService
 
 QUOTE_TABLE = 'sales_quotations'
@@ -22,10 +23,13 @@ class SalesQuotationAmountService(SalesOrderAmountService):
     """报价行金额与抬头合计回写（R-SQ-5）。"""
 
     def _load_line(self, line_id):
-        rows = self.ds.query(
-            'SELECT id, quote_id AS order_id, qty, unit_price, tax_code_id '
-            'FROM %s WHERE id = ?' % LINE_TABLE, [line_id])
-        return rows[0] if rows else None
+        line = LineItems(self.ds, 'sales_quotation').load_one(
+            line_id,
+            columns='id, quote_id, qty, unit_price, tax_code_id')
+        if line:
+            # 基类按 order_id 读取（报价单父键在 YAML 中为 quote_id）
+            line['order_id'] = line.get('quote_id')
+        return line
 
     def _load_order(self, order_id):
         rows = self.ds.query(
@@ -34,9 +38,8 @@ class SalesQuotationAmountService(SalesOrderAmountService):
         return rows[0] if rows else None
 
     def _sum_lines(self, order_id):
-        return self.ds.query(
-            'SELECT net_amount, tax_amount, gross_amount FROM %s '
-            'WHERE quote_id = ?' % LINE_TABLE, [order_id])
+        return LineItems(self.ds, 'sales_quotation').load(
+            order_id, columns='net_amount, tax_amount, gross_amount')
 
     def _write_line(self, line_id, values):
         self.ds.execute(

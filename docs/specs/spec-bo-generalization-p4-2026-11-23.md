@@ -1622,4 +1622,24 @@ action_runtime:
   `test_sales_order_pricing_e2e.py` 4 passed；`test_sales_order_fulfillment_status.py` 35 passed。
 - 下一步：`sales_quotation`。
 
+### 16.17 实施记录：R2 B2 sales_quotation（2026-11-24）
+
+- 父键差异：报价行父键是 `quote_id`，而金额/取价基类按 `order_id` 读。
+  迁移后保留**显式别名映射**（`line['order_id'] = line.get('quote_id')`），
+  避免为父键差异修改基类；额外出现的 `quote_id` 键对调用方无影响。
+- 改动：
+  - `sales_quotation_amount_service`：`_load_line` / `_sum_lines`；
+  - `sales_quotation_pricing_service`：`_load_line` / `_lines_for_order`（含别名回填）；
+  - `sales_quotation_conversion_service`：`_load_lines`（`SELECT *`，默认排序一致）；
+  - `sales_quotation_guard_service`：`quote_lines`（外层 `try/except` 保留原 `_query` fail-open）。
+- **明确不迁**：
+  - `next_line_no`（步长 10 + 非数字行号过滤，语义不同）；
+  - `unpriced_lines`（`JOIN items`，非父键读取）；
+  - `sales_quotation_actions.reject_line_handler` 的行读取（函数式 handler，
+    自带 `apply_tenant_scope` 与错误信封，迁移收益低）；`_write_line` 的 UPDATE。
+- 验收：`test_sales_quotation_guard.py` 27 passed；`test_sales_quotation_conversion.py` 14 passed；
+  `test_sales_quotation_pricing.py` 10 passed；`test_sales_quotation_actions.py` 13 passed；
+  `test_sales_quotation_p2_actions.py` 9 passed。
+- 下一步：`requisition`。
+
 
