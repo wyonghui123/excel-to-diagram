@@ -23,6 +23,7 @@ from meta.services.purchase_pricing_service import (
     PurchasePricingService,
     tier_unit_price,
 )
+from meta.core.line_items import LineItems
 from meta.core.tenant_sql_guard import apply_tenant_scope
 
 logger = logging.getLogger(__name__)
@@ -53,12 +54,17 @@ class _ContractLinePricingAdapter(PurchasePricingService):
     """合同行 → 取价服务行形状；仅写回单价与来源。"""
 
     def _load_line(self, line_id: Any) -> Optional[Dict[str, Any]]:
-        rows = self.ds.query(
-            'SELECT id, contract_id AS order_id, item_id, contract_qty AS qty, '
-            '       uom_id, unit_price, price_source, rate_table_id, '
-            '       NULL AS deliver_to_location_id '
-            'FROM purchase_contract_lines WHERE id = ?', [line_id])
-        return rows[0] if rows else None
+        line = LineItems(self.ds, 'purchase_contract').load_one(
+            line_id,
+            columns=('id, contract_id, item_id, contract_qty, uom_id, '
+                     'unit_price, price_source, rate_table_id'))
+        if not line:
+            return None
+        # 取价服务行形状：contract_id → order_id、contract_qty → qty
+        line['order_id'] = line.get('contract_id')
+        line['qty'] = line.get('contract_qty')
+        line['deliver_to_location_id'] = None
+        return line
 
     def _load_order(self, contract_id: Any) -> Optional[Dict[str, Any]]:
         rows = self.ds.query(
@@ -99,9 +105,9 @@ class _ContractLinePricingAdapter(PurchasePricingService):
         return sum(float(row.get('consumed_qty') or 0) for row in rows)
 
     def _lines_for_order(self, contract_id: Any):
-        return self.ds.query(
-            'SELECT id, price_source FROM purchase_contract_lines '
-            'WHERE contract_id = ? AND status <> ?', [contract_id, 'cancelled'])
+        rows = LineItems(self.ds, 'purchase_contract').load(
+            contract_id, columns='id, price_source, status')
+        return [row for row in rows if row.get('status') != 'cancelled']
 
     def _write_line(self, line_id: Any, values: Dict[str, Any]) -> None:
         payload = {k: v for k, v in (values or {}).items()

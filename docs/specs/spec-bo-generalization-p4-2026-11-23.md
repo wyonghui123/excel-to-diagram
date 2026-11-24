@@ -1654,4 +1654,18 @@ action_runtime:
   `test_requisition_contract_sourcing.py` 10 passed。
 - 下一步：`purchase_contract`。
 
+### 16.19 实施记录：R2 B2 purchase_contract（2026-11-24）
+
+- `purchase_contract_price_action._ContractLinePricingAdapter` 是唯一合同行读取点：
+  - `_load_line` 改为 `LineItems(self.ds, 'purchase_contract').load_one(...)`，
+    并在 Python 侧还原取价服务行形状：`contract_id → order_id`、
+    `contract_qty → qty`、`deliver_to_location_id = None`；
+  - `_lines_for_order` 改为 `load(contract_id, columns='id, price_source, status')`
+    + Python 侧 `status <> 'cancelled'` 过滤。
+- 保留：`_load_order`（合同头 + 列别名）、`_contract_consumed_qty`（消费水位视图）、
+  `_write_line` 的 UPDATE；`purchase_contract_guard_service` 只有表名常量，无行读取。
+- 验收：`test_purchase_contract_price_break.py` 13 passed；
+  `test_purchase_contract_guard.py` 54 passed；`test_purchase_contract_doc_flow.py` 5 passed。
+- 下一步：`sales_contract`。
+
 
