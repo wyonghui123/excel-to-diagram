@@ -2001,6 +2001,12 @@ python -m meta.tools.scaffold_bo --id demo_bo --dry-run
 python d:\filework\test.py --file meta/tests/test_scaffold_bo.py
 ```
 
+> **已实施（2026-11-24）**：`render_service` 注入 `MetaRepository`（声明
+> `document.line_object` 时再注入 `LineItems`），删除生成的 `TABLE` 常量，
+> `apply_state` / 事务改用 `self.repo.table` / `self.repo.transaction()`；
+> `render_test` 增加仓储/行对象接线断言。`test_scaffold_bo.py` 5 passed，
+> 临时对象 `--dry-run` 输出两文件路径正常。
+
 ### 18.9 R3-9 租户样板（只迁 3 个演进中服务）
 
 | 文件 | 迁移点 | 保留 |

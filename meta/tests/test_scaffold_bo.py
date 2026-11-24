@@ -39,10 +39,37 @@ def test_build_files_generates_service_and_test(tmp_path):
     assert 'def submit(self, record_id, values=None):' in service
     assert 'apply_state(' in service
     assert 'class DemoBoError(BoDomainError):' in service
+    # [R3-8] 仓储接线：表名来自 MetaRepository，不再生成 TABLE 常量
+    assert 'self.repo = MetaRepository(data_source, OBJECT_TYPE)' in service
+    assert 'self.repo.table' in service
+    assert 'TABLE = ' not in service
+    # 生成测试断言仓储表名
+    assert "service.repo.table == 'demo_bos'" in paths['test_demo_bo_service.py']
 
     # 生成物必须语法正确
     compile(service, 'demo_bo_service.py', 'exec')
     compile(paths['test_demo_bo_service.py'], 'test_demo_bo_service.py', 'exec')
+
+
+def test_line_object_wires_line_items(tmp_path):
+    schema_dir = tmp_path / 'schemas_line'
+    schema_dir.mkdir()
+    schema = dict(DEMO_SCHEMA)
+    schema['document'] = {'line_object': 'demo_bo_line'}
+    (schema_dir / 'demo_bo.yaml').write_text(
+        yaml.safe_dump(schema, allow_unicode=True), encoding='utf-8')
+
+    paths = dict(
+        (path.name, content)
+        for path, content in scaffold_bo.build_files(
+            'demo_bo', out_dir=tmp_path, schema_dir=schema_dir))
+
+    service = paths['demo_bo_service.py']
+    assert 'from meta.core.line_items import LineItems' in service
+    assert 'self.lines = LineItems(data_source, OBJECT_TYPE)' in service
+    assert "service.lines.line_object_id == 'demo_bo_line'" in \
+        paths['test_demo_bo_service.py']
+    compile(service, 'demo_bo_service.py', 'exec')
 
 
 def test_hand_written_code_is_minimal(tmp_path):

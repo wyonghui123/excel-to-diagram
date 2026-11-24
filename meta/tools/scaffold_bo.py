@@ -81,8 +81,9 @@ def _actions(data: Dict[str, Any]) -> List[str]:
 
 
 def render_service(object_id: str, table: str, actions: List[str],
-                   complex_actions: Optional[List[str]] = None) -> str:
-    """生成服务层：事务 + apply_state + 域错误类。"""
+                   complex_actions: Optional[List[str]] = None,
+                   line_object: Optional[str] = None) -> str:
+    """生成服务层：仓储 + 事务 + apply_state + 域错误类。"""
     class_name = _class_name(object_id)
     complex_set = set(complex_actions or [])
     methods: List[str] = []
@@ -98,9 +99,9 @@ def render_service(object_id: str, table: str, actions: List[str],
             ])
         else:
             body.extend([
-                '        with self.ds.transaction():',
+                '        with self.repo.transaction():',
                 '            return apply_state(',
-                '                self.ds, OBJECT_TYPE, TABLE, {0!r}, record_id,'.format(action),
+                '                self.ds, OBJECT_TYPE, self.repo.table, {0!r}, record_id,'.format(action),
                 '                extra_fields=values, error_factory=_error)',
             ])
         methods.extend(body + [''])
@@ -112,10 +113,14 @@ def render_service(object_id: str, table: str, actions: List[str],
         '只保留领域特有内容；状态写入、事务边界、错误映射全部复用平台层。',
         '"""',
         'from meta.core.bo_error import BoDomainError',
+        'from meta.core.meta_repository import MetaRepository',
         'from meta.core.state_action import apply_state',
+    ]
+    if line_object:
+        lines.append('from meta.core.line_items import LineItems')
+    lines.extend([
         '',
         "OBJECT_TYPE = '{0}'".format(object_id),
-        "TABLE = '{0}'".format(table),
         '',
         '',
         'class {0}Error(BoDomainError):'.format(class_name),
@@ -131,13 +136,32 @@ def render_service(object_id: str, table: str, actions: List[str],
         'class {0}Service:'.format(class_name),
         '    def __init__(self, data_source):',
         '        self.ds = data_source',
-        '',
-    ]
+        '        self.repo = MetaRepository(data_source, OBJECT_TYPE)',
+    ])
+    if line_object:
+        lines.append('        self.lines = LineItems(data_source, OBJECT_TYPE)')
+    lines.append('')
     lines.extend(methods)
     return '\n'.join(lines).rstrip() + '\n'
 
 
-def render_test(object_id: str, status_values: List[str]) -> str:
+def render_test(object_id: str, status_values: List[str],
+                table: Optional[str] = None,
+                line_object: Optional[str] = None) -> str:
+    class_name = _class_name(object_id)
+    extra_import = ''
+    wiring = ''
+    if table:
+        extra_import = 'from meta.services.{0}_service import {1}Service\n'.format(
+            object_id, class_name)
+        wiring = (
+            '\n\ndef test_service_uses_repository():\n'
+            '    service = {1}Service(data_source=None)\n'
+            '    assert service.repo.table == {2!r}\n'
+        ).format(object_id, class_name, table)
+        if line_object:
+            wiring += '    assert service.lines.line_object_id == {0!r}\n'.format(
+                line_object)
     return '''# -*- coding: utf-8 -*-
 """[scaffold] {object_id} 声明一致性测试（由 meta/tools/scaffold_bo.py 生成）。
 
@@ -145,7 +169,7 @@ def render_test(object_id: str, status_values: List[str]) -> str:
 """
 from meta.core.transition_engine import load_transitions
 from meta.tools.transition_conformance import run_object
-
+{extra_import}
 OBJECT_ID = '{object_id}'
 STATUS_VALUES = {status_values!r}
 
@@ -157,7 +181,8 @@ def test_declared_edges_conform():
     result = run_object(OBJECT_ID, transitions, STATUS_VALUES)
 
     assert not result['failures'], result['failures']
-'''.format(object_id=object_id, status_values=status_values)
+{wiring}'''.format(object_id=object_id, status_values=status_values,
+                   extra_import=extra_import, wiring=wiring)
 
 
 def render_action_runtime(object_id: str, complex_actions: List[str]) -> str:
@@ -186,11 +211,12 @@ def build_files(object_id: str, *, out_dir: Optional[Path] = None,
     if not actions:
         raise ScaffoldError('对象 {0} 未声明 transitions，无需生成服务层'.format(object_id))
     table = str(data.get('table_name') or '{0}s'.format(object_id))
+    line_object = (data.get('document') or {}).get('line_object')
     return [
         (root / 'meta' / 'services' / '{0}_service.py'.format(object_id),
-         render_service(object_id, table, actions, complex_actions)),
+         render_service(object_id, table, actions, complex_actions, line_object)),
         (root / 'meta' / 'tests' / 'test_{0}_service.py'.format(object_id),
-         render_test(object_id, _status_values(data))),
+         render_test(object_id, _status_values(data), table, line_object)),
     ]
 
 
