@@ -315,3 +315,117 @@ def test_format_issues_is_readable():
                  message='缺少头类型行', fix_hint='INSERT ...')])
     assert text.startswith('[ERROR] demo.types.header.X')
     assert 'INSERT' in text
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# [P4-3 R3-3] 种子要求配置元数据化
+# ─────────────────────────────────────────────────────────────────────────────
+
+def _write_config(tmp_path, text):
+    path = tmp_path / 'bo_seed_requirements.yaml'
+    path.write_text(text, encoding='utf-8')
+    return path
+
+
+def test_shipped_config_matches_legacy_registry():
+    """随仓库发布的配置必须能加载，且保持存量声明值。"""
+    assert bc.CONFIG_PATH.exists()
+    assert not bc.CONFIG_ISSUES
+    assert bc.BO_SEED_REQUIREMENTS['purchase_contract']['numbering'] == 'PC'
+    assert bc.BO_SEED_REQUIREMENTS['project']['numbering'] is None
+    assert 'fulfillment_order' in bc.EXEMPTIONS
+
+
+def test_missing_config_raises(tmp_path):
+    with pytest.raises(RuntimeError):
+        bc._load_requirements(tmp_path / 'nope.yaml')
+
+
+def test_unknown_top_level_key_raises(tmp_path):
+    path = _write_config(tmp_path, 'requirements: {}\nbogus: 1\n')
+    with pytest.raises(RuntimeError):
+        bc._load_requirements(path)
+
+
+def test_unknown_requirement_key_reported(tmp_path):
+    path = _write_config(tmp_path, (
+        'requirements:\n'
+        '  demo:\n'
+        '    types: [[header, DEMO_STD]]\n'
+        '    permissions_typo: [demo:read]\n'))
+    reqs, _, issues = bc._load_requirements(path)
+    assert reqs['demo']['types'] == [('header', 'DEMO_STD')]
+    assert ('demo', 'permissions_typo') in issues
+
+
+def test_numbering_derived_when_omitted(tmp_path, monkeypatch):
+    monkeypatch.setattr(bc, '_derive_numbering', lambda bo: 'SEQ_' + bo)
+    path = _write_config(tmp_path, (
+        'requirements:\n  demo:\n    types: [[header, DEMO_STD]]\n'))
+    reqs, _, _ = bc._load_requirements(path)
+    assert reqs['demo']['numbering'] == 'SEQ_demo'
+
+
+def test_numbering_explicit_null_skips_derivation(tmp_path, monkeypatch):
+    def _boom(bo):
+        raise AssertionError('显式 null 不应触发派生')
+
+    monkeypatch.setattr(bc, '_derive_numbering', _boom)
+    path = _write_config(tmp_path, (
+        'requirements:\n'
+        '  demo:\n'
+        '    types: [[header, DEMO_STD]]\n'
+        '    numbering: null\n'))
+    reqs, _, _ = bc._load_requirements(path)
+    assert 'numbering' in reqs['demo']
+    assert reqs['demo']['numbering'] is None
+
+
+def test_exemptions_loaded_as_tuple(tmp_path):
+    path = _write_config(tmp_path, (
+        'exemptions:\n'
+        '  demo:\n'
+        '    reason: 骨架\n'
+        '    owner: pm\n'
+        '    justification: 功能未交付\n'
+        '    approved_by: PM\n'
+        '    expire_date: 2099-01-01\n'))
+    _, exemptions, _ = bc._load_requirements(path)
+    assert exemptions['demo'] == ('骨架', 'pm', '功能未交付', 'PM', '2099-01-01')
+
+
+def test_exemption_missing_field_raises(tmp_path):
+    path = _write_config(tmp_path, (
+        'exemptions:\n'
+        '  demo:\n'
+        '    reason: 骨架\n'
+        '    owner: pm\n'))
+    with pytest.raises(RuntimeError):
+        bc._load_requirements(path)
+
+
+def test_numbering_accepts_sequence_code(conn):
+    """派生口径（序列 code）也要能通过：头类型绑定该序列即可。"""
+    conn.execute("INSERT INTO number_sequences (id, code, status) "
+                 "VALUES (7, 'SQ', 'active')")
+    conn.execute(
+        'INSERT INTO type_definitions (id, scope_bo, level, code, status, '
+        "number_sequence_id) VALUES (70, 'sales_quotation', 'header', "
+        "'SQ_STD', 'active', 7)")
+    conn.commit()
+
+    assert bc._check_numbering(
+        conn, 'sales_quotation', {'numbering': 'SQ'}) == []
+
+
+def test_numbering_sequence_code_without_binding_is_error(conn):
+    conn.execute("INSERT INTO number_sequences (id, code, status) "
+                 "VALUES (7, 'SQ', 'active')")
+    conn.execute(
+        'INSERT INTO type_definitions (id, scope_bo, level, code, status) '
+        "VALUES (70, 'sales_quotation', 'header', 'SQ_STD', 'active')")
+    conn.commit()
+
+    hits = [i for i in bc._check_numbering(
+        conn, 'sales_quotation', {'numbering': 'SQ'}) if i.level == bc.ERROR]
+    assert hits and '未挂接' in hits[0].message

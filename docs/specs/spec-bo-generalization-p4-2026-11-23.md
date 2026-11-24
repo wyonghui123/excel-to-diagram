@@ -1891,6 +1891,12 @@ python d:\filework\test.py --file meta/tests/test_bo_completeness.py
 python d:\filework\test.py --file meta/tests/test_metadata_completeness.py
 ```
 
+> **已实施（2026-11-24）**：`BO_SEED_REQUIREMENTS`/`EXEMPTIONS` 已迁入
+> `meta/config/bo_seed_requirements.yaml`，Python 仅加载与判定；未知 requirements
+> 键记为 `config_issues`（`--check` 报 ERROR）。`numbering` 派生值口径为编号**序列**
+> code，因此 `_check_numbering` 增加回落：显式值优先按头类型 code 校验，找不到时
+> 再按「序列 code → 头类型是否绑定」校验。
+
 ### 18.4 R3-4 声明读取单一入口
 
 **新增** `meta/core/declaration_loader.py`：

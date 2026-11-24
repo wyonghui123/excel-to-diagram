@@ -7,9 +7,8 @@ spec-platform-metadata-completeness-2026-11-17 §4。
 类型行、编号序列、权限码、doc_flow 规则、控制参数、审批策略这些**种子**
 仍要靠人写迁移；漏写不报错，只在业务跑到时才暴露。
 
-本模块用「显式声明 + 核对真实库」把它们变成可失败的检查：
-
-    BO_SEED_REQUIREMENTS = {'purchase_contract': {...}, ...}
+本模块用「显式声明 + 核对真实库」把它们变成可失败的检查。声明唯一来源是
+``meta/config/bo_seed_requirements.yaml``，本模块只负责加载与判定：
 
     python -m meta.core.bo_completeness --check
     python -m meta.core.bo_completeness --check --bo purchase_contract
@@ -32,240 +31,139 @@ from datetime import date
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
+import yaml
+
 from meta.core.db_path import get_meta_db_path
 from meta.core.doc_flow_registry import get_pools
 
 ERROR = 'ERROR'
 WARN = 'WARN'
 
-#: 每个 BO 必须具备的种子。结构照 spec §4.2：
-#:   types              [(level, code)]，level ∈ header / line
-#:   numbering          头类型必须挂接的编号序列 code
-#:   permissions        必须存在于 permissions.code
-#:   doc_flow_rules     必须存在于 doc_flow_rule.rule_id
-#:   doc_flow_source_bo 规则行 source_bo 必须命中的集合
-#:   control_parameters 必须存在于 control_parameter_defs.code 且 active
-#:   approval_policy    审批策略 code（WARN 级）
-BO_SEED_REQUIREMENTS: Dict[str, Dict[str, Any]] = {
-    'purchase_contract': {
-        'types': [('header', 'PC'), ('line', 'PCL_STD'), ('line', 'PCL_SVC')],
-        'numbering': 'PC',
-        'permissions': [
-            'purchase_contract:approve',
-            'purchase_contract:reject',
-        ],
-        'doc_flow_rules': ['purchase_contract_line_release'],
-        'doc_flow_source_bo': ['purchase_contract_line'],
-        'control_parameters': ['pc_approval_threshold', 'pc_over_release_mode'],
-        'approval_policy': 'PC_APPROVAL_DEFAULT',
-    },
-    'sales_contract': {
-        'types': [('header', 'CT'), ('line', 'CTL_STD'), ('line', 'CTL_SVC')],
-        'numbering': 'CT',
-        'permissions': [
-            'sales_contract:approve',
-            'sales_contract:reject',
-        ],
-        'doc_flow_rules': ['contract_line_release'],
-        'doc_flow_source_bo': ['sales_contract_line'],
-        'control_parameters': ['sc_approval_threshold', 'sc_over_release_mode'],
-        'approval_policy': 'SC_APPROVAL_DEFAULT',
-    },
-    # [SALES_QUOTATION 2026-11-17] 报价是独立对象：不注册 doc_flow（空集），
-    # 上下游靠转化记录 + 回链（P1）；审批策略默认免审批，故不声明 approval_policy。
-    'sales_quotation': {
-        'types': [
-            ('header', 'SQ_STD'),
-            ('header', 'SQ_SVC'),
-            ('line', 'SQL_STD'),
-            ('line', 'SQL_SVC'),
-            ('line', 'SQL_TXT'),
-            ('line', 'SQL_ALT'),
-        ],
-        'numbering': 'SQ_STD',
-        'permissions': [
-            'sales_quotation:{0}'.format(action)
-            for action in ('create', 'read', 'update', 'delete')
-        ],
-        'doc_flow_rules': [],
-        'doc_flow_source_bo': [],
-        'control_parameters': [
-            'quote_default_validity_days',
-            'quote_allow_multiple_conversion',
-            'quote_conversion_qty_tolerance',
-        ],
-    },
-    'purchase_order': {
-        'types': [
-            ('header', 'PO_STD'),
-            ('line', 'PO_GOODS'),
-            ('line', 'PO_SUBCONTRACT'),
-            ('line', 'PO_ASSET'),
-            ('line', 'PO_SERVICE'),
-            ('line', 'PO_EXPENSE'),
-            ('line', 'PO_TEXT'),
-        ],
-        'numbering': 'PO_STD',
-        'permissions': [
-            'purchase_order:{0}'.format(action)
-            for action in ('create', 'read', 'update', 'delete',
-                           'approve', 'reject')
-        ],
-        'doc_flow_rules': [],
-        'doc_flow_source_bo': [],
-        'control_parameters': [],
-    },
-    # [TBD-13 B1 2026-11-18] 有编号声明、种子已由 v186/v187 落地的存量对象。
-    'customer_invoice': {
-        'types': [
-            ('header', code) for code in ('SCR', 'SDN', 'SINV', 'SRV')
-        ] + [
-            ('line', code) for code in (
-                'FRT', 'INV_DISCOUNT', 'INV_ITEM', 'INV_SERVICE', 'MSC')
-        ],
-        'numbering': 'SINV',
-        'permissions': [
-            'customer_invoice:{0}'.format(action)
-            for action in ('create', 'read', 'update', 'delete',
-                           'post', 'reverse', 'credit_memo', 'debit_memo')
-        ],
-        'doc_flow_rules': ['customer_invoice_to_credit_memo'],
-        'doc_flow_source_bo': ['customer_invoice_line'],
-        'control_parameters': [],
-    },
-    'receipt': {
-        'types': [
-            ('header', code) for code in ('RCV_STD', 'RCV_RETURN', 'VENDOR_RETURN')
-        ],
-        'numbering': 'RCV_STD',
-        'permissions': [
-            # [v249 口径] 权限码统一单段 {bo}:{action}；list/query/view 归一为 read
-            'receipt:{0}'.format(action)
-            for action in ('create', 'read', 'update', 'delete',
-                           'create_vendor_return', 'post', 'reverse')
-        ],
-        'doc_flow_rules': [
-            'receipt_line_to_inventory_txn',
-            'receipt_line_to_return_out_txn',
-            'receipt_line_to_vendor_invoice_line',
-        ],
-        'doc_flow_source_bo': ['receipt_line'],
-        'control_parameters': [
-            'allow_unordered_receipt', 'receipt_over_tolerance_percent'],
-    },
-    'transfer_shipment': {
-        'types': [('header', 'TRS_STD'), ('line', 'TRS_GOODS')],
-        'numbering': 'TRS_STD',
-        'permissions': [
-            'transfer_shipment:{0}'.format(action)
-            for action in ('create', 'read', 'update', 'delete', 'post', 'cancel')
-        ],
-        'doc_flow_rules': [],
-        'doc_flow_source_bo': [],
-        'control_parameters': [],
-    },
-    'transfer_order': {
-        'types': [('header', 'TRF_STD')] + [
-            ('line', code) for code in (
-                'TRF_GOODS', 'TRF_ASSET', 'TRF_SERVICE', 'TRF_TEXT')
-        ],
-        'numbering': 'TRF_STD',
-        'permissions': [
-            # [v249 口径] 双段 transfer_order:transfer_order_x → transfer_order:x
-            'transfer_order:{0}'.format(action)
-            for action in ('create', 'read', 'update', 'delete',
-                           'release', 'ship', 'receive', 'cancel', 'close')
-        ],
-        'doc_flow_rules': [
-            'transfer_order_line_to_issue_txn',
-            'transfer_order_line_to_transfer_shipment_line',
-            'transfer_order_line_to_receipt_line',
-        ],
-        'doc_flow_source_bo': ['transfer_order_line'],
-        'control_parameters': [
-            'transfer_over_ship_percent', 'transfer_over_receive_percent'],
-    },
-    # [TBD-13 B2 2026-11-18] 未声明 numbering（业务键手工录入）的存量对象：
-    # 显式写 None 表示「不适用」，与「漏声明」区分（见 _check_numbering）。
-    'project': {
-        'types': [
-            ('header', code) for code in (
-                'P_CUSTOMER', 'P_INTERNAL', 'P_INVEST', 'P_MAINT')
-        ],
-        'numbering': None,
-        'permissions': [
-            'project:{0}'.format(action)
-            for action in ('create', 'read', 'update', 'delete')
-        ],
-        'doc_flow_rules': [],
-        'doc_flow_source_bo': [],
-        'control_parameters': [],
-    },
-    'requisition': {
-        'types': [('header', 'STD')],
-        'numbering': None,
-        'permissions': [
-            'requisition:{0}'.format(action)
-            for action in ('create', 'read', 'update', 'delete', 'approve')
-        ],
-        'doc_flow_rules': ['requisition_line_to_po_line'],
-        'doc_flow_source_bo': ['requisition_line'],
-        'control_parameters': [],
-    },
-    'service_request': {
-        'types': [('header', 'STD')],
-        'numbering': None,
-        'permissions': [
-            'service_request:{0}'.format(action)
-            for action in ('create', 'read', 'update', 'delete', 'approve')
-        ],
-        'doc_flow_rules': [],
-        'doc_flow_source_bo': [],
-        'control_parameters': [],
-    },
-    'shipment': {
-        'types': [('header', 'STD'), ('header', 'RETURN')],
-        'numbering': None,
-        'permissions': [
-            'shipment:{0}'.format(action)
-            for action in ('create', 'read', 'update', 'delete', 'reverse')
-        ],
-        'doc_flow_rules': [
-            'shipment_line_to_issue_txn',
-            'shipment_line_to_return_in_txn',
-            'shipment_to_customer_invoice',
-            'return_shipment_line_to_credit_memo',
-        ],
-        'doc_flow_source_bo': ['shipment_line'],
-        'control_parameters': [],
-    },
-    'work_order': {
-        'types': [('header', 'STD')],
-        'numbering': None,
-        'permissions': [
-            'work_order:{0}'.format(action)
-            for action in ('create', 'read', 'update', 'delete')
-        ],
-        'doc_flow_rules': [],
-        'doc_flow_source_bo': [],
-        'control_parameters': [],
-    },
-}
+# ─────────────────────────────────────────────────────────────────────────────
+# 种子要求声明（唯一来源：meta/config/bo_seed_requirements.yaml）
+# ─────────────────────────────────────────────────────────────────────────────
 
-#: 豁免：{bo: (reason, owner, justification, approved_by, expire_date)}。
-#: justification 说明「为什么可以暂缺」，approved_by 为批准人（PM / 架构负责人）。
-#: 缺任一字段或过期即恢复 ERROR；禁止无批准人、无理由的豁免。
-EXEMPTIONS: Dict[str, Tuple[str, str, str, str, str]] = {
-    # [TBD-13 B3 2026-11-18] 骨架对象：只有 STD 头类型，行/审批/流程未落地，
-    # 暂不按完整种子登记；需求落地后删除豁免并登记。
-    'fulfillment_order': (
-        '骨架对象：仅 STD 头类型，无行类型 / doc_flow / 编号，功能未落地',
-        'platform-metadata',
-        '功能尚未交付，先保留骨架；需求落地后补齐种子并删除豁免',
-        'PM',
-        '2027-03-31',
-    ),
-}
+#: 配置路径（与 bo_capabilities.yaml / effects.yaml 同目录）
+CONFIG_PATH = Path(__file__).resolve().parents[1] / 'config' / 'bo_seed_requirements.yaml'
+
+#: requirements.<bo> 允许键；新增键必须同时实现检查逻辑，否则加载期记 ERROR
+_REQUIREMENT_KEYS = frozenset({
+    'types', 'numbering', 'permissions', 'doc_flow_rules',
+    'doc_flow_source_bo', 'control_parameters', 'approval_policy',
+})
+
+#: exemptions.<bo> 必须字段（顺序即兼容元组顺序）
+_EXEMPTION_KEYS = (
+    'reason', 'owner', 'justification', 'approved_by', 'expire_date',
+)
+
+_ALLOWED_LEVELS = ('header', 'line')
+
+
+def _derive_numbering(bo: str) -> Optional[str]:
+    """numbering 省略时从 BO 声明派生（与取号同一真源）。
+
+    BO YAML 顶层 `numbering` 若声明 `code`（seeds 口径）或
+    `fallback_sequence_code`（取号回落口径），用其作为编号序列 code；
+    未声明取号的对象返回 None（视为「不适用」）。
+    """
+    try:
+        from meta import get_meta_object
+        meta_object = get_meta_object(bo)
+    except Exception:  # noqa: BLE001 - registry 未就绪时按未声明处理
+        meta_object = None
+    numbering = getattr(meta_object, 'numbering', None)
+    if not isinstance(numbering, dict):
+        return None
+    value = numbering.get('code') or numbering.get('fallback_sequence_code')
+    return str(value) if value else None
+
+
+def _normalize_type(where: str, value: Any) -> Tuple[str, str]:
+    if isinstance(value, dict):
+        value = [value.get('level'), value.get('code')]
+    if not isinstance(value, (list, tuple)) or len(value) != 2:
+        raise RuntimeError('{0}: types 项应为 [level, code]'.format(where))
+    level, code = str(value[0] or '').strip(), str(value[1] or '').strip()
+    if level not in _ALLOWED_LEVELS or not code:
+        raise RuntimeError('{0}: types 项非法 {1!r}'.format(where, value))
+    return level, code
+
+
+def _load_requirements(path: Optional[Path] = None):
+    """加载种子要求配置 → (requirements, exemptions, config_issues)。
+
+    文件缺失 / 顶层键非法 / 结构非法 → RuntimeError（禁止静默空表）；
+    requirements 出现未知键 → 记入 config_issues（由 check_all 报 ERROR）。
+    """
+    target = Path(path) if path else CONFIG_PATH
+    try:
+        data = yaml.safe_load(target.read_text(encoding='utf-8')) or {}
+    except OSError as exc:
+        raise RuntimeError('种子要求配置不可读 {0}: {1}'.format(target, exc))
+    if not isinstance(data, dict):
+        raise RuntimeError('种子要求配置必须是映射: {0}'.format(target))
+    unknown_top = set(data) - {'requirements', 'exemptions'}
+    if unknown_top:
+        raise RuntimeError('{0}: 未知顶层键 {1}'.format(
+            target, ', '.join(sorted(unknown_top))))
+
+    raw_requirements = data.get('requirements') or {}
+    if not isinstance(raw_requirements, dict):
+        raise RuntimeError('{0}: requirements 必须是映射'.format(target))
+
+    requirements: Dict[str, Dict[str, Any]] = {}
+    config_issues: List[Tuple[str, str]] = []
+    for bo, item in raw_requirements.items():
+        bo = str(bo)
+        where = 'requirements.{0}'.format(bo)
+        if not isinstance(item, dict):
+            raise RuntimeError('{0}: 项必须是映射'.format(where))
+        config_issues.extend(
+            (bo, str(key)) for key in sorted(set(item) - _REQUIREMENT_KEYS))
+
+        req: Dict[str, Any] = {}
+        if 'types' in item:
+            req['types'] = [_normalize_type(where, value)
+                            for value in (item.get('types') or [])]
+        for key in ('permissions', 'doc_flow_rules', 'doc_flow_source_bo',
+                    'control_parameters'):
+            if key in item:
+                req[key] = [str(value) for value in (item.get(key) or [])]
+        if 'numbering' not in item:
+            req['numbering'] = _derive_numbering(bo)
+        elif item.get('numbering') is None:
+            req['numbering'] = None
+        else:
+            req['numbering'] = str(item['numbering'])
+        if item.get('approval_policy') is not None:
+            req['approval_policy'] = str(item['approval_policy'])
+        requirements[bo] = req
+
+    raw_exemptions = data.get('exemptions') or {}
+    if not isinstance(raw_exemptions, dict):
+        raise RuntimeError('{0}: exemptions 必须是映射'.format(target))
+    exemptions: Dict[str, Tuple[str, str, str, str, str]] = {}
+    for bo, item in raw_exemptions.items():
+        bo = str(bo)
+        where = 'exemptions.{0}'.format(bo)
+        if not isinstance(item, dict):
+            raise RuntimeError('{0}: 项必须是映射'.format(where))
+        unknown = set(item) - set(_EXEMPTION_KEYS)
+        if unknown:
+            raise RuntimeError('{0}: 未知键 {1}'.format(
+                where, ', '.join(sorted(unknown))))
+        missing = [key for key in _EXEMPTION_KEYS if key not in item]
+        if missing:
+            raise RuntimeError('{0}: 缺少字段 {1}'.format(
+                where, ', '.join(missing)))
+        exemptions[bo] = tuple(
+            str(item.get(key) or '').strip() for key in _EXEMPTION_KEYS)  # type: ignore[misc]
+    return requirements, exemptions, config_issues
+
+
+#: 每个 BO 必须具备的种子（结构见配置文件头注释）。
+BO_SEED_REQUIREMENTS, EXEMPTIONS, CONFIG_ISSUES = _load_requirements()
 
 
 @dataclass(frozen=True)
@@ -363,25 +261,51 @@ def _check_numbering(handle, bo: str, req: Dict[str, Any]) -> List[Issue]:
         'LEFT JOIN number_sequences n ON n.id = t.number_sequence_id '
         "WHERE t.scope_bo=? AND t.level='header' AND t.code=?",
         (bo, code))
-    if not row:
+    if row:
+        seq_code, seq_status = row[0]
+        if not seq_code:
+            return [_issue(
+                ERROR, bo, 'numbering',
+                '头类型 {0} 未挂接编号序列'.format(code),
+                "UPDATE type_definitions SET number_sequence_id="
+                "(SELECT id FROM number_sequences WHERE code='{0}') WHERE scope_bo='{1}' "
+                "AND level='header' AND code='{0}'".format(code, bo))]
+        if (seq_status or '') != 'active':
+            return [_issue(
+                ERROR, bo, 'numbering',
+                '编号序列 {0} 未启用（status={1}）'.format(seq_code, seq_status),
+                "UPDATE number_sequences SET status='active' WHERE code='{0}'".format(
+                    seq_code))]
+        return []
+
+    # 元数据派生口径：声明值是编号序列 code（BO YAML numbering.code /
+    # fallback_sequence_code），要求本 BO 至少一个头类型绑定该序列。
+    seq = _rows(
+        handle, 'SELECT status FROM number_sequences WHERE code=?', (code,))
+    if not seq:
         return [_issue(
             ERROR, bo, 'numbering',
-            '头类型 {0} 不存在，无法校验编号序列挂接'.format(code),
-            '先补头类型种子（见 types 项）')]
-    seq_code, seq_status = row[0]
-    if not seq_code:
+            '头类型或编号序列 {0} 均不存在，无法校验挂接'.format(code),
+            '先补头类型种子（见 types 项）或编号序列种子')]
+    bound = _rows(
+        handle,
+        'SELECT t.code FROM type_definitions t '
+        'JOIN number_sequences n ON n.id = t.number_sequence_id '
+        "WHERE t.scope_bo=? AND t.level='header' AND n.code=?",
+        (bo, code))
+    if not bound:
         return [_issue(
             ERROR, bo, 'numbering',
-            '头类型 {0} 未挂接编号序列'.format(code),
+            '编号序列 {0} 未挂接到任何头类型'.format(code),
             "UPDATE type_definitions SET number_sequence_id="
             "(SELECT id FROM number_sequences WHERE code='{0}') WHERE scope_bo='{1}' "
-            "AND level='header' AND code='{0}'".format(code, bo))]
-    if (seq_status or '') != 'active':
+            "AND level='header'".format(code, bo))]
+    if (seq[0][0] or '') != 'active':
         return [_issue(
             ERROR, bo, 'numbering',
-            '编号序列 {0} 未启用（status={1}）'.format(seq_code, seq_status),
+            '编号序列 {0} 未启用（status={1}）'.format(code, seq[0][0]),
             "UPDATE number_sequences SET status='active' WHERE code='{0}'".format(
-                seq_code))]
+                code))]
     return []
 
 
@@ -468,7 +392,7 @@ def _check_doc_flow(handle, bo: str, req: Dict[str, Any]) -> List[Issue]:
                 ERROR, bo, 'doc_flow.{0}'.format(rule_id),
                 'source_bo={0} 不在声明集合 {1}'.format(
                     source_bo, sorted(allowed_sources)),
-                '核对规则 source_bo 或更新 BO_SEED_REQUIREMENTS'))
+                '核对规则 source_bo 或更新 meta/config/bo_seed_requirements.yaml'))
         if (status or '') != 'active':
             issues.append(_issue(
                 ERROR, bo, 'doc_flow.{0}'.format(rule_id),
@@ -620,8 +544,8 @@ def check(bo: str, ds=None, unregistered_level: Optional[str] = None) -> List[Is
     if bo not in BO_SEED_REQUIREMENTS:
         return [_issue(
             unregistered_level or _unregistered_level(), bo, 'registration',
-            '未登记完备性要求（BO_SEED_REQUIREMENTS 无此项）',
-            '在 meta/core/bo_completeness.py 的 BO_SEED_REQUIREMENTS 登记种子清单')]
+            '未登记完备性要求（meta/config/bo_seed_requirements.yaml 无此项）',
+            '在 meta/config/bo_seed_requirements.yaml 的 requirements 登记种子清单')]
 
     handle, should_close = _open(ds)
     try:
@@ -651,7 +575,7 @@ def _unregistered_with_seeds(handle, level: str = WARN) -> List[Issue]:
     return [
         _issue(level, scope, 'registration',
                '已有类型种子但未登记完备性要求',
-               '在 BO YAML 写 `seeds:`，或登记到 BO_SEED_REQUIREMENTS 的存量白名单')
+               '在 BO YAML 写 `seeds:`，或登记到 meta/config/bo_seed_requirements.yaml')
         for scope in sorted(scopes - registered)
     ]
 
@@ -682,6 +606,12 @@ def check_all(ds=None, unregistered_level: Optional[str] = None,
     handle, should_close = _open(ds)
     try:
         issues: List[Issue] = []
+        issues += [
+            _issue(ERROR, bo, 'requirements.{0}'.format(key),
+                   '配置出现未知键（已忽略，对应检查未生效）',
+                   '删除该键，或在 bo_completeness 实现对应检查')
+            for bo, key in CONFIG_ISSUES
+        ]
         for bo in BO_SEED_REQUIREMENTS:
             issues += _check_with_handle(bo, handle)
         issues += _unregistered_with_seeds(handle, level=level)
@@ -700,8 +630,9 @@ def _check_with_handle(bo: str, handle) -> List[Issue]:
     req = BO_SEED_REQUIREMENTS.get(bo)
     if req is None:
         return [_issue(
-            WARN, bo, 'registration', '未登记完备性要求（BO_SEED_REQUIREMENTS 无此项）',
-            '在 BO_SEED_REQUIREMENTS 登记种子清单')]
+            WARN, bo, 'registration',
+            '未登记完备性要求（meta/config/bo_seed_requirements.yaml 无此项）',
+            '在 bo_seed_requirements.yaml 的 requirements 登记种子清单')]
     issues: List[Issue] = []
     issues += _check_types(handle, bo, req)
     issues += _check_numbering(handle, bo, req)

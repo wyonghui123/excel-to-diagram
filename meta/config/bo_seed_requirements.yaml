@@ -1,0 +1,252 @@
+# [P4-3 R3-3 2026-11-24] 新业务对象种子完备性要求（spec-bo-generalization-p4 §18.3）
+#
+# 本文件是 bo_completeness 的唯一数据来源；Python 只保留加载与校验逻辑。
+# 新增存量 BO 只改这里，不再改代码。
+#
+# requirements.<bo> 允许的键（未知键 → ERROR）：
+#   types               [[level, code], ...]，level ∈ header / line
+#   numbering           头类型 code（或编号序列 code）；省略 = 从 BO YAML 顶层
+#                       numbering 派生（code / fallback_sequence_code）；
+#                       显式 null = 明确不适用（业务键手工录入）
+#   permissions         必须存在于 permissions.code
+#   doc_flow_rules      必须存在于 doc_flow_rule.rule_id
+#   doc_flow_source_bo  规则行 source_bo 必须命中的集合
+#   control_parameters  必须存在于 control_parameter_defs.code 且 active
+#   approval_policy     审批策略 code（WARN 级）
+#
+# exemptions.<bo> 必须包含 reason / owner / justification / approved_by /
+# expire_date；缺字段、无批准人或过期一律恢复 ERROR。
+requirements:
+  purchase_contract:
+    types: [[header, PC], [line, PCL_STD], [line, PCL_SVC]]
+    numbering: PC
+    permissions:
+      - purchase_contract:approve
+      - purchase_contract:reject
+    doc_flow_rules: [purchase_contract_line_release]
+    doc_flow_source_bo: [purchase_contract_line]
+    control_parameters: [pc_approval_threshold, pc_over_release_mode]
+    approval_policy: PC_APPROVAL_DEFAULT
+
+  sales_contract:
+    types: [[header, CT], [line, CTL_STD], [line, CTL_SVC]]
+    numbering: CT
+    permissions:
+      - sales_contract:approve
+      - sales_contract:reject
+    doc_flow_rules: [contract_line_release]
+    doc_flow_source_bo: [sales_contract_line]
+    control_parameters: [sc_approval_threshold, sc_over_release_mode]
+    approval_policy: SC_APPROVAL_DEFAULT
+
+  # [SALES_QUOTATION 2026-11-17] 报价是独立对象：不注册 doc_flow（空集），
+  # 上下游靠转化记录 + 回链（P1）；审批策略默认免审批，故不声明 approval_policy。
+  sales_quotation:
+    types:
+      - [header, SQ_STD]
+      - [header, SQ_SVC]
+      - [line, SQL_STD]
+      - [line, SQL_SVC]
+      - [line, SQL_TXT]
+      - [line, SQL_ALT]
+    numbering: SQ_STD
+    permissions:
+      - sales_quotation:create
+      - sales_quotation:read
+      - sales_quotation:update
+      - sales_quotation:delete
+    doc_flow_rules: []
+    doc_flow_source_bo: []
+    control_parameters:
+      - quote_default_validity_days
+      - quote_allow_multiple_conversion
+      - quote_conversion_qty_tolerance
+
+  purchase_order:
+    types:
+      - [header, PO_STD]
+      - [line, PO_GOODS]
+      - [line, PO_SUBCONTRACT]
+      - [line, PO_ASSET]
+      - [line, PO_SERVICE]
+      - [line, PO_EXPENSE]
+      - [line, PO_TEXT]
+    numbering: PO_STD
+    permissions:
+      - purchase_order:create
+      - purchase_order:read
+      - purchase_order:update
+      - purchase_order:delete
+      - purchase_order:approve
+      - purchase_order:reject
+    doc_flow_rules: []
+    doc_flow_source_bo: []
+    control_parameters: []
+
+  # [TBD-13 B1 2026-11-18] 有编号声明、存量种子已由 v186/v187 落地的对象。
+  customer_invoice:
+    types:
+      - [header, SCR]
+      - [header, SDN]
+      - [header, SINV]
+      - [header, SRV]
+      - [line, FRT]
+      - [line, INV_DISCOUNT]
+      - [line, INV_ITEM]
+      - [line, INV_SERVICE]
+      - [line, MSC]
+    numbering: SINV
+    permissions:
+      - customer_invoice:create
+      - customer_invoice:read
+      - customer_invoice:update
+      - customer_invoice:delete
+      - customer_invoice:post
+      - customer_invoice:reverse
+      - customer_invoice:credit_memo
+      - customer_invoice:debit_memo
+    doc_flow_rules: [customer_invoice_to_credit_memo]
+    doc_flow_source_bo: [customer_invoice_line]
+    control_parameters: []
+
+  receipt:
+    types: [[header, RCV_STD], [header, RCV_RETURN], [header, VENDOR_RETURN]]
+    numbering: RCV_STD
+    # [v249 口径] 权限码统一单段 {bo}:{action}；list/query/view 归一为 read
+    permissions:
+      - receipt:create
+      - receipt:read
+      - receipt:update
+      - receipt:delete
+      - receipt:create_vendor_return
+      - receipt:post
+      - receipt:reverse
+    doc_flow_rules:
+      - receipt_line_to_inventory_txn
+      - receipt_line_to_return_out_txn
+      - receipt_line_to_vendor_invoice_line
+    doc_flow_source_bo: [receipt_line]
+    control_parameters: [allow_unordered_receipt, receipt_over_tolerance_percent]
+
+  transfer_shipment:
+    types: [[header, TRS_STD], [line, TRS_GOODS]]
+    numbering: TRS_STD
+    permissions:
+      - transfer_shipment:create
+      - transfer_shipment:read
+      - transfer_shipment:update
+      - transfer_shipment:delete
+      - transfer_shipment:post
+      - transfer_shipment:cancel
+    doc_flow_rules: []
+    doc_flow_source_bo: []
+    control_parameters: []
+
+  transfer_order:
+    types:
+      - [header, TRF_STD]
+      - [line, TRF_GOODS]
+      - [line, TRF_ASSET]
+      - [line, TRF_SERVICE]
+      - [line, TRF_TEXT]
+    numbering: TRF_STD
+    # [v249 口径] 双段 transfer_order:transfer_order_x → transfer_order:x
+    permissions:
+      - transfer_order:create
+      - transfer_order:read
+      - transfer_order:update
+      - transfer_order:delete
+      - transfer_order:release
+      - transfer_order:ship
+      - transfer_order:receive
+      - transfer_order:cancel
+      - transfer_order:close
+    doc_flow_rules:
+      - transfer_order_line_to_issue_txn
+      - transfer_order_line_to_transfer_shipment_line
+      - transfer_order_line_to_receipt_line
+    doc_flow_source_bo: [transfer_order_line]
+    control_parameters: [transfer_over_ship_percent, transfer_over_receive_percent]
+
+  # [TBD-13 B2 2026-11-18] 未声明 numbering（业务键手工录入）的存量对象：
+  # 显式写 null 表示「不适用」，与「漏声明」区分（见 _check_numbering）。
+  project:
+    types:
+      - [header, P_CUSTOMER]
+      - [header, P_INTERNAL]
+      - [header, P_INVEST]
+      - [header, P_MAINT]
+    numbering: null
+    permissions:
+      - project:create
+      - project:read
+      - project:update
+      - project:delete
+    doc_flow_rules: []
+    doc_flow_source_bo: []
+    control_parameters: []
+
+  requisition:
+    types: [[header, STD]]
+    numbering: null
+    permissions:
+      - requisition:create
+      - requisition:read
+      - requisition:update
+      - requisition:delete
+      - requisition:approve
+    doc_flow_rules: [requisition_line_to_po_line]
+    doc_flow_source_bo: [requisition_line]
+    control_parameters: []
+
+  service_request:
+    types: [[header, STD]]
+    numbering: null
+    permissions:
+      - service_request:create
+      - service_request:read
+      - service_request:update
+      - service_request:delete
+      - service_request:approve
+    doc_flow_rules: []
+    doc_flow_source_bo: []
+    control_parameters: []
+
+  shipment:
+    types: [[header, STD], [header, RETURN]]
+    numbering: null
+    permissions:
+      - shipment:create
+      - shipment:read
+      - shipment:update
+      - shipment:delete
+      - shipment:reverse
+    doc_flow_rules:
+      - shipment_line_to_issue_txn
+      - shipment_line_to_return_in_txn
+      - shipment_to_customer_invoice
+      - return_shipment_line_to_credit_memo
+    doc_flow_source_bo: [shipment_line]
+    control_parameters: []
+
+  work_order:
+    types: [[header, STD]]
+    numbering: null
+    permissions:
+      - work_order:create
+      - work_order:read
+      - work_order:update
+      - work_order:delete
+    doc_flow_rules: []
+    doc_flow_source_bo: []
+    control_parameters: []
+
+exemptions:
+  # [TBD-13 B3 2026-11-18] 骨架对象：只有 STD 头类型，行/审批/流程未落地，
+  # 暂不按完整种子登记；需求落地后删除豁免并登记。
+  fulfillment_order:
+    reason: 骨架对象：仅 STD 头类型，无行类型 / doc_flow / 编号，功能未落地
+    owner: platform-metadata
+    justification: 功能尚未交付，先保留骨架；需求落地后补齐种子并删除豁免
+    approved_by: PM
+    expire_date: 2027-03-31
