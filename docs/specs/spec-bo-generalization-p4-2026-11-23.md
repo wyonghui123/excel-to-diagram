@@ -1509,4 +1509,24 @@ action_runtime:
   （仅剩 1 处 `UPDATE`）。
 - 下一步：B1 其余对象 `transfer_order` → `receipt` → `shipment` → `case`。
 
+### 16.11 实施记录：R2 B1 transfer_order（2026-11-24）
+
+- `TransferOrderService` 增加惰性属性 `self.lines`（首次访问才构造 `LineItems`）：
+  该类允许 `data_source=None` 并在首次 `self.ds` 时解析默认库，构造期不能提前连库。
+- 删除 `_load_lines` / `_load_line`（12 行），9 处调用改为
+  `lines.load(id, columns=_LINE_COLUMNS)` / `lines.load_one(line_id, columns=_LINE_COLUMNS)`；
+  列子集与 `ORDER BY line_no, id`（YAML 声明的默认排序）完全保持。
+- `reverse()` 红字镜像行的手写 INSERT 改为 `lines.insert(new_id, rows, audit=False)`：
+  **保留 `line_no = index * 10` 的显式步长**（非续号，内核只对缺省行号续号），
+  `qty_shipped/qty_received=0`、`status=open` 与时间戳显式传入，行为不变。
+- 保留：`ship` / `apply_receipt` 的条件累加 UPDATE（原子 CAS 语义非内核职责）、
+  `cancel` / `close` 的批量行状态 UPDATE、`recompute_fulfillment` 的派生回写。
+- 验收：`test_transfer_order_service.py` 28 passed；`test_transfer_order_guard.py` 32 passed；
+  `test_transfer_ship_reversal.py` 3 passed；`test_inventory_transfer_bridge.py` 9 passed；
+  `test_serial_transfer_posting.py` 5 passed。
+- 已知存量失败（与本轮无关，已用 `stash` 对照 HEAD 复现）：
+  `test_transfer_order_tbd.py::test_receipt_rejects_org_mismatching_po_legal_entity`
+  （收货法人上溯用例，失败原因在 receipt/org 侧，不在调拨单服务）。
+- 下一步：`receipt`。
+
 

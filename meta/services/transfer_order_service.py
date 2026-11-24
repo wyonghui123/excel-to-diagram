@@ -14,7 +14,7 @@
   · 不写金额 / 成本 / 币种 / 税率；不写 `purchase_order_schedules`；不调用 PO 履约服务。
   · 所有写操作均在 `ds.transaction()` 内完成（嵌套事务由 DataSource 守卫处理）。
 
-覆写 `_load_header` / `_load_lines` / `_load_line` 即可注入测试数据。
+覆写 `_load_header` 或注入数据源即可替换读取口径；行明细统一走 `self.lines`。
 """
 
 import logging
@@ -23,6 +23,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, List, Optional
 
 from meta.core.doc_flow_reversal import release_target_edges
+from meta.core.line_items import LineItems
 from meta.core.meta_repository import MetaRepository
 from meta.core.tenant_sql_guard import apply_tenant_scope
 from meta.core.state_action import apply_state
@@ -156,6 +157,14 @@ class TransferOrderService:
         self._ds = data_source
         # 平台库（doc_flow_rule）；单库部署时与 self.ds 相同
         self._platform_ds = platform_data_source
+        self._line_items: Optional[LineItems] = None
+
+    @property
+    def lines(self) -> LineItems:
+        """行明细读写（表名 / 父键 / 序号来自 BO YAML）。"""
+        if self._line_items is None:
+            self._line_items = LineItems(self.ds, 'transfer_order')
+        return self._line_items
 
     @property
     def ds(self):
@@ -196,7 +205,7 @@ class TransferOrderService:
                     '仅草稿态调拨单可下达', field_name='status',
                     rule='TO_STATE_INVALID')
 
-            lines = self._load_lines(header['id'])
+            lines = self.lines.load(header['id'], columns=_LINE_COLUMNS)
             if not lines:
                 raise TransferOrderError(
                     '调拨单没有任何行，禁止下达', field_name='lines',
@@ -386,16 +395,19 @@ class TransferOrderService:
                  original.get('from_location_id'), original.get('project_id'),
                  original.get('id'), now, now])
             new_id = int(getattr(cursor, 'lastrowid', 0) or 0)
-            lines = self._load_lines(original['id'])
-            for index, line in enumerate(lines, start=1):
-                self.ds.execute(
-                    'INSERT INTO %s (transfer_order_id, line_no, line_type_id, '
-                    'item_id, uom_id, qty, qty_shipped, qty_received, status, '
-                    'created_at, updated_at) '
-                    'VALUES (?, ?, ?, ?, ?, ?, 0, 0, ?, ?, ?)' % LINE_TABLE,
-                    [new_id, index * 10, line.get('line_type_id'),
-                     line.get('item_id'), line.get('uom_id'),
-                     float(_num(line.get('qty'))), LINE_STATUS_OPEN, now, now])
+            lines = self.lines.load(original['id'], columns=_LINE_COLUMNS)
+            self.lines.insert(new_id, [{
+                'line_no': index * 10,
+                'line_type_id': line.get('line_type_id'),
+                'item_id': line.get('item_id'),
+                'uom_id': line.get('uom_id'),
+                'qty': float(_num(line.get('qty'))),
+                'qty_shipped': 0,
+                'qty_received': 0,
+                'status': LINE_STATUS_OPEN,
+                'created_at': now,
+                'updated_at': now,
+            } for index, line in enumerate(lines, start=1)], audit=False)
 
         logger.info('[transfer_order] reversal created id=%s original=%s lines=%s',
                     new_id, original['id'], len(lines))
@@ -476,7 +488,7 @@ class TransferOrderService:
             ratio = resolve_tolerance_ratio(
                 self.ds, TOLERANCE_SHIP_PARAM, header)
             for line_id, qty in items.items():
-                line = self._load_line(line_id)
+                line = self.lines.load_one(line_id, columns=_LINE_COLUMNS)
                 if line is None or line.get('transfer_order_id') != header['id']:
                     raise TransferOrderError(
                         '调拨行 %s 不属于该调拨单' % line_id,
@@ -566,7 +578,7 @@ class TransferOrderService:
 
         entries = []
         for line_id, qty in items.items():
-            line = self._load_line(line_id) or {}
+            line = self.lines.load_one(line_id, columns=_LINE_COLUMNS) or {}
             entries.append({
                 'transaction_type': 'ISSUE_TO_SHIP',
                 'transaction_date': ship_date or header.get('actual_ship_date'),
@@ -659,7 +671,7 @@ class TransferOrderService:
 
         out_entries, in_entries = [], []
         for line_id, qty in items.items():
-            line = self._load_line(line_id) or {}
+            line = self.lines.load_one(line_id, columns=_LINE_COLUMNS) or {}
             base = {
                 'transaction_date': txn_date,
                 'item_id': line.get('item_id'),
@@ -810,7 +822,7 @@ class TransferOrderService:
                     '仅已下达的调拨单可关闭', field_name='status',
                     rule='TO_STATE_INVALID')
 
-            lines = self._load_lines(header['id'])
+            lines = self.lines.load(header['id'], columns=_LINE_COLUMNS)
             in_transit = sum((_num(x.get('qty_shipped'))
                               - _num(x.get('qty_received')) for x in lines),
                              Decimal('0'))
@@ -844,7 +856,7 @@ class TransferOrderService:
             header = self._load_header(transfer_order_id)
             if not header:
                 return None
-            lines = self._load_lines(header['id'])
+            lines = self.lines.load(header['id'], columns=_LINE_COLUMNS)
             now = _now()
             for line in lines:
                 derived = self._line_fulfillment(line)
@@ -900,7 +912,7 @@ class TransferOrderService:
             ratio = resolve_tolerance_ratio(
                 self.ds, TOLERANCE_RECEIVE_PARAM, header)
             for line_id, net in items.items():
-                line = self._load_line(line_id)
+                line = self.lines.load_one(line_id, columns=_LINE_COLUMNS)
                 if line is None or line.get('transfer_order_id') != header['id']:
                     raise TransferOrderError(
                         '调拨行 %s 不属于该调拨单' % line_id,
@@ -931,7 +943,7 @@ class TransferOrderService:
                             '调拨行 %s 收货量超过已发货量' % line_id,
                             field_name='qty_received', rule='TO_RECEIVE_EXCEEDED')
 
-            fresh_lines = self._load_lines(header['id'])
+            fresh_lines = self.lines.load(header['id'], columns=_LINE_COLUMNS)
             all_received = self._all_received(fresh_lines)
             if reverse:
                 # 仅回退「因收满而自动关闭」的头：closed + fulfillment=received；
@@ -1008,7 +1020,7 @@ class TransferOrderService:
                 '调拨单已有收货，禁止原地红冲发货；请使用反向调拨单',
                 field_name='status', rule='TO_RECEIVED_CANNOT_REVERSE')
 
-        lines = self._load_lines(header['id'])
+        lines = self.lines.load(header['id'], columns=_LINE_COLUMNS)
         line_ids = [line.get('id') for line in lines
                     if line.get('id') is not None
                     and _status(line.get('status')) != LINE_STATUS_CANCELLED]
@@ -1194,19 +1206,6 @@ class TransferOrderService:
             error_factory=lambda error: TransferOrderError(
                 '状态已被并发修改，请刷新后重试', field_name='status',
                 rule='TO_STATE_INVALID'))
-
-    def _load_lines(self, transfer_order_id: Any) -> List[Dict[str, Any]]:
-        return self.ds.query(
-            'SELECT %s FROM %s WHERE transfer_order_id = ? ORDER BY line_no, id'
-            % (_LINE_COLUMNS, LINE_TABLE), [transfer_order_id])
-
-    def _load_line(self, line_id: Any) -> Optional[Dict[str, Any]]:
-        if _blank(line_id):
-            return None
-        rows = self.ds.query(
-            'SELECT %s FROM %s WHERE id = ?' % (_LINE_COLUMNS, LINE_TABLE),
-            [line_id])
-        return rows[0] if rows else None
 
     def _total_shipped(self, transfer_order_id: Any) -> Decimal:
         rows = self.ds.query(
