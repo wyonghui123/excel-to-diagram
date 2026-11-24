@@ -1642,4 +1642,16 @@ action_runtime:
   `test_sales_quotation_p2_actions.py` 9 passed。
 - 下一步：`requisition`。
 
+### 16.18 实施记录：R2 B2 requisition（2026-11-24）
+
+- 唯一父键读取在 `requisition_po_conversion._resolve_lines`：改为
+  `LineItems(self.ds, 'requisition').load(requisition_id, columns=<11 列>)`；
+  `ORDER BY line_no, id` 与内核默认排序一致。
+- 删除因此失效的 `_requisition_line_table()`（唯一调用点已迁走）。
+- 保留：`_remaining_qty`（按 `demand_line_no` 汇总 PO 行，跨对象聚合）、
+  `_build_line`（PO 行载荷构造）、`_allocate_order_no`（序列引擎需独立事务）。
+- 验收：`test_requisition_po_conversion.py` 10 passed；
+  `test_requisition_contract_sourcing.py` 10 passed。
+- 下一步：`purchase_contract`。
+
 

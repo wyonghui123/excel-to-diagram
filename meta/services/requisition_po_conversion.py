@@ -16,12 +16,13 @@
 import logging
 from typing import Any, Dict, List, Optional
 
+from meta.core.action_kernel import inject_user_context
 from meta.core.doc_flow_attach import attach_edge
+from meta.core.line_items import LineItems
 
 logger = logging.getLogger(__name__)
 
 OBJECT_TYPE = 'purchase_order'
-from meta.core.action_kernel import inject_user_context
 
 def _table_name(entity: str, fallback: str) -> str:
     """表名走元模型 SSOT；未声明时回退字面量。"""
@@ -39,10 +40,6 @@ def _po_line_table() -> str:
 
 def _requisition_table() -> str:
     return _table_name('requisition', 'requisitions')
-
-
-def _requisition_line_table() -> str:
-    return _table_name('requisition_line', 'requisition_lines')
 
 
 def _allocation_table() -> str:
@@ -211,11 +208,10 @@ class RequisitionToPoService:
 
     def _resolve_lines(self, requisition_id: int,
                        lines: Optional[List[Dict[str, Any]]]) -> List[Dict[str, Any]]:
-        rows = self.ds.query(
-            'SELECT id, line_no, line_type, item_id, description, qty, uom_id, '
-            'need_date, deliver_to_location_id, cost_center_id, status '
-            'FROM %s WHERE requisition_id = ? ORDER BY line_no, id'
-            % _requisition_line_table(), [requisition_id])
+        rows = LineItems(self.ds, 'requisition').load(
+            requisition_id,
+            columns=('id, line_no, line_type, item_id, description, qty, uom_id, '
+                     'need_date, deliver_to_location_id, cost_center_id, status'))
 
         remaining = {r['id']: self._remaining_qty(r['id'], r['qty']) for r in rows}
         requested = {}
