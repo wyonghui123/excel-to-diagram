@@ -1029,7 +1029,8 @@ return True
 | G-E | `5a04bc11` | `MetaRepository.now()`（统一 `%Y-%m-%d %H:%M:%S`）/ `transaction()`（复用 `DataSource.transaction`，裸 sqlite 用显式 `BEGIN`，否则降级 yield）/ `batch_insert(rows, *, audit=True)`；夹具 `new_connection()` 补 `commit()`；新增 4 项测试 | 无 |
 | G-A | `ceb26722` | `generic_action` 支持 `options.approval_only` / `approval_status` / `approver_field` / `decided_at_field`，审批人解析 `params → approved_by → context.actor`，缺人报 `APPROVER_REQUIRED`；`action_runtime_loader` 增 5 个键白名单 + 加载期校验；`_standard_actions.yaml` 补 `submit`/`withdraw`/`cancel`/`close`；`purchase_contract` 的 approve/reject 去 handler，删除 `purchase_contract_approval_decision.py` | transition 分支仍走 `apply_state`（带审批字段并入 `extra_fields`），非纯 approval 投影 |
 | G-B | `403dda55` | `sales_contract` approve/reject 改声明；删除 `sales_contract_approval_decision.py` | 首批仅迁 `sales_contract` |
-| G-B2 | `0e9b9c42` | 通用执行器补 `copy_fields`（字面入参 → 物理列，如 `reject_reason ← comment`）与 `require_status`（前置状态白名单）；加载期校验两键；`sales_quotation.approve` / `.approval_reject` 去 handler 改声明，删除 `sales_quotation_approval_decision.py`；夹具补 `reject_reason` 列；新增 5 项测试 | 入参别名 `quote_id` 不再支持（全仓库无调用方，余 `sales_quotation_id` / `source_doc_id` / `id`）；`document_approval_decision.py` 仍保留（见遗留 2） |
+| G-B2 | `0e9b9c42` | 通用执行器补 `copy_fields`（字面入参 → 物理列，如 `reject_reason ← comment`）与 `require_status`（前置状态白名单）；加载期校验两键；`sales_quotation.approve` / `.approval_reject` 去 handler 改声明，删除 `sales_quotation_approval_decision.py`；夹具补 `reject_reason` 列；新增 5 项测试 | 入参别名 `quote_id` 不再支持（全仓库无调用方，余 `sales_quotation_id` / `source_doc_id` / `id`） |
+| G-B3 | `64c19c1b` | 通用执行器补 `framework_update` + `bo_status`：经 `bo_framework.execute('crud_update')` 推进状态，保住服务层守卫（R-PO-8 / R-PO-12）；`purchase_order.approve` / `.reject` 去 handler 改声明，`document_approval_decision.py` 仅保留 `withdraw_approval` | 未走 `apply_state`，因为该路径只跑声明式守卫，会绕开服务层守卫；新增声明期校验：`framework_update` 必须带 `bo_status` 且不能与 `approval_only` 并存 |
 | 闸门 | `a67c5fbd` | `platform_check` 新增 `raw_write` 机制（`_now`/`_inserted_id`、`UPDATE <doc_table> SET ... status`）；`NON_DOCUMENT_STATUS_TABLES` 放行 tasks/audit_logs/calc_results/allocation_results；`RAW_WRITE_SKIP_FILES={'audit_service.py'}`；53 条存量入 `meta/config/platform_baseline.json`；新增 5 项测试 | 基线只减不增；`--raw-write` 当前 0 ERROR |
 | G-D | `a144e228` | 新增 `state_field_immutability` 守卫（`immutable_unless` + `frozen_when`）；`meta/core/declarative_field_policy.py` 从 YAML `guards:` 读同一份声明；`purchase_order_guard_service` 常量改为声明派生；`purchase_order.yaml` 增 `guards:` 段 | 行级冻结（`_LINE_FROZEN_FIELDS`，依赖头状态）当前 guard 无法表达，保留服务内；**该提交同时带入了另一会话未提交的主数据守卫**（见下） |
 | G-C | 未提交 | 评估后不实施 | 结构性阻塞，取证见 §G-C「实施结论」 |
@@ -1059,14 +1060,14 @@ return True
 | `meta/tests/test_action_declaration.py` | 14 passed |
 | `meta/tests/test_action_policy_fields.py` | 12 passed |
 | `meta/tests/test_asset_spec_contract.py` | 8 passed |
-| `meta/tests/test_document_approval.py` | 29 passed |
+| `meta/tests/test_document_approval.py` | 30 passed（审批改走 generic_action，含声明接线） |
+| `meta/tests/test_task_query_read.py` | 40 passed（撤回回退链路） |
 | `platform_check --policy` / `--schema` | 0 问题 |
 | `platform_check --raw-write` | 0 ERROR（53 条存量在基线内） |
 
 **遗留（不在本轮范围）**：
 
 1. G-C 需前置「管线支持 `write_anchor` + 分支路由 + `post_commit`」；
-2. `document_approval_decision.py` 仍保留（`purchase_order` 的 approve/reject + `withdraw_approval`）：
-   approve 动作在 `transitions` 里没有同名边（边名是 `confirm`），要么新增 `approve` 边（会与 `confirm` 重复），
-   要么给通用执行器加 `transition_action` 别名；`withdraw_approval` 同时服务任务撤回，独立于本模块更合适；
+2. `document_approval_decision.py` 只剩 `withdraw_approval`（约 100 行），已无可迁移的决策动作；
+   如需彻底删除，应把它并入 `meta/core/task_withdraw.py`（唯一调用方），属命名整理、无功能收益；
 3. `platform_check --strict` 仍会因其他会话的 `location_class.yaml` / `inventory_lock.yaml` 报漂移，非本批引入。
