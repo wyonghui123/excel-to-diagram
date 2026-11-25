@@ -1,0 +1,102 @@
+# -*- coding: utf-8 -*-
+"""定价条件护栏（v303）：费率类型上下限裁剪 + 阶梯区间自检。
+
+对标:
+  SAP 条件类型上下限（OVB2）、Fusion price break 连续性要求。
+"""
+import pytest
+
+from meta.core.lookup_resolver import Candidate, ResolutionError
+from meta.services.pricing_service import _clamp_condition_value
+
+
+class TestConditionValueClamp:
+    """条件值裁剪：空 = 不设限，两侧都配时先抬下限再压上限。"""
+
+    def test_no_limits_keeps_value(self):
+        assert _clamp_condition_value(12.5, None, None) == 12.5
+
+    def test_empty_string_means_unlimited(self):
+        assert _clamp_condition_value(12.5, "", "") == 12.5
+
+    def test_upper_limit_caps_value(self):
+        assert _clamp_condition_value(90.0, None, 30.0) == 30.0
+
+    def test_lower_limit_raises_value(self):
+        assert _clamp_condition_value(1.0, 5.0, None) == 5.0
+
+    def test_value_inside_limits_unchanged(self):
+        assert _clamp_condition_value(55.0, 0.0, 100.0) == 55.0
+
+
+class TestScaleIntervals:
+    """阶梯区间：from<to、禁重叠、允许空档。"""
+
+    @staticmethod
+    def _record(scale):
+        return {"id": 7, "value": 10, "scale": scale}
+
+    def test_contiguous_scale_ok(self):
+        cand = Candidate.from_dict(self._record([
+            {"from": 0, "to": 10, "rate": 100},
+            {"from": 10, "to": None, "rate": 90},
+        ]))
+        assert len(cand.scale) == 2
+
+    def test_gap_is_allowed(self):
+        cand = Candidate.from_dict(self._record([
+            {"from": 0, "to": 10, "rate": 100},
+            {"from": 20, "to": None, "rate": 90},
+        ]))
+        assert len(cand.scale) == 2
+
+    def test_overlap_rejected(self):
+        with pytest.raises(ResolutionError, match="重叠"):
+            Candidate.from_dict(self._record([
+                {"from": 0, "to": 10, "rate": 100},
+                {"from": 5, "to": 20, "rate": 90},
+            ]))
+
+    def test_zero_width_rejected(self):
+        with pytest.raises(ResolutionError, match="区间非法"):
+            Candidate.from_dict(self._record([{"from": 10, "to": 10, "rate": 1}]))
+
+    def test_missing_from_rejected(self):
+        with pytest.raises(ResolutionError, match="缺少 from"):
+            Candidate.from_dict(self._record([{"to": 10, "rate": 1}]))
+
+
+class TestRateTypeLimitsMigration:
+    """v303：rate_types 补 lower_limit / upper_limit，幂等且可 verify。"""
+
+    @staticmethod
+    def _load_migration():
+        import importlib.util
+        from pathlib import Path
+
+        path = (Path(__file__).resolve().parents[2] / 'migrations'
+                / 'v303__rate_type_condition_limits.py')
+        spec = importlib.util.spec_from_file_location('v303_limits', path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+
+    def test_migrate_is_idempotent_and_verifiable(self, tmp_path):
+        import sqlite3
+
+        db = tmp_path / 'limits.db'
+        conn = sqlite3.connect(str(db))
+        conn.execute('CREATE TABLE rate_types (id INTEGER PRIMARY KEY, code TEXT)')
+        conn.commit()
+        conn.close()
+
+        module = self._load_migration()
+        assert module.migrate(db) is True
+        assert module.migrate(db) is True          # 重复执行不报错
+        assert module.verify(db) is True
+
+        conn = sqlite3.connect(str(db))
+        columns = {row[1] for row in conn.execute('PRAGMA table_info(rate_types)')}
+        conn.close()
+        assert {'lower_limit', 'upper_limit'} <= columns
+
