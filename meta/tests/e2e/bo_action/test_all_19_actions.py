@@ -57,7 +57,8 @@ def test_batch_save(admin_cookie):
         'object_type': 'user',
         'drafts': [],
     }, cookie=admin_cookie)
-    # 成功或失败都算 OK (空 drafts)
+    # 空 drafts 下成功/失败均可，但必须返回标准 envelope
+    assert isinstance(b, dict) and 'success' in b, f"batch_save 响应非标准 envelope: {b!r}"
 
 
 def test_user_reset_password(admin_cookie):
@@ -77,6 +78,7 @@ def test_user_reset_password(admin_cookie):
         }]
     }, cookie=admin_cookie)
     user_id = None
+    assert isinstance(create, dict) and 'success' in create, f"batch_save 响应非法: {create!r}"
     if create.get('data', {}).get('created'):
         user_id = create['data']['created'][0]
 
@@ -85,6 +87,7 @@ def test_user_reset_password(admin_cookie):
             'user_id': user_id,
             'new_password': 'reset123',
         }, cookie=admin_cookie)
+        assert isinstance(b, dict) and 'success' in b, f"reset_password 响应非法: {b!r}"
         # 清理
         call_action('batch_delete', {
             'object_type': 'user',
@@ -97,6 +100,7 @@ def test_audit_retry(admin_cookie):
     _, b = call_action('audit.retry', {
         'log_id': 999999,  # 不存在, 测错误处理
     }, cookie=admin_cookie)
+    assert isinstance(b, dict) and 'success' in b, f"audit.retry 响应非法: {b!r}"
 
 
 def test_audit_export(admin_cookie):
@@ -114,6 +118,7 @@ def test_batch_delete(admin_cookie):
         'object_type': 'user',
         'row_ids': [],
     }, cookie=admin_cookie)
+    assert isinstance(b, dict) and 'success' in b, f"batch_delete 响应非法: {b!r}"
 
 
 def test_subscription_create(admin_cookie):
@@ -124,6 +129,7 @@ def test_subscription_create(admin_cookie):
         'channel': 'webhook',
         'webhook_url': 'http://localhost:9999/test',
     }, cookie=admin_cookie)
+    assert isinstance(b, dict) and 'success' in b, f"subscription.create 响应非法: {b!r}"
 
 
 def test_version_clear_other_current(admin_cookie):
@@ -131,6 +137,7 @@ def test_version_clear_other_current(admin_cookie):
     _, b = call_action('version.clear_other_current', {
         'product_id': 999,
     }, cookie=admin_cookie)
+    assert isinstance(b, dict) and 'success' in b, f"clear_other_current 响应非法: {b!r}"
 
 
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -143,6 +150,7 @@ def test_function_value_help_resolve(admin_cookie):
         'source_id': 'color',
         'value': 'red',
     }, cookie=admin_cookie)
+    assert isinstance(b, dict) and 'success' in b, f"value_help.resolve 响应非法: {b!r}"
 
 
 def test_function_aggregate_query(admin_cookie):
@@ -150,6 +158,7 @@ def test_function_aggregate_query(admin_cookie):
     _, b = call_action('function.aggregate.query', {
         'aggregate_id': 'user_stats',
     }, cookie=admin_cookie)
+    assert isinstance(b, dict) and 'success' in b, f"aggregate.query 响应非法: {b!r}"
 
 
 def test_function_aggregate_refresh(admin_cookie):
@@ -157,6 +166,7 @@ def test_function_aggregate_refresh(admin_cookie):
     _, b = call_action('function.aggregate.refresh', {
         'aggregate_id': 'user_stats',
     }, cookie=admin_cookie)
+    assert isinstance(b, dict) and 'success' in b, f"aggregate.refresh 响应非法: {b!r}"
 
 
 def test_function_subscription_list(admin_cookie):

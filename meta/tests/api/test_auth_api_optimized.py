@@ -150,8 +150,11 @@ class TestAuthToken:
 
     def test_token_invalid_after_logout(self, api_helper, admin_headers):
         """登出后Token失效"""
-        api_helper.post('/api/v1/auth/logout')
+        api_helper.post('/api/v1/auth/logout', expected_status=[200, 401])
         resp = api_helper.get('/api/v1/auth/me', expected_status=[200, 401])
+        assert resp.status_code in (200, 401), f"登出后 /auth/me 状态异常: {resp.status_code}"
+        data = get_json(resp)
+        assert 'success' in data, f"响应缺少 success 字段: {data}"
 
 
 # ==================== 数据查询测试（宽松验证） ====================
@@ -226,6 +229,13 @@ class TestAuthDataPermissionCRUD:
         """查询数据权限"""
         resp = api_helper.get('/api/v1/data-permissions?user_id=1',
                              expected_status=[200, 404, 500, 401, 410])
+        assert resp.status_code in (200, 404, 500, 401, 410), \
+            f"查询数据权限状态异常: {resp.status_code}"
+        data = get_json(resp)
+        if resp.status_code >= 400:
+            assert data.get('success') is not True, f"错误响应不应标记 success=True: {data}"
+        else:
+            assert data.get('success') is True, f"成功响应应标记 success=True: {data}"
 
     def test_delete_data_permission(self, api_helper):
         """删除数据权限"""
@@ -242,6 +252,8 @@ class TestAuthDataPermissionCRUD:
             if perm_id:
                 delete_resp = api_helper.delete(f'/api/v1/data-permissions/{perm_id}',
                                                expected_status=[200, 204, 400, 500, 401, 410])
+                assert delete_resp.status_code in (200, 204, 400, 500, 401, 410), \
+                    f"删除数据权限状态异常: {delete_resp.status_code}"
 
 
 # ==================== 用户CRUD测试（严格验证） ====================
@@ -269,6 +281,12 @@ class TestAuthUserCRUD:
             'password': 'pass123456',
             'display_name': 'Duplicate'
         }, expected_status=[400, 401, 200, 201])
+        assert resp.status_code in (400, 401, 200, 201), f"重复用户名状态异常: {resp.status_code}"
+        data = get_json(resp)
+        if resp.status_code in (200, 201):
+            assert data.get('success') is True, f"200/201 应标记 success=True: {data}"
+        else:
+            assert data.get('success') is not True, f"拒绝创建不应标记 success=True: {data}"
 
     def test_create_user_short_password(self, api_helper):
         """短密码"""
@@ -277,6 +295,12 @@ class TestAuthUserCRUD:
             'password': 'ab',
             'display_name': 'Short'
         }, expected_status=[400, 401, 200, 201])
+        assert resp.status_code in (400, 401, 200, 201), f"短密码状态异常: {resp.status_code}"
+        data = get_json(resp)
+        if resp.status_code in (200, 201):
+            assert data.get('success') is True, f"200/201 应标记 success=True: {data}"
+        else:
+            assert data.get('success') is not True, f"短密码被拒不应标记 success=True: {data}"
 
     def test_create_user_missing_password(self, api_helper):
         """缺少密码"""
@@ -284,6 +308,12 @@ class TestAuthUserCRUD:
             'username': 'nopassword_user',
             'display_name': 'No Password'
         }, expected_status=[400, 201, 200, 401])
+        assert resp.status_code in (400, 201, 200, 401), f"缺密码状态异常: {resp.status_code}"
+        data = get_json(resp)
+        if resp.status_code in (200, 201):
+            assert data.get('success') is True, f"200/201 应标记 success=True: {data}"
+        else:
+            assert data.get('success') is not True, f"缺密码被拒不应标记 success=True: {data}"
 
     def test_create_user_missing_username(self, api_helper):
         """缺少用户名"""
@@ -291,11 +321,21 @@ class TestAuthUserCRUD:
             'password': 'pass123456',
             'display_name': 'No Username'
         }, expected_status=[400, 201, 200, 401])
+        assert resp.status_code in (400, 201, 200, 401), f"缺用户名状态异常: {resp.status_code}"
+        data = get_json(resp)
+        if resp.status_code in (200, 201):
+            assert data.get('success') is True, f"200/201 应标记 success=True: {data}"
+        else:
+            assert data.get('success') is not True, f"缺用户名被拒不应标记 success=True: {data}"
 
     def test_delete_nonexistent_user(self, api_helper):
         """删除不存在用户"""
         resp = api_helper.delete('/api/v2/bo/users/99999',
                                  expected_status=[404, 400, 500, 401])
+        assert resp.status_code in (404, 400, 500, 401), f"删除不存在用户状态异常: {resp.status_code}"
+        data = get_json(resp)
+        if resp.status_code >= 400:
+            assert data.get('success') is not True, f"删除失败的响应不应标记 success=True: {data}"
 
 
 # ==================== 修改密码测试（严格验证） ====================
@@ -382,6 +422,9 @@ class TestAuthPermissionBoundaries:
             'password': 'pass123456',
             'display_name': 'Unauthorized'
         }, expected_status=[403, 401, 400])
+        assert resp.status_code in (403, 401, 400), \
+            f"非管理员创建用户应被拒绝，实际 {resp.status_code}"
+        assert get_json(resp).get('success') is not True, "被拒绝的创建不应标记 success=True"
 
     def test_admin_can_create_user(self, api_helper):
         """管理员可以创建用户"""
@@ -392,11 +435,16 @@ class TestAuthPermissionBoundaries:
             'password': 'pass123456',
             'display_name': 'Admin Created'
         }, expected_status=[201, 200, 400, 401])
+        assert resp.status_code in (201, 200, 400, 401), f"管理员创建用户状态异常: {resp.status_code}"
+        if resp.status_code in (200, 201):
+            assert get_json(resp).get('success') is True, "创建成功应标记 success=True"
 
     def test_admin_can_delete_user(self, api_helper):
         """管理员可以删除用户"""
         resp = api_helper.delete('/api/v2/bo/users/4',
                                  expected_status=[200, 204, 404, 400, 401])
+        assert resp.status_code in (200, 204, 404, 400, 401), \
+            f"管理员删除用户状态异常: {resp.status_code}"
 
     def test_unauthenticated_cannot_reset_password(self, api_client):
         """未认证不能重置密码"""

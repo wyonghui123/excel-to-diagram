@@ -385,8 +385,10 @@ class TestCacheInvalidation:
 
     def test_invalidate_nonexistent_type_no_error(self):
         """invalidate 不存在的类型不报错"""
+        computation_service._cache["user"] = {"key": "user_data"}
+        before = dict(computation_service._cache)
         computation_service.invalidate_cache("never_existed")
-        # 不会抛错
+        assert computation_service._cache == before, "未知类型不应清空其他类型的缓存"
 
 
 # =============================================================================

@@ -130,10 +130,12 @@ class TestCacheInvalidation:
         import meta.core.table_name_validator as tnv
 
         original_cache = tnv._VALID_TABLES_CACHE
-        tnv._VALID_TABLES_CACHE = {'users'}
+        cache = {'users'}
+        tnv._VALID_TABLES_CACHE = cache
         try:
             from meta.core.table_name_validator import validate_table_name
-            validate_table_name('users')
+            assert validate_table_name('users') == 'users'
+            assert tnv._VALID_TABLES_CACHE is cache, "缓存命中时不应重建缓存对象"
         finally:
             tnv._VALID_TABLES_CACHE = original_cache
 

@@ -28,7 +28,7 @@ from meta.core.rounding import (
 )
 from meta.services.sales_order_amount_service import SalesOrderAmountService
 
-from test_sales_order_amount import ORDER, _ds  # noqa: F401  (复用 _FakeDS)
+from meta.tests.service.test_sales_order_amount import ORDER, _ds  # noqa: F401  (复用 _FakeDS)
 
 # ── 5 处舍入字段（对象, YAML 文件, 字段 id）──
 ROUNDING_FIELDS = [
@@ -199,7 +199,7 @@ class TestSingleSourceOfTruth:
     def _load_yaml(self, filename):
         import yaml
         from pathlib import Path
-        schema_dir = Path(__file__).resolve().parents[1] / 'schemas'
+        schema_dir = Path(__file__).resolve().parents[2] / 'schemas'
         with open(schema_dir / filename, encoding='utf-8') as f:
             return yaml.safe_load(f)
 

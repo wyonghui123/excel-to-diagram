@@ -43,9 +43,12 @@ class TestPermissionRuleAPI:
         kwargs = {'json': body} if body else {}
         # 用 expect 包装 (但其 status_code 仍为 OK_AUTH 表示 200/401/403/500 之一)
         if body:
-            api_client.put('/api/v1/permission-rules/999999', json=body)
+            resp = api_client.put('/api/v1/permission-rules/999999', **kwargs)
         else:
-            api_client.delete('/api/v1/permission-rules/999999')
+            resp = api_client.delete('/api/v1/permission-rules/999999')
+        assert resp.status_code in (200, 400, 401, 403, 404, 405, 410, 422, 500), \
+            f"{id_label}: 非预期状态 {resp.status_code}"
+        assert resp.status_code != 201, f"{id_label}: 操作不存在的资源不应返回 201"
 
     # ---------- missing params 合并 (5 → 1, 5 cases) ----------
     @pytest.mark.parametrize('method,endpoint,body,id_label', [

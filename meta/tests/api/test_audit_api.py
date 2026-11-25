@@ -618,12 +618,15 @@ class TestAuditLogV2:
         try:
             cursor = ds.execute("PRAGMA table_info(audit_logs)")
             columns = [row[1] for row in cursor.fetchall()]
+        finally:
+            close = getattr(ds, 'close', None)
+            if callable(close):
+                close()
 
-            expected = ['trace_id', 'transaction_id', 'agent_id', 'agent_session_id']
-            for field in expected:
-                pass
-        except Exception:
-            pass
+        assert columns, "audit_logs 表没有任何列（表可能不存在）"
+        expected = ['trace_id', 'transaction_id', 'agent_id', 'agent_session_id']
+        missing = [f for f in expected if f not in columns]
+        assert not missing, f"audit_logs 缺少 V2 字段: {missing}"
 
     def test_audit_service_v2_fields(self):
         """[TEST] AuditService 支持 V2 字段

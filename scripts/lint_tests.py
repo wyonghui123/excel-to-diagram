@@ -97,10 +97,18 @@ def _has_assertion(func_node):
     for node in ast.walk(func_node):
         if isinstance(node, ast.Assert):
             return True
+        if isinstance(node, ast.With):
+            # with pytest.raises(...): 本身就是断言（期望抛异常）
+            for item in node.items:
+                ctx = item.context_expr
+                if isinstance(ctx, ast.Call):
+                    name = _dotted(ctx.func)
+                    if name.rsplit(".", 1)[-1] in ("raises", "warns", "deprecated_call"):
+                        return True
         if isinstance(node, ast.Call):
             name = _dotted(node.func)
             last = name.rsplit(".", 1)[-1]
-            if last.startswith("assert") or last in ("fail", "expect"):
+            if last.startswith("assert") or last in ("fail", "expect", "raises", "warns"):
                 return True
         if isinstance(node, ast.Attribute) and node.attr.startswith("assert"):
             return True
@@ -195,10 +203,20 @@ def scan(files, strict=False):
         ):
             has_marker = True
 
+        # 嵌套在测试函数内部、名字以 test 开头的局部函数不是测试用例（常见于装饰器验证）
+        nested_ids = set()
+        for outer in ast.walk(tree):
+            if isinstance(outer, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                for inner in ast.walk(outer):
+                    if inner is not outer and isinstance(
+                            inner, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                        nested_ids.add(id(inner))
+
         all_test_defs = [
             node for node in ast.walk(tree)
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
             and node.name.startswith("test")
+            and id(node) not in nested_ids
         ]
         total_test_defs += len(all_test_defs)
         for node in tree.body:

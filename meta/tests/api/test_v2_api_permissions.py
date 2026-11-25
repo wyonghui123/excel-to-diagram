@@ -211,10 +211,21 @@ class TestV2APIPermissions:
                 data=json.dumps({'target_id': role_id, 'target_type': 'role'}),
                 headers=admin_headers
             )
+            assert resp.status_code in (200, 201), \
+                f"创建 Permission-Role 关联失败: {resp.status_code}"
 
             resp = shared_client.get(f'/api/v2/bo/permission/{perm_id}/associations/roles', headers=admin_headers)
+            assert resp.status_code == 200, f"查询关联失败: {resp.status_code}"
+            assoc = resp.get_json() or {}
+            assert assoc.get('success') is True, f"查询关联未标记成功: {assoc}"
+            items = assoc.get('data') or []
+            if isinstance(items, dict):
+                items = items.get('items', [])
+            assert any(str(it.get('target_id')) == str(role_id) for it in items if isinstance(it, dict)), \
+                f"关联列表未包含 role {role_id}: {items}"
 
             resp = shared_client.delete(
                 f'/api/v2/bo/permission/{perm_id}/associations/roles?target_id={role_id}&target_type=role',
                 headers=admin_headers
             )
+            assert resp.status_code in (200, 204), f"删除关联失败: {resp.status_code}"

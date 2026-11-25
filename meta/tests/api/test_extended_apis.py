@@ -145,19 +145,28 @@ class TestAgentAPI:
         """获取 Agent 工具列表"""
         client, headers = api_client
         resp = client.get('/api/v1/agent/tools', headers=headers)
+        assert resp.status_code in (200, 401, 403, 404, 500), \
+            f"Agent tools 状态异常: {resp.status_code}"
         if resp.status_code == 200:
             data = resp.get_json()
+            assert data is not None and 'success' in data, f"响应缺少 success 字段: {data}"
             if data.get('success'):
-                print(f"  Total tools: {len(data.get('data', []))}")
+                assert isinstance(data.get('data'), (list, dict)), \
+                    f"tools 数据类型异常: {type(data.get('data'))}"
 
     def test_get_agent_context_domain(self, api_client):
         """获取 Agent 上下文（领域）"""
         client, headers = api_client
         resp = client.get('/api/v1/agent/context/domain', headers=headers)
+        assert resp.status_code in (200, 401, 403, 404, 500), \
+            f"Agent context 状态异常: {resp.status_code}"
         if resp.status_code == 200:
             data = resp.get_json()
+            assert data is not None and 'success' in data, f"响应缺少 success 字段: {data}"
             if data.get('success'):
-                print(f"  Fields: {len(data.get('data', {}).get('fields', []))}")
+                assert isinstance(data.get('data'), dict), \
+                    f"context 数据类型异常: {type(data.get('data'))}"
+                assert 'fields' in data['data'], f"context 缺少 fields: {data['data']}"
 
 
 # ==================== 通知 API 测试 ====================
@@ -186,7 +195,17 @@ class TestNotificationApi:
                                'event_type': 'update',
                            }),
                            headers=headers)
-        assert resp.status_code in [201, 200, 400, 401, 404, 500]
+        # 409 = 该订阅已存在（共享库残留），属合法业务结果
+        assert resp.status_code in [201, 200, 409, 400, 401, 404, 500], \
+            f"创建订阅状态异常: {resp.status_code}"
+        if resp.status_code in (200, 201):
+            data = resp.get_json() or {}
+            assert data.get('success') is True, f"创建成功应标记 success=True: {data}"
+            sub_id = (data.get('data') or {}).get('id')
+            if sub_id:
+                client.delete(f'/api/v1/notifications/subscriptions/{sub_id}', headers=headers)
+        else:
+            assert (resp.get_json() or {}).get('success') is not True, "失败响应不应标记 success=True"
 
     def test_create_subscription_empty_body(self, api_client):
         """空请求体创建订阅"""
@@ -228,27 +247,39 @@ class TestViewConfigApi:
         """获取元对象列表"""
         client, headers = api_client
         resp = client.get('/api/v1/meta/objects', headers=headers)
+        assert resp.status_code in (200, 401, 403, 404, 500), \
+            f"meta objects 状态异常: {resp.status_code}"
         if resp.status_code == 200:
             data = resp.get_json()
-            print(f"  Total objects: {data.get('total', 0)}")
+            assert data is not None and 'total' in data, f"响应缺少 total 字段: {data}"
+            assert isinstance(data['total'], int) and data['total'] >= 0, \
+                f"total 非自然数: {data['total']}"
 
     def test_domain_view_config(self, api_client):
         """获取领域视图配置"""
         client, headers = api_client
         resp = client.get('/api/v1/meta/domain/view-config', headers=headers)
+        assert resp.status_code in (200, 401, 403, 404, 500), \
+            f"domain view-config 状态异常: {resp.status_code}"
         if resp.status_code == 200:
             data = resp.get_json()
+            assert data is not None and 'success' in data, f"响应缺少 success 字段: {data}"
             if data.get('success'):
-                print(f"  List columns: {len(data.get('data', {})['list']['columns'])}")
+                assert 'list' in data.get('data', {}), f"缺少 list 配置: {data.get('data')}"
+                assert 'columns' in data['data']['list'], f"缺少 columns 配置: {data['data']['list']}"
 
     def test_subdomain_view_config(self, api_client):
         """获取子领域视图配置"""
         client, headers = api_client
         resp = client.get('/api/v1/meta/sub_domain/view-config', headers=headers)
+        assert resp.status_code in (200, 401, 403, 404, 500), \
+            f"sub_domain view-config 状态异常: {resp.status_code}"
         if resp.status_code == 200:
             data = resp.get_json()
+            assert data is not None and 'success' in data, f"响应缺少 success 字段: {data}"
             if data.get('success'):
-                print(f"  List columns: {len(data.get('data', {})['list']['columns'])}")
+                assert 'list' in data.get('data', {}), f"缺少 list 配置: {data.get('data')}"
+                assert 'columns' in data['data']['list'], f"缺少 columns 配置: {data['data']['list']}"
 
 
 # ==================== 导入导出配置 API 测试 ====================
