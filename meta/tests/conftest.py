@@ -1537,7 +1537,7 @@ _SLOW_TEST_FILES = {
     'meta/tests/service/test_annotation_metadata_driven.py',
     'meta/tests/_consolidated/test_p1_custom_domains.py',
     'meta/tests/api/test_action_api.py',
-    'meta/tests/test_api_v2_association_endpoints.py',
+    'meta/tests/api/test_api_v2_association_endpoints.py',
     'meta/tests/_consolidated/test_p1_api_domains.py',
     'meta/tests/api/test_annotation_routes_api.py',
     'meta/tests/test_app_table_name_collision_probe.py',
