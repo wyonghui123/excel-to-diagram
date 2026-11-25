@@ -11,17 +11,17 @@
   "object_literals": {
     "sales_order": 4,
     "sales_orders": 2,
-    "purchase_order": 5,
+    "purchase_order": 4,
     "purchase_orders": 2,
-    "receipt": 12,
+    "receipt": 11,
     "receipts": 3,
-    "shipment": 9,
+    "shipment": 8,
     "shipments": 3,
     "vendor_invoice": 4,
     "vendor_invoices": 2,
-    "customer_invoice": 5,
+    "customer_invoice": 4,
     "customer_invoices": 2
   },
-  "updated_at": "2026-11-22",
+  "updated_at": "auto",
   "note": "只降不升：测试在实测值更小时自动写回基线，绝不自动放宽。"
 }

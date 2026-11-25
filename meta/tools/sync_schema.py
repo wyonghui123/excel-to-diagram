@@ -681,8 +681,16 @@ def check_schema(args) -> int:
     if total and args.apply and args.against == "db":
         apply_schema_fixes(args.local or DEFAULT_CHECK_DB, report, expected)
 
+    lint_total = 0
+    if not getattr(args, "no_lint", False):
+        from meta.tools.schema_lint import print_violations, run_all
+        lint_total = print_violations(run_all())
+
     if total:
         print("FAIL: 检测到 {0} 处 Schema 漂移".format(total))
+        return 1
+    if lint_total:
+        print("FAIL: Schema Lint 违规 {0} 处".format(lint_total))
         return 1
     print("OK: YAML 期望 DDL 与 {0} 一致".format(source_label))
     return 0
@@ -710,6 +718,8 @@ def main() -> int:
                         help="仅补齐 ADD COLUMN 与 CHECK（不处理 DROP / 类型变更）")
     parser.add_argument("--strict", action="store_true",
                         help="忽略 drift_allowlist.json，报告全部漂移")
+    parser.add_argument("--no-lint", action="store_true",
+                        help="跳过 Schema Lint（LINT-1–7，仅调试用）")
     parser.add_argument("--write-version", action="store_true",
                         help="重建元数据指纹基线（只写 .schema_version.json，不改库）")
 

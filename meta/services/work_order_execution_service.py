@@ -141,8 +141,8 @@ def create_operation_tasks(ds, work_order_id: Any, *,
                      'task_project_id': task_project})
 
     operations = ds.query(
-        'SELECT id, operation_name FROM %s WHERE work_order_id = ? ORDER BY seq'
-        % OPERATION_TABLE, [wo_id])
+        'SELECT id, operation_name FROM %s WHERE work_order_id = ? '
+        'ORDER BY seq, id' % OPERATION_TABLE, [wo_id])
     if not operations:
         raise BridgeError('工单无工序，无法创建执行任务：%s' % wo_id,
                           rule='OPERATION_NOT_FOUND',
@@ -153,27 +153,46 @@ def create_operation_tasks(ds, work_order_id: Any, *,
     task_ids: List[str] = []
     stamp = _now()
 
+    # D-7：按 seq 升序串行，deps 物化为上一条任务（done_or_skipped，跳过不阻断）；
+    # 重入时整链重建（幂等）。
+    prev_id: Optional[str] = None
     for operation in operations:
         op_id = str(operation.get('id'))
-        if op_id in existing:
-            task_ids.append(existing[op_id])
-            continue
+        deps = ([{'task_id': prev_id, 'when': 'done_or_skipped'}]
+                if prev_id else [])
+        deps_json = json.dumps(deps) if deps else None
 
-        task_id = uuid4().hex
-        _insert_task(ds, {
-            'id': task_id,
-            'title': operation.get('operation_name') or ('工序 %s' % op_id),
-            'type': 'story',
-            'status': 'pending',
-            'priority': 'P2',
-            'executor_type': executor_type,
-            'created_by': created_by,
-            'doc_ref': doc_ref,
-            'line_refs': json.dumps([op_id]),
-            'created_at': stamp,
-            'updated_at': stamp,
-        })
-        existing[op_id] = task_id
+        if op_id in existing:
+            task_id = existing[op_id]
+            ds.execute(
+                'UPDATE %s SET deps = ?, updated_at = ? WHERE id = ?'
+                % TASK_TABLE, [deps_json, stamp, task_id])
+        else:
+            task_id = uuid4().hex
+            _insert_task(ds, {
+                'id': task_id,
+                'title': operation.get('operation_name') or ('工序 %s' % op_id),
+                'type': 'story',
+                'status': 'pending',
+                'priority': 'P2',
+                'executor_type': executor_type,
+                'created_by': created_by,
+                'doc_ref': doc_ref,
+                'line_refs': json.dumps([op_id]),
+                'deps': deps_json,
+                'created_at': stamp,
+                'updated_at': stamp,
+            })
+            existing[op_id] = task_id
         task_ids.append(task_id)
+        prev_id = task_id
+
+    # D-6：桥接与状态投影同事务，避免工序状态滞后于任务事实。
+    from meta.services.operation_status_projection import recompute
+    recompute(ds, [str(operation.get('id')) for operation in operations])
+
+    # D-7：无 run 的桥接链由单据级推进器提升首条（deps 为空即 ready）。
+    from meta.core.workflow_engine import advance_doc
+    advance_doc(ds, doc_ref, actor=created_by or 'engine')
 
     return task_ids

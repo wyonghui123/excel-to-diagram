@@ -241,7 +241,8 @@ def parse_column_definition(definition: str) -> Tuple[Optional[str], Optional[Di
         return None, None
     upper = line.upper()
     for prefix in _NON_COLUMN_PREFIXES:
-        if upper.startswith(prefix):
+        # 词边界判定：`check_digit VARCHAR(2)` 是普通列，不是表级 CHECK 约束。
+        if upper == prefix or upper.startswith(prefix + " "):
             return None, None
     tokens = line.split()
     if len(tokens) < 2:

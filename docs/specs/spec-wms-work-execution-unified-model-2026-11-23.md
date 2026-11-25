@@ -163,7 +163,7 @@ erDiagram
 1. `task_kind` 描述动作（拣/上/移/盘/检/装/转/处置），不描述单据类型（销售/采购/工单）。
 2. `doc_ref_type/id` 指向业务来源；任务不复制来源单据的关键字段。
 3. 只有"核心物理/数量事实"才建 1:1 类型化扩展；其余放 `inputs` 即为过渡态，必须迁移。
-4. 移动类的账务形态由 `task_kind_profile.stock_mode` + 库存 `hu_id` 决定：有 HU 不写数量分录，无 HU 才写 MOVE 对。
+4. 移动类的账务形态：**跨库位一律写数量对**（有 HU 时按 HU 内容逐 物料×批次 展开，另加 1 条 `hu_transactions(move)`）；只有同库位拆并（`split / consolidate`）才只写 HU 事件。依据：`inventory_balances` 唯一键无 `hu_id`，纯 HU 事件无法迁移余额（2026-11-25 修正）。
 
 ---
 
@@ -179,7 +179,7 @@ erDiagram
 | 6 | 生产 | `work_order(production)` | `work_definition` + BOM | `production_operation` | `ISSUE_TO_WO` + `RCV_WO` | `operation.qty_confirmed` | 🟡 报工缺 good/scrap（P2） |
 | 7 | 组装/组套/拆套 | `work_order(vas/production)` | BOM + `inventory_effect` | `vas_operation` | `ISSUE_TO_WO` + `RCV_WO` | HU 重新封装 | ✅ P1（补 `inventory_effect`） |
 | 8 | VAS | `work_order(order_type=vas)` | 服务步骤 | `vas_operation` | 按 `inventory_effect`：none/repack/consume | 属性/包装/质量 | ✅ P1 |
-| 9 | Pack | `delivery_line` | HU + 包装物料（`packaging_item_id` 指向 `items`） | `wms_pack` | HU 层级变化 | 包裹清单 | 🟡 无包装规格/BOM（P2 可选） |
+| 9 | Pack | `delivery_line` | HU + 包装物料（`packaging_item_id` 指向 `items`） | `wms_pack` | HU 层级变化 | 包裹清单 | 🟡 无包装规格/BOM（P2：`pack_spec`） |
 | 10 | 服务作业 | `service_request` | `work_order(service/repair/install/maintenance)` | `service_visit` | 备件 `ISSUE_TO_WO` | 服务完成/客户确认 | 🟡 执行任务化 P2 |
 | 11 | 上门服务 | `service_request` | 同上；多次上门 = 多张工单 | `service_visit` + `task_group(service_dispatch)` | 同上 | 每次上门独立记录 | 🟡 P2 |
 | 12 | 检测采集 | `inspection(source_doc_type)` | `inspection_plan` + `inspection_characteristic` | `wms_inspection` / `data_collection` | `STS_*`（如改状态） | `measurement_record` | 🟡 任务化 P2，数据模型已具备 |
@@ -319,7 +319,7 @@ asset_disposal → 审批 → 财务链接 → RETIRED/SCRAPPED
 ## 10. 开放问题
 
 1. `production_task` 的 `qty_good/qty_scrapped` 是否直接加到 `work_order_operation`（更省一张表，但历史明细不可重算）。
-2. Pack 是否需要"包装规格/BOM"主数据，还是只靠 `packaging_item_id` + HU 层级。
+2. ~~Pack 是否需要"包装规格/BOM"主数据，还是只靠 `packaging_item_id` + HU 层级~~ **已定**：需要 `pack_spec` + `pack_spec_line`（层级×数量），归主数据册 P2；包装物料复用 `items`，自动选箱归 P3。见 [研究 §2.2](file:///d:/filework/excel-to-diagram/docs/specs/research-work-execution-followups-2026-11-25.md)。
 3. `service_request → work_order` 的现有弱引用字段是否需要显式化（避免依赖 `source_case_id` 的隐式语义）。
 4. `data_collection` 是独立任务类型，还是 `wms_inspection` 的子动作。
 5. `task_group.group_type` 是否需要 `delivery_fulfillment`（当前由 `wave` 承担，暂不增设）。

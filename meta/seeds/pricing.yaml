@@ -38,12 +38,29 @@ records:
       source_type: static
       is_price_relevant: true
       description: 客户：客户级价目（二期键使用）
+    # [运输 P1 2026-11-24] 运输运价维度。field_id 是因子标识（运行时 slot_keys 的键名），
+    #   由 TransportPricingService 从 shipment/lane 上下文填充；不建主数据外键。
+    - object_type: carrier
+      field_id: carrier_id
+      source_type: static
+      is_price_relevant: true
+      description: 承运商：运输协议运价主维度
+    - object_type: transport_lane
+      field_id: lane_id
+      source_type: static
+      is_price_relevant: true
+      description: 运输线路：取价匹配键
 
   key_schema:
     - code: KS_ITEM
       name: 物料匹配键
       key_fields: [item_id]
       description: 按物料匹配标准单价
+    # [运输 P1] 承运商 + 线路；运输方式由线路派生，不重复进键。
+    - code: KS_TRANSPORT
+      name: 运输匹配键
+      key_fields: [carrier_id, lane_id]
+      description: 按承运商 + 线路匹配运价记录
 
   lookup_sequence:
     - code: LK_ITEM_STD
@@ -52,6 +69,12 @@ records:
         - seq: 1
           key_schema: {bo: key_schema, code: KS_ITEM}
       description: 首槽位按物料键查价目行
+    - code: LK_TRANSPORT
+      name: 运输运价查找序列
+      steps:
+        - seq: 1
+          key_schema: {bo: key_schema, code: KS_TRANSPORT}
+      description: 首槽位按承运商 + 线路键查运价记录
 
   rate_type:
     - code: RT_LIST_PRICE
@@ -68,6 +91,80 @@ records:
       statistical: false
       lookup_sequence: {bo: lookup_sequence, code: LK_ITEM_STD}
       description: 标准单价：取价目行的费率，允许在单据上手工覆盖
+
+    # ── 运输 P1（2026-11-24）：采购侧运费条件类型 ──────────────────────────
+    #   与销售条件类型同表共存，靠 rate_class / lookup_sequence 区分；
+    #   协议头 = rate_table(type=agreement, party_id=承运商), 价目行 = rate_record。
+    - code: RT_FREIGHT
+      name: 基本运费
+      rate_class: freight
+      calc_type: quantity
+      rate_source: rate_record
+      sign: "+"
+      rounding: round
+      numeric_field: transport_amount
+      display_scale: "2"
+      manual_allowed: false
+      mandatory: false
+      statistical: false
+      lookup_sequence: {bo: lookup_sequence, code: LK_TRANSPORT}
+      description: 基本运费：费率 × 计费量（重量/体积/里程/件），阶梯在 rate_record.scale
+    - code: RT_FUEL
+      name: 燃油附加费
+      rate_class: discount_surcharge
+      calc_type: percent
+      rate_source: rate_record
+      sign: "+"
+      rounding: round
+      numeric_field: transport_amount
+      display_scale: "2"
+      manual_allowed: false
+      mandatory: false
+      statistical: false
+      lookup_sequence: {bo: lookup_sequence, code: LK_TRANSPORT}
+      description: 燃油附加费：按基价百分比
+    - code: RT_WAITING
+      name: 等候费
+      rate_class: discount_surcharge
+      calc_type: fixed
+      rate_source: rate_record
+      sign: "+"
+      rounding: round
+      numeric_field: transport_amount
+      display_scale: "2"
+      manual_allowed: false
+      mandatory: false
+      statistical: false
+      lookup_sequence: {bo: lookup_sequence, code: LK_TRANSPORT}
+      description: 等候费：按票固定金额
+    - code: RT_LIFTING
+      name: 装卸费
+      rate_class: discount_surcharge
+      calc_type: quantity
+      rate_source: rate_record
+      sign: "+"
+      rounding: round
+      numeric_field: transport_amount
+      display_scale: "2"
+      manual_allowed: false
+      mandatory: false
+      statistical: false
+      lookup_sequence: {bo: lookup_sequence, code: LK_TRANSPORT}
+      description: 装卸费：费率 × 件数/托盘数
+    - code: RT_ACCESSORIAL
+      name: 其他附加费
+      rate_class: discount_surcharge
+      calc_type: fixed
+      rate_source: rate_record
+      sign: "+"
+      rounding: round
+      numeric_field: transport_amount
+      display_scale: "2"
+      manual_allowed: false
+      mandatory: false
+      statistical: false
+      lookup_sequence: {bo: lookup_sequence, code: LK_TRANSPORT}
+      description: 其他附加费：按票固定金额（报关、保险等，P1 只存档不计算）
 
   # 显式空：本期无排斥组基线（rate_type.exclusion_group 为空 = 不参与排斥）
   exclusion_group: []

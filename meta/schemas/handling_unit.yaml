@@ -70,6 +70,11 @@ org_scope:
   field: org_id
   write_check: true
 
+guards:
+  # MD-22：所选容器类型的 category 必须等于本容器的 hu_type
+  - name: container_type_matches_hu_type
+    actions: [crud_create, crud_update]
+
 fields:
   - id: id
     name: ID
@@ -146,6 +151,42 @@ fields:
       widget: select
       fieldGroup: 身份
       fieldGroupPosition: 20
+
+  - id: container_type_id
+    name: 容器规格类型
+    type: integer
+    db_column: container_type_id
+    nullable: true
+    description: 引用的容器类型主数据（category 须与 hu_type 一致，MD-22）
+    semantics:
+      meaning: 容器类型引用
+      display:
+        type: association
+        target_type: container_type
+        display_field: name
+        placeholder: "未指定容器类型"
+    value_help:
+      source:
+        type: bo
+        target_bo: container_type
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dialog
+        display_format: "{code} {name}"
+    ui:
+      widget: select
+      relation: container_type
+      multiple: false
+      clearable: true
+      fieldGroup: 身份
+      fieldGroupPosition: 25
 
   - id: packaging_item_id
     name: 容器物料
@@ -229,12 +270,16 @@ fields:
     type: integer
     db_column: root_hu_id
     nullable: true
-    description: 最外层容器（自身为顶层时等于 id）
+    description: 最外层容器（自身为顶层时等于 id；服务派生，不可手工编辑）
     semantics:
       meaning: 最外层容器引用
       immutable: true
+      readonly: true
+      derived: true
+      note: 由嵌套关系派生维护（合箱走新建外层容器）
     ui:
       widget: number
+      readonly: true
       fieldGroup: 嵌套
       fieldGroupPosition: 70
 
@@ -561,6 +606,14 @@ relations:
     source_field: packaging_item_id
     target_field: id
     cardinality: N:1
+  - id: handling_unit_to_container_type
+    name: 容器规格类型
+    type: reference
+    target: container_type
+    source_field: container_type_id
+    target_field: id
+    cardinality: N:1
+    description: 容器类型引用（可空；category 须等于 hu_type，守卫兜底）
   - id: handling_unit_to_parent
     name: 上层容器
     type: reference

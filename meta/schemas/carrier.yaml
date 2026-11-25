@@ -1,0 +1,285 @@
+# 承运商 (carrier) — 运输域 P1 · Stage A
+# 依据: docs/specs/spec-transport-foundation-p1-2026-11-24.md §2.1 / §2.11
+# 定位: party 的 1:1 承运商档案；身份与地址留在 party，档案只存承运业务字段。
+# 边界: 外协车辆/司机不建 resource；SCAC/DOT/EDI 编码在 carrier_external_codes。
+
+id: carrier
+name: 承运商
+table_name: carriers
+description: 承运商档案（关联 party 身份，一承运商一条）
+display_name_field: code
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 承运商
+  category: core_entity
+  business_key: [code]
+  aliases:
+    - 承运商
+    - 承运人
+    - Carrier
+    - Service Provider
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+guards:
+  # 承运商必须挂在 organization 类型的 party 上，且一个 party 只能有一条承运商档案
+  - name: carrier_party_is_organization
+    actions: [crud_create, crud_update]
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: party_id
+    name: 关联主体
+    type: integer
+    db_column: party_id
+    required: true
+    description: 关联的业务主体（必须是 organization）
+    semantics:
+      meaning: 承运商身份主体
+      display:
+        type: association
+        target_type: party
+        display_field: name
+    ui:
+      widget: select
+      relation: party
+
+  - id: code
+    name: 承运商编码
+    type: string
+    db_column: code
+    required: true
+    unique: true
+    max_length: 30
+    description: 承运商业务编码（全局唯一）
+    semantics:
+      meaning: 承运商编码
+      data_category: code
+      searchable: true
+    ui:
+      widget: input
+
+  - id: name
+    name: 业务简称
+    type: string
+    db_column: name
+    nullable: true
+    max_length: 60
+    description: 可选业务简称；为空时展示 party.name
+    semantics:
+      meaning: 承运商业务简称
+      searchable: true
+    ui:
+      widget: input
+
+  - id: default_currency_id
+    name: 默认币种
+    type: integer
+    db_column: default_currency_id
+    nullable: true
+    description: 新建运价协议时的表单默认币种；计价币种以协议为准
+    semantics:
+      meaning: 默认报价币种
+      display:
+        type: association
+        target_type: currency
+        display_field: name
+    ui:
+      widget: select
+      relation: currency
+      clearable: true
+
+  - id: time_zone
+    name: 运营时区
+    type: string
+    db_column: time_zone
+    nullable: true
+    max_length: 40
+    description: IANA 时区名称，如 Asia/Shanghai
+    semantics:
+      meaning: 承运商运营时区
+    ui:
+      widget: input
+
+  - id: network_ref
+    name: 网络标识
+    type: string
+    db_column: network_ref
+    nullable: true
+    max_length: 60
+    description: 外部承运网络/门户标识（预留接入）
+    semantics:
+      meaning: 外部网络标识
+    ui:
+      widget: input
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    default: active
+    description: 启用状态 active / inactive
+    enum_values:
+      - value: active
+        label: 启用
+        color: success
+        category: active
+      - value: inactive
+        label: 停用
+        color: info
+        category: inactive
+    semantics:
+      meaning: 承运商状态
+      filterable: true
+      filter_type: enum
+      filter_label: 状态
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: description
+    name: 说明
+    type: string
+    db_column: description
+    nullable: true
+    max_length: 255
+    description: 补充说明
+    semantics:
+      meaning: 承运商说明
+      data_category: text
+    ui:
+      widget: input
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [party_id]
+    unique: true
+    name: uq_carrier_party
+  - fields: [code]
+    unique: true
+    name: uq_carrier_code
+  - fields: [status]
+    name: idx_carriers_status
+  - fields: [network_ref]
+    name: idx_carriers_network
+
+relations:
+  - id: carrier_to_party
+    name: 关联主体
+    type: reference
+    target: party
+    source_field: party_id
+    target_field: id
+    cardinality: 1:1
+    description: 承运商身份（真外键）
+  - id: carrier_to_currency
+    name: 默认币种
+    type: reference
+    target: currency
+    source_field: default_currency_id
+    target_field: id
+    cardinality: N:1
+    description: 默认报价币种（真外键）
+
+ui_view_config:
+  list:
+    detail_mode: drawer
+    title: 承运商
+    columns:
+      - field: code
+        width: 130
+        sortable: true
+      - field: name
+        width: 200
+      - field: time_zone
+        width: 140
+      - field: network_ref
+        width: 140
+      - field: status
+        width: 90
+        filterable: true
+        filter_type: select
+    defaultSort:
+      field: code
+      order: asc
+    actions:
+      - id: create
+        label: 新建承运商
+        icon: plus
+        type: primary
+        permission: carrier:create
+  form:
+    title: 承运商
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [party_id]
+          - fields: [code, name]
+      - title: 业务配置
+        columns:
+          - fields: [default_currency_id, time_zone]
+          - fields: [network_ref, status]
+      - title: 说明
+        columns:
+          - fields: [description]
+  detail:
+    layout: tabs
+    title: "{record.code} 详情"
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields: [party_id, code, name, default_currency_id, time_zone,
+                 network_ref, status, description]
+
+category_config:
+  create_permission: carrier:create
+  update_permission: carrier:update
+  delete_permission: carrier:delete
+  owner_auto_permission: false

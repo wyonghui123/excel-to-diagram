@@ -426,24 +426,12 @@ def _resolve_inputs_template(template: Dict[str, Any],
     return True, resolved
 
 
-def advance_run(data_source, run_id: str, *, actor: str = "engine",
-                actor_kind: str = "system") -> Dict[str, Any]:
-    """把 deps 已满足的 `pending` 任务提升为 `ready`（幂等：可重复调用）。
-
-    S2：提升前按 `task.meta.inputs_template` 注入上游 outputs / run.inputs；
-    解析失败不提升，保持 `pending` 并写 `blocked_reasons`。
-
-    Returns:
-        {"run_id", "promoted": [task_id...], "blocked": [task_id...],
-         "blocked_reasons": {task_id: "INPUT_TEMPLATE_UNRESOLVED:<path>"}}
-    """
-    tasks = list_run_tasks(data_source, run_id)
-    run = get_run(data_source, run_id)
-    run_inputs = (run or {}).get("inputs") or {}
-    outputs_by_node = {
-        task["workflow_node_id"]: (task.get("outputs") or {})
-        for task in tasks if task.get("workflow_node_id")
-    }
+def _promote_pending_tasks(data_source, tasks: List[Dict[str, Any]], *,
+                           run_id: str, run_inputs: Dict[str, Any],
+                           outputs_by_node: Dict[str, Any],
+                           actor: str, actor_kind: str,
+                           resolve_templates: bool = True) -> Dict[str, Any]:
+    """把 deps 已满足的 `pending` 任务提升为 `ready`（幂等，可重复调用）。"""
     status_by_task_id = {t["id"]: t["status"] for t in tasks}
     promoted: List[str] = []
     blocked: List[str] = []
@@ -459,7 +447,7 @@ def advance_run(data_source, run_id: str, *, actor: str = "engine",
         meta = task.get("meta")
         template = meta.get("inputs_template") if isinstance(meta, dict) else None
         inputs_text: Optional[str] = None
-        if isinstance(template, dict) and template:
+        if resolve_templates and isinstance(template, dict) and template:
             ok, resolved = _resolve_inputs_template(
                 template, run_inputs, outputs_by_node)
             if not ok:
@@ -502,6 +490,51 @@ def advance_run(data_source, run_id: str, *, actor: str = "engine",
 
     return {"run_id": run_id, "promoted": promoted, "blocked": blocked,
             "blocked_reasons": blocked_reasons}
+
+
+def advance_run(data_source, run_id: str, *, actor: str = "engine",
+                actor_kind: str = "system") -> Dict[str, Any]:
+    """把 deps 已满足的 `pending` 任务提升为 `ready`（幂等：可重复调用）。
+
+    S2：提升前按 `task.meta.inputs_template` 注入上游 outputs / run.inputs；
+    解析失败不提升，保持 `pending` 并写 `blocked_reasons`。
+
+    Returns:
+        {"run_id", "promoted": [task_id...], "blocked": [task_id...],
+         "blocked_reasons": {task_id: "INPUT_TEMPLATE_UNRESOLVED:<path>"}}
+    """
+    tasks = list_run_tasks(data_source, run_id)
+    run = get_run(data_source, run_id)
+    run_inputs = (run or {}).get("inputs") or {}
+    outputs_by_node = {
+        task["workflow_node_id"]: (task.get("outputs") or {})
+        for task in tasks if task.get("workflow_node_id")
+    }
+    return _promote_pending_tasks(
+        data_source, tasks, run_id=run_id, run_inputs=run_inputs,
+        outputs_by_node=outputs_by_node, actor=actor, actor_kind=actor_kind)
+
+
+def advance_doc(data_source, doc_ref: str, *, actor: str = "engine",
+                actor_kind: str = "system") -> Dict[str, Any]:
+    """按业务单据推进：提升该单据下 deps 已满足的 `pending` 任务为 `ready`。
+
+    D-7：桥接任务没有 `workflow_run_id`，`advance_run` 覆盖不到；此入口按
+    `doc_ref`（如 `work_order:21`）复用同一套 deps 求值与状态机校验。
+    无 run 上下文，故不做 `inputs_template` 解析（桥接任务不声明模板）。
+    """
+    if not doc_ref:
+        return {"run_id": "", "promoted": [], "blocked": [],
+                "blocked_reasons": {}}
+    tasks = _select(
+        data_source,
+        f"SELECT {', '.join(_TASK_COLUMNS)} FROM {TASK_TABLE} "
+        "WHERE doc_ref = ? AND workflow_run_id IS NULL ORDER BY id ASC",
+        (doc_ref,), _TASK_JSON)
+    return _promote_pending_tasks(
+        data_source, tasks, run_id="", run_inputs={}, outputs_by_node={},
+        actor=actor, actor_kind=actor_kind, resolve_templates=False)
+
 
 
 # ─────────────────────────────────────────────────────────────────────────────

@@ -1,6 +1,6 @@
 # MES 主数据实现规格（P1 / P2）
 
-> v1.4 · 2026-11-24 · 性质：实现规格（本文为准）
+> v1.5 · 2026-11-25 · 性质：实现规格（本文为准）
 > 上游研究：[Fusion MES 主数据](file:///d:/filework/excel-to-diagram/docs/specs/research-fusion-mes-masterdata-2026-11-24.md) · [Siemens MES 主数据](file:///d:/filework/excel-to-diagram/docs/specs/research-mes-masterdata-2026-11-24.md) · [Fusion MES 事务](file:///d:/filework/excel-to-diagram/docs/specs/research-fusion-mes-2026-11-24.md) · [四家头部产品二次研究](file:///d:/filework/excel-to-diagram/docs/specs/research-mes-leaders-2026-11-24.md) · [跨行业：流程/换线/工装寿命/批次控制](file:///d:/filework/excel-to-diagram/docs/specs/research-mes-process-crossindustry-2026-11-24.md)
 > 范围：制造主数据（工艺/资源/设备/原因码/参数/批次控制），不含工单执行事务。
 > 原则：能扩展不新建；能复用不重复；标准工序、产线、工装、配方都不建独立表。
@@ -14,6 +14,8 @@
 ---
 
 > **v1.4 变更**：新增 §25 实现裁定 D-1–D-5——实测发现 4 组新增字段与既有字段同义（`effective_*`↔`valid_*`、`cost_share_pct`↔`cost_allocation_pct`、`operation_id`↔`operation_seq`、`lot/serial_control`↔`batch/serial_tracked`），按单一事实原则一律复用；本轮实际改动面收敛为 7 个 YAML + 1 个新建 + 1 个枚举迁移。
+>
+> **v1.5 变更**：对「工艺定义网络 / 项目计划网络 / 工单执行层 / 任务编排网络」四层做单一事实审计（T10–T15 未引入第二真源，缺口集中在跨层接缝）。新增 §26 裁定 D-6–D-9：工序状态投影唯一写入口、`seq`→`deps` 顺序物化、守卫默认值单一来源、baseline/种子/文档质量门；新增 MD-G22、XD-6/XD-7、LINT-8；§24 追加 T16–T20。
 
 ## 0. 结论与影响面
 
@@ -449,6 +451,7 @@
 | MD-G19 | `equipment.life_limit` 非空 → `life_uom_id` 必填且属 COUNT/TIME 组；`life_limit > 0`；`life_warn_pct` ∈ [1,100] 且 ≤ 100 |
 | MD-G20 | `equipment.life_used` 只能由服务层/事务累加写入，表单与导入不得直接赋值 |
 | MD-G21 | P3 之前，schema 中不得出现 `changeover_matrix` / `operation_dependency` 表；出现即视为越期实现 |
+| MD-G22 | `work_order.source_demand_type='project_task'` 时，`project_id` 必须非空且等于来源 `project_task.project_id`（创建/更新均校验；缺表 fail-open） |
 
 ---
 
@@ -505,10 +508,14 @@
 | XD-3 | `operation_resource_requirement.role='tool'` 需在 UI 与种子中体现；WMS 作业层若引用工装，同样经 resource 间接引用，不直连 equipment | WMS 作业层实现规格 |
 | XD-4 | `items.lot_control/serial_control` 新增后，库存/收货/发运/生产投料的事务层校验需按 `lot_control=full` 生效（P1 落库、下游校验随后续迭代接入） | 库存域 · WMS 实现规格 · 事务层 |
 | XD-5 | project 模块（`project` / `project_task` / `project_task_dependency`）是**计划层实例**，不得承载工艺网络；工艺网络只在 `work_definition` 侧扩展。两层经 `work_order.project_id` 关联，不互相替代 | project 模块规格 · 事务层 |
+| XD-6 | `work_order_operation.status` 的唯一写入口是事务层投影（`operation_status_projection.recompute`），通用更新/导入一律拒绝；聚合口径见 §26.1 | 事务层实现规格 · WMS 作业层实现规格 |
+| XD-7 | 任务 `deps` 由桥接按工单 `seq` 链式物化，不由工艺定义或项目计划直接赋值；并行分支待 P3 `operation_dependency` 启用后改为图物化 | 事务层实现规格 · project 模块规格 |
 
 ---
 
 ## 19. 待决
+
+> **状态（2026-11-25）**：1–2 已由 §25 D-1/D-2 裁定（复用既有 `valid_*` / `cost_allocation_pct`，不新增同义字段）；3 随 P2（`operation_parameter`，T7 跳过）整体推迟；6 已定（存量按 DDL 默认 `none` 回填，见 §23）；4/5 未在本轮收口；7 维持 P3 不实现。
 
 1. `effective_from/to` 是否 P1 就需要？（建议 P1，排程取值硬依赖）
 2. `cost_share_pct` 由工艺产出维护，还是完全交给成本模块？（建议工艺产出维护，成本模块只读）
@@ -587,7 +594,7 @@
 
 ---
 
-## 22. Schema Lint（LINT-1–LINT-7）
+## 22. Schema Lint（LINT-1–LINT-8）
 
 > 与 §15 的 MD-G（业务守卫）分工：MD-G 在服务层校验业务规则，LINT 在 schema 层静态扫描，落地时并入 `sync_schema --check` 或独立 lint 脚本。
 
@@ -600,6 +607,7 @@
 | LINT-5 | `reason_codes` 无 `org_scope`，且不在租户表清单 | 字典被租户化 |
 | LINT-6 | 新增布尔字段以 `is_` 开头（存量字段豁免） | `count_point` |
 | LINT-7 | 指向 `reason_code` 的关系不得声明为 `relations.type=reference` | 建 FK 锁死字典 |
+| LINT-8 | baseline 中命中数为 0 的豁免键 = 死豁免；默认告警，`--fail-on-stale` 计违规 | 豁免名单只增不减 |
 
 ---
 
@@ -615,7 +623,7 @@
 
 ---
 
-## 24. 实现任务分解（T1–T15）
+## 24. 实现任务分解（T1–T20）
 
 > 顺序原则：**模型 → 生成 → 守卫 → 种子 → 测试 → 跨文档 → UI**；前序门禁未过不进入后序。
 > 执行约束：测试唯一入口 `python d:\filework\test.py`（禁 pytest）；种子不 `--apply` 共享 dev 库；如需 commit 走独立 worktree。
@@ -637,6 +645,11 @@
 | T13 | 测试 `meta/tests/test_mes_masterdata.py`（覆盖 AC-1–AC-16） | T8–T12 | 测试文件 | `python d:\filework\test.py --single meta/tests/test_mes_masterdata.py` 全绿 |
 | T14 | 跨文档修订 XD-1 / XD-4 / XD-5 | T8 | 3 份文档 | 全库 grep 不到 `work_center_id`；project 边界写明 |
 | T15 | UI：`reason_code` 独立菜单；`operation_parameter` 子表不建菜单；枚举筛选与详情抽屉 | T8 | `ui_view_config` | 列表/表单/详情三态齐全（见 meta-ui-view-config 规则） |
+| T16 | 工序状态投影唯一写入口（D-6） | T10–T15 | `meta/services/operation_status_projection.py` + 调用点 | 无任务→`pending`、混合态→`running`、全完成→`completed`；通用更新仍被拒；与任务迁移同事务 |
+| T17 | 顺序物化 `seq`→`deps`（D-7） | T16 | `work_order_execution_service` 建任务逻辑 | 链式 `deps`；乱序认领被 `deps_satisfied` 拦截；重入幂等 |
+| T18 | 守卫默认值单一来源（D-8） | T10 | `guard_registry.py` 5 处改造 | 改 YAML `default` 后守卫跟随；代码内无字面量兜底 |
+| T19 | 质量门补充（D-9） | T11–T13 | lint + 测试 + 文档链接化 | LINT-8 可报死豁免；SEEDS ⊆ 枚举；三份关联文档只留摘要+链接 |
+| T20 | 单据级推进（补 D-7 缺口）：`workflow_engine.advance_doc(doc_ref)` | T17 | `workflow_engine` + 两个调用点 + 端到端用例 | 桥接链首条 `ready`；前序终态后后继自动 `ready`；`advance_run` 行为不变 |
 
 **门禁**
 
@@ -645,6 +658,7 @@
 | M1 模型就绪 | T1–T9 | 0 漂移 + 租户表清单正确 |
 | M2 规则就绪 | T10–T13 | 守卫单测 + 主测试文件全绿 |
 | M3 可交付 | T14–T15 | 跨文档对齐 + UI 三态齐全 + `test.py --all` 后 `--failed` 串行确认 |
+| M4 执行接缝闭环 | T16–T20 | 投影/`deps`/默认值/质量门/单据级推进单测全绿 + lint 0 违规 + 事务层 XD-6/XD-7 已落 |
 
 **回滚**
 
@@ -702,3 +716,63 @@
 | `work_definition` | 仅 +1 索引（D-1） |
 | `reason_code` | 新建 YAML + 表 |
 | `items` / `work_definition_operation_output` | 无改动（D-2 / D-4） |
+
+---
+
+## 26. 执行接缝的单一事实裁定（D-6–D-9）
+
+> v1.5 新增。对「工艺定义网络 / 项目计划网络 / 工单执行层 / 任务编排网络」四层审计后确认：T10–T15 自身未引入第二真源，缺口全部位于**跨层交接处**。本章为裁定，覆盖前文冲突处；T16–T19 完成前不得宣称 MES 执行链单一事实闭环。
+
+| # | 现状问题 | 裁定 | 任务 |
+|---|---|---|---|
+| D-6 | `work_order_operation.status` 声明 `readonly_always`、通用更新被拒、任务迁移不写，但全库无任何投影计算，该列恒为初始值 | 保留该列，定义**唯一派生规则 + 唯一写入口**；禁止第二写入通道 | T16 |
+| D-7 | 工艺/工单 `seq` 是顺序唯一事实，但桥接任务时 `deps` 为空，执行层不感知顺序 | 桥接按 `seq` 链式物化 `deps`；并行放行等 P3，本轮不引入并行标记 | T17 |
+| D-8 | 守卫用字面量兜底默认值（`is_count_point`/`is_auto_transact`/`is_referenced`/`is_adhoc`/`is_available_24h`），与 YAML `default` 双写 | 守卫默认值一律从 `meta_object` 字段声明读取，代码内禁止字面量默认 | T18 |
+| D-9 | ① baseline 无失效检测；② v365 种子分类未与枚举对齐；③ 决策在 4 份文档各写一遍 | ① LINT-8（死豁免）；② 测试断言 SEEDS ⊆ 枚举；③ 规范源唯一为本规格，其他文档只留链接 | T19 |
+
+### 26.1 D-6 工序状态投影
+
+- **唯一写入口**：`meta/services/operation_status_projection.py::recompute(conn, operation_ids)`，由事务层在任务状态迁移的同一事务内调用；其他任何路径写 `work_order_operations.status` 均违规（`readonly_always` + 通用更新拒绝保持不变）。
+- **派生源**：`tasks.line_refs` 中含该工序 id 的全部任务；无任务即 `pending`。
+- **聚合口径**（不新增状态值，沿用列既有枚举）：
+
+  | 任务集合 | 工序状态 |
+  |---|---|
+  | 无任务 | `pending` |
+  | 任一任务处于执行中类（已认领/进行中/暂停/整改） | `running` |
+  | 全部 ∈ 完成类（completed/skipped）且至少一条 completed | `completed` |
+  | 全部 ∈ 取消类 | `cancelled` |
+  | 其他（全部未开始） | `pending` |
+
+  11 态到「执行中/完成/取消/未开始」四类的归属以事务层映射表（XD-2）为准，本文只定聚合口径。
+- **替代方案**：若 T16 不实现，则删除该列改为视图派生；不允许「保留列 + 无人写」的第三态。
+
+### 26.2 D-7 顺序物化（`seq` → `deps`）
+
+- 仅 `source_demand_type='project_task'` 的工单走桥接生成任务（既有约束不变）。
+- 任务按 `work_order_operations.seq` 升序创建；第 i 条 `deps=[{"task_id": 第 i-1 条任务 id, "when": "done_or_skipped"}]`，首条为空（跳过不阻断后继，与「完成类」口径一致）；`deps` 只承载就绪判定，不复制 `seq` 数值。
+- 未建任务的工序（跳过/禁用）由链式自动跨接；重入按 `line_refs` 反查已有任务，缺则补建并重建链（幂等）。
+- 边界：工艺层无并行分支表达（`sequence` 是整条替代路线），本期串行链与工艺语义一致；P3 启用 `operation_dependency` 后由网络图替换链式规则，`deps` 仍是运行时物化结果而非第二份定义。
+- 同步：`work_order_operation.yaml` 注释「按工单模板顺序执行」改为「按 `seq` 串行；任务 `deps` 由桥接物化」。
+- 推进（T20）：桥接任务无 `workflow_run_id`，`advance_run` 覆盖不到；由 `workflow_engine.advance_doc(doc_ref)` 按 `doc_ref` 扫描无 run 任务并复用同一提升逻辑。调用点两处——桥接建链后；任务终态（`done`/`skipped`/`cancelled`/`dead`）落账后。`pending→ready` 的合法判定仍只在本引擎内发生，通用更新保持 fail-closed。
+
+### 26.3 D-8 守卫默认值单一来源
+
+- 新增 helper `_declared_default(ctx, field_id)`：从 `ctx.meta_object` 读取字段 `default`；声明无默认时才按类型零值处理。
+- 改造上述 5 处 `_bool_default(..., 字面量)`；补单测：改 YAML `default` → 守卫判定随之变化。
+- 目的：默认值只有 YAML 一处真源。
+
+### 26.4 D-9 质量门
+
+- **LINT-8**：baseline 中命中数为 0 的键即死豁免，默认告警，`--fail-on-stale` 计违规。
+- **种子 ⊆ 枚举**：`test_mes_masterdata` 断言 v365 `SEEDS` 的 `(scope, category)` 均存在于对应枚举值集合。
+- **文档单一规范源**：XD/裁定只在本文维护；三份关联规格的「跨文档对齐」章节改为 3–5 行摘要 + 链接，不再复述条目内容。
+
+### 26.5 验收
+
+| # | 验收 |
+|---|---|
+| AC-17 | 无任务→`pending`；混合态→`running`；全完成→`completed`；通用更新仍被拒；投影与任务状态同事务 |
+| AC-18 | 桥接后 `deps` 链完整；第 2 条任务在第 1 条未完成时不可认领；重入幂等不重复建任务 |
+| AC-19 | 修改 YAML `default` 后守卫行为跟随，代码内 grep 不到 5 个字段的字面量兜底 |
+| AC-20 | 人为制造死豁免时 LINT-8 报警；越界 `category` 的种子用例被测试拦截 |

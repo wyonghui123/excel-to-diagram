@@ -326,6 +326,33 @@ fields:
     nullable: true
     max_length: 40
     description: 现场差异码（value_help → reason_code，scope=transport）；只记录不调账
+    value_help:
+      source:
+        type: bo
+        target_bo: reason_code
+        value_field: code
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+        # S5：运输异常取 transport / common 两个域，与作业层共用一张码表
+        value_filter:
+          scope__in: [transport, common]
+          is_active: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 差异码
+            width: 140
+          - field: name
+            label: 差异名称
+            width: 200
     semantics:
       meaning: 交接差异原因
       filterable: true
@@ -333,7 +360,8 @@ fields:
       filter_label: 差异码
       filter_scope: local
     ui:
-      widget: input
+      widget: select
+      clearable: true
       fieldGroup: 差异
       fieldGroupPosition: 10
 

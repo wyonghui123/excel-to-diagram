@@ -119,8 +119,10 @@ class TestAuditInterceptorBeforeAction:
         
         context = MagicMock()
         context.is_crud_action = False
-        
-        interceptor.before_action(context)
+        context.data_source = MagicMock()
+
+        assert interceptor.before_action(context) is None
+        context.data_source.execute.assert_not_called()
     
     def test_before_action_create(self):
         """测试CREATE动作"""
@@ -131,8 +133,10 @@ class TestAuditInterceptorBeforeAction:
         context.is_create_action = True
         context.is_update_action = False
         context.is_delete_action = False
-        
-        interceptor.before_action(context)
+        context.data_source = MagicMock()
+
+        assert interceptor.before_action(context) is None
+        context.data_source.execute.assert_not_called()
     
     def test_before_action_update_gets_old_data(self):
         """测试UPDATE动作获取旧数据"""
@@ -149,8 +153,12 @@ class TestAuditInterceptorBeforeAction:
         context.data_source = ds
         context.meta_object = MockMetaObject()
         context.object_id = 1
-        
-        interceptor.before_action(context)
+        context.old_data = {}
+
+        assert interceptor.before_action(context) is None
+        assert context.old_data == {'name': 'old', 'email': 'old@test.com'}
+        ds.execute.assert_called_once_with(
+            'SELECT * FROM test_table WHERE id = ?', [1])
     
     def test_before_action_delete_gets_old_data(self):
         """测试DELETE动作获取旧数据"""
@@ -167,8 +175,12 @@ class TestAuditInterceptorBeforeAction:
         context.data_source = ds
         context.meta_object = MockMetaObject()
         context.object_id = 1
-        
-        interceptor.before_action(context)
+        context.old_data = {}
+
+        assert interceptor.before_action(context) is None
+        assert context.old_data == {'name': 'old', 'email': 'old@test.com'}
+        ds.execute.assert_called_once_with(
+            'SELECT * FROM test_table WHERE id = ?', [1])
 
 
 class TestAuditInterceptorAfterAction:
@@ -178,44 +190,53 @@ class TestAuditInterceptorAfterAction:
         """测试非CRUD非关联动作"""
         interceptor = AuditInterceptor()
         
+        interceptor._structured_logger = MagicMock()
         context = MagicMock()
         context.is_crud_action = False
         context.action = 'custom'
-        
-        interceptor.after_action(context)
+
+        assert interceptor.after_action(context) is None
+        interceptor._structured_logger.log_business.assert_not_called()
+        context.add_pending_audit.assert_not_called()
     
     def test_after_action_crud_disabled(self):
         """测试CRUD动作被禁用"""
         interceptor = AuditInterceptor()
         
+        interceptor._structured_logger = MagicMock()
         context = MagicMock()
         context.is_crud_action = True
         context.action = 'create'
-        
-        interceptor.after_action(context)
+
+        assert interceptor.after_action(context) is None
+        interceptor._structured_logger.log_business.assert_not_called()
     
     def test_after_action_failed_result(self):
         """测试失败结果"""
         interceptor = AuditInterceptor()
         
+        interceptor._structured_logger = MagicMock()
         context = MagicMock()
         context.is_crud_action = False
         context.action = 'associate'
         context.result = MockResult(success=False)
-        
-        interceptor.after_action(context)
+
+        assert interceptor.after_action(context) is None
+        interceptor._structured_logger.log_business.assert_not_called()
     
     def test_after_action_audit_disabled(self):
         """测试审计被禁用"""
         interceptor = AuditInterceptor()
         
+        interceptor._structured_logger = MagicMock()
         context = MagicMock()
         context.is_crud_action = False
         context.action = 'associate'
         context.result = MockResult(success=True)
         context.meta_object = MockMetaObject(audit_enabled=False)
-        
-        interceptor.after_action(context)
+
+        assert interceptor.after_action(context) is None
+        interceptor._structured_logger.log_business.assert_not_called()
 
 
 class TestAuditInterceptorAssociate:

@@ -1,0 +1,254 @@
+# 运输方式 (transport_mode) — 运输域 P1 · Stage A
+# 依据: docs/specs/spec-transport-foundation-p1-2026-11-24.md §2.4 / §2.11
+# 定位: 配置型主数据，区分 TL / LTL / PARCEL / RAIL / AIR / OCEAN 等。
+# 边界: 只描述方式，不描述车型与容量（车型 P2 的 transport_equipment_groups）。
+
+id: transport_mode
+name: 运输方式
+table_name: transport_modes
+description: 运输方式配置（TL / LTL / 包裹 / 铁路 / 航空 / 海运）
+display_name_field: name
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 运输方式
+  category: configuration
+  business_key: [code]
+  aliases:
+    - 运输方式
+    - Transport Mode
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: code
+    name: 编码
+    type: string
+    db_column: code
+    required: true
+    unique: true
+    max_length: 20
+    description: 运输方式编码（TL / LTL / PARCEL / RAIL / AIR / OCEAN / DRAYAGE / INTERMODAL）
+    semantics:
+      meaning: 运输方式编码
+      data_category: code
+      searchable: true
+    ui:
+      widget: input
+
+  - id: name
+    name: 名称
+    type: string
+    db_column: name
+    required: true
+    max_length: 60
+    description: 运输方式名称
+    semantics:
+      meaning: 运输方式名称
+      searchable: true
+    ui:
+      widget: input
+
+  - id: mode_group
+    name: 方式大类
+    type: string
+    db_column: mode_group
+    required: true
+    description: 方式大类，用于分组与统计
+    enum_values:
+      - value: truck
+        label: 公路
+        color: primary
+        category: active
+      - value: rail
+        label: 铁路
+        color: info
+        category: active
+      - value: air
+        label: 航空
+        color: warning
+        category: active
+      - value: ocean
+        label: 海运
+        color: info
+        category: active
+      - value: parcel
+        label: 包裹
+        color: success
+        category: active
+      - value: intermodal
+        label: 多式联运
+        color: warning
+        category: active
+    semantics:
+      meaning: 运输方式大类
+      filterable: true
+      filter_type: enum
+      filter_label: 方式大类
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    default: active
+    description: 启用状态 active / inactive
+    enum_values:
+      - value: active
+        label: 启用
+        color: success
+        category: active
+      - value: inactive
+        label: 停用
+        color: info
+        category: inactive
+    semantics:
+      meaning: 运输方式状态
+      filterable: true
+      filter_type: enum
+      filter_label: 状态
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: sort_order
+    name: 排序
+    type: integer
+    db_column: sort_order
+    required: true
+    default: 100
+    description: 列表排序值（越小越靠前）
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 0
+    semantics:
+      meaning: 排序值
+    ui:
+      widget: number
+
+  - id: description
+    name: 说明
+    type: string
+    db_column: description
+    nullable: true
+    max_length: 255
+    description: 补充说明
+    semantics:
+      meaning: 运输方式说明
+      data_category: text
+    ui:
+      widget: input
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [code]
+    unique: true
+    name: uq_transport_mode_code
+  - fields: [mode_group, status]
+    name: idx_transport_modes_group
+
+ui_view_config:
+  list:
+    detail_mode: drawer
+    title: 运输方式
+    columns:
+      - field: code
+        width: 120
+        sortable: true
+      - field: name
+        width: 160
+      - field: mode_group
+        width: 120
+        filterable: true
+        filter_type: select
+      - field: status
+        width: 90
+        filterable: true
+        filter_type: select
+      - field: sort_order
+        width: 80
+        sortable: true
+    defaultSort:
+      field: sort_order
+      order: asc
+    actions:
+      - id: create
+        label: 新建运输方式
+        icon: plus
+        type: primary
+        permission: transport_mode:create
+  form:
+    title: 运输方式
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [code, name]
+      - title: 分类与状态
+        columns:
+          - fields: [mode_group, status, sort_order]
+      - title: 说明
+        columns:
+          - fields: [description]
+  detail:
+    layout: tabs
+    title: "{record.name} 详情"
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields: [code, name, mode_group, status, sort_order, description]
+
+category_config:
+  create_permission: transport_mode:create
+  update_permission: transport_mode:update
+  delete_permission: transport_mode:delete
+  owner_auto_permission: false

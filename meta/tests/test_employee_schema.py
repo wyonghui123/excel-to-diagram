@@ -47,7 +47,7 @@ EXPECTED_FKS = {
     "employee_shift_assignments": {
         ("employee_id", "employees", "id"),
         ("shift_id", "shifts", "id"),
-        ("work_center_id", "resource_groups", "id"),
+        ("resource_group_id", "resource_groups", "id"),
     },
 }
 
@@ -78,7 +78,7 @@ NULLABLE_COLUMNS = {
     "employees": ("user_id", "location_id", "position", "job_grade",
                   "supplier_party_id", "termination_date",
                   "manager_employee_id"),
-    "employee_shift_assignments": ("effective_to", "work_center_id", "note"),
+    "employee_shift_assignments": ("effective_to", "resource_group_id", "note"),
 }
 
 pytestmark = pytest.mark.unit
@@ -222,7 +222,7 @@ class TestDeclaration:
                 ("employee", "manager_employee_id", "employee"),
                 ("employee_shift_assignment", "employee_id", "employee"),
                 ("employee_shift_assignment", "shift_id", "shift"),
-                ("employee_shift_assignment", "work_center_id",
+                ("employee_shift_assignment", "resource_group_id",
                  "resource_group")):
             field = _field(_load_raw(bo_id), field_id)
             assert field is not None, "{0}.{1} 缺失".format(bo_id, field_id)

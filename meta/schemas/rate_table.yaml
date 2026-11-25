@@ -221,6 +221,52 @@ fields:
       multiple: false
       clearable: true
 
+  # [运输 P1 2026-11-24] 协议对方（通用维度）：销售=客户 / 采购=供应商 / 运输=承运商。
+  #   承运商协议填 party_id，运输方式由 rate_record.keys 的线路派生，不在表头重复存。
+  #   空 = 内部 / 全局通用价目表。
+  - id: party_id
+    name: 协议对方
+    type: integer
+    db_column: party_id
+    required: false
+    nullable: true
+    description: 协议对方 party；空 = 内部通用。承运商协议填承运商 party_id
+    semantics:
+      meaning: 协议对方（客户 / 供应商 / 承运商）
+      display:
+        type: association
+        target_type: party
+        display_field: name
+        placeholder: "内部 / 通用"
+    value_help:
+      source:
+        type: bo
+        target_bo: party
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 编码
+            width: 140
+          - field: name
+            label: 名称
+            width: 220
+    ui:
+      widget: select
+      relation: party
+      multiple: false
+      clearable: true
+
   # 【C-T0-11】草稿发布分离 —— 本期必须落地
   - id: status
     name: 状态
@@ -294,8 +340,18 @@ indexes:
     name: idx_rate_table_status
   - fields: [currency]
     name: idx_rate_table_currency
+  - fields: [party_id]
+    name: idx_rate_table_party
 
-relations: []
+relations:
+  - id: rate_table_to_party
+    name: 协议对方
+    type: reference
+    target: party
+    source_field: party_id
+    target_field: id
+    cardinality: N:1
+    description: 协议对方（客户 / 供应商 / 承运商），真外键（可空）
 
 associations:
   # [PRICE-UI 2026-10-13] 价目表详情内嵌「费率行」子表。

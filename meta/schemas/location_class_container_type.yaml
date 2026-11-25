@@ -1,0 +1,186 @@
+# 库位分类允许的容器类型 (location_class_container_type) — 主数据 P1
+# 依据: docs/specs/spec-wms-masterdata-foundation-impl-2026-11-23.md §4.3
+# 定位: 库位分类允许存放的容器类型白名单；空 = 不限制（默认开放）。
+# 边界: 只表达「允许」，不表达容量；容量仍在 location_class。
+
+id: location_class_container_type
+name: 库位分类容器限制
+table_name: location_class_container_types
+description: 库位分类允许的容器类型（空 = 不限制）
+display_name_field: id
+parent_object: location_class
+aspects: [audit_aspect]
+
+hierarchy:
+  parent_field: location_class_id
+
+semantics:
+  meaning: 库位分类允许的容器类型
+  category: auxiliary
+  business_key: []
+  aliases:
+    - 库位分类容器限制
+    - Location Class Container Type
+
+deletion_policy:
+  mode: cascade
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: location_class_id
+    name: 库位分类
+    type: integer
+    db_column: location_class_id
+    required: true
+    description: 所属库位分类（父字段）
+    semantics:
+      meaning: 所属库位分类
+      display:
+        type: association
+        target_type: location_class
+        display_field: name
+    ui:
+      widget: select
+      relation: location_class
+      hidden_in_form: true
+
+  - id: container_type_id
+    name: 允许容器类型
+    type: integer
+    db_column: container_type_id
+    required: true
+    description: 该分类允许存放的容器类型
+    semantics:
+      meaning: 允许的容器类型引用
+      display:
+        type: association
+        target_type: container_type
+        display_field: name
+      filterable: true
+      filter_type: relation
+      filter_label: 容器类型
+      filter_scope: local
+    value_help:
+      source:
+        type: bo
+        target_bo: container_type
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{code} {name}"
+        columns:
+          - field: code
+            label: 类型编码
+            width: 150
+          - field: name
+            label: 类型名称
+            width: 200
+          - field: category
+            label: 类别
+            width: 120
+    ui:
+      widget: select
+      relation: container_type
+      multiple: false
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [location_class_id, container_type_id]
+    unique: true
+    name: uq_location_class_container_type
+  - fields: [container_type_id]
+    name: idx_lcct_container_type
+
+relations:
+  - id: lcct_to_location_class
+    name: 所属库位分类
+    type: reference
+    target: location_class
+    source_field: location_class_id
+    target_field: id
+    cardinality: N:1
+    description: 库位分类引用（真外键）
+  - id: lcct_to_container_type
+    name: 容器类型
+    type: reference
+    target: container_type
+    source_field: container_type_id
+    target_field: id
+    cardinality: N:1
+    description: 容器类型引用（真外键，restrict）
+
+ui_view_config:
+  skip_auto_menu: true
+  list:
+    detail_mode: drawer
+    title: 允许容器类型
+    columns:
+      - field: container_type_id
+        width: 220
+        render_as: association
+        target_type: container_type
+        display_field: name
+  form:
+    title: 允许容器类型
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [container_type_id]
+  detail:
+    layout: tabs
+    title: 允许容器类型详情
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields: [container_type_id]

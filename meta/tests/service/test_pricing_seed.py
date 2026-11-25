@@ -179,10 +179,10 @@ def test_second_run_is_idempotent(db, decl, tmp_path):
     assert module.migrate(db, skip_backup=True) is True
     assert _counts(db) == before
     assert before == {
-        'factor_catalogs': 3,
-        'key_schemas': 1,
-        'lookup_sequences': 1,
-        'rate_types': 1,
+        'factor_catalogs': 5,
+        'key_schemas': 2,
+        'lookup_sequences': 2,
+        'rate_types': 6,
         'rate_tables': 1,
         'calc_procedures': 1,
         'calc_procedure_steps': 2,
@@ -241,8 +241,8 @@ def test_check_on_empty_db_reports_declared_rows(db, decl):
     finally:
         conn.close()
     errors = [i for i in issues if i.level == 'ERROR']
-    # 3 因子 + 类别 + 序列 + 费率类型 + 价目表 + 过程 + 确定规则
-    assert len(errors) == 9, [i.item for i in errors]
+    # 5 因子 + 2 类别 + 2 序列 + 6 费率类型 + 价目表 + 过程 + 确定规则
+    assert len(errors) == 18, [i.item for i in errors]
 
 
 def test_rate_record_reference_integrity(db, decl):

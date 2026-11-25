@@ -1357,3 +1357,9 @@ ui_view_config:
       useMetaList: true
       enableDetail: true
       enableAutoCrud: false
+
+# [MD-G22 2026-11-25] project_task 来源工单必须归属来源任务同一项目
+# （规范源：spec-mes-masterdata-2026-11-24.md v1.5 §15）
+guards:
+  - name: work_order_project_task_same_project
+    actions: [crud_create, crud_update]

@@ -233,7 +233,7 @@ def employee_shift_windows(conn, employee_id: int,
       start_time / end_time / crosses_midnight / gross_minutes / break_minutes /
       net_minutes / capacity_factor(1.0) / effective_minutes / weekday / day_type;
     另附 `employee_id` / `employee_shift_assignment_id`(命中排班行 id, 可解释) /
-    `work_center_id`(节假日告警用, 可空)。
+    `resource_group_id`(节假日告警用, 可空)。
     """
     date_str = _normalize_date(the_date)
     weekday = date.fromisoformat(date_str).weekday()
@@ -245,7 +245,7 @@ def employee_shift_windows(conn, employee_id: int,
         'shifts', conn, column_prefix='s.')
     shift_sql = """
         SELECT esa.id AS assignment_id, esa.seq AS assignment_seq,
-               esa.work_center_id AS work_center_id,
+               esa.resource_group_id AS resource_group_id,
                s.id AS shift_id, s.code AS shift_code, s.name AS shift_name,
                s.start_time, s.end_time, s.crosses_midnight, s.break_minutes
         FROM employee_shift_assignments esa
@@ -295,7 +295,7 @@ def employee_shift_windows(conn, employee_id: int,
             'day_type': None,
             'employee_id': employee_id,
             'employee_shift_assignment_id': row['assignment_id'],
-            'work_center_id': row['work_center_id'],
+            'resource_group_id': row['resource_group_id'],
         })
     return windows
 
@@ -349,7 +349,7 @@ def holiday_work_warnings(conn, windows: List[Dict[str, Any]],
     """检测排班落在工厂日历节假日(告警, **不阻断落库**, TBD-13)。
 
     口径:
-      · 仅当排班行带 `work_center_id` 时判定: 工作中心
+      · 仅当排班行带 `resource_group_id` 时判定: 工作中心
         (`resource_groups.calendar_id`) → 对应日历 `calendar_days`；
       · `calendar_day.day_type='holiday'` 命中当天 ⇒ 一条 `HOLIDAY_WORK`；
       · 无工作中心 / 工作中心无日历 / 无例外日记录 ⇒ 不产生告警；
@@ -361,12 +361,12 @@ def holiday_work_warnings(conn, windows: List[Dict[str, Any]],
 
     warnings: List[Dict[str, Any]] = []
     for window in windows:
-        work_center_id = window.get('work_center_id')
-        if not work_center_id:
+        resource_group_id = window.get('resource_group_id')
+        if not resource_group_id:
             continue
         center_sql, center_params = apply_tenant_scope(
             'SELECT calendar_id FROM resource_groups WHERE id = ?',
-            [work_center_id], 'resource_groups', data_source=conn)
+            [resource_group_id], 'resource_groups', data_source=conn)
         center = _fetch_one(conn, center_sql, tuple(center_params))
         if not center or not center['calendar_id']:
             continue
@@ -386,7 +386,7 @@ def holiday_work_warnings(conn, windows: List[Dict[str, Any]],
             'assignment_id': window.get('employee_shift_assignment_id'),
             'shift_id': window.get('shift_id'),
             'shift_code': window.get('shift_code'),
-            'work_center_id': work_center_id,
+            'resource_group_id': resource_group_id,
             'calendar_id': center['calendar_id'],
             'message': '节假日排班({0} 为日历 {1} 的非工作日)，仅告警不阻断'.format(
                 date_text, center['calendar_id']),

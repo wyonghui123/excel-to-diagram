@@ -181,6 +181,33 @@ fields:
     nullable: true
     max_length: 40
     description: 受控原因码；共享 value_help → reason_code，禁止另立码表
+    value_help:
+      source:
+        type: bo
+        target_bo: reason_code
+        value_field: code
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+        # S5：作业层异常只取 wms / common 两个域，复用同一张 reason_codes
+        value_filter:
+          scope__in: [wms, common]
+          is_active: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 原因码
+            width: 140
+          - field: name
+            label: 原因名称
+            width: 200
     semantics:
       meaning: 异常原因码
       filterable: true
@@ -188,7 +215,8 @@ fields:
       filter_label: 原因码
       filter_scope: local
     ui:
-      widget: input
+      widget: select
+      clearable: true
       fieldGroup: 处置
       fieldGroupPosition: 10
 

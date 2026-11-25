@@ -48,6 +48,12 @@
 | SOT-E20 | 趟次与停靠顺序 | `task_group(transport_trip)` + `task.group_seq` | 无 | 建 stop 表 | EX-05/EX-26 |
 | SOT-E21 | 装卸的库存后果 | 收货/发运动作产生的事务 | 交接不产账 | 在 `transport_handover` 写事务 | EX-31 |
 | SOT-E22 | 自有运力资源 | `resource`（vehicle / person+driver / external+party） | 无 | 新建 vehicle/driver 表 | EX-29 |
+| SOT-E23 | HU 跨库位移动 | `inventory_transaction` 数量对（按 HU 内容展开）+ `hu_transaction(move)` 单事件 | `handling_unit.location_id` 仅物理位置投影 | 只写 HU 事件而漏数量对（同库位拆并除外） | 余额由事务重算；HU 内容与余额同库位 |
+| SOT-E24 | 库存占用量 | `inventory_reservation` 合计 | `inventory_balance.qty_reserved` 投影 | 作业层直接写/改余额占用列 | 预留合计 = 投影，差异告警 |
+| SOT-E25 | 倒冲时点（P2） | `work_definition_item_requirement.flushing_principle` | `supply_type` 只决定推/拉 | 在任务/服务里另写一套时点 | 仅 `pull` 生效；前置为线边移动任务 |
+| SOT-E26 | 包装层级（P2） | `pack_spec_line`（主数据：层级×数量×容器） | `item_uom_conversions` 只做交易单位换算 | 用 UOM 换算替代装箱层级，或反之 | 同一"几件一箱"不得双源 |
+| SOT-E27 | 幂等键分层 | `task.origin_key`（创建）/ `client_token`（确认）/ `source_event_key`（过账） | 无 | 三层互相替代 | 各自唯一，不复用 |
+| SOT-E28 | 交接历史快照 | `transport_handover.actual_*_id` | 车牌/司机姓名/封条号快照仅供展示 | 用快照反查资源或对账 | 快照不参与关联 |
 
 ---
 
@@ -103,6 +109,7 @@
 - **不存**：`status`（在 `task`）、`warehouse_id`（由库位树推导）、`org_id`（由库位/预留推导）、`from/to` 冗余名称。
 - **不存确认结果**：实际数量 = 成对事务的合计；完成时间/人取 `task.finished_at / executor_assignee`。
 - **快照字段**（只读，创建后不可改，确认时须与预留/事务一致）：`qty / batch_id / stock_status`；不一致时任务失败，不回写快照。
+- `wave_id / wave_line_id` 是**执行定位副本**（创建时写入，只读）；波次归属的唯一权威是 `inventory_reservation.wave_line_id`（SOT-E6）。
 
 ### 2.3 `task_exception`（新建，P1）
 
@@ -188,11 +195,11 @@
 | `demand_line_id` | integer | 是 | 需求行 |
 | `item_id` | integer | 是 | 物料 |
 | `qty_requested` | number | 是 | 需求数量 |
-| `reservation_group_key` | string(64) | 否 | 预留分组键 |
 
 - 唯一键：`(wave_id, line_no)`；索引：`(demand_object_type, demand_object_id)`、`(item_id)`。
-- **不存** `qty_allocated` / `status`：分配量取预留，行状态由预留+任务+异常推导。
+- **不存** `qty_allocated` / `status` / `reservation_group_key`：分配结果与波次归属的唯一落点是 `inventory_reservation.wave_line_id`（TS-2），链路 `wave_line → reservation(wave_line_id) → task(reservation_id) → warehouse_task`。
 - `qty_requested` 是**波次拆分决策**（可小于来源行未分配量），不是来源行数量的副本；发布后只读，且必须 ≤ 来源行未分配量。
+- `item_id` 是拆分时的物料快照（供查询/索引），来源行的物料仍是权威；二者不一致视为数据错误，不静默修正。
 - 波次动作：`release / allocate / close / cancel`；**allocate 只写预留与任务，不写事务、不改 wave 状态**（分配进度读时聚合）。
 
 ### 2.6 `production_task`（P2 草案，暂不建表）
@@ -268,7 +275,7 @@
 | `task → task_exception` | 1:N | `task_exception.task_id` |
 | `task_exception → case` | N:0..1 | `task_exception.case_id`（升级后回填；案侧不存异常清单） |
 | `wave → wave_line` | 1:N | `wave_line.wave_id` |
-| `wave_line → task` | 1:N | 经 `inventory_reservation`（`wave_line.reservation_group_key`） |
+| `wave_line → task` | 1:N | 经 `inventory_reservation.wave_line_id`（TS-2；`wave_line` 不存分组键） |
 | `delivery_line → wave_line` | 1:N | `demand_object_type/id/line_id` |
 | `warehouse_task → location` | N:1 ×2 | `from_location_id` / `to_location_id` |
 | `warehouse_task → handling_unit` | N:0..1 | `hu_id` |
@@ -289,11 +296,12 @@
 
 ### 4.1 移动类（pick / putaway / replenish / move / stage）
 
-**按库存形态分流（已采纳 B′，2026-11-24）**：
+**按库存形态分流（2026-11-25 修正，对齐 AC-05 与研究 V-1）**：
 
 | 形态 | 事务 | 说明 |
 |---|---|---|
-| 有 HU（`hu_id > 0`） | **HU 位置事件**（`hu_transactions`） | 不写数量分录；更新 HU 与余额 `location_id` 投影 |
+| 有 HU（`hu_id > 0`）跨库位 | **数量对**（按 HU 内容逐 物料×批次 展开）+ **1 条** `hu_transactions(move)` | 余额唯一键无 `hu_id`，只写 HU 事件会让余额停在源库位；HU 事件只更新物理位置 |
+| 有 HU 同库位拆并 | 仅 `hu_transactions(split/consolidate)` | 余额桶不变，不写数量分录 |
 | 无 HU 散货（`hu_id = 0`） | `MOVE_OUT` + `MOVE_IN` | 本文下方的配对规则 |
 
 散货配对规则：
@@ -306,15 +314,15 @@
 | 来源 | `source_doc_type='warehouse_task'`、`source_doc_id=task_id` |
 | 来源行 | `source_line_id = 0`（散货） |
 | 数量 | 两笔 `qty` 相等、方向相反、同组织/同状态/同段 |
-| 禁止 | 有 HU 的任务不得写 MOVE 对（EX-18） |
+| 禁止 | 同一确认既有 HU 事件又漏数量对（跨库位）；同库位拆并且写数量对 |
 
 ### 4.2 非移动类
 
 | task_kind | 事务/结果 | 说明 |
 |---|---|---|
 | `wms_pack` | 无数量事务 | 只改 HU 层级/归属；不挂 `warehouse_task` |
-| `wms_inspection` | `STS_OUT + STS_IN`（若改状态） | 同库位、同数量 |
-| `wms_count` | 差异 `ADJ_IN / ADJ_OUT` | 盘点确认本身不动账 |
+| `wms_inspection` | `STS_OUT + STS_IN`（若改状态） | 同库位、同数量；`category='status'`（TS-4） |
+| `wms_count` | 差异 `ADJ_INCREASE / ADJ_DECREASE` | 盘点确认本身不动账；码名按 TS-3 统一 |
 | `acceptance` | 无 | 结论写被验收单据 |
 | `production_operation` | `ISSUE_TO_WO` / `RCV_WO` | 报工明细见 P2 |
 | `vas_operation` | 按 `inventory_effect` | none / repack / consume_produce |
@@ -325,8 +333,8 @@
 
 | 类型 | category | 期 | 备注 |
 |---|---|---|---|
-| `MOVE_OUT` / `MOVE_IN` | transfer | P1 | 仅无 HU 散货；v201 CHECK 已允许 |
-| `STS_OUT` / `STS_IN` | 〔按现有枚举核对后登记〕 | P2 | 若 CHECK 不含，先扩枚举 |
+| `MOVE_OUT` / `MOVE_IN` | transfer | P1 | 散货与 HU 跨库位都用（v371 已种子）；HU 另加 1 条 `hu_transactions(move)` |
+| `STS_OUT` / `STS_IN` | status | P2 | 扩 `category` CHECK 为 5 值（receipt/issue/transfer/adjustment/status，TS-4） |
 | `ISSUE_TO_WO` / `RCV_WO` | 现有 | — | 不新增 |
 
 ### 4.4 月台装卸（非任务）
@@ -361,7 +369,7 @@
 | EX-15 | 快照字段（`qty/batch_id/stock_status`）创建后禁止修改 | 服务（写守卫） |
 | EX-16 | 任务创建必须匹配 `task_kind_profile`（是否需要 WT/事务/结果/允许单据） | 服务 |
 | EX-17 | 波次任务不得同时写 `doc_ref`；非波次任务不得写 `wave_line_id` | 服务 |
-| EX-18 | 有 HU（`hu_id>0`）的移库禁止写 `MOVE_OUT/MOVE_IN`；无 HU 散货禁止只改库位不写分录 | 服务 |
+| EX-18 | 跨库位移动必须有数量对（有 HU 时按内容展开）+（有 HU 时）1 条 HU 事件；同库位拆并只允许 HU 事件 | 服务 |
 | EX-19 | `task_exception.resolution='escalate_case'` ⇔ `case_id` 非空且 `status='escalated'`（双向一致） | 服务 |
 | EX-20 | 开案必须走 `CaseService`；`case.source_object_type='task_exception'` 时来源 id 必须是异常 `id`，且 `case_type.source_object_types` 含 `task_exception` | 开案服务 |
 | EX-21 | 同一 `(source_object_type, source_object_id, case_type_code)` 存在未关闭案时禁止重复开案，只能追加 | 开案服务 |
@@ -375,6 +383,9 @@
 | EX-29 | `actual_vehicle/actual_trailer_resource_id` 必须 `resource_kind='vehicle'`；`actual_driver_resource_id` 必须 `person` 且 `role='driver'`；`actual_dock_resource_id` 必须 `facility` 且 `role='dock_door'` | 服务 |
 | EX-30 | 外协（`actual_carrier_party_id` 对应 `party_internal = false`）的 load 交接 `seal_no` 必填；自有运力可空 | 服务 |
 | EX-31 | 交接不得写 `inventory_transaction` / `hu_transaction`，不得改单据状态；差异只记 `discrepancy_code` | 服务 |
+| EX-32 | 作业层只写 `inventory_transaction` 与 `hu_transaction`；禁止直接 UPDATE `inventory_balances`（含 `qty_reserved` 投影，SOT-E24） | 服务 + 全局守卫 |
+| EX-33 | 同一工单/需求行的倒冲（`available_at_location` 等）与手工领料必须共用同一幂等键空间，禁止双写同量（P2） | 服务（P2） |
+| EX-34 | 包装层级只能来自 `pack_spec_line`，不得用 `item_uom_conversions` 推导"几件一箱"（P2，SOT-E26） | 服务（P2） |
 
 ---
 
@@ -552,7 +563,7 @@ open → resolved
 | `data_collection` | collect | 否 | none | inspection_line | — | measurement |
 
 **规则**：任务创建、确认、完成全部读 profile；新增作业类型只加配置行，不改 service 分支。
-**移库分流**：`stock_mode='any'` 的移动类，按库存 `hu_id` 判定——有 HU 走 `location_event`，无 HU 走 `move_pair`。
+**移库分流（2026-11-25 修正）**：移动类一律写数量对（有 HU 时按 HU 内容展开）；仅同库位 `split / consolidate` 走纯 HU 事件。`transaction_profile='location_event'` 只表达"无数量事务"，不得用于跨库位移动。
 
 **装卸无 profile**：装卸不是任务，`task_kind_profile` 不设 load / unload 行；若历史数据存在 `wms_load`，P2 迁移时映射到 `transport_handover`。
 
@@ -561,8 +572,8 @@ open → resolved
 ## 11. 开放问题
 
 1. `production_task` 是否直接落 `work_order_operation`（少一张表，但历史明细不可重算）——当前倾向建表。
-2. `STS_*` 的 `category` 取值需按 v201 CHECK 实际枚举核对。
-3. `wave_line.reservation_group_key` 与 `inventory_reservation` 的分组字段是否已有现成键可复用。
+2. ~~`STS_*` 的 `category` 取值需按 v201 CHECK 实际枚举核对~~ → 已定：扩 CHECK 为 5 值，`STS_*` 归 `status`（TS-4）。
+3. ~~`wave_line.reservation_group_key` 与 `inventory_reservation` 的分组字段是否已有现成键可复用~~ → 已定：删除该字段，用 `inventory_reservation.wave_line_id`（TS-2）。
 4. 路径优化若上线，`sequence_no` 放 `warehouse_task` 还是独立路径表。
 5. `task_group` 是否需要在 P1 就支持 `parent_group_id` 嵌套。
 6. `task_kind_profile` 用配置表还是 yaml 顶层块；取决于 loader 是否支持类型化配置（当前按配置表设计）。
@@ -726,3 +737,40 @@ C1 → C2 → C3 → C4 → C5 → C6 → D1–D6
   | 完成类 | `done` / `skipped` |
   | 取消类 | `cancelled` / `dead` |
   | 未开始/异常 | `pending` / `ready` / `failed` |
+
+---
+
+## 14. 单一事实复核（2026-11-25）
+
+> 范围：SOT-E1–E28 × 已落地 A1–A9（schema / service / tests）+ P2 方案口径。只核"同一事实是否有两个权威"，不评审代码风格。
+
+### 14.1 文档口径冲突（已修）
+
+| # | 位置 | 冲突 | 处置 |
+|---|---|---|---|
+| 1 | §4.1 / §10.3 / EX-18 vs AC-05 | 原文称"有 HU 只写 HU 事件、不写数量分录"，与 AC-05"4 对分录 + 1 事件"直接矛盾；`inventory_balance` 唯一键无 `hu_id`，只写事件会让余额停源位 | 统一为：跨库位 = 数量对（按 HU 内容展开）+ 1 条 HU `move`；同库位拆并才只写 HU 事件 |
+| 2 | §2.5 / §3 | `wave_line.reservation_group_key` 是 TS-2 已废弃的双轨字段（实际 schema 无此列），但规格仍保留 | 删除；波次归属唯一落点 = `inventory_reservation.wave_line_id` |
+| 3 | §4.2 / §4.3 | 调整码仍写 `ADJ_IN/ADJ_OUT`（TS-3 已统一为 `ADJ_INCREASE/ADJ_DECREASE`）；`STS_*` 的 category 仍"待核"（TS-4 已定 `status`） | 已改为定稿口径 |
+| 4 | §2.2 / §2.5 | `warehouse_task.wave_id/wave_line_id`、`wave_line.item_id` 未声明是副本/快照，易被当第二权威 | 已声明：定位副本与拆分快照，只读、不参与对账 |
+
+### 14.2 已补规则（新增 SOT 条目）
+
+- **SOT-E23**：HU 跨库位 = 事务数量对 + 1 条 HU 事件；`handling_unit.location_id` 仅为物理位置投影。
+- **SOT-E24**：库存占用量唯一权威 = `inventory_reservation` 合计；`inventory_balance.qty_reserved` 只是投影（平台唯一写入口 `rebuild_reserved_qty`）。
+- **SOT-E25**：倒冲时点（P2）唯一权威 = 需求行 `flushing_principle`；`supply_type` 只决定推/拉，不定义时点。
+- **SOT-E26**：包装层级（P2）唯一权威 = `pack_spec_line`；`item_uom_conversions` 只做交易单位换算，二者不得互相推导。
+- **SOT-E27**：三层幂等键不得复用——`task.origin_key`（创建）/ `client_token`（确认）/ `source_event_key`（过账）。
+- **SOT-E28**：交接的车牌/司机名/封条号是历史快照，只展示、不反查资源、不参与对账。
+- 配套负向约束：EX-32（禁止直接写 `inventory_balances`，含 `qty_reserved`）、EX-33（倒冲与手工领料共用幂等键，P2）、EX-34（包装层级不得由 UOM 换算推导，P2）。
+
+### 14.3 实现缺口（2026-11-25 已收口）
+
+| # | 缺口 | 处置 | 状态 |
+|---|---|---|---|
+| G1 | **AC-05 未实现**：`_post_move_pair` 只按 `warehouse_task.item_id / batch_id` 生成 1 对分录，未按 `handling_unit_items` 逐"物料×批次"展开；多内容 HU 会少记账 | 新增 `_move_contents` + `_hu_content_lines`，有 HU 时按内容逐"物料×批次"生成数量对；每条内容独立 `transfer_group_id`，同事务另写 1 条 `hu_transactions(move)` | 已收口（测试 16） |
+| G2 | `_refresh_reservation` 只改预留行，未调用 `rebuild_reserved_qty`，`inventory_balance.qty_reserved` 投影会停留在分配时点 | 预留核销/回退后调用 `posting.rebuild_reserved_qty(org_id)`（唯一写入口，SOT-E24） | 已收口（测试 18） |
+| G3 | `hu_transactions` 分支只写事件、未校验 HU 内容与数量对一致（物料/批次/数量集合） | `_move_contents` 校验内容合计 == 确认量（误差 1e-6）且内容 `uom_id` 与任务一致，否则 `TASK_HU_CONTENT_MISMATCH` / `TASK_HU_CONTENT_UOM_MISMATCH` | 已收口（测试 17） |
+
+> 验证证据：`python d:\filework\test.py --file meta/tests/service/test_work_execution_service.py` → **18 passed**（含 AC-05 多物料多批次 4 对分录 + 1 条 HU move、部分确认拒绝、占用投影重算）。
+> 仍开放：同库位拆并（`location_event`、无数量对）属 P1 拆并服务范围，本服务不做数量过账，用例在拆并场景补齐。
+

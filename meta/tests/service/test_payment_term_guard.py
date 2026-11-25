@@ -65,22 +65,23 @@ class TestPercentageSum:
 
     def test_accepts_exactly_100(self):
         svc = _svc([{'id': 1, 'payment_term_id': 10, 'percentage': 60}])
-        svc.validate_line_write(
-            {'payment_term_id': 10, 'percentage': 40, 'offset_days': 30})
+        assert svc.validate_line_write(
+            {'payment_term_id': 10, 'percentage': 40, 'offset_days': 30}) is None
 
     def test_allows_incremental_first_line(self):
         # 子表逐行保存：首期 50% 必须先能落库，否则两期条款永远建不出来
-        _svc().validate_line_write(
-            {'payment_term_id': 20, 'percentage': 50, 'offset_days': 30})
+        assert _svc().validate_line_write(
+            {'payment_term_id': 20, 'percentage': 50, 'offset_days': 30}) is None
 
     def test_update_excludes_self(self):
         svc = _svc([{'id': 1, 'payment_term_id': 10, 'percentage': 60}])
-        svc.validate_line_write(
-            {'id': 1, 'payment_term_id': 10, 'percentage': 100}, exclude_id=1)
+        assert svc.validate_line_write(
+            {'id': 1, 'payment_term_id': 10, 'percentage': 100},
+            exclude_id=1) is None
 
     def test_query_failure_fails_open(self):
-        _svc(raise_on_query=True).validate_line_write(
-            {'payment_term_id': 10, 'percentage': 50})
+        assert _svc(raise_on_query=True).validate_line_write(
+            {'payment_term_id': 10, 'percentage': 50}) is None
 
     def test_assert_complete_passes_on_100(self):
         svc = _svc([{'id': 1, 'payment_term_id': 10, 'percentage': 60},
@@ -117,8 +118,9 @@ class TestDiscountPair:
         assert e.value.field_name == 'discount_percent'
 
     def test_accepts_pair(self):
-        _svc().validate_line_write(
-            {**self._base(), 'discount_percent': 2, 'discount_days': 10})
+        assert _svc().validate_line_write(
+            {**self._base(), 'discount_percent': 2,
+             'discount_days': 10}) is None
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -134,22 +136,23 @@ class TestDiscountBeforeMaturity:
         assert e.value.rule == 'discount_not_before_maturity'
 
     def test_accepts_discount_earlier(self):
-        _svc().validate_line_write(
+        assert _svc().validate_line_write(
             {'payment_term_id': 10, 'percentage': 100,
-             'offset_days': 30, 'discount_percent': 2, 'discount_days': 10})
+             'offset_days': 30, 'discount_percent': 2,
+             'discount_days': 10}) is None
 
     def test_month_offset_counts_as_thirty_days(self):
-        _svc().validate_line_write(
+        assert _svc().validate_line_write(
             {'payment_term_id': 10, 'percentage': 100,
              'offset_months': 1, 'offset_days': 0,
-             'discount_percent': 2, 'discount_days': 15})
+             'discount_percent': 2, 'discount_days': 15}) is None
 
     def test_fixed_day_skips_comparison(self):
         # 有固定日时到期日依赖具体月份，写时不可判定 ⇒ 不拦
-        _svc().validate_line_write(
+        assert _svc().validate_line_write(
             {'payment_term_id': 10, 'percentage': 100,
              'offset_months': 1, 'fixed_day_of_month': 15, 'offset_days': 0,
-             'discount_percent': 2, 'discount_days': 999})
+             'discount_percent': 2, 'discount_days': 999}) is None
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -193,7 +196,9 @@ class TestInterceptor:
                    old_data={'id': 1, 'payment_term_id': 10,
                              'offset_days': 30,
                              'discount_percent': 2, 'discount_days': 10})
-        ic.before_action(ctx)  # 合并后折扣成对、合计 100 ⇒ 放行
+        # 合并后折扣成对、合计 100 ⇒ 放行
+        assert ic.before_action(ctx) is None
+        assert ctx.params == {'id': 1, 'percentage': 100}
 
 
 # ─────────────────────────────────────────────────────────────────────────────

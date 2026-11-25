@@ -1,0 +1,368 @@
+# -*- coding: utf-8 -*-
+"""[T11 2026-11-25] MES 主数据 Schema Lint（LINT-1–LINT-8）。
+
+依据: docs/specs/spec-mes-masterdata-2026-11-24.md §22
+分工: MD-G 在服务层校验业务规则；本模块在 schema 层静态扫描 YAML。
+
+  LINT-1 投影/派生字段必须显式选择写入通道（readonly_always 或 M2 三件套）
+  LINT-2 带 enum_values 的字段必须有已注册的 value_help.source（type=enum）
+  LINT-3 全库 schema 不存在 work_center_id
+  LINT-4 不存在 changeover_matrix / operation_dependency 表
+  LINT-5 reason_codes 无 org_scope 且不在租户表清单
+  LINT-6 新增布尔字段以 is_ 开头（存量字段进 baseline 豁免）
+  LINT-7 指向 reason_code 的关系不得声明为 reference
+  LINT-8 baseline 死豁免（命中数 0）：默认告警，--fail-on-stale 计违规
+
+用法:
+  python -m meta.tools.schema_lint            # 文本报告；有违规 exit 1
+  python -m meta.tools.schema_lint --json     # JSON 输出
+  python -m meta.tools.schema_lint --emit-baseline   # 打印当前违规作为 baseline 候选
+  python -m meta.tools.schema_lint --fail-on-stale   # 死豁免也算违规（exit 1）
+
+baseline 只记录存量豁免（meta/tools/schema_lint_baseline.json），只减不增。
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+from typing import Any, Dict, Iterable, List, Sequence
+
+import yaml
+
+_SCHEMA_DIR = Path(__file__).resolve().parents[1] / 'schemas'
+_BASELINE_PATH = Path(__file__).resolve().parent / 'schema_lint_baseline.json'
+
+#: P3 之前禁止出现的表（LINT-4）
+FORBIDDEN_TABLES = frozenset({'changeover_matrix', 'operation_dependency'})
+
+#: 本轮新枚举要求完全相等的类型（LINT-2）
+_STRICT_ENUM_TYPES = frozenset({
+    'supply_type', 'reason_code_scope', 'reason_category',
+    'definition_kind', 'resource_group_kind',
+})
+
+
+#: 本轮新增字段：绝不允许进入 baseline（出现即说明新写法违规）
+PROTECTED_KEYS = frozenset({
+    'work_definition_operation.is_referenced',
+    'work_definition_operation.is_count_point',
+    'work_definition_operation.is_auto_transact',
+    'work_definition_operation.is_outside_processing',
+    'work_definition_item_requirement.is_adhoc',
+    'work_definition_item_requirement.supply_type',
+    'resource_capacity.is_available_24h',
+    'reason_code.scope',
+    'reason_code.category',
+})
+
+
+def _iter_schemas(directory: Path = _SCHEMA_DIR) -> Iterable[Dict[str, Any]]:
+    for path in sorted(directory.glob('*.yaml')):
+        try:
+            with path.open('r', encoding='utf-8') as handle:
+                data = yaml.safe_load(handle) or {}
+        except Exception:  # noqa: BLE001 - 损坏文件由 yaml_loader 报错
+            continue
+        if not isinstance(data, dict):
+            continue
+        data.setdefault('id', path.stem)
+        data.setdefault('table_name', path.stem)
+        yield data
+
+
+def _field_key(object_id: str, field_id: str) -> str:
+    return '{0}.{1}'.format(object_id, field_id)
+
+
+def _load_baseline(path: Path = _BASELINE_PATH) -> Dict[str, set]:
+    if not path.exists():
+        return {'lint1': set(), 'lint2': set(), 'lint6': set()}
+    with path.open('r', encoding='utf-8') as handle:
+        raw = json.load(handle) or {}
+    return {key: set(raw.get(key) or ()) for key in ('lint1', 'lint2', 'lint6')}
+
+
+def _violation(rule: str, object_id: str, field: str, message: str) -> Dict[str, str]:
+    return {'rule': rule, 'object': object_id, 'field': field,
+            'message': message}
+
+
+def _lint_field_channels(schema: Dict[str, Any]) -> List[Dict[str, str]]:
+    """LINT-1：ui.editable=false 必须有后端写入通道保护。"""
+    issues: List[Dict[str, str]] = []
+    object_id = str(schema.get('id'))
+    for field in schema.get('fields') or ():
+        ui = field.get('ui') or {}
+        semantics = field.get('semantics') or {}
+        if ui.get('editable') is not False:
+            continue
+        dedicated = bool(semantics.get('readonly_always'))
+        computed = (semantics.get('import_visible') is False
+                    and ui.get('readonly') is True)
+        if dedicated or computed:
+            continue
+        issues.append(_violation(
+            'LINT-1', object_id, str(field.get('id')),
+            '只读字段缺少写入通道：需 semantics.readonly_always 或'
+            ' import_visible=false + ui.readonly=true'))
+    return issues
+
+
+def _lint_enum_binding(schema: Dict[str, Any]) -> List[Dict[str, str]]:
+    """LINT-2：enum_values 必须配 value_help.source.type=enum。"""
+    issues: List[Dict[str, str]] = []
+    object_id = str(schema.get('id'))
+    for field in schema.get('fields') or ():
+        if not field.get('enum_values'):
+            continue
+        source = (field.get('value_help') or {}).get('source') or {}
+        if source.get('type') != 'enum' or not source.get('enum_type_id'):
+            issues.append(_violation(
+                'LINT-2', object_id, str(field.get('id')),
+                '枚举字段缺少 value_help.source（type=enum + enum_type_id）'))
+    return issues
+
+
+def _lint_work_center_id(schema: Dict[str, Any]) -> List[Dict[str, str]]:
+    """LINT-3：禁止 work_center_id（改用 resource_group_id）。"""
+    issues: List[Dict[str, str]] = []
+    object_id = str(schema.get('id'))
+    for field in schema.get('fields') or ():
+        names = {str(field.get('id') or ''), str(field.get('db_column') or '')}
+        if 'work_center_id' in names:
+            issues.append(_violation(
+                'LINT-3', object_id, str(field.get('id')),
+                '禁止 work_center_id，统一使用 resource_group_id'))
+    return issues
+
+
+def _lint_forbidden_tables(schema: Dict[str, Any]) -> List[Dict[str, str]]:
+    """LINT-4：P3 前不得出现换线矩阵 / 流程网络表。"""
+    issues: List[Dict[str, str]] = []
+    object_id = str(schema.get('id'))
+    table_name = str(schema.get('table_name') or '')
+    for name in (object_id, table_name):
+        if name in FORBIDDEN_TABLES:
+            issues.append(_violation(
+                'LINT-4', object_id, '',
+                'P3 前禁止实现 {0}'.format(name)))
+            break
+    return issues
+
+
+def _tenant_tables() -> set:
+    try:
+        from meta.core.tenant_tables_generated import SCHEMA_TENANT_TABLES
+    except Exception:  # noqa: BLE001 - 生成物缺失时不阻断
+        return set()
+    return set(SCHEMA_TENANT_TABLES)
+
+
+def _lint_reason_code(schema: Dict[str, Any]) -> List[Dict[str, str]]:
+    """LINT-5：reason_codes 为全局字典，无 org_scope / org_id。"""
+    issues: List[Dict[str, str]] = []
+    object_id = str(schema.get('id'))
+    table_name = str(schema.get('table_name') or '')
+    if object_id != 'reason_code' and table_name != 'reason_codes':
+        return issues
+    if schema.get('org_scope'):
+        issues.append(_violation(
+            'LINT-5', object_id, '', 'reason_code 不得声明 org_scope'))
+    for field in schema.get('fields') or ():
+        if str(field.get('id') or '') == 'org_id':
+            issues.append(_violation(
+                'LINT-5', object_id, 'org_id', 'reason_code 不得有 org_id'))
+    if 'reason_codes' in _tenant_tables():
+        issues.append(_violation(
+            'LINT-5', object_id, '',
+            'reason_codes 不得出现在租户表清单'))
+    return issues
+
+
+def _lint_boolean_naming(schema: Dict[str, Any]) -> List[Dict[str, str]]:
+    """LINT-6：布尔字段统一 is_ 前缀。"""
+    issues: List[Dict[str, str]] = []
+    object_id = str(schema.get('id'))
+    for field in schema.get('fields') or ():
+        if str(field.get('type') or '') != 'boolean':
+            continue
+        field_id = str(field.get('id') or '')
+        if field_id.startswith('is_'):
+            continue
+        issues.append(_violation(
+            'LINT-6', object_id, field_id,
+            '布尔字段必须以 is_ 开头'))
+    return issues
+
+
+def _lint_reason_relations(schema: Dict[str, Any]) -> List[Dict[str, str]]:
+    """LINT-7：指向 reason_code 的关系不得建真外键。"""
+    issues: List[Dict[str, str]] = []
+    object_id = str(schema.get('id'))
+    for relation in schema.get('relations') or ():
+        if str(relation.get('target') or '') != 'reason_code':
+            continue
+        if str(relation.get('type') or '') == 'reference':
+            issues.append(_violation(
+                'LINT-7', object_id, str(relation.get('id') or ''),
+                'reason_code 使用 code 快照弱引用，禁止 relations.type=reference'))
+    return issues
+
+
+_CHECKERS = (
+    _lint_field_channels,
+    _lint_enum_binding,
+    _lint_work_center_id,
+    _lint_forbidden_tables,
+    _lint_reason_code,
+    _lint_boolean_naming,
+    _lint_reason_relations,
+)
+
+
+def _current_keys(directory: Path = _SCHEMA_DIR) -> Dict[str, set]:
+    """当前全部违规按规则分组（不套 baseline）。"""
+    current: Dict[str, set] = {'lint1': set(), 'lint2': set(), 'lint6': set()}
+    for schema in _iter_schemas(directory):
+        for checker in _CHECKERS:
+            for issue in checker(schema):
+                key = issue['rule'].lower().replace('-', '')
+                if key in current:
+                    current[key].add(
+                        _field_key(issue['object'], issue['field']))
+    return current
+
+
+def stale_baseline(directory: Path = _SCHEMA_DIR,
+                   baseline_path: Path = _BASELINE_PATH
+                   ) -> List[Dict[str, str]]:
+    """LINT-8：baseline 中存在但当前无一命中的豁免（死豁免）。"""
+    baseline = _load_baseline(baseline_path)
+    current = _current_keys(directory)
+    issues: List[Dict[str, str]] = []
+    for rule in ('lint1', 'lint2', 'lint6'):
+        for key in sorted(baseline.get(rule) or ()):
+            if key in current.get(rule, set()):
+                continue
+            object_id, _, field_id = key.partition('.')
+            issues.append(_violation(
+                'LINT-8', object_id, field_id,
+                'baseline 死豁免（当前无该违规），请从 {0} 删除'.format(rule)))
+    return issues
+
+
+def run_all(directory: Path = _SCHEMA_DIR,
+            baseline_path: Path = _BASELINE_PATH,
+            use_baseline: bool = True) -> List[Dict[str, str]]:
+    """返回未豁免的违规列表；空列表表示全绿。"""
+    baseline = _load_baseline(baseline_path) if use_baseline else {
+        'lint1': set(), 'lint2': set(), 'lint6': set()}
+    issues: List[Dict[str, str]] = []
+    for schema in _iter_schemas(directory):
+        for checker in _CHECKERS:
+            issues.extend(checker(schema))
+    if not use_baseline:
+        return issues
+
+    filtered: List[Dict[str, str]] = []
+    for issue in issues:
+        key = issue['rule'].lower().replace('-', '')
+        allowed = baseline.get(key)
+        if allowed and _field_key(issue['object'], issue['field']) in allowed:
+            continue
+        filtered.append(issue)
+    return filtered
+
+
+def format_report(issues: Sequence[Dict[str, str]]) -> str:
+    if not issues:
+        return 'OK: Schema Lint LINT-1–LINT-7 全绿'
+    lines = ['FAIL: Schema Lint 违规 {0} 处'.format(len(issues))]
+    for issue in issues:
+        target = issue['object']
+        if issue['field']:
+            target += '.' + issue['field']
+        lines.append('  - [{0}] {1}: {2}'.format(
+            issue['rule'], target, issue['message']))
+    return '\n'.join(lines)
+
+
+def print_violations(issues: Sequence[Dict[str, str]]) -> int:
+    print(format_report(issues))
+    return len(issues)
+
+
+def write_baseline(path: Path = _BASELINE_PATH) -> int:
+    """把当前 lint1/lint2/lint6 违规冻结为 baseline（只允许存量字段）。"""
+    issues = run_all(use_baseline=False)
+    grouped: Dict[str, List[str]] = {'lint1': [], 'lint2': [], 'lint6': []}
+    protected_hits: List[str] = []
+    for issue in issues:
+        key = issue['rule'].lower().replace('-', '')
+        if key not in grouped:
+            continue  # LINT-3/4/5/7 不允许豁免
+        field_key = _field_key(issue['object'], issue['field'])
+        if field_key in PROTECTED_KEYS:
+            protected_hits.append('{0} [{1}]'.format(field_key, issue['rule']))
+            continue
+        grouped[key].append(field_key)
+    if protected_hits:
+        print('FAIL: 本轮新增字段不得进入 baseline：')
+        for hit in sorted(protected_hits):
+            print('  - ' + hit)
+        return 1
+    payload = {key: sorted(set(values)) for key, values in grouped.items()}
+    path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + '\n',
+                    encoding='utf-8')
+    total = sum(len(values) for values in payload.values())
+    print('OK: baseline 已写入 {0}（{1} 条存量豁免）'.format(path, total))
+    return 0
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description='MES Schema Lint（LINT-1–7）')
+    parser.add_argument('--json', action='store_true', help='JSON 输出')
+    parser.add_argument('--no-baseline', action='store_true',
+                        help='忽略 baseline，报告全部违规')
+    parser.add_argument('--emit-baseline', action='store_true',
+                        help='打印当前违规作为 baseline 候选（含存量）')
+    parser.add_argument('--write-baseline', action='store_true',
+                        help='把当前存量违规写入 baseline 文件（拒绝新字段）')
+    parser.add_argument('--fail-on-stale', action='store_true',
+                        help='LINT-8 死豁免计为违规（默认仅告警）')
+    args = parser.parse_args(argv)
+
+    if args.write_baseline:
+        return write_baseline()
+
+    issues = run_all(use_baseline=not (args.no_baseline or args.emit_baseline))
+    stale = stale_baseline()
+    if stale and args.fail_on_stale:
+        issues = list(issues) + stale
+    if args.json:
+        print(json.dumps(issues, ensure_ascii=False, indent=2))
+    elif args.emit_baseline:
+        grouped: Dict[str, List[str]] = {}
+        for issue in issues:
+            key = issue['rule'].lower().replace('-', '')
+            if key not in ('lint1', 'lint2', 'lint6'):
+                continue
+            grouped.setdefault(key, []).append(
+                _field_key(issue['object'], issue['field']))
+        print(json.dumps({k: sorted(v) for k, v in grouped.items()},
+                         ensure_ascii=False, indent=2))
+    else:
+        print_violations(issues)
+        if stale:
+            print('WARN: LINT-8 baseline 死豁免 {0} 处（加 --fail-on-stale 计违规）'
+                  .format(len(stale)))
+            for issue in stale:
+                print('  - {0}.{1}: {2}'.format(
+                    issue['object'], issue['field'], issue['message']))
+    return 1 if issues else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

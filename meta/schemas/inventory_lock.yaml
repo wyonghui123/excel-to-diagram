@@ -1,0 +1,502 @@
+# 库存锁定记录 (inventory_lock) — 主数据 P1 · 锁定实例
+# 依据: docs/specs/spec-wms-masterdata-foundation-impl-2026-11-23.md §4.7 / MD-23 / SOT-14
+# 定位: 某条锁定代码在具体范围（物料 / 批次 / 库位 / 容器 / 序列号）上的生效记录。
+# 边界:
+#   - 至少一个范围字段非空（守卫 inventory_lock_requires_scope，MD-23）
+#   - 不写 stock_status：锁定独立成记录（SOT-14）
+#   - 状态机 active → released / expired，终态不可回退
+
+id: inventory_lock
+name: 库存锁定
+table_name: inventory_locks
+description: 库存锁定记录（按物料/批次/库位/容器/序列号生效）
+display_name_field: id
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 库存锁定记录
+  category: transactional
+  business_key: []
+  aliases:
+    - 库存锁定
+    - 冻结记录
+    - Inventory Lock
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+org_scope:
+  mode: direct
+  field: org_id
+  write_check: true
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+guards:
+  # MD-23：锁定必须至少落在一种范围上
+  - name: inventory_lock_requires_scope
+    actions: [crud_create, crud_update]
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: lock_code_id
+    name: 锁定代码
+    type: integer
+    db_column: lock_code_id
+    required: true
+    description: 引用的锁定代码（原因 + 分流程阻断）
+    semantics:
+      meaning: 锁定代码引用
+      display:
+        type: association
+        target_type: lock_code
+        display_field: name
+      filterable: true
+      filter_type: relation
+      filter_label: 锁定代码
+      filter_scope: local
+    value_help:
+      source:
+        type: bo
+        target_bo: lock_code
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} {name}"
+    ui:
+      widget: select
+      relation: lock_code
+      multiple: false
+      fieldGroup: 锁定
+      fieldGroupPosition: 10
+
+  - id: org_id
+    name: 库存组织
+    type: integer
+    db_column: org_id
+    required: true
+    description: 锁定生效的库存组织
+    semantics:
+      meaning: 锁定所属库存组织
+      display:
+        type: association
+        target_type: org
+        display_field: name
+      filterable: true
+      filter_type: relation
+      filter_label: 组织
+      filter_scope: local
+    ui:
+      widget: select
+      relation: org
+      multiple: false
+      fieldGroup: 锁定
+      fieldGroupPosition: 10
+
+  - id: item_id
+    name: 物料
+    type: integer
+    db_column: item_id
+    nullable: true
+    description: 按物料锁定（范围字段之一）
+    semantics:
+      meaning: 锁定物料范围
+      display:
+        type: association
+        target_type: item
+        display_field: name
+    ui:
+      widget: select
+      relation: item
+      multiple: false
+      clearable: true
+      fieldGroup: 锁定范围
+      fieldGroupPosition: 20
+
+  - id: batch_id
+    name: 批次
+    type: integer
+    db_column: batch_id
+    nullable: true
+    description: 按批次锁定（范围字段之一）
+    semantics:
+      meaning: 锁定批次范围
+      display:
+        type: association
+        target_type: batch
+        display_field: batch_no
+    ui:
+      widget: select
+      relation: batch
+      multiple: false
+      clearable: true
+      fieldGroup: 锁定范围
+      fieldGroupPosition: 20
+
+  - id: location_id
+    name: 库位
+    type: integer
+    db_column: location_id
+    nullable: true
+    description: 按库位锁定（范围字段之一）
+    semantics:
+      meaning: 锁定库位范围
+      display:
+        type: association
+        target_type: location
+        display_field: name
+    ui:
+      widget: select
+      relation: location
+      multiple: false
+      clearable: true
+      fieldGroup: 锁定范围
+      fieldGroupPosition: 20
+
+  - id: hu_id
+    name: 容器
+    type: integer
+    db_column: hu_id
+    nullable: true
+    description: 按容器锁定（范围字段之一）
+    semantics:
+      meaning: 锁定容器范围
+      display:
+        type: association
+        target_type: handling_unit
+        display_field: hu_no
+    ui:
+      widget: select
+      relation: handling_unit
+      multiple: false
+      clearable: true
+      fieldGroup: 锁定范围
+      fieldGroupPosition: 20
+
+  - id: serial_id
+    name: 序列号
+    type: integer
+    db_column: serial_id
+    nullable: true
+    description: 按序列号锁定（范围字段之一；序列号域建表后补 FK）
+    semantics:
+      meaning: 锁定序列号范围
+    ui:
+      widget: input
+      fieldGroup: 锁定范围
+      fieldGroupPosition: 20
+
+  - id: qty
+    name: 锁定数量
+    type: number
+    db_column: qty
+    nullable: true
+    description: 空 = 该范围全部数量
+    constraints:
+      - type: numeric_range
+        gte: 0
+    semantics:
+      meaning: 锁定数量（空为全量）
+    ui:
+      widget: input
+
+  - id: reason
+    name: 锁定原因
+    type: string
+    db_column: reason
+    required: true
+    max_length: 200
+    description: 业务原因说明（质检 / 召回 / 客户冻结等）
+    semantics:
+      meaning: 锁定原因说明
+      searchable: true
+    ui:
+      widget: textarea
+
+  - id: source_doc_type
+    name: 来源单据类型
+    type: string
+    db_column: source_doc_type
+    nullable: true
+    max_length: 50
+    description: 触发锁定的来源单据类型（如质检单 / 召回单）
+    semantics:
+      meaning: 来源单据类型
+    ui:
+      widget: input
+
+  - id: source_doc_id
+    name: 来源单据
+    type: integer
+    db_column: source_doc_id
+    nullable: true
+    description: 触发锁定的来源单据 ID
+    semantics:
+      meaning: 来源单据引用
+    ui:
+      widget: input
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    default: active
+    description: active/released/expired；终态不可回退
+    enum_values:
+      - value: active
+        label: 生效中
+        color: warning
+        category: active
+        is_initial: true
+      - value: released
+        label: 已释放
+        color: success
+        category: released
+      - value: expired
+        label: 已过期
+        color: info
+        category: expired
+    semantics:
+      meaning: 锁定状态
+      filterable: true
+      filter_type: enum
+      filter_label: 状态
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: locked_at
+    name: 锁定时间
+    type: datetime
+    db_column: locked_at
+    description: 生效时间（服务写入）
+    semantics:
+      meaning: 锁定生效时间
+      readonly: true
+    ui:
+      widget: datetime
+      readonly: true
+
+  - id: released_at
+    name: 释放时间
+    type: datetime
+    db_column: released_at
+    nullable: true
+    description: 释放 / 过期时间（服务写入）
+    semantics:
+      meaning: 锁定终止时间
+      readonly: true
+    ui:
+      widget: datetime
+      readonly: true
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+transitions:
+  - action: release
+    from: [active]
+    to: released
+
+rules:
+  - id: release_inventory_lock
+    name: 释放锁定
+    type: state_transition
+    action_ref: release
+    state_field: status
+    from_states: [active]
+    to_state: released
+    triggers: [before_update]
+    ui_hints:
+      label: 释放
+      icon: lock_open
+      confirm_message: "确定要释放此锁定吗？释放后不可回退。"
+      highlight: true
+
+indexes:
+  - fields: [org_id, item_id, status]
+    name: idx_inventory_lock_item
+  - fields: [batch_id, status]
+    name: idx_inventory_lock_batch
+  - fields: [location_id, status]
+    name: idx_inventory_lock_location
+  - fields: [hu_id, status]
+    name: idx_inventory_lock_hu
+
+relations:
+  - id: inventory_lock_to_lock_code
+    name: 锁定代码
+    type: reference
+    target: lock_code
+    source_field: lock_code_id
+    target_field: id
+    cardinality: N:1
+    description: 锁定代码引用（真外键，restrict）
+  - id: inventory_lock_to_org
+    name: 库存组织
+    type: reference
+    target: org
+    source_field: org_id
+    target_field: id
+    cardinality: N:1
+    description: 库存组织引用（真外键）
+  - id: inventory_lock_to_item
+    name: 物料
+    type: reference
+    target: item
+    source_field: item_id
+    target_field: id
+    cardinality: N:1
+    description: 物料范围引用（可空）
+  - id: inventory_lock_to_batch
+    name: 批次
+    type: reference
+    target: batch
+    source_field: batch_id
+    target_field: id
+    cardinality: N:1
+    description: 批次范围引用（可空）
+  - id: inventory_lock_to_location
+    name: 库位
+    type: reference
+    target: location
+    source_field: location_id
+    target_field: id
+    cardinality: N:1
+    description: 库位范围引用（可空）
+  - id: inventory_lock_to_hu
+    name: 容器
+    type: reference
+    target: handling_unit
+    source_field: hu_id
+    target_field: id
+    cardinality: N:1
+    description: 容器范围引用（可空）
+
+ui_view_config:
+  skip_auto_menu: true
+  list:
+    detail_mode: drawer
+    title: 库存锁定
+    description: 库存锁定记录（生效中 / 已释放 / 已过期）
+    columns:
+      - field: lock_code_id
+        width: 150
+        render_as: association
+        target_type: lock_code
+        display_field: name
+        filterable: true
+        filter_type: select
+      - field: org_id
+        width: 150
+        render_as: association
+        target_type: org
+        display_field: name
+      - field: item_id
+        width: 160
+        render_as: association
+        target_type: item
+        display_field: name
+      - field: batch_id
+        width: 140
+        render_as: association
+        target_type: batch
+        display_field: batch_no
+      - field: location_id
+        width: 150
+        render_as: association
+        target_type: location
+        display_field: name
+      - field: qty
+        width: 100
+        type: number
+        align: right
+      - field: status
+        width: 100
+        filterable: true
+        filter_type: select
+      - field: locked_at
+        width: 160
+        format: datetime
+
+  form:
+    title: 库存锁定
+    layout: vertical
+    sections:
+      - title: 锁定依据
+        columns:
+          - fields: [lock_code_id, org_id]
+          - fields: [reason]
+      - title: 锁定范围（至少一项）
+        columns:
+          - fields: [item_id, batch_id]
+          - fields: [location_id, hu_id]
+          - fields: [serial_id, qty]
+      - title: 来源
+        columns:
+          - fields: [source_doc_type, source_doc_id]
+
+  detail:
+    layout: tabs
+    title: 库存锁定详情
+    tabs:
+      - id: basic
+        label: 锁定信息
+        type: fields
+        fields: [lock_code_id, org_id, item_id, batch_id, location_id, hu_id,
+                 serial_id, qty, reason, source_doc_type, source_doc_id,
+                 status, locked_at, released_at]
+
+category_config:
+  create_permission: inventory_lock:create
+  update_permission: inventory_lock:update
+  delete_permission: inventory_lock:delete
+  owner_auto_permission: false

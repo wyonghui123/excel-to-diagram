@@ -107,9 +107,9 @@
 
 - [x] 按 §2.4 全量建字段（`group_no` 唯一）；索引 `(group_type, status)`、`(work_area_id, status)`、`(executor_assignee, status)`。
 - [x] `group_type` 一次登记 **8 值**（含 `transport_trip` / `load_batch`；P2 `service_dispatch` 一并登记、由 `phase` 控制启用），等价 M10 一次落地；`executor_resource_id` 同时落地。
-- [ ] **按 §13.2 S1 执行**：`transport_trip` 组**不写**车/司机（只读 `freight_order.vehicle_resource_id`）；`executor_resource_id` 仅用于非运输批次 —— **缺口**：服务级校验待 B2 派工服务。
+- [x] **按 §13.2 S1 执行**：`transport_trip` 组**不写**车/司机（只读 `freight_order.vehicle_resource_id`）；`executor_resource_id` 仅用于非运输批次 —— B2 `TaskGroupService.assign` 已做服务级校验（`TASK_GROUP_RESOURCE_NOT_ALLOWED`）。
 - [x] 不存 `total_count / completed_count`（EX-14）；不存任务状态副本；`closed` = 派工关闭（W-05），不代表任务完成。
-- [x] 状态机 `draft → released → assigned → in_progress → closed`，任意非终态 → `cancelled`；动作 `release / assign / start / close / cancel` 已声明在 yaml（服务在 B2）。
+- [x] 状态机 `draft → released → assigned → in_progress → closed`，任意非终态 → `cancelled`；五动作已由 B2 `TaskGroupService` 落地（含 `released_at` / `closed_at` 与 EX-24 作业区校验）。
 
 **验收**：EX-14（无计数字段）、EX-24（`work_area_id` 属 `org_id` 可见单仓）、AC-08（进度读时聚合）。
 
@@ -130,7 +130,7 @@
 **范围**：§2.3 + §6.4 + M4。
 
 - [x] 按 §2.3 全量建字段；主键 `id`（供多态引用），唯一 `(task_id, seq)`；索引 `(exception_type, status)`、`(case_id)`。
-- [x] 登记 `exception_type`（7）/ `status`（4）/ `resolution`（6）枚举；`reason_code` 暂为普通字段，A10 改 `value_help`。
+- [x] 登记 `exception_type`（7）/ `status`（4）/ `resolution`（6）枚举；`reason_code` 已按 A10 改为共享 `value_help → reason_code`。
 - [x] `expected_qty / actual_qty` = **不可变诊断快照**（W-10），不参与对账。
 - [x] 关闭前 `resolution` 必填（EX-12 配套，open 异常阻塞 done）；`resolution='escalate_case'` ⇔ `case_id` 非空且 `status='escalated'`（EX-19）。
 - [x] 异常不直接写账：数量后果归任务自身事务（开案/过账见 B4）。
@@ -143,8 +143,8 @@
 
 - [x] 按 §2.5 全量建字段；`wave_no` 唯一，唯一 `(wave_id, line_no)`；索引 `(demand_object_type, demand_object_id)`、`(item_id)`。
 - [x] **不建** `status='allocated'`（W-04）；`wave_line` **不建** `qty_allocated` / `status`（W-07）。
-- [ ] `demand_object_type` 三值白名单（yaml，EX-10）；`qty_requested` = 波次拆分决策，发布后只读且 ≤ 来源行未分配量（S4）—— 白名单已声明；**S4 超量发布校验待 B1 波次服务**。
-- [ ] `allocate` 只写预留与任务，不写事务、不改 `wave.status`（§2.5）—— **归 B1，未实现**。
+- [x] `demand_object_type` 三值白名单（yaml，EX-10）；`qty_requested` = 波次拆分决策，发布后只读且 ≤ 来源行未分配量（S4）—— 白名单已声明；S4 由 B1 `wave_allocation_service` 的剩余量计算 + `DEMAND_QTY_SOURCES['wave_line']` 上限守卫覆盖。
+- [x] `allocate` 只写预留与任务，不写事务、不改 `wave.status`（§2.5）—— B1 `WaveAllocationService.allocate_wave`（预留 `wave_line_id` 唯一落点，任务 `origin_key` 去重）。
 
 **验收**：EX-10、EX-17（波次任务不得同时写 `doc_ref`）、S4 超量发布被拒、表中无分配量/行状态列。
 
@@ -207,12 +207,12 @@
 
 | ID | 任务 | 期 | 要点 | 验收 |
 |---|---|---|---|---|
-| A10 | 共享 `reason_code` 字典 | P1.5 | 复用已落地的 `reason_code.yaml` + `v365` 种子（13 行）；`task_exception.reason_code` 与 `transport_handover.discrepancy_code` 均改 `value_help → reason_code`（scope = wms / transport / common，S5）；**禁止另立码表** | 两处 `value_help` 目标同为 `reason_code`；新增 scope/category ⊆ 枚举（LINT-8 口径） |
+| A10 | 共享 `reason_code` 字典 | P1.5 ✅ | 复用已落地的 `reason_code.yaml` + `v365` 种子（13 行）；`task_exception.reason_code` 与 `transport_handover.discrepancy_code` 均改 `value_help → reason_code`（scope = wms / transport / common，S5）；**禁止另立码表**。**已交付**：两处均 `type: bo / target_bo: reason_code`，`value_filter.scope__in` 分别取 wms+common / transport+common，schema_lint 全绿 | 两处 `value_help` 目标同为 `reason_code`；新增 scope/category ⊆ 枚举（LINT-8 口径） |
 | A11 | 删除 `wave.wave_template_id` | P1 | **并入 A6**，不另立 | 见 A6 |
 | A12 | 确认幂等键 | P1 | 随 A8 交付；confirm 必填 `client_token`，**直接作 `source_event_key`**，复用 `(source_event_key, source_line_id)` 唯一键，**不建幂等表**（§14.1-S1）；`load` / `unload` 同规则 | 同一 token 重试不产生第二条事务（AC-12） |
 | A13 | 盘点/检验回链 | P1 | 随 A8 交付；`wms_count → inventory_count_line`、`wms_inspection → inspection`；只用 `doc_ref`，不进 JSON（§13.3-4） | 缺回链的确认被拒 |
 | A14 | `task_dependency` | P2 | **并入 D6**，不另立；P1 只用 kind 规则 + `group_seq` | 见 D6 |
-| A15 | 菜单与权限 | P1.5 | 任务看板 / 波次 / 异常菜单 + 权限码；`task`、`task_kind_profile` 等 `skip_auto_menu` 对象手写菜单项 | 菜单可见性随权限码开关 |
+| A15 | 菜单与权限 | P1.5 🟡 | 任务看板 / 波次 / 异常菜单 + 权限码；`task`、`task_kind_profile` 等 `skip_auto_menu` 对象手写菜单项。**已交付**：`init_menu_permissions` 新增顶层分组 `warehouse-execution`（仓储作业）+ 子菜单 `wave-list` / `task_exception-list`（含 `required_permissions`）；权限码沿用 `derive_object_permissions`（标准 CRUD + yaml `authorization.permissions`）。**待补**：任务看板需独立前端页（`task.yaml` `skip_generic_api: true`，通用列表不可用），页面就绪后再挂 `task-board` 菜单 | 菜单可见性随权限码开关 |
 
 ---
 
@@ -222,9 +222,9 @@
 
 | ID | 任务 | 期 | 要点 | 验收 |
 |---|---|---|---|---|
-| B1 | 波次分配服务 `[反推]` | P1.5 | `allocate` = 选单 → 复用 `inventory_reservation_service` 建预留 → 建 `task` + `warehouse_task`（带 `wave_line_id` / `reservation_id`）；**不写事务、不改 `wave.status`**（SOT-E6 / E8）；`reservation_group_key` 现有缺口见 TS-2（`inventory_reservation` 无该列，仅有 `demand_object_*` / `source_doc_*` / `project_task_id`） | 分配后 0 条 `inventory_transaction`；`wave_line` 无分配量列；EX-17 互斥；**预留↔任务可追溯**（TS-2 方案落地） |
-| B2 | 派工包动作与执行人继承 `[反推]` | P1.5 | §6.2 五动作落服务；执行人优先级 `task > group`（EX-09），**创建时不复制**组值（W-09）；`close` 不代任务完成 | AC-08；任务执行人留空仍取组默认 |
-| B3 | 非移动类结果落点 `[反推]` | P1.5 | 按 §4.2：`wms_pack`（HU 层级/归属，无事务无 WT）、`wms_count`（确认不动账，差异走 `ADJ_INCREASE / ADJ_DECREASE` —— 既有码，TS-3）、`wms_inspection`（`STS_OUT / STS_IN`，**须先扩字典**，TS-4）、`acceptance`（结论写被验收单据）、`vas_operation`（按 `inventory_effect`） | AC-06 / AC-10 / AC-11；EX-13；AC-07 归 P2（`STS_*`） |
+| B1 | 波次分配服务 `[反推]` ✅ | P1.5 | `allocate` = 选单 → 复用 `inventory_reservation_service` 建预留 → 建 `task` + `warehouse_task`（带 `wave_line_id` / `reservation_id`）；**不写事务、不改 `wave.status`**（SOT-E6 / E8）；已落地 `meta/services/wave_allocation_service.py`：FEFO/FIFO/LIFO + 暂存位派生 + `origin_key` 去重 + `sync_reservation` 补量 | 分配后 0 条 `inventory_transaction`；`wave_line` 无分配量列；EX-17 互斥；**预留↔任务可追溯**（TS-2 方案落地）；`test_wave_allocation_service.py` 11 通过 |
+| B2 | 派工包动作与执行人继承 `[反推]` ✅ | P1.5 | 已落地 `meta/services/task_group_service.py`：`release / assign / start / close / cancel` 五动作（yaml 同口径）+ `released_at` / `closed_at`；执行人 `resolve_executor` 读时按 EX-09（task > group）解析，创建/派工**不复制**组值（W-09）；`close` 不动任务；assign 校验 EX-24（作业区同组织 + 挂仓上级位置）与 S1（transport_trip 不写执行资源） | AC-08（`v_task_group_progress` 读时聚合，`test_task_group_service.py` 15 通过）；任务执行人留空仍取组默认 |
+| B3 | 非移动类结果落点 `[反推]` ✅ | P1.5 | 已落地 `v373`（`category` CHECK 扩 5 值 + `STS_OUT/STS_IN` 种子）与 `WorkExecutionService` 按 `result_profile` 分发：`wms_pack` 0 事务 0 WT 仅写 `task_events` 结果行；`wms_count` 回写盘点行、差异走 `ADJ_INCREASE / ADJ_DECREASE`；`wms_inspection` 状态变更写 `STS_OUT / STS_IN` 对；`acceptance` 结论写 `equipment_installation.commission_result`；`vas_operation` 按 `inventory_effect`（none/repack 0 事务，consume_produce `ISSUE_TO_WO / RCV_WO`） | AC-06 / AC-10 / AC-11；EX-13；`test_non_move_execution.py` 14 通过；AC-07 归 P2（`STS_*`） |
 | B4 | 异常升级与案接缝 `[反推]` | P1.5 | M8 种一行 `WMS_TASK_EXCEPTION`（`source_object_types=['task_exception']`、`domain=quality`、`allowed_action_codes`）；复用 `case_service` / `quality_case_executors`；EX-19 / 20 / 21 / 22 | AC-13（现场闭环不建案）、AC-14（双向互指 + 一次过账 + `case_action` 回链）、AC-15（不重复开案） |
 | B5 | Pack 结果落点 | P2 | 包装类型 / 尺寸 / 毛重可查；依赖 P2 `packaging_profile`；不写库存事务、不挂 WT | 结果可查；0 事务 / 0 WT |
 
@@ -269,7 +269,7 @@
 | 3 | B1–B4 / C1–C6 / D1–D6 正文无定义表 | 本册按 §4.2 / §12 / §9 拆分；请确认粒度（尤其 B1 波次分配、C6 对账是否单列） |
 | 4 | §2.4 原文「`transport_trip` 的 `executor_resource_id` 存车辆或司机」与 §13.2 S1（`transport_trip` 不写车/司机）冲突 | 按 S1 执行，回写 §2.4 该句 |
 | 5 | A13 的 `inspection_id` 在对象上无对应列 | 按 `doc_ref_type='inspection'` + `doc_ref_id` 承载（与 §13.3-4 一致），不改对象 |
-| 6 | `STS_*` 的 `category` 取值（§11-2 开放问题） | B3 / P2 前核对 v201 CHECK；不含则先扩枚举，再实现 AC-07 |
+| 6 | `STS_*` 的 `category` 取值（§11-2 开放问题） | **已处理（B3）**：`v373` 按 12 步重建把 `inventory_transaction_types.category` CHECK 扩为 5 值（含 `status`）并种 `STS_OUT/STS_IN`；AC-07 全链断言仍归 P2 |
 | 7 | `wave_line.reservation_group_key` 是否有现成键（§11-3） | **已核实无该列**（TS-2）；方案见 §10，B1 前定稿 |
 | 8 | 事务类型码与规格不一致：`MOVE_*` / `STS_*` 在字典中不存在，`ADJ_IN/ADJ_OUT` 实名为 `ADJ_INCREASE/ADJ_DECREASE` | 见 TS-1 / TS-3 / TS-4：改种子 + 回写 §4.2 / §4.3 |
 | 9 | 策略对象 `strategy_sequence` / `putaway_rule` / `replenishment_policy` 无 YAML（`work_area`、`location_class`、`work_area_locations` 已有） | 见 TS-5，B1 前确认是否属主数据册 P1 |
@@ -330,7 +330,7 @@
 |---|---|---|---|---|---|
 | V-1 | A8 前置 | **已结案**：部分取出必须先 `split`；跨库位移动 = 数量对（N）+ HU `move`（1）；同库位拆并**只写 HU 事件** | 跨产品对照（Oracle/JDE/D365/EWM 均「先拆再搬」）+ §12.1 schema 复核（余额无 `hu_id`、HU 事件无 `qty`） | 已结案 | 研究 §2.11 + 本册 §12.1 |
 | V-2 | D1 前置 | **已结案**：默认 `own_each`；`same_number_as_primary` 可选；`by_product` 默认 `none` | 头部产品对照（D365 分别报工、副产品通常不跟踪；`batches` 唯一键允许同号跨物料） | 已结案 | 研究 §2.10 |
-| V-3 | P2 / C 系列 | P1 不涉及；P2 再定 `available_at_location` 倒冲与库位预留的先后 | D365 文档 / 实操 | C 系列启动前 | 本表 |
+| V-3 | P2 / C 系列 | **已结案**：倒冲不是「无预留直接扣」——`available_at_location` 的前置是**已确认的、目标是 `stocking_role='line_side'` 库位的移动任务**；P2 在需求行加 `flushing_principle` 四值（manual/start/finish/available_at_location），仅对 `pull` 生效，冲减量 = 实际移动量 | 头部产品对照（D365 四种 flushing 原则 + SAP staging→PSA→backflush） | 已结案 | 研究 §2.1 |
 
 **门禁补充**：V-1 / V-2 已结案；但 **§13.2 的 9 个 P0 未结案前，A8 / B1 / D1 不得进入编码**（A2 / B4 可先建表、留矩阵落点）；V-3 只在 P2 立项时检查，P1 不引用。
 
@@ -651,4 +651,45 @@ POST /api/tasks/{task_id}/confirm
 | 7 | A13 回链校验（`wms_count` / `wms_inspection` 的 `doc_ref`） | B2 创建服务 | P1.5 |
 | 8 | 异常开案/动作执行器过账（B4） | B4 | P1.5 |
 | 9 | 移动端确认载荷契约（TS-9） | A9 后补一页 | P1.5 |
+| 10 | `location_class.stocking_role='line_side'`（或 `is_staging`）的种子与校验：倒冲 `available_at_location` 的前置 | 主数据 + D2 | P2 |
+
+### 14.10 后续任务评审：spec / 实现方案 / 二次研究（2026-11-25）
+
+**结论**
+
+1. **二次头部产品研究基本已覆盖，不需重复调研**：`research-work-execution-secondpass` 已结案 TS-1–TS-9（含 EWM / D365 / Manhattan 对照与取舍）；运输、HU、资产、异常→案均有专项研究。
+2. **仍需"细化 spec"的是 5 块**：B1 波次分配、B3 非移动类结果、B4 异常→案、D1/D2 生产报工、C 系列运输执行（P2 启动前）。
+3. **只需短补充 / 实现方案**：A10、A15、B2、TS-8、TS-9、M6 按仓启用、§14.9 的 1/6/7。
+4. **原先 3 个「产品确认」点已全部结案**（详见[后续 3 点研究](file:///d:/filework/excel-to-diagram/docs/specs/research-work-execution-followups-2026-11-25.md)）：
+   - V-3 倒冲时点：倒冲前置是线边移动任务，P2 加 `flushing_principle`，`available_at_location` 绑定已确认的 `stocking_role='line_side'` 移动；
+   - 包装主数据与装箱：容器/嵌套已具备，补 `pack_spec` + `pack_spec_line`（**归主数据册 P2**）；自动 cartonization / 3D 归 P3；
+   - 自动分配 / 拣选策略：维持不建策略表；B1 内建 `fifo / fefo / lifo` + `prefer_full_hu / clear_location`；规则引擎 / slotting 不做。
+
+| 任务 | 细化 spec | 实现方案 | 二次研究 | 依据 / 前置 |
+|---|---|---|---|---|
+| A10 `reason_code` | 否 | 是（yaml + 迁移） | 否 | `scope/category` + `value_help`，LINT-8 |
+| A15 菜单与权限 | 否 | 是 | 否 | 权限码已定，按平台约定挂 |
+| B1 波次分配 | **是**（`allocate` 契约、S4 并发/超量、去重键、V4 取消级联） | 是 | 已结案（研究 §2.3） | TS-2/TS-5；只建 `fifo/fefo/lifo` + `prefer_full_hu/clear_location`，不建策略表与规则引擎 |
+| B2 派工包动作 | 是（轻量：动作/执行人读时合并/EX-23） | 是 | 否 | R4/B3 审计项 |
+| B3 非移动类结果 | **是**（每 kind 结果契约 + 事务映射） | 是 | 否 | TS-3/TS-4/AC-07；盘点若上审批流再补研究 |
+| B4 异常→案 | **是**（case_type 种子、动作+执行器、去重唯一、关闭→状态映射） | 是 | 否 | `research-task-exception-case` 已给规则 |
+| B5 `pack_spec` | 是（P2，归主数据册） | 是 | 已结案（研究 §2.2） | G5；容器/嵌套复用现状，补 `pack_spec`+`pack_spec_line`；自动选箱/3D/SSCC 归 P3 |
+| C1–C6 运输执行 | **是**（P2 前整章） | 是 | 已结案（V-3，研究 §2.1） | `research-transport-execution-vendors` 已覆盖 |
+| D1/D2 生产报工 | **是**（output/倒冲/序列/回链 G3/G6） | 是 | 已结案（TS-6/V-2/V-3） | `flushing_principle` P2 落地，前置为线边移动任务（研究 §2.1） |
+| D3 `service_visit` | 否 | 是（profile 一行 + `wo_pair`） | 否 | P2 |
+| D4 采集 / 检验 | 是（轻量结果契约） | 是 | 否 | 结果落 `measurement_record` |
+| D5 资产作业 | 是（`asset_task` 字段） | 是 | 否 | 资产研究已完成 |
+| D6 `deps` | 是（P3 启用时） | 否 | 否 | P3 |
+| TS-8 序列号 | 是（补充章节） | 是（`inventory_transaction_serial` 迁移） | 否 | P1，阻 `serial_tracked` 物料 |
+| TS-9 移动端契约 | 是（一页） | 是 | 否 | 服务端权威，字段进 A12 |
+| M6 按仓启用 | 是（3 行设计决策） | 是 | 否 | 配置层，非产品差异 |
+
+**建议顺序**
+
+1. **P1.5 批一**：TS-8 → TS-9 → B1 spec → A10 / A15 → B2（含 §14.9-1/6/7）→ M6 按仓。
+2. **P1.5 批二**：B3（`count` 先行）→ B4。
+3. **P1**：D1/D2 spec + 实现 → D4。
+4. **P2 启动前**：C 系列 spec（引用 V-3 结论，研究 §2.1）→ B5（按研究 §2.2，`pack_spec` 归主数据册）→ D5 → D6。
+
+**验收联动**：AC-04 / AC-06 / AC-07 随 B1/B3 才可测；AC-09 / AC-10 / AC-11 的"最小批次"已随 A8/A9 完成。
 

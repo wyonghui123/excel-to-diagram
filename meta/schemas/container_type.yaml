@@ -1,0 +1,431 @@
+# 容器类型主数据 (container_type) — 主数据 P1 · 物理容器模板
+# 依据: docs/specs/spec-wms-masterdata-foundation-impl-2026-11-23.md §4.5 / MD-22
+# 定位: 托盘 / 纸箱 / 料箱 / 集装箱等物理容器的规格模板（尺寸 / 自重 / 承重 / 容积），
+#       被 handling_unit（实物容器）与 location_class_container_type（库位允许的容器）引用。
+# 边界:
+#   - category 与 handling_unit.hu_type 同值域（守卫 container_type_matches_hu_type 兜底 MD-22）
+#   - 只描述「类型」，不维护容器个体状态 / 所在库位（那是 handling_unit）
+#   - 不建 org_id：容器类型是跨组织共用的物理规格
+
+id: container_type
+name: 容器类型
+table_name: container_types
+description: 物理容器规格模板（类别 / 尺寸 / 自重 / 承重 / 容积）
+display_name_field: name
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 容器类型
+  category: core_entity
+  business_key: [code]
+  display_name_field: name
+  aliases:
+    - 容器类型
+    - 托盘类型
+    - 料箱类型
+    - Container Type
+
+deletion_policy:
+  mode: restrict
+  restrict_on:
+    - table: handling_units
+      foreign_key: container_type_id
+      message: 该容器类型已被实物容器引用，请先调整容器后再删除
+    - table: location_class_container_types
+      foreign_key: container_type_id
+      message: 该容器类型仍被库位分类引用，请先解除限制后再删除
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+  associate:
+    enabled: true
+  dissociate:
+    enabled: true
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: code
+    name: 类型编码
+    type: string
+    db_column: code
+    required: true
+    unique: true
+    max_length: 30
+    pattern: "^[A-Za-z][A-Za-z0-9_]*$"
+    description: 容器类型唯一编码（如 PLT_1200 / CTN_S）
+    semantics:
+      meaning: 容器类型业务编码
+      business_key: true
+      immutable: true
+      data_category: code
+    ui:
+      widget: input
+
+  - id: name
+    name: 类型名称
+    type: string
+    db_column: name
+    required: true
+    max_length: 60
+    description: 容器类型显示名称
+    semantics:
+      meaning: 容器类型显示名称
+      display_name: true
+      data_category: text
+    ui:
+      widget: input
+
+  - id: category
+    name: 容器类别
+    type: string
+    db_column: category
+    required: true
+    default: carton
+    description: 与 handling_unit.hu_type 同值域（pallet/carton/bin/container/other）
+    enum_values:
+      - value: pallet
+        label: 托盘
+        category: pallet
+      - value: carton
+        label: 纸箱
+        category: carton
+        is_initial: true
+      - value: bin
+        label: 料箱
+        category: bin
+      - value: container
+        label: 集装箱
+        category: container
+      - value: other
+        label: 其他
+        category: other
+    semantics:
+      meaning: 容器大类（用于与实物容器类型对齐）
+      filterable: true
+      filter_type: enum
+      filter_label: 容器类别
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: length
+    name: 长
+    type: number
+    db_column: length
+    nullable: true
+    description: 外廓长度
+    constraints:
+      - type: numeric_range
+        gte: 0
+    semantics:
+      meaning: 外廓长度
+    ui:
+      widget: input
+      unit_hint: 长度
+
+  - id: width
+    name: 宽
+    type: number
+    db_column: width
+    nullable: true
+    description: 外廓宽度
+    constraints:
+      - type: numeric_range
+        gte: 0
+    semantics:
+      meaning: 外廓宽度
+    ui:
+      widget: input
+      unit_hint: 长度
+
+  - id: height
+    name: 高
+    type: number
+    db_column: height
+    nullable: true
+    description: 外廓高度
+    constraints:
+      - type: numeric_range
+        gte: 0
+    semantics:
+      meaning: 外廓高度
+    ui:
+      widget: input
+      unit_hint: 长度
+
+  - id: dimension_uom_id
+    name: 尺寸单位
+    type: integer
+    db_column: dimension_uom_id
+    nullable: true
+    description: 长宽高的计量单位
+    semantics:
+      meaning: 尺寸计量单位
+    ui:
+      widget: select
+
+  - id: tare_weight
+    name: 自重
+    type: number
+    db_column: tare_weight
+    nullable: true
+    description: 空容器自重
+    constraints:
+      - type: numeric_range
+        gte: 0
+    semantics:
+      meaning: 空容器自重
+    ui:
+      widget: input
+      unit_hint: 重量
+
+  - id: weight_uom_id
+    name: 重量单位
+    type: integer
+    db_column: weight_uom_id
+    nullable: true
+    description: 自重 / 承重的计量单位
+    semantics:
+      meaning: 重量计量单位
+    ui:
+      widget: select
+
+  - id: max_weight
+    name: 承重上限
+    type: number
+    db_column: max_weight
+    nullable: true
+    description: 容器允许承载的净重上限
+    constraints:
+      - type: numeric_range
+        gte: 0
+    semantics:
+      meaning: 容器承重上限
+    ui:
+      widget: input
+      unit_hint: 重量
+
+  - id: volume
+    name: 容积
+    type: number
+    db_column: volume
+    nullable: true
+    description: 容器可用容积
+    constraints:
+      - type: numeric_range
+        gte: 0
+    semantics:
+      meaning: 容器容积
+    ui:
+      widget: input
+
+  - id: volume_uom_id
+    name: 容积单位
+    type: integer
+    db_column: volume_uom_id
+    nullable: true
+    description: 容积的计量单位
+    semantics:
+      meaning: 容积计量单位
+    ui:
+      widget: select
+
+  - id: stackable
+    name: 可堆叠
+    type: boolean
+    db_column: stackable
+    required: true
+    default: true
+    description: 是否允许上下堆叠
+    semantics:
+      meaning: 是否可堆叠
+    ui:
+      widget: switch
+
+  - id: is_reusable
+    name: 可周转
+    type: boolean
+    db_column: is_reusable
+    required: true
+    default: false
+    description: 是否可循环周转复用
+    semantics:
+      meaning: 是否可周转复用
+    ui:
+      widget: switch
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    default: active
+    description: 容器类型状态 active/inactive（生命周期 §5.4）
+    enum_values:
+      - value: active
+        label: 启用
+        color: success
+        category: active
+        is_initial: true
+      - value: inactive
+        label: 停用
+        color: info
+        category: inactive
+    semantics:
+      meaning: 容器类型启用状态
+      filterable: true
+      filter_type: enum
+      filter_label: 状态
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+transitions:
+  - action: activate
+    from: [inactive]
+    to: active
+  - action: deactivate
+    from: [active]
+    to: inactive
+
+rules:
+  - id: activate_container_type
+    name: 启用容器类型
+    type: state_transition
+    action_ref: activate
+    state_field: status
+    from_states: [inactive]
+    to_state: active
+    triggers: [before_update]
+    ui_hints:
+      label: 启用
+      icon: check_circle
+      confirm_message: "确定要启用此容器类型吗？"
+      highlight: true
+
+  - id: deactivate_container_type
+    name: 停用容器类型
+    type: state_transition
+    action_ref: deactivate
+    state_field: status
+    from_states: [active]
+    to_state: inactive
+    triggers: [before_update]
+    ui_hints:
+      label: 停用
+      icon: pause_circle
+      confirm_message: "确定要停用此容器类型吗？"
+
+indexes:
+  - fields: [code]
+    unique: true
+    name: idx_container_type_code
+  - fields: [category, status]
+    name: idx_container_type_category
+
+relations: []
+
+ui_view_config:
+  showChangeHistory: true
+  list:
+    detail_mode: drawer
+    title: 容器类型
+    description: 物理容器规格模板
+    columns:
+      - field: code
+        width: 150
+        sortable: true
+      - field: name
+        width: 200
+      - field: category
+        width: 120
+        filterable: true
+        filter_type: select
+      - field: stackable
+        width: 100
+      - field: is_reusable
+        width: 100
+      - field: status
+        width: 100
+        filterable: true
+        filter_type: select
+
+  form:
+    title: 容器类型
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [code, name]
+          - fields: [category, status]
+      - title: 外廓尺寸
+        columns:
+          - fields: [length, width, height]
+          - fields: [dimension_uom_id]
+      - title: 重量与容积
+        columns:
+          - fields: [tare_weight, weight_uom_id]
+          - fields: [max_weight, volume, volume_uom_id]
+      - title: 其他
+        columns:
+          - fields: [stackable, is_reusable]
+
+  detail:
+    layout: tabs
+    title: "{record.name} 详情"
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields: [code, name, category, status, stackable, is_reusable]
+      - id: capacity
+        label: 尺寸与承重
+        type: fields
+        fields: [length, width, height, dimension_uom_id, tare_weight,
+                 weight_uom_id, max_weight, volume, volume_uom_id]
+
+category_config:
+  create_permission: container_type:create
+  update_permission: container_type:update
+  delete_permission: container_type:delete
+  owner_auto_permission: false

@@ -3,7 +3,7 @@
 #
 # 定位: work_order 内部作业步骤（1:N，用于多次上门 / 多道处置）。
 #       与批次 4 的 tasks（跨单据编排节点）区分：本表一定消耗资源、
-#       按工单模板顺序执行，不参与跨单据依赖。
+#       按 seq 串行；任务 deps 由桥接物化（D-7），不参与跨单据依赖。
 #
 # 父字段: work_order_id（挂 work_orders，子表通过 work_order.yaml 的 child_sections 挂载）。
 # 唯一性: (work_order_id, seq) 唯一。
@@ -504,6 +504,11 @@ relations:
     target_field: id
     cardinality: N:1
     description: 所需技能引用（可空；真外键，restrict）
+
+guards:
+  # MD-G2：标准工序不可被工单直接引用
+  - name: work_order_operation_not_standard_operation
+    actions: [crud_create, crud_update]
 
 ui_view_config:
   skip_auto_menu: true

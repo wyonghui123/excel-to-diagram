@@ -1,0 +1,675 @@
+# 库位分类主数据 (location_class) — 主数据 P0 · 库位行为/容量模板
+# 依据: docs/specs/spec-wms-masterdata-foundation-impl-2026-11-23.md §4.2 / §1.4
+#       docs/specs/spec-wms-masterdata-foundation-2026-11-23.md §1.2（结构/行为/物理三层拆分）
+# 定位: bin 的行为分类（可存/可拣/可收/可发）+ 物理能力（容量/混存），1:N 挂到 location。
+# 边界:
+#   - 只挂 location_type='bin'（守卫 location_class_requires_bin 兜底）
+#   - 资格判定唯一权威是本文件的布尔字段；stocking_role 只做筛选（SOT-19 / MD-31）
+#   - 混存/容量全部物理列，禁止下沉 attribute_definition（弹性属性边界）
+
+id: location_class
+name: 库位分类
+table_name: location_classes
+description: 库位行为与物理能力分类模板（可存/可拣/可收/可发/容量/混存）
+display_name_field: name
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 库位分类
+  category: core_entity
+  business_key: [code]
+  display_name_field: name
+  aliases:
+    - 库位分类
+    - 储位类型
+    - Location Class
+    - location_class
+
+deletion_policy:
+  mode: restrict
+  restrict_on:
+    - table: locations
+      foreign_key: location_class_id
+      message: 该分类被库位引用，请先调整相关库位后再删除
+  cascade_delete: []
+
+org_scope:
+  mode: direct
+  field: org_id
+  write_check: true
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+  associate:
+    enabled: true
+  dissociate:
+    enabled: true
+
+guards:
+  # MD-21: 必须装箱的库位不允许负库存（hu_policy=required 与 allow_negative 互斥）
+  - name: location_class_policy_invariants
+    actions: [crud_create, crud_update]
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: code
+    name: 分类编码
+    type: string
+    db_column: code
+    required: true
+    unique: true
+    max_length: 30
+    pattern: "^[A-Za-z][A-Za-z0-9_]*$"
+    description: 库位分类唯一编码（如 PICK_FACE / RESERVE / STAGING）
+    semantics:
+      meaning: 库位分类业务编码
+      business_key: true
+      immutable: true
+      data_category: code
+    ui:
+      widget: input
+
+  - id: name
+    name: 分类名称
+    type: string
+    db_column: name
+    required: true
+    max_length: 60
+    description: 库位分类显示名称
+    semantics:
+      meaning: 库位分类显示名称
+      display_name: true
+      data_category: text
+    ui:
+      widget: input
+
+  - id: org_id
+    name: 库存组织
+    type: integer
+    db_column: org_id
+    nullable: true
+    description: 可空；空 = 平台模板，可被任意组织引用（仅可见范围，不是库存归属）
+    semantics:
+      meaning: 分类可见范围
+      display:
+        type: association
+        target_type: org
+        display_field: name
+        placeholder: "空 = 平台模板"
+    value_help:
+      source:
+        type: bo
+        target_bo: org
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+        display_format: "{code} {name}"
+    ui:
+      widget: select
+      relation: org
+      multiple: false
+      clearable: true
+
+  - id: is_storable
+    name: 允许存放
+    type: boolean
+    db_column: is_storable
+    required: true
+    default: true
+    description: 允许存放库存（资格判定唯一来源之一）
+    semantics:
+      meaning: 是否允许存放库存
+    ui:
+      widget: switch
+
+  - id: is_pickable
+    name: 允许拣货
+    type: boolean
+    db_column: is_pickable
+    required: true
+    default: false
+    description: 允许作为拣货来源
+    semantics:
+      meaning: 是否可作为拣货来源
+    ui:
+      widget: switch
+
+  - id: is_receiving
+    name: 允许收货
+    type: boolean
+    db_column: is_receiving
+    required: true
+    default: false
+    description: 收货暂存位（可过账收货）
+    semantics:
+      meaning: 是否允许收货过账
+    ui:
+      widget: switch
+
+  - id: is_staging
+    name: 发运暂存
+    type: boolean
+    db_column: is_staging
+    required: true
+    default: false
+    description: 发运暂存/打包位
+    semantics:
+      meaning: 是否作为发运暂存位
+    ui:
+      widget: switch
+
+  - id: hu_policy
+    name: 容器策略
+    type: string
+    db_column: hu_policy
+    required: true
+    default: optional
+    description: optional=容器/散货均可；required=只允许容器；forbidden=不允许容器
+    enum_values:
+      - value: optional
+        label: 均可
+        category: optional
+        is_initial: true
+      - value: required
+        label: 必须装箱
+        category: required
+      - value: forbidden
+        label: 禁止容器
+        category: forbidden
+    semantics:
+      meaning: 库位容器策略
+      filterable: true
+      filter_type: enum
+      filter_label: 容器策略
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: allow_negative
+    name: 允许负库存
+    type: boolean
+    db_column: allow_negative
+    required: true
+    default: false
+    description: 允许负库存；与 hu_policy=required 互斥（MD-21）
+    semantics:
+      meaning: 是否允许负库存
+    ui:
+      widget: switch
+
+  - id: allow_mixed_item
+    name: 允许混物料
+    type: boolean
+    db_column: allow_mixed_item
+    required: true
+    default: false
+    description: 允许同一库位存在多个物料
+    semantics:
+      meaning: 是否允许混物料
+    ui:
+      widget: switch
+
+  - id: allow_mixed_batch
+    name: 允许混批次
+    type: boolean
+    db_column: allow_mixed_batch
+    required: true
+    default: false
+    description: 允许同一库位存在多个批次
+    semantics:
+      meaning: 是否允许混批次
+    ui:
+      widget: switch
+
+  - id: allow_mixed_status
+    name: 允许混状态
+    type: boolean
+    db_column: allow_mixed_status
+    required: true
+    default: false
+    description: 允许同一库位存在多个库存状态
+    semantics:
+      meaning: 是否允许混库存状态
+    ui:
+      widget: switch
+
+  - id: prevent_multiple_owners
+    name: 禁止多货主
+    type: boolean
+    db_column: prevent_multiple_owners
+    required: true
+    default: false
+    description: 禁止同一库位存在多个货主
+    semantics:
+      meaning: 是否禁止多货主同置
+    ui:
+      widget: switch
+
+  - id: allow_mixed_org
+    name: 允许混组织
+    type: boolean
+    db_column: allow_mixed_org
+    required: true
+    default: false
+    description: 允许同库位多库存组织共存；开启要求库位 org_id 为空（MD-25）
+    semantics:
+      meaning: 是否允许混库存组织
+    ui:
+      widget: switch
+
+  - id: cycle_count_enabled
+    name: 可被盘点
+    type: boolean
+    db_column: cycle_count_enabled
+    required: true
+    default: true
+    description: 是否可被盘点模板选中
+    semantics:
+      meaning: 是否参与循环盘点
+    ui:
+      widget: switch
+
+  - id: max_hu_count
+    name: 最大容器数
+    type: integer
+    db_column: max_hu_count
+    nullable: true
+    description: 整箱仓最实用的容量上限（容器个数）
+    semantics:
+      meaning: 允许存放的容器数量上限
+    constraints:
+      - type: numeric_range
+        gte: 0
+    ui:
+      widget: input
+
+  - id: max_qty
+    name: 件数上限
+    type: number
+    db_column: max_qty
+    nullable: true
+    description: 仅单物料位有意义；混存位建议留空
+    semantics:
+      meaning: 允许存放的数量上限
+    constraints:
+      - type: numeric_range
+        gte: 0
+    ui:
+      widget: input
+
+  - id: max_qty_uom_id
+    name: 件数单位
+    type: integer
+    db_column: max_qty_uom_id
+    nullable: true
+    description: max_qty 的计量单位
+    semantics:
+      meaning: 件数上限单位
+    ui:
+      widget: select
+
+  - id: max_weight
+    name: 承重上限
+    type: number
+    db_column: max_weight
+    nullable: true
+    description: 库位承重上限
+    semantics:
+      meaning: 允许承载的重量上限
+    constraints:
+      - type: numeric_range
+        gte: 0
+    ui:
+      widget: input
+      unit_hint: 重量
+
+  - id: weight_uom_id
+    name: 承重单位
+    type: integer
+    db_column: weight_uom_id
+    nullable: true
+    description: max_weight 的计量单位
+    semantics:
+      meaning: 承重上限单位
+    ui:
+      widget: select
+
+  - id: storage_uom_id
+    name: 容量计量单位
+    type: integer
+    db_column: storage_uom_id
+    nullable: true
+    description: 容量计量单位（托/箱）
+    semantics:
+      meaning: 容量计量单位
+    ui:
+      widget: select
+
+  - id: volumetric_method
+    name: 容积计算方式
+    type: string
+    db_column: volumetric_method
+    required: true
+    default: fixed_volume
+    description: dimensions=按可用长宽高计算；fixed_volume=直接填可用容积
+    enum_values:
+      - value: dimensions
+        label: 按尺寸
+        category: dimensions
+      - value: fixed_volume
+        label: 固定容积
+        category: fixed_volume
+        is_initial: true
+    semantics:
+      meaning: 容积计算方式
+      filterable: true
+      filter_type: enum
+      filter_label: 容积方式
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: usable_height
+    name: 可用高
+    type: number
+    db_column: usable_height
+    nullable: true
+    description: 仅 volumetric_method=dimensions 时使用
+    semantics:
+      meaning: 可用高度
+    constraints:
+      - type: numeric_range
+        gte: 0
+    ui:
+      widget: input
+
+  - id: usable_width
+    name: 可用宽
+    type: number
+    db_column: usable_width
+    nullable: true
+    description: 仅 volumetric_method=dimensions 时使用
+    semantics:
+      meaning: 可用宽度
+    constraints:
+      - type: numeric_range
+        gte: 0
+    ui:
+      widget: input
+
+  - id: usable_depth
+    name: 可用深
+    type: number
+    db_column: usable_depth
+    nullable: true
+    description: 仅 volumetric_method=dimensions 时使用
+    semantics:
+      meaning: 可用深度
+    constraints:
+      - type: numeric_range
+        gte: 0
+    ui:
+      widget: input
+
+  - id: usable_volume
+    name: 可用容积
+    type: number
+    db_column: usable_volume
+    nullable: true
+    description: 仅 volumetric_method=fixed_volume 时使用
+    semantics:
+      meaning: 可用容积
+    constraints:
+      - type: numeric_range
+        gte: 0
+    ui:
+      widget: input
+
+  - id: pick_sequence
+    name: 默认拣货顺序
+    type: integer
+    db_column: pick_sequence
+    nullable: true
+    description: 同区内排序默认值；库位自身非空时优先（V-16）
+    semantics:
+      meaning: 默认拣货顺序
+    ui:
+      widget: input
+
+  - id: stocking_role
+    name: 存储角色
+    type: string
+    db_column: stocking_role
+    required: true
+    default: storage
+    description: storage/line_side/consignment/quarantine；Storage Location 过渡表达，只做筛选（SOT-19）
+    enum_values:
+      - value: storage
+        label: 存储
+        category: storage
+        is_initial: true
+      - value: line_side
+        label: 线边
+        category: line_side
+      - value: consignment
+        label: 寄售
+        category: consignment
+      - value: quarantine
+        label: 隔离
+        category: quarantine
+    semantics:
+      meaning: 库位在仓内的存储行为角色
+      filterable: true
+      filter_type: enum
+      filter_label: 存储角色
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    default: active
+    description: 分类状态 active/inactive（生命周期 §5.4）
+    enum_values:
+      - value: active
+        label: 启用
+        color: success
+        category: active
+        is_initial: true
+      - value: inactive
+        label: 停用
+        color: info
+        category: inactive
+    semantics:
+      meaning: 分类启用状态
+      filterable: true
+      filter_type: enum
+      filter_label: 状态
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: description
+    name: 描述
+    type: text
+    db_column: description
+    nullable: true
+    description: 分类说明
+    semantics:
+      meaning: 分类详细说明
+      searchable: true
+    ui:
+      widget: textarea
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+# 生命周期: 复用平台标准动作 activate / deactivate（蓝图 §5.4）
+transitions:
+  - action: activate
+    from: [inactive]
+    to: active
+  - action: deactivate
+    from: [active]
+    to: inactive
+
+rules:
+  - id: activate_location_class
+    name: 启用库位分类
+    type: state_transition
+    action_ref: activate
+    state_field: status
+    from_states: [inactive]
+    to_state: active
+    triggers: [before_update]
+    ui_hints:
+      label: 启用
+      icon: check_circle
+      confirm_message: "确定要启用此库位分类吗？"
+      highlight: true
+
+  - id: deactivate_location_class
+    name: 停用库位分类
+    type: state_transition
+    action_ref: deactivate
+    state_field: status
+    from_states: [active]
+    to_state: inactive
+    triggers: [before_update]
+    ui_hints:
+      label: 停用
+      icon: pause_circle
+      confirm_message: "确定要停用此库位分类吗？"
+
+indexes:
+  - fields: [code]
+    unique: true
+    name: idx_location_class_code
+  - fields: [status]
+    name: idx_location_class_status
+  - fields: [is_pickable, status]
+    name: idx_location_class_pickable
+  - fields: [stocking_role, status]
+    name: idx_location_class_stocking_role
+
+relations: []
+
+ui_view_config:
+  showChangeHistory: true
+  list:
+    detail_mode: drawer
+    title: 库位分类
+    description: 库位行为与容量模板
+    columns:
+      - field: name
+        width: 200
+      - field: code
+        width: 140
+        sortable: true
+      - field: stocking_role
+        width: 120
+        filterable: true
+        filter_type: select
+      - field: is_pickable
+        width: 100
+      - field: is_storable
+        width: 100
+      - field: status
+        width: 100
+        filterable: true
+        filter_type: select
+
+  # 三态之二：表单（缺失 → 抽屉零字段）
+  form:
+    title: 库位分类
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [code, name]
+          - fields: [org_id, stocking_role]
+          - fields: [status]
+      - title: 行为开关
+        columns:
+          - fields: [is_storable, is_pickable]
+          - fields: [is_receiving, is_staging]
+          - fields: [cycle_count_enabled]
+      - title: 容器与混放
+        columns:
+          - fields: [hu_policy, allow_negative]
+          - fields: [allow_mixed_item, allow_mixed_batch]
+          - fields: [allow_mixed_status, allow_mixed_org]
+          - fields: [prevent_multiple_owners]
+      - title: 容量
+        columns:
+          - fields: [volumetric_method, usable_volume]
+          - fields: [usable_height, usable_width, usable_depth]
+          - fields: [max_hu_count, max_qty, max_qty_uom_id]
+          - fields: [max_weight, weight_uom_id, storage_uom_id]
+          - fields: [pick_sequence]
+      - title: 其他
+        columns:
+          - fields: [description]
+
+  # 三态之三：详情（缺失 → 无字段分组 / 关联分区）
+  detail:
+    layout: tabs
+    title: "{record.name} 详情"
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields: [code, name, org_id, stocking_role, status, description]
+      - id: behavior
+        label: 行为与容量
+        type: fields
+        fields: [is_storable, is_pickable, is_receiving, is_staging,
+                 cycle_count_enabled, hu_policy, allow_negative,
+                 allow_mixed_item, allow_mixed_batch, allow_mixed_status,
+                 allow_mixed_org, prevent_multiple_owners, volumetric_method,
+                 usable_volume, usable_height, usable_width, usable_depth,
+                 max_hu_count, max_qty, max_qty_uom_id, max_weight,
+                 weight_uom_id, storage_uom_id, pick_sequence]
+
+category_config:
+  create_permission: location_class:create
+  update_permission: location_class:update
+  delete_permission: location_class:delete
+  owner_auto_permission: false

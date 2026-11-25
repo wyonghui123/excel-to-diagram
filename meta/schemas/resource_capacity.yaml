@@ -419,6 +419,14 @@ relations:
     cardinality: N:1
     description: 产能单位引用（可空；真外键）
 
+guards:
+  # MD-G9：效率 1–100；24 小时可用时不得填每日小时数
+  - name: resource_capacity_availability_consistency
+    actions: [crud_create, crud_update]
+  # MD-G11：同资源同产能类别的有效期不得重叠
+  - name: resource_capacity_no_overlap
+    actions: [crud_create, crud_update]
+
 ui_view_config:
   # 菜单由迁移 v176 手工声明（挂 master-data），不让自动生成器产出孤儿行
   skip_auto_menu: true

@@ -569,6 +569,14 @@ relations:
     cardinality: N:1
     description: 路线序列引用（可空；空 = 标准序列；真外键）
 
+guards:
+  # MD-G3：仍引用标准工序时来源必须为标准工序
+  - name: work_definition_operation_referenced_source_valid
+    actions: [crud_create, crud_update]
+  # MD-G4：报工点与自动过账互斥
+  - name: work_definition_operation_count_point_exclusive
+    actions: [crud_create, crud_update]
+
 ui_view_config:
   # 菜单由迁移 v176 手工声明（挂 master-data），不让自动生成器产出孤儿行
   skip_auto_menu: true

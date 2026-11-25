@@ -59,6 +59,7 @@ STATUS_EXPIRED = 'expired'
 ACTIVE_STATUSES = (STATUS_OPEN, STATUS_PARTIALLY_FULFILLED)
 
 DEMAND_WORK_ORDER_COMPONENT = 'work_order_component'
+DEMAND_WAVE_LINE = 'wave_line'
 WO_SOURCE_TYPE = 'work_order'
 WO_COMPONENT_KEY_PREFIX = 'WO-COMP'
 #: 工单进入这两个终态后不再需要投料，组件承诺全部释放
@@ -79,6 +80,8 @@ DEMAND_QTY_SOURCES = {
     'sales_order_line': ('sales_order_lines', 'qty'),
     DEMAND_WORK_ORDER_COMPONENT: ('work_order_components', 'qty_required'),
     DEMAND_SERVICE_ORDER: ('service_request_lines', 'qty'),
+    # A5/B1：波次需求行按 qty_requested 设上限，防止跨次分配超量（S4）
+    DEMAND_WAVE_LINE: ('wave_lines', 'qty_requested'),
 }
 
 #: 需求量必须按行解析的节点类型（demand_line_id 缺失时不猜）
@@ -158,6 +161,13 @@ class InventoryReservationService:
         except Exception:
             return False
 
+    def _column_exists(self, table: str, column: str) -> bool:
+        try:
+            rows = self.ds.query('PRAGMA table_info(%s)' % table)
+        except Exception:
+            return False
+        return any(row.get('name') == column for row in rows)
+
     # ------------------------------------------------------------------
     # 创建
     # ------------------------------------------------------------------
@@ -218,31 +228,43 @@ class InventoryReservationService:
 
         reservation_no = next_document_no(
             self.ds, SEQUENCE_CODE, default_pattern=DEFAULT_PATTERN)
+        columns = [
+            'reservation_no', 'org_id', 'item_id', 'uom_id',
+            'demand_object_type', 'demand_object_id', 'demand_line_id',
+            'location_id', 'batch_id', 'stock_segment_type', 'project_id',
+            'project_task_id', 'sales_order_line_id', 'owner_party_id',
+            'qty_reserved', 'qty_fulfilled', 'peg_type', 'status',
+            'valid_from', 'valid_to', 'source_doc_type', 'source_doc_id',
+            'source_line_id', 'reservation_key', 'remark', 'created_by',
+            'created_at', 'updated_by', 'updated_at',
+        ]
+        values = [
+            reservation_no, org_id, item_id, uom_id, demand_type,
+            demand_id, _to_int(data.get('demand_line_id')),
+            _to_int(data.get('location_id')) or None,
+            _to_int(data.get('batch_id')) or None,
+            segment['stock_segment_type'], segment['project_id'],
+            segment['project_task_id'], segment['sales_order_line_id'],
+            segment['owner_party_id'], qty, 0, peg_type, STATUS_OPEN,
+            data.get('valid_from'), data.get('valid_to'),
+            data.get('source_doc_type'),
+            _to_int(data.get('source_doc_id')) or None,
+            _to_int(data.get('source_line_id')) or None,
+            key, data.get('remark'), data.get('created_by'), _now(),
+            data.get('created_by'), _now(),
+        ]
+        # A5/B1：波次归属唯一落点（列由 v367 迁移加入，旧库缺列时跳过）
+        wave_line_id = _to_int(data.get('wave_line_id'))
+        if wave_line_id and self._column_exists(RESERVATION_TABLE,
+                                                'wave_line_id'):
+            columns.append('wave_line_id')
+            values.append(wave_line_id)
         with self.ds.transaction():
             cursor = self.ds.execute(
-                'INSERT INTO %s (reservation_no, org_id, item_id, uom_id, '
-                'demand_object_type, demand_object_id, demand_line_id, '
-                'location_id, batch_id, stock_segment_type, project_id, '
-                'project_task_id, sales_order_line_id, owner_party_id, '
-                'qty_reserved, qty_fulfilled, peg_type, status, valid_from, '
-                'valid_to, source_doc_type, source_doc_id, source_line_id, '
-                'reservation_key, remark, created_by, created_at, '
-                'updated_by, updated_at) '
-                'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, '
-                '?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)' % RESERVATION_TABLE,
-                [reservation_no, org_id, item_id, uom_id, demand_type,
-                 demand_id, _to_int(data.get('demand_line_id')),
-                 _to_int(data.get('location_id')) or None,
-                 _to_int(data.get('batch_id')) or None,
-                 segment['stock_segment_type'], segment['project_id'],
-                 segment['project_task_id'], segment['sales_order_line_id'],
-                 segment['owner_party_id'], qty, peg_type, STATUS_OPEN,
-                 data.get('valid_from'), data.get('valid_to'),
-                 data.get('source_doc_type'),
-                 _to_int(data.get('source_doc_id')) or None,
-                 _to_int(data.get('source_line_id')) or None,
-                 key, data.get('remark'), data.get('created_by'), _now(),
-                 data.get('created_by'), _now()])
+                'INSERT INTO %s (%s) VALUES (%s)'
+                % (RESERVATION_TABLE, ', '.join(columns),
+                   ', '.join('?' for _ in columns)),
+                values)
             reservation_id = cursor.lastrowid
             self._rebuild_projection(org_id)
 

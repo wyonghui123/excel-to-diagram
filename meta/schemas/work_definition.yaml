@@ -476,6 +476,11 @@ relations:
     cardinality: N:1
     description: 配方基准单位引用（可空；真外键）
 
+guards:
+  # MD-G1：标准工序无物料；工艺路线必须有物料
+  - name: work_definition_kind_item_consistency
+    actions: [crud_create, crud_update]
+
 ui_view_config:
   # 菜单由迁移 v176 手工声明（挂 master-data），不让自动生成器产出孤儿行
   skip_auto_menu: true

@@ -1,0 +1,337 @@
+# 时效服务 (transport_service) — 运输域 P1 · Stage B
+# 依据: docs/specs/spec-transport-foundation-p1-2026-11-24.md §2.5
+# 定位: 轻量时效档（在途天数/小时、截单时间、取件日历）；不做 OTM 式算法引擎。
+# 边界: 不存运价；lane 可引用它，也可为空（未定档）。
+
+id: transport_service
+name: 时效服务
+table_name: transport_services
+description: 运输时效档（在途时长、截单时间、取件日历）
+display_name_field: name
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 运输时效服务
+  category: core_entity
+  business_key: [code]
+  aliases:
+    - 时效服务
+    - 服务等级
+    - Service Level
+    - Transit Service
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+guards:
+  # 承运商非空时，必须已在 carrier_transport_modes 声明该方式
+  - name: carrier_transport_mode_supported
+    actions: [crud_create, crud_update]
+  # 时长与截单时间格式
+  - name: transport_service_transit_valid
+    actions: [crud_create, crud_update]
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: code
+    name: 编码
+    type: string
+    db_column: code
+    required: true
+    unique: true
+    max_length: 30
+    description: 时效服务编码（STD / EXP / NEXT_DAY）
+    semantics:
+      meaning: 时效服务编码
+      data_category: code
+      searchable: true
+    ui:
+      widget: input
+
+  - id: name
+    name: 名称
+    type: string
+    db_column: name
+    required: true
+    max_length: 60
+    description: 时效服务名称
+    semantics:
+      meaning: 时效服务名称
+      searchable: true
+    ui:
+      widget: input
+
+  - id: transport_mode_id
+    name: 运输方式
+    type: integer
+    db_column: transport_mode_id
+    required: true
+    description: 适用的运输方式
+    semantics:
+      meaning: 运输方式
+      display:
+        type: association
+        target_type: transport_mode
+        display_field: name
+    ui:
+      widget: select
+      relation: transport_mode
+
+  - id: carrier_id
+    name: 承运商
+    type: integer
+    db_column: carrier_id
+    nullable: true
+    description: 绑定的承运商；为空表示通用时效档
+    semantics:
+      meaning: 承运商
+      display:
+        type: association
+        target_type: carrier
+        display_field: code
+    ui:
+      widget: select
+      relation: carrier
+      clearable: true
+
+  - id: transit_days
+    name: 在途天数
+    type: integer
+    db_column: transit_days
+    required: true
+    default: 0
+    description: 计划在途天数（≥ 0）
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 0
+    semantics:
+      meaning: 在途天数
+    ui:
+      widget: number
+
+  - id: transit_hours
+    name: 在途小时
+    type: integer
+    db_column: transit_hours
+    nullable: true
+    description: 补足当天内时效（0–23）
+    constraints:
+      - type: numeric_range
+        gte: 0
+        lte: 23
+        decimal_places: 0
+    semantics:
+      meaning: 在途小时
+    ui:
+      widget: number
+
+  - id: cutoff_time
+    name: 截单时间
+    type: string
+    db_column: cutoff_time
+    nullable: true
+    max_length: 5
+    description: 当日截单时间，格式 HH:MM
+    semantics:
+      meaning: 截单时间
+    ui:
+      widget: input
+
+  - id: calendar_id
+    name: 取件日历
+    type: integer
+    db_column: calendar_id
+    nullable: true
+    description: 承运商取件窗与作业日
+    semantics:
+      meaning: 取件日历
+      display:
+        type: association
+        target_type: calendar
+        display_field: name
+    ui:
+      widget: select
+      relation: calendar
+      clearable: true
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    default: active
+    description: 启用状态 active / inactive
+    enum_values:
+      - value: active
+        label: 启用
+        color: success
+        category: active
+      - value: inactive
+        label: 停用
+        color: info
+        category: inactive
+    semantics:
+      meaning: 时效服务状态
+      filterable: true
+      filter_type: enum
+      filter_label: 状态
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: description
+    name: 说明
+    type: string
+    db_column: description
+    nullable: true
+    max_length: 255
+    description: 补充说明
+    semantics:
+      meaning: 时效服务说明
+      data_category: text
+    ui:
+      widget: input
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [code]
+    unique: true
+    name: uq_transport_service_code
+  - fields: [transport_mode_id]
+    name: idx_ts_mode
+  - fields: [carrier_id]
+    name: idx_ts_carrier
+
+relations:
+  - id: transport_service_to_mode
+    name: 运输方式
+    type: reference
+    target: transport_mode
+    source_field: transport_mode_id
+    target_field: id
+    cardinality: N:1
+    description: 运输方式引用（真外键）
+  - id: transport_service_to_carrier
+    name: 承运商
+    type: reference
+    target: carrier
+    source_field: carrier_id
+    target_field: id
+    cardinality: N:1
+    description: 承运商引用（真外键，可空）
+  - id: transport_service_to_calendar
+    name: 取件日历
+    type: reference
+    target: calendar
+    source_field: calendar_id
+    target_field: id
+    cardinality: N:1
+    description: 取件日历引用（真外键，可空）
+
+ui_view_config:
+  list:
+    detail_mode: drawer
+    title: 时效服务
+    columns:
+      - field: code
+        width: 120
+        sortable: true
+      - field: name
+        width: 160
+      - field: transport_mode_id
+        width: 130
+        render_as: association
+        target_type: transport_mode
+        display_field: name
+      - field: transit_days
+        width: 100
+      - field: cutoff_time
+        width: 100
+      - field: status
+        width: 90
+        filterable: true
+        filter_type: select
+    defaultSort:
+      field: code
+      order: asc
+    actions:
+      - id: create
+        label: 新建时效服务
+        icon: plus
+        type: primary
+        permission: transport_service:create
+  form:
+    title: 时效服务
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [code, name]
+          - fields: [transport_mode_id, carrier_id]
+      - title: 时效定义
+        columns:
+          - fields: [transit_days, transit_hours]
+          - fields: [cutoff_time, calendar_id]
+      - title: 状态与说明
+        columns:
+          - fields: [status]
+          - fields: [description]
+  detail:
+    layout: tabs
+    title: "{record.name} 详情"
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields: [code, name, transport_mode_id, carrier_id,
+                 transit_days, transit_hours, cutoff_time,
+                 calendar_id, status, description]
+
+category_config:
+  create_permission: transport_service:create
+  update_permission: transport_service:update
+  delete_permission: transport_service:delete
+  owner_auto_permission: false

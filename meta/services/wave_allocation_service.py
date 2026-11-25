@@ -1,0 +1,383 @@
+# -*- coding: utf-8 -*-
+"""波次分配服务（B1）：需求行 → 预留 → 拣货任务。
+
+依据:
+  - docs/specs/spec-wms-work-execution-impl-2026-11-23.md §2.5 / SOT-E6 / SOT-E8
+  - docs/specs/tasks-wms-work-execution-2026-11-25.md B1（走势 §2.3 研究结论）
+
+口径:
+  · 分配结果唯一落点 = `inventory_reservation.wave_line_id`（SOT-E6）；
+    `wave_line` 不存分配量，分配进度读时聚合。
+  · `allocate` 只写预留与任务：不写库存事务、不改 `wave.status`。
+  · 去重键 `(doc_type, doc_id, line_id, event_key)` → `task.origin_key`；
+    重复 allocate 只补足缺口，不重复建任务。
+  · 波次任务不得写 `task.doc_ref`（EX-17）；来源经预留追溯。
+  · 选货策略（研究 §2.3）：内建 `fefo / fifo / lifo`，不建策略表。
+"""
+import uuid
+from datetime import datetime
+from typing import Any, Dict, List, Optional
+
+from meta.services.inventory_guard_service import InventoryError
+from meta.services.inventory_reservation_service import (
+    InventoryReservationService,
+)
+
+FEATURE_FLAG = 'ENABLE_WMS_WORK_EXECUTION'
+TASK_KIND_PICK = 'wms_pick'
+TASK_TYPE = 'story'
+DEMAND_WAVE_LINE = 'wave_line'
+ALLOCATABLE_STATUSES = ('released', 'in_progress')
+POLICIES = ('fefo', 'fifo', 'lifo')
+DEFAULT_POLICY = 'fefo'
+#: 计入「已分配」的预留状态（cancelled / expired 不占需求）
+OCCUPYING_STATUSES = ('open', 'partially_fulfilled', 'fulfilled', 'closed')
+
+DEFAULT_TO_LOCATION_REQUIRED = 'WAVE_TO_LOCATION_REQUIRED'
+WAVE_TO_LOCATION_SAME = 'WAVE_TO_LOCATION_SAME'
+WAVE_STATUS_INVALID = 'WAVE_STATUS_INVALID'
+WAVE_NOT_FOUND = 'WAVE_NOT_FOUND'
+WAVE_ORG_REQUIRED = 'WAVE_ORG_REQUIRED'
+WAVE_ITEM_UOM_MISSING = 'WAVE_ITEM_UOM_MISSING'
+WAVE_POLICY_INVALID = 'WAVE_POLICY_INVALID'
+
+
+def _now() -> str:
+    return datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+
+
+def _to_int(value: Any) -> int:
+    if value is None or value == '':
+        return 0
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return 0
+
+
+def _num(value: Any) -> float:
+    if value is None or value == '':
+        return 0.0
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+class WaveAllocationService:
+    """把波次需求行按策略分配为预留 + 拣货任务。"""
+
+    def __init__(self, data_source, reservation_service=None):
+        self.ds = data_source
+        self.reservations = reservation_service \
+            or InventoryReservationService(data_source)
+
+    # ------------------------------------------------------------------
+    # 入口
+    # ------------------------------------------------------------------
+    def allocate_wave(self, wave_id: Any,
+                      payload: Optional[Dict[str, Any]] = None,
+                      actor: Optional[str] = None) -> Dict[str, Any]:
+        """按需求行分配库存并生成拣货任务（幂等）。"""
+        data = dict(payload or {})
+        policy = str(data.get('policy') or DEFAULT_POLICY).strip().lower()
+        if policy not in POLICIES:
+            raise InventoryError(
+                WAVE_POLICY_INVALID, '不支持的分配策略: %s' % policy,
+                {'policy': policy, 'allowed': list(POLICIES)})
+
+        wave = self._load_wave(wave_id)
+        if str(wave.get('status') or '') not in ALLOCATABLE_STATUSES:
+            raise InventoryError(
+                WAVE_STATUS_INVALID, '波次 %s 处于 %s，不可分配'
+                % (wave.get('id'), wave.get('status')),
+                {'wave_id': wave.get('id'), 'status': wave.get('status')})
+        org_id = _to_int(wave.get('org_id'))
+        if not org_id:
+            raise InventoryError(
+                WAVE_ORG_REQUIRED, '波次缺少组织，无法确定库存范围',
+                {'wave_id': wave.get('id')})
+
+        to_location_id = _to_int(data.get('to_location_id')) \
+            or self._default_staging_location(org_id)
+        if not to_location_id:
+            raise InventoryError(
+                DEFAULT_TO_LOCATION_REQUIRED,
+                '波次分配缺少拣货目标库位（暂存位），且组织内无暂存库位',
+                {'wave_id': wave.get('id'), 'org_id': org_id})
+
+        results = []
+        with self.ds.transaction():
+            for line in self._load_lines(wave.get('id')):
+                results.append(self._allocate_line(
+                    wave, line, org_id, to_location_id, policy, actor))
+
+        created_tasks = sum(item['created_tasks'] for item in results)
+        allocated = round(sum(item['allocated_now'] for item in results), 6)
+        return {
+            'wave_id': wave.get('id'),
+            'wave_status': wave.get('status'),
+            'policy': policy,
+            'to_location_id': to_location_id,
+            'created_tasks': created_tasks,
+            'allocated_qty': allocated,
+            'lines': results,
+        }
+
+    # ------------------------------------------------------------------
+    # 单行分配
+    # ------------------------------------------------------------------
+    def _allocate_line(self, wave: Dict[str, Any], line: Dict[str, Any],
+                       org_id: int, to_location_id: int, policy: str,
+                       actor: Optional[str]) -> Dict[str, Any]:
+        line_id = _to_int(line.get('id'))
+        requested = _num(line.get('qty_requested'))
+        allocated_total = self._allocated_qty(line_id)
+        remaining = requested - allocated_total
+        summary = {
+            'wave_line_id': line_id,
+            'item_id': _to_int(line.get('item_id')),
+            'requested': requested,
+            'allocated_total': allocated_total,
+            'allocated_now': 0.0,
+            'shortage': max(remaining, 0.0),
+            'created_reservations': 0,
+            'created_tasks': 0,
+            'reservation_ids': [],
+            'task_ids': [],
+        }
+        if remaining <= 1e-9:
+            return summary
+
+        item_id = _to_int(line.get('item_id'))
+        uom_id = self._base_uom(item_id)
+        if not uom_id:
+            raise InventoryError(
+                WAVE_ITEM_UOM_MISSING, '物料缺少基本单位，无法生成拣货任务',
+                {'wave_line_id': line_id, 'item_id': item_id})
+
+        allocated_now = 0.0
+        for candidate in self._candidate_balances(org_id, item_id, policy):
+            if remaining <= 1e-9:
+                break
+            available = (_num(candidate.get('qty_on_hand'))
+                         - _num(candidate.get('qty_reserved')))
+            if available <= 1e-9:
+                continue
+            from_location_id = _to_int(candidate.get('location_id'))
+            if from_location_id == to_location_id:
+                raise InventoryError(
+                    WAVE_TO_LOCATION_SAME, '源库位与目标库位不能相同',
+                    {'wave_line_id': line_id,
+                     'location_id': from_location_id})
+            batch_id = _to_int(candidate.get('batch_id'))
+            take = min(available, remaining)
+            key = self._reservation_key(wave.get('id'), line_id,
+                                        from_location_id, batch_id)
+            existing = self._reserved_qty_by_key(key)
+            payload = {
+                'reservation_key': key,
+                'org_id': org_id,
+                'item_id': item_id,
+                'uom_id': uom_id,
+                'location_id': from_location_id,
+                'batch_id': batch_id or None,
+                'qty_reserved': existing + take,
+                'peg_type': 'soft',
+                'stock_segment_type': 'owned',
+                'project_id': 0,
+                'project_task_id': 0,
+                'sales_order_line_id': 0,
+                'owner_party_id': 0,
+                'demand_object_type': DEMAND_WAVE_LINE,
+                'demand_object_id': line_id,
+                'demand_line_id': line_id,
+                'wave_line_id': line_id,
+                'source_doc_type': 'wave',
+                'source_doc_id': _to_int(wave.get('id')),
+                'source_line_id': line_id,
+                'created_by': actor,
+            }
+            result = self.reservations.sync_reservation(payload)
+            reservation = result.get('reservation') or {}
+            reservation_id = _to_int(reservation.get('id'))
+            if result.get('created'):
+                summary['created_reservations'] += 1
+            reservation_qty = _num(reservation.get('qty_reserved')) or take
+            task_id, created = self._ensure_task(
+                wave, line, candidate, reservation_id, reservation_qty,
+                to_location_id, uom_id, key, actor)
+            if created:
+                summary['created_tasks'] += 1
+            summary['reservation_ids'].append(reservation_id)
+            summary['task_ids'].append(task_id)
+            remaining -= take
+            allocated_total += take
+            allocated_now += take
+
+        summary['allocated_total'] = round(allocated_total, 6)
+        summary['allocated_now'] = round(allocated_now, 6)
+        summary['shortage'] = round(max(remaining, 0.0), 6)
+        return summary
+
+    # ------------------------------------------------------------------
+    # 任务
+    # ------------------------------------------------------------------
+    def _ensure_task(self, wave: Dict[str, Any], line: Dict[str, Any],
+                     candidate: Dict[str, Any], reservation_id: int,
+                     qty: float, to_location_id: int, uom_id: int,
+                     origin_key: str, actor: Optional[str]):
+        """按 origin_key 幂等建 task + warehouse_task；已存在则跳过。"""
+        existing = self.ds.query(
+            'SELECT id FROM tasks WHERE origin_key = ?', [origin_key])
+        if existing:
+            return existing[0]['id'], False
+
+        task_id = uuid.uuid4().hex
+        now = _now()
+        item_id = _to_int(line.get('item_id'))
+        batch_id = _to_int(candidate.get('batch_id'))
+        # EX-17：波次任务经预留取来源，不写 doc_ref
+        self.ds.execute(
+            'INSERT INTO tasks (id, title, type, status, priority, '
+            'executor_type, task_kind, origin_key, created_by, created_at, '
+            'updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+            [task_id, '波次 %s 行 %s 拣货' % (wave.get('wave_no'),
+                                             line.get('line_no')),
+             TASK_TYPE, 'ready', 'P2', 'human', TASK_KIND_PICK, origin_key,
+             actor, now, now])
+        self.ds.execute(
+            'INSERT INTO warehouse_tasks (task_id, from_location_id, '
+            'to_location_id, item_id, uom_id, qty, base_qty, batch_id, '
+            'stock_status, reservation_id, wave_id, wave_line_id, created_at) '
+            'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+            [task_id, _to_int(candidate.get('location_id')), to_location_id,
+             item_id, uom_id, qty, qty, batch_id or None,
+             candidate.get('stock_status') or 'unrestricted',
+             reservation_id or None, _to_int(wave.get('id')),
+             _to_int(line.get('id')), now])
+        return task_id, True
+
+    # ------------------------------------------------------------------
+    # 选货
+    # ------------------------------------------------------------------
+    def _candidate_balances(self, org_id: int, item_id: int,
+                            policy: str) -> List[Dict[str, Any]]:
+        """按策略取可拣余额；只读，不写。"""
+        select = ['b.location_id', 'b.batch_id', 'b.stock_status',
+                  'b.qty_on_hand', 'b.qty_reserved']
+        joins = ['LEFT JOIN batches bt ON bt.id = b.batch_id']
+        where = ["b.org_id = ?", 'b.item_id = ?',
+                 "b.stock_status = 'unrestricted'",
+                 'b.qty_on_hand - b.qty_reserved > 0',
+                 "b.stock_segment_type = 'owned'",
+                 'b.project_id = 0', 'b.project_task_id = 0',
+                 'b.sales_order_line_id = 0', 'b.owner_party_id = 0']
+        has_received = self._has_column('inventory_balances',
+                                        'first_received_date')
+        if has_received:
+            select.append('b.first_received_date')
+        if self._has_table('location_classes') \
+                and self._has_column('locations', 'location_class_id'):
+            joins.append('LEFT JOIN locations l ON l.id = b.location_id')
+            joins.append('LEFT JOIN location_classes lc '
+                         'ON lc.id = l.location_class_id')
+            if self._has_column('location_classes', 'is_pickable'):
+                where.append('(lc.id IS NULL OR lc.is_pickable = 1)')
+
+        order = self._order_clause(policy, has_received)
+        sql = ('SELECT %s FROM inventory_balances b %s WHERE %s ORDER BY %s'
+               % (', '.join(select), ' '.join(joins), ' AND '.join(where),
+                  order))
+        return self.ds.query(sql, [org_id, item_id])
+
+    @staticmethod
+    def _order_clause(policy: str, has_received: bool) -> str:
+        expiry_null = 'CASE WHEN bt.expiry_date IS NULL THEN 1 ELSE 0 END'
+        received_null = ('CASE WHEN b.first_received_date IS NULL '
+                         'THEN 1 ELSE 0 END')
+        tail = 'b.location_id, b.batch_id'
+        if policy == 'fifo' and has_received:
+            return '%s, b.first_received_date, %s, bt.expiry_date, %s' % (
+                received_null, expiry_null, tail)
+        if policy == 'lifo' and has_received:
+            return '%s, b.first_received_date DESC, %s' % (
+                received_null, tail)
+        if has_received:
+            return '%s, bt.expiry_date, %s, b.first_received_date, %s' % (
+                expiry_null, received_null, tail)
+        return '%s, bt.expiry_date, %s' % (expiry_null, tail)
+
+    # ------------------------------------------------------------------
+    # 读取 / 工具
+    # ------------------------------------------------------------------
+    def _load_wave(self, wave_id: Any) -> Dict[str, Any]:
+        rows = self.ds.query('SELECT * FROM waves WHERE id = ?',
+                             [_to_int(wave_id)])
+        if not rows:
+            raise InventoryError(WAVE_NOT_FOUND, '波次不存在',
+                                 {'wave_id': wave_id})
+        return rows[0]
+
+    def _load_lines(self, wave_id: Any) -> List[Dict[str, Any]]:
+        return self.ds.query(
+            'SELECT * FROM wave_lines WHERE wave_id = ? ORDER BY line_no, id',
+            [_to_int(wave_id)])
+
+    def _allocated_qty(self, wave_line_id: int) -> float:
+        rows = self.ds.query(
+            'SELECT COALESCE(SUM(qty_reserved), 0) AS total '
+            'FROM inventory_reservations WHERE wave_line_id = ? '
+            'AND status IN (%s)' % ', '.join('?' for _ in OCCUPYING_STATUSES),
+            [wave_line_id] + list(OCCUPYING_STATUSES))
+        return round(_num(rows[0].get('total')) if rows else 0.0, 6)
+
+    def _reserved_qty_by_key(self, key: str) -> float:
+        rows = self.ds.query(
+            'SELECT qty_reserved, status FROM inventory_reservations '
+            'WHERE reservation_key = ?', [key])
+        if not rows:
+            return 0.0
+        if str(rows[0].get('status') or '') not in OCCUPYING_STATUSES:
+            return 0.0
+        return _num(rows[0].get('qty_reserved'))
+
+    def _default_staging_location(self, org_id: int) -> int:
+        if not self._has_table('location_classes') \
+                or not self._has_column('locations', 'location_class_id'):
+            return 0
+        rows = self.ds.query(
+            'SELECT l.id FROM locations l JOIN location_classes lc '
+            'ON lc.id = l.location_class_id WHERE l.org_id = ? '
+            "AND lc.is_staging = 1 AND l.status = 'active' "
+            'ORDER BY l.id LIMIT 1', [org_id])
+        return _to_int(rows[0].get('id')) if rows else 0
+
+    def _base_uom(self, item_id: int) -> int:
+        try:
+            rows = self.ds.query('SELECT base_uom FROM items WHERE id = ?',
+                                 [item_id])
+        except Exception:  # noqa: BLE001 - 精简夹具无 items
+            return 0
+        return _to_int(rows[0].get('base_uom')) if rows else 0
+
+    @staticmethod
+    def _reservation_key(wave_id: Any, line_id: int, location_id: int,
+                         batch_id: int) -> str:
+        return 'wave:%s:line:%s:loc:%s:batch:%s' % (
+            _to_int(wave_id), line_id, location_id, batch_id)
+
+    def _has_table(self, name: str) -> bool:
+        try:
+            return bool(self.ds.query(
+                "SELECT name FROM sqlite_master WHERE type = 'table' "
+                'AND name = ?', [name]))
+        except Exception:  # noqa: BLE001
+            return False
+
+    def _has_column(self, table: str, column: str) -> bool:
+        try:
+            rows = self.ds.query('PRAGMA table_info(%s)' % table)
+        except Exception:  # noqa: BLE001
+            return False
+        return any(row.get('name') == column for row in rows)

@@ -347,6 +347,14 @@ relations:
     cardinality: N:1
     description: 单位引用（真外键）
 
+guards:
+  # MD-G5：工序号必须属于同一作业定义
+  - name: work_definition_item_requirement_operation_scope
+    actions: [crud_create, crud_update]
+  # MD-G6：临时物料必须指定工序号
+  - name: work_definition_item_requirement_adhoc_requires_operation
+    actions: [crud_create, crud_update]
+
 ui_view_config:
   skip_auto_menu: true
   list:

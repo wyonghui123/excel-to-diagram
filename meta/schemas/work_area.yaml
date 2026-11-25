@@ -1,0 +1,374 @@
+# 作业区主数据 (work_area) — 主数据 P1 · 仓内行为聚合
+# 依据: docs/specs/spec-wms-masterdata-foundation-impl-2026-11-23.md §4.6 / MD-27 / MD-28 / V-25
+#       docs/specs/research-sap-factory-masterdata-2026-11-24.md §8（SAP Activity Area / PSA 校准）
+# 定位: 一组库位按「作业动作」聚合（拣货 / 上架 / 补货 / 盘点 / 隔离 / 线边 / VAS / 暂存），
+#       是选路与派工的筛选口径，不是库存结构节点。
+# 边界:
+#   - 只挂单一 warehouse（必有 parent location 且 location_type='warehouse'），不扩到 site；
+#     线边 / VAS / 暂存统一用 area_type 表达（守卫 work_area_warehouse_is_warehouse 兜底）
+#   - 不建 org_id：组织归属由所属 warehouse 派生（SOT-20）
+#   - 禁止 location.work_area_id 反向列（SOT-12 / MD-28），成员关系只在 work_area_locations
+#   - priority 只用于同 area_type 内命中顺序；选路唯一权威仍是 strategy_sequence（V-25）
+
+id: work_area
+name: 作业区
+table_name: work_areas
+description: 仓内作业区（按作业动作聚合库位；不承载库存结构）
+display_name_field: name
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 作业区
+  category: core_entity
+  business_key: [code]
+  display_name_field: name
+  aliases:
+    - 作业区
+    - 工作区
+    - 库区作业组
+    - Work Area
+    - Activity Area
+
+deletion_policy:
+  mode: restrict
+  restrict_on:
+    - table: work_area_locations
+      foreign_key: work_area_id
+      message: 该作业区下仍有成员库位，请先移除成员后再删除
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+  associate:
+    enabled: true
+  dissociate:
+    enabled: true
+
+guards:
+  # MD-27 前置：warehouse_id 必须指向 location_type='warehouse' 的真实库位
+  - name: work_area_warehouse_is_warehouse
+    actions: [crud_create, crud_update]
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: code
+    name: 作业区编码
+    type: string
+    db_column: code
+    required: true
+    max_length: 30
+    pattern: "^[A-Za-z][A-Za-z0-9_]*$"
+    description: 仓内唯一编码（如 PICK_A / PUTAWAY_MAIN）
+    semantics:
+      meaning: 作业区业务编码
+      business_key: true
+      immutable: true
+      data_category: code
+    ui:
+      widget: input
+
+  - id: name
+    name: 作业区名称
+    type: string
+    db_column: name
+    required: true
+    max_length: 60
+    description: 作业区显示名称
+    semantics:
+      meaning: 作业区显示名称
+      display_name: true
+      data_category: text
+    ui:
+      widget: input
+
+  - id: warehouse_id
+    name: 所属仓库
+    type: integer
+    db_column: warehouse_id
+    required: true
+    description: 引用 location 且 location_type='warehouse'（守卫 work_area_warehouse_is_warehouse）
+    semantics:
+      meaning: 所属仓库（单一仓，不扩到 site）
+      display:
+        type: association
+        target_type: location
+        display_field: name
+        placeholder: "选择仓库（location_type=warehouse）"
+      filterable: true
+      filter_type: relation
+      filter_label: 所属仓库
+      filter_scope: local
+    value_help:
+      source:
+        type: bo
+        target_bo: location
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{code} {name}"
+        columns:
+          - field: code
+            label: 仓库编码
+            width: 150
+          - field: name
+            label: 仓库名称
+            width: 220
+          - field: location_type
+            label: 类型
+            width: 100
+    ui:
+      widget: select
+      relation: location
+      multiple: false
+      fieldGroup: 归属
+      fieldGroupPosition: 10
+
+  - id: area_type
+    name: 作业类型
+    type: string
+    db_column: area_type
+    required: true
+    description: 作业动作分类（决定该区参与哪类作业，不决定能否存放/拣货）
+    enum_values:
+      - value: pick
+        label: 拣货区
+        category: pick
+      - value: putaway
+        label: 上架区
+        category: putaway
+      - value: replenish
+        label: 补货区
+        category: replenish
+      - value: count
+        label: 盘点区
+        category: count
+      - value: quarantine
+        label: 隔离区
+        category: quarantine
+      - value: line_side
+        label: 线边区
+        category: line_side
+      - value: vas
+        label: 增值服务区
+        category: vas
+      - value: staging
+        label: 暂存区
+        category: staging
+    semantics:
+      meaning: 作业区承担的作业动作
+      filterable: true
+      filter_type: enum
+      filter_label: 作业类型
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 作业属性
+      fieldGroupPosition: 20
+
+  - id: priority
+    name: 优先级
+    type: integer
+    db_column: priority
+    required: true
+    default: 100
+    description: 同 area_type 内命中顺序（小者优先）；不替代 strategy_sequence（V-25）
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 0
+    semantics:
+      meaning: 同类型作业区命中优先级
+    ui:
+      widget: number
+      fieldGroup: 作业属性
+      fieldGroupPosition: 30
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    default: active
+    description: 作业区状态 active/inactive（生命周期 §5.4）
+    enum_values:
+      - value: active
+        label: 启用
+        color: success
+        category: active
+        is_initial: true
+      - value: inactive
+        label: 停用
+        color: info
+        category: inactive
+    semantics:
+      meaning: 作业区启用状态
+      filterable: true
+      filter_type: enum
+      filter_label: 状态
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: description
+    name: 描述
+    type: text
+    db_column: description
+    nullable: true
+    description: 作业区说明
+    semantics:
+      meaning: 作业区详细说明
+      searchable: true
+    ui:
+      widget: textarea
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+# 生命周期: 复用平台标准动作 activate / deactivate（蓝图 §5.4）
+transitions:
+  - action: activate
+    from: [inactive]
+    to: active
+  - action: deactivate
+    from: [active]
+    to: inactive
+
+rules:
+  - id: activate_work_area
+    name: 启动作业区
+    type: state_transition
+    action_ref: activate
+    state_field: status
+    from_states: [inactive]
+    to_state: active
+    triggers: [before_update]
+    ui_hints:
+      label: 启用
+      icon: check_circle
+      confirm_message: "确定要启用此作业区吗？"
+      highlight: true
+
+  - id: deactivate_work_area
+    name: 停用作业区
+    type: state_transition
+    action_ref: deactivate
+    state_field: status
+    from_states: [active]
+    to_state: inactive
+    triggers: [before_update]
+    ui_hints:
+      label: 停用
+      icon: pause_circle
+      confirm_message: "确定要停用此作业区吗？"
+
+indexes:
+  - fields: [warehouse_id, code]
+    unique: true
+    name: uq_work_area_code
+  - fields: [warehouse_id, area_type, status]
+    name: idx_work_area_type
+  - fields: [status]
+    name: idx_work_area_status
+
+relations:
+  - id: work_area_to_warehouse
+    name: 所属仓库
+    type: reference
+    target: location
+    source_field: warehouse_id
+    target_field: id
+    cardinality: N:1
+    description: 所属仓库引用（真外键；须为 location_type='warehouse'，守卫兜底）
+
+ui_view_config:
+  showChangeHistory: true
+  list:
+    detail_mode: drawer
+    title: 作业区
+    description: 仓内作业区（按作业动作聚合库位）
+    columns:
+      - field: code
+        width: 150
+        sortable: true
+      - field: name
+        width: 220
+      - field: area_type
+        width: 130
+        filterable: true
+        filter_type: select
+      - field: priority
+        width: 100
+      - field: status
+        width: 100
+        filterable: true
+        filter_type: select
+
+  form:
+    title: 作业区
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [code, name]
+          - fields: [warehouse_id, area_type]
+          - fields: [priority, status]
+          - fields: [description]
+
+  detail:
+    layout: tabs
+    title: "{record.name} 详情"
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields: [code, name, warehouse_id, area_type, priority, status, description]
+
+category_config:
+  create_permission: work_area:create
+  update_permission: work_area:update
+  delete_permission: work_area:delete
+  owner_auto_permission: false

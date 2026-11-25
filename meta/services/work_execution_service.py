@@ -13,10 +13,16 @@
   · 异常不写账：数量后果由任务自身事务承担；升级只写 `task_exception.case_id`。
 
 事务模式（`task_kind_profile.transaction_profile`）:
-  · move_pair：本次实现（MOVE_OUT + MOVE_IN 成对，P0-T2/T3/T4）。
-  · 其余模式由各自领域服务接入（count / inspection / production），本服务只做
-    状态与异常落账，避免在 service 内 `if kind in [...]` 分支（SOT-E14）。
+  · move_pair：MOVE_OUT + MOVE_IN 成对（P0-T2/T3/T4）。
+  · 非移动类按 `result_profile` 分发到结果落点（B3，SOT-E14 只查配置不判 kind）：
+      count_variance → 回写盘点行 + 差异 ADJ_INCREASE/ADJ_DECREASE；
+      measurement    → 状态变更 STS_OUT/STS_IN 对（AC-07 全链留 P2）；
+      acceptance_result → 结论写被验收单据；
+      operation_qty  → VAS 按 inventory_effect 过账；
+      none           → 只写 task_events 结果行（pack 等无数量后果）。
+  · 无事务的确认必须留结果行（§0-4「每次确认产生事务或结果行」）。
 """
+import json
 import uuid
 from datetime import datetime
 from typing import Any, Dict, Iterable, List, Optional
@@ -42,6 +48,23 @@ PROFILE_POSTING = {
     'effect_driven': None,
     'location_event': None,
     'none': None,
+}
+
+#: result_profile -> 结果落点方法名；None 表示确认只写结果行（无业务对象）
+RESULT_LANDING = {
+    'none': None,
+    'count_variance': '_confirm_count',
+    'measurement': '_confirm_inspection',
+    'acceptance_result': '_confirm_acceptance',
+    'operation_qty': '_confirm_vas',
+    'service_result': None,  # P2
+}
+
+#: 验收结论落点：doc_ref_type -> (表, 结论列, 备注列, 时间列)
+ACCEPTANCE_TARGETS = {
+    'equipment_installation': ('equipment_installations',
+                               'commission_result', 'commission_note',
+                               'commissioned_at'),
 }
 
 #: 异常矩阵（§14.3），值为允许的 resolution 集合
@@ -145,11 +168,18 @@ class WorkExecutionService:
         # 3. 序列号校验（序列台账落点 P1，先保证数量一致）
         self._assert_serials(wt, lines)
 
-        # 4. 过账（成对分录，带执行锚）
+        # 4. 过账 / 结果落点（移动类走成对分录，其余按 result_profile 分发）
+        prior_status = task.get('status')
+        result_profile = profile.get('result_profile') or 'none'
         plan = PROFILE_POSTING.get(profile.get('transaction_profile') or 'none')
         txn_ids: List[Any] = []
         if plan and wt is not None:
             txn_ids = self._post_move_pair(task, wt, lines, client_token, actor)
+        else:
+            handler = RESULT_LANDING.get(result_profile)
+            if handler:
+                txn_ids = getattr(self, handler)(
+                    task, task_id, payload, lines, client_token, actor)
 
         # 5. HU 事件（整容器跨库位移动；部分拆并 P1）
         if wt is not None and wt.get('hu_id') and wt.get('from_location_id') != \
@@ -170,7 +200,13 @@ class WorkExecutionService:
             status = self._apply_resolution(task_id, task, exception, status,
                                             actor)
 
-        # 8. 预留投影重算（含余量关闭）
+        # 8. 无事务的确认必须留结果行（§0-4「事务或结果行」）
+        if not txn_ids:
+            self._write_confirm_event(task_id, prior_status, status,
+                                      client_token, result_profile, payload,
+                                      actor)
+
+        # 9. 预留投影重算（含余量关闭）
         self._refresh_reservation(wt, actor)
 
         return {
@@ -295,7 +331,16 @@ class WorkExecutionService:
             'SELECT 1 FROM inventory_transactions WHERE source_doc_type = ? '
             'AND source_doc_id = ? AND source_event_key = ? LIMIT 1',
             [EXEC_DOC_TYPE, task_id, client_token])
-        return bool(rows)
+        if rows:
+            return True
+        # 非移动类不产事务：确认结果行即幂等锚（§0-4）
+        if self._table_exists('task_events'):
+            rows = self.ds.query(
+                "SELECT 1 FROM task_events WHERE task_id = ? "
+                "AND event_type = 'confirm' AND doc_ref = ? LIMIT 1",
+                [task_id, client_token])
+            return bool(rows)
+        return False
 
     def _confirmed_qty(self, task_id: Any) -> float:
         """任务实际量 = 执行锚下「未被冲销的出账腿」合计（SOT-E13）。"""
@@ -332,23 +377,16 @@ class WorkExecutionService:
                                  '无法从库位派生库存组织',
                                  {'location_id': from_location})
         entries: List[Dict[str, Any]] = []
-        for line in lines:
-            seq = int(line.get('seq') or 0)
-            if seq <= 0:
-                raise InventoryError('TASK_LINE_INVALID', '确认行缺少 seq',
-                                     {'line': line})
-            qty = float(line.get('qty') or 0)
-            if qty <= 0:
-                raise InventoryError('TASK_LINE_INVALID', '确认行数量必须大于 0',
-                                     {'line': line})
+        contents = self._move_contents(wt, lines)
+        for seq, content in enumerate(contents, start=1):
             common = {
                 'org_id': org_id,
-                'item_id': wt.get('item_id'),
-                'uom_id': wt.get('uom_id'),
-                'qty': qty,
-                'batch_id': wt.get('batch_id'),
+                'item_id': content.get('item_id'),
+                'uom_id': content.get('uom_id') or wt.get('uom_id'),
+                'qty': content.get('qty'),
+                'batch_id': content.get('batch_id'),
                 'stock_status': wt.get('stock_status') or 'unrestricted',
-                # 同一确认行的两条腿用不同 line_id，避免 (event,line) 唯一键冲突
+                # 同一内容的两条腿用不同 line_id，避免 (event,line) 唯一键冲突
                 'transfer_group_id': '%s:%s' % (client_token, seq),
                 'remark': 'task confirm %s' % task.get('id'),
             }
@@ -369,12 +407,301 @@ class WorkExecutionService:
                                  {'task_id': task.get('id')})
         return [txn['id'] for txn in result.get('transactions') or []]
 
+    def _move_contents(self, wt: Dict[str, Any],
+                       lines: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        """把确认量落到实际 物料×批次；HU 按内容展开（AC-05 / SOT-E23）。
+
+        散货：一条汇总内容，沿用任务快照的物料/批次。
+        HU：逐 `handling_unit_items`（含子 HU 递归）展开，数量合计必须等于本次
+        确认量——整 HU 不允许部分搬，部分取出必须先拆 HU。
+        """
+        total = 0.0
+        for line in lines:
+            seq = int(line.get('seq') or 0)
+            if seq <= 0:
+                raise InventoryError('TASK_LINE_INVALID', '确认行缺少 seq',
+                                     {'line': line})
+            qty = float(line.get('qty') or 0)
+            if qty <= 0:
+                raise InventoryError('TASK_LINE_INVALID', '确认行数量必须大于 0',
+                                     {'line': line})
+            total += qty
+        if not _blank(wt.get('hu_id')):
+            contents = self._hu_content_lines(wt.get('hu_id'))
+            if contents:
+                content_total = sum(item['qty'] for item in contents)
+                if abs(content_total - total) > 1e-6:
+                    raise InventoryError(
+                        'TASK_HU_CONTENT_MISMATCH',
+                        'HU 内容合计与确认数量不一致；部分取出须先拆 HU',
+                        {'hu_id': wt.get('hu_id'),
+                         'content_qty': content_total, 'confirmed_qty': total})
+                for content in contents:
+                    if (not _blank(content.get('uom_id'))
+                            and not _blank(wt.get('uom_id'))
+                            and int(content['uom_id']) != int(wt['uom_id'])):
+                        raise InventoryError(
+                            'TASK_HU_CONTENT_UOM_MISMATCH',
+                            'HU 内容单位与任务单位不一致',
+                            {'hu_id': wt.get('hu_id'),
+                             'content_uom_id': content['uom_id'],
+                             'task_uom_id': wt.get('uom_id')})
+                return contents
+        return [{'item_id': wt.get('item_id'), 'batch_id': wt.get('batch_id'),
+                 'qty': total, 'uom_id': wt.get('uom_id')}]
+
+    def _hu_content_lines(self, hu_id: Any,
+                          depth: int = 0) -> List[Dict[str, Any]]:
+        """递归展开 HU 内容为 物料×批次 行；包装物料与子 HU 不直接记账。"""
+        if depth > 10 or _blank(hu_id) or not self._table_exists('handling_unit_items'):
+            return []
+        rows = self.ds.query(
+            'SELECT content_type, item_id, batch_id, child_hu_id, qty, uom_id '
+            'FROM handling_unit_items WHERE hu_id = ? ORDER BY id', [hu_id]) or []
+        lines: List[Dict[str, Any]] = []
+        for row in rows:
+            child = row.get('child_hu_id')
+            if (row.get('content_type') == 'hu'
+                    or (_blank(row.get('item_id')) and not _blank(child))):
+                lines.extend(self._hu_content_lines(child, depth + 1))
+                continue
+            if _blank(row.get('item_id')):
+                continue
+            qty = float(row.get('qty') or 0)
+            if qty <= 0:
+                continue
+            lines.append({'item_id': row.get('item_id'),
+                          'batch_id': row.get('batch_id'),
+                          'qty': qty, 'uom_id': row.get('uom_id')})
+        return lines
+
     def _move_hu(self, wt: Dict[str, Any], task_id: Any,
                  actor: Optional[str]) -> None:
         HandlingUnitService(self.ds).move(
             wt.get('hu_id'), wt.get('to_location_id'),
             {'doc_type': EXEC_DOC_TYPE, 'doc_id': task_id,
              'line_id': 1})
+
+    def _confirm_count(self, task: Dict[str, Any], task_id: Any,
+                       payload: Dict[str, Any], lines: List[Dict[str, Any]],
+                       client_token: str,
+                       actor: Optional[str]) -> List[Any]:
+        """盘点：确认只回写盘点行；差异才走 ADJ_INCREASE / ADJ_DECREASE。"""
+        if (task.get('doc_ref_type') or '') != 'inventory_count_line' \
+                or _blank(task.get('doc_ref_id')):
+            raise InventoryError(
+                'TASK_COUNT_LINE_MISSING',
+                '盘点确认缺少回链（doc_ref_type=inventory_count_line）',
+                {'task_id': task_id})
+        if not self._table_exists('inventory_count_lines'):
+            raise InventoryError(
+                'TASK_COUNT_LINE_MISSING', '盘点行表不存在',
+                {'task_id': task_id})
+        rows = self.ds.query(
+            'SELECT * FROM inventory_count_lines WHERE id = ?',
+            [task.get('doc_ref_id')])
+        if not rows:
+            raise InventoryError(
+                'TASK_COUNT_LINE_NOT_FOUND', '盘点行不存在',
+                {'task_id': task_id, 'line_id': task.get('doc_ref_id')})
+        line = rows[0]
+        snapshot = float(line.get('snapshot_qty') or 0)
+        counted = self._lines_qty(lines)
+        variance = round(counted - snapshot, 6)
+        self.ds.execute(
+            'UPDATE inventory_count_lines SET counted_qty = ?, '
+            'variance_qty = ?, updated_at = ? WHERE id = ?',
+            [counted, variance, _now(), line['id']])
+        if abs(variance) <= 1e-9:
+            return []
+        org_id = (self._resolve_org(line.get('location_id'))
+                  or payload.get('org_id'))
+        entry = {
+            'transaction_date': payload.get('transaction_date'),
+            'org_id': org_id,
+            'location_id': line.get('location_id'),
+            'item_id': line.get('item_id'),
+            'uom_id': line.get('uom_id'),
+            'qty': abs(variance),
+            'batch_id': line.get('batch_id'),
+            'stock_status': line.get('stock_status') or 'unrestricted',
+            'direction': 'in' if variance > 0 else 'out',
+            'transaction_type': ('ADJ_INCREASE' if variance > 0
+                                 else 'ADJ_DECREASE'),
+            'source_line_id': 1,
+        }
+        result = self.posting.post(
+            [entry],
+            {'source_doc_type': EXEC_DOC_TYPE,
+             'source_doc_id': task_id,
+             'source_event_key': client_token,
+             'created_by': actor})
+        if result.get('skipped'):
+            raise InventoryError('INV_POSTING_DISABLED', '库存过账开关已关闭，无法确认',
+                                 {'task_id': task_id})
+        return [txn['id'] for txn in result.get('transactions') or []]
+
+    def _confirm_inspection(self, task: Dict[str, Any], task_id: Any,
+                            payload: Dict[str, Any],
+                            lines: List[Dict[str, Any]], client_token: str,
+                            actor: Optional[str]) -> List[Any]:
+        """检验：改库存状态时写同库位同数量 STS_OUT / STS_IN 对。
+
+        不改状态则不产事务（AC-07 全链断言留 P2）。
+        """
+        to_status = str(payload.get('to_stock_status') or '').strip()
+        from_status = str(payload.get('from_stock_status') or '').strip()
+        if not to_status or to_status == from_status:
+            return []
+        entries: List[Dict[str, Any]] = []
+        for seq, line in enumerate(lines, start=1):
+            location_id = line.get('location_id') or payload.get('location_id')
+            qty = float(line.get('qty') or 0)
+            org_id = (self._resolve_org(location_id)
+                      or payload.get('org_id') or line.get('org_id'))
+            common = {
+                'transaction_date': payload.get('transaction_date'),
+                'org_id': org_id,
+                'location_id': location_id,
+                'item_id': line.get('item_id') or payload.get('item_id'),
+                'uom_id': line.get('uom_id') or payload.get('uom_id'),
+                'qty': qty,
+                'batch_id': line.get('batch_id') or payload.get('batch_id'),
+            }
+            entries.append(dict(
+                common, transaction_type='STS_OUT', direction='out',
+                stock_status=from_status or 'unrestricted',
+                source_line_id=seq * 10 + 1))
+            entries.append(dict(
+                common, transaction_type='STS_IN', direction='in',
+                stock_status=to_status, source_line_id=seq * 10 + 2))
+        result = self.posting.post(
+            entries,
+            {'source_doc_type': EXEC_DOC_TYPE,
+             'source_doc_id': task_id,
+             'source_event_key': client_token,
+             'created_by': actor})
+        if result.get('skipped'):
+            raise InventoryError('INV_POSTING_DISABLED', '库存过账开关已关闭，无法确认',
+                                 {'task_id': task_id})
+        return [txn['id'] for txn in result.get('transactions') or []]
+
+    def _confirm_acceptance(self, task: Dict[str, Any], task_id: Any,
+                            payload: Dict[str, Any],
+                            lines: List[Dict[str, Any]], client_token: str,
+                            actor: Optional[str]) -> List[Any]:
+        """验收：结论写被验收单据，不建验收单、不产事务（SOT-E11）。"""
+        target = (task.get('doc_ref_type') or '').strip()
+        doc_id = task.get('doc_ref_id')
+        spec = ACCEPTANCE_TARGETS.get(target)
+        if spec is None:
+            raise InventoryError(
+                'TASK_ACCEPTANCE_TARGET_UNSUPPORTED',
+                '验收目标单据不支持结论落点: %s' % (target or '<空>'),
+                {'task_id': task_id, 'doc_ref_type': target})
+        table, result_col, note_col, at_col = spec
+        conclusion = str(payload.get('conclusion') or '').strip()
+        if not conclusion:
+            raise InventoryError('TASK_CONCLUSION_REQUIRED', '验收结论不能为空',
+                                 {'task_id': task_id})
+        if _blank(doc_id) or not self._table_exists(table):
+            raise InventoryError(
+                'TASK_ACCEPTANCE_DOC_NOT_FOUND', '被验收单据不存在',
+                {'task_id': task_id, 'doc_ref_type': target,
+                 'doc_ref_id': doc_id})
+        rows = self.ds.query(
+            'SELECT id FROM %s WHERE id = ?' % table, [doc_id])
+        if not rows:
+            raise InventoryError(
+                'TASK_ACCEPTANCE_DOC_NOT_FOUND', '被验收单据不存在',
+                {'task_id': task_id, 'doc_ref_type': target,
+                 'doc_ref_id': doc_id})
+        self.ds.execute(
+            'UPDATE %s SET %s = ?, %s = ?, %s = ? WHERE id = ?'
+            % (table, result_col, note_col, at_col),
+            [conclusion, payload.get('note'), _now(), doc_id])
+        return []
+
+    def _confirm_vas(self, task: Dict[str, Any], task_id: Any,
+                     payload: Dict[str, Any], lines: List[Dict[str, Any]],
+                     client_token: str,
+                     actor: Optional[str]) -> List[Any]:
+        """增值作业：按 inventory_effect 决定是否过账。
+
+        none / repack 不产数量事务（HU 重排属 B5）；consume_produce 写
+        ISSUE_TO_WO + RCV_WO 成对分录。
+        """
+        effect = str(payload.get('inventory_effect') or 'none').strip()
+        if effect in ('none', 'repack'):
+            return []
+        if effect != 'consume_produce':
+            raise InventoryError(
+                'TASK_VAS_EFFECT_INVALID', '未知的 inventory_effect',
+                {'task_id': task_id, 'inventory_effect': effect})
+        entries: List[Dict[str, Any]] = []
+        for seq, line in enumerate(lines, start=1):
+            location_id = line.get('location_id') or payload.get('location_id')
+            org_id = (self._resolve_org(location_id)
+                      or payload.get('org_id') or line.get('org_id'))
+            from_item = line.get('from_item_id')
+            to_item = line.get('to_item_id')
+            from_qty = float(line.get('from_qty') or 0)
+            to_qty = float(line.get('to_qty') or 0)
+            if _blank(from_item) or _blank(to_item) or from_qty <= 0 \
+                    or to_qty <= 0:
+                raise InventoryError(
+                    'TASK_VAS_LINE_INVALID',
+                    'consume_produce 需 from/to 物料与数量',
+                    {'task_id': task_id, 'seq': seq})
+            common = {
+                'transaction_date': payload.get('transaction_date'),
+                'org_id': org_id,
+                'location_id': location_id,
+                'stock_status': line.get('stock_status') or 'unrestricted',
+                'uom_id': line.get('uom_id') or payload.get('uom_id'),
+            }
+            entries.append(dict(
+                common, item_id=from_item, qty=from_qty,
+                batch_id=line.get('batch_id') or payload.get('batch_id'),
+                transaction_type='ISSUE_TO_WO', direction='out',
+                source_line_id=seq * 10 + 1))
+            entries.append(dict(
+                common, item_id=to_item, qty=to_qty,
+                batch_id=line.get('to_batch_id'),
+                transaction_type='RCV_WO', direction='in',
+                source_line_id=seq * 10 + 2))
+        result = self.posting.post(
+            entries,
+            {'source_doc_type': EXEC_DOC_TYPE,
+             'source_doc_id': task_id,
+             'source_event_key': client_token,
+             'created_by': actor})
+        if result.get('skipped'):
+            raise InventoryError('INV_POSTING_DISABLED', '库存过账开关已关闭，无法确认',
+                                 {'task_id': task_id})
+        return [txn['id'] for txn in result.get('transactions') or []]
+
+    def _write_confirm_event(self, task_id: Any, from_status: Any,
+                             to_status: Any, client_token: str,
+                             result_profile: str,
+                             payload: Dict[str, Any],
+                             actor: Optional[str]) -> None:
+        """无事务落点的确认结果行（幂等锚 = doc_ref=client_token）。"""
+        if not self._table_exists('task_events'):
+            return
+        now = _now()
+        snapshot = {
+            'client_token': client_token,
+            'result_profile': result_profile,
+            'doc_ref_type': payload.get('doc_ref_type'),
+        }
+        self.ds.execute(
+            'INSERT INTO task_events (task_id, event_type, from_status, '
+            'to_status, actor, payload, doc_ref, occurred_at, created_at) '
+            'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+            [task_id, 'confirm', from_status, to_status, actor,
+             json.dumps(snapshot, ensure_ascii=False, default=str),
+             client_token, now, now])
 
     def _resolve_org(self, location_id: Any) -> Any:
         """沿库位父链派生库存组织（SOT-E17：组织归属由库位派生）。"""
@@ -399,7 +726,10 @@ class WorkExecutionService:
     # 回写
     # ------------------------------------------------------------------
     def _next_status(self, confirmed: float, planned: Optional[float]) -> str:
-        if planned is not None and confirmed + 1e-9 >= planned:
+        # 非移动类没有计划量（无 WT）：确认即完成（结果已落点）
+        if planned is None:
+            return 'done'
+        if confirmed + 1e-9 >= planned:
             return 'done'
         return 'in_progress'
 
@@ -460,8 +790,8 @@ class WorkExecutionService:
             [wt.get('reservation_id'), EXEC_DOC_TYPE])
         fulfilled = round(float(rows[0]['qty'] or 0), 6) if rows else 0.0
         res = self.ds.query(
-            'SELECT qty_reserved, status FROM inventory_reservations WHERE id = ?',
-            [wt.get('reservation_id')])
+            'SELECT qty_reserved, status, org_id FROM inventory_reservations '
+            'WHERE id = ?', [wt.get('reservation_id')])
         if not res:
             return
         reserved = float(res[0]['qty_reserved'] or 0)
@@ -478,6 +808,9 @@ class WorkExecutionService:
             'UPDATE inventory_reservations SET qty_fulfilled = ?, status = ?, '
             'updated_by = ?, updated_at = ? WHERE id = ?',
             [fulfilled, status, actor, _now(), wt.get('reservation_id')])
+        # SOT-E24：余额占用列只是投影，统一由唯一写入口重算
+        if self._column_exists('inventory_balances', 'qty_reserved'):
+            self.posting.rebuild_reserved_qty(res[0].get('org_id'))
 
     def _task_done(self, task_id: Any) -> bool:
         rows = self.ds.query('SELECT status FROM tasks WHERE id = ?', [task_id])

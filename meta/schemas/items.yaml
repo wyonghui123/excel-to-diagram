@@ -96,6 +96,11 @@ revision_policy:
 org_scope:
   mode: global
 
+guards:
+  # MD-24：开启批次管理前，该物料存量库存必须已全部带批次
+  - name: items_batch_tracked_requires_batches
+    actions: [crud_update]
+
 alternative_keys:
   - id: code
     fields: [code]
@@ -704,6 +709,86 @@ fields:
       widget: switch
       fieldGroup: 序列号
       fieldGroupPosition: 230
+
+  # 批次管理开关（主数据 P0 2026-11-24: V-07 / spec §2.5）
+  #   决定收货/上架是否强制批次；缺失会导致余额键分裂（同物料部分有批次、部分无）。
+  - id: batch_tracked
+    name: 批次管理
+    type: boolean
+    db_column: batch_tracked
+    required: true
+    default: false
+    description: 是否启用批次管理；开启后收货/上架强制批次（P0，spec §4.8 必填）
+    semantics:
+      meaning: 物料是否批次管理
+    ui:
+      widget: switch
+      fieldGroup: 批次
+      fieldGroupPosition: 200
+
+  - id: shelf_life_days
+    name: 保质期天数
+    type: integer
+    db_column: shelf_life_days
+    nullable: true
+    description: 标准保质期（天），用于批次效期推算与先到期先出
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 0
+    semantics:
+      meaning: 物料标准保质期天数
+      filterable: true
+      filter_type: number
+      filter_label: 保质期
+      filter_scope: local
+    ui:
+      widget: number
+      fieldGroup: 批次
+      fieldGroupPosition: 210
+
+  - id: abc_class
+    name: ABC 分类
+    type: string
+    db_column: abc_class
+    nullable: true
+    description: 价值 / 周转 ABC 分类（A 高价值高频，C 低值低频）
+    enum_values:
+      - value: A
+        label: A 类
+        color: danger
+      - value: B
+        label: B 类
+        color: warning
+      - value: C
+        label: C 类
+        color: info
+    semantics:
+      meaning: 物料 ABC 分类
+      filterable: true
+      filter_type: enum
+      filter_label: ABC 分类
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 规划
+      fieldGroupPosition: 300
+
+  - id: volume
+    name: 单件体积
+    type: number
+    db_column: volume
+    nullable: true
+    description: 单位物料体积，用于容积利用率与装载规划
+    constraints:
+      - type: numeric_range
+        gte: 0
+    semantics:
+      meaning: 物料单件体积
+    ui:
+      widget: input
+      fieldGroup: 规划
+      fieldGroupPosition: 310
 
   # 库存段策略开关（INV-2 S1）：段是否可用的物料级闸门。
   #   so_segment_enabled 默认关闭；customer_owned 段本期恒禁用（仅枚举保留）。

@@ -1,0 +1,203 @@
+# 库位编码格式段 (location_format_segment) — 主数据 P1
+# 依据: docs/specs/spec-wms-masterdata-foundation-impl-2026-11-23.md §4.4
+# 定位: 编码格式的有序片段（区 / 排 / 列 / 层），定义每段的标签、长度、分隔符与补位字符。
+# 边界: 只描述格式，不存任何具体编码（V-14）。
+
+id: location_format_segment
+name: 编码格式段
+table_name: location_format_segments
+description: 库位编码格式的有序片段定义
+display_name_field: label
+parent_object: location_format
+aspects: [audit_aspect]
+
+hierarchy:
+  parent_field: format_id
+
+semantics:
+  meaning: 编码格式段
+  category: auxiliary
+  business_key: []
+  aliases:
+    - 编码格式段
+    - Location Format Segment
+
+deletion_policy:
+  mode: cascade
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: format_id
+    name: 编码格式
+    type: integer
+    db_column: format_id
+    required: true
+    description: 所属编码格式（父字段）
+    semantics:
+      meaning: 所属编码格式
+      display:
+        type: association
+        target_type: location_format
+        display_field: name
+    ui:
+      widget: select
+      relation: location_format
+      hidden_in_form: true
+
+  - id: seq
+    name: 段序号
+    type: integer
+    db_column: seq
+    required: true
+    description: 段在编码中的顺序（同一格式内唯一，从 1 开始）
+    constraints:
+      - type: numeric_range
+        gte: 1
+        decimal_places: 0
+    semantics:
+      meaning: 段顺序号
+    ui:
+      widget: number
+
+  - id: label
+    name: 段标签
+    type: string
+    db_column: label
+    required: true
+    max_length: 30
+    description: 段含义（如 区 / 排 / 列 / 层）
+    semantics:
+      meaning: 段标签
+    ui:
+      widget: input
+
+  - id: length
+    name: 段长度
+    type: integer
+    db_column: length
+    required: true
+    description: 该段固定字符数
+    constraints:
+      - type: numeric_range
+        gte: 1
+        decimal_places: 0
+    semantics:
+      meaning: 段固定长度
+    ui:
+      widget: number
+
+  - id: separator
+    name: 分隔符
+    type: string
+    db_column: separator
+    nullable: true
+    max_length: 1
+    description: 段后分隔符（空 = 无分隔）
+    semantics:
+      meaning: 段间分隔符
+    ui:
+      widget: input
+
+  - id: pad_char
+    name: 补位字符
+    type: string
+    db_column: pad_char
+    required: true
+    max_length: 1
+    default: "0"
+    description: 段值不足长度时的补位字符
+    semantics:
+      meaning: 段补位字符
+    ui:
+      widget: input
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [format_id, seq]
+    unique: true
+    name: uq_location_format_segment_seq
+
+relations:
+  - id: location_format_segment_to_format
+    name: 所属编码格式
+    type: reference
+    target: location_format
+    source_field: format_id
+    target_field: id
+    cardinality: N:1
+    description: 编码格式引用（真外键）
+
+ui_view_config:
+  skip_auto_menu: true
+  list:
+    detail_mode: drawer
+    title: 编码格式段
+    columns:
+      - field: seq
+        width: 90
+        sortable: true
+      - field: label
+        width: 140
+      - field: length
+        width: 90
+      - field: separator
+        width: 90
+      - field: pad_char
+        width: 90
+  form:
+    title: 编码格式段
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [seq, label]
+          - fields: [length, separator, pad_char]
+  detail:
+    layout: tabs
+    title: 编码格式段详情
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields: [seq, label, length, separator, pad_char]

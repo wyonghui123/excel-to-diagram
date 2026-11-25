@@ -1,0 +1,375 @@
+# 锁定代码 (lock_code) — 主数据 P1 · 库存锁定策略
+# 依据: docs/specs/spec-wms-masterdata-foundation-impl-2026-11-23.md §4.7 / V-15
+# 定位: 定义「锁定原因 + 允许的锁定范围 + 分流程阻断」的策略模板，被 inventory_lock 引用。
+# 边界:
+#   - scope_level 只作允许范围校验，不表达「已锁定多少」（那是 inventory_lock）
+#   - 禁止改库存状态（SOT-14）：锁定是独立记录，不是 stock_status 的另一种写法
+
+id: lock_code
+name: 锁定代码
+table_name: lock_codes
+description: 库存锁定策略（原因 / 允许范围 / 分流程阻断）
+display_name_field: name
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 锁定代码
+  category: core_entity
+  business_key: [code]
+  display_name_field: name
+  aliases:
+    - 锁定代码
+    - 冻结原因
+    - Lock Code
+
+deletion_policy:
+  mode: restrict
+  restrict_on:
+    - table: inventory_locks
+      foreign_key: lock_code_id
+      message: 该锁定代码仍被锁定记录引用，请先释放相关锁定后再删除
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+  associate:
+    enabled: true
+  dissociate:
+    enabled: true
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: code
+    name: 锁定编码
+    type: string
+    db_column: code
+    required: true
+    unique: true
+    max_length: 30
+    pattern: "^[A-Za-z][A-Za-z0-9_]*$"
+    description: 锁定代码唯一编码（如 QUALITY / RECALL / CUSTOMER_HOLD）
+    semantics:
+      meaning: 锁定代码业务编码
+      business_key: true
+      immutable: true
+      data_category: code
+    ui:
+      widget: input
+
+  - id: name
+    name: 锁定名称
+    type: string
+    db_column: name
+    required: true
+    max_length: 60
+    description: 锁定代码显示名称
+    semantics:
+      meaning: 锁定代码显示名称
+      display_name: true
+      data_category: text
+    ui:
+      widget: input
+
+  - id: scope_level
+    name: 允许锁定范围
+    type: string
+    db_column: scope_level
+    required: true
+    default: item
+    description: 该代码允许作用的最大范围；只做范围校验（V-15）
+    enum_values:
+      - value: org
+        label: 组织
+        category: org
+      - value: warehouse
+        label: 仓库
+        category: warehouse
+      - value: location
+        label: 库位
+        category: location
+      - value: hu
+        label: 容器
+        category: hu
+      - value: item
+        label: 物料
+        category: item
+        is_initial: true
+      - value: batch
+        label: 批次
+        category: batch
+    semantics:
+      meaning: 允许的锁定范围层级
+      filterable: true
+      filter_type: enum
+      filter_label: 锁定范围
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 锁定范围
+      fieldGroupPosition: 10
+
+  - id: block_planning
+    name: 阻断计划
+    type: boolean
+    db_column: block_planning
+    required: true
+    default: false
+    description: 锁定后是否阻断计划占用
+    semantics:
+      meaning: 是否阻断计划
+    ui:
+      widget: switch
+      fieldGroup: 流程阻断
+      fieldGroupPosition: 20
+
+  - id: block_reservation
+    name: 阻断预留
+    type: boolean
+    db_column: block_reservation
+    required: true
+    default: false
+    description: 锁定后是否阻断预留
+    semantics:
+      meaning: 是否阻断预留
+    ui:
+      widget: switch
+      fieldGroup: 流程阻断
+      fieldGroupPosition: 20
+
+  - id: block_pick
+    name: 阻断拣货
+    type: boolean
+    db_column: block_pick
+    required: true
+    default: false
+    description: 锁定后是否阻断拣货
+    semantics:
+      meaning: 是否阻断拣货
+    ui:
+      widget: switch
+      fieldGroup: 流程阻断
+      fieldGroupPosition: 20
+
+  - id: block_ship
+    name: 阻断发运
+    type: boolean
+    db_column: block_ship
+    required: true
+    default: false
+    description: 锁定后是否阻断发运
+    semantics:
+      meaning: 是否阻断发运
+    ui:
+      widget: switch
+      fieldGroup: 流程阻断
+      fieldGroupPosition: 20
+
+  - id: block_receipt
+    name: 阻断收货
+    type: boolean
+    db_column: block_receipt
+    required: true
+    default: false
+    description: 锁定后是否阻断收货上架
+    semantics:
+      meaning: 是否阻断收货
+    ui:
+      widget: switch
+      fieldGroup: 流程阻断
+      fieldGroupPosition: 20
+
+  - id: block_count
+    name: 阻断盘点
+    type: boolean
+    db_column: block_count
+    required: true
+    default: false
+    description: 锁定后是否阻断盘点
+    semantics:
+      meaning: 是否阻断盘点
+    ui:
+      widget: switch
+      fieldGroup: 流程阻断
+      fieldGroupPosition: 20
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    default: active
+    description: 锁定代码状态 active/inactive
+    enum_values:
+      - value: active
+        label: 启用
+        color: success
+        category: active
+        is_initial: true
+      - value: inactive
+        label: 停用
+        color: info
+        category: inactive
+    semantics:
+      meaning: 锁定代码启用状态
+      filterable: true
+      filter_type: enum
+      filter_label: 状态
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: description
+    name: 描述
+    type: text
+    db_column: description
+    nullable: true
+    description: 锁定代码说明
+    semantics:
+      meaning: 锁定代码详细说明
+      searchable: true
+    ui:
+      widget: textarea
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+transitions:
+  - action: activate
+    from: [inactive]
+    to: active
+  - action: deactivate
+    from: [active]
+    to: inactive
+
+rules:
+  - id: activate_lock_code
+    name: 启用锁定代码
+    type: state_transition
+    action_ref: activate
+    state_field: status
+    from_states: [inactive]
+    to_state: active
+    triggers: [before_update]
+    ui_hints:
+      label: 启用
+      icon: check_circle
+      confirm_message: "确定要启用此锁定代码吗？"
+      highlight: true
+
+  - id: deactivate_lock_code
+    name: 停用锁定代码
+    type: state_transition
+    action_ref: deactivate
+    state_field: status
+    from_states: [active]
+    to_state: inactive
+    triggers: [before_update]
+    ui_hints:
+      label: 停用
+      icon: pause_circle
+      confirm_message: "确定要停用此锁定代码吗？"
+
+indexes:
+  - fields: [code]
+    unique: true
+    name: idx_lock_code_code
+  - fields: [scope_level, status]
+    name: idx_lock_code_scope
+
+relations: []
+
+ui_view_config:
+  showChangeHistory: true
+  list:
+    detail_mode: drawer
+    title: 锁定代码
+    description: 库存锁定策略
+    columns:
+      - field: code
+        width: 160
+        sortable: true
+      - field: name
+        width: 200
+      - field: scope_level
+        width: 120
+        filterable: true
+        filter_type: select
+      - field: block_pick
+        width: 100
+      - field: status
+        width: 100
+        filterable: true
+        filter_type: select
+
+  form:
+    title: 锁定代码
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [code, name]
+          - fields: [scope_level, status]
+      - title: 流程阻断
+        columns:
+          - fields: [block_planning, block_reservation]
+          - fields: [block_pick, block_ship]
+          - fields: [block_receipt, block_count]
+      - title: 其他
+        columns:
+          - fields: [description]
+
+  detail:
+    layout: tabs
+    title: "{record.name} 详情"
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields: [code, name, scope_level, status, description]
+      - id: blocking
+        label: 流程阻断
+        type: fields
+        fields: [block_planning, block_reservation, block_pick, block_ship,
+                 block_receipt, block_count]
+
+category_config:
+  create_permission: lock_code:create
+  update_permission: lock_code:update
+  delete_permission: lock_code:delete
+  owner_auto_permission: false

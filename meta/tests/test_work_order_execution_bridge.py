@@ -56,7 +56,8 @@ _SCHEMA = (
     work_order_id INTEGER,
     seq INTEGER,
     operation_name TEXT,
-    status TEXT DEFAULT 'pending'
+    status TEXT DEFAULT 'pending',
+    updated_at TEXT
 );""",
     """CREATE TABLE service_events (
     id INTEGER PRIMARY KEY,
@@ -77,6 +78,8 @@ def _build(tmp_path):
     source = get_data_source("sqlite", database=str(tmp_path / "bridge.db"))
     with source.transaction():
         ensure_task_tables(source)
+        from meta.core.task_event_schema import ensure_task_event_tables
+        ensure_task_event_tables(source)
         for statement in _SCHEMA:
             source.execute(statement)
         source.execute(
@@ -141,10 +144,78 @@ class TestBridgeCreation:
             "ORDER BY created_at, id"
         )
         assert len(rows) == 2
-        assert [row["title"] for row in rows] == ["上门诊断", "更换配件"]
+        # created_at 同秒、id 为随机 uuid，行序不稳定 → 按 line_refs 定位
+        by_ref = {json.loads(row["line_refs"])[0]: row for row in rows}
+        assert by_ref["31"]["title"] == "上门诊断"
+        assert by_ref["32"]["title"] == "更换配件"
         assert {row["doc_ref"] for row in rows} == {"work_order:21"}
-        assert {row["status"] for row in rows} == {"pending"}
-        assert sorted(json.loads(row["line_refs"])[0] for row in rows) == ["31", "32"]
+        assert {row["status"] for row in rows} == {"ready", "pending"}
+        assert sorted(by_ref) == ["31", "32"]
+
+    def test_按_seq_串行物化_deps(self, ds):
+        """D-7：第 n 条任务 deps = 第 n−1 条（when=done_or_skipped），首条为空。"""
+        create_operation_tasks(ds, 21, created_by="owner")
+
+        rows = ds.query("SELECT id, deps, line_refs FROM tasks")
+        by_op = {json.loads(row["line_refs"])[0]: row for row in rows}
+        assert by_op["31"]["deps"] in (None, "", "[]")
+        assert json.loads(by_op["32"]["deps"]) == [
+            {"task_id": by_op["31"]["id"], "when": "done_or_skipped"}]
+        # 桥接同事务重算投影：全部 pending → 工序 pending
+        statuses = ds.query(
+            "SELECT id, status FROM work_order_operations "
+            "WHERE work_order_id = 21 ORDER BY seq")
+        assert [row["status"] for row in statuses] == ["pending", "pending"]
+
+    def test_deps_门控语义(self, ds):
+        """AC-18：前序未完成时后继不就绪；完成或跳过即放行。"""
+        from meta.core.workflow_engine import deps_satisfied
+
+        create_operation_tasks(ds, 21, created_by="owner")
+        rows = ds.query("SELECT id, deps, line_refs FROM tasks")
+        by_op = {json.loads(row["line_refs"])[0]: row for row in rows}
+        chain = json.loads(by_op["32"]["deps"])
+        first_id = by_op["31"]["id"]
+
+        assert not deps_satisfied(chain, {first_id: "in_progress"})
+        assert not deps_satisfied(chain, {first_id: "pending"})
+        assert deps_satisfied(chain, {first_id: "done"})
+        assert deps_satisfied(chain, {first_id: "skipped"})
+
+    def test_前序完成后继自动提升(self, ds):
+        """T20：无 run 的桥接链由单据级推进器接力（完成一条 → 下一条 ready）。"""
+        from meta.core.task_event_schema import record_transition
+
+        create_operation_tasks(ds, 21, created_by="owner")
+        rows = ds.query("SELECT id, status, line_refs FROM tasks")
+        by_op = {json.loads(row["line_refs"])[0]: row for row in rows}
+        first_id, second_id = by_op["31"]["id"], by_op["32"]["id"]
+        assert by_op["31"]["status"] == "ready"
+        assert by_op["32"]["status"] == "pending"
+
+        ds.execute(
+            "UPDATE tasks SET status = 'done', updated_at = ? WHERE id = ?",
+            ("2026-11-25 12:00:00", first_id))
+        record_transition(
+            ds, task_id=first_id, from_status="in_progress", to_status="done",
+            actor="owner", actor_kind="human", doc_ref="work_order:21",
+            line_refs=["31"])
+
+        statuses = {row["id"]: row["status"]
+                    for row in ds.query("SELECT id, status FROM tasks")}
+        assert statuses[second_id] == "ready"
+
+    def test_重入重建串行链(self, ds):
+        first = create_operation_tasks(ds, 21, created_by="owner")
+        ds.execute("UPDATE tasks SET deps = NULL")
+
+        second = create_operation_tasks(ds, 21, created_by="owner")
+
+        assert second == first
+        rows = ds.query("SELECT id, deps, line_refs FROM tasks")
+        by_op = {json.loads(row["line_refs"])[0]: row for row in rows}
+        assert json.loads(by_op["32"]["deps"]) == [
+            {"task_id": by_op["31"]["id"], "when": "done_or_skipped"}]
 
     def test_重复调用幂等(self, ds):
         first = create_operation_tasks(ds, 21, created_by="owner")

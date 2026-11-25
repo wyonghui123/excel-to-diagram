@@ -1,0 +1,190 @@
+# -*- coding: utf-8 -*-
+"""B1 波次分配服务测试（SOT-E6 / SOT-E8 / EX-17 / TS-2 / P0-5）。
+
+测试入口（唯一）::
+
+    python d:\\filework\\test.py --file meta/tests/service/test_wave_allocation_service.py
+"""
+import pytest
+
+from meta.services.inventory_guard_service import InventoryError
+from meta.services.wave_allocation_service import WaveAllocationService
+from meta.tests.inventory_test_doubles import (
+    BATCH_ID, ITEM_ID, LOCATION_ID, MemDS, ORG_ID)
+from meta.tests.shared.work_execution_fixtures import (
+    BATCH_EARLY_ID, SECOND_PICK_LOCATION_ID, STAGING_LOCATION_ID, WAVE_ID,
+    WAVE_LINE_ID, add_wave_line, build_wave_allocation_db)
+
+
+def _setup(requested=12.0, status='released'):
+    conn = build_wave_allocation_db(requested, status)
+    return conn, MemDS(conn)
+
+
+def _allocate(ds, **kwargs):
+    return WaveAllocationService(ds).allocate_wave(WAVE_ID, kwargs, 'tester')
+
+
+def _tasks(conn):
+    return conn.execute(
+        'SELECT task_id, from_location_id, to_location_id, item_id, qty, '
+        'batch_id, reservation_id, wave_id, wave_line_id '
+        'FROM warehouse_tasks WHERE wave_id = ? ORDER BY qty DESC, task_id',
+        [WAVE_ID]).fetchall()
+
+
+def _reservations(conn):
+    return conn.execute(
+        'SELECT id, reservation_key, qty_reserved, wave_line_id, '
+        'demand_object_type FROM inventory_reservations WHERE wave_line_id '
+        'IS NOT NULL').fetchall()
+
+
+def _txn_count(conn):
+    return conn.execute(
+        'SELECT COUNT(*) FROM inventory_transactions').fetchone()[0]
+
+
+def test_fefo_allocates_earliest_expiry_first():
+    """1. FEFO：先到期的批次（库位10/批次12）先分，再分库位7/批次11。"""
+    conn, ds = _setup(requested=12.0)
+    result = _allocate(ds)
+    assert result['created_tasks'] == 2
+    assert result['allocated_qty'] == pytest.approx(12.0)
+    rows = _tasks(conn)
+    assert [(row[1], row[5], row[4]) for row in rows] == [
+        (LOCATION_ID, BATCH_ID, 7.0),
+        (SECOND_PICK_LOCATION_ID, BATCH_EARLY_ID, 5.0),
+    ]
+    # 不可拣库位的 100 件不参与分配
+    assert all(row[1] != 11 for row in rows)
+
+
+def test_allocate_writes_reservations_and_tasks_only():
+    """2. SOT-E6 / E8 / EX-17：只写预留+任务，0 事务，波次状态不变。"""
+    conn, ds = _setup()
+    _allocate(ds)
+    assert _txn_count(conn) == 0
+    wave_status = conn.execute(
+        'SELECT status FROM waves WHERE id = ?', [WAVE_ID]).fetchone()[0]
+    assert wave_status == 'released'
+
+    reservations = _reservations(conn)
+    assert len(reservations) == 2
+    assert all(row[3] == WAVE_LINE_ID for row in reservations)
+    assert all(row[4] == 'wave_line' for row in reservations)
+
+    tasks = conn.execute(
+        'SELECT task_kind, status, doc_ref, origin_key FROM tasks '
+        'JOIN warehouse_tasks wt ON wt.task_id = tasks.id WHERE wt.wave_id = ?',
+        [WAVE_ID]).fetchall()
+    assert len(tasks) == 2
+    for kind, status, doc_ref, origin_key in tasks:
+        assert (kind, status) == ('wms_pick', 'ready')
+        assert doc_ref is None
+        assert origin_key.startswith('wave:%s:line:%s:' % (WAVE_ID,
+                                                           WAVE_LINE_ID))
+
+    reservation_ids = {row[0] for row in reservations}
+    for row in _tasks(conn):
+        assert row[6] in reservation_ids
+        assert row[7] == WAVE_ID
+        assert row[8] == WAVE_LINE_ID
+        assert row[2] == STAGING_LOCATION_ID
+
+
+def test_repeat_allocate_keeps_task_count():
+    """3. P0-5：重复 allocate 不重复建任务（去重键 = 预留键）。"""
+    conn, ds = _setup()
+    _allocate(ds)
+    tasks_before = len(_tasks(conn))
+    reservations_before = len(_reservations(conn))
+    second = _allocate(ds)
+    assert second['created_tasks'] == 0
+    assert second['allocated_qty'] == pytest.approx(0.0)
+    assert len(_tasks(conn)) == tasks_before
+    assert len(_reservations(conn)) == reservations_before
+
+
+def test_partial_stock_reports_shortage():
+    """4. 库存不足：分到可用量为止，返回缺口，不报错。"""
+    conn, ds = _setup(requested=100.0)
+    result = _allocate(ds)
+    line = result['lines'][0]
+    assert result['allocated_qty'] == pytest.approx(25.0)
+    assert line['shortage'] == pytest.approx(75.0)
+    assert len(_tasks(conn)) == 2
+
+
+def test_shortage_not_repeated_on_second_call():
+    """5. 缺口不变：再次 allocate 不新增任务、不超分。"""
+    conn, ds = _setup(requested=100.0)
+    _allocate(ds)
+    _allocate(ds)
+    assert len(_tasks(conn)) == 2
+    total = conn.execute(
+        'SELECT COALESCE(SUM(qty), 0) FROM warehouse_tasks WHERE wave_id = ?',
+        [WAVE_ID]).fetchone()[0]
+    assert float(total) == pytest.approx(25.0)
+
+
+def test_draft_wave_rejected():
+    """6. 未发布波次不可分配（draft）。"""
+    conn, ds = _setup(status='draft')
+    with pytest.raises(InventoryError) as error:
+        _allocate(ds)
+    assert error.value.code == 'WAVE_STATUS_INVALID'
+    assert len(_tasks(conn)) == 0
+    assert len(_reservations(conn)) == 0
+
+
+def test_invalid_policy_rejected():
+    """7. 策略白名单外拒绝。"""
+    conn, ds = _setup()
+    with pytest.raises(InventoryError) as error:
+        _allocate(ds, policy='random')
+    assert error.value.code == 'WAVE_POLICY_INVALID'
+    assert len(_tasks(conn)) == 0
+
+
+def test_fifo_orders_by_received_date():
+    """8. FIFO：先入库的批次先分（库位7/批次11 一次分满 12）。"""
+    conn, ds = _setup(requested=12.0)
+    _allocate(ds, policy='fifo')
+    rows = _tasks(conn)
+    assert len(rows) == 1
+    assert (rows[0][1], rows[0][5], rows[0][4]) == (
+        LOCATION_ID, BATCH_ID, pytest.approx(12.0))
+
+
+def test_two_lines_do_not_double_allocate():
+    """9. 多需求行共享库存：第二行只能拿剩余量（25 件总量）。"""
+    conn, ds = _setup(requested=20.0)
+    add_wave_line(conn, 8202, 20.0, line_no=2)
+    result = _allocate(ds)
+    assert len(result['lines']) == 2
+    assert result['allocated_qty'] == pytest.approx(25.0)
+    by_line = {row[0]: row[1] for row in conn.execute(
+        'SELECT wave_line_id, COALESCE(SUM(qty), 0) FROM warehouse_tasks '
+        'WHERE wave_id = ? GROUP BY wave_line_id', [WAVE_ID]).fetchall()}
+    assert float(by_line[WAVE_LINE_ID]) == pytest.approx(20.0)
+    assert float(by_line[8202]) == pytest.approx(5.0)
+
+
+def test_source_location_as_target_rejected():
+    """10. 目标库位 = 源库位时拒绝（EX-03 同源禁止）。"""
+    conn, ds = _setup()
+    with pytest.raises(InventoryError) as error:
+        _allocate(ds, to_location_id=SECOND_PICK_LOCATION_ID)
+    assert error.value.code == 'WAVE_TO_LOCATION_SAME'
+    assert len(_tasks(conn)) == 0
+
+
+def test_explicit_to_location_used():
+    """11. 显式目标库位优先于默认暂存位。"""
+    conn, ds = _setup()
+    _allocate(ds, to_location_id=STAGING_LOCATION_ID)
+    rows = _tasks(conn)
+    assert rows and all(row[2] == STAGING_LOCATION_ID for row in rows)
+    assert all(row[3] == ITEM_ID for row in rows)
+    assert all(row[7] == WAVE_ID for row in rows)

@@ -171,3 +171,12 @@
 2. **P2-2 结构基线**：迁移 / schema / 服务 / BO Action / 单测由并发会话同步落地，本会话复核其接口并通过全部用例；权限码采用 `project_structure_baseline:{check_drift,refresh}`。
 3. **B3 发运维度**：`shipment_lines` 只有 `project_task_id` 列（`project_id` 在抬头，G6）；发运当前无自动库存过账，接入出库过账时必须携带抬头 `project_id` + 行 `project_task_id`。
 4. **A3 归一化**：行 `project_id` 为空时仅用抬头项目做校验归一化，不回写行字段；抬头也无项目时拒绝挂任务（P2-AC1）。
+
+---
+
+## 跨文档对齐：project 与工艺网络边界（MES 主数据 XD-5，2026-11-25）
+
+- `project` / `project_task` / `project_task_dependency` 是**计划层实例**（planned_start/end、percent_complete、owner），不承载工艺网络。
+- 工艺网络（P3 触发项 `operation_dependency`）只在 `work_definition` 定义层扩展：无时间字段、被多工单复用；两层经 `work_order.project_id` 关联，不互相替代（`spec-mes-masterdata-2026-11-24.md` §14.16 / M13）。
+- 现状：`operation_dependency` 未实现（由 LINT-4 守护），项目计划依赖仍唯一由 `project_task_dependency` 承载。
+- **XD-7 工序串行链**（`spec-mes-masterdata-2026-11-24.md` v1.5 §26 D-7）：工单桥接生成的工序任务按 `work_order_operations.seq` 升序串行，任务 `deps=[上一条任务 id]`；`project_task_dependency` 承载计划层依赖，任务 `deps` 承载执行层顺序，两者不互相写入。

@@ -36,6 +36,9 @@ logger = logging.getLogger(__name__)
 # 正常通过/驳回时 CR 已先由 BO 生效链路离开 submitted，回写为 no-op。
 _APPROVAL_TASK_TERMINAL = ("cancelled", "skipped", "dead", "failed")
 
+# [D-7 2026-11-25] 终态触发单据级后继提升（桥接任务无 workflow_run，advance_run 覆盖不到）
+_SUCCESSOR_TRIGGER_STATUSES = ("done", "skipped", "cancelled", "dead")
+
 # ─────────────────────────────────────────────────────────────────────────────
 # 表名与值域常量
 # ─────────────────────────────────────────────────────────────────────────────
@@ -165,6 +168,29 @@ def record_task_event(
     return event_id
 
 
+def _reproject_operations(data_source, line_refs: Any) -> None:
+    """[D-6 2026-11-25] 任务迁移后重算工序状态投影（同事务、失败不阻断落账）。"""
+    if not line_refs:
+        return
+    refs = line_refs
+    if isinstance(refs, str):
+        try:
+            refs = json.loads(refs)
+        except ValueError:
+            return
+    if not isinstance(refs, (list, tuple)):
+        return
+    ids = [ref for ref in refs
+           if ref is not None and str(ref).strip() != '']
+    if not ids:
+        return
+    try:
+        from meta.services.operation_status_projection import recompute
+        recompute(data_source, ids)
+    except Exception:  # noqa: BLE001 - 投影失败不回滚任务迁移（派生列可重算）
+        logger.warning('[D-6] 工序状态投影失败：%s', ids, exc_info=True)
+
+
 def record_transition(
     data_source,
     *,
@@ -234,6 +260,20 @@ def record_transition(
             doc_ref or None, trace_id or None, ts, _now_iso(),
         ),
     )
+
+    # D-6 工序状态投影：line_refs 指向工单工序时，A3 落账即重算（同事务）
+    _reproject_operations(data_source, line_refs)
+
+    # D-7 单据级推进：前序终态后，提升同单据 deps 已满足的后继（无 run 场景）
+    if (str(to_status or "") in _SUCCESSOR_TRIGGER_STATUSES
+            and str(doc_ref or "").startswith("work_order:")):
+        try:
+            from meta.core.workflow_engine import advance_doc
+            advance_doc(data_source, doc_ref,
+                        actor=actor or "engine",
+                        actor_kind=actor_kind or "system")
+        except Exception:  # noqa: BLE001 - 后继提升失败不回滚本次迁移
+            logger.warning("[D-7] 单据后继提升失败：%s", doc_ref, exc_info=True)
 
     # [G3 审批闭环] 审批类任务终止 → 回写仍停在 submitted 的 change_request。
     # 失败只告警、不阻断任务迁移；悬挂态由 reconcile_effects 方向 4 兜底暴露。

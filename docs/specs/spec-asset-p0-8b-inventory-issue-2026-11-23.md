@@ -201,3 +201,10 @@ issue = InventoryPostingService.post(ISSUE_TO_*) + 序列 IN_STORES→ISSUED
 | AG-5 | 不主动 commit，验证通过后再等显式指令 | 批准 |
 
 > 未批准前不写业务代码；批准后按 tasks 清单逐项执行并逐段汇报。
+
+---
+
+## 跨文档对齐：物料批次/序列号（MES 主数据 XD-4，2026-11-25）
+
+- 开关唯一在 `items.batch_tracked` / `items.serial_tracked`（含 `require_on_receipt` / `require_on_issue`），库存事务只读取、不回写；不新增 `lot_control` / `serial_control`（`spec-mes-masterdata-2026-11-24.md` §25 D-4）。
+- 出库/发料：`batch_tracked=1` 强制携带批次；`serial_tracked=1` 且 `require_on_issue=1` 时强制序列号；取值为 0 不阻断。

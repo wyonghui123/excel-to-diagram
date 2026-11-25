@@ -12,7 +12,8 @@ import json
 
 from meta.core.feature_flags import set_flag
 from meta.tests.inventory_test_doubles import (
-    BATCH_ID, ITEM_ID, LOCATION_ID, ORG_ID, UOM_ID, build_db, seed)
+    BATCH_ID, ITEM_ID, LOCATION_ID, ORG_ID, OTHER_ORG_ID, UOM_ID, build_db,
+    seed)
 from meta.tests.shared.schema_subset import create_tables
 
 TO_LOCATION_ID = 9
@@ -134,6 +135,51 @@ WAVE_ID = 8101
 WAVE_LINE_ID = 8201
 OPEN_EXCEPTION_ID = 8301
 NON_MOVE_TASK_ID = 't-wms-count-0001'
+HU_ID = 9001
+
+
+def add_hu_with_contents(conn, contents, hu_id=HU_ID, task_id=TASK_ID):
+    """给任务挂一个 HU 并写入内容行 + 对应余额。
+
+    contents: [(item_id, batch_id, qty, uom_id)]，模拟 AC-05 的多物料多批次。
+    """
+    create_tables(conn, ['handling_units', 'handling_unit_items',
+                         'hu_transactions'])
+    conn.execute(
+        'INSERT INTO handling_units (id, hu_no, hu_type, org_id, location_id, '
+        "status, created_at) VALUES (?, 'HU-TEST', 'pallet', ?, ?, 'open', "
+        "datetime('now'))", [hu_id, ORG_ID, LOCATION_ID])
+    for item_id, batch_id, qty, uom_id in contents:
+        conn.execute(
+            'INSERT OR IGNORE INTO items (id, code, name, status, base_uom) '
+            "VALUES (?, ?, ?, 'active', ?)",
+            [item_id, 'ITEM%s' % item_id, '物料%s' % item_id, uom_id])
+        conn.execute(
+            'INSERT OR IGNORE INTO batches (id, batch_no, item_id, org_id, '
+            "quality_status) VALUES (?, ?, ?, ?, 'unrestricted')",
+            [batch_id, 'B%s' % batch_id, item_id, ORG_ID])
+        conn.execute(
+            'INSERT INTO handling_unit_items (hu_id, content_type, item_id, '
+            'batch_id, qty, uom_id, created_at) '
+            "VALUES (?, 'material', ?, ?, ?, ?, datetime('now'))",
+            [hu_id, item_id, batch_id, qty, uom_id])
+        conn.execute(
+            'INSERT OR IGNORE INTO inventory_balances (org_id, location_id, '
+            'item_id, batch_id, qty_on_hand) VALUES (?, ?, ?, ?, 1000)',
+            [ORG_ID, LOCATION_ID, item_id, batch_id])
+    conn.execute('UPDATE warehouse_tasks SET hu_id = ? WHERE task_id = ?',
+                 [hu_id, task_id])
+    conn.commit()
+
+
+def set_balance_reserved(conn, qty, location_id=LOCATION_ID, item_id=ITEM_ID,
+                         batch_id=BATCH_ID):
+    """把余额占用列预置成分配时点的值，用于验证投影重算（SOT-E24）。"""
+    conn.execute(
+        'UPDATE inventory_balances SET qty_reserved = ? WHERE org_id = ? '
+        'AND location_id = ? AND item_id = ? AND batch_id = ?',
+        [qty, ORG_ID, location_id, item_id, batch_id])
+    conn.commit()
 
 
 def add_progress_views(conn):
@@ -219,3 +265,420 @@ def unknown_kind_rejected(conn):
     except Exception:  # noqa: BLE001 - IntegrityError
         conn.rollback()
         return True
+
+
+# ----------------------------------------------------------------------
+# B1 波次分配夹具
+# ----------------------------------------------------------------------
+PICK_CLASS_ID = 61
+STAGING_CLASS_ID = 62
+NON_PICK_CLASS_ID = 63
+STAGING_LOCATION_ID = 9
+SECOND_PICK_LOCATION_ID = 10
+NON_PICK_LOCATION_ID = 11
+BATCH_EARLY_ID = 12
+BATCH_NON_PICK_ID = 13
+
+
+def _add_wave_columns(conn):
+    """补 B1 依赖但旧夹具缺失的列（locations 分类 / 预留波次行）。"""
+    location_columns = [row[1] for row in conn.execute(
+        'PRAGMA table_info(locations)')]
+    if 'location_class_id' not in location_columns:
+        conn.execute('ALTER TABLE locations ADD COLUMN location_class_id INTEGER')
+    if 'pick_sequence' not in location_columns:
+        conn.execute('ALTER TABLE locations ADD COLUMN pick_sequence INTEGER')
+    reservation_columns = [row[1] for row in conn.execute(
+        'PRAGMA table_info(inventory_reservations)')]
+    if 'wave_line_id' not in reservation_columns:
+        conn.execute('ALTER TABLE inventory_reservations '
+                     'ADD COLUMN wave_line_id INTEGER')
+
+
+def _seed_location_classes(conn):
+    conn.execute(
+        'INSERT INTO location_classes (id, code, name, is_pickable, '
+        "is_staging, pick_sequence, status, created_at) VALUES "
+        "(?, 'PICK', '拣货区', 1, 0, 10, 'active', datetime('now'))",
+        [PICK_CLASS_ID])
+    conn.execute(
+        'INSERT INTO location_classes (id, code, name, is_pickable, '
+        "is_staging, pick_sequence, status, created_at) VALUES "
+        "(?, 'STAGE', '暂存区', 0, 1, 99, 'active', datetime('now'))",
+        [STAGING_CLASS_ID])
+    conn.execute(
+        'INSERT INTO location_classes (id, code, name, is_pickable, '
+        "is_staging, pick_sequence, status, created_at) VALUES "
+        "(?, 'NOPICK', '不可拣区', 0, 0, 88, 'active', datetime('now'))",
+        [NON_PICK_CLASS_ID])
+
+
+def build_wave_allocation_db(requested=12.0, status='released'):
+    """建库：波次 + 需求行 + 可拣/暂存/不可拣库位 + FEFO 批次库存。
+
+    库存布局（物料 ITEM_ID / 组织 ORG_ID）：
+      · 库位10（拣货区）批次12 有效期 2025-12-01，5 件（最早到期）
+      · 库位7 （拣货区）批次11 有效期 2026-06-01，20 件
+      · 库位11（不可拣）批次13 有效期 2027-01-01，100 件（应被排除）
+      · 库位9 （暂存区）无库存，作默认拣货目标位
+    """
+    set_flag('ENABLE_WMS_WORK_EXECUTION', True)
+    conn = build_db()
+    create_tables(conn, list(TABLES) + [
+        'waves', 'wave_lines', 'location_classes'])
+    seed(conn)
+    _add_wave_columns(conn)
+    _seed_location_classes(conn)
+    conn.execute(
+        'INSERT OR IGNORE INTO locations (id, code, name, status, org_id) '
+        "VALUES (?, 'STAGE', '暂存位', 'active', ?)",
+        [STAGING_LOCATION_ID, ORG_ID])
+    conn.execute(
+        'INSERT OR IGNORE INTO locations (id, code, name, status, org_id) '
+        "VALUES (?, 'LOC10', '库位10', 'active', ?)",
+        [SECOND_PICK_LOCATION_ID, ORG_ID])
+    conn.execute(
+        'INSERT OR IGNORE INTO locations (id, code, name, status, org_id) '
+        "VALUES (?, 'LOC11', '库位11', 'active', ?)",
+        [NON_PICK_LOCATION_ID, ORG_ID])
+    conn.execute(
+        'UPDATE locations SET location_class_id = ?, pick_sequence = 30 '
+        'WHERE id = ?', [PICK_CLASS_ID, LOCATION_ID])
+    conn.execute(
+        'UPDATE locations SET location_class_id = ?, pick_sequence = 10 '
+        'WHERE id = ?', [PICK_CLASS_ID, SECOND_PICK_LOCATION_ID])
+    conn.execute(
+        'UPDATE locations SET location_class_id = ? WHERE id = ?',
+        [STAGING_CLASS_ID, STAGING_LOCATION_ID])
+    conn.execute(
+        'UPDATE locations SET location_class_id = ? WHERE id = ?',
+        [NON_PICK_CLASS_ID, NON_PICK_LOCATION_ID])
+
+    conn.execute(
+        "UPDATE batches SET expiry_date = '2026-06-01' WHERE id = ?",
+        [BATCH_ID])
+    conn.execute(
+        'INSERT OR IGNORE INTO batches (id, batch_no, item_id, org_id, '
+        "quality_status, expiry_date) VALUES (?, 'B012', ?, ?, "
+        "'unrestricted', '2025-12-01')", [BATCH_EARLY_ID, ITEM_ID, ORG_ID])
+    conn.execute(
+        'INSERT OR IGNORE INTO batches (id, batch_no, item_id, org_id, '
+        "quality_status, expiry_date) VALUES (?, 'B013', ?, ?, "
+        "'unrestricted', '2027-01-01')", [BATCH_NON_PICK_ID, ITEM_ID, ORG_ID])
+
+    conn.execute(
+        'INSERT INTO inventory_balances (org_id, location_id, item_id, '
+        'batch_id, qty_on_hand, qty_reserved, first_received_date) '
+        "VALUES (?, ?, ?, ?, 20, 0, '2026-02-01')",
+        [ORG_ID, LOCATION_ID, ITEM_ID, BATCH_ID])
+    conn.execute(
+        'INSERT INTO inventory_balances (org_id, location_id, item_id, '
+        'batch_id, qty_on_hand, qty_reserved, first_received_date) '
+        "VALUES (?, ?, ?, ?, 5, 0, '2026-03-01')",
+        [ORG_ID, SECOND_PICK_LOCATION_ID, ITEM_ID, BATCH_EARLY_ID])
+    conn.execute(
+        'INSERT INTO inventory_balances (org_id, location_id, item_id, '
+        'batch_id, qty_on_hand, qty_reserved, first_received_date) '
+        "VALUES (?, ?, ?, ?, 100, 0, '2026-04-01')",
+        [ORG_ID, NON_PICK_LOCATION_ID, ITEM_ID, BATCH_NON_PICK_ID])
+
+    conn.execute(
+        'INSERT INTO waves (id, wave_no, status, org_id, created_at) '
+        "VALUES (?, 'W-ALLOC', ?, ?, datetime('now'))",
+        [WAVE_ID, status, ORG_ID])
+    conn.execute(
+        'INSERT INTO wave_lines (id, wave_id, line_no, demand_object_type, '
+        'demand_object_id, demand_line_id, item_id, qty_requested, created_at) '
+        "VALUES (?, ?, 1, 'delivery_line', 1, 1, ?, ?, datetime('now'))",
+        [WAVE_LINE_ID, WAVE_ID, ITEM_ID, requested])
+    conn.commit()
+    return conn
+
+
+def add_wave_line(conn, line_id, qty, line_no=2, item_id=ITEM_ID):
+    """追加一条波次需求行（多行共享库存时不重复占用）。"""
+    conn.execute(
+        'INSERT INTO wave_lines (id, wave_id, line_no, demand_object_type, '
+        'demand_object_id, demand_line_id, item_id, qty_requested, created_at) '
+        "VALUES (?, ?, ?, 'delivery_line', 1, 1, ?, ?, datetime('now'))",
+        [line_id, WAVE_ID, line_no, item_id, qty])
+    conn.commit()
+    return line_id
+
+
+# ----------------------------------------------------------------------
+# B2 派工包夹具
+# ----------------------------------------------------------------------
+WAREHOUSE_LOCATION_ID = 20
+OTHER_ORG_WAREHOUSE_LOCATION_ID = 21
+WORK_AREA_ID = 31
+OTHER_ORG_WORK_AREA_ID = 32
+
+
+def build_task_group_db(status='draft', group_type='pick_batch'):
+    """建库：派工包 + 同/跨组织作业区 + 空任务表。"""
+    conn = build_db()
+    create_tables(conn, ['tasks', 'warehouse_tasks', 'task_groups',
+                         'work_areas'])
+    seed(conn)
+    location_columns = [row[1] for row in conn.execute(
+        'PRAGMA table_info(locations)')]
+    if 'location_type' not in location_columns:
+        conn.execute('ALTER TABLE locations ADD COLUMN location_type TEXT')
+    conn.execute(
+        'INSERT OR IGNORE INTO locations (id, code, name, status, org_id, '
+        "location_type) VALUES (?, 'WH1', '一号仓', 'active', ?, 'warehouse')",
+        [WAREHOUSE_LOCATION_ID, ORG_ID])
+    conn.execute(
+        'INSERT OR IGNORE INTO locations (id, code, name, status, org_id, '
+        "location_type) VALUES (?, 'WH2', '二号仓', 'active', ?, 'warehouse')",
+        [OTHER_ORG_WAREHOUSE_LOCATION_ID, OTHER_ORG_ID])
+    conn.execute(
+        'INSERT INTO work_areas (id, code, name, warehouse_id, area_type, '
+        "priority, status) VALUES (?, 'WA1', '拣货一区', ?, 'pick', 10, "
+        "'active')", [WORK_AREA_ID, WAREHOUSE_LOCATION_ID])
+    conn.execute(
+        'INSERT INTO work_areas (id, code, name, warehouse_id, area_type, '
+        "priority, status) VALUES (?, 'WA2', '外仓拣货区', ?, 'pick', 10, "
+        "'active')", [OTHER_ORG_WORK_AREA_ID, OTHER_ORG_WAREHOUSE_LOCATION_ID])
+    conn.execute(
+        'INSERT INTO task_groups (id, group_no, group_type, status, org_id, '
+        "created_at) VALUES (?, 'G-DISPATCH', ?, ?, ?, datetime('now'))",
+        [GROUP_ID, group_type, status, ORG_ID])
+    conn.commit()
+    return conn
+
+
+def add_group_task(conn, task_id, status='ready', assignee=None,
+                   group_id=GROUP_ID):
+    """给派工包挂一条任务（验证进度读时聚合 / 执行人不复制）。"""
+    conn.execute(
+        'INSERT INTO tasks (id, title, type, status, executor_type, '
+        'executor_assignee, group_id, created_at) VALUES (?, ?, '
+        "'story', ?, 'human', ?, ?, datetime('now'))",
+        [task_id, '任务 %s' % task_id, status, assignee, group_id])
+    conn.commit()
+    return task_id
+
+
+# ----------------------------------------------------------------------
+# B3 非移动类夹具
+# ----------------------------------------------------------------------
+PACK_TASK_ID = 't-wms-pack-0001'
+COUNT_TASK_ID = 't-wms-count-0002'
+INSPECTION_TASK_ID = 't-wms-insp-0001'
+ACCEPTANCE_TASK_ID = 't-wms-accept-0001'
+VAS_TASK_ID = 't-wms-vas-0001'
+COUNT_ID = 8401
+COUNT_LINE_ID = 8501
+INSTALLATION_ID = 8601
+VAS_OPERATION_ID = 8701
+EQUIPMENT_ID = 8600
+
+NON_MOVE_TABLES = (
+    'task_kind_profiles', 'tasks', 'warehouse_tasks', 'task_events',
+    'inventory_adjustments', 'inventory_counts', 'inventory_count_lines',
+    'equipment_installations', 'work_order_operations', 'skills',
+    'resource_groups', 'work_definitions', 'work_orders')
+
+#: (kind, label, category, is_wt, transaction_profile, stock_mode,
+#:  allowed_doc_ref_types, allowed_group_types, result_profile, phase, enabled)
+NON_MOVE_PROFILES = (
+    ('wms_pack', '包装', 'process', 0, 'none', 'any',
+     'delivery_line', 'pick_batch', 'none', 'P1', 1),
+    ('wms_inspection', '检验', 'verify', 0, 'status_pair', 'any',
+     'inspection', 'count_batch', 'measurement', 'P1', 1),
+    ('wms_count', '盘点', 'verify', 0, 'adjust', 'any',
+     'inventory_count_line', 'count_batch', 'count_variance', 'P1', 1),
+    ('vas_operation', '增值作业', 'process', 0, 'effect_driven', 'any',
+     'work_order_operation', 'vas_batch', 'operation_qty', 'P1', 1),
+    ('acceptance', '验收', 'verify', 0, 'none', 'any',
+     'equipment_installation,delivery', 'service_dispatch',
+     'acceptance_result', 'P1', 1),
+)
+
+#: (code, name, category, direction, affects_on_hand, sort_order)
+NON_MOVE_TXN_TYPES = (
+    ('ADJ_INCREASE', '调整增加', 'adjustment', 'in', 1, 60),
+    ('ADJ_DECREASE', '调整减少', 'adjustment', 'out', 1, 70),
+    ('STS_OUT', '状态转出', 'status', 'out', 1, 930),
+    ('STS_IN', '状态转入', 'status', 'in', 1, 931),
+    ('ISSUE_TO_WO', '工单领料出库', 'issue', 'out', 1, 68),
+    ('RCV_WO', '生产工单完工入库', 'receipt', 'in', 1, 69),
+)
+
+
+def seed_non_move_txn_types(conn):
+    """扩 category CHECK 到 5 值并补齐非移动类事务码（幂等）。"""
+    from meta.migrations.v373__work_execution_non_move import (
+        ensure_status_category)
+    ensure_status_category(conn)
+    for code, name, category, direction, affects, order in NON_MOVE_TXN_TYPES:
+        if conn.execute(
+                'SELECT 1 FROM inventory_transaction_types WHERE code = ?',
+                [code]).fetchone():
+            continue
+        conn.execute(
+            'INSERT INTO inventory_transaction_types (code, name, category, '
+            'direction, affects_on_hand, status, sort_order, created_at) '
+            "VALUES (?, ?, ?, ?, ?, 'active', ?, datetime('now'))",
+            [code, name, category, direction, affects, order])
+    conn.commit()
+
+
+def seed_non_move_profiles(conn):
+    """写入 B3 五个非移动类 profile（幂等，按 kind 判重）。"""
+    for row in NON_MOVE_PROFILES:
+        (kind, label, category, is_wt, profile, stock_mode, doc_refs,
+         groups, result, phase, enabled) = row
+        hit = conn.execute(
+            'SELECT 1 FROM task_kind_profiles WHERE tenant_id = 1 AND kind = ?',
+            [kind]).fetchone()
+        if hit:
+            continue
+        conn.execute(
+            'INSERT INTO task_kind_profiles (kind, label, category, '
+            'is_warehouse_task_required, transaction_profile, stock_mode, '
+            'allowed_doc_ref_types, allowed_group_types, result_profile, '
+            'phase, is_enabled, created_at, tenant_id) '
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'), 1)",
+            [kind, label, category, is_wt, profile, stock_mode, doc_refs,
+             groups, result, phase, enabled])
+    conn.commit()
+
+
+def build_non_move_db():
+    """建库：B3 非移动类所需表 + 主数据 + profile + 事务码。"""
+    set_flag('ENABLE_WMS_WORK_EXECUTION', True)
+    conn = build_db()
+    create_tables(conn, list(NON_MOVE_TABLES))
+    seed(conn)
+    conn.execute(
+        "INSERT OR IGNORE INTO locations (id, code, name, status, org_id) "
+        "VALUES (9, 'LOC9', '库位9', 'active', ?)", [ORG_ID])
+    conn.execute('UPDATE locations SET org_id = ? WHERE org_id IS NULL',
+                 [ORG_ID])
+    conn.execute(
+        'INSERT INTO inventory_balances (org_id, location_id, item_id, '
+        'batch_id, qty_on_hand) VALUES (?, ?, ?, ?, 1000)',
+        [ORG_ID, LOCATION_ID, ITEM_ID, BATCH_ID])
+    seed_non_move_txn_types(conn)
+    seed_non_move_profiles(conn)
+    conn.commit()
+    return conn
+
+
+def add_non_move_task(conn, kind, task_id, doc_ref_type=None,
+                      doc_ref_id=None, title=None, status='ready'):
+    """建一条非移动类任务（不建 warehouse_task，EX-13 正向）。"""
+    conn.execute(
+        'INSERT INTO tasks (id, title, type, status, executor_type, task_kind, '
+        'doc_ref_type, doc_ref_id, origin_key, created_at) '
+        "VALUES (?, ?, 'story', ?, 'human', ?, ?, ?, ?, datetime('now'))",
+        [task_id, title or '%s 任务' % kind, status, kind, doc_ref_type,
+         doc_ref_id, '%s:%s' % (kind, task_id)])
+    conn.commit()
+    return task_id
+
+
+def add_count_line(conn, line_id=COUNT_LINE_ID, count_id=COUNT_ID,
+                   snapshot_qty=10.0, counted_qty=None, item_id=ITEM_ID,
+                   location_id=LOCATION_ID, batch_id=BATCH_ID, uom_id=UOM_ID,
+                   stock_status='unrestricted'):
+    """建盘点单头 + 一行盘点行；返回盘点行 ID。"""
+    if not conn.execute('SELECT 1 FROM inventory_counts WHERE id = ?',
+                        [count_id]).fetchone():
+        conn.execute(
+            'INSERT INTO inventory_counts (id, count_no, count_type, status, '
+            'org_id, location_id, snapshot_at, posting_block, created_at) '
+            "VALUES (?, 'CNT-B3', 'cycle', 'counting', ?, ?, "
+            "datetime('now'), 0, datetime('now'))",
+            [count_id, ORG_ID, location_id])
+    conn.execute(
+        'INSERT INTO inventory_count_lines (id, count_id, line_no, item_id, '
+        'location_id, batch_id, uom_id, stock_status, snapshot_qty, '
+        'counted_qty, variance_qty, created_at) '
+        "VALUES (?, ?, 1, ?, ?, ?, ?, ?, ?, ?, NULL, datetime('now'))",
+        [line_id, count_id, item_id, location_id, batch_id, uom_id,
+         stock_status, snapshot_qty, counted_qty])
+    conn.commit()
+    return line_id
+
+
+def count_line_state(conn, line_id=COUNT_LINE_ID):
+    """回读盘点行实盘量/差异（AC-06 断言用）。"""
+    row = conn.execute(
+        'SELECT counted_qty, variance_qty FROM inventory_count_lines '
+        'WHERE id = ?', [line_id]).fetchone()
+    if not row:
+        return None
+    return {'counted_qty': row[0], 'variance_qty': row[1]}
+
+
+def add_equipment_installation(conn, installation_id=INSTALLATION_ID,
+                               equipment_id=EQUIPMENT_ID,
+                               location_id=LOCATION_ID):
+    """建一条设备安装记录（验收结论落点）。"""
+    conn.execute(
+        'INSERT INTO equipment_installations (id, equipment_id, location_id, '
+        'installed_at) VALUES (?, ?, ?, datetime(\'now\'))',
+        [installation_id, equipment_id, location_id])
+    conn.commit()
+    return installation_id
+
+
+def installation_state(conn, installation_id=INSTALLATION_ID):
+    row = conn.execute(
+        'SELECT commission_result, commission_note FROM equipment_installations '
+        'WHERE id = ?', [installation_id]).fetchone()
+    if not row:
+        return None
+    return {'commission_result': row[0], 'commission_note': row[1]}
+
+
+def add_vas_operation(conn, operation_id=VAS_OPERATION_ID, work_order_id=1):
+    """建一条工单工序（VAS 结果落点的 doc_ref 目标）。"""
+    if not conn.execute('SELECT 1 FROM work_orders WHERE id = ?',
+                        [work_order_id]).fetchone():
+        conn.execute(
+            "INSERT INTO work_orders (id, work_order_no) "
+            "VALUES (?, 'WO-VAS')", [work_order_id])
+    conn.execute(
+        'INSERT INTO work_order_operations (id, work_order_id, seq, '
+        "operation_name, status) VALUES (?, ?, 1, 'VAS 贴标', 'pending')",
+        [operation_id, work_order_id])
+    conn.commit()
+    return operation_id
+
+
+def task_event_count(conn, task_id):
+    """任务确认结果行数（无事务类落点断言用）。"""
+    return conn.execute(
+        "SELECT COUNT(*) FROM task_events WHERE task_id = ? "
+        "AND event_type = 'confirm'", [task_id]).fetchone()[0]
+
+
+PLAIN_TASK_ID = 't-plain-0001'
+
+
+def add_plain_task(conn, task_id=PLAIN_TASK_ID):
+    """建一条无 task_kind 的普通任务（AC-11：审批/自动化无 WMS 字段）。"""
+    conn.execute(
+        "INSERT INTO tasks (id, title, type, status, executor_type, "
+        "created_at) VALUES (?, '普通任务', 'story', 'ready', 'human', "
+        "datetime('now'))", [task_id])
+    conn.commit()
+    return task_id
+
+
+def add_item(conn, item_id, base_uom=UOM_ID):
+    """补一个物料（VAS consume_produce 的产出物料）。"""
+    conn.execute(
+        'INSERT OR IGNORE INTO items (id, code, name, status, base_uom) '
+        "VALUES (?, ?, ?, 'active', ?)",
+        [item_id, 'ITEM%s' % item_id, '物料%s' % item_id, base_uom])
+    conn.commit()
+    return item_id
+
+
+

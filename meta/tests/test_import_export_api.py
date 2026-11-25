@@ -2723,8 +2723,9 @@ def _build_import_excel(wb, modifications=None):
 class TestExportImportRoundTrip:
     """导出→修改→导入→验证 round-trip 测试
 
-    标记 slow：cascade 导出约 1.7 万行 + 导入 upsert，单次数十秒起步，
-    随开发库导入暂存数据增长还会更慢，不纳入 --fast 常规回归。
+    标记 slow：原用 cascade 导出全库（约 1.7 万行）再整包 upsert 导入，
+    随开发库数据增长单次已超 600s（触发 stall guard）；现改为 single scope，
+    只导出/导入被修改的领域表，round-trip 语义不变（约 20-35s）。
 
     测试策略：
     1. 通过 API 导出 Excel 文件
@@ -2739,7 +2740,7 @@ class TestExportImportRoundTrip:
         """Round-trip: 导出领域 → 修改名称 → 导入 → 验证名称已更新"""
         client, headers = api_client
 
-        file_path, wb = _do_export(client, headers, object_type='domain', scope='cascade')
+        file_path, wb = _do_export(client, headers, object_type='domain', scope='single')
         if not file_path or not wb:
             pytest.skip("导出失败，跳过 round-trip 测试")
 
@@ -2820,7 +2821,7 @@ class TestExportImportRoundTrip:
         """Round-trip: 导出领域 → 新增行 → 导入 → 验证新记录已创建"""
         client, headers = api_client
 
-        file_path, wb = _do_export(client, headers, object_type='domain', scope='cascade')
+        file_path, wb = _do_export(client, headers, object_type='domain', scope='single')
         if not file_path or not wb:
             pytest.skip("导出失败，跳过 round-trip 测试")
 
@@ -2909,7 +2910,7 @@ class TestExportImportRoundTrip:
         """导入预览：上传 Excel → 预览模式 → 返回 sheets 和 validation"""
         client, headers = api_client
 
-        file_path, wb = _do_export(client, headers, object_type='domain', scope='cascade')
+        file_path, wb = _do_export(client, headers, object_type='domain', scope='single')
         if not file_path or not wb:
             pytest.skip("导出失败，跳过预览测试")
 
@@ -3603,8 +3604,9 @@ class TestExcelFileContent:
             data=json.dumps({
                 'object_type': 'domain',
                 'scope': 'selected',
-                'selected_types': ['domain', 'sub_domain', 'service_module',
-                                   'business_object', 'relationship'],
+                # 只导出承载备注的顶层对象：全量 business_object/relationship 会导出
+                # 1.7 万行，round-trip 导入 upsert 会超过 600s 的 stall 阈值
+                'selected_types': ['domain', 'sub_domain'],
                 'options': {
                     'include_hierarchy_path': True,
                     'include_hierarchy_ids': True,

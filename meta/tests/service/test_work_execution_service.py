@@ -13,12 +13,14 @@ from meta.core.feature_flags import set_flag
 from meta.services.inventory_guard_service import InventoryError
 from meta.services.work_execution_service import (
     EXCEPTION_MATRIX, WorkExecutionService)
-from meta.tests.inventory_test_doubles import LOCATION_ID, MemDS
+from meta.tests.inventory_test_doubles import (
+    BATCH_ID, ITEM_ID, LOCATION_ID, MemDS, ORG_ID, UOM_ID)
 from meta.tests.shared.work_execution_fixtures import (
-    GROUP_ID, NEW_KIND_TASK_ID, NON_MOVE_TASK_ID, RESERVATION_ID, TASK_ID,
-    TO_LOCATION_ID, WAVE_ID, add_group_wave_links, add_kind_task,
-    add_non_move_task_with_wt, add_open_exception, add_operation_projection,
-    add_progress_views, build_work_execution_db, operation_status,
+    GROUP_ID, HU_ID, NEW_KIND_TASK_ID, NON_MOVE_TASK_ID, RESERVATION_ID,
+    TASK_ID, TO_LOCATION_ID, WAVE_ID, add_group_wave_links,
+    add_hu_with_contents, add_kind_task, add_non_move_task_with_wt,
+    add_open_exception, add_operation_projection, add_progress_views,
+    build_work_execution_db, operation_status, set_balance_reserved,
     unknown_kind_rejected)
 
 RESOLUTIONS = ('reallocate', 'adjust', 'reserve_release', 'return_to_stock',
@@ -270,3 +272,58 @@ def test_unknown_kind_rejected_by_enum():
     """15. EX-01 负向：枚举外的 task_kind 无法落库。"""
     conn, _ds = _setup()
     assert unknown_kind_rejected(conn) is True
+
+
+def test_ac05_hu_move_expands_contents_to_quantity_pairs():
+    """16. AC-05 / SOT-E23：2 物料 × 2 批次 HU 移动 = 4 对分录 + 1 条 HU 事件。"""
+    conn, ds = _setup(planned=10.0)
+    # 批次号是全局主键（一个批次只属于一个物料），2 物料 × 2 批次用 4 个 ID
+    add_hu_with_contents(conn, [
+        (ITEM_ID, BATCH_ID, 2.5, UOM_ID),
+        (ITEM_ID, BATCH_ID + 1, 2.5, UOM_ID),
+        (ITEM_ID + 1, BATCH_ID + 2, 2.5, UOM_ID),
+        (ITEM_ID + 1, BATCH_ID + 3, 2.5, UOM_ID),
+    ])
+    WorkExecutionService(ds).confirm_task(
+        TASK_ID, {'client_token': 'tok-hu',
+                  'lines': [{'seq': 1, 'qty': 10}]}, 'tester')
+    out_count = conn.execute(
+        "SELECT COUNT(*) FROM inventory_transactions WHERE direction = 'out'"
+    ).fetchone()[0]
+    in_count = conn.execute(
+        "SELECT COUNT(*) FROM inventory_transactions WHERE direction = 'in'"
+    ).fetchone()[0]
+    assert (out_count, in_count) == (4, 4)
+    groups = conn.execute(
+        'SELECT COUNT(DISTINCT transfer_group_id) FROM inventory_transactions'
+    ).fetchone()[0]
+    assert groups == 4
+    hu_event = conn.execute(
+        "SELECT COUNT(*) FROM hu_transactions WHERE hu_id = ? AND "
+        "txn_type = 'move'", [HU_ID]).fetchone()[0]
+    assert hu_event == 1
+    hu = conn.execute('SELECT location_id FROM handling_units WHERE id = ?',
+                      [HU_ID]).fetchone()
+    assert hu[0] == TO_LOCATION_ID
+
+
+def test_hu_partial_confirm_rejected():
+    """17. 整 HU 不允许部分搬：部分取出必须先拆 HU。"""
+    conn, ds = _setup(planned=10.0)
+    add_hu_with_contents(conn, [(ITEM_ID, BATCH_ID, 10.0, UOM_ID)])
+    with pytest.raises(InventoryError) as exc:
+        _confirm(ds, 4, token='tok-hu-partial')
+    assert exc.value.code == 'TASK_HU_CONTENT_MISMATCH'
+    assert _txn_count(conn) == 0
+
+
+def test_reserved_projection_rebuilt_after_fulfilment():
+    """18. SOT-E24：预留核销后余额占用列由唯一入口重算。"""
+    conn, ds = _setup(with_reservation=True)
+    set_balance_reserved(conn, 10)
+    _confirm(ds, 10)
+    row = conn.execute(
+        'SELECT qty_reserved FROM inventory_balances WHERE org_id = ? AND '
+        'location_id = ? AND item_id = ? AND batch_id = ?',
+        [ORG_ID, LOCATION_ID, ITEM_ID, BATCH_ID]).fetchone()
+    assert float(row[0]) == 0

@@ -817,6 +817,86 @@ def init_menu_permissions(db_path):
             })
         },
         {
+            # [A15 2026-11-25] 仓储作业 —— 作业层域分组（波次 / 异常）。
+            #   顶层分组容器统一 multi_object_hub（同 sales / master-data 口径），
+            #   父容器不设权限门槛，子菜单各自声明 required_permissions。
+            #   说明: wave / task_exception 本可由 MenuAutoGenerator 生成顶层菜单，
+            #   这里手工声明以挂到统一父分组下（auto_generated=0，生成器不覆盖）；
+            #   task 看板因 task.yaml skip_generic_api 需独立前端页，暂不在本批声明。
+            'menu_code': 'warehouse-execution',
+            'menu_name': '仓储作业',
+            'menu_path': '',
+            'icon': 'Position',
+            'color': '#10b981',
+            'sort_order': 68,
+            'parent_menu': '',
+            'page_type': 'multi_object_hub',
+            'primary_object_type': '',
+            'object_types': json.dumps([]),
+            'bo_bindings': json.dumps([]),
+            'required_permissions': json.dumps([]),
+            'description': '仓储作业域：波次、作业异常处置',
+            'show_in_sidebar': 1,
+            'data_permission_hint': json.dumps({})
+        },
+        {
+            'menu_code': 'wave-list',
+            'menu_name': '波次管理',
+            'menu_path': '/wave',
+            'icon': 'List',
+            'color': '#10b981',
+            'sort_order': 1,
+            'parent_menu': 'warehouse-execution',
+            'page_type': 'object_list',
+            'primary_object_type': 'wave',
+            'object_types': json.dumps(['wave']),
+            'bo_bindings': json.dumps([
+                {'bo_id': 'wave', 'role': 'primary',
+                 'include_actions': ['create', 'read', 'update', 'delete', 'list']},
+            ]),
+            'required_permissions': json.dumps([
+                'wave:create',
+                'wave:read',
+                'wave:update',
+                'wave:delete',
+            ]),
+            'description': '波次：按批次归集需求行并驱动分配 / 释放',
+            'show_in_sidebar': 0,
+            'data_permission_hint': json.dumps({
+                'resource_types': ['wave'],
+                'message': '建议分配波次数据权限'
+            })
+        },
+        {
+            # task_exception 权限码取自 task_exception.yaml authorization.permissions
+            #   （read/update/resolve），含 delete 会过严导致只读角色看不到菜单。
+            'menu_code': 'task_exception-list',
+            'menu_name': '作业异常',
+            'menu_path': '/task-exception',
+            'icon': 'Warning',
+            'color': '#f59e0b',
+            'sort_order': 2,
+            'parent_menu': 'warehouse-execution',
+            'page_type': 'object_list',
+            'primary_object_type': 'task_exception',
+            'object_types': json.dumps(['task_exception']),
+            'bo_bindings': json.dumps([
+                {'bo_id': 'task_exception', 'role': 'primary',
+                 'include_actions': ['read', 'update', 'list']},
+            ]),
+            'required_permissions': json.dumps([
+                'task_exception:read',
+                'task_exception:update',
+                'task_exception:resolve',
+            ]),
+            'description': '作业异常：短拣 / 破损 / 错料 / 空位 / 数量不符 / 容器不符处置',
+            'show_in_sidebar': 0,
+            'data_permission_hint': json.dumps({
+                'resource_types': ['task_exception'],
+                'message': '建议分派作业异常数据权限'
+            })
+        },
+        {
             # [ASSET-P0-8a T12 2026-11-23] 设备台账 —— 资产域设备主数据入口。
             #   生命周期按钮（安装/拆卸/投运/资本化/冲销/退役）由
             #   equipment.yaml 的 detail.actions 声明，动作实现走 action_runtime。

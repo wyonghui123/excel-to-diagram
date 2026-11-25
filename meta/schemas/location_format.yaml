@@ -1,0 +1,262 @@
+# 库位编码格式 (location_format) — 主数据 P1
+# 依据: docs/specs/spec-wms-masterdata-foundation-impl-2026-11-23.md §4.4 / V-14
+# 定位: 库位编码的分段格式定义（如 区-排-列-层），用于校验既有 code 与生成候选编码。
+# 边界:
+#   - 不存储「当前编码」：编码本体仍是 location.code（V-14）
+#   - warehouse_id 为空 = 全局格式；非空必须是 location_type='warehouse'
+#   - 「生成」只是预览动作，不落库
+
+id: location_format
+name: 库位编码格式
+table_name: location_formats
+description: 库位编码分段格式（校验既有编码 / 预览生成候选）
+display_name_field: name
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 库位编码格式
+  category: core_entity
+  business_key: [code]
+  display_name_field: name
+  aliases:
+    - 库位编码格式
+    - 库位编码规则
+    - Location Format
+
+deletion_policy:
+  mode: cascade
+  restrict_on: []
+  cascade_delete: [location_format_segments]
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+guards:
+  - name: warehouse_reference_is_warehouse
+    actions: [crud_create, crud_update]
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: code
+    name: 格式编码
+    type: string
+    db_column: code
+    required: true
+    unique: true
+    max_length: 30
+    pattern: "^[A-Za-z][A-Za-z0-9_]*$"
+    description: 格式唯一编码（如 BIN_4SEG）
+    semantics:
+      meaning: 编码格式业务编码
+      business_key: true
+      immutable: true
+      data_category: code
+    ui:
+      widget: input
+
+  - id: name
+    name: 格式名称
+    type: string
+    db_column: name
+    required: true
+    max_length: 60
+    description: 格式显示名称
+    semantics:
+      meaning: 编码格式显示名称
+      display_name: true
+      data_category: text
+    ui:
+      widget: input
+
+  - id: warehouse_id
+    name: 适用仓库
+    type: integer
+    db_column: warehouse_id
+    nullable: true
+    description: 空 = 全局格式；非空引用 location_type='warehouse'
+    semantics:
+      meaning: 适用仓库（空为全局）
+      display:
+        type: association
+        target_type: location
+        display_field: name
+        placeholder: "空 = 全局"
+    value_help:
+      source:
+        type: bo
+        target_bo: location
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+        display_format: "{code} {name}"
+    ui:
+      widget: select
+      relation: location
+      multiple: false
+      clearable: true
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    default: active
+    description: 格式状态 active/inactive
+    enum_values:
+      - value: active
+        label: 启用
+        color: success
+        category: active
+        is_initial: true
+      - value: inactive
+        label: 停用
+        color: info
+        category: inactive
+    semantics:
+      meaning: 编码格式启用状态
+      filterable: true
+      filter_type: enum
+      filter_label: 状态
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+transitions:
+  - action: activate
+    from: [inactive]
+    to: active
+  - action: deactivate
+    from: [active]
+    to: inactive
+
+rules:
+  - id: activate_location_format
+    name: 启用编码格式
+    type: state_transition
+    action_ref: activate
+    state_field: status
+    from_states: [inactive]
+    to_state: active
+    triggers: [before_update]
+    ui_hints:
+      label: 启用
+      icon: check_circle
+      confirm_message: "确定要启用此编码格式吗？"
+      highlight: true
+
+  - id: deactivate_location_format
+    name: 停用编码格式
+    type: state_transition
+    action_ref: deactivate
+    state_field: status
+    from_states: [active]
+    to_state: inactive
+    triggers: [before_update]
+    ui_hints:
+      label: 停用
+      icon: pause_circle
+      confirm_message: "确定要停用此编码格式吗？"
+
+indexes:
+  - fields: [code]
+    unique: true
+    name: idx_location_format_code
+  - fields: [warehouse_id, status]
+    name: idx_location_format_warehouse
+
+relations:
+  - id: location_format_to_warehouse
+    name: 适用仓库
+    type: reference
+    target: location
+    source_field: warehouse_id
+    target_field: id
+    cardinality: N:1
+    description: 适用仓库引用（可空；非空须为 warehouse，守卫兜底）
+
+ui_view_config:
+  showChangeHistory: true
+  list:
+    detail_mode: drawer
+    title: 库位编码格式
+    description: 库位编码分段格式
+    columns:
+      - field: code
+        width: 150
+        sortable: true
+      - field: name
+        width: 220
+      - field: status
+        width: 100
+        filterable: true
+        filter_type: select
+
+  form:
+    title: 库位编码格式
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [code, name]
+          - fields: [warehouse_id, status]
+
+  detail:
+    layout: tabs
+    title: "{record.name} 详情"
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields: [code, name, warehouse_id, status]
+
+category_config:
+  create_permission: location_format:create
+  update_permission: location_format:update
+  delete_permission: location_format:delete
+  owner_auto_permission: false

@@ -267,6 +267,11 @@ indexes:
 
 relations: []
 
+guards:
+  # MD-G10：(scope, code) 唯一
+  - name: reason_code_scope_code_unique
+    actions: [crud_create, crud_update]
+
 ui_view_config:
   list:
     detail_mode: drawer

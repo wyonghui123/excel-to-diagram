@@ -1,0 +1,160 @@
+# 承运商运输方式 (carrier_transport_mode) — 运输域 P1 · Stage A
+# 依据: docs/specs/spec-transport-foundation-p1-2026-11-24.md §2.3
+# 定位: 承运商与运输方式的多对多声明；service / offering 必须落在已声明的方式内。
+# 边界: 不表达服务区域与运价，只表达"这家承运商能跑哪些方式"。
+
+id: carrier_transport_mode
+name: 承运商运输方式
+table_name: carrier_transport_modes
+description: 承运商可提供的运输方式（多对多）
+display_name_field: id
+parent_object: carrier
+aspects: [audit_aspect]
+
+hierarchy:
+  parent_field: carrier_id
+
+semantics:
+  meaning: 承运商运输方式
+  category: auxiliary
+  business_key: []
+  aliases:
+    - 承运商运输方式
+    - Carrier Transport Mode
+
+deletion_policy:
+  mode: cascade
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: carrier_id
+    name: 承运商
+    type: integer
+    db_column: carrier_id
+    required: true
+    description: 所属承运商（父字段）
+    semantics:
+      meaning: 所属承运商
+      display:
+        type: association
+        target_type: carrier
+        display_field: code
+    ui:
+      widget: select
+      relation: carrier
+      hidden_in_form: true
+
+  - id: transport_mode_id
+    name: 运输方式
+    type: integer
+    db_column: transport_mode_id
+    required: true
+    description: 承运商可提供的运输方式
+    semantics:
+      meaning: 运输方式
+      display:
+        type: association
+        target_type: transport_mode
+        display_field: name
+    ui:
+      widget: select
+      relation: transport_mode
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [carrier_id, transport_mode_id]
+    unique: true
+    name: uq_carrier_transport_mode
+  - fields: [transport_mode_id]
+    name: idx_ctm_mode
+
+relations:
+  - id: carrier_transport_mode_to_carrier
+    name: 所属承运商
+    type: reference
+    target: carrier
+    source_field: carrier_id
+    target_field: id
+    cardinality: N:1
+    description: 承运商引用（真外键）
+  - id: carrier_transport_mode_to_mode
+    name: 运输方式
+    type: reference
+    target: transport_mode
+    source_field: transport_mode_id
+    target_field: id
+    cardinality: N:1
+    description: 运输方式引用（真外键）
+
+ui_view_config:
+  skip_auto_menu: true
+  list:
+    detail_mode: drawer
+    title: 承运商运输方式
+    columns:
+      - field: carrier_id
+        width: 150
+        render_as: association
+        target_type: carrier
+        display_field: code
+      - field: transport_mode_id
+        width: 160
+        render_as: association
+        target_type: transport_mode
+        display_field: name
+  form:
+    title: 承运商运输方式
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [transport_mode_id]
+  detail:
+    layout: tabs
+    title: 承运商运输方式详情
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields: [carrier_id, transport_mode_id]

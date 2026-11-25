@@ -1028,6 +1028,11 @@ seeds:
     start_value: 1
     on_exhaust: error
 
+guards:
+  # MD-G14：调度资源唯一且 resource_kind 与 asset_class 相容
+  - name: equipment_resource_compatibility
+    actions: [crud_create, crud_update]
+
 ui_view_config:
   list:
     detail_mode: drawer

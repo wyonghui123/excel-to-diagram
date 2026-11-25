@@ -649,6 +649,11 @@ relations:
     cardinality: N:1
     description: 组日历引用（可空；真外键）
 
+guards:
+  # MD-G13：工位必须有合法父组且不得有子组
+  - name: resource_group_station_hierarchy
+    actions: [crud_create, crud_update]
+
 ui_view_config:
   # 菜单由迁移 v175 手工声明（挂 master-data），不让自动生成器产出孤儿行
   skip_auto_menu: true

@@ -1,0 +1,428 @@
+# 运输线路 (transport_lane) — 运输域 P1 · Stage B
+# 依据: docs/specs/spec-transport-foundation-p1-2026-11-24.md §2.6 / §3.2
+# 定位: 端点用「层级 + 编码」表达（location / postal3 / postal5 / city / state / country / zone）。
+# 边界: 不硬绑库位外键；postal/zone 字典与校验 P2。距离可空，外部距离源 P1 不缓存。
+
+id: transport_lane
+name: 运输线路
+table_name: transport_lanes
+description: 运输线路（层级 + 编码端点，按运输方式区分）
+display_name_field: code
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 运输线路
+  category: core_entity
+  business_key: [from_level, from_code, to_level, to_code, transport_mode_id]
+  aliases:
+    - 运输线路
+    - 线路
+    - Lane
+    - Transportation Lane
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+guards:
+  - name: transport_lane_endpoints_valid
+    actions: [crud_create, crud_update]
+  - name: transport_lane_endpoint_code_exists
+    actions: [crud_create, crud_update]
+  - name: transport_lane_service_mode_matches
+    actions: [crud_create, crud_update]
+  - name: transport_lane_no_duplicate
+    actions: [crud_create, crud_update]
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: code
+    name: 线路编码
+    type: string
+    db_column: code
+    nullable: true
+    max_length: 30
+    description: 可读线路编码；非空时全局唯一
+    semantics:
+      meaning: 线路编码
+      data_category: code
+      searchable: true
+    ui:
+      widget: input
+
+  - id: from_level
+    name: 起点层级
+    type: string
+    db_column: from_level
+    required: true
+    description: 起点地理层级
+    enum_values:
+      - value: location
+        label: 地点
+        color: primary
+        category: active
+      - value: postal3
+        label: 邮编前 3 位
+        color: info
+        category: active
+      - value: postal5
+        label: 邮编前 5 位
+        color: info
+        category: active
+      - value: city
+        label: 城市
+        color: success
+        category: active
+      - value: state
+        label: 省/州
+        color: success
+        category: active
+      - value: country
+        label: 国家
+        color: warning
+        category: active
+      - value: zone
+        label: 分区
+        color: warning
+        category: active
+    semantics:
+      meaning: 起点层级
+      filterable: true
+      filter_type: enum
+      filter_label: 起点层级
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: from_code
+    name: 起点编码
+    type: string
+    db_column: from_code
+    required: true
+    max_length: 40
+    description: 层级编码；location 层级填库位编码
+    semantics:
+      meaning: 起点编码
+      data_category: code
+      searchable: true
+    ui:
+      widget: input
+
+  - id: to_level
+    name: 终点层级
+    type: string
+    db_column: to_level
+    required: true
+    description: 终点地理层级
+    enum_values:
+      - value: location
+        label: 地点
+        color: primary
+        category: active
+      - value: postal3
+        label: 邮编前 3 位
+        color: info
+        category: active
+      - value: postal5
+        label: 邮编前 5 位
+        color: info
+        category: active
+      - value: city
+        label: 城市
+        color: success
+        category: active
+      - value: state
+        label: 省/州
+        color: success
+        category: active
+      - value: country
+        label: 国家
+        color: warning
+        category: active
+      - value: zone
+        label: 分区
+        color: warning
+        category: active
+    semantics:
+      meaning: 终点层级
+      filterable: true
+      filter_type: enum
+      filter_label: 终点层级
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: to_code
+    name: 终点编码
+    type: string
+    db_column: to_code
+    required: true
+    max_length: 40
+    description: 层级编码；location 层级填库位编码
+    semantics:
+      meaning: 终点编码
+      data_category: code
+      searchable: true
+    ui:
+      widget: input
+
+  - id: transport_mode_id
+    name: 运输方式
+    type: integer
+    db_column: transport_mode_id
+    required: true
+    description: 线路适用的运输方式
+    semantics:
+      meaning: 运输方式
+      display:
+        type: association
+        target_type: transport_mode
+        display_field: name
+    ui:
+      widget: select
+      relation: transport_mode
+
+  - id: distance_km
+    name: 距离
+    type: float
+    db_column: distance_km
+    nullable: true
+    description: 里程（公里）；外部距离源计算时不落库
+    constraints:
+      - type: numeric_range
+        gte: 0
+    semantics:
+      meaning: 线路里程
+    ui:
+      widget: number
+      clearable: true
+
+  - id: distance_source
+    name: 距离来源
+    type: string
+    db_column: distance_source
+    nullable: true
+    description: 距离来源；有距离时必填
+    enum_values:
+      - value: lookup
+        label: 查表
+        color: primary
+        category: active
+      - value: estimate
+        label: 估算
+        color: info
+        category: active
+      - value: external
+        label: 外部引擎
+        color: warning
+        category: active
+      - value: manual
+        label: 手工
+        color: info
+        category: active
+    semantics:
+      meaning: 距离来源
+      filterable: true
+      filter_type: enum
+      filter_label: 距离来源
+      filter_scope: local
+    ui:
+      widget: select
+      clearable: true
+
+  - id: service_id
+    name: 时效服务
+    type: integer
+    db_column: service_id
+    nullable: true
+    description: 关联的时效档；为空表示未定档
+    semantics:
+      meaning: 时效服务
+      display:
+        type: association
+        target_type: transport_service
+        display_field: name
+    ui:
+      widget: select
+      relation: transport_service
+      clearable: true
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    default: active
+    description: 启用状态 active / inactive
+    enum_values:
+      - value: active
+        label: 启用
+        color: success
+        category: active
+      - value: inactive
+        label: 停用
+        color: info
+        category: inactive
+    semantics:
+      meaning: 线路状态
+      filterable: true
+      filter_type: enum
+      filter_label: 状态
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: description
+    name: 说明
+    type: string
+    db_column: description
+    nullable: true
+    max_length: 255
+    description: 补充说明
+    semantics:
+      meaning: 线路说明
+      data_category: text
+    ui:
+      widget: input
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [code]
+    unique: true
+    name: uq_transport_lane_code
+  - fields: [from_level, from_code]
+    name: idx_lane_from
+  - fields: [to_level, to_code]
+    name: idx_lane_to
+  - fields: [transport_mode_id]
+    name: idx_lane_mode
+
+relations:
+  - id: transport_lane_to_mode
+    name: 运输方式
+    type: reference
+    target: transport_mode
+    source_field: transport_mode_id
+    target_field: id
+    cardinality: N:1
+    description: 运输方式引用（真外键）
+  - id: transport_lane_to_service
+    name: 时效服务
+    type: reference
+    target: transport_service
+    source_field: service_id
+    target_field: id
+    cardinality: N:1
+    description: 时效服务引用（真外键，可空）
+
+ui_view_config:
+  list:
+    detail_mode: drawer
+    title: 运输线路
+    columns:
+      - field: code
+        width: 130
+        sortable: true
+      - field: from_level
+        width: 110
+      - field: from_code
+        width: 130
+      - field: to_level
+        width: 110
+      - field: to_code
+        width: 130
+      - field: transport_mode_id
+        width: 120
+        render_as: association
+        target_type: transport_mode
+        display_field: name
+      - field: status
+        width: 90
+        filterable: true
+        filter_type: select
+    defaultSort:
+      field: code
+      order: asc
+    actions:
+      - id: create
+        label: 新建线路
+        icon: plus
+        type: primary
+        permission: transport_lane:create
+  form:
+    title: 运输线路
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [code, transport_mode_id]
+      - title: 起点
+        columns:
+          - fields: [from_level, from_code]
+      - title: 终点
+        columns:
+          - fields: [to_level, to_code]
+      - title: 距离与时效
+        columns:
+          - fields: [distance_km, distance_source]
+          - fields: [service_id, status]
+      - title: 说明
+        columns:
+          - fields: [description]
+  detail:
+    layout: tabs
+    title: "{record.code} 详情"
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields: [code, transport_mode_id, from_level, from_code,
+                 to_level, to_code, distance_km, distance_source,
+                 service_id, status, description]
+
+category_config:
+  create_permission: transport_lane:create
+  update_permission: transport_lane:update
+  delete_permission: transport_lane:delete
+  owner_auto_permission: false
