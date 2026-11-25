@@ -1,0 +1,298 @@
+# 波次 (wave) — 作业层 P1 · 需求分批与分配入口
+# 依据: docs/specs/spec-wms-work-execution-impl-2026-11-23.md §2.5 / SOT-E8 / W-07
+# 边界:
+#   - 波次只产任务与预留，不动账、不改状态（分配进度读时聚合）
+#   - 不存模板字段（A6：零残留）
+#   - qty_requested 是拆分决策，发布后只读
+
+id: wave
+name: 波次
+table_name: waves
+description: 需求分批与分配入口（不产账）
+display_name_field: wave_no
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 波次
+  category: business_document
+  business_key: [wave_no]
+  display_name_field: wave_no
+  aliases:
+    - 波次
+    - Wave
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+  associate:
+    enabled: true
+  dissociate:
+    enabled: true
+
+# [M5 2026-11-25] 读取/列表 + 波次动作权限（单段式 {bo}:{action}）
+authorization:
+  check: true
+  permissions:
+    read: wave:read
+    list: wave:read
+    create: wave:create
+    update: wave:update
+    delete: wave:delete
+    allocate: wave:allocate
+    release: wave:release
+    close: wave:close
+    cancel: wave:cancel
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: wave_no
+    name: 波次号
+    type: string
+    db_column: wave_no
+    required: true
+    unique: true
+    max_length: 30
+    description: 业务唯一号
+    semantics:
+      meaning: 波次号
+      searchable: true
+      data_category: code
+    ui:
+      widget: input
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    default: draft
+    max_length: 20
+    description: draft → released → in_progress → closed；非终态可 cancelled
+    value_help:
+      source:
+        type: enum
+        enum_type_id: wave_status
+        sort_by: sort_order
+      behavior:
+        validation: true
+        binding_strength: strict
+        multiple: false
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 波次状态
+      filterable: true
+      filter_type: enum
+      filter_label: 状态
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 基本信息
+      fieldGroupPosition: 20
+
+  - id: strategy_sequence_id
+    name: 分配策略序列
+    type: integer
+    db_column: strategy_sequence_id
+    nullable: true
+    description: 分配策略序列（弱引用；对象属主数据册，P1 未建时为空按 FIFO/FEFO）
+    semantics:
+      meaning: 分配策略
+    ui:
+      widget: number
+      fieldGroup: 计划
+      fieldGroupPosition: 10
+
+  - id: planned_start_at
+    name: 计划开始
+    type: datetime
+    db_column: planned_start_at
+    nullable: true
+    description: 计划开始时间
+    semantics:
+      meaning: 计划开始
+      filterable: true
+      filter_type: date
+      filter_label: 计划开始
+      filter_scope: local
+    ui:
+      widget: datetime
+      fieldGroup: 计划
+      fieldGroupPosition: 20
+
+  - id: released_at
+    name: 发布时间
+    type: datetime
+    db_column: released_at
+    nullable: true
+    description: 释放时间
+    semantics:
+      meaning: 波次释放时间
+    ui:
+      widget: datetime
+      fieldGroup: 计划
+      fieldGroupPosition: 30
+
+  - id: closed_at
+    name: 关闭时间
+    type: datetime
+    db_column: closed_at
+    nullable: true
+    description: 关闭时间
+    semantics:
+      meaning: 波次关闭时间
+    ui:
+      widget: datetime
+      fieldGroup: 计划
+      fieldGroupPosition: 40
+
+  - id: org_id
+    name: 组织
+    type: integer
+    db_column: org_id
+    required: true
+    description: 组织域
+    semantics:
+      meaning: 所属组织
+      filterable: true
+      filter_type: number
+      filter_label: 组织
+      filter_scope: local
+    ui:
+      widget: number
+      fieldGroup: 基本信息
+      fieldGroupPosition: 30
+
+  - id: remark
+    name: 备注
+    type: string
+    db_column: remark
+    nullable: true
+    max_length: 255
+    description: 备注
+    semantics:
+      meaning: 备注
+    ui:
+      widget: textarea
+      fieldGroup: 其他
+      fieldGroupPosition: 10
+
+  - id: created_by
+    name: 创建人
+    type: string
+    db_column: created_by
+    nullable: true
+    max_length: 200
+    description: 创建人
+    semantics:
+      meaning: 创建人
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    required: true
+    description: 创建时间
+    semantics:
+      meaning: 创建时间
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    nullable: true
+    description: 更新时间
+    semantics:
+      meaning: 更新时间
+
+indexes:
+  - name: uq_waves_no
+    fields: [wave_no]
+    unique: true
+    description: 波次号唯一
+  - name: idx_waves_status
+    fields: [status]
+    description: 按状态取波次
+
+states:
+  - code: draft
+    label: 草稿
+    category: initial
+    seq: 1
+  - code: released
+    label: 已发布
+    seq: 2
+  - code: in_progress
+    label: 执行中
+    seq: 3
+  - code: closed
+    label: 已关闭
+    category: terminal
+    seq: 4
+  - code: cancelled
+    label: 已取消
+    category: terminal
+    seq: 5
+
+transitions:
+  - action: wave_release
+    from: [draft]
+    to: released
+  - action: wave_start
+    from: [released]
+    to: in_progress
+  - action: wave_close
+    from: [released, in_progress]
+    to: closed
+  - action: wave_cancel
+    from: [draft, released, in_progress]
+    to: cancelled
+
+ui_view_config:
+  list:
+    columns:
+      - field: wave_no
+        label: 波次号
+        width: 150
+      - field: status
+        label: 状态
+        width: 100
+      - field: planned_start_at
+        label: 计划开始
+        width: 160
+  form:
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [wave_no, status]
+          - fields: [org_id, strategy_sequence_id]
+      - title: 计划
+        columns:
+          - fields: [planned_start_at, released_at, closed_at]
+  detail:
+    tabs:
+      - title: 概览
+        fields: [wave_no, status, org_id, strategy_sequence_id, planned_start_at,
+                 released_at, closed_at, remark]

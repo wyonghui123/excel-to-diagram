@@ -110,6 +110,28 @@
       ],
       "table": "annotations"
     },
+    "asset_financial_link": {
+      "hash": "bc0127c2e39734477362c6b53727f48e",
+      "fields": [
+        "created_by",
+        "updated_by",
+        "id",
+        "org_id",
+        "equipment_id",
+        "legal_entity_org_id",
+        "external_system",
+        "external_asset_id",
+        "external_asset_name",
+        "link_type",
+        "sync_enabled",
+        "valid_from",
+        "valid_to",
+        "note",
+        "created_at",
+        "updated_at"
+      ],
+      "table": "asset_financial_links"
+    },
     "attachment": {
       "hash": "80e059df470c429f66a3c8b4d2eb7a1f",
       "fields": [
@@ -506,8 +528,55 @@
       ],
       "table": "calendar_shifts"
     },
+    "carrier": {
+      "hash": "56e433eb6773cb09995ad6249e9e5711",
+      "fields": [
+        "created_by",
+        "updated_by",
+        "id",
+        "party_id",
+        "code",
+        "name",
+        "default_currency_id",
+        "time_zone",
+        "network_ref",
+        "status",
+        "description",
+        "created_at",
+        "updated_at"
+      ],
+      "table": "carriers"
+    },
+    "carrier_external_code": {
+      "hash": "6ac79fd3f57d2af28771e159bca5631b",
+      "fields": [
+        "created_by",
+        "updated_by",
+        "id",
+        "carrier_id",
+        "code_type",
+        "code_value",
+        "is_primary",
+        "created_at",
+        "updated_at"
+      ],
+      "table": "carrier_external_codes"
+    },
+    "carrier_transport_mode": {
+      "hash": "938aeba5e06744d13e12151174dde7e3",
+      "fields": [
+        "created_by",
+        "updated_by",
+        "id",
+        "carrier_id",
+        "transport_mode_id",
+        "created_at",
+        "updated_at"
+      ],
+      "table": "carrier_transport_modes"
+    },
     "case": {
-      "hash": "5a7c5a449a4e857b91988f3e3e772ae2",
+      "hash": "9c2123e34303ac2cfcb6832f80913b8c",
       "fields": [
         "created_at",
         "created_by",
@@ -637,7 +706,7 @@
       "table": "case_links"
     },
     "case_type": {
-      "hash": "c8c824e38614f7ce907a3e394f7745c9",
+      "hash": "85d9719943ea8428c1a1db7957216252",
       "fields": [
         "created_at",
         "updated_at",
@@ -662,6 +731,7 @@
         "action_due_days",
         "verification_days",
         "close_requires_verification",
+        "allow_close_with_open_order",
         "close_evidence_required",
         "workflow_key",
         "workflow_version",
@@ -674,7 +744,7 @@
       "table": "case_types"
     },
     "change_event": {
-      "hash": "59972e405277527e78b6e31efa522b4e",
+      "hash": "26e6b7493b30763702e5067e4ff2a287",
       "fields": [
         "id",
         "object_type",
@@ -692,12 +762,13 @@
         "delivered_at",
         "retention_until",
         "audit_log_id",
+        "origin_instance_code",
         "delivery_latency_seconds"
       ],
       "table": "change_events"
     },
     "change_request": {
-      "hash": "c16af41f683b0a1e3943e313efce6e63",
+      "hash": "bae16dcd3dcc0876b91bc8b0c07b4bff",
       "fields": [
         "created_by",
         "updated_by",
@@ -750,6 +821,43 @@
         "created_at"
       ],
       "table": "change_subscriptions"
+    },
+    "collab_identity_alias": {
+      "hash": "c4a3586c4205be85562d21f1a7c9bf31",
+      "fields": [
+        "id",
+        "alias_type",
+        "scope",
+        "alias_value",
+        "alias_normalized",
+        "uid",
+        "object_type",
+        "status",
+        "reason",
+        "created_at"
+      ],
+      "table": "collab_identity_alias"
+    },
+    "collab_inbound_hold": {
+      "hash": "a024d78e7599dc1e18691f72c4e798e5",
+      "fields": [
+        "id",
+        "connection_id",
+        "peer_message_id",
+        "uid",
+        "object_type",
+        "doc_version",
+        "payload",
+        "payload_hash",
+        "status",
+        "reason",
+        "received_at",
+        "expires_at",
+        "replayed_at",
+        "last_error",
+        "created_at"
+      ],
+      "table": "collab_inbound_hold"
     },
     "configuration": {
       "hash": "f654ba0e3390fb4421e9ab4a787655ea",
@@ -861,7 +969,7 @@
       "table": "config_rule_terms"
     },
     "consignment_consumption": {
-      "hash": "3713a899d8eff4f25259433677ad5e7a",
+      "hash": "6c3b1b52bda45e131143cefb619cda26",
       "fields": [
         "created_by",
         "updated_by",
@@ -908,7 +1016,7 @@
       "table": "consignment_consumption_lines"
     },
     "consignment_settlement": {
-      "hash": "888d176b12ebf7aabe9fc1b019a6ad20",
+      "hash": "dd3a94d3a8ff471d6434ede305390516",
       "fields": [
         "created_by",
         "updated_by",
@@ -943,6 +1051,32 @@
         "updated_at"
       ],
       "table": "consignment_settlement_lines"
+    },
+    "container_type": {
+      "hash": "c4b5074d62ba35613b38536301bb60c6",
+      "fields": [
+        "created_by",
+        "updated_by",
+        "id",
+        "code",
+        "name",
+        "category",
+        "length",
+        "width",
+        "height",
+        "dimension_uom_id",
+        "tare_weight",
+        "weight_uom_id",
+        "max_weight",
+        "volume",
+        "volume_uom_id",
+        "stackable",
+        "is_reusable",
+        "status",
+        "created_at",
+        "updated_at"
+      ],
+      "table": "container_types"
     },
     "control_parameter_def": {
       "hash": "9bef3ceab494168347c6f8da8a31f877",
@@ -1049,8 +1183,80 @@
       ],
       "table": "customer_accounts"
     },
+    "customer_consignment_consumption": {
+      "hash": "f16837ea29580a829d3c6db112711867",
+      "fields": [
+        "created_by",
+        "updated_by",
+        "id",
+        "consumption_no",
+        "org_id",
+        "customer_account_id",
+        "site_id",
+        "consumption_date",
+        "period_start",
+        "period_end",
+        "source_type",
+        "source_ref",
+        "idempotency_key",
+        "total_qty",
+        "total_amount",
+        "status",
+        "confirmed_at",
+        "confirmed_by",
+        "reversed_at",
+        "reversed_by",
+        "reverse_reason",
+        "remark",
+        "created_at",
+        "updated_at"
+      ],
+      "table": "customer_consignment_consumptions"
+    },
+    "customer_consignment_consumption_line": {
+      "hash": "8434aeb6fe49b0ab500fad7d688ee3d1",
+      "fields": [
+        "created_by",
+        "updated_by",
+        "id",
+        "consumption_id",
+        "line_no",
+        "item_id",
+        "uom_id",
+        "qty",
+        "lot_no",
+        "batch_id",
+        "unit_price",
+        "price_source",
+        "price_ref_id",
+        "amount",
+        "remark",
+        "created_at",
+        "updated_at"
+      ],
+      "table": "customer_consignment_consumption_lines"
+    },
+    "customer_consignment_site": {
+      "hash": "a3f048f513a7526a09004dee1f9fd5d7",
+      "fields": [
+        "created_by",
+        "updated_by",
+        "id",
+        "code",
+        "org_id",
+        "customer_account_id",
+        "location_id",
+        "effective_from",
+        "effective_to",
+        "is_active",
+        "remark",
+        "created_at",
+        "updated_at"
+      ],
+      "table": "customer_consignment_sites"
+    },
     "customer_invoice": {
-      "hash": "908e738f7fc08a222c9a6f5624f13e10",
+      "hash": "fe83c1a370cb1f77115bbf6e93e2387c",
       "fields": [
         "created_by",
         "updated_by",
@@ -1088,7 +1294,8 @@
         "reversal_reason",
         "remark",
         "created_at",
-        "updated_at"
+        "updated_at",
+        "version"
       ],
       "table": "customer_invoices"
     },
@@ -1205,7 +1412,7 @@
       "table": "data_permissions"
     },
     "delivery": {
-      "hash": "51796c5ede4459e6c1522f82696ec2f5",
+      "hash": "3c9bb3c9aeb3d37d02228dd9923709d7",
       "fields": [
         "created_by",
         "updated_by",
@@ -1264,7 +1471,8 @@
         "reopen_of_id",
         "remark",
         "created_at",
-        "updated_at"
+        "updated_at",
+        "version"
       ],
       "table": "deliveries"
     },
@@ -1304,7 +1512,7 @@
       "table": "v_delivery_line_unified"
     },
     "delivery_line": {
-      "hash": "a28d975e96c843285fddf52cf9fdebc5",
+      "hash": "5bcffe145e28398c4cba1f8972bceffa",
       "fields": [
         "created_by",
         "updated_by",
@@ -1313,6 +1521,10 @@
         "line_no",
         "schedule_id",
         "order_line_id",
+        "charge_basis",
+        "asset_category_code",
+        "capitalization_flag",
+        "asset_card_status",
         "order_id",
         "project_task_id",
         "source_line_id",
@@ -1575,7 +1787,7 @@
       "table": "employee_data_scopes"
     },
     "employee_shift_assignment": {
-      "hash": "99a6f8e8065a582d8bb7a70bb6811576",
+      "hash": "0f3602d27c5943cdbeba076cbb9d482d",
       "fields": [
         "created_by",
         "updated_by",
@@ -1592,7 +1804,7 @@
         "seq",
         "effective_from",
         "effective_to",
-        "work_center_id",
+        "resource_group_id",
         "note",
         "created_at",
         "updated_at"
@@ -1600,7 +1812,7 @@
       "table": "employee_shift_assignments"
     },
     "engineering_change": {
-      "hash": "44eaf71ec72563caa10776b778823fd0",
+      "hash": "d1026797376b699d8062e9e18cac1e1e",
       "fields": [
         "created_at",
         "updated_at",
@@ -1686,6 +1898,102 @@
       ],
       "table": "enum_values"
     },
+    "equipment": {
+      "hash": "ad0dd62effbfe0611e0de5fd680080d3",
+      "fields": [
+        "created_at",
+        "updated_at",
+        "created_by",
+        "updated_by",
+        "id",
+        "equipment_no",
+        "name",
+        "asset_class",
+        "criticality",
+        "lifecycle_status",
+        "operational_status",
+        "org_id",
+        "location_id",
+        "parent_equipment_id",
+        "item_id",
+        "serial_number_id",
+        "source_type",
+        "source_receipt_line_id",
+        "source_inventory_txn_id",
+        "supplier_party_id",
+        "quantity",
+        "unit_cost",
+        "acquisition_cost",
+        "currency",
+        "low_value_flag",
+        "capitalization_status",
+        "capitalized_cost",
+        "capitalization_date",
+        "card_seq",
+        "retirement_ref",
+        "retired_at",
+        "resource_id",
+        "manufacturer",
+        "model_no",
+        "serial_no_text",
+        "manufacture_date",
+        "commission_date",
+        "warranty_start",
+        "warranty_end",
+        "retirement_date",
+        "retirement_reason",
+        "note"
+      ],
+      "table": "equipment"
+    },
+    "equipment_bom_line": {
+      "hash": "37f627e182757be93f2f1f1ca6a00d32",
+      "fields": [
+        "created_at",
+        "updated_at",
+        "created_by",
+        "updated_by",
+        "id",
+        "equipment_id",
+        "position_no",
+        "item_id",
+        "qty",
+        "uom_id",
+        "serial_number_id",
+        "valid_from",
+        "valid_to",
+        "source",
+        "source_structure_line_id",
+        "deviation_reason",
+        "status",
+        "note"
+      ],
+      "table": "equipment_bom_lines"
+    },
+    "equipment_installation": {
+      "hash": "4cf86d1bb3b491503e41bb32a9fa232c",
+      "fields": [
+        "created_at",
+        "updated_at",
+        "created_by",
+        "updated_by",
+        "id",
+        "equipment_id",
+        "location_id",
+        "installed_at",
+        "dismantled_at",
+        "installed_by",
+        "dismantled_by",
+        "reason_code",
+        "work_order_id",
+        "source_type",
+        "commissioned_at",
+        "commission_result",
+        "commission_note",
+        "note"
+      ],
+      "table": "equipment_installations"
+    },
     "exclusion_group": {
       "hash": "723c787243663bac859cc559ff6688bb",
       "fields": [
@@ -1756,7 +2064,7 @@
       "table": "filter_variants"
     },
     "fulfillment_order": {
-      "hash": "91f9e61b0b35186093dfde7f1fabf2a6",
+      "hash": "5bacb11e2d55893e8a23db5f8197cbed",
       "fields": [
         "created_by",
         "updated_by",
@@ -1809,13 +2117,14 @@
       "table": "group_data_permissions"
     },
     "handling_unit": {
-      "hash": "23f25fcaf1a543928d8b664c6ac42fa0",
+      "hash": "a54c5ff21f75b53d12565cf4391e755b",
       "fields": [
         "created_by",
         "updated_by",
         "id",
         "hu_no",
         "hu_type",
+        "container_type_id",
         "packaging_item_id",
         "org_id",
         "location_id",
@@ -1924,14 +2233,160 @@
       ],
       "table": "incoterms"
     },
+    "inspection": {
+      "hash": "eff4e081d6867b4208471334a4b479aa",
+      "fields": [
+        "created_at",
+        "updated_at",
+        "created_by",
+        "updated_by",
+        "document_type_id",
+        "id",
+        "inspection_no",
+        "inspection_type",
+        "source_doc_type",
+        "source_doc_id",
+        "source_line_id",
+        "source_doc_no",
+        "source_key",
+        "org_id",
+        "item_id",
+        "batch_id",
+        "serial_id",
+        "uom_id",
+        "lot_qty",
+        "quality_status_before",
+        "scope_type",
+        "active_scope_key",
+        "sampling_method",
+        "sample_size",
+        "sample_qty_per_unit",
+        null,
+        "sample_uom",
+        "serial_disposition_mode",
+        "plan_id",
+        "plan_version",
+        "plan_priority",
+        "plan_specificity_rank",
+        "matched_reason",
+        "policy_value",
+        "status",
+        "result",
+        "disposition",
+        "disposition_note",
+        "inspection_date",
+        "started_at",
+        "ended_at",
+        null,
+        null,
+        "note"
+      ],
+      "table": "inspections"
+    },
+    "inspection_characteristic": {
+      "hash": "7849699ac7c665608bf386b9ca7105ca",
+      "fields": [
+        "created_at",
+        "updated_at",
+        "created_by",
+        "updated_by",
+        "id",
+        "code",
+        "name",
+        "data_type",
+        "uom_id",
+        "target_value",
+        "lower_limit",
+        "upper_limit",
+        "precision",
+        "is_required",
+        "severity",
+        "status",
+        "description"
+      ],
+      "table": "inspection_characteristics"
+    },
+    "inspection_line": {
+      "hash": "11c8a13d8f9f83acf67ab90b31583531",
+      "fields": [
+        "id",
+        "inspection_id",
+        "line_no",
+        "sample_no",
+        "characteristic_id",
+        "characteristic_code",
+        "characteristic_name",
+        "data_type",
+        "severity",
+        "is_required",
+        "target_value",
+        "lower_limit",
+        "upper_limit",
+        "uom_id",
+        "result_value",
+        "result_note",
+        "result_state"
+      ],
+      "table": "inspection_lines"
+    },
+    "inspection_plan": {
+      "hash": "a5a0fdce287a145ce0d27c069074ac67",
+      "fields": [
+        "created_at",
+        "updated_at",
+        "created_by",
+        "updated_by",
+        "document_type_id",
+        "id",
+        "plan_no",
+        "name",
+        "inspection_type",
+        "org_id",
+        "item_id",
+        "item_category_id",
+        "supplier_id",
+        "supplier_site_id",
+        "priority",
+        "version",
+        "status",
+        "approved_scope_key",
+        "approved_at",
+        "approved_by",
+        "note"
+      ],
+      "table": "inspection_plans"
+    },
+    "inspection_plan_line": {
+      "hash": "0913dfc64f79b9716286a283b1087b09",
+      "fields": [
+        "id",
+        "plan_id",
+        "line_no",
+        "characteristic_id",
+        "target_value",
+        "lower_limit",
+        "upper_limit",
+        "uom_id",
+        "is_required",
+        "note"
+      ],
+      "table": "inspection_plan_lines"
+    },
     "integration_connection": {
-      "hash": "76eeeb058e8f63360cf11694a0447606",
+      "hash": "5e5fd0022a074b837a30dbe044cbae4a",
       "fields": [
         "id",
         "code",
         "name",
         "channel_type",
         "direction",
+        "signature_tolerance_seconds",
+        "credential_rotation_days",
+        "mapping_ref",
+        "mapping_version",
+        "peer_instance_code",
+        "exchange_scope",
+        "inbound_policy",
         "endpoint",
         "auth_type",
         "secret_ref",
@@ -1979,7 +2434,7 @@
       "table": "delivery_lines"
     },
     "inventory_adjustment": {
-      "hash": "b39ddc27b60233310945365fac8368ff",
+      "hash": "12b25891d3d4f2c52ad99e8bed5ce2a9",
       "fields": [
         "updated_by",
         "id",
@@ -2046,7 +2501,7 @@
       "table": "inventory_balances"
     },
     "inventory_count": {
-      "hash": "d5a7c1d75511c67b8283cf98aa809210",
+      "hash": "6e4675a91cf918a4c6b0aa264d924794",
       "fields": [
         "updated_by",
         "id",
@@ -2092,6 +2547,81 @@
         "updated_at"
       ],
       "table": "inventory_count_lines"
+    },
+    "inventory_issue": {
+      "hash": "f1b58646d8aa7f940a179eec4a77d1ca",
+      "fields": [
+        "created_by",
+        "updated_by",
+        "document_type_id",
+        "id",
+        "issue_no",
+        "issue_date",
+        "org_id",
+        "location_id",
+        "issue_type",
+        "source_doc_type",
+        "source_doc_id",
+        "requested_by",
+        "approved_by",
+        "status",
+        "closed_at",
+        "reversal_of_issue_id",
+        "version",
+        "remark",
+        "created_at",
+        "updated_at"
+      ],
+      "table": "inventory_issues"
+    },
+    "inventory_issue_line": {
+      "hash": "0dfef395c522622a174640c492ba4f04",
+      "fields": [
+        "id",
+        "inventory_issue_id",
+        "line_no",
+        "item_id",
+        "uom_id",
+        "qty",
+        "from_location_id",
+        "batch_id",
+        "unit_cost",
+        "charge_basis",
+        "asset_category_code",
+        "project_id",
+        "project_task_id",
+        "cost_center_id",
+        "line_status",
+        "issued_qty",
+        "created_at",
+        "updated_at"
+      ],
+      "table": "inventory_issue_lines"
+    },
+    "inventory_lock": {
+      "hash": "aa670cd1a90496a6616f651844a9bca6",
+      "fields": [
+        "created_by",
+        "updated_by",
+        "id",
+        "lock_code_id",
+        "org_id",
+        "item_id",
+        "batch_id",
+        "location_id",
+        "hu_id",
+        "serial_id",
+        "qty",
+        "reason",
+        "source_doc_type",
+        "source_doc_id",
+        "status",
+        "locked_at",
+        "released_at",
+        "created_at",
+        "updated_at"
+      ],
+      "table": "inventory_locks"
     },
     "inventory_reservation": {
       "hash": "6c5bf8e936aca349364a1371b13fb1f3",
@@ -2163,7 +2693,7 @@
       "table": "inventory_transactions"
     },
     "item": {
-      "hash": "55fd204c81040ff564599b3548d10ef1",
+      "hash": "0c7df801d0d2500e56ff3e0eaa58d0e2",
       "fields": [
         "updated_at",
         "created_by",
@@ -2174,6 +2704,7 @@
         "spec",
         "description",
         "item_type",
+        "inspection_required",
         "billing_method_default",
         "required_resource_type",
         "standard_duration",
@@ -2195,11 +2726,19 @@
         "serial_tracked",
         "require_on_receipt",
         "require_on_issue",
+        "batch_tracked",
+        "shelf_life_days",
+        "abc_class",
+        "volume",
         "so_segment_enabled",
         "consignment_enabled",
         "hard_peg_default",
         "valuation_relevant",
         "allow_unordered_receipt",
+        "asset_managed",
+        "asset_category_code",
+        "requires_installation",
+        "maintainable",
         "barcode",
         "status",
         "revision_no",
@@ -2225,7 +2764,7 @@
       "table": "item_attribute_values"
     },
     "item_group": {
-      "hash": "df99e89409feb116e83a9944311fa092",
+      "hash": "9ceaeb7053ce655b6a2719e151574751",
       "fields": [
         "updated_at",
         "created_by",
@@ -2234,6 +2773,8 @@
         "code",
         "name",
         "status",
+        "default_charge_basis",
+        "default_asset_category_code",
         "parent_id",
         "description",
         "created_at"
@@ -2378,7 +2919,7 @@
       "table": "line_type_assignments"
     },
     "location": {
-      "hash": "b76b720cb4e44024051c1be2e2248966",
+      "hash": "3317fcf83312eb3f982d2084789253f9",
       "fields": [
         "updated_at",
         "created_by",
@@ -2387,15 +2928,133 @@
         "code",
         "name",
         "location_type",
+        "object_level",
+        "serials_allowed",
         "org_id",
         "parent_id",
+        "location_class_id",
+        "pick_sequence",
+        "check_digit",
+        "warehouse_role",
         "address_id",
         "calendar_id",
         "status",
         "description",
+        "latitude",
+        "longitude",
+        "geo_precision",
+        "time_zone",
         "created_at"
       ],
       "table": "locations"
+    },
+    "location_class": {
+      "hash": "fdefcfa0e28c7cdd718fc4af14ec0813",
+      "fields": [
+        "updated_at",
+        "created_by",
+        "updated_by",
+        "id",
+        "code",
+        "name",
+        "org_id",
+        "is_storable",
+        "is_pickable",
+        "is_receiving",
+        "is_staging",
+        "hu_policy",
+        "allow_negative",
+        "allow_mixed_item",
+        "allow_mixed_batch",
+        "allow_mixed_status",
+        "prevent_multiple_owners",
+        "allow_mixed_org",
+        "cycle_count_enabled",
+        "max_hu_count",
+        "max_qty",
+        "max_qty_uom_id",
+        "max_weight",
+        "weight_uom_id",
+        "storage_uom_id",
+        "volumetric_method",
+        "usable_height",
+        "usable_width",
+        "usable_depth",
+        "usable_volume",
+        "pick_sequence",
+        "stocking_role",
+        "status",
+        "description",
+        "created_at"
+      ],
+      "table": "location_classes"
+    },
+    "location_class_container_type": {
+      "hash": "b851b252b9dcbdb130bbc868d63ba22d",
+      "fields": [
+        "created_by",
+        "updated_by",
+        "id",
+        "location_class_id",
+        "container_type_id",
+        "created_at",
+        "updated_at"
+      ],
+      "table": "location_class_container_types"
+    },
+    "location_format": {
+      "hash": "1791610962fcda59681f1e578ed8cdac",
+      "fields": [
+        "created_by",
+        "updated_by",
+        "id",
+        "code",
+        "name",
+        "warehouse_id",
+        "status",
+        "created_at",
+        "updated_at"
+      ],
+      "table": "location_formats"
+    },
+    "location_format_segment": {
+      "hash": "aeab3ab72dc780648be7488cf0185322",
+      "fields": [
+        "created_by",
+        "updated_by",
+        "id",
+        "format_id",
+        "seq",
+        "label",
+        "length",
+        "separator",
+        "pad_char",
+        "created_at",
+        "updated_at"
+      ],
+      "table": "location_format_segments"
+    },
+    "lock_code": {
+      "hash": "0887281567cb837dccdcf4b9af788312",
+      "fields": [
+        "created_by",
+        "updated_by",
+        "id",
+        "code",
+        "name",
+        "scope_level",
+        "block_planning",
+        "block_reservation",
+        "block_pick",
+        "block_ship",
+        "block_receipt",
+        "block_count",
+        "status",
+        "description",
+        "created_at",
+        "updated_at"
+      ],
+      "table": "lock_codes"
     },
     "lookup_sequence": {
       "hash": "bc523c9f09a14aa52f26f7416442ac6b",
@@ -2411,6 +3070,61 @@
         "updated_at"
       ],
       "table": "lookup_sequences"
+    },
+    "measurement_record": {
+      "hash": "97bd0b40d331f67a528f308223383091",
+      "fields": [
+        "created_at",
+        "updated_at",
+        "created_by",
+        "updated_by",
+        "id",
+        "subject_type",
+        "subject_id",
+        "measuring_point_id",
+        "characteristic_id",
+        "value_num",
+        "value_text",
+        "uom_id",
+        "observed_at",
+        "source",
+        "source_ref",
+        "is_rollover",
+        "logical_value",
+        "is_reversed",
+        "reversal_of_id",
+        "entered_by",
+        "note"
+      ],
+      "table": "measurement_records"
+    },
+    "measuring_point": {
+      "hash": "7475b28c48efc0e00c8c0b18d004fefc",
+      "fields": [
+        "created_at",
+        "updated_at",
+        "created_by",
+        "updated_by",
+        "id",
+        "object_type",
+        "object_id",
+        "code",
+        "name",
+        "category",
+        "characteristic_id",
+        "unit_id",
+        "direction",
+        "lower_limit",
+        "upper_limit",
+        "rollover_value",
+        "decimal_places",
+        "is_mandatory",
+        "status",
+        "last_reading_at",
+        "last_logical_value",
+        "note"
+      ],
+      "table": "measuring_points"
     },
     "menu": {
       "hash": "16a806b15af4aaf7bd88d9ca300528a7",
@@ -2484,7 +3198,7 @@
       "table": "message_occurrences"
     },
     "notification_delivery": {
-      "hash": "b540fc18651526a8aad9d90d1f580d1f",
+      "hash": "078aca6e5245aeb97b3fa87152802f74",
       "fields": [
         "id",
         "source_type",
@@ -2505,6 +3219,13 @@
         "last_error",
         "next_retry_at",
         "delivered_at",
+        "message_id",
+        "payload_hash",
+        "business_state",
+        "receipt_type",
+        "receipt_payload",
+        "signed",
+        "received_at",
         "created_at"
       ],
       "table": "notification_deliveries"
@@ -2531,7 +3252,7 @@
       "table": "number_sequences"
     },
     "operation_resource_requirement": {
-      "hash": "7907a099c0f7d3e35eea1f0cdad1515a",
+      "hash": "1e1a30d3fe1f511c84b687b424297eca",
       "fields": [
         "created_by",
         "updated_by",
@@ -2541,6 +3262,8 @@
         "resource_id",
         "role",
         "qty",
+        "usage_per_unit",
+        "usage_uom_id",
         "required_skill_id",
         "min_level",
         "is_primary",
@@ -3208,7 +3931,7 @@
       "table": "project_task_dependencies"
     },
     "purchase_contract": {
-      "hash": "dbec8a689d27139ca2310873a1a5f0a2",
+      "hash": "8a9a485db147326a7a3de70e33af1b49",
       "fields": [
         "created_at",
         "updated_at",
@@ -3247,12 +3970,14 @@
         "terminated_reason",
         "reopen_reason",
         "previous_contract_id",
-        "remark"
+        "source_negotiation_id",
+        "remark",
+        "version"
       ],
       "table": "purchase_contracts"
     },
     "purchase_contract_line": {
-      "hash": "eba40f828fa7f86bf0480f8e34538d9d",
+      "hash": "d48b56a93f19e746fa1419b47ea6df6b",
       "fields": [
         "created_at",
         "updated_at",
@@ -3272,6 +3997,7 @@
         "unit_price",
         "price_source",
         "rate_table_id",
+        "source_response_line_id",
         "tax_code_id",
         "tax_rate_percent",
         "net_amount",
@@ -3312,7 +4038,7 @@
       "table": "purchase_contract_schedules"
     },
     "purchase_order": {
-      "hash": "603f9042291ae0dfcebba82b36c8e4c7",
+      "hash": "5fe000e5b4bf769883a6ac7040755f4b",
       "fields": [
         "created_by",
         "updated_by",
@@ -3361,12 +4087,13 @@
         "return_reason",
         "revision_no",
         "created_at",
-        "updated_at"
+        "updated_at",
+        "version"
       ],
       "table": "purchase_orders"
     },
     "purchase_order_line": {
-      "hash": "6a72e902aaff490f7c24e9687dd0ae44",
+      "hash": "4e93db6db43f9061941fc9f4f39bb022",
       "fields": [
         "created_by",
         "updated_by",
@@ -3404,6 +4131,7 @@
         "cost_center_id",
         "price_source",
         "price_trace",
+        "source_quotation_line_id",
         "sourcing_rule_line_id",
         "pricing_mode",
         "contract_line_id",
@@ -3537,7 +4265,7 @@
       "table": "rate_records"
     },
     "rate_table": {
-      "hash": "ea46a501c8b11941ac532f24c20c63e7",
+      "hash": "aad849687980096499bfbce62ea8b2a9",
       "fields": [
         "created_by",
         "updated_by",
@@ -3547,6 +4275,7 @@
         "type",
         "currency",
         "owner_org_id",
+        "party_id",
         "status",
         "description",
         "created_at",
@@ -3582,8 +4311,26 @@
       ],
       "table": "rate_types"
     },
+    "reason_code": {
+      "hash": "2bf83fdedf790076000387f949f76933",
+      "fields": [
+        "created_by",
+        "updated_by",
+        "id",
+        "scope",
+        "code",
+        "name",
+        "category",
+        "description",
+        "is_active",
+        "sort_order",
+        "created_at",
+        "updated_at"
+      ],
+      "table": "reason_codes"
+    },
     "receipt": {
-      "hash": "613740f6d866402bd7d2ec9de723dd7f",
+      "hash": "807203fa162f88dda9aab46b97d61eb8",
       "fields": [
         "created_by",
         "updated_by",
@@ -3616,7 +4363,7 @@
       "table": "receipts"
     },
     "receipt_line": {
-      "hash": "e435ceff8620756de9da5f4fd1912583",
+      "hash": "ff914525b61ac30fe4c918695a439699",
       "fields": [
         "id",
         "receipt_id",
@@ -3625,6 +4372,10 @@
         "source_line_id",
         "order_id",
         "order_line_id",
+        "charge_basis",
+        "asset_category_code",
+        "capitalization_flag",
+        "asset_card_status",
         "item_id",
         "project_task_id",
         "uom_id",
@@ -3711,7 +4462,7 @@
       "table": "relationships"
     },
     "requisition": {
-      "hash": "30865f0724f8cb50fd28fae477063d40",
+      "hash": "e00282f3e324430c6a646aae46b244ce",
       "fields": [
         "created_by",
         "updated_by",
@@ -3733,7 +4484,7 @@
       "table": "requisitions"
     },
     "requisition_line": {
-      "hash": "c902c3965444d599af4aecd6a627d8c7",
+      "hash": "3ba11e0b27fcbe5d03e0ce797382480c",
       "fields": [
         "created_by",
         "updated_by",
@@ -3741,6 +4492,9 @@
         "requisition_id",
         "line_no",
         "line_type",
+        "expected_charge_basis",
+        "estimated_amount",
+        "asset_category_code",
         "item_id",
         "description",
         "qty",
@@ -3842,7 +4596,7 @@
       "table": "resource_capabilities"
     },
     "resource_capacity": {
-      "hash": "7c4cc041b17dc049b37231e899446e12",
+      "hash": "5a0f90eb49ba8e72ff630b30885b0ffc",
       "fields": [
         "created_by",
         "updated_by",
@@ -3854,6 +4608,9 @@
         "capacity_per_day",
         "capacity_units",
         "utilization_pct",
+        "is_available_24h",
+        "efficiency_pct",
+        "hours_per_day",
         "valid_from",
         "valid_to",
         "created_at",
@@ -3998,7 +4755,7 @@
       "table": "salesperson_territory_assignments"
     },
     "sales_contract": {
-      "hash": "2e93ad84566122c1358294ae1bd2ecbb",
+      "hash": "7f136f08a99d3f444dcbf9f03d97dbb9",
       "fields": [
         "created_at",
         "updated_at",
@@ -4087,7 +4844,7 @@
       "table": "sales_contract_schedules"
     },
     "sales_order": {
-      "hash": "b80d76d1ab0016156abb790318b56287",
+      "hash": "9f43f7e7d138052826e3b283f0324e6e",
       "fields": [
         "created_by",
         "updated_by",
@@ -4143,7 +4900,8 @@
         "fulfillment_derived_at",
         "billing_status",
         "billing_derived_at",
-        "revision_no"
+        "revision_no",
+        "version"
       ],
       "table": "sales_orders"
     },
@@ -4237,7 +4995,7 @@
       "table": "sales_order_schedules"
     },
     "sales_quotation": {
-      "hash": "90050598c2a144490bb6cd86142232d0",
+      "hash": "c25a83292e43f82e8c17e605eb46c000",
       "fields": [
         "created_by",
         "updated_by",
@@ -4282,7 +5040,8 @@
         "revised_at",
         "description",
         "created_at",
-        "updated_at"
+        "updated_at",
+        "version"
       ],
       "table": "sales_quotations"
     },
@@ -4456,7 +5215,7 @@
       "table": "service_modules"
     },
     "service_request": {
-      "hash": "1b08b14e263634fe97b840895697e7b2",
+      "hash": "fa37309d956023ae2a34655200dc72ca",
       "fields": [
         "created_by",
         "updated_by",
@@ -4473,7 +5232,8 @@
         "description",
         "closed_at",
         "created_at",
-        "updated_at"
+        "updated_at",
+        "version"
       ],
       "table": "service_requests"
     },
@@ -4522,7 +5282,7 @@
       "table": "shifts"
     },
     "shipment": {
-      "hash": "3a8d7e758a9e7c1efa9bd9ade47c893e",
+      "hash": "aed48c0bc638a72fbaedcace008c71ae",
       "fields": [
         "created_by",
         "updated_by",
@@ -4803,7 +5563,7 @@
       "table": "sub_domains"
     },
     "supplier_negotiation": {
-      "hash": "76536973080129be98997f32ee52189f",
+      "hash": "3fd60bacf204db3db91a6977d09c1a47",
       "fields": [
         "created_by",
         "updated_by",
@@ -4935,7 +5695,7 @@
       "table": "supplier_response_lines"
     },
     "task": {
-      "hash": "2a5240ecd6f231c0f4887002b3d10181",
+      "hash": "c4ae65006bcdfbcda664257117883da2",
       "fields": [
         "id",
         "code",
@@ -4947,6 +5707,7 @@
         "app_id",
         "executor_type",
         "executor_assignee",
+        "executor_resource_id",
         "executor_candidates",
         "assign_policy",
         "executor_config",
@@ -5244,7 +6005,7 @@
       "table": "time_entries"
     },
     "transfer_order": {
-      "hash": "9b0786dbb9dc5ea3acb52b85ac12fcf1",
+      "hash": "a4a1bd294224c4db23b9d757d19e8fcb",
       "fields": [
         "created_by",
         "updated_by",
@@ -5267,7 +6028,8 @@
         "remark",
         "reversal_of_transfer_id",
         "created_at",
-        "updated_at"
+        "updated_at",
+        "version"
       ],
       "table": "transfer_orders"
     },
@@ -5297,7 +6059,7 @@
       "table": "transfer_order_lines"
     },
     "transfer_shipment": {
-      "hash": "298bd91788dfa5679ea88004919ab7ea",
+      "hash": "5cb5c50d5ada91b3a6b5914da8443557",
       "fields": [
         "created_by",
         "updated_by",
@@ -5327,6 +6089,66 @@
         "updated_at"
       ],
       "table": "transfer_shipment_lines"
+    },
+    "transport_lane": {
+      "hash": "7e061e05939c7e1f12ae2e93579ca639",
+      "fields": [
+        "created_by",
+        "updated_by",
+        "id",
+        "code",
+        "from_level",
+        "from_code",
+        "to_level",
+        "to_code",
+        "transport_mode_id",
+        "distance_km",
+        "distance_source",
+        "service_id",
+        "status",
+        "description",
+        "created_at",
+        "updated_at"
+      ],
+      "table": "transport_lanes"
+    },
+    "transport_mode": {
+      "hash": "4851ee9543f4633253b3716d9493ad1a",
+      "fields": [
+        "created_by",
+        "updated_by",
+        "id",
+        "code",
+        "name",
+        "mode_group",
+        "status",
+        "sort_order",
+        "description",
+        "created_at",
+        "updated_at"
+      ],
+      "table": "transport_modes"
+    },
+    "transport_service": {
+      "hash": "fb293271949134b3f4747d4e9c2c551f",
+      "fields": [
+        "created_by",
+        "updated_by",
+        "id",
+        "code",
+        "name",
+        "transport_mode_id",
+        "carrier_id",
+        "transit_days",
+        "transit_hours",
+        "cutoff_time",
+        "calendar_id",
+        "status",
+        "description",
+        "created_at",
+        "updated_at"
+      ],
+      "table": "transport_services"
     },
     "type_definition": {
       "hash": "1ea8b5672900fb8f1dacc59b054aaeaf",
@@ -5478,7 +6300,7 @@
       "table": "vendor_accounts"
     },
     "vendor_invoice": {
-      "hash": "5077ce09422ba578825a1de503377b19",
+      "hash": "4ac096e26bc7fe1898fac5cc4bbfb5e7",
       "fields": [
         "id",
         "invoice_no",
@@ -5523,7 +6345,8 @@
         "created_at",
         "created_by",
         "updated_at",
-        "updated_by"
+        "updated_by",
+        "version"
       ],
       "table": "vendor_invoices"
     },
@@ -5655,6 +6478,50 @@
       ],
       "table": "workflow_runs"
     },
+    "work_area": {
+      "hash": "b81ba83d0ffe40d8d4e22863ca99d6c2",
+      "fields": [
+        "created_by",
+        "updated_by",
+        "id",
+        "code",
+        "name",
+        "warehouse_id",
+        "area_type",
+        "priority",
+        "status",
+        "description",
+        "created_at",
+        "updated_at"
+      ],
+      "table": "work_areas"
+    },
+    "work_area_location": {
+      "hash": "cf50f488234ee5a0768c151f5a02410a",
+      "fields": [
+        "created_by",
+        "updated_by",
+        "id",
+        "work_area_id",
+        "location_id",
+        "created_at",
+        "updated_at"
+      ],
+      "table": "work_area_locations"
+    },
+    "work_area_resource_group": {
+      "hash": "bd056c9c1ca92844b72e119455df5e70",
+      "fields": [
+        "created_by",
+        "updated_by",
+        "id",
+        "work_area_id",
+        "resource_group_id",
+        "created_at",
+        "updated_at"
+      ],
+      "table": "work_area_resource_groups"
+    },
     "work_definition": {
       "hash": "5a927a90a872dd08e33967bed644616a",
       "fields": [
@@ -5679,8 +6546,29 @@
       ],
       "table": "work_definitions"
     },
+    "work_definition_item_requirement": {
+      "hash": "31e09d75ff2dbce53745ed4e91fdd780",
+      "fields": [
+        "created_by",
+        "updated_by",
+        "id",
+        "definition_id",
+        "operation_seq",
+        "item_id",
+        "qty_per",
+        "uom_id",
+        "is_optional",
+        "is_adhoc",
+        "substitute_group",
+        "supply_type",
+        "note",
+        "created_at",
+        "updated_at"
+      ],
+      "table": "work_definition_item_requirements"
+    },
     "work_definition_operation": {
-      "hash": "9239d6847cfb63ebfd46ac845ecdeb9e",
+      "hash": "aba775569e58c4025a23b28e58ee1ce2",
       "fields": [
         "created_by",
         "updated_by",
@@ -5697,6 +6585,13 @@
         "move_minutes",
         "travel_minutes",
         "qty_per",
+        "source_standard_operation_id",
+        "is_referenced",
+        "is_count_point",
+        "is_auto_transact",
+        "is_outside_processing",
+        "min_queue_minutes",
+        "max_queue_minutes",
         "status",
         "created_at",
         "updated_at"
@@ -5743,7 +6638,7 @@
       "table": "work_definition_sequences"
     },
     "work_order": {
-      "hash": "9956f5bc3bfc0be739803be9ce6be364",
+      "hash": "eb251d7b337be8d9c969b212a89be74e",
       "fields": [
         "created_by",
         "updated_by",
@@ -5766,6 +6661,18 @@
         "status",
         "coverage_id",
         "asset_ref",
+        "equipment_id",
+        "source_case_id",
+        "work_plan_id",
+        "work_plan_line_id",
+        "forecast_id",
+        "released_at",
+        "released_by",
+        "technically_completed_at",
+        "failure_required",
+        "reopen_count",
+        "cost_finalized_at",
+        "teco_override_reason",
         "opened_at",
         "first_response_at",
         "resolved_at",
@@ -5776,7 +6683,7 @@
       "table": "work_orders"
     },
     "work_order_component": {
-      "hash": "c07cd29070076e318b09fc26029cb602",
+      "hash": "695473fb31868a08eea71c041196557e",
       "fields": [
         "id",
         "work_order_id",
@@ -5788,6 +6695,11 @@
         "fixed_qty",
         "scrap_rate",
         "qty_required",
+        "qty_issued",
+        "qty_returned",
+        "deviation_reason",
+        "issue_unit_cost",
+        "issue_cost_amount",
         "optional_flag",
         "project_task_id",
         "created_at",
@@ -5795,8 +6707,46 @@
       ],
       "table": "work_order_components"
     },
+    "work_order_cost": {
+      "hash": "3c0ff7d92a7a4dd3d9685a9b85970567",
+      "fields": [
+        "id",
+        "work_order_id",
+        "work_order_no",
+        "order_type",
+        "status",
+        "equipment_id",
+        "material_actual_amount",
+        "labor_minutes",
+        "labor_actual_amount",
+        "outsourced_actual_amount",
+        "overhead_allocated",
+        "total_actual_amount",
+        "cost_status",
+        "as_of",
+        "cost_finalized_at",
+        "tenant_id"
+      ],
+      "table": "work_order_cost"
+    },
+    "work_order_equipment": {
+      "hash": "551dd5a913b9436c43b8c6e2c5c0de8d",
+      "fields": [
+        "created_by",
+        "updated_by",
+        "id",
+        "work_order_id",
+        "equipment_id",
+        "is_primary",
+        "sequence",
+        "note",
+        "created_at",
+        "updated_at"
+      ],
+      "table": "work_order_equipments"
+    },
     "work_order_operation": {
-      "hash": "4a981182e5aaed61ec577daa8cf85fd4",
+      "hash": "b7aabd598b9394b51d64e2da7761fc04",
       "fields": [
         "id",
         "work_order_id",
@@ -5806,6 +6756,10 @@
         "setup_minutes",
         "run_minutes",
         "teardown_minutes",
+        "count_point",
+        "control_key",
+        "planned_duration_minutes",
+        "qty_confirmed",
         "required_skill_id",
         "required_skill",
         "work_definition_id",
@@ -5815,7 +6769,110 @@
         "updated_at"
       ],
       "table": "work_order_operations"
+    },
+    "work_plan": {
+      "hash": "e9e0a211dea798e2707954702f42b26e",
+      "fields": [
+        "created_at",
+        "updated_at",
+        "created_by",
+        "updated_by",
+        "id",
+        "plan_no",
+        "name",
+        "plan_type",
+        "org_id",
+        "owner_id",
+        "status",
+        "start_date",
+        "end_date",
+        "calendar_id",
+        "schedule_type",
+        "lead_time_days",
+        "call_horizon_pct",
+        "horizon_days",
+        "catch_up_policy",
+        "auto_release",
+        "program_id",
+        "revision",
+        "note"
+      ],
+      "table": "work_plans"
+    },
+    "work_plan_forecast": {
+      "hash": "8dfd139af5103c0b54416a03cdf53851",
+      "fields": [
+        "created_by",
+        "updated_by",
+        "id",
+        "work_plan_line_id",
+        "due_at",
+        "due_reading",
+        "forecast_type",
+        "status",
+        "work_order_id",
+        "generated_at",
+        "window_start",
+        "window_end",
+        "is_extended",
+        "extended_due_at",
+        "note",
+        "org_id",
+        "created_at",
+        "updated_at"
+      ],
+      "table": "work_plan_forecasts"
+    },
+    "work_plan_line": {
+      "hash": "09f54ed8292129d1c3ef6bc651ce6445",
+      "fields": [
+        "created_at",
+        "updated_at",
+        "created_by",
+        "updated_by",
+        "id",
+        "plan_id",
+        "seq",
+        "content_type",
+        "work_definition_id",
+        "inspection_plan_id",
+        "description",
+        "status",
+        "pm_type",
+        "cycle_type",
+        "interval_days",
+        "interval_reading",
+        "meter_point_id",
+        "start_date",
+        "lead_time_days",
+        "season_start",
+        "season_end",
+        "extend_days",
+        "bypass_until",
+        "last_done_at",
+        "last_done_reading",
+        "parent_line_id",
+        "sequence_no",
+        "note"
+      ],
+      "table": "work_plan_lines"
+    },
+    "work_plan_target": {
+      "hash": "f1581ca3854287dc67cd28c9ca60d007",
+      "fields": [
+        "created_at",
+        "updated_at",
+        "created_by",
+        "updated_by",
+        "id",
+        "plan_id",
+        "target_type",
+        "target_id",
+        "include_children",
+        "note"
+      ],
+      "table": "work_plan_targets"
     }
   },
-  "last_sync": "2026-11-21T11:47:48.772642"
+  "last_sync": "2026-11-25T07:34:10.739521"
 }

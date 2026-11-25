@@ -1068,16 +1068,23 @@ class HandlingUnitService:
                 self._restore_shipped_tree(hu, now, txn)
             elif reversed_kind == TXN_PACK:
                 self._undo_pack(txn, hu, now)
-            self._insert_txn(hu['id'], TXN_REVERSE, now,
-                             serial_id=txn.get('serial_id'),
-                             child_hu_id=txn.get('child_hu_id'),
-                             from_hu_id=txn.get('to_hu_id'),
-                             to_hu_id=txn.get('from_hu_id'),
-                             doc_type=txn.get('doc_type'),
-                             doc_id=txn.get('doc_id'),
-                             line_id=txn.get('line_id'),
-                             remark='反冲事件 #%s (%s)' % (hu_txn_id, reversed_kind))
-        return {'hu_txn_id': hu_txn_id, 'reversed': reversed_kind}
+            rev_id = self._insert_txn(
+                hu['id'], TXN_REVERSE, now,
+                serial_id=txn.get('serial_id'),
+                child_hu_id=txn.get('child_hu_id'),
+                from_hu_id=txn.get('to_hu_id'),
+                to_hu_id=txn.get('from_hu_id'),
+                doc_type=txn.get('doc_type'),
+                doc_id=txn.get('doc_id'),
+                line_id=txn.get('line_id'),
+                remark='反冲事件 #%s (%s)' % (hu_txn_id, reversed_kind))
+            # P0-T9：冲销事件回指原事件（一原事件仅一条冲销）
+            self.ds.execute(
+                'UPDATE %s SET reversal_of_hu_transaction_id = ? '
+                'WHERE id = ? AND reversal_of_hu_transaction_id IS NULL'
+                % _tx_table(), [txn['id'], rev_id])
+        return {'hu_txn_id': hu_txn_id, 'reversed': reversed_kind,
+                'reversal_txn_id': rev_id}
 
     def _restore_shipped_tree(self, hu: Dict[str, Any], now: str,
                               txn: Dict[str, Any]) -> None:

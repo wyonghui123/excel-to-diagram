@@ -8,7 +8,7 @@
 # 口径:
 #   ① 某日生效 = effective_from ~ effective_to 覆盖该日，且当日星期掩码为真；
 #   ② 唯一 (employee_id, shift_id, seq, effective_from)；
-#   ③ work_center_id 指向 resource_group(group_kind=work_center)，表示实际上班工作中心；
+#   ③ resource_group_id 指向 resource_group(group_kind=work_center)，表示实际上班工作中心；
 #   ④ 关系对象 ⇒ **不做独立菜单**（收进员工详情页分区），但 ui_view_config 三态必须齐全。
 
 id: employee_shift_assignment
@@ -261,10 +261,10 @@ fields:
       fieldGroup: 生效区间
       fieldGroupPosition: 120
 
-  - id: work_center_id
+  - id: resource_group_id
     name: 工作中心
     type: integer
-    db_column: work_center_id
+    db_column: resource_group_id
     nullable: true
     description: 实际上班工作中心/班组（resource_group(group_kind=work_center)）
     semantics:
@@ -364,7 +364,7 @@ relations:
     name: 工作中心
     type: reference
     target: resource_group
-    source_field: work_center_id
+    source_field: resource_group_id
     target_field: id
     cardinality: N:1
     description: 工作中心引用（可空；真外键）
@@ -396,7 +396,7 @@ ui_view_config:
         width: 130
       - field: effective_to
         width: 130
-      - field: work_center_id
+      - field: resource_group_id
         width: 170
         filterable: true
         filter_type: value_help
@@ -425,7 +425,7 @@ ui_view_config:
       - title: 排班
         columns:
           - fields: [employee_id, shift_id]
-          - fields: [seq, work_center_id]
+          - fields: [seq, resource_group_id]
       - title: 星期掩码
         columns:
           - fields: [day_mask_mon, day_mask_tue, day_mask_wed, day_mask_thu]
@@ -443,7 +443,7 @@ ui_view_config:
         type: fields
         fields: [employee_id, shift_id, seq, day_mask_mon, day_mask_tue,
                  day_mask_wed, day_mask_thu, day_mask_fri, day_mask_sat,
-                 day_mask_sun, effective_from, effective_to, work_center_id,
+                 day_mask_sun, effective_from, effective_to, resource_group_id,
                  note]
 
 category_config:

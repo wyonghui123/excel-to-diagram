@@ -319,6 +319,20 @@ fields:
       meaning: 记录创建时间
       audit_field: true
 
+  - id: reversal_of_hu_transaction_id
+    name: 冲销原事件
+    type: integer
+    db_column: reversal_of_hu_transaction_id
+    nullable: true
+    description: 冲销事件指向的原容器事件（P0-T9 配对校验；一原事件仅可冲一次）
+    semantics:
+      meaning: 冲销原事件引用
+      readonly: true
+    ui:
+      widget: input
+      fieldGroup: 时间
+      fieldGroupPosition: 140
+
 indexes:
   - fields: [hu_id, txn_at]
     name: idx_hu_tx_hu_at

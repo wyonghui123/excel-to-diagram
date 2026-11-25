@@ -1,0 +1,583 @@
+# 派工包 (task_group) — 作业层 P1 · 分组与派工
+# 依据: docs/specs/spec-wms-work-execution-impl-2026-11-23.md §2.4
+#       docs/specs/tasks-wms-work-execution-2026-11-25.md A3 / §12.2 / §13
+# 定位: 泛化派工包（仓单 / 拣货批次 / 盘点批次 / 生产派工 / VAS 批次 / 运输趟次 / 装车批次），
+#       只做分配与聚合，不产生库存事务、不承载任务进度（进度读时聚合）。
+# 边界:
+#   - 不存 total_count / completed_count（SOT-E3，一律读时聚合）
+#   - closed = 派工关闭，不代表所有任务已完成
+#   - 执行人继承：组上的 executor_* 是默认值，任务上的执行人是覆盖值，创建时不复制（R4）
+#   - work_area_id 只做派工队列，不复制到任务（SOT-E17）
+
+id: task_group
+name: 派工包
+table_name: task_groups
+description: 任务分组与派工单元（不产账、不存进度）
+display_name_field: group_no
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 派工包
+  category: business_document
+  business_key: [group_no]
+  display_name_field: group_no
+  aliases:
+    - 派工包
+    - 作业组
+    - 批次
+    - Task Group
+    - Work Group
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+  associate:
+    enabled: true
+  dissociate:
+    enabled: true
+
+# [M5 2026-11-25] 读取/列表 + 派工动作权限（单段式 {bo}:{action}）
+authorization:
+  check: true
+  permissions:
+    read: task_group:read
+    list: task_group:read
+    create: task_group:create
+    update: task_group:update
+    delete: task_group:delete
+    release: task_group:release
+    assign: task_group:assign
+    start: task_group:start
+    close: task_group:close
+    cancel: task_group:cancel
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: group_no
+    name: 派工包号
+    type: string
+    db_column: group_no
+    required: true
+    unique: true
+    max_length: 30
+    description: 业务唯一号
+    semantics:
+      meaning: 派工包业务号
+      searchable: true
+      data_category: code
+    ui:
+      widget: input
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+
+  - id: group_type
+    name: 分组类型
+    type: string
+    db_column: group_type
+    required: true
+    max_length: 30
+    description: 分组类型（P2 新增 service_dispatch）
+    enum_values:
+      - value: warehouse_order
+        label: 仓单
+        color: primary
+        category: warehouse_order
+      - value: pick_batch
+        label: 拣货批次
+        color: primary
+        category: pick_batch
+      - value: count_batch
+        label: 盘点批次
+        color: info
+        category: count_batch
+      - value: production_dispatch
+        label: 生产派工
+        color: warning
+        category: production_dispatch
+      - value: vas_batch
+        label: 增值批次
+        color: warning
+        category: vas_batch
+      - value: transport_trip
+        label: 运输趟次
+        color: success
+        category: transport_trip
+      - value: load_batch
+        label: 装车批次
+        color: success
+        category: load_batch
+    value_help:
+      source:
+        type: enum
+        enum_type_id: task_group_type
+        sort_by: sort_order
+      behavior:
+        validation: true
+        binding_strength: strict
+        multiple: false
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 派工包业务类型
+      filterable: true
+      filter_type: enum
+      filter_label: 分组类型
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 基本信息
+      fieldGroupPosition: 20
+
+  - id: title
+    name: 标题
+    type: string
+    db_column: title
+    nullable: true
+    max_length: 100
+    description: 描述性标题
+    semantics:
+      meaning: 派工包标题
+      searchable: true
+    ui:
+      widget: input
+      fieldGroup: 基本信息
+      fieldGroupPosition: 30
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    default: draft
+    max_length: 20
+    description: 派工状态机：draft → released → assigned → in_progress → closed；任意非终态可 cancelled
+    enum_values:
+      - value: draft
+        label: 草稿
+        color: info
+        category: initial
+        is_initial: true
+      - value: released
+        label: 已发布
+        color: primary
+        category: released
+      - value: assigned
+        label: 已派工
+        color: primary
+        category: assigned
+      - value: in_progress
+        label: 执行中
+        color: warning
+        category: in_progress
+      - value: closed
+        label: 已关闭
+        color: success
+        category: terminal
+      - value: cancelled
+        label: 已取消
+        color: danger
+        category: terminal
+    value_help:
+      source:
+        type: enum
+        enum_type_id: task_group_status
+        sort_by: sort_order
+      behavior:
+        validation: true
+        binding_strength: strict
+        multiple: false
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 派工包状态（closed = 派工关闭，不表示任务全部完成）
+      filterable: true
+      filter_type: enum
+      filter_label: 状态
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 基本信息
+      fieldGroupPosition: 40
+
+  - id: priority
+    name: 优先级
+    type: integer
+    db_column: priority
+    nullable: true
+    description: 组级优先级（小者优先）
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 0
+    semantics:
+      meaning: 派工优先级
+      filterable: true
+      filter_type: number
+      filter_label: 优先级
+      filter_scope: local
+    ui:
+      widget: number
+      fieldGroup: 派工
+      fieldGroupPosition: 10
+
+  - id: work_area_id
+    name: 作业区
+    type: integer
+    db_column: work_area_id
+    nullable: true
+    description: 派工队列（work_area 弱引用）；只做默认队列，不复制到任务
+    semantics:
+      meaning: 派工作业区
+    ui:
+      widget: select
+      relation: work_area
+      multiple: false
+      clearable: true
+      fieldGroup: 派工
+      fieldGroupPosition: 20
+
+  - id: executor_type
+    name: 执行人类型
+    type: string
+    db_column: executor_type
+    nullable: true
+    max_length: 20
+    description: 组级执行人类型
+    enum_values:
+      - value: user
+        label: 人员
+        color: primary
+        category: user
+      - value: team
+        label: 班组
+        color: info
+        category: team
+      - value: device
+        label: 设备
+        color: warning
+        category: device
+    value_help:
+      source:
+        type: enum
+        enum_type_id: executor_type
+        sort_by: sort_order
+      behavior:
+        validation: true
+        binding_strength: strict
+        multiple: false
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 执行主体类型
+    ui:
+      widget: select
+      fieldGroup: 派工
+      fieldGroupPosition: 30
+
+  - id: executor_assignee
+    name: 执行人
+    type: string
+    db_column: executor_assignee
+    nullable: true
+    max_length: 200
+    description: 组级执行人（默认值；任务为空时读此值）
+    semantics:
+      meaning: 默认执行人
+      searchable: true
+      filterable: true
+      filter_type: text
+      filter_label: 执行人
+      filter_scope: local
+    ui:
+      widget: input
+      fieldGroup: 派工
+      fieldGroupPosition: 40
+
+  - id: executor_candidates
+    name: 候选执行人
+    type: string
+    db_column: executor_candidates
+    nullable: true
+    max_length: 500
+    description: 候选（逗号分隔）
+    semantics:
+      meaning: 候选执行人清单
+    ui:
+      widget: input
+      fieldGroup: 派工
+      fieldGroupPosition: 50
+
+  - id: executor_resource_id
+    name: 执行资源
+    type: integer
+    db_column: executor_resource_id
+    nullable: true
+    description: 趟次/批次级资源（车辆或司机，resource 弱引用）
+    semantics:
+      meaning: 组级执行资源
+    ui:
+      widget: number
+      fieldGroup: 派工
+      fieldGroupPosition: 60
+
+  - id: planned_start_at
+    name: 计划开始
+    type: datetime
+    db_column: planned_start_at
+    nullable: true
+    description: 计划开始时间
+    semantics:
+      meaning: 计划开始
+      filterable: true
+      filter_type: date
+      filter_label: 计划开始
+      filter_scope: local
+    ui:
+      widget: datetime
+      fieldGroup: 计划
+      fieldGroupPosition: 10
+
+  - id: released_at
+    name: 发布时间
+    type: datetime
+    db_column: released_at
+    nullable: true
+    description: 释放时间
+    semantics:
+      meaning: 派工包释放时间
+    ui:
+      widget: datetime
+      fieldGroup: 计划
+      fieldGroupPosition: 20
+
+  - id: closed_at
+    name: 关闭时间
+    type: datetime
+    db_column: closed_at
+    nullable: true
+    description: 派工关闭时间
+    semantics:
+      meaning: 派工关闭时间
+    ui:
+      widget: datetime
+      fieldGroup: 计划
+      fieldGroupPosition: 30
+
+  - id: parent_group_id
+    name: 上级分组
+    type: integer
+    db_column: parent_group_id
+    nullable: true
+    description: 组嵌套（弱引用 task_group.id）
+    semantics:
+      meaning: 上级派工包
+    ui:
+      widget: number
+      fieldGroup: 来源
+      fieldGroupPosition: 10
+
+  - id: org_id
+    name: 组织
+    type: integer
+    db_column: org_id
+    required: true
+    description: 组织域
+    semantics:
+      meaning: 所属组织
+      filterable: true
+      filter_type: number
+      filter_label: 组织
+      filter_scope: local
+    ui:
+      widget: number
+      fieldGroup: 来源
+      fieldGroupPosition: 20
+
+  - id: doc_ref_type
+    name: 来源单据类型
+    type: string
+    db_column: doc_ref_type
+    nullable: true
+    max_length: 50
+    description: 来源单据类型
+    semantics:
+      meaning: 来源单据类型
+    ui:
+      widget: input
+      fieldGroup: 来源
+      fieldGroupPosition: 30
+
+  - id: doc_ref_id
+    name: 来源单据
+    type: integer
+    db_column: doc_ref_id
+    nullable: true
+    description: 来源单据 ID
+    semantics:
+      meaning: 来源单据
+    ui:
+      widget: number
+      fieldGroup: 来源
+      fieldGroupPosition: 40
+
+  - id: remark
+    name: 备注
+    type: string
+    db_column: remark
+    nullable: true
+    max_length: 255
+    description: 备注
+    semantics:
+      meaning: 备注
+    ui:
+      widget: textarea
+      fieldGroup: 其他
+      fieldGroupPosition: 10
+
+  - id: created_by
+    name: 创建人
+    type: string
+    db_column: created_by
+    nullable: true
+    max_length: 200
+    description: 创建人
+    semantics:
+      meaning: 创建人
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    required: true
+    description: 创建时间
+    semantics:
+      meaning: 创建时间
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    nullable: true
+    description: 更新时间
+    semantics:
+      meaning: 更新时间
+
+indexes:
+  - name: uq_task_groups_no
+    fields: [group_no]
+    unique: true
+    description: 业务号唯一
+  - name: idx_task_groups_type_status
+    fields: [group_type, status]
+    description: 按类型取派工队列
+  - name: idx_task_groups_area_status
+    fields: [work_area_id, status]
+    description: 按作业区取待派工
+  - name: idx_task_groups_assignee
+    fields: [executor_assignee, status]
+    description: 按执行人取我的派工包
+  - name: idx_task_groups_parent
+    fields: [parent_group_id]
+    description: 组嵌套
+
+states:
+  - code: draft
+    label: 草稿
+    category: initial
+    seq: 1
+  - code: released
+    label: 已发布
+    seq: 2
+  - code: assigned
+    label: 已派工
+    seq: 3
+  - code: in_progress
+    label: 执行中
+    seq: 4
+  - code: closed
+    label: 已关闭
+    category: terminal
+    seq: 5
+  - code: cancelled
+    label: 已取消
+    category: terminal
+    seq: 6
+
+transitions:
+  - action: task_group_release
+    from: [draft]
+    to: released
+  - action: task_group_assign
+    from: [released, assigned]
+    to: assigned
+  - action: task_group_start
+    from: [assigned]
+    to: in_progress
+  - action: task_group_close
+    from: [released, assigned, in_progress]
+    to: closed
+  - action: task_group_cancel
+    from: [draft, released, assigned, in_progress]
+    to: cancelled
+
+ui_view_config:
+  list:
+    columns:
+      - field: group_no
+        label: 派工包号
+        width: 150
+      - field: group_type
+        label: 分组类型
+        width: 120
+      - field: status
+        label: 状态
+        width: 100
+      - field: executor_assignee
+        label: 执行人
+        width: 120
+      - field: planned_start_at
+        label: 计划开始
+        width: 160
+  form:
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [group_no, group_type, status]
+          - fields: [title, priority]
+      - title: 派工
+        columns:
+          - fields: [work_area_id, executor_type]
+          - fields: [executor_assignee, executor_candidates, executor_resource_id]
+      - title: 计划
+        columns:
+          - fields: [planned_start_at, released_at, closed_at]
+      - title: 来源
+        columns:
+          - fields: [org_id, parent_group_id]
+          - fields: [doc_ref_type, doc_ref_id]
+  detail:
+    tabs:
+      - title: 概览
+        fields: [group_no, group_type, status, title, priority, work_area_id,
+                 executor_type, executor_assignee, planned_start_at,
+                 released_at, closed_at, org_id, remark]

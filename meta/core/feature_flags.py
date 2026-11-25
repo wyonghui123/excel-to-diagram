@@ -55,6 +55,9 @@ DEFAULT_FLAGS = {
     # [R2b 2026-11-21] 旧 `state_field_policies` 弃用告警（默认关闭，避免逐对象刷屏）。
     # 打开：FIELD_POLICY_LEGACY_WARN=true
     'FIELD_POLICY_LEGACY_WARN': False,
+    # [A9/M6 2026-11-25] 作业层（WMS work execution）总开关。
+    # 默认 false：未启用的仓/环境不得创建或确认 task_kind 非空任务。
+    'ENABLE_WMS_WORK_EXECUTION': False,
 }
 
 

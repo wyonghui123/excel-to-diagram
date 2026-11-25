@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-11-25 00:11:33.127767
+-- 生成时间: 2026-11-25 17:10:30.441240
 
 -- 地址: 结构化地址库（支持对象）：国家 / 省 / 市 / 区 / 街道 / 门牌 / 邮编分列 + 格式化全文；只被引用，不承载用途 / 角色
 CREATE TABLE IF NOT EXISTS addresses (
@@ -1910,14 +1910,14 @@ CREATE TABLE IF NOT EXISTS employee_shift_assignments (
     seq INTEGER NOT NULL DEFAULT 1,
     effective_from DATETIME NOT NULL,
     effective_to DATETIME,
-    work_center_id INTEGER,
+    resource_group_id INTEGER,
     note VARCHAR(200),
     created_at DATETIME,
     updated_at DATETIME,
     tenant_id INTEGER NOT NULL DEFAULT 1,
     FOREIGN KEY (employee_id) REFERENCES employees(id),
     FOREIGN KEY (shift_id) REFERENCES shifts(id),
-    FOREIGN KEY (work_center_id) REFERENCES resource_groups(id)
+    FOREIGN KEY (resource_group_id) REFERENCES resource_groups(id)
 )
 
 -- 工程变更单: 工程 BOM 差异评审与生效（工程变更单头）
@@ -2289,6 +2289,7 @@ CREATE TABLE IF NOT EXISTS hu_transactions (
     txn_at DATETIME NOT NULL,
     remark VARCHAR(255),
     created_at DATETIME,
+    reversal_of_hu_transaction_id INTEGER,
     tenant_id INTEGER NOT NULL DEFAULT 1,
     uid TEXT(40),
     FOREIGN KEY (hu_id) REFERENCES handling_units(id),
@@ -2770,6 +2771,7 @@ CREATE TABLE IF NOT EXISTS inventory_reservations (
     created_at DATETIME,
     updated_by VARCHAR(200),
     updated_at DATETIME,
+    wave_line_id INTEGER,
     tenant_id INTEGER NOT NULL DEFAULT 1,
     uid TEXT(40),
     UNIQUE (tenant_id, reservation_no),
@@ -5834,6 +5836,10 @@ CREATE TABLE IF NOT EXISTS tasks (
     doc_ref_id VARCHAR(200),
     line_refs TEXT,
     stage_no INTEGER DEFAULT 1,
+    task_kind VARCHAR(40) CHECK (task_kind IN ('wms_pick', 'wms_putaway', 'wms_replenish', 'wms_move', 'wms_stage', 'wms_pack', 'production_operation', 'vas_operation', 'wms_inspection', 'wms_count', 'acceptance', 'data_collection', 'service_visit')),
+    group_id INTEGER,
+    group_seq INTEGER,
+    origin_key VARCHAR(120),
     created_by VARCHAR(200),
     created_at DATETIME,
     started_at DATETIME,
@@ -5864,6 +5870,74 @@ CREATE TABLE IF NOT EXISTS task_events (
     occurred_at DATETIME NOT NULL,
     created_at DATETIME,
     tenant_id INTEGER NOT NULL DEFAULT 1
+)
+
+-- 作业异常: 作业执行异常（短拣/破损/错料/空位/数量不符/容器不符）
+CREATE TABLE IF NOT EXISTS task_exceptions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    task_id INTEGER NOT NULL,
+    seq INTEGER NOT NULL,
+    exception_type VARCHAR(30) NOT NULL,
+    status VARCHAR(20) NOT NULL DEFAULT 'open',
+    expected_qty REAL,
+    actual_qty REAL,
+    reason_code VARCHAR(40),
+    resolution VARCHAR(30),
+    case_id INTEGER,
+    resolved_by VARCHAR(200),
+    resolved_at DATETIME,
+    attachment_ref VARCHAR(255),
+    note VARCHAR(255),
+    created_at DATETIME NOT NULL
+)
+
+-- 派工包: 任务分组与派工单元（不产账、不存进度）
+CREATE TABLE IF NOT EXISTS task_groups (
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    group_no VARCHAR(30) NOT NULL,
+    group_type VARCHAR(30) NOT NULL CHECK (group_type IN ('warehouse_order', 'pick_batch', 'count_batch', 'production_dispatch', 'vas_batch', 'transport_trip', 'load_batch')),
+    title VARCHAR(100),
+    status VARCHAR(20) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'released', 'assigned', 'in_progress', 'closed', 'cancelled')),
+    priority INTEGER,
+    work_area_id INTEGER,
+    executor_type VARCHAR(20) CHECK (executor_type IN ('user', 'team', 'device')),
+    executor_assignee VARCHAR(200),
+    executor_candidates VARCHAR(500),
+    executor_resource_id INTEGER,
+    planned_start_at DATETIME,
+    released_at DATETIME,
+    closed_at DATETIME,
+    parent_group_id INTEGER,
+    org_id INTEGER NOT NULL,
+    doc_ref_type VARCHAR(50),
+    doc_ref_id INTEGER,
+    remark VARCHAR(255),
+    created_by VARCHAR(200),
+    created_at DATETIME NOT NULL,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    UNIQUE (tenant_id, group_no)
+)
+
+-- 作业类型配置: 作业动作行为配置（是否需要 WT / 事务模式 / 允许来源）
+CREATE TABLE IF NOT EXISTS task_kind_profiles (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind VARCHAR(40) NOT NULL,
+    label VARCHAR(50) NOT NULL,
+    category VARCHAR(20) NOT NULL,
+    is_warehouse_task_required INTEGER NOT NULL DEFAULT 0,
+    transaction_profile VARCHAR(30) NOT NULL,
+    stock_mode VARCHAR(10) NOT NULL DEFAULT 'any',
+    allowed_doc_ref_types VARCHAR(200),
+    allowed_group_types VARCHAR(200),
+    result_profile VARCHAR(30) NOT NULL DEFAULT 'none',
+    phase VARCHAR(10) NOT NULL DEFAULT 'P1',
+    is_enabled INTEGER NOT NULL DEFAULT 1,
+    created_at DATETIME NOT NULL,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    UNIQUE (tenant_id, kind)
 )
 
 -- 后台任务执行记录: 后台作业每次执行尝试的账本（claim/lease/结果/重试，只读）
@@ -6206,6 +6280,32 @@ WHERE l.delivery_id IN (
     WHERE doc_type = 'internal_transfer'
       AND title_transfer_point = 'departure')
 
+
+-- 月台交接: 装卸/回空的月台活动事实记录（不产账、不建任务）
+CREATE TABLE IF NOT EXISTS transport_handovers (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    doc_ref_type VARCHAR(50) NOT NULL,
+    doc_ref_id INTEGER NOT NULL,
+    handover_type VARCHAR(20) NOT NULL,
+    seq INTEGER NOT NULL,
+    appointment_id INTEGER,
+    actual_dock_resource_id INTEGER,
+    actual_carrier_party_id INTEGER,
+    actual_vehicle_resource_id INTEGER,
+    actual_trailer_resource_id INTEGER,
+    actual_driver_resource_id INTEGER,
+    plate_no VARCHAR(20),
+    driver_name VARCHAR(80),
+    seal_no VARCHAR(40),
+    actual_start_at DATETIME NOT NULL,
+    actual_end_at DATETIME,
+    handover_by VARCHAR(200),
+    signature_ref VARCHAR(255),
+    attachment_ref VARCHAR(255),
+    discrepancy_code VARCHAR(40),
+    note VARCHAR(255),
+    created_at DATETIME NOT NULL
+)
 
 -- 运输线路: 运输线路（层级 + 编码端点，按运输方式区分）
 CREATE TABLE IF NOT EXISTS transport_lanes (
@@ -6550,6 +6650,58 @@ CREATE TABLE IF NOT EXISTS vendor_invoice_schedules (
     tenant_id INTEGER NOT NULL DEFAULT 1,
     FOREIGN KEY (invoice_id) REFERENCES vendor_invoices(id),
     FOREIGN KEY (payment_term_line_id) REFERENCES payment_term_lines(id)
+)
+
+-- 仓储任务物理事实: 移动类任务的源/目标/物料/数量/HU 物理事实（1:1 扩展 task）
+CREATE TABLE IF NOT EXISTS warehouse_tasks (
+    task_id INTEGER UNIQUE NOT NULL,
+    work_area_id INTEGER,
+    from_location_id INTEGER NOT NULL,
+    to_location_id INTEGER NOT NULL,
+    item_id INTEGER NOT NULL,
+    uom_id INTEGER NOT NULL,
+    qty REAL NOT NULL,
+    base_qty REAL NOT NULL,
+    batch_id INTEGER,
+    stock_status VARCHAR(20) NOT NULL DEFAULT 'unrestricted',
+    hu_id INTEGER,
+    reservation_id INTEGER,
+    wave_id INTEGER,
+    wave_line_id INTEGER,
+    created_at DATETIME NOT NULL
+)
+
+-- 波次: 需求分批与分配入口（不产账）
+CREATE TABLE IF NOT EXISTS waves (
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    wave_no VARCHAR(30) NOT NULL,
+    status VARCHAR(20) NOT NULL DEFAULT 'draft',
+    strategy_sequence_id INTEGER,
+    planned_start_at DATETIME,
+    released_at DATETIME,
+    closed_at DATETIME,
+    org_id INTEGER NOT NULL,
+    remark VARCHAR(255),
+    created_by VARCHAR(200),
+    created_at DATETIME NOT NULL,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    UNIQUE (tenant_id, wave_no)
+)
+
+-- 波次需求行: 波次需求行（只存需求，不存分配量）
+CREATE TABLE IF NOT EXISTS wave_lines (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    wave_id INTEGER NOT NULL,
+    line_no INTEGER NOT NULL,
+    demand_object_type VARCHAR(50) NOT NULL,
+    demand_object_id INTEGER NOT NULL,
+    demand_line_id INTEGER NOT NULL,
+    item_id INTEGER NOT NULL,
+    qty_requested REAL NOT NULL,
+    created_at DATETIME NOT NULL
 )
 
 -- 工作流定义: 编排定义层（版本化；定义层无状态——节点/边只描述主干与分支块）
@@ -7657,6 +7809,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_emp_scope_code ON employee_data_scopes(ten
 CREATE INDEX IF NOT EXISTS idx_employee_data_scopes_tenant ON employee_data_scopes(tenant_id)
 
 -- Indexes for 员工排班
+CREATE INDEX IF NOT EXISTS idx_employee_shift_assignments_resource_group_id ON employee_shift_assignments(resource_group_id)
 CREATE UNIQUE INDEX IF NOT EXISTS uq_employee_shift_assignment ON employee_shift_assignments(tenant_id, employee_id, shift_id, seq, effective_from)
 CREATE INDEX IF NOT EXISTS idx_employee_shift_assignment_employee ON employee_shift_assignments(employee_id)
 CREATE INDEX IF NOT EXISTS idx_employee_shift_assignment_shift ON employee_shift_assignments(shift_id)
@@ -8776,6 +8929,9 @@ CREATE INDEX IF NOT EXISTS idx_tasks_run ON tasks(workflow_run_id)
 CREATE INDEX IF NOT EXISTS idx_tasks_parent ON tasks(parent_task_id)
 CREATE INDEX IF NOT EXISTS idx_tasks_doc ON tasks(doc_ref)
 CREATE INDEX IF NOT EXISTS idx_tasks_approval_ref ON tasks(doc_ref_type, doc_ref_id, status)
+CREATE INDEX IF NOT EXISTS idx_tasks_kind_status ON tasks(task_kind, status)
+CREATE INDEX IF NOT EXISTS idx_tasks_group_seq ON tasks(group_id, group_seq)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_tasks_origin_key ON tasks(tenant_id, origin_key)
 CREATE INDEX IF NOT EXISTS idx_tasks_tenant ON tasks(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_tasks_uid ON tasks(uid)
 
@@ -8786,6 +8942,25 @@ CREATE INDEX IF NOT EXISTS idx_task_events_type ON task_events(event_type, occur
 CREATE INDEX IF NOT EXISTS idx_task_events_doc ON task_events(doc_ref)
 CREATE INDEX IF NOT EXISTS idx_task_events_trace ON task_events(trace_id)
 CREATE INDEX IF NOT EXISTS idx_task_events_tenant ON task_events(tenant_id)
+
+-- Indexes for 作业异常
+CREATE UNIQUE INDEX IF NOT EXISTS uq_task_exceptions_task_seq ON task_exceptions(task_id, seq)
+CREATE INDEX IF NOT EXISTS idx_task_exceptions_type_status ON task_exceptions(exception_type, status)
+CREATE INDEX IF NOT EXISTS idx_task_exceptions_case ON task_exceptions(case_id)
+
+-- Indexes for 派工包
+CREATE UNIQUE INDEX IF NOT EXISTS uq_task_groups_no ON task_groups(tenant_id, group_no)
+CREATE INDEX IF NOT EXISTS idx_task_groups_type_status ON task_groups(group_type, status)
+CREATE INDEX IF NOT EXISTS idx_task_groups_area_status ON task_groups(work_area_id, status)
+CREATE INDEX IF NOT EXISTS idx_task_groups_assignee ON task_groups(executor_assignee, status)
+CREATE INDEX IF NOT EXISTS idx_task_groups_parent ON task_groups(parent_group_id)
+CREATE INDEX IF NOT EXISTS idx_task_groups_tenant ON task_groups(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_task_groups_uid ON task_groups(uid)
+
+-- Indexes for 作业类型配置
+CREATE UNIQUE INDEX IF NOT EXISTS uq_task_kind_profiles_kind ON task_kind_profiles(tenant_id, kind)
+CREATE INDEX IF NOT EXISTS idx_task_kind_profiles_category ON task_kind_profiles(category, is_enabled)
+CREATE INDEX IF NOT EXISTS idx_task_kind_profiles_tenant ON task_kind_profiles(tenant_id)
 
 -- Indexes for 后台任务执行记录
 CREATE INDEX IF NOT EXISTS idx_task_runs_created_at ON task_runs(created_at)
@@ -8883,6 +9058,13 @@ CREATE INDEX IF NOT EXISTS idx_transfer_order_line_order ON transfer_order_lines
 CREATE INDEX IF NOT EXISTS idx_transfer_order_line_item ON transfer_order_lines(item_id)
 CREATE INDEX IF NOT EXISTS idx_transfer_order_line_type ON transfer_order_lines(line_type_id)
 CREATE INDEX IF NOT EXISTS idx_transfer_order_lines_tenant ON transfer_order_lines(tenant_id)
+
+-- Indexes for 月台交接
+CREATE UNIQUE INDEX IF NOT EXISTS uq_transport_handovers_doc ON transport_handovers(doc_ref_type, doc_ref_id, handover_type, seq)
+CREATE INDEX IF NOT EXISTS idx_handovers_doc ON transport_handovers(doc_ref_type, doc_ref_id)
+CREATE INDEX IF NOT EXISTS idx_handovers_vehicle ON transport_handovers(actual_vehicle_resource_id)
+CREATE INDEX IF NOT EXISTS idx_handovers_dock ON transport_handovers(actual_dock_resource_id)
+CREATE INDEX IF NOT EXISTS idx_handovers_start ON transport_handovers(actual_start_at)
 
 -- Indexes for 运输线路
 CREATE UNIQUE INDEX IF NOT EXISTS uq_transport_lane_code ON transport_lanes(tenant_id, code)
@@ -8988,6 +9170,27 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_vendor_invoice_schedule_no ON vendor_invoic
 CREATE INDEX IF NOT EXISTS idx_vendor_invoice_schedule_invoice ON vendor_invoice_schedules(invoice_id)
 CREATE INDEX IF NOT EXISTS idx_vendor_invoice_schedule_status_due ON vendor_invoice_schedules(status, due_date)
 CREATE INDEX IF NOT EXISTS idx_vendor_invoice_schedules_tenant ON vendor_invoice_schedules(tenant_id)
+
+-- Indexes for 仓储任务物理事实
+CREATE UNIQUE INDEX IF NOT EXISTS uq_warehouse_tasks_task ON warehouse_tasks(task_id)
+CREATE INDEX IF NOT EXISTS idx_wt_wave ON warehouse_tasks(wave_id)
+CREATE INDEX IF NOT EXISTS idx_wt_wave_line ON warehouse_tasks(wave_line_id)
+CREATE INDEX IF NOT EXISTS idx_wt_reservation ON warehouse_tasks(reservation_id)
+CREATE INDEX IF NOT EXISTS idx_wt_from_location ON warehouse_tasks(from_location_id)
+CREATE INDEX IF NOT EXISTS idx_wt_to_location ON warehouse_tasks(to_location_id)
+CREATE INDEX IF NOT EXISTS idx_wt_hu ON warehouse_tasks(hu_id)
+CREATE INDEX IF NOT EXISTS idx_wt_work_area ON warehouse_tasks(work_area_id)
+
+-- Indexes for 波次
+CREATE UNIQUE INDEX IF NOT EXISTS uq_waves_no ON waves(tenant_id, wave_no)
+CREATE INDEX IF NOT EXISTS idx_waves_status ON waves(status)
+CREATE INDEX IF NOT EXISTS idx_waves_tenant ON waves(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_waves_uid ON waves(uid)
+
+-- Indexes for 波次需求行
+CREATE UNIQUE INDEX IF NOT EXISTS uq_wave_lines_no ON wave_lines(wave_id, line_no)
+CREATE INDEX IF NOT EXISTS idx_wave_lines_demand ON wave_lines(demand_object_type, demand_object_id)
+CREATE INDEX IF NOT EXISTS idx_wave_lines_item ON wave_lines(item_id)
 
 -- Indexes for 工作流定义
 CREATE UNIQUE INDEX IF NOT EXISTS uq_workflow_key_version ON workflows(tenant_id, workflow_key, version)

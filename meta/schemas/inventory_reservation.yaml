@@ -508,6 +508,23 @@ fields:
       meaning: 记录更新时间
       audit_field: true
 
+  - id: wave_line_id
+    name: 波次行
+    type: integer
+    db_column: wave_line_id
+    nullable: true
+    description: 分配来源波次行（作业层 A5；非波次预留为空）；需求行只存需求，不存分配量
+    semantics:
+      meaning: 关联波次需求行
+      filterable: true
+      filter_type: number
+      filter_label: 波次行
+      filter_scope: local
+    ui:
+      widget: number
+      fieldGroup: 来源
+      fieldGroupPosition: 60
+
 indexes:
   - fields: [reservation_key]
     unique: true

@@ -1,0 +1,207 @@
+# 波次行 (wave_line) — 作业层 P1 · 需求行
+# 依据: docs/specs/spec-wms-work-execution-impl-2026-11-23.md §2.5 / SOT-E8
+# 边界:
+#   - 不存 qty_allocated / status：分配量取预留，行状态由预留+任务+异常推导（W-07）
+#   - qty_requested 是拆分决策（可小于来源行未分配量），发布后只读
+#   - 与预留的链路：inventory_reservation.wave_line_id（A5，唯一键由预留侧保证）
+
+id: wave_line
+name: 波次需求行
+table_name: wave_lines
+description: 波次需求行（只存需求，不存分配量）
+display_name_field: line_no
+aspects: []
+
+semantics:
+  meaning: 波次需求行
+  category: fact
+  business_key: [wave_id, line_no]
+  display_name_field: line_no
+  aliases:
+    - 波次行
+    - Wave Line
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: wave_id
+    name: 波次
+    type: integer
+    db_column: wave_id
+    required: true
+    description: 所属波次
+    semantics:
+      meaning: 所属波次
+      filterable: true
+      filter_type: number
+      filter_label: 波次
+      filter_scope: local
+    ui:
+      widget: number
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+
+  - id: line_no
+    name: 行号
+    type: integer
+    db_column: line_no
+    required: true
+    description: 行号（波次内唯一）
+    constraints:
+      - type: numeric_range
+        gte: 1
+        decimal_places: 0
+    semantics:
+      meaning: 波次内行号
+    ui:
+      widget: number
+      fieldGroup: 基本信息
+      fieldGroupPosition: 20
+
+  - id: demand_object_type
+    name: 需求单据类型
+    type: string
+    db_column: demand_object_type
+    required: true
+    max_length: 50
+    description: delivery_line / sales_order_line / transfer_order_line
+    semantics:
+      meaning: 需求来源单据类型
+      filterable: true
+      filter_type: text
+      filter_label: 需求类型
+      filter_scope: local
+    ui:
+      widget: input
+      fieldGroup: 需求
+      fieldGroupPosition: 10
+
+  - id: demand_object_id
+    name: 需求单据
+    type: integer
+    db_column: demand_object_id
+    required: true
+    description: 需求单据 ID
+    semantics:
+      meaning: 需求单据
+      filterable: true
+      filter_type: number
+      filter_label: 需求单据
+      filter_scope: local
+    ui:
+      widget: number
+      fieldGroup: 需求
+      fieldGroupPosition: 20
+
+  - id: demand_line_id
+    name: 需求行
+    type: integer
+    db_column: demand_line_id
+    required: true
+    description: 需求行 ID
+    semantics:
+      meaning: 需求行
+      filterable: true
+      filter_type: number
+      filter_label: 需求行
+      filter_scope: local
+    ui:
+      widget: number
+      fieldGroup: 需求
+      fieldGroupPosition: 30
+
+  - id: item_id
+    name: 物料
+    type: integer
+    db_column: item_id
+    required: true
+    description: 物料
+    semantics:
+      meaning: 需求物料
+      filterable: true
+      filter_type: number
+      filter_label: 物料
+      filter_scope: local
+    ui:
+      widget: select
+      relation: item
+      multiple: false
+      fieldGroup: 需求
+      fieldGroupPosition: 40
+
+  - id: qty_requested
+    name: 需求数量
+    type: number
+    db_column: qty_requested
+    required: true
+    description: 波次拆分决策量；发布后只读，且 ≤ 来源行未分配量
+    constraints:
+      - type: numeric_range
+        gt: 0
+        decimal_places: 6
+    semantics:
+      meaning: 本波次需求数量
+    ui:
+      widget: number
+      fieldGroup: 需求
+      fieldGroupPosition: 50
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    required: true
+    description: 创建时间
+    semantics:
+      meaning: 创建时间
+
+indexes:
+  - name: uq_wave_lines_no
+    fields: [wave_id, line_no]
+    unique: true
+    description: 波次内行号唯一
+  - name: idx_wave_lines_demand
+    fields: [demand_object_type, demand_object_id]
+    description: 按来源单据反查波次行
+  - name: idx_wave_lines_item
+    fields: [item_id]
+    description: 按物料取需求
+
+ui_view_config:
+  list:
+    columns:
+      - field: wave_id
+        label: 波次
+        width: 100
+      - field: line_no
+        label: 行号
+        width: 80
+      - field: item_id
+        label: 物料
+        width: 120
+      - field: qty_requested
+        label: 需求数量
+        width: 110
+  form:
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [wave_id, line_no]
+      - title: 需求
+        columns:
+          - fields: [demand_object_type, demand_object_id, demand_line_id]
+          - fields: [item_id, qty_requested]
+  detail:
+    tabs:
+      - title: 概览
+        fields: [wave_id, line_no, demand_object_type, demand_object_id,
+                 demand_line_id, item_id, qty_requested, created_at]

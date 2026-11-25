@@ -1,0 +1,422 @@
+# 月台交接 (transport_handover) — 作业层 P1 建表 / P2 启用
+# 依据: docs/specs/spec-wms-work-execution-impl-2026-11-23.md §2.8
+#       SOT-E19 / SOT-E21 / EX-27 / EX-29 / EX-31
+# 边界:
+#   - 不是任务：不建 warehouse_task、不写库存事务、不改单据状态
+#   - 交接实际值（车牌/封条/司机/门/起止）唯一权威在此；单据上的同名值不互相复制
+#   - discrepancy_code 只做现场记录；需要调账走收货/发货差异单或 case_action
+#   - 无预约到场允许（appointment_id 为空），是否强制由仓参数控制
+
+id: transport_handover
+name: 月台交接
+table_name: transport_handovers
+description: 装卸/回空的月台活动事实记录（不产账、不建任务）
+display_name_field: doc_ref_id
+aspects: []
+
+semantics:
+  meaning: 月台交接记录
+  category: fact
+  business_key: [doc_ref_type, doc_ref_id, handover_type, seq]
+  display_name_field: doc_ref_id
+  aliases:
+    - 月台交接
+    - 装卸记录
+    - Dock Handover
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: doc_ref_type
+    name: 单据类型
+    type: string
+    db_column: doc_ref_type
+    required: true
+    max_length: 50
+    description: shipment / delivery / transfer_order
+    semantics:
+      meaning: 交接所属单据类型
+      filterable: true
+      filter_type: text
+      filter_label: 单据类型
+      filter_scope: local
+    ui:
+      widget: input
+      fieldGroup: 单据
+      fieldGroupPosition: 10
+
+  - id: doc_ref_id
+    name: 单据
+    type: integer
+    db_column: doc_ref_id
+    required: true
+    description: 运输单据 ID
+    semantics:
+      meaning: 交接所属单据
+      filterable: true
+      filter_type: number
+      filter_label: 单据
+      filter_scope: local
+    ui:
+      widget: number
+      fieldGroup: 单据
+      fieldGroupPosition: 20
+
+  - id: handover_type
+    name: 交接类型
+    type: string
+    db_column: handover_type
+    required: true
+    max_length: 20
+    description: 装车 / 卸车 / 回空
+    value_help:
+      source:
+        type: enum
+        enum_type_id: handover_type
+        sort_by: sort_order
+      behavior:
+        validation: true
+        binding_strength: strict
+        multiple: false
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 月台交接类型
+      filterable: true
+      filter_type: enum
+      filter_label: 交接类型
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 单据
+      fieldGroupPosition: 30
+
+  - id: seq
+    name: 序号
+    type: integer
+    db_column: seq
+    required: true
+    description: 单据内序号
+    constraints:
+      - type: numeric_range
+        gte: 1
+        decimal_places: 0
+    semantics:
+      meaning: 单据内交接序号
+    ui:
+      widget: number
+      fieldGroup: 单据
+      fieldGroupPosition: 40
+
+  - id: appointment_id
+    name: 月台预约
+    type: integer
+    db_column: appointment_id
+    nullable: true
+    description: 月台预约（P2）；为空 = 无预约到场
+    semantics:
+      meaning: 关联月台预约
+    ui:
+      widget: number
+      fieldGroup: 单据
+      fieldGroupPosition: 50
+
+  - id: actual_dock_resource_id
+    name: 实际月台门
+    type: integer
+    db_column: actual_dock_resource_id
+    nullable: true
+    description: 实际使用的门（resource_kind='facility'，role='dock_door'）
+    semantics:
+      meaning: 实际使用月台门
+      filterable: true
+      filter_type: number
+      filter_label: 月台门
+      filter_scope: local
+    ui:
+      widget: number
+      fieldGroup: 现场
+      fieldGroupPosition: 10
+
+  - id: actual_carrier_party_id
+    name: 实际承运商
+    type: integer
+    db_column: actual_carrier_party_id
+    nullable: true
+    description: 实际承运商；与计划不一致时 discrepancy_code 必填
+    semantics:
+      meaning: 实际承运方
+    ui:
+      widget: number
+      fieldGroup: 现场
+      fieldGroupPosition: 20
+
+  - id: actual_vehicle_resource_id
+    name: 实际车辆
+    type: integer
+    db_column: actual_vehicle_resource_id
+    nullable: true
+    description: 实际车辆（resource_kind='vehicle'）
+    semantics:
+      meaning: 实际车辆资源
+      filterable: true
+      filter_type: number
+      filter_label: 车辆
+      filter_scope: local
+    ui:
+      widget: number
+      fieldGroup: 现场
+      fieldGroupPosition: 30
+
+  - id: actual_trailer_resource_id
+    name: 实际挂车
+    type: integer
+    db_column: actual_trailer_resource_id
+    nullable: true
+    description: 实际挂车/厢（resource_kind='vehicle'）
+    semantics:
+      meaning: 实际挂车资源
+    ui:
+      widget: number
+      fieldGroup: 现场
+      fieldGroupPosition: 40
+
+  - id: actual_driver_resource_id
+    name: 实际司机
+    type: integer
+    db_column: actual_driver_resource_id
+    nullable: true
+    description: 实际司机（resource_kind='person'，role='driver'）
+    semantics:
+      meaning: 实际司机资源
+    ui:
+      widget: number
+      fieldGroup: 现场
+      fieldGroupPosition: 50
+
+  - id: plate_no
+    name: 车牌
+    type: string
+    db_column: plate_no
+    nullable: true
+    max_length: 20
+    description: 车牌快照
+    semantics:
+      meaning: 车牌号
+      searchable: true
+    ui:
+      widget: input
+      fieldGroup: 现场
+      fieldGroupPosition: 60
+
+  - id: driver_name
+    name: 司机姓名
+    type: string
+    db_column: driver_name
+    nullable: true
+    max_length: 80
+    description: 司机姓名快照
+    semantics:
+      meaning: 司机姓名
+    ui:
+      widget: input
+      fieldGroup: 现场
+      fieldGroupPosition: 70
+
+  - id: seal_no
+    name: 封条号
+    type: string
+    db_column: seal_no
+    nullable: true
+    max_length: 40
+    description: 封条号
+    semantics:
+      meaning: 封条号
+      searchable: true
+    ui:
+      widget: input
+      fieldGroup: 现场
+      fieldGroupPosition: 80
+
+  - id: actual_start_at
+    name: 实际开始
+    type: datetime
+    db_column: actual_start_at
+    required: true
+    description: 实际开始时间
+    semantics:
+      meaning: 交接实际开始
+      filterable: true
+      filter_type: date
+      filter_label: 实际开始
+      filter_scope: local
+    ui:
+      widget: datetime
+      fieldGroup: 时间
+      fieldGroupPosition: 10
+
+  - id: actual_end_at
+    name: 实际结束
+    type: datetime
+    db_column: actual_end_at
+    nullable: true
+    description: 实际结束时间
+    semantics:
+      meaning: 交接实际结束
+    ui:
+      widget: datetime
+      fieldGroup: 时间
+      fieldGroupPosition: 20
+
+  - id: handover_by
+    name: 交接人
+    type: string
+    db_column: handover_by
+    nullable: true
+    max_length: 200
+    description: 我方交接人
+    semantics:
+      meaning: 我方交接人
+    ui:
+      widget: input
+      fieldGroup: 时间
+      fieldGroupPosition: 30
+
+  - id: signature_ref
+    name: 签字引用
+    type: string
+    db_column: signature_ref
+    nullable: true
+    max_length: 255
+    description: 签字/照片引用
+    semantics:
+      meaning: 签字或照片
+    ui:
+      widget: input
+      fieldGroup: 附件
+      fieldGroupPosition: 10
+
+  - id: attachment_ref
+    name: 附件
+    type: string
+    db_column: attachment_ref
+    nullable: true
+    max_length: 255
+    description: 附件
+    semantics:
+      meaning: 交接附件
+    ui:
+      widget: input
+      fieldGroup: 附件
+      fieldGroupPosition: 20
+
+  - id: discrepancy_code
+    name: 差异码
+    type: string
+    db_column: discrepancy_code
+    nullable: true
+    max_length: 40
+    description: 现场差异码（value_help → reason_code，scope=transport）；只记录不调账
+    semantics:
+      meaning: 交接差异原因
+      filterable: true
+      filter_type: text
+      filter_label: 差异码
+      filter_scope: local
+    ui:
+      widget: input
+      fieldGroup: 差异
+      fieldGroupPosition: 10
+
+  - id: note
+    name: 备注
+    type: string
+    db_column: note
+    nullable: true
+    max_length: 255
+    description: 备注
+    semantics:
+      meaning: 备注
+    ui:
+      widget: textarea
+      fieldGroup: 差异
+      fieldGroupPosition: 20
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    required: true
+    description: 创建时间
+    semantics:
+      meaning: 创建时间
+
+indexes:
+  - name: uq_transport_handovers_doc
+    fields: [doc_ref_type, doc_ref_id, handover_type, seq]
+    unique: true
+    description: 单据内交接序号唯一
+  - name: idx_handovers_doc
+    fields: [doc_ref_type, doc_ref_id]
+    description: 按单据取交接
+  - name: idx_handovers_vehicle
+    fields: [actual_vehicle_resource_id]
+    description: 按车辆取交接
+  - name: idx_handovers_dock
+    fields: [actual_dock_resource_id]
+    description: 按月台门取交接
+  - name: idx_handovers_start
+    fields: [actual_start_at]
+    description: 按时间取交接
+
+ui_view_config:
+  list:
+    columns:
+      - field: doc_ref_type
+        label: 单据类型
+        width: 120
+      - field: doc_ref_id
+        label: 单据
+        width: 100
+      - field: handover_type
+        label: 交接类型
+        width: 110
+      - field: actual_start_at
+        label: 实际开始
+        width: 160
+  form:
+    sections:
+      - title: 单据
+        columns:
+          - fields: [doc_ref_type, doc_ref_id, handover_type, seq]
+          - fields: [appointment_id]
+      - title: 现场
+        columns:
+          - fields: [actual_dock_resource_id, actual_carrier_party_id]
+          - fields: [actual_vehicle_resource_id, actual_trailer_resource_id]
+          - fields: [actual_driver_resource_id, plate_no, driver_name]
+          - fields: [seal_no]
+      - title: 时间
+        columns:
+          - fields: [actual_start_at, actual_end_at, handover_by]
+      - title: 差异
+        columns:
+          - fields: [discrepancy_code, note]
+  detail:
+    tabs:
+      - title: 概览
+        fields: [doc_ref_type, doc_ref_id, handover_type, seq, appointment_id,
+                 actual_dock_resource_id, actual_carrier_party_id,
+                 actual_vehicle_resource_id, actual_trailer_resource_id,
+                 actual_driver_resource_id, plate_no, driver_name, seal_no,
+                 actual_start_at, actual_end_at, handover_by, discrepancy_code,
+                 note, created_at]

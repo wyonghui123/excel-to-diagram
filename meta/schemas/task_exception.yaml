@@ -1,0 +1,381 @@
+# 作业异常 (task_exception) — 作业层 P1 · 异常诊断与处置
+# 依据: docs/specs/spec-wms-work-execution-impl-2026-11-23.md §2.3 / EX-C1–EX-C8
+#       docs/specs/tasks-wms-work-execution-2026-11-25.md §14.3（7×6 处置矩阵）
+# 边界:
+#   - 异常不直接写账：数量后果由任务自身事务承担；升级后由 case_action 领域执行器过账
+#   - expected_qty / actual_qty 是不可变诊断快照，不参与对账
+#   - 只有命中升级条件才建 case；现场可闭环不建案
+#   - 处置矩阵（exception_type × resolution）在服务层校验（P0-T5），非法组合 422
+
+id: task_exception
+name: 作业异常
+table_name: task_exceptions
+description: 作业执行异常（短拣/破损/错料/空位/数量不符/容器不符）
+display_name_field: exception_type
+aspects: []
+
+semantics:
+  meaning: 作业异常
+  category: fact
+  business_key: [task_id, seq]
+  display_name_field: exception_type
+  aliases:
+    - 作业异常
+    - 执行异常
+    - Task Exception
+
+# [M5 2026-11-25] 读取/列表 + 处置动作权限（单段式 {bo}:{action}）
+authorization:
+  check: true
+  permissions:
+    read: task_exception:read
+    list: task_exception:read
+    create: task_exception:create
+    update: task_exception:update
+    delete: task_exception:delete
+    resolve: task_exception:resolve
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 代理主键（供 case.source_object_type='task_exception' 多态引用）
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: task_id
+    name: 任务
+    type: integer
+    db_column: task_id
+    required: true
+    description: 关联任务
+    semantics:
+      meaning: 异常所属任务
+      filterable: true
+      filter_type: number
+      filter_label: 任务
+      filter_scope: local
+    ui:
+      widget: number
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+
+  - id: seq
+    name: 序号
+    type: integer
+    db_column: seq
+    required: true
+    description: 任务内序号（从 1 起）
+    constraints:
+      - type: numeric_range
+        gte: 1
+        decimal_places: 0
+    semantics:
+      meaning: 任务内异常序号
+    ui:
+      widget: number
+      fieldGroup: 基本信息
+      fieldGroupPosition: 20
+
+  - id: exception_type
+    name: 异常类型
+    type: string
+    db_column: exception_type
+    required: true
+    max_length: 30
+    description: 异常类型；与 resolution 的组合受 7×6 矩阵约束
+    value_help:
+      source:
+        type: enum
+        enum_type_id: exception_type
+        sort_by: sort_order
+      behavior:
+        validation: true
+        binding_strength: strict
+        multiple: false
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 异常类型
+      filterable: true
+      filter_type: enum
+      filter_label: 异常类型
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 基本信息
+      fieldGroupPosition: 30
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    default: open
+    max_length: 20
+    description: open → escalated / resolved / cancelled
+    value_help:
+      source:
+        type: enum
+        enum_type_id: exception_status
+        sort_by: sort_order
+      behavior:
+        validation: true
+        binding_strength: strict
+        multiple: false
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 异常状态
+      filterable: true
+      filter_type: enum
+      filter_label: 状态
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 基本信息
+      fieldGroupPosition: 40
+
+  - id: expected_qty
+    name: 期望数量
+    type: number
+    db_column: expected_qty
+    nullable: true
+    description: 不可变诊断快照（不参与对账）
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 6
+    semantics:
+      meaning: 发现时的期望数量
+    ui:
+      widget: number
+      fieldGroup: 数量
+      fieldGroupPosition: 10
+
+  - id: actual_qty
+    name: 实际数量
+    type: number
+    db_column: actual_qty
+    nullable: true
+    description: 不可变诊断快照（不参与对账）
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 6
+    semantics:
+      meaning: 发现时的实际数量
+    ui:
+      widget: number
+      fieldGroup: 数量
+      fieldGroupPosition: 20
+
+  - id: reason_code
+    name: 原因码
+    type: string
+    db_column: reason_code
+    nullable: true
+    max_length: 40
+    description: 受控原因码；共享 value_help → reason_code，禁止另立码表
+    semantics:
+      meaning: 异常原因码
+      filterable: true
+      filter_type: text
+      filter_label: 原因码
+      filter_scope: local
+    ui:
+      widget: input
+      fieldGroup: 处置
+      fieldGroupPosition: 10
+
+  - id: resolution
+    name: 处置方式
+    type: string
+    db_column: resolution
+    nullable: true
+    max_length: 30
+    description: 关闭前必填（EX-C8）；case_id 必填当且仅当 resolution='escalate_case'
+    value_help:
+      source:
+        type: enum
+        enum_type_id: exception_resolution
+        sort_by: sort_order
+      behavior:
+        validation: true
+        binding_strength: strict
+        multiple: false
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 异常处置方式
+      filterable: true
+      filter_type: enum
+      filter_label: 处置方式
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 处置
+      fieldGroupPosition: 20
+
+  - id: case_id
+    name: 升级案
+    type: integer
+    db_column: case_id
+    nullable: true
+    description: 升级目标案（弱引用）；resolution='escalate_case' 时必填且案状态必须 escalated
+    semantics:
+      meaning: 升级到的案
+      filterable: true
+      filter_type: number
+      filter_label: 案
+      filter_scope: local
+    ui:
+      widget: number
+      fieldGroup: 处置
+      fieldGroupPosition: 30
+
+  - id: resolved_by
+    name: 处置人
+    type: string
+    db_column: resolved_by
+    nullable: true
+    max_length: 200
+    description: 处置人
+    semantics:
+      meaning: 处置人
+    ui:
+      widget: input
+      fieldGroup: 处置
+      fieldGroupPosition: 40
+
+  - id: resolved_at
+    name: 处置时间
+    type: datetime
+    db_column: resolved_at
+    nullable: true
+    description: 处置时间
+    semantics:
+      meaning: 处置完成时间
+    ui:
+      widget: datetime
+      fieldGroup: 处置
+      fieldGroupPosition: 50
+
+  - id: attachment_ref
+    name: 附件
+    type: string
+    db_column: attachment_ref
+    nullable: true
+    max_length: 255
+    description: 照片/附件引用
+    semantics:
+      meaning: 异常证据附件
+    ui:
+      widget: input
+      fieldGroup: 其他
+      fieldGroupPosition: 10
+
+  - id: note
+    name: 备注
+    type: string
+    db_column: note
+    nullable: true
+    max_length: 255
+    description: 备注
+    semantics:
+      meaning: 备注
+    ui:
+      widget: textarea
+      fieldGroup: 其他
+      fieldGroupPosition: 20
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    required: true
+    description: 创建时间
+    semantics:
+      meaning: 创建时间
+
+indexes:
+  - name: uq_task_exceptions_task_seq
+    fields: [task_id, seq]
+    unique: true
+    description: 任务内序号唯一
+  - name: idx_task_exceptions_type_status
+    fields: [exception_type, status]
+    description: 异常看板
+  - name: idx_task_exceptions_case
+    fields: [case_id]
+    description: 按案反查异常
+
+states:
+  - code: open
+    label: 待处置
+    category: initial
+    seq: 1
+  - code: escalated
+    label: 已升级
+    seq: 2
+  - code: resolved
+    label: 已解决
+    category: terminal
+    seq: 3
+  - code: cancelled
+    label: 已取消
+    category: terminal
+    seq: 4
+
+transitions:
+  - action: task_exception_escalate
+    from: [open]
+    to: escalated
+  - action: task_exception_resolve
+    from: [open, escalated]
+    to: resolved
+  - action: task_exception_cancel
+    from: [open, escalated]
+    to: cancelled
+
+ui_view_config:
+  list:
+    columns:
+      - field: task_id
+        label: 任务
+        width: 100
+      - field: exception_type
+        label: 异常类型
+        width: 120
+      - field: status
+        label: 状态
+        width: 100
+      - field: resolution
+        label: 处置方式
+        width: 120
+  form:
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [task_id, seq]
+          - fields: [exception_type, status]
+      - title: 数量
+        columns:
+          - fields: [expected_qty, actual_qty]
+      - title: 处置
+        columns:
+          - fields: [reason_code, resolution, case_id]
+          - fields: [resolved_by, resolved_at]
+      - title: 其他
+        columns:
+          - fields: [attachment_ref, note]
+  detail:
+    tabs:
+      - title: 概览
+        fields: [task_id, seq, exception_type, status, expected_qty, actual_qty,
+                 reason_code, resolution, case_id, resolved_by, resolved_at,
+                 attachment_ref, note, created_at]

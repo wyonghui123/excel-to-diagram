@@ -73,6 +73,18 @@ fields:
     type: string
     db_column: executor_assignee
     description: 指派人 user_id/agent_id；cron/webhook 为空
+  - id: executor_resource_id
+    name: 执行资源
+    type: integer
+    db_column: executor_resource_id
+    nullable: true
+    description: 资源主数据 id（弱引用，跨模块不建外键；班组/设备指向 resource_group）
+    semantics:
+      meaning: 执行资源引用
+      display:
+        type: association
+        target_type: resource
+        display_field: name
   - id: executor_candidates
     name: 抢单候选池
     type: json
@@ -207,6 +219,83 @@ fields:
     db_column: stage_no
     default: 1
     description: 当前阶段序号（多阶段任务推进用；默认 1 = 单阶段，与历史任务一致）
+  - id: task_kind
+    name: 作业动作类型
+    type: string
+    db_column: task_kind
+    nullable: true
+    max_length: 40
+    description: 作业动作；空 = 非作业类任务（审批/自动化）。13 值受控枚举（作业层 §2.1）
+    enum_values:
+      - value: wms_pick
+        label: 拣货
+        color: primary
+      - value: wms_putaway
+        label: 上架
+        color: success
+      - value: wms_replenish
+        label: 补货
+        color: warning
+      - value: wms_move
+        label: 移库
+        color: info
+      - value: wms_stage
+        label: 集货
+        color: info
+      - value: wms_pack
+        label: 包装
+        color: success
+      - value: production_operation
+        label: 生产工序
+        color: primary
+      - value: vas_operation
+        label: 增值作业
+        color: warning
+      - value: wms_inspection
+        label: 检验
+        color: warning
+      - value: wms_count
+        label: 盘点
+        color: info
+      - value: acceptance
+        label: 验收
+        color: success
+      - value: data_collection
+        label: 数据采集
+        color: default
+      - value: service_visit
+        label: 上门服务
+        color: info
+    value_help:
+      source:
+        type: enum
+        enum_type_id: task_kind
+        sort_by: sort_order
+      behavior:
+        validation: true
+        binding_strength: strict
+        multiple: false
+      presentation:
+        result_type: dropdown
+  - id: group_id
+    name: 派工包
+    type: integer
+    db_column: group_id
+    nullable: true
+    description: 所属派工包（task_group.id 弱引用）；组进度读时聚合
+  - id: group_seq
+    name: 组内顺序
+    type: integer
+    db_column: group_seq
+    nullable: true
+    description: 组内顺序（趟次停靠顺序等）；不建 stop 表
+  - id: origin_key
+    name: 来源唯一键
+    type: string
+    db_column: origin_key
+    nullable: true
+    max_length: 120
+    description: 建任务幂等键（来源单据+行+事件）；唯一；外部系统须传
   - id: created_by
     name: 创建人
     type: string
@@ -269,6 +358,16 @@ indexes:
   - name: idx_tasks_approval_ref
     fields: [doc_ref_type, doc_ref_id, status]
     description: 审批在途判重（type=approval + 单据 + 非终态）
+  - name: idx_tasks_kind_status
+    fields: [task_kind, status]
+    description: 作业看板：按动作类型取待办
+  - name: idx_tasks_group_seq
+    fields: [group_id, group_seq]
+    description: 派工包内顺序（趟次停靠）
+  - name: uq_tasks_origin_key
+    fields: [origin_key]
+    unique: true
+    description: 建任务幂等（来源唯一键）
 
 # [R1 2026-11-21] 任务状态机声明化（spec §5.7）：
 # 状态目录与迁移边是本对象生命周期的唯一事实源；`task_state_machine.py` 读此

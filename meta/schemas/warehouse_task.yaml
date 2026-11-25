@@ -1,0 +1,354 @@
+# 仓储任务物理事实 (warehouse_task) — 作业层 P1 · task 的 1:1 扩展
+# 依据: docs/specs/spec-wms-work-execution-impl-2026-11-23.md §2.2 / SOT-E4 / §12
+# 定位: 只有「源位/目标位/物料/数量/HU」这类物理事实进本表；状态、执行人、确认量一律读 task / 事务。
+# 边界:
+#   - 不存 status（在 task）、不存 warehouse_id / org_id（由库位与预留派生）
+#   - 不存 confirmed_qty（= 执行锚事务合计，SOT-E13）
+#   - 快照字段 qty / batch_id / stock_status 创建后不可改，不一致时任务失败、不回写快照
+#   - 移动类 task_kind 必须存在本行；非移动类必须不存在（创建时校验）
+
+id: warehouse_task
+name: 仓储任务物理事实
+table_name: warehouse_tasks
+description: 移动类任务的源/目标/物料/数量/HU 物理事实（1:1 扩展 task）
+display_name_field: task_id
+aspects: []
+
+semantics:
+  meaning: 仓储任务的物理事实
+  category: fact
+  business_key: [task_id]
+  display_name_field: task_id
+  aliases:
+    - 仓储任务
+    - 移动任务明细
+    - Warehouse Task
+
+fields:
+  - id: task_id
+    name: 任务
+    type: integer
+    db_column: task_id
+    required: true
+    unique: true
+    description: 主键，1:1 指向 task.id
+    semantics:
+      meaning: 任务主键（1:1）
+      primary_key: true
+    ui:
+      widget: number
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+
+  - id: work_area_id
+    name: 作业区
+    type: integer
+    db_column: work_area_id
+    nullable: true
+    description: 派工区（work_area 弱引用）；源/目标所属区由库位派生，不落列
+    semantics:
+      meaning: 派工作业区
+      filterable: true
+      filter_type: number
+      filter_label: 作业区
+      filter_scope: local
+    ui:
+      widget: select
+      relation: work_area
+      multiple: false
+      clearable: true
+      fieldGroup: 基本信息
+      fieldGroupPosition: 20
+
+  - id: from_location_id
+    name: 源库位
+    type: integer
+    db_column: from_location_id
+    required: true
+    description: 源库位（location 弱引用）
+    semantics:
+      meaning: 移动源库位
+      filterable: true
+      filter_type: number
+      filter_label: 源库位
+      filter_scope: local
+    ui:
+      widget: select
+      relation: location
+      multiple: false
+      fieldGroup: 移动
+      fieldGroupPosition: 10
+
+  - id: to_location_id
+    name: 目标库位
+    type: integer
+    db_column: to_location_id
+    required: true
+    description: 目标库位；必须 ≠ 源库位
+    semantics:
+      meaning: 移动目标库位
+      filterable: true
+      filter_type: number
+      filter_label: 目标库位
+      filter_scope: local
+    ui:
+      widget: select
+      relation: location
+      multiple: false
+      fieldGroup: 移动
+      fieldGroupPosition: 20
+
+  - id: item_id
+    name: 物料
+    type: integer
+    db_column: item_id
+    required: true
+    description: 物料
+    semantics:
+      meaning: 移动物料
+      filterable: true
+      filter_type: number
+      filter_label: 物料
+      filter_scope: local
+    ui:
+      widget: select
+      relation: item
+      multiple: false
+      fieldGroup: 物料
+      fieldGroupPosition: 10
+
+  - id: uom_id
+    name: 单位
+    type: integer
+    db_column: uom_id
+    required: true
+    description: 计划数量单位
+    semantics:
+      meaning: 数量单位
+    ui:
+      widget: select
+      relation: uom
+      multiple: false
+      fieldGroup: 物料
+      fieldGroupPosition: 20
+
+  - id: qty
+    name: 计划数量
+    type: number
+    db_column: qty
+    required: true
+    description: 计划数量（> 0）；创建后不可改
+    constraints:
+      - type: numeric_range
+        gt: 0
+        decimal_places: 6
+    semantics:
+      meaning: 计划移动数量
+    ui:
+      widget: number
+      fieldGroup: 物料
+      fieldGroupPosition: 30
+
+  - id: base_qty
+    name: 基本数量
+    type: number
+    db_column: base_qty
+    required: true
+    description: 基本单位数量（> 0，由 uom_conversion 换算）；创建后不可改
+    constraints:
+      - type: numeric_range
+        gt: 0
+        decimal_places: 6
+    semantics:
+      meaning: 基本单位计划数量
+    ui:
+      widget: number
+      fieldGroup: 物料
+      fieldGroupPosition: 40
+
+  - id: batch_id
+    name: 批次
+    type: integer
+    db_column: batch_id
+    nullable: true
+    description: 批次（快照；与预留/事务不一致时任务失败）
+    semantics:
+      meaning: 移动批次
+      filterable: true
+      filter_type: number
+      filter_label: 批次
+      filter_scope: local
+    ui:
+      widget: select
+      relation: batch
+      multiple: false
+      clearable: true
+      fieldGroup: 物料
+      fieldGroupPosition: 50
+
+  - id: stock_status
+    name: 库存状态
+    type: string
+    db_column: stock_status
+    required: true
+    default: unrestricted
+    max_length: 20
+    description: 库存状态（移动不改变状态；快照）
+    value_help:
+      source:
+        type: enum
+        enum_type_id: stock_status
+        sort_by: sort_order
+      behavior:
+        validation: true
+        binding_strength: strict
+        multiple: false
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 库存状态
+      filterable: true
+      filter_type: enum
+      filter_label: 库存状态
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 物料
+      fieldGroupPosition: 60
+
+  - id: hu_id
+    name: 搬运容器
+    type: integer
+    db_column: hu_id
+    nullable: true
+    description: 搬运容器（handling_unit 弱引用）；空 = 散货
+    semantics:
+      meaning: 搬运容器
+      filterable: true
+      filter_type: number
+      filter_label: 容器
+      filter_scope: local
+    ui:
+      widget: number
+      fieldGroup: 容器
+      fieldGroupPosition: 10
+
+  - id: reservation_id
+    name: 分配来源
+    type: integer
+    db_column: reservation_id
+    nullable: true
+    description: 分配来源（inventory_reservation 弱引用）
+    semantics:
+      meaning: 预留来源
+    ui:
+      widget: number
+      fieldGroup: 来源
+      fieldGroupPosition: 10
+
+  - id: wave_id
+    name: 波次
+    type: integer
+    db_column: wave_id
+    nullable: true
+    description: 波次（wave 弱引用）
+    semantics:
+      meaning: 所属波次
+      filterable: true
+      filter_type: number
+      filter_label: 波次
+      filter_scope: local
+    ui:
+      widget: number
+      fieldGroup: 来源
+      fieldGroupPosition: 20
+
+  - id: wave_line_id
+    name: 波次行
+    type: integer
+    db_column: wave_line_id
+    nullable: true
+    description: 波次行（wave_line 弱引用）
+    semantics:
+      meaning: 波次需求行
+    ui:
+      widget: number
+      fieldGroup: 来源
+      fieldGroupPosition: 30
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    required: true
+    description: 创建时间
+    semantics:
+      meaning: 创建时间
+
+indexes:
+  - name: uq_warehouse_tasks_task
+    fields: [task_id]
+    unique: true
+    description: 1:1 约束
+  - name: idx_wt_wave
+    fields: [wave_id]
+    description: 按波次取任务
+  - name: idx_wt_wave_line
+    fields: [wave_line_id]
+    description: 按波次行取任务
+  - name: idx_wt_reservation
+    fields: [reservation_id]
+    description: 按预留取任务
+  - name: idx_wt_from_location
+    fields: [from_location_id]
+    description: 按源库位取任务
+  - name: idx_wt_to_location
+    fields: [to_location_id]
+    description: 按目标库位取任务
+  - name: idx_wt_hu
+    fields: [hu_id]
+    description: 按容器取任务
+  - name: idx_wt_work_area
+    fields: [work_area_id]
+    description: 按作业区取任务
+
+ui_view_config:
+  list:
+    columns:
+      - field: task_id
+        label: 任务
+        width: 100
+      - field: item_id
+        label: 物料
+        width: 120
+      - field: from_location_id
+        label: 源库位
+        width: 120
+      - field: to_location_id
+        label: 目标库位
+        width: 120
+      - field: qty
+        label: 计划数量
+        width: 110
+  form:
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [task_id, work_area_id]
+      - title: 移动
+        columns:
+          - fields: [from_location_id, to_location_id]
+      - title: 物料
+        columns:
+          - fields: [item_id, uom_id, qty]
+          - fields: [base_qty, batch_id, stock_status]
+      - title: 容器与来源
+        columns:
+          - fields: [hu_id, reservation_id]
+          - fields: [wave_id, wave_line_id]
+  detail:
+    tabs:
+      - title: 概览
+        fields: [task_id, work_area_id, from_location_id, to_location_id, item_id,
+                 uom_id, qty, base_qty, batch_id, stock_status, hu_id,
+                 reservation_id, wave_id, wave_line_id, created_at]
