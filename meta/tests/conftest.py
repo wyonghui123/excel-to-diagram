@@ -1534,7 +1534,7 @@ _SLOW_TEST_FILES = {
     'meta/tests/import_export/test_export_pagination_and_options.py',
     'meta/tests/_consolidated/test_p0_other_domains.py',
     'meta/tests/_yaml_driver/test_yaml_driven_constraints.py',
-    'meta/tests/test_annotation_metadata_driven.py',
+    'meta/tests/service/test_annotation_metadata_driven.py',
     'meta/tests/_consolidated/test_p1_custom_domains.py',
     'meta/tests/api/test_action_api.py',
     'meta/tests/test_api_v2_association_endpoints.py',
