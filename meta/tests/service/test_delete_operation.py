@@ -8,7 +8,7 @@ pytestmark = pytest.mark.integration
 """
 import os
 import sys
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))))
 
 from openpyxl import Workbook, load_workbook
 from openpyxl.styles import PatternFill, Font, Alignment, Protection
@@ -28,7 +28,7 @@ def setup():
     domain_obj = registry.get("domain")
     assert domain_obj is not None, "domain meta object not found in registry after registration"
     
-    db_path = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'meta', 'architecture.db')
+    db_path = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))), 'meta', 'architecture.db')
     print(f"Database path: {db_path}")
     data_source = get_data_source("sqlite", database=db_path)
     return data_source

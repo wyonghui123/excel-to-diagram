@@ -15,7 +15,7 @@ import pytest
 
 pytestmark = pytest.mark.unit
 
-_PROJECT_ROOT = Path(__file__).resolve().parents[2]
+_PROJECT_ROOT = Path(__file__).resolve().parents[3]
 
 #: 审批引擎模块（判定链路），白名单外的新增模块需在此显式登记
 _ENGINE_MODULES = (

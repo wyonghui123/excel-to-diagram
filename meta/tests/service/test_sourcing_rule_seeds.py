@@ -10,7 +10,7 @@ pytestmark = pytest.mark.unit
 
 from meta.core.seed_declaration import check_declaration, load_declarations
 
-MIGRATIONS_DIR = Path(__file__).resolve().parents[1] / 'migrations'
+MIGRATIONS_DIR = Path(__file__).resolve().parents[2] / 'migrations'
 CASES = (
     ('sourcing_rule', MIGRATIONS_DIR / 'v340__sourcing_rule_seed.py'),
     ('sourcing_mode_policy', MIGRATIONS_DIR / 'v341__sourcing_mode_policy_seed.py'),

@@ -17,7 +17,7 @@ from meta.core.guard_support import as_decimal, as_status, is_blank, is_empty
 
 pytestmark = pytest.mark.unit
 
-SERVICES_DIR = Path(__file__).resolve().parents[1] / 'services'
+SERVICES_DIR = Path(__file__).resolve().parents[2] / 'services'
 
 #: 迁移后实测基线（2026-11-22）；只允许减少
 _FROZEN = {

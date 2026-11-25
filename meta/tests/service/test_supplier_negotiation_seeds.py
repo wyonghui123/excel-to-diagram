@@ -11,7 +11,7 @@ pytestmark = pytest.mark.unit
 
 from meta.core.seed_declaration import check_declaration, load_declarations
 
-MIGRATION = Path(__file__).resolve().parents[1] / 'migrations' / \
+MIGRATION = Path(__file__).resolve().parents[2] / 'migrations' / \
     'v339__supplier_negotiation_seed.py'
 
 DDL = """

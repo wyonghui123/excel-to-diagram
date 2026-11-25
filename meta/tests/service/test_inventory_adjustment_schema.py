@@ -26,7 +26,7 @@ from meta.core.yaml_loader import ensure_crud_actions, load_yaml_file
 from meta.migrations import v201__inventory_foundation as v201
 from meta.migrations import v203__inventory_adjustment as v203
 
-SCHEMA_DIR = pathlib.Path(__file__).resolve().parents[1] / 'schemas'
+SCHEMA_DIR = pathlib.Path(__file__).resolve().parents[2] / 'schemas'
 
 # 与 test_inventory_schema.py 保持一致的迁移依赖基础表
 BASE_SCHEMA = """

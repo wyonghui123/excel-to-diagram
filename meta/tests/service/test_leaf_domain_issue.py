@@ -17,7 +17,7 @@ pytestmark = pytest.mark.integration
 import sys
 import os
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))))
 
 from meta.core.datasource import get_data_source
 from meta.api.manage_api import init_services

@@ -36,8 +36,8 @@ from meta.services.variant_item_materialize_service import (
 )
 from meta.tests.factories._raw_sql_bridge import insert
 
-_REPO = os.path.dirname(os.path.dirname(os.path.dirname(
-    os.path.abspath(__file__))))
+_REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(
+    os.path.abspath(__file__)))))
 _META_DIR = os.path.join(_REPO, 'meta')
 
 MODEL_ITEM = 1

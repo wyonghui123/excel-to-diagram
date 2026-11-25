@@ -18,7 +18,7 @@ os.environ.setdefault('ALLOW_RAW_SQL', '1')
 from meta.tests.factories.permission_set import RoleFactory  # noqa: E402
 from meta.tests.factories.permission import PermissionFactory  # noqa: E402
 
-_PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+_PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 DB_PATH = os.path.join(_PROJECT_ROOT, 'meta', 'architecture.db')
 
 import sys

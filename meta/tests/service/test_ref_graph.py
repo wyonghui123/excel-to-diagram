@@ -13,7 +13,7 @@ import pytest
 pytestmark = pytest.mark.unit
 
 
-REAL_SCHEMAS = Path(__file__).resolve().parents[1] / "schemas"
+REAL_SCHEMAS = Path(__file__).resolve().parents[2] / "schemas"
 
 
 def _copy_real_schemas(tmp_path):

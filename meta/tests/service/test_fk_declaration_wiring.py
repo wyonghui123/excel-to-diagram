@@ -23,9 +23,9 @@ import sys
 
 import pytest
 
-_PROJECT_ROOT = os.path.dirname(
+_PROJECT_ROOT = os.path.dirname(os.path.dirname(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-)
+))
 sys.path.insert(0, _PROJECT_ROOT)
 
 _META_DIR = os.path.join(_PROJECT_ROOT, 'meta')

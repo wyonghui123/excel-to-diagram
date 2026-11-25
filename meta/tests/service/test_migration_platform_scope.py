@@ -13,7 +13,7 @@ from meta.core.migration import errors
 from meta.core.migration.kernel import MigrationKernel
 from meta.core.migration.registry import AdapterRegistry
 from meta.core.tenant_context import current_tenant_id
-from meta.tests.test_migration_kernel import _FakeAdapter, _StoreStub, _ctx, _params
+from meta.tests.service.test_migration_kernel import _FakeAdapter, _StoreStub, _ctx, _params
 
 pytestmark = pytest.mark.unit
 

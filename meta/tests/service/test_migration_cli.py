@@ -24,7 +24,7 @@ from meta.core.migration.registry import AdapterRegistry
 from meta.migrations import v246__background_job_infrastructure as v246
 from meta.migrations import v293__migration_profiles as v293
 from meta.tests import inventory_test_doubles as inv
-from meta.tests.test_migration_kernel import _FakeAdapter
+from meta.tests.service.test_migration_kernel import _FakeAdapter
 from meta.tools import migration as cli
 
 pytestmark = pytest.mark.unit

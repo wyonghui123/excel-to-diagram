@@ -12,7 +12,7 @@ import pytest
 
 pytestmark = pytest.mark.unit
 
-MIGRATIONS_DIR = Path(__file__).resolve().parents[1] / 'migrations'
+MIGRATIONS_DIR = Path(__file__).resolve().parents[2] / 'migrations'
 
 DDL = """
 CREATE TABLE permissions (

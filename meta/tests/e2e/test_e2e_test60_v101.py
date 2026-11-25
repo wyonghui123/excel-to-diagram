@@ -14,7 +14,7 @@ import sys
 import unittest
 import requests
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
 BASE_URL = os.environ.get('BASE_URL', 'http://localhost:3010')
 TEST60_USER = 'TEST60'

@@ -12,7 +12,7 @@ import pytest
 
 pytestmark = pytest.mark.unit
 
-TARGET = Path(__file__).resolve().parents[1] / 'services' / 'bo_action_registrations.py'
+TARGET = Path(__file__).resolve().parents[2] / 'services' / 'bo_action_registrations.py'
 
 #: M1 迁移后的基线；后续每迁一批只允许下调。
 #: M2 全量收口（M1 9 + B1 22 + B2 18 + B3 27 + B4 15 + B5 10）实测：834 行 / 26 次 register。

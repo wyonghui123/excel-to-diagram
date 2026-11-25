@@ -8,7 +8,7 @@ factors 只含场景因子轴；fields/attrs/relations 来自同一次求值的�
 import os
 import sys
 
-ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 sys.path.insert(0, ROOT)
 
 from meta.core.rule_trace_service import RuleTraceService, _inputs_of  # noqa: E402

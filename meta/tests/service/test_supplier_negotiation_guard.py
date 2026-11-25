@@ -15,7 +15,7 @@ from meta.services.supplier_negotiation_service import (
     create_negotiation,
     publish,
 )
-from meta.tests.test_supplier_sourcing import (
+from meta.tests.service.test_supplier_sourcing import (
     DUE_FUTURE,
     STAMP,
     SUPPLIER_A,

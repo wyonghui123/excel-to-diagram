@@ -27,7 +27,7 @@ from meta.services.supplier_award_service import (
     create_contract_drafts,
 )
 from meta.tests.inventory_test_doubles import MemDS
-from meta.tests.test_supplier_sourcing import (
+from meta.tests.service.test_supplier_sourcing import (
     DUE_FUTURE,
     STAMP,
     SUPPLIER_A,

@@ -18,7 +18,7 @@ import os
 import sys
 import sqlite3
 
-_PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+_PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 sys.path.insert(0, _PROJECT_ROOT)
 
 os.environ.setdefault('TESTING', 'true')
@@ -30,12 +30,12 @@ from meta.core.datasource import get_data_source
 
 @pytest.fixture
 def ds():
-    db_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'architecture.db')
+    db_path = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'architecture.db')
     return get_data_source("sqlite", database=db_path)
 
 
 def _get_audit_logs(action=None, object_type=None, limit=50):
-    db_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'architecture.db')
+    db_path = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'architecture.db')
     conn = sqlite3.connect(db_path)
     conn.row_factory = sqlite3.Row
     sql = "SELECT * FROM audit_logs WHERE 1=1"

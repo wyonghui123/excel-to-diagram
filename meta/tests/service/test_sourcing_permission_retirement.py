@@ -12,7 +12,7 @@ pytestmark = pytest.mark.unit
 # 仅用于预置一条历史角色授权（ORM 无对应入口），守卫放行仅限本文件。
 ALLOW_RAW_SQL = True
 
-MIGRATIONS_DIR = Path(__file__).resolve().parents[1] / 'migrations'
+MIGRATIONS_DIR = Path(__file__).resolve().parents[2] / 'migrations'
 
 DDL = """
 CREATE TABLE permissions (

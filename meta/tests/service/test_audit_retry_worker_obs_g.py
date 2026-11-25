@@ -23,7 +23,7 @@ import tempfile
 import unittest
 
 # [FIX sandbox] 把项目根加到 sys.path
-_PROJ_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+_PROJ_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 sys.path.insert(0, _PROJ_ROOT)
 
 # 测试环境标记 (避免真正启动 worker thread)

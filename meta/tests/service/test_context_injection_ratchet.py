@@ -8,7 +8,7 @@
 import re
 from pathlib import Path
 
-SERVICES = Path(__file__).resolve().parents[1] / 'services'
+SERVICES = Path(__file__).resolve().parents[2] / 'services'
 
 #: 允许保留的完整复制体上限（已改为 delegate 的文件不计入）
 MAX_LOCAL_IMPLEMENTATIONS = 0
