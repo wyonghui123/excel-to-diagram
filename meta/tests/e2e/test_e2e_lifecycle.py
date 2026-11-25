@@ -332,6 +332,13 @@ class E2ELifecycleTest:
             self.created_value_ids.append(value_id)
             log_info(f"  [DECORATIVE] Added value: {value['code']} (ID: {value_id})")
 
+        # 三个枚举值都应真实落库并返回各自 id
+        assert len(self.created_value_ids) == len(TEST_ENUM_VALUES), \
+            f"应返回 {len(TEST_ENUM_VALUES)} 个枚举值 id, 实际 {self.created_value_ids}"
+        assert all(self.created_value_ids), f"枚举值 id 不应为空: {self.created_value_ids}"
+        assert len(set(self.created_value_ids)) == len(TEST_ENUM_VALUES), \
+            f"枚举值 id 应互不相同, 实际 {self.created_value_ids}"
+
         log_success(f"All {len(TEST_ENUM_VALUES)} enum values added successfully!")
         self.test_results['add_enum_values'] = True
         return True
@@ -499,6 +506,13 @@ class E2ELifecycleTest:
         # 注意：在真实环境中，缓存命中应该更快
         # 但在 mock 模式下，我们只验证请求成功
         if response1.status_code == 200 and response2.status_code == 200:
+            payload_miss = response1.json()
+            payload_hit = response2.json()
+            assert payload_miss.get('success') is True, "首次请求应返回 success=true"
+            assert payload_hit.get('success') is True, "缓存命中请求应返回 success=true"
+            assert payload_hit.get('data') == payload_miss.get('data'), \
+                "缓存命中前后返回的枚举选项应完全一致"
+
             log_success("Caching mechanism verified!")
             log_success("  - Both requests completed successfully [OK]")
 
@@ -538,6 +552,15 @@ class E2ELifecycleTest:
         })
 
         if response_hs.status_code == 200:
+            payload_hs = response_hs.json()
+            assert payload_hs.get('success') is True, "高速端点应返回 success=true"
+            raw_options = payload_hs.get('data') or []
+            if isinstance(raw_options, dict):
+                raw_options = raw_options.get('data') or []
+            assert isinstance(raw_options, list), f"选项数据应为列表, 实际 {type(raw_options)}"
+            assert all(isinstance(opt, dict) and opt.get('code') for opt in raw_options), \
+                f"每个选项都应携带 code, 实际 {raw_options}"
+
             data = response_hs.json().get('data', {}).get('data', [])
 
             # 模拟 _normalizeEnumValues 转换
@@ -574,6 +597,9 @@ class E2ELifecycleTest:
 
         if response_filtered.status_code in [200, 404]:
             log_success("Filter parameters accepted [OK]")
+
+        assert response_filtered.status_code in [200, 404], \
+            f"带过滤参数的请求不应报错, 实际 {response_filtered.status_code}"
 
         log_success("Frontend integration test passed!")
         self.test_results['frontend_integration'] = True
@@ -614,6 +640,14 @@ class E2ELifecycleTest:
             log_error(f"Failed to delete enum type. Status: {response.status_code}")
             self.test_results['cleanup'] = False
             return False
+
+        assert response.status_code in [200, 204], \
+            f"删除枚举类型应返回 200/204, 实际 {response.status_code}"
+
+        # 清理后枚举类型不应再存在
+        verify = api_request("GET", f"/enum-types/{self.enum_type_id}")
+        assert verify.status_code == 404, \
+            f"删除后枚举类型应查不到(404), 实际 {verify.status_code}"
 
         log_success("Cleanup completed successfully!")
         log_success("  - All enum values deleted [OK]")
