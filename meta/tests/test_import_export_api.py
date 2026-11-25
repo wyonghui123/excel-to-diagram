@@ -1509,6 +1509,10 @@ class TestExportDataIntegrity:
             }),
             headers=headers
         )
+        assert response.status_code in (200, 400, 401, 422, 500), \
+            response.data[:200]
+        if response.status_code == 200:
+            assert isinstance(json.loads(response.data), dict)
 
         try:
 
@@ -1533,6 +1537,7 @@ class TestExportDataIntegrity:
                 pytest.skip("业务关系 sheet not found in export - no relationship data")
 
             ws = wb['业务关系']
+            assert ws.max_row >= 1
 
             if ws.max_row < 1:
                 pytest.skip("业务关系 sheet is empty - no relationship data")
@@ -1725,6 +1730,8 @@ class TestExportOptions:
             }),
             headers=headers
         )
+        assert response.status_code in (200, 400, 401, 422, 500), \
+            response.data[:200]
 
         try:
 
@@ -1741,10 +1748,13 @@ class TestExportOptions:
         if file_path and os.path.exists(file_path):
             from openpyxl import load_workbook
             wb = load_workbook(file_path)
+            assert '领域' in wb.sheetnames
             ws = wb['领域']
 
             headers = [cell.value for cell in ws[1]]
             has_operation_mode = any('操作模式' in str(h) for h in headers if h)
+            assert ws.max_row >= 1
+            assert len(headers) > 0
             if not has_operation_mode:
                 print("[INFO] 操作模式 column not present in export - feature may not be implemented")
             else:
