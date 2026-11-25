@@ -213,7 +213,8 @@ class TestStructureGuard:
         assert self._rule(dict(self.base, qty_per=None))[1] == 'qty_per'
 
     def test_r3_single_qty_passes(self):
-        self.svc.validate_line_write(dict(self.base, qty_per=None, fixed_qty=2))
+        assert self.svc.validate_line_write(
+            dict(self.base, qty_per=None, fixed_qty=2)) is None
 
     def test_r1_self_reference(self):
         rule, field = self._rule(dict(self.base, structure_id=10, component_item_id=1))
@@ -226,9 +227,9 @@ class TestStructureGuard:
 
     def test_r1_update_excludes_self(self):
         # 更新结构 10 的第 1 行本身不构成环
-        self.svc.validate_line_write(
+        assert self.svc.validate_line_write(
             {'id': 1, 'structure_id': 10, 'component_item_id': 2, 'qty_per': 1},
-            exclude_id=1)
+            exclude_id=1) is None
 
     def test_r7_role_matrix(self):
         # 标准结构只装标准件：模型 / 选项类都拒
@@ -256,9 +257,9 @@ class TestStructureGuard:
     def test_r11_service_component_allowed_in_sales_usage(self):
         _add_item(self.conn, 7, item_type='service')
         _add_structure(self.conn, 60, 1, usage='sales')
-        self.svc.validate_line_write(
+        assert self.svc.validate_line_write(
             dict(self.base, structure_id=60, component_item_id=7,
-                 qty_per=None, fixed_qty=1))
+                 qty_per=None, fixed_qty=1)) is None
 
     def test_r16_service_line_rejects_material_semantics(self):
         _add_item(self.conn, 7, item_type='service')
@@ -322,7 +323,8 @@ class TestStructureGuard:
 
     def test_r5_skipped_for_required_line(self):
         # R4：必选行忽略 min/max，不因区间反了就拒
-        self.svc.validate_line_write(dict(self.base, min_qty=9, max_qty=2))
+        assert self.svc.validate_line_write(
+            dict(self.base, min_qty=9, max_qty=2)) is None
 
     def test_r8_substitute_anchor(self):
         self.conn.execute(
@@ -391,10 +393,10 @@ class TestStructureGuard:
     def test_s1_update_excludes_self(self):
         _add_structure(self.conn, 20, 1, status='active',
                        valid_from='2025-01-01', valid_to='2025-12-31')
-        self.svc.validate_structure_write(
+        assert self.svc.validate_structure_write(
             {'item_id': 1, 'usage': 'production', 'alternative_no': 1,
              'status': 'active', 'valid_from': '2025-01-01',
-             'valid_to': '2025-12-31'}, exclude_id=20)
+             'valid_to': '2025-12-31'}, exclude_id=20) is None
 
     def test_query_failure_fails_open(self):
         class _Broken:
@@ -402,12 +404,14 @@ class TestStructureGuard:
                 raise RuntimeError('db down')
 
         svc = ItemStructureGuardService(_Broken())
-        svc.validate_line_write(dict(self.base, component_item_id=6))
-        svc.validate_structure_write(
+        assert svc.validate_line_write(
+            dict(self.base, component_item_id=6)) is None
+        assert svc.validate_structure_write(
             {'item_id': 1, 'usage': 'production', 'alternative_no': 1,
-             'status': 'active', 'valid_from': '2026-01-01'})
-        svc.validate_structure_delete(10)
-        svc.validate_item_write({'item_type': 'service', 'structure_role': 'none'})
+             'status': 'active', 'valid_from': '2026-01-01'}) is None
+        assert svc.validate_structure_delete(10) is None
+        assert svc.validate_item_write(
+            {'item_type': 'service', 'structure_role': 'none'}) is None
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -454,14 +458,14 @@ class TestUomGuards:
         payload = {'item_id': 1, 'usage': 'production', 'alternative_no': 1,
                    'status': 'draft', 'valid_from': '2026-01-01'}
         payload.update(data)
-        self.svc.validate_structure_write(payload)
+        return self.svc.validate_structure_write(payload)
 
     def test_r17_same_uom_passes(self):
-        self._write_structure(base_uom_id=1)
+        assert self._write_structure(base_uom_id=1) is None
 
     def test_r17_same_group_conversion_passes(self):
         # 1 箱 = 12 个，组内标准换算
-        self._write_structure(base_uom_id=15)
+        assert self._write_structure(base_uom_id=15) is None
 
     def test_r17_cross_group_rejected(self):
         with pytest.raises(ItemStructureGuardError) as e:
@@ -473,11 +477,11 @@ class TestUomGuards:
         # 物料级例外允许跨组：该物料 1 千克按 1 个折算
         self.conn.execute(
             'INSERT INTO item_uom_conversions VALUES (1, 1, 12, 1)')
-        self._write_structure(base_uom_id=12)
+        assert self._write_structure(base_uom_id=12) is None
 
     def test_r17_missing_base_uom_skipped(self):
-        self._write_structure()
-        self._write_structure(base_uom_id=None)
+        assert self._write_structure() is None
+        assert self._write_structure(base_uom_id=None) is None
 
     def test_r18_component_without_base_uom_rejected(self):
         with pytest.raises(ItemStructureGuardError) as e:
@@ -488,9 +492,9 @@ class TestUomGuards:
             'item_structure_component_uom_missing', 'component_item_id')
 
     def test_r18_component_with_base_uom_passes(self):
-        self.svc.validate_line_write(
+        assert self.svc.validate_line_write(
             {'structure_id': 10, 'component_item_id': 2,
-             'line_no': 2, 'qty_per': 1})
+             'line_no': 2, 'qty_per': 1}) is None
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -586,17 +590,17 @@ class TestAttributeGuard:
             == ('item_structure_attribute_default_invalid', 'default_value_text')
 
     def test_blank_default_passes(self):
-        self.svc.validate_attribute_write(
+        assert self.svc.validate_attribute_write(
             {'structure_id': 30, 'attribute_code': 'shelf_life_days',
-             'default_value_text': None})
+             'default_value_text': None}) is None
 
     def test_query_failure_fails_open(self):
         class _Broken:
             def query(self, sql, params=None):
                 raise RuntimeError('db down')
 
-        ItemStructureGuardService(_Broken()).validate_attribute_write(
-            {'structure_id': 30, 'attribute_code': 'paint_color'})
+        assert ItemStructureGuardService(_Broken()).validate_attribute_write(
+            {'structure_id': 30, 'attribute_code': 'paint_color'}) is None
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -968,7 +972,8 @@ class TestInterceptor:
                              'component_item_id': 2, 'fixed_qty': None},
                         oid=1)
         ctx.data_source = _SqliteDS(conn)
-        ic.before_action(ctx)  # 合并后 qty_per=2、fixed_qty=None → 放行
+        # 合并后 qty_per=2、fixed_qty=None → 放行
+        assert ic.before_action(ctx) is None
 
     def test_rejection_maps_to_validation_error(self):
         conn = self._wire()

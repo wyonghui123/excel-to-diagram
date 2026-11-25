@@ -164,9 +164,9 @@ class TestDefTypeConsistency:
         assert e.value.rule == 'target_bo_not_allowed'
 
     def test_valid_enum_passes(self):
-        _svc(enum_codes={(1, 'NET30')}).validate_parameter_def_write(
+        assert _svc(enum_codes={(1, 'NET30')}).validate_parameter_def_write(
             {'code': 'x', 'value_type': 'enum', 'enum_type_id': 1,
-             'default_value': 'NET30'})
+             'default_value': 'NET30'}) is None
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -202,13 +202,14 @@ class TestDefaultValue:
         assert e.value.rule == 'enum_value_not_found'
 
     def test_blank_default_is_allowed(self):
-        _svc().validate_parameter_def_write({'code': 'x', 'value_type': 'bool'})
+        assert _svc().validate_parameter_def_write(
+            {'code': 'x', 'value_type': 'bool'}) is None
 
     def test_failed_lookup_is_fail_open(self):
         # 查询失败 → 无法判定 → 不阻断写入
-        _svc(raise_on_query=True).validate_parameter_def_write(
+        assert _svc(raise_on_query=True).validate_parameter_def_write(
             {'code': 'x', 'value_type': 'ref', 'target_bo': 'payment_term',
-             'default_value': '99'})
+             'default_value': '99'}) is None
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -235,10 +236,12 @@ class TestImmutability:
 
     def test_rename_allowed_when_no_values(self):
         svc = _svc(defs={1: _def_row()}, values=[])
-        svc.validate_parameter_def_write(_def_row(code='renamed'), exclude_id=1)
+        assert svc.validate_parameter_def_write(
+            _def_row(code='renamed'), exclude_id=1) is None
 
     def test_code_change_allowed_on_create(self):
-        _svc().validate_parameter_def_write(_def_row(code='brand_new'))
+        assert _svc().validate_parameter_def_write(
+            _def_row(code='brand_new')) is None
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -256,11 +259,13 @@ class TestValueTypeCheck:
 
     def test_int_value_ok(self):
         svc = _svc(defs={1: _def_row(value_type='int')})
-        svc.validate_parameter_value_write({'control_parameter_id': 1, 'value': '10'})
+        assert svc.validate_parameter_value_write(
+            {'control_parameter_id': 1, 'value': '10'}) is None
 
     def test_decimal_value_ok(self):
         svc = _svc(defs={1: _def_row(value_type='decimal')})
-        svc.validate_parameter_value_write({'control_parameter_id': 1, 'value': '0.15'})
+        assert svc.validate_parameter_value_write(
+            {'control_parameter_id': 1, 'value': '0.15'}) is None
 
     def test_decimal_rejects_nan(self):
         svc = _svc(defs={1: _def_row(value_type='decimal')})
@@ -295,8 +300,8 @@ class TestValueTypeCheck:
 
     def test_unknown_parameter_is_pass_through(self):
         # 参数不存在 → 交给外键 / 层级校验，不在守卫里重复报错
-        _svc().validate_parameter_value_write(
-            {'control_parameter_id': 999, 'value': 'anything'})
+        assert _svc().validate_parameter_value_write(
+            {'control_parameter_id': 999, 'value': 'anything'}) is None
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -319,18 +324,19 @@ class TestValueUniqueness:
 
     def test_same_dims_different_rank_passes(self):
         svc = self._svc_with_row({'specificity_rank': 900})
-        svc.validate_parameter_value_write(
-            {'control_parameter_id': 1, 'value': 'true', 'specificity_rank': 100})
+        assert svc.validate_parameter_value_write(
+            {'control_parameter_id': 1, 'value': 'true',
+             'specificity_rank': 100}) is None
 
     def test_same_rank_different_org_passes(self):
         svc = self._svc_with_row({'org_id': 1})
-        svc.validate_parameter_value_write(
-            {'control_parameter_id': 1, 'value': 'true', 'org_id': 2})
+        assert svc.validate_parameter_value_write(
+            {'control_parameter_id': 1, 'value': 'true', 'org_id': 2}) is None
 
     def test_update_self_does_not_conflict(self):
         svc = self._svc_with_row({})
-        svc.validate_parameter_value_write(
-            {'control_parameter_id': 1, 'value': 'true'}, exclude_id=5)
+        assert svc.validate_parameter_value_write(
+            {'control_parameter_id': 1, 'value': 'true'}, exclude_id=5) is None
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -349,16 +355,16 @@ class TestAssignmentUniqueness:
     def test_distinct_item_group_passes(self):
         svc = _svc(assignments=[{'id': 1, 'document_type_id': 2,
                                  'item_group_id': 7, 'specificity_rank': 100}])
-        svc.validate_assignment_write(
+        assert svc.validate_assignment_write(
             {'document_type_id': 2, 'item_group_id': 8,
-             'specificity_rank': 100, 'line_type_id': 1})
+             'specificity_rank': 100, 'line_type_id': 1}) is None
 
     def test_update_self_does_not_conflict(self):
         svc = _svc(assignments=[{'id': 1, 'document_type_id': 2,
                                  'item_group_id': 7, 'specificity_rank': 100}])
-        svc.validate_assignment_write(
+        assert svc.validate_assignment_write(
             {'document_type_id': 2, 'item_group_id': 7,
-             'specificity_rank': 100, 'line_type_id': 1}, exclude_id=1)
+             'specificity_rank': 100, 'line_type_id': 1}, exclude_id=1) is None
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -461,6 +467,14 @@ class TestInterceptor:
                                   params={'id': 7}, ds=ds))
         assert e.value.details[0]['rule'] == 'ref_target_in_use'
 
-    def test_after_action_invalidates_resolver_cache(self):
-        SalesConfigGuardInterceptor().after_action(
-            _ctx('control_parameter_def', 'crud_create'))
+    def test_after_action_invalidates_resolver_cache(self, monkeypatch):
+        calls = []
+        monkeypatch.setattr(
+            'meta.services.control_parameter_service.get_control_parameter_resolver',
+            lambda: SimpleNamespace(invalidate=lambda: calls.append('cp')))
+        monkeypatch.setattr(
+            'meta.services.line_type_service.get_line_type_resolver',
+            lambda: SimpleNamespace(invalidate=lambda: calls.append('lt')))
+        assert SalesConfigGuardInterceptor().after_action(
+            _ctx('control_parameter_def', 'crud_create')) is None
+        assert calls == ['cp', 'lt']

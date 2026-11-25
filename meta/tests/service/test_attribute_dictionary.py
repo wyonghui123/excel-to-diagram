@@ -72,10 +72,10 @@ class TestDefinitionLint:
 
     def test_usage_class_allowed_when_not_active(self):
         # 未启用 ⇒ 不拦；停用态可作为提升前的暂存
-        _svc().check_definition({
+        assert _svc().check_definition({
             'tenant_id': 0, 'code': 'lead_time_calc', 'status': 'inactive',
             'usage_class': 'computed', 'data_type': 'number',
-        })
+        }) is None
 
     def test_configurable_rejects_date_type(self):
         with pytest.raises(AttributeLintError) as e:
@@ -107,12 +107,12 @@ class TestDefinitionLint:
         assert e.value.rule == 'attribute_configurable_requires_scope'
 
     def test_configurable_activate_with_item_scope_passes(self):
-        _svc(scopes={(7, 'object', 'item')}).check_definition(
+        assert _svc(scopes={(7, 'object', 'item')}).check_definition(
             {'id': 7, 'tenant_id': 0, 'code': 'paint_color', 'status': 'active',
              'usage_class': 'descriptive', 'data_type': 'string',
              'is_configurable': True},
             exclude_id=7,
-        )
+        ) is None
 
     def test_tenant_code_conflicts_platform_code(self):
         with pytest.raises(AttributeLintError) as e:
@@ -143,16 +143,16 @@ class TestDefinitionLint:
             lambda: {'party': SimpleNamespace(fields=[SimpleNamespace(id='created_at')])},
         )
         # 技术列每个对象都有，不构成占名；业务字段（如 status）仍算冲突
-        _svc().check_definition({
+        assert _svc().check_definition({
             'tenant_id': 0, 'code': 'created_at', 'status': 'active',
             'usage_class': 'descriptive', 'data_type': 'datetime',
-        })
+        }) is None
 
     def test_query_failure_fails_open(self):
-        _svc(raise_on_query=True).check_definition({
+        assert _svc(raise_on_query=True).check_definition({
             'tenant_id': 5, 'code': 'paint_color', 'status': 'active',
             'usage_class': 'descriptive', 'data_type': 'string',
-        })
+        }) is None
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -183,7 +183,8 @@ class TestScopeLint:
             registry, 'get',
             lambda _id: SimpleNamespace(object_type=ObjectType.ENTITY),
         )
-        _svc().check_scope({'scope_type': 'object', 'scope_ref': 'party'})
+        assert _svc().check_scope(
+            {'scope_type': 'object', 'scope_ref': 'party'}) is None
 
     def test_item_group_scope_missing(self):
         with pytest.raises(AttributeLintError) as e:
@@ -192,8 +193,8 @@ class TestScopeLint:
         assert e.value.field_name == 'scope_ref'
 
     def test_item_group_scope_passes(self):
-        _svc(item_groups={'raw'}).check_scope(
-            {'scope_type': 'item_group', 'scope_ref': 'raw'})
+        assert _svc(item_groups={'raw'}).check_scope(
+            {'scope_type': 'item_group', 'scope_ref': 'raw'}) is None
 
     def test_unknown_scope_type(self):
         with pytest.raises(AttributeLintError) as e:
@@ -255,7 +256,7 @@ class TestInterceptor:
         ctx = _ctx('attribute_scope', 'crud_create',
                    {'scope_type': 'item_group', 'scope_ref': 'raw'},
                    ds=_FakeDS(item_groups={'raw'}))
-        ic.before_action(ctx)
+        assert ic.before_action(ctx) is None
 
     def test_delete_guarded_for_definition_only(self):
         ic = AttributeGuardInterceptor()
@@ -325,8 +326,8 @@ class TestImpactPreview:
 
     def test_interceptor_allows_delete_when_clean(self):
         ic = AttributeGuardInterceptor()
-        ic.before_action(_ctx('attribute_definition', 'crud_delete', {'id': 7},
-                              ds=_ImpactDS()))
+        assert ic.before_action(_ctx('attribute_definition', 'crud_delete', {'id': 7},
+                                     ds=_ImpactDS())) is None
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -420,11 +421,12 @@ def _value_svc(**kw):
 
 class TestValueValidation:
     def test_type_match_passes(self):
-        _value_svc().validate_write({'attribute_id': 1, 'value_text': 'red', 'seq': 1})
+        assert _value_svc().validate_write(
+            {'attribute_id': 1, 'value_text': 'red', 'seq': 1}) is None
 
     def test_number_goes_to_number_column(self):
-        _value_svc(data_type='number').validate_write(
-            {'attribute_id': 1, 'value_number': 12.5, 'seq': 1})
+        assert _value_svc(data_type='number').validate_write(
+            {'attribute_id': 1, 'value_number': 12.5, 'seq': 1}) is None
 
     def test_type_mismatch_rejected(self):
         with pytest.raises(AttributeValueError) as e:
@@ -445,8 +447,8 @@ class TestValueValidation:
         assert e.value.rule == 'attribute_value_column_count'
 
     def test_boolean_zero_is_not_blank(self):
-        _value_svc(data_type='boolean').validate_write(
-            {'attribute_id': 1, 'value_boolean': 0, 'seq': 1})
+        assert _value_svc(data_type='boolean').validate_write(
+            {'attribute_id': 1, 'value_boolean': 0, 'seq': 1}) is None
 
     def test_inactive_attribute_rejected(self):
         with pytest.raises(AttributeValueError) as e:
@@ -481,8 +483,8 @@ class TestValueValidation:
         assert e.value.rule == 'attribute_seq_not_allowed'
 
     def test_multi_value_seq_allowed(self):
-        _value_svc(multi_value_flag=1).validate_write(
-            {'attribute_id': 1, 'value_text': 'red', 'seq': 3})
+        assert _value_svc(multi_value_flag=1).validate_write(
+            {'attribute_id': 1, 'value_text': 'red', 'seq': 3}) is None
 
     def test_missing_definition_rejected(self):
         svc = AttributeValueService(_DefDS(None))
@@ -500,14 +502,14 @@ class TestItemAttributeValue:
         return ItemAttributeValueService(_DefDS(_definition(**kw)))
 
     def test_consistent_write_passes(self):
-        self._svc().validate_write(
+        assert self._svc().validate_write(
             {'item_id': 1, 'attribute_id': 1, 'attr_code': 'paint_color',
-             'value_text': 'red'})
+             'value_text': 'red'}) is None
 
     def test_date_type_goes_to_date_column(self):
-        self._svc(data_type='date').validate_write(
+        assert self._svc(data_type='date').validate_write(
             {'item_id': 1, 'attribute_id': 1, 'attr_code': 'paint_color',
-             'value_date': '2026-10-25'})
+             'value_date': '2026-10-25'}) is None
 
     def test_attribute_id_required(self):
         with pytest.raises(AttributeValueError) as e:

@@ -143,7 +143,8 @@ class TestConversionWrite:
 
     def test_v2_allows_other_uom(self):
         svc = self._service(items={1: ITEM_ACTIVE}, uoms={20: UOM_ACTIVE})
-        svc.validate_conversion_write({'item_id': 1, 'uom_id': 20})
+        assert svc.validate_conversion_write(
+            {'item_id': 1, 'uom_id': 20}) is None
 
     def test_v4_rejects_inactive_uom(self):
         svc = self._service(
@@ -164,12 +165,14 @@ class TestConversionWrite:
 
     def test_v5_allows_active_item(self):
         svc = self._service(items={1: ITEM_ACTIVE}, uoms={20: UOM_ACTIVE})
-        svc.validate_conversion_write({'item_id': 1, 'uom_id': 20})
+        assert svc.validate_conversion_write(
+            {'item_id': 1, 'uom_id': 20}) is None
 
     def test_missing_item_row_falls_through_to_fk_check(self):
         """物料行取不到时不在这里拦（由 FK 存在性校验兜底）。"""
         svc = self._service(uoms={20: UOM_ACTIVE})
-        svc.validate_conversion_write({'item_id': 999, 'uom_id': 20})
+        assert svc.validate_conversion_write(
+            {'item_id': 999, 'uom_id': 20}) is None
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -187,12 +190,12 @@ class TestItemAndUomUpdate:
 
     def test_v7_allows_when_no_conversions(self):
         svc = UomConversionGuardService(_FakeDS(items={1: ITEM_ACTIVE}))
-        svc.validate_item_update(1, 11)
+        assert svc.validate_item_update(1, 11) is None
 
     def test_v7_ignores_unchanged_base_uom(self):
         svc = UomConversionGuardService(
             _FakeDS(items={1: ITEM_ACTIVE}, conv_by_item={1: 2}))
-        svc.validate_item_update(1, 10)
+        assert svc.validate_item_update(1, 10) is None
 
     def test_v8_rejects_deactivate_when_referenced(self):
         svc = UomConversionGuardService(
@@ -204,12 +207,12 @@ class TestItemAndUomUpdate:
 
     def test_v8_allows_deactivate_when_unreferenced(self):
         svc = UomConversionGuardService(_FakeDS(uoms={20: UOM_ACTIVE}))
-        svc.validate_uom_update(20, 'inactive')
+        assert svc.validate_uom_update(20, 'inactive') is None
 
     def test_v8_ignores_non_deactivate_update(self):
         svc = UomConversionGuardService(
             _FakeDS(uoms={20: UOM_ACTIVE}, conv_by_uom={20: 3}))
-        svc.validate_uom_update(20, 'active')
+        assert svc.validate_uom_update(20, 'active') is None
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -262,11 +265,13 @@ class TestGroupConversionWrite:
 
     def test_allows_valid_group_conversion(self):
         svc = self._service(groups={1: GROUP_ACTIVE}, uoms={20: UOM_ACTIVE})
-        svc.validate_group_conversion_write({'uom_group_id': 1, 'uom_id': 20})
+        assert svc.validate_group_conversion_write(
+            {'uom_group_id': 1, 'uom_id': 20}) is None
 
     def test_missing_uom_row_falls_through_to_fk_check(self):
         svc = self._service(groups={1: GROUP_ACTIVE})
-        svc.validate_group_conversion_write({'uom_group_id': 1, 'uom_id': 999})
+        assert svc.validate_group_conversion_write(
+            {'uom_group_id': 1, 'uom_id': 999}) is None
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -309,12 +314,12 @@ class TestGroupUpdate:
         svc = UomConversionGuardService(
             _FakeDS(groups={1: GROUP_ACTIVE},
                     uoms={11: {**UOM_ACTIVE, 'id': 11}}))
-        svc.validate_group_update(1, 11)
+        assert svc.validate_group_update(1, 11) is None
 
     def test_ignores_unchanged_base(self):
         svc = UomConversionGuardService(
             _FakeDS(groups={1: GROUP_ACTIVE}, group_conv_by_group={1: 2}))
-        svc.validate_group_update(1, 10)
+        assert svc.validate_group_update(1, 10) is None
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -332,12 +337,12 @@ class TestUomGroupChangeAndDeactivate:
 
     def test_v13_allows_group_change_without_conversions(self):
         svc = UomConversionGuardService(_FakeDS(uoms={20: UOM_ACTIVE}))
-        svc.validate_uom_group_change(20, 2)
+        assert svc.validate_uom_group_change(20, 2) is None
 
     def test_v13_ignores_unchanged_group(self):
         svc = UomConversionGuardService(
             _FakeDS(uoms={20: UOM_ACTIVE}, group_conv_by_uom={20: 2}))
-        svc.validate_uom_group_change(20, 1)
+        assert svc.validate_uom_group_change(20, 1) is None
 
     def test_v14_rejects_deactivate_when_referenced_by_group_conversion(self):
         svc = UomConversionGuardService(
@@ -404,7 +409,8 @@ class TestInterceptorWiring:
 
     def test_item_update_without_base_uom_is_noop(self):
         ds = _FakeDS(items={1: ITEM_ACTIVE}, conv_by_item={1: 1})
-        self.itc.before_action(_ctx('item', 'crud_update', {'id': 1, 'name': '新名'}, ds=ds))
+        assert self.itc.before_action(
+            _ctx('item', 'crud_update', {'id': 1, 'name': '新名'}, ds=ds)) is None
 
     def test_uom_deactivate_raises(self):
         ds = _FakeDS(uoms={20: UOM_ACTIVE}, conv_by_uom={20: 2})
@@ -439,5 +445,5 @@ class TestInterceptorWiring:
 
     def test_uom_group_update_without_base_is_noop(self):
         ds = _FakeDS(groups={1: GROUP_ACTIVE}, group_conv_by_group={1: 1})
-        self.itc.before_action(
-            _ctx('uom_group', 'crud_update', {'id': 1, 'name': '新组名'}, ds=ds))
+        assert self.itc.before_action(
+            _ctx('uom_group', 'crud_update', {'id': 1, 'name': '新组名'}, ds=ds)) is None
