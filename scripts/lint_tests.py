@@ -93,7 +93,42 @@ def _call_has_sql(call):
     return False
 
 
-def _has_assertion(func_node):
+def _calls_names(node):
+    names = set()
+    for sub in ast.walk(node):
+        if isinstance(sub, ast.Call):
+            name = _dotted(sub.func)
+            if name:
+                names.add(name.rsplit(".", 1)[-1])
+    return names
+
+
+def _asserting_helpers(tree):
+    """本文件内直接或间接含断言的函数名（含类方法）。
+
+    测试常把断言封装进本地 helper（如 `_expect_rule` 里 pytest.raises + assert），
+    调用该 helper 的用例已经断言，不应判为 no-assert。
+    """
+    funcs = defaultdict(list)
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            funcs[node.name].append(node)
+    helpers = {name for name, nodes in funcs.items()
+               if any(_has_assertion(n) for n in nodes)}
+    changed = True
+    while changed:
+        changed = False
+        for name, nodes in funcs.items():
+            if name in helpers:
+                continue
+            if any(_calls_names(n) & helpers for n in nodes):
+                helpers.add(name)
+                changed = True
+    return helpers
+
+
+def _has_assertion(func_node, helpers=frozenset()):
+    own = func_node.name
     for node in ast.walk(func_node):
         if isinstance(node, ast.Assert):
             return True
@@ -109,6 +144,8 @@ def _has_assertion(func_node):
             name = _dotted(node.func)
             last = name.rsplit(".", 1)[-1]
             if last.startswith("assert") or last in ("fail", "expect", "raises", "warns"):
+                return True
+            if last != own and last in helpers:
                 return True
         if isinstance(node, ast.Attribute) and node.attr.startswith("assert"):
             return True
@@ -224,8 +261,9 @@ def scan(files, strict=False):
                     and node.name.startswith("test"):
                 test_defs[node.name].append((rel, node.lineno))
         if strict:
+            helpers = _asserting_helpers(tree)
             for node in all_test_defs:
-                if not _has_assertion(node):
+                if not _has_assertion(node, helpers):
                     findings.append(Finding(
                         rel, node.lineno, "no-assert",
                         f"{node.name} 内没有 assert / 断言 helper"))
