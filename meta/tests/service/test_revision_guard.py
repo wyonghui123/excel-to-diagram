@@ -66,7 +66,8 @@ def _expect_error(obj, record, code, evaluator=None):
 class TestEnabledGate:
     def test_no_policy_passes(self):
         obj = _obj(None)
-        RevisionGuard().check(obj, {'status': 'approved', 'fulfillment_status': 'fulfilled'})
+        assert RevisionGuard().check(
+            obj, {'status': 'approved', 'fulfillment_status': 'fulfilled'}) is None
 
     def test_disabled_skips_all_gates(self):
         """enabled=False ⇒ 状态白名单 / 条件 / 履约分档全部不生效。"""
@@ -93,11 +94,11 @@ class TestStateGate:
 
     def test_status_in_whitelist_passes(self):
         obj = _obj(_policy(enabled=True, editable_in_states=['draft', 'approved']))
-        RevisionGuard().check(obj, {'status': 'approved'})
+        assert RevisionGuard().check(obj, {'status': 'approved'}) is None
 
     def test_empty_whitelist_means_any_state(self):
         obj = _obj(_policy(enabled=True, editable_in_states=[]))
-        RevisionGuard().check(obj, {'status': 'whatever'})
+        assert RevisionGuard().check(obj, {'status': 'whatever'}) is None
 
     def test_missing_status_blocked_when_whitelist_set(self):
         obj = _obj(_policy(enabled=True, editable_in_states=['draft']))
@@ -143,7 +144,7 @@ class TestFulfillmentGate:
     @pytest.mark.parametrize('state', [None, '', 'not_started', 'in_progress'])
     def test_other_states_pass(self, state):
         obj = _obj(_policy(enabled=True))
-        RevisionGuard().check(obj, {'fulfillment_status': state})
+        assert RevisionGuard().check(obj, {'fulfillment_status': state}) is None
 
 
 # ---------------------------------------------------------------- 闸门顺序
@@ -188,4 +189,4 @@ class TestGateOrder:
 class TestEmptyRecord:
     def test_none_record_treated_as_empty_dict(self):
         obj = _obj(_policy(enabled=True))
-        RevisionGuard().check(obj, None)
+        assert RevisionGuard().check(obj, None) is None

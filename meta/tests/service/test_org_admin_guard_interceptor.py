@@ -17,6 +17,7 @@ pytestmark = pytest.mark.integration
 import sys
 import os
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 _PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 sys.path.insert(0, _PROJECT_ROOT)
@@ -222,10 +223,14 @@ class TestSensitiveAction:
         with pytest.raises(SensitiveAssociationDenied):
             guard.before_action(ctx)
 
-    def test_permission_set_grant_allowed_for_admin(self, guard, patch_user, admin_user):
+    def test_permission_set_grant_allowed_for_admin(self, guard, patch_user, admin_user, monkeypatch):
+        deny_log = Mock()
+        monkeypatch.setattr(
+            'meta.core.interceptors.org_admin_guard_interceptor._log_deny', deny_log)
         patch_user(admin_user)
         ctx = _make_context('permission_set', 'grant_permission', {'id': 1})
-        guard.before_action(ctx)  # 不抛异常即放行
+        assert guard.before_action(ctx) is None
+        deny_log.assert_not_called()
 
 
 # ============== before_action：拒绝/放行 ==============
@@ -238,17 +243,25 @@ class TestBeforeAction:
         with pytest.raises(OrgMoveDenied):
             guard.before_action(ctx)
 
-    def test_move_allowed_for_admin(self, guard, patch_user, admin_user):
+    def test_move_allowed_for_admin(self, guard, patch_user, admin_user, monkeypatch):
+        deny_log = Mock()
+        monkeypatch.setattr(
+            'meta.core.interceptors.org_admin_guard_interceptor._log_deny', deny_log)
         patch_user(admin_user)
         ctx = _make_context('user_group', 'crud_update',
                             {'id': 5, 'parent_id': 9}, old_data={'parent_id': 3})
-        guard.before_action(ctx)  # 不抛异常即放行
+        assert guard.before_action(ctx) is None
+        deny_log.assert_not_called()
 
-    def test_move_allowed_with_org_move_perm(self, guard, patch_user, move_perm_user):
+    def test_move_allowed_with_org_move_perm(self, guard, patch_user, move_perm_user, monkeypatch):
+        deny_log = Mock()
+        monkeypatch.setattr(
+            'meta.core.interceptors.org_admin_guard_interceptor._log_deny', deny_log)
         patch_user(move_perm_user)
         ctx = _make_context('user_group', 'crud_update',
                             {'id': 5, 'parent_id': 9}, old_data={'parent_id': 3})
-        guard.before_action(ctx)  # org:move 码放行（TR-002 预留）
+        assert guard.before_action(ctx) is None
+        deny_log.assert_not_called()
 
     def test_sensitive_assoc_denied_for_plain_user(self, guard, patch_user, plain_user):
         patch_user(plain_user)
@@ -257,11 +270,15 @@ class TestBeforeAction:
         with pytest.raises(SensitiveAssociationDenied):
             guard.before_action(ctx)
 
-    def test_sensitive_assoc_allowed_for_admin(self, guard, patch_user, admin_user):
+    def test_sensitive_assoc_allowed_for_admin(self, guard, patch_user, admin_user, monkeypatch):
+        deny_log = Mock()
+        monkeypatch.setattr(
+            'meta.core.interceptors.org_admin_guard_interceptor._log_deny', deny_log)
         patch_user(admin_user)
         ctx = _make_context('org', 'associate',
                             {'src_id': 1, 'tgt_type': 'permission_set', 'tgt_id': 2})
-        guard.before_action(ctx)  # 不抛异常即放行
+        assert guard.before_action(ctx) is None
+        deny_log.assert_not_called()
 
     # ---- [V1] 成员关联双码级：user ↔ user_group ----
 
@@ -273,18 +290,26 @@ class TestBeforeAction:
         with pytest.raises(SensitiveAssociationDenied):
             guard.before_action(ctx)
 
-    def test_member_assoc_allowed_with_user_update(self, guard, patch_user, plain_user):
+    def test_member_assoc_allowed_with_user_update(self, guard, patch_user, plain_user, monkeypatch):
+        deny_log = Mock()
+        monkeypatch.setattr(
+            'meta.core.interceptors.org_admin_guard_interceptor._log_deny', deny_log)
         patch_user(plain_user)
         ctx = _make_context('user', 'associate',
                             {'src_id': 4, 'tgt_type': 'user_group', 'tgt_id': 2})
-        guard.before_action(ctx)  # 持 user:update 放行（与 org_api 端点语义一致）
+        assert guard.before_action(ctx) is None
+        deny_log.assert_not_called()
 
-    def test_member_assoc_allowed_with_org_member_manage(self, guard, patch_user, member_perm_user):
+    def test_member_assoc_allowed_with_org_member_manage(self, guard, patch_user, member_perm_user, monkeypatch):
         """过渡期新码 org_member:manage 单独放行"""
+        deny_log = Mock()
+        monkeypatch.setattr(
+            'meta.core.interceptors.org_admin_guard_interceptor._log_deny', deny_log)
         patch_user(member_perm_user)
         ctx = _make_context('user', 'batch_assign',
                             {'src_id': 4, 'tgt_type': 'user_group', 'target_ids': [2]})
-        guard.before_action(ctx)  # 不抛异常即放行
+        assert guard.before_action(ctx) is None
+        deny_log.assert_not_called()
 
     def test_org_member_assoc_denied_for_no_perm_user(self, guard, patch_user, no_perm_user):
         patch_user(no_perm_user)

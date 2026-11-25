@@ -100,14 +100,14 @@ def _validate(data, ds=None, old_data=None):
 class TestProjectTaskLink:
 
     def test_task_with_line_project_ok(self):
-        _validate(_line(project_id=9001, project_task_id=5001))
+        assert _validate(_line(project_id=9001, project_task_id=5001)) is None
 
     def test_task_normalized_from_header_project_ok(self):
         # 行项目为空 → 取抬头项目归一化后判定
-        _validate(_line(project_task_id=5001))
+        assert _validate(_line(project_task_id=5001)) is None
 
     def test_in_progress_task_ok(self):
-        _validate(_line(project_task_id=5005))
+        assert _validate(_line(project_task_id=5005)) is None
 
     def test_task_without_any_project_rejected(self):
         with pytest.raises(SalesOrderGuardError) as e:
@@ -151,14 +151,14 @@ class TestProjectTaskLink:
 
     def test_segment_item_without_task_ok(self):
         # R5 只拒绝「SO 段 + 任务」组合，单独各行不受影响
-        _validate(_line(item_id=8, project_id=9001))
+        assert _validate(_line(item_id=8, project_id=9001)) is None
 
     def test_mts_line_without_task_unaffected(self):
-        _validate(_line(item_id=7))
+        assert _validate(_line(item_id=7)) is None
 
     def test_task_table_missing_is_fail_open(self):
-        _validate(_line(project_id=9001, project_task_id=5001),
-                  ds=_ds(tables={'items', 'sales_orders'}))
+        assert _validate(_line(project_id=9001, project_task_id=5001),
+                         ds=_ds(tables={'items', 'sales_orders'})) is None
 
     def test_update_retarget_to_terminal_task_rejected(self):
         old = {'id': 1, 'order_id': 20, 'project_id': 9001,

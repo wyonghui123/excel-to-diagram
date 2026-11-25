@@ -694,7 +694,7 @@ class TestConfigurationGuard:
         assert info.value.rule == 'configuration_hash_required'
 
     def test_create_draft_passes(self, env):
-        self._service(env).validate_head_write({'status': 'draft'})
+        assert self._service(env).validate_head_write({'status': 'draft'}) is None
 
     def test_unknown_status(self, env):
         with pytest.raises(ConfigurationGuardError) as info:
@@ -766,9 +766,9 @@ class TestConfigurationGuard:
 
     def test_value_valid_row_passes(self, env):
         _add_head(env.conn, 1, status='draft')
-        self._service(env).validate_value_write({
+        assert self._service(env).validate_value_write({
             'configuration_id': 1, 'attribute_code': 'color',
-            'value_text': 'Red', 'source': 'user'})
+            'value_text': 'Red', 'source': 'user'}) is None
 
     def test_value_delete_locked_after_solve(self, env):
         _add_head(env.conn, 1, status='solved', config_hash='abc')
@@ -834,17 +834,17 @@ class TestConfigurationGuard:
             "component_key, structure_line_id, component_item_id, qty, uom_code, "
             "selection_source, seq) VALUES (1, 1, 'L0001', 100, 2, 1, 'EA', "
             "'auto', 1)")
-        self._service(env).validate_component_write({
+        assert self._service(env).validate_component_write({
             'configuration_id': 1, 'component_key': 'L0001.L0001',
             'parent_component_key': 'L0001', 'structure_line_id': 101,
-            'component_item_id': 3, 'uom_code': 'EA', 'qty': 1})
+            'component_item_id': 3, 'uom_code': 'EA', 'qty': 1}) is None
 
     def test_nested_component_key_shape(self, env):
         _add_head(env.conn, 1, status='draft')
-        self._service(env).validate_component_write({
+        assert self._service(env).validate_component_write({
             'configuration_id': 1, 'component_key': 'L0001.L0002.L0003',
             'structure_line_id': 101, 'component_item_id': 3,
-            'uom_code': 'EA', 'qty': 0, 'selection_source': 'auto'})
+            'uom_code': 'EA', 'qty': 0, 'selection_source': 'auto'}) is None
 
 
 # ─────────────────────────────────────────────────────────────────────────────

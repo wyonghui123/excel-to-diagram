@@ -73,21 +73,21 @@ class TestImportGate:
             tmp_path, "ok_app", allowed=["meta.core.datasource"],
             files={"blueprints/api.py": "from meta.core.datasource import resolve_data_source\n"},
         )
-        validate_platform_imports(load_manifest(app_dir))
+        assert validate_platform_imports(load_manifest(app_dir)) is None
 
     def test_allowed_prefix_covers_submodule(self, tmp_path):
         app_dir = _write_app(
             tmp_path, "prefix_app", allowed=["meta.core"],
             files={"helper.py": "import meta.core.bo_framework.engine\n"},
         )
-        validate_platform_imports(load_manifest(app_dir))
+        assert validate_platform_imports(load_manifest(app_dir)) is None
 
     def test_from_package_import_allowed_when_submodule_declared(self, tmp_path):
         app_dir = _write_app(
             tmp_path, "from_app", allowed=["meta.core.datasource"],
             files={"helper.py": "from meta.core import datasource\n"},
         )
-        validate_platform_imports(load_manifest(app_dir))
+        assert validate_platform_imports(load_manifest(app_dir)) is None
 
     def test_nested_import_is_scanned(self, tmp_path):
         app_dir = _write_app(
@@ -207,7 +207,8 @@ class TestTxGuard:
 
     def test_default_shadow_does_not_raise(self, monkeypatch):
         _clear_flags(monkeypatch)
-        _check_write_tx_scope("user", "crud_create", self._DS())
+        assert _check_write_tx_scope("user", "crud_create", self._DS()) is None
+        assert tx_guard_mode() == SHADOW
 
     def test_strict_raises_when_not_in_transaction(self, monkeypatch):
         monkeypatch.setenv(ENV_TX_GUARD, "1")
@@ -216,11 +217,15 @@ class TestTxGuard:
 
     def test_strict_allows_when_already_in_transaction(self, monkeypatch):
         monkeypatch.setenv(ENV_TX_GUARD, "strict")
-        _check_write_tx_scope("user", "crud_create", self._DS(in_transaction=True))
+        ds = self._DS(in_transaction=True)
+        assert _check_write_tx_scope("user", "crud_create", ds) is None
+        assert tx_guard_mode() == STRICT
+        assert ds.in_transaction is True
 
     def test_off_never_raises(self, monkeypatch):
         monkeypatch.setenv(ENV_TX_GUARD, "0")
-        _check_write_tx_scope("user", "crud_create", self._DS())
+        assert _check_write_tx_scope("user", "crud_create", self._DS()) is None
+        assert tx_guard_mode() == OFF
 
 
 class TestPermissionGate:

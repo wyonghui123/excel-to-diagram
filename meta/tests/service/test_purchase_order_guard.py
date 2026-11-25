@@ -483,7 +483,8 @@ def test_close_allowed_when_consumption_fully_reversed(billing_conn):
     guard = PurchaseOrderGuardService(_MemDS(billing_conn))
     old = _order(status='confirmed')
 
-    guard.validate_order_write(dict(old, status='closed'), old_data=old)
+    assert guard.validate_order_write(
+        dict(old, status='closed'), old_data=old) is None
 
 
 def test_close_ignores_other_pool(billing_conn):
@@ -493,7 +494,8 @@ def test_close_ignores_other_pool(billing_conn):
     guard = PurchaseOrderGuardService(_MemDS(billing_conn))
     old = _order(status='confirmed')
 
-    guard.validate_order_write(dict(old, status='closed'), old_data=old)
+    assert guard.validate_order_write(
+        dict(old, status='closed'), old_data=old) is None
 
 
 def test_line_delete_blocked_when_invoice_consumed(billing_conn):
@@ -531,8 +533,8 @@ def test_schedule_qty_not_below_consumed_allowed(billing_conn):
     guard = PurchaseOrderGuardService(_MemDS(billing_conn))
     old = _schedule_row()
 
-    guard.validate_schedule_write(
-        dict(old, promised_qty=6.0), old_data=old, is_create=False)
+    assert guard.validate_schedule_write(
+        dict(old, promised_qty=6.0), old_data=old, is_create=False) is None
 
 
 def test_non_recoverable_tax_requires_tax_code(conn, ds):
@@ -624,8 +626,8 @@ def test_allocation_project_allowed_when_order_has_none(conn, ds):
         "INSERT INTO purchase_order_lines (id, order_id, line_no, line_type_id, qty) "
         "VALUES (20, 1, '10', 111, 5)")
     guard = PurchaseOrderGuardService(ds)
-    guard.validate_allocation_write({
+    assert guard.validate_allocation_write({
         'demand_bo': 'requisition', 'demand_id': 1, 'demand_line_id': 2,
         'target_bo': 'purchase_order', 'target_id': 1, 'target_line_id': 20,
         'qty': 1, 'project_id': 7, 'charge_basis': 'project',
-    }, is_create=True)
+    }, is_create=True) is None

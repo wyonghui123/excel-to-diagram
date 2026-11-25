@@ -103,13 +103,13 @@ def _rule(excinfo):
 
 def test_billing_create_allowed():
     """billing 已启用：带收款比例与收款日即可创建。"""
-    SalesOrderGuardService(_ds()).validate_schedule_write(_billing())
+    assert SalesOrderGuardService(_ds()).validate_schedule_write(_billing()) is None
 
 
 def test_billing_percent_at_upper_bound_allowed():
     """R-SCH-11：100 是合法上界。"""
-    SalesOrderGuardService(_ds()).validate_schedule_write(
-        _billing(billing_percent=100))
+    assert SalesOrderGuardService(_ds()).validate_schedule_write(
+        _billing(billing_percent=100)) is None
 
 
 # ---------------- R-SCH-11 比例 ----------------
@@ -161,8 +161,8 @@ def test_billing_percent_sum_exceeded():
 
 def test_billing_percent_sum_exactly_100_allowed():
     """R-SCH-13：本行已计划 70 + 本次 30 = 100，允许。"""
-    SalesOrderGuardService(_ds(billing_sum=70)).validate_schedule_write(
-        _billing(billing_percent=30))
+    assert SalesOrderGuardService(_ds(billing_sum=70)).validate_schedule_write(
+        _billing(billing_percent=30)) is None
 
 
 # ---------------- R-SCH-14 收款日 ----------------
@@ -193,8 +193,8 @@ def test_billing_date_editable_after_draft():
     old = SCHEDULES[300]
     data = dict(old)
     data['promised_date'] = '2026-12-15'
-    SalesOrderGuardService(_ds()).validate_schedule_write(
-        data, old_data=old, is_create=False)
+    assert SalesOrderGuardService(_ds()).validate_schedule_write(
+        data, old_data=old, is_create=False) is None
 
 
 # ---------------- R-SCH-2 保持不动 ----------------
@@ -211,8 +211,8 @@ def test_billing_qty_not_allowed():
 
 def test_billing_percent_sum_60_plus_40_allowed():
     """V-A3：已排 60 + 本次 40 = 100，第二期通过。"""
-    SalesOrderGuardService(_ds(billing_sum=60)).validate_schedule_write(
-        _billing(billing_percent=40))
+    assert SalesOrderGuardService(_ds(billing_sum=60)).validate_schedule_write(
+        _billing(billing_percent=40)) is None
 
 
 def test_billing_percent_sum_60_plus_50_rejected():
@@ -249,9 +249,9 @@ def test_same_line_delivery_billing_service_all_enabled():
         'milestone_code': None,
         'status': 'planned',
     }
-    guard.validate_schedule_write(delivery)
+    assert guard.validate_schedule_write(delivery) is None
 
-    guard.validate_schedule_write(_billing())
+    assert guard.validate_schedule_write(_billing()) is None
 
     service = {
         'schedule_no': 21,
@@ -266,4 +266,4 @@ def test_same_line_delivery_billing_service_all_enabled():
         'milestone_code': None,
         'status': 'planned',
     }
-    guard.validate_schedule_write(service)
+    assert guard.validate_schedule_write(service) is None

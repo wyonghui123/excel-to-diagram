@@ -206,9 +206,9 @@ def test_internal_line_price_is_readonly():
 
 def test_internal_line_same_price_passes():
     guard = SalesOrderGuardService(None)
-    guard.validate_internal_price_readonly(
+    assert guard.validate_internal_price_readonly(
         {'unit_price': 12.5},
-        {'unit_price': 12.5, 'price_source': 'internal_po'})
+        {'unit_price': 12.5, 'price_source': 'internal_po'}) is None
 
 
 def test_internal_price_source_cannot_change():
@@ -222,9 +222,9 @@ def test_internal_price_source_cannot_change():
 
 def test_external_line_price_can_change():
     guard = SalesOrderGuardService(None)
-    guard.validate_internal_price_readonly(
+    assert guard.validate_internal_price_readonly(
         {'unit_price': 99.0},
-        {'unit_price': 12.5, 'price_source': 'manual'})
+        {'unit_price': 12.5, 'price_source': 'manual'}) is None
 
 
 # ---------------------------------------------------------------- 变更传播
@@ -341,9 +341,9 @@ def test_internal_pair_blocks_unilateral_cancel():
 
 def test_external_order_can_cancel():
     guard = _GuardStub()
-    guard.validate_pair_lock(
+    assert guard.validate_pair_lock(
         {'status': 'cancelled'},
-        {'status': 'confirmed', 'source_purchase_order_id': None})
+        {'status': 'confirmed', 'source_purchase_order_id': None}) is None
 
 
 def test_internal_line_qty_cannot_change():
@@ -357,9 +357,9 @@ def test_internal_line_qty_cannot_change():
 
 def test_internal_line_qty_unchanged_passes():
     guard = _GuardStub()
-    guard.validate_pair_lock(
+    assert guard.validate_pair_lock(
         {'qty': 10},
-        {'qty': 10, 'price_source': 'internal_po'})
+        {'qty': 10, 'price_source': 'internal_po'}) is None
 
 
 # ---------------------------------------------------------------- 配对解析

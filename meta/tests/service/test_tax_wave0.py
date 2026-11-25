@@ -148,9 +148,9 @@ class TestTaxRateGuard:
             rates=[{'id': 10, 'tax_code_id': 1,
                     'effective_from': '2024-01-01',
                     'effective_to': '2025-01-01'}])
-        svc.validate_tax_rate_write({
+        assert svc.validate_tax_rate_write({
             'tax_code_id': 1, 'effective_from': '2025-01-01',
-            'effective_to': None, 'rate_percent': 9})
+            'effective_to': None, 'rate_percent': 9}) is None
 
     def test_g3_rate_out_of_range(self):
         svc = _svc(tax_codes=[self._CODE])
@@ -169,9 +169,9 @@ class TestTaxRateGuard:
         assert e.value.rule == 'tax_code_missing'
 
     def test_query_failure_fails_open(self):
-        _svc(raise_on_query=True).validate_tax_rate_write({
+        assert _svc(raise_on_query=True).validate_tax_rate_write({
             'tax_code_id': 1, 'effective_from': '2024-01-01',
-            'rate_percent': 13})
+            'rate_percent': 13}) is None
 
 
 class TestPartyTaxRegistrationGuard:
@@ -188,10 +188,10 @@ class TestPartyTaxRegistrationGuard:
 
     def test_a7_self_update_allowed(self):
         svc = _svc(registrations=[self._REG])
-        svc.validate_party_tax_registration_write(
+        assert svc.validate_party_tax_registration_write(
             {'id': 5, 'party_id': 100, 'country_id': 200, 'tax_type': 'vat',
              'registration_number': '91310000XXX', 'is_primary': True},
-            exclude_id=5)
+            exclude_id=5) is None
 
     def test_g6_validity_inverted(self):
         svc = _svc()
@@ -210,9 +210,9 @@ class TestTaxCodeGuard:
         assert e.value.rule == 'exemption_reason_required'
 
     def test_exempt_with_reason_passes(self):
-        _svc().validate_tax_code_write(
+        assert _svc().validate_tax_code_write(
             {'code': 'X', 'tax_treatment': 'exempt',
-             'exemption_reason': '法定免税项目'})
+             'exemption_reason': '法定免税项目'}) is None
 
     def test_c2_external_requires_system(self):
         with pytest.raises(TaxGuardError) as e:

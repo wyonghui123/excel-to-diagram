@@ -134,9 +134,9 @@ def test_kind_not_enabled(monkeypatch):
 
 def test_all_kinds_enabled():
     """R-SCH-10：三 kind 全部启用，service 不再被门控拒绝。"""
-    SalesOrderGuardService(_ds()).validate_schedule_write(
+    assert SalesOrderGuardService(_ds()).validate_schedule_write(
         _create(schedule_kind='service', promised_qty=None,
-                service_visit_no=1))
+                service_visit_no=1)) is None
 
 
 def test_promised_date_required():
@@ -183,9 +183,9 @@ def test_locked_on_update_of_frozen_field():
 def test_update_promised_date_after_draft_allowed():
     """R-SCH-5：非草稿订单仍可改承诺日期。"""
     old = SCHEDULES[201]
-    SalesOrderGuardService(_ds()).validate_schedule_write(
+    assert SalesOrderGuardService(_ds()).validate_schedule_write(
         _update(old, promised_date='2026-12-01'), old_data=old,
-        is_create=False)
+        is_create=False) is None
 
 
 def test_billing_qty_not_allowed(monkeypatch):
@@ -249,17 +249,17 @@ def test_billed_period_cannot_cancel():
 
 
 def test_unbilled_period_percent_editable():
-    SalesOrderGuardService(_billing_ds(billed_amount=0, status='planned')) \
+    assert SalesOrderGuardService(_billing_ds(billed_amount=0, status='planned')) \
         .validate_schedule_write(
             _billing_update(billing_percent=40, status='planned'),
             old_data=dict(BILLING_SCHEDULE, billed_amount=0,
-                          status='planned'), is_create=False)
+                          status='planned'), is_create=False) is None
 
 
 def test_billed_period_create_still_allowed():
-    SalesOrderGuardService(_billing_ds()).validate_schedule_write(
+    assert SalesOrderGuardService(_billing_ds()).validate_schedule_write(
         _create(schedule_kind='billing', promised_qty=None,
-                plant_location_id=None, billing_percent=50))
+                plant_location_id=None, billing_percent=50)) is None
 
 
 def test_delivery_qty_invalid():
@@ -288,8 +288,8 @@ def test_plant_required():
 
 def test_plant_inherited_from_line():
     """R-SCH-7：订单行已指定发货点时，计划行可留空。"""
-    SalesOrderGuardService(_ds()).validate_schedule_write(
-        _create(line_id=102, order_id=10, plant_location_id=None))
+    assert SalesOrderGuardService(_ds()).validate_schedule_write(
+        _create(line_id=102, order_id=10, plant_location_id=None)) is None
 
 
 def test_service_visit_no_required():
@@ -317,15 +317,15 @@ def test_delete_forbidden_when_derivation_refs():
 
 
 def test_delete_allowed():
-    SalesOrderGuardService(_ds()).validate_schedule_delete(200)
+    assert SalesOrderGuardService(_ds()).validate_schedule_delete(200) is None
 
 
 # ---------------- 状态流转（R-SCH-9） ----------------
 
 def test_status_planned_to_confirmed():
     old = SCHEDULES[200]
-    SalesOrderGuardService(_ds()).validate_schedule_write(
-        _update(old, status='confirmed'), old_data=old, is_create=False)
+    assert SalesOrderGuardService(_ds()).validate_schedule_write(
+        _update(old, status='confirmed'), old_data=old, is_create=False) is None
 
 
 def test_status_planned_to_completed_invalid():
@@ -348,8 +348,8 @@ def test_status_terminal_immutable():
 
 def test_status_confirmed_to_cancelled():
     old = _update(SCHEDULES[200], status='confirmed')
-    SalesOrderGuardService(_ds()).validate_schedule_write(
-        _update(old, status='cancelled'), old_data=old, is_create=False)
+    assert SalesOrderGuardService(_ds()).validate_schedule_write(
+        _update(old, status='cancelled'), old_data=old, is_create=False) is None
 
 
 def test_status_unknown_value():

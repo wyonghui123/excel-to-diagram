@@ -127,19 +127,20 @@ class TestItemSalesUomWrite:
         assert e.value.rule == 'sales_uom_incompatible'
 
     def test_t_a_8_allows_blank_sales_uom(self):
-        UomConversionGuardService(_ds()).validate_item_sales_uom(None, None, 10)
+        assert UomConversionGuardService(_ds()).validate_item_sales_uom(
+            None, None, 10) is None
 
     def test_t_a_8_allows_sales_uom_equal_to_base(self):
         ds = _ds({1: {'id': 1, 'status': 'active', 'base_uom': 10,
                       'sales_uom': 10}})
         svc = UomConversionGuardService(ds)
-        svc.validate_item_sales_uom(None, 10, 10)
-        svc.validate_item_sales_uom(1, 10)
+        assert svc.validate_item_sales_uom(None, 10, 10) is None
+        assert svc.validate_item_sales_uom(1, 10) is None
 
     def test_convertible_sales_uom_passes(self):
         ds = _ds({1: {'id': 1, 'status': 'active', 'base_uom': 10,
                       'sales_uom': 20}})
-        UomConversionGuardService(ds).validate_item_sales_uom(1, 20)
+        assert UomConversionGuardService(ds).validate_item_sales_uom(1, 20) is None
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -160,7 +161,7 @@ class TestItemBaseUomChange:
     def test_base_change_keeping_compatibility_passes(self):
         ds = _ds({1: {'id': 1, 'status': 'active', 'base_uom': 10,
                       'sales_uom': 20}})
-        UomConversionGuardService(ds).validate_item_update(1, 11)
+        assert UomConversionGuardService(ds).validate_item_update(1, 11) is None
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -173,13 +174,13 @@ class TestInsufficientConversionData:
         """销售单位不在 uoms 表中 → 判定不足，放行。"""
         ds = _ds({1: {'id': 1, 'status': 'active', 'base_uom': 10,
                       'sales_uom': 99}})
-        UomConversionGuardService(ds).validate_item_sales_uom(1, 99)
+        assert UomConversionGuardService(ds).validate_item_sales_uom(1, 99) is None
 
     def test_none_compatibility_allows_base_change(self):
         """新基本单位不在 uoms 表中 → 判定不足，放行。"""
         ds = _ds({1: {'id': 1, 'status': 'active', 'base_uom': 10,
                       'sales_uom': 20}})
-        UomConversionGuardService(ds).validate_item_update(1, 99)
+        assert UomConversionGuardService(ds).validate_item_update(1, 99) is None
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -208,5 +209,7 @@ class TestItemInterceptorWiring:
         assert e.value.details[0]['rule'] == 'sales_uom_incompatible'
 
     def test_create_without_sales_uom_passes(self):
-        ctx = self._ctx(_ds(), 'crud_create', {'base_uom': 10})
-        UomConversionGuardInterceptor().before_action(ctx)
+        params = {'base_uom': 10}
+        ctx = self._ctx(_ds(), 'crud_create', params)
+        assert UomConversionGuardInterceptor().before_action(ctx) is None
+        assert ctx.params == params

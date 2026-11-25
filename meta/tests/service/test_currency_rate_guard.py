@@ -95,9 +95,9 @@ class TestSelfPair:
         assert e.value.rule == 'self_pair'
 
     def test_accepts_distinct_currencies(self):
-        _svc().validate_rate_write(
+        assert _svc().validate_rate_write(
             {'currency_id': 1, 'to_currency_id': 2,
-             'rate_type': 'spot', 'valid_from': '2026-10-01'})
+             'rate_type': 'spot', 'valid_from': '2026-10-01'}) is None
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -123,9 +123,9 @@ class TestCurrencyActive:
 
     def test_unknown_currency_defers_to_fk_check(self):
         # 取不到币种行时不在守卫内报错，交给 FK 存在性校验
-        _svc().validate_rate_write(
+        assert _svc().validate_rate_write(
             {'currency_id': 99, 'to_currency_id': 2,
-             'rate_type': 'spot', 'valid_from': '2026-10-01'})
+             'rate_type': 'spot', 'valid_from': '2026-10-01'}) is None
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -151,22 +151,22 @@ class TestMirrorPair:
 
     def test_allows_reverse_row_on_another_day(self):
         svc = _svc([BASE_ROW])
-        svc.validate_rate_write(
+        assert svc.validate_rate_write(
             {'currency_id': 2, 'to_currency_id': 1,
-             'rate_type': 'spot', 'valid_from': '2026-10-02'})
+             'rate_type': 'spot', 'valid_from': '2026-10-02'}) is None
 
     def test_allows_same_pair_under_another_rate_type(self):
         svc = _svc([BASE_ROW])
-        svc.validate_rate_write(
+        assert svc.validate_rate_write(
             {'currency_id': 2, 'to_currency_id': 1,
-             'rate_type': 'corporate', 'valid_from': '2026-10-01'})
+             'rate_type': 'corporate', 'valid_from': '2026-10-01'}) is None
 
     def test_update_excludes_itself(self):
         svc = _svc([BASE_ROW])
-        svc.validate_rate_write(
+        assert svc.validate_rate_write(
             {'currency_id': 1, 'to_currency_id': 2,
              'rate_type': 'spot', 'valid_from': '2026-10-01'},
-            exclude_id=1)
+            exclude_id=1) is None
 
     def test_update_colliding_with_other_row_raises(self):
         other = {**BASE_ROW, 'id': 2, 'currency_id': 2, 'to_currency_id': 1}
@@ -201,9 +201,9 @@ class TestMirrorPair:
 class TestFailOpen:
     def test_query_failure_does_not_block_write(self):
         svc = _svc(raise_on_query=True)
-        svc.validate_rate_write(
+        assert svc.validate_rate_write(
             {'currency_id': 1, 'to_currency_id': 2,
-             'rate_type': 'spot', 'valid_from': '2026-10-01'})
+             'rate_type': 'spot', 'valid_from': '2026-10-01'}) is None
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -283,5 +283,7 @@ class TestInterceptorWiring:
 
     def test_update_without_identity_fields_is_noop(self):
         ds = _FakeDS(currencies=CURRENCIES, rates=[BASE_ROW])
-        self.itc.before_action(
-            _ctx('currency_rate', 'crud_update', {'id': 1, 'rate': 7.1}, ds=ds))
+        params = {'id': 1, 'rate': 7.1}
+        ctx = _ctx('currency_rate', 'crud_update', params, ds=ds)
+        assert self.itc.before_action(ctx) is None
+        assert ctx.params == params
