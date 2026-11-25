@@ -179,8 +179,8 @@ class WorkExecutionService:
                 {'planned': planned, 'confirmed': confirmed,
                  'batch': batch_qty})
 
-        # 3. 序列号校验（序列台账落点 P1，先保证数量一致）
-        self._assert_serials(wt, lines)
+        # 3. 序列号校验（A8：数量 + 主档存在/状态/当前位置，移动后写台账）
+        serial_moves = self._assert_serials(wt, lines)
 
         # 4. 过账 / 结果落点（移动类走成对分录，其余按 result_profile 分发）
         prior_status = task.get('status')
@@ -189,6 +189,7 @@ class WorkExecutionService:
         txn_ids: List[Any] = []
         if plan and wt is not None:
             txn_ids = self._post_move_pair(task, wt, lines, client_token, actor)
+            self._write_serial_moves(wt, serial_moves, task, actor)
         else:
             handler = RESULT_LANDING.get(result_profile)
             if handler:
@@ -286,6 +287,8 @@ class WorkExecutionService:
 
         # HU 事件反向（配对校验：一原事件仅一条冲销）
         hu_reversed = self._reverse_hu_events(task_id)
+        # 序列台账反向：主档位置回退 + adjust 反向事件（不删原记录）
+        serial_reversed = self._reverse_serial_moves(task_id)
 
         # 重算预留投影；任务状态保持（done 无出边）
         self._refresh_reservation(wt, actor)
@@ -296,6 +299,7 @@ class WorkExecutionService:
             'existing_reversal_ids': [txn['id'] for txn in existing
                                       if isinstance(txn, dict) and 'id' in txn],
             'hu_reversed': hu_reversed,
+            'serial_reversed': serial_reversed,
         }
 
     # ------------------------------------------------------------------
@@ -462,6 +466,15 @@ class WorkExecutionService:
                              'content_uom_id': content['uom_id'],
                              'task_uom_id': wt.get('uom_id')})
                 return contents
+        # 散货：确认行批次必须与 WT 快照一致（不能借确认改批次）
+        for line in lines:
+            line_batch = line.get('batch_id')
+            if not _blank(line_batch) and not _blank(wt.get('batch_id')) \
+                    and str(line_batch) != str(wt.get('batch_id')):
+                raise InventoryError(
+                    'TASK_BATCH_MISMATCH', '确认行批次与任务快照不一致',
+                    {'seq': line.get('seq'), 'line_batch_id': line_batch,
+                     'snapshot_batch_id': wt.get('batch_id')})
         return [{'item_id': wt.get('item_id'), 'batch_id': wt.get('batch_id'),
                  'qty': total, 'uom_id': wt.get('uom_id')}]
 
@@ -1149,15 +1162,22 @@ class WorkExecutionService:
         return round(sum(float(line.get('qty') or 0) for line in lines), 6)
 
     def _assert_serials(self, wt: Optional[Dict[str, Any]],
-                        lines: List[Dict[str, Any]]) -> None:
-        """序列号数量必须等于确认数量（明细台账落点 P1）。"""
+                        lines: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        """A8：序列号数量必须等于确认量，且主档存在、在库、位置正确。
+
+        返回待登记台账的序列行（移动成功后再写 `serial_transactions`）。
+        """
         if wt is None or not self._table_exists('items') \
                 or not self._column_exists('items', 'serial_tracked'):
-            return
+            return []
         rows = self.ds.query(
             'SELECT serial_tracked FROM items WHERE id = ?', [wt.get('item_id')])
         if not rows or not rows[0].get('serial_tracked'):
-            return
+            return []
+        resolved: List[Dict[str, Any]] = []
+        ledger = self._table_exists('serial_numbers')
+        org_id = self._resolve_org(wt.get('from_location_id'))
+        from_location = wt.get('from_location_id')
         for line in lines:
             serials = line.get('serial_nos') or []
             if len(serials) != int(float(line.get('qty') or 0)):
@@ -1165,6 +1185,141 @@ class WorkExecutionService:
                     'TASK_SERIAL_MISMATCH', '序列号数量与确认数量不一致',
                     {'seq': line.get('seq'), 'qty': line.get('qty'),
                      'serials': len(serials)})
+            if not ledger:
+                continue
+            for ref in serials:
+                serial = self._find_serial_row(wt.get('item_id'), org_id, ref)
+                if serial is None:
+                    raise InventoryError(
+                        'TASK_SERIAL_NOT_FOUND', '序列号不存在或不属于该物料/组织',
+                        {'seq': line.get('seq'), 'serial_no': str(ref)})
+                if serial.get('usage_status') not in ('in_stores', 'issued'):
+                    raise InventoryError(
+                        'TASK_SERIAL_STATUS_INVALID', '序列号不在可移动状态',
+                        {'serial_no': serial.get('serial_no'),
+                         'usage_status': serial.get('usage_status')})
+                current = serial.get('current_location_id')
+                if not _blank(current) \
+                        and str(current) != str(from_location):
+                    raise InventoryError(
+                        'TASK_SERIAL_LOCATION_MISMATCH',
+                        '序列号当前位置与任务源库位不一致',
+                        {'serial_no': serial.get('serial_no'),
+                         'current_location_id': current,
+                         'from_location_id': from_location})
+                resolved.append({
+                    'serial_id': serial.get('id'),
+                    'serial_no': serial.get('serial_no'),
+                    'seq': int(line.get('seq') or 0),
+                    'usage_status': serial.get('usage_status'),
+                    'quality_status': serial.get('quality_status'),
+                    'batch_id': serial.get('batch_id'),
+                })
+        return resolved
+
+    def _find_serial_row(self, item_id: Any, org_id: Any,
+                         ref: Any) -> Optional[Dict[str, Any]]:
+        """按 serial_no 或 id 定位序列号主档（物料 + 组织内）。"""
+        if isinstance(ref, dict):
+            ref = ref.get('serial_no') or ref.get('id')
+        if _blank(ref) or _blank(org_id):
+            return None
+        rows = self.ds.query(
+            'SELECT id, serial_no, usage_status, quality_status, '
+            'current_location_id, batch_id FROM serial_numbers '
+            'WHERE item_id = ? AND org_id = ? '
+            'AND (serial_no = ? OR CAST(id AS TEXT) = ?)',
+            [item_id, org_id, str(ref), str(ref)])
+        return rows[0] if rows else None
+
+    def _write_serial_moves(self, wt: Dict[str, Any],
+                            serial_moves: List[Dict[str, Any]],
+                            task: Dict[str, Any],
+                            actor: Optional[str]) -> None:
+        """移动成功登记序列台账：主档改位置 + transfer_out / transfer_in 两行。"""
+        if not serial_moves or not self._table_exists('serial_transactions'):
+            return
+        from_location = wt.get('from_location_id')
+        to_location = wt.get('to_location_id')
+        task_id = task.get('id')
+        now = _now()
+        for item in serial_moves:
+            serial_id = item.get('serial_id')
+            line_id = item.get('seq')
+            hit = self.ds.query(
+                "SELECT 1 FROM serial_transactions WHERE serial_id = ? "
+                "AND txn_type = 'transfer_in' AND doc_type = ? AND doc_id = ? "
+                'AND line_id = ?', [serial_id, EXEC_DOC_TYPE, task_id, line_id])
+            if hit:
+                continue
+            self.ds.execute(
+                'UPDATE serial_numbers SET current_location_id = ?, '
+                'updated_at = ? WHERE id = ?',
+                [to_location, now, serial_id])
+            for txn_type, loc_from, loc_to in (
+                    ('transfer_out', from_location, None),
+                    ('transfer_in', None, to_location)):
+                self.ds.execute(
+                    'INSERT INTO serial_transactions (serial_id, txn_type, '
+                    'txn_date, location_from_id, location_to_id, '
+                    'batch_from_id, batch_to_id, usage_from, usage_to, '
+                    'quality_from, quality_to, doc_type, doc_id, line_id, '
+                    'remark, created_by, created_at) '
+                    'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                    [serial_id, txn_type, now, loc_from, loc_to,
+                     item.get('batch_id'), item.get('batch_id'),
+                     item.get('usage_status'), item.get('usage_status'),
+                     item.get('quality_status'), item.get('quality_status'),
+                     EXEC_DOC_TYPE, task_id, line_id,
+                     'task confirm %s' % task_id, actor, now])
+
+    def _reverse_serial_moves(self, task_id: Any) -> int:
+        """任务冲销：序列主档位置回退 + 追加 adjust 反向事件（不删原记录）。"""
+        if not self._table_exists('serial_transactions') \
+                or not self._table_exists('serial_numbers'):
+            return 0
+        rows = self.ds.query(
+            "SELECT serial_id, line_id, location_to_id, batch_from_id, "
+            "usage_to, quality_to FROM serial_transactions "
+            "WHERE doc_type = ? AND doc_id = ? AND txn_type = 'transfer_in' "
+            'ORDER BY id', [EXEC_DOC_TYPE, task_id])
+        now = _now()
+        reversed_count = 0
+        for row in rows:
+            serial_id = row.get('serial_id')
+            line_id = row.get('line_id')
+            if self.ds.query(
+                    "SELECT 1 FROM serial_transactions WHERE serial_id = ? "
+                    "AND txn_type = 'adjust' AND doc_type = ? AND doc_id = ? "
+                    'AND line_id = ?',
+                    [serial_id, EXEC_DOC_TYPE, task_id, line_id]):
+                continue
+            outs = self.ds.query(
+                "SELECT location_from_id FROM serial_transactions "
+                "WHERE serial_id = ? AND txn_type = 'transfer_out' "
+                'AND doc_type = ? AND doc_id = ? AND line_id = ? '
+                'ORDER BY id LIMIT 1',
+                [serial_id, EXEC_DOC_TYPE, task_id, line_id])
+            origin = outs[0].get('location_from_id') if outs else None
+            self.ds.execute(
+                'INSERT INTO serial_transactions (serial_id, txn_type, '
+                'txn_date, location_from_id, location_to_id, '
+                'batch_from_id, batch_to_id, usage_from, usage_to, '
+                'quality_from, quality_to, doc_type, doc_id, line_id, '
+                'remark, created_at) '
+                'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                [serial_id, 'adjust', now, row.get('location_to_id'), origin,
+                 row.get('batch_from_id'), row.get('batch_from_id'),
+                 row.get('usage_to'), row.get('usage_to'),
+                 row.get('quality_to'), row.get('quality_to'),
+                 EXEC_DOC_TYPE, task_id, line_id,
+                 'task reversal %s' % task_id, now])
+            if not _blank(origin):
+                self.ds.execute(
+                    'UPDATE serial_numbers SET current_location_id = ?, '
+                    'updated_at = ? WHERE id = ?', [origin, now, serial_id])
+            reversed_count += 1
+        return reversed_count
 
     def _table_exists(self, name: str) -> bool:
         try:

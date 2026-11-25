@@ -10,12 +10,13 @@ import pytest
 from meta.services.case_service import CaseError, CaseService
 from meta.services.inventory_guard_service import InventoryError
 from meta.services.work_execution_service import WorkExecutionService
-from meta.tests.inventory_test_doubles import LOCATION_ID, MemDS
+from meta.tests.inventory_test_doubles import BATCH_ID, LOCATION_ID, MemDS
 from meta.tests.shared.work_execution_fixtures import (
     CASE_MISMATCH_ID, EXCEPTION_TASK_ID, INSPECTION_TASK_ID,
     OPEN_EXCEPTION_ID, TO_LOCATION_ID, add_case_row, add_non_move_task,
     add_open_exception, add_work_area_for_task, build_task_exception_case_db,
-    exception_state, first_exception_id, set_case_type_sources)
+    enable_serial_tracking, exception_state, first_exception_id,
+    serial_txn_count, set_case_type_sources, set_serial_location)
 
 
 def _setup():
@@ -242,3 +243,64 @@ def test_registry_recovered_after_clear():
     codes = registered_action_codes('WMS_TASK_EXCEPTION')
     assert 'adjust_qty' in codes
     assert 'use_as_is' in codes
+
+
+# ----------------------------------------------------------------------
+# A8 缺口补齐：序列台账 / 序列位置 / 批次一致性
+# ----------------------------------------------------------------------
+SERIAL_LINES = [{'seq': 1, 'qty': 2,
+                 'serial_nos': ['SN-EXC-1', 'SN-EXC-2']}]
+
+
+def test_a8_move_serial_ledger_and_location():
+    """A8：移动确认后序列主档改位置，且只写一次 transfer_out/in 台账。"""
+    conn, ds = _setup()
+    enable_serial_tracking(conn)
+    result = _confirm(ds, 'tok-serial', lines=SERIAL_LINES)
+    assert result['task_status'] == 'in_progress'
+
+    locations = [row[0] for row in conn.execute(
+        'SELECT current_location_id FROM serial_numbers ORDER BY id')]
+    assert locations == [TO_LOCATION_ID, TO_LOCATION_ID]
+    assert serial_txn_count(conn, EXCEPTION_TASK_ID) == 4
+
+    replay = _confirm(ds, 'tok-serial', lines=SERIAL_LINES)
+    assert replay['idempotent_replay'] is True
+    assert serial_txn_count(conn, EXCEPTION_TASK_ID) == 4
+
+
+def test_a8_serial_location_mismatch_rejected():
+    """A8：序列当前位置与任务源库位不一致时拒绝确认。"""
+    conn, ds = _setup()
+    serial_ids = enable_serial_tracking(conn)
+    set_serial_location(conn, serial_ids[0], TO_LOCATION_ID)
+    with pytest.raises(InventoryError) as error:
+        _confirm(ds, 'tok-serial-bad', lines=SERIAL_LINES)
+    assert error.value.code == 'TASK_SERIAL_LOCATION_MISMATCH'
+
+
+def test_a8_batch_mismatch_rejected():
+    """A8：确认行批次与 WT 快照不一致时拒绝（不能借确认改批次）。"""
+    conn, ds = _setup()
+    with pytest.raises(InventoryError) as error:
+        _confirm(ds, 'tok-batch-bad',
+                 lines=[{'seq': 1, 'qty': 2, 'batch_id': BATCH_ID + 999}])
+    assert error.value.code == 'TASK_BATCH_MISMATCH'
+
+
+def test_a8_serial_reversal_restores_location():
+    """A8：冲销后序列位置回退到源库位，并追加 adjust 反向台账。"""
+    conn, ds = _setup()
+    enable_serial_tracking(conn)
+    _confirm(ds, 'tok-serial-rev', lines=SERIAL_LINES)
+    result = WorkExecutionService(ds).reverse_task(
+        EXCEPTION_TASK_ID, {'reason': 'test reversal'}, 'tester')
+    assert result['serial_reversed'] == 2
+    locations = [row[0] for row in conn.execute(
+        'SELECT current_location_id FROM serial_numbers ORDER BY id')]
+    assert locations == [LOCATION_ID, LOCATION_ID]
+    adjust = conn.execute(
+        "SELECT COUNT(*) FROM serial_transactions WHERE txn_type = 'adjust' "
+        'AND doc_type = ? AND doc_id = ?',
+        ['warehouse_task', EXCEPTION_TASK_ID]).fetchone()[0]
+    assert adjust == 2

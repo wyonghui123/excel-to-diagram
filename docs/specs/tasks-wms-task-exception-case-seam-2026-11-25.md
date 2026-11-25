@@ -33,8 +33,10 @@ python -m meta.tools.schema_lint
 | ✅ B4-8 | A13：`wms_inspection` 确认必须有 inspection 回链 | `_confirm_inspection` 前置校验（`TASK_INSPECTION_REF_MISSING`） | `test_a13_inspection_missing_doc_ref_rejected` |
 | ✅ B4-9 | EX-C1/C2：非升级处置不得携带 `case_id` | `_write_exception` 前置校验（`TASK_EXCEPTION_CASE_NOT_ALLOWED`） | `test_exc_case_id_only_for_escalation` |
 | ✅ B4-10 | 执行器注册以注册表内容判重，`clear_registry()` 后可恢复 | `quality_case_executors.ensure_registered` / `task_exception.register_task_exception_executors` | `test_registry_recovered_after_clear` |
+| ✅ B4-11 | A8 批次 / 序列号：移动确认写 `serial_transactions`（transfer_out/in）并改主档位置；冲销回退位置 + adjust 反向事件；散货行批次一致性校验 | `WorkExecutionService._assert_serials` / `_write_serial_moves` / `_reverse_serial_moves` / `_move_contents` | `test_a8_move_serial_ledger_and_location` / `..._serial_location_mismatch_rejected` / `..._serial_reversal_restores_location` / `..._batch_mismatch_rejected` |
+| ✅ B4-12 | v374 已对开发库 `meta/architecture.db` 执行并 verify PASS；重跑 `[SKIP]` 幂等 | `python meta/migrations/v374__wms_task_exception_case_type.py` | `[NEW]` → `[SKIP]`，两次 verify PASS |
 
-> 补充后 `test_task_exception_case.py` 12 passed；回归 non_move 14 / work_execution 18 / case_executors 10 / case_actions 12 / quality_inspection 19 / delivery_discrepancy 10 全绿；schema_lint 全绿。
+> 补充后 `test_task_exception_case.py` 16 passed；回归 non_move 14 / work_execution 18 / case_executors 10 / case_actions 12 / quality_inspection 19 / delivery_discrepancy 10 全绿；schema_lint 全绿。
 
 ## 待批准项
 

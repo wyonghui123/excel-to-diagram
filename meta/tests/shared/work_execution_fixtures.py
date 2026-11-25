@@ -817,6 +817,44 @@ def first_exception_id(conn, task_id=EXCEPTION_TASK_ID):
     return row[0] if row else None
 
 
+def set_serial_location(conn, serial_id, location_id):
+    conn.execute(
+        'UPDATE serial_numbers SET current_location_id = ? WHERE id = ?',
+        [location_id, serial_id])
+    conn.commit()
+
+
+def enable_serial_tracking(conn, item_id=ITEM_ID,
+                           serial_nos=('SN-EXC-1', 'SN-EXC-2'),
+                           location_id=LOCATION_ID):
+    """开启物料序列追踪并建序列主档（A8 序列台账测试）。"""
+    create_tables(conn, ['serial_numbers', 'serial_transactions'])
+    columns = [row[1] for row in conn.execute('PRAGMA table_info(items)')]
+    if 'serial_tracked' not in columns:
+        conn.execute('ALTER TABLE items ADD COLUMN serial_tracked INTEGER '
+                     'DEFAULT 0')
+    conn.execute('UPDATE items SET serial_tracked = 1 WHERE id = ?', [item_id])
+    ids = []
+    for serial_no in serial_nos:
+        cursor = conn.execute(
+            'INSERT INTO serial_numbers (serial_no, item_id, org_id, batch_id, '
+            'current_location_id, usage_status, quality_status, source_type, '
+            "created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'in_stores', "
+            "'unrestricted', 'opening', datetime('now'), datetime('now'))",
+            [serial_no, item_id, ORG_ID, BATCH_ID, location_id])
+        ids.append(cursor.lastrowid)
+    conn.commit()
+    return ids
+
+
+def serial_txn_count(conn, doc_id=None):
+    if doc_id is None:
+        return conn.execute('SELECT COUNT(*) FROM serial_transactions').fetchone()[0]
+    return conn.execute(
+        "SELECT COUNT(*) FROM serial_transactions WHERE doc_type = "
+        "'warehouse_task' AND doc_id = ?", [doc_id]).fetchone()[0]
+
+
 WORK_AREA_EXC_ID = 9301
 WAREHOUSE_EXC_ID = 9401
 

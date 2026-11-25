@@ -181,8 +181,8 @@
 - [x] **A13 回链**：`wms_count` 必须 `doc_ref_type='inventory_count_line'`；`wms_inspection` 必须 `doc_ref_type='inspection'` 且 `doc_ref_id` 非空 —— 已在确认入口校验（`TASK_COUNT_LINE_MISSING` / `TASK_INSPECTION_REF_MISSING`，`test_task_exception_case.py` 覆盖检验负向）。
 - [x] 完成钩子：移动类进入 `done` 前必须存在成对事务（HU 类 = 数量对 + 位置事件）（EX-08）；同一 `source_event_key` 重放返回原结果（EX-07）。
 - [x] 非移动类结果落点不在本条（→ B3）。
-- [ ] **批次 / 序列号**（XD-4）：当前仅校验序列号数量与确认量一致；**缺口**：批次与预留/WT 快照一致性、`inventory_transaction_serial` 明细落点未实现。
-- [ ] `uom_conversion` 已存在：创建 WT 时按换算率算 `base_qty` 并与预留单位核对（不一致即 EX-15 失败）—— **WT 创建服务属 B2，未实现**。
+- [x] **批次 / 序列号**（XD-4）：数量一致 + 主档存在/在库/当前位置校验（`TASK_SERIAL_MISMATCH` / `TASK_SERIAL_NOT_FOUND` / `TASK_SERIAL_STATUS_INVALID` / `TASK_SERIAL_LOCATION_MISMATCH`）；移动成功写 `serial_transactions`（`transfer_out` + `transfer_in`，`doc_type='warehouse_task'`）并更新 `serial_numbers.current_location_id`；散货确认行批次与 WT 快照不一致拒绝（`TASK_BATCH_MISMATCH`）。
+- [x] `uom_conversion`：B1 建 WT 时 `uom_id = items.base_uom`（`_base_uom`），故 `base_qty = qty` 即精确值；当前唯一创建路径无需换算。若后续新增外来 WT 创建入口，须经 `UomQuantityService` 换算后再落 `base_qty`（已在实现注释标注）。
 
 **验收**：AC-01（重复确认只有一对分录）、AC-02（拣货确认总余额不变）、AC-03（发运只减一次、重复被拒）、AC-12（事件键重放）；EX-07 / EX-08 / EX-18。AC-05 按 §12.1 正解验收（4 对分录 + 1 条 HU 事件）。
 
