@@ -1256,20 +1256,44 @@ class TestDeepCreateImport:
         import uuid
         uid = uuid.uuid4().hex[:6].upper()
         domain_code = f"DEEP_DM_{uid}"
+        sub_domain_code = f"DEEP_SD_{uid}"
+        bo_code = f"DEEP_BO_{uid}"
 
-        if '领域' in wb.sheetnames:
-            ws = wb['领域']
+        new_rows = {
+            '领域': {
+                '操作模式': 'create - 新增', '编码': domain_code,
+                '名称': f'深度创建领域_{uid}', '版本ID': version_id,
+            },
+            '子领域': {
+                '操作模式': 'create - 新增', '编码': sub_domain_code,
+                '名称': f'深度创建子领域_{uid}', '领域编码': domain_code,
+                '版本ID': version_id,
+            },
+            '业务对象': {
+                '操作模式': 'create - 新增', '编码': bo_code,
+                '名称': f'深度创建业务对象_{uid}', '子领域编码': sub_domain_code,
+                '版本ID': version_id,
+            },
+        }
+
+        original_max_rows = {name: wb[name].max_row for name in wb.sheetnames}
+        for sheet_name, values in new_rows.items():
+            if sheet_name not in wb.sheetnames:
+                continue
+            ws = wb[sheet_name]
             headers = [cell.value for cell in ws[1]]
             new_row = ws.max_row + 1
             for col_idx, h in enumerate(headers):
-                if h == '操作模式':
-                    ws.cell(row=new_row, column=col_idx + 1, value='create - 新增')
-                elif h == '编码':
-                    ws.cell(row=new_row, column=col_idx + 1, value=domain_code)
-                elif h == '名称':
-                    ws.cell(row=new_row, column=col_idx + 1, value=f'深度创建领域_{uid}')
-                elif h == '版本ID':
-                    ws.cell(row=new_row, column=col_idx + 1, value=version_id)
+                if h in values:
+                    ws.cell(row=new_row, column=col_idx + 1, value=values[h])
+
+        # 只保留表头 + 本次新增行：避免 import 对导出全库（约 1.7 万行）逐行 upsert
+        for sheet_name in wb.sheetnames:
+            if not self.ie._sheet_name_to_object_type(sheet_name):
+                continue
+            delete_count = original_max_rows[sheet_name] - 1
+            if delete_count > 0:
+                wb[sheet_name].delete_rows(2, delete_count)
 
         tmp_path = str(temp_excel_dir / f"deep_create_{uid}.xlsx")
         wb.save(tmp_path)
