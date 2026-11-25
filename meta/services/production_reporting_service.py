@@ -1,0 +1,667 @@
+# -*- coding: utf-8 -*-
+"""生产报工服务（D1 / D2）。
+
+依据: docs/specs/spec-wms-work-execution-d1-d6-2026-11-26.md §1.3 / §2（D1/D2）
+
+口径:
+  · 三量事实源 = `production_task_outputs`（按产出行）；`production_tasks` 存
+    聚合投影，`recompute_header` 必须零漂移（SOT-E9）。
+  · 入库回链唯一方式：`source_doc_type='production_task_output'` +
+    `source_line_id=output_line_id`（G6），禁止另建关联表。
+  · 成品序列号写 `serial_transactions`（G3，复用 A8 表），条数必须等于合格量。
+  · 推拉分账：`supply_type='pull'` 由报工触发倒冲 `ISSUE_TO_WO`；`push` 不自动领料。
+  · 工序 `qty_confirmed` 由本服务按 `production_tasks.qty_good` 重算写回（投影）。
+"""
+import json
+from datetime import datetime
+from typing import Any, Dict, List, Optional
+
+from meta.core.feature_flags import is_enabled
+from meta.services.inventory_guard_service import InventoryError
+from meta.services.inventory_posting_service import InventoryPostingService
+
+FEATURE_FLAG = 'ENABLE_WMS_WORK_EXECUTION'
+HEADER_TABLE = 'production_tasks'
+OUTPUT_TABLE = 'production_task_outputs'
+OPERATION_TABLE = 'work_order_operations'
+DEF_OUTPUT_TABLE = 'work_definition_operation_outputs'
+DEF_OPERATION_TABLE = 'work_definition_operations'
+REQUIREMENT_TABLE = 'work_definition_item_requirements'
+EVENT_TABLE = 'task_events'
+RCV_DOC_TYPE = 'production_task_output'
+ISSUE_DOC_TYPE = 'production_task'
+
+
+def _now() -> str:
+    return datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+
+
+def _blank(value: Any) -> bool:
+    return value is None or (isinstance(value, str) and not value.strip())
+
+
+def _num(value: Any) -> float:
+    if value in (None, ''):
+        return 0.0
+    return float(value)
+
+
+class ProductionReportingService:
+    """生产任务创建与报工（三量 / 入库 / 倒冲 / 序列 / 投影）。"""
+
+    def __init__(self, data_source):
+        self.ds = data_source
+        self.posting = InventoryPostingService(data_source)
+
+    # ------------------------------------------------------------------
+    # 任务事实创建
+    # ------------------------------------------------------------------
+    def create_production_task(self, task_id: Any, operation_id: Any,
+                               resource_id: Any = None,
+                               resource_group_id: Any = None,
+                               inspection_id: Any = None,
+                               actor: Optional[str] = None) -> Dict[str, Any]:
+        """建 `production_tasks` 头并快照 `work_definition.batch_policy`。"""
+        with self.ds.transaction():
+            return self._create_production_task(
+                task_id, operation_id, resource_id, resource_group_id,
+                inspection_id, actor)
+
+    def _create_production_task(self, task_id, operation_id, resource_id,
+                                resource_group_id, inspection_id,
+                                actor) -> Dict[str, Any]:
+        task = self._load_task(task_id)
+        if _blank(task.get('task_kind')) and not is_enabled(FEATURE_FLAG):
+            raise InventoryError('TASK_FEATURE_DISABLED',
+                                 '作业层未启用，不能创建生产任务',
+                                 {'task_id': task_id})
+        if task.get('task_kind') not in (None, '', 'production_operation'):
+            raise InventoryError(
+                'PRODUCTION_KIND_INVALID', '非生产工序任务不能建生产事实',
+                {'task_id': task_id, 'task_kind': task.get('task_kind')})
+        operation = self._load_operation(operation_id)
+        batch_policy = self._definition_batch_policy(operation)
+        if self._header(task_id):
+            raise InventoryError('PRODUCTION_TASK_EXISTS', '生产任务事实已存在',
+                                 {'task_id': task_id})
+        self.ds.execute(
+            'INSERT INTO %s (task_id, operation_id, batch_policy, qty_good, '
+            'qty_rejected, qty_scrapped, resource_id, resource_group_id, '
+            'inspection_id, created_at) '
+            "VALUES (?, ?, ?, 0, 0, 0, ?, ?, ?, ?)" % HEADER_TABLE,
+            [task_id, operation_id, batch_policy, resource_id,
+             resource_group_id if not _blank(resource_group_id)
+             else operation.get('resource_group_id'),
+             inspection_id, _now()])
+        self._link_operation(task_id, operation_id)
+        return self._header(task_id)
+
+    # ------------------------------------------------------------------
+    # 报工
+    # ------------------------------------------------------------------
+    def report(self, task_id: Any, payload: Optional[Dict[str, Any]] = None,
+               actor: Optional[str] = None) -> Dict[str, Any]:
+        with self.ds.transaction():
+            return self._report(task_id, payload or {}, actor)
+
+    def _report(self, task_id: Any, payload: Dict[str, Any],
+                actor: Optional[str]) -> Dict[str, Any]:
+        client_token = str(payload.get('client_token') or '').strip()
+        if not client_token:
+            raise InventoryError('TASK_TOKEN_REQUIRED', '报工缺少 client_token',
+                                 {'task_id': task_id})
+        header = self._header(task_id)
+        if header is None:
+            raise InventoryError('PRODUCTION_TASK_NOT_FOUND',
+                                 '生产任务事实不存在，请先建任务',
+                                 {'task_id': task_id})
+        task = self._load_task(task_id)
+        if not _blank(task.get('task_kind')) and not is_enabled(FEATURE_FLAG):
+            raise InventoryError('TASK_FEATURE_DISABLED',
+                                 '作业层未启用，不能报工',
+                                 {'task_id': task_id})
+        if self._event_posted(task_id, client_token):
+            return self._summary(task_id, client_token)
+
+        operation = self._load_operation(header.get('operation_id'))
+        lines = payload.get('lines') or []
+        if not lines:
+            raise InventoryError('TASK_LINE_REQUIRED', '报工至少需要一行',
+                                 {'task_id': task_id})
+
+        disposition = payload.get('disposition') or header.get('disposition')
+        header_scrap_reason = payload.get('scrap_reason_code') \
+            or header.get('scrap_reason_code')
+        org_id = payload.get('org_id')
+
+        output_ids: List[Any] = []
+        for index, line in enumerate(lines, start=1):
+            output_line_id = line.get('output_line_id')
+            if _blank(output_line_id):
+                raise InventoryError(
+                    'PRODUCTION_OUTPUT_REQUIRED', '报工行必须指定产出定义行',
+                    {'seq': index})
+            definition_output = self._definition_output(operation,
+                                                        output_line_id)
+            qty_good = _num(line.get('qty_good'))
+            qty_rejected = _num(line.get('qty_rejected'))
+            qty_scrapped = _num(line.get('qty_scrapped'))
+            if min(qty_good, qty_rejected, qty_scrapped) < 0:
+                raise InventoryError('PRODUCTION_QTY_INVALID',
+                                     '三量不能为负', {'seq': index})
+            if qty_good + qty_rejected + qty_scrapped <= 0:
+                raise InventoryError('PRODUCTION_QTY_INVALID',
+                                     '报工数量必须大于 0', {'seq': index})
+            scrap_reason = line.get('scrap_reason_code') or header_scrap_reason
+            if qty_scrapped > 0 and _blank(scrap_reason):
+                raise InventoryError(
+                    'PRODUCTION_SCRAP_REASON_REQUIRED',
+                    '报废数量 > 0 必须提供报废原因码',
+                    {'seq': index, 'qty_scrapped': qty_scrapped})
+            if (disposition == 'rework' and qty_rejected > 0
+                    and _blank(line.get('to_batch_id'))
+                    and _blank(line.get('to_batch_no'))):
+                raise InventoryError(
+                    'PRODUCTION_REWORK_BATCH_REQUIRED',
+                    '处置=返工必须指定回用目标批',
+                    {'seq': index, 'qty_rejected': qty_rejected})
+
+            uom_id = (line.get('uom_id') or definition_output.get('qty_uom_id')
+                      or payload.get('uom_id'))
+            item_id = definition_output.get('item_id') or line.get('item_id')
+            batch_id = self._resolve_batch(
+                header, operation, line, definition_output, index, org_id,
+                payload)
+            cursor = self.ds.execute(
+                'INSERT INTO %s (task_id, output_line_id, item_id, uom_id, '
+                'batch_id, qty_good, qty_rejected, qty_scrapped, '
+                'scrap_reason_code, created_at) '
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)" % OUTPUT_TABLE,
+                [task_id, output_line_id, item_id, uom_id, batch_id,
+                 qty_good, qty_rejected, qty_scrapped, scrap_reason, _now()])
+            output_ids.append(cursor.lastrowid)
+
+            if qty_good > 0:
+                self._post_receipt(
+                    task_id, cursor.lastrowid, output_line_id, line,
+                    definition_output, item_id, uom_id, batch_id, qty_good,
+                    client_token, org_id, actor)
+            if disposition == 'rework' and qty_rejected > 0:
+                self._post_rework(
+                    task_id, cursor.lastrowid, output_line_id, line,
+                    item_id, uom_id, qty_rejected, client_token, org_id, actor)
+
+        self._post_backflush(header, operation, payload, lines, client_token,
+                             org_id, actor)
+
+        if not _blank(header_scrap_reason):
+            self.ds.execute(
+                'UPDATE %s SET scrap_reason_code = ? WHERE task_id = ?'
+                % HEADER_TABLE, [header_scrap_reason, task_id])
+        if not _blank(disposition):
+            self.ds.execute(
+                'UPDATE %s SET disposition = ? WHERE task_id = ?'
+                % HEADER_TABLE, [disposition, task_id])
+        totals = self.recompute_header(task_id)
+        self.recompute_operation_qty(header.get('operation_id'))
+        self._write_event(task_id, client_token, payload, totals, output_ids,
+                          actor)
+        self._advance_task(task_id, payload, totals)
+        return self._summary(task_id, client_token, totals,
+                             len(output_ids))
+
+    # ------------------------------------------------------------------
+    # 投影重算
+    # ------------------------------------------------------------------
+    def recompute_header(self, task_id: Any) -> Dict[str, float]:
+        """按明细重算 `production_tasks` 三量（零漂移断言入口）。"""
+        rows = self.ds.query(
+            'SELECT COALESCE(SUM(qty_good), 0) AS g, '
+            'COALESCE(SUM(qty_rejected), 0) AS r, '
+            'COALESCE(SUM(qty_scrapped), 0) AS s FROM %s WHERE task_id = ?'
+            % OUTPUT_TABLE, [task_id])
+        totals = {'qty_good': 0.0, 'qty_rejected': 0.0, 'qty_scrapped': 0.0}
+        if rows:
+            totals = {'qty_good': round(_num(rows[0]['g']), 6),
+                      'qty_rejected': round(_num(rows[0]['r']), 6),
+                      'qty_scrapped': round(_num(rows[0]['s']), 6)}
+        self.ds.execute(
+            'UPDATE %s SET qty_good = ?, qty_rejected = ?, qty_scrapped = ? '
+            'WHERE task_id = ?' % HEADER_TABLE,
+            [totals['qty_good'], totals['qty_rejected'],
+             totals['qty_scrapped'], task_id])
+        return totals
+
+    def recompute_operation_qty(self, operation_id: Any) -> float:
+        """`work_order_operations.qty_confirmed` = 生产任务合格量合计（投影）。"""
+        if _blank(operation_id):
+            return 0.0
+        rows = self.ds.query(
+            'SELECT COALESCE(SUM(qty_good), 0) AS q FROM %s WHERE operation_id = ?'
+            % HEADER_TABLE, [operation_id])
+        total = round(_num(rows[0]['q']) if rows else 0.0, 6)
+        self.ds.execute(
+            'UPDATE %s SET qty_confirmed = ?, updated_at = ? WHERE id = ?'
+            % OPERATION_TABLE, [total, _now(), operation_id])
+        return total
+
+    # ------------------------------------------------------------------
+    # 过账
+    # ------------------------------------------------------------------
+    def _post_receipt(self, task_id, output_row_id, output_line_id, line,
+                      definition_output, item_id, uom_id, batch_id, qty,
+                      client_token, org_id, actor) -> List[Any]:
+        location_id = line.get('location_id') or None
+        if _blank(location_id):
+            raise InventoryError('PRODUCTION_LOCATION_REQUIRED',
+                                 '完工入库缺少库位',
+                                 {'output_line_id': output_line_id})
+        entry = {
+            'org_id': org_id or line.get('org_id'),
+            'location_id': location_id,
+            'item_id': item_id,
+            'uom_id': uom_id,
+            'qty': qty,
+            'batch_id': batch_id,
+            'stock_status': line.get('stock_status') or 'unrestricted',
+            'transaction_type': 'RCV_WO',
+            'direction': 'in',
+            'source_line_id': output_line_id,
+        }
+        result = self.posting.post(
+            [entry],
+            {'source_doc_type': RCV_DOC_TYPE,
+             'source_doc_id': output_row_id,
+             'source_event_key': client_token,
+             'created_by': actor})
+        if result.get('skipped'):
+            raise InventoryError('INV_POSTING_DISABLED',
+                                 '库存过账开关已关闭，无法报工',
+                                 {'task_id': task_id})
+        txn_ids = [txn['id'] for txn in result.get('transactions') or []]
+        self._write_serials(output_row_id, output_line_id, item_id, uom_id,
+                            batch_id, qty, line, txn_ids, location_id,
+                            org_id or entry['org_id'], actor)
+        return txn_ids
+
+    def _post_rework(self, task_id, output_row_id, output_line_id, line,
+                     item_id, uom_id, qty, client_token, org_id, actor):
+        """返工回用：必须落目标批并产生事务（G2，禁止只改状态）。"""
+        target_batch = line.get('to_batch_id')
+        if _blank(target_batch):
+            target_batch = self._ensure_batch(
+                line.get('to_batch_no') or 'RW-%s-%s' % (task_id, output_line_id),
+                item_id, org_id)
+        location_id = line.get('location_id')
+        if _blank(location_id):
+            raise InventoryError('PRODUCTION_LOCATION_REQUIRED',
+                                 '返工回用缺少库位',
+                                 {'output_line_id': output_line_id})
+        entry = {
+            'org_id': org_id or line.get('org_id'),
+            'location_id': location_id,
+            'item_id': item_id,
+            'uom_id': uom_id,
+            'qty': qty,
+            'batch_id': target_batch,
+            'stock_status': line.get('stock_status') or 'unrestricted',
+            'transaction_type': 'RCV_WO',
+            'direction': 'in',
+            'source_line_id': output_line_id,
+        }
+        result = self.posting.post(
+            [entry],
+            {'source_doc_type': RCV_DOC_TYPE,
+             'source_doc_id': output_row_id,
+             'source_event_key': client_token,
+             'created_by': actor})
+        if result.get('skipped'):
+            raise InventoryError('INV_POSTING_DISABLED',
+                                 '库存过账开关已关闭，无法报工',
+                                 {'task_id': task_id})
+
+    def _post_backflush(self, header, operation, payload, lines, client_token,
+                        org_id, actor) -> List[Any]:
+        """pull 拉式倒冲：报工触发 ISSUE_TO_WO；push 一律不自动领料。"""
+        definition_id = operation.get('work_definition_id')
+        if _blank(definition_id) or not self._table_exists(REQUIREMENT_TABLE):
+            return []
+        rows = self.ds.query(
+            'SELECT * FROM %s WHERE definition_id = ? '
+            "AND supply_type = 'pull'" % REQUIREMENT_TABLE, [definition_id])
+        if not rows:
+            return []
+        total_good = sum(_num(line.get('qty_good')) for line in lines)
+        if total_good <= 0:
+            return []
+        operation_seq = operation.get('seq')
+        entries: List[Dict[str, Any]] = []
+        for req in rows:
+            if req.get('operation_seq') not in (None, '', operation_seq):
+                continue
+            qty = round(_num(req.get('qty_per')) * total_good, 6)
+            if qty <= 0:
+                continue
+            location_id = payload.get('line_side_location_id') \
+                or payload.get('location_id')
+            if _blank(location_id):
+                raise InventoryError(
+                    'PRODUCTION_LOCATION_REQUIRED',
+                    '倒冲缺少线边库位（line_side_location_id）',
+                    {'requirement_id': req.get('id')})
+            entries.append({
+                'org_id': org_id or payload.get('org_id'),
+                'location_id': location_id,
+                'item_id': req.get('item_id'),
+                'uom_id': req.get('uom_id'),
+                'qty': qty,
+                'batch_id': payload.get('consumed_batch_id'),
+                'stock_status': payload.get('consumed_stock_status')
+                or 'unrestricted',
+                'transaction_type': 'ISSUE_TO_WO',
+                'direction': 'out',
+                'source_line_id': req.get('id'),
+            })
+        if not entries:
+            return []
+        result = self.posting.post(
+            entries,
+            {'source_doc_type': ISSUE_DOC_TYPE,
+             'source_doc_id': header.get('task_id'),
+             'source_event_key': client_token,
+             'created_by': actor})
+        if result.get('skipped'):
+            raise InventoryError('INV_POSTING_DISABLED',
+                                 '库存过账开关已关闭，无法倒冲',
+                                 {'task_id': header.get('task_id')})
+        return [txn['id'] for txn in result.get('transactions') or []]
+
+    # ------------------------------------------------------------------
+    # 序列号（G3）
+    # ------------------------------------------------------------------
+    def _write_serials(self, output_row_id, output_line_id, item_id, uom_id,
+                       batch_id, qty, line, txn_ids, location_id, org_id,
+                       actor) -> None:
+        serials = line.get('serials') or []
+        tracked = self._serial_tracked(item_id)
+        if not tracked:
+            return
+        if len(serials) != int(qty):
+            raise InventoryError(
+                'PRODUCTION_SERIAL_COUNT_MISMATCH',
+                '成品序列号条数必须等于合格量',
+                {'output_line_id': output_line_id, 'qty_good': qty,
+                 'serials': len(serials)})
+        if not serials or not self._table_exists('serial_transactions'):
+            return
+        txn_id = txn_ids[0] if txn_ids else None
+        now = _now()
+        for ref in serials:
+            serial_id = self._ensure_serial(
+                ref, item_id, org_id, batch_id, location_id)
+            self.ds.execute(
+                'INSERT INTO serial_transactions (serial_id, '
+                'inventory_transaction_id, txn_type, txn_date, org_to_id, '
+                'location_to_id, batch_to_id, usage_to, quality_to, doc_type, '
+                'doc_id, line_id, created_by, created_at) '
+                "VALUES (?, ?, 'receive', ?, ?, ?, ?, 'in_stores', "
+                "'unrestricted', ?, ?, ?, ?, ?)",
+                [serial_id, txn_id, now, org_id, location_id, batch_id,
+                 RCV_DOC_TYPE, output_row_id, output_line_id, actor, now])
+
+    def _serial_tracked(self, item_id: Any) -> bool:
+        if _blank(item_id) or not self._column_exists('items', 'serial_tracked'):
+            return False
+        rows = self.ds.query('SELECT serial_tracked FROM items WHERE id = ?',
+                             [item_id])
+        return bool(rows and rows[0].get('serial_tracked'))
+
+    def _ensure_serial(self, ref: Any, item_id, org_id, batch_id,
+                       location_id) -> Any:
+        serial_no = ref.get('serial_no') if isinstance(ref, dict) else ref
+        serial_no = str(serial_no or '').strip()
+        if not serial_no:
+            raise InventoryError('PRODUCTION_SERIAL_INVALID',
+                                 '序列号不能为空',
+                                 {'item_id': item_id})
+        rows = self.ds.query(
+            'SELECT id FROM serial_numbers WHERE item_id = ? AND org_id = ? '
+            'AND serial_no = ?', [item_id, org_id, serial_no])
+        if rows:
+            return rows[0]['id']
+        now = _now()
+        cursor = self.ds.execute(
+            'INSERT INTO serial_numbers (serial_no, item_id, org_id, batch_id, '
+            'current_location_id, usage_status, quality_status, source_type, '
+            "created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'in_stores', "
+            "'unrestricted', 'produced', ?, ?)",
+            [serial_no, item_id, org_id, batch_id, location_id, now, now])
+        return cursor.lastrowid
+
+    # ------------------------------------------------------------------
+    # 批次（J5）
+    # ------------------------------------------------------------------
+    def _resolve_batch(self, header, operation, line, definition_output, index,
+                       org_id, payload) -> Any:
+        policy = str(header.get('batch_policy') or 'own_each')
+        if policy == 'none':
+            return None
+        if not _blank(line.get('batch_id')):
+            return line.get('batch_id')
+        if policy == 'same_number_as_primary':
+            cached = payload.get('__primary_batch_id')
+            if not _blank(cached):
+                return cached
+            rows = self.ds.query(
+                'SELECT o.batch_id FROM %s o JOIN %s d '
+                'ON d.id = o.output_line_id '
+                'WHERE o.task_id = ? AND d.is_primary = 1 AND o.batch_id IS NOT NULL '
+                'LIMIT 1' % (OUTPUT_TABLE, DEF_OUTPUT_TABLE),
+                [header.get('task_id')])
+            if rows:
+                payload['__primary_batch_id'] = rows[0]['batch_id']
+                return rows[0]['batch_id']
+            batch_id = self._ensure_batch(
+                line.get('batch_no') or '%s-PRIMARY' % header.get('task_id'),
+                definition_output.get('item_id'), org_id)
+            payload['__primary_batch_id'] = batch_id
+            return batch_id
+        # own_each：每行独立批次
+        return self._ensure_batch(
+            line.get('batch_no')
+            or '%s-%s-%s' % (header.get('task_id'), definition_output.get('id'),
+                             index),
+            definition_output.get('item_id'), org_id)
+
+    def _ensure_batch(self, batch_no: Any, item_id: Any,
+                      org_id: Any) -> Any:
+        if _blank(batch_no):
+            raise InventoryError('PRODUCTION_BATCH_REQUIRED',
+                                 '批次策略要求生成批次号',
+                                 {'item_id': item_id})
+        if _blank(item_id):
+            raise InventoryError('PRODUCTION_ITEM_REQUIRED',
+                                 '缺少产出物料', {'batch_no': batch_no})
+        if _blank(org_id):
+            raise InventoryError('PRODUCTION_ORG_REQUIRED',
+                                 '生成批次需要 org_id',
+                                 {'batch_no': batch_no})
+        rows = self.ds.query(
+            'SELECT id FROM batches WHERE item_id = ? AND org_id = ? '
+            'AND batch_no = ?', [item_id, org_id, batch_no])
+        if rows:
+            return rows[0]['id']
+        now = _now()
+        cursor = self.ds.execute(
+            'INSERT INTO batches (batch_no, item_id, org_id, quality_status, '
+            "created_at, updated_at) VALUES (?, ?, ?, 'unrestricted', ?, ?)",
+            [batch_no, item_id, org_id, now, now])
+        return cursor.lastrowid
+
+    # ------------------------------------------------------------------
+    # 读取 / 校验
+    # ------------------------------------------------------------------
+    def _load_task(self, task_id: Any) -> Dict[str, Any]:
+        rows = self.ds.query('SELECT * FROM tasks WHERE id = ?', [task_id])
+        if not rows:
+            raise InventoryError('TASK_NOT_FOUND', '任务不存在',
+                                 {'task_id': task_id})
+        return rows[0]
+
+    def _header(self, task_id: Any) -> Optional[Dict[str, Any]]:
+        if _blank(task_id) or not self._table_exists(HEADER_TABLE):
+            return None
+        rows = self.ds.query('SELECT * FROM %s WHERE task_id = ?' % HEADER_TABLE,
+                             [task_id])
+        return rows[0] if rows else None
+
+    def _load_operation(self, operation_id: Any) -> Dict[str, Any]:
+        if _blank(operation_id):
+            raise InventoryError('PRODUCTION_OPERATION_REQUIRED',
+                                 '生产任务必须关联工序（G4）',
+                                 {'operation_id': operation_id})
+        rows = self.ds.query('SELECT * FROM %s WHERE id = ?' % OPERATION_TABLE,
+                             [operation_id])
+        if not rows:
+            raise InventoryError('PRODUCTION_OPERATION_NOT_FOUND', '工序不存在',
+                                 {'operation_id': operation_id})
+        return rows[0]
+
+    def _definition_batch_policy(self, operation: Dict[str, Any]) -> str:
+        definition_id = operation.get('work_definition_id')
+        if _blank(definition_id) \
+                or not self._column_exists('work_definitions', 'batch_policy'):
+            return 'own_each'
+        rows = self.ds.query(
+            'SELECT batch_policy FROM work_definitions WHERE id = ?',
+            [definition_id])
+        if rows and not _blank(rows[0].get('batch_policy')):
+            return str(rows[0]['batch_policy'])
+        return 'own_each'
+
+    def _definition_output(self, operation: Dict[str, Any],
+                           output_line_id: Any) -> Dict[str, Any]:
+        if not self._table_exists(DEF_OUTPUT_TABLE):
+            raise InventoryError('PRODUCTION_OUTPUT_REQUIRED',
+                                 '产出定义表不存在',
+                                 {'output_line_id': output_line_id})
+        rows = self.ds.query(
+            'SELECT * FROM %s WHERE id = ?' % DEF_OUTPUT_TABLE,
+            [output_line_id])
+        if not rows:
+            raise InventoryError('PRODUCTION_OUTPUT_NOT_FOUND',
+                                 '产出定义行不存在',
+                                 {'output_line_id': output_line_id})
+        output = rows[0]
+        if not self._output_belongs_to_operation(output, operation):
+            raise InventoryError(
+                'PRODUCTION_OUTPUT_OPERATION_MISMATCH',
+                '产出定义行不属于该工序',
+                {'output_line_id': output_line_id,
+                 'operation_id': operation.get('id')})
+        return output
+
+    def _output_belongs_to_operation(self, output, operation) -> bool:
+        op_id = output.get('operation_id')
+        if _blank(op_id):
+            return False
+        if str(op_id) == str(operation.get('work_definition_operation_id')):
+            return True
+        definition_id = operation.get('work_definition_id')
+        if _blank(definition_id) or not self._table_exists(DEF_OPERATION_TABLE):
+            return False
+        rows = self.ds.query(
+            'SELECT 1 FROM %s WHERE id = ? AND definition_id = ? LIMIT 1'
+            % DEF_OPERATION_TABLE, [op_id, definition_id])
+        return bool(rows)
+
+    def _link_operation(self, task_id: Any, operation_id: Any) -> None:
+        self.ds.execute(
+            'UPDATE tasks SET line_refs = ? WHERE id = ?',
+            [json.dumps([int(operation_id)]), task_id])
+
+    # ------------------------------------------------------------------
+    # 事件 / 结果
+    # ------------------------------------------------------------------
+    def _event_posted(self, task_id: Any, client_token: str) -> bool:
+        if not self._table_exists(EVENT_TABLE):
+            return False
+        rows = self.ds.query(
+            "SELECT 1 FROM task_events WHERE task_id = ? "
+            "AND event_type = 'production_report' AND doc_ref = ? LIMIT 1",
+            [task_id, client_token])
+        return bool(rows)
+
+    def _write_event(self, task_id: Any, client_token: str,
+                     payload: Dict[str, Any], totals: Dict[str, float],
+                     output_ids: List[Any], actor: Optional[str]) -> None:
+        if not self._table_exists(EVENT_TABLE):
+            return
+        now = _now()
+        snapshot = {
+            'client_token': client_token,
+            'result_profile': 'operation_qty',
+            'totals': totals,
+            'output_ids': output_ids,
+            'disposition': payload.get('disposition'),
+        }
+        self.ds.execute(
+            'INSERT INTO %s (task_id, event_type, from_status, to_status, '
+            'actor, payload, doc_ref, occurred_at, created_at) '
+            "VALUES (?, 'production_report', NULL, NULL, ?, ?, ?, ?, ?)"
+            % EVENT_TABLE,
+            [task_id, actor,
+             json.dumps(snapshot, ensure_ascii=False, default=str),
+             client_token, now, now])
+
+    def _advance_task(self, task_id: Any, payload: Dict[str, Any],
+                      totals: Dict[str, float]) -> None:
+        status = 'done' if payload.get('complete') else 'in_progress'
+        now = _now()
+        if status == 'done':
+            self.ds.execute(
+                'UPDATE tasks SET status = ?, started_at = COALESCE(started_at, ?), '
+                'finished_at = ?, updated_at = ? WHERE id = ?',
+                [status, now, now, now, task_id])
+        else:
+            self.ds.execute(
+                'UPDATE tasks SET status = ?, started_at = COALESCE(started_at, ?), '
+                'updated_at = ? WHERE id = ?', [status, now, now, task_id])
+
+    def _summary(self, task_id: Any, client_token: Any,
+                 totals: Optional[Dict[str, float]] = None,
+                 output_count: int = 0) -> Dict[str, Any]:
+        return {
+            'task_id': task_id,
+            'client_token': client_token,
+            'totals': totals or self._aggregate(task_id),
+            'output_count': output_count,
+        }
+
+    def _aggregate(self, task_id: Any) -> Dict[str, float]:
+        if _blank(task_id):
+            return {'qty_good': 0.0, 'qty_rejected': 0.0, 'qty_scrapped': 0.0}
+        rows = self.ds.query(
+            'SELECT COALESCE(SUM(qty_good), 0) AS g, '
+            'COALESCE(SUM(qty_rejected), 0) AS r, '
+            'COALESCE(SUM(qty_scrapped), 0) AS s FROM %s WHERE task_id = ?'
+            % OUTPUT_TABLE, [task_id])
+        row = rows[0] if rows else {}
+        return {'qty_good': round(_num(row.get('g')), 6),
+                'qty_rejected': round(_num(row.get('r')), 6),
+                'qty_scrapped': round(_num(row.get('s')), 6)}
+
+    # ------------------------------------------------------------------
+    def _table_exists(self, name: str) -> bool:
+        try:
+            self.ds.query('SELECT 1 FROM %s WHERE 1 = 0' % name, [])
+        except Exception:  # noqa: BLE001
+            return False
+        return True
+
+    def _column_exists(self, table: str, column: str) -> bool:
+        try:
+            self.ds.query('SELECT %s FROM %s WHERE 1 = 0' % (column, table), [])
+        except Exception:  # noqa: BLE001
+            return False
+        return True

@@ -226,7 +226,7 @@
 | B2 | 派工包动作与执行人继承 `[反推]` ✅ | P1.5 | 已落地 `meta/services/task_group_service.py`：`release / assign / start / close / cancel` 五动作（yaml 同口径）+ `released_at` / `closed_at`；执行人 `resolve_executor` 读时按 EX-09（task > group）解析，创建/派工**不复制**组值（W-09）；`close` 不动任务；assign 校验 EX-24（作业区同组织 + 挂仓上级位置）与 S1（transport_trip 不写执行资源） | AC-08（`v_task_group_progress` 读时聚合，`test_task_group_service.py` 15 通过）；任务执行人留空仍取组默认 |
 | B3 | 非移动类结果落点 `[反推]` ✅ | P1.5 | 已落地 `v373`（`category` CHECK 扩 5 值 + `STS_OUT/STS_IN` 种子）与 `WorkExecutionService` 按 `result_profile` 分发：`wms_pack` 0 事务 0 WT 仅写 `task_events` 结果行；`wms_count` 回写盘点行、差异走 `ADJ_INCREASE / ADJ_DECREASE`；`wms_inspection` 状态变更写 `STS_OUT / STS_IN` 对；`acceptance` 结论写 `equipment_installation.commission_result`；`vas_operation` 按 `inventory_effect`（none/repack 0 事务，consume_produce `ISSUE_TO_WO / RCV_WO`） | AC-06 / AC-10 / AC-11；EX-13；`test_non_move_execution.py` 14 通过；AC-07 归 P2（`STS_*`） |
 | B4 | 异常升级与案接缝 `[反推]` ✅ | P1.5 | 已落地 `v374`（`WMS_TASK_EXCEPTION`：`domain=quality`、`source_object_types=['task_exception']`、`allowed_action_codes` 6 值）+ `meta/services/case_executors/task_exception.py`（复用 quality 处置动作 + `adjust_qty` 差异过账，`source_doc_type='case_action'`）+ `WorkExecutionService.confirm_task / escalate_exception`（事务外预取号、异常↔案双向互指、复用未关闭案、显式 case_id 来源校验）；`quality_case_executors.ensure_registered` 参数化按案类型注册 | AC-13（现场闭环 0 案）、AC-14（双向互指 + 一次过账 + `case_action` 回链）、AC-15（重复升级复用案）；EX-19/20/21/22；`test_task_exception_case.py` 7 通过，回归 14 + 18 + 10 + 12 通过，schema_lint 全绿 |
-| B5 | Pack 结果落点 | P2 | 包装类型 / 尺寸 / 毛重可查；依赖 P2 `packaging_profile`；不写库存事务、不挂 WT | 结果可查；0 事务 / 0 WT |
+| ⏭ B5 | Pack 结果落点（**登记，不实现**） | P2（主数据册） | 归主数据册 P2：`pack_spec` / `pack_spec_line`（层级×数量×容器，SOT-E26）；本册不建表、不写库存事务、不挂 WT | 待主数据册交付后按 UOM/层级校验；本册无代码产物 |
 
 ---
 
@@ -251,12 +251,12 @@
 
 | ID | 任务 | 要点 | 验收 |
 |---|---|---|---|
-| D1 | `production_task` 建表 | §2.6 字段；`resource_id` 保留，**工作中心一律 `resource_group_id`**（XD-1，全库已无 `work_center_id`）；前置：`work_order_operation.qty_confirmed` 改为本表聚合投影；**报工明细按 output 行**（`output_type=product/co_product/by_product` 已存在，TS-6）；批次策略 `own_each`（默认）/ `same_number_as_primary` / `none` 落 `work_definition`，任务创建时快照（V-2 已研究，见研究 §2.10） | 三量 = output 行合计且可重算；无 `work_center_id`；同号跨物料合法（`batches` 唯一键 `(item_id, org_id, batch_no)`）；入库回链 `source_doc_type='production_task_output'` + `source_line_id=output_line_id`（G6）；成品 `RCV_WO` 落 `inventory_transaction_serial`（G3）；每笔入库可反查 output 行 |
-| D2 | 生产报工 | `qty_good / qty_rejected / qty_scrapped` 分开 + `scrap_reason_code` + `disposition`；`qty_confirmed` 由本表聚合（SOT-E9）；工序投影仍走 `operation_status_projection.recompute()`（XD-6）；**推拉分账**：`supply_type=pull` 由报工触发倒冲 `ISSUE_TO_WO`，`push` 才生成领料任务；混合工艺（recipe 段 + 装配段）同工单可运行 | 累计=明细重算；`ISSUE_TO_WO / RCV_WO` 成对；pull 不产生独立领料任务；`disposition=rework` 必须写目标批 + 事务（G2）；工艺参数采集落 `measurement_record`，P2 前不建参数表（G1） |
-| D3 | `service_visit` 上门 | profile 行启用；`wo_pair`；备件 `ISSUE_TO_WO`，不产生 MOVE | 备件账正确；0 WT |
-| D4 | `data_collection` + 检验强制采集 | 结果写 `measurement_record`（SOT-E10）；任务不复制检验结论 | 回链检验行；无结论副本 |
-| D5 | 资产作业 | `asset_task`（1:1：`equipment_id` / from-to 位置与保管人 / `asset_action`）；**资产不写库存数量事务** | 位置/保管人事实唯一；0 `inventory_transaction` |
-| D6 | 任务依赖与路径优化（**A14 并入**） | `task_dependency` 支持 `finish_to_start`；P1 只用 kind 规则 + `group_seq`；依赖落地后再评估 `warehouse_task.sequence_no`（W-03，默认不加）；P3 `operation_dependency` 启用时只**换 deps 物化源**（图→任务），不改任务表 | 依赖门控正确；P1 无 `sequence_no` 列；换源不改表 |
+| ✅ D1 | `production_task` 建表 | 已落地：`production_task.yaml` + `production_task_output.yaml` + `work_definition.batch_policy`（v377）；服务 `production_reporting_service.create_production_task`（快照批次策略）/ `recompute_operation_qty`（投影）；`resource_group_id`，无 `work_center_id` | ✅ 三量 = output 行合计且可重算（`recompute_header` 零漂移）；无 `work_center_id`；入库回链 `source_doc_type='production_task_output'` + `source_line_id=output_line_id`（G6）；成品序列落 `serial_transactions`（G3，J4）；用例 `test_d1_*` 3 例 |
+| ✅ D2 | 生产报工 | 已落地：三量分列 + `scrap_reason_code` + `disposition`；`pull` 报工自动倒冲 `ISSUE_TO_WO`，`push` 不自动领料；`wo_pair` 任务禁止走通用确认（`TASK_USE_PRODUCTION_REPORTING`）；批次策略 own_each/same_number_as_primary/none | ✅ `test_d2_*` 4 例 + 守卫 1 例：报废原因必填、返工必写目标批且过账、pull 倒冲 2×10、序列号条数校验并落 `serial_transactions` |
+| ✅ D3 | `service_visit` 上门 | 已落地：`RESULT_LANDING['service_result']='_confirm_service_visit'`；备件只写 `ISSUE_TO_WO`；`v378` 幂等启用 profile；无 WT | ✅ 备件账正确；`warehouse_tasks` 0；同 token 重放不重复出账（`test_d3_*` 2 例） |
+| ✅ D4 | `data_collection` + 检验强制采集 | 已落地：`_confirm_measurement` 写 `measurement_records`（`source='INSPECTION'`、`source_ref='inspection_line:<id>'`）；`inspection_line` 无读数 → `TASK_MEASUREMENT_REQUIRED`；`inspection` 改状态仍走 STS 对 | ✅ 回链检验行；任务不复制结论；`test_d4_*` 3 例（采集 / 强制采集 / STS 回归） |
+| ✅ D5 | 资产作业 | 已落地：`asset_task.yaml` + `asset_task_service.confirm`（更新 `equipment.location_id` / `retired`）；1:1；**不写库存事务、不建 WT** | ✅ 位置/保管人事实唯一；`inventory_transactions` 0；缺事实行 → `ASSET_TASK_NOT_FOUND`（`test_d5_*` 2 例） |
+| ✅ D6 | 任务依赖与路径优化（**A14 并入**） | 已落地：`task_dependency.yaml` + `task_dependency_service`（自环/环路校验、FS 物化到 `tasks.deps`、`can_start` 门控）；P2 只物化 FS；**未加** `warehouse_task.sequence_no`（W-03）；P3 换源不改表 | ✅ `test_d6_*` 2 例：FS 物化 = `[{task_id, when:'done'}]`、前置未完成不可开始、环路被拒、`warehouse_tasks` 无 `sequence_no` |
 
 ---
 

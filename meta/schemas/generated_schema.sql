@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-11-25 23:49:44.867217
+-- 生成时间: 2026-11-26 06:53:46.321979
 
 -- 地址: 结构化地址库（支持对象）：国家 / 省 / 市 / 区 / 街道 / 门牌 / 邮编分列 + 格式化全文；只被引用，不承载用途 / 角色
 CREATE TABLE IF NOT EXISTS addresses (
@@ -135,6 +135,19 @@ CREATE TABLE IF NOT EXISTS asset_financial_links (
     uid TEXT(40),
     FOREIGN KEY (equipment_id) REFERENCES equipment(id),
     FOREIGN KEY (legal_entity_org_id) REFERENCES org_legal_entity(id)
+)
+
+-- 资产作业任务: 资产作业（移动/安装/拆卸/保管人变更/退役）的任务事实（1:1 扩展 task）
+CREATE TABLE IF NOT EXISTS asset_tasks (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    task_id INTEGER UNIQUE NOT NULL,
+    equipment_id INTEGER NOT NULL,
+    asset_action VARCHAR(20) NOT NULL CHECK (asset_action IN ('move', 'install', 'uninstall', 'custodian_change', 'retire')),
+    from_location_id INTEGER,
+    to_location_id INTEGER,
+    from_custodian VARCHAR(200),
+    to_custodian VARCHAR(200),
+    created_at DATETIME NOT NULL
 )
 
 -- 附件: 平台级附件内容，1 行 = 1 个不可变文件；业务对象经 attachment_links 多态挂接。
@@ -3936,6 +3949,37 @@ CREATE TABLE IF NOT EXISTS process_instructions (
     FOREIGN KEY (resource_id) REFERENCES resources(id)
 )
 
+-- 生产任务事实: 生产工序任务的报工头（三量 / 报废原因 / 处置 / 资源与检验回链）
+CREATE TABLE IF NOT EXISTS production_tasks (
+    task_id INTEGER UNIQUE NOT NULL,
+    operation_id INTEGER NOT NULL,
+    batch_policy VARCHAR(20) NOT NULL DEFAULT 'own_each' CHECK (batch_policy IN ('own_each', 'same_number_as_primary', 'none')),
+    scrap_reason_code VARCHAR(40),
+    disposition VARCHAR(20) CHECK (disposition IN ('scrap', 'rework', 'reverse_to_ready')),
+    resource_id INTEGER,
+    resource_group_id INTEGER,
+    inspection_id INTEGER,
+    qty_good REAL NOT NULL DEFAULT 0,
+    qty_rejected REAL NOT NULL DEFAULT 0,
+    qty_scrapped REAL NOT NULL DEFAULT 0,
+    created_at DATETIME NOT NULL
+)
+
+-- 生产报工明细: 按产出行记录的三量明细（合格 / 返工 / 报废）与批次
+CREATE TABLE IF NOT EXISTS production_task_outputs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    task_id INTEGER NOT NULL,
+    output_line_id INTEGER NOT NULL,
+    item_id INTEGER NOT NULL,
+    uom_id INTEGER NOT NULL,
+    batch_id INTEGER,
+    qty_good REAL NOT NULL DEFAULT 0,
+    qty_rejected REAL NOT NULL DEFAULT 0,
+    qty_scrapped REAL NOT NULL DEFAULT 0,
+    scrap_reason_code VARCHAR(40),
+    created_at DATETIME NOT NULL
+)
+
 -- 生产版本: 生产版本——物料 + 工厂 ↔ BOM + 工艺路线 + 有效期 + 批量区间 + 优先级
 CREATE TABLE IF NOT EXISTS production_versions (
     created_by VARCHAR(200),
@@ -5851,6 +5895,17 @@ CREATE TABLE IF NOT EXISTS tasks (
     uid TEXT(40)
 )
 
+-- 任务依赖: 执行层任务依赖边（FS/SS/FF/SF + lag）；P2 物化 FS 到 tasks.deps
+CREATE TABLE IF NOT EXISTS task_dependencies (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    predecessor_task_id INTEGER NOT NULL,
+    successor_task_id INTEGER NOT NULL,
+    dependency_type VARCHAR(10) NOT NULL DEFAULT 'FS' CHECK (dependency_type IN ('FS', 'SS', 'FF', 'SF')),
+    lag_minutes INTEGER NOT NULL DEFAULT 0,
+    created_at DATETIME NOT NULL,
+    updated_at DATETIME NOT NULL
+)
+
 -- 任务事件: 任务生命周期事件账（append-only，不可删；≈ OCED 底座；兼 hold/release）
 CREATE TABLE IF NOT EXISTS task_events (
     id VARCHAR(200) PRIMARY KEY,
@@ -6834,6 +6889,7 @@ CREATE TABLE IF NOT EXISTS work_definitions (
     base_qty REAL,
     base_uom_id INTEGER,
     batch_qty REAL,
+    batch_policy VARCHAR(20) NOT NULL DEFAULT 'own_each' CHECK (batch_policy IN ('own_each', 'same_number_as_primary', 'none')),
     valid_from DATETIME,
     valid_to DATETIME,
     created_at DATETIME,
@@ -7367,6 +7423,11 @@ CREATE UNIQUE INDEX IF NOT EXISTS uk_afl ON asset_financial_links(tenant_id, equ
 CREATE INDEX IF NOT EXISTS ix_afl_external ON asset_financial_links(external_system, external_asset_id)
 CREATE INDEX IF NOT EXISTS idx_asset_financial_links_tenant ON asset_financial_links(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_asset_financial_links_uid ON asset_financial_links(uid)
+
+-- Indexes for 资产作业任务
+CREATE UNIQUE INDEX IF NOT EXISTS uq_asset_tasks_task ON asset_tasks(task_id)
+CREATE INDEX IF NOT EXISTS idx_asset_tasks_equipment ON asset_tasks(equipment_id)
+CREATE INDEX IF NOT EXISTS idx_asset_tasks_to_location ON asset_tasks(to_location_id)
 
 -- Indexes for 附件
 CREATE INDEX IF NOT EXISTS idx_attachments_tenant ON attachments(tenant_id)
@@ -8421,6 +8482,16 @@ CREATE INDEX IF NOT EXISTS idx_process_instruction_kind ON process_instructions(
 CREATE INDEX IF NOT EXISTS idx_process_instructions_title ON process_instructions(title)
 CREATE INDEX IF NOT EXISTS idx_process_instructions_tenant ON process_instructions(tenant_id)
 
+-- Indexes for 生产任务事实
+CREATE UNIQUE INDEX IF NOT EXISTS uq_production_tasks_task ON production_tasks(task_id)
+CREATE INDEX IF NOT EXISTS idx_production_tasks_operation ON production_tasks(operation_id)
+CREATE INDEX IF NOT EXISTS idx_production_tasks_resource_group ON production_tasks(resource_group_id)
+
+-- Indexes for 生产报工明细
+CREATE UNIQUE INDEX IF NOT EXISTS uq_production_task_outputs_line ON production_task_outputs(task_id, output_line_id)
+CREATE INDEX IF NOT EXISTS idx_production_task_outputs_task ON production_task_outputs(task_id)
+CREATE INDEX IF NOT EXISTS idx_production_task_outputs_line ON production_task_outputs(output_line_id)
+
 -- Indexes for 生产版本
 CREATE INDEX IF NOT EXISTS idx_production_versions_item_id ON production_versions(item_id)
 CREATE INDEX IF NOT EXISTS idx_production_versions_org_id ON production_versions(org_id)
@@ -8959,6 +9030,10 @@ CREATE INDEX IF NOT EXISTS idx_tasks_group_seq ON tasks(group_id, group_seq)
 CREATE UNIQUE INDEX IF NOT EXISTS uq_tasks_origin_key ON tasks(tenant_id, origin_key)
 CREATE INDEX IF NOT EXISTS idx_tasks_tenant ON tasks(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_tasks_uid ON tasks(uid)
+
+-- Indexes for 任务依赖
+CREATE UNIQUE INDEX IF NOT EXISTS uq_task_dependencies_edge ON task_dependencies(predecessor_task_id, successor_task_id)
+CREATE INDEX IF NOT EXISTS idx_task_dependencies_successor ON task_dependencies(successor_task_id)
 
 -- Indexes for 任务事件
 CREATE INDEX IF NOT EXISTS idx_task_events_task ON task_events(task_id, occurred_at)

@@ -57,10 +57,10 @@ PROFILE_POSTING = {
 RESULT_LANDING = {
     'none': None,
     'count_variance': '_confirm_count',
-    'measurement': '_confirm_inspection',
+    'measurement': '_confirm_measurement',
     'acceptance_result': '_confirm_acceptance',
     'operation_qty': '_confirm_vas',
-    'service_result': None,  # P2
+    'service_result': '_confirm_service_visit',
 }
 
 #: 验收结论落点：doc_ref_type -> (表, 结论列, 备注列, 时间列)
@@ -155,6 +155,14 @@ class WorkExecutionService:
         # EX-23：WT 派工区必须与源/目标库位同仓
         if wt is not None:
             self._assert_work_area_warehouse(wt, task_id)
+
+        # D2：wo_pair + operation_qty（生产工序）必须经 ProductionReportingService
+        if (profile.get('transaction_profile') or '') == 'wo_pair' \
+                and (profile.get('result_profile') or '') == 'operation_qty':
+            raise InventoryError(
+                'TASK_USE_PRODUCTION_REPORTING',
+                '生产工序任务请使用生产报工服务（D2），不走通用确认',
+                {'task_id': task_id, 'task_kind': task.get('task_kind')})
 
         # 1. 幂等：同一事件键已有分录 -> 返回首次结果的投影
         if self._event_posted(task_id, client_token):
@@ -569,6 +577,137 @@ class WorkExecutionService:
                                  {'task_id': task_id})
         return [txn['id'] for txn in result.get('transactions') or []]
 
+    #: 测量主体类型（measurement_records.subject_type CHECK 白名单内）
+    MEASURE_SUBJECT_TYPE = 'ITEM'
+    #: 测量来源（measurement_records.source CHECK 白名单内）
+    MEASURE_SOURCE = 'INSPECTION'
+
+    def _confirm_measurement(self, task: Dict[str, Any], task_id: Any,
+                             payload: Dict[str, Any],
+                             lines: List[Dict[str, Any]], client_token: str,
+                             actor: Optional[str]) -> List[Any]:
+        """D4：采集/检验结果写 `measurement_records`（SOT-E10）。
+
+        `inspection` 仍可附带库存状态变更（STS 对，既有行为不回归）；
+        `inspection_line`（data_collection）必须提供采集值，任务不复制检验结论。
+        """
+        doc_ref_type = (task.get('doc_ref_type') or '').strip()
+        doc_ref_id = task.get('doc_ref_id')
+        if doc_ref_type == 'inspection_line':
+            if _blank(doc_ref_id):
+                raise InventoryError(
+                    'TASK_MEASUREMENT_REF_MISSING',
+                    '采集确认缺少回链（inspection_line + doc_ref_id）',
+                    {'task_id': task_id, 'doc_ref_type': doc_ref_type,
+                     'doc_ref_id': doc_ref_id})
+            measurements = payload.get('measurements') or []
+            if not measurements:
+                raise InventoryError(
+                    'TASK_MEASUREMENT_REQUIRED',
+                    '数据采集必须提供 measurement 读数',
+                    {'task_id': task_id, 'doc_ref_id': doc_ref_id})
+            return self._write_measurements(
+                task_id, doc_ref_type, doc_ref_id, measurements,
+                client_token, actor)
+        # inspection（A13）：保留既有回链校验错误码与状态事务行为
+        txn_ids: List[Any] = []
+        if not _blank(doc_ref_id) and payload.get('measurements'):
+            txn_ids = self._write_measurements(
+                task_id, doc_ref_type or 'inspection', doc_ref_id,
+                payload.get('measurements') or [], client_token, actor)
+        return txn_ids + self._confirm_inspection(
+            task, task_id, payload, lines, client_token, actor)
+
+    def _write_measurements(self, task_id: Any, doc_ref_type: str,
+                            doc_ref_id: Any, measurements: List[Dict[str, Any]],
+                            client_token: str,
+                            actor: Optional[str]) -> List[Any]:
+        if not self._table_exists('measurement_records'):
+            raise InventoryError('TASK_MEASUREMENT_TABLE_MISSING',
+                                 'measurement_records 表不存在',
+                                 {'task_id': task_id})
+        now = _now()
+        source_ref = '%s:%s' % (doc_ref_type, doc_ref_id)
+        ids: List[Any] = []
+        for index, item in enumerate(measurements, start=1):
+            item_id = item.get('item_id')
+            if _blank(item_id):
+                raise InventoryError(
+                    'TASK_MEASUREMENT_SUBJECT_REQUIRED',
+                    '采集读数必须指定 item_id 作为观测主体',
+                    {'task_id': task_id, 'seq': index})
+            if _blank(item.get('measuring_point_id')) \
+                    and _blank(item.get('characteristic_id')):
+                raise InventoryError(
+                    'TASK_MEASUREMENT_POINT_REQUIRED',
+                    '采集读数必须指定测点或检验特性',
+                    {'task_id': task_id, 'seq': index})
+            observed_at = item.get('observed_at') or now
+            cursor = self.ds.execute(
+                'INSERT INTO measurement_records (subject_type, subject_id, '
+                'measuring_point_id, characteristic_id, value_num, value_text, '
+                'uom_id, observed_at, source, source_ref, entered_by, note, '
+                "created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'INSPECTION', ?, "
+                'NULL, ?, ?)',
+                [self.MEASURE_SUBJECT_TYPE, item_id,
+                 item.get('measuring_point_id'), item.get('characteristic_id'),
+                 item.get('value_num'), item.get('value_text'),
+                 item.get('uom_id'), observed_at, source_ref,
+                 item.get('note'), now])
+            ids.append(cursor.lastrowid)
+        return ids
+
+    def _confirm_service_visit(self, task: Dict[str, Any], task_id: Any,
+                               payload: Dict[str, Any],
+                               lines: List[Dict[str, Any]], client_token: str,
+                               actor: Optional[str]) -> List[Any]:
+        """D3：上门服务；备件只出账（ISSUE_TO_WO），0 warehouse_task、0 MOVE。"""
+        if (task.get('doc_ref_type') or '').strip() != 'work_order_operation' \
+                or _blank(task.get('doc_ref_id')):
+            raise InventoryError(
+                'TASK_SERVICE_REF_MISSING',
+                '上门服务必须有工单工序回链（doc_ref_type=work_order_operation）',
+                {'task_id': task_id,
+                 'doc_ref_type': task.get('doc_ref_type'),
+                 'doc_ref_id': task.get('doc_ref_id')})
+        entries: List[Dict[str, Any]] = []
+        for seq, line in enumerate(lines, start=1):
+            item_id = line.get('item_id')
+            qty = float(line.get('qty') or 0)
+            if _blank(item_id) or qty <= 0:
+                continue  # 非备件行（工时/里程等）不产账
+            location_id = line.get('location_id') or payload.get('location_id')
+            if _blank(location_id):
+                raise InventoryError(
+                    'TASK_LOCATION_REQUIRED', '备件出库缺少库位',
+                    {'task_id': task_id, 'seq': seq})
+            entries.append({
+                'transaction_date': payload.get('transaction_date'),
+                'org_id': (self._resolve_org(location_id)
+                           or payload.get('org_id') or line.get('org_id')),
+                'location_id': location_id,
+                'item_id': item_id,
+                'uom_id': line.get('uom_id') or payload.get('uom_id'),
+                'qty': qty,
+                'batch_id': line.get('batch_id') or payload.get('batch_id'),
+                'stock_status': line.get('stock_status') or 'unrestricted',
+                'transaction_type': 'ISSUE_TO_WO',
+                'direction': 'out',
+                'source_line_id': seq,
+            })
+        if not entries:
+            return []
+        result = self.posting.post(
+            entries,
+            {'source_doc_type': EXEC_DOC_TYPE,
+             'source_doc_id': task_id,
+             'source_event_key': client_token,
+             'created_by': actor})
+        if result.get('skipped'):
+            raise InventoryError('INV_POSTING_DISABLED', '库存过账开关已关闭，无法确认',
+                                 {'task_id': task_id})
+        return [txn['id'] for txn in result.get('transactions') or []]
+
     def _confirm_inspection(self, task: Dict[str, Any], task_id: Any,
                             payload: Dict[str, Any],
                             lines: List[Dict[str, Any]], client_token: str,
@@ -617,7 +756,8 @@ class WorkExecutionService:
             {'source_doc_type': EXEC_DOC_TYPE,
              'source_doc_id': task_id,
              'source_event_key': client_token,
-             'created_by': actor})
+             'created_by': actor},
+            allow_non_unrestricted=True)
         if result.get('skipped'):
             raise InventoryError('INV_POSTING_DISABLED', '库存过账开关已关闭，无法确认',
                                  {'task_id': task_id})

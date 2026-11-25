@@ -1,0 +1,233 @@
+# 资产作业任务事实 (asset_task) — 作业层 P2（D5）
+# 依据: docs/specs/spec-wms-work-execution-d1-d6-2026-11-26.md §1.1 / §2（D5）
+#       docs/specs/research-asset-operations-2026-11-24.md（资产不写库存数量事务）
+# 边界:
+#   - 1:1 扩展 task；不存 status / org_id / warehouse_id（状态在 tasks）
+#   - 资产移动只更新 equipment.location_id（位置投影）；0 inventory_transaction、0 warehouse_task
+#   - 保管人用字符串快照（from/to），不建人员关联表
+
+id: asset_task
+name: 资产作业任务
+table_name: asset_tasks
+description: 资产作业（移动/安装/拆卸/保管人变更/退役）的任务事实（1:1 扩展 task）
+display_name_field: task_id
+aspects: []
+skip_generic_api: true
+
+semantics:
+  meaning: 资产作业任务事实
+  category: fact
+  business_key: [task_id]
+  display_name_field: task_id
+  aliases:
+    - 资产作业
+    - 资产移动任务
+    - Asset Task
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: task_id
+    name: 任务
+    type: integer
+    db_column: task_id
+    required: true
+    unique: true
+    description: 1:1 指向 tasks.id
+    semantics:
+      meaning: 任务主键（1:1）
+    ui:
+      widget: number
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+
+  - id: equipment_id
+    name: 设备
+    type: integer
+    db_column: equipment_id
+    required: true
+    description: 被作业设备（equipment 弱引用）
+    semantics:
+      meaning: 作业设备
+      filterable: true
+      filter_type: number
+      filter_label: 设备
+      filter_scope: local
+    ui:
+      widget: select
+      relation: equipment
+      multiple: false
+      fieldGroup: 基本信息
+      fieldGroupPosition: 20
+
+  - id: asset_action
+    name: 资产动作
+    type: string
+    db_column: asset_action
+    required: true
+    max_length: 20
+    description: move / install / uninstall / custodian_change / retire
+    enum_values:
+      - value: move
+        label: 移位
+        color: primary
+        is_initial: true
+      - value: install
+        label: 安装
+        color: success
+      - value: uninstall
+        label: 拆卸
+        color: warning
+      - value: custodian_change
+        label: 保管人变更
+        color: info
+      - value: retire
+        label: 退役
+        color: danger
+    value_help:
+      source:
+        type: enum
+        enum_type_id: asset_action
+        sort_by: sort_order
+      behavior:
+        validation: true
+        binding_strength: strict
+        multiple: false
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 资产作业动作
+      filterable: true
+      filter_type: enum
+      filter_label: 资产动作
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 作业
+      fieldGroupPosition: 10
+
+  - id: from_location_id
+    name: 原位置
+    type: integer
+    db_column: from_location_id
+    nullable: true
+    description: 原位置（location 弱引用）；快照
+    semantics:
+      meaning: 资产原位置
+    ui:
+      widget: select
+      relation: location
+      multiple: false
+      clearable: true
+      fieldGroup: 位置
+      fieldGroupPosition: 10
+
+  - id: to_location_id
+    name: 目标位置
+    type: integer
+    db_column: to_location_id
+    nullable: true
+    description: 目标位置（location 弱引用）；确认后写 equipment.location_id
+    semantics:
+      meaning: 资产目标位置
+      filterable: true
+      filter_type: number
+      filter_label: 目标位置
+      filter_scope: local
+    ui:
+      widget: select
+      relation: location
+      multiple: false
+      clearable: true
+      fieldGroup: 位置
+      fieldGroupPosition: 20
+
+  - id: from_custodian
+    name: 原保管人
+    type: string
+    db_column: from_custodian
+    nullable: true
+    max_length: 200
+    description: 原保管人（快照，不做关联）
+    semantics:
+      meaning: 原保管人
+    ui:
+      widget: input
+      fieldGroup: 位置
+      fieldGroupPosition: 30
+
+  - id: to_custodian
+    name: 目标保管人
+    type: string
+    db_column: to_custodian
+    nullable: true
+    max_length: 200
+    description: 目标保管人（快照，不做关联）
+    semantics:
+      meaning: 目标保管人
+    ui:
+      widget: input
+      fieldGroup: 位置
+      fieldGroupPosition: 40
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    required: true
+    description: 创建时间
+    semantics:
+      meaning: 创建时间
+      audit_field: true
+
+indexes:
+  - name: uq_asset_tasks_task
+    fields: [task_id]
+    unique: true
+    description: 1:1 约束
+  - name: idx_asset_tasks_equipment
+    fields: [equipment_id]
+    description: 按设备取作业
+  - name: idx_asset_tasks_to_location
+    fields: [to_location_id]
+    description: 按目标位置取作业
+
+ui_view_config:
+  list:
+    columns:
+      - field: task_id
+        label: 任务
+        width: 120
+      - field: equipment_id
+        label: 设备
+        width: 120
+      - field: asset_action
+        label: 资产动作
+        width: 120
+      - field: to_location_id
+        label: 目标位置
+        width: 120
+  form:
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [task_id, equipment_id]
+          - fields: [asset_action]
+      - title: 位置与保管人
+        columns:
+          - fields: [from_location_id, to_location_id]
+          - fields: [from_custodian, to_custodian]
+  detail:
+    tabs:
+      - title: 概览
+        fields: [id, task_id, equipment_id, asset_action, from_location_id,
+                 to_location_id, from_custodian, to_custodian, created_at]

@@ -1,0 +1,195 @@
+# -*- coding: utf-8 -*-
+"""资产作业服务（D5）。
+
+依据: docs/specs/spec-wms-work-execution-d1-d6-2026-11-26.md §2（D5）
+
+口径:
+  · `asset_tasks` 是资产的 1:1 作业事实；位置/保管人事实以本表为准。
+  · 确认只更新 `equipment.location_id` / `lifecycle_status`（位置与状态投影），
+    **不写 `inventory_transactions`、不建 `warehouse_tasks`**。
+  · 确认必须留结果行（`task_events`，doc_ref=client_token），幂等锚即该行。
+"""
+import json
+from datetime import datetime
+from typing import Any, Dict, Optional
+
+from meta.core.feature_flags import is_enabled
+from meta.services.inventory_guard_service import InventoryError
+
+ASSET_TABLE = 'asset_tasks'
+TASK_TABLE = 'tasks'
+EVENT_TABLE = 'task_events'
+EQUIPMENT_TABLE = 'equipment'
+FEATURE_FLAG = 'ENABLE_WMS_WORK_EXECUTION'
+CONFIRMABLE_STATUSES = ('ready', 'claimed', 'in_progress')
+
+
+def _now() -> str:
+    return datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+
+
+def _blank(value: Any) -> bool:
+    return value is None or (isinstance(value, str) and not value.strip())
+
+
+class AssetTaskService:
+    """资产作业确认（移位 / 安装 / 拆卸 / 保管人变更 / 退役）。"""
+
+    def __init__(self, data_source):
+        self.ds = data_source
+
+    def confirm(self, task_id: Any,
+                payload: Optional[Dict[str, Any]] = None,
+                actor: Optional[str] = None) -> Dict[str, Any]:
+        with self.ds.transaction():
+            return self._confirm(task_id, payload or {}, actor)
+
+    def _confirm(self, task_id: Any, payload: Dict[str, Any],
+                 actor: Optional[str]) -> Dict[str, Any]:
+        client_token = str(payload.get('client_token') or '').strip()
+        if not client_token:
+            raise InventoryError('TASK_TOKEN_REQUIRED', '确认缺少 client_token',
+                                 {'task_id': task_id})
+        task = self._load_task(task_id)
+        if not _blank(task.get('task_kind')) and not is_enabled(FEATURE_FLAG):
+            raise InventoryError('TASK_FEATURE_DISABLED',
+                                 '作业层未启用，不能执行作业类任务',
+                                 {'task_id': task_id})
+        if task.get('status') not in CONFIRMABLE_STATUSES:
+            raise InventoryError(
+                'TASK_STATUS_INVALID', '任务 %s 处于 %s，不可确认'
+                % (task_id, task.get('status')),
+                {'task_id': task_id, 'status': task.get('status')})
+
+        asset = self._load_asset(task_id)
+        if asset is None:
+            raise InventoryError('ASSET_TASK_NOT_FOUND',
+                                 '资产作业缺少 asset_tasks 事实行',
+                                 {'task_id': task_id})
+        # 资产作业无库存物理事实：存在 warehouse_task 即配置错误
+        if self._table_exists('warehouse_tasks'):
+            rows = self.ds.query(
+                'SELECT 1 FROM warehouse_tasks WHERE task_id = ? LIMIT 1',
+                [task_id])
+            if rows:
+                raise InventoryError('ASSET_WT_NOT_ALLOWED',
+                                     '资产作业不得挂 warehouse_task',
+                                     {'task_id': task_id})
+
+        if self._event_posted(task_id, client_token):
+            return self._summary(task_id, asset)
+
+        equipment = self._load_equipment(asset.get('equipment_id'))
+        if equipment is None:
+            raise InventoryError('ASSET_EQUIPMENT_NOT_FOUND', '设备不存在',
+                                 {'task_id': task_id,
+                                  'equipment_id': asset.get('equipment_id')})
+
+        prior_status = task.get('status')
+        self._apply_asset(asset, actor)
+        self._set_task_done(task_id)
+        self._write_event(task_id, prior_status, client_token, asset, actor)
+        return self._summary(task_id, asset)
+
+    # ------------------------------------------------------------------
+    def _load_task(self, task_id: Any) -> Dict[str, Any]:
+        rows = self.ds.query('SELECT * FROM tasks WHERE id = ?', [task_id])
+        if not rows:
+            raise InventoryError('TASK_NOT_FOUND', '任务不存在',
+                                 {'task_id': task_id})
+        return rows[0]
+
+    def _load_asset(self, task_id: Any) -> Optional[Dict[str, Any]]:
+        if not self._table_exists(ASSET_TABLE):
+            return None
+        rows = self.ds.query('SELECT * FROM %s WHERE task_id = ?' % ASSET_TABLE,
+                             [task_id])
+        return rows[0] if rows else None
+
+    def _load_equipment(self, equipment_id: Any) -> Optional[Dict[str, Any]]:
+        if _blank(equipment_id) or not self._table_exists(EQUIPMENT_TABLE):
+            return None
+        rows = self.ds.query('SELECT * FROM %s WHERE id = ?' % EQUIPMENT_TABLE,
+                             [equipment_id])
+        return rows[0] if rows else None
+
+    def _apply_asset(self, asset: Dict[str, Any],
+                     actor: Optional[str]) -> None:
+        """把资产作业结果投影到 equipment；不产生任何库存事务。"""
+        equipment_id = asset.get('equipment_id')
+        action = str(asset.get('asset_action') or '').strip()
+        updates = []
+        params = []
+        if action != 'retire' and not _blank(asset.get('to_location_id')):
+            updates.append('location_id = ?')
+            params.append(asset.get('to_location_id'))
+        if action == 'retire':
+            updates.append("lifecycle_status = 'RETIRED'")
+            if self._column_exists(EQUIPMENT_TABLE, 'retirement_date'):
+                updates.append('retirement_date = ?')
+                params.append(_now())
+        if updates:
+            params.append(equipment_id)
+            self.ds.execute(
+                'UPDATE %s SET %s WHERE id = ?'
+                % (EQUIPMENT_TABLE, ', '.join(updates)), params)
+
+    def _set_task_done(self, task_id: Any) -> None:
+        now = _now()
+        self.ds.execute(
+            'UPDATE tasks SET status = ?, started_at = COALESCE(started_at, ?), '
+            'finished_at = ?, updated_at = ? WHERE id = ?',
+            ['done', now, now, now, task_id])
+
+    def _event_posted(self, task_id: Any, client_token: str) -> bool:
+        if not self._table_exists(EVENT_TABLE):
+            return False
+        rows = self.ds.query(
+            "SELECT 1 FROM task_events WHERE task_id = ? "
+            "AND event_type = 'asset_confirm' AND doc_ref = ? LIMIT 1",
+            [task_id, client_token])
+        return bool(rows)
+
+    def _write_event(self, task_id: Any, from_status: Any, client_token: str,
+                     asset: Dict[str, Any], actor: Optional[str]) -> None:
+        if not self._table_exists(EVENT_TABLE):
+            return
+        now = _now()
+        snapshot = {
+            'client_token': client_token,
+            'asset_action': asset.get('asset_action'),
+            'equipment_id': asset.get('equipment_id'),
+            'to_location_id': asset.get('to_location_id'),
+            'to_custodian': asset.get('to_custodian'),
+        }
+        self.ds.execute(
+            'INSERT INTO %s (task_id, event_type, from_status, to_status, actor, '
+            'payload, doc_ref, occurred_at, created_at) '
+            "VALUES (?, 'asset_confirm', ?, 'done', ?, ?, ?, ?, ?)" % EVENT_TABLE,
+            [task_id, from_status, actor,
+             json.dumps(snapshot, ensure_ascii=False, default=str),
+             client_token, now, now])
+
+    def _summary(self, task_id: Any, asset: Dict[str, Any]) -> Dict[str, Any]:
+        return {
+            'task_id': task_id,
+            'task_status': 'done',
+            'asset_action': asset.get('asset_action'),
+            'equipment_id': asset.get('equipment_id'),
+            'to_location_id': asset.get('to_location_id'),
+            'inventory_transactions': 0,
+        }
+
+    def _table_exists(self, name: str) -> bool:
+        try:
+            self.ds.query('SELECT 1 FROM %s WHERE 1 = 0' % name, [])
+        except Exception:  # noqa: BLE001 - 缺表按不存在
+            return False
+        return True
+
+    def _column_exists(self, table: str, column: str) -> bool:
+        try:
+            self.ds.query('SELECT %s FROM %s WHERE 1 = 0' % (column, table), [])
+        except Exception:  # noqa: BLE001 - 缺列按不存在
+            return False
+        return True

@@ -389,6 +389,48 @@ fields:
       fieldGroup: 配方
       fieldGroupPosition: 110
 
+  # [D1 2026-11-26] 批次策略：创建生产任务时快照到 production_tasks.batch_policy
+  - id: batch_policy
+    name: 批次策略
+    type: string
+    db_column: batch_policy
+    required: true
+    default: own_each
+    max_length: 20
+    description: own_each（每件独立批次）/ same_number_as_primary（同主产出批次号）/ none（不建批次）
+    enum_values:
+      - value: own_each
+        label: 每件独立批次
+        color: primary
+        is_initial: true
+      - value: same_number_as_primary
+        label: 同主产出批次号
+        color: info
+      - value: none
+        label: 不建批次
+        color: warning
+    value_help:
+      source:
+        type: enum
+        enum_type_id: batch_policy
+        sort_by: sort_order
+      behavior:
+        validation: true
+        binding_strength: strict
+        multiple: false
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 产出批次策略（任务创建时快照）
+      filterable: true
+      filter_type: enum
+      filter_label: 批次策略
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 配方
+      fieldGroupPosition: 120
+
   - id: valid_from
     name: 有效期起
     type: date

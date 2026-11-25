@@ -1,0 +1,262 @@
+# 生产报工明细 (production_task_output) — 作业层 P2（D1/D2）
+# 依据: docs/specs/spec-wms-work-execution-d1-d6-2026-11-26.md §1.1 / §2（D1/D2）
+#       docs/specs/spec-wms-work-execution-impl-2026-11-23.md §2.6 / §12.8 G6
+# 边界:
+#   - 一行 = 一条 work_definition_operation_output（product / co_product / by_product）
+#   - 入库事务回链：source_doc_type='production_task_output'，source_line_id=output_line_id（G6）
+#   - 三量事实在明细行；production_tasks 的合计是聚合投影（SOT-E9）
+
+id: production_task_output
+name: 生产报工明细
+table_name: production_task_outputs
+description: 按产出行记录的三量明细（合格 / 返工 / 报废）与批次
+display_name_field: id
+aspects: []
+skip_generic_api: true
+
+semantics:
+  meaning: 生产报工明细行
+  category: fact
+  business_key: [task_id, output_line_id]
+  aliases:
+    - 报工明细
+    - 产出行报工
+    - Production Task Output
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: task_id
+    name: 生产任务
+    type: integer
+    db_column: task_id
+    required: true
+    description: production_tasks.task_id
+    semantics:
+      meaning: 所属生产任务
+      filterable: true
+      filter_type: number
+      filter_label: 任务
+      filter_scope: local
+    ui:
+      widget: number
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+
+  - id: output_line_id
+    name: 产出定义行
+    type: integer
+    db_column: output_line_id
+    required: true
+    description: work_definition_operation_outputs.id（product/co_product/by_product）
+    semantics:
+      meaning: 产出定义行
+      filterable: true
+      filter_type: number
+      filter_label: 产出定义行
+      filter_scope: local
+    ui:
+      widget: number
+      fieldGroup: 基本信息
+      fieldGroupPosition: 20
+
+  - id: item_id
+    name: 物料
+    type: integer
+    db_column: item_id
+    required: true
+    description: 产出物料（来自产出定义行，不重复定义）
+    semantics:
+      meaning: 产出物料
+    ui:
+      widget: select
+      relation: item
+      multiple: false
+      fieldGroup: 物料
+      fieldGroupPosition: 10
+
+  - id: uom_id
+    name: 单位
+    type: integer
+    db_column: uom_id
+    required: true
+    description: 数量单位
+    semantics:
+      meaning: 数量单位
+    ui:
+      widget: select
+      relation: uom
+      multiple: false
+      fieldGroup: 物料
+      fieldGroupPosition: 20
+
+  - id: batch_id
+    name: 批次
+    type: integer
+    db_column: batch_id
+    nullable: true
+    description: 入库批次；批次策略 batch_policy=none 时为空
+    semantics:
+      meaning: 产出批次
+      filterable: true
+      filter_type: number
+      filter_label: 批次
+      filter_scope: local
+    ui:
+      widget: select
+      relation: batch
+      multiple: false
+      clearable: true
+      fieldGroup: 物料
+      fieldGroupPosition: 30
+
+  - id: qty_good
+    name: 合格量
+    type: number
+    db_column: qty_good
+    required: true
+    default: 0
+    description: 合格数量（> 0 才过账 RCV_WO）
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 6
+    semantics:
+      meaning: 合格量
+    ui:
+      widget: number
+      fieldGroup: 数量
+      fieldGroupPosition: 10
+
+  - id: qty_rejected
+    name: 返工量
+    type: number
+    db_column: qty_rejected
+    required: true
+    default: 0
+    description: 返工/拒收数量（disposition=rework 时按目标批过账）
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 6
+    semantics:
+      meaning: 返工量
+    ui:
+      widget: number
+      fieldGroup: 数量
+      fieldGroupPosition: 20
+
+  - id: qty_scrapped
+    name: 报废量
+    type: number
+    db_column: qty_scrapped
+    required: true
+    default: 0
+    description: 报废数量（不产生入库；> 0 时 scrap_reason_code 必填）
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 6
+    semantics:
+      meaning: 报废量
+    ui:
+      widget: number
+      fieldGroup: 数量
+      fieldGroupPosition: 30
+
+  - id: scrap_reason_code
+    name: 报废原因码
+    type: string
+    db_column: scrap_reason_code
+    nullable: true
+    max_length: 40
+    description: 报废原因（value_help → reason_code，scope=wms/common）
+    value_help:
+      source:
+        type: bo
+        target_bo: reason_code
+        value_field: code
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+        value_filter:
+          scope__in: [wms, common]
+          is_active: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} - {name}"
+    semantics:
+      meaning: 报废原因
+    ui:
+      widget: select
+      fieldGroup: 数量
+      fieldGroupPosition: 40
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    required: true
+    description: 创建时间
+    semantics:
+      meaning: 创建时间
+      audit_field: true
+
+indexes:
+  - name: uq_production_task_outputs_line
+    fields: [task_id, output_line_id]
+    unique: true
+    description: 同一任务同一产出定义行只报一次
+  - name: idx_production_task_outputs_task
+    fields: [task_id]
+    description: 按任务取明细
+  - name: idx_production_task_outputs_line
+    fields: [output_line_id]
+    description: 按产出定义行反查报工
+
+ui_view_config:
+  list:
+    columns:
+      - field: task_id
+        label: 任务
+        width: 120
+      - field: output_line_id
+        label: 产出定义行
+        width: 120
+      - field: item_id
+        label: 物料
+        width: 120
+      - field: qty_good
+        label: 合格量
+        width: 100
+  form:
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [task_id, output_line_id]
+      - title: 物料与批次
+        columns:
+          - fields: [item_id, uom_id, batch_id]
+      - title: 数量
+        columns:
+          - fields: [qty_good, qty_rejected, qty_scrapped, scrap_reason_code]
+  detail:
+    tabs:
+      - title: 概览
+        fields: [id, task_id, output_line_id, item_id, uom_id, batch_id,
+                 qty_good, qty_rejected, qty_scrapped, scrap_reason_code,
+                 created_at]

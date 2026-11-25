@@ -1,0 +1,144 @@
+# 作业层 P2 扩展域实现规格（D1–D6 · B5 登记）
+
+> 上游：`spec-wms-work-execution-impl-2026-11-23.md`（§2.6 / §10.3 / §13.1 A14 / §12.8 G1–G6）与
+> `tasks-wms-work-execution-2026-11-25.md`（§6 D1–D6）。
+> 本文只回答「D1–D6 具体怎么落」；与上游冲突时以本文为准，并回写上游。
+> 基线：迁移已到 `v375`（C1–C6 已提交）；新增迁移自 `v376` 起。
+
+---
+
+## 0. 全局裁决（先定口径）
+
+| # | 事项 | 裁决 |
+|---|---|---|
+| J1 | 工作中心字段 | 一律 `resource_group_id`，**全库无 `work_center_id`**（XD-1；规格 §2.6 旧写法作废） |
+| J2 | `production_task` 三量 | 存聚合值，但事实源是 `production_task_outputs` 明细；`recompute_*` 必须零漂移 |
+| J3 | 报工入库回链 | `source_doc_type='production_task_output'`，`source_doc_id=production_task_outputs.id`，`source_line_id=output_line_id`（G6；禁止另建关联表） |
+| J4 | 成品序列号落点 | G3 的「`inventory_transaction_serial`」= 既有 `serial_transactions`（A8 表，含 `inventory_transaction_id`），不新建表 |
+| J5 | 批次策略 | `work_definition.batch_policy`（新列，枚举 `own_each/same_number_as_primary/none`，默认 `own_each`），创建任务时快照到 `production_tasks.batch_policy` |
+| J6 | 推/拉 | `work_definition_item_requirements.supply_type='pull'` 由报工触发倒冲 `ISSUE_TO_WO`；`push` 不自动领料（由领料任务承担）。现表无 `flushing_principle`，P2 不新增 |
+| J7 | 依赖分层 | 新建执行层 `task_dependency`；**不复用** `project_task_dependency`（XD-5）。P2 只物化 FS 到 `tasks.deps`；**不加** `warehouse_task.sequence_no`（W-03） |
+| J8 | B5 Pack 落点 | 本册**不实现**，登记「待主数据册 P2（`pack_spec` / `pack_spec_line`）」 |
+
+---
+
+## 1. 对象与文件清单
+
+### 1.1 新建 YAML（4 个）
+
+| YAML | 表 | 关键字段 |
+|---|---|---|
+| `meta/schemas/asset_task.yaml` | `asset_tasks` | `id` / `task_id`(唯一) / `equipment_id` / `asset_action` / `from_location_id` / `to_location_id` / `from_custodian` / `to_custodian` / `created_at` |
+| `meta/schemas/production_task.yaml` | `production_tasks` | `task_id`(PK) / `operation_id` / `batch_policy`(快照) / `scrap_reason_code` / `disposition` / `resource_id` / `resource_group_id` / `inspection_id` / `qty_good` / `qty_rejected` / `qty_scrapped` / `created_at` |
+| `meta/schemas/production_task_output.yaml` | `production_task_outputs` | `id`(PK) / `task_id` / `output_line_id` / `item_id` / `uom_id` / `batch_id` / 三量 / `scrap_reason_code` / `created_at`；唯一 `(task_id, output_line_id)` |
+| `meta/schemas/task_dependency.yaml` | `task_dependencies` | `id`(PK) / `predecessor_task_id` / `successor_task_id` / `dependency_type`(FS 默认) / `lag_minutes` / 审计两列；唯一 `(predecessor, successor)` |
+
+约束：全部 `aspects: []`、`skip_generic_api: true`（作业层事实/执行表走动作服务，不开通用 CRUD）。
+`asset_tasks` 与 `production_tasks` 不存 `status` / `org_id` / `warehouse_id`（状态在 `tasks`）。
+
+### 1.2 修改既有 YAML（1 个）
+
+`meta/schemas/work_definition.yaml` 追加 `batch_policy`（string(20)，默认 `own_each`，枚举 `batch_policy`，创建后可改但任务快照不跟随）。
+
+### 1.3 新建服务（3 个）
+
+| 文件 | 职责 |
+|---|---|
+| `meta/services/asset_task_service.py` | `confirm(task_id, payload, actor)`：校验 `asset_tasks` 1:1 行 → 写 `task_events` 结果行 → 更新 `equipment.location_id`（位置投影）→ 任务 `done`；**0 `inventory_transaction`、0 `warehouse_task`** |
+| `meta/services/production_reporting_service.py` | `create_production_task(...)`（生成 header + 快照批次策略）、`report(task_id, payload, actor)`（三量 + 明细 + 入库 + 倒冲 + 序列）、`recompute_operation_qty(operation_id)`（写回 `work_order_operations.qty_confirmed`） |
+| `meta/services/task_dependency_service.py` | `add(...)`（自环/环路校验 + 仅 P2 允许 FS 物化）、`materialize_deps(task_id)`（把 FS 边写进 `tasks.deps`，唯一物化源）、`can_start(task_id)`（复用 `deps_satisfied`） |
+
+### 1.4 修改既有服务（1 个）
+
+`meta/services/work_execution_service.py`：
+
+1. `RESULT_LANDING['service_result'] = '_confirm_service_visit'`。
+2. 新增 `_confirm_service_visit`：必须 `doc_ref_type='work_order_operation'`；`lines` 为备件（`item_id/qty/location_id/uom_id`）→ 只写 `ISSUE_TO_WO` 出账腿（`source_doc_type=EXEC_DOC_TYPE`）；0 `warehouse_task`；无备件则只写结果行。
+3. `RESULT_LANDING['measurement'] = '_confirm_measurement'`（新）：先写 `measurement_records`（`subject_type='ITEM'` + `subject_id=item_id`（库表 CHECK 白名单内）、`source='INSPECTION'`、`source_ref='inspection_line:<id>'` 或 `'inspection:<id>'`，回链即此列）；`doc_ref_type='inspection'` 且 `to_stock_status≠from_stock_status` 时再走既有 `_confirm_inspection` STS 对（`allow_non_unrestricted=True`）。
+4. `data_collection` 强制采集：`doc_ref_type='inspection_line'` 时 `payload['measurements']` 为空 → `TASK_MEASUREMENT_REQUIRED`。
+5. `transaction_profile='wo_pair'` 的任务走 `confirm_task` → `TASK_USE_PRODUCTION_REPORTING`（强制经生产报工服务，防静默绕过）。按 `transaction_profile` 判定，不按 kind 分支（SOT-E14）。
+
+### 1.5 迁移（3 个）
+
+| 迁移 | 内容 |
+|---|---|
+| `v376__work_execution_d_enums.py` | 注册枚举：`asset_action`（move/install/uninstall/custodian_change/retire）、`production_disposition`（scrap/rework/reverse_to_ready）、`batch_policy`（own_each/same_number_as_primary/none）；含 migrate/verify/rollback |
+| `v377__work_definition_batch_policy.py` | `work_definitions` 补 `batch_policy` 列（默认 `own_each`，幂等） |
+| `v378__production_profile_enable.py` | 将 `task_kind_profiles` 中 `production_operation` / `service_visit` 的 `phase` 保持 `P2`、`is_enabled=1`（幂等校验；不改枚举值） |
+
+### 1.6 测试（1 夹具 + 1 测试文件）
+
+| 文件 | 内容 |
+|---|---|
+| `meta/tests/shared/work_execution_d_fixtures.py` | `build_d_series_db()` + 种子函数（DML 全在此，测试正文零裸 SQL） |
+| `meta/tests/service/test_work_execution_d_series.py` | 16 用例（D5×2 / D3×2 / D4×3 / D1×3 / D2×4 / D6×2），用例名带 D/AC/G 编号 |
+
+---
+
+## 2. 各任务验收口径（可测）
+
+### D5 资产作业
+- `confirm` 后 `inventory_transactions` 计数 = 0；`warehouse_tasks` 计数 = 0。
+- `equipment.location_id` == `asset_tasks.to_location_id`；`asset_tasks` 行唯一（1:1）。
+- 负向：任务无 `asset_tasks` 行 → `ASSET_TASK_NOT_FOUND`。
+
+### D3 `service_visit`
+- 有备件：`ISSUE_TO_WO` 出账腿逐行生成；`warehouse_tasks` 计数 = 0；任务 `done`。
+- 重放同一 `client_token`：不新增事务与结果行。
+- 无备件：只写 `task_events` 结果行。
+
+### D4 `data_collection` + 检验采集
+- `doc_ref_type='inspection_line'` + `measurements` → `measurement_records` 行数 = 输入条数，`source_ref=client_token`；任务不写检验结论。
+- `measurements` 为空 → `TASK_MEASUREMENT_REQUIRED`。
+- `wms_inspection` 传 `to_stock_status` → `STS_OUT/STS_IN` 成对（既有行为不回归）。
+
+### D1 `production_task`
+- `create_production_task` 快照 `batch_policy`（来自 `work_definition.batch_policy`）。
+- 报工后：`production_tasks` 三量 == `production_task_outputs` 三量合计（`recompute` 零漂移）。
+- 每笔 `RCV_WO`：`source_doc_type='production_task_output'`，`source_line_id=output_line_id`，可按 output 行反查。
+- `work_order_operations.qty_confirmed` == `SUM(production_tasks.qty_good)`（投影）。
+- 无 `work_center_id` 列；`resource_group_id` 存在。
+
+### D2 生产报工
+- `qty_good/qty_rejected/qty_scrapped` 分列落库；`qty_scrapped>0` 缺 `scrap_reason_code` → `PRODUCTION_SCRAP_REASON_REQUIRED`。
+- `disposition='rework'` 必须给 `to_batch_id` 且产生事务；缺失 → `PRODUCTION_REWORK_BATCH_REQUIRED`。
+- `supply_type='pull'`：报工自动倒冲 `ISSUE_TO_WO`；`push`：0 自动领料事务。
+- 成品序列号条数 ≠ `qty_good` → `PRODUCTION_SERIAL_COUNT_MISMATCH`；相等则写 `serial_transactions`。
+
+### D6 `task_dependency`
+- FS 边物化后 `tasks.deps` = `[{task_id: pred, when: 'done'}]`；`can_start` 在前置未完成时 False。
+- 自环/环路 → `TASK_DEPENDENCY_CYCLE`；`warehouse_tasks` 无 `sequence_no` 列。
+- 非 FS（SS/FF/SF）本册不物化（登记 P3），保持可存不可用。
+
+---
+
+## 3. 执行顺序
+
+`D5 → D3 → D4 → D1 → D2 → D6`；每步：YAML/迁移 → `sync_schema --generate` → 服务 → 夹具/测试 → `test.py --file` 全绿 → 下一项。
+
+## 4. 验证命令（唯一入口）
+
+```
+python -m meta.tools.sync_schema --generate
+python -m meta.tools.sync_schema --check --against snapshot
+python -m meta.tools.schema_lint
+python d:\filework\test.py --file meta/tests/service/test_work_execution_d_series.py
+python d:\filework\test.py --file meta/tests/service/test_work_execution_service.py
+python d:\filework\test.py --file meta/tests/service/test_non_move_execution.py
+python d:\filework\test.py --file meta/tests/service/test_task_exception_case.py
+python d:\filework\test.py --file meta/tests/service/test_transport_execution.py
+```
+
+## 5. 边界与不做
+
+- 不建 `pick_task` / `move_task` / `pack_task` / `shipment_stop` / `wave_template` 表。
+- 不给 `warehouse_task` 加 `status` / `confirmed_qty` / `sequence_no`。
+- 不改 `task.type` 语义；不改 `generated_schema.sql` / `.schema_version.json`（只由生成命令改写）。
+- 不动主数据册文件（`pack_spec` 归主数据册 P2）；B5 只在任务册登记。
+- 不 commit 他人文件；提交仅 stage 本册产物，message 带 `[pm-authorized]`。
+
+## 6. 需用户确认的点
+
+1. `task_dependency` 作为新执行层对象（与 `project_task_dependency` 并存、互不写入）是否接受。
+2. 三量「存聚合 + 明细可重算」的口径是否接受（对比「只存明细、读时聚合」）。
+3. `serial_transactions` 作为 G3 落点是否接受（现库无 `inventory_transaction_serials` 表）。

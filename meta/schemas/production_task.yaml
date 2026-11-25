@@ -1,0 +1,335 @@
+# 生产任务事实 (production_task) — 作业层 P2（D1）
+# 依据: docs/specs/spec-wms-work-execution-d1-d6-2026-11-26.md §1.1 / §2（D1）
+#       docs/specs/spec-wms-work-execution-impl-2026-11-23.md §2.6
+# 边界:
+#   - 1:1 扩展 task；工作中心一律 resource_group_id（XD-1，全库无 work_center_id）
+#   - 三量存聚合值，事实源是 production_task_outputs；recompute 必须零漂移（SOT-E9）
+#   - batch_policy 创建时从 work_definition 快照，后续定义变更不回写
+
+id: production_task
+name: 生产任务事实
+table_name: production_tasks
+description: 生产工序任务的报工头（三量 / 报废原因 / 处置 / 资源与检验回链）
+display_name_field: task_id
+aspects: []
+skip_generic_api: true
+
+semantics:
+  meaning: 生产任务报工头
+  category: fact
+  business_key: [task_id]
+  display_name_field: task_id
+  aliases:
+    - 生产任务
+    - 报工头
+    - Production Task
+
+fields:
+  - id: task_id
+    name: 任务
+    type: integer
+    db_column: task_id
+    required: true
+    unique: true
+    description: 主键，1:1 指向 tasks.id
+    semantics:
+      meaning: 任务主键（1:1）
+      primary_key: true
+    ui:
+      widget: number
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+
+  - id: operation_id
+    name: 工序
+    type: integer
+    db_column: operation_id
+    required: true
+    description: work_order_operations.id（P1 必填，G4 无工单场景 P3 再松绑）
+    semantics:
+      meaning: 所属工单工序
+      filterable: true
+      filter_type: number
+      filter_label: 工序
+      filter_scope: local
+    ui:
+      widget: select
+      relation: work_order_operation
+      multiple: false
+      fieldGroup: 基本信息
+      fieldGroupPosition: 20
+
+  - id: batch_policy
+    name: 批次策略
+    type: string
+    db_column: batch_policy
+    required: true
+    default: own_each
+    max_length: 20
+    description: 创建时从 work_definition 快照（own_each / same_number_as_primary / none）
+    enum_values:
+      - value: own_each
+        label: 每件独立批次
+        color: primary
+        is_initial: true
+      - value: same_number_as_primary
+        label: 同主产出批次号
+        color: info
+      - value: none
+        label: 不建批次
+        color: warning
+    value_help:
+      source:
+        type: enum
+        enum_type_id: batch_policy
+        sort_by: sort_order
+      behavior:
+        validation: true
+        binding_strength: strict
+        multiple: false
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 批次策略快照
+      filterable: true
+      filter_type: enum
+      filter_label: 批次策略
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 处置
+      fieldGroupPosition: 10
+
+  - id: scrap_reason_code
+    name: 报废原因码
+    type: string
+    db_column: scrap_reason_code
+    nullable: true
+    max_length: 40
+    description: 报废原因（value_help → reason_code，scope=wms/common）；qty_scrapped>0 时必填
+    value_help:
+      source:
+        type: bo
+        target_bo: reason_code
+        value_field: code
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+        value_filter:
+          scope__in: [wms, common]
+          is_active: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} - {name}"
+    semantics:
+      meaning: 报废原因
+    ui:
+      widget: select
+      fieldGroup: 处置
+      fieldGroupPosition: 20
+
+  - id: disposition
+    name: 处置方式
+    type: string
+    db_column: disposition
+    nullable: true
+    max_length: 20
+    description: scrap / rework / reverse_to_ready；rework 必须给回用目标批并过账（G2）
+    enum_values:
+      - value: scrap
+        label: 报废
+        color: danger
+        is_initial: true
+      - value: rework
+        label: 返工
+        color: warning
+      - value: reverse_to_ready
+        label: 转回可用
+        color: success
+    value_help:
+      source:
+        type: enum
+        enum_type_id: production_disposition
+        sort_by: sort_order
+      behavior:
+        validation: true
+        binding_strength: strict
+        multiple: false
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 不合格品处置方式
+      filterable: true
+      filter_type: enum
+      filter_label: 处置方式
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 处置
+      fieldGroupPosition: 30
+
+  - id: resource_id
+    name: 设备/工位
+    type: integer
+    db_column: resource_id
+    nullable: true
+    description: 实际使用的设备/工位（resource 弱引用）
+    semantics:
+      meaning: 执行资源
+    ui:
+      widget: number
+      fieldGroup: 资源
+      fieldGroupPosition: 10
+
+  - id: resource_group_id
+    name: 资源组
+    type: integer
+    db_column: resource_group_id
+    nullable: true
+    description: 工作中心（resource_group 弱引用；全库禁用 work_center_id）
+    semantics:
+      meaning: 工作中心（资源组）
+      filterable: true
+      filter_type: number
+      filter_label: 资源组
+      filter_scope: local
+    ui:
+      widget: select
+      relation: resource_group
+      multiple: false
+      clearable: true
+      fieldGroup: 资源
+      fieldGroupPosition: 20
+
+  - id: inspection_id
+    name: 检验单
+    type: integer
+    db_column: inspection_id
+    nullable: true
+    description: 检验单回链（inspection 弱引用）
+    semantics:
+      meaning: 关联检验单
+    ui:
+      widget: number
+      fieldGroup: 资源
+      fieldGroupPosition: 30
+
+  - id: qty_good
+    name: 合格量
+    type: number
+    db_column: qty_good
+    required: true
+    default: 0
+    description: 合格数量（= production_task_outputs.qty_good 合计，可重算）
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 6
+    semantics:
+      meaning: 合格量（聚合投影）
+    ui:
+      widget: number
+      fieldGroup: 数量
+      fieldGroupPosition: 10
+
+  - id: qty_rejected
+    name: 返工/拒收量
+    type: number
+    db_column: qty_rejected
+    required: true
+    default: 0
+    description: 返工/拒收数量（= 明细合计，可重算）
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 6
+    semantics:
+      meaning: 返工/拒收量（聚合投影）
+    ui:
+      widget: number
+      fieldGroup: 数量
+      fieldGroupPosition: 20
+
+  - id: qty_scrapped
+    name: 报废量
+    type: number
+    db_column: qty_scrapped
+    required: true
+    default: 0
+    description: 报废数量（= 明细合计，可重算）；> 0 时 scrap_reason_code 必填
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 6
+    semantics:
+      meaning: 报废量（聚合投影）
+    ui:
+      widget: number
+      fieldGroup: 数量
+      fieldGroupPosition: 30
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    required: true
+    description: 创建时间
+    semantics:
+      meaning: 创建时间
+      audit_field: true
+
+indexes:
+  - name: uq_production_tasks_task
+    fields: [task_id]
+    unique: true
+    description: 1:1 约束
+  - name: idx_production_tasks_operation
+    fields: [operation_id]
+    description: 按工序汇总三量
+  - name: idx_production_tasks_resource_group
+    fields: [resource_group_id]
+    description: 按工作中心取报工
+
+ui_view_config:
+  list:
+    columns:
+      - field: task_id
+        label: 任务
+        width: 120
+      - field: operation_id
+        label: 工序
+        width: 100
+      - field: qty_good
+        label: 合格量
+        width: 100
+      - field: qty_rejected
+        label: 返工量
+        width: 100
+      - field: qty_scrapped
+        label: 报废量
+        width: 100
+  form:
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [task_id, operation_id]
+      - title: 数量
+        columns:
+          - fields: [qty_good, qty_rejected, qty_scrapped]
+      - title: 处置
+        columns:
+          - fields: [batch_policy, scrap_reason_code, disposition]
+      - title: 资源与检验
+        columns:
+          - fields: [resource_id, resource_group_id, inspection_id]
+  detail:
+    tabs:
+      - title: 概览
+        fields: [task_id, operation_id, batch_policy, scrap_reason_code,
+                 disposition, resource_id, resource_group_id, inspection_id,
+                 qty_good, qty_rejected, qty_scrapped, created_at]

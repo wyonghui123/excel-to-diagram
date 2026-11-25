@@ -1,0 +1,327 @@
+# -*- coding: utf-8 -*-
+"""D 系列（P2 扩展域）验收测试：D1–D6。
+
+测试入口（唯一）::
+
+    python d:\\filework\\test.py --file meta/tests/service/test_work_execution_d_series.py
+
+用例：
+  D5 资产作业 2 例 · D3 上门服务 2 例 · D4 采集/检验 3 例
+  D1 生产任务 3 例 · D2 生产报工 4 例 · D6 任务依赖 2 例 · wo_pair 守卫 1 例
+"""
+import pytest
+
+from meta.services.asset_task_service import AssetTaskService
+from meta.services.inventory_guard_service import InventoryError
+from meta.services.production_reporting_service import (
+    ProductionReportingService)
+from meta.services.task_dependency_service import TaskDependencyService
+from meta.services.work_execution_service import WorkExecutionService
+from meta.tests.inventory_test_doubles import (
+    BATCH_ID, ITEM_ID, LOCATION_ID, ORG_ID, UOM_ID)
+from meta.tests.shared.work_execution_d_fixtures import (
+    ASSET_TASK_ID, COLLECT_TASK_ID, COMPONENT_ITEM_ID, OUTPUT_PRIMARY_ID,
+    PROD_TASK_ID, SERVICE_TASK_ID, WORK_OPERATION_ID, add_asset_task,
+    add_collection_task, add_dependency_tasks, add_inspection_task,
+    add_production_task, add_service_task, batch_policy_of_definition,
+    build_d_series_db, equipment_state, measurement_count, measurement_rows,
+    new_ds, operation_qty_confirmed, output_rows, production_header,
+    serial_txn_rows, set_task_status, task_deps, task_status, track_serials,
+    txn_count, txn_rows)
+
+CONSUMED_BATCH_ID = BATCH_ID + COMPONENT_ITEM_ID
+
+
+def _service_confirm(ds, task_id, token, lines, **extra):
+    payload = {'client_token': token, 'lines': lines}
+    payload.update(extra)
+    return WorkExecutionService(ds).confirm_task(task_id, payload, 'tester')
+
+
+# ----------------------------------------------------------------------
+# D5 资产作业
+# ----------------------------------------------------------------------
+def test_d5_asset_move_updates_equipment_without_inventory():
+    """D5：资产移位只改 equipment.location_id，0 库存事务、0 warehouse_task。"""
+    conn = build_d_series_db()
+    add_asset_task(conn)
+    result = AssetTaskService(new_ds(conn)).confirm(
+        ASSET_TASK_ID, {'client_token': 'asset-1'}, 'tester')
+    assert result['task_status'] == 'done'
+    assert equipment_state(conn)['location_id'] == 9
+    assert txn_count(conn) == 0
+    assert conn.execute('SELECT COUNT(*) FROM warehouse_tasks').fetchone()[0] == 0
+
+
+def test_d5_asset_missing_fact_rejected():
+    """D5 负向：任务缺少 asset_tasks 事实行必须被拒。"""
+    conn = build_d_series_db()
+    pred, _succ = add_dependency_tasks(conn)
+    with pytest.raises(InventoryError) as error:
+        AssetTaskService(new_ds(conn)).confirm(pred, {'client_token': 'a-x'})
+    assert error.value.code == 'ASSET_TASK_NOT_FOUND'
+
+
+# ----------------------------------------------------------------------
+# D3 上门服务
+# ----------------------------------------------------------------------
+def test_d3_service_visit_spare_issue_only():
+    """D3：备件只写 ISSUE_TO_WO；不产生 MOVE、不建 warehouse_task。"""
+    conn = build_d_series_db()
+    add_service_task(conn)
+    result = _service_confirm(
+        new_ds(conn), SERVICE_TASK_ID, 'svc-1',
+        [{'seq': 1, 'item_id': COMPONENT_ITEM_ID, 'qty': 3,
+          'location_id': LOCATION_ID, 'uom_id': UOM_ID,
+          'batch_id': CONSUMED_BATCH_ID}])
+    assert result['task_status'] == 'done'
+    rows = txn_rows(conn)
+    assert [row['code'] for row in rows] == ['ISSUE_TO_WO']
+    assert rows[0]['direction'] == 'out' and rows[0]['qty'] == 3.0
+    assert conn.execute('SELECT COUNT(*) FROM warehouse_tasks').fetchone()[0] == 0
+
+
+def test_d3_service_visit_replay_idempotent():
+    """D3：同一 client_token 重放不新增事务。"""
+    conn = build_d_series_db()
+    add_service_task(conn)
+    ds = new_ds(conn)
+    lines = [{'seq': 1, 'item_id': COMPONENT_ITEM_ID, 'qty': 2,
+              'location_id': LOCATION_ID, 'uom_id': UOM_ID,
+              'batch_id': CONSUMED_BATCH_ID}]
+    _service_confirm(ds, SERVICE_TASK_ID, 'svc-2', lines)
+    _service_confirm(ds, SERVICE_TASK_ID, 'svc-2', lines)
+    assert txn_count(conn) == 1
+
+
+# ----------------------------------------------------------------------
+# D4 采集 / 检验
+# ----------------------------------------------------------------------
+def test_d4_data_collection_writes_measurement():
+    """D4：采集结果写 measurement_records，回链 inspection_line。"""
+    conn = build_d_series_db()
+    add_collection_task(conn)
+    result = _service_confirm(
+        new_ds(conn), COLLECT_TASK_ID, 'col-1', [{'seq': 1, 'qty': 1}],
+        measurements=[{'item_id': ITEM_ID, 'characteristic_id': 41,
+                       'value_num': 12.5, 'uom_id': UOM_ID}])
+    assert result['task_status'] == 'done'
+    assert measurement_count(conn) == 1
+    row = measurement_rows(conn)[0]
+    assert row['subject_type'] == 'ITEM' and row['subject_id'] == ITEM_ID
+    assert row['source'] == 'INSPECTION'
+    assert row['source_ref'] == 'inspection_line:9801'
+    assert row['value_num'] == 12.5
+    assert txn_count(conn) == 0
+
+
+def test_d4_data_collection_requires_measurement():
+    """D4 负向：数据采集无读数必须被拒（强制采集）。"""
+    conn = build_d_series_db()
+    add_collection_task(conn)
+    with pytest.raises(InventoryError) as error:
+        _service_confirm(new_ds(conn), COLLECT_TASK_ID, 'col-2',
+                         [{'seq': 1, 'qty': 1}])
+    assert error.value.code == 'TASK_MEASUREMENT_REQUIRED'
+
+
+def test_d4_inspection_status_pair_unchanged():
+    """D4 回归：检验改库存状态仍写 STS_OUT / STS_IN 对。"""
+    conn = build_d_series_db()
+    add_inspection_task(conn)
+    result = _service_confirm(
+        new_ds(conn), 't-insp-0001', 'insp-1',
+        [{'seq': 1, 'item_id': ITEM_ID, 'qty': 5,
+          'location_id': LOCATION_ID, 'uom_id': UOM_ID, 'batch_id': BATCH_ID}],
+        from_stock_status='unrestricted', to_stock_status='blocked')
+    assert result['task_status'] == 'done'
+    assert [row['code'] for row in txn_rows(conn)] == ['STS_OUT', 'STS_IN']
+
+
+# ----------------------------------------------------------------------
+# D1 生产任务
+# ----------------------------------------------------------------------
+def test_d1_create_snapshots_batch_policy():
+    """D1：创建任务时快照 work_definition.batch_policy。"""
+    conn = build_d_series_db(batch_policy='same_number_as_primary')
+    add_production_task(conn)
+    header = ProductionReportingService(new_ds(conn)).create_production_task(
+        PROD_TASK_ID, WORK_OPERATION_ID, actor='tester')
+    assert batch_policy_of_definition(conn) == 'same_number_as_primary'
+    assert header['batch_policy'] == 'same_number_as_primary'
+
+
+def test_d1_receipt_links_output_line_and_projects_qty():
+    """D1：RCV_WO 回链 output 行（G6）；三量与工序投影可重算。"""
+    conn = build_d_series_db()
+    add_production_task(conn)
+    ds = new_ds(conn)
+    service = ProductionReportingService(ds)
+    service.create_production_task(PROD_TASK_ID, WORK_OPERATION_ID,
+                                   actor='tester')
+    service.report(PROD_TASK_ID, {
+        'client_token': 'prod-1', 'org_id': ORG_ID, 'uom_id': UOM_ID,
+        'line_side_location_id': LOCATION_ID,
+        'consumed_batch_id': CONSUMED_BATCH_ID,
+        'lines': [{'output_line_id': OUTPUT_PRIMARY_ID, 'qty_good': 10,
+                   'location_id': LOCATION_ID}]}, 'tester')
+
+    receipts = [row for row in txn_rows(conn) if row['code'] == 'RCV_WO']
+    assert len(receipts) == 1
+    assert receipts[0]['source_doc_type'] == 'production_task_output'
+    assert receipts[0]['source_line_id'] == OUTPUT_PRIMARY_ID
+    detail = output_rows(conn)[0]
+    assert receipts[0]['source_doc_id'] != OUTPUT_PRIMARY_ID
+    # 三量 = 明细合计（零漂移）
+    header = production_header(conn)
+    assert header['qty_good'] == detail['qty_good'] == 10.0
+    # 工序 qty_confirmed = 生产任务合格量合计（SOT-E9 投影）
+    assert operation_qty_confirmed(conn) == 10.0
+
+
+def test_d1_no_work_center_column():
+    """D1：全表无 work_center_id，工作中心用 resource_group_id。"""
+    conn = build_d_series_db()
+    columns = [row[1] for row in conn.execute(
+        'PRAGMA table_info(production_tasks)')]
+    assert 'work_center_id' not in columns
+    assert 'resource_group_id' in columns
+
+
+# ----------------------------------------------------------------------
+# D2 生产报工
+# ----------------------------------------------------------------------
+def _production_report(conn, payload, token='prod-x'):
+    ds = new_ds(conn)
+    service = ProductionReportingService(ds)
+    service.create_production_task(PROD_TASK_ID, WORK_OPERATION_ID,
+                                   actor='tester')
+    payload = dict(payload)
+    payload.setdefault('client_token', token)
+    payload.setdefault('org_id', ORG_ID)
+    payload.setdefault('uom_id', UOM_ID)
+    return service.report(PROD_TASK_ID, payload, 'tester')
+
+
+def test_d2_scrap_requires_reason():
+    """D2：报废量 > 0 必须有报废原因码。"""
+    conn = build_d_series_db()
+    add_production_task(conn)
+    with pytest.raises(InventoryError) as error:
+        _production_report(conn, {'lines': [
+            {'output_line_id': OUTPUT_PRIMARY_ID, 'qty_good': 1,
+             'qty_scrapped': 1, 'location_id': LOCATION_ID}]})
+    assert error.value.code == 'PRODUCTION_SCRAP_REASON_REQUIRED'
+
+
+def test_d2_rework_requires_batch_and_posts():
+    """D2：返工必须给目标批并产生事务（G2）。"""
+    conn = build_d_series_db()
+    add_production_task(conn)
+    with pytest.raises(InventoryError) as error:
+        _production_report(conn, {
+            'disposition': 'rework',
+            'lines': [{'output_line_id': OUTPUT_PRIMARY_ID, 'qty_good': 0,
+                       'qty_rejected': 2, 'location_id': LOCATION_ID}]})
+    assert error.value.code == 'PRODUCTION_REWORK_BATCH_REQUIRED'
+
+    conn = build_d_series_db()
+    add_production_task(conn)
+    _production_report(conn, {
+        'disposition': 'rework',
+        'lines': [{'output_line_id': OUTPUT_PRIMARY_ID, 'qty_good': 0,
+                   'qty_rejected': 2, 'to_batch_no': 'RW-1',
+                   'location_id': LOCATION_ID}]})
+    receipts = [row for row in txn_rows(conn) if row['code'] == 'RCV_WO']
+    assert len(receipts) == 1 and receipts[0]['qty'] == 2.0
+    assert receipts[0]['batch_id'] is not None
+
+
+def test_d2_pull_backflush_only_for_pull():
+    """D2：pull 报工自动倒冲 ISSUE_TO_WO；push 不产生独立领料。"""
+    conn = build_d_series_db()
+    add_production_task(conn)
+    _production_report(conn, {
+        'line_side_location_id': LOCATION_ID,
+        'consumed_batch_id': CONSUMED_BATCH_ID,
+        'lines': [{'output_line_id': OUTPUT_PRIMARY_ID, 'qty_good': 10,
+                   'location_id': LOCATION_ID}]})
+    issues = [row for row in txn_rows(conn) if row['code'] == 'ISSUE_TO_WO']
+    assert len(issues) == 1
+    assert issues[0]['qty'] == 20.0  # qty_per=2 × 10
+    pushes = [row for row in txn_rows(conn)
+              if row['code'] == 'ISSUE_TO_WO' and row['source_doc_type']
+              != 'production_task']
+    assert pushes == []
+
+
+def test_d2_serial_count_must_match_good_qty():
+    """D2 / G3：序列号条数必须等于合格量；相等则写 serial_transactions。"""
+    conn = build_d_series_db()
+    add_production_task(conn)
+    track_serials(conn)
+    with pytest.raises(InventoryError) as error:
+        _production_report(conn, {'lines': [
+            {'output_line_id': OUTPUT_PRIMARY_ID, 'qty_good': 2,
+             'location_id': LOCATION_ID, 'serials': ['SN-D-1']}]})
+    assert error.value.code == 'PRODUCTION_SERIAL_COUNT_MISMATCH'
+
+    conn = build_d_series_db()
+    add_production_task(conn)
+    track_serials(conn)
+    _production_report(conn, {
+        'line_side_location_id': LOCATION_ID,
+        'consumed_batch_id': CONSUMED_BATCH_ID,
+        'lines': [
+            {'output_line_id': OUTPUT_PRIMARY_ID, 'qty_good': 2,
+             'location_id': LOCATION_ID, 'serials': ['SN-D-1', 'SN-D-2']}]})
+    serials = serial_txn_rows(conn)
+    assert len(serials) == 2
+    assert {row['txn_type'] for row in serials} == {'receive'}
+    assert {row['doc_type'] for row in serials} == {'production_task_output'}
+    receipt = [row for row in txn_rows(conn) if row['code'] == 'RCV_WO'][0]
+    assert {row['inventory_transaction_id'] for row in serials} == {receipt['id']}
+
+
+# ----------------------------------------------------------------------
+# D6 任务依赖
+# ----------------------------------------------------------------------
+def test_d6_materialize_fs_and_gate():
+    """D6：FS 物化到 tasks.deps，前置未完成不可开始。"""
+    conn = build_d_series_db()
+    pred, succ = add_dependency_tasks(conn)
+    service = TaskDependencyService(new_ds(conn))
+    service.add(pred, succ)
+    deps = service.materialize_deps(succ)
+    assert deps == [{'task_id': pred, 'when': 'done'}]
+    assert task_deps(conn) == deps
+    assert service.can_start(succ) is False
+    set_task_status(conn, pred, 'done')
+    assert service.can_start(succ) is True
+
+
+def test_d6_cycle_rejected_and_no_sequence_no():
+    """D6：环路被拒；warehouse_tasks 不新增 sequence_no（W-03）。"""
+    conn = build_d_series_db()
+    pred, succ = add_dependency_tasks(conn)
+    service = TaskDependencyService(new_ds(conn))
+    service.add(pred, succ)
+    with pytest.raises(InventoryError) as error:
+        service.add(succ, pred)
+    assert error.value.code == 'TASK_DEPENDENCY_CYCLE'
+    columns = [row[1] for row in conn.execute(
+        'PRAGMA table_info(warehouse_tasks)')]
+    assert 'sequence_no' not in columns
+
+
+# ----------------------------------------------------------------------
+# D2 守卫
+# ----------------------------------------------------------------------
+def test_d2_wo_pair_task_must_use_reporting_service():
+    """D2：生产工序任务不得走通用确认（防止静默绕过报工）。"""
+    conn = build_d_series_db()
+    add_production_task(conn)
+    with pytest.raises(InventoryError) as error:
+        _service_confirm(new_ds(conn), PROD_TASK_ID, 'prod-guard',
+                         [{'seq': 1, 'qty': 1}])
+    assert error.value.code == 'TASK_USE_PRODUCTION_REPORTING'
