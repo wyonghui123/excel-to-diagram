@@ -28,6 +28,10 @@ import yaml
 
 logger = logging.getLogger(__name__)
 
+#: libyaml 可用时用 C 解析器：纯 Python SafeLoader 全量解析 78 个 schema 文档约 6.4s，
+#: C 版实测约 0.5s（冷启动一次性成本，配合下方缓存后仅在首例/进程首次生效）。
+_YAML_LOADER = getattr(yaml, 'CSafeLoader', yaml.SafeLoader)
+
 #: 与 action_runtime_loader 同源（meta/schemas）
 SCHEMA_DIR = Path(__file__).resolve().parents[1] / 'schemas'
 
@@ -219,13 +223,51 @@ def _parse_item(object_id: str, where: str, item: Any) -> Transition:
     )
 
 
+#: [TEST-EFF 2026-11-25] 解析结果缓存：(目录签名 → {object_id: [Transition]})。
+#: 单次 `service.start/submit/post` 会经 TransitionService 反复调本函数，未缓存时
+#: 每次全量 yaml.safe_load 78 个 schema 文档（实测 7-8s/次，inventory 域单例
+#: 20-30s 全部来自这里）。签名含文件名/mtime/size，临时 schema 目录改动会自动失效。
+_TRANSITION_CACHE: Dict[str, Tuple[tuple, Dict[str, List['Transition']]]] = {}
+_TRANSITION_CACHE_LIMIT = 8
+
+
+def _dir_signature(base: Path) -> tuple:
+    items = []
+    try:
+        paths = list(base.glob('*.yaml'))
+    except OSError:
+        return ()
+    for path in paths:
+        try:
+            st = path.stat()
+        except OSError:
+            continue
+        items.append((path.name, st.st_mtime_ns, st.st_size))
+    items.sort()
+    return tuple(items)
+
+
+def clear_transition_cache() -> None:
+    """清空迁移声明缓存（测试改写 schema 后需要强制重解析时调用）。"""
+    _TRANSITION_CACHE.clear()
+
+
 def load_transitions(schema_dir: Optional[Path] = None) -> Dict[str, List[Transition]]:
     """按文件升序加载全部 `transitions:` 声明，返回 {object_id: [Transition]}。
 
     同一 (from, action) 允许多条声明（状态机变体），但只能通过 `applies_when`
     区分；默认边（无 applies_when）与变体边不得混用，变体取值不得重叠。
+
+    结果按目录签名缓存；返回值为浅拷贝（Transition 为 frozen dataclass，
+    列表新建，调用方可安全修改容器而不污染缓存）。
     """
     base = Path(schema_dir) if schema_dir else SCHEMA_DIR
+    cache_key = str(base)
+    signature = _dir_signature(base)
+    cached = _TRANSITION_CACHE.get(cache_key)
+    if cached is not None and cached[0] == signature:
+        return {oid: list(items) for oid, items in cached[1].items()}
+
     result: Dict[str, List[Transition]] = {}
 
     for path in sorted(base.glob('*.yaml'), key=lambda p: p.name):
@@ -235,7 +277,7 @@ def load_transitions(schema_dir: Optional[Path] = None) -> Dict[str, List[Transi
             continue
         if 'transitions:' not in text:
             continue
-        data = yaml.safe_load(text) or {}
+        data = yaml.load(text, Loader=_YAML_LOADER) or {}
         if not isinstance(data, dict):
             continue
         object_id = data.get('id')
@@ -253,7 +295,10 @@ def load_transitions(schema_dir: Optional[Path] = None) -> Dict[str, List[Transi
                 raise TransitionError('；'.join(problems))
             result[str(object_id)] = transitions
 
-    return result
+    if len(_TRANSITION_CACHE) >= _TRANSITION_CACHE_LIMIT:
+        _TRANSITION_CACHE.pop(next(iter(_TRANSITION_CACHE)))
+    _TRANSITION_CACHE[cache_key] = (signature, result)
+    return {oid: list(items) for oid, items in result.items()}
 
 
 def build_index(object_id: str,
