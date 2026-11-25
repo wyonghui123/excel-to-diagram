@@ -13,7 +13,7 @@ import re
 import unittest
 
 # 添加项目根目录到 path
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..'))
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..', '..'))
 
 
 class TestUserNameNormalizationLogic(unittest.TestCase):
@@ -102,7 +102,7 @@ class TestAuditInterceptorCodeChange(unittest.TestCase):
     def test_log_create_has_auto_gen(self):
         """log_create 方法包含 auto-gen tx_id 逻辑"""
         with open(os.path.join(
-            os.path.dirname(__file__), '..', 'services', 'audit_interceptor.py'
+            os.path.dirname(__file__), '..', '..', 'services', 'audit_interceptor.py'
         ), 'r', encoding='utf-8') as f:
             content = f.read()
 
@@ -121,7 +121,7 @@ class TestActionHandlersCodeChange(unittest.TestCase):
     def test_clear_other_current_versions_no_parentheses(self):
         """clear_other_current_versions 不再拼接括号"""
         with open(os.path.join(
-            os.path.dirname(__file__), '..', 'services', 'action_handlers.py'
+            os.path.dirname(__file__), '..', '..', 'services', 'action_handlers.py'
         ), 'r', encoding='utf-8') as f:
             content = f.read()
 
@@ -141,7 +141,7 @@ class TestAuditHelperCodeChange(unittest.TestCase):
     def test_audit_user_name_no_parentheses(self):
         """_audit_user_name 不再拼接括号"""
         with open(os.path.join(
-            os.path.dirname(__file__), '..', 'api', '_audit_helper.py'
+            os.path.dirname(__file__), '..', '..', 'api', '_audit_helper.py'
         ), 'r', encoding='utf-8') as f:
             content = f.read()
 

@@ -32,7 +32,7 @@ from meta.services.rule_catalog_service import (
 from meta.services.rule_simulate_service import CONFIG_MODES, MAX_CODES
 
 VIEW_PATH = os.path.normpath(os.path.join(
-    os.path.dirname(__file__), '..', '..', 'meta', 'schemas', 'rule_center_view.yaml'))
+    os.path.dirname(__file__), '..', '..', '..', 'meta', 'schemas', 'rule_center_view.yaml'))
 
 
 def _load_view():

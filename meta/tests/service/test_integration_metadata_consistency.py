@@ -29,7 +29,7 @@ from meta.services.change_event_dispatcher import (
     STATUS_SKIPPED,
 )
 
-_TESTS_DIR = os.path.dirname(os.path.abspath(__file__))
+_TESTS_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCHEMA = os.path.join(_TESTS_DIR, '..', 'schemas', 'notification_delivery.yaml')
 GENERATED_SCHEMA = os.path.join(
     _TESTS_DIR, '..', 'schemas', 'generated_schema.sql')

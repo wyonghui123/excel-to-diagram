@@ -568,7 +568,7 @@ class TestObjectDefinitionFilter:
     改为按"顶层有无 id" + "`_` 前缀"两条语义判据后，此处守护该行为不再退化。
     """
 
-    SCHEMA_DIR = Path(__file__).resolve().parents[1] / "schemas"
+    SCHEMA_DIR = Path(__file__).resolve().parents[2] / "schemas"
 
     @staticmethod
     def _load_dir(schemas_path):
@@ -744,7 +744,7 @@ class TestUnknownTopLevelKeys:
 
         from meta.core.yaml_loader import find_unknown_keys
 
-        schema_dir = Path(__file__).resolve().parents[1] / "schemas"
+        schema_dir = Path(__file__).resolve().parents[2] / "schemas"
         offenders = {}
         for path in sorted(schema_dir.glob("*.yaml")):
             if path.name.startswith("_"):
@@ -794,7 +794,7 @@ class TestDetailViewActionsParsing:
         import yaml
         from meta.core.yaml_loader import parse_ui_view_config
 
-        schema_path = Path(__file__).resolve().parents[1] / "schemas" / "vendor_invoice.yaml"
+        schema_path = Path(__file__).resolve().parents[2] / "schemas" / "vendor_invoice.yaml"
         raw = yaml.safe_load(schema_path.read_text(encoding="utf-8"))
         detail = parse_ui_view_config(raw["ui_view_config"]).detail
 

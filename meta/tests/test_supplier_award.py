@@ -27,7 +27,7 @@ from meta.services.supplier_negotiation_service import (
     start_evaluation,
 )
 from meta.services.supplier_response_service import submit_response
-from meta.tests.test_supplier_sourcing import (
+from meta.tests.service.test_supplier_sourcing import (
     DUE_FUTURE,
     SUPPLIER_A,
     SUPPLIER_B,

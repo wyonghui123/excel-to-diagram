@@ -49,7 +49,7 @@ from meta.tests.inventory_test_doubles import (
     build_db,
     seed,
 )
-from meta.tests.test_customer_consignment_consumption import (
+from meta.tests.service.test_customer_consignment_consumption import (
     _env as consumption_env,
     _owned_balance,
     _payload,

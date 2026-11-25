@@ -20,7 +20,7 @@ import tempfile
 from unittest.mock import MagicMock, patch
 
 # 确保 import 路径
-sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..')))
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', '..')))
 
 
 # ============================================================================
@@ -124,7 +124,7 @@ class TestP12T2AuditAnalysis:
     def test_audit_analysis_script_exists(self):
         """[P12-T2] 审计分析脚本应存在"""
         from pathlib import Path
-        script_path = Path(__file__).parent.parent / 'scripts' / 'analyze_write_scope_audit.py'
+        script_path = Path(__file__).parent.parent.parent / 'scripts' / 'analyze_write_scope_audit.py'
         assert script_path.exists(), \
             f"审计分析脚本应存在: {script_path}"
 

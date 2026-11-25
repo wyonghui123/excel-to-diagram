@@ -15,7 +15,7 @@ import pytest
 import sys
 import os
 
-PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, PROJECT_ROOT)
 
 from meta.core.safe_expr_evaluator import (
@@ -254,7 +254,3 @@ class TestSafeEvaluateContextResolution:
             "count": 5
         })
         assert result is True
-
-
-if __name__ == '__main__':
-    pytest.main([__file__, '-v', '--tb=short'])

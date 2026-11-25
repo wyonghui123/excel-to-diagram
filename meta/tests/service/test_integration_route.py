@@ -11,7 +11,7 @@ import sys
 import pytest
 import yaml
 
-ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 sys.path.insert(0, ROOT)
 
 from meta.core import rule_scenarios  # noqa: E402
@@ -31,7 +31,7 @@ from meta.core.rule_scenarios import (  # noqa: E402
 )
 
 VIEW_PATH = os.path.normpath(os.path.join(
-    os.path.dirname(__file__), '..', '..', 'meta', 'schemas', 'rule_center_view.yaml'))
+    os.path.dirname(__file__), '..', '..', '..', 'meta', 'schemas', 'rule_center_view.yaml'))
 
 
 # ----------------------------------------------------------------------

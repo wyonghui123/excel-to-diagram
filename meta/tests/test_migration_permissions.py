@@ -78,7 +78,7 @@ def test_wildcard_admin_passes_all(denied):
 def test_audit_started_event_precedes_terminal_event():
     from meta.core.migration.kernel import MigrationKernel
     from meta.core.migration.registry import AdapterRegistry
-    from meta.tests.test_migration_kernel import _FakeAdapter, _StoreStub, _ctx
+    from meta.tests.service.test_migration_kernel import _FakeAdapter, _StoreStub, _ctx
 
     registry = AdapterRegistry()
     registry.register(_FakeAdapter())

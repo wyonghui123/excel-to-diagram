@@ -21,7 +21,7 @@ from meta.core.redundancy_registry import RedundancyRegistry, JoinStep
 def _get_test_db_path():
     """获取测试用临时数据库路径"""
     # 使用项目数据库作为测试数据源（只读操作）
-    return os.path.join(os.path.dirname(__file__), '..', '..', 'architecture.db')
+    return os.path.join(os.path.dirname(__file__), '..', '..', '..', 'architecture.db')
 
 
 class TestEnrichmentEngineJoinPathResolution:

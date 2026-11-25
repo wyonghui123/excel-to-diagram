@@ -18,7 +18,7 @@ from meta.core.models import (
 )
 from meta.core.yaml_loader import load_yaml_file
 
-SCHEMA = os.path.join(os.path.dirname(__file__), '..', 'schemas', 'task_run.yaml')
+SCHEMA = os.path.join(os.path.dirname(__file__), '..', '..', 'schemas', 'task_run.yaml')
 
 
 class _Obj:

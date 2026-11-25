@@ -34,7 +34,7 @@ import sqlite3
 import tempfile
 
 # 让测试可以导入 meta
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", ".."))
 
 
 class TestV00740DefaultConfig:
@@ -65,7 +65,7 @@ class TestV00740AdaptersDefault:
     def test_pool_init_default_is_passive(self):
         """sql_adapters.py pool 初始化 checkpoint_mode 默认应为 PASSIVE"""
         with open(os.path.join(
-            os.path.dirname(__file__), "..", "core", "sql_adapters.py"
+            os.path.dirname(__file__), "..", "..", "core", "sql_adapters.py"
         ), "r", encoding="utf-8") as f:
             content = f.read()
 
@@ -83,7 +83,7 @@ class TestV00740AdaptersDefault:
     def test_checkpoint_method_default_is_passive(self):
         """sql_adapters.py checkpoint() 方法默认 mode 应为 PASSIVE"""
         with open(os.path.join(
-            os.path.dirname(__file__), "..", "core", "sql_adapters.py"
+            os.path.dirname(__file__), "..", "..", "core", "sql_adapters.py"
         ), "r", encoding="utf-8") as f:
             content = f.read()
 
@@ -105,7 +105,7 @@ class TestV00740CheckpointManagerDefault:
     def test_should_checkpoint_returns_passive(self):
         """sql_checkpoint_manager.should_checkpoint() 返回 mode 应为 PASSIVE"""
         with open(os.path.join(
-            os.path.dirname(__file__), "..", "core", "sql_checkpoint_manager.py"
+            os.path.dirname(__file__), "..", "..", "core", "sql_checkpoint_manager.py"
         ), "r", encoding="utf-8") as f:
             content = f.read()
 
@@ -118,7 +118,7 @@ class TestV00740CheckpointManagerDefault:
     def test_execute_checkpoint_default_is_passive(self):
         """sql_checkpoint_manager.execute_checkpoint() 默认 mode 应为 PASSIVE"""
         with open(os.path.join(
-            os.path.dirname(__file__), "..", "core", "sql_checkpoint_manager.py"
+            os.path.dirname(__file__), "..", "..", "core", "sql_checkpoint_manager.py"
         ), "r", encoding="utf-8") as f:
             content = f.read()
 
@@ -139,7 +139,7 @@ class TestV00740MaintenanceScheduler:
     def test_checkpoint_uses_passive(self):
         """sql_maintenance_scheduler.py _checkpoint() 应使用 PASSIVE"""
         with open(os.path.join(
-            os.path.dirname(__file__), "..", "core", "sql_maintenance_scheduler.py"
+            os.path.dirname(__file__), "..", "..", "core", "sql_maintenance_scheduler.py"
         ), "r", encoding="utf-8") as f:
             content = f.read()
 
@@ -169,7 +169,7 @@ class TestV00740NoTruncateInProductionDefaults:
     def test_no_truncate_default_in_config(self):
         for rel_path in self.PRODUCTION_FILES:
             full_path = os.path.join(
-                os.path.dirname(__file__), "..", rel_path
+                os.path.dirname(__file__), "..", "..", rel_path
             )
             if not os.path.exists(full_path):
                 continue
@@ -212,7 +212,7 @@ class TestV00740HighFrequencyHotPaths:
     def test_token_blacklist_uses_safe_connect(self):
         """token_blacklist_service 应统一走 safe_connect（V007.41 L0 入口）"""
         with open(os.path.join(
-            os.path.dirname(__file__), "..", "services", "token_blacklist_service.py"
+            os.path.dirname(__file__), "..", "..", "services", "token_blacklist_service.py"
         ), "r", encoding="utf-8") as f:
             content = f.read()
 
@@ -234,7 +234,7 @@ class TestV00740HighFrequencyHotPaths:
     def test_filter_variant_api_has_timeout(self):
         """filter_variant_api._execute_query 应有 timeout"""
         with open(os.path.join(
-            os.path.dirname(__file__), "..", "api", "filter_variant_api.py"
+            os.path.dirname(__file__), "..", "..", "api", "filter_variant_api.py"
         ), "r", encoding="utf-8") as f:
             content = f.read()
 
@@ -250,7 +250,7 @@ class TestV00740HighFrequencyHotPaths:
     def test_intent_resolver_uses_safe_connect(self):
         """intent_resolver 应使用 safe_connect helper"""
         with open(os.path.join(
-            os.path.dirname(__file__), "..", "core", "intent_resolver.py"
+            os.path.dirname(__file__), "..", "..", "core", "intent_resolver.py"
         ), "r", encoding="utf-8") as f:
             content = f.read()
 
@@ -271,7 +271,7 @@ class TestV00740HighFrequencyHotPaths:
     def test_subflow_template_store_uses_safe_connect(self):
         """subflow_template_store 应使用 safe_connect helper"""
         with open(os.path.join(
-            os.path.dirname(__file__), "..", "services", "subflow_template_store.py"
+            os.path.dirname(__file__), "..", "..", "services", "subflow_template_store.py"
         ), "r", encoding="utf-8") as f:
             content = f.read()
 
@@ -292,7 +292,7 @@ class TestV00740WriteQueueDrainOnStop:
     def test_stop_drains_in_flight(self):
         """WriteQueue.stop() 应调用 flush + 排空 queue"""
         with open(os.path.join(
-            os.path.dirname(__file__), "..", "core", "sql_write_queue.py"
+            os.path.dirname(__file__), "..", "..", "core", "sql_write_queue.py"
         ), "r", encoding="utf-8") as f:
             content = f.read()
 
@@ -337,7 +337,3 @@ class TestV00740ConnectionSafety:
             conn.close()
         finally:
             os.unlink(db_path)
-
-
-if __name__ == "__main__":
-    pytest.main([__file__, "-v"])

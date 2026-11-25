@@ -15,7 +15,7 @@ import pytest
 import sys
 import os
 
-PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 sys.path.insert(0, PROJECT_ROOT)
 
 from meta.core.metadata_resolver import MetadataResolver
@@ -328,7 +328,3 @@ class TestSingletonBehavior:
         r1 = MetadataResolver()
         r2 = MetadataResolver()
         assert r1 is r2
-
-
-if __name__ == '__main__':
-    pytest.main([__file__, '-v', '--tb=short'])

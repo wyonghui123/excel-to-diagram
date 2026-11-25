@@ -24,7 +24,7 @@ from meta.services.supplier_sourcing_import_service import (
     import_children,
 )
 from meta.tests.inventory_test_doubles import MemDS
-from meta.tests.test_supplier_sourcing import (
+from meta.tests.service.test_supplier_sourcing import (
     DUE_FUTURE,
     SUPPLIER_A,
     build_db,

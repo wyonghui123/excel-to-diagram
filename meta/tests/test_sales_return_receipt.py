@@ -271,7 +271,7 @@ def test_reverse_receipt_post_writes_return_in():
 # ---------------------------------------------------------------- 发运分流
 
 def test_shipment_return_deferred_in_receipt_mode():
-    from meta.tests.test_shipment_return_doc_flow import (
+    from meta.tests.service.test_shipment_return_doc_flow import (
         _RETURN_TYPE_ID, _count, _db, _seed_balance, _ship)
 
     conn = _db(return_in=True)
@@ -290,7 +290,7 @@ def test_shipment_return_deferred_in_receipt_mode():
 
 def test_return_reason_required_on_ship_confirm():
     from meta.services.shipment_service import ShipmentError
-    from meta.tests.test_shipment_return_doc_flow import (
+    from meta.tests.service.test_shipment_return_doc_flow import (
         _RETURN_TYPE_ID, _ShipDS, _add_order, _add_order_line, _add_schedule,
         _db, _seed_balance)
     from meta.services.shipment_service import ShipmentService

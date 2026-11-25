@@ -26,7 +26,7 @@ from meta.services.work_order_service import (
     WorkOrderError,
     WorkOrderService,
 )
-from meta.tests.test_work_order_production import (
+from meta.tests.service.test_work_order_production import (
     _MemDS,
     _add_line,
     _add_structure,

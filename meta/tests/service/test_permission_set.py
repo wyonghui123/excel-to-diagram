@@ -18,7 +18,7 @@ import os
 import sys
 import pytest
 
-sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..')))
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', '..')))
 
 # 测试 helper 位于 factories/ 目录, 通过 raw SQL 白名单
 from meta.tests.factories._p13_helpers import make_test_ds as _make_test_ds
@@ -171,7 +171,7 @@ class TestP13T3MigrateRolePermissions:
     def test_migrate_role_permissions_script_exists(self):
         """[P13-T3] 迁移脚本应存在"""
         from pathlib import Path
-        script = Path(__file__).parent.parent / 'scripts' / 'migrate_role_to_permission_set.py'
+        script = Path(__file__).parent.parent.parent / 'scripts' / 'migrate_role_to_permission_set.py'
         assert script.exists(), f"迁移脚本应存在: {script}"
 
     def test_migrate_role_to_permission_set(self, tmp_path):
@@ -260,13 +260,13 @@ class TestP13T5ReBACAnalysis:
     def test_rebac_analysis_doc_exists(self):
         """[P13-T5] rebac_analysis.md 文档应存在"""
         from pathlib import Path
-        doc = Path(__file__).parent.parent.parent / 'docs' / 'rebac_analysis.md'
+        doc = Path(__file__).parent.parent.parent.parent / 'docs' / 'rebac_analysis.md'
         assert doc.exists(), f"ReBAC 分析文档应存在: {doc}"
 
     def test_rebac_analysis_has_clear_recommendation(self):
         """[P13-T5] 文档应包含明确建议"""
         from pathlib import Path
-        doc = Path(__file__).parent.parent.parent / 'docs' / 'rebac_analysis.md'
+        doc = Path(__file__).parent.parent.parent.parent / 'docs' / 'rebac_analysis.md'
         if not doc.exists():
             pytest.skip("文档不存在")
         content = doc.read_text(encoding='utf-8')

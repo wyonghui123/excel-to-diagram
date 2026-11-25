@@ -18,7 +18,7 @@ from meta.migrations import v269__platform_attachment as v269
 from meta.scripts import migrate_enums
 from meta.services import attachment_service
 from meta.services.resource_inheritance_engine import RESOURCE_METADATA_MAP
-from meta.tests.test_attachment import db_path  # noqa: F401  复用最小码表骨架 + v269 迁移
+from meta.tests.service.test_attachment import db_path  # noqa: F401  复用最小码表骨架 + v269 迁移
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 SCHEMA_DIR = PROJECT_ROOT / 'meta' / 'schemas'

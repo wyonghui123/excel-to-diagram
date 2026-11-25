@@ -19,7 +19,7 @@ import yaml
 pytestmark = pytest.mark.unit
 
 from meta.tests.hu_test_doubles import SCHEMA, build_db  # noqa: E402
-from meta.tests.test_hu_document_links import (  # noqa: E402
+from meta.tests.service.test_hu_document_links import (  # noqa: E402
     LINK_DDL,
     LINK_INDEX,
     enable_links,

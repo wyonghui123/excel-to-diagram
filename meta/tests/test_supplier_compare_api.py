@@ -23,7 +23,7 @@ from meta.api.supplier_sourcing_api import (
     init_supplier_sourcing_services,
     supplier_sourcing_bp,
 )
-from meta.tests.test_supplier_sourcing import (
+from meta.tests.service.test_supplier_sourcing import (
     DUE_FUTURE,
     DUE_PAST,
     SUPPLIER_A,

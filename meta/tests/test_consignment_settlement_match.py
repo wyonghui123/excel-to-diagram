@@ -32,7 +32,7 @@ from meta.services.vendor_invoice_match_service import (
     VendorInvoiceMatchService,
 )
 from meta.tests.inventory_test_doubles import MemDS
-from meta.tests.test_consignment_consumption import (
+from meta.tests.service.test_consignment_consumption import (
     ORG_ID,
     PRICE,
     SUPPLIER_ID,

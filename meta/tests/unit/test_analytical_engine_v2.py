@@ -16,7 +16,7 @@ import os
 import time
 import tempfile
 
-_PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+_PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 sys.path.insert(0, _PROJECT_ROOT)
 
 import meta
@@ -29,7 +29,7 @@ from meta.core.analytical_engine import (
 def _get_test_db_path():
     """获取测试用临时数据库路径"""
     # 使用项目数据库作为测试数据源（只读操作）
-    return os.path.join(os.path.dirname(__file__), '..', '..', 'architecture.db')
+    return os.path.join(os.path.dirname(__file__), '..', '..', '..', 'architecture.db')
 
 
 class TestHierarchyNavigation:
