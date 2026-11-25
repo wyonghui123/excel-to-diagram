@@ -445,6 +445,7 @@ def test_cors_empty_whitelist():
 
         with app.test_client() as client:
             resp = client.get('/health', headers={'Origin': 'http://localhost:3000'})
+            assert resp.status_code == 200
             allow_origin = resp.headers.get('Access-Control-Allow-Origin')
             if allow_origin == 'http://localhost:3000':
                 print("[PASS] 空白名单允许所有Origin(开发模式)")

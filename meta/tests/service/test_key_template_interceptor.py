@@ -171,7 +171,7 @@ class TestKeyTemplateInterceptor:
 
     def test_after_action_does_nothing(self):
         ctx = self._make_context("test_obj", "crud_create", {"name": "test"})
-        self.interceptor.after_action(ctx)
+        assert self.interceptor.after_action(ctx) is None
 
     def test_before_action_increments_sequence(self):
         ctx1 = self._make_context("test_obj", "crud_create", {

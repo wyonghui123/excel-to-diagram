@@ -27,7 +27,8 @@ def test_distinct_line_no_accepted():
     payload = {'parent_id': 1,
                'lines': [{'line_no': '10'}, {'line_no': '20'},
                          {'line_no': None}]}
-    interceptor.validate_batch('service_request_line', 'parent_id', payload)
+    assert interceptor.validate_batch(
+        'service_request_line', 'parent_id', payload) is None
 
 
 def test_positive_qty_required_for_goods_line():
@@ -38,8 +39,8 @@ def test_positive_qty_required_for_goods_line():
 
 
 def test_service_line_allows_blank_qty():
-    LineGuardInterceptor().validate_qty(
-        'service_request_line', {'line_type': 'service', 'qty': None})
+    assert LineGuardInterceptor().validate_qty(
+        'service_request_line', {'line_type': 'service', 'qty': None}) is None
 
 
 def test_only_whitelisted_objects_execute():

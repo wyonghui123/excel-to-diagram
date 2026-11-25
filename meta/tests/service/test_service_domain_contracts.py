@@ -127,8 +127,8 @@ def test_guard_allows_declared_transition():
         DemandEntryGuardInterceptor,
     )
 
-    DemandEntryGuardInterceptor().before_action(
-        _ctx('service_request', 'submitted', 'approved'))
+    assert DemandEntryGuardInterceptor().before_action(
+        _ctx('service_request', 'submitted', 'approved')) is None
 
 
 # ===========================================================================
@@ -223,4 +223,5 @@ def test_service_schedule_without_visit_no_rejected():
 
 
 def test_service_schedule_with_visit_no_allowed():
-    SalesOrderGuardService(_ds()).validate_schedule_write(_service())
+    assert SalesOrderGuardService(_ds()).validate_schedule_write(
+        _service()) is None

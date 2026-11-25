@@ -150,6 +150,8 @@ class TestScope:
         # 非任务来源（无作用域）的写不归本守卫管
         ds.execute("CREATE TABLE IF NOT EXISTS free_table (id INTEGER)")
         ds.execute("INSERT INTO free_table (id) VALUES (1)")   # 不抛
+        assert ds.execute(
+            "SELECT COUNT(*) FROM free_table").fetchall()[0][0] == 1
 
     def test_TC_B4_024_代理透传未知属性(self, ds):
         with task_write_scope(ds) as guarded:

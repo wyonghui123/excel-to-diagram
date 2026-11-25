@@ -323,4 +323,4 @@ class TestInterceptor:
                              'target_line_id': 101, 'operator': 'selected'},
                         oid=303)
         ctx.data_source = _SqliteDS(conn)
-        ic.before_action(ctx)  # 合并后条件项完整 → 放行
+        assert ic.before_action(ctx) is None  # 合并后条件项完整 → 放行

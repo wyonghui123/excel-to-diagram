@@ -246,7 +246,8 @@ class TestChangeEventInterceptor:
                 result=ActionResult(success=True, data={'id': 1, 'name': 'A'}),
             )
             # 不存在 change_events 表，也不允许异常冒泡
-            ChangeEventInterceptor().after_action(ctx)
+            assert ChangeEventInterceptor().after_action(ctx) is None
+            assert ctx.result.success is True
         finally:
             adp.disconnect()
             try:

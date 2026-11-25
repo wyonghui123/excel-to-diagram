@@ -173,14 +173,14 @@ class TestEnrichLogLabels:
     def test_enrich_handles_non_dict(self):
         """非 dict 入参 (如 None, str) 不抛异常"""
         from meta.api.audit_api import _enrich_log_labels
-        _enrich_log_labels(None)  # 不报错
-        _enrich_log_labels("string")  # 不报错
-        _enrich_log_labels(42)  # 不报错
+        assert _enrich_log_labels(None) is None  # 不报错且无返回
+        assert _enrich_log_labels("string") is None  # 不报错且无返回
+        assert _enrich_log_labels(42) is None  # 不报错且无返回
 
     def test_enrich_batch_with_empty_list(self):
         from meta.api.audit_api import _enrich_log_labels_batch
-        _enrich_log_labels_batch([])
-        _enrich_log_labels_batch(None)  # 不报错
+        assert _enrich_log_labels_batch([]) is None
+        assert _enrich_log_labels_batch(None) is None  # 不报错
 
 
 # ============================================================

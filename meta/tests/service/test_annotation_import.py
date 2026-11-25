@@ -374,6 +374,13 @@ class TestAnnotationImportIntegration:
 
             updated = svc._find_existing_record('annotation', record, version_id=1)
 
+            assert existing is not None
+            assert existing['content'] == '原始内容'
+            assert (result is True) or (
+                isinstance(result, dict) and result.get('success') is True), result
+            assert updated is not None
+            assert updated['content'] == '更新后的内容'
+
             ds.disconnect()
         except Exception:
             pass
@@ -434,6 +441,10 @@ class TestAnnotationImportIntegration:
             svc._delete_record('annotation', record, None)
 
             existing_after = svc._find_existing_record('annotation', record, version_id=1)
+
+            assert existing_before is not None
+            assert existing_before['content'] == '信息备注'
+            assert existing_after is None
 
             ds.disconnect()
         except Exception:

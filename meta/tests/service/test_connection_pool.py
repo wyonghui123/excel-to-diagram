@@ -334,9 +334,11 @@ class TestSQLiteAdapterPoolMode:
             row_id = adapter.insert("test_items", {"name": "versioned", "value": 1})
 
             if row_id:
-                adapter.update_with_version("test_items", row_id, {"value": 2}, expected_version=1)
+                ok = adapter.update_with_version("test_items", row_id, {"value": 2}, expected_version=1)
+                assert ok is True
 
                 result = adapter.find_by_id("test_items", row_id)
+                assert result["value"] == 2
         except Exception:
             pass
 

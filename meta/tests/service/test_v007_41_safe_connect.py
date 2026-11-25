@@ -305,10 +305,10 @@ class TestSafeConnectMetrics:
         from meta.core.observability import metrics_inc
 
         # 即使 prometheus_client 不可用, metrics_inc 也不应抛错
-        metrics_inc('safe_connect_read_total')
-        metrics_inc('safe_connect_write_total', value=5)
-        metrics_inc('safe_connect_write_no_tx_total')
-        metrics_inc('safe_connect_tx_state_unknown_total')
+        assert metrics_inc('safe_connect_read_total') is None
+        assert metrics_inc('safe_connect_write_total', value=5) is None
+        assert metrics_inc('safe_connect_write_no_tx_total') is None
+        assert metrics_inc('safe_connect_tx_state_unknown_total') is None
 
 
 class TestSafeConnectIntegration:

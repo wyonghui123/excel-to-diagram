@@ -142,7 +142,7 @@ def test_line_object_resolves_when_loaded():
             {"id": "line_no", "name": "行号", "type": "integer"},
         ],
     })
-    validate_document_profiles([parent, child])
+    assert validate_document_profiles([parent, child]) is None
 
 
 def test_purchase_order_pilot_declared():

@@ -223,6 +223,11 @@ class TestPhysicalSchema:
                scope_bo='sales_order', level='line',
                line_category='material', status='active')
 
+        rows = type_db.query(
+            "SELECT level FROM type_definitions WHERE code='TA' ORDER BY level")
+        assert len(rows) == 2
+        assert [r['level'] for r in rows] == ['header', 'line']
+
     def test_views_slice_by_level(self, type_db):
         from meta.tests.factories._raw_sql_bridge import insert
         insert(type_db, 'type_definitions', id=101, code='STD', name='标准物料行',
@@ -309,7 +314,7 @@ class TestInvariants:
 
     def test_default_type_ok_when_same_scope_line(self):
         rows = {101: {'id': 101, 'scope_bo': 'sales_order', 'level': 'line'}}
-        _svc(rows).validate_write(_header(default_type_id=101))
+        assert _svc(rows).validate_write(_header(default_type_id=101)) is None
 
     def test_scope_and_level_immutable_on_update(self):
         from meta.services.type_definition_guard_service import (
@@ -332,8 +337,8 @@ class TestInvariants:
 
     def test_query_failure_fails_open(self):
         # 旧行读不到 → I6 跳过；默认行类型读不到 → I4 跳过（外键兜底）
-        _svc(raise_on_query=True).validate_write(
-            _header(default_type_id=999), exclude_id=1)
+        assert _svc(raise_on_query=True).validate_write(
+            _header(default_type_id=999), exclude_id=1) is None
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -412,7 +417,8 @@ class TestInterceptor:
         from meta.core.interceptors.type_definition_guard_interceptor import (
             TypeDefinitionGuardInterceptor,
         )
-        TypeDefinitionGuardInterceptor().before_action(_ctx(params=_line()))
+        assert TypeDefinitionGuardInterceptor().before_action(
+            _ctx(params=_line())) is None
 
     def test_after_action_invalidates_resolver(self, monkeypatch):
         from meta.core.interceptors.type_definition_guard_interceptor import (

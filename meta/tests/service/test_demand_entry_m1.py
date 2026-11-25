@@ -389,7 +389,7 @@ def test_valid_service_line_passes(conn, ds):
     ctx = _ctx(ds, 'service_request_line', 'crud_create',
                {'request_id': 10, 'line_no': 1, 'line_type': 'service',
                 'catalog_item_id': 1})
-    DemandEntryGuardInterceptor().before_action(ctx)
+    assert DemandEntryGuardInterceptor().before_action(ctx) is None
 
 
 def test_create_allocates_document_no(conn, ds):

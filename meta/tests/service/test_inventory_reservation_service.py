@@ -574,7 +574,7 @@ def test_interceptor_allows_close_after_release():
         conn, {'status': 'Closed'},
         {'id': 1, 'status': 'Resolved', 'project_id': 0,
          'project_task_id': 0})
-    ProjectTaskGuardInterceptor().before_action(context)
+    assert ProjectTaskGuardInterceptor().before_action(context) is None
 
 
 def test_sync_sales_order_line_create_and_resize():

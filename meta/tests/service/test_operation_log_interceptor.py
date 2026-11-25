@@ -63,7 +63,7 @@ class TestOperationLogInterceptor:
 
     def test_before_action_does_not_raise(self, interceptor):
         ctx = make_context('crud_create')
-        interceptor.before_action(ctx)
+        assert interceptor.before_action(ctx) is None
 
     def test_create_action_logs_operation(self, interceptor, mock_logger):
         ctx = make_context('crud_create')

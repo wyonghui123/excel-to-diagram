@@ -242,6 +242,10 @@ class TestTable:
                  work_definition_id=1, valid_from="2026-01-01", priority=1)
         seed_row(conn, "production_versions", code="PV-B", item_id=7, org_id=2,
                  work_definition_id=2, valid_from="2026-01-01", priority=2)
+        count = conn.execute(
+            "SELECT COUNT(*) FROM production_versions WHERE item_id=7 AND org_id=2"
+        ).fetchone()[0]
+        assert count == 2, "同物料同工厂应允许 2 条生产版本, 实际 {0}".format(count)
 
     def test_dangling_item_rejected(self, fk_conn):
         with pytest.raises(sqlite3.IntegrityError) as exc:

@@ -190,7 +190,7 @@ class TestLockInterceptorOptimistic:
             params={'version': 1}
         )
         
-        self.interceptor._check_optimistic_lock(context)
+        assert self.interceptor._check_optimistic_lock(context) is None
 
     def test_check_optimistic_lock_without_provided_version(self):
         """无提供 version 时跳过"""
@@ -204,5 +204,5 @@ class TestLockInterceptorOptimistic:
             params={}
         )
         
-        self.interceptor._check_optimistic_lock(context)
+        assert self.interceptor._check_optimistic_lock(context) is None
 

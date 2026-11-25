@@ -51,7 +51,7 @@ class TestSecurityLogInterceptor:
 
     def test_before_action_does_not_raise(self):
         ctx = self._make_context('crud_create')
-        self.interceptor.before_action(ctx)
+        assert self.interceptor.before_action(ctx) is None
 
     def test_user_create_logs_security(self):
         ctx = self._make_context('crud_create', object_type='user')

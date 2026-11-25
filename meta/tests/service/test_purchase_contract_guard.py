@@ -880,10 +880,10 @@ def test_g_pc15_g_pc16_gated_by_link_or_qty_change():
     guard = _guard(ds)
     old = {'id': 31, 'order_id': 1, 'contract_line_id': 11, 'qty': 6,
            'uom_id': 3, 'item_id': 1}
-    guard.validate_line_write(
+    assert guard.validate_line_write(
         {'id': 31, 'order_id': 1, 'contract_line_id': 11, 'qty': 6,
          'uom_id': 4, 'item_id': 2, 'description': '改备注'},
-        old_data=old, is_create=False)
+        old_data=old, is_create=False) is None
 
 
 def test_line_defaults_carry_service_period():

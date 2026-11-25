@@ -134,6 +134,10 @@ class TestHierarchyPathService:
         
         full_path = result.get('full', '')
         truncated = result.get('truncated', False)
+        assert isinstance(full_path, str)
+        assert isinstance(truncated, bool)
+        if truncated:
+            assert len(full_path) <= 20, f"截断后长度 {len(full_path)} 超过 max_length=20"
         
         print(f"Truncated path: {full_path}, truncated: {truncated}")
     
@@ -188,6 +192,9 @@ class TestHierarchyPathService:
         segments = result.get('segments', [])
         if len(segments) <= 0:
             pytest.skip("MockDataSource cannot provide parent chain - requires real database setup")
+        
+        assert len(segments) == result.get('depth')
+        assert all('value' in seg for seg in segments)
         
         print(f"Parent chain segments: {segments}")
     

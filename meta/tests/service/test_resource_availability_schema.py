@@ -235,3 +235,7 @@ class TestTable:
         seed_row(conn, "resource_availabilities", resource_id=7,
                  availability_type="overtime",
                  start_at="2026-11-03 10:00:00", end_at="2026-11-03 13:00:00")
+        count = conn.execute(
+            "SELECT COUNT(*) FROM resource_availabilities WHERE resource_id=7"
+        ).fetchone()[0]
+        assert count == 2, "重叠时段应允许共存, 实际 {0}".format(count)

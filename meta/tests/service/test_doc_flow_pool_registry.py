@@ -35,12 +35,12 @@ def test_every_declared_pool_has_a_source_mapping():
 
 
 def test_validate_accepts_contract_and_multi_pool_rules():
-    dfs.validate_pool_registry([
+    assert dfs.validate_pool_registry([
         ('sales_contract_line', dfs.POOL_SALES_CONTRACT),
         ('purchase_contract_line', dfs.POOL_PURCHASE_CONTRACT),
         ('receipt_line', dfs.POOL_AP_MATCH),
         {'source_bo': 'transfer_order_line', 'pool': dfs.POOL_TRANSFER_MOVE},
-    ])
+    ]) is None
 
 
 def test_validate_rejects_unregistered_pool():

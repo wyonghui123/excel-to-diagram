@@ -292,3 +292,7 @@ class TestTable:
         seed_row(conn, "salesperson_territory_assignments",
                  salesperson_id=51, territory_id=52,
                  effective_from=None, is_primary=1)
+        count = conn.execute(
+            "SELECT COUNT(*) FROM salesperson_territory_assignments "
+            "WHERE salesperson_id=51 AND is_primary=1").fetchone()[0]
+        assert count == 2, "effective_from 为 NULL 时主区域不互斥, 实际 {0}".format(count)

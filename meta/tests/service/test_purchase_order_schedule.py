@@ -188,8 +188,8 @@ def test_schedule_update_excludes_self_from_cap(conn, ds):
     _insert_schedule(conn, schedule_id=1, schedule_no=1, promised_qty=6)
     guard = PurchaseOrderGuardService(ds)
     old = _schedule(id=1, schedule_no=1, promised_qty=6)
-    guard.validate_schedule_write(
-        dict(old, promised_qty=10), old_data=old, is_create=False)
+    assert guard.validate_schedule_write(
+        dict(old, promised_qty=10), old_data=old, is_create=False) is None
 
 
 # ---------------- 状态 ----------------
@@ -207,8 +207,8 @@ def test_schedule_planned_can_be_cancelled(conn, ds):
     _insert_line(conn)
     old = _schedule(id=1, status='planned')
     guard = PurchaseOrderGuardService(ds)
-    guard.validate_schedule_write(
-        dict(old, status='cancelled'), old_data=old, is_create=False)
+    assert guard.validate_schedule_write(
+        dict(old, status='cancelled'), old_data=old, is_create=False) is None
 
 
 def test_schedule_delete_only_planned(conn, ds):

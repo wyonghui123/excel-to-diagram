@@ -519,8 +519,8 @@ class TestP4T2T3InterceptorRefactor:
         from meta.core.interceptors.data_permission_interceptor import DataPermissionInterceptor
         from meta.core.interceptors.write_scope_interceptor import WriteScopeInterceptor
         # 仅验证可实例化
-        DataPermissionInterceptor()
-        WriteScopeInterceptor()
+        assert DataPermissionInterceptor().name == 'data_permission'
+        assert WriteScopeInterceptor().name == 'write_scope'
 
 
 # ============================================================================

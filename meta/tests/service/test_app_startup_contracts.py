@@ -100,18 +100,18 @@ def test_table_name_clash_between_apps_raises():
 
 def test_same_owner_duplicate_table_allowed():
     """同归属（同一应用内部）重复不拦，避免误伤历史同名。"""
-    _assert_app_registration_safe(
+    assert _assert_app_registration_safe(
         {"a": ["a1", "a2"]},
         {"a": ["t1", "t1"]},
         platform_bo_ids=["items"],
         platform_table_names=["items"],
-    )
+    ) is None
 
 
 def test_no_conflict_passes():
-    _assert_app_registration_safe(
+    assert _assert_app_registration_safe(
         {"a": ["a_bo"]},
         {"a": ["a_table"]},
         platform_bo_ids=["items"],
         platform_table_names=["items"],
-    )
+    ) is None

@@ -237,6 +237,10 @@ class TestTable:
                  effective_from="2026-10-01", is_primary=0)
         seed_row(conn, ASSIGNMENT_TABLE, customer_account_id=75, territory_id=76,
                  effective_from="2026-10-01", is_primary=0)
+        count = conn.execute(
+            "SELECT COUNT(*) FROM " + ASSIGNMENT_TABLE +
+            " WHERE customer_account_id=75").fetchone()[0]
+        assert count == 2, "非主区域应允许多条, 实际 {0}".format(count)
 
 
 # ─────────────────────────────────────────────────────────────────────────────

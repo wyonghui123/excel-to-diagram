@@ -676,9 +676,9 @@ def test_interceptor_maps_guard_error_to_validation_failed():
 
 def test_interceptor_allows_draft_contract_write():
     _conn, ds = _build(contract_status='draft')
-    SalesContractGuardInterceptor().before_action(
+    assert SalesContractGuardInterceptor().before_action(
         _Ctx(ds, {'contract_id': 1, 'line_no': '20', 'uom_id': 3,
-                  'contract_qty': 2, 'line_type_id': 1}))
+                  'contract_qty': 2, 'line_type_id': 1})) is None
 
 
 # ---------------- G-10 期次计划 ----------------
@@ -904,9 +904,9 @@ def test_g11_value_contract_does_not_enforce_qty_cap():
     guard.sync_release_edge('crud_create', 21)
 
     # 数量累计 6 + 6 > contract_qty 10，但金额 75 + 75 ≤ 1000 → 放行
-    guard.validate_line_write(
+    assert guard.validate_line_write(
         {'id': 22, 'contract_line_id': 11, 'qty': 6, 'unit_price': 12.5,
-         'uom_id': 3, 'status': 'open'}, is_create=True)
+         'uom_id': 3, 'status': 'open'}, is_create=True) is None
 
 
 def test_g12_value_contract_price_is_fixed():

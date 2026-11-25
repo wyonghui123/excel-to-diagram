@@ -264,8 +264,8 @@ class TestV2BOAuditLogListEnrichment:
 
     def test_enrich_audit_log_items_handles_empty_input(self):
         from meta.api.bo_api import _enrich_audit_log_items
-        _enrich_audit_log_items([])
-        _enrich_audit_log_items(None)
+        assert _enrich_audit_log_items([]) is None
+        assert _enrich_audit_log_items(None) is None
         # 不抛异常
 
     def test_enrich_audit_log_items_handles_non_dict_items(self):

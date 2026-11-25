@@ -86,8 +86,8 @@ def test_work_order_new_to_closed_rejected():
 
 
 def test_object_without_rules_is_not_checked():
-    check_declared_state_transition(
-        _NoRuleObject(), {'status': 'a'}, {'status': 'b'})
+    assert check_declared_state_transition(
+        _NoRuleObject(), {'status': 'a'}, {'status': 'b'}) is None
 
 
 def test_same_status_is_skipped():

@@ -229,6 +229,14 @@ class TestMigrationRollback:
         # 没有数据的情况下 down 也不应报错
         down(fresh_migration_db)
         down(fresh_migration_db)  # 再次调用
+        conn = sqlite3.connect(fresh_migration_db)
+        tables = {
+            r[0] for r in conn.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'table'"
+            ).fetchall()
+        }
+        conn.close()
+        assert '_migrations' in tables
 
 
 # ============================================================================

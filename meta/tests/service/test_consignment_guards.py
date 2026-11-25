@@ -213,9 +213,9 @@ def test_consignment_invoice_line_settlement_anchor_only_passes():
         "VALUES (1, 'consignment_based')")
     conn.commit()
 
-    _INTERCEPTOR.before_action(_ctx(
+    assert _INTERCEPTOR.before_action(_ctx(
         ds, 'vendor_invoice_line', 'crud_create',
-        {'invoice_id': 1, 'consignment_settlement_line_id': 9}))
+        {'invoice_id': 1, 'consignment_settlement_line_id': 9})) is None
 
 
 def test_consignment_invoice_line_two_lines_one_rejected():

@@ -191,6 +191,7 @@ class TestBatchDelete:
 
         if len(batch_delete_tracker.created_ids) < 3:
             pytest.skip(f"v2 域创建失败, 仅创建 {len(batch_delete_tracker.created_ids)}/3")
+        assert len(batch_delete_tracker.created_ids) >= 3
         try:
             data = json.loads(response.data)
         except (json.JSONDecodeError, ValueError):

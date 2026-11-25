@@ -142,6 +142,8 @@ class TestObjectIdentityService:
         result = self._call_service(service, 'get_identity', 'domain', 1, format='detailed')
         
         formatted = result.get('formatted', '')
+        assert isinstance(formatted, str)
+        assert 'formatted' in result
         print(f"Detailed identity: {formatted}")
     
     def test_05_batch_get_identities(self, service):

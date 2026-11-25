@@ -220,10 +220,10 @@ class TestWALCheckpoint:
         assert hasattr(self.ds, 'checkpoint')
     
     def test_checkpoint_executes_without_error(self):
-        self.ds.checkpoint()
-        self.ds.checkpoint("PASSIVE")
-        self.ds.checkpoint("FULL")
-        self.ds.checkpoint("TRUNCATE")
+        assert self.ds.checkpoint() is None
+        assert self.ds.checkpoint("PASSIVE") is None
+        assert self.ds.checkpoint("FULL") is None
+        assert self.ds.checkpoint("TRUNCATE") is None
     
     def test_auto_checkpoint_after_commits(self):
         self.ds._checkpoint_interval = 3

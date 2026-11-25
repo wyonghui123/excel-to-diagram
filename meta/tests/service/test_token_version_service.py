@@ -276,7 +276,7 @@ def test_bump_with_invalid_user_id(svc, ds):
 def test_bump_empty_list(svc, ds):
     """bump([]): 应安全"""
     # 不应抛异常
-    svc.bump([])
+    assert svc.bump([]) is None
     # 验证无异常
 
 

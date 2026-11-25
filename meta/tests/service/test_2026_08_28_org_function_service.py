@@ -34,7 +34,9 @@ def svc(ds):
 @pytest.fixture
 def test_org(ds):
     """通过 helper 插入测试 org (helper 位于 factories/, 白名单)."""
-    return insert_org(ds)
+    org_id = insert_org(ds)
+    assert isinstance(org_id, int) and org_id > 0, f"org 插入失败, 返回 {org_id!r}"
+    return org_id
 
 
 class TestOrgFunctionService:

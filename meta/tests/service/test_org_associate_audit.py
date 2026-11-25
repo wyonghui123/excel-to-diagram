@@ -86,6 +86,9 @@ def test_data(bo_framework):
     test_user_id = None
     test_group_id = None
 
+    assert getattr(bo_framework, '_test_user_id', None), '前置测试用户未创建'
+    assert getattr(bo_framework, '_test_group_id', None), '前置测试 org 未创建'
+
     yield test_user_id, test_group_id
 
     if test_user_id:

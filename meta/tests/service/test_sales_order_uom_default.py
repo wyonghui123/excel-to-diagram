@@ -212,7 +212,8 @@ class TestLineUomValidation:
     def test_t_a_5_insufficient_conversion_data_allows(self):
         """行单位不在 uoms 表中 → is_compatible = None → 放行。"""
         data = {**BASE_LINE, 'item_id': 4, 'uom_id': 99}
-        SalesOrderGuardService(_seed()).validate_line_write(data, is_create=True)
+        assert SalesOrderGuardService(_seed()).validate_line_write(
+            data, is_create=True) is None
 
     def test_r_su_5_description_only_update_skips_uom_check(self):
         """存量行单位本就不可换算，仅改描述不应被打回（R-SU-5）。"""

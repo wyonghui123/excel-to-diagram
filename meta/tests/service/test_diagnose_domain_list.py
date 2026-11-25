@@ -179,6 +179,8 @@ class TestDomainListMixedSelection:
         
         has_id_condition = any(c.field == 'id' for c in conditions)
         print(f"  有 id 条件: {has_id_condition}")
+        assert len(conditions) >= 1, 'resolve_conditions 未生成任何条件'
+        assert has_id_condition, 'domain_id 未转为 id 条件'
 
     def test_5_full_api_call_simulation(self, ds, client_with_auth):
         """步骤5: 完整模拟 API 调用链"""

@@ -540,11 +540,11 @@ def test_confirm_allowed_after_header_discount_applied():
     """V-B8 正向：快照与行调整额均为 -50（基额回算 1000）时确认放行。"""
     ds = _ds(lines=[_line(11, net=Decimal('950'))])
     ds.lines[11]['header_discount_amount'] = Decimal('-50')
-    SalesOrderGuardService(ds).validate_header_discount(
+    assert SalesOrderGuardService(ds).validate_header_discount(
         {'id': 5, 'currency_id': 8, 'status': 'confirmed',
          'header_discount_percent': 5, 'header_surcharge_percent': 0,
          'header_discount_amount': -50, 'header_surcharge_amount': 0},
-        old_data={'status': 'draft'})
+        old_data={'status': 'draft'}) is None
 
 
 # ---------------- 10. V-B10 存量单据零回归 ----------------

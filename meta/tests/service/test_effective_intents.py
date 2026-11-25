@@ -284,6 +284,8 @@ def test_db():
     conn.commit()
     conn.close()
 
+    assert os.path.exists(db_path), f"临时测试 DB 未创建: {db_path}"
+
     return db_path
 
 
@@ -558,12 +560,21 @@ class TestEffectiveIntentChecker:
 class TestDerivationMode:
     """derivation_mode: static (IN) vs dynamic (CHILDREN_OF)"""
 
-    def test_static_mode_stores_explicit_values(self):
+    def test_static_mode_stores_explicit_values(self, test_db):
         """static 模式: 存储显式值列表"""
         from meta.core.effective_intent_dao import EffectiveIntentDAO
 
-        dao = EffectiveIntentDAO(test_db) if 'test_db' in dir() else None
-        # 这个测试验证数据结构, 不依赖 DB
+        dao = EffectiveIntentDAO(test_db)
+        dao.upsert(
+            permission_set_id=901, bo_id='product', action_name='read',
+            data_scope={'include': [{'field': 'domain_id', 'op': 'IN', 'value': [1, 2]}]},
+            derivation_mode='static',
+        )
+
+        intents = dao.list_for_role(901)
+        assert len(intents) == 1
+        assert intents[0]['derivation_mode'] == 'static'
+        assert json.loads(intents[0]['data_scope'])['include'][0]['value'] == [1, 2]
 
     def test_dynamic_mode_stores_children_of(self):
         """dynamic 模式: 存储 CHILDREN_OF 操作符"""

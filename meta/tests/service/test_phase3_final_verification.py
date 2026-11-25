@@ -103,6 +103,13 @@ def test_formula_function_categories():
         if not has_func:
             print(f"  [WARN] 函数不存在: {func_name}")
 
+    # 各分类核心函数必须已注册 (IF=逻辑, DATEDIFF=日期, ROUND=数学,
+    # CONCAT=字符串, COALESCE=空值)
+    core_functions = ['IF', 'DATEDIFF', 'ROUND', 'CONCAT', 'COALESCE']
+    missing_core = [n for n in core_functions
+                    if not FormulaFunctionRegistry.has(n)]
+    assert not missing_core, f"核心公式函数缺失: {missing_core}"
+
     print(f"  [OK] 关键函数分类完整")
 
 

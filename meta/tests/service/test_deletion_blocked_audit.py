@@ -580,6 +580,11 @@ class TestWriteDeleteBlockedAuditSafetyNet:
         # 直接调用 _write_delete_blocked_audit, original_data=None
         # 应直接 return, 不抛异常
         from meta.core.models import MetaObject, MetaField, FieldType
+        calls = []
+        monkeypatch.setattr(
+            ActionExecutor, "_write_audit_log_v2",
+            lambda self_v2, audit_fn: calls.append(audit_fn),
+        )
         obj = MetaObject(
             id="test_obj", name="test_obj", table_name="test_obj",
             fields=[MetaField(id="id", name="ID", field_type=FieldType.INTEGER, db_column="id")],
@@ -595,6 +600,7 @@ class TestWriteDeleteBlockedAuditSafetyNet:
         # 验证: 不写 audit_logs (original_data 缺失) - 此时 _write_audit_log_v2 会写
         # 但因为是 sync 路径 (v2 在 TESTING 跳过), 所以不会真写
         # 真正的"不写" 逻辑: _write_delete_blocked_audit 自身在 original_data is None 时直接 return
+        assert calls == [], f"original_data=None 时不应进入审计写入, 实际 {calls}"
 
     def test_internal_audit_failure_does_not_propagate(
         self, ds, executor, monkeypatch
@@ -613,9 +619,10 @@ class TestWriteDeleteBlockedAuditSafetyNet:
             actions=[],
         )
         # 不应向外抛
-        executor._write_delete_blocked_audit(
+        result = executor._write_delete_blocked_audit(
             obj, 1, {"id": 1, "name": "x"},
             action_label="DELETE_BLOCKED",
             error_code="X",
             message="x",
         )
+        assert result is None

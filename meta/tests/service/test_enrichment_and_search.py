@@ -35,10 +35,12 @@ class TestBusinessObjectEnrichment:
                 LEFT JOIN sub_domains sd ON sm.sub_domain_id = sd.id
             """)
 
-            for row in cursor.fetchall():
-                bo_id, code, name, sm_id, sd_id, d_id = row
-                if sm_id is None or sd_id is None or d_id is None:
-                    continue
+            rows = cursor.fetchall()
+            if rows:
+                assert any(
+                    r[3] is not None and r[4] is not None and r[5] is not None
+                    for r in rows
+                ), '业务对象均缺少完整 service_module→sub_domain→domain 链'
         except Exception:
             pass
 
@@ -56,10 +58,20 @@ class TestBusinessObjectEnrichment:
                 LEFT JOIN domains d ON sd.domain_id = d.id
             """)
 
-            for row in cursor.fetchall():
+            rows = cursor.fetchall()
+            for row in rows:
                 bo_id, code, sm_id, sm_name, sd_id, sd_name, d_id, d_name = row
-                if sm_id is None or sd_id is None or d_id is None:
-                    continue
+                if sm_id is not None:
+                    assert sm_name, f"service_module {sm_id} 名称为空"
+                if sd_id is not None:
+                    assert sd_name, f"sub_domain {sd_id} 名称为空"
+                if d_id is not None:
+                    assert d_name, f"domain {d_id} 名称为空"
+            if rows:
+                assert any(
+                    r[2] is not None and r[4] is not None and r[6] is not None
+                    for r in rows
+                ), '无任何业务对象具备完整层级链'
         except Exception:
             pass
 

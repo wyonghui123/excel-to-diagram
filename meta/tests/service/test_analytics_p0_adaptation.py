@@ -333,6 +333,7 @@ class TestAnalyticsAnnotationCompleteness:
             'service_module', 'business_object', 'relationship',
         ]
         missing_types = []
+        dimension_count = 0
         for schema_id in p0_schemas:
             obj = get_meta_object(schema_id)
             if obj is None:
@@ -340,6 +341,7 @@ class TestAnalyticsAnnotationCompleteness:
             fields = discover_analytics_fields(obj)
             for f in fields:
                 if f.category == 'dimension':
+                    dimension_count += 1
                     if not f.dimension_type:
                         missing_types.append(f"{schema_id}.{f.field_id}")
         if missing_types:
@@ -347,6 +349,7 @@ class TestAnalyticsAnnotationCompleteness:
                 f"dimension fields missing 'type' config (known gap): "
                 + ", ".join(missing_types)
             )
+        assert dimension_count > 0, "P0 schemas 未发现任何 dimension 字段"
 
     def test_all_measure_fields_have_aggregation(self):
         p0_schemas = [

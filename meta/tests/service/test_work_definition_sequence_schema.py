@@ -240,6 +240,13 @@ class TestTable:
     def test_same_seq_no_allowed_across_definitions(self, conn):
         seed_row(conn, "work_definition_sequences", definition_id=2, seq_no=1)
         seed_row(conn, "work_definition_sequences", definition_id=3, seq_no=1)
+        definition_ids = {
+            r[0] for r in conn.execute(
+                "SELECT definition_id FROM work_definition_sequences WHERE seq_no=1"
+            ).fetchall()
+        }
+        assert {2, 3} <= definition_ids, \
+            "不同 definition 允许相同 seq_no, 实际 {0}".format(sorted(definition_ids))
 
     def test_dangling_definition_rejected(self, fk_conn):
         with pytest.raises(sqlite3.IntegrityError) as exc:
@@ -251,6 +258,10 @@ class TestTable:
         """存量工序 sequence_id 为 NULL ⇒ 视为标准序列，不应被外键拦截。"""
         parent = seed_row(fk_conn, "work_definitions", code="WD-SEQ", name="序列测试",
                           definition_kind="routing", revision="A", status="active")
-        seed_row(fk_conn, "work_definition_operations",
-                 definition_id=parent.lastrowid, seq=1,
-                 operation_name="旧工序", sequence_id=None)
+        op = seed_row(fk_conn, "work_definition_operations",
+                      definition_id=parent.lastrowid, seq=1,
+                      operation_name="旧工序", sequence_id=None)
+        stored = fk_conn.execute(
+            "SELECT sequence_id FROM work_definition_operations WHERE id=?",
+            [op.lastrowid]).fetchone()[0]
+        assert stored is None
