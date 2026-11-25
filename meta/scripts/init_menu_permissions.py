@@ -2859,7 +2859,8 @@ def init_menu_permissions(db_path):
     # ========== 菜单展示字段：YAML 单一事实（S4） ==========
     # 集成模块三项菜单的 label/route/icon/color/sort/parent 由 meta/schemas/*.yaml 的
     # ui_view_config.menu 覆盖；本脚本只保留权限码与页面结构声明。
-    _apply_yaml_menu_declarations(system_menus)
+    # 解析放在下方「声明哈希守卫」命中（声明有变化）时才执行：未变化时该解析
+    # 实测约 4.4s（78 个文件），而解析结果只用于步骤 5/6 的 UPSERT。
 
     # ========== 平台模块门控（meta/core/platform_modules.py） ==========
     # party 轴（party / party_group / party_relation 三个 tab 的 /party hub）依赖 org
@@ -2901,6 +2902,8 @@ def init_menu_permissions(db_path):
     # 声明变更（含 DISABLED_PLATFORM_MODULES 切换）⇒ 哈希失配 ⇒ 回退到原全量同步。
     # 步骤 7.5/7.6/7.7/7.8 不受守卫影响：它们处理 DB 侧状态（stale 清理、角色
     #   权限展开），新增角色或权限定义后必须每次重新展开。
+    # 注意：hash 在「yaml 展示字段覆盖之前」计算 —— 命中的输入是代码常量 +
+    #   meta/schemas/*.yaml 原始字节，yaml 改动必然体现在字节哈希里。
     schemas_dir = _schemas_dir()
     _ensure_guard_table(cursor)
     declaration_hash = _compute_declaration_hash(system_menus, schemas_dir)
@@ -2914,6 +2917,9 @@ def init_menu_permissions(db_path):
               "跳过步骤 5/6/6.5 全量同步")
     else:
         print(f"\n[守卫] 菜单声明有变化或无记录 (sha256={declaration_hash[:12]}...)，执行全量同步")
+        # 展示字段只在声明变化时需要：yaml 原始字节已计入 hash，yaml 改动必然
+        # 走本分支，未变化时不必再解析 78 个文件。
+        _apply_yaml_menu_declarations(system_menus)
     # 声明未变化时三个同步循环遍历空列表（保留原有打印与汇总结构）
     sync_menus = [] if declaration_unchanged else system_menus
 
