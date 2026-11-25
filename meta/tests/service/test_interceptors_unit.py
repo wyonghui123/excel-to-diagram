@@ -108,13 +108,17 @@ class TestContextInterceptor:
         from meta.core.interceptors.context_interceptor import ContextInterceptor
         interceptor = ContextInterceptor()
         ctx = _make_context(user_id=None, user_name=None)
-        interceptor.before_action(ctx)
+        assert interceptor.before_action(ctx) is None
+        assert ctx.user_id is None
+        assert ctx.user_name is None
 
     def test_after_action_does_nothing(self):
         from meta.core.interceptors.context_interceptor import ContextInterceptor
         interceptor = ContextInterceptor()
-        ctx = _make_context()
-        interceptor.after_action(ctx)
+        ctx = _make_context(user_id=7, user_name='admin')
+        assert interceptor.after_action(ctx) is None
+        assert ctx.result is None
+        assert ctx.user_id == 7
 
 
 # ============================================================
@@ -354,9 +358,12 @@ class TestAuditInterceptor:
     def test_after_action_skips_when_write_disabled(self):
         from meta.core.interceptors.audit_interceptor import AuditInterceptor
         interceptor = AuditInterceptor()
-        ctx = _make_context(action='crud_create')
+        ds = Mock()
+        ctx = _make_context(action='crud_create', data_source=ds)
         ctx.result = ActionResult(success=True, data={'id': 1})
-        interceptor.after_action(ctx)
+        assert interceptor.after_action(ctx) is None
+        ds.execute.assert_not_called()
+        assert interceptor._audit_service is None
 
     def test_values_equal(self):
         from meta.core.interceptors.audit_interceptor import AuditInterceptor
@@ -432,14 +439,17 @@ class TestQueryInterceptor:
         from meta.core.interceptors.query_interceptor import QueryInterceptor
         interceptor = QueryInterceptor()
         ctx = _make_context(action='crud_create')
-        interceptor.after_action(ctx)
+        assert interceptor.after_action(ctx) is None
+        assert ctx.result is None
 
     def test_after_action_skips_failed_result(self):
         from meta.core.interceptors.query_interceptor import QueryInterceptor
         interceptor = QueryInterceptor()
         ctx = _make_context(action='crud_query')
         ctx.result = ActionResult(success=False, message='Error')
-        interceptor.after_action(ctx)
+        assert interceptor.after_action(ctx) is None
+        assert ctx.result.success is False
+        assert ctx.result.data is None
 
     def test_inject_type_tag(self):
         from meta.core.interceptors.query_interceptor import QueryInterceptor
@@ -518,7 +528,8 @@ class TestCascadeInterceptor:
         ds = Mock()
         ds.execute.side_effect = Exception("No table")
         ctx = _make_context(action='crud_delete', params={'id': 1}, data_source=ds)
-        interceptor._cleanup_annotations(ctx)
+        assert interceptor._cleanup_annotations(ctx) is None
+        ds.execute.assert_called_once()
 
     def test_cleanup_association_tables_with_dict_policy(self):
         from meta.core.interceptors.cascade_interceptor import CascadeInterceptor
@@ -550,7 +561,8 @@ class TestCascadeInterceptor:
         from meta.core.interceptors.cascade_interceptor import CascadeInterceptor
         interceptor = CascadeInterceptor()
         ctx = _make_context(action='crud_delete')
-        interceptor.after_action(ctx)
+        assert interceptor.after_action(ctx) is None
+        assert ctx.result is None
 
     @pytest.mark.xfail(reason="Cascade FK inference not implemented yet", strict=False)
     def test_infer_fk_column(self):
@@ -654,7 +666,8 @@ class TestHierarchyValidationInterceptor:
         from meta.core.interceptors.hierarchy_validation_interceptor import HierarchyValidationInterceptor
         interceptor = HierarchyValidationInterceptor()
         ctx = _make_context(action='crud_delete')
-        interceptor.after_action(ctx)
+        assert interceptor.after_action(ctx) is None
+        assert ctx.extra == {}
 
 
 # ============================================================
@@ -737,7 +750,9 @@ class TestOwnerAutoPermissionInterceptor:
         from meta.core.interceptors.owner_permission_interceptor import OwnerAutoPermissionInterceptor
         interceptor = OwnerAutoPermissionInterceptor()
         ctx = _make_context(action='crud_update')
-        interceptor.after_action(ctx)
+        with patch('meta.services.data_permission_service.DataPermissionService') as perm_service:
+            assert interceptor.after_action(ctx) is None
+            perm_service.assert_not_called()
 
     def test_after_action_skips_failed_result(self):
         from meta.core.interceptors.owner_permission_interceptor import OwnerAutoPermissionInterceptor
@@ -749,7 +764,9 @@ class TestOwnerAutoPermissionInterceptor:
             user_id=1, user_name='admin',
         )
         ctx.result = ActionResult(success=False, message='Failed')
-        interceptor.after_action(ctx)
+        with patch('meta.services.data_permission_service.DataPermissionService') as perm_service:
+            assert interceptor.after_action(ctx) is None
+            perm_service.assert_not_called()
 
     def test_after_action_skips_without_auto_permission(self):
         from meta.core.interceptors.owner_permission_interceptor import OwnerAutoPermissionInterceptor
@@ -761,7 +778,9 @@ class TestOwnerAutoPermissionInterceptor:
             user_id=1, user_name='admin',
         )
         ctx.result = ActionResult(success=True, data={'id': 1})
-        interceptor.after_action(ctx)
+        with patch('meta.services.data_permission_service.DataPermissionService') as perm_service:
+            assert interceptor.after_action(ctx) is None
+            perm_service.assert_not_called()
 
 
 # ============================================================
@@ -836,7 +855,8 @@ class TestDataPermissionInterceptor:
         from meta.core.interceptors.data_permission_interceptor import DataPermissionInterceptor
         interceptor = DataPermissionInterceptor()
         ctx = _make_context(action='crud_query')
-        interceptor.after_action(ctx)
+        assert interceptor.after_action(ctx) is None
+        assert ctx.extra == {}
 
 
 # ============================================================

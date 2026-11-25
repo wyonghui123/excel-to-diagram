@@ -90,8 +90,8 @@ def _ctx(object_id, action, params, old_data=None, ds=None, object_id_value=None
 class TestTerritoryParent:
 
     def test_blank_parent_passes(self):
-        _svc().validate_territory_write({'parent_id': None})
-        _svc().validate_territory_write({'parent_id': ''})
+        assert _svc().validate_territory_write({'parent_id': None}) == 1
+        assert _svc().validate_territory_write({'parent_id': ''}) == 1
 
     def test_invalid_parent_rejected(self):
         with pytest.raises(TerritoryGuardError) as e:
@@ -113,12 +113,13 @@ class TestTerritoryParent:
 
     def test_legal_chain_passes(self):
         svc = _svc(parents={6: 5, 5: 2, 2: None})
-        svc.validate_territory_write({'parent_id': 6}, exclude_id=7)
+        assert svc.validate_territory_write({'parent_id': 6}, exclude_id=7) == 4
 
     def test_ten_levels_passes(self):
         parents = {i: i - 1 for i in range(2, 11)}
         parents[1] = None
-        _svc(parents=parents).validate_territory_write({'parent_id': 10})
+        assert _svc(parents=parents).validate_territory_write(
+            {'parent_id': 10}) == 11
 
     def test_depth_over_limit_rejected(self):
         parents = {i: i - 1 for i in range(2, 12)}
@@ -130,10 +131,12 @@ class TestTerritoryParent:
 
     def test_missing_parent_stops_and_passes(self):
         # 上层不存在 → 交给真外键，不在守卫里上溯
-        _svc(parents={}).validate_territory_write({'parent_id': 99})
+        assert _svc(parents={}).validate_territory_write(
+            {'parent_id': 99}) == 2
 
     def test_query_failure_fails_open(self):
-        _svc(raise_on_query=True).validate_territory_write({'parent_id': 9})
+        assert _svc(raise_on_query=True).validate_territory_write(
+            {'parent_id': 9}) is None
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -187,7 +190,9 @@ class TestTerritoryLevel:
                 raise RuntimeError('database is locked')
 
         # 展示字段写失败只告警，不阻断主写入
-        TerritoryGuardService(_BadDS()).apply_levels([(6, 4)])
+        ds = _BadDS()
+        assert TerritoryGuardService(ds).apply_levels([(6, 4)]) is None
+        assert ds.updates == []
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -216,18 +221,18 @@ class TestAssignmentWrite:
         assert e.value.rule == 'assignment_date_range'
 
     def test_ordered_dates_pass(self):
-        _svc(statuses={1: 'active'}).validate_assignment_write({
+        assert _svc(statuses={1: 'active'}).validate_assignment_write({
             'territory_id': 1,
             'effective_from': '2026-10-01',
             'effective_to': '2026-10-31',
-        })
+        }) is None
 
     def test_open_ended_passes(self):
-        _svc(statuses={1: 'active'}).validate_assignment_write({
+        assert _svc(statuses={1: 'active'}).validate_assignment_write({
             'territory_id': 1,
             'effective_from': '2026-10-01',
             'effective_to': None,
-        })
+        }) is None
 
     def test_inactive_territory_rejected(self):
         with pytest.raises(TerritoryGuardError) as e:
@@ -238,19 +243,20 @@ class TestAssignmentWrite:
         assert e.value.field_name == 'territory_id'
 
     def test_active_territory_passes(self):
-        _svc(statuses={3: 'active'}).validate_assignment_write({
+        assert _svc(statuses={3: 'active'}).validate_assignment_write({
             'territory_id': 3,
-        })
+        }) is None
 
     def test_unknown_territory_defers_to_fk(self):
-        _svc(statuses={}).validate_assignment_write({'territory_id': 99})
+        assert _svc(statuses={}).validate_assignment_write({
+            'territory_id': 99}) is None
 
     def test_query_failure_fails_open(self):
-        _svc(raise_on_query=True).validate_assignment_write({
+        assert _svc(raise_on_query=True).validate_assignment_write({
             'territory_id': 3,
             'effective_from': '2026-10-01',
             'effective_to': '2026-10-31',
-        })
+        }) is None
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -285,8 +291,10 @@ class TestInterceptor:
 
     def test_territory_create_with_valid_parent_passes(self):
         ds = _FakeDS(parents={6: None})
-        TerritoryGuardInterceptor().before_action(
-            _ctx('territory', 'crud_create', {'code': 'T1', 'parent_id': 6}, ds=ds))
+        ctx = _ctx('territory', 'crud_create',
+                   {'code': 'T1', 'parent_id': 6}, ds=ds)
+        assert TerritoryGuardInterceptor().before_action(ctx) is None
+        assert ctx.params['level'] == 2
 
     def test_assignment_create_on_inactive_territory_raises(self):
         ds = _FakeDS(statuses={3: 'inactive'})
@@ -299,11 +307,12 @@ class TestInterceptor:
     def test_assignment_update_without_territory_change_passes(self):
         # 既有分配在区域停用后仍可改主区域标记，不因区域状态被阻断
         ds = _FakeDS(statuses={3: 'inactive'})
-        TerritoryGuardInterceptor().before_action(
-            _ctx('salesperson_territory_assignment', 'crud_update',
-                 {'id': 7, 'is_primary': 1},
-                 old_data={'territory_id': 3},
-                 ds=ds))
+        ctx = _ctx('salesperson_territory_assignment', 'crud_update',
+                   {'id': 7, 'is_primary': 1},
+                   old_data={'territory_id': 3},
+                   ds=ds)
+        assert TerritoryGuardInterceptor().before_action(ctx) is None
+        assert 'territory_id' not in ctx.params
 
     def test_assignment_update_with_territory_change_checked(self):
         ds = _FakeDS(statuses={3: 'inactive'})
@@ -317,11 +326,12 @@ class TestInterceptor:
 
     def test_assignment_update_without_territory_change_skips_date_check(self):
         # 未改区域 → 拦截器短路，有效期不在此处校验
-        TerritoryGuardInterceptor().before_action(
-            _ctx('salesperson_territory_assignment', 'crud_update',
-                 {'id': 7, 'effective_to': '2026-10-01'},
-                 old_data={'territory_id': 1},
-                 ds=_FakeDS(statuses={1: 'active'})))
+        ctx = _ctx('salesperson_territory_assignment', 'crud_update',
+                   {'id': 7, 'effective_to': '2026-10-01'},
+                   old_data={'territory_id': 1},
+                   ds=_FakeDS(statuses={1: 'active'}))
+        assert TerritoryGuardInterceptor().before_action(ctx) is None
+        assert ctx.params == {'id': 7, 'effective_to': '2026-10-01'}
 
     # ── R-TER-4：level 注入与子树级联 ─────────────────────────────────────
     def test_create_injects_derived_level(self):

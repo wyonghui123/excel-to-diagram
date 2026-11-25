@@ -101,7 +101,8 @@ class TestConflictCheckSameRole:
             {'dimension_code': 'domain', 'dimension_values': ['*'], 'scope_mode': 'include'},
         ]
         # 不抛异常即通过
-        _check_wildcard_exclude_conflict(ds, permission_set_id=1, new_scopes=new_scopes)
+        assert _check_wildcard_exclude_conflict(
+            ds, permission_set_id=1, new_scopes=new_scopes) is None
 
     def test_same_role_exclude_only_pass(self):
         """同一角色内只有 exclude → 通过"""
@@ -109,7 +110,8 @@ class TestConflictCheckSameRole:
         new_scopes = [
             {'dimension_code': 'domain', 'dimension_values': [3], 'scope_mode': 'exclude'},
         ]
-        _check_wildcard_exclude_conflict(ds, permission_set_id=1, new_scopes=new_scopes)
+        assert _check_wildcard_exclude_conflict(
+            ds, permission_set_id=1, new_scopes=new_scopes) is None
 
     def test_same_role_include_only_pass(self):
         """同一角色内只有 include → 通过"""
@@ -117,12 +119,14 @@ class TestConflictCheckSameRole:
         new_scopes = [
             {'dimension_code': 'domain', 'dimension_values': [1, 2], 'scope_mode': 'include'},
         ]
-        _check_wildcard_exclude_conflict(ds, permission_set_id=1, new_scopes=new_scopes)
+        assert _check_wildcard_exclude_conflict(
+            ds, permission_set_id=1, new_scopes=new_scopes) is None
 
     def test_empty_scopes_pass(self):
         """空配置 → 通过"""
         ds = MockDataSource()
-        _check_wildcard_exclude_conflict(ds, permission_set_id=1, new_scopes=[])
+        assert _check_wildcard_exclude_conflict(
+            ds, permission_set_id=1, new_scopes=[]) is None
 
 
 # ============================================================================
@@ -182,7 +186,8 @@ class TestConflictCheckMultiRole:
             {'dimension_code': 'domain', 'dimension_values': ['*'], 'scope_mode': 'include'},
         ]
         # 不抛异常即通过
-        _check_wildcard_exclude_conflict(ds, permission_set_id=2, new_scopes=new_scopes)
+        assert _check_wildcard_exclude_conflict(
+            ds, permission_set_id=2, new_scopes=new_scopes) is None
 
     def test_multi_role_exclude_vs_exclude_pass(self):
         """用户通过 R1 持有 exclude, 给 R2 配 exclude → 通过 (不冲突)"""
@@ -196,7 +201,8 @@ class TestConflictCheckMultiRole:
         new_scopes = [
             {'dimension_code': 'domain', 'dimension_values': [5], 'scope_mode': 'exclude'},
         ]
-        _check_wildcard_exclude_conflict(ds, permission_set_id=2, new_scopes=new_scopes)
+        assert _check_wildcard_exclude_conflict(
+            ds, permission_set_id=2, new_scopes=new_scopes) is None
 
     def test_multi_role_include_vs_wildcard_pass(self):
         """用户通过 R1 持有 wildcard, 给 R2 配 include → 通过"""
@@ -210,7 +216,8 @@ class TestConflictCheckMultiRole:
         new_scopes = [
             {'dimension_code': 'domain', 'dimension_values': [1, 2], 'scope_mode': 'include'},
         ]
-        _check_wildcard_exclude_conflict(ds, permission_set_id=2, new_scopes=new_scopes)
+        assert _check_wildcard_exclude_conflict(
+            ds, permission_set_id=2, new_scopes=new_scopes) is None
 
 
 # ============================================================================
@@ -225,7 +232,7 @@ class TestPermissionCheck:
         new_scopes = [
             {'dimension_code': 'domain', 'dimension_values': ['*'], 'scope_mode': 'include'},
         ]
-        _check_wildcard_exclude_permission(new_scopes, user)
+        assert _check_wildcard_exclude_permission(new_scopes, user) is None
 
     def test_admin_exclude_pass(self):
         """admin 用户配 exclude → 通过"""
@@ -233,7 +240,7 @@ class TestPermissionCheck:
         new_scopes = [
             {'dimension_code': 'domain', 'dimension_values': [3], 'scope_mode': 'exclude'},
         ]
-        _check_wildcard_exclude_permission(new_scopes, user)
+        assert _check_wildcard_exclude_permission(new_scopes, user) is None
 
     def test_non_admin_wildcard_denied(self):
         """非 admin 用户配 wildcard → 拒绝"""
@@ -259,7 +266,7 @@ class TestPermissionCheck:
         new_scopes = [
             {'dimension_code': 'domain', 'dimension_values': [1, 2], 'scope_mode': 'include'},
         ]
-        _check_wildcard_exclude_permission(new_scopes, user)
+        assert _check_wildcard_exclude_permission(new_scopes, user) is None
 
 
 # ============================================================================

@@ -151,7 +151,7 @@ def _line(**over):
 
 
 def _validate(data, old_data=None, is_create=True):
-    SalesOrderGuardService(_ds()).validate_line_write(
+    return SalesOrderGuardService(_ds()).validate_line_write(
         data, old_data=old_data, is_create=is_create)
 
 
@@ -168,7 +168,7 @@ class TestMinOrderQty:
         assert e.value.field_name == 'qty'
 
     def test_equal_min_passes(self):
-        _validate(_line(qty=50))
+        assert _validate(_line(qty=50)) is None
 
     def test_blank_sales_uom_falls_back_to_base(self):
         # item 2 无 sales_uom → 锚单位取 base_uom（KG），50 为界
@@ -198,10 +198,10 @@ class TestOrderMultiple:
         assert e.value.field_name == 'qty'
 
     def test_multiple_passes(self):
-        _validate(_line(item_id=5, qty=30))
+        assert _validate(_line(item_id=5, qty=30)) is None
 
     def test_floating_noise_within_tolerance_passes(self):
-        _validate(_line(item_id=5, qty=30.0000005))
+        assert _validate(_line(item_id=5, qty=30.0000005)) is None
 
     def test_min_checked_before_multiple(self):
         # item 7：45 既低于最小量 50，也不是倍数 10 → 先报最小量
@@ -245,11 +245,11 @@ class TestConversionAndFailOpen:
 
     def test_unknown_uom_fail_open(self):
         # 单位 99 无法换算：convert 返回 None → 不判定
-        _validate(_line(item_id=2, uom_id=99, qty=1))
-        _validate(_line(item_id=5, uom_id=99, qty=3))
+        assert _validate(_line(item_id=2, uom_id=99, qty=1)) is None
+        assert _validate(_line(item_id=5, uom_id=99, qty=3)) is None
 
     def test_unknown_item_fail_open(self):
-        _validate(_line(item_id=999, uom_id=1, qty=1))
+        assert _validate(_line(item_id=999, uom_id=1, qty=1)) is None
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -265,7 +265,7 @@ class TestUpdateSkip:
     def test_other_field_only_skips_legacy_value(self):
         # 存量 40 低于最小量 50，但 qty / item / uom 都没变 → 放行
         data = dict(_OLD_LINE, description='改描述')
-        _validate(data, old_data=_OLD_LINE, is_create=False)
+        assert _validate(data, old_data=_OLD_LINE, is_create=False) is None
 
     def test_qty_change_triggers(self):
         data = dict(_OLD_LINE, qty=45)
@@ -298,16 +298,16 @@ class TestUpdateSkip:
 class TestExemptions:
 
     def test_return_order_exempt(self):
-        _validate(_line(order_id=14, item_id=2, qty=1))
+        assert _validate(_line(order_id=14, item_id=2, qty=1)) is None
 
     def test_return_line_exempt(self):
-        _validate(_line(line_type_id=103, item_id=2, qty=1))
+        assert _validate(_line(line_type_id=103, item_id=2, qty=1)) is None
 
     def test_service_item_exempt(self):
-        _validate(_line(item_id=3, qty=1))
+        assert _validate(_line(item_id=3, qty=1)) is None
 
     def test_no_limits_exempt(self):
-        _validate(_line(item_id=6, qty=0.1))
+        assert _validate(_line(item_id=6, qty=0.1)) is None
 
 
 # ─────────────────────────────────────────────────────────────────────────────

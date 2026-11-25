@@ -157,33 +157,48 @@ class TestParentReadAdvisory(unittest.TestCase):
 
     def test_no_parent_config_skips(self):
         """无父配置的 BO (product) 跳过 audit"""
+        from meta.core.diagnostics import reset_diagnostics, get_warning_summary
+        reset_diagnostics()
         ctx = self._make_context('crud_create', object_type='product')
         user_info = {'id': 1, 'permissions': set()}  # 无 product:read
         # product 无父, 不触发
-        self.interceptor._check_parent_read_advisory(ctx, user_info)
-        # 无异常 = pass
+        assert self.interceptor._check_parent_read_advisory(ctx, user_info) is None
+        assert get_warning_summary()['parent_read_warnings'] == 0
 
     def test_has_parent_read_skips(self):
         """有父 read 权限 → 不告警"""
+        from meta.core.diagnostics import reset_diagnostics, get_warning_summary
+        reset_diagnostics()
         ctx = self._make_context('crud_create', object_type='sub_domain')
         user_info = {'id': 1, 'permissions': {'sub_domain:create', 'domain:read'}}
         # sub_domain 的父是 domain, user 有 domain:read
-        self.interceptor._check_parent_read_advisory(ctx, user_info)
-        # 无异常 = pass
+        assert self.interceptor._check_parent_read_advisory(ctx, user_info) is None
+        assert get_warning_summary()['parent_read_warnings'] == 0
 
     def test_missing_parent_read_audit_only(self):
         """缺父 read → audit-only (不抛错)"""
+        from meta.core.diagnostics import (
+            reset_diagnostics, get_warning_summary, get_diagnostics,
+        )
+        reset_diagnostics()
         ctx = self._make_context('crud_create', object_type='sub_domain')
         user_info = {'id': 1, 'permissions': {'sub_domain:create'}}  # 无 domain:read
         # 默认 audit-only, 不抛错
-        self.interceptor._check_parent_read_advisory(ctx, user_info)
-        # 无异常 = pass
+        assert self.interceptor._check_parent_read_advisory(ctx, user_info) is None
+        assert get_warning_summary()['parent_read_warnings'] == 1
+        recorded = get_diagnostics()['parent_read_warnings'][0]
+        assert recorded['child_object'] == 'sub_domain'
+        assert recorded['parent_object'] == 'domain'
+        assert recorded['parent_required_perm'] == 'domain:read'
 
     def test_wildcard_skips(self):
         """'*' 通配符跳过"""
+        from meta.core.diagnostics import reset_diagnostics, get_warning_summary
+        reset_diagnostics()
         ctx = self._make_context('crud_create', object_type='sub_domain')
         user_info = {'id': 1, 'permissions': {'*'}}
-        self.interceptor._check_parent_read_advisory(ctx, user_info)
+        assert self.interceptor._check_parent_read_advisory(ctx, user_info) is None
+        assert get_warning_summary()['parent_read_warnings'] == 0
 
 
 class TestChainReadTypeLevel(unittest.TestCase):
@@ -201,33 +216,50 @@ class TestChainReadTypeLevel(unittest.TestCase):
 
     def test_has_any_chain_read_skips(self):
         """链中任一 read 即可 (B 链中模式)"""
+        from meta.core.diagnostics import reset_diagnostics, get_warning_summary
+        reset_diagnostics()
         ctx = self._make_context('crud_create', object_type='sub_domain')
         # sub_domain chain: [sub_domain, domain, version, product]
         # 有 product:read 即通过
         user_info = {'id': 1, 'permissions': {'sub_domain:create', 'product:read'}}
-        self.interceptor._check_chain_read(ctx, user_info)
+        assert self.interceptor._check_chain_read(ctx, user_info) is None
+        assert get_warning_summary()['chain_read_warnings'] == 0
 
     def test_no_chain_read_audit_only(self):
         """链中无 read → audit-only"""
+        from meta.core.diagnostics import (
+            reset_diagnostics, get_warning_summary, get_diagnostics,
+        )
+        reset_diagnostics()
         ctx = self._make_context('crud_create', object_type='sub_domain')
         # chain 全部无 read
         user_info = {'id': 1, 'permissions': {'sub_domain:create'}}
         # 默认 audit-only, 不抛错
-        self.interceptor._check_chain_read(ctx, user_info)
+        assert self.interceptor._check_chain_read(ctx, user_info) is None
+        assert get_warning_summary()['chain_read_warnings'] == 1
+        recorded = get_diagnostics()['chain_read_warnings'][0]
+        assert recorded['object_type'] == 'sub_domain'
+        assert 'product:read' in recorded['missing_perms']
 
     def test_read_actions_skip_chain_check(self):
         """D11 A2: crud_read/list/query 不触发链校验"""
+        from meta.core.diagnostics import reset_diagnostics, get_warning_summary
+        reset_diagnostics()
         for action in ('crud_read', 'crud_list', 'crud_query'):
             ctx = self._make_context(action, object_type='sub_domain')
             user_info = {'id': 1, 'permissions': set()}
-            self.interceptor._check_chain_read(ctx, user_info)  # 无异常
+            assert self.interceptor._check_chain_read(ctx, user_info) is None
+        assert get_warning_summary()['chain_read_warnings'] == 0
 
     def test_top_bo_skips(self):
         """顶层 BO (product) chain 为 [product], 仍校验自身 read"""
+        from meta.core.diagnostics import reset_diagnostics, get_warning_summary
+        reset_diagnostics()
         ctx = self._make_context('crud_create', object_type='product')
         user_info = {'id': 1, 'permissions': {'product:create'}}
         # product:read 缺失 → audit-only
-        self.interceptor._check_chain_read(ctx, user_info)
+        assert self.interceptor._check_chain_read(ctx, user_info) is None
+        assert get_warning_summary()['chain_read_warnings'] == 1
 
 
 class TestChainReadInstanceLevel(unittest.TestCase):
@@ -243,16 +275,23 @@ class TestChainReadInstanceLevel(unittest.TestCase):
     def test_no_target_id_skips_instance_check(self):
         """无 target_id 跳过实例级 (CREATE 新数据场景)"""
         from unittest.mock import MagicMock
+        from meta.core.diagnostics import reset_diagnostics, get_warning_summary
+        reset_diagnostics()
         ctx = MagicMock()
         ctx.action = 'crud_create'
         ctx.object_type = 'sub_domain'
         user_info = {'id': 1, 'permissions': {'sub_domain:create'}}
         # 无 target_id → 跳过
-        self.interceptor._check_chain_read(ctx, user_info, target_id=None)
+        assert self.interceptor._check_chain_read(ctx, user_info, target_id=None) is None
+        # 仅类型级 audit-only 告警, 不进入实例级判定
+        assert get_warning_summary()['chain_read_warnings'] == 1
+        assert get_warning_summary()['chain_instance_out_of_scope'] == 0
 
     def test_target_id_in_scope_passes(self):
         """target_id 解析后所有 parent 在 data scope 内 → 通过"""
         from unittest.mock import MagicMock, patch
+        from meta.core.diagnostics import reset_diagnostics, get_warning_summary
+        reset_diagnostics()
         ctx = MagicMock()
         ctx.action = 'crud_update'
         ctx.object_type = 'sub_domain'
@@ -268,8 +307,11 @@ class TestChainReadInstanceLevel(unittest.TestCase):
                        {'bo': 'version', 'id': 3, 'field': 'version_id'},
                        {'bo': 'product', 'id': 1, 'field': 'product_id'},
                    ]):
-            self.interceptor._check_chain_read(ctx, user_info, target_id=100)
-            # 都在 scope 内 → 无异常
+            assert self.interceptor._check_chain_read(
+                ctx, user_info, target_id=100) is None
+        # 都在 scope 内 → 无异常、无告警
+        assert get_warning_summary()['chain_read_warnings'] == 0
+        assert get_warning_summary()['chain_instance_out_of_scope'] == 0
 
     def test_target_id_out_of_scope_rejects(self):
         """target_id 解析后 parent 不在 data scope → 硬拒"""
