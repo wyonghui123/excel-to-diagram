@@ -236,12 +236,12 @@
 
 | ID | 任务 | 要点 | 验收 |
 |---|---|---|---|
-| C1 | `transport_appointment` | P2 建表（门 + 时段）；状态 `requested / confirmed / checked_in / completed / cancelled`；无预约到场允许（`appointment_id` 为空 + note） | AC-18；改窗/改门留痕；不写 `task_exception` |
-| C2 | F1 入库卸货 | `handover(unload)` → 过账 `RECEIPT` → `task(wms_putaway)`；**卸货先于收货过账，上架任务后于过账**（§12.2 顺序约束） | AC-16 / AC-17；`wms_putaway` 在过账前创建被拒（可配置弱化） |
-| C3 | F2 出库装车 | 波次/分配 → `pick` → `stage` → 复核 → `handover(load)` → 确认发运 `ISSUE` → POD；**装车不减压**；`wms_stage` 未完成不允许 load（§12.6-3 强约束） | AC-03；AC-19（外协缺 `seal_no` 被拒） |
-| C4 | F3 仓间调拨 | 出库 `pick/stage` → `handover(load)` → 调拨发运 → `task_group(transport_trip)` 多停靠（`task.group_seq`）→ `handover(unload)` → 调拨收货 → `putaway`；**在途不建表**（调拨单状态 + 已发运未收货差额）；按 S1 不写车/司机 | AC-09 之外：多停靠顺序正确；`transport_handover` 无事务写入 |
-| C5 | F4 厂内配送 + 逆向 | 配送：工单/领料需求 → `pick` → `transport_trip` 多点 → 投料确认（`wms_move/wms_stage`）→ `ISSUE_TO_WO`；逆向 R1–R5 复用 `return` 类单据 + `handover_type='return'`，R4 只变 HU 状态 | R1–R5 落点与 §12.4 一致；R4 0 数量事务 |
-| C6 | 运输异常分层与差异码 | §12.3 分层判据落地；`discrepancy_code` 共用 `reason_code`（scope=transport，依赖 A10）；`stop.actual_*` 与 `transport_handover` 单向对账脚本（FO R2） | AC-20（`doc_ref + handover_type` 重复按 `seq` 幂等）；对账 0 差异或差异可解释 |
+| C1 | `transport_appointment` ✅ | P2 建表（门 + 时段）；状态 `requested / confirmed / checked_in / completed / cancelled`；无预约到场允许（`appointment_id` 为空 + note）。**已交付**：`transport_appointment.yaml` + `v375` + `TransportAppointmentService`（reschedule/change_dock 留痕） | AC-18；改窗/改门留痕；不写 `task_exception`；`test_ac18/test_c1` 通过 |
+| C2 | F1 入库卸货 ✅ | `handover(unload)` → 过账 `RECEIPT` → `task(wms_putaway)`；**卸货先于收货过账，上架任务后于过账**（§12.2 顺序约束）。**已交付**：`create_putaway_tasks`（unload + 收货事务 + 先后校验 + `origin_key` 幂等） | AC-16 / AC-17；过账前创建被拒（可弱化）；3 条用例通过 |
+| C3 | F2 出库装车 ✅ | 波次/分配 → `pick` → `stage` → 复核 → `handover(load)` → 确认发运 `ISSUE` → POD；**装车不减压**；`wms_stage` 未完成不允许 load（§12.6-3 强约束）。**已交付**：`assert_load_allowed` + 外协封条校验 + 交接 0 事务 | AC-03；AC-19；`test_ac19/test_c3` 通过 |
+| C4 | F3 仓间调拨 ✅ | 出库 `pick/stage` → `handover(load)` → 调拨发运 → `task_group(transport_trip)` 多停靠（`task.group_seq`）→ `handover(unload)` → 调拨收货 → `putaway`；**在途不建表**（调拨单状态 + 已发运未收货差额）；按 S1 不写车/司机。**已交付**：`create_transport_trip` 只挂接既有任务、`trip_stops` 按 `group_seq` 排序 | 多停靠顺序正确；`transport_handover` 无事务写入；`test_c4` 通过 |
+| C5 | F4 厂内配送 + 逆向 ✅ | 配送：工单/领料需求 → `pick` → `transport_trip` 多点 → 投料确认（`wms_move/wms_stage`）→ `ISSUE_TO_WO`；逆向 R1–R5 复用 `return` 类单据 + `handover_type='return'`，R4 只变 HU 状态。**已交付**：`REVERSE_FLOWS` 映射 + return 交接（HU `shipped/in_transit → open`，0 数量事务） | R1–R5 落点与 §12.4 一致；R4 0 数量事务；`test_c5` 通过 |
+| C6 | 运输异常分层与差异码 ✅ | §12.3 分层判据落地；`discrepancy_code` 共用 `reason_code`（scope=transport/common）；对账限定本表内（FO/stop 表未落地，不假依赖）。**已交付**：差异码域校验 + `reconcile_handovers` | AC-20（`doc_ref + handover_type + seq` 幂等）；对账差异可解释；`test_ac20/test_c6` 通过 |
 
 ---
 

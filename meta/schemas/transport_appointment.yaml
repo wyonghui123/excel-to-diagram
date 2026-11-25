@@ -1,0 +1,356 @@
+# 月台预约 (transport_appointment) — 作业层 P2（C1）
+# 依据: docs/specs/spec-wms-work-execution-impl-2026-11-23.md §12.1 / §12.5 / §12.6
+#       docs/specs/spec-wms-transport-execution-c1-c6-2026-11-25.md §2
+# 边界:
+#   - 只存「计划门 + 计划时段 + 状态」；实际车牌/封条/司机/门唯一权威在 transport_handover（SOT-E19/E28）
+#   - 预约状态机只经 TransportAppointmentService 迁移；handover 不写预约状态
+#   - 无预约到场允许（handover.appointment_id 为空 + note），不强制本表先存在
+#   - 改窗/改门留痕由 audit_aspect 记录，不另建事件表
+
+id: transport_appointment
+name: 月台预约
+table_name: transport_appointments
+description: 月台门与时段预约（P2；不产账、不建任务、不改单据状态）
+display_name_field: appointment_no
+aspects: [audit_aspect]
+skip_generic_api: true
+skip_auto_menu: true
+
+semantics:
+  meaning: 月台预约
+  category: business_document
+  business_key: [appointment_no]
+  display_name_field: appointment_no
+  aliases:
+    - 月台预约
+    - 到货预约
+    - Dock Appointment
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: appointment_no
+    name: 预约号
+    type: string
+    db_column: appointment_no
+    required: true
+    unique: true
+    max_length: 30
+    description: 业务唯一号（调用方提供）
+    semantics:
+      meaning: 预约业务号
+      searchable: true
+      data_category: code
+    ui:
+      widget: input
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+
+  - id: doc_ref_type
+    name: 单据类型
+    type: string
+    db_column: doc_ref_type
+    required: true
+    max_length: 50
+    description: shipment / delivery / transfer_order
+    semantics:
+      meaning: 预约所属单据类型
+      filterable: true
+      filter_type: text
+      filter_label: 单据类型
+      filter_scope: local
+    ui:
+      widget: input
+      fieldGroup: 单据
+      fieldGroupPosition: 10
+
+  - id: doc_ref_id
+    name: 单据
+    type: integer
+    db_column: doc_ref_id
+    required: true
+    description: 运输单据 ID
+    semantics:
+      meaning: 预约所属单据
+      filterable: true
+      filter_type: number
+      filter_label: 单据
+      filter_scope: local
+    ui:
+      widget: number
+      fieldGroup: 单据
+      fieldGroupPosition: 20
+
+  - id: handover_type
+    name: 交接类型
+    type: string
+    db_column: handover_type
+    required: true
+    max_length: 20
+    description: 装车 / 卸车 / 回空
+    value_help:
+      source:
+        type: enum
+        enum_type_id: handover_type
+        sort_by: sort_order
+      behavior:
+        validation: true
+        binding_strength: strict
+        multiple: false
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 预约对应的交接类型
+      filterable: true
+      filter_type: enum
+      filter_label: 交接类型
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 单据
+      fieldGroupPosition: 30
+
+  - id: dock_resource_id
+    name: 计划月台门
+    type: integer
+    db_column: dock_resource_id
+    nullable: true
+    description: 计划使用的门（resource_kind='facility'，role='dock_door'）
+    semantics:
+      meaning: 计划月台门
+      filterable: true
+      filter_type: number
+      filter_label: 月台门
+      filter_scope: local
+    ui:
+      widget: number
+      fieldGroup: 计划
+      fieldGroupPosition: 10
+
+  - id: scheduled_start_at
+    name: 计划开始
+    type: datetime
+    db_column: scheduled_start_at
+    required: true
+    description: 计划到港/装卸开始时间
+    semantics:
+      meaning: 计划时段开始
+      filterable: true
+      filter_type: date
+      filter_label: 计划开始
+      filter_scope: local
+    ui:
+      widget: datetime
+      fieldGroup: 计划
+      fieldGroupPosition: 20
+
+  - id: scheduled_end_at
+    name: 计划结束
+    type: datetime
+    db_column: scheduled_end_at
+    nullable: true
+    description: 计划时段结束；为空表示只约定开始
+    semantics:
+      meaning: 计划时段结束
+    ui:
+      widget: datetime
+      fieldGroup: 计划
+      fieldGroupPosition: 30
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    max_length: 20
+    default: requested
+    description: requested / confirmed / checked_in / completed / cancelled
+    value_help:
+      source:
+        type: enum
+        enum_type_id: appointment_status
+        sort_by: sort_order
+      behavior:
+        validation: true
+        binding_strength: strict
+        multiple: false
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 预约状态
+      filterable: true
+      filter_type: enum
+      filter_label: 状态
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 状态
+      fieldGroupPosition: 10
+
+  - id: checked_in_at
+    name: 到场时间
+    type: datetime
+    db_column: checked_in_at
+    nullable: true
+    description: 实际到场登记时间
+    semantics:
+      meaning: 到场登记时间
+    ui:
+      widget: datetime
+      fieldGroup: 状态
+      fieldGroupPosition: 20
+
+  - id: completed_at
+    name: 完成时间
+    type: datetime
+    db_column: completed_at
+    nullable: true
+    description: 预约完成时间
+    semantics:
+      meaning: 预约完成时间
+    ui:
+      widget: datetime
+      fieldGroup: 状态
+      fieldGroupPosition: 30
+
+  - id: cancelled_reason
+    name: 取消原因
+    type: string
+    db_column: cancelled_reason
+    nullable: true
+    max_length: 255
+    description: 取消原因
+    semantics:
+      meaning: 取消原因
+    ui:
+      widget: input
+      fieldGroup: 状态
+      fieldGroupPosition: 40
+
+  - id: org_id
+    name: 组织
+    type: integer
+    db_column: org_id
+    required: true
+    description: 组织域
+    semantics:
+      meaning: 预约所属组织
+      filterable: true
+      filter_type: number
+      filter_label: 组织
+      filter_scope: local
+    ui:
+      widget: number
+      fieldGroup: 基本信息
+      fieldGroupPosition: 20
+
+  - id: note
+    name: 备注
+    type: string
+    db_column: note
+    nullable: true
+    max_length: 255
+    description: 备注（无预约到场说明等）
+    semantics:
+      meaning: 备注
+    ui:
+      widget: textarea
+      fieldGroup: 基本信息
+      fieldGroupPosition: 30
+
+  - id: created_by
+    name: 创建人
+    type: string
+    db_column: created_by
+    nullable: true
+    max_length: 200
+    description: 创建人
+    semantics:
+      meaning: 创建人
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    required: true
+    description: 创建时间
+    semantics:
+      meaning: 创建时间
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    nullable: true
+    description: 更新时间
+    semantics:
+      meaning: 更新时间
+
+indexes:
+  - name: uq_transport_appointments_no
+    fields: [appointment_no]
+    unique: true
+    description: 预约号唯一
+  - name: idx_appointments_doc
+    fields: [doc_ref_type, doc_ref_id]
+    description: 按单据取预约
+  - name: idx_appointments_dock_time
+    fields: [dock_resource_id, scheduled_start_at]
+    description: 按月台门与时段取预约
+  - name: idx_appointments_status_time
+    fields: [status, scheduled_start_at]
+    description: 按状态与时段取预约
+
+ui_view_config:
+  list:
+    columns:
+      - field: appointment_no
+        label: 预约号
+        width: 140
+      - field: doc_ref_type
+        label: 单据类型
+        width: 120
+      - field: doc_ref_id
+        label: 单据
+        width: 100
+      - field: handover_type
+        label: 交接类型
+        width: 110
+      - field: scheduled_start_at
+        label: 计划开始
+        width: 160
+      - field: status
+        label: 状态
+        width: 100
+  form:
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [appointment_no, org_id]
+          - fields: [note]
+      - title: 单据
+        columns:
+          - fields: [doc_ref_type, doc_ref_id, handover_type]
+      - title: 计划
+        columns:
+          - fields: [dock_resource_id]
+          - fields: [scheduled_start_at, scheduled_end_at]
+      - title: 状态
+        columns:
+          - fields: [status, checked_in_at, completed_at, cancelled_reason]
+  detail:
+    tabs:
+      - title: 概览
+        fields: [appointment_no, doc_ref_type, doc_ref_id, handover_type,
+                 dock_resource_id, scheduled_start_at, scheduled_end_at,
+                 status, checked_in_at, completed_at, cancelled_reason,
+                 org_id, note, created_by, created_at, updated_at]

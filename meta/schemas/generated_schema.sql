@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-11-25 17:10:30.441240
+-- 生成时间: 2026-11-25 23:49:44.867217
 
 -- 地址: 结构化地址库（支持对象）：国家 / 省 / 市 / 区 / 街道 / 门牌 / 邮编分列 + 格式化全文；只被引用，不承载用途 / 角色
 CREATE TABLE IF NOT EXISTS addresses (
@@ -6281,6 +6281,31 @@ WHERE l.delivery_id IN (
       AND title_transfer_point = 'departure')
 
 
+-- 月台预约: 月台门与时段预约（P2；不产账、不建任务、不改单据状态）
+CREATE TABLE IF NOT EXISTS transport_appointments (
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    appointment_no VARCHAR(30) NOT NULL,
+    doc_ref_type VARCHAR(50) NOT NULL,
+    doc_ref_id INTEGER NOT NULL,
+    handover_type VARCHAR(20) NOT NULL,
+    dock_resource_id INTEGER,
+    scheduled_start_at DATETIME NOT NULL,
+    scheduled_end_at DATETIME,
+    status VARCHAR(20) NOT NULL DEFAULT 'requested',
+    checked_in_at DATETIME,
+    completed_at DATETIME,
+    cancelled_reason VARCHAR(255),
+    org_id INTEGER NOT NULL,
+    note VARCHAR(255),
+    created_by VARCHAR(200),
+    created_at DATETIME NOT NULL,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    UNIQUE (tenant_id, appointment_no)
+)
+
 -- 月台交接: 装卸/回空的月台活动事实记录（不产账、不建任务）
 CREATE TABLE IF NOT EXISTS transport_handovers (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -9058,6 +9083,14 @@ CREATE INDEX IF NOT EXISTS idx_transfer_order_line_order ON transfer_order_lines
 CREATE INDEX IF NOT EXISTS idx_transfer_order_line_item ON transfer_order_lines(item_id)
 CREATE INDEX IF NOT EXISTS idx_transfer_order_line_type ON transfer_order_lines(line_type_id)
 CREATE INDEX IF NOT EXISTS idx_transfer_order_lines_tenant ON transfer_order_lines(tenant_id)
+
+-- Indexes for 月台预约
+CREATE UNIQUE INDEX IF NOT EXISTS uq_transport_appointments_no ON transport_appointments(tenant_id, appointment_no)
+CREATE INDEX IF NOT EXISTS idx_appointments_doc ON transport_appointments(doc_ref_type, doc_ref_id)
+CREATE INDEX IF NOT EXISTS idx_appointments_dock_time ON transport_appointments(dock_resource_id, scheduled_start_at)
+CREATE INDEX IF NOT EXISTS idx_appointments_status_time ON transport_appointments(status, scheduled_start_at)
+CREATE INDEX IF NOT EXISTS idx_transport_appointments_tenant ON transport_appointments(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_transport_appointments_uid ON transport_appointments(uid)
 
 -- Indexes for 月台交接
 CREATE UNIQUE INDEX IF NOT EXISTS uq_transport_handovers_doc ON transport_handovers(doc_ref_type, doc_ref_id, handover_type, seq)
