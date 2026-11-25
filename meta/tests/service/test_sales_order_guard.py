@@ -231,8 +231,9 @@ def _ds(**kwargs):
 class TestOrderWrite:
 
     def test_create_ok(self):
-        SalesOrderGuardService(_ds()).validate_order_write(
-            {'document_type_id': 1, 'sales_org_id': 318, 'order_no': 'SO-X'}, is_create=True)
+        assert SalesOrderGuardService(_ds()).validate_order_write(
+            {'document_type_id': 1, 'sales_org_id': 318, 'order_no': 'SO-X'},
+            is_create=True) is None
 
     def test_order_type_must_be_header_scope(self):
         with pytest.raises(SalesOrderGuardError) as e:
@@ -255,7 +256,7 @@ class TestOrderWrite:
         assert e.value.field_name == 'billing_status'
 
     def test_guard_close_allowed_when_billing_full(self):
-        self._close_order('full')
+        assert self._close_order('full') is None
 
     def test_guard_close_allowed_when_billing_none(self, monkeypatch):
         messages = []
@@ -272,9 +273,9 @@ class TestOrderWrite:
         assert e.value.rule == 'sales_org_not_sales'
 
     def test_division_ok_on_create(self):
-        SalesOrderGuardService(_ds()).validate_order_write(
+        assert SalesOrderGuardService(_ds()).validate_order_write(
             {'document_type_id': 1, 'sales_org_id': 318, 'division_code': 'DEFAULT'},
-            is_create=True)
+            is_create=True) is None
 
     def test_division_not_found(self):
         with pytest.raises(SalesOrderGuardError) as e:
@@ -293,14 +294,14 @@ class TestOrderWrite:
 
     def test_division_unchanged_on_update_ok(self):
         """存量订单已带停用产品组时，改其他字段不因历史值被拦。"""
-        SalesOrderGuardService(_ds()).validate_order_write(
+        assert SalesOrderGuardService(_ds()).validate_order_write(
             {'division_code': 'OLD', 'note': '改备注'},
-            old_data={'division_code': 'OLD'})
+            old_data={'division_code': 'OLD'}) is None
 
     def test_division_query_failure_fail_open(self):
-        SalesOrderGuardService(_ds(raise_on_query=True)).validate_order_write(
+        assert SalesOrderGuardService(_ds(raise_on_query=True)).validate_order_write(
             {'document_type_id': 1, 'sales_org_id': 318, 'division_code': 'NOPE'},
-            is_create=True)
+            is_create=True) is None
 
     def test_order_no_immutable(self):
         with pytest.raises(SalesOrderGuardError) as e:
@@ -310,8 +311,8 @@ class TestOrderWrite:
         assert e.value.field_name == 'order_no'
 
     def test_order_no_unchanged_ok(self):
-        SalesOrderGuardService(_ds()).validate_order_write(
-            {'order_no': 'SO-202610-000001'}, old_data=ORDERS[10])
+        assert SalesOrderGuardService(_ds()).validate_order_write(
+            {'order_no': 'SO-202610-000001'}, old_data=ORDERS[10]) is None
 
     def test_frozen_fields_after_draft(self):
         for field, value in (('currency_id', 9), ('document_type_id', 2)):
@@ -328,8 +329,8 @@ class TestOrderWrite:
         assert e.value.rule == 'exchange_rate_frozen'
 
     def test_exchange_rate_same_value_ok(self):
-        SalesOrderGuardService(_ds()).validate_order_write(
-            {'exchange_rate': 1}, old_data=ORDERS[12])
+        assert SalesOrderGuardService(_ds()).validate_order_write(
+            {'exchange_rate': 1}, old_data=ORDERS[12]) is None
 
     def test_exchange_rate_date_required_when_converted(self):
         with pytest.raises(SalesOrderGuardError) as e:
@@ -339,13 +340,13 @@ class TestOrderWrite:
         assert e.value.field_name == 'exchange_rate_date'
 
     def test_exchange_rate_date_not_required_for_local(self):
-        SalesOrderGuardService(_ds()).validate_order_write(
-            {'exchange_rate': 1}, old_data=ORDERS[10])
+        assert SalesOrderGuardService(_ds()).validate_order_write(
+            {'exchange_rate': 1}, old_data=ORDERS[10]) is None
 
     def test_exchange_rate_date_present_ok(self):
-        SalesOrderGuardService(_ds()).validate_order_write(
+        assert SalesOrderGuardService(_ds()).validate_order_write(
             {'exchange_rate': 7.08, 'exchange_rate_date': '2026-10-25'},
-            old_data=ORDERS[10])
+            old_data=ORDERS[10]) is None
 
     def test_exchange_rate_date_required_on_create(self):
         with pytest.raises(SalesOrderGuardError) as e:
@@ -377,8 +378,9 @@ class TestOrderWrite:
 
     def test_fail_open_on_query_error(self):
         svc = SalesOrderGuardService(_ds(raise_on_query=True))
-        svc.validate_order_write({'document_type_id': 1, 'sales_org_id': 1}, is_create=True)
-        svc.validate_order_delete(11)
+        assert svc.validate_order_write(
+            {'document_type_id': 1, 'sales_org_id': 1}, is_create=True) is None
+        assert svc.validate_order_delete(11) is None
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -392,7 +394,8 @@ BASE_LINE = {'order_id': 10, 'line_no': '1', 'line_type_id': 101,
 class TestLineWrite:
 
     def test_create_ok(self):
-        SalesOrderGuardService(_ds()).validate_line_write(dict(BASE_LINE), is_create=True)
+        assert SalesOrderGuardService(_ds()).validate_line_write(
+            dict(BASE_LINE), is_create=True) is None
 
     def test_parent_must_be_draft(self):
         with pytest.raises(SalesOrderGuardError) as e:
@@ -433,7 +436,8 @@ class TestLineWrite:
     def test_no_item_with_description_ok(self):
         data = {k: v for k, v in BASE_LINE.items() if k != 'item_id'}
         data['description'] = '运费'
-        SalesOrderGuardService(_ds()).validate_line_write(data, is_create=True)
+        assert SalesOrderGuardService(_ds()).validate_line_write(
+            data, is_create=True) is None
 
     def test_delete_requires_draft_parent(self):
         svc = SalesOrderGuardService(_ds())
@@ -469,9 +473,9 @@ class TestExpandLineWrite:
     def test_allows_same_expand_field_on_update(self):
         old = dict(BASE_LINE, id=100, order_id=10, parent_line_id=100,
                    component_no='L0010')
-        SalesOrderGuardService(_ds()).validate_line_write(
+        assert SalesOrderGuardService(_ds()).validate_line_write(
             {**BASE_LINE, 'component_no': 'L0010', 'parent_line_id': 100},
-            old_data=old)
+            old_data=old) is None
 
     def test_rejects_component_item_change(self):
         old = dict(BASE_LINE, id=100, order_id=10, parent_line_id=100)
@@ -498,8 +502,8 @@ class TestExpandLineWrite:
     def test_accepts_known_pricing_mode(self):
         for mode in ('standalone', 'bundle_price', 'component_price',
                      'base_plus_option'):
-            SalesOrderGuardService(_ds()).validate_line_write(
-                {**BASE_LINE, 'pricing_mode': mode}, is_create=True)
+            assert SalesOrderGuardService(_ds()).validate_line_write(
+                {**BASE_LINE, 'pricing_mode': mode}, is_create=True) is None
 
     def test_rejects_location_on_service_line(self):
         with pytest.raises(SalesOrderGuardError) as e:
@@ -524,7 +528,7 @@ class TestExpandLineWrite:
                       'line_type_id': 101, 'parent_line_id': 100}
         ds = _FakeDS(types=TYPES, orders=ORDERS, lines=lines,
                      org_functions={(318, 'sales')})
-        SalesOrderGuardService(ds).validate_line_delete(200)
+        assert SalesOrderGuardService(ds).validate_line_delete(200) is None
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -537,10 +541,11 @@ SERVICE_LINE = {**BASE_LINE, 'line_type_id': 102, 'item_id': 3}
 class TestServiceLine:
 
     def test_service_line_ok(self):
-        SalesOrderGuardService(_ds()).validate_line_write(
+        assert SalesOrderGuardService(_ds()).validate_line_write(
             {**SERVICE_LINE, 'service_start_date': '2026-11-01',
              'service_end_date': '2026-11-02', 'billing_method': 'fixed_price',
-             'service_duration': 4, 'duration_type': 'hour'}, is_create=True)
+             'service_duration': 4, 'duration_type': 'hour'},
+            is_create=True) is None
 
     def test_goods_item_rejects_service_fields(self):
         with pytest.raises(SalesOrderGuardError) as e:
@@ -570,8 +575,8 @@ class TestServiceLine:
         items[5] = {'id': 5, 'item_type': 'service', 'status': 'issued'}
         ds = _FakeDS(types=TYPES, orders=ORDERS, lines=LINES, items=items,
                      org_functions={(318, 'sales')})
-        SalesOrderGuardService(ds).validate_line_write(
-            {**SERVICE_LINE, 'item_id': 5}, is_create=True)
+        assert SalesOrderGuardService(ds).validate_line_write(
+            {**SERVICE_LINE, 'item_id': 5}, is_create=True) is None
 
     def test_status_outside_schema_rejected(self, monkeypatch):
         import meta.services.sales_order_guard_service as guard_service
@@ -613,7 +618,8 @@ class TestServiceLine:
 
     def test_item_missing_is_fail_open(self):
         data = {**SERVICE_LINE, 'item_id': 999, 'billing_method': 'fixed_price'}
-        SalesOrderGuardService(_ds()).validate_line_write(data, is_create=True)
+        assert SalesOrderGuardService(_ds()).validate_line_write(
+            data, is_create=True) is None
 
     def test_defaults_from_item(self):
         defaults = SalesOrderGuardService(_ds()).service_line_defaults({'item_id': 3})
@@ -653,7 +659,8 @@ class TestBillingRelevance:
 
     def test_create_plan_ok_without_schedule(self):
         data = {**PLAN_LINE, 'id': None, 'billing_relevance': 'plan'}
-        SalesOrderGuardService(_ds()).validate_line_write(data, is_create=True)
+        assert SalesOrderGuardService(_ds()).validate_line_write(
+            data, is_create=True) is None
 
     def test_update_plan_requires_existing_schedule(self):
         data = {**PLAN_LINE, 'billing_relevance': 'plan'}
@@ -665,8 +672,9 @@ class TestBillingRelevance:
 
     def test_update_plan_ok_with_schedule(self):
         data = {**PLAN_LINE, 'billing_relevance': 'plan'}
-        SalesOrderGuardService(_ds(billing_schedules={'100'})) \
-            .validate_line_write(data, old_data=dict(PLAN_LINE), is_create=False)
+        assert SalesOrderGuardService(_ds(billing_schedules={'100'})) \
+            .validate_line_write(data, old_data=dict(PLAN_LINE),
+                                 is_create=False) is None
 
     def test_guard_plan_fields_locked_after_schedule(self):
         """D40：期次生成后行级计划字段冻结。"""
@@ -682,9 +690,9 @@ class TestBillingRelevance:
     def test_plan_fields_editable_before_schedule(self):
         """D40：草稿且无期次时计划字段可改。"""
         data = {**PLAN_LINE, 'billing_period_count': 12}
-        SalesOrderGuardService(_ds()).validate_line_write(
+        assert SalesOrderGuardService(_ds()).validate_line_write(
             data, old_data={**PLAN_LINE, 'billing_period_count': 6},
-            is_create=False)
+            is_create=False) is None
 
     def test_relevance_frozen_after_submit(self):
         with pytest.raises(SalesOrderGuardError) as e:
@@ -720,8 +728,8 @@ class TestBillingRelevance:
     def test_plan_to_delivery_ok_when_unbilled(self):
         data = {**PLAN_LINE, 'billing_relevance': 'delivery'}
         old = {**PLAN_LINE, 'billing_relevance': 'plan'}
-        SalesOrderGuardService(_ds(billing_billed={'100': 0})) \
-            .validate_line_write(data, old_data=old, is_create=False)
+        assert SalesOrderGuardService(_ds(billing_billed={'100': 0})) \
+            .validate_line_write(data, old_data=old, is_create=False) is None
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -759,9 +767,9 @@ class TestAddressSnapshot:
         assert e.value.field_name == 'ship_to_address_text'
 
     def test_confirm_allows_snapshot_write(self):
-        SalesOrderGuardService(_ds()).validate_order_write(
+        assert SalesOrderGuardService(_ds()).validate_order_write(
             {'status': 'confirmed', 'ship_to_address_text': '快照值'},
-            old_data=ORDERS[11])
+            old_data=ORDERS[11]) is None
 
     def test_confirm_cannot_clear_snapshot(self):
         old = {**ORDERS[11], 'ship_to_address_text': '原快照'}
@@ -771,8 +779,8 @@ class TestAddressSnapshot:
         assert e.value.rule == 'address_snapshot_locked'
 
     def test_draft_can_edit_snapshot(self):
-        SalesOrderGuardService(_ds()).validate_order_write(
-            {'ship_to_address_text': '草稿手工填写'}, old_data=ORDERS[10])
+        assert SalesOrderGuardService(_ds()).validate_order_write(
+            {'ship_to_address_text': '草稿手工填写'}, old_data=ORDERS[10]) is None
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -833,9 +841,9 @@ class TestLineAddressSnapshot:
     def test_same_value_echo_allowed_on_update(self):
         old = dict(BASE_LINE, id=100,
                    ship_to_address_text='原快照', bill_to_address_text='原账单')
-        SalesOrderGuardService(_ds()).validate_line_write(
+        assert SalesOrderGuardService(_ds()).validate_line_write(
             {**BASE_LINE, 'ship_to_address_text': '原快照',
-             'bill_to_address_text': '原账单'}, old_data=old)
+             'bill_to_address_text': '原账单'}, old_data=old) is None
 
     def test_confirmed_order_line_write_rejected(self):
         # 父单非草稿 → 行写入整体拒绝（确认后行地址快照天然不可改）
@@ -885,6 +893,7 @@ class TestGuardInterceptor:
         ctx = self._ctx('sales_order', 'crud_update',
                         {'id': 10, 'status': 'submitted'}, old_data=ORDERS[10])
         it.before_action(ctx)  # 不抛出 = 冻结字段未被误改
+        assert ctx.old_data == ORDERS[10]
 
     def test_before_action_line_delete_records_parent(self):
         it = SalesOrderGuardInterceptor()
@@ -952,7 +961,7 @@ class TestTypeDefinitionDeleteGuard:
             TypeDefinitionGuardService(ds).validate_delete(101)
 
     def test_allow_when_unreferenced(self):
-        TypeDefinitionGuardService(_ds()).validate_delete(999)
+        assert TypeDefinitionGuardService(_ds()).validate_delete(999) is None
 
     def test_interceptor_handles_delete(self):
         from meta.core.interceptors.type_definition_guard_interceptor import (
@@ -994,8 +1003,8 @@ class TestReturnReference:
         return SalesOrderGuardService(ds)
 
     def test_return_line_with_reference_ok(self):
-        self._guard().validate_line_write(
-            {**RETURN_LINE, 'reference_line_id': 200}, is_create=True)
+        assert self._guard().validate_line_write(
+            {**RETURN_LINE, 'reference_line_id': 200}, is_create=True) is None
 
     def test_reference_rejected_on_standard_order(self):
         # R-RET-1：非退货单（10 是标准单）
@@ -1068,12 +1077,13 @@ class TestReturnReference:
 
     def test_cancelled_return_not_counted(self):
         # R-RET-8：202 已取消不占额度，4 + 1 = 5 恰好等于原行数量
-        self._guard().validate_line_write(
-            {**RETURN_LINE, 'reference_line_id': 200}, is_create=True)
+        assert self._guard().validate_line_write(
+            {**RETURN_LINE, 'reference_line_id': 200}, is_create=True) is None
 
     def test_no_reference_skips_return_checks(self):
         # R-RET-1：引用为空时整段跳过（标准单物料行照常写入）
-        self._guard().validate_line_write(dict(BASE_LINE), is_create=True)
+        assert self._guard().validate_line_write(
+            dict(BASE_LINE), is_create=True) is None
 
     def test_delete_rejected_when_referenced_by_return(self):
         # R-RET-9：原行被退货行引用时禁止删除
