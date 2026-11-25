@@ -366,6 +366,8 @@ def test_interceptor_allows_visible_org_on_create(ds):
     set_control_parameter(ds, 'enforce')
     context = _ctx(ds, 'crud_create', {'inventory_org_id': 2})
     OrgScopeInterceptor().before_action(context)
+    assert context.result is None
+    assert 'query_conditions' not in context.extra
 
 
 def test_interceptor_denies_moving_record_to_invisible_org(ds):

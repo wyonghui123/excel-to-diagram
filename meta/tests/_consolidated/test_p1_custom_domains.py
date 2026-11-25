@@ -186,8 +186,9 @@ class TestForeignKeyResolution:
         assert SQLiteAdapter is not None
 
     def test_register_table_name(self):
-        from meta.core.table_name_validator import register_table_name
+        from meta.core.table_name_validator import register_table_name, is_valid_table_name
         register_table_name('test_table')
+        assert is_valid_table_name('test_table') is True
 
 
 class TestStorageFiltering:

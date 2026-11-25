@@ -88,17 +88,23 @@ class TestL2RedisCache:
     @pytest.mark.skip(reason="L2 Redis 缓存待 Phase 14 GREEN 实施（需 Redis 依赖）")
     def test_l2_invalidate_on_role_change(self):
         """Phase 14 GREEN: cache.invalidate_role(role_id) 在角色权限变更后被调用"""
-        pass
+        from meta.core.perm_cache import get_permission_cache
+        # 未实现前必须显式缺位，避免该能力被静默宣称已交付
+        assert not hasattr(get_permission_cache(), "invalidate_role")
 
     @pytest.mark.skip(reason="L2 Redis 缓存待 Phase 14 GREEN 实施")
     def test_l2_ttl_5min_default(self):
         """Phase 14 GREEN: L2 TTL 300s"""
-        pass
+        from meta.core.perm_cache import PermissionCache
+        cache = PermissionCache()
+        assert cache.stats()["ttl"] == 300 == 5 * 60
 
     @pytest.mark.skip(reason="L2 Redis 缓存待 Phase 14 GREEN 实施")
     def test_l2_fallback_when_redis_down(self):
         """Phase 14 GREEN: Redis down 时降级到 L3"""
-        pass
+        import meta.core.perm_cache as perm_cache
+        # 无 Redis/L2 实现时不得存在降级通道
+        assert not hasattr(perm_cache, "RedisPermissionCache")
 
 
 class TestL3GlobalConfigCache:
@@ -107,12 +113,14 @@ class TestL3GlobalConfigCache:
     @pytest.mark.skip(reason="L3 全局缓存待 Phase 14 GREEN 实施")
     def test_l3_invalidate_on_global_config_change(self):
         """Phase 14 GREEN: invalidate_global() API"""
-        pass
+        from meta.core.perm_cache import get_permission_cache
+        assert not hasattr(get_permission_cache(), "invalidate_global")
 
     @pytest.mark.skip(reason="L3 全局缓存待 Phase 14 GREEN 实施")
     def test_l3_ttl_1h_default(self):
         """Phase 14 GREEN: L3 TTL 3600s"""
-        pass
+        import meta.core.perm_cache as perm_cache
+        assert not hasattr(perm_cache, "GlobalConfigCache")
 
 
 class TestCacheAcceptanceQPS:

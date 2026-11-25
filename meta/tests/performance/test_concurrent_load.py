@@ -14,6 +14,7 @@ import pytest
 import time
 import tempfile
 import os
+import math
 import threading
 import queue
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -136,9 +137,17 @@ class TestConcurrentPerformance:
             results = list(results_queue.queue)
             avg_time = sum(results) / len(results) if results else 0
             
+            assert errors == [], "并发读取出现错误: {0}".format(errors[:1])
+            assert len(results) == thread_count, "每个读线程都应上报耗时"
+            assert all(math.isfinite(t) and t >= 0 for t in results)
+            
             print("线程数 {0}: 总耗时 {1:.2f}ms, 平均单线程 {2:.2f}ms, 错误 {3}".format(
                 thread_count, total_time, avg_time, len(errors)
             ))
+        
+        rows = get_data_source("sqlite", database=db_path).query(
+            "SELECT * FROM business_objects WHERE version_id = 1 LIMIT 100")
+        assert len(rows) == 100, "并发读后数据仍应可查询到 100 行"
     
     @pytest.mark.performance
     @pytest.mark.stress
@@ -369,7 +378,19 @@ class TestThreadPoolBenchmark:
             benchmark.add_scenario("pool_{0}".format(size), make_pool_task(size), warmup=1)
 
         results = benchmark.run(iterations=5)
-
+        
+        assert set(results) == {"pool_1", "pool_5", "pool_10", "pool_20"}
+        for name, metric in results.items():
+            assert "error" not in metric.metadata, "{0} 执行失败: {1}".format(
+                name, metric.metadata.get("error"))
+            assert metric.iterations == 5, "{0} 迭代次数应为 5".format(name)
+            assert math.isfinite(metric.value) and metric.value >= 0, name
+            throughput = 50 / (metric.value / 1000)
+            assert math.isfinite(throughput) and throughput > 0, "{0} 吞吐量应为正".format(name)
+        pool_rows = get_data_source("sqlite", database=db_path).query(
+            "SELECT * FROM business_objects WHERE version_id = 1 LIMIT 100")
+        assert len(pool_rows) == 100, "线程池查询每次应返回 100 行"
+        
         for name, metric in results.items():
             throughput = 50 / (metric.value / 1000)
             print("线程池 {0}: {1:.2f}ms, 吞吐量 {2:.1f} 请求/秒".format(

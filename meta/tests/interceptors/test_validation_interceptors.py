@@ -196,7 +196,9 @@ class TestHierarchyValidationInterceptor:
             params={'force': True},
             extra={}
         )
-        hierarchy_interceptor.before_action(context)
+        assert hierarchy_interceptor.before_action(context) is None
+        assert context.extra == {}
+        assert context.result is None
 
     def test_validate_delete_force_string_true_skips(self, hierarchy_interceptor):
         """force='true' 跳过删除校验"""
@@ -207,7 +209,9 @@ class TestHierarchyValidationInterceptor:
             params={'force': 'true'},
             extra={}
         )
-        hierarchy_interceptor.before_action(context)
+        assert hierarchy_interceptor.before_action(context) is None
+        assert context.extra == {}
+        assert context.result is None
 
 
 # ==================== 层级校验服务集成测试 ====================

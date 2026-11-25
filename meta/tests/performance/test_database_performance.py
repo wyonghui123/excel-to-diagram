@@ -13,6 +13,7 @@
 
 import pytest
 import time
+import math
 
 pytestmark = pytest.mark.slow
 
@@ -140,6 +141,7 @@ class TestDatabaseQueryPerformance:
         now = int(time.time())
         
         ds = perf_db
+        before = ds.query("SELECT COUNT(*) AS cnt FROM business_objects")[0]["cnt"]
         # [FIX 2026-11-09] 占位符 1 个，绑定参数也应为 1 个
         ds.execute("INSERT INTO products (id, name, code, created_at) VALUES (1, 'P1', 'P01', ?)", (now,))
         # [FIX 2026-11-09] versions.code 已废弃；占位符 1 个 → 绑定 1 个
@@ -167,6 +169,13 @@ class TestDatabaseQueryPerformance:
             timer.stop()
         
         metric = timer.get_metric()
+        after = ds.query("SELECT COUNT(*) AS cnt FROM business_objects")[0]["cnt"]
+        assert after - before == 1000, "10x100 次插入应新增 1000 行，实际 {0}".format(after - before)
+        assert ds.query(
+            "SELECT COUNT(*) AS cnt FROM business_objects WHERE code = 'CODE_9_0099'"
+        )[0]["cnt"] == 1, "最后一批插入的数据应可查询到"
+        assert metric.iterations == 10
+        assert math.isfinite(metric.value) and metric.value >= 0
         
         print("\n插入性能 (100条 x 10次):")
         print("  平均: {0:.3f}ms".format(metric.value))
@@ -180,6 +189,7 @@ class TestDatabaseQueryPerformance:
         now = int(time.time())
         
         ds = perf_db
+        before = ds.query("SELECT COUNT(*) AS cnt FROM business_objects")[0]["cnt"]
         # [FIX 2026-11-09] 占位符 1 个，绑定参数也应为 1 个
         ds.execute("INSERT INTO products (id, name, code, created_at) VALUES (1, 'P1', 'P01', ?)", (now,))
         # [FIX 2026-11-09] versions.code 已废弃；占位符 1 个 → 绑定 1 个
@@ -209,6 +219,13 @@ class TestDatabaseQueryPerformance:
             timer.stop()
         
         metric = timer.get_metric()
+        after = ds.query("SELECT COUNT(*) AS cnt FROM business_objects")[0]["cnt"]
+        assert after - before == 1000, "10x100 条批量插入应新增 1000 行，实际 {0}".format(after - before)
+        assert ds.query(
+            "SELECT COUNT(*) AS cnt FROM business_objects WHERE code = 'CODE_0_0000'"
+        )[0]["cnt"] == 1, "批量插入的数据应可查询到"
+        assert metric.iterations == 10
+        assert math.isfinite(metric.value) and metric.value >= 0
         
         print("\n批量插入性能 (100条 x 10次):")
         print("  平均: {0:.3f}ms".format(metric.value))
@@ -234,6 +251,14 @@ class TestDatabaseQueryPerformance:
             timer.stop()
         
         metric = timer.get_metric()
+        
+        assert len(bo_ids) == 100, "应取到 100 条待更新记录"
+        updated_name = ds.query(
+            "SELECT name FROM business_objects WHERE id = ?", (bo_ids[0],)
+        )[0]["name"]
+        assert updated_name.count("_updated") == 50, "每条记录应被更新 50 次"
+        assert metric.iterations == 50
+        assert math.isfinite(metric.value) and metric.value >= 0
         
         print("\n更新性能 (100条):")
         print("  平均: {0:.3f}ms".format(metric.value))
@@ -280,6 +305,12 @@ class TestDatabaseQueryPerformance:
         
         metric = timer.get_metric()
         
+        assert ds.query(
+            "SELECT COUNT(*) AS cnt FROM business_objects WHERE name LIKE 'DEL_%'"
+        )[0]["cnt"] == 0, "每轮删除后不应残留 DEL_ 前缀记录"
+        assert metric.iterations == 10
+        assert math.isfinite(metric.value) and metric.value >= 0
+        
         print("\n删除性能 (100条):")
         print("  平均: {0:.3f}ms".format(metric.value))
 
@@ -324,6 +355,20 @@ class TestDatabaseBenchmark:
         
         results = benchmark.run(iterations=20)
         
+        assert set(results) == {
+            "single_query", "list_10", "list_100", "list_1000",
+            "filter_query", "join_query",
+        }
+        for name, metric in results.items():
+            assert "error" not in metric.metadata, "{0} 执行失败: {1}".format(
+                name, metric.metadata.get("error"))
+            assert metric.iterations == 20, "{0} 迭代次数应为 20".format(name)
+            assert math.isfinite(metric.value) and metric.value >= 0, name
+        # 结果正确性：查询确实返回符合 LIMIT 的行
+        assert len(ds.query("SELECT * FROM business_objects WHERE id = ?", (1,))) == 1
+        assert len(ds.query("SELECT * FROM business_objects LIMIT 100")) == 100
+        assert len(ds.query("SELECT * FROM business_objects LIMIT 1000")) == 1000
+        
         print("\n=== 数据库查询基准测试 ===")
         for name, metric in results.items():
             print("{0}:".format(name))
@@ -340,13 +385,28 @@ class TestDatabaseBenchmark:
         benchmark = performance_benchmark("db_write_benchmark")
         now = int(time.time())
         
+        # 写入基准依赖父记录（perf_db 为空库，缺父记录会触发 FK 约束失败）
+        ds.execute("INSERT INTO products (id, name, code, created_at) VALUES (1, 'P1', 'P01', ?)", (now,))
+        ds.execute("INSERT INTO versions (id, name, product_id, created_at) VALUES (1, 'V1', 1, ?)", (now,))
+        ds.execute("INSERT INTO domains (id, name, code, version_id, created_at) VALUES (1, 'D1', 'D01', 1, ?)", (now,))
+        ds.execute("INSERT INTO sub_domains (id, name, code, domain_id, version_id, created_at) VALUES (1, 'SD1', 'SD01', 1, 1, ?)", (now,))
+        ds.execute("INSERT INTO service_modules (id, name, code, sub_domain_id, version_id, created_at) VALUES (1, 'SM1', 'SM01', 1, 1, ?)", (now,))
+        ds.commit()
+        
+        # 唯一索引 (version_id, code) 存在，重复 code 会触发 UNIQUE 约束，故按序号生成
+        seq = {"n": 0}
+        
+        def next_code():
+            seq["n"] += 1
+            return "CODE_{0:06d}".format(seq["n"])
+        
         def insert_10():
             for i in range(10):
                 ds.execute("""
                     INSERT INTO business_objects 
                     (name, code, description, version_id, domain_id, created_at)
                     VALUES (?, ?, ?, ?, ?, ?)
-                """, ("BO_{0}".format(i), "CODE_{0}".format(i), "desc", 1, 1, now))
+                """, ("BO_{0}".format(i), next_code(), "desc", 1, 1, now))
             ds.commit()
         
         def insert_100():
@@ -355,16 +415,22 @@ class TestDatabaseBenchmark:
                     INSERT INTO business_objects 
                     (name, code, description, version_id, domain_id, created_at)
                     VALUES (?, ?, ?, ?, ?, ?)
-                """, ("BO_{0}".format(i), "CODE_{0}".format(i), "desc", 1, 1, now))
+                """, ("BO_{0}".format(i), next_code(), "desc", 1, 1, now))
             ds.commit()
         
         def batch_insert_100():
-            data = [("BO_{0}".format(i), "CODE_{0}".format(i), "desc", 1, 1, now) for i in range(100)]
-            ds.execute_batch("""
-                INSERT INTO business_objects 
-                (name, code, description, version_id, domain_id, created_at)
-                VALUES (?, ?, ?, ?, ?, ?)
-            """, data)
+            data = [
+                {
+                    "name": "BO_{0}".format(i),
+                    "code": next_code(),
+                    "description": "desc",
+                    "version_id": 1,
+                    "domain_id": 1,
+                    "created_at": now,
+                }
+                for i in range(100)
+            ]
+            ds.batch_insert("business_objects", data)
             ds.commit()
         
         benchmark.add_scenario("insert_10", insert_10)
@@ -372,6 +438,16 @@ class TestDatabaseBenchmark:
         benchmark.add_scenario("batch_insert_100", batch_insert_100)
         
         results = benchmark.run(iterations=10)
+        
+        assert set(results) == {"insert_10", "insert_100", "batch_insert_100"}
+        for name, metric in results.items():
+            assert "error" not in metric.metadata, "{0} 执行失败: {1}".format(
+                name, metric.metadata.get("error"))
+            assert metric.iterations == 10, "{0} 迭代次数应为 10".format(name)
+            assert math.isfinite(metric.value) and metric.value >= 0, name
+        # 每场景 13 次执行（3 预热 + 10 迭代）× 每次插入条数
+        expected_rows = 13 * (10 + 100 + 100)
+        assert ds.query("SELECT COUNT(*) AS cnt FROM business_objects")[0]["cnt"] == expected_rows
         
         print("\n=== 数据库写入基准测试 ===")
         for name, metric in results.items():

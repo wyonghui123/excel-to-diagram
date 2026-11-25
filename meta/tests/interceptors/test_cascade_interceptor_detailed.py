@@ -63,7 +63,8 @@ class TestCascadeInterceptorBasics:
         from meta.core.interceptors.cascade_interceptor import CascadeInterceptor
         interceptor = CascadeInterceptor()
         ctx = _make_ctx()
-        interceptor.after_action(ctx)
+        assert interceptor.after_action(ctx) is None
+        assert ctx.result is None
 
 
 # ============================================================
@@ -133,7 +134,9 @@ class TestCascadeInterceptorCleanupAnnotations:
         ds = Mock()
         ds.execute.side_effect = Exception("no such table: annotations")
         ctx = _make_ctx(data_source=ds)
-        interceptor._cleanup_annotations(ctx)
+        assert interceptor._cleanup_annotations(ctx) is None
+        ds.execute.assert_called_once()
+        assert 'annotations' in ds.execute.call_args[0][0]
 
     def test_handles_unexpected_error(self):
         from meta.core.interceptors.cascade_interceptor import CascadeInterceptor
@@ -141,7 +144,9 @@ class TestCascadeInterceptorCleanupAnnotations:
         ds = Mock()
         ds.execute.side_effect = RuntimeError("Unexpected")
         ctx = _make_ctx(data_source=ds)
-        interceptor._cleanup_annotations(ctx)
+        assert interceptor._cleanup_annotations(ctx) is None
+        ds.execute.assert_called_once()
+        assert ds.execute.call_args[0][1] == ['user', 1]
 
 
 # ============================================================
@@ -200,7 +205,8 @@ class TestCascadeInterceptorCleanupAssociations:
             params={'id': 1}, data_source=ds,
             user_id=1,
         )
-        interceptor._cleanup_association_tables(ctx)
+        assert interceptor._cleanup_association_tables(ctx) is None
+        ds.execute.assert_not_called()
 
     def test_cleanup_on_fk_not_found_skips_gracefully(self):
         from meta.core.interceptors.cascade_interceptor import CascadeInterceptor
@@ -243,12 +249,14 @@ class TestCascadeInterceptorDeleteChildren:
         from meta.core.interceptors.cascade_interceptor import CascadeInterceptor
         interceptor = CascadeInterceptor()
         meta = _make_meta('user')
+        ds = Mock()
         ctx = ActionContext(
             meta_object=meta, action='crud_delete',
-            params={'id': 1}, data_source=Mock(),
+            params={'id': 1}, data_source=ds,
             user_id=1,
         )
-        interceptor._cascade_delete_children(ctx)
+        assert interceptor._cascade_delete_children(ctx) is None
+        ds.execute.assert_not_called()
 
     def test_no_composition_association_skips(self):
         from meta.core.interceptors.cascade_interceptor import CascadeInterceptor
@@ -257,12 +265,14 @@ class TestCascadeInterceptorDeleteChildren:
             {'type': 'reference', 'target_type': 'role', 'foreign_key': 'role_id'},
             {'type': 'many_to_many', 'target_type': 'group', 'foreign_key': 'user_id'},
         ])
+        ds = Mock()
         ctx = ActionContext(
             meta_object=meta, action='crud_delete',
-            params={'id': 1}, data_source=Mock(),
+            params={'id': 1}, data_source=ds,
             user_id=1,
         )
-        interceptor._cascade_delete_children(ctx)
+        assert interceptor._cascade_delete_children(ctx) is None
+        ds.execute.assert_not_called()
 
     def test_composition_with_cascade_delete(self):
         from meta.core.interceptors.cascade_interceptor import CascadeInterceptor
@@ -396,9 +406,13 @@ class TestCascadeInterceptorDeleteCompositionChildren:
             meta_object=Mock(id='user'), action='crud_delete',
             params={'id': 1}, data_source=ds, user_id=1,
         )
-        interceptor._delete_composition_children(ctx, {
+        assert interceptor._delete_composition_children(ctx, {
             'target_type': 'child',
-        })
+        }) is None
+        # 首条 SELECT 抛错即中止，不应再执行 DELETE
+        ds.execute.assert_called_once()
+        assert ds.execute.call_args[0][0].startswith('SELECT id FROM child')
+        assert ds.execute.call_args[0][1] == [1]
 
 
 # ============================================================

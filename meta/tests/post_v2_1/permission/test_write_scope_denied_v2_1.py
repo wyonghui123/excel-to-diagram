@@ -94,12 +94,18 @@ class TestWriteScopeVirtualFieldSkip:
         # TODO: 当前 write_scope_interceptor.py 暂未实现 virtual field 跳过逻辑
         # 源码扫描确认: 未找到 'virtual' 或 'is_virtual' 字段标记
         # 这是 v2.1 之后可能的增强 (在 _validate_fk_scope_policies 中加入 is_virtual 跳过)
+        src_path = Path(PROJECT_ROOT) / 'meta' / 'core' / 'interceptors' / 'write_scope_interceptor.py'
+        content = src_path.read_text(encoding='utf-8')
+        assert 'is_virtual' not in content, "virtual field 跳过逻辑已实现，应改写为真实行为断言"
         pytest.skip("virtual field 跳过逻辑尚未实现 (TODO: v2.1+ enhancement)")
 
     def test_formula_field_not_write_scope_checked(self):
         """formula field 不参与 write_scope 检查"""
         # TODO: 当前 write_scope_interceptor.py 暂未实现 formula field 跳过逻辑
         # 源码扫描确认: 未找到 'formula' 或 'is_formula' 字段标记
+        src_path = Path(PROJECT_ROOT) / 'meta' / 'core' / 'interceptors' / 'write_scope_interceptor.py'
+        content = src_path.read_text(encoding='utf-8')
+        assert 'is_formula' not in content, "formula field 跳过逻辑已实现，应改写为真实行为断言"
         pytest.skip("formula field 跳过逻辑尚未实现 (TODO: v2.1+ enhancement)")
 
 
@@ -125,6 +131,9 @@ class TestUpdateResultValidated:
         """部分字段更新时的过滤"""
         # TODO: 部分字段更新过滤逻辑涉及 virtual field 概念
         # 由于 virtual field 跳过逻辑未实现, 该测试暂时 skip
+        src_path = Path(PROJECT_ROOT) / 'meta' / 'core' / 'interceptors' / 'write_scope_interceptor.py'
+        content = src_path.read_text(encoding='utf-8')
+        assert 'is_virtual' not in content and 'is_formula' not in content
         pytest.skip("依赖 virtual field 跳过逻辑 (TODO: v2.1+ enhancement)")
 
 

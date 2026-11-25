@@ -14,6 +14,7 @@ import pytest
 import time
 import tempfile
 import os
+import math
 
 pytestmark = pytest.mark.slow
 
@@ -144,6 +145,13 @@ class TestIndexEffectiveness:
         
         improvement = (metric_no_idx.value - metric_with_idx.value) / metric_no_idx.value * 100 if metric_no_idx.value > 0 else 0
         
+        rows_no_idx = db_without_indexes.query(query, (1,))
+        rows_with_idx = db_with_indexes.query(query, (1,))
+        assert len(rows_no_idx) == len(rows_with_idx) == 1667, "两种库应返回一致的版本行数"
+        for metric in (metric_no_idx, metric_with_idx):
+            assert metric.iterations == 20
+            assert math.isfinite(metric.value) and metric.value >= 0
+        
         print("\n=== 版本字段查询索引效果 ===")
         print("无索引: {0:.3f}ms".format(metric_no_idx.value))
         print("有索引: {0:.3f}ms".format(metric_with_idx.value))
@@ -171,6 +179,13 @@ class TestIndexEffectiveness:
         metric_with_idx = timer_with_idx.get_metric()
         
         improvement = (metric_no_idx.value - metric_with_idx.value) / metric_no_idx.value * 100 if metric_no_idx.value > 0 else 0
+        
+        rows_no_idx = db_without_indexes.query(query, (1, 1))
+        rows_with_idx = db_with_indexes.query(query, (1, 1))
+        assert len(rows_no_idx) == len(rows_with_idx) == 834, "复合条件应返回 834 行"
+        for metric in (metric_no_idx, metric_with_idx):
+            assert metric.iterations == 20
+            assert math.isfinite(metric.value) and metric.value >= 0
         
         print("\n=== 复合条件查询索引效果 ===")
         print("无索引: {0:.3f}ms".format(metric_no_idx.value))
@@ -200,6 +215,12 @@ class TestIndexEffectiveness:
         
         improvement = (metric_no_idx.value - metric_with_idx.value) / metric_no_idx.value * 100 if metric_no_idx.value > 0 else 0
         
+        assert len(db_without_indexes.query(query, ("BO00001",))) == 1
+        assert len(db_with_indexes.query(query, ("BO00001",))) == 1
+        for metric in (metric_no_idx, metric_with_idx):
+            assert metric.iterations == 20
+            assert math.isfinite(metric.value) and metric.value >= 0
+        
         print("\n=== 唯一索引效果 ===")
         print("无索引: {0:.3f}ms".format(metric_no_idx.value))
         print("有索引: {0:.3f}ms".format(metric_with_idx.value))
@@ -226,6 +247,13 @@ class TestIndexEffectiveness:
         metric_no_idx = timer_no_idx.get_metric()
         metric_with_idx = timer_with_idx.get_metric()
         
+        expected = len(db_without_indexes.query("SELECT * FROM business_objects WHERE version_id = 1"))
+        assert expected == 1667
+        assert len(db_with_indexes.query(query, (1, "BO%"))) == expected
+        for metric in (metric_no_idx, metric_with_idx):
+            assert metric.iterations == 20
+            assert math.isfinite(metric.value) and metric.value >= 0
+        
         print("\n=== 部分索引效果 ===")
         print("无索引: {0:.3f}ms".format(metric_no_idx.value))
         print("有索引: {0:.3f}ms".format(metric_with_idx.value))
@@ -242,6 +270,10 @@ class TestIndexEffectiveness:
         size_with_idx = get_db_size(db_with_indexes)
         
         overhead = (size_with_idx - size_no_idx) / 1024.0
+        
+        assert size_no_idx > 0 and size_with_idx > 0, "数据库页大小应为正值"
+        assert size_with_idx >= size_no_idx, "带索引数据库不应小于无索引数据库"
+        assert overhead >= 0 and math.isfinite(overhead)
         
         print("\n=== 索引空间开销 ===")
         print("无索引: {0:.2f} KB".format(size_no_idx / 1024.0))
@@ -303,6 +335,16 @@ class TestIndexEffectiveness:
         metric_with_idx = timer_with_idx.get_metric()
         
         overhead = (metric_with_idx.value - metric_no_idx.value) / metric_no_idx.value * 100 if metric_no_idx.value > 0 else 0
+        
+        assert db_without_indexes.query(
+            "SELECT COUNT(*) AS cnt FROM business_objects WHERE code LIKE 'WR_NO_IDX%'"
+        )[0]["cnt"] == 0
+        assert db_with_indexes.query(
+            "SELECT COUNT(*) AS cnt FROM business_objects WHERE code LIKE 'WR_WITH_IDX%'"
+        )[0]["cnt"] == 0
+        for metric in (metric_no_idx, metric_with_idx):
+            assert metric.iterations == 5
+            assert math.isfinite(metric.value) and metric.value >= 0
         
         print("\n=== 索引对写入性能的影响 ===")
         print("无索引: {0:.3f}ms".format(metric_no_idx.value))

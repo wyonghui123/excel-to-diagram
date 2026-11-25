@@ -49,6 +49,8 @@ class TestOperationLogInterceptor:
             ip_address='192.168.1.1', trace_id='test', result=result
         )
         interceptor.before_action(ctx)
+        assert mock_logger.log_operation.call_count == 0
+        assert ctx.result is result
 
     def test_create_action_logs_operation(self):
         from meta.core.interceptors.operation_log_interceptor import OperationLogInterceptor

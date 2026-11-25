@@ -160,6 +160,10 @@ def test_unique_fields_match_index(meta_object_id, meta_registry):
         for fid in getattr(idx, "fields", []) or []:
             indexed_fields.add(fid)
     bad = []
+    unique_ids = [f.id for f in obj.fields if getattr(f, "unique", False)]
+    assert len(unique_ids) == len(set(unique_ids)), (
+        f"Object '{meta_object_id}' has duplicate unique field ids: {unique_ids}"
+    )
     for f in obj.fields:
         if getattr(f, "unique", False) and f.id not in indexed_fields:
             bad.append(f.id)
