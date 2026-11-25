@@ -152,6 +152,14 @@ def _has_assertion(func_node, helpers=frozenset()):
     return False
 
 
+def _is_fixture(node):
+    for deco in getattr(node, "decorator_list", []):
+        target = deco.func if isinstance(deco, ast.Call) else deco
+        if _dotted(target).rsplit(".", 1)[-1] == "fixture":
+            return True
+    return False
+
+
 def _loop_body_ranges(tree):
     """循环体行号区间：循环内的 sleep 是轮询/退避，不算忙等。"""
     ranges = []
@@ -254,6 +262,7 @@ def scan(files, strict=False):
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
             and node.name.startswith("test")
             and id(node) not in nested_ids
+            and not _is_fixture(node)
         ]
         total_test_defs += len(all_test_defs)
         for node in tree.body:
