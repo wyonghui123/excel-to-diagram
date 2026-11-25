@@ -233,10 +233,10 @@ def test_consumption_org_must_match_site():
 
 def test_consumption_matching_site_accepted():
     conn = _env()
-    _INTERCEPTOR.before_action(_ctx(
+    assert _INTERCEPTOR.before_action(_ctx(
         MemDS(conn), 'customer_consignment_consumption', 'crud_create',
         {'site_id': SITE_ID, 'customer_account_id': CUSTOMER_ID,
-         'org_id': ORG_ID}))
+         'org_id': ORG_ID})) is None
 
 
 def test_guard_ignores_unrelated_objects():
@@ -355,9 +355,9 @@ def test_confirmed_consumption_line_write_rejected():
 def test_draft_consumption_line_write_accepted():
     conn = _env()
     cid = _consumption_row(conn, status='draft')
-    _INTERCEPTOR.before_action(_ctx(
+    assert _INTERCEPTOR.before_action(_ctx(
         MemDS(conn), 'customer_consignment_consumption_line', 'crud_create',
-        {'consumption_id': cid, 'item_id': ITEM_ID, 'qty': 1}))
+        {'consumption_id': cid, 'item_id': ITEM_ID, 'qty': 1})) is None
 
 
 def test_confirmed_consumption_delete_rejected():
@@ -383,9 +383,9 @@ def test_reversed_line_delete_rejected():
 def test_draft_consumption_delete_accepted():
     conn = _env()
     cid = _consumption_row(conn, status='draft')
-    _INTERCEPTOR.before_action(_ctx(
+    assert _INTERCEPTOR.before_action(_ctx(
         MemDS(conn), 'customer_consignment_consumption', 'crud_delete', {},
-        row_id=cid))
+        row_id=cid)) is None
 
 
 def test_site_delete_not_guarded():

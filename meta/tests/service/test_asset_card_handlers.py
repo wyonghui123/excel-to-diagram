@@ -83,16 +83,21 @@ def test_missing_data_source_is_noop(created):
 
 
 def test_creation_error_is_swallowed(monkeypatch):
+    attempts = []
+
     def boom(self, receipt_id, *, asset_class=None, actor=None):
+        attempts.append(receipt_id)
         raise AssetLifecycleError('ASSET_BOOM', '建卡失败')
 
     monkeypatch.setattr(AssetLifecycleService, 'create_from_receipt', boom)
     # 不抛异常即通过（不回滚收货过账）
-    asset_card_handlers._handle_receipt_posted({
+    result = asset_card_handlers._handle_receipt_posted({
         'data_source': _DummyDataSource(),
         'receipt_id': 46,
         'source_doc_type': 'PURCHASE_ORDER',
     })
+    assert attempts == [46]
+    assert result is None
 
 
 def test_commitment_handler_noops_without_work_order(monkeypatch):
@@ -104,8 +109,9 @@ def test_commitment_handler_noops_without_work_order(monkeypatch):
 
     monkeypatch.setattr(
         'meta.services.commitment_service.CommitmentService', _Boom)
-    commitment_handlers._handle_receipt_posted({
+    result = commitment_handlers._handle_receipt_posted({
         'data_source': _DummyDataSource(), 'receipt_id': 46})
+    assert result is None
 
 
 def test_receipt_post_dispatches_payload(created):
@@ -118,11 +124,16 @@ def test_receipt_post_dispatches_payload(created):
 
 
 def test_receipt_post_dispatch_failure_does_not_raise(monkeypatch):
+    attempts = []
+
     def boom(self, receipt_id, *, asset_class=None, actor=None):
+        attempts.append(receipt_id)
         raise RuntimeError('未知异常')
 
     monkeypatch.setattr(AssetLifecycleService, 'create_from_receipt', boom)
     service = ReceiptService(data_source=_DummyDataSource())
-    service._dispatch_receipt_posted(
+    result = service._dispatch_receipt_posted(
         {'id': 48, 'source_doc_type': 'PURCHASE_ORDER'},
         {'id': 48, 'status': 'posted'})
+    assert result is None
+    assert attempts == [48]

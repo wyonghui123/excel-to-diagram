@@ -158,12 +158,14 @@ class TestGuard:
 
     def test_sales_function_passes(self, ds, conn):
         seed_org_function(conn, 318, 'sales')
-        CustomerSalesOrgGuardService(ds).validate_write({'sales_org_id': 318})
+        assert CustomerSalesOrgGuardService(ds).validate_write(
+            {'sales_org_id': 318}) is None
 
     def test_missing_org_skips(self, ds):
         # 缺字段交给必填校验，不在此处报错
-        CustomerSalesOrgGuardService(ds).validate_write({})
-        CustomerSalesOrgGuardService(ds).validate_write({'sales_org_id': None})
+        assert CustomerSalesOrgGuardService(ds).validate_write({}) is None
+        assert CustomerSalesOrgGuardService(ds).validate_write(
+            {'sales_org_id': None}) is None
 
     def test_non_sales_function_rejected(self, ds, conn):
         seed_org_function(conn, 318, 'purchase')
@@ -182,7 +184,8 @@ class TestGuard:
             def query(self, sql, params=None):
                 raise RuntimeError('db down')
 
-        CustomerSalesOrgGuardService(_Broken()).validate_write({'sales_org_id': 318})
+        assert CustomerSalesOrgGuardService(_Broken()).validate_write(
+            {'sales_org_id': 318}) is None
 
 
 # ── 3. 拦截器接线（P49） ──

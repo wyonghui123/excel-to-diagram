@@ -311,7 +311,7 @@ class _GuardDS:
 
 
 def _close(order_fulfillment):
-    SalesOrderGuardService(
+    return SalesOrderGuardService(
         _GuardDS(fulfillment=order_fulfillment)).validate_order_write(
             {'id': 1, 'status': 'closed'},
             old_data={'status': 'confirmed'}, is_create=False)
@@ -329,12 +329,12 @@ def test_close_rejected_when_not_fulfilled():
 @pytest.mark.parametrize('status', [FULFILL_DONE, FULFILL_VOIDED, FULFILL_NA])
 def test_close_allowed_for_terminal_fulfillment(status):
     """验收 9 / 17：fulfilled / voided / not_applicable 放行（FR-006）。"""
-    _close(status)
+    assert _close(status) is None
 
 
 def test_close_fail_open_when_read_fails():
     """读不到履约状态时 fail-open，不阻断关闭。"""
-    _close(None)
+    assert _close(None) is None
 
 
 def test_service_line_not_applicable_does_not_block_close():
@@ -383,7 +383,8 @@ def test_delivery_schedule_allowed_for_delivery_relevant_line():
     """验收 16：delivery_relevant=true 的行正常放行。"""
     line = {'id': 100, 'order_id': 10, 'qty': 10, 'uom_id': 8,
             'plant_location_id': 900, 'delivery_relevant': 1}
-    _schedule_guard(line).validate_schedule_write(_schedule_payload())
+    assert _schedule_guard(line).validate_schedule_write(
+        _schedule_payload()) is None
 
 
 # ---------------- INV-5 / 验收 10 / 11 / 19 ----------------

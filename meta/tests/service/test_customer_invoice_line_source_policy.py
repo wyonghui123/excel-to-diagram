@@ -106,7 +106,7 @@ def test_invoice_accepts_all_declared_sources():
         {'source_doc_type': 'manual'},
     ]
 
-    _check_line_source_policy('invoice', 1, lines, POLICY)
+    assert _check_line_source_policy('invoice', 1, lines, POLICY) is None
 
 
 def test_credit_rejects_shipment_line():
@@ -119,10 +119,10 @@ def test_credit_rejects_shipment_line():
 
 def test_debit_accepts_order_line_readonly():
     """AC-8.2：借项行引用订单行（只读）与手工行均合法。"""
-    _check_line_source_policy(
+    assert _check_line_source_policy(
         'debit_memo', 1,
         [{'order_line_id': ORDER_LINE_DELIVERY}, {'source_doc_type': 'manual'}],
-        POLICY)
+        POLICY) is None
 
 
 def test_undeclared_role_fails_closed():
@@ -134,8 +134,9 @@ def test_undeclared_role_fails_closed():
 
 def test_red_letter_mirror_lines_skip_user_policy():
     """红字镜像行（invoice/-1）由内核生成，不受用户行来源策略约束。"""
-    _check_line_source_policy('invoice', -1,
-                              [{'original_invoice_line_id': 5}], POLICY)
+    assert _check_line_source_policy(
+        'invoice', -1,
+        [{'original_invoice_line_id': 5}], POLICY) is None
 
 
 # ---------------------------------------------------------------- 链路

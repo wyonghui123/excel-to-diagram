@@ -122,9 +122,9 @@ def test_value_schema_matches_template_columns():
 # ---------------------------------------------------------------------------
 def test_text_value_ok():
     conn = _build_db([DEF_TEXT])
-    _service(conn).validate_write({
+    assert _service(conn).validate_write({
         'tenant_id': 0, 'batch_id': 1, 'attribute_id': 1,
-        'value_text': '红色'})
+        'value_text': '红色'}) is None
 
 
 def test_type_column_mismatch_rejected():
@@ -172,9 +172,9 @@ def test_single_value_seq_must_be_one():
 
 def test_multi_value_allows_seq_above_one():
     conn = _build_db([DEF_MULTI])
-    _service(conn).validate_write({
+    assert _service(conn).validate_write({
         'tenant_id': 0, 'batch_id': 1, 'attribute_id': 3, 'seq': 2,
-        'value_text': '标签B'})
+        'value_text': '标签B'}) is None
 
 
 def test_seq_must_be_positive():
@@ -247,5 +247,5 @@ def test_guard_allows_valid_batch_value():
     )
     conn = _build_db([DEF_TEXT])
     guard = AttributeGuardInterceptor()
-    guard.before_action(_context(conn, 'crud_create', {
-        'batch_id': 1, 'attribute_id': 1, 'value_text': '红色'}))
+    assert guard.before_action(_context(conn, 'crud_create', {
+        'batch_id': 1, 'attribute_id': 1, 'value_text': '红色'})) is None

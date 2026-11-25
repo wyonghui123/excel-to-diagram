@@ -445,7 +445,7 @@ class TestValidateLinePolicies:
             parent_fields={'id', 'total_amount', 'status', 'fulfillment_status'},
             lines=_lines_cfg(),
         )
-        validate_line_policies(objects)
+        assert validate_line_policies(objects) is None
 
 
 # ---------------------------------------------------------------- 字段三态
@@ -454,7 +454,7 @@ GATE = {'status': 'draft', 'fulfillment_status': 'not_started'}
 
 
 def _check(changed_fields, line_fields, gate=None, via=False, policy=None):
-    RevisionGuard().check(
+    return RevisionGuard().check(
         _line_obj(), {},
         changed_fields=changed_fields,
         via_change_request=via,
@@ -466,7 +466,9 @@ def _check(changed_fields, line_fields, gate=None, via=False, policy=None):
 
 class TestLineFieldTriState:
     def test_g1_editable_passes(self):
-        _check(['qty'], {'editable': ['qty'], 'via_change_request': ['unit_price']})
+        assert _check(
+            ['qty'], {'editable': ['qty'],
+                      'via_change_request': ['unit_price']}) is None
 
     def test_g2_via_requires_change_request(self):
         with pytest.raises(RevisionError) as ei:
@@ -481,9 +483,10 @@ class TestLineFieldTriState:
         assert ei.value.code == NOT_ALLOWED
 
     def test_g4_in_request_both_pass(self):
-        _check(['qty', 'unit_price'],
-               {'editable': ['qty'], 'via_change_request': ['unit_price']},
-               via=True)
+        assert _check(
+            ['qty', 'unit_price'],
+            {'editable': ['qty'], 'via_change_request': ['unit_price']},
+            via=True) is None
 
     def test_g5_in_request_unlisted_still_rejected(self):
         with pytest.raises(RevisionError) as ei:

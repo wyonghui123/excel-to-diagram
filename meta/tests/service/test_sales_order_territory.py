@@ -243,7 +243,7 @@ class TestTerritoryDefault:
 class TestTerritoryLocked:
 
     def _validate(self, data, old):
-        SalesOrderGuardService(_BrokenDS()).validate_order_write(
+        return SalesOrderGuardService(_BrokenDS()).validate_order_write(
             data, old_data=old, is_create=False)
 
     def test_confirmed_rejects_change(self):
@@ -260,16 +260,18 @@ class TestTerritoryLocked:
         assert exc.value.rule == 'order_territory_locked'
 
     def test_confirmed_allows_same_value(self):
-        self._validate({"territory_id": 1},
-                       {"status": "confirmed", "territory_id": 1})
+        assert self._validate({"territory_id": 1},
+                              {"status": "confirmed",
+                               "territory_id": 1}) is None
 
     def test_draft_allows_change(self):
-        self._validate({"territory_id": 2},
-                       {"status": "draft", "territory_id": 1})
+        assert self._validate({"territory_id": 2},
+                              {"status": "draft", "territory_id": 1}) is None
 
     def test_submitted_allows_change(self):
-        self._validate({"territory_id": 2},
-                       {"status": "submitted", "territory_id": 1})
+        assert self._validate({"territory_id": 2},
+                              {"status": "submitted",
+                               "territory_id": 1}) is None
 
 
 # ─────────────────────────────────────────────────────────────────────────────

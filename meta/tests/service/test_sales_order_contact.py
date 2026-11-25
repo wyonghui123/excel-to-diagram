@@ -278,7 +278,7 @@ class TestContactSnapshot:
 class TestContactSnapshotLocked:
 
     def _validate(self, data, old):
-        SalesOrderGuardService(_BrokenDS()).validate_order_write(
+        return SalesOrderGuardService(_BrokenDS()).validate_order_write(
             data, old_data=old, is_create=False)
 
     def test_submitted_rejects_snapshot_change(self):
@@ -297,12 +297,14 @@ class TestContactSnapshotLocked:
         assert exc.value.rule == 'contact_snapshot_locked'
 
     def test_draft_allows_snapshot_change(self):
-        self._validate({"contact_name_text": "李四"},
-                       {"status": "draft", "contact_name_text": "张三"})
+        assert self._validate(
+            {"contact_name_text": "李四"},
+            {"status": "draft", "contact_name_text": "张三"}) is None
 
     def test_confirming_with_non_blank_snapshot_allowed(self):
-        self._validate({"status": "confirmed", "contact_name_text": "张三"},
-                       {"status": "submitted", "contact_name_text": None})
+        assert self._validate(
+            {"status": "confirmed", "contact_name_text": "张三"},
+            {"status": "submitted", "contact_name_text": None}) is None
 
     def test_confirming_clearing_snapshot_rejected(self):
         with pytest.raises(SalesOrderGuardError) as exc:
@@ -312,8 +314,9 @@ class TestContactSnapshotLocked:
         assert exc.value.rule == 'contact_snapshot_locked'
 
     def test_same_value_allowed(self):
-        self._validate({"contact_name_text": "张三"},
-                       {"status": "confirmed", "contact_name_text": "张三"})
+        assert self._validate(
+            {"contact_name_text": "张三"},
+            {"status": "confirmed", "contact_name_text": "张三"}) is None
 
 
 # ─────────────────────────────────────────────────────────────────────────────

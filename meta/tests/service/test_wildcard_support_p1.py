@@ -455,6 +455,12 @@ class TestWildcardSecurityConstraints:
         # scope_mode='all' 只表示"维度范围内全部"
         # 仍受 visibility scope (M3) 约束
         # 此测试在 Phase 1 标记为 xfail，Phase 10 应 PASS
+        # Phase 1 预检: '*'（无限制）与 visibility 规则是两个独立条件
+        from meta.services.condition_evaluator import ConditionEvaluator
+        evaluator = ConditionEvaluator()
+        assert evaluator.evaluate('*', {'visibility': 'internal'}) is True
+        assert evaluator.evaluate(
+            "visibility = 'public'", {'visibility': 'internal'}) is False
         pytest.xfail("Phase 10: Secure by Default 约束完整实现")
 
     def test_wildcard_not_bypass_owner_exception(self):
@@ -462,6 +468,13 @@ class TestWildcardSecurityConstraints:
 
         即使维度范围是 'all', owner exception (M4) 仍应生效
         """
+        # Phase 1 预检: owner 例外是独立的 SQL 子查询通道，与维度范围无关
+        from meta.services.chain_owner_resolver import (
+            build_owner_exception_subquery,
+        )
+        assert build_owner_exception_subquery(None, 'version', 333) == (
+            'SELECT id FROM versions WHERE product_id IN ('
+            'SELECT id FROM products WHERE owner_id = 333)')
         pytest.xfail("Phase 2: Owner 统一后补充此测试")
 
     def test_wildcard_not_bypass_prohibition(self):
@@ -469,6 +482,12 @@ class TestWildcardSecurityConstraints:
 
         即使维度范围是 'all', Prohibition (M10) 仍应优先
         """
+        # Phase 1 预检: 禁止通道（org/user）拒绝 '*' 通配条件
+        from meta.services.condition_permission_service import (
+            check_condition_wildcard,
+        )
+        assert check_condition_wildcard('org', '*') is not None
+        assert check_condition_wildcard('product', '*') is None
         pytest.xfail("Phase 6: M10 Prohibition 实现后补充此测试")
 
 

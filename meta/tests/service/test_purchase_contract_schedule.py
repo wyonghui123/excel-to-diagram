@@ -79,12 +79,13 @@ def _payload(**overrides):
 
 
 def test_quantity_line_accepts_planned_qty():
-    _guard(_build()).validate_schedule_write(_payload(), is_create=True)
+    assert _guard(_build()).validate_schedule_write(
+        _payload(), is_create=True) is None
 
 
 def test_quantity_line_accepts_ratio():
-    _guard(_build()).validate_schedule_write(
-        _payload(planned_qty=None, ratio_percent=40), is_create=True)
+    assert _guard(_build()).validate_schedule_write(
+        _payload(planned_qty=None, ratio_percent=40), is_create=True) is None
 
 
 def test_planned_qty_and_ratio_are_exclusive():
@@ -164,8 +165,9 @@ def test_invoiced_requires_invoice_id():
 
 def test_update_excludes_self_from_totals():
     ds = _build(schedules=[('2026-01-01', '2026-01-31', 90, None, 'planned')])
-    _guard(ds).validate_schedule_write(
-        _payload(id=1, planned_qty=95), old_data={'id': 1}, is_create=False)
+    assert _guard(ds).validate_schedule_write(
+        _payload(id=1, planned_qty=95), old_data={'id': 1},
+        is_create=False) is None
 
 
 def test_invalid_milestone_type_rejected():
