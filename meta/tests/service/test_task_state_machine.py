@@ -387,7 +387,7 @@ class TestYamlDeclaration:
         import yaml
         from pathlib import Path
 
-        path = Path(__file__).resolve().parents[1] / "schemas" / "task.yaml"
+        path = Path(__file__).resolve().parents[2] / "schemas" / "task.yaml"
         return yaml.safe_load(path.read_text(encoding="utf-8"))
 
     def test_states_and_transitions_declared_in_yaml(self):

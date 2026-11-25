@@ -23,12 +23,12 @@ import sys
 
 import pytest
 
-_PROJECT_ROOT = os.path.dirname(
+_PROJECT_ROOT = os.path.dirname(os.path.dirname(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-)
+))
 sys.path.insert(0, _PROJECT_ROOT)
 
-_META_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+_META_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 _SCHEMA_DIR = os.path.join(_META_DIR, 'schemas')
 
 pytestmark = pytest.mark.unit

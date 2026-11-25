@@ -47,7 +47,7 @@ from meta.core.collaboration_port import (
 
 UID = 'SZ01-PO-01J8ZQ7K3M4N5P6Q7R8S9T0V1W'
 
-SCHEMA_DIR = Path(__file__).resolve().parents[1] / 'schemas'
+SCHEMA_DIR = Path(__file__).resolve().parents[2] / 'schemas'
 SCHEMA_PATH = SCHEMA_DIR / 'notification_delivery.yaml'
 CONNECTION_SCHEMA = SCHEMA_DIR / 'integration_connection.yaml'
 GENERATED_SCHEMA = SCHEMA_DIR / 'generated_schema.sql'
@@ -382,7 +382,7 @@ def test_generated_schema_contains_peer_gate_columns():
 
 def test_no_hardcoded_instance_code_in_core_modules():
     pattern = re.compile(r"['\"][A-Z]{2,8}[0-9]{2}['\"]")
-    core = Path(__file__).resolve().parents[1] / 'core'
+    core = Path(__file__).resolve().parents[2] / 'core'
     for name in ('collaboration_port.py', 'collab_ref.py'):
         source = (core / name).read_text(encoding='utf-8')
         assert not pattern.search(source), name

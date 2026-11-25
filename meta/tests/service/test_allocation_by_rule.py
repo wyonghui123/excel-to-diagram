@@ -41,8 +41,8 @@ from meta.services.allocation_service import (  # noqa: E402
     AllocationError, AllocationService, plan_floor,
 )
 
-ROOT = os.path.dirname(os.path.dirname(os.path.dirname(
-    os.path.abspath(__file__))))
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(
+    os.path.abspath(__file__)))))
 
 ORDERS_DDL = """
 CREATE TABLE IF NOT EXISTS orders (

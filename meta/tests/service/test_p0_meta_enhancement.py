@@ -8,7 +8,7 @@ import sys
 import tempfile
 import yaml
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))))
 
 from meta.core.yaml_loader import (
     parse_shared_properties, _resolve_includes, _resolve_authorization,

@@ -27,7 +27,7 @@ import pytest
 # 避免整文件被 conftest 的 raw-SQL 门控拦跳。
 os.environ.setdefault('ALLOW_RAW_SQL', '1')
 
-_META_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+_META_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 if _META_ROOT not in sys.path:
     sys.path.insert(0, _META_ROOT)
 

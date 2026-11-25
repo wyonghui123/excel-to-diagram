@@ -22,7 +22,7 @@ import yaml
 
 pytestmark = pytest.mark.unit
 
-SCHEMA_DIR = pathlib.Path(__file__).resolve().parents[1] / 'schemas'
+SCHEMA_DIR = pathlib.Path(__file__).resolve().parents[2] / 'schemas'
 
 BASE_SCHEMA = """
 CREATE TABLE work_definitions (

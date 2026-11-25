@@ -31,7 +31,7 @@ import time
 import random
 import inspect
 
-_PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+_PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 sys.path.insert(0, _PROJECT_ROOT)
 
 if not os.environ.get('JWT_SECRET_KEY'):
@@ -608,7 +608,7 @@ class TestAuditLogV2:
         from meta.core.datasource import get_data_source
 
         db_path = os.path.join(
-            os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+            os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
             'architecture.db'
         )
         if not os.path.exists(db_path):
@@ -632,7 +632,7 @@ class TestAuditLogV2:
         from meta.core.datasource import get_data_source
 
         db_path = os.path.join(
-            os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+            os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
             'architecture.db'
         )
         if not os.path.exists(db_path):
@@ -698,7 +698,7 @@ class TestAuditUnified:
         from meta.core.datasource import get_data_source
 
         db_path = os.path.join(
-            os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+            os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
             'architecture.db'
         )
         if not os.path.exists(db_path):
@@ -754,7 +754,7 @@ class TestAuditUnified:
         from meta.core.datasource import get_data_source
 
         db_path = os.path.join(
-            os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+            os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
             'architecture.db'
         )
         if not os.path.exists(db_path):
@@ -799,7 +799,7 @@ class TestAuditUnified:
         from meta.core.datasource import get_data_source
 
         db_path = os.path.join(
-            os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+            os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
             'architecture.db'
         )
         if not os.path.exists(db_path):

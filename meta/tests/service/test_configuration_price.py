@@ -85,8 +85,8 @@ def env():
     logging.disable(logging.CRITICAL)
     try:
         registry.reload(os.path.join(
-            os.path.dirname(os.path.dirname(os.path.dirname(
-                os.path.abspath(__file__)))), 'meta', 'schemas'))
+            os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(
+                os.path.abspath(__file__))))), 'meta', 'schemas'))
     finally:
         logging.disable(previous_level)
 
