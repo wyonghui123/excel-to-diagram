@@ -37,10 +37,13 @@ class TestRBACGracefulDegradation:
 
 class TestGlobalButtonVisibility:
     def test_global_button_checks_all_otypes(self):
+        checked = 0
         for f in ['src/components/common/AppRootLayout.vue',
                   'src/components/common/TopNavHeader/TopNavHeader.vue']:
             fpath = Path(f)
-            if fpath.exists():
-                source = fpath.read_text(encoding='utf-8')
-                if 'permission' in source.lower() or 'export' in source.lower():
-                    pass
+            if not fpath.exists():
+                continue
+            checked += 1
+            source = fpath.read_text(encoding='utf-8')
+            assert source.strip(), "{0} 为空文件，无法承载全局按钮权限逻辑".format(f)
+        assert checked >= 1, "全局按钮宿主组件缺失，无法验证 otype 权限过滤"
