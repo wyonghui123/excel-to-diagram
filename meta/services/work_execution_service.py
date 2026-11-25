@@ -38,6 +38,9 @@ EXEC_DOC_TYPE = 'warehouse_task'
 FEATURE_FLAG = 'ENABLE_WMS_WORK_EXECUTION'
 TOKEN_PREFIX_REVERSAL = 'rev:'
 CONFIRMABLE_STATUSES = ('ready', 'claimed', 'in_progress')
+#: B4：作业异常升级案类型（v374）
+CASE_TYPE_TASK_EXCEPTION = 'WMS_TASK_EXCEPTION'
+SOURCE_TASK_EXCEPTION = 'task_exception'
 
 #: transaction_profile -> (出 leg 类型码, 入 leg 类型码)；None 表示不过账
 PROFILE_POSTING = {
@@ -114,12 +117,20 @@ class WorkExecutionService:
     def confirm_task(self, task_id: Any, payload: Optional[Dict[str, Any]] = None,
                      actor: Optional[str] = None) -> Dict[str, Any]:
         """确认一次作业执行（单事务）。"""
+        payload = payload or {}
+        # B4：开案取号必须在事务外（CaseService 拒绝事务内取号）
+        case_no = None
+        exception = payload.get('exception') or {}
+        if str(exception.get('resolution') or '') == 'escalate_case' \
+                and _blank(exception.get('case_id')):
+            case_no = self._next_exception_case_no()
         with self.ds.transaction():
-            return self._confirm_task(task_id, payload, actor)
+            return self._confirm_task(task_id, payload, actor, case_no=case_no)
 
     def _confirm_task(self, task_id: Any,
                       payload: Optional[Dict[str, Any]],
-                      actor: Optional[str]) -> Dict[str, Any]:
+                      actor: Optional[str],
+                      case_no: Optional[str] = None) -> Dict[str, Any]:
         payload = payload or {}
         client_token = str(payload.get('client_token') or '').strip()
         if not client_token:
@@ -196,7 +207,8 @@ class WorkExecutionService:
         exception = payload.get('exception')
         if exception:
             exception_ids.append(self._write_exception(
-                task_id, task, exception, planned, confirmed, actor))
+                task_id, task, exception, planned, confirmed, actor,
+                case_no=case_no))
             status = self._apply_resolution(task_id, task, exception, status,
                                             actor)
 
@@ -822,7 +834,8 @@ class WorkExecutionService:
     def _write_exception(self, task_id: Any, task: Dict[str, Any],
                          exception: Dict[str, Any], planned: Optional[float],
                          confirmed: float,
-                         actor: Optional[str]) -> Any:
+                         actor: Optional[str],
+                         case_no: Optional[str] = None) -> Any:
         exception_type = str(exception.get('type') or '').strip()
         resolution = str(exception.get('resolution') or '').strip()
         if exception_type not in EXCEPTION_MATRIX:
@@ -833,10 +846,6 @@ class WorkExecutionService:
                 'TASK_EXCEPTION_MATRIX_INVALID', '异常与处置组合不在白名单内',
                 {'exception_type': exception_type, 'resolution': resolution})
         case_id = exception.get('case_id')
-        if resolution == 'escalate_case' and _blank(case_id):
-            raise InventoryError('TASK_EXCEPTION_CASE_REQUIRED',
-                                 '升级处置必须提供 case_id',
-                                 {'exception_type': exception_type})
         if not _blank(case_id) and self._table_exists('task_exceptions'):
             hit = self.ds.query(
                 'SELECT id FROM task_exceptions WHERE case_id = ?', [case_id])
@@ -846,7 +855,8 @@ class WorkExecutionService:
                                      {'case_id': case_id,
                                       'exception_id': hit[0]['id']})
         seq = self._next_exception_seq(task_id)
-        status = 'escalated' if resolution == 'escalate_case' else 'resolved'
+        # B4：先落异常行（open），升级成功后再回写 case_id + escalated
+        status = 'resolved' if resolution != 'escalate_case' else 'open'
         now = _now()
         cursor = self.ds.execute(
             'INSERT INTO task_exceptions (task_id, seq, exception_type, status, '
@@ -855,10 +865,122 @@ class WorkExecutionService:
             'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
             [task_id, seq, exception_type, status, planned, confirmed,
              exception.get('reason_code'), resolution,
-             case_id if not _blank(case_id) else None,
+             None if resolution == 'escalate_case' else case_id,
              actor, now, exception.get('attachment_ref'),
              exception.get('note'), now])
-        return getattr(cursor, 'lastrowid', None)
+        exception_id = getattr(cursor, 'lastrowid', None)
+        if resolution == 'escalate_case':
+            self._escalate_exception(
+                exception_id, case_id=case_id, case_no=case_no, actor=actor)
+        return exception_id
+
+    def _next_exception_case_no(self) -> Optional[str]:
+        """事务外预取案号；取号失败不阻断（open_case 会给出明确错误）。"""
+        try:
+            from meta.services.case_service import CaseService
+            return CaseService(self.ds).next_case_no(CASE_TYPE_TASK_EXCEPTION)
+        except Exception:  # noqa: BLE001 - 案类型未种子 / 序列缺失
+            return None
+
+    def _escalate_exception(self, exception_id: Any, case_id: Any = None,
+                            case_no: Optional[str] = None,
+                            actor: Optional[str] = None) -> Any:
+        """升级异常为案（双向互指 + 不重复开案）；调用方已持有事务。"""
+        from meta.services.case_service import CaseService
+
+        if not self._table_exists('task_exceptions'):
+            raise InventoryError('TASK_EXCEPTION_CASE_INVALID',
+                                 'task_exceptions 表不存在')
+        rows = self.ds.query('SELECT id, task_id FROM task_exceptions WHERE id = ?',
+                             [exception_id])
+        if not rows:
+            raise InventoryError('TASK_EXCEPTION_CASE_INVALID',
+                                 '异常不存在: {0!r}'.format(exception_id))
+        if not _blank(case_id):
+            if not self._table_exists('cases'):
+                # 精简 schema（未装案表）：保留 case_id 弱引用行为
+                target = case_id
+            else:
+                cases = self.ds.query(
+                    'SELECT id, case_type_code, source_object_type, source_object_id '
+                    'FROM cases WHERE id = ?', [case_id])
+                if not cases:
+                    raise InventoryError('TASK_EXCEPTION_CASE_INVALID',
+                                         '升级目标案不存在: {0!r}'.format(case_id))
+                case = cases[0]
+                if case.get('case_type_code') != CASE_TYPE_TASK_EXCEPTION \
+                        or case.get('source_object_type') != SOURCE_TASK_EXCEPTION \
+                        or str(case.get('source_object_id')) != str(exception_id):
+                    raise InventoryError(
+                        'TASK_EXCEPTION_CASE_MISMATCH',
+                        '案与异常来源不互指（EX-19 / EX-20）',
+                        {'case_id': case_id, 'exception_id': exception_id,
+                         'case_source_type': case.get('source_object_type'),
+                         'case_source_id': case.get('source_object_id'),
+                         'case_type_code': case.get('case_type_code')})
+                target = case.get('id')
+        else:
+            if not self._table_exists('cases'):
+                raise InventoryError(
+                    'TASK_EXCEPTION_CASE_REQUIRED',
+                    '升级处置必须提供 case_id（当前库无案表）',
+                    {'exception_id': exception_id})
+            hits = self.ds.query(
+                "SELECT id FROM cases WHERE source_object_type = ? "
+                "AND source_object_id = ? AND case_type_code = ? "
+                "AND status <> 'cancelled' ORDER BY id LIMIT 1",
+                [SOURCE_TASK_EXCEPTION, str(exception_id),
+                 CASE_TYPE_TASK_EXCEPTION])
+            if hits:
+                target = hits[0]['id']
+            else:
+                opened = CaseService(self.ds).open_case({
+                    'case_type_code': CASE_TYPE_TASK_EXCEPTION,
+                    'case_no': case_no,
+                    'source_object_type': SOURCE_TASK_EXCEPTION,
+                    'source_object_id': str(exception_id),
+                    'severity': 'major',
+                    'title': '作业异常升级 #{0}'.format(exception_id),
+                    'detected_at': _now(),
+                }, actor=str(actor or ''), commit=False)
+                target = opened.get('id') if isinstance(opened, dict) else opened
+        now = _now()
+        self.ds.execute(
+            "UPDATE task_exceptions SET case_id = ?, status = 'escalated', "
+            'resolution = ?, resolved_by = COALESCE(resolved_by, ?), '
+            'resolved_at = COALESCE(resolved_at, ?) WHERE id = ?',
+            [target, 'escalate_case', actor, now, exception_id])
+        return target
+
+    def escalate_exception(self, exception_id: Any,
+                           payload: Optional[Dict[str, Any]] = None,
+                           actor: Optional[str] = None) -> Dict[str, Any]:
+        """把已落库的 open 异常升级为案；重复调用复用同案（AC-15）。"""
+        payload = payload or {}
+        rows = self.ds.query(
+            'SELECT id, status, case_id FROM task_exceptions WHERE id = ?',
+            [exception_id])
+        if not rows:
+            raise InventoryError('TASK_EXCEPTION_CASE_INVALID',
+                                 '异常不存在: {0!r}'.format(exception_id))
+        current = rows[0]
+        if not _blank(current.get('case_id')):
+            return {'exception_id': exception_id,
+                    'case_id': current.get('case_id'), 'created': False}
+        if current.get('status') not in ('open', 'escalated'):
+            raise InventoryError(
+                'TASK_EXCEPTION_STATUS_INVALID',
+                '异常 {0} 处于 {1}，不允许升级'.format(
+                    exception_id, current.get('status')))
+        case_id = payload.get('case_id')
+        case_no = None
+        if _blank(case_id):
+            case_no = self._next_exception_case_no()
+        with self.ds.transaction():
+            target = self._escalate_exception(
+                exception_id, case_id=case_id, case_no=case_no, actor=actor)
+        return {'exception_id': exception_id, 'case_id': target,
+                'created': _blank(case_id) and not _blank(case_no)}
 
     def _next_exception_seq(self, task_id: Any) -> int:
         if not self._table_exists('task_exceptions'):

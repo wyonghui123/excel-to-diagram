@@ -173,11 +173,12 @@ class CaseService:
         """幂等确保内置 + 领域执行器已登记（注册表被测试清空后仍可恢复）。"""
         from meta.core.case_kernel.executors import register_builtin_executors
         from meta.services.case_executors import (
-            case_service_grc, delivery_discrepancy, maintenance)
+            case_service_grc, delivery_discrepancy, maintenance, task_exception)
         register_builtin_executors()
         delivery_discrepancy.register_delivery_discrepancy_executors()
         case_service_grc.register_case_service_grc_executors()
         maintenance.register_maintenance_executors()
+        task_exception.register_task_exception_executors()
 
     def _load_action(self, action_id: Any) -> Optional[Dict[str, Any]]:
         rows = self._ds.query(

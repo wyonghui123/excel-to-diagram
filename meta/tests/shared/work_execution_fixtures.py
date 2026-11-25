@@ -12,8 +12,8 @@ import json
 
 from meta.core.feature_flags import set_flag
 from meta.tests.inventory_test_doubles import (
-    BATCH_ID, ITEM_ID, LOCATION_ID, ORG_ID, OTHER_ORG_ID, UOM_ID, build_db,
-    seed)
+    BATCH_ID, ITEM_ID, LOCATION_ID, MemDS, ORG_ID, OTHER_ORG_ID, UOM_ID,
+    build_db, seed)
 from meta.tests.shared.schema_subset import create_tables
 
 TO_LOCATION_ID = 9
@@ -477,6 +477,7 @@ EQUIPMENT_ID = 8600
 
 NON_MOVE_TABLES = (
     'task_kind_profiles', 'tasks', 'warehouse_tasks', 'task_events',
+    'task_exceptions',
     'inventory_adjustments', 'inventory_counts', 'inventory_count_lines',
     'equipment_installations', 'work_order_operations', 'skills',
     'resource_groups', 'work_definitions', 'work_orders')
@@ -679,6 +680,141 @@ def add_item(conn, item_id, base_uom=UOM_ID):
         [item_id, 'ITEM%s' % item_id, '物料%s' % item_id, base_uom])
     conn.commit()
     return item_id
+
+
+# ----------------------------------------------------------------------
+# B4 异常升级与案接缝夹具
+# ----------------------------------------------------------------------
+EXCEPTION_TASK_ID = 't-wms-exc-0001'
+CASE_MISMATCH_ID = 9201
+CASE_TABLES = ('cases', 'case_lines', 'case_actions', 'case_links',
+               'case_types', 'number_sequences')
+
+
+def _ensure_case_sequence(conn):
+    """补 CASE_NO 编号序列（v374 与 CaseService 取号依赖）。"""
+    columns = [row[1] for row in conn.execute(
+        'PRAGMA table_info(number_sequences)')]
+    if 'tenant_id' not in columns:
+        # build_db 手搓的 number_sequences 早于租户列，补投影列（仅测试库）
+        conn.execute('ALTER TABLE number_sequences '
+                     'ADD COLUMN tenant_id INTEGER NOT NULL DEFAULT 1')
+    hit = conn.execute(
+        "SELECT 1 FROM number_sequences WHERE code = 'CASE_NO'").fetchone()
+    if hit:
+        return
+    conn.execute(
+        'INSERT INTO number_sequences (tenant_id, code, name, pattern, '
+        'date_field, start_value, on_exhaust, status) '
+        "VALUES (1, 'CASE_NO', '案例编号', 'CASE-{DATE:yyyymmdd}-{SEQ:4}', "
+        "'detected_date', 1, 'error', 'active')")
+
+
+def add_pick_task(conn, task_id=EXCEPTION_TASK_ID, planned=10.0):
+    """建一条移动类任务（wms_pick + warehouse_task），供异常升级过账定位。"""
+    conn.execute(
+        'INSERT OR IGNORE INTO task_kind_profiles (kind, label, category, '
+        'is_warehouse_task_required, transaction_profile, stock_mode, '
+        'result_profile, phase, is_enabled, created_at, tenant_id) '
+        "VALUES ('wms_pick', '拣货', 'move', 1, 'move_pair', 'any', 'none', "
+        "'P1', 1, datetime('now'), 1)")
+    conn.execute(
+        'INSERT INTO tasks (id, title, type, status, executor_type, task_kind, '
+        'origin_key, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, datetime(?))',
+        [task_id, '拣货任务', 'story', 'ready', 'human', 'wms_pick',
+         'pick:exc:1', 'now'])
+    conn.execute(
+        'INSERT INTO warehouse_tasks (task_id, from_location_id, '
+        'to_location_id, item_id, uom_id, qty, base_qty, batch_id, '
+        'stock_status, created_at) '
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'unrestricted', datetime('now'))",
+        [task_id, LOCATION_ID, TO_LOCATION_ID, ITEM_ID, UOM_ID, planned,
+         planned, BATCH_ID])
+    conn.commit()
+    return task_id
+
+
+def seed_move_txn_types(conn):
+    """补 MOVE_OUT / MOVE_IN（确认移动对过账依赖，build_db 基座不含）。"""
+    for code, name, direction, order in (
+            ('MOVE_OUT', '移库出', 'out', 920),
+            ('MOVE_IN', '移库入', 'in', 921)):
+        if conn.execute(
+                'SELECT 1 FROM inventory_transaction_types WHERE code = ?',
+                [code]).fetchone():
+            continue
+        conn.execute(
+            'INSERT INTO inventory_transaction_types (code, name, category, '
+            'direction, affects_on_hand, status, sort_order, created_at) '
+            "VALUES (?, ?, 'transfer', ?, 1, 'active', ?, datetime('now'))",
+            [code, name, direction, order])
+    conn.commit()
+
+
+def build_task_exception_case_db(planned=10.0):
+    """建库：B3 非移动类基座 + 案表 + CASE_NO + WMS_TASK_EXCEPTION + 拣货任务。"""
+    conn = build_non_move_db()
+    create_tables(conn, list(CASE_TABLES))
+    from meta.core.event_outbox import ensure_outbox_table
+    ensure_outbox_table(MemDS(conn))
+    _ensure_case_sequence(conn)
+    from meta.migrations.v374__wms_task_exception_case_type import seed_case_type
+    seed_case_type(conn)
+    seed_move_txn_types(conn)
+    add_pick_task(conn, planned=planned)
+    conn.commit()
+    return conn
+
+
+def add_case_row(conn, case_id=CASE_MISMATCH_ID,
+                 case_type_code='WMS_TASK_EXCEPTION',
+                 source_type='task_exception', source_id='1',
+                 status='open'):
+    """预置一条案（EX-19 / EX-21 负向 / 复用测试用）。"""
+    row = conn.execute(
+        'SELECT id FROM case_types WHERE tenant_id = 1 AND code = ?',
+        [case_type_code]).fetchone()
+    if not row:
+        raise RuntimeError('缺案例类型 %s（需先 seed_case_type）' % case_type_code)
+    conn.execute(
+        'INSERT INTO cases (id, tenant_id, case_no, case_type_id, '
+        'case_type_code, source_object_type, source_object_id, title, '
+        'severity, status, stage, total_qty, total_amount, detected_at, '
+        'opened_at, opened_by, reopen_count, doc_version, created_at) '
+        "VALUES (?, 1, ?, ?, ?, ?, ?, '预置案', 'major', ?, 'triage', "
+        "0, 0, datetime('now'), datetime('now'), 'tester', 0, 1, "
+        "datetime('now'))",
+        [case_id, 'CASE-PRE-%s' % case_id, row[0], case_type_code,
+         source_type, str(source_id), status])
+    conn.commit()
+    return case_id
+
+
+def set_case_type_sources(conn, sources, code='WMS_TASK_EXCEPTION'):
+    """改案类型来源白名单（EX-20：不含 task_exception 时必须被拒）。"""
+    conn.execute(
+        'UPDATE case_types SET source_object_types = ? '
+        'WHERE tenant_id = 1 AND code = ?',
+        [json.dumps(sources, ensure_ascii=False), code])
+    conn.commit()
+
+
+def exception_state(conn, exception_id):
+    """回读异常状态 / 处置 / 升级案（断言用）。"""
+    row = conn.execute(
+        'SELECT status, resolution, case_id, expected_qty, actual_qty '
+        'FROM task_exceptions WHERE id = ?', [exception_id]).fetchone()
+    if not row:
+        return None
+    return {'status': row[0], 'resolution': row[1], 'case_id': row[2],
+            'expected_qty': row[3], 'actual_qty': row[4]}
+
+
+def first_exception_id(conn, task_id=EXCEPTION_TASK_ID):
+    row = conn.execute(
+        'SELECT id FROM task_exceptions WHERE task_id = ? ORDER BY id LIMIT 1',
+        [task_id]).fetchone()
+    return row[0] if row else None
 
 
 

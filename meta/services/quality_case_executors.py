@@ -32,7 +32,7 @@ QUALITY_ACTIONS = (
     ('pending_mrb', '待 MRB', 'disposition', 'optional'),
 )
 
-_registered = False
+_registered_types = set()
 
 
 class _QualityDispositionExecutor:
@@ -52,24 +52,27 @@ class _QualityDispositionExecutor:
         )
 
 
-def ensure_registered() -> None:
-    """幂等注册 QUALITY 类型动作执行器。"""
-    global _registered
-    if _registered:
+def ensure_registered(case_type_code: str = CASE_TYPE_CODE) -> None:
+    """幂等注册指定案类型的处置动作执行器（默认 QUALITY）。
+
+    B4：WMS_TASK_EXCEPTION 复用同一组 no-op 处置动作；注册表按类型隔离，
+    因此按 case_type_code 分别登记。
+    """
+    if case_type_code in _registered_types:
         return
     for code, name, group, qty_mode in QUALITY_ACTIONS:
         try:
             register_case_executor(
                 _QualityDispositionExecutor(code),
                 CaseActionDef(code, name, group, qty_mode, '*:{0}'.format(code)),
-                case_type_code=CASE_TYPE_CODE)
+                case_type_code=case_type_code)
         except CaseExecutionError as error:  # 已有注册（重复调用 / 测试重载）
             if 'CASE_EXECUTOR_DUPLICATE' not in str(error):
                 raise
-    _registered = True
+    _registered_types.add(case_type_code)
 
 
-def registered_actions() -> Any:
+def registered_actions(case_type_code: str = CASE_TYPE_CODE) -> Any:
     """已注册动作码（诊断 / 测试用）。"""
     from meta.core.case_kernel.executors import registered_action_codes
-    return registered_action_codes(CASE_TYPE_CODE)
+    return registered_action_codes(case_type_code)

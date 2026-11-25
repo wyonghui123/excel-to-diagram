@@ -188,6 +188,22 @@ class MemDS:
             self.conn.commit()
         return cursor.rowcount > 0
 
+    def insert(self, table_name, data):
+        keys = list(data.keys())
+        sql = 'INSERT INTO %s (%s) VALUES (%s)' % (
+            table_name, ', '.join(keys), ', '.join('?' for _ in keys))
+        cursor = self.execute(sql, [data[key] for key in keys])
+        if not self.in_transaction:
+            self.conn.commit()
+        return cursor.lastrowid
+
+    def begin_transaction(self):
+        if not self.in_transaction:
+            self.conn.execute('BEGIN')
+
+    def rollback(self):
+        self.conn.rollback()
+
     def list_tables(self):
         """镜像 SQLDataSource.list_tables（sync_schema.load_db_schema 依赖）。"""
         cur = self.conn.execute(
