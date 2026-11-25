@@ -317,6 +317,7 @@ def _create_test_user(ds, username: str = "admin", password: str = "admin123"):
     """)
     _safe_create_table(ds, "ALTER TABLE users ADD COLUMN password_hash TEXT")
     _safe_create_table(ds, "ALTER TABLE users ADD COLUMN last_login_at INTEGER")
+    _safe_create_table(ds, "ALTER TABLE users ADD COLUMN updated_at INTEGER")
     
     _safe_create_table(ds, """
         CREATE TABLE IF NOT EXISTS roles (
