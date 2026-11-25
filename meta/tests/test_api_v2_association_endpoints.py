@@ -562,7 +562,3 @@ class TestAssociationResponseFormat:
         assert resp.status_code in [400, 401, 500]
         r = json.loads(resp.data)
         assert 'message' in r
-
-
-if __name__ == '__main__':
-    pytest.main([__file__, '-v', '--tb=short'])

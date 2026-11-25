@@ -224,7 +224,3 @@ class TestConnectedClient:
         
         assert client.connected_at is not None
         assert client.subscriptions == []
-
-
-if __name__ == "__main__":
-    pytest.main([__file__, "-v"])

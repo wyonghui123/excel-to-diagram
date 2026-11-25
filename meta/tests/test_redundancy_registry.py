@@ -556,7 +556,3 @@ class TestServiceModuleRedundancyFields:
             "service_module.domain_id JOIN 应该比 business_object 简单"
         assert len(sm_def.join_path) == 1
         assert len(bo_def.join_path) == 2
-
-
-if __name__ == "__main__":
-    pytest.main([__file__, "-v"])

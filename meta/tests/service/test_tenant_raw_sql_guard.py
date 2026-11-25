@@ -40,7 +40,7 @@ from meta.core import tenancy
 
 pytestmark = pytest.mark.unit
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
+PROJECT_ROOT = Path(__file__).resolve().parents[3]
 # meta/ 全量生产目录；排除测试与一次性脚本，避免历史迁移/工具污染口径。
 SCAN_DIRS = tuple(
     p for p in (PROJECT_ROOT / "meta" / name for name in (

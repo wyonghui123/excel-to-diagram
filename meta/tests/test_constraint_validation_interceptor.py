@@ -368,7 +368,3 @@ class TestConditionalRequired:
         ctx = self._make_ctx(action='crud_query', params={})
         v = engine._check_constraint(ctx, field, constraint)
         assert v is None
-
-
-if __name__ == '__main__':
-    pytest.main([__file__, '-v', '--tb=short'])

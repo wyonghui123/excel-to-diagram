@@ -213,7 +213,3 @@ class TestPreflightDBIntegrityCheck:
         assert '_bak_products_120456' not in tables
         # 保留与否由 LIKE '_bak_%' 的语义决定（实际会清理 _bak、_bakX、_bak_products_120456）
         # 这里只关注 _bak_<table>_<HHMMSS> 格式被清理
-
-
-if __name__ == '__main__':
-    pytest.main([__file__, '-v', '--tb=short'])

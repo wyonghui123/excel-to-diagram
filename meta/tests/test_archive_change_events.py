@@ -300,7 +300,3 @@ class TestArchiveChangeEvents:
         row = cur.fetchone()
         assert row == ('archive_old_events', 'system:cron')
         conn.close()
-
-
-if __name__ == "__main__":
-    pytest.main([__file__, "-v", "--tb=short"])

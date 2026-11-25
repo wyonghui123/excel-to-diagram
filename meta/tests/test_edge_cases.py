@@ -523,7 +523,3 @@ class TestDuplicateHandling:
         cursor = edge_db.execute("SELECT COUNT(*) as cnt FROM domains WHERE name = 'same_name'")
         count = cursor.fetchone()['cnt']
         assert count == 2
-
-
-if __name__ == '__main__':
-    pytest.main([__file__, '-v', '-s'])

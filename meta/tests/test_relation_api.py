@@ -146,7 +146,3 @@ class TestTreeRelationCounts:
         """测试带版本过滤的关系数量计算"""
         counts = _compute_tree_relation_counts(data_source, version_id=1)
         assert isinstance(counts, dict)
-
-
-if __name__ == '__main__':
-    pytest.main([__file__, '-v'])

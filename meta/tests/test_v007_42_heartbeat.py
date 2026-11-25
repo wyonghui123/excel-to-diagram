@@ -159,7 +159,3 @@ class TestDBHeartbeat:
                     pass
         finally:
             os.environ.pop('SQLITE_HEARTBEAT_DISABLE', None)
-
-
-if __name__ == '__main__':
-    pytest.main([__file__, '-v'])

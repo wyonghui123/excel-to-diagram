@@ -194,7 +194,3 @@ class TestExecutePropagation:
                    for v in result.validations)
         # 状态未被链改写
         assert result.data["status"] == "inactive"
-
-
-if __name__ == '__main__':
-    pytest.main([__file__, '-v', '--tb=short'])

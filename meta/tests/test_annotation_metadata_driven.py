@@ -467,7 +467,3 @@ class TestAnnotationMetadataDriven:
         )
         assert response.status_code in [200, 401, 404, 500]
         print("[PASS] Cascade delete simulation works")
-
-
-if __name__ == '__main__':
-    pytest.main([__file__, '-v'])

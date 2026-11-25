@@ -225,7 +225,3 @@ class TestFilterSemanticScenario:
         assert semantics.filter_scope == 'local'
         assert len(semantics.filter_options) == 2
         assert semantics.filter_default == 'active'
-
-
-if __name__ == '__main__':
-    pytest.main([__file__, '-v', '--tb=short'])

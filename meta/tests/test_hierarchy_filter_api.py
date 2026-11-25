@@ -599,7 +599,3 @@ class TestExportFilterAPI:
         )
         
         assert response.status_code in [200, 401, 404, 500]
-
-
-if __name__ == '__main__':
-    pytest.main([__file__, '-v'])

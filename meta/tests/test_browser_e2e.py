@@ -280,7 +280,3 @@ class TestFilterServiceE2E:
         
         for cond in global_conditions:
             print(f"  - {cond.field} {cond.operator} {cond.value}")
-
-
-if __name__ == '__main__':
-    pytest.main([__file__, '-v', '-s'])

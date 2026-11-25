@@ -317,7 +317,3 @@ class TestDomainListMixedSelection:
             for mid in missing_in_result:
                 d = ds.execute("SELECT name FROM domains WHERE id=?", (mid,)).fetchone()
                 print(f"     缺失: {d[0] if d else mid}")
-
-
-if __name__ == '__main__':
-    pytest.main([__file__, '-v', '-s'])

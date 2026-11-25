@@ -438,8 +438,3 @@ class TestAnnotationImportIntegration:
             ds.disconnect()
         except Exception:
             pass
-
-
-if __name__ == "__main__":
-    import pytest
-    sys.exit(pytest.main([__file__, "-v"]))

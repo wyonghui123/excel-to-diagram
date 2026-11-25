@@ -786,7 +786,3 @@ class TestEnrichmentEngineServiceModuleIdFields:
 
         assert r1.get('domain_name') == '资产云', "不同子领域的 domain_name 必须不同"
         assert r2.get('domain_name') == '财务云'
-
-
-if __name__ == "__main__":
-    pytest.main([__file__, "-v"])

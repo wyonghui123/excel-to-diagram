@@ -199,7 +199,3 @@ class TestV00750RealArchiveE2E:
         ).fetchone()
         assert result, f"VIEW WHERE id={sample_id} (INTEGER) 应能找到归档记录"
         conn.close()
-
-
-if __name__ == "__main__":
-    sys.exit(pytest.main([__file__, "-v", "--tb=short"]))

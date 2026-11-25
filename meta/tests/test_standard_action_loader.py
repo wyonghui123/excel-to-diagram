@@ -254,7 +254,3 @@ class TestStandardActionLoaderMetaActionProperties:
         for action in StandardActionLoader.get_actions():
             assert action.instance_scope in (InstanceScope.OBJECT, InstanceScope.INSTANCE), \
                 f'{action.id} instance_scope={action.instance_scope}'
-
-
-if __name__ == '__main__':
-    pytest.main([__file__, '-v', '--tb=short'])

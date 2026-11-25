@@ -174,7 +174,3 @@ class TestValidationMessageRegistryIntegration:
         assert d["field_id"] == "username"  # FR-005: errors[] 暴露字段定位
         assert d["rule"] == "required"
         assert d["i18n_key"] == "validation.field.required"
-
-
-if __name__ == '__main__':
-    pytest.main([__file__, '-v', '--tb=short'])

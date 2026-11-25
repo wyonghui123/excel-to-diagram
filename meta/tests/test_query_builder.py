@@ -438,7 +438,3 @@ class TestQuerySpecDataclass:
         )
         assert len(spec.conditions) == 1
         assert len(spec.sorts) == 1
-
-
-if __name__ == "__main__":
-    pytest.main([__file__, "-v"])

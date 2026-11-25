@@ -235,7 +235,3 @@ class TestUserScenarioExact:
             pytest.skip("API returned non-JSON response for sub_domains")
         print(f"子领域标签: total={data2.get('data', {}).get('total')} (预期为0，因为空叶子域没有子领域)")
         assert data2.get('success')
-
-
-if __name__ == '__main__':
-    pytest.main([__file__, '-v', '-s'])

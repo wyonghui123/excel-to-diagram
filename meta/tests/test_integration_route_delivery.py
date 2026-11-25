@@ -250,7 +250,3 @@ def test_join_target_url():
         'https://other.example.com/y'
     assert join('https://erp.example.com', '') == 'https://erp.example.com'
     assert join('', '/api/x') == '/api/x'
-
-
-if __name__ == '__main__':
-    pytest.main([__file__, '-q'])

@@ -505,6 +505,3 @@ class TestAuthUnauthenticatedAccess:
 
 
 # ==================== 测试入口 ====================
-
-if __name__ == '__main__':
-    pytest.main([__file__, '-v', '-s'])

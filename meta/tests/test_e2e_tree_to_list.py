@@ -290,7 +290,3 @@ class TestTreeNodeSelectionToList:
             resp3 = client.get(f"/api/v2/bo/business_object?version_id={vid}&sub_domain_id={sub_domain_id}", headers=auth_headers)
             data3 = resp3.get_json()
             assert data3.get('success')
-
-
-if __name__ == '__main__':
-    pytest.main([__file__, '-v', '-s'])

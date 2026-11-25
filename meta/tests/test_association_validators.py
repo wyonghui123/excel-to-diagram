@@ -230,7 +230,3 @@ class TestCheckM2mExists:
             src_id=1, tgt_id=10
         )
         assert exists is False
-
-
-if __name__ == '__main__':
-    pytest.main([__file__, '-v', '--tb=short'])

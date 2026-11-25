@@ -202,7 +202,3 @@ class TestRelationshipDataConsistency:
             if relation.get('target_bo_id'):
                 assert 'target_service_module_id' in relation, "target_service_module_id should be filled"
                 assert relation['target_service_module_id'] is not None
-
-
-if __name__ == '__main__':
-    pytest.main([__file__, '-v'])

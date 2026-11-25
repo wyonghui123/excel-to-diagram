@@ -157,7 +157,3 @@ class TestDatabaseConfigSingleton:
     def teardown_method(self):
         from meta.core import sql_config
         sql_config._default_config = None
-
-
-if __name__ == "__main__":
-    pytest.main([__file__, "-v"])

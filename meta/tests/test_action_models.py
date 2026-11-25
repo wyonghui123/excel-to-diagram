@@ -171,7 +171,3 @@ class TestSensitivityAnnotationParsing:
         assert ann.sensitivity == ''
         assert ann.read_permission == ''
         assert ann.write_permission == ''
-
-
-if __name__ == "__main__":
-    pytest.main([__file__, "-v", "--tb=short"])

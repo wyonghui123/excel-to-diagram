@@ -336,7 +336,3 @@ class TestAllKeysResolvable:
         for key in keys:
             msg = ValidationMessageRegistry.get(key, object_type="test", src_id=1)
             assert msg != key, f"Key {key} should be resolvable"
-
-
-if __name__ == '__main__':
-    pytest.main([__file__, '-v', '--tb=short'])

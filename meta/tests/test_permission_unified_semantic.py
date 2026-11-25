@@ -541,7 +541,3 @@ class TestPermissionMiddleware:
                 'permissions': ['business_object:create']
             }
             assert 'business_object:create' in g.current_user['permissions']
-
-
-if __name__ == '__main__':
-    pytest.main([__file__, '-v', '--tb=short'])

@@ -175,7 +175,3 @@ class TestSafeConnectWriteWithExplicitTx:
                     f"COMMIT 后应可见, got {rows[0][0]!r}"
         finally:
             os.unlink(db_path)
-
-
-if __name__ == '__main__':
-    pytest.main([__file__, '-v'])

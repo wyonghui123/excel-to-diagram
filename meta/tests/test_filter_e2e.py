@@ -311,7 +311,3 @@ class TestQueryServiceIntegration:
         
         assert request.filter_params == {'created_at_from': '2024-01-01'}
         assert request.filter_scope == 'global'
-
-
-if __name__ == '__main__':
-    pytest.main([__file__, '-v', '--tb=short'])

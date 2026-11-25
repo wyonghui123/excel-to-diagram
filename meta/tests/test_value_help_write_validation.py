@@ -255,7 +255,3 @@ class TestValueHelpWriteValidation:
         obj = _make_item_obj(vh)
         assert service._validate_value_helps(obj, {"id": 100, "uom_code": ""}) == []
         assert service._validate_value_helps(obj, {"id": 100, "uom_code": None}) == []
-
-
-if __name__ == "__main__":
-    pytest.main([__file__, "-v", "--tb=short"])

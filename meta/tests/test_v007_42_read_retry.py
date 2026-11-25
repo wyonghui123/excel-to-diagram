@@ -241,7 +241,3 @@ class TestObservabilityMetrics:
             assert key in OBS_COUNTERS, f"Missing metric: {key}"
             assert OBS_COUNTERS[key].startswith('v007_42_'), \
                 f"Metric {key} should have v007_42_ prefix"
-
-
-if __name__ == '__main__':
-    pytest.main([__file__, '-v'])

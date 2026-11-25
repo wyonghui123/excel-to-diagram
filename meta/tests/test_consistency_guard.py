@@ -539,7 +539,3 @@ class TestRedundancyAuditor:
         row = cursor.fetchone()
         
         assert row[0] == 'WRONG_CODE', "模拟修复不应该修改实际数据"
-
-
-if __name__ == "__main__":
-    pytest.main([__file__, "-v"])

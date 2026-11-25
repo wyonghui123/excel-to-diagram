@@ -447,7 +447,3 @@ class TestAnnotationAPI:
         )
         assert response.status_code in [200, 401, 404, 500]
         print("[PASS] Delete annotation")
-
-
-if __name__ == '__main__':
-    pytest.main([__file__, '-v'])

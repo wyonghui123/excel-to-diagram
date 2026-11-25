@@ -231,7 +231,3 @@ class TestAssociationInterceptorQueryAndCount:
         ctx = _make_context('user', 'count', params={'association_name': 'roles'})
         interceptor.before_action(ctx)
         assert ctx.result is None
-
-
-if __name__ == '__main__':
-    pytest.main([__file__, '-v', '--tb=short'])

@@ -388,7 +388,3 @@ class TestOrgYamlRestrictOn:
                 f"org.yaml 用 mode=cascade + cascade_delete=[org_members] "
                 f"会直接清理成员, 不安全! 应改 mode=restrict + restrict_on="
             )
-
-
-if __name__ == '__main__':
-    pytest.main([__file__, '-v', '--tb=short'])

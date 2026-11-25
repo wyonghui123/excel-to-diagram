@@ -197,7 +197,3 @@ class TestArchiveAuditLogs:
         cur.execute("SELECT COUNT(*) FROM audit_logs_archive")
         assert cur.fetchone()[0] == 600
         conn.close()
-
-
-if __name__ == "__main__":
-    pytest.main([__file__, "-v", "--tb=short"])

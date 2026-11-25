@@ -247,7 +247,3 @@ def test_empty_event_does_not_raise():
     plan = evaluate({}, rules=[], connection_lookup=_lookup)
     assert plan.matched is False
     assert plan.skip_reason == 'no_rule_matched'
-
-
-if __name__ == '__main__':
-    pytest.main([__file__, '-q'])

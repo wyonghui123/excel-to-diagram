@@ -379,7 +379,3 @@ class TestStateTransitionPreconditions:
 
         assert result.success is True, f"无 deletion_policy 应放行，实际: {result.message}"
         assert ctx.data["status"] == "inactive"
-
-
-if __name__ == '__main__':
-    pytest.main([__file__, '-v', '--tb=short'])

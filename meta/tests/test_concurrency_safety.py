@@ -307,7 +307,3 @@ class TestTransactionIsolation:
         cursor = concurrent_db.execute("SELECT COUNT(*) as cnt FROM domains WHERE code = ?", ("COMMIT_TEST",))
         count = cursor.fetchone()['cnt']
         assert count == 1, "提交后COMMIT_TEST应存在"
-
-
-if __name__ == '__main__':
-    pytest.main([__file__, '-v', '-s'])

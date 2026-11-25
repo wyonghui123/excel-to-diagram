@@ -285,7 +285,3 @@ class TestExportWithLeafDomains:
         assert len(full_result) >= len(mixed_result), \
             f"完整查询{len(full_result)}条 vs 混合查询{len(mixed_result)}条，" \
             "混合参数不应减少domain结果数"
-
-
-if __name__ == '__main__':
-    pytest.main([__file__, '-v'])

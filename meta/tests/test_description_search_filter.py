@@ -309,7 +309,3 @@ class TestSearchableFieldResolution:
         is_searchable = getattr(render_hints, 'searchable', False) if render_hints else False
         
         assert is_searchable is False
-
-
-if __name__ == '__main__':
-    pytest.main([__file__, '-v'])

@@ -116,7 +116,3 @@ def test_validate_pool_registry_fail_closed():
         validate_pool_registry([('receipt_line', 'not_a_pool')])
     with pytest.raises(ValueError, match='未登记 POOLS_BY_SOURCE_BO'):
         validate_pool_registry([('mystery_line', 'billing')])
-
-
-if __name__ == '__main__':
-    sys.exit(pytest.main([__file__, '-q']))

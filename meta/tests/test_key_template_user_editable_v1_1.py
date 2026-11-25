@@ -189,7 +189,3 @@ class TestExcelDesignSystemNewFill:
             'New fill should differ from BUSINESS_KEY_FILL (green)'
         assert new_rgb != ExcelDesignSystem.READONLY_FILL.start_color.rgb, \
             'New fill should differ from READONLY_FILL (gray)'
-
-
-if __name__ == '__main__':
-    pytest.main([__file__, '-v'])

@@ -352,7 +352,3 @@ class TestSafeConnectIntegration:
             assert not hasattr(sc_mod, legacy_name), (
                 f"safe_connect 不应导出 {legacy_name} (V007.40 私有 helper)"
             )
-
-
-if __name__ == '__main__':
-    pytest.main([__file__, '-v'])

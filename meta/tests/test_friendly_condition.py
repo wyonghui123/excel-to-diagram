@@ -259,7 +259,3 @@ class TestCascadeFilterIntegration:
         assert parent_value_changed == True
         assert child_values_should_clear == True
         assert child_options_should_reload == True
-
-
-if __name__ == '__main__':
-    pytest.main([__file__, '-v', '--tb=short'])

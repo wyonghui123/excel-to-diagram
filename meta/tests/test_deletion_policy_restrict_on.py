@@ -456,7 +456,3 @@ class TestUserGroupAndProductRestrictOnYaml:
         assert len(errors) == 1, f"应有 1 条错误，实际 errors={errors}"
         assert "子领域" in errors[0], f"应包含'子领域'关键字，实际: {errors[0]}"
         print(f"[PASS] version 含 sub_domains 时被拒绝: {errors[0]}")
-
-
-if __name__ == '__main__':
-    pytest.main([__file__, '-v', '--tb=short'])

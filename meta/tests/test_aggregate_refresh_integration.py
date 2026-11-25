@@ -369,7 +369,3 @@ class TestAggregateRefreshViaChangeNotification:
         freshness = self.agg_manager.get_freshness('version_relation_stats')
         
         assert freshness['status'] == 'ready'
-
-
-if __name__ == "__main__":
-    pytest.main([__file__, "-v"])

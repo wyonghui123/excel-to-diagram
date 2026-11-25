@@ -251,7 +251,3 @@ class TestConditionTreeArchitecture:
             
             assert parent_domain_id in returned_ids, \
                 f"父领域{parent_domain_id}应该在结果中"
-
-
-if __name__ == '__main__':
-    pytest.main([__file__, '-v', '-s'])

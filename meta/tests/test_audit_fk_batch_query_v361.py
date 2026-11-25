@@ -372,7 +372,3 @@ class TestBatchQuerySemanticsEquivalent:
         assert '应收子域' in result['sub_domain_id'], (
             f"中文应是 UTF-8 直接字符, 实际: {result['sub_domain_id']!r}"
         )
-
-
-if __name__ == '__main__':
-    pytest.main([__file__, '-v'])

@@ -242,7 +242,3 @@ class TestUserGroupAssociateAudit:
                 pass
 
         print(f"\n[SYMBOL] 测试数据已清理")
-
-
-if __name__ == '__main__':
-    pytest.main([__file__, '-v'])

@@ -294,7 +294,3 @@ class TestRealDataScenario:
             print(f"EXTRA: {extra}")
 
         assert len(missing) == 0, f"Missing: {missing}"
-
-
-if __name__ == '__main__':
-    pytest.main([__file__, '-v', '-s'])

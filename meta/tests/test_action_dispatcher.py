@@ -115,7 +115,3 @@ class TestActionDispatcherSensitiveRedaction:
         result = d._redact_value({"username": "alice", "password": "secret123"})
         assert result["username"] == "alice"
         assert result["password"] == "[REDACTED]"
-
-
-if __name__ == "__main__":
-    pytest.main([__file__, "-v", "--tb=short"])

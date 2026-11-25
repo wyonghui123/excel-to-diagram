@@ -404,7 +404,3 @@ class TestDimensionHierarchy:
         
         agg_ids = [a['id'] for a in aggregates]
         assert 'version_relation_stats' in agg_ids
-
-
-if __name__ == "__main__":
-    pytest.main([__file__, "-v"])

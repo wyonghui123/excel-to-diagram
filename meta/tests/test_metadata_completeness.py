@@ -271,7 +271,3 @@ class TestRelationshipMetadata:
         form_view = relationship_object.ui_view_config.form
         assert form_view is not None, "relationship没有form配置"
         assert len(form_view.sections) > 0, "relationship的form没有sections"
-
-
-if __name__ == '__main__':
-    pytest.main([__file__, '-v'])

@@ -194,7 +194,3 @@ class TestTimestamps:
             self.ds.execute("DELETE FROM business_objects WHERE id = ?", (result.data.get("id"),))
         except Exception:
             pass
-
-
-if __name__ == "__main__":
-    pytest.main([__file__, "-v"])

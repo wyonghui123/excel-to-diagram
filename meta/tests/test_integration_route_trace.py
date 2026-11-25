@@ -212,7 +212,3 @@ def test_simulate_rejects_draft_mode(sim_env):
 
     with pytest.raises(RuleSimulateError):
         _simulate(_sample_event(), config_mode='draft')
-
-
-if __name__ == '__main__':
-    pytest.main([__file__, '-q'])

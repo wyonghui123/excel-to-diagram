@@ -430,7 +430,3 @@ class TestPaginationSmokeTests:
         data = response.json()
         assert data.get('success') is not False, \
             f"用户列表搜索应该成功，实际返回: {data}"
-
-
-if __name__ == '__main__':
-    pytest.main([__file__, '-v', '-s'])

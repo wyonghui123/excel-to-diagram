@@ -358,7 +358,3 @@ class TestRetrieveWithAssociationsEndpoint:
             r = json.loads(resp.data)
             assert r.get('success') is False
             assert '深度' in r.get('message', '')
-
-
-if __name__ == '__main__':
-    pytest.main([__file__, '-v', '--tb=short'])

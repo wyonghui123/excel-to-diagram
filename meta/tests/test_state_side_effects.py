@@ -281,7 +281,3 @@ class TestApplyHelper:
         assert target == "delivered_at"
         assert old is None
         assert isinstance(new, datetime)
-
-
-if __name__ == '__main__':
-    pytest.main([__file__, '-v', '--tb=short'])
