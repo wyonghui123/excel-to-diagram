@@ -73,7 +73,7 @@ CREATE TABLE employee_shift_assignments (
     seq INTEGER DEFAULT 1,
     effective_from TEXT,
     effective_to TEXT,
-    work_center_id INTEGER,
+    resource_group_id INTEGER,
     note TEXT
 );
 CREATE TABLE shifts (
@@ -433,7 +433,7 @@ def test_holiday_work_warning_when_shift_on_calendar_holiday():
             day_type='holiday')
     _employee(conn, 1)
     _insert(conn, 'employee_shift_assignments', employee_id=1,
-            shift_id=day_id, effective_from='2026-01-01', work_center_id=9)
+            shift_id=day_id, effective_from='2026-01-01', resource_group_id=9)
 
     warnings = employee_shift_warnings(conn, 1, '2026-11-02')
     assert len(warnings) == 1
@@ -441,7 +441,7 @@ def test_holiday_work_warning_when_shift_on_calendar_holiday():
     assert warning['code'] == 'HOLIDAY_WORK'
     assert warning['employee_id'] == 1
     assert warning['date'] == '2026-11-02'
-    assert warning['work_center_id'] == 9
+    assert warning['resource_group_id'] == 9
     assert warning['calendar_id'] == 5
     assert warning['assignment_id'] is not None
 
@@ -458,7 +458,7 @@ def test_holiday_work_ignores_non_holiday_or_missing_work_center():
             day_type='workday')
     _employee(conn, 1)
     _insert(conn, 'employee_shift_assignments', employee_id=1,
-            shift_id=day_id, effective_from='2026-01-01', work_center_id=9)
+            shift_id=day_id, effective_from='2026-01-01', resource_group_id=9)
     # 无工作中心的排班不做节假日判定
     _insert(conn, 'employee_shift_assignments', employee_id=2,
             shift_id=day_id, effective_from='2026-01-01')

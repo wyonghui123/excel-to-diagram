@@ -15,7 +15,7 @@ from unittest.mock import Mock, MagicMock
 from dataclasses import dataclass, field
 from typing import List, Dict, Optional, Literal
 
-_PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+_PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 sys.path.insert(0, _PROJECT_ROOT)
 
 

@@ -172,7 +172,7 @@ def test_purchase_order_real_schema_status_impact():
 
     from meta.core.yaml_loader import parse_meta_object
 
-    path = Path(__file__).resolve().parents[1] / "schemas" / "purchase_order.yaml"
+    path = Path(__file__).resolve().parents[2] / "schemas" / "purchase_order.yaml"
     data = yaml.safe_load(path.read_text(encoding="utf-8"))
     obj = parse_meta_object(data, "purchase_order.yaml")
 

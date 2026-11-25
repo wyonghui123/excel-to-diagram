@@ -22,7 +22,7 @@ import tempfile
 import hashlib
 import pytest
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))))
 
 from meta.core.datasource import get_data_source
 from meta.services.query_service import QueryService, SearchRequest

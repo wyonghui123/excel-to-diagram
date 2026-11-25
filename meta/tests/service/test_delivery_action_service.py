@@ -10,7 +10,7 @@
 import os
 import sys
 
-_PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+_PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, _PROJECT_ROOT)
 
 from meta.services.delivery_action_service import (  # noqa: E402
@@ -118,7 +118,7 @@ def test_legacy_page_action_catalog_unchanged():
     """T12：旧页面仍走各自状态机规则，统一契约不删除兼容动作。"""
     from meta.core.yaml_loader import load_yaml_file
 
-    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
     def _actions(name):
         obj = load_yaml_file(os.path.join(root, 'schemas', name))

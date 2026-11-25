@@ -14,7 +14,7 @@ import json
 import os
 from datetime import datetime, timedelta
 
-sys_path = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys_path = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import sys
 sys.path.insert(0, sys_path)
 

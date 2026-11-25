@@ -14,7 +14,7 @@ AssociationService 测试
 
 import sys
 import os
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))))
 
 from meta.core.yaml_loader import parse_associations, parse_association, AssociationDefinition, AssociationActionDef
 

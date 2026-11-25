@@ -21,7 +21,7 @@ from meta.services.sales_order_guard_service import (
 
 pytestmark = pytest.mark.unit
 
-_SCHEMA_DIR = Path(__file__).resolve().parents[1] / 'schemas'
+_SCHEMA_DIR = Path(__file__).resolve().parents[2] / 'schemas'
 SCHEMA = _SCHEMA_DIR / 'service_request.yaml'
 
 

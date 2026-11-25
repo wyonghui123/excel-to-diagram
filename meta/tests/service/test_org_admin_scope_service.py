@@ -22,7 +22,7 @@ import pytest
 # 避免整文件被 conftest 的 raw-SQL 门控拦跳（不设则 23 项全 SKIP）。
 os.environ.setdefault('ALLOW_RAW_SQL', '1')
 
-_PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+_PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 sys.path.insert(0, _PROJECT_ROOT)
 
 from meta.services.org_admin_scope_service import OrgAdminScopeService

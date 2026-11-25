@@ -7,7 +7,7 @@ import pytest
 from meta.core.action_runtime_loader import DeclarationError, load_declarations
 from meta.core.service_action import make_handler
 
-SERVICE = 'meta.tests.test_service_action:DemoService'
+SERVICE = 'meta.tests.service.test_service_action:DemoService'
 
 
 class DemoFailure(Exception):
