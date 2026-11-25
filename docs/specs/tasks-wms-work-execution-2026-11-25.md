@@ -120,7 +120,7 @@
 - [x] 按 §2.2 全量建字段；唯一键 `task_id`；索引 7 条（`wave_id` / `wave_line_id` / `reservation_id` / `from_location_id` / `to_location_id` / `hu_id` / `work_area_id`）。
 - [x] 快照 `qty / batch_id / stock_status` 创建后只读（W-06 / EX-15）；确认不一致 → 任务失败，**不回写快照**。
 - [x] 不存 `status` / `warehouse_id` / `org_id` / `confirmed_qty` / `confirmed_at` / 冗余名称（W-01 / W-02 / W-13）。
-- [ ] `work_area_id` 语义 = 派工区，源/目标所属区由库位派生（SOT-E18）；非空时同仓（EX-23）；非移动类不得有作业区（EX-26）—— **EX-26 已由 EX-13 覆盖**；EX-23 同仓校验待 B2。
+- [x] `work_area_id` 语义 = 派工区，源/目标所属区由库位派生（SOT-E18）；非空时同仓（EX-23）；非移动类不得有作业区（EX-26）—— **EX-26 已由 EX-13 覆盖**；EX-23 已由 `WorkExecutionService._assert_work_area_warehouse`（确认入口沿库位父链校验，`TASK_WORK_AREA_MISMATCH`）覆盖，`test_task_exception_case.py` 正反例通过。
 - [x] 只有移动类建 WT；非移动类建 WT 必须被拒（EX-02 / EX-13，服务 `TASK_WT_REQUIRED` / `TASK_WT_NOT_ALLOWED`）。
 
 **验收**：EX-03 / EX-05 / EX-06 / EX-18 / EX-23 / EX-26；AC-09（跨组织移动被拒，提示走调拨）。
@@ -178,7 +178,7 @@
 - [x] 复用 `inventory_posting_service.post()` 批量过账（自动幂等）；不新建过账引擎、不在服务内 UPDATE 余额。
 - [x] M3（**先改事实源**）：`MOVE_OUT` / `MOVE_IN` 是 `inventory_transaction_types` 字典两行种子（`category=transfer`），`v371` 幂等插入（TS-1）。
 - [x] **A12 确认幂等**：confirm 必填 `client_token`；以 `(source_doc_type, source_doc_id, source_event_key)` 查询判重（未加唯一约束），同一 token 重试返回原结果、不新增分录。
-- [ ] **A13 回链**：`wms_count` 必须 `doc_ref_type='inventory_count_line'`；`wms_inspection` 必须 `doc_ref_type='inspection'` 且 `doc_ref_id` 非空 —— **需在创建/确认入口校验，当前无创建服务（B2）**。
+- [x] **A13 回链**：`wms_count` 必须 `doc_ref_type='inventory_count_line'`；`wms_inspection` 必须 `doc_ref_type='inspection'` 且 `doc_ref_id` 非空 —— 已在确认入口校验（`TASK_COUNT_LINE_MISSING` / `TASK_INSPECTION_REF_MISSING`，`test_task_exception_case.py` 覆盖检验负向）。
 - [x] 完成钩子：移动类进入 `done` 前必须存在成对事务（HU 类 = 数量对 + 位置事件）（EX-08）；同一 `source_event_key` 重放返回原结果（EX-07）。
 - [x] 非移动类结果落点不在本条（→ B3）。
 - [ ] **批次 / 序列号**（XD-4）：当前仅校验序列号数量与确认量一致；**缺口**：批次与预留/WT 快照一致性、`inventory_transaction_serial` 明细落点未实现。

@@ -32,9 +32,6 @@ QUALITY_ACTIONS = (
     ('pending_mrb', '待 MRB', 'disposition', 'optional'),
 )
 
-_registered_types = set()
-
-
 class _QualityDispositionExecutor:
     """P0 占位执行器：记录动作，不改库存 / 物料状态。"""
 
@@ -56,11 +53,14 @@ def ensure_registered(case_type_code: str = CASE_TYPE_CODE) -> None:
     """幂等注册指定案类型的处置动作执行器（默认 QUALITY）。
 
     B4：WMS_TASK_EXCEPTION 复用同一组 no-op 处置动作；注册表按类型隔离，
-    因此按 case_type_code 分别登记。
+    因此按 case_type_code 分别登记。以注册表实际内容判重（而非模块标志），
+    避免测试 `clear_registry()` 后标志已置位导致动作丢失。
     """
-    if case_type_code in _registered_types:
-        return
+    from meta.core.case_kernel.executors import registered_action_codes
+    present = set(registered_action_codes(case_type_code))
     for code, name, group, qty_mode in QUALITY_ACTIONS:
+        if code in present:
+            continue
         try:
             register_case_executor(
                 _QualityDispositionExecutor(code),
@@ -69,7 +69,6 @@ def ensure_registered(case_type_code: str = CASE_TYPE_CODE) -> None:
         except CaseExecutionError as error:  # 已有注册（重复调用 / 测试重载）
             if 'CASE_EXECUTOR_DUPLICATE' not in str(error):
                 raise
-    _registered_types.add(case_type_code)
 
 
 def registered_actions(case_type_code: str = CASE_TYPE_CODE) -> Any:

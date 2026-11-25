@@ -152,6 +152,9 @@ class WorkExecutionService:
             raise InventoryError(
                 'TASK_WT_NOT_ALLOWED', '该作业类型不允许 warehouse_task',
                 {'task_id': task_id, 'task_kind': task.get('task_kind')})
+        # EX-23：WT 派工区必须与源/目标库位同仓
+        if wt is not None:
+            self._assert_work_area_warehouse(wt, task_id)
 
         # 1. 幂等：同一事件键已有分录 -> 返回首次结果的投影
         if self._event_posted(task_id, client_token):
@@ -561,6 +564,15 @@ class WorkExecutionService:
 
         不改状态则不产事务（AC-07 全链断言留 P2）。
         """
+        # A13：检验确认必须有 inspection 回链（doc_ref_type + doc_ref_id）
+        if (task.get('doc_ref_type') or '') != 'inspection' \
+                or _blank(task.get('doc_ref_id')):
+            raise InventoryError(
+                'TASK_INSPECTION_REF_MISSING',
+                '检验确认缺少回链（doc_ref_type=inspection + doc_ref_id）',
+                {'task_id': task_id,
+                 'doc_ref_type': task.get('doc_ref_type'),
+                 'doc_ref_id': task.get('doc_ref_id')})
         to_status = str(payload.get('to_stock_status') or '').strip()
         from_status = str(payload.get('from_stock_status') or '').strip()
         if not to_status or to_status == from_status:
@@ -715,6 +727,50 @@ class WorkExecutionService:
              json.dumps(snapshot, ensure_ascii=False, default=str),
              client_token, now, now])
 
+    def _assert_work_area_warehouse(self, wt: Dict[str, Any],
+                                    task_id: Any) -> None:
+        """EX-23：WT 派工区所属仓库必须与源/目标库位同仓（SOT-E18）。"""
+        work_area_id = wt.get('work_area_id')
+        if _blank(work_area_id) or not self._table_exists('work_areas'):
+            return
+        rows = self.ds.query(
+            'SELECT warehouse_id FROM work_areas WHERE id = ?', [work_area_id])
+        if not rows:
+            raise InventoryError(
+                'TASK_WORK_AREA_INVALID', '派工区不存在',
+                {'task_id': task_id, 'work_area_id': work_area_id})
+        warehouse_id = rows[0].get('warehouse_id')
+        if _blank(warehouse_id):
+            return
+        for key in ('from_location_id', 'to_location_id'):
+            location_id = wt.get(key)
+            if _blank(location_id):
+                continue
+            if not self._location_within(location_id, warehouse_id):
+                raise InventoryError(
+                    'TASK_WORK_AREA_MISMATCH',
+                    '派工区仓库与任务库位不一致（EX-23）',
+                    {'task_id': task_id, 'work_area_id': work_area_id,
+                     'warehouse_id': warehouse_id, key: location_id})
+
+    def _location_within(self, location_id: Any, warehouse_id: Any) -> bool:
+        """沿库位父链判断是否落在指定仓（精简库缺父链时只比自身）。"""
+        if not self._table_exists('locations'):
+            return True
+        has_parent = self._column_exists('locations', 'parent_id')
+        seen = set()
+        current = location_id
+        while current not in (None, '') and current not in seen:
+            seen.add(current)
+            if str(current) == str(warehouse_id):
+                return True
+            rows = self.ds.query(
+                'SELECT parent_id FROM locations WHERE id = ?', [current])
+            if not rows:
+                return False
+            current = rows[0].get('parent_id') if has_parent else None
+        return False
+
     def _resolve_org(self, location_id: Any) -> Any:
         """沿库位父链派生库存组织（SOT-E17：组织归属由库位派生）。"""
         if not self._table_exists('locations'):
@@ -846,6 +902,13 @@ class WorkExecutionService:
                 'TASK_EXCEPTION_MATRIX_INVALID', '异常与处置组合不在白名单内',
                 {'exception_type': exception_type, 'resolution': resolution})
         case_id = exception.get('case_id')
+        # EX-C1/C2：case_id 必填当且仅当 resolution='escalate_case'
+        if resolution != 'escalate_case' and not _blank(case_id):
+            raise InventoryError(
+                'TASK_EXCEPTION_CASE_NOT_ALLOWED',
+                '非升级处置不得携带 case_id',
+                {'exception_type': exception_type, 'resolution': resolution,
+                 'case_id': case_id})
         if not _blank(case_id) and self._table_exists('task_exceptions'):
             hit = self.ds.query(
                 'SELECT id FROM task_exceptions WHERE case_id = ?', [case_id])

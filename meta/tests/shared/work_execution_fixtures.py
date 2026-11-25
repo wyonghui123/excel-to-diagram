@@ -817,4 +817,38 @@ def first_exception_id(conn, task_id=EXCEPTION_TASK_ID):
     return row[0] if row else None
 
 
+WORK_AREA_EXC_ID = 9301
+WAREHOUSE_EXC_ID = 9401
+
+
+def add_work_area_for_task(conn, work_area_id=WORK_AREA_EXC_ID,
+                           warehouse_id=WAREHOUSE_EXC_ID,
+                           task_id=EXCEPTION_TASK_ID, chain_locations=()):
+    """建派工区 + 仓库位，并把 WT 挂上派工区（EX-23 测试）。
+
+    chain_locations 中的库位会被挂到仓库位下；为空表示跨仓（负向）。
+    """
+    create_tables(conn, ['work_areas'])
+    columns = [row[1] for row in conn.execute('PRAGMA table_info(locations)')]
+    if 'parent_id' not in columns:
+        conn.execute('ALTER TABLE locations ADD COLUMN parent_id INTEGER')
+    if 'location_type' not in columns:
+        conn.execute('ALTER TABLE locations ADD COLUMN location_type TEXT')
+    conn.execute(
+        'INSERT OR IGNORE INTO work_areas (id, code, name, warehouse_id, '
+        "area_type, priority, status) VALUES (?, 'WA-EXC', '异常作业区', ?, "
+        "'pick', 10, 'active')", [work_area_id, warehouse_id])
+    conn.execute(
+        'INSERT OR IGNORE INTO locations (id, code, name, status, org_id, '
+        "location_type) VALUES (?, 'WH-EXC', '异常仓', 'active', ?, "
+        "'warehouse')", [warehouse_id, ORG_ID])
+    for location_id in chain_locations:
+        conn.execute('UPDATE locations SET parent_id = ? WHERE id = ?',
+                     [warehouse_id, location_id])
+    conn.execute('UPDATE warehouse_tasks SET work_area_id = ? WHERE task_id = ?',
+                 [work_area_id, task_id])
+    conn.commit()
+    return work_area_id
+
+
 

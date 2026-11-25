@@ -33,8 +33,6 @@ CASE_TYPE_CODE = 'WMS_TASK_EXCEPTION'
 SOURCE_OBJECT_TYPE = 'task_exception'
 ADJUST_ACTION = 'adjust_qty'
 
-_registered = False
-
 
 def _first_row(data_source: Any, sql: str,
                params: list) -> Optional[Dict[str, Any]]:
@@ -145,11 +143,15 @@ class _AdjustQtyExecutor:
 
 
 def register_task_exception_executors() -> None:
-    """幂等注册 WMS_TASK_EXCEPTION 的处置 + 过账动作。"""
-    global _registered
-    if _registered:
-        return
+    """幂等注册 WMS_TASK_EXCEPTION 的处置 + 过账动作。
+
+    以注册表实际内容判重（而非模块标志），避免测试 `clear_registry()`
+    后标志已置位导致 adjust_qty 丢失。
+    """
+    from meta.core.case_kernel.executors import registered_action_codes
     ensure_quality_registered(CASE_TYPE_CODE)
+    if ADJUST_ACTION in registered_action_codes(CASE_TYPE_CODE):
+        return
     try:
         # qty 由异常快照派生，动作本身不报量（qty_mode=none）；
         # 归 corrective 组，避免处置组的 case_line 数量守恒约束。

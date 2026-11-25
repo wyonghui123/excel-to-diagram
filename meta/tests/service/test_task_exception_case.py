@@ -10,11 +10,12 @@ import pytest
 from meta.services.case_service import CaseError, CaseService
 from meta.services.inventory_guard_service import InventoryError
 from meta.services.work_execution_service import WorkExecutionService
-from meta.tests.inventory_test_doubles import MemDS
+from meta.tests.inventory_test_doubles import LOCATION_ID, MemDS
 from meta.tests.shared.work_execution_fixtures import (
-    CASE_MISMATCH_ID, EXCEPTION_TASK_ID, OPEN_EXCEPTION_ID, add_case_row,
-    add_open_exception, build_task_exception_case_db, exception_state,
-    first_exception_id, set_case_type_sources)
+    CASE_MISMATCH_ID, EXCEPTION_TASK_ID, INSPECTION_TASK_ID,
+    OPEN_EXCEPTION_ID, TO_LOCATION_ID, add_case_row, add_non_move_task,
+    add_open_exception, add_work_area_for_task, build_task_exception_case_db,
+    exception_state, first_exception_id, set_case_type_sources)
 
 
 def _setup():
@@ -185,3 +186,59 @@ def test_ex22_case_action_posting_source():
     assert len(txns) == 1
     assert txns[0]['source_doc_id'] == action['id']
     assert txns[0]['source_event_key'] == 'case_action:%s' % action['id']
+
+
+# ----------------------------------------------------------------------
+# 二次检查补充：A13 回链 / EX-23 同仓 / case_id 仅限升级 / 注册表恢复
+# ----------------------------------------------------------------------
+def test_a13_inspection_missing_doc_ref_rejected():
+    """A13：检验确认缺 inspection 回链必须被拒。"""
+    conn, ds = _setup()
+    add_non_move_task(conn, 'wms_inspection', INSPECTION_TASK_ID)
+    with pytest.raises(InventoryError) as error:
+        WorkExecutionService(ds).confirm_task(
+            INSPECTION_TASK_ID,
+            {'client_token': 'tok-insp-ref', 'lines': [{'seq': 1, 'qty': 1}]},
+            'tester')
+    assert error.value.code == 'TASK_INSPECTION_REF_MISSING'
+
+
+def test_ex23_work_area_cross_warehouse_rejected():
+    """EX-23：派工区仓库与任务库位不同仓时拒绝确认。"""
+    conn, ds = _setup()
+    add_work_area_for_task(conn)
+    with pytest.raises(InventoryError) as error:
+        _confirm(ds, 'tok-ex23-bad')
+    assert error.value.code == 'TASK_WORK_AREA_MISMATCH'
+
+
+def test_ex23_work_area_same_warehouse_allowed():
+    """EX-23：源/目标库位都在派工区仓库下时放行。"""
+    conn, ds = _setup()
+    add_work_area_for_task(
+        conn, chain_locations=(LOCATION_ID, TO_LOCATION_ID))
+    result = _confirm(ds, 'tok-ex23-ok')
+    assert result['task_status'] == 'in_progress'
+
+
+def test_exc_case_id_only_for_escalation():
+    """EX-C1/C2：非升级处置携带 case_id 必须被拒。"""
+    conn, ds = _setup()
+    with pytest.raises(InventoryError) as error:
+        _confirm(ds, 'tok-case-id',
+                 exception={'type': 'short_pick', 'resolution': 'reallocate',
+                            'case_id': 123})
+    assert error.value.code == 'TASK_EXCEPTION_CASE_NOT_ALLOWED'
+
+
+def test_registry_recovered_after_clear():
+    """执行器注册以注册表内容判重：clear_registry 后仍能补登记。"""
+    from meta.core.case_kernel.executors import (
+        clear_registry, registered_action_codes)
+
+    conn, ds = _setup()
+    clear_registry()
+    CaseService(ds)._ensure_domain_executors()
+    codes = registered_action_codes('WMS_TASK_EXCEPTION')
+    assert 'adjust_qty' in codes
+    assert 'use_as_is' in codes

@@ -25,6 +25,17 @@ python -m meta.tools.schema_lint
 
 `B4-1 → B4-2 → B4-3 → B4-4 → B4-5 → B4-6`
 
+## 二次检查补充（已完成）
+
+| ID | 补充项 | 落点 | 验证 |
+|---|---|---|---|
+| ✅ B4-7 | EX-23：WT 派工区必须与源/目标库位同仓 | `WorkExecutionService._assert_work_area_warehouse` / `_location_within`（确认入口，沿库位父链） | `test_ex23_work_area_cross_warehouse_rejected` / `..._same_warehouse_allowed` |
+| ✅ B4-8 | A13：`wms_inspection` 确认必须有 inspection 回链 | `_confirm_inspection` 前置校验（`TASK_INSPECTION_REF_MISSING`） | `test_a13_inspection_missing_doc_ref_rejected` |
+| ✅ B4-9 | EX-C1/C2：非升级处置不得携带 `case_id` | `_write_exception` 前置校验（`TASK_EXCEPTION_CASE_NOT_ALLOWED`） | `test_exc_case_id_only_for_escalation` |
+| ✅ B4-10 | 执行器注册以注册表内容判重，`clear_registry()` 后可恢复 | `quality_case_executors.ensure_registered` / `task_exception.register_task_exception_executors` | `test_registry_recovered_after_clear` |
+
+> 补充后 `test_task_exception_case.py` 12 passed；回归 non_move 14 / work_execution 18 / case_executors 10 / case_actions 12 / quality_inspection 19 / delivery_discrepancy 10 全绿；schema_lint 全绿。
+
 ## 待批准项
 
 - 是否接受「复用 quality 处置动作 + 新增 `adjust_qty` 过账动作」作为 AC-14「一次过账」的落点。
