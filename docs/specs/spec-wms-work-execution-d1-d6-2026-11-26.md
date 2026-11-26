@@ -167,23 +167,34 @@ python d:\filework\test.py --file meta/tests/service/test_transport_execution.py
 2. 三量「存聚合 + 明细可重算」的口径是否接受（对比「只存明细、读时聚合」）。
 3. `serial_transactions` 作为 G3 落点是否接受（现库无 `inventory_transaction_serials` 表）。
 
-## 8. P3 设计：批次确定（本册不实现）
+## 8. P3 实施细化：批次 / 库存 / ATP（本册不实现，先定方案）
 
-**行业基线**：SAP 用条件技术（condition technique）+ 排序规则做批次确定——按工厂/物料/批次特性筛选合格批次，再用排序规则（生产日期 FIFO、有效期升序、LIFO 或自定义）决定取哪一个；D365 用批次保留/批次处置策略在工序开始时预留批次。共同点：**选批规则是配置，不是代码分支**。
+### 8.0 单一事实审视（2026-11-26 复核）
 
-**我们的落法（P3）**：
+| 检查项 | 现状 | 结论 / 处置 |
+|---|---|---|
+| 批次选择规则 | **已有** `batch_selection_policy`（scope item→item_group→org、priority、`rule_json` v1: filters/sort/limit/allow_blocked、审计）+ `BatchSelectionService` | **不新建 `batch_determination_rule`**（原草案重复，作废）；在现有对象上扩 v2 |
+| 批次选择调用方 | `BatchSelectionService.select_batches` 全仓 **0 调用** | 选批能力已实现但从未生效 → P3-3 接线 |
+| 候选集口径 | `_apply_policy` 只查 `batches` 表（属性/生命周期），不看 `inventory_balances` | 可能选中 0 可用批 → P3-1 统一可用量、P3-2 改 SQL |
+| 可用量公式 | `inventory_reservation_service.available_on_hand/atp` 一处；批次默认谓词另写 `quality_status='unrestricted'` | 两处口径 → P3-1 抽公共函数，预留服务改为委托 |
+| 状态语义 | 23 个服务硬编码 `'unrestricted'`（75 处） | **不做全量重构**；新增 `stock_status_policy` 常量作为新代码唯一入口，旧代码增量迁移 |
+| 批次落点 | `warehouse_task.batch_id`（执行快照）+ `inventory_transaction.batch_id`（事实） | 已符合 SOT，不改 |
 
-| 项 | 设计 |
-|---|---|
-| 配置对象 | 新建 `batch_determination_rule`（`org_id` + `item_id`（空=全部）+ `rule_no` + `is_active`），不改 `work_definition.batch_policy`（它只管“要不要建批 / 批次号来源”） |
-| 筛选条件 | `quality_status`（默认 `unrestricted`）、`stock_segment_type`、保质期剩余天数下限（`shelf_life_days`）、`single_batch_only`（单批约束） |
-| 排序规则 | `sort_criteria`（JSON：`production_date asc` / `expiry_date asc` / `batch_no asc` 组合），等价 SAP sort rule / Fusion FEFO |
-| 使用点 | 领料任务创建 / pull 倒冲时调用 `BatchDeterminationService.pick(rule, item, qty, location)`；返回值写 `inventory_transaction.batch_id`，不改任何现有表结构 |
-| 边界 | 不建“批次主数据策略表”副本；不替代 `items` 的批次管理开关；P3 前继续用调用方传入 `batch_id` |
+### 8.1 任务分解（P3，按依赖排序）
 
-**不做的理由**：现网没有“按保质期自动选批”的真实诉求，提前建规则表只会增加配置负担；等出现首批多批并存的领料场景再落地。
+| ID | 任务 | 改动 | 验收 |
+|---|---|---|---|
+| P3-1 | 统一候选集服务 | 新建 `meta/services/stock_availability_service.py`：`available_qty(item, org, segment, location, batch)` / `eligible_batches(...)` / `eligible_locations(...)`，唯一公式 `SUM(qty_on_hand - 活跃 qty_reserved)`；`inventory_reservation_service.available_on_hand/atp` 委托它 | 预留/ATP 既有用例全绿且数值不变；新增：0 库存批被排除、冻结状态按策略排除 |
+| P3-2 | 批次策略 v2 | `rule_json` 顶层加 `shelf_life_days`（相对需求日）、`single_batch`；`_apply_policy` 改 `batches JOIN inventory_balances`（按批聚合，`HAVING` 可用量 > 0）；新增 `allocate(item, org, qty, required_date)` → `[(batch_id, qty)]`（按 sort 拆分；`single_batch` 不足即 `NoBatchMatchError`） | FEFO 取最早到期；临期被 `shelf_life_days` 排除；跨批拆分数量守恒；无策略/无匹配仍抛 `NoBatchMatchError` |
+| P3-3 | 选批接线（P3 唯一行为变更点） | ①`warehouse_task` 创建且未给 `batch_id`、物料启用批次管理 → `allocate()` 写 WT 快照；②生产报工 `consumed_batch_id` 缺省时 → `allocate()` 写 `ISSUE_TO_WO.batch_id`；③预留层**不**选批（J17） | 建 WT 自动带批且与余额一致；倒冲缺省批自动选批；预留仍无 batch 列；跨批时按 WT 1:1 拆任务/拆行 |
+| P3-4 | 状态策略常量 | 新建 `meta/core/stock_status_policy.py`：`RESERVABLE / ATP_ELIGIBLE / PICKABLE` 三集合；P3-1/P3-2 只读它 | 新代码无 `== 'unrestricted'` 字面量；旧服务不在本期改 |
+| P3-5 | 明确不做 | 预留钉批（客户指定批 → P3.5）、ATP 在途（仍抛 `ATP_INBOUND_UNSUPPORTED`）、波次保质期窗口（随 `wave_template`）、`stock_status_profiles` 配置表（P4，需后台维护再建） | 代码中无上述对象/列 |
 
-### 8.1 与 stock determination / ATP 的边界（2026-11-26 研究结论）
+**顺序理由**：先有唯一可用量（P3-1），批次策略才可能正确（P3-2），接线才不会选出空批（P3-3）；状态常量随前两项一并落地（P3-4）。
+
+**迁移位次**：P3 **无 DDL**（`rule_json` 是 JSON 列，扩键属应用层校验）；不改 `generated_schema.sql`。
+
+### 8.2 与 stock determination / ATP 的边界（2026-11-26 研究结论）
 
 三层决策**不合并为一个对象**，只统一“候选库存口径”：
 
@@ -191,15 +202,15 @@ python d:\filework\test.py --file meta/tests/service/test_transport_execution.py
 |---|---|---|---|---|
 | ATP | 能不能承诺、承诺多少 | `inventory_reservation_service.atp()`（读时派生：`on_hand - 活跃预留 - 已 hard 钉住的未收货供应`） | 接单 / 分配 | `inventory_balances` + 预留，不落 ATP 表 |
 | stock determination | 用哪一类库存（自有/寄售/项目段、可用/冻结） | `stock_segment_service.resolve_segment()` + `stock_status` 过滤 | 分配时 | `stock_segment_type` / `stock_status` 维度 |
-| batch determination | 用哪一批 | P3 `batch_determination_rule` | 建 `warehouse_task` 前（执行定位） | `inventory_transaction.batch_id` |
+| batch determination | 用哪一批 | P3 `batch_selection_policy` v2 + `stock_availability_service` | 建 `warehouse_task` 前（执行定位） | `inventory_transaction.batch_id` |
 
 规则：
 1. **ATP 不锁批**：ATP 只算数量与时间，批次在分配或执行时确定；过早锁批会让可承诺量失真、批次僵化。
-2. **批次规则不重算可用量**：`batch_determination_rule` 的候选集直接复用 `stock_segment_service` 的段/状态过滤结果，只在候选集内排序取批（FIFO / 有效期），不另写一套库存口径。
+2. **批次规则不重算可用量**：`batch_selection_policy` 的候选集直接复用 `stock_availability_service` 的段/状态/可用量结果，只在候选集内排序取批（FIFO / FEFO），不另写一套库存口径。
 3. **唯一共享点** = “合格候选集”函数（item + segment + stock_status + 库位范围）；三层各自加自己的约束，不互相复制。
 4. **当前预留不含批次**（SOT-E6 保持）：批次固定在 `warehouse_task` 创建时写入；若出现“客户指定批”诉求，再给预留加批次钉（P3.5），不改 P3 规则表。
 
-### 8.2 Oracle Fusion 对照（2026-11-26 补充）
+### 8.3 Oracle Fusion 对照（2026-11-26 补充）
 
 Fusion 的分层比 SAP 更清晰地印证了 J17：
 
@@ -209,7 +220,7 @@ Fusion 的分层比 SAP 更清晰地印证了 J17：
 | Material status control | 库存决定 | 状态是共享开关：同一状态同时决定“可预留 / 可计入 ATP / 可拣货”，不给每层各写一套过滤 |
 | Picking rules（Shelf Life Days、Enforce Single Lot、子库存/货位） | 批次 + 库位决定 | 规则挂在**拣货动作**上，不挂在 ATP；我们 P3 补 `shelf_life_days` / `single_batch_only` 即对齐 |
 | 预留在下发拣货时补子库存/批次（26D） | 分配 → 执行 | 印证“预留不钉批、拣货/建任务时才落批” |
-| 工序报工 `Lot Selection During Backflush` = Manual / FIFO / FEFO | 消耗时选批 | 选批是**消耗步骤的参数**，不是全局对象；我们 `batch_determination_rule` 按工序/物料作用域即可 |
+| 工序报工 `Lot Selection During Backflush` = Manual / FIFO / FEFO | 消耗时选批 | 选批是**消耗步骤的参数**，不是全局对象；`batch_selection_policy` 按物料/分类/组织作用域即可覆盖 |
 | Wave 模板 Expiry Date Range | 波次计划 | 保质期窗口是波次策略，属 P3+，不在本册 |
 
 **结论**：Fusion 与 SAP、D365 一致——ATP、状态、库位/批次是**四个决策点**，靠“状态开关 + 候选集”衔接，不合并成一张表。
