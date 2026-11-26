@@ -70,7 +70,8 @@ class TestAssociationV1Endpoints:
     def _create_user(self, suffix=''):
         s = suffix or os.urandom(4).hex()
         resp = self.client.post('/api/v2/bo/user',
-            data=json.dumps({'username': f'assoc_v1_{s}', 'password': 'pwd123', 'email': f'{s}@t.com'}),
+            data=json.dumps({'username': f'assoc_v1_{s}', 'display_name': f'关联用户_{s}',
+                             'password': 'pwd123', 'email': f'{s}@t.com'}),
             headers=self.h)
         r = json.loads(resp.data)
         uid = (r.get('data') or {}).get('id')
@@ -80,13 +81,13 @@ class TestAssociationV1Endpoints:
 
     def _create_user_group(self, suffix=''):
         s = suffix or os.urandom(4).hex()
-        resp = self.client.post('/api/v2/bo/user_group',
+        resp = self.client.post('/api/v2/bo/org',
             data=json.dumps({'name': f'组_{s}', 'code': f'grp_v1_{s}'}),
             headers=self.h)
         r = json.loads(resp.data)
         gid = (r.get('data') or {}).get('id')
         if gid:
-            self._created.append(('user_group', gid))
+            self._created.append(('org', gid))
         return gid
 
     def test_query_associations_v1_returns_list(self):
@@ -152,7 +153,7 @@ class TestAssociationV2Query:
     def _create_user(self, suffix=''):
         s = suffix or os.urandom(4).hex()
         resp = self.client.post('/api/v2/bo/user',
-            data=json.dumps({'username': f'assoc_v2q_{s}', 'password': 'pwd123', 'email': f'{s}@t.com'}),
+            data=json.dumps({'username': f'assoc_v2q_{s}', 'display_name': f'关联查询_{s}', 'password': 'pwd123', 'email': f'{s}@t.com'}),
             headers=self.h)
         r = json.loads(resp.data)
         uid = (r.get('data') or {}).get('id')
@@ -243,7 +244,7 @@ class TestAssociationV2Assign:
     def _create_user(self, suffix=''):
         s = suffix or os.urandom(4).hex()
         resp = self.client.post('/api/v2/bo/user',
-            data=json.dumps({'username': f'assoc_v2a_{s}', 'password': 'pwd123', 'email': f'{s}@t.com'}),
+            data=json.dumps({'username': f'assoc_v2a_{s}', 'display_name': f'关联分配_{s}', 'password': 'pwd123', 'email': f'{s}@t.com'}),
             headers=self.h)
         r = json.loads(resp.data)
         uid = (r.get('data') or {}).get('id')
@@ -253,13 +254,13 @@ class TestAssociationV2Assign:
 
     def _create_user_group(self, suffix=''):
         s = suffix or os.urandom(4).hex()
-        resp = self.client.post('/api/v2/bo/user_group',
+        resp = self.client.post('/api/v2/bo/org',
             data=json.dumps({'name': f'Assign测试组_{s}', 'code': f'at_v2_{s}'}),
             headers=self.h)
         r = json.loads(resp.data)
         gid = (r.get('data') or {}).get('id')
         if gid:
-            self._created.append(('user_group', gid))
+            self._created.append(('org', gid))
         return gid
 
     def test_assign_missing_target_id(self):
@@ -274,7 +275,7 @@ class TestAssociationV2Assign:
         assert resp.status_code in [400, 401]
         r = json.loads(resp.data)
         assert r.get('success') is False
-        assert 'target_id' in r.get('message', '')
+        assert '目标 ID' in r.get('message', '')
 
     def test_assign_invalid_target_id(self):
         """POST /{type}/{id}/$associations/{assoc}/assign — 无效 target_id 返回 400"""
@@ -341,7 +342,7 @@ class TestAssociationV2Unassign:
     def _create_user(self, suffix=''):
         s = suffix or os.urandom(4).hex()
         resp = self.client.post('/api/v2/bo/user',
-            data=json.dumps({'username': f'assoc_v2u_{s}', 'password': 'pwd123', 'email': f'{s}@t.com'}),
+            data=json.dumps({'username': f'assoc_v2u_{s}', 'display_name': f'关联取消_{s}', 'password': 'pwd123', 'email': f'{s}@t.com'}),
             headers=self.h)
         r = json.loads(resp.data)
         uid = (r.get('data') or {}).get('id')
@@ -351,13 +352,13 @@ class TestAssociationV2Unassign:
 
     def _create_user_group(self, suffix=''):
         s = suffix or os.urandom(4).hex()
-        resp = self.client.post('/api/v2/bo/user_group',
+        resp = self.client.post('/api/v2/bo/org',
             data=json.dumps({'name': f'Unassign测试组_{s}', 'code': f'ua_v2_{s}'}),
             headers=self.h)
         r = json.loads(resp.data)
         gid = (r.get('data') or {}).get('id')
         if gid:
-            self._created.append(('user_group', gid))
+            self._created.append(('org', gid))
         return gid
 
     def test_unassign_missing_target_id(self):
@@ -409,7 +410,7 @@ class TestAssociationV2Batch:
     def _create_user(self, suffix=''):
         s = suffix or os.urandom(4).hex()
         resp = self.client.post('/api/v2/bo/user',
-            data=json.dumps({'username': f'batch_{s}', 'password': 'pwd123', 'email': f'{s}@t.com'}),
+            data=json.dumps({'username': f'batch_{s}', 'display_name': f'批量用户_{s}', 'password': 'pwd123', 'email': f'{s}@t.com'}),
             headers=self.h)
         r = json.loads(resp.data)
         uid = (r.get('data') or {}).get('id')
@@ -521,7 +522,7 @@ class TestAssociationResponseFormat:
     def _create_user(self, suffix=''):
         s = suffix or os.urandom(4).hex()
         resp = self.client.post('/api/v2/bo/user',
-            data=json.dumps({'username': f'fmt_{s}', 'password': 'pwd123', 'email': f'{s}@t.com'}),
+            data=json.dumps({'username': f'fmt_{s}', 'display_name': f'格式用户_{s}', 'password': 'pwd123', 'email': f'{s}@t.com'}),
             headers=self.h)
         r = json.loads(resp.data)
         uid = (r.get('data') or {}).get('id')
