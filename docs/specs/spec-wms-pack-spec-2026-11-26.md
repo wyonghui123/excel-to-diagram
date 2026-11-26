@@ -96,11 +96,28 @@
 
 ---
 
-## 5. 迁移位次（P2，本阶段不建）
+## 5. 迁移位次与装箱服务（P2）
 
-1. `meta/schemas/pack_spec.yaml` + `pack_spec_line.yaml`（主数据册）。
-2. 枚举 `pack_spec_status` = `draft / active / inactive`。
-3. `wms_pack` 确认入口 P2 增：按 `pack_spec` 装箱 → 产出 `handling_unit`（层级嵌套）+ `task_events` 结果行；`qty_per_parent` 与 `uom_conversion.factor` 冲突校验。
+**已建表（2026-11-26）**：`pack_spec.yaml` + `pack_spec_line.yaml`（schema_lint 全绿）。
+
+1. ✅ `meta/schemas/pack_spec.yaml` + `pack_spec_line.yaml`（主数据册）。
+2. ✅ 枚举 `pack_spec_status` = `draft / active / inactive`。
+3. ⏳ `wms_pack` 装箱服务（见 §5.1）。
+
+### 5.1 装箱服务设计（wms_pack 按 spec 装箱，P2）
+
+**关联方式**：`wms_pack` 任务创建时 `task.inputs.pack_spec_id` 引用 `pack_spec`（配置引用，非物理事实，符合 SOT-E4；空 = 无装箱，保持现有 `result_profile='none'` 行为）。
+
+**装箱算法**（确定性、从内到外、向上取整）：
+- level 1（物品）不产 HU（物品非容器）；
+- level k（k≥2）容器数量 = ceil(qty / Π(qty_per_parent[2..k]))；
+- 示例：qty=120 件，level2=12 件/箱 → 10 箱；level3=50 箱/托 → 1 托。
+
+**HU 嵌套创建**：按层级建 `handling_unit`（level2 箱 → level3 托父子嵌套），`container_type_id` 取自 `pack_spec_line`。
+
+**qty_per_parent 校验**：装箱读 `pack_spec_line.qty_per_parent`，账务换算读 `uom_conversion.factor`；同「几件一箱」两处冲突 → `PACK_SPEC_UOM_MISMATCH` 告警，不静默覆盖（SOT-E26）。
+
+**混装约束**：`mixing_constraint` 声明字段（如 customer_id），装箱时同容器该字段值必须一致，值变化即换新容器（对应 D365 mixing constraints）。
 
 ---
 
