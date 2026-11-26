@@ -185,6 +185,111 @@ fields:
       fieldGroup: 基本信息
       fieldGroupPosition: 30
 
+  - id: wave_template_id
+    name: 波次模板
+    type: integer
+    db_column: wave_template_id
+    nullable: true
+    description: 来源溯源弱引用（draft 可换，released 后只读）
+    semantics:
+      meaning: 波次模板来源
+    ui:
+      widget: number
+      fieldGroup: 分配快照
+      fieldGroupPosition: 10
+
+  - id: allocation_mode
+    name: 分配排序
+    type: string
+    db_column: allocation_mode
+    required: true
+    default: fefo
+    max_length: 20
+    description: 排序快照（= Fusion Allocation Method / B1 policy）fefo/fifo/lifo
+    enum_values:
+      - value: fefo
+        label: 先到期先出
+        is_initial: true
+      - value: fifo
+        label: 先进先出
+      - value: lifo
+        label: 后进先出
+    value_help:
+      source:
+        type: enum
+        enum_type_id: wave_allocation_mode
+        sort_by: sort_order
+      behavior:
+        validation: true
+        binding_strength: strict
+        multiple: false
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 分配排序快照
+    ui:
+      widget: select
+      fieldGroup: 分配快照
+      fieldGroupPosition: 20
+
+  - id: is_prefer_full_hu
+    name: 整托优先
+    type: boolean
+    db_column: is_prefer_full_hu
+    required: true
+    default: false
+    description: 整托优先（快照）
+    semantics:
+      meaning: 整托优先
+    ui:
+      widget: switch
+      fieldGroup: 分配快照
+      fieldGroupPosition: 30
+
+  - id: is_clear_location
+    name: 清空库位优先
+    type: boolean
+    db_column: is_clear_location
+    required: true
+    default: false
+    description: 清空库位优先（快照）
+    semantics:
+      meaning: 清空库位优先
+    ui:
+      widget: switch
+      fieldGroup: 分配快照
+      fieldGroupPosition: 40
+
+  - id: min_remaining_shelf_life_days
+    name: 最小剩余保质期
+    type: integer
+    db_column: min_remaining_shelf_life_days
+    nullable: true
+    description: 波次级最小剩余保质期（快照；P3 启用）
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 0
+    semantics:
+      meaning: 最小剩余保质期窗口
+    ui:
+      widget: number
+      fieldGroup: 分配快照
+      fieldGroupPosition: 50
+
+  - id: task_split_rule_json
+    name: 切任务规则
+    type: json
+    db_column: task_split_rule_json
+    nullable: true
+    description: 切任务规则（快照）
+    semantics:
+      meaning: 切任务规则
+    ui:
+      widget: textarea
+      fieldGroup: 分配快照
+      fieldGroupPosition: 60
+
   - id: remark
     name: 备注
     type: string

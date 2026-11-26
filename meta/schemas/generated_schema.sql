@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-11-26 08:27:57.562364
+-- 生成时间: 2026-11-26 23:02:38.267454
 
 -- 地址: 结构化地址库（支持对象）：国家 / 省 / 市 / 区 / 街道 / 门牌 / 邮编分列 + 格式化全文；只被引用，不承载用途 / 角色
 CREATE TABLE IF NOT EXISTS addresses (
@@ -6763,6 +6763,12 @@ CREATE TABLE IF NOT EXISTS waves (
     released_at DATETIME,
     closed_at DATETIME,
     org_id INTEGER NOT NULL,
+    wave_template_id INTEGER,
+    allocation_mode VARCHAR(20) NOT NULL DEFAULT 'fefo' CHECK (allocation_mode IN ('fefo', 'fifo', 'lifo')),
+    is_prefer_full_hu INTEGER NOT NULL DEFAULT 0,
+    is_clear_location INTEGER NOT NULL DEFAULT 0,
+    min_remaining_shelf_life_days INTEGER,
+    task_split_rule_json TEXT,
     remark VARCHAR(255),
     created_by VARCHAR(200),
     created_at DATETIME NOT NULL,
@@ -6783,6 +6789,28 @@ CREATE TABLE IF NOT EXISTS wave_lines (
     item_id INTEGER NOT NULL,
     qty_requested REAL NOT NULL,
     created_at DATETIME NOT NULL
+)
+
+-- 波次模板: 波次选单/分配/切任务配置模板（复用执行段快照到 wave）
+CREATE TABLE IF NOT EXISTS wave_templates (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code VARCHAR(40) NOT NULL,
+    name VARCHAR(120) NOT NULL,
+    org_id INTEGER NOT NULL,
+    status VARCHAR(20) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'active', 'inactive')),
+    selection_rule_json TEXT,
+    allocation_mode VARCHAR(20) NOT NULL DEFAULT 'fefo' CHECK (allocation_mode IN ('fefo', 'fifo', 'lifo')),
+    is_prefer_full_hu INTEGER NOT NULL DEFAULT 0,
+    is_clear_location INTEGER NOT NULL DEFAULT 0,
+    min_remaining_shelf_life_days INTEGER,
+    task_split_rule_json TEXT,
+    remark VARCHAR(255),
+    created_at DATETIME NOT NULL,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    UNIQUE (tenant_id, code)
 )
 
 -- 工作流定义: 编排定义层（版本化；定义层无状态——节点/边只描述主干与分支块）
@@ -9300,6 +9328,12 @@ CREATE UNIQUE INDEX IF NOT EXISTS ux_waves_uid ON waves(uid)
 CREATE UNIQUE INDEX IF NOT EXISTS uq_wave_lines_no ON wave_lines(wave_id, line_no)
 CREATE INDEX IF NOT EXISTS idx_wave_lines_demand ON wave_lines(demand_object_type, demand_object_id)
 CREATE INDEX IF NOT EXISTS idx_wave_lines_item ON wave_lines(item_id)
+
+-- Indexes for 波次模板
+CREATE UNIQUE INDEX IF NOT EXISTS uq_wave_templates_code ON wave_templates(tenant_id, code)
+CREATE INDEX IF NOT EXISTS idx_wave_templates_org_status ON wave_templates(org_id, status)
+CREATE INDEX IF NOT EXISTS idx_wave_templates_name ON wave_templates(name)
+CREATE INDEX IF NOT EXISTS idx_wave_templates_tenant ON wave_templates(tenant_id)
 
 -- Indexes for 工作流定义
 CREATE UNIQUE INDEX IF NOT EXISTS uq_workflow_key_version ON workflows(tenant_id, workflow_key, version)

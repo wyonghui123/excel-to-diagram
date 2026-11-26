@@ -1,0 +1,329 @@
+# 波次模板 (wave_template) — P2 · 选单/分配/切任务的可复用配置
+# 依据: docs/specs/spec-wms-wave-template-2026-11-26.md §2 / §11
+# 边界:
+#   - 独立对象，不复用 task_template（字段零交集）
+#   - 模板分两段：选单段（生成 wave_line 用一次）+ 执行段（快照到 wave，发布后只读）
+#   - allocation_mode = 排序（Fusion Allocation Method / B1 policy），非 UOM 序列
+
+id: wave_template
+name: 波次模板
+table_name: wave_templates
+description: 波次选单/分配/切任务配置模板（复用执行段快照到 wave）
+display_name_field: code
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 波次模板
+  category: business_config
+  business_key: [code]
+  display_name_field: code
+  aliases:
+    - 波次模板
+    - Wave Template
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+authorization:
+  check: true
+  permissions:
+    read: wave_template:read
+    list: wave_template:read
+    create: wave_template:create
+    update: wave_template:update
+    delete: wave_template:delete
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: code
+    name: 模板编码
+    type: string
+    db_column: code
+    required: true
+    unique: true
+    max_length: 40
+    description: 模板编码，唯一
+    semantics:
+      meaning: 模板编码
+      searchable: true
+      data_category: code
+    ui:
+      widget: input
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+
+  - id: name
+    name: 模板名称
+    type: string
+    db_column: name
+    required: true
+    max_length: 120
+    description: 模板名称
+    semantics:
+      meaning: 模板名称
+      display_name: true
+    ui:
+      widget: input
+      fieldGroup: 基本信息
+      fieldGroupPosition: 20
+
+  - id: org_id
+    name: 组织
+    type: integer
+    db_column: org_id
+    required: true
+    description: 组织域（模板归属，同 wave.org_id 口径）
+    semantics:
+      meaning: 所属组织
+      filterable: true
+      filter_type: number
+      filter_label: 组织
+      filter_scope: local
+    ui:
+      widget: number
+      fieldGroup: 基本信息
+      fieldGroupPosition: 30
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    default: draft
+    max_length: 20
+    description: draft / active / inactive（模板生命周期，非波次状态）
+    enum_values:
+      - value: draft
+        label: 草稿
+        is_initial: true
+      - value: active
+        label: 启用
+      - value: inactive
+        label: 停用
+    value_help:
+      source:
+        type: enum
+        enum_type_id: wave_template_status
+        sort_by: sort_order
+      behavior:
+        validation: true
+        binding_strength: strict
+        multiple: false
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 模板状态
+      filterable: true
+      filter_type: enum
+      filter_label: 状态
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 基本信息
+      fieldGroupPosition: 40
+
+  - id: selection_rule_json
+    name: 选单条件
+    type: json
+    db_column: selection_rule_json
+    nullable: true
+    description: 选单条件（demand_object_type 白名单 / route / carrier / priority / item_id / planning_horizon_hours / max_lines）；仅选单段用
+    semantics:
+      meaning: 选单条件
+    ui:
+      widget: textarea
+      fieldGroup: 选单
+      fieldGroupPosition: 10
+
+  - id: allocation_mode
+    name: 分配排序
+    type: string
+    db_column: allocation_mode
+    required: true
+    default: fefo
+    max_length: 20
+    description: 分配排序（= Fusion Allocation Method / B1 policy）fefo / fifo / lifo
+    enum_values:
+      - value: fefo
+        label: 先到期先出
+        is_initial: true
+      - value: fifo
+        label: 先进先出
+      - value: lifo
+        label: 后进先出
+    value_help:
+      source:
+        type: enum
+        enum_type_id: wave_allocation_mode
+        sort_by: sort_order
+      behavior:
+        validation: true
+        binding_strength: strict
+        multiple: false
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 分配排序算法
+    ui:
+      widget: select
+      fieldGroup: 分配
+      fieldGroupPosition: 10
+
+  - id: is_prefer_full_hu
+    name: 整托优先
+    type: boolean
+    db_column: is_prefer_full_hu
+    required: true
+    default: false
+    description: 整托优先
+    semantics:
+      meaning: 整托优先
+    ui:
+      widget: switch
+      fieldGroup: 分配
+      fieldGroupPosition: 20
+
+  - id: is_clear_location
+    name: 清空库位优先
+    type: boolean
+    db_column: is_clear_location
+    required: true
+    default: false
+    description: 清空库位优先
+    semantics:
+      meaning: 清空库位优先
+    ui:
+      widget: switch
+      fieldGroup: 分配
+      fieldGroupPosition: 30
+
+  - id: min_remaining_shelf_life_days
+    name: 最小剩余保质期
+    type: integer
+    db_column: min_remaining_shelf_life_days
+    nullable: true
+    description: 波次级最小剩余保质期（天）；0/空 = 不限制（P3 启用）
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 0
+    semantics:
+      meaning: 最小剩余保质期窗口
+    ui:
+      widget: number
+      fieldGroup: 分配
+      fieldGroupPosition: 40
+
+  - id: task_split_rule_json
+    name: 切任务规则
+    type: json
+    db_column: task_split_rule_json
+    nullable: true
+    description: 切任务规则（pick_mode + max_lines/max_qty/max_weight/max_volume + destination_zone/create_held）
+    semantics:
+      meaning: 切任务规则
+    ui:
+      widget: textarea
+      fieldGroup: 切任务
+      fieldGroupPosition: 10
+
+  - id: remark
+    name: 备注
+    type: string
+    db_column: remark
+    nullable: true
+    max_length: 255
+    description: 备注
+    semantics:
+      meaning: 备注
+    ui:
+      widget: textarea
+      fieldGroup: 其他
+      fieldGroupPosition: 10
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    required: true
+    description: 创建时间
+    semantics:
+      meaning: 创建时间
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    nullable: true
+    description: 更新时间
+    semantics:
+      meaning: 更新时间
+
+indexes:
+  - name: uq_wave_templates_code
+    fields: [code]
+    unique: true
+    description: 模板编码唯一
+  - name: idx_wave_templates_org_status
+    fields: [org_id, status]
+    description: 按组织与状态取模板
+
+ui_view_config:
+  list:
+    columns:
+      - field: code
+        label: 模板编码
+        width: 150
+      - field: name
+        label: 模板名称
+        width: 200
+      - field: status
+        label: 状态
+        width: 100
+      - field: allocation_mode
+        label: 分配排序
+        width: 120
+  form:
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [code, name]
+          - fields: [org_id, status]
+      - title: 分配
+        columns:
+          - fields: [allocation_mode, is_prefer_full_hu, is_clear_location]
+          - fields: [min_remaining_shelf_life_days]
+      - title: 选单与切任务
+        columns:
+          - fields: [selection_rule_json]
+          - fields: [task_split_rule_json]
+      - title: 其他
+        columns:
+          - fields: [remark]
+  detail:
+    tabs:
+      - title: 概览
+        fields: [code, name, org_id, status, allocation_mode, is_prefer_full_hu,
+                 is_clear_location, min_remaining_shelf_life_days,
+                 selection_rule_json, task_split_rule_json, remark]
