@@ -118,6 +118,7 @@ def create_test_user(api_client, headers, username, password='pwd', email=None):
     
     data = {
         'username': username,
+        'display_name': username,  # [BMRD 2026-06-14] display_name 必填
         'password': password,
         'email': email
     }

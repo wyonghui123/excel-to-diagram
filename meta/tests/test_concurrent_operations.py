@@ -56,6 +56,7 @@ class TestConcurrentCreation:
         pre_check_resp = client.post('/api/v2/bo/user',
             data=json.dumps({
                 'username': f'precheck_{username}',
+                'display_name': f'precheck_{username}',
                 'password': 'test123',
                 'email': f'precheck_{username}@test.com'
             }),
@@ -70,6 +71,7 @@ class TestConcurrentCreation:
             try:
                 data = {
                     'username': username,
+                    'display_name': username,
                     'password': 'test123',
                     'email': f'{username}@test.com'
                 }
@@ -104,6 +106,7 @@ class TestConcurrentCreation:
         pre_check_resp = client.post('/api/v2/bo/user',
             data=json.dumps({
                 'username': f'precheck_{int(time.time())}',
+                'display_name': f'precheck_{int(time.time())}',
                 'password': 'test123',
                 'email': f'precheck_{int(time.time())}@test.com'
             }),
@@ -117,6 +120,7 @@ class TestConcurrentCreation:
             try:
                 data = {
                     'username': f'concurrent_user_{index}_{int(time.time() * 1000)}',
+                    'display_name': f'concurrent_user_{index}',
                     'password': 'test123',
                     'email': f'user{index}@test.com'
                 }
@@ -148,6 +152,7 @@ class TestConcurrentUpdate:
 
         create_data = {
             'username': username,
+            'display_name': username,
             'password': 'test123',
             'email': f'{username}@test.com'
         }
@@ -200,6 +205,7 @@ class TestConcurrentUpdate:
 
         create_data = {
             'username': username,
+            'display_name': username,
             'password': 'test123',
             'email': f'{username}@test.com'
         }
@@ -257,6 +263,7 @@ class TestConcurrentDelete:
 
         create_data = {
             'username': username,
+            'display_name': username,
             'password': 'test123',
             'email': f'{username}@test.com'
         }
@@ -311,6 +318,7 @@ class TestOptimisticLocking:
 
         create_data = {
             'username': username,
+            'display_name': username,
             'password': 'test123',
             'email': f'{username}@test.com'
         }
