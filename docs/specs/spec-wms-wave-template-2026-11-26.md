@@ -433,6 +433,7 @@ LEFO/数量/库位排序枚举、UOM 多级序列、自动/规则释放条件、
 
 > 把 §12.5（排序优先级）与 §12.7（候选集收敛）从蓝图细化到「文件与函数契约 + SQL + 测试矩阵」。
 > 结论先行：**候选集过滤口径可收敛（P2 落地）**；**排序不强行统一**（粒度/排序键差异不可消除，§12.7 已裁定），仅落地「物料级 `fefo` 可覆盖波次级 `fefo`」这一有限子集。
+> 头部产品研究已印证：见 [research-wave-sort-candidate-vendors-2026-11-27.md](file:///d:/filework/excel-to-diagram/docs/specs/research-wave-sort-candidate-vendors-2026-11-27.md)（SAP EWM 两层控制 + GR date/SLED 排序键分层；Fusion Material Status 状态开关）。
 
 ### 13.1 现状与缺口（已核实代码 2026-11-27）
 
