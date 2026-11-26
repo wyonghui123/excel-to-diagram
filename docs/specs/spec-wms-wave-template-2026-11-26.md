@@ -426,3 +426,123 @@ LEFO/数量/库位排序枚举、UOM 多级序列、自动/规则释放条件、
 **P3 触发条件**（不提前抽引擎）：第 3 个场景（如齐套发料）复用三能力薄编排；第 4 个场景且三处编排重复 >80%，才抽 `SupplyDemandMatchService`（输入需求行 + 供应源类型 + 规则 → 输出匹配结果）。
 
 **单一事实裁定**：候选批次列表唯一权威 = `batch_selection_service._candidate_rows`；聚合可用量唯一权威 = `stock_availability.available_qty`（语义不同，不互相替代）。
+
+---
+
+## 13. 排序统一与候选集收敛（细化落地契约，2026-11-27）
+
+> 把 §12.5（排序优先级）与 §12.7（候选集收敛）从蓝图细化到「文件与函数契约 + SQL + 测试矩阵」。
+> 结论先行：**候选集过滤口径可收敛（P2 落地）**；**排序不强行统一**（粒度/排序键差异不可消除，§12.7 已裁定），仅落地「物料级 `fefo` 可覆盖波次级 `fefo`」这一有限子集。
+
+### 13.1 现状与缺口（已核实代码 2026-11-27）
+
+| 入口 | 粒度 | 过滤口径 | 排序 |
+|---|---|---|---|
+| `StockAvailabilityService.eligible_batches` | 批次（GROUP BY bt.id） | `stock_status_policy` + `bt.status != closed` + 段 + `HAVING available>0` | 无（只返回候选） |
+| `BatchSelectionService._candidate_rows` | 批次（GROUP BY bt.id） | `stock_status_policy` + `bt.status != closed` + `rule_json.filters` + 段 + `HAVING available>0` | `_order_clause(rule_json.sort)`（DSL，`bt.` 前缀） |
+| `WaveAllocationService._candidate_balances` | 库位×批次（不聚合） | ⚠️ 硬编码 `b.stock_status='unrestricted'` 字面量；⚠️ 缺 `bt.status != closed`；⚠️ 缺 `bt.item_id/org_id` 校验 | `_order_clause(policy, has_received, prefer_full_hu, clear_location)`（硬编码 fefo/fifo/lifo） |
+
+**三个真实缺口**：
+1. `wave` 用 `'unrestricted'` 字面量，其余两处已走 `stock_status_policy`（过滤口径双轨）。
+2. `wave` 缺批次生命周期过滤（`bt.status != closed`），会选中关批批次。
+3. `wave` 排序未接入物料级 `batch_selection_policy.rule_json.sort`（§12.3 缺口）。
+
+### 13.2 候选集过滤口径统一（P2 落地）
+
+**目标**：`wave._candidate_balances` 收敛到与 `stock_availability` / `batch_selection` 同一过滤口径，消除 `'unrestricted'` 字面量与关批漏选。
+
+**做法**：在 `stock_availability_service.py` 新增一个**纯谓词构造函数**（不查库，只拼 WHERE 片段 + 参数），三处候选集复用同一谓词；`wave` 保留库位×批次粒度与库位分类过滤（`lc.is_pickable`），只替换「质量状态 + 批次生命周期 + 段」三块。
+
+```python
+# meta/services/stock_availability_service.py 新增（模块级函数，非方法）
+def pickable_balance_predicate(segment: Dict[str, Any], prefix: str = 'b.',
+                               allow_blocked: bool = False,
+                               batch_alias: str = 'bt') -> Tuple[str, List[Any]]:
+    """可用库存谓词 WHERE 片段（不含 org_id/item_id，由调用方追加）。
+
+    返回 (sql, params)，拼接顺序固定：
+      (a) 质量状态  {prefix}stock_status IN (<pickable>)   # stock_status_policy
+      (b) 段过滤    {prefix}stock_segment_type = ? AND 4 伙伴列 = ?
+      (c) 批次生命周期  {batch_alias}.status != 'closed'
+      (d) 批次归属  {batch_alias}.item_id = ? AND {batch_alias}.org_id = ?
+      (e) 可用量    ({prefix}qty_on_hand - {prefix}qty_reserved) > 0
+    """
+```
+
+`wave._candidate_balances` 改为：
+
+```python
+pred, pred_params = pickable_balance_predicate(
+    DEFAULT_SEGMENT, prefix='b.', allow_blocked=False, batch_alias='bt')
+where = ["b.org_id = ?", 'b.item_id = ?'] + [pred]
+params = [org_id, item_id] + pred_params
+# 保留 wave 专属：库位分类可拣过滤（lc.is_pickable）
+```
+
+**边界**：`wave` 的段过滤固定 `owned + 4 伙伴列 0`（`DEFAULT_SEGMENT`），与 `batch_selection._candidate_rows` 默认段一致；`wave` 仍不接 `rule_json.filters`（那是物料级策略过滤，P3 评估）。
+
+### 13.3 排序优先级（有限落地）
+
+**裁定**：排序**不强行统一**（§12.7）。`fifo/lifo` 依赖 `first_received_date`（`inventory_balances` 列），`batch_selection_policy.FIELD_KINDS` 白名单只认 `batches` 物理列，DSL 不支持；强行扩展 DSL 会让批次策略支持库存余额列，污染「策略只描述批次属性」的语义。因此：
+
+- **物料级覆盖仅限 `fefo`**（`expiry_date` 是 `batches` 列，DSL 可表达）。
+- `fifo/lifo` 保留 `wave._order_clause` 现有硬编码分支（`b.first_received_date`）。
+- 排序优先级：物料级 `fefo` 覆盖 > 波次级 `allocation_mode` 默认；`fifo/lifo` 无物料级覆盖。
+
+**落地**：`wave_allocation_service` 新增排序解析器，把主排序键从「波次级硬编码」抽象为「可替换的 sort spec」。
+
+```python
+# meta/services/wave_allocation_service.py 新增
+def _resolve_sort(self, item_id: int, org_id: int,
+                  allocation_mode: str) -> Optional[List[Dict[str, Any]]]:
+    """物料级 batch_selection_policy.rule_json.sort 覆盖波次级 fefo。
+
+    仅当：命中 active 策略（scope item → item_group → org，priority 升序）
+      AND rule_json.sort 全为 batches 列（FIELD_KINDS 白名单）
+      AND sort 等价于 fefo（expiry_date asc）
+      时返回 DSL sort（覆盖）；其余返回 None（回退波次级 _order_clause）。
+    """
+```
+
+`wave._order_clause` 改造（保留 fifo/lifo 分支，仅 fefo 主键可被 sort spec 替换）：
+
+```python
+@staticmethod
+def _order_clause(policy: str, has_received: bool,
+                  prefer_full_hu: bool = False, clear_location: bool = False,
+                  sort_spec: Optional[List[Dict[str, Any]]] = None) -> str:
+    # 主排序键：sort_spec（物料级 fefo DSL，bt.expiry_date）或波次级预定义
+    # tie-breaker / 修饰符不变：location_id, batch_id + prefer_full_hu/clear_location
+```
+
+**不落地**：`fifo/lifo` 的物料级覆盖、DSL 扩展 balances 列、`rule_json.filters` 接入波次分配——登记 P3（§12.4/§12.5 原缺口保留）。
+
+### 13.4 文件与函数契约汇总
+
+| 文件 | 改动 | 契约 |
+|---|---|---|
+| `meta/services/stock_availability_service.py` | 新增模块函数 `pickable_balance_predicate` | 见 §13.2；`stock_status_policy` 唯一入口，不写 `'unrestricted'` 字面量 |
+| `meta/services/wave_allocation_service.py` | `_candidate_balances` 改谓词；`_order_clause` 加 `sort_spec`；新增 `_resolve_sort` | 见 §13.2 / §13.3；`_resolve_sort` 返回 None 时行为与现状一致 |
+
+### 13.5 测试矩阵（P2 验收）
+
+| ID | 用例 | 断言 |
+|---|---|---|
+| WV-1 | 关批过滤 | 波次候选余额中存在 `batches.status='closed'` 的批 → `_candidate_balances` 不含该批（收敛前会漏入） |
+| WV-2 | 批次归属校验 | 余额 `batch_id` 指向 `item_id/org_id` 不符的批 → 排除 |
+| WV-3 | 质量状态策略 | `blocked` 余额不计入候选（`allow_blocked=False`）；`stock_status_policy` 数值与现状 `unrestricted` 等价（回归） |
+| WV-4 | 物料级 fefo 覆盖 | item 命中 active 策略（sort=expiry_date asc）→ 波次排序与现状 fefo 一致；断言 `_resolve_sort` 返回 DSL sort |
+| WV-5 | 无覆盖回退 | 无策略 / sort 非 fefo → `_resolve_sort` 返回 None，`fifo/lifo` 行为不变（回归 `test_wave_allocation_service.py`） |
+| WV-6 | 修饰符不回归 | `prefer_full_hu`（数量降序）/ `clear_location`（数量升序）仍在主排序后 tie-breaker 生效 |
+
+**回归基线**：`test_wave_allocation_service.py`（12 用例）、`test_stock_availability.py`（5）、`test_batch_selection_policy.py`（23）全绿；`schema_lint` 与 `sync_schema --check` 0 漂移（本细化**无 DDL**，纯服务层收敛）。
+
+### 13.6 验证命令（唯一入口）
+
+```
+python -m meta.tools.sync_schema --check --against snapshot   # 0 漂移
+python -m meta.tools.schema_lint
+python d:\filework\test.py --file meta/tests/service/test_wave_allocation_service.py
+python d:\filework\test.py --file meta/tests/service/test_stock_availability.py
+python d:\filework\test.py --file meta/tests/service/test_batch_selection_policy.py
+```
