@@ -102,7 +102,7 @@
 
 1. ✅ `meta/schemas/pack_spec.yaml` + `pack_spec_line.yaml`（主数据册）。
 2. ✅ 枚举 `pack_spec_status` = `draft / active / inactive`。
-3. ⏳ `wms_pack` 装箱服务（见 §5.1）。
+3. ✅ `wms_pack` 装箱服务（见 §5.1，已落地 2026-11-27：`WorkExecutionService._confirm_pack` + `v382` 迁 result_profile + `test_pack_spec_execution.py`）。
 
 ### 5.1 装箱服务设计（wms_pack 按 spec 装箱，P2）
 
@@ -137,5 +137,6 @@
 ## 7. 本阶段产出
 
 - [x] 头部产品研究：[research-pack-spec-vendors-2026-11-26.md](file:///d:/filework/excel-to-diagram/docs/specs/research-pack-spec-vendors-2026-11-26.md)。
-- [x] 本 spec（仅文档）：对象字段 / 权威分工 / 单一事实审视（SOT-E26 展开）/ 迁移位次。
-- **不建表、不写码、不 commit 代码**（本阶段，主数据册 P2）。
+- [x] 本 spec：对象字段 / 权威分工 / 单一事实审视（SOT-E26 展开）/ 迁移位次。
+- [x] 建表（2026-11-26）：`pack_spec.yaml` + `pack_spec_line.yaml`（schema_lint 全绿）。
+- [x] 装箱服务（2026-11-27）：`_confirm_pack` 按 spec 产出嵌套 `handling_unit` + `PACK_SPEC_UOM_MISMATCH` 告警 + 混装约束 + 测试（见 §5.1 / §6）。

@@ -758,7 +758,7 @@ C1 → C2 → C3 → C4 → C5 → C6 → D1–D6
 - **SOT-E23**：HU 跨库位 = 事务数量对 + 1 条 HU 事件；`handling_unit.location_id` 仅为物理位置投影。
 - **SOT-E24**：库存占用量唯一权威 = `inventory_reservation` 合计；`inventory_balance.qty_reserved` 只是投影（平台唯一写入口 `rebuild_reserved_qty`）。
 - **SOT-E25**：倒冲时点（P2）唯一权威 = 需求行 `flushing_principle`；`supply_type` 只决定推/拉，不定义时点。
-- **SOT-E26**：包装层级（P2）唯一权威 = `pack_spec_line`；`item_uom_conversions` 只做交易单位换算，二者不得互相推导。
+- **SOT-E26**：包装层级（P2）唯一权威 = `pack_spec_line`（层级×数量×容器）；混装约束唯一权威 = `pack_spec.mixing_constraint`（值变化即换箱）；`qty_per_parent`（装箱）≠ `uom_conversion.factor`（账务换算），二者不得互相推导，冲突时 `PACK_SPEC_UOM_MISMATCH` 告警不静默覆盖。
 - **SOT-E27**：三层幂等键不得复用——`task.origin_key`（创建）/ `client_token`（确认）/ `source_event_key`（过账）。
 - **SOT-E28**：交接的车牌/司机名/封条号是历史快照，只展示、不反查资源、不参与对账。
 - 配套负向约束：EX-32（禁止直接写 `inventory_balances`，含 `qty_reserved`）、EX-33（倒冲与手工领料共用幂等键，P2）、EX-34（包装层级不得由 UOM 换算推导，P2）。
