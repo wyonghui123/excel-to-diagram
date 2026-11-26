@@ -318,7 +318,7 @@
 | TS-5 | `strategy_sequence / putaway_rule / replenishment_policy` **无 YAML**；`work_area`、`location_class`、`work_area_locations` 已有 | `wave.strategy_sequence_id` 与上架/补货任务生成无策略源 | 不阻塞 A1–A9（弱引用可空）；B1 前确认归属册（主数据 P1） |
 | TS-6 | `production_task` 无 output 行；主数据 `work_definition_operation_output.output_type = product / co_product / by_product` 已有 | 流程行业「一批多品」无法报工 | D1 / D2 加「按 output 行报工」，不新建对象 |
 | TS-7 | 正面结论：`hu_transaction.action_type` 含 `move`；`resource` 有 `resource_kind` + `resource_role`；`case_type` 有 `source_object_types / stages / allowed_action_codes`；`items` 有 `batch_tracked / serial_tracked / require_on_receipt / require_on_issue`；`uom_conversion` 存在 | A8 HU 分流、A7 EX-29、B4 M8、XD-4 批次校验、`base_qty` 换算**均可直接落地** | 无需调研（记录以免重复） |
-| TS-8 | **序列号无执行落点**：`serial_number.yaml` 已有，但 `inventory_transaction` 无序列号列，`warehouse_task` 也无序列号明细；XD-4 却要求「收货/投料/发运必须携带批次 + 序列号」 | 序列号管理物料的移动/拣货无法确认（只有 HU 与批次） | 已定（研究 §2.8）：**② `inventory_transaction_serial(transaction_id, serial_id)` 明细 + `serial_number` 存当前状态**；HU 移动只跟随位置。若 P1 不做，必须在 profile 显式拒绝 `serial_tracked` 物料作业 |
+| TS-8 | **序列号无执行落点**：`serial_number.yaml` 已有，但 `inventory_transaction` 无序列号列，`warehouse_task` 也无序列号明细；XD-4 却要求「收货/投料/发运必须携带批次 + 序列号」 | 序列号管理物料的移动/拣货无法确认（只有 HU 与批次） | **已交付**（2026-11-26）：沿用平台 P6 口径（D5，数量账不加 `serial_id`），以 `serial_transactions.inventory_transaction_id` 作桥接，**不新建 `inventory_transaction_serial`**；A8 确认时 transfer_out/in 两行按 `(seq, 出/入腿)` 写入桥接，`serial_numbers.current_location_id` 保持当前态投影；冲销追加 `adjust`（桥接可空） |
 | TS-9 | **执行侧输入契约未定义**：物料/库位/HU/批次/序列号的扫码校验只在服务层 EX-05/06 体现，移动端提交载荷（扫码顺序、必扫项、离线重放）无定义 | 前端与移动端无法按统一契约实现；离线重放易绕开 EX-15 | **已交付**（2026-11-26）：[确认载荷契约](file:///d:/filework/excel-to-diagram/docs/specs/spec-wms-confirm-payload-contract-2026-11-26.md)（字段 + 必填 + 幂等 token + 离线队列 + 扫码顺序）；打印/标签、事件推送登记为 P3 |
 
 ---
@@ -647,7 +647,7 @@ POST /api/tasks/{task_id}/confirm
 | 2 | 波次发布超量校验（S4）与 `allocate` | B1 波次服务 | P1.5 |
 | 3 | 非移动类结果落点（pack / count / inspection / acceptance / VAS） | B3 | P1.5 / P2（`STS_*`） |
 | 4 | M6「按仓启用」：当前仅全局开关 | 配置层（租户/仓级） | **已交付**：控制参数 `wms_work_execution_enabled` + org 维度；全局关闭优先 |
-| 5 | 批次与预留/WT 快照一致性、`inventory_transaction_serial` 明细 | 批次台账 | P1 |
+| 5 | 批次与预留/WT 快照一致性、`inventory_transaction_serial` 明细 | 批次台账 | **已交付**（2026-11-26）：序列明细改用 `serial_transactions.inventory_transaction_id` 桥接（P6 D5），A8 确认时按 seq 出/入腿写入；不新增 `inventory_transaction_serial` 表 |
 | 6 | WT 创建时的 UOM 换算与预留单位核对（EX-15 配套） | B2 创建服务 | P1.5 |
 | 7 | A13 回链校验（`wms_count` / `wms_inspection` 的 `doc_ref`） | B2 创建服务 | P1.5 |
 | 8 | 异常开案/动作执行器过账（B4） | B4 | P1.5 |

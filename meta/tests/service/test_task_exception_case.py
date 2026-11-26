@@ -263,6 +263,20 @@ def test_a8_move_serial_ledger_and_location():
         'SELECT current_location_id FROM serial_numbers ORDER BY id')]
     assert locations == [TO_LOCATION_ID, TO_LOCATION_ID]
     assert serial_txn_count(conn, EXCEPTION_TASK_ID) == 4
+    # TS-8：序列事件必须桥接到本次数量分录（出腿 -> MOVE_OUT，入腿 -> MOVE_IN）
+    bridged = conn.execute(
+        'SELECT COUNT(*) FROM serial_transactions WHERE doc_type = ? '
+        'AND doc_id = ? AND inventory_transaction_id IS NOT NULL',
+        ['warehouse_task', EXCEPTION_TASK_ID]).fetchone()[0]
+    assert bridged == 4
+    mismatched = conn.execute(
+        'SELECT COUNT(*) FROM serial_transactions t '
+        'JOIN inventory_transactions i ON i.id = t.inventory_transaction_id '
+        'WHERE t.doc_type = ? AND t.doc_id = ? '
+        "AND ((t.txn_type = 'transfer_out' AND i.source_line_id % 10 <> 1) "
+        "OR (t.txn_type = 'transfer_in' AND i.source_line_id % 10 <> 2))",
+        ['warehouse_task', EXCEPTION_TASK_ID]).fetchone()[0]
+    assert mismatched == 0
 
     replay = _confirm(ds, 'tok-serial', lines=SERIAL_LINES)
     assert replay['idempotent_replay'] is True

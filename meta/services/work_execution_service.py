@@ -199,7 +199,8 @@ class WorkExecutionService:
         txn_ids: List[Any] = []
         if plan and wt is not None:
             txn_ids = self._post_move_pair(task, wt, lines, client_token, actor)
-            self._write_serial_moves(wt, serial_moves, task, actor)
+            self._write_serial_moves(wt, serial_moves, task, actor,
+                                     event_key=client_token)
         else:
             handler = RESULT_LANDING.get(result_profile)
             if handler:
@@ -1464,13 +1465,20 @@ class WorkExecutionService:
     def _write_serial_moves(self, wt: Dict[str, Any],
                             serial_moves: List[Dict[str, Any]],
                             task: Dict[str, Any],
-                            actor: Optional[str]) -> None:
-        """移动成功登记序列台账：主档改位置 + transfer_out / transfer_in 两行。"""
+                            actor: Optional[str],
+                            event_key: Optional[str] = None) -> None:
+        """移动成功登记序列台账：主档改位置 + transfer_out / transfer_in 两行。
+
+        TS-8：两行事件按 `(seq, 出/入腿)` 桥接本次确认的数量分录
+        （`serial_transactions.inventory_transaction_id`），保证序列事件可回溯到
+        `inventory_transactions`；纯状态变更仍为空。
+        """
         if not serial_moves or not self._table_exists('serial_transactions'):
             return
         from_location = wt.get('from_location_id')
         to_location = wt.get('to_location_id')
         task_id = task.get('id')
+        txn_by_line = self._exec_txn_by_line(task_id, event_key)
         now = _now()
         for item in serial_moves:
             serial_id = item.get('serial_id')
@@ -1488,19 +1496,44 @@ class WorkExecutionService:
             for txn_type, loc_from, loc_to in (
                     ('transfer_out', from_location, None),
                     ('transfer_in', None, to_location)):
+                inv_txn_id = (txn_by_line.get(line_id) or {}).get(
+                    'out' if txn_type == 'transfer_out' else 'in')
                 self.ds.execute(
                     'INSERT INTO serial_transactions (serial_id, txn_type, '
-                    'txn_date, location_from_id, location_to_id, '
-                    'batch_from_id, batch_to_id, usage_from, usage_to, '
-                    'quality_from, quality_to, doc_type, doc_id, line_id, '
-                    'remark, created_by, created_at) '
-                    'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-                    [serial_id, txn_type, now, loc_from, loc_to,
+                    'inventory_transaction_id, txn_date, location_from_id, '
+                    'location_to_id, batch_from_id, batch_to_id, usage_from, '
+                    'usage_to, quality_from, quality_to, doc_type, doc_id, '
+                    'line_id, remark, created_by, created_at) '
+                    'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                    [serial_id, txn_type, inv_txn_id, now, loc_from, loc_to,
                      item.get('batch_id'), item.get('batch_id'),
                      item.get('usage_status'), item.get('usage_status'),
                      item.get('quality_status'), item.get('quality_status'),
                      EXEC_DOC_TYPE, task_id, line_id,
                      'task confirm %s' % task_id, actor, now])
+
+    def _exec_txn_by_line(self, task_id: Any,
+                          event_key: Optional[str]) -> Dict[Any, Dict[str, Any]]:
+        """按确认事件键取本次分录，返回 {seq: {'out': txn_id, 'in': txn_id}}。
+
+        `source_line_id` 口径由 `_post_move_pair` 固定为 `seq*10+1/2`，
+        据此还原行号与出/入腿，不依赖事务类型字典是否可查。
+        """
+        if _blank(event_key) or not self._table_exists('inventory_transactions'):
+            return {}
+        rows = self.ds.query(
+            'SELECT id, source_line_id FROM inventory_transactions '
+            'WHERE source_doc_type = ? AND source_doc_id = ? '
+            'AND source_event_key = ? AND reversal_of_transaction_id IS NULL',
+            [EXEC_DOC_TYPE, task_id, event_key])
+        mapping: Dict[Any, Dict[str, Any]] = {}
+        for row in rows:
+            try:
+                seq, leg = divmod(int(row.get('source_line_id') or 0), 10)
+            except (TypeError, ValueError):
+                continue
+            mapping.setdefault(seq, {})['out' if leg == 1 else 'in'] = row.get('id')
+        return mapping
 
     def _reverse_serial_moves(self, task_id: Any) -> int:
         """任务冲销：序列主档位置回退 + 追加 adjust 反向事件（不删原记录）。"""
