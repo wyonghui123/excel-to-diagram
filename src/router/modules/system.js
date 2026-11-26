@@ -51,6 +51,15 @@ export default [
     meta: { title: '任务管理', requiresAuth: true, requiresAdmin: true }
   },
   {
+    // [A15 2026-11-26] 作业任务看板（task_kind 非空；只读聚合）。
+    //   非 admin 可访问：权限门禁走 task:read（后端菜单 required_permissions），
+    //   行级可见性由 /api/v1/task-board 服务端裁决。
+    path: '/task-board',
+    name: 'task-board',
+    component: () => import('@/views/TaskBoard/TaskBoard.vue'),
+    meta: { title: '作业任务看板', requiresAuth: true }
+  },
+  {
     // 平台运维作业：进程内调度器状态 + 手动触发（只读/触发页，page_type=custom_page）
     path: '/system/platform-ops-jobs',
     name: 'platform-ops-jobs',

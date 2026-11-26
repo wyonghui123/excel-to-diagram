@@ -194,6 +194,7 @@ from meta.api.task_assign_api import task_assign_bp   # [M4-1 2026-11-15] 任务
 from meta.api.task_participation_api import task_participation_bp   # [M4-2 2026-11-15] 加签/参与进度
 from meta.api.task_delegation_api import task_delegation_bp   # [M4-3 2026-11-15] 任务委托 CRUD
 from meta.api.task_decision_api import task_decision_bp   # [B3 2026-10-03] 审批决策提交入口
+from meta.api.task_board_api import task_board_bp   # [A15 2026-11-26] 作业层任务看板（只读聚合）
 from meta.core.platform_modules import is_module_enabled   # [roadmap v1.32.0 §6.2.4] 平台模块部署级启停
 from meta.api.key_template_api import key_template_bp, set_engine as set_kt_engine
 from meta.api.test_api import test_bp
@@ -1283,6 +1284,8 @@ def create_app(db_path=None):
         app.register_blueprint(task_decision_bp)
         # [C 组编排完整 2026-10-14] 编排只读聚合（调度 tab 数据源），随 tasks 门控
         app.register_blueprint(workflow_bp)
+        # [A15 2026-11-26] 作业层任务看板（只读聚合；随 tasks 门控）
+        app.register_blueprint(task_board_bp)
     else:
         logging.getLogger(__name__).info(
             "[PlatformModules] tasks 已禁用 (DISABLED_PLATFORM_MODULES) "

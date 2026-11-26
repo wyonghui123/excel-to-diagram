@@ -897,6 +897,26 @@ def init_menu_permissions(db_path):
             })
         },
         {
+            # [A15 2026-11-26] 作业任务看板 —— task.yaml skip_generic_api 的独立前端页。
+            #   page_type=custom_page（非元模型 object_list）；权限门禁走 task:read，
+            #   行级可见性由 /api/v1/task-board 服务端裁决。
+            'menu_code': 'task-board',
+            'menu_name': '作业任务看板',
+            'menu_path': '/task-board',
+            'icon': 'List',
+            'color': '#10b981',
+            'sort_order': 3,
+            'parent_menu': 'warehouse-execution',
+            'page_type': 'custom_page',
+            'primary_object_type': '',
+            'object_types': json.dumps([]),
+            'bo_bindings': json.dumps([]),
+            'required_permissions': json.dumps(['task:read']),
+            'description': '作业任务看板：按 task_kind 归集待办并展示物理事实',
+            'show_in_sidebar': 1,
+            'data_permission_hint': json.dumps({})
+        },
+        {
             # [ASSET-P0-8a T12 2026-11-23] 设备台账 —— 资产域设备主数据入口。
             #   生命周期按钮（安装/拆卸/投运/资本化/冲销/退役）由
             #   equipment.yaml 的 detail.actions 声明，动作实现走 action_runtime。
