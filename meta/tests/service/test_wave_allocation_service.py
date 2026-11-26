@@ -212,3 +212,16 @@ def test_batchless_balance_filled_by_policy():
     assert rows
     assert rows[0][0] == BATCH_EARLY_ID
     assert float(rows[0][1]) == pytest.approx(10.0)
+
+
+def test_order_clause_modifiers():
+    """13. 分配修饰符：prefer_full_hu 取大、clear_location 取小（§12.5）。"""
+    # 整托优先 = 数量降序（等价 SAP 大数量优先）
+    sql = WaveAllocationService._order_clause('fefo', True, prefer_full_hu=True)
+    assert '(b.qty_on_hand - b.qty_reserved) DESC' in sql
+    # 清空库位优先 = 数量升序（先清小库位，等价 D365/EWM 清空策略）
+    sql = WaveAllocationService._order_clause('fefo', True, clear_location=True)
+    assert '(b.qty_on_hand - b.qty_reserved) ASC' in sql
+    # 默认无修饰符
+    sql = WaveAllocationService._order_clause('fefo', True)
+    assert 'qty_on_hand - b.qty_reserved' not in sql

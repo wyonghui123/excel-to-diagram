@@ -155,6 +155,7 @@
 - [x] 波次模板归 P2；届时独立 `wave_template` 对象，**不复用** `task_template`。
 - [x] A11「删除 `wave.wave_template_id`」与本条是同一处改动，**不另立任务**。
 - [x] **P2 细化已产出**（仅文档，不建表不写码）：见 [spec-wms-wave-template-2026-11-26.md](file:///d:/filework/excel-to-diagram/docs/specs/spec-wms-wave-template-2026-11-26.md)——对象字段 / 模板→实例快照 / 保质期窗口（P3-5）/ 三段式 / 与 `task_template` 边界 / 迁移位次。
+- [x] **已建表（2026-11-26）**：`wave_template.yaml` + `wave.yaml` 快照 6 列 + `WaveTemplateService.create_wave_from_template`（快照建 wave）+ `allocate_wave` 读 `allocation_mode` 快照（移除 payload.policy）。**剩余**：① 选单（`selection_rule_json` → 自动生成 wave_line）；② `allocate` 消费 `is_prefer_full_hu/is_clear_location`（现只读 allocation_mode）；③ 保质期窗口过滤（P3）。
 
 **验收**：`Grep wave_template`（`meta/` + `docs/`）0 处声明引用；schema_lint 的 value_help 目标存在性校验 0 违规。
 

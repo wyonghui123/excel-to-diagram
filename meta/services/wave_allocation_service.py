@@ -96,6 +96,9 @@ class WaveAllocationService:
                 WAVE_STATUS_INVALID, '波次 %s 处于 %s，不可分配'
                 % (wave.get('id'), wave.get('status')),
                 {'wave_id': wave.get('id'), 'status': wave.get('status')})
+        # [P2] 分配修饰符快照：整托优先（大数量优先）/ 清空库位优先
+        prefer_full_hu = bool(wave.get('is_prefer_full_hu'))
+        clear_location = bool(wave.get('is_clear_location'))
         org_id = _to_int(wave.get('org_id'))
         if not org_id:
             raise InventoryError(
@@ -114,7 +117,8 @@ class WaveAllocationService:
         with self.ds.transaction():
             for line in self._load_lines(wave.get('id')):
                 results.append(self._allocate_line(
-                    wave, line, org_id, to_location_id, policy, actor))
+                    wave, line, org_id, to_location_id, policy,
+                    prefer_full_hu, clear_location, actor))
 
         created_tasks = sum(item['created_tasks'] for item in results)
         allocated = round(sum(item['allocated_now'] for item in results), 6)
@@ -133,6 +137,7 @@ class WaveAllocationService:
     # ------------------------------------------------------------------
     def _allocate_line(self, wave: Dict[str, Any], line: Dict[str, Any],
                        org_id: int, to_location_id: int, policy: str,
+                       prefer_full_hu: bool, clear_location: bool,
                        actor: Optional[str]) -> Dict[str, Any]:
         line_id = _to_int(line.get('id'))
         requested = _num(line.get('qty_requested'))
@@ -161,7 +166,8 @@ class WaveAllocationService:
                 {'wave_line_id': line_id, 'item_id': item_id})
 
         allocated_now = 0.0
-        for candidate in self._candidate_balances(org_id, item_id, policy):
+        for candidate in self._candidate_balances(
+                org_id, item_id, policy, prefer_full_hu, clear_location):
             if remaining <= 1e-9:
                 break
             available = (_num(candidate.get('qty_on_hand'))
@@ -301,7 +307,9 @@ class WaveAllocationService:
     # 选货
     # ------------------------------------------------------------------
     def _candidate_balances(self, org_id: int, item_id: int,
-                            policy: str) -> List[Dict[str, Any]]:
+                            policy: str, prefer_full_hu: bool = False,
+                            clear_location: bool = False
+                            ) -> List[Dict[str, Any]]:
         """按策略取可拣余额；只读，不写。"""
         select = ['b.location_id', 'b.batch_id', 'b.stock_status',
                   'b.qty_on_hand', 'b.qty_reserved']
@@ -324,28 +332,39 @@ class WaveAllocationService:
             if self._has_column('location_classes', 'is_pickable'):
                 where.append('(lc.id IS NULL OR lc.is_pickable = 1)')
 
-        order = self._order_clause(policy, has_received)
+        order = self._order_clause(policy, has_received,
+                                   prefer_full_hu, clear_location)
         sql = ('SELECT %s FROM inventory_balances b %s WHERE %s ORDER BY %s'
                % (', '.join(select), ' '.join(joins), ' AND '.join(where),
                   order))
         return self.ds.query(sql, [org_id, item_id])
 
     @staticmethod
-    def _order_clause(policy: str, has_received: bool) -> str:
+    def _order_clause(policy: str, has_received: bool,
+                      prefer_full_hu: bool = False,
+                      clear_location: bool = False) -> str:
         expiry_null = 'CASE WHEN bt.expiry_date IS NULL THEN 1 ELSE 0 END'
         received_null = ('CASE WHEN b.first_received_date IS NULL '
                          'THEN 1 ELSE 0 END')
         tail = 'b.location_id, b.batch_id'
         if policy == 'fifo' and has_received:
-            return '%s, b.first_received_date, %s, bt.expiry_date, %s' % (
-                received_null, expiry_null, tail)
-        if policy == 'lifo' and has_received:
-            return '%s, b.first_received_date DESC, %s' % (
-                received_null, tail)
-        if has_received:
-            return '%s, bt.expiry_date, %s, b.first_received_date, %s' % (
-                expiry_null, received_null, tail)
-        return '%s, bt.expiry_date, %s' % (expiry_null, tail)
+            primary = '%s, b.first_received_date, %s, bt.expiry_date' % (
+                received_null, expiry_null)
+        elif policy == 'lifo' and has_received:
+            primary = '%s, b.first_received_date DESC' % received_null
+        elif has_received:
+            primary = '%s, bt.expiry_date, %s, b.first_received_date' % (
+                expiry_null, received_null)
+        else:
+            primary = '%s, bt.expiry_date' % expiry_null
+
+        # 分配修饰符（主排序后的 tie-breaker；prefer_full_hu 取大，clear_location 取小）
+        modifier = ''
+        if prefer_full_hu:
+            modifier = ', (b.qty_on_hand - b.qty_reserved) DESC'
+        elif clear_location:
+            modifier = ', (b.qty_on_hand - b.qty_reserved) ASC'
+        return '%s%s, %s' % (primary, modifier, tail)
 
     # ------------------------------------------------------------------
     # 读取 / 工具
