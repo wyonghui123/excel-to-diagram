@@ -557,7 +557,7 @@ NON_MOVE_TABLES = (
 #:  allowed_doc_ref_types, allowed_group_types, result_profile, phase, enabled)
 NON_MOVE_PROFILES = (
     ('wms_pack', '包装', 'process', 0, 'none', 'any',
-     'delivery_line', 'pick_batch', 'none', 'P1', 1),
+     'delivery_line', 'pick_batch', 'pack', 'P1', 1),
     ('wms_inspection', '检验', 'verify', 0, 'status_pair', 'any',
      'inspection', 'count_batch', 'measurement', 'P1', 1),
     ('wms_count', '盘点', 'verify', 0, 'adjust', 'any',
@@ -641,14 +641,16 @@ def build_non_move_db():
 
 
 def add_non_move_task(conn, kind, task_id, doc_ref_type=None,
-                      doc_ref_id=None, title=None, status='ready'):
+                      doc_ref_id=None, title=None, status='ready',
+                      inputs=None):
     """建一条非移动类任务（不建 warehouse_task，EX-13 正向）。"""
     conn.execute(
         'INSERT INTO tasks (id, title, type, status, executor_type, task_kind, '
-        'doc_ref_type, doc_ref_id, origin_key, created_at) '
-        "VALUES (?, ?, 'story', ?, 'human', ?, ?, ?, ?, datetime('now'))",
+        'doc_ref_type, doc_ref_id, origin_key, inputs, created_at) '
+        "VALUES (?, ?, 'story', ?, 'human', ?, ?, ?, ?, ?, datetime('now'))",
         [task_id, title or '%s 任务' % kind, status, kind, doc_ref_type,
-         doc_ref_id, '%s:%s' % (kind, task_id)])
+         doc_ref_id, '%s:%s' % (kind, task_id),
+         json.dumps(inputs, ensure_ascii=False) if inputs else None])
     conn.commit()
     return task_id
 
@@ -751,6 +753,77 @@ def add_item(conn, item_id, base_uom=UOM_ID):
         [item_id, 'ITEM%s' % item_id, '物料%s' % item_id, base_uom])
     conn.commit()
     return item_id
+
+
+# ----------------------------------------------------------------------
+# pack_spec 装箱夹具（B5 主数据册 P2）
+# ----------------------------------------------------------------------
+PACK_TABLES = ('pack_specs', 'pack_spec_lines', 'container_types',
+               'handling_units', 'handling_unit_items', 'hu_transactions')
+
+
+def add_pack_tables(conn):
+    """建 pack_spec / container_type / HU 相关表（装箱确认需要）。"""
+    create_tables(conn, list(PACK_TABLES))
+    conn.commit()
+
+
+def add_container_type(conn, ct_id, category='carton', code=None):
+    """补一个容器类型（category 与 hu_type 同值域，MD-22）。"""
+    conn.execute(
+        'INSERT OR IGNORE INTO container_types (id, code, name, category, '
+        "status, created_at) VALUES (?, ?, ?, ?, 'active', datetime('now'))",
+        [ct_id, code or 'CT%s' % ct_id, '容器%s' % ct_id, category])
+    conn.commit()
+    return ct_id
+
+
+def add_pack_spec(conn, spec_id, lines, mixing_constraint=None, code=None,
+                  status='active'):
+    """建包装规格头 + 层级行。
+
+    lines: [(level, parent_level, container_type_id, uom_id, qty_per_parent)]。
+    """
+    conn.execute(
+        'INSERT INTO pack_specs (id, code, name, status, mixing_constraint, '
+        "created_at) VALUES (?, ?, ?, ?, ?, datetime('now'))",
+        [spec_id, code or 'PKG%s' % spec_id, '包装规格%s' % spec_id, status,
+         json.dumps(mixing_constraint, ensure_ascii=False)
+         if mixing_constraint else None])
+    for level, parent_level, container_type_id, uom_id, qty_per_parent in lines:
+        conn.execute(
+            'INSERT INTO pack_spec_lines (pack_spec_id, level, parent_level, '
+            'container_type_id, uom_id, qty_per_parent, created_at) '
+            "VALUES (?, ?, ?, ?, ?, ?, datetime('now'))",
+            [spec_id, level, parent_level, container_type_id, uom_id,
+             qty_per_parent])
+    conn.commit()
+    return spec_id
+
+
+def ensure_uom_group_column(conn):
+    """给精简 uoms 表补 uom_group_id 列（v104 两层模型，冲突告警用）。"""
+    if 'uom_group_id' not in [row[1] for row in conn.execute(
+            'PRAGMA table_info(uoms)')]:
+        conn.execute('ALTER TABLE uoms ADD COLUMN uom_group_id INTEGER')
+    conn.commit()
+
+
+def add_uom_conversion_mismatch(conn, base_uom_id=UOM_ID, pack_uom_id=31,
+                                group_id=1, factor=10.0):
+    """为「几件一箱」冲突告警铺底：uoms 补 uom_group_id + uom_conversions。"""
+    ensure_uom_group_column(conn)
+    conn.execute(
+        'INSERT OR IGNORE INTO uoms (id, code, name, status) '
+        "VALUES (?, 'CASE', '箱', 'active')", [pack_uom_id])
+    conn.execute('UPDATE uoms SET uom_group_id = ? WHERE id IN (?, ?)',
+                 [group_id, base_uom_id, pack_uom_id])
+    create_tables(conn, ['uom_conversions'])
+    conn.execute(
+        'INSERT OR IGNORE INTO uom_conversions (uom_group_id, uom_id, factor) '
+        'VALUES (?, ?, ?)', [group_id, pack_uom_id, factor])
+    conn.commit()
+    return pack_uom_id
 
 
 # ----------------------------------------------------------------------

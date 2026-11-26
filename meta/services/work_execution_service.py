@@ -23,6 +23,8 @@
   · 无事务的确认必须留结果行（§0-4「每次确认产生事务或结果行」）。
 """
 import json
+import logging
+import math
 import uuid
 from datetime import datetime
 from typing import Any, Dict, Iterable, List, Optional
@@ -33,6 +35,8 @@ from meta.services.inventory_guard_service import InventoryError
 from meta.services.inventory_posting_service import InventoryPostingService
 from meta.services.operation_status_projection import (
     operation_ids_for_row, recompute)
+
+logger = logging.getLogger(__name__)
 
 EXEC_DOC_TYPE = 'warehouse_task'
 FEATURE_FLAG = 'ENABLE_WMS_WORK_EXECUTION'
@@ -63,6 +67,7 @@ RESULT_LANDING = {
     'acceptance_result': '_confirm_acceptance',
     'operation_qty': '_confirm_vas',
     'service_result': '_confirm_service_visit',
+    'pack': '_confirm_pack',
 }
 
 #: 验收结论落点：doc_ref_type -> (表, 结论列, 备注列, 时间列)
@@ -896,6 +901,198 @@ class WorkExecutionService:
             raise InventoryError('INV_POSTING_DISABLED', '库存过账开关已关闭，无法确认',
                                  {'task_id': task_id})
         return [txn['id'] for txn in result.get('transactions') or []]
+
+    def _confirm_pack(self, task: Dict[str, Any], task_id: Any,
+                      payload: Dict[str, Any], lines: List[Dict[str, Any]],
+                      client_token: str,
+                      actor: Optional[str]) -> List[Any]:
+        """包装作业：按 pack_spec 装箱产出嵌套 handling_unit（无数量事务）。
+
+        `task.inputs.pack_spec_id` 引用 `pack_spec`（SOT-E4 配置引用）；空 = 无装箱，
+        保持既有 `none` 行为（只写结果行）。数量来自确认行（wms_pack 无 warehouse_task）。
+        """
+        inputs = self._task_inputs(task)
+        pack_spec_id = inputs.get('pack_spec_id')
+        if _blank(pack_spec_id):
+            return []
+
+        spec_lines = self._load_pack_spec_lines(pack_spec_id)
+        if not spec_lines:
+            raise InventoryError(
+                'PACK_SPEC_EMPTY', '包装规格无层级行',
+                {'pack_spec_id': pack_spec_id})
+
+        # 混装约束：按约束字段值分组，值变化即换箱（D365 mixing constraints）
+        mixing_fields = self._mixing_fields(pack_spec_id)
+        groups = (self._group_lines_by_mixing(lines, mixing_fields)
+                  if mixing_fields else [lines])
+
+        org_id = self._pack_org_id(payload, lines)
+        location_id = payload.get('location_id') or (
+            lines[0].get('location_id') if lines else None)
+
+        # 账务换算与装箱数量冲突告警（SOT-E26：不静默覆盖）
+        self._warn_pack_uom_mismatch(spec_lines)
+
+        hu_service = HandlingUnitService(self.ds)
+        hu_ids: List[int] = []
+        for group_lines in groups:
+            qty = self._lines_qty(group_lines)
+            hu_ids.extend(self._build_nested_hus(
+                hu_service, spec_lines, qty, org_id, location_id,
+                task_id, pack_spec_id))
+        logger.info('[pack] task=%s spec=%s qty=%s hus=%s',
+                    task_id, pack_spec_id, self._lines_qty(lines), len(hu_ids))
+        return []  # 无数量事务；结果行由确认入口统一写
+
+    def _task_inputs(self, task: Dict[str, Any]) -> Dict[str, Any]:
+        inputs = task.get('inputs')
+        if isinstance(inputs, str):
+            try:
+                inputs = json.loads(inputs or '{}')
+            except (ValueError, TypeError):
+                inputs = {}
+        return inputs if isinstance(inputs, dict) else {}
+
+    def _load_pack_spec_lines(self, pack_spec_id: Any) -> List[Dict[str, Any]]:
+        if not self._table_exists('pack_spec_lines'):
+            raise InventoryError(
+                'PACK_SPEC_NOT_FOUND', '包装规格不存在',
+                {'pack_spec_id': pack_spec_id})
+        return self.ds.query(
+            'SELECT * FROM pack_spec_lines WHERE pack_spec_id = ? '
+            'ORDER BY level', [pack_spec_id])
+
+    def _mixing_fields(self, pack_spec_id: Any) -> List[str]:
+        if not self._table_exists('pack_specs'):
+            return []
+        rows = self.ds.query(
+            'SELECT mixing_constraint FROM pack_specs WHERE id = ?',
+            [pack_spec_id])
+        if not rows:
+            return []
+        raw = rows[0].get('mixing_constraint')
+        if isinstance(raw, str):
+            try:
+                raw = json.loads(raw or '[]')
+            except (ValueError, TypeError):
+                raw = []
+        return [str(field) for field in (raw or []) if str(field)]
+
+    def _group_lines_by_mixing(self, lines: List[Dict[str, Any]],
+                               fields: List[str]) -> List[List[Dict[str, Any]]]:
+        groups: Dict[tuple, List[Dict[str, Any]]] = {}
+        for line in lines:
+            key = tuple(line.get(field) for field in fields)
+            groups.setdefault(key, []).append(line)
+        return list(groups.values())
+
+    def _pack_org_id(self, payload: Dict[str, Any],
+                     lines: List[Dict[str, Any]]) -> Any:
+        org_id = payload.get('org_id') or (lines[0].get('org_id') if lines else None)
+        if _blank(org_id):
+            location_id = payload.get('location_id') or (
+                lines[0].get('location_id') if lines else None)
+            org_id = self._resolve_org(location_id)
+        if _blank(org_id):
+            raise InventoryError(
+                'TASK_ORG_REQUIRED', '无法确定包装组织',
+                {'payload_org_id': payload.get('org_id')})
+        return org_id
+
+    def _build_nested_hus(self, hu_service: HandlingUnitService,
+                          spec_lines: List[Dict[str, Any]], qty: float,
+                          org_id: Any, location_id: Any, task_id: Any,
+                          pack_spec_id: Any) -> List[int]:
+        """按层级自外向内建嵌套 HU；每层容器数 = ceil(qty / Π qty_per_parent[2..k])。"""
+        by_level = {int(line['level']): line for line in spec_lines}
+        container_levels = sorted(
+            [lv for lv in by_level if lv >= 2], reverse=True)
+        if not container_levels:
+            return []
+
+        cumulative = 1.0
+        counts: Dict[int, int] = {}
+        for lv in sorted(container_levels):
+            cumulative *= float(by_level[lv].get('qty_per_parent') or 1)
+            counts[lv] = int(math.ceil(qty / cumulative))
+
+        token = uuid.uuid4().hex[:8]
+        hu_by_level: Dict[int, List[int]] = {}
+        for lv in container_levels:
+            line = by_level[lv]
+            container_type_id = line.get('container_type_id')
+            hu_type = self._pack_hu_type(container_type_id)
+            parent_ids = hu_by_level.get(lv + 1, [])
+            per_parent = None
+            if (lv + 1) in by_level and parent_ids:
+                per_parent = int(float(by_level[lv + 1].get('qty_per_parent') or 1))
+            created: List[int] = []
+            for index in range(counts[lv]):
+                parent_id = (parent_ids[index // per_parent]
+                             if per_parent and parent_ids else None)
+                hu = hu_service.create_hu({
+                    'hu_no': 'PKG%s-L%d-%d-%s' % (pack_spec_id, lv, index, token),
+                    'hu_type': hu_type,
+                    'container_type_id': container_type_id,
+                    'org_id': org_id,
+                    'location_id': location_id,
+                    'parent_hu_id': parent_id,
+                    'remark': 'pack spec %s task %s' % (pack_spec_id, task_id),
+                })
+                created.append(hu['id'])
+            hu_by_level[lv] = created
+        # 返回全部创建的 HU id（自内向外，便于断言层级）
+        return [hu_id for lv in sorted(container_levels)
+                for hu_id in hu_by_level[lv]]
+
+    def _pack_hu_type(self, container_type_id: Any) -> str:
+        """容器类型 category 即 hu_type（同值域，MD-22）；缺失回退 carton。"""
+        if _blank(container_type_id) or not self._table_exists('container_types'):
+            return 'carton'
+        rows = self.ds.query(
+            'SELECT category FROM container_types WHERE id = ?',
+            [container_type_id])
+        if rows and not _blank(rows[0].get('category')):
+            return rows[0]['category']
+        return 'carton'
+
+    def _warn_pack_uom_mismatch(self, spec_lines: List[Dict[str, Any]]) -> None:
+        """SOT-E26：装箱 qty_per_parent 与账务 uom_conversion.factor 冲突时告警。
+
+        只校验首层容器（level 2）的「几件一箱」关系；告警不阻断装箱。
+        """
+        if not self._table_exists('uom_conversions') \
+                or not self._table_exists('uoms') \
+                or not self._column_exists('uoms', 'uom_group_id'):
+            return
+        level1 = next((line for line in spec_lines if int(line['level']) == 1),
+                      None)
+        level2 = next((line for line in spec_lines if int(line['level']) == 2),
+                      None)
+        if not level1 or not level2:
+            return
+        base_uom_id = level1.get('uom_id')
+        pack_uom_id = level2.get('uom_id')
+        qty_per_parent = float(level2.get('qty_per_parent') or 0)
+        if _blank(base_uom_id) or _blank(pack_uom_id):
+            return
+        group_rows = self.ds.query(
+            'SELECT uom_group_id FROM uoms WHERE id = ?', [base_uom_id])
+        if not group_rows or _blank(group_rows[0].get('uom_group_id')):
+            return
+        group_id = group_rows[0]['uom_group_id']
+        conv = self.ds.query(
+            'SELECT factor FROM uom_conversions WHERE uom_group_id = ? '
+            'AND uom_id = ?', [group_id, pack_uom_id])
+        if not conv:
+            return
+        factor = float(conv[0].get('factor') or 0)
+        if factor and abs(factor - qty_per_parent) > 1e-9:
+            logger.warning(
+                'PACK_SPEC_UOM_MISMATCH: pack_spec level2 qty_per_parent=%s '
+                '与 uom_conversion factor=%s 冲突（uom_id=%s）',
+                qty_per_parent, factor, pack_uom_id)
 
     def _write_confirm_event(self, task_id: Any, from_status: Any,
                              to_status: Any, client_token: str,

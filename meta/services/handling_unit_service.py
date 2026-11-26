@@ -240,6 +240,14 @@ class HandlingUnitService:
                                     field_name='hu_no', rule='HU_NOT_FOUND')
         return hu
 
+    def _column_exists(self, table: str, column: str) -> bool:
+        """表列是否存在（旧库未补 container_type_id 时降级，避免硬编码列）。"""
+        try:
+            rows = self.ds.query('PRAGMA table_info(%s)' % table)
+        except Exception:  # noqa: BLE001
+            return False
+        return any(row.get('name') == column for row in rows)
+
     def _contents(self, hu_id: Any) -> List[Dict[str, Any]]:
         return self.ds.query(
             'SELECT * FROM %s WHERE hu_id = ? ORDER BY id' % ITEM_TABLE, [hu_id])
@@ -378,23 +386,29 @@ class HandlingUnitService:
             root_id = parent.get('root_hu_id') or parent['id']
 
         now = _now()
+        columns = ['hu_no', 'hu_type', 'packaging_item_id', 'org_id',
+                   'location_id', 'parent_hu_id', 'root_hu_id', 'status',
+                   'is_reusable', 'cycle_no', 'gross_weight', 'tare_weight',
+                   'net_weight', 'volume', 'uom_id', 'source_doc_type',
+                   'source_doc_id', 'remark', 'created_at', 'updated_at']
+        values = [hu_no, hu_type, data.get('packaging_item_id'), org_id,
+                  location_id, parent_id, root_id, STATUS_OPEN,
+                  1 if data.get('is_reusable') else 0,
+                  int(data.get('cycle_no') or 1),
+                  data.get('gross_weight'), data.get('tare_weight'),
+                  data.get('net_weight'), data.get('volume'),
+                  data.get('uom_id'), data.get('source_doc_type'),
+                  data.get('source_doc_id'), data.get('remark'), now, now]
+        # MD-22：容器类型引用列在旧库可缺，存在才写（避免硬编码列名破坏旧表）
+        if self._column_exists(_hu_table(), 'container_type_id'):
+            columns.insert(2, 'container_type_id')
+            values.insert(2, data.get('container_type_id'))
         with self.ds.transaction():
             cursor = self.ds.execute(
-                'INSERT INTO %s (hu_no, hu_type, packaging_item_id, org_id, '
-                ' location_id, parent_hu_id, root_hu_id, status, is_reusable, '
-                ' cycle_no, gross_weight, tare_weight, net_weight, volume, '
-                ' uom_id, source_doc_type, source_doc_id, remark, '
-                ' created_at, updated_at) '
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
-                % _hu_table(),
-                [hu_no, hu_type, data.get('packaging_item_id'), org_id,
-                 location_id, parent_id, root_id, STATUS_OPEN,
-                 1 if data.get('is_reusable') else 0,
-                 int(data.get('cycle_no') or 1),
-                 data.get('gross_weight'), data.get('tare_weight'),
-                 data.get('net_weight'), data.get('volume'),
-                 data.get('uom_id'), data.get('source_doc_type'),
-                 data.get('source_doc_id'), data.get('remark'), now, now])
+                'INSERT INTO %s (%s) VALUES (%s)'
+                % (_hu_table(), ', '.join(columns),
+                   ', '.join('?' * len(columns))),
+                values)
             hu_id = int(cursor.lastrowid)
             self.ds.execute(
                 'UPDATE %s SET root_hu_id = ? WHERE id = ?' % _hu_table(),
