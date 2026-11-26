@@ -33,8 +33,9 @@ from meta.core.feature_flags import is_enabled
 from meta.services.handling_unit_service import HandlingUnitService
 from meta.services.inventory_guard_service import InventoryError
 from meta.services.inventory_posting_service import InventoryPostingService
-from meta.services.operation_status_projection import (
-    operation_ids_for_row, recompute)
+import meta.services.status_reducers  # noqa: F401 - 触发状态投影注册
+from meta.services.operation_status_projection import operation_ids_for_row
+from meta.core.status_projection import apply_projection
 
 logger = logging.getLogger(__name__)
 
@@ -1228,7 +1229,7 @@ class WorkExecutionService:
             return
         operation_ids = operation_ids_for_row(rows[0])
         if operation_ids:
-            recompute(self.ds, operation_ids)
+            apply_projection(self.ds, 'work_order_operation_status', operation_ids)
 
     def _refresh_reservation(self, wt: Optional[Dict[str, Any]],
                              actor: Optional[str]) -> None:

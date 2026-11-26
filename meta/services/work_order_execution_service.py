@@ -188,8 +188,10 @@ def create_operation_tasks(ds, work_order_id: Any, *,
         prev_id = task_id
 
     # D-6：桥接与状态投影同事务，避免工序状态滞后于任务事实。
-    from meta.services.operation_status_projection import recompute
-    recompute(ds, [str(operation.get('id')) for operation in operations])
+    import meta.services.status_reducers  # noqa: F401 - 触发状态投影注册
+    from meta.core.status_projection import apply_projection
+    apply_projection(ds, 'work_order_operation_status',
+                     [str(operation.get('id')) for operation in operations])
 
     # D-7：无 run 的桥接链由单据级推进器提升首条（deps 为空即 ready）。
     from meta.core.workflow_engine import advance_doc

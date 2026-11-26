@@ -185,8 +185,9 @@ def _reproject_operations(data_source, line_refs: Any) -> None:
     if not ids:
         return
     try:
-        from meta.services.operation_status_projection import recompute
-        recompute(data_source, ids)
+        import meta.services.status_reducers  # noqa: F401 - 触发 reducer/投影注册
+        from meta.core.status_projection import apply_projection
+        apply_projection(data_source, 'work_order_operation_status', ids)
     except Exception:  # noqa: BLE001 - 投影失败不回滚任务迁移（派生列可重算）
         logger.warning('[D-6] 工序状态投影失败：%s', ids, exc_info=True)
 

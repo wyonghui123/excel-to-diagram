@@ -1,0 +1,70 @@
+# -*- coding: utf-8 -*-
+"""[状态投影 2026-11-27] 领域状态归约函数 + 投影定义注册。
+
+归约算法保留在 Python（不在 YAML 写表达式），投影的表/字段映射集中在此声明。
+导入本模块即完成注册；调用方 ``apply_projection`` 前需确保本模块已加载。
+"""
+from __future__ import annotations
+
+from typing import Sequence
+
+from meta.core.status_projection import register_projection, register_reducer
+
+# ── 工序状态：task 状态集合 → work_order_operations.status ──────────────
+_ACTIVE = frozenset({'claimed', 'in_progress', 'blocked', 'waiting_approval'})
+_DONE = frozenset({'done', 'skipped'})
+_CANCELLED = frozenset({'cancelled', 'dead'})
+
+
+@register_reducer('operation_status')
+def _reduce_operation_status(statuses: Sequence[str]) -> str:
+    """D-6 口径：无任务 pending；任一执行中 running；全完成 completed；全取消 cancelled。"""
+    values = [str(item or '') for item in statuses]
+    if not values:
+        return 'pending'
+    if any(value in _ACTIVE for value in values):
+        return 'running'
+    if all(value in _DONE for value in values) and 'done' in values:
+        return 'completed'
+    if all(value in _CANCELLED for value in values):
+        return 'cancelled'
+    return 'pending'
+
+
+# ── 批次质量状态：serial 状态集合 → batches.quality_status ──────────────
+@register_reducer('quality_status')
+def _reduce_quality_status(statuses: Sequence[str]) -> str:
+    """任一 blocked→blocked；否则任一 inspection→inspection；否则 unrestricted。"""
+    values = {str(item or 'unrestricted') for item in statuses}
+    if 'blocked' in values:
+        return 'blocked'
+    if 'inspection' in values:
+        return 'inspection'
+    return 'unrestricted'
+
+
+# ── 投影定义（表/字段映射） ─────────────────────────────────────────────
+register_projection('work_order_operation_status', {
+    'parent_table': 'work_order_operations',
+    'parent_id_col': 'id',
+    'parent_status_col': 'status',
+    'child_table': 'tasks',
+    'child_status_col': 'status',
+    'child_link_col': 'line_refs',
+    'link_mode': 'json',
+    'reducer': 'operation_status',
+    'updated_at_col': 'updated_at',
+})
+
+# 批次质量汇总含「批次自身有未完结批次级检验时不覆盖」的 guard，
+# 该 guard 属领域特有，暂不在通用投影内；此处仅声明表/字段映射供未来复用。
+register_projection('batch_quality_status', {
+    'parent_table': 'batches',
+    'parent_id_col': 'id',
+    'parent_status_col': 'quality_status',
+    'child_table': 'serial_numbers',
+    'child_status_col': 'quality_status',
+    'child_link_col': 'batch_id',
+    'link_mode': 'fk',
+    'reducer': 'quality_status',
+})

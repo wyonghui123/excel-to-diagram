@@ -19,8 +19,8 @@ from typing import Any, Dict, List, Optional
 from meta.core.feature_flags import is_enabled
 from meta.services.inventory_guard_service import InventoryError
 from meta.services.inventory_posting_service import InventoryPostingService
-from meta.services.operation_status_projection import (
-    recompute as recompute_operation_status)
+import meta.services.status_reducers  # noqa: F401 - 触发状态投影注册
+from meta.core.status_projection import apply_projection
 
 FEATURE_FLAG = 'ENABLE_WMS_WORK_EXECUTION'
 HEADER_TABLE = 'production_tasks'
@@ -268,7 +268,7 @@ class ProductionReportingService:
         # XD-6：工序状态投影唯一写入口（与任务迁移同事务）
         operation_id = header.get('operation_id')
         if not _blank(operation_id):
-            recompute_operation_status(self.ds, [operation_id])
+            apply_projection(self.ds, 'work_order_operation_status', [operation_id])
         return self._summary(task_id, client_token, totals,
                              len(output_ids))
 
