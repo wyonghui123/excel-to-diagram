@@ -1,0 +1,230 @@
+# 包装规格头 (pack_spec) — 主数据 P2 · 包装层级规格模板
+# 依据: docs/specs/spec-wms-pack-spec-2026-11-26.md §2.1
+# 边界:
+#   - 复用 container_type（容器物理规格），本对象只引用不复制尺寸/承重
+#   - mixing_constraint = 混装约束（值变化即换箱），独立维度
+#   - 层级行唯一权威 = pack_spec_line（SOT-E26）
+
+id: pack_spec
+name: 包装规格
+table_name: pack_specs
+description: 包装层级规格模板（层级×数量×容器）
+display_name_field: code
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 包装规格
+  category: business_config
+  business_key: [code]
+  display_name_field: code
+  aliases:
+    - 包装规格
+    - Packing Specification
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+authorization:
+  check: true
+  permissions:
+    read: pack_spec:read
+    list: pack_spec:read
+    create: pack_spec:create
+    update: pack_spec:update
+    delete: pack_spec:delete
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: code
+    name: 规格编码
+    type: string
+    db_column: code
+    required: true
+    unique: true
+    max_length: 40
+    description: 规格编码，唯一（如 PKG_STD_PALLET）
+    semantics:
+      meaning: 规格编码
+      searchable: true
+      data_category: code
+    ui:
+      widget: input
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+
+  - id: name
+    name: 规格名称
+    type: string
+    db_column: name
+    required: true
+    max_length: 120
+    description: 规格名称
+    semantics:
+      meaning: 规格名称
+      display_name: true
+    ui:
+      widget: input
+      fieldGroup: 基本信息
+      fieldGroupPosition: 20
+
+  - id: item_id
+    name: 适用物料
+    type: integer
+    db_column: item_id
+    nullable: true
+    description: 适用物料（空 = 通用规格）
+    semantics:
+      meaning: 适用物料
+      filterable: true
+      filter_type: number
+      filter_label: 物料
+      filter_scope: local
+    ui:
+      widget: number
+      fieldGroup: 基本信息
+      fieldGroupPosition: 30
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    default: draft
+    max_length: 20
+    description: draft / active / inactive（规格生命周期）
+    enum_values:
+      - value: draft
+        label: 草稿
+        is_initial: true
+      - value: active
+        label: 启用
+      - value: inactive
+        label: 停用
+    value_help:
+      source:
+        type: enum
+        enum_type_id: pack_spec_status
+        sort_by: sort_order
+      behavior:
+        validation: true
+        binding_strength: strict
+        multiple: false
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 规格状态
+      filterable: true
+      filter_type: enum
+      filter_label: 状态
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 基本信息
+      fieldGroupPosition: 40
+
+  - id: mixing_constraint
+    name: 混装约束
+    type: json
+    db_column: mixing_constraint
+    nullable: true
+    description: 混装约束：值变化即换箱的字段维度（如 customer_id/batch_id）；空 = 不限制
+    semantics:
+      meaning: 混装约束
+    ui:
+      widget: textarea
+      fieldGroup: 规则
+      fieldGroupPosition: 10
+
+  - id: remark
+    name: 备注
+    type: string
+    db_column: remark
+    nullable: true
+    max_length: 255
+    description: 备注
+    semantics:
+      meaning: 备注
+    ui:
+      widget: textarea
+      fieldGroup: 其他
+      fieldGroupPosition: 10
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    required: true
+    description: 创建时间
+    semantics:
+      meaning: 创建时间
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    nullable: true
+    description: 更新时间
+    semantics:
+      meaning: 更新时间
+
+indexes:
+  - name: uq_pack_specs_code
+    fields: [code]
+    unique: true
+    description: 规格编码唯一
+  - name: idx_pack_specs_item_status
+    fields: [item_id, status]
+    description: 按物料与状态取规格
+
+ui_view_config:
+  list:
+    columns:
+      - field: code
+        label: 规格编码
+        width: 150
+      - field: name
+        label: 规格名称
+        width: 200
+      - field: item_id
+        label: 适用物料
+        width: 120
+      - field: status
+        label: 状态
+        width: 100
+  form:
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [code, name]
+          - fields: [item_id, status]
+      - title: 规则
+        columns:
+          - fields: [mixing_constraint]
+      - title: 其他
+        columns:
+          - fields: [remark]
+  detail:
+    tabs:
+      - title: 概览
+        fields: [code, name, item_id, status, mixing_constraint, remark]

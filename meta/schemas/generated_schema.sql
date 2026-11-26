@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-11-26 23:02:38.267454
+-- 生成时间: 2026-11-26 23:41:39.556807
 
 -- 地址: 结构化地址库（支持对象）：国家 / 省 / 市 / 区 / 街道 / 门牌 / 邮编分列 + 格式化全文；只被引用，不承载用途 / 角色
 CREATE TABLE IF NOT EXISTS addresses (
@@ -3496,6 +3496,35 @@ WHERE EXISTS (
   WHERE f.org_id = o.id AND f.function_type = 'sales'
 )
 
+
+-- 包装规格: 包装层级规格模板（层级×数量×容器）
+CREATE TABLE IF NOT EXISTS pack_specs (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code VARCHAR(40) NOT NULL,
+    name VARCHAR(120) NOT NULL,
+    item_id INTEGER,
+    status VARCHAR(20) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'active', 'inactive')),
+    mixing_constraint TEXT,
+    remark VARCHAR(255),
+    created_at DATETIME NOT NULL,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    UNIQUE (tenant_id, code)
+)
+
+-- 包装规格层级行: 包装层级行（层级×数量×容器类型）
+CREATE TABLE IF NOT EXISTS pack_spec_lines (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    pack_spec_id INTEGER NOT NULL,
+    level INTEGER NOT NULL,
+    parent_level INTEGER,
+    container_type_id INTEGER,
+    uom_id INTEGER NOT NULL,
+    qty_per_parent REAL NOT NULL,
+    created_at DATETIME NOT NULL
+)
 
 -- 身份主体: 身份锚（party）：组织 / 个人的统一身份记录；org 记录经 source='org' 进入本轴（1:1）
 CREATE TABLE IF NOT EXISTS parties (
@@ -8401,6 +8430,16 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_org_member_unique ON org_members(tenant_id
 CREATE INDEX IF NOT EXISTS idx_org_member_org ON org_members(org_id)
 CREATE INDEX IF NOT EXISTS idx_org_member_user ON org_members(user_id)
 CREATE INDEX IF NOT EXISTS idx_org_members_tenant ON org_members(tenant_id)
+
+-- Indexes for 包装规格
+CREATE UNIQUE INDEX IF NOT EXISTS uq_pack_specs_code ON pack_specs(tenant_id, code)
+CREATE INDEX IF NOT EXISTS idx_pack_specs_item_status ON pack_specs(item_id, status)
+CREATE INDEX IF NOT EXISTS idx_pack_specs_name ON pack_specs(name)
+CREATE INDEX IF NOT EXISTS idx_pack_specs_tenant ON pack_specs(tenant_id)
+
+-- Indexes for 包装规格层级行
+CREATE UNIQUE INDEX IF NOT EXISTS uq_pack_spec_lines_level ON pack_spec_lines(pack_spec_id, level)
+CREATE INDEX IF NOT EXISTS idx_pack_spec_lines_container ON pack_spec_lines(container_type_id)
 
 -- Indexes for 身份主体
 CREATE UNIQUE INDEX IF NOT EXISTS idx_party_org_unique ON parties(tenant_id, org_id) WHERE source = 'org'

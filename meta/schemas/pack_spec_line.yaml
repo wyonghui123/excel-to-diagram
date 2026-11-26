@@ -1,0 +1,175 @@
+# 包装规格层级行 (pack_spec_line) — 主数据 P2 · 层级×数量×容器
+# 依据: docs/specs/spec-wms-pack-spec-2026-11-26.md §2.2
+# 边界:
+#   - 包装层级唯一权威（SOT-E26）：level + qty_per_parent
+#   - qty_per_parent（装箱）≠ uom_conversion.factor（账务换算），不得互相推导
+#   - container_type_id 只引用容器物理规格，不复制尺寸/承重
+
+id: pack_spec_line
+name: 包装规格层级行
+table_name: pack_spec_lines
+description: 包装层级行（层级×数量×容器类型）
+display_name_field: level
+aspects: []
+
+semantics:
+  meaning: 包装规格层级行
+  category: fact
+  business_key: [pack_spec_id, level]
+  display_name_field: level
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: pack_spec_id
+    name: 所属规格
+    type: integer
+    db_column: pack_spec_id
+    required: true
+    description: 所属包装规格
+    semantics:
+      meaning: 所属包装规格
+      filterable: true
+      filter_type: number
+      filter_label: 规格
+      filter_scope: local
+    ui:
+      widget: number
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+
+  - id: level
+    name: 层级
+    type: integer
+    db_column: level
+    required: true
+    description: 层级序号（1 = 最内层物品，向外递增）
+    constraints:
+      - type: numeric_range
+        gte: 1
+        decimal_places: 0
+    semantics:
+      meaning: 层级序号
+    ui:
+      widget: number
+      fieldGroup: 基本信息
+      fieldGroupPosition: 20
+
+  - id: parent_level
+    name: 父层级
+    type: integer
+    db_column: parent_level
+    nullable: true
+    description: 父层级序号（嵌套；level=1 为空）
+    constraints:
+      - type: numeric_range
+        gte: 1
+        decimal_places: 0
+    semantics:
+      meaning: 父层级
+    ui:
+      widget: number
+      fieldGroup: 基本信息
+      fieldGroupPosition: 30
+
+  - id: container_type_id
+    name: 容器类型
+    type: integer
+    db_column: container_type_id
+    nullable: true
+    description: 该层容器类型（引用 container_type；level=1 为空 = 物品本身非容器）
+    semantics:
+      meaning: 容器类型
+      filterable: true
+      filter_type: number
+      filter_label: 容器类型
+      filter_scope: local
+    ui:
+      widget: number
+      fieldGroup: 基本信息
+      fieldGroupPosition: 40
+
+  - id: uom_id
+    name: 计量单位
+    type: integer
+    db_column: uom_id
+    required: true
+    description: 该层计量单位
+    semantics:
+      meaning: 计量单位
+    ui:
+      widget: number
+      fieldGroup: 基本信息
+      fieldGroupPosition: 50
+
+  - id: qty_per_parent
+    name: 每父容器数量
+    type: number
+    db_column: qty_per_parent
+    required: true
+    description: 每个父层容器装多少本级单位（如 12 件/箱、50 箱/托）；level=1 恒 1
+    constraints:
+      - type: numeric_range
+        gt: 0
+        decimal_places: 6
+    semantics:
+      meaning: 每父容器数量
+    ui:
+      widget: number
+      fieldGroup: 基本信息
+      fieldGroupPosition: 60
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    required: true
+    description: 创建时间
+    semantics:
+      meaning: 创建时间
+
+indexes:
+  - name: uq_pack_spec_lines_level
+    fields: [pack_spec_id, level]
+    unique: true
+    description: 规格内层级唯一
+  - name: idx_pack_spec_lines_container
+    fields: [container_type_id]
+    description: 按容器类型反查规格
+
+ui_view_config:
+  list:
+    columns:
+      - field: pack_spec_id
+        label: 规格
+        width: 100
+      - field: level
+        label: 层级
+        width: 80
+      - field: container_type_id
+        label: 容器类型
+        width: 120
+      - field: qty_per_parent
+        label: 每父容器数量
+        width: 140
+  form:
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [pack_spec_id, level]
+          - fields: [parent_level, container_type_id]
+          - fields: [uom_id, qty_per_parent]
+  detail:
+    tabs:
+      - title: 概览
+        fields: [pack_spec_id, level, parent_level, container_type_id,
+                 uom_id, qty_per_parent, created_at]
