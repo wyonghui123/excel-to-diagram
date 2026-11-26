@@ -24,6 +24,7 @@
 | J11 | 资产位置双存口径 | `asset_tasks` 是作业事件事实（from/to 快照）；`equipment.location_id` 是当前状态投影，只由 `AssetTaskService` 写；两者不互相对账 |
 | J12 | 依赖双存口径 | `task_dependencies` 是作者源；`tasks.deps` 是其 FS 物化投影，只由 `TaskDependencyService` 写（加边即刷新），其他写入一律禁止 |
 | J13 | 任务完成前置 | 任何把任务置 `done` 的服务都必须先过 EX-12（无 open 异常），并在同事务内重算工序投影 |
+| J14 | 测量幂等与转回可用 | `measurement_records` 以**采集事件**（任务 `client_token`）幂等，不加行级唯一键（多抽样是合法事实，撤销走 `is_reversed`）；`reverse_to_ready` 只回 WIP、0 事务，且禁止与 `complete=True` 同用 |
 
 ---
 
@@ -151,6 +152,8 @@ python d:\filework\test.py --file meta/tests/service/test_transport_execution.py
 | R3 | 不同 token 重复报同一产出行会抛裸 SQLite 唯一约束异常 | 前置校验 → `PRODUCTION_OUTPUT_ALREADY_REPORTED` |
 | R4 | D2/D5 直接置 `done` 绕过 EX-12（open 异常）与工序投影 | 统一加 `_open_exception_count` 守卫；生产报工同事务重算投影 |
 | R5 | D6 加边后未刷新 `tasks.deps`，投影与依赖表可漂移 | `add()` 在事务内立即物化 FS；`materialize_deps` 仅作回填入口 |
+| R6 | 报工不支持工艺参数采集（任务册 D2 / G1） | `report()` 接受 `measurements`，写 `measurement_records`（`subject_type='WORK_ORDER'`、`source='WORK_ORDER'`、`source_ref='work_order_operation:<id>'`）；`inspection_id` 非空时强制 |
+| R7 | `reverse_to_ready` 只存字段、行为未定义 | 明确“回 WIP 不过账”，并禁止与 `complete=True` 同用（`PRODUCTION_REVERSE_TO_READY_CANNOT_COMPLETE`） |
 
 ## 7. 需用户确认的点
 

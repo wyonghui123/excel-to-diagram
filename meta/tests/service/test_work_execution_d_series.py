@@ -21,9 +21,10 @@ from meta.tests.inventory_test_doubles import (
     BATCH_ID, ITEM_ID, LOCATION_ID, ORG_ID, UOM_ID)
 from meta.tests.shared.work_execution_d_fixtures import (
     ASSET_TASK_ID, COLLECT_TASK_ID, COMPONENT_ITEM_ID, OUTPUT_PRIMARY_ID,
-    PROD_TASK_ID, SERVICE_TASK_ID, WORK_OPERATION_ID, add_asset_task,
-    add_collection_task, add_dependency_tasks, add_inspection_task,
-    add_production_task, add_service_task, batch_policy_of_definition,
+    PROD_TASK_ID, SERVICE_TASK_ID, WORK_OPERATION_ID, WORK_ORDER_ID,
+    add_asset_task, add_collection_task, add_dependency_tasks,
+    add_inspection_task, add_production_task, add_service_task,
+    batch_policy_of_definition,
     build_d_series_db, equipment_state, measurement_count, measurement_rows,
     new_ds, open_task_exception, operation_qty_confirmed, output_rows,
     production_header, serial_txn_rows, set_task_status, task_deps,
@@ -196,11 +197,11 @@ def test_d1_no_work_center_column():
 # ----------------------------------------------------------------------
 # D2 生产报工
 # ----------------------------------------------------------------------
-def _production_report(conn, payload, token='prod-x'):
+def _production_report(conn, payload, token='prod-x', inspection_id=None):
     ds = new_ds(conn)
     service = ProductionReportingService(ds)
     service.create_production_task(PROD_TASK_ID, WORK_OPERATION_ID,
-                                   actor='tester')
+                                   inspection_id=inspection_id, actor='tester')
     payload = dict(payload)
     payload.setdefault('client_token', token)
     payload.setdefault('org_id', ORG_ID)
@@ -315,6 +316,58 @@ def test_d2_complete_blocked_by_open_exception():
                        'location_id': LOCATION_ID}]})
     assert error.value.code == 'TASK_EXCEPTION_OPEN'
     assert txn_count(conn) == 0
+
+
+def test_d2_reverse_to_ready_no_posting_and_cannot_complete():
+    """D2：转回可用只回 WIP、不过账；且与“完成”互斥。"""
+    conn = build_d_series_db()
+    add_production_task(conn)
+    _production_report(conn, {
+        'disposition': 'reverse_to_ready',
+        'lines': [{'output_line_id': OUTPUT_PRIMARY_ID, 'qty_good': 0,
+                   'qty_rejected': 2}]})
+    assert txn_count(conn) == 0
+    assert output_rows(conn)[0]['qty_rejected'] == 2.0
+
+    conn2 = build_d_series_db()
+    add_production_task(conn2)
+    with pytest.raises(InventoryError) as error:
+        _production_report(conn2, {
+            'complete': True, 'disposition': 'reverse_to_ready',
+            'lines': [{'output_line_id': OUTPUT_PRIMARY_ID, 'qty_good': 0,
+                       'qty_rejected': 1}]})
+    assert error.value.code == 'PRODUCTION_REVERSE_TO_READY_CANNOT_COMPLETE'
+
+
+def test_d2_measurement_required_when_inspection_bound():
+    """D2 / SOT-E10：检验绑定工序强制采集，读数落 measurement_records。"""
+    conn = build_d_series_db()
+    add_production_task(conn)
+    ds = new_ds(conn)
+    service = ProductionReportingService(ds)
+    service.create_production_task(PROD_TASK_ID, WORK_OPERATION_ID,
+                                   inspection_id=9901, actor='tester')
+    base = {
+        'org_id': ORG_ID, 'uom_id': UOM_ID,
+        'line_side_location_id': LOCATION_ID,
+        'consumed_batch_id': CONSUMED_BATCH_ID,
+        'lines': [{'output_line_id': OUTPUT_PRIMARY_ID, 'qty_good': 1,
+                   'location_id': LOCATION_ID}]}
+    with pytest.raises(InventoryError) as error:
+        service.report(PROD_TASK_ID, dict(base, client_token='pm-1'), 'tester')
+    assert error.value.code == 'PRODUCTION_MEASUREMENT_REQUIRED'
+    assert measurement_count(conn) == 0
+
+    service.report(PROD_TASK_ID, dict(
+        base, client_token='pm-2',
+        measurements=[{'characteristic_id': 41, 'value_num': 22.5,
+                       'uom_id': UOM_ID}]), 'tester')
+    assert measurement_count(conn) == 1
+    row = measurement_rows(conn)[0]
+    assert row['subject_type'] == 'WORK_ORDER'
+    assert row['subject_id'] == WORK_ORDER_ID
+    assert row['source'] == 'WORK_ORDER'
+    assert row['source_ref'] == 'work_order_operation:%s' % WORK_OPERATION_ID
 
 
 def test_d2_serial_count_must_match_good_qty():

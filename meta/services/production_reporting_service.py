@@ -136,6 +136,21 @@ class ProductionReportingService:
             or header.get('scrap_reason_code')
         org_id = payload.get('org_id')
 
+        # 转回可用 = 回 WIP 队列，不过账；与“完成”互斥（避免回炉却结单）
+        if disposition == 'reverse_to_ready' and payload.get('complete'):
+            raise InventoryError(
+                'PRODUCTION_REVERSE_TO_READY_CANNOT_COMPLETE',
+                '处置=转回可用时不得同时完成任务',
+                {'task_id': task_id})
+        # 检验绑定的工序强制采集（SOT-E10：读数落 measurement_records）
+        measurements = payload.get('measurements') or []
+        if not _blank(header.get('inspection_id')) and not measurements:
+            raise InventoryError(
+                'PRODUCTION_MEASUREMENT_REQUIRED',
+                '工序已绑定检验，报工必须提供采集读数',
+                {'task_id': task_id,
+                 'inspection_id': header.get('inspection_id')})
+
         output_ids: List[Any] = []
         for index, line in enumerate(lines, start=1):
             output_line_id = line.get('output_line_id')
@@ -201,6 +216,9 @@ class ProductionReportingService:
 
         self._post_backflush(header, operation, payload, lines, client_token,
                              org_id, actor)
+        if measurements:
+            self._write_measurements(operation, measurements, client_token,
+                                     actor)
 
         if not _blank(header_scrap_reason):
             self.ds.execute(
@@ -669,6 +687,46 @@ class ProductionReportingService:
         return {'qty_good': round(_num(row.get('g')), 6),
                 'qty_rejected': round(_num(row.get('r')), 6),
                 'qty_scrapped': round(_num(row.get('s')), 6)}
+
+    def _write_measurements(self, operation: Dict[str, Any],
+                            measurements: List[Dict[str, Any]],
+                            client_token: str,
+                            actor: Optional[str]) -> List[Any]:
+        """报工附带的工艺参数读数 → `measurement_records`（SOT-E10，不复制结论）。"""
+        if not self._table_exists('measurement_records'):
+            raise InventoryError('PRODUCTION_MEASUREMENT_TABLE_MISSING',
+                                 'measurement_records 表不存在',
+                                 {'operation_id': operation.get('id')})
+        subject_id = operation.get('work_order_id') or operation.get('id')
+        source_ref = 'work_order_operation:%s' % operation.get('id')
+        now = _now()
+        ids: List[Any] = []
+        for index, item in enumerate(measurements, start=1):
+            if _blank(item.get('measuring_point_id')) \
+                    and _blank(item.get('characteristic_id')):
+                raise InventoryError(
+                    'PRODUCTION_MEASUREMENT_POINT_REQUIRED',
+                    '采集读数必须指定测点或检验特性',
+                    {'seq': index})
+            if item.get('value_num') is None \
+                    and _blank(item.get('value_text')):
+                raise InventoryError(
+                    'PRODUCTION_MEASUREMENT_VALUE_REQUIRED',
+                    '采集读数必须提供 value_num 或 value_text',
+                    {'seq': index})
+            cursor = self.ds.execute(
+                'INSERT INTO measurement_records (subject_type, subject_id, '
+                'measuring_point_id, characteristic_id, value_num, value_text, '
+                'uom_id, observed_at, source, source_ref, entered_by, note, '
+                "created_at) VALUES ('WORK_ORDER', ?, ?, ?, ?, ?, ?, ?, "
+                "'WORK_ORDER', ?, ?, ?, ?)",
+                [subject_id, item.get('measuring_point_id'),
+                 item.get('characteristic_id'), item.get('value_num'),
+                 item.get('value_text'), item.get('uom_id'),
+                 item.get('observed_at') or now, source_ref, actor,
+                 item.get('note'), now])
+            ids.append(cursor.lastrowid)
+        return ids
 
     def _output_already_reported(self, task_id: Any,
                                  output_line_id: Any) -> bool:
