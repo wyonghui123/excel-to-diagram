@@ -5,6 +5,8 @@
 
     python d:\\filework\\test.py --file meta/tests/service/test_wave_allocation_service.py
 """
+import sqlite3
+
 import pytest
 
 from meta.services.inventory_guard_service import InventoryError
@@ -17,7 +19,7 @@ from meta.tests.shared.batch_allocation_fixtures import (
 from meta.tests.shared.work_execution_fixtures import (
     BATCH_EARLY_ID, NON_PICK_LOCATION_ID, SECOND_PICK_LOCATION_ID,
     STAGING_LOCATION_ID, WAVE_ID, WAVE_LINE_ID, add_wave_line,
-    build_wave_allocation_db)
+    build_wave_allocation_db, set_wave_allocation_mode)
 
 
 def _setup(requested=12.0, status='released'):
@@ -142,19 +144,19 @@ def test_draft_wave_rejected():
     assert len(_reservations(conn)) == 0
 
 
-def test_invalid_policy_rejected():
-    """7. 策略白名单外拒绝。"""
+def test_invalid_allocation_mode_rejected_by_db_check():
+    """7. 排序快照非法值由 DB CHECK 约束兜底（enum_values 生成；服务层
+    WAVE_POLICY_INVALID 为冗余防御）。"""
     conn, ds = _setup()
-    with pytest.raises(InventoryError) as error:
-        _allocate(ds, policy='random')
-    assert error.value.code == 'WAVE_POLICY_INVALID'
-    assert len(_tasks(conn)) == 0
+    with pytest.raises(sqlite3.IntegrityError):
+        set_wave_allocation_mode(conn, 'random')
 
 
 def test_fifo_orders_by_received_date():
     """8. FIFO：先入库的批次先分（库位7/批次11 一次分满 12）。"""
     conn, ds = _setup(requested=12.0)
-    _allocate(ds, policy='fifo')
+    set_wave_allocation_mode(conn, 'fifo')
+    _allocate(ds)
     rows = _tasks(conn)
     assert len(rows) == 1
     assert (rows[0][1], rows[0][5], rows[0][4]) == (

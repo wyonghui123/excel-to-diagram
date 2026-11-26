@@ -82,13 +82,15 @@ class WaveAllocationService:
                       actor: Optional[str] = None) -> Dict[str, Any]:
         """按需求行分配库存并生成拣货任务（幂等）。"""
         data = dict(payload or {})
-        policy = str(data.get('policy') or DEFAULT_POLICY).strip().lower()
+        wave = self._load_wave(wave_id)
+        # [P2] 排序唯一权威 = wave.allocation_mode 快照（缺省回退 fefo，兼容无模板）；
+        # 移除 payload.policy 覆盖（§11 单一事实审视：payload.policy 是第二权威）。
+        policy = str(wave.get('allocation_mode') or DEFAULT_POLICY).strip().lower()
         if policy not in POLICIES:
             raise InventoryError(
                 WAVE_POLICY_INVALID, '不支持的分配策略: %s' % policy,
                 {'policy': policy, 'allowed': list(POLICIES)})
 
-        wave = self._load_wave(wave_id)
         if str(wave.get('status') or '') not in ALLOCATABLE_STATUSES:
             raise InventoryError(
                 WAVE_STATUS_INVALID, '波次 %s 处于 %s，不可分配'

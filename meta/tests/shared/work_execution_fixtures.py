@@ -438,6 +438,42 @@ def add_wave_line(conn, line_id, qty, line_no=2, item_id=ITEM_ID):
     return line_id
 
 
+def set_wave_allocation_mode(conn, mode, wave_id=WAVE_ID):
+    """设置波次排序快照（allocation_mode；P2 单一事实：唯一权威）。"""
+    conn.execute('UPDATE waves SET allocation_mode = ? WHERE id = ?',
+                 [mode, wave_id])
+    conn.commit()
+    return mode
+
+
+WAVE_TEMPLATE_ID = 8501
+
+
+def add_wave_template(conn, template_id=WAVE_TEMPLATE_ID, status='active',
+                      code='WT-STD', allocation_mode='fefo',
+                      prefer_full_hu=False, clear_location=False,
+                      min_shelf=None):
+    """插入一条波次模板（P2 快照建波次测试用）。"""
+    conn.execute(
+        'INSERT INTO wave_templates (id, code, name, org_id, status, '
+        'allocation_mode, is_prefer_full_hu, is_clear_location, '
+        'min_remaining_shelf_life_days, task_split_rule_json, created_at) '
+        "VALUES (?, ?, '标准波次模板', ?, ?, ?, ?, ?, ?, NULL, "
+        "datetime('now'))",
+        [template_id, code, ORG_ID, status, allocation_mode,
+         1 if prefer_full_hu else 0, 1 if clear_location else 0, min_shelf])
+    conn.commit()
+    return template_id
+
+
+def set_wave_template_allocation_mode(conn, mode, template_id=WAVE_TEMPLATE_ID):
+    """改模板排序（快照隔离测试：验证编辑模板不回溯已建波次）。"""
+    conn.execute('UPDATE wave_templates SET allocation_mode = ? WHERE id = ?',
+                 [mode, template_id])
+    conn.commit()
+    return mode
+
+
 # ----------------------------------------------------------------------
 # B2 派工包夹具
 # ----------------------------------------------------------------------
