@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-11-26 23:41:39.556807
+-- 生成时间: 2026-11-27 07:01:09.369690
 
 -- 地址: 结构化地址库（支持对象）：国家 / 省 / 市 / 区 / 街道 / 门牌 / 邮编分列 + 格式化全文；只被引用，不承载用途 / 角色
 CREATE TABLE IF NOT EXISTS addresses (
@@ -3523,7 +3523,8 @@ CREATE TABLE IF NOT EXISTS pack_spec_lines (
     container_type_id INTEGER,
     uom_id INTEGER NOT NULL,
     qty_per_parent REAL NOT NULL,
-    created_at DATETIME NOT NULL
+    created_at DATETIME NOT NULL,
+    FOREIGN KEY (container_type_id) REFERENCES container_types(id)
 )
 
 -- 身份主体: 身份锚（party）：组织 / 个人的统一身份记录；org 记录经 source='org' 进入本轴（1:1）

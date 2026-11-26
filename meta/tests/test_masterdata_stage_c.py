@@ -74,6 +74,22 @@ def test_handling_unit_container_type_ref():
     assert relations['handling_unit_to_container_type']['target'] == 'container_type'
 
 
+def test_pack_spec_line_container_type_ref():
+    """B5 pack_spec_line.container_type_id 引用存在性校验（spec §6.1）。"""
+    schema = _load('pack_spec_line')
+    field = _field(schema, 'container_type_id')
+    assert field is not None
+    assert field['nullable'] is True
+    source = (field.get('value_help') or {}).get('source') or {}
+    assert source.get('type') == 'bo'
+    assert source.get('target_bo') == 'container_type'
+    relations = {item['id']: item for item in schema['relations']}
+    ref = relations['pack_spec_line_to_container_type']
+    assert ref['target'] == 'container_type'
+    assert ref['source_field'] == 'container_type_id'
+    assert ref['cardinality'] == 'N:1'
+
+
 def test_location_class_container_type_declared():
     schema = _load('location_class_container_type')
     assert schema['table_name'] == 'location_class_container_types'

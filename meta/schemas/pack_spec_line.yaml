@@ -93,8 +93,31 @@ fields:
       filter_type: number
       filter_label: 容器类型
       filter_scope: local
+      display:
+        type: association
+        target_type: container_type
+        display_field: name
+        placeholder: "未指定容器类型"
+    value_help:
+      source:
+        type: bo
+        target_bo: container_type
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dialog
+        display_format: "{code} {name}"
     ui:
-      widget: number
+      widget: select
+      relation: container_type
+      multiple: false
+      clearable: true
       fieldGroup: 基本信息
       fieldGroupPosition: 40
 
@@ -136,6 +159,16 @@ fields:
     description: 创建时间
     semantics:
       meaning: 创建时间
+
+relations:
+  - id: pack_spec_line_to_container_type
+    name: 容器类型
+    type: reference
+    target: container_type
+    source_field: container_type_id
+    target_field: id
+    cardinality: N:1
+    description: 该层容器类型引用（level=1 为空 = 物品本身非容器）
 
 indexes:
   - name: uq_pack_spec_lines_level
