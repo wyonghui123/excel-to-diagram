@@ -274,7 +274,7 @@
 | 8 | 事务类型码与规格不一致：`MOVE_*` / `STS_*` 在字典中不存在，`ADJ_IN/ADJ_OUT` 实名为 `ADJ_INCREASE/ADJ_DECREASE` | 见 TS-1 / TS-3 / TS-4：改种子 + 回写 §4.2 / §4.3 |
 | 9 | 策略对象 `strategy_sequence` / `putaway_rule` / `replenishment_policy` 无 YAML（`work_area`、`location_class`、`work_area_locations` 已有） | 见 TS-5，B1 前确认是否属主数据册 P1 |
 | 10 | 制造类型差异未进作业层（联副产品、倒冲、takt、流程网络） | 已补 §1.1；处置收敛到 D1 / D2 / D6，P3 项只登记 |
-| 11 | 批次确定仍是硬编码 `batch_policy` | 已给 **P3 实施细化**（[D 系列规格 §8](file:///d:/filework/excel-to-diagram/docs/specs/spec-wms-work-execution-d1-d6-2026-11-26.md)）：复用既有 `batch_selection_policy`（不新建规则表）+ 统一候选集服务 + 接线；与 stock determination / ATP **三层不合并**；本册不实现 |
+| 11 | 批次确定仍是硬编码 `batch_policy` | **已落地（2026-11-26）**：复用既有 `batch_selection_policy`（不新建规则表）+ 统一候选集服务（`stock_availability_service`）+ 接线（波次补批 / 补做补批 / 倒冲选批）；`rule_json` v2 增 `shelf_life_days` / `single_batch`；与 stock determination / ATP **三层不合并**；无 DDL |
 
 ---
 

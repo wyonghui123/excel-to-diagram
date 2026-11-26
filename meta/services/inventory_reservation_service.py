@@ -41,22 +41,20 @@ from meta.services.org_context_resolver import (
 from meta.services.stock_segment_service import (
     DEFAULT_SEGMENT, SEGMENT_COLUMNS, StockSegmentService,
 )
+from meta.services.stock_availability_service import (
+    ACTIVE_STATUSES, BAL_TABLE, RESERVATION_TABLE, STATUS_OPEN,
+    STATUS_PARTIALLY_FULFILLED, StockAvailabilityService,
+)
 
 logger = logging.getLogger(__name__)
 
-RESERVATION_TABLE = 'inventory_reservations'
-BAL_TABLE = 'inventory_balances'
 SEQUENCE_CODE = 'RSV'
 DEFAULT_PATTERN = 'RSV-{DATE:yyyymm}-{SEQ:6}'
 
-STATUS_OPEN = 'open'
-STATUS_PARTIALLY_FULFILLED = 'partially_fulfilled'
 STATUS_FULFILLED = 'fulfilled'
 STATUS_CANCELLED = 'cancelled'
 STATUS_CLOSED = 'closed'
 STATUS_EXPIRED = 'expired'
-
-ACTIVE_STATUSES = (STATUS_OPEN, STATUS_PARTIALLY_FULFILLED)
 
 DEMAND_WORK_ORDER_COMPONENT = 'work_order_component'
 DEMAND_WAVE_LINE = 'wave_line'
@@ -167,6 +165,14 @@ class InventoryReservationService:
         except Exception:
             return False
         return any(row.get('name') == column for row in rows)
+
+    def _availability(self) -> StockAvailabilityService:
+        """P3-1：可用量公式唯一实现（本服务只做委托）。"""
+        service = getattr(self, '_availability_service', None)
+        if service is None:
+            service = StockAvailabilityService(self.ds)
+            self._availability_service = service
+        return service
 
     # ------------------------------------------------------------------
     # 创建
@@ -634,10 +640,12 @@ class InventoryReservationService:
         batch_id = _to_int(data.get('batch_id'))
         stock_status = data.get('stock_status') or 'unrestricted'
 
-        on_hand = self._sum_on_hand(org_id, item_id, location_id, batch_id,
-                                    stock_status, segment)
-        reserved = self._sum_active_reservations(
-            org_id, item_id, location_id, batch_id, segment)
+        # P3-1：可用量公式唯一来源 = StockAvailabilityService（数值与旧实现一致）
+        availability = self._availability().available_qty(
+            org_id, item_id, stock_status=stock_status, segment=segment,
+            location_id=location_id, batch_id=batch_id)
+        on_hand = availability['on_hand']
+        reserved = availability['reserved']
         return {
             'on_hand': on_hand,
             'reserved': reserved,
@@ -682,34 +690,16 @@ class InventoryReservationService:
     def _sum_on_hand(self, org_id: int, item_id: int, location_id: int,
                      batch_id: int, stock_status: str,
                      segment: Dict[str, Any]) -> float:
-        clause, params = self._segment_clause(segment)
-        scope_sql, scope_params = self._scope_clause(location_id, batch_id)
-        try:
-            rows = self.ds.query(
-                'SELECT COALESCE(SUM(qty_on_hand), 0) AS total FROM %s '
-                'WHERE org_id = ? AND item_id = ? AND stock_status = ? '
-                % BAL_TABLE + clause + scope_sql,
-                [org_id, item_id, stock_status] + params + scope_params)
-        except Exception as exc:
-            logger.debug('[inv2] 可用量汇总失败（余额表未建）: %s', exc)
-            return 0.0
-        return _num(rows[0].get('total')) if rows else 0.0
+        """薄封装：唯一实现见 StockAvailabilityService（P3-1）。"""
+        return self._availability()._sum_on_hand(
+            org_id, item_id, (stock_status,), segment, location_id, batch_id)
 
     def _sum_active_reservations(self, org_id: int, item_id: int,
                                  location_id: int, batch_id: int,
                                  segment: Dict[str, Any]) -> float:
-        if not self._table_ready():
-            return 0.0
-        clause, params = self._segment_clause(segment)
-        scope_sql, scope_params = self._scope_clause(location_id, batch_id)
-        rows = self.ds.query(
-            'SELECT COALESCE(SUM(qty_reserved - qty_fulfilled), 0) AS total '
-            'FROM %s WHERE org_id = ? AND item_id = ? AND status IN (?, ?) '
-            'AND (valid_to IS NULL OR valid_to > ?) '
-            % RESERVATION_TABLE + clause + scope_sql,
-            [org_id, item_id, STATUS_OPEN, STATUS_PARTIALLY_FULFILLED, _now()]
-            + params + scope_params)
-        return _num(rows[0].get('total')) if rows else 0.0
+        """薄封装：唯一实现见 StockAvailabilityService（P3-1）。"""
+        return self._availability()._sum_active_reservations(
+            org_id, item_id, segment, location_id, batch_id)
 
     def _sum_inbound_pegged(self, org_id: int, item_id: int,
                             location_id: int, batch_id: int,

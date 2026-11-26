@@ -40,6 +40,8 @@ WAVE_NOT_FOUND = 'WAVE_NOT_FOUND'
 WAVE_ORG_REQUIRED = 'WAVE_ORG_REQUIRED'
 WAVE_ITEM_UOM_MISSING = 'WAVE_ITEM_UOM_MISSING'
 WAVE_POLICY_INVALID = 'WAVE_POLICY_INVALID'
+#: P3-3：批次管理物料的候选余额无批且选批失败
+WAVE_BATCH_ALLOCATION_FAILED = 'WAVE_BATCH_ALLOCATION_FAILED'
 
 
 def _now() -> str:
@@ -206,7 +208,7 @@ class WaveAllocationService:
             reservation_qty = _num(reservation.get('qty_reserved')) or take
             task_id, created = self._ensure_task(
                 wave, line, candidate, reservation_id, reservation_qty,
-                to_location_id, uom_id, key, actor)
+                to_location_id, uom_id, key, actor, org_id)
             if created:
                 summary['created_tasks'] += 1
             summary['reservation_ids'].append(reservation_id)
@@ -226,7 +228,8 @@ class WaveAllocationService:
     def _ensure_task(self, wave: Dict[str, Any], line: Dict[str, Any],
                      candidate: Dict[str, Any], reservation_id: int,
                      qty: float, to_location_id: int, uom_id: int,
-                     origin_key: str, actor: Optional[str]):
+                     origin_key: str, actor: Optional[str],
+                     org_id: int = 0):
         """按 origin_key 幂等建 task + warehouse_task；已存在则跳过。"""
         existing = self.ds.query(
             'SELECT id FROM tasks WHERE origin_key = ?', [origin_key])
@@ -237,6 +240,9 @@ class WaveAllocationService:
         now = _now()
         item_id = _to_int(line.get('item_id'))
         batch_id = _to_int(candidate.get('batch_id'))
+        if not batch_id:
+            # P3-3：批次管理物料在余额未带批时按策略补齐 WT 快照
+            batch_id = self._allocate_batch(item_id, org_id, qty)
         # EX-17：波次任务经预留取来源，不写 doc_ref
         self.ds.execute(
             'INSERT INTO tasks (id, title, type, status, priority, '
@@ -257,6 +263,37 @@ class WaveAllocationService:
              reservation_id or None, _to_int(wave.get('id')),
              _to_int(line.get('id')), now])
         return task_id, True
+
+    def _allocate_batch(self, item_id: int, org_id: int, qty: float) -> int:
+        """批次管理物料补批：单批不足即报错，不静默跨批（P3-3）。"""
+        if not self._item_batch_tracked(item_id) or qty <= 0 or org_id <= 0:
+            return 0
+        from meta.services.batch_selection_service import (
+            BatchSelectionService,
+        )
+        try:
+            allocations = BatchSelectionService(self.ds).allocate(
+                item_id, org_id, qty, single_batch=True)
+        except Exception as exc:  # noqa: BLE001 - 统一转库存错误
+            raise InventoryError(
+                WAVE_BATCH_ALLOCATION_FAILED, '批次管理物料未能确定唯一批次',
+                {'item_id': item_id, 'org_id': org_id, 'qty': qty,
+                 'reason': str(exc)}) from exc
+        if len(allocations) != 1:
+            raise InventoryError(
+                WAVE_BATCH_ALLOCATION_FAILED, '批次管理物料必须单批满足拣货量',
+                {'item_id': item_id, 'qty': qty, 'allocations': allocations})
+        return _to_int(allocations[0].get('batch_id'))
+
+    def _item_batch_tracked(self, item_id: int) -> bool:
+        if not item_id:
+            return False
+        try:
+            rows = self.ds.query(
+                'SELECT batch_tracked FROM items WHERE id = ?', [item_id])
+        except Exception:  # noqa: BLE001 - 老库缺列时视为不跟踪
+            return False
+        return bool(_to_int(rows[0].get('batch_tracked'))) if rows else False
 
     # ------------------------------------------------------------------
     # 选货

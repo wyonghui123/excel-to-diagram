@@ -11,9 +11,13 @@ from meta.services.inventory_guard_service import InventoryError
 from meta.services.wave_allocation_service import WaveAllocationService
 from meta.tests.inventory_test_doubles import (
     BATCH_ID, ITEM_ID, LOCATION_ID, MemDS, ORG_ID)
+from meta.tests.shared.batch_allocation_fixtures import (
+    add_supply_balance, clear_pick_order_hints, enable_batch_allocation,
+    make_balance_batchless)
 from meta.tests.shared.work_execution_fixtures import (
-    BATCH_EARLY_ID, SECOND_PICK_LOCATION_ID, STAGING_LOCATION_ID, WAVE_ID,
-    WAVE_LINE_ID, add_wave_line, build_wave_allocation_db)
+    BATCH_EARLY_ID, NON_PICK_LOCATION_ID, SECOND_PICK_LOCATION_ID,
+    STAGING_LOCATION_ID, WAVE_ID, WAVE_LINE_ID, add_wave_line,
+    build_wave_allocation_db)
 
 
 def _setup(requested=12.0, status='released'):
@@ -188,3 +192,21 @@ def test_explicit_to_location_used():
     assert rows and all(row[2] == STAGING_LOCATION_ID for row in rows)
     assert all(row[3] == ITEM_ID for row in rows)
     assert all(row[7] == WAVE_ID for row in rows)
+
+
+def test_batchless_balance_filled_by_policy():
+    """12. P3-3：余额未带批的批次管理物料，建 WT 时按策略补批。"""
+    conn, ds = _setup(requested=10.0)
+    enable_batch_allocation(conn, {ITEM_ID: 'ITEM900'})
+    clear_pick_order_hints(conn)
+    make_balance_batchless(conn, LOCATION_ID, BATCH_ID)
+    add_supply_balance(conn, ORG_ID, NON_PICK_LOCATION_ID, ITEM_ID,
+                       BATCH_EARLY_ID, 100)
+
+    _allocate(ds)
+    rows = conn.execute(
+        'SELECT batch_id, qty FROM warehouse_tasks WHERE from_location_id = ?',
+        [LOCATION_ID]).fetchall()
+    assert rows
+    assert rows[0][0] == BATCH_EARLY_ID
+    assert float(rows[0][1]) == pytest.approx(10.0)

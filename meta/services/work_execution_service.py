@@ -1241,6 +1241,9 @@ class WorkExecutionService:
              now, now])
         wt = self._load_warehouse_task(task_id)
         if wt is not None:
+            batch_id = wt.get('batch_id')
+            if _blank(batch_id):
+                batch_id = self._allocate_reallocate_batch(wt)
             self.ds.execute(
                 'INSERT INTO warehouse_tasks (task_id, work_area_id, '
                 'from_location_id, to_location_id, item_id, uom_id, qty, '
@@ -1249,11 +1252,59 @@ class WorkExecutionService:
                 'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
                 [new_id, wt.get('work_area_id'), wt.get('from_location_id'),
                  wt.get('to_location_id'), wt.get('item_id'), wt.get('uom_id'),
-                 wt.get('qty'), wt.get('base_qty'), wt.get('batch_id'),
+                 wt.get('qty'), wt.get('base_qty'), batch_id,
                  wt.get('stock_status'), wt.get('hu_id'),
                  wt.get('reservation_id'), wt.get('wave_id'),
                  wt.get('wave_line_id'), now])
         return new_id
+
+    def _allocate_reallocate_batch(self, wt: Dict[str, Any]) -> Any:
+        """P3-3：补做复制时补齐批次快照（单批不足即报错，不静默跨批）。"""
+        item_id = int(wt.get('item_id') or 0)
+        try:
+            qty = float(wt.get('qty') or wt.get('base_qty') or 0)
+        except (TypeError, ValueError):
+            qty = 0.0
+        if not self._item_batch_tracked(item_id) or qty <= 0:
+            return None
+        org_id = self._org_for_location(wt.get('from_location_id'))
+        if not org_id:
+            return None
+        from meta.services.batch_selection_service import (
+            BatchSelectionService,
+        )
+        try:
+            allocations = BatchSelectionService(self.ds).allocate(
+                item_id, org_id, qty, single_batch=True)
+        except Exception as exc:  # noqa: BLE001 - 统一转库存错误
+            raise InventoryError(
+                'WAVE_BATCH_ALLOCATION_FAILED', '补做任务未能确定唯一批次',
+                {'task_id': wt.get('task_id'), 'item_id': item_id,
+                 'qty': qty, 'reason': str(exc)}) from exc
+        if len(allocations) != 1:
+            raise InventoryError(
+                'WAVE_BATCH_ALLOCATION_FAILED', '补做任务必须单批满足数量',
+                {'task_id': wt.get('task_id'), 'allocations': allocations})
+        return allocations[0].get('batch_id')
+
+    def _item_batch_tracked(self, item_id: int) -> bool:
+        if not item_id:
+            return False
+        try:
+            rows = self.ds.query(
+                'SELECT batch_tracked FROM items WHERE id = ?', [item_id])
+        except Exception:  # noqa: BLE001 - 老库缺列时视为不跟踪
+            return False
+        return bool(int(rows[0].get('batch_tracked') or 0)) if rows else False
+
+    def _org_for_location(self, location_id: Any) -> int:
+        try:
+            rows = self.ds.query(
+                'SELECT org_id FROM locations WHERE id = ?',
+                [int(location_id or 0)])
+        except Exception:  # noqa: BLE001 - 无库位表时跳过补批
+            return 0
+        return int(rows[0].get('org_id') or 0) if rows else 0
 
     # ------------------------------------------------------------------
     # HU 逆向

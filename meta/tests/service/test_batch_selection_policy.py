@@ -56,6 +56,26 @@ CREATE TABLE attribute_definitions (
 );
 """
 
+#: P3-2：候选集 JOIN 余额，夹具必须与真实段列一致
+BALANCE_DDL = """
+CREATE TABLE IF NOT EXISTS inventory_balances (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    location_id INTEGER NOT NULL,
+    item_id INTEGER NOT NULL,
+    batch_id INTEGER NOT NULL DEFAULT 0,
+    stock_status VARCHAR(20) NOT NULL DEFAULT 'unrestricted',
+    qty_on_hand REAL NOT NULL DEFAULT 0,
+    qty_reserved REAL NOT NULL DEFAULT 0,
+    updated_at DATETIME,
+    stock_segment_type VARCHAR(20) NOT NULL DEFAULT 'owned',
+    project_id INTEGER NOT NULL DEFAULT 0,
+    project_task_id INTEGER NOT NULL DEFAULT 0,
+    sales_order_line_id INTEGER NOT NULL DEFAULT 0,
+    owner_party_id INTEGER NOT NULL DEFAULT 0
+);
+"""
+
 
 def _load_yaml(name):
     return yaml.safe_load((SCHEMA_DIR / name).read_text(encoding='utf-8'))
@@ -95,6 +115,7 @@ def _policy_table_ddl(conn):
 def _build_db(seed_batches=False):
     conn = sqlite3.connect(':memory:')
     conn.executescript(BASE_SCHEMA)
+    conn.executescript(BALANCE_DDL)
     _policy_table_ddl(conn)
     if seed_batches:
         from meta.migrations import v196__batch_foundation as v196
@@ -149,12 +170,18 @@ def _add_policy(conn, code, scope_type, scope_ref, rule, priority=1,
 
 def _add_batch(conn, batch_id, batch_no, item_id=1, org_id=1, grade=None,
                status='planned', quality='unrestricted', qty=10,
-               expiry='2027-01-01'):
+               expiry='2027-01-01', bal_qty=None):
     conn.execute(
         'INSERT INTO batches (id, batch_no, item_id, org_id, qty, qty_uom_id, '
         'status, quality_status, source, grade_code, expiry_date) '
         'VALUES (?, ?, ?, ?, ?, 1, ?, ?, \'manual\', ?, ?)',
         [batch_id, batch_no, item_id, org_id, qty, status, quality, grade, expiry])
+    # P3-2：候选集按批聚合余额；bal_qty=0 用于「0 库存批被排除」用例
+    conn.execute(
+        'INSERT INTO inventory_balances (org_id, location_id, item_id, '
+        'batch_id, stock_status, qty_on_hand) VALUES (?, 1, ?, ?, ?, ?)',
+        [org_id, item_id, batch_id, quality,
+         qty if bal_qty is None else bal_qty])
 
 
 # ---------------------------------------------------------------------------
@@ -225,7 +252,8 @@ def test_policy_valid_and_canonical():
     rule = json.loads(merged['rule_json'])
     assert rule == {
         'version': 1, 'filters': [], 'sort': [], 'limit': 100,
-        'allow_blocked': False}
+        'allow_blocked': False, 'shelf_life_days': None,
+        'single_batch': False}
     assert merged['status'] == 'active'
     assert merged['priority'] == 1
 
@@ -469,3 +497,74 @@ def test_success_audit_payload():
     assert extra['allow_blocked'] is False
     assert extra['attempted_policy_codes'] == ['P']
     assert result.rule_hash == extra['rule_hash']
+
+
+# ---------------------------------------------------------------------------
+# P3-2：候选集 JOIN 余额 + allocate
+# ---------------------------------------------------------------------------
+def test_rule_v2_keys_validation():
+    service = BatchSelectionPolicyService(None)
+    rule = service.validate_rule_json(
+        {'version': 1, 'shelf_life_days': 30, 'single_batch': True})
+    assert rule['shelf_life_days'] == 30
+    assert rule['single_batch'] is True
+    for bad in ({'version': 1, 'shelf_life_days': -1},
+                {'version': 1, 'shelf_life_days': True},
+                {'version': 1, 'single_batch': 'yes'}):
+        with pytest.raises(BatchSelectionPolicyError) as exc:
+            service.validate_rule_json(bad)
+        assert exc.value.rule == 'BATCH_SELECTION_RULE_VALUE_INVALID'
+
+
+def test_zero_stock_batch_excluded():
+    conn = _build_db(seed_batches=True)
+    _add_batch(conn, 1, 'B-EMPTY', qty=5, bal_qty=0)
+    _add_batch(conn, 2, 'B-OK', qty=5)
+    _add_policy(conn, 'P', 'item', 'ITEM1', {'version': 1, 'limit': 10})
+    assert _selection(conn).select_batches(1, 1).batch_ids == [2]
+
+
+def test_fefo_order_and_allocate_split():
+    conn = _build_db(seed_batches=True)
+    _add_batch(conn, 1, 'B-LATE', qty=5, expiry='2027-06-01')
+    _add_batch(conn, 2, 'B-EARLY', qty=5, expiry='2027-01-01')
+    _add_policy(conn, 'FEFO', 'item', 'ITEM1', {
+        'version': 1, 'sort': [{'field': 'expiry_date', 'dir': 'asc'}]})
+    assert _selection(conn).select_batches(1, 1).batch_ids == [2, 1]
+
+    allocations = _selection(conn).allocate(1, 1, 8)
+    assert allocations == [{'batch_id': 2, 'qty': 5},
+                           {'batch_id': 1, 'qty': 3}]
+
+
+def test_shelf_life_days_excludes_near_expiry():
+    conn = _build_db(seed_batches=True)
+    _add_batch(conn, 1, 'B-NEAR', qty=5, expiry='2026-12-15')
+    _add_batch(conn, 2, 'B-FAR', qty=5, expiry='2027-03-01')
+    _add_policy(conn, 'SL', 'item', 'ITEM1', {
+        'version': 1, 'limit': 10, 'shelf_life_days': 30})
+    allocations = _selection(conn).allocate(
+        1, 1, 4, required_date='2026-12-01')
+    assert allocations == [{'batch_id': 2, 'qty': 4}]
+
+
+def test_single_batch_shortage_raises():
+    conn = _build_db(seed_batches=True)
+    _add_batch(conn, 1, 'B-A', qty=5)
+    _add_batch(conn, 2, 'B-B', qty=5)
+    _add_policy(conn, 'SINGLE', 'item', 'ITEM1', {
+        'version': 1, 'limit': 10, 'single_batch': True})
+    with pytest.raises(NoBatchMatchError) as exc:
+        _selection(conn).allocate(1, 1, 8)
+    assert exc.value.reason == 'single_batch_shortage'
+    assert exc.value.attempted_policy_codes == ['SINGLE']
+
+
+def test_allocate_shortage_raises():
+    conn = _build_db(seed_batches=True)
+    _add_batch(conn, 1, 'B-A', qty=3)
+    _add_policy(conn, 'P', 'item', 'ITEM1', {'version': 1, 'limit': 10})
+    with pytest.raises(NoBatchMatchError) as exc:
+        _selection(conn).allocate(1, 1, 8)
+    assert exc.value.reason == 'shortage'
+    assert exc.value.allocated == []

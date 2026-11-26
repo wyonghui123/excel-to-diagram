@@ -68,6 +68,7 @@ CREATE TABLE batches (
     batch_no TEXT NOT NULL,
     item_id INTEGER NOT NULL,
     org_id INTEGER NOT NULL,
+    status TEXT DEFAULT 'planned',
     quality_status TEXT DEFAULT 'unrestricted',
     production_date TEXT,
     expiry_date TEXT,

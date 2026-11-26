@@ -225,5 +225,221 @@ Fusion 的分层比 SAP 更清晰地印证了 J17：
 
 **结论**：Fusion 与 SAP、D365 一致——ATP、状态、库位/批次是**四个决策点**，靠“状态开关 + 候选集”衔接，不合并成一张表。
 
+### 8.4 已核实事实（编码前基线，勿再重复调研）
+
+| # | 事实 | 证据 |
+|---|---|---|
+| F1 | 建 `warehouse_task` 的 SQL 仅 2 处 | `wave_allocation_service.py` `_ensure_task`（批次来自候选余额）；`work_execution_service.py` `_reallocate`（整行复制） |
+| F2 | 波次拣货可用量已用余额投影 | `wave_allocation_service._candidate_balances`：`b.qty_on_hand - b.qty_reserved > 0` + `stock_status='unrestricted'` + `stock_segment_type='owned'` 及伙伴列 0 |
+| F3 | 聚合可用量口径在预留服务 | `available_on_hand` = `_sum_on_hand`（余额）− `_sum_active_reservations`（`status IN open/partially_fulfilled` 且 `valid_to` 空或 > now） |
+| F4 | 预留可无批次 | `inventory_reservations.batch_id` 允许 NULL；未钉批预留无法归属到具体批次 |
+| F5 | 库存事务幂等键 | 唯一索引 `(source_event_key, source_line_id)`；同一事件内跨批必须用不同 `source_line_id` |
+| F6 | 物料批次开关列 | `items.batch_tracked`（integer） |
+| F7 | `inventory_balances` 段列 | `stock_segment_type` 默认 `'owned'`，`project_id/project_task_id/sales_order_line_id/owner_party_id` 默认 0 |
+| F8 | 既有策略测试会破 | `test_batch_selection_policy.py` 的夹具只建 `batches`、不建余额；改为 JOIN 余额后必须同步加夹具 |
+
+### 8.5 文件与函数契约（决策完成）
+
+#### 新建 1：`meta/core/stock_status_policy.py`（P3-4）
+
+```python
+UNRESTRICTED = 'unrestricted'
+INSPECTION = 'inspection'
+BLOCKED = 'blocked'
+CLOSED_LIFECYCLE = 'closed'
+
+RESERVABLE = frozenset({UNRESTRICTED})
+ATP_ELIGIBLE = frozenset({UNRESTRICTED})
+PICKABLE = frozenset({UNRESTRICTED})
+PICKABLE_ALLOW_BLOCKED = frozenset({UNRESTRICTED, INSPECTION, BLOCKED})
+
+def pickable_statuses(allow_blocked: bool = False) -> tuple
+def is_pickable(status, allow_blocked: bool = False) -> bool
+def in_clause(statuses) -> tuple[str, list]   # ("? , ?", [...])
+```
+
+口径：状态是跨层共享开关；`allow_blocked` 只放宽质量状态，关批（`batches.status='closed'`）永远排除。旧服务的 `'unrestricted'` 字面量本期不改。
+
+#### 新建 2：`meta/services/stock_availability_service.py`（P3-1）
+
+```python
+class StockAvailabilityService:
+    def __init__(self, data_source): ...
+
+    def available_qty(self, org_id, item_id, stock_status=None, segment=None,
+                      location_id=0, batch_id=0) -> dict
+        # -> {'on_hand': float, 'reserved': float, 'available': float}
+
+    def eligible_batches(self, org_id, item_id, stock_status=None,
+                         segment=None, location_id=0) -> list
+        # -> [{'batch_id', 'on_hand', 'reserved', 'available', 'expiry_date'}]
+
+    def eligible_locations(self, org_id, item_id, stock_status=None,
+                           segment=None) -> list
+        # -> [{'location_id', 'on_hand', 'reserved', 'available'}]
+```
+
+实现约束：
+
+- 常量（表名 / 活跃预留状态）在本模块定义并对外导出；`inventory_reservation_service` 反向从这里导入（避免循环导入）。
+- `available_qty`：`_sum_on_hand()`（余额表；缺表或异常回 0.0）+ `_sum_active_reservations()`（预留表；表不存在回 0.0）；段过滤复用 `SEGMENT_COLUMNS`；location/batch 过滤复用 `(col IS NULL OR col = ?)` 语义。
+- `eligible_batches` / `eligible_locations`：`batches bt JOIN inventory_balances b`，按 `bt.id`（或 `b.location_id`）聚合，`HAVING SUM(b.qty_on_hand - b.qty_reserved) > 0`；批次侧排除 `bt.status = 'closed'` 与 `bt.item_id/bt.org_id` 不符。
+- `stock_status=None` 视为 `RESERVABLE`；接受 str 或可迭代。
+
+#### 改 1：`meta/services/inventory_reservation_service.py`（P3-1 委托）
+
+- `available_on_hand`：校验与返回键不变；`on_hand` / `reserved` 改由 `StockAvailabilityService.available_qty` 给出。
+- `_sum_on_hand` / `_sum_active_reservations`：保留为薄封装（其它调用点 L1326/L1331 依赖），内部委托新服务，删除重复 SQL。
+- `atp()` 一行不改（仍在 `available_on_hand` 结果上扣 hard pegging；`include_inbound=True` 仍抛 `ATP_INBOUND_UNSUPPORTED`）。
+
+#### 改 2：`meta/services/batch_selection_policy_service.py`（P3-2 校验）
+
+- `TOP_KEYS` += `shelf_life_days`、`single_batch`。
+- `validate_rule_json` 规范化输出**恒定包含**两键：`shelf_life_days` 默认 `None`（只接受非负整数，bool 拒绝）、`single_batch` 默认 `False`（只接受 bool）；非法值统一抛 `BATCH_SELECTION_RULE_VALUE_INVALID`。
+- `RULE_TEMPLATES` 不变（模板里不带新键，规范化后自动补默认值）。
+
+#### 改 3：`meta/services/batch_selection_service.py`（P3-2 候选集 + allocate）
+
+- `select_batches` 新增可选 `segment=None`（默认 `DEFAULT_SEGMENT`），其余签名与返回结构不变。
+- `_apply_policy` 拆为 `_candidate_rows(policy, item_id, org_id, required_date=None, segment=None)`：
+
+```sql
+SELECT bt.id AS id,
+       COALESCE(SUM(b.qty_on_hand), 0) AS on_hand,
+       COALESCE(SUM(b.qty_reserved), 0) AS reserved,
+       SUM(b.qty_on_hand - b.qty_reserved) AS available,
+       bt.expiry_date AS expiry_date
+FROM batches bt
+JOIN inventory_balances b
+  ON b.batch_id = bt.id AND b.org_id = ? AND b.item_id = ?
+ AND b.stock_status IN (<PICKABLE 或 PICKABLE_ALLOW_BLOCKED>)
+ AND b.stock_segment_type = ? AND b.project_id = ? AND b.project_task_id = ?
+ AND b.sales_order_line_id = ? AND b.owner_party_id = ?
+WHERE bt.item_id = ? AND bt.org_id = ? AND bt.status != 'closed'
+  [AND bt.quality_status = 'unrestricted'   -- allow_blocked=False 时]
+  [AND <rule.filters 逐条>]
+  [AND date(bt.expiry_date) >= <required_date + shelf_life_days>]
+GROUP BY bt.id
+HAVING SUM(b.qty_on_hand - b.qty_reserved) > 0
+ORDER BY <sort，字段统一加 bt. 前缀，末尾 bt.id ASC>
+LIMIT ?
+```
+
+排序必须加 `bt.` 前缀（`id` 在两表都存在，否则 SQLite 报歧义列）。审计展示用的 `PREDICATE_DEFAULT` / `PREDICATE_ALLOW_BLOCKED` 字符串保持不变（既有断言依赖）。
+
+- 新增 `allocate`：
+
+```python
+def allocate(self, item_id, org_id, qty, required_date=None,
+             segment=None, location_id=None, single_batch=None,
+             context=None, tenant_id=0,
+             audit_service=None) -> list   # [{'batch_id': ..., 'qty': ...}]
+```
+
+行为：按现有策略顺序（item → item_group → org，同层 priority 升序）逐条取候选行；按 sort 顺序切分数量；`single_batch=True`（策略值或入参覆盖）时只允许首批承担全部数量，不足抛 `NoBatchMatchError(reason='single_batch_shortage')`；多批总量不足抛 `NoBatchMatchError(reason='shortage')`（异常带 `allocated` 载荷）；无策略 / 全无匹配保持 `no_policy` / `no_match`。
+
+- 审计：`_write_audit` 增 `action` 参数（`select` / `allocate`）；`allocate` 的 `extra_data` 增加 `allocations` 与 `required_date`。
+- `stock_status` 集合一律经 `stock_status_policy`，本文件不出现 `== 'unrestricted'` 字面量（SQL 片段也由 `in_clause` 生成）。
+
+#### 改 4：`meta/services/wave_allocation_service.py`（P3-3 ①）
+
+`_ensure_task` 内：当 `candidate.batch_id` 为 0/空且 `items.batch_tracked = 1` 时，调用 `BatchSelectionService.allocate(item_id, org_id, qty, single_batch=True)` 取唯一批写入 `warehouse_task.batch_id`；返回非单批或不足 → 抛 `InventoryError('WAVE_BATCH_ALLOCATION_FAILED', ...)`（新错误码）。余额行本身带批（正常路径）时行为完全不变。
+
+#### 改 5：`meta/services/work_execution_service.py` `_reallocate`（P3-3 ①续）
+
+复制原 WT 时若 `batch_id` 为空且物料 `batch_tracked=1` → `allocate(..., single_batch=True)` 补批；不足同样抛 `WAVE_BATCH_ALLOCATION_FAILED`。其余字段原样复制。
+
+#### 改 6：`meta/services/production_reporting_service.py` `_post_backflush`（P3-3 ②）
+
+逐需求行：`payload.consumed_batch_id` 为空且物料 `batch_tracked=1` → `allocate(item_id, org_id, qty, required_date=payload.posting_date 或今天, single_batch=True)`，把唯一批写入该 entry 的 `batch_id`；不足抛 `NoBatchMatchError(reason='single_batch_shortage')`（不静默部分倒冲）。显式传 `consumed_batch_id` 时行为不变。
+
+#### 改 7：测试
+
+| 文件 | 动作 |
+|---|---|
+| `meta/tests/service/test_stock_availability.py` | 新建，复用 `meta.tests.inventory_test_doubles`（`build_db/seed/posting_service`） |
+| `meta/tests/service/test_batch_selection_policy.py` | 夹具 `_build_db(seed_batches=True)` 增建 `inventory_balances`（含段列默认）；`_add_batch` 同步插余额（`qty_on_hand=qty`、`stock_status=quality`）；`test_policy_valid_and_canonical` 期望补 `shelf_life_days: None, 'single_batch': False`；新增 allocate 用例 |
+| `meta/tests/service/test_wave_batch_wiring.py` | 若既有波次测试文件不便扩展则新建（波次补批 1 例 + 多批/不足报错 1 例） |
+| `meta/tests/service/test_work_execution_d_series.py` | D2 区块追加倒冲选批 2 例（缺省批自动选、single_batch 不足报错） |
+| `meta/tests/service/test_inventory_reservation_service.py` | 不改；作为「数值不变」回归证据 |
+
+#### 8.5.1 数据口径（必须遵守）
+
+| 口径 | 取值 | 理由 |
+|---|---|---|
+| 聚合可用量 | 余额 on_hand − 预留表活跃未核销 | 与现状数值完全一致，预留服务只做委托 |
+| 每批可用量 | 余额投影 `qty_on_hand - qty_reserved` | 未钉批预留无法归批；且与波次拣货同一口径；投影由 `rebuild_reserved_qty` 从同一预留表物化 |
+| 库存段 | 默认 `owned` + 四个伙伴列 0 | 与波次拣货一致，不跨项目/寄售/销售段选批 |
+| 状态集合 | `stock_status_policy` | allow_blocked 只放宽质量状态 |
+| 保质期 | `date(bt.expiry_date) >= date(基准日, '+'N days')`，expiry 为 NULL 视为不满足 | 无到期日无法证明剩余保质期 |
+| 单批约束 | `single_batch=True` 全量单批 | 倒冲受 `(source_event_key, source_line_id)` 唯一键限制，跨批须改幂等键，本册不做 |
+
+### 8.6 测试矩阵（P3 验收）
+
+| ID | 用例 | 断言 |
+|---|---|---|
+| SA-1 | `available_qty` 聚合 = 现状 | 余额 10、预留 4 → on_hand 10 / reserved 4 / available 6 |
+| SA-2 | 预留服务委托后数值不变 | `test_inventory_reservation_service.py` 全绿 |
+| SA-3 | 状态策略 | `blocked` 余额不计入 `RESERVABLE`；`allow_blocked=True` 时计入 `PICKABLE_ALLOW_BLOCKED` |
+| SA-4 | 0 库存批排除 | 批有余额 0 → `eligible_batches` 不含该批 |
+| SA-5 | 段隔离 | `sales_order_line` 段余额不计入 owned 候选 |
+| BS-1 | FEFO | 到期早者排前；NULL 到期排最后 |
+| BS-2 | `shelf_life_days` | 基准日 2026-12-01 + 30 天，`expiry=2026-12-15` 被排除 |
+| BS-3 | 跨批拆分 | 需 8、批 A 5 / 批 B 5 → `[(A,5),(B,3)]`，合计守恒 |
+| BS-4 | `single_batch` | 单批 5、需 8 → `NoBatchMatchError(reason='single_batch_shortage')` |
+| BS-5 | 0 库存批/关批 | 不进入候选，无匹配时 `no_match` |
+| BS-6 | 无策略 | 仍抛 `no_policy`，审计 failed |
+| WR-1 | 波次补批 | 余额行无批 + `batch_tracked=1` → WT.batch_id 来自 allocate 且与余额一致 |
+| WR-2 | 多批/不足 | 抛 `WAVE_BATCH_ALLOCATION_FAILED`，不写半成品 WT |
+| PR-1 | 倒冲缺省批 | `consumed_batch_id` 空 → `ISSUE_TO_WO.batch_id` 来自 allocate |
+| PR-2 | 显式批不变 | 传 `consumed_batch_id` → 不查策略 |
+| RS-1 | 预留不钉批 | `inventory_reservations.batch_id` 仍由调用方给；P3 服务不写该列 |
+
+### 8.7 执行顺序与验证命令
+
+1. P3-4 常量 → 2. P3-1 可用量服务 + 预留服务委托（跑预留/ATP 回归）→ 3. P3-2 策略 v2 + allocate（改夹具 + 新增用例）→ 4. P3-3 接线 3 处（波次 / 补做 / 倒冲）→ 5. 文档回写 + 分阶段提交。
+
+```
+python -m meta.tools.sync_schema --check --against snapshot
+python -m meta.tools.schema_lint
+python d:\filework\test.py --file meta/tests/service/test_stock_availability.py
+python d:\filework\test.py --file meta/tests/service/test_batch_selection_policy.py
+python d:\filework\test.py --file meta/tests/service/test_inventory_reservation_service.py
+python d:\filework\test.py --file meta/tests/service/test_work_execution_d_series.py
+python d:\filework\test.py --file meta/tests/service/test_wave_batch_wiring.py
+```
+
+P3 **无 DDL**：不改 `generated_schema.sql` / `.schema_version.json`；`sync_schema --check` 应为 0 漂移。
+
+### 8.8 不做 / 风险
+
+| 项 | 处置 |
+|---|---|
+| 预留钉批、ATP 在途、波次保质期窗口、`stock_status_profiles` | 不做（P3-5 原样保留） |
+| 跨批倒冲 | 不做；`single_batch` 不足即报错（F5 幂等键约束） |
+| 旧服务 `'unrestricted'` 字面量 | 不改；新代码只走 `stock_status_policy` |
+| 既有测试改动 | 仅 `test_batch_selection_policy.py` 夹具与两条规范化断言（F8）；不放松任何既有断言 |
+| 性能 | 候选集单条聚合 SQL + `idx_inv_balance_org_item`；无 N+1 |
+
+### 8.9 需用户确认（编码前）
+
+> **2026-11-26 已确认**：三项均按推荐方案执行（余额投影 / 报错不跨批 / 允许调整既有夹具）。
+
+1. **每批可用量取余额投影**（`qty_on_hand - qty_reserved`），而非逐批回查预留表——未钉批预留无法归批，且与波次拣货同口径。是否接受？
+2. **倒冲/波次补批采用 `single_batch` 语义**（单批不足即报错，不静默跨批），以避免破坏 `(source_event_key, source_line_id)` 唯一幂等键。是否接受？
+3. **允许改既有 `test_batch_selection_policy.py` 夹具与规范化断言**（新增 `inventory_balances` 表 + 两个新键的默认值），其余既有断言不动。是否接受？
+
+### 8.10 实现状态（2026-11-26 已落地）
+
+| 任务 | 状态 | 产物 | 验证 |
+|---|---|---|---|
+| P3-4 状态策略常量 | 已完成 | `meta/core/stock_status_policy.py` | `test_stock_availability.py::test_quality_status_policy_sets` |
+| P3-1 统一可用量服务 | 已完成 | `meta/services/stock_availability_service.py`；预留服务 `available_on_hand` 委托 | 预留服务 39 用例全绿（数值不变）；`test_stock_availability.py` 5 用例 |
+| P3-2 策略 v2 | 已完成 | `batch_selection_policy_service.py`（`shelf_life_days` / `single_batch`）；`batch_selection_service.py`（JOIN 余额 + `allocate`） | `test_batch_selection_policy.py` 23 用例 |
+| P3-3 接线 | 已完成 | 波次 `_ensure_task` 补批；`_reallocate` 补批；`_post_backflush` 缺省批选批 | 波次 12 用例；D 系列 25 用例 |
+| P3-5 不做项 | 保持 | 无预留钉批 / 无 ATP 在途 / 无波次保质期窗口 / 无 `stock_status_profiles` | 代码无上述对象 |
+
+**回归**：`test_work_execution_service.py` 18 / `test_non_move_execution.py` 14 / `test_task_exception_case.py` 16 / `test_inventory_reservation_service.py` 39 全绿；`schema_lint` 与 `sync_schema --check` 0 漂移（P3 无 DDL）。
+
 
 

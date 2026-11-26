@@ -45,7 +45,8 @@ SCOPE_ENTITIES = {
 RULE_VERSION = 1
 DEFAULT_LIMIT = 100
 MAX_LIMIT = 500
-TOP_KEYS = {'version', 'filters', 'sort', 'limit', 'allow_blocked'}
+TOP_KEYS = {'version', 'filters', 'sort', 'limit', 'allow_blocked',
+            'shelf_life_days', 'single_batch'}
 
 SCOPE_TABLES = {
     'item': 'items',
@@ -245,12 +246,30 @@ class BatchSelectionPolicyService:
                 'allow_blocked 必须是布尔值。', field_name='rule_json',
                 rule='BATCH_SELECTION_RULE_VALUE_INVALID')
 
+        # v2（P3-2）：保质期天数（相对需求日）与单批约束
+        shelf_life_days = data.get('shelf_life_days')
+        if shelf_life_days is not None:
+            if isinstance(shelf_life_days, bool) \
+                    or not isinstance(shelf_life_days, int) \
+                    or shelf_life_days < 0:
+                raise BatchSelectionPolicyError(
+                    'shelf_life_days 必须是非负整数。', field_name='rule_json',
+                    rule='BATCH_SELECTION_RULE_VALUE_INVALID')
+
+        single_batch = data.get('single_batch', False)
+        if not isinstance(single_batch, bool):
+            raise BatchSelectionPolicyError(
+                'single_batch 必须是布尔值。', field_name='rule_json',
+                rule='BATCH_SELECTION_RULE_VALUE_INVALID')
+
         return {
             'version': RULE_VERSION,
             'filters': normalized_filters,
             'sort': normalized_sort,
             'limit': limit,
             'allow_blocked': allow_blocked,
+            'shelf_life_days': shelf_life_days,
+            'single_batch': single_batch,
         }
 
     @staticmethod

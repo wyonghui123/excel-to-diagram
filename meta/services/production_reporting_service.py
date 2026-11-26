@@ -417,7 +417,10 @@ class ProductionReportingService:
                 'item_id': req.get('item_id'),
                 'uom_id': req.get('uom_id'),
                 'qty': qty,
-                'batch_id': payload.get('consumed_batch_id'),
+                'batch_id': payload.get('consumed_batch_id')
+                or self._allocate_backflush_batch(
+                    req.get('item_id'), org_id or payload.get('org_id'),
+                    qty, payload),
                 'stock_status': payload.get('consumed_stock_status')
                 or 'unrestricted',
                 'transaction_type': 'ISSUE_TO_WO',
@@ -437,6 +440,33 @@ class ProductionReportingService:
                                  '库存过账开关已关闭，无法倒冲',
                                  {'task_id': header.get('task_id')})
         return [txn['id'] for txn in result.get('transactions') or []]
+
+    def _allocate_backflush_batch(self, item_id, org_id, qty, payload):
+        """P3-3：倒冲缺省批按策略单批选择；不足抛 NoBatchMatchError。"""
+        item_id = int(item_id or 0)
+        org_id = int(org_id or 0)
+        if not item_id or not org_id or qty <= 0:
+            return None
+        if not self._item_batch_tracked(item_id):
+            return None
+        from meta.services.batch_selection_service import (
+            BatchSelectionService,
+        )
+        allocations = BatchSelectionService(self.ds).allocate(
+            item_id, org_id, qty,
+            required_date=(payload or {}).get('posting_date'),
+            single_batch=True)
+        if not allocations:
+            return None
+        return allocations[0].get('batch_id')
+
+    def _item_batch_tracked(self, item_id) -> bool:
+        try:
+            rows = self.ds.query(
+                'SELECT batch_tracked FROM items WHERE id = ?', [item_id])
+        except Exception:  # noqa: BLE001 - 老库缺列时视为不跟踪
+            return False
+        return bool(int(rows[0].get('batch_tracked') or 0)) if rows else False
 
     # ------------------------------------------------------------------
     # 序列号（G3）

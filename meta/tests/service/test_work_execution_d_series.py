@@ -19,6 +19,8 @@ from meta.services.task_dependency_service import TaskDependencyService
 from meta.services.work_execution_service import WorkExecutionService
 from meta.tests.inventory_test_doubles import (
     BATCH_ID, ITEM_ID, LOCATION_ID, ORG_ID, UOM_ID)
+from meta.tests.shared.batch_allocation_fixtures import (
+    enable_batch_allocation)
 from meta.tests.shared.work_execution_d_fixtures import (
     ASSET_TASK_ID, COLLECT_TASK_ID, COMPONENT_ITEM_ID, OUTPUT_PRIMARY_ID,
     PROD_TASK_ID, SERVICE_TASK_ID, WORK_OPERATION_ID, WORK_ORDER_ID,
@@ -259,6 +261,20 @@ def test_d2_pull_backflush_only_for_pull():
               if row['code'] == 'ISSUE_TO_WO' and row['source_doc_type']
               != 'production_task']
     assert pushes == []
+
+
+def test_d2_backflush_selects_batch_when_missing():
+    """P3-3：倒冲未给 consumed_batch_id 时按策略选批写 ISSUE_TO_WO。"""
+    conn = build_d_series_db()
+    add_production_task(conn)
+    enable_batch_allocation(conn, {COMPONENT_ITEM_ID: 'ITEM901'})
+    _production_report(conn, {
+        'line_side_location_id': LOCATION_ID,
+        'lines': [{'output_line_id': OUTPUT_PRIMARY_ID, 'qty_good': 10,
+                   'location_id': LOCATION_ID}]})
+    issues = [row for row in txn_rows(conn) if row['code'] == 'ISSUE_TO_WO']
+    assert len(issues) == 1
+    assert issues[0]['batch_id'] == CONSUMED_BATCH_ID
 
 
 def test_d2_rework_and_good_same_line_both_post():
