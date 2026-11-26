@@ -19,9 +19,9 @@ from meta.tests.shared.work_execution_fixtures import (
     GROUP_ID, HU_ID, NEW_KIND_TASK_ID, NON_MOVE_TASK_ID, RESERVATION_ID,
     TASK_ID, TO_LOCATION_ID, WAVE_ID, add_group_wave_links,
     add_hu_with_contents, add_kind_task, add_non_move_task_with_wt,
-    add_open_exception, add_operation_projection, add_progress_views,
-    build_work_execution_db, operation_status, set_balance_reserved,
-    unknown_kind_rejected)
+    add_open_exception, add_operation_projection, add_org_feature_parameter,
+    add_progress_views, build_work_execution_db, operation_status,
+    set_balance_reserved, set_org_feature_orgs, unknown_kind_rejected)
 
 RESOLUTIONS = ('reallocate', 'adjust', 'reserve_release', 'return_to_stock',
                'manual_review', 'escalate_case')
@@ -197,6 +197,58 @@ def test_feature_flag_disabled_rejects_work_task():
         assert _txn_count(conn) == 0
     finally:
         set_flag('ENABLE_WMS_WORK_EXECUTION', True)
+
+
+def test_org_feature_disabled_rejects_confirm_and_reverse():
+    """9a. M6：全局开 + 仓未启用 → 拒绝确认与冲销。"""
+    conn, ds = _setup()
+    add_org_feature_parameter(conn)  # 默认 false，无穷举启用行
+    with pytest.raises(InventoryError) as confirm_error:
+        _confirm(ds, 10)
+    assert confirm_error.value.code == 'TASK_ORG_FEATURE_DISABLED'
+    assert _txn_count(conn) == 0
+
+    set_org_feature_orgs(conn, [ORG_ID])
+    _confirm(ds, 10, token='tok-org-on')
+    set_org_feature_orgs(conn, [])  # 仓停用后再冲销
+    with pytest.raises(InventoryError) as reverse_error:
+        WorkExecutionService(ds).reverse_task(TASK_ID, {}, 'tester')
+    assert reverse_error.value.code == 'TASK_ORG_FEATURE_DISABLED'
+
+
+def test_org_feature_enabled_allows_work_task():
+    """9b. M6：全局开 + 仓启用 → 确认通过。"""
+    conn, ds = _setup()
+    add_org_feature_parameter(conn, [ORG_ID])
+    result = _confirm(ds, 10)
+    assert result['task_status'] == 'done'
+    assert _txn_count(conn) == 2
+
+
+def test_global_flag_wins_over_org_enable():
+    """9c. M6：全局关闭优先于按仓启用。"""
+    conn, ds = _setup()
+    add_org_feature_parameter(conn, [ORG_ID])
+    set_flag('ENABLE_WMS_WORK_EXECUTION', False)
+    try:
+        with pytest.raises(InventoryError) as error:
+            _confirm(ds, 10)
+        assert error.value.code == 'TASK_FEATURE_DISABLED'
+    finally:
+        set_flag('ENABLE_WMS_WORK_EXECUTION', True)
+    assert _txn_count(conn) == 0
+
+
+def test_replay_exempt_from_org_gate():
+    """9d. M6：同 token 重放不受按仓开关影响。"""
+    conn, ds = _setup()
+    add_org_feature_parameter(conn, [ORG_ID])
+    _confirm(ds, 10, token='tok-replay')
+    count = _txn_count(conn)
+    set_org_feature_orgs(conn, [])
+    replay = _confirm(ds, 10, token='tok-replay')
+    assert replay.get('idempotent_replay') is True
+    assert _txn_count(conn) == count
 
 
 def test_operation_status_projection_recomputed():

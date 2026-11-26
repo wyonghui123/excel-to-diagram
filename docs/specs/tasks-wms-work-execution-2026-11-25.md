@@ -194,7 +194,7 @@
 - [x] 种子 **13 行**（§10.3 表）；`phase` / `enabled` 控制 P1/P2 与按仓启用；装卸**不设行**（`v371`）。
 - [x] EX-16 创建校验：`requires_warehouse_task` 驱动 EX-02 / EX-13，`transaction_profile` 驱动 A8 分支 —— A8 的 `if kind in [...]` 收敛为查表（W-11 / W-12）。
 - [x] 读时视图 `v_task_group_progress` / `v_wave_progress`（表内无计数字段，AC-08）（`v372`）。
-- [x] M6 特性开关：作业层默认关闭、按仓启用；关闭时拒绝创建 `task_kind` 非空任务（`ENABLE_WMS_WORK_EXECUTION`，非重放确认/冲销均门禁）。
+- [x] M6 特性开关：全局 `ENABLE_WMS_WORK_EXECUTION` 默认关闭，关闭时拒绝确认/冲销 task_kind 非空任务（重放不受影响）；**按仓启用**由控制参数 `wms_work_execution_enabled`（`domain=platform`、`value_type=bool`、维度 `org_id`、默认 `false`）判定，全局关闭优先。**已交付**：`WorkExecutionService._assert_feature_enabled(task, wt)` 沿 `warehouse_task` 源/目标库位派生 org，参数未注册时沿用全局开关（兼容旧库）。
 - [x] M5：`task_group` / `wave` / `task_exception` 的 read/list + 动作权限元数据（菜单入口见 A15）。
 - [x] 不改 `task` 11 态；任务迁移落账仍同事务调 `operation_status_projection.recompute()`（XD-6），不得绕过（`_set_task_status` 内挂钩）。
 - [x] 权限收敛证据：新增一行 `task_kind_profile` 即可启用新作业类型，**0 处代码分支改动**（单测证明）。
@@ -319,7 +319,7 @@
 | TS-6 | `production_task` 无 output 行；主数据 `work_definition_operation_output.output_type = product / co_product / by_product` 已有 | 流程行业「一批多品」无法报工 | D1 / D2 加「按 output 行报工」，不新建对象 |
 | TS-7 | 正面结论：`hu_transaction.action_type` 含 `move`；`resource` 有 `resource_kind` + `resource_role`；`case_type` 有 `source_object_types / stages / allowed_action_codes`；`items` 有 `batch_tracked / serial_tracked / require_on_receipt / require_on_issue`；`uom_conversion` 存在 | A8 HU 分流、A7 EX-29、B4 M8、XD-4 批次校验、`base_qty` 换算**均可直接落地** | 无需调研（记录以免重复） |
 | TS-8 | **序列号无执行落点**：`serial_number.yaml` 已有，但 `inventory_transaction` 无序列号列，`warehouse_task` 也无序列号明细；XD-4 却要求「收货/投料/发运必须携带批次 + 序列号」 | 序列号管理物料的移动/拣货无法确认（只有 HU 与批次） | 已定（研究 §2.8）：**② `inventory_transaction_serial(transaction_id, serial_id)` 明细 + `serial_number` 存当前状态**；HU 移动只跟随位置。若 P1 不做，必须在 profile 显式拒绝 `serial_tracked` 物料作业 |
-| TS-9 | **执行侧输入契约未定义**：物料/库位/HU/批次/序列号的扫码校验只在服务层 EX-05/06 体现，移动端提交载荷（扫码顺序、必扫项、离线重放）无定义 | 前端与移动端无法按统一契约实现；离线重放易绕开 EX-15 | 在 A9 后补一页「确认载荷契约」（字段 + 必填 + 幂等 token + 离线队列），作为 A8/A12 的输入侧对齐；打印/标签、事件推送登记为 P3，不预建 |
+| TS-9 | **执行侧输入契约未定义**：物料/库位/HU/批次/序列号的扫码校验只在服务层 EX-05/06 体现，移动端提交载荷（扫码顺序、必扫项、离线重放）无定义 | 前端与移动端无法按统一契约实现；离线重放易绕开 EX-15 | **已交付**（2026-11-26）：[确认载荷契约](file:///d:/filework/excel-to-diagram/docs/specs/spec-wms-confirm-payload-contract-2026-11-26.md)（字段 + 必填 + 幂等 token + 离线队列 + 扫码顺序）；打印/标签、事件推送登记为 P3 |
 
 ---
 
@@ -646,12 +646,12 @@ POST /api/tasks/{task_id}/confirm
 | 1 | `work_area_id` 与源/目标库位同仓校验（EX-23） | B2 创建/派工服务 | P1.5 |
 | 2 | 波次发布超量校验（S4）与 `allocate` | B1 波次服务 | P1.5 |
 | 3 | 非移动类结果落点（pack / count / inspection / acceptance / VAS） | B3 | P1.5 / P2（`STS_*`） |
-| 4 | M6「按仓启用」：当前仅全局开关 | 配置层（租户/仓级） | P1.5 |
+| 4 | M6「按仓启用」：当前仅全局开关 | 配置层（租户/仓级） | **已交付**：控制参数 `wms_work_execution_enabled` + org 维度；全局关闭优先 |
 | 5 | 批次与预留/WT 快照一致性、`inventory_transaction_serial` 明细 | 批次台账 | P1 |
 | 6 | WT 创建时的 UOM 换算与预留单位核对（EX-15 配套） | B2 创建服务 | P1.5 |
 | 7 | A13 回链校验（`wms_count` / `wms_inspection` 的 `doc_ref`） | B2 创建服务 | P1.5 |
 | 8 | 异常开案/动作执行器过账（B4） | B4 | P1.5 |
-| 9 | 移动端确认载荷契约（TS-9） | A9 后补一页 | P1.5 |
+| 9 | 移动端确认载荷契约（TS-9） | A9 后补一页 | **已交付**：[确认载荷契约](file:///d:/filework/excel-to-diagram/docs/specs/spec-wms-confirm-payload-contract-2026-11-26.md) |
 | 10 | `location_class.stocking_role='line_side'`（或 `is_staging`）的种子与校验：倒冲 `available_at_location` 的前置 | 主数据 + D2 | P2 |
 
 ### 14.10 后续任务评审：spec / 实现方案 / 二次研究（2026-11-25）

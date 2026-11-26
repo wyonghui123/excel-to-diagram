@@ -36,6 +36,8 @@ from meta.services.operation_status_projection import (
 
 EXEC_DOC_TYPE = 'warehouse_task'
 FEATURE_FLAG = 'ENABLE_WMS_WORK_EXECUTION'
+#: M6：按仓启用控制参数（org_id 维度；未注册该定义时沿用全局开关）
+ORG_FEATURE_PARAM = 'wms_work_execution_enabled'
 TOKEN_PREFIX_REVERSAL = 'rev:'
 CONFIRMABLE_STATUSES = ('ready', 'claimed', 'in_progress')
 #: B4：作业异常升级案类型（v374）
@@ -168,8 +170,8 @@ class WorkExecutionService:
         if self._event_posted(task_id, client_token):
             return self._summary(task_id, wt)
 
-        # M6：作业层总开关（重放路径不受影响）
-        self._assert_feature_enabled(task)
+        # M6：作业层开关（全局 + 按仓；重放路径不受影响）
+        self._assert_feature_enabled(task, wt)
 
         if task.get('status') not in CONFIRMABLE_STATUSES:
             raise InventoryError(
@@ -258,8 +260,8 @@ class WorkExecutionService:
                       actor: Optional[str]) -> Dict[str, Any]:
         payload = payload or {}
         task = self._load_task(task_id)
-        self._assert_feature_enabled(task)
         wt = self._load_warehouse_task(task_id)
+        self._assert_feature_enabled(task, wt)
 
         events = [row['source_event_key'] for row in self.ds.query(
             'SELECT DISTINCT source_event_key FROM inventory_transactions '
@@ -320,14 +322,50 @@ class WorkExecutionService:
                                  {'task_id': task_id})
         return rows[0]
 
-    def _assert_feature_enabled(self, task: Dict[str, Any]) -> None:
-        """M6：作业层总开关关闭时拒绝 task_kind 非空的任务（非作业类不受影响）。"""
+    def _assert_feature_enabled(self, task: Dict[str, Any],
+                                wt: Optional[Dict[str, Any]] = None) -> None:
+        """M6：作业层门禁——全局关闭优先，其次按仓（org）启用。
+
+        非作业类（`task_kind` 为空）不受影响。全局开关关闭时一律拒绝；
+        全局开启时按控制参数 `wms_work_execution_enabled` 的 org 维度判定，
+        该参数未注册（旧库 / 未配置）时沿用全局开关，保持既有行为。
+        仓归属由 `warehouse_task` 的源/目标库位派生（库位带 org_id）；
+        无物理库位（非移动类）无法判仓，按全局开关放行。
+        """
         if _blank(task.get('task_kind')):
             return
         if not is_enabled(FEATURE_FLAG):
             raise InventoryError(
                 'TASK_FEATURE_DISABLED', '作业层未启用，不能执行作业类任务',
                 {'task_id': task.get('id'), 'task_kind': task.get('task_kind')})
+        org_id = self._task_org_id(wt)
+        if org_id is not None and not self._org_feature_enabled(org_id):
+            raise InventoryError(
+                'TASK_ORG_FEATURE_DISABLED', '该仓未启用作业层，不能执行作业类任务',
+                {'task_id': task.get('id'), 'task_kind': task.get('task_kind'),
+                 'org_id': org_id})
+
+    def _task_org_id(self, wt: Optional[Dict[str, Any]]) -> Optional[Any]:
+        """由物理事实的源/目标库位派生组织（库位无物理行时返回 None）。"""
+        if not wt or not self._table_exists('locations'):
+            return None
+        for key in ('from_location_id', 'to_location_id'):
+            location_id = wt.get(key)
+            if _blank(location_id):
+                continue
+            rows = self.ds.query(
+                'SELECT org_id FROM locations WHERE id = ?', [location_id])
+            if rows and not _blank(rows[0].get('org_id')):
+                return rows[0].get('org_id')
+        return None
+
+    def _org_feature_enabled(self, org_id: Any) -> bool:
+        """按 org 解析作业层开关；参数定义缺失时视为开启（兼容旧库）。"""
+        from meta.services.control_parameter_service import (
+            ControlParameterResolver)
+        enabled = ControlParameterResolver(self.ds).resolve(
+            ORG_FEATURE_PARAM, {'org_id': org_id})
+        return enabled is not False
 
     def _load_warehouse_task(self, task_id: Any) -> Optional[Dict[str, Any]]:
         if not self._table_exists('warehouse_tasks'):

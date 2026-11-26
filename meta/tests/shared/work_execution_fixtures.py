@@ -81,6 +81,38 @@ def build_work_execution_db(planned=10.0, with_reservation=False):
 
 OPERATION_ID = 9001
 NEW_KIND_TASK_ID = 't-wms-new-kind'
+ORG_FEATURE_PARAM_ID = 9101
+ORG_FEATURE_PARAM = 'wms_work_execution_enabled'
+
+
+def add_org_feature_parameter(conn, enabled_org_ids=(), default_value='false'):
+    """注册 M6「按仓启用」参数：默认 false，`enabled_org_ids` 内的仓置 true。"""
+    conn.execute(
+        'INSERT INTO control_parameter_defs (id, code, name, domain, '
+        "value_type, default_value, status, created_at) "
+        "VALUES (?, ?, '作业层按仓启用', 'platform', 'bool', ?, 'active', "
+        "datetime('now'))",
+        [ORG_FEATURE_PARAM_ID, ORG_FEATURE_PARAM, default_value])
+    _replace_org_feature_rows(conn, enabled_org_ids)
+    conn.commit()
+
+
+def set_org_feature_orgs(conn, enabled_org_ids=()):
+    """重置已启用的仓（参数定义须已由 add_org_feature_parameter 注册）。"""
+    _replace_org_feature_rows(conn, enabled_org_ids)
+    conn.commit()
+
+
+def _replace_org_feature_rows(conn, enabled_org_ids):
+    conn.execute(
+        'DELETE FROM control_parameter_values WHERE control_parameter_id = ?',
+        [ORG_FEATURE_PARAM_ID])
+    for org_id in enabled_org_ids:
+        conn.execute(
+            'INSERT INTO control_parameter_values (control_parameter_id, org_id, '
+            "specificity_rank, value, status) "
+            "VALUES (?, ?, 10, 'true', 'active')",
+            [ORG_FEATURE_PARAM_ID, org_id])
 
 
 def add_operation_projection(conn, operation_id=OPERATION_ID):
