@@ -23,10 +23,10 @@ from meta.tests.shared.batch_allocation_fixtures import (
     enable_batch_allocation)
 from meta.tests.shared.work_execution_d_fixtures import (
     ASSET_TASK_ID, COLLECT_TASK_ID, COMPONENT_ITEM_ID, OUTPUT_PRIMARY_ID,
-    PROD_TASK_ID, SERVICE_TASK_ID, WORK_OPERATION_ID, WORK_ORDER_ID,
-    add_asset_task, add_collection_task, add_dependency_tasks,
+    PROD_TASK_ID, SERVICE_TASK_ID, STORAGE_LOCATION_ID, WORK_OPERATION_ID,
+    WORK_ORDER_ID, add_asset_task, add_collection_task, add_dependency_tasks,
     add_inspection_task, add_production_task, add_service_task,
-    batch_policy_of_definition,
+    add_storage_location, batch_policy_of_definition,
     build_d_series_db, equipment_state, measurement_count, measurement_rows,
     new_ds, open_task_exception, operation_qty_confirmed, output_rows,
     production_header, serial_txn_rows, set_task_status, task_deps,
@@ -261,6 +261,22 @@ def test_d2_pull_backflush_only_for_pull():
               if row['code'] == 'ISSUE_TO_WO' and row['source_doc_type']
               != 'production_task']
     assert pushes == []
+
+
+def test_d2_backflush_requires_line_side_location():
+    """Gap-10：倒冲库位必须是线边/暂存库位，普通存储库位被拒。"""
+    conn = build_d_series_db()
+    add_storage_location(conn)
+    add_production_task(conn)
+    with pytest.raises(InventoryError) as error:
+        _production_report(conn, {
+            'line_side_location_id': STORAGE_LOCATION_ID,
+            'consumed_batch_id': CONSUMED_BATCH_ID,
+            'lines': [{'output_line_id': OUTPUT_PRIMARY_ID, 'qty_good': 10,
+                       'location_id': LOCATION_ID}]})
+    assert error.value.code == 'PRODUCTION_LINE_SIDE_INVALID'
+    issues = [row for row in txn_rows(conn) if row['code'] == 'ISSUE_TO_WO']
+    assert issues == []
 
 
 def test_d2_backflush_selects_batch_when_missing():

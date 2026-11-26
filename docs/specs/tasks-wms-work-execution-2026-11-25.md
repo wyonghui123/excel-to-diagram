@@ -652,7 +652,7 @@ POST /api/tasks/{task_id}/confirm
 | 7 | A13 回链校验（`wms_count` / `wms_inspection` 的 `doc_ref`） | B2 创建服务 | P1.5 |
 | 8 | 异常开案/动作执行器过账（B4） | B4 | P1.5 |
 | 9 | 移动端确认载荷契约（TS-9） | A9 后补一页 | **已交付**：[确认载荷契约](file:///d:/filework/excel-to-diagram/docs/specs/spec-wms-confirm-payload-contract-2026-11-26.md) |
-| 10 | `location_class.stocking_role='line_side'`（或 `is_staging`）的种子与校验：倒冲 `available_at_location` 的前置 | 主数据 + D2 | P2 |
+| 10 | `location_class.stocking_role='line_side'`（或 `is_staging`）的种子与校验：倒冲 `available_at_location` 的前置 | 主数据 + D2 | **已交付**（2026-11-26）：`v381` 种子平台模板 `LINE_SIDE`（`line_side` + `is_staging=1`）；D2 倒冲经 `ProductionReportingService._assert_line_side_location` 校验，普通存储库位返回 `PRODUCTION_LINE_SIDE_INVALID`（旧库缺分类列时跳过） |
 
 ### 14.10 后续任务评审：spec / 实现方案 / 二次研究（2026-11-25）
 

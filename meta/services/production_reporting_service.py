@@ -397,6 +397,14 @@ class ProductionReportingService:
         if total_good <= 0:
             return []
         operation_seq = operation.get('seq')
+        line_side_id = payload.get('line_side_location_id') \
+            or payload.get('location_id')
+        if _blank(line_side_id):
+            raise InventoryError(
+                'PRODUCTION_LOCATION_REQUIRED',
+                '倒冲缺少线边库位（line_side_location_id）', {})
+        # Gap-10：倒冲只能从线边/暂存库位取料
+        self._assert_line_side_location(line_side_id)
         entries: List[Dict[str, Any]] = []
         for req in rows:
             if req.get('operation_seq') not in (None, '', operation_seq):
@@ -404,13 +412,7 @@ class ProductionReportingService:
             qty = round(_num(req.get('qty_per')) * total_good, 6)
             if qty <= 0:
                 continue
-            location_id = payload.get('line_side_location_id') \
-                or payload.get('location_id')
-            if _blank(location_id):
-                raise InventoryError(
-                    'PRODUCTION_LOCATION_REQUIRED',
-                    '倒冲缺少线边库位（line_side_location_id）',
-                    {'requirement_id': req.get('id')})
+            location_id = line_side_id
             entries.append({
                 'org_id': org_id or payload.get('org_id'),
                 'location_id': location_id,
@@ -440,6 +442,36 @@ class ProductionReportingService:
                                  '库存过账开关已关闭，无法倒冲',
                                  {'task_id': header.get('task_id')})
         return [txn['id'] for txn in result.get('transactions') or []]
+
+    def _assert_line_side_location(self, location_id: Any) -> None:
+        """Gap-10：倒冲库位必须是线边/暂存库位。
+
+        资格 = `location_class.stocking_role='line_side'` 或 `is_staging=1`。
+        旧库缺 `locations.location_class_id` / `location_classes` 时跳过，
+        避免历史库因主数据未升级而无法报工。
+        """
+        if _blank(location_id) or not self._table_exists('locations'):
+            return
+        if not self._column_exists('locations', 'location_class_id') \
+                or not self._table_exists('location_classes'):
+            return
+        rows = self.ds.query(
+            'SELECT lc.stocking_role, lc.is_staging FROM locations l '
+            'LEFT JOIN location_classes lc ON lc.id = l.location_class_id '
+            'WHERE l.id = ?', [location_id])
+        if not rows:
+            raise InventoryError(
+                'PRODUCTION_LINE_SIDE_INVALID', '倒冲库位不存在',
+                {'location_id': location_id})
+        role = str(rows[0].get('stocking_role') or '').strip()
+        staging = rows[0].get('is_staging')
+        if role == 'line_side' or int(staging or 0) == 1:
+            return
+        raise InventoryError(
+            'PRODUCTION_LINE_SIDE_INVALID',
+            '倒冲库位必须是线边/暂存库位（stocking_role=line_side 或 is_staging=1）',
+            {'location_id': location_id,
+             'stocking_role': role or None, 'is_staging': staging})
 
     def _allocate_backflush_batch(self, item_id, org_id, qty, payload):
         """P3-3：倒冲缺省批按策略单批选择；不足抛 NoBatchMatchError。"""

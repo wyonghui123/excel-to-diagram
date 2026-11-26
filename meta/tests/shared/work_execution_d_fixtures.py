@@ -18,6 +18,9 @@ from meta.tests.shared.schema_subset import create_tables
 from meta.tests.shared.work_execution_fixtures import seed_non_move_txn_types
 
 TO_LOCATION_ID = 9
+STORAGE_LOCATION_ID = 10
+LINE_SIDE_CLASS_ID = 9801
+STORAGE_CLASS_ID = 9802
 EQUIPMENT_ID = 9501
 WORK_ORDER_ID = 9601
 DEFINITION_ID = 9701
@@ -45,7 +48,7 @@ TABLES = (
     'work_definitions', 'work_definition_operations',
     'work_definition_operation_outputs', 'work_definition_item_requirements',
     'measurement_records', 'serial_numbers', 'serial_transactions',
-    'task_exceptions',
+    'task_exceptions', 'location_classes',
 )
 
 #: (kind, label, category, is_wt, transaction_profile, stock_mode,
@@ -85,6 +88,40 @@ def _add_locations(conn):
         "VALUES (?, 'LOC9', '库位9', 'active', ?)", [TO_LOCATION_ID, ORG_ID])
     conn.execute('UPDATE locations SET org_id = ? WHERE org_id IS NULL',
                  [ORG_ID])
+    # Gap-10：倒冲需要线边库位；旧桩表无 location_class_id 时补列。
+    if not _has_column(conn, 'locations', 'location_class_id'):
+        conn.execute('ALTER TABLE locations ADD COLUMN location_class_id INTEGER')
+    conn.execute(
+        'INSERT OR IGNORE INTO location_classes (id, code, name, org_id, '
+        "stocking_role, is_staging, status, created_at) "
+        "VALUES (?, 'LC-LINE-SIDE', '线边库位', NULL, 'line_side', 1, "
+        "'active', datetime('now'))", [LINE_SIDE_CLASS_ID])
+    conn.execute(
+        'UPDATE locations SET location_class_id = ? WHERE id IN (?, ?)',
+        [LINE_SIDE_CLASS_ID, LOCATION_ID, TO_LOCATION_ID])
+
+
+def add_storage_location(conn, location_id=STORAGE_LOCATION_ID):
+    """新增一个 `storage` 分类库位（倒冲负向用例）。"""
+    conn.execute(
+        "INSERT OR IGNORE INTO locations (id, code, name, status, org_id) "
+        "VALUES (?, 'LOC10', '存储库位10', 'active', ?)",
+        [location_id, ORG_ID])
+    conn.execute(
+        'INSERT OR IGNORE INTO location_classes (id, code, name, org_id, '
+        "stocking_role, is_staging, status, created_at) "
+        "VALUES (?, 'LC-STORAGE', '存储库位', NULL, 'storage', 0, 'active', "
+        "datetime('now'))", [STORAGE_CLASS_ID])
+    conn.execute(
+        'UPDATE locations SET location_class_id = ? WHERE id = ?',
+        [STORAGE_CLASS_ID, location_id])
+    conn.commit()
+    return location_id
+
+
+def _has_column(conn, table, column):
+    return any(row[1] == column for row in conn.execute(
+        'PRAGMA table_info(%s)' % table))
 
 
 def _add_items(conn):
