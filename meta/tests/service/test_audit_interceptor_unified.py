@@ -18,7 +18,12 @@ pytestmark = pytest.mark.unit
 import pytest
 import json
 import time
+import os
+import uuid
 from datetime import datetime
+
+# 审计测试需要验证「审计确实写入」，覆盖 _write_audit_log_v2 的 pytest 短路
+os.environ['AUDIT_WRITE_IN_PYTEST'] = '1'
 
 
 class TestAuditInterceptorUnified:
@@ -80,7 +85,7 @@ class TestAuditInterceptorUnified:
             pytest.skip("无法获取创建的用户ID")
 
         audit_logs = self.get_audit_logs(shared_client, admin_headers, 'user', user_id)
-        user_audit = [log for log in audit_logs if log.get('object_id') == str(user_id)]
+        user_audit = [log for log in audit_logs if str(log.get('object_id')) == str(user_id)]
 
         assert len(user_audit) > 0, "应该存在创建用户的审计日志"
         create_log = user_audit[0]
@@ -195,12 +200,12 @@ class TestAuditInterceptorUnified:
     def test_role_create_audit(self, shared_client, admin_headers):
         """测试角色创建审计日志"""
         test_role = {
-            'code': f'test_role_{int(time.time())}',
+            'code': f'test_role_{uuid.uuid4().hex[:8]}',
             'name': f'测试角色_{int(time.time())}'
         }
 
         response = shared_client.post(
-            '/api/v2/bo/roles',
+            '/api/v2/bo/permission_set',
             headers=admin_headers,
             data=json.dumps(test_role)
         )
@@ -216,8 +221,8 @@ class TestAuditInterceptorUnified:
         if not role_id:
             pytest.skip("无法获取创建的角色ID")
 
-        audit_logs = self.get_audit_logs(shared_client, admin_headers, 'role', role_id)
-        role_audit = [log for log in audit_logs if log.get('object_id') == str(role_id)]
+        audit_logs = self.get_audit_logs(shared_client, admin_headers, 'permission_set', role_id)
+        role_audit = [log for log in audit_logs if str(log.get('object_id')) == str(role_id)]
 
         assert len(role_audit) > 0, "应该存在创建角色的审计日志"
 
@@ -225,12 +230,12 @@ class TestAuditInterceptorUnified:
     def test_role_update_audit_with_changes(self, shared_client, admin_headers):
         """测试角色更新审计日志（值有变化）"""
         test_role = {
-            'code': f'test_role_{int(time.time())}',
+            'code': f'test_role_{uuid.uuid4().hex[:8]}',
             'name': f'测试角色_{int(time.time())}'
         }
 
         response = shared_client.post(
-            '/api/v2/bo/roles',
+            '/api/v2/bo/permission_set',
             headers=admin_headers,
             data=json.dumps(test_role)
         )
@@ -248,12 +253,12 @@ class TestAuditInterceptorUnified:
 
         update_data = {'name': f'更新后_{int(time.time())}'}
         response = shared_client.put(
-            f'/api/v2/bo/roles/{role_id}',
+            f'/api/v2/bo/permission_set/{role_id}',
             headers=admin_headers,
             data=json.dumps(update_data)
         )
 
-        audit_logs = self.get_audit_logs(shared_client, admin_headers, 'role', role_id)
+        audit_logs = self.get_audit_logs(shared_client, admin_headers, 'permission_set', role_id)
         update_logs = [log for log in audit_logs if log.get('action') in ['UPDATE', 'UPDATE_ROLE', 'MODIFY']]
 
         assert len(update_logs) > 0, "应该存在更新角色的审计日志"
@@ -262,12 +267,12 @@ class TestAuditInterceptorUnified:
     def test_role_delete_audit(self, shared_client, admin_headers):
         """测试角色删除审计日志"""
         test_role = {
-            'code': f'test_role_{int(time.time())}',
+            'code': f'test_role_{uuid.uuid4().hex[:8]}',
             'name': f'测试角色_{int(time.time())}'
         }
 
         response = shared_client.post(
-            '/api/v2/bo/roles',
+            '/api/v2/bo/permission_set',
             headers=admin_headers,
             data=json.dumps(test_role)
         )
@@ -284,14 +289,14 @@ class TestAuditInterceptorUnified:
             pytest.skip("无法获取创建的角色ID")
 
         response = shared_client.delete(
-            f'/api/v2/bo/roles/{role_id}',
+            f'/api/v2/bo/permission_set/{role_id}',
             headers=admin_headers
         )
 
         if response.status_code == 404:
             pytest.skip("测试角色不存在，无法删除")
 
-        audit_logs = self.get_audit_logs(shared_client, admin_headers, 'role', role_id)
+        audit_logs = self.get_audit_logs(shared_client, admin_headers, 'permission_set', role_id)
         delete_logs = [log for log in audit_logs if log.get('action') in ['DELETE', 'DELETE_ROLE', 'REMOVE']]
 
         assert len(delete_logs) > 0, "应该存在删除角色的审计日志"
@@ -304,12 +309,14 @@ class TestAuditInterceptorUnified:
     def test_enum_type_create_audit(self, shared_client, admin_headers):
         """测试枚举类型创建审计日志"""
         test_enum = {
-            'code': f'TEST_ENUM_{int(time.time())}',
-            'name': f'测试枚举_{int(time.time())}'
+            'id': f'test_enum_{uuid.uuid4().hex[:8]}',
+            'name': f'测试枚举_{uuid.uuid4().hex[:8]}',
+            'category': 'business',
+            'mutability': 'extensible'
         }
 
         response = shared_client.post(
-            '/api/v2/bo/enum_types',
+            '/api/v1/enum-types',
             headers=admin_headers,
             data=json.dumps(test_enum)
         )
@@ -326,7 +333,7 @@ class TestAuditInterceptorUnified:
             pytest.skip("无法获取创建的枚举类型ID")
 
         audit_logs = self.get_audit_logs(shared_client, admin_headers, 'enum_type', enum_id)
-        enum_audit = [log for log in audit_logs if log.get('object_id') == str(enum_id)]
+        enum_audit = [log for log in audit_logs if str(log.get('object_id')) == str(enum_id)]
 
         assert len(enum_audit) > 0, "应该存在创建枚举类型的审计日志"
 
@@ -334,12 +341,14 @@ class TestAuditInterceptorUnified:
     def test_enum_type_update_audit(self, shared_client, admin_headers):
         """测试枚举类型更新审计日志"""
         test_enum = {
-            'code': f'TEST_ENUM_{int(time.time())}',
-            'name': f'测试枚举_{int(time.time())}'
+            'id': f'test_enum_{uuid.uuid4().hex[:8]}',
+            'name': f'测试枚举_{uuid.uuid4().hex[:8]}',
+            'category': 'business',
+            'mutability': 'extensible'
         }
 
         response = shared_client.post(
-            '/api/v2/bo/enum_types',
+            '/api/v1/enum-types',
             headers=admin_headers,
             data=json.dumps(test_enum)
         )
@@ -357,7 +366,7 @@ class TestAuditInterceptorUnified:
 
         update_data = {'name': f'更新后_{int(time.time())}'}
         response = shared_client.put(
-            f'/api/v2/bo/enum_types/{enum_id}',
+            f'/api/v1/enum-types/{enum_id}',
             headers=admin_headers,
             data=json.dumps(update_data)
         )
@@ -371,12 +380,14 @@ class TestAuditInterceptorUnified:
     def test_enum_type_delete_audit(self, shared_client, admin_headers):
         """测试枚举类型删除审计日志"""
         test_enum = {
-            'code': f'TEST_ENUM_{int(time.time())}',
-            'name': f'测试枚举_{int(time.time())}'
+            'id': f'test_enum_{uuid.uuid4().hex[:8]}',
+            'name': f'测试枚举_{uuid.uuid4().hex[:8]}',
+            'category': 'business',
+            'mutability': 'extensible'
         }
 
         response = shared_client.post(
-            '/api/v2/bo/enum_types',
+            '/api/v1/enum-types',
             headers=admin_headers,
             data=json.dumps(test_enum)
         )
@@ -393,7 +404,7 @@ class TestAuditInterceptorUnified:
             pytest.skip("无法获取创建的枚举类型ID")
 
         response = shared_client.delete(
-            f'/api/v2/bo/enum_types/{enum_id}',
+            f'/api/v1/enum-types/{enum_id}',
             headers=admin_headers
         )
 
@@ -413,7 +424,7 @@ class TestAuditInterceptorUnified:
     def test_user_group_update_audit(self, shared_client, admin_headers):
         """测试用户组更新审计日志"""
         response = shared_client.get(
-            '/api/v2/bo/user_groups',
+            '/api/v2/bo/org',
             headers=admin_headers
         )
 
@@ -434,12 +445,12 @@ class TestAuditInterceptorUnified:
 
         update_data = {'name': f'更新后_{int(time.time())}'}
         response = shared_client.put(
-            f'/api/v2/bo/user_groups/{group_id}',
+            f'/api/v2/bo/org/{group_id}',
             headers=admin_headers,
             data=json.dumps(update_data)
         )
 
-        audit_logs = self.get_audit_logs(shared_client, admin_headers, 'user_group', group_id)
+        audit_logs = self.get_audit_logs(shared_client, admin_headers, 'org', group_id)
         update_logs = [log for log in audit_logs if log.get('action') in ['UPDATE', 'UPDATE_USER_GROUP', 'MODIFY']]
 
         assert len(update_logs) > 0, "应该存在更新用户组的审计日志"
@@ -545,7 +556,7 @@ class TestAuditInterceptorUnified:
             pytest.skip("无法获取创建的用户ID")
 
         audit_logs = self.get_audit_logs(shared_client, admin_headers, 'user', user_id)
-        user_audit = [log for log in audit_logs if log.get('object_id') == str(user_id)]
+        user_audit = [log for log in audit_logs if str(log.get('object_id')) == str(user_id)]
 
         assert len(user_audit) > 0, "应该存在审计日志"
 

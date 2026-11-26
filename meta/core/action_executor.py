@@ -2848,7 +2848,11 @@ class ActionExecutor:
         """
         try:
             import os
-            if os.environ.get('PYTEST_CURRENT_TEST') is not None:
+            # [审计测试 escape hatch] pytest 默认跳过审计写入（避免 audit_logs 表缺失的测试失败）。
+            # 但审计测试（test_audit_interceptor_unified.py 等）需要验证"审计确实写入"，
+            # 用 AUDIT_WRITE_IN_PYTEST=1 覆盖短路，让审计日志真正落库。
+            if os.environ.get('PYTEST_CURRENT_TEST') is not None \
+                    and os.environ.get('AUDIT_WRITE_IN_PYTEST') != '1':
                 logger.debug("[AuditLog] Skipping audit log write in pytest mode")
                 return
 
