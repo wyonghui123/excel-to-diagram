@@ -7,11 +7,12 @@ pytestmark = pytest.mark.unit
 StandardActionLoader 单元测试
 
 测试 §7.11.4 标准动作加载器的核心功能：
-1. load() 加载 23 个标准动作（[Spec 21 PM 反馈 2026-09-12] 从 12 扩到 16：
+1. load() 加载 27 个标准动作（[Spec 21 PM 反馈 2026-09-12] 从 12 扩到 16：
    增 unassign/associate/dissociate/grant；[Spec 22 FR-001 2026-09-13] 扩到 23：
-   增 activate/deactivate/lock/unlock/freeze/unfreeze/reset_password）
-2. get_suffix_map() 返回正确的 23 对映射
-3. get_action_codes() 返回全部 23 个 code
+   增 activate/deactivate/lock/unlock/freeze/unfreeze/reset_password；
+   [G-A 2026-11-24] 扩到 27：增 submit/withdraw/cancel/close 单据生命周期动作）
+2. get_suffix_map() 返回正确的 27 对映射
+3. get_action_codes() 返回全部 27 个 code
 4. 文件缺失时抛出 FileNotFoundError
 5. auto_load 机制
 6. instance_scope 字段正确加载
@@ -28,11 +29,11 @@ sys.path.insert(0, PROJECT_ROOT)
 
 class TestStandardActionLoaderLoad:
 
-    def test_load_returns_23_actions(self):
+    def test_load_returns_27_actions(self):
         from meta.core.standard_action_loader import StandardActionLoader
         schemas_dir = os.path.join(PROJECT_ROOT, 'meta', 'schemas')
         actions = StandardActionLoader.load(schemas_dir)
-        assert len(actions) == 23
+        assert len(actions) == 27
 
     def test_load_all_action_ids_present(self):
         from meta.core.standard_action_loader import StandardActionLoader
@@ -41,6 +42,7 @@ class TestStandardActionLoaderLoad:
         expected_ids = {
             'crud_create', 'crud_read', 'crud_update', 'crud_delete', 'crud_list',
             'export', 'import', 'approve', 'search',
+            'submit', 'withdraw', 'cancel', 'close',
             'assign', 'unassign', 'associate', 'dissociate',
             'grant', 'revoke', 'manage',
             'activate', 'deactivate', 'lock', 'unlock',
@@ -84,6 +86,8 @@ class TestStandardActionLoaderSuffixMap:
         assert smap['import'] == 'import'
         assert smap['approve'] == 'approve'
         assert smap['search'] == 'search'
+        for action_id in ('submit', 'withdraw', 'cancel', 'close'):
+            assert smap[action_id] == action_id
         assert smap['assign'] == 'assign'
         assert smap['unassign'] == 'unassign'
         assert smap['associate'] == 'associate'
@@ -95,12 +99,12 @@ class TestStandardActionLoaderSuffixMap:
                           'freeze', 'unfreeze', 'reset_password'):
             assert smap[action_id] == action_id
 
-    def test_all_23_mappings_present(self):
+    def test_all_27_mappings_present(self):
         from meta.core.standard_action_loader import StandardActionLoader
         schemas_dir = os.path.join(PROJECT_ROOT, 'meta', 'schemas')
         StandardActionLoader.load(schemas_dir)
         smap = StandardActionLoader.get_suffix_map()
-        assert len(smap) == 23
+        assert len(smap) == 27
         assert 'crud_create' in smap
         assert 'manage' in smap
 
@@ -114,18 +118,19 @@ class TestStandardActionLoaderActionCodes:
         codes = StandardActionLoader.get_action_codes()
         expected = {'create', 'read', 'update', 'delete', 'list',
                     'export', 'import', 'approve', 'search',
+                    'submit', 'withdraw', 'cancel', 'close',
                     'assign', 'unassign', 'associate', 'dissociate',
                     'grant', 'revoke', 'manage',
                     'activate', 'deactivate', 'lock', 'unlock',
                     'freeze', 'unfreeze', 'reset_password'}
         assert codes == expected
 
-    def test_size_is_23(self):
+    def test_size_is_27(self):
         from meta.core.standard_action_loader import StandardActionLoader
         schemas_dir = os.path.join(PROJECT_ROOT, 'meta', 'schemas')
         StandardActionLoader.load(schemas_dir)
         codes = StandardActionLoader.get_action_codes()
-        assert len(codes) == 23
+        assert len(codes) == 27
 
     def test_codes_are_strings(self):
         from meta.core.standard_action_loader import StandardActionLoader
@@ -161,7 +166,7 @@ class TestStandardActionLoaderInstanceScope:
 
     覆盖矩阵：
       object 级动作（创建/列表/导入/搜索/管理）→ InstanceScope.OBJECT
-      instance 级动作（其余 18 个）              → InstanceScope.INSTANCE
+      instance 级动作（其余 22 个）              → InstanceScope.INSTANCE
     """
 
     def test_object_scoped_actions(self):
@@ -183,6 +188,7 @@ class TestStandardActionLoaderInstanceScope:
         for action_id in [
             'crud_read', 'crud_update', 'crud_delete',
             'export', 'approve',
+            'submit', 'withdraw', 'cancel', 'close',
             'assign', 'unassign', 'associate', 'dissociate',
             'grant', 'revoke',
             'activate', 'deactivate', 'lock', 'unlock',
@@ -192,7 +198,7 @@ class TestStandardActionLoaderInstanceScope:
                 f'{action_id} 应为 instance 级'
 
     def test_instance_scope_count(self):
-        """总数 23：object=5, instance=18"""
+        """总数 27：object=5, instance=22"""
         from meta.core.standard_action_loader import StandardActionLoader
         from meta.core.models import InstanceScope
         schemas_dir = os.path.join(PROJECT_ROOT, 'meta', 'schemas')
@@ -200,8 +206,8 @@ class TestStandardActionLoaderInstanceScope:
         actions = StandardActionLoader.get_actions()
         n_object = sum(1 for a in actions if a.instance_scope == InstanceScope.OBJECT)
         n_instance = sum(1 for a in actions if a.instance_scope == InstanceScope.INSTANCE)
-        assert (n_object, n_instance) == (5, 18), \
-            f'应 object=5 / instance=18，实际 object={n_object} / instance={n_instance}'
+        assert (n_object, n_instance) == (5, 22), \
+            f'应 object=5 / instance=22，实际 object={n_object} / instance={n_instance}'
 
 
 class TestStandardActionLoaderAutoLoad:
@@ -211,21 +217,21 @@ class TestStandardActionLoaderAutoLoad:
         StandardActionLoader._loaded = False
         StandardActionLoader._actions = []
         actions = StandardActionLoader.get_actions()
-        assert len(actions) == 23
+        assert len(actions) == 27
 
     def test_get_suffix_map_auto_loads(self):
         from meta.core.standard_action_loader import StandardActionLoader
         StandardActionLoader._loaded = False
         StandardActionLoader._actions = []
         smap = StandardActionLoader.get_suffix_map()
-        assert len(smap) == 23
+        assert len(smap) == 27
 
     def test_get_action_codes_auto_loads(self):
         from meta.core.standard_action_loader import StandardActionLoader
         StandardActionLoader._loaded = False
         StandardActionLoader._actions = []
         codes = StandardActionLoader.get_action_codes()
-        assert len(codes) == 23
+        assert len(codes) == 27
 
 
 class TestStandardActionLoaderMetaActionProperties:

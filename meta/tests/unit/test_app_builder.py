@@ -368,23 +368,24 @@ class TestServiceDependencyOrder:
 class TestStandardActionLoaderStartup:
     """§7.11 StandardActionLoader 启动加载测试"""
 
-    def test_standard_action_loader_loads_23_actions(self):
-        """StandardActionLoader 加载 23 个标准动作
+    def test_standard_action_loader_loads_27_actions(self):
+        """StandardActionLoader 加载 27 个标准动作
         [Spec 21 PM 反馈 2026-09-12] 从 12 扩到 16（增 unassign/associate/dissociate/grant）
-        [账户生命周期 2026-10] 再扩 7：activate/deactivate/lock/unlock/freeze/unfreeze/reset_password"""
+        [账户生命周期 2026-10] 再扩 7：activate/deactivate/lock/unlock/freeze/unfreeze/reset_password
+        [G-A 2026-11-24] 再扩 4：submit/withdraw/cancel/close（单据生命周期动作）"""
         from meta.core.standard_action_loader import StandardActionLoader
         StandardActionLoader._loaded = False
         StandardActionLoader._actions = []
         actions = StandardActionLoader.get_actions()
-        assert len(actions) == 23
+        assert len(actions) == 27
 
     def test_standard_action_loader_suffix_map_complete(self):
-        """StandardActionLoader 包含全部 23 对 suffix 映射"""
+        """StandardActionLoader 包含全部 27 对 suffix 映射"""
         from meta.core.standard_action_loader import StandardActionLoader
         StandardActionLoader._loaded = False
         StandardActionLoader._actions = []
         smap = StandardActionLoader.get_suffix_map()
-        assert len(smap) == 23
+        assert len(smap) == 27
         assert smap['crud_create'] == 'create'
         assert smap['assign'] == 'assign'
         # [Spec 21 PM 反馈 2026-09-12] 新增的 4 个 action
@@ -392,19 +393,25 @@ class TestStandardActionLoaderStartup:
         assert smap['associate'] == 'associate'
         assert smap['dissociate'] == 'dissociate'
         assert smap['grant'] == 'grant'
+        # [G-A 2026-11-24] 单据生命周期动作
+        for action_id in ('submit', 'withdraw', 'cancel', 'close'):
+            assert smap[action_id] == action_id
 
     def test_standard_action_loader_action_codes_complete(self):
-        """StandardActionLoader 包含全部 23 个 action_code"""
+        """StandardActionLoader 包含全部 27 个 action_code"""
         from meta.core.standard_action_loader import StandardActionLoader
         StandardActionLoader._loaded = False
         StandardActionLoader._actions = []
         codes = StandardActionLoader.get_action_codes()
-        assert len(codes) == 23
+        assert len(codes) == 27
         assert 'create' in codes
         assert 'manage' in codes
         # [Spec 21 PM 反馈 2026-09-12] 新增的 4 个 action_code
         for new_code in ('unassign', 'associate', 'dissociate', 'grant'):
             assert new_code in codes, f'缺少新增 action_code: {new_code}'
+        # [G-A 2026-11-24] 单据生命周期动作
+        for new_code in ('submit', 'withdraw', 'cancel', 'close'):
+            assert new_code in codes, f'缺少单据生命周期 action_code: {new_code}'
 
     def test_meta_action_service_not_in_app_builder(self):
         """app_builder.py 不再调用 init_meta_action_services"""
