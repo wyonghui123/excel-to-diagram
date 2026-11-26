@@ -8,7 +8,7 @@ import pytest
 
 from meta.services.inventory_guard_service import InventoryError
 from meta.services.wave_template_service import WaveTemplateService
-from meta.tests.inventory_test_doubles import MemDS, ORG_ID
+from meta.tests.inventory_test_doubles import ITEM_ID, MemDS, ORG_ID
 from meta.tests.shared.schema_subset import create_tables
 from meta.tests.shared.work_execution_fixtures import (
     WAVE_TEMPLATE_ID, add_wave_template, build_wave_allocation_db,
@@ -72,3 +72,26 @@ def test_snapshot_isolated_from_template_edit():
     set_wave_template_allocation_mode(conn, 'lifo')
     # 波次快照仍 fefo，不受模板后续编辑影响
     assert _wave_row(conn, result['wave_id'])[0] == 'fefo'
+
+
+def test_create_wave_with_explicit_lines():
+    """显式选单：selection_rule_json.lines 生成 wave_line。"""
+    conn, ds = _setup()
+    add_wave_template(conn, selection_rule={
+        'lines': [
+            {'demand_object_type': 'delivery_line', 'demand_object_id': 1,
+             'demand_line_id': 1, 'item_id': ITEM_ID, 'qty_requested': 10.0},
+            {'demand_object_type': 'delivery_line', 'demand_object_id': 2,
+             'demand_line_id': 1, 'item_id': ITEM_ID, 'qty_requested': 5.0},
+        ]
+    })
+    result = WaveTemplateService(ds).create_wave_from_template(
+        WAVE_TEMPLATE_ID, ORG_ID, wave_no='W-LINES-1')
+    assert result['created_lines'] == 2
+    rows = conn.execute(
+        'SELECT line_no, demand_object_type, demand_object_id, demand_line_id, '
+        'item_id, qty_requested FROM wave_lines WHERE wave_id = ? '
+        'ORDER BY line_no', [result['wave_id']]).fetchall()
+    assert len(rows) == 2
+    assert rows[0] == (1, 'delivery_line', 1, 1, ITEM_ID, 10.0)
+    assert rows[1] == (2, 'delivery_line', 2, 1, ITEM_ID, 5.0)

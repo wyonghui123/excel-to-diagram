@@ -1,18 +1,19 @@
 # -*- coding: utf-8 -*-
-"""波次模板服务（P2）：从模板快照建波次。
+"""波次模板服务（P2）：从模板快照建波次 + 显式选单生成波次行。
 
 依据: docs/specs/spec-wms-wave-template-2026-11-26.md §3.2 / §9.3
 纪律:
   - 快照模式（§11 单一事实审视）：执行段参数在波次创建时从模板快照，
     发布后只读；模板后续编辑不回溯已建波次。
   - 排序唯一权威 = wave.allocation_mode（快照），不再走 payload.policy。
-  - 选单（selection_rule_json → 生成 wave_line）留 P2 后续；本服务只做
-    「读 active 模板 → 快照建 wave」最小闭环，wave_line 由调用方经通用 API 建。
+  - 选单分两档：显式 `selection_rule_json.lines`（本服务已实现）；
+    自动查询需求表 + 未分配量反查（wave_line + reservation 联查）留后续。
 """
 from __future__ import annotations
 
+import json
 from datetime import datetime
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 from meta.services.inventory_guard_service import InventoryError
 
@@ -30,7 +31,7 @@ _SNAPSHOT_FIELDS = (
 
 
 class WaveTemplateService:
-    """从波次模板快照建波次（只读模板，写 wave）。"""
+    """从波次模板快照建波次（只读模板，写 wave + wave_line）。"""
 
     def __init__(self, data_source):
         self.ds = data_source
@@ -38,7 +39,10 @@ class WaveTemplateService:
     def create_wave_from_template(self, template_id: Any, org_id: Any,
                                   wave_no: Optional[str] = None,
                                   actor: Optional[str] = None) -> Dict[str, Any]:
-        """读 active 模板并快照建波次（status=draft）。Returns: {wave_id, wave_no}"""
+        """读 active 模板并快照建波次 + 显式选单生成波次行。
+
+        Returns: {wave_id, wave_no, created_lines}
+        """
         template = self._load_template(template_id)
         if template is None:
             raise InventoryError(
@@ -50,20 +54,64 @@ class WaveTemplateService:
                 {'template_id': template_id, 'status': template.get('status')})
 
         no = wave_no or self._next_wave_no(template)
+        lines = self._selection_lines(template)
+
+        with self.ds.transaction():
+            wave_id = self._insert_wave(no, org_id, template)
+            for idx, line in enumerate(lines, 1):
+                self._insert_wave_line(wave_id, idx, line)
+
+        return {'wave_id': wave_id, 'wave_no': no,
+                'created_lines': len(lines)}
+
+    # ------------------------------------------------------------------
+    # 建波次 / 波次行
+    # ------------------------------------------------------------------
+    def _insert_wave(self, wave_no: str, org_id: Any,
+                     template: Dict[str, Any]) -> int:
         columns = ['wave_no', 'status', 'org_id', 'wave_template_id', 'created_at']
-        values: list = [no, 'draft', org_id, template.get('id'), datetime.now().isoformat(timespec='seconds')]
-        for _tpl_field, _wave_field in _SNAPSHOT_FIELDS:
-            columns.append(_wave_field)
-            values.append(template.get(_tpl_field))
+        values: List[Any] = [wave_no, 'draft', org_id, template.get('id'),
+                             datetime.now().isoformat(timespec='seconds')]
+        for tpl_field, wave_field in _SNAPSHOT_FIELDS:
+            columns.append(wave_field)
+            values.append(template.get(tpl_field))
         placeholders = ', '.join('?' for _ in columns)
         self.ds.execute(
-            'INSERT INTO waves (%s) VALUES (%s)' % (', '.join(columns), placeholders),
-            values)
-        row = self.ds.query('SELECT id, wave_no FROM waves WHERE wave_no = ?', [no])
+            'INSERT INTO waves (%s) VALUES (%s)'
+            % (', '.join(columns), placeholders), values)
+        row = self.ds.query('SELECT id FROM waves WHERE wave_no = ?', [wave_no])
         if not row:
-            raise InventoryError(
-                'WAVE_CREATE_FAILED', '波次创建失败', {'wave_no': no})
-        return {'wave_id': row[0].get('id'), 'wave_no': no}
+            raise InventoryError('WAVE_CREATE_FAILED', '波次创建失败',
+                                 {'wave_no': wave_no})
+        return int(row[0].get('id'))
+
+    def _insert_wave_line(self, wave_id: int, line_no: int,
+                          line: Dict[str, Any]) -> None:
+        self.ds.execute(
+            'INSERT INTO wave_lines (wave_id, line_no, demand_object_type, '
+            'demand_object_id, demand_line_id, item_id, qty_requested, '
+            'created_at) VALUES (?, ?, ?, ?, ?, ?, ?, datetime(\'now\'))',
+            [wave_id, line_no, line.get('demand_object_type'),
+             line.get('demand_object_id'), line.get('demand_line_id'),
+             line.get('item_id'), line.get('qty_requested')])
+
+    # ------------------------------------------------------------------
+    # 选单 / 读取
+    # ------------------------------------------------------------------
+    @staticmethod
+    def _selection_lines(template: Dict[str, Any]) -> List[Dict[str, Any]]:
+        """解析 selection_rule_json 的显式 lines（自动查询需求表留后续）。"""
+        raw = template.get('selection_rule_json')
+        if raw is None or raw == '':
+            return []
+        rule = raw
+        if isinstance(raw, str):
+            try:
+                rule = json.loads(raw)
+            except (TypeError, ValueError):
+                return []
+        lines = rule.get('lines') if isinstance(rule, dict) else None
+        return lines if isinstance(lines, list) else []
 
     def _load_template(self, template_id: Any) -> Optional[Dict[str, Any]]:
         try:

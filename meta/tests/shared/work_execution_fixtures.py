@@ -452,16 +452,19 @@ WAVE_TEMPLATE_ID = 8501
 def add_wave_template(conn, template_id=WAVE_TEMPLATE_ID, status='active',
                       code='WT-STD', allocation_mode='fefo',
                       prefer_full_hu=False, clear_location=False,
-                      min_shelf=None):
+                      min_shelf=None, selection_rule=None):
     """插入一条波次模板（P2 快照建波次测试用）。"""
+    import json as _json
     conn.execute(
         'INSERT INTO wave_templates (id, code, name, org_id, status, '
         'allocation_mode, is_prefer_full_hu, is_clear_location, '
-        'min_remaining_shelf_life_days, task_split_rule_json, created_at) '
-        "VALUES (?, ?, '标准波次模板', ?, ?, ?, ?, ?, ?, NULL, "
+        'min_remaining_shelf_life_days, task_split_rule_json, '
+        'selection_rule_json, created_at) '
+        "VALUES (?, ?, '标准波次模板', ?, ?, ?, ?, ?, ?, NULL, ?, "
         "datetime('now'))",
         [template_id, code, ORG_ID, status, allocation_mode,
-         1 if prefer_full_hu else 0, 1 if clear_location else 0, min_shelf])
+         1 if prefer_full_hu else 0, 1 if clear_location else 0, min_shelf,
+         _json.dumps(selection_rule) if selection_rule is not None else None])
     conn.commit()
     return template_id
 
