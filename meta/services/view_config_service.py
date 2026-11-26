@@ -1102,15 +1102,22 @@ class ViewConfigService:
             })
     
     def _convert_enum_values_to_options(self, enum_values: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-        """将字段的 enum_values 转换为选项列表"""
+        """将字段的 enum_values 转换为选项列表
+
+        兼容两种 YAML 写法：字典项 `{value,label,color}` 与裸字符串项 `"a"`。
+        后者直接 .get() 会抛 AttributeError → view-config 端点 500。
+        """
         options = []
-        for enum_val in enum_values:
-            option = {
-                'value': enum_val.get('value', ''),
-                'label': enum_val.get('label', enum_val.get('value', '')),
-            }
-            if 'color' in enum_val:
-                option['color'] = enum_val['color']
+        for enum_val in enum_values or []:
+            if isinstance(enum_val, dict):
+                option = {
+                    'value': enum_val.get('value', ''),
+                    'label': enum_val.get('label', enum_val.get('value', '')),
+                }
+                if 'color' in enum_val:
+                    option['color'] = enum_val['color']
+            else:
+                option = {'value': enum_val, 'label': str(enum_val)}
             options.append(option)
         return options
     

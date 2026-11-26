@@ -61,7 +61,7 @@ class TestSchemaApi:
     def test_sync_schema_success(self, schema_api):
         client, h = schema_api
         resp = client.post('/api/v1/schema/sync', headers=h)
-        assert resp.status_code in [200, 401, 404, 500]
+        assert resp.status_code in [200, 401, 404]
 
     def test_sync_schema_response_structure(self, schema_api):
         client, h = schema_api
@@ -79,7 +79,7 @@ class TestSchemaApi:
     def test_list_tables(self, schema_api):
         client, h = schema_api
         resp = client.get('/api/v1/schema/tables', headers=h)
-        assert resp.status_code in [200, 401, 404, 500]
+        assert resp.status_code in [200, 401, 404]
 
     def test_list_tables_response_structure(self, schema_api):
         client, h = schema_api
@@ -92,12 +92,12 @@ class TestSchemaApi:
     def test_get_table_schema_existing(self, schema_api):
         client, h = schema_api
         resp = client.get('/api/v1/schema/tables/users', headers=h)
-        assert resp.status_code in [200, 401, 404, 500]
+        assert resp.status_code in [200, 401, 404]
 
     def test_get_table_schema_nonexistent(self, schema_api):
         client, h = schema_api
         resp = client.get('/api/v1/schema/tables/nonexistent_xyz_table', headers=h)
-        assert resp.status_code in [200, 401, 404, 500]
+        assert resp.status_code in [200, 401, 404]
 
     def test_get_table_schema_response_structure(self, schema_api):
         client, h = schema_api
@@ -113,18 +113,18 @@ class TestSchemaApi:
         client, h = schema_api
         resp = client.post('/api/v1/schema/tables/users/create',
                            data=json.dumps({'object_id': 'user'}), headers=h)
-        assert resp.status_code in [200, 400, 401, 409, 500]
+        assert resp.status_code in [200, 400, 401, 409]
 
     def test_create_table_nonexistent_object(self, schema_api):
         client, h = schema_api
         resp = client.post('/api/v1/schema/tables/fake_obj/create',
                            data=json.dumps({'object_id': 'nonexistent_object'}), headers=h)
-        assert resp.status_code in [400, 401, 404, 409, 500]
+        assert resp.status_code in [400, 401, 404, 409]
 
     def test_schema_status(self, schema_api):
         client, h = schema_api
         resp = client.get('/api/v1/schema/status', headers=h)
-        assert resp.status_code in [200, 401, 404, 500]
+        assert resp.status_code in [200, 401, 404]
 
     def test_schema_status_response_structure(self, schema_api):
         client, h = schema_api
@@ -141,7 +141,7 @@ class TestSchemaApi:
     def test_indexes_report_global(self, schema_api):
         client, h = schema_api
         resp = client.get('/api/v1/schema/indexes/report', headers=h)
-        assert resp.status_code in [200, 401, 404, 500]
+        assert resp.status_code in [200, 401, 404]
 
     def test_indexes_report_global_structure(self, schema_api):
         client, h = schema_api
@@ -154,30 +154,30 @@ class TestSchemaApi:
     def test_indexes_report_specific_object(self, schema_api):
         client, h = schema_api
         resp = client.get('/api/v1/schema/indexes/report/user', headers=h)
-        assert resp.status_code in [200, 401, 404, 500]
+        assert resp.status_code in [200, 401, 404]
 
     def test_indexes_report_nonexistent(self, schema_api):
         client, h = schema_api
         resp = client.get('/api/v1/schema/indexes/report/nonexistent_obj', headers=h)
-        assert resp.status_code in [200, 401, 404, 500]
+        assert resp.status_code in [200, 401, 404]
 
     def test_create_indexes_all(self, schema_api):
         client, h = schema_api
         resp = client.post('/api/v1/schema/indexes/create',
                            data=json.dumps({}), headers=h)
-        assert resp.status_code in [200, 401, 404, 500]
+        assert resp.status_code in [200, 401, 404]
 
     def test_create_indexes_priority(self, schema_api):
         client, h = schema_api
         resp = client.post('/api/v1/schema/indexes/create',
                            data=json.dumps({'priority': 'high'}), headers=h)
-        assert resp.status_code in [200, 401, 404, 500]
+        assert resp.status_code in [200, 401, 404]
 
     def test_create_indexes_specific_object(self, schema_api):
         client, h = schema_api
         resp = client.post('/api/v1/schema/indexes/create',
                            data=json.dumps({'object_id': 'user'}), headers=h)
-        assert resp.status_code in [200, 401, 404, 500]
+        assert resp.status_code in [200, 401, 404]
 
     def test_create_indexes_response_structure(self, schema_api):
         client, h = schema_api
@@ -195,7 +195,7 @@ class TestSchemaApi:
     def test_indexes_stats(self, schema_api):
         client, h = schema_api
         resp = client.get('/api/v1/schema/indexes/stats', headers=h)
-        assert resp.status_code in [200, 401, 404, 500]
+        assert resp.status_code in [200, 401, 404]
 
     def test_indexes_stats_structure(self, schema_api):
         client, h = schema_api
@@ -214,7 +214,7 @@ class TestSchemaApi:
     def test_indexes_stats_with_table_filter(self, schema_api):
         client, h = schema_api
         resp = client.get('/api/v1/schema/indexes/stats?table=users', headers=h)
-        assert resp.status_code in [200, 401, 404, 500]
+        assert resp.status_code in [200, 401, 404]
 
 
 class TestSchemaApiUnauthenticated:
@@ -223,9 +223,9 @@ class TestSchemaApiUnauthenticated:
     def test_sync_without_token(self, schema_api_noauth):
         client = schema_api_noauth
         resp = client.post('/api/v1/schema/sync')
-        assert resp.status_code in [401, 403, 200, 500]
+        assert resp.status_code in [200, 401, 403]
 
     def test_tables_without_token(self, schema_api_noauth):
         client = schema_api_noauth
         resp = client.get('/api/v1/schema/tables')
-        assert resp.status_code in [401, 403, 200, 500]
+        assert resp.status_code in [200, 401, 403]

@@ -108,7 +108,7 @@ def test_health_no_auth():
         app = _create_app(db_path)
         with app.test_client() as client:
             resp = client.get('/ops/health')
-            assert resp.status_code in [200, 401, 404, 500]
+            assert resp.status_code in [200, 401, 404]
             data = resp.get_json()
             assert data.get('success', False) is True
             assert 'checks' in data
@@ -125,15 +125,15 @@ def test_auth_required():
         app = _create_app(db_path)
         with app.test_client() as client:
             resp = client.get('/ops/api/v1/db/tables')
-            assert resp.status_code in [401, 500]
+            assert resp.status_code in [401]
             print("[PASS] API returns 401 without token")
 
             resp = client.get('/ops/api/v1/db/tables', headers={'Authorization': 'Bearer wrong-token'})
-            assert resp.status_code in [401, 500]
+            assert resp.status_code in [401]
             print("[PASS] API returns 401 with wrong token")
 
             resp = client.get('/ops/api/v1/db/tables', headers={'Authorization': f'Bearer {TEST_TOKEN}'})
-            assert resp.status_code in [200, 401, 404, 500]
+            assert resp.status_code in [200, 401, 404]
             print("[PASS] API returns 200 with correct token")
     finally:
         _cleanup(db_path)
@@ -146,7 +146,7 @@ def test_db_tables():
         app = _create_app(db_path)
         with app.test_client() as client:
             resp = client.get('/ops/api/v1/db/tables', headers={'Authorization': f'Bearer {TEST_TOKEN}'})
-            assert resp.status_code in [200, 401, 404, 500]
+            assert resp.status_code in [200, 401, 404]
             data = resp.get_json()
             assert data.get('success', False) is True
             assert data.get('total', 0) >= 3
@@ -172,7 +172,7 @@ def test_db_table_detail():
         app = _create_app(db_path)
         with app.test_client() as client:
             resp = client.get('/ops/api/v1/db/tables/users', headers={'Authorization': f'Bearer {TEST_TOKEN}'})
-            assert resp.status_code in [200, 401, 404, 500]
+            assert resp.status_code in [200, 401, 404]
             data = resp.get_json()
             assert data.get('success', False) is True
             assert data.get('data', {})['name'] == 'users'
@@ -180,7 +180,7 @@ def test_db_table_detail():
             print(f"[PASS] users detail: {len(data.get('data', {})['columns'])} columns")
 
             resp = client.get('/ops/api/v1/db/tables/nonexistent', headers={'Authorization': f'Bearer {TEST_TOKEN}'})
-            assert resp.status_code in [401, 404, 500]
+            assert resp.status_code in [401, 404]
             print("[PASS] nonexistent table returns 404")
     finally:
         _cleanup(db_path)
@@ -193,7 +193,7 @@ def test_db_status():
         app = _create_app(db_path)
         with app.test_client() as client:
             resp = client.get('/ops/api/v1/db/status', headers={'Authorization': f'Bearer {TEST_TOKEN}'})
-            assert resp.status_code in [200, 401, 404, 500]
+            assert resp.status_code in [200, 401, 404]
             data = resp.get_json()
             assert data.get('success', False) is True
             assert data.get('data', {})['journal_mode'] in ('wal', 'delete', 'memory')
@@ -212,7 +212,7 @@ def test_db_migrations():
         app = _create_app(db_path)
         with app.test_client() as client:
             resp = client.get('/ops/api/v1/db/migrations', headers={'Authorization': f'Bearer {TEST_TOKEN}'})
-            assert resp.status_code in [200, 401, 404, 500]
+            assert resp.status_code in [200, 401, 404]
             data = resp.get_json()
             assert data.get('success', False) is True
             assert data.get('total', 0) == 2
@@ -228,7 +228,7 @@ def test_security_dashboard():
         app = _create_app(db_path)
         with app.test_client() as client:
             resp = client.get('/ops/api/v1/security/dashboard', headers={'Authorization': f'Bearer {TEST_TOKEN}'})
-            assert resp.status_code in [200, 401, 404, 500]
+            assert resp.status_code in [200, 401, 404]
             data = resp.get_json()
             assert data.get('success', False) is True
             assert 'total_users' in data.get('data', {})
@@ -248,7 +248,7 @@ def test_audit_failed():
         app = _create_app(db_path)
         with app.test_client() as client:
             resp = client.get('/ops/api/v1/audit/failed', headers={'Authorization': f'Bearer {TEST_TOKEN}'})
-            assert resp.status_code in [200, 401, 404, 500]
+            assert resp.status_code in [200, 401, 404]
             data = resp.get_json()
             assert data.get('success', False) is True
             assert data.get('total', 0) == 1
@@ -267,19 +267,19 @@ def test_audit_query():
             headers = {'Authorization': f'Bearer {TEST_TOKEN}'}
 
             resp = client.get('/ops/api/v1/audit/query?object_type=domain', headers=headers)
-            assert resp.status_code in [200, 401, 404, 500]
+            assert resp.status_code in [200, 401, 404]
             data = resp.get_json()
             assert data.get('total', 0) == 3
             print(f"[PASS] Query by object_type: {data.get('total', 0)} records")
 
             resp = client.get('/ops/api/v1/audit/query?agent_id=agent-1', headers=headers)
-            assert resp.status_code in [200, 401, 404, 500]
+            assert resp.status_code in [200, 401, 404]
             data = resp.get_json()
             assert data.get('total', 0) == 1
             print(f"[PASS] Query by agent_id: {data.get('total', 0)} records")
 
             resp = client.get('/ops/api/v1/audit/query?trace_id=t1', headers=headers)
-            assert resp.status_code in [200, 401, 404, 500]
+            assert resp.status_code in [200, 401, 404]
             data = resp.get_json()
             assert data.get('total', 0) == 1
             print(f"[PASS] Query by trace_id: {data.get('total', 0)} records")
@@ -326,7 +326,7 @@ def test_fault_isolation():
         app = _create_app(db_path)
         with app.test_client() as client:
             resp = client.get('/ops/health')
-            assert resp.status_code in [200, 401, 404, 500]
+            assert resp.status_code in [200, 401, 404]
             data = resp.get_json()
             assert data['checks']['database'] == 'ok'
             print("[PASS] Ops server works independently")
@@ -338,7 +338,7 @@ def test_fault_isolation():
                 pass
 
             resp = client.get('/ops/health')
-            assert resp.status_code in [200, 401, 404, 500]
+            assert resp.status_code in [200, 401, 404]
             print("[PASS] Ops server still works after business module manipulation")
     finally:
         _cleanup(db_path)

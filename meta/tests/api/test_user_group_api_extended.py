@@ -75,13 +75,13 @@ def created_group(client, admin_token):
 
 def test_get_user_groups_unauthenticated(client):
     resp = client.get('/api/v1/user-groups')
-    assert resp.status_code in [401, 410, 500]
+    assert resp.status_code in [401, 410]
 
 
 def test_get_user_groups_authenticated(client, admin_token):
     resp = client.get('/api/v1/user-groups',
         headers={'Authorization': f'Bearer {admin_token}'})
-    assert resp.status_code in [200, 401, 404, 410, 500]
+    assert resp.status_code in [200, 401, 404, 410]
     if resp.status_code != 410:
         data = resp.get_json()
         assert data.get('success') is True
@@ -91,7 +91,7 @@ def test_create_user_group_missing_fields(client, admin_token):
     resp = client.post('/api/v1/user-groups',
         json={'name': ''},
         headers={'Authorization': f'Bearer {admin_token}'})
-    assert resp.status_code in [400, 401, 410, 500]
+    assert resp.status_code in [400, 401, 410]
     if resp.status_code != 410:
         data = resp.get_json()
         assert data.get('success') is False
@@ -102,7 +102,7 @@ def test_create_user_group_success(client, admin_token):
     resp = client.post('/api/v1/user-groups',
         json={'name': 'New Group', 'code': code},
         headers={'Authorization': f'Bearer {admin_token}'})
-    assert resp.status_code in [200, 201, 400, 401, 410, 500]
+    assert resp.status_code in [200, 201, 400, 401, 410]
     if resp.status_code in (200, 201):
         data = resp.get_json()
         assert data.get('success') is True
@@ -114,7 +114,7 @@ def test_get_user_group_by_id(client, admin_token, created_group):
     # v1.4 P8 Sunset: GET /api/v1/user-groups/{id} 已废弃, 使用 v2 API
     resp = client.get(f'/api/v2/bo/user_group/{created_group}',
         headers={'Authorization': f'Bearer {admin_token}'})
-    assert resp.status_code in [200, 401, 404, 410, 500]
+    assert resp.status_code in [200, 401, 404, 410]
     if resp.status_code != 410:
         data = resp.get_json() or {}
         assert (data or {}).get('success') is True
@@ -127,7 +127,7 @@ def test_update_user_group(client, admin_token, created_group):
     resp = client.put(f'/api/v2/bo/user_group/{created_group}',
         json={'description': 'Updated description'},
         headers={'Authorization': f'Bearer {admin_token}'})
-    assert resp.status_code in [200, 401, 404, 410, 500]
+    assert resp.status_code in [200, 401, 404, 410]
     if resp.status_code != 410:
         data = resp.get_json() or {}
         assert (data or {}).get('success') is True
@@ -139,7 +139,7 @@ def test_delete_user_group_unauthorized(client, regular_token, created_group):
     # v1.4 P8 Sunset: DELETE /api/v1/user-groups/{id} 已废弃, 使用 v2 API
     resp = client.delete(f'/api/v2/bo/user_group/{created_group}',
         headers={'Authorization': f'Bearer {regular_token}'})
-    assert resp.status_code in [401, 403, 410, 500]
+    assert resp.status_code in [401, 403, 410]
 
 
 def test_get_group_members(client, admin_token, created_group):
@@ -147,7 +147,7 @@ def test_get_group_members(client, admin_token, created_group):
         pytest.skip('Group creation failed')
     resp = client.get(f'/api/v1/user-groups/{created_group}/members',
         headers={'Authorization': f'Bearer {admin_token}'})
-    assert resp.status_code in [200, 401, 404, 500]
+    assert resp.status_code in [200, 401, 404]
     data = resp.get_json() or {}
     assert (data or {}).get('success') is True
 
@@ -158,7 +158,7 @@ def test_set_group_members(client, admin_token, created_group):
     resp = client.put(f'/api/v1/user-groups/{created_group}/members',
         json={'user_ids': [1]},
         headers={'Authorization': f'Bearer {admin_token}'})
-    assert resp.status_code in [200, 401, 404, 500]
+    assert resp.status_code in [200, 401, 404]
     data = resp.get_json() or {}
     assert (data or {}).get('success') is True
 
@@ -171,7 +171,7 @@ def test_remove_group_member(client, admin_token, created_group):
         headers={'Authorization': f'Bearer {admin_token}'})
     resp = client.delete(f'/api/v1/user-groups/{created_group}/members/1',
         headers={'Authorization': f'Bearer {admin_token}'})
-    assert resp.status_code in [200, 401, 404, 500]
+    assert resp.status_code in [200, 401, 404]
     data = resp.get_json() or {}
     assert (data or {}).get('success') is True
 
@@ -181,7 +181,7 @@ def test_get_group_roles(client, admin_token, created_group):
         pytest.skip('Group creation failed')
     resp = client.get(f'/api/v1/user-groups/{created_group}/roles',
         headers={'Authorization': f'Bearer {admin_token}'})
-    assert resp.status_code in [200, 401, 404, 500]
+    assert resp.status_code in [200, 401, 404]
     data = resp.get_json() or {}
     assert (data or {}).get('success') is True
 
@@ -192,6 +192,6 @@ def test_set_group_roles(client, admin_token, created_group):
     resp = client.put(f'/api/v1/user-groups/{created_group}/roles',
         json={'role_ids': []},
         headers={'Authorization': f'Bearer {admin_token}'})
-    assert resp.status_code in [200, 401, 404, 500]
+    assert resp.status_code in [200, 401, 404]
     data = resp.get_json() or {}
     assert (data or {}).get('success') is True

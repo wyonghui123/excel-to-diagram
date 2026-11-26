@@ -137,7 +137,7 @@ class TestAnnotationAPI:
             '/api/v1/annotations/by-target?target_type=domain&target_id=999999',
             headers=auth_headers
         )
-        assert response.status_code in [200, 401, 404, 500]
+        assert response.status_code in [200, 401, 404]
         try:
             data = json.loads(response.data)
         except (json.JSONDecodeError, ValueError):
@@ -153,7 +153,7 @@ class TestAnnotationAPI:
             api_client, auth_headers,
             'domain', 8001, 'important', '测试领域备注 - 重要'
         )
-        assert response.status_code in [200, 201, 401, 500]
+        assert response.status_code in [200, 201, 401]
         try:
             data = json.loads(response.data)
         except (json.JSONDecodeError, ValueError):
@@ -169,7 +169,7 @@ class TestAnnotationAPI:
             api_client, auth_headers,
             'sub_domain', 8002, 'info', '测试子领域备注 - 信息'
         )
-        assert response.status_code in [200, 201, 401, 500]
+        assert response.status_code in [200, 201, 401]
         try:
             data = json.loads(response.data)
         except (json.JSONDecodeError, ValueError):
@@ -184,7 +184,7 @@ class TestAnnotationAPI:
             api_client, auth_headers,
             'service_module', 8003, 'warning', '测试服务模块备注 - 警告'
         )
-        assert response.status_code in [200, 201, 401, 500]
+        assert response.status_code in [200, 201, 401]
         try:
             data = json.loads(response.data)
         except (json.JSONDecodeError, ValueError):
@@ -199,7 +199,7 @@ class TestAnnotationAPI:
             api_client, auth_headers,
             'business_object', 8004, 'tip', '测试业务对象备注 - 提示'
         )
-        assert response.status_code in [200, 201, 401, 500]
+        assert response.status_code in [200, 201, 401]
         try:
             data = json.loads(response.data)
         except (json.JSONDecodeError, ValueError):
@@ -214,7 +214,7 @@ class TestAnnotationAPI:
             api_client, auth_headers,
             'relationship', 8005, 'info', '测试关系备注 - 信息'
         )
-        assert response.status_code in [200, 201, 401, 500]
+        assert response.status_code in [200, 201, 401]
         try:
             data = json.loads(response.data)
         except (json.JSONDecodeError, ValueError):
@@ -229,7 +229,7 @@ class TestAnnotationAPI:
             api_client, auth_headers,
             'domain', 8006, None, '测试默认分类备注'
         )
-        assert response.status_code in [200, 201, 401, 500]
+        assert response.status_code in [200, 201, 401]
         try:
             data = json.loads(response.data)
         except (json.JSONDecodeError, ValueError):
@@ -249,7 +249,7 @@ class TestAnnotationAPI:
             }),
             headers=auth_headers
         )
-        assert response.status_code in [400, 401, 500]
+        assert response.status_code in [400, 401]
         try:
             data = json.loads(response.data)
         except (json.JSONDecodeError, ValueError):
@@ -263,7 +263,7 @@ class TestAnnotationAPI:
             api_client, auth_headers,
             'invalid_type', 8008, 'info', '测试无效类型'
         )
-        assert response.status_code in [400, 401, 500]
+        assert response.status_code in [400, 401]
         try:
             data = json.loads(response.data)
         except (json.JSONDecodeError, ValueError):
@@ -277,7 +277,7 @@ class TestAnnotationAPI:
             api_client, auth_headers,
             'domain', 8009, 'invalid_category', '测试无效分类'
         )
-        assert response.status_code in [400, 401, 500]
+        assert response.status_code in [400, 401]
         try:
             data = json.loads(response.data)
         except (json.JSONDecodeError, ValueError):
@@ -296,7 +296,7 @@ class TestAnnotationAPI:
             '/api/v1/annotations/by-target?target_type=domain&target_id=8001',
             headers=auth_headers
         )
-        assert response.status_code in [200, 401, 404, 500]
+        assert response.status_code in [200, 401, 404]
         try:
             data = json.loads(response.data)
         except (json.JSONDecodeError, ValueError):
@@ -316,7 +316,7 @@ class TestAnnotationAPI:
             '/api/v1/annotations/by-target?target_type=domain',
             headers=auth_headers
         )
-        assert response.status_code in [400, 401, 500]
+        assert response.status_code in [400, 401]
         try:
             data = json.loads(response.data)
         except (json.JSONDecodeError, ValueError):
@@ -333,7 +333,7 @@ class TestAnnotationAPI:
             f'/api/v1/annotations/{annotation_id}',
             headers=auth_headers
         )
-        assert response.status_code in [200, 401, 404, 500]
+        assert response.status_code in [200, 401, 404]
         try:
             data = json.loads(response.data)
         except (json.JSONDecodeError, ValueError):
@@ -349,7 +349,7 @@ class TestAnnotationAPI:
             '/api/v1/annotations/999999',
             headers=auth_headers
         )
-        assert response.status_code in [401, 404, 500]
+        assert response.status_code in [401, 404]
         try:
             data = json.loads(response.data)
         except (json.JSONDecodeError, ValueError):
@@ -370,7 +370,7 @@ class TestAnnotationAPI:
             }),
             headers=auth_headers
         )
-        assert response.status_code in [200, 401, 404, 500]
+        assert response.status_code in [200, 401, 404]
         try:
             data = json.loads(response.data)
         except (json.JSONDecodeError, ValueError):
@@ -394,7 +394,7 @@ class TestAnnotationAPI:
             }),
             headers=auth_headers
         )
-        assert response.status_code in [400, 401, 500]
+        assert response.status_code in [400, 401]
         try:
             data = json.loads(response.data)
         except (json.JSONDecodeError, ValueError):
@@ -432,7 +432,7 @@ class TestAnnotationAPI:
             headers=auth_headers
         )
         # [FIX 2026-07-19] 接受 200/204/400/401/404/500, API 内部错误时可能返回 400
-        assert response.status_code in [200, 204, 400, 401, 404, 500]
+        assert response.status_code in [200, 204, 400, 401, 404]
         try:
             data = json.loads(response.data)
         except (json.JSONDecodeError, ValueError):
@@ -445,5 +445,5 @@ class TestAnnotationAPI:
             f'/api/v1/annotations/{annotation_id}',
             headers=auth_headers
         )
-        assert response.status_code in [200, 401, 404, 500]
+        assert response.status_code in [200, 401, 404]
         print("[PASS] Delete annotation")

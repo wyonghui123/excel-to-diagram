@@ -133,6 +133,9 @@ def get_table_schema(table_name):
             'table_name': table_name,
             'columns': columns
         })
+    except ValueError:
+        # 未注册表名（validate_table_name 的注入防护）应视为"表不存在"，而非 500
+        return error_response('表不存在: {0}'.format(table_name), status=404)
     except Exception as e:
         return jsonify({
             'success': False,

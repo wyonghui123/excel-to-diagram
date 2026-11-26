@@ -164,7 +164,7 @@ class TestListFilterAPI:
             headers=self.headers
         )
         
-        assert response.status_code in [200, 401, 404, 500]
+        assert response.status_code in [200, 401, 404]
         try:
             data = json.loads(response.data)
         except (json.JSONDecodeError, ValueError):
@@ -183,7 +183,7 @@ class TestListFilterAPI:
             headers=self.headers
         )
         
-        assert response.status_code in [200, 401, 404, 500]
+        assert response.status_code in [200, 401, 404]
         try:
             data = json.loads(response.data)
         except (json.JSONDecodeError, ValueError):
@@ -202,7 +202,7 @@ class TestListFilterAPI:
             headers=self.headers
         )
         
-        assert response.status_code in [200, 401, 404, 500]
+        assert response.status_code in [200, 401, 404]
         try:
             data = json.loads(response.data)
         except (json.JSONDecodeError, ValueError):
@@ -221,7 +221,7 @@ class TestListFilterAPI:
             headers=self.headers
         )
         
-        assert response.status_code in [200, 401, 404, 500]
+        assert response.status_code in [200, 401, 404]
         try:
             data = json.loads(response.data)
         except (json.JSONDecodeError, ValueError):
@@ -240,7 +240,7 @@ class TestListFilterAPI:
             headers=self.headers
         )
         
-        assert response.status_code in [200, 401, 404, 500]
+        assert response.status_code in [200, 401, 404]
         try:
             data = json.loads(response.data)
         except (json.JSONDecodeError, ValueError):
@@ -259,7 +259,7 @@ class TestListFilterAPI:
             headers=self.headers
         )
         
-        assert response.status_code in [200, 401, 404, 500]
+        assert response.status_code in [200, 401, 404]
         try:
             data = json.loads(response.data)
         except (json.JSONDecodeError, ValueError):
@@ -278,7 +278,7 @@ class TestListFilterAPI:
             headers=self.headers
         )
         
-        assert response.status_code in [200, 401, 404, 500]
+        assert response.status_code in [200, 401, 404]
         try:
             data = json.loads(response.data)
         except (json.JSONDecodeError, ValueError):
@@ -366,7 +366,7 @@ class TestRelationshipFilterAPI:
             headers=self.headers
         )
         
-        assert response.status_code in [200, 401, 404, 500]
+        assert response.status_code in [200, 401, 404]
         try:
             data = json.loads(response.data)
         except (json.JSONDecodeError, ValueError):
@@ -385,7 +385,7 @@ class TestRelationshipFilterAPI:
             headers=self.headers
         )
         
-        assert response.status_code in [200, 401, 404, 500]
+        assert response.status_code in [200, 401, 404]
         try:
             data = json.loads(response.data)
         except (json.JSONDecodeError, ValueError):
@@ -404,7 +404,7 @@ class TestRelationshipFilterAPI:
             headers=self.headers
         )
         
-        assert response.status_code in [200, 401, 404, 500]
+        assert response.status_code in [200, 401, 404]
         try:
             data = json.loads(response.data)
         except (json.JSONDecodeError, ValueError):
@@ -506,7 +506,7 @@ class TestExportFilterAPI:
             }
         )
         
-        assert response.status_code in [200, 401, 404, 500]
+        assert response.status_code in [200, 401, 404]
 
     def test_export_service_modules_with_business_object_filter(self):
         """测试使用 business_object_id 过滤导出服务模块"""
@@ -529,7 +529,7 @@ class TestExportFilterAPI:
             }
         )
         
-        assert response.status_code in [200, 401, 404, 500]
+        assert response.status_code in [200, 401, 404]
 
     def test_export_sub_domains_with_business_object_filter(self):
         """测试使用 business_object_id 过滤导出子领域"""
@@ -552,7 +552,7 @@ class TestExportFilterAPI:
             }
         )
         
-        assert response.status_code in [200, 401, 404, 500]
+        assert response.status_code in [200, 401, 404]
 
     def test_export_business_objects_with_domain_filter(self):
         """测试使用 domain_id 过滤导出业务对象"""
@@ -575,7 +575,7 @@ class TestExportFilterAPI:
             }
         )
         
-        assert response.status_code in [200, 401, 404, 500]
+        assert response.status_code in [200, 401, 404]
 
     def test_export_relationships_with_business_object_filter(self):
         """测试使用 business_object_id 过滤导出关系"""
@@ -598,4 +598,4 @@ class TestExportFilterAPI:
             }
         )
         
-        assert response.status_code in [200, 401, 404, 500]
+        assert response.status_code in [200, 401, 404]

@@ -25,7 +25,7 @@ class TestRuntimeViewConfigEngine:
     def test_all_objects_have_view_config(self, client):
         """所有对象类型都有视图配置"""
         resp = client.get('/api/v1/meta/objects')
-        assert resp.status_code in [200, 308, 401, 404, 500]
+        assert resp.status_code in [200, 308, 401, 404]
 
         data = resp.get_json()
         objects = data.get('data', [])
@@ -33,7 +33,8 @@ class TestRuntimeViewConfigEngine:
 
         for obj_type in object_types:
             resp = client.get(f'/api/v1/meta/{obj_type}/view-config')
-            assert resp.status_code in [200, 308, 401, 404, 500], f'{obj_type} view-config failed'
+            assert resp.status_code in [200, 308, 401, 404], \
+                f'{obj_type} view-config failed: {resp.get_data(as_text=True)[:300]}'
 
             if resp.status_code != 200:
                 continue
@@ -50,7 +51,7 @@ class TestRuntimeViewConfigEngine:
     def test_domain_view_config(self, client):
         """domain 视图配置正确"""
         resp = client.get('/api/v1/meta/domain/view-config')
-        assert resp.status_code in [200, 308, 401, 404, 500]
+        assert resp.status_code in [200, 308, 401, 404]
         if resp.status_code != 200:
             return
 
@@ -68,7 +69,7 @@ class TestRuntimeViewConfigEngine:
     def test_business_object_view_config(self, client):
         """business_object 视图配置正确"""
         resp = client.get('/api/v1/meta/business_object/view-config')
-        assert resp.status_code in [200, 308, 401, 404, 500]
+        assert resp.status_code in [200, 308, 401, 404]
         if resp.status_code != 200:
             return
 
@@ -83,7 +84,7 @@ class TestRuntimeViewConfigEngine:
     def test_product_view_config(self, client):
         """product 视图配置正确"""
         resp = client.get('/api/v1/meta/product/view-config')
-        assert resp.status_code in [200, 308, 401, 404, 500]
+        assert resp.status_code in [200, 308, 401, 404]
         if resp.status_code != 200:
             return
 
@@ -94,7 +95,7 @@ class TestRuntimeViewConfigEngine:
     def test_version_view_config(self, client):
         """version 视图配置正确"""
         resp = client.get('/api/v1/meta/version/view-config')
-        assert resp.status_code in [200, 308, 401, 404, 500]
+        assert resp.status_code in [200, 308, 401, 404]
         if resp.status_code != 200:
             return
 
@@ -105,7 +106,7 @@ class TestRuntimeViewConfigEngine:
     def test_service_module_view_config(self, client):
         """service_module 视图配置正确"""
         resp = client.get('/api/v1/meta/service_module/view-config')
-        assert resp.status_code in [200, 308, 401, 404, 500]
+        assert resp.status_code in [200, 308, 401, 404]
         if resp.status_code != 200:
             return
 
@@ -116,7 +117,7 @@ class TestRuntimeViewConfigEngine:
     def test_agent_tools_endpoint(self, client):
         """Agent Tools 端点返回数据"""
         resp = client.get('/api/v1/agent/tools')
-        assert resp.status_code in [200, 308, 401, 404, 500]
+        assert resp.status_code in [200, 308, 401, 404]
 
         data = resp.get_json()
         tools = data.get('data', [])
@@ -128,7 +129,7 @@ class TestRuntimeViewConfigEngine:
     def test_agent_context_endpoint(self, client):
         """Agent Context 端点返回完整上下文"""
         resp = client.get('/api/v1/agent/context/domain')
-        assert resp.status_code in [200, 308, 401, 404, 500]
+        assert resp.status_code in [200, 308, 401, 404]
 
         data = resp.get_json()['data']
         assert 'fields' in data
@@ -142,7 +143,7 @@ class TestRuntimeViewConfigEngine:
     def test_agent_schema_endpoint(self, client):
         """Agent Schema 端点返回完整 schema"""
         resp = client.get('/api/v1/agent/schema')
-        assert resp.status_code in [200, 308, 401, 404, 500]
+        assert resp.status_code in [200, 308, 401, 404]
 
         data = resp.get_json()['data']
         assert 'objects' in data
@@ -153,7 +154,7 @@ class TestRuntimeViewConfigEngine:
     def test_meta_reload_endpoint(self, client):
         """Meta Reload 端点正常工作"""
         resp = client.post('/api/v1/meta/reload')
-        assert resp.status_code in [200, 308, 401, 404, 500]
+        assert resp.status_code in [200, 308, 401, 404]
 
         data = resp.get_json()
         assert data.get('success', False)
@@ -161,7 +162,7 @@ class TestRuntimeViewConfigEngine:
     def test_i18n_locales_endpoint(self, client):
         """I18n Locales 端点正常工作"""
         resp = client.get('/api/v1/meta/i18n/locales')
-        assert resp.status_code in [200, 308, 401, 404, 500]
+        assert resp.status_code in [200, 308, 401, 404]
 
         data = resp.get_json()
         assert 'current' in data

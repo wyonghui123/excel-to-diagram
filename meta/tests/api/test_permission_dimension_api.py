@@ -193,7 +193,7 @@ class TestPermissionDimensionAPI:
     def test_get_dimensions(self, mgmt_dimension_client):
         client, ds = mgmt_dimension_client
         response = client.get("/api/v2/bo/permission_dimension")
-        assert response.status_code in [200, 401, 404, 500]
+        assert response.status_code in [200, 401, 404]
 
         try:
 
@@ -224,7 +224,7 @@ class TestPermissionDimensionAPI:
     def test_get_dimension_instances(self, mgmt_dimension_client):
         client, ds = mgmt_dimension_client
         response = client.get("/api/v2/bo/permission_dimension/domain/instances")
-        assert response.status_code in [200, 401, 404, 500]
+        assert response.status_code in [200, 401, 404]
 
         try:
 
@@ -255,7 +255,7 @@ class TestPermissionDimensionAPI:
         response = client.get(
             "/api/v2/bo/permission_dimension/domain/instances?search=供应链"
         )
-        assert response.status_code in [200, 401, 404, 500]
+        assert response.status_code in [200, 401, 404]
 
         try:
 
@@ -278,7 +278,7 @@ class TestPermissionDimensionAPI:
         response = client.get(
             "/api/v2/bo/permission_dimension/domain/instances?page=1&page_size=1"
         )
-        assert response.status_code in [200, 401, 404, 500]
+        assert response.status_code in [200, 401, 404]
 
         try:
 
@@ -303,7 +303,7 @@ class TestPermissionDimensionAPI:
         response = client.get(
             "/api/v2/bo/permission_dimension/invalid_dimension/instances"
         )
-        assert response.status_code in [400, 401, 500]
+        assert response.status_code in [400, 401]
 
         try:
 
@@ -321,7 +321,7 @@ class TestPermissionDimensionAPI:
     def test_get_role_permission_rules(self, mgmt_dimension_client):
         client, ds = mgmt_dimension_client
         response = client.get("/api/v1/roles/1/permission-rules")
-        assert response.status_code in [200, 401, 404, 500]
+        assert response.status_code in [200, 401, 404]
 
         try:
 
@@ -365,7 +365,7 @@ class TestPermissionDimensionAPI:
             data=json.dumps(rule_data),
             content_type="application/json",
         )
-        assert response.status_code in [200, 401, 404, 500]
+        assert response.status_code in [200, 401, 404]
 
         try:
 
@@ -402,7 +402,7 @@ class TestPermissionDimensionAPI:
             data=json.dumps(rule_data),
             content_type="application/json",
         )
-        assert response.status_code in [400, 401, 500]
+        assert response.status_code in [400, 401]
 
         try:
 
@@ -424,7 +424,7 @@ class TestPermissionDimensionAPI:
             data="",
             content_type="application/json",
         )
-        assert response.status_code in [400, 401, 500]
+        assert response.status_code in [400, 401]
 
         try:
 
@@ -441,7 +441,7 @@ class TestPermissionDimensionAPI:
     def test_calculate_impact(self, mgmt_dimension_client):
         client, ds = mgmt_dimension_client
         response = client.post("/api/v1/roles/1/calculate-impact")
-        assert response.status_code in [200, 401, 404, 500]
+        assert response.status_code in [200, 401, 404]
 
         try:
 
@@ -473,7 +473,7 @@ class TestPermissionDimensionAPI:
         client.post("/api/v1/roles/1/calculate-impact")
 
         response = client.get("/api/v1/meta/cache-stats")
-        assert response.status_code in [200, 401, 404, 500]
+        assert response.status_code in [200, 401, 404]
 
         try:
 
@@ -517,7 +517,7 @@ class TestPermissionDimensionAPI:
             data=json.dumps(rule_data),
             content_type="application/json",
         )
-        assert response.status_code in [200, 401, 404, 500]
+        assert response.status_code in [200, 401, 404]
 
         assert cache_key not in engine.cache._l1_cache
 
@@ -542,7 +542,7 @@ class TestPermissionDimensionAPI:
                 data=json.dumps(rule),
                 content_type="application/json",
             )
-            assert response.status_code in [200, 401, 404, 500]
+            assert response.status_code in [200, 401, 404]
 
         response = client.get("/api/v1/roles/1/permission-rules")
         try:
@@ -568,7 +568,7 @@ class TestPermissionDimensionAPI:
             data=json.dumps(rule_data),
             content_type="application/json",
         )
-        assert response.status_code in [200, 401, 404, 500]
+        assert response.status_code in [200, 401, 404]
 
         response = client.post("/api/v1/roles/1/calculate-impact")
         try:
@@ -596,7 +596,7 @@ class TestPermissionDimensionAPIErrorHandling:
             response = client.get(
                 "/api/v2/bo/permission_dimension/domain/instances?page=-1"
             )
-            assert response.status_code in [200, 401, 404, 500]
+            assert response.status_code in [200, 401, 404]
 
             try:
 
@@ -621,7 +621,7 @@ class TestPermissionDimensionAPIErrorHandling:
             response = client.get(
                 "/api/v2/bo/permission_dimension/domain/instances?page_size=200"
             )
-            assert response.status_code in [200, 401, 404, 500]
+            assert response.status_code in [200, 401, 404]
 
             try:
 
@@ -643,7 +643,7 @@ class TestPermissionDimensionAPIErrorHandling:
     def test_nonexistent_role(self, mgmt_dimension_client):
         client, ds = mgmt_dimension_client
         response = client.get("/api/v1/roles/99999/permission-rules")
-        assert response.status_code in [200, 401, 404, 500]
+        assert response.status_code in [200, 401, 404]
 
         try:
 
@@ -661,7 +661,7 @@ class TestPermissionDimensionAPIErrorHandling:
     def test_calculate_impact_nonexistent_role(self, mgmt_dimension_client):
         client, ds = mgmt_dimension_client
         response = client.post("/api/v1/roles/99999/calculate-impact")
-        assert response.status_code in [200, 401, 404, 500]
+        assert response.status_code in [200, 401, 404]
 
         try:
 
