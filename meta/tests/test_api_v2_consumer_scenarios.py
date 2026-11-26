@@ -63,7 +63,7 @@ class TestActionEndpoint:
     def _create_user(self, suffix=''):
         s = suffix or os.urandom(4).hex()
         resp = self.client.post('/api/v2/bo/user',
-            data=json.dumps({'username': f'act_{s}', 'password': 'pwd123', 'email': f'{s}@t.com'}),
+            data=json.dumps({'username': f'act_{s}', 'display_name': f'act_{s}', 'password': 'pwd123', 'email': f'{s}@t.com'}),
             headers=self.h)
         r = json.loads(resp.data)
         uid = (r.get('data') or {}).get('id')

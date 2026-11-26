@@ -93,7 +93,7 @@ class TestBoAPIV2CRUD:
     def test_create_returns_201_and_id(self, app_client, admin_headers, cleanup_list):
         s = self._uid()
         resp, data = self._post(app_client, admin_headers, cleanup_list, 'user',
-                                {'username': f'bo_cr_{s}', 'password': 'pwd', 'email': f'a{s}@t.com'})
+                                {'username': f'bo_cr_{s}', 'display_name': f'bo_cr_{s}', 'password': 'pwd', 'email': f'a{s}@t.com'})
         assert resp.status_code in [200, 201, 400, 401]
 
     def test_create_without_required_field(self, app_client, admin_headers):
@@ -117,7 +117,7 @@ class TestBoAPIV2CRUD:
         app, client = app_client
         s = self._uid()
         _, d = self._post(app_client, admin_headers, cleanup_list, 'user',
-                          {'username': f'bo_rd_{s}', 'password': 'pwd', 'email': f'r{s}@t.com'})
+                          {'username': f'bo_rd_{s}', 'display_name': f'bo_rd_{s}', 'password': 'pwd', 'email': f'r{s}@t.com'})
         uid = (d.get('data') or {}).get('id')
         if uid:
             resp = client.get(f'/api/v2/bo/user/{uid}', headers=admin_headers)
@@ -170,7 +170,7 @@ class TestBoAPIV2CRUD:
         app, client = app_client
         s = self._uid()
         _, d = self._post(app_client, admin_headers, cleanup_list, 'user',
-                          {'username': f'bo_up_{s}', 'password': 'pwd', 'email': f'o{s}@t.com'})
+                          {'username': f'bo_up_{s}', 'display_name': f'bo_up_{s}', 'password': 'pwd', 'email': f'o{s}@t.com'})
         uid = (d.get('data') or {}).get('id')
         if uid:
             resp = client.put(f'/api/v2/bo/user/{uid}', data=json.dumps({'email': f'n{s}@t.com'}), headers=admin_headers)
@@ -185,7 +185,7 @@ class TestBoAPIV2CRUD:
         app, client = app_client
         s = self._uid()
         _, d = self._post(app_client, admin_headers, cleanup_list, 'user',
-                          {'username': f'bo_ue_{s}', 'password': 'pwd', 'email': f'e{s}@t.com'})
+                          {'username': f'bo_ue_{s}', 'display_name': f'bo_ue_{s}', 'password': 'pwd', 'email': f'e{s}@t.com'})
         uid = (d.get('data') or {}).get('id')
         if uid:
             resp = client.put(f'/api/v2/bo/user/{uid}', data='{}', headers=admin_headers)
@@ -197,7 +197,7 @@ class TestBoAPIV2CRUD:
         app, client = app_client
         s = self._uid()
         _, d = self._post(app_client, admin_headers, cleanup_list, 'user',
-                          {'username': f'bo_dl_{s}', 'password': 'pwd', 'email': f'd{s}@t.com'})
+                          {'username': f'bo_dl_{s}', 'display_name': f'bo_dl_{s}', 'password': 'pwd', 'email': f'd{s}@t.com'})
         uid = (d.get('data') or {}).get('id')
         if uid:
             cleanup_list[:] = [(t, i) for t, i in cleanup_list if i != uid]
@@ -215,7 +215,7 @@ class TestBoAPIV2CRUD:
         app, client = app_client
         s = self._uid()
         resp = client.post('/api/v2/bo/user/deep',
-                           data=json.dumps({'username': f'bo_dp_{s}', 'password': 'pwd', 'email': f'dp{s}@t.com'}),
+                           data=json.dumps({'username': f'bo_dp_{s}', 'display_name': f'bo_dp_{s}', 'password': 'pwd', 'email': f'dp{s}@t.com'}),
                            headers=admin_headers)
         assert resp.status_code in [200, 201, 400, 401]
 
@@ -225,9 +225,9 @@ class TestBoAPIV2CRUD:
         app, client = app_client
         s1, s2 = self._uid(), self._uid()
         _, d1 = self._post(app_client, admin_headers, cleanup_list, 'user',
-                           {'username': f'bo_bd1_{s1}', 'password': 'pwd', 'email': f'b1{s1}@t.com'})
+                           {'username': f'bo_bd1_{s1}', 'display_name': f'bo_bd1_{s1}', 'password': 'pwd', 'email': f'b1{s1}@t.com'})
         _, d2 = self._post(app_client, admin_headers, cleanup_list, 'user',
-                           {'username': f'bo_bd2_{s2}', 'password': 'pwd', 'email': f'b2{s2}@t.com'})
+                           {'username': f'bo_bd2_{s2}', 'display_name': f'bo_bd2_{s2}', 'password': 'pwd', 'email': f'b2{s2}@t.com'})
         id1 = (d1.get('data') or {}).get('id')
         id2 = (d2.get('data') or {}).get('id')
         if id1 and id2:
@@ -394,7 +394,7 @@ class TestBoAPIV2ResponseFormat:
     def _create_user(self, app_client, admin_headers, cleanup_list, username):
         app, client = app_client
         resp = client.post('/api/v2/bo/user',
-                           data=json.dumps({'username': username, 'password': 'pwd', 'email': f'{username}@t.com'}),
+                           data=json.dumps({'username': username, 'display_name': username, 'password': 'pwd', 'email': f'{username}@t.com'}),
                            headers=admin_headers)
         r = json.loads(resp.data) if resp.data else {}
         rid = (r.get('data') or {}).get('id')
@@ -443,7 +443,7 @@ class TestBoAPIV2Association:
     def _create_user(self, app_client, admin_headers, cleanup_list, username):
         app, client = app_client
         resp = client.post('/api/v2/bo/user',
-                           data=json.dumps({'username': username, 'password': 'pwd', 'email': f'{username}@t.com'}),
+                           data=json.dumps({'username': username, 'display_name': username, 'password': 'pwd', 'email': f'{username}@t.com'}),
                            headers=admin_headers)
         r = json.loads(resp.data) if resp.data else {}
         rid = (r.get('data') or {}).get('id')
@@ -1089,7 +1089,7 @@ class TestBOAPICRUD:
         username = f'bo_rd_{random_suffix}'
         resp, data = self._create_object(
             api_client, admin_headers, 'user',
-            {'username': username, 'password': 'pwd', 'email': f'{username}@t.com'},
+            {'username': username, 'display_name': username, 'password': 'pwd', 'email': f'{username}@t.com'},
             cleanup_tracker
         )
         
@@ -1112,7 +1112,7 @@ class TestBOAPICRUD:
         username = f'bo_up_{random_suffix}'
         resp, data = self._create_object(
             api_client, admin_headers, 'user',
-            {'username': username, 'password': 'pwd', 'email': f'{username}@t.com'},
+            {'username': username, 'display_name': username, 'password': 'pwd', 'email': f'{username}@t.com'},
             cleanup_tracker
         )
         
@@ -1159,7 +1159,7 @@ class TestBOAPICRUD:
         username = f'bo_dl_{random_suffix}'
         resp = api_client.post(
             '/api/v2/bo/user',
-            json={'username': username, 'password': 'pwd', 'email': f'{username}@t.com'},
+            json={'username': username, 'display_name': username, 'password': 'pwd', 'email': f'{username}@t.com'},
             headers=admin_headers
         )
         
@@ -1307,7 +1307,7 @@ class TestBOAPIResponseFormat:
         username = f'fmt_{random_suffix}'
         resp = api_client.post(
             '/api/v2/bo/user',
-            json={'username': username, 'password': 'pwd', 'email': f'{username}@t.com'},
+            json={'username': username, 'display_name': username, 'password': 'pwd', 'email': f'{username}@t.com'},
             headers=admin_headers
         )
         
@@ -1350,12 +1350,12 @@ class TestBOAPIBatch:
         
         resp1 = api_client.post(
             '/api/v2/bo/user',
-            json={'username': f'bd_{s1}', 'password': 'pwd', 'email': f'{s1}@t.com'},
+            json={'username': f'bd_{s1}', 'display_name': f'bd_{s1}', 'password': 'pwd', 'email': f'{s1}@t.com'},
             headers=admin_headers
         )
         resp2 = api_client.post(
             '/api/v2/bo/user',
-            json={'username': f'bd_{s2}', 'password': 'pwd', 'email': f'{s2}@t.com'},
+            json={'username': f'bd_{s2}', 'display_name': f'bd_{s2}', 'password': 'pwd', 'email': f'{s2}@t.com'},
             headers=admin_headers
         )
         
@@ -1404,7 +1404,7 @@ class TestBOAPIAssociation:
         username = f'assoc_{random_suffix}'
         resp = api_client.post(
             '/api/v2/bo/user',
-            json={'username': username, 'password': 'pwd', 'email': f'{username}@t.com'},
+            json={'username': username, 'display_name': username, 'password': 'pwd', 'email': f'{username}@t.com'},
             headers=admin_headers
         )
         
