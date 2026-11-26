@@ -27,6 +27,7 @@
 | J14 | 测量幂等与转回可用 | `measurement_records` 以**采集事件**（任务 `client_token`）幂等，不加行级唯一键（多抽样是合法事实，撤销走 `is_reversed`）；`reverse_to_ready` 只回 WIP、0 事务，且禁止与 `complete=True` 同用 |
 | J15 | 处置决策必填 | `qty_rejected > 0` 时 `disposition` 必填（Opcenter 关闭前强制处置口径），取值限 `scrap / rework / reverse_to_ready` |
 | J16 | 返工回链 | 返工任务用 `production_tasks.source_task_id` 回链原任务（SAP CO07 口径）；源任务必须有返工量或 `disposition='rework'`；不建 rework order 对象 |
+| J17 | 批次 / 库存 / ATP 三层不合并 | ATP 只承诺数量与时间（读时派生，不落表）；stock determination 决定库存段/状态；batch determination 只在候选集内排序取批；三者只共享“合格候选集”函数，预留不钉批 |
 
 ---
 
@@ -181,4 +182,21 @@ python d:\filework\test.py --file meta/tests/service/test_transport_execution.py
 | 边界 | 不建“批次主数据策略表”副本；不替代 `items` 的批次管理开关；P3 前继续用调用方传入 `batch_id` |
 
 **不做的理由**：现网没有“按保质期自动选批”的真实诉求，提前建规则表只会增加配置负担；等出现首批多批并存的领料场景再落地。
+
+### 8.1 与 stock determination / ATP 的边界（2026-11-26 研究结论）
+
+三层决策**不合并为一个对象**，只统一“候选库存口径”：
+
+| 层 | 回答的问题 | 本项目落点 | 触发时点 | 真源 |
+|---|---|---|---|---|
+| ATP | 能不能承诺、承诺多少 | `inventory_reservation_service.atp()`（读时派生：`on_hand - 活跃预留 - 已 hard 钉住的未收货供应`） | 接单 / 分配 | `inventory_balances` + 预留，不落 ATP 表 |
+| stock determination | 用哪一类库存（自有/寄售/项目段、可用/冻结） | `stock_segment_service.resolve_segment()` + `stock_status` 过滤 | 分配时 | `stock_segment_type` / `stock_status` 维度 |
+| batch determination | 用哪一批 | P3 `batch_determination_rule` | 建 `warehouse_task` 前（执行定位） | `inventory_transaction.batch_id` |
+
+规则：
+1. **ATP 不锁批**：ATP 只算数量与时间，批次在分配或执行时确定；过早锁批会让可承诺量失真、批次僵化。
+2. **批次规则不重算可用量**：`batch_determination_rule` 的候选集直接复用 `stock_segment_service` 的段/状态过滤结果，只在候选集内排序取批（FIFO / 有效期），不另写一套库存口径。
+3. **唯一共享点** = “合格候选集”函数（item + segment + stock_status + 库位范围）；三层各自加自己的约束，不互相复制。
+4. **当前预留不含批次**（SOT-E6 保持）：批次固定在 `warehouse_task` 创建时写入；若出现“客户指定批”诉求，再给预留加批次钉（P3.5），不改 P3 规则表。
+
 
