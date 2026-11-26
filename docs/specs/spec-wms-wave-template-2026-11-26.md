@@ -313,3 +313,116 @@ LEFO/数量/库位排序枚举、UOM 多级序列、自动/规则释放条件、
 
 - §9.3 `allocate_wave`：**移除 `payload.policy` 覆盖**，`policy = wave.allocation_mode`（NOT NULL，缺省 fefo）；保留 `POLICIES` 校验兜底。
 - 静态守卫（P2，对齐 §12.5 守卫）：`waves` 快照列出现非模板来源写入口 → 拒绝；`release` 后 UPDATE 快照列 → 拒绝。
+
+---
+
+## 12. 通用化审视（wave 对象 vs 分配引擎）
+
+> 二次审视：wave 的「通用化」应拆成**对象层**与**能力层**分别判断。
+
+### 12.1 对象层：不泛化
+
+`wave` 语义 = 「归集需求行 → 统一释放 → 驱动拣货」，带状态机（draft→released→in_progress→closed）。只有出库/调拨有此语义；生产=工序驱动、采购=过账驱动、盘点=直接建任务。**`wave` 对象不泛化成「任意需求分批」**。
+
+### 12.2 能力层：分配引擎应解耦复用（已大部分完成）
+
+`wave` 拆成四个正交能力，其中「分配引擎」通用，已通过底层服务在三处接线复用：
+
+| 能力 | 复用落点 | 状态 |
+|---|---|---|
+| 候选库存查询 | 候选批次列表（`batch_selection._candidate_rows` / `wave._candidate_balances`）+ 聚合量（`stock_availability.available_qty`） | ⚠️ **三入口并存（双轨）** | 见 §12.7 收敛 |
+| 批次排序策略 | `batch_selection_policy.rule_json` | ⚠️ wave `_order_clause` 硬编码并存 | §12.5 统一 |
+| 预留生成 | `inventory_reservation_service` | ✅ |
+| 需求行泛化引用 | `demand_object_type/id/line_id` | ✅ `wave_line` 已泛化 |
+
+**推论**：未来任何「选库存 → 预留 → 建任务」场景，不动 `wave` 对象，直接调底层服务；`wave` 只是其中一个调用方。
+
+### 12.3 排序优先级（波次级 vs 物料级，非双轨）
+
+`wave.allocation_mode`（波次级默认排序）与 `batch_selection_policy.rule_json`（物料级覆盖）是**有意分层**（对应 SAP EWM「存储类型级策略 + 产品级覆盖」），非双轨。P2 落地时须写清覆盖优先级：
+
+| 优先级 | 排序来源 | 作用域 |
+|---|---|---|
+| 1（最高） | `batch_selection_policy.rule_json` | 物料级（覆盖） |
+| 2（默认） | `wave.allocation_mode`（`fefo/fifo/lifo`） | 波次级（默认） |
+
+**当前缺口**：B1 只接线 wave policy，物料级 `batch_selection_policy` 覆盖未接线（倒冲选批用了 rule_json，但波次分配未走该覆盖）。P2 统一到「物料级覆盖 > 波次级默认」。
+
+### 12.4 两个 P3 登记项（边界复用，不现在做）
+
+| 场景 | 复用方式 | 触发 |
+|---|---|---|
+| 生产齐套发料（kitting） | 工单多物料需求归集 → 统一分配 → 领料任务；`demand_object_type` 扩展 `work_order_requirement_line` | P3（当前 D2 工序驱动单物料） |
+| 合并补货（consolidated replenishment） | 多补货需求归集统一分配（Oracle `CONSOL_REPLEN`） | P3（当前补货单点触发） |
+
+**复用方式**：扩展 `wave_line.demand_object_type` 白名单一行 + 复用分配引擎，**不改 `wave` 对象结构**。
+
+### 12.5 排序优先级缺口落地方案（P2）
+
+**现状**（已核实代码）：
+- `wave_allocation_service._candidate_balances + _order_clause(policy)`：波次分配自有一套硬编码 `fefo/fifo/lifo` 排序（L325/L332）。
+- `batch_selection_service.select_batches(item_id, org_id, ...)`：物料级批次选择（`rule_json.filters + sort`，`BatchSelectionResult` 返回 `batch_ids`），已被倒冲选批（D2）接线。
+- **两套排序机制并存**：波次分配**未接入**物料级 `batch_selection_policy`。
+
+**落地目标**：波次分配排序 = 「物料级 `rule_json.sort`（覆盖）> 波次级 `wave.allocation_mode`（默认）」。
+
+**三步落地**：
+
+1. **排序解析器统一**：把 `fefo/fifo/lifo` 预定义成等价 DSL（映射到 `rule_json.sort`），与物料级 `rule_json.sort` 走**同一个** `_order_clause(sort DSL) -> SQL` 解析器（现 `batch_selection_service._order_clause` L363 已具备，抽出复用）。消除两套 ORDER BY 逻辑。
+
+2. **allocate_wave 排序两段化**（`wave_allocation_service`）：
+   ```python
+   # 每个 wave_line.item_id 解析排序键：
+   order = _resolve_sort(item_id, org_id, wave.allocation_mode)
+   #   _resolve_sort 内部：
+   #     命中 active batch_selection_policy（item/item_group/org scope，priority 升序）
+   #       → 用 rule_json.sort 转 SQL（物料级覆盖）
+   #     未命中（无策略 / NoBatchMatchError）
+   #       → 用 wave.allocation_mode 的预定义 DSL（波次级默认）
+   ```
+   注：`select_batches` 现返回 `BatchSelectionResult` 无 `sort` 字段；落地时要么扩展返回 `rule_sort`，要么 `_resolve_sort` 直接查 `batch_selection_policy` 的 `rule_json.sort`（走 `BatchSelectionPolicyService.validate_rule_json`，不重复解析）。
+
+3. **过滤与排序分离**：`rule_json.filters`（物料级过滤：效期/质量）在**候选集查询前**过滤（下推 WHERE）；`rule_json.sort` 只做排序（ORDER BY）。波次级 `allocation_mode` 只有排序、无过滤；波次级 `min_remaining_shelf_life_days`（P3）是波次级过滤。
+
+**单一事实裁定（回写 §12.3 缺口）**：
+- 排序唯一权威 = `batch_selection_policy.rule_json.sort`（物料级覆盖）→ 缺省 `wave.allocation_mode`（波次级默认）。
+- 候选集过滤唯一权威 = 默认可用性谓词（`quality_status=unrestricted` 且 `status!=closed`，batch_selection_policy.yaml 口径⑤）→ `rule_json.filters`（物料级命中时）→ `min_remaining_shelf_life_days`（波次级，P3）。
+- 不新建排序表；`fefo/fifo/lifo` 是预定义 DSL，非独立引擎。
+
+### 12.6 供应 × 需求匹配（心智模型，非新引擎）
+
+所有「匹配」共享同一结构：**需求行 → 供应源 → 匹配规则（候选过滤 + 排序 + 分配）→ 结果**。这是一个**命名约定**，不建统一引擎。
+
+| 场景 | 需求侧 | 供应侧 | 结果 |
+|---|---|---|---|
+| 波次分配 | `wave_line` | 库存批次/库位 | 预留 + 拣货任务 |
+| 倒冲选批 | 工单物料需求 | 库存批次 | 扣减 |
+| 补货 | 拣货缺口 | 补货源 | 补货任务 |
+| 寻源 | 采购需求 | 供应商 | 采购订单 |
+| ATP | 订单承诺 | 库存 + 在途 | 承诺量 |
+
+**抽象边界**（三层不合并，任务册 #11）：抽象的是**匹配规则三能力**（候选/排序/分配），不是**匹配引擎**，更不是**供应源类型**（库存/资源/供应商/在途数据结构和语义差异 >> 共性）。
+
+### 12.7 实现方案（候选集收敛 + 排序统一，P2）
+
+**真实缺口**（已核实代码）：不止排序双轨，**候选集查询也双轨**——
+
+| 入口 | 职责 | 口径 |
+|---|---|---|
+| `StockAvailabilityService.available_qty` | 聚合可用量（on_hand/reserved/available 三数字） | 段/状态/库位/批次范围求和 |
+| `WaveAllocationService._candidate_balances` | 候选批次 + 余额列表（硬编码 SQL） | 自实现 segment/status/pickable 过滤 + `_order_clause` 排序 |
+| `BatchSelectionService._candidate_rows` | 候选批次列表（`rule_json` 驱动） | rule_json.filters + sort |
+
+**收敛目标（修正：粒度差异不可消除，只收敛过滤口径）**：`wave._candidate_balances` 是**库位×批次**粒度（建拣货任务需 `from_location_id`，排序含 `first_received_date` + `location_id` tie-breaker）；`batch_selection._candidate_rows` 是**批次**粒度（GROUP BY bt.id，扣减不绑库位，DSL 只认 `batches` 列）。**候选粒度与排序键是场景差异，不合并**。真正可收敛的是「可用库存谓词」一处。
+
+**三步**：
+
+1. **过滤口径统一**（抽可用性谓词）：抽公共函数返回「可用库存谓词」WHERE 片段 + 参数（`stock_status∈pickable` + `quality_status!=closed` + `segment=owned` + `qty_on_hand-qty_reserved>0` + 可选 `pickable`）。`wave._candidate_balances` 与 `batch_selection._candidate_rows` 复用同一谓词；二者保留各自粒度与排序。
+
+2. **排序核心模板共享**（保留键差异）：`fefo`（`expiry_date`，batches 列）可映射 DSL；`fifo/lifo` 依赖 `first_received_date`（balances 列，batch_selection DSL 不支持）。P2 要么扩 DSL 支持 balances 列，要么保留 `wave._order_clause` 的 fifo/lifo 分支——**不强行统一**（§12.5 修正）。
+
+3. **场景编排薄化**：`wave_allocation_service.allocate_wave` 收敛为「候选 → 排序 → 预留 → 任务」四步编排，其中「候选过滤谓词」调公共能力，其余保留波次专属。
+
+**P3 触发条件**（不提前抽引擎）：第 3 个场景（如齐套发料）复用三能力薄编排；第 4 个场景且三处编排重复 >80%，才抽 `SupplyDemandMatchService`（输入需求行 + 供应源类型 + 规则 → 输出匹配结果）。
+
+**单一事实裁定**：候选批次列表唯一权威 = `batch_selection_service._candidate_rows`；聚合可用量唯一权威 = `stock_availability.available_qty`（语义不同，不互相替代）。
