@@ -79,6 +79,13 @@ class AssetTaskService:
         if self._event_posted(task_id, client_token):
             return self._summary(task_id, asset)
 
+        # EX-12：存在未处置异常的任务不得进入 done
+        open_count = self._open_exception_count(task_id)
+        if open_count:
+            raise InventoryError(
+                'TASK_EXCEPTION_OPEN', '存在未处置异常，不能完成任务',
+                {'task_id': task_id, 'open_exceptions': open_count})
+
         equipment = self._load_equipment(asset.get('equipment_id'))
         if equipment is None:
             raise InventoryError('ASSET_EQUIPMENT_NOT_FOUND', '设备不存在',
@@ -179,6 +186,14 @@ class AssetTaskService:
             'to_location_id': asset.get('to_location_id'),
             'inventory_transactions': 0,
         }
+
+    def _open_exception_count(self, task_id: Any) -> int:
+        if not self._table_exists('task_exceptions'):
+            return 0
+        rows = self.ds.query(
+            "SELECT COUNT(*) AS n FROM task_exceptions "
+            "WHERE task_id = ? AND status = 'open'", [task_id])
+        return int(rows[0]['n'] or 0) if rows else 0
 
     def _table_exists(self, name: str) -> bool:
         try:

@@ -45,6 +45,7 @@ TABLES = (
     'work_definitions', 'work_definition_operations',
     'work_definition_operation_outputs', 'work_definition_item_requirements',
     'measurement_records', 'serial_numbers', 'serial_transactions',
+    'task_exceptions',
 )
 
 #: (kind, label, category, is_wt, transaction_profile, stock_mode,
@@ -378,6 +379,14 @@ def task_status(conn, task_id):
 
 def set_task_status(conn, task_id, status):
     conn.execute('UPDATE tasks SET status = ? WHERE id = ?', [status, task_id])
+    conn.commit()
+
+
+def open_task_exception(conn, task_id, seq=1):
+    conn.execute(
+        'INSERT INTO task_exceptions (task_id, seq, exception_type, status, '
+        "created_at) VALUES (?, ?, 'qty_mismatch', 'open', datetime('now'))",
+        [task_id, seq])
     conn.commit()
 
 

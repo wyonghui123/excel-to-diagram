@@ -19,6 +19,8 @@ from typing import Any, Dict, List, Optional
 from meta.core.feature_flags import is_enabled
 from meta.services.inventory_guard_service import InventoryError
 from meta.services.inventory_posting_service import InventoryPostingService
+from meta.services.operation_status_projection import (
+    recompute as recompute_operation_status)
 
 FEATURE_FLAG = 'ENABLE_WMS_WORK_EXECUTION'
 HEADER_TABLE = 'production_tasks'
@@ -165,6 +167,11 @@ class ProductionReportingService:
                     'PRODUCTION_REWORK_BATCH_REQUIRED',
                     '处置=返工必须指定回用目标批',
                     {'seq': index, 'qty_rejected': qty_rejected})
+            if self._output_already_reported(task_id, output_line_id):
+                raise InventoryError(
+                    'PRODUCTION_OUTPUT_ALREADY_REPORTED',
+                    '该产出定义行已报工，不能重复报工',
+                    {'task_id': task_id, 'output_line_id': output_line_id})
 
             uom_id = (line.get('uom_id') or definition_output.get('qty_uom_id')
                       or payload.get('uom_id'))
@@ -189,7 +196,8 @@ class ProductionReportingService:
             if disposition == 'rework' and qty_rejected > 0:
                 self._post_rework(
                     task_id, cursor.lastrowid, output_line_id, line,
-                    item_id, uom_id, qty_rejected, client_token, org_id, actor)
+                    item_id, uom_id, qty_rejected,
+                    client_token + ':rework', org_id, actor)
 
         self._post_backflush(header, operation, payload, lines, client_token,
                              org_id, actor)
@@ -207,6 +215,10 @@ class ProductionReportingService:
         self._write_event(task_id, client_token, payload, totals, output_ids,
                           actor)
         self._advance_task(task_id, payload, totals)
+        # XD-6：工序状态投影唯一写入口（与任务迁移同事务）
+        operation_id = header.get('operation_id')
+        if not _blank(operation_id):
+            recompute_operation_status(self.ds, [operation_id])
         return self._summary(task_id, client_token, totals,
                              len(output_ids))
 
@@ -617,6 +629,13 @@ class ProductionReportingService:
     def _advance_task(self, task_id: Any, payload: Dict[str, Any],
                       totals: Dict[str, float]) -> None:
         status = 'done' if payload.get('complete') else 'in_progress'
+        if status == 'done':
+            # EX-12：存在未处置异常的任务不得进入 done
+            open_count = self._open_exception_count(task_id)
+            if open_count:
+                raise InventoryError(
+                    'TASK_EXCEPTION_OPEN', '存在未处置异常，不能完成任务',
+                    {'task_id': task_id, 'open_exceptions': open_count})
         now = _now()
         if status == 'done':
             self.ds.execute(
@@ -650,6 +669,21 @@ class ProductionReportingService:
         return {'qty_good': round(_num(row.get('g')), 6),
                 'qty_rejected': round(_num(row.get('r')), 6),
                 'qty_scrapped': round(_num(row.get('s')), 6)}
+
+    def _output_already_reported(self, task_id: Any,
+                                 output_line_id: Any) -> bool:
+        rows = self.ds.query(
+            'SELECT 1 FROM %s WHERE task_id = ? AND output_line_id = ? LIMIT 1'
+            % OUTPUT_TABLE, [task_id, output_line_id])
+        return bool(rows)
+
+    def _open_exception_count(self, task_id: Any) -> int:
+        if not self._table_exists('task_exceptions'):
+            return 0
+        rows = self.ds.query(
+            "SELECT COUNT(*) AS n FROM task_exceptions "
+            "WHERE task_id = ? AND status = 'open'", [task_id])
+        return int(rows[0]['n'] or 0) if rows else 0
 
     # ------------------------------------------------------------------
     def _table_exists(self, name: str) -> bool:

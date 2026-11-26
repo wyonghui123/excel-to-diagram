@@ -252,11 +252,11 @@
 | ID | 任务 | 要点 | 验收 |
 |---|---|---|---|
 | ✅ D1 | `production_task` 建表 | 已落地：`production_task.yaml` + `production_task_output.yaml` + `work_definition.batch_policy`（v377）；服务 `production_reporting_service.create_production_task`（快照批次策略）/ `recompute_operation_qty`（投影）；`resource_group_id`，无 `work_center_id` | ✅ 三量 = output 行合计且可重算（`recompute_header` 零漂移）；无 `work_center_id`；入库回链 `source_doc_type='production_task_output'` + `source_line_id=output_line_id`（G6）；成品序列落 `serial_transactions`（G3，J4）；用例 `test_d1_*` 3 例 |
-| ✅ D2 | 生产报工 | 已落地：三量分列 + `scrap_reason_code` + `disposition`；`pull` 报工自动倒冲 `ISSUE_TO_WO`，`push` 不自动领料；`wo_pair` 任务禁止走通用确认（`TASK_USE_PRODUCTION_REPORTING`）；批次策略 own_each/same_number_as_primary/none | ✅ `test_d2_*` 4 例 + 守卫 1 例：报废原因必填、返工必写目标批且过账、pull 倒冲 2×10、序列号条数校验并落 `serial_transactions` |
+| ✅ D2 | 生产报工 | 已落地：三量分列 + `scrap_reason_code` + `disposition`；`pull` 报工自动倒冲 `ISSUE_TO_WO`，`push` 不自动领料；`wo_pair` 任务禁止走通用确认（`TASK_USE_PRODUCTION_REPORTING`）；批次策略 own_each/same_number_as_primary/none；报工同事务重算工序状态投影（XD-6）、同产出行重复报工拒绝、返工事务用独立事件键 | ✅ `test_d2_*` 7 例 + 守卫 1 例：报废原因必填、返工必写目标批且过账、pull 倒冲 2×10、序列号条数校验并落 `serial_transactions`、同产出行合格+返工两笔事务、重复报工 `PRODUCTION_OUTPUT_ALREADY_REPORTED`、open 异常阻断完成（EX-12） |
 | ✅ D3 | `service_visit` 上门 | 已落地：`RESULT_LANDING['service_result']='_confirm_service_visit'`；备件只写 `ISSUE_TO_WO`；`v378` 幂等启用 profile；无 WT | ✅ 备件账正确；`warehouse_tasks` 0；同 token 重放不重复出账（`test_d3_*` 2 例） |
 | ✅ D4 | `data_collection` + 检验强制采集 | 已落地：`_confirm_measurement` 写 `measurement_records`（`source='INSPECTION'`、`source_ref='inspection_line:<id>'`）；`inspection_line` 无读数 → `TASK_MEASUREMENT_REQUIRED`；`inspection` 改状态仍走 STS 对 | ✅ 回链检验行；任务不复制结论；`test_d4_*` 3 例（采集 / 强制采集 / STS 回归） |
 | ✅ D5 | 资产作业 | 已落地：`asset_task.yaml` + `asset_task_service.confirm`（更新 `equipment.location_id` / `retired`）；1:1；**不写库存事务、不建 WT** | ✅ 位置/保管人事实唯一；`inventory_transactions` 0；缺事实行 → `ASSET_TASK_NOT_FOUND`（`test_d5_*` 2 例） |
-| ✅ D6 | 任务依赖与路径优化（**A14 并入**） | 已落地：`task_dependency.yaml` + `task_dependency_service`（自环/环路校验、FS 物化到 `tasks.deps`、`can_start` 门控）；P2 只物化 FS；**未加** `warehouse_task.sequence_no`（W-03）；P3 换源不改表 | ✅ `test_d6_*` 2 例：FS 物化 = `[{task_id, when:'done'}]`、前置未完成不可开始、环路被拒、`warehouse_tasks` 无 `sequence_no` |
+| ✅ D6 | 任务依赖与路径优化（**A14 并入**） | 已落地：`task_dependency.yaml` + `task_dependency_service`（自环/环路校验、加边即物化 FS 到 `tasks.deps`、`can_start` 门控）；P2 只物化 FS；**未加** `warehouse_task.sequence_no`（W-03）；P3 换源不改表 | ✅ `test_d6_*` 2 例：FS 物化 = `[{task_id, when:'done'}]`、前置未完成不可开始、环路被拒、`warehouse_tasks` 无 `sequence_no` |
 
 ---
 

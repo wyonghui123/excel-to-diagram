@@ -25,9 +25,9 @@ from meta.tests.shared.work_execution_d_fixtures import (
     add_collection_task, add_dependency_tasks, add_inspection_task,
     add_production_task, add_service_task, batch_policy_of_definition,
     build_d_series_db, equipment_state, measurement_count, measurement_rows,
-    new_ds, operation_qty_confirmed, output_rows, production_header,
-    serial_txn_rows, set_task_status, task_deps, task_status, track_serials,
-    txn_count, txn_rows)
+    new_ds, open_task_exception, operation_qty_confirmed, output_rows,
+    production_header, serial_txn_rows, set_task_status, task_deps,
+    task_status, track_serials, txn_count, txn_rows)
 
 CONSUMED_BATCH_ID = BATCH_ID + COMPONENT_ITEM_ID
 
@@ -177,6 +177,11 @@ def test_d1_receipt_links_output_line_and_projects_qty():
     assert header['qty_good'] == detail['qty_good'] == 10.0
     # 工序 qty_confirmed = 生产任务合格量合计（SOT-E9 投影）
     assert operation_qty_confirmed(conn) == 10.0
+    # XD-6：任务进入 in_progress，工序状态投影由唯一写入口 recompute 更新
+    operation_status = conn.execute(
+        'SELECT status FROM work_order_operations WHERE id = ?',
+        [WORK_OPERATION_ID]).fetchone()[0]
+    assert operation_status == 'running'
 
 
 def test_d1_no_work_center_column():
@@ -253,6 +258,63 @@ def test_d2_pull_backflush_only_for_pull():
               if row['code'] == 'ISSUE_TO_WO' and row['source_doc_type']
               != 'production_task']
     assert pushes == []
+
+
+def test_d2_rework_and_good_same_line_both_post():
+    """D2 / SOT-E27：同一产出行同时报合格与返工，两笔事务不得互相去重。"""
+    conn = build_d_series_db()
+    add_production_task(conn)
+    _production_report(conn, {
+        'disposition': 'rework',
+        'line_side_location_id': LOCATION_ID,
+        'consumed_batch_id': CONSUMED_BATCH_ID,
+        'lines': [{'output_line_id': OUTPUT_PRIMARY_ID, 'qty_good': 2,
+                   'qty_rejected': 1, 'to_batch_no': 'RW-2',
+                   'location_id': LOCATION_ID}]})
+    receipts = [row for row in txn_rows(conn) if row['code'] == 'RCV_WO']
+    assert len(receipts) == 2
+    assert sorted(row['qty'] for row in receipts) == [1.0, 2.0]
+
+
+def test_d2_duplicate_output_line_rejected():
+    """D2：同一产出行重复报工必须给领域错误，不能落裸 SQL 唯一约束异常。"""
+    conn = build_d_series_db()
+    add_production_task(conn)
+    ds = new_ds(conn)
+    service = ProductionReportingService(ds)
+    service.create_production_task(PROD_TASK_ID, WORK_OPERATION_ID,
+                                   actor='tester')
+    service.report(PROD_TASK_ID, {
+        'client_token': 'prod-dup-1', 'org_id': ORG_ID, 'uom_id': UOM_ID,
+        'line_side_location_id': LOCATION_ID,
+        'consumed_batch_id': CONSUMED_BATCH_ID,
+        'lines': [{'output_line_id': OUTPUT_PRIMARY_ID, 'qty_good': 1,
+                   'location_id': LOCATION_ID}]}, 'tester')
+    with pytest.raises(InventoryError) as error:
+        service.report(PROD_TASK_ID, {
+            'client_token': 'prod-dup-2', 'org_id': ORG_ID, 'uom_id': UOM_ID,
+            'line_side_location_id': LOCATION_ID,
+            'consumed_batch_id': CONSUMED_BATCH_ID,
+            'lines': [{'output_line_id': OUTPUT_PRIMARY_ID, 'qty_good': 1,
+                       'location_id': LOCATION_ID}]}, 'tester')
+    assert error.value.code == 'PRODUCTION_OUTPUT_ALREADY_REPORTED'
+    assert txn_count(conn) == 2  # RCV + 倒冲，仅第一笔
+
+
+def test_d2_complete_blocked_by_open_exception():
+    """D2 / EX-12：存在未处置异常时不得完成任务，且整笔回滚。"""
+    conn = build_d_series_db()
+    add_production_task(conn)
+    open_task_exception(conn, PROD_TASK_ID)
+    with pytest.raises(InventoryError) as error:
+        _production_report(conn, {
+            'complete': True,
+            'line_side_location_id': LOCATION_ID,
+            'consumed_batch_id': CONSUMED_BATCH_ID,
+            'lines': [{'output_line_id': OUTPUT_PRIMARY_ID, 'qty_good': 1,
+                       'location_id': LOCATION_ID}]})
+    assert error.value.code == 'TASK_EXCEPTION_OPEN'
+    assert txn_count(conn) == 0
 
 
 def test_d2_serial_count_must_match_good_qty():

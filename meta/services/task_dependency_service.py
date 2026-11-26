@@ -74,6 +74,9 @@ class TaskDependencyService:
             'VALUES (?, ?, ?, ?, ?, ?)' % DEP_TABLE,
             [predecessor, successor, dependency_type, int(lag_minutes or 0),
              _now(), _now()])
+        # 单一物化源：加边即刷新投影，避免 tasks.deps 与依赖表漂移
+        if dependency_type == 'FS':
+            self._materialize(successor)
         return {'id': cursor.lastrowid, 'dependency_type': dependency_type,
                 'created': True}
 
