@@ -643,14 +643,14 @@ POST /api/tasks/{task_id}/confirm
 
 | # | 缺口 | 归属 | 处置 |
 |---|---|---|---|
-| 1 | `work_area_id` 与源/目标库位同仓校验（EX-23） | B2 创建/派工服务 | P1.5 |
-| 2 | 波次发布超量校验（S4）与 `allocate` | B1 波次服务 | P1.5 |
-| 3 | 非移动类结果落点（pack / count / inspection / acceptance / VAS） | B3 | P1.5 / P2（`STS_*`） |
+| 1 | `work_area_id` 与源/目标库位同仓校验（EX-23） | B2 创建/派工服务 | **已交付**：`WorkExecutionService._assert_work_area_warehouse` 沿库位父链校验（`TASK_WORK_AREA_MISMATCH`），`test_ex23_*` 正反例通过 |
+| 2 | 波次发布超量校验（S4）与 `allocate` | B1 波次服务 | **已交付**：B1 剩余量计算 + `DEMAND_QTY_SOURCES['wave_line']` 上限守卫 |
+| 3 | 非移动类结果落点（pack / count / inspection / acceptance / VAS） | B3 | **已交付**：`v373` + `WorkExecutionService` 按 `result_profile` 分发；`test_non_move_execution.py` 14 通过 |
 | 4 | M6「按仓启用」：当前仅全局开关 | 配置层（租户/仓级） | **已交付**：控制参数 `wms_work_execution_enabled` + org 维度；全局关闭优先 |
 | 5 | 批次与预留/WT 快照一致性、`inventory_transaction_serial` 明细 | 批次台账 | **已交付**（2026-11-26）：序列明细改用 `serial_transactions.inventory_transaction_id` 桥接（P6 D5），A8 确认时按 seq 出/入腿写入；不新增 `inventory_transaction_serial` 表 |
-| 6 | WT 创建时的 UOM 换算与预留单位核对（EX-15 配套） | B2 创建服务 | P1.5 |
-| 7 | A13 回链校验（`wms_count` / `wms_inspection` 的 `doc_ref`） | B2 创建服务 | P1.5 |
-| 8 | 异常开案/动作执行器过账（B4） | B4 | P1.5 |
+| 6 | WT 创建时的 UOM 换算与预留单位核对（EX-15 配套） | B2 创建服务 | **无落点（已核实）**：`wave_line` 无 `uom_id`，波次拆分按物料基本单位；本册无独立 WT 创建服务。待引入手工/API 创建入口时补换算与预留单位核对 |
+| 7 | A13 回链校验（`wms_count` / `wms_inspection` 的 `doc_ref`） | B2 创建服务 | **已闭环（确认入口）**：`_confirm_count` → `TASK_COUNT_LINE_MISSING`、`_confirm_inspection` → `TASK_INSPECTION_REF_MISSING`；用例 `test_a13_count_missing_doc_ref_rejected` / `test_a13_inspection_missing_doc_ref_rejected` |
+| 8 | 异常开案/动作执行器过账（B4） | B4 | **已交付**：`v374` + `case_executors/task_exception.py` + `escalate_exception`；`test_task_exception_case.py` 通过 |
 | 9 | 移动端确认载荷契约（TS-9） | A9 后补一页 | **已交付**：[确认载荷契约](file:///d:/filework/excel-to-diagram/docs/specs/spec-wms-confirm-payload-contract-2026-11-26.md) |
 | 10 | `location_class.stocking_role='line_side'`（或 `is_staging`）的种子与校验：倒冲 `available_at_location` 的前置 | 主数据 + D2 | **已交付**（2026-11-26）：`v381` 种子平台模板 `LINE_SIDE`（`line_side` + `is_staging=1`）；D2 倒冲经 `ProductionReportingService._assert_line_side_location` 校验，普通存储库位返回 `PRODUCTION_LINE_SIDE_INVALID`（旧库缺分类列时跳过） |
 
