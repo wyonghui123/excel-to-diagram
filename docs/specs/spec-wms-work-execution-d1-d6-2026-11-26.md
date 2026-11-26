@@ -25,6 +25,8 @@
 | J12 | 依赖双存口径 | `task_dependencies` 是作者源；`tasks.deps` 是其 FS 物化投影，只由 `TaskDependencyService` 写（加边即刷新），其他写入一律禁止 |
 | J13 | 任务完成前置 | 任何把任务置 `done` 的服务都必须先过 EX-12（无 open 异常），并在同事务内重算工序投影 |
 | J14 | 测量幂等与转回可用 | `measurement_records` 以**采集事件**（任务 `client_token`）幂等，不加行级唯一键（多抽样是合法事实，撤销走 `is_reversed`）；`reverse_to_ready` 只回 WIP、0 事务，且禁止与 `complete=True` 同用 |
+| J15 | 处置决策必填 | `qty_rejected > 0` 时 `disposition` 必填（Opcenter 关闭前强制处置口径），取值限 `scrap / rework / reverse_to_ready` |
+| J16 | 返工回链 | 返工任务用 `production_tasks.source_task_id` 回链原任务（SAP CO07 口径）；源任务必须有返工量或 `disposition='rework'`；不建 rework order 对象 |
 
 ---
 
@@ -154,9 +156,29 @@ python d:\filework\test.py --file meta/tests/service/test_transport_execution.py
 | R5 | D6 加边后未刷新 `tasks.deps`，投影与依赖表可漂移 | `add()` 在事务内立即物化 FS；`materialize_deps` 仅作回填入口 |
 | R6 | 报工不支持工艺参数采集（任务册 D2 / G1） | `report()` 接受 `measurements`，写 `measurement_records`（`subject_type='WORK_ORDER'`、`source='WORK_ORDER'`、`source_ref='work_order_operation:<id>'`）；`inspection_id` 非空时强制 |
 | R7 | `reverse_to_ready` 只存字段、行为未定义 | 明确“回 WIP 不过账”，并禁止与 `complete=True` 同用（`PRODUCTION_REVERSE_TO_READY_CANNOT_COMPLETE`） |
+| R8 | `qty_rejected > 0` 但无处置决策也可报工 | 置 `PRODUCTION_DISPOSITION_REQUIRED`；`disposition` 非法值 → `PRODUCTION_DISPOSITION_INVALID` |
+| R9 | 返工任务无法追溯原单 | `production_tasks.source_task_id`（v379）+ `create_production_task(source_task_id=...)`；源自引用/无返工量/不存在 → `PRODUCTION_REWORK_SOURCE_INVALID` |
+| R10 | 批次确定仍是硬编码策略 | **P3 设计**（见 §8），本册不实现 |
 
 ## 7. 需用户确认的点
 
 1. `task_dependency` 作为新执行层对象（与 `project_task_dependency` 并存、互不写入）是否接受。
 2. 三量「存聚合 + 明细可重算」的口径是否接受（对比「只存明细、读时聚合」）。
 3. `serial_transactions` 作为 G3 落点是否接受（现库无 `inventory_transaction_serials` 表）。
+
+## 8. P3 设计：批次确定（本册不实现）
+
+**行业基线**：SAP 用条件技术（condition technique）+ 排序规则做批次确定——按工厂/物料/批次特性筛选合格批次，再用排序规则（生产日期 FIFO、有效期升序、LIFO 或自定义）决定取哪一个；D365 用批次保留/批次处置策略在工序开始时预留批次。共同点：**选批规则是配置，不是代码分支**。
+
+**我们的落法（P3）**：
+
+| 项 | 设计 |
+|---|---|
+| 配置对象 | 新建 `batch_determination_rule`（`org_id` + `item_id`（空=全部）+ `rule_no` + `is_active`），不改 `work_definition.batch_policy`（它只管“要不要建批 / 批次号来源”） |
+| 筛选条件 | `quality_status`（默认 `unrestricted`）、`stock_segment_type`、保质期剩余天数下限 |
+| 排序规则 | `sort_criteria`（JSON：`production_date asc` / `expiry_date asc` / `batch_no asc` 组合），等价 SAP sort rule |
+| 使用点 | 领料任务创建 / pull 倒冲时调用 `BatchDeterminationService.pick(rule, item, qty, location)`；返回值写 `inventory_transaction.batch_id`，不改任何现有表结构 |
+| 边界 | 不建“批次主数据策略表”副本；不替代 `items` 的批次管理开关；P3 前继续用调用方传入 `batch_id` |
+
+**不做的理由**：现网没有“按保质期自动选批”的真实诉求，提前建规则表只会增加配置负担；等出现首批多批并存的领料场景再落地。
+

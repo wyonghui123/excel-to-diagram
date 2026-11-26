@@ -62,16 +62,17 @@ class ProductionReportingService:
                                resource_id: Any = None,
                                resource_group_id: Any = None,
                                inspection_id: Any = None,
+                               source_task_id: Any = None,
                                actor: Optional[str] = None) -> Dict[str, Any]:
         """建 `production_tasks` 头并快照 `work_definition.batch_policy`。"""
         with self.ds.transaction():
             return self._create_production_task(
                 task_id, operation_id, resource_id, resource_group_id,
-                inspection_id, actor)
+                inspection_id, source_task_id, actor)
 
     def _create_production_task(self, task_id, operation_id, resource_id,
                                 resource_group_id, inspection_id,
-                                actor) -> Dict[str, Any]:
+                                source_task_id, actor) -> Dict[str, Any]:
         task = self._load_task(task_id)
         if _blank(task.get('task_kind')) and not is_enabled(FEATURE_FLAG):
             raise InventoryError('TASK_FEATURE_DISABLED',
@@ -86,17 +87,37 @@ class ProductionReportingService:
         if self._header(task_id):
             raise InventoryError('PRODUCTION_TASK_EXISTS', '生产任务事实已存在',
                                  {'task_id': task_id})
+        if not _blank(source_task_id):
+            self._assert_rework_source(task_id, source_task_id)
         self.ds.execute(
             'INSERT INTO %s (task_id, operation_id, batch_policy, qty_good, '
             'qty_rejected, qty_scrapped, resource_id, resource_group_id, '
-            'inspection_id, created_at) '
-            "VALUES (?, ?, ?, 0, 0, 0, ?, ?, ?, ?)" % HEADER_TABLE,
+            'inspection_id, source_task_id, created_at) '
+            "VALUES (?, ?, ?, 0, 0, 0, ?, ?, ?, ?, ?)" % HEADER_TABLE,
             [task_id, operation_id, batch_policy, resource_id,
              resource_group_id if not _blank(resource_group_id)
              else operation.get('resource_group_id'),
-             inspection_id, _now()])
+             inspection_id, source_task_id or None, _now()])
         self._link_operation(task_id, operation_id)
         return self._header(task_id)
+
+    def _assert_rework_source(self, task_id: Any, source_task_id: Any) -> None:
+        """返工任务必须回链到“有返工量/返工处置”的原生产任务（SAP CO07 口径）。"""
+        if str(source_task_id) == str(task_id):
+            raise InventoryError('PRODUCTION_REWORK_SOURCE_INVALID',
+                                 '返工来源不能是自身',
+                                 {'task_id': task_id})
+        source = self._header(source_task_id)
+        if source is None:
+            raise InventoryError('PRODUCTION_REWORK_SOURCE_INVALID',
+                                 '返工来源任务不存在',
+                                 {'source_task_id': source_task_id})
+        has_rework = _num(source.get('qty_rejected')) > 0 \
+            or str(source.get('disposition') or '') == 'rework'
+        if not has_rework:
+            raise InventoryError('PRODUCTION_REWORK_SOURCE_INVALID',
+                                 '返工来源任务没有返工/返修数量',
+                                 {'source_task_id': source_task_id})
 
     # ------------------------------------------------------------------
     # 报工
@@ -135,6 +156,11 @@ class ProductionReportingService:
         header_scrap_reason = payload.get('scrap_reason_code') \
             or header.get('scrap_reason_code')
         org_id = payload.get('org_id')
+        if not _blank(disposition) and disposition not in (
+                'scrap', 'rework', 'reverse_to_ready'):
+            raise InventoryError(
+                'PRODUCTION_DISPOSITION_INVALID', '未知的处置方式',
+                {'task_id': task_id, 'disposition': disposition})
 
         # 转回可用 = 回 WIP 队列，不过账；与“完成”互斥（避免回炉却结单）
         if disposition == 'reverse_to_ready' and payload.get('complete'):
@@ -175,6 +201,12 @@ class ProductionReportingService:
                     'PRODUCTION_SCRAP_REASON_REQUIRED',
                     '报废数量 > 0 必须提供报废原因码',
                     {'seq': index, 'qty_scrapped': qty_scrapped})
+            # 有返工/拒收量必须先给处置决策（Opcenter 关闭前强制口径）
+            if qty_rejected > 0 and _blank(disposition):
+                raise InventoryError(
+                    'PRODUCTION_DISPOSITION_REQUIRED',
+                    '有返工/拒收量时必须给出处置方式',
+                    {'seq': index, 'qty_rejected': qty_rejected})
             if (disposition == 'rework' and qty_rejected > 0
                     and _blank(line.get('to_batch_id'))
                     and _blank(line.get('to_batch_no'))):

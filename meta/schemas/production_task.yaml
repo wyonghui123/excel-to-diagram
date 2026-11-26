@@ -219,6 +219,24 @@ fields:
       fieldGroup: 资源
       fieldGroupPosition: 30
 
+  # [R9 2026-11-26] 返工来源任务：对应 SAP CO07 / D365 返工单对原单的引用
+  - id: source_task_id
+    name: 返工来源任务
+    type: integer
+    db_column: source_task_id
+    nullable: true
+    description: 返工任务回链原生产任务（source 必须有返工/返修数量）
+    semantics:
+      meaning: 返工来源任务
+      filterable: true
+      filter_type: number
+      filter_label: 返工来源
+      filter_scope: local
+    ui:
+      widget: number
+      fieldGroup: 资源
+      fieldGroupPosition: 40
+
   - id: qty_good
     name: 合格量
     type: number

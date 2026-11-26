@@ -252,7 +252,7 @@
 | ID | 任务 | 要点 | 验收 |
 |---|---|---|---|
 | ✅ D1 | `production_task` 建表 | 已落地：`production_task.yaml` + `production_task_output.yaml` + `work_definition.batch_policy`（v377）；服务 `production_reporting_service.create_production_task`（快照批次策略）/ `recompute_operation_qty`（投影）；`resource_group_id`，无 `work_center_id` | ✅ 三量 = output 行合计且可重算（`recompute_header` 零漂移）；无 `work_center_id`；入库回链 `source_doc_type='production_task_output'` + `source_line_id=output_line_id`（G6）；成品序列落 `serial_transactions`（G3，J4）；用例 `test_d1_*` 3 例 |
-| ✅ D2 | 生产报工 | 已落地：三量分列 + `scrap_reason_code` + `disposition`；`pull` 报工自动倒冲 `ISSUE_TO_WO`，`push` 不自动领料；`wo_pair` 任务禁止走通用确认（`TASK_USE_PRODUCTION_REPORTING`）；批次策略 own_each/same_number_as_primary/none；报工同事务重算工序状态投影（XD-6）、同产出行重复报工拒绝、返工事务用独立事件键；报工可带 `measurements` → `measurement_records`（检验绑定强制采集）；`reverse_to_ready` 回 WIP 不过账且不得同时结单 | ✅ `test_d2_*` 9 例 + 守卫 1 例：报废原因必填、返工必写目标批且过账、pull 倒冲 2×10、序列号条数校验并落 `serial_transactions`、同产出行合格+返工两笔事务、重复报工 `PRODUCTION_OUTPUT_ALREADY_REPORTED`、open 异常阻断完成（EX-12）、转回可用 0 事务且与完成互斥、检验绑定强制采集并回链 `work_order_operation` |
+| ✅ D2 | 生产报工 | 已落地：三量分列 + `scrap_reason_code` + `disposition`；`pull` 报工自动倒冲 `ISSUE_TO_WO`，`push` 不自动领料；`wo_pair` 任务禁止走通用确认（`TASK_USE_PRODUCTION_REPORTING`）；批次策略 own_each/same_number_as_primary/none；报工同事务重算工序状态投影（XD-6）、同产出行重复报工拒绝、返工事务用独立事件键；报工可带 `measurements` → `measurement_records`（检验绑定强制采集）；`reverse_to_ready` 回 WIP 不过账且不得同时结单；`qty_rejected>0` 必须给处置；返工任务 `source_task_id` 回链原单（v379） | ✅ `test_d2_*` 11 例 + 守卫 1 例：报废原因必填、返工必写目标批且过账、pull 倒冲 2×10、序列号条数校验并落 `serial_transactions`、同产出行合格+返工两笔事务、重复报工 `PRODUCTION_OUTPUT_ALREADY_REPORTED`、open 异常阻断完成（EX-12）、转回可用 0 事务且与完成互斥、检验绑定强制采集并回链 `work_order_operation`、处置必填、返工来源校验 |
 | ✅ D3 | `service_visit` 上门 | 已落地：`RESULT_LANDING['service_result']='_confirm_service_visit'`；备件只写 `ISSUE_TO_WO`；`v378` 幂等启用 profile；无 WT | ✅ 备件账正确；`warehouse_tasks` 0；同 token 重放不重复出账（`test_d3_*` 2 例） |
 | ✅ D4 | `data_collection` + 检验强制采集 | 已落地：`_confirm_measurement` 写 `measurement_records`（`source='INSPECTION'`、`source_ref='inspection_line:<id>'`）；`inspection_line` 无读数 → `TASK_MEASUREMENT_REQUIRED`；`inspection` 改状态仍走 STS 对 | ✅ 回链检验行；任务不复制结论；`test_d4_*` 3 例（采集 / 强制采集 / STS 回归） |
 | ✅ D5 | 资产作业 | 已落地：`asset_task.yaml` + `asset_task_service.confirm`（更新 `equipment.location_id` / `retired`）；1:1；**不写库存事务、不建 WT** | ✅ 位置/保管人事实唯一；`inventory_transactions` 0；缺事实行 → `ASSET_TASK_NOT_FOUND`（`test_d5_*` 2 例） |
@@ -274,6 +274,7 @@
 | 8 | 事务类型码与规格不一致：`MOVE_*` / `STS_*` 在字典中不存在，`ADJ_IN/ADJ_OUT` 实名为 `ADJ_INCREASE/ADJ_DECREASE` | 见 TS-1 / TS-3 / TS-4：改种子 + 回写 §4.2 / §4.3 |
 | 9 | 策略对象 `strategy_sequence` / `putaway_rule` / `replenishment_policy` 无 YAML（`work_area`、`location_class`、`work_area_locations` 已有） | 见 TS-5，B1 前确认是否属主数据册 P1 |
 | 10 | 制造类型差异未进作业层（联副产品、倒冲、takt、流程网络） | 已补 §1.1；处置收敛到 D1 / D2 / D6，P3 项只登记 |
+| 11 | 批次确定仍是硬编码 `batch_policy` | 已给 **P3 设计**（[D 系列规格 §8](file:///d:/filework/excel-to-diagram/docs/specs/spec-wms-work-execution-d1-d6-2026-11-26.md)）：`batch_determination_rule` + 排序规则（FIFO/有效期），本册不实现 |
 
 ---
 

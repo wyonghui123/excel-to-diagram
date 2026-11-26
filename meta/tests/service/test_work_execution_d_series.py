@@ -370,6 +370,45 @@ def test_d2_measurement_required_when_inspection_bound():
     assert row['source_ref'] == 'work_order_operation:%s' % WORK_OPERATION_ID
 
 
+def test_d2_disposition_required_for_rejected_qty():
+    """D2 / Opcenter 口径：有返工/拒收量必须先给处置方式。"""
+    conn = build_d_series_db()
+    add_production_task(conn)
+    with pytest.raises(InventoryError) as error:
+        _production_report(conn, {'lines': [
+            {'output_line_id': OUTPUT_PRIMARY_ID, 'qty_good': 1,
+             'qty_rejected': 1, 'location_id': LOCATION_ID}]})
+    assert error.value.code == 'PRODUCTION_DISPOSITION_REQUIRED'
+
+
+def test_d2_rework_task_links_source():
+    """D2 / R9：返工任务回链原任务（SAP CO07 口径），源必须有返工量。"""
+    conn = build_d_series_db()
+    add_production_task(conn)
+    _production_report(conn, {
+        'disposition': 'rework',
+        'lines': [{'output_line_id': OUTPUT_PRIMARY_ID, 'qty_good': 0,
+                   'qty_rejected': 2, 'to_batch_no': 'RW-9',
+                   'location_id': LOCATION_ID}]})
+
+    add_production_task(conn, task_id='t-prod-0002')
+    ds = new_ds(conn)
+    rework = ProductionReportingService(ds).create_production_task(
+        't-prod-0002', WORK_OPERATION_ID, source_task_id=PROD_TASK_ID,
+        actor='tester')
+    assert rework['source_task_id'] == PROD_TASK_ID
+
+    add_production_task(conn, task_id='t-prod-0003')
+    ProductionReportingService(new_ds(conn)).create_production_task(
+        't-prod-0003', WORK_OPERATION_ID, actor='tester')
+    add_production_task(conn, task_id='t-prod-0004')
+    with pytest.raises(InventoryError) as error:
+        ProductionReportingService(new_ds(conn)).create_production_task(
+            't-prod-0004', WORK_OPERATION_ID, source_task_id='t-prod-0003',
+            actor='tester')
+    assert error.value.code == 'PRODUCTION_REWORK_SOURCE_INVALID'
+
+
 def test_d2_serial_count_must_match_good_qty():
     """D2 / G3：序列号条数必须等于合格量；相等则写 serial_transactions。"""
     conn = build_d_series_db()

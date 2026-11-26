@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-11-26 06:53:46.321979
+-- 生成时间: 2026-11-26 08:27:57.562364
 
 -- 地址: 结构化地址库（支持对象）：国家 / 省 / 市 / 区 / 街道 / 门牌 / 邮编分列 + 格式化全文；只被引用，不承载用途 / 角色
 CREATE TABLE IF NOT EXISTS addresses (
@@ -3959,6 +3959,7 @@ CREATE TABLE IF NOT EXISTS production_tasks (
     resource_id INTEGER,
     resource_group_id INTEGER,
     inspection_id INTEGER,
+    source_task_id INTEGER,
     qty_good REAL NOT NULL DEFAULT 0,
     qty_rejected REAL NOT NULL DEFAULT 0,
     qty_scrapped REAL NOT NULL DEFAULT 0,

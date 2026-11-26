@@ -292,13 +292,14 @@ def track_serials(conn, item_id=ITEM_ID):
 def production_header(conn, task_id=PROD_TASK_ID):
     row = conn.execute(
         'SELECT batch_policy, qty_good, qty_rejected, qty_scrapped, '
-        'scrap_reason_code, disposition, operation_id FROM production_tasks '
-        'WHERE task_id = ?', [task_id]).fetchone()
+        'scrap_reason_code, disposition, operation_id, source_task_id '
+        'FROM production_tasks WHERE task_id = ?', [task_id]).fetchone()
     if not row:
         return None
     return {'batch_policy': row[0], 'qty_good': row[1], 'qty_rejected': row[2],
             'qty_scrapped': row[3], 'scrap_reason_code': row[4],
-            'disposition': row[5], 'operation_id': row[6]}
+            'disposition': row[5], 'operation_id': row[6],
+            'source_task_id': row[7]}
 
 
 def output_rows(conn, task_id=PROD_TASK_ID):
