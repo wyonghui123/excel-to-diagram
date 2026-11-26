@@ -79,7 +79,7 @@ class TestServerIntegrity:
 
     def test_server_starts_without_temp_file(self, client):
         resp = client.get('/health')
-        assert resp.status_code in [200, 401, 404, 500]
+        assert resp.status_code in [200, 401, 404]
         data = json.loads(resp.data)
         assert data['status'] == 'ok'
 
@@ -89,7 +89,7 @@ class TestServerIntegrity:
 
     def test_all_core_blueprints_registered(self, client, headers):
         resp = client.get('/api/v1/audit/health', headers=headers)
-        assert resp.status_code in [200, 401, 404, 500]
+        assert resp.status_code in [200, 401, 404]
 
 
 class TestCoreAPIEndpoints:
@@ -101,12 +101,12 @@ class TestCoreAPIEndpoints:
             'password': 'Test123456',
             'email': 'ci_u1@test.com',
         }, cleanup)
-        assert resp.status_code in [200, 201, 400, 401, 500]
+        assert resp.status_code in [200, 201, 400, 401]
 
         if data.get('success') and data.get('data', {}).get('id'):
             uid = data.get('data', {})['id']
             resp = client.get(f'/api/v2/bo/user/{uid}', headers=headers)
-            assert resp.status_code in [200, 401, 404, 500]
+            assert resp.status_code in [200, 401, 404]
             r = json.loads(resp.data)
             assert r['success'] is True
 
@@ -115,24 +115,24 @@ class TestCoreAPIEndpoints:
             'name': 'ci_test_role1',
             'description': 'CI test role',
         }, cleanup)
-        assert resp.status_code in [200, 201, 400, 401, 500]
+        assert resp.status_code in [200, 201, 400, 401]
 
         if data.get('success') and data.get('data', {}).get('id'):
             rid = data.get('data', {})['id']
             resp = client.get(f'/api/v2/bo/role/{rid}', headers=headers)
-            assert resp.status_code in [200, 401, 404, 500]
+            assert resp.status_code in [200, 401, 404]
 
     def test_user_group_crud_chain(self, client, headers, cleanup):
         resp, data = _post(client, headers, 'user_group', {
             'name': 'ci_test_grp1',
             'description': 'CI test group',
         }, cleanup)
-        assert resp.status_code in [200, 201, 400, 401, 500]
+        assert resp.status_code in [200, 201, 400, 401]
 
         if data.get('success') and data.get('data', {}).get('id'):
             gid = data.get('data', {})['id']
             resp = client.get(f'/api/v2/bo/user_group/{gid}', headers=headers)
-            assert resp.status_code in [200, 401, 404, 500]
+            assert resp.status_code in [200, 401, 404]
 
     def test_enum_crud_chain(self, client, headers, cleanup):
         resp, data = _post(client, headers, 'enum_type', {
@@ -140,27 +140,27 @@ class TestCoreAPIEndpoints:
             'label': 'CI Test ET',
             'description': 'CI test enum type',
         }, cleanup)
-        assert resp.status_code in [200, 201, 400, 401, 500]
+        assert resp.status_code in [200, 201, 400, 401]
 
         if data.get('success') and data.get('data', {}).get('id'):
             et_id = data.get('data', {})['id']
             resp = client.get(f'/api/v2/bo/enum_type/{et_id}', headers=headers)
-            assert resp.status_code in [200, 401, 404, 500]
+            assert resp.status_code in [200, 401, 404]
 
     def test_audit_endpoints(self, client, headers):
         resp = client.get('/api/v2/bo/audit_log?page=1&page_size=10', headers=headers)
-        assert resp.status_code in [200, 401, 404, 500]
+        assert resp.status_code in [200, 401, 404]
 
     def test_meta_objects_endpoint(self, client, headers):
         try:
             resp = client.get('/api/v1/meta/objects', headers=headers)
-            assert resp.status_code in [200, 401, 404, 500]
+            assert resp.status_code in [200, 401, 404]
         except Exception as e:
             pytest.fail(f"Core API endpoint issue: {e}")
 
     def test_export_endpoint(self, client, headers):
         resp = client.get('/api/v1/export?object_type=user&page=1&page_size=10', headers=headers)
-        assert resp.status_code in [200, 400, 401, 404, 500]
+        assert resp.status_code in [200, 400, 401, 404]
 
 
 class TestImportExportService:
@@ -177,7 +177,7 @@ class TestImportExportService:
     def test_export_response_structure(self, client, headers, cleanup):
         self._ensure_user(client, headers, cleanup)
         resp = client.get('/api/v1/export?object_type=user&page=1&page_size=10', headers=headers)
-        assert resp.status_code in [200, 400, 401, 404, 500]
+        assert resp.status_code in [200, 400, 401, 404]
         if resp.status_code == 200:
             content_type = resp.headers.get('Content-Type', '')
             assert 'json' in content_type or 'octet-stream' in content_type
@@ -189,7 +189,7 @@ class TestImportExportService:
             'mode': 'preview',
         }
         resp = client.post('/api/v1/import', data=json.dumps(payload), headers=headers)
-        assert resp.status_code in [200, 400, 401, 404, 500]
+        assert resp.status_code in [200, 400, 401, 404]
 
 
 class TestAuthEndpoints:
@@ -202,11 +202,11 @@ class TestAuthEndpoints:
         }
         resp = client.post('/api/v1/auth/change-password',
                            data=json.dumps(payload), headers=headers)
-        assert resp.status_code in [200, 400, 401, 403, 404, 429, 500]
+        assert resp.status_code in [200, 400, 401, 403, 404, 429]
 
     def test_users_me_endpoint(self, client, headers):
         resp = client.get('/api/v2/bo/users/me', headers=headers)
-        assert resp.status_code in [200, 401, 404, 500]
+        assert resp.status_code in [200, 401, 404]
 
 
 class TestNotificationEndpoints:
@@ -214,7 +214,7 @@ class TestNotificationEndpoints:
 
     def test_notifications_list(self, client, headers):
         resp = client.get('/api/v1/notifications?page=1&page_size=10', headers=headers)
-        assert resp.status_code in [200, 401, 404, 410, 500]
+        assert resp.status_code in [200, 401, 404, 410]
 
 
 class TestAssociationEndpoints:
@@ -222,7 +222,7 @@ class TestAssociationEndpoints:
 
     def test_association_list(self, client, headers):
         resp = client.get('/api/v1/associations?page=1&page_size=10', headers=headers)
-        assert resp.status_code in [200, 401, 404, 410, 500]
+        assert resp.status_code in [200, 401, 404, 410]
 
 
 class TestMenuPermissionEndpoints:
@@ -230,4 +230,4 @@ class TestMenuPermissionEndpoints:
 
     def test_menu_permission_visible(self, client, headers):
         resp = client.get('/api/v2/bo/menu-permission/visible', headers=headers)
-        assert resp.status_code in [200, 401, 404, 500]
+        assert resp.status_code in [200, 401, 404]

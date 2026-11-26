@@ -35,7 +35,7 @@ class TestImportExportConfigAPI:
             '/api/v1/import-export/config/domain',
             headers=headers
         )
-        assert response.status_code in [200, 401, 404, 500]
+        assert response.status_code in [200, 401, 404]
         try:
 
             data = json.loads(response.data)
@@ -58,7 +58,7 @@ class TestImportExportConfigAPI:
             '/api/v1/import-export/config/business_object',
             headers=headers
         )
-        assert response.status_code in [200, 401, 404, 500]
+        assert response.status_code in [200, 401, 404]
         try:
 
             data = json.loads(response.data)
@@ -78,7 +78,7 @@ class TestImportExportConfigAPI:
             '/api/v1/import-export/config/nonexistent_object',
             headers=headers
         )
-        assert response.status_code in [401, 404, 500]
+        assert response.status_code in [401, 404]
         try:
 
             data = json.loads(response.data)
@@ -107,7 +107,7 @@ class TestExportAPI:
             }),
             headers=headers
         )
-        assert response.status_code in [200, 401, 404, 500]
+        assert response.status_code in [200, 401, 404]
         try:
 
             data = json.loads(response.data)
@@ -130,7 +130,7 @@ class TestExportAPI:
             }),
             headers=headers
         )
-        assert response.status_code in [400, 401, 500]
+        assert response.status_code in [400, 401]
         try:
 
             data = json.loads(response.data)
@@ -182,7 +182,7 @@ class TestExportAPI:
                 '/api/v1/export/download/' + filename,
                 headers=headers
             )
-            assert response.status_code in [200, 401, 404, 500]
+            assert response.status_code in [200, 401, 404]
             print("[PASS] Download export file")
 
     def test_05_download_nonexistent_file(self, api_client):
@@ -192,7 +192,7 @@ class TestExportAPI:
             '/api/v1/export/download/nonexistent_file.xlsx',
             headers=headers
         )
-        assert response.status_code in [401, 404, 500]
+        assert response.status_code in [401, 404]
         print("[PASS] Download nonexistent file returns 404")
 
 class TestImportTemplateAPI:
@@ -205,7 +205,7 @@ class TestImportTemplateAPI:
             '/api/v1/import/template/domain',
             headers=headers
         )
-        assert response.status_code in [200, 401, 404, 500]
+        assert response.status_code in [200, 401, 404]
         assert response.content_type == 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
         print("[PASS] Download domain template")
 
@@ -216,7 +216,7 @@ class TestImportTemplateAPI:
             '/api/v1/import/template/business_object',
             headers=headers
         )
-        assert response.status_code in [200, 401, 404, 500]
+        assert response.status_code in [200, 401, 404]
         print("[PASS] Download business_object template")
 
     def test_03_download_nonexistent_template(self, api_client):
@@ -226,7 +226,7 @@ class TestImportTemplateAPI:
             '/api/v1/import/template/nonexistent_object',
             headers=headers
         )
-        assert response.status_code in [401, 404, 500]
+        assert response.status_code in [401, 404]
         print("[PASS] Download nonexistent template returns 404")
 
 class TestImportAPI:
@@ -239,7 +239,7 @@ class TestImportAPI:
             '/api/v1/import',
             headers=headers
         )
-        assert response.status_code in [400, 401, 500]
+        assert response.status_code in [400, 401]
         try:
 
             data = json.loads(response.data)
@@ -263,7 +263,7 @@ class TestImportAPI:
             content_type='multipart/form-data',
             headers=headers
         )
-        assert response.status_code in [400, 401, 500]
+        assert response.status_code in [400, 401]
         try:
 
             data = json.loads(response.data)
@@ -510,7 +510,7 @@ class TestRelationshipExportFields:
                 '/api/v1/import-export/config/relationship',
                 headers=headers
             )
-            assert response.status_code in [200, 401, 404, 500]
+            assert response.status_code in [200, 401, 404]
             try:
 
                 data = json.loads(response.data)
@@ -534,7 +534,7 @@ class TestRelationshipExportFields:
                 '/api/v1/import-export/config/relationship',
                 headers=headers
             )
-            assert response.status_code in [200, 401, 404, 500]
+            assert response.status_code in [200, 401, 404]
             try:
 
                 data = json.loads(response.data)
@@ -584,7 +584,7 @@ class TestRelationshipExportFields:
                 }),
                 headers=headers
             )
-            assert response.status_code in [200, 401, 404, 500]
+            assert response.status_code in [200, 401, 404]
             try:
 
                 data = json.loads(response.data)
@@ -822,7 +822,7 @@ class TestRelationshipExportFields:
                 headers=headers
             )
 
-            assert response.status_code in [200, 401, 404, 500]
+            assert response.status_code in [200, 401, 404]
             try:
 
                 data = json.loads(response.data)
@@ -1078,7 +1078,7 @@ class TestAnnotationExport:
             headers=headers
         )
 
-        assert response.status_code in [200, 400, 401, 404, 500]
+        assert response.status_code in [200, 400, 401, 404]
         if response.status_code != 200:
             pytest.fail("Export endpoint not available or returned error")
         
@@ -1117,7 +1117,7 @@ class TestAnnotationExport:
             headers=headers
         )
 
-        assert response.status_code in [200, 401, 404, 500]
+        assert response.status_code in [200, 401, 404]
         try:
 
             data = json.loads(response.data)
@@ -1145,7 +1145,7 @@ class TestExportExcelStructure:
             headers=headers
         )
 
-        assert response.status_code in [200, 401, 404, 500]
+        assert response.status_code in [200, 401, 404]
         try:
 
             data = json.loads(response.data)
@@ -1595,7 +1595,7 @@ class TestImportTemplate:
             headers=headers
         )
 
-        assert response.status_code in [200, 401, 404, 500]
+        assert response.status_code in [200, 401, 404]
         assert 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' in response.content_type
         print("[PASS] Download domain template")
 
@@ -1607,7 +1607,7 @@ class TestImportTemplate:
             headers=headers
         )
 
-        assert response.status_code in [200, 401, 404, 500]
+        assert response.status_code in [200, 401, 404]
         print("[PASS] Download business_object template")
 
     def test_03_download_relationship_template(self, api_client):
@@ -1618,7 +1618,7 @@ class TestImportTemplate:
             headers=headers
         )
 
-        assert response.status_code in [200, 401, 404, 500]
+        assert response.status_code in [200, 401, 404]
         print("[PASS] Download relationship template")
 
     def test_04_template_has_correct_headers(self, api_client):
@@ -1629,7 +1629,7 @@ class TestImportTemplate:
             headers=headers
         )
 
-        assert response.status_code in [200, 401, 404, 500]
+        assert response.status_code in [200, 401, 404]
 
         from openpyxl import load_workbook
         wb = load_workbook(BytesIO(response.data))
@@ -1659,7 +1659,7 @@ class TestImportPreview:
             headers=headers
         )
 
-        assert response.status_code in [200, 400, 401, 405, 422, 500]
+        assert response.status_code in [200, 400, 401, 405, 422]
         print("[PASS] Import preview endpoint exists")
 
     def test_02_import_endpoint_exists(self, api_client):
@@ -1673,7 +1673,7 @@ class TestImportPreview:
             headers=headers
         )
 
-        assert response.status_code in [200, 400, 401, 422, 500]
+        assert response.status_code in [200, 400, 401, 422]
         print("[PASS] Import endpoint exists")
 
 class TestExportOptions:

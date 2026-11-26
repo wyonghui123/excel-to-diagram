@@ -94,22 +94,22 @@ class TestBoAPIV2CRUD:
         s = self._uid()
         resp, data = self._post(app_client, admin_headers, cleanup_list, 'user',
                                 {'username': f'bo_cr_{s}', 'password': 'pwd', 'email': f'a{s}@t.com'})
-        assert resp.status_code in [200, 201, 400, 401, 500]
+        assert resp.status_code in [200, 201, 400, 401]
 
     def test_create_without_required_field(self, app_client, admin_headers):
         app, client = app_client
         resp = client.post('/api/v2/bo/user', data=json.dumps({'username': f'no_pwd_{self._uid()}'}), headers=admin_headers)
-        assert resp.status_code in [201, 400, 401, 500]
+        assert resp.status_code in [201, 400, 401]
 
     def test_create_empty_body(self, app_client, admin_headers):
         app, client = app_client
         resp = client.post('/api/v2/bo/user', data='{}', headers=admin_headers)
-        assert resp.status_code in [400, 401, 500]
+        assert resp.status_code in [400, 401]
 
     def test_create_unknown_object(self, app_client, admin_headers):
         app, client = app_client
         resp = client.post('/api/v2/bo/no_such_type_xyz', data=json.dumps({'name': 't'}), headers=admin_headers)
-        assert resp.status_code in [400, 401, 500]
+        assert resp.status_code in [400, 401]
 
     # ── READ ──
 
@@ -121,21 +121,21 @@ class TestBoAPIV2CRUD:
         uid = (d.get('data') or {}).get('id')
         if uid:
             resp = client.get(f'/api/v2/bo/user/{uid}', headers=admin_headers)
-            assert resp.status_code in [200, 401, 404, 500]
+            assert resp.status_code in [200, 401, 404]
             r = json.loads(resp.data)
             assert r.get('success')
 
     def test_read_nonexistent(self, app_client, admin_headers):
         app, client = app_client
         resp = client.get('/api/v2/bo/user/99999', headers=admin_headers)
-        assert resp.status_code in [401, 404, 500]
+        assert resp.status_code in [401, 404]
 
     # ── QUERY / LIST ──
 
     def test_query_list_returns_items_and_pagination(self, app_client, admin_headers):
         app, client = app_client
         resp = client.get('/api/v2/bo/user?page=1&page_size=10', headers=admin_headers)
-        assert resp.status_code in [200, 401, 404, 500]
+        assert resp.status_code in [200, 401, 404]
         d = json.loads(resp.data)
         assert d.get('success')
         pd = d.get('data', {})
@@ -152,17 +152,17 @@ class TestBoAPIV2CRUD:
     def test_query_with_ordering(self, app_client, admin_headers):
         app, client = app_client
         resp = client.get('/api/v2/bo/user?ordering=id&page=1&page_size=10', headers=admin_headers)
-        assert resp.status_code in [200, 401, 404, 500]
+        assert resp.status_code in [200, 401, 404]
 
     def test_query_with_desc_ordering(self, app_client, admin_headers):
         app, client = app_client
         resp = client.get('/api/v2/bo/user?ordering=-id&page=1&page_size=10', headers=admin_headers)
-        assert resp.status_code in [200, 401, 404, 500]
+        assert resp.status_code in [200, 401, 404]
 
     def test_query_with_multiple_orderings(self, app_client, admin_headers):
         app, client = app_client
         resp = client.get('/api/v2/bo/user?ordering=status,id&page=1&page_size=10', headers=admin_headers)
-        assert resp.status_code in [200, 401, 404, 500]
+        assert resp.status_code in [200, 401, 404]
 
     # ── UPDATE ──
 
@@ -174,12 +174,12 @@ class TestBoAPIV2CRUD:
         uid = (d.get('data') or {}).get('id')
         if uid:
             resp = client.put(f'/api/v2/bo/user/{uid}', data=json.dumps({'email': f'n{s}@t.com'}), headers=admin_headers)
-            assert resp.status_code in [200, 400, 401, 500]
+            assert resp.status_code in [200, 400, 401]
 
     def test_update_nonexistent(self, app_client, admin_headers):
         app, client = app_client
         resp = client.put('/api/v2/bo/user/99999', data=json.dumps({'email': 'x@t.com'}), headers=admin_headers)
-        assert resp.status_code in [200, 400, 401, 404, 500]
+        assert resp.status_code in [200, 400, 401, 404]
 
     def test_update_empty_body(self, app_client, admin_headers, cleanup_list):
         app, client = app_client
@@ -189,7 +189,7 @@ class TestBoAPIV2CRUD:
         uid = (d.get('data') or {}).get('id')
         if uid:
             resp = client.put(f'/api/v2/bo/user/{uid}', data='{}', headers=admin_headers)
-            assert resp.status_code in [200, 400, 401, 500]
+            assert resp.status_code in [200, 400, 401]
 
     # ── DELETE ──
 
@@ -202,7 +202,7 @@ class TestBoAPIV2CRUD:
         if uid:
             cleanup_list[:] = [(t, i) for t, i in cleanup_list if i != uid]
             resp = client.delete(f'/api/v2/bo/user/{uid}', headers=admin_headers)
-            assert resp.status_code in [200, 204, 400, 401, 500]
+            assert resp.status_code in [200, 204, 400, 401]
 
     def test_delete_nonexistent(self, app_client, admin_headers):
         app, client = app_client
@@ -217,7 +217,7 @@ class TestBoAPIV2CRUD:
         resp = client.post('/api/v2/bo/user/deep',
                            data=json.dumps({'username': f'bo_dp_{s}', 'password': 'pwd', 'email': f'dp{s}@t.com'}),
                            headers=admin_headers)
-        assert resp.status_code in [200, 201, 400, 401, 500]
+        assert resp.status_code in [200, 201, 400, 401]
 
     # ── BATCH DELETE ──
 
@@ -233,19 +233,19 @@ class TestBoAPIV2CRUD:
         if id1 and id2:
             cleanup_list[:] = [(t, i) for t, i in cleanup_list if i not in (id1, id2)]
             resp = client.post('/api/v2/bo/user/batch-delete', data=json.dumps({'ids': [id1, id2]}), headers=admin_headers)
-            assert resp.status_code in [200, 400, 401, 500]
+            assert resp.status_code in [200, 400, 401]
 
     def test_batch_delete_empty_ids(self, app_client, admin_headers):
         app, client = app_client
         resp = client.post('/api/v2/bo/user/batch-delete', data=json.dumps({'ids': []}), headers=admin_headers)
-        assert resp.status_code in [400, 401, 500]
+        assert resp.status_code in [400, 401]
 
 class TestBoAPIV2Meta:
 
     def test_ui_config_returns_success(self, app_client, admin_headers):
         app, client = app_client
         resp = client.get('/api/v2/meta/user/ui-config', headers=admin_headers)
-        assert resp.status_code in [200, 401, 404, 500]
+        assert resp.status_code in [200, 401, 404]
         if resp.status_code == 200:
             d = json.loads(resp.data)
             assert d.get('success')
@@ -290,104 +290,104 @@ class TestBoAPIV2Meta:
     def test_schema_returns_data(self, app_client, admin_headers):
         app, client = app_client
         resp = client.get('/api/v2/meta/user/schema', headers=admin_headers)
-        assert resp.status_code in [200, 401, 404, 500]
+        assert resp.status_code in [200, 401, 404]
 
     def test_view_config(self, app_client, admin_headers):
         app, client = app_client
         resp = client.get('/api/v2/meta/user/view-config', headers=admin_headers)
-        assert resp.status_code in [200, 401, 404, 500]
+        assert resp.status_code in [200, 401, 404]
 
     def test_view_config_with_name(self, app_client, admin_headers):
         app, client = app_client
         resp = client.get('/api/v2/meta/user/view-config/default', headers=admin_headers)
-        assert resp.status_code in [200, 401, 404, 500]
+        assert resp.status_code in [200, 401, 404]
 
     def test_views_list(self, app_client, admin_headers):
         app, client = app_client
         resp = client.get('/api/v2/meta/user/views', headers=admin_headers)
-        assert resp.status_code in [200, 401, 404, 500]
+        assert resp.status_code in [200, 401, 404]
 
     def test_ui_config_unknown_object(self, app_client, admin_headers):
         app, client = app_client
         resp = client.get('/api/v2/meta/xyz_unknown/ui-config', headers=admin_headers)
-        assert resp.status_code in [401, 404, 500]
+        assert resp.status_code in [401, 404]
 
     def test_schema_unknown_object(self, app_client, admin_headers):
         app, client = app_client
         resp = client.get('/api/v2/meta/xyz_unknown/schema', headers=admin_headers)
-        assert resp.status_code in [401, 404, 500]
+        assert resp.status_code in [401, 404]
 
 class TestBoAPIV2RolePermissions:
 
     def test_get_unified_permissions(self, app_client, admin_headers):
         app, client = app_client
         resp = client.get('/api/v2/roles/1/unified-permissions', headers=admin_headers)
-        assert resp.status_code in [200, 401, 404, 500]
+        assert resp.status_code in [200, 401, 404]
 
     def test_list_permission_rules(self, app_client, admin_headers):
         app, client = app_client
         resp = client.get('/api/v2/permission-rules', headers=admin_headers)
-        assert resp.status_code in [200, 401, 404, 500]
+        assert resp.status_code in [200, 401, 404]
 
     def test_list_permission_rules_by_role(self, app_client, admin_headers):
         app, client = app_client
         resp = client.get('/api/v2/permission-rules?role_id=1', headers=admin_headers)
-        assert resp.status_code in [200, 401, 404, 500]
+        assert resp.status_code in [200, 401, 404]
 
     def test_create_permission_rule(self, app_client, admin_headers):
         app, client = app_client
         resp = client.post('/api/v2/permission-rules',
                            data=json.dumps({'role_id': 1, 'object_type': 'user', 'action': 'create', 'resource_id': 0}),
                            headers=admin_headers)
-        assert resp.status_code in [200, 201, 400, 401, 500]
+        assert resp.status_code in [200, 201, 400, 401]
 
     def test_get_single_permission_rule(self, app_client, admin_headers):
         app, client = app_client
         resp = client.get('/api/v2/permission-rules/1', headers=admin_headers)
-        assert resp.status_code in [200, 401, 404, 405, 500]
+        assert resp.status_code in [200, 401, 404, 405]
 
     def test_update_permission_rule(self, app_client, admin_headers):
         app, client = app_client
         resp = client.put('/api/v2/permission-rules/1', data=json.dumps({'action': 'edit'}), headers=admin_headers)
-        assert resp.status_code in [200, 401, 404, 500]
+        assert resp.status_code in [200, 401, 404]
 
     def test_menu_permissions_update(self, app_client, admin_headers):
         app, client = app_client
         resp = client.put('/api/v2/roles/1/menu-permissions', data=json.dumps({'menu_ids': [1, 2, 3]}), headers=admin_headers)
-        assert resp.status_code in [200, 400, 401, 404, 500]
+        assert resp.status_code in [200, 400, 401, 404]
 
 class TestBoAPIV2AuthRequired:
 
     def test_create_without_token(self, app_client, auth_headers):
         app, client = app_client
         resp = client.post('/api/v2/bo/user', data=json.dumps({'name': 't'}), headers=auth_headers)
-        assert resp.status_code in [200, 302, 400, 401, 403, 422, 500]
+        assert resp.status_code in [200, 302, 400, 401, 403, 422]
 
     def test_read_without_token(self, app_client, auth_headers):
         app, client = app_client
         resp = client.get('/api/v2/bo/user/1', headers=auth_headers)
-        assert resp.status_code in [200, 302, 401, 403, 404, 500]
+        assert resp.status_code in [200, 302, 401, 403, 404]
 
     def test_list_without_token(self, app_client, auth_headers):
         app, client = app_client
         resp = client.get('/api/v2/bo/user', headers=auth_headers)
-        assert resp.status_code in [200, 302, 401, 403, 500]
+        assert resp.status_code in [200, 302, 401, 403]
 
     def test_meta_without_token(self, app_client, auth_headers):
         app, client = app_client
         resp = client.get('/api/v2/meta/user/ui-config', headers=auth_headers)
-        assert resp.status_code in [200, 302, 401, 403, 500]
+        assert resp.status_code in [200, 302, 401, 403]
 
     def test_roles_without_token(self, app_client, auth_headers):
         app, client = app_client
         resp = client.get('/api/v2/roles/1/unified-permissions', headers=auth_headers)
-        assert resp.status_code in [200, 302, 401, 403, 500]
+        assert resp.status_code in [200, 302, 401, 403]
 
     def test_invalid_token(self, app_client, auth_headers):
         app, client = app_client
         h = {**auth_headers, 'Authorization': 'Bearer invalid.token'}
         resp = client.get('/api/v2/bo/user', headers=h)
-        assert resp.status_code in [200, 401, 403, 500]
+        assert resp.status_code in [200, 401, 403]
 
 class TestBoAPIV2ResponseFormat:
 
@@ -421,7 +421,7 @@ class TestBoAPIV2ResponseFormat:
     def test_error_response_has_message(self, app_client, admin_headers):
         app, client = app_client
         resp = client.get('/api/v2/bo/user/99999', headers=admin_headers)
-        assert resp.status_code in [401, 404, 500]
+        assert resp.status_code in [401, 404]
         d = json.loads(resp.data) if resp.data else {}
         assert 'message' in d
 
@@ -458,7 +458,7 @@ class TestBoAPIV2Association:
         uid = (d.get('data') or {}).get('id')
         if uid:
             resp = client.get(f'/api/v2/bo/user/{uid}/associations/roles', headers=admin_headers)
-            assert resp.status_code in [200, 401, 404, 500]
+            assert resp.status_code in [200, 401, 404]
 
     def test_dollar_association(self, app_client, admin_headers, cleanup_list):
         app, client = app_client
@@ -467,14 +467,14 @@ class TestBoAPIV2Association:
         uid = (d.get('data') or {}).get('id')
         if uid:
             resp = client.get(f'/api/v2/bo/user/{uid}/$associations/roles', headers=admin_headers)
-            assert resp.status_code in [200, 401, 404, 500]
+            assert resp.status_code in [200, 401, 404]
 
 class TestBoAPIV2Retrieve:
 
     def test_retrieve_returns_data(self, app_client, admin_headers):
         app, client = app_client
         resp = client.get('/api/v2/bo/user/1/retrieve', headers=admin_headers)
-        assert resp.status_code in [200, 401, 404, 500]
+        assert resp.status_code in [200, 401, 404]
 
     def test_retrieve_nonexistent(self, app_client, admin_headers):
         app, client = app_client
@@ -542,7 +542,7 @@ class TestBoAPIGranularCreate:
             data=json.dumps(data),
             headers=api_headers
         )
-        assert response.status_code in [200, 201, 400, 401, 500]
+        assert response.status_code in [200, 201, 400, 401]
 
         if response.status_code in [200, 201]:
             result = json.loads(response.data)
@@ -565,7 +565,7 @@ class TestBoAPIGranularCreate:
             data=json.dumps(data),
             headers=api_headers
         )
-        assert response.status_code in [200, 201, 400, 401, 500]
+        assert response.status_code in [200, 201, 400, 401]
 
         if response.status_code in [200, 201]:
             result = json.loads(response.data)
@@ -586,7 +586,7 @@ class TestBoAPIGranularCreate:
             data=json.dumps(data),
             headers=api_headers
         )
-        assert response.status_code in [200, 201, 400, 401, 500]
+        assert response.status_code in [200, 201, 400, 401]
 
         if response.status_code in [200, 201]:
             result = json.loads(response.data)
@@ -607,7 +607,7 @@ class TestBoAPIGranularCreate:
             data=json.dumps(data),
             headers=api_headers
         )
-        assert response.status_code in [200, 201, 400, 401, 500]
+        assert response.status_code in [200, 201, 400, 401]
 
         if response.status_code in [200, 201]:
             result = json.loads(response.data)
@@ -648,7 +648,7 @@ class TestBoAPIGranularQuery:
             '/api/v2/bo/user?page=1&page_size=10',
             headers=api_headers
         )
-        assert response.status_code in [200, 400, 401, 500]
+        assert response.status_code in [200, 400, 401]
 
     def test_query_with_large_page(self, app_client, api_headers):
         """大页码查询"""
@@ -657,7 +657,7 @@ class TestBoAPIGranularQuery:
             '/api/v2/bo/user?page=1000&page_size=10',
             headers=api_headers
         )
-        assert response.status_code in [200, 400, 401, 500]
+        assert response.status_code in [200, 400, 401]
 
     def test_query_with_page_size_1(self, app_client, api_headers):
         """每页 1 条"""
@@ -666,7 +666,7 @@ class TestBoAPIGranularQuery:
             '/api/v2/bo/user?page=1&page_size=1',
             headers=api_headers
         )
-        assert response.status_code in [200, 400, 401, 500]
+        assert response.status_code in [200, 400, 401]
 
     def test_query_with_large_page_size(self, app_client, api_headers):
         """大 page_size"""
@@ -675,7 +675,7 @@ class TestBoAPIGranularQuery:
             '/api/v2/bo/user?page=1&page_size=100',
             headers=api_headers
         )
-        assert response.status_code in [200, 400, 401, 500]
+        assert response.status_code in [200, 400, 401]
 
     def test_query_with_sorting_asc(self, app_client, api_headers):
         """升序排序"""
@@ -684,7 +684,7 @@ class TestBoAPIGranularQuery:
             '/api/v2/bo/user?ordering=username',
             headers=api_headers
         )
-        assert response.status_code in [200, 400, 401, 500]
+        assert response.status_code in [200, 400, 401]
 
     def test_query_with_sorting_desc(self, app_client, api_headers):
         """降序排序"""
@@ -693,7 +693,7 @@ class TestBoAPIGranularQuery:
             '/api/v2/bo/user?ordering=-username',
             headers=api_headers
         )
-        assert response.status_code in [200, 400, 401, 500]
+        assert response.status_code in [200, 400, 401]
 
     def test_query_with_single_filter(self, app_client, api_headers):
         """单个过滤条件"""
@@ -702,7 +702,7 @@ class TestBoAPIGranularQuery:
             '/api/v2/bo/user?status=active',
             headers=api_headers
         )
-        assert response.status_code in [200, 400, 401, 500]
+        assert response.status_code in [200, 400, 401]
 
     def test_query_with_multiple_filters(self, app_client, api_headers):
         """多个过滤条件"""
@@ -711,7 +711,7 @@ class TestBoAPIGranularQuery:
             '/api/v2/bo/user?status=active&username__contains=test',
             headers=api_headers
         )
-        assert response.status_code in [200, 400, 401, 500]
+        assert response.status_code in [200, 400, 401]
 
     def test_query_with_like_filter(self, app_client, api_headers):
         """LIKE 过滤"""
@@ -720,7 +720,7 @@ class TestBoAPIGranularQuery:
             '/api/v2/bo/user?username__contains=admin',
             headers=api_headers
         )
-        assert response.status_code in [200, 400, 401, 500]
+        assert response.status_code in [200, 400, 401]
 
     def test_query_response_format(self, app_client, api_headers):
         """响应格式验证"""
@@ -765,7 +765,7 @@ class TestBoAPIGranularUpdate:
                     data=json.dumps(update_data),
                     headers=api_headers
                 )
-                assert update_resp.status_code in [200, 400, 401, 500]
+                assert update_resp.status_code in [200, 400, 401]
 
     def test_update_multiple_fields(self, app_client, api_headers, created_cleanup):
         """更新多个字段"""
@@ -793,7 +793,7 @@ class TestBoAPIGranularUpdate:
                     data=json.dumps(update_data),
                     headers=api_headers
                 )
-                assert update_resp.status_code in [200, 400, 401, 500]
+                assert update_resp.status_code in [200, 400, 401]
 
     def test_update_nonexistent_returns_404(self, app_client, api_headers):
         """更新不存在的记录返回 404"""
@@ -804,7 +804,7 @@ class TestBoAPIGranularUpdate:
             data=json.dumps(update_data),
             headers=api_headers
         )
-        assert response.status_code in [200, 400, 401, 404, 500]
+        assert response.status_code in [200, 400, 401, 404]
 
 class TestBoAPIGranularDelete:
     """BO API 删除细粒度测试"""
@@ -838,7 +838,7 @@ class TestBoAPIGranularDelete:
                     f'/api/v2/bo/user/{obj_id}',
                     headers=api_headers
                 )
-                assert delete_resp1.status_code in [200, 204, 400, 401, 500]
+                assert delete_resp1.status_code in [200, 204, 400, 401]
 
                 delete_resp2 = client.delete(
                     f'/api/v2/bo/user/{obj_id}',
@@ -858,7 +858,7 @@ class TestBoAPIGranularDeepInsert:
             data=json.dumps(data),
             headers=api_headers
         )
-        assert response.status_code in [200, 201, 400, 401, 404, 500]
+        assert response.status_code in [200, 201, 400, 401, 404]
 
     def test_deep_insert_with_nested(self, app_client, api_headers):
         """带嵌套的 deep_insert"""
@@ -874,7 +874,7 @@ class TestBoAPIGranularDeepInsert:
             data=json.dumps(data),
             headers=api_headers
         )
-        assert response.status_code in [200, 201, 400, 401, 404, 500]
+        assert response.status_code in [200, 201, 400, 401, 404]
 
 class TestBoAPIGranularBatch:
     """BO API batch 操作细粒度测试"""
@@ -887,7 +887,7 @@ class TestBoAPIGranularBatch:
             data=json.dumps({'ids': []}),
             headers=api_headers
         )
-        assert response.status_code in [200, 204, 400, 401, 404, 500]
+        assert response.status_code in [200, 204, 400, 401, 404]
 
     def test_batch_delete_single_id(self, app_client, api_headers):
         """单个 ID 批量删除"""
@@ -910,7 +910,7 @@ class TestBoAPIGranularBatch:
                     data=json.dumps({'ids': [obj_id]}),
                     headers=api_headers
                 )
-                assert delete_resp.status_code in [200, 204, 400, 401, 404, 500]
+                assert delete_resp.status_code in [200, 204, 400, 401, 404]
 
     def test_batch_delete_multiple_ids(self, app_client, api_headers):
         """多个 ID 批量删除"""
@@ -936,7 +936,7 @@ class TestBoAPIGranularBatch:
                 data=json.dumps({'ids': ids}),
                 headers=api_headers
             )
-            assert delete_resp.status_code in [200, 204, 400, 401, 404, 500]
+            assert delete_resp.status_code in [200, 204, 400, 401, 404]
 
 CRUD_TEST_CASES = [
     ("create", "user", {"username": "test_user", "password": "pwd123",
@@ -1105,7 +1105,7 @@ class TestBOAPICRUD:
     def test_read_nonexistent(self, api_client, admin_headers):
         """读取不存在的记录"""
         resp = api_client.get('/api/v2/bo/user/99999', headers=admin_headers)
-        assert resp.status_code in [401, 404, 500], "读取不存在的记录应返回404"
+        assert resp.status_code in [401, 404], "读取不存在的记录应返回404"
 
     def test_update_existing(self, api_client, admin_headers, cleanup_tracker, random_suffix):
         """更新存在的记录"""
@@ -1144,7 +1144,7 @@ class TestBOAPICRUD:
             json={'email': 'new@test.com'},
             headers=admin_headers
         )
-        assert resp.status_code in [200, 400, 401, 404, 500], \
+        assert resp.status_code in [200, 400, 401, 404], \
             f"更新不存在的记录应返回404/200/400，实际{resp.status_code}"
 
     def test_delete_existing(self, api_client, admin_headers, random_suffix):
@@ -1168,7 +1168,7 @@ class TestBOAPICRUD:
             user_id = result.get('data', {}).get('id')
             if user_id:
                 resp = api_client.delete(f'/api/v2/bo/user/{user_id}', headers=admin_headers)
-                assert resp.status_code in [200, 204, 400, 401, 500], \
+                assert resp.status_code in [200, 204, 400, 401], \
                     f"删除存在的记录应返回200/204/400，实际{resp.status_code}"
 
     def test_delete_nonexistent(self, api_client, admin_headers):
@@ -1225,14 +1225,14 @@ class TestBOAPIAuthRequired:
         else:
             resp = api_client.get(endpoint, headers=no_auth_headers)
         
-        assert resp.status_code in [200, 400, 401, 403, 404, 500], \
+        assert resp.status_code in [200, 400, 401, 403, 404], \
             f"{description}: 无Token访问: 预期[401,403,200,400,404]，实际{resp.status_code}"
 
     def test_invalid_token(self, api_client, no_auth_headers):
         """无效Token应被拒绝"""
         headers = {**no_auth_headers, 'Authorization': 'Bearer invalid.token'}
         resp = api_client.get('/api/v2/bo/user', headers=headers)
-        assert resp.status_code in [200, 401, 403, 500], "无效Token: 预期[401,403,200]"
+        assert resp.status_code in [200, 401, 403], "无效Token: 预期[401,403,200]"
 
 # ==================== 元数据API测试 ====================
 
@@ -1249,7 +1249,7 @@ class TestBOAPIMeta:
     def test_meta_endpoints(self, api_client, admin_headers, endpoint, description):
         """元数据端点测试"""
         resp = api_client.get(endpoint, headers=admin_headers)
-        assert resp.status_code in [200, 401, 404, 500], \
+        assert resp.status_code in [200, 401, 404], \
             f"{description}: 应返回200或404，实际{resp.status_code}"
         
         if resp.status_code == 200:
@@ -1259,7 +1259,7 @@ class TestBOAPIMeta:
     def test_meta_unknown_object(self, api_client, admin_headers):
         """未知对象的元数据应返回404"""
         resp = api_client.get('/api/v2/meta/unknown_type/ui-config', headers=admin_headers)
-        assert resp.status_code in [401, 404, 500], "未知对象应返回404"
+        assert resp.status_code in [401, 404], "未知对象应返回404"
 
 # ==================== 权限API测试 ====================
 
@@ -1269,7 +1269,7 @@ class TestBOAPIPermissions:
     def test_get_unified_permissions(self, api_client, admin_headers):
         """获取统一权限"""
         resp = api_client.get('/api/v2/roles/1/unified-permissions', headers=admin_headers)
-        assert resp.status_code in [200, 401, 404, 500], "应返回200或404"
+        assert resp.status_code in [200, 401, 404], "应返回200或404"
 
     def test_list_permission_rules(self, api_client, admin_headers):
         """列出权限规则
@@ -1281,7 +1281,7 @@ class TestBOAPIPermissions:
         保持宽松验证以匹配API实际行为
         """
         resp = api_client.get('/api/v2/permission-rules', headers=admin_headers)
-        assert resp.status_code in [200, 401, 404, 500], \
+        assert resp.status_code in [200, 401, 404], \
             f"应返回200或500，实际{resp.status_code}"
         
         if resp.status_code == 200:
@@ -1295,7 +1295,7 @@ class TestBOAPIPermissions:
             json={'role_id': 1, 'object_type': 'user', 'action': 'create', 'resource_id': 0},
             headers=admin_headers
         )
-        assert resp.status_code in [200, 201, 400, 401, 500], "应返回200、201或400"
+        assert resp.status_code in [200, 201, 400, 401], "应返回200、201或400"
 
 # ==================== 响应格式测试 ====================
 
@@ -1320,7 +1320,7 @@ class TestBOAPIResponseFormat:
     def test_error_response_structure(self, api_client, admin_headers):
         """错误响应应有message字段"""
         resp = api_client.get('/api/v2/bo/user/99999', headers=admin_headers)
-        assert resp.status_code in [401, 404, 500], "应返回404"
+        assert resp.status_code in [401, 404], "应返回404"
         
         result = json.loads(resp.data)
         assert 'message' in result or 'error' in result, "应包含message或error字段"
@@ -1391,7 +1391,7 @@ class TestBOAPIBatch:
             headers=admin_headers
         )
         # 保持与原始测试相同的宽松验证
-        assert resp.status_code in [400, 422, 401, 500], \
+        assert resp.status_code in [400, 401, 422], \
             f"空ID列表应返回400/422/401/500，实际{resp.status_code}"
 
 # ==================== 关联操作测试 ====================
@@ -1415,4 +1415,4 @@ class TestBOAPIAssociation:
                     f'/api/v2/bo/user/{user_id}/associations/roles',
                     headers=admin_headers
                 )
-                assert resp.status_code in [200, 401, 404, 500], "应返回200或404"
+                assert resp.status_code in [200, 401, 404], "应返回200或404"

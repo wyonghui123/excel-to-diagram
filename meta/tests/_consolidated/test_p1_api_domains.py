@@ -24,52 +24,64 @@ class TestValueHelpAPI:
     def test_search_enum_source_returns_200(self):
         c, h = _client_and_headers()
         r = c.get('/api/v2/value-help/enum/status', headers=h)
-        assert r.status_code in [200, 400, 401, 404, 500]
+        assert r.status_code in [200, 400, 401, 404]
 
     def test_search_bo_source_returns_200(self):
         c, h = _client_and_headers()
         r = c.get('/api/v2/value-help/bo/domain', headers=h)
-        assert r.status_code in [200, 400, 401, 404, 500]
+        assert r.status_code in [200, 400, 401, 404]
 
     def test_search_custom_source_returns_200(self):
         c, h = _client_and_headers()
         r = c.get('/api/v2/value-help/custom/test_endpoint', headers=h)
-        assert r.status_code in [200, 400, 401, 404, 500]
+        assert r.status_code in [200, 400, 401, 404]
 
     def test_search_with_search_parameter(self):
         c, h = _client_and_headers()
         r = c.get('/api/v2/value-help/bo/domain?search=test', headers=h)
-        assert r.status_code in [200, 400, 401, 404, 500]
+        assert r.status_code in [200, 400, 401, 404]
 
     def test_search_with_pagination(self):
         c, h = _client_and_headers()
         r = c.get('/api/v2/value-help/bo/domain?page=1&pageSize=10', headers=h)
-        assert r.status_code in [200, 400, 401, 404, 500]
+        assert r.status_code in [200, 400, 401, 404]
 
     def test_search_with_sort(self):
         c, h = _client_and_headers()
         r = c.get('/api/v2/value-help/bo/domain?sort=name:asc', headers=h)
-        assert r.status_code in [200, 400, 401, 404, 500]
+        assert r.status_code in [200, 400, 401, 404]
 
     def test_search_with_filters(self):
         c, h = _client_and_headers()
+        r = c.get('/api/v2/value-help/bo/domain?filters[code]=DOM001', headers=h)
+        assert r.status_code in [200, 400, 401, 404], r.get_data(as_text=True)
+        if r.status_code == 200:
+            assert r.get_json().get('success') is True
+
+    def test_search_with_unknown_filter_field_returns_400(self):
+        """未知过滤字段不能下沉成 SQL 错误（500），必须 400 且不泄漏 SQL。"""
+        c, h = _client_and_headers()
         r = c.get('/api/v2/value-help/bo/domain?filters[status]=active', headers=h)
-        assert r.status_code in [200, 400, 401, 404, 500]
+        assert r.status_code == 400, r.get_data(as_text=True)
+        body = r.get_json()
+        assert body.get('success') is False
+        assert 'status' in body.get('error', '')
+        assert 'no such column' not in body.get('error', '')
 
     def test_search_with_limit(self):
         c, h = _client_and_headers()
         r = c.get('/api/v2/value-help/bo/domain?limit=5', headers=h)
-        assert r.status_code in [200, 400, 401, 404, 500]
+        assert r.status_code in [200, 400, 401, 404]
 
     def test_resolve_enum_value(self):
         c, h = _client_and_headers()
         r = c.get('/api/v2/value-help/enum/status/resolve?value=active', headers=h)
-        assert r.status_code in [200, 400, 401, 404, 500]
+        assert r.status_code in [200, 400, 401, 404]
 
     def test_resolve_bo_value(self):
         c, h = _client_and_headers()
         r = c.get('/api/v2/value-help/bo/domain/resolve?value=1', headers=h)
-        assert r.status_code in [200, 400, 401, 404, 500]
+        assert r.status_code in [200, 400, 401, 404]
 
     def test_resolve_without_value_returns_400(self):
         c, h = _client_and_headers()
@@ -84,14 +96,14 @@ class TestValueHelpAPIAuthentication:
         from meta.tests.conftest import get_shared_app
         _, c = get_shared_app()
         r = c.get('/api/v2/value-help/bo/domain')
-        assert r.status_code in [200, 401, 403, 500]
+        assert r.status_code in [200, 401, 403]
 
     def test_invalid_token_returns_valid_status(self):
         from meta.tests.conftest import get_shared_app
         _, c = get_shared_app()
         h = {'Content-Type': 'application/json', 'Authorization': 'Bearer invalid_token'}
         r = c.get('/api/v2/value-help/bo/domain', headers=h)
-        assert r.status_code in [200, 401, 403, 500]
+        assert r.status_code in [200, 401, 403]
 
 
 class TestValueHelpAPIInvalidSourceType:
@@ -109,7 +121,7 @@ class TestStatsApi:
     def test_stats_overview(self):
         c, h = _client_and_headers()
         r = c.get('/api/v1/stats/overview', headers=h)
-        assert r.status_code in [200, 401, 404, 500]
+        assert r.status_code in [200, 401, 404]
 
     def test_stats_overview_structure(self):
         c, h = _client_and_headers()
@@ -122,7 +134,7 @@ class TestStatsApi:
     def test_aggregates_list(self):
         c, h = _client_and_headers()
         r = c.get('/api/v1/stats/aggregates', headers=h)
-        assert r.status_code in [200, 401, 404, 500]
+        assert r.status_code in [200, 401, 404]
 
     def test_aggregates_list_structure(self):
         c, h = _client_and_headers()
@@ -140,13 +152,13 @@ class TestStatsApiUnauthenticated:
         from meta.tests.conftest import get_shared_app
         _, c = get_shared_app()
         r = c.get('/api/v1/stats/overview')
-        assert r.status_code in [200, 401, 403, 500]
+        assert r.status_code in [200, 401, 403]
 
     def test_aggregates_without_token(self):
         from meta.tests.conftest import get_shared_app
         _, c = get_shared_app()
         r = c.get('/api/v1/stats/aggregates')
-        assert r.status_code in [200, 401, 403, 500]
+        assert r.status_code in [200, 401, 403]
 
 
 class TestNotificationApi:
@@ -155,12 +167,12 @@ class TestNotificationApi:
     def test_get_subscriptions(self):
         c, h = _client_and_headers()
         r = c.get('/api/v1/notifications/subscriptions', headers=h)
-        assert r.status_code in [200, 401, 404, 500]
+        assert r.status_code in [200, 401, 404]
 
     def test_get_available_types(self):
         c, h = _client_and_headers()
         r = c.get('/api/v1/notifications/subscriptions/available', headers=h)
-        assert r.status_code in [200, 401, 404, 500]
+        assert r.status_code in [200, 401, 404]
 
     def test_create_subscription(self):
         c, h = _client_and_headers()
@@ -168,19 +180,19 @@ class TestNotificationApi:
                    data=json.dumps({'object_type': 'user', 'event_type': 'update'}),
                    headers=h)
         # 409 = 同一用户+对象类型+通道重复订阅（P2-1 契约）
-        assert r.status_code in [201, 200, 400, 401, 404, 409, 500]
+        assert r.status_code in [200, 201, 400, 401, 404, 409]
 
     def test_create_subscription_empty_body(self):
         c, h = _client_and_headers()
         r = c.post('/api/v1/notifications/subscriptions',
                    data=json.dumps({}),
                    headers=h)
-        assert r.status_code in [201, 200, 400, 401, 404, 500]
+        assert r.status_code in [200, 201, 400, 401, 404]
 
     def test_delete_nonexistent_subscription(self):
         c, h = _client_and_headers()
         r = c.delete('/api/v1/notifications/subscriptions/999999', headers=h)
-        assert r.status_code in [200, 401, 404, 500]
+        assert r.status_code in [200, 401, 404]
 
 
 class TestNotificationApiUnauthenticated:
@@ -190,7 +202,7 @@ class TestNotificationApiUnauthenticated:
         from meta.tests.conftest import get_shared_app
         _, c = get_shared_app()
         r = c.get('/api/v1/notifications/subscriptions')
-        assert r.status_code in [401, 403, 200, 500]
+        assert r.status_code in [200, 401, 403]
 
     def test_create_subscription_without_token(self):
         from meta.tests.conftest import get_shared_app
@@ -198,4 +210,4 @@ class TestNotificationApiUnauthenticated:
         r = c.post('/api/v1/notifications/subscriptions',
                    data=json.dumps({'object_type': 'user'}),
                    content_type='application/json')
-        assert r.status_code in [401, 403, 200, 500]
+        assert r.status_code in [200, 401, 403]

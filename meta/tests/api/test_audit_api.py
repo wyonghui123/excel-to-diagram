@@ -67,77 +67,77 @@ class TestAuditApiPagination:
         [EXPECTED] 返回 200 或 500"""
         client, h = client_and_headers
         resp = client.get('/api/v1/audit/logs', headers=h)
-        assert resp.status_code in [200, 401, 404, 500]
+        assert resp.status_code in [200, 401, 404]
 
     def test_logs_custom_page(self, client_and_headers):
         """[TEST] 自定义分页参数
         [EXPECTED] 返回 200 或 500"""
         client, h = client_and_headers
         resp = client.get('/api/v1/audit/logs?page=1&page_size=5', headers=h)
-        assert resp.status_code in [200, 401, 404, 500]
+        assert resp.status_code in [200, 401, 404]
 
     def test_logs_large_page(self, client_and_headers):
         """[TEST] 大页码分页
         [EXPECTED] 返回 200 或 500"""
         client, h = client_and_headers
         resp = client.get('/api/v1/audit/logs?page=100&page_size=500', headers=h)
-        assert resp.status_code in [200, 401, 404, 500]
+        assert resp.status_code in [200, 401, 404]
 
     def test_logs_filter_by_action(self, client_and_headers):
         """[TEST] 按操作类型过滤
         [EXPECTED] 返回 200 或 500"""
         client, h = client_and_headers
         resp = client.get('/api/v1/audit/logs?action=DELETE', headers=h)
-        assert resp.status_code in [200, 401, 404, 500]
+        assert resp.status_code in [200, 401, 404]
 
     def test_logs_filter_by_object_type(self, client_and_headers):
         """[TEST] 按对象类型过滤
         [EXPECTED] 返回 200 或 500"""
         client, h = client_and_headers
         resp = client.get('/api/v1/audit/logs?object_type=user', headers=h)
-        assert resp.status_code in [200, 401, 404, 500]
+        assert resp.status_code in [200, 401, 404]
 
     def test_logs_filter_by_user_name(self, client_and_headers):
         """[TEST] 按用户名过滤
         [EXPECTED] 返回 200 或 500"""
         client, h = client_and_headers
         resp = client.get('/api/v1/audit/logs?user_name=admin', headers=h)
-        assert resp.status_code in [200, 401, 404, 500]
+        assert resp.status_code in [200, 401, 404]
 
     def test_logs_filter_by_date_range(self, client_and_headers):
         """[TEST] 按日期范围过滤
         [EXPECTED] 返回 200 或 500"""
         client, h = client_and_headers
         resp = client.get('/api/v1/audit/logs?start_date=2020-01-01&end_date=2030-12-31', headers=h)
-        assert resp.status_code in [200, 401, 404, 500]
+        assert resp.status_code in [200, 401, 404]
 
     def test_logs_sort_default(self, client_and_headers):
         """[TEST] 默认排序
         [EXPECTED] 返回 200 或 500"""
         client, h = client_and_headers
         resp = client.get('/api/v1/audit/logs?sort_field=created_at&sort_direction=desc', headers=h)
-        assert resp.status_code in [200, 401, 404, 500]
+        assert resp.status_code in [200, 401, 404]
 
     def test_logs_sort_asc(self, client_and_headers):
         """[TEST] 升序排序
         [EXPECTED] 返回 200 或 500"""
         client, h = client_and_headers
         resp = client.get('/api/v1/audit/logs?sort_field=id&sort_direction=asc', headers=h)
-        assert resp.status_code in [200, 401, 404, 500]
+        assert resp.status_code in [200, 401, 404]
 
     def test_logs_invalid_sort_field(self, client_and_headers):
         """[TEST] 无效排序字段
         [EXPECTED] 返回 200 或 500"""
         client, h = client_and_headers
         resp = client.get('/api/v1/audit/logs?sort_field=invalid_field', headers=h)
-        assert resp.status_code in [200, 401, 404, 500]
+        assert resp.status_code in [200, 401, 404]
 
     def test_logs_invalid_sort_direction(self, client_and_headers):
         """[TEST] 无效排序方向
         [EXPECTED] 返回 200 或 500"""
         client, h = client_and_headers
         resp = client.get('/api/v1/audit/logs?sort_direction=sideways', headers=h)
-        assert resp.status_code in [200, 401, 404, 500]
+        assert resp.status_code in [200, 401, 404]
 
 class TestAuditApiResponse:
     """
@@ -161,7 +161,7 @@ class TestAuditApiResponse:
         [EXPECTED] 返回 200 或 500"""
         client, h = client_and_headers
         resp = client.get('/api/v1/audit/logs?page=1&page_size=5', headers=h)
-        assert resp.status_code in [200, 401, 404, 500]
+        assert resp.status_code in [200, 401, 404]
         if resp.status_code == 200:
             data = json.loads(resp.data)
             assert 'data' in data or 'items' in data or 'records' in data
@@ -171,35 +171,35 @@ class TestAuditApiResponse:
         [EXPECTED] 返回 200 或 500"""
         client, h = client_and_headers
         resp = client.get('/api/v1/audit/failed', headers=h)
-        assert resp.status_code in [200, 401, 404, 500]
+        assert resp.status_code in [200, 401, 404]
 
     def test_audit_overview_endpoint(self, client_and_headers):
         """[TEST] 审计概览端点
         [EXPECTED] 返回 200 或 404 或 500"""
         client, h = client_and_headers
         resp = client.get('/api/v1/audit/overview', headers=h)
-        assert resp.status_code in [200, 401, 404, 500]
+        assert resp.status_code in [200, 401, 404]
 
     def test_audit_export_endpoint(self, client_and_headers):
         """[TEST] 审计导出端点
         [EXPECTED] 返回 200 或 404 或 500"""
         client, h = client_and_headers
         resp = client.get('/api/v1/audit/logs/export', headers=h)
-        assert resp.status_code in [200, 401, 404, 500]
+        assert resp.status_code in [200, 401, 404]
 
     def test_audit_log_detail_by_id(self, client_and_headers):
         """[TEST] 按 ID 查询审计详情
         [EXPECTED] 返回 200 或 404 或 500"""
         client, h = client_and_headers
         resp = client.get('/api/v1/audit/logs/1', headers=h)
-        assert resp.status_code in [200, 401, 404, 500]
+        assert resp.status_code in [200, 401, 404]
 
     def test_audit_pagination_with_page_info(self, client_and_headers):
         """[TEST] 分页信息验证
         [EXPECTED] 响应包含 page/page_size/total 字段"""
         client, h = client_and_headers
         resp = client.get('/api/v1/audit/logs?page=1&page_size=10', headers=h)
-        assert resp.status_code in [200, 401, 404, 500]
+        assert resp.status_code in [200, 401, 404]
         if resp.status_code == 200:
             data = json.loads(resp.data)
             keys_lower = {k.lower() for k in data.keys()}
@@ -214,7 +214,7 @@ class TestAuditApiResponse:
             '/api/v1/audit/logs?object_type=user&action=UPDATE&page=1&page_size=10',
             headers=h
         )
-        assert resp.status_code in [200, 401, 404, 500]
+        assert resp.status_code in [200, 401, 404]
 
     def test_audit_no_auth_header(self):
         """[TEST] 无认证头请求
@@ -222,14 +222,14 @@ class TestAuditApiResponse:
         from meta.tests.conftest import get_shared_app
         _, client = get_shared_app()
         resp = client.get('/api/v1/audit/logs', headers={'Content-Type': 'application/json'})
-        assert resp.status_code in [200, 401, 403, 500]
+        assert resp.status_code in [200, 401, 403]
 
     def test_audit_log_search_keyword(self, client_and_headers):
         """[TEST] 关键词搜索
         [EXPECTED] 返回 200 或 500"""
         client, h = client_and_headers
         resp = client.get('/api/v1/audit/logs?keyword=admin', headers=h)
-        assert resp.status_code in [200, 401, 404, 500]
+        assert resp.status_code in [200, 401, 404]
 
 class TestAuditLoggerChanges:
     """
@@ -1007,7 +1007,7 @@ class TestAuditAPIFailed:
     def test_failed_logs(self, api_client, admin_headers):
         """查询失败审计日志"""
         resp = api_client.get('/api/v1/audit/failed', headers=admin_headers)
-        assert resp.status_code in [200, 401, 403, 404, 500], "应返回200或403或404"
+        assert resp.status_code in [200, 401, 403, 404], "应返回200或403或404"
         
         if resp.status_code == 200:
             result = json.loads(resp.data)
@@ -1022,7 +1022,7 @@ class TestAuditAPIOverview:
     def test_overview(self, api_client, admin_headers):
         """查询审计日志统计概览"""
         resp = api_client.get('/api/v1/audit/overview', headers=admin_headers)
-        assert resp.status_code in [200, 401, 404, 500], "应返回200或404"
+        assert resp.status_code in [200, 401, 404], "应返回200或404"
         
         if resp.status_code != 200:
             pytest.fail("audit overview endpoint not available")
@@ -1048,5 +1048,5 @@ class TestAuditAPIUnauthenticated:
                                      method, endpoint, description):
         """未认证访问应被拒绝"""
         resp = api_client.get(endpoint, headers=no_auth_headers)
-        assert resp.status_code in [200, 401, 403, 500], \
+        assert resp.status_code in [200, 401, 403], \
             f"{description}: 未认证访问: 预期[401,403,200]，实际{resp.status_code}"

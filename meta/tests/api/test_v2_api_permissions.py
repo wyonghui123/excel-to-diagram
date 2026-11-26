@@ -49,7 +49,7 @@ class TestV2APIPermissions:
             'resource_type': 'test',
             'action': 'read',
         }), headers=admin_headers)
-        assert resp.status_code in [200, 201, 400, 401, 500]
+        assert resp.status_code in [200, 201, 400, 401]
         data = resp.get_json()
         if data and data.get('success'):
             perm_id = data.get('data', {}).get('id')
@@ -57,15 +57,15 @@ class TestV2APIPermissions:
                 created_ids['permission'].append(perm_id)
 
                 resp = shared_client.get(f'/api/v2/bo/permission/{perm_id}', headers=admin_headers)
-                assert resp.status_code in [200, 401, 404, 500]
+                assert resp.status_code in [200, 401, 404]
 
                 resp = shared_client.put(f'/api/v2/bo/permission/{perm_id}', data=json.dumps({
                     'name': 'Updated Test Permission'
                 }), headers=admin_headers)
-                assert resp.status_code in [200, 401, 404, 500]
+                assert resp.status_code in [200, 401, 404]
 
         resp = shared_client.get('/api/v2/bo/permission', headers=admin_headers)
-        assert resp.status_code in [200, 401, 404, 500]
+        assert resp.status_code in [200, 401, 404]
 
     def test_02_data_permission_crud(self, shared_client, admin_headers, created_ids):
         """测试 DataPermission CRUD"""
@@ -76,7 +76,7 @@ class TestV2APIPermissions:
             'permission_level': 'read',
             'inherit_to_children': True,
         }), headers=admin_headers)
-        assert resp.status_code in [200, 201, 400, 401, 500]
+        assert resp.status_code in [200, 201, 400, 401]
         data = resp.get_json()
         if data and data.get('success'):
             dp_id = data.get('data', {}).get('id')
@@ -84,10 +84,10 @@ class TestV2APIPermissions:
                 created_ids['data_permission'].append(dp_id)
 
                 resp = shared_client.get(f'/api/v2/bo/data_permission/{dp_id}', headers=admin_headers)
-                assert resp.status_code in [200, 401, 404, 500]
+                assert resp.status_code in [200, 401, 404]
 
         resp = shared_client.get('/api/v2/bo/data_permission', headers=admin_headers)
-        assert resp.status_code in [200, 400, 401, 404, 500]
+        assert resp.status_code in [200, 400, 401, 404]
 
     def test_03_permission_rule_crud(self, shared_client, admin_headers, created_ids):
         """测试 PermissionRule CRUD"""
@@ -97,7 +97,7 @@ class TestV2APIPermissions:
             'condition': '{"domain_id": 1}',
             'permission_level': 'read',
         }), headers=admin_headers)
-        assert resp.status_code in [200, 201, 400, 401, 500]
+        assert resp.status_code in [200, 201, 400, 401]
         data = resp.get_json()
         if data and data.get('success'):
             pr_id = data.get('data', {}).get('id')
@@ -105,10 +105,10 @@ class TestV2APIPermissions:
                 created_ids['permission_rule'].append(pr_id)
 
                 resp = shared_client.get(f'/api/v2/bo/permission_rule/{pr_id}', headers=admin_headers)
-                assert resp.status_code in [200, 401, 404, 500]
+                assert resp.status_code in [200, 401, 404]
 
         resp = shared_client.get('/api/v2/bo/permission_rule', headers=admin_headers)
-        assert resp.status_code in [200, 401, 404, 500]
+        assert resp.status_code in [200, 401, 404]
 
     def test_04_menu_permission_crud(self, shared_client, admin_headers, created_ids):
         """测试 MenuPermission CRUD"""
@@ -118,7 +118,7 @@ class TestV2APIPermissions:
             'menu_path': '/test/v2',
             'is_active': True,
         }), headers=admin_headers)
-        assert resp.status_code in [200, 201, 400, 401, 500]
+        assert resp.status_code in [200, 201, 400, 401]
         data = resp.get_json()
         if data and data.get('success'):
             mp_id = data.get('data', {}).get('id')
@@ -126,10 +126,10 @@ class TestV2APIPermissions:
                 created_ids['menu_permission'].append(mp_id)
 
                 resp = shared_client.get(f'/api/v2/bo/menu_permission/{mp_id}', headers=admin_headers)
-                assert resp.status_code in [200, 401, 404, 500]
+                assert resp.status_code in [200, 401, 404]
 
         resp = shared_client.get('/api/v2/bo/menu_permission', headers=admin_headers)
-        assert resp.status_code in [200, 401, 404, 500]
+        assert resp.status_code in [200, 401, 404]
 
     def test_05_permission_bundle_crud(self, shared_client, admin_headers, created_ids):
         """测试 PermissionBundle CRUD"""
@@ -139,7 +139,7 @@ class TestV2APIPermissions:
             'is_active': True,
             'is_system': False,
         }), headers=admin_headers)
-        assert resp.status_code in [200, 201, 400, 401, 500]
+        assert resp.status_code in [200, 201, 400, 401]
         data = resp.get_json()
         if data and data.get('success'):
             pb_id = data.get('data', {}).get('id')
@@ -147,10 +147,10 @@ class TestV2APIPermissions:
                 created_ids['permission_bundle'].append(pb_id)
 
                 resp = shared_client.get(f'/api/v2/bo/permission_bundle/{pb_id}', headers=admin_headers)
-                assert resp.status_code in [200, 401, 404, 500]
+                assert resp.status_code in [200, 401, 404]
 
         resp = shared_client.get('/api/v2/bo/permission_bundle', headers=admin_headers)
-        assert resp.status_code in [200, 401, 404, 500]
+        assert resp.status_code in [200, 401, 404]
 
     def test_06_permission_bundle_no_delete_constraint(self, shared_client, admin_headers, created_ids):
         """测试 PermissionBundle is_system no_delete 约束"""
@@ -160,7 +160,7 @@ class TestV2APIPermissions:
             'is_active': True,
             'is_system': True,
         }), headers=admin_headers)
-        assert resp.status_code in [200, 201, 400, 401, 500]
+        assert resp.status_code in [200, 201, 400, 401]
         data = resp.get_json()
         if data and data.get('success'):
             pb_id = data.get('data', {}).get('id')
@@ -168,7 +168,7 @@ class TestV2APIPermissions:
                 created_ids['permission_bundle'].append(pb_id)
 
                 resp = shared_client.delete(f'/api/v2/bo/permission_bundle/{pb_id}', headers=admin_headers)
-                assert resp.status_code in [400, 401, 500]
+                assert resp.status_code in [400, 401]
                 delete_data = resp.get_json()
                 if delete_data:
                     assert delete_data.get('success') is False
@@ -177,13 +177,13 @@ class TestV2APIPermissions:
         """测试权限对象 UI Config"""
         for obj_type in ['permission', 'data_permission', 'permission_rule', 'menu_permission', 'permission_bundle']:
             resp = shared_client.get(f'/api/v2/meta/{obj_type}/ui-config', headers=admin_headers)
-            assert resp.status_code in [200, 401, 404, 500]
+            assert resp.status_code in [200, 401, 404]
 
     def test_08_schema_for_permissions(self, shared_client, admin_headers):
         """测试权限对象 Schema"""
         for obj_type in ['permission', 'permission_bundle']:
             resp = shared_client.get(f'/api/v2/meta/{obj_type}/schema', headers=admin_headers)
-            assert resp.status_code in [200, 401, 404, 500]
+            assert resp.status_code in [200, 401, 404]
 
     def test_09_permission_role_association(self, shared_client, admin_headers, created_ids):
         """测试 Permission-Role 关联"""

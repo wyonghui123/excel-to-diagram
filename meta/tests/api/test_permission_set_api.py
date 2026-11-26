@@ -95,7 +95,7 @@ class TestRoleApiCRUD:
 
     def test_create_role(self, client, auth_headers, created_roles):
         resp, data = _create_role(client, auth_headers, cleanup=created_roles)
-        assert resp.status_code in [200, 201, 400, 401, 500]
+        assert resp.status_code in [200, 201, 400, 401]
 
     def test_create_duplicate_code(self, client, auth_headers, created_roles):
         code = f'D_{os.urandom(3).hex().upper()}'
@@ -103,22 +103,22 @@ class TestRoleApiCRUD:
         resp = client.post('/api/v1/permission-sets',
                            data=json.dumps({'name': 'R2', 'code': code}),
                            headers=auth_headers)
-        assert resp.status_code in [200, 400, 401, 409, 500]
+        assert resp.status_code in [200, 400, 401, 409]
 
     def test_get_role(self, client, auth_headers, created_roles):
         resp, data = _create_role(client, auth_headers, cleanup=created_roles)
         rid = (data.get('data') or {}).get('id') or data.get('id')
         if rid:
             resp = client.get(f'/api/v1/permission-sets/{rid}', headers=auth_headers)
-            assert resp.status_code in [200, 401, 404, 500]
+            assert resp.status_code in [200, 401, 404]
 
     def test_get_nonexistent(self, client, auth_headers):
         resp = client.get('/api/v1/permission-sets/99999', headers=auth_headers)
-        assert resp.status_code in [401, 404, 500]
+        assert resp.status_code in [401, 404]
 
     def test_list_roles(self, client, auth_headers):
         resp = client.get('/api/v1/permission-sets', headers=auth_headers)
-        assert resp.status_code in [200, 401, 404, 500]
+        assert resp.status_code in [200, 401, 404]
 
     def test_update_role(self, client, auth_headers, created_roles):
         resp, data = _create_role(client, auth_headers, cleanup=created_roles)
@@ -130,7 +130,7 @@ class TestRoleApiCRUD:
                 data=json.dumps({'name': 'Updated'}),
                 headers=auth_headers,
             )
-            assert resp.status_code in [200, 400, 401, 500]
+            assert resp.status_code in [200, 400, 401]
 
     def test_delete_role(self, client, auth_headers, created_roles):
         resp, data = _create_role(client, auth_headers, cleanup=created_roles)
@@ -138,7 +138,7 @@ class TestRoleApiCRUD:
         if rid:
             created_roles.remove(rid)
             resp = client.delete(f'/api/v1/permission-sets/{rid}', headers=auth_headers)
-            assert resp.status_code in [200, 204, 401, 500]
+            assert resp.status_code in [200, 204, 401]
 
 
 class TestRoleApiPermissions:
@@ -146,11 +146,11 @@ class TestRoleApiPermissions:
     def test_global_permissions_list(self, client, auth_headers):
         resp = client.get('/api/v1/permission-sets/permissions', headers=auth_headers)
         # 410: API已废弃，使用 GET /api/v2/bo/permission
-        assert resp.status_code in [200, 401, 404, 410, 500]
+        assert resp.status_code in [200, 401, 404, 410]
 
     def test_get_role_permissions(self, client, auth_headers):
         resp = client.get('/api/v1/permission-sets/1/permissions', headers=auth_headers)
-        assert resp.status_code in [200, 401, 404, 500]
+        assert resp.status_code in [200, 401, 404]
 
     def test_set_role_permissions(self, client, auth_headers):
         resp = client.put(
@@ -158,15 +158,15 @@ class TestRoleApiPermissions:
             data=json.dumps({'permission_ids': [1, 2, 3]}),
             headers=auth_headers,
         )
-        assert resp.status_code in [200, 201, 400, 401, 404, 500]
+        assert resp.status_code in [200, 201, 400, 401, 404]
 
     def test_get_role_menus(self, client, auth_headers):
         resp = client.get('/api/v1/permission-sets/1/menus', headers=auth_headers)
-        assert resp.status_code in [200, 401, 404, 500]
+        assert resp.status_code in [200, 401, 404]
 
     def test_get_data_permissions(self, client, auth_headers):
         resp = client.get('/api/v1/permission-sets/1/data-permissions', headers=auth_headers)
-        assert resp.status_code in [200, 401, 404, 500]
+        assert resp.status_code in [200, 401, 404]
 
     def test_create_data_permission(self, client, auth_headers):
         resp = client.post(
@@ -177,7 +177,7 @@ class TestRoleApiPermissions:
             }),
             headers=auth_headers,
         )
-        assert resp.status_code in [201, 200, 400, 401, 404, 500]
+        assert resp.status_code in [200, 201, 400, 401, 404]
 
 
 class TestRoleApiUsers:
@@ -188,7 +188,7 @@ class TestRoleApiUsers:
             data=json.dumps({'user_id': 1}),
             headers=auth_headers,
         )
-        assert resp.status_code in [200, 201, 400, 401, 404, 500]
+        assert resp.status_code in [200, 201, 400, 401, 404]
 
     def test_add_multiple_users(self, client, auth_headers):
         resp = client.post(
@@ -196,30 +196,30 @@ class TestRoleApiUsers:
             data=json.dumps({'user_ids': [1, 2, 3]}),
             headers=auth_headers,
         )
-        assert resp.status_code in [200, 201, 400, 401, 404, 500]
+        assert resp.status_code in [200, 201, 400, 401, 404]
 
     def test_remove_user_from_role(self, client, auth_headers):
         resp = client.delete('/api/v1/permission-sets/1/users/99999', headers=auth_headers)
-        assert resp.status_code in [200, 204, 400, 401, 404, 500]
+        assert resp.status_code in [200, 204, 400, 401, 404]
 
 
 class TestRoleApiLogs:
 
     def test_get_role_logs(self, client, auth_headers):
         resp = client.get('/api/v1/permission-sets/1/logs', headers=auth_headers)
-        assert resp.status_code in [200, 401, 404, 500]
+        assert resp.status_code in [200, 401, 404]
 
 
 class TestRoleApiAuthRequired:
 
     def test_list_without_auth(self, client):
         resp = client.get('/api/v1/permission-sets', headers={'Content-Type': 'application/json'})
-        assert resp.status_code in [200, 401, 403, 302, 500]
+        assert resp.status_code in [200, 302, 401, 403]
 
     def test_create_without_auth(self, client):
         resp = client.post('/api/v1/permission-sets', data=json.dumps({'name': 'x'}), headers={'Content-Type': 'application/json'})
-        assert resp.status_code in [200, 400, 401, 403, 302, 500]
+        assert resp.status_code in [200, 302, 400, 401, 403]
 
     def test_get_without_auth(self, client):
         resp = client.get('/api/v1/permission-sets/1', headers={'Content-Type': 'application/json'})
-        assert resp.status_code in [200, 401, 403, 302, 500]
+        assert resp.status_code in [200, 302, 401, 403]

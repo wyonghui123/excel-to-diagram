@@ -425,7 +425,7 @@ def create_user():
 
         role_ids = data.get('role_ids', [])
         for permission_set_id in role_ids:
-            _get_perm_service().assign_role(user_id, permission_set_id)
+            _get_perm_service().assign_permission_set(user_id, permission_set_id)
 
     response_data = {'id': user_id, 'username': username}
     if generated_temp_password:
@@ -629,7 +629,7 @@ def update_user(user_id):
                 for permission_set_id in added_roles:
                     if not _get_data_perm_service().can_assign_role(operator_id, permission_set_id):
                         return error_response('无权分配该角色，可能导致权限提升', status=403)
-                    _get_perm_service().assign_role(user_id, permission_set_id)
+                    _get_perm_service().assign_permission_set(user_id, permission_set_id)
                     _get_svc_audit_interceptor().log_associate(
                         object_type='user',
                         object_id=user_id,
@@ -644,7 +644,7 @@ def update_user(user_id):
                     # 优先级低于目标权限集的操作者不可移除（防破坏受托配置）
                     if not _get_data_perm_service().can_assign_role(operator_id, permission_set_id):
                         return error_response('无权移除该角色（角色优先级不足）', status=403)
-                    _get_perm_service().remove_role(user_id, permission_set_id)
+                    _get_perm_service().remove_permission_set(user_id, permission_set_id)
                     _get_svc_audit_interceptor().log_dissociate(
                         object_type='user',
                         object_id=user_id,

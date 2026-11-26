@@ -296,6 +296,23 @@ class BoValueHelpProvider(ValueHelpProvider):
             {"field": f, "op": op, "value": val}
             for f, op, val in parse_value_filter_conditions(filters)
         ]
+
+        # [FIX] 入参 filters 的字段名必须存在于当前元对象。否则会一路下沉到
+        # SQL 变成 `no such column: xxx` → 500，并把 SQL 细节泄漏给客户端。
+        # 这里提前拦截为 ValueError，由 API 层转 400。
+        if filter_conditions:
+            known_fields = set()
+            for _f in getattr(meta_obj, 'fields', []) or []:
+                known_fields.add(getattr(_f, 'id', None))
+                known_fields.add(getattr(_f, 'db_column', None))
+            known_fields.discard(None)
+            unknown = sorted({
+                c['field'] for c in filter_conditions
+                if c['field'] not in known_fields
+            })
+            if unknown:
+                raise ValueError('未知过滤字段: %s' % ', '.join(unknown))
+
         filter_conditions.extend(
             {"field": f, "op": op, "value": val}
             for f, op, val in parse_value_filter_conditions(self.value_filter or {})

@@ -75,7 +75,7 @@ class TestActionEndpoint:
         """POST /{type}/{id}/actions/{action} — 不存在的对象类型返回错误"""
         resp = self.client.post('/api/v2/bo/nonexistent_type/1/actions/activate',
             data=json.dumps({}), headers=self.h)
-        assert resp.status_code in [400, 401, 404, 500]
+        assert resp.status_code in [400, 401, 404]
 
     def test_execute_action_nonexistent_action(self):
         """POST /{type}/{id}/actions/{action} — 不存在的 action 返回错误"""
@@ -84,7 +84,7 @@ class TestActionEndpoint:
             pytest.skip("用户创建失败 - 测试环境下无法创建用户")
         resp = self.client.post(f'/api/v2/bo/user/{uid}/actions/nonexistent_action',
             data=json.dumps({}), headers=self.h)
-        assert resp.status_code in [200, 400, 401, 404, 500]
+        assert resp.status_code in [200, 400, 401, 404]
 
     def test_execute_action_without_body(self):
         """POST /{type}/{id}/actions/{action} — 无请求体应正常处理"""
@@ -93,7 +93,7 @@ class TestActionEndpoint:
             pytest.skip("用户创建失败 - 测试环境下无法创建用户")
         resp = self.client.post(f'/api/v2/bo/user/{uid}/actions/activate',
             data='null', headers=self.h)
-        assert resp.status_code in [200, 201, 400, 401, 404, 500]
+        assert resp.status_code in [200, 201, 400, 401, 404]
 
     def test_execute_action_response_format(self):
         """POST /{type}/{id}/actions/{action} — 响应包含 success/data/message"""
@@ -114,7 +114,7 @@ class TestActionEndpoint:
             pytest.skip("用户创建失败 - 测试环境下无法创建用户")
         resp = self.client.post(f'/api/v2/bo/user/{uid}/actions/deactivate',
             data=json.dumps({}), headers=self.h)
-        assert resp.status_code in [200, 201, 400, 401, 404, 500]
+        assert resp.status_code in [200, 201, 400, 401, 404]
 
 
 class TestStateTransitionsEndpoint:
@@ -133,12 +133,12 @@ class TestStateTransitionsEndpoint:
     def test_state_transitions_returns_list(self):
         """GET /{type}/{id}/state_transitions — 返回状态转换列表"""
         resp = self.client.get('/api/v2/bo/user/1/state_transitions', headers=self.h)
-        assert resp.status_code in [200, 401, 404, 500]
+        assert resp.status_code in [200, 401, 404]
 
     def test_state_transitions_nonexistent_object(self):
         """GET /{type}/{id}/state_transitions — 不存在的对象返回 404"""
         resp = self.client.get('/api/v2/bo/nonexistent_type/1/state_transitions', headers=self.h)
-        assert resp.status_code in [400, 401, 404, 500]
+        assert resp.status_code in [400, 401, 404]
 
     def test_state_transitions_response_format(self):
         """GET /{type}/{id}/state_transitions — 响应格式为列表"""
@@ -151,7 +151,7 @@ class TestStateTransitionsEndpoint:
     def test_state_transitions_without_auth(self):
         """GET /{type}/{id}/state_transitions — 无认证返回 401"""
         resp = self.client.get('/api/v2/bo/user/1/state_transitions')
-        assert resp.status_code in [401, 403, 302, 200, 404, 500]
+        assert resp.status_code in [200, 302, 401, 403, 404]
 
 
 class TestSchemaVersionEndpoint:
@@ -170,7 +170,7 @@ class TestSchemaVersionEndpoint:
     def test_schema_version_returns_success(self):
         """GET /meta/schema-version — 返回 schema 版本信息"""
         resp = self.client.get('/api/v2/meta/schema-version', headers=self.h)
-        assert resp.status_code in [200, 401, 404, 500]
+        assert resp.status_code in [200, 401, 404]
 
     def test_schema_version_response_structure(self):
         """GET /meta/schema-version — 响应包含 schema_version 和 timestamp"""
@@ -185,7 +185,7 @@ class TestSchemaVersionEndpoint:
     def test_schema_version_no_auth(self):
         """GET /meta/schema-version — 无认证返回 401"""
         resp = self.client.get('/api/v2/meta/schema-version')
-        assert resp.status_code in [401, 403, 302, 200, 404, 500]
+        assert resp.status_code in [200, 302, 401, 403, 404]
 
     def test_schema_version_idempotent(self):
         """GET /meta/schema-version — 多次调用返回相同 schema_version"""
@@ -213,7 +213,7 @@ class TestHierarchyEndpoints:
     def test_hierarchy_tree_returns_success(self):
         """GET /meta/hierarchy/tree — 返回层级树"""
         resp = self.client.get('/api/v2/meta/hierarchy/tree', headers=self.h)
-        assert resp.status_code in [200, 401, 404, 500]
+        assert resp.status_code in [200, 401, 404]
 
     def test_hierarchy_tree_response_structure(self):
         """GET /meta/hierarchy/tree — 响应包含 tree 和 levels"""
@@ -228,36 +228,36 @@ class TestHierarchyEndpoints:
     def test_hierarchy_tree_with_object_type(self):
         """GET /meta/hierarchy/tree?object_type=xxx — 支持 object_type 参数"""
         resp = self.client.get('/api/v2/meta/hierarchy/tree?object_type=domain', headers=self.h)
-        assert resp.status_code in [200, 401, 404, 500]
+        assert resp.status_code in [200, 401, 404]
 
     def test_hierarchy_tree_with_parent_id(self):
         """GET /meta/hierarchy/tree?parent_id=1 — 支持 parent_id 参数"""
         resp = self.client.get('/api/v2/meta/hierarchy/tree?parent_id=1', headers=self.h)
-        assert resp.status_code in [200, 401, 404, 500]
+        assert resp.status_code in [200, 401, 404]
 
     def test_hierarchy_tree_with_version_id(self):
         """GET /meta/hierarchy/tree?version_id=1 — 支持 version_id 参数"""
         resp = self.client.get('/api/v2/meta/hierarchy/tree?version_id=1', headers=self.h)
-        assert resp.status_code in [200, 401, 404, 500]
+        assert resp.status_code in [200, 401, 404]
 
     def test_hierarchy_tree_with_levels(self):
         """GET /meta/hierarchy/tree?levels=domain,sub_domain — 支持 levels 参数"""
         resp = self.client.get(
             '/api/v2/meta/hierarchy/tree?levels=domain,sub_domain',
             headers=self.h)
-        assert resp.status_code in [200, 401, 404, 500]
+        assert resp.status_code in [200, 401, 404]
 
     def test_hierarchy_tree_with_counts(self):
         """GET /meta/hierarchy/tree?include_counts=true — 支持 include_counts 参数"""
         resp = self.client.get(
             '/api/v2/meta/hierarchy/tree?include_counts=true',
             headers=self.h)
-        assert resp.status_code in [200, 401, 404, 500]
+        assert resp.status_code in [200, 401, 404]
 
     def test_hierarchy_levels_returns_success(self):
         """GET /meta/hierarchy/levels — 返回层级定义列表"""
         resp = self.client.get('/api/v2/meta/hierarchy/levels', headers=self.h)
-        assert resp.status_code in [200, 401, 404, 500]
+        assert resp.status_code in [200, 401, 404]
 
     def test_hierarchy_levels_response_structure(self):
         """GET /meta/hierarchy/levels — 响应包含 levels 列表"""
@@ -271,12 +271,12 @@ class TestHierarchyEndpoints:
     def test_hierarchy_tree_without_auth(self):
         """GET /meta/hierarchy/tree — 无认证返回 401"""
         resp = self.client.get('/api/v2/meta/hierarchy/tree')
-        assert resp.status_code in [401, 403, 302, 200, 404, 500]
+        assert resp.status_code in [200, 302, 401, 403, 404]
 
     def test_hierarchy_levels_without_auth(self):
         """GET /meta/hierarchy/levels — 无认证返回 401"""
         resp = self.client.get('/api/v2/meta/hierarchy/levels')
-        assert resp.status_code in [401, 403, 302, 200, 404, 500]
+        assert resp.status_code in [200, 302, 401, 403, 404]
 
 
 class TestNoAuthCoverage:
@@ -291,37 +291,37 @@ class TestNoAuthCoverage:
     def test_action_no_auth(self):
         resp = self.client.post('/api/v2/bo/user/1/actions/activate',
             data=json.dumps({}), headers=self.no_auth_headers)
-        assert resp.status_code in [200, 400, 401, 403, 302, 404, 500]
+        assert resp.status_code in [200, 302, 400, 401, 403, 404]
 
     def test_state_transitions_no_auth(self):
         resp = self.client.get('/api/v2/bo/user/1/state_transitions',
             headers=self.no_auth_headers)
-        assert resp.status_code in [200, 401, 403, 302, 404, 500]
+        assert resp.status_code in [200, 302, 401, 403, 404]
 
     def test_schema_version_no_auth(self):
         resp = self.client.get('/api/v2/meta/schema-version',
             headers=self.no_auth_headers)
-        assert resp.status_code in [401, 403, 302, 200, 404, 500]
+        assert resp.status_code in [200, 302, 401, 403, 404]
 
     def test_hierarchy_tree_no_auth(self):
         resp = self.client.get('/api/v2/meta/hierarchy/tree',
             headers=self.no_auth_headers)
-        assert resp.status_code in [200, 401, 403, 302, 404, 500]
+        assert resp.status_code in [200, 302, 401, 403, 404]
 
     def test_hierarchy_levels_no_auth(self):
         resp = self.client.get('/api/v2/meta/hierarchy/levels',
             headers=self.no_auth_headers)
-        assert resp.status_code in [200, 401, 403, 302, 404, 500]
+        assert resp.status_code in [200, 302, 401, 403, 404]
 
     def test_assign_no_auth(self):
         resp = self.client.post('/api/v2/bo/user/1/$associations/groups/assign',
             data=json.dumps({'target_id': 1}), headers=self.no_auth_headers)
-        assert resp.status_code in [200, 400, 401, 403, 302, 404, 500]
+        assert resp.status_code in [200, 302, 400, 401, 403, 404]
 
     def test_batch_assign_no_auth(self):
         resp = self.client.post('/api/v2/bo/user/1/$associations/groups/batch_assign',
             data=json.dumps({'target_ids': [1]}), headers=self.no_auth_headers)
-        assert resp.status_code in [200, 400, 401, 403, 302, 404, 500]
+        assert resp.status_code in [200, 302, 400, 401, 403, 404]
 
 
 class TestRetrieveWithAssociationsEndpoint:
@@ -341,19 +341,19 @@ class TestRetrieveWithAssociationsEndpoint:
         """GET /{type}/{id}/retrieve?search=xxx — search 参数应被传递"""
         resp = self.client.get('/api/v2/bo/user/1/retrieve?search=test',
             headers=self.h)
-        assert resp.status_code in [200, 401, 404, 500]
+        assert resp.status_code in [200, 401, 404]
 
     def test_retrieve_with_page_params(self):
         """GET /{type}/{id}/retrieve?page=1&page_size=20 — 分页参数应被传递"""
         resp = self.client.get('/api/v2/bo/user/1/retrieve?page=1&page_size=20',
             headers=self.h)
-        assert resp.status_code in [200, 401, 404, 500]
+        assert resp.status_code in [200, 401, 404]
 
     def test_retrieve_with_depth_2_returns_error(self):
         """GET /{type}/{id}/retrieve?depth=3 — 超过深度限制返回 400"""
         resp = self.client.get('/api/v2/bo/user/1/retrieve?depth=3',
             headers=self.h)
-        assert resp.status_code in [400, 401, 404, 500]
+        assert resp.status_code in [400, 401, 404]
         if resp.status_code == 400:
             r = json.loads(resp.data)
             assert r.get('success') is False

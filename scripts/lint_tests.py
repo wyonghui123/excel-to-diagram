@@ -42,6 +42,9 @@ SQL_RE = re.compile(
     r"CREATE\s+(?:TABLE|INDEX|VIEW)|ALTER\s+TABLE|DROP\s+(?:TABLE|INDEX|VIEW))\b",
     re.IGNORECASE,
 )
+# 与 conftest._RAW_SQL_PATTERN 对齐：只有 DML 会被 raw-SQL 守卫整文件 skip
+DML_RE = re.compile(
+    r"\b(?:INSERT\s+INTO|UPDATE\s+\w+\s+SET|DELETE\s+FROM)\b", re.IGNORECASE)
 SQL_METHODS = {
     "execute", "executescript", "executemany", "execute_many",
     "query", "execute_query", "raw",
@@ -53,8 +56,11 @@ SEVERITY_RANK = {"high": 3, "medium": 2, "low": 1, "info": 0}
 CHECKS = {
     "syntax-error": ("high", "文件无法解析，pytest 收集期会整文件跳过"),
     "duplicate-file": ("high", "整文件与另一文件内容重复，覆盖等价"),
+    "class-not-test": ("high", "含 test_* 方法但类名不以 Test 开头（且非 TestCase），pytest 永不收集"),
+    "weak-status-assert": ("high", "断言接受 >=500 状态码，服务端错误会被判通过"),
     "duplicate-test-def": ("medium", "同名 test 函数跨文件重复定义"),
     "inline-sql": ("high", "内联 DML 绕过 raw-SQL 守卫，DB 隔离会静默失效"),
+    "inline-ddl": ("info", "内联 DDL 建临时表（raw-SQL 守卫不拦，仅提示）"),
     "sleep": ("medium", "sleep 忙等，慢机器上会假失败"),
     "missing-marker": ("low", "缺 pytestmark，无法按层筛选"),
     "no-assert": ("medium", "test_* 内没有任何断言"),
@@ -287,18 +293,27 @@ def scan(files, strict=False):
                 continue
             last = name.rsplit(".", 1)[-1]
 
-            if last in SQL_METHODS and _call_has_sql(node) \
-                    and not allow_raw_sql:
-                snippet = ""
+            if last in SQL_METHODS:
+                sql_text = ""
                 for arg in list(node.args) + [kw.value for kw in node.keywords]:
                     text_arg = _literal_text(arg)
                     if text_arg and SQL_RE.search(text_arg):
-                        snippet = " ".join(text_arg.split())[:60]
+                        sql_text = text_arg
                         break
-                findings.append(Finding(
-                    rel, node.lineno, "inline-sql",
-                    f"{name}() 内联 SQL「{snippet}」；改用 factories/"
-                    "_raw_sql_bridge，或文件头加 ALLOW_RAW_SQL + 理由"))
+                if sql_text and DML_RE.search(sql_text):
+                    # 只有 DML 会被 raw-SQL 守卫 skip；文件已声明 ALLOW_RAW_SQL 视为已放行
+                    if not allow_raw_sql:
+                        snippet = " ".join(sql_text.split())[:60]
+                        findings.append(Finding(
+                            rel, node.lineno, "inline-sql",
+                            f"{name}() 内联 DML「{snippet}」；改用 factories/"
+                            "_raw_sql_bridge，或文件头加 ALLOW_RAW_SQL + 理由"))
+                elif sql_text:
+                    # 仅 DDL（测试自建临时表）：守卫不拦，降为 info 提示
+                    snippet = " ".join(sql_text.split())[:60]
+                    findings.append(Finding(
+                        rel, node.lineno, "inline-ddl",
+                        f"{name}() 内联 DDL「{snippet}」（测试侧建表，守卫不拦）"))
 
             if last == "sleep" and not allow_sleep \
                     and not _in_ranges(node.lineno, loop_ranges):
@@ -307,12 +322,55 @@ def scan(files, strict=False):
                     "用 shared/polling.wait_until 替代固定 sleep（慢机器假失败）；"
                     "确需固定延迟（TTL/性能采样）时在文件头加 ALLOW_SLEEP + 理由"))
 
-            if strict and last == "create_app" and not has_shared_app:
+            if strict and last == "create_app" and not has_shared_app \
+                    and all_test_defs:
                 findings.append(Finding(
                     rel, node.lineno, "direct-create-app",
                     "改用共享 app 工厂；自建 app 会绕过守卫预热"))
 
-        if strict and not has_marker and path.name != "conftest.py":
+        # 弱断言: assert x.status_code in [... >=500 ...]
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Assert):
+                continue
+            for sub in ast.walk(node.test):
+                if not isinstance(sub, ast.Compare):
+                    continue
+                if len(sub.ops) != 1 or not isinstance(sub.ops[0], ast.In):
+                    continue
+                left = sub.left
+                if not (isinstance(left, ast.Attribute) and left.attr == "status_code"):
+                    continue
+                comparators = sub.comparators[0]
+                if not isinstance(comparators, (ast.List, ast.Tuple, ast.Set)):
+                    continue
+                codes = [
+                    e.value for e in comparators.elts
+                    if isinstance(e, ast.Constant) and isinstance(e.value, int)
+                ]
+                if any(c >= 500 for c in codes):
+                    findings.append(Finding(
+                        rel, sub.lineno, "weak-status-assert",
+                        f"可接受 5xx {sorted(codes)}；服务端错误会被判通过"))
+
+        # 类名不以 Test 开头（且非 unittest.TestCase）→ pytest 永不收集
+        for node in tree.body:
+            if not isinstance(node, ast.ClassDef) or node.name.startswith("Test"):
+                continue
+            methods = [
+                m for m in node.body
+                if isinstance(m, (ast.FunctionDef, ast.AsyncFunctionDef))
+                and m.name.startswith("test") and not _is_fixture(m)
+            ]
+            if not methods:
+                continue
+            bases = {_dotted(b).rsplit(".", 1)[-1] for b in node.bases}
+            if "TestCase" in bases:
+                continue  # unittest.TestCase 子类不受 python_classes 限制
+            findings.append(Finding(
+                rel, node.lineno, "class-not-test",
+                f"{node.name} 含 {len(methods)} 个 test_*，类名不以 Test 开头 → 永不收集"))
+
+        if strict and not has_marker and path.name != "conftest.py" and all_test_defs:
             findings.append(Finding(
                 rel, 0, "missing-marker", "模块级无 pytestmark"))
         if strict:

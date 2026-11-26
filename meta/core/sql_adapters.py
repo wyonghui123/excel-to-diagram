@@ -1259,7 +1259,13 @@ class SQLiteAdapter(SQLDataSource):
         return self._pool.get_stats()
 
     def get_write_queue_stats(self) -> Dict[str, Any]:
-        """获取写队列统计信息 ([DECORATIVE] v3.13: 池唯一路径)"""
+        """获取写队列统计信息 ([DECORATIVE] v3.13: 池唯一路径)
+
+        DISABLE_WRITE_QUEUE=1 时 _write_queue 为 None，须返回空统计而非抛
+        AttributeError（否则 /api/v1/system/database/metrics 直接 500）。
+        """
+        if self._write_queue is None:
+            return {"depth": 0, "pending": 0}
         return self._write_queue.get_stats()
 
     def health_check(self) -> Dict[str, Any]:

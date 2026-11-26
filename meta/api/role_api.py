@@ -260,7 +260,7 @@ def assign_role_to_users(role_id):
 
         results = []
         for user_id in user_ids:
-            success = _get_perm_service().assign_role(user_id, role_id)
+            success = _get_perm_service().assign_permission_set(user_id, role_id)
             results.append({'user_id': user_id, 'success': success})
 
         success_count = sum(1 for r in results if r.get('success'))
@@ -299,7 +299,7 @@ def remove_user_from_role(role_id, user_id):
         if not role:
             return error_response('角色不存在，请检查后重试', status=404)
 
-        success = _get_perm_service().remove_role(user_id, role_id)
+        success = _get_perm_service().remove_permission_set(user_id, role_id)
 
         if success:
             return ok_message(

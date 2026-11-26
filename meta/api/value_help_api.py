@@ -101,6 +101,9 @@ def search_value_help(source_type, source_id):
             user_context=user_context,
         )
         return ok(result)
+    except ValueError as e:
+        # 入参非法（如未知过滤字段）→ 400，而不是 500 + SQL 错误详情
+        return jsonify({"success": False, "error": str(e)}), 400
     except Exception as e:
         return jsonify({"success": False, "error": str(e)}), 500
 

@@ -95,7 +95,7 @@ class TestAssociationV1Endpoints:
         if not uid:
             pytest.skip("用户创建失败，跳过测试")
         resp = self.client.get(f'/api/v2/bo/user/{uid}/associations/groups', headers=self.h)
-        assert resp.status_code in [200, 400, 401, 404, 500]
+        assert resp.status_code in [200, 400, 401, 404]
 
     def test_create_association_v1_missing_target_id(self):
         """POST /{type}/{id}/associations/{assoc} — 缺少 target_id 返回 400"""
@@ -104,7 +104,7 @@ class TestAssociationV1Endpoints:
             pytest.skip("用户创建失败，跳过测试")
         resp = self.client.post(f'/api/v2/bo/user/{uid}/associations/groups',
             data=json.dumps({}), headers=self.h)
-        assert resp.status_code in [400, 401, 500]
+        assert resp.status_code in [400, 401]
 
     def test_create_association_v1_invalid_target_id(self):
         """POST /{type}/{id}/associations/{assoc} — 无效 target_id 返回 400"""
@@ -114,7 +114,7 @@ class TestAssociationV1Endpoints:
         resp = self.client.post(f'/api/v2/bo/user/{uid}/associations/groups',
             data=json.dumps({'target_id': 999999}),
             headers=self.h)
-        assert resp.status_code in [400, 401, 404, 500]
+        assert resp.status_code in [400, 401, 404]
 
     def test_delete_association_v1_missing_target_id(self):
         """DELETE /{type}/{id}/associations/{assoc} — 缺少 target_id 返回 400"""
@@ -124,7 +124,7 @@ class TestAssociationV1Endpoints:
         resp = self.client.delete(
             f'/api/v2/bo/user/{uid}/associations/groups',
             headers=self.h)
-        assert resp.status_code in [400, 401, 500]
+        assert resp.status_code in [400, 401]
 
 
 class TestAssociationV2Query:
@@ -166,7 +166,7 @@ class TestAssociationV2Query:
         if not uid:
             pytest.skip("用户创建失败，跳过测试")
         resp = self.client.get(f'/api/v2/bo/user/{uid}/$associations/groups', headers=self.h)
-        assert resp.status_code in [200, 400, 401, 404, 500]
+        assert resp.status_code in [200, 400, 401, 404]
 
     def test_query_associations_v2_with_pagination(self):
         """GET /{type}/{id}/$associations/{assoc}?page=1&page_size=10 — 支持分页"""
@@ -176,7 +176,7 @@ class TestAssociationV2Query:
         resp = self.client.get(
             f'/api/v2/bo/user/{uid}/$associations/groups?page=1&page_size=20',
             headers=self.h)
-        assert resp.status_code in [200, 400, 401, 404, 500]
+        assert resp.status_code in [200, 400, 401, 404]
 
     def test_query_associations_v2_with_search(self):
         """GET /{type}/{id}/$associations/{assoc}?search=xxx — 支持搜索"""
@@ -186,7 +186,7 @@ class TestAssociationV2Query:
         resp = self.client.get(
             f'/api/v2/bo/user/{uid}/$associations/groups?search=test',
             headers=self.h)
-        assert resp.status_code in [200, 400, 401, 404, 500]
+        assert resp.status_code in [200, 400, 401, 404]
 
     def test_count_associations_v2_returns_200(self):
         """GET /{type}/{id}/$associations/{assoc}/count — 返回关联数量"""
@@ -194,7 +194,7 @@ class TestAssociationV2Query:
         if not uid:
             pytest.skip("用户创建失败，跳过测试")
         resp = self.client.get(f'/api/v2/bo/user/{uid}/$associations/groups/count', headers=self.h)
-        assert resp.status_code in [200, 400, 401, 404, 500]
+        assert resp.status_code in [200, 400, 401, 404]
         if resp.status_code == 200:
             r = json.loads(resp.data)
             assert r.get('success') is True
@@ -214,7 +214,7 @@ class TestAssociationV2Query:
         if not uid:
             pytest.skip("用户创建失败，跳过测试")
         resp = self.client.get(f'/api/v2/bo/user/{uid}/$associations/nonexistent_assoc', headers=self.h)
-        assert resp.status_code in [200, 400, 401, 404, 500], \
+        assert resp.status_code in [200, 400, 401, 404], \
             f"预期状态码[200,400,404,500]，实际{resp.status_code}"
 
 
@@ -271,7 +271,7 @@ class TestAssociationV2Assign:
             f'/api/v2/bo/user/{uid}/$associations/groups/assign',
             data=json.dumps({}),
             headers=self.h)
-        assert resp.status_code in [400, 401, 500]
+        assert resp.status_code in [400, 401]
         r = json.loads(resp.data)
         assert r.get('success') is False
         assert 'target_id' in r.get('message', '')
@@ -285,7 +285,7 @@ class TestAssociationV2Assign:
             f'/api/v2/bo/user/{uid}/$associations/groups/assign',
             data=json.dumps({'target_id': 999999}),
             headers=self.h)
-        assert resp.status_code in [400, 401, 404, 500]
+        assert resp.status_code in [400, 401, 404]
 
     def test_assign_returns_204_on_success(self):
         """POST /{type}/{id}/$associations/{assoc}/assign — 成功返回 204"""
@@ -297,7 +297,7 @@ class TestAssociationV2Assign:
             f'/api/v2/bo/user/{uid}/$associations/groups/assign',
             data=json.dumps({'target_id': gid}),
             headers=self.h)
-        assert resp.status_code in [204, 400, 401, 404, 500]
+        assert resp.status_code in [204, 400, 401, 404]
 
     def test_assign_duplicate_returns_error(self):
         """POST /{type}/{id}/$associations/{assoc}/assign — 重复分配返回错误"""
@@ -313,7 +313,7 @@ class TestAssociationV2Assign:
             f'/api/v2/bo/user/{uid}/$associations/groups/assign',
             data=json.dumps({'target_id': gid}),
             headers=self.h)
-        assert resp.status_code in [204, 400, 401, 404, 409, 500]
+        assert resp.status_code in [204, 400, 401, 404, 409]
 
 
 class TestAssociationV2Unassign:
@@ -369,7 +369,7 @@ class TestAssociationV2Unassign:
             f'/api/v2/bo/user/{uid}/$associations/groups/unassign',
             data=json.dumps({}),
             headers=self.h)
-        assert resp.status_code in [400, 401, 500]
+        assert resp.status_code in [400, 401]
 
     def test_unassign_nonexistent_returns_error(self):
         """POST /{type}/{id}/$associations/{assoc}/unassign — 不存在的关联返回错误"""
@@ -381,7 +381,7 @@ class TestAssociationV2Unassign:
             f'/api/v2/bo/user/{uid}/$associations/groups/unassign',
             data=json.dumps({'target_id': gid}),
             headers=self.h)
-        assert resp.status_code in [204, 400, 401, 404, 500]
+        assert resp.status_code in [204, 400, 401, 404]
 
 
 class TestAssociationV2Batch:
@@ -426,7 +426,7 @@ class TestAssociationV2Batch:
             f'/api/v2/bo/user/{uid}/$associations/groups/batch_assign',
             data=json.dumps({}),
             headers=self.h)
-        assert resp.status_code in [400, 401, 500]
+        assert resp.status_code in [400, 401]
         r = json.loads(resp.data)
         assert r.get('success') is False
 
@@ -439,7 +439,7 @@ class TestAssociationV2Batch:
             f'/api/v2/bo/user/{uid}/$associations/groups/batch_assign',
             data=json.dumps({'target_ids': []}),
             headers=self.h)
-        assert resp.status_code in [200, 400, 401, 500]
+        assert resp.status_code in [200, 400, 401]
 
     def test_batch_assign_invalid_ids(self):
         """POST /{type}/{id}/$associations/{assoc}/batch_assign — 无效 ID 返回错误"""
@@ -450,7 +450,7 @@ class TestAssociationV2Batch:
             f'/api/v2/bo/user/{uid}/$associations/groups/batch_assign',
             data=json.dumps({'target_ids': [999999, 999998]}),
             headers=self.h)
-        assert resp.status_code in [200, 400, 401, 404, 500]
+        assert resp.status_code in [200, 400, 401, 404]
 
     def test_batch_unassign_missing_target_ids(self):
         """POST /{type}/{id}/$associations/{assoc}/batch_unassign — 缺少 target_ids 返回 400"""
@@ -461,7 +461,7 @@ class TestAssociationV2Batch:
             f'/api/v2/bo/user/{uid}/$associations/groups/batch_unassign',
             data=json.dumps({}),
             headers=self.h)
-        assert resp.status_code in [400, 401, 500]
+        assert resp.status_code in [400, 401]
 
     def test_batch_query_missing_source_ids(self):
         """POST /{type}/$associations/{assoc}/batch-query — 缺少 source_ids 返回空列表"""
@@ -472,7 +472,7 @@ class TestAssociationV2Batch:
             f'/api/v2/bo/user/$associations/groups/batch-query',
             data=json.dumps({}),
             headers=self.h)
-        assert resp.status_code in [200, 400, 401, 500]
+        assert resp.status_code in [200, 400, 401]
         if resp.status_code == 200:
             r = json.loads(resp.data)
             assert r.get('success') is True
@@ -489,7 +489,7 @@ class TestAssociationV2Batch:
             f'/api/v2/bo/user/$associations/groups/batch-query',
             data=json.dumps({'source_ids': [uid]}),
             headers=self.h)
-        assert resp.status_code in [200, 400, 401, 500]
+        assert resp.status_code in [200, 400, 401]
         if resp.status_code == 200:
             r = json.loads(resp.data)
             assert r.get('success') is True
@@ -559,6 +559,6 @@ class TestAssociationResponseFormat:
             f'/api/v2/bo/user/{uid}/$associations/groups/assign',
             data=json.dumps({}),
             headers=self.h)
-        assert resp.status_code in [400, 401, 500]
+        assert resp.status_code in [400, 401]
         r = json.loads(resp.data)
         assert 'message' in r

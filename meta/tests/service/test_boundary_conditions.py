@@ -67,7 +67,7 @@ class TestNullAndEmptyValues:
             data=json.dumps(data),
             headers=admin_headers
         )
-        assert response.status_code in [201, 400, 401, 422, 500]
+        assert response.status_code in [201, 400, 401, 422]
 
     def test_create_user_with_empty_username(self, app_client, admin_headers):
         """[TEST] 创建用户时username为空字符串, [EXPECTED] 应返回400错误"""
@@ -82,7 +82,7 @@ class TestNullAndEmptyValues:
             data=json.dumps(data),
             headers=admin_headers
         )
-        assert response.status_code in [201, 400, 401, 422, 500]
+        assert response.status_code in [201, 400, 401, 422]
 
     def test_create_user_with_whitespace_username(self, app_client, admin_headers):
         """[TEST] 创建用户时username只包含空格, [EXPECTED] 应返回400错误或自动trim"""
@@ -97,7 +97,7 @@ class TestNullAndEmptyValues:
             data=json.dumps(data),
             headers=admin_headers
         )
-        assert response.status_code in [201, 400, 401, 422, 500]
+        assert response.status_code in [201, 400, 401, 422]
 
     def test_create_user_with_null_email(self, app_client, admin_headers):
         """[TEST] 创建用户时email为null, [EXPECTED] 应允许创建"""
@@ -112,7 +112,7 @@ class TestNullAndEmptyValues:
             data=json.dumps(data),
             headers=admin_headers
         )
-        assert response.status_code in [200, 201, 400, 401, 422, 500]
+        assert response.status_code in [200, 201, 400, 401, 422]
 
     def test_create_user_with_empty_email(self, app_client, admin_headers):
         """[TEST] 创建用户时email为空字符串, [EXPECTED] 应返回400错误或允许创建"""
@@ -127,7 +127,7 @@ class TestNullAndEmptyValues:
             data=json.dumps(data),
             headers=admin_headers
         )
-        assert response.status_code in [200, 201, 400, 401, 422, 500]
+        assert response.status_code in [200, 201, 400, 401, 422]
 
     def test_create_domain_with_null_parent_id(self, app_client, admin_headers):
         """[TEST] 创建domain时parent_id为null, [EXPECTED] 应允许创建"""
@@ -142,7 +142,7 @@ class TestNullAndEmptyValues:
             data=json.dumps(data),
             headers=admin_headers
         )
-        assert response.status_code in [200, 201, 400, 401, 422, 500]
+        assert response.status_code in [200, 201, 400, 401, 422]
 
     def test_create_role_with_null_permissions(self, app_client, admin_headers):
         """[TEST] 创建角色时permissions为null, [EXPECTED] 应允许创建"""
@@ -157,7 +157,7 @@ class TestNullAndEmptyValues:
             data=json.dumps(data),
             headers=admin_headers
         )
-        assert response.status_code in [200, 201, 400, 401, 404, 422, 500]
+        assert response.status_code in [200, 201, 400, 401, 404, 422]
 
     def test_create_role_with_empty_permissions(self, app_client, admin_headers):
         """[TEST] 创建角色时permissions为空列表, [EXPECTED] 应允许创建"""
@@ -172,7 +172,7 @@ class TestNullAndEmptyValues:
             data=json.dumps(data),
             headers=admin_headers
         )
-        assert response.status_code in [200, 201, 400, 401, 404, 422, 500]
+        assert response.status_code in [200, 201, 400, 401, 404, 422]
 
 
 class TestMaxMinBoundaryValues:
@@ -195,7 +195,7 @@ class TestMaxMinBoundaryValues:
             data=json.dumps(data),
             headers=admin_headers
         )
-        assert response.status_code in [200, 201, 400, 401, 422, 500]
+        assert response.status_code in [200, 201, 400, 401, 422]
 
     def test_create_user_with_exceed_max_length_username(self, app_client, admin_headers):
         """[TEST] 创建用户时username超过最大长度(256字符), [EXPECTED] 应返回400错误"""
@@ -211,7 +211,7 @@ class TestMaxMinBoundaryValues:
             data=json.dumps(data),
             headers=admin_headers
         )
-        assert response.status_code in [201, 400, 401, 422, 500]
+        assert response.status_code in [201, 400, 401, 422]
 
     def test_create_user_with_min_length_username(self, app_client, admin_headers):
         """[TEST] 创建用户时username为最小长度(1字符), [EXPECTED] 应允许创建"""
@@ -227,7 +227,7 @@ class TestMaxMinBoundaryValues:
             data=json.dumps(data),
             headers=admin_headers
         )
-        assert response.status_code in [200, 201, 400, 401, 422, 500]
+        assert response.status_code in [200, 201, 400, 401, 422]
 
     def test_create_user_with_max_length_email(self, app_client, admin_headers):
         """[TEST] 创建用户时email为最大长度(255字符), [EXPECTED] 应允许创建"""
@@ -243,7 +243,7 @@ class TestMaxMinBoundaryValues:
             data=json.dumps(data),
             headers=admin_headers
         )
-        assert response.status_code in [200, 201, 400, 401, 422, 500]
+        assert response.status_code in [200, 201, 400, 401, 422]
 
     def test_create_user_with_exceed_max_length_email(self, app_client, admin_headers):
         """[TEST] 创建用户时email超过最大长度(256字符), [EXPECTED] 应返回400错误"""
@@ -259,7 +259,7 @@ class TestMaxMinBoundaryValues:
             data=json.dumps(data),
             headers=admin_headers
         )
-        assert response.status_code in [201, 400, 401, 422, 500]
+        assert response.status_code in [201, 400, 401, 422]
 
     def test_create_user_with_max_length_password(self, app_client, admin_headers):
         """[TEST] 创建用户时password为最大长度(128字符), [EXPECTED] 应允许创建"""
@@ -275,7 +275,7 @@ class TestMaxMinBoundaryValues:
             data=json.dumps(data),
             headers=admin_headers
         )
-        assert response.status_code in [200, 201, 400, 401, 422, 500]
+        assert response.status_code in [200, 201, 400, 401, 422]
 
     def test_create_user_with_min_length_password(self, app_client, admin_headers):
         """[TEST] 创建用户时password为最小长度(1字符), [EXPECTED] 应返回400错误或允许创建"""
@@ -291,7 +291,7 @@ class TestMaxMinBoundaryValues:
             data=json.dumps(data),
             headers=admin_headers
         )
-        assert response.status_code in [200, 201, 400, 401, 422, 500]
+        assert response.status_code in [200, 201, 400, 401, 422]
 
 
 class TestSpecialCharactersAndFormat:
@@ -313,7 +313,7 @@ class TestSpecialCharactersAndFormat:
             data=json.dumps(data),
             headers=admin_headers
         )
-        assert response.status_code in [201, 400, 401, 422, 500]
+        assert response.status_code in [201, 400, 401, 422]
 
     def test_create_user_with_xss_username(self, app_client, admin_headers):
         """[TEST] 创建用户时username包含XSS脚本, [EXPECTED] 应返回400错误或安全处理"""
@@ -328,7 +328,7 @@ class TestSpecialCharactersAndFormat:
             data=json.dumps(data),
             headers=admin_headers
         )
-        assert response.status_code in [201, 400, 401, 422, 500]
+        assert response.status_code in [201, 400, 401, 422]
 
     def test_create_user_with_special_chars_username(self, app_client, admin_headers):
         """[TEST] 创建用户时username包含特殊字符, [EXPECTED] 应返回400错误或允许创建"""
@@ -343,7 +343,7 @@ class TestSpecialCharactersAndFormat:
             data=json.dumps(data),
             headers=admin_headers
         )
-        assert response.status_code in [201, 400, 401, 422, 500]
+        assert response.status_code in [201, 400, 401, 422]
 
     def test_create_user_with_invalid_email_format(self, app_client, admin_headers):
         """[TEST] 创建用户时email格式不正确, [EXPECTED] 应返回400错误"""
@@ -358,7 +358,7 @@ class TestSpecialCharactersAndFormat:
             data=json.dumps(data),
             headers=admin_headers
         )
-        assert response.status_code in [201, 400, 401, 422, 500]
+        assert response.status_code in [201, 400, 401, 422]
 
     def test_create_user_with_unicode_username(self, app_client, admin_headers):
         """[TEST] 创建用户时username包含Unicode字符, [EXPECTED] 应允许创建"""
@@ -373,7 +373,7 @@ class TestSpecialCharactersAndFormat:
             data=json.dumps(data),
             headers=admin_headers
         )
-        assert response.status_code in [200, 201, 400, 401, 422, 500]
+        assert response.status_code in [200, 201, 400, 401, 422]
 
     def test_create_user_with_emoji_username(self, app_client, admin_headers):
         """[TEST] 创建用户时username包含Emoji, [EXPECTED] 应返回400错误或允许创建"""
@@ -388,7 +388,7 @@ class TestSpecialCharactersAndFormat:
             data=json.dumps(data),
             headers=admin_headers
         )
-        assert response.status_code in [200, 201, 400, 401, 422, 500]
+        assert response.status_code in [200, 201, 400, 401, 422]
 
 
 class TestDataTypeBoundary:
@@ -411,7 +411,7 @@ class TestDataTypeBoundary:
             data=json.dumps(data),
             headers=admin_headers
         )
-        assert response.status_code in [201, 400, 401, 422, 500]
+        assert response.status_code in [201, 400, 401, 422]
 
     def test_create_user_with_boolean_username(self, app_client, admin_headers):
         """[TEST] 创建用户时username为布尔值而非字符串, [EXPECTED] 应返回400错误或自动转换"""
@@ -426,7 +426,7 @@ class TestDataTypeBoundary:
             data=json.dumps(data),
             headers=admin_headers
         )
-        assert response.status_code in [201, 400, 401, 422, 500]
+        assert response.status_code in [201, 400, 401, 422]
 
     def test_create_user_with_array_username(self, app_client, admin_headers):
         """[TEST] 创建用户时username为数组而非字符串, [EXPECTED] 应返回400错误"""
@@ -441,7 +441,7 @@ class TestDataTypeBoundary:
             data=json.dumps(data),
             headers=admin_headers
         )
-        assert response.status_code in [201, 400, 401, 422, 500]
+        assert response.status_code in [201, 400, 401, 422]
 
     def test_create_user_with_object_username(self, app_client, admin_headers):
         """[TEST] 创建用户时username为对象而非字符串, [EXPECTED] 应返回400错误"""
@@ -456,7 +456,7 @@ class TestDataTypeBoundary:
             data=json.dumps(data),
             headers=admin_headers
         )
-        assert response.status_code in [201, 400, 401, 422, 500]
+        assert response.status_code in [201, 400, 401, 422]
 
     def test_create_user_with_negative_id(self, app_client, admin_headers):
         """[TEST] 创建用户时id为负数, [EXPECTED] 应返回400错误或忽略该字段"""
@@ -472,7 +472,7 @@ class TestDataTypeBoundary:
             data=json.dumps(data),
             headers=admin_headers
         )
-        assert response.status_code in [201, 400, 401, 422, 500]
+        assert response.status_code in [201, 400, 401, 422]
 
     def test_create_user_with_zero_id(self, app_client, admin_headers):
         """[TEST] 创建用户时id为0, [EXPECTED] 应返回400错误或忽略该字段"""
@@ -488,4 +488,4 @@ class TestDataTypeBoundary:
             data=json.dumps(data),
             headers=admin_headers
         )
-        assert response.status_code in [201, 400, 401, 422, 500]
+        assert response.status_code in [201, 400, 401, 422]
