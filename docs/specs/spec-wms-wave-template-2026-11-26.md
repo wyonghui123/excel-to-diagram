@@ -1,0 +1,315 @@
+# WMS 波次模板（wave_template）细化规格
+
+> 依据：`spec-wms-work-execution-impl-2026-11-23.md` §2.5 / §9 分期、任务册 `tasks-wms-work-execution-2026-11-25.md` A6/A11、`spec-wms-work-execution-d1-d6-2026-11-26.md` P3-5。
+> 状态：**P2 细化（仅文档）**。本规格只细化对象与口径，**不建表、不写码、不产生迁移**；P2 启动前再落地。
+> 铁律沿用：不手改 `generated_schema.sql` / `.schema_version.json`；DDL 只走 `sync_schema --generate`；测试唯一入口 `python d:\filework\test.py`。
+
+---
+
+## 0. 结论摘要（TL;DR）
+
+1. `wave_template` 是**独立对象**，**不复用 `task_template`**（两者语义、生命周期、字段完全不同，见 §7）。
+2. 模板分**两段用途**：选单段（生成 `wave_line`，用一次）与执行段（`allocate` 用）。执行段参数在 `wave` 创建时**快照**到 `wave` 自身字段，发布后只读；`wave_template_id` 仅作来源溯源（弱引用）。
+3. **保质期窗口**（`min_remaining_shelf_life_days`）落在 `wave_template`，是 P3-5 关联项；P2 落地字段，P3 启用（依赖 p7 效期主数据）。
+4. P1 的 A6「`wave` 零 `wave_template_id` 残留」**不变**：P2 建对象时才回填该弱引用，且不再是悬空引用。
+5. 本阶段无 DDL 约束，`wave_template` 表、`wave` 快照列均**留待 P2**，不现在建。
+
+---
+
+## 1. 背景与边界
+
+### 1.1 现状（P1 已交付）
+
+- `wave`（`meta/schemas/wave.yaml`）现有：`wave_no / status / strategy_sequence_id / planned_start_at / released_at / closed_at / org_id / remark`，**无 `wave_template_id`**（A6 零残留，已核查 `meta/` 0 处、`docs/` 仅 P2 说明）。
+- `wave_line`（`meta/schemas/wave_line.yaml`）现有：`wave_id / line_no / demand_object_type / demand_object_id / demand_line_id / item_id / qty_requested`。
+- `WaveAllocationService.allocate_wave`（`meta/services/wave_allocation_service.py`）现从 payload 取 `policy ∈ {fefo, fifo, lifo}`（默认 `fefo`），**不读 `wave.strategy_sequence_id`**；`to_location_id` 缺省派生暂存位。
+
+### 1.2 边界
+
+| 项 | 口径 |
+|---|---|
+| 归期 | P2（任务册 A6「波次模板归 P2；届时独立 `wave_template` 对象」） |
+| 对象独立性 | 新建 `wave_template`，**不复用 `task_template`** |
+| 归属维度 | `org_id`（与 `wave.org_id` 一致）；**不放 `warehouse_id`**——作业层按 org 维度启用（M6 控制参数维度 = `org_id`），仓由库位父链派生 |
+| 策略表 | **不建**策略表 / 规则引擎；分配算法内建 `fefo/fifo/lifo` + `prefer_full_hu/clear_location`（研究 §2.3 结论） |
+| 与 `strategy_sequence_id` 分工 | `wave.strategy_sequence_id`（弱引用主数据册，P1 未建）= **去哪找**（存储类型/库位搜索序列）；`wave_template.allocation_mode` = **先取哪个批次**（排序）。二者互补，不合并 |
+
+---
+
+## 2. 对象定义 `wave_template`（P2）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | integer | 是 | 技术主键 |
+| `code` | string(40) | 是 | 模板编码，唯一 |
+| `name` | string(120) | 是 | 模板名称 |
+| `org_id` | integer | 是 | 组织域（模板归属，同 `wave.org_id` 口径） |
+| `status` | string(20) | 是 | 模板生命周期 `draft / active / inactive`（非波次状态） |
+| `selection_rule_json` | json | 否 | 选单条件：`planning_horizon_hours` / `max_lines` + 过滤维度（`demand_object_type` / `route` / `carrier` / `priority` / `item_id`）。**仅选单段用**，物化 `wave_line` 后不再读 |
+| `allocation_mode` | string(20) | 是 | 分配**排序**（= Fusion Allocation Method / B1 `policy`）`fefo / fifo / lifo`，默认 `fefo`；LEFO/数量/库位排序留 P3 |
+| `prefer_full_hu` | bool | 是 | 整托优先，默认 `false` |
+| `clear_location` | bool | 是 | 清空库位优先，默认 `false` |
+| `min_remaining_shelf_life_days` | integer | 否 | 波次级最小剩余保质期（天）；`0/空` = 不限制。**P3 启用**（§4） |
+| `task_split_rule_json` | json | 否 | 切任务规则：`pick_mode ∈ {discrete, batch, cluster, zone}` + `max_lines / max_qty / max_weight / max_volume`（Break By）+ 可选 `destination_zone / create_held`。决定 `wave_line → task` 分组粒度 |
+| `remark` | string(255) | 否 | 备注 |
+| `created_at / updated_at` | datetime | 是/否 | 审计 |
+
+**索引**：`uq_wave_templates_code (code)` 唯一；`idx_wave_templates_org_status (org_id, status)`。
+
+**权限**（沿用 A9/M5 口径，单段式 `{bo}:{action}`）：`wave_template:read / create / update / delete / activate`；`import_export.auto_crud: false`（配置对象，禁业务用户直改，同 `task_kind_profile`）。
+
+**枚举**：`wave_template_status` = `draft / active / inactive`。
+
+---
+
+## 3. `wave` ↔ `wave_template` 关系（模板 → 实例快照）
+
+### 3.1 关系基数
+
+`wave_template 1 ── n wave`（一个模板生成多个波次实例），弱引用（`wave.wave_template_id`，非外键级联）。
+
+### 3.2 快照原则（发布后只读的核心）
+
+模板参数分两段落地到 `wave`，**均在波次创建时物化**，此后模板编辑不影响已创建波次：
+
+| 模板字段 | 落地到 `wave` 的方式 |
+|---|---|
+| `selection_rule_json` | **一次性**：生成 `wave_line` 时消费，不落 `wave` 字段（`wave_line` 已物化来源行） |
+| `allocation_mode` | **快照**：`wave.allocation_mode`（新增，P2） |
+| `prefer_full_hu` / `clear_location` | **快照**：`wave.prefer_full_hu` / `wave.clear_location`（新增，P2） |
+| `min_remaining_shelf_life_days` | **快照**：`wave.min_remaining_shelf_life_days`（新增，P2，P3 启用） |
+| `task_split_rule_json` | **快照**：`wave.task_split_rule_json`（新增，P2） |
+| —（来源溯源） | `wave.wave_template_id`（新增，P2，弱引用） |
+
+### 3.3 P2 对 `wave` 的增量（A6/A11 的后续）
+
+- P2 建 `wave_template` 对象时，`wave` **新增** `wave_template_id` + 上述 5 个快照列（`allocation_mode / prefer_full_hu / clear_location / min_remaining_shelf_life_days / task_split_rule_json`）。
+- 这些快照列**发布后只读**（同 `wave_line.qty_requested` 拆分决策、`warehouse_task` 快照口径 W-06）。
+- **P1 不受影响**：A6「P1 `wave` 零 `wave_template_id` 残留」持续成立，直到 P2 建对象时才回填弱引用（届时不再是悬空 value_help）。
+
+### 3.4 与 `strategy_sequence_id` 的关系（澄清）
+
+- `wave.strategy_sequence_id` 已存在，语义 = 分配策略序列（弱引用主数据册对象，P1 未建，未建时按 FIFO/FEFO 兜底）。
+- `wave_template` **不承载** `strategy_sequence_id`（那是搜索序列，属主数据册）；模板只承载排序算法 `allocation_mode`。
+- 二者在 `allocate` 时的协作：`strategy_sequence_id` 决定候选库位范围 → `allocation_mode` 决定范围内批次排序 → `prefer_full_hu/clear_location/min_remaining_shelf_life_days` 决定过滤与优先。
+
+---
+
+## 4. 保质期窗口（P3-5 关联）
+
+### 4.1 定位
+
+D1-D6 spec P3-5 已登记「波次保质期窗口（随 `wave_template`）」。本规格确认其落点与口径：
+
+- **字段**：`wave_template.min_remaining_shelf_life_days`（波次级最小剩余保质期，天），`>= 0`，`0/空` = 不限制。
+- **语义**：分配时排除 `batch.expiry_date < date(now) + N days` 的批次（`expiry_date` 为 NULL 视为不满足），满足「客户最低剩余期」的 FEFO 诉求（研究 §2.3「剩余保质期」排序键）。
+- **与物料级效期的分工**：`items.min_remaining_shelf_life_days`（p7-shelf-life-expiry-model）是**物料级出库校验**；本字段是**波次级分配过滤窗口**，可覆盖/独立于物料级。冲突时取更严（`max(波次窗口, 物料窗口)`）。
+
+### 4.2 启用位次
+
+| 期 | 动作 |
+|---|---|
+| P2 | `wave_template` 落 `min_remaining_shelf_life_days` 字段 + 快照到 `wave`（结构就绪） |
+| P3 | 分配服务在 `_candidate_balances` 增加该窗口过滤（依赖 p7 效期主数据：`items.shelf_life_days` / `batch.expiry_date` 推导） |
+
+**P3 前**该字段恒为空/0，分配行为与现状一致（无窗口过滤）。
+
+---
+
+## 5. 分配排序与任务拆分（对齐 Fusion 四段）
+
+Oracle Fusion 官方「四段」= Wave Search Template → Allocation Mode（UOM 序列）→ Task Creation Template → Allocation Method（排序），详见 [research-wave-template-vendors-2026-11-26.md](file:///d:/filework/excel-to-diagram/docs/specs/research-wave-template-vendors-2026-11-26.md)。我们按 B1 现状映射（选单段物化为 `wave_line`，`wave` 不存 UOM 序列）：
+
+| Fusion 段 | 本规格落点 | 取值 |
+|---|---|---|
+| Allocation Method（排序） | `allocation_mode`（= B1 `policy`） | `fefo / fifo / lifo`（LEFO/数量/库位留 P3） |
+| Allocation Mode（UOM 序列 + 区域） | B1 固定 `items.base_uom`（单值序列）；区域过滤由 `strategy_sequence_id` 承担 | P2 单值，P3 多级可选 |
+| Task Creation Template（切任务 + 拆分阈值） | `task_split_rule_json` | `pick_mode + max_lines/max_qty/max_weight/max_volume + destination_zone/create_held`（可选） |
+| Wave Search Template（选单） | `selection_rule_json` | §2 字段（`planning_horizon_hours/max_lines` + 过滤维度），物化后不再读 |
+
+**校验（模板级，P2 实现时）**：`allocation_mode` 命中 `POLICIES = ('fefo','fifo','lifo')`（与 `wave_allocation_service.POLICIES` 一致）；`task_split_rule_json.pick_mode` 命中白名单；分配 UOM 与任务类型 UOM 匹配（`uom_id = items.base_uom` 已由 B1 固定，P2 只需断言 `wave_line.item_id` 的 `base_uom` 与模板声明一致，无换算）。
+
+---
+
+## 6. 发布后只读口径
+
+| 对象 | 只读范围 | 依据 |
+|---|---|---|
+| `wave_template` | `status=active` 后字段只读；变更走「复制新模板 + 停用旧模板」 | 配置对象治理（同 `task_kind_profile`） |
+| `wave` 快照列 | 创建时写入，`release` 后只读；模板后续编辑不回溯 | W-06 / `qty_requested` 同口径 |
+| `wave_line` | `qty_requested` 发布后只读（已 P1 落地） | §2.5 |
+
+**约束**：`wave` 创建后可换模板前必须先取消（`draft`），`released` 后禁改 `wave_template_id` 与快照列。
+
+---
+
+## 7. 与 `task_template` 的边界（不复用）
+
+| 维度 | `task_template`（已有） | `wave_template`（P2 新建） |
+|---|---|---|
+| 语义 | 工作流**节点模板**（审批/自动化任务的步骤定义） | 波次**选单/分配/切任务**配置 |
+| 字段 | `workflow_id / node_id / step_number / executor_* / timeout_seconds` | `selection_rule_json / allocation_mode / task_split_rule_json / 保质期窗口` |
+| 生命周期 | 随工作流版本 | `draft/active/inactive` 配置态 |
+| 复用 | — | **不复用**（字段零交集，强扭会导致 `wave` 语义污染与悬空 executor 字段） |
+
+---
+
+## 8. 迁移位次与验收（P2）
+
+### 8.1 位次
+
+1. P2 启动前：按本 spec 细化 `wave_template` + `wave` 增量字段的 DDL 草案，走 `sync_schema --generate`（非手改）。
+2. 新建 `meta/schemas/wave_template.yaml`；`wave.yaml` 增量 6 列（`wave_template_id` + 5 快照）。
+3. 分配服务改读 `wave.allocation_mode` 等快照（缺省回退 `fefo`，兼容无模板波次）。
+
+### 8.2 验收（P2 落地时，本阶段不跑）
+
+- `wave_template` 表结构 + 唯一键 + 枚举 `wave_template_status` 齐全。
+- `wave` 增量快照列 `release` 后只读；换模板需 `draft`。
+- 模板编辑不回溯源已发布波次（快照隔离单测）。
+- `allocation_mode ∈ POLICIES` 校验；`prefer_full_hu/clear_location` 参与候选排序。
+- P3：`min_remaining_shelf_life_days` 过滤生效；`expiry_date NULL` 视为不满足。
+- `Grep wave_template`（`meta/`）仅本对象声明引用，无悬空 value_help；schema_lint 0 违规。
+
+---
+
+## 9. 实现方案（P2 落地蓝图）
+
+> 展开 §8 的三步为可执行的落地蓝图。本阶段仍**只出方案、不建表不写码**；P2 立项后按本节逐条落地。
+
+### 9.1 迁移位次（当前 max `v381`，`wave_template` 自 `v382` 起）
+
+| 迁移 | 内容 | 依赖 |
+|---|---|---|
+| `v382__wave_template.py` | 建 `wave_templates` 表 + 枚举 `wave_template_status`（`draft/active/inactive`）+ 唯一索引 `uq_wave_templates_code` + `idx_wave_templates_org_status` | 无 |
+| `v383__wave_template_snapshot.py` | `waves` 增 6 列：`wave_template_id`（弱引用）+ `allocation_mode` + `prefer_full_hu` + `clear_location` + `min_remaining_shelf_life_days` + `task_split_rule_json` | v382 |
+
+**顺序**：先建模板表（v382）再回填 `wave` 快照列（v383）；`wave_template_id` 建外键前不设 `value_help` 目标（避免悬空），仅 `type: integer` 弱引用 + 注释。
+
+### 9.2 DDL 草案
+
+**`meta/schemas/wave_template.yaml` 字段骨架**（新建，P2）：
+
+```yaml
+id: wave_template
+table_name: wave_templates
+display_name_field: code
+aspects: [audit_aspect]
+# 配置对象：import_export.auto_crud: false（同 task_kind_profile，禁业务用户直改）
+fields:
+  - { id: code, type: string, max_length: 40, required: true, unique: true }          # 模板编码
+  - { id: name, type: string, max_length: 120, required: true }                       # 名称
+  - { id: org_id, type: integer, required: true }                                     # 组织域
+  - { id: status, type: string, default: draft, value_help: wave_template_status }    # draft/active/inactive
+  - { id: selection_rule_json, type: json, nullable: true }                           # 选单（见 §2）
+  - { id: allocation_mode, type: string, default: fefo }                              # 排序 fefo/fifo/lifo
+  - { id: prefer_full_hu, type: boolean, default: false }
+  - { id: clear_location, type: boolean, default: false }
+  - { id: min_remaining_shelf_life_days, type: integer, nullable: true }              # 保质期窗口（P3 启用）
+  - { id: task_split_rule_json, type: json, nullable: true }                          # 切任务（见 §2）
+  - { id: remark, type: string, max_length: 255, nullable: true }
+```
+
+**`wave.yaml` 增量列**（P2，v383）：
+
+| 列 | 类型 | 说明 |
+|---|---|---|
+| `wave_template_id` | integer nullable | 来源溯源弱引用；`draft` 可换，`released` 后只读 |
+| `allocation_mode` | string(20) default `fefo` | 排序快照（缺省回退 fefo 兼容无模板波次） |
+| `prefer_full_hu` | boolean default false | 快照 |
+| `clear_location` | boolean default false | 快照 |
+| `min_remaining_shelf_life_days` | integer nullable | 快照（P3 启用） |
+| `task_split_rule_json` | json nullable | 快照 |
+
+### 9.3 服务改动
+
+**新增 `WaveTemplateService`**（`meta/services/wave_template_service.py`，P2）：
+
+```python
+class WaveTemplateService:
+    def create_wave_from_template(self, template_id, org_id, actor=None) -> Dict:
+        # 1) 读模板，校验 status == 'active'
+        # 2) 按 selection_rule_json 选需求行（demand_object_type 白名单
+        #    + route/carrier/priority/item 过滤 → 未分配量 > 0 的需求行）
+        # 3) 建 wave：快照 allocation_mode/prefer_full_hu/clear_location/
+        #    min_remaining_shelf_life_days/task_split_rule_json + wave_template_id
+        # 4) 建 wave_line：demand_object_type/id/line + item_id + qty_requested（≤ 未分配量）
+        # 5) 同一事务提交；返回 wave_id + 生成行数
+```
+
+**改 `WaveAllocationService.allocate_wave`**（P2，仅 1 处读值改动）：
+
+```python
+# 现：policy = str(data.get('policy') or DEFAULT_POLICY)   # payload 驱动
+# 改：快照是唯一权威，移除 payload.policy 覆盖（见 §11 单一事实审视）
+wave = self._load_wave(wave_id)
+policy = str(wave.get('allocation_mode') or DEFAULT_POLICY)  # 缺省回退 fefo（兼容无模板）
+# P2 附加：prefer_full_hu / clear_location 传入 _candidate_balances / _order_clause
+# P3 附加：min_remaining_shelf_life_days 在 _candidate_balances 过滤
+#   WHERE bt.expiry_date >= date(now, '+' || N || ' days')（expiry NULL 视为不满足）
+```
+
+### 9.4 验收用例（P2 落地时，本阶段不跑）
+
+| 用例 | 断言 |
+|---|---|
+| 模板→波次快照隔离 | `active` 模板被编辑后，已 `released` 波次的快照列不变 |
+| 分配读快照 | 无 `payload.policy` 时按 `wave.allocation_mode` 排序；显式 `policy` 覆盖快照 |
+| 换模板门控 | `draft` 可换 `wave_template_id`；`released` 后换/改快照被拒 |
+| 枚举校验 | `allocation_mode` 非 `fefo/fifo/lifo` 拒；`pick_mode` 非白名单拒 |
+| 快照只读 | 新建波次默认 `fefo`（无模板时），不因模板缺省值而空 |
+| P3 保质期窗口 | `min_remaining_shelf_life_days=N` 时排除 `expiry_date < now+N` 的批次，`expiry NULL` 视为不满足 |
+
+### 9.5 不建/不写（P2 范围收敛）
+
+LEFO/数量/库位排序枚举、UOM 多级序列、自动/规则释放条件、`warehouse_id` 维度——均 **P3 候选**，P2 不落地（见研究文档 §5）。
+
+---
+
+## 10. 本阶段产出清单
+
+- [x] 本 spec（仅文档）：对象字段 / 模板→实例快照 / 保质期窗口 / 四段式分配与切任务 / 只读口径 / 与 `task_template` 边界 / 迁移位次 / 实现方案。
+- [x] 头部产品研究：[research-wave-template-vendors-2026-11-26.md](file:///d:/filework/excel-to-diagram/docs/specs/research-wave-template-vendors-2026-11-26.md)。
+- [x] 任务册 §14.10 / A6 登记本 spec 已产出。
+- **不建表、不写码、不 commit 代码**（本阶段，实现方案仅作 P2 蓝本）。
+
+---
+
+## 11. 单一事实审视
+
+> 按 impl spec §6「快照与派生必须显式声明」+ §12.2「事实所有者矩阵」口径，审 `wave_template` 引入后的双权威风险。结论先行：**快照模式合规，但 `payload.policy` 覆盖是第二权威，须废弃**。
+
+### 11.1 核心裁定：快照模式合规
+
+`wave` 增量 6 列是「创建时选择快照」，复用两个既有先例：W-06（`warehouse_task.qty/batch_id/stock_status`）与 §14 复核 #4（`wave_line.item_id` 拆分快照）。合规三条件：
+
+1. 显式声明为快照（本 spec §3.2 / §6 已声明）；
+2. `release` 后只读，不反查模板、不参与对账；
+3. 唯一权威 = `wave_template`（`status=active`）；`wave` 快照列是**副本**，模板编辑不回溯。
+
+**结论**：不构成第二事实。
+
+### 11.2 逐字段权威裁定表
+
+| 信息 | 唯一权威 | 副本/派生 | 双轨风险 | 裁定 |
+|---|---|---|---|---|
+| 排序算法 | `wave.allocation_mode`（快照，NOT NULL default fefo） | `wave_template.allocation_mode` 为配置源 | ⚠️ `payload.policy` 覆盖 = 第二权威 | **废弃 payload.policy**，快照唯一权威 |
+| 分配策略 | 分工：`strategy_sequence_id`=去哪找（搜索序列）；`allocation_mode`=先取哪个（排序） | 无 | ⚠️ 两字段易被当双轨 | 互补不合并，§3.4 已声明 |
+| 保质期窗口 | `wave_template.min_remaining_shelf_life_days`（配置）→ `wave` 快照 | `items.min_remaining_shelf_life_days`（物料级，作用域不同） | ⚠️ 三源同语义 | 波次级=分配过滤，物料级=出库校验；冲突取更严，不互为权威 |
+| 选单 | `wave_line`（物化结果） | `selection_rule_json` 消费一次不落 wave | 无 | 合规 |
+| 切任务规则 | `wave.task_split_rule_json`（快照） | 实际 task 是规则产物 | 无 | 规则≠结果，合规 |
+| 整托/清位 | `wave.prefer_full_hu / clear_location`（快照） | 无 | 无 | 合规 |
+| 模板/波次状态 | 各自对象 `status`（不同枚举、不同生命周期） | 无 | 无 | 语义不同，不冲突 |
+
+### 11.3 需回写主规格的 SOT 声明（3 条，P2 落地时补）
+
+| # | 声明 |
+|---|---|
+| SOT-新增 | 波次模板执行参数唯一权威 = `wave_template`（active）；`wave` 快照列 = 创建时选择快照，发布后只读、不反查、不对账 |
+| SOT-新增 | 波次分配策略分工：`strategy_sequence_id`（去哪找）与 `allocation_mode`（先取哪个）互补，不合并、不互为权威 |
+| SOT-新增 | 保质期窗口双作用域：波次级（分配过滤）vs 物料级（出库校验），冲突取更严，不互为权威 |
+
+### 11.4 落地修正
+
+- §9.3 `allocate_wave`：**移除 `payload.policy` 覆盖**，`policy = wave.allocation_mode`（NOT NULL，缺省 fefo）；保留 `POLICIES` 校验兜底。
+- 静态守卫（P2，对齐 §12.5 守卫）：`waves` 快照列出现非模板来源写入口 → 拒绝；`release` 后 UPDATE 快照列 → 拒绝。

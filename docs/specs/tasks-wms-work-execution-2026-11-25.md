@@ -154,6 +154,7 @@
 - [x] `meta/` 与 `docs/` 中 `wave_template` 只允许出现在「P2 留待」说明里，无 `value_help` / 声明引用（无悬空目标）—— 已核查：`meta/` 0 处，`docs/` 仅 P2 说明。
 - [x] 波次模板归 P2；届时独立 `wave_template` 对象，**不复用** `task_template`。
 - [x] A11「删除 `wave.wave_template_id`」与本条是同一处改动，**不另立任务**。
+- [x] **P2 细化已产出**（仅文档，不建表不写码）：见 [spec-wms-wave-template-2026-11-26.md](file:///d:/filework/excel-to-diagram/docs/specs/spec-wms-wave-template-2026-11-26.md)——对象字段 / 模板→实例快照 / 保质期窗口（P3-5）/ 三段式 / 与 `task_template` 边界 / 迁移位次。
 
 **验收**：`Grep wave_template`（`meta/` + `docs/`）0 处声明引用；schema_lint 的 value_help 目标存在性校验 0 违规。
 
@@ -212,7 +213,7 @@
 | A12 | 确认幂等键 | P1 | 随 A8 交付；confirm 必填 `client_token`，**直接作 `source_event_key`**，复用 `(source_event_key, source_line_id)` 唯一键，**不建幂等表**（§14.1-S1）；`load` / `unload` 同规则 | 同一 token 重试不产生第二条事务（AC-12） |
 | A13 | 盘点/检验回链 | P1 | 随 A8 交付；`wms_count → inventory_count_line`、`wms_inspection → inspection`；只用 `doc_ref`，不进 JSON（§13.3-4） | 缺回链的确认被拒 |
 | A14 | `task_dependency` | P2 | **并入 D6**，不另立；P1 只用 kind 规则 + `group_seq` | 见 D6 |
-| A15 | 菜单与权限 | P1.5 🟡 | 任务看板 / 波次 / 异常菜单 + 权限码；`task`、`task_kind_profile` 等 `skip_auto_menu` 对象手写菜单项。**已交付**：`init_menu_permissions` 新增顶层分组 `warehouse-execution`（仓储作业）+ 子菜单 `wave-list` / `task_exception-list`（含 `required_permissions`）；权限码沿用 `derive_object_permissions`（标准 CRUD + yaml `authorization.permissions`）。**待补**：任务看板需独立前端页（`task.yaml` `skip_generic_api: true`，通用列表不可用），页面就绪后再挂 `task-board` 菜单 | 菜单可见性随权限码开关 |
+| A15 | 菜单与权限 | P1.5 🟡 | 任务看板 / 波次 / 异常菜单 + 权限码；`task`、`task_kind_profile` 等 `skip_auto_menu` 对象手写菜单项。**已交付**：`init_menu_permissions` 新增顶层分组 `warehouse-execution`（仓储作业）+ 子菜单 `wave-list` / `task_exception-list`（含 `required_permissions`）；权限码沿用 `derive_object_permissions`（标准 CRUD + yaml `authorization.permissions`）。**待补（已细化，见 [spec-wms-task-board-ui-2026-11-26.md](file:///d:/filework/excel-to-diagram/docs/specs/spec-wms-task-board-ui-2026-11-26.md)）**：任务看板需独立前端页（`task.yaml` `skip_generic_api: true`，通用列表不可用）→ 后端新增 `/task-board` 读时聚合端点（`task_kind` 筛选 + `warehouse_task` 物理事实联查）+ 前端 `TaskBoard.vue`，页面就绪后挂 `task-board` 菜单 | 菜单可见性随权限码开关 |
 
 ---
 
@@ -665,6 +666,7 @@ POST /api/tasks/{task_id}/confirm
    - V-3 倒冲时点：倒冲前置是线边移动任务，P2 加 `flushing_principle`，`available_at_location` 绑定已确认的 `stocking_role='line_side'` 移动；
    - 包装主数据与装箱：容器/嵌套已具备，补 `pack_spec` + `pack_spec_line`（**归主数据册 P2**）；自动 cartonization / 3D 归 P3；
    - 自动分配 / 拣选策略：维持不建策略表；B1 内建 `fifo / fefo / lifo` + `prefer_full_hu / clear_location`；规则引擎 / slotting 不做。
+5. **A6 的 P2 留待项 `wave_template` 已出细化 spec**（[spec-wms-wave-template-2026-11-26.md](file:///d:/filework/excel-to-diagram/docs/specs/spec-wms-wave-template-2026-11-26.md)，仅文档）：独立对象、不复用 `task_template`、模板→实例快照、保质期窗口随模板（P3-5）。P2 启动前按该 spec 落 DDL，本阶段不建表。
 
 | 任务 | 细化 spec | 实现方案 | 二次研究 | 依据 / 前置 |
 |---|---|---|---|---|
