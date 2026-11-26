@@ -347,7 +347,7 @@ def test_server_error_handler_debug_mode():
 
         with app.test_client() as client:
             resp = client.get('/health')
-            assert resp.status_code in [200, 401, 404, 500]
+            assert resp.status_code in [200, 401, 404]
             print("[PASS] 生产模式 health 端点正常")
 
         os.environ['FLASK_DEBUG'] = 'True'
@@ -363,7 +363,7 @@ def test_server_error_handler_debug_mode():
 
         with app2.test_client() as client:
             resp = client.get('/health')
-            assert resp.status_code in [200, 401, 404, 500]
+            assert resp.status_code in [200, 401, 404]
             print("[PASS] debug模式 health 端点正常")
     finally:
         if old_debug is not None:
@@ -386,7 +386,7 @@ def test_trace_id_in_response():
 
     with app.test_client() as client:
         resp = client.get('/health')
-        assert resp.status_code in [200, 401, 404, 500]
+        assert resp.status_code in [200, 401, 404]
         assert 'X-Request-Id' in resp.headers, "响应应包含 X-Request-Id 头"
         trace_id = resp.headers['X-Request-Id']
         assert len(trace_id) > 0, "traceId 不应为空"
@@ -395,7 +395,7 @@ def test_trace_id_in_response():
     with app.test_client() as client:
         custom_trace = 'my-custom-trace-12345'
         resp = client.get('/health', headers={'X-Request-Id': custom_trace})
-        assert resp.status_code in [200, 401, 404, 500]
+        assert resp.status_code in [200, 401, 404]
         assert resp.headers.get('X-Request-Id') == custom_trace, "应继承请求中的 traceId"
         print(f"[PASS] 继承请求 traceId: {custom_trace}")
 

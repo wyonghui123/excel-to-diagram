@@ -80,7 +80,7 @@ class TestRoleMenuPermissions:
         resp = api_client.put('/api/v1/permission-sets/1/menu-permissions', json={
             'menu_codes': ['test_menu']
         })
-        assert resp.status_code in (200, 401, 403, 404, 500)
+        assert resp.status_code in (200, 401, 403, 404)
 
     def test_update_role_menu_permissions_success(self, api_client, admin_headers):
         """成功更新菜单权限"""

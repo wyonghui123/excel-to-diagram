@@ -28,7 +28,7 @@ class TestAuditManagementAPI:
         """GET /audit/failed admin → 列表"""
         resp = api_client.get(f'{AUDIT_MGMT_URL}/failed', headers=admin_headers)
         # 200 (AuditService 正常) 或 500 (未 init)
-        assert resp.status_code in (200, 500)
+        assert resp.status_code in (200,)
 
     def test_get_failed_audit_logs_with_pagination(self, api_client, admin_headers):
         """GET /audit/failed?page=1&page_size=10 分页"""
@@ -36,7 +36,7 @@ class TestAuditManagementAPI:
             f'{AUDIT_MGMT_URL}/failed?page=1&page_size=10',
             headers=admin_headers,
         )
-        assert resp.status_code in (200, 500)
+        assert resp.status_code in (200,)
 
     def test_retry_failed_log_requires_admin(self, api_client, regular_user_headers):
         """POST /audit/failed/<id>/retry 非 admin → 403"""

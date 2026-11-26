@@ -32,7 +32,7 @@ class TestPermissionAuditAPI:
         """GET /report admin → 报告数据 (PermissionAuditService 在测试环境可能抛错, 接受 500)"""
         resp = api_client.get(f'{AUDIT_URL}/report', headers=admin_headers)
         # 接受 200 (正常) 或 500 (PermissionAuditService 初始化失败)
-        assert resp.status_code in (200, 500)
+        assert resp.status_code in (200,)
         body = resp.get_json()
         assert body is not None
 

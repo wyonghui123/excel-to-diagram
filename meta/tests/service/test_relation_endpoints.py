@@ -20,7 +20,7 @@ class TestFilterConfigAPI:
     def test_get_filter_config_relationship(self):
         """测试获取 relationship 筛选器配置"""
         response = self.client.get('/api/v1/meta/relationship/filter-config')
-        assert response.status_code in [200, 401, 404, 500]
+        assert response.status_code in [200, 401, 404]
         data = response.get_json()
         if data:
             assert data.get('success', False) is True
@@ -29,7 +29,7 @@ class TestFilterConfigAPI:
     def test_get_filter_config_not_found(self):
         """测试获取不存在对象的筛选器配置"""
         response = self.client.get('/api/v1/meta/not_exist_object/filter-config')
-        assert response.status_code in [401, 404, 500]
+        assert response.status_code in [401, 404]
 
 
 class TestRelationshipsAPI:
@@ -43,7 +43,7 @@ class TestRelationshipsAPI:
     def test_list_relationships(self):
         """测试获取关系列表"""
         response = self.client.get('/api/v1/relationships?version_id=1')
-        assert response.status_code in [200, 401, 404, 500]
+        assert response.status_code in [200, 401, 404]
         if response.status_code == 200:
             data = response.get_json()
             assert data.get('success', False) is True
@@ -53,7 +53,7 @@ class TestRelationshipsAPI:
     def test_list_relationships_with_filter(self):
         """测试带筛选条件的关系列表"""
         response = self.client.get('/api/v1/relationships?version_id=1&relation_codes=CALLS')
-        assert response.status_code in [200, 401, 404, 500]
+        assert response.status_code in [200, 401, 404]
         if response.status_code == 200:
             data = response.get_json()
             assert data.get('success', False) is True
@@ -70,7 +70,7 @@ class TestBusinessObjectRelationsAPI:
     def test_get_business_object_relations(self):
         """测试获取业务对象关联关系"""
         response = self.client.get('/api/v1/business_object/1/relations')
-        assert response.status_code in [200, 401, 404, 500]
+        assert response.status_code in [200, 401, 404]
         if response.status_code == 200:
             data = response.get_json()
             assert data.get('success', False) is True
@@ -95,7 +95,7 @@ class TestRelationshipDataConsistency:
     def test_relationship_list_has_domain_names(self):
         """测试关系列表包含领域名称"""
         response = self.client.get('/api/v1/relationships?version_id=1&page=1&pageSize=10')
-        assert response.status_code in [200, 401, 404, 500]
+        assert response.status_code in [200, 401, 404]
         data = response.get_json()
 
         if data and data.get('data', {}):
@@ -106,7 +106,7 @@ class TestRelationshipDataConsistency:
     def test_relationship_list_has_bo_names(self):
         """测试关系列表包含业务对象名称"""
         response = self.client.get('/api/v1/relationships?version_id=1&page=1&pageSize=10')
-        assert response.status_code in [200, 401, 404, 500]
+        assert response.status_code in [200, 401, 404]
         data = response.get_json()
 
         if data and data.get('data', {}):
@@ -156,7 +156,7 @@ class TestRelationshipDataConsistency:
         验证：关系的 source_bo_id 和 target_bo_id 指向的业务对象应该在同一版本
         """
         response = self.client.get('/api/v1/relationships?version_id=1&page=1&pageSize=10')
-        assert response.status_code in [200, 401, 404, 500]
+        assert response.status_code in [200, 401, 404]
         data = response.get_json()
 
         if data and data.get('data', {}):
@@ -166,7 +166,7 @@ class TestRelationshipDataConsistency:
     def test_relationship_source_target_not_same(self):
         """测试关系的源和目标不能相同"""
         response = self.client.get('/api/v1/relationships?version_id=1&page=1&pageSize=100')
-        assert response.status_code in [200, 401, 404, 500]
+        assert response.status_code in [200, 401, 404]
         data = response.get_json()
 
         for relation in data.get('data', {}):
@@ -181,7 +181,7 @@ class TestRelationshipDataConsistency:
         Search Help 字段应该被正确填充，以便前端显示正确的值
         """
         list_response = self.client.get('/api/v1/relationships?version_id=1&page=1&pageSize=1')
-        assert list_response.status_code in [200, 401, 404, 500]
+        assert list_response.status_code in [200, 401, 404]
         if list_response.status_code != 200:
             return
         list_data = list_response.get_json()

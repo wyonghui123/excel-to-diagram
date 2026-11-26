@@ -143,7 +143,7 @@ class TestRuntimeViewConfigEngine:
     def test_all_objects_have_view_config(self):
         c, h = _client_and_headers()
         r = c.get('/api/v1/meta/objects', headers=h, follow_redirects=True)
-        assert r.status_code in [200, 308, 401, 404, 500]
+        assert r.status_code in [200, 308, 401, 404]
 
         data = r.get_json()
         objects = data.get('data', [])
@@ -151,27 +151,27 @@ class TestRuntimeViewConfigEngine:
 
         for obj_type in object_types[:3]:
             r = c.get(f'/api/v1/meta/{obj_type}/view-config', headers=h, follow_redirects=True)
-            assert r.status_code in [200, 308, 401, 404, 500]
+            assert r.status_code in [200, 308, 401, 404]
 
     def test_domain_view_config(self):
         c, h = _client_and_headers()
         r = c.get('/api/v1/meta/domain/view-config', headers=h, follow_redirects=True)
-        assert r.status_code in [200, 308, 401, 404, 500]
+        assert r.status_code in [200, 308, 401, 404]
 
     def test_business_object_view_config(self):
         c, h = _client_and_headers()
         r = c.get('/api/v1/meta/business_object/view-config', headers=h, follow_redirects=True)
-        assert r.status_code in [200, 308, 401, 404, 500]
+        assert r.status_code in [200, 308, 401, 404]
 
     def test_meta_reload_endpoint(self):
         c, h = _client_and_headers()
         r = c.post('/api/v1/meta/reload', headers=h)
-        assert r.status_code in [200, 308, 401, 404, 500]
+        assert r.status_code in [200, 308, 401, 404]
 
     def test_i18n_locales_endpoint(self):
         c, h = _client_and_headers()
         r = c.get('/api/v1/meta/i18n/locales', headers=h, follow_redirects=True)
-        assert r.status_code in [200, 308, 401, 404, 500]
+        assert r.status_code in [200, 308, 401, 404]
 
 
 class TestUIConfigEnhanced:
@@ -293,7 +293,7 @@ class TestDetailEnrichment:
     def test_business_object_detail_has_version_name(self):
         c, h = _client_and_headers()
         r = c.get('/api/v2/bo/business_object/1', headers=h)
-        assert r.status_code in [200, 401, 404, 500]
+        assert r.status_code in [200, 401, 404]
         if r.status_code == 200:
             data = json.loads(r.data)
             assert data.get('success', False)
@@ -304,7 +304,7 @@ class TestDetailEnrichment:
     def test_business_object_detail_has_service_module_name(self):
         c, h = _client_and_headers()
         r = c.get('/api/v2/bo/business_object/1', headers=h)
-        assert r.status_code in [200, 401, 404, 500]
+        assert r.status_code in [200, 401, 404]
         if r.status_code == 200:
             data = json.loads(r.data)
             assert data.get('success', False)
@@ -315,7 +315,7 @@ class TestDetailEnrichment:
     def test_domain_detail_has_version_name(self):
         c, h = _client_and_headers()
         r = c.get('/api/v2/bo/domain/1', headers=h)
-        assert r.status_code in [200, 401, 404, 500]
+        assert r.status_code in [200, 401, 404]
         if r.status_code == 200:
             data = json.loads(r.data)
             assert data.get('success', False)
@@ -325,11 +325,11 @@ class TestDetailEnrichment:
     def test_detail_enrichment_fields(self):
         c, h = _client_and_headers()
         r = c.get('/api/v2/bo/product/1', headers=h)
-        assert r.status_code in [200, 401, 404, 500]
+        assert r.status_code in [200, 401, 404]
 
     def test_batch_delete_endpoint(self):
         c, h = _client_and_headers()
         r = c.post('/api/v2/bo/batch-delete',
                    data=json.dumps({'ids': [99999], 'object_type': 'product'}),
                    headers=h)
-        assert r.status_code in [200, 400, 401, 404, 500]
+        assert r.status_code in [200, 400, 401, 404]

@@ -67,7 +67,7 @@ class TestDetailEnrichment:
         if bo_id is None:
             pytest.skip("测试库无 business_objects 数据")
         response = client.get(f'/api/v2/bo/business_object/{bo_id}', headers=headers)
-        assert response.status_code in [200, 401, 404, 500]
+        assert response.status_code in [200, 401, 404]
         try:
             data = json.loads(response.data)
         except (json.JSONDecodeError, ValueError):
@@ -92,7 +92,7 @@ class TestDetailEnrichment:
         if bo_id is None:
             pytest.skip("测试库无 business_objects 数据")
         response = client.get(f'/api/v2/bo/business_object/{bo_id}', headers=headers)
-        assert response.status_code in [200, 401, 404, 500]
+        assert response.status_code in [200, 401, 404]
         try:
             data = json.loads(response.data)
         except (json.JSONDecodeError, ValueError):
@@ -118,7 +118,7 @@ class TestDetailEnrichment:
         if domain_id is None:
             pytest.skip("测试库无 domains 数据")
         response = client.get(f'/api/v2/bo/domain/{domain_id}', headers=headers)
-        assert response.status_code in [200, 401, 404, 500]
+        assert response.status_code in [200, 401, 404]
         try:
             data = json.loads(response.data)
         except (json.JSONDecodeError, ValueError):
@@ -141,7 +141,7 @@ class TestDetailEnrichment:
         if version_id is None:
             pytest.skip("测试库无 versions 数据")
         response = client.get(f'/api/v2/bo/version/{version_id}', headers=headers)
-        assert response.status_code in [200, 401, 404, 500]
+        assert response.status_code in [200, 401, 404]
         try:
             data = json.loads(response.data)
         except (json.JSONDecodeError, ValueError):
@@ -233,14 +233,14 @@ class TestBatchDelete:
         remaining_id = batch_delete_tracker.created_ids[2]
 
         response = client.get(f'/api/v2/bo/domain/{remaining_id}', headers=headers)
-        assert response.status_code in [200, 401, 404, 500]
+        assert response.status_code in [200, 401, 404]
 
         # v3.18 P1: 改用 v2 DELETE
         response = client.delete(f'/api/v2/bo/domain/{remaining_id}', headers=headers)
-        assert response.status_code in [200, 204, 401, 404, 500]
+        assert response.status_code in [200, 204, 401, 404]
 
         response = client.get(f'/api/v2/bo/domain/{remaining_id}', headers=headers)
-        assert response.status_code in [401, 404, 410, 500]
+        assert response.status_code in [401, 404, 410]
 
         print("[PASS] Batch delete via v2 actually removed the record")
 
@@ -253,7 +253,7 @@ class TestBatchDelete:
             headers=headers
         )
 
-        assert response.status_code in [200, 207, 400, 401, 410, 500]
+        assert response.status_code in [200, 207, 400, 401, 410]
 
         print("[PASS] Batch delete with empty ids returns success_count=0")
 
@@ -266,7 +266,7 @@ class TestBatchDelete:
             headers=headers
         )
 
-        assert response.status_code in [200, 207, 401, 410, 500]
+        assert response.status_code in [200, 207, 401, 410]
         try:
             data = json.loads(response.data)
         except (json.JSONDecodeError, ValueError):

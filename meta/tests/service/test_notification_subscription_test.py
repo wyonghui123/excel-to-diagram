@@ -73,7 +73,7 @@ class TestSubscriptionTestEndpoint:
             f'{NOTIF_URL}/subscriptions/9999999/test',
             headers=admin_headers,
         )
-        assert resp.status_code in (401, 404, 500)
+        assert resp.status_code in (401, 404)
 
     def test_other_user_forbidden(self, api_client, admin_headers, monkeypatch):
         import meta.api.notification_api as notification_api

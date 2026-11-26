@@ -1471,7 +1471,7 @@ class TestExportDataIntegrity:
             }),
             headers=headers
         )
-        assert response.status_code in (200, 400, 401, 422, 500), \
+        assert response.status_code in (200, 400, 401, 422), \
             response.data[:200]
         if response.status_code == 200:
             assert isinstance(json.loads(response.data), dict)
@@ -1692,7 +1692,7 @@ class TestExportOptions:
             }),
             headers=headers
         )
-        assert response.status_code in (200, 400, 401, 422, 500), \
+        assert response.status_code in (200, 400, 401, 422), \
             response.data[:200]
 
         try:

@@ -322,7 +322,7 @@ class TestAPISmokeTests:
             json=enum_data,
             timeout=10
         )
-        assert create_response.status_code in [200, 201, 401, 500], \
+        assert create_response.status_code in [200, 201, 401], \
             f"创建枚举类型失败: {create_response.text}"
 
         enum_id = create_response.json().get('data', {}).get('id')

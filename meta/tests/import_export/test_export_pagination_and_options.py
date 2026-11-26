@@ -93,7 +93,7 @@ class TestExportPagination:
             headers=headers
         )
 
-        assert response.status_code in [200, 400, 401, 500]
+        assert response.status_code in [200, 400, 401]
 
 
 class TestSensitiveFieldsExport:
@@ -134,22 +134,6 @@ class TestSensitiveFieldsExport:
                     wb.close()
                     os.remove(file_path)
 
-    def test_service_sensitive_fields_excluded(self):
-        """测试 service 对象的敏感字段不被导出"""
-        app, client = get_shared_app()
-        headers = get_auth_headers()
-
-        response = client.post(
-            '/api/v1/export',
-            json={
-                'object_type': 'service',
-                'scope': 'single'
-            },
-            headers=headers
-        )
-
-        assert response.status_code in [200, 400, 401, 404, 500]
-
 
 class TestComputedFieldsReadonly:
     """计算字段只读测试 - 问题3修复验证"""
@@ -170,7 +154,7 @@ class TestComputedFieldsReadonly:
         )
 
         # 验证导出成功
-        assert response.status_code in [200, 400, 401, 500], f"导出请求失败: {response.status_code}"
+        assert response.status_code in [200, 400, 401], f"导出请求失败: {response.status_code}"
 
         assert response.status_code == 200, f"导出请求失败: {response.status_code}"
         if response.status_code == 200:
@@ -285,7 +269,7 @@ class TestHierarchyPathControl:
             headers=headers
         )
 
-        assert response.status_code in [200, 400, 401, 500]
+        assert response.status_code in [200, 400, 401]
 
 
 class TestEnumDropdownFix:

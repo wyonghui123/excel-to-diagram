@@ -58,7 +58,7 @@ class TestListActionsAPI:
         """获取 Action 列表应返回成功或404"""
         response = client.get("/api/v2/bo/product/1/actions", headers=auth_headers)
 
-        assert response.status_code in [200, 401, 404, 500]
+        assert response.status_code in [200, 401, 404]
         if response.status_code == 200:
             try:
 
@@ -109,7 +109,7 @@ class TestExecuteActionAPI:
             headers=auth_headers
         )
 
-        assert response.status_code in [200, 400, 401, 404, 500]
+        assert response.status_code in [200, 400, 401, 404]
         if response.status_code not in [200]:
             try:
 

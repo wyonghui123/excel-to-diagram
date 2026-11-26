@@ -101,7 +101,7 @@ class TestCreate(TestParametrizedCRUD):
     def test_create_returns_success(self, obj_type, base_data):
         """创建对象应返回成功"""
         resp = self._create(obj_type, base_data)
-        assert resp.status_code in [200, 201, 400, 401, 500]
+        assert resp.status_code in [200, 201, 400, 401]
 
     def test_create_returns_id(self, obj_type, base_data):
         """创建响应应包含 ID"""
@@ -153,7 +153,7 @@ class TestUpdate(TestParametrizedCRUD):
         update_data = {'display_name': f'Updated {self.suffix}'}
         update_resp = self._update(obj_type, obj_id, update_data)
 
-        assert update_resp.status_code in [200, 204, 401, 500]
+        assert update_resp.status_code in [200, 204, 401]
 
 
 @pytest.mark.parametrize('obj_type,base_data', BO_OBJECTS)
@@ -171,7 +171,7 @@ class TestDelete(TestParametrizedCRUD):
             pytest.skip("无法获取对象ID")
 
         delete_resp = self._delete(obj_type, obj_id)
-        assert delete_resp.status_code in [200, 204, 400, 401, 500]
+        assert delete_resp.status_code in [200, 204, 400, 401]
 
     def test_delete_nonexistent_returns_404(self, obj_type, base_data):
         """删除不存在的对象应返回 404"""
@@ -190,7 +190,7 @@ class TestBatchDelete(TestParametrizedCRUD):
             data=json.dumps({'ids': []}),
             headers=self.headers
         )
-        assert resp.status_code in [200, 207, 400, 401, 500]
+        assert resp.status_code in [200, 207, 400, 401]
 
     def test_batch_delete_nonexistent_ids(self, obj_type, base_data):
         """批量删除不存在的 ID 应返回成功（失败数为0）"""
@@ -199,4 +199,4 @@ class TestBatchDelete(TestParametrizedCRUD):
             data=json.dumps({'ids': [999998, 999999]}),
             headers=self.headers
         )
-        assert resp.status_code in [200, 207, 401, 500]
+        assert resp.status_code in [200, 207, 401]

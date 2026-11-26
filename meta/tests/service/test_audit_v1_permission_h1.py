@@ -112,7 +112,7 @@ class TestAuditV1FailedPermission:
         """[/failed 契约] super_admin 应可访问 /failed"""
         resp = api_client.get(f'{AUDIT_URL}/failed', headers=super_admin_headers)
         # /failed 端点是 admin only, 200/500 都可接受
-        assert resp.status_code in (200, 500), (
+        assert resp.status_code in (200,), (
             f'[/failed 契约] super_admin 应可访问, 实际 {resp.status_code}'
         )
 

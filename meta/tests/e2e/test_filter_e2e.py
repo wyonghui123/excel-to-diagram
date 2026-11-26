@@ -75,7 +75,7 @@ class TestFilterVariantE2E:
             resp = client.get('/api/v1/filter-variants')
             data = resp.get_json()
             
-            assert resp.status_code in [200, 401, 404, 500]
+            assert resp.status_code in [200, 401, 404]
             assert data.get('success', False) is True
             assert len(data.get('data', {})) == 2
     

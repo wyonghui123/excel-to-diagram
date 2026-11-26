@@ -64,7 +64,7 @@ class TestBusinessObjectFilterConsistency:
     def test_list_with_service_module_id_filter(self, client, auth_headers):
         """测试列表查询使用 service_module_id 过滤"""
         response = client.get('/api/v2/bo/business_object?version_id=1&service_module_id=1&service_module_id=2', headers=auth_headers)
-        assert response.status_code in [200, 401, 404, 500]
+        assert response.status_code in [200, 401, 404]
         try:
             data = json.loads(response.data)
         except (json.JSONDecodeError, ValueError):
@@ -126,7 +126,7 @@ class TestMetaHierarchiesAPI:
     
     def test_get_hierarchies_returns_success(self, client):
         response = client.get('/api/v1/meta/hierarchies')
-        assert response.status_code in [200, 401, 404, 500]
+        assert response.status_code in [200, 401, 404]
         
         try:
             data = json.loads(response.data)
@@ -169,7 +169,7 @@ class TestMetaHierarchyLevelsAPI:
     
     def test_get_hierarchy_levels_biz_hierarchy(self, client):
         response = client.get('/api/v1/meta/hierarchies/biz_hierarchy/levels')
-        assert response.status_code in [200, 401, 404, 500]
+        assert response.status_code in [200, 401, 404]
         
         try:
             data = json.loads(response.data)
@@ -195,7 +195,7 @@ class TestMetaHierarchyLevelsAPI:
     
     def test_get_hierarchy_levels_unknown_returns_404(self, client):
         response = client.get('/api/v1/meta/hierarchies/unknown_hierarchy/levels')
-        assert response.status_code in [401, 404, 500]
+        assert response.status_code in [401, 404]
         
         try:
             data = json.loads(response.data)
@@ -208,7 +208,7 @@ class TestMetaHierarchyConfigAPI:
     
     def test_get_hierarchy_config_returns_success(self, client):
         response = client.get('/api/v1/meta/hierarchies/config')
-        assert response.status_code in [200, 401, 404, 500]
+        assert response.status_code in [200, 401, 404]
         
         try:
             data = json.loads(response.data)
@@ -276,7 +276,7 @@ class TestMetaFieldControlsAPI:
     
     def test_get_field_controls_business_object(self, client):
         response = client.get('/api/v1/meta/objects/business_object/field_controls')
-        assert response.status_code in [200, 401, 404, 500]
+        assert response.status_code in [200, 401, 404]
         
         try:
             data = json.loads(response.data)
@@ -318,7 +318,7 @@ class TestMetaFieldControlsAPI:
     
     def test_get_field_controls_unknown_object_returns_404(self, client):
         response = client.get('/api/v1/meta/objects/unknown_object/field_controls')
-        assert response.status_code in [401, 404, 500]
+        assert response.status_code in [401, 404]
         
         try:
             data = json.loads(response.data)
@@ -328,7 +328,7 @@ class TestMetaFieldControlsAPI:
     
     def test_get_field_controls_domain(self, client):
         response = client.get('/api/v1/meta/objects/domain/field_controls')
-        assert response.status_code in [200, 401, 404, 500]
+        assert response.status_code in [200, 401, 404]
         
         try:
             data = json.loads(response.data)

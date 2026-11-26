@@ -341,7 +341,7 @@ class TestOptimisticLocking:
             headers=headers
         )
 
-        assert response2.status_code in [200, 204, 401, 409, 422, 500]
+        assert response2.status_code in [200, 204, 401, 409, 422]
 
         try:
             client.delete(f'/api/v2/bo/user/{user_id}', headers=headers)

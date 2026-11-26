@@ -53,7 +53,7 @@ class TestStatsAPI:
             headers=admin_headers,
         )
         # 端点宽松, 未知 agg 返回 200 (空数据) 或 404/500
-        assert resp.status_code in (200, 404, 500)
+        assert resp.status_code in (200, 404)
 
     def test_refresh_aggregate(self, api_client, admin_headers):
         """POST /stats/aggregates/<id>/refresh 强制刷新"""
@@ -62,7 +62,7 @@ class TestStatsAPI:
             json={},
             headers=admin_headers,
         )
-        assert resp.status_code in (200, 404, 500)
+        assert resp.status_code in (200, 404)
 
     def test_get_all_freshness(self, api_client, admin_headers):
         """GET /stats/aggregates/freshness 返回所有聚合新鲜度"""
@@ -99,7 +99,7 @@ class TestStatsAPI:
             headers=admin_headers,
         )
         # 200 (有 product 模型) 或 404 (无) 或 400 (缺 dimension)
-        assert resp2.status_code in (200, 400, 404, 500)
+        assert resp2.status_code in (200, 400, 404)
 
     def test_drill_down_unknown_type_404(self, api_client, admin_headers):
         """POST /stats/olap/<unknown>/drill-down → 404"""

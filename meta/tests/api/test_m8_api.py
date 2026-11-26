@@ -49,7 +49,7 @@ class TestM8API:
             json={'where': {}, 'page': 1, 'page_size': 5},
             headers=admin_headers,
         )
-        assert resp.status_code in (200, 410, 500)
+        assert resp.status_code in (200, 410)
 
     def test_nested_query_with_filter(self, api_client, admin_headers):
         """POST /user/query 含 where 条件"""
@@ -58,7 +58,7 @@ class TestM8API:
             json={'where': {'username__ilike': '%admin%'}},
             headers=admin_headers,
         )
-        assert resp.status_code in (200, 410, 500)
+        assert resp.status_code in (200, 410)
 
     def test_nested_query_invalid_where(self, api_client, admin_headers):
         """POST /user/query 非法 where → 400/410/500"""
@@ -67,7 +67,7 @@ class TestM8API:
             json={'where': []},
             headers=admin_headers,
         )
-        assert resp.status_code in (200, 400, 410, 500)
+        assert resp.status_code in (200, 400, 410)
 
     def test_aggregate_user_count(self, api_client, admin_headers):
         """GET /user/aggregate 聚合端点 (VP-3)"""
@@ -75,7 +75,7 @@ class TestM8API:
             '/api/v1/user/aggregate?group_by=&count=id',
             headers=admin_headers,
         )
-        assert resp.status_code in (200, 410, 500)
+        assert resp.status_code in (200, 410)
 
     def test_reverse_expand_unknown_entity(self, api_client, admin_headers):
         """GET /<unknown>/<id>/reverse/<assoc> 未知 entity → 404 (VP-4)"""

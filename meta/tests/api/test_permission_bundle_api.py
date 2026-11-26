@@ -87,7 +87,7 @@ class TestPermissionBundleAPI:
             headers=admin_headers,
         )
         # 接受 400 (空 body 校验) 或 500 (解析异常)
-        assert resp.status_code in (400, 500)
+        assert resp.status_code in (400,)
         body = resp.get_json()
         if body:
             assert body.get('success') is False

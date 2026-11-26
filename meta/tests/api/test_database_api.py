@@ -40,7 +40,7 @@ class TestDatabaseAPI:
         """GET /metrics 返回 pool/write_queue/health (fallback 路径可能 500)"""
         resp = api_client.get(f'{DB_URL}/metrics', headers=admin_headers)
         # 接受 200 (有 monitor) 或 500 (无 monitor 且 ds 缺 get_pool_stats)
-        assert resp.status_code in (200, 500)
+        assert resp.status_code in (200,)
         body = resp.get_json()
         if resp.status_code == 200:
             assert 'data' in body

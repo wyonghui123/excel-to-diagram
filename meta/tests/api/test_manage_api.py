@@ -132,7 +132,7 @@ class TestManageAPI:
             json={'email': 'x@x.com'},
             headers=admin_headers,
         )
-        assert resp.status_code in (400, 500)
+        assert resp.status_code in (400,)
 
     def test_v2_update_user(self, api_client, admin_headers):
         """PUT /api/v2/bo/user/<id> 更新用户"""
@@ -266,7 +266,7 @@ class TestManageAPI:
             headers=admin_headers,
         )
         # 期望 404 (v1 handler 找不到记录) 或 500 (audit_log 查询异常)
-        assert resp.status_code in (400, 404, 500)
+        assert resp.status_code in (400, 404)
 
     def test_v2_state_transitions_user_1(self, api_client, admin_headers):
         """GET /api/v2/bo/user/1/state_transitions 状态转换规则 (v2 端点已补齐)"""
@@ -285,5 +285,5 @@ class TestManageAPI:
     def test_v2_unknown_object_type_404(self, api_client, admin_headers):
         """GET /api/v2/bo/<unknown>/1 → 404"""
         resp = api_client.get('/api/v2/bo/__no_such_type__/1', headers=admin_headers)
-        assert resp.status_code in (404, 500)
+        assert resp.status_code in (404,)
 

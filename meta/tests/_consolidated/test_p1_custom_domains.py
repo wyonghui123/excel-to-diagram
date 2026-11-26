@@ -68,22 +68,22 @@ class TestOpsServer:
     def test_ops_health_endpoint(self):
         c, h = _client_and_headers()
         r = c.get('/ops/health', headers=h)
-        assert r.status_code in [200, 401, 404, 500]
+        assert r.status_code in [200, 401, 404]
 
     def test_ops_db_status(self):
         c, h = _client_and_headers()
         r = c.get('/ops/db/status', headers=h)
-        assert r.status_code in [200, 401, 404, 500]
+        assert r.status_code in [200, 401, 404]
 
     def test_ops_audit_logs(self):
         c, h = _client_and_headers()
         r = c.get('/ops/audit/logs', headers=h)
-        assert r.status_code in [200, 401, 404, 500]
+        assert r.status_code in [200, 401, 404]
 
     def test_ops_security_dashboard(self):
         c, h = _client_and_headers()
         r = c.get('/ops/security/dashboard', headers=h)
-        assert r.status_code in [200, 401, 404, 500]
+        assert r.status_code in [200, 401, 404]
 
 
 class TestUnifiedMetaModel:

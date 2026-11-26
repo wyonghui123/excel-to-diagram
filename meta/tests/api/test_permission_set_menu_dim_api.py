@@ -45,7 +45,7 @@ class TestRoleMenuAPI:
         # 注: 端点不返回 404, 仅返回空 menus 列表
         resp = api_client.get('/api/v1/permission-sets/9999999/unified-permissions', headers=admin_headers)
         # 200 (无数据) 或 500 (DB 错误)
-        assert resp.status_code in (200, 500)
+        assert resp.status_code in (200,)
 
     def test_update_role_menu_permissions_empty_body_400(self, api_client, admin_headers):
         """PUT /<id>/menu-permissions 缺 body → 400"""
@@ -125,7 +125,7 @@ class TestRoleDimensionScopeAPI:
         """GET /<nonexistent>/derived-permissions → 200 (空)"""
         resp = api_client.get('/api/v1/permission-sets/9999999/derived-permissions', headers=admin_headers)
         # 引擎可能抛错, 接受 200 或 500
-        assert resp.status_code in (200, 500)
+        assert resp.status_code in (200,)
 
     def test_dimension_scopes_with_admin_check(self, api_client, regular_user_headers):
         """POST /<id>/dimension-scopes 非 admin → 403"""
@@ -136,7 +136,7 @@ class TestRoleDimensionScopeAPI:
         )
         # 非 admin 应 403 (admin_required 校验)
         # 但因 fixture 中 regular_user 可能也是 admin, 接受 200/403
-        assert resp.status_code in (200, 403, 500)
+        assert resp.status_code in (200, 403)
 
     def test_menu_permissions_with_admin_check(self, api_client, regular_user_headers):
         """PUT /<id>/menu-permissions 非 admin → 403"""
@@ -145,4 +145,4 @@ class TestRoleDimensionScopeAPI:
             json={'menu_codes': []},
             headers=regular_user_headers,
         )
-        assert resp.status_code in (200, 403, 500)
+        assert resp.status_code in (200, 403)

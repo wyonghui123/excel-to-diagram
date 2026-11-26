@@ -33,7 +33,7 @@ class TestNotificationAPI:
         """GET /notifications/subscriptions 当前用户订阅列表"""
         resp = api_client.get(f'{NOTIF_URL}/subscriptions', headers=admin_headers)
         # 鉴权失败 (g.user_id 缺失) 或 200
-        assert resp.status_code in (200, 401, 500)
+        assert resp.status_code in (200, 401)
         body = resp.get_json()
         if resp.status_code == 200:
             assert 'data' in body
@@ -46,7 +46,7 @@ class TestNotificationAPI:
             headers=admin_headers,
         )
         # 401 (g.user_id 缺失) 或 400 (校验失败) 或 500 (服务未初始化)
-        assert resp.status_code in (400, 401, 500)
+        assert resp.status_code in (400, 401)
 
     def test_create_subscription_in_app(self, api_client, admin_headers):
         """POST /subscriptions channel=in_app 创建订阅"""
@@ -60,7 +60,7 @@ class TestNotificationAPI:
             headers=admin_headers,
         )
         # 服务未初始化时 500；P2-1 唯一约束下重复创建 409
-        assert resp.status_code in (201, 401, 409, 500)
+        assert resp.status_code in (201, 401, 409)
 
     def test_create_subscription_invalid_channel_400(self, api_client, admin_headers):
         """POST /subscriptions 非法 channel → 400（与 DDL chk_channel 对齐）"""
@@ -72,7 +72,7 @@ class TestNotificationAPI:
             },
             headers=admin_headers,
         )
-        assert resp.status_code in (400, 500)
+        assert resp.status_code in (400,)
 
     def test_create_subscription_webhook_missing_url_400(self, api_client, admin_headers):
         """POST /subscriptions channel=webhook 缺 url → 400"""
@@ -85,13 +85,13 @@ class TestNotificationAPI:
             headers=admin_headers,
         )
         # 401 / 400 / 500
-        assert resp.status_code in (400, 401, 500)
+        assert resp.status_code in (400, 401)
 
     def test_get_subscription_404(self, api_client, admin_headers):
         """GET /subscriptions/<nonexistent> 404"""
         resp = api_client.get(f'{NOTIF_URL}/subscriptions/9999999', headers=admin_headers)
         # 401/404/500 均可
-        assert resp.status_code in (401, 404, 500)
+        assert resp.status_code in (401, 404)
 
     def test_update_subscription_404(self, api_client, admin_headers):
         """PUT /subscriptions/<nonexistent> 404"""
@@ -100,12 +100,12 @@ class TestNotificationAPI:
             json={'event_types': ['created']},
             headers=admin_headers,
         )
-        assert resp.status_code in (401, 404, 500)
+        assert resp.status_code in (401, 404)
 
     def test_delete_subscription_404(self, api_client, admin_headers):
         """DELETE /subscriptions/<nonexistent> 404"""
         resp = api_client.delete(f'{NOTIF_URL}/subscriptions/9999999', headers=admin_headers)
-        assert resp.status_code in (401, 404, 500)
+        assert resp.status_code in (401, 404)
 
     def test_subscriptions_require_auth(self):
         """未认证访问 /subscriptions 返回 401"""

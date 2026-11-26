@@ -142,7 +142,7 @@ class TestMenuAPI:
             '/api/v1/menu-permission/visible',
             headers=auth_headers
         )
-        assert response.status_code in [200, 401, 403, 404, 500]
+        assert response.status_code in [200, 401, 403, 404]
 
     def test_get_menu_categories(self, client, auth_headers):
         """获取菜单分类"""
@@ -150,14 +150,14 @@ class TestMenuAPI:
             '/api/v1/menu-permission/menus',
             headers=auth_headers
         )
-        assert response.status_code in [200, 401, 403, 404, 500]
+        assert response.status_code in [200, 401, 403, 404]
 
     def test_get_menu_tree_without_auth(self, client):
         """未认证获取菜单"""
         response = client.get('/api/v1/menu-permission/visible')
-        assert response.status_code in [401, 403, 302, 200, 404, 500]
+        assert response.status_code in [200, 302, 401, 403, 404]
 
     def test_get_menu_categories_without_auth(self, client):
         """未认证获取菜单分类"""
         response = client.get('/api/v1/menu-permission/menus')
-        assert response.status_code in [401, 403, 302, 200, 404, 500]
+        assert response.status_code in [200, 302, 401, 403, 404]

@@ -48,7 +48,7 @@ class TestLoginRequired:
     def _assert_401(self, resp, context=""):
         """带诊断信息的 401 断言"""
         body = resp.get_data(as_text=True)
-        assert resp.status_code in [401, 500], \
+        assert resp.status_code in [401], \
             f"{context}期望 401/500，实际 {resp.status_code}，响应: {body[:500]}"
 
     def test_no_token_returns_401(self, app_client):
@@ -88,7 +88,7 @@ class TestLoginRequired:
         app, client = app_client
         resp = client.get('/api/v2/bo/audit/logs',
                           headers={'Authorization': 'Token abc123'})
-        assert resp.status_code in [401, 404, 500]
+        assert resp.status_code in [401, 404]
 
 
 class TestRequirePermission:
@@ -109,7 +109,7 @@ class TestRequirePermission:
             token = _mk_token(perms=['read_only'])
             resp = client.get('/api/v1/meta-actions',
                               headers={'Authorization': f'Bearer {token}'})
-            assert resp.status_code in [200, 403, 401, 500]
+            assert resp.status_code in [200, 401, 403]
         except Exception as e:
             pytest.fail(f"Auth middleware permission check issue: {e}")
 
@@ -132,7 +132,7 @@ class TestIsAdmin:
         token = _mk_token(roles=['admin'], perms=['*'])
         resp = client.get('/api/v2/bo/audit/failed',
                           headers={'Authorization': f'Bearer {token}'})
-        assert resp.status_code in [200, 403, 404, 500, 401]
+        assert resp.status_code in [200, 401, 403, 404]
 
     def test_non_admin_blocked_from_admin_endpoint(self, app_client):
         """非 admin 被阻止访问 admin 端点"""
@@ -140,7 +140,7 @@ class TestIsAdmin:
         token = _mk_token(roles=['user'], perms=['user:list'])
         resp = client.get('/api/v2/bo/audit/failed',
                           headers={'Authorization': f'Bearer {token}'})
-        assert resp.status_code in [200, 403, 401, 404, 500]
+        assert resp.status_code in [200, 401, 403, 404]
 
 
 class TestSelfServiceWhitelist:
@@ -152,7 +152,7 @@ class TestSelfServiceWhitelist:
         token = _mk_token(perms=[])
         resp = client.get('/api/v1/auth/me',
                           headers={'Authorization': f'Bearer {token}'})
-        assert resp.status_code in [200, 401, 404, 500]
+        assert resp.status_code in [200, 401, 404]
 
     def test_self_service_change_password(self, app_client):
         """自服务密码变更可访问"""
@@ -164,7 +164,7 @@ class TestSelfServiceWhitelist:
                                'Authorization': f'Bearer {token}',
                                'Content-Type': 'application/json',
                            })
-        assert resp.status_code in [200, 400, 401, 429, 500]
+        assert resp.status_code in [200, 400, 401, 429]
 
 
 class TestTokenBlacklist:
@@ -177,7 +177,7 @@ class TestTokenBlacklist:
             token = _mk_token()
             resp = client.get('/api/v2/bo/audit/logs',
                               headers={'Authorization': f'Bearer {token}'})
-            assert resp.status_code in [200, 401, 404, 500]
+            assert resp.status_code in [200, 401, 404]
         except Exception as e:
             pytest.fail(f"Auth middleware permission check issue: {e}")
 
@@ -187,7 +187,7 @@ class TestTokenBlacklist:
         token = _mk_token()
         h = {'Authorization': f'Bearer {token}'}
         logout_resp = client.post('/api/v1/auth/logout', headers=h)
-        assert logout_resp.status_code in [200, 401, 500]
+        assert logout_resp.status_code in [200, 401]
 
         resp = client.get('/api/v2/bo/audit/logs', headers=h)
-        assert resp.status_code in [200, 401, 404, 500]
+        assert resp.status_code in [200, 401, 404]

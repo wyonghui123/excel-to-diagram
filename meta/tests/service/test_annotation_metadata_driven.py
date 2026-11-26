@@ -118,7 +118,7 @@ class TestAnnotationMetadataDriven:
             '/api/v2/meta/service_module/ui-config',
             headers=auth_headers
         )
-        assert response.status_code in [200, 401, 404, 500]
+        assert response.status_code in [200, 401, 404]
         try:
             data = json.loads(response.data)
         except (json.JSONDecodeError, ValueError):
@@ -145,7 +145,7 @@ class TestAnnotationMetadataDriven:
             '/api/v2/meta/business_object/ui-config',
             headers=auth_headers
         )
-        assert response.status_code in [200, 401, 404, 500]
+        assert response.status_code in [200, 401, 404]
         try:
             data = json.loads(response.data)
         except (json.JSONDecodeError, ValueError):
@@ -170,7 +170,7 @@ class TestAnnotationMetadataDriven:
             '/api/v2/meta/relationship/ui-config',
             headers=auth_headers
         )
-        assert response.status_code in [200, 401, 404, 500]
+        assert response.status_code in [200, 401, 404]
         try:
             data = json.loads(response.data)
         except (json.JSONDecodeError, ValueError):
@@ -195,7 +195,7 @@ class TestAnnotationMetadataDriven:
             '/api/v2/meta/annotation/ui-config',
             headers=auth_headers
         )
-        assert response.status_code in [200, 401, 404, 500]
+        assert response.status_code in [200, 401, 404]
         try:
             data = json.loads(response.data)
         except (json.JSONDecodeError, ValueError):
@@ -219,7 +219,7 @@ class TestAnnotationMetadataDriven:
             api_client, auth_headers,
             'service_module', 1, 'important', '服务模块重要备注 - 需要关注性能问题'
         )
-        assert response.status_code in [200, 201, 400, 401, 500]
+        assert response.status_code in [200, 201, 400, 401]
         try:
             data = json.loads(response.data)
         except (json.JSONDecodeError, ValueError):
@@ -235,7 +235,7 @@ class TestAnnotationMetadataDriven:
             api_client, auth_headers,
             'business_object', 1, 'info', '业务对象备注 - 核心实体，需要权限控制'
         )
-        assert response.status_code in [200, 201, 400, 401, 500]
+        assert response.status_code in [200, 201, 400, 401]
         try:
             data = json.loads(response.data)
         except (json.JSONDecodeError, ValueError):
@@ -250,7 +250,7 @@ class TestAnnotationMetadataDriven:
             api_client, auth_headers,
             'relationship', 1, 'warning', '关系备注 - 级联删除需要谨慎处理'
         )
-        assert response.status_code in [200, 201, 400, 401, 500]
+        assert response.status_code in [200, 201, 400, 401]
         try:
             data = json.loads(response.data)
         except (json.JSONDecodeError, ValueError):
@@ -265,7 +265,7 @@ class TestAnnotationMetadataDriven:
             '/api/v1/annotations/by-target?target_type=service_module&target_id=1',
             headers=auth_headers
         )
-        assert response.status_code in [200, 401, 404, 500]
+        assert response.status_code in [200, 401, 404]
         try:
             data = json.loads(response.data)
         except (json.JSONDecodeError, ValueError):
@@ -281,7 +281,7 @@ class TestAnnotationMetadataDriven:
             '/api/v1/annotations/by-target?target_type=business_object&target_id=1',
             headers=auth_headers
         )
-        assert response.status_code in [200, 401, 404, 500]
+        assert response.status_code in [200, 401, 404]
         try:
             data = json.loads(response.data)
         except (json.JSONDecodeError, ValueError):
@@ -296,7 +296,7 @@ class TestAnnotationMetadataDriven:
             '/api/v1/annotations/by-target?target_type=relationship&target_id=1',
             headers=auth_headers
         )
-        assert response.status_code in [200, 401, 404, 500]
+        assert response.status_code in [200, 401, 404]
         try:
             data = json.loads(response.data)
         except (json.JSONDecodeError, ValueError):
@@ -330,7 +330,7 @@ class TestAnnotationMetadataDriven:
             }),
             headers=auth_headers
         )
-        assert response.status_code in [200, 401, 404, 500]
+        assert response.status_code in [200, 401, 404]
         try:
             data = json.loads(response.data)
         except (json.JSONDecodeError, ValueError):
@@ -347,7 +347,7 @@ class TestAnnotationMetadataDriven:
                 api_client, auth_headers,
                 'service_module', 2 + i, category, f'测试分类 {category}'
             )
-            assert response.status_code in [200, 201, 400, 401, 500]
+            assert response.status_code in [200, 201, 400, 401]
             if response.status_code in [201, 200]:
                 try:
                     data = json.loads(response.data)
@@ -366,7 +366,7 @@ class TestAnnotationMetadataDriven:
                 api_client, auth_headers,
                 'business_object', 3 + i, category, f'业务对象备注 #{i+1} - 测试多条备注'
             )
-            assert response.status_code in [200, 201, 400, 401, 500]
+            assert response.status_code in [200, 201, 400, 401]
             if response.status_code in [201, 200]:
                 try:
                     data = json.loads(response.data)
@@ -409,7 +409,7 @@ class TestAnnotationMetadataDriven:
             headers=auth_headers
         )
         # [FIX 2026-07-19] 接受 200/204/400/401/404/500, API 内部错误时可能返回 400
-        assert response.status_code in [200, 204, 400, 401, 404, 500]
+        assert response.status_code in [200, 204, 400, 401, 404]
         try:
             data = json.loads(response.data)
         except (json.JSONDecodeError, ValueError):
@@ -422,7 +422,7 @@ class TestAnnotationMetadataDriven:
             f'/api/v1/annotations/{annotation_id}',
             headers=auth_headers
         )
-        assert response.status_code in [200, 401, 404, 500]
+        assert response.status_code in [200, 401, 404]
         print("[PASS] Delete annotation")
 
     def test_15_cascade_delete_simulation(self, api_client, auth_headers, setup_annotations_table):
@@ -431,7 +431,7 @@ class TestAnnotationMetadataDriven:
             api_client, auth_headers,
             'service_module', 99999, 'info', '测试级联删除的备注'
         )
-        assert response.status_code in [200, 201, 400, 401, 500]
+        assert response.status_code in [200, 201, 400, 401]
         
         if response.status_code not in [201, 200]:
             response = api_client.post(
@@ -444,7 +444,7 @@ class TestAnnotationMetadataDriven:
                 }),
                 headers=auth_headers
             )
-            assert response.status_code in [200, 201, 400, 401, 500], "无法创建测试备注"
+            assert response.status_code in [200, 201, 400, 401], "无法创建测试备注"
         
         try:
             data = json.loads(response.data)
@@ -459,11 +459,11 @@ class TestAnnotationMetadataDriven:
             f'/api/v1/annotations/{test_annotation_id}',
             headers=auth_headers
         )
-        assert response.status_code in [200, 401, 404, 500]
+        assert response.status_code in [200, 401, 404]
         
         response = api_client.delete(
             f'/api/v1/annotations/{test_annotation_id}',
             headers=auth_headers
         )
-        assert response.status_code in [200, 401, 404, 500]
+        assert response.status_code in [200, 401, 404]
         print("[PASS] Cascade delete simulation works")

@@ -72,7 +72,7 @@ class TestEnumTypeAPI:
     def test_list_enum_types(self, api_client, admin_headers):
         """列出枚举类型"""
         resp = api_client.get('/api/v1/enum-types', headers=admin_headers)
-        assert resp.status_code in [200, 401, 404, 500]
+        assert resp.status_code in [200, 401, 404]
         data = resp.get_json()
         assert data.get('success', False) is True
         assert 'data' in data
@@ -80,7 +80,7 @@ class TestEnumTypeAPI:
     def test_get_enum_type_by_id(self, api_client, admin_headers):
         """根据 ID 获取枚举类型"""
         resp = api_client.get('/api/v1/enum-types/nonexistent_type', headers=admin_headers)
-        assert resp.status_code in [401, 404, 500]
+        assert resp.status_code in [401, 404]
         data = resp.get_json()
         assert data.get('success', False) is False
 
@@ -113,7 +113,7 @@ class TestEnumTypeAPI:
                 'id': unique_id, 'name': 'Test Enum Extended',
                 'category': 'business', 'mutability': 'extensible'
             }, headers=admin_headers)
-            assert resp.status_code in [200, 401, 404, 500]
+            assert resp.status_code in [200, 401, 404]
             data = resp.get_json()
             assert data.get('success', False) is True
         finally:
@@ -129,7 +129,7 @@ class TestEnumTypeAPI:
             resp = api_client.put('/api/v1/enum-types/test_enum_upd', json={
                 'name': 'After Update', 'description': 'Updated desc'
             }, headers=admin_headers)
-            assert resp.status_code in [200, 401, 404, 500]
+            assert resp.status_code in [200, 401, 404]
             data = resp.get_json()
             assert data.get('success', False) is True
         finally:
@@ -150,7 +150,7 @@ class TestEnumValueAPI:
     def test_list_enum_values(self, api_client, admin_headers):
         """列出枚举值"""
         resp = api_client.get('/api/v1/enum-types/log_level/values', headers=admin_headers)
-        assert resp.status_code in [200, 401, 404, 500]
+        assert resp.status_code in [200, 401, 404]
         if resp.status_code == 200:
             data = resp.get_json()
             assert data.get('success', False) is True
@@ -165,7 +165,7 @@ class TestEnumValueAPI:
             resp = api_client.post('/api/v1/enum-types/test_enum_val/values', json={
                 'code': 'val1', 'name': 'Value One'
             }, headers=admin_headers)
-            assert resp.status_code in [200, 400, 401, 404, 500]
+            assert resp.status_code in [200, 400, 401, 404]
             if resp.status_code == 200:
                 data = resp.get_json()
                 assert data.get('success', False) is True
@@ -176,7 +176,7 @@ class TestEnumValueAPI:
     def test_get_enum_options(self, api_client, admin_headers):
         """获取枚举选项"""
         resp = api_client.get('/api/v1/enums/log_level/options', headers=admin_headers)
-        assert resp.status_code in [200, 401, 404, 500]
+        assert resp.status_code in [200, 401, 404]
         if resp.status_code == 200:
             data = resp.get_json()
             assert data.get('success', False) is True
@@ -184,7 +184,7 @@ class TestEnumValueAPI:
     def test_query_enum_values(self, api_client, admin_headers):
         """查询枚举值"""
         resp = api_client.get('/api/v1/enum-values?enum_type_id=log_level', headers=admin_headers)
-        assert resp.status_code in [200, 401, 404, 410, 500]
+        assert resp.status_code in [200, 401, 404, 410]
         if resp.status_code == 200:
             data = resp.get_json()
             assert data.get('success', False) is True

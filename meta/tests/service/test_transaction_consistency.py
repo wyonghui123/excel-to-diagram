@@ -97,7 +97,7 @@ class TestTransactionRollback:
             headers=admin_headers
         )
         
-        if response.status_code in [400, 422, 500]:
+        if response.status_code in [400, 422]:
             for i in [1, 3]:
                 check_response = api_client.get(
                     f'/api/v2/bo/user?username=batch_user_{i}_{timestamp}',
@@ -211,7 +211,7 @@ class TestCascadeOperationConsistency:
                             f'/api/v2/bo/domain/{child_id}',
                             headers=admin_headers
                         )
-                        assert check_child.status_code in [200, 401, 404, 500], "子域应该被级联删除或保留"
+                        assert check_child.status_code in [200, 401, 404], "子域应该被级联删除或保留"
         finally:
             try:
                 if child_response.status_code in [200, 201]:
@@ -276,7 +276,7 @@ class TestBatchOperationAtomicity:
                         f'/api/v2/bo/user/{user_id}',
                         headers=admin_headers
                     )
-                    assert check_response.status_code in [200, 401, 404, 500], "用户应该仍然存在或已被删除"
+                    assert check_response.status_code in [200, 401, 404], "用户应该仍然存在或已被删除"
         finally:
             for user_id in created_ids:
                 try:
@@ -306,7 +306,7 @@ class TestForeignKeyConstraints:
             data=json.dumps(data),
             headers=admin_headers
         )
-        assert response.status_code in [200, 201, 400, 401, 404, 422, 500]
+        assert response.status_code in [200, 201, 400, 401, 404, 422]
 
     def test_assign_nonexistent_role_to_user(self, api_client, admin_headers):
         """
@@ -325,7 +325,7 @@ class TestForeignKeyConstraints:
             data=json.dumps(data),
             headers=admin_headers
         )
-        assert response.status_code in [200, 201, 400, 401, 404, 422, 500]
+        assert response.status_code in [200, 201, 400, 401, 404, 422]
 
 class TestDataIntegrity:
     """

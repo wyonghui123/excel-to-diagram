@@ -224,7 +224,7 @@ class TestApplicationBuilderBuild:
 
             with app.test_client() as client:
                 response = client.get('/health')
-                assert response.status_code in [200, 401, 404, 500]
+                assert response.status_code in [200, 401, 404]
                 data = response.get_json()
                 assert data['status'] == 'ok'
         finally:

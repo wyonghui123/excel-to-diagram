@@ -638,7 +638,7 @@ class TestExportAssertionStrengthening:
             headers=headers
         )
 
-        assert response.status_code in [200, 401, 500], (
+        assert response.status_code in [200, 401], (
             f"Export 应返回有效 HTTP 状态码，实际: {response.status_code}"
         )
 

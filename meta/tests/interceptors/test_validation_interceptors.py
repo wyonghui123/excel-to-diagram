@@ -272,7 +272,7 @@ class TestHierarchyValidationService:
             headers=api_headers
         )
 
-        assert response.status_code in [400, 401, 500]
+        assert response.status_code in [400, 401]
         data = response.json
         assert data.get('success', True) is False
         assert '不允许修改' in data.get('message', '')
@@ -297,7 +297,7 @@ class TestHierarchyValidationService:
             headers=api_headers
         )
 
-        assert response.status_code in [200, 401, 404, 500]
+        assert response.status_code in [200, 401, 404]
         data = response.json
         assert data.get('success', False) is True
 
@@ -313,7 +313,7 @@ class TestHierarchyValidationService:
             headers=api_headers
         )
 
-        assert response.status_code in [400, 401, 500]
+        assert response.status_code in [400, 401]
         data = response.json
         assert data.get('success', True) is False
         assert '子元素' in data.get('message', '')
@@ -341,4 +341,4 @@ class TestHierarchyValidationService:
             headers=api_headers
         )
 
-        assert response.status_code in [200, 204, 401, 500]
+        assert response.status_code in [200, 204, 401]

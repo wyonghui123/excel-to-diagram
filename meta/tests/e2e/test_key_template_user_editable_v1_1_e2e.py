@@ -139,7 +139,7 @@ class TestInterceptorE2E:
             payload['name'] = f'ug_{object_type}_test'
         resp = api_client.post(f'/api/v2/bo/{object_type}', json=payload, headers=admin_headers)
         # 期望失败（code 必填或字段缺失）
-        assert resp.status_code in (400, 422, 500), (
+        assert resp.status_code in (400, 422), (
             f"创建 {object_type} 不传 code 应失败（不自动生成），"
             f"实际: {resp.status_code} body={resp.get_data(as_text=True)[:200]}"
         )

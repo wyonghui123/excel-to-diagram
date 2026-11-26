@@ -229,7 +229,7 @@ class TestP11T6CreateRuleWithType:
         )
         # 允许 201 (创建成功) / 200 (兼容) / 400 (验证失败) / 500 (服务异常)
         # 但不能是 410 (端点废弃) 或 404 (路由不存在)
-        assert resp.status_code in [200, 201, 400, 500], \
+        assert resp.status_code in [200, 201, 400], \
             f"创建规则异常状态码: {resp.status_code}"
 
     def test_create_rule_default_rule_type_is_condition(self, api_client, admin_headers):
@@ -245,7 +245,7 @@ class TestP11T6CreateRuleWithType:
         resp = api_client.post('/api/v2/permission-rules',
                                data=json.dumps(payload),
                                headers=admin_headers)
-        assert resp.status_code in [200, 201, 400, 500]
+        assert resp.status_code in [200, 201, 400]
 
 
 # ============================================================================
@@ -310,5 +310,5 @@ class TestP11T6WildcardConfirm:
             permission_level='read',
         )
         # 后端应接受, 不能因 resource_type='*' 报错
-        assert resp.status_code in [200, 201, 400, 500], \
+        assert resp.status_code in [200, 201, 400], \
             f"resource_type='*' 创建异常: {resp.status_code}"

@@ -56,7 +56,7 @@ class TestAuthAPIGranularLogin:
             data=json.dumps({'username': 'admin', 'password': 'admin123'}),
             content_type='application/json'
         )
-        assert response.status_code in [200, 401, 404, 500]
+        assert response.status_code in [200, 401, 404]
 
     def test_login_with_invalid_password(self, app_client):
         """无效密码登录"""
@@ -171,13 +171,13 @@ class TestAuthAPIGranularLogout:
                 '/api/v1/auth/logout',
                 headers={'Authorization': f'Bearer {token}'}
             )
-            assert response.status_code in [200, 204, 401, 404, 500]
+            assert response.status_code in [200, 204, 401, 404]
 
     def test_logout_without_token(self, app_client):
         """无 token 登出"""
         app, client = app_client
         response = client.post('/api/v1/auth/logout')
-        assert response.status_code in [200, 401, 403, 404, 500]
+        assert response.status_code in [200, 401, 403, 404]
 
     def test_logout_with_invalid_token(self, app_client):
         """无效 token 登出"""
@@ -186,7 +186,7 @@ class TestAuthAPIGranularLogout:
             '/api/v1/auth/logout',
             headers={'Authorization': 'Bearer invalid_token'}
         )
-        assert response.status_code in [200, 401, 403, 404, 500]
+        assert response.status_code in [200, 401, 403, 404]
 
 
 class TestAuthAPIGranularMe:
@@ -219,13 +219,13 @@ class TestAuthAPIGranularMe:
                 '/api/v1/auth/me',
                 headers={'Authorization': f'Bearer {token}'}
             )
-            assert response.status_code in [200, 401, 404, 500]
+            assert response.status_code in [200, 401, 404]
 
     def test_me_without_token(self, app_client):
         """无 token 获取用户信息"""
         app, client = app_client
         response = client.get('/api/v1/auth/me')
-        assert response.status_code in [200, 401, 403, 404, 500]
+        assert response.status_code in [200, 401, 403, 404]
 
     def test_me_with_invalid_token(self, app_client):
         """无效 token 获取用户信息"""
@@ -234,7 +234,7 @@ class TestAuthAPIGranularMe:
             '/api/v1/auth/me',
             headers={'Authorization': 'Bearer invalid_token'}
         )
-        assert response.status_code in [200, 401, 403, 404, 500]
+        assert response.status_code in [200, 401, 403, 404]
 
     def test_me_response_format(self, app_client):
         """用户信息响应格式"""
@@ -291,13 +291,13 @@ class TestAuthAPIGranularRefresh:
                 '/api/v1/auth/refresh',
                 headers={'Authorization': f'Bearer {token}'}
             )
-            assert response.status_code in [200, 401, 404, 405, 500]
+            assert response.status_code in [200, 401, 404, 405]
 
     def test_refresh_without_token(self, app_client):
         """无 token 刷新"""
         app, client = app_client
         response = client.post('/api/v1/auth/refresh')
-        assert response.status_code in [401, 403, 404, 405, 500]
+        assert response.status_code in [401, 403, 404, 405]
 
     def test_refresh_with_invalid_token(self, app_client):
         """无效 token 刷新"""
@@ -306,7 +306,7 @@ class TestAuthAPIGranularRefresh:
             '/api/v1/auth/refresh',
             headers={'Authorization': 'Bearer invalid_token'}
         )
-        assert response.status_code in [401, 403, 404, 405, 500]
+        assert response.status_code in [401, 403, 404, 405]
 
 
 class TestAuthAPIGranularPasswordChange:
@@ -344,7 +344,7 @@ class TestAuthAPIGranularPasswordChange:
                 content_type='application/json',
                 headers={'Authorization': f'Bearer {token}'}
             )
-            assert response.status_code in [200, 400, 401, 404, 500]
+            assert response.status_code in [200, 400, 401, 404]
 
     def test_change_password_with_wrong_old(self, app_client):
         """错误旧密码变更"""
@@ -373,7 +373,7 @@ class TestAuthAPIGranularPasswordChange:
             }),
             content_type='application/json'
         )
-        assert response.status_code in [400, 401, 403, 404, 500]
+        assert response.status_code in [400, 401, 403, 404]
 
     def test_change_password_with_missing_fields(self, app_client):
         """缺少字段变更密码"""

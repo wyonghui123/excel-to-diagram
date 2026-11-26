@@ -59,7 +59,7 @@ class TestImportPreview:
             }),
             headers=headers
         )
-        assert response.status_code in [200, 400, 401, 405, 422, 500]
+        assert response.status_code in [200, 400, 401, 405, 422]
 
     def test_import_endpoint_exists(self, client_and_headers):
         """测试导入接口存在"""
@@ -71,7 +71,7 @@ class TestImportPreview:
             }),
             headers=headers
         )
-        assert response.status_code in [200, 400, 401, 422, 500]
+        assert response.status_code in [200, 400, 401, 422]
 
 
 # ==================== 导入模板测试 ====================
@@ -86,7 +86,7 @@ class TestImportTemplate:
             '/api/v1/import/template/domain',
             headers=headers
         )
-        assert response.status_code in [200, 401, 404, 500]
+        assert response.status_code in [200, 401, 404]
 
     def test_download_business_object_template(self, client_and_headers):
         """测试下载业务对象导入模板"""
@@ -95,7 +95,7 @@ class TestImportTemplate:
             '/api/v1/import/template/business_object',
             headers=headers
         )
-        assert response.status_code in [200, 401, 404, 500]
+        assert response.status_code in [200, 401, 404]
 
     def test_download_relationship_template(self, client_and_headers):
         """测试下载关系导入模板"""
@@ -104,7 +104,7 @@ class TestImportTemplate:
             '/api/v1/import/template/relationship',
             headers=headers
         )
-        assert response.status_code in [200, 401, 404, 500]
+        assert response.status_code in [200, 401, 404]
 
     def test_template_has_correct_headers(self, client_and_headers):
         """测试模板包含正确的表头"""
@@ -113,7 +113,7 @@ class TestImportTemplate:
             '/api/v1/import/template/domain',
             headers=headers
         )
-        assert response.status_code in [200, 401, 404, 500]
+        assert response.status_code in [200, 401, 404]
 
 
 # ==================== 导出选项测试 ====================
@@ -134,7 +134,7 @@ class TestExportOptions:
             }),
             headers=headers
         )
-        assert response.status_code in [200, 400, 401, 500]
+        assert response.status_code in [200, 400, 401]
 
     def test_export_without_operation_mode(self, client_and_headers):
         """测试导出不包含操作模式列"""
@@ -149,7 +149,7 @@ class TestExportOptions:
             }),
             headers=headers
         )
-        assert response.status_code in [200, 400, 401, 500]
+        assert response.status_code in [200, 400, 401]
 
     def test_export_with_hierarchy_ids(self, client_and_headers):
         """测试导出包含层级编码"""
@@ -164,7 +164,7 @@ class TestExportOptions:
             }),
             headers=headers
         )
-        assert response.status_code in [200, 400, 401, 500]
+        assert response.status_code in [200, 400, 401]
 
     def test_export_selected_types(self, client_and_headers):
         """测试导出选定的对象类型"""
@@ -179,4 +179,4 @@ class TestExportOptions:
             }),
             headers=headers
         )
-        assert response.status_code in [200, 400, 401, 500]
+        assert response.status_code in [200, 400, 401]

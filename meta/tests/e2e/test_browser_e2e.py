@@ -70,7 +70,7 @@ class TestFilterVariantE2EWithClient:
         response = client.get('/api/v1/filter-variants')
         data = response.get_json()
         
-        assert response.status_code in [200, 401, 404, 500]
+        assert response.status_code in [200, 401, 404]
         assert data.get('success', False) is True
         assert len(data.get('data', {})) == 2
         print(f"[DECORATIVE] 列出 {len(data.get('data', {}))} 个变体")
@@ -86,7 +86,7 @@ class TestFilterVariantE2EWithClient:
         })
         data = response.get_json()
         
-        assert response.status_code in [200, 401, 404, 500]
+        assert response.status_code in [200, 401, 404]
         assert data.get('success', False) is True
         assert data.get('data', {})['name'] == 'Test E2E Variant'
         print(f"[DECORATIVE] 创建变体成功: {data.get('data', {})['name']}")

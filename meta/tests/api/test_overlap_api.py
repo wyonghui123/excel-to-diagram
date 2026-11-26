@@ -69,7 +69,7 @@ class TestOverlapAPI:
         """摘要端点对无重叠角色也返回正常结构"""
         resp = api_client.get('/api/v2/roles/999999/overlaps/summary', headers=admin_headers)
         # role 999999 可能不存在 → 500, 存在则 200
-        assert resp.status_code in (200, 500)
+        assert resp.status_code in (200,)
         if resp.status_code == 200:
             body = resp.get_json()
             # has_overlap=False 或 字段缺失

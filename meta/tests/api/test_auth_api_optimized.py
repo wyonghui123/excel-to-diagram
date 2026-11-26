@@ -229,7 +229,7 @@ class TestAuthDataPermissionCRUD:
         """查询数据权限"""
         resp = api_helper.get('/api/v1/data-permissions?user_id=1',
                              expected_status=[200, 404, 500, 401, 410])
-        assert resp.status_code in (200, 404, 500, 401, 410), \
+        assert resp.status_code in (200, 401, 404, 410), \
             f"查询数据权限状态异常: {resp.status_code}"
         data = get_json(resp)
         if resp.status_code >= 400:
@@ -252,7 +252,7 @@ class TestAuthDataPermissionCRUD:
             if perm_id:
                 delete_resp = api_helper.delete(f'/api/v1/data-permissions/{perm_id}',
                                                expected_status=[200, 204, 400, 500, 401, 410])
-                assert delete_resp.status_code in (200, 204, 400, 500, 401, 410), \
+                assert delete_resp.status_code in (200, 204, 400, 401, 410), \
                     f"删除数据权限状态异常: {delete_resp.status_code}"
 
 
@@ -332,7 +332,7 @@ class TestAuthUserCRUD:
         """删除不存在用户"""
         resp = api_helper.delete('/api/v2/bo/users/99999',
                                  expected_status=[404, 400, 500, 401])
-        assert resp.status_code in (404, 400, 500, 401), f"删除不存在用户状态异常: {resp.status_code}"
+        assert resp.status_code in (400, 401, 404), f"删除不存在用户状态异常: {resp.status_code}"
         data = get_json(resp)
         if resp.status_code >= 400:
             assert data.get('success') is not True, f"删除失败的响应不应标记 success=True: {data}"

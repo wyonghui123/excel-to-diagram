@@ -46,7 +46,7 @@ class TestPermissionRuleAPI:
             resp = api_client.put('/api/v1/permission-rules/999999', **kwargs)
         else:
             resp = api_client.delete('/api/v1/permission-rules/999999')
-        assert resp.status_code in (200, 400, 401, 403, 404, 405, 410, 422, 500), \
+        assert resp.status_code in (200, 400, 401, 403, 404, 405, 410, 422), \
             f"{id_label}: 非预期状态 {resp.status_code}"
         assert resp.status_code != 201, f"{id_label}: 操作不存在的资源不应返回 201"
 

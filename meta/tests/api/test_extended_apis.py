@@ -145,7 +145,7 @@ class TestAgentAPI:
         """获取 Agent 工具列表"""
         client, headers = api_client
         resp = client.get('/api/v1/agent/tools', headers=headers)
-        assert resp.status_code in (200, 401, 403, 404, 500), \
+        assert resp.status_code in (200, 401, 403, 404), \
             f"Agent tools 状态异常: {resp.status_code}"
         if resp.status_code == 200:
             data = resp.get_json()
@@ -158,7 +158,7 @@ class TestAgentAPI:
         """获取 Agent 上下文（领域）"""
         client, headers = api_client
         resp = client.get('/api/v1/agent/context/domain', headers=headers)
-        assert resp.status_code in (200, 401, 403, 404, 500), \
+        assert resp.status_code in (200, 401, 403, 404), \
             f"Agent context 状态异常: {resp.status_code}"
         if resp.status_code == 200:
             data = resp.get_json()
@@ -247,7 +247,7 @@ class TestViewConfigApi:
         """获取元对象列表"""
         client, headers = api_client
         resp = client.get('/api/v1/meta/objects', headers=headers)
-        assert resp.status_code in (200, 401, 403, 404, 500), \
+        assert resp.status_code in (200, 401, 403, 404), \
             f"meta objects 状态异常: {resp.status_code}"
         if resp.status_code == 200:
             data = resp.get_json()
@@ -259,7 +259,7 @@ class TestViewConfigApi:
         """获取领域视图配置"""
         client, headers = api_client
         resp = client.get('/api/v1/meta/domain/view-config', headers=headers)
-        assert resp.status_code in (200, 401, 403, 404, 500), \
+        assert resp.status_code in (200, 401, 403, 404), \
             f"domain view-config 状态异常: {resp.status_code}"
         if resp.status_code == 200:
             data = resp.get_json()
@@ -272,7 +272,7 @@ class TestViewConfigApi:
         """获取子领域视图配置"""
         client, headers = api_client
         resp = client.get('/api/v1/meta/sub_domain/view-config', headers=headers)
-        assert resp.status_code in (200, 401, 403, 404, 500), \
+        assert resp.status_code in (200, 401, 403, 404), \
             f"sub_domain view-config 状态异常: {resp.status_code}"
         if resp.status_code == 200:
             data = resp.get_json()

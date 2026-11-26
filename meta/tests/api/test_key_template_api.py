@@ -58,7 +58,7 @@ class TestKeyTemplateAPI:
             headers=admin_headers,
         )
         # 200 (enabled=False 走 success=False path) 或 500
-        assert resp.status_code in (200, 500)
+        assert resp.status_code in (200,)
 
     def test_list_objects(self, api_client, admin_headers):
         """GET /list-objects 返回配置 key_template 的对象列表"""
@@ -203,7 +203,7 @@ class TestVersionNoKeyTemplate:
         }
         resp = api_client.post('/api/v2/bo/version', json=payload, headers=admin_headers)
         # 应返回 400 / 500 (name 必填), 不应自动生成
-        assert resp.status_code in (400, 500), (
+        assert resp.status_code in (400,), (
             f"不传 name 时应失败，实际: {resp.status_code} {resp.get_data(as_text=True)}"
         )
 
@@ -392,7 +392,7 @@ class TestVersionUniqueKey:
         # 第二次同名同 product 创建应失败
         success2, resp2, data2 = self._create_version(api_client, admin_headers, unique_name, product_id)
         assert not success2, f"同 product 同 name 重复创建应被拒绝, 实际成功: {data2}"
-        assert resp2.status_code in (400, 409, 500), f"期望 400/409/500, 实际 {resp2.status_code}"
+        assert resp2.status_code in (400, 409), f"期望 400/409/500, 实际 {resp2.status_code}"
 
     def test_same_product_different_name_accepted(self, api_client, admin_headers):
         """[T2] 同 product 不同 name → 应能成功创建多个 version"""
@@ -483,6 +483,6 @@ class TestVersionUniqueKey:
         update_body = update_resp.get_data(as_text=True)
 
         # name 是业务键（business_key=true），改名应被拒绝
-        assert update_resp.status_code in (400, 403, 409, 422, 500), \
+        assert update_resp.status_code in (400, 403, 409, 422), \
             f"改名应被拒绝, 实际 {update_resp.status_code}: {update_body[:200]}"
 

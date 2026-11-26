@@ -165,7 +165,7 @@ class TestBoAPIGranularCreate:
         suffix = _rand_suffix()
         _, _ = self._create_user(api_client, api_headers, created_cleanup, suffix)
         resp2, _ = self._create_user(api_client, api_headers, created_cleanup, suffix)
-        assert resp2.status_code in [400, 401, 409, 500]
+        assert resp2.status_code in [400, 401, 409]
 
     def test_create_invalid_email(self, api_client, api_headers, created_cleanup):
         """无效邮箱"""
@@ -431,7 +431,7 @@ class TestBoAPIGranularBatch:
             data=json.dumps({'ids': []}),
             headers=api_headers
         )
-        assert response.status_code in [200, 204, 207, 400, 401, 404, 500]
+        assert response.status_code in [200, 204, 207, 400, 401, 404]
 
     def test_batch_delete_single_id(self, api_client, api_headers, created_cleanup):
         """单个 ID 批量删除"""
@@ -442,7 +442,7 @@ class TestBoAPIGranularBatch:
                 data=json.dumps({'ids': [ids[0]]}),
                 headers=api_headers
             )
-            assert delete_resp.status_code in [200, 204, 207, 400, 401, 404, 500]
+            assert delete_resp.status_code in [200, 204, 207, 400, 401, 404]
 
     def test_batch_delete_multiple_ids(self, api_client, api_headers, created_cleanup):
         """多个 ID 批量删除"""
@@ -453,7 +453,7 @@ class TestBoAPIGranularBatch:
                 data=json.dumps({'ids': ids[:2]}),
                 headers=api_headers
             )
-            assert delete_resp.status_code in [200, 204, 207, 400, 401, 404, 500]
+            assert delete_resp.status_code in [200, 204, 207, 400, 401, 404]
 
     def test_batch_delete_nonexistent_ids(self, api_client, api_headers):
         """不存在 ID 批量删除"""
@@ -462,7 +462,7 @@ class TestBoAPIGranularBatch:
             data=json.dumps({'ids': [99999, 99998]}),
             headers=api_headers
         )
-        assert response.status_code in [200, 204, 207, 400, 401, 404, 500]
+        assert response.status_code in [200, 204, 207, 400, 401, 404]
 
     def test_batch_delete_invalid_ids(self, api_client, api_headers):
         """无效 ID 批量删除"""
