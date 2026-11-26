@@ -27,7 +27,7 @@
 | J14 | 测量幂等与转回可用 | `measurement_records` 以**采集事件**（任务 `client_token`）幂等，不加行级唯一键（多抽样是合法事实，撤销走 `is_reversed`）；`reverse_to_ready` 只回 WIP、0 事务，且禁止与 `complete=True` 同用 |
 | J15 | 处置决策必填 | `qty_rejected > 0` 时 `disposition` 必填（Opcenter 关闭前强制处置口径），取值限 `scrap / rework / reverse_to_ready` |
 | J16 | 返工回链 | 返工任务用 `production_tasks.source_task_id` 回链原任务（SAP CO07 口径）；源任务必须有返工量或 `disposition='rework'`；不建 rework order 对象 |
-| J17 | 批次 / 库存 / ATP 三层不合并 | ATP 只承诺数量与时间（读时派生，不落表）；stock determination 决定库存段/状态；batch determination 只在候选集内排序取批；三者只共享“合格候选集”函数，预留不钉批 |
+| J17 | 批次 / 库存 / ATP 三层不合并 | ATP 只承诺数量与时间（读时派生，不落表）；stock determination 决定库存段/状态；batch determination 只在候选集内排序取批；三者只共享“合格候选集”函数与**物料状态开关**（可预留/可ATP/可拣），预留不钉批 |
 
 ---
 
@@ -176,8 +176,8 @@ python d:\filework\test.py --file meta/tests/service/test_transport_execution.py
 | 项 | 设计 |
 |---|---|
 | 配置对象 | 新建 `batch_determination_rule`（`org_id` + `item_id`（空=全部）+ `rule_no` + `is_active`），不改 `work_definition.batch_policy`（它只管“要不要建批 / 批次号来源”） |
-| 筛选条件 | `quality_status`（默认 `unrestricted`）、`stock_segment_type`、保质期剩余天数下限 |
-| 排序规则 | `sort_criteria`（JSON：`production_date asc` / `expiry_date asc` / `batch_no asc` 组合），等价 SAP sort rule |
+| 筛选条件 | `quality_status`（默认 `unrestricted`）、`stock_segment_type`、保质期剩余天数下限（`shelf_life_days`）、`single_batch_only`（单批约束） |
+| 排序规则 | `sort_criteria`（JSON：`production_date asc` / `expiry_date asc` / `batch_no asc` 组合），等价 SAP sort rule / Fusion FEFO |
 | 使用点 | 领料任务创建 / pull 倒冲时调用 `BatchDeterminationService.pick(rule, item, qty, location)`；返回值写 `inventory_transaction.batch_id`，不改任何现有表结构 |
 | 边界 | 不建“批次主数据策略表”副本；不替代 `items` 的批次管理开关；P3 前继续用调用方传入 `batch_id` |
 
@@ -198,5 +198,21 @@ python d:\filework\test.py --file meta/tests/service/test_transport_execution.py
 2. **批次规则不重算可用量**：`batch_determination_rule` 的候选集直接复用 `stock_segment_service` 的段/状态过滤结果，只在候选集内排序取批（FIFO / 有效期），不另写一套库存口径。
 3. **唯一共享点** = “合格候选集”函数（item + segment + stock_status + 库位范围）；三层各自加自己的约束，不互相复制。
 4. **当前预留不含批次**（SOT-E6 保持）：批次固定在 `warehouse_task` 创建时写入；若出现“客户指定批”诉求，再给预留加批次钉（P3.5），不改 P3 规则表。
+
+### 8.2 Oracle Fusion 对照（2026-11-26 补充）
+
+Fusion 的分层比 SAP 更清晰地印证了 J17：
+
+| Fusion 能力 | 对应层 | 对我们的启示 |
+|---|---|---|
+| Order Promising / ATP rule | ATP | 承诺可含未来供应；预留只认**现存实物**（Fusion 明确“不预留未来供应”） |
+| Material status control | 库存决定 | 状态是共享开关：同一状态同时决定“可预留 / 可计入 ATP / 可拣货”，不给每层各写一套过滤 |
+| Picking rules（Shelf Life Days、Enforce Single Lot、子库存/货位） | 批次 + 库位决定 | 规则挂在**拣货动作**上，不挂在 ATP；我们 P3 补 `shelf_life_days` / `single_batch_only` 即对齐 |
+| 预留在下发拣货时补子库存/批次（26D） | 分配 → 执行 | 印证“预留不钉批、拣货/建任务时才落批” |
+| 工序报工 `Lot Selection During Backflush` = Manual / FIFO / FEFO | 消耗时选批 | 选批是**消耗步骤的参数**，不是全局对象；我们 `batch_determination_rule` 按工序/物料作用域即可 |
+| Wave 模板 Expiry Date Range | 波次计划 | 保质期窗口是波次策略，属 P3+，不在本册 |
+
+**结论**：Fusion 与 SAP、D365 一致——ATP、状态、库位/批次是**四个决策点**，靠“状态开关 + 候选集”衔接，不合并成一张表。
+
 
 
