@@ -438,6 +438,32 @@ def perf_db_with_user(perf_db_with_data):
     return perf_db_with_data
 
 
+@pytest.fixture(scope="function")
+def perf_auth_headers(perf_db_with_user):
+    """真实 JWT 认证头
+
+    v2 BO API 的 @login_required 会校验签名与有效期，
+    调用方夹具返回的假 token（Bearer test-token）只能拿到 401 token_expired。
+    这里用 TokenService 签发真实 JWT（有效期 4h，覆盖整轮性能测试）。
+    """
+    from meta.services.auth_provider import UserInfo
+    from meta.services.token_service import TokenService
+
+    user = UserInfo(
+        user_id='1',
+        username='perf_user',
+        display_name='Perf User',
+        email='perf@test.com',
+        roles=['admin'],
+        permissions=['*'],
+    )
+    token, _ = TokenService.create_token(user)
+    return {
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer {0}'.format(token),
+    }
+
+
 @pytest.fixture
 def performance_timer():
     """性能计时器工厂"""

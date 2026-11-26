@@ -10,8 +10,10 @@ API 端点性能测试
 
 import pytest
 import json
+import math
 import time
 import os
+import uuid
 
 pytestmark = pytest.mark.slow
 
@@ -54,22 +56,9 @@ class TestAPIPerformance:
             yield client
     
     @pytest.fixture
-    def auth_headers(self, api_client):
-        """认证头"""
-        response = api_client.post("/api/v1/auth/login", json={
-            "username": "admin",
-            "password": "admin123"
-        })
-        
-        if response.status_code == 200:
-            try:
-                data = json.loads(response.data)
-            except (json.JSONDecodeError, ValueError):
-                data = {}
-            token = data.get("data", {}).get("token", "test-token")
-            return {"Authorization": "Bearer {0}".format(token)}
-        
-        return {"Authorization": "Bearer test-token"}
+    def auth_headers(self, perf_auth_headers):
+        """认证头（真实 JWT，v2 API 只接受可验证 token）"""
+        return perf_auth_headers
     
     @pytest.mark.performance
     @pytest.mark.api_perf
@@ -202,13 +191,17 @@ class TestAPIPerformance:
             for _ in range(10):
                 timer.start()
                 response = api_client.get(
-                    "/api/v1/business_objects",
+                    "/api/v2/bo/business_object",
                     headers=auth_headers,
                     query_string=params
                 )
                 timer.stop()
+                assert response.status_code == 200, response.data[:200]
         
         metric = timer.get_metric()
+        
+        assert math.isfinite(metric.value) and metric.value >= 0, \
+            "筛选 API 度量无效: {0}".format(metric.value)
         
         print("\n筛选 API 性能:")
         print("  平均: {0:.2f}ms".format(metric.value))
@@ -225,13 +218,17 @@ class TestAPIPerformance:
             for _ in range(10):
                 timer.start()
                 response = api_client.get(
-                    "/api/v1/business_objects",
+                    "/api/v2/bo/business_object",
                     headers=auth_headers,
                     query_string={"keyword": term}
                 )
                 timer.stop()
+                assert response.status_code == 200, response.data[:200]
         
         metric = timer.get_metric()
+        
+        assert math.isfinite(metric.value) and metric.value >= 0, \
+            "搜索 API 度量无效: {0}".format(metric.value)
         
         print("\n搜索 API 性能:")
         print("  平均: {0:.2f}ms".format(metric.value))
@@ -272,34 +269,54 @@ class TestAPIBenchmark:
             yield client
     
     @pytest.fixture
-    def auth_headers(self, api_client):
-        """认证头"""
-        return {"Authorization": "Bearer test-token"}
+    def auth_headers(self, perf_auth_headers):
+        """认证头（真实 JWT，v2 API 只接受可验证 token）"""
+        return perf_auth_headers
     
     @pytest.mark.performance
     @pytest.mark.benchmark
     def test_api_benchmark(self, api_client, auth_headers, performance_benchmark):
         """API 性能基准测试"""
         benchmark = performance_benchmark("api_benchmark")
+        responses = []
         
-        benchmark.add_scenario("list_20", lambda: api_client.get(
-            "/api/v1/business_objects",
+        probe = api_client.get(
+            "/api/v2/bo/business_object",
             headers=auth_headers,
-            query_string={"page": 1, "page_size": 20}
-        ))
+            query_string={"page": 1, "page_size": 1}
+        )
+        assert probe.status_code == 200, probe.data[:200]
+        probe_items = (json.loads(probe.data).get("data") or {}).get("items") or []
+        detail_id = probe_items[0]["id"] if probe_items else 1
         
-        benchmark.add_scenario("list_100", lambda: api_client.get(
-            "/api/v1/business_objects",
-            headers=auth_headers,
-            query_string={"page": 1, "page_size": 100}
-        ))
+        def _list(page_size):
+            response = api_client.get(
+                "/api/v2/bo/business_object",
+                headers=auth_headers,
+                query_string={"page": 1, "page_size": page_size}
+            )
+            responses.append(response)
+            return response
         
-        benchmark.add_scenario("detail", lambda: api_client.get(
-            "/api/v1/business_objects/1",
-            headers=auth_headers
-        ))
+        def _detail():
+            response = api_client.get(
+                "/api/v2/bo/business_object/{0}".format(detail_id),
+                headers=auth_headers
+            )
+            responses.append(response)
+            return response
+        
+        benchmark.add_scenario("list_20", lambda: _list(20))
+        benchmark.add_scenario("list_100", lambda: _list(100))
+        benchmark.add_scenario("detail", _detail)
         
         results = benchmark.run(iterations=20)
+        
+        for name, metric in results.items():
+            assert math.isfinite(metric.value) and metric.value >= 0, \
+                "{0} 度量无效: {1}".format(name, metric.value)
+        for response in responses:
+            assert response.status_code == 200, response.data[:200]
         
         print("\n=== API 性能基准测试 ===")
         for name, metric in results.items():
@@ -344,9 +361,9 @@ class TestBatchAPIPerformance:
             yield client
     
     @pytest.fixture
-    def auth_headers(self, api_client):
-        """认证头"""
-        return {"Authorization": "Bearer test-token"}
+    def auth_headers(self, perf_auth_headers):
+        """认证头（真实 JWT，v2 API 只接受可验证 token）"""
+        return perf_auth_headers
     
     @pytest.mark.performance
     @pytest.mark.api_perf
@@ -361,33 +378,49 @@ class TestBatchAPIPerformance:
         service_module_id = sm_row[0] if sm_row else 1
         
         timer = performance_timer("batch_create")
+        # 本轮唯一前缀，避免与历史数据/重复运行冲突（code 只允许大写字母数字下划线）
+        run_prefix = "PERFB_{0}".format(uuid.uuid4().hex.upper()[:8])
+        expected_total = 0
         
         for batch_size in [10, 50, 100]:
             timer.reset()
             
-            items = [
-                {
-                    "name": "批量对象{0}".format(i),
-                    "code": "BATCH_{0:05d}".format(i),
-                    "version_id": version_id,
-                    "service_module_id": service_module_id,
-                }
-                for i in range(batch_size)
-            ]
-            
-            for _ in range(5):
+            for iteration in range(5):
+                items = [
+                    {
+                        "name": "批量对象{0}_{1}_{2}".format(batch_size, iteration, i),
+                        "code": "{0}_{1}_{2}_{3:05d}".format(
+                            run_prefix, batch_size, iteration, i),
+                        "version_id": version_id,
+                        "service_module_id": service_module_id,
+                    }
+                    for i in range(batch_size)
+                ]
+                
                 timer.start()
                 response = api_client.post(
-                    "/api/v1/business_objects/batch-create",
+                    "/api/v2/bo/business_object/batch-create",
                     headers=auth_headers,
-                    json={"items": items}
+                    json={"data_list": items}
                 )
                 timer.stop()
+                assert response.status_code in (200, 201), response.data[:200]
+                expected_total += batch_size
             
             metric = timer.get_metric()
+            assert math.isfinite(metric.value) and metric.value >= 0, \
+                "批量创建({0})度量无效: {1}".format(batch_size, metric.value)
             print("\n批量创建 ({0}条): {1:.2f}ms (每条 {2:.2f}ms)".format(
                 batch_size, metric.value, metric.value / batch_size
             ))
+        
+        cursor = perf_db_with_user.execute(
+            "SELECT COUNT(*) FROM business_objects WHERE code LIKE ?",
+            ["{0}%".format(run_prefix)]
+        )
+        created = cursor.fetchone()[0]
+        assert created == expected_total, \
+            "批量创建落库数不符: 期望 {0}，实际 {1}".format(expected_total, created)
     
     @pytest.mark.performance
     @pytest.mark.api_perf
@@ -409,11 +442,24 @@ class TestBatchAPIPerformance:
         for _ in range(5):
             timer.start()
             response = api_client.post(
-                "/api/v1/business_objects/batch-update",
+                "/api/v2/bo/business_object/batch-update",
                 headers=auth_headers,
                 json={"updates": updates}
             )
             timer.stop()
+            assert response.status_code in (200, 201), response.data[:200]
         
         metric = timer.get_metric()
+        assert math.isfinite(metric.value) and metric.value >= 0, \
+            "批量更新度量无效: {0}".format(metric.value)
+        
+        verify_id = bo_ids[0]
+        cursor = perf_db_with_user.execute(
+            "SELECT name FROM business_objects WHERE id = ?", [verify_id]
+        )
+        row = cursor.fetchone()
+        assert row is not None, "批量更新后未查到 id={0}".format(verify_id)
+        assert row[0] == "更新后的名称_{0}".format(verify_id), \
+            "批量更新未落库: {0}".format(row[0])
+        
         print("\n批量更新 ({0}条): {1:.2f}ms".format(len(bo_ids), metric.value))
