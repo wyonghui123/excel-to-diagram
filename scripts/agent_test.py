@@ -32,6 +32,28 @@ RESULTS_DIR = PROJECT_ROOT / 'test_temp'
 RESULTS_DIR.mkdir(exist_ok=True)
 
 
+# [P1 端口单一真源] 共享槽后端端口读 scripts/ports.json; agent 槽范围 = 基址 ~ 基址+9
+def _ports_backend() -> int:
+    try:
+        return int(json.loads((PROJECT_ROOT / 'scripts' / 'ports.json').read_text(encoding='utf-8'))['backend'])
+    except Exception:
+        return 3010
+
+
+_BASE_PORT = _ports_backend()
+
+
+def _auto_assign_port() -> int:
+    """在 ports.json backend ~ +9 范围内返回第一个无监听进程的端口。"""
+    import socket
+    for port in range(_BASE_PORT, _BASE_PORT + 10):
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            s.settimeout(0.2)
+            if s.connect_ex(('127.0.0.1', port)) != 0:
+                return port
+    raise SystemExit(f'无可用端口 ({_BASE_PORT}-{_BASE_PORT + 9})')
+
+
 def run_agent_test(args) -> dict:
     """
     调用 test.py 处理 agent 友好测试请求
@@ -74,10 +96,6 @@ def run_agent_test(args) -> dict:
         cmd += ['--unit']
     else:
         cmd += ['--unit']
-
-    if args.port != 3010:
-        env['AGENT_PORT'] = str(args.port)
-        # 端口需 test.py 支持 (Phase 1 实施时加)
 
     start = time.time()
 
@@ -204,7 +222,7 @@ def main():
     parser.add_argument('--file', metavar='PATH',
                         help='单文件运行 (跟 test.py --file 相同)')
     parser.add_argument('--port', type=int, default=None,
-                        help='多 agent 端口 (3010-3019, 默认自动分配避免冲突)')
+                        help=f'多 agent 端口 ({_BASE_PORT}-{_BASE_PORT + 9}, 默认自动分配避免冲突)')
     parser.add_argument('--json', metavar='PATH',
                         help='JSON 输出到文件 (含 trace_id schema)')
     parser.add_argument('--timeout', type=int, default=300,
@@ -225,8 +243,8 @@ def main():
         else:
             args.port = int(os.environ['AGENT_PORT'])
 
-    if not 3010 <= args.port <= 3019:
-        parser.error(f'--port 必须在 3010-3019 之间 (给定: {args.port})')
+    if not _BASE_PORT <= args.port <= _BASE_PORT + 9:
+        parser.error(f'--port 必须在 {_BASE_PORT}-{_BASE_PORT + 9} 之间 (给定: {args.port})')
 
     if not args.quiet:
         print(f"[ROBOT] Agent Test (v3.18) port={args.port}")
