@@ -69,6 +69,41 @@ def _as_statuses(stock_status: Any) -> Tuple[str, ...]:
                  if str(item).strip())
 
 
+def pickable_balance_predicate(item_id: Any, org_id: Any,
+                               segment: Optional[Dict[str, Any]] = None,
+                               prefix: str = 'b.',
+                               allow_blocked: bool = False,
+                               batch_alias: str = 'bt'
+                               ) -> Tuple[str, List[Any]]:
+    """可用库存谓词 WHERE 片段（不含余额归属与可用量 > 0，由调用方追加）。
+
+    返回 (sql, params)，拼接顺序固定：
+      (a) 质量状态   {prefix}stock_status IN (<pickable>)  —— stock_status_policy
+      (b) 段过滤     {prefix}stock_segment_type = ? AND 4 伙伴列 = ?
+      (c) 批次生命周期  {batch_alias}.status != 'closed'
+      (d) 批次归属  {batch_alias}.item_id = ? AND {batch_alias}.org_id = ?
+
+    调用方自行追加：{prefix}org_id / {prefix}item_id（余额归属）、
+    可用量 > 0（按粒度放 WHERE 或 HAVING）。
+    """
+    statuses = stock_status_policy.pickable_statuses(allow_blocked)
+    placeholders, status_params = stock_status_policy.in_clause(statuses)
+    seg = dict(segment or DEFAULT_SEGMENT)
+    seg_clauses = ['%s%s = ?' % (prefix, col) for col in SEGMENT_COLUMNS]
+    seg_params: List[Any] = [seg['stock_segment_type']]
+    seg_params.extend(_to_int(seg[col]) for col in SEGMENT_COLUMNS[1:])
+    clauses = [
+        '%sstock_status IN (%s)' % (prefix, placeholders),
+    ] + seg_clauses + [
+        '(%s.id IS NULL OR %s.status != ?)' % (batch_alias, batch_alias),
+        '(%s.id IS NULL OR (%s.item_id = ? AND %s.org_id = ?))'
+        % (batch_alias, batch_alias, batch_alias),
+    ]
+    params: List[Any] = list(status_params) + seg_params + [
+        stock_status_policy.CLOSED_LIFECYCLE, _to_int(item_id), _to_int(org_id)]
+    return ' AND '.join(clauses), params
+
+
 class StockAvailabilityService:
     """按段 / 状态 / 库位 / 批次派生可用量。"""
 

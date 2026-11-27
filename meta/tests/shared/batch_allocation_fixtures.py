@@ -71,3 +71,17 @@ def clear_pick_order_hints(conn):
     conn.execute('UPDATE batches SET expiry_date = NULL')
     conn.execute('UPDATE inventory_balances SET first_received_date = NULL')
     conn.commit()
+
+
+def add_item_sort_policy(conn, item_code, sort, allow_blocked=False):
+    """建物料级 batch_selection_policy（排序覆盖测试 WV-4）。"""
+    _ensure_policy_table(conn)
+    rule = {'version': 1, 'filters': [], 'sort': sort, 'limit': 100,
+            'allow_blocked': allow_blocked}
+    conn.execute(
+        'INSERT INTO batch_selection_policies '
+        '(code, name, scope_type, scope_ref, rule_json, priority, status) '
+        "VALUES (?, ?, 'item', ?, ?, 1, 'active')",
+        ['SORT-%s' % item_code, '排序覆盖', item_code, json.dumps(rule)])
+    conn.commit()
+    return item_code

@@ -161,6 +161,35 @@ class BatchSelectionService:
         raise NoBatchMatchError(message, attempted_policy_codes=attempted,
                                 reason=reason)
 
+    def resolve_sort(self, item_id: Any,
+                     org_id: Any) -> Optional[List[Dict[str, Any]]]:
+        """物料级排序覆盖：命中 active 策略的首条 sort 返回，否则 None。
+
+        供波次分配排序优先级使用（§12.3/§13）：物料级 `rule_json.sort` 覆盖
+        波次级 `allocation_mode` 默认；只读策略，不查候选集、不写审计。
+        """
+        try:
+            item_code, item_group_code, org_code = self._resolve_scopes(
+                item_id, org_id)
+        except Exception:  # noqa: BLE001 - 精简夹具缺 item_group_id 等
+            return None
+        for scope_type, scope_ref in self._scope_pairs(
+                item_code, item_group_code, org_code):
+            try:
+                policies = self._load_policies(scope_type, scope_ref)
+            except Exception:  # noqa: BLE001 - 策略表未建
+                continue
+            for policy in policies:
+                try:
+                    rule = self.policy_service.validate_rule_json(
+                        policy.get('rule_json'))
+                except BatchSelectionPolicyError:
+                    continue
+                sort = rule.get('sort') or []
+                if sort:
+                    return sort
+        return None
+
     # ------------------------------------------------------------------
     # 策略执行（P3-2：候选集 JOIN 余额，按批聚合，0 可用批排除）
     # ------------------------------------------------------------------

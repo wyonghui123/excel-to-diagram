@@ -10,12 +10,13 @@ import sqlite3
 import pytest
 
 from meta.services.inventory_guard_service import InventoryError
+from meta.services.stock_availability_service import pickable_balance_predicate
 from meta.services.wave_allocation_service import WaveAllocationService
 from meta.tests.inventory_test_doubles import (
     BATCH_ID, ITEM_ID, LOCATION_ID, MemDS, ORG_ID)
 from meta.tests.shared.batch_allocation_fixtures import (
-    add_supply_balance, clear_pick_order_hints, enable_batch_allocation,
-    make_balance_batchless)
+    add_item_sort_policy, add_supply_balance, clear_pick_order_hints,
+    enable_batch_allocation, make_balance_batchless)
 from meta.tests.shared.work_execution_fixtures import (
     BATCH_EARLY_ID, NON_PICK_LOCATION_ID, SECOND_PICK_LOCATION_ID,
     STAGING_LOCATION_ID, WAVE_ID, WAVE_LINE_ID, add_wave_line,
@@ -225,3 +226,46 @@ def test_order_clause_modifiers():
     # 默认无修饰符
     sql = WaveAllocationService._order_clause('fefo', True)
     assert 'qty_on_hand - b.qty_reserved' not in sql
+
+
+# ----------------------------------------------------------------------
+# §13 排序统一与候选集收敛（WV-1~WV-6）
+# ----------------------------------------------------------------------
+def test_wv_predicate_converged_filter():
+    """WV-1/2/3：候选谓词统一质量状态 + 段 + 关批 + 归属，且无批放行。"""
+    sql, params = pickable_balance_predicate(ITEM_ID, ORG_ID, prefix='b.')
+    assert 'b.stock_status IN (' in sql          # 质量状态经策略，非字面量
+    assert 'b.stock_segment_type = ?' in sql     # 段过滤
+    assert '(bt.id IS NULL OR bt.status != ?)' in sql          # 关批排除 + 无批放行
+    assert '(bt.id IS NULL OR (bt.item_id = ? AND bt.org_id = ?))' in sql
+    assert params[-2:] == [ITEM_ID, ORG_ID]      # 批次归属参数
+
+
+def test_wv_resolve_sort_item_override():
+    """WV-4：物料级策略 sort（expiry_date asc）覆盖波次级默认。"""
+    conn, ds = _setup()
+    add_item_sort_policy(conn, 'ITEM900',
+                         [{'field': 'expiry_date', 'dir': 'asc'}])
+    sort = WaveAllocationService(ds)._resolve_sort(ITEM_ID, ORG_ID)
+    assert sort == [{'field': 'expiry_date', 'dir': 'asc'}]
+    sql = WaveAllocationService._order_clause('fefo', True, sort_spec=sort)
+    assert '(bt.expiry_date IS NULL) ASC' in sql
+    assert 'bt.expiry_date ASC' in sql
+    assert sql.rstrip().endswith('b.location_id, b.batch_id')
+
+
+def test_wv_resolve_sort_fallback_wave_default():
+    """WV-5：无策略（表未建）→ resolve_sort 返回 None，回退波次级排序。"""
+    conn, ds = _setup()
+    assert WaveAllocationService(ds)._resolve_sort(ITEM_ID, ORG_ID) is None
+    sql = WaveAllocationService._order_clause('fifo', True, sort_spec=None)
+    assert 'b.first_received_date' in sql
+
+
+def test_wv_order_clause_modifier_with_sort_spec():
+    """WV-6：物料级 sort 覆盖时，prefer_full_hu 修饰符仍作 tie-breaker。"""
+    sort = [{'field': 'expiry_date', 'dir': 'asc'}]
+    sql = WaveAllocationService._order_clause(
+        'fefo', True, prefer_full_hu=True, sort_spec=sort)
+    assert 'bt.expiry_date ASC' in sql
+    assert '(b.qty_on_hand - b.qty_reserved) DESC' in sql

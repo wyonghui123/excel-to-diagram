@@ -22,6 +22,7 @@ from meta.services.inventory_guard_service import InventoryError
 from meta.services.inventory_reservation_service import (
     InventoryReservationService,
 )
+from meta.services.stock_availability_service import pickable_balance_predicate
 
 FEATURE_FLAG = 'ENABLE_WMS_WORK_EXECUTION'
 TASK_KIND_PICK = 'wms_pick'
@@ -310,16 +311,19 @@ class WaveAllocationService:
                             policy: str, prefer_full_hu: bool = False,
                             clear_location: bool = False
                             ) -> List[Dict[str, Any]]:
-        """按策略取可拣余额；只读，不写。"""
+        """按策略取可拣余额；只读，不写。
+
+        候选集过滤口径统一：质量状态 / 段 / 批次生命周期 / 批次归属走
+        `pickable_balance_predicate`（stock_status_policy 唯一入口）。
+        """
         select = ['b.location_id', 'b.batch_id', 'b.stock_status',
                   'b.qty_on_hand', 'b.qty_reserved']
         joins = ['LEFT JOIN batches bt ON bt.id = b.batch_id']
-        where = ["b.org_id = ?", 'b.item_id = ?',
-                 "b.stock_status = 'unrestricted'",
-                 'b.qty_on_hand - b.qty_reserved > 0',
-                 "b.stock_segment_type = 'owned'",
-                 'b.project_id = 0', 'b.project_task_id = 0',
-                 'b.sales_order_line_id = 0', 'b.owner_party_id = 0']
+        predicate, predicate_params = pickable_balance_predicate(
+            item_id, org_id, prefix='b.')
+        where = ['b.org_id = ?', 'b.item_id = ?', predicate,
+                 'b.qty_on_hand - b.qty_reserved > 0']
+        params = [org_id, item_id] + predicate_params
         has_received = self._has_column('inventory_balances',
                                         'first_received_date')
         if has_received:
@@ -332,31 +336,60 @@ class WaveAllocationService:
             if self._has_column('location_classes', 'is_pickable'):
                 where.append('(lc.id IS NULL OR lc.is_pickable = 1)')
 
+        # 排序：物料级策略 sort 覆盖波次级默认（否则回退 fefo/fifo/lifo）
+        sort_spec = self._resolve_sort(item_id, org_id)
         order = self._order_clause(policy, has_received,
-                                   prefer_full_hu, clear_location)
+                                   prefer_full_hu, clear_location,
+                                   sort_spec=sort_spec)
         sql = ('SELECT %s FROM inventory_balances b %s WHERE %s ORDER BY %s'
                % (', '.join(select), ' '.join(joins), ' AND '.join(where),
                   order))
-        return self.ds.query(sql, [org_id, item_id])
+        return self.ds.query(sql, params)
+
+    def _resolve_sort(self, item_id: int, org_id: int
+                      ) -> Optional[List[Dict[str, Any]]]:
+        """物料级 batch_selection_policy.rule_json.sort 覆盖波次级默认。
+
+        命中 active 策略（scope item → item_group → org，priority 升序）且
+        有 sort → 返回 DSL sort；否则 None（回退波次级 fefo/fifo/lifo）。
+        """
+        from meta.services.batch_selection_service import BatchSelectionService
+        return BatchSelectionService(self.ds).resolve_sort(item_id, org_id)
+
+    @staticmethod
+    def _dsl_order(sort_spec: List[Dict[str, Any]]) -> str:
+        """物料级 DSL sort → SQL（batches 列，bt. 前缀；NULL 排最后）。"""
+        parts = []
+        for item in sort_spec:
+            column = 'bt.%s' % item['field']
+            direction = 'DESC' if item.get('dir') == 'desc' else 'ASC'
+            parts.append('(%s IS NULL) ASC' % column)
+            parts.append('%s %s' % (column, direction))
+        return ', '.join(parts)
 
     @staticmethod
     def _order_clause(policy: str, has_received: bool,
                       prefer_full_hu: bool = False,
-                      clear_location: bool = False) -> str:
-        expiry_null = 'CASE WHEN bt.expiry_date IS NULL THEN 1 ELSE 0 END'
-        received_null = ('CASE WHEN b.first_received_date IS NULL '
-                         'THEN 1 ELSE 0 END')
+                      clear_location: bool = False,
+                      sort_spec: Optional[List[Dict[str, Any]]] = None) -> str:
         tail = 'b.location_id, b.batch_id'
-        if policy == 'fifo' and has_received:
-            primary = '%s, b.first_received_date, %s, bt.expiry_date' % (
-                received_null, expiry_null)
-        elif policy == 'lifo' and has_received:
-            primary = '%s, b.first_received_date DESC' % received_null
-        elif has_received:
-            primary = '%s, bt.expiry_date, %s, b.first_received_date' % (
-                expiry_null, received_null)
+        if sort_spec:
+            # 物料级覆盖：主排序键 = 物料级 DSL sort（batches 列）
+            primary = WaveAllocationService._dsl_order(sort_spec)
         else:
-            primary = '%s, bt.expiry_date' % expiry_null
+            expiry_null = 'CASE WHEN bt.expiry_date IS NULL THEN 1 ELSE 0 END'
+            received_null = ('CASE WHEN b.first_received_date IS NULL '
+                             'THEN 1 ELSE 0 END')
+            if policy == 'fifo' and has_received:
+                primary = '%s, b.first_received_date, %s, bt.expiry_date' % (
+                    received_null, expiry_null)
+            elif policy == 'lifo' and has_received:
+                primary = '%s, b.first_received_date DESC' % received_null
+            elif has_received:
+                primary = '%s, bt.expiry_date, %s, b.first_received_date' % (
+                    expiry_null, received_null)
+            else:
+                primary = '%s, bt.expiry_date' % expiry_null
 
         # 分配修饰符（主排序后的 tie-breaker；prefer_full_hu 取大，clear_location 取小）
         modifier = ''
