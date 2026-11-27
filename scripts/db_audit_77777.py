@@ -3,8 +3,9 @@
 import sqlite3
 import json
 import os
+from pathlib import Path
 
-db_path = 'd:/filework/excel-to-diagram/meta/architecture.db'
+db_path = str(Path(__file__).resolve().parents[1] / 'meta' / 'architecture.db')
 if not os.path.exists(db_path):
     print(f'DB not found: {db_path}')
     exit(1)

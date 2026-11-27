@@ -5,9 +5,9 @@ import sys
 import os
 import time
 import json
+from pathlib import Path
 
-sys.path.insert(0, r"D:\filework\worktrees/release-prep\test_helpers")
-sys.path.insert(0, r"D:\filework\excel-to-diagram\test_helpers")
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "test_helpers"))
 
 from playwright.sync_api import sync_playwright
 

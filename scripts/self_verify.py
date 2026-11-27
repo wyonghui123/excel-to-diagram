@@ -28,11 +28,12 @@ from pathlib import Path
 
 # ── 路径与端口 (复用 _ports_sync.py 模式) ──────────────────────────
 
-PATHS_FILE = Path("D:/filework/.coord/paths.json")
+ROOT = Path(__file__).resolve().parents[1]
+PATHS_FILE = ROOT.parent / ".coord" / "paths.json"
 DEFAULT_PATHS = {
-    "worktree_base": "D:/filework/worktrees",
-    "ports_registry": "D:/filework/.coord/ports.json",
-    "main_repo": "D:/filework/excel-to-diagram",
+    "worktree_base": str(ROOT.parent / "worktrees"),
+    "ports_registry": str(ROOT.parent / ".coord" / "ports.json"),
+    "main_repo": str(ROOT),
 }
 
 SELF_VERIFY_DEFAULTS = {

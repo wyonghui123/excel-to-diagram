@@ -34,9 +34,10 @@ from typing import List, Dict, Optional, Tuple
 
 
 # ====== 配置 ======
-DEFAULT_LOG = r'D:\filework\worktrees\release-prep\tools\alert_monitor_v0760.log'
-DEFAULT_STATE = r'D:\filework\worktrees\release-prep\tools\alert_monitor_config_state.json'
-DEFAULT_CONFIG = r'D:\filework\worktrees\release-prep\tools\alert_monitor_config.json'
+REPO_ROOT = Path(__file__).resolve().parents[1]
+DEFAULT_LOG = str(REPO_ROOT / 'tools' / 'alert_monitor_v0760.log')
+DEFAULT_STATE = str(REPO_ROOT / 'tools' / 'alert_monitor_config_state.json')
+DEFAULT_CONFIG = str(REPO_ROOT / 'tools' / 'alert_monitor_config.json')
 
 # 健康阈值
 LOG_STALE_SEC = 600          # log 超过 10 min 没新行 = 异常

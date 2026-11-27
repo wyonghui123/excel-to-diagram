@@ -8,7 +8,7 @@ $output = @{
 }
 
 # 切换到项目目录
-Set-Location "d:\filework\excel-to-diagram"
+Set-Location (Split-Path (Split-Path $PSScriptRoot -Parent) -Parent)
 
 # git status
 try {

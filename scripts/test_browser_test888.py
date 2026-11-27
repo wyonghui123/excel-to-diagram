@@ -3,7 +3,10 @@
 看实际 endpoint + payload
 """
 import asyncio
+from pathlib import Path
 from playwright.async_api import async_playwright
+
+ROOT = Path(__file__).resolve().parents[1]
 
 async def main():
     async with async_playwright() as p:
@@ -45,7 +48,7 @@ async def main():
                 print(f'  button: {text.strip()}')
 
         # 5. 截图
-        await page.screenshot(path='d:/filework/excel-to-diagram/test-results/test888122-ui-1.png', full_page=True)
+        await page.screenshot(path=str(ROOT / 'test-results' / 'test888122-ui-1.png'), full_page=True)
         print('  截图保存: test-results/test888122-ui-1.png')
 
         # 6. 尝试填表单
@@ -74,7 +77,7 @@ async def main():
             ver_name = page.locator('input[placeholder*="名称"], input[placeholder*="name"]').last()
             if await ver_name.count():
                 await ver_name.fill('V10')
-            await page.screenshot(path='d:/filework/excel-to-diagram/test-results/test888122-ui-2.png', full_page=True)
+            await page.screenshot(path=str(ROOT / 'test-results' / 'test888122-ui-2.png'), full_page=True)
             print('  截图保存: test-results/test888122-ui-2.png (添加 V10 后)')
 
         # 7. 点保存
@@ -83,7 +86,7 @@ async def main():
         if await save_btn.count():
             await save_btn.click()
             await page.wait_for_timeout(3000)
-        await page.screenshot(path='d:/filework/excel-to-diagram/test-results/test888122-ui-3.png', full_page=True)
+        await page.screenshot(path=str(ROOT / 'test-results' / 'test888122-ui-3.png'), full_page=True)
         print('  截图保存: test-results/test888122-ui-3.png (保存后)')
 
         # 8. 打印所有 API 请求

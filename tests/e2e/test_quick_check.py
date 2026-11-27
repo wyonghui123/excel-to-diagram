@@ -1,7 +1,8 @@
 # -*- coding: utf-8 -*-
 """快速验证：页面加载 + data-testid + defineExpose 状态"""
 import sys, json, time
-sys.path.insert(0, 'd:/filework/excel-to-diagram')
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from test_helpers.browser_auth_cli import PlaywrightCLI
 
 with PlaywrightCLI(headless=False) as cli:

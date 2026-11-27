@@ -17,17 +17,18 @@ import sys
 import os
 import time
 import json
+from pathlib import Path
 
-sys.path.insert(0, 'd:/filework/excel-to-diagram')
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from playwright.sync_api import sync_playwright, expect
 
 # 截图输出
-SCREENSHOT_DIR = 'd:/filework/excel-to-diagram/test_screenshots/pdf_download'
+SCREENSHOT_DIR = str(Path(__file__).resolve().parents[2] / 'test_screenshots' / 'pdf_download')
 os.makedirs(SCREENSHOT_DIR, exist_ok=True)
 
 # 下载目录
-DOWNLOAD_DIR = 'd:/filework/excel-to-diagram/test_downloads'
+DOWNLOAD_DIR = str(Path(__file__).resolve().parents[2] / 'test_downloads')
 os.makedirs(DOWNLOAD_DIR, exist_ok=True)
 
 

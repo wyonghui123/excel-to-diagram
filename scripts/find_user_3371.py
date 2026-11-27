@@ -2,9 +2,10 @@
 """查 user_id=3371 是哪个用户, 确认是 TEST888 用户的 user_id"""
 import sqlite3
 import urllib.request, http.cookiejar, json
+from pathlib import Path
 
 # 1. 查 DB
-db_path = 'd:/filework/excel-to-diagram/meta/architecture.db'
+db_path = str(Path(__file__).resolve().parents[1] / 'meta' / 'architecture.db')
 conn = sqlite3.connect(db_path)
 cur = conn.cursor()
 

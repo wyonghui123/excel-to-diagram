@@ -2,6 +2,7 @@
 诊断脚本：检查关系范围树结构
 """
 import sys, os, time, json
+from pathlib import Path
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..'))
 from test_helpers.browser_auth_cli import PlaywrightCLI
 
@@ -136,7 +137,7 @@ def main():
             print(f"    {n['name']}{flag_str}{parent_str}")
 
         # 截图
-        cli.screenshot('d:/filework/excel-to-diagram/tests/e2e/diag_tree_structure.png')
+        cli.screenshot(str(Path(__file__).resolve().parent / 'diag_tree_structure.png'))
 
     except Exception as e:
         print(f"ERROR: {e}")

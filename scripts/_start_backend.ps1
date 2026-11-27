@@ -1,4 +1,4 @@
 # 启动后端到3010
 $env:PORT = '3010'
-Set-Location 'd:\filework\excel-to-diagram'
-Start-Process pythonw -ArgumentList 'meta/server.py' -RedirectStandardOutput 'd:\filework\excel-to-diagram\logs\backend.log' -RedirectStandardError 'd:\filework\excel-to-diagram\logs\backend-err.log' -PassThru -WindowStyle Hidden
+Set-Location (Split-Path $PSScriptRoot -Parent)
+Start-Process pythonw -ArgumentList 'meta/server.py' -RedirectStandardOutput (Join-Path (Split-Path $PSScriptRoot -Parent) 'logs\backend.log') -RedirectStandardError (Join-Path (Split-Path $PSScriptRoot -Parent) 'logs\backend-err.log') -PassThru -WindowStyle Hidden

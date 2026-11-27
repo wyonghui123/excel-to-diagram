@@ -8,7 +8,7 @@ $Host.UI.RawUI.WindowTitle = "V007.86b 永久修复 yonaa_alert_monitor"
 
 # ====== 路径配置 ======
 $oldPath = "D:\filework\worktrees/release-prep"
-$newPath = "D:\filework\worktrees\release-prep"
+$newPath = Split-Path $PSScriptRoot -Parent
 $xmlPath = "$newPath\tools\yonaa_alert_monitor.xml"
 $tempXml = "$newPath\tools\_yonaa_alert_monitor_v0760.xml"
 

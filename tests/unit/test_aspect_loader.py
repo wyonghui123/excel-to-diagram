@@ -4,8 +4,10 @@ P2-1 aspect_loader + scope_evaluator 单元测试
 """
 import sys
 import unittest
+from pathlib import Path
 
-sys.path.insert(0, 'd:/filework/excel-to-diagram')
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(_REPO_ROOT))
 
 from meta.core.aspect_loader import AspectLoader, get_aspect_loader
 from meta.core.scope_evaluator import ScopeEvaluator, get_scope_evaluator

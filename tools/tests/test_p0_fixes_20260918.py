@@ -15,8 +15,8 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 # 加 tools 到 sys.path
-sys.path.insert(0, r'D:\filework\excel-to-diagram\tools')
-sys.path.insert(0, r'D:\filework\excel-to-diagram')
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 # ========================
 # 测试 1: --retry-on-mismatch
@@ -27,7 +27,7 @@ class TestRetryOnMismatch(unittest.TestCase):
     def _make_args(self, retry_on_mismatch=1):
         # 用真实存在的 staging_round.py 绝对路径 (cmd_upload _abs_path 走 Path.exists)
         return argparse.Namespace(
-            local_path=[r'D:\filework\excel-to-diagram\tools\staging_round.py'],
+            local_path=[str(Path(__file__).resolve().parents[1] / 'staging_round.py')],
             resource_type=None,
             skip_pre_validate=True,
             pre_validate_db=None,

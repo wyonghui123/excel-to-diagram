@@ -25,7 +25,7 @@ import sys
 from pathlib import Path
 
 # 加载排除名单
-EXCLUDE_FILE = Path("D:/filework/.coord/exclude_patterns.json")
+EXCLUDE_FILE = Path(__file__).resolve().parents[1].parent / ".coord" / "exclude_patterns.json"
 
 def load_excludes() -> list:
     if EXCLUDE_FILE.exists():

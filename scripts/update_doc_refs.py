@@ -3,6 +3,7 @@
 """批量更新文档引用"""
 import os
 import re
+from pathlib import Path
 
 # 文件重命名映射
 RENAMES = {
@@ -27,7 +28,7 @@ RENAMES = {
     '用户指引集成指南.md': 'user-guide-integration.md',
 }
 
-ROOT = r'd:\filework\excel-to-diagram\docs'
+ROOT = str(Path(__file__).resolve().parents[1] / 'docs')
 
 updated_files = {}
 for root, dirs, files in os.walk(ROOT):

@@ -33,9 +33,9 @@ try:
 except Exception:
     pass
 
-REPO = Path(r"D:\filework\excel-to-diagram")
-WT_BASE = Path(r"D:\filework\worktrees")
-PHASE13_WT = Path(r"D:\filework\phase13-worktree")
+REPO = Path(__file__).resolve().parents[2]
+WT_BASE = REPO.parent / "worktrees"
+PHASE13_WT = REPO.parent / "phase13-worktree"
 DEFAULT_TAG = "infra-v3.26"
 
 

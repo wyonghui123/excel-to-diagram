@@ -399,7 +399,5 @@ scripts/service_manager.py|main|ValueError||4
 scripts/service_manager.py|stop_command|subprocess.SubprocessError||1
 scripts/sync_infra.py|<module>|Exception||1
 scripts/sync_infra.py|_read_file_from_tag|Exception||1
-scripts/verify_biz_msg_ux.py|<module>|Exception||4
-scripts/verify_biz_msg_ux_v2.py|<module>|Exception||6
 scripts/violation_auto.py|get_violations|Exception||1
 scripts/write_wrapper.py|check_path|ValueError||1

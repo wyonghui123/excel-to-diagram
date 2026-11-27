@@ -48,7 +48,7 @@ SYNC_CONFIG = [
 
 
 def _main_repo() -> Path:
-    return Path("D:/filework/excel-to-diagram")
+    return Path(__file__).resolve().parents[1]
 
 
 def _worktrees() -> list:

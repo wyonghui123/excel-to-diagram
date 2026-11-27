@@ -28,8 +28,8 @@
 
 [CmdletBinding()]
 param(
-    [string]$ReleasePath = "D:\filework\worktrees/release-prep",
-    [string]$IntegrationPath = "D:\filework\worktrees/integration",
+    [string]$ReleasePath = (Join-Path (Split-Path (Split-Path $PSScriptRoot -Parent) -Parent) 'worktrees/release-prep'),
+    [string]$IntegrationPath = (Join-Path (Split-Path (Split-Path $PSScriptRoot -Parent) -Parent) 'worktrees/integration'),
     [string]$PythonExe = "C:\Users\Administrator\AppData\Local\Python\pythoncore-3.14-64\python.exe",
     [int]$BackendPort = 3018,
     [int]$WaitTimeoutSec = 30,

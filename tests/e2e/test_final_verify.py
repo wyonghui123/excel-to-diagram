@@ -1,7 +1,8 @@
 # -*- coding: utf-8 -*-
 """精简验证：核心功能确认 + 静音噪音"""
 import sys, json, time, io, contextlib
-sys.path.insert(0, 'd:/filework/excel-to-diagram')
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 # Silence PlaywrightCLI's console logging
 from test_helpers.browser_auth_cli import PlaywrightCLI

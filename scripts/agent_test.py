@@ -27,7 +27,7 @@ from pathlib import Path
 
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent  # .../excel-to-diagram
-TEST_PY = Path('d:/filework/test.py')
+TEST_PY = PROJECT_ROOT.parent / 'test.py'
 RESULTS_DIR = PROJECT_ROOT / 'test_temp'
 RESULTS_DIR.mkdir(exist_ok=True)
 

@@ -4,8 +4,10 @@ P2-3 visibility='draft' 模式 + 跨 BO Action 组合 测试
 """
 import sys
 import unittest
+from pathlib import Path
 
-sys.path.insert(0, 'd:/filework/excel-to-diagram')
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(_REPO_ROOT))
 
 from meta.core.scope_evaluator import ScopeEvaluator
 

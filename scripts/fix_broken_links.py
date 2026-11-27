@@ -11,7 +11,9 @@ import os
 import re
 from pathlib import Path
 
-ROOT = Path(r'd:\filework\excel-to-diagram\docs')
+_REPO_ROOT = Path(__file__).resolve().parents[1]  # scripts/xxx.py -> 仓库根
+REPO_ROOT = Path(os.environ.get('EXCEL_REPO_ROOT', _REPO_ROOT))
+ROOT = REPO_ROOT / 'docs'
 
 # 修复映射：(old_pattern, new_pattern)
 REPLACEMENTS = [

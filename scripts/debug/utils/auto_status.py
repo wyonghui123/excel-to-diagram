@@ -25,7 +25,7 @@ from pathlib import Path
 from datetime import datetime, timedelta
 
 
-PROJECT_ROOT = Path("D:/filework/excel-to-diagram")
+PROJECT_ROOT = Path(__file__).resolve().parents[3]
 DEBUG_DIR = PROJECT_ROOT / ".trae" / "debug"
 SESSION_STATUS_FILE = DEBUG_DIR / "session_start_status.json"
 COMBINED_STATUS_FILE = DEBUG_DIR / "combined_status.json"

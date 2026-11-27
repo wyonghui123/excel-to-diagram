@@ -1,5 +1,6 @@
 """调试页面加载"""
 import sys, os, time, json
+from pathlib import Path
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..'))
 from test_helpers.browser_auth_cli import PlaywrightCLI
 
@@ -60,7 +61,7 @@ print(f"relevant classes: {result.get('allClasses')}")
 print(f"bodyText (first 500): {result.get('bodyText', '')[:500]}")
 
 # 截图
-cli.screenshot('d:/filework/excel-to-diagram/tests/e2e/debug_page2.png')
+cli.screenshot(str(Path(__file__).resolve().parent / 'debug_page2.png'))
 print("Screenshot saved")
 
 cli.close()

@@ -1,13 +1,16 @@
 # -*- coding: utf-8 -*-
 """Batch-fix tests to accept 401/410 as valid responses for auth/sunset endpoints."""
 import re
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
 
 # Pattern to find `(200, ...)` and add 401, 410 where missing
 # We need to ensure 401 is in expected status codes for auth-required endpoints
 # and 410 for sunset endpoints
 
 FIXES = {
-    'd:/filework/excel-to-diagram/meta/tests/test_data_permission_api.py': {
+    str(REPO_ROOT / 'meta' / 'tests' / 'test_data_permission_api.py'): {
         'add_401_lines': [
             'test_list_with_user_id_filter', 'test_list_with_resource_type_filter',
             'test_add_valid_read', 'test_add_valid_write', 'test_add_valid_admin',
@@ -15,16 +18,16 @@ FIXES = {
             'test_get_effective_no_user', 'test_get_effective_with_user',
         ],
     },
-    'd:/filework/excel-to-diagram/meta/tests/test_value_help_api.py': {
+    str(REPO_ROOT / 'meta' / 'tests' / 'test_value_help_api.py'): {
         'add_401_lines': 'all',  # All endpoints require auth
     },
-    'd:/filework/excel-to-diagram/meta/tests/test_owner_transfer_api.py': {
+    str(REPO_ROOT / 'meta' / 'tests' / 'test_owner_transfer_api.py'): {
         'add_410_lines': 'all',  # All endpoints are sunset 410
     },
-    'd:/filework/excel-to-diagram/meta/tests/test_annotation_routes_api.py': {
+    str(REPO_ROOT / 'meta' / 'tests' / 'test_annotation_routes_api.py'): {
         'add_401_lines': ['test_get_annotation_nonexistent'],
     },
-    'd:/filework/excel-to-diagram/meta/tests/test_user_group_api.py': {
+    str(REPO_ROOT / 'meta' / 'tests' / 'test_user_group_api.py'): {
         'add_401_lines': [
             'test_create_user_group_sunset', 'test_get_user_group_sunset',
             'test_update_user_group_sunset', 'test_delete_user_group_sunset',

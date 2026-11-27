@@ -18,7 +18,7 @@ import json
 from pathlib import Path
 from datetime import datetime
 
-PROJECT_ROOT = Path("d:/filework/excel-to-diagram")
+PROJECT_ROOT = Path(__file__).resolve().parents[3]
 DEBUG_DIR = PROJECT_ROOT / ".trae" / "debug"
 SANDBOX_LOGS_DIR = DEBUG_DIR / "sandbox_logs"
 

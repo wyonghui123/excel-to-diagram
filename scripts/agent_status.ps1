@@ -2,7 +2,7 @@
 # Multi-Agent Status Dashboard
 
 $ErrorActionPreference = 'Continue'
-$registryDir = 'd:\filework\.agent_registry'
+$registryDir = Join-Path (Split-Path (Split-Path $PSScriptRoot -Parent) -Parent) '.agent_registry'
 $portsFile = Join-Path $registryDir 'ports.json'
 $stateFile = Join-Path $registryDir 'state.json'
 

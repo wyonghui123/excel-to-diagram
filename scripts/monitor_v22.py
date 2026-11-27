@@ -20,10 +20,10 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-REPO_DIR = Path(r"d:\filework\excel-to-diagram")
+REPO_DIR = Path(__file__).resolve().parents[1]
 VIOLATIONS_FILE = REPO_DIR / ".agent-violations.json"
-LOG_FILE = Path(r"d:\filework\monitor_v22.log")
-PORTS_FILE = Path(r"d:\filework\.coord\ports.json")
+LOG_FILE = Path(__file__).resolve().parents[2] / "monitor_v22.log"
+PORTS_FILE = Path(__file__).resolve().parents[2] / ".coord" / "ports.json"
 INTERVAL = 30
 
 

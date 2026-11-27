@@ -13,9 +13,9 @@ param(
 $ErrorActionPreference = 'Continue'
 
 # ===== 全路径常量 =====
-$RootDir    = 'd:/filework/excel-to-diagram'
-$TestPyPath = 'd:/filework/test.py'
-$SmPath     = 'd:/filework/excel-to-diagram/scripts/service_manager.ps1'
+$RootDir    = Split-Path $PSScriptRoot -Parent
+$TestPyPath = Join-Path (Split-Path (Split-Path $PSScriptRoot -Parent) -Parent) 'test.py'
+$SmPath     = Join-Path $PSScriptRoot 'service_manager.ps1'
 
 # ===== 1. 端口自动分配 =====
 function Initialize-AgentPort {

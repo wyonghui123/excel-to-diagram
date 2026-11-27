@@ -2,7 +2,7 @@
 import sys, yaml
 from pathlib import Path
 
-p = Path(r'D:\filework\excel-to-diagram\meta\schemas\role.yaml')
+p = Path(__file__).resolve().parents[2] / 'meta' / 'schemas' / 'role.yaml'
 text = p.read_text(encoding='utf-8')
 
 # 1. yaml 可解析

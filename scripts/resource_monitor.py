@@ -17,7 +17,7 @@ import argparse
 from pathlib import Path
 from datetime import datetime
 
-STATE_FILE = Path(r"d:\filework\.agent_registry\state.json")
+STATE_FILE = Path(__file__).resolve().parents[2] / ".agent_registry" / "state.json"
 THRESHOLDS = {
     'cpu_max_percent': 80,          # 超过 80% 不启动新测试
     'memory_max_percent': 85,        # 超过 85% 不启动

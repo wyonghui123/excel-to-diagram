@@ -1,7 +1,8 @@
 # -*- coding: utf-8 -*-
 """诊断 click_oss_by_label 不匹配问题"""
 import sys, json, time
-sys.path.insert(0, 'd:/filework/excel-to-diagram')
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from test_helpers.browser_auth_cli import PlaywrightCLI
 from test_helpers.tree_helpers import expand_all_panels
 

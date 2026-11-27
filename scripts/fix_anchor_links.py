@@ -13,7 +13,7 @@ import os
 import re
 from pathlib import Path
 
-ROOT = Path(r'd:\filework\excel-to-diagram\docs')
+ROOT = Path(__file__).resolve().parents[1] / 'docs'
 
 # 中文数字
 CN_NUMS = '一二三四五六七八九十百千零〇壹贰叁肆伍陆柒捌玖拾'

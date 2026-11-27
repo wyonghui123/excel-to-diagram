@@ -59,7 +59,7 @@ def run_mutation_test():
             test_file = f'meta/tests/e2e/bo_action/test_db_integrity.py'
             # 合规: 走 test.py
             cmd = [
-                'python', 'd:/filework/test.py', '--single', test_file,
+                'python', str(Path(__file__).resolve().parents[4] / 'test.py'), '--single', test_file,
                 '--timeout', '60',
             ]
             env = os.environ.copy()

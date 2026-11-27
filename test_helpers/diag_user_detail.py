@@ -1,8 +1,10 @@
 """抓用户详情页的 network 请求"""
 import time
+from pathlib import Path
 from playwright.sync_api import sync_playwright
 
-LOG_PATH = r'd:\filework\excel-to-diagram\test_helpers\diag_user_detail_full.log'
+_REPO_ROOT = Path(__file__).resolve().parents[1]
+LOG_PATH = _REPO_ROOT / 'test_helpers' / 'diag_user_detail_full.log'
 log_lines = []
 def log(msg):
     print(msg)
@@ -79,6 +81,6 @@ with sync_playwright() as p:
     for r in all_reqs:
         log(f'  {r}')
 
-    page.screenshot(path=r'd:\filework\excel-to-diagram\test-results\filter21-user-detail.png', full_page=True)
+    page.screenshot(path=str(_REPO_ROOT / 'test-results' / 'filter21-user-detail.png'), full_page=True)
     browser.close()
 log('\n=== DONE ===')

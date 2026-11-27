@@ -93,6 +93,7 @@ __all__ = [
     'MockMetaObject',
     'MockMetaField',
     'MockDataSource',
+    'MemDataSource',
     # Base Classes
     'IntegrationTestCase',
     'AuthenticatedTestCase',

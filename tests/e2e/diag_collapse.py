@@ -2,6 +2,7 @@
 诊断脚本：检查点击勾选时的行为
 """
 import sys, os, time, json
+from pathlib import Path
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..'))
 from test_helpers.browser_auth_cli import PlaywrightCLI
 
@@ -212,7 +213,7 @@ def main():
             print("\n[OK] 问题1已修复：展开状态保持")
 
         # 截图
-        cli.screenshot('d:/filework/excel-to-diagram/tests/e2e/diag_collapse.png')
+        cli.screenshot(str(Path(__file__).resolve().parent / 'diag_collapse.png'))
 
     except Exception as e:
         print(f"ERROR: {e}")

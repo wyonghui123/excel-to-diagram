@@ -1,7 +1,8 @@
 # -*- coding: utf-8 -*-
 """深度诊断 OSS/RSS 树的可测试性问题"""
 import sys, json, time
-sys.path.insert(0, 'd:/filework/excel-to-diagram')
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from test_helpers.browser_auth_cli import PlaywrightCLI
 
 print("=== 前端测试可测试性深度诊断 ===\n")

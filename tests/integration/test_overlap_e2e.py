@@ -18,7 +18,8 @@ import sqlite3
 import unittest
 import re
 
-sys.path.insert(0, 'd:/filework/excel-to-diagram')
+_REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, _REPO_ROOT)
 
 from meta.core.feature_flags import set_flag, clear_cache
 from meta.core.dim_scope_overlap_detector import get_overlap_detector
@@ -132,7 +133,7 @@ class TestOverlapE2E(unittest.TestCase):
 
     def test_04_api_blueprint_registered(self):
         """测试：overlap_bp 已在 server.py 注册"""
-        with open('d:/filework/excel-to-diagram/meta/server.py', 'r', encoding='utf-8') as f:
+        with open(os.path.join(_REPO_ROOT, 'meta', 'server.py'), 'r', encoding='utf-8') as f:
             content = f.read()
 
         # 验证 import
@@ -150,7 +151,7 @@ class TestOverlapE2E(unittest.TestCase):
 
     def test_05_api_endpoints_defined(self):
         """测试：API 端点定义完整"""
-        with open('d:/filework/excel-to-diagram/meta/api/overlap_api.py', 'r', encoding='utf-8') as f:
+        with open(os.path.join(_REPO_ROOT, 'meta', 'api', 'overlap_api.py'), 'r', encoding='utf-8') as f:
             content = f.read()
 
         # 验证端点
@@ -169,12 +170,12 @@ class TestOverlapE2E(unittest.TestCase):
 
     def test_06_useoverlaps_exists(self):
         """测试：useOverlaps composable 文件存在"""
-        path = 'd:/filework/excel-to-diagram/src/composables/useOverlaps.ts'
+        path = os.path.join(_REPO_ROOT, 'src', 'composables', 'useOverlaps.ts')
         self.assertTrue(os.path.exists(path), f"文件不存在: {path}")
 
     def test_07_useoverlaps_syntax(self):
         """测试：useOverlaps 语法检查"""
-        path = 'd:/filework/excel-to-diagram/src/composables/useOverlaps.ts'
+        path = os.path.join(_REPO_ROOT, 'src', 'composables', 'useOverlaps.ts')
         with open(path, 'r', encoding='utf-8') as f:
             content = f.read()
 
@@ -189,12 +190,12 @@ class TestOverlapE2E(unittest.TestCase):
 
     def test_08_overlapwarning_component_exists(self):
         """测试：OverlapWarning 组件文件存在"""
-        path = 'd:/filework/excel-to-diagram/src/views/SystemManagement/components/OverlapWarning.vue'
+        path = os.path.join(_REPO_ROOT, 'src', 'views', 'SystemManagement', 'components', 'OverlapWarning.vue')
         self.assertTrue(os.path.exists(path), f"文件不存在: {path}")
 
     def test_09_overlapwarning_syntax(self):
         """测试：OverlapWarning 组件语法检查"""
-        path = 'd:/filework/excel-to-diagram/src/views/SystemManagement/components/OverlapWarning.vue'
+        path = os.path.join(_REPO_ROOT, 'src', 'views', 'SystemManagement', 'components', 'OverlapWarning.vue')
         with open(path, 'r', encoding='utf-8') as f:
             content = f.read()
 
@@ -213,8 +214,8 @@ class TestOverlapE2E(unittest.TestCase):
     def test_10_no_hardcoded_colors_in_components(self):
         """测试：所有相关组件无硬编码颜色"""
         files = [
-            'd:/filework/excel-to-diagram/src/composables/useOverlaps.ts',
-            'd:/filework/excel-to-diagram/src/views/SystemManagement/components/OverlapWarning.vue',
+            os.path.join(_REPO_ROOT, 'src', 'composables', 'useOverlaps.ts'),
+            os.path.join(_REPO_ROOT, 'src', 'views', 'SystemManagement', 'components', 'OverlapWarning.vue'),
         ]
         for f in files:
             with open(f, 'r', encoding='utf-8') as fp:

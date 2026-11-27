@@ -4,8 +4,12 @@ M5 前端回归测试 Final：RelationScopeTree
 """
 
 import asyncio, sys, os
+from pathlib import Path
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from browser_auth import authenticated_page
+
+_REPO_ROOT = Path(__file__).resolve().parents[1]
+_OUT_DIR = _REPO_ROOT / 'test_output'
 
 TIMEOUT = 20000
 
@@ -56,7 +60,7 @@ async def main():
     print("M5 前端回归测试 Final")
     print("=" * 60)
 
-    os.makedirs('d:/filework/excel-to-diagram/test_output', exist_ok=True)
+    os.makedirs(_OUT_DIR, exist_ok=True)
 
     async with authenticated_page(username='admin', headless=False) as page:
         await page.set_viewport_size({"width": 1680, "height": 1050})
@@ -67,7 +71,7 @@ async def main():
         await page.goto('http://localhost:3004/system/archdata', wait_until='domcontentloaded', timeout=TIMEOUT)
         await asyncio.sleep(3000)
 
-        await page.screenshot(path='d:/filework/excel-to-diagram/test_output/m5f_00_archdata.png', full_page=True)
+        await page.screenshot(path=str(_OUT_DIR / 'm5f_00_archdata.png'), full_page=True)
         print("[DEBUG] 截图已保存", flush=True)
 
         # 选择产品线
@@ -84,7 +88,7 @@ async def main():
             await asyncio.sleep(2000)
             await page.keyboard.press('Escape')
 
-        await page.screenshot(path='d:/filework/excel-to-diagram/test_output/m5f_01_product.png', full_page=True)
+        await page.screenshot(path=str(_OUT_DIR / 'm5f_01_product.png'), full_page=True)
 
         # 选择版本
         print("\n[STEP] 选择版本...", flush=True)
@@ -97,7 +101,7 @@ async def main():
             await page.keyboard.press('Escape')
 
         await asyncio.sleep(2000)
-        await page.screenshot(path='d:/filework/excel-to-diagram/test_output/m5f_02_version.png', full_page=True)
+        await page.screenshot(path=str(_OUT_DIR / 'm5f_02_version.png'), full_page=True)
 
         # 检查 RelationScopeTree
         state = await page.evaluate("""() => {
@@ -234,7 +238,7 @@ async def main():
         else:
             print(f"  [INFO] filter-node-method 无变化（可能节点已在范围内或数据有限）", flush=True)
 
-        await page.screenshot(path='d:/filework/excel-to-diagram/test_output/m5f_final.png', full_page=True)
+        await page.screenshot(path=str(_OUT_DIR / 'm5f_final.png'), full_page=True)
         print("\n" + "=" * 60)
         print("M5 前端回归测试完成")
         print("=" * 60, flush=True)

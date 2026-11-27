@@ -2,6 +2,7 @@
 诊断脚本：检查页面状态
 """
 import sys, os, time, json
+from pathlib import Path
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..'))
 from test_helpers.browser_auth_cli import PlaywrightCLI
 
@@ -53,7 +54,7 @@ def main():
         time.sleep(5)
 
         # 截图1: 产品/版本选择后
-        cli.screenshot('d:/filework/excel-to-diagram/tests/e2e/diag_step1.png')
+        cli.screenshot(str(Path(__file__).resolve().parent / 'diag_step1.png'))
         print("[1] 产品/版本已选择")
 
         # 选择对象范围"销售管理"
@@ -83,7 +84,7 @@ def main():
         time.sleep(4)
 
         # 截图2: 对象范围选择后
-        cli.screenshot('d:/filework/excel-to-diagram/tests/e2e/diag_step2.png')
+        cli.screenshot(str(Path(__file__).resolve().parent / 'diag_step2.png'))
         print("[2] 对象范围已选择")
 
         # 展开关系范围面板
@@ -99,7 +100,7 @@ def main():
         time.sleep(4)
 
         # 截图3: 关系范围面板展开后
-        cli.screenshot('d:/filework/excel-to-diagram/tests/e2e/diag_step3.png')
+        cli.screenshot(str(Path(__file__).resolve().parents[2] / 'tests' / 'e2e' / 'diag_step3.png'))
         print("[3] 关系范围面板已展开")
 
         # 检查页面内容

@@ -7,8 +7,9 @@ Add and mark 11 tasks as completed in fix_tasks.json:
 """
 import json
 from datetime import datetime, timezone
+from pathlib import Path
 
-PATH = r'd:\filework\fix_tasks.json'
+PATH = str(Path(__file__).resolve().parents[2] / 'fix_tasks.json')
 
 COMPLETIONS = [
     # ── GAP-016~019: P2 API tests ──

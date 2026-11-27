@@ -18,7 +18,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-REPO_DIR = Path(r"d:\filework\excel-to-diagram")
+REPO_DIR = Path(__file__).resolve().parents[1]
 BACKEND_PORT = 3010
 
 # [P1 2026-10-27] wmic 已从本机 Windows 移除, 进程查询复用 service_manager 实现

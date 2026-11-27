@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """[BMRD 2026-06-14] 真实测试 - 截图保存"""
 import asyncio
+from pathlib import Path
 from playwright.async_api import async_playwright
+
+ROOT = Path(__file__).resolve().parents[1]
 
 async def main():
     async with async_playwright() as p:
@@ -16,7 +19,7 @@ async def main():
         await page.wait_for_timeout(5000)
 
         # 1. 截图 - 新建页面
-        await page.screenshot(path='d:/filework/excel-to-diagram/test-results/add-1.png', full_page=True)
+        await page.screenshot(path=str(ROOT / 'test-results' / 'add-1.png'), full_page=True)
         print('截图 1: add-1.png')
 
         # 填主表单
@@ -31,7 +34,7 @@ async def main():
         await page.wait_for_timeout(3000)
 
         # 截图 - 弹窗打开
-        await page.screenshot(path='d:/filework/excel-to-diagram/test-results/add-2-drawer.png', full_page=True)
+        await page.screenshot(path=str(ROOT / 'test-results' / 'add-2-drawer.png'), full_page=True)
         print('截图 2: add-2-drawer.png (弹窗打开后)')
 
         # 看所有 el-drawer

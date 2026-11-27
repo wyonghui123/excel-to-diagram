@@ -2,6 +2,7 @@
 诊断: 检查 ObjectScopeSection 的 props.versionId 和 loadTreeData 调用
 """
 import sys, os, time, json
+from pathlib import Path
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..'))
 from test_helpers.browser_auth_cli import PlaywrightCLI
 
@@ -134,7 +135,7 @@ def main():
             print(f"  {k}: {v}")
 
         # Screenshot
-        cli.screenshot('d:/filework/excel-to-diagram/tests/e2e/diag_final_data.png')
+        cli.screenshot(str(Path(__file__).resolve().parent / 'diag_final_data.png'))
 
     except Exception as e:
         print(f"ERROR: {e}")

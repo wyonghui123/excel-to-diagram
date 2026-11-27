@@ -1,8 +1,9 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
 """Update PERMISSION_TODOS.md with P1.6 wildcard support"""
+from pathlib import Path
 
-filepath = r'd:\filework\excel-to-diagram\docs\PERMISSION_TODOS.md'
+filepath = str(Path(__file__).resolve().parents[1] / 'docs' / 'PERMISSION_TODOS.md')
 
 with open(filepath, 'r', encoding='utf-8') as f:
     content = f.read()

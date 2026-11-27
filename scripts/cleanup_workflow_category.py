@@ -5,8 +5,9 @@
       标准枚举只有: business, security, authz, access, admin, system, cascade.
 """
 import sqlite3
+from pathlib import Path
 
-DB = r'd:/filework/excel-to-diagram/meta/architecture.db'
+DB = str(Path(__file__).resolve().parents[1] / 'meta' / 'architecture.db')
 con = sqlite3.connect(DB)
 cur = con.cursor()
 

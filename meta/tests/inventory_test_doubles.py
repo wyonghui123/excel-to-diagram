@@ -3,6 +3,7 @@
 
 只供 meta/tests/test_inventory_*.py 与桥接测试使用；不触碰真实库。
 DDL 与种子直接复用 v201 迁移常量，避免测试与迁移漂移。
+DataSource 替身本体在 meta/tests/shared/mocks.py::MemDataSource，本模块以 `MemDS` 别名复用。
 """
 
 import io
@@ -22,6 +23,7 @@ from meta.migrations.v218__reservation_closed_status import (
 from meta.migrations.v224__inventory_balance_received_date import (
     apply_column as apply_received_date_column,
 )
+from meta.tests.shared.mocks import MemDataSource as MemDS
 
 ORG_ID = 1
 OTHER_ORG_ID = 2
@@ -113,115 +115,6 @@ CREATE TABLE control_parameter_values (
     status TEXT DEFAULT 'active'
 );
 """
-
-
-class _Tx:
-    """最小事务上下文：外层 BEGIN IMMEDIATE，嵌套只透传。"""
-
-    def __init__(self, ds):
-        self.ds = ds
-        self.owned = False
-
-    def __enter__(self):
-        if not self.ds.conn.in_transaction:
-            self.ds.conn.execute('BEGIN IMMEDIATE')
-            self.owned = True
-        return self
-
-    def __exit__(self, exc_type, exc, tb):
-        if self.owned:
-            if exc_type:
-                self.ds.conn.rollback()
-            else:
-                self.ds.conn.commit()
-        return False
-
-
-class MemDS:
-    """sqlite3 连接 → DataSource 形状（execute 返回 cursor 以取 lastrowid）。"""
-
-    def __init__(self, conn):
-        self.conn = conn
-
-    @property
-    def in_transaction(self):
-        return bool(self.conn.in_transaction)
-
-    def query(self, sql, params=None):
-        cur = self.conn.execute(sql, list(params or []))
-        cols = [d[0] for d in cur.description]
-        return [dict(zip(cols, row)) for row in cur.fetchall()]
-
-    def execute(self, sql, params=None):
-        return self.conn.execute(sql, list(params or []))
-
-    # [TP-13] 补齐 DataSource 读/写契约，供 DocumentLifecycleService 使用。
-    def find_by_id(self, table_name, id_value):
-        rows = self.query('SELECT * FROM %s WHERE id = ?' % table_name,
-                          [id_value])
-        return rows[0] if rows else None
-
-    def find(self, table_name, filters=None, order_by=None, limit=None,
-             offset=None):
-        sql = 'SELECT * FROM %s' % table_name
-        keys = list((filters or {}).keys())
-        params = []
-        if keys:
-            sql += ' WHERE ' + ' AND '.join('%s = ?' % key for key in keys)
-            params = [filters[key] for key in keys]
-        if order_by:
-            sql += ' ORDER BY %s' % order_by
-        rows = self.query(sql, params)
-        if offset:
-            rows = rows[offset:]
-        if limit is not None:
-            rows = rows[:limit]
-        return rows
-
-    def update(self, table_name, id_value, data):
-        keys = list(data.keys())
-        if not keys:
-            return False
-        sql = 'UPDATE %s SET %s WHERE id = ?' % (
-            table_name, ', '.join('%s = ?' % key for key in keys))
-        cursor = self.execute(sql, [data[key] for key in keys] + [id_value])
-        if not self.in_transaction:
-            self.conn.commit()
-        return cursor.rowcount > 0
-
-    def insert(self, table_name, data):
-        keys = list(data.keys())
-        sql = 'INSERT INTO %s (%s) VALUES (%s)' % (
-            table_name, ', '.join(keys), ', '.join('?' for _ in keys))
-        cursor = self.execute(sql, [data[key] for key in keys])
-        if not self.in_transaction:
-            self.conn.commit()
-        return cursor.lastrowid
-
-    def begin_transaction(self):
-        if not self.in_transaction:
-            self.conn.execute('BEGIN')
-
-    def rollback(self):
-        self.conn.rollback()
-
-    def list_tables(self):
-        """镜像 SQLDataSource.list_tables（sync_schema.load_db_schema 依赖）。"""
-        cur = self.conn.execute(
-            "SELECT name FROM sqlite_master WHERE type='table' "
-            "AND name NOT LIKE 'sqlite_%'")
-        return [row[0] for row in cur.fetchall()]
-
-    def get_table_columns(self, table_name):
-        """镜像 SQLDataSource.get_table_columns（列白名单 / 仓储探针依赖）。"""
-        cur = self.conn.execute('PRAGMA table_info("{0}")'.format(table_name))
-        return [row[1] for row in cur.fetchall()]
-
-    def commit(self):
-        self.conn.commit()
-
-    def transaction(self):
-        return _Tx(self)
 
 
 def build_db():

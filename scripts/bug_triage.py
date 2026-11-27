@@ -29,7 +29,7 @@ from datetime import datetime
 from pathlib import Path
 
 # Constants
-COORD_DIR = Path(r"d:\filework\.coord")
+COORD_DIR = Path(__file__).resolve().parents[2] / ".coord"
 BUGS_FILE = COORD_DIR / "bugs.json"
 
 # Severity definitions

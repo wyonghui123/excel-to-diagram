@@ -2,6 +2,9 @@
 """Dump menus to a file so we can Read it."""
 import sqlite3
 import os
+from pathlib import Path
+
+REPO_ROOT = str(Path(__file__).resolve().parents[1])
 
 # Try multiple DB locations
 db_candidates = [
@@ -13,7 +16,7 @@ db_candidates = [
 ]
 db_path = None
 for c in db_candidates:
-    full = os.path.abspath(os.path.join(r'd:\filework\excel-to-diagram', c))
+    full = os.path.abspath(os.path.join(REPO_ROOT, c))
     if os.path.exists(full):
         db_path = full
         break
@@ -32,7 +35,7 @@ rows = cur.fetchall()
 conn.close()
 
 # 输出到文本文件
-out = r'd:\filework\excel-to-diagram\debug_menus_dump.txt'
+out = os.path.join(REPO_ROOT, 'debug_menus_dump.txt')
 with open(out, 'w', encoding='utf-8') as f:
     f.write(f"DB: {db_path}\n")
     f.write(f"Total menus: {len(rows)}\n\n")

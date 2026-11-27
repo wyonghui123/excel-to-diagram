@@ -31,7 +31,7 @@ def get_valid_test_data(page):
     print("[数据] 从数据库查询有效测试数据...")
     try:
         import sqlite3
-        db_path = 'd:/filework/excel-to-diagram/meta/architecture.db'
+        db_path = os.path.join(os.path.dirname(__file__), '..', '..', 'meta', 'architecture.db')
         conn = sqlite3.connect(db_path)
         c = conn.cursor()
 
@@ -201,7 +201,7 @@ def main():
             page.wait_for_selector('.el-tree', timeout=15000)
             print("[6] OSS 树加载成功")
         except:
-            cli.screenshot('d:/filework/excel-to-diagram/tests/e2e/debug_no_tree_v5.png')
+            cli.screenshot(os.path.join(os.path.dirname(__file__), 'debug_no_tree_v5.png'))
             debug = page.evaluate("""() => ({
                 url: window.location.href,
                 bodyText: document.body?.innerText?.substring(0, 300)
@@ -296,7 +296,7 @@ def main():
             page.wait_for_selector('.rss-tree-container .el-tree', timeout=15000)
             print("[8b] RSS 树加载成功")
         except:
-            cli.screenshot('d:/filework/excel-to-diagram/tests/e2e/debug_no_rss_tree_v5.png')
+            cli.screenshot(os.path.join(os.path.dirname(__file__), 'debug_no_rss_tree_v5.png'))
             raise Exception("RSS 树未加载")
         time.sleep(2)
 
@@ -638,14 +638,14 @@ def main():
         print(f"[10] 问题2 {'PASS' if p2_fixed else 'FAIL'}: ids={scope_check.get('idsCount', 0)}, relation_ids={has_relation_filter}")
 
         # 截图
-        cli.screenshot('d:/filework/excel-to-diagram/tests/e2e/test_result_v5.png')
+        cli.screenshot(os.path.join(os.path.dirname(__file__), 'test_result_v5.png'))
 
     except Exception as e:
         print(f"ERROR: {e}")
         import traceback; traceback.print_exc()
         results['error'] = str(e)
         try:
-            cli.screenshot('d:/filework/excel-to-diagram/tests/e2e/test_error_v5.png')
+            cli.screenshot(os.path.join(os.path.dirname(__file__), 'test_error_v5.png'))
         except:
             pass
     finally:

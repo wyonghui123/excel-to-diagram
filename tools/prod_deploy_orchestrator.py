@@ -21,6 +21,7 @@ import os
 import sys
 import time
 import urllib.parse
+from pathlib import Path
 
 HOST = '172.20.59.7'
 PROD_PORT = 9200       # prod core_service (写)
@@ -30,7 +31,7 @@ SECRET = 'v007.52-core-write'
 # prod core_service 19200 是 staging, prod 是 9200
 
 # 上传文件清单 (与 staging 同步, 但走 prod 路径)
-LOCAL = r'd:\filework\worktrees/release-prep'
+LOCAL = str(Path(__file__).resolve().parents[1])
 REMOTE_BASE = '/opt/app/deployments'   # prod root
 
 FILES_TO_UPLOAD = [

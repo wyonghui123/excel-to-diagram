@@ -13,8 +13,10 @@ import sqlite3
 import unittest
 import tempfile
 import shutil
+from pathlib import Path
 
-sys.path.insert(0, 'd:/filework/excel-to-diagram')
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(_REPO_ROOT))
 
 
 def _use_temp_db():

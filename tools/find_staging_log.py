@@ -1,6 +1,7 @@
 """查找 staging log_service.py 实际位置"""
 import sys
-sys.path.insert(0, r'd:\filework\worktrees/release-prep\tools')
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 from yonaa_exec import yexec
 
 cmds = [

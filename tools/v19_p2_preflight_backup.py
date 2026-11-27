@@ -14,8 +14,9 @@ Usage:
 import json
 import sys
 from datetime import datetime
+from pathlib import Path
 
-sys.path.insert(0, 'd:/filework/excel-to-diagram')
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from tools.staging_round import (
     remote_exec, _build_remote_py_helper, use_prod_gateway,
 )

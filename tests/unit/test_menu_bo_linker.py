@@ -5,8 +5,10 @@ FR-013 菜单-BO 权限自动关联单元测试
 import sys
 import unittest
 from unittest.mock import patch, MagicMock
+from pathlib import Path
 
-sys.path.insert(0, 'd:/filework/excel-to-diagram')
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(_REPO_ROOT))
 
 from meta.core.menu_bo_linker import MenuBOLinker, get_menu_bo_linker
 

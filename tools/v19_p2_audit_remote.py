@@ -1,6 +1,7 @@
 """[v19 P2] 真实 staging + prod 数据摸底 — read-only"""
 import sys
-sys.path.insert(0, 'd:/filework/excel-to-diagram')
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from tools.staging_round import (
     remote_exec, remote_upload, use_prod_gateway, GW_PORT,
     _build_remote_py_helper,

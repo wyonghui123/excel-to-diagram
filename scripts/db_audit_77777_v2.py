@@ -2,8 +2,9 @@
 """查 audit_logs 和 products 表的 schema, 然后查 TEST77777"""
 import sqlite3
 import json
+from pathlib import Path
 
-db_path = 'd:/filework/excel-to-diagram/meta/architecture.db'
+db_path = str(Path(__file__).resolve().parents[1] / 'meta' / 'architecture.db')
 conn = sqlite3.connect(db_path)
 cur = conn.cursor()
 

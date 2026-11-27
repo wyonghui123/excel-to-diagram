@@ -15,7 +15,7 @@ import sys
 from pathlib import Path
 from datetime import datetime
 
-REGISTRY_DIR = Path(r"d:\filework\.agent_registry")
+REGISTRY_DIR = Path(__file__).resolve().parents[2] / ".agent_registry"
 REGISTRY_FILE = REGISTRY_DIR / "ports.json"
 
 FRONTEND_START = 3004

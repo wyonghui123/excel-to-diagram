@@ -3,15 +3,18 @@
 严格验证：下拉框展开后，只获取下拉框内的选项
 """
 import sys
-sys.path.insert(0, 'd:/filework/excel-to-diagram')
+from pathlib import Path
 
-import os
-os.makedirs("d:/filework/excel-to-diagram/test_results", exist_ok=True)
+_REPO_ROOT = Path(__file__).resolve().parents[2]  # test_helpers/scripts/xxx.py -> 仓库根
+sys.path.insert(0, str(_REPO_ROOT))
+
+RESULTS_DIR = _REPO_ROOT / 'test_results'
+RESULTS_DIR.mkdir(parents=True, exist_ok=True)
 
 from test_helpers.browser_auth_cli import PlaywrightCLI
 
 def main():
-    cli = PlaywrightCLI(screenshot_dir='d:/filework/excel-to-diagram/test_results')
+    cli = PlaywrightCLI(screenshot_dir=str(RESULTS_DIR))
 
     try:
         # Step 1: 认证
@@ -36,10 +39,10 @@ def main():
 
         if not cli.wait_for_selector("text=添加备注", timeout=15000):
             print("[FAIL] 详情页加载超时")
-            cli.screenshot("d:/filework/excel-to-diagram/test_results/01_detail_page.png")
+            cli.screenshot(str(RESULTS_DIR / "01_detail_page.png"))
             return False
         print("[OK] 详情页加载成功")
-        cli.screenshot("d:/filework/excel-to-diagram/test_results/01_detail_page.png")
+        cli.screenshot(str(RESULTS_DIR / "01_detail_page.png"))
 
         # Step 3: 点击添加备注按钮
         print("[3/8] 点击添加备注按钮...")
@@ -49,10 +52,10 @@ def main():
         # 等待对话框
         if not cli.wait_for_selector("text=新增备注", timeout=5000):
             print("[FAIL] 对话框未出现")
-            cli.screenshot("d:/filework/excel-to-diagram/test_results/02_dialog_failed.png")
+            cli.screenshot(str(RESULTS_DIR / "02_dialog_failed.png"))
             return False
         print("[OK] 对话框已打开")
-        cli.screenshot("d:/filework/excel-to-diagram/test_results/02_dialog.png")
+        cli.screenshot(str(RESULTS_DIR / "02_dialog.png"))
 
         # Step 4: 获取对话框内默认选中的值
         print("[4/8] 检查默认选中的分类...")
@@ -99,7 +102,7 @@ def main():
         print(f"[DEBUG] 下拉框内选项: {dropdown_options}")
 
         # Step 7: 截图下拉框状态
-        cli.screenshot("d:/filework/excel-to-diagram/test_results/03_dropdown_options.png")
+        cli.screenshot(str(RESULTS_DIR / "03_dropdown_options.png"))
 
         # Step 8: 验证
         print("[7/8] 验证结果...")
@@ -141,7 +144,7 @@ def main():
         import traceback
         traceback.print_exc()
         try:
-            cli.screenshot("d:/filework/excel-to-diagram/test_results/99_error.png")
+            cli.screenshot(str(RESULTS_DIR / "99_error.png"))
         except:
             pass
         return False

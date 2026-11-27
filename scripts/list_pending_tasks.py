@@ -1,7 +1,10 @@
 import json
 import sys
+from pathlib import Path
 
-with open(r'd:\filework\fix_tasks.json', 'r', encoding='utf-8') as f:
+FIX_TASKS = Path(__file__).resolve().parents[2] / 'fix_tasks.json'
+
+with open(FIX_TASKS, 'r', encoding='utf-8') as f:
     data = json.load(f)
 
 tasks = data['tasks']

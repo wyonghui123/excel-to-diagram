@@ -20,8 +20,8 @@ import subprocess
 import sys
 from pathlib import Path
 
-REPO_DIR = Path(r"d:\filework\excel-to-diagram")
-VIOLATIONS_FILE = Path(r"d:\filework\excel-to-diagram\.agent-violations.json")
+REPO_DIR = Path(__file__).resolve().parents[1]
+VIOLATIONS_FILE = REPO_DIR / ".agent-violations.json"
 
 
 def run_git(args):

@@ -3,7 +3,8 @@ chown staging 的 deploy/current 目录 (因为 meta 是软链接 → current)
 并确保所有 staging log_service 需要写的文件都是 nobody:nobody
 """
 import sys
-sys.path.insert(0, r'd:\filework\worktrees/release-prep\tools')
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 from yonaa_exec import yexec
 
 # staging 真实的 DB 路径

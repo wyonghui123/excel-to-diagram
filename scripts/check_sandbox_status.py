@@ -27,7 +27,7 @@ from typing import Literal
 SandboxStatus = Literal['healthy', 'isolated', 'deadlock', 'unknown']
 
 
-def check_sandbox_write_read(test_dir: str = 'd:/filework') -> SandboxStatus:
+def check_sandbox_write_read(test_dir: str = str(Path(__file__).resolve().parents[2])) -> SandboxStatus:
     """
     检测 1: Write + Read 反向验证（最可靠）
 
@@ -189,7 +189,7 @@ def check_sandbox_logs(log_root: str = r'C:\Users\Administrator\AppData\Roaming\
 
 
 def check_sandbox(
-    test_dir: str = 'd:/filework',
+    test_dir: str = str(Path(__file__).resolve().parents[2]),
     log_root: str = r'C:\Users\Administrator\AppData\Roaming\Trae CN\logs',
 ) -> dict:
     """

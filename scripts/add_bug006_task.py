@@ -4,8 +4,9 @@ Mark BUG-006 (8 missing v2 endpoints) as completed in fix_tasks.json.
 """
 import json
 from datetime import datetime, timezone
+from pathlib import Path
 
-PATH = r'd:\filework\fix_tasks.json'
+PATH = str(Path(__file__).resolve().parents[2] / 'fix_tasks.json')
 
 NEW_TASK = {
     'id': 'BUG-006',

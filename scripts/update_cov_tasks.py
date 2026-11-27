@@ -5,8 +5,9 @@ with the actual test files and counts.
 """
 import json
 from datetime import datetime
+from pathlib import Path
 
-PATH = r'd:\filework\fix_tasks.json'
+PATH = str(Path(__file__).resolve().parents[2] / 'fix_tasks.json')
 
 COV_COMPLETIONS = {
     'COV-001': {

@@ -2,8 +2,9 @@
 """查 audit_logs 中所有 TEST77777 的真实记录"""
 import sqlite3
 import json
+from pathlib import Path
 
-db_path = 'd:/filework/excel-to-diagram/meta/architecture.db'
+db_path = str(Path(__file__).resolve().parents[1] / 'meta' / 'architecture.db')
 conn = sqlite3.connect(db_path)
 cur = conn.cursor()
 

@@ -15,10 +15,11 @@
 - MockResult: 模拟操作结果对象
 - MockActionContext: 模拟 ActionContext 上下文
 - MockActionResult: 模拟操作结果（用于权限检查）
+- MockDataSource: DataSource 调用记录器（返回空结果，用于断言调用序列）
+- MemDataSource: **内存 SQLite 版 DataSource 测试替身（新增测试统一使用）**
 """
 
 from unittest.mock import Mock, MagicMock
-
 
 # ==================== Result Mocks ====================
 
@@ -304,6 +305,145 @@ class MockDataSource:
     def clear_history(self):
         """清空调用历史"""
         self._call_history = []
+
+
+# ==================== In-memory SQLite DataSource ====================
+
+class _MemTx:
+    """MemDataSource 的事务上下文：外层 BEGIN IMMEDIATE，嵌套只透传。"""
+
+    def __init__(self, ds):
+        self.ds = ds
+        self.owned = False
+
+    def __enter__(self):
+        if not self.ds.conn.in_transaction:
+            self.ds.conn.execute('BEGIN IMMEDIATE')
+            self.owned = True
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        if self.owned:
+            if exc_type:
+                self.ds.conn.rollback()
+            else:
+                self.ds.conn.commit()
+        return False
+
+
+class MemDataSource:
+    """
+    [DOUBLE] 内存 SQLite 版 DataSource 测试替身
+    [DESCRIPTION] 把 sqlite3 连接包装成 DataSource 契约，供服务层测试直接使用。
+        **新增测试请统一使用本类**，不要再在每个测试文件里内联
+        `_FakeDS` / `_DS` / `_MemDS` / `MockDataSource(db_path)` 等私有副本。
+    [CONTRACT] 方法签名与 meta/core/datasource.py 对齐：
+        query / execute / insert / update / delete / find / find_by_id
+        begin_transaction / commit / rollback / transaction / in_transaction
+        list_tables / get_table_columns
+    [DIFF] get_table_columns 返回列名列表（测试常用形态），非真实适配器的 dict 结构。
+    [EXAMPLE]
+        conn = sqlite3.connect(':memory:', isolation_level=None)
+        conn.executescript(DDL)
+        ds = MemDataSource(conn)
+        ds.insert('items', {'code': 'I1', 'name': '物料'})
+        row = ds.find_by_id('items', 1)
+        with ds.transaction():
+            ds.update('items', row['id'], {'name': '新名字'})
+    """
+
+    def __init__(self, conn):
+        self.conn = conn
+
+    # ---------------- 查询 / 执行 ----------------
+
+    @property
+    def in_transaction(self):
+        return bool(self.conn.in_transaction)
+
+    def query(self, sql, params=None):
+        cur = self.conn.execute(sql, list(params or []))
+        cols = [d[0] for d in cur.description]
+        return [dict(zip(cols, row)) for row in cur.fetchall()]
+
+    def execute(self, sql, params=None):
+        return self.conn.execute(sql, list(params or []))
+
+    def find_by_id(self, table_name, id_value):
+        rows = self.query('SELECT * FROM %s WHERE id = ?' % table_name,
+                          [id_value])
+        return rows[0] if rows else None
+
+    def find(self, table_name, filters=None, order_by=None, limit=None,
+             offset=None):
+        sql = 'SELECT * FROM %s' % table_name
+        keys = list((filters or {}).keys())
+        params = []
+        if keys:
+            sql += ' WHERE ' + ' AND '.join('%s = ?' % key for key in keys)
+            params = [filters[key] for key in keys]
+        if order_by:
+            sql += ' ORDER BY %s' % order_by
+        rows = self.query(sql, params)
+        if offset:
+            rows = rows[offset:]
+        if limit is not None:
+            rows = rows[:limit]
+        return rows
+
+    def list_tables(self):
+        cur = self.conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' "
+            "AND name NOT LIKE 'sqlite_%'")
+        return [row[0] for row in cur.fetchall()]
+
+    def get_table_columns(self, table_name):
+        cur = self.conn.execute('PRAGMA table_info("{0}")'.format(table_name))
+        return [row[1] for row in cur.fetchall()]
+
+    # ---------------- 写入 ----------------
+
+    def insert(self, table_name, data):
+        keys = list(data.keys())
+        sql = 'INSERT INTO %s (%s) VALUES (%s)' % (
+            table_name, ', '.join(keys), ', '.join('?' for _ in keys))
+        cursor = self.execute(sql, [data[key] for key in keys])
+        if not self.in_transaction:
+            self.conn.commit()
+        return cursor.lastrowid
+
+    def update(self, table_name, id_value, data):
+        keys = list(data.keys())
+        if not keys:
+            return False
+        sql = 'UPDATE %s SET %s WHERE id = ?' % (
+            table_name, ', '.join('%s = ?' % key for key in keys))
+        cursor = self.execute(sql, [data[key] for key in keys] + [id_value])
+        if not self.in_transaction:
+            self.conn.commit()
+        return cursor.rowcount > 0
+
+    def delete(self, table_name, id_value):
+        cursor = self.execute('DELETE FROM %s WHERE id = ?' % table_name,
+                             [id_value])
+        if not self.in_transaction:
+            self.conn.commit()
+        return cursor.rowcount > 0
+
+    # ---------------- 事务 ----------------
+
+    def begin_transaction(self):
+        if not self.in_transaction:
+            self.conn.execute('BEGIN')
+
+    def commit(self):
+        self.conn.commit()
+
+    def rollback(self):
+        self.conn.rollback()
+
+    def transaction(self):
+        return _MemTx(self)
 
 
 # ==================== Factory Functions ====================

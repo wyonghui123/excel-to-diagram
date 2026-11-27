@@ -1,7 +1,8 @@
 # -*- coding: utf-8 -*-
 """识别 500 错误资源"""
 import sys, json, time
-sys.path.insert(0, 'd:/filework/excel-to-diagram')
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from test_helpers.browser_auth_cli import PlaywrightCLI
 
 cli = PlaywrightCLI(headless=False)

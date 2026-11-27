@@ -7,8 +7,10 @@ import os
 import json
 import sqlite3
 import unittest
+from pathlib import Path
 
-sys.path.insert(0, 'd:/filework/excel-to-diagram')
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(_REPO_ROOT))
 
 from meta.core.feature_flags import set_flag, clear_cache
 from meta.core.intent_resolver import (

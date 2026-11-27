@@ -2,7 +2,7 @@
 import os, subprocess, sys, time
 from pathlib import Path
 
-ROOT = Path(r'd:\filework\excel-to-diagram')
+ROOT = Path(__file__).resolve().parents[1]
 LOGS = ROOT / 'logs'
 LOGS.mkdir(exist_ok=True)
 

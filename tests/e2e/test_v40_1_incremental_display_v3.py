@@ -4,12 +4,13 @@ v40.1 修复 E2E 验证 v3 - 浏览器内挂载测试组件
 import asyncio
 import os
 import sys
+from pathlib import Path
 import traceback
 from playwright.async_api import async_playwright
 
 BASE_URL = "http://localhost:3004"
 API_URL = "http://localhost:3010"
-SCREENSHOT_DIR = "d:/filework/excel-to-diagram/test_screenshots"
+SCREENSHOT_DIR = str(Path(__file__).resolve().parents[2] / "test_screenshots")
 os.makedirs(SCREENSHOT_DIR, exist_ok=True)
 
 results = []

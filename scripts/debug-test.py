@@ -1,7 +1,10 @@
 """直接测试关系导出的 SQL 逻辑"""
 import sys, os
-sys.path.insert(0, 'd:/filework/excel-to-diagram')
-os.chdir('d:/filework/excel-to-diagram')
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPO_ROOT))
+os.chdir(str(REPO_ROOT))
 
 import json, urllib.request
 

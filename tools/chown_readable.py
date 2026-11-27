@@ -11,7 +11,8 @@ chown 所有 log_service 启动需要读的文件/目录给 nobody
 - /usr/local/bin/python3                 (Python 解释器)
 """
 import sys
-sys.path.insert(0, r'd:\filework\worktrees/release-prep\tools')
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 from yonaa_exec import yexec
 
 cmds_prod = [

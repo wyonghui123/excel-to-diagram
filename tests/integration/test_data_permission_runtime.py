@@ -18,8 +18,9 @@ import time
 import json
 import sqlite3
 import unittest
+from pathlib import Path
 
-sys.path.insert(0, 'd:/filework/excel-to-diagram')
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from meta.core.feature_flags import set_flag, clear_cache
 from meta.core.bo_schema_loader import get_bo_schema_loader

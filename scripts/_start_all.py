@@ -5,7 +5,7 @@ import subprocess
 import time
 from pathlib import Path
 
-ROOT = Path(r'd:\filework\excel-to-diagram')
+ROOT = Path(__file__).resolve().parents[1]
 LOGS = ROOT / 'logs'
 LOGS.mkdir(exist_ok=True)
 
@@ -13,7 +13,7 @@ LOGS.mkdir(exist_ok=True)
 print("Starting vite on 3004...")
 vite_log = LOGS / 'vite.log'
 v = subprocess.Popen(
-    ['cmd', '/c', 'cd /d d:\\filework\\excel-to-diagram && npm run dev -- --port 3004 --host 127.0.0.1'],
+    ['cmd', '/c', f'cd /d {ROOT} && npm run dev -- --port 3004 --host 127.0.0.1'],
     stdout=open(vite_log, 'ab'), stderr=subprocess.STDOUT,
     creationflags=subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.DETACHED_PROCESS,
 )

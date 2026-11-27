@@ -13,8 +13,8 @@
 import subprocess, shutil, sys
 from pathlib import Path
 
-REPO = Path(r'D:\filework\excel-to-diagram')
-WT_BASE = Path(r'D:\filework\worktrees')
+REPO = Path(__file__).resolve().parents[1]
+WT_BASE = REPO.parent / 'worktrees'
 
 HOOK_SOURCE = REPO / '.git/hooks/pre-commit'
 CONFIG_SOURCE = REPO / '.pre-commit-config.yaml'

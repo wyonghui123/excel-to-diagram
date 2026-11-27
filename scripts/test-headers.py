@@ -1,5 +1,8 @@
 import os, sys
-sys.path.insert(0, "d:/filework/excel-to-diagram")
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPO_ROOT))
 
 from meta.core.models import registry
 from meta.core.datasource import get_data_source
@@ -7,7 +10,7 @@ from meta.services.import_export_service import ImportExportService
 from meta.services.manage_service import ManageService
 from meta.services.query_service import QueryService
 
-db_path = os.path.join("d:/filework/excel-to-diagram", "meta", "architecture.db")
+db_path = os.path.join(str(REPO_ROOT), "meta", "architecture.db")
 data_source = get_data_source("sqlite", database=db_path)
 manage_service = ManageService(data_source)
 query_service = QueryService(data_source)

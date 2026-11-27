@@ -13,6 +13,9 @@ M5 前端回归测试 — RelationScopeTree FilterSource (可观测版 v3)
 import sys
 import os
 import time
+from pathlib import Path
+_REPO_ROOT = Path(__file__).resolve().parents[1]  # test_helpers/xxx.py -> 仓库根
+OUTPUT_DIR = _REPO_ROOT / 'test_output'
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from browser_auth_cli import PlaywrightCLI
@@ -28,10 +31,10 @@ def run_test():
         print("M5 前端回归测试 — RelationScopeTree FilterSource v3")
         print("=" * 60, flush=True)
 
-        os.makedirs("d:/filework/excel-to-diagram/test_output", exist_ok=True)
+        OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
         cli.authenticated_navigate('/system/archdata', wait_for_selector='.el-select')
-        cli.screenshot('d:/filework/excel-to-diagram/test_output/m5v3_00_archdata.png')
+        cli.screenshot(str(OUTPUT_DIR / 'm5v3_00_archdata.png'))
         cli.assert_healthy()
 
         print("[STEP] 选择产品线...", flush=True)
@@ -76,7 +79,7 @@ def run_test():
                     """)
                     break
         cli.wait_for_stable(max_wait=5000)
-        cli.screenshot('d:/filework/excel-to-diagram/test_output/m5v3_01_product.png')
+        cli.screenshot(str(OUTPUT_DIR / 'm5v3_01_product.png'))
 
         cli.assert_healthy()
 
@@ -141,7 +144,7 @@ def run_test():
             print(f"  JS 点击 v1.0: {clicked_v1}", flush=True)
 
         cli.wait_for_stable(max_wait=8000)
-        cli.screenshot('d:/filework/excel-to-diagram/test_output/m5v3_02_version.png')
+        cli.screenshot(str(OUTPUT_DIR / 'm5v3_02_version.png'))
 
         health_after_version = cli.check_health()
         if not health_after_version['healthy']:
@@ -177,7 +180,7 @@ def run_test():
         if not (state['oss_root'] and state['rss_root']):
             collector = cli.get_error_collector()
             print(f"[FAIL] Trees not rendered. {collector.summary()}")
-            cli.screenshot('d:/filework/excel-to-diagram/test_output/m5v3_fail_trees.png')
+            cli.screenshot(str(OUTPUT_DIR / 'm5v3_fail_trees.png'))
             return 1
 
         print("[PASS] Both OSS and RSS trees rendered", flush=True)
@@ -275,7 +278,7 @@ def run_test():
         else:
             print(f"  [INFO] filter-node-method 无变化")
 
-        cli.screenshot('d:/filework/excel-to-diagram/test_output/m5v3_final.png')
+        cli.screenshot(str(OUTPUT_DIR / 'm5v3_final.png'))
 
         health_final = cli.check_health()
         if health_final['healthy']:
@@ -291,7 +294,7 @@ def run_test():
     except PageHealthError as e:
         print(f"\n[FAIL] Page health check failed: {e.summary}")
         try:
-            cli.screenshot('d:/filework/excel-to-diagram/test_output/m5v3_health_failure.png')
+            cli.screenshot(str(OUTPUT_DIR / 'm5v3_health_failure.png'))
         except Exception:
             pass
         return 1
@@ -301,7 +304,7 @@ def run_test():
         import traceback
         traceback.print_exc()
         try:
-            cli.screenshot('d:/filework/excel-to-diagram/test_output/m5v3_error.png')
+            cli.screenshot(str(OUTPUT_DIR / 'm5v3_error.png'))
         except Exception:
             pass
         return 1

@@ -1,6 +1,7 @@
 """查找 log_service.py 在 prod 和 staging 的真实路径"""
 import sys
-sys.path.insert(0, r'd:\filework\worktrees/release-prep\tools')
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 from yonaa_exec import yexec
 
 for target, port in [('prod', 9200), ('staging', 19200)]:

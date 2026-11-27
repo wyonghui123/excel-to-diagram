@@ -1,5 +1,9 @@
 """Remove debug prints from config_driven_hierarchy_filter.py"""
-with open('d:/filework/excel-to-diagram/meta/services/config_driven_hierarchy_filter.py', 'r', encoding='utf-8') as f:
+from pathlib import Path
+
+TARGET = Path(__file__).resolve().parents[1] / 'meta' / 'services' / 'config_driven_hierarchy_filter.py'
+
+with open(TARGET, 'r', encoding='utf-8') as f:
     lines = f.readlines()
 
 cleaned = []
@@ -21,7 +25,7 @@ for i, line in enumerate(lines):
         continue
     cleaned.append(line)
 
-with open('d:/filework/excel-to-diagram/meta/services/config_driven_hierarchy_filter.py', 'w', encoding='utf-8') as f:
+with open(TARGET, 'w', encoding='utf-8') as f:
     f.writelines(cleaned)
 
 print("Done!")

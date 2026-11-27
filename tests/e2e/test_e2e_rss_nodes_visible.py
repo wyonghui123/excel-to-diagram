@@ -1,8 +1,9 @@
 # -*- coding: utf-8 -*-
 """E2E 验证脚本：点击 OSS 树 checkbox 后，RSS 树应显示可见子节点"""
 import sys, time, json, urllib.request, urllib.error
-sys.path.insert(0, 'd:/filework/excel-to-diagram')
-sys.path.insert(0, 'd:/filework/excel-to-diagram/tests/e2e')
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 def dev_login(username="admin"):
     """通过 urllib.request 设置认证 cookie"""

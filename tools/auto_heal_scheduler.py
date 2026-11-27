@@ -40,16 +40,18 @@ from typing import Optional, Dict, List, Tuple
 
 # ====== 配置 ======
 TASK_NAME = r'\yonaa_alert_monitor'
-HEAL_LOG = r'D:\filework\worktrees\release-prep\tools\auto_heal.log'
-HEAL_STATE = r'D:\filework\worktrees\release-prep\tools\auto_heal_state.json'
+_TOOLS_DIR = Path(__file__).resolve().parent  # tools/xxx.py -> 本文件所在 tools/
+TOOLS_DIR = Path(os.environ.get('EXCEL_TOOLS_DIR', _TOOLS_DIR))
+HEAL_LOG = str(TOOLS_DIR / 'auto_heal.log')
+HEAL_STATE = str(TOOLS_DIR / 'auto_heal_state.json')
 ALERT_MONITOR_DAEMON_CMD = [
     'python',
-    r'D:\filework\worktrees\release-prep\tools\alert_monitor_v0760.py',
-    '--config', r'D:\filework\worktrees\release-prep\tools\alert_monitor_config.json',
+    str(TOOLS_DIR / 'alert_monitor_v0760.py'),
+    '--config', str(TOOLS_DIR / 'alert_monitor_config.json'),
     '--daemon',
-    '--log-file', r'D:\filework\worktrees\release-prep\tools\alert_monitor_v0760.log',
+    '--log-file', str(TOOLS_DIR / 'alert_monitor_v0760.log'),
 ]
-DEFAULT_CONFIG = r'D:\filework\worktrees\release-prep\tools\alert_monitor_config.json'
+DEFAULT_CONFIG = str(TOOLS_DIR / 'alert_monitor_config.json')
 
 # 自愈策略
 MAX_HEALS_PER_HOUR = 6         # 1 小时最多自愈 6 次 (防无限循环)

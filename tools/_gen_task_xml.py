@@ -6,7 +6,9 @@
 import json
 from pathlib import Path
 
-XML = r'''<?xml version="1.0" encoding="UTF-16"?>
+TOOLS_DIR = Path(__file__).resolve().parent
+
+XML = rf'''<?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.4" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
   <RegistrationInfo>
     <Author>yonaa_admin</Author>
@@ -47,8 +49,8 @@ XML = r'''<?xml version="1.0" encoding="UTF-16"?>
   </Settings>
   <Actions Context="Author">
     <Exec>
-      <Command>D:\filework\worktrees/release-prep\tools\alert_monitor.bat</Command>
-      <WorkingDirectory>D:\filework\worktrees/release-prep\tools</WorkingDirectory>
+      <Command>{TOOLS_DIR}\alert_monitor.bat</Command>
+      <WorkingDirectory>{TOOLS_DIR}</WorkingDirectory>
     </Exec>
   </Actions>
   <Principals>
@@ -60,7 +62,7 @@ XML = r'''<?xml version="1.0" encoding="UTF-16"?>
 </Task>
 '''
 
-out = Path(r'd:\filework\worktrees/release-prep\tools\yonaa_alert_monitor.xml')
+out = TOOLS_DIR / 'yonaa_alert_monitor.xml'
 # Write as UTF-16 (Task Scheduler requires UTF-16 LE with BOM)
 with open(out, 'wb') as f:
     f.write(b'\xff\xfe')  # BOM

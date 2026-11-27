@@ -1,7 +1,8 @@
 # -*- coding: utf-8 -*-
 """通过位置点击 OSS 的 service_module 来验证"""
 import sys, time, json, urllib.request
-sys.path.insert(0, 'd:/filework/excel-to-diagram')
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from test_helpers.browser_auth_cli import PlaywrightCLI
 
 for i in range(30):

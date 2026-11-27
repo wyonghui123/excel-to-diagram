@@ -928,7 +928,7 @@ def audit_command():
     print("\n### 端口监听")
     # M2 [V2026-07-22]: 端口从 ports.json 动态加载, 不再硬编码
     known_ports = set()
-    ports_file = Path(r"D:\filework\.coord\ports.json")
+    ports_file = PROJECT_ROOT.parent / ".coord" / "ports.json"
     if ports_file.exists():
         try:
             with open(ports_file, encoding='utf-8-sig') as f:
@@ -1086,7 +1086,7 @@ def _get_process_name(pid: int) -> str:
 
 def _find_port_owner_in_ports_json(port: int) -> str | None:
     """查找端口在 ports.json 中的 owner"""
-    ports_file = Path(r"D:\filework\.coord\ports.json")
+    ports_file = PROJECT_ROOT.parent / ".coord" / "ports.json"
     if not ports_file.exists():
         return None
     try:

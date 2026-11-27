@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """查 audit log 的正确接口 + 查包含 TEST77777 的所有历史"""
 import urllib.request, http.cookiejar, json
+from pathlib import Path
 
 cj = http.cookiejar.CookieJar()
 op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cj))
@@ -47,7 +48,7 @@ for pid in [353, 352, 351, 350, 349, 348, 347, 346, 345, 340, 335, 330, 325, 320
 print(f'\n=== 直接查 DB: 所有 code=TEST77777 的产品 (含 deleted) ===')
 import sqlite3
 try:
-    conn = sqlite3.connect('d:/filework/excel-to-diagram/meta/architecture.db')
+    conn = sqlite3.connect(str(Path(__file__).resolve().parents[1] / 'meta' / 'architecture.db'))
     cur = conn.cursor()
     cur.execute("SELECT name FROM sqlite_master WHERE type='table' AND name LIKE '%product%'")
     tables = [t[0] for t in cur.fetchall()]

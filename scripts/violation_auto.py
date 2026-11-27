@@ -20,7 +20,7 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-REPO_DIR = Path(r"d:\filework\excel-to-diagram")
+REPO_DIR = Path(__file__).resolve().parents[1]
 VIOLATIONS_FILE = REPO_DIR / ".agent-violations.json"
 
 

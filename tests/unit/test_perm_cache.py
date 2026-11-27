@@ -5,8 +5,10 @@ NFR-001 性能缓存单元测试
 import sys
 import time
 import unittest
+from pathlib import Path
 
-sys.path.insert(0, 'd:/filework/excel-to-diagram')
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(_REPO_ROOT))
 
 from meta.core.perm_cache import PermissionCache, get_permission_cache
 

@@ -21,7 +21,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-PROJECT_ROOT = Path("d:/filework/excel-to-diagram")
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
 SPECS_DIR = PROJECT_ROOT / ".trae/specs"
 RULES_DIR = SPECS_DIR / "_business_rules"
 TRACEABILITY_DIR = SPECS_DIR / "_traceability"

@@ -15,8 +15,9 @@ import shutil
 import os
 import sys
 from datetime import datetime
+from pathlib import Path
 
-DB = r'd:\filework\excel-to-diagram\meta\architecture.db'
+DB = str(Path(__file__).resolve().parents[2] / 'meta' / 'architecture.db')
 BACKUP = DB + '.pre_orphan_cleanup_' + datetime.now().strftime('%Y%m%d_%H%M%S')
 
 print("=" * 60)

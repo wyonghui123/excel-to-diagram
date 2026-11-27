@@ -3,7 +3,7 @@
 
 param()
 
-Set-Location d:\filework\excel-to-diagram
+Set-Location (Split-Path (Split-Path $PSScriptRoot -Parent) -Parent)
 
 Write-Host "[STEP 1] git add .gitignore" -ForegroundColor Cyan
 git add .gitignore

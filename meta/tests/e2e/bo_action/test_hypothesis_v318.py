@@ -5,8 +5,9 @@
 """
 import os
 import sys
+from pathlib import Path
 
-sys.path.insert(0, r'd:\filework\excel-to-diagram\tests\fixtures')
+sys.path.insert(0, str(Path(__file__).resolve().parents[4] / 'tests' / 'fixtures'))
 
 from admin_token import call_action  # noqa: E402
 

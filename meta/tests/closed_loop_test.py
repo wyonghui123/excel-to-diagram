@@ -34,7 +34,7 @@ def _start_app_once():
     global _app, _ctx, _app_started
     if _app_started:
         return
-    _app = create_app(db_path='d:/filework/excel-to-diagram/meta/architecture.db')
+    _app = create_app(db_path=str(Path(__file__).resolve().parents[2] / 'meta' / 'architecture.db'))
     _ctx = _app.app_context()
     _ctx.push()
     # mock 当前用户 (batch_save_handler 第一行会鉴权, 需 admin 权限才能创建)
@@ -132,15 +132,7 @@ def _run_test_scenario(product_name: str, version_name: str, scenario_name: str 
     # 4. 直接查 DB 验证
     print(f"\n[3/4] 直接查 DB 验证: 该 product 下有几个 version?")
     import sqlite3
-    db_path = Path('d:/filework/excel-to-diagram') / 'meta' / 'architecture.db'
-    if not db_path.exists():
-        for p in [
-            'd:/filework/excel-to-diagram/meta/architecture.db',
-            'd:/filework/agent-batch-tx-worktree/meta/architecture.db',
-        ]:
-            if Path(p).exists():
-                db_path = Path(p)
-                break
+    db_path = Path(__file__).resolve().parents[2] / 'meta' / 'architecture.db'
     print(f"      db_path = {db_path}")
     conn = sqlite3.connect(str(db_path))
     cur = conn.cursor()

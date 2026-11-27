@@ -2,6 +2,7 @@
 完整流程诊断：选择 采购管理领域 → 关系范围树初始 → 点击"范围内"
 """
 import sys, os, time, json, re
+from pathlib import Path
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..'))
 from test_helpers.browser_auth_cli import PlaywrightCLI
 
@@ -248,13 +249,13 @@ def main():
         print(f"\n[10] 点击后 __archPage:")
         print(f"  {json.dumps(arch_after, ensure_ascii=False)}")
 
-        cli.screenshot('d:/filework/excel-to-diagram/tests/e2e/diag_full_flow.png')
+        cli.screenshot(str(Path(__file__).resolve().parent / 'diag_full_flow.png'))
 
     except Exception as e:
         print(f"ERROR: {e}")
         import traceback; traceback.print_exc()
         try:
-            cli.screenshot('d:/filework/excel-to-diagram/tests/e2e/diag_full_flow_err.png')
+            cli.screenshot(str(Path(__file__).resolve().parent / 'diag_full_flow_err.png'))
         except: pass
     finally:
         cli.close()

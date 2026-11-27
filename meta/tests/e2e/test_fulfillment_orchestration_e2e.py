@@ -44,7 +44,10 @@ from meta.core.task_executor_adapter import start_task  # noqa: E402
 from meta.core.task_tick import platform_tick  # noqa: E402
 from meta.core.workflow_engine import advance_run, get_run, list_run_tasks  # noqa: E402
 
-DEFAULT_EVIDENCE_DIR = r"d:\filework\docs\superpowers\specs\2026-10-29-so-wave3\evidence"
+DEFAULT_EVIDENCE_DIR = str(
+    Path(__file__).resolve().parents[3]
+    / "docs" / "superpowers" / "specs" / "2026-10-29-so-wave3" / "evidence"
+)
 
 _EVIDENCE: Dict[str, Any] = {
     "batch": "4b",
@@ -121,7 +124,8 @@ CREATE TABLE work_orders (
     customer_account_id INTEGER, severity TEXT, channel TEXT, status TEXT,
     coverage_id INTEGER, asset_ref TEXT, source_demand_type TEXT,
     source_demand_id INTEGER, opened_at TEXT, first_response_at TEXT,
-    resolved_at TEXT, closed_at TEXT, created_at TEXT, updated_at TEXT
+    resolved_at TEXT, technically_completed_at TEXT, closed_at TEXT,
+    created_at TEXT, updated_at TEXT
 );
 CREATE TABLE sla_milestones (
     id INTEGER PRIMARY KEY AUTOINCREMENT, work_order_id INTEGER, milestone_type TEXT,
@@ -132,6 +136,11 @@ CREATE TABLE sla_milestones (
 CREATE TABLE service_events (
     id INTEGER PRIMARY KEY AUTOINCREMENT, work_order_id INTEGER, event_type TEXT,
     occurred_at TEXT, actor TEXT, payload TEXT, note TEXT, created_at TEXT
+);
+CREATE TABLE work_order_operations (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, work_order_id INTEGER, seq INTEGER,
+    operation_name TEXT, count_point INTEGER NOT NULL DEFAULT 0,
+    status TEXT DEFAULT 'pending'
 );
 CREATE TABLE change_events (
     id INTEGER PRIMARY KEY AUTOINCREMENT, object_type TEXT, object_id INTEGER,

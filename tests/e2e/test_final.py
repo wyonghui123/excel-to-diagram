@@ -134,7 +134,7 @@ def main():
             print("[4c] 树为空，无法继续测试")
             results['problem1'] = True  # 无法测试，假设通过
             results['problem2'] = False  # 无法测试
-            cli.screenshot('d:/filework/excel-to-diagram/tests/e2e/test_empty_tree.png')
+            cli.screenshot(os.path.join(os.path.dirname(__file__), 'test_empty_tree.png'))
             return
 
         # 手动展开"同服务模块"分类
@@ -297,7 +297,7 @@ def main():
             print(f"\n[X] 问题2 FAIL: ids={has_ids}, filter={has_filter}")
 
         # 截图
-        cli.screenshot('d:/filework/excel-to-diagram/tests/e2e/test_final.png')
+        cli.screenshot(os.path.join(os.path.dirname(__file__), 'test_final.png'))
 
     except Exception as e:
         print(f"ERROR: {e}")

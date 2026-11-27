@@ -33,16 +33,17 @@ from typing import List, Dict, Optional, Tuple
 
 
 # ====== 配置 ======
-DEFAULT_MANIFEST = r'D:\filework\worktrees\release-prep\infra_manifest.json'
-DEFAULT_CONFIG = r'D:\filework\worktrees\release-prep\tools\alert_monitor_config.json'
-DEFAULT_STATE = r'D:\filework\worktrees\release-prep\tools\check_agent_health_state.json'
+REPO_ROOT = Path(__file__).resolve().parents[1]
+DEFAULT_MANIFEST = str(REPO_ROOT / 'infra_manifest.json')
+DEFAULT_CONFIG = str(REPO_ROOT / 'tools' / 'alert_monitor_config.json')
+DEFAULT_STATE = str(REPO_ROOT / 'tools' / 'check_agent_health_state.json')
 
 # 阈值
 GIT_STALE_SEC = 1800          # git 未提交改动 > 30 min = 异常
 GIT_BEHIND_SEC = 86400        # 比 origin 早 > 24h = 异常
 TASK_RESULT_HEALTHY = {0, 1}  # exit 0/1 = 健康
 MANIFEST_MISSING_SCRIPT_THRESHOLD = 0  # 0 个 script 不存在 = 正常
-IDENTITY_CHECK_SCRIPT = r'D:\filework\worktrees\release-prep\tools\alert_monitor_v0760.py'
+IDENTITY_CHECK_SCRIPT = str(REPO_ROOT / 'tools' / 'alert_monitor_v0760.py')
 
 # 关键计划任务名 (从 infra_manifest 读)
 TASK_NAMES = [

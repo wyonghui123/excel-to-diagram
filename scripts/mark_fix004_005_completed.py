@@ -4,8 +4,9 @@ Mark FIX-004 (T001 + T002) and FIX-005 (catch-all error handler) as completed.
 """
 import json
 from datetime import datetime, timezone
+from pathlib import Path
 
-PATH = r'd:\filework\fix_tasks.json'
+PATH = str(Path(__file__).resolve().parents[2] / 'fix_tasks.json')
 
 COMPLETIONS = [
     {

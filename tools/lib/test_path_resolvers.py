@@ -7,7 +7,7 @@
 import sys
 from pathlib import Path
 
-REPO = Path(r'D:\filework\excel-to-diagram')
+REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO))
 sys.path.insert(0, str(REPO / 'tools'))
 sys.path.insert(0, str(REPO / 'tools' / 'lib'))

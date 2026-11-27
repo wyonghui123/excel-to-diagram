@@ -2,6 +2,7 @@
 抓真实 API 请求：选 采购管理领域 + 点击"范围内" 后 关系列表的 API URL
 """
 import sys, os, time, json, re
+from pathlib import Path
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..'))
 from test_helpers.browser_auth_cli import PlaywrightCLI
 
@@ -163,7 +164,7 @@ def main():
             print(f"    URL: {url[:300]}")
             print(f"    body: {c['body'][:300]}")
 
-        cli.screenshot('d:/filework/excel-to-diagram/tests/e2e/diag_real_request.png')
+        cli.screenshot(str(Path(__file__).resolve().parent / 'diag_real_request.png'))
 
     except Exception as e:
         print(f"ERROR: {e}")

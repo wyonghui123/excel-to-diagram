@@ -13,7 +13,7 @@ import os
 import re
 from pathlib import Path
 
-ROOT = Path(r'd:\filework\excel-to-diagram\docs')
+ROOT = Path(__file__).resolve().parents[1] / 'docs'
 MIN_SIZE_KB = 10
 
 FRONTMATTER_PATTERN = re.compile(r'^---\s*\n.+?\n---\s*\n', re.DOTALL)

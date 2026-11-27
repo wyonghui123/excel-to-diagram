@@ -1,7 +1,8 @@
 # -*- coding: utf-8 -*-
 """诊断 v12: 复现问题 2 - 勾选付款计划-付款计划 后实际 selectedCodes 是什么"""
 import sys, json, time
-sys.path.insert(0, 'd:/filework/excel-to-diagram')
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from test_helpers.browser_auth_cli import PlaywrightCLI
 from test_helpers.tree_helpers import expand_oss_panel, expand_rss_panel, click_oss_by_label

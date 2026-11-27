@@ -295,7 +295,7 @@ def resolve_ref(ref: str, source: Path) -> Path:
         win_path = m.group(1).replace("/", "\\")
         p = Path(win_path)
         # 如果在主工作树根 (d:/filework/excel-to-diagram/), 映射到当前 PROJECT_ROOT
-        main_root = Path("d:/filework/excel-to-diagram").resolve()
+        main_root = PROJECT_ROOT.resolve()
         try:
             rel = p.relative_to(main_root)
             candidate = PROJECT_ROOT / rel

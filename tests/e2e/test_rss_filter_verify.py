@@ -1,7 +1,8 @@
 # -*- coding: utf-8 -*-
 """验证 OSS 点击后 RSS filter 是否真的触发树更新"""
 import sys, json, time
-sys.path.insert(0, 'd:/filework/excel-to-diagram')
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from test_helpers.browser_auth_cli import PlaywrightCLI
 
 print("=== RSS filter 联动验证 ===\n")

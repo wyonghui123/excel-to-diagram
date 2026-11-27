@@ -2,6 +2,7 @@
 诊断脚本：检查关系范围面板内容
 """
 import sys, os, time, json
+from pathlib import Path
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..'))
 from test_helpers.browser_auth_cli import PlaywrightCLI
 
@@ -134,7 +135,7 @@ def main():
         print(f"  {panel_info.get('bodyText', '')}")
 
         # 截图
-        cli.screenshot('d:/filework/excel-to-diagram/tests/e2e/diag_rss_panel.png')
+        cli.screenshot(str(Path(__file__).resolve().parent / 'diag_rss_panel.png'))
 
     except Exception as e:
         print(f"ERROR: {e}")

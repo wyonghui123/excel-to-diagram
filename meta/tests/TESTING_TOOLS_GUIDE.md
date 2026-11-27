@@ -64,6 +64,27 @@ context = MockActionContext(action='create', object_type='user')
 result = MockResult(success=True, data={'id': 1})
 ```
 
+**DataSource 测试替身统一入口**：需要「能读写的数据源」时，一律用
+`meta.tests.shared.mocks.MemDataSource`（内存 SQLite，契约对齐
+`meta/core/datasource.py`：`query/execute/insert/update/delete/find/find_by_id/
+begin_transaction/commit/rollback/transaction/in_transaction/list_tables/get_table_columns`）。
+
+```python
+import sqlite3
+from meta.tests.shared.mocks import MemDataSource
+
+conn = sqlite3.connect(':memory:', isolation_level=None)
+conn.executescript('CREATE TABLE items (id INTEGER PRIMARY KEY, code TEXT)')
+ds = MemDataSource(conn)
+ds.insert('items', {'code': 'I1'})
+with ds.transaction():
+    ds.update('items', 1, {'code': 'I2'})
+```
+
+> 不要在测试文件里再内联 `_FakeDS` / `_DS` / `_MemDS` / 自定义 `MockDataSource(db_path)`
+> 等私有副本（历史存量约 117 处，按需分批迁移）；`MockDataSource`（无参）只是调用记录器，
+> 返回空结果，不能用于需要真实读写的场景。
+
 ### shared/fixtures_api.py - API fixtures
 
 ```python

@@ -9,6 +9,7 @@ import os
 import sys
 import time
 import urllib.parse
+from pathlib import Path
 
 HOST = '172.20.59.7'
 STAGING_PORT = 19200  # staging core_service
@@ -142,7 +143,7 @@ show(r, 800)
 
 # === Step 2: 上传新的 backfill + 相关工具 ===
 step('Step 2: 上传新版本 backfill (覆盖 staging)')
-LOCAL = r'd:\filework\worktrees/release-prep'
+LOCAL = str(Path(__file__).resolve().parents[1])
 REMOTE_BASE = '/opt/app/staging/deploy'
 files_to_upload = [
     (f'{LOCAL}/tools/backfill_schema_migrations.py',

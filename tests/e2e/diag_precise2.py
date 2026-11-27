@@ -2,6 +2,7 @@
 精准诊断 v2：检查 OSS 树数据结构 + 事件链
 """
 import sys, os, time, json
+from pathlib import Path
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..'))
 from test_helpers.browser_auth_cli import PlaywrightCLI
 
@@ -247,7 +248,7 @@ def main():
         print(f"  RSS 树: {json.dumps(rss_info, ensure_ascii=False)}")
 
         # 截图
-        cli.screenshot('d:/filework/excel-to-diagram/tests/e2e/diag_precise2.png')
+        cli.screenshot(str(Path(__file__).resolve().parent / 'diag_precise2.png'))
 
     except Exception as e:
         print(f"ERROR: {e}")

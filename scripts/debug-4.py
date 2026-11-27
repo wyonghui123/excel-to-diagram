@@ -1,7 +1,10 @@
 """Test only service_module_ids"""
 import sys, os
-sys.path.insert(0, 'd:/filework/excel-to-diagram')
-os.chdir('d:/filework/excel-to-diagram')
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPO_ROOT))
+os.chdir(str(REPO_ROOT))
 import json, urllib.request
 
 BASE = "http://localhost:3011"

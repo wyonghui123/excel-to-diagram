@@ -42,7 +42,7 @@ DEFAULT_TARGETS = [
     'tests/diagnostics/',
 ]
 
-PROJECT_ROOT = Path('d:/filework/excel-to-diagram')
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
 
 class Severity(str, Enum):

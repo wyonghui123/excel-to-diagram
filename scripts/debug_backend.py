@@ -325,7 +325,7 @@ def verify_imports() -> dict:
     results = []
     for module, symbol in test_modules:
         test_code = (
-            f"import sys; sys.path.insert(0, r'd:/filework/excel-to-diagram'); "
+            f"import sys; sys.path.insert(0, r'{PROJECT_ROOT}'); "
             f"from {module} import {symbol}; print('[OK] {module}.{symbol}')"
         )
         result = _run(["python", "-c", test_code], timeout=30)

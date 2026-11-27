@@ -1,6 +1,8 @@
 import sqlite3, os
+from pathlib import Path
 
-db_path = os.path.join("d:/filework/excel-to-diagram", "meta", "architecture.db")
+REPO_ROOT = Path(__file__).resolve().parents[1]
+db_path = os.path.join(str(REPO_ROOT), "meta", "architecture.db")
 conn = sqlite3.connect(db_path)
 cur = conn.cursor()
 

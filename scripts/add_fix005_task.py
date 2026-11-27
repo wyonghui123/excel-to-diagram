@@ -4,8 +4,9 @@ Add FIX-005 (catch-all error handler 优化) to fix_tasks.json.
 """
 import json
 from datetime import datetime, timezone
+from pathlib import Path
 
-PATH = r'd:\filework\fix_tasks.json'
+PATH = str(Path(__file__).resolve().parents[2] / 'fix_tasks.json')
 
 NEW_TASK = {
     'id': 'FIX-005',

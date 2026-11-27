@@ -16,8 +16,9 @@ import os
 import json
 import sqlite3
 import unittest
+from pathlib import Path
 
-sys.path.insert(0, 'd:/filework/excel-to-diagram')
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from flask import Flask
 from meta.api.intent_api import intent_bp

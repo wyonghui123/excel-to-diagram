@@ -1,7 +1,8 @@
 # -*- coding: utf-8 -*-
 """诊断：追踪 relationCodes 传递链路 — 从 emit 到后端 API 调用"""
 import sys, json, time
-sys.path.insert(0, 'd:/filework/excel-to-diagram')
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from playwright.sync_api import sync_playwright
 

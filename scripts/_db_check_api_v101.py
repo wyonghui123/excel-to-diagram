@@ -1,9 +1,10 @@
 """直接 verify role 1803 unified-permissions API 返回什么"""
 import requests
 import sqlite3
+from pathlib import Path
 
 BASE = 'http://localhost:3010'
-DB = r'D:\filework\excel-to-diagram\meta\architecture.db'
+DB = str(Path(__file__).resolve().parents[1] / 'meta' / 'architecture.db')
 
 # 1. 查 DB role 1803 权限
 conn = sqlite3.connect(DB)

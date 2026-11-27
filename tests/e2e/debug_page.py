@@ -1,6 +1,7 @@
 """调试页面结构"""
 import sys, os, time, json
-sys.path.insert(0, 'd:/filework/excel-to-diagram')
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from test_helpers.browser_auth_cli import PlaywrightCLI
 
 cli = PlaywrightCLI()
@@ -22,7 +23,7 @@ result = cli.evaluate("""() => {
 print("Page info:", json.dumps(result, ensure_ascii=False))
 
 # 截图
-cli.screenshot('d:/filework/excel-to-diagram/tests/e2e/debug_page.png')
+cli.screenshot(str(Path(__file__).resolve().parent / 'debug_page.png'))
 print("Screenshot saved")
 
 cli.close()

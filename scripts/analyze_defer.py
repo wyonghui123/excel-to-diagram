@@ -8,8 +8,9 @@
 import yaml
 import re
 import os
+from pathlib import Path
 
-RULES_DIR = r'd:\filework\excel-to-diagram\.trae\specs\_business_rules'
+RULES_DIR = str(Path(__file__).resolve().parents[1] / '.trae' / 'specs' / '_business_rules')
 
 def load_yaml(path):
     with open(path, 'r', encoding='utf-8') as f:

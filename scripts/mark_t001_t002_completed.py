@@ -5,8 +5,9 @@ Mark T001 + T002 (历史 pending 任务) 为 completed.
 """
 import json
 from datetime import datetime, timezone
+from pathlib import Path
 
-PATH = r'd:\filework\fix_tasks.json'
+PATH = str(Path(__file__).resolve().parents[2] / 'fix_tasks.json')
 
 COMPLETIONS = [
     {

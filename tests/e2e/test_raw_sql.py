@@ -1,8 +1,9 @@
 # -*- coding: utf-8 -*-
 """直接查询数据库验证 DESC sort"""
 import sys, os, sqlite3, json
+from pathlib import Path
 
-db_path = r'd:\filework\excel-to-diagram\meta\architecture.db'
+db_path = str(Path(__file__).resolve().parents[2] / 'meta' / 'architecture.db')
 conn = sqlite3.connect(db_path)
 cursor = conn.cursor()
 

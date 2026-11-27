@@ -21,8 +21,8 @@
 
 [CmdletBinding()]
 param(
-    [string]$ReleasePath = "D:\filework\worktrees/release-prep",
-    [string]$IntegrationPath = "D:\filework\worktrees/integration",
+    [string]$ReleasePath = (Join-Path (Split-Path (Split-Path $PSScriptRoot -Parent) -Parent) 'worktrees/release-prep'),
+    [string]$IntegrationPath = (Join-Path (Split-Path (Split-Path $PSScriptRoot -Parent) -Parent) 'worktrees/integration'),
     [int]$DbStaleThresholdMinutes = 60,
     [switch]$RequireFrontend,
     [switch]$Strict,        # 严格模式: SHA 必须完全相同 (默认允许"内容等价")

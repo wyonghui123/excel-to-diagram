@@ -1,7 +1,8 @@
 """直接查 DB 当前状态"""
 import sqlite3
+from pathlib import Path
 
-DB = r'D:\filework\excel-to-diagram\meta\architecture.db'
+DB = str(Path(__file__).resolve().parents[1] / 'meta' / 'architecture.db')
 conn = sqlite3.connect(DB)
 cur = conn.cursor()
 

@@ -43,7 +43,7 @@ PROTECTED_FILES = [
 
 def _backup_dir() -> Path:
     # 配置文件在 D:\filework 下, 不在 main_repo (excel-to-diagram) 下
-    base = Path("D:/filework")
+    base = Path(__file__).resolve().parents[1].parent
     bd = base / BACKUP_DIR_NAME
     bd.mkdir(parents=True, exist_ok=True)
     return bd
@@ -55,7 +55,7 @@ def _resolve_file(file_path: str) -> Path:
     if p.is_absolute():
         return p
     # 配置文件相对于 D:\filework (项目根), 不是 main_repo
-    base = Path("D:/filework")
+    base = Path(__file__).resolve().parents[1].parent
     return base / file_path
 
 

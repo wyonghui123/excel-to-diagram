@@ -4,11 +4,13 @@
 2. 勾选付款计划-付款计划(2)后，关系list显示4条而不是2条
 """
 import sys, json, time, os
-sys.path.insert(0, 'd:/filework/excel-to-diagram')
+from pathlib import Path
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(_REPO_ROOT))
 
 from playwright.sync_api import sync_playwright
 
-SCREENSHOT_DIR = 'd:/filework/excel-to-diagram/test_screenshots'
+SCREENSHOT_DIR = str(_REPO_ROOT / 'test_screenshots')
 os.makedirs(SCREENSHOT_DIR, exist_ok=True)
 
 with sync_playwright() as p:

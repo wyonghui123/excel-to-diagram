@@ -1,6 +1,7 @@
 """[v089 safety] 验证 legacy role_permissions 427 行历史数据是否已迁移到新表"""
 import sys
-sys.path.insert(0, 'd:/filework/excel-to-diagram')
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from tools.staging_round import (
     remote_exec, _build_remote_py_helper, use_prod_gateway,
 )

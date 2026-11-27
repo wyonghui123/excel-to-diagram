@@ -9,7 +9,7 @@ import re
 from pathlib import Path
 from datetime import datetime
 
-ROOT = Path(r'd:\filework\excel-to-diagram\docs')
+ROOT = Path(__file__).resolve().parents[1] / 'docs'
 
 # 已识别的核心文档及其元数据
 CORE_DOCS = {

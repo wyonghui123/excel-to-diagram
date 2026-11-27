@@ -14,7 +14,7 @@ from pathlib import Path
 
 sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8', errors='replace', line_buffering=True)
 
-ROUNDS_DIR = Path(r'D:\filework\excel-to-diagram\tools\.staging_rounds')
+ROUNDS_DIR = Path(__file__).resolve().parent / '.staging_rounds'
 HEAD = '9081acb62ac30d59d44c7ba25254bf1aa42af0c8'
 HEAD_SHORT = HEAD[:6]
 N = 1

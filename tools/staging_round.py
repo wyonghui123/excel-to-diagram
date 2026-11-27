@@ -72,7 +72,7 @@ except Exception:
     pass
 
 # ---- 常量 ----
-REPO = Path(r'D:\filework\excel-to-diagram').resolve()
+REPO = Path(__file__).resolve().parents[1]
 TOOLS = REPO / 'tools'
 ROUNDS_DIR = TOOLS / '.staging_rounds'
 DEFAULT_SPEC = TOOLS / '.staging_rounds' / 'default_spec.json'

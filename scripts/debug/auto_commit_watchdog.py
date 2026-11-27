@@ -8,7 +8,7 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-PROJECT_ROOT = Path(r"d:\filework\excel-to-diagram")
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
 LOG_FILE = PROJECT_ROOT / ".trae" / "debug" / "queries" / f"auto_commit_watchdog_{datetime.now().strftime('%Y%m%d_%H%M%S')}.log"
 LOG_FILE.parent.mkdir(parents=True, exist_ok=True)
 

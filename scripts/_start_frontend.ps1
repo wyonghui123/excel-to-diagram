@@ -1,2 +1,2 @@
-Set-Location 'd:\filework\excel-to-diagram'
-Start-Process cmd -ArgumentList '/c','npm run dev' -RedirectStandardOutput 'd:\filework\excel-to-diagram\logs\frontend.log' -RedirectStandardError 'd:\filework\excel-to-diagram\logs\frontend-err.log' -PassThru -WindowStyle Hidden
+Set-Location (Split-Path $PSScriptRoot -Parent)
+Start-Process cmd -ArgumentList '/c','npm run dev' -RedirectStandardOutput '(Join-Path (Split-Path $PSScriptRoot -Parent) 'logs\frontend.log') -RedirectStandardError '(Join-Path (Split-Path $PSScriptRoot -Parent) 'logs\frontend-err.log') -PassThru -WindowStyle Hidden

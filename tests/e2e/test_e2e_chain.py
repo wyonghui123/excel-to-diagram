@@ -9,6 +9,7 @@
 - 不直接调 pytest
 """
 import sys, os, json, time
+from pathlib import Path
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..'))
 
 import urllib.request
@@ -413,7 +414,7 @@ def main_browser_e2e():
             f"found={arch_state.get('hasIdIn', False) if arch_state else 'N/A'}"
         )
 
-        cli.screenshot('d:/filework/excel-to-diagram/tests/e2e/test_e2e_chain_browser.png')
+        cli.screenshot(str(Path(__file__).resolve().parents[2] / 'tests' / 'e2e' / 'test_e2e_chain_browser.png'))
 
     except Exception as e:
         print(f"ERROR: {e}")

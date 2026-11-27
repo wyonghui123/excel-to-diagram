@@ -2,8 +2,9 @@
 # -*- coding: utf-8 -*-
 """提取 ARCHITECTURE_V2.md §六 到独立子文档"""
 import os
+from pathlib import Path
 
-os.chdir(r'd:\filework\excel-to-diagram')
+os.chdir(str(Path(__file__).resolve().parents[1]))
 
 with open('docs/ARCHITECTURE_V2.md', encoding='utf-8') as f:
     lines = f.read().split('\n')

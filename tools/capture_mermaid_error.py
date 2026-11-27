@@ -8,7 +8,10 @@ Capture mermaid error by automating the UI more carefully:
 import sys
 import json
 import time
-sys.path.insert(0, 'd:/filework/excel-to-diagram')
+from pathlib import Path
+
+_REPO_ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(_REPO_ROOT))
 from test_helpers.browser_auth_cli import PlaywrightCLI
 
 
@@ -200,7 +203,7 @@ def main():
         # Save
         full_code = page.evaluate('() => typeof window.__lastMermaidCode === "string" ? window.__lastMermaidCode : null')
         if full_code:
-            with open('d:/filework/worktrees/release-prep/tools/captured_mermaid_code.mmd', 'w', encoding='utf-8') as f:
+            with open(_REPO_ROOT / 'tools' / 'captured_mermaid_code.mmd', 'w', encoding='utf-8') as f:
                 f.write(full_code)
             print(f'\n  Saved: tools/captured_mermaid_code.mmd ({len(full_code)} chars)')
 

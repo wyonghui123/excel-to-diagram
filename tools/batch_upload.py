@@ -6,6 +6,7 @@ import time
 import os
 import sys
 import glob
+from pathlib import Path
 
 HOST = '172.20.59.7'
 PORT = 9201
@@ -71,7 +72,7 @@ def upload_batch(files, base_dir):
     return data
 
 def main():
-    project_root = r'd:\filework\worktrees/release-prep'
+    project_root = Path(__file__).resolve().parents[1]
     ok_total = 0
     fail_total = 0
 

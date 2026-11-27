@@ -4,6 +4,7 @@
 期望：list 显示 28 (only within-scope)
 """
 import sys, os, time, json, re
+from pathlib import Path
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..'))
 from test_helpers.browser_auth_cli import PlaywrightCLI
 
@@ -244,13 +245,13 @@ def main():
         }}""")
         print(f"  后端 base total: {direct_check}")
 
-        cli.screenshot('d:/filework/excel-to-diagram/tests/e2e/diag_user_scenario.png')
+        cli.screenshot(str(Path(__file__).resolve().parent / 'diag_user_scenario.png'))
 
     except Exception as e:
         print(f"ERROR: {e}")
         import traceback; traceback.print_exc()
         try:
-            cli.screenshot('d:/filework/excel-to-diagram/tests/e2e/diag_user_scenario_error.png')
+            cli.screenshot(str(Path(__file__).resolve().parent / 'diag_user_scenario_error.png'))
         except:
             pass
     finally:

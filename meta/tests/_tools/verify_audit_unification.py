@@ -8,14 +8,15 @@
 
 import os
 import re
+from pathlib import Path
 
 def check_audit_usage():
     """检查所有 Python 文件的审计日志使用情况"""
     
     # 需要检查的目录
     dirs_to_check = [
-        'd:\\filework\\excel-to-diagram\\meta\\api',
-        'd:\\filework\\excel-to-diagram\\meta\\services',
+        str(Path(__file__).resolve().parents[3] / 'meta' / 'api'),
+        str(Path(__file__).resolve().parents[3] / 'meta' / 'services'),
     ]
     
     results = {

@@ -1,3 +1,3 @@
 $env:PORT = '3010'
-Set-Location 'd:\filework\excel-to-diagram'
+Set-Location (Split-Path $PSScriptRoot -Parent)
 & python meta/server.py

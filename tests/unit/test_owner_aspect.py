@@ -17,8 +17,10 @@ import sys
 import os
 import yaml
 import unittest
+from pathlib import Path
 
-sys.path.insert(0, 'd:/filework/excel-to-diagram')
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(_REPO_ROOT))
 
 from meta.core.feature_flags import set_flag, clear_cache
 from meta.core.bo_schema_loader import get_bo_schema_loader
@@ -28,7 +30,7 @@ from meta.core.runtime_dimension_resolver import get_runtime_dimension_resolver
 class TestOwnerAspect(unittest.TestCase):
     """owner_aspect 单元测试"""
 
-    ASPECTS_PATH = 'd:/filework/excel-to-diagram/meta/schemas/aspects.yaml'
+    ASPECTS_PATH = _REPO_ROOT / 'meta' / 'schemas' / 'aspects.yaml'
 
     @classmethod
     def setUpClass(cls):

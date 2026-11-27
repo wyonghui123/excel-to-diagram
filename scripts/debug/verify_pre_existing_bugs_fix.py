@@ -10,9 +10,10 @@
 import sys
 import os
 import inspect
+from pathlib import Path
 
 # 切到 worktree 目录
-WORKTREE = r'd:\filework\excel-to-diagram-worktrees\fix-import-export-pre-existing-bugs'
+WORKTREE = str(Path(__file__).resolve().parents[2])
 os.chdir(WORKTREE)
 sys.path.insert(0, WORKTREE)
 
