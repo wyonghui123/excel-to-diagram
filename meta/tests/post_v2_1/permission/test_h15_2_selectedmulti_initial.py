@@ -20,6 +20,17 @@ sys.path.insert(0, str(PROJECT_ROOT))
 
 pytestmark = [pytest.mark.post_v2_1, pytest.mark.permission]
 
+SERVICE_SRC = PROJECT_ROOT / 'meta' / 'services' / 'import_export_service.py'
+SERVICE_PKG_DIR = PROJECT_ROOT / 'meta' / 'services' / 'import_export'
+
+
+def _read_service_source():
+    """读取主文件 + 拆分后的 Mixin 源码 (P1-③), 供源码断言扫描。"""
+    parts = [SERVICE_SRC.read_text(encoding='utf-8')]
+    if SERVICE_PKG_DIR.is_dir():
+        parts.extend(p.read_text(encoding='utf-8') for p in sorted(SERVICE_PKG_DIR.glob('*.py')))
+    return '\n'.join(parts)
+
 
 # ============================================================
 # 1. TestSelectedMultiInitialValue
@@ -125,8 +136,7 @@ class TestSelectedMultiFallbackAndEmpty:
 
         # 空列表导出 → 返回 "No valid object types selected" 错误
         # 这不是崩溃, 是友好提示
-        src_path = Path(PROJECT_ROOT) / 'meta' / 'services' / 'import_export_service.py'
-        content = src_path.read_text(encoding='utf-8')
+        content = _read_service_source()
         assert 'No valid object types selected' in content or \
                'No valid' in content, \
             "空 selection 应有友好错误提示"
@@ -153,8 +163,7 @@ class TestSelectedMultiInitialSourceCode:
 
     def test_source_code_has_filter_logic(self):
         """export_selected_types 源码含 RBAC 过滤逻辑"""
-        src_path = Path(PROJECT_ROOT) / 'meta' / 'services' / 'import_export_service.py'
-        content = src_path.read_text(encoding='utf-8')
+        content = _read_service_source()
         # [H15.2 SAP风格] 标记
         assert '[H15.2 SAP风格]' in content, \
             "导出应有 [H15.2 SAP风格] RBAC 过滤标记"

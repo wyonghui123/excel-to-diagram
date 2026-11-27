@@ -27,6 +27,17 @@ pytestmark = [
     pytest.mark.import_export,
 ]
 
+SERVICE_SRC = PROJECT_ROOT / 'meta' / 'services' / 'import_export_service.py'
+SERVICE_PKG_DIR = PROJECT_ROOT / 'meta' / 'services' / 'import_export'
+
+
+def _read_service_source():
+    """读取主文件 + 拆分后的 Mixin 源码 (P1-③), 供源码断言扫描。"""
+    parts = [SERVICE_SRC.read_text(encoding='utf-8')]
+    if SERVICE_PKG_DIR.is_dir():
+        parts.extend(p.read_text(encoding='utf-8') for p in sorted(SERVICE_PKG_DIR.glob('*.py')))
+    return '\n'.join(parts)
+
 
 # ============================================================
 # 1. TestOperationModeColumnPosition  (BUG-V019)
@@ -37,11 +48,7 @@ class TestOperationModeColumnPosition:
 
     def test_op_cell_written_to_column_1(self):
         """操作模式 cell 写到 column=1 (最左), 不是 column=len(headers) (最右)"""
-        from meta.services import import_export_service as ies_module
-        source_path = ies_module.__file__
-
-        with open(source_path, 'r', encoding='utf-8') as f:
-            content = f.read()
+        content = _read_service_source()
 
         # 关键: 操作模式 cell 用 column=1 写
         pattern = r'ws\.cell\(row=row_idx,\s*column=1,\s*value=["\']update - 更新["\']\)'
@@ -58,11 +65,7 @@ class TestOperationModeColumnPosition:
 
     def test_op_cell_write_in_create_branch(self):
         """create 行 (新增) 的操作模式 cell 也写到 column=1"""
-        from meta.services import import_export_service as ies_module
-        source_path = ies_module.__file__
-
-        with open(source_path, 'r', encoding='utf-8') as f:
-            content = f.read()
+        content = _read_service_source()
 
         pattern = r'ws\.cell\(row=row_idx,\s*column=1,\s*value=["\']create - 新增["\']\)'
         matches = re.findall(pattern, content)
@@ -71,11 +74,7 @@ class TestOperationModeColumnPosition:
 
     def test_data_cycle_skips_operation_mode_column(self):
         """数据写入循环从 column=2 起始, 跳过 column=1 (操作模式列)"""
-        from meta.services import import_export_service as ies_module
-        source_path = ies_module.__file__
-
-        with open(source_path, 'r', encoding='utf-8') as f:
-            content = f.read()
+        content = _read_service_source()
 
         # 关键: 主 sheet 数据循环使用 'headers[1:]' + start=2
         pattern = r'enumerate\(headers\[1:\]\s+if\s+include_operation_mode\s+else\s+headers,\s*2\s+if\s+include_operation_mode\s+else\s*1\)'
@@ -85,11 +84,7 @@ class TestOperationModeColumnPosition:
 
     def test_actual_col_idx_offsets_by_operation_mode(self):
         """actual_col_idx 计算考虑 include_operation_mode 偏移"""
-        from meta.services import import_export_service as ies_module
-        source_path = ies_module.__file__
-
-        with open(source_path, 'r', encoding='utf-8') as f:
-            content = f.read()
+        content = _read_service_source()
 
         pattern = r'actual_col_idx\s*=\s*col_idx\s*-\s*1\s*-\s*\(1\s+if\s+include_operation_mode\s+else\s*0\)'
         matches = re.findall(pattern, content)
@@ -159,11 +154,7 @@ class TestExportColumnLayout:
 
     def test_headers_insert_op_mode_at_position_0(self):
         """headers.insert(0, '操作模式') - 操作模式列通过 insert 添加到第 1 列"""
-        from meta.services import import_export_service as ies_module
-        source_path = ies_module.__file__
-
-        with open(source_path, 'r', encoding='utf-8') as f:
-            content = f.read()
+        content = _read_service_source()
 
         pattern = r'headers\.insert\(0,\s*[\'\"](?:操作模式|Operation Mode)[\'\"]'
         matches = re.findall(pattern, content)
@@ -172,11 +163,7 @@ class TestExportColumnLayout:
 
     def test_operation_mode_header_written_first(self):
         """操作模式 header cell 写到 column=1, value='操作模式'"""
-        from meta.services import import_export_service as ies_module
-        source_path = ies_module.__file__
-
-        with open(source_path, 'r', encoding='utf-8') as f:
-            content = f.read()
+        content = _read_service_source()
 
         pattern = r'ws\.cell\(row=1,\s*column=1,\s*value=["\']操作模式["\']\)'
         matches = re.findall(pattern, content)
@@ -193,10 +180,7 @@ class TestExportVisibleYamlSettings:
 
     def test_export_visible_false_excludes_field(self):
         """导出服务排除 export_visible=False AND import_visible=False 的字段"""
-        from meta.services import import_export_service as ies_module
-        source_path = ies_module.__file__
-        with open(source_path, 'r', encoding='utf-8') as f:
-            content = f.read()
+        content = _read_service_source()
 
         # [BUG-V023 2026-06-27] 判定已去掉 is_business_key:
         # business_key 不再短路入列 (virtual + export_visible=false 应被 continue)
@@ -207,10 +191,7 @@ class TestExportVisibleYamlSettings:
 
     def test_ui_visible_true_includes_field(self):
         """ui.visible=True 的字段进入 candidates (即使 export_visible=False)"""
-        from meta.services import import_export_service as ies_module
-        source_path = ies_module.__file__
-        with open(source_path, 'r', encoding='utf-8') as f:
-            content = f.read()
+        content = _read_service_source()
 
         # [BUG-V023 2026-06-27] is_business_key 已从条件移除
         pattern = r'if is_export or is_import or \(hasattr\(f,\s*[\'\"]ui[\'\"]\)\s+and\s+hasattr\(f\.ui,\s*[\'\"]visible[\'\"]\)\s+and\s+f\.ui\.visible\s+is\s+True\):'

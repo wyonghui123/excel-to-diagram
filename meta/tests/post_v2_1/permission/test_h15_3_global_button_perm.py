@@ -21,6 +21,17 @@ sys.path.insert(0, str(PROJECT_ROOT))
 
 pytestmark = [pytest.mark.post_v2_1, pytest.mark.permission]
 
+SERVICE_SRC = PROJECT_ROOT / 'meta' / 'services' / 'import_export_service.py'
+SERVICE_PKG_DIR = PROJECT_ROOT / 'meta' / 'services' / 'import_export'
+
+
+def _read_service_source():
+    """读取主文件 + 拆分后的 Mixin 源码 (P1-③), 供源码断言扫描。"""
+    parts = [SERVICE_SRC.read_text(encoding='utf-8')]
+    if SERVICE_PKG_DIR.is_dir():
+        parts.extend(p.read_text(encoding='utf-8') for p in sorted(SERVICE_PKG_DIR.glob('*.py')))
+    return '\n'.join(parts)
+
 
 # ============================================================
 # 1. TestGlobalButtonPermission
@@ -174,6 +185,5 @@ class TestButtonVisibilitySourceCode:
     def test_admin_bypass_via_username(self):
         """admin 通过 username 短路"""
         # import_export_service 中的 admin 短路
-        src_path = Path(PROJECT_ROOT) / 'meta' / 'services' / 'import_export_service.py'
-        content = src_path.read_text(encoding='utf-8')
+        content = _read_service_source()
         assert 'is_admin(user)' in content

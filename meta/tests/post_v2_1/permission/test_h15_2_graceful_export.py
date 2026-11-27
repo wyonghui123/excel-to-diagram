@@ -19,6 +19,17 @@ sys.path.insert(0, str(PROJECT_ROOT))
 
 pytestmark = [pytest.mark.post_v2_1, pytest.mark.permission]
 
+SERVICE_SRC = PROJECT_ROOT / 'meta' / 'services' / 'import_export_service.py'
+SERVICE_PKG_DIR = PROJECT_ROOT / 'meta' / 'services' / 'import_export'
+
+
+def _read_service_source():
+    """读取主文件 + 拆分后的 Mixin 源码 (P1-③), 供源码断言扫描。"""
+    parts = [SERVICE_SRC.read_text(encoding='utf-8')]
+    if SERVICE_PKG_DIR.is_dir():
+        parts.extend(p.read_text(encoding='utf-8') for p in sorted(SERVICE_PKG_DIR.glob('*.py')))
+    return '\n'.join(parts)
+
 
 # ============================================================
 # 1. TestGracefulDegradationExport
@@ -61,8 +72,7 @@ class TestGracefulDegradationExport:
                 assert len(filtered) == 3
             except AttributeError:
                 # 实现可能不存在该方法, 验证源码中存在过滤逻辑
-                src_path = Path(PROJECT_ROOT) / 'meta' / 'services' / 'import_export_service.py'
-                content = src_path.read_text(encoding='utf-8')
+                content = _read_service_source()
                 # [H15.2 SAP风格] 注释标记
                 assert '[H15.2 SAP风格]' in content or 'check_permission_unified' in content, \
                     "export_selected_types 应有 RBAC 过滤逻辑 (H15.2 SAP风格)"
@@ -75,8 +85,7 @@ class TestGracefulDegradationExport:
         from meta.services.import_export_service import ImportExportService
 
         # 验证源码中存在具体 OT 名称的错误信息
-        src_path = Path(PROJECT_ROOT) / 'meta' / 'services' / 'import_export_service.py'
-        content = src_path.read_text(encoding='utf-8')
+        content = _read_service_source()
         # 应有类似 '无 {otype} 权限' 的具体错误
         has_specific_error = (
             'object_type' in content and ('无 {0}' in content or '无权限' in content)
@@ -86,8 +95,7 @@ class TestGracefulDegradationExport:
     def test_fallback_starting_otype(self):
         """起始 OT 无权限时, 自动从 allowed 选一个"""
         # 验证源码中存在 fallback 逻辑
-        src_path = Path(PROJECT_ROOT) / 'meta' / 'services' / 'import_export_service.py'
-        content = src_path.read_text(encoding='utf-8')
+        content = _read_service_source()
         # 应有 fallback / starting_otype 相关逻辑
         assert 'fallback' in content.lower() or 'starting' in content.lower() or \
                '_filter_types_by_user_perm' in content or 'selected_types' in content
@@ -120,8 +128,7 @@ class TestGracefulDegradationImport:
 
         验证源码: import_cascade 中有 [H15.2 FIX] 添加导入权限检查
         """
-        src_path = Path(PROJECT_ROOT) / 'meta' / 'services' / 'import_export_service.py'
-        content = src_path.read_text(encoding='utf-8')
+        content = _read_service_source()
         # [H15.2 FIX] 添加导入权限检查
         assert '[H15.2 FIX] 添加导入权限检查' in content, \
             "import_cascade 应有 H15.2 FIX 导入权限检查标记"
@@ -133,16 +140,14 @@ class TestGracefulDegradationImport:
 
         验证源码中有导入严格模式的逻辑
         """
-        src_path = Path(PROJECT_ROOT) / 'meta' / 'services' / 'import_export_service.py'
-        content = src_path.read_text(encoding='utf-8')
+        content = _read_service_source()
         # 导入权限检查存在
         assert 'check_permission_unified' in content, \
             "导入应使用 check_permission_unified 检查权限"
 
     def test_import_admin_bypass(self, admin_user):
         """admin 导入时绕过权限检查 (username == 'admin' 短路)"""
-        src_path = Path(PROJECT_ROOT) / 'meta' / 'services' / 'import_export_service.py'
-        content = src_path.read_text(encoding='utf-8')
+        content = _read_service_source()
         # import_cascade 中: if user and user.get('username') != 'admin':
         assert "user.get('username') != 'admin'" in content or \
                'username' in content and 'admin' in content, \
@@ -285,24 +290,21 @@ class TestExportRBACFilterAppliedToChildSheets:
 
     def test_source_code_has_rbac_filter(self):
         """export_selected_types 源码含 [H15.2 SAP风格] 过滤 child_object_types"""
-        src_path = Path(PROJECT_ROOT) / 'meta' / 'services' / 'import_export_service.py'
-        content = src_path.read_text(encoding='utf-8')
+        content = _read_service_source()
         # 应有 [H15.2 SAP风格] 注释
         assert '[H15.2 SAP风格]' in content, \
             "export_selected_types 应有 [H15.2 SAP风格] 标记"
 
     def test_rbac_filter_uses_thread_local_user(self):
         """child OT RBAC 过滤优先使用 thread-local user"""
-        src_path = Path(PROJECT_ROOT) / 'meta' / 'services' / 'import_export_service.py'
-        content = src_path.read_text(encoding='utf-8')
+        content = _read_service_source()
         # 应优先用 _get_thread_user
         assert '_get_thread_user' in content, \
             "RBAC 过滤应优先用 _get_thread_user (兼容线程池)"
 
     def test_admin_bypass_in_child_filter(self):
         """admin 在 child OT 过滤时也跳过权限检查"""
-        src_path = Path(PROJECT_ROOT) / 'meta' / 'services' / 'import_export_service.py'
-        content = src_path.read_text(encoding='utf-8')
+        content = _read_service_source()
         # 应有 admin 短路 (当前实现走 is_admin(user))
         assert 'is_admin(user)' in content, \
             "admin 应通过 is_admin 短路跳过权限检查"
@@ -318,8 +320,7 @@ class TestImportRBACStrictMode:
     def test_strict_mode_returns_error(self):
         """所有 OT 都无权限 → ImportResult(success=False, ...)"""
         # 这里验证源码中存在严格模式分支
-        src_path = Path(PROJECT_ROOT) / 'meta' / 'services' / 'import_export_service.py'
-        content = src_path.read_text(encoding='utf-8')
+        content = _read_service_source()
         # 应有 ImportResult 的失败返回
         assert 'ImportResult(' in content, "应使用 ImportResult 返回结果"
         # 应有 success=False 的失败分支

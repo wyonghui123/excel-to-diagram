@@ -32,6 +32,7 @@ from pathlib import Path
 PROJECT_ROOT = Path(__file__).parent.parent
 VERSION_YAML = PROJECT_ROOT / 'meta' / 'schemas' / 'version.yaml'
 SERVICE_FILE = PROJECT_ROOT / 'meta' / 'services' / 'import_export_service.py'
+SERVICE_PKG = PROJECT_ROOT / 'meta' / 'services' / 'import_export'
 
 
 def _read_yaml() -> str:
@@ -40,8 +41,13 @@ def _read_yaml() -> str:
 
 
 def _read_service() -> str:
-    with open(SERVICE_FILE, 'r', encoding='utf-8') as f:
-        return f.read()
+    """读取服务源码：主文件 + import_export/ 下的 Mixin（P1-③ 拆分后方法分散）"""
+    paths = [SERVICE_FILE] + sorted(SERVICE_PKG.glob('*.py'))
+    parts = []
+    for path in paths:
+        with open(path, 'r', encoding='utf-8') as f:
+            parts.append(f.read())
+    return '\n\n'.join(parts)
 
 
 def _extract_function_body(text: str, func_name: str) -> str:

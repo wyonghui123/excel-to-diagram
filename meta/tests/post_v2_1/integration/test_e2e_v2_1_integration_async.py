@@ -9,6 +9,18 @@ from pathlib import Path
 
 pytestmark = [pytest.mark.post_v2_1, pytest.mark.integration]
 
+PROJECT_ROOT = Path(__file__).parent.parent.parent.parent.parent
+SERVICE_SRC = PROJECT_ROOT / 'meta' / 'services' / 'import_export_service.py'
+SERVICE_PKG_DIR = PROJECT_ROOT / 'meta' / 'services' / 'import_export'
+
+
+def _read_service_source():
+    """读取主文件 + 拆分后的 Mixin 源码 (P1-③), 供源码断言扫描。"""
+    parts = [SERVICE_SRC.read_text(encoding='utf-8')]
+    if SERVICE_PKG_DIR.is_dir():
+        parts.extend(p.read_text(encoding='utf-8') for p in sorted(SERVICE_PKG_DIR.glob('*.py')))
+    return '\n'.join(parts)
+
 
 class TestThreadLocalAsyncExport:
     def test_set_thread_user_passes_permissions(self, thread_local_user_setter):
@@ -74,10 +86,8 @@ class TestThreadLocalAsyncExport:
 
 class TestAsyncExportIntegration:
     def test_async_export_uses_thread_user(self):
-        ie_source_path = Path('meta/services/import_export_service.py')
-        if ie_source_path.exists():
-            source = ie_source_path.read_text(encoding='utf-8')
-            assert 'set_thread_user' in source or '_thread_local' in source
+        source = _read_service_source()
+        assert 'set_thread_user' in source or '_thread_local' in source
 
     def test_query_service_exposes_set_thread_user(self):
         from meta.services.query_service import set_thread_user, clear_thread_user_id

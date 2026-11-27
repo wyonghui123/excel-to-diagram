@@ -21,6 +21,17 @@ sys.path.insert(0, str(PROJECT_ROOT))
 
 pytestmark = [pytest.mark.post_v2_1, pytest.mark.permission]
 
+SERVICE_SRC = PROJECT_ROOT / 'meta' / 'services' / 'import_export_service.py'
+SERVICE_PKG_DIR = PROJECT_ROOT / 'meta' / 'services' / 'import_export'
+
+
+def _read_service_source():
+    """读取主文件 + 拆分后的 Mixin 源码 (P1-③), 供源码断言扫描。"""
+    parts = [SERVICE_SRC.read_text(encoding='utf-8')]
+    if SERVICE_PKG_DIR.is_dir():
+        parts.extend(p.read_text(encoding='utf-8') for p in sorted(SERVICE_PKG_DIR.glob('*.py')))
+    return '\n'.join(parts)
+
 
 # ============================================================
 # 1. TestImportRBAC
@@ -31,8 +42,7 @@ class TestImportRBAC:
 
     def test_import_cascade_uses_correct_user_dict(self):
         """import_cascade 中 self.data_source 而非 self.ds, user['user_id'] 而非 user['id']"""
-        src_path = Path(PROJECT_ROOT) / 'meta' / 'services' / 'import_export_service.py'
-        content = src_path.read_text(encoding='utf-8')
+        content = _read_service_source()
         # import_cascade 中应使用 user['user_id'] 而非 user['id']
         assert "user['user_id']" in content, \
             "import_cascade 应使用 user['user_id']"
@@ -83,8 +93,7 @@ class TestImportRBAC:
 
     def test_import_skip_no_perm_sheet(self):
         """导入时无权限 sheet 被跳过 (而非整体失败)"""
-        src_path = Path(PROJECT_ROOT) / 'meta' / 'services' / 'import_export_service.py'
-        content = src_path.read_text(encoding='utf-8')
+        content = _read_service_source()
         # 应有跳过逻辑
         assert '[H15.2 FIX] 添加导入权限检查' in content
         assert '跳过 sheet' in content
@@ -94,8 +103,7 @@ class TestImportRBAC:
     def test_import_strict_all_no_perm(self):
         """所有 sheet 都无权限 → 友好错误 (不是 500)"""
         # 验证源码: 应有 ImportResult(success=False, ...) 返回
-        src_path = Path(PROJECT_ROOT) / 'meta' / 'services' / 'import_export_service.py'
-        content = src_path.read_text(encoding='utf-8')
+        content = _read_service_source()
         # import_cascade 失败返回
         assert 'return ImportResult(' in content
         assert 'success=False' in content
@@ -110,22 +118,19 @@ class TestImportRBACUserSourcePriority:
 
     def test_thread_local_user_first(self):
         """import_cascade 优先用 _get_thread_user"""
-        src_path = Path(PROJECT_ROOT) / 'meta' / 'services' / 'import_export_service.py'
-        content = src_path.read_text(encoding='utf-8')
+        content = _read_service_source()
         # 应有 _get_thread_user
         assert '_get_thread_user' in content
 
     def test_fallback_to_flask_g(self):
         """无 thread-local user 时 fallback 到 flask.g.current_user"""
-        src_path = Path(PROJECT_ROOT) / 'meta' / 'services' / 'import_export_service.py'
-        content = src_path.read_text(encoding='utf-8')
+        content = _read_service_source()
         # 应有 get_current_user
         assert 'get_current_user' in content
 
     def test_admin_username_short_circuit(self):
         """username == 'admin' 时短路"""
-        src_path = Path(PROJECT_ROOT) / 'meta' / 'services' / 'import_export_service.py'
-        content = src_path.read_text(encoding='utf-8')
+        content = _read_service_source()
         # import_cascade 中的 admin 短路
         assert 'is_admin(user)' in content
 

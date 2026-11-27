@@ -27,6 +27,17 @@ pytestmark = [
     pytest.mark.import_export,
 ]
 
+SERVICE_SRC = PROJECT_ROOT / 'meta' / 'services' / 'import_export_service.py'
+SERVICE_PKG_DIR = PROJECT_ROOT / 'meta' / 'services' / 'import_export'
+
+
+def _read_service_source():
+    """读取主文件 + 拆分后的 Mixin 源码 (P1-③), 供源码断言扫描。"""
+    parts = [SERVICE_SRC.read_text(encoding='utf-8')]
+    if SERVICE_PKG_DIR.is_dir():
+        parts.extend(p.read_text(encoding='utf-8') for p in sorted(SERVICE_PKG_DIR.glob('*.py')))
+    return '\n'.join(parts)
+
 
 def _make_service(data_source=None):
     from meta.services.import_export_service import ImportExportService
@@ -79,10 +90,7 @@ class TestColumnOrder:
         案例: version sheet 应有 business_key=code 字段
         """
         # 验证 service 源码中包含正确的 sort key
-        from meta.services import import_export_service
-        source_path = import_export_service.__file__
-        with open(source_path, 'r', encoding='utf-8') as f:
-            content = f.read()
+        content = _read_service_source()
 
         # 关键: 用 `is not None` 判断 import_order
         # 应有多处 (L1716, L2983, L4447)
@@ -222,10 +230,7 @@ class TestColumnCommentText:
 
     def test_unified_comment_for_fk(self):
         """[FIX 2026-06-24] FK code 列 comment 统一文案 (使用常量 PARENT_FK_COMMENT)"""
-        from meta.services import import_export_service
-        source_path = import_export_service.__file__
-        with open(source_path, 'r', encoding='utf-8') as f:
-            content = f.read()
+        content = _read_service_source()
 
         # 关键: 多处使用 PARENT_FK_COMMENT (L1535, L1843, L1925, L3094, L3158, ...)
         occurrences = content.count('PARENT_FK_COMMENT')
@@ -272,10 +277,7 @@ class TestExportOrderHelper:
 
     def test_column_sort_key_uses_is_not_none(self):
         """[FIX 2026-06-16 BMRD] 列排序 key 用 'is not None' 不是 'or'"""
-        from meta.services import import_export_service
-        source_path = import_export_service.__file__
-        with open(source_path, 'r', encoding='utf-8') as f:
-            content = f.read()
+        content = _read_service_source()
 
         # 关键修复: 'if f.semantics.import_order is not None else 999'
         # 错误版本: 'f.semantics.import_order or 999'  ← 0 会被吞
@@ -288,10 +290,7 @@ class TestExportOrderHelper:
 
         修复: import_export_service.py:5096-5099 显式处理 relationship 的位置
         """
-        from meta.services import import_export_service
-        source_path = import_export_service.__file__
-        with open(source_path, 'r', encoding='utf-8') as f:
-            content = f.read()
+        content = _read_service_source()
 
         # 关键: 显式 relationship 排序
         assert "'relationship' in import_order and 'business_object' in import_order" in content, \

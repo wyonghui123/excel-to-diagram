@@ -26,6 +26,17 @@ pytestmark = [
     pytest.mark.import_export,
 ]
 
+SERVICE_SRC = PROJECT_ROOT / 'meta' / 'services' / 'import_export_service.py'
+SERVICE_PKG_DIR = PROJECT_ROOT / 'meta' / 'services' / 'import_export'
+
+
+def _read_service_source():
+    """读取主文件 + 拆分后的 Mixin 源码 (P1-③), 供源码断言扫描。"""
+    parts = [SERVICE_SRC.read_text(encoding='utf-8')]
+    if SERVICE_PKG_DIR.is_dir():
+        parts.extend(p.read_text(encoding='utf-8') for p in sorted(SERVICE_PKG_DIR.glob('*.py')))
+    return '\n'.join(parts)
+
 
 def _make_service(data_source=None):
     from meta.services.import_export_service import ImportExportService
@@ -401,20 +412,14 @@ class TestForceCascadeFlagInRequest:
     def test_import_uses_force_cascade_for_delete(self):
         """import 流程 delete 行 → _delete_record(force_cascade=True)"""
         # 验证 import_export_service.py:6610 调用 _delete_record 时 force_cascade=True
-        from meta.services import import_export_service
-        source = import_export_service.__file__
-        with open(source, 'r', encoding='utf-8') as f:
-            content = f.read()
+        content = _read_service_source()
         # 关键调用
         assert '_delete_record(object_type, record, obj.import_export, force_cascade=True)' in content, \
             "import 流程 delete 应传入 force_cascade=True"
 
     def test_single_delete_default_force_cascade_false(self):
         """单条 delete 默认 force_cascade=False (保持 RESTRICT 行为)"""
-        from meta.services import import_export_service
-        source = import_export_service.__file__
-        with open(source, 'r', encoding='utf-8') as f:
-            content = f.read()
+        content = _read_service_source()
         # 找到 _delete_record 签名
         import re
         m = re.search(r'def _delete_record\([^)]+force_cascade: bool = False\)', content)
