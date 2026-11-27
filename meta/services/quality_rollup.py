@@ -54,13 +54,10 @@ def recompute_batch_quality(conn: Any, batch_id) -> Optional[str]:
                     (batch_id,))
     if not serials:
         return None
-    statuses = {str(row[0] or 'unrestricted') for row in serials}
-    if 'blocked' in statuses:
-        status = 'blocked'
-    elif 'inspection' in statuses:
-        status = 'inspection'
-    else:
-        status = 'unrestricted'
+    import meta.services.status_reducers  # noqa: F401 - 触发 quality_status reducer 注册
+    from meta.core.status_projection import reduce_statuses
+    status = reduce_statuses(
+        [str(row[0] or 'unrestricted') for row in serials], 'quality_status')
     if batch_has_open_inspection(conn, batch_id):
         return status
     _exec(conn, 'UPDATE batches SET quality_status=? WHERE id=?', (status, batch_id))
