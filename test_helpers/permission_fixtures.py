@@ -6,15 +6,31 @@
 链路: permission → role → user_group → user → login
 """
 
+import json
 import os
 import random
 import string
+from pathlib import Path
+
 import requests
 from collections import defaultdict
 
 
+def _default_base_url() -> str:
+    """[P1 端口单一真源] 默认后端基址读 scripts/ports.json，env 可覆盖。"""
+    port = os.environ.get('AGENT_PORT') or os.environ.get('BACKEND_PORT')
+    if not port:
+        try:
+            p = Path(__file__).resolve().parents[1] / 'scripts' / 'ports.json'
+            port = json.loads(p.read_text(encoding='utf-8'))['backend']
+        except Exception:
+            port = 3010
+    return f'http://localhost:{port}'
+
+
 class PermissionTestFixture:
-    def __init__(self, base_url='http://localhost:3010'):
+    def __init__(self, base_url=None):
+        base_url = base_url or _default_base_url()
         self.base_url_bo = f'{base_url}/api/v2/bo'
         self.base_url_auth = f'{base_url}/api/v1'
         self.created = defaultdict(list)

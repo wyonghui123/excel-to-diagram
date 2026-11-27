@@ -28,7 +28,7 @@
   python scripts/service_manager.py restart --force           # 跨会话保护拒绝时的强制逃生口
 
   规则:
-    - 所有会话默认共享 slot 0 (FE=3006/BE=3011): 只"使用"不重启
+    - 所有会话默认共享 slot 0 (端口见 scripts/ports.json): 只"使用"不重启
     - 改后端代码需重启验证 → acquire-session 拿私有槽, 验证完 release-session
     - stop/restart 共享环境前自动检查注册表, 其他会话活跃时拒绝 (--force 覆盖)
     - start/restart 拉起的服务自动登记 .runtime/port_registry.json,
@@ -67,7 +67,7 @@ HEARTBEAT_TTL_SECONDS = 30 * 60  # 会话心跳 TTL: 30 分钟
 SESSION_ID = os.environ.get("SM_SESSION_ID") or f"sess-{os.getpid()}-{os.urandom(2).hex()}"
 
 # 会话槽位: env SM_SLOT 或 CLI --slot N。
-#   slot 0 = 共享环境 (默认): 端口 = ports.json 原值 (FE=3006/BE=3011), 路径全部保持现状。
+#   slot 0 = 共享环境 (默认): 端口 = ports.json 原值 (FE=3006/BE=3010), 路径全部保持现状。
 #   slot N>0 = 私有沙箱: 端口派生 FE=base+N*20 / BE=base+N*20 (slot1 → 3026/3031)。
 #   per-port 状态文件 (.service_status_<port>.json) 天然按端口隔离, 无需改造;
 #   裸 STATUS/LOCK/LOG/STARTUP 文件在 slot>0 时加 slot 后缀, 避免跨槽互踩。
@@ -78,15 +78,17 @@ SLOT_STRIDE = 20
 # 背景：V3 链 powershell → service_manager.ps1 → pythonw.exe → waitress（4 层嵌套，每层超时不同，
 #       导致 service_manager.py 等 8 秒就退出，但后端实际需要 30+ 秒启动）。
 #       修复：直接调用 python，单一超时 60 秒，简单可靠。
-# [P0 2026-09-05 端口单一真源] 默认端口读 scripts/ports.json (FE=3006, BE=3011)。
-#   历史: 硬编码 FE=3005/BE=3011 与实际使用 (3006) 漂移, 是环境顽疾根因之一。
+# [P0 2026-09-05 端口单一真源] 默认端口读 scripts/ports.json (FE=3006, BE=3010)。
+#   历史: 硬编码 FE=3005/BE=3011 与实际使用 (3006/3010) 漂移, 是环境顽疾根因之一。
 def _load_ports():
     try:
         with open(PROJECT_ROOT / "scripts" / "ports.json", "r", encoding="utf-8") as f:
             data = json.load(f)
-        return int(data.get("frontend", 3006)), int(data.get("backend", 3011))
-    except Exception:
-        return 3006, 3011
+        return int(data["frontend"]), int(data["backend"])
+    except Exception as e:
+        # 真源不可读: 用与 ports.json 一致的兜底值并显式告警, 避免再次静默漂移
+        print(f"[WARN] 无法读取 scripts/ports.json ({e}), 使用兜底 FE=3006/BE=3010")
+        return 3006, 3010
 
 
 FE_PORT, BE_PORT = _load_ports()
@@ -169,7 +171,7 @@ def _check_port(port: int) -> bool:
 #       "sess-1234-ab": {
 #         "slot": 0, "pid": 1234,
 #         "started_at": "...", "heartbeat": "...",
-#         "services": {"frontend": 3006, "backend": 3011}
+#         "services": {"frontend": 3006, "backend": 3010}
 #       }
 #     }
 #   }
@@ -1386,6 +1388,10 @@ def restart_command(name: str = None):
 # 已知的历史漂移坏值 (打地鼠时代残留), doctor 用于检测它们是否复活
 _KNOWN_DRIFT_PATTERNS = [
     ("test_helpers/browser_auth_cli.py", "localhost:3010"),
+    ("test_helpers/browser_auth.py", "localhost:3004"),
+    ("test_helpers/browser_auth.py", "localhost:3010"),
+    ("scripts/service_manager.ps1", "[int]$Port = 3010"),
+    ("waitress_server.py", "_DEFAULT_PORT = 3010"),
     ("vite.config.js", "|| '3010'"),
     ("vite.config.js", "|| '3005'"),
     ("package.json", "localhost:3004"),

@@ -27,14 +27,26 @@
         await page.screenshot(path='test_result.png')
 """
 
+import json
+import os
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Optional
 from urllib.parse import urlparse
 
 from playwright.async_api import async_playwright, Page, Browser
 
-BASE_URL = 'http://localhost:3004'
-API_URL = 'http://localhost:3010'
+# [P1 端口单一真源] 默认端口读 scripts/ports.json（此前硬编码 3004/3010 已漂移）。
+_PORTS_FILE = Path(__file__).resolve().parents[1] / 'scripts' / 'ports.json'
+try:
+    _PORTS = json.loads(_PORTS_FILE.read_text(encoding='utf-8'))
+except Exception:
+    _PORTS = {}
+_FRONTEND_PORT = os.environ.get('VITE_PORT') or _PORTS.get('frontend', 3006)
+_BACKEND_PORT = os.environ.get('AGENT_PORT') or os.environ.get('BACKEND_PORT') or _PORTS.get('backend', 3010)
+
+BASE_URL = f'http://localhost:{_FRONTEND_PORT}'
+API_URL = f'http://localhost:{_BACKEND_PORT}'
 DEV_LOGIN_URL = f'{API_URL}/api/v1/auth/dev-login'
 
 _STORE_READY_SCRIPT = """

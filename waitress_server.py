@@ -36,9 +36,19 @@ import sqlite3
 import atexit
 import signal
 
-# [DECORATIVE] v3.18 + v3.20: 多 agent 端口支持 (AGENT_PORT env, 默认 3010)
+# [DECORATIVE] v3.18 + v3.20: 多 agent 端口支持 (AGENT_PORT env, 默认读 scripts/ports.json)
 # 🆕 v3.20: 增强 fallback - 错误处理 + 范围检查 + 启动日志
-_DEFAULT_PORT = 3010
+# [P1 端口单一真源] 兜底端口读 scripts/ports.json(backend), 读失败才用 3010
+def _default_port():
+    try:
+        _ports_file = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'scripts', 'ports.json')
+        with open(_ports_file, 'r', encoding='utf-8') as f:
+            return int(json.load(f)['backend'])
+    except Exception:
+        return 3010
+
+
+_DEFAULT_PORT = _default_port()
 
 
 def _get_agent_port():
@@ -46,7 +56,7 @@ def _get_agent_port():
 
     Priority:
       1. os.environ['AGENT_PORT'] (int convertible, 1-65535)
-      2. _DEFAULT_PORT = 3010
+      2. _DEFAULT_PORT = scripts/ports.json(backend)
     """
     raw = os.environ.get('AGENT_PORT')
     if raw is None or raw == '':

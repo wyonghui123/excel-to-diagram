@@ -15,13 +15,26 @@ import sqlite3
 from typing import Any, Dict, Optional, Tuple
 
 BASE_HOST = os.environ.get('TEST_HOST', 'localhost')
-# 端口优先级: TEST_PORT → AGENT_PORT (agent_bootstrap 设置) → 共享槽 3010
-BASE_PORT = int(os.environ.get('TEST_PORT')
-                or os.environ.get('AGENT_PORT')
-                or '3010')
-# DB 路径: tests/ 在子目录, 需向上 1 级
+# DB 路径: tests/fixtures 在子目录, 需向上 2 级
 _HERE = os.path.dirname(os.path.abspath(__file__))
 _PROJECT_ROOT = os.path.dirname(os.path.dirname(_HERE))
+
+
+def _ports_json_backend() -> str:
+    """读 scripts/ports.json 的 backend（端口唯一真源），失败才退回 3010。"""
+    try:
+        import json
+        p = os.path.join(_PROJECT_ROOT, 'scripts', 'ports.json')
+        with open(p, 'r', encoding='utf-8') as f:
+            return str(json.load(f)['backend'])
+    except Exception:
+        return '3010'
+
+
+# 端口优先级: TEST_PORT → AGENT_PORT (agent_bootstrap 设置) → scripts/ports.json(backend)
+BASE_PORT = int(os.environ.get('TEST_PORT')
+                or os.environ.get('AGENT_PORT')
+                or _ports_json_backend())
 DB_PATH = os.path.join(_PROJECT_ROOT, 'meta', 'architecture.db')
 
 

@@ -1,4 +1,4 @@
-﻿﻿# service_manager.ps1
+﻿# service_manager.ps1
 # 统一服务管理器 - PowerShell 版本
 # 用法: .\scripts\service_manager.ps1 [status|start|stop|restart|force-restart] [-Port <3010-3019>]
 # 用法: python scripts/service_manager.py [status|start|stop|restart] [--port <port>]
@@ -12,8 +12,8 @@ param(
     [string]$Command = 'status',
 
     [Parameter()]
-    [ValidateRange(1, 65535)]
-    [int]$Port = 3010,
+    [ValidateRange(0, 65535)]
+    [int]$Port = 0,
 
     # [P0 v3.18+] 调试铁律: preflight 检查 - 要求 status 文件足够新
     [Parameter()]
@@ -26,6 +26,17 @@ param(
 
 $ErrorActionPreference = 'Continue'
 $root = Split-Path -Parent (Split-Path -Parent $PSCommandPath)
+# [P1 端口单一真源] -Port 缺省(0)时读 scripts/ports.json(backend), 不再硬编码 3010
+if ($Port -le 0) {
+    $Port = 3010
+    $portsFileDefault = Join-Path $root 'scripts\ports.json'
+    if (Test-Path $portsFileDefault) {
+        try {
+            $portsJsonDefault = Get-Content $portsFileDefault -Raw | ConvertFrom-Json
+            if ($portsJsonDefault.backend) { $Port = [int]$portsJsonDefault.backend }
+        } catch {}
+    }
+}
 # 🆕 v3.18: per-port 状态/锁文件 (支持多 agent 并行)
 $statusFile = Join-Path $root ".service_status_$Port.json"
 $lockFile = Join-Path $root ".service_manager_$Port.lock"

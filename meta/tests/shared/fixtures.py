@@ -30,16 +30,27 @@ import jwt as pyjwt
 
 # ==================== 端口/基址解析 ====================
 
+def _ports_json_backend() -> str:
+    """读 scripts/ports.json 的 backend（端口唯一真源），失败才退回 3010。"""
+    try:
+        import json
+        from pathlib import Path
+        p = Path(__file__).resolve().parents[3] / 'scripts' / 'ports.json'
+        return str(json.loads(p.read_text(encoding='utf-8'))['backend'])
+    except Exception:
+        return '3010'
+
+
 def backend_base_url() -> str:
     """测试后端基址的唯一解析入口（消除硬编码 localhost:3010）。
 
-    优先级：BO_API_BASE → TEST_API_URL → TEST_PORT / AGENT_PORT → 3010
+    优先级：BO_API_BASE → TEST_API_URL → TEST_PORT / AGENT_PORT → scripts/ports.json(backend)
     与 tests/fixtures/admin_token.py 的端口优先级保持一致，支持多 agent 隔离。
     """
     explicit = os.environ.get('BO_API_BASE') or os.environ.get('TEST_API_URL')
     if explicit:
         return explicit.rstrip('/')
-    port = os.environ.get('TEST_PORT') or os.environ.get('AGENT_PORT') or '3010'
+    port = os.environ.get('TEST_PORT') or os.environ.get('AGENT_PORT') or _ports_json_backend()
     return f"http://localhost:{port}"
 
 
