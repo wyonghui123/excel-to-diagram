@@ -261,3 +261,36 @@ python d:\filework\test.py --file meta/tests/service/test_work_execution_service
 | P2-3-b | 同 token 并发重放且含采集 | 幂等重放优先，不返回 422 |
 | P2-4-a | 同任务同类型同 token 插两条结果行 | 第二条 `IntegrityError`（索引生效） |
 | P2-4-b | 迁移重复执行 | `migrate` / `verify` 均幂等 PASS |
+
+---
+
+## 11. 作业层 P2 补齐契约（2026-11-27 第二轮）
+
+> 来源：`research-work-execution-secondpass` D2 遗留项。
+> G1 经复核**无需新建 `operation_parameter`**：工艺参数已由 `process_instructions`（`instruction_kind='parameter'`，SOT-E29）承载，必填/类型/规格校验（W-19/W-22/W-23）已落地，本册仅记录核对结论。
+
+### 11.1 D2 倒冲原则 `flushing_principle`
+
+| 项 | 约定 |
+|---|---|
+| 字段 | `work_definition_item_requirements.flushing_principle`（VARCHAR(30)，可空）；枚举 `manual/start/finish/available_at_location`，生成 CHECK 约束 |
+| 默认推导 | 空值按 `supply_type`：`pull` → `start`（保持现值行为），非 `pull` → `manual` |
+| 生效范围 | 仅 `supply_type='pull'` 参与自动倒冲；`push` 恒不自动领料（现状保留） |
+| `manual` | 报工不自动过账 `ISSUE_TO_WO` |
+| `start` / `finish` | 本期无独立开工事件，报工即完成时点，两者同路径（报工时倒冲）；先记录口径，未来接开工事件再分流 |
+| `available_at_location` | 报工时须存在已确认（`tasks.status='done'`）且 `to_location_id` = 本次 `line_side_location_id`、`item_id` = 需求物料的移库任务（`warehouse_tasks`）；冲减量 = `min(需求计划量, 该物料已确认移入量)` |
+| 拒绝 | 无已确认移库任务 → 409 `PRODUCTION_FLUSH_NOT_AVAILABLE`；移入量 < 计划量 → 409 `PRODUCTION_FLUSH_QTY_MISMATCH`（`details={'required','available'}`）；不静默按计划量扣 |
+| 落点 | `ProductionReportingService._post_backflush`；不改事务码 / 过账键 |
+| 迁移 | `v385__requirement_flushing_principle.py`：`ALTER TABLE ... ADD COLUMN`（存在即跳过）+ 注册枚举类型 `flushing_principle` 四值（`enum_types` 缺失时跳过）；`verify` 校验列与枚举；`rollback` 删列 + 删枚举 |
+
+### 11.2 验收（FL）
+
+| ID | 用例 | 断言 |
+|---|---|---|
+| FL-1 | `manual` | 报工成功但 0 条 `ISSUE_TO_WO` |
+| FL-2 | `start` / `finish` / 空值 | 1 条 `ISSUE_TO_WO`，qty = `qty_per × qty_good` |
+| FL-3 | `available_at_location` 无已确认移库 | 409 `PRODUCTION_FLUSH_NOT_AVAILABLE`，0 事务 |
+| FL-4 | `available_at_location` 已确认移入足量 | 1 条 `ISSUE_TO_WO`，qty = `min(计划量, 移入量)` |
+| FL-5 | `available_at_location` 移入不足 | 409 `PRODUCTION_FLUSH_QTY_MISMATCH`，0 事务 |
+
+> 落地（2026-11-27）：`meta/schemas/work_definition_item_requirement.yaml` → `generated_schema.sql` 快照、迁移 `v385`、服务 `_flushing_principle` / `_available_flush_qty`；FL-1~FL-5 在 `meta/tests/service/test_work_execution_d_series.py`（40 passed）。

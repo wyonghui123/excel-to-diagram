@@ -282,6 +282,43 @@ fields:
     ui:
       widget: select
 
+  - id: flushing_principle
+    name: 倒冲原则
+    type: string
+    db_column: flushing_principle
+    nullable: true
+    max_length: 30
+    description: 拉式倒冲触发时点（仅 pull 生效）；空=按供应方式推导（pull→start，其余→manual）
+    enum_values:
+      - value: manual
+        label: 手工
+      - value: start
+        label: 工序开始
+        is_initial: true
+      - value: finish
+        label: 工序完成
+      - value: available_at_location
+        label: 线边可用时
+    value_help:
+      source:
+        type: enum
+        enum_type_id: flushing_principle
+        sort_by: sort_order
+      behavior:
+        validation: true
+        binding_strength: strict
+        multiple: false
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 倒冲触发时点
+      filterable: true
+      filter_type: enum
+      filter_label: 倒冲原则
+      filter_scope: local
+    ui:
+      widget: select
+
   - id: note
     name: 备注
     type: string

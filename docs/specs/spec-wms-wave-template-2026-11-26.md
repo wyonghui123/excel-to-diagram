@@ -1,7 +1,7 @@
 # WMS 波次模板（wave_template）细化规格
 
 > 依据：`spec-wms-work-execution-impl-2026-11-23.md` §2.5 / §9 分期、任务册 `tasks-wms-work-execution-2026-11-25.md` A6/A11、`spec-wms-work-execution-d1-d6-2026-11-26.md` P3-5。
-> 状态：**P2 细化（仅文档）**。本规格只细化对象与口径，**不建表、不写码、不产生迁移**；P2 启动前再落地。
+> 状态：**已落地（2026-11-27）**。`wave_templates` 表、`wave` 快照列与 `WaveTemplateService` 已实现；本册作为口径依据保留。
 > 铁律沿用：不手改 `generated_schema.sql` / `.schema_version.json`；DDL 只走 `sync_schema --generate`；测试唯一入口 `python d:\filework\test.py`。
 
 ---
@@ -175,7 +175,7 @@ Oracle Fusion 官方「四段」= Wave Search Template → Allocation Mode（UOM
 
 ## 9. 实现方案（P2 落地蓝图）
 
-> 展开 §8 的三步为可执行的落地蓝图。本阶段仍**只出方案、不建表不写码**；P2 立项后按本节逐条落地。
+> 本节三步已按蓝图落地。`wave_templates` 属新建表，随 `sync_schema --generate` 快照建表（无独立迁移）；`wave` 快照列与 `WaveTemplateService` 同步实现。
 
 ### 9.1 迁移位次（当前 max `v381`，`wave_template` 自 `v382` 起）
 

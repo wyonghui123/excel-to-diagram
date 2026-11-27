@@ -1,7 +1,7 @@
 # 包装规格（pack_spec / pack_spec_line）细化规格
 
 > 依据：任务册 B5（P2 主数据册，登记不实现）、SOT-E26、[research-pack-spec-vendors-2026-11-26.md](file:///d:/filework/excel-to-diagram/docs/specs/research-pack-spec-vendors-2026-11-26.md)。
-> 状态：P2 细化（仅文档，不建表不写码）。归属**主数据册**，作业层册不建。
+> 状态：**已落地（2026-11-27）**。`pack_spec` / `pack_spec_line` 已建表，装箱在 `_confirm_pack` 实现（见 §7）。归属**主数据册**，作业层册不建。
 > 关联：`container_type`（已建，主数据 P1）、`uom_conversion`（已建）、`handling_unit`（已建）、`wms_pack`（作业层 B3 已交付，P2 引用本 spec）。
 
 ---

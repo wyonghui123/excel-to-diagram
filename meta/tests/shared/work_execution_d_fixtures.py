@@ -394,6 +394,35 @@ def add_production_task(conn, task_id=PROD_TASK_ID,
     return task_id
 
 
+def set_flushing_principle(conn, principle,
+                           requirement_id=REQUIREMENT_PULL_ID):
+    """设置 pull 需求行的倒冲原则（§11.1）。"""
+    conn.execute(
+        'UPDATE work_definition_item_requirements SET flushing_principle = ? '
+        'WHERE id = ?', [principle, requirement_id])
+    conn.commit()
+
+
+def add_confirmed_move_task(conn, qty, task_id='t-move-0001',
+                            item_id=COMPONENT_ITEM_ID,
+                            to_location_id=LOCATION_ID,
+                            from_location_id=TO_LOCATION_ID,
+                            status='done'):
+    """种一条已确认移入线边的 warehouse_task（available_at_location 用）。"""
+    conn.execute(
+        'INSERT INTO tasks (id, title, type, status, executor_type, '
+        "created_at) VALUES (?, '移库任务', 'story', ?, 'human', "
+        "datetime('now'))", [task_id, status])
+    conn.execute(
+        'INSERT INTO warehouse_tasks (task_id, from_location_id, '
+        'to_location_id, item_id, uom_id, qty, base_qty, created_at) '
+        "VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now'))",
+        [task_id, from_location_id, to_location_id, item_id, UOM_ID, qty, qty])
+    conn.commit()
+    return task_id
+
+
+
 def track_serials(conn, item_id=ITEM_ID):
     """给 items 补 serial_tracked 并置 1（G3 序列号测试）。"""
     columns = [row[1] for row in conn.execute('PRAGMA table_info(items)')]

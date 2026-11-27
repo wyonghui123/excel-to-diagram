@@ -16,7 +16,7 @@
   · move_pair：MOVE_OUT + MOVE_IN 成对（P0-T2/T3/T4）。
   · 非移动类按 `result_profile` 分发到结果落点（B3，SOT-E14 只查配置不判 kind）：
       count_variance → 回写盘点行 + 差异 ADJ_INCREASE/ADJ_DECREASE；
-      measurement    → 状态变更 STS_OUT/STS_IN 对（AC-07 全链留 P2）；
+      measurement    → 状态变更 STS_OUT/STS_IN 对（AC-07，见 `_post_status_pair`）；
       acceptance_result → 结论写被验收单据；
       operation_qty  → VAS 按 inventory_effect 过账；
       none           → 只写 task_events 结果行（pack 等无数量后果）。

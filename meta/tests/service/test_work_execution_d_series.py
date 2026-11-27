@@ -24,15 +24,15 @@ from meta.tests.shared.batch_allocation_fixtures import (
 from meta.tests.shared.work_execution_d_fixtures import (
     ASSET_TASK_ID, COLLECT_TASK_ID, COMPONENT_ITEM_ID, OUTPUT_PRIMARY_ID,
     PROD_TASK_ID, SERVICE_TASK_ID, STORAGE_LOCATION_ID, WORK_OPERATION_ID,
-    WORK_ORDER_ID, add_asset_task, add_collection_task, add_dependency_tasks,
-    add_inspection_task, add_process_instruction, add_production_task,
-    add_service_task, add_storage_location, batch_policy_of_definition,
-    build_d_series_db, detach_definition_operation, equipment_state,
-    latest_measurement, measurement_count,
+    WORK_ORDER_ID, add_asset_task, add_collection_task, add_confirmed_move_task,
+    add_dependency_tasks, add_inspection_task, add_process_instruction,
+    add_production_task, add_service_task, add_storage_location,
+    batch_policy_of_definition, build_d_series_db, detach_definition_operation,
+    equipment_state, latest_measurement, measurement_count,
     measurement_rows, new_ds, open_task_exception, operation_qty_confirmed,
     output_rows, production_header, reverse_measurement, serial_txn_rows,
-    set_task_status, task_deps, task_status, track_serials, txn_count,
-    txn_rows)
+    set_flushing_principle, set_task_status, task_deps, task_status,
+    track_serials, txn_count, txn_rows)
 
 CONSUMED_BATCH_ID = BATCH_ID + COMPONENT_ITEM_ID
 
@@ -293,6 +293,74 @@ def test_d2_backflush_selects_batch_when_missing():
     issues = [row for row in txn_rows(conn) if row['code'] == 'ISSUE_TO_WO']
     assert len(issues) == 1
     assert issues[0]['batch_id'] == CONSUMED_BATCH_ID
+
+
+# ----------------------------------------------------------------------
+# D2 / §11.1 倒冲原则 flushing_principle
+# ----------------------------------------------------------------------
+def _backflush_payload():
+    return {'line_side_location_id': LOCATION_ID,
+            'consumed_batch_id': CONSUMED_BATCH_ID,
+            'lines': [{'output_line_id': OUTPUT_PRIMARY_ID, 'qty_good': 10,
+                       'location_id': LOCATION_ID}]}
+
+
+@pytest.mark.parametrize('principle', [None, 'start', 'finish'])
+def test_d2_flushing_principle_auto_posts(principle):
+    """FL-2：空值/start/finish 均在报工时自动倒冲（qty_per=2 × 10）。"""
+    conn = build_d_series_db()
+    add_production_task(conn)
+    set_flushing_principle(conn, principle)
+    _production_report(conn, _backflush_payload())
+    issues = [row for row in txn_rows(conn) if row['code'] == 'ISSUE_TO_WO']
+    assert len(issues) == 1 and issues[0]['qty'] == 20.0
+
+
+def test_d2_flushing_principle_manual_skips():
+    """FL-1：manual 不随报工过账，只产成品入库。"""
+    conn = build_d_series_db()
+    add_production_task(conn)
+    set_flushing_principle(conn, 'manual')
+    _production_report(conn, _backflush_payload())
+    codes = [row['code'] for row in txn_rows(conn)]
+    assert 'ISSUE_TO_WO' not in codes
+    assert codes.count('RCV_WO') == 1
+
+
+def test_d2_flushing_available_requires_confirmed_move():
+    """FL-3：available_at_location 且线边无已确认移入 → 拒绝且不落账。"""
+    conn = build_d_series_db()
+    add_production_task(conn)
+    set_flushing_principle(conn, 'available_at_location')
+    with pytest.raises(InventoryError) as error:
+        _production_report(conn, _backflush_payload())
+    assert error.value.code == 'PRODUCTION_FLUSH_NOT_AVAILABLE'
+    assert txn_count(conn) == 0
+
+
+def test_d2_flushing_available_uses_confirmed_qty():
+    """FL-4：线边已确认移入足量时按计划量倒冲。"""
+    conn = build_d_series_db()
+    add_production_task(conn)
+    set_flushing_principle(conn, 'available_at_location')
+    add_confirmed_move_task(conn, qty=50)
+    _production_report(conn, _backflush_payload())
+    issues = [row for row in txn_rows(conn) if row['code'] == 'ISSUE_TO_WO']
+    assert len(issues) == 1 and issues[0]['qty'] == 20.0
+
+
+def test_d2_flushing_available_rejects_short_qty():
+    """FL-5：线边已确认移入不足 → 拒绝并给出 required/available。"""
+    conn = build_d_series_db()
+    add_production_task(conn)
+    set_flushing_principle(conn, 'available_at_location')
+    add_confirmed_move_task(conn, qty=15)
+    with pytest.raises(InventoryError) as error:
+        _production_report(conn, _backflush_payload())
+    assert error.value.code == 'PRODUCTION_FLUSH_QTY_MISMATCH'
+    assert error.value.details['required'] == 20.0
+    assert error.value.details['available'] == 15.0
+    assert txn_count(conn) == 0
 
 
 def test_d2_rework_and_good_same_line_both_post():

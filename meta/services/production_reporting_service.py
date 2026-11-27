@@ -33,6 +33,8 @@ REQUIREMENT_TABLE = 'work_definition_item_requirements'
 EVENT_TABLE = 'task_events'
 RCV_DOC_TYPE = 'production_task_output'
 ISSUE_DOC_TYPE = 'production_task'
+#: 倒冲触发时点（仅 pull 需求行生效，空值按 pull→start 推导）
+FLUSHING_PRINCIPLES = ('manual', 'start', 'finish', 'available_at_location')
 
 
 def _now() -> str:
@@ -466,7 +468,13 @@ class ProductionReportingService:
             qty = round(_num(req.get('qty_per')) * total_good, 6)
             if qty <= 0:
                 continue
+            principle = self._flushing_principle(req)
+            if principle == 'manual':
+                # 手工倒冲：不随报工过账，由后续手工领料单处理
+                continue
             location_id = line_side_id
+            if principle == 'available_at_location':
+                qty = self._available_flush_qty(req, location_id, qty)
             entries.append({
                 'org_id': org_id or payload.get('org_id'),
                 'location_id': location_id,
@@ -526,6 +534,41 @@ class ProductionReportingService:
             '倒冲库位必须是线边/暂存库位（stocking_role=line_side 或 is_staging=1）',
             {'location_id': location_id,
              'stocking_role': role or None, 'is_staging': staging})
+
+    @staticmethod
+    def _flushing_principle(req) -> str:
+        """需求行倒冲原则；空值/非法值按 pull→start 推导（§11.1）。"""
+        value = str(req.get('flushing_principle') or '').strip().lower()
+        return value if value in FLUSHING_PRINCIPLES else 'start'
+
+    def _available_flush_qty(self, req, location_id, required) -> float:
+        """线边可用时倒冲：只冲已确认移入线边的数量，不足直接拒绝。"""
+        moved = 0.0
+        if self._table_exists('warehouse_tasks') \
+                and self._table_exists('tasks'):
+            rows = self.ds.query(
+                'SELECT COALESCE(SUM(w.qty), 0) AS moved FROM warehouse_tasks w '
+                'JOIN tasks t ON t.id = w.task_id '
+                'WHERE w.to_location_id = ? AND w.item_id = ? '
+                "AND t.status = 'done'",
+                [location_id, req.get('item_id')])
+            if rows:
+                moved = _num(rows[0].get('moved'))
+        if moved <= 0:
+            raise InventoryError(
+                'PRODUCTION_FLUSH_NOT_AVAILABLE',
+                '线边没有已确认移入的倒冲物料',
+                {'requirement_id': req.get('id'),
+                 'item_id': req.get('item_id'),
+                 'location_id': location_id,
+                 'required': required})
+        if moved < required:
+            raise InventoryError(
+                'PRODUCTION_FLUSH_QTY_MISMATCH',
+                '线边已确认移入量不足以倒冲',
+                {'requirement_id': req.get('id'),
+                 'required': required, 'available': moved})
+        return min(moved, required)
 
     def _allocate_backflush_batch(self, item_id, org_id, qty, payload):
         """P3-3：倒冲缺省批按策略单批选择；不足抛 NoBatchMatchError。"""

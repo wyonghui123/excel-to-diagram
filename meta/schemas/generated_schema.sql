@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-11-27 09:57:22.169112
+-- 生成时间: 2026-11-27 10:39:02.073730
 
 -- 地址: 结构化地址库（支持对象）：国家 / 省 / 市 / 区 / 街道 / 门牌 / 邮编分列 + 格式化全文；只被引用，不承载用途 / 角色
 CREATE TABLE IF NOT EXISTS addresses (
@@ -6978,6 +6978,7 @@ CREATE TABLE IF NOT EXISTS work_definition_item_requirements (
     is_adhoc INTEGER NOT NULL DEFAULT 0,
     substitute_group VARCHAR(30),
     supply_type VARCHAR(20) DEFAULT 'push' CHECK (supply_type IN ('push', 'pull')),
+    flushing_principle VARCHAR(30) CHECK (flushing_principle IN ('manual', 'start', 'finish', 'available_at_location')),
     note VARCHAR(500),
     created_at DATETIME,
     updated_at DATETIME,
