@@ -379,3 +379,45 @@ def test_reserved_projection_rebuilt_after_fulfilment():
         'location_id = ? AND item_id = ? AND batch_id = ?',
         [ORG_ID, LOCATION_ID, ITEM_ID, BATCH_ID]).fetchone()
     assert float(row[0]) == 0
+
+
+def test_concurrent_duplicate_integrity_error_returns_replay(monkeypatch):
+    """§4：并发同 token 撞过账唯一键 → 捕获后按幂等返回首次投影。"""
+    import sqlite3
+
+    conn, ds = _setup()
+    _confirm(ds, 10)
+    count = _txn_count(conn)
+
+    service = WorkExecutionService(ds)
+
+    def _boom(*args, **kwargs):
+        raise sqlite3.IntegrityError(
+            'UNIQUE constraint failed: inventory_transactions.'
+            'tenant_id, inventory_transactions.source_event_key, '
+            'inventory_transactions.source_line_id')
+
+    monkeypatch.setattr(service, '_confirm_task', _boom)
+    replay = service.confirm_task(
+        TASK_ID, {'client_token': 'tok-1',
+                  'lines': [{'seq': 1, 'qty': 10}]}, 'tester')
+    assert replay['idempotent_replay'] is True
+    assert replay['confirmed_qty'] == 10
+    assert _txn_count(conn) == count
+
+
+def test_integrity_error_without_posted_event_reraises(monkeypatch):
+    """§4：非幂等命中的 IntegrityError 不吞，原样抛出。"""
+    import sqlite3
+
+    _conn, ds = _setup()
+    service = WorkExecutionService(ds)
+
+    def _boom(*args, **kwargs):
+        raise sqlite3.IntegrityError('UNIQUE constraint failed: other')
+
+    monkeypatch.setattr(service, '_confirm_task', _boom)
+    with pytest.raises(sqlite3.IntegrityError):
+        service.confirm_task(
+            TASK_ID, {'client_token': 'tok-new',
+                      'lines': [{'seq': 1, 'qty': 1}]}, 'tester')

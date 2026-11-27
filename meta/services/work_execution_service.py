@@ -25,6 +25,7 @@
 import json
 import logging
 import math
+import sqlite3
 import uuid
 from datetime import datetime
 from typing import Any, Dict, Iterable, List, Optional
@@ -108,6 +109,11 @@ def _now() -> str:
     return datetime.now().strftime('%Y-%m-%d %H:%M:%S')
 
 
+def _now_us() -> str:
+    """微秒时间戳：冲销行需避开 `uk_mr_obs`（秒级 observed_at + source_ref）。"""
+    return datetime.now().strftime('%Y-%m-%d %H:%M:%S.%f')
+
+
 def _blank(value: Any) -> bool:
     return value is None or (isinstance(value, str) and not value.strip())
 
@@ -132,8 +138,17 @@ class WorkExecutionService:
         if str(exception.get('resolution') or '') == 'escalate_case' \
                 and _blank(exception.get('case_id')):
             case_no = self._next_exception_case_no()
-        with self.ds.transaction():
-            return self._confirm_task(task_id, payload, actor, case_no=case_no)
+        try:
+            with self.ds.transaction():
+                return self._confirm_task(task_id, payload, actor,
+                                          case_no=case_no)
+        except sqlite3.IntegrityError:
+            # 并发重复确认：过账唯一键 uq_inv_tx_source_line 兜底（§4）。
+            # 首个事务已提交则按幂等返回首次投影；否则原样抛出。
+            token = str(payload.get('client_token') or '').strip()
+            if token and self._event_posted(task_id, token):
+                return self._summary(task_id, self._load_warehouse_task(task_id))
+            raise
 
     def _confirm_task(self, task_id: Any,
                       payload: Optional[Dict[str, Any]],
@@ -320,6 +335,99 @@ class WorkExecutionService:
         }
 
     # ------------------------------------------------------------------
+    # 读数冲销（SOT-E33）
+    # ------------------------------------------------------------------
+    #: 冲销反向行从原行复制的列（列存在才写，兼容精简测试库）
+    REVERSAL_COPY_COLUMNS = (
+        'subject_type', 'subject_id', 'measuring_point_id',
+        'characteristic_id', 'process_instruction_id', 'spec_min_value',
+        'spec_max_value', 'value_num', 'value_text', 'uom_id', 'source',
+        'is_rollover', 'logical_value', 'entered_by', 'note', 'tenant_id')
+
+    def reverse_measurement(self, task_id: Any, record_id: Any,
+                            payload: Optional[Dict[str, Any]] = None,
+                            actor: Optional[str] = None) -> Dict[str, Any]:
+        """冲销单条采集读数：反向行是权威，`is_reversed` 只是投影。
+
+        · 0 库存事务、不改数量与快照列；
+        · 幂等：已冲销（`is_reversed=1` 或已有反向行）→ 409；
+        · 跨任务冲销 → 409。
+        """
+        with self.ds.transaction():
+            return self._reverse_measurement(task_id, record_id, payload or {},
+                                             actor)
+
+    def _reverse_measurement(self, task_id: Any, record_id: Any,
+                             payload: Dict[str, Any],
+                             actor: Optional[str]) -> Dict[str, Any]:
+        task = self._load_task(task_id)
+        if not self._table_exists('measurement_records'):
+            raise InventoryError('TASK_MEASUREMENT_TABLE_MISSING',
+                                 'measurement_records 表不存在',
+                                 {'task_id': task_id})
+        rows = self.ds.query(
+            'SELECT * FROM measurement_records WHERE id = ?', [record_id])
+        if not rows:
+            raise InventoryError('MEASUREMENT_NOT_FOUND', '读数不存在',
+                                 {'task_id': task_id, 'record_id': record_id})
+        original = rows[0]
+        source_ref = str(original.get('source_ref') or '')
+        if source_ref not in self._task_measurement_refs(task):
+            raise InventoryError(
+                'MEASUREMENT_TASK_MISMATCH', '读数不属于该任务',
+                {'task_id': task_id, 'record_id': record_id,
+                 'source_ref': source_ref})
+        if int(original.get('is_reversed') or 0) == 1 or self.ds.query(
+                'SELECT 1 FROM measurement_records WHERE reversal_of_id = ? '
+                'LIMIT 1', [record_id]):
+            raise InventoryError(
+                'MEASUREMENT_ALREADY_REVERSED', '该读数已冲销',
+                {'task_id': task_id, 'record_id': record_id})
+        reversal_id = self.ds.insert(
+            'measurement_records', self._reversal_row(original, record_id))
+        self.ds.update('measurement_records', record_id, {'is_reversed': 1})
+        self._write_measurement_reversal_event(
+            task_id, source_ref, record_id, reversal_id,
+            payload.get('reason'), actor)
+        return {'task_id': task_id, 'record_id': record_id,
+                'reversal_id': reversal_id,
+                'inventory_transaction_ids': []}
+
+    def _reversal_row(self, original: Dict[str, Any],
+                      record_id: Any) -> Dict[str, Any]:
+        row: Dict[str, Any] = {
+            'observed_at': _now_us(), 'is_reversed': 0,
+            'reversal_of_id': record_id}
+        for column in self.REVERSAL_COPY_COLUMNS:
+            if self._column_exists('measurement_records', column):
+                row[column] = original.get(column)
+        return row
+
+    def _task_measurement_refs(self, task: Dict[str, Any]) -> set:
+        """任务可冲销的读数来源集合（工序来源串），跨任务冲销据此拒绝。"""
+        refs = {'work_order_operation:%s' % op
+                for op in (operation_ids_for_row(task) or [])}
+        if (task.get('doc_ref_type') or '') == 'work_order_operation' \
+                and not _blank(task.get('doc_ref_id')):
+            refs.add('work_order_operation:%s' % task.get('doc_ref_id'))
+        return refs
+
+    def _write_measurement_reversal_event(self, task_id: Any, source_ref: str,
+                                          record_id: Any, reversal_id: Any,
+                                          reason: Any,
+                                          actor: Optional[str]) -> None:
+        if not self._table_exists('task_events'):
+            return
+        now = _now()
+        snapshot = {'record_id': record_id, 'reversal_id': reversal_id,
+                    'reason': reason}
+        self.ds.insert('task_events', {
+            'task_id': task_id, 'event_type': 'measurement_reversed',
+            'from_status': None, 'to_status': None, 'actor': actor,
+            'payload': json.dumps(snapshot, ensure_ascii=False, default=str),
+            'doc_ref': source_ref, 'occurred_at': now, 'created_at': now})
+
+    # ------------------------------------------------------------------
     # 读取
     # ------------------------------------------------------------------
     def _load_task(self, task_id: Any) -> Dict[str, Any]:
@@ -328,6 +436,13 @@ class WorkExecutionService:
             raise InventoryError('TASK_NOT_FOUND', '任务不存在',
                                  {'task_id': task_id})
         return rows[0]
+
+    #: 入口层只读投影（SOT-E32：API 不复制分流/配置判定逻辑）
+    def load_task(self, task_id: Any) -> Dict[str, Any]:
+        return self._load_task(task_id)
+
+    def profile_for(self, task_kind: Any) -> Dict[str, Any]:
+        return self._load_profile(task_kind)
 
     def _assert_feature_enabled(self, task: Dict[str, Any],
                                 wt: Optional[Dict[str, Any]] = None) -> None:

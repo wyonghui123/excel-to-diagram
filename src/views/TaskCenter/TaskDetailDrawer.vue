@@ -46,6 +46,14 @@
         </div>
       </dl>
 
+      <!-- A15 作业类任务确认、采集、异常入口，按 task_kind 与 doc_ref_type 渲染 -->
+      <WmsTaskConfirmPanel
+        v-if="task.task_kind"
+        :key="task.id || task.task_id"
+        :task="task"
+        @confirmed="onWmsConfirmed"
+      />
+
       <div v-if="canClaim" class="tdd-actions">
         <AppButton data-test="claim-btn" :disabled="claiming" @click="onClaim">
           {{ claiming ? '认领中…' : '认领' }}
@@ -266,6 +274,7 @@
 <script setup>
 import { ref, computed, watch } from 'vue'
 import { AppModal, AppButton, ApprovalFlowSteps } from '@/components/common'
+import WmsTaskConfirmPanel from '@/components/wms/WmsTaskConfirmPanel.vue'
 import { fetchTaskDetail, fetchTaskEvents, claimTask, derivePause, submitDecision,
   buildApprovalFlow,
   fetchParticipations, reassignTask, participateTask,
@@ -498,6 +507,12 @@ const canClaim = computed(() => {
   return t.status === 'ready' && t.assign_policy === 'claim' &&
     (candidates.value.includes(props.currentActor))
 })
+
+/** A15：作业确认成功 → 通知看板刷新并重载抽屉（状态/进度读时聚合） */
+function onWmsConfirmed() {
+  emit('decided')
+  load()
+}
 
 async function load() {
   if (!props.visible || !props.taskId) return

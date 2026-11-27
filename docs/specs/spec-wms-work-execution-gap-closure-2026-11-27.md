@@ -184,12 +184,12 @@ P2 候选（不阻塞 P0）：`CREATE UNIQUE INDEX uq_task_events_confirm ON tas
 
 ## 7. P2 登记（口径与稳健性）
 
-| # | 事项 | 处置建议 |
+| # | 事项 | 结论 / 处置 |
 |---|---|---|
-| P2-1 | G4：有必填参数的工序，纯返工 / `reverse_to_ready` 报工是否也强制采集 | 建议「必须采集」保持现状（返工也是对工序参数的复测），待 PM 确认后回写 §9.4 |
-| P2-2 | `MOVE_*` 事务码在迁移中检索不到 | 先核 `inventory_transaction_types` 实际数据，再决定补种或回写 TS-1 |
-| P2-3 | `uk_mr_obs` 含秒级 `observed_at`，同秒同测点重复采集抛裸 `IntegrityError` | 服务捕获并转 `MEASUREMENT_DUPLICATE`（422），或 `observed_at` 保留毫秒 |
-| P2-4 | 无过账确认的 `task_events` 唯一索引 | 见 §4，需清洗存量后建 |
+| P2-1 | G4：有必填参数的工序，纯返工 / `reverse_to_ready` 报工是否也强制采集 | **维持「必须采集」**（返工也是对工序参数的复测），待 PM 确认后回写 §9.4 |
+| P2-2 | `MOVE_*` 事务码在迁移中检索不到 | **已核实**：`v371__work_execution_seeds.py` 已注册 `MOVE_OUT` / `MOVE_IN`（category=transfer），无需补种 |
+| P2-3 | `uk_mr_obs` 含秒级 `observed_at`，同秒同测点重复采集抛裸 `IntegrityError` | 冲销反向行改用微秒 `observed_at` 规避同键冲突（§5 已实现）；**普通同秒重复采集仍待**捕获并转 `MEASUREMENT_DUPLICATE`（422） |
+| P2-4 | 无过账确认的 `task_events` 唯一索引 | 维持见 §4：需清洗存量后建部分唯一索引 |
 
 ---
 
@@ -209,3 +209,16 @@ python d:\filework\test.py --file meta/tests/service/test_work_execution_service
 ```
 
 > 本册不改 DDL（除 §4 的 P2 索引与 §5 无新表）；不新增业务表；不碰 `generated_schema.sql` 手写。
+
+---
+
+## 9. 实施落地（2026-11-27）
+
+| 契约 | 落点 |
+|---|---|
+| §4 幂等兜底 | `WorkExecutionService.confirm_task` / `ProductionReportingService.report` 捕获 `sqlite3.IntegrityError` → `_event_posted` 命中则返回首次投影（`idempotent_replay=true`） |
+| §2 确认 API | `meta/api/wms_task_confirm_api.py`（`wms_task_confirm` 蓝图；`server.py` 于 tasks 门控内注册）；按 profile 分流 `report` / `confirm_task`；`TASK_NOT_WORK_TASK` 拒绝非作业任务 |
+| §5 读数冲销 | `WorkExecutionService.reverse_measurement` + `POST /api/v1/tasks/<id>/measurements/<rid>/reverse`；反向行微秒 `observed_at` 避开 `uk_mr_obs`；`_collected_parameter_ids` 排除反向行 |
+| 异常升级 | `POST /api/v1/tasks/<id>/exceptions/<eid>/escalate` 复用 `escalate_exception`（同任务校验） |
+| §3 前端 | `taskBoardService` 增 `confirmTask` / `reverseMeasurement` / `escalateException`；`components/wms/WmsTaskConfirmPanel.vue` 内嵌 `TaskDetailDrawer`（token 持久化复用） |
+| 验收 | `test_wms_task_confirm_api.py`（API-1~6）、`test_measurement_reverse.py`（M-1~4）、`test_work_execution_service.py`（新增 2 条幂等兜底用例） |

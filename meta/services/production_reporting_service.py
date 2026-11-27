@@ -13,6 +13,7 @@
   · 工序 `qty_confirmed` 由本服务按 `production_tasks.qty_good` 重算写回（投影）。
 """
 import json
+import sqlite3
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
@@ -164,8 +165,15 @@ class ProductionReportingService:
     # ------------------------------------------------------------------
     def report(self, task_id: Any, payload: Optional[Dict[str, Any]] = None,
                actor: Optional[str] = None) -> Dict[str, Any]:
-        with self.ds.transaction():
-            return self._report(task_id, payload or {}, actor)
+        try:
+            with self.ds.transaction():
+                return self._report(task_id, payload or {}, actor)
+        except sqlite3.IntegrityError:
+            # 并发重复报工：过账唯一键 uq_inv_tx_source_line 兜底（§4）。
+            token = str((payload or {}).get('client_token') or '').strip()
+            if token and self._event_posted(task_id, token):
+                return self._summary(task_id, token)
+            raise
 
     def _report(self, task_id: Any, payload: Dict[str, Any],
                 actor: Optional[str]) -> Dict[str, Any]:
@@ -951,7 +959,8 @@ class ProductionReportingService:
         rows = self.ds.query(
             "SELECT process_instruction_id FROM measurement_records "
             "WHERE source = 'WORK_ORDER' AND source_ref = ? "
-            "AND COALESCE(is_reversed, 0) = 0",
+            "AND COALESCE(is_reversed, 0) = 0 "
+            "AND reversal_of_id IS NULL",
             ['work_order_operation:%s' % operation_id])
         return {r['process_instruction_id'] for r in rows
                 if not _blank(r.get('process_instruction_id'))}

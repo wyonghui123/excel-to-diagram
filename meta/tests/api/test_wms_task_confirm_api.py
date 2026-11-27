@@ -1,0 +1,165 @@
+# -*- coding: utf-8 -*-
+"""作业确认 API（A15 §2）验收：API-1 ~ API-6。
+
+测试入口（唯一）::
+
+    python d:\\filework\\test.py --file meta/tests/api/test_wms_task_confirm_api.py
+
+ALLOW_RAW_SQL: 夹具模块直接造 DML（Factory 无对应支持）。
+"""
+import os
+os.environ.setdefault('ALLOW_RAW_SQL', '1')
+
+import pytest
+from flask import Flask
+
+pytestmark = pytest.mark.unit
+
+import meta.services.auth_middleware as auth_mw
+import meta.api.wms_task_confirm_api as confirm_api
+from meta.core.feature_flags import set_flag
+from meta.services.production_reporting_service import ProductionReportingService
+from meta.tests.inventory_test_doubles import (
+    BATCH_ID, LOCATION_ID, MemDS, ORG_ID, UOM_ID)
+from meta.tests.shared.work_execution_d_fixtures import (
+    COMPONENT_ITEM_ID, OUTPUT_PRIMARY_ID, PROD_TASK_ID, WORK_OPERATION_ID,
+    add_production_task, build_d_series_db, new_ds, txn_rows)
+from meta.tests.shared.work_execution_fixtures import (
+    TASK_ID, build_work_execution_db)
+
+PERM_CONFIRM = 'warehouse_task:confirm'
+PERM_REVERSE = 'measurement_record:reverse'
+CONSUMED_BATCH_ID = BATCH_ID + COMPONENT_ITEM_ID
+
+
+class _FakeBlacklist:
+    def is_blacklisted(self, token):
+        return False
+
+
+class _FakeTokenService:
+    @staticmethod
+    def verify_token(token):
+        return {'user_id': 1, 'username': 'tester'}
+
+
+@pytest.fixture()
+def api(monkeypatch):
+    """绕过登录 / 权限查库，用 permitted 集合控制权限码。"""
+    monkeypatch.setattr(auth_mw, '_extract_token', lambda: 'test-token')
+    monkeypatch.setattr(auth_mw, 'token_blacklist_service', _FakeBlacklist())
+    monkeypatch.setattr(auth_mw, 'TokenService', _FakeTokenService)
+
+    permitted = set()
+    monkeypatch.setattr(
+        auth_mw, 'evaluate_code', lambda user, code: code in permitted)
+
+    def build(conn, allowed=(PERM_CONFIRM, PERM_REVERSE)):
+        permitted.clear()
+        permitted.update(allowed)
+        confirm_api.init_wms_task_confirm_data_source(MemDS(conn))
+        app = Flask(__name__)
+        app.config['TESTING'] = True
+        app.register_blueprint(confirm_api.wms_task_confirm_bp)
+        return app.test_client()
+
+    return build
+
+
+def _pending_confirm(client, task_id=TASK_ID, payload=None):
+    return client.post('/api/v1/tasks/%s/confirm' % task_id,
+                       json=payload or {})
+
+
+def _txn_count(conn):
+    return conn.execute(
+        'SELECT COUNT(*) FROM inventory_transactions').fetchone()[0]
+
+
+def test_api_1_move_confirm_done_with_pairs(api):
+    """API-1：移动类确认 → done，事务数 = 计划展开数（进出成对）。"""
+    conn = build_work_execution_db(planned=10.0)
+    client = api(conn)
+    resp = _pending_confirm(client, payload={
+        'client_token': 'api-1', 'lines': [{'seq': 1, 'qty': 10}]})
+    body = resp.get_json()
+    assert resp.status_code == 200, body
+    assert body['success'] is True
+    assert body['data']['task_status'] == 'done'
+    assert body['data']['confirmed_qty'] == 10
+    assert _txn_count(conn) == 2
+
+
+def test_api_2_replay_same_token_is_idempotent(api):
+    """API-2：同 token 重放 → idempotent_replay=true，事务数不变。"""
+    conn = build_work_execution_db(planned=10.0)
+    client = api(conn)
+    payload = {'client_token': 'api-2', 'lines': [{'seq': 1, 'qty': 10}]}
+    assert _pending_confirm(client, payload=payload).status_code == 200
+    count = _txn_count(conn)
+    replay = _pending_confirm(client, payload=payload).get_json()
+    assert replay['data']['idempotent_replay'] is True
+    assert replay['data']['transaction_ids'] == []
+    assert _txn_count(conn) == count
+
+
+def test_api_3_production_routed_to_reporting(api):
+    """API-3：生产工序任务分流到 report，产生 RCV_WO，不经通用确认。"""
+    conn = build_d_series_db()
+    add_production_task(conn)
+    ProductionReportingService(new_ds(conn)).create_production_task(
+        PROD_TASK_ID, WORK_OPERATION_ID, actor='tester')
+    client = api(conn)
+    resp = _pending_confirm(client, task_id=PROD_TASK_ID, payload={
+        'client_token': 'api-prod-1',
+        'org_id': ORG_ID,
+        'uom_id': UOM_ID,
+        'line_side_location_id': LOCATION_ID,
+        'consumed_batch_id': CONSUMED_BATCH_ID,
+        'lines': [{'output_line_id': OUTPUT_PRIMARY_ID, 'qty_good': 10,
+                   'location_id': LOCATION_ID}]})
+    body = resp.get_json()
+    assert resp.status_code == 200, body
+    receipts = [row for row in txn_rows(conn) if row['code'] == 'RCV_WO']
+    assert len(receipts) == 1 and receipts[0]['qty'] == 10.0
+
+
+def test_api_4_feature_disabled_returns_403(api):
+    """API-4：作业层特性关闭 → 403 TASK_FEATURE_DISABLED。"""
+    conn = build_work_execution_db(planned=10.0)
+    client = api(conn)
+    set_flag('ENABLE_WMS_WORK_EXECUTION', False)
+    try:
+        resp = _pending_confirm(client, payload={
+            'client_token': 'api-4', 'lines': [{'seq': 1, 'qty': 1}]})
+    finally:
+        set_flag('ENABLE_WMS_WORK_EXECUTION', True)
+    body = resp.get_json()
+    assert resp.status_code == 403, body
+    assert body['code'] == 'TASK_FEATURE_DISABLED'
+
+
+def test_api_5_without_confirm_permission_returns_403(api):
+    """API-5：无确认权限 → 403（权限入口 fail-closed）。"""
+    conn = build_work_execution_db(planned=10.0)
+    client = api(conn, allowed=())
+    resp = _pending_confirm(client, payload={
+        'client_token': 'api-5', 'lines': [{'seq': 1, 'qty': 1}]})
+    body = resp.get_json()
+    assert resp.status_code == 403, body
+    assert body['code'] == 'forbidden'
+    assert _txn_count(conn) == 0
+
+
+def test_api_6_invalid_exception_matrix_returns_422(api):
+    """API-6：异常载荷不在矩阵 → 422 TASK_EXCEPTION_MATRIX_INVALID。"""
+    conn = build_work_execution_db(planned=10.0)
+    client = api(conn)
+    resp = _pending_confirm(client, payload={
+        'client_token': 'api-6',
+        'lines': [{'seq': 1, 'qty': 10}],
+        'exception': {'type': 'damage', 'resolution': 'reallocate'}})
+    body = resp.get_json()
+    assert resp.status_code == 422, body
+    assert body['code'] == 'TASK_EXCEPTION_MATRIX_INVALID'
+    assert _txn_count(conn) == 0

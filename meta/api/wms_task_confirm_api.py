@@ -1,0 +1,171 @@
+# -*- coding: utf-8 -*-
+"""作业层任务确认 / 读数冲销 REST 蓝图（A15 §2 / §5）。
+
+路由::
+
+    POST /api/v1/tasks/<task_id>/confirm
+    POST /api/v1/tasks/<task_id>/measurements/<record_id>/reverse
+
+纪律（SOT-E32）:
+  · 入口层只做鉴权 + 结构校验 + 分流 + 错误映射 + 审计，零业务写入；
+    所有写库只能经 `WorkExecutionService` / `ProductionReportingService`。
+  · 分流按 `task_kind_profile` 配置（SOT-E14），不按 task_kind 硬编码。
+  · 响应只透传服务投影，不自行拼装数量/状态。
+"""
+from __future__ import annotations
+
+import logging
+from typing import Any, Dict, Optional
+
+from flask import Blueprint, request
+
+from meta.api._response_contract import error_response, ok
+from meta.services.auth_middleware import (
+    get_current_user, require_permission)
+from meta.services.inventory_guard_service import InventoryError
+from meta.services.production_reporting_service import ProductionReportingService
+from meta.services.work_execution_service import WorkExecutionService
+
+logger = logging.getLogger(__name__)
+
+wms_task_confirm_bp = Blueprint('wms_task_confirm', __name__)
+
+#: A15 未收口前的兜底权限码
+CONFIRM_PERMISSION = 'warehouse_task:confirm'
+REVERSE_PERMISSION = 'measurement_record:reverse'
+
+#: 业务错误码 → HTTP 状态（未列出的一律 422）
+_HTTP_STATUS = {
+    'TASK_QTY_EXCEEDED': 409,
+    'TASK_STATUS_INVALID': 409,
+    'TASK_BATCH_MISMATCH': 409,
+    'TASK_SERIAL_MISMATCH': 409,
+    'TASK_SERIAL_NOT_FOUND': 409,
+    'TASK_SERIAL_STATUS_INVALID': 409,
+    'TASK_SERIAL_LOCATION_MISMATCH': 409,
+    'TASK_HU_CONTENT_MISMATCH': 409,
+    'TASK_HU_CONTENT_UOM_MISMATCH': 409,
+    'TASK_EXCEPTION_OPEN': 409,
+    'PRODUCTION_OUTPUT_ALREADY_REPORTED': 409,
+    'MEASUREMENT_ALREADY_REVERSED': 409,
+    'MEASUREMENT_TASK_MISMATCH': 409,
+    'TASK_FEATURE_DISABLED': 403,
+    'TASK_ORG_FEATURE_DISABLED': 403,
+    'INV_POSTING_DISABLED': 403,
+    'TASK_USE_PRODUCTION_REPORTING': 409,
+    'TASK_NOT_FOUND': 404,
+    'MEASUREMENT_NOT_FOUND': 404,
+    'TASK_EXCEPTION_NOT_FOUND': 404,
+}
+
+_ds_override = None
+
+
+def init_wms_task_confirm_data_source(data_source=None):
+    """测试注入临时数据源；生产缺省懒取 meta 库。"""
+    global _ds_override
+    if data_source is not None:
+        _ds_override = data_source
+    return _ds_override
+
+
+def _data_source():
+    if _ds_override is not None:
+        return _ds_override
+    from meta.core.datasource import get_data_source
+    from meta.core.db_path import get_meta_db_path
+    return get_data_source('sqlite', database=get_meta_db_path())
+
+
+def _actor(user) -> Optional[str]:
+    from meta.core.actor_directory import canonical_actor_id
+    return canonical_actor_id(user) or None
+
+
+def _error(error: InventoryError):
+    status = _HTTP_STATUS.get(error.code, 422)
+    details = dict(error.details or {})
+    if error.code == 'TASK_USE_PRODUCTION_REPORTING':
+        details['hint'] = 'report'
+    return error_response(error.message, code=error.code, status=status,
+                          details=details or None)
+
+
+def _validate_confirm_payload(payload: Any) -> None:
+    """结构校验（不做业务校验；业务校验归服务）。"""
+    if not isinstance(payload, dict):
+        raise InventoryError('TASK_PAYLOAD_INVALID', '请求体必须为 JSON 对象')
+    if not str(payload.get('client_token') or '').strip():
+        raise InventoryError('TASK_TOKEN_REQUIRED', '确认缺少 client_token')
+    lines = payload.get('lines')
+    if not isinstance(lines, list) or not lines:
+        raise InventoryError('TASK_LINE_REQUIRED', '确认至少需要一行')
+
+
+def _use_production_reporting(profile: Dict[str, Any]) -> bool:
+    """生产工序任务分流（D2）：wo_pair 或 operation_qty 走报工服务。"""
+    return (profile.get('transaction_profile') or '') == 'wo_pair' \
+        or (profile.get('result_profile') or '') == 'operation_qty'
+
+
+@wms_task_confirm_bp.route('/api/v1/tasks/<task_id>/confirm',
+                           methods=['POST'])
+@require_permission(CONFIRM_PERMISSION)
+def confirm_task_route(task_id):
+    payload = request.get_json(silent=True)
+    try:
+        _validate_confirm_payload(payload)
+        ds = _data_source()
+        service = WorkExecutionService(ds)
+        task = service.load_task(task_id)
+        kind = task.get('task_kind')
+        if not kind:
+            raise InventoryError('TASK_NOT_WORK_TASK', '任务不是作业类任务',
+                                 {'task_id': task_id})
+        profile = service.profile_for(kind)
+        actor = _actor(get_current_user())
+        if _use_production_reporting(profile):
+            result = ProductionReportingService(ds).report(
+                task_id, payload, actor)
+        else:
+            result = service.confirm_task(task_id, payload, actor)
+    except InventoryError as error:
+        return _error(error)
+    data = dict(result or {})
+    data.setdefault('idempotent_replay', False)
+    return ok(data)
+
+
+@wms_task_confirm_bp.route(
+    '/api/v1/tasks/<task_id>/measurements/<record_id>/reverse',
+    methods=['POST'])
+@require_permission(REVERSE_PERMISSION)
+def reverse_measurement_route(task_id, record_id):
+    payload = request.get_json(silent=True) or {}
+    try:
+        result = WorkExecutionService(_data_source()).reverse_measurement(
+            task_id, record_id, payload, _actor(get_current_user()))
+    except InventoryError as error:
+        return _error(error)
+    return ok(result)
+
+
+@wms_task_confirm_bp.route(
+    '/api/v1/tasks/<task_id>/exceptions/<exception_id>/escalate',
+    methods=['POST'])
+@require_permission(CONFIRM_PERMISSION)
+def escalate_exception_route(task_id, exception_id):
+    payload = request.get_json(silent=True) or {}
+    try:
+        ds = _data_source()
+        if not ds.query(
+                'SELECT 1 FROM task_exceptions WHERE id = ? AND task_id = ?',
+                [exception_id, task_id]):
+            raise InventoryError(
+                'TASK_EXCEPTION_NOT_FOUND', '异常不存在或不属于该任务',
+                {'task_id': task_id, 'exception_id': exception_id})
+        result = WorkExecutionService(ds).escalate_exception(
+            exception_id, payload, _actor(get_current_user()))
+    except InventoryError as error:
+        return _error(error)
+    return ok(result)

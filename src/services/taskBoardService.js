@@ -49,4 +49,44 @@ export function normalizeBoardResponse(res) {
   }
 }
 
-export default { fetchTaskBoard, normalizeBoardResponse }
+/**
+ * 确认一次作业执行（服务端按 task_kind_profile 分流报工 / 通用确认）。
+ * 幂等：payload.client_token 由调用方生成并持久化，重试复用原 token。
+ * @param {string} taskId
+ * @param {{client_token:string, lines:Array, exception?:object,
+ *          measurements?:Array, transaction_date?:string}} payload
+ */
+export function confirmTask(taskId, payload) {
+  return apiV1.post(`/tasks/${encodeURIComponent(taskId)}/confirm`, payload)
+}
+
+/**
+ * 冲销单条采集读数（反向行是权威，0 库存事务）。
+ * @param {string} taskId
+ * @param {number|string} recordId
+ * @param {{reason?:string}} payload
+ */
+export function reverseMeasurement(taskId, recordId, payload) {
+  return apiV1.post(
+    `/tasks/${encodeURIComponent(taskId)}/measurements/${encodeURIComponent(recordId)}/reverse`,
+    payload || {}
+  )
+}
+
+/**
+ * 升级已落库的 open 异常为案（重复调用复用同案）。
+ * @param {string} taskId
+ * @param {number|string} exceptionId
+ * @param {{case_id?:number|string, reason?:string}} payload
+ */
+export function escalateException(taskId, exceptionId, payload) {
+  return apiV1.post(
+    `/tasks/${encodeURIComponent(taskId)}/exceptions/${encodeURIComponent(exceptionId)}/escalate`,
+    payload || {}
+  )
+}
+
+export default {
+  fetchTaskBoard, normalizeBoardResponse,
+  confirmTask, reverseMeasurement, escalateException
+}
