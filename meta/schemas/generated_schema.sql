@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-11-27 10:39:02.073730
+-- 生成时间: 2026-11-27 11:13:30.289448
 
 -- 地址: 结构化地址库（支持对象）：国家 / 省 / 市 / 区 / 街道 / 门牌 / 邮编分列 + 格式化全文；只被引用，不承载用途 / 角色
 CREATE TABLE IF NOT EXISTS addresses (
@@ -6798,7 +6798,7 @@ CREATE TABLE IF NOT EXISTS waves (
     closed_at DATETIME,
     org_id INTEGER NOT NULL,
     wave_template_id INTEGER,
-    allocation_mode VARCHAR(20) NOT NULL DEFAULT 'fefo' CHECK (allocation_mode IN ('fefo', 'fifo', 'lifo')),
+    allocation_mode VARCHAR(20) NOT NULL DEFAULT 'fefo' CHECK (allocation_mode IN ('fefo', 'fifo', 'lifo', 'lefo', 'qty_desc', 'qty_asc', 'location_seq')),
     is_prefer_full_hu INTEGER NOT NULL DEFAULT 0,
     is_clear_location INTEGER NOT NULL DEFAULT 0,
     min_remaining_shelf_life_days INTEGER,
@@ -6835,7 +6835,7 @@ CREATE TABLE IF NOT EXISTS wave_templates (
     org_id INTEGER NOT NULL,
     status VARCHAR(20) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'active', 'inactive')),
     selection_rule_json TEXT,
-    allocation_mode VARCHAR(20) NOT NULL DEFAULT 'fefo' CHECK (allocation_mode IN ('fefo', 'fifo', 'lifo')),
+    allocation_mode VARCHAR(20) NOT NULL DEFAULT 'fefo' CHECK (allocation_mode IN ('fefo', 'fifo', 'lifo', 'lefo', 'qty_desc', 'qty_asc', 'location_seq')),
     is_prefer_full_hu INTEGER NOT NULL DEFAULT 0,
     is_clear_location INTEGER NOT NULL DEFAULT 0,
     min_remaining_shelf_life_days INTEGER,

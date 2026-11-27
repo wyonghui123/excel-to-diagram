@@ -15,7 +15,7 @@
   · 选货策略（研究 §2.3）：内建 `fefo / fifo / lifo`，不建策略表。
 """
 import uuid
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from typing import Any, Dict, List, Optional
 
 from meta.services.inventory_guard_service import InventoryError
@@ -29,7 +29,10 @@ TASK_KIND_PICK = 'wms_pick'
 TASK_TYPE = 'story'
 DEMAND_WAVE_LINE = 'wave_line'
 ALLOCATABLE_STATUSES = ('released', 'in_progress')
-POLICIES = ('fefo', 'fifo', 'lifo')
+POLICIES = ('fefo', 'fifo', 'lifo', 'lefo', 'qty_desc', 'qty_asc',
+            'location_seq')
+#: 数量优先策略（其主排序即数量，不再叠加 prefer_full_hu / clear_location）
+QTY_POLICIES = ('qty_desc', 'qty_asc')
 DEFAULT_POLICY = 'fefo'
 #: 计入「已分配」的预留状态（cancelled / expired 不占需求）
 OCCUPYING_STATUSES = ('open', 'partially_fulfilled', 'fulfilled', 'closed')
@@ -43,6 +46,9 @@ WAVE_ITEM_UOM_MISSING = 'WAVE_ITEM_UOM_MISSING'
 WAVE_POLICY_INVALID = 'WAVE_POLICY_INVALID'
 #: P3-3：批次管理物料的候选余额无批且选批失败
 WAVE_BATCH_ALLOCATION_FAILED = 'WAVE_BATCH_ALLOCATION_FAILED'
+#: P3-A：缺口原因——保质期窗口过滤掉全部候选 / 无可拣余额
+WAVE_SHELF_LIFE_FILTERED = 'WAVE_SHELF_LIFE_FILTERED'
+WAVE_NO_AVAILABLE_BALANCE = 'WAVE_NO_AVAILABLE_BALANCE'
 
 
 def _now() -> str:
@@ -100,6 +106,8 @@ class WaveAllocationService:
         # [P2] 分配修饰符快照：整托优先（大数量优先）/ 清空库位优先
         prefer_full_hu = bool(wave.get('is_prefer_full_hu'))
         clear_location = bool(wave.get('is_clear_location'))
+        # [P3-A] 保质期窗口快照：候选批次剩余保质期下限（天），0/空不过滤
+        min_shelf_life_days = _to_int(wave.get('min_remaining_shelf_life_days'))
         org_id = _to_int(wave.get('org_id'))
         if not org_id:
             raise InventoryError(
@@ -119,7 +127,8 @@ class WaveAllocationService:
             for line in self._load_lines(wave.get('id')):
                 results.append(self._allocate_line(
                     wave, line, org_id, to_location_id, policy,
-                    prefer_full_hu, clear_location, actor))
+                    prefer_full_hu, clear_location, min_shelf_life_days,
+                    actor))
 
         created_tasks = sum(item['created_tasks'] for item in results)
         allocated = round(sum(item['allocated_now'] for item in results), 6)
@@ -139,6 +148,7 @@ class WaveAllocationService:
     def _allocate_line(self, wave: Dict[str, Any], line: Dict[str, Any],
                        org_id: int, to_location_id: int, policy: str,
                        prefer_full_hu: bool, clear_location: bool,
+                       min_shelf_life_days: int,
                        actor: Optional[str]) -> Dict[str, Any]:
         line_id = _to_int(line.get('id'))
         requested = _num(line.get('qty_requested'))
@@ -167,8 +177,10 @@ class WaveAllocationService:
                 {'wave_line_id': line_id, 'item_id': item_id})
 
         allocated_now = 0.0
-        for candidate in self._candidate_balances(
-                org_id, item_id, policy, prefer_full_hu, clear_location):
+        candidates = self._candidate_balances(
+            org_id, item_id, policy, prefer_full_hu, clear_location,
+            min_shelf_life_days)
+        for candidate in candidates:
             if remaining <= 1e-9:
                 break
             available = (_num(candidate.get('qty_on_hand'))
@@ -229,7 +241,23 @@ class WaveAllocationService:
         summary['allocated_total'] = round(allocated_total, 6)
         summary['allocated_now'] = round(allocated_now, 6)
         summary['shortage'] = round(max(remaining, 0.0), 6)
+        if summary['shortage'] > 1e-9 and summary['allocated_now'] <= 1e-9:
+            summary['shortage_reason'] = self._shortage_reason(
+                org_id, item_id, policy, prefer_full_hu, clear_location,
+                min_shelf_life_days, candidates)
         return summary
+
+    def _shortage_reason(self, org_id: int, item_id: int, policy: str,
+                         prefer_full_hu: bool, clear_location: bool,
+                         min_shelf_life_days: int,
+                         candidates: List[Dict[str, Any]]) -> str:
+        """缺口原因：保质期窗口过滤全部候选 / 无可拣余额。"""
+        if min_shelf_life_days and not candidates:
+            unfiltered = self._candidate_balances(
+                org_id, item_id, policy, prefer_full_hu, clear_location)
+            if unfiltered:
+                return WAVE_SHELF_LIFE_FILTERED
+        return WAVE_NO_AVAILABLE_BALANCE
 
     # ------------------------------------------------------------------
     # 任务
@@ -309,12 +337,14 @@ class WaveAllocationService:
     # ------------------------------------------------------------------
     def _candidate_balances(self, org_id: int, item_id: int,
                             policy: str, prefer_full_hu: bool = False,
-                            clear_location: bool = False
+                            clear_location: bool = False,
+                            min_shelf_life_days: int = 0
                             ) -> List[Dict[str, Any]]:
         """按策略取可拣余额；只读，不写。
 
         候选集过滤口径统一：质量状态 / 段 / 批次生命周期 / 批次归属走
         `pickable_balance_predicate`（stock_status_policy 唯一入口）。
+        保质期窗口（P3-A）：`expiry_date` 早于 today+N 或为 NULL 的批次剔除。
         """
         select = ['b.location_id', 'b.batch_id', 'b.stock_status',
                   'b.qty_on_hand', 'b.qty_reserved']
@@ -328,19 +358,28 @@ class WaveAllocationService:
                                         'first_received_date')
         if has_received:
             select.append('b.first_received_date')
+        has_location_join = False
         if self._has_table('location_classes') \
                 and self._has_column('locations', 'location_class_id'):
+            has_location_join = True
             joins.append('LEFT JOIN locations l ON l.id = b.location_id')
             joins.append('LEFT JOIN location_classes lc '
                          'ON lc.id = l.location_class_id')
             if self._has_column('location_classes', 'is_pickable'):
                 where.append('(lc.id IS NULL OR lc.is_pickable = 1)')
 
-        # 排序：物料级策略 sort 覆盖波次级默认（否则回退 fefo/fifo/lifo）
+        cutoff = self._shelf_life_cutoff(min_shelf_life_days)
+        if cutoff:
+            where.append('bt.expiry_date IS NOT NULL')
+            where.append('date(bt.expiry_date) >= date(?)')
+            params.append(cutoff)
+
+        # 排序：物料级策略 sort 覆盖波次级默认（否则回退策略枚举）
         sort_spec = self._resolve_sort(item_id, org_id)
         order = self._order_clause(policy, has_received,
                                    prefer_full_hu, clear_location,
-                                   sort_spec=sort_spec)
+                                   sort_spec=sort_spec,
+                                   has_location_join=has_location_join)
         sql = ('SELECT %s FROM inventory_balances b %s WHERE %s ORDER BY %s'
                % (', '.join(select), ' '.join(joins), ' AND '.join(where),
                   order))
@@ -371,33 +410,55 @@ class WaveAllocationService:
     def _order_clause(policy: str, has_received: bool,
                       prefer_full_hu: bool = False,
                       clear_location: bool = False,
-                      sort_spec: Optional[List[Dict[str, Any]]] = None) -> str:
+                      sort_spec: Optional[List[Dict[str, Any]]] = None,
+                      has_location_join: bool = False) -> str:
         tail = 'b.location_id, b.batch_id'
+        expiry_null = 'CASE WHEN bt.expiry_date IS NULL THEN 1 ELSE 0 END'
+        available = '(b.qty_on_hand - b.qty_reserved)'
         if sort_spec:
             # 物料级覆盖：主排序键 = 物料级 DSL sort（batches 列）
             primary = WaveAllocationService._dsl_order(sort_spec)
-        else:
-            expiry_null = 'CASE WHEN bt.expiry_date IS NULL THEN 1 ELSE 0 END'
-            received_null = ('CASE WHEN b.first_received_date IS NULL '
-                             'THEN 1 ELSE 0 END')
-            if policy == 'fifo' and has_received:
+        elif policy == 'lefo':
+            primary = '%s, bt.expiry_date DESC' % expiry_null
+        elif policy == 'qty_desc':
+            primary = '%s DESC, %s' % (available, expiry_null)
+        elif policy == 'qty_asc':
+            primary = '%s ASC, %s' % (available, expiry_null)
+        elif policy == 'location_seq':
+            primary = ('COALESCE(l.pick_sequence, 999999)'
+                       if has_location_join else 'b.location_id')
+        elif policy in ('fifo', 'lifo') and has_received:
+            if policy == 'fifo':
                 primary = '%s, b.first_received_date, %s, bt.expiry_date' % (
-                    received_null, expiry_null)
-            elif policy == 'lifo' and has_received:
-                primary = '%s, b.first_received_date DESC' % received_null
-            elif has_received:
-                primary = '%s, bt.expiry_date, %s, b.first_received_date' % (
-                    expiry_null, received_null)
+                    'CASE WHEN b.first_received_date IS NULL '
+                    'THEN 1 ELSE 0 END', expiry_null)
             else:
-                primary = '%s, bt.expiry_date' % expiry_null
+                primary = ('CASE WHEN b.first_received_date IS NULL '
+                           'THEN 1 ELSE 0 END, b.first_received_date DESC')
+        elif has_received:
+            primary = '%s, bt.expiry_date, %s, b.first_received_date' % (
+                expiry_null,
+                'CASE WHEN b.first_received_date IS NULL THEN 1 ELSE 0 END')
+        else:
+            primary = '%s, bt.expiry_date' % expiry_null
 
         # 分配修饰符（主排序后的 tie-breaker；prefer_full_hu 取大，clear_location 取小）
+        # 数量优先策略的主排序已是数量，不叠加修饰符。
         modifier = ''
-        if prefer_full_hu:
-            modifier = ', (b.qty_on_hand - b.qty_reserved) DESC'
-        elif clear_location:
-            modifier = ', (b.qty_on_hand - b.qty_reserved) ASC'
+        if policy not in QTY_POLICIES:
+            if prefer_full_hu:
+                modifier = ', (b.qty_on_hand - b.qty_reserved) DESC'
+            elif clear_location:
+                modifier = ', (b.qty_on_hand - b.qty_reserved) ASC'
         return '%s%s, %s' % (primary, modifier, tail)
+
+    @staticmethod
+    def _shelf_life_cutoff(days: Any) -> Optional[str]:
+        """剩余保质期下限 → 到期日下界（YYYY-MM-DD）；0/空返回 None。"""
+        value = _to_int(days)
+        if value <= 0:
+            return None
+        return (date.today() + timedelta(days=value)).strftime('%Y-%m-%d')
 
     # ------------------------------------------------------------------
     # 读取 / 工具

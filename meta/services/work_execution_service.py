@@ -32,8 +32,13 @@ from typing import Any, Dict, Iterable, List, Optional
 
 from meta.core.feature_flags import is_enabled
 from meta.services.handling_unit_service import HandlingUnitService
+from meta.services.change_notification_service import (
+    ChangeEventRequest,
+    ChangeNotificationService,
+)
 from meta.services.inventory_guard_service import InventoryError
 from meta.services.inventory_posting_service import InventoryPostingService
+from meta.services.notification_task_bridge import NotificationTaskBridge
 import meta.services.status_reducers  # noqa: F401 - 触发状态投影注册
 from meta.services.operation_status_projection import operation_ids_for_row
 from meta.core.status_projection import apply_projection
@@ -138,10 +143,11 @@ class WorkExecutionService:
         if str(exception.get('resolution') or '') == 'escalate_case' \
                 and _blank(exception.get('case_id')):
             case_no = self._next_exception_case_no()
+        summary = None
         try:
             with self.ds.transaction():
-                return self._confirm_task(task_id, payload, actor,
-                                          case_no=case_no)
+                summary = self._confirm_task(task_id, payload, actor,
+                                             case_no=case_no)
         except sqlite3.IntegrityError as exc:
             # 并发重复确认：过账唯一键 uq_inv_tx_source_line 兜底（§4）。
             # 首个事务已提交则按幂等返回首次投影；否则原样抛出。
@@ -155,6 +161,47 @@ class WorkExecutionService:
                     '同一测点同一观测时间已有读数，请确认是否重复提交',
                     {'task_id': task_id, 'constraint': 'uk_mr_obs'}) from exc
             raise
+        # B5：作业层事件广播（事务外，旁路投影，失败不阻断确认）
+        self._publish_execution_events(
+            task_id, summary, str(payload.get('client_token') or '').strip())
+        return summary
+
+    def _publish_execution_events(self, task_id: Any,
+                                  summary: Dict[str, Any],
+                                  event_key: str = '') -> None:
+        """发布作业层 WS 事件：任务状态变更 + 异常创建。
+
+        复用消息中心 `change_events → WebSocket` 流水线；事件是旁路投影，
+        任何失败只记日志，不影响确认结果。
+        """
+        if not summary:
+            return
+        try:
+            status = summary.get('task_status')
+            previous = summary.get('previous_status')
+            if status and status != previous:
+                NotificationTaskBridge(self.ds).publish_task_event(
+                    task_id, 'state_changed',
+                    payload={'status': status,
+                             'previous_status': previous,
+                             'confirmed_qty': summary.get('confirmed_qty')},
+                    changed_fields=['status'],
+                    idempotency_key='work_execution:%s:%s:%s'
+                    % (task_id, status, event_key))
+            for exception_id in summary.get('exception_ids') or []:
+                ChangeNotificationService(self.ds).publish_event(
+                    ChangeEventRequest(
+                        object_type='task_exception',
+                        object_id=int(exception_id),
+                        event_type='created',
+                        force=True,
+                        payload={'task_id': task_id,
+                                 'exception_id': exception_id},
+                        idempotency_key='task_exception:%s:created'
+                        % exception_id))
+        except Exception:  # noqa: BLE001 - 事件旁路，不得阻断确认
+            logger.warning('作业层事件广播失败 task=%s', task_id,
+                           exc_info=True)
 
     def _confirm_task(self, task_id: Any,
                       payload: Optional[Dict[str, Any]],
@@ -265,6 +312,7 @@ class WorkExecutionService:
 
         return {
             'task_status': status,
+            'previous_status': prior_status,
             'confirmed_qty': confirmed,
             'remaining_qty': (None if planned is None
                               else max(planned - confirmed, 0.0)),

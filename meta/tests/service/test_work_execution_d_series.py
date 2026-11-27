@@ -8,7 +8,10 @@
 用例：
   D5 资产作业 2 例 · D3 上门服务 2 例 · D4 采集/检验 3 例
   D1 生产任务 3 例 · D2 生产报工 4 例 · D6 任务依赖 2 例 · wo_pair 守卫 1 例
+  B5 作业层事件广播 1 例
 """
+import json
+
 import pytest
 
 from meta.services.asset_task_service import AssetTaskService
@@ -27,7 +30,7 @@ from meta.tests.shared.work_execution_d_fixtures import (
     WORK_ORDER_ID, add_asset_task, add_collection_task, add_confirmed_move_task,
     add_dependency_tasks, add_inspection_task, add_process_instruction,
     add_production_task, add_service_task, add_storage_location,
-    batch_policy_of_definition, build_d_series_db, detach_definition_operation,
+    balance_rows, batch_policy_of_definition, build_d_series_db, detach_definition_operation,
     equipment_state, latest_measurement, measurement_count,
     measurement_rows, new_ds, open_task_exception, operation_qty_confirmed,
     output_rows, production_header, reverse_measurement, serial_txn_rows,
@@ -131,9 +134,17 @@ def test_d4_data_collection_requires_measurement():
 
 
 def test_d4_inspection_status_pair_unchanged():
-    """D4 回归：检验改库存状态仍写 STS_OUT / STS_IN 对。"""
+    """D4 回归：检验改库存状态仍写 STS_OUT / STS_IN 对。
+
+    AC-07：余额按 stock_status 投影——源状态减、目标状态增、总量不变。
+    """
     conn = build_d_series_db()
     add_inspection_task(conn)
+    before = balance_rows(conn)
+    assert len(before) == 1
+    assert before[0]['stock_status'] == 'unrestricted'
+    assert before[0]['qty_on_hand'] == pytest.approx(1000.0)
+
     result = _service_confirm(
         new_ds(conn), 't-insp-0001', 'insp-1',
         [{'seq': 1, 'item_id': ITEM_ID, 'qty': 5,
@@ -141,6 +152,36 @@ def test_d4_inspection_status_pair_unchanged():
         from_stock_status='unrestricted', to_stock_status='blocked')
     assert result['task_status'] == 'done'
     assert [row['code'] for row in txn_rows(conn)] == ['STS_OUT', 'STS_IN']
+
+    after = {row['stock_status']: row['qty_on_hand']
+             for row in balance_rows(conn)}
+    assert after['unrestricted'] == pytest.approx(995.0)
+    assert after['blocked'] == pytest.approx(5.0)
+    assert sum(after.values()) == pytest.approx(1000.0)
+
+
+def test_confirm_publishes_execution_events():
+    """B5：确认后广播任务状态变更 + 异常创建（change_events 旁路）。"""
+    conn = build_d_series_db()
+    add_inspection_task(conn)
+    result = _service_confirm(
+        new_ds(conn), 't-insp-0001', 'insp-evt',
+        [{'seq': 1, 'item_id': ITEM_ID, 'qty': 5,
+          'location_id': LOCATION_ID, 'uom_id': UOM_ID, 'batch_id': BATCH_ID}],
+        from_stock_status='unrestricted', to_stock_status='blocked',
+        exception={'type': 'qty_mismatch', 'resolution': 'manual_review'})
+    assert result['task_status'] == 'blocked'
+    assert len(result['exception_ids']) == 1
+
+    rows = conn.execute(
+        'SELECT object_type, event_type, payload FROM change_events '
+        'ORDER BY id').fetchall()
+    assert [(row[0], row[1]) for row in rows] == [
+        ('task', 'state_changed'), ('task_exception', 'created')]
+    task_payload = json.loads(rows[0][2])
+    assert task_payload['previous_status'] == 'ready'
+    assert task_payload['status'] == 'blocked'
+    assert json.loads(rows[1][2])['exception_id'] == result['exception_ids'][0]
 
 
 # ----------------------------------------------------------------------

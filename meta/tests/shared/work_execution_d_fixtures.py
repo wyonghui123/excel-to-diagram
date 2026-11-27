@@ -49,6 +49,7 @@ TABLES = (
     'work_definition_operation_outputs', 'work_definition_item_requirements',
     'measurement_records', 'serial_numbers', 'serial_transactions',
     'task_exceptions', 'location_classes', 'process_instructions',
+    'change_events',
 )
 
 #: (kind, label, category, is_wt, transaction_profile, stock_mode,
@@ -70,6 +71,7 @@ def build_d_series_db(batch_policy='own_each'):
     set_flag('ENABLE_WMS_WORK_EXECUTION', True)
     conn = build_db()
     create_tables(conn, list(TABLES))
+    _ensure_change_event_columns(conn)
     seed(conn)
     _add_locations(conn)
     _add_items(conn)
@@ -122,6 +124,17 @@ def add_storage_location(conn, location_id=STORAGE_LOCATION_ID):
 def _has_column(conn, table, column):
     return any(row[1] == column for row in conn.execute(
         'PRAGMA table_info(%s)' % table))
+
+
+def _ensure_change_event_columns(conn):
+    """补 change_events 的 status_reason / idempotency_key。
+
+    两列由迁移新增，yaml→生成的 schema 快照尚未收录；事件广播用例需要。
+    """
+    for column in ('status_reason', 'idempotency_key'):
+        if not _has_column(conn, 'change_events', column):
+            conn.execute(
+                'ALTER TABLE change_events ADD COLUMN %s TEXT' % column)
 
 
 def _add_items(conn):
@@ -476,6 +489,16 @@ def txn_rows(conn):
 
 def txn_count(conn):
     return conn.execute('SELECT COUNT(*) FROM inventory_transactions').fetchone()[0]
+
+
+def balance_rows(conn, item_id=ITEM_ID, location_id=LOCATION_ID):
+    """按 stock_status 读余额投影（AC-07：状态转移后按状态维度记账）。"""
+    rows = conn.execute(
+        'SELECT stock_status, qty_on_hand, qty_reserved, batch_id '
+        'FROM inventory_balances WHERE item_id = ? AND location_id = ? '
+        'ORDER BY stock_status', [item_id, location_id]).fetchall()
+    return [{'stock_status': r[0], 'qty_on_hand': r[1],
+             'qty_reserved': r[2], 'batch_id': r[3]} for r in rows]
 
 
 def serial_txn_rows(conn):

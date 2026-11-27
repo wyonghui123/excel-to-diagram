@@ -205,7 +205,7 @@ fields:
     required: true
     default: fefo
     max_length: 20
-    description: 排序快照（= Fusion Allocation Method / B1 policy）fefo/fifo/lifo
+    description: 排序快照（= Fusion Allocation Method / B1 policy）fefo/fifo/lifo/lefo/qty_desc/qty_asc/location_seq
     enum_values:
       - value: fefo
         label: 先到期先出
@@ -214,6 +214,14 @@ fields:
         label: 先进先出
       - value: lifo
         label: 后进先出
+      - value: lefo
+        label: 后到期先出
+      - value: qty_desc
+        label: 可用量优先（大→小）
+      - value: qty_asc
+        label: 可用量优先（小→大）
+      - value: location_seq
+        label: 库位拣货顺序
     value_help:
       source:
         type: enum

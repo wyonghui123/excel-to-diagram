@@ -20,7 +20,9 @@ from meta.tests.shared.batch_allocation_fixtures import (
 from meta.tests.shared.work_execution_fixtures import (
     BATCH_EARLY_ID, NON_PICK_LOCATION_ID, SECOND_PICK_LOCATION_ID,
     STAGING_LOCATION_ID, WAVE_ID, WAVE_LINE_ID, add_wave_line,
-    build_wave_allocation_db, set_wave_allocation_mode)
+    build_wave_allocation_db, set_batch_expiry_days,
+    set_location_pick_sequence, set_wave_allocation_mode,
+    set_wave_shelf_life_days)
 
 
 def _setup(requested=12.0, status='released'):
@@ -269,3 +271,87 @@ def test_wv_order_clause_modifier_with_sort_spec():
         'fefo', True, prefer_full_hu=True, sort_spec=sort)
     assert 'bt.expiry_date ASC' in sql
     assert '(b.qty_on_hand - b.qty_reserved) DESC' in sql
+
+
+# ----------------------------------------------------------------------
+# P3-A：保质期窗口 + 策略枚举扩展（lefo / qty_* / location_seq）
+# ----------------------------------------------------------------------
+def _shift_expiry(conn, batch_id, days):
+    return set_batch_expiry_days(conn, batch_id, days)
+
+
+def test_shelf_life_window_filters_candidates():
+    """14. 保质期窗口：剩余保质期不足 today+N 的批次不参与分配。"""
+    conn, ds = _setup(requested=12.0)
+    _shift_expiry(conn, BATCH_ID, 10)
+    _shift_expiry(conn, BATCH_EARLY_ID, 2)
+    set_wave_shelf_life_days(conn, 5)
+
+    result = _allocate(ds)
+    assert result['allocated_qty'] == pytest.approx(12.0)
+    rows = _tasks(conn)
+    assert len(rows) == 1
+    assert (rows[0][1], rows[0][5], rows[0][4]) == (
+        LOCATION_ID, BATCH_ID, pytest.approx(12.0))
+    assert all(row[5] != BATCH_EARLY_ID for row in rows)
+
+
+def test_shelf_life_window_all_filtered_reports_reason():
+    """15. 窗口过滤掉全部候选：缺口给出明确原因，不建任务。"""
+    conn, ds = _setup(requested=12.0)
+    _shift_expiry(conn, BATCH_ID, 1)
+    _shift_expiry(conn, BATCH_EARLY_ID, 1)
+    set_wave_shelf_life_days(conn, 30)
+
+    result = _allocate(ds)
+    line = result['lines'][0]
+    assert result['allocated_qty'] == pytest.approx(0.0)
+    assert line['shortage'] == pytest.approx(12.0)
+    assert line['shortage_reason'] == 'WAVE_SHELF_LIFE_FILTERED'
+    assert len(_tasks(conn)) == 0
+    assert len(_reservations(conn)) == 0
+
+
+def test_lefo_allocates_latest_expiry_first():
+    """16. LEFO：后到期批次先分（库位7/批次11 一次分满 12）。"""
+    conn, ds = _setup(requested=12.0)
+    set_wave_allocation_mode(conn, 'lefo')
+    _allocate(ds)
+    rows = _tasks(conn)
+    assert len(rows) == 1
+    assert (rows[0][1], rows[0][5], rows[0][4]) == (
+        LOCATION_ID, BATCH_ID, pytest.approx(12.0))
+
+
+def test_qty_desc_prefers_largest_balance():
+    """17. qty_desc：可用量大的余额先分（库位7 的 20 件先分 12）。"""
+    conn, ds = _setup(requested=12.0)
+    set_wave_allocation_mode(conn, 'qty_desc')
+    _allocate(ds)
+    rows = _tasks(conn)
+    assert len(rows) == 1
+    assert (rows[0][1], rows[0][4]) == (LOCATION_ID, pytest.approx(12.0))
+
+
+def test_location_seq_orders_by_pick_sequence():
+    """18. location_seq：按库位拣货顺序（pick_sequence）从小到大取货。"""
+    conn, ds = _setup(requested=4.0)
+    set_location_pick_sequence(conn, LOCATION_ID, 10)
+    set_location_pick_sequence(conn, SECOND_PICK_LOCATION_ID, 30)
+    set_wave_allocation_mode(conn, 'location_seq')
+    _allocate(ds)
+    rows = _tasks(conn)
+    assert len(rows) == 1
+    assert (rows[0][1], rows[0][4]) == (LOCATION_ID, pytest.approx(4.0))
+
+
+def test_order_clause_new_policies():
+    """19. 新策略 ORDER BY 口径：lefo 到期倒序、qty_asc 可用量升序。"""
+    sql = WaveAllocationService._order_clause('lefo', True)
+    assert 'CASE WHEN bt.expiry_date IS NULL THEN 1 ELSE 0 END' in sql
+    assert 'bt.expiry_date DESC' in sql
+    sql = WaveAllocationService._order_clause('qty_asc', True)
+    assert '(b.qty_on_hand - b.qty_reserved) ASC' in sql
+    # 数量优先策略不叠加 prefer_full_hu 修饰符
+    assert WaveAllocationService._order_clause(
+        'qty_desc', True, prefer_full_hu=True).count('qty_on_hand') == 1

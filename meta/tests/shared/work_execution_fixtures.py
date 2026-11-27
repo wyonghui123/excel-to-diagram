@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import json
+from datetime import date, timedelta
 
 from meta.core.feature_flags import set_flag
 from meta.tests.inventory_test_doubles import (
@@ -444,6 +445,33 @@ def set_wave_allocation_mode(conn, mode, wave_id=WAVE_ID):
                  [mode, wave_id])
     conn.commit()
     return mode
+
+
+def set_wave_shelf_life_days(conn, days, wave_id=WAVE_ID):
+    """设置波次剩余保质期下限（min_remaining_shelf_life_days，0=不过滤）。"""
+    conn.execute(
+        'UPDATE waves SET min_remaining_shelf_life_days = ? WHERE id = ?',
+        [days, wave_id])
+    conn.commit()
+    return days
+
+
+def set_batch_expiry_days(conn, batch_id, days_from_today):
+    """把批次到期日改为 today+N（保质期窗口用例需相对当天，避免写死日期）。"""
+    expiry = (date.today() + timedelta(days=days_from_today)).strftime(
+        '%Y-%m-%d')
+    conn.execute('UPDATE batches SET expiry_date = ? WHERE id = ?',
+                 [expiry, batch_id])
+    conn.commit()
+    return expiry
+
+
+def set_location_pick_sequence(conn, location_id, sequence):
+    """设置库位拣货顺序（location_seq 策略用例）。"""
+    conn.execute('UPDATE locations SET pick_sequence = ? WHERE id = ?',
+                 [sequence, location_id])
+    conn.commit()
+    return sequence
 
 
 WAVE_TEMPLATE_ID = 8501
