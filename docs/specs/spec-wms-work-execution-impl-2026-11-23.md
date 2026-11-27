@@ -54,6 +54,9 @@
 | SOT-E26 | 包装层级（P2） | `pack_spec_line`（主数据：层级×数量×容器） | `item_uom_conversions` 只做交易单位换算 | 用 UOM 换算替代装箱层级，或反之 | 同一"几件一箱"不得双源 |
 | SOT-E27 | 幂等键分层 | `task.origin_key`（创建）/ `client_token`（确认）/ `source_event_key`（过账） | 无 | 三层互相替代 | 各自唯一，不复用 |
 | SOT-E28 | 交接历史快照 | `transport_handover.actual_*_id` | 车牌/司机姓名/封条号快照仅供展示 | 用快照反查资源或对账 | 快照不参与关联 |
+| SOT-E29 | 工艺参数规格（P2） | `process_instruction`（`direction='collect'`，按 `parameter_code` 定位） | 报工时把 `spec_min/max` 快照进 `measurement_record` | 在 `measuring_point` / `inspection_characteristic` 另立一套工艺规格 | 同一参数编码单源；规格快照只读 |
+| SOT-E30 | 工艺参数采集值（P2） | `measurement_record`（`subject_type='WORK_ORDER'`、`source='WORK_ORDER'`、`source_ref='work_order_operation:<id>'`） | 无 | 在任务/报工表另存参数值 | 回链报工操作；撤销走 `is_reversed` |
+| SOT-E31 | 参数合规判定（P2） | 读时派生（`value_num` 对比快照 `spec_min/max`） | 无 | 落 `in_range` 列或让任务复制结论 | 冲销行不参与派生 |
 
 ---
 
