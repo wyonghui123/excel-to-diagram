@@ -7,5 +7,6 @@ from meta.services.import_export.export_hierarchy_mixin import ExportHierarchyMi
 from meta.services.import_export.export_association_mixin import ExportAssociationMixin
 from meta.services.import_export.hierarchy_enrichment_mixin import HierarchyEnrichmentMixin
 from meta.services.import_export.import_sheet_mixin import ImportSheetMixin
+from meta.services.import_export.import_validation_mixin import ImportValidationMixin
 
-__all__ = ['ImportLookupMixin', 'SheetWriterMixin', 'ExportHeadersMixin', 'ExportHierarchyMixin', 'ExportAssociationMixin', 'HierarchyEnrichmentMixin', 'ImportSheetMixin']
+__all__ = ['ImportLookupMixin', 'SheetWriterMixin', 'ExportHeadersMixin', 'ExportHierarchyMixin', 'ExportAssociationMixin', 'HierarchyEnrichmentMixin', 'ImportSheetMixin', 'ImportValidationMixin']
