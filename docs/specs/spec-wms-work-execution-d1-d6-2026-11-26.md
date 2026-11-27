@@ -441,5 +441,75 @@ P3 **无 DDL**：不改 `generated_schema.sql` / `.schema_version.json`；`sync_
 
 **回归**：`test_work_execution_service.py` 18 / `test_non_move_execution.py` 14 / `test_task_exception_case.py` 16 / `test_inventory_reservation_service.py` 39 全绿；`schema_lint` 与 `sync_schema --check` 0 漂移（P3 无 DDL）。
 
+---
+
+## 9. 工艺参数采集细化（单一事实审视 + 实现方案，2026-11-27）
+
+> 上游：本 spec §6 R6（报工采集 `measurements`）+ [research-process-parameter-vendors-2026-11-27.md](file:///d:/filework/excel-to-diagram/docs/specs/research-process-parameter-vendors-2026-11-27.md)（Oracle 25C / SAP PP-PI / Opcenter）。
+> 本节省察「工艺参数定义（`process_instruction`）→ 采集事实（`measurement_record`）」的单一事实风险，并细化为可执行契约。**无 DDL 落地于本节之外**，落地走 `sync_schema --generate`。
+
+### 9.1 单一事实审视（双源风险）
+
+| 事实 | 唯一权威 | 投影/派生 | 禁止 | 裁定 |
+|---|---|---|---|---|
+| 工艺参数规格（target / min / max） | `process_instruction`（制造域，`direction=set/collect`） | 采集时快照到 `measurement_record`（只读） | 用 `measuring_point.lower/upper_limit`（资产域）或 `inspection_characteristic`（检验域）的规格判工艺参数 in_range | 三者作用域不同，不混用 |
+| 工艺参数采集值 | `measurement_record`（复用 SOT-E10，`subject_type='WORK_ORDER'`） | 无 | 另建「工序参数结果」表 | 不另建，避免与 `measurement_record` 双源 |
+| 是否在范围内（in_range） | 读时派生 = 规格快照 `spec_min/max` + `value_num` | **不落表** | 存 `in_range` 字段（与 `value` 双源，冲销后失真） | 读时计算 |
+
+### 9.2 裁定（W 编号，沿用 §10 口径）
+
+| 编号 | 问题 | 裁决 |
+|---|---|---|
+| W-18 | 采集值另建表 vs 复用 `measurement_record` | **复用**（SOT-E10）；`subject_type='WORK_ORDER'` + `source='WORK_ORDER'` + `source_ref='work_order_operation:<id>'` |
+| W-19 | in_range 用谁的规格 | **`process_instruction`**；`measuring_point`（设备测点）/ `inspection_characteristic`（检验特性）是不同作用域规格，不得混用 |
+| W-20 | 回链规格：引用 vs 快照 | **快照** `spec_min_value` / `spec_max_value`（采集时点副本，只读）；历史判定稳定，不随规格变更漂移（W-06/W-10 同口径） |
+| W-21 | in_range：存字段 vs 读时派生 | **读时派生**，不落表；唯一权威 = 快照规格 + `value_num` |
+| W-22 | 必填参数缺失 | `is_required=true` 且 `direction=collect` 缺失 → `PRODUCTION_PARAMETER_REQUIRED` **阻断报工**；非必填缺失不阻断 |
+| W-23 | 范围判定语义（阻断 vs 记录） | **记录性**，越界不阻断报工（Oracle EPR 同口径：采集后 operation 照常完成） |
+
+### 9.3 字段变更（`measurement_record`，主数据/资产域既有对象）
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `process_instruction_id` | integer nullable | 回链工艺参数定义（制造域，`instruction_kind=parameter`）；仅工艺参数采集时非空 |
+| `spec_min_value` | string(200) nullable | 采集时规格下限快照（TEXT，同 `process_instruction.min_value` 口径） |
+| `spec_max_value` | string(200) nullable | 采集时规格上限快照 |
+
+**边界**：`spec_min_value` / `spec_max_value` 只服务于 `in_range` 派生，是**快照**（只读），不反查、不对账、不参与其他校验；与资产域 `measuring_point.lower/upper_limit`（设备测点规格）语义分离，不互相推导。
+
+### 9.4 服务契约（`production_reporting_service.report`）
+
+```
+采集流程（逐条 measurement）：
+  1) 按 measurement.parameter_code 定位 process_instruction（operation 内，direction=collect）
+     · 不存在 / 非 collect → PRODUCTION_PARAMETER_INVALID
+  2) 校验 value_num/value_text 与 process_instruction.data_type 一致
+  3) 快照 spec_min_value / spec_max_value（来自 process_instruction.min_value/max_value）
+  4) 写 measurement_record：
+       subject_type='WORK_ORDER'、subject_id=work_order_id、
+       source='WORK_ORDER'、source_ref='work_order_operation:<id>'、
+       process_instruction_id、spec_min_value、spec_max_value、value_num/value_text、observed_at
+  5) 幂等：复用报工 client_token；唯一键 uk_mr_obs 已含 source_ref
+必填校验（报工前）：
+  该 operation 的 is_required=true 且 direction=collect 参数集合 − 已采集集合 ≠ ∅
+    → PRODUCTION_PARAMETER_REQUIRED（阻断，不写账）
+in_range 派生（读时，不落表）：
+  value_num 在 [spec_min, spec_max] 内 → in_range=True；越界/规格缺失 → False/未判定
+  冲销行（is_reversed=true 或被 reversal_of_id 指向）不参与派生
+```
+
+### 9.5 测试矩阵
+
+| ID | 用例 | 断言 |
+|---|---|---|
+| PP-1 | 采集工艺参数 | 写 `measurement_record`，含 `process_instruction_id` + `spec_min/max` 快照 + `source_ref='work_order_operation:<id>'` |
+| PP-2 | in_range 派生 | `value_num` 在 `[spec_min, spec_max]` 内 → True；越界 → False；规格缺失 → 未判定 |
+| PP-3 | 必填缺失阻断 | `is_required` 的 collect 参数未采集 → `PRODUCTION_PARAMETER_REQUIRED`，0 事务 |
+| PP-4 | 越界不阻断 | 采集值越界 → 报工照常完成（记录性，不阻断），`in_range=False` |
+| PP-5 | 冲销后派生 | 冲销行不参与 in_range 派生；`is_reversed` 行排除 |
+| PP-6 | 数据不匹配 | `data_type` 与采集值类型不一致 → `PRODUCTION_PARAMETER_INVALID` |
+
+**验证命令**（唯一入口）：`python d:\filework\test.py --file meta/tests/service/test_work_execution_d_series.py`（D2 区块扩工艺参数用例）+ `python -m meta.tools.schema_lint` + `python -m meta.tools.sync_schema --check --against snapshot`。
+
 
 
