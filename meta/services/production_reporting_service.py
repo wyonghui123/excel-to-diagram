@@ -831,8 +831,7 @@ class ProductionReportingService:
                                  {'operation_id': operation.get('id')})
         subject_id = operation.get('work_order_id') or operation.get('id')
         source_ref = 'work_order_operation:%s' % operation.get('id')
-        definition_op_id = (operation.get('work_definition_operation_id')
-                            or operation.get('id'))
+        definition_op_id = operation.get('work_definition_operation_id')
         params = self._collect_parameters(definition_op_id)
         has_snapshot = self._column_exists('measurement_records',
                                            'process_instruction_id')
@@ -923,9 +922,10 @@ class ProductionReportingService:
                                     task_id: Any) -> None:
         """必填 collect 参数缺失 → 阻断报工（W-22；在写账之前抛错）。"""
         operation_id = operation.get('id')
-        definition_op_id = (operation.get('work_definition_operation_id')
-                            or operation_id)
-        params = self._collect_parameters(definition_op_id)
+        # 参数定义挂在 work_definition_operations；无该列时不回退到工单工序 id，
+        # 避免两张表相同 id 误命中（静默错配）或必填校验假通过。
+        params = self._collect_parameters(
+            operation.get('work_definition_operation_id'))
         required = {code: row for code, row in params.items()
                     if _truthy(row.get('is_required'))}
         if not required:

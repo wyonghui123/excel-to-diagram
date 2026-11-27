@@ -268,6 +268,14 @@ def latest_measurement(conn, source_ref=None):
     return dict(zip([d[0] for d in cursor.description], row))
 
 
+def detach_definition_operation(conn, operation_id=WORK_OPERATION_ID):
+    """解除工单工序与工序定义的关联（模拟历史库 work_definition_operation_id 为空）。"""
+    conn.execute(
+        'UPDATE work_order_operations SET work_definition_operation_id = NULL '
+        'WHERE id = ?', [operation_id])
+    conn.commit()
+
+
 def reverse_measurement(conn, record_id, via='flag'):
     """冲销一条读数：via='flag' 置原行 is_reversed=1；via='link' 追加指向行。"""
     if via == 'flag':

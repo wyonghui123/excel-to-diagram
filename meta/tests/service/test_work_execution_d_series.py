@@ -27,7 +27,8 @@ from meta.tests.shared.work_execution_d_fixtures import (
     WORK_ORDER_ID, add_asset_task, add_collection_task, add_dependency_tasks,
     add_inspection_task, add_process_instruction, add_production_task,
     add_service_task, add_storage_location, batch_policy_of_definition,
-    build_d_series_db, equipment_state, latest_measurement, measurement_count,
+    build_d_series_db, detach_definition_operation, equipment_state,
+    latest_measurement, measurement_count,
     measurement_rows, new_ds, open_task_exception, operation_qty_confirmed,
     output_rows, production_header, reverse_measurement, serial_txn_rows,
     set_task_status, task_deps, task_status, track_serials, txn_count,
@@ -645,3 +646,14 @@ def test_pp6_parameter_type_and_code_validated():
         _production_report(conn2, _pp_payload(measurements=[
             {'parameter_code': 'UNKNOWN', 'value_num': 1}]))
     assert error2.value.code == 'PRODUCTION_PARAMETER_INVALID'
+
+
+def test_pp7_no_cross_table_fallback_when_unlinked():
+    """PP-7 断言：工序未关联定义时不回退到工单工序 id，避免同 id 必填参数误命中。"""
+    conn = build_d_series_db()
+    add_production_task(conn)
+    add_process_instruction(conn, code='TEMP', is_required=1)
+    detach_definition_operation(conn)
+    _production_report(conn, _pp_payload())
+    assert measurement_count(conn) == 0
+    assert output_rows(conn)[0]['qty_good'] == 1.0

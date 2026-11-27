@@ -17,7 +17,10 @@
     process_instructions(id)），既有库以索引 + 服务层校验兜底。
 
 回滚:
-  drop 三列与索引（SQLite >= 3.35 支持 DROP COLUMN；不支持时降级为仅删索引）。
+  drop 三列与索引。注意：新库（generated_schema 含
+  `FOREIGN KEY (process_instruction_id) REFERENCES process_instructions(id)`）
+  下 SQLite 拒绝 DROP COLUMN，rollback 返回 False 并提示「需重建表」；
+  仅无 FK 的旧库可真正删列（保全一致，不做半删）。
 """
 import sqlite3
 import sys
@@ -114,6 +117,14 @@ def verify(db_path) -> bool:
         conn.close()
 
 
+def _has_fk_on(conn, table, column) -> bool:
+    """表内是否有外键引用该列（SQLite DROP COLUMN 会因此拒绝）。"""
+    for row in conn.execute('PRAGMA foreign_key_list(%s)' % table):
+        if row[3] == column:
+            return True
+    return False
+
+
 def rollback(db_path) -> bool:
     db_path = Path(db_path)
     if not db_path.exists():
@@ -121,18 +132,22 @@ def rollback(db_path) -> bool:
     conn = sqlite3.connect(str(db_path), timeout=30)
     try:
         conn.execute('BEGIN IMMEDIATE')
-        if _table_exists(conn, TABLE):
-            conn.execute('DROP INDEX IF EXISTS %s' % INDEX)
-            existing = _columns(conn, TABLE)
-            for name, _ in NEW_COLUMNS:
-                if name not in existing:
-                    continue
-                try:
-                    conn.execute('ALTER TABLE %s DROP COLUMN %s'
-                                 % (TABLE, name))
-                except sqlite3.OperationalError as exc:
-                    print('[%s rollback] 跳过 %s: %s'
-                          % (MIGRATION_NAME, name, exc))
+        if not _table_exists(conn, TABLE):
+            conn.commit()
+            print('[%s rollback] %s 不存在，无操作' % (MIGRATION_NAME, TABLE))
+            return True
+        existing = _columns(conn, TABLE)
+        pending = [name for name, _ in NEW_COLUMNS if name in existing]
+        # 有外键引用该列时 SQLite 拒绝 DROP COLUMN；不做半删，明确报不可逆
+        blocked = [name for name in pending if _has_fk_on(conn, TABLE, name)]
+        if blocked:
+            conn.rollback()
+            print('[%s rollback] 不可逆：外键引用 %s，需重建表才能删列'
+                  % (MIGRATION_NAME, blocked))
+            return False
+        conn.execute('DROP INDEX IF EXISTS %s' % INDEX)
+        for name in pending:
+            conn.execute('ALTER TABLE %s DROP COLUMN %s' % (TABLE, name))
         conn.commit()
         print('[%s rollback] 已删除工艺参数三列与索引' % MIGRATION_NAME)
         return True
