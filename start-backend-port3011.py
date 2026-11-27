@@ -1,11 +1,14 @@
 import subprocess
 import os
 import sys
+from pathlib import Path
+
+_REPO_ROOT = Path(__file__).resolve().parents[0]
 
 env = os.environ.copy()
 env['PORT'] = '3011'
 
-os.chdir(r'd:\filework\excel-to-diagram\meta')
+os.chdir(str(_REPO_ROOT / 'meta'))
 
 proc = subprocess.Popen(
     [sys.executable, 'server.py'],
