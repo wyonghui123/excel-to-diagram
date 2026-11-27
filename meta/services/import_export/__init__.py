@@ -3,5 +3,6 @@
 from meta.services.import_export.lookup_mixin import ImportLookupMixin
 from meta.services.import_export.sheet_writer_mixin import SheetWriterMixin
 from meta.services.import_export.export_headers_mixin import ExportHeadersMixin
+from meta.services.import_export.export_hierarchy_mixin import ExportHierarchyMixin
 
-__all__ = ['ImportLookupMixin', 'SheetWriterMixin', 'ExportHeadersMixin']
+__all__ = ['ImportLookupMixin', 'SheetWriterMixin', 'ExportHeadersMixin', 'ExportHierarchyMixin']
