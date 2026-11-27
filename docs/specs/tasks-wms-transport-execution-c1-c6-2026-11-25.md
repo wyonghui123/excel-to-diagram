@@ -14,7 +14,7 @@
 - [x] T7 新建 `meta/tests/service/test_transport_execution.py`（11 用例全绿）
 - [x] T8 跑新增测试（11）+ 5 个回归（18/14/16/15/11）+ `schema_lint` 全绿
 - [x] T9 更新任务册 §5 C1–C6 勾选与证据
-- [ ] T10 `[pm-authorized]` 提交
+- [x] T10 `[pm-authorized]` 提交（80bfb003）
 
 ## 验收门禁
 

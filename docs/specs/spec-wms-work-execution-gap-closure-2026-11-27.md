@@ -186,10 +186,10 @@ P2 候选（不阻塞 P0）：`CREATE UNIQUE INDEX uq_task_events_confirm ON tas
 
 | # | 事项 | 结论 / 处置 |
 |---|---|---|
-| P2-1 | G4：有必填参数的工序，纯返工 / `reverse_to_ready` 报工是否也强制采集 | **维持「必须采集」**（返工也是对工序参数的复测），待 PM 确认后回写 §9.4 |
+| P2-1 | G4：有必填参数的工序，纯返工 / `reverse_to_ready` 报工是否也强制采集 | **维持「必须采集」**（返工也是对工序参数的复测）；已细化于 §10.3，本册无代码改动，待 PM 复核 |
 | P2-2 | `MOVE_*` 事务码在迁移中检索不到 | **已核实**：`v371__work_execution_seeds.py` 已注册 `MOVE_OUT` / `MOVE_IN`（category=transfer），无需补种 |
-| P2-3 | `uk_mr_obs` 含秒级 `observed_at`，同秒同测点重复采集抛裸 `IntegrityError` | 冲销反向行改用微秒 `observed_at` 规避同键冲突（§5 已实现）；**普通同秒重复采集仍待**捕获并转 `MEASUREMENT_DUPLICATE`（422） |
-| P2-4 | 无过账确认的 `task_events` 唯一索引 | 维持见 §4：需清洗存量后建部分唯一索引 |
+| P2-3 | `uk_mr_obs` 含秒级 `observed_at`，同秒同测点重复采集抛裸 `IntegrityError` | **已实现（§10.1）**：`confirm_task` / `report` 捕获 `measurement_records` 冲突转 `MEASUREMENT_DUPLICATE`（422），重放优先不降级；冲销反向行微秒 `observed_at` 规避保留 |
+| P2-4 | 无过账确认的 `task_events` 唯一索引 | **已实现（§10.2）**：`uq_task_events_confirm` 部分唯一索引（yaml 声明 + snapshot 再生成）+ 迁移 `v384` 先清洗存量后建索引 |
 
 ---
 
