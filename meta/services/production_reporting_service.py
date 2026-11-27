@@ -48,6 +48,44 @@ def _num(value: Any) -> float:
     return float(value)
 
 
+def _truthy(value: Any) -> bool:
+    if value is None:
+        return False
+    if isinstance(value, str):
+        return value.strip().lower() in ('1', 'true', 'yes')
+    return bool(value)
+
+
+def _to_float(value: Any) -> Optional[float]:
+    if value in (None, ''):
+        return None
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def derive_in_range(value_num: Any, spec_min: Any,
+                    spec_max: Any) -> Optional[bool]:
+    """读时派生是否在规格内（W-21 / SOT-E31，不落表）。
+
+    · 返回 True / False；`value_num` 非数值或上下限均缺失 → None（未判定）
+    · 只接快照 `spec_min_value` / `spec_max_value`，不反查 process_instruction
+    """
+    value = _to_float(value_num)
+    if value is None:
+        return None
+    lo = _to_float(spec_min)
+    hi = _to_float(spec_max)
+    if lo is None and hi is None:
+        return None
+    if lo is not None and value < lo:
+        return False
+    if hi is not None and value > hi:
+        return False
+    return True
+
+
 class ProductionReportingService:
     """生产任务创建与报工（三量 / 入库 / 倒冲 / 序列 / 投影）。"""
 
@@ -89,15 +127,17 @@ class ProductionReportingService:
                                  {'task_id': task_id})
         if not _blank(source_task_id):
             self._assert_rework_source(task_id, source_task_id)
-        self.ds.execute(
-            'INSERT INTO %s (task_id, operation_id, batch_policy, qty_good, '
-            'qty_rejected, qty_scrapped, resource_id, resource_group_id, '
-            'inspection_id, source_task_id, created_at) '
-            "VALUES (?, ?, ?, 0, 0, 0, ?, ?, ?, ?, ?)" % HEADER_TABLE,
-            [task_id, operation_id, batch_policy, resource_id,
-             resource_group_id if not _blank(resource_group_id)
-             else operation.get('resource_group_id'),
-             inspection_id, source_task_id or None, _now()])
+        self.ds.insert(HEADER_TABLE, {
+            'task_id': task_id, 'operation_id': operation_id,
+            'batch_policy': batch_policy, 'qty_good': 0,
+            'qty_rejected': 0, 'qty_scrapped': 0,
+            'resource_id': resource_id,
+            'resource_group_id': (resource_group_id
+                                  if not _blank(resource_group_id)
+                                  else operation.get('resource_group_id')),
+            'inspection_id': inspection_id,
+            'source_task_id': source_task_id or None,
+            'created_at': _now()})
         self._link_operation(task_id, operation_id)
         return self._header(task_id)
 
@@ -176,6 +216,8 @@ class ProductionReportingService:
                 '工序已绑定检验，报工必须提供采集读数',
                 {'task_id': task_id,
                  'inspection_id': header.get('inspection_id')})
+        # 工艺参数必填校验（W-22）：必填 collect 参数未采集 → 阻断，不写账
+        self._assert_required_parameters(operation, measurements, task_id)
 
         output_ids: List[Any] = []
         for index, line in enumerate(lines, start=1):
@@ -226,23 +268,22 @@ class ProductionReportingService:
             batch_id = self._resolve_batch(
                 header, operation, line, definition_output, index, org_id,
                 payload)
-            cursor = self.ds.execute(
-                'INSERT INTO %s (task_id, output_line_id, item_id, uom_id, '
-                'batch_id, qty_good, qty_rejected, qty_scrapped, '
-                'scrap_reason_code, created_at) '
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)" % OUTPUT_TABLE,
-                [task_id, output_line_id, item_id, uom_id, batch_id,
-                 qty_good, qty_rejected, qty_scrapped, scrap_reason, _now()])
-            output_ids.append(cursor.lastrowid)
+            output_id = self.ds.insert(OUTPUT_TABLE, {
+                'task_id': task_id, 'output_line_id': output_line_id,
+                'item_id': item_id, 'uom_id': uom_id, 'batch_id': batch_id,
+                'qty_good': qty_good, 'qty_rejected': qty_rejected,
+                'qty_scrapped': qty_scrapped,
+                'scrap_reason_code': scrap_reason, 'created_at': _now()})
+            output_ids.append(output_id)
 
             if qty_good > 0:
                 self._post_receipt(
-                    task_id, cursor.lastrowid, output_line_id, line,
+                    task_id, output_id, output_line_id, line,
                     definition_output, item_id, uom_id, batch_id, qty_good,
                     client_token, org_id, actor)
             if disposition == 'rework' and qty_rejected > 0:
                 self._post_rework(
-                    task_id, cursor.lastrowid, output_line_id, line,
+                    task_id, output_id, output_line_id, line,
                     item_id, uom_id, qty_rejected,
                     client_token + ':rework', org_id, actor)
 
@@ -302,9 +343,8 @@ class ProductionReportingService:
             'SELECT COALESCE(SUM(qty_good), 0) AS q FROM %s WHERE operation_id = ?'
             % HEADER_TABLE, [operation_id])
         total = round(_num(rows[0]['q']) if rows else 0.0, 6)
-        self.ds.execute(
-            'UPDATE %s SET qty_confirmed = ?, updated_at = ? WHERE id = ?'
-            % OPERATION_TABLE, [total, _now(), operation_id])
+        self.ds.update(OPERATION_TABLE, operation_id, {
+            'qty_confirmed': total, 'updated_at': _now()})
         return total
 
     # ------------------------------------------------------------------
@@ -523,15 +563,14 @@ class ProductionReportingService:
         for ref in serials:
             serial_id = self._ensure_serial(
                 ref, item_id, org_id, batch_id, location_id)
-            self.ds.execute(
-                'INSERT INTO serial_transactions (serial_id, '
-                'inventory_transaction_id, txn_type, txn_date, org_to_id, '
-                'location_to_id, batch_to_id, usage_to, quality_to, doc_type, '
-                'doc_id, line_id, created_by, created_at) '
-                "VALUES (?, ?, 'receive', ?, ?, ?, ?, 'in_stores', "
-                "'unrestricted', ?, ?, ?, ?, ?)",
-                [serial_id, txn_id, now, org_id, location_id, batch_id,
-                 RCV_DOC_TYPE, output_row_id, output_line_id, actor, now])
+            self.ds.insert('serial_transactions', {
+                'serial_id': serial_id, 'inventory_transaction_id': txn_id,
+                'txn_type': 'receive', 'txn_date': now, 'org_to_id': org_id,
+                'location_to_id': location_id, 'batch_to_id': batch_id,
+                'usage_to': 'in_stores', 'quality_to': 'unrestricted',
+                'doc_type': RCV_DOC_TYPE, 'doc_id': output_row_id,
+                'line_id': output_line_id, 'created_by': actor,
+                'created_at': now})
 
     def _serial_tracked(self, item_id: Any) -> bool:
         if _blank(item_id) or not self._column_exists('items', 'serial_tracked'):
@@ -554,13 +593,11 @@ class ProductionReportingService:
         if rows:
             return rows[0]['id']
         now = _now()
-        cursor = self.ds.execute(
-            'INSERT INTO serial_numbers (serial_no, item_id, org_id, batch_id, '
-            'current_location_id, usage_status, quality_status, source_type, '
-            "created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'in_stores', "
-            "'unrestricted', 'produced', ?, ?)",
-            [serial_no, item_id, org_id, batch_id, location_id, now, now])
-        return cursor.lastrowid
+        return self.ds.insert('serial_numbers', {
+            'serial_no': serial_no, 'item_id': item_id, 'org_id': org_id,
+            'batch_id': batch_id, 'current_location_id': location_id,
+            'usage_status': 'in_stores', 'quality_status': 'unrestricted',
+            'source_type': 'produced', 'created_at': now, 'updated_at': now})
 
     # ------------------------------------------------------------------
     # 批次（J5）
@@ -616,11 +653,10 @@ class ProductionReportingService:
         if rows:
             return rows[0]['id']
         now = _now()
-        cursor = self.ds.execute(
-            'INSERT INTO batches (batch_no, item_id, org_id, quality_status, '
-            "created_at, updated_at) VALUES (?, ?, ?, 'unrestricted', ?, ?)",
-            [batch_no, item_id, org_id, now, now])
-        return cursor.lastrowid
+        return self.ds.insert('batches', {
+            'batch_no': batch_no, 'item_id': item_id, 'org_id': org_id,
+            'quality_status': 'unrestricted', 'created_at': now,
+            'updated_at': now})
 
     # ------------------------------------------------------------------
     # 读取 / 校验
@@ -700,9 +736,8 @@ class ProductionReportingService:
         return bool(rows)
 
     def _link_operation(self, task_id: Any, operation_id: Any) -> None:
-        self.ds.execute(
-            'UPDATE tasks SET line_refs = ? WHERE id = ?',
-            [json.dumps([int(operation_id)]), task_id])
+        self.ds.update('tasks', task_id, {
+            'line_refs': json.dumps([int(operation_id)])})
 
     # ------------------------------------------------------------------
     # 事件 / 结果
@@ -729,14 +764,11 @@ class ProductionReportingService:
             'output_ids': output_ids,
             'disposition': payload.get('disposition'),
         }
-        self.ds.execute(
-            'INSERT INTO %s (task_id, event_type, from_status, to_status, '
-            'actor, payload, doc_ref, occurred_at, created_at) '
-            "VALUES (?, 'production_report', NULL, NULL, ?, ?, ?, ?, ?)"
-            % EVENT_TABLE,
-            [task_id, actor,
-             json.dumps(snapshot, ensure_ascii=False, default=str),
-             client_token, now, now])
+        self.ds.insert(EVENT_TABLE, {
+            'task_id': task_id, 'event_type': 'production_report',
+            'from_status': None, 'to_status': None, 'actor': actor,
+            'payload': json.dumps(snapshot, ensure_ascii=False, default=str),
+            'doc_ref': client_token, 'occurred_at': now, 'created_at': now})
 
     def _advance_task(self, task_id: Any, payload: Dict[str, Any],
                       totals: Dict[str, float]) -> None:
@@ -749,6 +781,7 @@ class ProductionReportingService:
                     'TASK_EXCEPTION_OPEN', '存在未处置异常，不能完成任务',
                     {'task_id': task_id, 'open_exceptions': open_count})
         now = _now()
+        # 保留原生 SQL：started_at 首次写入语义（COALESCE）无法用 ds.update 表达
         if status == 'done':
             self.ds.execute(
                 'UPDATE tasks SET status = ?, started_at = COALESCE(started_at, ?), '
@@ -808,18 +841,17 @@ class ProductionReportingService:
                     'PRODUCTION_MEASUREMENT_VALUE_REQUIRED',
                     '采集读数必须提供 value_num 或 value_text',
                     {'seq': index})
-            cursor = self.ds.execute(
-                'INSERT INTO measurement_records (subject_type, subject_id, '
-                'measuring_point_id, characteristic_id, value_num, value_text, '
-                'uom_id, observed_at, source, source_ref, entered_by, note, '
-                "created_at) VALUES ('WORK_ORDER', ?, ?, ?, ?, ?, ?, ?, "
-                "'WORK_ORDER', ?, ?, ?, ?)",
-                [subject_id, item.get('measuring_point_id'),
-                 item.get('characteristic_id'), item.get('value_num'),
-                 item.get('value_text'), item.get('uom_id'),
-                 item.get('observed_at') or now, source_ref, actor,
-                 item.get('note'), now])
-            ids.append(cursor.lastrowid)
+            ids.append(self.ds.insert('measurement_records', {
+                'subject_type': 'WORK_ORDER', 'subject_id': subject_id,
+                'measuring_point_id': item.get('measuring_point_id'),
+                'characteristic_id': item.get('characteristic_id'),
+                'value_num': item.get('value_num'),
+                'value_text': item.get('value_text'),
+                'uom_id': item.get('uom_id'),
+                'observed_at': item.get('observed_at') or now,
+                'source': 'WORK_ORDER', 'source_ref': source_ref,
+                'entered_by': actor, 'note': item.get('note'),
+                'created_at': now}))
         return ids
 
     def _output_already_reported(self, task_id: Any,

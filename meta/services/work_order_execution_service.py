@@ -76,10 +76,7 @@ def _existing_refs(ds, doc_ref: str) -> Dict[str, str]:
 
 
 def _insert_task(ds, row: Dict[str, Any]) -> None:
-    columns = list(row.keys())
-    sql = 'INSERT INTO %s (%s) VALUES (%s)' % (
-        TASK_TABLE, ', '.join(columns), ', '.join('?' * len(columns)))
-    ds.execute(sql, [row[c] for c in columns])
+    ds.insert(TASK_TABLE, row)
 
 
 def create_operation_tasks(ds, work_order_id: Any, *,
@@ -164,9 +161,8 @@ def create_operation_tasks(ds, work_order_id: Any, *,
 
         if op_id in existing:
             task_id = existing[op_id]
-            ds.execute(
-                'UPDATE %s SET deps = ?, updated_at = ? WHERE id = ?'
-                % TASK_TABLE, [deps_json, stamp, task_id])
+            ds.update(TASK_TABLE, task_id, {
+                'deps': deps_json, 'updated_at': stamp})
         else:
             task_id = uuid4().hex
             _insert_task(ds, {

@@ -589,10 +589,9 @@ class WorkExecutionService:
         snapshot = float(line.get('snapshot_qty') or 0)
         counted = self._lines_qty(lines)
         variance = round(counted - snapshot, 6)
-        self.ds.execute(
-            'UPDATE inventory_count_lines SET counted_qty = ?, '
-            'variance_qty = ?, updated_at = ? WHERE id = ?',
-            [counted, variance, _now(), line['id']])
+        self.ds.update('inventory_count_lines', line['id'], {
+            'counted_qty': counted, 'variance_qty': variance,
+            'updated_at': _now()})
         if abs(variance) <= 1e-9:
             return []
         org_id = (self._resolve_org(line.get('location_id'))
@@ -688,18 +687,20 @@ class WorkExecutionService:
                     '采集读数必须指定测点或检验特性',
                     {'task_id': task_id, 'seq': index})
             observed_at = item.get('observed_at') or now
-            cursor = self.ds.execute(
-                'INSERT INTO measurement_records (subject_type, subject_id, '
-                'measuring_point_id, characteristic_id, value_num, value_text, '
-                'uom_id, observed_at, source, source_ref, entered_by, note, '
-                "created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'INSPECTION', ?, "
-                'NULL, ?, ?)',
-                [self.MEASURE_SUBJECT_TYPE, item_id,
-                 item.get('measuring_point_id'), item.get('characteristic_id'),
-                 item.get('value_num'), item.get('value_text'),
-                 item.get('uom_id'), observed_at, source_ref,
-                 item.get('note'), now])
-            ids.append(cursor.lastrowid)
+            ids.append(self.ds.insert('measurement_records', {
+                'subject_type': self.MEASURE_SUBJECT_TYPE,
+                'subject_id': item_id,
+                'measuring_point_id': item.get('measuring_point_id'),
+                'characteristic_id': item.get('characteristic_id'),
+                'value_num': item.get('value_num'),
+                'value_text': item.get('value_text'),
+                'uom_id': item.get('uom_id'),
+                'observed_at': observed_at,
+                'source': 'INSPECTION',
+                'source_ref': source_ref,
+                'entered_by': None,
+                'note': item.get('note'),
+                'created_at': now}))
         return ids
 
     def _confirm_service_visit(self, task: Dict[str, Any], task_id: Any,
@@ -838,10 +839,9 @@ class WorkExecutionService:
                 'TASK_ACCEPTANCE_DOC_NOT_FOUND', '被验收单据不存在',
                 {'task_id': task_id, 'doc_ref_type': target,
                  'doc_ref_id': doc_id})
-        self.ds.execute(
-            'UPDATE %s SET %s = ?, %s = ?, %s = ? WHERE id = ?'
-            % (table, result_col, note_col, at_col),
-            [conclusion, payload.get('note'), _now(), doc_id])
+        self.ds.update(table, doc_id, {
+            result_col: conclusion, note_col: payload.get('note'),
+            at_col: _now()})
         return []
 
     def _confirm_vas(self, task: Dict[str, Any], task_id: Any,
@@ -1109,13 +1109,12 @@ class WorkExecutionService:
             'result_profile': result_profile,
             'doc_ref_type': payload.get('doc_ref_type'),
         }
-        self.ds.execute(
-            'INSERT INTO task_events (task_id, event_type, from_status, '
-            'to_status, actor, payload, doc_ref, occurred_at, created_at) '
-            'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-            [task_id, 'confirm', from_status, to_status, actor,
-             json.dumps(snapshot, ensure_ascii=False, default=str),
-             client_token, now, now])
+        self.ds.insert('task_events', {
+            'task_id': task_id, 'event_type': 'confirm',
+            'from_status': from_status, 'to_status': to_status,
+            'actor': actor,
+            'payload': json.dumps(snapshot, ensure_ascii=False, default=str),
+            'doc_ref': client_token, 'occurred_at': now, 'created_at': now})
 
     def _assert_work_area_warehouse(self, wt: Dict[str, Any],
                                     task_id: Any) -> None:
@@ -1201,6 +1200,7 @@ class WorkExecutionService:
                     'TASK_EXCEPTION_OPEN', '存在未处置异常，不能完成任务',
                     {'task_id': task_id, 'open_exceptions': open_count})
         now = _now()
+        # 保留原生 SQL：started_at 首次写入语义（COALESCE）无法用 ds.update 表达
         if status == 'done':
             self.ds.execute(
                 'UPDATE tasks SET status = ?, started_at = COALESCE(started_at, ?), '
@@ -1262,10 +1262,9 @@ class WorkExecutionService:
             status = 'partially_fulfilled'
         else:
             status = res[0]['status']
-        self.ds.execute(
-            'UPDATE inventory_reservations SET qty_fulfilled = ?, status = ?, '
-            'updated_by = ?, updated_at = ? WHERE id = ?',
-            [fulfilled, status, actor, _now(), wt.get('reservation_id')])
+        self.ds.update('inventory_reservations', wt.get('reservation_id'), {
+            'qty_fulfilled': fulfilled, 'status': status,
+            'updated_by': actor, 'updated_at': _now()})
         # SOT-E24：余额占用列只是投影，统一由唯一写入口重算
         if self._column_exists('inventory_balances', 'qty_reserved'):
             self.posting.rebuild_reserved_qty(res[0].get('org_id'))
@@ -1311,17 +1310,16 @@ class WorkExecutionService:
         # B4：先落异常行（open），升级成功后再回写 case_id + escalated
         status = 'resolved' if resolution != 'escalate_case' else 'open'
         now = _now()
-        cursor = self.ds.execute(
-            'INSERT INTO task_exceptions (task_id, seq, exception_type, status, '
-            'expected_qty, actual_qty, reason_code, resolution, case_id, '
-            'resolved_by, resolved_at, attachment_ref, note, created_at) '
-            'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-            [task_id, seq, exception_type, status, planned, confirmed,
-             exception.get('reason_code'), resolution,
-             None if resolution == 'escalate_case' else case_id,
-             actor, now, exception.get('attachment_ref'),
-             exception.get('note'), now])
-        exception_id = getattr(cursor, 'lastrowid', None)
+        exception_id = self.ds.insert('task_exceptions', {
+            'task_id': task_id, 'seq': seq,
+            'exception_type': exception_type, 'status': status,
+            'expected_qty': planned, 'actual_qty': confirmed,
+            'reason_code': exception.get('reason_code'),
+            'resolution': resolution,
+            'case_id': None if resolution == 'escalate_case' else case_id,
+            'resolved_by': actor, 'resolved_at': now,
+            'attachment_ref': exception.get('attachment_ref'),
+            'note': exception.get('note'), 'created_at': now})
         if resolution == 'escalate_case':
             self._escalate_exception(
                 exception_id, case_id=case_id, case_no=case_no, actor=actor)
@@ -1398,6 +1396,7 @@ class WorkExecutionService:
                 }, actor=str(actor or ''), commit=False)
                 target = opened.get('id') if isinstance(opened, dict) else opened
         now = _now()
+        # 保留原生 SQL：resolved_by/resolved_at 首次写入语义（COALESCE）无法用 ds.update 表达
         self.ds.execute(
             "UPDATE task_exceptions SET case_id = ?, status = 'escalated', "
             'resolution = ?, resolved_by = COALESCE(resolved_by, ?), '
@@ -1467,32 +1466,33 @@ class WorkExecutionService:
             suffix += 1
         new_id = uuid.uuid4().hex
         now = _now()
-        self.ds.execute(
-            'INSERT INTO tasks (id, title, type, status, priority, executor_type, '
-            'task_kind, group_id, group_seq, origin_key, created_by, created_at, '
-            'updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-            [new_id, '%s（补做）' % task.get('title'), task.get('type') or 'story',
-             'ready', task.get('priority') or 'P2',
-             task.get('executor_type') or 'human', task.get('task_kind'),
-             task.get('group_id'), task.get('group_seq'), origin_key, task.get('created_by'),
-             now, now])
+        self.ds.insert('tasks', {
+            'id': new_id, 'title': '%s（补做）' % task.get('title'),
+            'type': task.get('type') or 'story', 'status': 'ready',
+            'priority': task.get('priority') or 'P2',
+            'executor_type': task.get('executor_type') or 'human',
+            'task_kind': task.get('task_kind'),
+            'group_id': task.get('group_id'),
+            'group_seq': task.get('group_seq'), 'origin_key': origin_key,
+            'created_by': task.get('created_by'),
+            'created_at': now, 'updated_at': now})
         wt = self._load_warehouse_task(task_id)
         if wt is not None:
             batch_id = wt.get('batch_id')
             if _blank(batch_id):
                 batch_id = self._allocate_reallocate_batch(wt)
-            self.ds.execute(
-                'INSERT INTO warehouse_tasks (task_id, work_area_id, '
-                'from_location_id, to_location_id, item_id, uom_id, qty, '
-                'base_qty, batch_id, stock_status, hu_id, reservation_id, '
-                'wave_id, wave_line_id, created_at) '
-                'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-                [new_id, wt.get('work_area_id'), wt.get('from_location_id'),
-                 wt.get('to_location_id'), wt.get('item_id'), wt.get('uom_id'),
-                 wt.get('qty'), wt.get('base_qty'), batch_id,
-                 wt.get('stock_status'), wt.get('hu_id'),
-                 wt.get('reservation_id'), wt.get('wave_id'),
-                 wt.get('wave_line_id'), now])
+            self.ds.insert('warehouse_tasks', {
+                'task_id': new_id, 'work_area_id': wt.get('work_area_id'),
+                'from_location_id': wt.get('from_location_id'),
+                'to_location_id': wt.get('to_location_id'),
+                'item_id': wt.get('item_id'), 'uom_id': wt.get('uom_id'),
+                'qty': wt.get('qty'), 'base_qty': wt.get('base_qty'),
+                'batch_id': batch_id, 'stock_status': wt.get('stock_status'),
+                'hu_id': wt.get('hu_id'),
+                'reservation_id': wt.get('reservation_id'),
+                'wave_id': wt.get('wave_id'),
+                'wave_line_id': wt.get('wave_line_id'),
+                'created_at': now})
         return new_id
 
     def _allocate_reallocate_batch(self, wt: Dict[str, Any]) -> Any:
@@ -1687,28 +1687,28 @@ class WorkExecutionService:
                 'AND line_id = ?', [serial_id, EXEC_DOC_TYPE, task_id, line_id])
             if hit:
                 continue
-            self.ds.execute(
-                'UPDATE serial_numbers SET current_location_id = ?, '
-                'updated_at = ? WHERE id = ?',
-                [to_location, now, serial_id])
+            self.ds.update('serial_numbers', serial_id, {
+                'current_location_id': to_location, 'updated_at': now})
             for txn_type, loc_from, loc_to in (
                     ('transfer_out', from_location, None),
                     ('transfer_in', None, to_location)):
                 inv_txn_id = (txn_by_line.get(line_id) or {}).get(
                     'out' if txn_type == 'transfer_out' else 'in')
-                self.ds.execute(
-                    'INSERT INTO serial_transactions (serial_id, txn_type, '
-                    'inventory_transaction_id, txn_date, location_from_id, '
-                    'location_to_id, batch_from_id, batch_to_id, usage_from, '
-                    'usage_to, quality_from, quality_to, doc_type, doc_id, '
-                    'line_id, remark, created_by, created_at) '
-                    'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-                    [serial_id, txn_type, inv_txn_id, now, loc_from, loc_to,
-                     item.get('batch_id'), item.get('batch_id'),
-                     item.get('usage_status'), item.get('usage_status'),
-                     item.get('quality_status'), item.get('quality_status'),
-                     EXEC_DOC_TYPE, task_id, line_id,
-                     'task confirm %s' % task_id, actor, now])
+                self.ds.insert('serial_transactions', {
+                    'serial_id': serial_id, 'txn_type': txn_type,
+                    'inventory_transaction_id': inv_txn_id,
+                    'txn_date': now, 'location_from_id': loc_from,
+                    'location_to_id': loc_to,
+                    'batch_from_id': item.get('batch_id'),
+                    'batch_to_id': item.get('batch_id'),
+                    'usage_from': item.get('usage_status'),
+                    'usage_to': item.get('usage_status'),
+                    'quality_from': item.get('quality_status'),
+                    'quality_to': item.get('quality_status'),
+                    'doc_type': EXEC_DOC_TYPE, 'doc_id': task_id,
+                    'line_id': line_id,
+                    'remark': 'task confirm %s' % task_id,
+                    'created_by': actor, 'created_at': now})
 
     def _exec_txn_by_line(self, task_id: Any,
                           event_key: Optional[str]) -> Dict[Any, Dict[str, Any]]:
@@ -1761,23 +1761,22 @@ class WorkExecutionService:
                 'ORDER BY id LIMIT 1',
                 [serial_id, EXEC_DOC_TYPE, task_id, line_id])
             origin = outs[0].get('location_from_id') if outs else None
-            self.ds.execute(
-                'INSERT INTO serial_transactions (serial_id, txn_type, '
-                'txn_date, location_from_id, location_to_id, '
-                'batch_from_id, batch_to_id, usage_from, usage_to, '
-                'quality_from, quality_to, doc_type, doc_id, line_id, '
-                'remark, created_at) '
-                'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-                [serial_id, 'adjust', now, row.get('location_to_id'), origin,
-                 row.get('batch_from_id'), row.get('batch_from_id'),
-                 row.get('usage_to'), row.get('usage_to'),
-                 row.get('quality_to'), row.get('quality_to'),
-                 EXEC_DOC_TYPE, task_id, line_id,
-                 'task reversal %s' % task_id, now])
+            self.ds.insert('serial_transactions', {
+                'serial_id': serial_id, 'txn_type': 'adjust',
+                'txn_date': now, 'location_from_id': row.get('location_to_id'),
+                'location_to_id': origin,
+                'batch_from_id': row.get('batch_from_id'),
+                'batch_to_id': row.get('batch_from_id'),
+                'usage_from': row.get('usage_to'),
+                'usage_to': row.get('usage_to'),
+                'quality_from': row.get('quality_to'),
+                'quality_to': row.get('quality_to'),
+                'doc_type': EXEC_DOC_TYPE, 'doc_id': task_id,
+                'line_id': line_id,
+                'remark': 'task reversal %s' % task_id, 'created_at': now})
             if not _blank(origin):
-                self.ds.execute(
-                    'UPDATE serial_numbers SET current_location_id = ?, '
-                    'updated_at = ? WHERE id = ?', [origin, now, serial_id])
+                self.ds.update('serial_numbers', serial_id, {
+                    'current_location_id': origin, 'updated_at': now})
             reversed_count += 1
         return reversed_count
 
