@@ -87,6 +87,16 @@ class TestDomainCommandRoutesNotSunset:
             f"{path} 被 deprecate_v1_crud 拦截: {body[:200]}"
         )
 
+    def test_task_board_not_blocked(self):
+        """P3-B2 作业层任务看板必须列入 V1_SPECIAL_PREFIXES，否则 GET 被误判为 410。"""
+        _, client = get_shared_app()
+        client.get("/api/v1/auth/dev-login?username=admin")
+        resp = client.get("/api/v1/task-board?scope=pool")
+        assert resp.status_code != 410, (
+            f"task-board 被 deprecate_v1_crud 拦截: "
+            f"{resp.get_data(as_text=True)[:200]}"
+        )
+
     def test_inventory_aging_not_blocked(self):
         """P8 库龄只读端点必须列入 V1_SPECIAL_PREFIXES，否则被误判为 410。"""
         _, client = get_shared_app()

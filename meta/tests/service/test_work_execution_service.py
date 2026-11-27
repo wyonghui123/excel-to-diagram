@@ -148,6 +148,15 @@ def test_exception_matrix_42_cells():
                 assert result['task_status'] == 'blocked'
             else:
                 assert result['task_status'] == 'done'
+            # v387：manual_review 落 pending_review；升级案落 escalated；
+            # 其余处置直接 resolved
+            expected_status = {'manual_review': 'pending_review',
+                               'escalate_case': 'escalated'}.get(
+                                   resolution, 'resolved')
+            row = conn.execute(
+                'SELECT status FROM task_exceptions WHERE task_id = ?',
+                [TASK_ID]).fetchone()
+            assert row and row[0] == expected_status
             if resolution == 'reallocate':
                 rows = conn.execute(
                     'SELECT origin_key FROM tasks WHERE id <> ?', [TASK_ID]

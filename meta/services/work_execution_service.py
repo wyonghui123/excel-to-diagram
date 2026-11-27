@@ -123,6 +123,11 @@ def _blank(value: Any) -> bool:
     return value is None or (isinstance(value, str) and not value.strip())
 
 
+def _norm(value: Any) -> str:
+    """扫码值规范化：去空白 + 大写（条码/库位码大小写不敏感比对）。"""
+    return str(value or '').strip().upper()
+
+
 class WorkExecutionService:
     """任务确认与冲销的领域服务。"""
 
@@ -497,6 +502,10 @@ class WorkExecutionService:
 
     def profile_for(self, task_kind: Any) -> Dict[str, Any]:
         return self._load_profile(task_kind)
+
+    def confirmed_qty(self, task_id: Any) -> float:
+        """入口层只读投影：任务实际确认量（权威口径见 `_confirmed_qty`）。"""
+        return self._confirmed_qty(task_id)
 
     def _assert_feature_enabled(self, task: Dict[str, Any],
                                 wt: Optional[Dict[str, Any]] = None) -> None:
@@ -1382,12 +1391,13 @@ class WorkExecutionService:
         self._recompute_operation_status(task_id)
 
     def _open_exception_count(self, task_id: Any) -> int:
-        """EX-12：未处置（open）异常数；缺表按 0 处理。"""
+        """EX-12：未处置异常数（open / 待审核 / 已升级）；缺表按 0 处理。"""
         if not self._table_exists('task_exceptions'):
             return 0
         rows = self.ds.query(
             "SELECT COUNT(*) AS n FROM task_exceptions "
-            "WHERE task_id = ? AND status = 'open'", [task_id])
+            "WHERE task_id = ? "
+            "AND status IN ('open', 'pending_review', 'escalated')", [task_id])
         return int(rows[0]['n'] or 0) if rows else 0
 
     def _recompute_operation_status(self, task_id: Any) -> None:
@@ -1477,8 +1487,16 @@ class WorkExecutionService:
                                       'exception_id': hit[0]['id']})
         seq = self._next_exception_seq(task_id)
         # B4：先落异常行（open），升级成功后再回写 case_id + escalated
-        status = 'resolved' if resolution != 'escalate_case' else 'open'
+        # v387：manual_review = 待主管处置的独立事实，写 pending_review 而非 resolved，
+        #       否则任务 hold 解除后异常会从「待处理」列表消失（方案 §12.3-#6）。
+        if resolution == 'manual_review':
+            status = 'pending_review'
+        elif resolution == 'escalate_case':
+            status = 'open'
+        else:
+            status = 'resolved'
         now = _now()
+        pending = status == 'pending_review'
         exception_id = self.ds.insert('task_exceptions', {
             'task_id': task_id, 'seq': seq,
             'exception_type': exception_type, 'status': status,
@@ -1486,7 +1504,8 @@ class WorkExecutionService:
             'reason_code': exception.get('reason_code'),
             'resolution': resolution,
             'case_id': None if resolution == 'escalate_case' else case_id,
-            'resolved_by': actor, 'resolved_at': now,
+            'resolved_by': None if pending else actor,
+            'resolved_at': None if pending else now,
             'attachment_ref': exception.get('attachment_ref'),
             'note': exception.get('note'), 'created_at': now})
         if resolution == 'escalate_case':
@@ -1602,6 +1621,113 @@ class WorkExecutionService:
                 exception_id, case_id=case_id, case_no=case_no, actor=actor)
         return {'exception_id': exception_id, 'case_id': target,
                 'created': _blank(case_id) and not _blank(case_no)}
+
+    def report_exception(self, task_id: Any,
+                         payload: Optional[Dict[str, Any]] = None,
+                         actor: Optional[str] = None) -> Dict[str, Any]:
+        """独立异常上报（不移动货物、不产生库存事务）。
+
+        与 `confirm` 内联异常的区别：这里只落 `task_exceptions` + 任务状态 + 事件，
+        用于 RF 端「到货发现损坏/错料/空库位」等无法完成确认的场景。
+
+        幂等锚：`task_events(task_id, event_type='exception_report', doc_ref=client_token)`。
+        部分唯一索引不覆盖该 event_type，故必须**事务内**先查后写（SQLite 单写者下
+        事务外查询会与并发请求交错）。见 SSoT §14 / 方案 13.1-C4。
+        """
+        payload = payload or {}
+        client_token = str(payload.get('client_token') or '').strip()
+        if not client_token:
+            raise InventoryError('TASK_TOKEN_REQUIRED', '异常上报缺少 client_token')
+        exception_type = str(payload.get('type') or '').strip()
+        if _blank(exception_type):
+            raise InventoryError('TASK_EXCEPTION_TYPE_INVALID', '缺少异常类型',
+                                 {'task_id': task_id})
+        with self.ds.transaction():
+            hit = self._exception_report_event(task_id, client_token)
+            if hit:
+                return {'task_status': hit.get('to_status'),
+                        'exception_id': hit.get('exception_id'),
+                        'exception_ids': ([hit.get('exception_id')]
+                                          if hit.get('exception_id') else []),
+                        'idempotent_replay': True}
+            task = self._load_task(task_id)
+            if task.get('status') not in CONFIRMABLE_STATUSES:
+                raise InventoryError(
+                    'TASK_STATUS_INVALID', '任务 %s 处于 %s，不可上报异常'
+                    % (task_id, task.get('status')),
+                    {'task_id': task_id, 'status': task.get('status')})
+            if _blank(task.get('task_kind')):
+                raise InventoryError('TASK_NOT_WORK_TASK', '任务不是作业类任务',
+                                     {'task_id': task_id})
+            wt = self._load_warehouse_task(task_id)
+            planned = float(wt['qty']) if wt is not None else None
+            confirmed = self._confirmed_qty(task_id)
+            actual_qty = payload.get('actual_qty')
+            if actual_qty is None:
+                actual_qty = confirmed
+            prior_status = task.get('status')
+            exception_id = self._write_exception(
+                task_id, task,
+                {'type': exception_type,
+                 'resolution': 'manual_review',
+                 'reason_code': payload.get('reason_code'),
+                 'note': payload.get('note'),
+                 'attachment_ref': payload.get('attachment_ref')},
+                planned, actual_qty, actor)
+            status = self._apply_resolution(
+                task_id, task, {'resolution': 'manual_review'},
+                prior_status, actor)
+            self._append_event(task_id, 'exception_report', prior_status, status,
+                               client_token, actor,
+                               {'exception_id': exception_id,
+                                'exception_type': exception_type,
+                                'reason_code': payload.get('reason_code')})
+        # 事务提交后广播（旁路投影，失败不阻断）
+        self._publish_execution_events(
+            task_id,
+            {'task_status': status, 'previous_status': prior_status,
+             'exception_ids': [exception_id]},
+            client_token)
+        return {'task_status': status, 'previous_status': prior_status,
+                'exception_id': exception_id, 'exception_ids': [exception_id],
+                'idempotent_replay': False}
+
+    def _exception_report_event(self, task_id: Any,
+                                client_token: str) -> Optional[Dict[str, Any]]:
+        """异常上报幂等查询；无表/无行均返回 None。"""
+        if not self._table_exists('task_events'):
+            return None
+        rows = self.ds.query(
+            "SELECT to_status, payload FROM task_events WHERE task_id = ? "
+            "AND event_type = 'exception_report' AND doc_ref = ? LIMIT 1",
+            [task_id, client_token])
+        if not rows:
+            return None
+        detail = {}
+        try:
+            detail = json.loads(rows[0].get('payload') or '{}')
+        except (TypeError, ValueError):
+            detail = {}
+        return {'to_status': rows[0].get('to_status'),
+                'exception_id': detail.get('exception_id')}
+
+    def _append_event(self, task_id: Any, event_type: str,
+                      from_status: Any, to_status: Any, client_token: str,
+                      actor: Optional[str],
+                      payload: Optional[Dict[str, Any]] = None) -> None:
+        """写一条任务事件（append-only）；无 task_events 表时静默跳过。"""
+        if not self._table_exists('task_events'):
+            return
+        now = _now()
+        snapshot = dict(payload or {})
+        snapshot['client_token'] = client_token
+        self.ds.insert('task_events', {
+            'id': uuid.uuid4().hex,   # task_events.id 无 DB 默认值，必须显式生成
+            'task_id': task_id, 'event_type': event_type,
+            'from_status': from_status, 'to_status': to_status,
+            'actor': actor,
+            'payload': json.dumps(snapshot, ensure_ascii=False, default=str),
+            'doc_ref': client_token, 'occurred_at': now, 'created_at': now})
 
     def _next_exception_seq(self, task_id: Any) -> int:
         if not self._table_exists('task_exceptions'):
@@ -1757,6 +1883,127 @@ class WorkExecutionService:
 
     def _lines_qty(self, lines: Iterable[Dict[str, Any]]) -> float:
         return round(sum(float(line.get('qty') or 0) for line in lines), 6)
+
+    def assert_scan_evidence(self, task_id: Any, payload: Dict[str, Any],
+                             *, task: Optional[Dict[str, Any]] = None,
+                             wt: Optional[Dict[str, Any]] = None
+                             ) -> Dict[str, Any]:
+        """RF 扫码证据校验（错料/错批/错库位/过期/冻结硬阻断）。
+
+        语义（「提供即校验」）：
+          · payload 无 `scan_evidence` 键 → 直接返回 {}（桌面端零影响）；
+          · 有该键 → location_code / item_code 必填，其余按任务是否需要。
+        校验顺序固定（AC-M01~M05 依赖）：库位 → 物料 → 批次 → 容器 → 效期 → 冻结。
+        返回规范化证据（供调用方并入事件 payload 做审计）。
+        """
+        evidence = payload.get('scan_evidence')
+        if evidence is None:
+            return {}
+        if not isinstance(evidence, dict):
+            raise InventoryError('TASK_SCAN_EVIDENCE_INCOMPLETE',
+                                 'scan_evidence 必须为对象',
+                                 {'task_id': task_id})
+        if task is None:
+            task = self._load_task(task_id)
+        if wt is None:
+            wt = self._load_warehouse_task(task_id)
+        if wt is None:
+            raise InventoryError('TASK_WT_REQUIRED', '该作业类型必须存在 warehouse_task',
+                                 {'task_id': task_id,
+                                  'task_kind': task.get('task_kind')})
+        location_code = _norm(evidence.get('location_code'))
+        item_code = _norm(evidence.get('item_code'))
+        batch_no = _norm(evidence.get('batch_no'))
+        hu_no = _norm(evidence.get('hu_no'))
+        if not location_code or not item_code:
+            raise InventoryError(
+                'TASK_SCAN_EVIDENCE_INCOMPLETE', '扫码证据缺少库位码或物料码',
+                {'task_id': task_id, 'has_location': bool(location_code),
+                 'has_item': bool(item_code)})
+
+        # 1 库位：主库位 = 源库位优先（取货防错），上架等无源库位时取目标库位
+        main_location_id = (wt.get('from_location_id')
+                            if not _blank(wt.get('from_location_id'))
+                            else wt.get('to_location_id'))
+        expected_location = self._scalar('locations', 'code', main_location_id)
+        if _blank(expected_location) or _norm(expected_location) != location_code:
+            raise InventoryError(
+                'TASK_SCAN_LOCATION_MISMATCH', '库位不符',
+                {'task_id': task_id, 'expected': expected_location,
+                 'scanned': evidence.get('location_code')})
+
+        # 2 物料：条码优先，其次物料编码
+        item_id = wt.get('item_id')
+        expected_barcode = self._scalar('items', 'barcode', item_id)
+        expected_item_code = self._scalar('items', 'code', item_id)
+        if item_code not in {_norm(expected_barcode), _norm(expected_item_code)}:
+            raise InventoryError(
+                'TASK_SCAN_ITEM_MISMATCH', '物料不符',
+                {'task_id': task_id,
+                 'expected': expected_item_code or expected_barcode,
+                 'scanned': evidence.get('item_code')})
+
+        # 3 批次（任务有批次才校验）
+        batch_id = wt.get('batch_id')
+        expected_batch = self._scalar('batches', 'batch_no', batch_id)
+        if not _blank(batch_id):
+            if not batch_no:
+                raise InventoryError(
+                    'TASK_SCAN_EVIDENCE_INCOMPLETE', '该任务要求扫码批次',
+                    {'task_id': task_id, 'expected': expected_batch})
+            if _norm(expected_batch) != batch_no:
+                raise InventoryError(
+                    'TASK_SCAN_BATCH_MISMATCH', '批次不符',
+                    {'task_id': task_id, 'expected': expected_batch,
+                     'scanned': evidence.get('batch_no')})
+
+        # 4 容器（任务有 HU 才校验）
+        hu_id = wt.get('hu_id')
+        expected_hu = self._scalar('handling_units', 'hu_no', hu_id)
+        if not _blank(hu_id):
+            if not hu_no:
+                raise InventoryError(
+                    'TASK_SCAN_EVIDENCE_INCOMPLETE', '该任务要求扫码容器',
+                    {'task_id': task_id, 'expected': expected_hu})
+            if _norm(expected_hu) != hu_no:
+                raise InventoryError(
+                    'TASK_SCAN_HU_MISMATCH', '容器码不符',
+                    {'task_id': task_id, 'expected': expected_hu,
+                     'scanned': evidence.get('hu_no')})
+
+        # 5 效期（批次过期硬阻断）
+        expiry = self._scalar('batches', 'expiry_date', batch_id)
+        if not _blank(expiry):
+            today = datetime.now().strftime('%Y-%m-%d')
+            if str(expiry)[:10] < today:
+                raise InventoryError(
+                    'TASK_BATCH_EXPIRED', '批次已过期',
+                    {'task_id': task_id, 'batch_no': expected_batch,
+                     'expiry_date': str(expiry)[:10], 'today': today})
+
+        # 6 库存状态（冻结/质检等硬阻断）
+        stock_status = wt.get('stock_status')
+        if not _blank(stock_status) and str(stock_status) != 'unrestricted':
+            raise InventoryError(
+                'TASK_STOCK_FROZEN', '库存状态不可用于作业',
+                {'task_id': task_id, 'stock_status': stock_status})
+
+        return {'location_code': location_code, 'item_code': item_code,
+                'batch_no': batch_no or None, 'hu_no': hu_no or None}
+
+    def _scalar(self, table: str, column: str, row_id: Any) -> Optional[Any]:
+        """读取单列；缺表 / 缺列 / 无行一律返回 None（不阻断主流程）。"""
+        if _blank(row_id) or not self._table_exists(table):
+            return None
+        if not self._column_exists(table, column):
+            return None
+        try:
+            rows = self.ds.query(
+                'SELECT {0} AS v FROM {1} WHERE id = ?'.format(column, table),
+                [row_id])
+        except Exception:  # noqa: BLE001 - 辅助字段不可读时降级
+            return None
+        return rows[0]['v'] if rows else None
 
     def _assert_serials(self, wt: Optional[Dict[str, Any]],
                         lines: List[Dict[str, Any]]) -> List[Dict[str, Any]]:

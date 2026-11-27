@@ -22,16 +22,24 @@ function _qs(params) {
 
 /**
  * 作业层任务看板（只读聚合，行级可见性由服务端裁决）。
+ *
+ * scope（移动端三视图，服务端派生）：
+ *   pool（可抢池）/ mine（我的进行中）/ exceptions（待人工处理）
+ * sort：priority（默认）/ due / location；非法值服务端回落 priority。
+ *
  * @param {{taskKind?:string,status?:string,workAreaId?:number|string,
  *          waveId?:number|string,groupId?:number|string,itemId?:number|string,
+ *          scope?:'pool'|'mine'|'exceptions',sort?:'priority'|'due'|'location',
  *          page?:number,pageSize?:number}} params
  */
 export function fetchTaskBoard({ taskKind, status, workAreaId, waveId,
-                                 groupId, itemId, page = 1, pageSize = 50 } = {}) {
+                                 groupId, itemId, scope, sort,
+                                 page = 1, pageSize = 50 } = {}) {
   return apiV1.get(`/task-board${_qs({
     task_kind: taskKind, status,
     work_area_id: workAreaId, wave_id: waveId,
     group_id: groupId, item_id: itemId,
+    scope, sort,
     page, page_size: pageSize
   })}`)
 }
@@ -86,7 +94,31 @@ export function escalateException(taskId, exceptionId, payload) {
   )
 }
 
+/**
+ * 移动端作业详情（`GET /tasks/<id>/work`）。
+ * 返回 { task, work, scan_targets, exceptions, capabilities }，键名以后端为准。
+ * @param {string} taskId
+ */
+export function fetchWorkDetail(taskId) {
+  return apiV1.get(`/tasks/${encodeURIComponent(taskId)}/work`)
+}
+
+/**
+ * 上报作业异常（`POST /tasks/<id>/exceptions`）：任务转 blocked 待人工处理。
+ * 幂等：payload.client_token 由 store 持久化，重试复用。
+ * @param {string} taskId
+ * @param {{client_token:string,type:string,reason_code?:string,
+ *          note?:string,attachment_ref?:string}} payload
+ */
+export function reportTaskException(taskId, payload) {
+  return apiV1.post(
+    `/tasks/${encodeURIComponent(taskId)}/exceptions`,
+    payload
+  )
+}
+
 export default {
   fetchTaskBoard, normalizeBoardResponse,
-  confirmTask, reverseMeasurement, escalateException
+  confirmTask, reverseMeasurement, escalateException,
+  fetchWorkDetail, reportTaskException
 }

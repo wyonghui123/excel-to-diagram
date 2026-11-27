@@ -1,0 +1,218 @@
+# -*- coding: utf-8 -*-
+"""RF / 移动端执行视图（只读）— `GET /api/v1/tasks/<task_id>/work`。
+
+设计纪律:
+  · 只读投影：不落列、不写库；数量/状态一律来自既有权威源。
+  · 可见性复用 `meta.core.task_inbox.task_detail`（fail-closed），不复制一套判据。
+  · `scan_targets` 由物理事实推导（源/目标库位、batch_id、hu_id、
+    serial_tracked），**不按 task_kind 硬编码**，避免新增作业类型时漏配置。
+  · 异常类型白名单从 `EXCEPTION_MATRIX` 派生，不新增第二份清单（SSoT §14.2-R2）。
+  · 辅助字段（条码/效期/序列号标记）读不到时降级 None，不让整页 500。
+
+对应方案: docs/specs/plan-rf-mobile-batch2-2026-11-27.md §6.1(2) / §13.1-C2
+"""
+from __future__ import annotations
+
+import logging
+from typing import Any, Dict, List, Optional
+
+from flask import Blueprint
+
+from meta.api._response_contract import json_response
+from meta.core.datasource import get_data_source
+from meta.core.db_path import get_meta_db_path
+from meta.core.permission_gate import evaluate_code
+from meta.core.task_inbox import task_detail
+from meta.services.auth_middleware import get_current_user, login_required
+from meta.services.work_execution_service import (
+    CONFIRMABLE_STATUSES, EXCEPTION_MATRIX, WorkExecutionService,
+)
+
+logger = logging.getLogger(__name__)
+
+wms_mobile_bp = Blueprint('wms_mobile', __name__)
+
+CONFIRM_PERMISSION = 'warehouse_task:confirm'
+
+#: 主查询：只依赖核心列（可选列走 _scalar 降级读取）
+_WORK_SQL = """
+SELECT wt.qty, wt.uom_id, wt.stock_status, wt.hu_id, wt.batch_id,
+       wt.from_location_id, wt.to_location_id, wt.item_id,
+       fl.code AS from_code, tl.code AS to_code,
+       i.code AS item_code, i.name AS item_name,
+       b.batch_no
+FROM warehouse_tasks wt
+LEFT JOIN locations fl ON fl.id = wt.from_location_id
+LEFT JOIN locations tl ON tl.id = wt.to_location_id
+LEFT JOIN items i ON i.id = wt.item_id
+LEFT JOIN batches b ON b.id = wt.batch_id
+WHERE wt.task_id = ?
+LIMIT 1
+"""
+
+_ds_override = None
+
+
+def init_wms_mobile_data_source(data_source=None):
+    """测试注入临时数据源；生产缺省懒取 meta 库。"""
+    global _ds_override
+    if data_source is not None:
+        _ds_override = data_source
+    return _ds_override
+
+
+def _data_source():
+    if _ds_override is not None:
+        return _ds_override
+    return get_data_source('sqlite', database=get_meta_db_path())
+
+
+def _actor(user) -> Optional[str]:
+    from meta.core.actor_directory import canonical_actor_id
+    return canonical_actor_id(user) or None
+
+
+def _blank(value: Any) -> bool:
+    return value is None or (isinstance(value, str) and not value.strip())
+
+
+def allowed_exception_types() -> List[str]:
+    """可走 manual_review 的异常类型（唯一源 = EXCEPTION_MATRIX）。"""
+    return sorted(t for t, resolutions in EXCEPTION_MATRIX.items()
+                  if 'manual_review' in resolutions)
+
+
+def _scalar(ds, table: str, column: str, row_id: Any) -> Any:
+    """读单列；缺表 / 缺列 / 无行 / 查询失败一律 None（辅助字段降级）。"""
+    if _blank(row_id):
+        return None
+    try:
+        rows = ds.query(
+            'SELECT {0} AS v FROM {1} WHERE id = ?'.format(column, table),
+            [row_id])
+    except Exception:  # noqa: BLE001 - 老库缺列不阻断详情
+        return None
+    return rows[0]['v'] if rows else None
+
+
+def _open_exceptions(ds, task_id: str) -> List[Dict[str, Any]]:
+    """未处置异常（open / 待审核 / 已升级）；v387 起 manual_review 不再写 resolved。"""
+    try:
+        rows = ds.query(
+            'SELECT id, seq, exception_type, status, resolution, reason_code, '
+            'note, created_at FROM task_exceptions WHERE task_id = ? '
+            "AND status IN ('open', 'pending_review', 'escalated') "
+            'ORDER BY seq', [task_id])
+    except Exception:  # noqa: BLE001 - 缺表时视为无未处置异常
+        return []
+    return [dict(r) for r in rows]
+
+
+def _scan_targets(row: Dict[str, Any], serial_tracked: Any) -> Dict[str, Any]:
+    """扫码目标推导：源库位优先（取货防错），无源时取目标库位。"""
+    role = 'from' if not _blank(row.get('from_location_id')) else 'to'
+    return {
+        'location': {'role': role, 'required': True},
+        'item': {'required': True},
+        'batch': {'required': not _blank(row.get('batch_id'))},
+        'handling_unit': {'required': not _blank(row.get('hu_id'))},
+        'serial': {'required': bool(serial_tracked)},
+    }
+
+
+def work_detail(task_id: Any, *, user, data_source=None):
+    """作业执行详情（只读）。Returns: (payload, http_status)"""
+    ds = data_source or _data_source()
+    actor = _actor(user)
+    try:
+        # 可见性闸门（fail-closed）：task_detail 不含 task_kind/code，字段源用 load_task
+        visible = task_detail(ds, str(task_id), actor=actor)
+        if visible is None:
+            return {'success': False, 'message': '任务不存在或无权查看',
+                    'error_code': 'TASK_NOT_FOUND'}, 404
+        task = WorkExecutionService(ds).load_task(task_id)
+    except Exception as e:  # noqa: BLE001 - 与详情接口一致的 500 收敛
+        logger.error("[wms-mobile] 任务查询失败: %s", e)
+        return {'success': False, 'message': '任务查询失败'}, 500
+    if _blank(task.get('task_kind')):
+        return {'success': False, 'message': '任务不是作业类任务',
+                'error_code': 'TASK_NOT_WORK_TASK'}, 409
+    try:
+        rows = ds.query(_WORK_SQL, [str(task_id)])
+    except Exception as e:  # noqa: BLE001
+        logger.error("[wms-mobile] 物理事实查询失败: %s", e)
+        return {'success': False, 'message': '作业详情查询失败'}, 500
+    if not rows:
+        # 作业类任务必然有物理事实行；缺行说明数据异常（不是作业任务）
+        return {'success': False, 'message': '该任务没有作业明细',
+                'error_code': 'TASK_NOT_WORK_TASK'}, 409
+    row = dict(rows[0])
+
+    item_id = row.get('item_id')
+    batch_id = row.get('batch_id')
+    confirmed = WorkExecutionService(ds).confirmed_qty(task_id)
+    planned = float(row['qty']) if row.get('qty') is not None else None
+
+    work = {
+        # warehouse_tasks 一行 = 一个任务（task_id UNIQUE），无 seq 列；协议固定 seq=1
+        'seq': 1,
+        'from_location': ({'id': row.get('from_location_id'),
+                           'code': row.get('from_code')}
+                          if not _blank(row.get('from_location_id')) else None),
+        'to_location': ({'id': row.get('to_location_id'),
+                         'code': row.get('to_code')}
+                        if not _blank(row.get('to_location_id')) else None),
+        'item': {'id': item_id, 'code': row.get('item_code'),
+                 'name': row.get('item_name'),
+                 'barcode': _scalar(ds, 'items', 'barcode', item_id),
+                 'serial_tracked': bool(_scalar(ds, 'items', 'serial_tracked',
+                                                item_id))},
+        'batch': ({'id': batch_id, 'batch_no': row.get('batch_no'),
+                   'expiry_date': _scalar(ds, 'batches', 'expiry_date', batch_id)}
+                  if not _blank(batch_id) else None),
+        'handling_unit': ({'id': row.get('hu_id'),
+                           'hu_no': _scalar(ds, 'handling_units', 'hu_no',
+                                            row.get('hu_id'))}
+                          if not _blank(row.get('hu_id')) else None),
+        'qty_planned': planned,
+        'qty_confirmed': confirmed,
+        'qty_remaining': (None if planned is None
+                          else max(planned - confirmed, 0.0)),
+        'uom_code': _scalar(ds, 'uoms', 'code', row.get('uom_id')),
+        'stock_status': row.get('stock_status'),
+    }
+
+    task_view = {
+        'id': task.get('id'),
+        'code': task.get('code'),
+        'title': task.get('title'),
+        'type': task.get('type'),
+        'task_kind': task.get('task_kind'),
+        'status': task.get('status'),
+        'priority': task.get('priority'),
+        'due_at': task.get('due_at'),
+        'assign_policy': task.get('assign_policy'),
+        'executor_assignee': task.get('executor_assignee'),
+    }
+
+    can_confirm = (evaluate_code(user, CONFIRM_PERMISSION)
+                   and task.get('status') in CONFIRMABLE_STATUSES)
+    return {
+        'success': True,
+        'data': {
+            'task': task_view,
+            'work': work,
+            'scan_targets': _scan_targets(row, work['item']['serial_tracked']),
+            'exceptions': {'open': _open_exceptions(ds, str(task_id)),
+                           'allowed_types': allowed_exception_types()},
+            'capabilities': {'can_confirm': bool(can_confirm),
+                             'can_report_exception': bool(can_confirm)},
+        },
+    }, 200
+
+
+@wms_mobile_bp.route('/api/v1/tasks/<task_id>/work', methods=['GET'])
+@login_required
+def work_detail_route(task_id: str):
+    payload, code = work_detail(task_id, user=get_current_user())
+    return json_response(payload, code)

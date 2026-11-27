@@ -6,6 +6,7 @@ import businessRoutes from './modules/business'
 import masterDataRoutes from './modules/masterData'
 import systemRoutes from './modules/system'
 import devRoutes from './modules/dev'
+import mobileRoutes from './modules/mobile'
 
 /**
  * 合并所有静态路由
@@ -20,7 +21,8 @@ export function buildStaticRoutes(options = {}) {
     ...publicRoutes,
     ...businessRoutes,
     ...masterDataRoutes,
-    ...systemRoutes
+    ...systemRoutes,
+    ...mobileRoutes
   ]
   if (includeDev) {
     routes.push(...devRoutes)

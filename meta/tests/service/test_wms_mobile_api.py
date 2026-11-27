@@ -1,0 +1,245 @@
+# -*- coding: utf-8 -*-
+"""P3-B2：RF/移动端只读执行视图 + 扫码证据守卫 + 独立异常上报。
+
+覆盖:
+- `GET /tasks/<id>/work` 投影（含 scan_targets 推导 / 剩余量 / 能力位）
+- 可见性 fail-closed（404）与非作业类任务（409）
+- `assert_scan_evidence` 六项校验（库位/物料/批次/效期/冻结）与「提供即校验」
+- `report_exception` 状态迁移 + `client_token` 幂等 + 类型白名单
+
+测试入口（唯一）::
+
+    python d:\\filework\\test.py --file meta/tests/service/test_wms_mobile_api.py
+"""
+import pytest
+
+from meta.api.wms_mobile_api import allowed_exception_types, work_detail
+from meta.services.inventory_guard_service import InventoryError
+from meta.services.work_execution_service import WorkExecutionService
+from meta.tests.inventory_test_doubles import MemDS
+from meta.tests.shared.schema_subset import create_tables
+from meta.tests.shared.work_execution_fixtures import (
+    TASK_ID, add_item_barcode, add_plain_task, build_work_execution_db,
+    set_task_assignee, set_task_stock_status,
+)
+
+pytestmark = pytest.mark.unit
+
+ADMIN = {'user_id': 'tester', 'permissions': ['*']}
+OTHER = {'user_id': 'u-other', 'permissions': []}
+
+BARCODE = '690000000001'
+
+
+def _setup(planned=10.0):
+    conn = build_work_execution_db(planned)
+    # 异常上报幂等锚落在 task_events（精简库默认不建该表）
+    create_tables(conn, ['task_events'])
+    add_item_barcode(conn, BARCODE)
+    set_task_assignee(conn, TASK_ID, 'tester')
+    conn.commit()
+    return conn, MemDS(conn)
+
+
+def _evidence(**over):
+    base = {'location_code': 'LOC7', 'item_code': BARCODE,
+            'batch_no': 'B001', 'hu_no': None}
+    base.update(over)
+    return base
+
+
+# ----------------------------------------------------------------------
+# work 详情
+# ----------------------------------------------------------------------
+class TestWorkDetail:
+    def test_投影包含物理事实与剩余量(self):
+        _, ds = _setup(planned=10.0)
+        payload, code = work_detail(TASK_ID, user=ADMIN, data_source=ds)
+        assert code == 200 and payload['success'] is True
+        data = payload['data']
+        work = data['work']
+        assert work['qty_planned'] == 10.0
+        assert work['qty_confirmed'] == 0.0
+        assert work['qty_remaining'] == 10.0
+        assert work['from_location']['code'] == 'LOC7'
+        assert work['item']['code'] == 'ITEM900'
+        assert work['item']['barcode'] == BARCODE
+        assert work['batch']['batch_no'] == 'B001'
+        assert work['uom_code'] == 'UOM3'
+        assert work['stock_status'] == 'unrestricted'
+
+    def test_scan_targets由物理事实推导(self):
+        _, ds = _setup()
+        payload, _ = work_detail(TASK_ID, user=ADMIN, data_source=ds)
+        targets = payload['data']['scan_targets']
+        assert targets['location'] == {'role': 'from', 'required': True}
+        assert targets['item'] == {'required': True}
+        assert targets['batch'] == {'required': True}
+        assert targets['handling_unit'] == {'required': False}
+        assert targets['serial'] == {'required': False}
+
+    def test_能力位按权限与状态(self):
+        _, ds = _setup()
+        payload, _ = work_detail(TASK_ID, user=ADMIN, data_source=ds)
+        assert payload['data']['capabilities']['can_confirm'] is True
+        denied, _ = work_detail(TASK_ID, user=OTHER, data_source=ds)
+        # 无可见性 → 404，不会泄露能力位
+        assert denied['error_code'] == 'TASK_NOT_FOUND'
+
+    def test_不可见返回404(self):
+        _, ds = _setup()
+        payload, code = work_detail(TASK_ID, user=OTHER, data_source=ds)
+        assert code == 404
+        assert payload['error_code'] == 'TASK_NOT_FOUND'
+
+    def test_非作业类任务返回409(self):
+        conn, ds = _setup()
+        add_plain_task(conn)
+        set_task_assignee(conn, 't-plain-0001', 'tester')
+        payload, code = work_detail('t-plain-0001', user=ADMIN, data_source=ds)
+        assert code == 409
+        assert payload['error_code'] == 'TASK_NOT_WORK_TASK'
+
+    def test_异常类型白名单从矩阵派生(self):
+        types = allowed_exception_types()
+        assert types == sorted(types)
+        assert 'damage' in types and 'hu_mismatch' in types
+        assert 'short_pick' in types   # 允许 manual_review 即出现在白名单
+
+
+# ----------------------------------------------------------------------
+# 扫码证据守卫
+# ----------------------------------------------------------------------
+class TestScanEvidence:
+    def _service(self):
+        return WorkExecutionService(_setup()[1])
+
+    def test_不提供证据则不校验(self):
+        service = self._service()
+        assert service.assert_scan_evidence(TASK_ID, {}) == {}
+
+    def test_证据正确返回规范化值(self):
+        service = self._service()
+        out = service.assert_scan_evidence(
+            TASK_ID, {'scan_evidence': _evidence(location_code=' loc7 ')})
+        assert out['location_code'] == 'LOC7'
+        assert out['item_code'] == BARCODE
+        assert out['batch_no'] == 'B001'
+        assert out['hu_no'] is None
+
+    def test_库位不符(self):
+        service = self._service()
+        with pytest.raises(InventoryError) as exc:
+            service.assert_scan_evidence(
+                TASK_ID, {'scan_evidence': _evidence(location_code='LOC9')})
+        assert exc.value.code == 'TASK_SCAN_LOCATION_MISMATCH'
+
+    def test_物料不符(self):
+        service = self._service()
+        with pytest.raises(InventoryError) as exc:
+            service.assert_scan_evidence(
+                TASK_ID, {'scan_evidence': _evidence(item_code='690999')})
+        assert exc.value.code == 'TASK_SCAN_ITEM_MISMATCH'
+
+    def test_物料码兼容items_code(self):
+        service = self._service()
+        out = service.assert_scan_evidence(
+            TASK_ID, {'scan_evidence': _evidence(item_code='ITEM900')})
+        assert out['item_code'] == 'ITEM900'
+
+    def test_批次不符(self):
+        service = self._service()
+        with pytest.raises(InventoryError) as exc:
+            service.assert_scan_evidence(
+                TASK_ID, {'scan_evidence': _evidence(batch_no='B999')})
+        assert exc.value.code == 'TASK_SCAN_BATCH_MISMATCH'
+
+    def test_缺必填证据(self):
+        service = self._service()
+        with pytest.raises(InventoryError) as exc:
+            service.assert_scan_evidence(
+                TASK_ID, {'scan_evidence': {'location_code': 'LOC7'}})
+        assert exc.value.code == 'TASK_SCAN_EVIDENCE_INCOMPLETE'
+
+    def test_批次必填但未扫(self):
+        service = self._service()
+        with pytest.raises(InventoryError) as exc:
+            service.assert_scan_evidence(
+                TASK_ID, {'scan_evidence': _evidence(batch_no='')})
+        assert exc.value.code == 'TASK_SCAN_EVIDENCE_INCOMPLETE'
+
+    def test_库存冻结阻断(self):
+        conn, ds = _setup()
+        set_task_stock_status(conn, 'frozen')
+        with pytest.raises(InventoryError) as exc:
+            WorkExecutionService(ds).assert_scan_evidence(
+                TASK_ID, {'scan_evidence': _evidence()})
+        assert exc.value.code == 'TASK_STOCK_FROZEN'
+
+
+# ----------------------------------------------------------------------
+# 独立异常上报
+# ----------------------------------------------------------------------
+class TestReportException:
+    def _payload(self, token='ex-1', exc_type='damage'):
+        return {'client_token': token, 'type': exc_type,
+                'reason_code': 'BROKEN', 'note': '外箱破损'}
+
+    def test_上报后任务blocked且落异常行(self):
+        conn, ds = _setup()
+        result = WorkExecutionService(ds).report_exception(
+            TASK_ID, self._payload(), 'tester')
+        assert result['task_status'] == 'blocked'
+        assert result['exception_id']
+        row = ds.query(
+            'SELECT status, resolution, exception_type FROM task_exceptions '
+            'WHERE task_id = ?', [TASK_ID])[0]
+        assert row['status'] == 'pending_review'
+        assert row['resolution'] == 'manual_review'
+        assert row['exception_type'] == 'damage'
+        status = ds.query('SELECT status FROM tasks WHERE id = ?',
+                          [TASK_ID])[0]['status']
+        assert status == 'blocked'
+
+    def test_同token重放幂等(self):
+        conn, ds = _setup()
+        service = WorkExecutionService(ds)
+        first = service.report_exception(TASK_ID, self._payload(), 'tester')
+        second = service.report_exception(TASK_ID, self._payload(), 'tester')
+        assert second['idempotent_replay'] is True
+        assert second['exception_id'] == first['exception_id']
+        count = ds.query('SELECT COUNT(*) AS n FROM task_exceptions '
+                         'WHERE task_id = ?', [TASK_ID])[0]['n']
+        assert count == 1
+
+    def test_未知类型拒绝(self):
+        _, ds = _setup()
+        with pytest.raises(InventoryError) as exc:
+            WorkExecutionService(ds).report_exception(
+                TASK_ID, self._payload(exc_type='not_a_type'), 'tester')
+        assert exc.value.code == 'TASK_EXCEPTION_TYPE_INVALID'
+
+    def test_缺少client_token拒绝(self):
+        _, ds = _setup()
+        payload = {'type': 'damage'}
+        with pytest.raises(InventoryError) as exc:
+            WorkExecutionService(ds).report_exception(TASK_ID, payload, 'tester')
+        assert exc.value.code == 'TASK_TOKEN_REQUIRED'
+
+    def test_终态任务不可上报(self):
+        conn, ds = _setup()
+        set_task_assignee(conn, TASK_ID, 'tester', status='done')
+        with pytest.raises(InventoryError) as exc:
+            WorkExecutionService(ds).report_exception(
+                TASK_ID, self._payload(), 'tester')
+        assert exc.value.code == 'TASK_STATUS_INVALID'
+
+    def test_不产生库存事务(self):
+        conn, ds = _setup()
+        before = conn.execute(
+            'SELECT COUNT(*) FROM inventory_transactions').fetchone()[0]
+        WorkExecutionService(ds).report_exception(
+            TASK_ID, self._payload(), 'tester')
+        after = conn.execute(
+            'SELECT COUNT(*) FROM inventory_transactions').fetchone()[0]
+        assert after == before

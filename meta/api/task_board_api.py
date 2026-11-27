@@ -21,10 +21,12 @@ from meta.api._response_contract import json_response
 from meta.core.datasource import get_data_source
 from meta.core.db_path import get_meta_db_path
 from meta.core.query_spec import parse_query_spec
+from meta.core.task_assignment import is_candidate
 from meta.core.task_inbox import _visible
 from meta.services.auth_middleware import (
     get_current_user, is_admin, login_required,
 )
+from meta.services.work_execution_service import EXEC_DOC_TYPE
 
 logger = logging.getLogger(__name__)
 
@@ -123,6 +125,12 @@ def _row(r) -> Dict[str, Any]:
         "executor_assignee": r[8] or None,
         "due_at": r[11] or None,
         "updated_at": r[13] or None,
+        # RF / 移动端列表所需（只追加，不调整既有下标）
+        "priority": r[5] or None,
+        "assign_policy": r[10] or "direct",
+        # 由 _fill_item_facts 回填（辅助字段不可用时为 None，不影响主查询）
+        "uom_code": None,
+        "item_barcode": None,
     }
 
 
@@ -144,12 +152,151 @@ def _build_where(task_kind, status, work_area_id, wave_id, group_id, item_id):
     return "WHERE " + " AND ".join(where), params
 
 
+_PRIORITY_RANK = {'P0': 0, 'P1': 1, 'P2': 2, 'P3': 3}
+_SORT_KEYS = ('priority', 'due', 'location')
+
+
+def _pending_exception_task_ids(ds, task_ids):
+    """存在未处置异常（open / 待审核 / 已升级）的 task_id 集合。
+
+    口径说明：`manual_review` 自 v387 起写 status='pending_review'，
+    待处理状态是异常自身的独立事实，不再依赖任务是否 blocked。
+    """
+    ids = [t for t in task_ids if t]
+    if not ids:
+        return set()
+    placeholders = ','.join('?' * len(ids))
+    try:
+        rows = ds.query(
+            "SELECT DISTINCT task_id FROM task_exceptions "
+            "WHERE status IN ('open', 'pending_review', 'escalated') "
+            f"AND task_id IN ({placeholders})", ids)
+    except Exception as e:  # noqa: BLE001 - 缺表时视为无待处理异常
+        logger.warning("[task-board] 异常表查询失败: %s", e)
+        return set()
+    return {r['task_id'] for r in rows}
+
+
+def _apply_scope(rows, scope, actor, ds):
+    """按 scope 过滤**原始 SELECT 行**（必须在 _row 之前：pool 需要 is_candidate）。"""
+    if not scope:
+        return rows
+    if scope == 'pool':
+        return [r for r in rows
+                if (r[4] or '') == 'ready'
+                and (r[10] or 'direct') == 'claim'
+                and is_candidate(_visibility_task(r), actor)]
+    if scope == 'mine':
+        # 「我的」= 已领取/进行中 + 直接指派给我且待执行（direct 不进候选池）
+        return [r for r in rows
+                if ((r[4] or '') in ('claimed', 'in_progress')
+                    or ((r[4] or '') == 'ready'
+                        and (r[10] or 'direct') == 'direct'))
+                and (r[8] or '') == actor]
+    if scope == 'exceptions':
+        hit = _pending_exception_task_ids(ds, [r[0] for r in rows])
+        return [r for r in rows if r[0] in hit]
+    return rows
+
+
+def _sort_items(items, sort):
+    """排序口径：priority(P0→P3) → due_at(空值最后) → 库位码 → task_id（稳定）。"""
+    if sort == 'due':
+        return sorted(items, key=lambda x: (x.get('due_at') or '9999-12-31',
+                                            x.get('task_id') or ''))
+    if sort == 'location':
+        return sorted(items, key=lambda x: (
+            x.get('from_location_code') or x.get('to_location_code') or '~',
+            x.get('task_id') or ''))
+    return sorted(items, key=lambda x: (
+        _PRIORITY_RANK.get(x.get('priority'), 9),
+        x.get('due_at') or '9999-12-31',
+        x.get('from_location_code') or x.get('to_location_code') or '~',
+        x.get('task_id') or ''))
+
+
+def _fill_confirmed(items, ds):
+    """当页一次性批量回填已确认量（禁逐行 _confirmed_qty → N+1）。
+
+    WHERE 与 `WorkExecutionService._confirmed_qty` 逐字同口径（SOT-E13）：
+    只统计未被冲销的出账腿；口径变化必须两处同步。
+    """
+    if not items:
+        return items
+    ids = [it['task_id'] for it in items if it.get('task_id')]
+    confirmed: Dict[Any, float] = {}
+    if ids:
+        placeholders = ','.join('?' * len(ids))
+        try:
+            rows = ds.query(
+                "SELECT source_doc_id AS task_id, COALESCE(SUM(qty), 0) AS qty "
+                "FROM inventory_transactions "
+                f"WHERE source_doc_type = '{EXEC_DOC_TYPE}' AND direction = 'out' "
+                "AND reversal_of_transaction_id IS NULL "
+                "AND id NOT IN (SELECT reversal_of_transaction_id "
+                "FROM inventory_transactions "
+                "WHERE reversal_of_transaction_id IS NOT NULL) "
+                f"AND source_doc_id IN ({placeholders}) "
+                "GROUP BY source_doc_id", ids)
+            confirmed = {r['task_id']: float(r['qty'] or 0) for r in rows}
+        except Exception as e:  # noqa: BLE001 - 缺表时按 0 处理（与 _confirmed_qty 一致）
+            logger.warning("[task-board] 已确认量聚合失败，按 0 处理: %s", e)
+    for it in items:
+        qty = round(confirmed.get(it['task_id'], 0.0), 6)
+        it['qty_confirmed'] = qty
+        planned = it.get('qty_planned')
+        it['qty_remaining'] = (None if planned is None
+                               else max(float(planned) - qty, 0.0))
+    return items
+
+
+def _fill_item_facts(items, facts, ds):
+    """回填 `uom_code` / `item_barcode`（当页 2 条批量查询，失败降级 None）。
+
+    facts: task_id -> (item_id, uom_id)，取自原始 SELECT 行（r[19]/r[20]）。
+    独立查询而非 JOIN：老库 / 精简库缺 `items.barcode` 时只降级该字段，
+    不会让整张看板 500（与 W-06「物理事实只读投影」的容错风格一致）。
+    """
+    if not items:
+        return items
+    item_ids, uom_ids = set(), set()
+    for it in items:
+        pair = facts.get(it['task_id']) or (None, None)
+        if pair[0] is not None:
+            item_ids.add(pair[0])
+        if pair[1] is not None:
+            uom_ids.add(pair[1])
+    barcodes, uom_codes = {}, {}
+    if item_ids:
+        ph = ','.join('?' * len(item_ids))
+        try:
+            rows = ds.query(f"SELECT id, barcode FROM items WHERE id IN ({ph})",
+                            sorted(item_ids))
+            barcodes = {r['id']: r['barcode'] for r in rows}
+        except Exception as e:  # noqa: BLE001 - 缺 barcode 列时降级
+            logger.warning("[task-board] 物料条码查询失败，降级 None: %s", e)
+    if uom_ids:
+        ph = ','.join('?' * len(uom_ids))
+        try:
+            rows = ds.query(f"SELECT id, code FROM uoms WHERE id IN ({ph})",
+                            sorted(uom_ids))
+            uom_codes = {r['id']: r['code'] for r in rows}
+        except Exception as e:  # noqa: BLE001 - 缺 uoms 表时降级
+            logger.warning("[task-board] 单位查询失败，降级 None: %s", e)
+    for it in items:
+        item_id, uom_id = facts.get(it['task_id']) or (None, None)
+        it['item_barcode'] = barcodes.get(item_id)
+        it['uom_code'] = uom_codes.get(uom_id)
+    return items
+
+
 def task_board_list(*, user, data_source=None, task_kind=None, status=None,
                     work_area_id=None, wave_id=None, group_id=None, item_id=None,
-                    page=1, page_size=50):
+                    scope=None, sort='priority', page=1, page_size=50):
     """作业层任务看板（只读聚合 + 行级可见性）。Returns: (payload, http_status)
 
     data_source: 测试注入内存库；缺省走平台库（每请求）。
+    scope: pool(待领取) / mine(我的) / exceptions(待主管处理) / None(全量)
     """
     ds = data_source or _platform_ds()
     where, params = _build_where(
@@ -162,6 +309,8 @@ def task_board_list(*, user, data_source=None, task_kind=None, status=None,
     if page <= 0 or page_size <= 0:
         return {'success': False, 'message': 'page / page_size 必须为正'}, 400
     page_size = min(page_size, 200)
+    if sort not in _SORT_KEYS:
+        sort = 'priority'   # 非法值回落，不返回 4xx（旧前端误传不应白屏）
 
     admin = is_admin(user)
     actor = _actor(user)
@@ -176,18 +325,20 @@ def task_board_list(*, user, data_source=None, task_kind=None, status=None,
         logger.error("[task-board] 查询失败: %s", e)
         return {'success': False, 'message': '看板查询失败'}, 500
 
-    items: List[Dict[str, Any]] = []
-    for r in rows:
-        if not admin:
-            vtask = _visibility_task(r)
-            if not _visible(vtask, actor=actor, role_apps=None, actor_roles=None,
-                            data_source=ds):
-                continue
-        items.append(_row(r))
+    # 顺序不可调换：可见性 → scope(原始行) → 投影 → 排序 → 分页 → 聚合回填
+    if not admin:
+        rows = [r for r in rows
+                if _visible(_visibility_task(r), actor=actor, role_apps=None,
+                            actor_roles=None, data_source=ds)]
+    rows = _apply_scope(rows, scope, actor, ds)
+    facts = {r[0]: (r[19], r[20]) for r in rows}
+    items: List[Dict[str, Any]] = [_row(r) for r in rows]
+    items = _sort_items(items, sort)
 
     total = len(items)
     start = (page - 1) * page_size
-    paged = items[start:start + page_size]
+    paged = _fill_confirmed(items[start:start + page_size], ds)
+    _fill_item_facts(paged, facts, ds)
     return {'success': True, 'data': {'items': paged, 'total': total,
                                       'page': page, 'page_size': page_size}}, 200
 
@@ -197,6 +348,9 @@ def task_board_list(*, user, data_source=None, task_kind=None, status=None,
 def task_board_route():
     spec = parse_query_spec(request.args, default_page_size=50)
     args = request.args
+    scope = args.get('scope') or None
+    if not scope and args.get('mine') in ('1', 'true', 'yes'):
+        scope = 'mine'   # 兼容旧参数
     payload, code = task_board_list(
         user=get_current_user(),
         task_kind=args.get('task_kind') or None,
@@ -205,6 +359,8 @@ def task_board_route():
         wave_id=args.get('wave_id') or None,
         group_id=args.get('group_id') or None,
         item_id=args.get('item_id') or None,
+        scope=scope,
+        sort=args.get('sort') or 'priority',
         page=spec.page,
         page_size=spec.page_size,
     )

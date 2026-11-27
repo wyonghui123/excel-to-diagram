@@ -1,0 +1,58 @@
+<template>
+  <WorkTaskListShell
+    :scopes="adapter.scopes"
+    :active-scope="store.scope"
+    :items="store.items"
+    :total="store.total"
+    :loading="store.loading"
+    :error="store.error"
+    :has-more="store.hasMore"
+    :task-id-of="adapter.taskIdOf"
+    :card-view="adapter.cardView"
+    @switch-scope="switchScope"
+    @refresh="reload"
+    @load-more="store.loadMore()"
+    @open="open"
+  />
+</template>
+
+<script setup>
+/**
+ * MobileTaskList - 三视图列表（可抢池 / 我的 / 待人工处理）。
+ * 骨架交给 WorkTaskListShell，tab 与卡片视图来自 wmsTaskAdapter。
+ */
+import { onMounted } from 'vue'
+import { useRouter } from 'vue-router'
+import { useMobileTaskStore } from '@/stores/mobileTaskStore'
+import WorkTaskListShell from '@/components/work-exec/WorkTaskListShell.vue'
+import { wmsTaskAdapter } from '@/adapters/work/wmsTaskAdapter'
+
+const adapter = wmsTaskAdapter
+const router = useRouter()
+const store = useMobileTaskStore()
+
+function reload() {
+  store.loadList({ reset: true })
+}
+
+function switchScope(value) {
+  if (store.scope === value) return
+  store.setScope(value)
+  reload()
+}
+
+async function open(item) {
+  const id = item.task_id
+  const err = await store.claimThenOpen(id)
+  if (err) {
+    store.error = err
+    return
+  }
+  router.push(`/m/task/${encodeURIComponent(id)}`)
+}
+
+onMounted(() => {
+  store.reset()
+  reload()
+})
+</script>

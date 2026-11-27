@@ -46,6 +46,15 @@ _HTTP_STATUS = {
     'TASK_HU_CONTENT_MISMATCH': 409,
     'TASK_HU_CONTENT_UOM_MISMATCH': 409,
     'TASK_EXCEPTION_OPEN': 409,
+    'TASK_WT_REQUIRED': 409,
+    # RF 扫码证据（提供即校验；见 assert_scan_evidence）
+    'TASK_SCAN_LOCATION_MISMATCH': 409,
+    'TASK_SCAN_ITEM_MISMATCH': 409,
+    'TASK_SCAN_BATCH_MISMATCH': 409,
+    'TASK_SCAN_HU_MISMATCH': 409,
+    'TASK_SCAN_EVIDENCE_INCOMPLETE': 422,
+    'TASK_BATCH_EXPIRED': 409,
+    'TASK_STOCK_FROZEN': 409,
     'PRODUCTION_OUTPUT_ALREADY_REPORTED': 409,
     'MEASUREMENT_ALREADY_REVERSED': 409,
     'MEASUREMENT_TASK_MISMATCH': 409,
@@ -124,11 +133,41 @@ def confirm_task_route(task_id):
                                  {'task_id': task_id})
         profile = service.profile_for(kind)
         actor = _actor(get_current_user())
+        # RF 扫码证据：两条分支（生产报工 / 通用确认）之前统一校验，桌面端不传不受影响
+        if payload.get('scan_evidence') is not None:
+            service.assert_scan_evidence(task_id, payload, task=task)
         if _use_production_reporting(profile):
             result = ProductionReportingService(ds).report(
                 task_id, payload, actor)
         else:
             result = service.confirm_task(task_id, payload, actor)
+    except InventoryError as error:
+        return _error(error)
+    data = dict(result or {})
+    data.setdefault('idempotent_replay', False)
+    return ok(data)
+
+
+@wms_task_confirm_bp.route('/api/v1/tasks/<task_id>/exceptions',
+                           methods=['POST'])
+@require_permission(CONFIRM_PERMISSION)
+def report_exception_route(task_id):
+    """RF 独立异常上报（不移动货物、不产生库存事务）。
+
+    幂等锚 = `client_token`（写入 `task_events.event_type='exception_report'`）。
+    """
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict):
+        return error_response('请求体必须为 JSON 对象',
+                              code='TASK_PAYLOAD_INVALID', status=422)
+    try:
+        service = WorkExecutionService(_data_source())
+        task = service.load_task(task_id)
+        if not task.get('task_kind'):
+            raise InventoryError('TASK_NOT_WORK_TASK', '任务不是作业类任务',
+                                 {'task_id': task_id})
+        result = service.report_exception(
+            task_id, payload, _actor(get_current_user()))
     except InventoryError as error:
         return _error(error)
     data = dict(result or {})

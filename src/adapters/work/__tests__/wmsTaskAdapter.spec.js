@@ -1,0 +1,88 @@
+import { describe, expect, it } from 'vitest'
+import { wmsTaskAdapter } from '@/adapters/work/wmsTaskAdapter'
+
+const work = {
+  item: { code: 'ITEM-1', barcode: 'BC-1', name: '物料一' },
+  from_location: { code: 'LOC-1' },
+  to_location: { code: 'LOC-2' },
+  batch: { batch_no: 'B-1' },
+  handling_unit: { hu_no: 'HU-1' }
+}
+
+const scanTargets = {
+  location: { required: true, role: 'from' },
+  item: { required: true },
+  batch: { required: true },
+  handling_unit: { required: true }
+}
+
+describe('wmsTaskAdapter.buildSteps', () => {
+  it('按 scan_targets 生成库位 → 物料 → 批次 → 容器', () => {
+    const steps = wmsTaskAdapter.buildSteps({ work, scanTargets })
+    expect(steps.map(s => s.key)).toEqual(['location_code', 'item_code', 'batch_no', 'hu_no'])
+  })
+
+  it('仅按 required 生成可选步骤', () => {
+    const steps = wmsTaskAdapter.buildSteps({
+      work,
+      scanTargets: { location: { required: true, role: 'from' }, item: { required: true } }
+    })
+    expect(steps.map(s => s.key)).toEqual(['location_code', 'item_code'])
+  })
+
+  it('无物料时返回空步骤', () => {
+    expect(wmsTaskAdapter.buildSteps({ work: {}, scanTargets })).toEqual([])
+  })
+
+  it('本地匹配忽略大小写，且支持物料条码/编码', () => {
+    const steps = wmsTaskAdapter.buildSteps({ work, scanTargets })
+    const byKey = Object.fromEntries(steps.map(s => [s.key, s]))
+    expect(byKey.location_code.match('loc-1')).toBe(true)
+    expect(byKey.item_code.match('bc-1')).toBe(true)
+    expect(byKey.item_code.match('item-1')).toBe(true)
+    expect(byKey.item_code.match('other')).toBe(false)
+  })
+})
+
+describe('wmsTaskAdapter.buildConfirmPayload', () => {
+  it('单行数量 + 扫码证据，过滤空证据', () => {
+    const payload = wmsTaskAdapter.buildConfirmPayload({
+      evidence: { location_code: 'LOC-1', item_code: '' },
+      form: { qty: '3' },
+      clientToken: 'token-1'
+    })
+    expect(payload).toEqual({
+      client_token: 'token-1',
+      lines: [{ seq: 1, qty: 3 }],
+      scan_evidence: { location_code: 'LOC-1' }
+    })
+  })
+})
+
+describe('wmsTaskAdapter.cardView', () => {
+  it('把 WMS 字段映射为通用卡片视图', () => {
+    const view = wmsTaskAdapter.cardView({
+      task_id: 'T-1',
+      code: 'C-1',
+      title: '上架任务',
+      priority: 'P0',
+      status: 'done',
+      item_code: 'ITEM-1',
+      item_name: '物料一',
+      from_location_code: 'LOC-1',
+      to_location_code: 'LOC-2',
+      batch_no: 'B-1',
+      qty_planned: 5,
+      qty_confirmed: 2,
+      qty_remaining: 3,
+      uom_code: 'EA'
+    })
+    expect(view.code).toBe('C-1')
+    expect(view.priority).toEqual({ text: 'P0', level: 'p0' })
+    expect(view.meta[0]).toMatchObject({ left: 'ITEM-1 物料一', right: '已完成', rightClass: 'task-card__status' })
+    expect(view.meta[1].left).toBe('LOC-1 → LOC-2')
+    expect(view.meta[1].right).toBe('批次 B-1')
+    expect(view.qty.parts.map(p => p.value)).toEqual([5, 2, 3])
+    expect(view.qty.unit).toBe('EA')
+  })
+})

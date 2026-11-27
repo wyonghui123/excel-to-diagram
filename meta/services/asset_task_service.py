@@ -192,7 +192,8 @@ class AssetTaskService:
             return 0
         rows = self.ds.query(
             "SELECT COUNT(*) AS n FROM task_exceptions "
-            "WHERE task_id = ? AND status = 'open'", [task_id])
+            "WHERE task_id = ? "
+            "AND status IN ('open', 'pending_review', 'escalated')", [task_id])
         return int(rows[0]['n'] or 0) if rows else 0
 
     def _table_exists(self, name: str) -> bool:

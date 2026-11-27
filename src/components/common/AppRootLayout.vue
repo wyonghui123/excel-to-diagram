@@ -1,53 +1,60 @@
 <template>
-  <AppLayout
-    :show-sidebar="true"
-    :show-tabs="true"
-    :sidebar-items="navigationItems"
-    :sidebar-active="currentRoute"
-    :logo-text="displayName"
-    :is-help-active="helpOpen"
-    @sidebar-select="handleNavigation"
-    @logo-click="goHome"
-    @user-command="handleUserCommand"
-    @help-click="openHelp"
-    @notification-click="goNotifications"
-  >
-    <template #header-actions>
-      <LocaleSwitcher />
-    </template>
+  <MobileLayout v-if="isMobileLayout">
     <slot />
-  </AppLayout>
+  </MobileLayout>
 
-  <AccountSettingsDialog
-    v-if="showAccountDialog"
-    :visible="showAccountDialog"
-    @close="showAccountDialog = false"
-  />
+  <template v-else>
+    <AppLayout
+      :show-sidebar="true"
+      :show-tabs="true"
+      :sidebar-items="navigationItems"
+      :sidebar-active="currentRoute"
+      :logo-text="displayName"
+      :is-help-active="helpOpen"
+      @sidebar-select="handleNavigation"
+      @logo-click="goHome"
+      @user-command="handleUserCommand"
+      @help-click="openHelp"
+      @notification-click="goNotifications"
+    >
+      <template #header-actions>
+        <LocaleSwitcher />
+      </template>
+      <slot />
+    </AppLayout>
 
-  <HelpCenterDrawer
-    v-if="helpDrawerEnabled"
-    v-model="helpOpen"
-    :width="800"
-    :scenario-id="helpAutoScenario || 'archdata-management'"
-    :initial-step="helpAutoStep"
-    @close="handleHelpClose"
-  />
+    <AccountSettingsDialog
+      v-if="showAccountDialog"
+      :visible="showAccountDialog"
+      @close="showAccountDialog = false"
+    />
 
-  <div v-if="showOfflineBanner" class="offline-banner">
-    <span>[WARNING] 离线模式：使用缓存数据</span>
-    <button @click="refreshMenu">刷新</button>
-  </div>
+    <HelpCenterDrawer
+      v-if="helpDrawerEnabled"
+      v-model="helpOpen"
+      :width="800"
+      :scenario-id="helpAutoScenario || 'archdata-management'"
+      :initial-step="helpAutoStep"
+      @close="handleHelpClose"
+    />
 
-  <div v-if="showCacheError" class="cache-error-banner">
-    <span>[X] 无法加载菜单，请检查网络连接后刷新重试</span>
-    <button @click="refreshMenu">刷新</button>
-  </div>
+    <div v-if="showOfflineBanner" class="offline-banner">
+      <span>[WARNING] 离线模式：使用缓存数据</span>
+      <button @click="refreshMenu">刷新</button>
+    </div>
+
+    <div v-if="showCacheError" class="cache-error-banner">
+      <span>[X] 无法加载菜单，请检查网络连接后刷新重试</span>
+      <button @click="refreshMenu">刷新</button>
+    </div>
+  </template>
 </template>
 
 <script setup>
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { AppLayout } from '@/components/common'
+import MobileLayout from '@/layouts/MobileLayout.vue'
 import { HelpCenterDrawer } from '@/components/common/HelpCenterDrawer'
 import LocaleSwitcher from '@/components/common/LocaleSwitcher.vue'
 import AccountSettingsDialog from '@/components/AccountSettingsDialog.vue'
@@ -70,6 +77,8 @@ const menuCache = useMenuCache()
 const { displayName, loadInstanceInfo } = useInstanceInfo()
 
 const showAccountDialog = ref(false)
+// 移动端（RF 手持）：/m 路由 meta.layout='mobile' ⇒ 只渲染 MobileLayout + slot
+const isMobileLayout = computed(() => route.meta?.layout === 'mobile')
 const menuLoadError = ref(null)
 const helpOpen = ref(false)
 const helpDrawerEnabled = ref(true)

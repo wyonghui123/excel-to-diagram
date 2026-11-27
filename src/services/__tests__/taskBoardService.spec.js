@@ -1,5 +1,32 @@
-import { describe, it, expect } from 'vitest'
-import { normalizeBoardResponse } from '../taskBoardService'
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+
+const { get } = vi.hoisted(() => ({
+  get: vi.fn(() => Promise.resolve({ success: true, data: {} }))
+}))
+vi.mock('@/utils/httpClient', () => ({ apiV1: { get } }))
+
+import { fetchTaskBoard, normalizeBoardResponse } from '../taskBoardService'
+
+describe('taskBoardService fetchTaskBoard', () => {
+  beforeEach(() => get.mockClear())
+
+  it('移动端 scope/sort/作业区/分页透传', async () => {
+    await fetchTaskBoard({
+      scope: 'mine', sort: 'location', workAreaId: 7, page: 2, pageSize: 20
+    })
+    const url = get.mock.calls[0][0]
+    expect(url).toContain('scope=mine')
+    expect(url).toContain('sort=location')
+    expect(url).toContain('work_area_id=7')
+    expect(url).toContain('page=2')
+    expect(url).toContain('page_size=20')
+  })
+
+  it('空值不拼接查询参数', async () => {
+    await fetchTaskBoard({ scope: undefined, workAreaId: '', sort: null })
+    expect(get.mock.calls[0][0]).toBe('/task-board?page=1&page_size=50')
+  })
+})
 
 describe('taskBoardService normalizeBoardResponse', () => {
   it('归一正常响应', () => {

@@ -196,6 +196,7 @@ from meta.api.task_delegation_api import task_delegation_bp   # [M4-3 2026-11-15
 from meta.api.task_decision_api import task_decision_bp   # [B3 2026-10-03] 审批决策提交入口
 from meta.api.task_board_api import task_board_bp   # [A15 2026-11-26] 作业层任务看板（只读聚合）
 from meta.api.wms_task_confirm_api import wms_task_confirm_bp   # [A15 2026-11-27] 作业确认 / 读数冲销入口
+from meta.api.wms_mobile_api import wms_mobile_bp   # [P3-B2 2026-11-27] RF/移动端执行详情（只读）
 from meta.core.platform_modules import is_module_enabled   # [roadmap v1.32.0 §6.2.4] 平台模块部署级启停
 from meta.api.key_template_api import key_template_bp, set_engine as set_kt_engine
 from meta.api.test_api import test_bp
@@ -1289,6 +1290,8 @@ def create_app(db_path=None):
         app.register_blueprint(task_board_bp)
         # [A15 2026-11-27] 作业确认 / 读数冲销入口（随 tasks 门控）
         app.register_blueprint(wms_task_confirm_bp)
+        # [P3-B2 2026-11-27] RF/移动端执行详情（只读；随 tasks 门控）
+        app.register_blueprint(wms_mobile_bp)
     else:
         logging.getLogger(__name__).info(
             "[PlatformModules] tasks 已禁用 (DISABLED_PLATFORM_MODULES) "
@@ -1477,6 +1480,9 @@ def create_app(db_path=None):
         # (实测: GET /api/v1/task-inbox → 410, 报文指向的 /api/v2/bo/task-inbox 并非真实 BO)
         'task-inbox',   # /api/v1/task-inbox (/counts) — 统一任务收件箱
         'tasks',        # /api/v1/tasks/* — 详情/事件流/认领/监控/决策
+        # [P3-B2 2026-11-27] 作业层任务看板是独立 Blueprint（只读聚合），非 BO CRUD；
+        # 缺白名单会被本中间件误判为 410（实测 GET /api/v1/task-board → 410）。
+        'task-board',   # /api/v1/task-board — 作业层任务看板
         # [审批 M3 2026-11-16] 审批策略配置是独立 Blueprint（CRUD + 试算），
         # 非 BO CRUD；缺白名单会被本中间件误判为 410（实测 GET /api/v1/approval-policies → 410）。
         'approval-policies',  # /api/v1/approval-policies/*（列表/选项/试算/详情/保存）

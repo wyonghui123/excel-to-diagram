@@ -262,6 +262,29 @@ def add_open_exception(conn, status='open'):
     conn.commit()
 
 
+def set_task_policy(conn, task_id=TASK_ID, assign_policy='claim',
+                    candidates=None, status=None):
+    """设置派工策略 / 候选池（task-board scope=pool 口径测试用）。"""
+    payload = json.dumps(candidates, ensure_ascii=False) if candidates else None
+    conn.execute(
+        'UPDATE tasks SET assign_policy = ?, executor_candidates = ?, '
+        'status = COALESCE(?, status) WHERE id = ?',
+        [assign_policy, payload, status, task_id])
+    conn.commit()
+    return task_id
+
+
+def add_manual_review_exception(conn, task_id=TASK_ID, exception_id=8311):
+    """插入一条待审核异常行（RF 异常 Tab 口径测试用，v387 起为 pending_review）。"""
+    conn.execute(
+        'INSERT INTO task_exceptions (id, task_id, seq, exception_type, '
+        'status, resolution, created_at) VALUES (?, ?, 91, \'damage\', '
+        "'pending_review', 'manual_review', datetime('now'))",
+        [exception_id, task_id])
+    conn.commit()
+    return exception_id
+
+
 def add_non_move_task_with_wt(conn):
     """非移动类（wms_count）误建 warehouse_task（EX-13 负向）。"""
     conn.execute(
@@ -781,6 +804,39 @@ def add_item(conn, item_id, base_uom=UOM_ID):
         [item_id, 'ITEM%s' % item_id, '物料%s' % item_id, base_uom])
     conn.commit()
     return item_id
+
+
+def add_item_barcode(conn, barcode, item_id=ITEM_ID):
+    """给物料补条码列（精简库默认无 barcode；RF 扫码校验用）。"""
+    columns = [row[1] for row in conn.execute('PRAGMA table_info(items)')]
+    if 'barcode' not in columns:
+        conn.execute('ALTER TABLE items ADD COLUMN barcode VARCHAR(30)')
+    conn.execute('UPDATE items SET barcode = ? WHERE id = ?', [barcode, item_id])
+    conn.commit()
+    return barcode
+
+
+def set_task_assignee(conn, task_id=TASK_ID, assignee='tester', status=None):
+    """指定任务领取人（行级可见性测试用）；可选同时改状态。"""
+    if status:
+        conn.execute(
+            'UPDATE tasks SET executor_assignee = ?, status = ?, '
+            "updated_at = datetime('now') WHERE id = ?",
+            [assignee, status, task_id])
+    else:
+        conn.execute(
+            'UPDATE tasks SET executor_assignee = ? WHERE id = ?',
+            [assignee, task_id])
+    conn.commit()
+    return assignee
+
+
+def set_task_stock_status(conn, stock_status='frozen', task_id=TASK_ID):
+    """改作业物理事实的库存状态（冻结/质检等扫码阻断测试用）。"""
+    conn.execute('UPDATE warehouse_tasks SET stock_status = ? WHERE task_id = ?',
+                 [stock_status, task_id])
+    conn.commit()
+    return stock_status
 
 
 # ----------------------------------------------------------------------

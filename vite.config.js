@@ -95,6 +95,8 @@ return {
     })] : []),
   ],
   build: {
+    // 移动端（RF 手持）WebView 70–90：目标降为 es2019，语义等同现代浏览器
+    target: 'es2019',
     sourcemap: 'hidden',  // hidden-source-map：生成 source map 用于调试，但不在 JS 末尾引用（安全）
     // [FR-002] 分包策略: 将大型依赖拆分为独立 chunk, 优化首屏加载和缓存命中率
     rollupOptions: {

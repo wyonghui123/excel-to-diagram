@@ -38,6 +38,13 @@ const POLL_INTERVAL_MS = 30000
 export const useNotificationStore = defineStore('notification', () => {
   const notifications = ref<InboxItem[]>([])
   const unreadCount = ref(0)
+  // [批2] change_event 订阅者（移动端作业页刷新用）
+  const changeListeners = new Set<(event: Record<string, unknown>) => void>()
+
+  function onChangeEvent(fn: (event: Record<string, unknown>) => void) {
+    changeListeners.add(fn)
+    return () => { changeListeners.delete(fn) }
+  }
   const total = ref(0)
   const loading = ref(false)
   const activeTab = ref<'unread' | 'all'>('unread')
@@ -138,6 +145,13 @@ export const useNotificationStore = defineStore('notification', () => {
     if (typeof count === 'number') {
       unreadCount.value = count
     }
+    // [批2] 业务事件（change_event：object_type/event_type/data）转发给移动端订阅者，
+    // 复用同一条 socket 连接，禁止再建第二条。
+    if (payload && typeof payload === 'object' && payload.object_type) {
+      changeListeners.forEach((fn) => {
+        try { fn(payload) } catch (_) { /* 订阅者异常不影响 unread 更新 */ }
+      })
+    }
   }
 
   function connectSocket() {
@@ -232,6 +246,7 @@ export const useNotificationStore = defineStore('notification', () => {
     setNotifications,
     markNotificationRead,
     markAllNotificationsRead,
+    onChangeEvent,
   }
 })
 
