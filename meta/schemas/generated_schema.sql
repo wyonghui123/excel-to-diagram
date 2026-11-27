@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-11-27 08:39:58.012095
+-- 生成时间: 2026-11-27 09:57:22.169112
 
 -- 地址: 结构化地址库（支持对象）：国家 / 省 / 市 / 区 / 街道 / 门牌 / 邮编分列 + 格式化全文；只被引用，不承载用途 / 角色
 CREATE TABLE IF NOT EXISTS addresses (
@@ -9114,6 +9114,7 @@ CREATE INDEX IF NOT EXISTS idx_task_events_task ON task_events(task_id, occurred
 CREATE INDEX IF NOT EXISTS idx_task_events_run ON task_events(workflow_run_id)
 CREATE INDEX IF NOT EXISTS idx_task_events_type ON task_events(event_type, occurred_at)
 CREATE INDEX IF NOT EXISTS idx_task_events_doc ON task_events(doc_ref)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_task_events_confirm ON task_events(tenant_id, task_id, event_type, doc_ref) WHERE doc_ref IS NOT NULL AND event_type IN ('confirm', 'production_report')
 CREATE INDEX IF NOT EXISTS idx_task_events_trace ON task_events(trace_id)
 CREATE INDEX IF NOT EXISTS idx_task_events_tenant ON task_events(tenant_id)
 

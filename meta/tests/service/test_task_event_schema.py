@@ -89,7 +89,8 @@ class TestMetaObjects:
         ev, wl = get_task_event_meta_objects()
         assert {i.name for i in ev.indexes} == {
             "idx_task_events_task", "idx_task_events_run", "idx_task_events_type",
-            "idx_task_events_doc", "idx_task_events_trace"}
+            "idx_task_events_doc", "idx_task_events_trace",
+            "uq_task_events_confirm"}
         assert {i.name for i in wl.indexes} == {
             "idx_task_worklogs_task", "idx_task_worklogs_run", "idx_task_worklogs_event"}
 
@@ -232,3 +233,78 @@ class TestAppendOnly:
         forbidden = [n for n in public
                      if any(k in n.lower() for k in ("update", "delete", "remove"))]
         assert forbidden == [], f"事件账不应暴露可变 API：{forbidden}"
+
+
+class TestConfirmAnchorIndex:
+    """§10.2：确认/报工结果行幂等锚（部分唯一索引）"""
+
+    def test_duplicate_confirm_event_rejected(self, ds):
+        """P2-4-a：同任务同类型同 token 的第二条结果行被索引拒绝"""
+        import sqlite3
+
+        ensure_task_event_tables(ds)
+        row = {"task_id": 1, "event_type": "confirm", "doc_ref": "tok-dup",
+               "occurred_at": "2026-11-27 10:00:00"}
+        with ds.transaction():
+            ds.insert(TASK_EVENT_TABLE, dict(row))
+        with pytest.raises(sqlite3.IntegrityError):
+            with ds.transaction():
+                ds.insert(TASK_EVENT_TABLE, dict(row))
+        assert _count(ds, TASK_EVENT_TABLE) == 1
+
+    def test_status_changed_events_not_constrained(self, ds):
+        """§10.2 影响面：非 confirm/production_report 事件不受约束"""
+        ensure_task_event_tables(ds)
+        row = {"task_id": 1, "event_type": "status_changed",
+               "doc_ref": "tok-x", "occurred_at": "2026-11-27 10:00:00"}
+        with ds.transaction():
+            ds.insert(TASK_EVENT_TABLE, dict(row))
+        with ds.transaction():
+            ds.insert(TASK_EVENT_TABLE, dict(row))
+        assert _count(ds, TASK_EVENT_TABLE) == 2
+
+
+class TestV384ConfirmAnchorMigration:
+    """§10.2 / P2-4-b：v384 先清洗存量再建索引，重复执行幂等"""
+
+    def test_migration_dedupes_and_is_idempotent(self, tmp_path):
+        import importlib
+        import sqlite3
+
+        from meta.core.datasource import get_data_source
+        from meta.tests.shared.schema_subset import create_tables
+
+        migration = importlib.import_module(
+            "meta.migrations.v384__task_events_confirm_unique")
+        db_path = tmp_path / "v384.db"
+        raw = sqlite3.connect(str(db_path))
+        create_tables(raw, [TASK_EVENT_TABLE])
+        raw.commit()
+        raw.close()
+
+        source = get_data_source("sqlite", database=str(db_path))
+        confirm_row = {"task_id": 1, "event_type": "confirm",
+                       "doc_ref": "tok-dup",
+                       "occurred_at": "2026-11-27 10:00:00"}
+        status_row = {"task_id": 1, "event_type": "status_changed",
+                      "doc_ref": "tok-dup",
+                      "occurred_at": "2026-11-27 10:00:00"}
+        with source.transaction():
+            source.insert(TASK_EVENT_TABLE, dict(confirm_row))
+            source.insert(TASK_EVENT_TABLE, dict(confirm_row))
+            source.insert(TASK_EVENT_TABLE, dict(status_row))
+            source.insert(TASK_EVENT_TABLE, dict(status_row))
+
+        assert migration.migrate(db_path) is True
+        assert migration.migrate(db_path) is True
+        assert migration.verify(db_path) is True
+        assert source.execute(
+            "SELECT COUNT(*) FROM task_events WHERE event_type = 'confirm'"
+        ).fetchone()[0] == 1
+        assert source.execute(
+            "SELECT COUNT(*) FROM task_events WHERE event_type = 'status_changed'"
+        ).fetchone()[0] == 2
+
+        with pytest.raises(sqlite3.IntegrityError):
+            with source.transaction():
+                source.insert(TASK_EVENT_TABLE, dict(confirm_row))

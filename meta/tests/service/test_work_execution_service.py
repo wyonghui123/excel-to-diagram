@@ -421,3 +421,44 @@ def test_integrity_error_without_posted_event_reraises(monkeypatch):
         service.confirm_task(
             TASK_ID, {'client_token': 'tok-new',
                       'lines': [{'seq': 1, 'qty': 1}]}, 'tester')
+
+
+def test_measurement_integrity_error_maps_to_duplicate(monkeypatch):
+    """§10.1：非重放的同测点重复采集 → MEASUREMENT_DUPLICATE（422 口径）。"""
+    import sqlite3
+
+    _conn, ds = _setup()
+    service = WorkExecutionService(ds)
+
+    def _boom(*args, **kwargs):
+        raise sqlite3.IntegrityError(
+            'UNIQUE constraint failed: measurement_records.tenant_id, '
+            'measurement_records.subject_type, measurement_records.subject_id, '
+            'measurement_records.observed_at')
+
+    monkeypatch.setattr(service, '_confirm_task', _boom)
+    with pytest.raises(InventoryError) as error:
+        service.confirm_task(
+            TASK_ID, {'client_token': 'tok-m',
+                      'lines': [{'seq': 1, 'qty': 1}]}, 'tester')
+    assert error.value.code == 'MEASUREMENT_DUPLICATE'
+    assert error.value.details['constraint'] == 'uk_mr_obs'
+
+
+def test_replay_precedence_over_measurement_duplicate(monkeypatch):
+    """§10.1 ①：同 token 已过账时，测量唯一键冲突仍按幂等重放（不降级 422）。"""
+    import sqlite3
+
+    _conn, ds = _setup()
+    _confirm(ds, 10)
+    service = WorkExecutionService(ds)
+
+    def _boom(*args, **kwargs):
+        raise sqlite3.IntegrityError(
+            'UNIQUE constraint failed: measurement_records.observed_at')
+
+    monkeypatch.setattr(service, '_confirm_task', _boom)
+    replay = service.confirm_task(
+        TASK_ID, {'client_token': 'tok-1',
+                  'lines': [{'seq': 1, 'qty': 10}]}, 'tester')
+    assert replay['idempotent_replay'] is True

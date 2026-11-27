@@ -10,6 +10,8 @@ ALLOW_RAW_SQL: 夹具模块直接造 DML。
 import os
 os.environ.setdefault('ALLOW_RAW_SQL', '1')
 
+import sqlite3
+
 import pytest
 
 pytestmark = pytest.mark.unit
@@ -139,3 +141,39 @@ def test_m4_cross_task_reverse_rejected():
             DEP_PRED_ID, record_id, {}, 'tester')
     assert error.value.code == 'MEASUREMENT_TASK_MISMATCH'
     assert measurement_count(conn) == count
+
+
+def _measurement_conflict(*args, **kwargs):
+    """模拟 uk_mr_obs 冲突：同测点同观测时间重复采集。"""
+    raise sqlite3.IntegrityError(
+        'UNIQUE constraint failed: measurement_records.tenant_id, '
+        'measurement_records.observed_at')
+
+
+def test_p2_3_report_measurement_conflict_maps_to_duplicate(monkeypatch):
+    """P2-3-b：报工路径重复采集 → MEASUREMENT_DUPLICATE（422，不静默覆盖）。"""
+    conn = build_d_series_db()
+    ds = new_ds(conn)
+    monkeypatch.setattr(
+        ProductionReportingService, '_report', _measurement_conflict)
+    with pytest.raises(InventoryError) as error:
+        _report(ds, 'dup-r1', [
+            {'output_line_id': OUTPUT_PRIMARY_ID, 'qty_good': 1,
+             'location_id': LOCATION_ID}])
+    assert error.value.code == 'MEASUREMENT_DUPLICATE'
+    assert error.value.details['constraint'] == 'uk_mr_obs'
+
+
+def test_p2_3_report_replay_precedes_duplicate_check(monkeypatch):
+    """P2-3-b：已过账 token 重放优先于重复采集判定，返回摘要而非 422。"""
+    conn = build_d_series_db()
+    _seed_measurement(conn)  # 已过账 token 'seed-1'
+    ds = new_ds(conn)
+    monkeypatch.setattr(
+        ProductionReportingService, '_report', _measurement_conflict)
+    replay = _report(ds, 'seed-1', [
+        {'output_line_id': OUTPUT_PRIMARY_ID, 'qty_good': 10,
+         'location_id': LOCATION_ID}])
+    assert replay['client_token'] == 'seed-1'
+    assert measurement_count(conn) == 1
+

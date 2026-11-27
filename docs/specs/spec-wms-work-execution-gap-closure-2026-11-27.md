@@ -222,3 +222,42 @@ python d:\filework\test.py --file meta/tests/service/test_work_execution_service
 | 异常升级 | `POST /api/v1/tasks/<id>/exceptions/<eid>/escalate` 复用 `escalate_exception`（同任务校验） |
 | §3 前端 | `taskBoardService` 增 `confirmTask` / `reverseMeasurement` / `escalateException`；`components/wms/WmsTaskConfirmPanel.vue` 内嵌 `TaskDetailDrawer`（token 持久化复用） |
 | 验收 | `test_wms_task_confirm_api.py`（API-1~6）、`test_measurement_reverse.py`（M-1~4）、`test_work_execution_service.py`（新增 2 条幂等兜底用例） |
+
+---
+
+## 10. P2 细化契约（2026-11-27）
+
+### 10.1 P2-3 重复采集 → `MEASUREMENT_DUPLICATE`
+
+| 项 | 约定 |
+|---|---|
+| 物理触发 | `uk_mr_obs(tenant_id, subject_type, subject_id, measuring_point_id, characteristic_id, observed_at, source_ref)` 冲突（同一测点同一秒重复提交） |
+| 落点 | `WorkExecutionService.confirm_task` / `ProductionReportingService.report` 的外层 `sqlite3.IntegrityError` 处理链 |
+| 判定顺序 | ① `client_token` 且 `_event_posted` 命中 → 幂等重放（不得降级为 422）；② 异常文本含 `measurement_records` → `MEASUREMENT_DUPLICATE`；③ 其余原样抛出 |
+| 错误码 | `MEASUREMENT_DUPLICATE`，`details={'constraint': 'uk_mr_obs'}`，HTTP 422（API 默认映射） |
+| 禁止 | 不改 `observed_at` 精度规避、不静默覆盖原读数（读数 append-only）；冲销仍是唯一纠错入口 |
+
+> 可空列（`measuring_point_id` / `characteristic_id` 为 NULL）在 SQLite 唯一索引中不去重，属既有口径（yaml 注释已声明由服务层兜底），本册不改。
+
+### 10.2 P2-4 `task_events` 确认幂等锚（部分唯一索引）
+
+| 项 | 约定 |
+|---|---|
+| 索引 | `uq_task_events_confirm`：`(tenant_id, task_id, event_type, doc_ref) WHERE doc_ref IS NOT NULL AND event_type IN ('confirm','production_report')` |
+| 声明 | `meta/schemas/task_event.yaml`（partial + unique）；`generated_schema.sql` 由 `sync_schema --generate` 再生成，禁止手写 |
+| 迁移 | `v384__task_events_confirm_unique.py`：先清洗存量重复（同键组保留 rowid 最小一条，**仅删重复结果行**），再 `CREATE UNIQUE INDEX`；`verify` 校验索引存在且无残留重复；`rollback` 仅删索引（不回填已删行） |
+| 并发语义 | 同 token 并发确认第二笔在 DB 层触发 `IntegrityError` → 外层按 §4 链路查 `_event_posted` 转幂等重放 |
+| 影响面 | 仅 `event_type IN ('confirm','production_report')`；`status_changed` / `hold` 等既有事件不受约束 |
+
+### 10.3 P2-1 G4 口径
+
+维持「有必填参数的工序必须采集」（返工 / `reverse_to_ready` 亦复测），本册无代码改动，待 PM 复核后如需放开再单独立项。
+
+### 10.4 验收（P2）
+
+| ID | 用例 | 断言 |
+|---|---|---|
+| P2-3-a | 采集重复（非重放） | 422 `MEASUREMENT_DUPLICATE`，无半写入 |
+| P2-3-b | 同 token 并发重放且含采集 | 幂等重放优先，不返回 422 |
+| P2-4-a | 同任务同类型同 token 插两条结果行 | 第二条 `IntegrityError`（索引生效） |
+| P2-4-b | 迁移重复执行 | `migrate` / `verify` 均幂等 PASS |

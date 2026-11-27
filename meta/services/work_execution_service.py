@@ -142,12 +142,18 @@ class WorkExecutionService:
             with self.ds.transaction():
                 return self._confirm_task(task_id, payload, actor,
                                           case_no=case_no)
-        except sqlite3.IntegrityError:
+        except sqlite3.IntegrityError as exc:
             # 并发重复确认：过账唯一键 uq_inv_tx_source_line 兜底（§4）。
             # 首个事务已提交则按幂等返回首次投影；否则原样抛出。
             token = str(payload.get('client_token') or '').strip()
             if token and self._event_posted(task_id, token):
                 return self._summary(task_id, self._load_warehouse_task(task_id))
+            if 'measurement_records' in str(exc):
+                # 同测点同观测时间重复采集（uk_mr_obs），不静默覆盖原读数
+                raise InventoryError(
+                    'MEASUREMENT_DUPLICATE',
+                    '同一测点同一观测时间已有读数，请确认是否重复提交',
+                    {'task_id': task_id, 'constraint': 'uk_mr_obs'}) from exc
             raise
 
     def _confirm_task(self, task_id: Any,

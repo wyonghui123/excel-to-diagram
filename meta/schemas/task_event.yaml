@@ -112,6 +112,12 @@ indexes:
   - name: idx_task_events_doc
     fields: [doc_ref]
     description: 按单据追过程（OCED event-observes-objects）
+  - name: uq_task_events_confirm
+    fields: [task_id, event_type, doc_ref]
+    type: partial
+    unique: true
+    condition: "doc_ref IS NOT NULL AND event_type IN ('confirm', 'production_report')"
+    description: 确认/报工结果行幂等锚（同任务同类型同 client_token 仅一条）
   - name: idx_task_events_trace
     fields: [trace_id]
     description: trace 关联

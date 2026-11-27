@@ -168,11 +168,17 @@ class ProductionReportingService:
         try:
             with self.ds.transaction():
                 return self._report(task_id, payload or {}, actor)
-        except sqlite3.IntegrityError:
+        except sqlite3.IntegrityError as exc:
             # 并发重复报工：过账唯一键 uq_inv_tx_source_line 兜底（§4）。
             token = str((payload or {}).get('client_token') or '').strip()
             if token and self._event_posted(task_id, token):
                 return self._summary(task_id, token)
+            if 'measurement_records' in str(exc):
+                # 同测点同观测时间重复采集（uk_mr_obs），不静默覆盖原读数
+                raise InventoryError(
+                    'MEASUREMENT_DUPLICATE',
+                    '同一测点同一观测时间已有读数，请确认是否重复提交',
+                    {'task_id': task_id, 'constraint': 'uk_mr_obs'}) from exc
             raise
 
     def _report(self, task_id: Any, payload: Dict[str, Any],
