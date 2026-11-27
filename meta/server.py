@@ -1656,13 +1656,13 @@ def create_app(db_path=None):
 
 
 if __name__ == '__main__':
-    # [P0 2026-09-05 端口单一真源] 默认读 scripts/ports.json (3011), 不再硬编码 5000
+    # [P0 2026-09-05 端口单一真源] 默认读 scripts/ports.json (FE=3006/BE=3010), 不再硬编码 5000
     try:
         import json as _json
         with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'scripts', 'ports.json'), 'r', encoding='utf-8') as _pf:
-            _default_port = int(_json.load(_pf).get('backend', 3011))
+            _default_port = int(_json.load(_pf).get('backend', 3010))
     except Exception:
-        _default_port = 3011
+        _default_port = 3010
     port = int(os.environ.get('PORT', _default_port))
     
     is_reloader = os.environ.get('WERKZEUG_RUN_MAIN') == 'true'

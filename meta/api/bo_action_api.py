@@ -582,7 +582,23 @@ def subflow_metrics():
 
 
 # [DECORATIVE] [NEW] v1.2 / FR-2.1: 提取为独立函数（可被 FR-2.4 全量 OpenAPI 端点复用）
-def _generate_action_openapi(base_url: str = 'http://localhost:3010') -> dict:
+def _default_base_url() -> str:
+    """[P1 端口单一真源] 默认后端基址读 scripts/ports.json(backend), env 可覆盖。"""
+    import os
+    port = os.environ.get('AGENT_PORT') or os.environ.get('BACKEND_PORT')
+    if not port:
+        try:
+            from pathlib import Path
+            _p = Path(__file__).resolve().parents[2] / 'scripts' / 'ports.json'
+            port = json.loads(_p.read_text(encoding='utf-8'))['backend']
+        except Exception:
+            port = 3010
+    return f'http://localhost:{port}'
+
+
+def _generate_action_openapi(base_url: str = None) -> dict:
+    if base_url is None:
+        base_url = _default_base_url()
     """
     生成 Action OpenAPI 3.0 规范（独立函数）
 
@@ -689,7 +705,7 @@ def _generate_action_openapi(base_url: str = 'http://localhost:3010') -> dict:
         },
         'servers': [
             {'url': base_url, 'description': '当前服务'},
-            {'url': 'http://localhost:3010', 'description': '本地开发'},
+            {'url': _default_base_url(), 'description': '本地开发'},
         ],
         'tags': [
             {'name': tag, 'description': f'{tag.split("/")[1]} 类型 Action ({tag.split("/")[0]} 域)'}

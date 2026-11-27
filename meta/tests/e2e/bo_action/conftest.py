@@ -37,8 +37,10 @@ _PROJECT_ROOT = os.path.dirname(_META_DIR)           # d:/filework/excel-to-diag
 _FIXTURES_DIR = os.path.join(_PROJECT_ROOT, 'tests', 'fixtures')
 sys.path.insert(0, _FIXTURES_DIR)
 
-# [DECORATIVE] v3.18: 多 agent 端口 (AGENT_PORT, 默认 3010)
-DEFAULT_PORT = int(os.environ.get('AGENT_PORT', '3010'))
+# [P1 端口单一真源] 端口由 shared.fixtures 统一解析 (AGENT_PORT → ports.json backend)
+from meta.tests.shared.fixtures import backend_base_url
+from urllib.parse import urlparse
+DEFAULT_PORT = int(urlparse(backend_base_url()).port)
 
 
 def _check_server(host='localhost', port=None, timeout=2):

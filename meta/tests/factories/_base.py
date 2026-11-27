@@ -31,7 +31,9 @@ logger = logging.getLogger(__name__)
 # 14 个工厂默认都走 BO 框架 (POST/DELETE /api/v2/bo/{type})
 # 子类可重写 _create_path/_delete_path 走其他端点
 import os
-_BO_API_BASE = os.environ.get('BO_API_BASE', 'http://localhost:3010')
+from meta.tests.shared.fixtures import backend_base_url
+# [P1 端口单一真源] 基址由 shared.fixtures 统一解析 (BO_API_BASE → TEST_API_URL → AGENT_PORT → ports.json)
+_BO_API_BASE = backend_base_url()
 
 
 # ============================================================
