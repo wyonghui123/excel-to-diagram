@@ -36,6 +36,18 @@
 - **禁止** 在主工作树 commit（会导致其他 Agent 工作被 stash 回滚）
 - 端口隔离：`AGENT_PORT` 环境变量（3010-3019）
 
+### 7. 服务层数据访问 / 状态投影约定（防漂移，硬约束）
+新建 BO / 领域 service（`meta/services/`）必须遵守，违反会被
+`meta/tests/service/test_service_style_guard.py` 拦下：
+- **简单单表增改走抽象**：`ds.insert(table, dict)` / `ds.update(table, id, dict)`；
+  仅当需要原生语义（`COALESCE` 首次写入、`WHERE` 非主键、跨表/聚集、DDL）时才用
+  `ds.execute` / `ds.query`，并在守卫基线中登记（新文件基线为 0）。
+- **父状态只经投影框架写**：`work_order_operations.status` / `batches.quality_status`
+  不得手写 `UPDATE ... status`；改用 `apply_projection(...)`，
+  归约算法注册到 `meta/services/status_reducers.py`（`reduce_statuses`）。
+- 参考实现：`meta/core/status_projection.py`、`meta/services/status_reducers.py`、
+  `meta/services/work_execution_service.py`。
+
 ## 技术栈
 
 - **前端**: Vue 3 + TypeScript + Vite + Element Plus + Pinia
