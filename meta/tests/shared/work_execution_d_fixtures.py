@@ -48,7 +48,7 @@ TABLES = (
     'work_definitions', 'work_definition_operations',
     'work_definition_operation_outputs', 'work_definition_item_requirements',
     'measurement_records', 'serial_numbers', 'serial_transactions',
-    'task_exceptions', 'location_classes',
+    'task_exceptions', 'location_classes', 'process_instructions',
 )
 
 #: (kind, label, category, is_wt, transaction_profile, stock_mode,
@@ -216,6 +216,76 @@ def _add_work_order(conn):
         "status, created_at) VALUES (?, ?, 1, '组装', ?, ?, 'pending', "
         "datetime('now'))",
         [WORK_OPERATION_ID, WORK_ORDER_ID, DEFINITION_ID, DEF_OPERATION_ID])
+
+
+# ----------------------------------------------------------------------
+# 工艺参数（§9 / SOT-E29）
+# ----------------------------------------------------------------------
+def add_process_instruction(conn, code='TEMP', data_type='numeric',
+                            min_value='20', max_value='30',
+                            is_required=0, direction='collect',
+                            operation_id=DEF_OPERATION_ID, seq=None):
+    """种一条工艺参数（kind=parameter）；返回 id。"""
+    if seq is None:
+        row = conn.execute(
+            'SELECT COALESCE(MAX(seq), 0) FROM process_instructions '
+            'WHERE operation_id = ? AND instruction_kind = '
+            "'parameter'", [operation_id]).fetchone()
+        seq = int(row[0]) + 1
+    cursor = conn.execute(
+        'INSERT INTO process_instructions (operation_id, seq, '
+        'instruction_kind, parameter_code, parameter_name, data_type, '
+        'min_value, max_value, direction, is_required, created_at) '
+        "VALUES (?, ?, 'parameter', ?, ?, ?, ?, ?, ?, ?, datetime('now'))",
+        [operation_id, seq, code, '参数 ' + code, data_type, min_value,
+         max_value, direction, is_required])
+    conn.commit()
+    return cursor.lastrowid
+
+
+def measurement_row(conn, record_id):
+    """按 id 读取一条读数（dict）；不存在返回 None。"""
+    cursor = conn.execute('SELECT * FROM measurement_records WHERE id = ?',
+                          [record_id])
+    row = cursor.fetchone()
+    if not row:
+        return None
+    return dict(zip([d[0] for d in cursor.description], row))
+
+
+def latest_measurement(conn, source_ref=None):
+    """取最新一条读数（可限定 source_ref）。"""
+    sql = 'SELECT * FROM measurement_records'
+    params = []
+    if source_ref:
+        sql += ' WHERE source_ref = ?'
+        params.append(source_ref)
+    sql += ' ORDER BY id DESC LIMIT 1'
+    cursor = conn.execute(sql, params)
+    row = cursor.fetchone()
+    if not row:
+        return None
+    return dict(zip([d[0] for d in cursor.description], row))
+
+
+def reverse_measurement(conn, record_id, via='flag'):
+    """冲销一条读数：via='flag' 置原行 is_reversed=1；via='link' 追加指向行。"""
+    if via == 'flag':
+        conn.execute(
+            'UPDATE measurement_records SET is_reversed = 1 WHERE id = ?',
+            [record_id])
+    else:
+        conn.execute(
+            'INSERT INTO measurement_records (subject_type, subject_id, '
+            'measuring_point_id, characteristic_id, process_instruction_id, '
+            'spec_min_value, spec_max_value, value_num, value_text, uom_id, '
+            'observed_at, source, source_ref, is_reversed, reversal_of_id, '
+            'created_at) SELECT subject_type, subject_id, measuring_point_id, '
+            'characteristic_id, process_instruction_id, spec_min_value, '
+            'spec_max_value, value_num, value_text, uom_id, observed_at, '
+            "source, source_ref, 0, id, datetime('now') "
+            'FROM measurement_records WHERE id = ?', [record_id])
+    conn.commit()
 
 
 # ----------------------------------------------------------------------

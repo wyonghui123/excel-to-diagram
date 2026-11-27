@@ -207,6 +207,77 @@ fields:
       fieldGroup: 归属
       fieldGroupPosition: 40
 
+  - id: process_instruction_id
+    name: 工艺参数定义
+    type: integer
+    db_column: process_instruction_id
+    nullable: true
+    description: 回链工艺参数定义（process_instruction，instruction_kind=parameter）；仅工艺参数采集时非空（SOT-E29）
+    semantics:
+      meaning: 工艺参数规格回链
+      display:
+        type: association
+        target_type: process_instruction
+        display_field: parameter_code
+    value_help:
+      source:
+        type: bo
+        target_bo: process_instruction
+        value_field: id
+        display_field: parameter_code
+        code_field: parameter_code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{parameter_code}"
+        columns:
+          - field: parameter_code
+            label: 参数编码
+            width: 160
+          - field: name
+            label: 参数名称
+            width: 220
+    ui:
+      widget: select
+      relation: process_instruction
+      multiple: false
+      clearable: true
+      fieldGroup: 归属
+      fieldGroupPosition: 50
+
+  - id: spec_min_value
+    name: 规格下限快照
+    type: string
+    db_column: spec_min_value
+    nullable: true
+    max_length: 200
+    description: 采集时点工艺参数下限快照（TEXT，同 process_instruction.min_value 口径）；只读，不反查不对账（W-20）
+    semantics:
+      meaning: 规格下限快照
+    ui:
+      widget: input
+      fieldGroup: 规格快照
+      fieldGroupPosition: 10
+
+  - id: spec_max_value
+    name: 规格上限快照
+    type: string
+    db_column: spec_max_value
+    nullable: true
+    max_length: 200
+    description: 采集时点工艺参数上限快照（TEXT，同 process_instruction.max_value 口径）；只读，不反查不对账（W-20）
+    semantics:
+      meaning: 规格上限快照
+    ui:
+      widget: input
+      fieldGroup: 规格快照
+      fieldGroupPosition: 20
+
   - id: value_num
     name: 数值
     type: number
@@ -500,6 +571,16 @@ indexes:
     name: ix_mr_subject
   - fields: [measuring_point_id, observed_at]
     name: ix_mr_point
+
+relations:
+  - id: measurement_record_to_process_instruction
+    name: 工艺参数定义
+    type: reference
+    target: process_instruction
+    source_field: process_instruction_id
+    target_field: id
+    cardinality: N:1
+    description: 工艺参数规格回链（快照来源；历史判定稳定，不参与对账）
 
 ui_view_config:
   list:

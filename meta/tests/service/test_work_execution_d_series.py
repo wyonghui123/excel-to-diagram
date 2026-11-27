@@ -14,7 +14,7 @@ import pytest
 from meta.services.asset_task_service import AssetTaskService
 from meta.services.inventory_guard_service import InventoryError
 from meta.services.production_reporting_service import (
-    ProductionReportingService)
+    ProductionReportingService, derive_in_range)
 from meta.services.task_dependency_service import TaskDependencyService
 from meta.services.work_execution_service import WorkExecutionService
 from meta.tests.inventory_test_doubles import (
@@ -25,12 +25,13 @@ from meta.tests.shared.work_execution_d_fixtures import (
     ASSET_TASK_ID, COLLECT_TASK_ID, COMPONENT_ITEM_ID, OUTPUT_PRIMARY_ID,
     PROD_TASK_ID, SERVICE_TASK_ID, STORAGE_LOCATION_ID, WORK_OPERATION_ID,
     WORK_ORDER_ID, add_asset_task, add_collection_task, add_dependency_tasks,
-    add_inspection_task, add_production_task, add_service_task,
-    add_storage_location, batch_policy_of_definition,
-    build_d_series_db, equipment_state, measurement_count, measurement_rows,
-    new_ds, open_task_exception, operation_qty_confirmed, output_rows,
-    production_header, serial_txn_rows, set_task_status, task_deps,
-    task_status, track_serials, txn_count, txn_rows)
+    add_inspection_task, add_process_instruction, add_production_task,
+    add_service_task, add_storage_location, batch_policy_of_definition,
+    build_d_series_db, equipment_state, latest_measurement, measurement_count,
+    measurement_rows, new_ds, open_task_exception, operation_qty_confirmed,
+    output_rows, production_header, reverse_measurement, serial_txn_rows,
+    set_task_status, task_deps, task_status, track_serials, txn_count,
+    txn_rows)
 
 CONSUMED_BATCH_ID = BATCH_ID + COMPONENT_ITEM_ID
 
@@ -511,3 +512,136 @@ def test_d2_wo_pair_task_must_use_reporting_service():
         _service_confirm(new_ds(conn), PROD_TASK_ID, 'prod-guard',
                          [{'seq': 1, 'qty': 1}])
     assert error.value.code == 'TASK_USE_PRODUCTION_REPORTING'
+
+
+# ----------------------------------------------------------------------
+# §9 工艺参数采集（PP-1 ~ PP-6，SOT-E29~E31）
+# ----------------------------------------------------------------------
+def _pp_payload(**extra):
+    payload = {
+        'org_id': ORG_ID, 'uom_id': UOM_ID,
+        'line_side_location_id': LOCATION_ID,
+        'consumed_batch_id': CONSUMED_BATCH_ID,
+        'lines': [{'output_line_id': OUTPUT_PRIMARY_ID, 'qty_good': 1,
+                   'location_id': LOCATION_ID}],
+    }
+    payload.update(extra)
+    return payload
+
+
+def test_pp1_collect_parameter_snapshots_spec():
+    """PP-1：采集工艺参数写回链 process_instruction_id + spec_min/max 快照。"""
+    conn = build_d_series_db()
+    add_production_task(conn)
+    instruction_id = add_process_instruction(
+        conn, code='TEMP', min_value='20', max_value='30')
+    _production_report(conn, _pp_payload(measurements=[
+        {'parameter_code': 'TEMP', 'value_num': 22.5}]))
+    row = latest_measurement(
+        conn, 'work_order_operation:%s' % WORK_OPERATION_ID)
+    assert row['process_instruction_id'] == instruction_id
+    assert row['spec_min_value'] == '20'
+    assert row['spec_max_value'] == '30'
+    assert row['subject_type'] == 'WORK_ORDER'
+    assert row['source'] == 'WORK_ORDER'
+    assert row['value_num'] == 22.5
+
+
+def test_pp2_in_range_derived_at_read_time():
+    """PP-2 / SOT-E31：in_range 读时派生，不落表。"""
+    assert derive_in_range(25, '20', '30') is True
+    assert derive_in_range(31, '20', '30') is False
+    assert derive_in_range(19, '20', '30') is False
+    assert derive_in_range(25, None, None) is None
+    assert derive_in_range(None, '20', '30') is None
+
+    conn = build_d_series_db()
+    add_production_task(conn)
+    add_process_instruction(conn, code='TEMP', min_value='20', max_value='30')
+    _production_report(conn, _pp_payload(measurements=[
+        {'parameter_code': 'TEMP', 'value_num': 25}]))
+    row = latest_measurement(conn)
+    assert ProductionReportingService(new_ds(conn)).in_range_of(
+        row['id']) is True
+    columns = [c[1] for c in conn.execute(
+        'PRAGMA table_info(measurement_records)')]
+    assert 'in_range' not in columns
+
+
+def test_pp3_required_parameter_blocks_report():
+    """PP-3 / W-22：必填 collect 参数未采集 → 阻断报工且 0 事务。"""
+    conn = build_d_series_db()
+    add_production_task(conn)
+    add_process_instruction(conn, code='TEMP', is_required=1)
+    service = ProductionReportingService(new_ds(conn))
+    service.create_production_task(PROD_TASK_ID, WORK_OPERATION_ID,
+                                   actor='tester')
+    with pytest.raises(InventoryError) as error:
+        service.report(PROD_TASK_ID, dict(_pp_payload(), client_token='pp3-1'),
+                       'tester')
+    assert error.value.code == 'PRODUCTION_PARAMETER_REQUIRED'
+    assert txn_count(conn) == 0
+    assert measurement_count(conn) == 0
+
+    service.report(PROD_TASK_ID, dict(
+        _pp_payload(measurements=[{'parameter_code': 'TEMP',
+                                   'value_num': 25}]),
+        client_token='pp3-2'), 'tester')
+    assert measurement_count(conn) == 1
+
+
+def test_pp4_out_of_range_does_not_block():
+    """PP-4 / W-23：越界只记录不阻断，报工照常完成。"""
+    conn = build_d_series_db()
+    add_production_task(conn)
+    add_process_instruction(conn, code='TEMP', min_value='20', max_value='30')
+    _production_report(conn, _pp_payload(measurements=[
+        {'parameter_code': 'TEMP', 'value_num': 99}]))
+    assert output_rows(conn)[0]['qty_good'] == 1.0
+    row = latest_measurement(conn)
+    assert ProductionReportingService(new_ds(conn)).in_range_of(
+        row['id']) is False
+
+
+def test_pp5_reversed_rows_excluded_from_in_range():
+    """PP-5：冲销行（is_reversed / 被 reversal_of_id 指向）不参与派生。"""
+    conn = build_d_series_db()
+    add_production_task(conn)
+    add_process_instruction(conn, code='TEMP', min_value='20', max_value='30')
+    _production_report(conn, _pp_payload(measurements=[
+        {'parameter_code': 'TEMP', 'value_num': 25}]))
+    row = latest_measurement(conn)
+    service = ProductionReportingService(new_ds(conn))
+    assert service.in_range_of(row['id']) is True
+    reverse_measurement(conn, row['id'], via='flag')
+    assert service.in_range_of(row['id']) is None
+
+    conn2 = build_d_series_db()
+    add_production_task(conn2)
+    add_process_instruction(conn2, code='TEMP', min_value='20', max_value='30')
+    _production_report(conn2, _pp_payload(measurements=[
+        {'parameter_code': 'TEMP', 'value_num': 25}]))
+    row2 = latest_measurement(conn2)
+    reverse_measurement(conn2, row2['id'], via='link')
+    assert ProductionReportingService(new_ds(conn2)).in_range_of(
+        row2['id']) is None
+
+
+def test_pp6_parameter_type_and_code_validated():
+    """PP-6：data_type 不符或参数码不属于本工序 collect → PRODUCTION_PARAMETER_INVALID。"""
+    conn = build_d_series_db()
+    add_production_task(conn)
+    add_process_instruction(conn, code='TEMP', data_type='numeric')
+    with pytest.raises(InventoryError) as error:
+        _production_report(conn, _pp_payload(measurements=[
+            {'parameter_code': 'TEMP', 'value_text': 'abc'}]))
+    assert error.value.code == 'PRODUCTION_PARAMETER_INVALID'
+    assert measurement_count(conn) == 0
+
+    conn2 = build_d_series_db()
+    add_production_task(conn2)
+    add_process_instruction(conn2, code='TEMP')
+    with pytest.raises(InventoryError) as error2:
+        _production_report(conn2, _pp_payload(measurements=[
+            {'parameter_code': 'UNKNOWN', 'value_num': 1}]))
+    assert error2.value.code == 'PRODUCTION_PARAMETER_INVALID'

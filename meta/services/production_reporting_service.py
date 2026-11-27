@@ -819,21 +819,33 @@ class ProductionReportingService:
                             measurements: List[Dict[str, Any]],
                             client_token: str,
                             actor: Optional[str]) -> List[Any]:
-        """报工附带的工艺参数读数 → `measurement_records`（SOT-E10，不复制结论）。"""
+        """报工附带的工艺参数读数 → `measurement_records`（SOT-E10/E30，不复制结论）。
+
+        §9.4 采集契约：按 `parameter_code` 定位本工序 `direction=collect` 的
+        `process_instruction` → 校验数据类型 → 快照 `spec_min/max` → 落读数行；
+        规格快照只读、不反查（W-20）。
+        """
         if not self._table_exists('measurement_records'):
             raise InventoryError('PRODUCTION_MEASUREMENT_TABLE_MISSING',
                                  'measurement_records 表不存在',
                                  {'operation_id': operation.get('id')})
         subject_id = operation.get('work_order_id') or operation.get('id')
         source_ref = 'work_order_operation:%s' % operation.get('id')
+        definition_op_id = (operation.get('work_definition_operation_id')
+                            or operation.get('id'))
+        params = self._collect_parameters(definition_op_id)
+        has_snapshot = self._column_exists('measurement_records',
+                                           'process_instruction_id')
         now = _now()
         ids: List[Any] = []
         for index, item in enumerate(measurements, start=1):
+            parameter_code = item.get('parameter_code')
             if _blank(item.get('measuring_point_id')) \
-                    and _blank(item.get('characteristic_id')):
+                    and _blank(item.get('characteristic_id')) \
+                    and _blank(parameter_code):
                 raise InventoryError(
                     'PRODUCTION_MEASUREMENT_POINT_REQUIRED',
-                    '采集读数必须指定测点或检验特性',
+                    '采集读数必须指定测点、检验特性或工艺参数编码',
                     {'seq': index})
             if item.get('value_num') is None \
                     and _blank(item.get('value_text')):
@@ -841,7 +853,10 @@ class ProductionReportingService:
                     'PRODUCTION_MEASUREMENT_VALUE_REQUIRED',
                     '采集读数必须提供 value_num 或 value_text',
                     {'seq': index})
-            ids.append(self.ds.insert('measurement_records', {
+            instruction = self._resolve_parameter(params, parameter_code, index)
+            if instruction is not None:
+                self._assert_value_type(instruction, item, index)
+            row: Dict[str, Any] = {
                 'subject_type': 'WORK_ORDER', 'subject_id': subject_id,
                 'measuring_point_id': item.get('measuring_point_id'),
                 'characteristic_id': item.get('characteristic_id'),
@@ -851,8 +866,111 @@ class ProductionReportingService:
                 'observed_at': item.get('observed_at') or now,
                 'source': 'WORK_ORDER', 'source_ref': source_ref,
                 'entered_by': actor, 'note': item.get('note'),
-                'created_at': now}))
+                'created_at': now,
+            }
+            if has_snapshot and instruction is not None:
+                row['process_instruction_id'] = instruction.get('id')
+                row['spec_min_value'] = instruction.get('min_value')
+                row['spec_max_value'] = instruction.get('max_value')
+            ids.append(self.ds.insert('measurement_records', row))
         return ids
+
+    def _collect_parameters(self, operation_id: Any) -> Dict[str, Dict[str, Any]]:
+        """工序上 direction=collect 的工艺参数，按 parameter_code 索引（W-19）。"""
+        if _blank(operation_id) \
+                or not self._table_exists('process_instructions'):
+            return {}
+        rows = self.ds.query(
+            "SELECT id, parameter_code, data_type, min_value, max_value, "
+            "is_required FROM process_instructions WHERE operation_id = ? "
+            "AND instruction_kind = 'parameter' AND direction = 'collect'",
+            [operation_id])
+        return {str(r['parameter_code']): r for r in rows
+                if not _blank(r.get('parameter_code'))}
+
+    def _resolve_parameter(self, params: Dict[str, Dict[str, Any]],
+                           parameter_code: Any,
+                           index: int) -> Optional[Dict[str, Any]]:
+        if _blank(parameter_code):
+            return None
+        row = params.get(str(parameter_code))
+        if row is None:
+            raise InventoryError(
+                'PRODUCTION_PARAMETER_INVALID',
+                '采集参数不是该工序的 collect 工艺参数',
+                {'seq': index, 'parameter_code': parameter_code})
+        return row
+
+    def _assert_value_type(self, instruction: Dict[str, Any],
+                           item: Dict[str, Any], index: int) -> None:
+        """采集值类型必须与 process_instruction.data_type 一致（W-23 记录性不阻断越界）。"""
+        data_type = instruction.get('data_type')
+        if data_type == 'numeric' and item.get('value_num') is None:
+            raise InventoryError(
+                'PRODUCTION_PARAMETER_INVALID',
+                '数值型工艺参数必须提供 value_num',
+                {'seq': index,
+                 'parameter_code': instruction.get('parameter_code')})
+        if data_type in ('text', 'date') and _blank(item.get('value_text')):
+            raise InventoryError(
+                'PRODUCTION_PARAMETER_INVALID',
+                '文本/日期型工艺参数必须提供 value_text',
+                {'seq': index,
+                 'parameter_code': instruction.get('parameter_code')})
+
+    def _assert_required_parameters(self, operation: Dict[str, Any],
+                                    measurements: List[Dict[str, Any]],
+                                    task_id: Any) -> None:
+        """必填 collect 参数缺失 → 阻断报工（W-22；在写账之前抛错）。"""
+        operation_id = operation.get('id')
+        definition_op_id = (operation.get('work_definition_operation_id')
+                            or operation_id)
+        params = self._collect_parameters(definition_op_id)
+        required = {code: row for code, row in params.items()
+                    if _truthy(row.get('is_required'))}
+        if not required:
+            return
+        provided = {str(m.get('parameter_code')) for m in measurements
+                    if not _blank(m.get('parameter_code'))}
+        collected_ids = self._collected_parameter_ids(operation_id)
+        missing = sorted(
+            code for code, row in required.items()
+            if code not in provided and row.get('id') not in collected_ids)
+        if missing:
+            raise InventoryError(
+                'PRODUCTION_PARAMETER_REQUIRED',
+                '必填工艺参数未采集',
+                {'task_id': task_id, 'missing': missing})
+
+    def _collected_parameter_ids(self, operation_id: Any) -> set:
+        """同工序已采集（未冲销）的 process_instruction_id 集合（累计口径）。"""
+        if _blank(operation_id) \
+                or not self._column_exists('measurement_records',
+                                           'process_instruction_id'):
+            return set()
+        rows = self.ds.query(
+            "SELECT process_instruction_id FROM measurement_records "
+            "WHERE source = 'WORK_ORDER' AND source_ref = ? "
+            "AND COALESCE(is_reversed, 0) = 0",
+            ['work_order_operation:%s' % operation_id])
+        return {r['process_instruction_id'] for r in rows
+                if not _blank(r.get('process_instruction_id'))}
+
+    def in_range_of(self, record_id: Any) -> Optional[bool]:
+        """读时派生某条读数的 in_range（SOT-E31）；冲销行返回 None。"""
+        rows = self.ds.query(
+            'SELECT * FROM measurement_records WHERE id = ?', [record_id])
+        if not rows:
+            return None
+        row = rows[0]
+        if _truthy(row.get('is_reversed')):
+            return None
+        if self.ds.query(
+                'SELECT 1 FROM measurement_records '
+                'WHERE reversal_of_id = ? LIMIT 1', [record_id]):
+            return None
+        return derive_in_range(row.get('value_num'), row.get('spec_min_value'),
+                               row.get('spec_max_value'))
 
     def _output_already_reported(self, task_id: Any,
                                  output_line_id: Any) -> bool:

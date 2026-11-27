@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-11-27 07:01:09.369690
+-- 生成时间: 2026-11-27 08:39:58.012095
 
 -- 地址: 结构化地址库（支持对象）：国家 / 省 / 市 / 区 / 街道 / 门牌 / 邮编分列 + 格式化全文；只被引用，不承载用途 / 角色
 CREATE TABLE IF NOT EXISTS addresses (
@@ -3235,6 +3235,9 @@ CREATE TABLE IF NOT EXISTS measurement_records (
     subject_id INTEGER NOT NULL,
     measuring_point_id INTEGER,
     characteristic_id INTEGER,
+    process_instruction_id INTEGER,
+    spec_min_value VARCHAR(200),
+    spec_max_value VARCHAR(200),
     value_num REAL,
     value_text VARCHAR(200),
     uom_id INTEGER,
@@ -3247,7 +3250,8 @@ CREATE TABLE IF NOT EXISTS measurement_records (
     reversal_of_id INTEGER,
     entered_by INTEGER,
     note TEXT,
-    tenant_id INTEGER NOT NULL DEFAULT 1
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    FOREIGN KEY (process_instruction_id) REFERENCES process_instructions(id)
 )
 
 -- 测量点: 测量点——设备/位置上的可观测维度（测量值或计数器）
@@ -8370,6 +8374,7 @@ CREATE INDEX IF NOT EXISTS idx_lookup_sequences_name ON lookup_sequences(name)
 CREATE INDEX IF NOT EXISTS idx_lookup_sequences_tenant ON lookup_sequences(tenant_id)
 
 -- Indexes for 测量观测
+CREATE INDEX IF NOT EXISTS idx_measurement_records_process_instruction_id ON measurement_records(process_instruction_id)
 CREATE UNIQUE INDEX IF NOT EXISTS uk_mr_obs ON measurement_records(tenant_id, subject_type, subject_id, measuring_point_id, characteristic_id, observed_at, source_ref)
 CREATE INDEX IF NOT EXISTS ix_mr_subject ON measurement_records(subject_type, subject_id, observed_at)
 CREATE INDEX IF NOT EXISTS ix_mr_point ON measurement_records(measuring_point_id, observed_at)
