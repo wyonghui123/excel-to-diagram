@@ -163,16 +163,14 @@ class ReceiptCancelReverseMixin:
     @staticmethod
     def _map_reversal_error(error) -> 'ReceiptError':
         """编排器错误码 → 收货域错误码（前端仍按 RC_* 分支）。"""
-        code = str(getattr(error, 'code', '') or '')
-        rule = str(getattr(error, 'rule', '') or '')
-        field_name = str(getattr(error, 'field_name', '') or '')
-        if code == 'REVERSAL_STATE_INVALID':
-            return ReceiptError('仅已过账收货单可冲销', field_name='status',
-                                rule='RC_STATE_INVALID')
-        if rule:
-            return ReceiptError(str(error), field_name=field_name, rule=rule)
-        return ReceiptError(str(error), field_name=field_name or 'status',
-                            rule='RC_REVERSE_FAILED')
+        from meta.core.reversal_orchestrator import to_domain_error
+        return to_domain_error(
+            error, ReceiptError,
+            state_message='仅已过账收货单可冲销',
+            state_rule='RC_STATE_INVALID',
+            failed_rule='RC_REVERSE_FAILED',
+            field_name_default='status',
+            raw_message=True)
 
     def create_reversal_document(self, receipt_id: Any,
                                  receipt_date: Optional[str] = None,

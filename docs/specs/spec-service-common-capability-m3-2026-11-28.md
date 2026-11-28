@@ -1,6 +1,6 @@
 # Spec：Service 通用能力沉淀 M3（可追溯登记 / 单据动作）
 
-> 版本：v0.1（草案，待评审）｜ 日期：2026-11-28 ｜ 状态：**只定范围与结论，不含实施**
+> 版本：v0.2 ｜ 日期：2026-11-28 ｜ 状态：M3-1 已实施（FR-M3-002/003/004）；FR-M3-001 关闭；FR-M3-005 待另立 Spec
 > 上游：[`spec-service-common-capability-2026-11-28.md`](./spec-service-common-capability-2026-11-28.md)（M1+M2 已实施，FR-006/FR-007 移入本 Spec）
 > 证据等级：`C` = 仓内已核实（本机 Grep/Read 取证）；`H` = 头部产品公开资料（方向性）
 > 判尺：单一事实源（SSOT）+ 只沉淀骨架不沉淀业务规则 + 行为等价可验证 + **不新建第四套单据动作框架**
@@ -94,9 +94,13 @@ M1+M2 已把与业务无关的叶子能力（表名、值归一、行读写、�
 
 ```python
 def to_domain_error(error, error_cls, *, state_message, state_rule,
-                    default_rule, field_name_default='status'):
+                    failed_rule, field_name_default=None,
+                    rule_fallback_to_code=False, raw_message=False):
     """ReversalError → 域错误；错误类与文案由调用方注入，core 不含业务名。"""
 ```
+
+> 后三个参数是实施期新增（v0.2）：三处原实现的消息形态（`str(error)` 带 `[code]` vs 纯文案）、
+> `field_name` 兜底、`rule` 是否回落到平台原码各不相同，全部保留参数化以维持行为等价。
 
 - **验收标准**：
   - 3 处 `_map_reversal_error` 改为委托，**签名、返回类型、`rule` 取值逐字段对齐**（原测试断言不变）。
@@ -114,9 +118,11 @@ def to_domain_error(error, error_cls, *, state_message, state_rule,
 - **现状证据**（`C`）：[`reversal_profiles.py` L32-L104](file:///d:/filework/excel-to-diagram/meta/core/reversal_profiles.py#L32-L104) 登记 9 个 key；`meta/schemas/` 下声明 `doc_effect.reversal` 的 YAML 恰好 9 个（receipt / shipment / transfer_shipment / transfer_order / inventory_count / inventory_adjustment / inventory_issue / customer_invoice / vendor_invoice）。
 - **实现方式**：
   1. `reversal_profiles.py` 增加 `validate_profiles()`：每个 profile 的 `mode ∈ VALID_MODES`、`commitment ∈ VALID_COMMITMENTS`、`edges` 每项含 `rule_id` + `source_bo`、`close_guard` / `reason_required` 为 bool。
-  2. 新增 `meta/tests/core/test_reversal_profiles.py`：
-     - `validate_profiles()` 无异常；
-     - 从 `meta.core.models.registry` 枚举声明了 `doc_effect.reversal` 的 schema，断言其 id 均在 `REVERSAL_PROFILES` 中，且反向成立（profile 均有对应 schema）。
+  2. 新增 `meta/tests/core/test_reversal_profiles.py`，固化三条不悬空不变量：
+     - `document_profile.reversal_profile` 指向的档位必须已登记；
+     - 声明了 `doc_effect.reversal`（dict）的对象必须能解析到档位（显式声明优先，否则按 schema id）；
+     - 每个档位必须被至少一个 schema 引用（防死档位）。
+- **实施期修正（v0.2）**：schema 侧并非 9 个都是 `doc_effect.reversal` dict——`inventory_count` / `transfer_shipment` 是 `reversal: false` + `reversal_waiver`（红冲委托父单），其档位由 `document_profile.reversal_profile` 声明。故守卫按上述三条不变量校验，不要求「dict 数量 == 档位数量」。
 - **验收标准**：新增测试通过；人为删一条 profile 后测试必须失败（用临时 monkeypatch 验证守卫有效性）。
 - **优先级**：Should。
 
@@ -162,6 +168,7 @@ def to_domain_error(error, error_cls, *, state_message, state_rule,
 
 - 实施顺序：M3-1 内部先做 FR-M3-003（纯测试，零风险）→ FR-M3-002（3 处替换，逐文件提交）→ FR-M3-004（仅 docstring）。
 - 回滚：每个 FR 独立 commit，`git revert` 单条即可；无 schema/DB 变更。
+- **M3-1 已完成**，证据见 §12。
 
 ---
 
@@ -268,3 +275,34 @@ def to_domain_error(error, error_cls, *, state_message, state_rule,
 
 - FR-007 的「profile 化」在冲销侧**已完成**，本轮只补**错误映射**与**声明一致性守卫**两项骨架。
 - post / cancel 平台化收益大但风险最高，必须独立 Spec（FR-M3-005），且必须以 receipt 六步链与 vendor 匹配期次为第一批回归对象。
+
+---
+
+## 12. 实施记录（M3-1，2026-11-28）
+
+### 12.1 变更清单
+
+| 文件 | 变更 |
+|---|---|
+| `meta/core/reversal_orchestrator.py` | 新增 `to_domain_error()`（6 个关键字参数，业务文案全注入） |
+| `meta/core/reversal_profiles.py` | 新增 `validate_profiles()`；模块 docstring 补「两条路径各自消费哪些字段」 |
+| `meta/services/receipt/cancel_reverse_mixin.py` | `_map_reversal_error` 改为委托（`RC_*` 契约不变） |
+| `meta/services/shipment_service.py` | 同上（`DN_*`） |
+| `meta/services/transfer_order_service.py` | 同上（`TO_*`，保留「rule 回落到平台原码 + 纯文案」旧行为） |
+| `meta/tests/core/test_reversal_profiles.py` | 新增 10 个用例：档位自检 3、声明一致性 3、错误映射 4 |
+
+### 12.2 测试证据
+
+| 命令 | 结果 |
+|---|---|
+| `test.py --file meta/tests/core/test_reversal_profiles.py` | 10 passed |
+| `test.py --file meta/tests/service/test_receipt_reversal.py` | 11 passed |
+| `test.py --file meta/tests/service/test_transfer_order_service.py` | 28 passed |
+| `test.py --file meta/tests/service/test_service_style_guard.py` | 仅 1 个 pre-existing 失败（`work_order_closure_service.py` 基线缺条目，HEAD 即存在，未处理） |
+| `test.py --file meta/tests/service/test_shipment_reverse.py` | 2 passed / 4 failed —— `no such column: custodian_party_id`，同工作区其它会话正在改 `inventory_balance.yaml` / `inventory_transaction.yaml` / `generated_schema.sql`，属环境性 schema 漂移，与本轮改动无关（映射函数不在该 SQL 路径上） |
+
+### 12.3 与计划的偏差
+
+- `to_domain_error` 实际 6 参（计划 4 参）：三处原实现的 `field_name` 兜底、`rule` 回落口径、消息前缀各不相同，必须参数化才能行为等价。
+- 一致性守卫从「9 dict ↔ 9 档位」改为三条不悬空不变量：`inventory_count` / `transfer_shipment` 是 `reversal: false` + `reversal_waiver`。
+- 未改动 `inventory_adjustment`（错误类三参）与 `vendor_invoice`（额外 `REVERSAL_FACT_MISSING` 语义），按 §4 登记豁免。

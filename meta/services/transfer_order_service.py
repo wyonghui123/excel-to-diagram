@@ -1042,16 +1042,13 @@ class TransferOrderService:
 
     def _map_reversal_error(self, error: Any) -> TransferOrderError:
         """编排器错误码映射回调拨单既有 `TO_*` 契约。"""
-        code = str(getattr(error, 'code', '') or '')
-        if code == 'REVERSAL_STATE_INVALID':
-            return TransferOrderError(
-                '仅已下达且已发货的调拨单可红冲', field_name='status',
-                rule='TO_STATE_INVALID')
-        message = str(getattr(error, 'message', '') or error)
-        field_name = str(getattr(error, 'field_name', '') or '')
-        rule = str(getattr(error, 'rule', '') or '')
-        return TransferOrderError(message, field_name=field_name,
-                                  rule=rule or code or 'TO_REVERSE_FAILED')
+        from meta.core.reversal_orchestrator import to_domain_error
+        return to_domain_error(
+            error, TransferOrderError,
+            state_message='仅已下达且已发货的调拨单可红冲',
+            state_rule='TO_STATE_INVALID',
+            failed_rule='TO_REVERSE_FAILED',
+            rule_fallback_to_code=True)
 
     # ------------------------------------------------------------------
     # 派生规则

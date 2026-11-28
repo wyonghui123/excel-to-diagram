@@ -12,6 +12,14 @@
 承诺口径:
 - no_revert:        已发生的投料/核销不回退（红冲只冲库存事实）
 - release_remaining: 释放单据剩余承诺量
+
+字段消费口径（两条路径各取所需，勿混用）:
+- ``reverse_document`` / ``reverse_document_edges``：消费 ``mode``（策略分派）、
+  ``reason_required``、``edges``；
+- ``reversal_orchestrator.execute``：**不读本表**，只读 schema 的
+  ``doc_effect.reversal``（to_state / from_states / idempotent_states / ref_field）。
+  故在本表新增字段不会自动影响 execute 路径。
+- ``commitment`` / ``close_guard``：供服务层与声明校验消费。
 """
 
 MODE_RED_REVERSE = 'red_reverse'
@@ -116,3 +124,39 @@ def get_profile(document_type):
     except KeyError:
         raise KeyError(
             '未声明冲销档位的单据类型: {0}'.format(document_type)) from None
+
+
+def validate_profiles(profiles=None):
+    """自检档位表结构；返回问题描述列表（空列表 = 通过）。
+
+    档位表是纯字面量，写错 ``mode`` 只会在运行期分派时才暴露；此函数供
+    测试与声明守卫调用（不抛异常，便于一次列出全部问题）。
+    """
+    table = REVERSAL_PROFILES if profiles is None else profiles
+    problems = []
+    for name, profile in table.items():
+        if not isinstance(profile, dict):
+            problems.append('{0}: 档位必须是 dict'.format(name))
+            continue
+        if profile.get('mode') not in VALID_MODES:
+            problems.append('{0}: mode={1!r} 未登记在 VALID_MODES'.format(
+                name, profile.get('mode')))
+        if profile.get('commitment') not in VALID_COMMITMENTS:
+            problems.append('{0}: commitment={1!r} 未登记在 VALID_COMMITMENTS'
+                            .format(name, profile.get('commitment')))
+        for flag in ('close_guard', 'reason_required'):
+            if not isinstance(profile.get(flag), bool):
+                problems.append('{0}: {1} 必须是 bool'.format(name, flag))
+        edges = profile.get('edges')
+        if not isinstance(edges, (tuple, list)):
+            problems.append('{0}: edges 必须是 tuple/list'.format(name))
+            continue
+        for index, edge in enumerate(edges):
+            if not isinstance(edge, dict):
+                problems.append('{0}: edges[{1}] 必须是 dict'.format(name, index))
+                continue
+            for key in ('rule_id', 'source_bo'):
+                if not str(edge.get(key) or ''):
+                    problems.append('{0}: edges[{1}] 缺 {2}'.format(
+                        name, index, key))
+    return problems

@@ -1069,16 +1069,14 @@ class ShipmentService:
     @staticmethod
     def _map_reversal_error(error) -> 'ShipmentError':
         """编排器错误码 → 交货域错误码。"""
-        code = str(getattr(error, 'code', '') or '')
-        rule = str(getattr(error, 'rule', '') or '')
-        field_name = str(getattr(error, 'field_name', '') or '')
-        if code == 'REVERSAL_STATE_INVALID':
-            return ShipmentError('仅已发运 / 已签收的交货单可冲销',
-                                 field_name='status', rule='DN_STATE_INVALID')
-        if rule:
-            return ShipmentError(str(error), field_name=field_name, rule=rule)
-        return ShipmentError(str(error), field_name=field_name or 'status',
-                             rule='DN_REVERSE_FAILED')
+        from meta.core.reversal_orchestrator import to_domain_error
+        return to_domain_error(
+            error, ShipmentError,
+            state_message='仅已发运 / 已签收的交货单可冲销',
+            state_rule='DN_STATE_INVALID',
+            failed_rule='DN_REVERSE_FAILED',
+            field_name_default='status',
+            raw_message=True)
 
     def _refresh_schedule_delivery(self, schedule_ids) -> None:
         """按交货行事实重算计划行交付量（R-SF-05：唯一权威，禁止增量算术）。

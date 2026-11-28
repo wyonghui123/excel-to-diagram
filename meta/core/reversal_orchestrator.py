@@ -64,6 +64,43 @@ class ReversalError(Exception):
         self.rule = rule
 
 
+def to_domain_error(error, error_cls, *, state_message, state_rule,
+                    failed_rule, field_name_default=None,
+                    rule_fallback_to_code=False, raw_message=False):
+    """把 ``ReversalError`` 翻译为调用方的域错误（M3 FR-M3-002）。
+
+    错误类与全部文案由调用方注入，本模块不含任何业务名；调用方只需声明
+    自己与平台口径不同的三处差异（兜底 rule / 字段兜底 / 消息形态）。
+
+    :param error_cls: 域错误构造器，签名 ``(message, field_name=, rule=)``。
+    :param state_message: 状态不允许冲销时的文案。
+    :param state_rule: 状态不允许冲销时的 ``rule``。
+    :param failed_rule: 通用分支无 ``rule`` 时的兜底值。
+    :param field_name_default: 通用分支 ``field_name`` 为空时的兜底（None = 不兜底）。
+    :param rule_fallback_to_code: 是否允许用 ``REVERSAL_*`` 原码充当 ``rule``。
+    :param raw_message: True 时沿用 ``str(error)``（含 ``[code]`` 前缀，旧行为）；
+        False 时取 ``error.message`` 纯文案。
+    """
+    code = str(getattr(error, 'code', '') or '')
+    rule = str(getattr(error, 'rule', '') or '')
+    field_name = str(getattr(error, 'field_name', '') or '')
+    if code == 'REVERSAL_STATE_INVALID':
+        return error_cls(state_message, field_name='status', rule=state_rule)
+    if raw_message:
+        message = str(error)
+    else:
+        message = str(getattr(error, 'message', '') or error)
+    if rule and not rule_fallback_to_code:
+        return error_cls(message, field_name=field_name, rule=rule)
+    if field_name_default is not None:
+        field_name = field_name or field_name_default
+    if rule_fallback_to_code:
+        fallback = rule or code or failed_rule
+    else:
+        fallback = rule or failed_rule
+    return error_cls(message, field_name=field_name, rule=fallback)
+
+
 @dataclass
 class ReversalOutcome:
     doc_id: Any
