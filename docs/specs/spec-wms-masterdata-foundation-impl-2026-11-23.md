@@ -64,8 +64,17 @@
 | SOT-18 | 作业区归属仓 | `work_area.warehouse_id`（声明域） | 成员仓由 `location` 父链派生 | 成员仓不得另存 | 二者必须相等（MD-27） |
 | SOT-19 | 库位资格（可存/可拣/可收/可发） | `location_class` 布尔字段 | 无 | `stocking_role` / `area_type` 不得参与资格判定 | 上架/拣货只看布尔（MD-31） |
 | SOT-20 | 作业区组织归属 | `location.org_id`（所属 warehouse，空=共享） | 无（`work_area` 不建 `org_id`） | 作业区不得自带组织列 | 派工/权限按派生值校验（EX-24） |
+| SOT-21 | 容器类型 | `container_type`（`category` / `tare_weight` / `max_volume`） | `handling_unit.container_type_id`（实例引用）；`handling_unit.hu_type` 为**派生只读**副本 | `hu_type` 与 `container_type_id` 不得双填不一致；`packaging_item_id`（容器即物料）不得与 `container_type_id` 并存 | 建箱时由类型写 `hu_type`；换类型时重算（MD-22） |
+| SOT-22 | 容器物理测量 | 装箱时点快照：皮重取 `container_type`，净重由内容汇总 | `handling_unit.gross/tare/net_weight/volume` 只展示 | 禁止用快照反推或回写 `container_type` | 净重=Σ内容净重；总重=净重+皮重（±容差） |
+| SOT-23 | 数量换算 | `uom_conversions.factor`（以 `uom_group_id` 组内基准为单位） | `uoms.uom_group_id`（组归属，非换算值） | `item_uom_conversions` 不得另立一套系数；`pack_spec_line.qty_per_parent` 只做装箱推导 | 同组往返换算偏差 ≤ 容差（AC-22） |
+| SOT-24 | 容器层级 | `handling_unit.parent_hu_id` | `root_hu_id`（派生：顶层祖先） | 禁止手填 `root_hu_id`；禁止跨 org 嵌套 | 变更时重算 root；环检测 + 深度上限 |
+| SOT-25 | 混装约束（双作用域） | **库位级** = `location_class.allow_mixed_item/batch/status` + `allow_mixed_org` + `prevent_multiple_owners`；**容器级** = `pack_specs.mixing_constraint` | 求值结果派生，不落列 | 两作用域不得各自命名维度；规则层（`asset_rule_codes`）不得复制维度定义，只加严重度/例外；**维度词表唯一真源 = `meta/core/container_rules.py::MIXING_DIMENSIONS`**，spec / 守卫 / 服务均不得列举第二份（MD-34） | 维度值缺失（None/空串）视为**不可比较**，与任何值都冲突 |
+| SOT-26 | 库位容量 | `location_class.max_hu_count / max_qty / max_weight`（+ `max_qty_uom_id`） | 无（读时校验） | `location` 不得另存容量列 | 上架/建箱时校验；**P1.5 接线（W8）**，参数默认 `off` |
+| SOT-27 | 库位当前占用（派生） | 读时聚合：HU 数 = `handling_units` 中 `location_id=? AND status<>'shipped'` 的行数；重量 = 同集 `Σ net_weight`；数量 = `inventory_balances` 中 `location_id=?` 的 `Σ qty_on_hand` | 无（不落列） | `location` / `location_class` 不得存"当前占用"列；不得用 `warehouse_task`、`handling_unit_items` 估算占用 | 与 SOT-26 配对使用；W8 唯一读取点 |
 
 > 补充：`inventory_count_line.variance_qty` 是派生（`counted - snapshot`），服务维护、`ui.editable:false`；`handling_unit.root_hu_id` 是派生（顶层祖先），`parent_hu_id` 变更服务内重算。
+>
+> SOT-05 措辞澄清（与作业层 SOT-E23 对齐）：`handling_unit.location_id` 是**实物位置权威**；`inventory_transactions.location_id` 是**库存所在库位权威**。两者不是同一事实，跨库位移动时由 `hu_transaction(move)` 绑定校验一致，不得互相覆盖。
 
 ---
 
@@ -111,6 +120,44 @@
 | V-27 | 产能重复计数 | `work_area_resource_groups` 可同时挂父子工作中心 | 只允许挂**叶子**工作中心；父节点产能读时汇总，不落列 | MD-32（P1） |
 | V-29 | 容量与能力混为一谈 | 容易把 `resource_capacity`（数量口径）当作 `resource_capability`（资质）的子类 | **确认两者并行**：capability = 技能/资质（skill+level），capacity = 人工工时/设备工时/工装位/载重/体积/场地容量六类；库位容量不新增列，用 facility 资源 + `resource_capacity(facility_capacity)` 表达（P3） | §4.10.1 注 + 不新增 location 容量列 |
 
+### 2.2 三次审视：清单级对标（2026-11-28，V-30～V-35）
+
+对"作业层实际消费的主数据"逐对象核对（对象 × 是否接线 × 是否有 SOT 条目 × 缺口），补裁决：
+
+| # | 审视点 | 问题 | 裁决 | 处理 |
+|---|---|---|---|---|
+| V-30 | `container_type` 与 `hu_type` | 只写"保持一致"，未定权威；另有 `packaging_item_id` 第三条路径 | 权威 = `container_type`；`hu_type` 派生只读；`packaging_item_id` 仅"容器即物料"场景，与 `container_type_id` 互斥 | SOT-21 |
+| V-31 | 容器称重/体积 | `handling_units` 与 `container_types` 都存重量体积，易被当同一事实 | 前者是**装箱时点快照**（展示），后者是**规格**（权威） | SOT-22 |
+| V-32 | 数量换算无 SOT | `uom_conversions.factor` 是作业层唯一换算消费点，但矩阵未登记；`qty_per_parent` 边界仅靠 SOT-E26 一句话 | 补 SOT-23；明确 `qty_per_parent` 是装箱推导、非账务换算 | SOT-23 + 强化 SOT-E26 |
+| V-33 | 容器层级无 SOT | `parent_hu_id/root_hu_id` 无条目，嵌套深度/跨 org 无约束 | 补 SOT-24；root 派生、深度上限可配、禁止跨 org 嵌套 | SOT-24 |
+| V-34 | "不能混合"出现两套权威 | 库位级 `allow_mixed_*`（**全仓无业务消费者，死配置**）与容器级 `mixing_constraint`（装箱时生效）语义未拆分 | 拆为双作用域（存储隔离 vs 同箱分组），共用维度词表；规则层只加严重度 | SOT-25 + DS-06 豁免登记 |
+| V-35 | 库位容量是未执行的声明 | `max_hu_count/max_qty/max_weight` 有列无消费者，容量权威"有名无实" | 登记权威归属（SOT-26/27），接线排在 P1.5（W8），参数关闭时不改变现状 | SOT-26 + SOT-27 |
+
+### 2.3 对标头部产品（2026-11-28，V-36～V-43）
+
+对标 SAP EWM / D365 SCM / Manhattan / Oracle WMS Cloud / FLUX / C-WMS 的主数据模型，只记录**我们缺且会造成实质业务缺口**的对象。**未建表对象不占 SOT 编号**，避免出现"纸面权威"。
+
+| # | 缺口对象 | 行业出处 | 缺失后果 | 优先级 |
+|---|---|---|---|---|
+| V-36 | `dangerous_goods`（物料 × UN 号 / 危险类别 / 隔离组） | SAP EWM、Manhattan、Oracle | 危化品与食品、氧化剂与还原剂无法互斥；"不能混合"只能表达同值分组，表达不了**互斥关系** | P1 |
+| V-37 | `storage_conditions`（温度 / 湿度 / 冷藏常温分区） | SAP、D365（location profile） | 冷链与常温可同区存放；保质期策略无物理约束 | P1 |
+| V-38 | `strategy_sequences` + `putaway_rules`（搜索顺序 + 条件上架） | SAP（search sequence + strategy）、D365（location directive） | 只能套单一规则，无法表达"固定位→空位→追加"及其优先级；与容量、混装无法联动 | P1 |
+| V-39 | 容量校验引擎（列已在 `location_class`） | SAP cap check、D365 location profile | 见 V-35；超重超容静默放行 | P1.5（W8，参数默认 off） |
+| V-40 | `replenishment_policies` | Oracle、Manhattan、SAP | 拣货面靠人工补货 | P2 |
+| V-41 | `warehouse_order_types`（单据/流程类型驱动） | SAP（WOCR）、D365（work template/class/pool） | 不同单据无法走不同作业步骤与确认规则 | P2 |
+| V-42 | 劳动力标准（任务类型 × 工时） | Manhattan、Blue Yonder | 无产能基准，排班/KPI 无依据 | P2 |
+| V-43 | 批次处置状态（available/quarantine/unavailable 生命周期） | D365 batch disposition | 只有 `lock_code` 单层锁，无法表达质检流程中的状态迁移 | P2 |
+
+**建模方式差异（保留我们方案，但需补约束）**
+
+| 差异 | 行业做法 | 我们做法 | 需补的约束 |
+|---|---|---|---|
+| 空间层级 | Storage Type → Section → Bin（或 zone → profile → location）三级 | `location` + `location_class` 两级 | 不新增层级；ABC/周转分区用 `location_class` 分类 + `work_area` 表达，禁止塞进容量字段（SOT-11/26） |
+| 混装 | 存储类型/位置档案级 mixing rule，含"物料组 × 物料组"互斥 | 声明式同值分组（SOT-25） | 互斥关系（不等即冲突）待 V-36 落表；在此之前只能表达"同值"不能表达"互斥" |
+| 包装与容器 | HU 类型 ↔ 包装规格强绑定，建箱取默认尺寸重量 | `pack_specs` 与 `container_type` 无关联 | 建箱默认皮重/体积取自 `container_type`（SOT-22）；绑定关系待 P2 |
+
+> 落地计划（任务卡 / 批次 / 迁移号 / 验收命令）统一见作业层 spec [§15 实施计划](file:///d:/filework/excel-to-diagram/docs/specs/spec-wms-work-execution-impl-2026-11-23.md#L866)，本文只保留权威定义，避免两份计划漂移。
+
 ---
 
 ## 3. 元数据驱动合规规则（DS-01～DS-10）
@@ -127,6 +174,12 @@
 | DS-08 | 只读投影对象声明 `import_export.auto_crud:false` + read/list | 禁止导入写账 |
 | DS-09 | 跨对象规则集中到一个服务文件，错误码统一登记 | 禁止散落在各 API |
 | DS-10 | 每个新对象必须带 `semantics`（meaning/category/aliases/display） | 保证元数据完整 |
+
+> **DS-06 显式豁免登记**（每条例外必须在此表留名，不得就地开洞）：
+>
+> | 位置 | 内容 | 豁免理由 | 版本约束 |
+> |---|---|---|---|
+> | `pack_specs.mixing_constraint` | 维度名列表，如 `["batch_id","org_id"]` | 声明式分组键，非核心事实；规范化会引出 N:M 维度表而与 `location_class` 的 `allow_mixed_*` 重复 | schema 名 `mixing_constraint_v1`；维度名必须属于 `MIXING_DIMENSIONS`（SOT-25），服务启动时校验 |
 
 ---
 
@@ -358,6 +411,39 @@
 - 唯一约束：同一目标（`pick_location_id` 或 `target_work_area_id`）+ 同一物料/物料组只能有一条策略；`warehouse_id` 由目标派生，不参与额外判定。
 - 线边库存不计 WIP（Infor 口径），投入生产时由发料/倒冲过账。
 
+#### 4.10.4 危险品与存储条件（草案，本期不建表；优先级见 V-36 / V-37）
+
+> 依据：V-36 / V-37（对标 SAP EWM、D365 location profile、Manhattan）。
+> 这两项是当前**无法表达**的语义：`mixing_constraint` 只能表达"同值分组"，表达不了"互斥"（如氧化剂 vs 还原剂）；`items.shelf_life_days` 只是天数，没有温湿度分区约束。
+
+**`dangerous_goods`（与 `items` 1:1，P2）**
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `item_id` | int | 是 | 唯一键；一物料一条 |
+| `un_no` | text | 否 | UN 编号 |
+| `hazard_class` | text | 是 | 危险类别（如 3 / 8 / 9） |
+| `packing_group` | text | 否 | I / II / III |
+| `segregation_group` | text | 是 | 隔离组；**同库位/同箱时与不同隔离组互斥** |
+| `storage_condition_id` | int | 否 | 引用 `storage_conditions` |
+
+**`storage_conditions`（P2）**
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `code` / `name` | text | 是 | 如 AMBIENT / CHILLED / FROZEN |
+| `temp_min` / `temp_max` | real | 否 | 摄氏度区间 |
+| `humidity_max` | real | 否 | 相对湿度上限 |
+| `zone_flag` | text | 否 | 分区标识，供 `location_class` 引用 |
+
+**约束（登记，P2 生效）**
+
+- 互斥语义是**不等即冲突**，与 SOT-25 的"同值分组"不同：同一容器/库位内 `segregation_group` 必须全相同，或按配置矩阵放行。
+- 归属：`dangerous_goods` 属**物料域**（与 `items` 1:1）；`storage_conditions` 属**库位域**（`location_class` 引用），物料侧只做引用。
+- 不新增第三套"混合"语义：危险品互斥是 SOT-25 的**增强维度**，接线时并入同一守卫，不另建规则引擎。
+
+> P2 迁移注意：两表均**不在** P1 迁移清单内。
+
 > P2 迁移注意：`functional_location` 与 `replenishment_policy` 的上述扩展字段均**不在** P1 迁移清单内；`work_area_resource_groups` 已在 P1 迁移清单（替代原 `work_area_work_centers`）；若未来新增 Storage Location 独立对象，`location_class.stocking_role` 是其迁移映射来源。
 
 ---
@@ -393,10 +479,13 @@
 | MD-30 | `location.warehouse_role` 仅 `location_type='warehouse'` 可填，其他类型必须为空；`stocking_role` 不参与可存/可拣判定 | yaml `conditional` + L3 |
 | MD-31 | 可存/可拣/可收/可发只由 `location_class` 布尔决定；`stocking_role` / `area_type` 只能作筛选条件，不得作为过账放行依据 | L3 |
 | MD-32 | `work_area_resource_groups` 只能引用 `group_kind='work_center'` 且无子节点的资源组；父节点产能读时汇总，不落列（P1 生效） | L3（守卫 `work_area_resource_group_is_leaf_work_center`） |
+| MD-34 | 混装双作用域：库位级只看 `location_class.allow_mixed_*` / `prevent_multiple_owners`，容器级只看 `pack_specs.mixing_constraint`；维度名必须属于 `MIXING_DIMENSIONS`（SOT-25，唯一真源），规则层（`asset_rule_codes`）只可加严重度，不得复制维度定义；维度值缺失按"不可比较"处理 | L3 + 对齐守卫 |
+| MD-35 | 库位容量：上架/建箱前按 `location_class.max_hu_count/max_qty/max_weight` 校验，占用取 SOT-27 派生值；`location` 不得另存容量列（**P1.5 W8 接线**，参数默认 `off`） | L3（P1.5） |
+| MD-36 | 容器嵌套：`parent_hu_id` 不得形成环、不得跨 `org_id`、深度不超过参数 `hu_max_nesting_depth`；`root_hu_id` 由服务重算，禁止手填（SOT-24） | L3（守卫 `hu_nesting_cycle_free` / `hu_nesting_same_org`） |
 
 ---
 
-## 6. 验收（AC-01～AC-16）
+## 6. 验收（AC-01～AC-16、AC-21～AC-25）
 
 | # | 用例 | 通过标准 |
 |---|---|---|
@@ -416,6 +505,11 @@
 | AC-14 | 仓库角色与过渡字段 | 非 warehouse 行填 `warehouse_role` → 拒绝；`stocking_role=line_side` 的 bin 可正常收货/上架，可存可拣仍由布尔字段决定 |
 | AC-15 | 线边补给单一事实 | 线边水位/提前期只存在于 `replenishment_policy`；不存在并行的 supply_policy 表或第二份水位字段 |
 | AC-16 | 资格判定单源 | 把 `stocking_role` 改为 line_side、或把 bin 圈入暂存作业区，不改变其 `is_storable/is_pickable` 判定结果 |
+| AC-21 | 容器类型单源（SOT-21） | 手改 `hu_type` 与 `container_type_id` 不一致 → 拒绝（MD-22）；同时填 `packaging_item_id` 与 `container_type_id` → 拒绝 |
+| AC-22 | 换算单源（SOT-23） | 只改 `uom_conversions.factor` 即改变作业层换算结果；改 `pack_spec_line.qty_per_parent` 不影响账务数量 |
+| AC-23 | 容器嵌套（SOT-24） | 构造环（A→B→A）或跨 org 嵌套 → 拒绝；`root_hu_id` 手改被服务重算覆盖 |
+| AC-24 | 混装双作用域（SOT-25） | 库位级 `allow_mixed_batch=false` 与容器级 `mixing_constraint=["batch_id"]` 独立生效；在 `mixing_constraint` 中写入词表外维度名 → 启动校验失败 |
+| AC-25 | 容量声明未生效不影响现状（SOT-26/27、MD-35） | W8 参数为 `off` 时，超 `max_hu_count` 上架**不拦截、零查询**（保持零行为突变）；切 `warn` 写轨迹放行；切 `block` 才拦截 |
 
 ---
 

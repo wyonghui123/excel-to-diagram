@@ -48,7 +48,7 @@
 | SOT-E20 | 趟次与停靠顺序 | `task_group(transport_trip)` + `task.group_seq` | 无 | 建 stop 表 | EX-05/EX-26 |
 | SOT-E21 | 装卸的库存后果 | 收货/发运动作产生的事务 | 交接不产账 | 在 `transport_handover` 写事务 | EX-31 |
 | SOT-E22 | 自有运力资源 | `resource`（vehicle / person+driver / external+party） | 无 | 新建 vehicle/driver 表 | EX-29 |
-| SOT-E23 | HU 跨库位移动 | `inventory_transaction` 数量对（按 HU 内容展开）+ `hu_transaction(move)` 单事件 | `handling_unit.location_id` 仅物理位置投影 | 只写 HU 事件而漏数量对（同库位拆并除外） | 余额由事务重算；HU 内容与余额同库位 |
+| SOT-E23 | HU 跨库位移动 | `inventory_transaction` 数量对（按 HU 内容展开）+ `hu_transaction(move)` 单事件 | `handling_unit.location_id` 为**实物位置权威**（不是"仅投影"）；`inventory_transactions.location_id` 为**库存所在库位权威** | 两者语义不同，不得互相覆盖；只写 HU 事件而漏数量对（同库位拆并除外） | 余额由事务重算；移动时 `hu_transaction(move)` 绑定两值一致 |
 | SOT-E24 | 库存占用量 | `inventory_reservation` 合计 | `inventory_balance.qty_reserved` 投影 | 作业层直接写/改余额占用列 | 预留合计 = 投影，差异告警 |
 | SOT-E25 | 倒冲时点（P2） | `work_definition_item_requirement.flushing_principle` | `supply_type` 只决定推/拉 | 在任务/服务里另写一套时点 | 仅 `pull` 生效；前置为线边移动任务 |
 | SOT-E26 | 包装层级（P2） | `pack_spec_line`（主数据：层级×数量×容器） | `item_uom_conversions` 只做交易单位换算 | 用 UOM 换算替代装箱层级，或反之 | 同一"几件一箱"不得双源 |
@@ -57,6 +57,9 @@
 | SOT-E29 | 工艺参数规格（P2） | `process_instruction`（`direction='collect'`，按 `parameter_code` 定位） | 报工时把 `spec_min/max` 快照进 `measurement_record` | 在 `measuring_point` / `inspection_characteristic` 另立一套工艺规格 | 同一参数编码单源；规格快照只读 |
 | SOT-E30 | 工艺参数采集值（P2） | `measurement_record`（`subject_type='WORK_ORDER'`、`source='WORK_ORDER'`、`source_ref='work_order_operation:<id>'`） | 无 | 在任务/报工表另存参数值 | 回链报工操作；撤销走 `is_reversed` |
 | SOT-E31 | 参数合规判定（P2） | 读时派生（`value_num` 对比快照 `spec_min/max`） | 无 | 落 `in_range` 列或让任务复制结论 | 冲销行不参与派生 |
+| SOT-E32 | 预约归属组织 | `transport_appointments.org_id`（下单时组织快照） | `dock_resource_id → resources.org_id`（仅校验，不参与规则作用域解析） | 规则解析不得以资源 org 替代预约 org；两者不一致时按校验模式处理 | `_guard_window` / `_conflict_ids` 的 `dims` 只取预约 org |
+| SOT-E33 | 规则参数生效值 | `control_parameter_values`（按维度命中，specificity 高者优先） | `control_parameter_defs.default_value`（兜底） | 业务代码不得硬编码阈值/开关；spec 文档不得复述默认值 | 一律经 `read_parameter`；`typed_default` 仅作缺省 |
+| SOT-E34 | 分箱结果 | `handling_units` + `handling_unit_items`（含 `parent_hu_id/root_hu_id`） | 无 | `rule_traces` 只记"哪条约束命中"，**不得**承载分配到哪个 HU；不新增 `decision` 枚举值 | 混装/分箱/容量判定均写 trace，结果是业务表 |
 
 ---
 
@@ -758,10 +761,10 @@ C1 → C2 → C3 → C4 → C5 → C6 → D1–D6
 
 ### 14.2 已补规则（新增 SOT 条目）
 
-- **SOT-E23**：HU 跨库位 = 事务数量对 + 1 条 HU 事件；`handling_unit.location_id` 仅为物理位置投影。
+- **SOT-E23**：HU 跨库位 = 事务数量对 + 1 条 HU 事件；`handling_unit.location_id` 是**实物位置权威**，`inventory_transactions.location_id` 是**库存所在库位权威**，两者不是同一事实（见本文 §1 行 SOT-E23 与主数据 SOT-05 澄清）。
 - **SOT-E24**：库存占用量唯一权威 = `inventory_reservation` 合计；`inventory_balance.qty_reserved` 只是投影（平台唯一写入口 `rebuild_reserved_qty`）。
 - **SOT-E25**：倒冲时点（P2）唯一权威 = 需求行 `flushing_principle`；`supply_type` 只决定推/拉，不定义时点。
-- **SOT-E26**：包装层级（P2）唯一权威 = `pack_spec_line`（层级×数量×容器）；混装约束唯一权威 = `pack_spec.mixing_constraint`（值变化即换箱）；`qty_per_parent`（装箱）≠ `uom_conversion.factor`（账务换算），二者不得互相推导，冲突时 `PACK_SPEC_UOM_MISMATCH` 告警不静默覆盖。
+- **SOT-E26**：包装层级（P2）唯一权威 = `pack_spec_line`（层级×数量×容器）；**容器级**混装约束唯一权威 = `pack_specs.mixing_constraint`（值变化即换箱；**库位级**混装另有权威 `location_class.allow_mixed_*`，见主数据 SOT-25，两者不互相覆盖）；`qty_per_parent`（装箱）≠ `uom_conversions.factor`（账务换算），二者不得互相推导，冲突时 `PACK_SPEC_UOM_MISMATCH` 告警不静默覆盖。
 - **SOT-E27**：三层幂等键不得复用——`task.origin_key`（创建）/ `client_token`（确认）/ `source_event_key`（过账）。
 - **SOT-E28**：交接的车牌/司机名/封条号是历史快照，只展示、不反查资源、不参与对账。
 - 配套负向约束：EX-32（禁止直接写 `inventory_balances`，含 `qty_reserved`）、EX-33（倒冲与手工领料共用幂等键，P2）、EX-34（包装层级不得由 UOM 换算推导，P2）。
@@ -776,4 +779,187 @@ C1 → C2 → C3 → C4 → C5 → C6 → D1–D6
 
 > 验证证据：`python d:\filework\test.py --file meta/tests/service/test_work_execution_service.py` → **18 passed**（含 AC-05 多物料多批次 4 对分录 + 1 条 HU move、部分确认拒绝、占用投影重算）。
 > 仍开放：同库位拆并（`location_event`、无数量对）属 P1 拆并服务范围，本服务不做数量过账，用例在拆并场景补齐。
+
+### 14.4 主数据 × 作业层接缝复核（2026-11-28，清单级）
+
+> 范围：逐个核"作业层实际消费的主数据"（对象 × 是否接线 × 是否有 SOT 条目 × 缺口），补齐补漏。上节（14.1–14.3）是账务接缝，本节是**主数据消费面**。
+
+| 对象 | 表 | 接线状态 | 消费点 | 结论 |
+|---|---|---|---|---|
+| 库位 / 库位组织 | `locations` | 已接 | `work_execution_service` | SOT-19/20 覆盖 |
+| 库位分类（资格/容量） | `location_classes` | 已接（仅 2 条） | [guard_registry.py](file:///d:/filework/excel-to-diagram/meta/core/guard_registry.py) MD-21/MD-25 | `max_hu_count/max_qty/max_weight` **无消费者** → 主数据 SOT-26 |
+| 库位分类-容器白名单 | `location_class_container_types` | **未接** | — | 声明存在，无 SELECT；接线时按 SOT-25 维度词表 |
+| 库位编码格式 | `location_formats` / `_segments` | 未接 | 仅生成用 | 不影响作业层权威 |
+| 作业区 | `work_areas` | 已接 | `work_execution_service` | SOT-20 覆盖（org 派生） |
+| 作业区-库位 | `work_area_locations` | **未接** | — | 暂存/线边资格已由 `stocking_role` 表达，不重复 |
+| 作业区-资源组 | `work_area_resource_groups` | **未接** | — | 产能汇总 MD-32，P1 未消费 |
+| 容器类型 | `container_types` | 已接 | 建箱 | 权威 = `container_types` → 主数据 SOT-21 |
+| 容器 / 内容 | `handling_units` / `_items` | 已接 | 移动/装箱 | SOT-E23 + 主数据 SOT-22/24 |
+| 包装规格 | `pack_specs` / `_lines` | 已接 | 装箱 | SOT-E26 + 主数据 SOT-25 |
+| 单位换算 | `uom_conversions` | 已接 | [L1261-L1266](file:///d:/filework/excel-to-diagram/meta/services/work_execution_service.py#L1261-L1266) | **原缺 SOT** → 主数据 SOT-23 |
+| 物料 | `items` | 已接 | 批次/序列开关 | XD-4 覆盖 |
+| 批次 / 序列号 | `batches` / `serial_numbers` | 部分 | 只按 id 引用 | SOT-07/08 已定，未校验主记录存在（P2） |
+| 锁定码 / 库存锁定 | `lock_codes` / `inventory_locks` | **未接** | — | S3 已定"锁是冻结权威"，作业层未消费（P2） |
+| 原因码 | `reason_codes` | 已接（运输侧） | 差异校验 | A10 共码，scope 三值已定 |
+| 编号 | `number_sequences` | 非作业层直读 | 编号服务 | 任务/波次编号权威未登记（低风险） |
+| 选路/上架/单据类型 | `strategy_sequences` / `putaway_rules` / `warehouse_order_types` | **未建表** | — | 见主数据 V-38/V-41，勿当已定权威 |
+| 补货 | `replenishment_policies` | **未建表** | — | 主数据 V-40，P2 |
+| 危险品 / 存储条件 | `dangerous_goods` / `storage_conditions` | **未建表** | — | 主数据 V-36/V-37，P1 缺口 |
+
+**新增 4 条裁定**（对应主数据 V-30～V-35）：
+
+| # | 裁定 | 落点 |
+|---|---|---|
+| E-1 | 预约规则作用域只取 `transport_appointments.org_id`；资源 org 仅校验，不得替代 | SOT-E32（§1） |
+| E-2 | 参数生效值 = `control_parameter_values` > `defs.default_value`；业务代码零硬编码阈值 | SOT-E33（§1） |
+| E-3 | 分箱结果只落 HU 表；`rule_traces` 只记约束命中，不加 `decision` 枚举 | SOT-E34（§1） |
+| E-4 | 库位级混装与容器级混装是**两个作用域**，共用维度词表；规则层只加严重度 | SOT-E34 + 主数据 SOT-25 |
+
+### 14.5 混装与分箱：统一什么、不统一什么
+
+> 结论：**统一"治理层 + 判定原语 + 轨迹"，不统一"结果类型 + 分配算法"**。分箱输出是 assignment，硬塞进 `rule_traces(allow/block/override/skip)` 会撑爆值域。
+
+| 层 | 是否统一 | 落点 |
+|---|---|---|
+| 规则元数据（码/参数/启停/作用域/严重度） | ✅ 统一 | `asset_rule_codes` + `asset_rule_params` + `read_parameter` |
+| 判定原语（同容器某维度必须相等） | ✅ 统一 | `container_compatibility(容器现有行, 候选行, dims)`，返回冲突维度列表 |
+| 判定轨迹 | ✅ 统一 | `rule_traces`，只记 `LOC_*` / `PACK_*` 命中 |
+| 判定结果类型 | ❌ 不统一 | 分箱输出"哪个 HU / 几层 / 嵌套"，落 `handling_units` |
+| 分配算法（层级×数量×容器装箱） | ❌ 不统一 | 独立引擎，规则层只提供约束输入 |
+
+**规则族划分**
+
+| 族 | 语义 | 触发时机 | 默认 |
+|---|---|---|---|
+| `LOC_MIX_*` | 库位级维度一致性（`allow_mixed_*`） | 上架、合位 | `off`（`LOC_MIX_FORBIDDEN`）；升级后 `warn`/`block` |
+| `PACK_MIX_*` | 容器级维度一致性（`mixing_constraint`） | 建箱、合箱 | 声明式（值变即换箱），不写 trace |
+| `PACK_MIX_*`（例外型） | 互斥（如危险品 vs 食品） | 同上 | `off`；升级后 `block`/`warn` |
+| `PACK_CAPACITY_*` / `LOC_CAPACITY_*` | 容量（`PACK_SPEC_UOM_MISMATCH` 属数量一致性，单列） | 装箱、上架 | `warn`（仅日志，P1.5 升级为 trace） |
+
+**升级路径**：只有出现复合条件（如"危险品与食品不得同箱，除非已封条"）时，才把该条从声明维度升级为 [spec-rule-model-2026-11-10.md](file:///d:/filework/excel-to-diagram/docs/specs/spec-rule-model-2026-11-10.md) 的谓词 AST 规则，复用其求值器/explain，**不另起一套规则引擎**。
+
+**两条不可越界**
+
+1. `mixing_constraint` 保持**主数据声明**（数据），不要改造成必须写 AST 的规则；否则主数据配置成本爆炸。
+2. 分箱结果落 `handling_units`；`rule_traces` 不承载"分配到哪个 HU"，`decision` 值域固定四值。
+
+### 14.6 运输规则模型 P1 已接线清单（2026-11-28）
+
+> 规格：[spec-tm-rule-model-2026-11-28.md](file:///d:/filework/excel-to-diagram/docs/specs/spec-tm-rule-model-2026-11-28.md)。默认 `off`，零行为突变。
+
+| 码 | 判定点 | 实现 | 默认 |
+|---|---|---|---|
+| `TM_APPOINTMENT_TIME_INVALID` | 预约起止时间非法 | `_parse_dt` 失败/结束早于开始 | 恒生效（错误码） |
+| `TM_APPOINTMENT_DUPLICATE` | 预约号重复 | 唯一约束前置校验 | 恒生效 |
+| `TM_APPOINTMENT_STATE_INVALID` | 状态机非法迁移 | `_apply` 校验 | 恒生效 |
+| `TM_APPOINTMENT_WINDOW_CONFLICT` | 月台时段冲突 | `_guard_window` + `_conflict_ids` | `off`（warn→`override`，block→`block`） |
+| `TM_HANDOVER_SEQ_INVALID` | 交接序号 < 1 | `_record_handover` | 恒生效 |
+| `TM_LOAD_STAGE_INCOMPLETE` | 集货未完成即装车 | `assert_load_allowed` | 恒生效 |
+| `TM_LOAD_SEAL_REQUIRED` | 外协装车缺封条 | `_record_handover` | 受 `PARAM_TM_SEAL_REQUIRED` 控制 |
+| `TM_HANDOVER_DISCREPANCY_INVALID` | 差异码不在 transport 域 | `_assert_discrepancy_code` | 受 `PARAM_TM_DISCREPANCY_REASON_REQUIRED` 控制 |
+
+参数（`asset_rule_params`，v400 已播种 7 个）：`PARAM_TM_APPOINTMENT_CONFLICT_MODE`、`PARAM_TM_APPOINTMENT_WINDOW_MINUTES`、`PARAM_TM_SEAL_REQUIRED`、`PARAM_TM_DISCREPANCY_REASON_REQUIRED` 等；**类型与默认值以该模块为唯一真源，本文不复述**（SOT-E33）。
+
+**验证证据**：`test_transport_rule_model.py` 27 passed（14 P0 + 13 P1）、`test_transport_execution.py` 11 passed、`test_shipment_service.py` 34 passed。
+
+---
+
+## 15. 实施计划（SOT-21～26 / SOT-E32～34 落地）
+
+> 依据：本文 §14.4–14.6 + 主数据 spec §1 SOT-21～26、§2.2–2.3。目标是把"纸面权威"变成"可校验的权威"，且**不改变合法数据的作业结果**。
+
+### 15.1 三条硬约束
+
+1. **零行为突变**：新增校验一律先 `off`；`off` 时零查询、零留痕。
+2. **只拦配置，不改结果**：W-A 批次只拒绝"非法配置"（如混装维度名拼错），不改变任何合法配置下的装箱/上架结果。
+3. **单一事实**：同一语义只允许一个求值入口；出现第二个即停止并回到 spec 裁决。
+
+### 15.2 批次划分
+
+| 批次 | 内容 | 迁移 | 风险 | 可独立发布 |
+|---|---|---|---|---|
+| **W-A** | 配置合法性守卫（维度词表 / 嵌套 / 双作用域对齐） | 无 | 低 | ✅ |
+| **W-B** | 统一判定原语 + 容量/混装接线（默认 off） | v401（参数 + 规则码） | 中 | ✅ |
+| **W-C** | 新建主数据对象（危险品/存储条件/选路/补货） | v402～v404 | 高 | 按对象独立 |
+
+### 15.3 W-A 任务卡（P1，无迁移）
+
+| ID | 任务 | 改动文件 | 具体改动 | 验收 |
+|---|---|---|---|---|
+| W1 | 预约组织单源核验（SOT-E32） | `meta/tests/service/test_transport_rule_model.py` | **不改代码**（现有 `_guard_window`/`_conflict_ids` 已只取预约 `org_id`）；补 2 例：① 资源 org≠预约 org 时按预约 org 命中参数；② 预约 org 为空时回退全局值 | 两例绿；`grep` 证明规则路径无 `resources.org_id` |
+| W2 | 混装维度词表守卫（MD-34） | `meta/core/guard_registry.py`、`meta/schemas/pack_spec.yaml` | 新增 `@register('pack_spec_mixing_dimensions_valid')`：解析 `mixing_constraint` JSON → 必须是字符串数组、元素 ∈ `MIXING_DIMENSIONS`（唯一真源，禁止在本守卫内再写一份字面量）、无重复、≤8 个；非法 → `GuardResult.fail(..., 'mixing_constraint')`。`pack_spec.yaml` 的 `guards:` 加一条（当前为空） | 合法通过；词表外维度 / 非数组 / 非字符串 / 重复 → 拒绝 |
+| W3 | HU 嵌套守卫（MD-36） | `meta/core/guard_registry.py`、`meta/schemas/handling_unit.yaml` | 新增 `@register('hu_nesting_invariants')`：① `parent_hu_id` 存在且 ≠ 自身；② `parent.org_id == 本行.org_id`；③ 向上追溯不闭环（环检测）；④ 深度 ≤ `read_parameter(PARAM_WMS_HU_MAX_NESTING_DEPTH)`（默认值以 `asset_rule_params` 为唯一真源，本文不复述）。仅校验 `parent_hu_id`，`root_hu_id` 仍由服务重算（`handling_unit_service.py` 已维护，不改） | A→B→A 拒绝；跨 org 拒绝；超默认深度 1 层拒绝；合法嵌套通过 |
+| W4 | 库位级混装与容器级混装对齐（MD-34 交叉项） | `meta/tests/service/test_wms_masterdata_guards.py` | **只补测试**：证明两作用域独立、互不覆盖（同一 SKU 可"库位允许混批次但包装按批次换箱"） | 一例绿；无需改代码 |
+
+> W-A 完成后即可发布。守卫只作用于 `crud_create`/`crud_update`，历史数据不回溯迁移（避免大批量失败）。
+
+### 15.4 W-B 任务卡（P1.5，需 v401）
+
+| ID | 任务 | 改动文件 | 具体改动 | 验收 |
+|---|---|---|---|---|
+| W5 | 判定原语 + 词表常驻 | **新建** `meta/core/container_rules.py` | ① 模块常量 `MIXING_DIMENSIONS`（单一真源，只收**确认行或 HU 上真实存在**的字段：当前 `item_id` / `batch_id` / `org_id`；新增维度必须同时在该常量与数据来源登记）；② 纯函数 `container_compatibility(existing, candidate, dimensions, *, incompatibility=None) -> list[str]`，返回冲突维度名；③ **缺失语义**：维度值 `None`/空串视为不可比较，与任何值（含另一个 None）都冲突，禁止"空对空合并"；④ `incompatibility` 传 `{dim: 'equal'|'distinct'}` 支持互斥（为 W10 预留）；未知维度名 → `ValueError`（不静默忽略） | 单测 ≥10 例：同值/异值/多维/空候选/双 None 冲突/互斥/未知维度报错 |
+| W6 | 装箱接入原语 | `meta/services/work_execution_service.py` | `_group_lines_by_mixing` 改为调用 `container_compatibility`（逐行比较）；`_mixing_fields` 只取 `MIXING_DIMENSIONS` 校验后的结果。**新旧实现不得跨提交并存**：同一次提交内先加"结果集相等"断言，测试绿后立刻删旧分支 | `test_work_execution_service.py` 全绿（现有装箱用例不改断言）+ 一条新旧等价断言 |
+| W7 | 混装留痕 | `meta/services/work_execution_service.py`、`meta/core/asset_rule_codes.py` | 注册/复用 §15.6 三个码（`LOC_MIX_FORBIDDEN` 复用、`LOC_CAPACITY_EXCEEDED` / `PACK_MIXING_VIOLATION` 新增）；违规时 `trace_code(object_type='location'/'handling_unit', blocked=mode=='block')`；`object_id` 只标识**冲突发生处**，`inputs` 可带冲突维度名，**不得**写入"产出 HU 列表/分配结果"（SOT-E34）；`decision` 复用现有四值 | `off` 零 trace；`warn` → `override`；`block` → `block`；trace 中无产出 HU id |
+| W8 | 容量校验接线（MD-35/SOT-26/27） | `meta/services/work_execution_service.py`（上架/建箱入口） | `_check_capacity(location_id, add_hu_count, add_qty, add_weight)`：容量上限读 `location_class.max_*`，**占用一律按 SOT-27 派生**（HU 数/重量取 `handling_units`，数量取 `inventory_balances.qty_on_hand`），数量口径换算只走 `uom_conversions.factor`（SOT-23）；`mode=off` 直接 return（零查询）；`warn` 写 trace 放行；`block` 抛错。默认值以 `asset_rule_params` 为唯一真源 | `off` 下超容放行且不产生任何查询；`block` 下超 `max_hu_count` 拒绝 |
+| W9 | v401 迁移 | **新建** `meta/migrations/v401__wms_rule_parameters_seed.py` | 幂等播种 4 个参数码（名单见 §15.6，默认值以 `meta/core/asset_rule_params.py::PARAMETERS` 为准，迁移只引用常量不写字面量）；`[v401 verify] PASS` | 重跑幂等；`control_parameter_defs` 新增 4 行 |
+
+> 参数常量统一追加到 `meta/core/asset_rule_params.py`（该文件已是跨域唯一真源，含 `asset.production.*` / `asset.transport.*`），**不新建参数模块**。
+
+### 15.5 W-C 任务卡（P2，按对象独立发布）
+
+| ID | 对象 | 迁移 | 关键约束 |
+|---|---|---|---|
+| W10 | `dangerous_goods` + `storage_conditions` | v402 | 与 `items` 1:1；隔离组互斥并入 W5 的 `incompatibility`（不另建判定器）；新增 `asset.wms.dg_segregation_mode`（默认值以参数真源为准） |
+| W11 | `strategy_sequences` + `putaway_rules` + `warehouse_order_types` | v403 | 选路唯一权威 = `strategy_sequence`；`putaway_rules.priority` 只在其内排序（与 V-25 一致） |
+| W12 | `replenishment_policies` + 批次处置状态 + 劳动力标准 | v404 | 不新建 `supply_policy` 表（V-20 已定）；处置状态不替代 `lock_code`，是生命周期层 |
+
+### 15.6 参数与规则码登记（v401 内容）
+
+> 按 SOT-E33：**本文只登记参数码与消费点**；类型、默认值、severity、message 的唯一真源是 `meta/core/asset_rule_params.py` 与 `meta/core/asset_rule_codes.py`（+ v401 播种），此处复述即违规。
+
+| 参数码 | 消费点 | 作用 |
+|---|---|---|
+| `asset.wms.hu_max_nesting_depth` | W3 守卫 | 容器嵌套深度上限 |
+| `asset.wms.location_capacity_mode` | W8 | 库位容量校验总开关（off/warn/block） |
+| `asset.wms.location_mixing_mode` | W8 同族 | 库位级混装校验总开关 |
+| `asset.wms.mixing_trace_enabled` | W7 | 混装命中是否写 `rule_traces` |
+
+| 规则码 | 判定点 | 命名来源 |
+|---|---|---|
+| `LOC_MIX_FORBIDDEN` | 库位级混装冲突（`allow_mixed_*`） | **复用**基础 spec MD-09 既有码，不另造 |
+| `LOC_CAPACITY_EXCEEDED` | 库位容量超限（SOT-26 + SOT-27） | 与 `TM_DOCK_CAPACITY_EXCEEDED` 同族但不共用 |
+| `PACK_MIXING_VIOLATION` | 容器级混装冲突（`mixing_constraint`） | `PACK_*` 族；与 `PACK_SPEC_UOM_MISMATCH` 语义不同，不得合并 |
+
+> 码族约定：库位级 `LOC_*`、容器/包装级 `PACK_*`、运输 `TM_*`；禁止再引入 `WMS_*` 第四套前缀。
+
+### 15.7 明确不做
+
+1. 不新增空间层级（不加 Storage Section / Zone 表），ABC 用 `location_class` + `work_area`。
+2. 不把 `mixing_constraint` 改造成 AST 规则；只有复合条件（危险品+例外）才进 `spec-rule-model`。
+3. 不给 `rule_traces.decision` 加值；分箱结果不进 trace。
+4. 不改 `uom_conversions` 与 `qty_per_parent` 的现有语义（SOT-23 只登记权威）。
+5. 不回溯迁移历史脏数据；守卫只拦新写入。
+6. 不触碰工作区其他未提交文件（仅提交本任务文件）。
+7. 不新增第二份维度词表：`MIXING_DIMENSIONS`、守卫、服务、spec 任一处出现字面量列举即视为缺陷（W2/W5/W6 共用同一常量）。
+8. 不为"库位当前占用"新增列：一律按 SOT-27 读时聚合。
+
+### 15.8 验收命令（唯一入口）
+
+```
+python d:\filework\test.py --file meta\tests\service\test_wms_masterdata_guards.py
+python d:\filework\test.py --file meta\tests\service\test_container_rules.py
+python d:\filework\test.py --file meta\tests\service\test_work_execution_service.py
+python d:\filework\test.py --file meta\tests\service\test_transport_rule_model.py
+```
+
+四项全绿 + `sync_schema --check` 0 漂移，方可提交（`[pm-authorized]`，中文 message）。
+
+### 15.9 风险与回滚
+
+| 风险 | 缓解 |
+|---|---|
+| 守卫误拒历史合法配置 | 守卫只在 create/update 生效；上线前用测试库全量跑一遍 `pack_specs` / `handling_units` 现有数据 |
+| 容量校验改变上架成功率 | 参数出厂为关闭态；先切 `warn` 观察 trace 再切 `block` |
+| 原语替换导致装箱结果变化 | 同一次提交内先断言"新旧分组结果集合相等"，绿后立即删旧实现（不得跨提交并存） |
+| 回滚 | W-A 删 yaml `guards` 条目即回滚；W-B 把参数改回 `off` 即回滚（无需回滚迁移） |
 
