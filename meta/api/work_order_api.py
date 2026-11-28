@@ -2,11 +2,14 @@
 """工单执行入口 API（项目侧 G13）
 
     POST /api/v1/work-orders/<id>/start   开始作业
+    POST /api/v1/work-orders/<id>/close   关单（Resolved → Closed，成本定稿）
+    POST /api/v1/work-orders/<id>/cancel  取消（未领料未退为前置）
 
 口径:
   · New → In Progress；`source_demand_type='project_task'` 的工单在同一事务内
     调用 `create_operation_tasks` 生成执行 tasks（幂等），其它来源不生成。
   · 桥接失败整体回滚，不出现「工单已开工但无任务」的半成品。
+  · 关闭/取消只允许走本文件专用入口；通用 BO 更新写终态由拦截器拒绝。
   · 权限沿用 `work_order:update`（与通用 BO 更新同一动作码）。
 """
 
@@ -17,6 +20,7 @@ from flask import Blueprint, request
 
 from meta.api._response_contract import error_response, ok
 from meta.services.auth_middleware import get_current_user, require_permission
+from meta.services.work_order_closure_service import WorkOrderClosureService
 from meta.services.work_order_execution_service import BridgeError
 from meta.services.work_order_service import WorkOrderError, WorkOrderService
 
@@ -77,5 +81,53 @@ def start_work_order(work_order_id):
     except Exception as e:  # noqa: BLE001
         logger.exception('[work_order] 开始作业失败: id=%s', work_order_id)
         return error_response('开始作业失败', code='WORK_ORDER_START_ERROR',
+                              status=500, details=str(e))
+    return ok(result)
+
+
+@work_order_bp.route('/<int:work_order_id>/close', methods=['POST'])
+@require_permission('work_order:update')
+def close_work_order(work_order_id):
+    """Resolved → Closed：校验无未清事项 → 成本定稿 → 写 closed_at（幂等）。"""
+    payload = request.get_json(silent=True) or {}
+    service = _get_service()
+    try:
+        with service.ds.transaction():
+            result = WorkOrderClosureService(service.ds).close_work_order(
+                work_order_id, actor=_actor(),
+                reason=payload.get('reason'), payload=payload)
+    except WorkOrderError as e:
+        status = 404 if e.rule == 'ST_NOT_FOUND' else 400
+        return error_response(str(e), code=e.rule or 'INVALID_PARAMETER',
+                              status=status,
+                              details=e.details or (
+                                  {'field': e.field_name} if e.field_name else None))
+    except Exception as e:  # noqa: BLE001
+        logger.exception('[work_order] 关单失败: id=%s', work_order_id)
+        return error_response('关单失败', code='WORK_ORDER_CLOSE_ERROR',
+                              status=500, details=str(e))
+    return ok(result)
+
+
+@work_order_bp.route('/<int:work_order_id>/cancel', methods=['POST'])
+@require_permission('work_order:update')
+def cancel_work_order(work_order_id):
+    """New / In Progress / Waiting → Cancelled；有已领未退则阻断。"""
+    payload = request.get_json(silent=True) or {}
+    service = _get_service()
+    try:
+        with service.ds.transaction():
+            result = WorkOrderClosureService(service.ds).cancel_work_order(
+                work_order_id, actor=_actor(),
+                reason=payload.get('reason'), payload=payload)
+    except WorkOrderError as e:
+        status = 404 if e.rule == 'ST_NOT_FOUND' else 400
+        return error_response(str(e), code=e.rule or 'INVALID_PARAMETER',
+                              status=status,
+                              details=e.details or (
+                                  {'field': e.field_name} if e.field_name else None))
+    except Exception as e:  # noqa: BLE001
+        logger.exception('[work_order] 取消失败: id=%s', work_order_id)
+        return error_response('取消失败', code='WORK_ORDER_CANCEL_ERROR',
                               status=500, details=str(e))
     return ok(result)

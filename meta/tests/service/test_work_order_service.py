@@ -18,10 +18,29 @@ import pytest
 
 pytestmark = pytest.mark.unit
 
+from meta.core.asset_rule_codes import (
+    WO_FAILURE_CODE_INVALID,
+    WO_FAILURE_CODE_REQUIRED,
+    WO_ISSUE_NOT_RELEASED,
+    WO_OVER_BUDGET_APPROVAL_REQUIRED,
+    WO_OVER_ISSUE_APPROVAL_REQUIRED,
+    WO_OVER_ISSUE_REASON,
+    WO_RELEASE_EQUIPMENT_RETIRED,
+    WO_RELEASE_SPARE_NOT_RESERVED,
+    WO_TECO_COUNT_POINT_PENDING,
+)
+from meta.core.asset_rule_params import (
+    PARAM_BUDGET_CONTROL_MODE,
+    PARAM_BUDGET_OVERRUN_TOLERANCE_PCT,
+    PARAM_FAILURE_CODE_ENFORCED,
+    PARAM_OVER_ISSUE_APPROVAL_REQUIRED,
+)
+from meta.tests.shared.schema_subset import create_tables
 from meta.services.work_order_service import (
     MILESTONE_FIRST_RESPONSE,
     MILESTONE_RESOLUTION,
     SERVICE_STATUS_COMPLETED,
+    SPARE_SHORTAGE_EVENT,
     STATUS_IN_PROGRESS,
     STATUS_RESOLVED,
     STATUS_WAITING,
@@ -101,12 +120,31 @@ CREATE TABLE work_orders (
     asset_ref TEXT,
     source_demand_type TEXT,
     source_demand_id INTEGER,
+    equipment_id INTEGER,
     opened_at TEXT,
     first_response_at TEXT,
     resolved_at TEXT,
+    released_at TEXT,
+    technically_completed_at TEXT,
+    teco_override_reason TEXT,
+    failure_code TEXT,
+    budget_amount REAL,
+    budget_override_task_id TEXT,
     closed_at TEXT,
+    cost_finalized_at TEXT,
+    finalized_by TEXT,
     created_at TEXT,
     updated_at TEXT
+);
+CREATE TABLE projects (
+    id INTEGER PRIMARY KEY,
+    budget_amount REAL
+);
+CREATE TABLE work_order_cost (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    work_order_id INTEGER,
+    total_actual_amount REAL DEFAULT 0,
+    as_of TEXT
 );
 CREATE TABLE sla_milestones (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -134,6 +172,14 @@ CREATE TABLE service_events (
     note TEXT,
     created_at TEXT
 );
+CREATE TABLE work_order_operations (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    work_order_id INTEGER,
+    seq INTEGER,
+    operation_name TEXT,
+    count_point INTEGER NOT NULL DEFAULT 0,
+    status TEXT DEFAULT 'pending'
+);
 CREATE TABLE change_events (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     object_type TEXT,
@@ -150,6 +196,55 @@ CREATE TABLE change_events (
     delivered_at TEXT,
     audit_log_id INTEGER,
     retention_until TEXT
+);
+CREATE TABLE equipment (
+    id INTEGER PRIMARY KEY,
+    lifecycle_status TEXT
+);
+CREATE TABLE work_order_components (
+    id INTEGER PRIMARY KEY,
+    work_order_id INTEGER,
+    component_item_id INTEGER,
+    qty_required REAL,
+    qty_issued REAL NOT NULL DEFAULT 0,
+    qty_returned REAL NOT NULL DEFAULT 0,
+    optional_flag INTEGER NOT NULL DEFAULT 0,
+    deviation_reason TEXT,
+    issue_unit_cost REAL,
+    issue_cost_amount REAL NOT NULL DEFAULT 0,
+    over_issue_task_id TEXT,
+    updated_at TEXT
+);
+CREATE TABLE inventory_reservations (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    demand_object_type TEXT,
+    demand_object_id INTEGER,
+    qty_reserved REAL DEFAULT 0,
+    qty_fulfilled REAL DEFAULT 0,
+    status TEXT DEFAULT 'open',
+    org_id INTEGER,
+    source_doc_type TEXT,
+    source_doc_id INTEGER,
+    source_line_id INTEGER,
+    remark TEXT,
+    updated_at TEXT
+);
+CREATE TABLE items (
+    id INTEGER PRIMARY KEY,
+    item_group_id INTEGER
+);
+CREATE TABLE enum_types (
+    id TEXT PRIMARY KEY,
+    name TEXT
+);
+CREATE TABLE enum_values (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    enum_type_id TEXT NOT NULL,
+    code TEXT NOT NULL,
+    name TEXT,
+    parent_code TEXT,
+    is_active INTEGER DEFAULT 1,
+    UNIQUE(enum_type_id, code)
 );
 """
 
@@ -168,6 +263,14 @@ class _MemDS:
     def execute(self, sql, params=None):
         return self.conn.execute(sql, list(params or []))
 
+    def update(self, table, id_value, data):
+        cols = list(data.keys())
+        self.conn.execute(
+            'UPDATE %s SET %s WHERE id = ?'
+            % (table, ', '.join('%s = ?' % c for c in cols)),
+            [data[c] for c in cols] + [id_value])
+        return True
+
     def insert(self, table, data):
         """ChangeNotificationService.publish_event 的最小写入口。"""
         cols = list(data.keys())
@@ -182,6 +285,8 @@ class _MemDS:
 def _db():
     conn = sqlite3.connect(':memory:')
     conn.executescript(_SCHEMA)
+    # 审批待办（超领审批）用 canonical tasks 表，避免手搓列再次漂移
+    create_tables(conn, ('tasks',))
     return conn
 
 
@@ -479,6 +584,122 @@ def test_resolve_after_due_is_breached():
     assert out['milestone_state'] == 'Breached'
 
 
+def _add_operation(conn, wo_id, seq=1, name='拆检', count_point=1,
+                   status='pending'):
+    conn.execute(
+        'INSERT INTO work_order_operations (work_order_id, seq, '
+        'operation_name, count_point, status) VALUES (?, ?, ?, ?, ?)',
+        [wo_id, seq, name, count_point, status])
+
+
+def test_resolve_blocked_by_pending_count_point():
+    """G2：count point 工序未确认时禁止技术完成。"""
+    conn = _db()
+    _with_rule(conn)
+    svc = _svc(conn)
+    result = _create(svc)
+    wo_id = result['id']
+    _add_operation(conn, wo_id, seq=1, name='拆检', count_point=1)
+
+    with pytest.raises(WorkOrderError) as exc:
+        svc.resolve_event(wo_id, occurred_at='2026-10-30 12:00:00')
+
+    assert exc.value.rule == WO_TECO_COUNT_POINT_PENDING
+    assert exc.value.field_name == 'operations'
+    assert exc.value.details['pending'][0]['operation'] == '拆检'
+    assert _value(conn, 'SELECT status FROM work_orders WHERE id = ?',
+                  [wo_id]) == 'New'
+    assert 'resolve' not in _events(conn, wo_id)
+
+
+def test_resolve_passes_when_count_point_confirmed():
+    """G2：count point 已确认（非 count point 工序不阻断）→ 允许技术完成。"""
+    conn = _db()
+    _with_rule(conn)
+    svc = _svc(conn)
+    result = _create(svc)
+    wo_id = result['id']
+    _add_operation(conn, wo_id, seq=1, name='拆检', count_point=1,
+                   status='completed')
+    _add_operation(conn, wo_id, seq=2, name='清理', count_point=0)
+
+    out = svc.resolve_event(wo_id, occurred_at='2026-10-30 12:00:00')
+
+    assert out['status'] == STATUS_RESOLVED
+    assert _value(
+        conn, 'SELECT technically_completed_at FROM work_orders WHERE id = ?',
+        [wo_id]) == '2026-10-30 12:00:00'
+
+
+def test_resolve_override_with_reason_records_trace():
+    """G2 / I18：填 override_reason 时允许强制技术完成，并留痕。"""
+    conn = _db()
+    _with_rule(conn)
+    svc = _svc(conn)
+    result = _create(svc)
+    wo_id = result['id']
+    _add_operation(conn, wo_id, seq=1, name='拆检', count_point=1)
+
+    out = svc.resolve_event(wo_id, occurred_at='2026-10-30 12:00:00',
+                            override_reason='客户催单，工序后补确认')
+
+    assert out['status'] == STATUS_RESOLVED
+    assert _value(
+        conn, 'SELECT teco_override_reason FROM work_orders WHERE id = ?',
+        [wo_id]) == '客户催单，工序后补确认'
+    assert _value(
+        conn, "SELECT COUNT(*) FROM change_events WHERE event_type = "
+        "'teco_overridden'", []) == 1
+
+
+def _add_equipment(conn, equipment_id=500, lifecycle_status='RETIRED'):
+    conn.execute(
+        'INSERT INTO equipment (id, lifecycle_status) VALUES (?, ?)',
+        [equipment_id, lifecycle_status])
+
+
+def test_start_blocked_by_retired_equipment():
+    """G1：设备已退役时禁止释放工单。"""
+    conn = _db()
+    _with_rule(conn)
+    svc = _svc(conn)
+    result = _create(svc)
+    wo_id = result['id']
+    _add_operation(conn, wo_id, seq=1, name='拆检', count_point=0,
+                   status='completed')
+    _add_equipment(conn, 500, 'RETIRED')
+    conn.execute('UPDATE work_orders SET equipment_id = 500 WHERE id = ?',
+                 [wo_id])
+
+    with pytest.raises(WorkOrderError) as exc:
+        svc.start_work_order(wo_id)
+
+    assert exc.value.rule == WO_RELEASE_EQUIPMENT_RETIRED
+    assert exc.value.details['lifecycle_status'] == 'RETIRED'
+    assert _value(conn, 'SELECT status FROM work_orders WHERE id = ?',
+                  [wo_id]) == 'New'
+
+
+def test_start_passes_for_active_equipment():
+    """G1：设备状态正常时不阻断释放。"""
+    conn = _db()
+    _with_rule(conn)
+    svc = _svc(conn)
+    result = _create(svc)
+    wo_id = result['id']
+    _add_operation(conn, wo_id, seq=1, name='拆检', count_point=0,
+                   status='completed')
+    _add_equipment(conn, 501, 'ACTIVE')
+    conn.execute('UPDATE work_orders SET equipment_id = 501 WHERE id = ?',
+                 [wo_id])
+
+    out = svc.start_work_order(wo_id)
+
+    assert out['status'] == STATUS_IN_PROGRESS
+    assert _value(conn, 'SELECT released_at FROM work_orders WHERE id = ?',
+                  [wo_id]) is not None
+
+
 # ---------------- 6. 正交断言 ----------------
 
 def test_resolve_does_not_touch_fulfillment_status():
@@ -518,3 +739,436 @@ def test_due_at_skips_weekend_and_holiday():
     # 同一输入重复计算结果一致（无时区换算，业务时间恒为本地口径）
     assert svc.compute_due_at('2026-10-30 09:00:00', 1000, 1) \
         == '2026-11-03 09:40:00'
+
+
+# ───────────────────────────── G6 领料入账 / 超领容差
+
+def _add_production_work_order(conn, wo_id=1,
+                               released_at='2026-01-01 09:00:00',
+                               budget=None, project_id=None):
+    conn.execute(
+        'INSERT INTO work_orders (id, work_order_no, order_type, status, '
+        'released_at, budget_amount, project_id) VALUES (?, ?, ?, ?, ?, ?, ?)',
+        [wo_id, 'WO-%d' % wo_id, 'production', 'In Progress', released_at,
+         budget, project_id])
+    conn.commit()
+    return wo_id
+
+
+def _add_project(conn, project_id=7, budget=None):
+    conn.execute('INSERT INTO projects (id, budget_amount) VALUES (?, ?)',
+                 [project_id, budget])
+    conn.commit()
+    return project_id
+
+
+def _add_component(conn, wo_id=1, component_id=900, required=10,
+                   issued=0, returned=0):
+    conn.execute(
+        'INSERT INTO work_order_components (id, work_order_id,'
+        ' component_item_id, qty_required, qty_issued, qty_returned,'
+        ' issue_cost_amount, updated_at)'
+        ' VALUES (?, ?, 501, ?, ?, ?, 0, ?)',
+        [component_id, wo_id, required, issued, returned,
+         '2026-01-01 09:00:00'])
+    conn.commit()
+    return component_id
+
+
+def _component(conn, component_id=900):
+    cur = conn.execute(
+        'SELECT qty_issued, deviation_reason, issue_cost_amount '
+        'FROM work_order_components WHERE id = ?', [component_id])
+    cols = [d[0] for d in cur.description]
+    return dict(zip(cols, cur.fetchone()))
+
+
+def test_component_issue_blocked_when_work_order_not_released():
+    conn = _db()
+    _add_production_work_order(conn, released_at=None)
+    _add_component(conn)
+    with pytest.raises(WorkOrderError) as exc:
+        _svc(conn).record_component_issue(1, 900, 1)
+    assert exc.value.rule == WO_ISSUE_NOT_RELEASED
+    assert _component(conn)['qty_issued'] == 0
+
+
+def test_component_issue_within_required_updates_component():
+    conn = _db()
+    _add_production_work_order(conn)
+    _add_component(conn, required=10)
+    result = _svc(conn).record_component_issue(1, 900, 10, unit_cost=2.5)
+    assert result['over_tolerance'] is False
+    component = _component(conn)
+    assert component['qty_issued'] == 10
+    assert component['issue_cost_amount'] == 25.0
+
+
+def test_component_issue_over_tolerance_requires_reason():
+    conn = _db()
+    _add_production_work_order(conn)
+    _add_component(conn, required=10)
+    with pytest.raises(WorkOrderError) as exc:
+        _svc(conn).record_component_issue(1, 900, 11)
+    assert exc.value.rule == WO_OVER_ISSUE_REASON
+    assert exc.value.details['cap'] == 10
+    assert _component(conn)['qty_issued'] == 0
+
+
+def test_component_issue_over_tolerance_with_reason_records_event():
+    conn = _db()
+    _add_production_work_order(conn)
+    _add_component(conn, required=10)
+    result = _svc(conn).record_component_issue(
+        1, 900, 11, deviation_reason='备件损坏返工')
+    assert result['over_tolerance'] is True
+    assert result['approval_required'] is True
+    component = _component(conn)
+    assert component['qty_issued'] == 11
+    assert component['deviation_reason'] == '备件损坏返工'
+    assert _value(
+        conn, 'SELECT COUNT(*) FROM change_events WHERE event_type = ?',
+        ['work_order.over_issue']) == 1
+
+
+def test_component_issue_tolerance_parameter_raises_cap(monkeypatch):
+    conn = _db()
+    _add_production_work_order(conn)
+    _add_component(conn, required=10)
+    svc = _svc(conn)
+    # 容差调到 20%：领 11 件落在容差内，不再要求超领原因
+    monkeypatch.setattr(svc, '_rule_parameter', lambda code, default: 20)
+    result = svc.record_component_issue(1, 900, 11)
+    assert result['over_tolerance'] is False
+    assert result['approval_required'] is False
+
+
+def _enable_over_issue_approval(monkeypatch, svc):
+    """只把超领审批开关置 true，其余参数保持默认（容差 0）。"""
+    monkeypatch.setattr(
+        svc, '_rule_parameter_with_dims',
+        lambda code, default, dims: True
+        if code == PARAM_OVER_ISSUE_APPROVAL_REQUIRED else default)
+
+
+def test_over_issue_requires_approval_task_when_enabled(monkeypatch):
+    """参数开启：超容差领料建审批任务并回写组件，本次不入账。"""
+    conn = _db()
+    _add_production_work_order(conn)
+    _add_component(conn, required=10)
+    svc = _svc(conn)
+    _enable_over_issue_approval(monkeypatch, svc)
+
+    with pytest.raises(WorkOrderError) as exc:
+        svc.record_component_issue(1, 900, 11,
+                                   deviation_reason='备件损坏返工',
+                                   actor='tester')
+    assert exc.value.rule == WO_OVER_ISSUE_APPROVAL_REQUIRED
+    assert exc.value.details['policy'] == 'WO_OVER_ISSUE'
+
+    task_id = _value(
+        conn, 'SELECT over_issue_task_id FROM work_order_components WHERE id = ?',
+        [900])
+    assert task_id
+    assert exc.value.details['task_id'] == task_id
+    assert _value(conn, 'SELECT status FROM tasks WHERE id = ?',
+                  [task_id]) == 'waiting_approval'
+    assert _value(conn, "SELECT doc_ref_type FROM tasks WHERE id = ?",
+                  [task_id]) == 'work_order_component'
+    # 审批未通过，领料不入账
+    assert _component(conn)['qty_issued'] == 0
+
+
+def test_over_issue_allowed_after_approval_done(monkeypatch):
+    """审批任务 status='done' 后，超容差领料正常入账。"""
+    conn = _db()
+    _add_production_work_order(conn)
+    _add_component(conn, required=10)
+    svc = _svc(conn)
+    _enable_over_issue_approval(monkeypatch, svc)
+
+    with pytest.raises(WorkOrderError):
+        svc.record_component_issue(1, 900, 11, deviation_reason='返工')
+    task_id = _value(
+        conn, 'SELECT over_issue_task_id FROM work_order_components WHERE id = ?',
+        [900])
+    conn.execute("UPDATE tasks SET status = 'done' WHERE id = ?", [task_id])
+
+    result = svc.record_component_issue(1, 900, 11, deviation_reason='返工')
+    assert result['over_tolerance'] is True
+    assert _component(conn)['qty_issued'] == 11
+    assert _value(
+        conn, 'SELECT COUNT(*) FROM change_events WHERE event_type = ?',
+        ['work_order.over_issue']) == 1
+
+
+# ---------------- 预算守卫（批次 6 / v393） ----------------
+
+def _enable_budget(monkeypatch, svc, mode='block', tolerance=0.0):
+    def _param(code, default, dims):
+        if code == PARAM_BUDGET_CONTROL_MODE:
+            return mode
+        if code == PARAM_BUDGET_OVERRUN_TOLERANCE_PCT:
+            return tolerance
+        return default
+    monkeypatch.setattr(svc, '_rule_parameter_with_dims', _param)
+
+
+def _event_types(conn, wo_id=1):
+    return [row[0] for row in conn.execute(
+        'SELECT event_type FROM service_events WHERE work_order_id = ? '
+        'ORDER BY id', [wo_id]).fetchall()]
+
+
+def test_budget_mode_off_ignores_overrun(monkeypatch):
+    """off（默认）：超预算照常入账，不写事件、不建任务。"""
+    conn = _db()
+    _add_production_work_order(conn, budget=100)
+    _add_component(conn, required=100)
+    svc = _svc(conn)
+    _enable_budget(monkeypatch, svc, mode='off')
+
+    result = svc.record_component_issue(1, 900, 10, unit_cost=50)  # 500 > 100
+    assert result['qty_issued'] == 10
+    assert _component(conn)['qty_issued'] == 10
+    assert _event_types(conn) == []
+    assert _value(conn, 'SELECT COUNT(*) FROM tasks') == 0
+
+
+def test_budget_warn_writes_event_using_project_budget(monkeypatch):
+    """warn：工单无预算时回退项目预算，超限写 wo.budget_warn 但不阻断。"""
+    conn = _db()
+    _add_production_work_order(conn, project_id=7)
+    _add_project(conn, 7, budget=100)
+    _add_component(conn, required=100)
+    svc = _svc(conn)
+    _enable_budget(monkeypatch, svc, mode='warn')
+
+    svc.record_component_issue(1, 900, 10, unit_cost=50)
+    assert _component(conn)['qty_issued'] == 10
+    assert _event_types(conn) == ['wo.budget_warn']
+    assert _value(conn, 'SELECT COUNT(*) FROM tasks') == 0
+
+
+def test_budget_block_creates_approval_task(monkeypatch):
+    """block：超出工单预算 → 建 WO_OVER_BUDGET 任务并阻断入账。"""
+    conn = _db()
+    _add_production_work_order(conn, budget=100)
+    _add_component(conn, required=100)
+    svc = _svc(conn)
+    _enable_budget(monkeypatch, svc, mode='block')
+
+    with pytest.raises(WorkOrderError) as exc:
+        svc.record_component_issue(1, 900, 10, unit_cost=50)
+    assert exc.value.rule == WO_OVER_BUDGET_APPROVAL_REQUIRED
+    assert exc.value.details['scope'] == 'work_order'
+    assert exc.value.details['committed'] == 500.0
+
+    task_id = _value(
+        conn, 'SELECT budget_override_task_id FROM work_orders WHERE id = ?', [1])
+    assert task_id
+    assert exc.value.details['task_id'] == task_id
+    assert _value(conn, 'SELECT status FROM tasks WHERE id = ?',
+                  [task_id]) == 'waiting_approval'
+    assert _component(conn)['qty_issued'] == 0
+
+
+def test_budget_own_budget_wins_and_approval_unlocks(monkeypatch):
+    """工单级预算优先于项目预算；审批通过后放行。"""
+    conn = _db()
+    _add_production_work_order(conn, budget=50, project_id=7)
+    _add_project(conn, 7, budget=1000)
+    _add_component(conn, required=100)
+    svc = _svc(conn)
+    _enable_budget(monkeypatch, svc, mode='block')
+
+    # 本单预算 50 优先（项目 1000 不生效），500 超限
+    with pytest.raises(WorkOrderError) as exc:
+        svc.record_component_issue(1, 900, 10, unit_cost=50)
+    assert exc.value.details['budget_limit'] == 50.0
+
+    task_id = _value(
+        conn, 'SELECT budget_override_task_id FROM work_orders WHERE id = ?', [1])
+    conn.execute("UPDATE tasks SET status = 'done' WHERE id = ?", [task_id])
+
+    svc.record_component_issue(1, 900, 10, unit_cost=50)
+    assert _component(conn)['qty_issued'] == 10
+    assert _component(conn)['issue_cost_amount'] == 500.0
+
+
+# ---------------- 故障码门禁（复用平台 enum_types / enum_values 字典） ----------------
+
+def _seed_failure_dictionary(conn):
+    """建 FAILURE_CODE 字典：CAUSE（父）→ CAUSE.SEAL（叶子）+ SEAL（独立叶子）。"""
+    conn.execute(
+        "INSERT INTO enum_types (id, name) VALUES ('FAILURE_CODE', '故障码')")
+    type_id = 'FAILURE_CODE'
+    conn.execute(
+        'INSERT INTO enum_values (enum_type_id, code, name, parent_code, is_active) '
+        'VALUES (?, ?, ?, NULL, 1), (?, ?, ?, ?, 1), (?, ?, ?, NULL, 1)',
+        [type_id, 'CAUSE', '原因大类',
+         type_id, 'CAUSE.SEAL', '密封失效', 'CAUSE',
+         type_id, 'SEAL', '密封失效'])
+
+
+def test_resolve_requires_failure_code_when_enforced(monkeypatch):
+    conn = _db()
+    _with_rule(conn)
+    _seed_failure_dictionary(conn)
+    svc = _svc(conn)
+    result = _create(svc)
+    monkeypatch.setattr(svc, '_rule_parameter',
+                        lambda code, default: True
+                        if code == PARAM_FAILURE_CODE_ENFORCED else default)
+
+    with pytest.raises(WorkOrderError) as exc:
+        svc.resolve_event(result['id'], occurred_at='2026-10-30 12:00:00')
+
+    assert exc.value.rule == WO_FAILURE_CODE_REQUIRED
+    assert exc.value.field_name == 'failure_code'
+    assert _value(conn, 'SELECT status FROM work_orders WHERE id = ?',
+                  [result['id']]) == 'New'
+
+
+def test_resolve_rejects_non_leaf_failure_code(monkeypatch):
+    conn = _db()
+    _with_rule(conn)
+    _seed_failure_dictionary(conn)
+    svc = _svc(conn)
+    result = _create(svc)
+    conn.execute('UPDATE work_orders SET failure_code = ? WHERE id = ?',
+                 ['CAUSE', result['id']])
+    monkeypatch.setattr(svc, '_rule_parameter',
+                        lambda code, default: True
+                        if code == PARAM_FAILURE_CODE_ENFORCED else default)
+
+    with pytest.raises(WorkOrderError) as exc:
+        svc.resolve_event(result['id'], occurred_at='2026-10-30 12:00:00')
+
+    assert exc.value.rule == WO_FAILURE_CODE_INVALID
+    assert exc.value.details.get('reason') == 'not_leaf'
+
+
+def test_resolve_accepts_leaf_failure_code(monkeypatch):
+    conn = _db()
+    _with_rule(conn)
+    _seed_failure_dictionary(conn)
+    svc = _svc(conn)
+    result = _create(svc)
+    conn.execute('UPDATE work_orders SET failure_code = ? WHERE id = ?',
+                 ['CAUSE.SEAL', result['id']])
+    monkeypatch.setattr(svc, '_rule_parameter',
+                        lambda code, default: True
+                        if code == PARAM_FAILURE_CODE_ENFORCED else default)
+
+    out = svc.resolve_event(result['id'], occurred_at='2026-10-30 12:00:00')
+
+    assert out['status'] == STATUS_RESOLVED
+    assert _value(conn, 'SELECT status FROM work_orders WHERE id = ?',
+                  [result['id']]) == STATUS_RESOLVED
+
+
+# ---------------- 备件预留门禁（G4 / asset.release.require_spare_reservation） ----------------
+
+def _add_spare_component(conn, wo_id, component_id=900, item_id=501,
+                         required=10, optional=0):
+    conn.execute(
+        'INSERT INTO work_order_components (id, work_order_id, component_item_id,'
+        ' qty_required, optional_flag) VALUES (?, ?, ?, ?, ?)',
+        [component_id, wo_id, item_id, required, optional])
+    conn.commit()
+    return component_id
+
+
+def _add_reservation(conn, component_id, reserved=10, fulfilled=0,
+                     status='open', org_id=None):
+    conn.execute(
+        'INSERT INTO inventory_reservations (demand_object_type, '
+        'demand_object_id, qty_reserved, qty_fulfilled, status, org_id) '
+        'VALUES (?, ?, ?, ?, ?, ?)',
+        ['work_order_component', component_id, reserved, fulfilled, status, org_id])
+    conn.commit()
+
+
+def _releasable_work_order(conn):
+    """已建单且工序数达标（允许释放）的工单 id。"""
+    svc = _svc(conn)
+    wo_id = _create(svc)['id']
+    _add_operation(conn, wo_id, seq=1, name='拆检', count_point=0,
+                   status='completed')
+    return svc, wo_id
+
+
+def test_release_blocked_when_spare_not_reserved(monkeypatch):
+    """block：必填组件无预留时阻断释放，details 带缺口清单。"""
+    conn = _db()
+    _with_rule(conn)
+    svc, wo_id = _releasable_work_order(conn)
+    _add_spare_component(conn, wo_id, required=10)
+    monkeypatch.setattr(svc, '_rule_parameter_with_dims',
+                        lambda code, default, dims: 'block')
+
+    with pytest.raises(WorkOrderError) as exc:
+        svc.start_work_order(wo_id)
+
+    assert exc.value.rule == WO_RELEASE_SPARE_NOT_RESERVED
+    shortage = exc.value.details['shortages'][0]
+    assert shortage == {'component_id': 900, 'item_id': 501,
+                        'qty_required': 10.0, 'qty_reserved': 0.0}
+    assert _value(conn, 'SELECT status FROM work_orders WHERE id = ?',
+                  [wo_id]) == 'New'
+
+
+def test_release_passes_when_spare_check_off():
+    """off（默认）：不校验预留，返回值不新增 material_status。"""
+    conn = _db()
+    _with_rule(conn)
+    svc, wo_id = _releasable_work_order(conn)
+    _add_spare_component(conn, wo_id, required=10)
+
+    out = svc.start_work_order(wo_id)
+
+    assert out['status'] == STATUS_IN_PROGRESS
+    assert 'material_status' not in out
+    assert SPARE_SHORTAGE_EVENT not in _events(conn, wo_id)
+
+
+def test_release_warn_records_shortage_event(monkeypatch):
+    """warn：放行但写 wo.material_shortage 事件并返回 material_status=SHORT。"""
+    conn = _db()
+    _with_rule(conn)
+    svc, wo_id = _releasable_work_order(conn)
+    _add_spare_component(conn, wo_id, required=10)
+    _add_reservation(conn, 900, reserved=4)
+    monkeypatch.setattr(svc, '_rule_parameter_with_dims',
+                        lambda code, default, dims: 'warn')
+
+    out = svc.start_work_order(wo_id)
+
+    assert out['status'] == STATUS_IN_PROGRESS
+    assert out['material_status'] == 'SHORT'
+    assert SPARE_SHORTAGE_EVENT in _events(conn, wo_id)
+    payload = _value(
+        conn, 'SELECT payload FROM service_events WHERE work_order_id = ? '
+        'AND event_type = ?', [wo_id, SPARE_SHORTAGE_EVENT])
+    assert '"qty_reserved": 4.0' in payload
+
+
+def test_release_spare_mode_by_item_group_override(monkeypatch):
+    """维度覆盖：关键件 item_group 走 block，其余走 warn，只阻断关键件。"""
+    conn = _db()
+    _with_rule(conn)
+    svc, wo_id = _releasable_work_order(conn)
+    conn.execute('INSERT INTO items (id, item_group_id) VALUES (501, 1), (502, 2)')
+    _add_spare_component(conn, wo_id, component_id=900, item_id=501)
+    _add_spare_component(conn, wo_id, component_id=901, item_id=502)
+    monkeypatch.setattr(
+        svc, '_rule_parameter_with_dims',
+        lambda code, default, dims: 'block'
+        if dims.get('item_group_id') == 1 else 'warn')
+
+    with pytest.raises(WorkOrderError) as exc:
+        svc.start_work_order(wo_id)
+
+    assert exc.value.rule == WO_RELEASE_SPARE_NOT_RESERVED
+    assert [row['component_id'] for row in exc.value.details['shortages']] == [900]

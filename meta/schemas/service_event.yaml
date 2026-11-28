@@ -78,7 +78,7 @@ fields:
     db_column: event_type
     required: true
     max_length: 32
-    description: 事件类型（create / accept / start / hold / resume / resolve / close / cancel / sla_trace）
+    description: 事件类型（create / accept / start / hold / resume / resolve / close / cancel / sla_trace / wo.material_shortage / permit_bypassed / wo.budget_warn）
     enum_values:
       - value: create
         label: 创建
@@ -115,6 +115,18 @@ fields:
       - value: sla_trace
         label: SLA 轨迹
         color: info
+        category: active
+      - value: wo.material_shortage
+        label: 备件缺口
+        color: warning
+        category: active
+      - value: permit_bypassed
+        label: 许可旁路
+        color: warning
+        category: active
+      - value: wo.budget_warn
+        label: 预算预警
+        color: warning
         category: active
     semantics:
       meaning: 服务事件类型

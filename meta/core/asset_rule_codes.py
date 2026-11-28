@@ -1,0 +1,170 @@
+# -*- coding: utf-8 -*-
+"""资产域规则词汇表 —— 违规码 / 字典类型码的唯一真源。
+
+服务层抛错、规则 trace、API 错误响应统一引用本模块常量；
+新增守卫时先登记再使用，禁止在服务里写裸字符串。
+"""
+
+#: 故障码字典类型（enum_types.code / enum_values.parent_code 层级）
+FAILURE_CODE_ENUM_TYPE = 'FAILURE_CODE'
+
+# ---- G1 释放门禁 ----
+WO_RELEASE_MIN_OPERATIONS = 'WO_RELEASE_MIN_OPERATIONS'
+WO_RELEASE_EQUIPMENT_RETIRED = 'WO_RELEASE_EQUIPMENT_RETIRED'
+# ---- G2 技术完成 ----
+WO_TECO_COUNT_POINT_PENDING = 'WO_TECO_COUNT_POINT_PENDING'
+# ---- G3 案例关闭 ----
+CASE_CLOSE_OPEN_WORK_ORDER = 'CASE_CLOSE_OPEN_WORK_ORDER'
+CASE_EVIDENCE_REQUIRED = 'CASE_EVIDENCE_REQUIRED'
+CASE_CLOSE_CODE_REQUIRED = 'CASE_CLOSE_CODE_REQUIRED'
+# ---- G6 领料 ----
+WO_ISSUE_NOT_RELEASED = 'WO_ISSUE_NOT_RELEASED'
+WO_COMPONENT_NOT_FOUND = 'WO_COMPONENT_NOT_FOUND'
+WO_ISSUE_QTY_INVALID = 'WO_ISSUE_QTY_INVALID'
+WO_OVER_ISSUE_REASON = 'WO_OVER_ISSUE_REASON'
+WO_OVER_ISSUE_APPROVAL_REQUIRED = 'WO_OVER_ISSUE_APPROVAL_REQUIRED'
+# ---- 故障码 ----
+WO_FAILURE_CODE_REQUIRED = 'WO_FAILURE_CODE_REQUIRED'
+WO_FAILURE_CODE_INVALID = 'WO_FAILURE_CODE_INVALID'
+# ---- 备件预留 ----
+WO_RELEASE_SPARE_NOT_RESERVED = 'WO_RELEASE_SPARE_NOT_RESERVED'
+# ---- 工作许可 ----
+WO_RELEASE_PERMIT_REQUIRED = 'WO_RELEASE_PERMIT_REQUIRED'
+WO_PERMIT_TYPE_REQUIRED = 'WO_PERMIT_TYPE_REQUIRED'
+WO_PERMIT_STATUS_INVALID = 'WO_PERMIT_STATUS_INVALID'
+WO_PERMIT_NOT_FOUND = 'WO_PERMIT_NOT_FOUND'
+# ---- 工单预算 ----
+WO_OVER_BUDGET = 'WO_OVER_BUDGET'
+WO_OVER_BUDGET_APPROVAL_REQUIRED = 'WO_OVER_BUDGET_APPROVAL_REQUIRED'
+# ---- G7 关单 / 取消 ----
+WO_STATUS_WRITE_FORBIDDEN = 'WO_STATUS_WRITE_FORBIDDEN'
+WO_CLOSE_TASK_PENDING = 'WO_CLOSE_TASK_PENDING'
+WO_CLOSE_OPERATION_PENDING = 'WO_CLOSE_OPERATION_PENDING'
+WO_CLOSE_PERMIT_OPEN = 'WO_CLOSE_PERMIT_OPEN'
+WO_CLOSE_MATERIAL_OPEN = 'WO_CLOSE_MATERIAL_OPEN'
+WO_CLOSE_RESERVATION_OPEN = 'WO_CLOSE_RESERVATION_OPEN'
+WO_CANCEL_MATERIAL_OPEN = 'WO_CANCEL_MATERIAL_OPEN'
+# ---- G8 成本锁账 ----
+WO_ISSUE_COST_FINALIZED = 'WO_ISSUE_COST_FINALIZED'
+WO_ISSUE_STATUS_LOCKED = 'WO_ISSUE_STATUS_LOCKED'
+
+#: code -> {rule_key, severity, message}
+RULES = {
+    WO_RELEASE_MIN_OPERATIONS: {
+        'rule_key': 'control_parameter:asset.release.min_operations',
+        'severity': 'block', 'message': '工序数不足，禁止释放'},
+    WO_RELEASE_EQUIPMENT_RETIRED: {
+        'rule_key': 'state_machine:equipment.lifecycle',
+        'severity': 'block', 'message': '设备已退役/报废，禁止释放'},
+    WO_TECO_COUNT_POINT_PENDING: {
+        'rule_key': 'state_machine:work_order_operation',
+        'severity': 'block', 'message': '计数点工序未完成，禁止技术完成'},
+    CASE_CLOSE_OPEN_WORK_ORDER: {
+        'rule_key': 'state_machine:case.close',
+        'severity': 'block', 'message': '存在未关闭的关联工单'},
+    CASE_EVIDENCE_REQUIRED: {
+        'rule_key': 'state_machine:case.close',
+        'severity': 'block', 'message': '关闭证据不足'},
+    CASE_CLOSE_CODE_REQUIRED: {
+        'rule_key': 'state_machine:case.close',
+        'severity': 'block', 'message': '关联工单未填写故障码，禁止关闭'},
+    WO_ISSUE_NOT_RELEASED: {
+        'rule_key': 'state_machine:work_order.release',
+        'severity': 'block', 'message': '工单未释放，禁止领料'},
+    WO_COMPONENT_NOT_FOUND: {
+        'rule_key': 'state_machine:work_order.release',
+        'severity': 'block', 'message': '组件不属于该工单'},
+    WO_ISSUE_QTY_INVALID: {
+        'rule_key': 'state_machine:work_order.release',
+        'severity': 'block', 'message': '领料数量必须大于 0'},
+    WO_OVER_ISSUE_REASON: {
+        'rule_key': 'control_parameter:asset.issue.over_issue_tolerance_pct',
+        'severity': 'block', 'message': '超容差领料需填写原因'},
+    WO_OVER_ISSUE_APPROVAL_REQUIRED: {
+        'rule_key': 'control_parameter:asset.issue.over_issue_approval_required',
+        'severity': 'block', 'message': '超容差领料需审批通过'},
+    WO_FAILURE_CODE_REQUIRED: {
+        'rule_key': 'control_parameter:asset.work_order.failure_code_enforced',
+        'severity': 'block', 'message': '未填写故障码，禁止技术完成'},
+    WO_FAILURE_CODE_INVALID: {
+        'rule_key': 'control_parameter:asset.work_order.failure_code_enforced',
+        'severity': 'block', 'message': '故障码无效或不是叶子节点'},
+    WO_RELEASE_SPARE_NOT_RESERVED: {
+        'rule_key': 'control_parameter:asset.release.require_spare_reservation',
+        'severity': 'block', 'message': '必填备件未预留，禁止释放'},
+    WO_RELEASE_PERMIT_REQUIRED: {
+        'rule_key': 'control_parameter:asset.release.allow_permit_bypass',
+        'severity': 'block', 'message': '缺少有效工作许可，禁止释放'},
+    WO_OVER_BUDGET: {
+        'rule_key': 'control_parameter:asset.budget.control_mode',
+        'severity': 'warn', 'message': '工单承诺超出预算上限'},
+    WO_OVER_BUDGET_APPROVAL_REQUIRED: {
+        'rule_key': 'control_parameter:asset.budget.control_mode',
+        'severity': 'block', 'message': '工单承诺超出预算上限，需审批通过'},
+    WO_PERMIT_TYPE_REQUIRED: {
+        'rule_key': 'state_machine:work_order_permit.record',
+        'severity': 'block', 'message': '许可类型必填'},
+    WO_PERMIT_STATUS_INVALID: {
+        'rule_key': 'state_machine:work_order_permit.record',
+        'severity': 'block', 'message': '许可状态非法'},
+    WO_PERMIT_NOT_FOUND: {
+        'rule_key': 'state_machine:work_order_permit.revoke',
+        'severity': 'block', 'message': '工作许可不存在'},
+    WO_STATUS_WRITE_FORBIDDEN: {
+        'rule_key': 'state_machine:work_order.close',
+        'severity': 'block', 'message': '工单关闭/取消失败：必须通过专用接口'},
+    WO_CLOSE_TASK_PENDING: {
+        'rule_key': 'state_machine:work_order.close',
+        'severity': 'block', 'message': '存在未结执行任务，禁止关闭'},
+    WO_CLOSE_OPERATION_PENDING: {
+        'rule_key': 'state_machine:work_order.close',
+        'severity': 'block', 'message': '存在未结工序，禁止关闭'},
+    WO_CLOSE_PERMIT_OPEN: {
+        'rule_key': 'state_machine:work_order.close',
+        'severity': 'block', 'message': '工作许可未收口，禁止关闭'},
+    WO_CLOSE_MATERIAL_OPEN: {
+        'rule_key': 'state_machine:work_order.close',
+        'severity': 'block', 'message': '存在已领未退物料，禁止关闭'},
+    WO_CLOSE_RESERVATION_OPEN: {
+        'rule_key': 'state_machine:work_order.close',
+        'severity': 'block', 'message': '存在未清库存预留，禁止关闭'},
+    WO_CANCEL_MATERIAL_OPEN: {
+        'rule_key': 'state_machine:work_order.cancel',
+        'severity': 'block', 'message': '存在已领未退物料，禁止取消'},
+    WO_ISSUE_COST_FINALIZED: {
+        'rule_key': 'state_machine:work_order.cost',
+        'severity': 'block', 'message': '成本已定稿，禁止领料'},
+    WO_ISSUE_STATUS_LOCKED: {
+        'rule_key': 'state_machine:work_order.cost',
+        'severity': 'block', 'message': '工单已技术完成/关闭，禁止新增领料'},
+}
+
+# ---- 案例服务校验码（错误响应码，非规则判定；仅收口字面量） ----
+CASE_NOT_FOUND = 'CASE_NOT_FOUND'
+CASE_TYPE_INVALID = 'CASE_TYPE_INVALID'
+CASE_TYPE_NOT_FOUND = 'CASE_TYPE_NOT_FOUND'
+CASE_TYPE_DISABLED = 'CASE_TYPE_DISABLED'
+CASE_QTY_INVALID = 'CASE_QTY_INVALID'
+CASE_QTY_EXCEEDED = 'CASE_QTY_EXCEEDED'
+CASE_CONFLICT = 'CASE_CONFLICT'
+CASE_LINK_INVALID = 'CASE_LINK_INVALID'
+CASE_SOURCE_INVALID = 'CASE_SOURCE_INVALID'
+CASE_REASON_INVALID = 'CASE_REASON_INVALID'
+CASE_LIABILITY_INVALID = 'CASE_LIABILITY_INVALID'
+CASE_LIABILITY_REQUIRED = 'CASE_LIABILITY_REQUIRED'
+CASE_PARENT_INVALID = 'CASE_PARENT_INVALID'
+CASE_DEFECT_INVALID = 'CASE_DEFECT_INVALID'
+CASE_NO_REQUIRED = 'CASE_NO_REQUIRED'
+CASE_TRANSITION_INVALID = 'CASE_TRANSITION_INVALID'
+CASE_ACTION_NOT_FOUND = 'CASE_ACTION_NOT_FOUND'
+CASE_ACTION_NOT_ALLOWED = 'CASE_ACTION_NOT_ALLOWED'
+CASE_ACTION_DUPLICATE = 'CASE_ACTION_DUPLICATE'
+CASE_ACTION_STATE_INVALID = 'CASE_ACTION_STATE_INVALID'
+CASE_APPROVAL_POLICY_MISSING = 'CASE_APPROVAL_POLICY_MISSING'
+CASE_APPROVAL_REQUIRED = 'CASE_APPROVAL_REQUIRED'
+CASE_LINE_INVALID = 'CASE_LINE_INVALID'
+CASE_LINE_REQUIRED = 'CASE_LINE_REQUIRED'
+CASE_VERIFICATION_REQUIRED = 'CASE_VERIFICATION_REQUIRED'
+CASE_CLOSE_BLOCKED = 'CASE_CLOSE_BLOCKED'
+CASE_EXECUTOR_FAILED = 'CASE_EXECUTOR_FAILED'
+CASE_INTERNAL_ERROR = 'CASE_INTERNAL_ERROR'

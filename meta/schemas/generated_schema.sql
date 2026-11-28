@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-11-27 11:13:30.289448
+-- 生成时间: 2026-11-28 11:00:54.162703
 
 -- 地址: 结构化地址库（支持对象）：国家 / 省 / 市 / 区 / 街道 / 门牌 / 邮编分列 + 格式化全文；只被引用，不承载用途 / 角色
 CREATE TABLE IF NOT EXISTS addresses (
@@ -715,6 +715,7 @@ CREATE TABLE IF NOT EXISTS case_types (
     close_requires_verification INTEGER NOT NULL DEFAULT 0,
     allow_close_with_open_order INTEGER NOT NULL DEFAULT 0,
     close_evidence_required INTEGER NOT NULL DEFAULT 0,
+    is_close_code_required INTEGER NOT NULL DEFAULT 0,
     workflow_key VARCHAR(80),
     workflow_version INTEGER,
     number_sequence_id INTEGER,
@@ -4882,6 +4883,23 @@ CREATE TABLE IF NOT EXISTS holds (
     tenant_id INTEGER NOT NULL DEFAULT 1
 )
 
+-- 规则判定轨迹: 规则判定轨迹记录各守卫的判定结果与输入快照，支撑规则命中追溯
+CREATE TABLE IF NOT EXISTS rule_traces (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    trace_id VARCHAR(64) NOT NULL,
+    rule_key VARCHAR(120) NOT NULL,
+    violation_code VARCHAR(60),
+    object_type VARCHAR(60) NOT NULL,
+    object_id INTEGER,
+    decision VARCHAR(200) NOT NULL CHECK (decision IN ('allow', 'block', 'override', 'skip')),
+    parameter_code VARCHAR(80),
+    parameter_value VARCHAR(200),
+    inputs_json TEXT,
+    message VARCHAR(500),
+    actor VARCHAR(64),
+    created_at DATETIME NOT NULL DEFAULT 'NOW()'
+)
+
 -- 销售员: 销售员字典——编码、姓名及可选的人员 / 账号绑定
 CREATE TABLE IF NOT EXISTS salespersons (
     created_by VARCHAR(200),
@@ -5408,7 +5426,7 @@ CREATE TABLE IF NOT EXISTS service_catalog_items (
 CREATE TABLE IF NOT EXISTS service_events (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     work_order_id INTEGER NOT NULL,
-    event_type VARCHAR(32) NOT NULL CHECK (event_type IN ('create', 'accept', 'start', 'hold', 'resume', 'resolve', 'close', 'cancel', 'sla_trace')),
+    event_type VARCHAR(32) NOT NULL CHECK (event_type IN ('create', 'accept', 'start', 'hold', 'resume', 'resolve', 'close', 'cancel', 'sla_trace', 'wo.material_shortage', 'permit_bypassed', 'wo.budget_warn')),
     occurred_at DATETIME NOT NULL,
     actor VARCHAR(100),
     payload TEXT,
@@ -7096,13 +7114,20 @@ CREATE TABLE IF NOT EXISTS work_orders (
     failure_required INTEGER NOT NULL DEFAULT 0,
     reopen_count INTEGER NOT NULL DEFAULT 0,
     cost_finalized_at DATETIME,
+    finalized_by VARCHAR(60),
     teco_override_reason VARCHAR(200),
+    failure_code VARCHAR(60),
     opened_at DATETIME,
     first_response_at DATETIME,
     resolved_at DATETIME,
     closed_at DATETIME,
     created_at DATETIME,
     updated_at DATETIME,
+    is_permit_required INTEGER NOT NULL DEFAULT 0,
+    release_override_reason VARCHAR(200),
+    budget_amount REAL,
+    budget_currency VARCHAR(8),
+    budget_override_task_id VARCHAR(64),
     tenant_id INTEGER NOT NULL DEFAULT 1,
     uid TEXT(40),
     UNIQUE (tenant_id, work_order_no),
@@ -7136,6 +7161,7 @@ CREATE TABLE IF NOT EXISTS work_order_components (
     deviation_reason VARCHAR(200),
     issue_unit_cost REAL,
     issue_cost_amount REAL NOT NULL DEFAULT 0,
+    over_issue_task_id VARCHAR(64),
     optional_flag INTEGER NOT NULL DEFAULT 0,
     project_task_id INTEGER,
     created_at DATETIME,
@@ -7222,6 +7248,25 @@ CREATE TABLE IF NOT EXISTS work_order_operations (
     FOREIGN KEY (work_order_id) REFERENCES work_orders(id),
     FOREIGN KEY (resource_group_id) REFERENCES resource_groups(id),
     FOREIGN KEY (required_skill_id) REFERENCES skills(id)
+)
+
+-- 工作许可: 工单作业许可（类型取 PERMIT_TYPE 字典码值，有效期决定是否有效）
+CREATE TABLE IF NOT EXISTS work_order_permits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    work_order_id INTEGER NOT NULL,
+    permit_no VARCHAR(32) NOT NULL,
+    permit_type VARCHAR(40) NOT NULL,
+    status VARCHAR(200) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'requested', 'approved', 'issued', 'returned', 'closed', 'cancelled')),
+    valid_from DATETIME,
+    valid_to DATETIME,
+    issued_by VARCHAR(60),
+    issued_at DATETIME,
+    returned_by VARCHAR(60),
+    returned_at DATETIME,
+    isolation_ref VARCHAR(100),
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    UNIQUE (tenant_id, permit_no),
+    FOREIGN KEY (work_order_id) REFERENCES work_orders(id)
 )
 
 -- 作业计划: 作业计划头——维修/点检/检测/质检/盘点/校准的通用排程壳
@@ -8816,6 +8861,11 @@ CREATE INDEX IF NOT EXISTS idx_holds_active ON holds(object_type, record_id) WHE
 CREATE UNIQUE INDEX IF NOT EXISTS uq_holds_active ON holds(tenant_id, object_type, record_id, rule_key) WHERE released_at IS NULL
 CREATE INDEX IF NOT EXISTS idx_holds_tenant ON holds(tenant_id)
 
+-- Indexes for 规则判定轨迹
+CREATE INDEX IF NOT EXISTS idx_rule_traces_rule_created ON rule_traces(rule_key, created_at)
+CREATE INDEX IF NOT EXISTS idx_rule_traces_object ON rule_traces(object_type, object_id)
+CREATE INDEX IF NOT EXISTS idx_rule_traces_trace_id ON rule_traces(trace_id)
+
 -- Indexes for 销售员
 CREATE INDEX IF NOT EXISTS idx_salespersons_party_id ON salespersons(party_id)
 CREATE UNIQUE INDEX IF NOT EXISTS uidx_salesperson_code ON salespersons(tenant_id, code)
@@ -9494,6 +9544,12 @@ CREATE INDEX IF NOT EXISTS idx_work_order_operation_required_skill ON work_order
 CREATE INDEX IF NOT EXISTS idx_work_order_operation_definition ON work_order_operations(work_definition_id)
 CREATE INDEX IF NOT EXISTS idx_work_order_operation_definition_op ON work_order_operations(work_definition_operation_id)
 CREATE INDEX IF NOT EXISTS idx_work_order_operations_tenant ON work_order_operations(tenant_id)
+
+-- Indexes for 工作许可
+CREATE INDEX IF NOT EXISTS idx_work_order_permit_work_order ON work_order_permits(work_order_id)
+CREATE INDEX IF NOT EXISTS idx_work_order_permit_status ON work_order_permits(status)
+CREATE INDEX IF NOT EXISTS idx_work_order_permits_permit_no ON work_order_permits(permit_no)
+CREATE INDEX IF NOT EXISTS idx_work_order_permits_tenant ON work_order_permits(tenant_id)
 
 -- Indexes for 作业计划
 CREATE UNIQUE INDEX IF NOT EXISTS uk_work_plan_no ON work_plans(tenant_id, plan_no)

@@ -684,6 +684,13 @@ def create_app(db_path=None):
     #   与 app_builder.with_interceptors() 同位补齐 —— 缺任一启动路径都会静默失效。
     from meta.core.interceptors.transfer_order_guard_interceptor import TransferOrderGuardInterceptor
     bo_framework.register_interceptor(TransferOrderGuardInterceptor())
+    # [WO-CLOSURE 2026-11-28] 工单生命周期入口守卫（P53）：通用更新禁止裸写
+    #   Closed/Cancelled，必须走 /close 或 /cancel 领域命令。
+    #   与 app_builder.with_interceptors() 同位补齐 —— 缺任一启动路径都会静默失效。
+    from meta.core.interceptors.work_order_lifecycle_guard_interceptor import (
+        WorkOrderLifecycleGuardInterceptor,
+    )
+    bo_framework.register_interceptor(WorkOrderLifecycleGuardInterceptor())
     # [ROUTING P4b 2026-11-02] 作业定义守卫（P54）：配方基准量 / 工序产出 /
     #   替代资源组写前校验，生效时逐工序校验替代包数量。
     #   与 app_builder.with_interceptors() 同位补齐 —— 缺任一启动路径都会静默失效。

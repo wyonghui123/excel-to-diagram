@@ -52,7 +52,8 @@ EXPECTED_EDGES = {
         (('New',), 'In Progress'),
         (('In Progress',), 'Waiting'),
         (('Waiting',), 'In Progress'),
-        (('In Progress', 'Waiting'), 'Resolved'),
+        # resolve 允许自 New 直达（跳过 In Progress），与 YAML transitions / rules 一致
+        (('New', 'In Progress', 'Waiting'), 'Resolved'),
         (('Resolved',), 'Closed'),
         (('New', 'In Progress', 'Waiting'), 'Cancelled'),
     },

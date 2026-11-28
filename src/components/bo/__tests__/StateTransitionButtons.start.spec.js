@@ -88,4 +88,34 @@ describe('StateTransitionButtons 工单开工入口', () => {
     expect(apiV2.put).toHaveBeenCalledWith('/bo/project/21', { status: 'In Progress' })
     expect(apiV1.post).not.toHaveBeenCalled()
   })
+
+  it('work_order 关单走专用入口而非通用更新', async () => {
+    const wrapper = mountButtons('work_order')
+
+    await wrapper.vm.executeTransition({
+      id: 'close_work_order',
+      label: '关单',
+      stateField: 'status',
+      toState: 'Closed',
+      available: true,
+    })
+
+    expect(apiV1.post).toHaveBeenCalledWith('/work-orders/21/close', {})
+    expect(apiV2.put).not.toHaveBeenCalled()
+  })
+
+  it('work_order 取消走专用入口而非通用更新', async () => {
+    const wrapper = mountButtons('work_order')
+
+    await wrapper.vm.executeTransition({
+      id: 'cancel_work_order',
+      label: '取消',
+      stateField: 'status',
+      toState: 'Cancelled',
+      available: true,
+    })
+
+    expect(apiV1.post).toHaveBeenCalledWith('/work-orders/21/cancel', {})
+    expect(apiV2.put).not.toHaveBeenCalled()
+  })
 })

@@ -52,6 +52,17 @@ attachment:
   enabled: true
   max_size_mb: 20
 
+# [批次 6 / v393] 超预算审批对象声明。
+#   · 策略 WO_OVER_BUDGET（审批人角色 planner）由 v393 迁移播种到 approval_policies；
+#   · 只在 asset.budget.control_mode='block' 且承诺超限时建任务；
+#   · 不参与金额分段（金额门限由控制参数 + 预算列计算，非审批策略分段）。
+approval:
+  table: work_orders
+  amount_fields: []
+  title_prefix: 工单超预算审批
+  title_field: work_order_no
+  id_key: work_order_id
+
 semantics:
   meaning: 服务工单
   category: business_document
@@ -869,6 +880,20 @@ fields:
       widget: datetime
       editable: false
 
+  - id: finalized_by
+    name: 成本定稿人
+    type: string
+    db_column: finalized_by
+    max_length: 60
+    nullable: true
+    description: 成本定稿操作人（关单时写入，用户名）
+    semantics:
+      meaning: 成本定稿人
+      readonly_always: true
+    ui:
+      widget: text
+      editable: false
+
   # I18：count point 未全确认时强制技术完成必须写原因。
   - id: teco_override_reason
     name: 强制完成原因
@@ -882,6 +907,23 @@ fields:
       data_category: text
     ui:
       widget: textarea
+
+  # 故障码：取值 = FAILURE_CODE 枚举类型的 enum_values.code（四级树，叶子才有效）
+  - id: failure_code
+    name: 故障码
+    type: string
+    db_column: failure_code
+    nullable: true
+    max_length: 60
+    description: 技术完成时记录的故障码；取值来自 FAILURE_CODE 字典的叶子节点
+    semantics:
+      meaning: 设备故障码
+      data_category: code
+      filterable: true
+      filter_type: string
+      filter_label: 故障码
+    ui:
+      widget: input
 
   - id: opened_at
     name: 受理时间
@@ -960,6 +1002,81 @@ fields:
     semantics:
       meaning: 记录更新时间
       audit_field: true
+
+  # [批次 4] 许可门禁：开启时释放要求存在有效期内的已签发许可
+  - id: is_permit_required
+    name: 需要工作许可
+    type: boolean
+    db_column: is_permit_required
+    required: true
+    default: false
+    description: 是否要求释放前具备有效工作许可
+    semantics:
+      meaning: 是否要求工作许可
+    ui:
+      widget: switch
+
+  - id: release_override_reason
+    name: 释放旁路原因
+    type: string
+    db_column: release_override_reason
+    nullable: true
+    max_length: 200
+    description: 许可门禁旁路原因（allow_permit_bypass 开启且填写后才可绕过）
+    semantics:
+      meaning: 释放旁路原因
+      data_category: text
+    ui:
+      widget: textarea
+
+  # [批次 6 / v393] 工单预算：本单预算非空优先，否则回退 projects.budget_amount（仅总额上限）
+  - id: budget_amount
+    name: 预算金额
+    type: number
+    db_column: budget_amount
+    nullable: true
+    decimal_places: 2
+    description: 本单预算上限（为空则回退项目预算，只作项目总额上限）
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 2
+    semantics:
+      meaning: 工单预算金额
+    ui:
+      widget: number
+
+  - id: budget_currency
+    name: 预算币种
+    type: string
+    db_column: budget_currency
+    nullable: true
+    max_length: 8
+    description: 预算币种（ISO 4217 码值；为空按组织默认币种）
+    semantics:
+      meaning: 预算币种
+      data_category: code
+    ui:
+      widget: text
+
+  - id: budget_override_task_id
+    name: 超预算审批任务
+    type: string
+    db_column: budget_override_task_id
+    nullable: true
+    max_length: 64
+    description: 超预算审批任务 ID（审批通过后才允许超预算承诺入账）
+    semantics:
+      meaning: 超预算审批任务
+      readonly_always: true
+      display:
+        type: association
+        target_type: task
+        display_field: title
+    ui:
+      widget: text
+      readonly: true
+      hidden_in_form: true
 
 # 状态机（B6）：New → In Progress → Waiting → Resolved → Closed；旁支 Cancelled。
 # 受理 = 客服/调度登记并产生首次响应（side_effect 回填 first_response_at）；
@@ -1072,6 +1189,9 @@ rules:
       label: 取消
       icon: close
       confirm_message: "取消工单需同时作废或改约服务计划行，确定取消吗？"
+      # 取消必填原因：由 POST /work-orders/{id}/cancel 落 service_events（WO_CANCEL_REASON_REQUIRED）
+      input_fields:
+        - {field: reason, label: 取消原因, type: textarea, rows: 3, required: true}
 
 indexes:
   - fields: [work_order_no]
@@ -1357,6 +1477,14 @@ ui_view_config:
       useMetaList: true
       enableDetail: true
       enableAutoCrud: false
+    # [批次 4] 工作许可：类型取 PERMIT_TYPE 字典，签发/交回由服务维护
+    - child_object: work_order_permit
+      title: 工作许可
+      display: tab
+      pageSize: 10
+      useMetaList: true
+      enableDetail: true
+      enableAutoCrud: true
 
 # [MD-G22 2026-11-25] project_task 来源工单必须归属来源任务同一项目
 # （规范源：spec-mes-masterdata-2026-11-24.md v1.5 §15）
