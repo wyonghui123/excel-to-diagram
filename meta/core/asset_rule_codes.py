@@ -26,8 +26,24 @@ from meta.core.asset_rule_params import (
     PARAM_PRODUCTION_UNDER_TOLERANCE_PCT,
     PARAM_RELEASE_MIN_OPERATIONS,
     PARAM_REQUIRE_SPARE_RESERVATION,
+    PARAM_TM_APPOINTMENT_CONFLICT_MODE,
+    PARAM_TM_CHANGE_REPLAN_MODE,
+    PARAM_TM_DISCREPANCY_REASON_REQUIRED,
+    PARAM_TM_DISCREPANCY_TOLERANCE_PCT,
+    PARAM_TM_DOCK_CAPACITY_MODE,
+    PARAM_TM_FREIGHT_AMOUNT_TOLERANCE_PCT,
+    PARAM_TM_INCOMPATIBILITY_ENFORCED,
+    PARAM_TM_POD_DIFF_TOLERANCE_PCT,
+    PARAM_TM_REBID_MAX_ATTEMPTS,
+    PARAM_TM_SEAL_REQUIRED,
+    PARAM_TM_SHIP_OVER_TOLERANCE_PCT,
 )
-from meta.core.rule_keys import control_parameter_key, state_machine_key
+from meta.core.rule_keys import (
+    bo_yaml_key,
+    control_parameter_key,
+    sourcing_key,
+    state_machine_key,
+)
 
 #: 故障码字典类型（enum_types.code / enum_values.parent_code 层级）
 FAILURE_CODE_ENUM_TYPE = 'FAILURE_CODE'
@@ -90,6 +106,52 @@ PRODUCTION_CONSUMPTION_OVER_TOLERANCE = (
     'PRODUCTION_CONSUMPTION_OVER_TOLERANCE')
 PRODUCTION_MEASUREMENT_REQUIRED = 'PRODUCTION_MEASUREMENT_REQUIRED'
 WO_OP_SEQUENCE_VIOLATION = 'WO_OP_SEQUENCE_VIOLATION'
+
+# ---- TM 运输域（2026-11-28 spec-tm-rule-model §3）----
+# G1 状态机
+TM_APPOINTMENT_STATE_INVALID = 'TM_APPOINTMENT_STATE_INVALID'
+TM_HANDOVER_SEQ_INVALID = 'TM_HANDOVER_SEQ_INVALID'
+TM_SHIPMENT_STATE_INVALID = 'TM_SHIPMENT_STATE_INVALID'
+TM_TRANSFER_STATE_INVALID = 'TM_TRANSFER_STATE_INVALID'
+# G2 预约资源
+TM_APPOINTMENT_TIME_INVALID = 'TM_APPOINTMENT_TIME_INVALID'
+TM_APPOINTMENT_DUPLICATE = 'TM_APPOINTMENT_DUPLICATE'
+TM_APPOINTMENT_WINDOW_CONFLICT = 'TM_APPOINTMENT_WINDOW_CONFLICT'
+TM_APPOINTMENT_DOC_DUPLICATED = 'TM_APPOINTMENT_DOC_DUPLICATED'
+TM_DOCK_CAPACITY_EXCEEDED = 'TM_DOCK_CAPACITY_EXCEEDED'
+# G3 装载 / 交接
+TM_LOAD_STAGE_INCOMPLETE = 'TM_LOAD_STAGE_INCOMPLETE'
+TM_LOAD_SEAL_REQUIRED = 'TM_LOAD_SEAL_REQUIRED'
+TM_HANDOVER_DISCREPANCY_INVALID = 'TM_HANDOVER_DISCREPANCY_INVALID'
+TM_HANDOVER_DISCREPANCY_TOLERANCE = 'TM_HANDOVER_DISCREPANCY_TOLERANCE'
+# G4 组合不相容
+TM_LOAD_INCOMPATIBLE = 'TM_LOAD_INCOMPATIBLE'
+TM_TEMP_CONTROL_MISMATCH = 'TM_TEMP_CONTROL_MISMATCH'
+# G5 寻源 / 配额
+TM_CARRIER_NOT_ELIGIBLE = 'TM_CARRIER_NOT_ELIGIBLE'
+TM_REBID_THRESHOLD_EXCEEDED = 'TM_REBID_THRESHOLD_EXCEEDED'
+TM_QUOTA_SHARE_DEVIATION = 'TM_QUOTA_SHARE_DEVIATION'
+# G6 数量 / 金额容差
+TM_SHIP_QTY_OVER_TOLERANCE = 'TM_SHIP_QTY_OVER_TOLERANCE'
+TM_POD_QTY_DIFF_TOLERANCE = 'TM_POD_QTY_DIFF_TOLERANCE'
+TM_FREIGHT_AMOUNT_TOLERANCE = 'TM_FREIGHT_AMOUNT_TOLERANCE'
+# G7 变更重算
+TM_CHANGE_REPLAN_REQUIRED = 'TM_CHANGE_REPLAN_REQUIRED'
+# G8 计费顺序
+TM_RATE_SEQUENCE_INVALID = 'TM_RATE_SEQUENCE_INVALID'
+TM_MIN_CHARGE_VIOLATED = 'TM_MIN_CHARGE_VIOLATED'
+TM_RATE_MISSING = 'TM_RATE_MISSING'
+# G9 单证合规
+TM_DOC_NOT_PRINTABLE = 'TM_DOC_NOT_PRINTABLE'
+# G10 主数据单点校验
+TM_CARRIER_PARTY_INVALID = 'TM_CARRIER_PARTY_INVALID'
+TM_CARRIER_EXTERNAL_CODE_PRIMARY = 'TM_CARRIER_EXTERNAL_CODE_PRIMARY'
+TM_CARRIER_SCAC_DUPLICATE = 'TM_CARRIER_SCAC_DUPLICATE'
+TM_CARRIER_MODE_UNSUPPORTED = 'TM_CARRIER_MODE_UNSUPPORTED'
+TM_LANE_ENDPOINT_INVALID = 'TM_LANE_ENDPOINT_INVALID'
+TM_LANE_MODE_MISMATCH = 'TM_LANE_MODE_MISMATCH'
+TM_LANE_DUPLICATE = 'TM_LANE_DUPLICATE'
+TM_SERVICE_TRANSIT_INVALID = 'TM_SERVICE_TRANSIT_INVALID'
 
 #: code -> {rule_key, severity, message}
 RULES = {
@@ -226,6 +288,123 @@ RULES = {
     WO_OP_SEQUENCE_VIOLATION: {
         'rule_key': state_machine_key('work_order_operation.sequence'),
         'severity': 'block', 'message': '前序工序未完成，禁止开工/报工'},
+    # ---- TM 运输域 ----
+    # G1 状态机
+    TM_APPOINTMENT_STATE_INVALID: {
+        'rule_key': state_machine_key('transport_appointment'),
+        'severity': 'block', 'message': '预约当前状态不允许该动作'},
+    TM_HANDOVER_SEQ_INVALID: {
+        'rule_key': state_machine_key('transport_handover'),
+        'severity': 'block', 'message': '交接序号非法'},
+    TM_SHIPMENT_STATE_INVALID: {
+        'rule_key': state_machine_key('shipment'),
+        'severity': 'block', 'message': '发运单当前状态不允许该动作'},
+    TM_TRANSFER_STATE_INVALID: {
+        'rule_key': state_machine_key('transfer_shipment'),
+        'severity': 'block', 'message': '调拨发运单当前状态不允许该动作'},
+    # G2 预约资源
+    TM_APPOINTMENT_TIME_INVALID: {
+        'rule_key': state_machine_key('transport_appointment'),
+        'severity': 'block', 'message': '计划结束早于计划开始'},
+    TM_APPOINTMENT_DUPLICATE: {
+        'rule_key': state_machine_key('transport_appointment'),
+        'severity': 'block', 'message': '预约号已存在'},
+    TM_APPOINTMENT_WINDOW_CONFLICT: {
+        'rule_key': control_parameter_key(PARAM_TM_APPOINTMENT_CONFLICT_MODE),
+        'severity': 'warn', 'message': '同一月台时段重叠预约冲突'},
+    TM_APPOINTMENT_DOC_DUPLICATED: {
+        'rule_key': control_parameter_key(PARAM_TM_APPOINTMENT_CONFLICT_MODE),
+        'severity': 'warn', 'message': '同一单证同类型已存在有效预约'},
+    TM_DOCK_CAPACITY_EXCEEDED: {
+        'rule_key': control_parameter_key(PARAM_TM_DOCK_CAPACITY_MODE),
+        'severity': 'warn', 'message': '月台时段并行预约数超上限'},
+    # G3 装载 / 交接
+    TM_LOAD_STAGE_INCOMPLETE: {
+        'rule_key': state_machine_key('transport_handover'),
+        'severity': 'block', 'message': '集货/装车阶段未完成，禁止装车'},
+    TM_LOAD_SEAL_REQUIRED: {
+        'rule_key': control_parameter_key(PARAM_TM_SEAL_REQUIRED),
+        'severity': 'block', 'message': '外协装车必须填写封条号'},
+    TM_HANDOVER_DISCREPANCY_INVALID: {
+        'rule_key': control_parameter_key(
+            PARAM_TM_DISCREPANCY_REASON_REQUIRED),
+        'severity': 'block', 'message': '交接差异码不在字典内'},
+    TM_HANDOVER_DISCREPANCY_TOLERANCE: {
+        'rule_key': control_parameter_key(
+            PARAM_TM_DISCREPANCY_TOLERANCE_PCT),
+        'severity': 'warn', 'message': '交接差异数量超过容差'},
+    # G4 组合不相容
+    TM_LOAD_INCOMPATIBLE: {
+        'rule_key': control_parameter_key(
+            PARAM_TM_INCOMPATIBILITY_ENFORCED),
+        'severity': 'block', 'message': '同一载具存在不相容货类'},
+    TM_TEMP_CONTROL_MISMATCH: {
+        'rule_key': bo_yaml_key('shipment', 'temp_control_mismatch'),
+        'severity': 'block', 'message': '温控要求与载具能力不匹配'},
+    # G5 寻源 / 配额
+    TM_CARRIER_NOT_ELIGIBLE: {
+        'rule_key': sourcing_key('carrier_eligibility'),
+        'severity': 'block', 'message': '承运商资质或保险不满足要求'},
+    TM_REBID_THRESHOLD_EXCEEDED: {
+        'rule_key': control_parameter_key(PARAM_TM_REBID_MAX_ATTEMPTS),
+        'severity': 'warn', 'message': '再招标次数超过阈值'},
+    TM_QUOTA_SHARE_DEVIATION: {
+        'rule_key': sourcing_key('carrier_business_share'),
+        'severity': 'warn', 'message': '承运商份额分配偏离目标'},
+    # G6 数量 / 金额容差
+    TM_SHIP_QTY_OVER_TOLERANCE: {
+        'rule_key': control_parameter_key(PARAM_TM_SHIP_OVER_TOLERANCE_PCT),
+        'severity': 'block', 'message': '发运量超过剩余可交付量的容差上限'},
+    TM_POD_QTY_DIFF_TOLERANCE: {
+        'rule_key': control_parameter_key(PARAM_TM_POD_DIFF_TOLERANCE_PCT),
+        'severity': 'warn', 'message': '签收数量与发运数量差异超过容差'},
+    TM_FREIGHT_AMOUNT_TOLERANCE: {
+        'rule_key': control_parameter_key(
+            PARAM_TM_FREIGHT_AMOUNT_TOLERANCE_PCT),
+        'severity': 'warn', 'message': '运费金额偏离合同费率超过容差'},
+    # G7 变更重算
+    TM_CHANGE_REPLAN_REQUIRED: {
+        'rule_key': control_parameter_key(PARAM_TM_CHANGE_REPLAN_MODE),
+        'severity': 'warn', 'message': '单证关键字段已变更，需重跑运输计划'},
+    # G8 计费顺序
+    TM_RATE_SEQUENCE_INVALID: {
+        'rule_key': bo_yaml_key('rate_type', 'sequence'),
+        'severity': 'block', 'message': '费率计算顺序非法（附加费先于基价）'},
+    TM_MIN_CHARGE_VIOLATED: {
+        'rule_key': bo_yaml_key('rate_type', 'lower_limit'),
+        'severity': 'warn', 'message': '计算金额低于最低收费'},
+    TM_RATE_MISSING: {
+        'rule_key': bo_yaml_key('rate_type', 'missing'),
+        'severity': 'block', 'message': '无适用费率记录'},
+    # G9 单证合规
+    TM_DOC_NOT_PRINTABLE: {
+        'rule_key': bo_yaml_key('shipment', 'doc_printable'),
+        'severity': 'block', 'message': '单证合规校验未通过，禁止打印'},
+    # G10 主数据单点校验
+    TM_CARRIER_PARTY_INVALID: {
+        'rule_key': bo_yaml_key('carrier', 'party_is_organization'),
+        'severity': 'block', 'message': '承运商 party 必须为组织'},
+    TM_CARRIER_EXTERNAL_CODE_PRIMARY: {
+        'rule_key': bo_yaml_key('carrier', 'external_code_primary'),
+        'severity': 'block', 'message': '承运商主标识冲突'},
+    TM_CARRIER_SCAC_DUPLICATE: {
+        'rule_key': bo_yaml_key('carrier', 'scac_unique'),
+        'severity': 'block', 'message': 'SCAC 已存在'},
+    TM_CARRIER_MODE_UNSUPPORTED: {
+        'rule_key': bo_yaml_key('carrier', 'transport_mode_supported'),
+        'severity': 'block', 'message': '承运商未声明该运输方式'},
+    TM_LANE_ENDPOINT_INVALID: {
+        'rule_key': bo_yaml_key('transport_lane', 'endpoints_valid'),
+        'severity': 'block', 'message': '线路端点层级或编码非法'},
+    TM_LANE_MODE_MISMATCH: {
+        'rule_key': bo_yaml_key('transport_lane', 'service_mode_matches'),
+        'severity': 'block', 'message': '线路服务与运输方式不匹配'},
+    TM_LANE_DUPLICATE: {
+        'rule_key': bo_yaml_key('transport_lane', 'no_duplicate'),
+        'severity': 'block', 'message': '运输线路重复'},
+    TM_SERVICE_TRANSIT_INVALID: {
+        'rule_key': bo_yaml_key('transport_service', 'transit_valid'),
+        'severity': 'block', 'message': '时效服务 transit 值非法'},
 }
 
 # ---- 案例服务校验码（错误响应码，非规则判定；仅收口字面量） ----

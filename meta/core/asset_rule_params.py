@@ -25,6 +25,29 @@ PARAM_PRODUCTION_CONSUMPTION_OVER_TOLERANCE_PCT = (
 PARAM_PRODUCTION_SEQUENCE_ENFORCEMENT = 'asset.production.sequence_enforcement'
 PARAM_PRODUCTION_MEASUREMENT_ENFORCED = 'asset.production.measurement_enforced'
 
+# ---- 运输域（2026-11-28 spec-tm-rule-model §4）----
+# P0 播种 7 个（P1/P2 消费）
+PARAM_TM_APPOINTMENT_CONFLICT_MODE = 'asset.transport.appointment_conflict_mode'
+PARAM_TM_APPOINTMENT_WINDOW_MINUTES = 'asset.transport.appointment_window_minutes'
+PARAM_TM_SEAL_REQUIRED = 'asset.transport.seal_required'
+PARAM_TM_DISCREPANCY_REASON_REQUIRED = (
+    'asset.transport.discrepancy_reason_required')
+PARAM_TM_DOCK_CAPACITY_MODE = 'asset.transport.dock_capacity_mode'
+PARAM_TM_DOCK_CAPACITY_PER_SLOT = 'asset.transport.dock_capacity_per_slot'
+PARAM_TM_SHIP_OVER_TOLERANCE_PCT = 'asset.transport.ship_over_tolerance_pct'
+# P3 预留 8 个（随数据模型扩展再播种，避免死参数）
+PARAM_TM_DISCREPANCY_TOLERANCE_PCT = (
+    'asset.transport.discrepancy_tolerance_pct')
+PARAM_TM_POD_DIFF_TOLERANCE_PCT = 'asset.transport.pod_diff_tolerance_pct'
+PARAM_TM_FREIGHT_AMOUNT_TOLERANCE_PCT = (
+    'asset.transport.freight_amount_tolerance_pct')
+PARAM_TM_FREIGHT_AMOUNT_TOLERANCE_ABS = (
+    'asset.transport.freight_amount_tolerance_abs')
+PARAM_TM_REBID_MAX_ATTEMPTS = 'asset.transport.rebid_max_attempts'
+PARAM_TM_REBID_AUTO_FALLBACK = 'asset.transport.rebid_auto_fallback'
+PARAM_TM_INCOMPATIBILITY_ENFORCED = 'asset.transport.incompatibility_enforced'
+PARAM_TM_CHANGE_REPLAN_MODE = 'asset.transport.change_replan_mode'
+
 #: 支持维度分档的参数（2026-11-28 M3-1 接线）：按工单组织 org_id 解析；
 #: 备件预留另支持 item_group_id。其余参数只读全局值，传 dims 也不会误命中。
 #:   asset.release.min_operations / allow_permit_bypass / require_spare_reservation
@@ -65,6 +88,36 @@ PARAMETERS = (
      'false', 'true 时前序工序未完成禁止开工当前工序'),
     (PARAM_PRODUCTION_MEASUREMENT_ENFORCED, '工艺参数采集强制', 'platform', 'bool',
      'true', 'true 时工艺参数必填项缺失禁止报工'),
+    (PARAM_TM_APPOINTMENT_CONFLICT_MODE, '预约时段冲突模式', 'tolerance', 'string',
+     'off', 'off/warn/block；同月台时段重叠或同单证重复预约的处理档位'),
+    (PARAM_TM_APPOINTMENT_WINDOW_MINUTES, '预约冲突判定窗口(分钟)', 'tolerance', 'int',
+     '0', '冲突判定在预约时段前后各放宽的分钟数，避免相邻预约误判'),
+    (PARAM_TM_SEAL_REQUIRED, '外协装车强制封条', 'platform', 'bool',
+     'true', 'true 时外协装车（carrier_ownership=external）必须填写封条号'),
+    (PARAM_TM_DISCREPANCY_REASON_REQUIRED, '交接差异码强制', 'platform', 'bool',
+     'true', 'true 时交接差异码必须是字典内的合法值'),
+    (PARAM_TM_DOCK_CAPACITY_MODE, '月台并行容量模式', 'tolerance', 'string',
+     'off', 'off/warn/block；时段内并行预约数超过上限时的处理档位'),
+    (PARAM_TM_DOCK_CAPACITY_PER_SLOT, '月台时段并行预约上限', 'tolerance', 'int',
+     '0', '同一月台同一时段允许的并行预约数上限；0 表示不限制'),
+    (PARAM_TM_SHIP_OVER_TOLERANCE_PCT, '发运超发容差%', 'tolerance', 'decimal',
+     '0', '发运量超剩余可交付量的容差百分比；0 表示硬拦（维持现状）'),
+    (PARAM_TM_DISCREPANCY_TOLERANCE_PCT, '交接差异容差%', 'tolerance', 'decimal',
+     '0', '交接差异数量占计划量百分比上限；依赖 discrepancy_qty 列（P3）'),
+    (PARAM_TM_POD_DIFF_TOLERANCE_PCT, '签收差异容差%', 'tolerance', 'decimal',
+     '0', '签收数量与发运数量差异百分比上限；依赖 received_qty 列（P3）'),
+    (PARAM_TM_FREIGHT_AMOUNT_TOLERANCE_PCT, '运费金额容差%', 'tolerance', 'decimal',
+     '0', '运费单金额偏离合同费率的百分比上限；依赖 freight_order（P3）'),
+    (PARAM_TM_FREIGHT_AMOUNT_TOLERANCE_ABS, '运费金额容差(绝对值)', 'tolerance',
+     'decimal', '0', '运费金额偏离的绝对额上限，与百分比容差任一超限即触发（P3）'),
+    (PARAM_TM_REBID_MAX_ATTEMPTS, '再招标最多次数', 'platform', 'int',
+     '0', '再招标次数上限；0 表示不限制（P3）'),
+    (PARAM_TM_REBID_AUTO_FALLBACK, '再招标自动降级', 'platform', 'bool',
+     'false', 'true 时超阈值自动改投次优承运商（P3）'),
+    (PARAM_TM_INCOMPATIBILITY_ENFORCED, '装载不相容强制校验', 'platform', 'bool',
+     'false', 'true 时同一载具存在不相容货类对即拦截装车（P3）'),
+    (PARAM_TM_CHANGE_REPLAN_MODE, '变更重算模式', 'platform', 'string',
+     'off', 'off/warn/block；单证关键字段变更后未重跑计划时的处理档位（P3）'),
 )
 
 #: 已废弃参数：v388 建立后确认无消费方，迁移时清理
