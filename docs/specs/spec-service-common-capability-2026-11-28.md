@@ -1,6 +1,6 @@
 # Spec：大 Service 文件的业务通用能力沉淀
 
-> 版本：v0.3 ｜ 日期：2026-11-28 ｜ 状态：M1+M2 已实施（FR-001~FR-005）；M3（FR-006/007）待独立 Spec
+> 版本：v0.4 ｜ 日期：2026-11-28 ｜ 状态：M1+M2 已实施（FR-001~FR-005）；M3（FR-006/007）已拆分到 [`spec-service-common-capability-m3-2026-11-28.md`](./spec-service-common-capability-m3-2026-11-28.md)（仅范围与结论，待评审后实施）
 > 证据等级：`C` = 仓内已核实（本机 Grep/Read 取证）
 > 前序：[`spec-platform-common-capabilities-2026-11-16.md`](./spec-platform-common-capabilities-2026-11-16.md)（D-PC-03 事件单出口）｜`meta/services/INDEX.md`（import_export / customer_invoice / receipt 三次拆分索引）
 > 判尺：单一事实源（SSOT）+ 只沉淀「骨架」不沉淀「业务规则」+ 每批次行为等价可验证 + 不新增第二套真源。
@@ -134,14 +134,20 @@
 - **优先级**：Should
 - **来源**：代码分析 + TBD-1 核实 + D-PC-03
 
-### FR-006：可追溯登记参数化（P2，本 Spec 只锁原则）
+### FR-006：可追溯登记参数化（P2，已移入 M3 Spec）
+
+> **已移入** [`spec-service-common-capability-m3-2026-11-28.md`](./spec-service-common-capability-m3-2026-11-28.md) §3 / 附录 A。
+> M3 结论：**不实施参数化登记器**（两域状态迁移配置源不同、领域模型不同），差异清单已固化。
 
 - **描述**：序列号（`serial_number_service`，28 个公开方法）与包装单元（`handling_unit_service`，25 个公开方法）的 `precheck_* / register_* / change_status / reverse_*` 结构同构，且与已拆的 `receipt/serial_mixin.py` 三处重叠。系统 SHOULD 抽出「按单据类型 + 目标表参数化的三段式（校验 → 登记 → 冲销）」。
 - **前置条件**：必须先产出「三处方法签名 / 表 / 错误码」差异清单；差异超过阈值则降级为「只统一表名解析与行读写（已由 FR-001/FR-003 覆盖）」，不强行合并。
 - **头部产品对标**（`C`，公开资料）：SAP 把 Handling Unit（包装层级 + 唯一标识）与 Serial Number（单个物料实例，长度上限 30）作为**两个独立对象**维护，各有生命周期，仅共享「唯一标识 + 移动追溯」模式。→ 结论：**不合并两者模型**，只共享三段式骨架；二者真正重叠的表名解析与行读写已由 FR-001/FR-003 覆盖。
 - **优先级**：Could（独立 Spec）
 
-### FR-007：单据动作 profile 化（P2，本 Spec 只锁原则）
+### FR-007：单据动作 profile 化（P2，已移入 M3 Spec）
+
+> **已移入** [`spec-service-common-capability-m3-2026-11-28.md`](./spec-service-common-capability-m3-2026-11-28.md) §4~§7 / 附录 B。
+> M3 结论：冲销侧已平台化（7 个 service 走 `reversal_orchestrator.execute`），一期只补「错误映射共享 + `profile ↔ schema` 一致性守卫」；post/cancel 外壳统一另立 Spec。
 
 - **描述**：`vendor_invoice_match_service` 的 `post / cancel / reverse / create_red_document` 与已拆的 receipt、customer_invoice 各写一遍；`meta/core` 已有 `reversal_orchestrator.py` / `reversal_profiles.py` / `reversal_primitives.py` / `doc_flow_reversal.py` / `document_confirmation.py`。系统 SHOULD 把三类单据的差异注册为 reversal profile，复用现有编排器，**不新建第四套单据动作框架**。
 - **前置条件**：先产出「三单动作差异清单（状态机、边、红字规则、幂等键）」；本 Spec 不承诺合并范围。
@@ -231,7 +237,7 @@
 ### TR-001：分批提交与灰度顺序
 
 - **描述**：按 FR 分 3 个里程碑落地，每个里程碑独立可发布。
-- **策略**：M1（FR-001/002a/003）→ M2（FR-002b/002c/004/005）→ M3（FR-006/007 独立 Spec）。M1 纯函数与委托替换，可随时 revert。
+- **策略**：M1（FR-001/002a/003）→ M2（FR-002b/002c/004/005）→ M3（FR-006/007，已独立成 Spec）。M1 纯函数与委托替换，可随时 revert。
 
 ### TR-002：外部符号面不变
 
@@ -285,7 +291,7 @@
 
 - 里程碑 1（M1）：FR-001 + FR-002a + FR-003 —— 纯工具层，行为等价可静态证明。
 - 里程碑 2（M2）：FR-002b + FR-002c + FR-004 + FR-005 —— 需调用点审计；FR-005 已收窄为「`work_execution` 单点改调 `record_task_event` + 事件类型注册」。
-- 里程碑 3（M3）：FR-006 + FR-007 —— 先出差异清单，再各自独立 Spec。
+- 里程碑 3（M3）：FR-006 + FR-007 —— 两份差异清单已出；范围与结论见 [`spec-service-common-capability-m3-2026-11-28.md`](./spec-service-common-capability-m3-2026-11-28.md)（FR-006 关闭不实施；FR-007 一期只补错误映射与声明守卫）。
 
 ---
 
@@ -404,7 +410,7 @@ meta/tests/core/
 |---|---|---|---|
 | TBD-1 | FR-005 事件归属 | **已关闭**：工单侧为 `service_events`（非 `work_order_events`），与 `task_events` 同为域内时间线，无跨应用订阅方 | 结论已写入 FR-005 / §9.6 |
 | TBD-2 | FR-002b `_blank` 统一 | **已关闭**：审计 8 个候选文件后，vendor / serial / handling_unit / work_execution / sales_order_guard 原本即 `strip()` 语义，已收敛；仅 `work_order_service` 保留本地实现（纯空格视为非空，改变会动建单/SLA 报错路径），豁免 1/2 | 结论已写入代码注释与 §9.5.1 |
-| TBD-3 | FR-006/007 是否本轮实施 | **已决定延后**：SAP 亦分治 HU / SN；冲销需先出三单差异清单 | 保持独立 Spec，M3 再评估 |
+| TBD-3 | FR-006/007 是否本轮实施 | **已关闭**：M3 Spec 已产出并定档——FR-006 关闭（两域状态迁移配置源不同，不参数化）；FR-007 一期只补「错误映射共享 + `profile ↔ schema` 守卫」，post/cancel 外壳（`Confirmation`）另立 Spec | 见 [`m3 Spec`](./spec-service-common-capability-m3-2026-11-28.md) §3~§7 |
 | TBD-4 | 新模块命名 | **已关闭**：按建议命名实施（`coercion` / `repository_support` / `parameter_reader`） | 无 |
 | TBD-5 | 文档同步 | **已完成**：`INDEX.md`「通用能力 SSOT」+ `AGENTS.md` 新增约束条目 | 提交 `0a94eba5` |
 | TBD-6 | FR-002c `to_decimal` 是否合并 | **已关闭（不合并）**：仓内 23 处实现（`_dec` / `_to_decimal` / `_q4`），返回类型（`Decimal` vs `Optional[Decimal]`）、`field_name` 参数、错误类型三类均不一致，强行合并需改调用方语义 | 仅保留 `as_float`；`to_decimal` 待统一口径后另立 Spec |
