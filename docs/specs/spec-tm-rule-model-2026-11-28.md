@@ -185,7 +185,7 @@
 | `TM_REBID_THRESHOLD_EXCEEDED` | 按 `rebid_max_attempts`（0=不限） | 再招标次数超阈值；`rebid_auto_fallback=true` 时改投次优 | OTM:164〔高〕 |
 | `TM_QUOTA_SHARE_DEVIATION` | warn | 实际分配偏离 Business Share 超阈值 | SAP:105,195〔中〕 |
 
-> `rule_key` 走 `sourcing_key`；`carrier` 表需补资质/保险有效期列（§7）。
+> `rule_key` 走 `sourcing_key`；资质/保险载体 = 新建 `carrier_qualification` 子表，**不给 `carrier` 加列**（§7-3）。
 
 ### 3.7 G6 数量 / 金额容差类
 
@@ -379,7 +379,7 @@ meta/services/transport_dims.py
 |---|---|---|---|---|
 | 1 | `TM_HANDOVER_DISCREPANCY_TOLERANCE` | 交接差异数量列 | `transport_handovers` 增 `discrepancy_qty`（decimal, nullable） | P3 |
 | 2 | `TM_POD_QTY_DIFF_TOLERANCE` | 签收/实收数量列 | `shipment_delivery_line` 增 `received_qty`（或独立 POD 表） | P3 |
-| 3 | `TM_CARRIER_NOT_ELIGIBLE` / G5 | 承运商资质与保险有效期 | `carrier` 增 `insurance_expiry` / `qualification_status`（或子表） | P3 |
+| 3 | `TM_CARRIER_NOT_ELIGIBLE` / G5 | 承运商资质与保险有效期 | **新建 `carrier_qualification` 子表**（`carrier_id + qualification_type + cert_no + valid_from + valid_to + status`），仿 `resource_capability` | P3 |
 | 4 | `TM_FREIGHT_AMOUNT_TOLERANCE` / G8 | 运费单与结算单 | 新建 `freight_order` / `freight_settlement` | P3 |
 | 5 | `TM_LOAD_INCOMPATIBLE` / `TM_TEMP_CONTROL_MISMATCH` | 货类危险品标识、载具温控能力 | `item` 增 hazard class；`resource` 增 temp capability（或扩展 resource 属性） | P3 |
 | 6 | G2 日容量 | 预约数 vs `capacity_per_day`（UOM 计量）的折算规则 | 先定折算口径，再决定是否用现有列 | P3 |
