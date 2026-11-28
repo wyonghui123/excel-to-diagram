@@ -24,10 +24,10 @@
 覆写 `_load_*` / `_write_*` 即可注入测试数据。
 """
 
+
 import logging
-from contextlib import contextmanager
 from datetime import date, datetime
-from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+from decimal import Decimal
 from typing import Any, Dict, List, Optional
 
 from meta.core.rounding import (
@@ -44,378 +44,196 @@ from meta.services.internal_trade_policy import (
     ar_quantity_basis,
     resolve_title_transfer_point_from_param,
 )
+from meta.services.customer_invoice.constants import (
+    HEADER_TABLE,
+    LINE_TABLE,
+    SCHEDULE_TABLE,
+    SHIPMENT_TABLE,
+    SHIPMENT_LINE_TABLE,
+    ORDER_TABLE,
+    ORDER_LINE_TABLE,
+    ORDER_SCHEDULE_TABLE,
+    PAYMENT_TERM_TABLE,
+    PAYMENT_TERM_LINE_TABLE,
+    TYPE_TABLE,
+    ALLOCATION_TABLE,
+    SCOPE_BO,
+    STATUS_DRAFT,
+    STATUS_SUBMITTED,
+    STATUS_POSTED,
+    STATUS_CANCELLED,
+    STATUS_REVERSED,
+    STATUSES,
+    DOCUMENT_CATEGORY_INVOICE,
+    DOCUMENT_CATEGORY_CREDIT_MEMO,
+    DOCUMENT_CATEGORY_DEBIT_MEMO,
+    DOCUMENT_CATEGORY_CANCELLATION,
+    DOCUMENT_CATEGORIES,
+    SOURCE_SHIPMENT,
+    SOURCE_ORDER,
+    SOURCE_MANUAL,
+    SOURCE_PLAN,
+    SOURCE_SERVICE,
+    SOURCE_RETURN_SHIPMENT,
+    SOURCE_CONSIGNMENT_CONSUMPTION,
+    SOURCE_TRANSFER_ORDER_LINE,
+    SOURCE_TYPES,
+    SHIPMENT_BILLABLE_STATUSES,
+    CONSIGNMENT_TABLE,
+    CONSIGNMENT_LINE_TABLE,
+    CONSIGNMENT_BILLABLE_STATUSES,
+    BILLING_BASES,
+    BILLING_BASIS_PERCENT,
+    RED_INVOICE_TYPE_CODE,
+    DEFAULT_INVOICE_TYPE_CODE,
+    DEFAULT_LINE_TYPE_CODE,
+    LINE_CATEGORY_MATERIAL,
+    LINE_CATEGORY_SERVICE,
+    LINE_CATEGORY_DISCOUNT,
+    DOC_FLOW_RULE_ID,
+    PLAN_DOC_FLOW_RULE_ID,
+    SERVICE_DOC_FLOW_RULE_ID,
+    CONSIGNMENT_DOC_FLOW_RULE_ID,
+    SCHEDULE_BILLING_KIND,
+    SCHEDULE_BILLABLE_STATUSES,
+    SCHEDULE_SERVICE_KIND,
+    SERVICE_CONFIRMABLE_STATUSES,
+    ORDER_BILLABLE_STATUSES,
+    PERCENT_TAIL_TOLERANCE,
+    PLAN_LINE_LOCKED_FIELDS,
+    CREDIT_DOC_FLOW_RULE_ID,
+    CREDIT_LINE_LOCKED_FIELDS,
+    RETURN_DOC_FLOW_RULE_ID,
+    EPSILON,
+    DEFAULT_DECIMALS,
+    TRANSIT_AMOUNT_PLACES,
+    EDITABLE_STATUSES,
+    LINE_EDITABLE_STATUSES,
+    HEADER_FIELDS,
+    LINE_SOURCE_SHIPMENT,
+    LINE_SOURCE_INVOICE,
+    LINE_SOURCE_RETURN,
+    LINE_SOURCE_ORDER,
+    LINE_SOURCE_ORDER_READONLY,
+    LINE_SOURCE_PLAN,
+    LINE_SOURCE_MANUAL,
+    LINE_SOURCE_SERVICE,
+    LINE_SOURCE_CONSIGNMENT,
+    DOC_FLOW_EDGE_TABLE,
+    LINEAGE_TARGET_BO
+)
+from meta.services.customer_invoice.common import (
+    CustomerInvoiceError,
+    _now,
+    _today,
+    _to_decimal,
+    _round,
+    _round_float,
+    _blank,
+    _date_text,
+    _line_source_kind,
+    _check_line_source_policy,
+    expected_lineage_edges,
+    lineage_violations,
+    _atomic
+)
+
+# 门面对外契约：历史上的 `from meta.services.customer_invoice_service import X`
+# 必须继续可用（常量 / 错误类型 / 模块级 helper 由叶子模块再导出）。
+__all__ = [
+    'HEADER_TABLE',
+    'LINE_TABLE',
+    'SCHEDULE_TABLE',
+    'SHIPMENT_TABLE',
+    'SHIPMENT_LINE_TABLE',
+    'ORDER_TABLE',
+    'ORDER_LINE_TABLE',
+    'ORDER_SCHEDULE_TABLE',
+    'PAYMENT_TERM_TABLE',
+    'PAYMENT_TERM_LINE_TABLE',
+    'TYPE_TABLE',
+    'ALLOCATION_TABLE',
+    'SCOPE_BO',
+    'STATUS_DRAFT',
+    'STATUS_SUBMITTED',
+    'STATUS_POSTED',
+    'STATUS_CANCELLED',
+    'STATUS_REVERSED',
+    'STATUSES',
+    'DOCUMENT_CATEGORY_INVOICE',
+    'DOCUMENT_CATEGORY_CREDIT_MEMO',
+    'DOCUMENT_CATEGORY_DEBIT_MEMO',
+    'DOCUMENT_CATEGORY_CANCELLATION',
+    'DOCUMENT_CATEGORIES',
+    'SOURCE_SHIPMENT',
+    'SOURCE_ORDER',
+    'SOURCE_MANUAL',
+    'SOURCE_PLAN',
+    'SOURCE_SERVICE',
+    'SOURCE_RETURN_SHIPMENT',
+    'SOURCE_CONSIGNMENT_CONSUMPTION',
+    'SOURCE_TRANSFER_ORDER_LINE',
+    'SOURCE_TYPES',
+    'SHIPMENT_BILLABLE_STATUSES',
+    'CONSIGNMENT_TABLE',
+    'CONSIGNMENT_LINE_TABLE',
+    'CONSIGNMENT_BILLABLE_STATUSES',
+    'BILLING_BASES',
+    'BILLING_BASIS_PERCENT',
+    'RED_INVOICE_TYPE_CODE',
+    'DEFAULT_INVOICE_TYPE_CODE',
+    'DEFAULT_LINE_TYPE_CODE',
+    'LINE_CATEGORY_MATERIAL',
+    'LINE_CATEGORY_SERVICE',
+    'LINE_CATEGORY_DISCOUNT',
+    'DOC_FLOW_RULE_ID',
+    'PLAN_DOC_FLOW_RULE_ID',
+    'SERVICE_DOC_FLOW_RULE_ID',
+    'CONSIGNMENT_DOC_FLOW_RULE_ID',
+    'SCHEDULE_BILLING_KIND',
+    'SCHEDULE_BILLABLE_STATUSES',
+    'SCHEDULE_SERVICE_KIND',
+    'SERVICE_CONFIRMABLE_STATUSES',
+    'ORDER_BILLABLE_STATUSES',
+    'PERCENT_TAIL_TOLERANCE',
+    'PLAN_LINE_LOCKED_FIELDS',
+    'CREDIT_DOC_FLOW_RULE_ID',
+    'CREDIT_LINE_LOCKED_FIELDS',
+    'RETURN_DOC_FLOW_RULE_ID',
+    'EPSILON',
+    'DEFAULT_DECIMALS',
+    'TRANSIT_AMOUNT_PLACES',
+    'EDITABLE_STATUSES',
+    'LINE_EDITABLE_STATUSES',
+    'HEADER_FIELDS',
+    'LINE_SOURCE_SHIPMENT',
+    'LINE_SOURCE_INVOICE',
+    'LINE_SOURCE_RETURN',
+    'LINE_SOURCE_ORDER',
+    'LINE_SOURCE_ORDER_READONLY',
+    'LINE_SOURCE_PLAN',
+    'LINE_SOURCE_MANUAL',
+    'LINE_SOURCE_SERVICE',
+    'LINE_SOURCE_CONSIGNMENT',
+    'DOC_FLOW_EDGE_TABLE',
+    'LINEAGE_TARGET_BO',
+    'CustomerInvoiceError',
+    '_now',
+    '_today',
+    '_to_decimal',
+    '_round',
+    '_round_float',
+    '_blank',
+    '_date_text',
+    '_line_source_kind',
+    '_check_line_source_policy',
+    'expected_lineage_edges',
+    'lineage_violations',
+    '_atomic',
+    'CustomerInvoiceService',
+]
 
 logger = logging.getLogger(__name__)
-
-HEADER_TABLE = 'customer_invoices'
-LINE_TABLE = 'customer_invoice_lines'
-SCHEDULE_TABLE = 'customer_invoice_schedules'
-
-SHIPMENT_TABLE = 'shipments'
-SHIPMENT_LINE_TABLE = 'shipment_lines'
-ORDER_TABLE = 'sales_orders'
-ORDER_LINE_TABLE = 'sales_order_lines'
-ORDER_SCHEDULE_TABLE = 'sales_order_schedules'
-PAYMENT_TERM_TABLE = 'payment_terms'
-PAYMENT_TERM_LINE_TABLE = 'payment_term_lines'
-TYPE_TABLE = 'type_definitions'
-ALLOCATION_TABLE = 'payment_allocations'
-SCOPE_BO = 'customer_invoice'
-
-STATUS_DRAFT = 'draft'
-STATUS_SUBMITTED = 'submitted'
-STATUS_POSTED = 'posted'
-STATUS_CANCELLED = 'cancelled'
-STATUS_REVERSED = 'reversed'
-
-STATUSES = (STATUS_DRAFT, STATUS_SUBMITTED, STATUS_POSTED,
-            STATUS_CANCELLED, STATUS_REVERSED)
-
-#: 单据类别（与 Fusion transaction class 对齐；头级派生列，生成后不可改）
-DOCUMENT_CATEGORY_INVOICE = 'invoice'
-DOCUMENT_CATEGORY_CREDIT_MEMO = 'credit_memo'
-DOCUMENT_CATEGORY_DEBIT_MEMO = 'debit_memo'
-DOCUMENT_CATEGORY_CANCELLATION = 'cancellation'
-
-DOCUMENT_CATEGORIES = (
-    DOCUMENT_CATEGORY_INVOICE, DOCUMENT_CATEGORY_CREDIT_MEMO,
-    DOCUMENT_CATEGORY_DEBIT_MEMO, DOCUMENT_CATEGORY_CANCELLATION,
-)
-
-SOURCE_SHIPMENT = 'shipment'
-SOURCE_ORDER = 'sales_order'
-SOURCE_MANUAL = 'manual'
-SOURCE_PLAN = 'billing_schedule'
-SOURCE_SERVICE = 'service_confirmation'
-#: Wave C：退货发货单来源（贷项行的 source_doc_type）
-SOURCE_RETURN_SHIPMENT = 'return_shipment'
-#: 客户寄售消耗行来源（批次 B；spec §8 / §19.4）
-SOURCE_CONSIGNMENT_CONSUMPTION = 'consignment_consumption'
-#: 调拨行禁止作为发票行来源（R4：补货 / 回收只走库存事实）
-SOURCE_TRANSFER_ORDER_LINE = 'transfer_order_line'
-
-SOURCE_TYPES = (SOURCE_SHIPMENT, SOURCE_ORDER, SOURCE_MANUAL,
-                SOURCE_CONSIGNMENT_CONSUMPTION)
-
-#: 发货单允许开票的状态
-SHIPMENT_BILLABLE_STATUSES = ('shipped', 'delivered')
-
-#: 客户寄售消耗单允许开票的状态（批次 B）
-CONSIGNMENT_TABLE = 'customer_consignment_consumptions'
-CONSIGNMENT_LINE_TABLE = 'customer_consignment_consumption_lines'
-CONSIGNMENT_BILLABLE_STATUSES = ('confirmed',)
-
-#: 行）——Wave A 只允许数量/金额
-BILLING_BASES = ('quantity', 'percent', 'amount')
-#: Wave B：计划开票行口径
-BILLING_BASIS_PERCENT = 'percent'
-
-#: 红字发票单据类型 code
-RED_INVOICE_TYPE_CODE = 'SCR'
-DEFAULT_INVOICE_TYPE_CODE = 'SINV'
-DEFAULT_LINE_TYPE_CODE = 'INV_ITEM'
-
-#: 行类型类别（type_definitions.line_category）
-LINE_CATEGORY_MATERIAL = 'material'
-LINE_CATEGORY_SERVICE = 'service'
-LINE_CATEGORY_DISCOUNT = 'discount'
-
-DOC_FLOW_RULE_ID = 'shipment_to_customer_invoice'
-
-#: Wave B：开票计划期次 → 发票行的正向事实边规则（v241 播种）
-PLAN_DOC_FLOW_RULE_ID = 'billing_schedule_to_customer_invoice'
-
-#: TBD-11 A：已兑现服务期次 → 发票行的正向事实边规则（v248 播种）
-SERVICE_DOC_FLOW_RULE_ID = 'service_confirmation_to_invoice_line'
-
-#: 批次 B：客户寄售消耗行 → 发票行的正向事实边规则（v328 播种）
-CONSIGNMENT_DOC_FLOW_RULE_ID = \
-    'consignment_consumption_line_to_customer_invoice_line'
-
-#: Wave B：计划期次开票口径
-SCHEDULE_BILLING_KIND = 'billing'
-SCHEDULE_BILLABLE_STATUSES = ('planned', 'confirmed')
-#: TBD-11 A：服务期次只有「已兑现」才可确认开票
-SCHEDULE_SERVICE_KIND = 'service'
-SERVICE_CONFIRMABLE_STATUSES = ('completed',)
-ORDER_BILLABLE_STATUSES = ('confirmed', 'closed')
-#: 按比例开票时吸收尾差的阈值（计算金额与期次剩余金额之差）
-PERCENT_TAIL_TOLERANCE = Decimal('0.01')
-
-#: Wave B：计划行生成后不可变更的身份字段（换绑期次会写错累计）
-PLAN_LINE_LOCKED_FIELDS = (
-    'schedule_id', 'billing_basis', 'billing_base_amount',
-    'source_doc_type', 'source_line_id',
-)
-
-#: 贷项 / 红字行引用原发票行的反向事实边规则（B7）
-CREDIT_DOC_FLOW_RULE_ID = 'customer_invoice_to_credit_memo'
-
-#: 贷项行身份字段：生成即锁定，更新不得改键（on-account 行要求全空，R-INV-21）
-CREDIT_LINE_LOCKED_FIELDS = (
-    'original_invoice_line_id', 'source_doc_type', 'source_line_id',
-    'shipment_line_id', 'schedule_id', 'order_line_id',
-)
-
-#: Wave C：退货发货行 → 贷项行（v242 播种）
-RETURN_DOC_FLOW_RULE_ID = 'return_shipment_line_to_credit_memo'
-
-#: 金额相等判断容差（单位：元，4 位小数）。仅用于金额比较，
-#: 不得用于比例比较；比例比较请使用 PERCENT_TAIL_TOLERANCE。
-EPSILON = Decimal('0.0001')
-
-#: 金额舍入精度回退值（币种缺失/查询失败时）。唯一真源仍是
-#: currencies.decimal_places，经 meta.core.rounding.round_amount 消费。
-DEFAULT_DECIMALS = 2
-
-#: 金额中间计算保留位数：仅用于过渡精度（避免二次舍入偏 1 个最小单位），
-#: 不是业务精度；落库边界仍按币种精度舍入一次（spec FR-003 规则 3）。
-TRANSIT_AMOUNT_PLACES = 10
-
-#: 比例合计容差（单位：%，2 位小数）。仅用于比例合计/尾差判断，
-#: 不得用于金额比较；金额比较请使用 EPSILON。
-PERCENT_TAIL_TOLERANCE = Decimal('0.01')
-
-#: 可编辑状态
-EDITABLE_STATUSES = (STATUS_DRAFT,)
-LINE_EDITABLE_STATUSES = (STATUS_DRAFT,)
-
-#: 可写入 customer_invoices 的头字段白名单（过滤调用方携带的 lines / 临时键）
-HEADER_FIELDS = (
-    'invoice_no', 'document_type_id', 'document_category', 'direction',
-    'invoice_date', 'posting_date', 'status',
-    'customer_account_id', 'bill_to_account_id', 'payer_account_id',
-    'bill_to_address_text', 'tax_registration_no', 'currency_id',
-    'exchange_rate', 'exchange_rate_type', 'exchange_rate_date',
-    'payment_term_id', 'incoterm_code', 'net_amount', 'tax_amount',
-    'gross_amount', 'org_id', 'sales_org_id', 'project_id',
-    'billing_pricing_mode', 'pricing_date', 'rounding_diff',
-    'header_discount_amount', 'header_surcharge_amount',
-    'reversal_of_invoice_id', 'reversal_reason', 'remark',
-    'created_at', 'updated_at',
-)
-
-
-class CustomerInvoiceError(ValueError):
-    """销售发票守卫拒绝写入。`field_name` / `rule` 供前端定位字段与规则。"""
-
-    def __init__(self, message: str, field_name: str = '', rule: str = ''):
-        super().__init__(message)
-        self.field_name = field_name
-        self.rule = rule
-
-
-def _now() -> str:
-    return datetime.now().strftime('%Y-%m-%d %H:%M:%S')
-
-
-def _today() -> str:
-    return date.today().strftime('%Y-%m-%d')
-
-
-def _to_decimal(value: Any, field_name: str = 'qty') -> Decimal:
-    if value is None or value == '':
-        return Decimal('0')
-    try:
-        return Decimal(str(value))
-    except (InvalidOperation, TypeError, ValueError):
-        raise CustomerInvoiceError('数量/金额必须是数字', field_name=field_name,
-                                   rule='INVOICE_AMOUNT_MISMATCH')
-
-
-def _round(value: Any, places: int = 4) -> Decimal:
-    quantum = Decimal(1).scaleb(-places)
-    return _to_decimal(value).quantize(quantum, rounding=ROUND_HALF_UP)
-
-
-def _round_float(value: Any, places: int = 4) -> float:
-    return float(_round(value, places))
-
-
-def _blank(value: Any) -> bool:
-    return value is None or (isinstance(value, str) and not value.strip())
-
-
-def _date_text(value: Any) -> str:
-    if isinstance(value, datetime):
-        return value.strftime('%Y-%m-%d')
-    if isinstance(value, date):
-        return value.strftime('%Y-%m-%d')
-    return str(value or '')[:10]
-
-
-# ---------------------------------------------------------------- 行来源策略
-# [S8 Wave D FR-8] 取值与 customer_invoice.yaml `line_source_policy` 一致
-LINE_SOURCE_SHIPMENT = 'shipment_line'
-LINE_SOURCE_INVOICE = 'invoice_line'
-LINE_SOURCE_RETURN = 'return_line'
-LINE_SOURCE_ORDER = 'order_line'
-LINE_SOURCE_ORDER_READONLY = 'order_line_readonly'
-LINE_SOURCE_PLAN = 'plan'
-LINE_SOURCE_MANUAL = 'manual'
-#: TBD-11 A：服务确认行（期次 schedule_kind = service）
-LINE_SOURCE_SERVICE = 'service_confirmation'
-#: 批次 B：客户寄售消耗行（customer_invoice.yaml line_source_policy 同值）
-LINE_SOURCE_CONSIGNMENT = 'consignment_consumption_line'
-
-
-def _line_source_kind(line: Dict[str, Any], role: str) -> str:
-    """识别行来源种类（优先级：退货 > 原票行 > 发货行 > 寄售消耗 > 服务确认 > 计划期次 > 订单行 > 手工）。"""
-    source_type = str(line.get('source_doc_type') or '')
-    if source_type == SOURCE_TRANSFER_ORDER_LINE:
-        raise CustomerInvoiceError(
-            '调拨行不能作为销售发票行来源，请先确认客户寄售消耗',
-            field_name='source_doc_type', rule='INVOICE_SOURCE_NOT_BILLABLE')
-    if source_type == SOURCE_RETURN_SHIPMENT:
-        return LINE_SOURCE_RETURN
-    if not _blank(line.get('original_invoice_line_id')):
-        return LINE_SOURCE_INVOICE
-    if not _blank(line.get('shipment_line_id')):
-        return LINE_SOURCE_SHIPMENT
-    if source_type == SOURCE_CONSIGNMENT_CONSUMPTION:
-        return LINE_SOURCE_CONSIGNMENT
-    if source_type == SOURCE_SERVICE:
-        return LINE_SOURCE_SERVICE
-    if not _blank(line.get('schedule_id')) or source_type == SOURCE_PLAN:
-        return LINE_SOURCE_PLAN
-    if not _blank(line.get('order_line_id')) or source_type == SOURCE_ORDER:
-        return (LINE_SOURCE_ORDER_READONLY if role == 'debit_memo'
-                else LINE_SOURCE_ORDER)
-    return LINE_SOURCE_MANUAL
-
-
-def _check_line_source_policy(role: Any, direction: Any,
-                              lines: List[Dict[str, Any]],
-                              policy: Dict[str, List[str]]) -> None:
-    """按头表角色校验行来源组合；声明了策略但缺少角色时默认拒绝（fail-closed）。
-
-    红字镜像行（角色 invoice 且 direction=-1）由内核从原发票行生成，
-    其来源天然是原票行，不适用用户可选的来源策略。
-    """
-    if str(role or '') == 'invoice' and int(direction or 1) < 0:
-        return
-    if not policy:
-        return
-    allowed = policy.get(str(role or ''))
-    if allowed is None:
-        raise CustomerInvoiceError(
-            '单据角色 %s 未声明行来源策略' % role,
-            field_name='document_type_id',
-            rule='INVOICE_LINE_SOURCE_POLICY_VIOLATION')
-    for index, line in enumerate(lines or [], start=1):
-        kind = _line_source_kind(line, str(role or ''))
-        if kind not in allowed:
-            raise CustomerInvoiceError(
-                '第 %d 行来源 %s 不被角色 %s 允许（允许：%s）' % (
-                    index, kind, role, ', '.join(allowed)),
-                field_name='source_doc_type',
-                rule='INVOICE_LINE_SOURCE_POLICY_VIOLATION')
-
-
-# ---------------------------------------------------------------- 血缘诊断
-#: doc_flow 边表（与 doc_flow_schema 同名）
-DOC_FLOW_EDGE_TABLE = 'doc_flow_edges'
-#: 发票行的 doc_flow 目标 BO（attach 模式 target_id = 行 ID）
-LINEAGE_TARGET_BO = 'customer_invoice_line'
-
-
-def expected_lineage_edges(line: Dict[str, Any]) -> List[Dict[str, Any]]:
-    """推导某发票行应存在的血缘边（口径与 `_write_doc_flow_edges` 一致）。
-
-    优先级：原发票行（含退货发货行双写）> 计划期次 > 发货行 > 手工（无边）。
-    """
-    original_line_id = line.get('original_invoice_line_id')
-    if not _blank(original_line_id):
-        edges: List[Dict[str, Any]] = [{
-            'field': 'original_invoice_line_id',
-            'rule_id': CREDIT_DOC_FLOW_RULE_ID,
-            'source_bo': 'customer_invoice_line',
-            'source_id': str(original_line_id),
-        }]
-        if (str(line.get('source_doc_type') or '') == SOURCE_RETURN_SHIPMENT
-                and not _blank(line.get('source_line_id'))):
-            edges.append({
-                'field': 'source_line_id',
-                'rule_id': RETURN_DOC_FLOW_RULE_ID,
-                'source_bo': 'shipment_line',
-                'source_id': str(line.get('source_line_id')),
-            })
-        return edges
-    schedule_id = line.get('schedule_id')
-    if not _blank(schedule_id):
-        is_service = str(line.get('source_doc_type') or '') == SOURCE_SERVICE
-        return [{
-            'field': 'schedule_id',
-            'rule_id': (SERVICE_DOC_FLOW_RULE_ID if is_service
-                        else PLAN_DOC_FLOW_RULE_ID),
-            'source_bo': 'sales_order_schedule',
-            'source_id': str(schedule_id),
-        }]
-    shipment_line_id = line.get('shipment_line_id')
-    if not _blank(shipment_line_id):
-        return [{
-            'field': 'shipment_line_id',
-            'rule_id': DOC_FLOW_RULE_ID,
-            'source_bo': 'shipment_line',
-            'source_id': str(shipment_line_id),
-        }]
-    if (str(line.get('source_doc_type') or '') == SOURCE_CONSIGNMENT_CONSUMPTION
-            and not _blank(line.get('source_line_id'))):
-        return [{
-            'field': 'source_line_id',
-            'rule_id': CONSIGNMENT_DOC_FLOW_RULE_ID,
-            'source_bo': 'customer_consignment_consumption_line',
-            'source_id': str(line.get('source_line_id')),
-        }]
-    return []
-
-
-def lineage_violations(ds, invoice_id: Any) -> List[Dict[str, Any]]:
-    """只读血缘诊断：行来源外键 ⇒ 存在对应 active doc_flow 边（反向不强制）。
-
-    [S8 Wave D FR-9] 仅用于测试 / 诊断查询，不进入过账事务（AC-9.2）；
-    边表缺失或库不可读时返回单条诊断而不抛异常（不阻塞历史数据）。
-    """
-    try:
-        exists = bool(ds.query(
-            "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?",
-            [DOC_FLOW_EDGE_TABLE]))
-    except Exception:  # noqa: BLE001 - 库不可读按缺表处理
-        exists = False
-    if not exists:
-        return [{
-            'line_id': None, 'field': '', 'rule_id': '', 'source_bo': '',
-            'source_id': '', 'reason': 'DOC_FLOW_EDGE_TABLE_MISSING',
-        }]
-
-    lines = ds.query(
-        'SELECT id, original_invoice_line_id, source_doc_type, source_line_id, '
-        'schedule_id, shipment_line_id FROM %s WHERE invoice_id = ? '
-        'ORDER BY line_no, id' % LINE_TABLE, [invoice_id])
-    violations: List[Dict[str, Any]] = []
-    for line in lines:
-        for edge in expected_lineage_edges(line):
-            rows = ds.query(
-                'SELECT id FROM %s WHERE rule_id = ? AND source_bo = ? '
-                'AND source_id = ? AND target_bo = ? AND target_id = ? '
-                "AND status = 'active'" % DOC_FLOW_EDGE_TABLE,
-                [edge['rule_id'], edge['source_bo'], edge['source_id'],
-                 LINEAGE_TARGET_BO, str(line['id'])])
-            if not rows:
-                violations.append(dict(edge, line_id=line['id'],
-                                       reason='DOC_FLOW_EDGE_MISSING'))
-    return violations
-
-
-@contextmanager
-def _atomic(ds):
-    """服务层事务包裹：数据源实现 transaction() 时进入，否则透传。"""
-    txn = getattr(ds, 'transaction', None)
-    if txn is None:
-        yield
-        return
-    with txn():
-        yield
 
 
 class CustomerInvoiceService:
