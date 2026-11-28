@@ -1,0 +1,126 @@
+# meta/services 业务服务索引
+
+> 331 个业务服务模块按域分组。**先在「常见任务直达」找到文件，再 Read 该文件**，不要全局 grep。
+> 所有文件均为 `meta/services/<name>.py`；`core/` 是引擎层，改动业务规则请优先来这里。
+
+## 常见任务直达
+
+| 需求 | 首选文件 |
+|---|---|
+| 销售订单改价 / 折扣 | `sales_order_pricing_service` · `sales_order_header_discount_service` |
+| 采购订单校验 | `purchase_order_guard_service` · `purchase_contract_guard_service` |
+| 库存扣减 / 过账 | `inventory_issue_service` · `inventory_posting_service` |
+| 库存可用量 | `stock_availability_service` · `inventory_reservation_service` |
+| 客户开票 / 收款 | `customer_invoice_service` · `receipt_service` |
+| 供应商发票匹配 | `vendor_invoice_match_service` · `vendor_invoice_amount_service` |
+| 权限判定 | `permission_resolver` · `condition_permission_service` |
+| 数据权限过滤 | `data_permission_filter` · `dimension_scope_engine` |
+| 字段级脱敏 | `field_masking_service` · `field_policy_engine` |
+| Excel 导入 / 导出 | `import_export_service`（门面 87 行，方法见文末拆分索引） · `async_import_service` |
+| 单据编号 / 序列号 | `serial_number_service` · `document_number_service` |
+| 审批任务 | `approval_task_service` · `document_approval_service` |
+| 单据流转 | `doc_flow_service` · `doc_flow_action` |
+| 审计追溯 | `audit_service` · `trace_service` · `change_event_dispatcher` |
+| 客商主数据 | `org_service` · `party_relation_guard_service` |
+| 层级 / 树查询 | `hierarchy_service` · `hierarchy_filter_service` |
+
+## 按域清单
+
+### 单据 / 订单（37）
+`delivery_action_service` `delivery_discrepancy_confirm` `fulfillment_action_registrations` `fulfillment_order_service` `fulfillment_routing_service` `fulfillment_templates` `message_recorder` `purchase_contract_guard_service` `purchase_contract_invoice_action` `purchase_contract_price_action` `purchase_order_fulfillment_service` `purchase_order_guard_service` `requisition_contract_sourcing` `requisition_po_conversion` `sales_contract_guard_service` `sales_order_amount_service` `sales_order_expand_service` `sales_order_fulfillment_service` `sales_order_guard_service` `sales_order_header_discount_apply` `sales_order_header_discount_service` `sales_order_pricing_service` `sales_order_return_actions` `sales_quotation_actions` `sales_quotation_amount_service` `sales_quotation_conversion_service` `sales_quotation_guard_service` `sales_quotation_pricing_service` `shipment_service` `transfer_order_actions` `transfer_order_from_allocation` `transfer_order_guard_service` `transfer_order_service` `transfer_shipment_actions` `transfer_shipment_service` `work_order_execution_service` `work_order_service`
+
+### 财务 / 往来（22）
+`consignment_consumption_actions` `consignment_consumption_service` `consignment_service` `consignment_settlement_actions` `consignment_settlement_service` `currency_rate_guard_service` `customer_consignment_actions` `customer_consignment_service` `customer_invoice_actions` `customer_invoice_service` `invoice_pricing_adapter` `payment_term_guard_service` `payment_term_schedule_service` `receipt_actions` `receipt_guard_service` `receipt_service` `tax_guard_service` `vendor_invoice_actions` `vendor_invoice_amount_service` `vendor_invoice_charge_allocation_service` `vendor_invoice_match_service` `vendor_payment_term_service`
+
+### 权限 / 身份（36）
+`attribute_scope_service` `auth_middleware` `auth_provider` `condition_permission_service` `confirmation_token_service` `data_permission_filter` `data_permission_generator` `data_permission_service` `dim_scope_relationship_includer` `dimension_scope_engine` `management_dimension_engine` `menu_auto_generator` `menu_permission_service` `permission_audit_service` `permission_bundle_service` `permission_cache` `permission_config_loader` `permission_dimension_engine` `permission_migration` `permission_resolver` `permission_service` `permission_set_consistency_audit` `permission_set_service` `permission_sync_service` `token_blacklist_service` `token_service` `token_version_service` `user_authenticate` `user_change_password` `user_get_current` `user_group_service` `user_logout` `user_reset_password` `user_update_profile` `write_scope_auditor` `write_scope_mode`
+
+### 流程 / 规则（31）
+`action_audit` `action_handlers` `action_policy` `billing_plan_actions` `bo_action_registrations` `case_action_policy` `condition_evaluator` `config_rule_guard_service` `configuration_guard_service` `doc_flow_action` `doc_flow_service` `document_type_guard_service` `internal_iso_actions` `item_structure_guard_service` `item_structure_rule_engine` `master_data_merge_actions` `notification_rule_service` `revision_guard` `row_action_availability` `rule_catalog_service` `rule_config_publish_service` `rule_hold_service` `rule_simulate_service` `sales_config_guard_service` `state_rule_meta` `subflow_engine` `subflow_metrics` `type_definition_guard_service` `ui_action_availability` `uom_conversion_guard_service` `visibility_condition_mapper`
+
+### 工单 / 执行（21）
+`approval_task_service` `asset_task_service` `batch_attribute_value_service` `batch_delete` `batch_selection_policy_service` `batch_selection_service` `batch_service` `case_hold_bridge` `case_remediation_task` `draft_batch_save` `notification_task_bridge` `project_task_guard` `related_tasks_service` `task_dependency_service` `task_group_service` `task_participation` `task_stage` `transport_execution_service` `work_definition_sequence_service` `work_definition_service` `work_execution_service`
+
+### 资产 / 库存（20）
+`allocation_apply` `allocation_service` `asset_card_handlers` `asset_lifecycle_actions` `asset_lifecycle_service` `inventory_adjustment_service` `inventory_aging_service` `inventory_count_actions` `inventory_count_service` `inventory_document_sequence` `inventory_guard_service` `inventory_issue_actions` `inventory_issue_from_allocation` `inventory_issue_service` `inventory_posting_service` `inventory_reservation_service` `stock_availability_service` `stock_segment_service` `variant_item_materialize_service` `wave_allocation_service`
+
+### 客商主数据（19）
+`customer_sales_org_guard_service` `customer_sales_org_service` `org_admin_scope_service` `org_context_resolver` `org_function_service` `org_party_mirror_service` `org_scope_service` `org_service` `party_address_service` `party_relation_guard_service` `party_scope_service` `salesperson_service` `supplier_award_service` `supplier_compare_service` `supplier_negotiation_action` `supplier_negotiation_service` `supplier_response_service` `supplier_sourcing_import_service` `territory_guard_service`
+
+### 元模型 / 配置（20）
+`attribute_impact_service` `attribute_lint_service` `attribute_promotion_service` `attribute_value_service` `config_driven_hierarchy_filter` `configuration_match_service` `configuration_price_service` `enum_type_crud` `field_masking_service` `field_policy_engine` `field_policy_validation` `hierarchy_filter_service` `hierarchy_path_service` `hierarchy_service` `hierarchy_validation_service` `item_structure_config_service` `meta_impact_service` `preview_service` `project_overview_service` `view_config_service`
+
+### 审计 / 日志（21）
+`activity_timeline_service` `amount_trace_service` `async_audit_writer` `audit_hash_chain` `audit_interceptor` `audit_retry` `audit_retry_worker` `audit_service` `change_event_archive` `change_event_dispatcher` `change_event_worker` `change_notification_service` `change_request_decision` `change_request_service` `demand_trace_service` `engineering_change_service` `log_filter_service` `structured_logger` `trace_graph_service` `trace_link_service` `trace_service`
+
+### 导入导出（14）
+`async_import_service` `audit_export` `excel_design_system` `import_export_service`（门面 87 行，方法见文末拆分索引） `import_export_types` `import_staging_service` `notification_template_service` `print_capability` `print_renderer` `print_repository` `print_service` `print_template_service` `subflow_template_store` `wave_template_service`
+
+### 查询 / 检索（8）
+`assoc_query_service` `association_service` `filter_service` `function_subscription_list` `list_service` `query_models` `query_service` `subscription_filter_service`
+
+### 编号 / 序列（2）
+`document_number_service` `serial_number_service`
+
+### 通用 / 其他（80）
+其余为通用能力与低频服务（如 `attachment_service` `notification_inbox_service` `webhook_service` `i18n_service` `cache_monitor` `rate_limiter` `revision_service` 等），完整清单：
+
+```
+address_derive_service amount_recalc_service approval_policy_admin_service attachment_service
+attachment_storage billing_plan_service bo_pick_service business_key_service cache_monitor
+cascade_service case_intake case_overdue_scanner case_service chain_owner_resolver
+commitment_handlers commitment_policies commitment_service compliance_reporter computation_service
+consistency_service control_parameter_service date_format_service default_resolvers deletion_service
+demand_entry_service display_name_service document_approval_decision document_approval_service
+document_invariants document_profile_service employee_service external_rate_source_stub
+function_aggregate function_value_help_resolve handling_unit_service i18n_service index_generator
+integration_connection_service integration_credential_service internal_iso_match_service
+internal_iso_pairing_service internal_iso_return_service internal_trade_policy item_structure_explode_service
+item_structure_select_service labor_service line_type_service manage_service notification_inbox_service
+object_identity_service object_ref_resolver object_relations_service operation_status_projection
+owner_transfer_service pricing_determination_service pricing_service process_instruction_service
+production_reporting_service project_structure_baseline_service purchase_pricing_service
+quality_case_executors quality_decision quality_gate_service quality_inspection_service quality_rollup
+rate_limiter resource_inheritance_engine resource_matching_service reverse_consumption reverse_policy_service
+revision_service row_markers_service sourcing_service stage_indicator_service status_reducers
+subscription_create transport_appointment_service uom_quantity_service webhook_service websocket_manager
+```
+
+## 使用提示
+
+- 本索引只覆盖 `services/`；引擎机制在 `meta/core/`，路由在 `meta/api/`。
+- 文件内若出现 `_service` 后缀，即为可直接调用的业务服务类/函数集合，通常入口函数在文件末尾或 `class *Service`。
+- 修改某业务前，先 `grep` 该域关键词收窄到 3 个以内文件，再逐个 Read。
+
+## import_export_service 拆分索引（P1-③，2026-11-28）
+
+> 门面 `import_export_service.py` 仅 87 行：模块常量、`FieldSetUnknownError`、22 个 Mixin 继承、`__init__`。
+> 120 个方法全部分布在 `meta/services/import_export/` 下。**改哪个能力就直接读对应文件，不要读门面。**
+> 对外契约（`__all__`）：`ImportExportService` `FieldSetUnknownError` `ImportExportConfig` `ExportResult` `ImportPreview` `ImportResult` `get_type_order` `PARENT_FK_COMMENT` `READONLY_SYSTEM_COMMENT` `_make_header_comment`，均可继续从 `import_export_service` 导入。
+
+| Mixin 文件（`meta/services/import_export/`） | 类 | 方法 |
+|---|---|---|
+| `lookup_mixin.py` | `ImportLookupMixin` | `_get_business_key_fields` `_find_existing_record` `_find_by_conflict_values` `_find_by_unique_index` `_force_cascade_delete` `_get_table_name_for_object` `_delete_record` `_update_record` `_upsert_record` `_record_exists` `_find_by_id` `_find_by_key` `_find_by_composite_key` `_read_meta_sheet` `_resolve_version_id` |
+| `sheet_writer_mixin.py` | `SheetWriterMixin` | `_classify_field` `_write_child_sheet` `_apply_classification_fill` `_build_bo_display_maps` `_write_meta_sheet_header` `_write_tenant_header_row` `_write_meta_sheet_operations` `_finalize_meta_sheet` `_create_operation_mode_dv` `_build_enum_dv_values` |
+| `export_headers_mixin.py` | `ExportHeadersMixin` | `_get_export_headers_with_editable` `_build_parent_fk_columns` `_query_parent_fk_value_maps` `_get_export_headers` `_is_field_editable` `_build_default_exclude_fields` `_object_has_field` `_should_export_field` `_get_hierarchy_field_names` `_get_parent_key_headers` `_header_to_field_id` |
+| `export_hierarchy_mixin.py` | `ExportHierarchyMixin` | `_compute_list_computed_fields_for_export` `_compute_hierarchy_scope_for_export` `_ensure_hierarchy_scope_computed` `_get_cascade_object_types` `_get_parent_object_types` `_get_child_object_types` `_sort_by_hierarchy` `_enrich_export_filters` |
+| `export_association_mixin.py` | `ExportAssociationMixin` | `_query_association_with_hierarchy_filters` `_query_association_by_id` `_query_association_by_level` `_find_filter_level_config` `_query_association_by_version` `_is_association_type` `_ensure_association_types_in_order` `_get_export_limit` `_build_type_labels` `_build_full_data_sheets` `_get_association_bound_types` |
+| `hierarchy_enrichment_mixin.py` | `HierarchyEnrichmentMixin` | `_inject_hierarchy_info` `_get_table_columns_set` `_build_enrichment_cache` `_build_hierarchy_join_sql` `_enrich_annotation_target` `_build_hierarchy_path` |
+| `import_sheet_mixin.py` | `ImportSheetMixin` | `_parse_enum_display_to_code` `_parse_bo_cell_value` `_resolve_bo_lookup` `_get_enum_value_info` `_preload_references` `_find_from_index` `_import_sheet` |
+| `import_validation_mixin.py` | `ImportValidationMixin` | `_sheet_name_to_object_type` `_validate_sheets` `_validate_enum_value` |
+| `import_cascade_mixin.py` | `ImportCascadeMixin` | `import_cascade` |
+| `import_record_prep_mixin.py` | `ImportRecordPrepMixin` | `_get_key_template_user_editable` `_get_key_template_info` `_localize_key_template_pattern` `_auto_generate_code_from_key_template` `_filter_import_record` `_is_business_key` |
+| `permission_filter_mixin.py` | `PermissionFilterMixin` | `_build_permission_filter` `_dim_scope_conds_to_sql` |
+| `export_query_mixin.py` | `ExportQueryMixin` | `_query_with_hierarchy` `_normalize_scalar_id` `_get_product_version_info` `_get_product_version_codes` `_collect_child_object_types` `_query_child_object` |
+| `annotation_query_mixin.py` | `AnnotationQueryMixin` | `_query_annotations_impl` `_query_annotations` `_get_parent_record` |
+| `export_entity_enrich_mixin.py` | `ExportEntityEnrichMixin` | `_add_hierarchy_fields` `_add_hierarchy_ids` `_add_hierarchy_names` `_enrich_relationship_record` `_enrich_association_record` `_get_bo_by_id` `_get_entity_with_hierarchy` |
+| `import_value_convert_mixin.py` | `ImportValueConvertMixin` | `_get_enum_value_map_from_value_help` `_get_enum_type_id_from_value_help` `_get_bo_display_map_from_value_help` `_convert_value` |
+| `import_row_kernel_mixin.py` | `ImportRowKernelMixin` | `import_rows` |
+| `import_field_map_mixin.py` | `ImportFieldMapMixin` | `_auto_map_fields` |
+| `export_template_mixin.py` | `ExportTemplateMixin` | `export_template` |
+| `export_selected_types_mixin.py` | `ExportSelectedTypesMixin` | `export_selected_types` |
+| `export_cascade_mixin.py` | `ExportCascadeMixin` | `export_cascade` |
+| `export_support_mixin.py` | `ExportSupportMixin` | `export_to_excel` `_resolve_field_set` `_is_all_sheets_all_delete` `_build_export_filename` `_resolve_cascade_prefix` `_resolve_object_names` `_get_value_help` `_iter_parent_chain` `_parse_operation_mode_from_label` `_query_direct_fk_child` |
+| `service_support_mixin.py` | `ServiceSupportMixin` | `_get_current_trace_id` `_record_import_error_messages` `import_from_excel` `_get_import_config` `_extract_record_id` |
+
+**入口方法**：导出 `export_selected_types`（主）/ `export_template` / `export_cascade` / `export_to_excel`（已废弃）；导入 `import_from_excel`（主）/ `import_cascade` / `import_rows`。
