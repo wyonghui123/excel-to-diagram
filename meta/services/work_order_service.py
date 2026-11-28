@@ -70,6 +70,7 @@ from meta.core.asset_rule_params import (
     PARAM_OVER_ISSUE_TOLERANCE_PCT,
     PARAM_RELEASE_MIN_OPERATIONS,
     PARAM_REQUIRE_SPARE_RESERVATION,
+    typed_default,
 )
 from meta.core.coercion import as_float, now_str
 from meta.core.parameter_reader import read_parameter
@@ -224,11 +225,11 @@ SLA_RULE_AMBIGUOUS = 'SLA_RULE_AMBIGUOUS'
 CONTROL_PARAM_RELEASE_MIN_OPERATIONS = PARAM_RELEASE_MIN_OPERATIONS
 CONTROL_PARAM_OVER_ISSUE_TOLERANCE = PARAM_OVER_ISSUE_TOLERANCE_PCT
 CONTROL_PARAM_OVER_ISSUE_APPROVAL_REQUIRED = PARAM_OVER_ISSUE_APPROVAL_REQUIRED
-DEFAULT_OVER_ISSUE_TOLERANCE_PCT = 0.0
+DEFAULT_OVER_ISSUE_TOLERANCE_PCT = typed_default(PARAM_OVER_ISSUE_TOLERANCE_PCT)
 #: 批次 6 预算参数码
 CONTROL_PARAM_BUDGET_CONTROL_MODE = PARAM_BUDGET_CONTROL_MODE
 CONTROL_PARAM_BUDGET_OVERRUN_TOLERANCE = PARAM_BUDGET_OVERRUN_TOLERANCE_PCT
-DEFAULT_BUDGET_CONTROL_MODE = BUDGET_MODE_OFF
+DEFAULT_BUDGET_CONTROL_MODE = typed_default(PARAM_BUDGET_CONTROL_MODE)
 
 #: G15 G5：工单发布后项目归属锁定
 STATUS_RELEASED = 'released'
@@ -1140,8 +1141,10 @@ class WorkOrderService:
                         parameter_code=PARAM_BUDGET_CONTROL_MODE,
                         parameter_value=mode, message='预算门禁未启用')
             return
+        default_tolerance = typed_default(PARAM_BUDGET_OVERRUN_TOLERANCE_PCT)
         tolerance = _num(self._rule_parameter_with_dims(
-            CONTROL_PARAM_BUDGET_OVERRUN_TOLERANCE, 0.0, dims)) or 0.0
+            CONTROL_PARAM_BUDGET_OVERRUN_TOLERANCE, default_tolerance,
+            dims)) or default_tolerance
         limit_info = self._budget_limit(work_order_id, amount)
         if limit_info is None:
             self._trace(trace_id, rule_key, 'skip', object_id=work_order_id,
@@ -1589,9 +1592,10 @@ class WorkOrderService:
     def _assert_release_ready(self, work_order: Dict[str, Any],
                               trace_id: Any = None) -> None:
         """G1：释放前工序数必须达标（阈值 asset.release.min_operations）。"""
+        default_min_ops = typed_default(PARAM_RELEASE_MIN_OPERATIONS)
         min_ops = _as_int(self._rule_parameter_with_dims(
-            CONTROL_PARAM_RELEASE_MIN_OPERATIONS, 1,
-            self._dims_for_work_order(work_order)), 1)
+            CONTROL_PARAM_RELEASE_MIN_OPERATIONS, default_min_ops,
+            self._dims_for_work_order(work_order)), default_min_ops)
         count = self._release_operation_count(work_order.get('id'))
         rule_key = control_parameter_key(PARAM_RELEASE_MIN_OPERATIONS)
         if min_ops > 0 and count < min_ops:
@@ -1711,7 +1715,8 @@ class WorkOrderService:
         rule_key = control_parameter_key(PARAM_FAILURE_CODE_ENFORCED)
         object_id = work_order.get('id')
         enforced = _as_bool(self._rule_parameter_with_dims(
-            PARAM_FAILURE_CODE_ENFORCED, False,
+            PARAM_FAILURE_CODE_ENFORCED,
+            typed_default(PARAM_FAILURE_CODE_ENFORCED),
             self._dims_for_work_order(work_order)))
         if not enforced:
             self._trace(trace_id, rule_key, 'skip', object_id=object_id,
@@ -1875,9 +1880,10 @@ class WorkOrderService:
             item_id = _as_int(component.get('component_item_id'), 0)
             dims = {'org_id': org_ids.get(cid) or fallback_org or None,
                     'item_group_id': item_groups.get(item_id)}
+            default_spare_mode = typed_default(PARAM_REQUIRE_SPARE_RESERVATION)
             mode = str(self._rule_parameter_with_dims(
-                PARAM_REQUIRE_SPARE_RESERVATION, SPARE_STATUS_OFF, dims)
-                or SPARE_STATUS_OFF).strip().lower()
+                PARAM_REQUIRE_SPARE_RESERVATION, default_spare_mode, dims)
+                or default_spare_mode).strip().lower()
             if mode not in (SPARE_STATUS_WARN, SPARE_STATUS_BLOCK):
                 continue
             shortages.append({'component_id': cid, 'item_id': item_id,
@@ -2074,8 +2080,10 @@ class WorkOrderService:
                         message='存在有效工作许可')
             return None
         bypass = _as_bool(self._rule_parameter_with_dims(
-            PARAM_ALLOW_PERMIT_BYPASS, False,
-            self._dims_for_work_order(work_order)), False)
+            PARAM_ALLOW_PERMIT_BYPASS,
+            typed_default(PARAM_ALLOW_PERMIT_BYPASS),
+            self._dims_for_work_order(work_order)),
+            typed_default(PARAM_ALLOW_PERMIT_BYPASS))
         override = '' if _blank(override_reason) else str(override_reason).strip()
         if bypass and override:
             self._trace(trace_id, rule_key, 'override', object_id=object_id,

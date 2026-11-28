@@ -54,7 +54,7 @@ from meta.core.asset_rule_codes import (
     FAILURE_CODE_ENUM_TYPE,
     RULES,
 )
-from meta.core.asset_rule_params import PARAM_CLOSE_EVIDENCE_MIN
+from meta.core.asset_rule_params import PARAM_CLOSE_EVIDENCE_MIN, typed_default
 from meta.core.case_kernel.config import (
     SEVERITIES,
     CaseConfigError,
@@ -130,7 +130,7 @@ VERIFICATION_EXECUTOR_KEY = '*:effectiveness_verify'
 
 #: G3 关闭最少证据数（参数码唯一真源：meta/core/asset_rule_params.py）
 CONTROL_PARAM_CLOSE_EVIDENCE_MIN = PARAM_CLOSE_EVIDENCE_MIN
-DEFAULT_CLOSE_EVIDENCE_MIN = 1
+DEFAULT_CLOSE_EVIDENCE_MIN = typed_default(PARAM_CLOSE_EVIDENCE_MIN)
 
 
 class CaseError(Exception):
