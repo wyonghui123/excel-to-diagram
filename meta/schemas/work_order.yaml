@@ -270,6 +270,11 @@ fields:
         label: 手工备货（MTS）
         color: warning
         category: active
+      # ---- 工序委外返工（spec-outsourcing-operation-2026-11-28 §3.9，P3）----
+      - value: rework
+        label: 返工
+        color: danger
+        category: active
     semantics:
       meaning: 生产需求来源类型
       filterable: true

@@ -5,7 +5,7 @@
 #   ① 余额是 inventory_transactions 的投影，不是独立真相；可随时重建。
 #   ② 唯一键 = (org_id, location_id, item_id, batch_id, stock_status,
 #      stock_segment_type, project_id, project_task_id, sales_order_line_id,
-#      owner_party_id)；空伙伴列用 0 哨兵，保证 SQLite 唯一约束可用。
+#      owner_party_id, custodian_party_id)；空伙伴列用 0 哨兵，保证 SQLite 唯一约束可用。
 #   ③ qty_reserved 是 inventory_reservations 的投影，由预留服务回写。
 #   ④ 在途量不落本表：由调拨单行 qty_shipped - qty_received 派生。
 #   ⑤ 只读对象：无 create / update / delete 权限与入口。
@@ -193,6 +193,10 @@ fields:
       - value: customer_owned
         label: 客户所有
         color: secondary
+      # ---- 工序委外（spec-outsourcing-operation-2026-11-28 §3.5）----
+      - value: supplier_custody
+        label: 供应商保管
+        color: danger
     semantics:
       meaning: 库存段类型
       filterable: true
@@ -255,6 +259,22 @@ fields:
         target_type: party
         display_field: name
 
+  # ---- 工序委外（spec-outsourcing-operation-2026-11-28 §3.5）----
+  #   与 inventory_transaction 同口径：保管责任方，不参与成本归属（SS8）。
+  - id: custodian_party_id
+    name: 保管方
+    type: integer
+    db_column: custodian_party_id
+    required: true
+    default: 0
+    description: 保管方（物料实物所在处的责任方）；0 = 本组织自管
+    semantics:
+      meaning: 保管方引用
+      display:
+        type: association
+        target_type: party
+        display_field: name
+
   - id: first_received_date
     name: 最早入库日期
     type: date
@@ -282,12 +302,15 @@ fields:
 indexes:
   - fields: [org_id, location_id, item_id, batch_id, stock_status,
              stock_segment_type, project_id, project_task_id,
-             sales_order_line_id, owner_party_id]
+             sales_order_line_id, owner_party_id, custodian_party_id]
     unique: true
     name: uq_inv_balance_segment
-    description: 余额唯一键（含库存段）
+    description: 余额唯一键（含库存段与保管方；同库位同物料不同保管方须可区分）
   - fields: [org_id, item_id, stock_status]
     name: idx_inv_balance_org_item
+  - fields: [stock_segment_type, custodian_party_id]
+    name: idx_inv_balance_custodian
+    description: 供应商处余额查询（spec-outsourcing-operation-2026-11-28 §16.2）
 
 relations:
   - id: inventory_balance_to_org

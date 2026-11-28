@@ -160,11 +160,11 @@ CREATE INDEX IF NOT EXISTS ix_issue_line_head
     ON inventory_issue_lines (inventory_issue_id);
 
 -- snapshot 不导出索引：余额 UPSERT 的 ON CONFLICT 目标需要同名唯一索引
--- （与 v205 迁移的 uq_inv_balance_segment 列集/顺序一致）
+-- （与 v395 迁移的 uq_inv_balance_segment 列集/顺序一致，含保管方维度）
 CREATE UNIQUE INDEX IF NOT EXISTS uq_inv_balance_segment_test
     ON inventory_balances (org_id, location_id, item_id, batch_id,
     stock_status, stock_segment_type, project_id, project_task_id,
-    sales_order_line_id, owner_party_id);
+    sales_order_line_id, owner_party_id, custodian_party_id);
 """ 
 
 ORG_ID = 10

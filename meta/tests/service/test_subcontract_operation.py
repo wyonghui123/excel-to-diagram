@@ -1,0 +1,293 @@
+# -*- coding: utf-8 -*-
+"""工序委外事务层（spec v1.3 §17）服务测试。
+
+种子数据集中在 meta/tests/shared/subcontract_fixtures.py；本文件只用 SELECT。
+"""
+
+import json
+
+import pytest
+
+from meta.services.stock_segment_service import (
+    SEGMENT_OWNED, SEGMENT_SUPPLIER_CUSTODY,
+)
+from meta.services.subcontract_service import SubcontractError, SubcontractService
+from meta.tests.shared.subcontract_fixtures import (
+    COMPONENT_ID, COMPONENT_ITEM_ID, OPERATION_ID, PLANT_LOCATION_ID, PO_ID,
+    SERVICE_ITEM_ID, SUPPLIER_ID, SUPPLIER_LOCATION_ID, build, seed_invoice_line,
+    seed_pricing, seed_task,
+)
+
+
+def _service(ds):
+    return SubcontractService(ds)
+
+
+def _balance(ds, location_id, segment, custodian=0):
+    rows = ds.query(
+        'SELECT qty_on_hand FROM inventory_balances WHERE location_id = ? '
+        'AND item_id = ? AND COALESCE(batch_id, 0) = 0 '
+        "AND stock_status = 'unrestricted' AND stock_segment_type = ? "
+        'AND custodian_party_id = ?',
+        [location_id, COMPONENT_ITEM_ID, segment, custodian])
+    return rows[0]['qty_on_hand'] if rows else 0.0
+
+
+def _component(ds):
+    return ds.find_by_id('work_order_components', COMPONENT_ID)
+
+
+def _operation(ds):
+    return ds.find_by_id('work_order_operations', OPERATION_ID)
+
+
+def _tx_by_code(ds, code):
+    return ds.query(
+        'SELECT t.* FROM inventory_transactions t '
+        'JOIN inventory_transaction_types ty ON ty.id = t.transaction_type_id '
+        'WHERE ty.code = ? ORDER BY t.id', [code])
+
+
+def _tx_count(ds):
+    rows = ds.query('SELECT COUNT(*) AS cnt FROM inventory_transactions')
+    return rows[0]['cnt']
+
+
+# ----------------------------------------------------------------------
+# 发料
+# ----------------------------------------------------------------------
+def test_issue_posts_paired_entries_and_projection():
+    conn, ds = build()
+    try:
+        result = _service(ds).issue_materials(
+            OPERATION_ID, [{'component_id': COMPONENT_ID, 'qty': 20}])
+
+        assert len(result['transactions']) == 2
+        assert _balance(ds, PLANT_LOCATION_ID, SEGMENT_OWNED) == pytest.approx(80)
+        assert _balance(ds, SUPPLIER_LOCATION_ID, SEGMENT_SUPPLIER_CUSTODY,
+                        SUPPLIER_ID) == pytest.approx(20)
+        assert len(_tx_by_code(ds, 'ISSUE_TO_SUBCONTRACTOR')) == 1
+        assert len(_tx_by_code(ds, 'RCV_TO')) == 1
+        assert _component(ds)['qty_issued'] == pytest.approx(20)
+        assert _operation(ds)['qty_sent'] == pytest.approx(20)
+    finally:
+        conn.close()
+
+
+def test_issue_over_limit_requires_task():
+    conn, ds = build()
+    try:
+        with pytest.raises(SubcontractError) as exc:
+            _service(ds).issue_materials(
+                OPERATION_ID, [{'component_id': COMPONENT_ID, 'qty': 21}])
+        assert exc.value.rule == 'OS_ISSUE_OVER_LIMIT'
+        assert _tx_count(ds) == 0
+        assert _balance(ds, PLANT_LOCATION_ID, SEGMENT_OWNED) == pytest.approx(100)
+        assert _operation(ds)['qty_sent'] == pytest.approx(0)
+    finally:
+        conn.close()
+
+
+def test_issue_over_limit_allowed_with_tolerance_and_task():
+    conn, ds = build(over_issue_tolerance_pct='10')
+    try:
+        task_id = seed_task(ds)
+        svc = _service(ds)
+        result = svc.issue_materials(
+            OPERATION_ID,
+            [{'component_id': COMPONENT_ID, 'qty': 21,
+              'over_issue_task_id': task_id}])
+        assert result['issue_id']
+        assert _balance(ds, PLANT_LOCATION_ID, SEGMENT_OWNED) == pytest.approx(79)
+        assert _operation(ds)['qty_sent'] == pytest.approx(21)
+    finally:
+        conn.close()
+
+
+def test_issue_insufficient_stock_rolls_back():
+    conn, ds = build(seed_stock=5.0)
+    try:
+        with pytest.raises(SubcontractError) as exc:
+            _service(ds).issue_materials(
+                OPERATION_ID, [{'component_id': COMPONENT_ID, 'qty': 20}])
+        assert exc.value.rule == 'OS_CUSTODY_NEGATIVE'
+        assert _tx_count(ds) == 0
+        assert _balance(ds, PLANT_LOCATION_ID, SEGMENT_OWNED) == pytest.approx(5)
+        assert _balance(ds, SUPPLIER_LOCATION_ID, SEGMENT_SUPPLIER_CUSTODY,
+                        SUPPLIER_ID) == pytest.approx(0)
+    finally:
+        conn.close()
+
+
+def test_supplier_location_must_be_supplier_site():
+    conn, ds = build(supplier_location_type='warehouse')
+    try:
+        with pytest.raises(SubcontractError) as exc:
+            _service(ds).issue_materials(
+                OPERATION_ID, [{'component_id': COMPONENT_ID, 'qty': 1}])
+        assert exc.value.rule == 'OS_ISSUE_LOCATION_INVALID'
+    finally:
+        conn.close()
+
+
+# ----------------------------------------------------------------------
+# 收货回冲 / 报废
+# ----------------------------------------------------------------------
+def test_receive_consumes_materials():
+    conn, ds = build()
+    try:
+        svc = _service(ds)
+        svc.issue_materials(OPERATION_ID, [{'component_id': COMPONENT_ID,
+                                            'qty': 20}])
+        result = svc.receive_and_consume(
+            [{'work_order_operation_id': OPERATION_ID, 'qty_received': 4}])
+
+        assert result['lines'][0]['qty_good'] == pytest.approx(4)
+        assert result['lines'][0]['consumed'][0]['qty'] == pytest.approx(8)
+        assert _balance(ds, SUPPLIER_LOCATION_ID, SEGMENT_SUPPLIER_CUSTODY,
+                        SUPPLIER_ID) == pytest.approx(12)
+        assert len(_tx_by_code(ds, 'CONSUME')) == 1
+        assert _component(ds)['qty_consumed'] == pytest.approx(8)
+    finally:
+        conn.close()
+
+
+def test_receive_scrap_posts_scrap_entry():
+    conn, ds = build()
+    try:
+        svc = _service(ds)
+        svc.issue_materials(OPERATION_ID, [{'component_id': COMPONENT_ID,
+                                            'qty': 20}])
+        svc.receive_and_consume([{
+            'work_order_operation_id': OPERATION_ID, 'qty_received': 4,
+            'qty_rejected': 1, 'rejection_disposition': 'scrap'}])
+
+        assert _balance(ds, SUPPLIER_LOCATION_ID, SEGMENT_SUPPLIER_CUSTODY,
+                        SUPPLIER_ID) == pytest.approx(12)
+        assert len(_tx_by_code(ds, 'CONSUME')) == 1
+        scrap = _tx_by_code(ds, 'SCRAP_AT_SUPPLIER')
+        assert len(scrap) == 1
+        assert scrap[0]['qty'] == pytest.approx(2)
+        assert _component(ds)['qty_consumed'] == pytest.approx(6)
+    finally:
+        conn.close()
+
+
+# ----------------------------------------------------------------------
+# 退料
+# ----------------------------------------------------------------------
+def test_return_moves_materials_back_to_plant():
+    conn, ds = build()
+    try:
+        svc = _service(ds)
+        svc.issue_materials(OPERATION_ID, [{'component_id': COMPONENT_ID,
+                                            'qty': 20}])
+        svc.return_materials(OPERATION_ID,
+                             [{'component_id': COMPONENT_ID, 'qty': 6}])
+
+        assert _balance(ds, PLANT_LOCATION_ID, SEGMENT_OWNED) == pytest.approx(86)
+        assert _balance(ds, SUPPLIER_LOCATION_ID, SEGMENT_SUPPLIER_CUSTODY,
+                        SUPPLIER_ID) == pytest.approx(14)
+        assert _component(ds)['qty_returned'] == pytest.approx(6)
+        assert len(_tx_by_code(ds, 'RETURN_FROM_SUBCONTRACTOR')) == 1
+    finally:
+        conn.close()
+
+
+def test_return_exceeding_custody_balance_rejected():
+    conn, ds = build()
+    try:
+        svc = _service(ds)
+        svc.issue_materials(OPERATION_ID, [{'component_id': COMPONENT_ID,
+                                           'qty': 20}])
+        with pytest.raises(SubcontractError) as exc:
+            svc.return_materials(OPERATION_ID,
+                                 [{'component_id': COMPONENT_ID, 'qty': 21}])
+        assert exc.value.rule == 'OS_RETURN_EXCEEDS_BALANCE'
+        assert _balance(ds, SUPPLIER_LOCATION_ID, SEGMENT_SUPPLIER_CUSTODY,
+                        SUPPLIER_ID) == pytest.approx(20)
+    finally:
+        conn.close()
+
+
+# ----------------------------------------------------------------------
+# 冲销
+# ----------------------------------------------------------------------
+def test_reverse_issue_restores_balances_and_projection():
+    conn, ds = build()
+    try:
+        svc = _service(ds)
+        svc.issue_materials(OPERATION_ID, [{'component_id': COMPONENT_ID,
+                                            'qty': 20}])
+        base = _tx_by_code(ds, 'ISSUE_TO_SUBCONTRACTOR')[0]
+        result = svc.reverse_transaction(base['id'])
+
+        assert len(result['targets']) == 2
+        assert len(result['reversed']) == 2
+        assert _balance(ds, PLANT_LOCATION_ID, SEGMENT_OWNED) == pytest.approx(100)
+        assert _balance(ds, SUPPLIER_LOCATION_ID, SEGMENT_SUPPLIER_CUSTODY,
+                        SUPPLIER_ID) == pytest.approx(0)
+        assert _operation(ds)['qty_sent'] == pytest.approx(0)
+    finally:
+        conn.close()
+
+
+def test_reverse_consumption_cascades_to_custody():
+    conn, ds = build()
+    try:
+        svc = _service(ds)
+        svc.issue_materials(OPERATION_ID, [{'component_id': COMPONENT_ID,
+                                            'qty': 20}])
+        svc.receive_and_consume(
+            [{'work_order_operation_id': OPERATION_ID, 'qty_received': 4}])
+        consume = _tx_by_code(ds, 'CONSUME')[0]
+        result = svc.reverse_transaction(consume['id'])
+
+        assert len(result['targets']) == 1
+        assert _balance(ds, SUPPLIER_LOCATION_ID, SEGMENT_SUPPLIER_CUSTODY,
+                        SUPPLIER_ID) == pytest.approx(20)
+        assert _component(ds)['qty_consumed'] == pytest.approx(0)
+    finally:
+        conn.close()
+
+
+def test_reverse_blocked_when_invoiced():
+    conn, ds = build()
+    try:
+        svc = _service(ds)
+        svc.issue_materials(OPERATION_ID, [{'component_id': COMPONENT_ID,
+                                            'qty': 20}])
+        receipt = svc.receive_and_consume(
+            [{'work_order_operation_id': OPERATION_ID, 'qty_received': 4}])
+        seed_invoice_line(ds, receipt['lines'][0]['delivery_line_id'])
+        consume = _tx_by_code(ds, 'CONSUME')[0]
+
+        with pytest.raises(SubcontractError) as exc:
+            svc.reverse_transaction(consume['id'])
+        assert exc.value.rule == 'OS_INVOICE_LINKED'
+        assert _tx_count(ds) == 3
+    finally:
+        conn.close()
+
+
+# ----------------------------------------------------------------------
+# PO 行取价快照
+# ----------------------------------------------------------------------
+def test_create_po_line_snapshots_rate_price():
+    conn, ds = build(seed_po_line=False)
+    try:
+        ids = seed_pricing(ds)
+        result = _service(ds).create_po_line(
+            PO_ID, OPERATION_ID, SERVICE_ITEM_ID, qty=10)
+
+        assert result['price_source'] == 'rate_table'
+        assert result['unit_price'] == pytest.approx(8.5)
+        line = ds.find_by_id('purchase_order_lines', result['po_line_id'])
+        trace = json.loads(line['price_trace'])
+        assert trace['rate_record_id'] == ids['good_id']
+        assert line['line_no'] == '10'
+        assert line['status'] == 'open'
+        assert line['subcontract_scope'] == 'operation'
+        assert _operation(ds)['qty_subcontracted'] == pytest.approx(10)
+    finally:
+        conn.close()

@@ -159,6 +159,10 @@ fields:
       - value: bin
         label: 库位
         color: info
+      # ---- 工序委外（spec-outsourcing-operation-2026-11-28 §15.2）----
+      - value: supplier_site
+        label: 供应商地点
+        color: danger
     semantics:
       meaning: 位置在树中的类型（决定父节点合法性）
       filterable: true
@@ -252,6 +256,52 @@ fields:
       widget: select
       relation: org
       multiple: false
+      clearable: true
+
+  # ---- 工序委外（spec-outsourcing-operation-2026-11-28 §15.2）----
+  # 供应商地点：主数据归属，仅 location_type='supplier_site' 时填写。
+  # 与库存事实 custodian_party_id 不同步回写（SS8），发料/收货前校验一致。
+  - id: party_id
+    name: 归属供应商
+    type: integer
+    db_column: party_id
+    nullable: true
+    description: 地点归属伙伴（供应商地点专用；空 = 本组织自有地点）
+    semantics:
+      meaning: 归属供应商引用
+      display:
+        type: association
+        target_type: party
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: party_archive
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+        value_filter:
+          party_type: organization
+          status: active
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 伙伴编码
+            width: 150
+          - field: name
+            label: 伙伴名称
+            width: 240
+    ui:
+      widget: select
+      relation: party
       clearable: true
 
   - id: parent_id
@@ -661,6 +711,9 @@ indexes:
     name: idx_locations_class
   - fields: [warehouse_role, status]
     name: idx_location_warehouse_role
+  # 供应商地点列表 / value_help 过滤（spec-outsourcing-operation-2026-11-28 §16.2）
+  - fields: [party_id]
+    name: idx_location_party
 
 relations:
   - id: location_to_parent
@@ -695,6 +748,15 @@ relations:
     target_field: id
     cardinality: N:1
     description: bin 的行为/容量分类引用（非 bin 类型恒空）
+  # 真外键（§16.3 A 类）：供应商地点归属伙伴；有子地点/被引用时不可删
+  - id: location_to_party
+    name: 归属供应商
+    type: reference
+    target: party
+    source_field: party_id
+    target_field: id
+    cardinality: N:1
+    description: 供应商地点归属伙伴（仅 supplier_site 使用；展示面走 party_archive）
 
 ui_view_config:
   showChangeHistory: true

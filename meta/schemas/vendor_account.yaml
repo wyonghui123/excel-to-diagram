@@ -292,6 +292,53 @@ fields:
       multiple: false
       clearable: true
 
+  # ---- 工序委外（spec-outsourcing-operation-2026-11-28 §15.3）----
+  # 供应商默认委外地点：默认地点唯一真源（SS13 已删工序级默认地点）。
+  - id: default_outsourcing_location_id
+    name: 默认委外地点
+    type: integer
+    db_column: default_outsourcing_location_id
+    nullable: true
+    description: 该供应商的默认委外收货地点（须为 location_type=supplier_site 且 party_id 与本档案供应商一致）
+    semantics:
+      meaning: 默认委外地点引用
+      display:
+        type: association
+        target_type: location
+        display_field: name
+        placeholder: "未指定"
+    value_help:
+      source:
+        type: bo
+        target_bo: location
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+        value_filter:
+          location_type: supplier_site
+          status: active
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 地点编码
+            width: 160
+          - field: name
+            label: 地点名称
+            width: 220
+    ui:
+      widget: select
+      relation: location
+      multiple: false
+      clearable: true
+
   - id: created_at
     name: 创建时间
     type: datetime
@@ -369,6 +416,15 @@ relations:
     target_field: id
     cardinality: N:1
     description: 供应商默认税务分类引用（可空；用于推导默认税码）
+  # 真外键（§16.3 A 类）：被引用为默认地点的 supplier_site 不可删
+  - id: vendor_account_to_default_outsourcing_location
+    name: 默认委外地点
+    type: reference
+    target: location
+    source_field: default_outsourcing_location_id
+    target_field: id
+    cardinality: N:1
+    description: 默认委外收货地点引用（可空；须为 supplier_site）
 
 # ============================================
 # [分区落点 2026-10-22] 与customer_account 严格对称：同样不作独立菜单，

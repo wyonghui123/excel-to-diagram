@@ -96,6 +96,51 @@ def test_outbound_decreases_balance():
     assert balance['qty_on_hand'] == 6.0
 
 
+def test_custody_segment_balance_split_by_custodian():
+    """同一库位/物料：owner 与各保管方余额独立（唯一键含 custodian_party_id）。"""
+    conn = inv.seed()
+    svc = inv.posting_service(conn)
+    svc.post([_entry(qty=10.0)], _source())
+    svc.post(
+        [_entry(transaction_type='RCV_TO', direction='in', qty=6.0,
+                source_line_id=2, stock_segment_type='supplier_custody',
+                custodian_party_id=9001)],
+        _source(source_event_key='subcontract_issue:1:custody'))
+    svc.post(
+        [_entry(transaction_type='RCV_TO', direction='in', qty=4.0,
+                source_line_id=3, stock_segment_type='supplier_custody',
+                custodian_party_id=9002)],
+        _source(source_event_key='subcontract_issue:2:custody'))
+
+    rows = _rows(conn, 'SELECT * FROM inventory_balances ORDER BY id')
+    assert len(rows) == 3
+    assert rows[0]['stock_segment_type'] == 'owned'
+    assert rows[0]['qty_on_hand'] == 10.0
+    custody = {row['custodian_party_id']: row['qty_on_hand'] for row in rows[1:]}
+    assert custody == {9001: 6.0, 9002: 4.0}
+
+
+def test_reverse_custody_entry_only_affects_custody_balance():
+    conn = inv.seed()
+    svc = inv.posting_service(conn)
+    svc.post([_entry(qty=10.0)], _source())
+    svc.post(
+        [_entry(transaction_type='RCV_TO', direction='in', qty=6.0,
+                source_line_id=2, stock_segment_type='supplier_custody',
+                custodian_party_id=9001)],
+        _source(source_event_key='subcontract_issue:1:custody'))
+    custody_tx = _rows(
+        conn, "SELECT * FROM inventory_transactions "
+              "WHERE stock_segment_type = 'supplier_custody'")[0]
+
+    svc.reverse([custody_tx['id']],
+                _source(source_event_key='subcontract_issue:1:reverse'))
+
+    balances = {row['stock_segment_type']: row['qty_on_hand'] for row in _rows(
+        conn, 'SELECT * FROM inventory_balances')}
+    assert balances == {'owned': 10.0, 'supplier_custody': 0.0}
+
+
 def test_negative_stock_rejected_by_default():
     conn = inv.seed()
     svc = inv.posting_service(conn)

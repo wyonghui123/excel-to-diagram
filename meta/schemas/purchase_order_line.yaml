@@ -631,6 +631,52 @@ fields:
     ui:
       widget: switch
 
+  # ---- 工序委外（spec-outsourcing-operation-2026-11-28 §3.1）----
+  - id: subcontract_scope
+    name: 委外作用域
+    type: string
+    db_column: subcontract_scope
+    nullable: true
+    max_length: 20
+    description: 委外作用域（仅 line_type=subcontract 可填）：whole_order 整单委外 / operation 工序委外；空按 whole_order
+    enum_values:
+      - value: whole_order
+        label: 整单委外
+        color: primary
+      - value: operation
+        label: 工序委外
+        color: warning
+    value_help:
+      source:
+        type: enum
+        enum_type_id: subcontract_scope
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 委外作用域（整单 / 工序）
+    ui:
+      widget: select
+
+  - id: work_order_operation_id
+    name: 委外工序
+    type: integer
+    db_column: work_order_operation_id
+    nullable: true
+    description: 工序委外专用，回指 work_order_operation.id；scope=operation 时必填，whole_order 时必须为空（工序 ↔ PO 行关系唯一真源）
+    semantics:
+      meaning: 委外工序引用（工序委外唯一真源）
+      filterable: true
+      filter_type: number
+      filter_label: 委外工序
+      filter_scope: local
+    ui:
+      widget: input
+
   - id: asset_category_code
     name: 资产类别
     type: string
@@ -1089,6 +1135,9 @@ indexes:
   # 合同行 → 订单行反查（释放量聚合 / 改量反冲）
   - fields: [contract_line_id]
     name: idx_purchase_order_line_contract
+  # [工序委外] 工序 → PO 行反查（SS1 删除双向指针后的唯一路径）
+  - fields: [work_order_operation_id]
+    name: idx_purchase_order_line_wo_operation
 
 relations:
   - id: purchase_order_line_to_order
@@ -1179,6 +1228,15 @@ relations:
     target_field: id
     cardinality: N:1
     description: 采购合同行引用（可空，一次释放一条边）
+  # [工序委外] 真外键：已下委外的工序不可删（spec §16.3 A 类）
+  - id: purchase_order_line_to_work_order_operation
+    name: 委外工序
+    type: reference
+    target: work_order_operation
+    source_field: work_order_operation_id
+    target_field: id
+    cardinality: N:1
+    description: 工序委外引用（可空；仅 scope=operation 时非空）
 
 ui_view_config:
   # 作为订单头详情页的子表，不单独成菜单

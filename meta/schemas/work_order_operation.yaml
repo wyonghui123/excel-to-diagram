@@ -408,6 +408,81 @@ fields:
       multiple: false
       clearable: true
 
+  # ---- 工序委外（spec-outsourcing-operation-2026-11-28 §3.3）----
+  - id: is_outside_processing
+    name: 外协工序
+    type: boolean
+    db_column: is_outside_processing
+    required: true
+    default: false
+    description: 外协标记快照（源 work_definition_operation.is_outside_processing；手填工序可直接置 true）；快照为准，来源仅溯源
+    semantics:
+      meaning: 是否外协工序（下达时快照）
+    ui:
+      widget: switch
+
+  - id: planned_subcontractor_party_id
+    name: 计划委外商
+    type: integer
+    db_column: planned_subcontractor_party_id
+    nullable: true
+    description: 计划委外商（意图，不是事实）；is_outside_processing=true 时必填；PO 建行后仅校验等于 PO 头 vendor_id，不回写（SS14）
+    semantics:
+      meaning: 计划委外供应商
+      display:
+        type: association
+        target_type: party_archive
+        display_field: name
+        placeholder: "未指定"
+    value_help:
+      source:
+        type: bo
+        target_bo: party_archive
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+        value_filter:
+          party_type: organization
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} {name}"
+    ui:
+      widget: select
+      multiple: false
+      clearable: true
+
+  - id: qty_subcontracted
+    name: 已委外数量
+    type: number
+    db_column: qty_subcontracted
+    required: true
+    default: 0
+    decimal_places: 4
+    description: 已下委外数量（投影，可重建；不作校验权威，SS11）
+    semantics:
+      meaning: 已下委外数量
+    ui:
+      widget: input
+
+  - id: qty_sent
+    name: 已发料数量
+    type: number
+    db_column: qty_sent
+    required: true
+    default: 0
+    decimal_places: 4
+    description: 已发料对应的加工对象数量（投影，来源 inventory_transaction；不作校验权威）
+    semantics:
+      meaning: 已发料数量
+    ui:
+      widget: input
+
   - id: status
     name: 步骤状态
     type: string
@@ -478,6 +553,9 @@ indexes:
     name: idx_work_order_operation_definition
   - fields: [work_definition_operation_id]
     name: idx_work_order_operation_definition_op
+  # [工序委外] 供应商 → 适用工序反查
+  - fields: [planned_subcontractor_party_id]
+    name: idx_work_order_operation_subcontractor
 
 relations:
   - id: work_order_operation_to_work_order
@@ -504,6 +582,15 @@ relations:
     target_field: id
     cardinality: N:1
     description: 所需技能引用（可空；真外键，restrict）
+  # [工序委外] 真外键：计划委外商（置空应被阻止）
+  - id: work_order_operation_to_planned_subcontractor
+    name: 计划委外商
+    type: reference
+    target: party
+    source_field: planned_subcontractor_party_id
+    target_field: id
+    cardinality: N:1
+    description: 计划委外供应商引用（可空）
 
 guards:
   # MD-G2：标准工序不可被工单直接引用

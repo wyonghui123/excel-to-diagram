@@ -17,6 +17,9 @@ from meta.migrations.v201__inventory_foundation import (
 from meta.migrations.v205__inventory_segment_reservation import (
     apply_segment_schema,
 )
+from meta.migrations.v395__subcontract_operation_enum_extend import (
+    apply_custodian_schema,
+)
 from meta.migrations.v218__reservation_closed_status import (
     apply_closed_status,
 )
@@ -145,10 +148,12 @@ def _install_tables(conn):
     for name, _table, ddl in INDEXES:
         conn.execute(ddl)
     # INV-2：段列 / 预留表 / 线索表 / 余额新唯一键（与 v205 单一 DDL 来源）
+    # v395：custodian 列 + supplier_custody 枚举 + 余额唯一键 11 列（与过账 ON CONFLICT 对齐）
     with redirect_stdout(io.StringIO()):
         apply_segment_schema(conn)
         apply_closed_status(conn)
         apply_received_date_column(conn)
+        apply_custodian_schema(conn)
 
 
 def _seed_types(conn):

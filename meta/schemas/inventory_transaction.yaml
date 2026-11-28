@@ -267,6 +267,10 @@ fields:
       - value: customer_owned
         label: 客户所有
         color: secondary
+      # ---- 工序委外（spec-outsourcing-operation-2026-11-28 §3.5）----
+      - value: supplier_custody
+        label: 供应商保管
+        color: danger
     semantics:
       meaning: 库存段类型
       filterable: true
@@ -324,6 +328,25 @@ fields:
     description: 寄售/客供料所有权方；0 = 自有
     semantics:
       meaning: 所有权方引用
+      display:
+        type: association
+        target_type: party
+        display_field: name
+
+  # ---- 工序委外（spec-outsourcing-operation-2026-11-28 §3.5）----
+  #   custodian_party_id 表达「保管地责任」而非所有权，不参与成本归属（SS8）。
+  #   等价约束：stock_segment_type='supplier_custody' ⇔ custodian_party_id > 0；
+  #   stock_segment_type='supplier_consignment' 时 custodian_party_id 必须为 0。
+  #   两条由服务层在过账前强校验（SS10），YAML 只表达列与哨兵。
+  - id: custodian_party_id
+    name: 保管方
+    type: integer
+    db_column: custodian_party_id
+    required: true
+    default: 0
+    description: 保管方（委外发料后物料在供应商处的保管责任方）；0 = 本组织自管
+    semantics:
+      meaning: 保管方引用
       display:
         type: association
         target_type: party

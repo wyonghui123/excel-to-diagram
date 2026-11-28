@@ -126,7 +126,7 @@ fields:
     required: false
     nullable: true
     max_length: 30
-    description: 价目表类型（standard / contract / promotion / quotation / quote / agreement / bpa），空 = 标准价目表
+    description: 价目表类型（standard / contract / promotion / quotation / quote / agreement / bpa / subcontract），空 = 标准价目表
     enum_values:
       - value: standard
         label: 标准价目表
@@ -149,6 +149,10 @@ fields:
       - value: bpa
         label: 一揽子协议
         color: success
+      # ---- 工序委外（spec-outsourcing-operation-2026-11-28 §3.8）----
+      - value: subcontract
+        label: 委外加工价
+        color: danger
     semantics:
       meaning: 价目表业务类型
     ui:

@@ -167,6 +167,90 @@ fields:
     ui:
       widget: select
 
+  # ---- 工序委外（spec-outsourcing-operation-2026-11-28 §3.6）----
+  #   与 from_location_id 构成一次调拨语义：本组织库位 → 供应商地点。
+  - id: to_location_id
+    name: 收料地点
+    type: integer
+    db_column: to_location_id
+    nullable: true
+    description: 行级收料地点；subcontract_issue 时必填，且 location_type 必须为 supplier_site（R-OS-06）
+    semantics:
+      meaning: 收料地点引用
+      display:
+        type: association
+        target_type: location
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: location
+        value_field: id
+        display_field: name
+        code_field: code
+        value_filter:
+          location_type: supplier_site
+          status: active
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 地点编码
+            width: 160
+          - field: name
+            label: 地点名称
+            width: 220
+    ui:
+      widget: select
+      clearable: true
+
+  #   高流水事务表：只声明 value_help，不建真 FK（§16.3 B 类）。
+  - id: work_order_operation_id
+    name: 委外工序
+    type: integer
+    db_column: work_order_operation_id
+    nullable: true
+    description: 委外发料回指工序；subcontract_issue 时必填，用于按工序归集与回冲匹配
+    semantics:
+      meaning: 工单工序引用
+      display:
+        type: association
+        target_type: work_order_operation
+        display_field: operation_name
+    value_help:
+      source:
+        type: bo
+        target_bo: work_order_operation
+        value_field: id
+        display_field: operation_name
+        apply_target_permissions: true
+        value_filter:
+          is_outside_processing: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{seq} - {operation_name}"
+        columns:
+          - field: seq
+            label: 步骤号
+            width: 100
+          - field: operation_name
+            label: 步骤名称
+            width: 240
+    ui:
+      widget: select
+      clearable: true
+
   - id: batch_id
     name: 批次
     type: integer
@@ -354,6 +438,9 @@ indexes:
     name: uk_inventory_issue_line
   - fields: [inventory_issue_id]
     name: idx_inventory_issue_line_issue
+  # 按工序归集发料（spec-outsourcing-operation-2026-11-28 §16.2）
+  - fields: [work_order_operation_id]
+    name: idx_inventory_issue_line_wo_operation
 
 relations:
   - id: inventory_issue_line_to_header

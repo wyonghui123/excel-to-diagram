@@ -436,6 +436,53 @@ fields:
       fieldGroup: 执行属性
       fieldGroupPosition: 49
 
+  # ---- 工序委外（spec-outsourcing-operation-2026-11-28 §15.4）----
+  # 工艺路线级默认供应商：仅 is_outside_processing=true 时可填；下工时带入
+  # work_order_operation.planned_subcontractor_party_id（可改）。
+  - id: default_subcontractor_party_id
+    name: 默认委外供应商
+    type: integer
+    db_column: default_subcontractor_party_id
+    nullable: true
+    description: 工序默认委外供应商（仅外协工序可填；下工时带入工单工序，可改）
+    semantics:
+      meaning: 默认委外供应商引用
+      display:
+        type: association
+        target_type: party
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: party_archive
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+        value_filter:
+          party_type: organization
+          status: active
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 伙伴编码
+            width: 150
+          - field: name
+            label: 伙伴名称
+            width: 240
+    ui:
+      widget: select
+      relation: party
+      fieldGroup: 执行属性
+      clearable: true
+
   - id: min_queue_minutes
     name: 最小排队工时（分钟）
     type: number
@@ -542,6 +589,9 @@ indexes:
     name: idx_wd_operation_source_std
   - fields: [is_outside_processing]
     name: idx_wd_operation_outside
+  # 供应商 → 适用工序反查（spec-outsourcing-operation-2026-11-28 §16.2）
+  - fields: [default_subcontractor_party_id]
+    name: idx_wd_operation_subcontractor
 
 relations:
   - id: work_definition_operation_to_definition
@@ -568,6 +618,15 @@ relations:
     target_field: id
     cardinality: N:1
     description: 路线序列引用（可空；空 = 标准序列；真外键）
+  # 真外键（§16.3 A 类）：被引用为默认供应商的 party 不可删
+  - id: work_definition_operation_to_default_subcontractor
+    name: 默认委外供应商
+    type: reference
+    target: party
+    source_field: default_subcontractor_party_id
+    target_field: id
+    cardinality: N:1
+    description: 默认委外供应商引用（可空；仅外协工序）
 
 guards:
   # MD-G3：仍引用标准工序时来源必须为标准工序

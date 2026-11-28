@@ -48,6 +48,8 @@ view_definition: |
          COALESCE(l.rejected_qty, 0) AS qty_rejected,
          l.rejection_reason_code,
          l.rejection_disposition,
+         l.work_order_operation_id,
+         l.defect_type,
          l.lot_no,
          l.serial_no,
          l.hu_no,
@@ -287,6 +289,49 @@ fields:
       relation: purchase_order_line
       hidden_in_form: true
 
+  # ---- 工序委外（spec-outsourcing-operation-2026-11-28 §3.7）----
+  #   与 order_line_id 二选一必填：工序委外收货回指工单工序。
+  #   高流水事务表：只声明 value_help，不建真 FK（§16.3 B 类）。
+  - id: work_order_operation_id
+    name: 委外工序
+    type: integer
+    db_column: work_order_operation_id
+    nullable: true
+    description: 工序委外收货回指工序（与 order_line_id 二选一必填）
+    semantics:
+      meaning: 工单工序引用
+      display:
+        type: association
+        target_type: work_order_operation
+        display_field: operation_name
+    value_help:
+      source:
+        type: bo
+        target_bo: work_order_operation
+        value_field: id
+        display_field: operation_name
+        apply_target_permissions: true
+        value_filter:
+          is_outside_processing: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{seq} - {operation_name}"
+        columns:
+          - field: seq
+            label: 步骤号
+            width: 100
+          - field: operation_name
+            label: 步骤名称
+            width: 240
+    ui:
+      widget: select
+      clearable: true
+
   # 资产快照（P0-8）：建卡只读本行快照，禁止回读 PO 现值
   - id: charge_basis
     name: 费用性质快照
@@ -471,6 +516,47 @@ fields:
       filterable: false
     ui:
       widget: number
+
+  # ---- 工序委外（spec-outsourcing-operation-2026-11-28 §3.7）----
+  #   结算档位：只承担「取哪一档价」；具体原因归 rejection_reason_code，
+  #   实物处置归 rejection_disposition（SS4/SS5，三者不互为替代）。
+  #   本字段是 defect_type 枚举的唯一定义处（SS16）。
+  - id: defect_type
+    name: 缺陷类型
+    type: string
+    db_column: defect_type
+    required: true
+    default: good
+    max_length: 20
+    description: 结算档位（good 合格 / process_defect 工废 / material_defect 料废）；非工序委外行只能 good
+    enum_values:
+      - value: good
+        label: 合格
+        color: success
+      - value: process_defect
+        label: 工废
+        color: warning
+      - value: material_defect
+        label: 料废
+        color: danger
+    value_help:
+      source:
+        type: enum
+        enum_type_id: defect_type
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 委外结算缺陷档位
+      filterable: true
+      filter_type: enum
+      filter_label: 缺陷类型
+    ui:
+      widget: select
 
   - id: rejection_reason_code
     name: 拒收原因

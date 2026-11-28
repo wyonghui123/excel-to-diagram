@@ -291,6 +291,48 @@ fields:
     semantics:
       meaning: 退货 / 换货 / 让步接收
 
+  # ---- 工序委外（spec-outsourcing-operation-2026-11-28 §3.7）----
+  # receipt_line 为 delivery_lines 的视图面，物理列落在这里（§16.1）。
+  # defect_type 是枚举唯一定义处（SS16）；非委外收货行恒 'good'。
+  - id: work_order_operation_id
+    name: 委外工序
+    type: integer
+    db_column: work_order_operation_id
+    nullable: true
+    semantics:
+      meaning: 工序委外收货回指的工单工序（与 order_line_id 二选一）
+
+  - id: defect_type
+    name: 缺陷类型
+    type: string
+    db_column: defect_type
+    required: true
+    default: good
+    max_length: 20
+    enum_values:
+      - value: good
+        label: 合格
+        color: success
+      - value: process_defect
+        label: 工废
+        color: warning
+      - value: material_defect
+        label: 料废
+        color: danger
+    value_help:
+      source:
+        type: enum
+        enum_type_id: defect_type
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 委外结算缺陷档位（合格 / 工废 / 料废）
+
   - id: variance_reason
     name: 差异原因
     type: string
@@ -391,6 +433,9 @@ indexes:
     name: idx_delivery_line_delivery
   - fields: [order_line_id]
     name: idx_delivery_line_order_line
+  # 按工序归集收货（spec-outsourcing-operation-2026-11-28 §16.2）
+  - fields: [work_order_operation_id]
+    name: idx_delivery_line_wo_operation
 
 relations:
   - id: delivery_line_to_delivery

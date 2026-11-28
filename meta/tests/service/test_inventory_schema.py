@@ -185,7 +185,8 @@ def test_balance_schema_declares_projection_object():
     assert index['fields'] == ['org_id', 'location_id', 'item_id', 'batch_id',
                                'stock_status', 'stock_segment_type',
                                'project_id', 'project_task_id',
-                               'sales_order_line_id', 'owner_party_id']
+                               'sales_order_line_id', 'owner_party_id',
+                               'custodian_party_id']
 
 
 def test_readonly_schemas_have_no_write_actions():

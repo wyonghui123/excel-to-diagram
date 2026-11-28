@@ -21,6 +21,8 @@
 #   expense_issue    → ISSUE_TO_COST_CENTER（charge_basis=expense，必填 cost_center_id）
 #   project_issue    → ISSUE_TO_PROJECT（charge_basis=project，必填 project_id）
 #   other_issue      → 按行 charge_basis 选择上述移动类型（无归属时按存货出库）
+#   subcontract_issue → ISSUE_TO_SUBCONTRACTOR（行必须 to_location_id=supplier_site，
+#                       库存段落 supplier_custody + custodian_party_id=该地点供应商）
 #   实际选择在服务层按「头 issue_type 优先、行 charge_basis 兜底」计算，禁止前端传移动类型。
 
 id: inventory_issue
@@ -298,6 +300,10 @@ fields:
       - value: other_issue
         label: 其他出库
         color: default
+      # ---- 工序委外（spec-outsourcing-operation-2026-11-28 §3.6）----
+      - value: subcontract_issue
+        label: 委外发料
+        color: danger
     semantics:
       meaning: 出库类型（移动类型映射依据）
       readonly_always: true

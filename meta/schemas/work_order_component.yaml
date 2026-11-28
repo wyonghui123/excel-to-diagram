@@ -23,6 +23,15 @@ parent_object: work_order
 hierarchy:
   parent_field: work_order_id
 
+# [G6 批次 5 / v392] 超领审批对象声明。
+#   · 策略 WO_OVER_ISSUE（审批人角色 planner）由 v392 迁移播种到 approval_policies；
+#   · 决策动作按 {bo}.approve / {bo}.reject 派生，本对象不参与金额分段。
+approval:
+  table: work_order_components
+  amount_fields: []
+  title_prefix: 工单超领审批
+  id_key: work_order_component_id
+
 semantics:
   meaning: 工单组件
   category: business_document_line
@@ -251,6 +260,33 @@ fields:
       widget: number
       editable: false
 
+  # ---- 工序委外（spec-outsourcing-operation-2026-11-28 §3.4）----
+  - id: operation_seq
+    name: 所属工序号
+    type: integer
+    db_column: operation_seq
+    nullable: true
+    description: 计划所属工序号快照（源 item_structure_line.operation_seq）；NULL = 首道工序（行业默认）；用于回冲匹配，不表达实际耗用
+    semantics:
+      meaning: 组件计划所属工序号
+    ui:
+      widget: input
+
+  - id: qty_consumed
+    name: 已耗用数量
+    type: number
+    db_column: qty_consumed
+    required: true
+    default: 0
+    decimal_places: 4
+    description: 已耗用数量（投影，来源 inventory_transaction 的 CONSUME；不作校验权威，SS11）
+    semantics:
+      meaning: 已耗用数量
+      readonly_always: true
+    ui:
+      widget: number
+      editable: false
+
   - id: deviation_reason
     name: 超领原因
     type: string
@@ -303,6 +339,28 @@ fields:
     ui:
       widget: number
       editable: false
+
+  # [G6 批次 5 / v392] 超领审批任务回写：参数 asset.issue.over_issue_approval_required
+  #   开启且超容差领料时，由 work_order_service 建审批任务并回写本列；
+  #   审批通过（tasks.status='done'）后才允许入账。
+  - id: over_issue_task_id
+    name: 超领审批任务
+    type: string
+    db_column: over_issue_task_id
+    nullable: true
+    max_length: 64
+    description: 超领审批任务 ID（审批通过后不再拦截领料）
+    semantics:
+      meaning: 超领审批任务
+      readonly_always: true
+      display:
+        type: association
+        target_type: task
+        display_field: title
+    ui:
+      widget: text
+      readonly: true
+      hidden_in_form: true
 
   - id: optional_flag
     name: 可选组件

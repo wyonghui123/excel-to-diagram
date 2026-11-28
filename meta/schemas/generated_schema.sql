@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-11-28 11:00:54.162703
+-- 生成时间: 2026-11-28 14:55:44.107596
 
 -- 地址: 结构化地址库（支持对象）：国家 / 省 / 市 / 区 / 街道 / 门牌 / 邮编分列 + 格式化全文；只被引用，不承载用途 / 角色
 CREATE TABLE IF NOT EXISTS addresses (
@@ -1652,6 +1652,8 @@ CREATE TABLE IF NOT EXISTS delivery_lines (
     rejected_qty REAL,
     rejection_reason_code VARCHAR(32),
     rejection_disposition VARCHAR(32),
+    work_order_operation_id INTEGER,
+    defect_type VARCHAR(20) NOT NULL DEFAULT 'good' CHECK (defect_type IN ('good', 'process_defect', 'material_defect')),
     variance_reason VARCHAR(200),
     lot_no VARCHAR(60),
     serial_no VARCHAR(60),
@@ -2593,11 +2595,12 @@ CREATE TABLE IF NOT EXISTS inventory_balances (
     stock_status VARCHAR(20) NOT NULL DEFAULT 'unrestricted' CHECK (stock_status IN ('unrestricted', 'inspection', 'blocked')),
     qty_on_hand REAL NOT NULL DEFAULT 0,
     qty_reserved REAL NOT NULL DEFAULT 0,
-    stock_segment_type VARCHAR(20) NOT NULL DEFAULT 'owned' CHECK (stock_segment_type IN ('owned', 'project_task', 'sales_order_line', 'supplier_consignment', 'customer_owned')),
+    stock_segment_type VARCHAR(20) NOT NULL DEFAULT 'owned' CHECK (stock_segment_type IN ('owned', 'project_task', 'sales_order_line', 'supplier_consignment', 'customer_owned', 'supplier_custody')),
     project_id INTEGER NOT NULL DEFAULT 0,
     project_task_id INTEGER NOT NULL DEFAULT 0,
     sales_order_line_id INTEGER NOT NULL DEFAULT 0,
     owner_party_id INTEGER NOT NULL DEFAULT 0,
+    custodian_party_id INTEGER NOT NULL DEFAULT 0,
     first_received_date DATETIME,
     updated_at DATETIME,
     tenant_id INTEGER NOT NULL DEFAULT 1,
@@ -2674,7 +2677,7 @@ CREATE TABLE IF NOT EXISTS inventory_issues (
     issue_date DATETIME NOT NULL,
     org_id INTEGER NOT NULL,
     location_id INTEGER NOT NULL,
-    issue_type VARCHAR(30) NOT NULL CHECK (issue_type IN ('production_issue', 'asset_issue', 'expense_issue', 'project_issue', 'other_issue')),
+    issue_type VARCHAR(30) NOT NULL CHECK (issue_type IN ('production_issue', 'asset_issue', 'expense_issue', 'project_issue', 'other_issue', 'subcontract_issue')),
     source_doc_type VARCHAR(40),
     source_doc_id INTEGER,
     requested_by VARCHAR(80),
@@ -2703,6 +2706,8 @@ CREATE TABLE IF NOT EXISTS inventory_issue_lines (
     uom_id INTEGER NOT NULL,
     qty REAL NOT NULL,
     from_location_id INTEGER,
+    to_location_id INTEGER,
+    work_order_operation_id INTEGER,
     batch_id INTEGER,
     unit_cost REAL,
     charge_basis VARCHAR(20) NOT NULL DEFAULT 'inventory' CHECK (charge_basis IN ('inventory', 'project', 'expense', 'asset')),
@@ -2811,11 +2816,12 @@ CREATE TABLE IF NOT EXISTS inventory_transactions (
     direction VARCHAR(10) NOT NULL CHECK (direction IN ('in', 'out')),
     batch_id INTEGER,
     stock_status VARCHAR(20) NOT NULL DEFAULT 'unrestricted' CHECK (stock_status IN ('unrestricted', 'inspection', 'blocked')),
-    stock_segment_type VARCHAR(20) NOT NULL DEFAULT 'owned' CHECK (stock_segment_type IN ('owned', 'project_task', 'sales_order_line', 'supplier_consignment', 'customer_owned')),
+    stock_segment_type VARCHAR(20) NOT NULL DEFAULT 'owned' CHECK (stock_segment_type IN ('owned', 'project_task', 'sales_order_line', 'supplier_consignment', 'customer_owned', 'supplier_custody')),
     project_id INTEGER NOT NULL DEFAULT 0,
     project_task_id INTEGER NOT NULL DEFAULT 0,
     sales_order_line_id INTEGER NOT NULL DEFAULT 0,
     owner_party_id INTEGER NOT NULL DEFAULT 0,
+    custodian_party_id INTEGER NOT NULL DEFAULT 0,
     source_doc_type VARCHAR(50) NOT NULL,
     source_doc_id INTEGER NOT NULL,
     source_line_id INTEGER NOT NULL,
@@ -3072,10 +3078,11 @@ CREATE TABLE IF NOT EXISTS locations (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     code VARCHAR(50) NOT NULL,
     name VARCHAR(100) NOT NULL,
-    location_type VARCHAR(200) NOT NULL CHECK (location_type IN ('site', 'warehouse', 'zone', 'bin')),
+    location_type VARCHAR(200) NOT NULL CHECK (location_type IN ('site', 'warehouse', 'zone', 'bin', 'supplier_site')),
     object_level INTEGER,
     serials_allowed INTEGER NOT NULL DEFAULT 0,
     org_id INTEGER,
+    party_id INTEGER,
     parent_id INTEGER,
     location_class_id INTEGER,
     pick_sequence INTEGER,
@@ -3096,7 +3103,8 @@ CREATE TABLE IF NOT EXISTS locations (
     FOREIGN KEY (parent_id) REFERENCES locations(id),
     FOREIGN KEY (address_id) REFERENCES addresses(id),
     FOREIGN KEY (calendar_id) REFERENCES calendars(id),
-    FOREIGN KEY (location_class_id) REFERENCES location_classes(id)
+    FOREIGN KEY (location_class_id) REFERENCES location_classes(id),
+    FOREIGN KEY (party_id) REFERENCES parties(id)
 )
 
 -- 库位分类: 库位行为与物理能力分类模板（可存/可拣/可收/可发/容量/混存）
@@ -4335,6 +4343,8 @@ CREATE TABLE IF NOT EXISTS purchase_order_lines (
     service_end_date DATETIME,
     subcontract_fee_basis VARCHAR(20) CHECK (subcontract_fee_basis IN ('per_unit', 'per_batch')),
     component_issue_required INTEGER NOT NULL DEFAULT 0,
+    subcontract_scope VARCHAR(20) CHECK (subcontract_scope IN ('whole_order', 'operation')),
+    work_order_operation_id INTEGER,
     asset_category_code VARCHAR(20),
     capitalization_flag INTEGER,
     capitalization_date DATETIME,
@@ -4368,7 +4378,8 @@ CREATE TABLE IF NOT EXISTS purchase_order_lines (
     FOREIGN KEY (configuration_id) REFERENCES configurations(id),
     FOREIGN KEY (source_structure_id) REFERENCES item_structures(id),
     FOREIGN KEY (source_structure_line_id) REFERENCES item_structure_lines(id),
-    FOREIGN KEY (contract_line_id) REFERENCES purchase_contract_lines(id)
+    FOREIGN KEY (contract_line_id) REFERENCES purchase_contract_lines(id),
+    FOREIGN KEY (work_order_operation_id) REFERENCES work_order_operations(id)
 )
 
 -- 到货计划行: 采购订单到货计划行（承诺到货日 / 承诺量，一行多批次）
@@ -4437,7 +4448,7 @@ CREATE TABLE IF NOT EXISTS rate_tables (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     code VARCHAR(50) NOT NULL,
     name VARCHAR(100) NOT NULL,
-    type VARCHAR(30) CHECK (type IN ('standard', 'contract', 'promotion', 'quotation', 'quote', 'agreement', 'bpa')),
+    type VARCHAR(30) CHECK (type IN ('standard', 'contract', 'promotion', 'quotation', 'quote', 'agreement', 'bpa', 'subcontract')),
     currency VARCHAR(3) NOT NULL,
     owner_org_id INTEGER,
     party_id INTEGER,
@@ -4549,6 +4560,8 @@ CREATE VIEW IF NOT EXISTS receipt_lines AS SELECT l.id,
        COALESCE(l.rejected_qty, 0) AS qty_rejected,
        l.rejection_reason_code,
        l.rejection_disposition,
+       l.work_order_operation_id,
+       l.defect_type,
        l.lot_no,
        l.serial_no,
        l.hu_no,
@@ -6647,11 +6660,13 @@ CREATE TABLE IF NOT EXISTS vendor_accounts (
     description TEXT,
     tax_classification_id INTEGER,
     default_payment_term_id INTEGER,
+    default_outsourcing_location_id INTEGER,
     created_at DATETIME,
     tenant_id INTEGER NOT NULL DEFAULT 1,
     uid TEXT(40),
     UNIQUE (tenant_id, relation_id),
-    FOREIGN KEY (tax_classification_id) REFERENCES tax_classifications(id)
+    FOREIGN KEY (tax_classification_id) REFERENCES tax_classifications(id),
+    FOREIGN KEY (default_outsourcing_location_id) REFERENCES locations(id)
 )
 
 -- 采购发票: 采购发票头（供应商来票 / 贷项 / 借项 / 取消单）
@@ -7028,6 +7043,7 @@ CREATE TABLE IF NOT EXISTS work_definition_operations (
     is_count_point INTEGER NOT NULL DEFAULT 1,
     is_auto_transact INTEGER NOT NULL DEFAULT 0,
     is_outside_processing INTEGER NOT NULL DEFAULT 0,
+    default_subcontractor_party_id INTEGER,
     min_queue_minutes REAL,
     max_queue_minutes REAL,
     status VARCHAR(200) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'active', 'obsolete')),
@@ -7036,7 +7052,8 @@ CREATE TABLE IF NOT EXISTS work_definition_operations (
     tenant_id INTEGER NOT NULL DEFAULT 1,
     FOREIGN KEY (definition_id) REFERENCES work_definitions(id),
     FOREIGN KEY (resource_group_id) REFERENCES resource_groups(id),
-    FOREIGN KEY (sequence_id) REFERENCES work_definition_sequences(id)
+    FOREIGN KEY (sequence_id) REFERENCES work_definition_sequences(id),
+    FOREIGN KEY (default_subcontractor_party_id) REFERENCES parties(id)
 )
 
 -- 工序产出: 工序的产出清单（主产品 / 联产品 / 副产品）
@@ -7089,7 +7106,7 @@ CREATE TABLE IF NOT EXISTS work_orders (
     work_order_no VARCHAR(32) NOT NULL,
     order_type VARCHAR(200) NOT NULL DEFAULT 'service' CHECK (order_type IN ('service', 'production', 'repair', 'install', 'maintenance')),
     schedule_id INTEGER,
-    source_demand_type VARCHAR(40) CHECK (source_demand_type IN ('sales_order_schedule', 'sales_order_line', 'project_task', 'manual')),
+    source_demand_type VARCHAR(40) CHECK (source_demand_type IN ('sales_order_schedule', 'sales_order_line', 'project_task', 'manual', 'rework')),
     source_demand_id INTEGER,
     order_id INTEGER,
     order_line_id INTEGER,
@@ -7158,6 +7175,8 @@ CREATE TABLE IF NOT EXISTS work_order_components (
     qty_required REAL,
     qty_issued REAL NOT NULL DEFAULT 0,
     qty_returned REAL NOT NULL DEFAULT 0,
+    operation_seq INTEGER,
+    qty_consumed REAL NOT NULL DEFAULT 0,
     deviation_reason VARCHAR(200),
     issue_unit_cost REAL,
     issue_cost_amount REAL NOT NULL DEFAULT 0,
@@ -7241,13 +7260,18 @@ CREATE TABLE IF NOT EXISTS work_order_operations (
     required_skill VARCHAR(100),
     work_definition_id INTEGER,
     work_definition_operation_id INTEGER,
+    is_outside_processing INTEGER NOT NULL DEFAULT 0,
+    planned_subcontractor_party_id INTEGER,
+    qty_subcontracted REAL NOT NULL DEFAULT 0,
+    qty_sent REAL NOT NULL DEFAULT 0,
     status VARCHAR(200) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'running', 'completed', 'cancelled')),
     created_at DATETIME,
     updated_at DATETIME,
     tenant_id INTEGER NOT NULL DEFAULT 1,
     FOREIGN KEY (work_order_id) REFERENCES work_orders(id),
     FOREIGN KEY (resource_group_id) REFERENCES resource_groups(id),
-    FOREIGN KEY (required_skill_id) REFERENCES skills(id)
+    FOREIGN KEY (required_skill_id) REFERENCES skills(id),
+    FOREIGN KEY (planned_subcontractor_party_id) REFERENCES parties(id)
 )
 
 -- 工作许可: 工单作业许可（类型取 PERMIT_TYPE 字典码值，有效期决定是否有效）
@@ -7942,6 +7966,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS ux_deliveries_uid ON deliveries(uid)
 -- Indexes for 交付行
 CREATE INDEX IF NOT EXISTS idx_delivery_line_delivery ON delivery_lines(delivery_id)
 CREATE INDEX IF NOT EXISTS idx_delivery_line_order_line ON delivery_lines(order_line_id)
+CREATE INDEX IF NOT EXISTS idx_delivery_line_wo_operation ON delivery_lines(work_order_operation_id)
 CREATE INDEX IF NOT EXISTS idx_delivery_lines_tenant ON delivery_lines(tenant_id)
 
 -- Indexes for 需求分配
@@ -8216,8 +8241,9 @@ CREATE INDEX IF NOT EXISTS idx_inventory_balances_org_id ON inventory_balances(o
 CREATE INDEX IF NOT EXISTS idx_inventory_balances_location_id ON inventory_balances(location_id)
 CREATE INDEX IF NOT EXISTS idx_inventory_balances_item_id ON inventory_balances(item_id)
 CREATE INDEX IF NOT EXISTS idx_inventory_balances_batch_id ON inventory_balances(batch_id)
-CREATE UNIQUE INDEX IF NOT EXISTS uq_inv_balance_segment ON inventory_balances(tenant_id, org_id, location_id, item_id, batch_id, stock_status, stock_segment_type, project_id, project_task_id, sales_order_line_id, owner_party_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_inv_balance_segment ON inventory_balances(tenant_id, org_id, location_id, item_id, batch_id, stock_status, stock_segment_type, project_id, project_task_id, sales_order_line_id, owner_party_id, custodian_party_id)
 CREATE INDEX IF NOT EXISTS idx_inv_balance_org_item ON inventory_balances(org_id, item_id, stock_status)
+CREATE INDEX IF NOT EXISTS idx_inv_balance_custodian ON inventory_balances(stock_segment_type, custodian_party_id)
 CREATE INDEX IF NOT EXISTS idx_inventory_balances_updated_at ON inventory_balances(updated_at)
 CREATE INDEX IF NOT EXISTS idx_inventory_balances_tenant ON inventory_balances(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_inventory_balances_uid ON inventory_balances(uid)
@@ -8254,6 +8280,7 @@ CREATE INDEX IF NOT EXISTS idx_inventory_issue_lines_uom_id ON inventory_issue_l
 CREATE INDEX IF NOT EXISTS idx_inventory_issue_lines_batch_id ON inventory_issue_lines(batch_id)
 CREATE UNIQUE INDEX IF NOT EXISTS uk_inventory_issue_line ON inventory_issue_lines(tenant_id, inventory_issue_id, line_no)
 CREATE INDEX IF NOT EXISTS idx_inventory_issue_line_issue ON inventory_issue_lines(inventory_issue_id)
+CREATE INDEX IF NOT EXISTS idx_inventory_issue_line_wo_operation ON inventory_issue_lines(work_order_operation_id)
 CREATE INDEX IF NOT EXISTS idx_inventory_issue_lines_tenant ON inventory_issue_lines(tenant_id)
 
 -- Indexes for 库存锁定
@@ -8377,6 +8404,7 @@ CREATE INDEX IF NOT EXISTS idx_location_type ON locations(location_type)
 CREATE INDEX IF NOT EXISTS idx_location_status ON locations(status)
 CREATE INDEX IF NOT EXISTS idx_locations_class ON locations(location_class_id)
 CREATE INDEX IF NOT EXISTS idx_location_warehouse_role ON locations(warehouse_role, status)
+CREATE INDEX IF NOT EXISTS idx_location_party ON locations(party_id)
 CREATE INDEX IF NOT EXISTS idx_locations_name ON locations(name)
 CREATE INDEX IF NOT EXISTS idx_locations_tenant ON locations(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_locations_uid ON locations(uid)
@@ -8709,6 +8737,7 @@ CREATE INDEX IF NOT EXISTS idx_purchase_order_line_parent ON purchase_order_line
 CREATE UNIQUE INDEX IF NOT EXISTS uidx_purchase_order_line_component ON purchase_order_lines(tenant_id, parent_line_id, component_no) WHERE parent_line_id IS NOT NULL AND component_no IS NOT NULL
 CREATE INDEX IF NOT EXISTS idx_purchase_order_line_source_structure ON purchase_order_lines(source_structure_line_id)
 CREATE INDEX IF NOT EXISTS idx_purchase_order_line_contract ON purchase_order_lines(contract_line_id)
+CREATE INDEX IF NOT EXISTS idx_purchase_order_line_wo_operation ON purchase_order_lines(work_order_operation_id)
 CREATE INDEX IF NOT EXISTS idx_purchase_order_lines_tenant ON purchase_order_lines(tenant_id)
 
 -- Indexes for 到货计划行
@@ -9489,6 +9518,7 @@ CREATE INDEX IF NOT EXISTS idx_work_definition_operation_status ON work_definiti
 CREATE INDEX IF NOT EXISTS idx_work_definition_operation_sequence ON work_definition_operations(sequence_id)
 CREATE INDEX IF NOT EXISTS idx_wd_operation_source_std ON work_definition_operations(source_standard_operation_id)
 CREATE INDEX IF NOT EXISTS idx_wd_operation_outside ON work_definition_operations(is_outside_processing)
+CREATE INDEX IF NOT EXISTS idx_wd_operation_subcontractor ON work_definition_operations(default_subcontractor_party_id)
 CREATE INDEX IF NOT EXISTS idx_work_definition_operations_operation_name ON work_definition_operations(operation_name)
 CREATE INDEX IF NOT EXISTS idx_work_definition_operations_tenant ON work_definition_operations(tenant_id)
 
@@ -9543,6 +9573,7 @@ CREATE INDEX IF NOT EXISTS idx_work_order_operation_resource_group ON work_order
 CREATE INDEX IF NOT EXISTS idx_work_order_operation_required_skill ON work_order_operations(required_skill_id)
 CREATE INDEX IF NOT EXISTS idx_work_order_operation_definition ON work_order_operations(work_definition_id)
 CREATE INDEX IF NOT EXISTS idx_work_order_operation_definition_op ON work_order_operations(work_definition_operation_id)
+CREATE INDEX IF NOT EXISTS idx_work_order_operation_subcontractor ON work_order_operations(planned_subcontractor_party_id)
 CREATE INDEX IF NOT EXISTS idx_work_order_operations_tenant ON work_order_operations(tenant_id)
 
 -- Indexes for 工作许可
