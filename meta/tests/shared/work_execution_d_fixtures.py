@@ -49,7 +49,8 @@ TABLES = (
     'work_definition_operation_outputs', 'work_definition_item_requirements',
     'measurement_records', 'serial_numbers', 'serial_transactions',
     'task_exceptions', 'location_classes', 'process_instructions',
-    'change_events', 'rule_traces',
+    'change_events', 'rule_traces', 'work_order_components',
+    'work_definition_sequences',
 )
 
 #: (kind, label, category, is_wt, transaction_profile, stock_mode,
@@ -581,3 +582,104 @@ def open_task_exception(conn, task_id, seq=1):
 
 def new_ds(conn):
     return MemDS(conn)
+
+
+# ----------------------------------------------------------------------
+# P1-2 / P1-3 / P1-4 规则门禁
+# ----------------------------------------------------------------------
+SEQ_OPERATION_ID = 9721
+DEF_OPERATION_TWO_ID = 9703
+DEF_SEQUENCE_ID = 9801
+REWORK_SOURCE_TASK_ID = 't-prod-9001'
+
+
+def seed_parameter(conn, code, value, value_type='string'):
+    """按参数码播种全局控制参数（无维度覆盖行），value 走 def.default_value。"""
+    conn.execute(
+        'DELETE FROM control_parameter_values WHERE control_parameter_id IN '
+        '(SELECT id FROM control_parameter_defs WHERE code = ?)', [code])
+    conn.execute('DELETE FROM control_parameter_defs WHERE code = ?', [code])
+    conn.execute(
+        'INSERT INTO control_parameter_defs (code, name, domain, value_type, '
+        'default_value, status, created_at) '
+        "VALUES (?, ?, 'tolerance', ?, ?, 'active', datetime('now'))",
+        [code, code, value_type, str(value)])
+    conn.commit()
+
+
+def set_work_operation(conn, status='pending', count_point=1,
+                       is_outside_processing=0,
+                       operation_id=WORK_OPERATION_ID):
+    """改工作单工序状态 / 盘点点 / 外协标记（P1-3 前序定义）。"""
+    conn.execute(
+        'UPDATE work_order_operations SET status = ?, count_point = ?, '
+        'is_outside_processing = ? WHERE id = ?',
+        [status, count_point, is_outside_processing, operation_id])
+    conn.commit()
+
+
+def add_sequence_operation(conn, operation_id=SEQ_OPERATION_ID,
+                           definition_operation_id=DEF_OPERATION_TWO_ID,
+                           seq=2, status='pending', count_point=1,
+                           is_outside_processing=0):
+    """追加第 2 道工序（含定义工序），供 P1-3 前后顺序守卫使用。"""
+    conn.execute(
+        'INSERT INTO work_definition_operations (id, definition_id, seq, '
+        "operation_name, status, created_at) VALUES (?, ?, ?, '后道', 'active', "
+        "datetime('now'))", [definition_operation_id, DEFINITION_ID, seq])
+    conn.execute(
+        'INSERT INTO work_order_operations (id, work_order_id, seq, '
+        'operation_name, work_definition_id, work_definition_operation_id, '
+        'count_point, is_outside_processing, status, created_at) '
+        "VALUES (?, ?, ?, '后道', ?, ?, ?, ?, ?, datetime('now'))",
+        [operation_id, WORK_ORDER_ID, seq, DEFINITION_ID,
+         definition_operation_id, count_point, is_outside_processing, status])
+    conn.commit()
+    return operation_id
+
+
+def link_sequence(conn, definition_operation_ids, sequence_id=DEF_SEQUENCE_ID,
+                  seq_type='parallel'):
+    """给若干定义工序挂同一条序列（seq_type=parallel 用于并行豁免）。"""
+    conn.execute(
+        'INSERT INTO work_definition_sequences (id, definition_id, seq_no, '
+        "seq_type, description, priority, created_at) VALUES (?, ?, 1, ?, "
+        "'并行序列', 1, datetime('now'))",
+        [sequence_id, DEFINITION_ID, seq_type])
+    for operation_id in definition_operation_ids:
+        conn.execute(
+            'UPDATE work_definition_operations SET sequence_id = ? WHERE id = ?',
+            [sequence_id, operation_id])
+    conn.commit()
+
+
+def add_component_row(conn, item_id=COMPONENT_ITEM_ID, qty_required=2.0,
+                      qty_consumed=0.0):
+    """种一条工单组件需求行（P1-4 倒冲超耗容差口径）。"""
+    conn.execute(
+        'INSERT INTO work_order_components (work_order_id, component_item_id, '
+        'qty_required, qty_consumed, created_at) '
+        "VALUES (?, ?, ?, ?, datetime('now'))",
+        [WORK_ORDER_ID, item_id, qty_required, qty_consumed])
+    conn.commit()
+
+
+def clear_definition_base_qty(conn, definition_id=DEFINITION_ID):
+    """置工艺基准量为 0，模拟「应产出基准量不可计算」场景（P1-2 跳过容差）。"""
+    conn.execute(
+        'UPDATE work_definitions SET base_qty = 0 WHERE id = ?',
+        [definition_id])
+    conn.commit()
+
+
+def add_rework_source_task(conn, task_id=REWORK_SOURCE_TASK_ID,
+                           operation_id=WORK_OPERATION_ID, qty_rejected=1):
+    """种一条带拒收量的原任务，作为返工任务来源（P1-3 返工豁免）。"""
+    add_production_task(conn, task_id=task_id, operation_id=operation_id)
+    conn.execute(
+        'INSERT INTO production_tasks (task_id, operation_id, batch_policy, '
+        'qty_good, qty_rejected, qty_scrapped, disposition, created_at) '
+        "VALUES (?, ?, 'own_each', 0, ?, 0, 'rework', datetime('now'))",
+        [task_id, operation_id, qty_rejected])
+    conn.commit()
+    return task_id

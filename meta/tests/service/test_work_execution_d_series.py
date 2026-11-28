@@ -15,9 +15,14 @@ import json
 import pytest
 
 from meta.core.asset_rule_codes import (
-    PRODUCTION_DISPOSITION_REQUIRED, PRODUCTION_MEASUREMENT_REQUIRED,
-    PRODUCTION_OUTPUT_ALREADY_REPORTED, PRODUCTION_REWORK_BATCH_REQUIRED,
-    PRODUCTION_SCRAP_REASON_REQUIRED, RULES)
+    PRODUCTION_CONSUMPTION_OVER_TOLERANCE, PRODUCTION_DISPOSITION_REQUIRED,
+    PRODUCTION_MEASUREMENT_REQUIRED, PRODUCTION_OUTPUT_ALREADY_REPORTED,
+    PRODUCTION_OVER_TOLERANCE, PRODUCTION_REWORK_BATCH_REQUIRED,
+    PRODUCTION_SCRAP_REASON_REQUIRED, PRODUCTION_UNDER_TOLERANCE, RULES,
+    WO_OP_SEQUENCE_VIOLATION)
+from meta.core.asset_rule_params import (
+    PARAM_PRODUCTION_OVER_TOLERANCE_PCT, PARAM_PRODUCTION_SEQUENCE_ENFORCEMENT,
+    PARAM_PRODUCTION_TOLERANCE_MODE, PARAM_PRODUCTION_UNDER_TOLERANCE_PCT)
 from meta.services.asset_task_service import AssetTaskService
 from meta.services.inventory_guard_service import InventoryError
 from meta.services.production_reporting_service import (
@@ -29,17 +34,21 @@ from meta.tests.inventory_test_doubles import (
 from meta.tests.shared.batch_allocation_fixtures import (
     enable_batch_allocation)
 from meta.tests.shared.work_execution_d_fixtures import (
-    ASSET_TASK_ID, COLLECT_TASK_ID, COMPONENT_ITEM_ID, OUTPUT_PRIMARY_ID,
-    PROD_TASK_ID, SERVICE_TASK_ID, STORAGE_LOCATION_ID, WORK_OPERATION_ID,
-    WORK_ORDER_ID, add_asset_task, add_collection_task, add_confirmed_move_task,
-    add_dependency_tasks, add_inspection_task, add_process_instruction,
-    add_production_task, add_service_task, add_storage_location,
-    balance_rows, batch_policy_of_definition, build_d_series_db, detach_definition_operation,
-    equipment_state, latest_measurement, measurement_count,
+    ASSET_TASK_ID, COLLECT_TASK_ID, COMPONENT_ITEM_ID, DEF_OPERATION_ID,
+    DEF_OPERATION_TWO_ID, OUTPUT_PRIMARY_ID, PROD_TASK_ID, SEQ_OPERATION_ID,
+    SERVICE_TASK_ID, STORAGE_LOCATION_ID, WORK_OPERATION_ID,
+    WORK_ORDER_ID, add_asset_task, add_collection_task, add_component_row,
+    add_confirmed_move_task, add_dependency_tasks, add_inspection_task,
+    add_process_instruction, add_production_task, add_rework_source_task,
+    add_sequence_operation, add_service_task, add_storage_location,
+    balance_rows, batch_policy_of_definition, build_d_series_db,
+    clear_definition_base_qty, detach_definition_operation,
+    equipment_state, latest_measurement, link_sequence, measurement_count,
     measurement_rows, new_ds, open_task_exception, operation_qty_confirmed,
     output_rows, production_header, reverse_measurement, rule_trace_rows,
-    seed_output_row, serial_txn_rows,
-    set_flushing_principle, set_task_status, task_deps, task_status,
+    seed_output_row, seed_parameter, serial_txn_rows,
+    set_flushing_principle, set_task_status, set_work_operation, task_deps,
+    task_status,
     track_serials, txn_count, txn_rows)
 
 CONSUMED_BATCH_ID = BATCH_ID + COMPONENT_ITEM_ID
@@ -675,6 +684,217 @@ def test_p1_successful_report_writes_no_trace():
         'lines': [{'output_line_id': OUTPUT_PRIMARY_ID, 'qty_good': 0,
                    'qty_rejected': 1}]})
     assert rule_trace_rows(conn) == []
+
+
+# ----------------------------------------------------------------------
+# P1-2 产出超/欠产容差
+# ----------------------------------------------------------------------
+def test_p1_over_tolerance_off_passes():
+    """P1-2：容差模式默认 off，超产不判定、不留痕。"""
+    conn = build_d_series_db()
+    add_production_task(conn)
+    _production_report(conn, {
+        'line_side_location_id': LOCATION_ID,
+        'consumed_batch_id': CONSUMED_BATCH_ID,
+        'lines': [{'output_line_id': OUTPUT_PRIMARY_ID, 'qty_good': 150,
+                   'location_id': LOCATION_ID}]})
+    assert rule_trace_rows(conn) == []
+
+
+def test_p1_over_tolerance_warn_traces_override():
+    """P1-2：warn 档超产放行，落 override 轨迹。"""
+    conn = build_d_series_db()
+    seed_parameter(conn, PARAM_PRODUCTION_TOLERANCE_MODE, 'warn')
+    seed_parameter(conn, PARAM_PRODUCTION_OVER_TOLERANCE_PCT, 10, 'decimal')
+    add_production_task(conn)
+    _production_report(conn, {
+        'line_side_location_id': LOCATION_ID,
+        'consumed_batch_id': CONSUMED_BATCH_ID,
+        'lines': [{'output_line_id': OUTPUT_PRIMARY_ID, 'qty_good': 120,
+                   'location_id': LOCATION_ID}]})
+    traces = rule_trace_rows(conn)
+    assert len(traces) == 1
+    assert traces[0]['violation_code'] == PRODUCTION_OVER_TOLERANCE
+    assert traces[0]['decision'] == 'override'
+    assert traces[0]['rule_key'] == RULES[PRODUCTION_OVER_TOLERANCE]['rule_key']
+
+
+def test_p1_over_tolerance_block_rolls_back():
+    """P1-2：block 档超产直接拒绝报工，产出事实行随事务回滚。"""
+    conn = build_d_series_db()
+    seed_parameter(conn, PARAM_PRODUCTION_TOLERANCE_MODE, 'block')
+    add_production_task(conn)
+    with pytest.raises(InventoryError) as error:
+        _production_report(conn, {'lines': [
+            {'output_line_id': OUTPUT_PRIMARY_ID, 'qty_good': 101,
+             'location_id': LOCATION_ID}]})
+    assert error.value.code == PRODUCTION_OVER_TOLERANCE
+    assert output_rows(conn) == []
+    _assert_block_traced(error, conn, PRODUCTION_OVER_TOLERANCE)
+
+
+def test_p1_under_tolerance_warn_on_complete():
+    """P1-2：warn 档终报欠产放行，落 override 轨迹。"""
+    conn = build_d_series_db()
+    seed_parameter(conn, PARAM_PRODUCTION_TOLERANCE_MODE, 'warn')
+    seed_parameter(conn, PARAM_PRODUCTION_UNDER_TOLERANCE_PCT, 10, 'decimal')
+    add_production_task(conn)
+    _production_report(conn, {
+        'complete': True,
+        'line_side_location_id': LOCATION_ID,
+        'consumed_batch_id': CONSUMED_BATCH_ID,
+        'lines': [{'output_line_id': OUTPUT_PRIMARY_ID, 'qty_good': 80,
+                   'location_id': LOCATION_ID}]})
+    traces = rule_trace_rows(conn)
+    assert len(traces) == 1
+    assert traces[0]['violation_code'] == PRODUCTION_UNDER_TOLERANCE
+    assert traces[0]['decision'] == 'override'
+
+
+def test_p1_under_tolerance_block():
+    """P1-2：block 档终报欠产直接拒绝报工。"""
+    conn = build_d_series_db()
+    seed_parameter(conn, PARAM_PRODUCTION_TOLERANCE_MODE, 'block')
+    seed_parameter(conn, PARAM_PRODUCTION_UNDER_TOLERANCE_PCT, 10, 'decimal')
+    add_production_task(conn)
+    with pytest.raises(InventoryError) as error:
+        _production_report(conn, {
+            'complete': True,
+            'lines': [{'output_line_id': OUTPUT_PRIMARY_ID, 'qty_good': 80,
+                       'location_id': LOCATION_ID}]})
+    assert error.value.code == PRODUCTION_UNDER_TOLERANCE
+    _assert_block_traced(error, conn, PRODUCTION_UNDER_TOLERANCE)
+
+
+def test_p1_tolerance_skipped_without_expected_qty():
+    """P1-2：应产出基准量缺失（产出行定额为空）时跳过容差判定。"""
+    conn = build_d_series_db()
+    seed_parameter(conn, PARAM_PRODUCTION_TOLERANCE_MODE, 'block')
+    add_production_task(conn)
+    clear_definition_base_qty(conn)
+    _production_report(conn, {
+        'line_side_location_id': LOCATION_ID,
+        'consumed_batch_id': CONSUMED_BATCH_ID,
+        'lines': [{'output_line_id': OUTPUT_PRIMARY_ID, 'qty_good': 150,
+                   'location_id': LOCATION_ID}]})
+    assert rule_trace_rows(conn) == []
+
+
+# ----------------------------------------------------------------------
+# P1-3 工序顺序守卫
+# ----------------------------------------------------------------------
+def _sequence_guard_service(conn):
+    return ProductionReportingService(new_ds(conn))
+
+
+def test_p1_sequence_guard_blocks_pending_predecessor():
+    """P1-3：前序工序未完成 → 建任务被拒并留 block 轨迹。"""
+    conn = build_d_series_db()
+    seed_parameter(conn, PARAM_PRODUCTION_SEQUENCE_ENFORCEMENT, 'true', 'bool')
+    set_work_operation(conn, status='pending', count_point=1)
+    add_sequence_operation(conn)
+    add_production_task(conn)
+    with pytest.raises(InventoryError) as error:
+        _sequence_guard_service(conn).create_production_task(
+            PROD_TASK_ID, SEQ_OPERATION_ID)
+    assert error.value.code == WO_OP_SEQUENCE_VIOLATION
+    assert error.value.details['blocking_operation_seq'] == [1]
+    traces = rule_trace_rows(conn)
+    assert len(traces) == 1
+    assert traces[0]['violation_code'] == WO_OP_SEQUENCE_VIOLATION
+    assert traces[0]['decision'] == 'block'
+
+
+def test_p1_sequence_guard_allows_completed_predecessor():
+    """P1-3：前序已完成 → 正常建任务。"""
+    conn = build_d_series_db()
+    seed_parameter(conn, PARAM_PRODUCTION_SEQUENCE_ENFORCEMENT, 'true', 'bool')
+    set_work_operation(conn, status='completed', count_point=1)
+    add_sequence_operation(conn)
+    add_production_task(conn)
+    result = _sequence_guard_service(conn).create_production_task(
+        PROD_TASK_ID, SEQ_OPERATION_ID)
+    assert result['task_id'] == PROD_TASK_ID
+    assert rule_trace_rows(conn) == []
+
+
+def test_p1_sequence_guard_skips_outside_processing():
+    """P1-3：外协工序不参与前后顺序约束。"""
+    conn = build_d_series_db()
+    seed_parameter(conn, PARAM_PRODUCTION_SEQUENCE_ENFORCEMENT, 'true', 'bool')
+    set_work_operation(conn, status='pending', count_point=1)
+    add_sequence_operation(conn, is_outside_processing=1)
+    add_production_task(conn)
+    result = _sequence_guard_service(conn).create_production_task(
+        PROD_TASK_ID, SEQ_OPERATION_ID)
+    assert result['task_id'] == PROD_TASK_ID
+
+
+def test_p1_sequence_guard_parallel_exempt():
+    """P1-3：同一并行序列的分支互不阻塞。"""
+    conn = build_d_series_db()
+    seed_parameter(conn, PARAM_PRODUCTION_SEQUENCE_ENFORCEMENT, 'true', 'bool')
+    set_work_operation(conn, status='pending', count_point=1)
+    add_sequence_operation(conn)
+    link_sequence(conn, [DEF_OPERATION_ID, DEF_OPERATION_TWO_ID])
+    add_production_task(conn)
+    result = _sequence_guard_service(conn).create_production_task(
+        PROD_TASK_ID, SEQ_OPERATION_ID)
+    assert result['task_id'] == PROD_TASK_ID
+
+
+def test_p1_sequence_guard_rework_exempt():
+    """P1-3：返工任务不受前序未完成约束。"""
+    conn = build_d_series_db()
+    seed_parameter(conn, PARAM_PRODUCTION_SEQUENCE_ENFORCEMENT, 'true', 'bool')
+    set_work_operation(conn, status='pending', count_point=1)
+    add_sequence_operation(conn)
+    source = add_rework_source_task(conn)
+    add_production_task(conn)
+    result = _sequence_guard_service(conn).create_production_task(
+        PROD_TASK_ID, SEQ_OPERATION_ID, source_task_id=source)
+    assert result['source_task_id'] == source
+
+
+# ----------------------------------------------------------------------
+# P1-4 倒冲超耗容差
+# ----------------------------------------------------------------------
+def test_p1_consumption_over_tolerance_warn_traces():
+    """P1-4：warn 档倒冲超耗放行并留 override 轨迹。"""
+    conn = build_d_series_db()
+    seed_parameter(conn, PARAM_PRODUCTION_TOLERANCE_MODE, 'warn')
+    add_component_row(conn, qty_required=2.0, qty_consumed=1.0)
+    add_production_task(conn)
+    _production_report(conn, {
+        'line_side_location_id': LOCATION_ID,
+        'consumed_batch_id': CONSUMED_BATCH_ID,
+        'lines': [{'output_line_id': OUTPUT_PRIMARY_ID, 'qty_good': 10,
+                   'location_id': LOCATION_ID}]})
+    traces = rule_trace_rows(conn)
+    assert len(traces) == 1
+    assert traces[0]['violation_code'] == PRODUCTION_CONSUMPTION_OVER_TOLERANCE
+    assert traces[0]['decision'] == 'override'
+    issues = [row for row in txn_rows(conn) if row['code'] == 'ISSUE_TO_WO']
+    assert len(issues) == 1  # warn 放行，倒冲仍过账
+
+
+def test_p1_consumption_over_tolerance_block():
+    """P1-4：block 档倒冲超耗拒绝报工，事务与倒冲全部回滚。"""
+    conn = build_d_series_db()
+    seed_parameter(conn, PARAM_PRODUCTION_TOLERANCE_MODE, 'block')
+    add_component_row(conn, qty_required=2.0, qty_consumed=1.0)
+    add_production_task(conn)
+    with pytest.raises(InventoryError) as error:
+        _production_report(conn, {
+            'line_side_location_id': LOCATION_ID,
+            'consumed_batch_id': CONSUMED_BATCH_ID,
+            'lines': [{'output_line_id': OUTPUT_PRIMARY_ID, 'qty_good': 10,
+                       'location_id': LOCATION_ID}]})
+    assert error.value.code == PRODUCTION_CONSUMPTION_OVER_TOLERANCE
+    assert [row for row in txn_rows(conn)
+            if row['code'] == 'ISSUE_TO_WO'] == []
+    assert output_rows(conn) == []
+    _assert_block_traced(error, conn, PRODUCTION_CONSUMPTION_OVER_TOLERANCE)
 
 
 # ----------------------------------------------------------------------

@@ -19,19 +19,34 @@ from typing import Any, Dict, List, Optional
 from uuid import uuid4
 
 from meta.core.asset_rule_codes import (
+    PRODUCTION_CONSUMPTION_OVER_TOLERANCE,
     PRODUCTION_DISPOSITION_REQUIRED,
     PRODUCTION_MEASUREMENT_REQUIRED,
     PRODUCTION_OUTPUT_ALREADY_REPORTED,
+    PRODUCTION_OVER_TOLERANCE,
     PRODUCTION_REWORK_BATCH_REQUIRED,
     PRODUCTION_SCRAP_REASON_REQUIRED,
+    PRODUCTION_UNDER_TOLERANCE,
     RULES,
+    WO_OP_SEQUENCE_VIOLATION,
+)
+from meta.core.asset_rule_params import (
+    PARAM_PRODUCTION_CONSUMPTION_OVER_TOLERANCE_PCT,
+    PARAM_PRODUCTION_OVER_TOLERANCE_PCT,
+    PARAM_PRODUCTION_SEQUENCE_ENFORCEMENT,
+    PARAM_PRODUCTION_TOLERANCE_MODE,
+    PARAM_PRODUCTION_UNDER_TOLERANCE_PCT,
+    typed_default,
 )
 from meta.core.feature_flags import is_enabled
+from meta.core.parameter_reader import read_parameter
 from meta.core.rule_trace import trace_code
+from meta.core.work_order_status import OPERATION_STATUS_COMPLETED
 from meta.services.inventory_guard_service import InventoryError
 from meta.services.inventory_posting_service import InventoryPostingService
 import meta.services.status_reducers  # noqa: F401 - 触发状态投影注册
 from meta.core.status_projection import apply_projection
+from meta.services.work_order_dims import dims_for_work_order
 
 FEATURE_FLAG = 'ENABLE_WMS_WORK_EXECUTION'
 HEADER_TABLE = 'production_tasks'
@@ -40,9 +55,18 @@ OPERATION_TABLE = 'work_order_operations'
 DEF_OUTPUT_TABLE = 'work_definition_operation_outputs'
 DEF_OPERATION_TABLE = 'work_definition_operations'
 REQUIREMENT_TABLE = 'work_definition_item_requirements'
+WORK_ORDER_TABLE = 'work_orders'
+COMPONENT_TABLE = 'work_order_components'
+DEF_SEQUENCE_TABLE = 'work_definition_sequences'
 EVENT_TABLE = 'task_events'
 RCV_DOC_TYPE = 'production_task_output'
 ISSUE_DOC_TYPE = 'production_task'
+#: 产出/倒冲容差模式（与 `PARAM_PRODUCTION_TOLERANCE_MODE` 取值一致）
+TOLERANCE_MODE_OFF = 'off'
+TOLERANCE_MODE_WARN = 'warn'
+TOLERANCE_MODE_BLOCK = 'block'
+#: 并行序列类型（并行分支之间不构成前后顺序约束）
+SEQUENCE_TYPE_PARALLEL = 'parallel'
 #: 倒冲触发时点（仅 pull 需求行生效，空值按 pull→start 推导）
 FLUSHING_PRINCIPLES = ('manual', 'start', 'finish', 'available_at_location')
 #: 规则轨迹对象类型（P1-1：报工判定统一挂生产任务）
@@ -127,14 +151,21 @@ class ProductionReportingService:
                                source_task_id: Any = None,
                                actor: Optional[str] = None) -> Dict[str, Any]:
         """建 `production_tasks` 头并快照 `work_definition.batch_policy`。"""
-        with self.ds.transaction():
-            return self._create_production_task(
-                task_id, operation_id, resource_id, resource_group_id,
-                inspection_id, source_task_id, actor)
+        trace_id = uuid4().hex
+        try:
+            with self.ds.transaction():
+                return self._create_production_task(
+                    task_id, operation_id, resource_id, resource_group_id,
+                    inspection_id, source_task_id, actor, trace_id)
+        except InventoryError as error:
+            # P1-3：顺序守卫 block 随事务回滚，轨迹在回滚后补写
+            self._trace_after_rollback(error, trace_id, task_id)
+            raise
 
     def _create_production_task(self, task_id, operation_id, resource_id,
                                 resource_group_id, inspection_id,
-                                source_task_id, actor) -> Dict[str, Any]:
+                                source_task_id, actor,
+                                trace_id: str) -> Dict[str, Any]:
         task = self._load_task(task_id)
         if _blank(task.get('task_kind')) and not is_enabled(FEATURE_FLAG):
             raise InventoryError('TASK_FEATURE_DISABLED',
@@ -145,6 +176,9 @@ class ProductionReportingService:
                 'PRODUCTION_KIND_INVALID', '非生产工序任务不能建生产事实',
                 {'task_id': task_id, 'task_kind': task.get('task_kind')})
         operation = self._load_operation(operation_id)
+        # P1-3：开工前校验前序工序（返工任务以 source_task_id 判定豁免）
+        self._assert_sequence(operation, {'source_task_id': source_task_id},
+                              trace_id, task_id)
         batch_policy = self._definition_batch_policy(operation)
         if self._header(task_id):
             raise InventoryError('PRODUCTION_TASK_EXISTS', '生产任务事实已存在',
@@ -222,7 +256,7 @@ class ProductionReportingService:
                                  'object_id')}
         trace_code(self.ds, code=code, trace_id=trace_id,
                    object_type=TRACE_OBJECT_TYPE, object_id=task_id,
-                   inputs=inputs or None)
+                   inputs=inputs or None, blocked=True)
 
     def _report(self, task_id: Any, payload: Dict[str, Any],
                 actor: Optional[str], trace_id: str) -> Dict[str, Any]:
@@ -244,6 +278,8 @@ class ProductionReportingService:
             return self._summary(task_id, client_token)
 
         operation = self._load_operation(header.get('operation_id'))
+        # P1-3：报工同样校验前序工序（与建任务共用同一守卫）
+        self._assert_sequence(operation, header, trace_id, task_id)
         lines = payload.get('lines') or []
         if not lines:
             raise InventoryError('TASK_LINE_REQUIRED', '报工至少需要一行',
@@ -353,8 +389,10 @@ class ProductionReportingService:
                     item_id, uom_id, qty_rejected,
                     client_token + ':rework', org_id, actor)
 
+        # P1-2：累计良品数超/欠产容差（数量取产出事实行聚合）
+        self._assert_output_tolerance(task_id, operation, payload, trace_id)
         self._post_backflush(header, operation, payload, lines, client_token,
-                             org_id, actor)
+                             org_id, actor, trace_id)
         if measurements:
             self._write_measurements(operation, measurements, client_token,
                                      actor)
@@ -489,7 +527,7 @@ class ProductionReportingService:
                                  {'task_id': task_id})
 
     def _post_backflush(self, header, operation, payload, lines, client_token,
-                        org_id, actor) -> List[Any]:
+                        org_id, actor, trace_id: str) -> List[Any]:
         """pull 拉式倒冲：报工触发 ISSUE_TO_WO；push 一律不自动领料。"""
         definition_id = operation.get('work_definition_id')
         if _blank(definition_id) or not self._table_exists(REQUIREMENT_TABLE):
@@ -543,6 +581,8 @@ class ProductionReportingService:
             })
         if not entries:
             return []
+        # P1-4：倒冲过账前校验累计消耗 vs 组件需求量
+        self._assert_consumption_tolerance(header, operation, entries, trace_id)
         result = self.posting.post(
             entries,
             {'source_doc_type': ISSUE_DOC_TYPE,
@@ -764,6 +804,262 @@ class ProductionReportingService:
             'batch_no': batch_no, 'item_id': item_id, 'org_id': org_id,
             'quality_status': 'unrestricted', 'created_at': now,
             'updated_at': now})
+
+    # ------------------------------------------------------------------
+    # 规则门禁（P1-2 产出容差 / P1-3 工序顺序 / P1-4 倒冲超耗）
+    # ------------------------------------------------------------------
+    def _dims_for_operation(self, operation: Optional[Dict[str, Any]]
+                            ) -> Dict[str, Any]:
+        """按工序所属工单解析参数维度（组织解析链统一走 work_order_dims）。"""
+        work_order = None
+        work_order_id = (operation or {}).get('work_order_id')
+        if not _blank(work_order_id) and self._table_exists(WORK_ORDER_TABLE):
+            rows = self.ds.query(
+                'SELECT * FROM %s WHERE id = ?' % WORK_ORDER_TABLE,
+                [work_order_id])
+            work_order = rows[0] if rows else None
+        return dims_for_work_order(self.ds, work_order)
+
+    def _tolerance_mode(self, operation: Optional[Dict[str, Any]]) -> str:
+        """读产出/倒冲容差总开关；非法取值按 off 处理（零行为突变）。"""
+        dims = self._dims_for_operation(operation)
+        mode = str(read_parameter(
+            self.ds, PARAM_PRODUCTION_TOLERANCE_MODE,
+            typed_default(PARAM_PRODUCTION_TOLERANCE_MODE), dims=dims)
+            or '').strip().lower()
+        if mode in (TOLERANCE_MODE_WARN, TOLERANCE_MODE_BLOCK):
+            return mode
+        return TOLERANCE_MODE_OFF
+
+    def expected_output_qty(self, operation: Optional[Dict[str, Any]]
+                            ) -> Optional[float]:
+        """工序应产出基准量（S6 唯一计算入口）。
+
+        = 主产出行定额 × 工单计划量 / 工艺基准量；缺任一要素返回 None（不抛错），
+        供容差判定 / UI / 后续报工共用。
+        """
+        operation = operation or {}
+        definition_op_id = operation.get('work_definition_operation_id')
+        work_order_id = operation.get('work_order_id')
+        definition_id = operation.get('work_definition_id')
+        if (_blank(definition_op_id) or _blank(work_order_id)
+                or _blank(definition_id)
+                or not self._table_exists(DEF_OUTPUT_TABLE)
+                or not self._table_exists(WORK_ORDER_TABLE)):
+            return None
+        outputs = self.ds.query(
+            'SELECT qty FROM %s WHERE operation_id = ? '
+            'ORDER BY is_primary DESC, id LIMIT 1' % DEF_OUTPUT_TABLE,
+            [definition_op_id])
+        work_orders = self.ds.query(
+            'SELECT planned_qty FROM %s WHERE id = ?' % WORK_ORDER_TABLE,
+            [work_order_id])
+        definitions = self.ds.query(
+            'SELECT base_qty FROM work_definitions WHERE id = ?',
+            [definition_id])
+        if not outputs or not work_orders or not definitions:
+            return None
+        qty = _to_float(outputs[0].get('qty'))
+        planned = _to_float(work_orders[0].get('planned_qty'))
+        base = _to_float(definitions[0].get('base_qty'))
+        if qty is None or planned is None or base is None or base <= 0:
+            return None
+        return qty * planned / base
+
+    def _raise_or_trace_tolerance(self, mode: str, code: str, task_id: Any,
+                                  trace_id: str, parameter_code: str,
+                                  parameter_value: Any,
+                                  inputs: Dict[str, Any]) -> None:
+        """容差判定：warn 落 override 轨迹后放行；block 抛错由回滚后补写轨迹。"""
+        if mode == TOLERANCE_MODE_BLOCK:
+            raise InventoryError(code, RULES[code]['message'],
+                                 _rule_details(code, trace_id, task_id,
+                                               **inputs))
+        trace_code(self.ds, code=code, trace_id=trace_id,
+                   object_type=TRACE_OBJECT_TYPE, object_id=task_id,
+                   parameter_code=parameter_code,
+                   parameter_value=parameter_value, inputs=inputs)
+
+    def _assert_output_tolerance(self, task_id: Any,
+                                 operation: Dict[str, Any],
+                                 payload: Dict[str, Any],
+                                 trace_id: str) -> None:
+        """P1-2：累计良品数超/欠产容差。
+
+        数量口径（SSOT）= `production_task_outputs` 事实行聚合；禁止读
+        `production_tasks.qty_good` / `work_order_operations.qty_confirmed`
+        （均为投影，可能滞后或重复计数）。欠产仅在本次终报（complete）时校验。
+        """
+        mode = self._tolerance_mode(operation)
+        if mode == TOLERANCE_MODE_OFF:
+            return
+        expected = self.expected_output_qty(operation)
+        if expected is None or expected <= 0:
+            return
+        dims = self._dims_for_operation(operation)
+        over_pct = _num(read_parameter(
+            self.ds, PARAM_PRODUCTION_OVER_TOLERANCE_PCT,
+            typed_default(PARAM_PRODUCTION_OVER_TOLERANCE_PCT), dims=dims))
+        under_pct = _num(read_parameter(
+            self.ds, PARAM_PRODUCTION_UNDER_TOLERANCE_PCT,
+            typed_default(PARAM_PRODUCTION_UNDER_TOLERANCE_PCT), dims=dims))
+        reported = self._aggregate(task_id).get('qty_good', 0.0)
+        over_limit = round(expected * (1 + over_pct / 100.0), 6)
+        if reported > over_limit:
+            self._raise_or_trace_tolerance(
+                mode, PRODUCTION_OVER_TOLERANCE, task_id, trace_id,
+                PARAM_PRODUCTION_OVER_TOLERANCE_PCT, over_pct,
+                {'expected_qty': round(expected, 6),
+                 'reported_qty': round(reported, 6),
+                 'over_tolerance_pct': over_pct})
+            return
+        if not _truthy(payload.get('complete')):
+            return
+        under_limit = round(expected * (1 - under_pct / 100.0), 6)
+        if reported < under_limit:
+            self._raise_or_trace_tolerance(
+                mode, PRODUCTION_UNDER_TOLERANCE, task_id, trace_id,
+                PARAM_PRODUCTION_UNDER_TOLERANCE_PCT, under_pct,
+                {'expected_qty': round(expected, 6),
+                 'reported_qty': round(reported, 6),
+                 'under_tolerance_pct': under_pct})
+
+    def _assert_sequence(self, operation: Dict[str, Any],
+                         header: Optional[Dict[str, Any]], trace_id: str,
+                         task_id: Any) -> None:
+        """P1-3：前序工序未完成禁止开工/报工。
+
+        前序定义：同工单内 `seq` 更小、`count_point=1`、非外协、状态未完成。
+        豁免：当前工序为外协 / 当前任务为返工（`source_task_id` 非空）/
+        与前序同属 `parallel` 序列的并行分支。
+        """
+        dims = self._dims_for_operation(operation)
+        enforced = _truthy(read_parameter(
+            self.ds, PARAM_PRODUCTION_SEQUENCE_ENFORCEMENT,
+            typed_default(PARAM_PRODUCTION_SEQUENCE_ENFORCEMENT), dims=dims))
+        if not enforced:
+            return
+        operation = operation or {}
+        if _truthy(operation.get('is_outside_processing')):
+            return
+        if header is not None and not _blank(header.get('source_task_id')):
+            return
+        work_order_id = operation.get('work_order_id')
+        current_seq = operation.get('seq')
+        if _blank(work_order_id) or current_seq in (None, ''):
+            return
+        joined = (self._table_exists(DEF_OPERATION_TABLE)
+                  and self._table_exists(DEF_SEQUENCE_TABLE))
+        if joined:
+            sql = (
+                'SELECT o.id, o.seq, o.work_definition_operation_id, '
+                'd.sequence_id, s.seq_type FROM {op} o '
+                'LEFT JOIN {dop} d ON d.id = o.work_definition_operation_id '
+                'LEFT JOIN {seq} s ON s.id = d.sequence_id '
+                'WHERE o.work_order_id = ? AND o.seq < ? '
+                'AND COALESCE(o.count_point, 0) = 1 '
+                'AND COALESCE(o.is_outside_processing, 0) = 0 '
+                'AND o.status <> ?').format(
+                    op=OPERATION_TABLE, dop=DEF_OPERATION_TABLE,
+                    seq=DEF_SEQUENCE_TABLE)
+        else:
+            sql = (
+                'SELECT o.id, o.seq, o.work_definition_operation_id, '
+                'NULL AS sequence_id, NULL AS seq_type FROM {op} o '
+                'WHERE o.work_order_id = ? AND o.seq < ? '
+                'AND COALESCE(o.count_point, 0) = 1 '
+                'AND COALESCE(o.is_outside_processing, 0) = 0 '
+                'AND o.status <> ?').format(op=OPERATION_TABLE)
+        rows = self.ds.query(
+            sql, [work_order_id, current_seq, OPERATION_STATUS_COMPLETED])
+        if not rows:
+            return
+        current_sequence_id = None
+        if joined and not _blank(operation.get('work_definition_operation_id')):
+            seq_rows = self.ds.query(
+                'SELECT sequence_id FROM %s WHERE id = ?' % DEF_OPERATION_TABLE,
+                [operation.get('work_definition_operation_id')])
+            current_sequence_id = (seq_rows[0].get('sequence_id')
+                                   if seq_rows else None)
+        rework_ops = self._rework_operation_ids(
+            [row.get('id') for row in rows])
+        blocking = []
+        for row in rows:
+            if (current_sequence_id is not None
+                    and row.get('sequence_id') == current_sequence_id
+                    and str(row.get('seq_type') or '') == SEQUENCE_TYPE_PARALLEL):
+                continue  # 并行分支互不阻塞
+            if row.get('id') in rework_ops:
+                continue  # 返工工序不阻塞后续
+            blocking.append(row.get('seq'))
+        if not blocking:
+            return
+        raise InventoryError(
+            WO_OP_SEQUENCE_VIOLATION, RULES[WO_OP_SEQUENCE_VIOLATION]['message'],
+            _rule_details(WO_OP_SEQUENCE_VIOLATION, trace_id, task_id,
+                          blocking_operation_seq=sorted(blocking)))
+
+    def _rework_operation_ids(self, operation_ids: List[Any]) -> set:
+        """前序工序中属于返工任务（`production_tasks.source_task_id` 非空）的集合。"""
+        ids = [item for item in operation_ids if not _blank(item)]
+        if not ids or not self._table_exists(HEADER_TABLE):
+            return set()
+        placeholders = ','.join('?' * len(ids))
+        rows = self.ds.query(
+            "SELECT DISTINCT operation_id FROM %s WHERE operation_id IN (%s) "
+            "AND source_task_id IS NOT NULL AND source_task_id <> ''"
+            % (HEADER_TABLE, placeholders), ids)
+        return {row.get('operation_id') for row in rows}
+
+    def _assert_consumption_tolerance(self, header: Dict[str, Any],
+                                      operation: Dict[str, Any],
+                                      entries: List[Dict[str, Any]],
+                                      trace_id: str) -> None:
+        """P1-4：倒冲累计消耗超 `work_order_components.qty_required` 容差。
+
+        口径：`qty_consumed`（NULL 按 0）+ 本次倒冲量，与组件需求量比较；
+        领料用量的 `qty_issued` 是另一口径，禁止混用。
+        """
+        work_order_id = operation.get('work_order_id')
+        if _blank(work_order_id) or not self._table_exists(COMPONENT_TABLE):
+            return
+        mode = self._tolerance_mode(operation)
+        if mode == TOLERANCE_MODE_OFF:
+            return
+        dims = self._dims_for_operation(operation)
+        over_pct = _num(read_parameter(
+            self.ds, PARAM_PRODUCTION_CONSUMPTION_OVER_TOLERANCE_PCT,
+            typed_default(PARAM_PRODUCTION_CONSUMPTION_OVER_TOLERANCE_PCT),
+            dims=dims))
+        flush_by_item: Dict[Any, float] = {}
+        for entry in entries:
+            item_id = entry.get('item_id')
+            flush_by_item[item_id] = (flush_by_item.get(item_id, 0.0)
+                                      + _num(entry.get('qty')))
+        task_id = header.get('task_id')
+        for item_id, flush_qty in flush_by_item.items():
+            rows = self.ds.query(
+                'SELECT COALESCE(SUM(qty_required), 0) AS required_qty, '
+                'COALESCE(SUM(qty_consumed), 0) AS consumed_qty FROM %s '
+                'WHERE work_order_id = ? AND component_item_id = ?'
+                % COMPONENT_TABLE, [work_order_id, item_id])
+            row = rows[0] if rows else {}
+            required = _num(row.get('required_qty'))
+            consumed = _num(row.get('consumed_qty'))
+            if required <= 0:
+                continue
+            limit = round(required * (1 + over_pct / 100.0), 6)
+            projected = round(consumed + flush_qty, 6)
+            if projected > limit:
+                self._raise_or_trace_tolerance(
+                    mode, PRODUCTION_CONSUMPTION_OVER_TOLERANCE, task_id,
+                    trace_id, PARAM_PRODUCTION_CONSUMPTION_OVER_TOLERANCE_PCT,
+                    over_pct,
+                    {'item_id': item_id,
+                     'qty_required': round(required, 6),
+                     'qty_consumed': round(consumed, 6),
+                     'flush_qty': round(flush_qty, 6),
+                     'over_tolerance_pct': over_pct})
 
     # ------------------------------------------------------------------
     # 读取 / 校验

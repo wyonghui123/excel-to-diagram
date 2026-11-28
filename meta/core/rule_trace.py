@@ -116,17 +116,22 @@ def trace_code(data_source: Any, *, code: Any, trace_id: Any,
                violation_code: Any = None, parameter_code: Any = None,
                parameter_value: Any = None,
                inputs: Optional[Mapping[str, Any]] = None,
-               message: Any = '', actor: Any = None) -> Optional[Any]:
+               message: Any = '', actor: Any = None,
+               blocked: bool = False) -> Optional[Any]:
     """按规则码写轨迹的唯一入口：rule_key / severity 均取自 ``RULES``。
 
     未登记的规则码直接 KeyError（先登记再使用）；``decision`` 由 severity 经
     ``decision_for`` 推导，服务层不得再手写 decision 字面量。
+
+    ``blocked=True`` 用于「已被拦截」的判定：容差类规则按运行时模式
+    （warn / block）切换，`severity` 无法静态表达本次实际决策，由调用方声明。
     """
     meta = RULES[code]
+    decision = 'block' if blocked else decision_for(meta.get('severity'))
     return trace_rule(
         data_source, trace_id=trace_id, rule_key=meta['rule_key'],
         object_type=object_type, object_id=object_id,
-        decision=decision_for(meta.get('severity')),
+        decision=decision,
         violation_code=code if violation_code is None else violation_code,
         parameter_code=parameter_code, parameter_value=parameter_value,
         inputs=inputs, message=meta.get('message', '') if message == '' else message,
