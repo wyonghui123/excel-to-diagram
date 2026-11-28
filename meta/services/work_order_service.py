@@ -70,9 +70,19 @@ from meta.core.asset_rule_params import (
     PARAM_RELEASE_MIN_OPERATIONS,
     PARAM_REQUIRE_SPARE_RESERVATION,
 )
+from meta.core.coercion import as_float, now_str
+from meta.core.parameter_reader import read_parameter
 from meta.core.state_action import apply_state
 from meta.core.rule_keys import approval_key, bo_yaml_key, control_parameter_key
 from meta.core.rule_trace import trace_rule
+from meta.core.work_order_status import (
+    WORK_ORDER_STATUS_CANCELLED,
+    WORK_ORDER_STATUS_CLOSED,
+    WORK_ORDER_STATUS_IN_PROGRESS,
+    WORK_ORDER_STATUS_NEW,
+    WORK_ORDER_STATUS_RESOLVED,
+    WORK_ORDER_STATUS_WAITING,
+)
 from meta.services import project_task_guard
 
 logger = logging.getLogger(__name__)
@@ -170,12 +180,13 @@ MILESTONE_FIRST_RESPONSE = 'first_response'
 MILESTONE_RESOLUTION = 'resolution'
 MILESTONE_TYPES = (MILESTONE_FIRST_RESPONSE, MILESTONE_RESOLUTION)
 
-STATUS_NEW = 'New'
-STATUS_IN_PROGRESS = 'In Progress'
-STATUS_WAITING = 'Waiting'
-STATUS_RESOLVED = 'Resolved'
-STATUS_CLOSED = 'Closed'
-STATUS_CANCELLED = 'Cancelled'
+#: 状态值唯一真源 = meta/core/work_order_status.py（拦截器 / API 共用同一份）
+STATUS_NEW = WORK_ORDER_STATUS_NEW
+STATUS_IN_PROGRESS = WORK_ORDER_STATUS_IN_PROGRESS
+STATUS_WAITING = WORK_ORDER_STATUS_WAITING
+STATUS_RESOLVED = WORK_ORDER_STATUS_RESOLVED
+STATUS_CLOSED = WORK_ORDER_STATUS_CLOSED
+STATUS_CANCELLED = WORK_ORDER_STATUS_CANCELLED
 STATUS_SETTLED = (STATUS_RESOLVED, STATUS_CLOSED)
 #: 技术完成起禁止新增领料（退料不受限）
 ISSUE_LOCKED_STATUSES = (STATUS_RESOLVED, STATUS_CLOSED, STATUS_CANCELLED)
@@ -234,10 +245,12 @@ class WorkOrderError(ValueError):
 
 
 def _now() -> str:
-    return datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+    return now_str()
 
 
 def _blank(value: Any) -> bool:
+    # Spec FR-002b 豁免：本文件以「纯空格视为非空」参与建单校验 / SLA 计算，
+    # 改为统一 strip 语义会改变报错路径，故保留本地实现（豁免文件 1/2）。
     return value is None or value == ''
 
 
@@ -271,12 +284,7 @@ def _int_minutes(value: Any, default: int = 0) -> int:
 
 
 def _num(value: Any) -> Optional[float]:
-    if _blank(value):
-        return None
-    try:
-        return float(value)
-    except (TypeError, ValueError):
-        return None
+    return as_float(value)
 
 
 def _as_int(value: Any, default: int) -> int:
@@ -413,7 +421,7 @@ class WorkOrderService:
             PROJECT_TASK_COLUMN: scope.get(PROJECT_TASK_COLUMN),
             'severity': severity,
             'channel': payload.get('channel'),
-            'status': payload.get('status') or STATUS_NEW,
+            'status': STATUS_NEW,  # 状态只能由命令迁移，创建期忽略 payload.status
             'coverage_id': None,
             'asset_ref': payload.get('asset_ref'),
             'source_demand_type': None,
@@ -650,7 +658,7 @@ class WorkOrderService:
             PLANNED_QTY_COLUMN: prepared[PLANNED_QTY_COLUMN],
             'severity': payload.get('severity'),
             'channel': payload.get('channel'),
-            'status': payload.get('status') or STATUS_NEW,
+            'status': STATUS_NEW,  # 状态只能由命令迁移，创建期忽略 payload.status
             'coverage_id': None,
             'asset_ref': None,
             'source_demand_type': prepared['demand_type'],
@@ -1530,15 +1538,7 @@ class WorkOrderService:
     def _rule_parameter_with_dims(self, code: str, default: Any,
                                   dims: Dict[str, Any]) -> Any:
         """按 org / item_group 等维度解析参数；配置不可用时回退默认值。"""
-        try:
-            from meta.services.control_parameter_service import (
-                ControlParameterResolver,
-            )
-            value = ControlParameterResolver(self.ds).resolve(code, dims or {})
-        except Exception:  # noqa: BLE001 配置不可用不得打断工单流转
-            logger.warning('[work_order] 参数 %s 读取失败，回退默认 %r', code, default)
-            return default
-        return default if value is None or value == '' else value
+        return read_parameter(self.ds, code, default, dims=dims or {})
 
     def _release_operation_count(self, work_order_id: Any) -> int:
         rows = self.ds.query(

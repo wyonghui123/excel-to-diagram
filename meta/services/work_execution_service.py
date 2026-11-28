@@ -30,7 +30,10 @@ import uuid
 from datetime import datetime
 from typing import Any, Dict, Iterable, List, Optional
 
+from meta.core.coercion import is_blank, now_str
 from meta.core.feature_flags import is_enabled
+from meta.core.repository_support import column_exists
+from meta.core.task_event_schema import record_task_event
 from meta.services.handling_unit_service import HandlingUnitService
 from meta.services.change_notification_service import (
     ChangeEventRequest,
@@ -111,7 +114,7 @@ RESOLUTION_STATUS = {
 
 
 def _now() -> str:
-    return datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+    return now_str()
 
 
 def _now_us() -> str:
@@ -120,7 +123,7 @@ def _now_us() -> str:
 
 
 def _blank(value: Any) -> bool:
-    return value is None or (isinstance(value, str) and not value.strip())
+    return is_blank(value)
 
 
 def _norm(value: Any) -> str:
@@ -477,14 +480,12 @@ class WorkExecutionService:
                                           actor: Optional[str]) -> None:
         if not self._table_exists('task_events'):
             return
-        now = _now()
-        snapshot = {'record_id': record_id, 'reversal_id': reversal_id,
-                    'reason': reason}
-        self.ds.insert('task_events', {
-            'task_id': task_id, 'event_type': 'measurement_reversed',
-            'from_status': None, 'to_status': None, 'actor': actor,
-            'payload': json.dumps(snapshot, ensure_ascii=False, default=str),
-            'doc_ref': source_ref, 'occurred_at': now, 'created_at': now})
+        record_task_event(
+            self.ds, task_id=task_id, event_type='measurement_reversed',
+            actor=actor or '',
+            payload={'record_id': record_id, 'reversal_id': reversal_id,
+                     'reason': reason},
+            doc_ref=source_ref, occurred_at=_now())
 
     # ------------------------------------------------------------------
     # 读取
@@ -2205,8 +2206,4 @@ class WorkExecutionService:
             return False
 
     def _column_exists(self, table: str, column: str) -> bool:
-        try:
-            rows = self.ds.query('PRAGMA table_info(%s)' % table)
-        except Exception:  # noqa: BLE001
-            return False
-        return any(row.get('name') == column for row in rows)
+        return column_exists(self.ds, table, column)

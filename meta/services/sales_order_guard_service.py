@@ -132,6 +132,7 @@ import re
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from typing import Any, Dict, Optional
 
+from meta.core.coercion import as_float, is_blank
 from meta.core.line_items import LineItems
 from meta.core.message_registry import t
 from meta.core.state_machine_loader import get_state_machine
@@ -310,20 +311,11 @@ class SalesOrderGuardError(ValueError):
 
 
 def _is_blank(value: Any) -> bool:
-    if value is None:
-        return True
-    if isinstance(value, str):
-        return not value.strip()
-    return False
+    return is_blank(value)
 
 
 def _num(value: Any) -> Optional[float]:
-    if _is_blank(value):
-        return None
-    try:
-        return float(value)
-    except (TypeError, ValueError):
-        return None
+    return as_float(value)
 
 
 def _to_decimal(value: Any) -> Decimal:

@@ -15,9 +15,10 @@
 """
 
 import logging
-from datetime import datetime
 from typing import Any, Dict, List, Optional
 
+from meta.core.coercion import is_blank, now_str
+from meta.core.repository_support import require_row
 from meta.core.transition_service import TransitionConflict, TransitionService
 
 logger = logging.getLogger(__name__)
@@ -26,7 +27,7 @@ logger = logging.getLogger(__name__)
 def _table_name(entity: str, fallback: str) -> str:
     """表名走元模型 SSOT；未声明时回退字面量。"""
     from meta.core.metadata_resolver import MetadataResolver
-    return MetadataResolver.get_table_name(entity) or fallback
+    return MetadataResolver.table_name(entity, fallback)
 
 
 def _hu_table() -> str:
@@ -164,15 +165,11 @@ class HandlingUnitError(Exception):
 
 
 def _now() -> str:
-    return datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+    return now_str()
 
 
 def _blank(value: Any) -> bool:
-    if value is None:
-        return True
-    if isinstance(value, str):
-        return not value.strip()
-    return False
+    return is_blank(value)
 
 
 def _as_float(value: Any) -> float:
@@ -212,11 +209,9 @@ class HandlingUnitService:
     # ------------------------------------------------------------------
     def _require_row(self, table: str, row_id: Any, label: str,
                      rule: str) -> Dict[str, Any]:
-        rows = self.ds.query('SELECT * FROM %s WHERE id = ?' % table, [row_id])
-        if not rows:
-            raise HandlingUnitError('%s不存在：%s' % (label, row_id),
-                                    field_name='id', rule=rule)
-        return rows[0]
+        return require_row(self.ds, table, row_id, error=HandlingUnitError,
+                           field='id', rule=rule,
+                           not_found='%s不存在：%s' % (label, row_id))
 
     def _get_hu(self, hu_id: Any) -> Dict[str, Any]:
         return self._require_row(_hu_table(), hu_id, '包装容器', 'HU_NOT_FOUND')

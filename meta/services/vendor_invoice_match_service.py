@@ -40,10 +40,12 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Any, Dict, List, Optional
 
+from meta.core.coercion import is_blank, now_str, today_str
 from meta.core.doc_flow_attach import attach_edge
 from meta.core.doc_flow_reversal import red_ink_edge, reverse_edge
 from meta.core.doc_flow_schema import POOL_AP_MATCH, POOL_BILLING
 from meta.core.document_confirmation import Confirmation
+from meta.core.parameter_reader import read_parameter
 from meta.core.rounding import normalize_decimals, round_amount
 from meta.core.tenant_sql_guard import apply_tenant_scope, tenant_condition
 from meta.core.transition_service import TransitionConflict, TransitionService
@@ -60,7 +62,7 @@ logger = logging.getLogger(__name__)
 def _table_name(entity: str, fallback: str) -> str:
     """表名走元模型 SSOT；未声明时回退字面量。"""
     from meta.core.metadata_resolver import MetadataResolver
-    return MetadataResolver.get_table_name(entity) or fallback
+    return MetadataResolver.table_name(entity, fallback)
 
 
 def _header_table() -> str:
@@ -279,11 +281,11 @@ class VendorInvoiceError(Exception):
 
 
 def _now() -> str:
-    return datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+    return now_str()
 
 
 def _today() -> str:
-    return date.today().strftime('%Y-%m-%d')
+    return today_str()
 
 
 def _f(value: Any) -> float:
@@ -300,7 +302,7 @@ def _s(value: Any) -> str:
 
 
 def _blank(value: Any) -> bool:
-    return value is None or (isinstance(value, str) and not value.strip())
+    return is_blank(value)
 
 
 def _date_text(value: Any) -> str:
@@ -639,11 +641,8 @@ class VendorInvoiceMatchService:
             'line_type_id': line_type_id or 0,
             'item_group_id': item_group_id or 0,
         }
-        try:
-            value = ControlParameterResolver(self.ds).resolve(code, dims)
-        except Exception as exc:
-            logger.warning('[vendor_invoice] resolve param %s failed: %s', code, exc)
-            return default
+        value = read_parameter(self.ds, code, None, dims=dims,
+                               empty_as_default=False)
         return default if value is None else _f(value)
 
     def _resolve_match_mode(self, header: Dict[str, Any]) -> str:

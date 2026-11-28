@@ -12,9 +12,10 @@
 """
 
 import logging
-from datetime import datetime
 from typing import Any, Dict, List, Optional
 
+from meta.core.coercion import is_blank, now_str
+from meta.core.repository_support import require_row
 from meta.core.state_machine_loader import get_state_machine
 
 logger = logging.getLogger(__name__)
@@ -23,7 +24,7 @@ logger = logging.getLogger(__name__)
 def _table_name(entity: str, fallback: str) -> str:
     """表名走元模型 SSOT；未声明时回退字面量。"""
     from meta.core.metadata_resolver import MetadataResolver
-    return MetadataResolver.get_table_name(entity) or fallback
+    return MetadataResolver.table_name(entity, fallback)
 
 
 def _serial_table() -> str:
@@ -160,15 +161,11 @@ class SerialNumberError(Exception):
 
 
 def _now() -> str:
-    return datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+    return now_str()
 
 
 def _blank(value: Any) -> bool:
-    if value is None:
-        return True
-    if isinstance(value, str):
-        return not value.strip()
-    return False
+    return is_blank(value)
 
 
 def _as_float(value: Any) -> float:
@@ -1894,16 +1891,11 @@ class SerialNumberService:
 
     def _require_row(self, table: str, row_id: Any, label: str,
                      rule: str) -> Dict[str, Any]:
-        if _blank(row_id):
-            raise SerialNumberError('%s不能为空' % label,
-                                    field_name='%s_id' % table.rstrip('s'),
-                                    rule=rule)
-        rows = self.ds.query('SELECT * FROM %s WHERE id = ?' % table, [row_id])
-        if not rows:
-            raise SerialNumberError('%s不存在：%s' % (label, row_id),
-                                    field_name='%s_id' % table.rstrip('s'),
-                                    rule=rule)
-        return rows[0]
+        return require_row(
+            self.ds, table, row_id, error=SerialNumberError,
+            field='%s_id' % table.rstrip('s'), rule=rule,
+            blank='%s不能为空' % label,
+            not_found='%s不存在：%s' % (label, row_id))
 
     def _find_serial(self, item_id: Any, org_id: Any,
                      serial_no: str) -> Optional[Dict[str, Any]]:

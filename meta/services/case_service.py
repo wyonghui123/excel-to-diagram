@@ -15,9 +15,45 @@ import json
 import logging
 from datetime import datetime, timedelta
 from typing import Any, Dict, List, Mapping, Optional
+from uuid import uuid4
 
 import sqlite3
 
+from meta.core.asset_rule_codes import (
+    CASE_ACTION_DUPLICATE,
+    CASE_ACTION_NOT_ALLOWED,
+    CASE_ACTION_NOT_FOUND,
+    CASE_ACTION_STATE_INVALID,
+    CASE_APPROVAL_POLICY_MISSING,
+    CASE_APPROVAL_REQUIRED,
+    CASE_CLOSE_BLOCKED,
+    CASE_CLOSE_CODE_REQUIRED,
+    CASE_CLOSE_OPEN_WORK_ORDER,
+    CASE_CONFLICT,
+    CASE_DEFECT_INVALID,
+    CASE_EVIDENCE_REQUIRED,
+    CASE_EXECUTOR_FAILED,
+    CASE_INTERNAL_ERROR,
+    CASE_LIABILITY_INVALID,
+    CASE_LIABILITY_REQUIRED,
+    CASE_LINE_INVALID,
+    CASE_LINE_REQUIRED,
+    CASE_LINK_INVALID,
+    CASE_NO_REQUIRED,
+    CASE_NOT_FOUND,
+    CASE_PARENT_INVALID,
+    CASE_QTY_EXCEEDED,
+    CASE_QTY_INVALID,
+    CASE_REASON_INVALID,
+    CASE_SOURCE_INVALID,
+    CASE_TRANSITION_INVALID,
+    CASE_TYPE_DISABLED,
+    CASE_TYPE_INVALID,
+    CASE_TYPE_NOT_FOUND,
+    CASE_VERIFICATION_REQUIRED,
+    FAILURE_CODE_ENUM_TYPE,
+)
+from meta.core.asset_rule_params import PARAM_CLOSE_EVIDENCE_MIN
 from meta.core.case_kernel.config import (
     SEVERITIES,
     CaseConfigError,
@@ -47,6 +83,7 @@ from meta.core.case_kernel.lifecycle import (
     next_stage,
     requires_approval,
 )
+from meta.core.coercion import now_str
 from meta.core.event_names import (
     CASE_ACTION_APPROVED,
     CASE_ACTION_EXECUTED,
@@ -62,6 +99,9 @@ from meta.core.event_outbox import PublisherContract, enqueue_event
 from meta.core.line_items import LineItems
 from meta.core.meta_repository import MetaRepository
 from meta.core.number_sequence_engine import NumberSequenceEngine
+from meta.core.parameter_reader import read_parameter
+from meta.core.rule_keys import bo_yaml_key
+from meta.core.rule_trace import trace_rule
 from meta.core.tenant_context import current_tenant_id
 from meta.services.case_hold_bridge import on_case_closed, on_case_opened
 
@@ -69,6 +109,9 @@ logger = logging.getLogger(__name__)
 
 #: 合法来源对象类型（手建案）
 MANUAL_SOURCE_OBJECT_TYPE = 'manual'
+
+#: G5 报修严重度默认：设备关键度（A/B/C）→ 案件严重度
+SEVERITY_BY_EQUIPMENT_CRITICALITY = {'A': 'critical', 'B': 'major', 'C': 'minor'}
 
 #: 链接关系白名单（与 case_links CHECK 一致）
 LINK_RELATIONS = (
@@ -85,6 +128,10 @@ ACTION_GROUP_VERIFICATION = 'verification'
 VERIFICATION_ACTION_CODE = 'effectiveness_verify'
 VERIFICATION_EXECUTOR_KEY = '*:effectiveness_verify'
 
+#: G3 关闭最少证据数（参数码唯一真源：meta/core/asset_rule_params.py）
+CONTROL_PARAM_CLOSE_EVIDENCE_MIN = PARAM_CLOSE_EVIDENCE_MIN
+DEFAULT_CLOSE_EVIDENCE_MIN = 1
+
 
 class CaseError(Exception):
     """Case 业务拒绝（携带 `CASE_*` 错误码）。"""
@@ -95,12 +142,12 @@ class CaseError(Exception):
 
 
 def _now() -> str:
-    return datetime.now().isoformat(sep=' ', timespec='seconds')
+    return now_str()
 
 
 def _as_error(exc: Any) -> 'CaseError':
     """把内核异常（lifecycle / config）转成 CaseError，去掉重复错误码前缀。"""
-    code = str(getattr(exc, 'code', 'CASE_TYPE_INVALID'))
+    code = str(getattr(exc, 'code', CASE_TYPE_INVALID))
     text = str(exc)
     prefix = code + ': '
     if text.startswith(prefix):
@@ -114,7 +161,7 @@ def _opt_float(value: Any) -> Optional[float]:
     try:
         return float(value)
     except (TypeError, ValueError):
-        raise CaseError('CASE_QTY_INVALID', '数量/金额必须是数字: {0!r}'.format(value))
+        raise CaseError(CASE_QTY_INVALID, '数量/金额必须是数字: {0!r}'.format(value))
 
 
 def _coerce_dt(value: Any, label: str = 'detected_at') -> Optional[datetime]:
@@ -128,7 +175,7 @@ def _coerce_dt(value: Any, label: str = 'detected_at') -> Optional[datetime]:
             return datetime.strptime(text, fmt)
         except ValueError:
             continue
-    raise CaseError('CASE_TYPE_INVALID', '{0} 不是合法时间: {1!r}'.format(label, value))
+    raise CaseError(CASE_TYPE_INVALID, '{0} 不是合法时间: {1!r}'.format(label, value))
 
 
 class CaseService:
@@ -166,7 +213,7 @@ class CaseService:
     def _require_case(self, case_id: Any) -> Dict[str, Any]:
         case = self._load_case(case_id)
         if not case:
-            raise CaseError('CASE_NOT_FOUND', '案件不存在: {0!r}'.format(case_id))
+            raise CaseError(CASE_NOT_FOUND, '案件不存在: {0!r}'.format(case_id))
         return case
 
     def _ensure_domain_executors(self) -> None:
@@ -190,7 +237,7 @@ class CaseService:
         action = self._load_action(action_id)
         if not action:
             raise CaseError(
-                'CASE_ACTION_NOT_FOUND', '动作不存在: {0!r}'.format(action_id))
+                CASE_ACTION_NOT_FOUND, '动作不存在: {0!r}'.format(action_id))
         return action
 
     def _resolve_approval(self, action_id: Any) -> Dict[str, Any]:
@@ -220,12 +267,121 @@ class CaseService:
             [case.get('case_type_id'), self._tenant_id])
         if not rows:
             raise CaseError(
-                'CASE_TYPE_NOT_FOUND',
+                CASE_TYPE_NOT_FOUND,
                 '案件类型不存在: {0!r}'.format(case.get('case_type_id')))
         return rows[0]
 
     def _load_type_for_case(self, case: Mapping[str, Any]) -> CaseTypeConfig:
         return self._build_cfg(self._load_type_row(case))
+
+    def _rule_parameter(self, code: str, default: Any) -> Any:
+        """读取控制参数；缺表 / 未定义 / 取值异常时回退默认值。"""
+        return read_parameter(self._ds, code, default)
+
+    def _assert_close_evidence_count(self, case_id: Any,
+                                     evidence_ref: str) -> None:
+        """G3：关闭证据条数需达到 asset.case.close_evidence_min。"""
+        param = self._rule_parameter(CONTROL_PARAM_CLOSE_EVIDENCE_MIN,
+                                     DEFAULT_CLOSE_EVIDENCE_MIN)
+        try:
+            min_count = int(float(param))
+        except (TypeError, ValueError):
+            min_count = DEFAULT_CLOSE_EVIDENCE_MIN
+        if min_count <= 1:
+            return
+        already = self._ds.query(
+            'SELECT 1 FROM case_links WHERE tenant_id = ? AND case_id = ? '
+            "AND relation = 'other' AND object_type = 'evidence' "
+            'AND object_id = ? LIMIT 1',
+            [self._tenant_id, case_id, evidence_ref])
+        if already:
+            return
+        rows = self._ds.query(
+            'SELECT COUNT(*) AS cnt FROM case_links WHERE tenant_id = ? '
+            "AND case_id = ? AND relation = 'other' "
+            "AND object_type = 'evidence'",
+            [self._tenant_id, case_id])
+        current = int(rows[0].get('cnt') or 0) if rows else 0
+        if current + 1 < min_count:
+            raise CaseError(
+                CASE_EVIDENCE_REQUIRED,
+                '关闭证据不足：至少 {0} 条，当前 {1} 条'.format(
+                    min_count, current + 1))
+
+    def _assert_close_codes(self, case_id: Any, trace_id: Any = None,
+                            actor: Any = None) -> None:
+        """批次 2：关联工单必须填写 FAILURE_CODE 字典叶子码。
+
+        无关联工单时不拦（案例可独立关闭）；字典未配置时 fail-open。
+        """
+        rule_key = bo_yaml_key('case', 'close')
+        works = self._ds.query(
+            'SELECT id, work_order_no, failure_code FROM work_orders '
+            'WHERE tenant_id = ? AND source_case_id = ? ORDER BY id',
+            [self._tenant_id, case_id])
+        if not works:
+            trace_rule(self._ds, trace_id=trace_id, rule_key=rule_key,
+                       object_type='case', object_id=case_id,
+                       decision='skip', message='无关联工单，跳过故障码校验',
+                       actor=actor)
+            return
+        try:
+            type_rows = self._ds.query(
+                'SELECT id FROM enum_types WHERE id = ?',
+                [FAILURE_CODE_ENUM_TYPE])
+            if not type_rows:
+                logger.warning('故障码字典 FAILURE_CODE 未配置，跳过关闭校验')
+                trace_rule(self._ds, trace_id=trace_id, rule_key=rule_key,
+                           object_type='case', object_id=case_id,
+                           decision='skip', message='故障码字典未配置',
+                           actor=actor)
+                return
+            type_id = type_rows[0].get('id')
+            missing, invalid = [], []
+            for work in works:
+                code = str(work.get('failure_code') or '').strip()
+                label = str(work.get('work_order_no') or work.get('id'))
+                if not code:
+                    missing.append(label)
+                    continue
+                rows = self._ds.query(
+                    'SELECT is_active FROM enum_values '
+                    'WHERE enum_type_id = ? AND code = ?', [type_id, code])
+                children = self._ds.query(
+                    'SELECT COUNT(*) AS total FROM enum_values '
+                    'WHERE enum_type_id = ? AND parent_code = ?',
+                    [type_id, code])
+                active = str(rows[0].get('is_active')).lower() not in (
+                    '0', 'false', 'none', '') if rows else False
+                if (not rows or not active
+                        or int(children[0].get('total') or 0) > 0):
+                    invalid.append('{0}({1})'.format(label, code))
+        except Exception as error:  # noqa: BLE001 配置缺失不得阻断关闭
+            logger.warning('关闭故障码校验失败，已放行: %s', error)
+            trace_rule(self._ds, trace_id=trace_id, rule_key=rule_key,
+                       object_type='case', object_id=case_id,
+                       decision='skip', message='字典校验异常，已放行',
+                       actor=actor)
+            return
+        if missing or invalid:
+            parts = []
+            if missing:
+                parts.append('未填写：' + '、'.join(missing))
+            if invalid:
+                parts.append('无效/非叶子：' + '、'.join(invalid))
+            trace_rule(self._ds, trace_id=trace_id, rule_key=rule_key,
+                       object_type='case', object_id=case_id,
+                       decision='block',
+                       violation_code=CASE_CLOSE_CODE_REQUIRED,
+                       inputs={'missing': missing, 'invalid': invalid},
+                       message='关联工单故障码不满足关闭要求', actor=actor)
+            raise CaseError(
+                CASE_CLOSE_CODE_REQUIRED,
+                '关联工单故障码不满足关闭要求（{0}）'.format('；'.join(parts)))
+        trace_rule(self._ds, trace_id=trace_id, rule_key=rule_key,
+                   object_type='case', object_id=case_id,
+                   decision='allow', inputs={'work_orders': len(works)},
+                   message='关联工单故障码校验通过', actor=actor)
 
     def _sequence_exists(self, sequence_id: Any) -> bool:
         try:
@@ -287,7 +443,7 @@ class CaseService:
             expected_version=version, version_column='doc_version')
         if not updated:
             raise CaseError(
-                'CASE_CONFLICT',
+                CASE_CONFLICT,
                 '案件并发冲突（doc_version={0}）'.format(version))
         return self._load_case(case_row.get('id'))
 
@@ -329,7 +485,7 @@ class CaseService:
                      actor: str) -> int:
         qty = _opt_float(data.get('qty_affected')) or 0.0
         if qty < 0:
-            raise CaseError('CASE_QTY_INVALID', 'qty_affected 不能为负: {0}'.format(qty))
+            raise CaseError(CASE_QTY_INVALID, 'qty_affected 不能为负: {0}'.format(qty))
         now = _now()
         return MetaRepository(self._ds, 'case_line').insert({
             'tenant_id': self._tenant_id,
@@ -362,7 +518,7 @@ class CaseService:
         object_id = str(data.get('object_id') or '').strip()
         if relation not in LINK_RELATIONS or not object_type or not object_id:
             raise CaseError(
-                'CASE_LINK_INVALID',
+                CASE_LINK_INVALID,
                 '链接非法（relation={0!r}, object_type={1!r}, object_id={2!r}）'.format(
                     relation, object_type, object_id))
         existing = self._ds.query(
@@ -371,7 +527,7 @@ class CaseService:
             [self._tenant_id, case_id, relation, object_type, object_id])
         if existing:
             raise CaseError(
-                'CASE_LINK_INVALID',
+                CASE_LINK_INVALID,
                 '链接已存在: {0}/{1}/{2}'.format(relation, object_type, object_id))
         try:
             return self._ds.insert('case_links', {
@@ -387,7 +543,7 @@ class CaseService:
                 'updated_by': actor,
             })
         except sqlite3.IntegrityError as exc:
-            raise CaseError('CASE_LINK_INVALID', '链接唯一键冲突: {0}'.format(exc))
+            raise CaseError(CASE_LINK_INVALID, '链接唯一键冲突: {0}'.format(exc))
 
     def _update_action(self, action_id: Any, **fields: Any) -> None:
         assigns = ', '.join('{0} = ?'.format(key) for key in fields)
@@ -399,6 +555,31 @@ class CaseService:
     # 1. 开案
     # ──────────────────────────────────────────────────────────────
 
+    def _equipment_criticality(self, equipment_id: Any) -> Optional[str]:
+        """读设备关键度（A/B/C）；缺表/缺行返回 None，不阻断开案。"""
+        try:
+            rows = self._ds.query(
+                'SELECT criticality FROM equipment WHERE id = ?', [equipment_id])
+        except Exception:  # noqa: BLE001 - 精简夹具可能未建 equipment 表
+            return None
+        if not rows:
+            return None
+        return str(rows[0].get('criticality') or '').strip().upper() or None
+
+    def _resolve_severity(self, payload: Mapping[str, Any], cfg: CaseTypeConfig,
+                          source_object_type: str,
+                          source_object_id: str) -> tuple:
+        """G5：严重度取值顺序 = 显式传值 → 设备关键度默认 → 类型默认；返回 (值, 来源)。"""
+        explicit = str(payload.get('severity') or '').strip()
+        if explicit:
+            return explicit, 'payload'
+        if source_object_type == 'equipment' and source_object_id not in ('', '-'):
+            criticality = self._equipment_criticality(source_object_id)
+            mapped = SEVERITY_BY_EQUIPMENT_CRITICALITY.get(criticality or '')
+            if mapped:
+                return mapped, 'equipment.criticality={0}'.format(criticality)
+        return str(cfg.default_severity), 'case_type.default_severity'
+
     def open_case(self, payload: Mapping[str, Any], actor: str = '',
                   commit: bool = True) -> Dict[str, Any]:
         payload = dict(payload or {})
@@ -406,12 +587,12 @@ class CaseService:
         cfg = self._build_cfg(type_row)
         if cfg.status != 'active':
             raise CaseError(
-                'CASE_TYPE_DISABLED', '案件类型已停用: {0}'.format(cfg.code))
+                CASE_TYPE_DISABLED, '案件类型已停用: {0}'.format(cfg.code))
 
         source_object_type = str(payload.get('source_object_type') or '').strip()
         if not cfg.allows_source(source_object_type):
             raise CaseError(
-                'CASE_SOURCE_INVALID',
+                CASE_SOURCE_INVALID,
                 '来源对象类型 {0!r} 不在类型 {1} 的 source_object_types 内'.format(
                     source_object_type, cfg.code))
         if source_object_type == MANUAL_SOURCE_OBJECT_TYPE:
@@ -420,27 +601,28 @@ class CaseService:
             source_object_id = str(payload.get('source_object_id') or '').strip()
             if not source_object_id:
                 raise CaseError(
-                    'CASE_SOURCE_INVALID',
+                    CASE_SOURCE_INVALID,
                     '非手工来源必须提供 source_object_id')
 
         reason_code = str(payload.get('reason_code') or '').strip() or None
         if reason_code and cfg.reason_enum_type_id \
                 and not self._enum_value_exists(cfg.reason_enum_type_id, reason_code):
             raise CaseError(
-                'CASE_REASON_INVALID',
+                CASE_REASON_INVALID,
                 '原因码 {0!r} 不在枚举 {1} 的启用值内'.format(
                     reason_code, cfg.reason_enum_type_id))
 
-        severity = str(payload.get('severity') or cfg.default_severity).strip()
+        severity, severity_source = self._resolve_severity(
+            payload, cfg, source_object_type, source_object_id)
         if severity not in SEVERITIES:
             raise CaseError(
-                'CASE_TYPE_INVALID',
+                CASE_TYPE_INVALID,
                 'severity={0!r} 非法（合法值: {1}）'.format(severity, list(SEVERITIES)))
 
         liability_party_type = str(payload.get('liability_party_type') or '').strip() or None
         if cfg.liability_mode == 'none' and liability_party_type:
             raise CaseError(
-                'CASE_LIABILITY_INVALID',
+                CASE_LIABILITY_INVALID,
                 '类型 {0} 的 liability_mode=none，不得填写责任方 {1!r}'.format(
                     cfg.code, liability_party_type))
 
@@ -449,11 +631,11 @@ class CaseService:
             parent = self._load_case(parent_case_id)
             if not parent:
                 raise CaseError(
-                    'CASE_PARENT_INVALID',
+                    CASE_PARENT_INVALID,
                     '父案例不存在: {0!r}'.format(parent_case_id))
             if parent.get('case_type_code') != cfg.code:
                 raise CaseError(
-                    'CASE_PARENT_INVALID',
+                    CASE_PARENT_INVALID,
                     '父子案例类型必须一致（父 {0!r} / 子 {1!r}）'.format(
                         parent.get('case_type_code'), cfg.code))
         else:
@@ -472,7 +654,7 @@ class CaseService:
         if not case_no:
             if self._ds.in_transaction:
                 raise CaseError(
-                    'CASE_NO_REQUIRED',
+                    CASE_NO_REQUIRED,
                     '开案取号必须在事务外执行，调用方需先取号并传 case_no')
             case_no = NumberSequenceEngine(self._ds).allocate(
                 self._sequence_config(cfg),
@@ -533,6 +715,7 @@ class CaseService:
                     'source_object_type': source_object_type,
                     'source_object_id': source_object_id,
                     'severity': severity,
+                    'severity_source': severity_source,
                     'status': 'open',
                     'stage': cfg.initial_stage,
                 },
@@ -564,7 +747,7 @@ class CaseService:
                 [type_code, self._tenant_id])
         if not rows:
             raise CaseError(
-                'CASE_TYPE_NOT_FOUND',
+                CASE_TYPE_NOT_FOUND,
                 '案件类型不存在: id={0!r} code={1!r}'.format(type_id, type_code))
         return rows[0]
 
@@ -572,7 +755,7 @@ class CaseService:
         """预取案件编号；必须在业务事务外调用（开案事务内不可取号）。"""
         if getattr(self._ds, 'in_transaction', False):
             raise CaseError(
-                'CASE_NO_REQUIRED',
+                CASE_NO_REQUIRED,
                 '开案取号必须在事务外执行，调用方需先取号并传 case_no')
         type_row = self._locate_case_type({'case_type_code': case_type_code})
         cfg = CaseTypeConfig.from_row(type_row)
@@ -593,7 +776,7 @@ class CaseService:
                 ['CASE_NO', 'active', self._tenant_id])
         if not rows:
             raise CaseError(
-                'CASE_TYPE_INVALID',
+                CASE_TYPE_INVALID,
                 '类型 {0} 未配置可用的编号序列（number_sequence_id / CASE_NO）'.format(
                     cfg.code))
         row = rows[0]
@@ -616,18 +799,18 @@ class CaseService:
         case = self._require_case(case_id)
         if case.get('status') not in EDITABLE_CASE_STATUSES:
             raise CaseError(
-                'CASE_TRANSITION_INVALID',
+                CASE_TRANSITION_INVALID,
                 '案件状态 {0!r} 不允许加行'.format(case.get('status')))
         cfg = self._load_type_for_case(case)
 
         qty = float(payload.get('qty_affected') or 0)
         if qty < 0:
-            raise CaseError('CASE_QTY_INVALID', 'qty_affected 不能为负: {0}'.format(qty))
+            raise CaseError(CASE_QTY_INVALID, 'qty_affected 不能为负: {0}'.format(qty))
         defect_code = str(payload.get('defect_code') or '').strip()
         if defect_code and cfg.defect_enum_type_id \
                 and not self._enum_value_exists(cfg.defect_enum_type_id, defect_code):
             raise CaseError(
-                'CASE_DEFECT_INVALID',
+                CASE_DEFECT_INVALID,
                 '缺陷码 {0!r} 不在枚举 {1} 的启用值内'.format(
                     defect_code, cfg.defect_enum_type_id))
 
@@ -655,7 +838,7 @@ class CaseService:
         case = self._require_case(case_id)
         if case.get('status') not in EDITABLE_CASE_STATUSES:
             raise CaseError(
-                'CASE_TRANSITION_INVALID',
+                CASE_TRANSITION_INVALID,
                 '案件状态 {0!r} 不允许加链接'.format(case.get('status')))
 
         started = self._transaction(commit)
@@ -676,13 +859,13 @@ class CaseService:
         case = self._require_case(case_id)
         if case.get('status') not in EDITABLE_CASE_STATUSES:
             raise CaseError(
-                'CASE_TRANSITION_INVALID',
+                CASE_TRANSITION_INVALID,
                 '案件状态 {0!r} 不允许移除链接'.format(case.get('status')))
         rows = self._ds.query(
             'SELECT * FROM case_links WHERE id = ? AND case_id = ? AND tenant_id = ?',
             [link_id, case_id, self._tenant_id])
         if not rows:
-            raise CaseError('CASE_LINK_INVALID',
+            raise CaseError(CASE_LINK_INVALID,
                             '关联不存在: {0}'.format(link_id))
         started = self._transaction(commit)
         try:
@@ -706,7 +889,7 @@ class CaseService:
         case = self._require_case(case_id)
         if is_case_terminal(case.get('status')) or case.get('status') == 'closed':
             raise CaseError(
-                'CASE_TRANSITION_INVALID',
+                CASE_TRANSITION_INVALID,
                 '案件状态 {0!r} 不允许推进阶段'.format(case.get('status')))
         cfg = self._load_type_for_case(case)
         from_stage = str(case.get('stage') or '')
@@ -743,7 +926,7 @@ class CaseService:
         case = self._require_case(case_id)
         if case.get('status') not in ('open', 'in_progress'):
             raise CaseError(
-                'CASE_TRANSITION_INVALID',
+                CASE_TRANSITION_INVALID,
                 '案件状态 {0!r} 不允许提出动作'.format(case.get('status')))
         cfg = self._load_type_for_case(case)
 
@@ -751,7 +934,7 @@ class CaseService:
         if action_code == VERIFICATION_ACTION_CODE \
                 or action_code not in cfg.allowed_action_codes:
             raise CaseError(
-                'CASE_ACTION_NOT_ALLOWED',
+                CASE_ACTION_NOT_ALLOWED,
                 '动作 {0!r} 不在类型 {1} 的 allowed_action_codes 内'.format(
                     action_code, cfg.code))
         self._ensure_domain_executors()
@@ -765,9 +948,9 @@ class CaseService:
         if definition.qty_mode == 'none':
             qty = None
         elif definition.qty_mode == 'required' and qty is None:
-            raise CaseError('CASE_QTY_INVALID', '动作 {0} 必须提供数量'.format(action_code))
+            raise CaseError(CASE_QTY_INVALID, '动作 {0} 必须提供数量'.format(action_code))
         elif qty is not None and qty <= 0:
-            raise CaseError('CASE_QTY_INVALID', '动作数量必须 > 0，实际 {0}'.format(qty))
+            raise CaseError(CASE_QTY_INVALID, '动作数量必须 > 0，实际 {0}'.format(qty))
         amount = _opt_float(payload.get('amount'))
 
         line_id = payload.get('case_line_id')
@@ -777,12 +960,12 @@ class CaseService:
             if not line or int(line.get('case_id')) != int(case_id) \
                     or float(line.get('qty_affected') or 0) < 0:
                 raise CaseError(
-                    'CASE_LINE_INVALID',
+                    CASE_LINE_INVALID,
                     'case_line_id={0!r} 不属于该案件'.format(line_id))
 
         action_group = definition.action_group
         if action_group == ACTION_GROUP_DISPOSITION and qty is not None and line is None:
-            raise CaseError('CASE_LINE_REQUIRED', '处置动作必须指定 case_line_id')
+            raise CaseError(CASE_LINE_REQUIRED, '处置动作必须指定 case_line_id')
 
         if action_group == ACTION_GROUP_DISPOSITION and line is not None and qty is not None:
             rows = self._ds.query(
@@ -793,7 +976,7 @@ class CaseService:
             used = float(rows[0].get('used') or 0) if rows else 0.0
             if used + qty > float(line.get('qty_affected') or 0):
                 raise CaseError(
-                    'CASE_QTY_EXCEEDED',
+                    CASE_QTY_EXCEEDED,
                     '数量守恒越界: 已占用 {0} + 本次 {1} > 影响量 {2}'.format(
                         used, qty, line.get('qty_affected')))
 
@@ -802,7 +985,7 @@ class CaseService:
             if not (case.get('liability_party_type')
                     or payload.get('liability_party_type')):
                 raise CaseError(
-                    'CASE_LIABILITY_REQUIRED',
+                    CASE_LIABILITY_REQUIRED,
                     '类型 {0} 要求处置动作填写责任方'.format(cfg.code))
 
         reason_code = str(payload.get('reason_code') or '').strip()
@@ -827,7 +1010,7 @@ class CaseService:
             [case_id, dedupe_key])
         if duplicated:
             raise CaseError(
-                'CASE_ACTION_DUPLICATE',
+                CASE_ACTION_DUPLICATE,
                 '动作已存在（未终结）: {0}'.format(dedupe_key))
 
         # 审批阈值金额回退：payload 未给金额时用行金额参与判定（存储仍以 payload 为准）
@@ -880,13 +1063,13 @@ class CaseService:
                 info = self._resolve_approval(action_id) or {}
                 if not info.get('required') or not info.get('snapshot'):
                     raise CaseError(
-                        'CASE_APPROVAL_POLICY_MISSING',
+                        CASE_APPROVAL_POLICY_MISSING,
                         '动作需审批但未命中 approval_policies（fail-closed）')
                 task_id = self._create_approval_task(
                     action_id, info['snapshot'], actor)
                 if not task_id:
                     raise CaseError(
-                        'CASE_APPROVAL_POLICY_MISSING',
+                        CASE_APPROVAL_POLICY_MISSING,
                         '动作需审批但审批任务创建失败（fail-closed）')
                 self._update_action(
                     action_id, approval_task_id=task_id, updated_by=actor)
@@ -924,14 +1107,14 @@ class CaseService:
         action = self._require_action(action_id)
         if action.get('status') != 'approval_pending':
             raise CaseError(
-                'CASE_ACTION_STATE_INVALID',
+                CASE_ACTION_STATE_INVALID,
                 '动作状态 {0!r} 不允许审批（需 approval_pending）'.format(
                     action.get('status')))
         bound_task = action.get('approval_task_id')
         if task_id not in (None, '') and bound_task not in (None, ''):
             if str(task_id) != str(bound_task):
                 raise CaseError(
-                    'CASE_ACTION_STATE_INVALID',
+                    CASE_ACTION_STATE_INVALID,
                     '审批任务归属不符: task_id={0!r} 动作绑定 {1!r}'.format(
                         task_id, bound_task))
         target = 'approved' if approved else 'rejected'
@@ -998,12 +1181,12 @@ class CaseService:
         if action.get('approval_required') and action.get('status') not in (
                 'approved', 'rejected', 'cancelled'):
             raise CaseError(
-                'CASE_APPROVAL_REQUIRED',
+                CASE_APPROVAL_REQUIRED,
                 '动作 {0} 需审批通过后才能执行（当前 {1}）'.format(
                     action_id, action.get('status')))
         if action.get('status') != 'approved':
             raise CaseError(
-                'CASE_ACTION_STATE_INVALID',
+                CASE_ACTION_STATE_INVALID,
                 '动作状态 {0!r} 不允许执行'.format(action.get('status')))
 
         case = self._require_case(action.get('case_id'))
@@ -1028,7 +1211,7 @@ class CaseService:
                         self._ds.commit()
                     return fresh
                 raise CaseError(
-                    'CASE_ACTION_STATE_INVALID',
+                    CASE_ACTION_STATE_INVALID,
                     '动作 {0} 状态已变化，无法执行'.format(action_id))
 
             try:
@@ -1044,10 +1227,10 @@ class CaseService:
             except Exception as exc:  # noqa: BLE001 - 执行器任何异常都落 failed
                 logger.exception('[CaseService] 执行器异常 action_id=%s', action_id)
                 self._mark_failed(
-                    action_id, 'CASE_EXECUTOR_FAILED', str(exc), actor)
+                    action_id, CASE_EXECUTOR_FAILED, str(exc), actor)
                 if started:
                     self._ds.commit()
-                raise CaseError('CASE_EXECUTOR_FAILED', str(exc))
+                raise CaseError(CASE_EXECUTOR_FAILED, str(exc))
 
             if started and commit:
                 self._ds.commit()
@@ -1148,7 +1331,7 @@ class CaseService:
         action = self._require_action(action_id)
         if action.get('status') != 'executing':
             raise CaseError(
-                'CASE_ACTION_STATE_INVALID',
+                CASE_ACTION_STATE_INVALID,
                 '动作状态 {0!r} 不允许完成（需 executing）'.format(action.get('status')))
         case = self._require_case(action.get('case_id'))
         cfg = self._load_type_for_case(case)
@@ -1176,7 +1359,7 @@ class CaseService:
         action = self._require_action(action_id)
         if action.get('status') == 'executed':
             raise CaseError(
-                'CASE_ACTION_STATE_INVALID', '已执行的动作不能取消')
+                CASE_ACTION_STATE_INVALID, '已执行的动作不能取消')
         try:
             assert_action_transition(action.get('status'), 'cancelled')
         except CaseLifecycleError as exc:
@@ -1210,7 +1393,7 @@ class CaseService:
             [case_id, ACTION_GROUP_DISPOSITION])
         if pending:
             raise CaseError(
-                'CASE_CLOSE_BLOCKED',
+                CASE_CLOSE_BLOCKED,
                 '仍有未完成的处置动作: {0}'.format(pending[0].get('id')))
 
         try:
@@ -1256,7 +1439,7 @@ class CaseService:
         case = self._require_case(case_id)
         if case.get('status') != 'resolved':
             raise CaseError(
-                'CASE_TRANSITION_INVALID',
+                CASE_TRANSITION_INVALID,
                 '仅 resolved 案件可做效果验证（当前 {0!r}）'.format(case.get('status')))
         cfg = self._load_type_for_case(case)
         executor = get_case_executor(cfg.code, VERIFICATION_ACTION_CODE)
@@ -1323,10 +1506,12 @@ class CaseService:
 
     def close_case(self, case_id: Any, evidence_ref: str = '', actor: str = '',
                    commit: bool = True) -> Dict[str, Any]:
+        trace_id = uuid4().hex
+        rule_key = bo_yaml_key('case', 'close')
         case = self._require_case(case_id)
         if case.get('status') != 'resolved':
             raise CaseError(
-                'CASE_TRANSITION_INVALID',
+                CASE_TRANSITION_INVALID,
                 '仅 resolved 案件可关闭（当前 {0!r}）'.format(case.get('status')))
         cfg = self._load_type_for_case(case)
 
@@ -1337,14 +1522,51 @@ class CaseService:
                 [case_id, ACTION_GROUP_VERIFICATION, VERIFICATION_ACTION_CODE])
             if not verified:
                 raise CaseError(
-                    'CASE_VERIFICATION_REQUIRED', '关闭前必须完成效果验证')
+                    CASE_VERIFICATION_REQUIRED, '关闭前必须完成效果验证')
         if cfg.close_evidence_required and not str(evidence_ref or '').strip():
-            raise CaseError('CASE_EVIDENCE_REQUIRED', '关闭必须提供证据引用')
+            trace_rule(self._ds, trace_id=trace_id, rule_key=rule_key,
+                       object_type='case', object_id=case_id,
+                       decision='block', violation_code=CASE_EVIDENCE_REQUIRED,
+                       parameter_code=PARAM_CLOSE_EVIDENCE_MIN,
+                       message='关闭缺少证据引用', actor=actor)
+            raise CaseError(CASE_EVIDENCE_REQUIRED, '关闭必须提供证据引用')
+        if cfg.close_evidence_required:
+            self._assert_close_evidence_count(case_id, evidence_ref)
+        if cfg.close_code_required:
+            self._assert_close_codes(case_id, trace_id=trace_id, actor=actor)
+
+        # G3：关联工单必须全部进入终态（Resolved / Closed / Cancelled）
+        # case_type 允许带未完成工单关闭时（allow_close_with_open_order）跳过
+        if not cfg.allow_close_with_open_order:
+            open_orders = self._ds.query(
+                'SELECT work_order_no, status FROM work_orders '
+                'WHERE tenant_id = ? AND source_case_id = ? '
+                "AND status NOT IN ('Resolved', 'Closed', 'Cancelled') "
+                'ORDER BY id LIMIT 5',
+                [self._tenant_id, case_id])
+            if open_orders:
+                pending = '、'.join(
+                    '{0}({1})'.format(row.get('work_order_no') or row.get('id'),
+                                      row.get('status'))
+                    for row in open_orders)
+                trace_rule(self._ds, trace_id=trace_id, rule_key=rule_key,
+                           object_type='case', object_id=case_id,
+                           decision='block',
+                           violation_code=CASE_CLOSE_OPEN_WORK_ORDER,
+                           inputs={'open_orders': len(open_orders)},
+                           message='存在未完成工单', actor=actor)
+                raise CaseError(
+                    CASE_CLOSE_OPEN_WORK_ORDER,
+                    '存在未完成工单，禁止关闭：{0}'.format(pending))
 
         try:
             assert_transition(case.get('status'), 'closed')
         except CaseLifecycleError as exc:
             raise _as_error(exc)
+
+        trace_rule(self._ds, trace_id=trace_id, rule_key=rule_key,
+                   object_type='case', object_id=case_id,
+                   decision='allow', message='关闭门禁全部通过', actor=actor)
 
         started = self._transaction(commit)
         try:
@@ -1393,10 +1615,10 @@ class CaseService:
         case = self._require_case(case_id)
         if case.get('status') != 'closed':
             raise CaseError(
-                'CASE_TRANSITION_INVALID',
+                CASE_TRANSITION_INVALID,
                 '仅 closed 案件可重开（当前 {0!r}）'.format(case.get('status')))
         if not str(reason or '').strip():
-            raise CaseError('CASE_TRANSITION_INVALID', '重开必须填写原因')
+            raise CaseError(CASE_TRANSITION_INVALID, '重开必须填写原因')
 
         started = self._transaction(commit)
         try:
@@ -1436,7 +1658,7 @@ class CaseService:
         case = self._require_case(case_id)
         if case.get('status') in ('closed', 'cancelled'):
             raise CaseError(
-                'CASE_TRANSITION_INVALID',
+                CASE_TRANSITION_INVALID,
                 '案件状态 {0!r} 不允许取消'.format(case.get('status')))
         try:
             assert_transition(case.get('status'), 'cancelled')
@@ -1520,7 +1742,7 @@ def _call(label: str, runner: Any) -> Dict[str, Any]:
     except Exception as exc:  # noqa: BLE001 - 统一错误信封，不向外抛
         logger.exception('[CaseService] %s 失败', label)
         return _envelope_fail(
-            'CASE_INTERNAL_ERROR', '{0}失败: {1}'.format(label, exc))
+            CASE_INTERNAL_ERROR, '{0}失败: {1}'.format(label, exc))
 
 
 def case_open_handler(params: Mapping[str, Any],
