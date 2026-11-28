@@ -407,3 +407,4 @@ meta/tests/core/
 | TBD-3 | FR-006/007 是否本轮实施 | **已决定延后**：SAP 亦分治 HU / SN；冲销需先出三单差异清单 | 保持独立 Spec，M3 再评估 |
 | TBD-4 | 新模块命名 | **已关闭**：按建议命名实施（`coercion` / `repository_support` / `parameter_reader`） | 无 |
 | TBD-5 | 文档同步 | **已完成**：`INDEX.md`「通用能力 SSOT」+ `AGENTS.md` 新增约束条目 | 提交 `0a94eba5` |
+| TBD-6 | FR-002c `to_decimal` 是否合并 | **已关闭（不合并）**：仓内 23 处实现（`_dec` / `_to_decimal` / `_q4`），返回类型（`Decimal` vs `Optional[Decimal]`）、`field_name` 参数、错误类型三类均不一致，强行合并需改调用方语义 | 仅保留 `as_float`；`to_decimal` 待统一口径后另立 Spec |
