@@ -23,12 +23,25 @@ import os
 from datetime import datetime
 from typing import Any, Mapping, Optional
 
+from meta.core.asset_rule_codes import RULES
+
 logger = logging.getLogger(__name__)
 
 TABLE = 'rule_traces'
 
 #: 判定结果（与 rule_trace.yaml 的 decision 枚举一致）
 DECISIONS = ('allow', 'block', 'override', 'skip')
+
+#: ``RULES.severity`` → ``rule_traces.decision`` 的唯一映射（值域不同，必须经此转换）
+SEVERITY_DECISIONS = {'block': 'block', 'warn': 'override', 'info': 'allow'}
+
+
+def decision_for(severity: Any) -> str:
+    """severity → decision；未知 severity 直接抛错（配置错误不得静默降级）。"""
+    try:
+        return SEVERITY_DECISIONS[severity]
+    except KeyError:
+        raise ValueError('未知 severity: %r' % (severity,))
 
 #: trace 写入模式（环境变量 RULE_TRACE_MODE）
 TRACE_MODES = ('full', 'block_only', 'off')
@@ -96,3 +109,25 @@ def trace_rule(data_source: Any, *, trace_id: Any, rule_key: Any,
     except Exception as error:  # noqa: BLE001 - fail-open，轨迹不得影响业务
         logger.debug('[rule_trace] 写入失败（忽略）: %s', error)
         return None
+
+
+def trace_code(data_source: Any, *, code: Any, trace_id: Any,
+               object_type: Any = 'work_order', object_id: Any = None,
+               violation_code: Any = None, parameter_code: Any = None,
+               parameter_value: Any = None,
+               inputs: Optional[Mapping[str, Any]] = None,
+               message: Any = '', actor: Any = None) -> Optional[Any]:
+    """按规则码写轨迹的唯一入口：rule_key / severity 均取自 ``RULES``。
+
+    未登记的规则码直接 KeyError（先登记再使用）；``decision`` 由 severity 经
+    ``decision_for`` 推导，服务层不得再手写 decision 字面量。
+    """
+    meta = RULES[code]
+    return trace_rule(
+        data_source, trace_id=trace_id, rule_key=meta['rule_key'],
+        object_type=object_type, object_id=object_id,
+        decision=decision_for(meta.get('severity')),
+        violation_code=code if violation_code is None else violation_code,
+        parameter_code=parameter_code, parameter_value=parameter_value,
+        inputs=inputs, message=meta.get('message', '') if message == '' else message,
+        actor=actor)

@@ -77,6 +77,8 @@ from meta.core.state_action import apply_state
 from meta.core.rule_keys import approval_key, control_parameter_key
 from meta.core.rule_trace import trace_rule
 from meta.core.work_order_status import (
+    OPERATION_STATUS_CANCELLED,
+    OPERATION_STATUS_COMPLETED,
     WORK_ORDER_STATUS_CANCELLED,
     WORK_ORDER_STATUS_CLOSED,
     WORK_ORDER_STATUS_IN_PROGRESS,
@@ -85,6 +87,7 @@ from meta.core.work_order_status import (
     WORK_ORDER_STATUS_WAITING,
 )
 from meta.services import project_task_guard
+from meta.services.work_order_dims import dims_for_work_order
 
 logger = logging.getLogger(__name__)
 
@@ -1573,35 +1576,14 @@ class WorkOrderService:
 
     def _dims_for_work_order(self, work_order: Optional[Dict[str, Any]],
                              item_group_id: Any = None) -> Dict[str, Any]:
-        """按工单解析规则参数维度（org 优先，item_group 按需附加）。
-
-        `work_orders` 表没有 org_id 列，`work_order['org_id']` 只在调用方已解析
-        出组织时才可用；否则统一走 `InventoryReservationService.resolve_work_order_org`
-        （项目 → SO 抬头 → SO 行库位 → 单一组织兜底），解析失败按无维度处理。
-        """
-        work_order = work_order or {}
-        org_id = _as_int(work_order.get('org_id'), 0)
-        if not org_id:
-            try:
-                from meta.services.inventory_reservation_service import (
-                    InventoryReservationService,
-                )
-                org_id = _as_int(InventoryReservationService(
-                    self.ds).resolve_work_order_org(work_order), 0)
-            except Exception as error:  # noqa: BLE001 - 解析失败不阻断作业
-                logger.warning('[work_order] 工单组织解析失败: %s', error)
-                org_id = 0
-        dims: Dict[str, Any] = {}
-        if org_id:
-            dims['org_id'] = org_id
-        if not _blank(item_group_id):
-            dims['item_group_id'] = item_group_id
-        return dims
+        """委派 ``work_order_dims.dims_for_work_order``（组织解析链唯一实现）。"""
+        return dims_for_work_order(self.ds, work_order, item_group_id)
 
     def _release_operation_count(self, work_order_id: Any) -> int:
         rows = self.ds.query(
             "SELECT COUNT(*) AS cnt FROM %s WHERE work_order_id = ? "
-            "AND status <> 'cancelled'" % OPERATION_TABLE, [work_order_id])
+            "AND status <> ?" % OPERATION_TABLE,
+            [work_order_id, OPERATION_STATUS_CANCELLED])
         return _as_int(rows[0].get('cnt') if rows else 0, 0)
 
     def _assert_release_ready(self, work_order: Dict[str, Any],
@@ -1686,8 +1668,10 @@ class WorkOrderService:
         rows = self.ds.query(
             "SELECT seq, operation_name, status FROM %s "
             "WHERE work_order_id = ? AND count_point = 1 "
-            "AND status NOT IN ('completed', 'cancelled') ORDER BY seq"
-            % OPERATION_TABLE, [work_order.get('id')])
+            "AND status NOT IN (?, ?) ORDER BY seq"
+            % OPERATION_TABLE,
+            [work_order.get('id'), OPERATION_STATUS_COMPLETED,
+             OPERATION_STATUS_CANCELLED])
         if not rows:
             self._trace(trace_id, rule_key, 'skip',
                         object_id=work_order.get('id'),
@@ -2610,18 +2594,11 @@ class WorkOrderService:
         cursor = self.ds.execute(sql, [row[c] for c in columns])
         return int(getattr(cursor, 'lastrowid', 0) or 0)
 
-    def _trace(self, trace_id: Any, rule_key: str, decision: str, *,
-               object_type: str = 'work_order', object_id: Any = None,
-               violation_code: Any = None, parameter_code: Any = None,
-               parameter_value: Any = None, inputs: Any = None,
-               message: str = '', actor: Any = None) -> None:
-        """写规则判定轨迹（fail-open；见 meta/core/rule_trace.py）。"""
+    def _trace(self, trace_id: Any, rule_key: str, decision: str,
+               **kwargs: Any) -> None:
+        """写规则判定轨迹（fail-open；委托 meta/core/rule_trace.py）。"""
         trace_rule(self.ds, trace_id=trace_id, rule_key=rule_key,
-                   object_type=object_type, object_id=object_id,
-                   decision=decision, violation_code=violation_code,
-                   parameter_code=parameter_code,
-                   parameter_value=parameter_value, inputs=inputs,
-                   message=message, actor=actor)
+                   decision=decision, **kwargs)
 
     def _append_event(self, work_order_id: Any, event_type: str,
                       occurred_at: Any, actor: Any = None,

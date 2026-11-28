@@ -1,0 +1,48 @@
+# -*- coding: utf-8 -*-
+"""工单状态常量 —— 唯一真源（core 层，供拦截器 / 服务 / API 共用）。
+
+``meta.services.work_order_service`` 从这里导入并保留既有 ``STATUS_*`` 名字，
+避免 core 层反向依赖 services 层。
+"""
+
+WORK_ORDER_STATUS_NEW = 'New'
+WORK_ORDER_STATUS_IN_PROGRESS = 'In Progress'
+WORK_ORDER_STATUS_WAITING = 'Waiting'
+WORK_ORDER_STATUS_RESOLVED = 'Resolved'
+WORK_ORDER_STATUS_CLOSED = 'Closed'
+WORK_ORDER_STATUS_CANCELLED = 'Cancelled'
+
+#: 全部合法状态（按生命周期顺序）
+WORK_ORDER_STATUSES = (
+    WORK_ORDER_STATUS_NEW,
+    WORK_ORDER_STATUS_IN_PROGRESS,
+    WORK_ORDER_STATUS_WAITING,
+    WORK_ORDER_STATUS_RESOLVED,
+    WORK_ORDER_STATUS_CLOSED,
+    WORK_ORDER_STATUS_CANCELLED,
+)
+
+#: 终态：不再允许任何状态迁移
+TERMINAL_STATUSES = (
+    WORK_ORDER_STATUS_CLOSED,
+    WORK_ORDER_STATUS_CANCELLED,
+)
+
+#: 工序（work_order_operations.status）四态 —— 状态投影归约的唯一目标值
+OPERATION_STATUS_PENDING = 'pending'
+OPERATION_STATUS_RUNNING = 'running'
+OPERATION_STATUS_COMPLETED = 'completed'
+OPERATION_STATUS_CANCELLED = 'cancelled'
+
+OPERATION_STATUSES = (
+    OPERATION_STATUS_PENDING,
+    OPERATION_STATUS_RUNNING,
+    OPERATION_STATUS_COMPLETED,
+    OPERATION_STATUS_CANCELLED,
+)
+
+#: 工序终态：关闭 / 技术完成前置校验视为已收口
+OPERATION_TERMINAL_STATUSES = (
+    OPERATION_STATUS_COMPLETED,
+    OPERATION_STATUS_CANCELLED,
+)

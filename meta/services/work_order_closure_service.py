@@ -24,6 +24,7 @@ from meta.core.asset_rule_codes import (
     WO_CLOSE_RESERVATION_OPEN,
     WO_CLOSE_TASK_PENDING,
 )
+from meta.core.work_order_status import OPERATION_TERMINAL_STATUSES
 from meta.services.work_order_service import (
     COMPONENT_TABLE,
     OPERATION_TABLE,
@@ -49,7 +50,7 @@ RESERVATION_TABLE = 'inventory_reservations'
 #: 执行任务终态（不会再推进）
 TASK_TERMINAL = ('done', 'failed', 'cancelled', 'skipped', 'dead')
 #: 工序终态
-OPERATION_TERMINAL = ('completed', 'cancelled')
+OPERATION_TERMINAL = OPERATION_TERMINAL_STATUSES
 #: 许可未收口状态
 PERMIT_OPEN = ('requested', 'approved', 'issued')
 #: 可取消状态

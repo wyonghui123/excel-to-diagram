@@ -22,11 +22,17 @@ import pytest
 pytestmark = pytest.mark.unit
 
 from meta.core.asset_rule_codes import (
+    WO_OVER_BUDGET,
     WO_OVER_BUDGET_APPROVAL_REQUIRED,
     RULES,
 )
-from meta.core.rule_keys import control_parameter_key
-from meta.core.rule_trace import trace_rule
+from meta.core.rule_keys import control_parameter_key, split_key, state_machine_key
+from meta.core.rule_scenarios import SOURCES
+from meta.core.rule_trace import (
+    decision_for,
+    trace_code,
+    trace_rule,
+)
 from meta.services.work_order_service import (
     CONTROL_PARAM_BUDGET_CONTROL_MODE,
     CONTROL_PARAM_BUDGET_OVERRUN_TOLERANCE,
@@ -152,7 +158,7 @@ def _module_codes():
 
 def test_all_work_order_and_state_codes_registered():
     codes = {value for name, value in _module_codes().items()
-             if name.startswith(('WO_', 'ST_'))}
+             if name.startswith(('WO_', 'ST_', 'PRODUCTION_'))}
     missing = sorted(codes - set(RULES))
     assert not missing, '未登记的规则码: %s' % missing
 
@@ -168,13 +174,54 @@ def test_case_rules_limited_to_close_gates():
 
 
 def test_rules_entries_complete():
-    allowed_prefixes = ('state_machine:', 'control_parameter:', 'bo_yaml:')
     for code, meta in RULES.items():
         assert meta.get('rule_key'), code
-        assert meta['rule_key'].startswith(allowed_prefixes), (
-            code, meta['rule_key'])
+        parsed = split_key(meta['rule_key'])
+        assert parsed is not None, (code, meta['rule_key'])
+        assert parsed[0] in SOURCES, (code, parsed[0])
         assert meta.get('severity') in ('block', 'warn', 'info'), code
         assert meta.get('message'), code
+
+
+def test_rules_keys_go_through_rule_keys_helpers():
+    """S1：RULES 的规则键必须由 rule_keys 生成，不得出现字面量前缀。"""
+    import inspect
+
+    import meta.core.asset_rule_codes as mod
+
+    assert state_machine_key('work_order.close') == 'state_machine:work_order.close'
+    assert split_key(state_machine_key('work_order.close')) == (
+        'state_machine', 'work_order.close')
+    source = inspect.getsource(mod)
+    assert "'state_machine:" not in source
+    assert "'control_parameter:" not in source
+
+
+def test_decision_for_maps_severity_tiers():
+    """S2：severity 三档 → decision 值域的唯一映射。"""
+    assert decision_for('block') == 'block'
+    assert decision_for('warn') == 'override'
+    assert decision_for('info') == 'allow'
+    with pytest.raises(ValueError):
+        decision_for('fatal')
+
+
+def test_trace_code_uses_rules_and_maps_warn_to_override():
+    ds = _FakeDS()
+    trace_code(ds, code=WO_OVER_BUDGET, trace_id='t-warn', object_id=9,
+               inputs={'amount': 120})
+
+    _, payload = ds.rows[0]
+    assert payload['rule_key'] == RULES[WO_OVER_BUDGET]['rule_key']
+    assert payload['decision'] == 'override'
+    assert payload['violation_code'] == WO_OVER_BUDGET
+    assert payload['message'] == RULES[WO_OVER_BUDGET]['message']
+    assert payload['trace_id'] == 't-warn'
+
+
+def test_trace_code_rejects_unregistered_code():
+    with pytest.raises(KeyError):
+        trace_code(_FakeDS(), code='NOT_A_RULE', trace_id='t-x')
 
 
 def test_rules_keys_are_module_constants():

@@ -14,6 +14,16 @@
     CASE_CLOSE_CODE_REQUIRED / CASE_TRANSITION_INVALID / CASE_VERIFICATION_REQUIRED）
     参与规则判定，已登记。
 """
+from meta.core.asset_rule_params import (
+    PARAM_ALLOW_PERMIT_BYPASS,
+    PARAM_BUDGET_CONTROL_MODE,
+    PARAM_FAILURE_CODE_ENFORCED,
+    PARAM_OVER_ISSUE_APPROVAL_REQUIRED,
+    PARAM_OVER_ISSUE_TOLERANCE_PCT,
+    PARAM_RELEASE_MIN_OPERATIONS,
+    PARAM_REQUIRE_SPARE_RESERVATION,
+)
+from meta.core.rule_keys import control_parameter_key, state_machine_key
 
 #: 故障码字典类型（enum_types.code / enum_values.parent_code 层级）
 FAILURE_CODE_ENUM_TYPE = 'FAILURE_CODE'
@@ -69,106 +79,106 @@ WO_ISSUE_STATUS_LOCKED = 'WO_ISSUE_STATUS_LOCKED'
 #: code -> {rule_key, severity, message}
 RULES = {
     WO_RELEASE_MIN_OPERATIONS: {
-        'rule_key': 'control_parameter:asset.release.min_operations',
+        'rule_key': control_parameter_key(PARAM_RELEASE_MIN_OPERATIONS),
         'severity': 'block', 'message': '工序数不足，禁止释放'},
     WO_RELEASE_EQUIPMENT_RETIRED: {
-        'rule_key': 'state_machine:equipment.lifecycle',
+        'rule_key': state_machine_key('equipment.lifecycle'),
         'severity': 'block', 'message': '设备已退役/报废，禁止释放'},
     WO_TECO_COUNT_POINT_PENDING: {
-        'rule_key': 'state_machine:work_order_operation',
+        'rule_key': state_machine_key('work_order_operation'),
         'severity': 'block', 'message': '计数点工序未完成，禁止技术完成'},
     CASE_CLOSE_OPEN_WORK_ORDER: {
-        'rule_key': 'state_machine:case.close',
+        'rule_key': state_machine_key('case.close'),
         'severity': 'block', 'message': '存在未关闭的关联工单'},
     CASE_EVIDENCE_REQUIRED: {
-        'rule_key': 'state_machine:case.close',
+        'rule_key': state_machine_key('case.close'),
         'severity': 'block', 'message': '关闭证据不足'},
     CASE_CLOSE_CODE_REQUIRED: {
-        'rule_key': 'state_machine:case.close',
+        'rule_key': state_machine_key('case.close'),
         'severity': 'block', 'message': '关联工单未填写故障码，禁止关闭'},
     WO_ISSUE_NOT_RELEASED: {
-        'rule_key': 'state_machine:work_order.release',
+        'rule_key': state_machine_key('work_order.release'),
         'severity': 'block', 'message': '工单未释放，禁止领料'},
     WO_COMPONENT_NOT_FOUND: {
-        'rule_key': 'state_machine:work_order.release',
+        'rule_key': state_machine_key('work_order.release'),
         'severity': 'block', 'message': '组件不属于该工单'},
     WO_ISSUE_QTY_INVALID: {
-        'rule_key': 'state_machine:work_order.release',
+        'rule_key': state_machine_key('work_order.release'),
         'severity': 'block', 'message': '领料数量必须大于 0'},
     WO_ISSUE_CONFLICT: {
-        'rule_key': 'state_machine:work_order.issue',
+        'rule_key': state_machine_key('work_order.issue'),
         'severity': 'block', 'message': '领料并发冲突，请重试'},
     WO_OVER_ISSUE_REASON: {
-        'rule_key': 'control_parameter:asset.issue.over_issue_tolerance_pct',
+        'rule_key': control_parameter_key(PARAM_OVER_ISSUE_TOLERANCE_PCT),
         'severity': 'block', 'message': '超容差领料需填写原因'},
     WO_OVER_ISSUE_APPROVAL_REQUIRED: {
-        'rule_key': 'control_parameter:asset.issue.over_issue_approval_required',
+        'rule_key': control_parameter_key(PARAM_OVER_ISSUE_APPROVAL_REQUIRED),
         'severity': 'block', 'message': '超容差领料需审批通过'},
     WO_FAILURE_CODE_REQUIRED: {
-        'rule_key': 'control_parameter:asset.work_order.failure_code_enforced',
+        'rule_key': control_parameter_key(PARAM_FAILURE_CODE_ENFORCED),
         'severity': 'block', 'message': '未填写故障码，禁止技术完成'},
     WO_FAILURE_CODE_INVALID: {
-        'rule_key': 'control_parameter:asset.work_order.failure_code_enforced',
+        'rule_key': control_parameter_key(PARAM_FAILURE_CODE_ENFORCED),
         'severity': 'block', 'message': '故障码无效或不是叶子节点'},
     WO_RELEASE_SPARE_NOT_RESERVED: {
-        'rule_key': 'control_parameter:asset.release.require_spare_reservation',
+        'rule_key': control_parameter_key(PARAM_REQUIRE_SPARE_RESERVATION),
         'severity': 'block', 'message': '必填备件未预留，禁止释放'},
     WO_RELEASE_PERMIT_REQUIRED: {
-        'rule_key': 'control_parameter:asset.release.allow_permit_bypass',
+        'rule_key': control_parameter_key(PARAM_ALLOW_PERMIT_BYPASS),
         'severity': 'block', 'message': '缺少有效工作许可，禁止释放'},
     WO_OVER_BUDGET: {
-        'rule_key': 'control_parameter:asset.budget.control_mode',
+        'rule_key': control_parameter_key(PARAM_BUDGET_CONTROL_MODE),
         'severity': 'warn', 'message': '工单承诺超出预算上限'},
     WO_OVER_BUDGET_APPROVAL_REQUIRED: {
-        'rule_key': 'control_parameter:asset.budget.control_mode',
+        'rule_key': control_parameter_key(PARAM_BUDGET_CONTROL_MODE),
         'severity': 'block', 'message': '工单承诺超出预算上限，需审批通过'},
     WO_PERMIT_TYPE_REQUIRED: {
-        'rule_key': 'state_machine:work_order_permit.record',
+        'rule_key': state_machine_key('work_order_permit.record'),
         'severity': 'block', 'message': '许可类型必填'},
     WO_PERMIT_STATUS_INVALID: {
-        'rule_key': 'state_machine:work_order_permit.record',
+        'rule_key': state_machine_key('work_order_permit.record'),
         'severity': 'block', 'message': '许可状态非法'},
     WO_PERMIT_NOT_FOUND: {
-        'rule_key': 'state_machine:work_order_permit.revoke',
+        'rule_key': state_machine_key('work_order_permit.revoke'),
         'severity': 'block', 'message': '工作许可不存在'},
     WO_STATUS_WRITE_FORBIDDEN: {
-        'rule_key': 'state_machine:work_order.close',
+        'rule_key': state_machine_key('work_order.close'),
         'severity': 'block', 'message': '工单状态必须通过专用命令接口迁移'},
     WO_CLOSE_TASK_PENDING: {
-        'rule_key': 'state_machine:work_order.close',
+        'rule_key': state_machine_key('work_order.close'),
         'severity': 'block', 'message': '存在未结执行任务，禁止关闭'},
     WO_CLOSE_OPERATION_PENDING: {
-        'rule_key': 'state_machine:work_order.close',
+        'rule_key': state_machine_key('work_order.close'),
         'severity': 'block', 'message': '存在未结工序，禁止关闭'},
     WO_CLOSE_PERMIT_OPEN: {
-        'rule_key': 'state_machine:work_order.close',
+        'rule_key': state_machine_key('work_order.close'),
         'severity': 'block', 'message': '工作许可未收口，禁止关闭'},
     WO_CLOSE_MATERIAL_OPEN: {
-        'rule_key': 'state_machine:work_order.close',
+        'rule_key': state_machine_key('work_order.close'),
         'severity': 'block', 'message': '存在已领未退物料，禁止关闭'},
     WO_CLOSE_RESERVATION_OPEN: {
-        'rule_key': 'state_machine:work_order.close',
+        'rule_key': state_machine_key('work_order.close'),
         'severity': 'block', 'message': '存在未清库存预留，禁止关闭'},
     WO_CANCEL_MATERIAL_OPEN: {
-        'rule_key': 'state_machine:work_order.cancel',
+        'rule_key': state_machine_key('work_order.cancel'),
         'severity': 'block', 'message': '存在已领未退物料，禁止取消'},
     WO_CANCEL_REASON_REQUIRED: {
-        'rule_key': 'state_machine:work_order.cancel',
+        'rule_key': state_machine_key('work_order.cancel'),
         'severity': 'block', 'message': '取消原因必填'},
     WO_ISSUE_COST_FINALIZED: {
-        'rule_key': 'state_machine:work_order.cost',
+        'rule_key': state_machine_key('work_order.cost'),
         'severity': 'block', 'message': '成本已定稿，禁止领料'},
     WO_ISSUE_STATUS_LOCKED: {
-        'rule_key': 'state_machine:work_order.cost',
+        'rule_key': state_machine_key('work_order.cost'),
         'severity': 'block', 'message': '工单已技术完成/关闭，禁止新增领料'},
     ST_STATE_INVALID: {
-        'rule_key': 'state_machine:work_order',
+        'rule_key': state_machine_key('work_order'),
         'severity': 'block', 'message': '工单状态不允许该迁移'},
     CASE_TRANSITION_INVALID: {
-        'rule_key': 'state_machine:case',
+        'rule_key': state_machine_key('case'),
         'severity': 'block', 'message': '案件状态不允许该迁移'},
     CASE_VERIFICATION_REQUIRED: {
-        'rule_key': 'state_machine:case.close',
+        'rule_key': state_machine_key('case.close'),
         'severity': 'block', 'message': '关闭前必须完成效果验证'},
 }
 

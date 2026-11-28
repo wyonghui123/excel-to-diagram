@@ -9,6 +9,12 @@ from __future__ import annotations
 from typing import Sequence
 
 from meta.core.status_projection import register_projection, register_reducer
+from meta.core.work_order_status import (
+    OPERATION_STATUS_CANCELLED,
+    OPERATION_STATUS_COMPLETED,
+    OPERATION_STATUS_PENDING,
+    OPERATION_STATUS_RUNNING,
+)
 
 # ── 工序状态：task 状态集合 → work_order_operations.status ──────────────
 _ACTIVE = frozenset({'claimed', 'in_progress', 'blocked', 'waiting_approval'})
@@ -21,14 +27,14 @@ def _reduce_operation_status(statuses: Sequence[str]) -> str:
     """D-6 口径：无任务 pending；任一执行中 running；全完成 completed；全取消 cancelled。"""
     values = [str(item or '') for item in statuses]
     if not values:
-        return 'pending'
+        return OPERATION_STATUS_PENDING
     if any(value in _ACTIVE for value in values):
-        return 'running'
+        return OPERATION_STATUS_RUNNING
     if all(value in _DONE for value in values) and 'done' in values:
-        return 'completed'
+        return OPERATION_STATUS_COMPLETED
     if all(value in _CANCELLED for value in values):
-        return 'cancelled'
-    return 'pending'
+        return OPERATION_STATUS_CANCELLED
+    return OPERATION_STATUS_PENDING
 
 
 # ── 批次质量状态：serial 状态集合 → batches.quality_status ──────────────

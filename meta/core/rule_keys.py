@@ -56,6 +56,11 @@ def control_parameter_codes_key(codes: Iterable[str]) -> str:
     return 'control_parameter:' + ','.join(str(code) for code in codes)
 
 
+def state_machine_key(natural: Any) -> str:
+    """状态机规则的唯一身份键（工单 / 工序 / 许可 / 案件共用）。"""
+    return f'state_machine:{natural}'
+
+
 def line_type_key(document_type_id: Any, item_group_id: Any = None) -> str:
     return f'line_type:{_natural(document_type_id)}.{_natural(item_group_id)}'
 
