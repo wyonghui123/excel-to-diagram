@@ -11,7 +11,7 @@
 | 采购订单校验 | `purchase_order_guard_service` · `purchase_contract_guard_service` |
 | 库存扣减 / 过账 | `inventory_issue_service` · `inventory_posting_service` |
 | 库存可用量 | `stock_availability_service` · `inventory_reservation_service` |
-| 客户开票 / 收款 | `customer_invoice_service`（门面 249 行，方法见文末拆分索引） · `receipt_service` |
+| 客户开票 / 收款 | `customer_invoice_service`（门面 250 行，方法见文末拆分索引） · `receipt_service` |
 | 供应商发票匹配 | `vendor_invoice_match_service` · `vendor_invoice_amount_service` |
 | 权限判定 | `permission_resolver` · `condition_permission_service` |
 | 数据权限过滤 | `data_permission_filter` · `dimension_scope_engine` |
@@ -30,7 +30,7 @@
 `delivery_action_service` `delivery_discrepancy_confirm` `fulfillment_action_registrations` `fulfillment_order_service` `fulfillment_routing_service` `fulfillment_templates` `message_recorder` `purchase_contract_guard_service` `purchase_contract_invoice_action` `purchase_contract_price_action` `purchase_order_fulfillment_service` `purchase_order_guard_service` `requisition_contract_sourcing` `requisition_po_conversion` `sales_contract_guard_service` `sales_order_amount_service` `sales_order_expand_service` `sales_order_fulfillment_service` `sales_order_guard_service` `sales_order_header_discount_apply` `sales_order_header_discount_service` `sales_order_pricing_service` `sales_order_return_actions` `sales_quotation_actions` `sales_quotation_amount_service` `sales_quotation_conversion_service` `sales_quotation_guard_service` `sales_quotation_pricing_service` `shipment_service` `transfer_order_actions` `transfer_order_from_allocation` `transfer_order_guard_service` `transfer_order_service` `transfer_shipment_actions` `transfer_shipment_service` `work_order_execution_service` `work_order_service`
 
 ### 财务 / 往来（22）
-`consignment_consumption_actions` `consignment_consumption_service` `consignment_service` `consignment_settlement_actions` `consignment_settlement_service` `currency_rate_guard_service` `customer_consignment_actions` `customer_consignment_service` `customer_invoice_actions` `customer_invoice_service`（门面 249 行，见文末拆分索引） `invoice_pricing_adapter` `payment_term_guard_service` `payment_term_schedule_service` `receipt_actions` `receipt_guard_service` `receipt_service` `tax_guard_service` `vendor_invoice_actions` `vendor_invoice_amount_service` `vendor_invoice_charge_allocation_service` `vendor_invoice_match_service` `vendor_payment_term_service`
+`consignment_consumption_actions` `consignment_consumption_service` `consignment_service` `consignment_settlement_actions` `consignment_settlement_service` `currency_rate_guard_service` `customer_consignment_actions` `customer_consignment_service` `customer_invoice_actions` `customer_invoice_service`（门面 250 行，见文末拆分索引） `invoice_pricing_adapter` `payment_term_guard_service` `payment_term_schedule_service` `receipt_actions` `receipt_guard_service` `receipt_service` `tax_guard_service` `vendor_invoice_actions` `vendor_invoice_amount_service` `vendor_invoice_charge_allocation_service` `vendor_invoice_match_service` `vendor_payment_term_service`
 
 ### 权限 / 身份（36）
 `attribute_scope_service` `auth_middleware` `auth_provider` `condition_permission_service` `confirmation_token_service` `data_permission_filter` `data_permission_generator` `data_permission_service` `dim_scope_relationship_includer` `dimension_scope_engine` `management_dimension_engine` `menu_auto_generator` `menu_permission_service` `permission_audit_service` `permission_bundle_service` `permission_cache` `permission_config_loader` `permission_dimension_engine` `permission_migration` `permission_resolver` `permission_service` `permission_set_consistency_audit` `permission_set_service` `permission_sync_service` `token_blacklist_service` `token_service` `token_version_service` `user_authenticate` `user_change_password` `user_get_current` `user_group_service` `user_logout` `user_reset_password` `user_update_profile` `write_scope_auditor` `write_scope_mode`
@@ -127,7 +127,7 @@ subscription_create transport_appointment_service uom_quantity_service webhook_s
 
 ## customer_invoice_service 拆分索引（P1-③，2026-11-28）
 
-> 门面 `customer_invoice_service.py` 仅 249 行：常量/helper 再导出、12 个 Mixin 继承、`__init__`。
+> 门面 `customer_invoice_service.py` 仅 250 行：常量/helper 再导出、12 个 Mixin 继承、`__init__`。
 > 117 个方法全部在 `meta/services/customer_invoice/` 下（`constants.py` / `common.py` + 12 个 Mixin）。**改哪个能力就直接读对应文件，不要读门面。**
 > 对外契约（`__all__`）：`CustomerInvoiceService` `CustomerInvoiceError` + 全部表名/状态/来源常量 + 模块级 helper（`_now` `_today` `_to_decimal` `_round` `_round_float` `_blank` `_date_text` `_line_source_kind` `_check_line_source_policy` `expected_lineage_edges` `lineage_violations` `_atomic`），均可继续从 `customer_invoice_service` 导入。
 
