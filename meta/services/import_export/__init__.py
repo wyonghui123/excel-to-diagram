@@ -21,5 +21,6 @@ from meta.services.import_export.export_template_mixin import ExportTemplateMixi
 from meta.services.import_export.export_selected_types_mixin import ExportSelectedTypesMixin
 from meta.services.import_export.export_cascade_mixin import ExportCascadeMixin
 from meta.services.import_export.export_support_mixin import ExportSupportMixin
+from meta.services.import_export.service_support_mixin import ServiceSupportMixin
 
-__all__ = ['ImportLookupMixin', 'SheetWriterMixin', 'ExportHeadersMixin', 'ExportHierarchyMixin', 'ExportAssociationMixin', 'HierarchyEnrichmentMixin', 'ImportSheetMixin', 'ImportValidationMixin', 'ImportCascadeMixin', 'ImportRecordPrepMixin', 'PermissionFilterMixin', 'ExportQueryMixin', 'AnnotationQueryMixin', 'ExportEntityEnrichMixin', 'ImportValueConvertMixin', 'ImportRowKernelMixin', 'ImportFieldMapMixin', 'ExportTemplateMixin', 'ExportSelectedTypesMixin', 'ExportCascadeMixin', 'ExportSupportMixin']
+__all__ = ['ImportLookupMixin', 'SheetWriterMixin', 'ExportHeadersMixin', 'ExportHierarchyMixin', 'ExportAssociationMixin', 'HierarchyEnrichmentMixin', 'ImportSheetMixin', 'ImportValidationMixin', 'ImportCascadeMixin', 'ImportRecordPrepMixin', 'PermissionFilterMixin', 'ExportQueryMixin', 'AnnotationQueryMixin', 'ExportEntityEnrichMixin', 'ImportValueConvertMixin', 'ImportRowKernelMixin', 'ImportFieldMapMixin', 'ExportTemplateMixin', 'ExportSelectedTypesMixin', 'ExportCascadeMixin', 'ExportSupportMixin', 'ServiceSupportMixin']
