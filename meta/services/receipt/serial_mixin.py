@@ -1,6 +1,186 @@
 # -*- coding: utf-8 -*-
 """ReceiptSerialMixin —— 由 receipt_service.py 拆分；方法体原样搬迁。"""
 
+from typing import (
+    Any,
+    Dict,
+    Optional,
+)
+
+from meta.services.receipt.common import (
+    ReceiptError,
+    _blank,
+)
 
 class ReceiptSerialMixin:
-    """序列号/批次/包装单元登记。"""
+    """ReceiptSerialMixin。"""
+
+    # ------------------------------------------------------------ 质量建检
+    def _resolve_serial_id(self, org_id: Any, item_id: Any,
+                           serial_no: Any) -> Optional[int]:
+        """收货行 serial_no → 序列 id（无匹配返回 None，不阻断过账）。"""
+        if _blank(serial_no) or _blank(item_id):
+            return None
+        rows = self._scoped_query(
+            'serial_numbers',
+            'SELECT id FROM serial_numbers WHERE item_id = ? AND serial_no = ?',
+            [item_id, serial_no])
+        return rows[0]['id'] if rows else None
+
+    def _resolve_batch_id(self, org_id: Any, item_id: Any,
+                          lot_no: Any) -> Optional[int]:
+        """收货行 lot_no → 批次 id（无匹配则返回 None，不阻断过账）。"""
+        if not lot_no or _blank(org_id) or _blank(item_id):
+            return None
+        rows = self._scoped_query(
+            'batches',
+            'SELECT id FROM batches WHERE item_id = ? AND org_id = ? '
+            'AND batch_no = ?', [item_id, org_id, lot_no])
+        return rows[0]['id'] if rows else None
+
+    # ------------------------------------------------------------------ 序列号（P6a）
+    def _item_serial_flags(self, item_id: Any) -> Dict[str, Any]:
+        if _blank(item_id):
+            return {}
+        rows = self._scoped_query(
+            'items',
+            'SELECT serial_tracked, require_on_receipt FROM items WHERE id = ?',
+            [item_id])
+        return rows[0] if rows else {}
+
+    def _has_serial_tracked(self, checked: Any) -> bool:
+        from meta.services.serial_number_service import serial_schema_ready
+        if not serial_schema_ready(self.ds):
+            return False
+        for item in checked or []:
+            line = item.get('line') or {}
+            if str(line.get('serial_no') or '').strip():
+                return True
+            if self._item_serial_flags(line.get('item_id')).get('serial_tracked'):
+                return True
+        return False
+
+    def _validate_serial_tracking(self, header: Dict[str, Any],
+                                  checked: Any) -> None:
+        """§6.1 收货前置：require_on_receipt 时 link 数必须等于净收数量。"""
+        if not self._has_serial_tracked(checked):
+            return
+        from meta.services.serial_number_service import (
+            SerialNumberError, SerialNumberService,
+        )
+        try:
+            SerialNumberService(self.ds).precheck_receipt(header['id'])
+        except SerialNumberError as error:
+            raise ReceiptError(str(error), field_name=error.field_name or 'serial_no',
+                               rule=error.rule or 'SERIAL_RECEIPT_COUNT_MISMATCH')
+
+    def _register_receipt_serials(self, header: Dict[str, Any],
+                                  checked: Any) -> None:
+        if not self._has_serial_tracked(checked):
+            return
+        from meta.services.serial_number_service import (
+            SerialNumberError, SerialNumberService,
+        )
+        try:
+            SerialNumberService(self.ds).register_receipt(header['id'])
+        except SerialNumberError as error:
+            raise ReceiptError(str(error), field_name=error.field_name or 'serial_no',
+                               rule=error.rule or 'SERIAL_RECEIPT_REGISTER_FAILED')
+
+    def _serial_ready(self) -> bool:
+        from meta.services.serial_number_service import serial_schema_ready
+        return serial_schema_ready(self.ds)
+
+    def _hu_ready(self) -> bool:
+        from meta.services.handling_unit_service import hu_schema_ready
+        return hu_schema_ready(self.ds)
+
+    def _register_receipt_hus(self, header: Dict[str, Any]) -> None:
+        """P6a-2 §11.5：过账后按行 hu_no 建箱 / 装箱；表缺失时 no-op。"""
+        if not self._hu_ready():
+            return
+        from meta.services.handling_unit_service import (
+            HandlingUnitError, HandlingUnitService,
+        )
+        try:
+            HandlingUnitService(self.ds).pack_receipt(header['id'])
+        except HandlingUnitError as error:
+            raise ReceiptError(
+                str(error), field_name=error.field_name or 'hu_no',
+                rule=error.rule or 'HU_PACK_FAILED')
+
+    def _precheck_transfer_receipt_serials(self, transfer_order_id: Any,
+                                           receipt_id: Any) -> None:
+        """TO 来源收货前置：在途号数量必须等于净收数量。"""
+        from meta.services.serial_number_service import (
+            SerialNumberError, SerialNumberService,
+        )
+        try:
+            SerialNumberService(self.ds).precheck_transfer_receipt(
+                transfer_order_id, receipt_id)
+        except SerialNumberError as error:
+            raise ReceiptError(
+                str(error), field_name=error.field_name or 'serial_no',
+                rule=error.rule or 'SERIAL_TRANSFER_COUNT_MISMATCH')
+
+    def _register_transfer_receipt_serials(self, transfer_order_id: Any,
+                                           receipt_id: Any) -> None:
+        from meta.services.serial_number_service import (
+            SerialNumberError, SerialNumberService,
+        )
+        try:
+            SerialNumberService(self.ds).register_transfer_receipt(
+                transfer_order_id, receipt_id)
+        except SerialNumberError as error:
+            raise ReceiptError(
+                str(error), field_name=error.field_name or 'serial_no',
+                rule=error.rule or 'SERIAL_TRANSFER_REGISTER_FAILED')
+
+    def _precheck_work_order_serials(self, work_order_id: Any,
+                                     receipt_id: Any) -> None:
+        """完工前置：成品录号完整性 + 组件号合法性（D7）。"""
+        from meta.services.serial_number_service import (
+            SerialNumberError, SerialNumberService,
+        )
+        try:
+            SerialNumberService(self.ds).precheck_completion(
+                work_order_id, receipt_id)
+        except SerialNumberError as error:
+            raise ReceiptError(
+                str(error), field_name=error.field_name or 'serial_no',
+                rule=error.rule or 'SERIAL_COMPLETION_INVALID')
+
+    def _register_completion_serials(self, work_order_id: Any,
+                                     receipt_id: Any,
+                                     event_key: Any = None) -> None:
+        from meta.services.serial_number_service import (
+            SerialNumberError, SerialNumberService,
+        )
+        try:
+            SerialNumberService(self.ds).register_completion(
+                work_order_id, receipt_id, event_key)
+        except SerialNumberError as error:
+            raise ReceiptError(
+                str(error), field_name=error.field_name or 'serial_no',
+                rule=error.rule or 'SERIAL_COMPLETION_REGISTER_FAILED')
+
+    def _serial_infra_ready(self) -> bool:
+        """序列号基础设施是否就绪（部分轻量替身库不含该域，直接 no-op）。"""
+        rows = self.ds.query(
+            "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN "
+            "('items', 'serial_numbers', 'serial_number_transactions', "
+            "'serial_number_links')")
+        return len(rows) == 4
+
+    def _precheck_receipt_return_serials(self, header: Dict[str, Any]) -> None:
+        if not self._serial_infra_ready():
+            return
+        from meta.services.serial_number_service import SerialNumberService
+        SerialNumberService(self.ds).precheck_receipt_return(header['id'])
+
+    def _register_receipt_return_serials(self, header: Dict[str, Any],
+                                         txns: Dict[int, Any]) -> None:
+        if not self._serial_infra_ready():
+            return
+        from meta.services.serial_number_service import SerialNumberService
+        SerialNumberService(self.ds).register_receipt_return(header['id'], txns)
