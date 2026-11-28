@@ -31,6 +31,8 @@ from datetime import datetime
 from typing import Any, Dict, Iterable, List, Optional
 
 from meta.core.coercion import is_blank, now_str
+from meta.core.container_rules import (
+    MIXING_DIMENSIONS, container_compatibility)
 from meta.core.feature_flags import is_enabled
 from meta.core.repository_support import column_exists
 from meta.core.task_event_schema import record_task_event
@@ -1157,15 +1159,27 @@ class WorkExecutionService:
                 raw = json.loads(raw or '[]')
             except (ValueError, TypeError):
                 raw = []
-        return [str(field) for field in (raw or []) if str(field)]
+        # 只认词表内维度（MD-34）；历史脏配置里的未知维度直接忽略，
+        # 不阻断读取（守卫只在 create/update 拦截新写入）。
+        return [str(field) for field in (raw or [])
+                if str(field) and str(field) in MIXING_DIMENSIONS]
 
     def _group_lines_by_mixing(self, lines: List[Dict[str, Any]],
                                fields: List[str]) -> List[List[Dict[str, Any]]]:
-        groups: Dict[tuple, List[Dict[str, Any]]] = {}
+        """按混装维度分组：同一组内每个维度值都一致。
+
+        统一走 ``container_compatibility``（W5 原语）：缺失值不可比较，
+        与任何值（含另一个缺失值）都冲突，因此缺失维度的行会各自成组。
+        """
+        groups: List[List[Dict[str, Any]]] = []
         for line in lines:
-            key = tuple(line.get(field) for field in fields)
-            groups.setdefault(key, []).append(line)
-        return list(groups.values())
+            for group in groups:
+                if not container_compatibility(group[0], line, fields):
+                    group.append(line)
+                    break
+            else:
+                groups.append([line])
+        return groups
 
     def _pack_org_id(self, payload: Dict[str, Any],
                      lines: List[Dict[str, Any]]) -> Any:

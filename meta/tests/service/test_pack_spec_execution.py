@@ -130,11 +130,11 @@ def test_pack_spec_uom_mismatch_warns(caplog):
 # §6.5 混装约束：值变化即换箱
 # ----------------------------------------------------------------------
 def test_pack_spec_mixing_constraint_split():
-    """mixing_constraint=['customer_id'] 时不同客户不共箱（各成一组、各产一托）。"""
-    conn, ds = _setup(mixing=['customer_id'])
+    """mixing_constraint=['batch_id'] 时不同批次不共箱（各成一组、各产一托）。"""
+    conn, ds = _setup(mixing=['batch_id'])
     lines = [
-        {'seq': 1, 'qty': 60, 'customer_id': 'C1'},
-        {'seq': 2, 'qty': 60, 'customer_id': 'C2'},
+        {'seq': 1, 'qty': 60, 'batch_id': 11},
+        {'seq': 2, 'qty': 60, 'batch_id': 12},
     ]
     result = _confirm(ds, 'tok-pack-mix', lines, org_id=ORG_ID,
                       location_id=LOCATION_ID)
@@ -142,6 +142,49 @@ def test_pack_spec_mixing_constraint_split():
     assert len(_hus_by_type(conn, 'carton')) == 10
     assert len(_hus_by_type(conn, 'pallet')) == 2
     assert sorted(_cartons_per_parent(conn)) == [5, 5]
+
+
+# ----------------------------------------------------------------------
+# W6 分组原语接线：新旧等价 + 缺失值语义 + 词表过滤
+# ----------------------------------------------------------------------
+def _legacy_group(lines, fields):
+    """W6 接线前的 tuple-key 分组（仅测试内用于等价断言）。"""
+    groups = {}
+    for line in lines:
+        key = tuple(line.get(field) for field in fields)
+        groups.setdefault(key, []).append(line)
+    return list(groups.values())
+
+
+def test_pack_grouping_matches_legacy_tuple_key():
+    """完整维度值下，新原语分组结果与旧 tuple-key 分组一致。"""
+    conn, ds = _setup()
+    service = WorkExecutionService(ds)
+    lines = [
+        {'seq': 1, 'batch_id': 11},
+        {'seq': 2, 'batch_id': 12},
+        {'seq': 3, 'batch_id': 11},
+    ]
+    fields = ['batch_id']
+    new_groups = service._group_lines_by_mixing(lines, fields)
+    assert [[line['seq'] for line in group] for group in new_groups] == \
+        [[line['seq'] for line in group] for group in _legacy_group(lines, fields)]
+
+
+def test_pack_grouping_missing_dimension_splits_groups():
+    """缺失值不可比较：双 None 与 None vs 值都不共组（W5 缺失语义）。"""
+    conn, ds = _setup()
+    service = WorkExecutionService(ds)
+    groups = service._group_lines_by_mixing(
+        [{'seq': 1, 'batch_id': None}, {'seq': 2, 'batch_id': None},
+         {'seq': 3, 'batch_id': 11}], ['batch_id'])
+    assert len(groups) == 3
+
+
+def test_mixing_fields_drops_unknown_dimensions():
+    """历史脏配置里的未知维度被读取端过滤，不阻断装箱。"""
+    conn, ds = _setup(mixing=['batch_id', 'stock_status'])
+    assert WorkExecutionService(ds)._mixing_fields(PACK_SPEC_ID) == ['batch_id']
 
 
 # ----------------------------------------------------------------------
