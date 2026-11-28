@@ -11,5 +11,6 @@ from meta.services.import_export.import_validation_mixin import ImportValidation
 from meta.services.import_export.import_cascade_mixin import ImportCascadeMixin
 from meta.services.import_export.import_record_prep_mixin import ImportRecordPrepMixin
 from meta.services.import_export.permission_filter_mixin import PermissionFilterMixin
+from meta.services.import_export.export_query_mixin import ExportQueryMixin
 
-__all__ = ['ImportLookupMixin', 'SheetWriterMixin', 'ExportHeadersMixin', 'ExportHierarchyMixin', 'ExportAssociationMixin', 'HierarchyEnrichmentMixin', 'ImportSheetMixin', 'ImportValidationMixin', 'ImportCascadeMixin', 'ImportRecordPrepMixin', 'PermissionFilterMixin']
+__all__ = ['ImportLookupMixin', 'SheetWriterMixin', 'ExportHeadersMixin', 'ExportHierarchyMixin', 'ExportAssociationMixin', 'HierarchyEnrichmentMixin', 'ImportSheetMixin', 'ImportValidationMixin', 'ImportCascadeMixin', 'ImportRecordPrepMixin', 'PermissionFilterMixin', 'ExportQueryMixin']
