@@ -92,6 +92,19 @@ subscription_create transport_appointment_service uom_quantity_service webhook_s
 - 文件内若出现 `_service` 后缀，即为可直接调用的业务服务类/函数集合，通常入口函数在文件末尾或 `class *Service`。
 - 修改某业务前，先 `grep` 该域关键词收窄到 3 个以内文件，再逐个 Read。
 
+## 通用能力 SSOT（2026-11-28）
+
+> 时间串 / 空值 / 数值、行读写骨架、控制参数读取、表名解析不再各 service 自写一份。
+
+| 位置 | 能力 | 唯一入口 |
+|---|---|---|
+| `meta/core/coercion.py` | 时间串 / 空值判定 / 数值转换 | `now_str` `today_str` `is_blank` `as_float` |
+| `meta/core/repository_support.py` | 行读写骨架（core 不定义业务异常） | `require_row` `load_children` `column_exists` |
+| `meta/core/parameter_reader.py` | 控制参数读取（懒加载 + 缺失回退） | `read_parameter` |
+| `meta/core/metadata_resolver.py` | 实体名 → 表名（YAML 未声明时回退） | `MetadataResolver.table_name` |
+| `meta/core/task_event_schema.py` | 任务事件账唯一写入口 | `record_task_event` |
+
+
 ## import_export_service 拆分索引（P1-③，2026-11-28）
 
 > 门面 `import_export_service.py` 仅 87 行：模块常量、`FieldSetUnknownError`、22 个 Mixin 继承、`__init__`。
