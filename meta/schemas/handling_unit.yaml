@@ -74,6 +74,9 @@ guards:
   # MD-22：所选容器类型的 category 必须等于本容器的 hu_type
   - name: container_type_matches_hu_type
     actions: [crud_create, crud_update]
+  # MD-36：父容器存在 / 非自身 / 同组织 / 无环 / 深度上限（root_hu_id 仍由服务派生）
+  - name: hu_nesting_invariants
+    actions: [crud_create, crud_update]
 
 fields:
   - id: id

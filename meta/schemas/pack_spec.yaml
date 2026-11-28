@@ -44,6 +44,12 @@ authorization:
     update: pack_spec:update
     delete: pack_spec:delete
 
+guards:
+  # MD-34：mixing_constraint 的维度名必须取自 MIXING_DIMENSIONS（唯一真源
+  # meta/core/container_rules.py）；非法配置拒绝写入，合法配置零影响。
+  - name: pack_spec_mixing_dimensions_valid
+    actions: [crud_create, crud_update]
+
 fields:
   - id: id
     name: ID

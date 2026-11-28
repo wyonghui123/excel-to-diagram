@@ -20,6 +20,7 @@ fail-closed：声明了未注册的守卫名 → 加载期 ``DeclarationError``
 from __future__ import annotations
 
 import ast
+import json
 import logging
 from dataclasses import dataclass, field, replace
 from typing import Any, Callable, Dict, List, Mapping, Sequence
@@ -1593,4 +1594,116 @@ def equipment_resource_compatibility(ctx: GuardContext) -> GuardResult:
             '设备类别 {0} 只能关联 resource_kind={1} 的资源（当前：{2}）'.format(
                 asset_class, expected, actual or '未填'),
             'resource_id', 'MD_G14')
+    return GuardResult.pass_()
+
+
+# ---------------------------------------------------------------- WMS 主数据（W-A · 2026-11-29）
+_MIXING_CONSTRAINT_MAX = 8
+
+
+@register('pack_spec_mixing_dimensions_valid')
+def pack_spec_mixing_dimensions_valid(ctx: GuardContext) -> GuardResult:
+    """MD-34：``mixing_constraint`` 必须取自 ``MIXING_DIMENSIONS`` 词表。
+
+    只校验配置合法性（字符串数组 / 词表内 / 不重复 / 不超过 8 个），
+    不改变任何合法配置下的装箱结果。词表唯一真源是
+    ``meta.core.container_rules.MIXING_DIMENSIONS``，本守卫不另写字面量。
+    """
+    from meta.core.container_rules import MIXING_DIMENSIONS
+
+    raw = ctx.effective_data.get('mixing_constraint')
+    if raw is None or (isinstance(raw, str) and not raw.strip()):
+        return GuardResult.pass_()  # 空 = 不限制
+
+    value = raw
+    if isinstance(raw, str):
+        try:
+            value = json.loads(raw)
+        except (TypeError, ValueError):
+            return GuardResult.fail(
+                '混装约束必须是合法 JSON 数组', 'mixing_constraint')
+    if not isinstance(value, (list, tuple)):
+        return GuardResult.fail('混装约束必须是字符串数组', 'mixing_constraint')
+
+    dims: List[str] = []
+    for item in value:
+        if not isinstance(item, str) or not item.strip():
+            return GuardResult.fail(
+                '混装约束的维度名必须是非空字符串', 'mixing_constraint')
+        dims.append(item.strip())
+
+    if len(dims) > _MIXING_CONSTRAINT_MAX:
+        return GuardResult.fail(
+            '混装约束维度不得超过 {0} 个（当前 {1} 个）'.format(
+                _MIXING_CONSTRAINT_MAX, len(dims)), 'mixing_constraint')
+    if len(set(dims)) != len(dims):
+        return GuardResult.fail('混装约束维度不得重复', 'mixing_constraint')
+
+    unknown = [name for name in dims if name not in MIXING_DIMENSIONS]
+    if unknown:
+        return GuardResult.fail(
+            '混装约束含未知维度 {0}；可选：{1}'.format(
+                '、'.join(unknown), '、'.join(sorted(MIXING_DIMENSIONS))),
+            'mixing_constraint')
+    return GuardResult.pass_()
+
+
+@register('hu_nesting_invariants')
+def hu_nesting_invariants(ctx: GuardContext) -> GuardResult:
+    """MD-36：HU 嵌套的父存在 / 非自身 / 同组织 / 无环 / 深度上限。
+
+    只校验 ``parent_hu_id``；``root_hu_id`` 仍由
+    ``handling_unit_service`` 派生维护，本守卫不读不改。
+    深度上限读 ``asset.wms.hu_max_nesting_depth``（默认值唯一真源
+    ``asset_rule_params``；<= 0 视为不限制）。
+    """
+    from meta.core.asset_rule_params import (
+        PARAM_WMS_HU_MAX_NESTING_DEPTH, typed_default)
+    from meta.core.parameter_reader import read_parameter
+
+    data = ctx.effective_data
+    parent_id = _to_int(data.get('parent_hu_id'))
+    if not parent_id:
+        return GuardResult.pass_()  # 顶层容器
+
+    self_id = _to_int(data.get('id')) or _to_int(ctx.row_id)
+    if self_id and parent_id == self_id:
+        return GuardResult.fail('容器的上层容器不能是自身', 'parent_hu_id')
+
+    depth_limit = typed_default(PARAM_WMS_HU_MAX_NESTING_DEPTH)
+    if ctx.data_source is not None:
+        depth_limit = _to_int(read_parameter(
+            ctx.data_source, PARAM_WMS_HU_MAX_NESTING_DEPTH, depth_limit))
+
+    org_id = _to_int(data.get('org_id'))
+    seen = {self_id} if self_id else set()
+    current = parent_id
+    depth = 0
+    while current:
+        if current in seen:
+            return GuardResult.fail(
+                '容器嵌套成环（重复经过容器 {0}）'.format(current), 'parent_hu_id')
+        seen.add(current)
+
+        row = _load_one(
+            ctx,
+            'SELECT id, org_id, parent_hu_id FROM handling_units WHERE id = ?',
+            [current])
+        if row is None:
+            return GuardResult.pass_()  # 夹具缺表：fail-open
+        if not row:
+            return GuardResult.fail(
+                '上层容器 {0} 不存在'.format(current), 'parent_hu_id')
+
+        parent_org = _to_int(row.get('org_id'))
+        if org_id and parent_org and parent_org != org_id:
+            return GuardResult.fail(
+                '上层容器归属组织 {0}，与本容器组织 {1} 不一致'.format(
+                    parent_org, org_id), 'parent_hu_id')
+
+        depth += 1
+        if depth_limit > 0 and depth > depth_limit:
+            return GuardResult.fail(
+                '容器嵌套深度超过上限 {0} 层'.format(depth_limit), 'parent_hu_id')
+        current = _to_int(row.get('parent_hu_id'))
     return GuardResult.pass_()

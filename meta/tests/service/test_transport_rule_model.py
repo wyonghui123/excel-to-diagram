@@ -451,6 +451,73 @@ def test_p1_discrepancy_required_off_allows_unknown_code():
     assert _traces(ds, 'TM_HANDOVER_DISCREPANCY_INVALID') == []
 
 
+# ----------------------------------------------------------------------
+# W1 预约组织单源核验（SOT-E32）：规则只认 transport_appointments.org_id
+# ----------------------------------------------------------------------
+def _ensure_mode_def(ds, default='off'):
+    """确保冲突模式参数定义存在并设定全局默认值；返回定义 id。"""
+    rows = ds.query(
+        'SELECT id FROM control_parameter_defs WHERE code = ?',
+        [PARAM_TM_APPOINTMENT_CONFLICT_MODE])
+    if rows:
+        ds.update('control_parameter_defs', rows[0]['id'],
+                  {'value_type': 'string', 'default_value': str(default)})
+        return rows[0]['id']
+    ds.insert('control_parameter_defs', {
+        'code': PARAM_TM_APPOINTMENT_CONFLICT_MODE,
+        'name': PARAM_TM_APPOINTMENT_CONFLICT_MODE,
+        'domain': 'tolerance', 'value_type': 'string',
+        'default_value': str(default), 'status': 'active'})
+    return ds.query(
+        'SELECT id FROM control_parameter_defs WHERE code = ?',
+        [PARAM_TM_APPOINTMENT_CONFLICT_MODE])[0]['id']
+
+
+def _add_scoped_mode(ds, def_id, value, org_id):
+    """只追加组织维度取值行，不改全局默认值。"""
+    ds.insert('control_parameter_values', {
+        'control_parameter_id': def_id, 'value': str(value),
+        'org_id': org_id, 'status': 'active'})
+
+
+def test_p1_appointment_mode_resolved_by_appointment_org_only():
+    """资源 org≠预约 org 时，规则按预约 org 命参数。"""
+    ds, _appointment_svc, _exec = _services(build_transport_db())
+    def_id = _ensure_mode_def(ds, 'off')
+    _add_scoped_mode(ds, def_id, 'block', org_id=1)  # 预约组织
+    _add_scoped_mode(ds, def_id, 'off', org_id=2)    # 门资源组织（不得参与）
+    _appointment(ds, 'APT-ORG-1', '2026-11-25 08:00:00',
+                 '2026-11-25 09:00:00', org=1)
+    with pytest.raises(AppointmentError) as error:
+        _appointment(ds, 'APT-ORG-2', '2026-11-25 08:30:00',
+                     '2026-11-25 09:30:00', org=1)
+    assert error.value.code == 'TM_APPOINTMENT_WINDOW_CONFLICT'
+    rows = _traces(ds, 'TM_APPOINTMENT_WINDOW_CONFLICT')
+    assert len(rows) == 1
+    assert rows[0]['parameter_value'] == 'block'
+
+
+def test_p1_appointment_open_org_falls_back_to_global_value():
+    """预约 org 为空时回退全局值（不借用任何资源 org）。"""
+    ds, appointment, _exec = _services(build_transport_db())
+    _ensure_mode_def(ds, 'block')  # 只设全局默认，不写组织维度行
+    _appointment(ds, 'APT-GLB-1', '2026-11-25 08:00:00',
+                 '2026-11-25 09:00:00', org=1)
+    with pytest.raises(AppointmentError) as error:
+        appointment._guard_window(
+            dock_resource_id=11, start_at='2026-11-25 08:30:00',
+            end_at='2026-11-25 09:30:00', org_id=None,
+            trace_id='t-open-org')
+    assert error.value.code == 'TM_APPOINTMENT_WINDOW_CONFLICT'
+
+
+def test_appointment_rule_path_never_reads_resource_org():
+    """静态证明：预约规则路径没有 resources.org_id 读取。"""
+    import inspect
+    from meta.services import transport_appointment_service as module
+    assert 'resources' not in inspect.getsource(module)
+
+
 def test_p1_discrepancy_invalid_traces_block():
     """差异码不在字典：TM_HANDOVER_DISCREPANCY_INVALID + block 留痕。"""
     conn = build_transport_db()

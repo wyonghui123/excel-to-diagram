@@ -48,6 +48,9 @@ PARAM_TM_REBID_AUTO_FALLBACK = 'asset.transport.rebid_auto_fallback'
 PARAM_TM_INCOMPATIBILITY_ENFORCED = 'asset.transport.incompatibility_enforced'
 PARAM_TM_CHANGE_REPLAN_MODE = 'asset.transport.change_replan_mode'
 
+# ---- WMS 主数据 / 容器（2026-11-29 spec-wms-work-execution-impl §15.6）----
+PARAM_WMS_HU_MAX_NESTING_DEPTH = 'asset.wms.hu_max_nesting_depth'
+
 #: 支持维度分档的参数（2026-11-28 M3-1 接线）：按工单组织 org_id 解析；
 #: 备件预留另支持 item_group_id。其余参数只读全局值，传 dims 也不会误命中。
 #:   asset.release.min_operations / allow_permit_bypass / require_spare_reservation
@@ -118,6 +121,8 @@ PARAMETERS = (
      'false', 'true 时同一载具存在不相容货类对即拦截装车（P3）'),
     (PARAM_TM_CHANGE_REPLAN_MODE, '变更重算模式', 'platform', 'string',
      'off', 'off/warn/block；单证关键字段变更后未重跑计划时的处理档位（P3）'),
+    (PARAM_WMS_HU_MAX_NESTING_DEPTH, '容器嵌套深度上限', 'platform', 'int',
+     '8', 'HU 祖先链最大层数（含直接父级）；超出拒绝写入（W3 守卫）'),
 )
 
 #: 已废弃参数：v388 建立后确认无消费方，迁移时清理
