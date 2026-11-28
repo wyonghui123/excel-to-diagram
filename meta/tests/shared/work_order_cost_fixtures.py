@@ -1,0 +1,105 @@
+# -*- coding: utf-8 -*-
+"""work_order_cost 视图测试夹具（内存库 + 最小表形状 + 种子）。
+
+测试正文禁止原始 SQL DML（全局 conftest 会整文件 skip），故种子集中在此。
+视图 SQL 本身来自 v399 声明，确保被测定义即交付定义。
+"""
+
+import sqlite3
+
+from meta.migrations.v399__work_order_cost_outsourced_amount import _view_sql
+
+SCHEMA = """
+CREATE TABLE work_orders (
+    id INTEGER PRIMARY KEY,
+    work_order_no TEXT,
+    order_type TEXT,
+    status TEXT,
+    equipment_id INTEGER,
+    cost_finalized_at TEXT,
+    tenant_id INTEGER DEFAULT 1
+);
+CREATE TABLE work_order_components (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    work_order_id INTEGER,
+    issue_cost_amount REAL
+);
+CREATE TABLE time_entries (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    work_order_id INTEGER,
+    minutes REAL
+);
+CREATE TABLE work_order_operations (
+    id INTEGER PRIMARY KEY,
+    work_order_id INTEGER
+);
+CREATE TABLE type_definitions (
+    id INTEGER PRIMARY KEY,
+    code TEXT,
+    scope_bo TEXT,
+    level TEXT,
+    line_category TEXT
+);
+CREATE TABLE purchase_order_lines (
+    id INTEGER PRIMARY KEY,
+    work_order_operation_id INTEGER,
+    line_type_id INTEGER
+);
+-- 真实库 receipt_lines 是视图，本夹具只需其列形状
+CREATE TABLE receipt_lines (
+    id INTEGER PRIMARY KEY,
+    order_line_id INTEGER
+);
+CREATE TABLE vendor_invoice_lines (
+    id INTEGER PRIMARY KEY,
+    invoice_id INTEGER,
+    order_line_id INTEGER,
+    receipt_line_id INTEGER,
+    line_type_id INTEGER,
+    net_amount REAL
+);
+"""
+
+
+def build():
+    """工单 1：物料 1000；委外工序 401；PO 行 602（委外）/604（普通）。"""
+    conn = sqlite3.connect(':memory:')
+    conn.executescript(SCHEMA)
+    conn.execute(_view_sql())
+    conn.execute(
+        "INSERT INTO work_orders (id, work_order_no, order_type, status, "
+        "tenant_id) VALUES (1, 'WO-1', 'standard', 'In Progress', 1)")
+    conn.execute(
+        'INSERT INTO work_order_components (work_order_id, issue_cost_amount) '
+        'VALUES (1, 1000)')
+    conn.execute(
+        'INSERT INTO work_order_operations (id, work_order_id) VALUES (401, 1)')
+    conn.execute(
+        "INSERT INTO type_definitions (id, code, scope_bo, level, "
+        "line_category) VALUES (701, 'PO_SUBCONTRACT', 'purchase_order', "
+        "'line', 'subcontract')")
+    conn.execute(
+        "INSERT INTO type_definitions (id, code, scope_bo, level, "
+        "line_category) VALUES (702, 'PO_STANDARD', 'purchase_order', "
+        "'line', 'standard')")
+    conn.execute(
+        'INSERT INTO purchase_order_lines (id, work_order_operation_id, '
+        'line_type_id) VALUES (602, 401, 701)')
+    conn.execute(
+        'INSERT INTO purchase_order_lines (id, work_order_operation_id, '
+        'line_type_id) VALUES (604, NULL, 702)')
+    return conn
+
+
+def add_invoice(conn, invoice_line_id, net_amount, order_line_id=None,
+                receipt_line_id=None, line_type_id=701):
+    conn.execute(
+        'INSERT INTO vendor_invoice_lines (id, invoice_id, order_line_id, '
+        'receipt_line_id, line_type_id, net_amount) VALUES (?, 900, ?, ?, ?, ?)',
+        [invoice_line_id, order_line_id, receipt_line_id, line_type_id,
+         net_amount])
+
+
+def add_receipt_line(conn, receipt_line_id, order_line_id):
+    conn.execute('INSERT INTO receipt_lines (id, order_line_id) VALUES (?, ?)',
+                 [receipt_line_id, order_line_id])

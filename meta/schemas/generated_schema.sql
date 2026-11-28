@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-11-28 14:55:44.107596
+-- 生成时间: 2026-11-28 15:29:16.014477
 
 -- 地址: 结构化地址库（支持对象）：国家 / 省 / 市 / 区 / 街道 / 门牌 / 邮编分列 + 格式化全文；只被引用，不承载用途 / 角色
 CREATE TABLE IF NOT EXISTS addresses (
@@ -7190,7 +7190,7 @@ CREATE TABLE IF NOT EXISTS work_order_components (
     FOREIGN KEY (component_item_id) REFERENCES items(id)
 )
 
--- 工单成本: 只读：工单直接成本汇总（物料实际 + 人工工时，外协/间接 P0 未启用）
+-- 工单成本: 只读：工单直接成本汇总（物料实际 + 外协实际 + 人工工时）
 CREATE VIEW IF NOT EXISTS work_order_cost AS SELECT
   wo.id AS id,
   wo.id AS work_order_id,
@@ -7201,9 +7201,10 @@ CREATE VIEW IF NOT EXISTS work_order_cost AS SELECT
   COALESCE(m.material_actual_amount, 0) AS material_actual_amount,
   COALESCE(t.labor_minutes, 0) AS labor_minutes,
   0 AS labor_actual_amount,
-  0 AS outsourced_actual_amount,
+  COALESCE(o.outsourced_actual_amount, 0) AS outsourced_actual_amount,
   0 AS overhead_allocated,
-  COALESCE(m.material_actual_amount, 0) AS total_actual_amount,
+  COALESCE(m.material_actual_amount, 0)
+    + COALESCE(o.outsourced_actual_amount, 0) AS total_actual_amount,
   CASE WHEN wo.cost_finalized_at IS NOT NULL THEN 'finalized' ELSE 'draft' END
     AS cost_status,
   COALESCE(wo.cost_finalized_at, datetime('now')) AS as_of,
@@ -7223,6 +7224,21 @@ LEFT JOIN (
     WHERE work_order_id IS NOT NULL
     GROUP BY work_order_id
 ) t ON t.work_order_id = wo.id
+LEFT JOIN (
+    SELECT wop.work_order_id AS work_order_id,
+           SUM(COALESCE(vil.net_amount, 0)) AS outsourced_actual_amount
+    FROM vendor_invoice_lines vil
+    LEFT JOIN receipt_lines rl ON rl.id = vil.receipt_line_id
+    JOIN purchase_order_lines pol
+      ON pol.id = COALESCE(vil.order_line_id, rl.order_line_id)
+    JOIN work_order_operations wop
+      ON wop.id = pol.work_order_operation_id
+    JOIN type_definitions td ON td.id = pol.line_type_id
+    WHERE td.scope_bo = 'purchase_order'
+      AND td.level = 'line'
+      AND td.line_category = 'subcontract'
+    GROUP BY wop.work_order_id
+) o ON o.work_order_id = wo.id
 
 
 -- 工单设备: 工单覆盖的设备清单（主设备唯一；工序默认继承主设备）

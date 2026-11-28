@@ -7,7 +7,8 @@
 #   成本全部由既有事实汇总，不落第二份账：
 #     物料实际 = work_order_components.issue_cost_amount 求和
 #     人工工时 = time_entries.minutes 求和（P0 无费率，金额固定 0）
-#     外协 / 间接 = P0 未启用，固定 0（R6：只做直接成本，overhead 不摊）
+#     外协实际 = vendor_invoice_line.net_amount 经 PO 行（工序）聚合（工序委外 §9）
+#     间接 = P0 未启用，固定 0（R6：只做直接成本，overhead 不摊）
 #   写模型只有 work_order_components / time_entries 两处，本视图只读。
 #   不设 write_anchor ⇒ 写请求由 READ_ONLY_VIEW 护栏拒绝。
 #
@@ -19,7 +20,7 @@
 id: work_order_cost
 name: 工单成本
 table_name: work_order_cost
-description: 只读：工单直接成本汇总（物料实际 + 人工工时，外协/间接 P0 未启用）
+description: 只读：工单直接成本汇总（物料实际 + 外协实际 + 人工工时）
 display_name_field: work_order_no
 object_type: view
 view_definition: |
@@ -33,9 +34,10 @@ view_definition: |
     COALESCE(m.material_actual_amount, 0) AS material_actual_amount,
     COALESCE(t.labor_minutes, 0) AS labor_minutes,
     0 AS labor_actual_amount,
-    0 AS outsourced_actual_amount,
+    COALESCE(o.outsourced_actual_amount, 0) AS outsourced_actual_amount,
     0 AS overhead_allocated,
-    COALESCE(m.material_actual_amount, 0) AS total_actual_amount,
+    COALESCE(m.material_actual_amount, 0)
+      + COALESCE(o.outsourced_actual_amount, 0) AS total_actual_amount,
     CASE WHEN wo.cost_finalized_at IS NOT NULL THEN 'finalized' ELSE 'draft' END
       AS cost_status,
     COALESCE(wo.cost_finalized_at, datetime('now')) AS as_of,
@@ -55,6 +57,21 @@ view_definition: |
       WHERE work_order_id IS NOT NULL
       GROUP BY work_order_id
   ) t ON t.work_order_id = wo.id
+  LEFT JOIN (
+      SELECT wop.work_order_id AS work_order_id,
+             SUM(COALESCE(vil.net_amount, 0)) AS outsourced_actual_amount
+      FROM vendor_invoice_lines vil
+      LEFT JOIN receipt_lines rl ON rl.id = vil.receipt_line_id
+      JOIN purchase_order_lines pol
+        ON pol.id = COALESCE(vil.order_line_id, rl.order_line_id)
+      JOIN work_order_operations wop
+        ON wop.id = pol.work_order_operation_id
+      JOIN type_definitions td ON td.id = pol.line_type_id
+      WHERE td.scope_bo = 'purchase_order'
+        AND td.level = 'line'
+        AND td.line_category = 'subcontract'
+      GROUP BY wop.work_order_id
+  ) o ON o.work_order_id = wo.id
 
 import_export:
   auto_crud: false
