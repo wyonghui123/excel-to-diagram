@@ -54,3 +54,11 @@ PARENT_FK_COMMENT = "父对象编码或者FK对象编码字段，创建必填，
 # 这类字段是从父对象自动推导的虚拟字段, 用户不能填也不应该填
 # 颜色与 parent_key 一致 (浅绿) 但语义不同, comment 也要区分
 READONLY_SYSTEM_COMMENT = "系统填充只读字段，基于父对象自动推导，不可编辑、不可填写"
+
+#: 导入错误全局硬上限（spec FR-006）：单类型 ≤200 由 `_import_sheet` 负责，
+#: 级联汇总时再套一层 2000 条总上限，超限置 `errors_truncated=True`。
+IMPORT_ERRORS_GLOBAL_CAP = 2000
+
+#: 统一迁移平台（M2）行级导入模式（spec-migration-platform-2026-11-18）
+IMPORT_MODES = ('create', 'upsert', 'update_only', 'delete')
+
