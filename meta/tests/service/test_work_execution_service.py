@@ -9,6 +9,11 @@ import inspect
 
 import pytest
 
+from meta.core.asset_rule_codes import (
+    LOC_CAPACITY_EXCEEDED, LOC_MIX_FORBIDDEN)
+from meta.core.asset_rule_params import (
+    PARAM_WMS_LOCATION_CAPACITY_MODE, PARAM_WMS_LOCATION_MIXING_MODE,
+    PARAM_WMS_MIXING_TRACE_ENABLED)
 from meta.core.feature_flags import set_flag
 from meta.services.inventory_guard_service import InventoryError
 from meta.services.work_execution_service import (
@@ -16,12 +21,14 @@ from meta.services.work_execution_service import (
 from meta.tests.inventory_test_doubles import (
     BATCH_ID, ITEM_ID, LOCATION_ID, MemDS, ORG_ID, UOM_ID)
 from meta.tests.shared.work_execution_fixtures import (
-    GROUP_ID, HU_ID, NEW_KIND_TASK_ID, NON_MOVE_TASK_ID, RESERVATION_ID,
-    TASK_ID, TO_LOCATION_ID, WAVE_ID, add_group_wave_links,
-    add_hu_with_contents, add_kind_task, add_non_move_task_with_wt,
-    add_open_exception, add_operation_projection, add_org_feature_parameter,
-    add_progress_views, build_work_execution_db, operation_status,
-    set_balance_reserved, set_org_feature_orgs, unknown_kind_rejected)
+    GROUP_ID, HU_ID, NEW_KIND_TASK_ID, NON_MOVE_TASK_ID, PUTAWAY_CLASS_ID,
+    PUTAWAY_TASK_ID, RESERVATION_ID, TASK_ID, TO_LOCATION_ID, WAVE_ID,
+    add_balance, add_group_wave_links, add_handling_unit, add_hu_with_contents,
+    add_kind_task, add_non_move_task_with_wt, add_open_exception,
+    add_operation_projection, add_org_feature_parameter, add_progress_views,
+    build_putaway_db, build_work_execution_db, operation_status,
+    set_balance_reserved, set_location_class, set_org_feature_orgs,
+    set_rule_parameter, unknown_kind_rejected)
 
 RESOLUTIONS = ('reallocate', 'adjust', 'reserve_release', 'return_to_stock',
                'manual_review', 'escalate_case')
@@ -471,3 +478,143 @@ def test_replay_precedence_over_measurement_duplicate(monkeypatch):
         TASK_ID, {'client_token': 'tok-1',
                   'lines': [{'seq': 1, 'qty': 10}]}, 'tester')
     assert replay['idempotent_replay'] is True
+
+
+# ----------------------------------------------------------------------
+# W7/W8：库位级混装 / 容量守卫（默认 off；warn → override；block → block）
+# ----------------------------------------------------------------------
+class _CountingDS(MemDS):
+    """统计业务表查询次数（参数表读取不计入，SOT-E33 允许）。"""
+
+    BUSINESS_TABLES = ('handling_units', 'inventory_balances',
+                       'location_classes', 'uom_conversions')
+
+    def __init__(self, conn):
+        super().__init__(conn)
+        self.business_queries = []
+
+    def query(self, sql, params=None):
+        if any(name in sql for name in self.BUSINESS_TABLES):
+            self.business_queries.append(sql)
+        return super().query(sql, params)
+
+
+def _confirm_putaway(ds, token='tok-putaway', qty=10):
+    return WorkExecutionService(ds).confirm_task(
+        PUTAWAY_TASK_ID,
+        {'client_token': token, 'lines': [{'seq': 1, 'qty': qty}]}, 'tester')
+
+
+def _rule_traces(conn, code):
+    return conn.execute(
+        'SELECT decision, object_type, object_id, inputs_json '
+        'FROM rule_traces WHERE violation_code = ? ORDER BY id', [code]
+    ).fetchall()
+
+
+def test_capacity_off_returns_without_business_query():
+    """W8：mode=off 直接返回，除参数读取外零业务查询。"""
+    conn = build_putaway_db()
+    set_location_class(conn, PUTAWAY_CLASS_ID, max_hu_count=0)
+    ds = _CountingDS(conn)
+    WorkExecutionService(ds)._check_capacity(
+        TO_LOCATION_ID, add_hu_count=5, add_qty=100)
+    assert ds.business_queries == []
+
+
+def test_capacity_off_keeps_confirm_result_without_trace():
+    """W8：off 下超容放行且不写 trace（零行为突变）。"""
+    conn = build_putaway_db()
+    set_location_class(conn, PUTAWAY_CLASS_ID, max_qty=1)
+    add_balance(conn, TO_LOCATION_ID, batch_id=12, qty=100)
+    result = _confirm_putaway(MemDS(conn))
+    assert result['task_status'] == 'done'
+    assert _rule_traces(conn, LOC_CAPACITY_EXCEEDED) == []
+
+
+def test_capacity_warn_traces_override_and_allows():
+    conn = build_putaway_db()
+    set_location_class(conn, PUTAWAY_CLASS_ID, max_qty=100)
+    add_balance(conn, TO_LOCATION_ID, batch_id=12, qty=100)
+    set_rule_parameter(conn, PARAM_WMS_LOCATION_CAPACITY_MODE, 'warn')
+    result = _confirm_putaway(MemDS(conn))
+    assert result['task_status'] == 'done'
+    rows = _rule_traces(conn, LOC_CAPACITY_EXCEEDED)
+    assert len(rows) == 1
+    assert rows[0][0] == 'override'
+    assert rows[0][1] == 'location'
+    assert rows[0][2] == TO_LOCATION_ID
+
+
+def test_capacity_block_rejects_over_max_qty():
+    conn = build_putaway_db()
+    set_location_class(conn, PUTAWAY_CLASS_ID, max_qty=100)
+    add_balance(conn, TO_LOCATION_ID, batch_id=12, qty=100)
+    set_rule_parameter(conn, PARAM_WMS_LOCATION_CAPACITY_MODE, 'block')
+    with pytest.raises(InventoryError) as error:
+        _confirm_putaway(MemDS(conn))
+    assert error.value.code == LOC_CAPACITY_EXCEEDED
+    rows = _rule_traces(conn, LOC_CAPACITY_EXCEEDED)
+    assert len(rows) == 1 and rows[0][0] == 'block'
+
+
+def test_location_mixing_warn_traces_override_without_hu_ids():
+    conn = build_putaway_db()
+    set_location_class(conn, PUTAWAY_CLASS_ID, allow_mixed_batch=0)
+    add_balance(conn, TO_LOCATION_ID, batch_id=12, qty=5)
+    set_rule_parameter(conn, PARAM_WMS_LOCATION_MIXING_MODE, 'warn')
+    set_rule_parameter(conn, PARAM_WMS_MIXING_TRACE_ENABLED, 'true')
+    result = _confirm_putaway(MemDS(conn))
+    assert result['task_status'] == 'done'
+    rows = _rule_traces(conn, LOC_MIX_FORBIDDEN)
+    assert len(rows) == 1
+    assert rows[0][0] == 'override'
+    assert rows[0][1] == 'location'
+    assert rows[0][2] == TO_LOCATION_ID
+    assert 'batch_id' in rows[0][3]
+    assert 'hu' not in rows[0][3].lower()
+
+
+def test_location_mixing_trace_disabled_writes_nothing():
+    """W7：mode=warn 但 mixing_trace_enabled=false → 放行且零 trace。"""
+    conn = build_putaway_db()
+    set_location_class(conn, PUTAWAY_CLASS_ID, allow_mixed_batch=0)
+    add_balance(conn, TO_LOCATION_ID, batch_id=12, qty=5)
+    set_rule_parameter(conn, PARAM_WMS_LOCATION_MIXING_MODE, 'warn')
+    result = _confirm_putaway(MemDS(conn))
+    assert result['task_status'] == 'done'
+    assert _rule_traces(conn, LOC_MIX_FORBIDDEN) == []
+
+
+def test_location_mixing_block_rejects_and_traces_block():
+    conn = build_putaway_db()
+    set_location_class(conn, PUTAWAY_CLASS_ID, allow_mixed_batch=0)
+    add_balance(conn, TO_LOCATION_ID, batch_id=12, qty=5)
+    set_rule_parameter(conn, PARAM_WMS_LOCATION_MIXING_MODE, 'block')
+    set_rule_parameter(conn, PARAM_WMS_MIXING_TRACE_ENABLED, 'true')
+    with pytest.raises(InventoryError) as error:
+        _confirm_putaway(MemDS(conn))
+    assert error.value.code == LOC_MIX_FORBIDDEN
+    rows = _rule_traces(conn, LOC_MIX_FORBIDDEN)
+    assert len(rows) == 1 and rows[0][0] == 'block'
+
+
+def test_location_mixing_allows_configured_dimension():
+    """allow_mixed_batch=1 时同库位不同批次可合位（不误拦）。"""
+    conn = build_putaway_db()
+    add_balance(conn, TO_LOCATION_ID, batch_id=12, qty=5)
+    set_rule_parameter(conn, PARAM_WMS_LOCATION_MIXING_MODE, 'block')
+    result = _confirm_putaway(MemDS(conn))
+    assert result['task_status'] == 'done'
+    assert _rule_traces(conn, LOC_MIX_FORBIDDEN) == []
+
+
+def test_capacity_hu_count_occupancy_derived_from_handling_units():
+    """SOT-27：HU 数占用取 handling_units（排除 shipped），不新建占用列。"""
+    conn = build_putaway_db()
+    set_location_class(conn, PUTAWAY_CLASS_ID, max_hu_count=1)
+    add_handling_unit(conn, 9501, TO_LOCATION_ID)
+    add_handling_unit(conn, 9502, TO_LOCATION_ID, status='shipped')
+    service = WorkExecutionService(MemDS(conn))
+    occupancy = service._location_occupancy(TO_LOCATION_ID)
+    assert occupancy['hu_count'] == 1

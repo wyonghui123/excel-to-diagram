@@ -30,11 +30,18 @@ import uuid
 from datetime import datetime
 from typing import Any, Dict, Iterable, List, Optional
 
+from meta.core.asset_rule_codes import (
+    LOC_CAPACITY_EXCEEDED, LOC_MIX_FORBIDDEN, PACK_MIXING_VIOLATION, RULES)
+from meta.core.asset_rule_params import (
+    PARAM_WMS_LOCATION_CAPACITY_MODE, PARAM_WMS_LOCATION_MIXING_MODE,
+    PARAM_WMS_MIXING_TRACE_ENABLED, typed_default)
 from meta.core.coercion import is_blank, now_str
 from meta.core.container_rules import (
     MIXING_DIMENSIONS, container_compatibility)
 from meta.core.feature_flags import is_enabled
+from meta.core.parameter_reader import read_parameter
 from meta.core.repository_support import column_exists
+from meta.core.rule_trace import trace_code
 from meta.core.task_event_schema import record_task_event
 from meta.services.handling_unit_service import HandlingUnitService
 from meta.services.change_notification_service import (
@@ -59,6 +66,18 @@ CONFIRMABLE_STATUSES = ('ready', 'claimed', 'in_progress')
 #: B4：作业异常升级案类型（v374）
 CASE_TYPE_TASK_EXCEPTION = 'WMS_TASK_EXCEPTION'
 SOURCE_TASK_EXCEPTION = 'task_exception'
+
+#: W7/W8：库位级守卫适用的入库类作业（上架/合位；拣货出库不参与）
+LOCATION_GUARD_KINDS = ('wms_putaway', 'wms_move', 'wms_replenish')
+#: 库位级混装维度 → (确认行/WT 字段, location_class 允许混装标志)
+#: 维度名只取 ``MIXING_DIMENSIONS`` 子集，不在本模块另立词表。
+LOCATION_MIXING_FLAGS = (
+    ('item_id', 'allow_mixed_item'),
+    ('batch_id', 'allow_mixed_batch'),
+    ('org_id', 'allow_mixed_org'),
+)
+#: 守卫模式三档；未知值按 off 处理（配置错误不得扩大拦截面）
+RULE_MODES = ('off', 'warn', 'block')
 
 #: transaction_profile -> (出 leg 类型码, 入 leg 类型码)；None 表示不过账
 PROFILE_POSTING = {
@@ -171,6 +190,10 @@ class WorkExecutionService:
                     '同一测点同一观测时间已有读数，请确认是否重复提交',
                     {'task_id': task_id, 'constraint': 'uk_mr_obs'}) from exc
             raise
+        except InventoryError as exc:
+            # W7/W8：block 判定在事务回滚后补写 trace（事务内写会被回滚）
+            self._trace_blocked_rule(exc)
+            raise
         # B5：作业层事件广播（事务外，旁路投影，失败不阻断确认）
         self._publish_execution_events(
             task_id, summary, str(payload.get('client_token') or '').strip())
@@ -282,6 +305,8 @@ class WorkExecutionService:
         plan = PROFILE_POSTING.get(profile.get('transaction_profile') or 'none')
         txn_ids: List[Any] = []
         if plan and wt is not None:
+            # W7/W8：库位级混装 / 容量守卫（默认 off：零业务查询、零留痕）
+            self._guard_location_rules(task, wt, batch_qty)
             txn_ids = self._post_move_pair(task, wt, lines, client_token, actor)
             self._write_serial_moves(wt, serial_moves, task, actor,
                                      event_key=client_token)
@@ -612,6 +637,277 @@ class WorkExecutionService:
     # ------------------------------------------------------------------
     # 过账
     # ------------------------------------------------------------------
+    # ------------------------------------------------------------------
+    # W7/W8：库位级混装 / 容量守卫（默认 off；off 零业务查询、零留痕）
+    # ------------------------------------------------------------------
+    def _guard_location_rules(self, task: Dict[str, Any], wt: Dict[str, Any],
+                              batch_qty: float) -> None:
+        """入库类作业的目标库位守卫；非入库类直接跳过（拣货出库不参与）。"""
+        if str(task.get('task_kind') or '') not in LOCATION_GUARD_KINDS:
+            return
+        location_id = wt.get('to_location_id')
+        if _blank(location_id):
+            return
+        self._check_location_mixing(task, wt, location_id)
+        self._check_capacity(
+            location_id,
+            add_hu_count=0 if _blank(wt.get('hu_id')) else 1,
+            add_qty=batch_qty, add_weight=self._hu_weight(wt.get('hu_id')),
+            uom_id=wt.get('uom_id'))
+
+    def _rule_mode(self, code: str, location_id: Any) -> str:
+        """读 off/warn/block；非 off 时再按库位组织解析一次（SOT-E33）。"""
+        mode = self._normalize_mode(read_parameter(
+            self.ds, code, typed_default(code)))
+        if mode == 'off':
+            return mode
+        org_id = self._resolve_org(location_id)
+        if not _blank(org_id):
+            mode = self._normalize_mode(read_parameter(
+                self.ds, code, typed_default(code), dims={'org_id': org_id}))
+        return mode
+
+    @staticmethod
+    def _normalize_mode(value: Any) -> str:
+        text = str(value or 'off').strip().lower()
+        return text if text in RULE_MODES else 'off'
+
+    def _mixing_trace_enabled(self) -> bool:
+        return bool(read_parameter(
+            self.ds, PARAM_WMS_MIXING_TRACE_ENABLED,
+            typed_default(PARAM_WMS_MIXING_TRACE_ENABLED)))
+
+    def _check_location_mixing(self, task: Dict[str, Any],
+                               wt: Dict[str, Any], location_id: Any) -> None:
+        """W7：库位级混装（allow_mixed_*）冲突留痕 / 拦截。
+
+        维度只取 ``MIXING_DIMENSIONS`` 子集（SOT-25 共用词表）；与库位现有
+        库存逐维比较，缺失值按 ``container_compatibility`` 的不可比较语义处理。
+        """
+        mode = self._rule_mode(PARAM_WMS_LOCATION_MIXING_MODE, location_id)
+        if mode == 'off':
+            return
+        flags = self._location_mixing_flags(location_id)
+        if not flags:
+            return
+        candidate = {
+            'item_id': wt.get('item_id'),
+            'batch_id': wt.get('batch_id'),
+            'org_id': (self._resolve_org(wt.get('from_location_id'))
+                       or self._resolve_org(location_id)),
+        }
+        rows = self.ds.query(
+            'SELECT item_id, batch_id, org_id FROM inventory_balances '
+            'WHERE location_id = ? AND qty_on_hand <> 0', [location_id])
+        conflicts: List[str] = []
+        for dimension, flag in LOCATION_MIXING_FLAGS:
+            if flags.get(flag):
+                continue  # 该维度允许混装
+            for row in rows:
+                if container_compatibility(row, candidate, [dimension]):
+                    conflicts.append(dimension)
+                    break
+        if not conflicts:
+            return
+        payload = {'task_id': task.get('id'), 'location_id': location_id,
+                   'conflict_dimensions': conflicts}
+        self._raise_or_trace(
+            code=LOC_MIX_FORBIDDEN, mode=mode, object_type='location',
+            object_id=location_id, payload=payload,
+            parameter_code=PARAM_WMS_LOCATION_MIXING_MODE,
+            trace_inputs=payload, gated_by_mixing_trace=True)
+
+    def _location_mixing_flags(self, location_id: Any) -> Dict[str, Any]:
+        """目标库位的 allow_mixed_* 标志；无库位分类 / 缺表时不做校验。"""
+        if not self._table_exists('location_classes') \
+                or not self._column_exists('locations', 'location_class_id'):
+            return {}
+        rows = self.ds.query(
+            'SELECT lc.allow_mixed_item, lc.allow_mixed_batch, '
+            'lc.allow_mixed_org FROM locations l '
+            'JOIN location_classes lc ON lc.id = l.location_class_id '
+            'WHERE l.id = ?', [location_id])
+        return rows[0] if rows else {}
+
+    def _check_capacity(self, location_id: Any, *, add_hu_count: int = 0,
+                        add_qty: float = 0.0, add_weight: float = 0.0,
+                        uom_id: Any = None) -> None:
+        """W8：库位容量校验（上限取 location_class.max_*）。
+
+        占用按 SOT-27 读时派生：HU 数 / 重量取 ``handling_units``（排除已发运），
+        数量取 ``inventory_balances.qty_on_hand``；数量换算只走
+        ``uom_conversions.factor``（SOT-23）。mode=off 时除参数读取外零查询。
+        """
+        if _blank(location_id):
+            return
+        mode = self._rule_mode(PARAM_WMS_LOCATION_CAPACITY_MODE, location_id)
+        if mode == 'off':
+            return
+        limits = self._location_limits(location_id)
+        if not limits:
+            return
+        occupancy = self._location_occupancy(location_id)
+        add_qty_converted = self._convert_qty(
+            add_qty, uom_id, limits.get('max_qty_uom_id'))
+        checks = (
+            ('max_hu_count', occupancy['hu_count'] + int(add_hu_count or 0),
+             limits.get('max_hu_count')),
+            ('max_qty', occupancy['qty'] + add_qty_converted,
+             limits.get('max_qty')),
+            ('max_weight', occupancy['weight'] + float(add_weight or 0),
+             limits.get('max_weight')),
+        )
+        exceeded = [name for name, actual, limit in checks
+                    if limit is not None and actual > float(limit) + 1e-9]
+        if not exceeded:
+            return
+        payload = {
+            'location_id': location_id,
+            'exceeded': exceeded,
+            'limits': {name: limit for name, _a, limit in checks
+                       if limit is not None},
+            'actual': {name: round(actual, 6) for name, actual, _l in checks},
+            'add': {'hu_count': int(add_hu_count or 0),
+                    'qty': round(add_qty_converted, 6),
+                    'weight': float(add_weight or 0)},
+        }
+        self._raise_or_trace(
+            code=LOC_CAPACITY_EXCEEDED, mode=mode, object_type='location',
+            object_id=location_id, payload=payload,
+            parameter_code=PARAM_WMS_LOCATION_CAPACITY_MODE,
+            trace_inputs=payload)
+
+    def _location_limits(self, location_id: Any) -> Dict[str, Any]:
+        """库位分类容量上限；无分类 / 无上限时返回空（不校验）。"""
+        if not self._table_exists('location_classes') \
+                or not self._column_exists('locations', 'location_class_id'):
+            return {}
+        rows = self.ds.query(
+            'SELECT lc.max_hu_count, lc.max_qty, lc.max_qty_uom_id, '
+            'lc.max_weight FROM locations l '
+            'JOIN location_classes lc ON lc.id = l.location_class_id '
+            'WHERE l.id = ?', [location_id])
+        if not rows:
+            return {}
+        row = rows[0]
+        limits: Dict[str, Any] = {}
+        for name in ('max_hu_count', 'max_qty', 'max_weight'):
+            if row.get(name) is not None:
+                limits[name] = float(row[name])
+        if limits:
+            limits['max_qty_uom_id'] = row.get('max_qty_uom_id')
+        return limits
+
+    def _location_occupancy(self, location_id: Any) -> Dict[str, float]:
+        """SOT-27：库位占用读时聚合（不新建占用列）。"""
+        hu_count, weight = 0, 0.0
+        if self._table_exists('handling_units'):
+            rows = self.ds.query(
+                'SELECT COUNT(*) AS cnt, COALESCE(SUM(gross_weight), 0) AS w '
+                'FROM handling_units WHERE location_id = ? '
+                "AND status <> 'shipped'", [location_id])
+            if rows:
+                hu_count = int(rows[0].get('cnt') or 0)
+                weight = float(rows[0].get('w') or 0)
+        qty = 0.0
+        if self._table_exists('inventory_balances'):
+            rows = self.ds.query(
+                'SELECT COALESCE(SUM(qty_on_hand), 0) AS q '
+                'FROM inventory_balances WHERE location_id = ?', [location_id])
+            if rows:
+                qty = float(rows[0].get('q') or 0)
+        return {'hu_count': hu_count, 'weight': weight, 'qty': qty}
+
+    def _convert_qty(self, qty: Any, from_uom: Any, to_uom: Any) -> float:
+        """按 ``uom_conversions.factor`` 换算；缺换算时原值返回不猜测。"""
+        value = float(qty or 0)
+        if _blank(from_uom) or _blank(to_uom) \
+                or not self._table_exists('uom_conversions') \
+                or not self._table_exists('uoms') \
+                or not self._column_exists('uoms', 'uom_group_id'):
+            return value
+        try:
+            from_key, to_key = int(from_uom), int(to_uom)
+        except (TypeError, ValueError):
+            return value
+        if from_key == to_key:
+            return value
+        rows = self.ds.query(
+            'SELECT id, uom_group_id FROM uoms WHERE id IN (?, ?)',
+            [from_key, to_key])
+        groups = {row.get('id'): row.get('uom_group_id') for row in rows}
+        group_id = groups.get(from_key)
+        if _blank(group_id) or groups.get(to_key) != group_id:
+            return value
+        rows = self.ds.query(
+            'SELECT uom_id, factor FROM uom_conversions '
+            'WHERE uom_group_id = ? AND uom_id IN (?, ?)',
+            [group_id, from_key, to_key])
+        factors = {row.get('uom_id'): float(row.get('factor') or 0)
+                   for row in rows}
+        src, dst = factors.get(from_key), factors.get(to_key)
+        if not src or not dst:
+            return value
+        return value * src / dst
+
+    def _hu_weight(self, hu_id: Any) -> float:
+        if _blank(hu_id) or not self._table_exists('handling_units'):
+            return 0.0
+        rows = self.ds.query(
+            'SELECT COALESCE(gross_weight, 0) AS w FROM handling_units '
+            'WHERE id = ?', [hu_id])
+        return float(rows[0].get('w') or 0) if rows else 0.0
+
+    def _raise_or_trace(self, *, code: str, mode: str, object_type: str,
+                        object_id: Any, payload: Dict[str, Any],
+                        parameter_code: str, trace_inputs: Dict[str, Any],
+                        gated_by_mixing_trace: bool = False) -> None:
+        """warn → trace 放行（override）；block → 抛错，trace 由外层补写。"""
+        if mode == 'block':
+            error = InventoryError(
+                code, RULES[code]['message'],
+                dict(payload, parameter_code=parameter_code,
+                     parameter_value=mode))
+            error.trace_payload = {
+                'object_type': object_type, 'object_id': object_id,
+                'parameter_code': parameter_code, 'parameter_value': mode,
+                'inputs': trace_inputs}
+            raise error
+        if gated_by_mixing_trace and not self._mixing_trace_enabled():
+            return
+        trace_code(self.ds, code=code, trace_id=uuid.uuid4().hex,
+                   object_type=object_type, object_id=object_id,
+                   parameter_code=parameter_code, parameter_value=mode,
+                   inputs=trace_inputs)
+
+    def _trace_pack_mixing(self, task_id: Any, pack_spec_id: Any,
+                           fields: List[str]) -> None:
+        """W7：容器级混装命中；只记约束不记产出 HU（SOT-E34）。"""
+        if not self._mixing_trace_enabled():
+            return
+        trace_code(self.ds, code=PACK_MIXING_VIOLATION,
+                   trace_id=uuid.uuid4().hex, object_type='handling_unit',
+                   object_id=None,
+                   parameter_code=PARAM_WMS_MIXING_TRACE_ENABLED,
+                   parameter_value='true',
+                   inputs={'task_id': task_id, 'pack_spec_id': pack_spec_id,
+                           'conflict_dimensions': list(fields)})
+
+    def _trace_blocked_rule(self, error: InventoryError) -> None:
+        """block 判定的事务外留痕（fail-open，不掩盖业务错误）。"""
+        payload = getattr(error, 'trace_payload', None)
+        if not payload:
+            return
+        try:
+            trace_code(self.ds, code=error.code, trace_id=uuid.uuid4().hex,
+                       object_type=payload.get('object_type') or 'location',
+                       object_id=payload.get('object_id'),
+                       parameter_code=payload.get('parameter_code'),
+                       parameter_value=payload.get('parameter_value'),
+                       inputs=payload.get('inputs'), blocked=True)
+        except Exception:  # noqa: BLE001 - trace 旁路，不得覆盖业务错误
+            logger.debug('block 判定轨迹写入失败', exc_info=True)
+
     def _post_move_pair(self, task: Dict[str, Any], wt: Dict[str, Any],
                         lines: List[Dict[str, Any]], client_token: str,
                         actor: Optional[str]) -> List[Any]:
@@ -1116,6 +1412,16 @@ class WorkExecutionService:
         # 账务换算与装箱数量冲突告警（SOT-E26：不静默覆盖）
         self._warn_pack_uom_mismatch(spec_lines)
 
+        # W7：容器级混装命中留痕（只记约束，不记产出 HU）
+        if mixing_fields and len(groups) > 1:
+            self._trace_pack_mixing(task_id, pack_spec_id, mixing_fields)
+        # W8：建箱入口容量校验（默认 off，零业务查询）
+        self._check_capacity(
+            location_id,
+            add_hu_count=sum(self._top_hu_count(
+                spec_lines, self._lines_qty(group)) for group in groups),
+            add_qty=self._lines_qty(lines))
+
         hu_service = HandlingUnitService(self.ds)
         hu_ids: List[int] = []
         for group_lines in groups:
@@ -1199,17 +1505,10 @@ class WorkExecutionService:
                           org_id: Any, location_id: Any, task_id: Any,
                           pack_spec_id: Any) -> List[int]:
         """按层级自外向内建嵌套 HU；每层容器数 = ceil(qty / Π qty_per_parent[2..k])。"""
-        by_level = {int(line['level']): line for line in spec_lines}
-        container_levels = sorted(
-            [lv for lv in by_level if lv >= 2], reverse=True)
+        by_level, container_levels, counts = self._hu_level_counts(
+            spec_lines, qty)
         if not container_levels:
             return []
-
-        cumulative = 1.0
-        counts: Dict[int, int] = {}
-        for lv in sorted(container_levels):
-            cumulative *= float(by_level[lv].get('qty_per_parent') or 1)
-            counts[lv] = int(math.ceil(qty / cumulative))
 
         token = uuid.uuid4().hex[:8]
         hu_by_level: Dict[int, List[int]] = {}
@@ -1239,6 +1538,25 @@ class WorkExecutionService:
         # 返回全部创建的 HU id（自内向外，便于断言层级）
         return [hu_id for lv in sorted(container_levels)
                 for hu_id in hu_by_level[lv]]
+
+    def _hu_level_counts(self, spec_lines: List[Dict[str, Any]],
+                         qty: float):
+        """层级容器数：随顶层数量向上取整（建箱与容量估算共用同一实现）。"""
+        by_level = {int(line['level']): line for line in spec_lines}
+        container_levels = sorted(
+            [lv for lv in by_level if lv >= 2], reverse=True)
+        cumulative = 1.0
+        counts: Dict[int, int] = {}
+        for lv in sorted(container_levels):
+            cumulative *= float(by_level[lv].get('qty_per_parent') or 1)
+            counts[lv] = int(math.ceil(qty / cumulative))
+        return by_level, container_levels, counts
+
+    def _top_hu_count(self, spec_lines: List[Dict[str, Any]],
+                      qty: float) -> int:
+        """根容器数（最外层层级），供建箱前容量校验使用。"""
+        _by_level, levels, counts = self._hu_level_counts(spec_lines, qty)
+        return counts[levels[0]] if levels else 0
 
     def _pack_hu_type(self, container_type_id: Any) -> str:
         """容器类型 category 即 hu_type（同值域，MD-22）；缺失回退 carton。"""

@@ -9,11 +9,14 @@
 """
 import logging
 
+from meta.core.asset_rule_codes import PACK_MIXING_VIOLATION
+from meta.core.asset_rule_params import PARAM_WMS_MIXING_TRACE_ENABLED
 from meta.services.work_execution_service import WorkExecutionService
 from meta.tests.inventory_test_doubles import LOCATION_ID, MemDS, ORG_ID, UOM_ID
+from meta.tests.shared.schema_subset import create_tables
 from meta.tests.shared.work_execution_fixtures import (
     add_container_type, add_non_move_task, add_pack_spec, add_pack_tables,
-    add_uom_conversion_mismatch, build_non_move_db)
+    add_uom_conversion_mismatch, build_non_move_db, set_rule_parameter)
 
 PACK_TASK_ID = 't-wms-pack-spec-0001'
 PACK_SPEC_ID = 9001
@@ -203,3 +206,40 @@ def test_pack_spec_missing_spec_no_hu():
     assert conn.execute(
         "SELECT COUNT(*) FROM task_events WHERE task_id = ? "
         "AND event_type = 'confirm'", [PACK_TASK_ID]).fetchone()[0] == 1
+
+
+# ----------------------------------------------------------------------
+# W7：容器级混装留痕（默认 false → 零 trace；开启后只记约束不记产出 HU）
+# ----------------------------------------------------------------------
+def _pack_mixing_lines():
+    return [{'seq': 1, 'qty': 60, 'batch_id': 11},
+            {'seq': 2, 'qty': 60, 'batch_id': 12}]
+
+
+def test_pack_mixing_trace_disabled_writes_nothing():
+    conn, ds = _setup(mixing=['batch_id'])
+    create_tables(conn, ['rule_traces'])
+    _confirm(ds, 'tok-pack-trace-off', _pack_mixing_lines(), org_id=ORG_ID,
+             location_id=LOCATION_ID)
+    assert conn.execute(
+        'SELECT COUNT(*) FROM rule_traces WHERE violation_code = ?',
+        [PACK_MIXING_VIOLATION]).fetchone()[0] == 0
+
+
+def test_pack_mixing_trace_records_constraint_only():
+    conn, ds = _setup(mixing=['batch_id'])
+    create_tables(conn, ['rule_traces'])
+    set_rule_parameter(conn, PARAM_WMS_MIXING_TRACE_ENABLED, 'true')
+    _confirm(ds, 'tok-pack-trace-on', _pack_mixing_lines(), org_id=ORG_ID,
+             location_id=LOCATION_ID)
+    rows = conn.execute(
+        'SELECT decision, object_type, inputs_json FROM rule_traces '
+        'WHERE violation_code = ? ORDER BY id', [PACK_MIXING_VIOLATION]
+    ).fetchall()
+    assert len(rows) == 1
+    decision, object_type, inputs_json = rows[0]
+    assert decision == 'override'
+    assert object_type == 'handling_unit'
+    assert 'batch_id' in inputs_json
+    assert 'hu' not in inputs_json.lower()
+

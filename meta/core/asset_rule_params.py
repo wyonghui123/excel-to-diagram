@@ -50,6 +50,9 @@ PARAM_TM_CHANGE_REPLAN_MODE = 'asset.transport.change_replan_mode'
 
 # ---- WMS 主数据 / 容器（2026-11-29 spec-wms-work-execution-impl §15.6）----
 PARAM_WMS_HU_MAX_NESTING_DEPTH = 'asset.wms.hu_max_nesting_depth'
+PARAM_WMS_LOCATION_CAPACITY_MODE = 'asset.wms.location_capacity_mode'
+PARAM_WMS_LOCATION_MIXING_MODE = 'asset.wms.location_mixing_mode'
+PARAM_WMS_MIXING_TRACE_ENABLED = 'asset.wms.mixing_trace_enabled'
 
 #: 支持维度分档的参数（2026-11-28 M3-1 接线）：按工单组织 org_id 解析；
 #: 备件预留另支持 item_group_id。其余参数只读全局值，传 dims 也不会误命中。
@@ -123,6 +126,12 @@ PARAMETERS = (
      'off', 'off/warn/block；单证关键字段变更后未重跑计划时的处理档位（P3）'),
     (PARAM_WMS_HU_MAX_NESTING_DEPTH, '容器嵌套深度上限', 'platform', 'int',
      '8', 'HU 祖先链最大层数（含直接父级）；超出拒绝写入（W3 守卫）'),
+    (PARAM_WMS_LOCATION_CAPACITY_MODE, '库位容量校验模式', 'tolerance', 'string',
+     'off', 'off/warn/block；上限取 location_class.max_*，占用按 SOT-27 派生'),
+    (PARAM_WMS_LOCATION_MIXING_MODE, '库位混装校验模式', 'tolerance', 'string',
+     'off', 'off/warn/block；库位级 allow_mixed_* 约束的处理档位'),
+    (PARAM_WMS_MIXING_TRACE_ENABLED, '混装判定写轨迹', 'platform', 'bool',
+     'false', 'true 时混装命中写 rule_traces（只记约束，不记产出 HU）'),
 )
 
 #: 已废弃参数：v388 建立后确认无消费方，迁移时清理

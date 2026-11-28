@@ -1117,4 +1117,145 @@ def add_work_area_for_task(conn, work_area_id=WORK_AREA_EXC_ID,
     return work_area_id
 
 
+# ----------------------------------------------------------------------
+# W7/W8：库位级混装 / 容量守卫夹具
+# ----------------------------------------------------------------------
+PUTAWAY_TASK_ID = 't-wms-putaway-0001'
+PUTAWAY_CLASS_ID = 9401
+
+
+def _ensure_location_class_column(conn):
+    columns = [row[1] for row in conn.execute('PRAGMA table_info(locations)')]
+    if 'location_class_id' not in columns:
+        conn.execute('ALTER TABLE locations ADD COLUMN location_class_id INTEGER')
+    conn.commit()
+
+
+def build_putaway_db(planned=10.0):
+    """建库：上架任务（LOC7 → LOC9）+ 库位分类 + rule_traces + HU 表。"""
+    set_flag('ENABLE_WMS_WORK_EXECUTION', True)
+    conn = build_db()
+    create_tables(conn, list(TABLES) + [
+        'location_classes', 'rule_traces', 'handling_units'])
+    seed(conn)
+    _ensure_location_class_column(conn)
+    conn.execute(
+        "INSERT OR IGNORE INTO locations (id, code, name, status, org_id) "
+        "VALUES (?, 'LOC9', '库位9', 'active', ?)", [TO_LOCATION_ID, ORG_ID])
+    conn.execute(
+        'INSERT INTO inventory_balances (org_id, location_id, item_id, '
+        'batch_id, qty_on_hand) VALUES (?, ?, ?, ?, 1000)',
+        [ORG_ID, LOCATION_ID, ITEM_ID, BATCH_ID])
+    add_location_class(conn, PUTAWAY_CLASS_ID)
+    conn.execute('UPDATE locations SET location_class_id = ? WHERE id = ?',
+                 [PUTAWAY_CLASS_ID, TO_LOCATION_ID])
+    conn.execute(
+        'INSERT OR IGNORE INTO task_kind_profiles (kind, label, category, '
+        'is_warehouse_task_required, transaction_profile, stock_mode, '
+        'result_profile, phase, is_enabled, created_at, tenant_id) '
+        "VALUES ('wms_putaway', '上架', 'move', 1, 'move_pair', 'any', 'none', "
+        "'P1', 1, datetime('now'), 1)")
+    conn.execute(
+        'INSERT INTO tasks (id, title, type, status, executor_type, task_kind, '
+        'origin_key, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, datetime(?))',
+        [PUTAWAY_TASK_ID, '上架任务', 'story', 'ready', 'human', 'wms_putaway',
+         'putaway:w7:1', 'now'])
+    conn.execute(
+        'INSERT INTO warehouse_tasks (task_id, from_location_id, '
+        'to_location_id, item_id, uom_id, qty, base_qty, batch_id, '
+        'stock_status, created_at) '
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'unrestricted', datetime('now'))",
+        [PUTAWAY_TASK_ID, LOCATION_ID, TO_LOCATION_ID, ITEM_ID, UOM_ID,
+         planned, planned, BATCH_ID])
+    conn.commit()
+    seed_move_txn_types(conn)
+    return conn
+
+
+def add_location_class(conn, class_id=PUTAWAY_CLASS_ID, code=None,
+                       allow_mixed_item=1, allow_mixed_batch=1,
+                       allow_mixed_org=1, max_hu_count=None, max_qty=None,
+                       max_qty_uom_id=None, max_weight=None):
+    """建库位分类（默认允许混装、无容量上限，测试按需收紧）。"""
+    conn.execute(
+        'INSERT OR IGNORE INTO location_classes (id, code, name, '
+        'allow_mixed_item, allow_mixed_batch, allow_mixed_org, max_hu_count, '
+        'max_qty, max_qty_uom_id, max_weight, status, created_at) '
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', datetime('now'))",
+        [class_id, code or 'LC%s' % class_id, '库位分类%s' % class_id,
+         allow_mixed_item, allow_mixed_batch, allow_mixed_org, max_hu_count,
+         max_qty, max_qty_uom_id, max_weight])
+    conn.commit()
+    return class_id
+
+
+def set_location_class(conn, class_id=PUTAWAY_CLASS_ID, **values):
+    """更新库位分类的混装标志 / 容量上限（键须是列名）。"""
+    if not values:
+        return
+    assignments = ', '.join('%s = ?' % key for key in values)
+    conn.execute('UPDATE location_classes SET %s WHERE id = ?' % assignments,
+                 list(values.values()) + [class_id])
+    conn.commit()
+
+
+def add_balance(conn, location_id, batch_id, qty=100.0, item_id=ITEM_ID,
+                org_id=ORG_ID):
+    """在指定库位补一条库存余额（库位级混装比对的现有库存）。"""
+    conn.execute(
+        'INSERT INTO inventory_balances (org_id, location_id, item_id, '
+        'batch_id, qty_on_hand) VALUES (?, ?, ?, ?, ?)',
+        [org_id, location_id, item_id, batch_id, qty])
+    conn.commit()
+
+
+def add_handling_unit(conn, hu_id, location_id, status='open',
+                      gross_weight=None, org_id=ORG_ID):
+    """补一条容器主档（容量占用按 SOT-27 从 handling_units 派生）。"""
+    conn.execute(
+        'INSERT INTO handling_units (id, hu_no, hu_type, org_id, location_id, '
+        'status, gross_weight, created_at) '
+        "VALUES (?, ?, 'carton', ?, ?, ?, ?, datetime('now'))",
+        [hu_id, 'HU%s' % hu_id, org_id, location_id, status, gross_weight])
+    conn.commit()
+    return hu_id
+
+
+def set_rule_parameter(conn, code, value, def_id=None):
+    """按 asset_rule_params 注册信息插入参数定义 + 全局取值。"""
+    from meta.core.asset_rule_params import PARAMETERS
+    entry = next(item for item in PARAMETERS if item[0] == code)
+    name, domain, value_type, _default, desc = entry[1:]
+    existing = conn.execute(
+        'SELECT id FROM control_parameter_defs WHERE code = ?',
+        [code]).fetchone()
+    if existing:
+        def_id = existing[0]
+        conn.execute(
+            'UPDATE control_parameter_defs SET default_value = ?, '
+            'value_type = ? WHERE id = ?', [str(value), value_type, def_id])
+    else:
+        cols = ['code', 'name', 'domain', 'value_type', 'default_value',
+                'status', 'created_at']
+        vals = [code, name, domain, value_type, str(value), 'active', None]
+        if def_id is not None:
+            cols.insert(0, 'id')
+            vals.insert(0, def_id)
+        conn.execute(
+            'INSERT INTO control_parameter_defs (%s) VALUES (%s)'
+            % (', '.join(cols), ', '.join('?' for _ in cols)), vals)
+        def_id = conn.execute(
+            'SELECT id FROM control_parameter_defs WHERE code = ?',
+            [code]).fetchone()[0]
+    conn.execute(
+        'DELETE FROM control_parameter_values WHERE control_parameter_id = ?',
+        [def_id])
+    conn.execute(
+        'INSERT INTO control_parameter_values (control_parameter_id, value, '
+        'specificity_rank, status) VALUES (?, ?, 100, ?)',
+        [def_id, str(value), 'active'])
+    conn.commit()
+    return def_id
+
+
 
