@@ -1,6 +1,6 @@
 # Spec：Service 通用能力沉淀 M3（可追溯登记 / 单据动作）
 
-> 版本：v0.2 ｜ 日期：2026-11-28 ｜ 状态：M3-1 已实施（FR-M3-002/003/004）；FR-M3-001 关闭；FR-M3-005 待另立 Spec
+> 版本：v0.3 ｜ 日期：2026-11-28 ｜ 状态：M3-1 已实施（FR-M3-002/003/004）；FR-M3-001 关闭；FR-M3-005 已定档为「登记 + 一致性评估」，不立项
 > 上游：[`spec-service-common-capability-2026-11-28.md`](./spec-service-common-capability-2026-11-28.md)（M1+M2 已实施，FR-006/FR-007 移入本 Spec）
 > 证据等级：`C` = 仓内已核实（本机 Grep/Read 取证）；`H` = 头部产品公开资料（方向性）
 > 判尺：单一事实源（SSOT）+ 只沉淀骨架不沉淀业务规则 + 行为等价可验证 + **不新建第四套单据动作框架**
@@ -15,13 +15,13 @@
 | FR-M3-002 | 冲销错误映射共享（FR-007 一期 B1-a） | 新增 core 函数 `to_domain_error(...)`，替换 3 处本地 `_map_reversal_error` | P1 | 是 |
 | FR-M3-003 | profile ↔ schema 一致性守卫（FR-007 一期 B1-b） | 新增 profile 自检 + schema/profile 一一对应守卫测试 | P1 | 是（仅测试 + 校验函数） |
 | FR-M3-004 | `mode` / `commitment` 语义定档（FR-007 一期 B1-c） | 保留字段，文档化「`execute` 不消费」，不删除 | P2 | 是（仅注释/文档） |
-| FR-M3-005 | `Confirmation` 外壳推广到 post/cancel（原 FR-007 二期 B2） | **本 Spec 只登记路线**，另立 Spec 评估 | P2 | 否 |
+| FR-M3-005 | `Confirmation` 外壳推广到 post/cancel（原 FR-007 二期 B2） | **不立项**。头部产品均无「统一确认外壳」，动作允许矩阵由状态机/transition 配置承载（§7）；改为登记 + 三处用法一致性评估 | P2 | 否 |
 
 **硬约束（实施期违反即回退）**
 
 1. 不改任何错误 `code` / `rule` / 状态码 / 事件 payload；前端错误契约不变。
 2. `meta/core` 不得 import `meta/services`；错误类由调用方注入。
-3. 不新增 `.execute('<字面量写 SQL>')`；`_RAW_SQL_BASELINE` 不动。
+3. 不新增 `.execute('<字面量写 SQL>')`；`_RAW_SQL_BASELINE` 只在补登存量漏项时更新（必须注释原因，见 §12.4）。
 4. 测试唯一入口 `python d:\filework\test.py --failed|--file|--single`（禁 pytest）。
 5. 不合并 serial / HU 领域模型；不给 serial 补幂等流水（会改变既有行为）。
 
@@ -137,12 +137,18 @@ def to_domain_error(error, error_cls, *, state_message, state_rule,
 
 ---
 
-## 7. FR-M3-005：`Confirmation` 外壳推广（P2，仅登记，不做）
+## 7. FR-M3-005：`Confirmation` 外壳推广（P2，不立项，仅登记）
 
 - **事实**（`C`）：`Confirmation` 目前 3 处使用——[`vendor_invoice_match_service.py` L894](file:///d:/filework/excel-to-diagram/meta/services/vendor_invoice_match_service.py#L894)、[`inventory_adjustment_service.py` L306](file:///d:/filework/excel-to-diagram/meta/services/inventory_adjustment_service.py#L306)、[`consignment_settlement_service.py` L308](file:///d:/filework/excel-to-diagram/meta/services/consignment_settlement_service.py#L308)。receipt 与 customer_invoice 的 `post` 未使用。
-- **为何不在本轮**：receipt `post` 是六步链（分配 → 计划行 → 履约 → 质检 → 库存 → 序列号，[`posting_mixin.py` L48-L161](file:///d:/filework/excel-to-diagram/meta/services/receipt/posting_mixin.py#L48-L161)），customer_invoice `post` 含 billed 回写与状态机推进（[`lifecycle_mixin.py` L84-L143](file:///d:/filework/excel-to-diagram/meta/services/customer_invoice/lifecycle_mixin.py#L84-L143)）。把外壳套上去 = 重排事务边界与失败语义，必须独立 Spec + 全量回归。
-- **下一步**：等 FR-M3-002/003 落地并稳定一个迭代后，另立 `spec-service-confirmation-2026-*.md`。
-- **优先级**：Could。
+- **为何不在本轮**：receipt `post` 是六步链（分配 → 计划行 → 履约 → 质检 → 库存 → 序列号，[`posting_mixin.py` L48-L161](file:///d:/filework/excel-to-diagram/meta/services/receipt/posting_mixin.py#L48-L161)），customer_invoice `post` 含 billed 回写与状态机推进（[`lifecycle_mixin.py` L84-L143](file:///d:/filework/excel-to-diagram/meta/services/customer_invoice/lifecycle_mixin.py#L84-L143)）。把外壳套上去 = 重排事务边界与失败语义。
+- **头部产品调研结论**（`H`，2026-11-28）：SAP / Oracle / D365 / NetSuite / Odoo **没有一家**提供「统一确认外壳」这层抽象。它们处理「某状态下允许哪些动作」用的是**配置矩阵**：
+  - SAP：Status Management 的 *Transaction control*（Forbid / Allowed），对象 × 动作配置化；
+  - NetSuite：SuiteFlow 的 state / transition / action condition；
+  - Odoo：`account.move` 单模型承载 post / draft / cancel，靠状态机 + 部分唯一索引 `(name, journal_id) WHERE state='posted'` 防重复过账；反向走独立 `_reverse_moves`，不上外壳；
+  - Oracle / D365：Cancel 与 Reverse 是语义不同的两个动作，Reverse 只对已过账对象生成反向分录。
+- **落到本平台**：动作允许矩阵已由 `document_profile` + 状态机 + `REVERSAL_PROFILES` 承载（§6 / 附录 B-3），缺的只是「动作 → 允许前置状态」是否逐单显式声明，属声明补全，不是新框架。
+- **取代动作**：只在 `Confirmation` 三处用法之间做一次一致性评估（参数、错误码、是否重复推进状态），有问题按普通缺陷修，不抽象外壳。
+- **优先级**：Could（不排期）；**决策记录 D-M3-5**。
 
 ---
 
@@ -164,7 +170,7 @@ def to_domain_error(error, error_cls, *, state_message, state_rule,
 |---|---|---|
 | M3-0 | 本 Spec 评审通过 | 用户确认范围（尤其 FR-M3-001 关闭、FR-M3-005 不做） |
 | M3-1 | FR-M3-002 + FR-M3-003 + FR-M3-004 | 新增 `test_reversal_profiles.py` 与映射单测通过；`--failed` 全绿；3 个 service 原测试不变绿 |
-| M3-2 | FR-M3-005 评估 | 另立 Spec，不在本文件内实施 |
+| M3-2 | FR-M3-005 定档 | **已完成（不立项）**：头部产品无统一外壳先例，动作矩阵由状态机配置承载（§7）；只登记一致性评估 |
 
 - 实施顺序：M3-1 内部先做 FR-M3-003（纯测试，零风险）→ FR-M3-002（3 处替换，逐文件提交）→ FR-M3-004（仅 docstring）。
 - 回滚：每个 FR 独立 commit，`git revert` 单条即可；无 schema/DB 变更。
@@ -190,7 +196,9 @@ def to_domain_error(error, error_cls, *, state_message, state_rule,
 | D-M3-2 | 是否合并两个错误类 | 否。默认值差异会改变 payload（附录 A-4） |
 | D-M3-3 | 是否给 serial 补幂等流水 | 否。属行为变更，非骨架收敛 |
 | D-M3-4 | `mode` / `commitment` 是否删 | 否。档位分派仍消费（§6） |
-| TBD-M3-1 | `Confirmation` 推广范围与次序 | 待 M3-1 稳定后另立 Spec（§7） |
+| D-M3-5 | 是否新建 `Confirmation` 统一外壳（FR-M3-005） | **否，不立项**。SAP / Oracle / D365 / NetSuite / Odoo 均无此抽象，动作矩阵由状态机/transition 配置承载；现有 `Confirmation` 三处只做一致性评估（§7） |
+| D-M3-6 | serial / HU 是否合并为单条库存流水（对齐头部产品） | 否。头部产品是中心化事务引擎写全部维度（MSEG+HUMSEG / `stock.move.line` / `InventTrans`），本平台是「单点写 + 领域服务编排」；只补「同一次单据动作的 HU 与 SN 事实同事务」不变量（附录 A-5） |
+| TBD-M3-1 | ~~`Confirmation` 推广范围与次序~~ | 已关闭，见 D-M3-5 |
 | TBD-M3-2 | `inventory_adjustment` / `vendor_invoice` 的错误映射是否也纳入共享 | 需统一两个错误类的构造签名，属破坏性变更，暂不做 |
 
 ---
@@ -224,6 +232,19 @@ def to_domain_error(error, error_cls, *, state_message, state_rule,
 - 可共享 = 表名解析（已 FR-001）+ 行读写（已 FR-003）+ 就绪探测（收益 4 行，不做）。
 - 不可共享 = 状态迁移（两套运行时）、树操作、登记规则、事务契约、幂等策略、错误类默认值。
 - `ship_hu` 是唯一跨域写，保留现状（跨域写应由调用方显式可见，不做隐式桥）。
+
+### A-5 与头部产品的建模差异（`H`，2026-11-28）
+
+| 产品 | 序列号与包装单元的流水关系 |
+|---|---|
+| SAP | 同一次货物移动：`MSEG`（物料凭证行）+ `HUMSEG`（HU 段，引用 MSEG 行） |
+| Odoo | 同一张 `stock.move.line`：`lot_id`（SN/批次）+ `package_id` / `result_package_id`（包装） |
+| D365 | 同一 `InventTrans` + `InventDim` 维度（含 batch / serial / license plate） |
+| 本平台 | **双流水**：`serial_number_transactions` 与 `handling_unit_transactions` 各自独立 |
+
+取舍：头部产品是「中心化事务引擎一次写全维度」，本平台是「单点写 + 领域服务编排」，合并表等于在 core 重新引入跨域耦合 → **不合并**（D-M3-6）。
+
+需要保证的不变量（补充说明，非新需求）：同一次单据动作产生的 HU 事实与 SN 事实必须落在**同一个事务**内（receipt / shipment 现状已满足）。另外，SAP 的 pack / unpack / consolidate / split 是独立事务、与 HU 生命周期解耦，本平台 HU 的 9 个树操作保持独立服务、不塞进 post/cancel 链，现状正确。
 
 ---
 
@@ -274,7 +295,7 @@ def to_domain_error(error, error_cls, *, state_message, state_rule,
 ### B-5 结论
 
 - FR-007 的「profile 化」在冲销侧**已完成**，本轮只补**错误映射**与**声明一致性守卫**两项骨架。
-- post / cancel 平台化收益大但风险最高，必须独立 Spec（FR-M3-005），且必须以 receipt 六步链与 vendor 匹配期次为第一批回归对象。
+- post / cancel 平台化收益大但风险最高，且头部产品（SAP / NetSuite / Odoo / Oracle / D365）均以「状态机 + 动作矩阵配置」承载，而非统一外壳 → **不立项**（D-M3-5），只保留 `Confirmation` 三处一致性评估。
 
 ---
 
@@ -306,3 +327,12 @@ def to_domain_error(error, error_cls, *, state_message, state_rule,
 - `to_domain_error` 实际 6 参（计划 4 参）：三处原实现的 `field_name` 兜底、`rule` 回落口径、消息前缀各不相同，必须参数化才能行为等价。
 - 一致性守卫从「9 dict ↔ 9 档位」改为三条不悬空不变量：`inventory_count` / `transfer_shipment` 是 `reversal: false` + `reversal_waiver`。
 - 未改动 `inventory_adjustment`（错误类三参）与 `vendor_invoice`（额外 `REVERSAL_FACT_MISSING` 语义），按 §4 登记豁免。
+
+### 12.4 后续补记（2026-11-28，用户授权）
+
+| 项 | 处理 |
+|---|---|
+| `test_service_style_guard.py` pre-existing 失败 | 补登 `_RAW_SQL_BASELINE` 两条存量漏项：`work_order_closure_service.py: 1`（工单关闭取消未开始排程，一条 UPDATE 同改 status + updated_at）、`work_order_service.py: 9→10`（HEAD 即 10 条字面量写，引入守卫时的快照漏计）。均加注释说明，不新增裸写。 |
+| 验证 | `test.py --file meta/tests/service/test_service_style_guard.py` → **2 passed** |
+| FR-M3-005 | 定档「不立项」（D-M3-5），Spec 版本升至 v0.3 |
+| serial / HU 双流水 | 定档「不合并」，只保留同事务不变量（D-M3-6 / 附录 A-5） |

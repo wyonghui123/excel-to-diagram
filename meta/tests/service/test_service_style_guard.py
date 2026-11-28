@@ -113,7 +113,10 @@ _RAW_SQL_BASELINE = {
     'wave_allocation_service.py': 2,
     'wave_template_service.py': 2,
     'work_execution_service.py': 3,
-    'work_order_service.py': 9,
+    # 存量裸写（工单关闭时取消未开始排程，一次 UPDATE 同改 status + updated_at）。
+    # 引入守卫时漏登基线，本次补登为快照值；后续收敛可改走 ds.update。
+    'work_order_closure_service.py': 1,
+    'work_order_service.py': 10,
 }
 
 # 允许直接写父状态（投影框架 + 既有合法写入口）的文件

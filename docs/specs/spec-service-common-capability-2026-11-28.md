@@ -1,6 +1,6 @@
 # Spec：大 Service 文件的业务通用能力沉淀
 
-> 版本：v0.4 ｜ 日期：2026-11-28 ｜ 状态：M1+M2 已实施（FR-001~FR-005）；M3（FR-006/007）已拆分到 [`spec-service-common-capability-m3-2026-11-28.md`](./spec-service-common-capability-m3-2026-11-28.md)（仅范围与结论，待评审后实施）
+> 版本：v0.5 ｜ 日期：2026-11-28 ｜ 状态：M1+M2 已实施（FR-001~FR-005）；M3（FR-006/007）已拆分到 [`spec-service-common-capability-m3-2026-11-28.md`](./spec-service-common-capability-m3-2026-11-28.md)（M3-1 已实施；FR-006 关闭、FR-007 二期不立项）
 > 证据等级：`C` = 仓内已核实（本机 Grep/Read 取证）
 > 前序：[`spec-platform-common-capabilities-2026-11-16.md`](./spec-platform-common-capabilities-2026-11-16.md)（D-PC-03 事件单出口）｜`meta/services/INDEX.md`（import_export / customer_invoice / receipt 三次拆分索引）
 > 判尺：单一事实源（SSOT）+ 只沉淀「骨架」不沉淀「业务规则」+ 每批次行为等价可验证 + 不新增第二套真源。
@@ -141,13 +141,13 @@
 
 - **描述**：序列号（`serial_number_service`，28 个公开方法）与包装单元（`handling_unit_service`，25 个公开方法）的 `precheck_* / register_* / change_status / reverse_*` 结构同构，且与已拆的 `receipt/serial_mixin.py` 三处重叠。系统 SHOULD 抽出「按单据类型 + 目标表参数化的三段式（校验 → 登记 → 冲销）」。
 - **前置条件**：必须先产出「三处方法签名 / 表 / 错误码」差异清单；差异超过阈值则降级为「只统一表名解析与行读写（已由 FR-001/FR-003 覆盖）」，不强行合并。
-- **头部产品对标**（`C`，公开资料）：SAP 把 Handling Unit（包装层级 + 唯一标识）与 Serial Number（单个物料实例，长度上限 30）作为**两个独立对象**维护，各有生命周期，仅共享「唯一标识 + 移动追溯」模式。→ 结论：**不合并两者模型**，只共享三段式骨架；二者真正重叠的表名解析与行读写已由 FR-001/FR-003 覆盖。
+- **头部产品对标**（`C`，公开资料）：SAP 把 Handling Unit（包装层级 + 唯一标识）与 Serial Number（单个物料实例，长度上限 30）作为**两个独立对象**维护，各有生命周期，仅共享「唯一标识 + 移动追溯」模式。→ 结论：**不合并两者模型**；三段式骨架亦不参数化（M3 §3）。
 - **优先级**：Could（独立 Spec）
 
 ### FR-007：单据动作 profile 化（P2，已移入 M3 Spec）
 
 > **已移入** [`spec-service-common-capability-m3-2026-11-28.md`](./spec-service-common-capability-m3-2026-11-28.md) §4~§7 / 附录 B。
-> M3 结论：冲销侧已平台化（7 个 service 走 `reversal_orchestrator.execute`），一期只补「错误映射共享 + `profile ↔ schema` 一致性守卫」；post/cancel 外壳统一另立 Spec。
+> M3 结论：冲销侧已平台化（7 个 service 走 `reversal_orchestrator.execute`），一期只补「错误映射共享 + `profile ↔ schema` 一致性守卫」；post/cancel 外壳**定档不立项**（M3 D-M3-5：头部产品均以状态机 + 动作矩阵配置承载，无统一外壳先例）。
 
 - **描述**：`vendor_invoice_match_service` 的 `post / cancel / reverse / create_red_document` 与已拆的 receipt、customer_invoice 各写一遍；`meta/core` 已有 `reversal_orchestrator.py` / `reversal_profiles.py` / `reversal_primitives.py` / `doc_flow_reversal.py` / `document_confirmation.py`。系统 SHOULD 把三类单据的差异注册为 reversal profile，复用现有编排器，**不新建第四套单据动作框架**。
 - **前置条件**：先产出「三单动作差异清单（状态机、边、红字规则、幂等键）」；本 Spec 不承诺合并范围。
