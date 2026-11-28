@@ -56,6 +56,21 @@ def _actor() -> str:
             or str(user.get('user_id') or ''))
 
 
+def _work_order_error(error: WorkOrderError):
+    """WorkOrderError → 统一错误响应（404 仅用于工单不存在）。"""
+    status = 404 if error.rule == 'ST_NOT_FOUND' else 400
+    return error_response(str(error), code=error.rule or 'INVALID_PARAMETER',
+                          status=status,
+                          details=error.details or (
+                              {'field': error.field_name}
+                              if error.field_name else None))
+
+
+#: 技术完成事件允许透传的 payload 键（故障码/原因/处置措施）
+_RESOLVE_PAYLOAD_KEYS = ('failure_code', 'failure_code_id', 'root_cause',
+                         'action_taken')
+
+
 @work_order_bp.route('/<int:work_order_id>/start', methods=['POST'])
 @require_permission('work_order:update')
 def start_work_order(work_order_id):
@@ -81,6 +96,71 @@ def start_work_order(work_order_id):
     except Exception as e:  # noqa: BLE001
         logger.exception('[work_order] 开始作业失败: id=%s', work_order_id)
         return error_response('开始作业失败', code='WORK_ORDER_START_ERROR',
+                              status=500, details=str(e))
+    return ok(result)
+
+
+@work_order_bp.route('/<int:work_order_id>/hold', methods=['POST'])
+@require_permission('work_order:update')
+def hold_work_order(work_order_id):
+    """In Progress → Waiting：挂起工单并暂停 SLA 里程碑。"""
+    payload = request.get_json(silent=True) or {}
+    service = _get_service()
+    try:
+        with service.ds.transaction():
+            result = service.pause(
+                work_order_id, actor=_actor(),
+                note=payload.get('note') or payload.get('reason'))
+    except WorkOrderError as e:
+        return _work_order_error(e)
+    except Exception as e:  # noqa: BLE001
+        logger.exception('[work_order] 挂起失败: id=%s', work_order_id)
+        return error_response('挂起失败', code='WORK_ORDER_HOLD_ERROR',
+                              status=500, details=str(e))
+    return ok(result)
+
+
+@work_order_bp.route('/<int:work_order_id>/resume', methods=['POST'])
+@require_permission('work_order:update')
+def resume_work_order(work_order_id):
+    """Waiting → In Progress：恢复工单并顺延 SLA 到期时间。"""
+    payload = request.get_json(silent=True) or {}
+    service = _get_service()
+    try:
+        with service.ds.transaction():
+            result = service.resume(
+                work_order_id, actor=_actor(),
+                note=payload.get('note') or payload.get('reason'))
+    except WorkOrderError as e:
+        return _work_order_error(e)
+    except Exception as e:  # noqa: BLE001
+        logger.exception('[work_order] 恢复失败: id=%s', work_order_id)
+        return error_response('恢复失败', code='WORK_ORDER_RESUME_ERROR',
+                              status=500, details=str(e))
+    return ok(result)
+
+
+@work_order_bp.route('/<int:work_order_id>/resolve', methods=['POST'])
+@require_permission('work_order:update')
+def resolve_work_order(work_order_id):
+    """New / In Progress / Waiting → Resolved：技术完成结算（TECO）。"""
+    payload = request.get_json(silent=True) or {}
+    event_payload = {key: payload[key] for key in _RESOLVE_PAYLOAD_KEYS
+                     if payload.get(key) not in (None, '')}
+    service = _get_service()
+    try:
+        with service.ds.transaction():
+            result = service.resolve_event(
+                work_order_id, occurred_at=payload.get('occurred_at'),
+                actor=_actor(), payload=event_payload or None,
+                note=payload.get('note'),
+                override_reason=(payload.get('override_reason')
+                                 or payload.get('teco_override_reason')))
+    except WorkOrderError as e:
+        return _work_order_error(e)
+    except Exception as e:  # noqa: BLE001
+        logger.exception('[work_order] 技术完成失败: id=%s', work_order_id)
+        return error_response('技术完成失败', code='WORK_ORDER_RESOLVE_ERROR',
                               status=500, details=str(e))
     return ok(result)
 
@@ -131,3 +211,26 @@ def cancel_work_order(work_order_id):
         return error_response('取消失败', code='WORK_ORDER_CANCEL_ERROR',
                               status=500, details=str(e))
     return ok(result)
+
+
+def _blockers(work_order_id, mode):
+    service = _get_service()
+    closure = WorkOrderClosureService(service.ds)
+    try:
+        return ok(closure.list_blockers(work_order_id, mode))
+    except WorkOrderError as e:
+        return _work_order_error(e)
+
+
+@work_order_bp.route('/<int:work_order_id>/close-blockers', methods=['GET'])
+@require_permission('work_order:read')
+def close_blockers(work_order_id):
+    """只读：关单前置阻断清单（无阻断时 closeable=true）。"""
+    return _blockers(work_order_id, 'close')
+
+
+@work_order_bp.route('/<int:work_order_id>/cancel-blockers', methods=['GET'])
+@require_permission('work_order:read')
+def cancel_blockers(work_order_id):
+    """只读：取消前置阻断清单（已领未退物料）。"""
+    return _blockers(work_order_id, 'cancel')

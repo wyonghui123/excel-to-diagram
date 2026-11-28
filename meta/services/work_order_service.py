@@ -43,6 +43,7 @@ from meta.core.asset_rule_codes import (
     WO_COMPONENT_NOT_FOUND,
     WO_FAILURE_CODE_INVALID,
     WO_FAILURE_CODE_REQUIRED,
+    WO_ISSUE_CONFLICT,
     WO_ISSUE_COST_FINALIZED,
     WO_ISSUE_NOT_RELEASED,
     WO_ISSUE_QTY_INVALID,
@@ -73,7 +74,7 @@ from meta.core.asset_rule_params import (
 from meta.core.coercion import as_float, now_str
 from meta.core.parameter_reader import read_parameter
 from meta.core.state_action import apply_state
-from meta.core.rule_keys import approval_key, bo_yaml_key, control_parameter_key
+from meta.core.rule_keys import approval_key, control_parameter_key
 from meta.core.rule_trace import trace_rule
 from meta.core.work_order_status import (
     WORK_ORDER_STATUS_CANCELLED,
@@ -823,11 +824,11 @@ class WorkOrderService:
         """
         self._require_work_order(work_order_id)
         trace_id = uuid4().hex
-        issue_rule_key = bo_yaml_key('work_order_component', 'issue')
         cost_rule_key = RULES[WO_ISSUE_COST_FINALIZED]['rule_key']
         try:
             head = self.ds.query(
-                'SELECT released_at, status, cost_finalized_at FROM %s '
+                'SELECT released_at, status, cost_finalized_at, project_id, '
+                'order_id, order_line_id FROM %s '
                 'WHERE id = ?' % WORK_ORDER_TABLE, [work_order_id])
         except Exception as error:  # noqa: BLE001 - 旧库缺列时放行，避免全量阻断
             logger.warning('[work_order] 读取 released_at 失败: %s', error)
@@ -855,7 +856,8 @@ class WorkOrderService:
                                  details={'trace_id': trace_id,
                                           'status': head_status})
         if head and _blank(head[0].get('released_at')):
-            self._trace(trace_id, issue_rule_key, 'block',
+            self._trace(trace_id, RULES[WO_ISSUE_NOT_RELEASED]['rule_key'],
+                        'block',
                         object_type='work_order_component',
                         object_id=component_id,
                         violation_code=WO_ISSUE_NOT_RELEASED,
@@ -869,7 +871,8 @@ class WorkOrderService:
             'SELECT * FROM %s WHERE id = ? AND work_order_id = ?'
             % COMPONENT_TABLE, [component_id, work_order_id])
         if not rows:
-            self._trace(trace_id, issue_rule_key, 'block',
+            self._trace(trace_id, RULES[WO_COMPONENT_NOT_FOUND]['rule_key'],
+                        'block',
                         object_type='work_order_component',
                         object_id=component_id,
                         violation_code=WO_COMPONENT_NOT_FOUND,
@@ -882,7 +885,8 @@ class WorkOrderService:
 
         quantity = _num(qty)
         if quantity is None or quantity <= 0:
-            self._trace(trace_id, issue_rule_key, 'block',
+            self._trace(trace_id, RULES[WO_ISSUE_QTY_INVALID]['rule_key'],
+                        'block',
                         object_type='work_order_component',
                         object_id=component_id,
                         violation_code=WO_ISSUE_QTY_INVALID,
@@ -904,7 +908,8 @@ class WorkOrderService:
         over = required > 0 and net_after > cap + 1e-9
         reason = str(deviation_reason or '').strip()
         if over and not reason:
-            self._trace(trace_id, issue_rule_key, 'block',
+            self._trace(trace_id, RULES[WO_OVER_ISSUE_REASON]['rule_key'],
+                        'block',
                         object_type='work_order_component',
                         object_id=component_id,
                         violation_code=WO_OVER_ISSUE_REASON,
@@ -929,20 +934,45 @@ class WorkOrderService:
         effective_cost = _num(unit_cost)
         if effective_cost is None:
             effective_cost = _num(component.get('issue_unit_cost')) or 0.0
+        dims = self._dims_for_work_order(head[0]) if head else None
         self._assert_budget(work_order_id, quantity * effective_cost, actor,
-                            trace_id=trace_id)
+                            trace_id=trace_id, dims=dims)
 
-        updates: Dict[str, Any] = {'qty_issued': new_issued,
-                                   'updated_at': _now()}
-        if reason:
-            updates['deviation_reason'] = reason
         cost = _num(unit_cost)
+        set_parts = ['qty_issued = ?', 'qty_returned = ?', 'updated_at = ?']
+        set_values: List[Any] = [new_issued, returned, _now()]
+        if reason:
+            set_parts.append('deviation_reason = ?')
+            set_values.append(reason)
         if cost is not None:
-            updates['issue_unit_cost'] = cost
-            updates['issue_cost_amount'] = _round4(
+            set_parts.append('issue_unit_cost = ?')
+            set_values.append(cost)
+            set_parts.append('issue_cost_amount = ?')
+            set_values.append(_round4(
                 (_num(component.get('issue_cost_amount')) or 0.0)
-                + cost * quantity)
-        self.ds.update(COMPONENT_TABLE, component_id, updates)
+                + cost * quantity))
+        # 单语句 CAS：以读到的旧值做等值条件，避免读改写之间被并发覆盖
+        cursor = self.ds.execute(
+            'UPDATE %s SET %s WHERE id = ? AND qty_issued = ? '
+            'AND qty_returned = ?' % (COMPONENT_TABLE, ', '.join(set_parts)),
+            set_values + [component_id, issued, returned])
+        rowcount = getattr(cursor, 'rowcount', None)
+        if rowcount is not None and rowcount != 1:
+            self._trace(trace_id, RULES[WO_ISSUE_CONFLICT]['rule_key'],
+                        'block',
+                        object_type='work_order_component',
+                        object_id=component_id,
+                        violation_code=WO_ISSUE_CONFLICT,
+                        inputs={'expected_qty_issued': issued,
+                                'expected_qty_returned': returned,
+                                'qty': quantity},
+                        message='领料并发冲突')
+            raise WorkOrderError(
+                '领料并发冲突，请重试', field_name='component_id',
+                rule=WO_ISSUE_CONFLICT,
+                details={'component_id': component_id,
+                         'expected_qty_issued': issued,
+                         'trace_id': trace_id})
 
         if over:
             self._append_change_event(work_order_id, 'work_order.over_issue', {
@@ -951,7 +981,7 @@ class WorkOrderService:
                 'deviation_reason': (None, reason),
             })
 
-        self._trace(trace_id, issue_rule_key, 'allow',
+        self._trace(trace_id, RULES[WO_OVER_ISSUE_REASON]['rule_key'], 'allow',
                     object_type='work_order_component', object_id=component_id,
                     parameter_code=PARAM_OVER_ISSUE_TOLERANCE_PCT,
                     parameter_value=tolerance,
@@ -1090,12 +1120,13 @@ class WorkOrderService:
     # 批次 6 预算守卫（v393）：工单预算优先，项目预算只作总额上限
     # ------------------------------------------------------------------
     def _assert_budget(self, work_order_id: Any, amount: float,
-                       actor: Any = None, trace_id: Any = None) -> None:
+                       actor: Any = None, trace_id: Any = None,
+                       dims: Optional[Dict[str, Any]] = None) -> None:
         """承诺口径 = 最新 work_order_cost.total_actual_amount + 本次金额。"""
         rule_key = control_parameter_key(PARAM_BUDGET_CONTROL_MODE)
-        mode = str(self._rule_parameter(
+        mode = str(self._rule_parameter_with_dims(
             CONTROL_PARAM_BUDGET_CONTROL_MODE,
-            DEFAULT_BUDGET_CONTROL_MODE) or '').strip().lower()
+            DEFAULT_BUDGET_CONTROL_MODE, dims) or '').strip().lower()
         if amount <= 0:
             self._trace(trace_id, rule_key, 'skip', object_id=work_order_id,
                         parameter_code=PARAM_BUDGET_CONTROL_MODE,
@@ -1106,8 +1137,8 @@ class WorkOrderService:
                         parameter_code=PARAM_BUDGET_CONTROL_MODE,
                         parameter_value=mode, message='预算门禁未启用')
             return
-        tolerance = _num(self._rule_parameter(
-            CONTROL_PARAM_BUDGET_OVERRUN_TOLERANCE, 0.0)) or 0.0
+        tolerance = _num(self._rule_parameter_with_dims(
+            CONTROL_PARAM_BUDGET_OVERRUN_TOLERANCE, 0.0, dims)) or 0.0
         limit_info = self._budget_limit(work_order_id, amount)
         if limit_info is None:
             self._trace(trace_id, rule_key, 'skip', object_id=work_order_id,
@@ -1540,6 +1571,33 @@ class WorkOrderService:
         """按 org / item_group 等维度解析参数；配置不可用时回退默认值。"""
         return read_parameter(self.ds, code, default, dims=dims or {})
 
+    def _dims_for_work_order(self, work_order: Optional[Dict[str, Any]],
+                             item_group_id: Any = None) -> Dict[str, Any]:
+        """按工单解析规则参数维度（org 优先，item_group 按需附加）。
+
+        `work_orders` 表没有 org_id 列，`work_order['org_id']` 只在调用方已解析
+        出组织时才可用；否则统一走 `InventoryReservationService.resolve_work_order_org`
+        （项目 → SO 抬头 → SO 行库位 → 单一组织兜底），解析失败按无维度处理。
+        """
+        work_order = work_order or {}
+        org_id = _as_int(work_order.get('org_id'), 0)
+        if not org_id:
+            try:
+                from meta.services.inventory_reservation_service import (
+                    InventoryReservationService,
+                )
+                org_id = _as_int(InventoryReservationService(
+                    self.ds).resolve_work_order_org(work_order), 0)
+            except Exception as error:  # noqa: BLE001 - 解析失败不阻断作业
+                logger.warning('[work_order] 工单组织解析失败: %s', error)
+                org_id = 0
+        dims: Dict[str, Any] = {}
+        if org_id:
+            dims['org_id'] = org_id
+        if not _blank(item_group_id):
+            dims['item_group_id'] = item_group_id
+        return dims
+
     def _release_operation_count(self, work_order_id: Any) -> int:
         rows = self.ds.query(
             "SELECT COUNT(*) AS cnt FROM %s WHERE work_order_id = ? "
@@ -1549,8 +1607,9 @@ class WorkOrderService:
     def _assert_release_ready(self, work_order: Dict[str, Any],
                               trace_id: Any = None) -> None:
         """G1：释放前工序数必须达标（阈值 asset.release.min_operations）。"""
-        min_ops = _as_int(
-            self._rule_parameter(CONTROL_PARAM_RELEASE_MIN_OPERATIONS, 1), 1)
+        min_ops = _as_int(self._rule_parameter_with_dims(
+            CONTROL_PARAM_RELEASE_MIN_OPERATIONS, 1,
+            self._dims_for_work_order(work_order)), 1)
         count = self._release_operation_count(work_order.get('id'))
         rule_key = control_parameter_key(PARAM_RELEASE_MIN_OPERATIONS)
         if min_ops > 0 and count < min_ops:
@@ -1596,7 +1655,8 @@ class WorkOrderService:
             return
         lifecycle = str(rows[0].get('lifecycle_status') or '').strip().upper()
         if lifecycle in ('RETIRED', 'SCRAPPED'):
-            self._trace(trace_id, bo_yaml_key('equipment', 'lifecycle'), 'block',
+            self._trace(trace_id, RULES[WO_RELEASE_EQUIPMENT_RETIRED]['rule_key'],
+                        'block',
                         object_id=equipment_id,
                         violation_code=WO_RELEASE_EQUIPMENT_RETIRED,
                         inputs={'lifecycle_status': lifecycle},
@@ -1622,7 +1682,7 @@ class WorkOrderService:
         I18：count point 未全确认时，必须填写 ``teco_override_reason`` 才能强制完成。
         返回是否走了强制完成。
         """
-        rule_key = bo_yaml_key('work_order', 'resolve')
+        rule_key = RULES[WO_TECO_COUNT_POINT_PENDING]['rule_key']
         rows = self.ds.query(
             "SELECT seq, operation_name, status FROM %s "
             "WHERE work_order_id = ? AND count_point = 1 "
@@ -1666,8 +1726,9 @@ class WorkOrderService:
         """
         rule_key = control_parameter_key(PARAM_FAILURE_CODE_ENFORCED)
         object_id = work_order.get('id')
-        enforced = _as_bool(
-            self._rule_parameter(PARAM_FAILURE_CODE_ENFORCED, False))
+        enforced = _as_bool(self._rule_parameter_with_dims(
+            PARAM_FAILURE_CODE_ENFORCED, False,
+            self._dims_for_work_order(work_order)))
         if not enforced:
             self._trace(trace_id, rule_key, 'skip', object_id=object_id,
                         parameter_code=PARAM_FAILURE_CODE_ENFORCED,
@@ -1904,15 +1965,31 @@ class WorkOrderService:
                       occurred: Any = None) -> Dict[str, Any]:
         """登记许可；缺省状态即签发（issued），编号由平台 PT 序列生成。"""
         work_order = self._require_work_order(work_order_id)
+        trace_id = uuid4().hex
         data = dict(payload or {})
         permit_type = str(data.get('permit_type') or '').strip()
         if not permit_type:
+            self._trace(trace_id, RULES[WO_PERMIT_TYPE_REQUIRED]['rule_key'],
+                        'block', object_type='work_order_permit',
+                        object_id=work_order.get('id'),
+                        violation_code=WO_PERMIT_TYPE_REQUIRED,
+                        message='许可类型必填')
             raise WorkOrderError('许可类型必填', field_name='permit_type',
-                                 rule=WO_PERMIT_TYPE_REQUIRED)
+                                 rule=WO_PERMIT_TYPE_REQUIRED,
+                                 details={'trace_id': trace_id})
         status = str(data.get('status') or PERMIT_STATUS_ISSUED).strip()
         if status not in PERMIT_STATUSES:
+            self._trace(trace_id, RULES[WO_PERMIT_STATUS_INVALID]['rule_key'],
+                        'block', object_type='work_order_permit',
+                        object_id=work_order.get('id'),
+                        violation_code=WO_PERMIT_STATUS_INVALID,
+                        inputs={'status': status},
+                        message='许可状态非法')
             raise WorkOrderError('许可状态非法：%s' % status,
-                                 field_name='status', rule=WO_PERMIT_STATUS_INVALID)
+                                 field_name='status',
+                                 rule=WO_PERMIT_STATUS_INVALID,
+                                 details={'trace_id': trace_id,
+                                          'status': status})
         permit_no = str(data.get('permit_no') or '').strip()
         if not permit_no:
             from meta.services.inventory_document_sequence import next_document_no
@@ -1940,12 +2017,19 @@ class WorkOrderService:
     def revoke_permit(self, permit_id: Any, occurred: Any = None,
                       actor: Any = None) -> Dict[str, Any]:
         """作废许可（cancelled）；已签发许可被作废后不再满足释放门禁。"""
+        trace_id = uuid4().hex
         rows = self.ds.query(
             'SELECT id, work_order_id, permit_no, status FROM %s WHERE id = ?'
             % PERMIT_TABLE, [permit_id])
         if not rows:
+            self._trace(trace_id, RULES[WO_PERMIT_NOT_FOUND]['rule_key'],
+                        'block', object_type='work_order_permit',
+                        object_id=permit_id,
+                        violation_code=WO_PERMIT_NOT_FOUND,
+                        message='工作许可不存在')
             raise WorkOrderError('工作许可不存在', field_name='permit_id',
-                                 rule=WO_PERMIT_NOT_FOUND)
+                                 rule=WO_PERMIT_NOT_FOUND,
+                                 details={'trace_id': trace_id})
         permit = rows[0]
         occurred_at = _fmt(occurred) if isinstance(occurred, datetime) \
             else (str(occurred) if occurred else _now())
@@ -2006,7 +2090,8 @@ class WorkOrderService:
                         message='存在有效工作许可')
             return None
         bypass = _as_bool(self._rule_parameter_with_dims(
-            PARAM_ALLOW_PERMIT_BYPASS, False, {}), False)
+            PARAM_ALLOW_PERMIT_BYPASS, False,
+            self._dims_for_work_order(work_order)), False)
         override = '' if _blank(override_reason) else str(override_reason).strip()
         if bypass and override:
             self._trace(trace_id, rule_key, 'override', object_id=object_id,

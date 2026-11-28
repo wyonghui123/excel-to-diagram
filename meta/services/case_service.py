@@ -52,6 +52,7 @@ from meta.core.asset_rule_codes import (
     CASE_TYPE_NOT_FOUND,
     CASE_VERIFICATION_REQUIRED,
     FAILURE_CODE_ENUM_TYPE,
+    RULES,
 )
 from meta.core.asset_rule_params import PARAM_CLOSE_EVIDENCE_MIN
 from meta.core.case_kernel.config import (
@@ -100,7 +101,6 @@ from meta.core.line_items import LineItems
 from meta.core.meta_repository import MetaRepository
 from meta.core.number_sequence_engine import NumberSequenceEngine
 from meta.core.parameter_reader import read_parameter
-from meta.core.rule_keys import bo_yaml_key
 from meta.core.rule_trace import trace_rule
 from meta.core.tenant_context import current_tenant_id
 from meta.services.case_hold_bridge import on_case_closed, on_case_opened
@@ -278,8 +278,9 @@ class CaseService:
         """读取控制参数；缺表 / 未定义 / 取值异常时回退默认值。"""
         return read_parameter(self._ds, code, default)
 
-    def _assert_close_evidence_count(self, case_id: Any,
-                                     evidence_ref: str) -> None:
+    def _assert_close_evidence_count(self, case_id: Any, evidence_ref: str,
+                                     trace_id: Any = None,
+                                     actor: Any = None) -> None:
         """G3：关闭证据条数需达到 asset.case.close_evidence_min。"""
         param = self._rule_parameter(CONTROL_PARAM_CLOSE_EVIDENCE_MIN,
                                      DEFAULT_CLOSE_EVIDENCE_MIN)
@@ -303,6 +304,14 @@ class CaseService:
             [self._tenant_id, case_id])
         current = int(rows[0].get('cnt') or 0) if rows else 0
         if current + 1 < min_count:
+            trace_rule(self._ds, trace_id=trace_id,
+                       rule_key=RULES[CASE_EVIDENCE_REQUIRED]['rule_key'],
+                       object_type='case', object_id=case_id,
+                       decision='block', violation_code=CASE_EVIDENCE_REQUIRED,
+                       parameter_code=PARAM_CLOSE_EVIDENCE_MIN,
+                       parameter_value=min_count,
+                       inputs={'current': current + 1, 'required': min_count},
+                       message='关闭证据条数不足', actor=actor)
             raise CaseError(
                 CASE_EVIDENCE_REQUIRED,
                 '关闭证据不足：至少 {0} 条，当前 {1} 条'.format(
@@ -314,7 +323,7 @@ class CaseService:
 
         无关联工单时不拦（案例可独立关闭）；字典未配置时 fail-open。
         """
-        rule_key = bo_yaml_key('case', 'close')
+        rule_key = RULES[CASE_CLOSE_CODE_REQUIRED]['rule_key']
         works = self._ds.query(
             'SELECT id, work_order_no, failure_code FROM work_orders '
             'WHERE tenant_id = ? AND source_case_id = ? ORDER BY id',
@@ -1507,7 +1516,7 @@ class CaseService:
     def close_case(self, case_id: Any, evidence_ref: str = '', actor: str = '',
                    commit: bool = True) -> Dict[str, Any]:
         trace_id = uuid4().hex
-        rule_key = bo_yaml_key('case', 'close')
+        rule_key = RULES[CASE_CLOSE_OPEN_WORK_ORDER]['rule_key']
         case = self._require_case(case_id)
         if case.get('status') != 'resolved':
             raise CaseError(
@@ -1531,7 +1540,8 @@ class CaseService:
                        message='关闭缺少证据引用', actor=actor)
             raise CaseError(CASE_EVIDENCE_REQUIRED, '关闭必须提供证据引用')
         if cfg.close_evidence_required:
-            self._assert_close_evidence_count(case_id, evidence_ref)
+            self._assert_close_evidence_count(case_id, evidence_ref,
+                                              trace_id=trace_id, actor=actor)
         if cfg.close_code_required:
             self._assert_close_codes(case_id, trace_id=trace_id, actor=actor)
 

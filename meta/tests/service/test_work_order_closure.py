@@ -276,33 +276,111 @@ def test_cancel_requires_reason(ds):
 
 # --------------------------------------------------------------- 通用 PUT 收敛
 
-def _context(status, *, internal=False):
+def _context(status, *, current=None, action='crud_update', internal=False,
+             object_type='work_order', data_source=None):
     extra = {INTERNAL_LIFECYCLE_KEY: True} if internal else {}
+    params = {'id': 1}
+    if status is not None:
+        params['status'] = status
     return SimpleNamespace(
-        meta_object=SimpleNamespace(id='work_order'),
-        action='crud_update',
-        params={'id': 1, 'status': status},
+        meta_object=SimpleNamespace(id=object_type),
+        action=action,
+        params=params,
+        old_data={'status': current} if current else None,
+        object_id=1,
+        data_source=data_source,
         extra=extra,
     )
 
 
-def test_guard_rejects_generic_status_write():
+def test_guard_rejects_any_generic_status_write():
+    """任意状态（不止终态）都不得经通用 PUT 写入。"""
     interceptor = WorkOrderLifecycleGuardInterceptor()
-    for status in ('Closed', 'Cancelled'):
+    for status in ('In Progress', 'Waiting', 'Resolved', 'Closed', 'Cancelled'):
         context = _context(status)
         assert interceptor.should_execute(context) is True
         with pytest.raises(StateMachineViolationError) as caught:
             interceptor.before_action(context)
         detail = caught.value.details[0]
         assert detail['rule'] == WO_STATUS_WRITE_FORBIDDEN
+        assert detail['params']['allowed_endpoint']
+        assert detail['trace_id']
 
 
-def test_guard_allows_internal_and_non_terminal():
+def test_guard_allows_same_status_and_internal_marker():
     interceptor = WorkOrderLifecycleGuardInterceptor()
+    # 同值回写（整对象保存）放行
+    assert interceptor.before_action(
+        _context('Resolved', current='Resolved')) is None
     # 内部领域命令标记放行
     assert interceptor.before_action(_context('Closed', internal=True)) is None
-    # 非终态状态迁移不归本拦截器管
-    assert interceptor.should_execute(_context('Resolved')) is False
+
+
+def test_guard_ignores_non_status_and_other_objects():
+    interceptor = WorkOrderLifecycleGuardInterceptor()
+    assert interceptor.should_execute(_context(None)) is False
+    assert interceptor.should_execute(
+        _context('Closed', object_type='project')) is False
+
+
+def test_guard_rejects_create_with_non_new_status():
+    interceptor = WorkOrderLifecycleGuardInterceptor()
+    with pytest.raises(StateMachineViolationError) as caught:
+        interceptor.before_action(_context('Closed', action='crud_create'))
+    assert caught.value.details[0]['params']['action'] == 'create'
+    assert interceptor.before_action(
+        _context('New', action='crud_create')) is None
+
+
+# --------------------------------------------------------------- 阻断清单预览
+
+def test_list_blockers_close_empty(ds):
+    work_order_id = _work_order(ds, 'Resolved')
+    result = WorkOrderClosureService(ds).list_blockers(work_order_id, 'close')
+
+    assert result == {'id': work_order_id, 'status': 'Resolved',
+                      'closeable': True, 'blockers': []}
+
+
+def test_list_blockers_close_reports_all_categories(ds):
+    work_order_id = _work_order(ds, 'Resolved', is_permit_required=1)
+    ds.insert('tasks', {
+        'id': 'task-block-%s' % work_order_id, 'title': '现场作业',
+        'executor_type': 'human', 'status': 'pending',
+        'doc_ref': 'work_order:%s' % work_order_id})
+    ds.insert('work_order_operations', {
+        'work_order_id': work_order_id, 'seq': 1,
+        'operation_name': '拆检', 'status': 'running'})
+    ds.insert('work_order_permits', {
+        'work_order_id': work_order_id, 'permit_no': 'PM-%s' % work_order_id,
+        'permit_type': 'hot_work', 'status': 'issued'})
+    _component(ds, work_order_id, issued=3, returned=1)
+    _reservation(ds, work_order_id, status='open')
+
+    result = WorkOrderClosureService(ds).list_blockers(work_order_id, 'close')
+
+    assert result['closeable'] is False
+    assert {b['code'] for b in result['blockers']} == {
+        WO_CLOSE_TASK_PENDING, WO_CLOSE_OPERATION_PENDING,
+        WO_CLOSE_PERMIT_OPEN, WO_CLOSE_MATERIAL_OPEN,
+        WO_CLOSE_RESERVATION_OPEN,
+    }
+    assert all(b['details'] for b in result['blockers'])
+
+
+def test_list_blockers_cancel_only_counts_material(ds):
+    work_order_id = _work_order(ds, 'In Progress')
+    _reservation(ds, work_order_id, status='open')
+    _component(ds, work_order_id, issued=2, returned=2)
+
+    result = WorkOrderClosureService(ds).list_blockers(work_order_id, 'cancel')
+
+    assert result['closeable'] is True
+    assert result['blockers'] == []
+
+    _component(ds, work_order_id, issued=2, returned=0)
+    blocked = WorkOrderClosureService(ds).list_blockers(work_order_id, 'cancel')
+    assert [b['code'] for b in blocked['blockers']] == [WO_CANCEL_MATERIAL_OPEN]
 
 
 # --------------------------------------------------------------- resolve 自动释放
@@ -340,3 +418,78 @@ def test_issue_blocked_after_resolved(ds):
         WorkOrderService(ds).record_component_issue(
             work_order_id, component_id, 1)
     assert caught.value.rule == WO_ISSUE_STATUS_LOCKED
+
+
+# --------------------------------------------------------------- 专用命令路由
+
+class _FakeBlacklist:
+    @staticmethod
+    def is_blacklisted(token):
+        return False
+
+
+class _FakeTokenService:
+    @staticmethod
+    def verify_token(token):
+        return {'user_id': '1', 'username': 'tester', 'token_version': 0,
+                'permissions': ['*']}
+
+
+_AUTH = {'Authorization': 'Bearer test-token', 'Content-Type': 'application/json'}
+
+
+def test_command_routes_hold_resume_resolve_and_blockers(ds, monkeypatch):
+    """开工 → 挂起 → 恢复 → 技术完成 → 关单阻断清单，全走专用入口。"""
+    from flask import Flask
+
+    import meta.api.work_order_api as wo_api
+    import meta.services.auth_middleware as auth_mw
+
+    monkeypatch.setattr(auth_mw, 'token_blacklist_service', _FakeBlacklist())
+    monkeypatch.setattr(auth_mw, 'TokenService', _FakeTokenService)
+    wo_api.init_service(ds)
+    app = Flask(__name__)
+    app.register_blueprint(wo_api.work_order_bp)
+    client = app.test_client()
+    work_order_id = _work_order(ds, 'New')
+    ds.insert('work_order_operations', {
+        'work_order_id': work_order_id, 'seq': 1,
+        'operation_name': '检修', 'status': 'completed', 'count_point': 0})
+    try:
+        started = client.post(
+            '/api/v1/work-orders/%s/start' % work_order_id,
+            headers=_AUTH, json={})
+        assert started.status_code == 200, started.get_json()
+        assert started.get_json()['data']['status'] == 'In Progress'
+
+        held = client.post(
+            '/api/v1/work-orders/%s/hold' % work_order_id,
+            headers=_AUTH, json={'note': '等备件'})
+        assert held.status_code == 200, held.get_json()
+        assert held.get_json()['data']['status'] == 'Waiting'
+
+        resumed = client.post(
+            '/api/v1/work-orders/%s/resume' % work_order_id,
+            headers=_AUTH, json={})
+        assert resumed.status_code == 200, resumed.get_json()
+        assert resumed.get_json()['data']['status'] == 'In Progress'
+
+        resolved = client.post(
+            '/api/v1/work-orders/%s/resolve' % work_order_id,
+            headers=_AUTH, json={'failure_code': 'F-01', 'note': '已修复'})
+        assert resolved.status_code == 200, resolved.get_json()
+        assert resolved.get_json()['data']['status'] == 'Resolved'
+
+        blockers = client.get(
+            '/api/v1/work-orders/%s/close-blockers' % work_order_id,
+            headers=_AUTH)
+        assert blockers.status_code == 200, blockers.get_json()
+        assert blockers.get_json()['data']['closeable'] is True
+
+        cancel_view = client.get(
+            '/api/v1/work-orders/%s/cancel-blockers' % work_order_id,
+            headers=_AUTH)
+        assert cancel_view.status_code == 200, cancel_view.get_json()
+        assert cancel_view.get_json()['data']['blockers'] == []
+    finally:
+        wo_api._service = None

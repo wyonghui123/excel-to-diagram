@@ -3,10 +3,23 @@
 
 服务层抛错、规则 trace、API 错误响应统一引用本模块常量；
 新增守卫时先登记再使用，禁止在服务里写裸字符串。
+
+登记口径:
+  · ``RULES`` 只收「规则判定」类违规码（state_machine / control_parameter 驱动，
+    判定结果需要 trace 留痕）；
+  · 入参 / 调度 / 时间格式等前置校验码（如 ``ST_TIME_INVALID``、
+    ``SLA_RULE_AMBIGUOUS``）不入 ``RULES``：它们不产生 trace，直接抛错；
+  · ``CASE_*`` 错误响应码默认不入 ``RULES``（由 case_service 直接 raise）；
+    仅关闭门禁的 5 个码（CASE_CLOSE_OPEN_WORK_ORDER / CASE_EVIDENCE_REQUIRED /
+    CASE_CLOSE_CODE_REQUIRED / CASE_TRANSITION_INVALID / CASE_VERIFICATION_REQUIRED）
+    参与规则判定，已登记。
 """
 
 #: 故障码字典类型（enum_types.code / enum_values.parent_code 层级）
 FAILURE_CODE_ENUM_TYPE = 'FAILURE_CODE'
+
+# ---- 状态机通用 ----
+ST_STATE_INVALID = 'ST_STATE_INVALID'
 
 # ---- G1 释放门禁 ----
 WO_RELEASE_MIN_OPERATIONS = 'WO_RELEASE_MIN_OPERATIONS'
@@ -17,10 +30,14 @@ WO_TECO_COUNT_POINT_PENDING = 'WO_TECO_COUNT_POINT_PENDING'
 CASE_CLOSE_OPEN_WORK_ORDER = 'CASE_CLOSE_OPEN_WORK_ORDER'
 CASE_EVIDENCE_REQUIRED = 'CASE_EVIDENCE_REQUIRED'
 CASE_CLOSE_CODE_REQUIRED = 'CASE_CLOSE_CODE_REQUIRED'
+# 案件状态迁移 / 效果验证门禁（同时是 case_service 的 CASE_* 错误响应码）
+CASE_TRANSITION_INVALID = 'CASE_TRANSITION_INVALID'
+CASE_VERIFICATION_REQUIRED = 'CASE_VERIFICATION_REQUIRED'
 # ---- G6 领料 ----
 WO_ISSUE_NOT_RELEASED = 'WO_ISSUE_NOT_RELEASED'
 WO_COMPONENT_NOT_FOUND = 'WO_COMPONENT_NOT_FOUND'
 WO_ISSUE_QTY_INVALID = 'WO_ISSUE_QTY_INVALID'
+WO_ISSUE_CONFLICT = 'WO_ISSUE_CONFLICT'
 WO_OVER_ISSUE_REASON = 'WO_OVER_ISSUE_REASON'
 WO_OVER_ISSUE_APPROVAL_REQUIRED = 'WO_OVER_ISSUE_APPROVAL_REQUIRED'
 # ---- 故障码 ----
@@ -44,6 +61,7 @@ WO_CLOSE_PERMIT_OPEN = 'WO_CLOSE_PERMIT_OPEN'
 WO_CLOSE_MATERIAL_OPEN = 'WO_CLOSE_MATERIAL_OPEN'
 WO_CLOSE_RESERVATION_OPEN = 'WO_CLOSE_RESERVATION_OPEN'
 WO_CANCEL_MATERIAL_OPEN = 'WO_CANCEL_MATERIAL_OPEN'
+WO_CANCEL_REASON_REQUIRED = 'WO_CANCEL_REASON_REQUIRED'
 # ---- G8 成本锁账 ----
 WO_ISSUE_COST_FINALIZED = 'WO_ISSUE_COST_FINALIZED'
 WO_ISSUE_STATUS_LOCKED = 'WO_ISSUE_STATUS_LOCKED'
@@ -77,6 +95,9 @@ RULES = {
     WO_ISSUE_QTY_INVALID: {
         'rule_key': 'state_machine:work_order.release',
         'severity': 'block', 'message': '领料数量必须大于 0'},
+    WO_ISSUE_CONFLICT: {
+        'rule_key': 'state_machine:work_order.issue',
+        'severity': 'block', 'message': '领料并发冲突，请重试'},
     WO_OVER_ISSUE_REASON: {
         'rule_key': 'control_parameter:asset.issue.over_issue_tolerance_pct',
         'severity': 'block', 'message': '超容差领料需填写原因'},
@@ -112,7 +133,7 @@ RULES = {
         'severity': 'block', 'message': '工作许可不存在'},
     WO_STATUS_WRITE_FORBIDDEN: {
         'rule_key': 'state_machine:work_order.close',
-        'severity': 'block', 'message': '工单关闭/取消失败：必须通过专用接口'},
+        'severity': 'block', 'message': '工单状态必须通过专用命令接口迁移'},
     WO_CLOSE_TASK_PENDING: {
         'rule_key': 'state_machine:work_order.close',
         'severity': 'block', 'message': '存在未结执行任务，禁止关闭'},
@@ -131,15 +152,29 @@ RULES = {
     WO_CANCEL_MATERIAL_OPEN: {
         'rule_key': 'state_machine:work_order.cancel',
         'severity': 'block', 'message': '存在已领未退物料，禁止取消'},
+    WO_CANCEL_REASON_REQUIRED: {
+        'rule_key': 'state_machine:work_order.cancel',
+        'severity': 'block', 'message': '取消原因必填'},
     WO_ISSUE_COST_FINALIZED: {
         'rule_key': 'state_machine:work_order.cost',
         'severity': 'block', 'message': '成本已定稿，禁止领料'},
     WO_ISSUE_STATUS_LOCKED: {
         'rule_key': 'state_machine:work_order.cost',
         'severity': 'block', 'message': '工单已技术完成/关闭，禁止新增领料'},
+    ST_STATE_INVALID: {
+        'rule_key': 'state_machine:work_order',
+        'severity': 'block', 'message': '工单状态不允许该迁移'},
+    CASE_TRANSITION_INVALID: {
+        'rule_key': 'state_machine:case',
+        'severity': 'block', 'message': '案件状态不允许该迁移'},
+    CASE_VERIFICATION_REQUIRED: {
+        'rule_key': 'state_machine:case.close',
+        'severity': 'block', 'message': '关闭前必须完成效果验证'},
 }
 
 # ---- 案例服务校验码（错误响应码，非规则判定；仅收口字面量） ----
+# 例外：CASE_TRANSITION_INVALID / CASE_VERIFICATION_REQUIRED 及 G3 三个关闭码
+# 已登记于上方 RULES，其余仍只作为错误响应码使用。
 CASE_NOT_FOUND = 'CASE_NOT_FOUND'
 CASE_TYPE_INVALID = 'CASE_TYPE_INVALID'
 CASE_TYPE_NOT_FOUND = 'CASE_TYPE_NOT_FOUND'
@@ -155,7 +190,6 @@ CASE_LIABILITY_REQUIRED = 'CASE_LIABILITY_REQUIRED'
 CASE_PARENT_INVALID = 'CASE_PARENT_INVALID'
 CASE_DEFECT_INVALID = 'CASE_DEFECT_INVALID'
 CASE_NO_REQUIRED = 'CASE_NO_REQUIRED'
-CASE_TRANSITION_INVALID = 'CASE_TRANSITION_INVALID'
 CASE_ACTION_NOT_FOUND = 'CASE_ACTION_NOT_FOUND'
 CASE_ACTION_NOT_ALLOWED = 'CASE_ACTION_NOT_ALLOWED'
 CASE_ACTION_DUPLICATE = 'CASE_ACTION_DUPLICATE'
@@ -164,7 +198,6 @@ CASE_APPROVAL_POLICY_MISSING = 'CASE_APPROVAL_POLICY_MISSING'
 CASE_APPROVAL_REQUIRED = 'CASE_APPROVAL_REQUIRED'
 CASE_LINE_INVALID = 'CASE_LINE_INVALID'
 CASE_LINE_REQUIRED = 'CASE_LINE_REQUIRED'
-CASE_VERIFICATION_REQUIRED = 'CASE_VERIFICATION_REQUIRED'
 CASE_CLOSE_BLOCKED = 'CASE_CLOSE_BLOCKED'
 CASE_EXECUTOR_FAILED = 'CASE_EXECUTOR_FAILED'
 CASE_INTERNAL_ERROR = 'CASE_INTERNAL_ERROR'

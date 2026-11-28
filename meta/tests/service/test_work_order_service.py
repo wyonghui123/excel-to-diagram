@@ -19,6 +19,7 @@ import pytest
 pytestmark = pytest.mark.unit
 
 from meta.core.asset_rule_codes import (
+    RULES,
     WO_FAILURE_CODE_INVALID,
     WO_FAILURE_CODE_REQUIRED,
     WO_ISSUE_NOT_RELEASED,
@@ -246,6 +247,21 @@ CREATE TABLE enum_values (
     is_active INTEGER DEFAULT 1,
     UNIQUE(enum_type_id, code)
 );
+CREATE TABLE rule_traces (
+    id INTEGER PRIMARY KEY,
+    trace_id TEXT,
+    rule_key TEXT,
+    violation_code TEXT,
+    object_type TEXT,
+    object_id INTEGER,
+    decision TEXT,
+    parameter_code TEXT,
+    parameter_value TEXT,
+    inputs_json TEXT,
+    message TEXT,
+    actor TEXT,
+    created_at TEXT
+);
 """
 
 
@@ -357,6 +373,15 @@ def _value(conn, sql, params=None):
     return row[0] if row else None
 
 
+def _assert_block_trace(conn, code):
+    """断言该违规码恰好落 1 行 block trace，且 rule_key 取自 RULES 单一来源。"""
+    rows = conn.execute(
+        "SELECT rule_key FROM rule_traces WHERE violation_code = ? "
+        "AND decision = 'block'", [code]).fetchall()
+    assert len(rows) == 1, '期望 1 行 block trace，实际 %s 行' % len(rows)
+    assert rows[0][0] == RULES[code]['rule_key']
+
+
 def _milestones(conn, wo_id):
     rows = conn.execute(
         'SELECT milestone_type, state, due_at, warn_at, paused_total_minutes '
@@ -402,6 +427,17 @@ def test_severity_required():
     with pytest.raises(WorkOrderError) as exc:
         _create(_svc(conn), severity=None)
     assert exc.value.rule == 'SLA_SEVERITY_REQUIRED'
+
+
+def test_create_ignores_payload_status():
+    """状态只能由命令迁移：创建期即使传 status 也固定 New。"""
+    conn = _db()
+    _with_rule(conn)
+    result = _create(_svc(conn), status='Closed')
+
+    assert result['status'] == 'New'
+    assert _value(conn, 'SELECT status FROM work_orders WHERE id = ?',
+                  [result['id']]) == 'New'
 
 
 # ---------------- P2：售后类型复用 service 路径 + 项目归集 ----------------
@@ -610,6 +646,7 @@ def test_resolve_blocked_by_pending_count_point():
     assert _value(conn, 'SELECT status FROM work_orders WHERE id = ?',
                   [wo_id]) == 'New'
     assert 'resolve' not in _events(conn, wo_id)
+    _assert_block_trace(conn, WO_TECO_COUNT_POINT_PENDING)
 
 
 def test_resolve_passes_when_count_point_confirmed():
@@ -678,6 +715,7 @@ def test_start_blocked_by_retired_equipment():
     assert exc.value.details['lifecycle_status'] == 'RETIRED'
     assert _value(conn, 'SELECT status FROM work_orders WHERE id = ?',
                   [wo_id]) == 'New'
+    _assert_block_trace(conn, WO_RELEASE_EQUIPMENT_RETIRED)
 
 
 def test_start_passes_for_active_equipment():
@@ -791,6 +829,7 @@ def test_component_issue_blocked_when_work_order_not_released():
         _svc(conn).record_component_issue(1, 900, 1)
     assert exc.value.rule == WO_ISSUE_NOT_RELEASED
     assert _component(conn)['qty_issued'] == 0
+    _assert_block_trace(conn, WO_ISSUE_NOT_RELEASED)
 
 
 def test_component_issue_within_required_updates_component():
@@ -813,6 +852,7 @@ def test_component_issue_over_tolerance_requires_reason():
     assert exc.value.rule == WO_OVER_ISSUE_REASON
     assert exc.value.details['cap'] == 10
     assert _component(conn)['qty_issued'] == 0
+    _assert_block_trace(conn, WO_OVER_ISSUE_REASON)
 
 
 def test_component_issue_over_tolerance_with_reason_records_event():
@@ -900,6 +940,65 @@ def test_over_issue_allowed_after_approval_done(monkeypatch):
     assert _value(
         conn, 'SELECT COUNT(*) FROM change_events WHERE event_type = ?',
         ['work_order.over_issue']) == 1
+
+
+def test_issue_conflict_on_stale_qty():
+    """M3-2：读改写之间被并发覆盖时，CAS 更新 0 行并抛 WO_ISSUE_CONFLICT。"""
+    from meta.core.asset_rule_codes import WO_ISSUE_CONFLICT
+
+    conn = _db()
+    _add_production_work_order(conn)
+    _add_component(conn, required=10)
+    svc = _svc(conn)
+    original_execute = svc.ds.execute
+    state = {'staged': False}
+
+    def _stale_execute(sql, params=None):
+        # 在本次 CAS 之前模拟另一并发写入把 qty_issued 推到 5
+        if sql.startswith('UPDATE work_order_components') and not state['staged']:
+            state['staged'] = True
+            conn.execute(
+                'UPDATE work_order_components SET qty_issued = 5 WHERE id = 900')
+        return original_execute(sql, params)
+
+    svc.ds.execute = _stale_execute
+    with pytest.raises(WorkOrderError) as exc:
+        svc.record_component_issue(1, 900, 2)
+    assert exc.value.rule == WO_ISSUE_CONFLICT
+    assert exc.value.details['expected_qty_issued'] == 0
+    # 并发写入方（qty_issued=5）的数据不被本次覆盖
+    assert _component(conn)['qty_issued'] == 5
+    _assert_block_trace(conn, WO_ISSUE_CONFLICT)
+
+
+def test_dims_org_scoped_parameter(monkeypatch):
+    """M3-1：规则参数按工单组织分档读取，org 维覆盖默认值生效。"""
+    from meta.core.asset_rule_params import PARAM_RELEASE_MIN_OPERATIONS
+    from meta.core.asset_rule_codes import WO_RELEASE_MIN_OPERATIONS
+    from meta.services.control_parameter_service import (
+        ControlParameterResolver,
+    )
+
+    conn = _db()
+    _add_production_work_order(conn)
+    svc = _svc(conn)
+
+    monkeypatch.setattr(
+        ControlParameterResolver, '_fetch_defs',
+        lambda self: [{'id': 1, 'code': PARAM_RELEASE_MIN_OPERATIONS,
+                       'domain': 'procurement', 'value_type': 'int',
+                       'default_value': '0', 'status': 'active'}])
+    monkeypatch.setattr(
+        ControlParameterResolver, '_fetch_values',
+        lambda self, include_draft=False: [
+            {'id': 10, 'control_parameter_id': 1, 'value': '2',
+             'org_id': 7, 'specificity_rank': 1, 'status': 'active'}])
+
+    # 无工序 + 组织 7 覆盖 min_operations=2 → 阻断（默认值 0 本应放行）
+    with pytest.raises(WorkOrderError) as exc:
+        svc._assert_release_ready({'id': 1, 'org_id': 7}, trace_id='t-dims')
+    assert exc.value.rule == WO_RELEASE_MIN_OPERATIONS
+    assert exc.value.details['min_operations'] == 2
 
 
 # ---------------- 预算守卫（批次 6 / v393） ----------------
@@ -1017,8 +1116,8 @@ def test_resolve_requires_failure_code_when_enforced(monkeypatch):
     _seed_failure_dictionary(conn)
     svc = _svc(conn)
     result = _create(svc)
-    monkeypatch.setattr(svc, '_rule_parameter',
-                        lambda code, default: True
+    monkeypatch.setattr(svc, '_rule_parameter_with_dims',
+                        lambda code, default, dims: True
                         if code == PARAM_FAILURE_CODE_ENFORCED else default)
 
     with pytest.raises(WorkOrderError) as exc:
@@ -1038,8 +1137,8 @@ def test_resolve_rejects_non_leaf_failure_code(monkeypatch):
     result = _create(svc)
     conn.execute('UPDATE work_orders SET failure_code = ? WHERE id = ?',
                  ['CAUSE', result['id']])
-    monkeypatch.setattr(svc, '_rule_parameter',
-                        lambda code, default: True
+    monkeypatch.setattr(svc, '_rule_parameter_with_dims',
+                        lambda code, default, dims: True
                         if code == PARAM_FAILURE_CODE_ENFORCED else default)
 
     with pytest.raises(WorkOrderError) as exc:
@@ -1057,8 +1156,8 @@ def test_resolve_accepts_leaf_failure_code(monkeypatch):
     result = _create(svc)
     conn.execute('UPDATE work_orders SET failure_code = ? WHERE id = ?',
                  ['CAUSE.SEAL', result['id']])
-    monkeypatch.setattr(svc, '_rule_parameter',
-                        lambda code, default: True
+    monkeypatch.setattr(svc, '_rule_parameter_with_dims',
+                        lambda code, default, dims: True
                         if code == PARAM_FAILURE_CODE_ENFORCED else default)
 
     out = svc.resolve_event(result['id'], occurred_at='2026-10-30 12:00:00')

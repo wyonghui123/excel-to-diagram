@@ -17,6 +17,7 @@ from uuid import uuid4
 from meta.core.asset_rule_codes import (
     RULES,
     WO_CANCEL_MATERIAL_OPEN,
+    WO_CANCEL_REASON_REQUIRED,
     WO_CLOSE_MATERIAL_OPEN,
     WO_CLOSE_OPERATION_PENDING,
     WO_CLOSE_PERMIT_OPEN,
@@ -125,7 +126,7 @@ class WorkOrderClosureService(WorkOrderService):
         rule_key = RULES[WO_CANCEL_MATERIAL_OPEN]['rule_key']
         if _blank(reason) or not str(reason).strip():
             raise WorkOrderError('取消原因必填', field_name='reason',
-                                 rule='WO_CANCEL_REASON_REQUIRED')
+                                 rule=WO_CANCEL_REASON_REQUIRED)
 
         work_order = self._require_work_order(work_order_id)
         status = str(work_order.get('status'))
@@ -159,6 +160,45 @@ class WorkOrderClosureService(WorkOrderService):
         return {'id': work_order.get('id'), 'status': STATUS_CANCELLED,
                 'schedule_id': schedule_id,
                 'reservations_released': True}
+
+    # ------------------------------------------------------------ blockers
+
+    def list_blockers(self, work_order_id: Any, mode: str = 'close') -> Dict[str, Any]:
+        """只读预览关单/取消的前置阻断（不抛业务错、不写 trace、不写事件）。"""
+        if mode not in ('close', 'cancel'):
+            raise WorkOrderError('未知阻断清单模式：%s' % mode,
+                                 field_name='mode', rule='INVALID_PARAMETER')
+        work_order = self._require_work_order(work_order_id)
+        work_order_id = work_order.get('id')
+
+        if mode == 'cancel':
+            checks = [
+                (WO_CANCEL_MATERIAL_OPEN, '存在已领未退物料，禁止取消',
+                 'open_components', self._open_materials(work_order_id)),
+            ]
+        else:
+            checks = [
+                (WO_CLOSE_TASK_PENDING, '存在未结执行任务，禁止关闭',
+                 'pending_tasks', self._pending_tasks(work_order_id)),
+                (WO_CLOSE_OPERATION_PENDING, '存在未结工序，禁止关闭',
+                 'pending_operations', self._pending_operations(work_order_id)),
+                (WO_CLOSE_PERMIT_OPEN, '工作许可未收口，禁止关闭',
+                 'open_permits',
+                 self._open_permits(work_order_id)
+                 if self._permit_required(work_order) else []),
+                (WO_CLOSE_MATERIAL_OPEN, '存在已领未退物料，禁止关闭',
+                 'open_components', self._open_materials(work_order_id)),
+                (WO_CLOSE_RESERVATION_OPEN, '存在未清库存预留，禁止关闭',
+                 'open_reservations', self._open_reservations(work_order_id)),
+            ]
+
+        blockers = []
+        for code, message, key, rows in checks:
+            if rows:
+                blockers.append({'code': code, 'message': message,
+                                 'details': {key: rows}})
+        return {'id': work_order_id, 'status': work_order.get('status'),
+                'closeable': not blockers, 'blockers': blockers}
 
     # ------------------------------------------------------------ checks
 

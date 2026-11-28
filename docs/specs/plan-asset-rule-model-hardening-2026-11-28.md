@@ -1,0 +1,721 @@
+# 作业层规则模型加固 — 实现方案
+
+- 依据：`docs/specs/plan-asset-rule-model-wiring-2026-11-22.md`、`docs/specs/plan-work-order-closure-2026-11-28.md` 与 2026-11-28 全量调研结论
+- 目标：把「规则定义 → 判定 → 留痕 → 呈现」四层链路收口，消除绕过路径，补齐追溯与可配置性
+- 约束：测试唯一入口 `python d:\filework\test.py`；schema 先改 yaml → `sync_schema --generate` → `--check` 零漂移；不新增表（M3 的隔离点除外，且列为下期）；主工作树有其他会话在途文件，本方案只新增/修改下列文件
+
+## 0. 契约摘要
+
+| # | 变更 | 文件 | 影响面 | 验收 |
+|---|---|---|---|---|
+| M1-1 | status 字段禁止经 CRUD 写入 | `meta/core/interceptors/work_order_lifecycle_guard_interceptor.py` | 通用 PUT/批量更新/导入主路径 | 契约测试 + 全量工单测试 |
+| M1-2 | 创建时忽略 payload.status | `meta/services/work_order_service.py` | 工单创建 | 服务测试 |
+| M1-3 | hold/resume/resolve 专用 POST | `meta/api/work_order_api.py`、`src/components/bo/StateTransitionButtons.vue` | 状态按钮 | 生产流程测试 |
+| M1-4 | 阻断清单查询接口 | `meta/services/work_order_closure_service.py`、`meta/api/work_order_api.py` | 关单/取消前端 | 闭包测试 |
+| M2-1 | trace rule_key 统一取 RULES | `meta/services/work_order_service.py`、`meta/services/case_service.py` | 追溯聚合 | 断言 rule_key |
+| M2-2 | 5 处 block 补 trace | permit / case / 拦截器 | 追溯完整性 | 许可测试 |
+| M2-3 | RULES 补登记 6 个码 | `meta/core/asset_rule_codes.py` | 词汇表 | 契约测试 |
+| M2-4 | trace 开关与体量观测 | `meta/core/rule_trace.py`、`scripts/service_manager.py` | 运维 | doctor 输出 |
+| M3-1 | dims 接线（org 优先） | `meta/services/work_order_service.py` | 参数分档 | 参数测试 |
+| M3-2 | 领料条件更新（CAS） | `meta/services/work_order_service.py` | 并发正确性 | 并发用例 |
+| M3-3 | 隔离点 / 关闭结果分类 | 设计说明（下期） | 许可与关单语义 | — |
+
+## 1. M1 入口收敛
+
+### M1-1 status 只读（确定性优先，走拦截器而非 field_policies）
+
+现状：`work_order_lifecycle_guard_interceptor`（priority=53）仅在 `crud_update` 且 `status ∈ {Closed, Cancelled}` 时拒绝；`accept/hold/resume/resolve` 经通用 PUT 可写，且不执行副作用。
+
+改法：
+- 拦截条件改为「请求体包含 `status` 且值与库中不一致」即拒绝，返回 `WO_STATUS_WRITE_FORBIDDEN`；值相同则放行（避免前端整对象回写被误伤）。
+- 当前值取自拦截器上下文的 before 快照；若上下文未提供，则 `ds.query('SELECT status FROM work_orders WHERE id=?')` 兜底，仅一次查询。
+- 保留 53 号优先级，不新增拦截器。
+
+风险与验证：
+- 内部状态写入（`transition_service.apply_state` 的 CAS、关单/取消直写 `ds.update`）不经过 `crud_update`，不受影响；上线前用 `test_work_order_production.py` 全流程回归确认。
+- `field_policies` 方案（`purchase_order.yaml:78-96` 语法）留作 P2：现有 `when: {state: [...]}` 无法表达「永远只读」，且 `readonly_always` 是静默跳写而非拒绝。
+
+### M1-2 创建忽略 status
+
+- `create_work_order` 写库前固定 `status = 'New'`，从 payload 移除 `status`；如需导入历史工单，走单独的 `create_historical`（本期不做）。
+- 同一处补 `ST_STATE_INVALID` 之外的说明注释：状态只能由转换产生。
+
+### M1-3 三条专用路由
+
+新增（与 start/close/cancel 同风格，`@require_permission('work_order:update')`，`with service.ds.transaction()`）：
+
+| 路由 | 服务方法 | 要点 |
+|---|---|---|
+| `POST /work-orders/<id>/hold` | `pause_work_order` | 仅 In Progress |
+| `POST /work-orders/<id>/resume` | `resume_work_order` | 仅 Waiting |
+| `POST /work-orders/<id>/resolve` | `resolve_event` | 透传 payload 白名单键（故障码等），触发 TECO/故障码/预留释放 |
+
+前端 `StateTransitionButtons.vue` 执行分支（现 :186-190 的 `apiV2.put` 兜底）改为 `action → 端点` 显式映射表；未映射的 action 直接报错，不再回落到 PUT。
+
+### M1-4 阻断清单接口
+
+`WorkOrderClosureService` 新增纯读方法：
+
+```python
+def list_blockers(self, work_order_id, mode='close') -> dict:
+    # 复用 _pending_tasks/_pending_operations/_open_permits/_open_materials/_open_reservations
+    # 不抛错、不写 trace、不写事件
+    return {'id': ..., 'status': ..., 'closeable': bool,
+            'blockers': [{'code': ..., 'message': ..., 'details': {...}}]}
+```
+
+- `mode='cancel'` 只算「已领未退 + 原因必填」。
+- 路由：`GET /work-orders/<id>/close-blockers`、`GET /work-orders/<id>/cancel-blockers`，权限 `work_order:read`。
+- 前端：点关闭/取消先拉清单；有阻断 → 弹窗逐项列出（每项可跳转到 tasks/permits/materials 子页），无阻断 → 原确认框。
+- 同时把 `WO_CANCEL_REASON_REQUIRED` 登记进 RULES（`state_machine:work_order.cancel`，block）。
+
+## 2. M2 留痕与键对齐
+
+### M2-1 rule_key 单一来源
+
+- 服务层不再调用 `bo_yaml_key(...)` 生成 trace 键，统一改为 `RULES[CODE]['rule_key']`（`work_order_closure_service.py` 已按此写法）。
+- 需替换 4 组：TECO 计数点、设备生命周期、领料（`WO_ISSUE_*`）、case 关闭（`CASE_*`）。
+- `RULES` 内的 `state_machine:*` 字符串保持不变（当前无 `state_machine_key()` 生成器，新增生成器属过度设计）；一致性由「消费方只读 RULES」保证。
+
+### M2-2 补齐 5 处 block trace
+
+- `work_order_service.py:1909-1936`（`record_permit`）：`WO_PERMIT_TYPE_REQUIRED`、`WO_PERMIT_STATUS_INVALID`；`:1946-1954`（`revoke_permit`）：`WO_PERMIT_NOT_FOUND`。三处均在 raise 前无 trace，且方法内无 trace_id 入参，需自行 `uuid4().hex` 并把 `trace_id` 放进 `WorkOrderError.details`。
+- `case_service.py:311-315`：`CASE_EVIDENCE_REQUIRED` 直接 raise，缺 block trace。
+- 拦截器：`WO_STATUS_WRITE_FORBIDDEN` —— 用 `context.trace_id or uuid4().hex` + `trace_rule(..., decision='block')`，写 trace 包在 try/except 内（fail-open），拒绝本身不受影响；`trace_id` 同时放进 `StateMachineViolationError.details`。
+- 注：`_assert_release_permits`（`work_order_service.py:1977-2030`）释放侧 3 条许可阻断**已有** trace，不在补齐范围。
+
+### M2-3 RULES 补登记
+
+本期只补「业务规则」类，不把入参校验塞进 RULES：
+
+| code | rule_key | severity |
+|---|---|---|
+| `WO_CANCEL_REASON_REQUIRED` | `state_machine:work_order.cancel` | block |
+| `ST_STATE_INVALID` | `state_machine:work_order` | block |
+| `CASE_TRANSITION_INVALID` | `state_machine:case` | block |
+| `CASE_VERIFICATION_REQUIRED` | `state_machine:case.close` | block |
+| `WO_ISSUE_CONFLICT`（新增，M3-2 依赖） | `state_machine:work_order.issue` | block |
+| `WO_REOPEN_NOT_ALLOWED`（如做重开） | `state_machine:work_order.reopen` | block |
+
+其余 `ST_*` 保持现状，在 `asset_rule_codes.py` 顶部注释里说明「入参/调度校验不入 RULES」。
+
+### M2-4 trace 体量与开关
+
+- `rule_trace.py` 读 `RULE_TRACE_MODE`：`full`（默认）/`block_only`/`off`；`block_only` 时 allow/skip 不落库。
+- `service_manager.py doctor` 增加：`rule_traces` 总行数、近 7 天增量、最大单日增量；超阈值输出 warn。
+- 不做自动清理（避免引入新定时任务），清理走运维 SQL。
+
+## 3. M3 维度与并发
+
+### M3-1 dims 接线
+
+- 新增 `_dims_for_work_order(work_order, item_group_id=None)`：`org_id` **不能**直接取 `work_order['org_id']` —— `work_orders` 表没有该列（`generated_schema.sql:7084-7144` 与 `meta/migrations/` 均无），`work_order.yaml:110-114` 的 `org_scope.field: org_id` 只是声明；唯一口径是 `InventoryReservationService(self.ds).resolve_work_order_org(work_order)`（`:1217-1226`，项目 → SO 抬头 → SO 行库位 → 兜底）。`document_type_id` / `line_type_id` 在 work_order 表同样不存在，不接。
+- 现状复核：备件预留**已经**传 `{'org_id','item_group_id'}`（`work_order_service.py:1831-1834`），M3-1 的真实缺口是其余 4 个参数仍传 `{}`：`_assert_release_ready`（min_operations，:1549）、`_assert_failure_code`（:1670）、`_assert_release_permits`（permit bypass，:2008）、`_assert_budget`（:1088-1101）。
+- 每个参数接入后，在 `asset_rule_params.py` 的注释列标注「支持维度」，避免再次空转。
+
+### M3-2 领料条件更新
+
+- 现状：读 `qty_issued` / `qty_returned`（`work_order_service.py:888-922`）→ Python 计算 → `ds.update`（:927-937），读改写之间无任何并发保护；`work_order_component.yaml` 无 `version` 列，不能走乐观锁。
+- 改法：改为单语句 CAS `ds.execute("UPDATE work_order_components SET qty_issued=?, qty_returned=? WHERE id=? AND qty_issued=? AND qty_returned=?")`，用读到的旧值做等值条件；`cursor.rowcount != 1` 时抛 `WO_ISSUE_CONFLICT`（details 带 `expected_qty_issued` / `expected_qty_returned` / `trace_id`），由调用方重试。
+- 语义已核实：`SQLDataSource.execute` / `MemDataSource.execute`（`meta/tests/shared/mocks.py:420-424`）都返回带 `rowcount` 的 cursor，无需补实现；只需补一条单测固定该语义。
+- 事务边界不变（`record_component_issue` 目前无 HTTP 路由、无外层事务）；单语句 CAS 本身原子，失败时写 trace 后抛错即可。
+- 若后续要 HTTP 化领料，再补幂等键（`request_id` + `service_events` 去重）；本期只修正确性。
+
+### M3-3 下期设计（本期只记录，不实现）
+
+- **许可隔离点**：`work_order_permit_isolation(permit_id, isolation_type, tag_no, locked_by, verified_by, verified_at)`，释放前逐项验证。对照 Sphera / IntelliPERMIT 的「隔离计划 + 现场验证」，现有 `work_order_permits` 只有类型与有效期。
+- **关闭结果分类**：`close_result ∈ {normal, incomplete, asset_scrapped, asset_returned}`。ServiceNow 的 Closed Complete/Closed Incomplete、Infor M3 关单的四种结果都表明「关闭」不只有归档一种含义。
+- **重开路径**：Oracle `uncomplete`、Maximo `HISTEDIT`；至少提供「管理员反关单」并写 trace。
+
+## 4. 二次对照要点（相对上轮新增）
+
+| 产品 | 可借鉴点 | 与本项目差异 |
+|---|---|---|
+| IFS Cloud | 工作级 9 状态（Prepared/Released/Work Started/Work Done/Reported/Finished）+ On Hold 独立开关；取消条件：有交易或采购申请不可取消；有预留则取消时自动清预留并关闭物料行 | 我们无 Reported/Finished 分层，关单即归档 |
+| Infor M3 | 关单前置：所有工序与物料行完成 + 服务已批准；关单四种结果（关闭 / 报废 / 回库存 / 回服务） | 我们只有一种关单结果 |
+| ServiceNow FSM | 双终态 Closed Complete / Closed Incomplete；全部任务关闭自动关单；发货未到则阻断取消 | 我们只有 Closed，不区分完成质量 |
+| Sphera / Enablon / IntelliPERMIT | 许可为独立工作流 + 逐项隔离点验证 + 能力校验签核 + 现场复核 | 我们是工单子表，只有类型/有效期 |
+
+结论：本期不扩状态机（改动面大、需产品决策），但 M1-4 的阻断清单与 M3-3 的关闭结果分类，是最接近头部体验且成本可控的两处。
+
+## 5. 验收矩阵
+
+| 变更 | 测试文件 | 用例要点 |
+|---|---|---|
+| M1-1 | `test_lifecycle_schema_contracts.py`、`test_work_order_service.py` | PUT 改 status 任意值被拒；同值回写放行；专用接口不受影响 |
+| M1-2 | `test_work_order_service.py` | payload 带 status=Closed 创建后仍为 New |
+| M1-3 | `test_work_order_production.py` | hold/resume/resolve 走 POST 全流程通；PUT 路径失效 |
+| M1-4 | `test_work_order_closure.py` | 5 类阻断各 1 条；无阻断 closeable=true；cancel 模式 |
+| M2-1 | `test_work_order_service.py` | trace.rule_key == RULES[code]['rule_key'] |
+| M2-2 | `test_work_order_permit.py` | 3 条许可阻断各产生 1 行 block trace |
+| M2-3 | `test_lifecycle_schema_contracts.py` | RULES 条目字段完整 |
+| M3-1 | `test_work_order_service.py` | 组织维覆盖生效 |
+| M3-2 | `test_work_order_service.py` | 模拟并发第二次写入抛 WO_ISSUE_CONFLICT |
+| 全局 | `sync_schema --check --against snapshot` | 零漂移（本方案不改表结构） |
+
+## 6. 风险与回滚
+
+| 风险 | 处置 |
+|---|---|
+| status 全禁写会打断前端 hold/resume/resolve | 后端 3 路由与前端映射必须同批上线，先合后端再合前端会导致按钮失效 |
+| 拦截器需读当前状态，可能多一次查询 | 优先用上下文 before 快照；无快照才查库 |
+| rule_key 换值影响既有追溯看板/查询 | 上线前检索 `rule_traces.rule_key` 的消费方（API/前端 tab） |
+| CAS 用 `qty_issued` / `qty_returned` 等值匹配，SQLite REAL 是浮点 | 只比较「读到的原值」，不做算术后比较；写入值由旧值 + 增量得到，测试覆盖 0.1+0.2 场景 |
+| `ds.execute` rowcount 语义已在 `SQLDataSource` 与 `MemDataSource` 一致 | 补 1 条单测固定语义，后续换适配器不会静默破坏 CAS |
+| 本方案不改表结构 | 若 M3-3 落地则需新迁移号（以当时最高已提交号 +1 为准） |
+
+## 7. 实现级细化（2026-11-28 复核后）
+
+> 本章是执行手册：每条改动给出文件、锚点、目标代码或替换规则、验收断言。上文 §1-§3 保留为设计意图，冲突时以本章为准。
+
+### 7.0 复核修正（覆盖上文）
+
+| 上文表述 | 复核结论 | 依据 |
+|---|---|---|
+| 测试 `test_production_work_order_flow.py` | 文件不存在，正确名为 `test_work_order_production.py` | `meta/tests/service/` 实际清单 |
+| 前端「开始」已走专用 POST | **未生效**：YAML 规则 id 是 `accept_work_order`，组件判断的是 `start_work_order`，属死分支，实际仍走通用 PUT | `work_order.yaml:1107` vs `StateTransitionButtons.vue:164-165` |
+| M2-2 许可 trace 缺 3 处 | 缺口在 `record_permit` / `revoke_permit`；释放侧 `_assert_release_permits` 已有 trace | `work_order_service.py:1909-1954` / `:1977-2030` |
+| M3-1 dims 只有备件预留传 | 成立；备件预留已传 `org_id + item_group_id`，其余 4 个参数仍传 `{}` | `work_order_service.py:1831-1834` |
+| M3-2 需补 `MemDataSource.execute` rowcount | 已支持，无需实现，只需补一条语义单测 | `meta/tests/shared/mocks.py:420-424` |
+| M2-3「RULES 补 6 码」 | 收敛为 4 条业务码 + 1 条新增码；`CASE_*` 入参/调度校验码**不**进 RULES | `asset_rule_codes.py` 文件头注释 |
+
+### 7.1 M1-1 拦截器：全边拒绝 + 创建拒绝非法初态
+
+文件：[work_order_lifecycle_guard_interceptor.py](file:///d:/filework/excel-to-diagram/meta/core/interceptors/work_order_lifecycle_guard_interceptor.py)（整文件替换，`priority` 保持 53、注册方式不变）
+
+行为矩阵：
+
+| action | params.status | 结果 |
+|---|---|---|
+| `crud_update` | 缺失 / 等于库中值 | 放行（整单保存带原值） |
+| `crud_update` | 任意其他值 | 拒绝 `WO_STATUS_WRITE_FORBIDDEN` |
+| `crud_create` | 缺失 / `New` | 放行 |
+| `crud_create` | 其他值 | 拒绝 `WO_STATUS_WRITE_FORBIDDEN` |
+| 其他 action | — | 不执行 |
+
+目标代码：
+
+```python
+# -*- coding: utf-8 -*-
+"""工单生命周期入口守卫 —— 状态只能由专用命令迁移。
+
+拒绝面：crud_update 写任何非当前状态；crud_create 写非 New 初态。
+放行面：同值回写；context.extra[INTERNAL_LIFECYCLE_KEY] 内部放行标记。
+拓扑兜底仍由 state_machine_guard 负责（校验边是否合法），职责不重叠。
+"""
+
+import logging
+import uuid
+
+from meta.core.asset_rule_codes import RULES, WO_STATUS_WRITE_FORBIDDEN
+from meta.core.exceptions import StateMachineViolationError
+from meta.core.interceptors.base import Interceptor
+from meta.core.rule_trace import trace_rule
+
+logger = logging.getLogger(__name__)
+
+OBJECT = 'work_order'
+STATUS_FIELD = 'status'
+STATUS_NEW = 'New'
+INTERNAL_LIFECYCLE_KEY = 'work_order.lifecycle.internal'
+
+#: 目标状态 → 唯一合法入口（写进错误 details，前端可直接提示）
+_ENTRYPOINT = {
+    'In Progress': 'POST /api/v1/work-orders/<id>/start',
+    'Waiting': 'POST /api/v1/work-orders/<id>/hold',
+    'Resolved': 'POST /api/v1/work-orders/<id>/resolve',
+    'Closed': 'POST /api/v1/work-orders/<id>/close',
+    'Cancelled': 'POST /api/v1/work-orders/<id>/cancel',
+}
+
+
+class WorkOrderLifecycleGuardInterceptor(Interceptor):
+    @property
+    def priority(self) -> int:
+        return 53
+
+    def should_execute(self, context) -> bool:
+        if getattr(context.meta_object, 'id', None) != OBJECT:
+            return False
+        if context.action not in ('crud_update', 'crud_create'):
+            return False
+        params = context.params if isinstance(context.params, dict) else {}
+        return STATUS_FIELD in params
+
+    def before_action(self, context) -> None:
+        extra = getattr(context, 'extra', None) or {}
+        if extra.get(INTERNAL_LIFECYCLE_KEY):
+            return
+        params = context.params if isinstance(context.params, dict) else {}
+        target = str(params.get(STATUS_FIELD) or '').strip()
+
+        if context.action == 'crud_create':
+            if target in ('', STATUS_NEW):
+                return
+            self._reject(context, target, None, action='create')
+            return
+
+        current = self._current_status(context)
+        if current is not None and target == current:
+            return
+        self._reject(context, target, current, action='update')
+
+    def _current_status(self, context):
+        old = getattr(context, 'old_data', None)
+        if isinstance(old, dict) and old.get(STATUS_FIELD):
+            return str(old[STATUS_FIELD])
+        object_id = getattr(context, 'object_id', None)
+        if object_id is None:
+            return None
+        try:
+            rows = context.data_source.query(
+                f'SELECT {STATUS_FIELD} FROM work_orders WHERE id = ?', [object_id])
+            return str(rows[0][STATUS_FIELD]) if rows else None
+        except Exception:  # noqa: BLE001 —— 读不到按「无法确认」保守拒绝
+            logger.warning('读取工单当前状态失败: id=%s', object_id, exc_info=True)
+            return None
+
+    def _reject(self, context, target, current, action):
+        rule = RULES[WO_STATUS_WRITE_FORBIDDEN]
+        trace_id = getattr(context, 'trace_id', None) or uuid.uuid4().hex
+        detail = {
+            'field_name': STATUS_FIELD,
+            'rule': WO_STATUS_WRITE_FORBIDDEN,
+            'message': rule['message'],
+            'i18n_key': '',
+            'params': {'status': target, 'current_status': current,
+                       'action': action,
+                       'allowed_endpoint': _ENTRYPOINT.get(target)},
+            'trace_id': trace_id,
+        }
+        try:  # fail-open：痕迹失败不影响拒绝
+            trace_rule(
+                context.data_source, trace_id=trace_id,
+                rule_key=rule['rule_key'], object_type=OBJECT,
+                object_id=getattr(context, 'object_id', None),
+                decision='block', violation_code=WO_STATUS_WRITE_FORBIDDEN,
+                inputs={'action': context.action, 'target_status': target,
+                        'current_status': current},
+                message=rule['message'], actor=getattr(context, 'user_name', None),
+            )
+        except Exception:  # noqa: BLE001
+            logger.warning('写 WO_STATUS_WRITE_FORBIDDEN trace 失败', exc_info=True)
+        raise StateMachineViolationError(message=rule['message'], details=[detail])
+
+    def after_action(self, context) -> None:
+        return None
+```
+
+边界：`crud_update` 若 `params` 无 `id`（批量更新），`object_id` 为空 → `_current_status` 返回 None → 拒绝（保守）。批量更新写 status 本就应禁止。
+
+### 7.2 M1-2 创建入口固定 New
+
+文件：[work_order_service.py](file:///d:/filework/excel-to-diagram/meta/services/work_order_service.py)
+
+| 锚点 | 现状 | 改为 |
+|---|---|---|
+| `:416`（`_create_manual` 或同类） | `'status': payload.get('status') or STATUS_NEW` | `'status': STATUS_NEW` |
+| `:653`（`_create_from_production`） | 同上 | 同上 |
+
+在赋值前加一行：`if payload.get('status') not in (None, '', STATUS_NEW): logger.warning('[work_order] 创建忽略外部 status=%s', payload.get('status'))`。
+
+说明：通用 BO 创建（`POST /api/v1/bo/work_order`）不经过本服务，由 7.1 拦截器拒绝；两条路径覆盖后，系统内不存在「创建即终态」的入口。
+
+### 7.3 M1-3 补齐 3 个命令入口（后端）
+
+文件：[work_order_api.py](file:///d:/filework/excel-to-diagram/meta/api/work_order_api.py)
+
+复用现有 `_actor()` / `_get_service()` / `with service.ds.transaction()` / `error_response` 风格，新增统一映射 helper：
+
+```python
+def _wo_error(e, *, action_label, default_code):
+    if isinstance(e, WorkOrderError):
+        status = 404 if e.rule == 'ST_NOT_FOUND' else 400
+        return error_response(
+            str(e), code=e.rule or 'INVALID_PARAMETER', status=status,
+            details=e.details or ({'field': e.field_name} if e.field_name else None))
+    logger.exception('[work_order] %s失败', action_label)
+    return error_response(f'{action_label}失败', code=default_code, status=500,
+                          details=str(e))
+```
+
+| 路由 | 权限 | 调用 | 请求体映射 |
+|---|---|---|---|
+| `POST /<int:id>/hold` | `work_order:update` | `service.pause(id, actor=_actor(), note=...)` | `note` ← `note` \| `reason` |
+| `POST /<int:id>/resume` | `work_order:update` | `service.resume(id, actor=_actor(), note=...)` | `note` ← `note` \| `reason` |
+| `POST /<int:id>/resolve` | `work_order:update` | `service.resolve_event(id, actor=_actor(), payload=payload, note=..., override_reason=...)` | `note`、`override_reason` 原样 |
+| `GET /<int:id>/close-blockers` | `work_order:read` | `WorkOrderClosureService(ds).list_blockers(id, for_cancel=False)` | — |
+| `GET /<int:id>/cancel-blockers` | `work_order:read` | `WorkOrderClosureService(ds).list_blockers(id, for_cancel=True)` | — |
+
+`resolve` 必须走 `resolve_event`：它同时结算 SLA/计划行并执行 `resolve` 边；直接写 status 会丢结算。
+
+前端映射（[StateTransitionButtons.vue](file:///d:/filework/excel-to-diagram/src/components/bo/StateTransitionButtons.vue#L160-L191)）：把 3 个 `isWorkOrderXxx` 布尔换成表驱动，并**修正 accept 死分支**：
+
+```js
+const WO_ENDPOINTS = {
+  accept_work_order: 'start',
+  hold_work_order: 'hold',
+  resume_work_order: 'resume',
+  resolve_work_order: 'resolve',
+  close_work_order: 'close',
+  cancel_work_order: 'cancel',
+}
+const woAction = props.objectType === 'work_order' ? WO_ENDPOINTS[transition.id] : null
+if (woAction) {
+  const body = {}
+  for (const key of ['reason', 'note', 'override_reason']) {
+    if (payload[key]) body[key] = payload[key]
+  }
+  data = await apiV1.post(`/work-orders/${props.objectId}/${woAction}`, body)
+} else {
+  data = await apiV2.put(`/bo/${props.objectType}/${props.objectId}`, payload)
+}
+```
+
+同步修正过期用例 [StateTransitionButtons.start.spec.js](file:///d:/filework/excel-to-diagram/src/components/bo/__tests__/StateTransitionButtons.start.spec.js)：`start_work_order` → `accept_work_order`，`toState: 'Accepted'` → `'In Progress'`。
+
+### 7.4 M1-4 阻断清单
+
+文件：[work_order_closure_service.py](file:///d:/filework/excel-to-diagram/meta/services/work_order_closure_service.py)
+
+只读、不抛业务异常（除工单不存在）；查询函数直接复用现有 5 个 `_pending_tasks/_pending_operations/_open_permits/_open_materials/_open_reservations`。
+
+```python
+def list_blockers(self, work_order_id, *, for_cancel: bool = False) -> dict:
+    work_order = self._work_order_or_404(work_order_id)  # 现有取数逻辑抽一层
+    if for_cancel:
+        checks = ((WO_CANCEL_MATERIAL_OPEN, 'material',
+                   self._open_materials, '存在已领未退物料'),)
+    else:
+        checks = (
+            (WO_CLOSE_TASK_PENDING, 'task', self._pending_tasks, '存在未结执行任务'),
+            (WO_CLOSE_OPERATION_PENDING, 'operation', self._pending_operations, '存在未结工序'),
+            (WO_CLOSE_PERMIT_OPEN, 'permit', self._open_permits, '存在未关闭许可'),
+            (WO_CLOSE_MATERIAL_OPEN, 'material', self._open_materials, '存在未清物料'),
+            (WO_CLOSE_RESERVATION_OPEN, 'reservation', self._open_reservations, '存在未释放预留'),
+        )
+    blockers = []
+    for code, kind, query, message in checks:
+        try:
+            items = query(work_order_id) or []
+        except Exception:  # noqa: BLE001 —— 单项查询失败降级为「有阻断」
+            logger.exception('[work_order] blocker 查询失败: %s', kind)
+            items = [{'error': 'check_failed'}]
+        if items:
+            blockers.append({'code': code, 'kind': kind, 'message': message,
+                             'count': len(items), 'items': items[:20]})
+    return {
+        'id': work_order_id,
+        'status': work_order.get('status'),
+        'closeable': not blockers if not for_cancel else None,
+        'cancellable': not blockers if for_cancel else None,
+        'blockers': blockers,
+    }
+```
+
+返回示例：
+
+```json
+{"success": true, "data": {"id": 12, "status": "Resolved", "closeable": false,
+ "blockers": [{"code": "WO_CLOSE_MATERIAL_OPEN", "kind": "material", "count": 2,
+               "message": "存在未清物料", "items": [{"component_id": 3, "qty_open": 1.5}]}]}}
+```
+
+不改 `close_work_order` / `cancel_work_order` 的校验链（避免动已通过 15 条 closure 测试的行为）；用一条测试断言「blockers 为空 ⇔ close 成功」防止两套口径漂移。
+
+### 7.5 M2-1 rule_key 对齐（4 组 8 处）
+
+规则：trace 的 `rule_key` 一律取 `RULES[<本次 violation_code>]['rule_key']`，不再用 `bo_yaml_key(...)`。
+
+| 文件:行 | 现写 | 改为 |
+|---|---|---|
+| `work_order_service.py:1555` | `bo_yaml_key('work_order', 'resolve')` | `RULES[WO_TECO_COUNT_POINT_PENDING]['rule_key']` |
+| `work_order_service.py:1584` | `bo_yaml_key('equipment', 'lifecycle')` | `RULES[WO_RELEASE_EQUIPMENT_RETIRED]['rule_key']` |
+| `work_order_service.py:838`（`issue_rule_key`） | `bo_yaml_key('work_order_component', 'issue')` | 删除变量，各 trace 点用 `RULES[WO_ISSUE_*]['rule_key']` |
+| `case_service.py:381` | `bo_yaml_key('case', 'close')` | 各 raise 点用 `RULES[CASE_CLOSE_OPEN_WORK_ORDER / CASE_CLOSE_CODE_REQUIRED / CASE_EVIDENCE_REQUIRED]['rule_key']` |
+
+保留 `bo_yaml_key` 的其他用途（若有），只改上述 trace 赋值。
+
+### 7.6 M2-2 补 5 处 block trace
+
+| 文件:行 | code | 做法 |
+|---|---|---|
+| `work_order_service.py:1909-1936` | `WO_PERMIT_TYPE_REQUIRED` / `WO_PERMIT_STATUS_INVALID` | 方法开头 `trace_id = trace_id or uuid.uuid4().hex`；raise 前 `self._trace(trace_id, RULES[code]['rule_key'], 'block', object_id=..., violation_code=code, message=...)`；`details['trace_id']=trace_id` |
+| `work_order_service.py:1946-1954` | `WO_PERMIT_NOT_FOUND` | 同上 |
+| `case_service.py:311-315` | `CASE_EVIDENCE_REQUIRED` | 同上（服务内已有 `_trace` 等价写法时复用） |
+| 拦截器 `_reject` | `WO_STATUS_WRITE_FORBIDDEN` | 见 7.1 代码 |
+
+注意：`record_permit` / `revoke_permit` / `record_component_issue` / `expand_components` 当前无 HTTP 路由（不可达）。本期只补痕迹，不补路由；补路由另立任务。
+
+### 7.7 M2-3 RULES 登记与一致性
+
+新增 4 条（`WO_CANCEL_REASON_REQUIRED`、`ST_STATE_INVALID`、`CASE_TRANSITION_INVALID`、`CASE_VERIFICATION_REQUIRED`）+ M3-2 的 `WO_ISSUE_CONFLICT`，字段与现有条目一致（`rule_key / severity / message`）。
+
+一致性用例（加到 [test_rule_trace.py](file:///d:/filework/excel-to-diagram/meta/tests/core/test_rule_trace.py)，避免新建测试文件触发 env_flags 登记）：
+
+```python
+_ALLOWED_PREFIXES = ('state_machine:', 'control_parameter:', 'bo_yaml:')
+_EXCLUDE = {'FAILURE_CODE_ENUM_TYPE'}          # 字典类型常量，非规则码
+_WO_CODES = {v for k, v in vars(asset_rule_codes).items()
+             if k.isupper() and isinstance(v, str) and v.startswith(('WO_', 'CASE_', 'ST_'))}
+
+def test_every_business_code_registered():
+    assert _WO_CODES - _EXCLUDE <= set(asset_rule_codes.RULES)
+
+def test_rule_keys_well_formed():
+    for code, meta in asset_rule_codes.RULES.items():
+        assert meta.get('rule_key'), code
+        assert meta['rule_key'].startswith(_ALLOWED_PREFIXES), (code, meta['rule_key'])
+        assert meta.get('severity') in ('block', 'warn', 'info'), code
+```
+
+`CASE_*` 的 28 个错误响应码不进 RULES：它们由 `case_service` 直接 raise、不经规则判定；在 `asset_rule_codes.py` 顶部注释写明排除理由，并在用例里用 `_EXCLUDE` 之外的白名单固定（只允许 `CASE_` 前缀且非 3 个已登记码）。
+
+### 7.8 M2-4 trace 开关
+
+文件：[rule_trace.py](file:///d:/filework/excel-to-diagram/meta/core/rule_trace.py)
+
+```python
+import os
+
+def _mode() -> str:
+    # 每次读环境变量：模块级缓存会让 monkeypatch 失效，trace 调用频率低，开销可忽略
+    mode = (os.getenv('RULE_TRACE_MODE') or 'full').strip().lower()
+    return mode if mode in ('full', 'block_only', 'off') else 'full'
+
+def trace_rule(data_source, *, decision='skip', **kwargs):
+    mode = _mode()
+    if mode == 'off' or (mode == 'block_only' and decision != 'block'):
+        return
+    ...  # 现有实现
+```
+
+`service_manager.py doctor` 增加只读统计（`SELECT COUNT(*)`、近 7 天 `GROUP BY date(created_at)`），超 50 万行或单日 5 万行给 warn；不做自动清理。
+
+### 7.9 M3-1 dims 接线
+
+```python
+def _dims_for_work_order(self, work_order, item_group_id=None):
+    org_id = work_order.get('org_id')
+    if not org_id:
+        try:  # 与备件预留同一套组织口径（库存服务已有公开入口）
+            org_id = InventoryReservationService(self.ds).resolve_work_order_org(work_order)
+        except Exception:  # noqa: BLE001
+            org_id = None
+    dims = {'org_id': org_id} if org_id else {}
+    if item_group_id:
+        dims['item_group_id'] = item_group_id
+    return dims
+```
+
+读参数时用现成的 `self._rule_parameter_with_dims(code, default, dims)`（`:1530`），不要改 `_rule_parameter` 的签名。
+
+替换点（都只改「读参数」那一行，`dims` 传入 `_rule_parameter(..., dims=...)`）：
+
+| 方法 | 行 | 参数 |
+|---|---|---|
+| `_assert_release_ready` | `:1549` | `PARAM_RELEASE_MIN_OPERATIONS` |
+| `_assert_failure_code` | `:1670` | `PARAM_FAILURE_CODE_ENFORCED` |
+| `_assert_release_permits` | `:2008` | `PARAM_PERMIT_BYPASS_ALLOWED` |
+| `_assert_budget` | `:1088-1101` | `PARAM_BUDGET_CONTROL_MODE` / `PARAM_BUDGET_OVERRUN_TOLERANCE`（签名改收 `dims`，由调用方传 work_order 的 dims） |
+
+`_assert_budget` 的调用方要能拿到 work_order：`record_component_issue` 的 head 查询（`:821`）补选 `org_id`，若其他调用方只有 id，允许传 `dims=None` 保持现状。
+
+### 7.10 M3-2 领料 CAS
+
+文件：[work_order_service.py](file:///d:/filework/excel-to-diagram/meta/services/work_order_service.py#L888-L937)
+
+```python
+old_issued = _num(component.get('qty_issued'))
+old_returned = _num(component.get('qty_returned'))
+# ... 现有校验（已退 / 超领 / 成本锁定）不变 ...
+cursor = self.ds.execute(
+    'UPDATE work_order_components SET qty_issued = ?, qty_returned = ? '
+    'WHERE id = ? AND qty_issued = ? AND qty_returned = ?',
+    [new_issued, new_returned, component_id, old_issued, old_returned])
+if cursor.rowcount != 1:
+    self._trace(trace_id, RULES[WO_ISSUE_CONFLICT]['rule_key'], 'block',
+                object_id=work_order_id, violation_code=WO_ISSUE_CONFLICT,
+                message='领料并发冲突，请重试')
+    raise WorkOrderError(
+        '领料并发冲突，请重试', rule=WO_ISSUE_CONFLICT,
+        details={'component_id': component_id, 'trace_id': trace_id,
+                 'expected_qty_issued': old_issued})
+```
+
+`new_returned` 若本次动作不变，直接传 `old_returned`；不要用「`qty_returned` 不参与更新」而省略条件列，否则条件不完整。
+
+### 7.11 测试清单（按文件）
+
+| 文件 | 新增/修改用例 | 断言 |
+|---|---|---|
+| `meta/tests/service/test_work_order_closure.py` | `test_list_blockers_closeable`、`test_list_blockers_five_kinds`、`test_list_blockers_cancel_mode`、`test_blockers_agree_with_close` | 5 类各 1 条命中；无阻断 `closeable=true`；cancel 模式只查物料；blockers 空 ⇔ close 成功 |
+| `meta/tests/service/test_work_order_service.py` | `test_create_ignores_status`、`test_issue_conflict_on_stale_qty`、`test_dims_org_scoped_parameter`、`test_issue_rule_key_matches_rules` | 创建恒 New；CAS 第二次抛 `WO_ISSUE_CONFLICT`；组织维覆盖生效；trace.rule_key 等于 RULES |
+| `meta/tests/service/test_work_order_production.py` | `test_hold_resume_resolve_commands` | 三个命令全流程通过，状态与副作用正确 |
+| `meta/tests/service/test_lifecycle_schema_contracts.py` | `test_put_status_rejected_for_all_edges`、`test_create_status_rejected`、`test_same_status_put_allowed` | 5 个目标状态全拒；同值放行；错误 details 带 `allowed_endpoint` |
+| `meta/tests/service/test_work_order_permit.py` | `test_record_permit_block_trace`、`test_revoke_permit_block_trace` | 3 条许可码各产生 1 行 block trace |
+| `meta/tests/core/test_rule_trace.py` | `test_every_business_code_registered`、`test_rule_keys_well_formed`、`test_trace_mode_off` | 7.7 / 7.8 断言 |
+| `src/components/bo/__tests__/StateTransitionButtons.start.spec.js` | 改写为 `accept_work_order`；新增 hold/resume/resolve 三例 | 命中 `apiV1.post`，URL 与 body 正确 |
+
+执行命令（唯一入口，禁 pytest）：
+
+```
+python d:\filework\test.py --file meta/tests/service/test_work_order_closure.py
+python d:\filework\test.py --file meta/tests/service/test_work_order_service.py
+python d:\filework\test.py --file meta/tests/service/test_work_order_production.py
+python d:\filework\test.py --file meta/tests/service/test_lifecycle_schema_contracts.py
+python d:\filework\test.py --file meta/tests/service/test_work_order_permit.py
+python d:\filework\test.py --file meta/tests/core/test_rule_trace.py
+```
+
+前端：`npx vitest run src/components/bo/__tests__/StateTransitionButtons.start.spec.js`。
+
+本方案不改 YAML / 表结构 → **不需要** `sync_schema --generate`。门禁改为（§8.4）：先在 `excel-to-diagram` 下 `python -m meta.tools.sync_schema --check` 记录当前基线（现为 45 处），实施后重跑，**只允许不新增漂移**；绝对零漂移在当前工作树不可达。
+
+### 7.12 批次与上线门禁
+
+| 批次 | 内容 | 合并条件 |
+|---|---|---|
+| A（后端 M1） | 7.1 + 7.2 + 7.3 后端 + 7.4 | **前置**：目标环境补齐 `work_orders` 7 列 + `service_events` CHECK（§8.4）；6 个后端测试文件全绿 |
+| B（前端 M1） | 7.3 前端映射 + 用例修正 | vitest 绿；**必须与 A 同版本发布** |
+| C（M2） | 7.5 + 7.6 + 7.7 + 7.8 | 回归 A 的全部用例 + `test_rule_trace.py` |
+| D（M3） | 7.9 + 7.10 | 回归 A/C 用例 + 并发冲突用例 |
+
+禁止：只合 A 不合 B（hold/resume/resolve 按钮会 400）；先合 7.1 再合 7.3 后端路由中间态（resolve 按钮直接失效）。
+
+### 7.13 明确不做（本期）
+
+- 不加 `version` 列、不改任何 YAML、不新增表（M3-3 的设计另立迁移）。
+- 不补 `record_permit` / `expand_components` 的 HTTP 路由（只补 trace）。
+- 不扩状态机（无 `WMATL/WSCH/WPCOND` 等价态、无重开、无关闭结果分类）。
+- 不重构 `close_work_order` / `cancel_work_order` 的校验链。
+- 不给前端补全量 `WO_*` 错误码文案（先靠后端 `message` + `allowed_endpoint`，文案表另立）。
+
+## 8. 单一事实（SSOT）审视
+
+### 8.0 结论
+
+1. 规则码 / 参数码 / 状态常量 / 状态机边 / 组织口径 **都已有单源**，本方案不得新开第二份（§8.1）。
+2. 但 §7 原稿会**新引入 3 处重复定义**（命令入口、`'New'` 字面量、阻断判定），必须在实施前收敛（§8.2）。
+3. 代码里已存在 **4 处「声明了但不是真源」** 的现状（前端死分支、`transitionInfo` 无对齐测试、`org_scope` 声明失效、只写不用的 rule_key 前缀），属存量缺口（§8.3）。
+4. 运行时 DB 对 YAML 名义 SSOT **存在 45 处未迁移漂移**；`work_orders.is_permit_required` 缺失会让许可规则静默降级——这是实施前置条件，不是本方案的代码改动（§8.4）。
+
+一句话：**YAML 是声明真源，`RULES` 是规则码真源，`work_order_commands`（待建）是入口真源；三者之间必须靠测试锁死，不能靠人记。**
+
+### 8.1 A 类：已成立的单一来源（保持，勿改）
+
+| 事实 | 唯一真源 | 现状证据 |
+|---|---|---|
+| 违规码 / `rule_key` / `severity` / `message` | `meta/core/asset_rule_codes.py::RULES` | 29 个业务码全部有登记项；`CASE_*` 响应码按文件注释不入 RULES |
+| 控制参数码 | `meta/core/asset_rule_params.py` | `work_order_service` 里 `CONTROL_PARAM_* = PARAM_*` 是**别名**，不是第二定义 |
+| 工单 6 个状态值 | `work_order_service.STATUS_*`（:173-179） | `work_order_closure_service` 从 service 导入复用；同属 services 层，可接受 |
+| 状态机 6 条边 | `meta/schemas/work_order.yaml` `rules:`（:1106-1194） | 运行时经 `state_action.apply_state` 执行 |
+| 组织口径 | `InventoryReservationService.resolve_work_order_org()` | `work_orders` 无 `org_id` 列（见 §7.9 修正） |
+| 四维参数读取 | `_rule_parameter_with_dims(code, default, dims)` | 已有入口，禁止改 `_rule_parameter` 签名绕开 |
+| 留痕写库 | `meta.core.rule_trace.trace_rule` | `trace_id=None` 即 skip；fail-open |
+
+### 8.2 B 类：本方案会引入的重复（实施前必须先收敛）
+
+**B1 — 命令入口会有三份定义（最严重）**
+
+§7.1 的 `_ENTRYPOINT`（action → 允许的 endpoint）、§7.3 的前端 `WO_ENDPOINTS`（id → url）、YAML 的 `action_ref`（边 → 动作名），三者描述的是同一件事。任何一处漏改都会出现「按钮 400 / 拦截器放行 / YAML 仍声明可迁移」的漂移。
+
+收敛方案：新增 `meta/core/work_order_commands.py`（**纯数据，无业务 import**，避免 core→services 反向依赖）：
+
+```python
+# -*- coding: utf-8 -*-
+"""工单命令单一注册表：api / 拦截器 / bo_api.transitionInfo 共用。"""
+WORK_ORDER_COMMANDS = {
+    'accept_work_order': dict(action='accept', endpoint='/start',
+                              from_states=('New',), to_state='In Progress'),
+    'hold_work_order':   dict(action='hold',   endpoint='/hold',
+                              from_states=('In Progress',), to_state='Waiting'),
+    'resume_work_order': dict(action='resume', endpoint='/resume',
+                              from_states=('Waiting',), to_state='In Progress'),
+    'resolve_work_order': dict(action='resolve', endpoint='/resolve',
+                               from_states=('New', 'In Progress', 'Waiting'),
+                               to_state='Resolved'),
+    'close_work_order':  dict(action='close',  endpoint='/close',
+                              from_states=('Resolved',), to_state='Closed'),
+    'cancel_work_order': dict(action='cancel', endpoint='/cancel',
+                              from_states=('New', 'In Progress', 'Waiting'),
+                              to_state='Cancelled'),
+}
+```
+
+- 拦截器：`allowed = {c['endpoint'] for c in WORK_ORDER_COMMANDS.values()}` + 状态校验都用这张表，删掉手写 `_ENTRYPOINT`。
+- `bo_api.transitionInfo`：每条边追加 `commandEndpoint` 字段（如 `/api/v2/bo/work_orders/{id}/start`）。
+- 前端：删掉 `WO_ENDPOINTS` 常量，直接 `apiV1.post(transition.commandEndpoint)`。
+
+**B2 — `'New'` 字面量会散落两处**
+
+`work_order_service.STATUS_NEW` 与 §7.1 拦截器里的 `'New'` 是同一事实。interceptor 若 `from meta.services.work_order_service import STATUS_NEW` 会造成 core→services 反向依赖。
+
+收敛方案：新建 `meta/core/work_order_status.py`（纯常量 6 个值 + `TERMINAL_STATUSES`），`work_order_service` 改为从它导入并保留现有名字（`STATUS_NEW = WORK_ORDER_STATUS_NEW` 或直接 re-export）。**注意**：`work_order_closure_service` 现有 import 不需改。
+
+**B3 — 阻断判定两套实现**
+
+§7.4 的 `list_blockers` 与 `close_work_order` / `cancel_work_order` 内部的 `_assert_*` 判定同一组条件。这是**受控重复**，本期接受，但必须：
+- 在 `list_blockers` docstring 注明「与 `_assert_*` 同源，改动需同步」；
+- 加一条等价测试：`list_blockers(id)['blockers']` 为空 ⇔ `close_work_order(id)` 不抛（对 5 类条件各造一条）；
+- 下期再让 `_assert_*` 退化为 `list_blockers` 的包装并删除。
+
+**B4 — `bo_yaml:` 前缀会让两套 rule_key 来源长期并存**
+
+§7.5 把 trace 的 rule_key 统一到 `RULES[code]['rule_key']`，但 §7.7 的 `_ALLOWED_PREFIXES` 仍允许 `bo_yaml:`，等于允许回退。改为：`bo_yaml:` 只允许出现在**存量豁免清单**（显式列出 `文件:行` 或 code），清单只减不增；新代码用 `bo_yaml:` 直接判失败。
+
+**B5 — 取消原因两条独立声明**
+
+`work_order.yaml:1193-1194` 的 `input_fields.reason.required: true` 与 service 的 `WO_CANCEL_REASON_REQUIRED` 是两条声明，靠注释关联（:1192）。加一条声明测试：读 YAML `cancel_work_order.ui_hints.input_fields`，断言 required 字段名集合与 service 校验的必填参数一致。
+
+### 8.3 C 类：既有单源缺口（存量，非本方案引入）
+
+| 编号 | 缺口 | 证据 | 处置 |
+|---|---|---|---|
+| C1 | 前端按 `start_work_order` 判断，真实边 id 是 `accept_work_order` | `StateTransitionButtons.vue:165`；`__tests__/StateTransitionButtons.start.spec.js:34,45` 还用了虚构的 `toState: 'Accepted'`（YAML 是 `In Progress`） | 本期必须改（属 §7.3 前端批次），否则专用 POST 永远不触发 |
+| C2 | `transitionInfo` 与 YAML `state_transitions` 无对齐测试 | `bo_api.py:3022-3037` 手工维护 6 条 | 新增测试：逐条断言 `id / fromStates / toState / actionRef` 与 YAML 一致 |
+| C3 | `work_order.yaml` 的 `org_scope.field: org_id` 无对应列 | YAML:110-114；`generated_schema.sql` 的 `work_orders` 无该列 | 本期用 resolver（§7.9）；YAML 修正放下期，避免本期动 schema |
+| C4 | 3 个 service 方法无 HTTP 路由 | `record_permit` / `revoke_permit` / `record_component_issue` / `expand_components` | 规则码可被测试触发但生产不可达；本期只补 trace，不补路由 |
+
+### 8.4 D 类：迁移漂移（YAML 是名义 SSOT，运行时未强制）
+
+实测（`cwd=excel-to-diagram`，`python -m meta.tools.sync_schema --check`）：**exit 1，45 处漂移**（表缺失 10 / 列缺失 29 / CHECK 6），其中 21 处已豁免。
+
+与本方案直接相关的 3 项：
+
+| 漂移 | 影响 |
+|---|---|
+| `work_orders` 缺 7 列：`budget_amount` / `budget_currency` / `budget_override_task_id` / `failure_code` / `finalized_by` / `is_permit_required` / `release_override_reason` | `is_permit_required` 缺失 ⇒ 许可要求静默降级为「不需要」；预算守护写列会失败 |
+| `service_events.event_type` CHECK 缺 `wo.material_shortage` / `permit_bypassed` / `wo.budget_warn` | 备件短缺 / 许可绕过 / 预算告警三类事件写不进去（YAML 与 `generated_schema.sql:5429` 都已声明） |
+| `demand_allocations.target_bo` / `resource_groups.group_kind` / `supplier_negotiations.negotiation_type` / `vendor_invoices.match_mode` / `work_definitions.definition_kind` | 与本方案无关，但说明「YAML 声明 → DB」链路上有多处已断 |
+
+结论：**「零漂移」不是当前事实**，§7.11 的验收口径必须改为「不新增漂移 + 目标环境先补齐 `work_orders` 7 列与 `service_events` CHECK」。迁移属环境前置条件，不写进本方案代码范围。
+
+### 8.5 对 §7 的修订清单（实施时按此执行）
+
+| 编号 | 位置 | 修订 |
+|---|---|---|
+| S1 | §7.1 | 删手写 `_ENTRYPOINT`，改为从 `meta/core/work_order_commands.py` 派生（action→endpoint 与 from_states 都取自该表） |
+| S2 | §7.1 | `'New'` 改为从 `meta/core/work_order_status.py` 导入的 `STATUS_NEW` |
+| S3 | §7.3 | 删除前端 `WO_ENDPOINTS`；改为消费 `transition.commandEndpoint` |
+| S4 | §7.3 | 后端 `transitionInfo` 每条边追加 `commandEndpoint`（唯一拼接点） |
+| S5 | §7.3 / C1 | 前端判断改用 `transition.id === 'accept_work_order'`；同步修正 `StateTransitionButtons.start.spec.js` 的 id 与 `toState: 'In Progress'` |
+| S6 | §7.4 | docstring 标注「与 `_assert_*` 受控重复」，补 5 类条件各一条等价测试 |
+| S7 | §7.7 | `bo_yaml:` 改为存量豁免清单（只减不增），新代码命中即失败 |
+| S8 | §7.11 | 「确认零漂移」改为「对比基线不新增漂移」；并新增 C2 对齐测试与 B5 声明测试 |
+| S9 | §7.12 | 批次 A 增加前置条件：目标环境补齐 `work_orders` 7 列 + `service_events` CHECK，否则 A 的验收不成立 |
+
+### 8.6 修订后的真源边界
+
+```
+声明真源   meta/schemas/work_order.yaml  ──┐
+                                          ├─ 测试锁死（C2 对齐测试）
+入口真源   meta/core/work_order_commands.py ┤
+                                          ├─ 测试锁死（S1/S3，无手写映射）
+规则真源   meta/core/asset_rule_codes.py   ┤
+                                          ├─ 测试锁死（§7.7 一致性）
+状态真源   meta/core/work_order_status.py  ┘（待建，6 个值）
+```
+
+唯一允许存在的「派生」：`transitionInfo.commandEndpoint`（由注册表拼出）、`RULES[code]['rule_key']`（由规则码查出）、`resolve_work_order_org()`（由工单查组织）。派生值不得再被手工复制到第二处。
+

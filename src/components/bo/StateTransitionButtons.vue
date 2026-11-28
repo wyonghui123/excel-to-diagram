@@ -158,15 +158,9 @@ const executeTransition = async (transition) => {
   console.debug('[StateTransitionButtons] executeTransition:', transition)
   
   try {
-    // [G13 2026-11-02] 工单「开始」走执行入口：开工 + project_task 来源同步生成 tasks
-    // [WO-CLOSURE 2026-11-28] 关单 / 取消走专用入口：
-    //   通用 BO 更新写终态由 WorkOrderLifecycleGuardInterceptor 拒绝（WO_STATUS_WRITE_FORBIDDEN）。
-    const isWorkOrderStart =
-      props.objectType === 'work_order' && transition.id === 'start_work_order'
-    const isWorkOrderClose =
-      props.objectType === 'work_order' && transition.id === 'close_work_order'
-    const isWorkOrderCancel =
-      props.objectType === 'work_order' && transition.id === 'cancel_work_order'
+    // [WO-CLOSURE 2026-11-28] 工单状态迁移只走专用命令入口：
+    //   commandEndpoint 由后端 work_order_commands 注册表拼出（bo_api.transitionInfo），
+    //   通用 BO 更新写 status 会被 WorkOrderLifecycleGuardInterceptor 拒绝。
     const payload = { [transition.stateField]: transition.toState }
     for (const field of (transition.inputFields || [])) {
       const value = inputValues.value[field.field]
@@ -175,14 +169,15 @@ const executeTransition = async (transition) => {
       }
     }
     let data
-    if (isWorkOrderStart) {
-      data = await apiV1.post(`/work-orders/${props.objectId}/start`)
-    } else if (isWorkOrderClose || isWorkOrderCancel) {
-      const action = isWorkOrderClose ? 'close' : 'cancel'
-      data = await apiV1.post(
-        `/work-orders/${props.objectId}/${action}`,
-        payload.reason ? { reason: payload.reason } : {}
-      )
+    if (props.objectType === 'work_order') {
+      if (!transition.commandEndpoint) {
+        throw new Error(`工单状态迁移缺少命令入口：${transition.id}`)
+      }
+      const body = {}
+      for (const [key, value] of Object.entries(payload)) {
+        if (key !== transition.stateField) body[key] = value
+      }
+      data = await apiV1.post(transition.commandEndpoint, body)
     } else {
       data = await apiV2.put(
         `/bo/${props.objectType}/${props.objectId}`,

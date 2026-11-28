@@ -1,0 +1,98 @@
+# -*- coding: utf-8 -*-
+"""规则判定轨迹写入（fail-open）。
+
+唯一真源:
+  - 表结构 = ``meta/schemas/rule_trace.yaml`` → ``generated_schema.sql``（表 ``rule_traces``）；
+  - 规则键 = ``meta/core/rule_keys.py`` 生成；
+  - 违规码 = ``meta/core/asset_rule_codes.py`` 常量；
+  - 参数码 = ``meta/core/asset_rule_params.py`` 常量。
+
+不变量:
+  - **fail-open**：任何异常（缺表 / 缺列 / 连接不可用）只记 debug 日志，绝不向上抛，
+    也绝不影响被测业务事务；
+  - 无 ``trace_id`` 或 ``rule_key`` 时直接跳过，避免写入无追溯价值的行；
+  - 写入体量由环境变量 ``RULE_TRACE_MODE`` 控制：``full``（默认，全量）/
+    ``block_only``（只落 block 判定）/ ``off``（全关）。
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import os
+from datetime import datetime
+from typing import Any, Mapping, Optional
+
+logger = logging.getLogger(__name__)
+
+TABLE = 'rule_traces'
+
+#: 判定结果（与 rule_trace.yaml 的 decision 枚举一致）
+DECISIONS = ('allow', 'block', 'override', 'skip')
+
+#: trace 写入模式（环境变量 RULE_TRACE_MODE）
+TRACE_MODES = ('full', 'block_only', 'off')
+
+
+def _mode() -> str:
+    """读取写入模式；非法值回退 full。
+
+    每次读环境变量：模块级缓存会让 monkeypatch / 动态切换失效，trace 调用频率低，
+    开销可忽略。
+    """
+    value = (os.getenv('RULE_TRACE_MODE') or 'full').strip().lower()
+    return value if value in TRACE_MODES else 'full'
+
+
+def _text(value: Any, limit: int) -> Optional[str]:
+    if value is None:
+        return None
+    text = str(value)
+    return text[:limit]
+
+
+def _int_or_none(value: Any) -> Optional[int]:
+    if value is None or value == '':
+        return None
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def trace_rule(data_source: Any, *, trace_id: Any, rule_key: Any,
+               object_type: Any = 'work_order', object_id: Any = None,
+               decision: str = 'skip', violation_code: Any = None,
+               parameter_code: Any = None, parameter_value: Any = None,
+               inputs: Optional[Mapping[str, Any]] = None,
+               message: Any = '', actor: Any = None) -> Optional[Any]:
+    """写一条规则判定轨迹；失败静默返回 None。
+
+    返回插入行 ID（数据源不支持时可能为 None），仅供测试断言使用。
+    """
+    mode = _mode()
+    if mode == 'off' or (mode == 'block_only' and decision != 'block'):
+        return None
+    try:
+        if data_source is None or not trace_id or not rule_key:
+            return None
+        payload = {
+            'trace_id': _text(trace_id, 64),
+            'rule_key': _text(rule_key, 120),
+            'violation_code': _text(violation_code, 60),
+            'object_type': _text(object_type, 60) or '',
+            'object_id': _int_or_none(object_id),
+            'decision': decision if decision in DECISIONS else 'skip',
+            'parameter_code': _text(parameter_code, 80),
+            'parameter_value': _text(parameter_value, 200),
+            'inputs_json': (json.dumps(dict(inputs), ensure_ascii=False,
+                                       default=str)
+                            if inputs is not None else None),
+            'message': _text(message, 500),
+            'actor': _text(actor, 64),
+            'created_at': datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
+        }
+        return data_source.insert(TABLE, payload)
+    except Exception as error:  # noqa: BLE001 - fail-open，轨迹不得影响业务
+        logger.debug('[rule_trace] 写入失败（忽略）: %s', error)
+        return None

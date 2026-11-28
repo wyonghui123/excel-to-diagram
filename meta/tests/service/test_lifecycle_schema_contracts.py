@@ -92,6 +92,20 @@ def test_terminal_states_have_no_outgoing_edges():
             assert not (set(rule['from_states']) & terminals), rule['id']
 
 
+def test_work_order_command_registry_matches_yaml():
+    """命令注册表（拦截器/API/transitionInfo 共用）必须与 YAML 状态边一致。"""
+    from meta.core.work_order_commands import WORK_ORDER_COMMANDS
+
+    rules = {rule['id']: rule for rule in _rules('work_order.yaml')}
+    assert set(WORK_ORDER_COMMANDS) == set(rules)
+    for rule_id, command in WORK_ORDER_COMMANDS.items():
+        rule = rules[rule_id]
+        assert tuple(rule['from_states']) == command['from_states'], rule_id
+        assert rule['to_state'] == command['to_state'], rule_id
+        assert command['endpoint'].startswith('/'), rule_id
+        assert len(set(command['from_states'])) == len(command['from_states']), rule_id
+
+
 # ---------------------------------------------------------------------------
 # test_shipment_schema_rules.py
 # ---------------------------------------------------------------------------
