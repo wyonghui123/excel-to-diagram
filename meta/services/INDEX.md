@@ -11,7 +11,7 @@
 | 采购订单校验 | `purchase_order_guard_service` · `purchase_contract_guard_service` |
 | 库存扣减 / 过账 | `inventory_issue_service` · `inventory_posting_service` |
 | 库存可用量 | `stock_availability_service` · `inventory_reservation_service` |
-| 客户开票 / 收款 | `customer_invoice_service` · `receipt_service` |
+| 客户开票 / 收款 | `customer_invoice_service`（门面 249 行，方法见文末拆分索引） · `receipt_service` |
 | 供应商发票匹配 | `vendor_invoice_match_service` · `vendor_invoice_amount_service` |
 | 权限判定 | `permission_resolver` · `condition_permission_service` |
 | 数据权限过滤 | `data_permission_filter` · `dimension_scope_engine` |
@@ -30,7 +30,7 @@
 `delivery_action_service` `delivery_discrepancy_confirm` `fulfillment_action_registrations` `fulfillment_order_service` `fulfillment_routing_service` `fulfillment_templates` `message_recorder` `purchase_contract_guard_service` `purchase_contract_invoice_action` `purchase_contract_price_action` `purchase_order_fulfillment_service` `purchase_order_guard_service` `requisition_contract_sourcing` `requisition_po_conversion` `sales_contract_guard_service` `sales_order_amount_service` `sales_order_expand_service` `sales_order_fulfillment_service` `sales_order_guard_service` `sales_order_header_discount_apply` `sales_order_header_discount_service` `sales_order_pricing_service` `sales_order_return_actions` `sales_quotation_actions` `sales_quotation_amount_service` `sales_quotation_conversion_service` `sales_quotation_guard_service` `sales_quotation_pricing_service` `shipment_service` `transfer_order_actions` `transfer_order_from_allocation` `transfer_order_guard_service` `transfer_order_service` `transfer_shipment_actions` `transfer_shipment_service` `work_order_execution_service` `work_order_service`
 
 ### 财务 / 往来（22）
-`consignment_consumption_actions` `consignment_consumption_service` `consignment_service` `consignment_settlement_actions` `consignment_settlement_service` `currency_rate_guard_service` `customer_consignment_actions` `customer_consignment_service` `customer_invoice_actions` `customer_invoice_service` `invoice_pricing_adapter` `payment_term_guard_service` `payment_term_schedule_service` `receipt_actions` `receipt_guard_service` `receipt_service` `tax_guard_service` `vendor_invoice_actions` `vendor_invoice_amount_service` `vendor_invoice_charge_allocation_service` `vendor_invoice_match_service` `vendor_payment_term_service`
+`consignment_consumption_actions` `consignment_consumption_service` `consignment_service` `consignment_settlement_actions` `consignment_settlement_service` `currency_rate_guard_service` `customer_consignment_actions` `customer_consignment_service` `customer_invoice_actions` `customer_invoice_service`（门面 249 行，见文末拆分索引） `invoice_pricing_adapter` `payment_term_guard_service` `payment_term_schedule_service` `receipt_actions` `receipt_guard_service` `receipt_service` `tax_guard_service` `vendor_invoice_actions` `vendor_invoice_amount_service` `vendor_invoice_charge_allocation_service` `vendor_invoice_match_service` `vendor_payment_term_service`
 
 ### 权限 / 身份（36）
 `attribute_scope_service` `auth_middleware` `auth_provider` `condition_permission_service` `confirmation_token_service` `data_permission_filter` `data_permission_generator` `data_permission_service` `dim_scope_relationship_includer` `dimension_scope_engine` `management_dimension_engine` `menu_auto_generator` `menu_permission_service` `permission_audit_service` `permission_bundle_service` `permission_cache` `permission_config_loader` `permission_dimension_engine` `permission_migration` `permission_resolver` `permission_service` `permission_set_consistency_audit` `permission_set_service` `permission_sync_service` `token_blacklist_service` `token_service` `token_version_service` `user_authenticate` `user_change_password` `user_get_current` `user_group_service` `user_logout` `user_reset_password` `user_update_profile` `write_scope_auditor` `write_scope_mode`
@@ -124,3 +124,27 @@ subscription_create transport_appointment_service uom_quantity_service webhook_s
 | `service_support_mixin.py` | `ServiceSupportMixin` | `_get_current_trace_id` `_record_import_error_messages` `import_from_excel` `_get_import_config` `_extract_record_id` |
 
 **入口方法**：导出 `export_selected_types`（主）/ `export_template` / `export_cascade` / `export_to_excel`（已废弃）；导入 `import_from_excel`（主）/ `import_cascade` / `import_rows`。
+
+## customer_invoice_service 拆分索引（P1-③，2026-11-28）
+
+> 门面 `customer_invoice_service.py` 仅 249 行：常量/helper 再导出、12 个 Mixin 继承、`__init__`。
+> 117 个方法全部在 `meta/services/customer_invoice/` 下（`constants.py` / `common.py` + 12 个 Mixin）。**改哪个能力就直接读对应文件，不要读门面。**
+> 对外契约（`__all__`）：`CustomerInvoiceService` `CustomerInvoiceError` + 全部表名/状态/来源常量 + 模块级 helper（`_now` `_today` `_to_decimal` `_round` `_round_float` `_blank` `_date_text` `_line_source_kind` `_check_line_source_policy` `expected_lineage_edges` `lineage_violations` `_atomic`），均可继续从 `customer_invoice_service` 导入。
+
+| Mixin 文件（`meta/services/customer_invoice/`） | 类 | 方法 |
+|---|---|---|
+| `creation_mixin.py` | `InvoiceCreationMixin` | `create_from_shipment` `create_manual` `create_debit_memo` `create_credit_from_invoice` `create_credit_from_return_shipment` `create_credit_on_account` |
+| `consumption_mixin.py` | `ConsumptionSourceMixin` | `create_from_consumption` `_require_consumption` `_load_consumption_lines` `_available_consumption_qty` `_consumed_consumption_qty` `_build_line_from_consumption_line` |
+| `schedule_mixin.py` | `ScheduleSourceMixin` | `create_from_schedule` `create_from_service_confirmation` `list_due_schedules` `_schedule_period_amount` `_require_service_schedule` `_service_schedule_amount` `_build_line_from_service_schedule` `_build_line_from_schedule` `_apply_schedule_billed`（另含类属性 `_DUE_SCHEDULE_SELECT`） |
+| `input_mixin.py` | `InvoiceInputMixin` | `prepare_header` `validate_line_write` `_assert_credit_line_locked` `_assert_plan_identity_locked` `_apply_price_override` |
+| `lifecycle_mixin.py` | `InvoiceLifecycleMixin` | `recalc` `load` `find_reversal` `submit` `cancel` `post` `reverse` `create_red_document` `release_billed_for_invoice` `cancel_schedules_for_invoice` `write_doc_flow_for_invoice` `recompute_billing_for_invoice` `_assert_reversible` `_allocate_number` |
+| `billing_mixin.py` | `InvoiceBillingMixin` | `_generate_schedules` `_build_periods` `_allocate_amounts` `_apply_billed` `recompute_order_billing` `_plan_line_billing_status` `_recompute_orders_for_lines` `_write_doc_flow_edges` `_emit_accounting_event_hook` |
+| `guard_mixin.py` | `InvoiceGuardMixin` | `_assert_header_totals` `_assert_lines_available` `_assert_shipment_billable` `_assert_relevance` `_assert_no_active_allocation` |
+| `line_build_mixin.py` | `InvoiceLineBuildMixin` | `_build_line_from_shipment_line` `_build_line_from_order_line` `_build_manual_line` `_resolve_line_type` `_apply_line_type_rules` |
+| `amount_mixin.py` | `InvoiceAmountMixin` | `_currency_decimals` `_tax_rounding_mode` `_source_net` `_rebuild_net` `_finalize_line` `_order_line_basis` `_normalize_credit_requests` `_assert_credit_quota` `_negate_line` `_build_on_account_line` `_build_debit_line` |
+| `persistence_mixin.py` | `InvoicePersistenceMixin` | `_insert_header` `_line_source_policy` `_assert_line_source_policy` `_insert_lines` `_insert_schedule` `_recalc_impl` `_apply_status` `_write_status` `_db_value` |
+| `lookup_mixin.py` | `InvoiceLookupMixin` | `_require_header` `_load_invoice_lines` `_load_shipment_lines` `_require_shipment` `_require_shipment_line` `_shipment_document_category` `_require_return_shipment` `_load_return_lines` `_assert_return_lines_not_credited` `_require_order` `_load_order` `_require_order_line` `_load_order_line` `_load_source_schedule` `_require_billing_schedule` `_require_billable_order` `_load_payment_term` `_load_payment_term_lines` `_find_red_invoice` `_default_type_id` `_default_type_by_role` `_resolve_document_meta` `_available_shipment_qty` `_uses_arrival_basis` `_received_qty_available` `_available_order_qty` `_header_snapshot_from_order` `_pick` `_is_red` `_table_exists` |
+| `credit_mixin.py` | `InvoiceCreditMixin` | `_invoiced_qty_for_order_line` `_returned_qty_for_order_line` `_load_creditable_invoice_lines` `_creditable_candidates` `_credited_qty_by_line` `_credited_totals_by_line` `_build_return_credit_line` |
+
+**入口方法**：建单 `create_from_shipment` / `create_from_consumption` / `create_from_schedule` / `create_from_service_confirmation` / `create_manual` / `create_debit_memo` / `create_credit_*`；流转 `submit` / `post` / `cancel` / `reverse` / `create_red_document` / `recalc`；只读 `load` / `find_reversal` / `list_due_schedules`。
+
