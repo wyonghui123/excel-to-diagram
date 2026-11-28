@@ -1,28 +1,13 @@
-from dataclasses import dataclass, field
-from typing import List, Dict, Any, Optional
-from datetime import datetime
-import os
-import re
 import logging
+from typing import Optional
 
-from openpyxl import Workbook, load_workbook
-from openpyxl.worksheet.datavalidation import DataValidation
-from openpyxl.utils import get_column_letter
-from openpyxl.styles import PatternFill, Font, Alignment, Border, Side
-
-from meta.core.models import MetaObject, registry, ImportExportConfig, QueryOperator, FieldStorage
 from meta.core.datasource import DataSource
-from meta.core.tenant_sql_guard import apply_tenant_scope, tenant_condition
-from meta.services.manage_service import ManageService, BatchOperationResult, CreateRequest, UpdateRequest, DeleteRequest
-from meta.services.query_service import QueryService, SearchRequest, QueryCondition
+from meta.core.models import ImportExportConfig
 from meta.services.hierarchy_filter_service import HierarchyFilterService
-from meta.services.cascade_service import HierarchyConfigLoader
-from meta.services.excel_design_system import ExcelDesignSystem
+from meta.services.manage_service import ManageService
+from meta.services.query_service import QueryService
 from meta.services.import_export_types import (
     get_type_order,
-    _sanitize_xml_string,
-    _safe_cell_value,
-    _has_cud_actions,
     ExportResult,
     ImportPreview,
     ImportResult,
@@ -31,8 +16,6 @@ from meta.services.import_export.constants import (
     PARENT_FK_COMMENT,
     READONLY_SYSTEM_COMMENT,
     _make_header_comment,
-    IMPORT_ERRORS_GLOBAL_CAP,
-    IMPORT_MODES,
 )
 from meta.services.import_export.lookup_mixin import ImportLookupMixin
 from meta.services.import_export.sheet_writer_mixin import SheetWriterMixin
@@ -56,6 +39,23 @@ from meta.services.import_export.export_selected_types_mixin import ExportSelect
 from meta.services.import_export.export_cascade_mixin import ExportCascadeMixin
 from meta.services.import_export.export_support_mixin import ExportSupportMixin
 from meta.services.import_export.service_support_mixin import ServiceSupportMixin
+
+
+# 门面模块的对外契约（历史的从本模块 import 的符号必须继续可用）：
+# 除 ImportExportService / FieldSetUnknownError 在本文件定义外，
+# 其余为再导出（re-export），调用方无需改 import 路径。
+__all__ = [
+    'ImportExportService',
+    'FieldSetUnknownError',
+    'ImportExportConfig',
+    'ExportResult',
+    'ImportPreview',
+    'ImportResult',
+    'get_type_order',
+    'PARENT_FK_COMMENT',
+    'READONLY_SYSTEM_COMMENT',
+    '_make_header_comment',
+]
 
 
 # [FIX 2026-06-08] 统一 logger（SSOT）
