@@ -2,4 +2,6 @@
 
 from meta.services.customer_invoice.creation_mixin import InvoiceCreationMixin
 from meta.services.customer_invoice.consumption_mixin import ConsumptionSourceMixin
+from meta.services.customer_invoice.guard_mixin import InvoiceGuardMixin
+from meta.services.customer_invoice.input_mixin import InvoiceInputMixin
 from meta.services.customer_invoice.schedule_mixin import ScheduleSourceMixin
