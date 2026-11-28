@@ -14,6 +14,10 @@ import json
 
 import pytest
 
+from meta.core.asset_rule_codes import (
+    PRODUCTION_DISPOSITION_REQUIRED, PRODUCTION_MEASUREMENT_REQUIRED,
+    PRODUCTION_OUTPUT_ALREADY_REPORTED, PRODUCTION_REWORK_BATCH_REQUIRED,
+    PRODUCTION_SCRAP_REASON_REQUIRED, RULES)
 from meta.services.asset_task_service import AssetTaskService
 from meta.services.inventory_guard_service import InventoryError
 from meta.services.production_reporting_service import (
@@ -33,7 +37,8 @@ from meta.tests.shared.work_execution_d_fixtures import (
     balance_rows, batch_policy_of_definition, build_d_series_db, detach_definition_operation,
     equipment_state, latest_measurement, measurement_count,
     measurement_rows, new_ds, open_task_exception, operation_qty_confirmed,
-    output_rows, production_header, reverse_measurement, serial_txn_rows,
+    output_rows, production_header, reverse_measurement, rule_trace_rows,
+    seed_output_row, serial_txn_rows,
     set_flushing_principle, set_task_status, task_deps, task_status,
     track_serials, txn_count, txn_rows)
 
@@ -578,6 +583,98 @@ def test_d2_serial_count_must_match_good_qty():
     assert {row['doc_type'] for row in serials} == {'production_task_output'}
     receipt = [row for row in txn_rows(conn) if row['code'] == 'RCV_WO'][0]
     assert {row['inventory_transaction_id'] for row in serials} == {receipt['id']}
+
+
+# ----------------------------------------------------------------------
+# P1-1 报工规则码入册与留痕
+# ----------------------------------------------------------------------
+def _assert_block_traced(error, conn, code):
+    """block 判定：details 四元组齐备 + rule_traces 恰好 1 条。"""
+    details = error.value.details
+    assert details['rule'] == code
+    assert details['object_type'] == 'production_task'
+    assert details['object_id'] == PROD_TASK_ID
+    traces = rule_trace_rows(conn)
+    assert len(traces) == 1
+    trace = traces[0]
+    assert trace['violation_code'] == code
+    assert trace['rule_key'] == RULES[code]['rule_key']
+    assert trace['decision'] == 'block'
+    assert trace['object_type'] == 'production_task'
+    assert trace['trace_id'] == details['trace_id']
+
+
+def test_p1_scrap_reason_blocked_and_traced():
+    """P1-1：报废原因缺失 → 入册错误码 + 轨迹留痕。"""
+    conn = build_d_series_db()
+    add_production_task(conn)
+    with pytest.raises(InventoryError) as error:
+        _production_report(conn, {'lines': [
+            {'output_line_id': OUTPUT_PRIMARY_ID, 'qty_good': 0,
+             'qty_scrapped': 1, 'location_id': LOCATION_ID}]})
+    assert error.value.code == PRODUCTION_SCRAP_REASON_REQUIRED
+    _assert_block_traced(error, conn, PRODUCTION_SCRAP_REASON_REQUIRED)
+
+
+def test_p1_disposition_blocked_and_traced():
+    """P1-1：有拒收量未给处置 → 入册错误码 + 轨迹留痕。"""
+    conn = build_d_series_db()
+    add_production_task(conn)
+    with pytest.raises(InventoryError) as error:
+        _production_report(conn, {'lines': [
+            {'output_line_id': OUTPUT_PRIMARY_ID, 'qty_good': 1,
+             'qty_rejected': 1, 'location_id': LOCATION_ID}]})
+    assert error.value.code == PRODUCTION_DISPOSITION_REQUIRED
+    _assert_block_traced(error, conn, PRODUCTION_DISPOSITION_REQUIRED)
+
+
+def test_p1_rework_batch_blocked_and_traced():
+    """P1-1：返工未给目标批 → 入册错误码 + 轨迹留痕。"""
+    conn = build_d_series_db()
+    add_production_task(conn)
+    with pytest.raises(InventoryError) as error:
+        _production_report(conn, {
+            'disposition': 'rework',
+            'lines': [{'output_line_id': OUTPUT_PRIMARY_ID, 'qty_good': 0,
+                       'qty_rejected': 1, 'location_id': LOCATION_ID}]})
+    assert error.value.code == PRODUCTION_REWORK_BATCH_REQUIRED
+    _assert_block_traced(error, conn, PRODUCTION_REWORK_BATCH_REQUIRED)
+
+
+def test_p1_duplicate_output_blocked_and_traced():
+    """P1-1：同一产出行重复报工 → 入册错误码 + 轨迹留痕。"""
+    conn = build_d_series_db()
+    add_production_task(conn)
+    seed_output_row(conn)
+    with pytest.raises(InventoryError) as error:
+        _production_report(conn, {'lines': [
+            {'output_line_id': OUTPUT_PRIMARY_ID, 'qty_good': 1,
+             'location_id': LOCATION_ID}]})
+    assert error.value.code == PRODUCTION_OUTPUT_ALREADY_REPORTED
+    _assert_block_traced(error, conn, PRODUCTION_OUTPUT_ALREADY_REPORTED)
+
+
+def test_p1_measurement_blocked_and_traced():
+    """P1-1：检验绑定工序缺读数 → 入册错误码 + 轨迹留痕。"""
+    conn = build_d_series_db()
+    add_production_task(conn)
+    with pytest.raises(InventoryError) as error:
+        _production_report(conn, {'lines': [
+            {'output_line_id': OUTPUT_PRIMARY_ID, 'qty_good': 1,
+             'location_id': LOCATION_ID}]}, inspection_id=9901)
+    assert error.value.code == PRODUCTION_MEASUREMENT_REQUIRED
+    _assert_block_traced(error, conn, PRODUCTION_MEASUREMENT_REQUIRED)
+
+
+def test_p1_successful_report_writes_no_trace():
+    """P1-1：正常报工（转回可用，不过账）不落规则轨迹。"""
+    conn = build_d_series_db()
+    add_production_task(conn)
+    _production_report(conn, {
+        'disposition': 'reverse_to_ready',
+        'lines': [{'output_line_id': OUTPUT_PRIMARY_ID, 'qty_good': 0,
+                   'qty_rejected': 1}]})
+    assert rule_trace_rows(conn) == []
 
 
 # ----------------------------------------------------------------------

@@ -16,8 +16,18 @@ import json
 import sqlite3
 from datetime import datetime
 from typing import Any, Dict, List, Optional
+from uuid import uuid4
 
+from meta.core.asset_rule_codes import (
+    PRODUCTION_DISPOSITION_REQUIRED,
+    PRODUCTION_MEASUREMENT_REQUIRED,
+    PRODUCTION_OUTPUT_ALREADY_REPORTED,
+    PRODUCTION_REWORK_BATCH_REQUIRED,
+    PRODUCTION_SCRAP_REASON_REQUIRED,
+    RULES,
+)
 from meta.core.feature_flags import is_enabled
+from meta.core.rule_trace import trace_code
 from meta.services.inventory_guard_service import InventoryError
 from meta.services.inventory_posting_service import InventoryPostingService
 import meta.services.status_reducers  # noqa: F401 - 触发状态投影注册
@@ -35,6 +45,17 @@ RCV_DOC_TYPE = 'production_task_output'
 ISSUE_DOC_TYPE = 'production_task'
 #: 倒冲触发时点（仅 pull 需求行生效，空值按 pull→start 推导）
 FLUSHING_PRINCIPLES = ('manual', 'start', 'finish', 'available_at_location')
+#: 规则轨迹对象类型（P1-1：报工判定统一挂生产任务）
+TRACE_OBJECT_TYPE = 'production_task'
+
+
+def _rule_details(code: str, trace_id: str, task_id: Any,
+                  **extra: Any) -> Dict[str, Any]:
+    """规则判定错误详情：统一带 trace 定位四元组（trace_id 口径同 WorkOrderError）。"""
+    details = {'trace_id': trace_id, 'rule': code,
+               'object_type': TRACE_OBJECT_TYPE, 'object_id': task_id}
+    details.update(extra)
+    return details
 
 
 def _now() -> str:
@@ -167,9 +188,15 @@ class ProductionReportingService:
     # ------------------------------------------------------------------
     def report(self, task_id: Any, payload: Optional[Dict[str, Any]] = None,
                actor: Optional[str] = None) -> Dict[str, Any]:
+        # P1-1：一次报工内多处判定共用同一 trace_id
+        trace_id = uuid4().hex
         try:
             with self.ds.transaction():
-                return self._report(task_id, payload or {}, actor)
+                return self._report(task_id, payload or {}, actor, trace_id)
+        except InventoryError as error:
+            # block 判定随事务一起回滚，轨迹必须在回滚后补写，否则丢失
+            self._trace_after_rollback(error, trace_id, task_id)
+            raise
         except sqlite3.IntegrityError as exc:
             # 并发重复报工：过账唯一键 uq_inv_tx_source_line 兜底（§4）。
             token = str((payload or {}).get('client_token') or '').strip()
@@ -183,8 +210,22 @@ class ProductionReportingService:
                     {'task_id': task_id, 'constraint': 'uk_mr_obs'}) from exc
             raise
 
+    def _trace_after_rollback(self, error: InventoryError, trace_id: str,
+                              task_id: Any) -> None:
+        """回滚后补写已登记规则的判定轨迹（fail-open，未登记码不写）。"""
+        code = getattr(error, 'code', None)
+        if code not in RULES:
+            return
+        details = dict(getattr(error, 'details', None) or {})
+        inputs = {key: value for key, value in details.items()
+                  if key not in ('trace_id', 'rule', 'object_type',
+                                 'object_id')}
+        trace_code(self.ds, code=code, trace_id=trace_id,
+                   object_type=TRACE_OBJECT_TYPE, object_id=task_id,
+                   inputs=inputs or None)
+
     def _report(self, task_id: Any, payload: Dict[str, Any],
-                actor: Optional[str]) -> Dict[str, Any]:
+                actor: Optional[str], trace_id: str) -> Dict[str, Any]:
         client_token = str(payload.get('client_token') or '').strip()
         if not client_token:
             raise InventoryError('TASK_TOKEN_REQUIRED', '报工缺少 client_token',
@@ -228,10 +269,11 @@ class ProductionReportingService:
         measurements = payload.get('measurements') or []
         if not _blank(header.get('inspection_id')) and not measurements:
             raise InventoryError(
-                'PRODUCTION_MEASUREMENT_REQUIRED',
+                PRODUCTION_MEASUREMENT_REQUIRED,
                 '工序已绑定检验，报工必须提供采集读数',
-                {'task_id': task_id,
-                 'inspection_id': header.get('inspection_id')})
+                _rule_details(PRODUCTION_MEASUREMENT_REQUIRED, trace_id,
+                              task_id,
+                              inspection_id=header.get('inspection_id')))
         # 工艺参数必填校验（W-22）：必填 collect 参数未采集 → 阻断，不写账
         self._assert_required_parameters(operation, measurements, task_id)
 
@@ -256,27 +298,35 @@ class ProductionReportingService:
             scrap_reason = line.get('scrap_reason_code') or header_scrap_reason
             if qty_scrapped > 0 and _blank(scrap_reason):
                 raise InventoryError(
-                    'PRODUCTION_SCRAP_REASON_REQUIRED',
+                    PRODUCTION_SCRAP_REASON_REQUIRED,
                     '报废数量 > 0 必须提供报废原因码',
-                    {'seq': index, 'qty_scrapped': qty_scrapped})
+                    _rule_details(PRODUCTION_SCRAP_REASON_REQUIRED, trace_id,
+                                  task_id, seq=index,
+                                  qty_scrapped=qty_scrapped))
             # 有返工/拒收量必须先给处置决策（Opcenter 关闭前强制口径）
             if qty_rejected > 0 and _blank(disposition):
                 raise InventoryError(
-                    'PRODUCTION_DISPOSITION_REQUIRED',
+                    PRODUCTION_DISPOSITION_REQUIRED,
                     '有返工/拒收量时必须给出处置方式',
-                    {'seq': index, 'qty_rejected': qty_rejected})
+                    _rule_details(PRODUCTION_DISPOSITION_REQUIRED, trace_id,
+                                  task_id, seq=index,
+                                  qty_rejected=qty_rejected))
             if (disposition == 'rework' and qty_rejected > 0
                     and _blank(line.get('to_batch_id'))
                     and _blank(line.get('to_batch_no'))):
                 raise InventoryError(
-                    'PRODUCTION_REWORK_BATCH_REQUIRED',
+                    PRODUCTION_REWORK_BATCH_REQUIRED,
                     '处置=返工必须指定回用目标批',
-                    {'seq': index, 'qty_rejected': qty_rejected})
+                    _rule_details(PRODUCTION_REWORK_BATCH_REQUIRED, trace_id,
+                                  task_id, seq=index,
+                                  qty_rejected=qty_rejected))
             if self._output_already_reported(task_id, output_line_id):
                 raise InventoryError(
-                    'PRODUCTION_OUTPUT_ALREADY_REPORTED',
+                    PRODUCTION_OUTPUT_ALREADY_REPORTED,
                     '该产出定义行已报工，不能重复报工',
-                    {'task_id': task_id, 'output_line_id': output_line_id})
+                    _rule_details(PRODUCTION_OUTPUT_ALREADY_REPORTED,
+                                  trace_id, task_id,
+                                  output_line_id=output_line_id))
 
             uom_id = (line.get('uom_id') or definition_output.get('qty_uom_id')
                       or payload.get('uom_id'))

@@ -20,6 +20,10 @@ from meta.core.asset_rule_params import (
     PARAM_FAILURE_CODE_ENFORCED,
     PARAM_OVER_ISSUE_APPROVAL_REQUIRED,
     PARAM_OVER_ISSUE_TOLERANCE_PCT,
+    PARAM_PRODUCTION_CONSUMPTION_OVER_TOLERANCE_PCT,
+    PARAM_PRODUCTION_MEASUREMENT_ENFORCED,
+    PARAM_PRODUCTION_OVER_TOLERANCE_PCT,
+    PARAM_PRODUCTION_UNDER_TOLERANCE_PCT,
     PARAM_RELEASE_MIN_OPERATIONS,
     PARAM_REQUIRE_SPARE_RESERVATION,
 )
@@ -75,6 +79,17 @@ WO_CANCEL_REASON_REQUIRED = 'WO_CANCEL_REASON_REQUIRED'
 # ---- G8 成本锁账 ----
 WO_ISSUE_COST_FINALIZED = 'WO_ISSUE_COST_FINALIZED'
 WO_ISSUE_STATUS_LOCKED = 'WO_ISSUE_STATUS_LOCKED'
+# ---- P1-1 生产报工（报工判定类，入 RULES + trace） ----
+PRODUCTION_SCRAP_REASON_REQUIRED = 'PRODUCTION_SCRAP_REASON_REQUIRED'
+PRODUCTION_DISPOSITION_REQUIRED = 'PRODUCTION_DISPOSITION_REQUIRED'
+PRODUCTION_REWORK_BATCH_REQUIRED = 'PRODUCTION_REWORK_BATCH_REQUIRED'
+PRODUCTION_OUTPUT_ALREADY_REPORTED = 'PRODUCTION_OUTPUT_ALREADY_REPORTED'
+PRODUCTION_OVER_TOLERANCE = 'PRODUCTION_OVER_TOLERANCE'
+PRODUCTION_UNDER_TOLERANCE = 'PRODUCTION_UNDER_TOLERANCE'
+PRODUCTION_CONSUMPTION_OVER_TOLERANCE = (
+    'PRODUCTION_CONSUMPTION_OVER_TOLERANCE')
+PRODUCTION_MEASUREMENT_REQUIRED = 'PRODUCTION_MEASUREMENT_REQUIRED'
+WO_OP_SEQUENCE_VIOLATION = 'WO_OP_SEQUENCE_VIOLATION'
 
 #: code -> {rule_key, severity, message}
 RULES = {
@@ -180,6 +195,37 @@ RULES = {
     CASE_VERIFICATION_REQUIRED: {
         'rule_key': state_machine_key('case.close'),
         'severity': 'block', 'message': '关闭前必须完成效果验证'},
+    # ---- P1-1 生产报工 ----
+    PRODUCTION_SCRAP_REASON_REQUIRED: {
+        'rule_key': state_machine_key('production_task.report'),
+        'severity': 'block', 'message': '报废数量 > 0 必须提供报废原因码'},
+    PRODUCTION_DISPOSITION_REQUIRED: {
+        'rule_key': state_machine_key('production_task.report'),
+        'severity': 'block', 'message': '有返工/拒收量时必须给出处置方式'},
+    PRODUCTION_REWORK_BATCH_REQUIRED: {
+        'rule_key': state_machine_key('production_task.report'),
+        'severity': 'block', 'message': '处置=返工必须指定回用目标批'},
+    PRODUCTION_OUTPUT_ALREADY_REPORTED: {
+        'rule_key': state_machine_key('production_task.report'),
+        'severity': 'block', 'message': '该产出定义行已报工，不能重复报工'},
+    PRODUCTION_OVER_TOLERANCE: {
+        'rule_key': control_parameter_key(
+            PARAM_PRODUCTION_OVER_TOLERANCE_PCT),
+        'severity': 'warn', 'message': '产出超过容差上限'},
+    PRODUCTION_UNDER_TOLERANCE: {
+        'rule_key': control_parameter_key(
+            PARAM_PRODUCTION_UNDER_TOLERANCE_PCT),
+        'severity': 'warn', 'message': '产出低于容差下限'},
+    PRODUCTION_CONSUMPTION_OVER_TOLERANCE: {
+        'rule_key': control_parameter_key(
+            PARAM_PRODUCTION_CONSUMPTION_OVER_TOLERANCE_PCT),
+        'severity': 'warn', 'message': '倒冲消耗超过容差上限'},
+    PRODUCTION_MEASUREMENT_REQUIRED: {
+        'rule_key': control_parameter_key(PARAM_PRODUCTION_MEASUREMENT_ENFORCED),
+        'severity': 'block', 'message': '工序已绑定检验，报工必须提供采集读数'},
+    WO_OP_SEQUENCE_VIOLATION: {
+        'rule_key': state_machine_key('work_order_operation.sequence'),
+        'severity': 'block', 'message': '前序工序未完成，禁止开工/报工'},
 }
 
 # ---- 案例服务校验码（错误响应码，非规则判定；仅收口字面量） ----

@@ -49,7 +49,7 @@ TABLES = (
     'work_definition_operation_outputs', 'work_definition_item_requirements',
     'measurement_records', 'serial_numbers', 'serial_transactions',
     'task_exceptions', 'location_classes', 'process_instructions',
-    'change_events',
+    'change_events', 'rule_traces',
 )
 
 #: (kind, label, category, is_wt, transaction_profile, stock_mode,
@@ -380,6 +380,16 @@ def add_inspection_task(conn, task_id='t-insp-0001', doc_ref_id=9901):
     return task_id
 
 
+def rule_trace_rows(conn):
+    """读规则判定轨迹（P1-1 断言用）。"""
+    rows = conn.execute(
+        'SELECT trace_id, rule_key, violation_code, object_type, object_id, '
+        'decision, inputs_json FROM rule_traces ORDER BY id').fetchall()
+    return [{'trace_id': r[0], 'rule_key': r[1], 'violation_code': r[2],
+             'object_type': r[3], 'object_id': r[4], 'decision': r[5],
+             'inputs_json': r[6]} for r in rows]
+
+
 def measurement_rows(conn):
     rows = conn.execute(
         'SELECT subject_type, subject_id, source, source_ref, value_num, '
@@ -405,6 +415,17 @@ def add_production_task(conn, task_id=PROD_TASK_ID,
         "'prod:1', datetime('now'))", [task_id])
     conn.commit()
     return task_id
+
+
+def seed_output_row(conn, task_id=PROD_TASK_ID,
+                    output_line_id=OUTPUT_PRIMARY_ID):
+    """预置一条产出事实行（重复报工判定用，不触发过账）。"""
+    conn.execute(
+        'INSERT INTO production_task_outputs (task_id, output_line_id, '
+        'item_id, uom_id, qty_good, qty_rejected, qty_scrapped, created_at) '
+        "VALUES (?, ?, ?, ?, 1, 0, 0, datetime('now'))",
+        [task_id, output_line_id, ITEM_ID, UOM_ID])
+    conn.commit()
 
 
 def set_flushing_principle(conn, principle,
