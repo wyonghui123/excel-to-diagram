@@ -65,7 +65,7 @@ def test_c1_appointment_state_machine_and_reschedule_trace():
 
     with pytest.raises(AppointmentError) as error:
         appointment.complete(created['id'])
-    assert error.value.code == 'APPOINTMENT_STATUS_INVALID'
+    assert error.value.code == 'TM_APPOINTMENT_STATE_INVALID'
 
 
 def test_ac19_external_load_requires_seal_no():
@@ -77,7 +77,7 @@ def test_ac19_external_load_requires_seal_no():
     with pytest.raises(TransportExecutionError) as error:
         execution.record_handover(DOC_TYPE, DOC_ID, 'load', 1,
                                   {'carrier_ownership': 'external'})
-    assert error.value.code == 'LOAD_SEAL_REQUIRED'
+    assert error.value.code == 'TM_LOAD_SEAL_REQUIRED'
 
     sealed = execution.record_handover(
         DOC_TYPE, DOC_ID, 'load', 2,
@@ -169,7 +169,7 @@ def test_c3_load_rejected_when_stage_incomplete():
 
     with pytest.raises(TransportExecutionError) as error:
         execution.record_handover(DOC_TYPE, DOC_ID, 'load', 1, {})
-    assert error.value.code == 'LOAD_STAGE_INCOMPLETE'
+    assert error.value.code == 'TM_LOAD_STAGE_INCOMPLETE'
 
     set_stage_status(conn, status='done')
     row = execution.record_handover(DOC_TYPE, DOC_ID, 'load', 1, {})
@@ -238,7 +238,7 @@ def test_c6_discrepancy_scope_and_reconcile():
     with pytest.raises(TransportExecutionError) as error:
         execution.record_handover(
             DOC_TYPE, DOC_ID, 'unload', 2, {'discrepancy_code': 'WMS_ONLY'})
-    assert error.value.code == 'HANDOVER_DISCREPANCY_INVALID'
+    assert error.value.code == 'TM_HANDOVER_DISCREPANCY_INVALID'
 
     ok = execution.reconcile_handovers(DOC_TYPE, DOC_ID, {'unload': 1})
     assert ok['ok'] is True

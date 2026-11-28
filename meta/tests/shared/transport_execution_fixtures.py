@@ -10,7 +10,8 @@ from meta.tests.inventory_test_doubles import build_db, seed
 from meta.tests.shared.schema_subset import create_tables
 
 TABLES = ('transport_appointments', 'transport_handovers', 'task_groups',
-          'tasks', 'warehouse_tasks', 'handling_units', 'reason_codes')
+          'tasks', 'warehouse_tasks', 'handling_units', 'reason_codes',
+          'rule_traces')
 
 DOC_TYPE = 'delivery'
 DOC_ID = 1

@@ -19,7 +19,20 @@ import uuid
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
+from meta.core.asset_rule_codes import (
+    RULES, TM_HANDOVER_DISCREPANCY_INVALID, TM_HANDOVER_SEQ_INVALID,
+    TM_LOAD_SEAL_REQUIRED, TM_LOAD_STAGE_INCOMPLETE,
+)
+from meta.core.asset_rule_params import (
+    PARAM_TM_DISCREPANCY_REASON_REQUIRED, PARAM_TM_SEAL_REQUIRED,
+    typed_default,
+)
+from meta.core.parameter_reader import read_parameter
+from meta.core.rule_trace import trace_code
+from meta.services.transport_dims import dims_for_shipment
+
 HANDOVER_TABLE = 'transport_handovers'
+TRACE_OBJECT_TYPE = 'transport_handover'
 APPOINTMENT_TABLE = 'transport_appointments'
 TASK_TABLE = 'tasks'
 WT_TABLE = 'warehouse_tasks'
@@ -30,10 +43,10 @@ TRANSPORT_REASON_SCOPES = ('transport', 'common')
 
 HANDOVER_FIELD_REQUIRED = 'HANDOVER_FIELD_REQUIRED'
 HANDOVER_TYPE_INVALID = 'HANDOVER_TYPE_INVALID'
-HANDOVER_SEQ_REQUIRED = 'HANDOVER_SEQ_REQUIRED'
-LOAD_STAGE_INCOMPLETE = 'LOAD_STAGE_INCOMPLETE'
-LOAD_SEAL_REQUIRED = 'LOAD_SEAL_REQUIRED'
-HANDOVER_DISCREPANCY_INVALID = 'HANDOVER_DISCREPANCY_INVALID'
+HANDOVER_SEQ_REQUIRED = TM_HANDOVER_SEQ_INVALID
+LOAD_STAGE_INCOMPLETE = TM_LOAD_STAGE_INCOMPLETE
+LOAD_SEAL_REQUIRED = TM_LOAD_SEAL_REQUIRED
+HANDOVER_DISCREPANCY_INVALID = TM_HANDOVER_DISCREPANCY_INVALID
 PUTAWAY_LINE_INVALID = 'PUTAWAY_LINE_INVALID'
 INBOUND_UNLOAD_REQUIRED = 'INBOUND_UNLOAD_REQUIRED'
 PUTAWAY_BEFORE_RECEIPT = 'PUTAWAY_BEFORE_RECEIPT'
@@ -78,6 +91,30 @@ def _num(value: Any) -> float:
 
 def _blank(value: Any) -> bool:
     return value is None or (isinstance(value, str) and not value.strip())
+
+
+def _truthy(value: Any) -> bool:
+    if isinstance(value, bool):
+        return value
+    if value in (None, ''):
+        return False
+    return str(value).strip().lower() in ('1', 'true', 'yes', 'y', 'on')
+
+
+def _trace_error(ds: Any, trace_id: str,
+                 error: 'TransportExecutionError',
+                 object_id: Any = None) -> None:
+    """block 轨迹补写：只对已入册规则码留痕，其余错误原样抛出。"""
+    code = getattr(error, 'code', None)
+    if code not in RULES:
+        return
+    details = dict(getattr(error, 'details', None) or {})
+    parameter_code = details.pop('parameter_code', None)
+    parameter_value = details.pop('parameter_value', None)
+    trace_code(ds, code=code, trace_id=trace_id,
+               object_type=TRACE_OBJECT_TYPE, object_id=object_id,
+               parameter_code=parameter_code, parameter_value=parameter_value,
+               inputs=details or None, blocked=True)
 
 
 class TransportExecutionError(ValueError):
@@ -126,6 +163,19 @@ class TransportExecutionService:
                         handover_type: Any, seq: Any,
                         payload: Optional[Dict[str, Any]] = None,
                         actor: Optional[str] = None) -> Dict[str, Any]:
+        trace_id = uuid.uuid4().hex
+        try:
+            return self._record_handover(
+                doc_ref_type, doc_ref_id, handover_type, seq, payload,
+                actor)
+        except TransportExecutionError as error:
+            _trace_error(self.ds, trace_id, error)
+            raise
+
+    def _record_handover(self, doc_ref_type: Any, doc_ref_id: Any,
+                         handover_type: Any, seq: Any,
+                         payload: Optional[Dict[str, Any]],
+                         actor: Optional[str]) -> Dict[str, Any]:
         """记录一次月台交接；同 (doc, type, seq) 幂等返回原行（AC-20）。"""
         data = dict(payload or {})
         if _blank(doc_ref_type) or not _to_int(doc_ref_id):
@@ -150,17 +200,26 @@ class TransportExecutionService:
         if existing:
             return existing[0]
 
+        dims = dims_for_shipment(self.ds, handover=data)
+        seal_required = _truthy(read_parameter(
+            self.ds, PARAM_TM_SEAL_REQUIRED,
+            typed_default(PARAM_TM_SEAL_REQUIRED), dims=dims))
+        discrepancy_required = _truthy(read_parameter(
+            self.ds, PARAM_TM_DISCREPANCY_REASON_REQUIRED,
+            typed_default(PARAM_TM_DISCREPANCY_REASON_REQUIRED), dims=dims))
         if handover_type == 'load':
             self.assert_load_allowed(doc_ref_type, doc_ref_id)
             if str(data.get('carrier_ownership') or '') == 'external' \
-                    and _blank(data.get('seal_no')):
+                    and _blank(data.get('seal_no')) and seal_required:
                 raise TransportExecutionError(
                     LOAD_SEAL_REQUIRED, '外协装车必须记录封条号',
                     {'doc_ref_type': doc_ref_type,
-                     'doc_ref_id': doc_ref_id, 'seq': seq_int})
+                     'doc_ref_id': doc_ref_id, 'seq': seq_int,
+                     'parameter_code': PARAM_TM_SEAL_REQUIRED,
+                     'parameter_value': seal_required})
 
         discrepancy_code = data.get('discrepancy_code')
-        if not _blank(discrepancy_code):
+        if not _blank(discrepancy_code) and discrepancy_required:
             self._assert_discrepancy_code(discrepancy_code)
 
         now = _now()
