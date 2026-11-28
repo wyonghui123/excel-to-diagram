@@ -241,6 +241,11 @@ class MetadataResolver:
         return None
 
     @classmethod
+    def table_name(cls, entity_name: str, fallback: str) -> str:
+        """便捷入口：YAML 未声明表名时回退字面量（各 service 不再各写一份）。"""
+        return cls.get_table_name(entity_name) or fallback
+
+    @classmethod
     def get_column_name(cls, entity_name: str, field_id: str) -> Optional[str]:
         """SSOT 列名：返回 field.db_column（缺省用 field_id）；字段未声明返回 None。"""
         if not entity_name or not field_id:

@@ -137,3 +137,161 @@ class TestSingleSourceOfTruth:
         
         action_types = [row[0] for row in cursor.fetchall()]
         assert isinstance(action_types, list)
+
+
+# ==================== 值归一 / 行读写 / 参数读取（Spec FR-002~FR-004） ====================
+
+class _FakeDataSource:
+    """最小数据源替身：按预设行返回，列信息用 PRAGMA 结果模拟。"""
+
+    def __init__(self, rows=None, columns=None, fail=False):
+        self.rows = rows or []
+        self.columns = columns or []
+        self.fail = fail
+        self.queries = []
+
+    def query(self, sql, params=None):
+        self.queries.append((sql, list(params or [])))
+        if self.fail:
+            raise RuntimeError('fake datasource unavailable')
+        if 'PRAGMA table_info' in sql:
+            return [{'name': name} for name in self.columns]
+        return list(self.rows)
+
+
+class TestCoercion:
+    """FR-002：时间串 / 空值 / 数值归一。"""
+
+    def test_now_and_today_format(self):
+        from meta.core.coercion import now_str, today_str
+
+        assert len(now_str()) == 19 and now_str()[10] == ' '
+        assert len(today_str()) == 10 and today_str()[4] == '-'
+
+    def test_is_blank(self):
+        from meta.core.coercion import is_blank
+
+        assert is_blank(None) is True
+        assert is_blank('') is True
+        assert is_blank('   ') is True
+        for value in (0, '0', False, 'x'):
+            assert is_blank(value) is False
+
+    def test_as_float(self):
+        from meta.core.coercion import as_float
+
+        assert as_float('1.5') == 1.5
+        assert as_float(2) == 2.0
+        assert as_float(None) is None
+        assert as_float('  ') is None
+        assert as_float('abc') is None
+
+
+class TestTableName:
+    """FR-001：表名解析回退。"""
+
+    def test_declared_entity_uses_yaml_table(self, monkeypatch):
+        from types import SimpleNamespace
+
+        from meta.core import metadata_resolver as module
+
+        monkeypatch.setattr(module.registry, 'get',
+                            lambda name: SimpleNamespace(table_name='t_declared'))
+        assert module.MetadataResolver.table_name('__fr001_declared__', 'fb') == 't_declared'
+
+    def test_unknown_entity_falls_back(self):
+        from meta.core.metadata_resolver import MetadataResolver
+
+        assert MetadataResolver.table_name('__fr001_unknown__', 'fallback_t') == 'fallback_t'
+
+    def test_empty_entity_falls_back(self):
+        from meta.core.metadata_resolver import MetadataResolver
+
+        assert MetadataResolver.table_name('', 'fallback_t') == 'fallback_t'
+
+
+class TestRepositorySupport:
+    """FR-003：行读写骨架。"""
+
+    class _Error(ValueError):
+        def __init__(self, message, field_name='', **kwargs):
+            super().__init__(message)
+            self.field_name = field_name
+            self.extra = kwargs
+
+    def test_require_row_hit(self):
+        from meta.core.repository_support import require_row
+
+        ds = _FakeDataSource(rows=[{'id': 1}])
+        row = require_row(ds, 't_items', 1, error=self._Error, field='id',
+                          not_found='不存在')
+        assert row == {'id': 1}
+
+    def test_require_row_missing(self):
+        from meta.core.repository_support import require_row
+
+        with pytest.raises(self._Error) as info:
+            require_row(_FakeDataSource(), 't_items', 9, error=self._Error,
+                        field='item_id', not_found='物料不存在：9', rule='R1')
+        assert info.value.field_name == 'item_id'
+        assert info.value.extra == {'rule': 'R1'}
+
+    def test_require_row_blank(self):
+        from meta.core.repository_support import require_row
+
+        with pytest.raises(self._Error) as info:
+            require_row(_FakeDataSource(), 't_items', '  ', error=self._Error,
+                        field='id', blank='不能为空', not_found='不存在')
+        assert '不能为空' in str(info.value)
+
+    def test_load_children(self):
+        from meta.core.repository_support import load_children
+
+        ds = _FakeDataSource(rows=[{'id': 2}, {'id': 1}])
+        rows = load_children(ds, 't_lines', 'invoice_id', 7, order_by='line_no, id')
+        assert len(rows) == 2
+        assert 'ORDER BY line_no, id' in ds.queries[0][0]
+        assert ds.queries[0][1] == [7]
+
+    def test_column_exists(self):
+        from meta.core.repository_support import column_exists
+
+        assert column_exists(_FakeDataSource(columns=['id', 'qty']), 't', 'qty') is True
+        assert column_exists(_FakeDataSource(columns=['id']), 't', 'qty') is False
+        assert column_exists(_FakeDataSource(fail=True), 't', 'qty') is False
+
+
+class TestParameterReader:
+    """FR-004：控制参数读取回退。"""
+
+    def test_falls_back_when_unavailable(self):
+        from meta.core.parameter_reader import read_parameter
+
+        assert read_parameter(_FakeDataSource(fail=True), 'demo.param', 3) == 3
+
+    def test_empty_as_default_flag(self):
+        from meta.core import parameter_reader as module
+
+        class _Resolver:
+            def __init__(self, ds):
+                pass
+
+            def resolve(self, code, dims):
+                return '   '
+
+        import sys
+        from types import SimpleNamespace
+
+        key = 'meta.services.control_parameter_service'
+        original = sys.modules.get(key)
+        sys.modules[key] = SimpleNamespace(ControlParameterResolver=_Resolver)
+        try:
+            assert module.read_parameter(object(), 'demo', 'def') == 'def'
+            assert module.read_parameter(object(), 'demo', 'def',
+                                         empty_as_default=False) == '   '
+        finally:
+            if original is None:
+                del sys.modules[key]
+            else:
+                sys.modules[key] = original
+
