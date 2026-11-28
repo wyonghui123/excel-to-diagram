@@ -64,3 +64,13 @@ scripts/      运维脚本（service_manager、agent_bootstrap）
 tests/        E2E 测试
 meta/tests/   后端单元/集成测试
 ```
+
+## 搜索与理解约定
+
+> 目标：三次工具调用内定位到正确文件。仓库 6800+ 文件 / 220 万行，全局 grep 会淹没在测试代码里。
+
+- **先读地图，再搜索**：定位后端模块先看 `meta/README.md`（目录职责 + 最常改的 10 个文件）与 `meta/services/INDEX.md`（300+ service 按域索引 + 常见任务直达表 + import_export 拆分索引），不要一上来全局 grep。
+- **搜业务逻辑排除测试（硬约束）**：仓库 3767 个 `.py` 文件中 `test_*.py` 占 1473 个（39%），且与生产代码大量同名（`conftest.py` ×7、`test_api.py` ×3）。Grep **必须**传 `path` 限定到 `meta/services/` / `meta/core/` / `meta/api/` / `src/`，不要从仓库根目录搜。
+- **表结构以 YAML 为准**：字段与 BO 定义看 `meta/schemas/*.yaml`，DDL 由 `meta/core/schema_generator.py` 推导；**不要**从 `meta/migrations/` 反推当前表结构（那是 392 个历史变更记录）。
+- **超大文件只做局部修改**：`src/views/ComponentComparison.vue`（8392 行）、`meta/core/yaml_loader.py`（4175 行）、`meta/api/bo_api.py`（3987 行）等不要整文件读，先用 Grep 拿行号，再按 `offset/limit` 读局部。`meta/services/import_export_service.py` 已拆为 87 行门面 + `meta/services/import_export/` 下 22 个 Mixin，改导出/导入能力请直接读对应 Mixin（方法映射见 `meta/services/INDEX.md`）。
+- **一次性脚本放 `scripts/`**：不要再把 `check_*.py` / `verify_*.py` / `_tmp_*.py` 丢进 `meta/` 包根目录（不会被 pytest 收集，也不会被任何代码引用）。
