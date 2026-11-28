@@ -36,7 +36,7 @@ fields:
     db_column: event_type
     required: true
     default: status_changed
-    description: created / status_changed / hold / release / legacy_execution
+    description: created / status_changed / hold / release / legacy_execution / measurement_reversed
   - id: from_status
     name: 迁移前状态
     type: string

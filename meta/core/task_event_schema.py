@@ -51,9 +51,11 @@ WORKLOG_TABLE = "task_worklogs"
 
 # 事件类型：created（进入 pending，非状态间迁移）/ status_changed（§7.2 迁移）/
 # hold、release（Q3 行级阻塞事件化，不改状态列）/
-# legacy_execution（Gen1 task_executions 历史行投影，账本统一 Phase 2b）
+# legacy_execution（Gen1 task_executions 历史行投影，账本统一 Phase 2b）/
+# measurement_reversed（报工实测冲销，Spec FR-005）
 EVENT_TYPES: Tuple[str, ...] = (
     "created", "status_changed", "hold", "release", "legacy_execution",
+    "measurement_reversed",
 )
 
 # WORKLOG 记录类型：迁移配对 / BO 调用 / Agent 工具调用 / 长任务心跳 / 人工备注（审核意见）
