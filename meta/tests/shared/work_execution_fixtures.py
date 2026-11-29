@@ -1209,12 +1209,12 @@ def set_location_class(conn, class_id=PUTAWAY_CLASS_ID, **values):
 
 
 def add_balance(conn, location_id, batch_id, qty=100.0, item_id=ITEM_ID,
-                org_id=ORG_ID):
+                org_id=ORG_ID, stock_status='unrestricted'):
     """在指定库位补一条库存余额（库位级混装比对的现有库存）。"""
     conn.execute(
         'INSERT INTO inventory_balances (org_id, location_id, item_id, '
-        'batch_id, qty_on_hand) VALUES (?, ?, ?, ?, ?)',
-        [org_id, location_id, item_id, batch_id, qty])
+        'batch_id, qty_on_hand, stock_status) VALUES (?, ?, ?, ?, ?, ?)',
+        [org_id, location_id, item_id, batch_id, qty, stock_status])
     conn.commit()
 
 

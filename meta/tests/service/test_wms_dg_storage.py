@@ -10,9 +10,12 @@ import json
 import pytest
 
 from meta.core.asset_rule_codes import (
-    LOC_MIX_FORBIDDEN, LOC_STORAGE_CONDITION_MISMATCH)
+    LOC_CAPACITY_EXCEEDED, LOC_DG_SEGREGATION_VIOLATION, LOC_MIX_FORBIDDEN,
+    LOC_STORAGE_CONDITION_MISMATCH, RULES)
 from meta.core.asset_rule_params import (
-    PARAM_WMS_DG_SEGREGATION_MODE, PARAM_WMS_STORAGE_CONDITION_MODE)
+    PARAM_WMS_DG_SEGREGATION_MODE, PARAM_WMS_LOCATION_CAPACITY_MODE,
+    PARAM_WMS_LOCATION_MIXING_MODE, PARAM_WMS_STORAGE_CONDITION_MODE)
+from meta.core.rule_keys import control_parameter_key
 from meta.services.inventory_guard_service import InventoryError
 from meta.services.work_execution_service import WorkExecutionService
 from meta.tests.inventory_test_doubles import ITEM_ID, MemDS
@@ -66,7 +69,7 @@ def test_dg_warn_traces_override_with_segregation_group():
     set_rule_parameter(conn, PARAM_WMS_DG_SEGREGATION_MODE, 'warn')
     result = _confirm(MemDS(conn))
     assert result['task_status'] == 'done'
-    rows = _traces(conn, LOC_MIX_FORBIDDEN)
+    rows = _traces(conn, LOC_DG_SEGREGATION_VIOLATION)
     assert len(rows) == 1
     assert rows[0][0] == 'override'
     assert rows[0][1] == 'location'
@@ -85,13 +88,13 @@ def test_dg_block_rejects_and_traces_block():
     set_rule_parameter(conn, PARAM_WMS_DG_SEGREGATION_MODE, 'block')
     with pytest.raises(InventoryError) as error:
         _confirm(MemDS(conn))
-    assert error.value.code == LOC_MIX_FORBIDDEN
-    rows = _traces(conn, LOC_MIX_FORBIDDEN)
+    assert error.value.code == LOC_DG_SEGREGATION_VIOLATION
+    rows = _traces(conn, LOC_DG_SEGREGATION_VIOLATION)
     assert len(rows) == 1 and rows[0][0] == 'block'
 
 
-def test_storage_condition_warn_traces_two_ids_only():
-    """4. 温区 warn：物料与库位温区不一致 → override，输入仅两个 id。"""
+def test_storage_condition_warn_traces_ids_without_ranges():
+    """4. 温区 warn：不一致 → override，无区间时输入仅两个 id。"""
     conn = build_dg_storage_db()
     _seed_conflicts(conn)
     set_rule_parameter(conn, PARAM_WMS_STORAGE_CONDITION_MODE, 'warn')
@@ -150,3 +153,52 @@ def test_unregistered_dg_and_blank_condition_skip():
     assert result['task_status'] == 'done'
     assert _traces(conn, LOC_MIX_FORBIDDEN) == []
     assert _traces(conn, LOC_STORAGE_CONDITION_MISMATCH) == []
+
+
+def test_dg_violation_binds_own_rule_key():
+    """8. DG 违规的 rule_key 指向 DG 参数，不得复用混装参数（SOT 契约）。"""
+    conn = build_dg_storage_db()
+    _seed_conflicts(conn)
+    set_rule_parameter(conn, PARAM_WMS_DG_SEGREGATION_MODE, 'warn')
+    _confirm(MemDS(conn))
+    row = conn.execute(
+        'SELECT rule_key, parameter_code FROM rule_traces '
+        'WHERE violation_code = ?',
+        [LOC_DG_SEGREGATION_VIOLATION]).fetchone()
+    assert row is not None
+    assert row[0] == control_parameter_key(PARAM_WMS_DG_SEGREGATION_MODE)
+    assert row[1] == PARAM_WMS_DG_SEGREGATION_MODE
+
+
+def test_storage_condition_trace_carries_temp_ranges():
+    """9. 温区轨迹携带两侧区间（判定仍按 ID 相等，区间仅作解释）。"""
+    conn = build_dg_storage_db()
+    add_balance(conn, TO_LOCATION_ID, batch_id=12, qty=5,
+                item_id=OTHER_ITEM_ID)
+    add_storage_condition(conn, 1, temp_min=2.0, temp_max=8.0)
+    add_storage_condition(conn, 2, temp_min=2.0, temp_max=8.0)
+    set_item_storage_condition(conn, 1)
+    set_location_class_storage_condition(conn, 2)
+    set_rule_parameter(conn, PARAM_WMS_STORAGE_CONDITION_MODE, 'warn')
+    _confirm(MemDS(conn))
+    rows = _traces(conn, LOC_STORAGE_CONDITION_MISMATCH)
+    assert len(rows) == 1
+    inputs = json.loads(rows[0][3])
+    assert inputs['item_temp_min'] == 2.0
+    assert inputs['item_temp_max'] == 8.0
+    assert inputs['location_temp_min'] == 2.0
+    assert inputs['location_temp_max'] == 8.0
+
+
+MODE_BINDINGS = (
+    (PARAM_WMS_LOCATION_MIXING_MODE, LOC_MIX_FORBIDDEN),
+    (PARAM_WMS_DG_SEGREGATION_MODE, LOC_DG_SEGREGATION_VIOLATION),
+    (PARAM_WMS_STORAGE_CONDITION_MODE, LOC_STORAGE_CONDITION_MISMATCH),
+    (PARAM_WMS_LOCATION_CAPACITY_MODE, LOC_CAPACITY_EXCEEDED),
+)
+
+
+def test_each_mode_param_binds_its_own_rule_key():
+    """10. 档位参数 ↔ 规则码一一绑定；复用会让 trace 指向错误参数。"""
+    for param, code in MODE_BINDINGS:
+        assert RULES[code]['rule_key'] == control_parameter_key(param)

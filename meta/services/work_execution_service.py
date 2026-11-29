@@ -31,15 +31,17 @@ from datetime import datetime
 from typing import Any, Dict, Iterable, List, Optional
 
 from meta.core.asset_rule_codes import (
-    LOC_CAPACITY_EXCEEDED, LOC_MIX_FORBIDDEN, LOC_STORAGE_CONDITION_MISMATCH,
-    PACK_MIXING_VIOLATION, RULES)
+    LOC_CAPACITY_EXCEEDED, LOC_DG_SEGREGATION_VIOLATION, LOC_MIX_FORBIDDEN,
+    LOC_STORAGE_CONDITION_MISMATCH, PACK_MIXING_VIOLATION, RULES)
 from meta.core.asset_rule_params import (
-    PARAM_WMS_DG_SEGREGATION_MODE, PARAM_WMS_LOCATION_CAPACITY_MODE,
-    PARAM_WMS_LOCATION_MIXING_MODE, PARAM_WMS_MIXING_TRACE_ENABLED,
-    PARAM_WMS_STORAGE_CONDITION_MODE, typed_default)
+    MODE_VALUES, PARAM_WMS_DG_SEGREGATION_MODE,
+    PARAM_WMS_LOCATION_CAPACITY_MODE, PARAM_WMS_LOCATION_MIXING_MODE,
+    PARAM_WMS_MIXING_TRACE_ENABLED, PARAM_WMS_STORAGE_CONDITION_MODE,
+    typed_default)
 from meta.core.coercion import is_blank, now_str
 from meta.core.container_rules import (
-    DG_SEGREGATION_DIMENSION, MIXING_DIMENSIONS, container_compatibility)
+    DG_SEGREGATION_DIMENSION, LOCATION_MIXING_DIMENSIONS, MIXING_DIMENSIONS,
+    container_compatibility)
 from meta.core.feature_flags import is_enabled
 from meta.core.parameter_reader import read_parameter
 from meta.core.repository_support import column_exists
@@ -72,14 +74,16 @@ SOURCE_TASK_EXCEPTION = 'task_exception'
 #: W7/W8：库位级守卫适用的入库类作业（上架/合位；拣货出库不参与）
 LOCATION_GUARD_KINDS = ('wms_putaway', 'wms_move', 'wms_replenish')
 #: 库位级混装维度 → (确认行/WT 字段, location_class 允许混装标志)
-#: 维度名只取 ``MIXING_DIMENSIONS`` 子集，不在本模块另立词表。
+#: 维度名取 ``MIXING_DIMENSIONS`` ∪ ``LOCATION_MIXING_DIMENSIONS``，
+#: 不在本模块另立词表。``stock_status`` 仅库位级可用（来自库存余额）。
 LOCATION_MIXING_FLAGS = (
     ('item_id', 'allow_mixed_item'),
     ('batch_id', 'allow_mixed_batch'),
     ('org_id', 'allow_mixed_org'),
+    ('stock_status', 'allow_mixed_status'),
 )
-#: 守卫模式三档；未知值按 off 处理（配置错误不得扩大拦截面）
-RULE_MODES = ('off', 'warn', 'block')
+#: 库位级守卫适用档位；取值域唯一真源在 ``asset_rule_params.MODE_VALUES``
+#: （未知值按 off 处理：配置错误不得扩大拦截面）。
 
 #: transaction_profile -> (出 leg 类型码, 入 leg 类型码)；None 表示不过账
 PROFILE_POSTING = {
@@ -644,15 +648,39 @@ class WorkExecutionService:
     # ------------------------------------------------------------------
     def _guard_location_rules(self, task: Dict[str, Any], wt: Dict[str, Any],
                               batch_qty: float) -> None:
-        """入库类作业的目标库位守卫；非入库类直接跳过（拣货出库不参与）。"""
+        """入库类作业的目标库位守卫；非入库类直接跳过（拣货出库不参与）。
+
+        档位先一次读完：四档全 off 时零业务查询（与逐守卫短路等价）。
+        非 off 时装配**一份** ``_location_context`` 供四个守卫共用，避免各
+        自写 SQL 造成重量/体积/数量口径漂移。
+        """
         if str(task.get('task_kind') or '') not in LOCATION_GUARD_KINDS:
             return
         location_id = wt.get('to_location_id')
         if _blank(location_id):
             return
-        self._check_location_mixing(task, wt, location_id)
-        self._check_dg_segregation(task, wt, location_id)
-        self._check_storage_condition(task, wt, location_id)
+        mixing_mode = self._rule_mode(
+            PARAM_WMS_LOCATION_MIXING_MODE, location_id)
+        dg_mode = self._rule_mode(PARAM_WMS_DG_SEGREGATION_MODE, location_id)
+        storage_mode = self._rule_mode(
+            PARAM_WMS_STORAGE_CONDITION_MODE, location_id)
+        capacity_mode = self._rule_mode(
+            PARAM_WMS_LOCATION_CAPACITY_MODE, location_id)
+        if 'off' == mixing_mode == dg_mode == storage_mode == capacity_mode:
+            return
+        context = self._location_context(
+            location_id,
+            need_flags=mixing_mode != 'off',
+            need_contents=mixing_mode != 'off' or dg_mode != 'off',
+            need_storage_condition=storage_mode != 'off',
+            need_limits=capacity_mode != 'off',
+            need_occupancy=capacity_mode != 'off')
+        self._check_location_mixing(
+            task, wt, location_id, mode=mixing_mode, context=context)
+        self._check_dg_segregation(
+            task, wt, location_id, mode=dg_mode, context=context)
+        self._check_storage_condition(
+            task, wt, location_id, mode=storage_mode, context=context)
         item_volume, volume_missing = self._item_volume(wt.get('item_id'))
         self._check_capacity(
             location_id,
@@ -661,7 +689,65 @@ class WorkExecutionService:
             uom_id=wt.get('uom_id'),
             add_volume=item_volume * float(batch_qty or 0),
             volume_missing=volume_missing,
-            allow_override=self._capacity_override_allowed(task, location_id))
+            allow_override=self._capacity_override_allowed(task, location_id),
+            mode=capacity_mode, context=context)
+
+    def _location_context(self, location_id: Any, *, need_flags: bool = False,
+                          need_contents: bool = False,
+                          need_storage_condition: bool = False,
+                          need_limits: bool = False,
+                          need_occupancy: bool = False) -> Dict[str, Any]:
+        """库位守卫的**唯一读取点**：一次装配只读快照，按需取键。
+
+        只读快照，不缓存跨事务、不落占用表；四个守卫拿同一份数据。
+        """
+        context: Dict[str, Any] = {}
+        if need_flags:
+            context['flags'] = self._location_mixing_flags(location_id)
+        if need_contents:
+            context['contents'] = self._location_contents(location_id)
+        if need_storage_condition:
+            context['storage_condition_id'] = \
+                self._location_storage_condition(location_id)
+        if need_limits:
+            context['limits'] = self._location_limits(location_id)
+        if need_occupancy:
+            context['occupancy'] = self._location_occupancy(location_id)
+        return context
+
+    def _location_contents(self, location_id: Any) -> List[Dict[str, Any]]:
+        """库位现有库存的维度快照（读时派生，SOT-36）。
+
+        行含 ``item_id/batch_id/org_id/stock_status``，并尽量附带
+        ``segregation_group``（``dangerous_goods``）与 ``storage_condition_id``
+        （``items``）；缺表 / 缺列时该键为 None，不报错。
+        """
+        if not self._table_exists('inventory_balances'):
+            return []
+        columns = ['b.item_id', 'b.batch_id', 'b.org_id', 'b.stock_status']
+        joins = ''
+        if self._table_exists('dangerous_goods'):
+            columns.append('dg.segregation_group AS segregation_group')
+            joins += ' LEFT JOIN dangerous_goods dg ON dg.item_id = b.item_id'
+        if self._table_exists('items') \
+                and self._column_exists('items', 'storage_condition_id'):
+            columns.append('i.storage_condition_id AS storage_condition_id')
+            joins += ' LEFT JOIN items i ON i.id = b.item_id'
+        rows = self.ds.query(
+            'SELECT %s FROM inventory_balances b%s '
+            'WHERE b.location_id = ? AND b.qty_on_hand <> 0'
+            % (', '.join(columns), joins), [location_id])
+        contents: List[Dict[str, Any]] = []
+        for row in rows:
+            content = dict(row)
+            # NULL 视为 unrestricted：历史行未写 stock_status 时不得误判混装
+            content['stock_status'] = \
+                content.get('stock_status') or 'unrestricted'
+            group = content.get('segregation_group')
+            content['segregation_group'] = (
+                None if _blank(group) else str(group).strip())
+            contents.append(content)
+        return contents
 
     def _rule_mode(self, code: str, location_id: Any) -> str:
         """读 off/warn/block；非 off 时再按库位组织解析一次（SOT-E33）。"""
@@ -678,7 +764,10 @@ class WorkExecutionService:
     @staticmethod
     def _normalize_mode(value: Any) -> str:
         text = str(value or 'off').strip().lower()
-        return text if text in RULE_MODES else 'off'
+        if text in MODE_VALUES:
+            return text
+        logger.warning('[work_execution] 非法规则档位 %r，按 off 处理', value)
+        return 'off'
 
     def _mixing_trace_enabled(self) -> bool:
         return bool(read_parameter(
@@ -686,16 +775,22 @@ class WorkExecutionService:
             typed_default(PARAM_WMS_MIXING_TRACE_ENABLED)))
 
     def _check_location_mixing(self, task: Dict[str, Any],
-                               wt: Dict[str, Any], location_id: Any) -> None:
+                               wt: Dict[str, Any], location_id: Any,
+                               *, mode: Optional[str] = None,
+                               context: Optional[Dict[str, Any]] = None) -> None:
         """W7：库位级混装（allow_mixed_*）冲突留痕 / 拦截。
 
-        维度只取 ``MIXING_DIMENSIONS`` 子集（SOT-25 共用词表）；与库位现有
-        库存逐维比较，缺失值按 ``container_compatibility`` 的不可比较语义处理。
+        维度取 ``MIXING_DIMENSIONS``（SOT-25 共用词表）∪
+        ``LOCATION_MIXING_DIMENSIONS``（``stock_status``）；与库位现有库存
+        逐维比较，缺失值按 ``container_compatibility`` 的不可比较语义处理。
         """
-        mode = self._rule_mode(PARAM_WMS_LOCATION_MIXING_MODE, location_id)
+        if mode is None:
+            mode = self._rule_mode(PARAM_WMS_LOCATION_MIXING_MODE, location_id)
         if mode == 'off':
             return
-        flags = self._location_mixing_flags(location_id)
+        flags = context.get('flags') if context is not None else None
+        if flags is None:
+            flags = self._location_mixing_flags(location_id)
         if not flags:
             return
         candidate = {
@@ -703,10 +798,11 @@ class WorkExecutionService:
             'batch_id': wt.get('batch_id'),
             'org_id': (self._resolve_org(wt.get('from_location_id'))
                        or self._resolve_org(location_id)),
+            'stock_status': wt.get('stock_status') or 'unrestricted',
         }
-        rows = self.ds.query(
-            'SELECT item_id, batch_id, org_id FROM inventory_balances '
-            'WHERE location_id = ? AND qty_on_hand <> 0', [location_id])
+        rows = context.get('contents') if context is not None else None
+        if rows is None:
+            rows = self._location_contents(location_id)
         conflicts: List[str] = []
         for dimension, flag in LOCATION_MIXING_FLAGS:
             if flags.get(flag):
@@ -730,39 +826,51 @@ class WorkExecutionService:
         if not self._table_exists('location_classes') \
                 or not self._column_exists('locations', 'location_class_id'):
             return {}
+        columns = ['lc.allow_mixed_item', 'lc.allow_mixed_batch',
+                   'lc.allow_mixed_org']
+        if self._column_exists('location_classes', 'allow_mixed_status'):
+            columns.append('lc.allow_mixed_status')
         rows = self.ds.query(
-            'SELECT lc.allow_mixed_item, lc.allow_mixed_batch, '
-            'lc.allow_mixed_org FROM locations l '
+            'SELECT %s FROM locations l '
             'JOIN location_classes lc ON lc.id = l.location_class_id '
-            'WHERE l.id = ?', [location_id])
+            'WHERE l.id = ?' % ', '.join(columns), [location_id])
         return rows[0] if rows else {}
 
     def _check_dg_segregation(self, task: Dict[str, Any], wt: Dict[str, Any],
-                              location_id: Any) -> None:
+                              location_id: Any, *,
+                              mode: Optional[str] = None,
+                              context: Optional[Dict[str, Any]] = None) -> None:
         """W10：危险品隔离组校验（MD-37）。
 
         候选隔离组来自物料 ``dangerous_goods``（派生维度，读时不落任务 / HU，
         SOT-36）；与库位现有库存的隔离组逐组比较，``container_compatibility``
         的 equal 语义即「不等即冲突」。物料未登记危险品时不做判定。
         """
-        mode = self._rule_mode(PARAM_WMS_DG_SEGREGATION_MODE, location_id)
+        if mode is None:
+            mode = self._rule_mode(PARAM_WMS_DG_SEGREGATION_MODE, location_id)
         if mode == 'off':
-            return
-        if not self._table_exists('dangerous_goods') \
-                or not self._table_exists('inventory_balances'):
             return
         candidate = self._item_segregation_group(wt.get('item_id'))
         if _blank(candidate):
             return
-        rows = self.ds.query(
-            'SELECT DISTINCT dg.segregation_group AS g '
-            'FROM inventory_balances b '
-            'JOIN dangerous_goods dg ON dg.item_id = b.item_id '
-            'WHERE b.location_id = ? AND b.qty_on_hand <> 0 '
-            'AND dg.segregation_group IS NOT NULL '
-            "AND TRIM(dg.segregation_group) <> ''", [location_id])
-        for row in rows:
-            existing = row.get('g')
+        if context is not None and 'contents' in context:
+            groups = sorted({
+                row.get('segregation_group')
+                for row in context['contents']
+                if not _blank(row.get('segregation_group'))})
+        else:
+            if not self._table_exists('dangerous_goods') \
+                    or not self._table_exists('inventory_balances'):
+                return
+            rows = self.ds.query(
+                'SELECT DISTINCT dg.segregation_group AS g '
+                'FROM inventory_balances b '
+                'JOIN dangerous_goods dg ON dg.item_id = b.item_id '
+                'WHERE b.location_id = ? AND b.qty_on_hand <> 0 '
+                'AND dg.segregation_group IS NOT NULL '
+                "AND TRIM(dg.segregation_group) <> ''", [location_id])
+            groups = [row.get('g') for row in rows]
+        for existing in groups:
             if not container_compatibility(
                     {'segregation_group': existing},
                     {'segregation_group': candidate},
@@ -774,24 +882,34 @@ class WorkExecutionService:
                 'existing_group': existing, 'candidate_group': candidate,
             }
             self._raise_or_trace(
-                code=LOC_MIX_FORBIDDEN, mode=mode, object_type='location',
-                object_id=location_id, payload=payload,
+                code=LOC_DG_SEGREGATION_VIOLATION, mode=mode,
+                object_type='location', object_id=location_id, payload=payload,
                 parameter_code=PARAM_WMS_DG_SEGREGATION_MODE,
                 trace_inputs=payload)
             return
 
     def _check_storage_condition(self, task: Dict[str, Any],
-                                 wt: Dict[str, Any], location_id: Any) -> None:
+                                 wt: Dict[str, Any], location_id: Any, *,
+                                 mode: Optional[str] = None,
+                                 context: Optional[Dict[str, Any]] = None
+                                 ) -> None:
         """W10：温区一致性校验（MD-38）。
 
         权威在物料侧 ``items.storage_condition_id``；目标库位取其分类
         ``location_classes.storage_condition_id``。任一为空不判定。
+        判定仍按 ID 相等（v1 明确的近似）；轨迹同时记录两侧
+        ``temp_min/temp_max``，便于事后识别「ID 不同但区间等价」的误报。
         """
-        mode = self._rule_mode(PARAM_WMS_STORAGE_CONDITION_MODE, location_id)
+        if mode is None:
+            mode = self._rule_mode(PARAM_WMS_STORAGE_CONDITION_MODE,
+                                   location_id)
         if mode == 'off':
             return
         item_sc = self._item_storage_condition(wt.get('item_id'))
-        location_sc = self._location_storage_condition(location_id)
+        if context is not None and 'storage_condition_id' in context:
+            location_sc = context['storage_condition_id']
+        else:
+            location_sc = self._location_storage_condition(location_id)
         if _blank(item_sc) or _blank(location_sc):
             return
         if str(item_sc) == str(location_sc):
@@ -802,14 +920,39 @@ class WorkExecutionService:
             'item_storage_condition_id': item_sc,
             'location_storage_condition_id': location_sc,
         }
+        trace_inputs = {
+            'item_storage_condition_id': item_sc,
+            'location_storage_condition_id': location_sc,
+        }
+        trace_inputs.update(
+            self._storage_condition_ranges(item_sc, location_sc))
         self._raise_or_trace(
             code=LOC_STORAGE_CONDITION_MISMATCH, mode=mode,
             object_type='location', object_id=location_id, payload=payload,
             parameter_code=PARAM_WMS_STORAGE_CONDITION_MODE,
-            trace_inputs={
-                'item_storage_condition_id': item_sc,
-                'location_storage_condition_id': location_sc,
-            })
+            trace_inputs=trace_inputs)
+
+    def _storage_condition_ranges(self, item_sc: Any,
+                                  location_sc: Any) -> Dict[str, Any]:
+        """温区区间（可选写入轨迹）；判定不消费，仅作解释依据。
+
+        区间缺失时不写键，保持既有轨迹精简（兼容历史断言）。
+        """
+        result: Dict[str, Any] = {}
+        if not self._table_exists('storage_conditions'):
+            return result
+        for prefix, sc_id in (('item', item_sc), ('location', location_sc)):
+            if _blank(sc_id):
+                continue
+            rows = self.ds.query(
+                'SELECT temp_min, temp_max FROM storage_conditions '
+                'WHERE id = ?', [sc_id])
+            if not rows:
+                continue
+            for name in ('temp_min', 'temp_max'):
+                if rows[0].get(name) is not None:
+                    result['%s_%s' % (prefix, name)] = rows[0][name]
+        return result
 
     def _item_segregation_group(self, item_id: Any) -> Optional[str]:
         """物料的危险品隔离组；未登记 / 空值返回 None。"""
@@ -850,7 +993,9 @@ class WorkExecutionService:
                         add_qty: float = 0.0, add_weight: float = 0.0,
                         uom_id: Any = None, add_volume: float = 0.0,
                         volume_missing: bool = False,
-                        allow_override: bool = False) -> None:
+                        allow_override: bool = False,
+                        mode: Optional[str] = None,
+                        context: Optional[Dict[str, Any]] = None) -> None:
         """W8/W8.1：库位容量校验（上限取 location_class.max_* / usable_volume）。
 
         占用按 SOT-27 / SOT-35 读时派生：HU 数 / 重量取 ``handling_units``
@@ -861,13 +1006,19 @@ class WorkExecutionService:
         """
         if _blank(location_id):
             return
-        mode = self._rule_mode(PARAM_WMS_LOCATION_CAPACITY_MODE, location_id)
+        if mode is None:
+            mode = self._rule_mode(PARAM_WMS_LOCATION_CAPACITY_MODE,
+                                   location_id)
         if mode == 'off':
             return
-        limits = self._location_limits(location_id)
+        limits = context.get('limits') if context is not None else None
+        if limits is None:
+            limits = self._location_limits(location_id)
         if not limits:
             return
-        occupancy = self._location_occupancy(location_id)
+        occupancy = context.get('occupancy') if context is not None else None
+        if occupancy is None:
+            occupancy = self._location_occupancy(location_id)
         add_qty_converted = self._convert_qty(
             add_qty, uom_id, limits.get('max_qty_uom_id'))
         checks = (

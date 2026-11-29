@@ -22,8 +22,8 @@ from meta.core.asset_rule_codes import (
     TM_APPOINTMENT_TIME_INVALID, TM_APPOINTMENT_WINDOW_CONFLICT,
 )
 from meta.core.asset_rule_params import (
-    PARAM_TM_APPOINTMENT_CONFLICT_MODE, PARAM_TM_APPOINTMENT_WINDOW_MINUTES,
-    typed_default,
+    MODE_VALUES, PARAM_TM_APPOINTMENT_CONFLICT_MODE,
+    PARAM_TM_APPOINTMENT_WINDOW_MINUTES, typed_default,
 )
 from meta.core.parameter_reader import read_parameter
 from meta.core.rule_trace import trace_code
@@ -76,7 +76,7 @@ def _mode_for(ds: Any, dims: Dict[str, Any]) -> str:
         ds, PARAM_TM_APPOINTMENT_CONFLICT_MODE,
         typed_default(PARAM_TM_APPOINTMENT_CONFLICT_MODE), dims=dims)
     mode = str(raw or '').strip().lower()
-    if mode in ('off', 'warn', 'block'):
+    if mode in MODE_VALUES:
         return mode
     logger.warning('[transport_appointment] 冲突模式非法值 %r，按 off 处理', raw)
     return 'off'

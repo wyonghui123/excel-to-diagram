@@ -611,6 +611,34 @@ def test_location_mixing_allows_configured_dimension():
     assert _rule_traces(conn, LOC_MIX_FORBIDDEN) == []
 
 
+def test_location_mixing_stock_status_dimension():
+    """W7：allow_mixed_status 真实生效；置 1 后同库位不同状态可合位。"""
+    conn = build_putaway_db()
+    set_location_class(conn, PUTAWAY_CLASS_ID, allow_mixed_item=1,
+                       allow_mixed_batch=1, allow_mixed_org=1,
+                       allow_mixed_status=0)
+    add_balance(conn, TO_LOCATION_ID, batch_id=12, qty=5,
+                stock_status='inspection')
+    set_rule_parameter(conn, PARAM_WMS_LOCATION_MIXING_MODE, 'block')
+    set_rule_parameter(conn, PARAM_WMS_MIXING_TRACE_ENABLED, 'true')
+    with pytest.raises(InventoryError) as error:
+        _confirm_putaway(MemDS(conn))
+    assert error.value.code == LOC_MIX_FORBIDDEN
+    payload = json.loads(_rule_traces(conn, LOC_MIX_FORBIDDEN)[0][3])
+    assert payload['conflict_dimensions'] == ['stock_status']
+
+    allowed = build_putaway_db()
+    set_location_class(allowed, PUTAWAY_CLASS_ID, allow_mixed_item=1,
+                       allow_mixed_batch=1, allow_mixed_org=1,
+                       allow_mixed_status=1)
+    add_balance(allowed, TO_LOCATION_ID, batch_id=12, qty=5,
+                stock_status='inspection')
+    set_rule_parameter(allowed, PARAM_WMS_LOCATION_MIXING_MODE, 'block')
+    result = _confirm_putaway(MemDS(allowed))
+    assert result['task_status'] == 'done'
+    assert _rule_traces(allowed, LOC_MIX_FORBIDDEN) == []
+
+
 def test_capacity_hu_count_occupancy_derived_from_handling_units():
     """SOT-27：HU 数占用取 handling_units（排除 shipped），不新建占用列。"""
     conn = build_putaway_db()

@@ -7,7 +7,10 @@
   - ``work_execution_service`` 的分箱分组（W6）
 
 词表准入：字段必须真实存在于**确认行或 HU** 上；新增维度必须与数据来源
-同一次改动登记。当前只收 ``item_id`` / ``batch_id`` / ``org_id``。
+同一次改动登记。``MIXING_DIMENSIONS`` 只收 ``item_id`` / ``batch_id`` /
+``org_id``（``pack_spec.mixing_constraint`` 的合法取值）。库位级守卫另有
+``LOCATION_MIXING_DIMENSIONS``（``stock_status`` 取自 ``inventory_balances``，
+确认行上没有，故不并入 pack_spec 词表）。
 """
 from __future__ import annotations
 
@@ -21,8 +24,13 @@ MIXING_DIMENSIONS = frozenset({'item_id', 'batch_id', 'org_id'})
 DG_SEGREGATION_DIMENSION = 'segregation_group'
 DERIVED_MIXING_DIMENSIONS = frozenset({DG_SEGREGATION_DIMENSION})
 
-#: 判定原语接受的完整维度词表 = 直取维度 ∪ 派生维度。
-_ALLOWED_DIMENSIONS = MIXING_DIMENSIONS | DERIVED_MIXING_DIMENSIONS
+#: 库位级混装的**额外**维度：值只存在于库存余额（``inventory_balances``），
+#: 确认行 / HU 上没有，因此不进入 ``MIXING_DIMENSIONS`` 的 pack_spec 词表。
+LOCATION_MIXING_DIMENSIONS = frozenset({'stock_status'})
+
+#: 判定原语接受的完整维度词表 = 直取维度 ∪ 派生维度 ∪ 库位级维度。
+_ALLOWED_DIMENSIONS = (MIXING_DIMENSIONS | DERIVED_MIXING_DIMENSIONS
+                       | LOCATION_MIXING_DIMENSIONS)
 
 #: 维度比较模式。
 #:   equal    —— 值必须相同（默认：同一容器内同维度值一致才可合并）
@@ -44,7 +52,8 @@ def container_compatibility(
     Args:
         existing: 容器内已有内容（维度 → 值）。
         candidate: 待放入内容（维度 → 值）。
-        dimensions: 参与比较的维度名，必须是 ``MIXING_DIMENSIONS`` 的子集。
+        dimensions: 参与比较的维度名，必须是 ``_ALLOWED_DIMENSIONS`` 的子集
+            （``pack_spec`` 只能用 ``MIXING_DIMENSIONS``）。
         incompatibility: 可选模式覆盖 ``{维度: 'equal'|'distinct'}``；
             默认 ``equal``（值不同即冲突）。``distinct`` 用于互斥场景。
 
@@ -98,6 +107,7 @@ def container_compatibility(
 
 __all__ = [
     'MIXING_DIMENSIONS',
+    'LOCATION_MIXING_DIMENSIONS',
     'DERIVED_MIXING_DIMENSIONS',
     'DG_SEGREGATION_DIMENSION',
     'container_compatibility',

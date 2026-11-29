@@ -37,6 +37,7 @@ from meta.core.asset_rule_params import (
     PARAM_TM_REBID_MAX_ATTEMPTS,
     PARAM_TM_SEAL_REQUIRED,
     PARAM_TM_SHIP_OVER_TOLERANCE_PCT,
+    PARAM_WMS_DG_SEGREGATION_MODE,
     PARAM_WMS_LOCATION_CAPACITY_MODE,
     PARAM_WMS_LOCATION_MIXING_MODE,
     PARAM_WMS_MIXING_TRACE_ENABLED,
@@ -166,6 +167,9 @@ LOC_CAPACITY_EXCEEDED = 'LOC_CAPACITY_EXCEEDED'
 PACK_MIXING_VIOLATION = 'PACK_MIXING_VIOLATION'
 #: 物料存储条件与目标库位温区不一致（W10，SOT-29 物料温区为权威）
 LOC_STORAGE_CONDITION_MISMATCH = 'LOC_STORAGE_CONDITION_MISMATCH'
+#: 危险品隔离组冲突（W10 补口）：与混装共用判定原语，但规则码与参数必须
+#: 各自绑定，否则 trace 的 rule_key 会指向混装参数，审计聚合串味。
+LOC_DG_SEGREGATION_VIOLATION = 'LOC_DG_SEGREGATION_VIOLATION'
 
 #: code -> {rule_key, severity, message}
 RULES = {
@@ -426,13 +430,16 @@ RULES = {
         'message': '库位混装约束不允许该物料/批次/组织合位'},
     LOC_CAPACITY_EXCEEDED: {
         'rule_key': control_parameter_key(PARAM_WMS_LOCATION_CAPACITY_MODE),
-        'severity': 'warn', 'message': '库位容量超限（HU 数/数量/重量）'},
+        'severity': 'warn', 'message': '库位容量超限（HU 数/数量/重量/体积）'},
     PACK_MIXING_VIOLATION: {
         'rule_key': control_parameter_key(PARAM_WMS_MIXING_TRACE_ENABLED),
         'severity': 'warn', 'message': '容器混装约束命中，按维度值拆箱'},
     LOC_STORAGE_CONDITION_MISMATCH: {
         'rule_key': control_parameter_key(PARAM_WMS_STORAGE_CONDITION_MODE),
         'severity': 'warn', 'message': '物料存储条件与目标库位温区不一致'},
+    LOC_DG_SEGREGATION_VIOLATION: {
+        'rule_key': control_parameter_key(PARAM_WMS_DG_SEGREGATION_MODE),
+        'severity': 'warn', 'message': '危险品隔离组冲突，禁止同库位合放'},
 }
 
 # ---- 案例服务校验码（错误响应码，非规则判定；仅收口字面量） ----

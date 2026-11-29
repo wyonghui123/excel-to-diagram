@@ -6,6 +6,9 @@
 （否则只吃代码默认值，用户无法在配置界面调整）。
 """
 
+#: 规则档位取值域：所有 ``*_mode`` 参数共用，服务层禁止再写字面量。
+MODE_VALUES = ('off', 'warn', 'block')
+
 PARAM_RELEASE_MIN_OPERATIONS = 'asset.release.min_operations'
 PARAM_ALLOW_PERMIT_BYPASS = 'asset.release.allow_permit_bypass'
 PARAM_REQUIRE_SPARE_RESERVATION = 'asset.release.require_spare_reservation'

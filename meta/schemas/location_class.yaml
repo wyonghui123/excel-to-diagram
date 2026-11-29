@@ -267,7 +267,7 @@ fields:
     db_column: prevent_multiple_owners
     required: true
     default: false
-    description: 禁止同一库位存在多个货主
+    description: 禁止同一库位存在多个货主（守卫暂未接入货主维度；多货主隔离请用 allow_mixed_org）
     semantics:
       meaning: 是否禁止多货主同置
     ui:
