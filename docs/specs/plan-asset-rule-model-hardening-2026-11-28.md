@@ -862,6 +862,14 @@ numbering:
 
 **边界（§12.3）**：舍入属「计算」、容差属「拦截」，两者参数不共用；容差以 `vi_tax_tolerance_abs` 为唯一真源，trace 记录实际生效值。
 
+**实现层门禁（P1，已落地 2026-11-29）**：`test_service_style_guard.py::test_no_new_amount_precision_constant`
+递归扫描 `meta/core` + `meta/services`，禁止用数字字面量定义
+`DEFAULT_DECIMALS` / `_DEFAULT_DECIMALS` / `DEFAULT_AMOUNT_DECIMALS` / `MAX_AMOUNT_DECIMALS`：
+白名单仅 `meta/core/rounding.py`，存量 4 文件（`amount_trace_service` / `customer_invoice/constants` /
+`sales_order_guard_service` / `sales_order_amount_service`）登记为基线（只减不增）。
+`quantize` 暂不入守卫（实测 28 处、`allocation_service` 自身占 10 处且必须保留），
+留待 §11.3 表格里 `_round` 迁移完成后按「金额类文件清单」再收敛。
+
 ### 11.4 N4 分期/排程（P1）
 
 - 现状 5 处：billing_plan（均分 / 按日比例 / add_months + lead_days）、payment_term_schedule（月末 / cutoff / 固定日 / offset）、customer_invoice.schedule_mixin（按比例分摊吸尾差）、VI schedule、PO guard 排程行。
@@ -874,6 +882,11 @@ numbering:
   日历推进（夹月末、lead_days）差异过大，保留各域实现；出现第 3 个相同日历规则再抽。
 - 迁移：billing_plan 与 customer_invoice.schedule_mixin 先行（尾差算法最接近）；payment_term 的日历部分不动。
 - 验收：Σ 分配 == total（含负数、零、0.01 尾差）；与现有用例逐行一致。
+- **实现层门禁（P1，已落地 2026-11-29）**：`test_split_amount_only_in_allocation_service`
+  禁止在 `meta/services/allocation_service.py` 之外定义 `split_amount`（当前存量 0 处，基线为空）。
+  N4 落地时若按 §11.4 把 `plan/plan_floor` 上移 `meta/core/allocation.py` 或新增
+  `meta/core/schedule_plan.py` 薄封装，需同步把这两个路径加入 `_SPLIT_AMOUNT_ALLOW`，
+  而不是放宽守卫。
 
 ### 11.5 N5 守卫骨架（P1）
 
@@ -1065,8 +1078,11 @@ numbering:
 | T6 | `get_numbering_map()` 标记为辅助索引，禁止新增调用方 | `meta/services/document_number_service.py` | 无新增引用 | 已实施 |
 | T7 | 库存过账取号第二套实现收敛（C7）：委托适配器，删本地 `_DATE_FMT` / token 正则 / 建表 SQL | `meta/services/inventory_posting_service.py` | 过账号格式不变；回滚不占号；`test_inventory_posting` 全绿 | 已实施 |
 | T8 | 门禁落地：CI 增加 `--numbering`；风格守卫新增「禁直写 `_sequences`」「禁自建 token 正则」两条 | `.github/workflows/lint.yml`、`meta/tests/service/test_service_style_guard.py` | 负例可命中；CI 绿 | 已实施 |
+| T9 | 金额 / 分摊实现层门禁：递归扫描 `core + services`，禁复制精度常量（白名单 rounding.py，存量 4 文件基线）、禁 `allocation_service` 外定义 `split_amount` | `meta/tests/service/test_service_style_guard.py` | 负例命中；存量零新增 | 已实施 |
 
 **本轮验证**：`test_number_sequence.py` + `test_work_order_permit.py` + `test_service_style_guard.py` = 50 passed；`test_inventory_count_service` / `test_inventory_adjustment_service` / `test_inventory_reservation_service` / `test_inventory_posting` = 100 passed。
+
+**T9 验证（2026-11-29）**：`test_service_style_guard.py` = 6 passed（新增 2 例）；负例自检 10/10 符合预期（4 种精度常量名命中、`= SOME_CONST` 与非目标名不命中、函数内局部定义仍命中；`def split_amount` 与类内 `async def split_amount` 命中、`def plan` 不命中）；`rounding.py` 白名单生效；`ruff --select E9,F` 通过。
 
 **T7/T8 验证（2026-11-29）**：`test_service_style_guard.py` + `test_inventory_posting.py` = 27 passed；守卫负例自检 5/5 符合预期（裸写 / `% _SEQUENCES_TABLE` 写命中，只读 SELECT 与普通正则不命中）；`ruff --select E9,F` 通过。
 

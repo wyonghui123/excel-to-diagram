@@ -30,6 +30,17 @@
    —— 不允许在服务层自建 ``{DATE:}`` / ``{SEQ:}`` 正则解析；
    令牌词法与日期格式的唯一实现在 ``number_sequence_engine``。
 
+5. ``test_no_new_amount_precision_constant``
+   —— 金额精度常量（``DEFAULT_DECIMALS`` / ``_DEFAULT_DECIMALS`` /
+   ``DEFAULT_AMOUNT_DECIMALS`` / ``MAX_AMOUNT_DECIMALS``）只允许在
+   ``meta/core/rounding.py`` 定义；服务层应 ``from ...rounding import``，
+   不得再复制一份数字字面量（精度口径漂移的根源）。
+
+6. ``test_split_amount_only_in_allocation_service``
+   —— 金额分摊实现只允许在 ``meta/services/allocation_service.py``；
+   其他模块需分摊时调用 ``allocation_service.plan`` / ``plan_floor``，
+   禁止自写 ``def split_amount(...)``（尾差 / 舍入规则会各写一套）。
+
 维护
 ----
 - 减少裸写后无需改基线（只校验“不超过”）。
@@ -55,6 +66,8 @@ _CORE_DIR = os.path.join(
     os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
     'core',
 )
+_REPO_DIR = os.path.dirname(
+    os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
 # 取号状态表 _sequences 的唯一写入口（引擎 / 模板引擎）
 _SEQUENCE_WRITE_ALLOW = {
@@ -65,6 +78,31 @@ _SEQUENCE_WRITE_ALLOW = {
 _SEQUENCE_TOKEN_ALLOW = {
     'key_template_engine.py',
     'number_sequence_engine.py',
+}
+
+# 金额精度常量的唯一真源（其余文件应 import，不得复制字面量）
+_AMOUNT_PRECISION_ALLOW = {
+    'meta/core/rounding.py',
+}
+# 存量复制（引入守卫时快照 2026-11-29）：只允许持平，新增文件默认 0
+_AMOUNT_PRECISION_BASELINE = {
+    'meta/services/amount_trace_service.py',
+    'meta/services/customer_invoice/constants.py',
+    'meta/services/sales_order_guard_service.py',
+    'meta/services/sales_order_amount_service.py',
+}
+
+# 金额分摊的唯一实现位置
+_SPLIT_AMOUNT_ALLOW = {
+    'meta/services/allocation_service.py',
+}
+
+# 金额精度常量名（含历史私有别名）
+_AMOUNT_PRECISION_NAMES = {
+    'DEFAULT_DECIMALS',
+    '_DEFAULT_DECIMALS',
+    'DEFAULT_AMOUNT_DECIMALS',
+    'MAX_AMOUNT_DECIMALS',
 }
 
 # 存量裸写基线：{文件名: 允许的最大 .execute 字面量写次数}
@@ -231,6 +269,55 @@ def _production_files():
                 yield name, os.path.join(directory, name)
 
 
+def _walk_production_files():
+    """递归遍历 meta/core + meta/services（跳过 tests / __pycache__）。
+
+    产出 ``(相对仓库路径, 绝对路径)``；相对路径统一用 ``/`` 分隔，
+    便于基线按模块路径（含子包）登记。
+    """
+    for root_dir in (_CORE_DIR, _SERVICES_DIR):
+        for current, dirs, files in os.walk(root_dir):
+            dirs[:] = sorted(d for d in dirs if d not in ('tests', '__pycache__'))
+            for name in sorted(files):
+                if not name.endswith('.py'):
+                    continue
+                path = os.path.join(current, name)
+                rel = os.path.relpath(path, _REPO_DIR).replace(os.sep, '/')
+                yield rel, path
+
+
+def _is_number_constant(node):
+    return isinstance(node, ast.Constant) \
+        and isinstance(node.value, (int, float)) \
+        and not isinstance(node.value, bool)
+
+
+def _defines_amount_precision_constant(tree):
+    """是否用数字字面量重新定义了金额精度常量（应 import rounding）。"""
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Assign) and _is_number_constant(node.value):
+            for target in node.targets:
+                if isinstance(target, ast.Name) \
+                        and target.id in _AMOUNT_PRECISION_NAMES:
+                    return True
+        elif isinstance(node, ast.AnnAssign) \
+                and node.value is not None and _is_number_constant(node.value):
+            target = node.target
+            if isinstance(target, ast.Name) \
+                    and target.id in _AMOUNT_PRECISION_NAMES:
+                return True
+    return False
+
+
+def _defines_split_amount(tree):
+    """是否自定义 ``split_amount`` 分摊实现（应委托 allocation_service）。"""
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) \
+                and node.name == 'split_amount':
+            return True
+    return False
+
+
 def _writes_sequence_state(tree):
     """``.execute`` 调用同时出现 _sequences 表与写关键字。"""
     for node in ast.walk(tree):
@@ -314,6 +401,43 @@ def test_sequence_state_written_only_by_engine():
     assert not offenders, (
         '检测到绕过取号引擎直写 _sequences（会漏租户前缀 / 并发自增口径），'
         '请改用 NumberSequenceEngine.allocate(...) / allocate_in_transaction(...)。'
+        '违规文件：%s' % ', '.join(sorted(offenders))
+    )
+
+
+def test_no_new_amount_precision_constant():
+    """金额精度常量只允许在 rounding.py 定义；存量复制不得超过基线。"""
+    offenders = []
+    for rel, path in _walk_production_files():
+        if rel in _AMOUNT_PRECISION_ALLOW or rel in _AMOUNT_PRECISION_BASELINE:
+            continue
+        tree = _tree(rel, path)
+        if tree is None:
+            continue
+        if _defines_amount_precision_constant(tree):
+            offenders.append(rel)
+    assert not offenders, (
+        '检测到复制金额精度常量（DEFAULT_DECIMALS / DEFAULT_AMOUNT_DECIMALS / '
+        'MAX_AMOUNT_DECIMALS），请改为 from meta.core.rounding import ...；'
+        '确需保留存量副本时登记 _AMOUNT_PRECISION_BASELINE。违规文件：%s'
+        % ', '.join(sorted(offenders))
+    )
+
+
+def test_split_amount_only_in_allocation_service():
+    """分摊实现只允许在 allocation_service；其他模块须调用 plan / plan_floor。"""
+    offenders = []
+    for rel, path in _walk_production_files():
+        if rel in _SPLIT_AMOUNT_ALLOW:
+            continue
+        tree = _tree(rel, path)
+        if tree is None:
+            continue
+        if _defines_split_amount(tree):
+            offenders.append(rel)
+    assert not offenders, (
+        '检测到自定义 split_amount 分摊实现，请改用 '
+        'allocation_service.plan(...) / plan_floor(...)（尾差与舍入口径统一）。'
         '违规文件：%s' % ', '.join(sorted(offenders))
     )
 
