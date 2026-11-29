@@ -1,10 +1,11 @@
 # 待开票台账（Supplier Uninvoiced Ledger）实施方案 v2 — 单一事实审视版
 
 - 日期：2026-11-29
-- 状态：M0、M1、M2、M2.5、M3 已实现（M0 `f8c639fd` / M1 见 §7.3 / M2 见 §7.4 / M2.5 见 §7.5 / M3 见 §7.6，2026-11-30）；M4–M5 待做
+- 状态：M0、M1、M2、M2.5、M3 已实现（M0 `f8c639fd` / M1 见 §7.3 / M2 见 §7.4 / M2.5 见 §7.5 / M3 见 §7.6，2026-11-30）；M4 口径已细化（§13.7，待实现）；M5 待做
 - 变更（v2 → v2.1，2026-11-29）：新增 §12 头部产品对标与细化（P0 = M2.5 / P1 并入 M3 / P2 不排期），补 F14–F15 单一事实、验收 6–7、`OQ-9`/`OQ-10` 及建议默认值；不改任何已实现契约
 - 变更（v2.1 → v2.2，2026-11-29）：新增 §13 单一事实审视（修正 4 处重复 owner）、§14 元数据模型驱动审视（`as_of`/分桶/`dicts` 对齐 `inventory_aging` 先例，M3 先声明后迁移）；M2.5 定为零迁移
 - 变更（v2.2 → v2.3，2026-11-30）：PM 采纳 §12.4 全部建议默认值，`OQ-6` / `OQ-9` / `OQ-10` / `OQ-11` 关闭；M3 启动，按 §13.4 落地（2 处迁移，不新增容差 owner / 不建队列表 / 不新增状态）
+- 变更（v2.3 → v2.4，2026-11-30）：M4 口径细化（§13.7）——`V-2` B5 确定不纳入、`V-7` 不计提、`V-10` B3 改发货日、B3 开票动作打通；新增 `V-11`（B3 基数仍是计划量）；不改已实现契约
 - 变更（v1 → v2）：
   1. 匹配模式下沉：新增 `vendor_accounts.invoice_match_mode`（供应商级默认），解析链收敛到唯一入口。
   2. 台账改「三桶」：暂估只认收货事实，订单口径只做催票提醒。
@@ -131,17 +132,17 @@ v272 即有此隐患，本次以子查询固化。）
 `receipt_lines`，对委外锚点**恒返回 0**，说明委外走一次性校验（R-OS-17），不是余量模型。
 
 ⇒ 若把 B5 并入视图，`_open_qty()` 会从 0 变成非零，**改变匹配/写边行为**。
-故 M0–M2 排除 B5；待 `V-2`（委外实际校验语义）确认后单列一期。
+故 M0–M2 排除 B5；`V-2` 已于 2026-11-30 确认**不纳入**（§13.7），B5 不排期。
 
 ### 2.5 暂估兼容列（M5 预留，本期出列不建业务）
 
 | 列 | B1 `po` | B2 `receipt` | B3 `shipment` | B4 `consignment` |
 |---|---|---|---|---|
-| `valuation_price` | `purchase_order_lines.unit_price` | 同 B1（`receipt_lines` 无价格列，经 `order_line_id` 取）| 同 B1（待 M4 复核）| `consignment_consumption_lines.unit_price` |
+| `valuation_price` | `purchase_order_lines.unit_price` | 同 B1（`receipt_lines` 无价格列，经 `order_line_id` 取）| 同 B1（M4 复核：不新增取价来源）| `consignment_consumption_lines.unit_price` |
 | `price_source` | `po` | `po` | `po` | 消耗行自带 `price_source` |
 | `currency_code` / `exchange_rate` | PO 头 `currency_id` / `exchange_rate` | 同 B1 | 同 B1 | 寄售结算或 PO 头（取不到按本位币，`V-9`）|
-| `posting_date` | NULL | `receipts.receipt_date` | NULL（待 `V-7`）| `consignment_consumptions.consumption_date` |
-| `accrual_eligible` | 0 | 1 | 0（待 `V-7`）| 1 |
+| `posting_date` | NULL | `receipts.receipt_date` | `date(COALESCE(shipped_at, planned_date))`（M4 / V-10）| `consignment_consumptions.consumption_date` |
+| `accrual_eligible` | 0 | 1 | 0（V-7 已决）| 1 |
 
 口径 3 条：
 
@@ -325,7 +326,7 @@ owner = `SupplierUninvoicedService.detect_mode_drift()`（唯一）。
 | 取数服务 | `meta/services/supplier_uninvoiced_service.py`：SQL 只下推可下推条件（org / 供应商 / 日期 / basis / 金额 / 关键词），行级 `classify_bucket()` 后过滤 + 切片分页；`totals` 按 `(basis, bucket, currency_code)` 分组，**不提供跨组合计** |
 | 定制 API | `meta/api/supplier_uninvoiced_api.py`：`GET /api/supplier_uninvoiced/list`、`GET /api/supplier_uninvoiced/mode-drift`；`require_permission('supplier_uninvoiced:read')`；响应 `{items,total,page,page_size,totals,mode_summary}` |
 | 双注册 | `meta/core/app_builder.py` 与 `meta/server.py:create_app` **同址** `register_blueprint`（生产入口是显式注册，缺 server.py 会 404） |
-| 日期口径（补 V-10） | 过滤取 `date(COALESCE(posting_date, promised_date))`：B2 用收货日、B4 用消耗日、B1 用承诺日；**B3（发货行）两列皆空 ⇒ 带日期过滤时不出现**（M1 取舍，B3 语义待 M4 / V-2 复核）|
+| 日期口径（补 V-10） | 过滤取 `date(COALESCE(posting_date, promised_date))`：B2 用收货日、B4 用消耗日、B1 用承诺日；**B3 由 M4 补为发货日**（`date(COALESCE(shipped_at, planned_date))`，§13.7），`promised_date` 仍 NULL |
 | 激活口径 | 行不复制 specificity：无供应商锚点的行以哨兵 `0` 走 `_resolve_match_modes` 取组织默认；非激活 basis 行默认剔除，`include_inactive=1` 仅诊断可见（`is_active_basis` 标记）|
 | 菜单/权限 | `v407__supplier_uninvoiced_ledger_menu.py`：权限码 `supplier_uninvoiced:read` + custom_page 菜单 `supplier-uninvoiced-ledger`（`/purchase/supplier-uninvoiced-ledger`）+ admin 授权 + `menu_permissions` 同步；菜单为 migration-owned，已登记 `MIGRATION_OWNED_MENUS` |
 | 前端 | `src/services/supplierUninvoicedService.js`；`src/views/Purchase/SupplierUninvoicedLedger.vue`（三桶分区 + 组合合计 + 缺估价提示 + 负余量「不计提应付」+ 诊断开关）；静态路由登记 `src/router/modules/business.js` 与 `dynamicRoutes.js` 两个 Set（eslint 0 error）|
@@ -345,7 +346,7 @@ owner = `SupplierUninvoicedService.detect_mode_drift()`（唯一）。
 | 金额 | 统一 `VendorInvoiceAmountService.preview_line_values`，返回 `net_amount / tax_amount / gross_amount / tax_rate_percent`；不复制计价逻辑 |
 | 建单 | 委派既有 `VendorInvoiceMatchService._insert_header/_insert_lines`（`negate=False, match_status=unmatched, link_original=False`）；头部 `status=draft`、`match_pricing_mode=manual`、`match_mode=视图值`；锚点落列按 `line_source_policy.invoice` |
 | 幂等 / OQ-8 | 不写回源单；草稿不落消耗边 ⇒ `open_qty` 不变，过账写 `ap_match` 消耗边后才下降（测试取证） |
-| B3 发货行 | `line_source_policy.invoice` 暂无 `shipment_line`，本动作返回 `anchor_unsupported`（暂不支持），待 `V-7` / M4 复核；前端该行显示「发货行待 V-7」 |
+| B3 发货行 | `line_source_policy.invoice` 暂无 `shipment_line`，M2 返回 `anchor_unsupported`；**M4 已细化打通**（`SOURCE_SPECS` + `line_source_policy.invoice` 增来源，§13.7），前端提示改为「按发运量开票（计划量口径）」 |
 | 前端 | `src/views/Purchase/SupplierUninvoicedLedger.vue`：行内「开票」→ 预填对话框（`dry_run` 取可开票量/单价/金额/提示，可改数量·单价·日期·供应商发票号），保存草稿后刷新列表；`src/services/supplierUninvoicedService.js` 补动作端点说明（调用走 `useBoAction`）|
 | 新增测试 | 12 passed：`dry_run` 预填 / 建单头行金额与状态 / 订单计划锚点 / 草稿不占量→过账后下降 / 超量 / `qty=0` / 手工单价 `price_source=manual` / 缺单价 / 发货行不支持 / 未知锚点 / 注册元数据 / handler 信封 |
 | 回归 | 79 passed：`test_supplier_uninvoiced_service`、`test_supplier_uninvoiced_api`、`test_supplier_uninvoiced_view`、`test_supplier_uninvoiced_ledger_menu`、`test_vendor_invoice_match`、`test_vendor_invoice_match_gaps` |
@@ -399,7 +400,7 @@ owner = `SupplierUninvoicedService.detect_mode_drift()`（唯一）。
 | 回归 | 既有 `test_vendor_invoice_match_*.py` / `test_consignment_settlement_match.py` / `test_subcontract_settlement_invoice.py` | `_open_qty` 改读视图后**全部绿**（关键证据）|
 | 模式 | `meta/tests/service/test_match_mode_resolution.py` | 快照 > 供应商 > 参数 > 默认；批量版与单个版一致 |
 | API | `meta/tests/api/test_supplier_uninvoiced_api.py` | 必填筛选缺失报错；分页；权限码 |
-| 动作 | `meta/tests/service/test_supplier_uninvoiced_actions.py` | `dry_run` 预填；锚点建草稿；超量/缺价拒绝；草稿不占量、过账后下降；发货行暂不支持 |
+| 动作 | `meta/tests/service/test_supplier_uninvoiced_actions.py` | `dry_run` 预填；锚点建草稿；超量/缺价拒绝；草稿不占量、过账后下降；发货行 M4 起支持（§13.7）|
 
 **验收 5 条**
 
@@ -410,6 +411,9 @@ owner = `SupplierUninvoicedService.detect_mode_drift()`（唯一）。
 5. `SUM(open_amount) WHERE accrual_eligible=1` 按 (supplier, currency) 可算且与逐行手算一致（本期只验视图侧可算性，不建计提批次）。
 6. `as_of` 与账龄：给定 `as_of=T`，行集与 `date_to=T` 完全一致（同一 `COALESCE(posting_date, promised_date)` 口径，不引入第二套日期规则）；响应回显 `as_of` / `generated_at`；`aging_bucket` 四桶行数之和 = 行总数，且 `totals` 组数不随账龄增加。
 7. `metrics`：`open_line_count` / `open_qty` / `open_amount` / `accrual_open_amount` / `draft_row_count` / `aged_90_plus_count` 与逐行手算一致；按 `(supplier_account_id, currency_code)` 分组，不得跨供应商或跨币种合并（`stp_rate` 不在本期，见 §13.1 A4）。
+8. M4：B3 行在任意 `date_from/date_to` 区间内按**发货日**出现/消失，`aging_bucket` 以发货日为锚点（`shipped_at` 空时回退 `planned_date`）。
+9. M4：B3 行「开票」→ 草稿头 `match_mode=shipment_based`、行挂 `shipment_line_id`；过账前该行 `open_qty` 不变。
+10. M4：B3 行不进入 `accrual_open_amount`（`accrual_eligible=0`）；委外锚点仍返回 `anchor_unsupported`（B5 不纳入）。
 
 运行：`python d:\filework\test.py --single <path>`（禁用 pytest）。
 
@@ -424,7 +428,7 @@ owner = `SupplierUninvoicedService.detect_mode_drift()`（唯一）。
 | **M2** | `generate_invoice` 动作 + 预填 | 验收 2 闭环 |
 | **M2.5（P0 细化）** | `as_of` 基准日 + 账龄四桶（F14）+ `metrics` 指标卡 + 草稿「提交」入口（复用 `vendor_invoice.submit`）| 验收 6、7 通过；无新迁移、无新动作 |
 | **M3（挂起）** | 容差供应商级覆盖（复用 `resolve_param` / `_allowed_bounds`，F15）+ `exception_owner_id` / `exception_disposition` 两列 + 例外队列（既有列表过滤器）+ 例外率（发票侧报表）| 需 `OQ-6`/`OQ-9`/`OQ-10` 结论（§12.4）；不新增状态、不建队列表、不新增容差判定函数（§13.1）|
-| **M4（挂起）** | B5 委外 + `shipment_based` 语义复核 | 需 `V-2` 结论 |
+| **M4（已细化，待实现）** | B5 排除确证 + B3 日期口径 + 发货行开票打通（§13.7）| 验收 8–10 |
 | **M5（后置）** | GR/IR 期间暂估：`grir_accrual_run/_line` + 期末截止 + 次期红冲（§11）| 验收 5；`V-7`、`V-8` 有结论 |
 
 ---
@@ -437,13 +441,14 @@ owner = `SupplierUninvoicedService.detect_mode_drift()`（唯一）。
 | `OQ-7` | 是否永远不做「对账确认」| 若要做需新 BO，成本量级不同 |
 | `OQ-8` | 业务是否接受「草稿不占可开票量」| M2 文案 |
 | `V-1` | `receipts.supplier_party_id → vendor_accounts.id` 的关联路径（经 `party_relations`）| B2/B3 供应商列 |
-| `V-2` | 委外实际校验语义（R-OS-17）| M4 |
+| `V-2` | 委外实际校验语义（R-OS-17）| **已决（2026-11-30）：B5 不纳入**，§13.7 |
 | `V-5` | ~~BO 是否要求 `view_definition`~~ **已决（M1）**：视图仅由 migration 创建，不注册 BO `view_definition`，取数服务直接读视图 | 已关闭 |
 | `V-6` | 改造前 `_open_qty` 基线快照的生成方式 | 验收 1 |
-| `V-7` | `shipment_based` 是否有买方入库事实（决定 `accrual_eligible`）| M5 / M4 |
+| `V-7` | `shipment_based` 是否有买方入库事实（决定 `accrual_eligible`）| **已决（2026-11-30）：无入库事实，`accrual_eligible=0`**，§13.7 |
 | `V-8` | GR/IR 清账科目映射 owner（`AP_ACCRUAL` 分录目前无科目字段）| M5 |
 | `V-9` | 取不到币种/汇率时的兜底（B4 寄售、无汇率表行）| M5 |
-| `V-10` | B1/B3 无 `posting_date` 时的日期口径（M1 取 `COALESCE(posting_date, promised_date)`，B3 两列皆空 ⇒ 区间查询不出现）| M4 复核 |
+| `V-10` | B1/B3 无 `posting_date` 时的日期口径（M1 取 `COALESCE(posting_date, promised_date)`，B3 两列皆空 ⇒ 区间查询不出现）| **已决（2026-11-30）：B3 `posting_date`=发货日（`shipped_at`，空则 `planned_date`）**，§13.7 |
+| `V-11` | `shipment_based` 基数是 `planned_qty`（计划量）而非实发量 | 不阻塞 M4：`delivery_lines` 无实发量列，需新增 `shipped_qty` + 写侧回填，单列一期 |
 | `OQ-9` | ~~容差默认值~~ **已决（2026-11-30）**：默认 0%（不放行），按供应商单独放开 | 已关闭 |
 | `OQ-10` | ~~超差默认处置~~ **已决（2026-11-30）**：默认 `hold`；`price_adjust` 需第二人确认（流程约束，M3 不建审批引擎）| 已关闭 |
 | `OQ-11` | ~~是否需要「金额 + 百分比同时生效」~~ **已决（2026-11-30）**：不做双基准，沿用 `percent / absolute` 二选一 | 已关闭 |
@@ -549,6 +554,8 @@ owner = `SupplierUninvoicedService.detect_mode_drift()`（唯一）。
 | `V-7` | `shipment_based` **不计提**（`accrual_eligible=0`）| 买方无 GR 过账事实；若日后证明有入库，须新迁移改视图，不靠参数 |
 | `V-8` | GR/IR 科目字段补在 `grir_accrual_run`，沿用 `AP_ACCRUAL` 原语 | 禁止按原语在业务层自造分录（§11.4）|
 | `V-9` | 取不到币种 / 汇率 ⇒ 按本位币、汇率 1，行上打 `currency_fallback=1` | 宁可标脏，不可丢行 |
+
+> 2026-11-30：`V-2` / `V-7` 已按上表采纳（§10 状态已更新，M4 落地口径见 §13.7）；`V-10` 不在本表（M4 复核项），结论为「B3 用发货日」；新增 `V-11`（B3 基数=计划量，见 §13.7）。
 
 ### 12.5 边界声明（必须进 Spec 与页面文案）
 
@@ -676,6 +683,37 @@ owner = `SupplierUninvoicedService.detect_mode_drift()`（唯一）。
 
 ---
 
+### 13.7 M4 落地口径（2026-11-30 细化：B5 排除 + `shipment_based` 打通）
+
+**结论表（已按现有代码核对）**
+
+| 待决 | M4 口径 | 依据 |
+|---|---|---|
+| `V-2` 委外 B5 | **不纳入**台账 / 暂估，不排期 | 委外收货行不进 `receipt_lines`，`_open_qty()` 的 gr_based 分支对委外锚点恒 0，属一次性校验语义（R-OS-17），不是余量模型；并入视图会**改变匹配 / 写边行为**（§2.4）|
+| `V-7` 计提 | `accrual_eligible=0` 不变（v405 已实现）| `shipment_lines` 是 `delivery_lines` 的只读视图，买方无 GR 过账；`metrics.accrual_open_amount` 已按 `accrual_eligible==1` 统计，B3 自动排除（F12/F16）|
+| `V-10` 日期 | B3 `posting_date = date(COALESCE(shipped_at, planned_date))` | B3 唯一可用的会计事实是「已发货」；现状 `posting_date` / `promised_date` 皆空 ⇒ **日期过滤必填时 B3 行完全不可见**，属缺口。`promised_date` 保持 NULL，不引入第二套日期规则 |
+| B3 基数 | 沿用 `shipment_lines.qty = planned_qty` | `delivery_lines` 只有 `planned_qty` / `billed_qty`，无实发量；新增 `shipped_qty` 牵动发运写侧，单列（`V-11`）|
+| B3 取价 | PO 行单价 `purchase_order_lines.unit_price`，取不到置 NULL；`price_source='po'` | 与 F10「与匹配同源」一致；不新增取价来源、不兜底 |
+| B3 欠票桶 | 仍落 `uninvoiced_receipt`（欠票性质），**是否计提只看 `accrual_eligible`** | §2.5 口径 2：`accrual_eligible` 不能由 `bucket` 推导；页面文案区分「欠票」与「可计提」|
+
+**落地步骤（1 处迁移 + 1 处 YAML + 2 处服务）**
+
+1. 迁移 `meta/migrations/v409__supplier_uninvoiced_view_shipment_date.py`：`DROP VIEW IF EXISTS v_supplier_uninvoiced_line` 后重建，B3 分支仅把 `posting_date` 从 `NULL` 改为 `date(COALESCE(d.shipped_at, d.planned_date))`，其余列与 `ORDER` 保持 v405 原样。视图 SQL **在 v409 内完整复制**（不 import v405，避免老库重放顺序耦合）；`verify()` 断言 B3 `posting_date` 非空且 `accrual_eligible=0`；rollback 重建回 `NULL` 版本。
+2. `supplier_uninvoiced_actions.py`：`SOURCE_SPECS` 增 `shipment_line`（`ANCHOR_SPECS` 已含该 spec）；状态守卫走既有 `_assert_shipment_status`，要求发运行与交货单均已 `shipped/delivered`。
+3. `vendor_invoice.yaml`：`line_source_policy.invoice` 增 `shipment_line`，否则内核插入行时按来源白名单拒绝。
+4. 前端：台账行「开票」按钮对 `source_object='shipment_line'` 放开；行提示由「发货行待 V-7」改为「按发运量开票（计划量口径）」。
+5. 测试：
+   - 视图迁移：B3 `posting_date` 取 `shipped_at`、为空回退 `planned_date`；`accrual_eligible=0`；区间过滤可达。
+   - 动作：原 `test_shipment_anchor_unsupported_in_m2` 改为 `test_shipment_anchor_supported_in_m4`（草稿行落 `shipment_line_id`、头 `match_mode='shipment_based'`）。
+   - 反向：委外锚点仍 `SUPPLIER_UNINVOICED_ANCHOR_UNSUPPORTED`（B5 排除证据）。
+6. 门禁：`declaration_gate` / `schema_lint` / `sync_schema --check` / `migration_registry --check`（`vendor_*` 无 FAIL）。
+
+**不做**：不新增 `delivery_lines.shipped_qty`、不改 B3 基数算法、不新增状态 / 动作 id / 权限码 / 容差 owner、不把日期口径拆成第二套、不做 B5 与 GR/IR 计提（M5）。
+
+**验收**：见 §8 验收 8–10。
+
+---
+
 ## 14. 元数据模型驱动审视（M2.5 修正，2026-11-29）
 
 > 本章按平台「元数据 / Schema 驱动 + 门禁」规范复核 §13；**冲突以本章为准**，§13.3 已同步修正。
@@ -698,7 +736,7 @@ owner = `SupplierUninvoicedService.detect_mode_drift()`（唯一）。
 - **M1｜`as_of` 解析归属**：不在 API 层 parse，交给服务唯一解析，否则出现两处日期校验。
 - **M2｜账龄分桶不建控制参数**：平台先例是「类常量 + 可选 edges 覆盖 + 归一化校验」；建参数会扩 `control_parameter_value` 维度（违反既有禁令），且需参数发布审计。
 - **M3｜枚举标签单一来源**：账龄标签由服务从 edges 派生并随 `dicts` 下发；页面现有 `BUCKET_LABELS` 一并改为读 `dicts.bucket`，消除前后端两份枚举。
-- **M4｜M2.5 零迁移**：不注册 View BO（V-5 结论）、不新增权限码、不改 YAML ⇒ 不产生 schema drift、不触 declaration gate。
+- **M4｜一处视图迁移**：B3 日期口径需 `v409` 重建视图（§13.7）；不注册 View BO、不新增权限码，仅 `vendor_invoice.yaml` 的 `line_source_policy.invoice` 增 `shipment_line` ⇒ 必须跑 `declaration_gate` + `sync_schema --check`。
 - **M5｜M3 先声明后迁移**：YAML → `sync_schema --generate` → `--check` 绿 → 迁移 → `declaration_gate` → `message_catalog --check`；顺序颠倒会被 pre-commit 拦。
 - **M6｜M3 不改动作注册表**：放行校验写进既有 `override_match` 处理器内部，不新增 action id、不改 `bo_action_registrations`。
 
@@ -734,4 +772,4 @@ owner = `SupplierUninvoicedService.detect_mode_drift()`（唯一）。
 | 文案目录 | `python -m meta.core.message_catalog --check` |
 | 测试 | `python d:\filework\test.py --single <path>` |
 
-> M2.5 只需最后一行；M3 全表必跑。
+> M2.5 只需最后一行；M3 全表必跑；M4 需 `sync_schema --generate/--check` + `declaration_gate` + 迁移测试（§13.7）。
