@@ -600,7 +600,7 @@ work_order (1) ──< work_order (N)                             # source_deman
 |---|---|---|
 | R-MD-01 | 委外供应商必须 `party.status='active'` **且** 存在 `party_relation(role='vendor', status='active')`（双 active，SS15），且 `le_org_id` 为空或等于业务组织 | `OS_SUPPLIER_NOT_VENDOR` |
 | R-MD-02 | `location_type='supplier_site'` ⇔ `party_id` 非空；其他类型 `party_id` 必须为空 | `LOCATION_PARTY_INVALID` |
-| R-MD-03 | 存在开放委外 PO 行或供应商处余额 > 0 时，禁止停用供应商 / 关系 / 地点 | `OS_PARTY_IN_USE` |
+| R-MD-03 | 供应商停用**不阻断**：停用前返回存量影响清单（开放委外 PO 行 + 供应商处 `supplier_custody` 余额），由人工转单 / 退料（GAP-15 口径：只告警、不改数据） | —（无错误码） |
 | R-MD-04 | `supplier_site` 不得作为发料来源库位，不得有子地点，`serials_allowed=false` | `OS_SUPPLIER_SITE_INVALID` |
 | R-MD-05 | 停用供应商地点前，该地点 `supplier_custody` 余额必须为 0 | `OS_SUPPLIER_SITE_HAS_STOCK` |
 | R-MD-06 | `is_outside_processing=true` 的工序下达工单时，`default_subcontractor_party_id` 必填（schema 层不强制） | `OS_SUPPLIER_REQUIRED` |
@@ -1104,7 +1104,7 @@ promised_qty = purchase_order_lines.qty（SS28）
 | GAP-12 | R-OS-12 对账恒等式无校验、无报表 | R-OS-12 | M | **P3 ✅ 已实现**：`reconcile()` 按供应商库位对账保管段余额与事实净额，输出差异明细。测试：`test_subcontract_reconcile.py` |
 | GAP-13 | 拒收 `return_to_supplier` 的退货过账是否反向倒冲 `CONSUME`/`SCRAP` 未验证 | §8「供应商拒收/退回」、R-OS-26 | M | **P2 ✅ 已实现**：`reject_return()` 按 `reversal_of_transaction_id` 倒冲收货子事务；未倒冲不得结算，报 `OS_REJECT_NOT_REVERSED`。测试：`test_subcontract_receipt_quality.py` |
 | GAP-14 | 超耗扣款行未实现（P2）；无独立超耗单（设计选择：只出负向发票行） | R-OS-16、§9 | — | **P2 ✅ 已实现**：`resolve_over_issue()` 按「实发 − 耗用 − 报废 − 已退料」计超耗（补料行跳过），`create_over_issue_deduction_lines()` 以负向 `VI_LINE_DISCOUNT` 行写入草稿发票并重算。测试：`test_subcontract_settlement_invoice.py` |
-| GAP-15 | 供应商在使用中停用 → 存量开放 PO 行无处置口径（R-OS-02 只校验新建） | R-OS-02 | L | 待定 |
+| GAP-15 | 供应商在使用中停用 → 存量开放 PO 行无处置口径（R-OS-02 只校验新建） | R-OS-02 | L | **✅ 已实现（告警口径）**：`supplier_deactivation_impact()` 只读返回开放委外 PO 行 + 供应商处保管余额 + 人读告警，不阻断、不改数据。测试：`test_subcontract_supplier_deactivation.py` |
 
 ### 20.5 补充建议（S 级，需先立 OQ）
 
@@ -1126,7 +1126,7 @@ promised_qty = purchase_order_lines.qty（SS28）
 | P1 | GAP-01（✅ 已实现） | — |
 | P1.5 | GAP-05（✅ 已实现）、GAP-04（✅ 已实现） | — |
 | P2 | GAP-02（✅ 已实现）、GAP-09（✅ 已实现）、GAP-11（✅ 已实现）、GAP-13（✅ 已实现）、GAP-14（✅ 已实现） | R-OS-25、R-OS-26（R-OS-23 已澄清为不校验；R-OS-24 已实现） |
-| P3 | GAP-08（✅ 已实现）、GAP-10（✅ 已实现）、GAP-12（✅ 已实现）、GAP-15（待定口径） | — |
+| P3 | GAP-08（✅ 已实现）、GAP-10（✅ 已实现）、GAP-12（✅ 已实现）、GAP-15（✅ 已实现） | — |
 
 > 验收口径：每个 GAP 关闭时，必须在 `meta/tests/` 增加对应错误码的正向 + 反向用例；B/M 级 GAP 未关闭不得发布该期。
 

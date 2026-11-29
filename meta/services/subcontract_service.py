@@ -257,6 +257,50 @@ class SubcontractService:
                 'changed': sorted(updates)}
 
     # ------------------------------------------------------------------
+    # 供应商停用影响清单（GAP-15：只读告警，不阻断停用）
+    # ------------------------------------------------------------------
+    def supplier_deactivation_impact(self, party_id: Any) -> Dict[str, Any]:
+        """停用供应商前的存量影响清单（只读、不阻断、不改数据）。
+
+        GAP-15 口径：R-OS-02 仍只在新建时校验供应商有效；停用不阻断，
+        仅返回开放委外 PO 行与供应商处保管库存，由人工转单 / 退料处理。
+        """
+        supplier_id = _int(party_id)
+        open_lines: List[Dict[str, Any]] = []
+        custody_balances: List[Dict[str, Any]] = []
+        if supplier_id:
+            open_lines = [dict(row) for row in self.ds.query(
+                'SELECT pol.id AS line_id, pol.order_id, po.order_no AS po_no, '
+                'pol.work_order_operation_id, pol.qty, pol.status '
+                'FROM purchase_order_lines pol '
+                'JOIN purchase_orders po ON po.id = pol.order_id '
+                'WHERE po.supplier_party_id = ? '
+                "AND pol.subcontract_scope = 'operation' "
+                "AND pol.status NOT IN ('closed', 'cancelled') "
+                'ORDER BY pol.id', [supplier_id])]
+            custody_balances = [dict(row) for row in self.ds.query(
+                'SELECT ib.item_id, i.code AS item_code, i.name AS item_name, '
+                'SUM(ib.qty_on_hand) AS qty '
+                'FROM inventory_balances ib '
+                'JOIN items i ON i.id = ib.item_id '
+                'WHERE ib.stock_segment_type = ? AND ib.custodian_party_id = ? '
+                'GROUP BY ib.item_id, i.code, i.name '
+                'HAVING ABS(SUM(ib.qty_on_hand)) > ? ORDER BY i.code',
+                [SEGMENT_SUPPLIER_CUSTODY, supplier_id, _EPS])]
+        warnings = []
+        if open_lines:
+            warnings.append('存在 %d 行开放委外 PO 行，停用前需转单或取消'
+                            % len(open_lines))
+        if custody_balances:
+            warnings.append('供应商处尚有 %d 项物料库存，停用前需退料或转仓'
+                            % len(custody_balances))
+        return {'party_id': supplier_id,
+                'open_po_lines': open_lines,
+                'custody_balances': custody_balances,
+                'warnings': warnings,
+                'has_impact': bool(open_lines or custody_balances)}
+
+    # ------------------------------------------------------------------
     # PO 行（R-OS-01/02/03/04 + 价格快照）
     # ------------------------------------------------------------------
     def create_po_line(self, po_id: int, operation_id: int, item_id: int,
