@@ -703,6 +703,21 @@ WORK_ORDER_COMMANDS = {
 | S6 | §7.4 | docstring 标注「与 `_assert_*` 受控重复」，补 5 类条件各一条等价测试 |
 | S7 | §7.7 | `bo_yaml:` 改为存量豁免清单（只减不增），新代码命中即失败 |
 | S8 | §7.11 | 「确认零漂移」改为「对比基线不新增漂移」；并新增 C2 对齐测试与 B5 声明测试 |
+| S9 | §7.12 | 批次 A 增加前置条件：目标环境补齐 `work_orders` 7 列 + `service_events` CHECK，否则 A 的验收不成立 |
+
+### 8.6 修订后的真源边界
+
+```
+声明真源   meta/schemas/work_order.yaml  ──┐
+                                          ├─ 测试锁死（C2 对齐测试）
+入口真源   meta/core/work_order_commands.py ┤
+                                          ├─ 测试锁死（S1/S3，无手写映射）
+规则真源   meta/core/asset_rule_codes.py   ┤
+                                          ├─ 测试锁死（§7.7 一致性）
+状态真源   meta/core/work_order_status.py  ┘（待建，6 个值）
+```
+
+唯一允许存在的「派生」：`transitionInfo.commandEndpoint`（由注册表拼出）、`RULES[code]['rule_key']`（由规则码查出）、`resolve_work_order_org()`（由工单查组织）。派生值不得再被手工复制到第二处。
 
 ## 9. 库位守卫（W7/W8）下期待办
 
@@ -731,20 +746,323 @@ WORK_ORDER_COMMANDS = {
 | U5 | 库位占用快照 | 仅 1 处实现（`work_execution_service._location_occupancy`），但月台容量 `PARAM_TM_DOCK_CAPACITY_MODE` 已入参未实现 | 抽 `meta/core/location_occupancy.py`：`snapshot(ds, location_id)`；**待第二个消费方出现再做** | P2 |
 | U6 | 状态白名单断言 | 106 处 `status not in ...`（40 文件）；`state_machine_guard` 只校验 YAML 迁移边，不覆盖命令级白名单 | `meta/core/status_guard.py`：`require_status(record, allowed, code)`；**只对新代码生效**，不批量改造存量 | P2 |
 
+> 2026-11-29 更新：U1 / U2 已实施并提交 `0e0bad24`（`rule_trace.trace_blocked` + `rule_mode.read_mode/normalize_mode`，附 8 条契约测试）；U3–U6 保持待办。
+
 明确**不要**抽象：`EXCEPTION_MATRIX`（单源且 API 已派生）、`_next_exception_case_no`（与编号服务收敛即可）。
-| S9 | §7.12 | 批次 A 增加前置条件：目标环境补齐 `work_orders` 7 列 + `service_events` CHECK，否则 A 的验收不成立 |
 
-### 8.6 修订后的真源边界
+## 11. 领域层通用能力实现级细化（2026-11-29）
 
+> 范围：BO 平台之上的业务/财务域（销售、采购、交付、WMS、TMS、开票、结算）。
+> 总原则：**能力已在 core 的不重建**；本节只做「接线、纯函数收敛、声明补齐」。每批 1 commit / 1 PR，可独立回滚。
+
+### 11.0 不变量（所有批次适用）
+
+1. 金额 / 数量：改动前后逐位一致；任何小数位变化必须先有业务口径确认，不允许「顺手统一」。
+2. 单据号：已签发单号格式逐字符不变；新入口只影响新建记录。
+3. 写模型：仍只用 `ds.insert / ds.update`，状态只经投影（AGENTS.md §7）。
+4. 不引入 DSL / 规则引擎；不产生第二真源。
+5. 回滚：每批保持「旧实现一版本内可回退」（先并存标注 deprecated，下一批删除）。
+
+### 11.1 N1 单据取号收敛（P0）
+
+**现状：同色三套机制并存**
+
+| 机制 | 落点 | 已接入 |
+|---|---|---|
+| `DocumentNumberService.allocate_for` → `NumberSequenceEngine.allocate`（原子 + 立即提交） | `meta/services/document_number_service.py` / `meta/core/number_sequence_engine.py` | customer_invoice、consignment_settlement、consignment_consumption、customer_consignment_consumption 等 6 处 |
+| `inventory_document_sequence` | `meta/services/inventory_document_sequence.py` | 库存单据 |
+| 手写 `_next_*`（`LIKE 前缀 + 倒序 + 先查后插`） | 13 处：work_order / shipment / quality_inspection / demand_entry / engineering_change / fulfillment_order / subcontract / billing_plan / … | 其余 |
+
+**声明真源（唯一解析入口）**
+
+`resolve_document_numbering(object_type)` 是唯一解析入口；任何消费方不得直接读 YAML 的 `numbering`。
+
+同一对象的声明目前允许出现在两个位置，**优先级固定、且禁止同时定义重叠键**：
+
+| 位置 | 读取方 | 裁定 |
+|---|---|---|
+| `document.numbering`（仅当 `document.number_field` 非空） | `resolve_document_numbering` 的 profile 分支（`config.update(profile.numbering)` 覆盖其余键） | **新对象唯一写法**：与 `number_field` / `business_date_field` 同块 |
+| 顶层 `numbering:` | `_read_numbering()` / `get_numbering_map()`（18 个存量 schema） | **legacy 只读**：随 B2/B3 迁移并入 `document.numbering`，迁完删顶层键 |
+
+```yaml
+# 新写法（唯一）
+document:
+  number_field: consumption_no
+  business_date_field: consumption_date
+  numbering:
+    scope_bo: customer_consignment_consumption
+    fallback_sequence_code: CCC
+
+# legacy（只读，迁移期保留；与新写法不得重叠 pattern/no_field/code）
+numbering:
+  enabled: true
+  code: CCC
+  pattern: 'CCC-{DATE:yyyymm}-{SEQ:6}'
+  no_field: consumption_no
+  date_field: consumption_date
 ```
-声明真源   meta/schemas/work_order.yaml  ──┐
-                                          ├─ 测试锁死（C2 对齐测试）
-入口真源   meta/core/work_order_commands.py ┤
-                                          ├─ 测试锁死（S1/S3，无手写映射）
-规则真源   meta/core/asset_rule_codes.py   ┤
-                                          ├─ 测试锁死（§7.7 一致性）
-状态真源   meta/core/work_order_status.py  ┘（待建，6 个值）
-```
 
-唯一允许存在的「派生」：`transitionInfo.commandEndpoint`（由注册表拼出）、`RULES[code]['rule_key']`（由规则码查出）、`resolve_work_order_org()`（由工单查组织）。派生值不得再被手工复制到第二处。
+- 冲突禁止：同一对象两处同时声明 `pattern / no_field / date_field / code` 等重叠键 → `lint_metamodel.py --numbering` 报错。存量双写 4 例（`consignment_consumption` / `consignment_settlement` / `customer_consignment_consumption` / `transfer_shipment`，重叠键均为 `scope_bo` + `fallback_sequence_code`）登记在 `NUMBERING_OVERLAP_BASELINE`（只减不增，新增重叠键仍报错）；迁移时**以 `document.numbering` 为准并删除顶层重叠键**，不做两份合并。
+- `get_numbering_map()` 降级为「索引辅助」，不构成第二真源：`bo_api` 列表接口已 union `registry.all()` 全量再按对象调用 `resolve_document_numbering()`，对象迁到 `document.numbering` 后列表仍完整；不再新增 `get_numbering_map()` 调用方。
+
+**状态表与配置表各司其职**
+
+| 表 | 角色 | 写入方 |
+|---|---|---|
+| `number_sequences` | **仅配置**（code / pattern / scope_fields / start_value / on_exhaust） | 后台维护 / seed |
+| `_sequences` | **唯一流水状态**（`sequence_name` 主键 + `current_value`） | `NumberSequenceEngine`、`inventory_document_sequence` |
+
+`inventory_document_sequence.next_document_no` 复用同一张 `_sequences`，但**键派生缺租户前缀**：引擎对 `tenant_id != 1` 生成 `t{n}:{code}:...`，它固定 `{code}:default:{period}`。两者写同一行会**跨租户串号**，属 bug 级缺口（§13 C1）。其自写的 `_DATE_TOKEN_RE / _SEQ_TOKEN_RE / _DATE_FMT` 与引擎重复，改为调用引擎的渲染与键派生函数，不保留第二套正则。
+
+落地方式（2026-11-29 已实施）：引擎新增 `allocate_in_transaction()`（内部 `_next_value_in_tx → _next_value` 拆出公共自增），库存适配器直接委托它；C1 已修复，见 §13.6 T1/T2。
+
+**迁移规则**
+
+1. 先补 YAML `numbering`，`pattern` 与现有格式逐字符对齐；测试断言「同日期同前缀下，新号 == 旧算法结果」。
+2. 调用点改 `allocate_for(object_type, payload, required=True)`。`required` 语义以实测为准并随本批修正 docstring：**未声明取号规则的对象一律抛 `DocumentNumberError`（`required` 不生效）**；`required` 只控制「已声明但缺日期 / 未绑定序列 / 序列不存在 / 分配失败」是否抛（`_fail`，`document_number_service.py:341-346`）；`required=False` 时这些情况返回 None，调用方保留旧兜底（仅迁移期）。
+3. 顺序（低风险 → 核心）：quality_inspection → demand_entry → shipment（ORG-DN 恒定前缀）→ work_order。
+4. 旧 `_next_*` 保留一个版本，docstring 标 `[deprecated: N1]`，下一批删除。
+
+**已定取舍**：`NumberSequenceEngine.allocate` 取号即提交，**允许号段空洞**（事务回滚不回退号）。若业务要求无空洞，另立议题（同事务取号 + 锁竞争评估），不进本批；法规/审计要求连续号的单据（如凭证）走 **gapless**（过账时赋号）分支，列为待定项（§12.3）。
+
+**验收**：同 scope 并发 20 次取号 → 20 个唯一值；格式黄金用例；`number_sequences` 配置值正确；**跨租户隔离**：tenant 1 与 tenant 2 同 `code` 取号互不递增（C1 回归）。
+
+### 11.2 N2 值转换补全（P0，纯机械）
+
+- 缺口：`_to_decimal` 8 份（allocation_service:88、shipment_service:131、customer_invoice/common:56、billing_plan_service:97、sourcing_service:185、item_structure_guard:114、payment_term_guard:48、sales_order_guard:321），同名不同语义；`_blank / _is_blank` 实测 **40+ 份**（`meta/services` 下，2026-11-29 grep）。
+- 已成立单源：`meta/core/coercion.is_blank` **已存在** → `_blank` 只做迁用，不新增同名函数；`coercion.as_float` 已存在但无 `as_decimal`，故 `to_decimal` 是补缺口而非重复。
+- 设计：`meta/core/coercion.py` 增一个签名承载三种现存语义：
+  `to_decimal(value, *, default=Decimal('0'), error_factory=None, field_name=None)`
+
+  | 现状用法 | 参数组合 |
+  |---|---|
+  | 静默 0（`sales_order_amount_service._dec`） | `to_decimal(v)` |
+  | 非法返回 None（`billing_plan_service._to_decimal`） | `to_decimal(v, default=None)` |
+  | 抛域异常 + 字段名（`customer_invoice.common._to_decimal`） | `to_decimal(v, error_factory=CustomerInvoiceError, field_name='qty')` |
+
+  `error_factory(message) -> Exception` 由调用方提供，core 不 import services（保住分层）。
+- 迁移：先 shipment / billing_plan / customer_invoice.common 三处，覆盖上表三种用法；其余随所属模块下次改动顺带。
+- 验收：非法值抛出的异常类型 / 文案 / `field_name` / `rule` 与现状逐字一致；`is_blank` 迁移前后判定集合等价（None / '' / 全空格）。
+
+### 11.3 N3 金额内核定位与精度口径（P0，涉及钱）
+
+**现状纠正（相对 §10 初稿）**：`compute_line_amounts` 已是 SO / PO / VI / 合同守卫共用的唯一算术纯函数（`sales_order_amount_service.py:102-123`），**不重写内核**。
+
+剩余三个真实缺口：
+
+| 缺口 | 证据 | 处理 |
+|---|---|---|
+| 客户发票 4 位小数自成一套 | `customer_invoice/common.py:66` `_round(..., places=4)` | 先产出「字段 × 精度」表，确认 4 位属于单价/数量还是金额；确认前**只加注释、不改值** |
+| VI 容差两口径 | 常量 `0.01` vs 参数 `vi_tax_tolerance_abs` | 参数为唯一真源，常量降为参数缺省值；trace 记录实际生效值 |
+| 精度常量 4 处重复 | `DEFAULT_DECIMALS = 2` 在 `amount_trace_service.py:36`、`customer_invoice/constants.py:129`、`sales_order_guard_service.py:257`（`_DEFAULT_DECIMALS`）、`sales_order_amount_service.py:39`；而 `meta/core/rounding.py:35` 已有 `DEFAULT_AMOUNT_DECIMALS = 2` | 唯一真源 = `rounding.DEFAULT_AMOUNT_DECIMALS`；4 处改为 import 并保留本地别名（调用点零改动），**不再新造 `amount_kernel.DEFAULT_DECIMALS`** |
+| `_round` 各自 quantize | `sales_order_amount_service.py:63`、`billing_plan_service.py:106`（百分比 2 位）、`customer_invoice/common.py:66`（4 位） | 委托 `rounding.round_amount / round_by_mode`，各自只显式传 `decimals`；算法与输出不变 |
+| 内核挂名在销售订单域 | `VendorInvoiceAmountService(SalesOrderAmountService)` | 纯函数迁 `meta/core/amount_kernel.py`（**只搬函数、不改算术；精度/舍入一律 import `meta/core/rounding.py`**），`sales_order_amount_service` 仅 re-export（调用点零改动） |
+
+**验收**：金额 golden（不含税 / 含税倒算 / 负数 / 税舍入 none·ceil·floor / 直录税额）× SO 与 VI 同输入同输出；一位小数变化即失败。
+
+**边界（§12.3）**：舍入属「计算」、容差属「拦截」，两者参数不共用；容差以 `vi_tax_tolerance_abs` 为唯一真源，trace 记录实际生效值。
+
+### 11.4 N4 分期/排程（P1）
+
+- 现状 5 处：billing_plan（均分 / 按日比例 / add_months + lead_days）、payment_term_schedule（月末 / cutoff / 固定日 / offset）、customer_invoice.schedule_mixin（按比例分摊吸尾差）、VI schedule、PO guard 排程行。
+- **宿主不合并**：开票计划与收付款计划是两类对象（§12.1），本节只抽金额分配值计算。
+- 设计边界：**只抽金额分配，不抽日历规则**。
+  `meta/core/schedule_plan.py`
+  `split_amount(total: Decimal, ratios: Sequence[Decimal], *, decimals: int) -> list[Decimal]`
+  —— 前 N-1 行按比例舍入，末行吸收尾差，Σ 恒等于 total。
+  **禁止第三套分摊算法**：`meta/services/allocation_service.py` 已有 `plan(total, weights, scale=2)`（:108）与 `plan_floor(total, weights, floor=None)`（:181，最大余数/floor 分摊）。`split_amount` 只能是它们的薄封装（末行吸尾差语义即 `plan`），或把这两个函数上移 `meta/core/allocation.py` 后由 `schedule_plan` re-export；不得再写一份 `ROUND_HALF_UP` 循环。
+  日历推进（夹月末、lead_days）差异过大，保留各域实现；出现第 3 个相同日历规则再抽。
+- 迁移：billing_plan 与 customer_invoice.schedule_mixin 先行（尾差算法最接近）；payment_term 的日历部分不动。
+- 验收：Σ 分配 == total（含负数、零、0.01 尾差）；与现有用例逐行一致。
+
+### 11.5 N5 守卫骨架（P1）
+
+- 现状：12 个 guard / interceptor 同构（`_guard_header / _guard_line / _tighten_transition_params / _sync_params / _require_draft_parent`），错误类 9 份；仅 4 个引用 `guard_support`；`rule_trace` 零接入。
+- 只做两件：
+  1. `meta/core/guard_error.py`：`GuardError(code, message, *, field_name='', rule='')` + 到 `ValidationFailedError(details=[...])` 的唯一转换。
+  2. `meta/core/interceptors/document_guard_interceptor.py`：抽公共编排；三个 interceptor 改为「声明 + 调用基类」。
+- **两轨边界（唯一裁定）**：
+  | 轨道 | 适用 | 真源 |
+  |---|---|---|
+  | YAML 声明式（`guards:` → `guard_registry`） | 条件可用「字段 / 关联 / 状态」直接表达（如 `consumption_site_consistency`、`record_state_is_draft`） | YAML `guards:` |
+  | 命令式 guard / interceptor | 需跨表计算、金额累加或外部上下文 | 对应 service 方法 |
+
+  重叠判定：同一校验两条轨道都能表达时**以 YAML 为准**，命令式实现删除或退化为 `guard_registry` 调用；新增命令式守卫必须在 docstring 写明「为何不能声明化」。本期不改 `guard_registry` 语义，但要把现有重叠项列成清单（§13 C2，B6 前置）。
+- **不强制**接入 `rule_trace / parameter_reader`；作为可选扩展点记录在 §10 U1 / U2 之后。
+- 验收：3 个 interceptor 的错误 code / message / details 顺序快照级等价；guard 单测全绿。
+
+### 11.6 N6 冲销 / 核销声明补齐（P1，不新建能力）
+
+> 两者是不同能力，互不替代：冲销 = 反向单据 + 原因留痕；核销 = 数量 / 金额占用回写（§12.3）。
+
+**11.6a 冲销（5 域自写 → 声明）**
+
+- 域：consignment_settlement / consignment_consumption / internal_iso_return / asset_lifecycle / inventory_count。
+- 动作：YAML 补 `doc_effect.reversal` → 调 `reversal_orchestrator.execute`；先做 inventory_count 验证声明链路。
+- **真源裁定**：`execute` 只读 schema `doc_effect.reversal`（`meta/core/reversal_profiles.py` 模块文档已声明「execute 不读本表」，`lint_metamodel.py:41-42` 禁按单据类型分支）。`REVERSAL_PROFILES` 是**另一条路径**（`reverse_document` / `reverse_document_edges` 消费 `mode / reason_required / edges`）的策略表，不是 execute 的第二真源。
+- 边界：目标域若只走 `execute`，**不需要**加 profile 行；若同时走 `reverse_document`，profile 行必填。存量 profile（receipt / shipment / transfer_* / inventory_* / customer_invoice / vendor_invoice）标为**存量豁免清单，只减不增**；新增单据一律先补 `doc_effect.reversal`，需要策略表时再补一行。
+- 验收：冲销后原单标记 / 反向单关联 / 原因可追溯；`doc_flow_reconcile.scan` 零新增差异。
+
+**11.6b 核销数量回写（绕原语 → 走原语）**
+
+- `shipment` 直 `UPDATE delivered_qty`、`customer_invoice.billing_mixin` 直写 `billed_qty` 又写边 → 改 `recompute_*` 原语 + `doc_flow_attach` 单路径。
+- 验收：源单已核销量 == 汇总边口径；金额守恒。
+
+### 11.7 N7 状态机真源（P2，顺手）
+
+- `task_group_service.TRANSITIONS` 与 `task_group.yaml` 逐条相同 → 删常量，改走 `transition_engine`。
+- `transport_appointment.yaml` 补 `transitions`（confirm / check_in / complete / cancel 四条边），删除服务内常量。
+- `attribute_promotion_service` 为内部迁移机，**不动**。
+- 验收：引擎加载的边集合 == 原常量集合。
+
+### 11.8 批次与门禁
+
+| 批次 | 内容 | 前置 | 门禁 |
+|---|---|---|---|
+| B1 | 11.2 + 11.7 | 无 | 单测全绿；E9 lint |
+| B2 | 11.1 前 2 个域 + C1 租户前缀修复 | YAML 声明就位 | 并发取号 + 格式黄金 + 跨租户不串号 |
+| B3 | 11.1 剩余 2 个域 | B2 通过 | 同上 |
+| B4 | 11.3 | 精度口径确认 | 金额 golden |
+| B5 | 11.4 | B4 通过 | Σ 一致性 |
+| B6 | 11.5 + 11.6 | 无（可并行） | 快照等价 / 守恒 |
+
+统一门禁：`python d:\filework\test.py --file <受影响文件>`；`python -m meta.tools.sync_schema --check --against snapshot` 不新增漂移。
+
+### 11.9 明确不做
+
+沿用 §10 末段，并补充：不抽日历规则引擎、不重写金额内核、不建期间账套 / 期间主数据、不合并 `receipt_allocations`、不做全量幂等框架、不再抽第三层维度解析（已收敛为 2 份实现 + 2 个委派）。
+
+## 12. 头部产品对标（2026-11-29 二次调研）
+
+> 对象：SAP S/4HANA、Oracle Fusion / NetSuite、Microsoft Dynamics 365 F&O、用友 BIP、金蝶苍穹。
+> 用途：校验 §11 的能力边界，标出「我们做窄了 / 做宽了」的地方。
+
+### 12.1 机制对照
+
+| 能力 | 头部机制名与做法 | 对齐结论 |
+|---|---|---|
+| ① 取号 | SAP **Number Range Object**（Basis 组件，按对象 + 年度子区间，内部/外部编号）；Oracle **Document Sequence**（Automatic / **Gapless** / Manual）；MS **Number sequence**（Shared / Company / Legal entity / OU 四级 + 连续/非连续 + 预分配）；用友「分布式单据号」服务；金蝶编码规则（保存时生成 + 唯一校验） | 一致：取号是平台基础设施。**补一条**：连续/非连续必须显式选择，财务单据可能要求 gapless（过账时赋号） |
+| ② 金额 | 三层分离：精度（币别 / 公司代码）／舍入规则（税码 `rounding rule`、条件类型 M/06）／容差（阈值 + Hold 或差额科目，如 Oracle Invoice Tolerances、MS penny difference） | 一致：已有精度与税码舍入。**修正**：容差不与舍入共用参数——容差是「拦截」，不是「计算」 |
+| ③ 排程 | 开票计划（SAP **Billing Plan**、NetSuite **Billing Schedule**）与收付款计划（MS **Payment schedule**、Oracle installment/split payment）是**两类对象**，分属不同域 | **修正**：只抽「计划行值对象」，不合并两类宿主；各域自持计划对象 |
+| ④ 校验 | SAP **Validation(GGB0) / Substitution(GGB1)** 挂 BOI 事件；金蝶校验规则挂提交按钮；用友「强制 / 警告 / 提示」三级 + 容差 | 一致：我们的 `block / warn / info` 三级与之同构；不引入 GGB0 级任意前置条件表达式 |
+| ⑤ 冲销 | 原因码 + 方法（SAP reversal reason；MS **Storno**（负数）vs **Reverse**（借贷对调）；Oracle Change Sign / Switch Dr-Cr）+ 新单据 + 单据流边（SAP VBFA） | 一致：`reversal_orchestrator` 已是声明式。**补**：冲销 ≠ 核销/清账，保持两个能力 |
+| ⑥ 状态 | SAP 系统状态（硬编码不可配）+ **用户状态 profile**（BS02）+ 门禁矩阵；Oracle/MS 主要靠审批流 + Holds / posting restrictions | 我们的 YAML `transitions` 等价于「系统状态」硬门禁；用户状态 profile 本期不做（P2） |
+
+### 12.2 三条共同抽象原则
+
+1. **取号出领域层**：领域只声明「用哪个号段、何时取号（保存/提交/过账）」，编号不承载业务语义（客户/地区等语义应落字段）。
+2. **金额三层分离**：精度 / 舍入 / 容差独立配置；禁止一个全局 `round(x,2)`，禁止把容差写进金额字段。
+3. **生命周期动作声明化**：冲销 = 原因码 + 方法 + 单据流边；校验 = 挂操作事件；状态 = 系统状态 + 门禁矩阵。业务域只提供映射 / 钩子，机制由平台执行。
+
+### 12.3 对标后对 §11 的调整
+
+| 项 | §11 原写法 | 调整 |
+|---|---|---|
+| ② 容差 | 与舍入同节，易被读成同一能力 | 拆开：舍入属计算（税码 / 币别）；容差属拦截（参数为唯一真源 + trace 记录生效值） |
+| ③ 计划 | 只写「5 处排程」 | 明确两类宿主（开票计划 / 收付款计划）不合并；`split_amount` 只抽金额分配 |
+| ⑤ 冲销 / 核销 | 同一小节 | 拆为 11.6a 冲销（声明 + 原因码）与 11.6b 核销数量回写（原语），互不替代 |
+| ① 连续号 | 已定「允许空洞」 | 补充：若法规 / 审计要求连续号，走 **gapless**（过账时赋号）分支，列为待定项，不默认全量连续 |
+| ⑥ 状态 | 仅 YAML 声明补齐 | 明确 YAML = 系统状态（不可配）；用户状态 profile 不在本期 |
+| ④ 校验表达力 | 统一 `GuardError` + 骨架 | 维持 `block/warn/info` 三级；不引入任意条件表达式 |
+
+### 12.4 未检索到可靠来源
+
+- 用友 BIP 的金额精度 / 结算计划机制、金蝶苍穹的结算计划与状态 profile 命名机制，未获得可引用的官方抽象；上述结论不依赖这些条目。
+
+### 12.5 来源
+
+- [SAP SNRO（Number Range Object）](https://www.sapdatasheet.org/abap/tran/snro.html) — 取号属 Basis 组件
+- [Oracle Document Sequences](https://docs.oracle.com/en/cloud/saas/financials/26b/fafcf/document-sequences.html) — Automatic / Gapless / Manual
+- [Oracle 会计序列与 gapless](https://docs.oracle.com/en/cloud/saas/financials/25c/faiac/overview-of-accounting-and-reporting-sequences.html) — 过账/关账时赋号
+- [MS Number sequence 概览](https://learn.microsoft.com/en-us/dynamics365/fin-ops-core/fin-ops/organization-administration/number-sequence-overview) — 四级 scope、连续/非连续、预分配
+- [MS 销售税计算与舍入](https://learn.microsoft.com/en-us/dynamics365/finance/general-ledger/sales-tax-calculation-rounding) — 税组 Rounding by / 税码 rounding rule
+- [Oracle 发票容差](https://docs.oracle.com/cd/A60725_05/html/comnls/us/ap/toleranc.htm) — 金额/百分比/税额容差
+- [MS penny difference](https://learn.microsoft.com/en-us/dynamics365/finance/cash-bank-management/configure-settlement) — 差额过差额科目
+- [SAP Billing Plan 配置](https://www.sapdatasheet.org/abap/cus0/simg_olpr_tfplawbs1.html) — 计划类型 01/02
+- [NetSuite Billing Schedules](https://docs.cloud.oracle.com/en/cloud/saas/netsuite/ns-online-help/section_N1250795.html) — 开票计划独立于收付款
+- [SAP Validation / Substitution](https://www.sapdatasheet.org/abap/devc/gval.html) — 挂 BOI 事件
+- [金蝶业务校验方式](https://developer.kingdee.com/article/225551382106406144?productLineId=29) — 校验规则挂提交操作
+- [SAP 冲销原因](https://www.sapdatasheet.org/abap/cus0/w_wlfa_0009.html) — 原因随冲销单传入凭证
+- [SAP VBFA 单据流](https://thesdvault.com/sap-sd-tables) — 前驱/后继单据链
+- [Oracle GL 日记账冲销](https://docs.oracle.com/en/cloud/saas/financials/23d/faugl/journal-reversals.html) — Change Sign / Switch Dr-Cr
+- [MS Storno 与 Reverse](https://learn.microsoft.com/en-us/dynamics365/finance/localizations/emea-storno) — 两种冲销原语
+- [SAP 状态管理](https://sapinsider.org/business-transaction-control-through-status-management/) — 系统状态 + 用户状态 profile
+
+## 13. 单一事实（SSOT）复检 — 领域层通用能力（2026-11-29）
+
+> 触发：§11 / §12 定稿后，从「同一事实只能有一个真源」复检。分类方法与 §8 一致：A 已成立 / B 本方案会新增的重复 / C 存量缺口 / D 声明优先级。**本节只裁决归属与边界，不新增能力。**
+
+### 13.0 结论
+
+1. §11 初稿会新增 **4 处第二真源**：`split_amount` 与 `allocation_service.plan/plan_floor` 并行、`amount_kernel.DEFAULT_DECIMALS` 与 `rounding.DEFAULT_AMOUNT_DECIMALS` 并行、`schedule_plan` 自写分摊、`GuardError` 与 `guard_registry` 边界未定 —— 已在 §11.2–11.5 就地改正。
+2. 取号现状是 **2 个声明位置 + 1 张状态表 + 2 套 token 渲染**：裁定「`resolve_document_numbering()` 唯一入口、`document.numbering` 唯一新写法、顶层 `numbering` legacy、`_sequences` 唯一状态表」（§11.1）。
+3. 金额精度 / 舍入的 core 真源**已经存在**（`meta/core/rounding.py`），初稿拟新建 `amount_kernel.DEFAULT_DECIMALS` 属重复，已改为复用。
+4. 现存 **1 个 bug 级单源缺口**：`inventory_document_sequence` 键派生缺租户前缀，与引擎共用 `_sequences` → 跨租户串号（C1，B2 必修）。
+
+### 13.1 A 类：已成立的单源（保持，不得另建）
+
+| 事实 | 唯一真源 | 证据 |
+|---|---|---|
+| 取号解析（no_field / date_field / scope / 序列绑定） | `document_number_service.resolve_document_numbering()` | 所有消费方经它；`_read_numbering` 仅为其回落分支 |
+| 取号流水状态 | `_sequences`（`key_template_engine._SEQUENCES_TABLE`） | 引擎与 `inventory_document_sequence` 同表，仅键派生不一致（C1） |
+| 取号配置 | `number_sequences` | 只存 code / pattern / scope_fields / start_value / on_exhaust |
+| 金额精度常量 | `meta/core/rounding.DEFAULT_AMOUNT_DECIMALS` (:35) | `MAX_AMOUNT_DECIMALS` (:37) 同源 |
+| 舍入模式与取整 | `meta/core/rounding.round_by_mode` (:79) / `round_amount` (:120) / `resolve_rounding_mode` (:54) | `ROUNDING_MODES` (:40) 为词表真源 |
+| 空值判定 | `meta/core/coercion.is_blank` | 已存在，`_blank` 40+ 份一律迁用 |
+| 金额算术 | `sales_order_amount_service.compute_line_amounts` (:102-123) | SO / PO / VI / 合同守卫共用 |
+| 金额分摊 | `allocation_service.plan` (:108) / `plan_floor` (:181) | 最大余数 / floor 分摊；`split_amount` 必须委托 |
+| 冲销执行 | schema `doc_effect.reversal` | `reversal_orchestrator` 只读它；`lint_metamodel.py:41-42` 禁止按类型分支 |
+| 状态机边 | YAML `transitions` + `transition_engine` | `task_group_service.TRANSITIONS` 是待删副本（§11.7） |
+
+### 13.2 B 类：初稿会引入的重复（已修正，实施以修正版为准）
+
+| 编号 | 初稿写法 | 风险 | 修正 |
+|---|---|---|---|
+| B1 | 新增 `schedule_plan.split_amount` 独立实现 | 第三套分摊，尾差口径漂移 | §11.4 改为委托 `allocation_service.plan/plan_floor` 或上移 core |
+| B2 | 新建 `amount_kernel.DEFAULT_DECIMALS` | 与 `rounding.DEFAULT_AMOUNT_DECIMALS` 双常量 | §11.3 改为 import `rounding`，4 处本地常量收敛 |
+| B3 | 新增 `to_decimal` 并保留 `_blank` 多份 | `coercion.is_blank` 已存在，易再写一份 | §11.2 明确只迁用 `is_blank`；`to_decimal` 一签名三语义 |
+| B4 | `GuardError` 与 `guard_registry` 未定边界 | 同一校验两轨各写一份 | §11.5 给出「YAML 优先」裁定与理由字段 |
+| B5 | 两种 `numbering` 声明并列无优先级 | 同日取号可能读不同块 | §11.1 固定解析优先级 + lint 禁重叠键 |
+
+### 13.3 C 类：存量单源缺口（按批次收敛）
+
+| 编号 | 缺口 | 证据 | 处置 |
+|---|---|---|---|
+| C1 | `inventory_document_sequence` 键缺租户前缀，且自写 token 正则 | 键 `'{code}:default:{period}'` vs 引擎 `t{n}:{code}:...`；`_DATE_TOKEN_RE/_SEQ_TOKEN_RE` 与引擎重复 | **已实施**：引擎 `allocate_in_transaction` + 适配器委托；T15/T16 覆盖回滚归池与跨租户隔离 |
+| C2 | 命令式 guard 与 YAML `guards:` 可能重叠 | 9 份错误类，仅 4 个用 `guard_support`；`customer_consignment_consumption.yaml` 已声明两条 | B6 前置：列重叠清单，重叠以 YAML 为准 |
+| C3 | `_blank` 40+ 份 | `meta/services` grep（2026-11-29） | 随所属模块改动迁 `coercion.is_blank` |
+| C4 | `_round` 3 套 quantize | `sales_order_amount_service:63`、`billing_plan_service:106`、`customer_invoice/common:66` | 随 N3 迁 `rounding`，逐位 golden |
+| C5 | `get_numbering_map()` 只读顶层，与运行时优先级不一致 | `bo_api` 列表已 union `registry.all()` 再走 `resolve_document_numbering` | 降级为辅助索引；lint 禁新增调用方 |
+| C6 | `allocate_for` docstring 与实现不一致 | docstring「required=True 才抛」vs 代码未声明即抛 | B2 改 docstring，不改行为 |
+
+### 13.4 D 类：声明优先级（唯一裁定）
+
+| 事实 | 允许位置 | 优先级 | 冲突处理 |
+|---|---|---|---|
+| 取号 | `document.numbering` / 顶层 `numbering` | document 优先 | 重叠键 lint 报错；迁移期并存但键不重叠 |
+| 金额精度 | 币种精度 / 税码 rounding / 单据 `decimal_places` | 字段级（币种）> 税额级（税码）> 默认常量 | 任一字段精度变化需业务确认（§11.0-1） |
+| 容差 | `vi_tax_tolerance_abs` 参数 / 常量缺省 | 参数优先 | trace 记录生效值 |
+| 冲销 | `doc_effect.reversal` / `REVERSAL_PROFILES` | execute 只读前者；后者只服务 `reverse_document*` | 新增只加前者 |
+| 守卫 | YAML `guards:` / 命令式 | YAML 优先 | 命令式需写明不可声明化理由 |
+
+### 13.5 与批次的关系
+
+- C1 已随本批修复（2026-11-29）；C6 已修正 docstring。
+- B1/B2/B3 的收敛已在 §11.2–§11.4 生效，随 B1/B4 批实施；B4 进 B6 批。
+- C2 清单为 B6 前置；C3/C4 不设独立批次，随最近一次模块改动顺带（同 §11.2 迁移策略）。
+
+### 13.6 可执行任务清单（2026-11-29）
+
+| 任务 | 内容 | 文件 | 验收 | 状态 |
+|---|---|---|---|---|
+| T1 | 引擎补 `allocate_in_transaction()`（gapless，不自建事务），拆出 `_next_value` 复用自增 | `meta/core/number_sequence_engine.py` | 回滚归池 / 提交持久 / 租户隔离 | 已实施 |
+| T2 | 库存取号适配器收敛：删本地 token 正则与键派生，委托引擎；键带租户前缀 | `meta/services/inventory_document_sequence.py` | 默认模式结果一致；跨租户不串号 | 已实施 |
+| T3 | `allocate_for` docstring 与实现对齐（未声明即抛，`required` 只覆盖已声明场景） | `meta/services/document_number_service.py` | 注释与行为一致 | 已实施 |
+| T4 | 契约测试：`allocate_in_transaction` 3 例 + 库存适配器 4 例 | `meta/tests/service/test_number_sequence.py` | 42 例全绿 | 已实施 |
+| T5 | YAML 取号声明重叠键 lint（存量双写豁免 4 例，只减不增；`document.numbering` 缺 `number_field` 亦报错） | `meta/tools/lint_metamodel.py` | 新增重叠即失败 | 已实施 |
+| T6 | `get_numbering_map()` 标记为辅助索引，禁止新增调用方 | `meta/services/document_number_service.py` | 无新增引用 | 已实施 |
+
+**本轮验证**：`test_number_sequence.py` + `test_work_order_permit.py` + `test_service_style_guard.py` = 50 passed；`test_inventory_count_service` / `test_inventory_adjustment_service` / `test_inventory_reservation_service` / `test_inventory_posting` = 100 passed。
+
+**T5/T6 验证（2026-11-29）**：`python meta/tools/lint_metamodel.py --numbering` → `[numbering] 22 schema(s) scanned, 0 violation(s)`；负例自检 2/2 命中（`document.numbering` 缺 `number_field`、非基线文件重复声明 `scope_bo`）。`--all` 中 `[numbering]` 0 违规；其余 14 条 capabilities 违规为存量（`fact` / `relation` 未入受控枚举），与本次改动无关。
 
