@@ -30,7 +30,7 @@
 | P3 | 会计科目来源 | 无科目表任何定义 | 内置最小科目表（`posting_rules` + `gl_accounts` 种子），不做外部 CoA 导入 |
 | P4 | 期间粒度与财年起始 | 无期间表；`document_invariants.py:8` 注明「period_closed 属 D7 待定项，本轮不做」 | 期间 = 自然月 `YYYY-MM`，财年 = 自然年；先只支持 `open/closed` 两态 |
 | P5 | 委托是否覆盖金额升级步骤 | `document_approval_service.py` 全文无 delegate/escalation 引用；委托能力在 `task_delegation.py:311 active_delegators_for` | 委托覆盖全部审批步骤（含金额升级），但**不**自动继承被委托人的上级升级链 |
-| P6 | chatter 存储形态 | 无 chatter/feed 表；有只读 `activity_timeline`（`case.yaml:896-902` 声明 `sources:[audit_logs,task_events]`）；有 `annotations` 备注表 | 新增 `activity_log` 表 + 在 `activity_timeline` 增加 `activity_log` 只读源；不改造 `annotations` |
+| P6 | chatter 存储形态 | 无 chatter/feed 表；有只读 `activity_timeline`（`case.yaml:896-902` 声明 `sources:[audit_logs,task_events]`）；有 `annotations` 备注表 | 新增 `activity_log` 表作为**单据级人工协作唯一真源** + 在 `activity_timeline` 增加 `activity_log` 只读源；`annotations` 是元模型备注（`target_type/target_id/category/content`，架构建模辅助），**不复用、不改造、不双写** |
 | P7 | 租户口径 | 全库走 `tenant_id`（`tenant_sql_guard.py:113-138`），`org_id` 为数据权限维度 | 新表统一 `tenant_id NOT NULL DEFAULT ''` + `org_id` 可空；全部读写走 `apply_tenant_scope` |
 
 ## 0.2 契约摘要
@@ -40,7 +40,7 @@
 | CAP-24 | 会计事件与分录层 | `core/accounting_event.py` + `core/posting_rule.py` + 2 服务接入 | `accounting_events` / `posting_rules` / `journal_entries` / `journal_lines` | P1/P2/P3 | `customer_invoice` 确认开票 |
 | CAP-25 | 期间关账门禁 | `core/fiscal_period.py` + 过账/冲销/结算入口接入 | `period_close_status` | P2/P4 | 客户发票过账 + 供应商发票过账 |
 | CAP-26 | 审批委托与超时升级 | 扩展 `services/document_approval_service.py`（解析审批人叠加委托）+ 审批任务侧升级接线 | 无（复用 `task_delegations`）；升级字段如需新列则 v4xx | P5 | 采购合同审批 |
-| CAP-27 | 单据留言与活动 | `core/activity_log.py` + `activity_timeline_service.py` 新增源 + 1 个 API | `activity_log` | P6/P7 | 销售订单详情页 |
+| CAP-27 | 单据留言与活动 | `core/activity_log.py`（唯一写入口）+ `activity_timeline_service.py` 新增 `_log_items` 只读源 + 6 个 API 路由（2 读 / 3 写 / 1 软删）；系统事件不双写，仅合并展示 `audit_logs` / `task_events` | `activity_log`（唯一新增表） | P6/P7 | 销售订单详情页 |
 
 ---
 
@@ -220,46 +220,149 @@ def reopen_period(ds, period, *, org_id=0, actor='', reason='') -> dict
 
 ## 4. CAP-27 单据留言与活动
 
-### 4.1 现状
+### 4.1 现状与边界（为什么不是复用 annotations）
 
-- 无 chatter / feed / comments 表；已有 `audit_logs`、`change_events`、`task_events`、`annotations`（备注）。
-- 已有只读活动时间线：`meta/services/activity_timeline_service.py`（`DEFAULT_SOURCES=('audit_logs','task_events')`，`find_timeline_config` 读对象 YAML `detail.tabs[type=activity_timeline]`）；`case.yaml:896-902` 是唯一已挂载对象；前端 `DetailPage.vue:1138-1147` + `ActivityTimeline.vue`。
-- 通知链路已具备：`ChangeEventEmitter.emit` → `ChangeNotificationService.publish_event`（`change_event_emitter.py:5,33`；`change_notification_service.py:109,511`）。
+| 存储 | 唯一职责 | 本 CAP 关系 |
+|---|---|---|
+| `audit_logs` | 字段级变更审计（自动、不可编辑） | 只读合并进时间线；**不写入** |
+| `change_events` | 业务变更广播 / 通知触发 | 仅用于 @提及与到期提醒；**不存留言** |
+| `task_events` | 任务状态机迁移流水 | 只读合并；**不写入** |
+| `annotations` | **元模型**备注（`target_type/target_id/category/content`，架构建模辅助） | **不复用、不改造、不双写**：它不是单据协作流 |
+| `activity_timeline_service` | 只读合并视图（无存储） | 新增 `activity_log` 源 |
 
-### 4.2 目标接口
+- 现有时间线：`DEFAULT_SOURCES=('audit_logs','task_events')`，`find_timeline_config` 读对象 YAML `detail.tabs[type=activity_timeline]`；`case.yaml:896-902` 是唯一已挂载对象；前端 `DetailPage.vue:1138-1147` + `ActivityTimeline.vue`。
+- 通知链路已具备：`ChangeEventEmitter.emit` → `ChangeNotificationService.publish_event`（`change_event_emitter.py:5,33`；`change_notification_service.py:109,511`），但**没有幂等键**，到期提醒需自带投递水位。
+
+结论：`activity_log` 是「单据级人工协作」的唯一真源；系统事件仍由既有表承载，时间线只合并展示。
+
+### 4.2 语义
+
+| 类型 | 含义 | 必填 | 可变性 |
+|---|---|---|---|
+| `note` | 人工留言（补充说明、驳回原因、追问） | `body`、`author_id` | 正文不可改；软删 |
+| `activity` | 人工待办（补材料、跟催） | `subject`、`assignee_id`、`author_id` | 可完成；软删 |
+
+- `visibility`：`internal`（内部）/ `customer`（对外）。首期只允许 `internal`；`customer` 保留列与校验占位，不开放 UI。
+- 不做：follower / subtype / 已读回执 / IM / 全文检索 / 邮件网关。
+- 系统事件不产生 `activity_log` 行，`kind` 只有 `note/activity`。
+
+### 4.3 表设计（v410）
+
+```sql
+CREATE TABLE IF NOT EXISTS activity_log (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  object_type VARCHAR(64) NOT NULL,
+  object_id INTEGER NOT NULL,
+  kind VARCHAR(16) NOT NULL CHECK (kind IN ('note','activity')),
+  visibility VARCHAR(16) NOT NULL DEFAULT 'internal'
+      CHECK (visibility IN ('internal','customer')),
+  subject VARCHAR(200),
+  body TEXT,
+  author_id VARCHAR(64) NOT NULL,
+  assignee_id VARCHAR(64),
+  mentions_json TEXT,
+  due_at DATETIME,
+  status VARCHAR(16) NOT NULL DEFAULT 'open'
+      CHECK (status IN ('open','done')),
+  done_at DATETIME,
+  due_reminded_at DATETIME,
+  deleted_at DATETIME,
+  deleted_by VARCHAR(64),
+  org_id INTEGER,
+  tenant_id INTEGER NOT NULL DEFAULT 1,
+  created_at DATETIME,
+  updated_at DATETIME
+);
+CREATE INDEX IF NOT EXISTS idx_activity_log_object
+  ON activity_log(object_type, object_id, id DESC);
+CREATE INDEX IF NOT EXISTS idx_activity_log_due
+  ON activity_log(kind, status, due_at);
+CREATE INDEX IF NOT EXISTS idx_activity_log_tenant ON activity_log(tenant_id);
+```
+
+约束：
+
+- `kind='activity'` ⇒ `subject`、`assignee_id` 非空；`due_at` 可空（无期限活动不参与到期扫描）。
+- `kind='note'` ⇒ `body` 非空且 ≤ 10000 字符；`assignee_id / due_at / done_at` 必须为空。
+- 所有读路径默认 `deleted_at IS NULL`；不提供硬删 API。
+- `status` 是活动完成的唯一判据；`done_at` 只记录完成时间，不参与判定。
+- `due_reminded_at` 是提醒投递水位，不是业务真值；`due_at` 变更时清空。
+- 不注册为通用 BO（避免绕过软删与权限），只走 §4.4 的专用 API。
+
+### 4.4 接口契约
 
 ```python
-# core/activity_log.py
+# meta/core/activity_log.py
 class ActivityError(ValueError): ...
 
 def add_note(ds, *, object_type, object_id, body, author_id,
-             mentions=None, org_id=0) -> dict
-def add_activity(ds, *, object_type, object_id, subject, due_at,
-                 assignee_id, author_id, org_id=0) -> dict
-def complete_activity(ds, activity_id, *, actor) -> dict
+             mentions=None, visibility='internal', org_id=0) -> dict
+def add_activity(ds, *, object_type, object_id, subject, assignee_id,
+                 author_id, due_at=None, body=None, mentions=None,
+                 visibility='internal', org_id=0) -> dict
+def complete_activity(ds, activity_id, *, actor) -> dict   # 幂等：已完成原样返回
+def delete_entry(ds, entry_id, *, actor) -> dict           # 软删；写 deleted_at/deleted_by
 def list_by_object(ds, *, object_type, object_id, kinds=None,
-                   limit=200, before_id=None) -> list[dict]
+                   visibility=None, limit=50, before_id=None) -> dict
 ```
 
-### 4.3 表设计
-
-| 表 | 关键列 | 约束 |
+| 方法 | 路径 | 说明 |
 |---|---|---|
-| `activity_log` | `id, object_type, object_id, kind(note/activity/system), subject, body, author_id, assignee_id, mentions_json, due_at, done_at, org_id, tenant_id, created_at, updated_at` | 索引 `(object_type, object_id, id)`；`kind='activity'` 要求 `assignee_id` 非空；只软删（`done_at` 不表示删除） |
+| GET | `/api/v1/bo/<object_type>/<obj_id>/activities` | 现有时间线（合并只读） |
+| GET | `/api/v1/bo/<object_type>/<obj_id>/activity-log` | 精确列表：`kinds` / `before_id` / `limit` |
+| POST | `/api/v1/bo/<object_type>/<obj_id>/notes` | 留言 |
+| POST | `/api/v1/bo/<object_type>/<obj_id>/activities` | 建活动 |
+| POST | `/api/v1/bo/activity-log/<id>/complete` | 完成活动（幂等） |
+| DELETE | `/api/v1/bo/activity-log/<id>` | 软删（作者本人或 admin） |
 
-### 4.4 接入与约束
+- `author_id` 一律取当前登录用户，请求体指定无效。
+- `mentions` 接受用户名数组；`@name` 解析在 API 层完成，核心层只校验用户存在性（失败忽略并 WARNING，不阻断留言）。
+- 列表返回 `{items, next_before_id}`；`before_id` 用 `id < ?` 倒序，不返回总数（避免全表 count）。
 
-1. `activity_timeline_service` 增加 `activity_log` 源（同一 `sources` 配置即可启用；未声明不生效）。
-2. `@提及` → 复用既有通知：生成一条 `change_event`（`event_type='mentioned'`）交给通知 worker，不新建通知表、不接邮件网关。
-3. 活动到期 → 复用 `task_tick` 扫描 `activity_log`（`kind='activity' AND done_at IS NULL AND due_at <= now`）写提醒事件；开关默认关闭。
-4. 权限：可见性沿用对象级数据权限（`org_id` + `apply_tenant_scope`）；不在本 CAP 做字段级留言可见性。
-5. 首批只挂 1 个对象（销售订单），验证 UI 与权限后再按对象 YAML 逐个加 `sources`。
+### 4.5 时间线合并（只读、不双写）
 
-### 4.5 验收
+- 新增 `_log_items` 适配器：
+  - `note` → 1 条 `{at: created_at, actor: author_id, source:'log', title:'留言', detail: body}`。
+  - `activity` → 创建项 1 条（`status:'open'`）；若 `done_at` 非空，**从同一行派生**完成项（`at: done_at`，`status:'done'`），不落第二条记录。
+- 合并项统一带 `key`（`activity_log:{id}:create|done`），沿用现有 `at` 倒序 + `limit ≤ 200`；精确翻页走 §4.4 的 `activity-log` 列表。
+- 对象 YAML 未声明 `activity_log` 源时行为不变（向后兼容）；首批只为销售订单加 `sources`。
 
-- `test_activity_log.py`：留言 / 活动必填校验 / 完成幂等 / 列表分页与按 kind 过滤 / 租户隔离。
-- `test_activity_timeline_service.py` 增补：`sources` 含 `activity_log` 时与 `audit_logs`、`task_events` 合并排序正确；未声明对象行为不变。
-- 前端联调 1 个对象：详情页可留言、活动可完成、时间线按时间倒序。
+### 4.6 到期提醒
+
+- `task_tick` 新增扫描：`kind='activity' AND status='open' AND deleted_at IS NULL AND due_at IS NOT NULL AND due_at <= now AND due_reminded_at IS NULL`。
+- 逐条发 `change_event(event_type='activity_due')`；发布成功后置 `due_reminded_at=now`（投递水位）。重复扫描不会重复提醒。
+- 开关 `activity.due_reminder.enabled` 默认 `false`；不改 `status`、不新建提醒表。
+
+### 4.7 权限与租户
+
+- `login_required` + 现有对象级读权限（`_check_single_bo_in_dim_scope`）；写操作同样先校验对象可见。
+- 读写统一经 `apply_tenant_scope`；`org_id` 仅记录，不参与鉴权（沿用 P7）。
+- 删除仅作者本人或 admin；其他 403。
+- `visibility='customer'` 首期 API 返回 400（列保留），不开放门户场景。
+
+### 4.8 验收
+
+- `test_activity_log.py`：note/activity 必填矩阵；activity 无 `due_at` 不入扫描；完成幂等；软删后列表不可见但库中仍在；`before_id` 分页与 `kinds` 过滤；租户隔离；`customer` 被拒。
+- `test_activity_timeline_service.py` 增补：三源合并排序；activity 完成派生项；未声明 `activity_log` 的对象行为不变。
+- `test_activity_due_reminder.py`：到期只提醒一次；改 `due_at` 后可再提醒；开关关闭无事件。
+- 前端联调 1 个对象（销售订单）：留言、建活动、完成活动、时间线倒序。
+
+### 4.9 SSOT 审视（本 CAP 新增事实的唯一真源）
+
+| 事实 | 唯一真源 | 读取方 | 禁止 |
+|---|---|---|---|
+| 留言正文 | `activity_log.body` | 时间线 / 详情 | 不复制到 `annotations` 或单据备注字段 |
+| 留言可见性 | `activity_log.visibility` | 列表 / 时间线 | 不建第二份可见性配置 |
+| 活动负责人 / 到期 | `activity_log.assignee_id` / `due_at` | 列表 / 提醒 | 不建 `activity` 影子表 |
+| 活动完成 | `activity_log.status` | 完成 API / 提醒扫描 | 不以 `done_at` 判完成 |
+| 完成时间 | `activity_log.done_at` | 时间线展示 | 不作为判据 |
+| 提醒已发 | `activity_log.due_reminded_at` | `task_tick` | 不新建提醒表，不反查 `change_events` |
+| 系统事件 | `audit_logs` / `task_events` | 时间线（只读） | 不写入 `activity_log` |
+| 提及名单 | `activity_log.mentions_json` | 通知 fan-out | 不存投递状态 |
+| 删除 | `deleted_at` / `deleted_by` | 所有读路径 | 无硬删，无 `is_deleted` 双列 |
+| 权限 | 对象级数据权限（现有维度守卫） | API | 不做留言级 ACL |
+
+审视结论：新增仅 1 张表、1 个核心模块、1 个时间线源；无状态复制、无双写、无平行状态机。
 
 ---
 
@@ -271,7 +374,7 @@ def list_by_object(ds, *, object_type, object_id, kinds=None,
 |---|---|---|---|
 | `v408` | `accounting_events` + `posting_rules` + `journal_entries` + `journal_lines` | CAP-24 | 纯建表 + 种子规则；幂等 `IF NOT EXISTS` |
 | `v409` | `period_close_status` | CAP-25 | 建表 + 唯一索引 |
-| `v410` | `activity_log` | CAP-27 | 建表 + `(object_type, object_id, id)` 索引 |
+| `v410` | `activity_log` | CAP-27 | 建表 + 3 索引：`(object_type, object_id, id DESC)` / `(kind, status, due_at)` / `(tenant_id)`；关键列 `kind/visibility/subject/body/assignee_id/due_at/status/done_at/due_reminded_at/deleted_at/deleted_by/mentions_json`（详见 §4.3） |
 | `v411`（条件） | 审批升级字段 | CAP-26 F-2 | 仅当现有策略表无 JSON 承载列时才申请 |
 
 **批复规则**：开工前由 PM 在本文档 §5 表格「批复」列签字；若 408~410 被其他会话占用，按递增顺延并在 §5 留痕（不得复用旧号）。
@@ -283,7 +386,7 @@ def list_by_object(ds, *, object_type, object_id, kinds=None,
 | 顺序 | 单元 | 理由 | 单元门禁 |
 |---|---|---|---|
 | 1 | U-F1 CAP-26 F-1 委托接线 | 零 DDL、风险最低、独立价值（审批到达率） | ✅ 2026-11-29 完成（on-behalf）：新测试 4 例 + 委托/审批链路回归 99 passed |
-| 2 | U-F2 CAP-27 留言与活动 | 独立于财务，可并行前端 | 新测试 + 时间线回归 |
+| 2 | U-F2 CAP-27 留言与活动 | 独立于财务，可并行前端 | `test_activity_log.py`（CRUD / 软删过滤 / `customer` 400 / 游标翻页）+ 时间线三源回归 + `test_activity_due_reminder.py`（到期只提醒一次）+ 1 个对象前端联调 |
 | 3 | U-F3 CAP-25 期间门禁 | 依赖 P2/P4，是 CAP-24 的前置 | 新测试 + 发票/结算回归 |
 | 4 | U-F4 CAP-24 事件与分录 | 最重，依赖 P1/P3 + CAP-25 | 新测试 + golden 比对 + 发票回归 |
 | 5 | U-F5 CAP-26 F-2 超时升级 | 依赖 U-F1 与策略表结论 | 新测试 + 审批回归 |
@@ -300,6 +403,7 @@ def list_by_object(ds, *, object_type, object_id, kinds=None,
 | 分录规则遗漏导致 fail-closed 抛错 | 开票失败 | 试点期 `accounting.enabled=false` 默认关闭；规则种子先覆盖试点单据全部金额字段 |
 | 委托链递归/循环 | 审批人解析死循环 | 只展开一层；显式去重；测试覆盖「A 委托 B、B 委托 A」 |
 | chatter 数据膨胀 | 表增长快 | 列表 `limit` + `before_id` 游标；不做全文检索；归档策略另立 |
+| `activity_log` 与 `annotations` 语义混淆 | 同一单据出现两套留言，前端分不清 | §4.1 固化边界：`annotations` 只服务架构建模且不注册为时间线源；`activity_log` 不提供「通用备注」入口，仅挂在单据详情时间线 |
 | 期间重开权限过大 | 财务合规风险 | `reopen_period` 要求 reason + 审计列；后续接入角色权限 |
 
 未决：P1~P7 未确认前不开工；CAP-24 是否需要 `entry_no` 取号规则（走 `DocumentNumberService`）待 P3 一并确认。
