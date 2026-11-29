@@ -796,6 +796,68 @@ fields:
       widget: select
       editable: false
 
+  # [2026-11-30] 例外责任人与处置码（spec-supplier-uninvoiced-ledger §13.4 M3）
+  #   仅 override_match 放行超差行（price_* / qty_*）时必填；
+  #   写入点唯一在该动作，存量不回填、不追溯。
+  - id: exception_owner_id
+    name: 例外责任人
+    type: integer
+    db_column: exception_owner_id
+    nullable: true
+    description: 超差例外放行的责任人（user.id）；超差放行时必填
+    semantics:
+      meaning: 例外责任人
+      display:
+        type: association
+        target_type: user
+        display_field: name
+    ui:
+      widget: select
+      relation: user
+      multiple: false
+
+  - id: exception_disposition
+    name: 例外处置
+    type: string
+    db_column: exception_disposition
+    nullable: true
+    max_length: 30
+    description: 超差例外处置码；超差放行时必填
+    enum_values:
+      - value: return_to_supplier
+        label: 退回供应商
+        color: danger
+        category: active
+      - value: price_adjust
+        label: 价格调整
+        color: warning
+        category: active
+      - value: partial_accept
+        label: 部分接受
+        color: primary
+        category: active
+      - value: hold
+        label: 挂起
+        color: info
+        category: active
+    value_help:
+      source:
+        type: enum
+        enum_type_id: vendor_invoice_exception_disposition
+        sort_by: sort_order
+      behavior:
+        validation: true
+        binding_strength: strict
+        multiple: false
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 例外处置码
+      data_category: code
+    ui:
+      widget: select
+      clearable: true
+
   - id: match_matched_at
     name: 匹配时间
     type: datetime
@@ -1368,6 +1430,18 @@ ui_view_config:
             label: 放行原因
             type: textarea
             required: true
+          # [2026-11-30] 超差行（price_* / qty_*）放行必填，服务层统一校验
+          - field: exception_owner_id
+            label: 例外责任人 ID（超差行必填）
+            type: number
+          - field: exception_disposition
+            label: 例外处置（超差行必填）
+            type: select
+            options:
+              - {value: return_to_supplier, label: 退回供应商}
+              - {value: price_adjust, label: 价格调整}
+              - {value: partial_accept, label: 部分接受}
+              - {value: hold, label: 挂起}
       - id: override_duplicate
         label: 重复票放行
         icon: unlock
@@ -1522,6 +1596,8 @@ action_runtime:
         reason: {type: string}
         override_reason: {type: string}
         line_ids: {type: array, items: {type: integer}}
+        exception_owner_id: {type: integer}
+        exception_disposition: {type: string}
     output_schema: *vi_output
 
   - action_ref: vendor_invoice.override_duplicate

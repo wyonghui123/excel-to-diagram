@@ -743,13 +743,29 @@ class VendorInvoiceMatchService:
         )
         return rows[0] if rows else None
 
-    def resolve_param(self, code: str, *, org_id=None, document_type_id=None,
-                      line_type_id=None, item_group_id=None, default: float = 0.0) -> float:
-        """四维容差解析：复用平台 `ControlParameterResolver`（单一实现）。
+    #: 供应商级容差覆盖（§13.4 M3）：控制参数码 → vendor_accounts 覆盖列。
+    #: 仅价格 / 数量两类容差支持供应商覆盖；其余容差码沿用四维解析链。
+    SUPPLIER_TOLERANCE_OVERRIDE_COLUMNS = {
+        'vi_price_tolerance': 'invoice_price_tolerance_override',
+        'vi_qty_tolerance_receipt': 'invoice_qty_tolerance_override',
+        'vi_qty_tolerance_order': 'invoice_qty_tolerance_override',
+    }
 
-        命中顺序由平台解析器统一维护（精确 → 逐级放宽 → def.default）；
-        本服务不再维护第二套匹配 / specificity 打分逻辑。
+    def resolve_param(self, code: str, *, org_id=None, document_type_id=None,
+                      line_type_id=None, item_group_id=None,
+                      supplier_account_id=None, default: float = 0.0) -> float:
+        """容差解析：供应商覆盖层 → 四维参数链（唯一入口）。
+
+        供应商覆盖优先于四维链（§13.4 M3）：vendor_accounts 上有非空覆盖值
+        时直接返回；否则沿用平台 `ControlParameterResolver` 的四维解析。
+        覆盖列未建（旧库）时自动跳过，行为与改造前一致。
         """
+        column = self.SUPPLIER_TOLERANCE_OVERRIDE_COLUMNS.get(code)
+        if supplier_account_id and column:
+            override = self._supplier_tolerance_override(
+                supplier_account_id, column)
+            if override is not None:
+                return override
         dims = {
             'org_id': org_id or 0,
             'document_type_id': document_type_id or 0,
@@ -792,6 +808,19 @@ class VendorInvoiceMatchService:
             'SELECT invoice_match_mode FROM vendor_accounts WHERE id = ?',
             [_int(supplier_account_id)])
         return _s(rows[0].get('invoice_match_mode')) if rows else ''
+
+    def _supplier_tolerance_override(self, supplier_account_id: Any,
+                                     column: str) -> Optional[float]:
+        """供应商级容差覆盖值；未配置（NULL / 空串）或列未建时返回 None。"""
+        if column not in self._columns('vendor_accounts'):
+            return None
+        rows = self._rows(
+            'SELECT {0} FROM vendor_accounts WHERE id = ?'.format(column),
+            [_int(supplier_account_id)])
+        if not rows:
+            return None
+        value = rows[0].get(column)
+        return None if value in (None, '') else _f(value)
 
     def _resolve_match_modes(self, supplier_ids: List[Any], *, org_id: Any = None,
                              document_type_id: Any = None) -> Dict[int, str]:
@@ -1328,12 +1357,35 @@ class VendorInvoiceMatchService:
         return _int(getattr(cursor, 'lastrowid', 0))
 
     # ------------------------------------------------------------------ 例外放行
+    #: 例外处置允许值（与 vendor_invoice.yaml enum_values / v408 CHECK 一致，OQ-6 / OQ-10）
+    EXCEPTION_DISPOSITIONS = ('return_to_supplier', 'price_adjust',
+                              'partial_accept', 'hold')
+    #: 超差原因前缀：命中即要求「例外责任人 + 处置码」，否则拒绝放行。
+    EXCEPTION_TOLERANCE_PREFIXES = ('price_', 'qty_')
+
+    def _is_tolerance_exception(self, line: Dict[str, Any]) -> bool:
+        """该行是否为超差例外（match_exception_reason 以 price_ / qty_ 开头）。"""
+        return _s(line.get('match_exception_reason')).startswith(
+            self.EXCEPTION_TOLERANCE_PREFIXES)
+
     def override_match(self, invoice_id: Any, *, reason: str, user_name: str = 'system',
-                       line_ids: Optional[List[Any]] = None) -> Dict[str, Any]:
-        """行级例外放行（R-VI-16）：写 override_reason 并聚合头状态为 overridden。"""
+                       line_ids: Optional[List[Any]] = None,
+                       exception_owner_id: Any = None,
+                       exception_disposition: Any = None) -> Dict[str, Any]:
+        """行级例外放行（R-VI-16）：写 override_reason 并聚合头状态为 overridden。
+
+        §13.4 M3 / OQ-6 / OQ-10：被放行行含超差原因（price_* / qty_*）时，
+        必须同时指派 exception_owner_id 与 exception_disposition，否则拒绝；
+        两列的唯一写入点即本动作。
+        """
         reason = _s(reason)
         if not reason:
             raise VendorInvoiceError('例外放行必须填写原因', 'VI_OVERRIDE_REASON_REQUIRED', 'reason')
+        disposition = _s(exception_disposition)
+        if disposition and disposition not in self.EXCEPTION_DISPOSITIONS:
+            raise VendorInvoiceError(
+                '例外处置码无效: {0}'.format(disposition),
+                'VI_EXCEPTION_DISPOSITION_INVALID', 'exception_disposition')
         header = self._require_header(invoice_id)
         if header.get('status') not in (STATUS_DRAFT, STATUS_SUBMITTED):
             raise VendorInvoiceError(
@@ -1342,14 +1394,26 @@ class VendorInvoiceMatchService:
 
         lines = self._load_lines(invoice_id)
         target_ids = {_int(i) for i in line_ids} if line_ids else None
-        touched = 0
-        now = _now()
+        pending = []
         for line in lines:
-            if target_ids is not None and _int(line.get('id')) not in target_ids:
-                continue
-            if target_ids is None and line.get('match_status') not in (
+            if target_ids is not None:
+                if _int(line.get('id')) not in target_ids:
+                    continue
+            elif line.get('match_status') not in (
                     MATCH_EXCEPTION, MATCH_UNMATCHED, MATCH_NO_RECEIPT):
                 continue
+            pending.append(line)
+
+        owner_id = _int(exception_owner_id)
+        if any(self._is_tolerance_exception(line) for line in pending) \
+                and not (owner_id and disposition):
+            raise VendorInvoiceError(
+                '超差行例外放行必须指派例外责任人并选择处置码',
+                'VI_EXCEPTION_DISPOSITION_REQUIRED', 'exception_disposition')
+
+        touched = 0
+        now = _now()
+        for line in pending:
             self.ds.execute(
                 'UPDATE {0} SET match_status = ?, override_reason = ?, overridden_by = ?, '
                 'overridden_at = ?, updated_at = ? WHERE id = ?'.format(_line_table()),
@@ -1357,14 +1421,32 @@ class VendorInvoiceMatchService:
             )
             touched += 1
 
+        sets = ['match_status = ?', 'match_matched_at = ?',
+                'match_matched_by = ?', 'updated_at = ?']
+        params = [MATCH_OVERRIDDEN, now, user_name, now]
+        header_columns = self._columns(_header_table())
+        if owner_id and 'exception_owner_id' in header_columns:
+            sets.append('exception_owner_id = ?')
+            params.append(owner_id)
+        if disposition and 'exception_disposition' in header_columns:
+            sets.append('exception_disposition = ?')
+            params.append(disposition)
+        params.append(_int(invoice_id))
         self.ds.execute(
-            'UPDATE {0} SET match_status = ?, match_matched_at = ?, match_matched_by = ?, '
-            'updated_at = ? WHERE id = ?'.format(_header_table()),
-            [MATCH_OVERRIDDEN, now, user_name, now, _int(invoice_id)],
+            'UPDATE {0} SET {1} WHERE id = ?'.format(
+                _header_table(), ', '.join(sets)),
+            params,
         )
+        extra = {'reason': reason,
+                 'line_ids': sorted(target_ids) if target_ids else 'all'}
+        if owner_id:
+            extra['exception_owner_id'] = owner_id
+        if disposition:
+            extra['exception_disposition'] = disposition
         self._audit(invoice_id, 'override_match', user_name=user_name,
-                    extra={'reason': reason, 'line_ids': sorted(target_ids) if target_ids else 'all'})
-        return {'invoice_id': _int(invoice_id), 'match_status': MATCH_OVERRIDDEN, 'overridden_lines': touched}
+                    extra=extra)
+        return {'invoice_id': _int(invoice_id), 'match_status': MATCH_OVERRIDDEN,
+                'overridden_lines': touched}
 
     # ------------------------------------------------------------------ 重复发票
     def find_duplicate(self, supplier_account_id: Any, supplier_invoice_no: Any,
@@ -1623,7 +1705,8 @@ class VendorInvoiceMatchService:
             return ''
         tolerance = self.resolve_param(
             'vi_freight_tolerance_abs', default=0.0,
-            org_id=header.get('org_id'), document_type_id=header.get('document_type_id'))
+            org_id=header.get('org_id'), document_type_id=header.get('document_type_id'),
+            supplier_account_id=header.get('supplier_account_id'))
         total = sum(_f(line.get('net_amount')) for line in charge_lines)
         order_ids: List[int] = []
         for line in lines:
@@ -1882,6 +1965,7 @@ class VendorInvoiceMatchService:
         amount_tolerance = self.resolve_param(
             'vi_amount_tolerance_abs',
             org_id=header.get('org_id'), document_type_id=header.get('document_type_id'),
+            supplier_account_id=header.get('supplier_account_id'),
             default=0.0)
 
         net_sum = tax_sum = gross_sum = 0.0
@@ -2087,6 +2171,8 @@ class VendorInvoiceMatchService:
             'document_type_id': header.get('document_type_id'),
             'line_type_id': line.get('line_type_id'),
             'item_group_id': line.get('item_group_id'),
+            # §13.4 M3：供应商级容差覆盖（resolve_param 内前置命中）
+            'supplier_account_id': header.get('supplier_account_id'),
         }
         qty = _f(line.get('qty'))
         reasons: List[str] = []

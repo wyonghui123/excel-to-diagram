@@ -470,6 +470,24 @@ def make_env(tmp_path):
         ds.execute(ddl)
     for ddl in SUPPORT_DDL:
         ds.execute(ddl)
+    # v408 例外处置 / 供应商级容差覆盖（M3）
+    header_columns = ds.get_table_columns(HEADER_TABLE)
+    if 'exception_owner_id' not in header_columns:
+        ds.execute(
+            'ALTER TABLE vendor_invoices ADD COLUMN exception_owner_id INTEGER')
+    if 'exception_disposition' not in header_columns:
+        ds.execute(
+            'ALTER TABLE vendor_invoices ADD COLUMN exception_disposition '
+            'VARCHAR(30)')
+    vendor_columns = ds.get_table_columns('vendor_accounts')
+    if 'invoice_price_tolerance_override' not in vendor_columns:
+        ds.execute(
+            'ALTER TABLE vendor_accounts ADD COLUMN '
+            'invoice_price_tolerance_override REAL')
+    if 'invoice_qty_tolerance_override' not in vendor_columns:
+        ds.execute(
+            'ALTER TABLE vendor_accounts ADD COLUMN '
+            'invoice_qty_tolerance_override REAL')
     create_audit_logs(ds)
     ensure_doc_flow_edge_tables(ds)
     ensure_doc_flow_rule_table(ds)
@@ -901,16 +919,20 @@ def clear_supplier_invoice_no(ds, invoice_id):
 
 def seed_vendor_account(ds, *, account_id=SUPPLIER_ACCOUNT_ID,
                         default_payment_term_id=None,
-                        relation_status='active'):
+                        relation_status='active',
+                        price_tolerance_override=None,
+                        qty_tolerance_override=None):
     relation_id = account_id + 1000
     ds.execute(
         'INSERT OR REPLACE INTO party_relations (id, status) VALUES (?, ?)',
         [relation_id, relation_status])
     ds.execute(
         'INSERT OR REPLACE INTO vendor_accounts '
-        '(id, name, default_payment_term_id, relation_id) VALUES (?, ?, ?, ?)',
+        '(id, name, default_payment_term_id, relation_id, '
+        ' invoice_price_tolerance_override, invoice_qty_tolerance_override) '
+        'VALUES (?, ?, ?, ?, ?, ?)',
         [account_id, '供应商{0}'.format(account_id), default_payment_term_id,
-         relation_id])
+         relation_id, price_tolerance_override, qty_tolerance_override])
     ds.commit()
 
 

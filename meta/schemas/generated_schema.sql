@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-11-29 19:55:11.194219
+-- 生成时间: 2026-11-30 07:03:48.419204
 
 -- 地址: 结构化地址库（支持对象）：国家 / 省 / 市 / 区 / 街道 / 门牌 / 邮编分列 + 格式化全文；只被引用，不承载用途 / 角色
 CREATE TABLE IF NOT EXISTS addresses (
@@ -6697,6 +6697,8 @@ CREATE TABLE IF NOT EXISTS vendor_accounts (
     default_payment_term_id INTEGER,
     default_outsourcing_location_id INTEGER,
     invoice_match_mode VARCHAR(20) CHECK (invoice_match_mode IN ('po_based', 'gr_based', 'shipment_based', 'consignment_based')),
+    invoice_price_tolerance_override REAL,
+    invoice_qty_tolerance_override REAL,
     created_at DATETIME,
     tenant_id INTEGER NOT NULL DEFAULT 1,
     uid TEXT(40),
@@ -6738,6 +6740,8 @@ CREATE TABLE IF NOT EXISTS vendor_invoices (
     supplier_gross_amount REAL,
     match_pricing_mode VARCHAR(20) NOT NULL DEFAULT 'po_price' CHECK (match_pricing_mode IN ('po_price', 'receipt_price', 'manual')),
     match_exception_reason VARCHAR(200) CHECK (match_exception_reason IN ('price_over_tolerance', 'price_under_tolerance', 'qty_over_receipt_tolerance', 'qty_over_order_tolerance', 'no_receipt', 'VI_NO_RECEIPT', 'manual_pricing_required', 'receipt_price_mode', 'price_source_inconsistent', 'VI_TAX_MISMATCH', 'VI_PO_TAX_MISMATCH', 'VI_FREIGHT_OVER_TOLERANCE', 'VI_CHARGE_EXHAUSTED', 'VI_CHARGE_UNANCHORED')),
+    exception_owner_id INTEGER,
+    exception_disposition VARCHAR(30) CHECK (exception_disposition IN ('return_to_supplier', 'price_adjust', 'partial_accept', 'hold')),
     match_matched_at DATETIME,
     match_matched_by VARCHAR(200),
     settlement_mode VARCHAR(20) NOT NULL DEFAULT 'supplier_invoice' CHECK (settlement_mode IN ('supplier_invoice', 'ers')),

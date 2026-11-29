@@ -269,9 +269,14 @@ def test_override_then_submit_and_post(ds, service, monkeypatch):
         ds, qty=12.0, net=120.0, tax=15.6, gross=135.6)
     service.match(invoice_id)
 
-    out = service.override_match(invoice_id, reason='超收已与供应商确认')
+    out = service.override_match(
+        invoice_id, reason='超收已与供应商确认',
+        exception_owner_id=7, exception_disposition='partial_accept')
     assert out['match_status'] == 'overridden'
     assert out['overridden_lines'] == 1
+    header = _header(ds, invoice_id)
+    assert header['exception_owner_id'] == 7
+    assert header['exception_disposition'] == 'partial_accept'
 
     lines = ds.query(
         'SELECT * FROM vendor_invoice_lines WHERE invoice_id = ?', [invoice_id])

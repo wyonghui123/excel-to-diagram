@@ -1,7 +1,7 @@
 # 待开票台账（Supplier Uninvoiced Ledger）实施方案 v2 — 单一事实审视版
 
 - 日期：2026-11-29
-- 状态：M0、M1、M2、M2.5 已实现（M0 `f8c639fd` / M1 见 §7.3 / M2 见 §7.4 / M2.5 见 §7.5，2026-11-29）；M3 进行中（2026-11-30 起，`OQ-6/9/10/11` 已决）；M4–M5 待做
+- 状态：M0、M1、M2、M2.5、M3 已实现（M0 `f8c639fd` / M1 见 §7.3 / M2 见 §7.4 / M2.5 见 §7.5 / M3 见 §7.6，2026-11-30）；M4–M5 待做
 - 变更（v2 → v2.1，2026-11-29）：新增 §12 头部产品对标与细化（P0 = M2.5 / P1 并入 M3 / P2 不排期），补 F14–F15 单一事实、验收 6–7、`OQ-9`/`OQ-10` 及建议默认值；不改任何已实现契约
 - 变更（v2.1 → v2.2，2026-11-29）：新增 §13 单一事实审视（修正 4 处重复 owner）、§14 元数据模型驱动审视（`as_of`/分桶/`dicts` 对齐 `inventory_aging` 先例，M3 先声明后迁移）；M2.5 定为零迁移
 - 变更（v2.2 → v2.3，2026-11-30）：PM 采纳 §12.4 全部建议默认值，`OQ-6` / `OQ-9` / `OQ-10` / `OQ-11` 关闭；M3 启动，按 §13.4 落地（2 处迁移，不新增容差 owner / 不建队列表 / 不新增状态）
@@ -367,6 +367,26 @@ owner = `SupplierUninvoicedService.detect_mode_drift()`（唯一）。
 | 验收 6 取证 | `test_as_of_defaults_to_date_to`：默认 `as_of == date_to` 且行集不变；`test_aging_bucket_boundaries_default_edges`：7 个锚点分别落入 `0-30/31-60/61-90/90+`，行数之和 = 总数；`test_metrics_draft_rows_and_totals_groups_unchanged`：`totals` 仍 2 组（`po/ordered_unreceived`、`receipt/uninvoiced_receipt`），不因账龄/KPI 增加 |
 | 验收 7 取证 | `test_metrics_grouped_by_supplier_and_currency`：`page_size=1` 时 `metrics` 仍按全量 4 行分 3 组（8001/CNY、8002/CNY、8001/USD），不跨供应商/币种合并；`test_metrics_accrual_amount_and_missing_price`：`open_amount=160`、`accrual_open_amount=60`、`amount_missing_count=1` 与逐行手算一致 |
 | 零迁移确认 | 无新迁移 / 无 YAML 变更 / 无新动作 / 无新权限码；`as_of` 只透传原串由服务解析 |
+
+### 7.6 实施记录（M3，2026-11-30，按 §13.4）
+
+| 项 | 结果 |
+|---|---|
+| 迁移（2 处，非新增表） | `meta/migrations/v408__vendor_invoice_exception_disposition.py`：`vendor_accounts.invoice_price_tolerance_override REAL`、`vendor_accounts.invoice_qty_tolerance_override REAL`、`vendor_invoices.exception_owner_id INTEGER`、`vendor_invoices.exception_disposition VARCHAR(30)`（带 4 值 CHECK）；枚举 `vendor_invoice_exception_disposition`（`return_to_supplier / price_adjust / partial_accept / hold`），枚举表缺失时跳过 seed；`migrate / verify / rollback` 幂等，rollback 走 `ALTER TABLE DROP COLUMN` |
+| F15 容差 owner（不新增） | 仍只有 `VendorInvoiceMatchService._allowed_bounds()` + `resolve_param()`；M3 仅在其最前面加**供应商覆盖层**：`SUPPLIER_TOLERANCE_OVERRIDE_COLUMNS` 只映射 `vi_price_tolerance → invoice_price_tolerance_override`、`vi_qty_tolerance_receipt|order → invoice_qty_tolerance_override`，其他容差码忽略供应商覆盖 |
+| 覆盖读取 | 新增 `_supplier_tolerance_override()`：列未建返回 `None`（老库兼容）、`NULL`/空串回退组织参数链、否则作为最优先值；`resolve_param()` 签名字面量保持向后兼容（新增 `supplier_account_id=None` 关键字） |
+| 透传路径 | `_match_line` 的 `dims` 增 `supplier_account_id`，使 3 个 `_allowed_bounds` 站点（价格 / qty 收货 / qty 订单）自动吃到覆盖；`vi_freight_tolerance_abs`、`vi_amount_tolerance_abs` 两处直接 `resolve_param` 调用补 `supplier_account_id=header['supplier_account_id']` |
+| OQ-6 处置必填 | `override_match()` 改为先算 `pending` 再校验（避免部分写入）；`price_` / `qty_` 前缀的例外行缺 `exception_owner_id` 抛 `VI_EXCEPTION_DISPOSITION_REQUIRED`，处置码不在 4 值内抛 `VI_EXCEPTION_DISPOSITION_INVALID`；`no_receipt` 等非超差放行不要求 |
+| OQ-9 默认 0% | 未设供应商覆盖且组织参数未配置时容差仍为 0，不放行（无兜底放宽） |
+| OQ-10 `hold` 默认 | `hold` 为 4 个处置码之一；`price_adjust` 需第二人确认属流程约束，M3 **不建审批引擎**，只落 `exception_disposition` 事实 |
+| OQ-11 `percent/absolute` | 沿用既有 `tolerance_basis` / `tolerance_direction` 二选一语义，不新增第三套口径 |
+| 唯一写入点 | 头表 `exception_owner_id` / `exception_disposition` 只在 `override_match()` 动态拼接写入（列存在才写）；`vendor_invoice_actions.override_match_handler` 仅读取入参并透传 |
+| YAML | `vendor_account.yaml` 增 2 个 decimal 字段（空 = 继承组织参数，`placeholder: 继承组织参数`）；`vendor_invoice.yaml` 增 2 字段（`exception_owner_id` association→user、`exception_disposition` string + 4 枚举），并在 `override_match` 的 `ui.input_fields` / `action_runtime.input_schema` 声明；`generated_schema.sql` 由 `sync_schema --generate` 重生成（diff 仅新增 4 列） |
+| 前端例外筛选 | 发票列表 `match_status=exception` 已 `filterable` 且已在列表 `filters` 声明，**本期无需新增**；平台无 quick-filter / views 机制，例外清单即「列表筛选 + 台账例外提示」 |
+| 新增测试 | 13 passed：`meta/tests/service/test_vendor_invoice_exception_disposition.py` 9（价格覆盖优先 / 空覆盖回退 / qty 覆盖对两码生效 / 非覆盖码忽略 / 15% 覆盖消除 11 vs 10 价格例外 / 缺 owner 或缺 disposition 抛错且无部分写入 / 成功写两列 / 非法处置码 / `no_receipt` 不要求处置）+ `meta/tests/migrations/test_vendor_invoice_exception_disposition_migration.py` 4（加列+枚举+幂等 / CHECK 拒绝非法值 / 无枚举表仍加列且 verify True / rollback）|
+| 回归 | `test_vendor_invoice_match`、`test_vendor_invoice_match_gaps`、`test_vendor_invoice_amount`、`test_vendor_invoice_charge_line`、`test_supplier_uninvoiced_actions` 全绿 |
+| 门禁 | `declaration_gate` exit 0；`schema_lint` LINT-1–7 全绿；`migration_registry --check` 仅其他会话对象未登记，`vendor_*` 无 FAIL |
+| 边界确认（§13.4） | 不新增容差 owner、不建例外队列表、不新增 `frozen` 状态、例外率归发票侧报表不进台账；台账 `open_qty` / `metrics` 契约不变 |
 
 ---
 

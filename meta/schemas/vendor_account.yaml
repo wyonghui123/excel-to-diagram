@@ -381,6 +381,41 @@ fields:
       widget: select
       clearable: true
 
+  # [2026-11-30] 供应商级容差覆盖（spec-supplier-uninvoiced-ledger §13.4 M3）
+  #   空 = 继承组织控制参数（vi_price_tolerance / vi_qty_tolerance_*）；
+  #   解析入口唯一在 VendorInvoiceMatchService.resolve_param。
+  - id: invoice_price_tolerance_override
+    name: 价格容差覆盖(%)
+    type: decimal
+    db_column: invoice_price_tolerance_override
+    nullable: true
+    precision: 18
+    scale: 4
+    description: 该供应商的价格容差覆盖值（口径同 vi_price_tolerance）；留空继承组织参数
+    semantics:
+      meaning: 供应商级价格容差覆盖（空=继承组织参数）
+      display:
+        placeholder: "继承组织参数"
+    ui:
+      widget: number
+      clearable: true
+
+  - id: invoice_qty_tolerance_override
+    name: 数量容差覆盖(%)
+    type: decimal
+    db_column: invoice_qty_tolerance_override
+    nullable: true
+    precision: 18
+    scale: 4
+    description: 该供应商的数量容差覆盖值（口径同 vi_qty_tolerance_receipt / vi_qty_tolerance_order）；留空继承组织参数
+    semantics:
+      meaning: 供应商级数量容差覆盖（空=继承组织参数）
+      display:
+        placeholder: "继承组织参数"
+    ui:
+      widget: number
+      clearable: true
+
   - id: created_at
     name: 创建时间
     type: datetime

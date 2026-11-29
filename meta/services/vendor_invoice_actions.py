@@ -110,17 +110,24 @@ def match_handler(params: Dict[str, Any], context: Any = None) -> Dict[str, Any]
 
 
 def override_match_handler(params: Dict[str, Any], context: Any = None) -> Dict[str, Any]:
-    """例外放行：必须给 override_reason；可选 line_ids 只放行指定行。"""
+    """例外放行：必须给 override_reason；可选 line_ids 只放行指定行。
+
+    超差行（price_* / qty_*）还须给 exception_owner_id + exception_disposition
+    （§13.4 M3 / OQ-6 / OQ-10，由服务层统一校验与落库）。
+    """
     params = params or {}
     reason = params.get('override_reason') or params.get('reason') or ''
     if not reason:
         return _fail('例外放行必须填写 override_reason', 'VI_OVERRIDE_REASON_REQUIRED')
     line_ids: Optional[List[Any]] = params.get('line_ids')
+    owner_id = params.get('exception_owner_id')
+    disposition = params.get('exception_disposition')
     user_name = _current_user_name()
     return _handle(
         params, '例外放行',
         lambda svc, invoice_id: svc.override_match(
-            invoice_id, reason=reason, user_name=user_name, line_ids=line_ids),
+            invoice_id, reason=reason, user_name=user_name, line_ids=line_ids,
+            exception_owner_id=owner_id, exception_disposition=disposition),
     )
 
 
