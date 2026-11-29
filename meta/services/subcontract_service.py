@@ -36,6 +36,7 @@ from meta.services.control_parameter_service import ControlParameterResolver
 from meta.services.document_number_service import DocumentNumberService
 from meta.services.inventory_guard_service import INV_NEGATIVE_STOCK, InventoryError
 from meta.services.inventory_posting_service import InventoryPostingService
+from meta.core.receipt_tolerance import resolve_receipt_tolerance_ratio
 from meta.services.stock_segment_service import (
     SEGMENT_OWNED, SEGMENT_SUPPLIER_CUSTODY,
 )
@@ -120,12 +121,49 @@ class SubcontractService:
         self.parameters = ControlParameterResolver(data_source)
 
     # ------------------------------------------------------------------
+    # 工单工序外协快照（R-OS-01 / §6.1-1）
+    # ------------------------------------------------------------------
+    def ensure_operation_snapshot(self, operation_id: Any) -> Dict[str, Any]:
+        """从 `work_definition_operation` 补齐工单工序的外协快照。
+
+        R-OS-01：快照为准、来源仅溯源 —— **已有值一律不覆盖**，只补空值。
+        只处理两列：`is_outside_processing`、`planned_subcontractor_party_id`
+        （后者取源的 `default_subcontractor_party_id`）。幂等，可重复调用。
+        """
+        operation = self._load('work_order_operations', operation_id,
+                               'OS_OPERATION_NOT_FOUND', '工序')
+        flag = _int(operation.get('is_outside_processing'))
+        supplier = _int(operation.get('planned_subcontractor_party_id'))
+        definition_op_id = _int(operation.get('work_definition_operation_id'))
+        updates: Dict[str, Any] = {}
+        if definition_op_id:
+            source = self.ds.find_by_id(
+                'work_definition_operations', definition_op_id)
+            if source:
+                if not flag and _int(source.get('is_outside_processing')):
+                    updates['is_outside_processing'] = 1
+                    flag = 1
+                default_supplier = _int(
+                    source.get('default_subcontractor_party_id'))
+                if not supplier and default_supplier:
+                    updates['planned_subcontractor_party_id'] = default_supplier
+                    supplier = default_supplier
+        if updates:
+            self.ds.update('work_order_operations', operation_id, updates)
+        return {'operation_id': operation_id,
+                'is_outside_processing': flag,
+                'planned_subcontractor_party_id': supplier,
+                'changed': sorted(updates)}
+
+    # ------------------------------------------------------------------
     # PO 行（R-OS-01/02/03/04 + 价格快照）
     # ------------------------------------------------------------------
     def create_po_line(self, po_id: int, operation_id: int, item_id: int,
                        qty: Any = None, unit_price: Any = None,
                        uom_id: Any = None, transaction_date: Any = None,
                        line_no: Any = None) -> Dict[str, Any]:
+        # R-OS-01：先补齐快照，避免工单下达漏拷导致误报「工序未标记委外」
+        self.ensure_operation_snapshot(operation_id)
         operation, work_order = self._operation(operation_id)
         supplier_id = self._supplier(operation)
         po = self._load('purchase_orders', po_id, 'OS_PO_NOT_FOUND', '采购订单')
@@ -358,19 +396,23 @@ class SubcontractService:
                 supplier_location = self._supplier_location(supplier_id)
                 po_line = self._open_po_line(operation_id,
                                              raw.get('order_line_id'))
-                if current_delivery in (None, ''):
-                    current_delivery = self._create_delivery(
-                        po_line, supplier_id, raw, actual_date, created_by)
-                delivery_line_id = self._create_delivery_line(
-                    current_delivery, po_line, operation_id, raw)
-
                 qty_received = _qty(raw.get('qty_received'))
                 if qty_received <= 0:
                     raise SubcontractError('OS_QTY_INVALID',
                                            '收货数量必须大于 0',
                                            {'operation_id': operation_id})
-                defect_type = raw.get('defect_type') or 'good'
-                qty_rejected = _qty(raw.get('qty_rejected'))
+                # SS26 一行一档位：档位与拒收数量必须自洽（缺陷行整行拒收）。
+                defect_type, qty_rejected = self._receipt_quality(
+                    raw, qty_received)
+                if current_delivery in (None, ''):
+                    current_delivery = self._create_delivery(
+                        po_line, supplier_id, raw, actual_date, created_by)
+                # R-OS-20：净收累计（基数 = PO 行 qty）不得超过容差。
+                self._assert_receipt_tolerance(
+                    po_line, current_delivery, qty_received - qty_rejected)
+                delivery_line_id = self._create_delivery_line(
+                    current_delivery, po_line, operation_id, raw)
+
                 if defect_type == 'good':
                     qty_good = max(qty_received - qty_rejected, 0.0)
                 else:
@@ -411,11 +453,16 @@ class SubcontractService:
                     self._recent_transactions(
                         ('%s:%s' % (EVENT_CONSUME, delivery_line_id),
                          '%s:%s' % (EVENT_SCRAP, delivery_line_id))))
+                inspections = self._create_receipt_inspection(
+                    current_delivery, delivery_line_id, po_line, raw,
+                    supplier_id, supplier_location,
+                    qty_received, created_by)
                 results.append({'delivery_id': current_delivery,
                                 'delivery_line_id': delivery_line_id,
                                 'qty_good': qty_good,
                                 'qty_rejected': qty_rejected,
-                                'consumed': consumed})
+                                'consumed': consumed,
+                                'inspections': inspections})
                 self._recalc_operation(operation_id)
         return {'delivery_id': current_delivery, 'lines': results,
                 'transactions': transactions}
@@ -706,15 +753,27 @@ class SubcontractService:
                 {'operation_id': operation_id})
         return rows[0]
 
+    def _delivery_type_id(self, code: str):
+        """按单据类型编码取 type_definitions.id（SS29：容差参数的第二维）。"""
+        rows = self.ds.query(
+            "SELECT id FROM type_definitions WHERE scope_bo = 'delivery' "
+            "AND level = 'header' AND code = ? AND status = 'active' "
+            'ORDER BY id LIMIT 1', [code])
+        return rows[0]['id'] if rows else None
+
     def _create_delivery(self, po_line: Dict[str, Any], supplier_id: int,
                          raw: Dict[str, Any], on_date: Any,
                          created_by: Optional[str]) -> int:
         delivery_no = self._allocate_no('delivery', 'SCD', 'deliveries',
                                         'delivery_no', on_date)
+        po = self.ds.find_by_id('purchase_orders',
+                                po_line.get('order_id')) or {}
         return self.ds.insert('deliveries', {
             'delivery_no': delivery_no,
             'doc_type': 'subcontract_receipt',
+            'document_type_id': self._delivery_type_id('subcontract_receipt'),
             'direction': 'inbound',
+            'org_id': po.get('org_id'),
             'order_id': po_line.get('order_id'),
             'from_party_id': supplier_id,
             'to_location_id': raw.get('putaway_location_id'),
@@ -748,6 +807,277 @@ class SubcontractService:
             'putaway_location_id': raw.get('putaway_location_id'),
             'status': 'arrived',
         })
+
+    # ------------------------------------------------------------------
+    # 收货质量：一行一档位 / 超收容差 / 建检 / UD 回写 / 结算门禁
+    #   spec §18（G6/G7），SS25–SS31，R-OS-18/19/20
+    # ------------------------------------------------------------------
+    DEFECT_TYPES = ('good', 'process_defect', 'material_defect')
+    #: UD 处置 -> (defect_type, rejection_disposition)；None = 保留原值
+    UD_LABELS = {
+        'accept': ('good', None),
+        'use_as_is': ('good', 'concession'),
+        'return': (None, 'return_to_supplier'),
+        'rework': (None, 'rework'),
+        'scrap': (None, 'scrap'),
+    }
+
+    def _receipt_quality(self, raw: Dict[str, Any],
+                         qty_received: float):
+        """SS26：一行一档位；缺陷档位必须整行拒收，合格行不得混拒收。"""
+        defect_type = str(raw.get('defect_type') or 'good')
+        if defect_type not in self.DEFECT_TYPES:
+            raise SubcontractError(
+                'OS_DEFECT_TYPE_INVALID',
+                '缺陷档位必须是 good/process_defect/material_defect',
+                {'defect_type': defect_type})
+        qty_rejected = _qty(raw.get('qty_rejected'))
+        if qty_rejected < 0 or qty_rejected - qty_received > _EPS:
+            raise SubcontractError(
+                'OS_QTY_INVALID', '拒收数量必须在 0 ~ 收货数量之间',
+                {'qty_received': qty_received, 'qty_rejected': qty_rejected})
+        disposition = str(raw.get('rejection_disposition') or '')
+        if defect_type == 'good':
+            if qty_rejected > _EPS and disposition != 'concession':
+                raise SubcontractError(
+                    'OS_DEFECT_MIXED',
+                    '合格行不得填写拒收数量；让步接收用 concession，其余请拆行',
+                    {'qty_rejected': qty_rejected})
+        elif abs(qty_received - qty_rejected) > _EPS:
+            raise SubcontractError(
+                'OS_DEFECT_MIXED',
+                '缺陷行必须整行拒收（arrived_qty == qty_rejected），请拆行',
+                {'qty_received': qty_received, 'qty_rejected': qty_rejected,
+                 'defect_type': defect_type})
+        return defect_type, qty_rejected
+
+    def _received_net_qty(self, po_line_id: Any) -> float:
+        """SS28：累计净收只按 delivery_lines.order_line_id 聚合，排除冲销行。"""
+        rows = self.ds.query(
+            'SELECT COALESCE(SUM(dl.arrived_qty - '
+            'COALESCE(dl.rejected_qty, 0)), 0) AS qty '
+            'FROM delivery_lines dl '
+            'JOIN deliveries d ON d.id = dl.delivery_id '
+            'WHERE dl.order_line_id = ? AND d.doc_type = ? '
+            "AND COALESCE(d.status, '') NOT IN ('cancelled', 'reversed') "
+            "AND COALESCE(dl.status, '') NOT IN ('cancelled', 'reversed') "
+            'AND COALESCE(dl.arrived_qty, 0) > 0',
+            [po_line_id, 'subcontract_receipt'])
+        return _qty(rows[0].get('qty')) if rows else 0.0
+
+    def _assert_receipt_tolerance(self, po_line: Dict[str, Any],
+                                  delivery_id: Any, net_qty: float) -> None:
+        """R-OS-20/SS28：容差基数 = PO 行 qty，累计净收不得超限。"""
+        base = _qty(po_line.get('qty'))
+        if base <= 0:
+            return
+        header = self._load('deliveries', delivery_id,
+                            'OS_RECEIPT_NOT_FOUND', '收货单')
+        ratio = float(resolve_receipt_tolerance_ratio(
+            self.ds, header.get('org_id'), header.get('document_type_id')))
+        received = self._received_net_qty(po_line.get('id'))
+        limit = base * (1 + ratio)
+        if received + net_qty - limit > _EPS:
+            raise SubcontractError(
+                'RC_OVER_RECEIPT', '累计净收超过委外订单数量容差',
+                {'order_line_id': po_line.get('id'), 'order_qty': base,
+                 'received_qty': round(received + net_qty, 6),
+                 'tolerance_ratio': ratio, 'limit_qty': round(limit, 6)})
+
+    def _create_receipt_inspection(self, delivery_id: Any,
+                                   delivery_line_id: Any,
+                                   po_line: Dict[str, Any],
+                                   raw: Dict[str, Any], supplier_id: int,
+                                   supplier_location: Dict[str, Any],
+                                   inspect_qty: float,
+                                   created_by: Optional[str]) -> List[Any]:
+        """G6/SS27/SS31：委外收货同事务建检；无批次落点按免检。
+
+        `inspect_qty` = 到货量（含判废部分）：判废部分同样需要 UD 定档，
+        故不以净收为 0 作为免检条件。
+        """
+        if inspect_qty <= _EPS:
+            return []
+        item_id = raw.get('item_id') or po_line.get('item_id')
+        item = self.ds.find_by_id('items', item_id) or {}
+        if not _int(item.get('inspection_required')):
+            return []
+        batch_id = raw.get('batch_id')
+        serial_id = raw.get('serial_id')
+        if _blank(batch_id) and _blank(serial_id):
+            # SS31：需检验但无批次/序列落点 -> 免检，不冻结、不阻断。
+            logger.warning(
+                '[subcontract] 收货行 %s 需检验但无批次/序列落点，按免检处理',
+                delivery_line_id)
+            return []
+        header = self._load('deliveries', delivery_id,
+                            'OS_RECEIPT_NOT_FOUND', '收货单')
+        row = {
+            'line_id': delivery_line_id,
+            'inspection_required': 1,
+            'net_qty': inspect_qty,
+            'item_id': item_id,
+            'org_id': header.get('org_id') or supplier_location.get('org_id'),
+            'supplier_id': supplier_id,
+            'supplier_site_id': supplier_location.get('id'),
+            'batch_id': batch_id,
+            'serial_id': serial_id,
+            'uom_id': raw.get('uom_id') or po_line.get('uom_id'),
+            'receipt_no': header.get('delivery_no'),
+        }
+        from meta.services.quality_decision import QualityError
+        from meta.services.quality_inspection_service import (
+            QualityInspectionService,
+        )
+        try:
+            result = QualityInspectionService(self.ds).create_from_receipt(
+                delivery_id, user_id=created_by, lines=[row],
+                source_key_prefix='subcontract_receipt_line')
+        except QualityError as exc:
+            raise SubcontractError(
+                'OS_RECEIPT_INSPECTION_FAILED', '委外收货建检失败: %s' % exc,
+                {'delivery_line_id': delivery_line_id,
+                 'quality_code': getattr(exc, 'code', None)})
+        return list(result.get('created') or [])
+
+    def apply_quality_decision(self, inspection_id: Any, disposition: str,
+                               defect_type: Optional[str] = None
+                               ) -> Dict[str, Any]:
+        """R-OS-19/SS30：UD 是 defect_type / rejection_disposition 的唯一终态写者。"""
+        inspection = self._load('inspections', inspection_id,
+                                'OS_INSPECTION_NOT_FOUND', '检验单')
+        if str(inspection.get('source_doc_type') or '') != 'receipt':
+            raise SubcontractError('OS_RECEIPT_NOT_FOUND',
+                                   '检验单来源不是收货单',
+                                   {'inspection_id': inspection_id})
+        delivery = self._load('deliveries', inspection.get('source_doc_id'),
+                              'OS_RECEIPT_NOT_FOUND', '收货单')
+        if str(delivery.get('doc_type') or '') != 'subcontract_receipt':
+            raise SubcontractError('OS_RECEIPT_NOT_FOUND',
+                                   '检验单来源不是委外收货单',
+                                   {'inspection_id': inspection_id,
+                                    'doc_type': delivery.get('doc_type')})
+        if str(inspection.get('status') or '') not in ('accepted', 'rejected'):
+            raise SubcontractError('OS_SETTLE_INSPECTION_PENDING',
+                                   '检验单未到终态，禁止回写收货行',
+                                   {'inspection_id': inspection_id,
+                                    'status': inspection.get('status')})
+        line = self._load('delivery_lines', inspection.get('source_line_id'),
+                          'OS_RECEIPT_LINE_NOT_FOUND', '收货行')
+        code = str(disposition or inspection.get('disposition') or '')
+        if code not in self.UD_LABELS:
+            raise SubcontractError('OS_RECEIPT_QUALITY_DECIDED',
+                                   'UD 处置 %r 不回写收货行' % code,
+                                   {'inspection_id': inspection_id,
+                                    'disposition': code})
+        decided = str(inspection.get('disposition') or '')
+        if decided and decided != code:
+            raise SubcontractError(
+                'OS_RECEIPT_QUALITY_DECIDED',
+                '收货行已按 %s 判定，禁止二次回写' % decided,
+                {'delivery_line_id': line.get('id'),
+                 'decided': decided, 'incoming': code})
+        duplicate = self.ds.query(
+            'SELECT id FROM inspections WHERE source_doc_type = ? '
+            'AND source_line_id = ? AND id <> ? '
+            "AND status IN ('accepted', 'rejected') LIMIT 1",
+            ['receipt', line.get('id'), inspection.get('id')])
+        if duplicate:
+            raise SubcontractError(
+                'OS_RECEIPT_QUALITY_DECIDED',
+                '同一收货行已存在终态检验单，禁止二次回写',
+                {'delivery_line_id': line.get('id'),
+                 'inspection_id': duplicate[0].get('id')})
+        target_defect, target_disp = self.UD_LABELS[code]
+        if code == 'scrap':
+            chosen = str(defect_type or line.get('defect_type') or '')
+            if chosen not in ('process_defect', 'material_defect'):
+                raise SubcontractError(
+                    'OS_DEFECT_TYPE_INVALID',
+                    '判废必须指定 process_defect 或 material_defect',
+                    {'delivery_line_id': line.get('id'),
+                     'defect_type': chosen})
+            target_defect = chosen
+        elif code in ('return', 'rework'):
+            target_defect = str(line.get('defect_type') or 'good')
+        arrived = _qty(line.get('arrived_qty'))
+        rejected = _qty(line.get('rejected_qty'))
+        if target_defect == 'good':
+            if rejected > _EPS and target_disp != 'concession':
+                raise SubcontractError(
+                    'OS_DEFECT_MIXED',
+                    '收货行含拒收数量，不能按合格行回写（让步请用 use_as_is）',
+                    {'delivery_line_id': line.get('id'),
+                     'rejected_qty': rejected})
+        elif abs(arrived - rejected) > _EPS:
+            raise SubcontractError(
+                'OS_DEFECT_MIXED', '缺陷行必须整行拒收，禁止部分行判废',
+                {'delivery_line_id': line.get('id'),
+                 'arrived_qty': arrived, 'rejected_qty': rejected})
+        self.ds.update('delivery_lines', line.get('id'), {
+            'defect_type': target_defect,
+            'rejection_disposition': target_disp,
+        })
+        return {'delivery_line_id': line.get('id'),
+                'defect_type': target_defect,
+                'rejection_disposition': target_disp,
+                'disposition': code}
+
+    def resolve_settlement(self, delivery_line_id: Any) -> Dict[str, Any]:
+        """R-OS-18/SS25：结算量 = arrived_qty（按该行档位价），未终态拒结算。"""
+        line = self._load('delivery_lines', delivery_line_id,
+                          'OS_RECEIPT_LINE_NOT_FOUND', '收货行')
+        delivery = self._load('deliveries', line.get('delivery_id'),
+                              'OS_RECEIPT_NOT_FOUND', '收货单')
+        if str(delivery.get('doc_type') or '') != 'subcontract_receipt':
+            raise SubcontractError('OS_RECEIPT_NOT_FOUND', '不是委外收货行',
+                                   {'delivery_line_id': delivery_line_id})
+        inspections = self.ds.query(
+            'SELECT id, status, disposition FROM inspections '
+            "WHERE source_doc_type = 'receipt' AND source_line_id = ? "
+            'ORDER BY id', [delivery_line_id])
+        finals = [row for row in inspections
+                  if str(row.get('status') or '') in ('accepted', 'rejected')]
+        if inspections and not finals:
+            raise SubcontractError(
+                'OS_SETTLE_INSPECTION_PENDING', '检验未到终态，不能结算',
+                {'delivery_line_id': delivery_line_id})
+        disposition = str(finals[0].get('disposition') or '') if finals else ''
+        if finals and (not disposition or disposition == 'pending_mrb'):
+            raise SubcontractError(
+                'OS_SETTLE_INSPECTION_PENDING',
+                '检验未给出可结算处置（pending_mrb），不能结算',
+                {'delivery_line_id': delivery_line_id,
+                 'disposition': disposition or None})
+        qty = _qty(line.get('arrived_qty'))
+        line_defect = str(line.get('defect_type') or 'good')
+        if disposition in ('return', 'rework'):
+            return {'delivery_line_id': delivery_line_id, 'settleable': False,
+                    'qty': 0.0, 'defect_type': line_defect,
+                    'disposition': disposition, 'unit_price': None,
+                    'amount': 0.0}
+        if not finals:
+            settle_defect = line_defect            # SS30：无检验单人工值为终值
+        elif disposition in ('accept', 'use_as_is'):
+            settle_defect = 'good'
+        else:                                       # scrap
+            settle_defect = line_defect if line_defect != 'good' \
+                else 'process_defect'
+        po_line = self._load('purchase_order_lines', line.get('order_line_id'),
+                             'OS_PO_LINE_NOT_FOUND', 'PO 行')
+        resolved = self.pricing.resolve(
+            _int(delivery.get('from_party_id')), po_line.get('item_id'),
+            settle_defect, on_date=_day(delivery.get('arrived_at')))
+        unit_price = _qty(resolved.get('unit_price')) \
+            if resolved.get('matched') else None
+        return {'delivery_line_id': delivery_line_id, 'settleable': True,
+                'qty': qty, 'defect_type': settle_defect,
+                'disposition': disposition or None,
+                'unit_price': unit_price,
+                'amount': round(qty * unit_price, 6)
+                if unit_price is not None else None,
+                'price_trace': resolved}
+
 
     def _receipt_components(self, work_order: Dict[str, Any],
                             operation: Dict[str, Any],
@@ -851,6 +1181,41 @@ class SubcontractService:
         rows = self.ds.query(sql, params)
         return _qty(rows[0].get('qty')) if rows else 0.0
 
+    def work_order_custody_net(self, work_order_id: Any) -> float:
+        """工单级委外事实净额（R-OS-24）：发料 − 耗用 − 报废 − 退料。
+
+        全部按 `inventory_transactions` 事实聚合，不读投影。
+        量纲 = 组件数量（与 `qty_sent` 一致）。
+        """
+        issued = self.ds.query(
+            'SELECT COALESCE(SUM(CASE WHEN t.direction = ? THEN t.qty '
+            'ELSE -t.qty END), 0) AS qty '
+            'FROM inventory_transactions t '
+            'JOIN inventory_issue_lines il ON il.id = t.source_line_id '
+            'LEFT JOIN inventory_transactions o '
+            'ON o.id = t.reversal_of_transaction_id '
+            'JOIN inventory_transaction_types ty '
+            'ON ty.id = COALESCE(o.transaction_type_id, t.transaction_type_id) '
+            'WHERE il.work_order_operation_id IN '
+            '(SELECT id FROM work_order_operations WHERE work_order_id = ?) '
+            'AND ty.code = ?',
+            ['out', work_order_id, TXN_ISSUE])
+        consumed = self.ds.query(
+            'SELECT COALESCE(SUM(CASE WHEN t.direction = ? THEN t.qty '
+            'ELSE -t.qty END), 0) AS qty '
+            'FROM inventory_transactions t '
+            'LEFT JOIN inventory_transactions o '
+            'ON o.id = t.reversal_of_transaction_id '
+            'JOIN inventory_transaction_types ty '
+            'ON ty.id = COALESCE(o.transaction_type_id, t.transaction_type_id) '
+            'WHERE t.stock_segment_type = ? AND ty.code IN (?, ?, ?) '
+            'AND t.source_line_id IN '
+            '(SELECT id FROM work_order_components WHERE work_order_id = ?)',
+            ['out', SEGMENT_SUPPLIER_CUSTODY, TXN_CONSUME, TXN_SCRAP,
+             TXN_TRANSFER_OUT, work_order_id])
+        return (_qty(issued[0].get('qty')) if issued else 0.0) - \
+            (_qty(consumed[0].get('qty')) if consumed else 0.0)
+
     def _custody_balance(self, location_id: Any, item_id: Any,
                          batch_id: Any, supplier_id: int) -> float:
         rows = self.ds.query(
@@ -920,7 +1285,11 @@ class SubcontractService:
 
     def _add_projection(self, table: str, pk: Any, field: str,
                         delta: float) -> None:
-        """数量投影回填（见模块头注 ②）；只做增量，不覆盖事实。"""
+        """数量投影增量写入口（§14 第 4 条）——**唯一允许写 `qty_*` 的增量方法**。
+
+        只做增量、以事实为准：调用方必须在同一事务内已过账对应事实分录；
+        可全量重算的场景优先走 `_recalc_operation` / `_refresh_projections_after_reversal`。
+        """
         row = self.ds.find_by_id(table, pk)
         if not row:
             return
@@ -973,16 +1342,26 @@ class SubcontractService:
         return rows
 
     def _assert_not_invoiced(self, receipt_line_ids: Iterable[int]) -> None:
+        """R-OS-17：仅「有效」发票行阻止冲销。
+
+        发票 `cancelled` / `reversed` 后自动解锁；红冲单自身
+        （`reversal_of_invoice_id` 非空）不算有效凭证。
+        """
         ids = [rid for rid in receipt_line_ids if rid]
         if not ids:
             return
         placeholders = ','.join('?' * len(ids))
         rows = self.ds.query(
-            'SELECT DISTINCT receipt_line_id FROM vendor_invoice_lines '
-            'WHERE receipt_line_id IN (%s)' % placeholders, ids)
+            'SELECT DISTINCT vil.receipt_line_id '
+            'FROM vendor_invoice_lines vil '
+            'JOIN vendor_invoices vi ON vi.id = vil.invoice_id '
+            'WHERE vil.receipt_line_id IN (%s) '
+            "AND COALESCE(vi.status, '') NOT IN ('cancelled', 'reversed') "
+            'AND COALESCE(vi.reversal_of_invoice_id, 0) = 0'
+            % placeholders, ids)
         if rows:
             raise SubcontractError(
-                'OS_INVOICE_LINKED', '收货行已被发票引用，禁止冲销（R-OS-17）',
+                'OS_INVOICE_LINKED', '收货行已被有效发票引用，禁止冲销（R-OS-17）',
                 {'receipt_line_ids': [row['receipt_line_id'] for row in rows]})
 
     def _refresh_projections_after_reversal(self, targets: List[Dict[str, Any]]

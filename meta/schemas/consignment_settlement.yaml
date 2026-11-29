@@ -49,6 +49,7 @@ audit:
       - updated_at
 
 # [DP-04 2026-11-22] 计算字段声明（meta/core/computed_fields.py 消费）
+# 注：合计取「结算行 → 消耗行」多跳事实，属 §23.10 不可自动场景，保留 lines 别名。
 computed:
   - field: total_qty
     from: lines

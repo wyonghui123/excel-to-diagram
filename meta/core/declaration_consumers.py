@@ -109,8 +109,20 @@ CONSUMERS: Dict[str, Tuple[str, ...]] = {
     'defaults.item': ('meta.core.defaults_resolver.apply_defaults',),
 
     # ── computed（计算字段，DP-04）──────────────────────────────────
-    'bo.computed': ('meta.core.computed_fields.apply_computed',),
-    'computed.item': ('meta.core.computed_fields.apply_computed',),
+    # [§23.8 改造 1] `from` 对象引用在加载期解析；解析失败 fail-closed。
+    'bo.computed': (
+        'meta.core.computed_fields.apply_computed',
+        'meta.core.computed_fields.resolve_computed_sources',
+    ),
+    'computed.item': (
+        'meta.core.computed_fields.apply_computed',
+        'meta.core.computed_fields.resolve_computed_sources',
+    ),
+    # [§23.13 2026-11-29] 单表 AND 谓词：解析校验 → Python 过滤 / SQL 下推
+    'computed.filter': (
+        'meta.core.computed_fields.resolve_computed_filters',
+        'meta.core.computed_fields.filter_sql',
+    ),
 
     # ── validations（字段校验，DP-05）───────────────────────────────
     'bo.validations': ('meta.core.record_validations.validate_record',),

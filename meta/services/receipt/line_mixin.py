@@ -9,6 +9,7 @@ from typing import (
     Optional,
 )
 
+from meta.core.receipt_tolerance import resolve_receipt_tolerance_ratio
 from meta.services.receipt.constants import (
     COMPLETION_SOURCE_SHORT_CLOSE,
     REJECTION_DISPOSITIONS,
@@ -18,7 +19,6 @@ from meta.services.receipt.constants import (
     SOURCE_UNORDERED,
     SOURCE_WORK_ORDER,
     STATUS_DRAFT,
-    TOLERANCE_PARAM,
     UNDELETABLE_STATUSES,
     UNORDERED_PARAM,
 )
@@ -454,18 +454,6 @@ class ReceiptLineMixin:
         统一走 ControlParameterResolver：按法人 / 单据类型匹配参数行，
         具体度由 specificity_rank 决定；无命中行时回落 default_value。
         """
-        percent = None
-        try:
-            from meta.services.control_parameter_service import (
-                ControlParameterResolver)
-            header = header or {}
-            percent = ControlParameterResolver(self.ds).resolve(
-                TOLERANCE_PARAM,
-                {'org_id': header.get('org_id'),
-                 'document_type_id': header.get('document_type_id')})
-        except Exception as e:  # noqa: BLE001 - 单测库无参数表
-            logger.debug('[receipt] 读取超收容差失败，按 0 处理: %s', e)
-        try:
-            return _dec(percent or 0) / Decimal('100')
-        except ReceiptError:
-            return Decimal('0')
+        header = header or {}
+        return resolve_receipt_tolerance_ratio(
+            self.ds, header.get('org_id'), header.get('document_type_id'))

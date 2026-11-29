@@ -534,15 +534,27 @@ class SchemaGenerator:
         config = meta_object.view_config
         if not config or not config.sources:
             return ""
-        
+
+        # [§23.8 改造 3] computed → LEFT JOIN (SELECT fk, AGG(col) … GROUP BY fk)
+        parent_ref = config.sources[0].alias or config.sources[0].object
+        computed_selects, computed_joins = self._computed_view_parts(
+            meta_object, parent_ref)
+        computed_names = {
+            str(item.get('field')) for item in (getattr(meta_object, 'computed', None) or ())
+            if isinstance(item, dict) and item.get('field')
+        }
+
         parts = []
-        
+
         select_fields = []
         for field in meta_object.fields:
+            if field.db_column in computed_names:
+                continue  # 聚合列由 computed 子查询提供，避免重名列
             if field.source:
                 select_fields.append("{0} as {1}".format(field.source, field.db_column))
             else:
                 select_fields.append(field.db_column)
+        select_fields.extend(computed_selects)
         
         parts.append("SELECT {0}".format(", ".join(select_fields)))
         
@@ -559,6 +571,8 @@ class SchemaGenerator:
             parts.append("{0} JOIN {1} ON {2}".format(
                 join_type, join.target, join.condition
             ))
+
+        parts.extend(computed_joins)
         
         if config.filters:
             filter_parts = []
@@ -587,7 +601,54 @@ class SchemaGenerator:
         )
         
         return sql
-    
+
+    #: computed 聚合 → SQL 函数（与 computed_fields.AGGREGATES 对齐）
+    _COMPUTED_SQL_FUNCS = {'sum': 'SUM', 'avg': 'AVG', 'min': 'MIN', 'max': 'MAX'}
+
+    def _computed_view_parts(self, meta_object: MetaObject, parent_ref: str):
+        """[§23.8 改造 3] 生成 computed 的聚合子查询 SELECT 项与 LEFT JOIN。
+
+        覆盖「父 + 单明细 + 单列 + 单表 AND 谓词」（§23.10/§23.13）；多跳等
+        场景跳过，由视图自身 SQL / 服务层手写，避免静默生成错误聚合。
+        """
+        if not getattr(meta_object, 'computed', None):
+            return [], []
+        from meta.core.computed_fields import (
+            ComputedSourceUnresolved, filter_sql, is_auto_eligible,
+            resolve_computed_sources)
+        try:
+            items = [item for item in resolve_computed_sources(meta_object)
+                     if is_auto_eligible(item)]
+        except ComputedSourceUnresolved as exc:
+            logger.warning('[SchemaGenerator] %s computed 声明不可解析，跳过: %s',
+                           meta_object.id, exc)
+            return [], []
+
+        selects: List[str] = []
+        joins: List[str] = []
+        for index, item in enumerate(items):
+            if item.aggregate == 'count':
+                expr = 'COUNT(*)'
+            else:
+                func = self._COMPUTED_SQL_FUNCS.get(item.aggregate)
+                if not func or not item.source_field:
+                    continue
+                expr = '{0}({1})'.format(func, item.source_field)
+            fk = item.source.source_field
+            alias = 'ca_{0}'.format(index)
+            target = item.source.target_field or 'id'
+            where, _ = filter_sql(item.filters, literal=True)
+            where_sql = ' WHERE {0}'.format(where) if where else ''
+            selects.append('{0}.{1} AS {1}'.format(alias, item.field))
+            joins.append(
+                'LEFT JOIN (SELECT {fk} AS ca_fk, {expr} AS {field} '
+                'FROM {table}{where} GROUP BY {fk}) AS {alias} '
+                'ON {alias}.ca_fk = {parent}.{target}'.format(
+                    fk=fk, expr=expr, field=item.field,
+                    table=item.source.table, where=where_sql, alias=alias,
+                    parent=parent_ref, target=target))
+        return selects, joins
+
     def _generate_column_definition(self, field: MetaField,
                                     table_name: Optional[str] = None,
                                     tenant_scoped: bool = False) -> str:

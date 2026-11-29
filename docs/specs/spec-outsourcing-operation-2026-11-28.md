@@ -1,7 +1,7 @@
 # 工序委外（工序外协）实现规格
 
-> v1.3 · 2026-11-28 · 性质：实现规格（本文为准）
-> 变更：v1.1 主数据实现方案（§15）；v1.2 第二轮单一事实（§2.3 SS13–SS18）与元数据模型驱动符合性（§16）；v1.3 事务层审视（SS19–SS24、§3.9 移动类型、R-OS-15..17、§6.1 两段式回冲、§17 细化实现方案）
+> v1.12 · 2026-11-29 · 性质：实现规格（本文为准）
+> 变更：v1.1 主数据实现方案（§15）；v1.2 第二轮单一事实（§2.3 SS13–SS18）与元数据模型驱动符合性（§16）；v1.3 事务层审视（SS19–SS24、§3.9 移动类型、R-OS-15..17、§6.1 两段式回冲、§17 细化实现方案）；v1.4 检验单与收货容差提前落地（§18、R-OS-18..20）；v1.5 对 §18 做单一事实审视（SS25–SS31），修正结算量基数、幂等键前缀、容差基数与参数维度；v1.6 依据 [头部产品对标研究](file:///d:/filework/excel-to-diagram/docs/research/head-products-quality-claim-rework-2026-11-28.md) 补 SS32–SS34、§4.3（三档价公式与符号约定）与 §19（责任判定 / 索赔单 / 返工计价），仅定口径，不改代码与 schema；v1.7 实现状态对账（§20 GAP-01..15 / S-01..06 / R-OS-23..26），统一 R-OS-17 错误码与「有效发票」解锁口径，补 OQ-7/OQ-8；v1.8 数量投影通用化设计（§21 `aggregate_projection`），§14 第 5 条为其入口；v1.9 边表/单据复用边界（§22），修正 R-OS-25 原因承载列；v1.10 汇总视图通用化提案与三机制分工（§23），结论为**不新增 `summary_view`**；v1.11 补 §23.6–23.12（声明式汇总的自动化缺口与「自然具备」三处改造）；v1.12 补 §23.13（两层模型结论）并把 `computed` 的过滤边界放宽到单表 AND 谓词（=、!=、>、>=、<、<=、like）
 > 上游：[采购订单对象模型](file:///d:/filework/excel-to-diagram/docs/specs/spec-purchase-order-object-model-2026-11-01.md)（D-PO-16）· [工艺路线/流程制造对标](file:///d:/filework/excel-to-diagram/docs/specs/spec-routing-process-manufacturing-benchmark-2026-11-01.md)（§57 外协工序口径）· [MES 主数据规格](file:///d:/filework/excel-to-diagram/docs/specs/spec-mes-masterdata-2026-11-24.md)
 > 范围：整单委外之外的**工序级委外**（把制造/维修工单的某几道工序外发给供应商加工，本厂供料，付加工费）。
 > 原则：不新建委外单据对象（保持 D-PO-16）；能扩展现有对象就不建新表；不引入第二套库存组织。
@@ -12,9 +12,9 @@
 
 | 类别 | 数量 | 对象 |
 |---|---|---|
-| 扩展 | 10 | `purchase_order_line`、`work_order_operation`、`work_order_component`、`inventory_transaction`、`inventory_balance`、`location`、`inventory_issue` / `inventory_issue_line`、`receipt_line`、`work_definition_operation`、`vendor_account` |
-| 复用（不新建） | 10 | `purchase_order`、`work_order`（仅枚举 + 既有 `source_demand_*`）、`party`、`vendor_invoice` / `vendor_invoice_line`、`rate_table` / `rate_record` / `key_schema` / `rate_type`、`tasks`（工序状态唯一真源）、`rejection_reason_code` / `rejection_disposition`（缺陷原因与处置） |
-| 明确不建 | 8 | 委外工序单（Outside Processing Order）、委外用料清单（Subcontract BOM）、虚拟库存组织、供应商寄存仓（Warehouse-as-location）、索赔单（Claim）、返工工单专用对象/字段、供应商工序能力表（`supplier_operation`）、货源清单（Source List） |
+| 扩展 | 11 | `purchase_order_line`、`work_order_operation`、`work_order_component`、`inventory_transaction`、`inventory_balance`、`location`、`inventory_issue`、`inventory_issue_line`、`receipt_line`、`work_definition_operation`、`vendor_account` |
+| 复用（不新建） | 14 | `purchase_order`、`work_order`（仅枚举 + 既有 `source_demand_*`）、`party`、`vendor_invoice` / `vendor_invoice_line`、`rate_table` / `rate_record` / `key_schema` / `rate_type`、`tasks`（工序状态唯一真源）、`rejection_reason_code` / `rejection_disposition`（缺陷原因与处置）、`inspection` / `inspection_line`（P0 质检，v1.4 判定载体）、`control_parameter_def` / `control_parameter_value`（v1.4 收货容差参数） |
+| 明确不建 | 8 | 委外工序单（Outside Processing Order）、委外用料清单（Subcontract BOM）、虚拟库存组织、供应商寄存仓（Warehouse-as-location）、索赔单（Claim，本期不建；P3 形态见 §19.2，不另建账务通道）、返工工单专用对象/字段、供应商工序能力表（`supplier_operation`）、货源清单（Source List） |
 | 枚举扩展 | 6 | `purchase_order_line.subcontract_scope`、`work_order.source_demand_type`（+`rework`）、`inventory_transaction` / `inventory_balance.stock_segment_type`（+`supplier_custody`）、`location.location_type`（+`supplier_site`）、`inventory_issue.issue_type`（+`subcontract_issue`）、`rate_table.type`（+`subcontract`） |
 
 **一句话模型**：一条外协工序 = 一行 `work_order_operation`（`is_outside_processing=true` 快照）+ 一张 PO 的 `subcontract` 行（`subcontract_scope='operation'`，`work_order_operation_id` 回指）；组件经 `inventory_issue(subcontract_issue)` 发到 `location_type='supplier_site'` 的供应商地点，库存事实仍记 `owner=本组织` + `custodian=供应商`；收货按 `receipt_line.defect_type` 拆行（合格/工废/料废），回冲供应商处库存，按三档价结算。
@@ -63,6 +63,8 @@
 - `receipt_line.defect_type ∈ {good, process_defect, material_defect}`，一行一种缺陷，不混行。
 - 三档单价落 `rate_record`（复用既有定价引擎），缺档回落 `good` 价。
 - 超耗（发料量 − 理论耗用）先出「超耗扣款行」（负向 `vendor_invoice_line`）；独立索赔单/贷项通知单 P3。
+- **档位 ≠ 责任**：`defect_type` 只决定取哪一档价，责任归属是派生判断（§19.1），不落收货行列。
+- **三档价 = 逐行「到货量 × 该档应付单价」**，价目表存的是单价而非扣款率；与金蝶扣款公式的换算见 §4.3。
 
 ### 1.3 Q3：返工委外
 
@@ -145,6 +147,26 @@ D-PO-16 原文：委外不新建单据对象，用 PO + 行类型 + 组件发料
 | SS23 | 发票行「按 `work_order_operation_id` 聚合」的措辞暗示存在该列 | 该列不存在也不新增；唯一路径 = `vendor_invoice_line.order_line_id/receipt_line_id` → `purchase_order_line.work_order_operation_id` JOIN |
 | SS24 | `inventory_issue.issue_type` 枚举与 `inventory_transaction_types.code` 两处表达同一动作 | 移动类型唯一真源 = `inventory_transaction_types.code`；`issue_type` 只做 1:1 映射（映射表写在 `inventory_issue.yaml` 头注），不另立第二套编码语义 |
 
+第四轮审视针对 **§18（G6 检验单 / G7 收货容差）新增方案**，SS25–SS31：
+
+| # | 冲突 | 裁定（唯一真源） |
+|---|---|---|
+| SS25 | 结算量有三个候选：`arrived_qty`、净收、`inspection` 合格数 | 结算量按行计算：`arrived_qty × 该行 defect_type 档位价`，且仅当该行 UD 终态 ∈ {`accept`,`use_as_is`,`scrap`}；净收只用于回冲 / 容差 / 库存；检验样本的合格 / 不合格数不参与结算，也不回写收货行 |
+| SS26 | 同一行既有 `defect_type`（档位）又有 `qty_rejected`（数量），可推出两套计价量 | 一行一档位：`defect_type != 'good'` 时 `arrived_qty == qty_rejected`（整行判废）；让步接收 = `defect_type='good'` + `rejection_disposition='concession'`；禁止 good 行同时 `qty_rejected>0`。判退 / 返修行档位不变，但结算量为 0（由 R-OS-18 门禁决定，不由档位决定） |
+| SS27 | 建检幂等键 `receipt_line:{line_id}` 同时落在 `receipt_lines` 与 `delivery_lines` 两个 id 空间，会串单 | 委外收货行使用独立前缀 `subcontract_receipt_line:{delivery_line_id}`；禁止裸用 `line_id` 拼键 |
+| SS28 | 容差基数有三个候选：`delivery_lines.planned_qty`（当前被落成实收量）、`work_order_operation.qty_subcontracted`、`purchase_order_lines.qty` | 唯一基数 = `purchase_order_lines.qty`；**禁止**用 `delivery_lines.planned_qty`（委外收货把它写成实收量，用作基数会使容差恒成立）；累计净收按 `delivery_lines.order_line_id` 聚合，排除冲销 / 红字行 |
+| SS29 | 容差参数维度是 `org_id + document_type_id`，但 `_create_delivery` 未写 `document_type_id`（落库为 NULL） | 委外收货头必须写入 `document_type_id`，否则按单据类型配置的容差永远取不到（静默 0%）；未配置时仍回落 0%，与现状一致 |
+| SS30 | `defect_type` / `rejection_disposition` 有两个写入口（收货人工 + UD） | 有检验单：人工值只是初值，**UD 是唯一终态写者**；无检验单（免检）：人工值即终值，UD 不得介入。二者按「是否存在检验单」互斥，不并存 |
+| SS31 | 建检要求批次或序列落点；`inspection_required=1` 但非批次物料被静默跳过，R-OS-18 门禁随之失效 | 建检与门禁同生共死：**无检验单 ⇒ 视为免检，直接可结算**；`inspection_required=1` 且无批次 / 序列落点时按 `no_plan_policy` 显式处理（block 报错或 skip 记日志），禁止静默产生「永远冻结」的收货行 |
+
+第五轮审视针对 **责任判定 / 索赔单 / 返工计价（P3）**，SS32–SS34（口径细化见 §19）：
+
+| # | 冲突 | 裁定（唯一真源） |
+|---|---|---|
+| SS32 | `defect_type` 同时被当作「价格档位」与「责任认定」，客户会误以为系统已定责 | **档位 ≠ 责任**：`defect_type` 唯一职责是选价档；责任方按 `process_defect→供应商`、`material_defect→我方` 派生，仅用于报表与索赔依据；争议走 MRB，**不新增 `responsibility` 列、不改 `defect_type`** |
+| SS33 | 三档价有两种数学表达：金蝶「合格×合格价 − 工废×工废价 + 料废×料废价」vs 本项目「到货量 × 档位价」 | 唯一口径 = 逐行「`arrived_qty` × 该档**应付单价**」（§4.3）；`rate_records.rate` 只存单价，禁止填扣款率；符号关系 `P_process ≤ P_good` 在价目表保存期校验，R-OS-09 只复核单价一致性；**责任映射不参与计价** |
+| SS34 | 返工「默认 0 价、有价目表才计价」把「缺价」隐式解释为「供应商责任 + 免费」 | 返工 PO 行必须显式带责任方 `rework_responsibility ∈ {supplier, internal, customer}`（P3 新增列，唯一真源）；只有 `supplier` 才允许 0 价，其余责任缺价报 `OS_PRICE_MISSING`（R-OS-21/§19.3）。**禁止**把责任塞进 `price_trace`（该字段语义 = 取价轨迹，R-PO-18 已要求非 manual 必填） |
+
 保留的「不视为双源」项：`work_order_operation.is_outside_processing` 快照（主数据可变，历史工单必须冻结口径，快照为准、引用仅溯源）；`inventory_issue_line.work_order_operation_id` 与头 `source_doc_*`（层级不同：头指工单、行指工序）；`receipt_line.defect_type` 与 PO 行 `subcontract_scope`（一个是结果档位、一个是委外范围）。
 
 ---
@@ -163,7 +185,7 @@ D-PO-16 原文：委外不新建单据对象，用 PO + 行类型 + 组件发料
 
 > 审视裁定（SS2）：v1.0 的冗余列 `work_order_id` 已删除——工单可经 `work_order_operation_id` 反查，重复列会与工序归属漂移。按工单查 PO 行改走 `(work_order_operation_id)` 索引 JOIN。
 
-不改 `subcontract_fee_basis`（`per_unit` / `per_batch` 继续沿用，`operation` 场景两者都允许）。
+不改 `subcontract_fee_basis`（`per_unit` / `per_batch` 继续沿用，`operation` 场景两者都允许）；P3 返工追加 `per_hour` 见 §19.3。
 
 ### 3.2 `work_order`（仅枚举，不加字段）
 
@@ -264,6 +286,20 @@ D-PO-16 原文：委外不新建单据对象，用 PO + 行类型 + 组件发料
 
 合同行有 `unit_price` / `rate_table_id`，但一个合同行无法表达「同一工序 × 三种缺陷 × 三个价」。三档价必须是有独立键的条件记录，否则只能拆三行合同，与合同的商务含义冲突。裁定：**合同管商务条款，价目表管价格条件**，二者经 `rate_table_id` 关联（合同行已具备该字段，无需改）。
 
+### 4.3 三档价的计价公式与符号约定（SS33）
+
+唯一口径 = **逐行「到货量 × 该行档位应付单价」求和**（与 §11 验收第 4 条一致）：
+
+```
+应付加工费(某工序) = Σ 行( arrived_qty × unit_price(行.defect_type) )
+```
+
+- `unit_price(档位)` 是**该档实际应付单价**，不是扣款率、不是与合格价的差额。
+- 与金蝶「合格×合格价 − 工废×工废价 + 料废×料废价」的等价关系：令 `P_good` = 合同合格单价，则 `P_process = −工废扣款单价`、`P_material = +料废赔偿单价`。因此工废档通常为 0 或负值，料废档可正可负——具体净额由合同对该档的约定决定，**不表示责任归属**。
+- **禁止**把「扣款率（%）」直接录入 `rate_records.rate`：`rate_type=subcontract_processing_fee` 的 `calc_type='fixed'`，`rate` 语义就是单价。合同以扣款率约定时，P2 初始化价目表须先换算成单价（如 `P_process = P_good × (1 − 工废扣款率)`）再落库，换算依据留在 `rate_record` 描述/附件。
+- **责任不参与计价**：结算只认 `defect_type` 命中档的应付单价；责任映射（§19.1）只用于责任报表与索赔发起。因此 `material_defect` 档位价为负 ≠「料废由供应商赔」，它只表示「该合同约定料废行净应付为负」，两个事实不得互相推导。
+- 符号校验（双层，P2）：价目表保存期校验 `process_defect` 档位价 ≤ `good` 档位价（主数据校验）；结算期 R-OS-09 只复核「`unit_price` = 命中档位价」。缺档仍回落 `good` 价（§17.7）。
+
 ---
 
 ## 5. 关系与基数
@@ -314,7 +350,7 @@ work_order (1) ──< work_order (N)                             # source_deman
 
 ### 6.3 返工流程
 
-原工单发现外协不良 → 新建工单（`source_demand_type='rework'`、`source_demand_id=原单`）→ 仅含返工工序与返工品组件 → 重新生成 PO 行（若是供应商责任，`subcontract_fee_basis` 对应价目表价为 0 或走扣款）。
+原工单发现外协不良 → 新建工单（`source_demand_type='rework'`、`source_demand_id=原单`）→ 仅含返工工序与返工品组件 → 重新生成 PO 行（若是供应商责任，按 §19.3 责任开关定价：原供应商返工置 0 价，我方/第三方返工走 `rework` 索赔）。
 
 ---
 
@@ -338,7 +374,16 @@ work_order (1) ──< work_order (N)                             # source_deman
 | R-OS-14 | `location_type='supplier_site'` 必须 `party_id` 非空；其他类型 `party_id` 必须为空 | `LOCATION_PARTY_INVALID` |
 | R-OS-15 | 余料退回必须落 `RETURN_FROM_SUBCONTRACTOR` 事务（`supplier_custody` 入本厂），且退料量 ≤ 发料量 − 已耗用量 − 已报废量；禁止直接减投影 | `OS_RETURN_EXCEEDS_BALANCE` |
 | R-OS-16 | 补料与超耗互斥：`over_issue_task_id` 非空的数量计入发料上限、不参与超耗扣款；超耗基数 = 实发 − 理论耗用 − 已退料，同一数量不得同时出现在两处 | `OS_OVERISSUE_DOUBLE_COUNT` |
-| R-OS-17 | 冲销只允许按原凭证生成反向事务（`reversal_of_transaction_id` 唯一）；冲销收货必须联动冲销其 `CONSUME`/`SCRAP_AT_SUPPLIER` 子事务，存在下游结算行时拒绝 | `OS_REVERSAL_CONFLICT` |
+| R-OS-17 | 冲销只允许按原凭证生成反向事务（`reversal_of_transaction_id` 唯一，冲销分录不可再冲销）；冲销收货必须联动冲销其 `CONSUME`/`SCRAP_AT_SUPPLIER` 子事务；**仅当收货行存在「有效」发票行（所属发票状态非 `cancelled`/红冲）时拒绝**，发票作废或红冲后自动解锁 | `OS_TX_NOT_FOUND` / `OS_TX_IS_REVERSAL` / `OS_INVOICE_LINKED` |
+| R-OS-18 | 结算前置：收货行存在检验单时必须 UD 终态为 `accept`/`use_as_is`/`scrap` 才可计结算量；`pending_mrb`/`return`/`rework` 不计价（§18.2） | `OS_SETTLE_INSPECTION_PENDING` |
+| R-OS-19 | UD 回写单向且锁定：`defect_type`/`rejection_disposition` 只能由 UD 写一次（撤销 UD 后重写）；免检行沿用收货人工填写值（§18.2） | `OS_RECEIPT_QUALITY_DECIDED` |
+| R-OS-20 | 委外收货沿用 R-RC-5 与 `receipt_over_tolerance_percent`：累计净收 ≤ `promised_qty × (1 + 容差)`；判退量不占额度；超限只可追加 PO 行或改计划量（§18.3） | `RC_OVER_RECEIPT` |
+| R-OS-21 | **P3** 返工 PO 行必须带责任方 `rework_responsibility`；`supplier` 才允许 0 价，其余责任缺价拒绝（规则文本真源 = §19.3） | `OS_REWORK_RESPONSIBILITY_REQUIRED` / `OS_PRICE_MISSING` |
+| R-OS-22 | **P3** 索赔单幂等与开票上限：来源行 + `claim_type` 唯一；累计负向发票金额 ≤ 索赔金额（规则文本真源 = §19.2） | `OS_CLAIM_DUPLICATE` / `OS_CLAIM_OVER_INVOICED` |
+| R-OS-23 | 委外 PO 行关闭/取消**不单独校验库存净额**：`inventory_transactions` 的耗用/退料只归集到 `work_order_component`，无法精确归属到单张 PO 行（多行共用组件与供应商地点）。行级不做近似校验，统一由 R-OS-24 在工单关闭时执行 | —（不新增错误码） |
+| R-OS-24 | 工单关闭前，**工单级**委外事实净额必须为 0：净额 = 发料净额（`ISSUE_TO_SUBCONTRACTOR`）− 耗用（`CONSUME`）− 报废（`SCRAP`）− 退料（`supplier_custody` 的 `TRANSFER_OUT`）；差异只能先经退料（R-OS-15）或超耗核销（R-OS-16）清零 | `OS_WO_CLOSE_CUSTODY_BALANCE` |
+| R-OS-25 | 供应商处库存调整（损坏/盘亏/盘盈）必须落 `adjustment` 事务（`stock_segment_type='supplier_custody'`、`custodian_party_id>0`）并**回指调整单**（`source_doc_type='inventory_issue'`、`issue_type='subcontract_issue'`）；原因必填于 `inventory_issues.remark`（`inventory_transactions` 无原因列）。禁止直接改投影或余额 | `OS_CUSTODY_ADJUST_INVALID` |
+| R-OS-26 | 委外拒收（`rejection_disposition='return_to_supplier'`）的退货过账必须反向倒冲原收货行对应的 `CONSUME`/`SCRAP_AT_SUPPLIER` 子事务；未倒冲的拒收行禁止结算 | `OS_REJECT_NOT_REVERSED` |
 
 ---
 
@@ -347,11 +392,13 @@ work_order (1) ──< work_order (N)                             # source_deman
 | 场景 | 处理 |
 |---|---|
 | 发料后发现数量错 | 不允许改已过账发料 → 反向发料（红字 `subcontract_issue`）后重新发料 |
-| 供应商处材料损坏 | 库存调整：`adjustment` 从 `supplier_custody` 减，成本计入工单；若供应商责任，另出扣款行 |
-| 料废 / 工废 | 收货行 `defect_type` 区分（只决定**加工费档位**）；材料损失侧记 `SCRAP_AT_SUPPLIER` 事务并计入工单；材料赔款另出扣款行，责任方由 `defect_type` 推定（§13 OQ-3） |
+| 供应商处材料损坏 | 库存调整：`adjustment` 从 `supplier_custody` 减（判据与承载见 R-OS-25），成本计入工单；若供应商责任，另出扣款行 |
+| 料废 / 工废 | 收货行 `defect_type` 区分（只决定**加工费档位**）；材料损失侧记 `SCRAP_AT_SUPPLIER` 事务并计入工单；材料赔款另出扣款行；责任归属是派生视图，映射口径唯一真源在 §19.1（不由 `defect_type` 直接推定金额） |
 | 余料退回 | 实发 − 理论耗用 − 报废 > 0 且实物退回：生成 `RETURN_FROM_SUBCONTRACTOR`（R-OS-15），回填 `qty_returned`；未退回的差额按超耗扣款处理，二者不得重复 |
 | 超耗 | 实发 > 理论耗用且未退回：超耗部分出负向发票行（按材料成本，与 `subcontract_fee_basis` 无关）；与料废赔款互斥（R-OS-16），同期记 `deviation_reason` |
-| 供应商拒收/退回 | `receipt_line.qty_rejected` + `rejection_disposition=return_to_vendor`，组件退回 `supplier_custody` |
+| 供应商拒收/退回 | `receipt_line.qty_rejected` + `rejection_disposition=return_to_supplier`，退货收货单（红字）过账时按 R-OS-26 反向倒冲组件；判退量不占超收容差（§18.3） |
+| 超收 | 累计净收 ≤ `promised_qty × (1 + receipt_over_tolerance_percent)`；超限拒绝（`RC_OVER_RECEIPT`），放行只能追加 PO 行或改计划量（R-OS-20） |
+| 质检判退 / 报废 | UD 只回写 `defect_type` 与 `rejection_disposition`，不改数量；未 UD 或非 `accept`/`use_as_is`/`scrap` 不计结算量（R-OS-18） |
 | 工序取消 | 先退料至余额 0 → 取消 PO 行 → 工序 `tasks.status=cancelled` |
 | 部分收货后终止 | 已收部分正常结算；余量走 PO 行关闭（`closed`），尾料退料 |
 | 返工 | 新建返工单（§6.3），原单不复活 |
@@ -378,8 +425,8 @@ work_order (1) ──< work_order (N)                             # source_deman
 |---|---|---|
 | P1（本期） | **主数据 M1–M6**（§15）：供应商地点、供应商默认委外地点、工序默认委外商/地点、加工费物料分组、BOM 工序号启用；事务侧：工序标记快照 + `subcontract_scope` / `work_order_operation_id`；`work_order_operation` 4 列；`work_order_component.operation_seq` / `qty_consumed`；`location(supplier_site, party_id)`；`inventory_transaction/balance(custodian_party_id, supplier_custody)`；`inventory_issue(subcontract_issue, to_location_id, work_order_operation_id)`；`receipt_line(work_order_operation_id, defect_type)`；`work_order.source_demand_type` +`rework`；R-OS-01..09、R-OS-14、R-MD-01..10；**事务前置**：v397 补 4 个移动类型（§3.9）、回冲必须落 `CONSUME` 事务（G13） | 无 |
 | P1.5（事务闭环） | 发料 → 回冲 → 余料退回（R-OS-15）→ 补料/超耗互斥（R-OS-16）→ 冲销级联（R-OS-17）；`subcontract_service` 全方法 + 事务层测试 | P1 |
-| P2 | 三档价目表（`rate_table.type=subcontract` + `rate_type=subcontract_processing_fee`，`defect_type` 作为 `rate_record.keys` 维度）+ 取价服务 + 发票价格校验（R-OS-09 严格版）；超耗扣款行；`work_order_cost` 视图改造 | P1.5 |
-| P3 | R-OS-10..12 对账报表；返工（`source_demand_type='rework'`）+ `subcontract_rework_fee` 价目表；检验单与处置状态机（G6）；责任判定/索赔单（G11）；供应商处库存账龄（G15） | P2 |
+| P2 | 三档价目表（`rate_table.type=subcontract` + `rate_type=subcontract_processing_fee`，`defect_type` 作为 `rate_record.keys` 维度）+ 取价服务 + 发票价格校验（R-OS-09）；超耗扣款行；`work_order_cost` 视图改造；**实现状态对账的 P2 项**：GAP-02/07/09/11/13/14，落地 R-OS-23/24/25/26 | P1.5 |
+| P3 | R-OS-10..12 对账报表；返工（`source_demand_type='rework'`）+ `subcontract_rework_fee` 价目表 + 责任开关（§19.3）；检验单与处置状态机（G6）；责任判定/索赔单（G11，复用 case 体系，仅配置 + 1 列，方案见 §19）；供应商处库存账龄（G15） | P2 |
 | 不做 | 独立委外工序单、委外用料清单对象、虚拟库存组织、供应商寄存仓实体、工序转移单 | — |
 
 ---
@@ -391,8 +438,8 @@ work_order (1) ──< work_order (N)                             # source_deman
 3. 委外发料过账后：`inventory_transaction.stock_segment_type='supplier_custody'`、`custodian_party_id=供应商`、本组织可用库存减少、供应商处余额增加。
 4. 收货三行（合格 8 / 工废 1 / 料废 1）：供应商处余额按理论耗用清零；发票按三档价计算，合计 = 8×P_good + 1×P_process + 1×P_material。
 5. 超发 1 件超出容差时报 `OS_ISSUE_OVER_LIMIT`。
-6. 取消工序时供应商处余额非 0 报 `OS_CANCEL_HAS_CUSTODY_BALANCE`。
-7. 对账恒等式成立（R-OS-12）：任意时点 Σ发料 − Σ耗用 − Σ退料 − Σ报废 + Σ调整 = 供应商处余额。
+6. 取消工序时供应商处余额非 0 报 `OS_CANCEL_HAS_CUSTODY_BALANCE`（P3，见 GAP-08）。
+7. 对账恒等式成立（R-OS-12，P3 提供校验/报表，见 GAP-12）：任意时点 Σ发料 − Σ耗用 − Σ退料 − Σ报废 + Σ调整 = 供应商处余额。
 8. 返工单 `source_demand_type='rework'` + `source_demand_id` 指向原单，工序可再次委外，且不复用原 PO 行。
 9. 全量回归：`python d:\filework\test.py --failed` 与新增 `meta/tests/` 用例全绿。
 10. 主数据：新建 `supplier_site` 地点并配置为供应商默认委外地点后，工序下达工单、建 PO 行、发料全链路无需手工选地点；地点 `party_id` 与供应商不一致时保存报 `OS_LOCATION_PARTY_MISMATCH`。
@@ -421,9 +468,12 @@ work_order (1) ──< work_order (N)                             # source_deman
 |---|---|---|---|
 | OQ-1 | 加工费服务物料是「一工序一物料」还是「一供应商一通用物料」 | 一工序一物料（便于价目表 `item` 键与成本归集），编码规则 `SVC-OS-<工序号>` | 主数据规划 |
 | OQ-2 | `qty_sent` 的口径是「发出组件所对应的加工对象数」还是「实际发出组件件数」 | 前者（与 `qty_subcontracted` 同量纲，便于进度比对） | 投影实现 |
-| OQ-3 | 料废材料损失的责任分摊比例是否需要主数据 | P2 先按「供应商责任 100% / 非责任 0%」二值；比例化 P3 | 结算精度 |
+| OQ-3 | 料废材料损失的责任分摊比例是否需要主数据 | P2 先按「供应商责任 100% / 非责任 0%」二值；比例化 P3。责任认定口径见 §19.1（档位只是默认映射，可被 MRB 推翻，且不参与计价） | 结算精度 |
+| OQ-6 | 返工工艺清单与 `rejection_reason_code` 的映射如何承载 | P3 二选一：`rejection_reason_code` 增 json 映射列，或新增「缺陷→返工工艺」关系表；本期只要求清单来自主数据（§19.3） | G11 返工可执行性 |
 | OQ-4 | 委外价目表是否按 `org_id` 隔离 | 是（`rate_table.owner_org_id` 已有），跨组织共享走总部表 | 多组织 |
 | OQ-5 | 返工是否允许跨供应商 | 允许（返工单重新指定供应商），不做供应商锁定 | 流程 |
+| OQ-7 | 委外数量变更（工艺/ECN 改量）如何承载 | P2 先「关闭原行 + 新建行」，不做行改量；若需原地改量，另立子项（S-03/§20.5） | 流程 |
+| OQ-8 | 同供应商连续外协工序的材料能否直接转移 | P2 先「退回本厂再发出」（余额清晰、对账简单）；直转另立子项（S-04/§20.5） | 流程/库存 |
 
 ---
 
@@ -432,13 +482,18 @@ work_order (1) ──< work_order (N)                             # source_deman
 1. **YAML 优先**：全部 delta 落在 `meta/schemas/*.yaml`，DDL 由 `schema_generator.py` 推导，**不为「加列/加索引/建视图」手写 DDL**。唯一例外见 §16.4：存量表的枚举 CHECK 扩展无法由 `sync_schema --apply` 修复（`rebuild_table_with_checks` 对已有 CHECK 一律跳过），必须配一条版本化迁移重建约束。
 2. **布尔命名**：`is_outside_processing`；`custodian_party_id` 用 `default: 0`（0 哨兵），避免 SQLite NULL 索引问题。
 3. **枚举扩展**：新增枚举值只能追加在末尾，不改既有值名（`stock_segment_type` / `location_type` / `issue_type` / `subcontract_scope` / `source_demand_type` / `rate_table.type`），且 YAML 与迁移必须同批提交（§16.4）。
-4. **投影字段**：`qty_subcontracted` / `qty_sent` / `qty_consumed` 标记 `readonly_always`，只经 `apply_projection(...)` 写，reducer 注册到 `meta/services/status_reducers.py`；禁止 service 内手写 `UPDATE ... qty_*`。**投影不得作为校验依据**：R-OS-05/07/08/09/12 一律以事实表（`inventory_transaction`、`purchase_order_line`、`receipt_line`）在事务内聚合计算，投影只用于展示。
+4. **投影字段**：`qty_subcontracted` / `qty_sent` / `qty_consumed` 标记 `readonly_always`。数量投影**不走 `status_reducers` 框架**——该框架的 reducer 只做「子表状态集合 → 父表状态」归约，不支持数值聚合；数量投影口径为：
+   - 唯一增量写入口 = `SubcontractService._add_projection()`，禁止绕过它手写 `UPDATE ... qty_*`；
+   - 可全量重算处一律全量重算（`_recalc_operation`、冲销后的 `_refresh_projections_after_reversal`），以事实表净额覆盖，保证可自愈；
+   - 新增数量投影必须同时提供全量重算路径，不得只做增量。
+   **投影不得作为校验依据**：R-OS-05/07/08/09/12 一律以事实表（`inventory_transaction`、`purchase_order_line`、`receipt_line`）在事务内聚合计算，投影只用于展示。
+5. **数量投影通用化（P3，见 §21）**：数量投影的「聚合 + 回写」由内核 `aggregate_projection` 承担，「事实 → 父键」的归集由领域命名单元 `stream` 承担。§21 落地前，维持第 4 条现状（`_add_projection` 增量 + `_recalc_operation` 全量重算），不得另起写法；**§21 落地后，覆盖写取代 `_add_projection` 的增量写，两者不得并存**。
 5. **服务分层**：新建 `meta/services/subcontract_service.py`（工序委外编排：建 PO 行 / 发料 / 收货 / 回冲）与 `meta/services/subcontract_pricing_service.py`（取价）；库存事实只经 `InventoryPostingService.post` 写。
 6. **菜单**：不新增菜单。委外 PO 行在采购订单行列表按 `subcontract_scope` 过滤；工序委外进度作为 `work_order_operation` 的详情分区（`ui_view_config` 关联分区），不建独立列表页。
 7. **权限**：复用 `purchase_order:*` 与 `work_order:*`；发料复用 `inventory_issue:issue`。
 8. **只读视图**：`work_order_cost` 是视图不是表，任何「成本写入」表述一律改为「改视图聚合口径」；本期不在其上新增可写列。
 9. **等价约束（SS8/SS10）**：`stock_segment_type='supplier_custody'` ⇔ `custodian_party_id > 0`；`supplier_consignment`（供应商寄售，方向相反：货在本厂由我保管）时 `custodian_party_id` 必须为 0。两条由服务层在过账前强校验，禁止只写一半。`location.party_id` 是主数据归属，`custodian_party_id` 是库存事实，二者不同步回写，只在发料/收货时校验一致。
-10. **测试**：`meta/tests/` 新增 `test_subcontract_operation.py`（R-OS-01..17 逐条 + 四剧本余额终态）+ `test_subcontract_pricing.py`（三档价与回落）；走 `python d:\filework\test.py --failed`。
+10. **测试**：`meta/tests/` 新增 `test_subcontract_operation.py`（R-OS-01..20 逐条 + 四剧本余额终态 + 容差三档）、`test_subcontract_pricing.py`（三档价与回落）、`test_subcontract_receipt_quality.py`（§18.2 质检回写与结算门禁）；走 `python d:\filework\test.py --failed`。
 
 ---
 
@@ -718,7 +773,7 @@ M2/M3 与 M5 可并行；M4 必须先于 M7（价目表以 item 为键）。主�
 | `return_materials(operation_id, lines)` | R-OS-15 + `RETURN_FROM_SUBCONTRACTOR` | 单事务 |
 | `reverse_transaction(tx_id)` | R-OS-17 级联冲销 | 单事务 |
 
-硬约束：单表增改走 `ds.insert/ds.update`，跨表/聚集才 `ds.execute`；`qty_*` 只经 `apply_projection` 写（§14.4）；校验一律用事实表聚合，不用投影（SS11）。
+硬约束：单表增改走 `ds.insert/ds.update`，跨表/聚集才 `ds.execute`；`qty_*` 只经 `_add_projection` / `_recalc_operation` 写（§14 第 4 条）；校验一律用事实表聚合，不用投影（SS11）。
 
 ### 17.4 T3 发料
 
@@ -754,15 +809,640 @@ M2/M3 与 M5 可并行；M4 必须先于 M7（价目表以 item 为键）。主�
 
 | 测试文件 | 覆盖 |
 |---|---|
-| `meta/tests/service/test_subcontract_operation.py` | R-OS-01..17 逐条 + 17.1 四剧本余额终态 |
+| `meta/tests/service/test_subcontract_operation.py` | R-OS-01..20 逐条 + 17.1 四剧本余额终态 + 18.3 容差三档 |
+| `meta/tests/service/test_subcontract_receipt_quality.py`（v1.4 新增） | 18.2 五种使用决策回写、R-OS-18 结算门禁、R-OS-19 二次手改拒绝 |
 | `meta/tests/service/test_subcontract_pricing.py` | 三档命中 / 缺档回落 / 返工 0 价 |
 | `meta/tests/service/test_inventory_posting.py`（补） | custodian 维度过账、余额唯一键、反向冲销 |
 
 门禁：`python d:\filework\test.py --failed` 全绿；`python scripts/sync_schema.py --check --against snapshot` 无漂移。
 
-### 17.10 本期不做（记录以免重复讨论）
+### 17.10 范围外项（本期不做 / v1.4 已提前项）
 
-- **检验单 / 处置状态机（G6）**：本期以「收货前人工判定 + 填 `defect_type`」替代，P3 建检验批。
-- **收货容差（G7）**：`purchase_order_lines` 无 tolerance 列，本期超收一律追加 PO 行，不建容差。
-- **责任判定 / 索赔单（G11）**：本期由 `defect_type` 推定责任方（工废=供应商、料废=我方），P3 建索赔单纠正。
+- **检验单 / 处置状态机（G6）**：**已提前到本期**，方案见 §18.2（复用 P0 `inspection`，不建新对象；UD 只回写档位与处置，数量真源仍是收货行）。
+- **收货容差（G7）**：**已提前到本期**，方案见 §18.3（复用 `receipt_over_tolerance_percent`，净收口径，默认 0%，不新增列）。
+- **责任判定 / 索赔单（G11）**：本期不建索赔单；责任归属仅为派生视图（映射表唯一真源 = §19.1），**不落收货行列、不参与计价**；P3 形态（依据单 + 负向应付行）与返工责任开关见 §19。
 - **R-OS-12 报废项**：现式缺 `− Σ报废`，随 T1 一并修订为 `Σ发料 − Σ耗用 − Σ退料 − Σ报废 + Σ调整 = 余额`。
+
+---
+
+## 18. 检验单与收货容差（G6 / G7）实现方案
+
+> v1.4 新增：两项从 P3 提前到本期。结论：**不新增单据对象、不新增表、不新增容差列**，全部落在既有 P0 质检模块与既有收货容差参数上；本 spec 只定接线、口径与门禁。
+
+### 18.1 既有能力盘点（先复用，后新增）
+
+| 能力 | 现成落点 | 现状 |
+|---|---|---|
+| 检验单对象 | `inspection` / `inspection_line`（`spec-quality-inspection-p0-2026-11-21.md`） | `inspection_type` 已含 `receiving`；`source_doc_type='receipt'` + `source_line_id` 已能回指收货行 |
+| 收货建检 | `meta/services/receipt/quality_mixin.py` → `quality_inspection_service.create_from_receipt()` | 收货过账同事务内按 `items.inspection_required` 建单；无落点（服务类物料 / 无批次）跳过 |
+| 使用决策（UD） | `meta/services/quality_decision.py` | 处置 `accept` / `use_as_is` / `return` / `scrap` / `rework` / `pending_mrb`；释放类处置驱动批次质量状态 |
+| 收货容差 | 控制参数 `receipt_over_tolerance_percent`（`ControlParameterResolver` 按 `org_id + document_type_id` 解析）→ `receipt/line_mixin._tolerance_ratio` → `receipt/posting_mixin` | 默认 0%；**委外收货路径未接** |
+| 委外收货 | `meta/services/subcontract_service.py::receive_and_consume` → `_create_delivery_line`（写 `delivery_lines`，即 `receipt_line` 视图底座） | 人工填 `defect_type` / `qty_rejected`，无建检、无容差 |
+
+结论：G6 = 4 处接线 + 2 条规则；G7 = 2 处接线 + 1 条规则。**零 schema 变更、零迁移。**
+
+### 18.2 G6：检验结论 → 结算档位
+
+**执行顺序**（与 §6.1 两段式回冲一致）：
+
+1. 收货过账：`receive_and_consume` 按人工初判数量落 `delivery_lines`（`arrived_qty` / `rejected_qty` / `defect_type`，一行一档位，SS26），组件按**净收**倒冲；
+2. 同事务建检：`items.inspection_required=1` 时调用 `create_from_receipt(delivery_id)`，`inspection_type='receiving'`（**不新增枚举**：检验对象仍是收进来的物料，抽样与判定逻辑无差异，差异只在处置与结算档位）；
+3. 使用决策：按下表**单向回写**收货行；批次 `stock_status` 流转仍由 P0 质检模块负责，本 spec 不重复实现；
+4. 结算：仅 `accept` / `use_as_is` / `scrap` 三种终态可进入结算。
+
+| 质检处置 | `receipt_line.defect_type` | `qty_rejected` | `rejection_disposition` | 结算量（SS25） |
+|---|---|---|---|---|
+| `accept` | `good` | 不改 | 清空 | `arrived_qty` × `good` 价 |
+| `use_as_is`（让步接收） | `good` | 不改 | `concession` | `arrived_qty` × `good` 价（让步不降价，责任另走扣款行） |
+| `scrap`（工废 / 料废） | `process_defect` / `material_defect`（UD 入参选定） | 不改 | `scrap` | `arrived_qty` × 对应档位价（整行判废，`arrived_qty == qty_rejected`） |
+| `return`（判退） | 原档不变 | 不改 | `return_to_supplier` | 0，且不计入容差额度（净收 = 0） |
+| `rework`（返修） | 原档不变 | 不改 | `rework` | 0；按 §6.3 返工后重收 |
+| `pending_mrb` | 不写 | 不改 | 不写 | 0（冻结，R-OS-18） |
+
+**行内口径（SS25 / SS26）**：结算量只由「行档位 + UD 终态」决定，与净收**分离**——净收只服务回冲、容差与库存扣减，不再兼作结算基数。一行只允许一个档位：废品必须整行（`defect_type != 'good'` ⇒ `arrived_qty == qty_rejected`），good 行不得同时出现 `qty_rejected > 0`（让步接收用 `good + concession` 表达）；否则同批货会被 good 价与废品价各算一次。
+
+**关键裁定（数量真源）**：`qty_received` / `qty_rejected` 的数量真源**永远是收货行**（仓管收货时填写），UD 只写「档位 + 处置」两个标签，**不回写数量、不重跑组件倒冲**。理由：
+
+- 避免二次倒冲：判退/报废部分在收货时已按 `qty_rejected` 处理，`SCRAP_AT_SUPPLIER` 已按该数量计提；
+- 与 SS20 一致（处置是标签，库存事实唯一 = `inventory_transaction`）；
+- 判退的实物退回走既有退货收货单（红字），过账时自然反向倒冲，不在 UD 内做库存动作。
+
+**接线点**：
+
+| 文件 | 改动 |
+|---|---|
+| `meta/services/subcontract_service.py::receive_and_consume` | 建 `delivery_line` 后按 `items.inspection_required` 调 `create_from_receipt(delivery_id, lines=...)`（同事务，失败回滚）；建单即无检验单 ⇒ 按免检处理（SS31） |
+| `meta/services/quality_inspection_service.py::create_from_receipt` | 幂等键改用 `subcontract_receipt_line:{delivery_line_id}` 前缀（SS27）；`source_doc_type` 仍写 `receipt`（`source_doc_id=delivery_id`），不改枚举；行由调用方显式传入，不走 `_receipt_rows` |
+| `meta/services/quality_decision.py`（UD 入口） | 新增回写方法：按上表写 `defect_type` / `rejection_disposition`，同事务校验 R-OS-19；收货人工填写仅作初值（SS30） |
+| 结算侧（`vendor_invoice_line` 创建 / `SubcontractService` 计价入口） | 结算前校验 R-OS-18；未 UD 或非终态抛 `OS_SETTLE_INSPECTION_PENDING` |
+
+**不改**：`inspection_type` 枚举（复用 `receiving`）、`receipt_line` / `delivery_lines` 表结构、批次质量状态流转、检验单建单时机。
+
+### 18.3 G7：收货容差（复用 `receipt_over_tolerance_percent`）
+
+**口径**（与金蝶「合格数 = 接收 + 让步接收」一致，不采用用友「到货 = 实收 + 拒收」）：
+
+```
+Σ净收(该 PO 行) ≤ promised_qty × (1 + receipt_over_tolerance_percent / 100)
+净收 = qty_received − qty_rejected
+promised_qty = purchase_order_lines.qty（SS28）
+```
+
+- **基数唯一 = PO 行 `qty`**：禁止用 `delivery_lines.planned_qty`（委外收货当前把它落成实收量，用作基数会让容差恒成立）、禁止用工序 `qty_subcontracted`（计划意图，可被改）；累计净收按 `delivery_lines.order_line_id` 聚合，排除冲销 / 红字行（SS28）；
+- 容差基数用**净收**：判退部分不占超收额度，供应商需补交（委外加工损耗 + 判退补交是常态）；
+- 参数维度仍为 `org_id + document_type_id`（现有解析器），因此委外收货头必须写入 `document_type_id`，否则按单据类型配置的容差静默失效（SS29）；**不做** PO 行 / 供应商 / 物料级覆盖——逐单放宽走「追加 PO 行」或「改计划量」，保持单一放行路径；
+- 默认 0% ⇒ 与现状一致（严格按量，超收追加 PO 行），**零回归**；
+- 欠收不设容差：委外欠收由超耗扣款（R-OS-16）+ 部分收货结案（§8）处理，硬约束会阻断合法结案。
+
+**接线点**：
+
+| 文件 | 改动 |
+|---|---|
+| `meta/services/subcontract_service.py::receive_and_consume` | 建行前取该 PO 行累计净收 + 本次净收比对容差；超限抛 `RC_OVER_RECEIPT`（带 `promised_qty` / `cumulative` / `ratio` 明细） |
+| `meta/services/subcontract_service.py::_create_delivery` | 补写 `document_type_id`（SS29），让 `org_id + document_type_id` 维度可配 |
+| `meta/core/`（抽公共解析） | 把 `receipt/line_mixin._tolerance_ratio` 的解析逻辑抽成 `resolve_receipt_tolerance_ratio(ds, org_id, document_type_id)`，收货与委外共用，避免两套参数读取 |
+
+### 18.4 测试与验收
+
+| 测试 | 覆盖 |
+|---|---|
+| `meta/tests/service/test_subcontract_receipt_quality.py`（新增） | 五种 UD 回写（含工废 / 料废各 1）；R-OS-18 未 UD 拒结算；R-OS-19 二次手改报错；good 行 `qty_rejected>0` 被拒（SS26）；同一收货行重复过账不生成第二张检验单（SS27）；非批次物料免检不冻结结算（SS31） |
+| `meta/tests/service/test_subcontract_operation.py`（补） | 容差 0% 超收拒绝；10% 内放行；超 10% 拒绝；判退量不占容差；`document_type_id` 维度配置能生效（SS29） |
+| `meta/tests/service/test_quality_inspection.py`（补） | `doc_type='subcontract_receipt'` 能建检；免检物料跳过；委外行幂等键不与其他收货行串单（SS27） |
+
+验收：`python d:\filework\test.py --failed` 全绿；`python scripts/sync_schema.py --check --against snapshot` 无新增漂移（本期预期 **0 处 schema 变更**）。
+
+### 18.5 本期仍不做
+
+- 判退自动过账（只生成退货草稿，人工确认）；
+- MRB 评审工作流（`pending_mrb` 只冻结，不建评审单）；
+- PO 行 / 供应商级容差覆盖与「warn 放行 + override 轨迹」（`asset.production.*` 的 off/warn/block 三态未移植到收货）；
+- 供应商质量评分、索赔单（G11）、供应商处库存账龄（G15）。
+
+---
+
+## 19. 责任判定 / 索赔单 / 返工计价（G11 细化，P3）
+
+> v1.6 新增：依据 [头部产品对标研究](file:///d:/filework/excel-to-diagram/docs/research/head-products-quality-claim-rework-2026-11-28.md) 定口径（SAP QM/QM Order、Oracle QM、Siemens Opcenter、Plex、Epicor Kinetic、D365、金蝶云星空、用友 BIP）。
+> 性质：**P3 设计口径**，本期不实施（本期仍零 schema 变更）。**P3 也不新建对象**：复用既有 `case` / `case_line` / `case_action` / `case_link` / `case_type`，只需 1–3 行 `case_types` 配置（索赔类型）+ 1 个发票行类型配置（`claim_deduction`）+ 1 个新列 `purchase_order_line.rework_responsibility` + 1 个枚举值（`subcontract_fee_basis=per_hour`）+ 1 个待定项（OQ-6 返工工艺映射形态）。G11 仍在范围外（§17.10）。
+
+### 19.1 责任判定：档位是价格事实，责任是派生判断（SS32）
+
+- `receipt_line.defect_type` 只回答「按哪一档价结算」，**不作为责任认定**，不新增 `responsibility` 列。
+- 责任方按「档位 + 举证」派生，仅用于报表分组与生成索赔依据：
+
+| 档位 | 默认责任方 | 依据来源 | 可否推翻 |
+|---|---|---|---|
+| `good` | — | — | — |
+| `process_defect`（工废） | 供应商 | 检验记录 + 缺陷原因（`rejection_reason_code`） | 可（我方图纸 / 材料 / 工艺指令错误） |
+| `material_defect`（料废） | 我方 | 本厂供料缺陷 | 可（供应商混料、保管或使用不当） |
+
+- 推翻一律走 MRB：`inspection` 处置 `pending_mrb` → 结论落 `rejection_reason_code` + 附件，**不改 `defect_type`**（改档位只能由 UD 写一次，R-OS-19）。
+- 报表口径：责任归属统计 = `defect_type` 默认映射 **减去** MRB 已推翻行；禁止把映射结果持久化到收货行。
+- **映射不参与计价**：MRB 推翻只改变「是否发起索赔 + 责任报表」，不改变 `defect_type` 与结算金额。若商务上确需调价，只能在 UD 定档前重判，或事后用贷项/借项调整，禁止改收货行历史。
+
+### 19.2 索赔单：依据单 + 负向凭证，不新造账务通道
+
+**结论：本期不需要；P3 也**不新建对象**——复用既有 `case` 案件体系，只加 1 行 `case_types` 配置。**
+
+既有能力（已实现，无需新表）：`case`（头，含 `case_no`/`currency`/`total_qty`/`total_amount`/`stage`/`liability_party_type`/`liability_party_id`/`resolution_note`/`close_code`）、`case_line`（行，含 `source_line_type`/`source_line_id`/`item_id`/`uom_id`/`qty_affected`/`amount`/`currency`/`defect_code`）、`case_action`（处置动作，含 `action_code`/`status`/`amount`/`external_ref`/责任方枚举）、`case_link`（关联，`relation` 已含 `claim: 索赔`、`finance_document: 财务凭证`）、`case_type`（类型配置，含 `liability_mode`/`liability_party_types`/`approval_rules`/`workflow_key`/`stages`/`allowed_action_codes`），以及内置执行器 `credit_only`（只写 `case_links(relation='finance_document')`，不动库存，需 `external_ref`）。
+
+建单判断（满足任一才建案，否则直接走负向发票行）：
+
+| 场景 | 处理 |
+|---|---|
+| 单行、金额当期确认、随发票直接扣款 | **不开案**：`vendor_invoice`(`direction=-1`) + 行 `line_type_id=索赔扣款` + `description` 标注来源行，`price_trace` 记 `source_line_id`（本期能力已覆盖） |
+| 多收货行 / 多缺陷汇总、需跨部门会签、需挂 8D/SCAR、索赔先成立后分期开票 | **开案**：`case`（`case_type_code` = 索赔类型）+ `case_line`，审批通过后才生成负向发票行 |
+| 仅内部责任认定、无对外扣款 | 不开案、不开票：只走 §19.1 责任报表 |
+
+**19.2.1 与既有 case 体系的映射（零新表）**
+
+| 原设想的索赔字段 | 落既有字段 | 说明 |
+|---|---|---|
+| 索赔单号 | `case.case_no` | 走既有 `CASE_NO` 序列，创建即分配 |
+| `claim_type` | `case.case_type_code` | 建议 3 个类型：`SUPPLIER_CLAIM_QUALITY` / `SUPPLIER_CLAIM_OVERUSE` / `SUPPLIER_CLAIM_REWORK`，**一单一型由类型天然保证**；也可 1 类型 + `reason_enum_type_id` 区分 |
+| 供应商 | `case.liability_party_type='supplier'` + `liability_party_id` | `case_type.liability_mode='required'` 时 lint L6 强制必填 |
+| 币种 / 总金额 | `case.currency` / `case.total_amount` | 由 `case_line.amount` 汇总，派生只读 |
+| 已开票金额 | 派生：Σ `case_link(relation='finance_document')` 对应发票行金额 | **不新增列**；也可用 `case_action.amount`（已执行）合计 |
+| `status` | `case.status` + `case.stage` | 见 19.2.2 |
+| `external_ref`（8D/SCAR） | `case_action.external_ref`（`credit_only` 必填）+ `case_type.workflow_key` | 8D/CAPA 任务由既有 workflow 引擎生成 |
+| `resolution_note` | `case.resolution_note` | 既有字段 |
+| 行：来源 | `case_line.source_line_type` + `source_line_id` | **已是行级 id**，覆盖收货行 / 超耗事实 / 返工工单 |
+| 行：数量 / 单位 / 金额 | `case_line.qty_affected` / `uom_id` / `amount` | 无独立 `price` 列：单价由 `amount ÷ qty_affected` 派生，或从来源行取，不落库 |
+| 行：缺陷说明 | `case_line.defect_code` / `defect_text` | 取值 `case_types.defect_enum_type_id` 的枚举 |
+
+- 幂等：`case(source_object_type, source_object_id, case_type_code)` 应用层唯一校验（重复开案返回既有 `case_no`，`OS_CLAIM_DUPLICATE`）；若需 DB 级兜底，P3 评估加 partial unique index（`cancelled` 不占位）。
+- **`case_type` 配置 1 行即可**（以 `SUPPLIER_CLAIM_QUALITY` 为例）：`domain='quality'`、`source_object_types=['receipt_line','work_order']`、`liability_mode='required'`、`liability_party_types=['supplier']`、`allowed_action_codes=['accept','credit_only','verification']`、`approval_rules=[{"action_code":"credit_only","min_amount":500}]`、`workflow_key='8D'`（可空）、`due_days`/`action_due_days`/`verification_days`、`close_evidence_required=1`。
+- 新增对象数 = **0**；新增表列 = **0**（如坚持发票行可反查，再加 1 列 `vendor_invoice_line.case_line_id`，属可选增强）。
+
+**19.2.2 状态机（复用 case 固定状态 + 配置阶段）**
+
+`case.status` 固定：`draft → open → in_progress → resolved → closed`，另有 `cancelled`；`case.stage` 由 `case_types.stages` 配置且只前进（如 `['登记','审批','待开票','部分开票','已开票','关闭']`）。二者正交，**不新增状态枚举**。
+
+| 业务语义 | 表达方式 | 守卫 |
+|---|---|---|
+| 草稿 | `status='draft'` | 至少 1 行且行金额 > 0 |
+| 已提交待审 | `status='open'` + `stage='审批'` | 每行有来源证据（检验记录或附件） |
+| 已批准 | `case_action(action_code='credit_only', status='approved')` | `approval_rules` 命中金额阈值时须审批；审批人由既有动作权限控制 |
+| 已开票 | `credit_only` 执行 → `status='executed'` 且 `case_link(finance_document)` 存在 | 累计开票 ≤ 行金额 |
+| 部分开票 | 派生：`0 < 已开票 < total_amount` | 不回退 `stage`（stage 只前进） |
+| 关闭 | `status='closed'` + `stage='关闭'` | `close_evidence_required` 时须给证据引用 |
+| 驳回 | `case_action.status='rejected'` | `resolution_note` 必填 |
+| 作废 | `status='cancelled'` | 已开票须先红冲（`已开票金额=0`） |
+
+- **审批前不得生成发票行**：`credit_only` 未达 `approved` 前，执行器拒绝执行（既有 fail-closed 语义）。
+- 作废不物理删除；`cancelled` 释放幂等占位。
+
+**19.2.3 开票联动（金额唯一落点）**
+
+1. `credit_only` 动作审批通过后，按「行」勾选生成一张 `vendor_invoice`：`direction=-1`（由单据类型派生），供应商与币种取 `case` 头。
+2. 每条 `case_line` 生成一条 `vendor_invoice_line`：`line_type_id = type_definitions(scope_bo='vendor_invoice', level='line', code='claim_deduction')`（**纯数据配置，零 schema**）；`qty=qty_affected`、金额取 `case_line.amount`；`description` 带 `case_no/line_no`；`price_trace` 仅作审计快照。
+3. 执行器写 `case_link(relation='finance_document', object_type='finance_document', object_id=<发票或发票行 id>)`→ 回写业务事实；累计超行金额即拒绝（R-OS-22 `OS_CLAIM_OVER_INVOICED`）。
+4. 发票作废或红冲：金额回退靠派生（`case_link` 标记失效 / 发票状态过滤），**不回退 stage**；已开票金额重新计算。
+5. 一张索赔可分期开票；一张发票也可合并多张索赔的行，但每行必须能经 `case_link` 追溯 `case_line`。
+
+**19.2.4 金额与税务口径**
+
+- 只计**直接可举证成本**：材料（料价 / 标准成本）、返工与挑选人工（工时 × 费率）、运费、合同约定管理费；停线、客户索赔、商誉损失不自动计算，人工录入时 `resolution_note` 必填。
+- 含税口径跟随 `vendor_invoice_line.price_includes_tax`，索赔行创建时固定；税额按 `tax_code_id` 在发票侧计算，索赔侧不重复算税。
+- 一案一个币种（`case.currency`），跨币种拆案；索赔侧只记原币金额，汇率取开票日（发票侧决定）。
+
+**19.2.5 报表与查询**
+
+- 未开票余额 = `case.total_amount − Σ case_link(finance_document)`；支持按供应商 / 期间 / `case_type_code` 汇总。
+- 账龄从 `case.opened_at` 起算，阈值沿用应收/应付账龄配置。
+- 供应商对账口径：以 `case_no` 为对账单元，不用发票行零散解释。
+
+**19.2.6 验收条件（P3）**
+
+1. 同来源对象 + 同 `case_type_code` 重复开案 → 返回既有 `case_no`（`OS_CLAIM_DUPLICATE`）。
+2. `credit_only` 未 `approved` 即执行 → 拒绝（`CASE_ACTION_NOT_SUPPORTED` / 执行器 fail-closed）。
+3. 累计开票超行金额 → `OS_CLAIM_OVER_INVOICED`。
+4. 发票作废后 `case_link` 失效、未开票余额正确回升。
+5. 同一供应商、同一索赔类型的多来源行可合并在同一 `case`。
+6. `rejected` 缺 `resolution_note` → 拒绝。
+7. 已开票的 `case` 不可直接 `cancelled`，必须先红冲。
+8. `liability_mode='required'` 时缺责任方 → lint L6 拦截。
+9. 一个 `case` 不得混用 `case_type_code`。
+
+**与既有规则的关系**：`material_overuse` 的金额来源 = R-OS-16 超耗基数，不重复计价；`quality` 对应让步接收后的商务折让（§18.2 `concession`），但 concession 行默认只按 `good` 价结算、不自动生成索赔——只有合同明确「让步需折价」时才开案，且金额不得与该行档位价差额重复；`rework` 对应 §19.3「供应商责任 + 我方/第三方执行返工」的成本。**同一返工事实不得同时用「加工费 0」与「rework 索赔」双重补偿**：原供应商免费返工只做 0 价，不再开案。
+
+### 19.3 返工计价：先定责任，再定价格（SS34）
+
+1. **责任开关必填**：返工 PO 行建立时必须确定 `rework_responsibility ∈ {supplier, internal, customer}`（P3 新增列，唯一真源；缺失直接拒绝，R-OS-21）。`price_trace` 只记录取价过程（如「责任=supplier → 单价置 0」），**不承载责任字段**；与索赔单的关联通过索赔单 `source_doc_id` 反向获得，PO 行不冗余 `claim_ref`。
+2. **按责任定价**：
+
+| 责任方 | 返工执行 | 加工费 | 连带动作 |
+|---|---|---|---|
+| `supplier` | 原供应商免费返工 | 单价 = 0 | **不生成**索赔（免费返工已是补偿） |
+| `supplier` | 我方 / 第三方返工 | 单价 = 0（不付该供应商） | 生成 `claim_type='rework'` 索赔，金额 = 实际发生成本（§19.2） |
+| `internal` | 任意 | 按 `subcontract_rework_fee` 价目表；缺档回落 `subcontract_processing_fee` 的 `good` 档 | 缺价报 `OS_PRICE_MISSING`，**禁止静默 0** |
+| `customer` | 任意 | 按 `subcontract_rework_fee` 价目表 | 仅记录，本期不实现向销售侧转嫁 |
+
+> 过渡口径：P3 上线前保持现行行为（默认 0、有价目表才计价）；P3 上线责任开关后收敛为上表，缺责任直接拒绝。
+
+3. **计价基数复用既有字段**：`purchase_order_line.subcontract_fee_basis`（现枚举 `per_unit` / `per_batch`）是唯一真源，P3 增 `per_hour`；**不新增 `basis` 字段、不写 `price_trace`**。
+   - `per_unit`：`金额 = 返工合格数 × 返工单价`（按件，金蝶式）；
+   - `per_hour`：`金额 = 工时 × 工时费率`，费率取 `rate_record` 且 `rate_unit` 指向「工时」单位（`rate_records.rate_unit` 是 `uom` 引用，P3 建 uom 时确认「工时」可用）；
+   - `per_batch`：`金额 = 批次数 × 批次单价`，仅整批返工允许；
+   - 基数在下达时确定，同一行不得混用。
+4. **返工工艺受缺陷约束**（对标 Opcenter）：返工单可选工序 = 由 `rejection_reason_code` 映射的返工工艺清单；清单外工艺需 MRB 审批。映射承载形态（`rejection_reason_code` 增 json 映射列 / 新增关系表）列入 OQ-6，P3 评审二选一；本期只约束「工艺清单来自主数据、不得自由输入」。
+
+### 19.4 范围与不做清单
+
+| 既有条款 | 本章影响 |
+|---|---|
+| SS25 / §4.3 | 三档价仍按行独立单价；本章不改结算公式，只补责任与索赔口径 |
+| R-OS-16 | 超耗金额可作 `material_overuse` 索赔金额来源，不重复计价 |
+| R-OS-18 / R-OS-19 | 责任推翻走 MRB，不改 `defect_type`，不绕过 UD 单写入口 |
+| §17.10 / §18.5 | G11 本期仍不做；本章仅为 P3 设计口径 |
+
+不做：收货行新增 `responsibility` / `claim_id` 列；把责任写入 `price_trace`；新增 `basis` 字段（复用 `subcontract_fee_basis`）；按售价倍数自动估算索赔；8D 表单与供应商门户（仅留 `external_ref` 与附件位）；税务自动判定（红字票 / 进项转出由财务前置确认）。
+
+---
+
+## 20. 遗留与缺口清单（spec ↔ 代码对账，2026-11-28）
+
+> **性质**：本章只记录「§7/§8 已定义的语义」与「代码已实现」的差异，**不新增业务语义**。
+> **单一事实约束**：规则的唯一真源在 §7（校验）与 §8（异常处置）；本章 GAP 仅引用规则编号，**禁止在此重写判据文本**。若发现规则本身缺失，先补 §7 再登记 GAP。
+> **对账基准**：GAP 状态以 2026-11-28 的代码 grep 结果为准；关闭后必须回改本表状态，不得只改代码。
+
+### 20.1 分级
+
+| 级别 | 定义 | 处置 |
+|---|---|---|
+| **B（阻断）** | 主链无法启动或闭环断裂 | 当期必做 |
+| **M（重要）** | 死锁 / 数据不一致 / 无法追责 | 当期或次期必做 |
+| **L（改善）** | 报表、进度、可观测性 | 排期 |
+| **S（建议）** | spec 未覆盖的新需求 | 先立 OQ，不进当期 |
+
+### 20.2 正向链路缺口
+
+| GAP | 现象（代码事实） | 规则真源 | 级别 | 归属 |
+|---|---|---|---|---|
+| GAP-01 | 未找到 `work_definition_operation` → `work_order_operation` 的外协快照写入路径：`is_outside_processing` 可能随通用字段复制，但 `planned_subcontractor_party_id` 需按 `default_subcontractor_party_id` 映射，该映射无实现（`meta/services` 无 `INSERT INTO work_order_operations`） | R-OS-01、§6.1-1 | **B** | **P1 ✅ 已实现**：`SubcontractService.ensure_operation_snapshot()` 幂等补齐两列且不覆盖已有值，`create_po_line` 前置兜底 |
+| GAP-02 | `vendor_invoice*.py` 无 `subcontract` 引用；`resolve_settlement` 只算金额不落发票行，R-OS-09 在真实开票路径不生效 | R-OS-09、§9 | **B** | P2 |
+| GAP-03 | §6.2 委外进度七态（`pending_po`…`closed`）零实现 | §6.2 | L | P2 |
+| GAP-04 | `qty_subcontracted` / `qty_sent` / `qty_consumed` 由服务内手写 `ds.update` 回写，未注册 `apply_projection` reducer；冲销靠手工补刷 | §14 第 4/5 条（投影字段） | L | **口径已澄清、方案已定**：数量投影不适用 `status_reducers`；通用化设计见 **§21**（`aggregate_projection` + `stream`），P3 落地前维持 `_add_projection` + `_recalc_operation` |
+
+### 20.3 逆向流程缺口
+
+| GAP | 现象（代码事实） | 规则真源 | 级别 | 归属 |
+|---|---|---|---|---|
+| GAP-05 | `_assert_not_invoiced` 只查 `vendor_invoice_lines` 是否存在引用，**不看发票状态** → 发票作废/红冲后收货行永久禁止冲销（死锁） | R-OS-17（有效发票口径） | M | **P1.5 ✅ 已实现**：查询 JOIN `vendor_invoices`，排除 `cancelled`/`reversed` 与红冲单（`reversal_of_invoice_id` 非空） |
+| GAP-06 | 冲销实现用 `OS_INVOICE_LINKED`，§7 原文写 `OS_REVERSAL_CONFLICT` | R-OS-17 | — | **已关闭**（v1.7 已把 §7 统一为 `OS_TX_NOT_FOUND`/`OS_TX_IS_REVERSAL`/`OS_INVOICE_LINKED`） |
+| GAP-07 | PO 行关闭/取消无净额守卫 | R-OS-23 | — | **已澄清**：行级不校验（数据不可归集），由 GAP-09 工单级兜底 |
+| GAP-08 | `OS_CANCEL_HAS_CUSTODY_BALANCE` 全库零实现（工序取消守卫） | R-OS-11 | M | P3（原计划） |
+| GAP-09 | `work_order_closure_service` 无任何外协校验，净额未清仍可关单 | R-OS-24 | M | **P2 ✅ 已实现**：`close`/`cancel` 均调 `_assert_subcontract_cleared`，判据 = `SubcontractService.work_order_custody_net()` 事实聚合；旧库缺表降级跳过 |
+| GAP-10 | 返工单 `source_demand_type='rework'` + 责任开关未实现 | §6.3 / §19.3 | — | P3（计划内） |
+
+### 20.4 异常流程缺口
+
+| GAP | 现象（代码事实） | 规则真源 | 级别 | 归属 |
+|---|---|---|---|---|
+| GAP-11 | 供应商处材料损坏/盘亏无调整入口（`adjustment` 针对 `supplier_custody` 的代码不存在） | §8「供应商处材料损坏」、R-OS-25 | M | P2，**方案已定（§22 方案 A）**：`inventory_issues(subcontract_issue)` + 2 条移动类型 seed，零 schema |
+| GAP-12 | R-OS-12 对账恒等式无校验、无报表 | R-OS-12 | M | P3 |
+| GAP-13 | 拒收 `return_to_supplier` 的退货过账是否反向倒冲 `CONSUME`/`SCRAP` 未验证 | §8「供应商拒收/退回」、R-OS-26 | M | P2，**复用结论已定（§22.3）**：走 `reversal_of_transaction_id`，零新增 |
+| GAP-14 | 超耗扣款行未实现（P2）；无独立超耗单（设计选择：只出负向发票行） | R-OS-16、§9 | — | P2（计划内） |
+| GAP-15 | 供应商在使用中停用 → 存量开放 PO 行无处置口径（R-OS-02 只校验新建） | R-OS-02 | L | 待定 |
+
+### 20.5 补充建议（S 级，需先立 OQ）
+
+| # | 建议 | 理由 | 关联 |
+|---|---|---|---|
+| S-01 | 供应商处库存盘点单 + 定期对账任务 | `supplier_custody` 余额长期无核对机制 | G15、R-OS-12 |
+| S-02 | 外协在制（WIP at supplier）视图，区分「在制中 / 丢失」 | 当前余额把二者混在一起，无法追责 | §19.1 |
+| S-03 | 委外数量变更流程（ECN / 改量） | R-OS-03 一工序一开放行，改动无路径 | OQ-7 |
+| S-04 | 同供应商连续外协工序的材料直接转移 | 现状必须先退回本厂再发出 | OQ-8 |
+| S-05 | PO 行交期与外协工序计划完工联动 + 逾期预警 | 当前无关联 | — |
+| S-06 | 委外发料的批次/序列号追溯 | 已带 `batch_id`，序列号未覆盖 | — |
+
+### 20.6 分期归属汇总
+
+> **分期唯一真源 = §10**；本表只用于确认每个 GAP 有落期，不重复定义期内容。两处不一致时以 §10 为准并回改本表。
+
+| 期 | 必做 GAP | 新增规则 |
+|---|---|---|
+| P1 | GAP-01（✅ 已实现） | — |
+| P1.5 | GAP-05（✅ 已实现）、GAP-04（口径已澄清） | — |
+| P2 | GAP-02、GAP-09（✅ 已实现）、GAP-11、GAP-13、GAP-14 | R-OS-25、R-OS-26（R-OS-23 已澄清为不校验；R-OS-24 已实现） |
+| P3 | GAP-08、GAP-10、GAP-12、GAP-15 | — |
+
+> 验收口径：每个 GAP 关闭时，必须在 `meta/tests/` 增加对应错误码的正向 + 反向用例；B/M 级 GAP 未关闭不得发布该期。
+
+---
+
+## 21. 数量投影通用化设计（`aggregate_projection`，P3）
+
+> 定位：§14 第 5 条的落地设计。**本章只定义接口与边界，不改当期实现**——当期仍是 `_add_projection` + `_recalc_operation`；本章落地前禁止另起写法。
+
+### 21.1 问题
+
+现有两套设施都接不上「多源净额」：
+
+| 设施 | 现有能力 | 缺口 |
+|---|---|---|
+| `status_projection.recompute` | 子表状态单列 → 父表状态列；reducer 为 `List[str] → str` | 不处理数值；归集键只支持单列 fk / json list，无法表达两级 JOIN |
+| `analytical_model` + `AggregateManager` | `fact_table` 单表 + `MeasureDef(field, aggregation)` | measure 不能写表达式；事实侧不能多源合并与符号化 |
+
+### 21.2 分层边界（不可跨越）
+
+```
+内核 aggregate_projection：(parent_id, value) 流 → sum/count → 覆盖写父列
+领域 stream（Python 命名单元）：事实表 → (parent_id, {列: 净额})
+```
+
+- 内核**只做**聚合与覆盖写，不感知业务表、不解析 SQL、不做 JOIN；
+- 领域 `stream` 负责 JOIN、符号、排除红冲、多源合并；
+- 两者通过「命名单元引用」连接，**禁止在投影定义里内联表达式或 SQL 字符串**（否则重演 Odoo Server Action：逻辑藏配置、无法单测与 diff）。
+
+### 21.3 接口草案
+
+```python
+register_aggregate_projection('subcontract_operation_qty', {
+    'parent_table': 'work_order_operations',
+    'parent_id_col': 'id',
+    'target_cols': ['qty_subcontracted', 'qty_sent'],
+    'stream': 'meta.services.subcontract_service.operation_qty_stream',
+    'updated_at_col': 'updated_at',
+})
+
+# 组件级同构（承载表不同，见 21.5）：
+# parent_table='work_order_components', target_cols=['qty_consumed', 'qty_returned']
+
+def operation_qty_stream(ds, parent_ids):
+    """领域命名单元：事实 → (parent_id, {列: 净额})。"""
+```
+
+内核契约：
+
+1. **覆盖写**而非增量——任意时刻可全量重建，天然幂等、可自愈；
+2. 失败不阻断落账（沿用 `status_projection` 哲学），派生列可重算；
+3. `stream` 必须覆盖全部 `parent_ids`，未返回的父行写 0；
+4. 事务边界由调用方持有。
+
+### 21.4 读路径（报表）
+
+- 新增派生列（生成列或视图）`inventory_transactions.signed_qty = CASE direction WHEN 'out' THEN -qty ELSE qty END`；
+- `analytical_model` 以 `inventory_transactions` 为 `fact_table`，`measures = SUM(signed_qty)`；
+- **仅用于展示**：R-OS-05/07/08/24 仍走事务内事实聚合。
+
+### 21.5 委外映射（域内实现，不进内核）
+
+**承载表必须与现状一致**：`qty_subcontracted` / `qty_sent` 在 `work_order_operations`；`qty_consumed` / `qty_returned` 在 `work_order_components`。§21 不隐含模型变更。
+
+| 目标列 | 承载表 | 事实来源 | 符号口径 |
+|---|---|---|---|
+| `qty_subcontracted` | `work_order_operations` | `purchase_order_lines`（`line_type=subcontract`） | 正向累加 |
+| `qty_sent` | `work_order_operations` | `inventory_transactions` JOIN `inventory_issue_lines` → `work_order_operation_id` | `direction=out` 为正，红冲为负 |
+| `qty_consumed` | `work_order_components` | `CONSUME` + `SCRAP`（`stock_segment_type='supplier_custody'`）→ `source_line_id` | 同上 |
+| `qty_returned` | `work_order_components` | `TRANSFER_OUT`（`supplier_custody`）→ `source_line_id` | 同上 |
+
+> 是否把 `qty_consumed` / `qty_returned` 上移到工序级，属 P3 独立决策（涉及 schema 与报表口径），本章不预设。
+
+### 21.6 不做（反模式护栏）
+
+- 不在投影定义里写 SQL / 表达式 / lambda；
+- 不支持声明式多源 `UNION`（需要多源就写 `stream`）；
+- 不做增量投影（增量无法自愈，且与「事实为准」冲突）；
+- 不修改 `status_projection.recompute` 签名（状态与数量是两种范式，不合并）；
+- 不把 `AggregateManager` 改造成事务内写回器（它是报表物化层，不是业务写路径）。
+
+### 21.7 验收
+
+1. 同一 `stream` 连续执行两次结果一致（全量覆盖幂等）；
+2. 冲销任一事实分录后重算，四个 `qty_*` 与事实净额一致；
+3. 投影定义引用不存在的 `stream` 时加载期 fail-closed；
+4. 投影失败不影响主流程提交（可观测告警，不抛错）。
+
+---
+
+## 22. 边表与单据复用边界（2026-11-28）
+
+> 回答「委外的调整 / 拒收 / 退料 / 盘点能否复用既有对象」。核心判据：**结构可复用 ≠ 单据可复用**。
+
+### 22.1 判定表
+
+| 层 | 对象 | 可否复用 | 依据 |
+|---|---|---|---|
+| 账实流水 | `inventory_transactions` | ✅ | 已有 `stock_segment_type` / `custodian_party_id` / `reversal_of_transaction_id` / `source_doc_type` / `source_line_id` |
+| 余额 | `inventory_balances` | ✅ | 同维度可承载 `supplier_custody` |
+| 发料 / 退料 / 调整单 | `inventory_issues` + `_lines`（`issue_type='subcontract_issue'`） | ✅ | 枚举已存在；原因写 `remark` |
+| 移动类型字典 | `inventory_transaction_types` | ✅ | **加行即可**（seed），不是新表 |
+| 冲销 | `reversal_of_transaction_id` | ✅ | 级联冲销既有子事务，零新增 |
+| 索赔 | `case` + `case_line` + `case_link` | ✅ | 见 §19.2 |
+| **盘点单** | `inventory_counts` / `_lines` | ❌ | 仅有 `location_id`，无 `stock_segment_type` / `custodian_party_id`；硬复用会把供应商处与自有库存混算 |
+| 原因字段 | `inventory_transactions` | ❌ | 无 `reason_code` / `description` 列，原因只能挂在单据头 |
+
+### 22.2 GAP-11 的两条路
+
+| 方案 | 做法 | 代价 | 结论 |
+|---|---|---|---|
+| **A（采用）** | 直接调整：`inventory_issues(subcontract_issue)` 头 + 2 条移动类型（盘盈 `in` / 盘亏 `out`） | 2 条 seed 数据，零 schema | P2 |
+| B | 复用盘点单 | 盘点单扩 `stock_segment_type` / `custodian_party_id` 两列 + 盘点流程 | 不采用（本期） |
+
+> 采用 A 的前提：允许在 `inventory_transaction_types` 新增 2 行（迁移 seed）。若坚持「零数据变更」，只能复用 `SCRAP_AT_SUPPLIER`（盘亏）与 `RETURN_FROM_SUBCONTRACTOR`（盘盈），但会把「调整」误报为「报废/退料」，破坏对账与审计口径——**不推荐**。
+
+### 22.3 GAP-13 复用结论
+
+拒收倒冲完全复用 `reversal_of_transaction_id` 冲销既有 `CONSUME` / `SCRAP_AT_SUPPLIER`，**不新增类型、不新增表**。校验点：退货过账行必须带 `reversal_of_transaction_id`，否则报 `OS_REJECT_NOT_REVERSED`（R-OS-26）。
+
+### 22.4 护栏（不做）
+
+- 不新建「委外调整单」「委外盘点单」独立对象；
+- 不给 `inventory_transactions` 加 `reason_code` / `description` 列（原因挂单据头 `remark`）；
+- 不把 `inventory_counts` 改造成多头库存对象（自有/供应商/寄售共用一张盘点单）；
+- 不为调整新增「调整单号」序列——复用 `inventory_issues.issue_no`。
+
+---
+
+## 23. 汇总视图通用化提案与三机制分工（P3 提案，暂不实现）
+
+> 回答「是否要从业务对象汇总边表、构建通用视图（`summary_view`）」。
+> **结论：不新增 `summary_view`。** 平台已有三套汇总机制，`summary_view` 与其语义重叠。
+> 但真实缺口有两处：① 列表按汇总值排序/过滤（见 23.2，用 `analytical_model` 解决）；② **既有 `computed:` 自动化程度不足，导致每个新 BO 都要手写统计**（见 23.6–23.12）。
+
+### 23.1 已有三机制（代码事实，非设想）
+
+| 机制 | 声明位置 | 实现 | 计算时机 | 落库 | 能力边界 |
+|---|---|---|---|---|---|
+| `computed:` | [consignment_settlement.yaml#L52-L62](../../meta/schemas/consignment_settlement.yaml#L52-L62) | [computed_fields.py#L40](../../meta/core/computed_fields.py#L40) `apply_computed(obj, lines)` | 服务层显式调用，请求内内存计算 | 否 | 父 + 单明细集合；`sum/count/min/max/avg`；需调用方先把 lines 查出来 |
+| `analytical_model:` | [business_object.yaml#L125](../../meta/schemas/business_object.yaml#L125) | `AggregateManager` 物化 + 刷新 | 定时/触发刷新 | 是（聚合表） | 单 `fact.table` + `measures[{field,aggregation}]` + `dimensions[{field,join_path}]`；measure 不能写表达式 |
+| `object_type: view` | [work_order_cost.yaml#L25-L74](../../meta/schemas/work_order_cost.yaml#L25-L74) | `SchemaGenerator` 生成手写 `view_definition` | 查询时展开 | 否 | 任意 SQL，含多跳 JOIN / 多源 / 过滤；但每加一个都要手写 |
+
+### 23.2 能力缺口矩阵
+
+| 场景 | `computed` | `analytical_model` | 手写 `view` | 是否有缺口 |
+|---|---|---|---|---|
+| 单服务内算父实体合计（如价格单总金额） | ✅ | 过重 | 过重 | 无 |
+| 跨请求 / 跨服务展示汇总 | ❌（需自行查 lines） | ✅ | ✅ | 无 |
+| **列表按汇总值排序 / 过滤 / 分页** | ❌ | ✅（物化表可直接 SQL） | ✅ | **无**（用 `analytical_model`） |
+| 多跳 JOIN（发票→收货→PO→工序） | ❌ | ❌ | ✅ | 无（手写） |
+| 多源带符号（发料−耗用−退料+调整） | ❌ | ❌ | ⚠️ 可写但易错 | 见 §21 `stream` |
+
+> 结论：**没有任何一行是「三套都不覆盖」**。`summary_view` 想解决的「父+明细+单列聚合」已由 `computed` 覆盖，DB 侧排序需求已由 `analytical_model` 覆盖。
+
+### 23.3 决策：不新增 `summary_view`
+
+1. **语义重叠**：`summary_view` 的声明形态（`parent` + `from` + `foreign_key` + `column` + `fn`）与 `computed:` 几乎同构，新增即制造第二套「父+明细聚合」语言。
+2. **平台级扩散风险**：`object_type` 是全局声明，一旦开放即对所有 BO 生效；委外手写视图时隐含成立的租户隔离、软删除、币种、权限、单层聚合，通用化后全都要显式兜住，任一条漏掉就是全系统静默错误源。
+3. **性能**：SQLite 的 view 查询时展开，`work_order_cost` 已 4 层子查询；通用化会鼓励视图数量增长，报表变慢。
+4. **DSL 滑坡**：一旦有人要求「加 `where`」「加 `CASE`」，就退化成配置里的 SQL。
+5. **现有设施够用**：见 23.2，五个场景无一落空。
+
+**替代路径**：
+
+| 需求 | 落地方式 |
+|---|---|
+| 单服务内合计 | `computed:`（现状） |
+| 列表排序 / 过滤 | `analytical_model` 物化聚合表 |
+| 多跳 / 多源汇总 | 手写 `view_definition`（如 `work_order_cost`），并在迁移 `verify()` 中断言关键片段 |
+| 数量净额（委外） | §21 `aggregate_projection` + `stream` |
+
+### 23.4 若未来仍要通用化，五条硬约束（缺一不可）
+
+1. **租户隔离**：生成的视图必须含 `tenant_id`，列表查询自动注入过滤。
+2. **软删除**：明细表有 `deleted_at` / `is_active` 时，聚合子查询必须排除。
+3. **币种**：金额汇总必须声明 `currency_group`，跨币种直接拒绝生成。
+4. **权限**：自动推导 `read`/`list` action 与权限码（现状靠手写声明）。
+5. **单层不嵌套**：禁止 `summary_view` 引用另一个 `summary_view`；聚合只能直接落在基表。
+
+### 23.5 重新评估的触发条件（同时满足才立项）
+
+- 出现 **≥5 个**「父 + 单明细 + 单列聚合」的视图，且手写 SQL 有明显重复；
+- 这些视图**全部**满足「单来源表、单列、单函数、单外键、单币种」；
+- 且 `analytical_model` 的物化延迟在业务上不可接受（需要强实时）。
+
+未同时满足前，按 23.3 的替代路径处理，不启动通用化。
+
+### 23.6 自动化程度缺口（2026-11-29 补充盘点）
+
+23.2 只证明了「能力覆盖」，未证明「使用成本可接受」。实际盘点：
+
+| 机制 | 全库使用数 | 用在何处 |
+|---|---|---|
+| `computed:` | **1 处** | `consignment_settlement` |
+| `analytical_model:` | 5 处 | 全部是元数据自身浏览（`business_object` / `domain` / `relationship` / `service_module` / `sub_domain`），无一个业务汇总 |
+| `object_type: view` | 16 处 | 手写 SQL（`work_order_cost` / `receipt` / `shipment` / `delivery_ledger` …） |
+
+结论：业务汇总 **16:1 靠手写**，声明式机制基本闲置。根因是链条五步只自动了第 3 步：
+
+| 步骤 | 现状承担者 |
+|---|---|
+| 1. 确定明细来源（表 + 外键 + 过滤） | 服务层手写 SQL |
+| 2. 查询明细 | 服务层手写 SQL |
+| 3. 聚合 | ✅ `computed_fields.apply_computed` |
+| 4. 结果映射到表头字段 | 服务层硬编码取键 |
+| 5. 写回 / 展示 | 服务层手写 |
+
+证据：[consignment_settlement_service.py#L239-L259](../../meta/services/consignment_settlement_service.py#L239-L259) —— 多表 JOIN 手写 SQL 查明细，`apply_computed` 仅省掉一行 `sum()`，随后又硬编码 `computed['total_qty']`。
+
+> 因此「每次新 BO 都要写统计」不是开发者偏好，是**用了只省 1 行、反而多一层间接**。
+
+### 23.7 「自然具备」的技术基础（已存在，零新增元数据）
+
+每个 BO 的 YAML 都有 `relations:` 段，且明细关系**已在子表侧声明**：
+
+```yaml
+# consignment_settlement_line.yaml#L150-L158
+relations:
+  - id: consignment_settlement_line_to_header
+    type: reference
+    target: consignment_settlement      # 父 BO
+    source_field: settlement_id         # 子表外键
+    target_field: id
+    cardinality: N:1
+```
+
+而父表 [consignment_settlement.yaml#L421-L437](../../meta/schemas/consignment_settlement.yaml#L421-L437) **只有 org / supplier 两个 reference，没有反向声明明细**。
+
+所以自动推导需要**加载期反向索引**：遍历全部 schema，建立 `target_bo → [(source_object, source_field, target_field, cardinality, type)]`。此索引为派生数据，不落库、不进 YAML。
+
+### 23.8 三处最小改造（让既有机制生效，不新增第 4 套语言）
+
+| # | 改造 | 落点 | 影响面 |
+|---|---|---|---|
+| 1 | `computed.from` 由字面量 `lines` 升级为**对象引用**（如 `from: consignment_settlement_line`），加载期解析为 `(child_table, source_field, target_field)` | `computed_fields._declared` + `declaration_schema` | 声明侧，向后兼容（`lines` 保留为「取第一个明细候选」的别名） |
+| 2 | **通用读路径自动套用**：BO 的 list/detail 返回时自动 `apply_computed`，结果放 `__computed`，服务层不再手写 | 通用 BO 读服务（`MetaRepository`/API list） | 全局读路径，需回归 |
+| 3 | **view 型 BO 生成聚合子查询**：`SchemaGenerator` 对 `computed` 声明生成 `LEFT JOIN (SELECT fk, SUM(col) … GROUP BY fk)` | `schema_generator.py` | 仅影响声明了 `computed` 的视图 |
+
+改造 1 必须先于 2/3；改造 3 可独立。
+
+### 23.9 明细判定规则（防误判，按优先级）
+
+| 优先级 | 判据 | 行为 |
+|---|---|---|
+| 1 | 子关系 `type` 为 `parent_child`（组合语义，显式） | 直接认定 |
+| 2 | 子对象名以 `_line` 结尾 且 `source_field == <父对象 id>_id` | 认定，记 warn「建议补 `parent_child`」 |
+| 3 | 仅 `target == 父BO` 的普通 `reference`（如 `party_archive` 引用 `party`） | **不认定**，须显式声明 |
+
+禁止把「任意引用父 BO 的表」当明细。当前 `consignment_settlement_line` 属优先级 2，可自动推导；若未来要严格，将其关系 `type` 改为 `parent_child` 即可升为优先级 1。
+
+### 23.10 fail-closed 与覆盖边界
+
+- **推导失败必须报错**：`COMPUTED_SOURCE_UNRESOLVED`，禁止静默返回 0（否则是新的静默错误源）。
+- **可自动**：父 + 单明细 + 单列 + **单表 AND 谓词过滤**（`=`、`!=`、`>`、`>=`、`<`、`<=`、`like`，无子查询、无 OR 嵌套、无 `CASE`）的 `sum/count/min/max/avg`。
+- **不可自动**（仍须手写）：多跳 JOIN、子查询 / OR 嵌套 / `CASE` / `COALESCE`、多源带符号、多币种换算。
+- **过滤字段必须落在明细上**：`filter.field` 不是明细列 → 加载期 `COMPUTED_SOURCE_UNRESOLVED`（fail-closed），不做静默忽略。
+- **自动结果只读**：`__computed` 仅用于展示/校验参考，**写库金额仍由服务层显式决定**，避免隐式落账。
+
+### 23.11 验收条件
+
+1. `computed.from` 指向对象 id 时，加载期能解析出唯一的 `child_table + source_field`；解析出多个候选则 fail-closed。
+2. 父 BO 的 detail 返回含 `__computed`，且数值与手写 SQL 一致（同一 fixture 下逐字段比对）。
+3. 引用父 BO 但非明细的表（如 `party_archive`）**不会**被误当明细。
+4. `computed` 声明指向不存在的对象/字段时，加载期拒绝注册（`declaration_consumers` 报错），不进入运行期。
+5. view 型 BO 生成的 SQL 含 `GROUP BY <source_field>`，且 `verify()` 断言关键片段存在。
+6. 未声明 `computed` 的 BO，读路径行为与改造前完全一致（零回归）。
+7. **过滤语义一致**：同一 fixture 下，带 `filter` 的 `__computed` 与手写 `WHERE` 聚合结果逐字段相等；view 生成的聚合子查询含 `WHERE <field> <op> <literal>`，且位于 `GROUP BY` 之前。
+8. **非法过滤 fail-closed**：`filter.op` 不在白名单、`filter.field` 不在明细上，加载期报 `COMPUTED_SOURCE_UNRESOLVED`，不进入运行期。
+
+### 23.12 分期
+
+| 项 | 期 | 理由 |
+|---|---|---|
+| 改造 1（`from` 关系引用 + 反向索引） | P3 | 需先有反向索引与判定规则 |
+| 改造 2（读路径自动套用） | P3 | 全局读路径，需全量回归 |
+| 改造 3（view 生成聚合子查询） | P3 | 可与 1 并行 |
+| 改造 4（`filter` 单表 AND 谓词，§23.13） | P3 | 依赖 1；读路径与 view 生成同批落地 |
+
+> 本期（委外 P1/P2）不依赖此改造：委外成本走 §9 手写视图，数量净额走 §21 `stream`。§23.6–23.13 仅为平台级提案，不与委外实现耦合。
+
+### 23.13 两层模型结论：语义层声明化，物理层代码化（2026-11-29 对标结论）
+
+**结论**：汇总能力不是「声明 vs 手写」二选一，而是**两层分工**——语义/汇总层声明化，物理/兼容视图层代码化。要求所有视图都用声明表达，会逼出一个小型 SQL 方言（UNION/CASE/子查询），维护成本高于收益；反过来全手写则重复劳动、口径漂移。
+
+| 层 | 承载什么 | 本平台落点 | 行业证据 |
+|---|---|---|---|
+| 语义 / 汇总层 | 业务口径：汇总哪个明细、聚合哪列、过滤哪些行 | `computed` 声明（`from` / `aggregate` / `source_field` / `filter`）+ `apply_computed*` + view 聚合子查询 | BC FlowField、NetSuite Saved Search 汇总列、SAP Analytical CDS `@Aggregation` |
+| 物理 / 兼容层 | 把异构事实（过滤投影、UNION 台账、写锚）拼成一个可查询对象 | `view_config` / `view_definition` / `write_anchor`，**保持 SQL/代码表达** | SAP CDS 投影与 UNION、Oracle VO、D365 AOT 视图 |
+
+**存量 view 型 BO 形态裁定**（25 个，按形态而非逐个迁移）：
+
+| 形态 | 占比 | 能否由 `computed` 替代 | 裁定 |
+|---|---|---|---|
+| 过滤投影（单表 + 条件裁剪行集） | 多数 | 不能（是行集裁剪，不是列聚合） | 保留 `view_config` |
+| UNION 台账（多源合并） | 少数 | 不能（声明语言不支持 UNION，也不该支持） | 保留 `view_definition` |
+| 写锚（`write_anchor`，承载写回映射） | 少数 | 不能（不是汇总） | 保留 |
+| 聚合视图（含 `SUM`） | 1（`work_order_cost`：3 个 SUM，其中 1 个需多跳 + 过滤） | **可**（单明细 + 单列；需过滤的那 1 个用 `filter`） | 不迁移，新对象优先用 `computed` |
+
+**不照搬清单**（明确不做，避免语言膨胀）：
+
+- 不做通用 `UNION` / `CASE` / `COALESCE` 声明 DSL；
+- 不做子查询、OR 嵌套、多跳 JOIN 的过滤语言；
+- 不做多币种换算、含税 / 折扣公式（属领域算法，留在服务层）；
+- 不批量迁移存量投影视图（迁移收益低于回归风险）。
+
+**定位**：`view_config` 是兼容面实现细节，不追求表达 UNION / 聚合；新对象的汇总口径一律先看 `computed` 能否表达，表达不了才写视图 SQL。
+
+**落地映射（本期已实现）**：
+
+| 落点 | 变更 |
+|---|---|
+| `meta/core/declaration_schema.py` | `computed.item` 白名单加 `filter`；新增 `computed.filter` 键集 `{field, op, value}` |
+| `meta/core/computed_fields.py` | `ComputedFilter` / `FILTER_OPS` / `resolve_computed_filters`（操作符白名单 + 字段落点校验）/ `filter_sql`（参数化与字面量两态）/ `apply_computed*` Python 侧过滤 |
+| `meta/api/bo_api.py` | `_attach_computed` 的 `fetch_rows(source, filters)` 把谓词下推为 `AND ...`，并补取过滤列 |
+| `meta/core/schema_generator.py` | 聚合子查询在 `GROUP BY` 前追加 `WHERE <filter>` |
+| `meta/core/declaration_consumers.py` | `computed.filter.field/op/value` 登记消费者，声明闸门可校验 |
+
+

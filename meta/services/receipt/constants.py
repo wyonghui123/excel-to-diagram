@@ -6,6 +6,8 @@
 """
 from decimal import Decimal
 
+from meta.core.receipt_tolerance import TOLERANCE_PARAM as _RECEIPT_TOLERANCE_PARAM
+
 
 #: 收货行读取列集（行号 / 来源 / 数量 / 拒收 / 追溯）
 _LINE_COLUMNS = (
@@ -89,7 +91,7 @@ COMPLETION_SOURCE_SHORT_CLOSE = 'short_close'
 
 REJECTION_DISPOSITIONS = ('return_to_supplier', 'concession', 'scrap', 'rework')
 
-TOLERANCE_PARAM = 'receipt_over_tolerance_percent'
+TOLERANCE_PARAM = _RECEIPT_TOLERANCE_PARAM  # 唯一真源: meta/core/receipt_tolerance.py
 
 #: [QUALITY 2026-11-22] 检验触发策略（§17.11.5）：inherit / force_on / force_off
 INSPECTION_MODE_PARAM = 'quality.inspection.mode'

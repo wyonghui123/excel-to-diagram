@@ -399,6 +399,108 @@ def test_tenant_unique_index_prepends_tenant_id():
     assert "tenant_id" not in normal_sql
 
 
+def test_generate_view_computed_aggregate_join():
+    """[§23.8 改造 3] view 型 BO 的 computed 生成 GROUP BY 聚合子查询。"""
+    from meta.core.models import registry, ViewConfig, ViewSource
+
+    child = MetaObject(
+        id="view_line_obj",
+        name="视图明细",
+        table_name="view_lines",
+        parent_object="view_obj",
+        fields=[
+            MetaField(id="id", name="ID", field_type=FieldType.INTEGER, db_column="id"),
+            MetaField(id="qty", name="数量", field_type=FieldType.FLOAT, db_column="qty"),
+        ],
+        relations=[
+            MetaRelation(
+                id="view_line_to_parent",
+                name="父",
+                relation_type=RelationType.REFERENCE,
+                target_object="view_obj",
+                source_field="view_obj_id",
+                target_field="id",
+                cardinality="N:1",
+            )
+        ],
+    )
+    parent = MetaObject(
+        id="view_obj",
+        name="视图对象",
+        table_name="view_v",
+        is_view=True,
+        view_config=ViewConfig(sources=[ViewSource(object="base_table", alias="b")]),
+        computed=[{
+            "field": "total_qty", "from": "view_line_obj",
+            "aggregate": "sum", "source_field": "qty",
+        }],
+        fields=[MetaField(id="id", name="ID", field_type=FieldType.INTEGER, db_column="id")],
+    )
+
+    generator = SchemaGenerator(dialect="sqlite")
+    try:
+        registry.register(child)
+        sql = generator._generate_create_view(parent)
+    finally:
+        registry.unregister(child.id)
+
+    assert "CREATE VIEW" in sql
+    assert "LEFT JOIN (SELECT view_obj_id AS ca_fk, SUM(qty) AS total_qty " \
+           "FROM view_lines GROUP BY view_obj_id) AS ca_0" in sql
+    assert "ON ca_0.ca_fk = b.id" in sql
+
+
+def test_generate_view_computed_aggregate_with_filter():
+    """[§23.13] 单表 AND 谓词进入聚合子查询的 WHERE（GROUP BY 之前）。"""
+    from meta.core.models import registry, ViewConfig, ViewSource
+
+    child = MetaObject(
+        id="view_line_obj",
+        name="视图明细",
+        table_name="view_lines",
+        parent_object="view_obj",
+        fields=[
+            MetaField(id="id", name="ID", field_type=FieldType.INTEGER, db_column="id"),
+            MetaField(id="qty", name="数量", field_type=FieldType.FLOAT, db_column="qty"),
+            MetaField(id="defect_type", name="缺陷类型",
+                      field_type=FieldType.STRING, db_column="defect_type"),
+        ],
+        relations=[
+            MetaRelation(
+                id="view_line_to_parent",
+                name="父",
+                relation_type=RelationType.REFERENCE,
+                target_object="view_obj",
+                source_field="view_obj_id",
+                target_field="id",
+                cardinality="N:1",
+            )
+        ],
+    )
+    parent = MetaObject(
+        id="view_obj",
+        name="视图对象",
+        table_name="view_v",
+        is_view=True,
+        view_config=ViewConfig(sources=[ViewSource(object="base_table", alias="b")]),
+        computed=[{
+            "field": "good_qty", "from": "view_line_obj",
+            "aggregate": "sum", "source_field": "qty",
+            "filter": [{"field": "defect_type", "op": "=", "value": "good"}],
+        }],
+        fields=[MetaField(id="id", name="ID", field_type=FieldType.INTEGER, db_column="id")],
+    )
+
+    generator = SchemaGenerator(dialect="sqlite")
+    try:
+        registry.register(child)
+        sql = generator._generate_create_view(parent)
+    finally:
+        registry.unregister(child.id)
+
+    assert "FROM view_lines WHERE defect_type = 'good' GROUP BY view_obj_id" in sql
+
+
 def run_all_tests():
     print("=" * 60)
     print("Schema 生成器测试")

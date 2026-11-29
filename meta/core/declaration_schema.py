@@ -145,7 +145,11 @@ KNOWN_KEYS: Dict[str, frozenset] = {
     }),
     # 计算字段项：[DP-04 2026-11-22] computed_fields.apply_computed
     'computed.item': frozenset({
-        "field", "from", "aggregate", "source_field", "scale",
+        "field", "from", "aggregate", "source_field", "scale", "filter",
+    }),
+    # 计算字段过滤项：[§23.13 2026-11-29] 单表 AND 谓词（computed_fields.filter_sql）
+    'computed.filter': frozenset({
+        "field", "op", "value",
     }),
     # 字段校验项：[DP-05 2026-11-22] record_validations.validate_record
     'validations.item': frozenset({
@@ -395,6 +399,14 @@ def validate_declaration(data: Any, source: str = '') -> List[DeclarationIssue]:
         issues.extend(validate_keys(
             'computed.item', item, source=source,
             prefix='computed[{0}]'.format(index)))
+        # [§23.13 2026-11-29] filter 支持单个映射或列表，逐项校验键集
+        raw_filter = item.get('filter') if isinstance(item, Mapping) else None
+        raw_filters = [raw_filter] if isinstance(raw_filter, Mapping) \
+            else _as_list(raw_filter)
+        for f_index, f_item in enumerate(raw_filters):
+            issues.extend(validate_keys(
+                'computed.filter', f_item, source=source,
+                prefix='computed[{0}].filter[{1}]'.format(index, f_index)))
 
     # [DP-05 2026-11-22] 字段校验声明
     for index, item in enumerate(_as_list(data.get('validations'))):

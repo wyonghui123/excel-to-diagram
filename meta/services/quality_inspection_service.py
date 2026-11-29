@@ -615,8 +615,13 @@ class QualityInspectionService:
         return result
 
     def create_from_receipt(self, receipt_id, user_id=None,
-                            lines: Optional[Sequence[Mapping]] = None) -> dict:
-        """收货单整体建检：按行构建幂等键，已存在即计 duplicates。"""
+                            lines: Optional[Sequence[Mapping]] = None,
+                            source_key_prefix: str = 'receipt_line') -> dict:
+        """收货单整体建检：按行构建幂等键，已存在即计 duplicates。
+
+        `source_key_prefix` 用于区分单据类型（spec SS27）：委外收货传
+        `subcontract_receipt_line`，普通收货沿用 `receipt_line`。
+        """
         rows = list(lines or [])
         if not rows:
             rows = self._receipt_rows(receipt_id)
@@ -631,7 +636,7 @@ class QualityInspectionService:
             if self._is_service_item(row.get('item_id')):
                 skipped.append(row.get('line_id'))
                 continue
-            source_key = 'receipt_line:{0}'.format(row.get('line_id'))
+            source_key = '{0}:{1}'.format(source_key_prefix, row.get('line_id'))
             if row.get('serial_id') not in (None, ''):
                 source_key += ':{0}'.format(row['serial_id'])
             exists = _row(self.conn,
@@ -745,7 +750,8 @@ class QualityInspectionService:
             self._lines_with_precision(inspection_id), disposition, note)
 
     def complete(self, inspection_id, disposition, note=None, user_id=None,
-                 case_service=None, case_no=None) -> dict:
+                 case_service=None, case_no=None,
+                 defect_type=None) -> dict:
         inspection = self._require_inspection(inspection_id)
         if inspection['status'] != 'in_progress':
             raise QualityError(
@@ -769,6 +775,10 @@ class QualityInspectionService:
                         'disposition_note': note, 'ended_at': now,
                         'active_scope_key': None})
 
+        # [SS30] 委外收货：有检验单时 UD 是 defect_type / rejection_disposition
+        # 的唯一终态写者，终态落库后单向回写收货行（幂等，二次回写报错）。
+        self._writeback_subcontract_quality(inspection, code, defect_type)
+
         case_id = None
         if result == 'fail' and case_service is not None:
             case_id = self._open_quality_case(
@@ -780,6 +790,29 @@ class QualityInspectionService:
             'disposition': code,
             'case_id': case_id,
         }
+
+    def _writeback_subcontract_quality(self, inspection, code, defect_type):
+        """委外收货检验终态 → 回写收货行（spec SS30 / R-OS-19）。
+
+        仅当来源单据行属于 `deliveries.doc_type='subcontract_receipt'` 时生效；
+        其余收货单（普通采购收货）不参与委外档位写回。
+        """
+        if inspection.get('source_doc_type') != 'receipt':
+            return
+        if not hasattr(self.conn, 'query'):
+            return
+        line_id = inspection.get('source_line_id')
+        if line_id in (None, ''):
+            return
+        row = _row(self.conn,
+                   'SELECT d.doc_type FROM delivery_lines dl '
+                   'JOIN deliveries d ON d.id = dl.delivery_id '
+                   'WHERE dl.id = ? LIMIT 1', (line_id,))
+        if not row or row[0] != 'subcontract_receipt':
+            return
+        from meta.services.subcontract_service import SubcontractService
+        SubcontractService(self.conn).apply_quality_decision(
+            inspection['id'], code, defect_type=defect_type)
 
     def _open_quality_case(self, inspection_id, inspection, note, user_id,
                            now, case_service, case_no=None) -> Optional[Any]:

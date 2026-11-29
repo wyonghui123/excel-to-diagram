@@ -14,6 +14,7 @@ MAX_USER_PAGE_SIZE = 500
 from meta.core.bo_framework import bo_framework, _error_to_message
 from meta.core.models import registry, resolve_write_anchor, generic_api_allows, generic_api_mode_of
 from meta.core.rule_provider import get_rule_provider
+from meta.core.work_order_commands import WORK_ORDER_COMMANDS
 from meta.services.auth_middleware import (
     login_required, get_current_user, require_permission,
     check_generic_read_permission)
@@ -509,6 +510,8 @@ def read_bo(object_type, obj_id):
         _attach_available_actions(data, object_type)
         # [K10e 2026-11-20] 通用阶段步进：对象 YAML 声明后注入 stage_info
         _attach_stage_info(data, object_type)
+        # [§23.8 改造 2] 声明式汇总：detail 注入只读 __computed
+        _attach_computed(object_type, [data])
         return ok(data)
     return error_response(result.message, status=404)
 
@@ -1023,6 +1026,59 @@ def _attach_list_markers(object_type, items):
         logger.warning('[bo_api] 列表行标记注入失败（不影响列表）: %s', exc)
 
 
+def _attach_computed(object_type, rows):
+    """[§23.8 改造 2] 声明式计算字段：list/detail 自动注入只读 `__computed`。
+
+    覆盖「父 + 单明细 + 单列 + 单表 AND 谓词」（§23.10/§23.13）；多跳 / 列不在
+    明细上不注入，由服务层保持原有手写逻辑（零回归）。
+    """
+    meta_obj = registry.get(object_type)
+    if meta_obj is None or not getattr(meta_obj, 'computed', None):
+        return
+    from meta.core.computed_fields import (
+        ComputedSourceUnresolved,
+        apply_computed_with_sources,
+        is_auto_eligible,
+        resolve_computed_sources,
+    )
+    try:
+        resolved = [item for item in resolve_computed_sources(meta_obj)
+                    if is_auto_eligible(item)]
+    except ComputedSourceUnresolved as exc:
+        logger.warning('[bo_api] computed 声明不可解析，跳过 %s: %s', object_type, exc)
+        return
+    if not resolved:
+        return
+    ds = _get_data_source()
+
+    for row in rows:
+        if not isinstance(row, dict) or row.get('id') is None:
+            continue
+        parent_id = row['id']
+
+        def fetch_rows(source, filters=()):
+            from meta.core.computed_fields import filter_sql
+            from meta.core.meta_repository import MetaRepository
+            where, params = filter_sql(filters)
+            columns = [str(source.source_field)] if source.source_field else []
+            for item in filters:
+                if item.field not in columns:
+                    columns.append(item.field)
+            condition = '{0} = ?'.format(source.source_field)
+            if where:
+                condition += ' AND ' + where
+            repo = MetaRepository(ds, source.object)
+            return repo.query(condition, [_parent_id] + params,
+                              columns=', '.join(columns) or '*')
+
+        try:
+            row['__computed'] = apply_computed_with_sources(
+                meta_obj, resolved, fetch_rows)
+        except Exception as exc:  # noqa: BLE001 - 展示字段失败不阻断读
+            logger.warning('[bo_api] computed 注入失败 %s/%s: %s',
+                           object_type, parent_id, exc)
+
+
 @bo_bp.route('/<object_type>/actions/evaluate', methods=['POST'])
 @login_required
 def evaluate_bo_actions(object_type):
@@ -1407,6 +1463,8 @@ def query_bo(object_type):
             _attach_inline_actions(object_type, raw_data)
             # [K10e 2026-11-20] 超期/挂起行标记（纯新增键）
             _attach_list_markers(object_type, raw_data)
+            # [§23.8 改造 2] 声明式汇总：list 注入只读 __computed
+            _attach_computed(object_type, raw_data)
             # 返回 { items: [], total: 20, filters: [] } 格式
             return ok({
                 'items': raw_data,
@@ -1426,6 +1484,8 @@ def query_bo(object_type):
                 _attach_inline_actions(object_type, result.data['items'])
                 # [K10e 2026-11-20] 超期/挂起行标记（纯新增键）
                 _attach_list_markers(object_type, result.data['items'])
+                # [§23.8 改造 2] 声明式汇总：list 注入只读 __computed
+                _attach_computed(object_type, result.data['items'])
             return ok(result.data, message=result.message)
     else:
         logger.error(f"[query_bo] Error: {result.message}")
@@ -2990,6 +3050,16 @@ def get_delivery_milestones(object_type, obj_id):
         return error_response(str(exc), status=422)
 
 
+def _with_command_endpoint(object_type, obj_id, transition_info, rule_id):
+    """工单状态迁移 → 专用命令接口（相对 /api/v1，唯一拼接点）。"""
+    command = (WORK_ORDER_COMMANDS.get(rule_id)
+               if object_type == 'work_order' else None)
+    if command:
+        transition_info['commandEndpoint'] = (
+            '/work-orders/%s%s' % (obj_id, command['endpoint']))
+    return transition_info
+
+
 @bo_bp.route('/<object_type>/<int:obj_id>/state_transitions', methods=['GET'])
 @login_required
 def get_state_transitions(object_type, obj_id):
@@ -3038,6 +3108,8 @@ def get_state_transitions(object_type, obj_id):
 
         if rule.condition:
             transition_info['condition'] = rule.condition
+
+        _with_command_endpoint(object_type, obj_id, transition_info, rule.id)
 
         if not transition_info['hidden']:
             state_transitions.append(transition_info)
@@ -3093,6 +3165,8 @@ def get_state_transitions_by_string_id(object_type, obj_id):
 
         if rule.condition:
             transition_info['condition'] = rule.condition
+
+        _with_command_endpoint(object_type, obj_id, transition_info, rule.id)
 
         if not transition_info['hidden']:
             state_transitions.append(transition_info)

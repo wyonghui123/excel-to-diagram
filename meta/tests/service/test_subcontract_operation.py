@@ -13,8 +13,9 @@ from meta.services.stock_segment_service import (
 )
 from meta.services.subcontract_service import SubcontractError, SubcontractService
 from meta.tests.shared.subcontract_fixtures import (
-    COMPONENT_ID, COMPONENT_ITEM_ID, OPERATION_ID, PLANT_LOCATION_ID, PO_ID,
-    SERVICE_ITEM_ID, SUPPLIER_ID, SUPPLIER_LOCATION_ID, build, seed_invoice_line,
+    COMPONENT_ID, COMPONENT_ITEM_ID, DEFINITION_OP_ID, OPERATION_ID,
+    PLANT_LOCATION_ID, PO_ID, SERVICE_ITEM_ID, SUPPLIER_ID,
+    SUPPLIER_LOCATION_ID, WORK_ORDER_ID, build, seed_invoice_line,
     seed_pricing, seed_task,
 )
 
@@ -158,9 +159,11 @@ def test_receive_scrap_posts_scrap_entry():
         svc = _service(ds)
         svc.issue_materials(OPERATION_ID, [{'component_id': COMPONENT_ID,
                                             'qty': 20}])
-        svc.receive_and_consume([{
-            'work_order_operation_id': OPERATION_ID, 'qty_received': 4,
-            'qty_rejected': 1, 'rejection_disposition': 'scrap'}])
+        svc.receive_and_consume([
+            {'work_order_operation_id': OPERATION_ID, 'qty_received': 3},
+            {'work_order_operation_id': OPERATION_ID, 'qty_received': 1,
+             'defect_type': 'process_defect', 'qty_rejected': 1,
+             'rejection_disposition': 'scrap'}])
 
         assert _balance(ds, SUPPLIER_LOCATION_ID, SEGMENT_SUPPLIER_CUSTODY,
                         SUPPLIER_ID) == pytest.approx(12)
@@ -270,6 +273,34 @@ def test_reverse_blocked_when_invoiced():
         conn.close()
 
 
+@pytest.mark.parametrize('invoice_kwargs', [
+    {'status': 'cancelled'},
+    {'status': 'reversed'},
+    {'status': 'posted', 'reversal_of_invoice_id': 1, 'direction': -1},
+])
+def test_reverse_unblocked_when_invoice_invalid(invoice_kwargs):
+    """R-OS-17：发票作废 / 已红冲 / 红冲单本身 → 收货行解锁可冲销。"""
+    conn, ds = build()
+    try:
+        svc = _service(ds)
+        svc.issue_materials(OPERATION_ID, [{'component_id': COMPONENT_ID,
+                                            'qty': 20}])
+        receipt = svc.receive_and_consume(
+            [{'work_order_operation_id': OPERATION_ID, 'qty_received': 4}])
+        seed_invoice_line(ds, receipt['lines'][0]['delivery_line_id'],
+                          **invoice_kwargs)
+        consume = _tx_by_code(ds, 'CONSUME')[0]
+
+        result = svc.reverse_transaction(consume['id'])
+
+        assert result['reversed']
+        assert _balance(ds, SUPPLIER_LOCATION_ID, SEGMENT_SUPPLIER_CUSTODY,
+                        SUPPLIER_ID) == pytest.approx(20)
+        assert _component(ds)['qty_consumed'] == pytest.approx(0)
+    finally:
+        conn.close()
+
+
 # ----------------------------------------------------------------------
 # PO 行取价快照
 # ----------------------------------------------------------------------
@@ -289,5 +320,93 @@ def test_create_po_line_snapshots_rate_price():
         assert line['status'] == 'open'
         assert line['subcontract_scope'] == 'operation'
         assert _operation(ds)['qty_subcontracted'] == pytest.approx(10)
+    finally:
+        conn.close()
+
+
+# ----------------------------------------------------------------------
+# GAP-01：工单下达外协快照（R-OS-01 / §6.1-1）
+# ----------------------------------------------------------------------
+def test_operation_snapshot_backfills_from_definition_operation():
+    conn, ds = build(snapshot_source=True)
+    try:
+        before = _operation(ds)
+        assert before['is_outside_processing'] == 0
+        assert not before['planned_subcontractor_party_id']
+
+        result = _service(ds).ensure_operation_snapshot(OPERATION_ID)
+
+        assert result['is_outside_processing'] == 1
+        assert result['planned_subcontractor_party_id'] == SUPPLIER_ID
+        assert result['changed'] == [
+            'is_outside_processing', 'planned_subcontractor_party_id']
+        after = _operation(ds)
+        assert after['is_outside_processing'] == 1
+        assert after['planned_subcontractor_party_id'] == SUPPLIER_ID
+    finally:
+        conn.close()
+
+
+def test_operation_snapshot_is_idempotent_and_keeps_existing_values():
+    conn, ds = build(snapshot_source=True)
+    try:
+        svc = _service(ds)
+        svc.ensure_operation_snapshot(OPERATION_ID)
+
+        again = svc.ensure_operation_snapshot(OPERATION_ID)
+        assert again['changed'] == []
+
+        # 快照为准：源后续变更不得覆盖已落地的工单工序值
+        ds.update('work_definition_operations', DEFINITION_OP_ID,
+                  {'default_subcontractor_party_id': 99999})
+        third = svc.ensure_operation_snapshot(OPERATION_ID)
+        assert third['planned_subcontractor_party_id'] == SUPPLIER_ID
+    finally:
+        conn.close()
+
+
+def test_create_po_line_backfills_snapshot_when_order_skipped_it():
+    conn, ds = build(snapshot_source=True, seed_po_line=False)
+    try:
+        result = _service(ds).create_po_line(
+            PO_ID, OPERATION_ID, SERVICE_ITEM_ID, qty=10, unit_price=5)
+
+        assert result['qty'] == pytest.approx(10)
+        operation = _operation(ds)
+        assert operation['is_outside_processing'] == 1
+        assert operation['planned_subcontractor_party_id'] == SUPPLIER_ID
+    finally:
+        conn.close()
+
+
+# ----------------------------------------------------------------------
+# R-OS-24：工单级委外事实净额（关单守卫判据）
+# ----------------------------------------------------------------------
+def test_work_order_custody_net_positive_when_material_left():
+    conn, ds = build()
+    try:
+        svc = _service(ds)
+        svc.issue_materials(OPERATION_ID, [{'component_id': COMPONENT_ID,
+                                            'qty': 20}])
+
+        assert svc.work_order_custody_net(WORK_ORDER_ID) == pytest.approx(20)
+    finally:
+        conn.close()
+
+
+def test_work_order_custody_net_zero_after_receive_and_return():
+    conn, ds = build()
+    try:
+        svc = _service(ds)
+        svc.issue_materials(OPERATION_ID, [{'component_id': COMPONENT_ID,
+                                            'qty': 20}])
+        # 单耗 2 × 收货 4 = 耗用 8，供应商处余 12
+        svc.receive_and_consume(
+            [{'work_order_operation_id': OPERATION_ID, 'qty_received': 4}])
+        assert svc.work_order_custody_net(WORK_ORDER_ID) == pytest.approx(12)
+
+        svc.return_materials(OPERATION_ID,
+                             [{'component_id': COMPONENT_ID, 'qty': 12}])
+        assert svc.work_order_custody_net(WORK_ORDER_ID) == pytest.approx(0)
     finally:
         conn.close()
