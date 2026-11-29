@@ -174,8 +174,10 @@ SOURCE_DEMAND_LINE = 'sales_order_line'
 SOURCE_DEMAND_PROJECT_TASK = 'project_task'
 #: MTS 手工备货：无上游单据，产出物料 + 计划数量由用户直接给定
 SOURCE_DEMAND_MANUAL = 'manual'
+#: 返工来源（R-OS-13）：source_demand_id 指向原工单，禁止订单 / 计划行引用
+SOURCE_DEMAND_REWORK = 'rework'
 SOURCE_DEMAND_TYPES = (SOURCE_DEMAND_SCHEDULE, SOURCE_DEMAND_LINE,
-                       SOURCE_DEMAND_PROJECT_TASK)
+                       SOURCE_DEMAND_PROJECT_TASK, SOURCE_DEMAND_REWORK)
 SOURCE_DEMAND_ALL = SOURCE_DEMAND_TYPES + (SOURCE_DEMAND_MANUAL,)
 
 STRUCTURE_USAGE_PRODUCTION = 'production'
@@ -529,6 +531,8 @@ class WorkOrderService:
 
         if demand_type == SOURCE_DEMAND_MANUAL:
             return self._prepare_manual(payload)
+        if demand_type == SOURCE_DEMAND_REWORK:
+            return self._prepare_rework(payload)
 
         demand_id = payload.get('source_demand_id')
         if _blank(demand_id):
@@ -640,6 +644,113 @@ class WorkOrderService:
             ITEM_COLUMN: item_id,
             PLANNED_QTY_COLUMN: qty_num,
         }
+
+    #: 返工链最大追溯深度（防脏数据死循环，超限按成环处理）
+    REWORK_CHAIN_LIMIT = 50
+
+    def _prepare_rework(self, payload: Dict[str, Any]) -> Dict[str, Any]:
+        """返工来源（R-OS-13）：指向原工单，禁订单 / 计划行引用，禁止自引用或成环。"""
+        for field, label in (('order_id', '来源订单'),
+                             ('order_line_id', '订单行'),
+                             ('schedule_id', '服务计划行')):
+            if not _blank(payload.get(field)):
+                raise WorkOrderError(
+                    '返工工单不能填写%s' % label,
+                    field_name=field, rule='ST_SOURCE_DEMAND_INVALID')
+        demand_id = payload.get('source_demand_id')
+        if _blank(demand_id):
+            raise WorkOrderError(
+                '返工工单必须指定原工单（source_demand_id）',
+                field_name='source_demand_id',
+                rule='ST_SOURCE_DEMAND_REQUIRED')
+        source = self._load_rework_source(demand_id)
+        self._assert_rework_acyclic(demand_id, payload.get('id'))
+
+        project_id = payload.get('project_id')
+        if _blank(project_id):
+            project_id = source.get('project_id')
+        task_id = payload.get(PROJECT_TASK_COLUMN)
+        if _blank(task_id):
+            task_id = source.get(PROJECT_TASK_COLUMN)
+        scope = self.validate_project_scope({
+            'project_id': project_id, PROJECT_TASK_COLUMN: task_id})
+
+        item_id = payload.get(ITEM_COLUMN)
+        if _blank(item_id):
+            item_id = source.get('item_id')
+        if _blank(item_id):
+            raise WorkOrderError('返工工单必须指定产出物料',
+                                 field_name=ITEM_COLUMN,
+                                 rule='ST_ITEM_REQUIRED')
+        qty = payload.get(PLANNED_QTY_COLUMN)
+        if _blank(qty):
+            qty = payload.get('qty')
+        if _blank(qty):
+            qty = source.get('planned_qty')
+        qty_num = _num(qty)
+        if qty_num is None or qty_num <= 0:
+            raise WorkOrderError('计划数量必须大于 0',
+                                 field_name=PLANNED_QTY_COLUMN,
+                                 rule='ST_QTY_INVALID')
+
+        customer_account_id = payload.get('customer_account_id')
+        if _blank(customer_account_id):
+            customer_account_id = source.get('customer_account_id')
+
+        return {
+            'demand_type': SOURCE_DEMAND_REWORK,
+            'demand_id': demand_id,
+            'order_id': None,
+            'order_line_id': None,
+            'customer_account_id': customer_account_id,
+            'project_id': scope.get('project_id'),
+            'project_task_id': scope.get(PROJECT_TASK_COLUMN),
+            'schedule_id': None,
+            ITEM_COLUMN: item_id,
+            PLANNED_QTY_COLUMN: qty_num,
+        }
+
+    def _load_rework_source(self, demand_id: Any) -> Dict[str, Any]:
+        row = self.ds.find_by_id('work_orders', demand_id)
+        if not row:
+            raise WorkOrderError(
+                '返工来源工单不存在',
+                field_name='source_demand_id',
+                rule='ST_SOURCE_DEMAND_INVALID',
+                details={'source_demand_id': demand_id})
+        return row
+
+    def _assert_rework_acyclic(self, demand_id: Any,
+                               self_id: Any = None) -> None:
+        """沿返工链向上追溯：自引用或成环抛 OS_REWORK_CYCLE。"""
+        if not _blank(self_id) and str(self_id) == str(demand_id):
+            raise WorkOrderError(
+                '返工工单不能指向自身',
+                field_name='source_demand_id', rule='OS_REWORK_CYCLE',
+                details={'source_demand_id': demand_id,
+                         'work_order_id': self_id})
+        visited = {str(demand_id)}
+        cursor = demand_id
+        for _ in range(self.REWORK_CHAIN_LIMIT):
+            row = self.ds.find_by_id('work_orders', cursor)
+            if not row or str(row.get('source_demand_type') or '') \
+                    != SOURCE_DEMAND_REWORK:
+                return
+            nxt = row.get('source_demand_id')
+            if _blank(nxt):
+                return
+            if str(nxt) in visited:
+                raise WorkOrderError(
+                    '返工来源链路成环',
+                    field_name='source_demand_id', rule='OS_REWORK_CYCLE',
+                    details={'source_demand_id': demand_id, 'cycle_at': nxt})
+            visited.add(str(nxt))
+            cursor = nxt
+        raise WorkOrderError(
+            '返工来源链路超过最大追溯深度',
+            field_name='source_demand_id', rule='OS_REWORK_CYCLE',
+            details={'source_demand_id': demand_id,
+                     'limit': self.REWORK_CHAIN_LIMIT})
 
     def _create_production(self, payload: Dict[str, Any]) -> Dict[str, Any]:
         """创建生产工单：需求追溯 + 可选组件展开；不匹配 SLA、不写 service_events。"""

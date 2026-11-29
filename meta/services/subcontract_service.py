@@ -62,6 +62,13 @@ EVENT_SCRAP = 'subcontract_scrap'
 EVENT_RETURN = 'subcontract_return'
 EVENT_ADJUST = 'subcontract_adjust'
 
+#: §19.3 返工责任方（R-OS-21）：决定是否计费与取价口径
+REWORK_SUPPLIER = 'supplier'
+REWORK_INTERNAL = 'internal'
+REWORK_CUSTOMER = 'customer'
+REWORK_RESPONSIBILITIES = (REWORK_SUPPLIER, REWORK_INTERNAL,
+                           REWORK_CUSTOMER)
+
 _EPS = 1e-6
 
 
@@ -165,7 +172,8 @@ class SubcontractService:
     def create_po_line(self, po_id: int, operation_id: int, item_id: int,
                        qty: Any = None, unit_price: Any = None,
                        uom_id: Any = None, transaction_date: Any = None,
-                       line_no: Any = None) -> Dict[str, Any]:
+                       line_no: Any = None,
+                       rework_responsibility: Any = None) -> Dict[str, Any]:
         # R-OS-01：先补齐快照，避免工单下达漏拷导致误报「工序未标记委外」
         self.ensure_operation_snapshot(operation_id)
         operation, work_order = self._operation(operation_id)
@@ -213,17 +221,46 @@ class SubcontractService:
             raise SubcontractError('OS_LINE_SCOPE_INVALID',
                                    '无法确定委外数量，请显式传入 qty')
 
+        is_rework = str(work_order.get('source_demand_type') or '') == 'rework'
+        responsibility = None
+        if is_rework:
+            responsibility = str(rework_responsibility or '').strip()
+            if responsibility not in REWORK_RESPONSIBILITIES:
+                raise SubcontractError(
+                    'OS_REWORK_RESPONSIBILITY_REQUIRED',
+                    '返工委外 PO 行必须指定责任方（supplier / internal / customer）',
+                    {'operation_id': operation_id,
+                     'allowed': list(REWORK_RESPONSIBILITIES)})
+
         price = _qty(unit_price)
         price_source = 'manual' if not _blank(unit_price) else None
         trace: Optional[Dict[str, Any]] = None
-        if _blank(unit_price):
+        if is_rework and responsibility == REWORK_SUPPLIER:
+            # R-OS-21：原供应商责任免费返工，单价固定 0（忽略手工价）
+            price = 0.0
+            price_source = 'manual'
+        elif _blank(unit_price):
             resolved = self.pricing.resolve(
                 supplier_id, item_id, 'good', on_date=transaction_date,
-                is_rework=str(work_order.get('source_demand_type') or '') == 'rework')
-            if resolved.get('matched'):
+                is_rework=is_rework)
+            matched = bool(resolved.get('matched'))
+            # §19.3：我方责任返工缺档时回落正常加工费；客户责任不回落
+            if not matched and is_rework \
+                    and responsibility == REWORK_INTERNAL:
+                resolved = self.pricing.resolve(
+                    supplier_id, item_id, 'good', on_date=transaction_date,
+                    is_rework=False)
+                matched = bool(resolved.get('matched'))
+            if matched:
                 price = _qty(resolved.get('unit_price'))
                 price_source = 'rate_table'
                 trace = resolved
+            elif is_rework:
+                raise SubcontractError(
+                    'OS_PRICE_MISSING',
+                    '返工责任非供应商时缺少有效加工费（返工价目表未命中）',
+                    {'operation_id': operation_id,
+                     'rework_responsibility': responsibility})
         if price_source is None:
             price_source = 'manual'
 
@@ -243,6 +280,7 @@ class SubcontractService:
             'component_issue_required': 0,
             'subcontract_scope': 'operation',
             'work_order_operation_id': operation_id,
+            'rework_responsibility': responsibility,
             'price_source': price_source,
             'price_trace': json.dumps(trace, ensure_ascii=False)
             if trace else None,

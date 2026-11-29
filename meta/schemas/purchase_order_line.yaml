@@ -677,6 +677,40 @@ fields:
     ui:
       widget: input
 
+  # [工序委外 P3] 返工责任方（spec-outsourcing-operation-2026-11-28 §19.3 / R-OS-21）
+  - id: rework_responsibility
+    name: 返工责任方
+    type: string
+    db_column: rework_responsibility
+    nullable: true
+    max_length: 20
+    description: 返工委外责任归属（仅返工工单的 subcontract 行可填）：supplier 原供应商免费返工 / internal 我方责任 / customer 客户责任；缺失由服务层拒绝（R-OS-21）
+    enum_values:
+      - value: supplier
+        label: 供应商责任
+        color: danger
+      - value: internal
+        label: 我方责任
+        color: warning
+      - value: customer
+        label: 客户责任
+        color: info
+    value_help:
+      source:
+        type: enum
+        enum_type_id: rework_responsibility
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 返工责任归属（决定加工费是否计费与取价口径）
+    ui:
+      widget: select
+
   - id: asset_category_code
     name: 资产类别
     type: string

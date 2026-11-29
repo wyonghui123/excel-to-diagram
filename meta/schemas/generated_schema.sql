@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-11-29 08:54:01.970708
+-- 生成时间: 2026-11-29 13:11:09.733882
 
 -- 地址: 结构化地址库（支持对象）：国家 / 省 / 市 / 区 / 街道 / 门牌 / 邮编分列 + 格式化全文；只被引用，不承载用途 / 角色
 CREATE TABLE IF NOT EXISTS addresses (
@@ -4363,6 +4363,7 @@ CREATE TABLE IF NOT EXISTS purchase_order_lines (
     component_issue_required INTEGER NOT NULL DEFAULT 0,
     subcontract_scope VARCHAR(20) CHECK (subcontract_scope IN ('whole_order', 'operation')),
     work_order_operation_id INTEGER,
+    rework_responsibility VARCHAR(20) CHECK (rework_responsibility IN ('supplier', 'internal', 'customer')),
     asset_category_code VARCHAR(20),
     capitalization_flag INTEGER,
     capitalization_date DATETIME,
