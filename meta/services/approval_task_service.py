@@ -86,7 +86,9 @@ class ApprovalTaskService:
             policy_snapshot or {}, stage_no,
             {'data_source': self._ds, 'task_type': _task_type_of(policy_snapshot),
              'object_type': object_type, 'record_id': record_id,
-             'initiator': actor or 'system', 'policy_snapshot': policy_snapshot,
+             'initiator': actor or 'system', 'created_by': actor or 'system',
+             'app_id': meta.get('app_id'),
+             'policy_snapshot': policy_snapshot,
              'approver_selection': approver_selection})
         candidates = stage['candidates']
         notify = stage['notify']
@@ -129,6 +131,9 @@ class ApprovalTaskService:
                  **({'quorum_required': quorum_required}
                     if quorum_required else {}),
                  **({'notify_candidates': notify} if notify else {}),
+                 # [CAP-26 F-1] 委托换处理人明细（from → to，含 delegation_id）
+                 **({'delegation': stage['delegation']}
+                    if stage.get('delegation') else {}),
                  # [M5-2] 取人解释：为什么是这批人 / 为什么空池
                  'assign_source': stage['source'],
                  'assign_explain': stage['explain'],
@@ -154,6 +159,11 @@ class ApprovalTaskService:
         # [M4-1] 参与流水与候选池双写（同一事务由调用方迁移/提交保证；表缺失跳过）
         _seed_participations(self._ds, task_id, candidates, actor or 'system',
                              notify=notify)
+        # [CAP-26 F-1] 委托生效写工作日志（非状态迁移，不伪造 TASK_EVENT）
+        if stage.get('delegation'):
+            from meta.core.task_delegation import log_delegation
+            log_delegation(self._ds, task_id, stage['delegation'],
+                           actor=actor or 'system')
         # [M4-4] 按任务快照开 SLA 单（表缺失 / 无 sla_hours 跳过；不阻断建任务）
         if sla_cfg:
             _open_sla(self._ds, task_id, created_dt)

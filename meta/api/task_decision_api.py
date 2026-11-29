@@ -17,6 +17,7 @@
 """
 from __future__ import annotations
 
+import json
 import logging
 from typing import Any, Dict, Optional, Tuple
 
@@ -29,6 +30,7 @@ from meta.core.decision_effect import (
     DecisionEffectError, EffectNotAppliedError,
 )
 from meta.core.permission_gate import user_has_permission
+from meta.core.task_delegation import active_delegators_for
 from meta.services.auth_middleware import get_current_user, is_admin, login_required
 from meta.services.task_participation import (   # [M4-2 2026-11-15] 参与归并薄层
     ParticipationConflictError, ParticipationNotFoundError,
@@ -80,6 +82,36 @@ def _platform_ds():
     return get_data_source("sqlite", database=get_meta_db_path())
 
 
+def _delegated_reviewer_permission(data_source, task_id: str, actor: str) -> bool:
+    """[CAP-26 F-1] 委托准入：受托人可代表「在途任务的候选审批人」决策。
+
+    仅当委托人与任务当前候选池有交集时成立（避免跨任务越权）；
+    委托表缺失 / 任务读不到 → False（fail-closed）。
+    """
+    if not actor:
+        return False
+    try:
+        rows = data_source.query(
+            'SELECT app_id, type, doc_ref_type, created_by, executor_candidates '
+            'FROM tasks WHERE id = ?', [str(task_id)])
+    except Exception:  # noqa: BLE001 - 读不到任务按无委托处理
+        return False
+    if not rows:
+        return False
+    task = dict(rows[0])
+    try:
+        candidates = set(json.loads(task.get('executor_candidates') or '[]'))
+    except (TypeError, ValueError):
+        candidates = set()
+    if not candidates:
+        return False
+    try:
+        delegators = active_delegators_for(data_source, actor, task)
+    except Exception:  # noqa: BLE001 - 委托表不可读按无委托处理
+        return False
+    return bool(candidates & set(delegators))
+
+
 def submit_decision(
     data_source,
     task_id: str,
@@ -103,15 +135,18 @@ def submit_decision(
     decision = (body.get('decision') or '').strip()
     comment = body.get('comment') or ''
     allow_rework = bool(body.get('allow_rework', False))
+    actor = _actor(user)
+    permission = _reviewer_permission(user, _task_object_type(data_source, task_id))
+    if not permission:
+        permission = _delegated_reviewer_permission(data_source, task_id, actor)
 
     try:
         outcome = decide_with_participation(
             data_source, str(task_id),
             decision=decision,
             comment=comment,
-            actor=_actor(user),
-            reviewer_permission=_reviewer_permission(
-                user, _task_object_type(data_source, task_id)),
+            actor=actor,
+            reviewer_permission=permission,
             allow_rework=allow_rework,
             admin=is_admin(user),
         )

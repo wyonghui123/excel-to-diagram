@@ -16,6 +16,7 @@ from typing import Any, Dict, List, Optional
 
 from meta.core import task_assignee_resolver as resolver
 from meta.core.tenant_sql_guard import apply_tenant_scope
+from meta.core.task_delegation import expand_delegates, log_delegation
 from meta.core.task_participation import (
     NOTIFY_ROLE,
     VOTING_ROLES,
@@ -178,6 +179,21 @@ def resolve_stage(snapshot: Dict[str, Any], stage: int,
             reason = result.reason
         source = result.source or source
     notify = [name for name in notify if name not in voting]
+    # [CAP-26 F-1] 审批委托：候选审批人替换为有效受托人（只展开一层）
+    delegation: List[Dict[str, Any]] = []
+    data_source = ctx.get('data_source')
+    if voting and data_source is not None and ctx.get('delegation_expand', True):
+        voting, delegation = expand_delegates(
+            data_source, voting,
+            {'app_id': ctx.get('app_id'),
+             'type': ctx.get('task_type') or 'approval',
+             'doc_ref_type': ctx.get('object_type'),
+             'created_by': ctx.get('created_by') or ctx.get('initiator')},
+            now=ctx.get('now'))
+        if delegation:
+            replaced = {item['from'] for item in delegation}
+            notify = [name for name in notify if name not in replaced]
+        notify = [name for name in notify if name not in voting]
     if not steps:
         reason = resolver.REASON_NO_MEMBER
     return {
@@ -187,6 +203,7 @@ def resolve_stage(snapshot: Dict[str, Any], stage: int,
         'explain': explain,
         'reason': reason,
         'source': source,
+        'delegation': delegation,
     }
 
 
@@ -256,6 +273,8 @@ def _stage_context(data_source, task: Dict[str, Any], snapshot: Dict[str, Any],
         'object_type': task.get('doc_ref_type'),
         'record_id': _int(task.get('doc_ref_id'), 0),
         'initiator': task.get('created_by') or actor,
+        'created_by': task.get('created_by') or actor,
+        'app_id': task.get('app_id'),
         'policy_snapshot': snapshot,
     }
 
@@ -301,6 +320,11 @@ def _advance_once(data_source, task: Dict[str, Any], *,
         config['assign_reason'] = resolution['reason']
     else:
         config.pop('assign_reason', None)
+    # [CAP-26 F-1] 本阶段委托生效明细（换处理人留痕；无委托则清掉旧值）
+    if resolution.get('delegation'):
+        config['delegation'] = resolution['delegation']
+    else:
+        config.pop('delegation', None)
     config['stage'] = target
 
     candidates = resolution['candidates']
@@ -360,6 +384,9 @@ def _advance_once(data_source, task: Dict[str, Any], *,
             logger.warning('[TaskStage] 新阶段 SLA 开单失败：%s', task_id,
                            exc_info=True)
 
+    if resolution.get('delegation'):
+        log_delegation(data_source, task_id, resolution['delegation'], actor=actor)
+
     return {
         'status': 'stage_advanced',
         'task_id': task_id,
@@ -370,6 +397,7 @@ def _advance_once(data_source, task: Dict[str, Any], *,
         'notify': resolution['notify'],
         'assign_explain': resolution['explain'],
         'assign_reason': resolution['reason'],
+        'delegation': resolution.get('delegation') or [],
     }
 
 

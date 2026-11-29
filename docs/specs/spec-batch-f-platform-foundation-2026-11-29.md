@@ -170,11 +170,22 @@ def reopen_period(ds, period, *, org_id=0, actor='', reason='') -> dict
 
 ### 3.2 改造（两期，互相独立）
 
-**F-1 委托接线（零 DDL，先做）**
+**F-1 委托接线（零 DDL，先做）— 已实现 2026-11-29**
 
-- `DocumentApprovalResolver.resolve` 返回的审批人集合，叠加 `active_delegators_for(ds, actor, task)`；解析顺序：显式指定 > 角色/策略 > 委托链（只展开一层，不递归）。
-- 委托存在但被委托人已离职/停用 → 回落到原审批人并写 WARNING（不 fail-open 到无人审批）。
-- 审批决策权限校验（`task_decision_api` 侧）同步接受「被委托人」，依据 `is_delegate_for`。
+- 挂接点落在 **`task_stage.resolve_stage`**（审批建单与阶段推进的唯一取人出口），
+  而非 `DocumentApprovalResolver.resolve`：后者只输出 `steps` 声明（角色/用户码），
+  真正的「审批人集合」在 `resolve_stage` 才解析成用户名。
+  - 新增 `task_delegation.active_delegations_for(ds, delegator, task)`（按委托人反查）
+    与 `expand_delegates(ds, candidates, task)`（换处理人 + 返回变更明细）。
+  - 解析顺序：显式指定（`approver_selection`）> 角色/策略 > 委托（只展开一层，不递归）。
+  - 委托生效时：候选池替换为受托人，`executor_config.delegation` 记录
+    `[{from, to, delegation_id}]`，并写工作日志（`record_worklog`，不伪造 `TASK_EVENT`）。
+- 委托存在但被委托人已离职/停用 → 回落到原审批人并 WARNING（不 fail-open 到无人审批）。
+- 审批决策权限校验（`task_decision_api` 侧）同步接受「被委托人」：
+  `_delegated_reviewer_permission` 以 `active_delegators_for` ∩ 当前候选池判定
+  （在途旧任务仍可 on_behalf_of 代投；新任务受托人已是候选人）。
+- 四眼约束前移：受托人 = 提交人时委托不生效（回落原审批人 + WARNING），
+  避免建出一张「唯一候选人无法决策」的死单。
 
 **F-2 超时升级（需小迁移）**
 
@@ -191,9 +202,12 @@ def reopen_period(ds, period, *, org_id=0, actor='', reason='') -> dict
 
 ### 3.4 验收
 
-- `test_document_approval_delegation.py`：有委托 → 被委托人可见可批 / 委托过期 → 原审批人 / 离职 → 回落 + WARNING / 撤回权限不变。
-- `test_approval_escalation.py`：未开启 → 无变化 / 开启且超时 → 生成 `escalated` 事件且处理人变更 / 已审批不升级。
-- 回归：`test_document_approval.py`、采购合同 / 销售合同 / 报价守卫测试。
+- `test_document_approval_delegation.py`（6 例，已通过）：有效委托换人 + 留痕 / 过期 /
+  范围不匹配 / 受托人停用回落 + WARNING / 受托人=提交人（四眼）回落 / 只展开一层。
+- `test_approval_escalation.py`（F-2 待做）：未开启 → 无变化 / 开启且超时 → 生成 `escalated` 事件且处理人变更 / 已审批不升级。
+- 回归（2026-11-29 实测 51 passed）：`test_document_approval.py`、`test_task_stage_advance.py`、
+  `test_task_participation.py`、`test_task_action_type.py`、`test_task_delegation.py`、
+  `test_task_decision_reconcile.py`、`test_task_decision_api.py`。
 
 ---
 
@@ -261,7 +275,7 @@ def list_by_object(ds, *, object_type, object_id, kinds=None,
 
 | 顺序 | 单元 | 理由 | 单元门禁 |
 |---|---|---|---|
-| 1 | U-F1 CAP-26 F-1 委托接线 | 零 DDL、风险最低、独立价值（审批到达率） | `test.py --file` 新测试 + 审批回归 |
+| 1 | U-F1 CAP-26 F-1 委托接线 | 零 DDL、风险最低、独立价值（审批到达率） | ✅ 2026-11-29 完成：新测试 6 例 + 回归 51 passed |
 | 2 | U-F2 CAP-27 留言与活动 | 独立于财务，可并行前端 | 新测试 + 时间线回归 |
 | 3 | U-F3 CAP-25 期间门禁 | 依赖 P2/P4，是 CAP-24 的前置 | 新测试 + 发票/结算回归 |
 | 4 | U-F4 CAP-24 事件与分录 | 最重，依赖 P1/P3 + CAP-25 | 新测试 + golden 比对 + 发票回归 |
