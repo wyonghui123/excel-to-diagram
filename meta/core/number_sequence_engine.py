@@ -141,6 +141,23 @@ class NumberSequenceEngine:
         self._check_exhaust(seq_value, info['padding'], on_exhaust)
         return self._parser.resolve(tokens, values, seq_value)
 
+    def allocate_in_transaction(self, config: Dict[str, Any],
+                               field_values: Optional[Dict[str, Any]] = None,
+                               date_values: Optional[Dict[str, Any]] = None) -> str:
+        """在调用方事务内取号（gapless）：不自建事务、不提交。
+
+        仅供明确要求「取号随调用方事务一起回滚」的场景（库存单据 ADJ / CNT）。
+        常规调用方必须用 ``allocate()``：独立短事务 + 立即提交 + 允许空号。
+        本方法不提供跨进程原子性，并发保证依赖调用方事务的隔离级别。
+        """
+        tokens, values, sequence_key, info = self._prepare(
+            config, field_values, date_values
+        )
+        seq_value = self._next_value(sequence_key, self._start_value(config))
+        self._check_exhaust(seq_value, info['padding'],
+                            config.get('on_exhaust') or 'error')
+        return self._parser.resolve(tokens, values, seq_value)
+
     def peek(self, config: Dict[str, Any],
              field_values: Optional[Dict[str, Any]] = None,
              date_values: Optional[Dict[str, Any]] = None) -> str:
@@ -249,29 +266,33 @@ class NumberSequenceEngine:
         不用 RETURNING（仓库零处使用，避免 SQLite >= 3.35 依赖）；
         BEGIN IMMEDIATE 由 DataSource.transaction() → begin_transaction() 提供。
         """
-        start_baseline = start_value - 1
         with self._ds.transaction():
-            self._ds.execute(
-                'INSERT OR IGNORE INTO %s (sequence_name, current_value) '
-                'VALUES (?, ?)' % _SEQUENCES_TABLE,
-                (sequence_key, start_baseline),
-            )
-            # 历史行可能低于 start_value（如手工改过起始值）—— 抬到基线
-            self._ds.execute(
-                'UPDATE %s SET current_value = ? '
-                'WHERE sequence_name = ? AND current_value < ?' % _SEQUENCES_TABLE,
-                (start_baseline, sequence_key, start_baseline),
-            )
-            self._ds.execute(
-                'UPDATE %s SET current_value = current_value + 1 '
-                'WHERE sequence_name = ?' % _SEQUENCES_TABLE,
-                (sequence_key,),
-            )
-            row = self._ds.execute(
-                'SELECT current_value FROM %s WHERE sequence_name = ?'
-                % _SEQUENCES_TABLE,
-                (sequence_key,),
-            ).fetchone()
+            return self._next_value(sequence_key, start_value)
+
+    def _next_value(self, sequence_key: str, start_value: int) -> int:
+        """在当前事务内自增并读回（不自建事务、不提交）。"""
+        start_baseline = start_value - 1
+        self._ds.execute(
+            'INSERT OR IGNORE INTO %s (sequence_name, current_value) '
+            'VALUES (?, ?)' % _SEQUENCES_TABLE,
+            (sequence_key, start_baseline),
+        )
+        # 历史行可能低于 start_value（如手工改过起始值）—— 抬到基线
+        self._ds.execute(
+            'UPDATE %s SET current_value = ? '
+            'WHERE sequence_name = ? AND current_value < ?' % _SEQUENCES_TABLE,
+            (start_baseline, sequence_key, start_baseline),
+        )
+        self._ds.execute(
+            'UPDATE %s SET current_value = current_value + 1 '
+            'WHERE sequence_name = ?' % _SEQUENCES_TABLE,
+            (sequence_key,),
+        )
+        row = self._ds.execute(
+            'SELECT current_value FROM %s WHERE sequence_name = ?'
+            % _SEQUENCES_TABLE,
+            (sequence_key,),
+        ).fetchone()
 
         if row is None:  # pragma: no cover - INSERT OR IGNORE 后不应发生
             raise NumberSequenceError('编号状态行写入失败：%s' % sequence_key)

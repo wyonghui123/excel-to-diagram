@@ -32,7 +32,12 @@ def _read_numbering(object_type):
 
 
 def get_numbering_map():
-    """返回 {object_type: numbering}，仅收录声明了取号规则的对象。"""
+    """返回 {object_type: numbering}，仅收录声明了取号规则的对象。
+
+    辅助索引，不构成第二真源（§11.1 / §13 T6）：运行时一律以
+    ``resolve_document_numbering(object_type)`` 为准；本函数只读 legacy
+    顶层 ``numbering``，不感知 ``document.numbering``。禁止新增调用方。
+    """
     from meta.core.models import registry
 
     result = {}
@@ -107,9 +112,11 @@ class DocumentNumberService:
         self._ds = data_source
 
     def allocate_for(self, object_type, payload, *, required=False):
-        """返回分配到的编号；已带号 / 未挂序列时返回 None。
+        """返回分配到的编号；已带号时返回 None。
 
-        required=True 时，序列缺失或分配失败抛 DocumentNumberError。
+        未声明取号规则的对象一律抛 DocumentNumberError（``required`` 不生效）；
+        ``required`` 只控制「已声明但缺日期 / 未绑定序列 / 序列不存在 /
+        分配失败」是否抛错（False 时返回 None）。
         """
         config = resolve_document_numbering(object_type)
         if config is None:

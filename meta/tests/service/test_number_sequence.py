@@ -339,3 +339,91 @@ class TestPhysicalTables:
             'PRAGMA table_info(_sequences)').fetchall()]
         assert 'sequence_name' in cols
         assert 'current_value' in cols
+
+
+# ────────────────────────────────────────
+# T15 调用方事务内取号（gapless）
+# ────────────────────────────────────────
+class TestAllocateInTransaction:
+    def test_rollback_returns_number_to_pool(self, seq_ds):
+        eng = _engine(seq_ds)
+        cfg = _config(code='GAP_SEQ', pattern='GAP-{SEQ:4}')
+        with pytest.raises(RuntimeError):
+            with seq_ds.transaction():
+                eng.allocate_in_transaction(cfg)
+                raise RuntimeError('boom')
+        with seq_ds.transaction():
+            assert eng.allocate_in_transaction(cfg) == 'GAP-0001'
+
+    def test_commit_persists(self, seq_ds):
+        eng = _engine(seq_ds)
+        cfg = _config(code='GAP_SEQ', pattern='GAP-{SEQ:4}')
+        with seq_ds.transaction():
+            assert eng.allocate_in_transaction(cfg) == 'GAP-0001'
+        with seq_ds.transaction():
+            assert eng.allocate_in_transaction(cfg) == 'GAP-0002'
+
+    def test_tenant_isolation(self, seq_ds):
+        from meta.core.tenant_context import tenant_scope
+        eng = _engine(seq_ds)
+        cfg = _config(code='TEN_SEQ', pattern='TEN-{SEQ:4}')
+        with seq_ds.transaction():
+            assert eng.allocate_in_transaction(cfg) == 'TEN-0001'
+        with tenant_scope(2):
+            with seq_ds.transaction():
+                assert eng.allocate_in_transaction(cfg) == 'TEN-0001'
+        with seq_ds.transaction():
+            assert eng.allocate_in_transaction(cfg) == 'TEN-0002'
+
+
+# ────────────────────────────────────────
+# T16 库存单据取号适配（gapless + 租户键）
+# ────────────────────────────────────────
+class TestInventorySequenceAdapter:
+    _PATTERN = 'ADJ-{DATE:yyyymm}-{SEQ:6}'
+
+    def test_default_pattern_and_increment(self, seq_ds):
+        from meta.services.inventory_document_sequence import next_document_no
+        with seq_ds.transaction():
+            first = next_document_no(
+                seq_ds, 'ADJ', date(2026, 11, 5), self._PATTERN)
+            second = next_document_no(
+                seq_ds, 'ADJ', date(2026, 11, 6), self._PATTERN)
+        assert first == 'ADJ-202611-000001'
+        assert second == 'ADJ-202611-000002'
+
+    def test_rollback_with_caller(self, seq_ds):
+        from meta.services.inventory_document_sequence import next_document_no
+        with pytest.raises(RuntimeError):
+            with seq_ds.transaction():
+                next_document_no(
+                    seq_ds, 'ADJ', date(2026, 11, 5), self._PATTERN)
+                raise RuntimeError('boom')
+        with seq_ds.transaction():
+            assert next_document_no(
+                seq_ds, 'ADJ', date(2026, 11, 5), self._PATTERN
+            ) == 'ADJ-202611-000001'
+
+    def test_tenant_prefix_isolated(self, seq_ds):
+        from meta.core.tenant_context import tenant_scope
+        from meta.services.inventory_document_sequence import next_document_no
+        with seq_ds.transaction():
+            assert next_document_no(
+                seq_ds, 'ADJ', date(2026, 11, 5), self._PATTERN
+            ) == 'ADJ-202611-000001'
+        with tenant_scope(2):
+            with seq_ds.transaction():
+                assert next_document_no(
+                    seq_ds, 'ADJ', date(2026, 11, 5), self._PATTERN
+                ) == 'ADJ-202611-000001'
+        with seq_ds.transaction():
+            assert next_document_no(
+                seq_ds, 'ADJ', date(2026, 11, 5), self._PATTERN
+            ) == 'ADJ-202611-000002'
+
+    def test_missing_config_raises(self, seq_ds):
+        from meta.services.inventory_document_sequence import next_document_no
+        from meta.services.inventory_guard_service import InventoryError
+        with pytest.raises(InventoryError) as exc:
+            next_document_no(seq_ds, 'NOPE', date(2026, 11, 5))
+        assert exc.value.code == 'INV_SEQUENCE_MISSING'

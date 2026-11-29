@@ -47,6 +47,12 @@
 
 - `--capabilities`：能力维度单层承运校验（R24 受控枚举 / R28 跨层重复声明）
 
+- `--numbering`：取号声明单源校验（§11.1）
+  - `document.numbering` 仅在 `document.number_field` 非空时被解析，
+    否则声明静默失效
+  - 顶层 `numbering:` 与 `document.numbering` 不得重复声明同一键；
+    存量双写登记在 `NUMBERING_OVERLAP_BASELINE`（只减不增）
+
 退出码：0 = 全部通过；1 = 存在违规（供 CI / 发布门禁使用）。
 
 用法：
@@ -56,6 +62,7 @@
     python meta/tools/lint_metamodel.py --doc-flow
     python meta/tools/lint_metamodel.py --field-policies
     python meta/tools/lint_metamodel.py --capabilities
+    python meta/tools/lint_metamodel.py --numbering
     python meta/tools/lint_metamodel.py --all
 """
 
@@ -1518,6 +1525,59 @@ def lint_business_keys(docs=None):
     return violations, scanned
 
 
+# [2026-11-29 §13 T5] 取号声明单源：同一对象两处声明不得重复键。
+NUMBERING_DECL_KEYS = frozenset({
+    "enabled", "code", "name", "pattern", "no_field", "date_field",
+    "type_table", "scope_bo", "scope_fields", "fallback_sequence_code",
+})
+#: 存量双写豁免（只减不增）：迁移到 document.numbering 后须同步缩小。
+#: 值为该文件当前允许的重叠键；新增重叠键仍会报错。
+NUMBERING_OVERLAP_BASELINE = {
+    "consignment_consumption.yaml": {"scope_bo", "fallback_sequence_code"},
+    "consignment_settlement.yaml": {"scope_bo", "fallback_sequence_code"},
+    "customer_consignment_consumption.yaml": {"scope_bo", "fallback_sequence_code"},
+    "transfer_shipment.yaml": {"scope_bo", "fallback_sequence_code"},
+}
+
+
+def lint_numbering(docs=None):
+    """取号声明单源 lint（§11.1 / §13 T5）。
+
+    - `document.numbering` 仅在 `document.number_field` 非空时被解析，
+      否则声明静默失效 → 报错。
+    - 顶层 `numbering:` 与 `document.numbering` 不得重复声明同一键；
+      存量双写在 `NUMBERING_OVERLAP_BASELINE` 内豁免，新增重叠键仍报错。
+    """
+    violations = []
+    scanned = 0
+    for label, raw in _iter_raw_docs(docs):
+        if not isinstance(raw, dict) or raw.get("_error"):
+            continue
+        document = raw.get("document")
+        if not isinstance(document, dict):
+            document = {}
+        top = raw.get("numbering")
+        nested = document.get("numbering")
+        has_top = isinstance(top, dict) and bool(top)
+        has_nested = isinstance(nested, dict) and bool(nested)
+        if not has_top and not has_nested:
+            continue
+        scanned += 1
+        if has_nested and not document.get("number_field"):
+            violations.append(
+                (label, "document.numbering",
+                 "document.number_field 为空时该声明不会被解析，请改用顶层 numbering"))
+        if has_top and has_nested:
+            overlap = NUMBERING_DECL_KEYS & set(top) & set(nested)
+            allowed = NUMBERING_OVERLAP_BASELINE.get(label, set())
+            new_overlap = sorted(overlap - allowed)
+            if new_overlap:
+                violations.append(
+                    (label, "document.numbering",
+                     "与顶层 numbering 重复声明: %s" % ", ".join(new_overlap)))
+    return violations, scanned
+
+
 # [MDM 2026-11-22] 主数据声明闭集
 _MASTER_COMPOSE_TOKENS = frozenset({
     "source", "most_recent", "most_frequent", "tiebreaker_keep_local",
@@ -1777,17 +1837,19 @@ def main() -> int:
                         help="FieldSet 声明 lint（field_sets 引用/非 virtual/id 唯一）")
     parser.add_argument("--master-data", action="store_true",
                         help="主数据声明 lint（mastered_by / alternative_keys 与 indexes 一致性）")
+    parser.add_argument("--numbering", action="store_true",
+                        help="取号声明单源 lint（顶层与 document.numbering 重叠键）")
     parser.add_argument("--all", action="store_true",
                         help="全部已实现 lint（relations + actions + permissions + "
                              "doc-flow + field-policies + capabilities + ui-config + "
-                             "keys + field-sets）")
+                             "keys + field-sets + master-data + numbering）")
     args = parser.parse_args()
 
     # 无参数时默认执行全部已实现项，便于直接 `python meta/tools/lint_metamodel.py`
     run_all = args.all or not (
         args.relations or args.actions or args.permissions or args.doc_flow
         or args.field_policies or args.capabilities or args.ui_config or args.keys
-        or args.field_sets or args.master_data
+        or args.field_sets or args.master_data or args.numbering
     )
 
     failed = False
@@ -1867,6 +1929,14 @@ def main() -> int:
         for file_label, where, reason in violations:
             print("[master-data] %s :: %s — %s" % (file_label, where, reason))
         print("[master-data] %d schema(s) scanned, %d violation(s)"
+              % (scanned, len(violations)))
+        failed = failed or bool(violations)
+
+    if run_all or args.numbering:
+        violations, scanned = lint_numbering()
+        for file_label, where, reason in violations:
+            print("[numbering] %s :: %s — %s" % (file_label, where, reason))
+        print("[numbering] %d schema(s) scanned, %d violation(s)"
               % (scanned, len(violations)))
         failed = failed or bool(violations)
 
