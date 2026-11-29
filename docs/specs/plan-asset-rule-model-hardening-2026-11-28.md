@@ -1042,7 +1042,7 @@ numbering:
 | 编号 | 缺口 | 证据 | 处置 |
 |---|---|---|---|
 | C1 | `inventory_document_sequence` 键缺租户前缀，且自写 token 正则 | 键 `'{code}:default:{period}'` vs 引擎 `t{n}:{code}:...`；`_DATE_TOKEN_RE/_SEQ_TOKEN_RE` 与引擎重复 | **已实施**：引擎 `allocate_in_transaction` + 适配器委托；T15/T16 覆盖回滚归池与跨租户隔离 |
-| C2 | 命令式 guard 与 YAML `guards:` 可能重叠 | 9 份错误类，仅 4 个用 `guard_support`；`customer_consignment_consumption.yaml` 已声明两条 | B6 前置：列重叠清单，重叠以 YAML 为准 |
+| C2 | 命令式 guard 与 YAML `guards:` 可能重叠 | 9 份错误类，仅 4 个用 `guard_support`；`customer_consignment_consumption.yaml` 已声明两条 | **已盘点**（§13.7）：44 条 YAML 全有 registry 实现，真正两轨仅 O1/O2/O3 三处；重叠以 YAML 为准，删除顺序见 §13.7 |
 | C3 | `_blank` 40+ 份 | `meta/services` grep（2026-11-29） | 随所属模块改动迁 `coercion.is_blank`；已随 C4 迁 `billing_plan_service` / `customer_invoice/common` 两处（改为 `import is_blank as _blank`），余量按模块顺带 |
 | C4 | `_round` 3 套 quantize | `sales_order_amount_service:63`、`billing_plan_service:106`、`customer_invoice/common:66` | **已实施**：三处改调 `rounding.round_by_mode(..., 'round')`；`sales_order_amount_service.DEFAULT_DECIMALS` 改为 `rounding.DEFAULT_AMOUNT_DECIMALS` 别名；`test_customer_invoice_amount_precision` / `test_sales_order_amount` / `test_billing_plan_*` 全绿 |
 | C5 | `get_numbering_map()` 只读顶层，与运行时优先级不一致 | `bo_api` 列表已 union `registry.all()` 再走 `resolve_document_numbering` | 降级为辅助索引；lint 禁新增调用方 |
@@ -1092,4 +1092,19 @@ numbering:
 **T7/T8 验证（2026-11-29）**：`test_service_style_guard.py` + `test_inventory_posting.py` = 27 passed；守卫负例自检 5/5 符合预期（裸写 / `% _SEQUENCES_TABLE` 写命中，只读 SELECT 与普通正则不命中）；`ruff --select E9,F` 通过。
 
 **T5/T6 验证（2026-11-29）**：`python meta/tools/lint_metamodel.py --numbering` → `[numbering] 22 schema(s) scanned, 0 violation(s)`；负例自检 2/2 命中（`document.numbering` 缺 `number_field`、非基线文件重复声明 `scope_bo`）。`--all` 中 `[numbering]` 0 违规；其余 14 条 capabilities 违规为存量（`fact` / `relation` 未入受控枚举），与本次改动无关。
+
+### 13.7 C2 重叠清单（命令式 guard vs YAML `guards:`，B6 前置）
+
+实测基线（2026-11-29，只读盘点）：YAML `guards:` 共 **44 条 / 29 文件**，全部已有 `meta/core/guard_registry.py` 的 `@register` 实现，由 `declarative_guard_interceptor.py:44` 统一执行（未实现即 fail-closed）。命令式侧另有 14 个 `*_guard_interceptor.py`（35 个 `_guard_*`）与 25 个 guard 服务模块。
+
+**真正两轨重叠仅 3 处**（其余 YAML 声明无命令式副本；其余命令式实现无 YAML 声明，属未迁移）：
+
+| # | 重叠条件 | YAML | 命令式 | 裁定 |
+|---|---|---|---|---|
+| O1 | PO 离草稿后关键字段不可改、确认后汇率冻结 | `purchase_order.yaml:244` `state_field_immutability`（Immutable/Frozen 两组字段） | `purchase_order_guard_service.py:229-242` | **以 YAML 为准**，删命令式副本（B6 第 1 步） |
+| O2 | 客户寄售消耗 site 的 org / customer 一致 | `customer_consignment_consumption.yaml:441` `consumption_site_consistency` | `customer_consignment_service.py:494-502` | **以 YAML 为准**，仅回收 org/customer 两段；`is_active` / 生效期 / 绑定库位仍留命令式（声明式不表达） |
+| O3 | 工单 project_task 必须与项目同属 | `work_order.yaml:1496` `work_order_project_task_same_project` | `work_order_service.py:343`（`validate_project_scope`）、`:545-553`、`project_task_guard_interceptor.py:73` | **校验以 YAML 为准，保留命令式**：该路径还负责回填 `project_id` / `order_line_id` 等派生字段，声明式守卫只读不可写 |
+
+**B6 执行顺序**：O1 删副本 → O2 回收两段 → O3 拆分「校验 / 回填」职责后再统一。删除前逐条跑对应服务测试，确认 YAML 轨错误码与消息一致。
+**不纳入重叠**：`task.yaml` 的 11 条 `guards:` 是状态机迁移边守卫（`task_state_machine.py:123-194`），属另一机制。
 
