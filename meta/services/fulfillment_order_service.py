@@ -16,6 +16,8 @@ import logging
 from datetime import datetime
 from typing import Any, Dict, Optional
 
+from meta.core.change_event_emitter import ChangeEventEmitter
+
 logger = logging.getLogger(__name__)
 
 ORDERS_TABLE = 'fulfillment_orders'
@@ -196,20 +198,8 @@ class FulfillmentOrderService:
         """§10.17 关系 C：复用 change_events（object_type='fulfillment_order'），fail-open。
 
         P1-a 统一发布入口：不再直插 change_events，改由
-        ChangeNotificationService.publish_event 落库 + 派发订阅。
+        ChangeNotificationService.publish_event 落库 + 派发订阅；
+        请求装配与 fail-open 口径由 ChangeEventEmitter 统一承担。
         """
-        try:
-            from meta.services.change_notification_service import (
-                ChangeEventRequest, ChangeNotificationService,
-            )
-            ChangeNotificationService(self.ds).publish_event(ChangeEventRequest(
-                object_type='fulfillment_order',
-                object_id=int(fulfillment_id),
-                event_type=event_type,
-                old_data={k: v[0] for k, v in changes.items()},
-                new_data={k: v[1] for k, v in changes.items()},
-                changed_fields=list(changes.keys()),
-                force=True,
-            ))
-        except Exception as e:  # 事件底座不可用时不阻断业务写入
-            logger.warning('[fulfillment_order] 写入 change_event 失败: %s', e)
+        ChangeEventEmitter(self.ds, 'fulfillment_order', logger_=logger).emit(
+            fulfillment_id, event_type, changes)

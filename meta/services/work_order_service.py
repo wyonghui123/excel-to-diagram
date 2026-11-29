@@ -73,6 +73,8 @@ from meta.core.asset_rule_params import (
     typed_default,
 )
 from meta.core.coercion import as_float, now_str
+from meta.core.change_event_emitter import ChangeEventEmitter
+from meta.core.upsert_children import upsert_children
 from meta.core.optimistic_update import (
     OptimisticUpdateConflict, optimistic_update)
 from meta.core.parameter_reader import read_parameter
@@ -804,7 +806,8 @@ class WorkOrderService:
             valid_from / valid_to 以业务日为界（NULL = 不限）。
           · qty_required = (qty_per × qty + fixed_qty) × (1 + scrap_rate)，ROUND_HALF_UP 4 位。
           · optional 行取 default_qty（缺省 min_qty），并按 min_qty / max_qty 夹紧。
-          · 先 DELETE 再 INSERT（重复调用结果一致）；无结构返回 no_structure 且不动既有行。
+          · 按 `structure_line_id` 差异更新（保留组件主键与已领料数据）；无结构返回
+            no_structure 且不动既有行。
         """
         if _blank(work_order_id) or _blank(item_id):
             raise WorkOrderError('组件展开需工单与物料', field_name='item_id',
@@ -852,11 +855,10 @@ class WorkOrderService:
         header_task_id = self._work_order_task_id(work_order_id)
         can_store_task = PROJECT_TASK_COLUMN in project_task_guard.table_columns(
             self.ds, COMPONENT_TABLE)
-        self.ds.execute('DELETE FROM %s WHERE work_order_id = ?'
-                        % COMPONENT_TABLE, [work_order_id])
 
         now = _now()
         created: List[Dict[str, Any]] = []
+        rows: List[Dict[str, Any]] = []
         for line in lines:
             qty_required = self._component_qty_required(line, quantity)
             row = {
@@ -877,13 +879,18 @@ class WorkOrderService:
                 task_id = assignments.get(
                     project_task_guard.to_int(line.get('id'))) or header_task_id
                 row[PROJECT_TASK_COLUMN] = task_id
-            self._insert(COMPONENT_TABLE, row)
+            rows.append(row)
             created.append({
                 'structure_line_id': line.get('id'),
                 'component_item_id': line.get('component_item_id'),
                 'line_no': line.get('line_no'),
                 'qty_required': qty_required,
             })
+
+        # 差异更新：保留既有组件主键与已累积的领料/退料数据，只同步结构变化
+        upsert_children(self.ds, COMPONENT_TABLE,
+                        parent_field='work_order_id', parent_id=work_order_id,
+                        key_field='structure_line_id', rows=rows)
 
         try:
             from meta.services.inventory_reservation_service import (
@@ -2724,20 +2731,8 @@ class WorkOrderService:
         """§10.7：复用 change_events（object_type='work_order'），失败 fail-open。
 
         P1-a 统一发布入口：不再直插 change_events，改由
-        ChangeNotificationService.publish_event 落库 + 派发订阅。
+        ChangeNotificationService.publish_event 落库 + 派发订阅；
+        请求装配与 fail-open 口径由 ChangeEventEmitter 统一承担。
         """
-        try:
-            from meta.services.change_notification_service import (
-                ChangeEventRequest, ChangeNotificationService,
-            )
-            ChangeNotificationService(self.ds).publish_event(ChangeEventRequest(
-                object_type='work_order',
-                object_id=int(work_order_id),
-                event_type=event_type,
-                old_data={k: v[0] for k, v in changes.items()},
-                new_data={k: v[1] for k, v in changes.items()},
-                changed_fields=list(changes.keys()),
-                force=True,
-            ))
-        except Exception as e:  # 事件底座不可用时不阻断业务写入
-            logger.warning('[work_order] 写入 change_event 失败: %s', e)
+        ChangeEventEmitter(self.ds, 'work_order', logger_=logger).emit(
+            work_order_id, event_type, changes)

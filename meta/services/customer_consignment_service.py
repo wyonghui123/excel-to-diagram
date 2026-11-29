@@ -24,6 +24,7 @@ from meta.core.document_lifecycle import (
     DocumentLifecycleService,
     LifecycleHooks,
 )
+from meta.core.settlement_summary import build_summary
 from meta.core.tenant_sql_guard import apply_tenant_scope
 from meta.core.transition_service import TransitionConflict, TransitionService
 from meta.services.inventory_aging_service import InventoryAgingService
@@ -173,16 +174,9 @@ class CustomerConsignmentService:
     @staticmethod
     def _summary(header: Dict[str, Any], *, idempotent: bool,
                  lines: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
-        data = {
-            'id': _to_int(header.get('id')),
-            'consumption_no': header.get('consumption_no'),
-            'status': header.get('status'),
-            'idempotent': idempotent,
-        }
-        if lines is not None:
-            data['line_count'] = len(lines)
-            data['lines'] = lines
-        return data
+        return build_summary(header, idempotent=idempotent,
+                             doc_no_field='consumption_no',
+                             number=_num, lines=lines)
 
     # ------------------------------------------------------------------
     # 取号

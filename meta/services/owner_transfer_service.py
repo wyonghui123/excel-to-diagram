@@ -33,6 +33,7 @@ import logging
 from typing import Dict, List, Optional, Tuple
 from datetime import datetime
 
+from meta.core.batch_runner import BatchItemError, run_batched
 from meta.core.models import registry
 from meta.core.tenant_sql_guard import apply_tenant_scope
 
@@ -226,24 +227,29 @@ class OwnerTransferService:
         except Exception as e:
             return {'success': False, 'error': f'查询记录失败: {e}'}
 
-        transferred = []
-        failed = []
-
-        for rid in resource_ids:
+        def _transfer_one(resource_id):
             result = self.transfer_ownership(
-                resource_type, rid, from_user_id, to_user_id, admin_user_id
+                resource_type, resource_id, from_user_id, to_user_id, admin_user_id
             )
-            if result['success']:
-                transferred.append({'resource_id': rid, 'transfer_id': result['transfer_id']})
-            else:
-                failed.append({'resource_id': rid, 'error': result.get('error')})
+            if not result.get('success'):
+                raise BatchItemError(result.get('error') or '转移失败')
+            return {'resource_id': resource_id,
+                    'transfer_id': result.get('transfer_id')}
+
+        outcome = run_batched(resource_ids, _transfer_one)
+        details = {
+            'transferred': [entry['value'] for entry in outcome['results']],
+            'failed': [{'resource_id': entry['item'],
+                        'error': str(entry['error'])}
+                       for entry in outcome['errors']],
+        }
 
         return {
             'success': True,
-            'total': len(resource_ids),
-            'transferred': len(transferred),
-            'failed': len(failed),
-            'details': {'transferred': transferred, 'failed': failed},
+            'total': outcome['total'],
+            'transferred': outcome['succeeded'],
+            'failed': outcome['failed'],
+            'details': details,
         }
 
     def get_transfer_history(self, resource_type: str = None,

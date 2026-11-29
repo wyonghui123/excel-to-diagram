@@ -27,7 +27,7 @@ from meta.core.asset_rule_params import (
 )
 from meta.core.parameter_reader import read_parameter
 from meta.core.rule_mode import read_mode
-from meta.core.rule_trace import trace_blocked, trace_code
+from meta.core.rule_trace import trace_code, trace_error
 from meta.services.transport_dims import dims_for_shipment
 
 logger = logging.getLogger(__name__)
@@ -104,15 +104,10 @@ def _overlaps(row_start: Any, row_end: Any, start: Any, end: Any,
 
 
 def _trace_error(ds: Any, trace_id: str, error: 'AppointmentError') -> None:
-    """block 轨迹补写：只对已入册规则码留痕（统一走 trace_blocked）。"""
-    details = dict(getattr(error, 'details', None) or {})
-    parameter_code = details.pop('parameter_code', None)
-    parameter_value = details.pop('parameter_value', None)
-    trace_blocked(ds, code=getattr(error, 'code', None), trace_id=trace_id,
-                  object_type=TRACE_OBJECT_TYPE,
-                  object_id=details.get('appointment_id'),
-                  parameter_code=parameter_code,
-                  parameter_value=parameter_value, inputs=details or None)
+    """block 轨迹补写：只对已入册规则码留痕（统一走 core.rule_trace.trace_error）。"""
+    trace_error(ds, error=error, trace_id=trace_id,
+                object_type=TRACE_OBJECT_TYPE,
+                object_id_key='appointment_id')
 
 
 class AppointmentError(ValueError):

@@ -34,6 +34,8 @@
 import logging
 from typing import Any, Dict, List, Optional
 
+from meta.core.batch_runner import iter_batches
+
 logger = logging.getLogger(__name__)
 
 
@@ -130,15 +132,12 @@ class PurchaseOrderFulfillmentService:
 
     def recompute_all(self, batch_size: int = 500) -> Dict[str, int]:
         """幂等全量重算（巡检 / 修复入口）。"""
-        size = batch_size if batch_size and batch_size > 0 else 500
         stats = {'orders': 0, 'lines_written': 0, 'orders_written': 0}
-        offset = 0
-        while True:
-            rows = self.ds.query(
-                'SELECT id, status, fulfillment_status FROM %s '
-                'ORDER BY id LIMIT ? OFFSET ?' % _order_table(), [size, offset])
-            if not rows:
-                break
+        for rows in iter_batches(
+                lambda limit, offset: self.ds.query(
+                    'SELECT id, status, fulfillment_status FROM %s '
+                    'ORDER BY id LIMIT ? OFFSET ?' % _order_table(),
+                    [limit, offset]), batch_size=batch_size):
             for order in rows:
                 lines = self._fetch_line_stats('l.order_id = ?', [order['id']])
                 computed: List[Dict[str, Any]] = []
@@ -153,7 +152,6 @@ class PurchaseOrderFulfillmentService:
                 if self._write_if_changed_order(order, order_status):
                     stats['orders_written'] += 1
                 stats['orders'] += 1
-            offset += len(rows)
         return stats
 
     # ---------------- 派生规则 ----------------

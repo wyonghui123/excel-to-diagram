@@ -160,3 +160,24 @@ def trace_blocked(data_source: Any, *, code: Any, trace_id: Any,
         object_id=object_id, parameter_code=parameter_code,
         parameter_value=parameter_value, inputs=inputs, message=message,
         blocked=True)
+
+
+def trace_error(data_source: Any, *, error: Any, trace_id: Any,
+                object_type: Any, object_id: Any = None,
+                object_id_key: Any = None) -> Optional[Any]:
+    """按业务错误对象补写 block 轨迹（运输域统一入口）。
+
+    ``error`` 需具备 ``code`` / ``details``；``details`` 中的
+    ``parameter_code`` / ``parameter_value`` 会被摘出，其余作为 ``inputs``。
+    ``object_id`` 为空且给了 ``object_id_key`` 时，从 ``details[object_id_key]`` 取。
+    """
+    details = dict(getattr(error, 'details', None) or {})
+    parameter_code = details.pop('parameter_code', None)
+    parameter_value = details.pop('parameter_value', None)
+    if object_id is None and object_id_key is not None:
+        object_id = details.get(object_id_key)
+    return trace_blocked(
+        data_source, code=getattr(error, 'code', None), trace_id=trace_id,
+        object_type=object_type, object_id=object_id,
+        parameter_code=parameter_code, parameter_value=parameter_value,
+        inputs=details or None)

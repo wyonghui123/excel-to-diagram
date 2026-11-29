@@ -34,6 +34,7 @@ import logging
 import time
 from typing import Any, Dict, List, Optional
 
+from meta.core.batch_runner import iter_batches
 from meta.core.tenant_sql_guard import apply_tenant_scope
 
 logger = logging.getLogger(__name__)
@@ -140,15 +141,11 @@ class SalesOrderFulfillmentService:
 
     def recompute_all(self, batch_size: int = 500) -> Dict[str, int]:
         """幂等全量重算（INV-5 巡检 / 修复入口）。"""
-        size = batch_size if batch_size and batch_size > 0 else 500
         stats = {'orders': 0, 'lines_written': 0, 'orders_written': 0}
-        offset = 0
-        while True:
-            rows = self.ds.query(
-                'SELECT id FROM %s ORDER BY id LIMIT ? OFFSET ?' % ORDER_TABLE,
-                [size, offset])
-            if not rows:
-                break
+        for rows in iter_batches(
+                lambda limit, offset: self.ds.query(
+                    'SELECT id FROM %s ORDER BY id LIMIT ? OFFSET ?' % ORDER_TABLE,
+                    [limit, offset]), batch_size=batch_size):
             for row in rows:
                 lines = self._fetch_line_stats('l.order_id = ?', [row['id']])
                 computed: List[Dict[str, Any]] = []
@@ -162,7 +159,6 @@ class SalesOrderFulfillmentService:
                 if self._write_if_changed_order(row['id'], order_status):
                     stats['orders_written'] += 1
                 stats['orders'] += 1
-            offset += len(rows)
         return stats
 
     # ---------------- 巡检（只读，FR-008） ----------------
@@ -175,7 +171,6 @@ class SalesOrderFulfillmentService:
         返回: {'lines': [...], 'orders': [...], 'stale': {'lines','orders'},
                'scanned': {'orders','lines'}}
         """
-        size = batch_size if batch_size and batch_size > 0 else 500
         report: Dict[str, Any] = {
             'lines': [], 'orders': [], 'stale': {'lines': [], 'orders': []},
             'scanned': {'orders': 0, 'lines': 0}}
@@ -185,15 +180,11 @@ class SalesOrderFulfillmentService:
             order_ids: List[Any] = [order_id]
         else:
             order_ids = []
-            offset = 0
-            while True:
-                rows = self.ds.query(
-                    'SELECT id FROM %s ORDER BY id LIMIT ? OFFSET ?'
-                    % ORDER_TABLE, [size, offset])
-                if not rows:
-                    break
+            for rows in iter_batches(
+                    lambda limit, offset: self.ds.query(
+                        'SELECT id FROM %s ORDER BY id LIMIT ? OFFSET ?'
+                        % ORDER_TABLE, [limit, offset]), batch_size=batch_size):
                 order_ids.extend(row['id'] for row in rows)
-                offset += len(rows)
 
         for oid in order_ids:
             lines = self._fetch_line_stats('l.order_id = ?', [oid])

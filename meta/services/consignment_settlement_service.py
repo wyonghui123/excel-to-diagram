@@ -19,6 +19,7 @@ from typing import Any, Dict, List, Optional
 from meta.core.document_confirmation import Confirmation
 from meta.core.meta_repository import MetaRepository
 from meta.core.tenant_sql_guard import apply_tenant_scope
+from meta.core.settlement_summary import build_summary
 from meta.core.state_action import apply_state
 
 logger = logging.getLogger(__name__)
@@ -177,18 +178,10 @@ class ConsignmentSettlementService:
     @staticmethod
     def _summary(header: Dict[str, Any], *, idempotent: bool,
                  lines: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
-        data = {
-            'id': _to_int(header.get('id')),
-            'settlement_no': header.get('settlement_no'),
-            'status': header.get('status'),
-            'total_qty': _num(header.get('total_qty')),
-            'total_amount': _num(header.get('total_amount')),
-            'idempotent': idempotent,
-        }
-        if lines is not None:
-            data['line_count'] = len(lines)
-            data['lines'] = lines
-        return data
+        return build_summary(header, idempotent=idempotent,
+                             doc_no_field='settlement_no',
+                             number_fields=('total_qty', 'total_amount'),
+                             number=_num, lines=lines)
 
     def _totals(self, settlement_id: int) -> Dict[str, float]:
         rows = self.ds.query(
