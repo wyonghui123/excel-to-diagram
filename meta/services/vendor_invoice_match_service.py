@@ -38,7 +38,7 @@ import json
 import logging
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, NamedTuple, Optional
 
 from meta.core.coercion import is_blank, now_str, today_str
 from meta.core.doc_flow_attach import attach_edge
@@ -213,6 +213,47 @@ REASON_ORDER = (
     REASON_PO_TAX, REASON_FREIGHT, REASON_CHARGE_EXHAUSTED,
     REASON_CHARGE_UNANCHORED, REASON_NO_RECEIPT,
 )
+
+#: 锚点描述符（R-VI-2 / §22.8 G-5）：把「锚点字段 → 源单据 / 匹配模式 /
+#: 消耗规则 / 容差参数 / 超量原因」收敛到一处，避免同一四元组散落多处。
+#: 说明：可开票余量的**基数表达式**是各模式真实业务差异，仍由 `_open_qty`
+#: 唯一实现；描述符只承载标识与元数据，不复制取数口径。
+AnchorSpec = NamedTuple('AnchorSpec', [
+    ('field', str),
+    ('source_bo', str),
+    ('mode', str),
+    ('rule_id', str),
+    ('tolerance_code', str),
+    ('over_reason', str),
+    ('open_kwarg', str),
+])
+
+ANCHOR_SPECS = (
+    AnchorSpec('schedule_id', 'purchase_order_schedule', MODE_PO_BASED,
+               RULE_SCHEDULE_BILLING, 'vi_qty_tolerance_order',
+               REASON_QTY_ORDER, 'schedule_id'),
+    AnchorSpec('receipt_line_id', 'receipt_line', MODE_GR_BASED,
+               RULE_RECEIPT_AP, 'vi_qty_tolerance_receipt',
+               REASON_QTY_RECEIPT, 'receipt_line_id'),
+    AnchorSpec('shipment_line_id', 'shipment_line', MODE_SHIPMENT_BASED,
+               RULE_SHIPMENT_AP, 'vi_qty_tolerance_receipt',
+               REASON_QTY_RECEIPT, 'shipment_line_id'),
+    AnchorSpec('consignment_settlement_line_id', 'consignment_settlement_line',
+               MODE_CONSIGNMENT_BASED, RULE_CONSIGNMENT_AP,
+               'vi_qty_tolerance_receipt', REASON_QTY_RECEIPT,
+               'settlement_line_id'),
+)
+
+MODE_ANCHOR_SPECS = {spec.mode: spec for spec in ANCHOR_SPECS}
+
+#: 行上的全部匹配锚点（R-VI-2 互斥校验用）；订单计划行可与一个数量锚点并存
+ANCHOR_FIELDS = tuple(spec.field for spec in ANCHOR_SPECS) + (
+    'invoice_line_id', 'return_line_id')
+#: 数量锚点（Spec §22.6：费用行禁止挂载）
+QUANTITY_ANCHOR_FIELDS = tuple(
+    spec.field for spec in ANCHOR_SPECS if spec.field != 'schedule_id')
+#: 消耗边规则（红字 / 冲减按此顺序分摊）
+EDGE_RULE_IDS = tuple(spec.rule_id for spec in ANCHOR_SPECS)
 
 # 行类型（Spec §22.6 种子 / §22.10）：费用行判定按 line_type.code，不新增物理列
 LINE_TYPE_GOODS = 'VI_LINE_GOODS'
@@ -638,6 +679,22 @@ class VendorInvoiceMatchService:
         consumed = self._consumed_qty(
             'purchase_order_schedule', schedule_id, POOL_BILLING)
         return max(base - consumed, 0.0)
+
+    def _open_qty_for(self, spec: AnchorSpec, anchor_id: Any) -> float:
+        """按锚点描述符取可开票余量（复用 `_open_qty` 唯一实现）。"""
+        if spec.open_kwarg == 'schedule_id':
+            return self._open_qty(anchor_id, spec.mode)
+        return self._open_qty(None, spec.mode, **{spec.open_kwarg: anchor_id})
+
+    def _anchor_targets(self, line: Dict[str, Any]) -> List[tuple]:
+        """按 ANCHOR_SPECS 解析行上的锚点 → [(spec, anchor_id, open_qty)]。"""
+        targets: List[tuple] = []
+        for spec in ANCHOR_SPECS:
+            anchor_id = line.get(spec.field)
+            if not anchor_id:
+                continue
+            targets.append((spec, anchor_id, self._open_qty_for(spec, anchor_id)))
+        return targets
 
     def _assert_shipment_status(self, shipment: Dict[str, Any]) -> None:
         """直发锚点状态守卫：发运行及其发运单必须已发货 / 签收。"""
@@ -1562,41 +1619,29 @@ class VendorInvoiceMatchService:
         """R-VI-2：schedule / receipt_line / shipment_line / settlement_line /
         invoice_line / return_line 锚点至多一个。"""
         for line in lines:
-            anchors = [line.get(k) for k in ('schedule_id', 'receipt_line_id',
-                                             'shipment_line_id',
-                                             'consignment_settlement_line_id',
-                                             'invoice_line_id',
-                                             'return_line_id')]
+            anchors = [line.get(k) for k in ANCHOR_FIELDS]
             if len([a for a in anchors if a]) > 1:
                 # 允许「订单计划行 + 一个数量锚点」并存（gr_based / shipment_based 追踪），
                 # 但两个数量锚点、或冲销锚点混用禁止。
                 schedule_id = bool(line.get('schedule_id'))
-                quantity_anchors = [bool(line.get('receipt_line_id')),
-                                    bool(line.get('shipment_line_id')),
-                                    bool(line.get('consignment_settlement_line_id'))]
+                quantity_anchors = [bool(line.get(k))
+                                    for k in QUANTITY_ANCHOR_FIELDS]
                 others = bool(line.get('invoice_line_id')) or bool(line.get('return_line_id'))
                 allowed_pair = (schedule_id and sum(quantity_anchors) == 1 and not others)
                 if not allowed_pair:
                     raise VendorInvoiceError(
                         '行 {0} 匹配锚点互斥'.format(line.get('line_no')), 'VI_ANCHOR_CONFLICT', 'anchor')
             # Spec §22.6：费用行不挂数量锚点（订单排程 / 收货行 / 发运行 / 结算行）
-            if (self._is_charge_line(line)
-                    and (line.get('schedule_id') or line.get('receipt_line_id')
-                         or line.get('shipment_line_id')
-                         or line.get('consignment_settlement_line_id'))):
+            if self._is_charge_line(line) and any(
+                    line.get(spec.field) for spec in ANCHOR_SPECS):
                 raise VendorInvoiceError(
                     '费用行 {0} 不得挂采购订单 / 收货 / 发运 / 结算锚点'.format(line.get('line_no')),
                     'VI_ANCHOR_CONFLICT', 'anchor')
 
     def _source_kind(self, line: Dict[str, Any]) -> str:
-        if line.get('schedule_id'):
-            return 'purchase_order_schedule'
-        if line.get('receipt_line_id'):
-            return 'receipt_line'
-        if line.get('shipment_line_id'):
-            return 'shipment_line'
-        if line.get('consignment_settlement_line_id'):
-            return 'consignment_settlement_line'
+        for spec in ANCHOR_SPECS:
+            if line.get(spec.field):
+                return spec.source_bo
         if line.get('invoice_line_id'):
             return 'invoice_line'
         if line.get('return_line_id'):
@@ -1922,6 +1967,60 @@ class VendorInvoiceMatchService:
             return None
         return rows[0].get('item_group_id') if rows else None
 
+    @staticmethod
+    def _line_result(line: Dict[str, Any], *, open_qty: float = 0.0,
+                     qty_over: Optional[float] = None,
+                     price_diff_amount: Optional[float] = None,
+                     price_diff_percent: Optional[float] = None,
+                     status: str = MATCH_MATCHED,
+                     reasons: Optional[List[str]] = None) -> Dict[str, Any]:
+        """匹配结果统一构造（字段契约唯一实现，避免多处同构返回漂移）。"""
+        overridden = status == MATCH_OVERRIDDEN
+        return {
+            'id': line.get('id'),
+            'line_no': line.get('line_no'),
+            'schedule_id': line.get('schedule_id'),
+            'order_line_id': line.get('order_line_id'),
+            'receipt_line_id': line.get('receipt_line_id'),
+            'item_id': line.get('item_id'),
+            'uom_id': line.get('uom_id'),
+            'po_unit_price': line.get('po_unit_price'),
+            'price_source': line.get('price_source'),
+            'price_trace': line.get('price_trace'),
+            'qty': _f(line.get('qty')),
+            'open_qty': open_qty,
+            'qty_over_receipt': qty_over,
+            'price_diff_amount': price_diff_amount,
+            'price_diff_percent': price_diff_percent,
+            'match_status': status,
+            'match_exception_reason':
+                None if overridden else format_reasons(reasons or []),
+            'override_reason': line.get('override_reason') if overridden else None,
+            'overridden_by': line.get('overridden_by') if overridden else None,
+            'overridden_at': line.get('overridden_at') if overridden else None,
+        }
+
+    def _check_open_qty(self, line: Dict[str, Any], spec: AnchorSpec,
+                        anchor_id: Any, qty: float, overridden_now: bool,
+                        reasons: List[str], dims: Dict[str, Any]) -> float:
+        """数量容差统一校验（R-VI-47）：返回可开票余量。
+
+        超容差硬拦 `VI_QTY_EXCEEDED`（override 后放行）；仅超余量记
+        `spec.over_reason`，由状态裁决决定 exception。
+        """
+        open_qty = self._open_qty_for(spec, anchor_id)
+        _, allowed = self._allowed_bounds(open_qty, spec.tolerance_code, **dims)
+        # R-VI-47：数量容差只校验上界（不支持 lower/both，避免少开票被误拦）
+        allowed = open_qty if allowed is None else allowed
+        if qty > allowed + EPS and not overridden_now:
+            raise VendorInvoiceError(
+                '行 {0} 开票数量 {1} 超过可开票余量 {2} + 容差'.format(
+                    line.get('line_no'), qty, open_qty),
+                'VI_QTY_EXCEEDED', 'qty')
+        if qty > open_qty + EPS:
+            reasons.append(spec.over_reason)
+        return open_qty
+
     def _match_line(self, header: Dict[str, Any], line: Dict[str, Any]) -> Dict[str, Any]:
         mode = self._resolve_match_mode(header)
         # 服务行且不要求服务验收 → 2-way：以订单计划行余量为锚，不等验收单
@@ -1946,54 +2045,14 @@ class VendorInvoiceMatchService:
         if self._is_charge_line(line):
             # Spec §22.6：费用行不参与数量 / 价格匹配，只参与头金额与税额校验；
             # 无数量锚点 → qty_over_receipt 恒为 0（豁免收货量核对）。
-            return {
-                'id': line.get('id'),
-                'line_no': line.get('line_no'),
-                'schedule_id': line.get('schedule_id'),
-                'order_line_id': line.get('order_line_id'),
-                'receipt_line_id': line.get('receipt_line_id'),
-                'item_id': line.get('item_id'),
-                'uom_id': line.get('uom_id'),
-                'po_unit_price': line.get('po_unit_price'),
-                'price_source': line.get('price_source'),
-                'price_trace': line.get('price_trace'),
-                'qty': qty,
-                'open_qty': qty,
-                'qty_over_receipt': 0.0,
-                'price_diff_amount': None,
-                'price_diff_percent': None,
-                'match_status': MATCH_OVERRIDDEN if overridden_now else MATCH_MATCHED,
-                'match_exception_reason': None,
-                'override_reason': override_reason if overridden_now else None,
-                'overridden_by': overridden_by if overridden_now else None,
-                'overridden_at': overridden_at if overridden_now else None,
-            }
+            return self._line_result(
+                line, open_qty=qty, qty_over=0.0,
+                status=MATCH_OVERRIDDEN if overridden_now else MATCH_MATCHED)
         if category in (CATEGORY_CREDIT_MEMO, CATEGORY_DEBIT_MEMO,
                         CATEGORY_CANCELLATION, CATEGORY_ADJUSTMENT):
             # 冲销 / 补收类单据按原发票行核销，不做量价匹配；
             # 红字可用量在写边时由 _red_available 兜底，避免超冲。
-            return {
-                'id': line.get('id'),
-                'line_no': line.get('line_no'),
-                'schedule_id': line.get('schedule_id'),
-                'order_line_id': line.get('order_line_id'),
-                'receipt_line_id': line.get('receipt_line_id'),
-                'item_id': line.get('item_id'),
-                'uom_id': line.get('uom_id'),
-                'po_unit_price': line.get('po_unit_price'),
-                'price_source': line.get('price_source'),
-                'price_trace': line.get('price_trace'),
-                'qty': qty,
-                'open_qty': qty,
-                'qty_over_receipt': None,
-                'price_diff_amount': None,
-                'price_diff_percent': None,
-                'match_status': MATCH_MATCHED,
-                'match_exception_reason': None,
-                'override_reason': None,
-                'overridden_by': None,
-                'overridden_at': None,
-            }
+            return self._line_result(line, open_qty=qty, status=MATCH_MATCHED)
 
         # 工序委外（GAP-02 / R-OS-09）：按委外结算口径核量核价，
         # 不进入标准 PO/GR 三单匹配分支（委外收货不在 receipt_lines）。
@@ -2038,19 +2097,9 @@ class VendorInvoiceMatchService:
                 raise VendorInvoiceError(
                     '结算行单位与发票行不一致（行 {0}）'.format(line.get('line_no')),
                     ERR_UOM, 'uom_id')
-            open_qty = self._open_qty(
-                None, MODE_CONSIGNMENT_BASED,
-                settlement_line_id=settlement_line_id)
-            _, allowed = self._allowed_bounds(
-                open_qty, 'vi_qty_tolerance_receipt', **dims)
-            allowed = open_qty if allowed is None else allowed
-            if qty > allowed + EPS and not overridden_now:
-                raise VendorInvoiceError(
-                    '行 {0} 开票数量 {1} 超过可开票余量 {2} + 容差'.format(
-                        line.get('line_no'), qty, open_qty),
-                    'VI_QTY_EXCEEDED', 'qty')
-            if qty > open_qty + EPS:
-                reasons.append(REASON_QTY_RECEIPT)
+            open_qty = self._check_open_qty(
+                line, MODE_ANCHOR_SPECS[MODE_CONSIGNMENT_BASED],
+                settlement_line_id, qty, overridden_now, reasons, dims)
             # 价格基线 = 消耗时点快照的协议价（D4：结算不重新取价）
             line = dict(line)
             line['po_unit_price'] = consumption.get('unit_price')
@@ -2061,35 +2110,18 @@ class VendorInvoiceMatchService:
                 no_receipt = True
                 reasons.append(REASON_NO_RECEIPT)
             else:
-                open_qty = self._open_qty(
-                    None, MODE_SHIPMENT_BASED, shipment_line_id=shipment_line_id)
-                _, allowed = self._allowed_bounds(
-                    open_qty, 'vi_qty_tolerance_receipt', **dims)
-                allowed = open_qty if allowed is None else allowed
-                if qty > allowed + EPS and not overridden_now:
-                    raise VendorInvoiceError(
-                        '行 {0} 开票数量 {1} 超过可开票余量 {2} + 容差'.format(
-                            line.get('line_no'), qty, open_qty),
-                        'VI_QTY_EXCEEDED', 'qty')
-                if qty > open_qty + EPS:
-                    reasons.append(REASON_QTY_RECEIPT)
+                open_qty = self._check_open_qty(
+                    line, MODE_ANCHOR_SPECS[MODE_SHIPMENT_BASED],
+                    shipment_line_id, qty, overridden_now, reasons, dims)
         elif mode == MODE_PO_BASED:
             schedule_id = line.get('schedule_id')
             if not schedule_id:
                 raise VendorInvoiceError(
                     '按订单匹配需要订单计划行锚点（行 {0}）'.format(line.get('line_no')),
                     'VI_ANCHOR_REQUIRED', 'schedule_id')
-            open_qty = self._open_qty(schedule_id, MODE_PO_BASED)
-            _, allowed = self._allowed_bounds(open_qty, 'vi_qty_tolerance_order', **dims)
-            # R-VI-47：数量容差只校验上界（不支持 lower/both，避免少开票被误拦）
-            allowed = open_qty if allowed is None else allowed
-            if qty > allowed + EPS and not overridden_now:
-                raise VendorInvoiceError(
-                    '行 {0} 开票数量 {1} 超过可开票余量 {2} + 容差'.format(
-                        line.get('line_no'), qty, open_qty),
-                    'VI_QTY_EXCEEDED', 'qty')
-            if qty > open_qty + EPS:
-                reasons.append(REASON_QTY_ORDER)
+            open_qty = self._check_open_qty(
+                line, MODE_ANCHOR_SPECS[MODE_PO_BASED], schedule_id,
+                qty, overridden_now, reasons, dims)
         else:
             receipt_line_id = line.get('receipt_line_id')
             if not receipt_line_id:
@@ -2104,17 +2136,9 @@ class VendorInvoiceMatchService:
                         _int(line.get('schedule_id')) != _int(receipt_schedule):
                     raise VendorInvoiceError(
                         '收货行与发票行计划行不一致', 'VI_RECEIPT_SCHEDULE_MISMATCH', 'schedule_id')
-                open_qty = self._open_qty(line.get('schedule_id'), MODE_GR_BASED, receipt_line_id)
-                _, allowed = self._allowed_bounds(
-                    open_qty, 'vi_qty_tolerance_receipt', **dims)
-                allowed = open_qty if allowed is None else allowed
-                if qty > allowed + EPS and not overridden_now:
-                    raise VendorInvoiceError(
-                        '行 {0} 开票数量 {1} 超过可开票余量 {2} + 容差'.format(
-                            line.get('line_no'), qty, open_qty),
-                        'VI_QTY_EXCEEDED', 'qty')
-                if qty > open_qty + EPS:
-                    reasons.append(REASON_QTY_RECEIPT)
+                open_qty = self._check_open_qty(
+                    line, MODE_ANCHOR_SPECS[MODE_GR_BASED], receipt_line_id,
+                    qty, overridden_now, reasons, dims)
 
         qty_over = max(qty - open_qty, 0.0)
 
@@ -2161,28 +2185,12 @@ class VendorInvoiceMatchService:
         else:
             status = MATCH_EXCEPTION if reasons else MATCH_MATCHED
 
-        return {
-            'id': line.get('id'),
-            'line_no': line.get('line_no'),
-            'schedule_id': line.get('schedule_id'),
-            'order_line_id': line.get('order_line_id'),
-            'receipt_line_id': line.get('receipt_line_id'),
-            'item_id': line.get('item_id'),
-            'uom_id': line.get('uom_id'),
-            'po_unit_price': line.get('po_unit_price'),
-            'price_source': line.get('price_source'),
-            'price_trace': line.get('price_trace'),
-            'qty': qty,
-            'open_qty': open_qty,
-            'qty_over_receipt': qty_over if mode in (MODE_GR_BASED, MODE_SHIPMENT_BASED) else None,
-            'price_diff_amount': price_diff_amount,
-            'price_diff_percent': price_diff_percent,
-            'match_status': status,
-            'match_exception_reason': format_reasons(reasons) if status != MATCH_OVERRIDDEN else None,
-            'override_reason': override_reason if status == MATCH_OVERRIDDEN else None,
-            'overridden_by': overridden_by if status == MATCH_OVERRIDDEN else None,
-            'overridden_at': overridden_at if status == MATCH_OVERRIDDEN else None,
-        }
+        return self._line_result(
+            line, open_qty=open_qty,
+            qty_over=qty_over if mode in (MODE_GR_BASED, MODE_SHIPMENT_BASED) else None,
+            price_diff_amount=price_diff_amount,
+            price_diff_percent=price_diff_percent,
+            status=status, reasons=reasons)
 
     def _match_subcontract_line(self, header: Dict[str, Any],
                                 line: Dict[str, Any],
@@ -2267,29 +2275,11 @@ class VendorInvoiceMatchService:
         else:
             status = MATCH_OVERRIDDEN if overridden_now else MATCH_MATCHED
 
-        return {
-            'id': line.get('id'),
-            'line_no': line.get('line_no'),
-            'schedule_id': line.get('schedule_id'),
-            'order_line_id': line.get('order_line_id'),
-            'receipt_line_id': receipt_line_id,
-            'item_id': line.get('item_id'),
-            'uom_id': line.get('uom_id'),
-            'po_unit_price': line.get('po_unit_price'),
-            'price_source': line.get('price_source'),
-            'price_trace': line.get('price_trace'),
-            'qty': qty,
-            'open_qty': available,
-            'qty_over_receipt': 0.0,
-            'price_diff_amount': price_diff_amount,
-            'price_diff_percent': price_diff_percent,
-            'match_status': status,
-            'match_exception_reason': format_reasons(reasons)
-            if status != MATCH_OVERRIDDEN else None,
-            'override_reason': override_reason if status == MATCH_OVERRIDDEN else None,
-            'overridden_by': overridden_by if status == MATCH_OVERRIDDEN else None,
-            'overridden_at': overridden_at if status == MATCH_OVERRIDDEN else None,
-        }
+        return self._line_result(
+            line, open_qty=available, qty_over=0.0,
+            price_diff_amount=price_diff_amount,
+            price_diff_percent=price_diff_percent,
+            status=status, reasons=reasons)
 
     def _subcontract_invoiced_qty(self, receipt_line_id: Any,
                                   exclude_line_id: Any = None) -> float:
@@ -2397,41 +2387,11 @@ class VendorInvoiceMatchService:
             overridden = (line.get('match_status') == MATCH_OVERRIDDEN
                           and bool(line.get('override_reason')))
 
-            schedule_id = line.get('schedule_id')
-            if schedule_id:
-                # po_based 余量：promised − returned − billing 已消耗（唯一实现）
+            for spec, anchor_id, open_qty in self._anchor_targets(line):
                 self._attach_consumption_edge(
-                    line, source_id=schedule_id, rule_id=RULE_SCHEDULE_BILLING,
-                    open_qty=self._open_qty(schedule_id, MODE_PO_BASED),
-                    net_amount=net_amount, unit=unit, overridden=overridden)
-
-            receipt_line_id = line.get('receipt_line_id')
-            if receipt_line_id:
-                # gr_based 余量：qty_invoiceable − ap_match 已消耗（唯一实现）
-                self._attach_consumption_edge(
-                    line, source_id=receipt_line_id, rule_id=RULE_RECEIPT_AP,
-                    open_qty=self._open_qty(None, MODE_GR_BASED, receipt_line_id),
-                    net_amount=net_amount, unit=unit, overridden=overridden)
-
-            shipment_line_id = line.get('shipment_line_id')
-            if shipment_line_id:
-                # shipment_based 余量：发运量 − ap_match 已消耗（跨法人直发）
-                self._attach_consumption_edge(
-                    line, source_id=shipment_line_id, rule_id=RULE_SHIPMENT_AP,
-                    open_qty=self._open_qty(
-                        None, MODE_SHIPMENT_BASED, shipment_line_id=shipment_line_id),
-                    net_amount=net_amount, unit=unit, overridden=overridden)
-
-            settlement_line_id = line.get('consignment_settlement_line_id')
-            if settlement_line_id:
-                # consignment_based 余量：消耗行数量 − ap_match 已消耗
-                self._attach_consumption_edge(
-                    line, source_id=settlement_line_id,
-                    rule_id=RULE_CONSIGNMENT_AP,
-                    open_qty=self._open_qty(
-                        None, MODE_CONSIGNMENT_BASED,
-                        settlement_line_id=settlement_line_id),
-                    net_amount=net_amount, unit=unit, overridden=overridden)
+                    line, source_id=anchor_id, rule_id=spec.rule_id,
+                    open_qty=open_qty, net_amount=net_amount, unit=unit,
+                    overridden=overridden)
 
     def _adjustment_source_category(self, header: Dict[str, Any]) -> str:
         """R-VI-52：调整单原单类别（increase 仅发票原单可用）。"""
@@ -2445,18 +2405,21 @@ class VendorInvoiceMatchService:
 
     def _attach_consumption_edge(self, line: Dict[str, Any], *, source_id: Any,
                                  rule_id: str, open_qty: float, net_amount: float,
-                                 unit: str, overridden: bool) -> None:
+                                 unit: str, overridden: bool,
+                                 qty: Optional[float] = None,
+                                 error_code: str = 'VI_QTY_EXCEEDED',
+                                 error_message: Optional[str] = None) -> None:
         """写 normal 消耗边（Spec §22.8.2）：超量显式拒绝，禁止 `min(qty, open)` 静默截断。
 
         容差内超量在匹配阶段已置 exception，post 不会到达这里；人工 override 显式放行，
         按全额写边（边是事实投影，不是判定输入的唯一副本）。
         """
-        qty = _f(line.get('qty'))
+        qty = _f(line.get('qty')) if qty is None else _f(qty)
         if qty > open_qty + EPS and not overridden:
             raise VendorInvoiceError(
-                '行 {0} 开票数量 {1} 超过可开票余量 {2}'.format(
+                error_message or '行 {0} 开票数量 {1} 超过可开票余量 {2}'.format(
                     line.get('line_no'), qty, open_qty),
-                'VI_QTY_EXCEEDED', 'qty')
+                error_code, 'qty')
         attach_edge(
             self.ds, self.platform_ds, rule_id, source_id, line.get('id'), qty,
             target_item=str(line.get('id')), unit=unit,
@@ -2464,26 +2427,25 @@ class VendorInvoiceMatchService:
             derived_by='vendor_invoice_match_service',
         )
 
-    def _write_credit_red_edges(self, header: Dict[str, Any], line: Dict[str, Any]) -> None:
-        """贷项 / 取消单：对原发票行的 billing / ap_match 边写红字冲减（净额归零）。
+    def _red_ink_against_original(self, line: Dict[str, Any], *, qty: float,
+                                  error_code: str, label: str,
+                                  error_prefix: str = '红字冲减失败') -> bool:
+        """对原发票行的 active normal 边按 rule 顺序写红字冲减（FIFO 分摊）。
 
-        严格校验可冲减总量（Spec §22.8.2 / R-VI-28）：超出即显式拒绝，
-        不再 `min(qty, available)` 静默少冲；多条 normal 边按 rowid FIFO 累计分摊。
+        返回是否写过边；严格校验可冲减总量（Spec §22.8.2 / R-VI-28），
+        超出即显式拒绝，不再 `min(qty, available)` 静默少冲。
         """
         original_line_id = line.get('invoice_line_id')
-        qty = abs(_f(line.get('qty')))
-        if not original_line_id or qty <= 0:
-            return
-        for rule_id in (RULE_SCHEDULE_BILLING, RULE_RECEIPT_AP, RULE_SHIPMENT_AP,
-                        RULE_CONSIGNMENT_AP):
+        wrote = False
+        for rule_id in EDGE_RULE_IDS:
             edges = self._find_active_edges(rule_id, original_line_id)
             if not edges:
                 continue
             available = sum(self._red_available(edge) for edge in edges)
             if qty > available + EPS:
                 raise VendorInvoiceError(
-                    '红冲数量 {0} 超过可冲减余量 {1}'.format(qty, available),
-                    'VI_RED_QTY_EXCEEDED', 'qty')
+                    '{0}数量 {1} 超过可冲减余量 {2}'.format(label, qty, available),
+                    error_code, 'qty')
             remaining = qty
             for edge in edges:
                 if remaining <= EPS:
@@ -2492,13 +2454,25 @@ class VendorInvoiceMatchService:
                 if red_qty <= EPS:
                     continue
                 try:
-                    red_ink_edge(self.ds, edge.get('id'), quantity=red_qty,
-                                 ref_id=str(line.get('id')),
-                                 derived_by='vendor_invoice_match_service')
-                except Exception as exc:
+                    red_ink_edge(
+                        self.ds, edge.get('id'), quantity=red_qty,
+                        ref_id=str(line.get('id')),
+                        derived_by='vendor_invoice_match_service')
+                except Exception as exc:  # noqa: BLE001 - 统一转业务异常
                     raise VendorInvoiceError(
-                        '红字冲减失败: {0}'.format(exc), 'VI_RED_INK_FAILED', 'invoice_line_id')
+                        '{0}: {1}'.format(error_prefix, exc), 'VI_RED_INK_FAILED',
+                        'invoice_line_id')
                 remaining -= red_qty
+            wrote = True
+        return wrote
+
+    def _write_credit_red_edges(self, header: Dict[str, Any], line: Dict[str, Any]) -> None:
+        """贷项 / 取消单：对原发票行的 billing / ap_match 边写红字冲减（净额归零）。"""
+        qty = abs(_f(line.get('qty')))
+        if not line.get('invoice_line_id') or qty <= 0:
+            return
+        self._red_ink_against_original(
+            line, qty=qty, error_code='VI_RED_QTY_EXCEEDED', label='红冲')
 
     def _write_adjustment_increase_edges(self, header: Dict[str, Any],
                                         line: Dict[str, Any]) -> None:
@@ -2512,82 +2486,20 @@ class VendorInvoiceMatchService:
             return  # 纯金额调整不写边
         original = self._load_line(original_line_id) or {}
         resolved = self._normalize_line_anchors(header, original)
-        line_id = line.get('id')
         unit = _s(line.get('uom_id') or resolved.get('uom_id'))
         net_amount = _f(line.get('net_amount'))
-        wrote = False
-
-        schedule_id = resolved.get('schedule_id')
-        if schedule_id:
-            open_qty = self._open_qty(schedule_id, MODE_PO_BASED)
-            if qty > open_qty + EPS:
-                raise VendorInvoiceError(
-                    '调整数量 {0} 超过订单可开票余量 {1}'.format(qty, open_qty),
-                    'VI_ADJUSTMENT_EXCEEDED', 'qty')
-            attach_edge(
-                self.ds, self.platform_ds, RULE_SCHEDULE_BILLING,
-                schedule_id, line_id, qty,
-                target_item=str(line_id), unit=unit,
-                amount=net_amount,
-                derived_by='vendor_invoice_match_service',
-            )
-            wrote = True
-
-        receipt_line_id = resolved.get('receipt_line_id')
-        if receipt_line_id:
-            open_qty = self._open_qty(None, MODE_GR_BASED, receipt_line_id)
-            if qty > open_qty + EPS:
-                raise VendorInvoiceError(
-                    '调整数量 {0} 超过收货可开票余量 {1}'.format(qty, open_qty),
-                    'VI_ADJUSTMENT_EXCEEDED', 'qty')
-            attach_edge(
-                self.ds, self.platform_ds, RULE_RECEIPT_AP,
-                receipt_line_id, line_id, qty,
-                target_item=str(line_id), unit=unit,
-                amount=net_amount,
-                derived_by='vendor_invoice_match_service',
-            )
-            wrote = True
-
-        shipment_line_id = resolved.get('shipment_line_id')
-        if shipment_line_id:
-            open_qty = self._open_qty(
-                None, MODE_SHIPMENT_BASED, shipment_line_id=shipment_line_id)
-            if qty > open_qty + EPS:
-                raise VendorInvoiceError(
-                    '调整数量 {0} 超过发运可开票余量 {1}'.format(qty, open_qty),
-                    'VI_ADJUSTMENT_EXCEEDED', 'qty')
-            attach_edge(
-                self.ds, self.platform_ds, RULE_SHIPMENT_AP,
-                shipment_line_id, line_id, qty,
-                target_item=str(line_id), unit=unit,
-                amount=net_amount,
-                derived_by='vendor_invoice_match_service',
-            )
-            wrote = True
-
-        settlement_line_id = resolved.get('consignment_settlement_line_id')
-        if settlement_line_id:
-            open_qty = self._open_qty(
-                None, MODE_CONSIGNMENT_BASED,
-                settlement_line_id=settlement_line_id)
-            if qty > open_qty + EPS:
-                raise VendorInvoiceError(
-                    '调整数量 {0} 超过寄售结算可开票余量 {1}'.format(qty, open_qty),
-                    'VI_ADJUSTMENT_EXCEEDED', 'qty')
-            attach_edge(
-                self.ds, self.platform_ds, RULE_CONSIGNMENT_AP,
-                settlement_line_id, line_id, qty,
-                target_item=str(line_id), unit=unit,
-                amount=net_amount,
-                derived_by='vendor_invoice_match_service',
-            )
-            wrote = True
-
-        if not wrote:
+        targets = self._anchor_targets(resolved)
+        if not targets:
             raise VendorInvoiceError(
                 '原发票行没有可追加的订单 / 收货锚点', 'VI_ADJUSTMENT_ANCHOR_MISSING',
                 'invoice_line_id')
+        for spec, anchor_id, open_qty in targets:
+            self._attach_consumption_edge(
+                line, source_id=anchor_id, rule_id=spec.rule_id,
+                open_qty=open_qty, net_amount=net_amount, unit=unit,
+                overridden=False, qty=qty,
+                error_code='VI_ADJUSTMENT_EXCEEDED',
+                error_message='调整数量 {0} 超过可开票余量 {1}'.format(qty, open_qty))
 
     def _write_adjustment_decrease_edges(self, header: Dict[str, Any],
                                         line: Dict[str, Any]) -> None:
@@ -2599,43 +2511,21 @@ class VendorInvoiceMatchService:
         qty = abs(_f(line.get('qty')))
         if qty <= 0:
             return  # 纯金额调整不写边
-        wrote = False
-        for rule_id in (RULE_SCHEDULE_BILLING, RULE_RECEIPT_AP, RULE_SHIPMENT_AP,
-                        RULE_CONSIGNMENT_AP):
-            edges = self._find_active_edges(rule_id, original_line_id)
-            if not edges:
-                continue
-            # 同一原行可能因 increase 调整产生多条 normal 边，需按累计可用量校验并逐条分摊
-            available = sum(self._red_available(edge) for edge in edges)
-            if qty > available + EPS:
-                raise VendorInvoiceError(
-                    '冲减数量 {0} 超过可冲减余量 {1}'.format(qty, available),
-                    'VI_ADJUSTMENT_EXCEEDED', 'qty')
-            remaining = qty
-            for edge in edges:
-                if remaining <= EPS:
-                    break
-                red_qty = min(remaining, self._red_available(edge))
-                if red_qty <= EPS:
-                    continue
-                try:
-                    red_ink_edge(self.ds, edge.get('id'), quantity=red_qty,
-                                 ref_id=str(line.get('id')),
-                                 derived_by='vendor_invoice_match_service')
-                except Exception as exc:
-                    raise VendorInvoiceError(
-                        '调整红字冲减失败: {0}'.format(exc), 'VI_RED_INK_FAILED', 'invoice_line_id')
-                remaining -= red_qty
-            wrote = True
+        wrote = self._red_ink_against_original(
+            line, qty=qty, error_code='VI_ADJUSTMENT_EXCEEDED', label='冲减',
+            error_prefix='调整红字冲减失败')
         if not wrote:
             raise VendorInvoiceError(
                 '原发票行没有可冲减的过账边', 'VI_ADJUSTMENT_ANCHOR_MISSING', 'invoice_line_id')
 
     def _find_active_edges(self, rule_id: str, target_line_id: Any) -> List[Dict[str, Any]]:
-        """按 id 升序返回该原行的全部 active normal 边（increase 可能追加多条）。"""
+        """按 id 升序返回该原行的全部 active normal 边（increase 可能追加多条）。
+
+        规则 ID 已唯一确定 source_bo，不再维护第二份来源白名单（曾漏寄售结算行）。
+        """
         return self._rows(
             'SELECT id, quantity, rule_id FROM doc_flow_edges '
-            "WHERE rule_id = ? AND source_bo IN ('purchase_order_schedule', 'receipt_line', 'shipment_line') "
+            'WHERE rule_id = ? '
             "AND target_bo = 'vendor_invoice_line' AND target_id = ? "
             "AND status = 'active' AND quantity_sign = 'normal' AND edge_kind = 'normal' "
             'ORDER BY rowid',

@@ -12,6 +12,7 @@ import json
 import pytest
 
 from meta.services.vendor_invoice_match_service import (
+    RULE_CONSIGNMENT_AP,
     VendorInvoiceError,
     VendorInvoiceMatchService,
     normalize_supplier_invoice_no,
@@ -442,6 +443,33 @@ def test_adjustment_price_trace_keeps_po_keys(ds, service):
 
 
 # --------------------------------------------------------------- 红字净额归零
+
+def test_credit_memo_reds_consignment_edge(ds, service):
+    """寄售锚定行同样可红冲：_find_active_edges 不得按 source_bo 白名单漏配。"""
+    orig_id = H.insert_invoice(ds, invoice_no='VI-ORIG-CNS',
+                               supplier_invoice_no='SI-CNS-1', status='posted')
+    orig_line_id = H.insert_line(ds, orig_id, qty=4.0, match_status='matched')
+    H.insert_edge(ds, rule_id=RULE_CONSIGNMENT_AP,
+                  source_bo='consignment_settlement_line', source_id=91,
+                  target_line_id=orig_line_id, quantity=4.0, amount=50.0)
+
+    credit_id = H.insert_invoice(
+        ds, invoice_no='VI-CREDIT-CNS', category='credit_memo', direction=-1,
+        supplier_invoice_no='SI-CNS-2',
+        net_amount=-50.0, tax_amount=-6.5, gross_amount=-56.5)
+    H.insert_line(ds, credit_id, qty=4.0, net_amount=-50.0, tax_amount=-6.5,
+                  gross_amount=-56.5, invoice_line_id=orig_line_id)
+
+    service.submit(credit_id)
+    service.post(credit_id)
+
+    red = ds.query(
+        "SELECT * FROM doc_flow_edges WHERE quantity_sign = 'red'")
+    assert len(red) == 1
+    assert red[0]['rule_id'].startswith(RULE_CONSIGNMENT_AP)
+    assert H.consumed_qty(
+        ds, 'consignment_settlement_line', 91, 'ap_match') == 0.0
+
 
 def test_credit_memo_red_ink_nets_to_zero(ds, service):
     # 原发票 + 行 + 一条正常 ap_match 边（绕开 derive，聚焦红冲逻辑）
