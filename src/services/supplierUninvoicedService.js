@@ -5,6 +5,12 @@
  *   GET /api/supplier_uninvoiced/list
  *   GET /api/supplier_uninvoiced/mode-drift
  *
+ * 开票动作（M2）走通用动作端点:
+ *   POST /api/v2/action/supplier_uninvoiced.generate_invoice
+ *   参数: source_object / source_line_id / qty / unit_price / invoice_date /
+ *         supplier_invoice_no / dry_run
+ *   由页面对话框通过 useBoAction().call 调用，本文件不重复封装。
+ *
  * 视图 v_supplier_uninvoiced_line 为唯一算术真源；前端不做任何余量/金额推导。
  */
 import { apiRoot } from '@/utils/httpClient'

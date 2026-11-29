@@ -1,7 +1,7 @@
 # 待开票台账（Supplier Uninvoiced Ledger）实施方案 v2 — 单一事实审视版
 
 - 日期：2026-11-29
-- 状态：M0、M1 已实现（M0 `f8c639fd` / M1 见 §7.3，2026-11-29）；M2–M5 待做
+- 状态：M0、M1、M2 已实现（M0 `f8c639fd` / M1 见 §7.3 / M2 见 §7.4，2026-11-29）；M3–M5 待做
 - 变更（v1 → v2）：
   1. 匹配模式下沉：新增 `vendor_accounts.invoice_match_mode`（供应商级默认），解析链收敛到唯一入口。
   2. 台账改「三桶」：暂估只认收货事实，订单口径只做催票提醒。
@@ -324,6 +324,22 @@ owner = `SupplierUninvoicedService.detect_mode_drift()`（唯一）。
 
 **M1 遗留说明**：`V-5` 结论 —— 视图由 migration 创建，不注册 BO `view_definition`，取数服务直接读视图；`R-UNINV-09`（已开票未收货不计提应付）在页面组标题与「计提」列双标识。
 
+### 7.4 实施记录（M2，2026-11-29）
+
+| 项 | 结果 |
+|---|---|
+| 动作注册 | `meta/services/supplier_uninvoiced_actions.py` 注册 `supplier_uninvoiced.generate_invoice`，由 `bo_action_registrations.register_all_bo_actions()` 接入；`supplier_uninvoiced` 非 BO，动作走通用 `POST /api/v2/action/<action_id>`，不走 `/bo/<type>/...` |
+| 权限 | 复用既有 `vendor_invoice:create`（不新增迁移、不改已应用 v407） |
+| 参数 / 校验 | `source_object, source_line_id, qty?, unit_price?, invoice_date?, supplier_invoice_no?, dry_run?`；`qty` 默认视图 `open_qty`，校验 `0 < qty ≤ open_qty`（`_open_qty_for` 状态守卫 + 读视图，本动作不重算余量）；`unit_price` 默认 `valuation_price`，为空报 `price_required` |
+| 金额 | 统一 `VendorInvoiceAmountService.preview_line_values`，返回 `net_amount / tax_amount / gross_amount / tax_rate_percent`；不复制计价逻辑 |
+| 建单 | 委派既有 `VendorInvoiceMatchService._insert_header/_insert_lines`（`negate=False, match_status=unmatched, link_original=False`）；头部 `status=draft`、`match_pricing_mode=manual`、`match_mode=视图值`；锚点落列按 `line_source_policy.invoice` |
+| 幂等 / OQ-8 | 不写回源单；草稿不落消耗边 ⇒ `open_qty` 不变，过账写 `ap_match` 消耗边后才下降（测试取证） |
+| B3 发货行 | `line_source_policy.invoice` 暂无 `shipment_line`，本动作返回 `anchor_unsupported`（暂不支持），待 `V-7` / M4 复核；前端该行显示「发货行待 V-7」 |
+| 前端 | `src/views/Purchase/SupplierUninvoicedLedger.vue`：行内「开票」→ 预填对话框（`dry_run` 取可开票量/单价/金额/提示，可改数量·单价·日期·供应商发票号），保存草稿后刷新列表；`src/services/supplierUninvoicedService.js` 补动作端点说明（调用走 `useBoAction`）|
+| 新增测试 | 12 passed：`dry_run` 预填 / 建单头行金额与状态 / 订单计划锚点 / 草稿不占量→过账后下降 / 超量 / `qty=0` / 手工单价 `price_source=manual` / 缺单价 / 发货行不支持 / 未知锚点 / 注册元数据 / handler 信封 |
+| 回归 | 79 passed：`test_supplier_uninvoiced_service`、`test_supplier_uninvoiced_api`、`test_supplier_uninvoiced_view`、`test_supplier_uninvoiced_ledger_menu`、`test_vendor_invoice_match`、`test_vendor_invoice_match_gaps` |
+| 夹具 | `meta/tests/factories/_vendor_invoice_helpers.py` 的 `purchase_order_lines` 增 `description / tax_code_id`，`seed_purchase_order` 增同名可选参数（默认 None，向后兼容）|
+
 ---
 
 ## 8. 测试与验收
@@ -335,6 +351,7 @@ owner = `SupplierUninvoicedService.detect_mode_drift()`（唯一）。
 | 回归 | 既有 `test_vendor_invoice_match_*.py` / `test_consignment_settlement_match.py` / `test_subcontract_settlement_invoice.py` | `_open_qty` 改读视图后**全部绿**（关键证据）|
 | 模式 | `meta/tests/service/test_match_mode_resolution.py` | 快照 > 供应商 > 参数 > 默认；批量版与单个版一致 |
 | API | `meta/tests/api/test_supplier_uninvoiced_api.py` | 必填筛选缺失报错；分页；权限码 |
+| 动作 | `meta/tests/service/test_supplier_uninvoiced_actions.py` | `dry_run` 预填；锚点建草稿；超量/缺价拒绝；草稿不占量、过账后下降；发货行暂不支持 |
 
 **验收 5 条**
 

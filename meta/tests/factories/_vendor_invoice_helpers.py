@@ -110,6 +110,8 @@ SUPPORT_DDL = (
         uom_id INTEGER,
         unit_price NUMERIC(18,6),
         tax_rate_percent NUMERIC(18,6),
+        description VARCHAR(200),
+        tax_code_id INTEGER,
         service_acceptance_required INTEGER NOT NULL DEFAULT 1
     )
     """,
@@ -672,7 +674,8 @@ def seed_purchase_order(ds, *, promised_qty=10.0, returned_qty=0.0,
                         po_line_id=PO_LINE_ID, schedule_id=SCHEDULE_ID,
                         uom_id=UOM_ID, status='confirmed',
                         tax_rate_percent=None, schedule_kind='delivery',
-                        service_acceptance_required=1):
+                        service_acceptance_required=1,
+                        description=None, tax_code_id=None):
     ds.execute(
         'INSERT OR REPLACE INTO purchase_orders '
         '(id, order_no, supplier_account_id, supplier_party_id, currency_id, '
@@ -685,10 +688,11 @@ def seed_purchase_order(ds, *, promised_qty=10.0, returned_qty=0.0,
     ds.execute(
         'INSERT OR REPLACE INTO purchase_order_lines '
         '(id, order_id, line_no, item_id, item_group_id, line_type_id, uom_id, '
-        ' unit_price, tax_rate_percent, service_acceptance_required) '
-        'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        ' unit_price, tax_rate_percent, description, tax_code_id, '
+        ' service_acceptance_required) '
+        'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
         [po_line_id, po_id, 1, ITEM_ID, None, line_type_id, uom_id, unit_price,
-         tax_rate_percent, service_acceptance_required],
+         tax_rate_percent, description, tax_code_id, service_acceptance_required],
     )
     ds.execute(
         'INSERT OR REPLACE INTO purchase_order_schedules '

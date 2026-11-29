@@ -189,6 +189,19 @@
               <el-tag v-else size="small" type="danger">非激活</el-tag>
             </template>
           </el-table-column>
+          <el-table-column label="操作" width="96" fixed="right">
+            <template #default="{ row }">
+              <AppButton
+                v-if="canInvoice(row)"
+                variant="primary"
+                size="xs"
+                @click="openInvoiceDialog(row)"
+              >
+                开票
+              </AppButton>
+              <span v-else class="row-muted">{{ invoiceHint(row) }}</span>
+            </template>
+          </el-table-column>
         </el-table>
       </AppCard>
 
@@ -203,6 +216,99 @@
           @size-change="handleSizeChange"
         />
       </div>
+
+      <el-dialog
+        v-model="invoiceDialog.visible"
+        title="生成草稿采购发票"
+        width="520px"
+        :close-on-click-modal="false"
+        append-to-body
+      >
+        <div v-if="invoiceDialog.row" class="invoice-dialog">
+          <div class="invoice-source">
+            <span>{{ invoiceDialog.row.source_doc_no || '—' }}</span>
+            <span class="row-sub">#{{ invoiceDialog.row.source_line_id }}</span>
+            <el-tag size="small" type="info">{{ sourceLabel(invoiceDialog.row.source_object) }}</el-tag>
+          </div>
+
+          <el-form label-width="104px" size="small">
+            <el-form-item label="可开票量">
+              {{ formatQty(invoiceDialog.preview ? invoiceDialog.preview.open_qty : invoiceDialog.row.open_qty) }}
+            </el-form-item>
+            <el-form-item label="开票数量">
+              <el-input-number
+                v-model="invoiceDialog.form.qty"
+                :min="0.0001"
+                :precision="4"
+                :step="1"
+                style="width: 100%"
+                @change="runInvoicePreview"
+              />
+            </el-form-item>
+            <el-form-item label="单价">
+              <el-input-number
+                v-model="invoiceDialog.form.unit_price"
+                :min="0"
+                :precision="6"
+                style="width: 100%"
+                @change="runInvoicePreview"
+              />
+            </el-form-item>
+            <el-form-item label="发票日期">
+              <el-date-picker
+                v-model="invoiceDialog.form.invoice_date"
+                type="date"
+                value-format="YYYY-MM-DD"
+                style="width: 100%"
+                @change="runInvoicePreview"
+              />
+            </el-form-item>
+            <el-form-item label="供应商发票号">
+              <el-input
+                v-model="invoiceDialog.form.supplier_invoice_no"
+                clearable
+                placeholder="选填"
+              />
+            </el-form-item>
+          </el-form>
+
+          <div v-if="invoiceDialog.preview" class="invoice-amounts">
+            <span>不含税 {{ formatAmount(invoiceDialog.preview.net_amount) }}</span>
+            <span>税额 {{ formatAmount(invoiceDialog.preview.tax_amount) }}</span>
+            <span>含税 {{ formatAmount(invoiceDialog.preview.gross_amount) }}</span>
+          </div>
+
+          <el-alert
+            v-if="invoiceDialog.error"
+            :title="invoiceDialog.error"
+            type="error"
+            :closable="false"
+          />
+          <el-alert
+            v-else
+            :title="invoiceDialog.preview && invoiceDialog.preview.note
+              ? invoiceDialog.preview.note
+              : '草稿不占可开票量，过账并匹配后才扣减'"
+            type="info"
+            :closable="false"
+          />
+        </div>
+
+        <template #footer>
+          <AppButton variant="secondary" size="sm" @click="invoiceDialog.visible = false">
+            取消
+          </AppButton>
+          <AppButton
+            variant="primary"
+            size="sm"
+            :loading="invoiceDialog.submitting"
+            :disabled="!!invoiceDialog.error || !invoiceDialog.preview"
+            @click="submitInvoice"
+          >
+            保存草稿
+          </AppButton>
+        </template>
+      </el-dialog>
     </div>
   </PageShell>
 </template>
@@ -210,10 +316,20 @@
 <script setup>
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useMessage } from '@/composables/useMessage'
+import { useBoAction } from '@/composables/useBoAction'
 import boService from '@/services/boService'
 import { listSupplierUninvoicedLines } from '@/services/supplierUninvoicedService'
 
 const message = useMessage()
+const { call: callAction } = useBoAction()
+
+const INVOICE_ACTION_ID = 'supplier_uninvoiced.generate_invoice'
+// line_source_policy.invoice 当前只含订单计划 / 收货行 / 寄售结算行；发货行待 V-7
+const INVOICE_SUPPORTED_SOURCES = [
+  'purchase_order_schedule',
+  'receipt_line',
+  'consignment_settlement_line'
+]
 
 const BUCKET_ORDER = ['uninvoiced_receipt', 'ordered_unreceived', 'invoiced_unreceived']
 const BUCKET_LABELS = {
@@ -256,6 +372,20 @@ const page = ref(1)
 const pageSize = ref(50)
 const loading = ref(false)
 const searched = ref(false)
+
+const invoiceDialog = reactive({
+  visible: false,
+  row: null,
+  submitting: false,
+  error: '',
+  preview: null,
+  form: {
+    qty: null,
+    unit_price: null,
+    invoice_date: '',
+    supplier_invoice_no: ''
+  }
+})
 
 const bucketGroups = computed(() =>
   BUCKET_ORDER
@@ -311,6 +441,77 @@ function formatAmount(value) {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2
   })
+}
+
+function todayStr() {
+  return formatDate(new Date())
+}
+
+function canInvoice(row) {
+  return INVOICE_SUPPORTED_SOURCES.includes(row.source_object) && Number(row.open_qty) > 0
+}
+
+function invoiceHint(row) {
+  if (row.source_object === 'shipment_line') return '发货行待 V-7'
+  return '—'
+}
+
+function buildInvoicePayload(dryRun) {
+  const form = invoiceDialog.form
+  return {
+    source_object: invoiceDialog.row.source_object,
+    source_line_id: invoiceDialog.row.source_line_id,
+    qty: form.qty,
+    unit_price: form.unit_price,
+    invoice_date: form.invoice_date,
+    supplier_invoice_no: form.supplier_invoice_no.trim() || undefined,
+    dry_run: dryRun
+  }
+}
+
+async function runInvoicePreview() {
+  if (!invoiceDialog.row) return
+  invoiceDialog.error = ''
+  invoiceDialog.preview = null
+  const res = await callAction(INVOICE_ACTION_ID, buildInvoicePayload(true))
+  if (!res.success) {
+    invoiceDialog.error = res.message || '预填校验失败'
+    return
+  }
+  invoiceDialog.preview = res.data || null
+}
+
+function openInvoiceDialog(row) {
+  invoiceDialog.row = row
+  invoiceDialog.error = ''
+  invoiceDialog.preview = null
+  invoiceDialog.form.qty = Number(row.open_qty)
+  invoiceDialog.form.unit_price = row.valuation_price === null || row.valuation_price === undefined
+    ? null
+    : Number(row.valuation_price)
+  invoiceDialog.form.invoice_date = todayStr()
+  invoiceDialog.form.supplier_invoice_no = ''
+  invoiceDialog.visible = true
+  runInvoicePreview()
+}
+
+async function submitInvoice() {
+  if (!invoiceDialog.row || invoiceDialog.submitting) return
+  invoiceDialog.submitting = true
+  invoiceDialog.error = ''
+  try {
+    const res = await callAction(INVOICE_ACTION_ID, buildInvoicePayload(false))
+    if (!res.success) {
+      invoiceDialog.error = res.message || '生成草稿失败'
+      return
+    }
+    const data = res.data || {}
+    message.success(`已生成草稿发票 ${data.invoice_no || `#${data.invoice_id}`}（草稿不占可开票量）`)
+    invoiceDialog.visible = false
+    await search(page.value)
+  } finally {
+    invoiceDialog.submitting = false
+  }
 }
 
 async function loadOptions() {
@@ -494,5 +695,26 @@ onMounted(loadOptions)
   display: flex;
   justify-content: flex-end;
   margin-top: 12px;
+}
+
+.row-muted {
+  font-size: 12px;
+  color: var(--text-secondary, #909399);
+}
+
+.invoice-source {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.invoice-amounts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  margin-bottom: 10px;
+  font-size: 13px;
+  color: var(--text-regular, #606266);
 }
 </style>
