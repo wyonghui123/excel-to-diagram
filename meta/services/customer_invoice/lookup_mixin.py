@@ -8,6 +8,8 @@ import logging
 from decimal import Decimal
 from typing import Any, Dict, List, Optional
 
+from meta.core.billing_readiness import evaluate, first, state_check
+from meta.core.line_matcher import available as line_available
 from meta.services.internal_trade_policy import (
     ar_quantity_basis,
     resolve_title_transfer_point_from_param,
@@ -190,22 +192,34 @@ class InvoiceLookupMixin:
             raise CustomerInvoiceError(
                 '开票计划期次不存在（id=%s）' % schedule_id,
                 field_name='schedule_id', rule='INVOICE_SOURCE_INVALID')
-        if schedule.get('schedule_kind') != SCHEDULE_BILLING_KIND:
-            raise CustomerInvoiceError(
-                '计划行不是开票计划（kind=%s）' % schedule.get('schedule_kind'),
-                field_name='schedule_id', rule='INVOICE_PLAN_STATE_INVALID')
-        if schedule.get('status') not in SCHEDULE_BILLABLE_STATUSES:
-            raise CustomerInvoiceError(
-                '开票计划期次状态 %s 不允许开票' % schedule.get('status'),
-                field_name='schedule_id', rule='INVOICE_PLAN_STATE_INVALID')
+        reason = first(evaluate([
+            state_check('INVOICE_PLAN_STATE_INVALID',
+                        '计划行不是开票计划（kind=%s）'
+                        % schedule.get('schedule_kind'),
+                        schedule.get('schedule_kind'),
+                        (SCHEDULE_BILLING_KIND,), field='schedule_id'),
+            state_check('INVOICE_PLAN_STATE_INVALID',
+                        '开票计划期次状态 %s 不允许开票' % schedule.get('status'),
+                        schedule.get('status'), SCHEDULE_BILLABLE_STATUSES,
+                        field='schedule_id'),
+        ]))
+        if reason:
+            raise CustomerInvoiceError(reason['message'],
+                                       field_name=reason['field'],
+                                       rule=reason['code'])
         return schedule
 
     def _require_billable_order(self, order_id: Any) -> Dict[str, Any]:
         order = self._require_order(order_id)
-        if order.get('status') not in ORDER_BILLABLE_STATUSES:
-            raise CustomerInvoiceError(
-                '销售订单状态 %s 不允许按计划开票' % order.get('status'),
-                field_name='schedule_id', rule='INVOICE_ORDER_STATE_INVALID')
+        reason = first(evaluate([state_check(
+            'INVOICE_ORDER_STATE_INVALID',
+            '销售订单状态 %s 不允许按计划开票' % order.get('status'),
+            order.get('status'), ORDER_BILLABLE_STATUSES,
+            field='schedule_id')]))
+        if reason:
+            raise CustomerInvoiceError(reason['message'],
+                                       field_name=reason['field'],
+                                       rule=reason['code'])
         return order
 
     def _load_payment_term(self, term_id: Any) -> Optional[Dict[str, Any]]:
@@ -290,8 +304,9 @@ class InvoiceLookupMixin:
         return meta
 
     def _available_shipment_qty(self, shipment_line: Dict[str, Any]) -> Decimal:
-        return (_to_decimal(shipment_line.get('qty'))
-                - _to_decimal(shipment_line.get('billed_qty')))
+        return line_available(shipment_line.get('qty'),
+                              shipment_line.get('billed_qty'),
+                              floor_zero=False)
 
     def _uses_arrival_basis(self, order: Dict[str, Any]) -> bool:
         """内部 SO 且时点为 arrival 时，AR 取收货量（P2-3 T-3-4）。"""
@@ -314,11 +329,12 @@ class InvoiceLookupMixin:
             "WHERE sl.id = ? AND r.status = 'posted'", [so_line_id])
         received = _to_decimal(rows[0].get('qty')) if rows else Decimal('0')
         invoiced = self._invoiced_qty_for_order_line(so_line_id)
-        return max(received - invoiced, Decimal('0'))
+        return line_available(received, invoiced)
 
     def _available_order_qty(self, order_line: Dict[str, Any]) -> Decimal:
-        return (_to_decimal(order_line.get('qty'))
-                - _to_decimal(order_line.get('billed_qty')))
+        return line_available(order_line.get('qty'),
+                              order_line.get('billed_qty'),
+                              floor_zero=False)
 
     def _header_snapshot_from_order(self, order: Dict[str, Any]) -> Dict[str, Any]:
         return {

@@ -2134,3 +2134,37 @@ action_runtime:
         total_revenue: {type: number}
         total_cost: {type: number}
         total_margin_percent: {type: number}
+
+# [CAP-11] 报价单抬头默认值（守卫按 group 应用）
+defaults:
+  - field: quote_date
+    from: quotation_header
+    only_if_empty: false       # 与旧实现一致：始终按 today / 显式值归一化
+    group: quotation_header
+  - field: valid_to
+    from: quotation_header
+    group: quotation_header
+  - field: price_date
+    from: quotation_header
+    group: quotation_header
+  - field: status
+    value: draft
+    group: quotation_header
+  - field: approval_status
+    value: not_required
+    group: quotation_header
+  - field: pricing_status
+    value: pending
+    group: quotation_header
+  - field: revision_no
+    value: 1
+    group: quotation_header
+  - field: net_amount
+    value: 0
+    group: quotation_header
+  - field: tax_amount
+    value: 0
+    group: quotation_header
+  - field: gross_amount
+    value: 0
+    group: quotation_header

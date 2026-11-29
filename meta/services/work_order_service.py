@@ -73,6 +73,8 @@ from meta.core.asset_rule_params import (
     typed_default,
 )
 from meta.core.coercion import as_float, now_str
+from meta.core.optimistic_update import (
+    OptimisticUpdateConflict, optimistic_update)
 from meta.core.parameter_reader import read_parameter
 from meta.core.state_action import apply_state
 from meta.core.rule_keys import approval_key, control_parameter_key
@@ -388,7 +390,8 @@ class WorkOrderService:
         _parse_dt(opened_at)  # 格式校验（非法直接拒绝）
         scope = self.validate_project_scope(payload)
 
-        work_order_no = payload.get('work_order_no') or self._next_work_order_no()
+        work_order_no = payload.get('work_order_no') or self._allocate_work_order_no(
+            payload, opened_at)
         now = _now()
         row = {
             'work_order_no': work_order_no,
@@ -728,7 +731,8 @@ class WorkOrderService:
         opened_at = payload.get('opened_at') or _now()
         _parse_dt(opened_at)  # 格式校验（非法直接拒绝）
 
-        work_order_no = payload.get('work_order_no') or self._next_work_order_no()
+        work_order_no = payload.get('work_order_no') or self._allocate_work_order_no(
+            payload, opened_at)
         now = _now()
         row = {
             'work_order_no': work_order_no,
@@ -1023,25 +1027,23 @@ class WorkOrderService:
                             trace_id=trace_id, dims=dims)
 
         cost = _num(unit_cost)
-        set_parts = ['qty_issued = ?', 'qty_returned = ?', 'updated_at = ?']
-        set_values: List[Any] = [new_issued, returned, _now()]
+        changes: Dict[str, Any] = {
+            'qty_issued': new_issued,
+            'qty_returned': returned,
+            'updated_at': _now(),
+        }
         if reason:
-            set_parts.append('deviation_reason = ?')
-            set_values.append(reason)
+            changes['deviation_reason'] = reason
         if cost is not None:
-            set_parts.append('issue_unit_cost = ?')
-            set_values.append(cost)
-            set_parts.append('issue_cost_amount = ?')
-            set_values.append(_round4(
+            changes['issue_unit_cost'] = cost
+            changes['issue_cost_amount'] = _round4(
                 (_num(component.get('issue_cost_amount')) or 0.0)
-                + cost * quantity))
+                + cost * quantity)
         # 单语句 CAS：以读到的旧值做等值条件，避免读改写之间被并发覆盖
-        cursor = self.ds.execute(
-            'UPDATE %s SET %s WHERE id = ? AND qty_issued = ? '
-            'AND qty_returned = ?' % (COMPONENT_TABLE, ', '.join(set_parts)),
-            set_values + [component_id, issued, returned])
-        rowcount = getattr(cursor, 'rowcount', None)
-        if rowcount is not None and rowcount != 1:
+        try:
+            optimistic_update(self.ds, COMPONENT_TABLE, component_id, changes,
+                              {'qty_issued': issued, 'qty_returned': returned})
+        except OptimisticUpdateConflict:
             self._trace(trace_id, RULES[WO_ISSUE_CONFLICT]['rule_key'],
                         'block',
                         object_type='work_order_component',
@@ -1056,7 +1058,7 @@ class WorkOrderService:
                 rule=WO_ISSUE_CONFLICT,
                 details={'component_id': component_id,
                          'expected_qty_issued': issued,
-                         'trace_id': trace_id})
+                         'trace_id': trace_id}) from None
 
         if over:
             self._append_change_event(work_order_id, 'work_order.over_issue', {
@@ -2650,7 +2652,20 @@ class WorkOrderService:
             'breached_at FROM %s WHERE work_order_id = ? ORDER BY id'
             % MILESTONE_TABLE, [work_order_id])
 
+    def _allocate_work_order_no(self, payload: Dict[str, Any], opened_at: Any) -> str:
+        """取号：声明 numbering 走门面，否则回落旧格式（WO-yyyyMM-NNNN）。"""
+        from meta.services.document_number_service import DocumentNumberService
+
+        number, _via_facade = DocumentNumberService(self.ds).allocate_or_fallback(
+            'work_order',
+            {'work_order_no': payload.get('work_order_no'),
+             'opened_at': opened_at,
+             'created_at': opened_at},
+            self._next_work_order_no)
+        return number
+
     def _next_work_order_no(self) -> str:
+        """旧格式回落（门面未声明取号规则时使用）。"""
         prefix = 'WO-%s-' % datetime.now().strftime('%Y%m')
         rows = self.ds.query(
             'SELECT work_order_no FROM %s WHERE work_order_no LIKE ? '

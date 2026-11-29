@@ -9,6 +9,7 @@ from decimal import Decimal
 from typing import Any, Dict, List
 
 from meta.core.rounding import normalize_decimals, round_amount
+from meta.core.schedule_generator import plan_periods
 from meta.services.customer_invoice.constants import (
     SHIPMENT_LINE_TABLE,
     ORDER_TABLE,
@@ -125,39 +126,16 @@ class InvoiceBillingMixin:
                           periods: List[Dict[str, Any]],
                           decimals: int = DEFAULT_DECIMALS
                           ) -> List[Dict[str, Any]]:
-        """前 N-1 期按比例舍入到**币种精度**，最后一期吸收尾差；非正期次顺延合并。"""
-        decimals = normalize_decimals(decimals)
-        raw = []
-        allocated = Decimal('0')
-        for index, period in enumerate(periods):
-            if index < len(periods) - 1:
-                amount = round_amount(
-                    gross * period['ratio'] / Decimal('100'), decimals)
-                allocated += amount
-            else:
-                amount = round_amount(gross - allocated, decimals)
-            raw.append(dict(period, amount=amount))
+        """前 N-1 期按比例舍入到**币种精度**，最后一期吸收尾差；非正期次顺延合并。
 
-        merged = []
-        carry = Decimal('0')
-        carry_ratio = Decimal('0')
-        for item in raw:
-            amount = item['amount'] + carry
-            ratio = item['ratio'] + carry_ratio
-            carry = Decimal('0')
-            carry_ratio = Decimal('0')
-            if amount <= 0:
-                carry = amount
-                carry_ratio = ratio
-                continue
-            merged.append(dict(item, amount=amount, ratio=ratio))
-        if carry != 0 and merged:
-            merged[-1]['amount'] += carry
-            merged[-1]['ratio'] += carry_ratio
-        if not merged:
-            last = raw[-1]
-            merged = [dict(last, amount=Decimal('0'), ratio=Decimal('100'))]
-        return merged
+        算法唯一实现 = `core.schedule_generator.plan_periods`（CAP-02），
+        本方法只负责把期次元数据按 `index` 回挂。
+        """
+        plan = plan_periods(
+            gross, [period['ratio'] for period in periods],
+            decimals=decimals, skip_non_positive=True)
+        return [dict(periods[item['index']], amount=item['amount'],
+                     ratio=item['ratio']) for item in plan]
 
     # ================================================================ 回写
 

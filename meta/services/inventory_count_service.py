@@ -515,86 +515,100 @@ class InventoryCountService:
         now = _now()
         entries: List[Dict[str, Any]] = []
 
-        with self.ds.transaction():
-            adjustment_no = next_document_no(self.ds, 'ADJ', today,
-                                             _ADJ_SEQ_PATTERN)
-            cursor = self.ds.execute(
-                'INSERT INTO %s (adjustment_no, adjustment_type, status, '
-                'org_id, location_id, reason_code, reason_text, posting_date, '
-                'source_count_id, created_by, created_at, posted_by, posted_at, '
-                'updated_at) '
-                'VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?)'
-                % ADJ_TABLE,
-                [adjustment_no, TYPE_COUNT_DIFFERENCE, STATUS_POSTED,
-                 header['org_id'], header.get('location_id'),
-                 '盘点单 %s 差异' % count_no, today, header['id'],
-                 user_name, now, user_name, now, now])
-            adjustment_id = cursor.lastrowid
+        # [CAP-16 2026-11-29] 幂等键 = 盘点单 id（服务端派生、用户不可编辑）。
+        # 串行重复过账仍由上方状态闸门拒绝（FR-007）；此处只兜住并发双过账：
+        # 第二个请求命中已领取键 → 返回首次结果，不重复生成调整单。
+        from meta.core.idempotency import build_key
+        from meta.core.task_idempotency import (
+            ensure_idempotency_table, idempotency_table_exists, run_idempotent)
+        idem_key = build_key('inventory_adjustment', header['id'])
+        if not idempotency_table_exists(self.ds):
+            ensure_idempotency_table(self.ds)
 
-            for line_no, (line, variance) in enumerate(diffs, start=1):
-                batch_id = line.get('batch_id')
-                if _blank(batch_id) or int(batch_id) == 0:
-                    batch_id = None
-                stock_status = line.get('stock_status') or 'unrestricted'
-                qty = abs(variance)
-                if variance > 0:
-                    from_status, to_status = None, stock_status
-                    transaction_type, direction = 'COUNT_INCREASE', 'in'
-                else:
-                    from_status, to_status = stock_status, None
-                    transaction_type, direction = 'COUNT_DECREASE', 'out'
-                self.ds.execute(
-                    'INSERT INTO %s (adjustment_id, line_no, item_id, '
-                    'location_id, batch_id, uom_id, qty, from_stock_status, '
-                    'to_stock_status, source_count_line_id, remark, '
-                    'created_at, updated_at) '
-                    'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)'
-                    % ADJ_LINE_TABLE,
-                    [adjustment_id, line_no, line['item_id'],
-                     line.get('location_id'), batch_id, line['uom_id'], qty,
-                     from_status, to_status, line['id'], now, now])
-                entries.append({
-                    'transaction_date': today,
-                    'org_id': header['org_id'],
-                    'location_id': line.get('location_id'),
-                    'item_id': line['item_id'],
-                    'uom_id': line['uom_id'],
-                    'qty': qty,
-                    'batch_id': batch_id,
-                    'stock_status': stock_status,
-                    'direction': direction,
-                    'transaction_type': transaction_type,
-                    'source_line_id': str(line['id']),
-                    'created_by': user_name,
-                })
+        def _post_once(_ds):
+            with self.ds.transaction():
+                adjustment_no = next_document_no(self.ds, 'ADJ', today,
+                                                 _ADJ_SEQ_PATTERN)
+                cursor = self.ds.execute(
+                    'INSERT INTO %s (adjustment_no, adjustment_type, status, '
+                    'org_id, location_id, reason_code, reason_text, posting_date, '
+                    'source_count_id, created_by, created_at, posted_by, posted_at, '
+                    'updated_at) '
+                    'VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?)'
+                    % ADJ_TABLE,
+                    [adjustment_no, TYPE_COUNT_DIFFERENCE, STATUS_POSTED,
+                     header['org_id'], header.get('location_id'),
+                     '盘点单 %s 差异' % count_no, today, header['id'],
+                     user_name, now, user_name, now, now])
+                adjustment_id = cursor.lastrowid
 
-            result = self.posting.post(
-                entries,
-                {
-                    'source_doc_type': 'inventory_count',
-                    'source_doc_id': header['id'],
-                    'source_doc_no': count_no,
-                    'source_event_key': 'count:%s' % count_no,
-                    'transaction_date': today,
-                    'created_by': user_name,
-                },
-                allow_non_unrestricted=True,
-                allow_blocked_batch=True,
-                bypass_posting_block=True)
-            if serial_ready:
-                self._register_serials(header['id'])
-            self._apply_transition(
-                'post', header, now=now,
-                extra_sets={'posted_at': now,
-                            'generated_adjustment_id': adjustment_id})
+                for line_no, (line, variance) in enumerate(diffs, start=1):
+                    batch_id = line.get('batch_id')
+                    if _blank(batch_id) or int(batch_id) == 0:
+                        batch_id = None
+                    stock_status = line.get('stock_status') or 'unrestricted'
+                    qty = abs(variance)
+                    if variance > 0:
+                        from_status, to_status = None, stock_status
+                        transaction_type, direction = 'COUNT_INCREASE', 'in'
+                    else:
+                        from_status, to_status = stock_status, None
+                        transaction_type, direction = 'COUNT_DECREASE', 'out'
+                    self.ds.execute(
+                        'INSERT INTO %s (adjustment_id, line_no, item_id, '
+                        'location_id, batch_id, uom_id, qty, from_stock_status, '
+                        'to_stock_status, source_count_line_id, remark, '
+                        'created_at, updated_at) '
+                        'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)'
+                        % ADJ_LINE_TABLE,
+                        [adjustment_id, line_no, line['item_id'],
+                         line.get('location_id'), batch_id, line['uom_id'], qty,
+                         from_status, to_status, line['id'], now, now])
+                    entries.append({
+                        'transaction_date': today,
+                        'org_id': header['org_id'],
+                        'location_id': line.get('location_id'),
+                        'item_id': line['item_id'],
+                        'uom_id': line['uom_id'],
+                        'qty': qty,
+                        'batch_id': batch_id,
+                        'stock_status': stock_status,
+                        'direction': direction,
+                        'transaction_type': transaction_type,
+                        'source_line_id': str(line['id']),
+                        'created_by': user_name,
+                    })
 
+                result = self.posting.post(
+                    entries,
+                    {
+                        'source_doc_type': 'inventory_count',
+                        'source_doc_id': header['id'],
+                        'source_doc_no': count_no,
+                        'source_event_key': 'count:%s' % count_no,
+                        'transaction_date': today,
+                        'created_by': user_name,
+                    },
+                    allow_non_unrestricted=True,
+                    allow_blocked_batch=True,
+                    bypass_posting_block=True)
+                if serial_ready:
+                    self._register_serials(header['id'])
+                self._apply_transition(
+                    'post', header, now=now,
+                    extra_sets={'posted_at': now,
+                                'generated_adjustment_id': adjustment_id})
+            return {'count_id': header['id'], 'count_no': count_no,
+                    'status': STATUS_POSTED, 'adjustment_id': adjustment_id,
+                    'adjustment_no': adjustment_no,
+                    'created': result.get('created', 0)}
+
+        payload = run_idempotent(self.ds, idem_key, _post_once)['result']
         logger.info(
             '[inventory-count] post id=%s no=%s adjustment=%s created=%s',
-            header['id'], count_no, adjustment_no, result.get('created'))
-        return {'count_id': header['id'], 'count_no': count_no,
-                'status': STATUS_POSTED, 'adjustment_id': adjustment_id,
-                'adjustment_no': adjustment_no,
-                'created': result.get('created', 0)}
+            header['id'], count_no, payload.get('adjustment_no'),
+            payload.get('created'))
+        return payload
 
     def correct(self, count_id: Any, reason: str,
                 user_info: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:

@@ -15,6 +15,7 @@ import logging
 from datetime import date
 from typing import Any, Dict, List, Optional, Tuple
 
+from meta.core.currency_convert import CurrencyRateMissing, resolve_rate
 from meta.services.supplier_negotiation_service import (
     NEGOTIATION_LINE_TABLE,
     RESPONSE_LINE_TABLE,
@@ -95,26 +96,12 @@ def _fx_rate(ds, from_currency_id: Any, to_currency_id: Any,
     """响应币 → 谈判币汇率；同币种返回 1.0，缺失返回 None。"""
     if from_currency_id in (None, '') or to_currency_id in (None, ''):
         return None
-    if str(from_currency_id) == str(to_currency_id):
-        return 1.0
     try:
-        rows = ds.query(
-            'SELECT rate FROM currency_rates '
-            ' WHERE currency_id = ? AND to_currency_id = ? AND rate_type = ? '
-            '   AND valid_from <= ? '
-            ' ORDER BY valid_from DESC, id DESC LIMIT 1',
-            [from_currency_id, to_currency_id, rate_type or DEFAULT_FX_RATE_TYPE,
-             on_date])
-    except Exception as error:  # noqa: BLE001 - 汇率表缺失按无汇率处理
-        logger.warning('[supplier_compare] 读取汇率失败: %s', error)
+        return float(resolve_rate(
+            ds, from_currency_id, to_currency_id, on_date,
+            rate_type=rate_type or DEFAULT_FX_RATE_TYPE))
+    except CurrencyRateMissing:
         return None
-    if not rows:
-        return None
-    try:
-        rate = float(rows[0].get('rate'))
-    except (TypeError, ValueError):
-        return None
-    return rate if rate > 0 else None
 
 
 def _uom_factor(ds, item_id: Any, from_uom_id: Any,

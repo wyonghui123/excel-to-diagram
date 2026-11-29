@@ -1577,3 +1577,65 @@ ui_view_config:
         columns:
           - fields: [requested_date, plant_location_id]
           - fields: [status]
+
+# [CAP-11] 行级默认值声明（守卫按 group 应用，bo_api 通用路径不消费）
+defaults:
+  # 物料属性默认值（R-SU-1 / W2-A）
+  - field: uom_id
+    from: item_line_defaults
+    triggers: [item_id]
+    group: item_line
+  - field: billing_method
+    from: item_line_defaults
+    triggers: [item_id]
+    group: item_line
+  - field: required_resource_type
+    from: item_line_defaults
+    triggers: [item_id]
+    group: item_line
+  - field: service_duration
+    from: item_line_defaults
+    triggers: [item_id]
+    group: item_line
+  - field: duration_type
+    from: item_line_defaults
+    triggers: [item_id]
+    group: item_line
+  # 退货行按原行快照（E6 / R-RET，不复制 qty / 单价 / 收货点）
+  - field: item_id
+    from: return_line_ref
+    triggers: [reference_line_id]
+    group: return_line
+  - field: customer_item_code
+    from: return_line_ref
+    triggers: [reference_line_id]
+    group: return_line
+  - field: description
+    from: return_line_ref
+    triggers: [reference_line_id]
+    group: return_line
+  - field: uom_id
+    from: return_line_ref
+    triggers: [reference_line_id]
+    group: return_line
+  - field: tax_code_id
+    from: return_line_ref
+    triggers: [reference_line_id]
+    group: return_line
+  # 销售合同行快照（G-1 / OQ-4）
+  - field: unit_price
+    from: sales_contract_line
+    triggers: [contract_line_id]
+    group: sales_contract_line
+  - field: tax_code_id
+    from: sales_contract_line
+    triggers: [contract_line_id]
+    group: sales_contract_line
+  - field: tax_rate_percent
+    from: sales_contract_line
+    triggers: [contract_line_id]
+    group: sales_contract_line
+  - field: uom_id
+    from: sales_contract_line
+    triggers: [contract_line_id]
+    group: sales_contract_line

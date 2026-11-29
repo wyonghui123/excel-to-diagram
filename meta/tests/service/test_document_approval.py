@@ -491,12 +491,15 @@ def test_withdraw_is_idempotent_on_draft(conn, ds, monkeypatch):
     assert called == []
 
 
-def test_withdraw_rejects_other_object_types(conn, ds, monkeypatch):
-    """未提供回退处理器的单据类型 fail-closed（任务侧据此拒绝撤回）。"""
+def test_withdraw_rejects_unregistered_object_type(conn, ds, monkeypatch):
+    """未提供回退处理器的单据类型 fail-closed（任务侧据此拒绝撤回）。
+
+    [CAP-07] transfer_order 已注册撤回；未注册类型改用 lead 验证兜底。
+    """
     _insert_order(conn, status='submitted')
     _patch_ds(monkeypatch, ds)
 
-    result = withdraw_approval('transfer_order', 1)
+    result = withdraw_approval('lead', 1)
 
     assert result['success'] is False
     assert result['code'] == 'WITHDRAW_NOT_SUPPORTED'

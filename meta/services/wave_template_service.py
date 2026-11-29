@@ -53,7 +53,7 @@ class WaveTemplateService:
                 WAVE_TEMPLATE_NOT_ACTIVE, '波次模板未启用，不可用于建波次',
                 {'template_id': template_id, 'status': template.get('status')})
 
-        no = wave_no or self._next_wave_no(template)
+        no = wave_no or self._allocate_wave_no(template)
         lines = self._selection_lines(template)
 
         with self.ds.transaction():
@@ -121,7 +121,30 @@ class WaveTemplateService:
             return None
         return rows[0] if rows else None
 
-    @staticmethod
-    def _next_wave_no(template: Dict[str, Any]) -> str:
+    def _allocate_wave_no(self, template: Dict[str, Any]) -> str:
+        """取号：声明 numbering 走门面，否则回落旧格式（模板号-日期-当日流水）。"""
+        from meta.services.document_number_service import DocumentNumberService
+
+        number, _via_facade = DocumentNumberService(self.ds).allocate_or_fallback(
+            'wave', {'wave_no': None}, lambda: self._next_wave_no(template))
+        return number
+
+    def _next_wave_no(self, template: Dict[str, Any]) -> str:
+        """旧格式回落：<模板号>-<yyyyMMdd>-<6 位当日流水>。
+
+        [CAP-08] 原为秒级时间戳（并发建波次必撞号），改为按当日流水递增；
+        时间维度由 waves.created_at 承载。
+        """
         code = str(template.get('code') or 'WAVE').replace(' ', '_')
-        return '%s-%s' % (code, datetime.now().strftime('%Y%m%d%H%M%S'))
+        prefix = '%s-%s-' % (code, datetime.now().strftime('%Y%m%d'))
+        rows = self.ds.query(
+            'SELECT wave_no FROM waves WHERE wave_no LIKE ? '
+            'ORDER BY wave_no DESC LIMIT 1', [prefix + '%'])
+        seq = 1
+        if rows:
+            tail = str(rows[0].get('wave_no') or '').rsplit('-', 1)[-1]
+            try:
+                seq = int(tail) + 1
+            except ValueError:
+                seq = 1
+        return '%s%06d' % (prefix, seq)

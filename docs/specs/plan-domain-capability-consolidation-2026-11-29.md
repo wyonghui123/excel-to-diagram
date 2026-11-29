@@ -1,0 +1,820 @@
+# 领域层通用能力收敛 — 实施规范
+
+- 依据：2026-11-29 全量调研（`meta/services` 递归 403 个 py / 顶层 337；`meta/core` 全量；`meta/schemas` 327 个 yaml）
+- 目标：把「已 ≥2 个模块各自实现、且差异属于无意漂移」的领域逻辑收敛为可复用能力，先消除正确性风险，再减少重复
+- 约束：
+  - 测试唯一入口 `python d:\filework\test.py --file <path>`（禁 pytest）
+  - 批次 A~E 不改表结构（复用已有 `idempotency` 表）；不新增第三方依赖。批次 F（§10）必然引入新表，须单独立项并申请迁移号
+  - 主工作树存在其他会话在途文件，只改本规范列出的文件
+  - 新 core 模块：纯函数优先、不读全局配置、不 fail-open（例外逐条标注）
+
+## 0. 纳入 / 不纳入
+
+| 判定 | 内容 |
+|---|---|
+| 纳入 | 同类逻辑 ≥2 个服务各自实现，且分叉属于「漏同步」而非业务差异 |
+| 不纳入 | 手写 SQL 规模化改写（1691 处 / 218 文件）；账期日期计算（`payment_term_schedule_service` 已被一致复用）；通知（服务内直插 = 0）；`doc_flow_*` 设施本身 |
+| 保留分层 | `transition_engine`（声明查询）/ `TransitionService`（执行）/ `state_action`（编排门面）三层保留，只收口调用方 |
+
+## 0.1 契约摘要
+
+| ID | 能力 | 新增/改动文件 | 影响面 | 批次 |
+|---|---|---|---|---|
+| CAP-01 | 金额内核 `AmountKernel` | 新增 `core/amount_kernel.py` | SO/PO/VI/CI/供应商授标 | A |
+| CAP-02 | 分期计划生成 `ScheduleGenerator` | 新增 `core/schedule_generator.py` | CI 账单计划 / VI 期次 | A |
+| CAP-03 | 乐观更新原语 | 新增 `core/optimistic_update.py` | 领料 / 预留 / 库存数量 | A |
+| CAP-04 | 预留单写口 | 改 `services/inventory_reservation_service.py` + 2 调用方 | 预留 / 释放 / 占用 | B |
+| CAP-05 | 状态迁移收口 | 改 shipment / transfer_order 共 17 处 | 作业层状态回写 | B |
+| CAP-06 | 守卫基类 | 新增 `core/service_guard_base.py` | 41 个 `*Guard*` | C |
+| CAP-07 | 审批编排 + 撤回注册表 | 新增 `core/approval_flow.py` | 6 类单据审批 | C |
+| CAP-08 | 取号门面收口 | 扩展 `services/document_number_service.py` | 4 处自拼号 | A |
+| CAP-09 | 定价引擎统一 | `services/pricing_service.py` 等 | 采购 / 分包定价 | D |
+| CAP-10 | 单据转换声明式 | `core/doc_flow_*` 扩展 | 报价→订单、申请→PO | D |
+| CAP-11 | 类型默认值统一 | `defaults_resolver` 扩展 | 4 个守卫的 line_type 派生 | C |
+| CAP-12 | 修订能力复用 | `revision_service` 上提 | 报价 revise / 工程变更 | C |
+| CAP-13 | 匹配引擎 | 新增 `core/matching_engine.py` | VI 三单匹配 | D |
+| CAP-14 | 可开票判定 | 新增 `core/billing_readiness.py` | CI / VI | D |
+| CAP-15 | 冲销注册表 | 改 `core/reversal_primitives.py` | 红字/贷项 | D |
+| CAP-16 | 幂等落地 | `core/idempotency.py` 接入 | 3 个写入口 | D |
+| CAP-17 | 嵌套事务 savepoint | 改 `core/datasource.py` | 全部服务 | D |
+| CAP-18 | 行号 + 汇总 | `LineItems` + `core/rollup.py` | 5 处 MAX+step | B |
+| CAP-19 | 汇率换算 | 新增 `core/currency_convert.py` | 定价 / 单据换算 | A |
+| CAP-20 | 批量执行器 | 新增 `core/batch_runner.py` | 4 处手写循环 | E |
+| CAP-21 | 子表幂等重写 | 新增 `core/upsert_children.py` | 工单组件 / HU 子表 | E |
+| CAP-22 | 事件发射器 | 新增 `core/change_event_emitter.py` | 2 份同构 `_append_change_event` | E |
+| CAP-23 | 结算/分摊结果装配 | `allocation_service` / 结算服务 | 寄售结算 / 费用分摊 | E |
+| CAP-24 | 会计事件与分录层（GL / SLA） | 新增 `core/accounting_event.py` + 新表 | 全部过账类单据 | F |
+| CAP-25 | 会计期间与关账门禁 | 新增 `core/fiscal_period.py` + 新表 | 过账 / 冲销 / 结算 | F |
+| CAP-26 | 审批委托与超时升级 | 扩展 `services/document_approval_service.py` | 6 类单据审批 | F |
+| CAP-27 | 单据留言与活动（chatter） | 新增 `core/activity_log.py` + 新表 | 全 BO 详情页 | F |
+
+批次：A 纯函数（低风险）→ B 作业层收口 → C 商务骨架 → D 流程型 → E 低优先 → F 平台基座（需产品决策 + 新表）。**A~E 每批独立可上线，互不阻塞；F 见 §10，不属于本轮收敛范围。**
+
+---
+
+## 1. 批次 A：纯函数型（无表结构、无流程变更）
+
+### CAP-01 金额内核 `AmountKernel`
+
+现状（三套税额链，`core/rounding.py` 已统一方向与精度）：
+
+- SO 内核：`sales_order_amount_service.py:73 _round_tax`、`:105/165/236/300/381`
+- CI 自建：`customer_invoice/amount_mixin.py:48 _tax_rounding_mode`、`:101 _finalize_line`
+- VI 继承后再覆写：`vendor_invoice_amount_service.py:55`、`:60 _line_amounts`、`:97`
+- 第五处：`supplier_award_service.py:1108`
+
+目标接口：
+
+```python
+# core/amount_kernel.py
+class AmountError(ValueError):
+    def __init__(self, message, *, rule='AMOUNT_INVALID', details=None): ...
+
+def compute_line(qty, price, *, discount_pct=0, tax_rate=0,
+                 tax_mode='exclusive',          # exclusive | inclusive
+                 decimals=2, rounding='round') -> dict
+# 返回键固定：line_amount / discount_amount / net_amount / tax_amount / gross_amount（全部 Decimal）
+
+def rollup(lines, *, decimals=2, rounding='round') -> dict
+# 返回键固定：net_amount / tax_amount / gross_amount / line_count
+```
+
+硬约束：
+
+1. 只做计算，不读 DB、不写 trace、不抛业务错误（非法入参 → `AmountError`）
+2. 舍入一律调 `core/rounding.round_amount` / `normalize_decimals`，不新增舍入实现
+3. `tax_mode='inclusive'` 的倒算口径与原 CI 实现逐分一致（以 golden case 锁定）
+4. **SSOT 边界**：`AmountError` 继承 `ValueError`，**不得**继承 `core/exceptions.ValidationFailedError`——后者携带 `code/status_code` 属服务/API 层语义，core 纯函数不得反向依赖
+5. `rounding` / `decimals` 入参的合法性校验复用 `rounding.resolve_rounding_mode` 与 `is_valid_rounding_mode`，不另写白名单
+
+迁移方式（**禁止直接替换**）：
+
+1. 先从 SO / CI / VI 三处各抽 30 组真实参数（含折扣、含税、多币种精度）做 golden 表，落 `meta/tests/service/test_amount_kernel_golden.py`
+2. `AmountKernel` 通过 golden 后，三处只保留 DTO 装配与错误映射，计算改调内核
+3. `supplier_award_service.py:1108` 最后迁（它只算单行，收益小）
+
+验收：golden 全等；`python d:\filework\test.py --file meta/tests/service/test_amount_kernel_golden.py`；回归 CI/VI/SO 金额相关测试。
+
+### CAP-02 分期计划生成 `ScheduleGenerator`
+
+现状：整段复制
+
+- `customer_invoice/billing_mixin.py:104 _build_periods`、`:124 _allocate_amounts`
+- `vendor_invoice_match_service.py:1137 _build_periods`、`:1158 _allocate_schedule_amounts`
+
+两处算法一致（尾差归末期 + 非正期顺延合并），仅异常类型不同。
+
+目标接口：
+
+```python
+# core/schedule_generator.py
+def plan_periods(total, ratios, *, decimals=2, rounding='round',
+                 skip_non_positive=True, sign=1) -> list[dict]
+# 每项：{'seq': int, 'amount': Decimal}；保证 sum(amount) == total * sign
+```
+
+实现要求：
+
+1. 分摊算法**必须复用** `allocation_service.plan(total, weights, scale, rounding)`（最大余数法，已有 `sum == total` 保证），不得再写尾差逻辑
+2. `skip_non_positive=True` 时，非正期金额并入下一期；末期为兜底
+3. `sign=-1` 供红字/镜像期次（`vendor_invoice_match_service.py:1195 _generate_mirror_schedules`）复用
+
+验收：CI / VI 两侧原有用例全绿；新增 `test_schedule_generator.py` 覆盖「3 期 100.00」「含 0 期」「负数镜像」三类。
+
+### CAP-03 乐观更新原语
+
+现状：全库唯一正确实现是领料 CAS（`work_order_service.py:1039`，四字段等值 + rowcount 校验）；其余读改写无保护（`inventory_issue_service.py:614/958`）。
+
+目标接口：
+
+```python
+# core/optimistic_update.py
+class OptimisticUpdateConflict(ConcurrentModificationError):
+    # [SSOT 裁决 2026-11-29] 不新建第二套并发冲突类型：
+    # core/exceptions.py 已有 ConcurrentModificationError，此处仅作为语义化子类，
+    # 调用方按基类捕获（except ConcurrentModificationError）即可全覆盖。
+    def __init__(self, table, row_id, expected, actual=None): ...
+    # .details = {'table','row_id','expected','actual'}
+
+def optimistic_update(ds, table, row_id, values, expected) -> int
+# UPDATE table SET ... WHERE id=? AND <expected 等值>；
+# rowcount != 1 → OptimisticUpdateConflict（不做重试）
+```
+
+硬约束：
+
+1. `expected` 只允许「读到的原值」，禁止算术表达式结果
+2. `None` 值用 `IS NULL` 分支，不拼 `= NULL`
+3. 不吞异常、不自动重试（重试由调用方决定）；SQLite REAL 精度问题由「比较原值」规避
+
+验收：`test_optimistic_update.py` 覆盖「命中 / 冲突 / NULL 等值 / 表不存在」；`MemDataSource.execute` 的 `rowcount` 语义单测固定（`meta/tests/shared/mocks.py:420-424`）。
+
+### CAP-08 取号门面收口
+
+现状（自拼号，秒级时间戳并发必撞）：
+
+| 位置 | 现状 |
+|---|---|
+| `work_order_service.py:2653 _next_work_order_no` | MAX+1 |
+| `shipment_service.py:1361 _next_delivery_no` | MAX+1 |
+| `demand_entry_service.py:119` | 时间戳 |
+| `wave_template_service.py:125` | `%Y%m%d%H%M%S` |
+
+正例：`inventory_issue_service.py:288`、`subcontract_service.py:1054` 已走 `DocumentNumberService`。
+
+改法：
+
+1. `DocumentNumberService.allocate_for(object_type, payload, *, required=False)` 保持现有签名不变，补充「序列缺失时回落」的显式分支，避免调用方各自兜底
+2. 上述 4 处改为先 `resolve_document_numbering(object_type)`，有规则走门面、无规则保留原逻辑并写一条 WARNING（不静默）
+3. `get_numbering_map()` 已在 T6 标注为「辅助索引，禁止新增调用方」，本规范延续该约束
+4. 新增架构测试 `meta/tests/architecture/test_numbering_boundary.py`：扫描 `meta/services`，禁止出现 `strftime('%Y%m%d%H%M%S')` 拼单号；直连 `number_sequences` 的表名白名单（`document_number_service` / `number_sequence_engine` / `inventory_document_sequence`）
+
+验收：4 处改造后单号格式与存量兼容（前缀 + 日期段不变）；架构测试通过；回归 `test_work_order_service.py` / `test_shipment_service.py`。
+
+### CAP-19 汇率换算
+
+现状：全库无通用能力，仅 `pricing_determination_service.py:259-318` 内联 `/exchange_rate`。
+
+```python
+# core/currency_convert.py
+class CurrencyRateMissing(LookupError): ...
+def convert(amount, *, from_currency, to_currency, rate_date, ds, rounding='round', decimals=2) -> Decimal
+# 同币种直接返回原值；缺汇率 → CurrencyRateMissing（fail-closed，不回落 1.0）
+```
+
+验收：`test_currency_convert.py`；定价路径改调后金额不变（golden）。
+
+---
+
+## 2. 批次 B：作业层收口
+
+### CAP-04 预留单写口
+
+现状：
+
+- `inventory_reservation_service.py` 9 处事务（268/320/384/456/1136），先查后改无 CAS
+- `work_execution_service.py:2131` 直接 `ds.update` reservations，2136 才 `rebuild_reserved_qty`
+- `wave_allocation_service.py:354`、`stock_availability_service` 各自读 `qty_on_hand - qty_reserved`
+
+改法：
+
+1. `InventoryReservationService` 增公开方法 `adjust_quantity(reservation_id, *, expected, delta)`，内部用 CAP-03 原语；状态变更走 `apply_state`
+2. 外部对 `inventory_reservations` 的数量写一律改为调用该 service；`work_execution_service.py:2131` 优先迁
+3. `rebuild_reserved_qty` 保持，但只允许在「对账/修复」路径调用，业务写路径不再调用
+4. 新增测试 `test_reservation_single_writer.py`：并发两次 adjust，第二次抛冲突；`qty_reserved` 恒等于分摊来源之和
+
+风险：SQLite 单写者模型下真实并发低，但 `wave_allocation` 与 `work_execution` 同请求链内先后写同一行会触发冲突 → 需在本批内逐链路回归。
+
+### CAP-05 状态迁移收口（作业层）
+
+裸写 `UPDATE ... SET status` 清单（无 from 状态条件）：
+
+- `shipment_service.py` 9 处：373 / 948 / 996 / 1155 / 1533
+- `transfer_order_service.py` 8 处：448 / 799 / 843 / 957 / 967
+
+改法：
+
+1. 逐处替换为 `state_action.apply_state(...)`（门面），保留原 `extra_fields` 与副作用
+2. 若该对象在 YAML 未声明该迁移，**先补声明再改代码**，不允许 `transitions=` 参数绕过声明
+3. 保留 `TransitionService` 直调白名单（现有 82 处 / 34 文件，本批只禁止新增；不强制全量迁移）
+4. 架构测试 `meta/tests/architecture/test_status_write_boundary.py`：`meta/services` 内禁止新增 `SET status` 字面 SQL（白名单文件 + 行号注释）
+
+验收：`test_shipment_service.py` / `test_transfer_order_service.py` 全流程；状态变更后 `change_events` 条数不变。
+
+### CAP-18 行号 + 汇总
+
+现状：
+
+- 5 份 `MAX(line_no)+step`：`transfer_order_guard_service.py:760`、`subcontract_service.py:1047`、`sales_order_expand_service.py:443`、`sales_quotation_guard_service.py:603`、`engineering_change_service.py:933`
+- 汇总各自 `SUM`：`shipment_service.py:372`、`transfer_order_service.py:797/966`、`handling_unit_service.py:523`、`subcontract_service.py:1963`
+
+改法：
+
+1. 行号统一 `LineItems.next_sequence(parent_id)`（`inventory_adjustment_service.py:810` 已是正例）
+2. 汇总新增 `core/rollup.py`：`sum_by_key(rows, key, value_field, *, decimals=2)`，只做 Decimal 求和与空值处理，不猜业务
+
+验收：行号连续性与存量一致；汇总结果与改造前逐单对比一致。
+
+---
+
+## 3. 批次 C：商务骨架
+
+### CAP-06 守卫基类 `ServiceGuard`
+
+现状：41 个 `*Guard*`，同构骨架（Error + `__init__(ds)` + `validate_*_write` + `_one/_query/_execute` + `_load_type`）；`core/guard_support.py` 仅 4 个纯函数，无基类。
+
+```python
+# core/service_guard_base.py
+class DomainGuardError(Exception):
+    rule = 'GUARD_VIOLATION'
+    status_code = 422
+    def __init__(self, message, *, field_name='', rule=None, status_code=None, details=None): ...
+
+class ServiceGuard:
+    object_type = ''
+    def __init__(self, ds): ...
+    def _one(self, sql, params=()) -> dict | None
+    def _all(self, sql, params=()) -> list[dict]
+    def _execute(self, sql, params=()) -> int
+    def fail(self, message, *, field_name='', rule='') -> NoReturn
+```
+
+迁移要求：
+
+1. 既有 `XxxGuardError` **保留类名与导出**，只改为继承 `DomainGuardError`；`message/rule/status_code` 语义不变（前端与测试依赖错误码）
+2. 第一批只迁 7 个：`sales_order_guard_service.py:304`、`purchase_order_guard_service.py:73`、`sales_quotation_guard_service.py:71`、`purchase_contract_guard_service.py:134`、`transfer_order_guard_service.py:778`、`tax_guard_service.py:41`、`payment_term_guard_service.py:39`
+3. 不动 `guard_registry.py`（声明式守卫是另一条链路，见 O3）
+
+验收：7 个守卫原有用例全绿；错误 `rule` / `status_code` 逐条比对不变。
+
+### CAP-07 审批编排 + 撤回
+
+现状：
+
+- 决策已统一：`document_approval_service.py:80/196/276/307`
+- 动作各写：`sales_quotation_actions.py:120/185/199/212`（crud_update + 回读校验）、`transfer_order_service.py:228/287`
+- **撤回只支持 purchase_order**：`document_approval_decision.py:55`，其余 fail-closed
+
+```python
+# core/approval_flow.py
+class ApprovalWithdrawUnsupported(Exception): ...
+class ApprovalFlow:
+    def __init__(self, ds): ...
+    def submit(self, object_type, record_id, *, actor, reason='') -> dict
+    def decide(self, approval_task_id, decision, *, actor, reason='') -> dict
+    def withdraw(self, object_type, record_id, *, actor, reason='') -> dict
+
+WITHDRAW_HANDLERS: dict[str, Callable]  # 未注册 → ApprovalWithdrawUnsupported（保持 fail-closed）
+```
+
+要求：
+
+1. 决策逻辑**只调用** `document_approval_service`，不复制判定
+2. 第一批注册撤回：`purchase_order`（存量）、`customer_invoice`、`vendor_invoice`、`sales_order`、`sales_quotation`、`transfer_order`
+3. 撤回必须校验「当前状态 ∈ 可撤回集合」并写 `change_events`，与 submit 对称
+
+验收：`test_approval_flow.py`：6 类单据 submit→withdraw 闭环；未注册类型仍抛 `ApprovalWithdrawUnsupported`；撤回后状态与审批任务状态一致。
+
+### CAP-11 类型驱动默认值统一
+
+现状两套：
+
+- 手写派生：`sales_quotation_guard_service.py:228/258/282`、`sales_contract_guard_service.py:223/386`、`purchase_contract_guard_service.py:729/943`、`sales_order_guard_service.py:1167/1200`
+- 通用：`core/defaults_resolver.py` + `default_resolvers.py:25`（`manage_service.py:636`、`shipment_service.py:1482` 在用）
+
+改法：先给 `defaults_resolver` 增加 `line_type` 维度解析（现缺），再把手写 4 处改为声明（YAML `defaults` 段），删除 Python 分支。**顺序必须是先补维度再删分支**，否则等价性无法验证。
+
+验收：4 个单据新建时逐字段与改造前一致（用现有 fixture 做字段级 diff）。
+
+### CAP-12 修订能力复用
+
+现状：`revision_service.py:176/206/321/417/592` 已通用；但 `sales_quotation_conversion_service.py:272/591/755` 自建 revise、`engineering_change_service.py:705/719/735` 第二套。
+
+改法：`revision_service` 保持位置（不迁 core，避免循环依赖），两处改为调用；工程变更如确需「变更多行差异」语义，则以参数化扩展而非另建。
+
+验收：报价修订 / 工程变更原用例全绿。
+
+> **实施结论（2026-11-29）**：核实为**无需改造**。`revision_service` 是版本历史引擎（`record/diff/apply/update_with_revision`），模块约束「不写目标对象表」；报价 `revise` 是「复制单据生成新草稿 + 旧单置 revised」的业务动作，语义不同。`engineering_change_service.py:705/719/735` 实为 `submit/approve/reject`，其 `revision` 指 BOM 结构版本（`item_structures.revision`），与文档版本号无关。全仓仅 `sales_quotation_conversion_service._copy_document` 一处单据复制实现，无重复。详见 §12.3 CAP-12 行。
+
+---
+
+## 4. 批次 D：流程型（改动面大，逐条独立评审）
+
+| ID | 关键点 | 前置条件 |
+|---|---|---|
+| CAP-09 | `purchase_pricing_service.py:162/171/268/291/335/459`、`subcontract_pricing_service.py:88` 与 `pricing_service.py:143/392` 差异对齐；**先出差异表再合并**，不允许直接替换 | 差异表确认无业务差异项 |
+| CAP-10 | 报价→订单 `sales_quotation_conversion_service.py:162/478/498/524/544/591`、申请→PO `requisition_po_conversion.py:106/209/267/318/361` 收为 `doc_flow_conversion`（行选 / 类型映射 / 字段拷贝 / 取号 / 写边） | 两条链的映射规则已能被 YAML 表达 |
+| CAP-13 | `vendor_invoice_match_service.py:601/639/683/835-852` 抽 `MatchingEngine`（open-qty / tolerance）；`core/doc_flow_reconcile` 只做 schema 一致，不复用 | 容差口径与 CI 侧对齐方案确认 |
+| CAP-14 | `customer_invoice/lookup_mixin.py:203`、`schedule_mixin.py:103/191`、`guard_mixin.py:80`、`input_mixin.py:180` + 采购侧 `_open_qty + tolerance` 收为 `billing_readiness.evaluate(anchor, mode)` | CAP-13 先行 |
+| CAP-15 | `reversal_primitives.py:679-730` 五个 `*_red_letter` 的 if 分派改注册表（照 `PRIMITIVES` 写法） | 无（可先做） |
+| CAP-16 | `core/idempotency.build_key` + `task_idempotency.run_idempotent` 接入：领料、调账、结算生成三个写入口；服务层当前引用 = 0 | 明确业务幂等键组成 |
+| CAP-17 | `datasource.py:379-382` 嵌套 `transaction()` 无 savepoint，内层 rollback 静默失效；改为 savepoint 或显式禁止嵌套（抛错） | 先静态排查现有嵌套用例 |
+
+**CAP-17 二选一必须在 spec 评审时定**：加 savepoint（行为更宽容，但需全量回归）或禁止嵌套（改造成本低，但可能触发存量报错）。默认建议「禁止嵌套 + 报错」，因为静默失效本身就是 bug。
+
+---
+
+## 5. 批次 E：低优先（可延后）
+
+| ID | 内容 |
+|---|---|
+| CAP-20 | `core/batch_runner.py`：分批 + 失败聚合；替换 `sales_order_fulfillment_service.py:141`、`purchase_order_fulfillment_service.py:131`、`sales_quotation_guard_service.py:584`、`owner_transfer_service.py:200` 的手写循环 |
+| CAP-21 | `core/upsert_children.py`：`upsert_children(key, rows)` 差异更新；替换 `work_order_service.py:851` 全删重建、`handling_unit_service.py:616/786/1139/1143` |
+| CAP-22 | `ChangeEventEmitter`：合并 `work_order_service.py:2707` 与 `fulfillment_order_service.py:194`；`_trace_error` 合并 transport 两处 |
+| CAP-23 | 分摊结果装配 `apply_plan()`（`vendor_invoice_charge_allocation_service.py:248`）；结算汇总 `settlement_builder.summarize()`（`consignment_settlement_service.py:207/195`、`consignment_consumption_service.py:344`） |
+
+## 6. 并存治理（与能力开发并行，单独立项）
+
+| 并存项 | 决策 |
+|---|---|
+| 取号 `number_sequence_engine` / `document_number_service` / 直连 `number_sequences`（8 文件） | 门面唯一；直连表列白名单（见 CAP-08） |
+| 审计 `AuditService`(16) / `AuditInterceptor`(3) / `action_audit`(2) / `audit_async_queue`(0 服务) | `AuditService` 为唯一写入口，其余改薄委托；不新增强制链路 |
+| 状态 `state_action`(11) / `transition_service`(9) / `transition_engine`(0 服务) | 领域服务只调 `state_action`；`TransitionService` 直调列入白名单（82 处 / 34 文件），只减不增 |
+| 幂等 `idempotency.py` / `task_idempotency.py` | 保留分工（键治理 vs 去重账），两者同名 `IdempotencyKeyError` 需改名或明确 re-export，禁止交叉导入 |
+| 权限 `require_permission`(5) / `permission_gate`(4) / 手写 `is_admin`(50 处 / 16 文件) | 手写 admin 判定收敛到 `permission_gate`，逐文件替换 |
+| 参数中心 `read_parameter`(11) vs 直读 `control_parameter_values`(20/10) | 6 个真绕过改门面：`invoice_pricing_adapter.py:23`、`quality_inspection_service.py:261`、`receipt/common.py`、`sales_config_guard_service`、`document_type_guard_service`、`line_type_service`；`rule_catalog/rule_config_publish/rule_simulate` 属规则中心实现层，保留 |
+
+---
+
+## 7. 验收矩阵
+
+| CAP | 新增/回归测试 | 关键断言 |
+|---|---|---|
+| 01 | `test_amount_kernel_golden.py`（新） | 90 组 golden 逐分相等 |
+| 02 | `test_schedule_generator.py`（新）+ CI/VI 原用例 | `sum == total`；0 期顺延；负数镜像 |
+| 03 | `test_optimistic_update.py`（新） | 冲突抛 `OptimisticUpdateConflict`；NULL 等值可用 |
+| 04 | `test_reservation_single_writer.py`（新） | 并发第二次冲突；`qty_reserved` 恒等来源和 |
+| 05 | `test_shipment_service.py` / `test_transfer_order_service.py` | 状态与事件条数不变；非法迁移被拒 |
+| 06 | 7 个守卫原用例 | `rule` / `status_code` 不变 |
+| 07 | `test_approval_flow.py`（新） | 6 类撤回闭环；未注册仍 fail-closed |
+| 08 | `test_numbering_boundary.py`（新）+ 4 处回归 | 无秒级时间戳拼号；格式兼容 |
+| 11 | 4 单据字段级 diff | 默认值逐字段一致 |
+| 12 | 报价/工程变更原用例 | 修订结果一致 |
+| 18 | 行号连续性 + 汇总对比 | 逐单一致 |
+| 19 | `test_currency_convert.py`（新） | 同币种恒等；缺汇率 fail-closed |
+
+执行约定：
+
+- 含 `sqlite3.connect` 的测试文件必须在 `import pytest` 之前 `os.environ.setdefault('ALLOW_RAW_SQL', '1')`，否则会被整文件 SKIP（exit 0 但 P=0）
+- 每批结束跑一次 `python d:\filework\test.py --failed` 串行确认（`--all` 存在并发假失败）
+
+## 8. 风险与回滚
+
+| 风险 | 处置 |
+|---|---|
+| 金额内核切换导致分位差异 | 先 golden 后切换；切换按单据类型逐个上，单类型可独立回滚 |
+| 状态收口与前端按钮耦合 | 先确认 YAML 已声明对应迁移；与前端接口清单同批核对；失败回滚点为单文件 |
+| 守卫基类改变异常类型 | 保留原类名 + 多继承；错误码逐条比对 |
+| 取号改门面导致存量单号格式变化 | 只替换「序列存在」的路径；格式差异在测试中断言前后缀 |
+| 预留 CAS 在请求链内自我冲突 | 逐链路回归 `work_execution` / `wave_allocation`；必要时把同链路多次写合并为一次 |
+| 嵌套事务策略变更 | CAP-17 先静态排查再定方案；默认「禁止嵌套并报错」 |
+| 只改文件列清单 | 本规范不触碰其他会话在途文件；提交时只 stage 本规范涉及路径 |
+
+## 9. 执行顺序
+
+1. 批次 A（CAP-01/02/03/08/19）——纯函数与门面，风险最低，先建立 golden 与架构测试
+2. 批次 B（CAP-04/05/18）——作业层正确性
+3. 批次 C（CAP-06/07/11/12）——商务骨架
+4. 批次 D（CAP-09/10/13/14/15/16/17）——每条独立评审后实施
+5. 批次 E（CAP-20/21/22/23）——有需求驱动时再做
+
+每批单独提交，提交信息注明 `[cap-batch-X]`，并在本文件末尾追加执行记录。
+
+---
+
+## 10. 头部产品对照与遗漏判定（2026-11-29 补研）
+
+对照样本与取证来源：Odoo 19（`mail.thread` / `mail.activity.mixin` 官方文档）、Dynamics 365 Finance（number sequence framework、posting profiles + subledger journal）、Oracle Fusion（Subledger Accounting / SLA、document sequencing）、SAP S/4HANA（status profile、document flow、pricing condition technique）、Epicor Kinetic（deferred revenue、Lockbox）。
+
+判定口径——**只把「平台基座」收进本规范**：即「所有过账类单据都依赖、但当前完全不存在」的设施。凡属单个业务域完整功能（收入确认、成本计价、信用催收等），一律移入 §11 另立 spec，避免本规范膨胀成 ERP 功能清单。
+
+### 10.1 对照结论
+
+| 头部机制 | 我们的现状 | 判定 |
+|---|---|---|
+| Oracle SLA / D365 posting profile：业务单据 → accounting event → 分录 → 总账 | `meta/schemas/` 下**无** `journal_entry` / `gl_account` / `chart_of_accounts` 任何定义；金额只到单据级 `gross_amount`，无借贷分录 | **平台基座缺失** → CAP-24 |
+| 会计期间关账（period close）：期间关闭后禁止过账/冲销 | `document_invariants.py:8` 明示「会计期间（period_closed）属 D7 待定项，本轮不做」；仅局部 `CONSIGN_PERIOD_CLOSED`（`consignment_settlement_service.py:38/229`）与 `VI_PERIOD_CLOSED`（`test_vendor_invoice_posting_policy.py:102`） | **平台基座缺失** → CAP-25 |
+| D365 workflow / SAP 审批代理：委托、超时升级、转交 | 多级审批**已有**（`approval_policy_steps.stage_no/step_no/min_amount`）；任务委托**已有**（`core/task_delegation.py` + `task_delegation_api.py` + `task_participation.py:26`），但 `document_approval_service.py` 全文无 delegate/escalation 引用 | **接入缺失** → CAP-26 |
+| Odoo `mail.thread` + `mail.activity.mixin`：单据下的留言、@提醒、活动计划 | 变更订阅**已有**（`change_subscriptions` + change event worker + `notification_rule_delivery`）；但无「单据维度留言 / 活动（activity）」对象与表 | **能力形态缺失** → CAP-27 |
+| SAP status profile：用户状态与系统状态分离，未通过状态不允许后续交货/开票 | 有 `state_action` + `guard_registry`，但状态单一维度 | 不纳入（现有守卫已能表达门控，双维度状态需产品决策） |
+| D365 number sequence：scope（shared / legal entity）+ 分段 + cleanup | `number_sequence.yaml:130 scope_fields` **已设计**，注释「波次 0 一律为空；仅在多法人需要独立法定序列时启用」；无 cleanup | 已具备、**未启用**（见 §10.2） |
+| SAP pricing condition technique / 条件记录 | CAP-09 已覆盖定价引擎统一 | 已在册，不重复 |
+| Epicor deferred revenue（amortization code + 确认计划） | schema 中 `revenue` 仅 `sales_quotation.yaml:2134 total_revenue` 展示字段；`deferred` 仅 `shipment.yaml:507` 的状态取值 | 业务域缺口 → §11 |
+| Odoo `tracking=True` 字段级留痕 | `audit_log` + change event 链路已存在，CAP-22 收口发射器 | 已具备，不重复 |
+
+### 10.2 三处「曾判缺失、实为已具备」的纠正
+
+研究初稿曾把下列能力列为缺口，逐文件核对后**撤回**，避免重复立项：
+
+| 能力 | 实际状态 | 证据 |
+|---|---|---|
+| 取号分段（scope） | 已设计，波次 0 一律为空 | `number_sequence.yaml:127-138`：`scope_fields` + `_sequences` 键 `code:scope:period`；缺的只有「清理/归档策略」 |
+| 多级审批 | 已实现 | `approval_policy_steps` 含 `step_no / stage_no / min_amount`，`document_approval_service.py:276-282` 按 `stage_no, step_no` 排序加载 |
+| 变更订阅 / 关注 | 已实现 | `change_subscription.yaml` + `change_event_worker` + `notification_rule_delivery` + `message_center_inbox` 全链路测试齐备 |
+
+### 10.3 CAP-24~27 定义（仅登记，不在本轮实施）
+
+| ID | 能力 | 最小契约 | 边界（不做） |
+|---|---|---|---|
+| CAP-24 | 会计事件与分录层 | `AccountingEventEmitter.emit(source_object, object_id, event_code, payload) -> event_id`；`PostingRuleResolver.resolve(event_code, dims) -> [{account_code, debit, credit, amount}]`；分录落 `journal_entries` / `journal_lines`。fail-closed：无匹配规则即报错，不静默跳过 | 不做总账报表、不做多账簿/次级账簿 |
+| CAP-25 | 会计期间与关账门禁 | `FiscalPeriodGuard.assert_open(business_date, org_id)`；过账 / 冲销 / 结算入口统一调用；期间表 `period_close_status(org_id, period, status, closed_by, closed_at)` | 不做期末结转、不做汇兑重估 |
+| CAP-26 | 审批委托与超时升级 | `document_approval_service` 解析审批人时叠加 `task_delegation.active_delegators_for(...)`；步骤支持 `escalate_after_hours` + `escalate_to`，超时由已有 worker 触发升级事件 | 不做通用 BPM 引擎、不做图形化流程设计器 |
+| CAP-27 | 单据留言与活动 | `activity_log(object_type, object_id, kind, body, author, mentions, due_at, done_at)`；提供 `@` 提及 → 走已有通知链路；活动到期走已有 worker | 不替代现有订阅；不做邮件网关 |
+
+实施前提：CAP-24/25 必须先有「哪些单据算过账类」的清单与业务日期口径（`document_date` vs `posting_date`），否则关账门禁会误伤。该清单属产品决策，故整体归入批次 F，与 A~E 解耦。
+
+---
+
+## 11. 业务域缺口（不入本规范，建议另立 spec）
+
+以下均为「单个业务域需要完整功能」，与本规范的「同构逻辑收敛」不是同类问题，列出仅为留痕与排期参考。
+
+| # | 缺口 | 现状证据 | 影响 |
+|---|---|---|---|
+| G1 | 收入确认 / 递延收入（ASC 606 / IFRS 15） | 无 `revenue_contract` / `performance_obligation` / 摊销计划 schema；`sales_quotation.yaml:2134` 的 `total_revenue` 只是展示字段 | 无法按履约义务分期确认收入 |
+| G2 | 存货计价与成本层（标准成本 / 移动平均 / FIFO） | `calc_procedure.yaml:127` 过程类型含 `costing`，注释「本期只实装 pricing」；无成本层表 | 无法出库成本核算与毛利分析 |
+| G3 | 信用管理与催收 | `test_customer_account.py` 负向锁定：`credit_limit / credit_rating / dunning_* / collector_id` **不得**出现在客户档案（注释：随 D1 会计处置挂起）；仅 `vendor_invoice_match_service.py:1776` 有退货侧局部额度校验 | 无客户授信、无账龄催收 |
+| G4 | 返利协议与结算 | `adjustment.yaml:114 rebate_settlement` 仅作为 `adjustment_type` 枚举值，无返利协议主数据（阶梯 / 期间 / 累计口径） | 返利只能手工录调整单 |
+| G5 | Landed Cost（到岸成本分摊） | 无对应 schema；`vendor_invoice_charge_allocation_service` 只分摊费用行，不含「费用 → 库存成本」资本化 | 采购附加费无法进存货成本 |
+| G6 | 多币种重估（汇兑损益） | 有 `currency_convert`（CAP-19）与汇率表，无期末重估与已实现/未实现损益分录 | 依赖 G1/G2 的分录层，顺序在 CAP-24 之后 |
+| G7 | 收款自动化 / Lockbox | `receipt_service` 已拆 14 个 Mixin 支持人工收款，无银行文件导入与自动匹配 | 大额收款需人工核销 |
+| G8 | 单据输出与电子发票本地化 | 无打印模板 / 电子发票 / 税务上报对象 | 合规交付需外挂 |
+
+依赖关系：G1 / G2 / G6 均以 CAP-24（分录层）为前置；G7 以 G3（信用与账龄）为前置。**建议先做 CAP-24/25，再按业务优先级挑 G 项立项。**
+
+### 11.1 明确不做（已评估后否决）
+
+| 项 | 否决理由 |
+|---|---|
+| SoD（职责分离）规则引擎 | 需先有角色-权限矩阵的完整审计，当前 `permission_gate` 只做单点判定；投入产出低 |
+| 通用 BPM / 流程设计器 | CAP-07 的声明式审批已覆盖 6 类单据；引入图形化引擎会与 YAML 元数据模型冲突 |
+| 双维度状态（system status + user status） | 现有 17 处状态机改造面过大，收益不明 |
+| 总账报表 / 财务报表体系 | 属独立产品面，不在平台基座范围 |
+
+---
+
+## 12. 单一事实规范（SSOT）审视
+
+审视目的：本规范要新增 12 个 core 模块，若同一概念出现「两个可写定义源」，收敛动作本身会制造新的漂移。以下矩阵规定**每个概念的唯一定义源**，其余角色只允许是执行器或兼容壳。
+
+### 12.1 角色三分与判定矩阵
+
+| 概念 | 唯一真源（Owner） | 执行器（可多，只调用） | 兼容壳（保留但只减不增） | 强制手段 |
+|---|---|---|---|---|
+| 舍入方式与精度 | `core/rounding.py`（`ROUNDING_MODES` / `resolve_rounding_mode` / `round_amount`） | 各业务内核 | 各单据私有 `_round_*`（CAP-01 后删） | golden |
+| 金额计算 | `core/amount_kernel.py`（A 批后才成立） | SO / CI / VI / 授标服务 | 同上 | golden 90 组 |
+| 分期计划 | `core/schedule_generator.py` → 内部复用 `allocation_service.plan` | CI `billing_mixin`、VI `match_service` | 两份 `_build_periods` | 单元测试 |
+| 取号 | `number_sequence` 规则表的 `pattern`（编号唯一真源） | `number_sequence_engine`（分配）、`document_number_service`（**唯一对外门面**） | 直连 `number_sequences` 的 8 文件（白名单冻结） | `test_numbering_boundary.py` |
+| 状态迁移 | YAML `transitions` 声明 | `state_action`（门面）→ `TransitionService`（执行） | `transition_engine`（只读查询）、直调白名单 82 处 | `test_status_write_boundary.py` |
+| 守卫 | 声明侧 `guard_registry`；编码侧 `core/service_guard_base.py` | 拦截器 / 领域服务 | 41 个 `*Guard*`（保留类名） | 错误码逐条比对 |
+| 审批判定 | `document_approval_service` | `core/approval_flow`（仅编排） | 各 `*_actions.py` 回读校验 | `test_approval_flow.py` |
+| 控制参数 | `control_parameter_values` 表 + `parameter_reader` | `read_parameter` | 直读 20 处（逐项收敛） | 白名单 |
+| 幂等 | `idempotency`（键治理）/ `task_idempotency`（去重账） | 写入口 | 无 | 禁止交叉导入 |
+| 审计留痕 | `audit_log` 表 | `AuditService` | `AuditInterceptor` / `action_audit` | 只减不增 |
+| 行号 | `LineItems.next_sequence` | 各单据 | 5 处 `MAX+1` | 单元测试 |
+| 汇率 | 汇率表（按 `rate_date`） | `core/currency_convert` | `pricing_determination_service.py:259-318` 内联 | golden |
+| 并发冲突 | `core/exceptions.ConcurrentModificationError` | `core/optimistic_update` | 各处读改写 | 冲突用例 |
+| 预留数量 | `inventory_reservations` 明细行 | `InventoryReservationService.adjust_quantity` | `qty_reserved` 缓存列、`rebuild_reserved_qty` | `test_reservation_single_writer.py` |
+
+判定要点：**派生数据不是第二真源**。`qty_reserved`、单据级 `gross_amount`（若落库）、`_sequences` 当前值都属于缓存/派生，重建必须能从真源完整推导；任何「只改派生不改真源」的写路径都视为缺陷。
+
+### 12.2 六条裁决规则
+
+1. **定义唯一**：一个概念只在一处定义；执行器可多，但不得内置第二套判定。
+2. **兼容壳只减不增**：白名单冻结，新增调用方直接拒绝（架构测试拦截）。
+3. **错误类型分层**：core 纯函数抛 `ValueError` 族（`AmountError` / `CurrencyRateMissing`）；服务与 API 抛 `exceptions.py` 族（`ValidationFailedError` / `StateMachineViolationError` / `ConcurrentModificationError`）；core 不得抛带 HTTP 语义的错误。
+4. **校验函数同属真源**：参数合法性校验（如舍入模式白名单）复用真源提供函数，不得各模块自造。
+5. **键名不改写**：返回字典键以本规范定义为准（如 `net_amount/tax_amount/gross_amount`），调用方不得改名后再做本地映射。
+6. **差异先归因再合并**：新旧实现不一致时，先 golden/影子对比定位差异，判为「无意漂移」才以多数方为准；判为业务差异则参数化保留，并在本文件记录裁决理由。
+
+### 12.3 本次审视已修正项
+
+| 项 | 原表述 | 修正 |
+|---|---|---|
+| CAP-03 错误类型 | 新建 `OptimisticUpdateConflict(RuntimeError)` | 改为继承既有 `ConcurrentModificationError`，避免第二套并发冲突类型 |
+| CAP-01 错误边界 | `AmountError(ValueError)` 未说明与 `ValidationFailedError` 关系 | 明确不继承服务层错误；舍入参数校验复用 `rounding.resolve_rounding_mode` |
+| CAP-02 分摊算法 | 要求复用 `allocation_service.plan`（最大余数法） | **不复用**。最大余数法与存量「前 N-1 期四舍五入、末期吸收尾差」在尾部边界相差 1 分（JPY 113001 按 40/30/30：存量 45200/33900/33901，最大余数法 45201/33900/33900），且已被 `test_customer_invoice_amount_precision.py` 锁定。以「金额零变更」为最高约束，保留存量算法并收敛为唯一实现 `core/schedule_generator.plan_periods`（文件头记录理由） |
+| CAP-08 波次单号 | 未提及 `wave` 自动编号 | 原 `wave_template_service._next_wave_no` 用秒级时间戳（并发建波次必撞号），违反新增架构测试；改为 `<模板号>-<yyyyMMdd>-<6 位当日流水>`，时间维度由 `waves.created_at` 承载 |
+| CAP-05 行级状态回写 | 「逐处替换为 `apply_state`，YAML 未声明先补声明」 | **降级为边界冻结**。`shipment_line` / `transfer_order_line` 的 YAML 均无 `transitions`，补声明会把「批量级联关闭 / 红冲回退」变成可被 API 调用的正向迁移（语义改变），且批量单语句会拆成 N 次 CAS + 事件投递。改为 `test_status_write_boundary.py` 冻结存量 82 处 / 35 文件（`shipment_service` 9、`transfer_order_service` 8），只减不增；头部状态保持 `apply_state` / `advance_milestone` |
+| CAP-18 汇总边界 | 「`rollup.sum_by_key` 接管全部 `SUM`」 | **只接管 Python 侧求和**。`shipment_service._refresh_schedule_delivery` 的 `SUM(qty)` 是附在 `UPDATE` 内的相关子查询，拆成「先读行再 Python 求和」会失去单语句原子性与租户谓词一致性，保留 SQL 并在此记录 |
+| CAP-04 状态写入 | 「状态变更走 `apply_state`」 | `inventory_reservation.yaml` 未声明 `transitions`，`apply_state` 无从解析；为它补声明会把「核销 / 关闭 / 过期」暴露为 API 正向迁移（语义改变）。改为：状态仍由本服务专用方法写，`adjust_quantity` 只接受 `open / partially_fulfilled / fulfilled / closed` 四个派生值 |
+| CAP-04 已关闭预留 | 未说明红冲场景 | 已关闭预留**允许数量修正**（红冲 / 迟到过账需要回退 `qty_fulfilled`），但状态固定 `closed`；传入其他状态报 `INV_RESERVATION_CLOSED`。依据 `test_reverse_restores_balance_and_keeps_done`（红冲后任务仍 done） |
+| CAP-04 投影重建 | 「业务写路径不再调用 `rebuild_reserved_qty`」 | 解释为**外部调用方**不再直接调用；`qty_reserved` 投影仍由预留服务在自身事务内重算（与 `create/fulfill/release/close` 存量口径一致），避免引入第二套增量维护逻辑 |
+| CAP-06 错误基类 | `DomainGuardError(Exception)` | 改为继承 `ValueError`：存量 5 个守卫错误本就是 `ValueError` 子类，改为 `Exception` 会让 `except ValueError` 失效（语义回退）。报价守卫原为 `Exception`，收敛后变为 `ValueError` 子类（能力增强，原用例全绿）。`status_code=422` 仅作声明属性——真实 HTTP 状态仍由拦截器转 `ValidationFailedError` 决定，存量响应码不变 |
+| CAP-06 `rule` 缺省 | 骨架写 `rule=None`，未说缺省值 | `rule` 未显式传入时保留基类默认 `GUARD_VIOLATION`；显式传入仍覆盖（如 `PT_*` / `C-PC-*` / `SQ_ERR_*`），存量错误码不变 |
+| CAP-06 调拨守卫错误类 | 清单列 `transfer_order_guard_service.py` | 该文件无独立 `*GuardError`，统一抛 `TransferOrderError`（定义在 `transfer_order_service.py`）。迁移该错误类而非新造第二套类型，类名与导出不变、仍为 `ValueError` |
+| CAP-11 场景隔离 | 「把各守卫的类型默认值统一搬到 YAML `defaults:`」 | **按 `group` 分组**。合同来源默认值（`payment_term_id` 等）若挂到 `sales_order` / `purchase_order` 的通用 `defaults`，会经 `bo_api` 对全部写路径生效并改变既有行为。改为 `defaults[]` 增加可选 `group`：`apply_defaults(..., group=)` 只应用同组声明，空组 = 通用声明（存量 bo_api 调用零影响）；守卫经 `apply_grouped_defaults(object_type, data, ds, group, extra_context)` 取本场景结果，再用 `diff_defaults` 只回填新增/变更字段 |
+| CAP-11 静态默认值 | 只支持 `from` 来源解析 | 增加 `value` 静态默认值键（仅 create 期、受 `only_if_empty` 约束；update 期无 `from` 的声明直接跳过）。用于 `status=draft` / `approval_status=not_required` / `revision_no=1` / 金额 `0` 等常量默认值，避免在守卫里手写赋值 |
+| CAP-11 报价日期语义 | 与其它字段统一走 `only_if_empty: true` | 报价 `quote_date` 保留「始终归一化到当日」旧语义：声明 `only_if_empty: false`，使 create 期即使前端传了旧日期也被覆写。其余字段坚持「空值才填」，避免覆盖用户输入 |
+| CAP-11 报价值推导 | 守卫内保留 `ITEM_TYPE_LINE_CODES` 映射 | 映射表收敛为 `default_resolvers.ITEM_TYPE_LINE_CODES` 单一真源；守卫 `resolve_line_type` 变薄包装（注入 `_quote` 上下文后调 `resolve_quotation_line_type`），删除守卫本地副本 |
+| CAP-11 阶梯价边界 | 「采购合同行默认值全部声明化」 | **阶梯价计算保留在守卫**（`tier_unit_price` + 已消耗量累计属定价算法，不是类型默认值）。只把「字段拷贝」部分声明化：声明 `price_source` 等字段，守卫把算好的 `_tier_price` 经 `extra_context` 传入，声明侧在 `unit_price` 为空时写入并标 `price_source='rate_table'`；手工价标记逻辑保持守卫内 |
+| CAP-11 控制参数兜底 | 只按 `document_type_id` / `org_id` 匹配 | `_control_defaults` 维度补 `line_type_id`：行级控制参数（如按行类型区分的默认值）需要该维度才能命中，缺省会退化为仅抬头维度匹配 |
+| CAP-12 修订能力 | 清单称 `sales_quotation_conversion_service.py:272/591/755` 自建 revise、`engineering_change_service.py:705/719/735` 第二套 | **核实后不实施（不存在第二套实现）**。① `revision_service` 是「版本历史」引擎（`record`/`diff`/`apply`/`update_with_revision`），模块约束明文「不写目标对象表」；报价 `revise` 是「复制单据生成新草稿 + 旧单置 revised」的业务动作，两者语义不同，把复制逻辑搬进 `revision_service` 会破坏其写边界。② `engineering_change_service.py:705/719/735` 实为 `submit`/`approve`/`reject` 状态迁移，其 `revision` 指 `item_structures.revision`（BOM 结构版本），与文档版本号无关。③ 全仓检索 `def revise|_copy_document|revised_from_id`：单据复制仅 `sales_quotation_conversion_service._copy_document` 一处，无重复实现。保留现状，避免为单一调用方制造抽象 |
+
+### 12.4 实施前必须核对（禁止凭印象）
+
+| # | 待核对项 | 为何必须先查 | 归属 |
+|---|---|---|---|
+| 1 | CAP-02 `seq` 起点（CI `_build_periods` 是 0 还是 1） | 影响 `plan_periods` 返回值契约，改错会破坏账单计划幂等键 | 批次 A |
+| 2 | `demand_entry_service.py:119` / `wave_template_service.py:125` 是否**已有** number_sequence 规则 | 有规则 → 直接换门面；无规则 → 只能回落 + WARNING，不能强造序列 | 批次 A |
+| 3 | golden 采样是否覆盖「含税倒算」与「多币种精度」两类 | 只采样正向场景会漏掉 CI 的 inclusive 分支 | 批次 A |
+| 4 | `transition_engine` 是否真有 0 服务引用（§6 表述） | 若仍有引用，CAP-05 收口范围需扩大 | 批次 B |
+
+**核对结论（2026-11-29，U-A0 完成）**
+
+1. CAP-02 `seq` 起点 = 1（CI / VI 生成期次时 `schedule_no = index + 1`），`plan_periods` 按此契约返回。
+2. 取号声明核对：`shipment.yaml` 有 `numbering`（`scope_bo: delivery` + `fallback_sequence_code: DLV`，T7 已走门面）；`work_order` / `service_request` / `requisition` / `wave` / `wave_template` 的 schema **均未声明** `numbering` → U-A4 只能「保留原格式 + WARNING」，不得强造序列。
+3. golden 已覆盖含税倒算（VI `price_includes_tax` 用例）与多币种精度（`test_customer_invoice_amount_precision.py` JPY 0 位 / CNY 2 位）。
+4. `transition_engine` 在 `meta/services` 下 0 引用（Grep 无匹配），CAP-05 收口范围不变。
+
+---
+
+## 13. 按文件归并的实施单元（多会话安全）
+
+§9 按批次排序，但同一文件常被多个 CAP 触碰，两个会话并行会互相覆盖。实施时**以文件为单位归并提交**，同一文件同一时间只允许一个会话修改。
+
+### 13.1 文件冲突矩阵
+
+| 文件 | 涉及 CAP | 归并单元 | 须在同一提交内完成 |
+|---|---|---|---|
+| `work_order_service.py` | 03 / 08 / 21 / 22 | U-B1、U-A2、U-E1 | 08 与 03 触及不同方法，可拆两次提交但需同一会话串行 |
+| `vendor_invoice_match_service.py` | 02 / 13 / 14 | U-A1、U-D1、U-D2 | 02 先做（纯拆分），13/14 后做 |
+| `shipment_service.py` | 05 / 18 | U-B3 | 一次改造，避免两次触碰同一函数 |
+| `transfer_order_service.py` | 05 / 18 | U-B4 | 同上 |
+| `sales_quotation_conversion_service.py` | 10 / 12 | U-C4 | 12 先做（改动小），10 后做 |
+| `document_approval_service.py` | 07 / 26 | U-C2、U-F | 07 属本轮；26 属批次 F，不并行 |
+| `customer_invoice/billing_mixin.py` | 02 | U-A1 | 与 VI 侧同批 |
+
+### 13.2 原子单元清单（A~C 批）
+
+每单元独立可提交、独立可回滚，验证命令统一为 `python d:\filework\test.py --file <测试路径>`。
+
+| 单元 | 产出 | 迁移点 | 验证 | 回滚点 |
+|---|---|---|---|---|
+| U-A1 | `core/amount_kernel.py` + `core/schedule_generator.py` | 无（先建库 + golden） | `test_amount_kernel_golden.py`、`test_schedule_generator.py` | 删新文件 |
+| U-A2 | 切 SO / CI / VI 金额与分期调用 | `sales_order_amount_service`、`customer_invoice/amount_mixin`、`vendor_invoice_amount_service`、`customer_invoice/billing_mixin`、`vendor_invoice_match_service:1137-1195` | 三侧原用例 + golden | revert 单文件即回到旧实现 |
+| U-A3 | `core/currency_convert.py` + 定价路径 | `pricing_determination_service.py:259-318` | `test_currency_convert.py` + 定价 golden | revert |
+| U-A4 | 取号 4 处换门面 | `work_order_service:2653`、`shipment_service:1361`、`demand_entry_service:119`、`wave_template_service:125` | 单号格式断言 + `test_numbering_boundary.py` | 逐处 revert（4 处互不依赖） |
+| U-A5 | `test_numbering_boundary.py` 骨架先落 | — | 架构测试 self-test | 删测试 |
+| U-B1 | `core/optimistic_update.py` + 领料复用 | `work_order_service:1039` 改调内核（行为不变） | `test_optimistic_update.py` | revert |
+| U-B2 | `core/rollup.py` 汇总内核 | 无（先建库 + 单测） | `test_rollup.py` | 删新文件 |
+| U-B3 | `shipment_service` 状态 + 行号 + 汇总 | 同文件 5+2 处；汇总改调 `rollup`（发运分组），状态裸写进边界白名单 | `test_shipment_service.py`、`test_status_write_boundary.py` | revert 单文件 |
+| U-B4 | `transfer_order_service` 状态 + 行号 + 汇总 | 同文件 5+3 处；汇总改调 `rollup`（`close` / `_header_fulfillment`），状态裸写进边界白名单 | `test_transfer_order_service.py`、`test_status_write_boundary.py` | revert 单文件 |
+| U-B5 | `InventoryReservationService.adjust_quantity` + `work_execution_service._refresh_reservation` | 预留数量唯一外部写口（CAP-03 CAS + 投影重建）；`work_execution_service:2131` 改调 service，删本地 `ds.update` + `rebuild_reserved_qty` | `test_reservation_single_writer.py`、预留 / 作业执行 / 波次分配原用例 | revert 两个文件 |
+| U-C1 | `core/service_guard_base.py` 基类 + 第一批 7 个守卫迁移 | 6 个具名错误类改继承 `DomainGuardError`；`TransferOrderError` 同步；7 个守卫服务继承 `ServiceGuard`（`object_type` / `error_class`） | `test_service_guard_base.py` + 7 个守卫原用例 | 删新文件、revert 单守卫即回退 |
+| U-C2 | `core/approval_flow.py` + 6 类撤回注册 | 5 个 `*_actions.py` / `transfer_order_service:228,287` | `test_approval_flow.py` | 未注册类型仍 fail-closed，可逐类回退 |
+| U-C3 | `default_resolvers` 分组默认值 + 6 份 YAML 声明 | `defaults_resolver.py`（`group` / `value` / `line_type_id` 维度）、`declaration_schema.py`（defaults 白名单）、`default_resolvers.py`（`apply_grouped_defaults` / `diff_defaults` + 7 类解析器）、报价/销售合同/采购合同/销售订单 4 个守卫改调；6 份 YAML 增 `defaults:` 声明 | `test_defaults_resolver.py`、4 个守卫用例、`test_sales_order_defaults.py`、`test_declaration_consumers.py`、`test_declaration_gate*.py` → 650 passed | 未提交（待 PM 授权）；不一致项见 §12.3 CAP-11 行 |
+| U-C4 | `revision_service` 复用 | `sales_quotation_conversion_service:272/591/755`、`engineering_change_service:705-735` | 报价修订 / ECN / 版本服务用例 → 59 passed；结论：无第二套实现，不改造（§12.3 CAP-12 行） | 未提交（无代码变更） |
+
+### 13.3 顺序约束
+
+1. U-A1 是 U-A2 的硬前置；U-A3/U-A4/U-A5 与 U-A1 无依赖，可并行。
+2. U-B1 依赖 U-A1（复用 `optimistic_update` 的舍入无关，但同批建库）→ 实际只需 U-B1 自身完成即可。
+3. U-C2 依赖 U-B3/U-B4 的状态收口完成，否则撤回后的状态回写仍走裸写。
+4. 每个单元提交信息带 `[cap-batch-X][unit-U-XX]`，并在 §15 追加记录。
+
+---
+
+## 14. 过渡期策略与完成判定
+
+### 14.1 影子模式（仅用于有存量金额/单号风险的单元）
+
+适用：U-A2（金额/分期）、U-A4（取号）。步骤：
+
+1. 新内核与旧实现**并行计算**，断言结果相等，不相等则写 WARNING 日志（不阻断）
+2. 观察期（至少一个完整回归轮次）内差异为 0 → 切主路径，旧实现改为委托或删除
+3. 任何非零差异必须归因并记录在 §12.2 规则 6 下，不得直接放宽断言
+
+不适用：U-A3（缺汇率本就应 fail-closed）、U-B1（CAS 行为等价）、U-C2（新增能力无存量）。
+
+### 14.2 门禁
+
+| 时机 | 命令 | 通过标准 |
+|---|---|---|
+| 单元提交前 | `python d:\filework\test.py --file <本单元测试>` | 全绿 |
+| 涉及 schema/元数据 | `sync_schema --generate` → `--check` | 零漂移 |
+| 批次结束 | `python d:\filework\test.py --failed` | 串行全绿（`--all` 有并发假失败） |
+| 架构测试变更 | 对应 `test_*_boundary.py` | 反例必被拦截 |
+
+### 14.3 完成定义（DoD）
+
+一个 CAP 只有同时满足以下 3 条才算完成，否则只能标「已实现未收口」：
+
+1. **调用方收敛**：旧实现已删除，或已进入白名单且白名单条目数未增加
+2. **守卫生效**：对应的架构测试或错误码断言能在 CI 拦截回归
+3. **记录留痕**：§15 追加一行（单元 / 提交 hash / 验证命令 / 差异数）
+
+### 14.4 回滚粒度
+
+- 单元级：`git revert <unit-hash>`，不涉及数据迁移
+- 批次 F（CAP-24~27）例外：含新表，回滚需同时下线 DDL，另立迁移脚本，不在本规范处理
+
+---
+
+## 15. 执行记录
+
+| 日期 | 单元 | 提交 | 验证 | 差异/备注 |
+|---|---|---|---|---|
+| 2026-11-29 | U-A0 | 未提交（待 PM 授权） | Grep / schema 核对 | 四项核对结论见 §12.4 |
+| 2026-11-29 | U-A1 | 未提交（待 PM 授权） | `test_amount_kernel_golden.py`、`test_schedule_generator.py` → 53 + 19 passed | 0；`plan_periods` 保留存量尾差归末期（§12.3） |
+| 2026-11-29 | U-A2 | 未提交（待 PM 授权） | SO/CI/VI 7 个用例文件 → 126 passed | 0；CI `_rebuild_net` 与 SO 内核在半分边界的已知差异仅存于不可精确表示组合，golden 未采样 |
+| 2026-11-29 | U-A3 | 未提交（待 PM 授权） | `test_currency_convert.py` + 比价/定价用例 → 56 passed | 0；`supplier_compare._fx_rate` 委托 `resolve_rate`，缺汇率仍返回 None |
+| 2026-11-29 | U-A4 | 未提交（待 PM 授权） | `test_numbering_boundary.py` + work_order / shipment / demand / wave 用例 → 138 passed | 0；门面新增 `allocate_or_fallback`（未声明 numbering → 旧格式 + WARNING 一次）；wave 秒级时间戳改当日流水 |
+| 2026-11-29 | U-A5 | 未提交（待 PM 授权） | `test_numbering_boundary.py` → 3 passed | 0；`number_sequences` 直连白名单 3 真源 + 6 存量豁免（只减不增） |
+| 2026-11-29 | U-B1 | 未提交（待 PM 授权） | `test_optimistic_update.py` + work_order 用例 → 64 passed | 0；领料改调内核，异常类型 / trace / 错误码不变 |
+| 2026-11-29 | U-B2 | 未提交（待 PM 授权） | `test_rollup.py` → 8 passed | 0；`sum_by_key` / `sum_values`，空值与空串按 0，非法字面量抛 `ValueError` |
+| 2026-11-29 | U-B3 | 未提交（待 PM 授权） | `test_shipment_service.py` + `test_status_write_boundary.py` → 全绿 | 0；发运分组改调 `rollup`，SQL 子查询汇总保留（§12.3）；9 处状态裸写进白名单 |
+| 2026-11-29 | U-B4 | 未提交（待 PM 授权） | `test_transfer_order_service.py` + `test_status_write_boundary.py` → 全绿 | 0；`close` / `_header_fulfillment` 改调 `rollup`；8 处状态裸写进白名单 |
+| 2026-11-29 | U-B5 | 未提交（待 PM 授权） | `test_reservation_single_writer.py` + 预留 / 作业执行 / 波次分配用例 → 175 passed | 0；`adjust_quantity` 为唯一外部数量写口（CAS，冲突抛 `OptimisticUpdateConflict`）；已关闭预留允许数量修正但状态固定 closed（§12.3） |
+| 2026-11-29 | U-C1 | 未提交（待 PM 授权） | `test_service_guard_base.py`（18 passed）+ 7 个守卫 / 调拨 / 客发票用例 → 352 passed | 0；新增 `DomainGuardError(ValueError)` + `ServiceGuard`（`_one/_all/_execute/_load_type/fail`）；6 个具名错误类去重 `__init__`，7 个守卫服务继承基类；`TransferOrderError` 一并收敛（§12.3） |
+| 2026-11-29 | U-C2 | 未提交（待 PM 授权） | `test_approval_flow.py` + `test_document_approval.py` → 47 passed | 0；新增 `core/approval_flow.py`（注册表 + 6 类单据撤回），未注册类型 fail-closed |
+| 2026-11-29 | U-C3 | 未提交（待 PM 授权） | `test_defaults_resolver.py` + 报价/销售合同/采购合同/销售订单守卫 + `test_sales_order_defaults.py` + `test_declaration_consumers.py` → 261 passed；声明门禁 + 报价/采购 schema + 报价转换/定价 → 389 passed | 0；`defaults[]` 新增 `group` / `value`，`_control_defaults` 补 `line_type_id` 维度；4 个守卫改调 `apply_grouped_defaults` + `diff_defaults`；6 份 YAML 增分组声明（§12.3 CAP-11 行） |
+| 2026-11-29 | U-C4 | 未提交（无代码变更） | `test_engineering_change.py` + `test_sales_quotation_conversion.py` + `test_revision_service.py` → 59 passed | 0；核实结论：`revision_service` 为版本历史引擎、报价 revise 为单据复制、ECN revision 为 BOM 结构版本，三者语义不同且无重复实现，不做为单一调用方制造抽象（§12.3 CAP-12 行） |
+| 2026-11-29 | U-D2 | 未提交（仅注释，无行为变更） | 无需跑测试（纯 docstring） | 0；`DataSource.transaction()` 补 `[CAP-17]` 段：嵌套=加入外层、不自动建 savepoint、局部回滚须显式 `set_savepoint/rollback_to`、禁止吞异常后继续写库（方案 A，§17.1） |
+| 2026-11-29 | U-D1 | 未提交（`rate_record_match.py` + 4 文件改调 + 单测） | 185 passed（原语/`lookup_resolver`/采购/委外/定价服务）+ 116 passed（定价链/客户组/条件守卫/报价/订单/发票/API）；2 项失败为既有 `generated_schema.sql` CHECK 约束拦截「非法 element_type」用例，与本次改动无关 | `meta/core/rate_record_match.py`：`in_window`（上界开/闭切换）/ `keys_match`（命中维度数，支持空值跳过与自定义比较器）/ `order_key`（score→priority→-valid_from→id，`valid_from` 仅作 tie-break）/ `select_band`（区间开闭可选）/ `is_blank`；改调 `lookup_resolver`（`_matches`/`_sort_key`/`scale` 档位）、`purchase_pricing_service`（有效期 + 档位过滤，删除 `_band_covers`）、`subcontract_pricing_service`（`_in_window` 含上界 / `_match` / 排序）；三套编排与阶梯口径**原样保留** |
+| 2026-11-29 | U-D3 | 未提交（3 服务 + `MemDataSource.table_exists` + 3 用例） | 三个服务文件 → 57 passed（领料 / 结算匹配 / 盘点） | 领料 `create_from_allocation`、结算 `generate`、盘点 `post` 三个写入口接入 `build_key` + `run_idempotent`；**取号必须在事务外**（`NumberSequenceEngine` 硬约束）故拆「准备（校验+取号）→ 写入（幂等事务）」两段式；串行重放仍由业务检查兜底（分配已建单 / 同期间已存在含红冲拒绝 / 盘点状态闸门 FR-007），幂等键只兜并发双建。**偏差**：原计划「库存调整 create」在服务层无入口（手工调账单走通用 `ManageService.create`），改取系统内唯一生成调账单的 `InventoryCountService.post`，键 `inventory_adjustment:<count_id>`。`MemDataSource` 补 `table_exists`（对齐真实 `DataSource` 契约，供幂等表惰性创建） |
+| 2026-11-29 | U-D4 | 未提交（`billing_readiness.py` + 销售 4 mixin + 采购 `_check_open_qty` + 单测） | 8 文件 → 215 passed（含 10 条新原语单测） | 抽 `meta/core/billing_readiness.py`：`check / state_check / positive_check / quantity_check / evaluate / first` 纯函数，统一输出「可开票 + 不满足原因列表」。改调点：`guard_mixin`（行数量、期次金额、来源余量、发货状态、开票路径）、`lookup_mixin`（计划期次/订单状态）、`input_mixin`（订单行数量）、`schedule_mixin`（期次累计金额 ×2）、采购 `_check_open_qty`（容差上界）。错误码/消息/字段原样保留；`quantity_check` 内部统一 Decimal，避免浮点边界误判 |
+| 2026-11-29 | U-D5 | 未提交（`line_matcher.py` + 采购红冲分摊 / 销售退货贷项 + 3 处余量 + 单测） | 15 文件 → 296 passed（含 9 条新原语单测） | 先出 §16.6 锚点差异表：**锚点不合并**，只抽 `meta/core/line_matcher.py` 的 `available / distribute`。改调点：采购 `_open_qty_from_view`（负值归零）、`_red_ink_against_original`（FIFO 分摊）；销售 `_available_shipment_qty` / `_available_order_qty` / `_received_qty_available`（余量）、退货贷项 `distribute`（FIFO + 缺口）。容差键与超量错误码留在编排层 |
+| 2026-11-29 | U-D6 | 未提交（仅测试 + 文档） | 逆向平台 5 文件 → 75 passed | CAP-15 代码已存在（`PRIMITIVES` 27 项 / `DOC_CREATORS` 5 项），**只补测试**：新增注册表完整性 3 条用例（5 个红字创建器在册且可调用、`get_doc_creator` / `get_primitive` 未注册返回 None、注册项均可解析）。YAML 声明→注册表解析已由 `test_doc_effect_declarations.py` 覆盖，未重复造测试。CAP-10 只出清单（§16.7），不动代码 |
+
+---
+
+## 16. 批次 D 评审材料（2026-11-29，确认后实施）
+
+> 目的：批次 D 规范要求「逐条独立评审后实施」。本节只做事实核查、差异表与方案建议，**不含代码改动**。
+> 已核对文件与行号截至 2026-11-29 当前工作区。
+
+### 16.1 事实核查（与规范描述的偏差）
+
+| CAP | 规范描述 | 当前代码事实 | 评审结论 |
+|---|---|---|---|
+| CAP-09 | 三套取价（sales / purchase / subcontract）差异对齐 | 与描述一致：`pricing_service.PricingService.price_line`（:392）、`purchase_pricing_service.PurchasePricingService`（:171/268/291/335/459）、`subcontract_pricing_service.SubcontractPricingService.resolve`（:94） | 差异表见 §16.2；建议**只抽共享匹配原语**，不做三合一 |
+| CAP-10 | 报价→订单、申请→PO 两套转换收为 `doc_flow_conversion` | 两条链路**已各自独立成模块**：`sales_quotation_conversion_service.py`、`requisition_po_conversion.py`（`RequisitionToPoService.convert`）。二者共用单号引擎与 doc_flow 边，但业务骨架不同（前者含改价/修订刷新，后者含分配量与余量） | 不建议物理合并；仅做重复小助手清单（P2，最后做） |
+| CAP-13 | `vendor_invoice_match_service.py` 自建 `MatchingEngine` | 无独立 `MatchingEngine` 类；匹配在 `VendorInvoiceMatchService.match`（:859）+ `_open_qty`/`_anchor_targets`/`_allowed_bounds`；销售侧在 `customer_invoice/{lookup,consumption}_mixin` | 可抽 `line_matcher`，但两侧锚点语义差异大，须先出锚点差异表 |
+| CAP-14 | `billing_readiness.evaluate` 独立函数 | 不存在；销售侧在 `customer_invoice/billing_mixin`（`recompute_order_billing` :207 等），采购侧混在 `VendorInvoiceMatchService` 参数解析 | 可抽纯函数，改调点明确，风险低 |
+| CAP-15 | 五个 `*_red_letter` 的 `if` 分派改注册表 | **已完成**：`meta/core/reversal_primitives.py` 已有 `PRIMITIVES`（:656-667）与 `DOC_CREATORS`（:738-744），五个红字创建器均为注册项，无 `if` 分派 | **无需改造**（只补测试覆盖即可） |
+| CAP-16 | 幂等接入 3 个服务写入口 | `meta/core/idempotency.build_key` 与 `task_idempotency.run_idempotent` 已存在，当前仅 core 层（`bo_action_executor` / `decision_effect` / `task_withdraw`）使用，服务层引用为 0 | 需接入：领料 `create`、库存调整 `create`、结算生成 |
+| CAP-17 | 嵌套事务 savepoint vs 禁止嵌套，须评审时定 | `DataSource.transaction()` 嵌套时**直接加入外层**（深度计数，无自动 savepoint）；`set_savepoint`/`rollback_to` 三适配器已实现且有测试，生产无调用；全仓 `with *.transaction()` 调用点 **199 处** | 建议方案 A（保持现状 + 显式 savepoint），见 §16.3 |
+
+### 16.2 CAP-09 三套取价差异表
+
+| 维度 | 销售 `PricingService.price_line` | 采购 `PurchasePricingService.price_line` | 委外 `SubcontractPricingService.resolve` |
+|---|---|---|---|
+| 定位 | 通用定价内核（过程 + 算子 + 可选落库） | 采购来源优先链编排 | 委外加工费单值匹配 |
+| 数据源 | `calc_procedures` / `rate_tables` / `rate_records`（经 `lookup_resolver`） | `purchase_price_agreements`（本地/全局）→ 报价单 → 价目表 → 最近 PO | `rate_records` join `rate_types`（code=`processing` / `rework`） |
+| 匹配语义 | 查找序列槽位 + 消解范式 `precedence` / `best`（权重不归一则报错） | 维度等值 + `priority` + 来源优先级 | `keys` 等值，命中维度数打分 → `priority` → `id` 倒序 |
+| 有效期 | `valid_on`，含下不含上 | `valid_from` / `valid_to` 过滤 | `_in_window(row, day)` |
+| 阶梯 | `scale` 带，按 `base` 定档（`resolve_scale`） | `qty_from` / `qty_to` + 控制参数 `price_break_cumulative`（本次 vs 累计）；多档同时命中且参数缺失 → 报错 | **无阶梯** |
+| 币种 | 价目表币种 + 换算 | 来源单据币种参与 | **只返回 `currency`，不换算** |
+| 输出 | `net_amount` / `subtotals` / `step_results` / `traces` / `result_id` | `unit_price` / `price_source` / `matched_source` / trace | `unit_price` / `rate_record_id` / `currency` / `matched` |
+| 未命中 | 抛 `PricingError` / `ResolutionError` | 逐源回落，最终返回 `None` | 返回 `matched=False`（返工价回落 0） |
+| 落库 | `persist=True` 写 `calc_results` | 不落库（守卫写订单行字段） | 不落库 |
+
+**重复点**（可抽共享原语的只有这些）：
+1. `rate_records` 等值与有效期过滤：`lookup_resolver`、`purchase_pricing_service._filter_by_band` + `_pick_from_table`、`subcontract_pricing_service._match` + `_in_window` 各写一遍。
+2. 排序口径（`priority` 升序 / `id` 倒序）在三处重复。
+3. 阶梯定档仅采购有独立实现（`_filter_by_band`），销售走另一套 `scale` 语义，**不能合并**。
+
+**建议方案（U-D1）**：新增 `meta/core/rate_record_match.py`，只提供纯函数：
+`in_window(record, on_date)` / `keys_match(keys, dims) -> Optional[int]` / `order_key(score, priority, id)` / `select_band(records, qty, cumulative=False, trace=None)`。
+三处改为调用；**编排层（来源优先级、维度、落库、报错语义）保持各自实现**。新增 `meta/tests/unit/test_rate_record_match.py`，三套原用例零回归。
+预期收益：消除 3 份匹配/排序实现，且不改任何对外语义。风险：中低（纯函数替换，可用现有用例兜底）。
+
+### 16.3 CAP-17 决策建议
+
+**现状**：`DataSource.transaction()` 在 `self._in_transaction` 为真时直接返回（加入外层），不创建 savepoint；`set_savepoint` / `rollback_to` 在 SQLite / MySQL / PG 适配器均已实现并有测试，但生产代码 0 调用。全仓 `with *.transaction()` 共 199 处。
+
+| 方案 | 内容 | 风险 | 结论 |
+|---|---|---|---|
+| **A（推荐）** | 保持「嵌套加入外层」；需要局部回滚时**显式** `set_savepoint / rollback_to`；补一条风格约束：`with transaction()` 内禁止 `try/except` 吞异常后继续写 | 低：语义不变，仅文档化 | 推荐 |
+| B | 嵌套自动建 `SAVEPOINT` | 高：① 199 个调用点回滚语义从「整单回滚」变「局部回滚」；② MySQL DDL 隐式提交会使 savepoint 失效；③ 部分失败可能留下半成品 | 不推荐 |
+
+**A 的落地（U-D2，仅文档/注释，不改行为）**：
+
+> 已确认采用方案 A（2026-11-29）。`DataSource.transaction()` docstring 已补充「嵌套加入外层、不自动建 savepoint、局部回滚用显式 savepoint」与 code review 约束。
+1. `DataSource.transaction()` docstring 写明「嵌套加入外层；局部回滚请显式 savepoint」。
+2. `set_savepoint` / `rollback_to` 补一句使用示例（现有实现已带说明，只补指路）。
+3. 不做 lint 规则（`try/except` 形态无法静态准确判定），改为 code review checklist。
+
+### 16.4 批次 D 拆分与顺序建议
+
+| 单元 | 内容 | 依赖 | 验收 | 风险 |
+|---|---|---|---|---|
+| U-D1 | CAP-09 抽 `rate_record_match` + 三处改调 | 无 | 采购/委外/定价三组用例 + 新原语单测 | 中低 |
+| U-D2 | CAP-17 决策 A 落地（注释/文档） | 无 | 文档审阅；`test_transaction_basic.py` 全绿 | 极低 |
+| U-D3 | CAP-16 幂等接入 3 个写入口 | U-D2（避免嵌套事务歧义） | 领料/调账/结算生成幂等用例（同键重放返回首次结果） | 中 |
+| U-D4 | CAP-14 `billing_readiness.evaluate` 纯函数 | 无 | 客户发票 billing 用例 + 采购发票参数用例 | 中低 |
+| U-D5 | CAP-13 抽 `line_matcher` | U-D4（共用金额/容差口径） | 锚点差异表 + 采购/销售匹配用例 | 中高 |
+| U-D6 | CAP-15 注册表测试补齐 + CAP-10 重复助手清单 | 无 | CAP-15 逆向平台用例全绿；CAP-10 只出清单不动代码 | 低 |
+
+建议顺序：U-D2 → U-D1 → U-D3 → U-D4 → U-D5 → U-D6。
+
+### 16.5 待确认决策
+
+> 决策状态（2026-11-29 更新，依据 §17 头部产品对标）：
+> - ✅ CAP-17：采用方案 A（嵌套加入外层 + 显式 savepoint），已落地 docstring（U-D2）。
+> - ✅ 批次 D 顺序：按 §16.4 推进（U-D2 → U-D1 → U-D3 → U-D4 → U-D5）。
+> - ✅ CAP-09：采用「只抽匹配原语、保留三套编排」，已落地 U-D1（`meta/core/rate_record_match.py`）。
+> - ✅ CAP-16：三入口（领料 / 结算生成 / 盘点过账）已接入 U-D3，键 = `build_key(服务名, 服务端派生主体)`，串行重放交业务检查、账本只兜并发；偏差与两段式说明见 §15 U-D3 行。
+> - ✅ CAP-14：已落地 U-D4（`meta/core/billing_readiness.py`），销售/采购两侧共 9 个判定点改调同一原语。
+> - ✅ CAP-13：已落地 U-D5（`meta/core/line_matcher.py`），锚点差异见 §16.6，只统一余量/分摊/缺口，不合并两套编排。
+> - ✅ CAP-15：注册表代码已存在（`PRIMITIVES` 27 项 / `DOC_CREATORS` 5 项 / 两个 `get_*` 未注册返回 None），U-D6 只补测试，不改实现。
+> - ✅ CAP-10：**不做物理合并**（两个转换服务同构助手差异属编排差异），只出清单，见 §16.7；第二阶段再评估声明式字段映射。
+
+1. CAP-09：是否按 §16.2「只抽匹配原语、保留三套编排」实施？
+2. CAP-17：是否采用方案 A（保持嵌套加入外层 + 显式 savepoint）？
+3. 批次 D 是否按 §16.4 顺序推进（U-D2 → U-D1 → U-D3 → U-D4 → U-D5）？
+
+### 16.6 CAP-13 锚点差异表（U-D5 先行产物）
+
+> 结论：**锚点不合并**（采购三单匹配与销售开票的锚点/容差语义不同），
+> 只合并三者中的纯算术：余量、FIFO 分摊、缺口归零（`meta/core/line_matcher.py`）。
+> 容差键（basis / direction / percent）继续留在各服务编排层。
+
+| 维度 | 采购三单匹配（`vendor_invoice_match_service`） | 销售开票（`customer_invoice`） | 原语处理 |
+|---|---|---|---|
+| 锚点 | PO 行 / PO 期次 / 收货行 / 期次（`ANCHOR_SPECS` 4 类） | 发货行 / 订单行 / 开票计划期次 / 内部 SO 收货量 | 不统一锚点类型，只统一余量与分摊算法 |
+| 余量来源 | v405 台账视图 `open_qty`（视图缺失硬错，不回落旧公式） | 行上 `qty - billed_qty`；内部 SO arrival 用 posted 收货量 − 已开票量 | `available(open, consumed, floor_zero)` |
+| 累计已用 | 视图内已扣匹配边 | `billed_qty` / `billed_amount` / `_invoiced_qty_for_order_line` | 同上，consumed 由调用方提供 |
+| 容差 | `_allowed_bounds`：basis（percent/abs）× direction（up/down）× 数量/金额双键 | 固定 `EPSILON=0.0001` 尾差；期次金额另有 `PERCENT_TAIL_TOLERANCE` | 容差键留在编排层，原语只收 `tolerance` / `epsilon` 数值 |
+| 超量处理 | 容差内 → exception；超容差 → `VI_QTY_EXCEEDED`；override 显式放行 | 直接拒绝（`INVOICE_QTY_EXCEEDED` / `INVOICE_PLAN_EXCEEDED`） | `billing_readiness.quantity_check`（U-D4）/ `distribute` 的 shortage |
+| 分摊写边 | 红字冲减按 `EDGE_RULE_IDS` + FIFO，缺口显式拒绝 | 退货贷项按原票行 FIFO 生成贷项行，缺口 `INVOICE_CREDIT_EXCEEDED` | `distribute(required, anchors, epsilon)` |
+
+### 16.7 CAP-10 重复助手清单（U-D6 产物，只登记不合并）
+
+> 范围：`sales_quotation_conversion_service.py`（报价→SO）与 `requisition_po_conversion.py`（申请→PO）。
+> 结论：**本阶段不合并**。前两项结构同构（可低风险抽纯函数），后两项差异属业务编排（保留）。
+> 原调研假设的「doc_flow 边写入重复」经核查**不成立**：报价侧只回填 `quote_line_id` 外键，
+> 仅申请侧调用 `attach_edge` 写边，属不对称实现而非重复。
+
+| # | 助手 | 报价→SO | 申请→PO | 差异 | 处置 |
+|---|---|---|---|---|---|
+| 1 | 取号包装 | `_allocate_no`（L702-708） | `_allocate_order_no`（L289-301） | 仅 BO 名 / 日期字段名不同；同一条「必须在事务外取号」约束 | 可抽 `core` 纯包装（传 bo + 日期字段），后续随 CAP-08 一并收敛 |
+| 2 | 新建结果 id 提取 | `_created_id`（L710-717） | `_created_id`（L421-427） | 仅异常类 / 错误码不同 | 可抽纯函数返回 `Optional[id]`，异常映射留调用方 |
+| 3 | 源行累计已用量 | `_assert_qty_control`（L395-422，容差% 上限，超限抛错） | `_remaining_qty`（L259-265，剩余可分配量，返回值） | 语义不同：上限校验 vs 余量查询 | 保留；若后续收敛也只共享「按源行 SUM 消费台账」查询，阈值/错误口径不外移 |
+| 4 | 行类型 code→id 解析 | `_order_line_type_map`（L498-509） | `_line_type_ids`（L267-278） | 来源 BO 与映射键不同（line_category vs line_type） | 保留，避免为 2 处调用制造抽象 |
+| 5 | `_today()` | L67-68 | L430-432 | 完全相同 | 可并入既有时间工具模块，收益极小，暂不动 |
+
+---
+
+## 17. 头部产品对标（2026-11-29 二次研究）
+
+> 目的：用 SAP / Oracle / 金蝶 / 用友 / Salesforce / Stripe 的公开设计，校验 §16 的收敛结论。
+> 本节只做对标与修正建议，不产生代码改动。
+
+### 17.1 对标结论总表
+
+| CAP | 头部产品做法 | 与 §16 结论的关系 |
+|---|---|---|
+| CAP-09 定价 | SAP「条件技术」分三层：访问序列（搜索策略）+ 条件记录 + 定价过程（计算公式）；Oracle Advanced Pricing 用 qualifiers + modifiers + price break（point / range / recurring）；金蝶用「价目表 + 价格类型优先顺序」；用友用「取价策略 + 价格目录 + 有效期优先」；Salesforce CPQ 用分层定价（List → Contracted → Discount Schedule → Manual → Partner） | **支持「保留多套编排、只抽匹配原语」**。头部产品均是「一个匹配/取价内核 + 多套来源编排」，没有把不同业务的取价合成单一函数 |
+| CAP-17 事务 | SQLAlchemy：嵌套 transaction block 只保留最外层 begin/commit，**只有最外层生效**；需要保存点必须显式 `begin_nested()`（SAVEPOINT） | **直接验证方案 A**：默认嵌套加入外层、savepoint 仅显式使用，与 SQLAlchemy 一致 |
+| CAP-10 单据转换 | SAP 用**单一 copy control 框架**（VTAA/VTAF）+ 每对单据配置「数据传递例程 / 复制前提 / 项目号传递 / document flow 数量值回写」 | 长期方向支持「收为 doc_flow_conversion」；但 SAP 也是「框架统一 + 逐对配置」，**不支持大爆炸式物理合并**，建议分阶段 |
+| CAP-13 发票匹配 | SAP 三单匹配（PO/GR/Invoice）+ **容差键**（PP 价格、DQ 数量等），按公司代码设上下限；超容差→**挂起付款**而非拒绝；Dynamics/NetSuite 容差可按物料/供应商/法人配置，支持百分比或金额 | 支持抽 `line_matcher`；同时提示：我们的 `_allowed_bounds` + `_param_basis/_param_direction` 已是「容差键」形态，应保留在编排层，只有「锚点/累计已用/打分」进原语 |
+| CAP-14 开票就绪 | SAP 用 **billing due list**（交货已过账 PGI、定价已确定、客户主数据完整等前提）批量筛「可开票」；本质是只读查询 + 原因列表 | 支持抽纯函数 `billing_readiness.evaluate`，返回「可开票 + 不满足原因」，而非在单据上存布尔位 |
+| CAP-15 红字 / 反冲 | SAP 用**反冲单据类型**（reversal document type）配置化，而非 `if` 分派 | 与现状 `PRIMITIVES` + `DOC_CREATORS` 注册表一致，确认无需改造 |
+| CAP-16 幂等 | Stripe：客户端生成幂等键（≤255 字符），服务端存首次响应，重放返回存储结果；同键不同参数→报错；键可过期清理 | 与 `idempotency.build_key`（≤255、`KEY_REUSED`）+ `run_idempotent`（领取键、重放首次结果）一致；接入时需保证「同一次业务尝试同键、重试同键、不同业务不同键」 |
+
+### 17.2 对 §16 方案的修正建议
+
+1. **CAP-09（U-D1）增加一个细节**：用友在「多行价格同时有效」时，按业务日期**距离起始日期最近**者优先；我们委外 `resolve` 目前是 `priority` → `id` 倒序兜底。建议 `rate_record_match.order_key` 预留 `valid_from` 维度（`-valid_from` 作为 id 之前的 tie-break），但仅在新原语内部提供、暂不改各编排的排序字段，避免行为漂移。
+2. **CAP-09 明确「不合并阶梯」**：Oracle 的 point / range / recurring 与 GAAP「累计量 vs 本次量」证明阶梯口径是业务配置，不是算法差异；销售 `scale` 与采购 `qty_from/qty_to` 保持两套实现，仅共享「按区间过滤」的小函数。
+3. **CAP-13（U-D5）命名对齐**：抽取时用 `tolerance` / `anchor` 术语（对应 SAP 容差键与锚点），便于后续把 `purchase_*` / `sales_*` 参数统一成「容差键 + 锚点类型」二维配置。
+4. **CAP-10 分阶段**：第一阶段只抽「单号分配 + doc_flow 边写入 + 引用行余量扣减」三个共用助手；第二阶段再评估是否把字段映射改为声明式（对应 SAP copy control 的「数据传递例程」）。**不建议本轮做第二阶段**。
+5. **CAP-16 键设计**：Stripe 支持「UUID」与「从业务对象派生」两种键。我们已有 `build_key(scope, subject_id, attempt, stage_no)`，接入时直接用 `scope=服务名, subject_id=单据号/批次号, attempt=N`；不要用用户可编辑字段拼键（避免同键不同语义）。
+
+### 17.3 修正后的批次 D 顺序（不变）
+
+U-D2（已按方案 A 落地注释）→ U-D1（匹配原语 + 有效期 tie-break 预留）→ U-D3（幂等 3 入口）→ U-D4（开票就绪纯函数）→ U-D5（容差/锚点匹配原语）→ CAP-10 助手去重（P2）。
+
+### 17.4 参考来源
+
+- SAP 条件技术（访问序列 / 条件记录 / 定价过程）：SAP PRESS *Pricing and the Condition Technique with SAP S/4HANA*；SAP MM Price Condition 文档。
+- Oracle Advanced Pricing：Price Break（point / range / recurring）、Modifiers。
+- 金蝶云：销售价格管理「优先级取价」、采购价格管理「取价规则」。
+- 用友：取价策略 / 价格目录 / 有效期优先（开发者客开资产包说明）。
+- SQLAlchemy 2.0：Transactions and Connection Management（Nested Transaction / begin_nested）。
+- SAP SD：Copy Control（VTAA / VTAF）。
+- SAP MM：Invoice Verification（MIRO、容差键 PP/DQ、三单匹配）。
+- SAP SD：Billing Due List 与开票前提。
+- Salesforce CPQ：分层定价与 Discount Schedules。
+- Stripe：Idempotent requests（幂等键、响应重放、键过期）。

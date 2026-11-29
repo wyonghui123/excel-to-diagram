@@ -15,6 +15,9 @@ import json
 from datetime import date, datetime
 from typing import Any, Dict, Optional
 
+from meta.core.rate_record_match import (
+    in_window, is_blank, keys_match, order_key)
+
 RATE_TYPE_PROCESSING = 'subcontract_processing_fee'
 RATE_TYPE_REWORK = 'subcontract_rework_fee'
 DEFECT_TYPES = ('good', 'process_defect', 'material_defect')
@@ -54,35 +57,36 @@ def _load_keys(raw: Any) -> Dict[str, Any]:
 
 
 def _in_window(row: Dict[str, Any], on_date: str) -> bool:
-    start = row.get('valid_from')
-    end = row.get('valid_to')
-    if start and str(start)[:10] > on_date:
-        return False
-    if end and str(end)[:10] < on_date:
-        return False
-    return True
+    """有效期窗口：委外口径**含上界**（`valid_to` 当日仍有效）。"""
+    return in_window(row, on_date, end_inclusive=True)
 
 
 def _match(keys: Dict[str, Any], supplier_party_id: int, item_id: int,
            defect_type: str) -> Optional[int]:
-    """返回命中字段数；任一已声明键不符返回 None。"""
-    score = 0
-    for field, value in keys.items():
-        if value in (None, '', 0, '0'):
-            continue
-        if field == 'supplier_party_id':
-            if int(value) != int(supplier_party_id):
-                return None
-            score += 1
-        elif field == 'item_id':
-            if int(value) != int(item_id):
-                return None
-            score += 1
-        elif field == 'defect_type':
-            if str(value) != defect_type:
-                return None
-            score += 1
-    return score
+    """返回命中字段数；任一已声明键不符返回 None（未声明字段不约束）。
+
+    委托 `rate_record_match.keys_match`：以记录声明的键为维度（`skip_blank`
+    跳过空值），仅对取价链认识的三个字段做比较（整数口径 + 字符串口径）。
+    """
+    context = {
+        'supplier_party_id': supplier_party_id,
+        'item_id': item_id,
+        'defect_type': defect_type,
+    }
+    # 只把「记录已声明且非空」的认识字段纳入比对，取值来自本次上下文
+    dims = {
+        field: context[field]
+        for field, value in keys.items()
+        if field in context and not is_blank(value)
+    }
+    return keys_match(
+        keys, dims,
+        compare={
+            'supplier_party_id': lambda actual, wanted: int(actual) == int(wanted),
+            'item_id': lambda actual, wanted: int(actual) == int(wanted),
+            'defect_type': lambda actual, wanted: str(actual) == str(wanted),
+        },
+    )
 
 
 class SubcontractPricingService:
@@ -115,7 +119,9 @@ class SubcontractPricingService:
                     price = row.get('value')
                 if price is None:
                     continue
-                order = (-score, int(row.get('priority') or 100), -int(row['id']))
+                order = order_key(row.get('priority'), row['id'],
+                                  row.get('valid_from'),
+                                  score=score, id_desc=True)
                 if best_key is None or order < best_key:
                     best_key = order
                     best = {

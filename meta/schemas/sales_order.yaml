@@ -1932,6 +1932,11 @@ defaults:
     from: exchange_rate_date
     triggers: [order_date, exchange_rate]
     update: false          # 仅创建期推导；更新时不重算
+  # [CAP-11] 合同来源默认值（守卫按 group 应用，bo_api 通用路径不消费）
+  - field: payment_term_id
+    from: sales_contract_header
+    triggers: [contract_id]
+    group: sales_contract
 
 # [DP-06b 2026-11-22] 字段校验声明：bo_api / 批量 / 深插入三处共用同一判据
 validations:

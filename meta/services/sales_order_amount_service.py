@@ -29,6 +29,7 @@ import logging
 from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, Optional
 
+from meta.core.amount_kernel import compute_line
 from meta.core.line_items import LineItems
 
 from meta.core.rounding import (
@@ -73,17 +74,16 @@ def _round(value: Decimal, decimals: int) -> Decimal:
 def _round_tax(value: Decimal, decimals: int, mode: Optional[str]) -> Decimal:
     """税额舍入：方向按税码的 `tax_code.rounding`，精度按币种。
 
-    [D 2026-10-27] 此前税额一律 ROUND_HALF_UP（`tax_code.rounding_mode` 是死字段，
-    配了不生效且静默失效）。现按税码配置的方向执行：
-      none / round → ROUND_HALF_UP（与既有行为逐位一致，零回归）
-      ceil        → ROUND_CEILING（部分国家法定要求进位）
-      floor       → ROUND_FLOOR
-    非法值 → 回落 ROUND_HALF_UP + WARNING（不中断计算，Spec FR-009 / NFR-003）。
+    非法值 → 回落 ROUND_HALF_UP + WARNING（不中断计算，Spec FR-009 / NFR-003）；
+    VI 直录税额容差校验复用本函数。
     """
     if mode not in (None, '') and not is_valid_rounding_mode(mode):
         logger.warning(
             '[sales_order_amount] tax_code.rounding 非法值 %r，回落为 half-up', mode)
     return round_by_mode(value, decimals, mode)
+
+
+
 
 
 def _as_float(value: Any) -> Optional[float]:
@@ -112,7 +112,10 @@ def compute_line_amounts(*, qty: Decimal, unit_price: Decimal,
                          declared_tax_amount: Optional[Decimal] = None,
                          tax_mode: Any = None,
                          tax_tolerance: Any = None) -> Dict[str, Any]:
-    """行金额唯一算术实现（SO / PO / VI / 合同守卫共用同一纯函数）。
+    """行金额适配层 —— 算术统一委托 `core.amount_kernel.compute_line`。
+
+    本函数保留原签名与返回键（含 `tax_base_amount` 别名），供 SO / PO / VI /
+    合同守卫继续调用；公式唯一实现在 `meta/core/amount_kernel.py`（CAP-01）。
 
     路径 A（默认，不含税价）：`net = R(R(q×p×sign) + 调整额)`；
         `tax = R_tax(net×r/100)`；`gross = net + tax`。
@@ -124,28 +127,17 @@ def compute_line_amounts(*, qty: Decimal, unit_price: Decimal,
     （Spec §22.2 规则 2 / R-VI-30）：默认实现不读取，SO/PO 行为逐位不变；
     VI 子类在路径 A 且 `tax_mode='line_direct'` 时校验并采用直录税额。
     """
-    gross_price = _round(qty * unit_price * sign, decimals)
-    if _truthy(price_includes_tax) and tax_rate_percent is not None:
-        divisor = Decimal('1') + tax_rate_percent / Decimal('100')
-        net = _round(gross_price / divisor, decimals)
-        tax = _round(gross_price - net, decimals)
-        return {
-            'net_amount': net,
-            'tax_base_amount': net,
-            'tax_amount': tax,
-            'gross_amount': gross_price,
-        }
-
-    net = _round(gross_price + net_adjustment, decimals)
-    tax = _ZERO
-    if tax_rate_percent is not None:
-        tax = _round_tax(net * tax_rate_percent / Decimal('100'),
-                         decimals, tax_rounding)
+    inclusive = _truthy(price_includes_tax) and tax_rate_percent is not None
+    values = compute_line(
+        qty, unit_price, tax_rate=tax_rate_percent,
+        tax_mode='inclusive' if inclusive else 'exclusive',
+        decimals=decimals, rounding='round', tax_rounding=tax_rounding,
+        sign=sign, net_adjustment=net_adjustment)
     return {
-        'net_amount': net,
-        'tax_base_amount': net,
-        'tax_amount': tax,
-        'gross_amount': net + tax,
+        'net_amount': values['net_amount'],
+        'tax_base_amount': values['net_amount'],
+        'tax_amount': values['tax_amount'],
+        'gross_amount': values['gross_amount'],
     }
 
 

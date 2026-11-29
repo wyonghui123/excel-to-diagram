@@ -10,13 +10,28 @@
 经 ``declaration_loader`` 读取同名 schema 文件，保持同一真源）。
 """
 
+import logging
 import os
 import re
 
 from meta.core.declaration_loader import load_declaration
 
+logger = logging.getLogger(__name__)
+
+#: 回落告警去重：同一 object_type 每进程只告警一次，避免批量建单刷屏
+_FALLBACK_WARNED = set()
+
 _SCHEMA_DIR = os.path.join(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'schemas')
+
+
+def _warn_fallback(object_type, reason):
+    """未走取号门面时留痕（只告警一次，不静默）。"""
+    if object_type in _FALLBACK_WARNED:
+        return
+    _FALLBACK_WARNED.add(object_type)
+    logger.warning('[numbering] %s 未走取号门面（%s），沿用调用方旧格式',
+                   object_type, reason)
 
 
 def _read_numbering(object_type):
@@ -148,6 +163,25 @@ class DocumentNumberService:
             raise DocumentNumberError(
                 str(error), field_name=no_field,
                 rule='NUMBER_SEQUENCE_UNAVAILABLE') from error
+
+    def allocate_or_fallback(self, object_type, payload, fallback):
+        """[CAP-08] 有取号声明走门面，未声明 / 取号失败回落调用方旧格式。
+
+        取号与回落都必须在事务外执行（NumberSequenceEngine 硬约束）。
+        `fallback` 为无参可调用对象；返回 `(number, via_facade)`。
+        未声明 numbering 的对象保留旧格式并写一条 WARNING（不静默、不造序列）。
+        """
+        if resolve_document_numbering(object_type) is None:
+            _warn_fallback(object_type, '未声明 numbering')
+            return fallback(), False
+        try:
+            number = self.allocate_for(object_type, payload)
+        except DocumentNumberError as error:
+            _warn_fallback(object_type, str(error))
+            return fallback(), False
+        if not number:
+            return fallback(), False
+        return number, True
 
     def _resolve_sequence_by_code(self, code):
         """按 code 取序列：优先本租户，缺失回落租户 1 的模板行。"""

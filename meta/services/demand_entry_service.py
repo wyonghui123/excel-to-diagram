@@ -114,9 +114,15 @@ class DemandEntryService:
         _, column, prefix = spec
         if not _blank(payload.get(column)):
             return None
-        return self._next_document_no(spec[0], column, prefix)
+        from meta.services.document_number_service import DocumentNumberService
+
+        number, _via_facade = DocumentNumberService(self._ds).allocate_or_fallback(
+            object_type, payload,
+            lambda: self._next_document_no(spec[0], column, prefix))
+        return number
 
     def _next_document_no(self, table: str, column: str, prefix: str) -> str:
+        """旧格式回落（门面未声明取号规则时使用）：<前缀>-<yyyyMMdd>-<6 位流水>。"""
         from datetime import datetime
 
         day = datetime.now().strftime('%Y%m%d')

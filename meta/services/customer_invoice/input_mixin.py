@@ -8,6 +8,12 @@ import logging
 from decimal import Decimal
 from typing import Any, Dict, Optional
 
+from meta.core.billing_readiness import (
+    evaluate,
+    first,
+    positive_check,
+    quantity_check,
+)
 from meta.services.invoice_pricing_adapter import (
     resolve_billing_pricing_mode,
     validate_pricing_mode,
@@ -191,14 +197,17 @@ class InvoiceInputMixin:
             available = self._available_order_qty(order_line) + extra_billed
             if _blank(qty):
                 qty = available
-            if _to_decimal(qty) <= 0:
-                raise CustomerInvoiceError('开票数量必须大于 0',
-                                           field_name='qty',
-                                           rule='INVOICE_QTY_EXCEEDED')
-            if _to_decimal(qty) > available + EPSILON:
-                raise CustomerInvoiceError(
-                    '开票数量超过订单行可开票量 %s' % available,
-                    field_name='qty', rule='INVOICE_QTY_EXCEEDED')
+            reason = first(evaluate([
+                positive_check('INVOICE_QTY_EXCEEDED',
+                               '开票数量必须大于 0', qty),
+                quantity_check('INVOICE_QTY_EXCEEDED',
+                               '开票数量超过订单行可开票量 %s' % available,
+                               qty, available, tolerance=EPSILON),
+            ]))
+            if reason:
+                raise CustomerInvoiceError(reason['message'],
+                                           field_name=reason['field'],
+                                           rule=reason['code'])
             if invoice is not None and not _blank(invoice.get('currency_id')):
                 order = self._load_order(order_line.get('order_id'))
                 if order and str(order.get('currency_id')) != \

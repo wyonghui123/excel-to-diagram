@@ -28,6 +28,7 @@ from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from typing import Any, Dict, Optional
 
 from meta.core.guard_support import is_blank
+from meta.core.service_guard_base import DomainGuardError, ServiceGuard
 
 logger = logging.getLogger(__name__)
 
@@ -36,13 +37,8 @@ _PCT_TOLERANCE = Decimal('0.0001')
 _LINE_TABLE = 'payment_term_lines'
 
 
-class PaymentTermGuardError(ValueError):
+class PaymentTermGuardError(DomainGuardError):
     """付款条件守卫拒绝写入。`field_name` / `rule` 供前端定位字段与规则。"""
-
-    def __init__(self, message: str, field_name: str = '', rule: str = ''):
-        super().__init__(message)
-        self.field_name = field_name
-        self.rule = rule
 
 
 def _to_decimal(value: Any) -> Decimal:
@@ -57,16 +53,16 @@ def _to_decimal(value: Any) -> Decimal:
         return Decimal('0')
 
 
-class PaymentTermGuardService:
+class PaymentTermGuardService(ServiceGuard):
     """付款条件分期行写入前的校验。
 
     覆写 `_sum_percentage` 即可注入测试数据（不依赖真实库）。
     """
 
-    LINE_TABLE = _LINE_TABLE
+    object_type = 'payment_term'
+    error_class = PaymentTermGuardError
 
-    def __init__(self, data_source):
-        self.ds = data_source
+    LINE_TABLE = _LINE_TABLE
 
     # ---------- 公开入口 ----------
 

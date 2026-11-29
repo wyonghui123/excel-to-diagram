@@ -21,6 +21,7 @@ import logging
 from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, List, Optional
 
+from meta.core.service_guard_base import ServiceGuard
 from meta.services.transfer_order_service import (
     APPROVAL_NOT_REQUIRED,
     APPROVAL_PENDING,
@@ -125,11 +126,11 @@ def _dec(value: Any, field_name: str = 'qty') -> Optional[Decimal]:
                                  rule='TO_QTY_INVALID')
 
 
-class TransferOrderGuardService:
+class TransferOrderGuardService(ServiceGuard):
     """调拨单头 / 行 / 动作前置校验。"""
 
-    def __init__(self, data_source):
-        self.ds = data_source
+    object_type = 'transfer_order'
+    error_class = TransferOrderError
 
     # ------------------------------------------------------------------
     # 头

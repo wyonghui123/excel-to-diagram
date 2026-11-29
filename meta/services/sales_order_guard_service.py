@@ -135,8 +135,10 @@ from typing import Any, Dict, Optional
 from meta.core.coercion import as_float, is_blank
 from meta.core.line_items import LineItems
 from meta.core.message_registry import t
+from meta.core.service_guard_base import DomainGuardError, ServiceGuard
 from meta.core.state_machine_loader import get_state_machine
 from meta.services import project_task_guard
+from meta.services.default_resolvers import apply_grouped_defaults, diff_defaults
 from meta.services.uom_quantity_service import UomQuantityService
 
 logger = logging.getLogger(__name__)
@@ -210,9 +212,6 @@ RETURN_REFERENCE_FIELD = 'reference_line_id'
 _QTY_TOLERANCE = 1e-9
 #: R-QTY-3：订单倍数整数倍判定容差（qty / 折算倍数 的小数偏差）
 _QTY_MULTIPLE_TOLERANCE = Decimal('1e-6')
-#: 从原行复制的空值字段；不复制 qty / unit_price / plant_location_id
-_RETURN_REF_COPY_FIELDS = ('item_id', 'customer_item_code', 'description',
-                           'uom_id', 'tax_code_id')
 # W2-D：地址文本快照（文本列 ← 地址引用列）
 _ADDRESS_SNAPSHOT_PAIRS = (('ship_to_address_text', 'ship_to_address_id'),
                            ('bill_to_address_text', 'bill_to_address_id'))
@@ -301,13 +300,8 @@ def _same_plan_value(field: str, new: Any, old: Any) -> bool:
         str(old if not _is_blank(old) else '').strip()
 
 
-class SalesOrderGuardError(ValueError):
+class SalesOrderGuardError(DomainGuardError):
     """销售订单守卫拒绝写入。`field_name` / `rule` 供前端定位字段与规则。"""
-
-    def __init__(self, message: str, field_name: str = '', rule: str = ''):
-        super().__init__(message)
-        self.field_name = field_name
-        self.rule = rule
 
 
 def _is_blank(value: Any) -> bool:
@@ -333,15 +327,15 @@ def _round_amount(value: Decimal, decimals: int) -> Decimal:
     return value.quantize(Decimal(1).scaleb(-decimals), rounding=ROUND_HALF_UP)
 
 
-class SalesOrderGuardService:
+class SalesOrderGuardService(ServiceGuard):
     """销售订单头 / 行的写前校验。
 
     覆写 `_load_type` / `_load_order` / `_load_line` / `_org_has_function`
     即可注入测试数据（不依赖真实库）。
     """
 
-    def __init__(self, data_source):
-        self.ds = data_source
+    object_type = 'sales_order'
+    error_class = SalesOrderGuardError
 
     def _tenant_scope(self, table: str, sql: str, params: Optional[list] = None,
                       prefix: str = '') -> tuple:
@@ -1179,23 +1173,9 @@ class SalesOrderGuardService:
         item = self._load_item(item_id)
         if not item:
             return {}
-
-        defaults: Dict[str, Any] = {}
-        if _is_blank(data.get('uom_id')):
-            uom = item.get('sales_uom') or item.get('base_uom')
-            if not _is_blank(uom):
-                defaults['uom_id'] = uom
-
-        if item.get('item_type') == SERVICE_ITEM:
-            mapping = {
-                'billing_method': item.get('billing_method_default'),
-                'required_resource_type': item.get('required_resource_type'),
-                'service_duration': item.get('standard_duration'),
-                'duration_type': item.get('duration_type'),
-            }
-            defaults.update({k: v for k, v in mapping.items()
-                             if _is_blank(data.get(k)) and not _is_blank(v)})
-        return defaults
+        resolved = apply_grouped_defaults(
+            'sales_order_line', data, self.ds, 'item_line', {'_item': item})
+        return diff_defaults(data, resolved)
 
     def return_line_defaults(self, data: Dict[str, Any]) -> Dict[str, Any]:
         """退货引用默认值：按原行补空字段（E6 / R-RET）。
@@ -1211,12 +1191,10 @@ class SalesOrderGuardService:
         found, ref = self._load_reference_line(reference_line_id)
         if not found or not ref:
             return {}
-
-        defaults: Dict[str, Any] = {}
-        for field in _RETURN_REF_COPY_FIELDS:
-            if _is_blank(data.get(field)) and not _is_blank(ref.get(field)):
-                defaults[field] = ref.get(field)
-        return defaults
+        resolved = apply_grouped_defaults(
+            'sales_order_line', data, self.ds, 'return_line',
+            {'_reference_line': ref})
+        return diff_defaults(data, resolved)
 
     def validate_line_delete(self, line_id: Any) -> None:
         """非草稿订单下禁止删除行（R8）；有展开子行的父行须先删子行（W2-R6）。"""

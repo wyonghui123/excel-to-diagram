@@ -40,6 +40,8 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Tuple
 import json
 
+from meta.core.rate_record_match import keys_match, order_key, select_band
+
 # 消解范式（FR-008 · Spec §9.3.1 B2 四范式）
 RESOLUTION_PRECEDENCE = "precedence"   # 逐级覆盖，首个命中获胜（默认）
 RESOLUTION_BEST = "best"               # 按度量取最优（须显式开启）
@@ -283,7 +285,7 @@ def _sort_key(c: Candidate) -> Tuple[int, int]:
 
     **不依赖** dict/DB 隐式顺序 —— 这是"同数据两次取价结果相同"的唯一保证。
     """
-    return (c.priority, c.id)
+    return order_key(c.priority, c.id)
 
 
 def _matches(cand: Candidate, wanted: Dict[str, Any], strict: bool) -> bool:
@@ -293,18 +295,11 @@ def _matches(cand: Candidate, wanted: Dict[str, Any], strict: bool) -> bool:
     `strict=True` 时要求 wanted 的每个键都在候选 keys 中命中（防串键）；
     `strict=False` 时只要候选覆盖了 wanted 的**全部**键即算命中（允许候选带额外键，
     对应更细的键在更粗的槽位下也能命中）。
+
+    实现委托 `rate_record_match.keys_match`（CAP-09 共享原语）；`strict` 保留仅为
+    兼容既有调用签名 —— 两种取值在"键缺失即不命中"上行为一致。
     """
-    if not wanted:
-        return True
-    ck = cand.keys
-    for k, v in wanted.items():
-        if k not in ck:
-            if strict:
-                return False
-            return False
-        if ck[k] != v:
-            return False
-    return True
+    return keys_match(cand.keys, wanted) is not None
 
 
 def _num_or(v: Any, default: float) -> float:
@@ -387,23 +382,25 @@ def resolve_scale(cand: Candidate, qty: Optional[float]) -> Dict[str, Any]:
         return {"semantic": semantic, "qty": q,
                 "rate": cand.per_unit_rate(total / q), "tier": None}
 
-    # SCALE_TOTAL：按声明顺序取首个覆盖 q 的档位
-    for t in tiers:
+    # SCALE_TOTAL：按声明顺序取首个覆盖 q 的档位（含下不含上）
+    covered = select_band(tiers, q, lower_key="from", upper_key="to",
+                          upper_inclusive=False)
+    if covered:
+        t = covered[0]
         lo, hi = _tier_bounds(t)
-        if lo <= q < hi:
-            # 档位 rate 同样是「每 rate_qty 个」口径，须一并折算；
-            # `tier.rate` 记**折算后**的值，使「费率 × 数量 = 金额」在留痕里
-            # 也自洽（factor_snapshot 回放 FR-010 时直接用它复算）。
-            rate = cand.per_unit_rate(_num_or(t.get("rate"), 0.0))
-            return {
-                "semantic": semantic, "qty": q, "rate": rate,
-                "tier": {"from": lo,
-                         "to": (None if hi == float("inf") else hi),
-                         "rate": rate},
-            }
-    covered = ", ".join(f"[{_tier_bounds(t)[0]}, {_tier_bounds(t)[1]})" for t in tiers)
+        # 档位 rate 同样是「每 rate_qty 个」口径，须一并折算；
+        # `tier.rate` 记**折算后**的值，使「费率 × 数量 = 金额」在留痕里
+        # 也自洽（factor_snapshot 回放 FR-010 时直接用它复算）。
+        rate = cand.per_unit_rate(_num_or(t.get("rate"), 0.0))
+        return {
+            "semantic": semantic, "qty": q, "rate": rate,
+            "tier": {"from": lo,
+                     "to": (None if hi == float("inf") else hi),
+                     "rate": rate},
+        }
+    declared = ", ".join(f"[{_tier_bounds(t)[0]}, {_tier_bounds(t)[1]})" for t in tiers)
     raise ResolutionError(
-        f"数量 {q} 不落在费率记录 {cand.id} 的任何阶梯档位内（已声明 {covered}）"
+        f"数量 {q} 不落在费率记录 {cand.id} 的任何阶梯档位内（已声明 {declared}）"
     )
 
 

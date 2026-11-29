@@ -49,6 +49,7 @@ from typing import Any, Dict, Optional
 from meta.core.doc_flow_schema import POOL_SALES_CONTRACT
 from meta.core.line_items import LineItems
 from meta.services.control_parameter_service import ControlParameterResolver
+from meta.services.default_resolvers import apply_grouped_defaults, diff_defaults
 
 logger = logging.getLogger(__name__)
 
@@ -221,17 +222,16 @@ class SalesContractGuardService:
                     field_name='requested_date', rule='G-2')
 
     def order_defaults(self, data: Dict[str, Any]) -> Dict[str, Any]:
-        """新建订单挂合同时带出合同级付款条件（手工已填不覆盖）。"""
-        if _is_blank(data.get('contract_id')) \
-                or not _is_blank(data.get('payment_term_id')):
+        """新建订单挂合同时带出合同级付款条件（声明见 sales_order.yaml[sales_contract]）。"""
+        if _is_blank(data.get('contract_id')):
             return {}
         contract = self._load_contract(data.get('contract_id'))
         if not contract:
             return {}
-        payment_term_id = contract.get('payment_term_id')
-        if _is_blank(payment_term_id):
-            return {}
-        return {'payment_term_id': payment_term_id}
+        resolved = apply_grouped_defaults(
+            'sales_order', data, self.ds, 'sales_contract',
+            {'_contract': contract})
+        return diff_defaults(data, resolved)
 
     # ---------------- 订单侧：行 ----------------
 
@@ -386,7 +386,7 @@ class SalesContractGuardService:
     def line_defaults(self, data: Dict[str, Any],
                       old_data: Optional[Dict[str, Any]] = None,
                       is_create: bool = False) -> Dict[str, Any]:
-        """合同行 → 订单行引用取值（快照默认值，手工已填不覆盖）。"""
+        """合同行 → 订单行引用取值（声明见 sales_order_line.yaml[sales_contract_line]）。"""
         contract_line_id = data.get('contract_line_id')
         if _is_blank(contract_line_id):
             return {}
@@ -396,11 +396,10 @@ class SalesContractGuardService:
         line = self._load_contract_line(contract_line_id)
         if not line:
             return {}
-        defaults: Dict[str, Any] = {}
-        for field in ('unit_price', 'tax_code_id', 'tax_rate_percent', 'uom_id'):
-            if _is_blank(data.get(field)) and not _is_blank(line.get(field)):
-                defaults[field] = line[field]
-        return defaults
+        resolved = apply_grouped_defaults(
+            'sales_order_line', data, self.ds, 'sales_contract_line',
+            {'_contract_line': line})
+        return diff_defaults(data, resolved)
 
     # ---------------- 合同自身 ----------------
 

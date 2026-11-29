@@ -8,6 +8,7 @@ import logging
 from decimal import Decimal
 from typing import Any, Dict, List
 
+from meta.core.billing_readiness import evaluate, first, quantity_check
 from meta.services.customer_invoice.constants import (
     ORDER_TABLE,
     ORDER_LINE_TABLE,
@@ -85,11 +86,15 @@ class ScheduleSourceMixin:
             period_amount = self._schedule_period_amount(schedule, order_line)
             remaining = _round(period_amount - _to_decimal(
                 schedule.get('billed_amount')), 4)
-            if total > remaining + EPSILON:
-                raise CustomerInvoiceError(
-                    '同一期次累计开票金额 %s 超过剩余金额 %s' % (
-                        _round(total, 4), remaining),
-                    field_name='schedule_id', rule='INVOICE_PLAN_EXCEEDED')
+            reason = first(evaluate([quantity_check(
+                'INVOICE_PLAN_EXCEEDED',
+                '同一期次累计开票金额 %s 超过剩余金额 %s' % (
+                    _round(total, 4), remaining),
+                total, remaining, tolerance=EPSILON, field='schedule_id')]))
+            if reason:
+                raise CustomerInvoiceError(reason['message'],
+                                           field_name=reason['field'],
+                                           rule=reason['code'])
 
         if not normalized:
             raise CustomerInvoiceError(
@@ -172,11 +177,15 @@ class ScheduleSourceMixin:
             period_amount = self._service_schedule_amount(schedule, order_line)
             remaining = _round(period_amount - _to_decimal(
                 schedule.get('billed_amount')), 4)
-            if total > remaining + EPSILON:
-                raise CustomerInvoiceError(
-                    '同一服务期次累计开票金额 %s 超过剩余金额 %s' % (
-                        _round(total, 4), remaining),
-                    field_name='schedule_id', rule='INVOICE_SERVICE_EXCEEDED')
+            reason = first(evaluate([quantity_check(
+                'INVOICE_SERVICE_EXCEEDED',
+                '同一服务期次累计开票金额 %s 超过剩余金额 %s' % (
+                    _round(total, 4), remaining),
+                total, remaining, tolerance=EPSILON, field='schedule_id')]))
+            if reason:
+                raise CustomerInvoiceError(reason['message'],
+                                           field_name=reason['field'],
+                                           rule=reason['code'])
 
         if not normalized:
             raise CustomerInvoiceError(

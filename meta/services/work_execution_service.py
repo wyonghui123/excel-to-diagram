@@ -55,6 +55,7 @@ from meta.services.change_notification_service import (
 )
 from meta.services.inventory_guard_service import InventoryError
 from meta.services.inventory_posting_service import InventoryPostingService
+from meta.services.inventory_reservation_service import InventoryReservationService
 from meta.services.notification_task_bridge import NotificationTaskBridge
 import meta.services.status_reducers  # noqa: F401 - 触发状态投影注册
 from meta.services.operation_status_projection import operation_ids_for_row
@@ -2114,11 +2115,13 @@ class WorkExecutionService:
             [wt.get('reservation_id'), EXEC_DOC_TYPE])
         fulfilled = round(float(rows[0]['qty'] or 0), 6) if rows else 0.0
         res = self.ds.query(
-            'SELECT qty_reserved, status, org_id FROM inventory_reservations '
-            'WHERE id = ?', [wt.get('reservation_id')])
+            'SELECT qty_reserved, qty_fulfilled, status, org_id '
+            'FROM inventory_reservations WHERE id = ?',
+            [wt.get('reservation_id')])
         if not res:
             return
         reserved = float(res[0]['qty_reserved'] or 0)
+        current_fulfilled = float(res[0]['qty_fulfilled'] or 0)
         task_done = self._task_done(wt.get('task_id'))
         if task_done:
             status = 'closed'
@@ -2128,12 +2131,14 @@ class WorkExecutionService:
             status = 'partially_fulfilled'
         else:
             status = res[0]['status']
-        self.ds.update('inventory_reservations', wt.get('reservation_id'), {
-            'qty_fulfilled': fulfilled, 'status': status,
-            'updated_by': actor, 'updated_at': _now()})
-        # SOT-E24：余额占用列只是投影，统一由唯一写入口重算
-        if self._column_exists('inventory_balances', 'qty_reserved'):
-            self.posting.rebuild_reserved_qty(res[0].get('org_id'))
+        # [CAP-04] 预留数量与状态回写统一走预留服务（CAS 单写口），本服务不再直写
+        InventoryReservationService(self.ds).adjust_quantity(
+            wt.get('reservation_id'),
+            expected={'qty_fulfilled': res[0]['qty_fulfilled'],
+                      'status': res[0]['status']},
+            delta=fulfilled - current_fulfilled,
+            status=status,
+            actor=actor)
 
     def _task_done(self, task_id: Any) -> bool:
         rows = self.ds.query('SELECT status FROM tasks WHERE id = ?', [task_id])

@@ -40,9 +40,18 @@ def register_resolver(name: str) -> Callable[[Resolver], Resolver]:
     return decorator
 
 
-def _declared(meta_obj: Any) -> List[Dict[str, Any]]:
-    return [item for item in (getattr(meta_obj, 'defaults', None) or ())
-            if isinstance(item, Mapping) and item.get('field') and item.get('from')]
+def _declared(meta_obj: Any, group: str = '') -> List[Dict[str, Any]]:
+    """取声明项；`group` 非空时只取同组声明（供守卫/服务分场景应用）。"""
+    items: List[Dict[str, Any]] = []
+    for item in (getattr(meta_obj, 'defaults', None) or ()):
+        if not isinstance(item, Mapping) or not item.get('field'):
+            continue
+        if not item.get('from') and 'value' not in item:
+            continue
+        if str(item.get('group') or '') != (group or ''):
+            continue
+        items.append(item)
+    return items
 
 
 def _resolve_source(name: str, payload: Mapping[str, Any], data_source: Any,
@@ -66,13 +75,15 @@ def _resolve_source(name: str, payload: Mapping[str, Any], data_source: Any,
 def apply_defaults(meta_obj: Any, payload: Mapping[str, Any], *,
                    current: Mapping[str, Any] = None, mode: str = 'create',
                    data_source: Any = None,
-                   extra_context: Mapping[str, Any] = None) -> Dict[str, Any]:
+                   extra_context: Mapping[str, Any] = None,
+                   group: str = '') -> Dict[str, Any]:
     """按声明补齐（create）或重算（update）默认值；返回新 dict，不修改入参。
 
     `extra_context` 只参与来源解析（如收发货的 `_source_order` /
     `_source_lines`），不会出现在返回值里，避免内部键被写库。
+    `group` 只应用同组声明（默认空组 = 通用声明），供守卫按场景取默认值。
     """
-    decls = _declared(meta_obj)
+    decls = _declared(meta_obj, group)
     if not decls:
         return dict(payload or {})
 
@@ -83,12 +94,14 @@ def apply_defaults(meta_obj: Any, payload: Mapping[str, Any], *,
 
     for decl in decls:
         field = str(decl['field'])
-        source = str(decl['from'])
+        source = str(decl.get('from') or '')
         triggers = [str(item) for item in (decl.get('triggers') or ())]
 
         if mode == 'update':
             if decl.get('update', True) is False:
                 continue  # 仅创建期推导（如汇率日期）
+            if not source:
+                continue  # 静态默认值只在创建期生效
             if triggers and not any(item in out for item in triggers):
                 continue
             # 解析上下文 = 现值 + 本次改动（改动优先）：更新请求通常只带
@@ -111,6 +124,9 @@ def apply_defaults(meta_obj: Any, payload: Mapping[str, Any], *,
 
         # create
         if decl.get('only_if_empty', True) and out.get(field) not in (None, '', []):
+            continue
+        if not source:
+            out[field] = decl.get('value')
             continue
         values = _resolve_source(source, {**extra, **out}, data_source, cache)
         if values.get(field) is not None:

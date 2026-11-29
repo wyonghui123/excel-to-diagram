@@ -205,7 +205,7 @@ class ConsignmentSettlementService:
     # generate
     # ------------------------------------------------------------------
     def generate(self, payload: Dict[str, Any]) -> Dict[str, Any]:
-        """按供应商 + 期间生成草稿结算单（同一期间幂等）。"""
+        """按供应商 + 期间生成草稿结算单（CAP-16：同期间重放返回首次结果）。"""
         payload = dict(payload or {})
         org_id = _to_int(payload.get('org_id'))
         supplier_id = _to_int(payload.get('supplier_party_id'))
@@ -216,6 +216,34 @@ class ConsignmentSettlementService:
                 '结算单必须指定库存组织 / 供应商 / 期间',
                 field_name='period_start', rule=CONSIGN_INVALID)
 
+        # [CAP-16 2026-11-29] 幂等键 = 组织 + 供应商 + 期间（服务端派生、用户不可编辑）
+        from meta.core.idempotency import build_key
+        from meta.core.task_idempotency import (
+            ensure_idempotency_table, idempotency_table_exists, run_idempotent)
+        idem_key = build_key(
+            'consignment_settlement',
+            '-'.join(str(item) for item in
+                     (org_id, supplier_id, period_start, period_end)))
+        if not idempotency_table_exists(self.ds):
+            ensure_idempotency_table(self.ds)
+        # 串行重放由「同期间已存在」业务检查兜底（含红冲拒绝）；幂等键只兜并发双建。
+        # 取号必须在事务外（NumberSequenceEngine 硬约束）：先准备，再进写入
+        prepared = self._prepare_generate(
+            payload, org_id, supplier_id, period_start, period_end)
+        if prepared.get('idempotent'):
+            return prepared['summary']
+        outcome = run_idempotent(
+            self.ds, idem_key,
+            lambda _ds: self._write_generate(prepared))
+        result = outcome['result']
+        if outcome['status'] == 'duplicate' and isinstance(result, dict):
+            result = dict(result)
+            result['idempotent'] = True
+        return result
+
+    def _prepare_generate(self, payload: Dict[str, Any], org_id: int,
+                          supplier_id: int, period_start: Any,
+                          period_end: Any) -> Dict[str, Any]:
         existing = self._scoped_query(
             'consignment_settlements',
             'SELECT * FROM consignment_settlements WHERE supplier_party_id = ? '
@@ -227,8 +255,8 @@ class ConsignmentSettlementService:
                 raise ConsignmentSettlementError(
                     '该供应商期间已被红冲，不能重新生成结算单',
                     field_name='period_start', rule=CONSIGN_PERIOD_CLOSED)
-            return self._summary(header, idempotent=True,
-                                 lines=self._load_lines(header['id']))
+            return {'idempotent': True, 'summary': self._summary(
+                header, idempotent=True, lines=self._load_lines(header['id']))}
 
         rows = self.ds.query(
             'SELECT l.id, l.qty, l.amount, l.consumption_date FROM ('
@@ -257,19 +285,36 @@ class ConsignmentSettlementService:
         computed = apply_computed(get_meta_object('consignment_settlement'), rows)
         total_qty = computed['total_qty']
         total_amount = computed['total_amount']
+        return {
+            'payload': payload,
+            'org_id': org_id,
+            'supplier_id': supplier_id,
+            'period_start': period_start,
+            'period_end': period_end,
+            'rows': rows,
+            'settlement_no': settlement_no,
+            'frequency': frequency,
+            'total_qty': total_qty,
+            'total_amount': total_amount,
+        }
 
+    def _write_generate(self, prepared: Dict[str, Any]) -> Dict[str, Any]:
+        """写入阶段（可包在幂等事务内；号码已由准备阶段分配）。"""
+        payload = prepared['payload']
+        rows = prepared['rows']
+        settlement_no = prepared['settlement_no']
         with self.ds.transaction():
             settlement_id = MetaRepository(
                 self.ds, 'consignment_settlement').insert({
                     'settlement_no': settlement_no,
-                    'org_id': org_id,
-                    'supplier_party_id': supplier_id,
+                    'org_id': prepared['org_id'],
+                    'supplier_party_id': prepared['supplier_id'],
                     'currency_id': payload.get('currency_id'),
-                    'period_start': period_start,
-                    'period_end': period_end,
-                    'frequency': frequency,
-                    'total_qty': total_qty,
-                    'total_amount': total_amount,
+                    'period_start': prepared['period_start'],
+                    'period_end': prepared['period_end'],
+                    'frequency': prepared['frequency'],
+                    'total_qty': prepared['total_qty'],
+                    'total_amount': prepared['total_amount'],
                     'status': STATUS_DRAFT,
                     'created_at': _now(),
                     'updated_at': _now(),

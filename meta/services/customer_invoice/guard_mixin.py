@@ -8,6 +8,14 @@ import logging
 from decimal import Decimal
 from typing import Any, Dict, List
 
+from meta.core.billing_readiness import (
+    check,
+    evaluate,
+    first,
+    positive_check,
+    quantity_check,
+    state_check,
+)
 from meta.services.customer_invoice.constants import (
     ALLOCATION_TABLE,
     SHIPMENT_BILLABLE_STATUSES,
@@ -51,10 +59,12 @@ class InvoiceGuardMixin:
         plan_needs: Dict[str, Decimal] = {}
         for line in lines:
             qty = _to_decimal(line.get('qty'))
-            if qty <= 0:
-                raise CustomerInvoiceError('开票数量必须大于 0',
-                                           field_name='qty',
-                                           rule='INVOICE_QTY_EXCEEDED')
+            reason = first(evaluate([positive_check(
+                'INVOICE_QTY_EXCEEDED', '开票数量必须大于 0', qty)]))
+            if reason:
+                raise CustomerInvoiceError(reason['message'],
+                                           field_name=reason['field'],
+                                           rule=reason['code'])
             if not _blank(line.get('schedule_id')):
                 key = str(line['schedule_id'])
                 plan_needs[key] = (plan_needs.get(key, Decimal('0'))
@@ -88,11 +98,15 @@ class InvoiceGuardMixin:
                 exceeded_rule = 'INVOICE_PLAN_EXCEEDED'
             remaining = _round(
                 period_amount - _to_decimal(schedule.get('billed_amount')), 4)
-            if net > remaining + tolerance:
-                raise CustomerInvoiceError(
-                    '开票计划期次 %s 可开票金额不足（申请 %s，可用 %s）'
-                    % (schedule_id, net, remaining),
-                    field_name='schedule_id', rule=exceeded_rule)
+            reason = first(evaluate([quantity_check(
+                exceeded_rule,
+                '开票计划期次 %s 可开票金额不足（申请 %s，可用 %s）'
+                % (schedule_id, net, remaining),
+                net, remaining, tolerance=tolerance, field='schedule_id')]))
+            if reason:
+                raise CustomerInvoiceError(reason['message'],
+                                           field_name=reason['field'],
+                                           rule=reason['code'])
 
         for (source, source_id), qty in needs.items():
             if source == 'shipment':
@@ -103,41 +117,52 @@ class InvoiceGuardMixin:
                 order_line = self._require_order_line(source_id)
                 self._assert_relevance(order_line)
                 available = self._available_order_qty(order_line)
-            if qty > available + EPSILON:
-                raise CustomerInvoiceError(
-                    '%s %s 可开票量不足（申请 %s，可用 %s）'
-                    % ('发货行' if source == 'shipment' else '订单行',
-                       source_id, qty, available),
-                    field_name='qty', rule='INVOICE_QTY_EXCEEDED')
+            reason = first(evaluate([quantity_check(
+                'INVOICE_QTY_EXCEEDED',
+                '%s %s 可开票量不足（申请 %s，可用 %s）'
+                % ('发货行' if source == 'shipment' else '订单行',
+                   source_id, qty, available),
+                qty, available, tolerance=EPSILON, field='qty')]))
+            if reason:
+                raise CustomerInvoiceError(reason['message'],
+                                           field_name=reason['field'],
+                                           rule=reason['code'])
 
     def _assert_shipment_billable(self, shipment_id: Any) -> None:
         shipment = self._require_shipment(shipment_id)
-        if shipment.get('status') not in SHIPMENT_BILLABLE_STATUSES:
-            raise CustomerInvoiceError(
-                '发货单状态 %s 不允许开票' % shipment.get('status'),
-                field_name='shipment_line_id',
-                rule='INVOICE_SHIPMENT_STATE_INVALID')
+        reason = first(evaluate([state_check(
+            'INVOICE_SHIPMENT_STATE_INVALID',
+            '发货单状态 %s 不允许开票' % shipment.get('status'),
+            shipment.get('status'), SHIPMENT_BILLABLE_STATUSES,
+            field='shipment_line_id')]))
+        if reason:
+            raise CustomerInvoiceError(reason['message'],
+                                       field_name=reason['field'],
+                                       rule=reason['code'])
 
     def _assert_relevance(self, order_line: Dict[str, Any],
                           expected: str = 'delivery') -> None:
         """R-INV-18：行级开票路径必须与本次开票路径一致。"""
         relevance = order_line.get('billing_relevance') or 'delivery'
-        if relevance == 'plan' and expected != 'plan':
-            raise CustomerInvoiceError(
-                '订单行按开票计划开票，不能按发货/订单量开票',
-                field_name='order_line_id',
-                rule='INVOICE_SOURCE_MISMATCH')
-        if expected == 'plan' and relevance != 'plan':
-            raise CustomerInvoiceError(
-                '订单行不是开票计划行（relevance=%s），不能按期次开票'
-                % relevance,
-                field_name='schedule_id',
-                rule='INVOICE_RELEVANCE_NOT_PLAN')
-        if relevance not in ('delivery', 'plan'):
-            raise CustomerInvoiceError(
-                '订单行开票来源为 none，不能开票',
-                field_name='order_line_id',
-                rule='INVOICE_SOURCE_MISMATCH')
+        reason = first(evaluate([
+            check('INVOICE_SOURCE_MISMATCH',
+                  not (relevance == 'plan' and expected != 'plan'),
+                  '订单行按开票计划开票，不能按发货/订单量开票',
+                  'order_line_id'),
+            check('INVOICE_RELEVANCE_NOT_PLAN',
+                  not (expected == 'plan' and relevance != 'plan'),
+                  '订单行不是开票计划行（relevance=%s），不能按期次开票'
+                  % relevance,
+                  'schedule_id'),
+            check('INVOICE_SOURCE_MISMATCH',
+                  relevance in ('delivery', 'plan'),
+                  '订单行开票来源为 none，不能开票',
+                  'order_line_id'),
+        ]))
+        if reason:
+            raise CustomerInvoiceError(reason['message'],
+                                       field_name=reason['field'],
+                                       rule=reason['code'])
 
     def _assert_no_active_allocation(self, invoice_id: Any) -> None:
         if not self._table_exists(ALLOCATION_TABLE):

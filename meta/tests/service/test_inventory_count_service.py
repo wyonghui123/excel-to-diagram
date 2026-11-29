@@ -295,6 +295,44 @@ def test_post_generates_count_difference_adjustment_and_balances():
                            stock_status='inspection') == 3.0
 
 
+def test_post_replays_claimed_key_without_double_adjustment():
+    """CAP-16 并发分支：过账键已被领取 → 返回首次结果，不重复生成调整单。"""
+    from meta.core.idempotency import build_key
+    from meta.core.task_idempotency import (
+        claim_idempotent, complete_idempotent, ensure_idempotency_table)
+
+    conn = adj.build_adjustment_db()
+    adj.post_balance(conn, 10)
+    count_id, data, service = _create_count(conn, tolerance_qty_abs=10)
+    service.start(count_id)
+    line = _lines(conn, count_id)[0]
+    _set_counted(conn, line['id'], 12)
+    service.submit(count_id)
+
+    ds = inv.MemDS(conn)
+    key = build_key('inventory_adjustment', count_id)
+    ensure_idempotency_table(ds)
+    seed = {
+        'count_id': count_id, 'count_no': data['count_no'],
+        'status': 'posted', 'adjustment_id': 990001,
+        'adjustment_no': 'ADJ-SEED', 'created': 1,
+    }
+    with ds.transaction():
+        assert claim_idempotent(ds, key) is True
+        complete_idempotent(ds, key, seed)
+
+    replay = service.post(count_id)
+    assert replay['adjustment_id'] == 990001
+    assert replay['adjustment_no'] == 'ADJ-SEED'
+    # 未生成调整单、余额未变、盘点单仍停在 approved
+    assert _rows(conn, 'SELECT COUNT(*) AS n FROM inventory_adjustments')[0]['n'] == 0
+    assert adj.balance_qty(conn) == 10.0
+    header = _rows(conn, 'SELECT status, generated_adjustment_id '
+                         'FROM inventory_counts WHERE id=?', [count_id])[0]
+    assert header['status'] == 'approved'
+    assert header['generated_adjustment_id'] is None
+
+
 def test_post_zero_difference_is_rejected():
     conn = adj.build_adjustment_db()
     adj.post_balance(conn, 10)

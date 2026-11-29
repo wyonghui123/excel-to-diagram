@@ -727,3 +727,46 @@ def test_create_from_allocation(env):
     again = _service(env).create_from_allocation(allocation_id)
     assert again['idempotent'] is True
     assert again['inventory_issue_id'] == header['id']
+
+
+def test_create_from_allocation_replays_claimed_key(env):
+    """CAP-16 并发分支：键已被并发请求领取 → 返回首次结果，不重复建单。"""
+    from meta.core.idempotency import build_key
+    from meta.core.task_idempotency import (
+        claim_idempotent, complete_idempotent, ensure_idempotency_table)
+
+    ds = env['ds']
+    req_line_id = ds.insert('requisition_lines', {
+        'requisition_id': 1, 'line_no': 20, 'line_type': 'goods',
+        'item_id': env['item_id'], 'qty': 5, 'uom_id': UOM_ID,
+        'resolved_source_org_id': ORG_ID,
+        'deliver_to_location_id': env['bin_id'],
+        'status': 'open',
+    })
+    allocation_id = ds.insert('demand_allocations', {
+        'demand_bo': 'requisition', 'demand_id': 1,
+        'demand_line_id': req_line_id, 'demand_line_no': 20,
+        'qty': 4, 'uom_id': UOM_ID, 'charge_basis': 'inventory',
+        'status': 'active',
+    })
+
+    # 模拟并发请求已领取并回写首次结果（本请求进入时业务侧还看不到目标单）
+    key = build_key('inventory_issue', str(allocation_id))
+    ensure_idempotency_table(ds)
+    seed = {
+        'inventory_issue_id': 990001, 'issue_no': 'ISS-SEED',
+        'status': 'draft', 'org_id': ORG_ID, 'location_id': env['bin_id'],
+        'issue_type': 'production_issue', 'line_ids': [990002],
+        'allocation_ids': [allocation_id], 'idempotent': False,
+    }
+    with ds.transaction():
+        assert claim_idempotent(ds, key) is True
+        complete_idempotent(ds, key, seed)
+
+    replay = _service(env).create_from_allocation(allocation_id)
+    assert replay['idempotent'] is True
+    assert replay['inventory_issue_id'] == 990001
+    assert replay['issue_no'] == 'ISS-SEED'
+    # 未真正建单，也未回写分配指向
+    assert ds.query('SELECT id FROM inventory_issues', []) == []
+    assert ds.find('demand_allocations', {'id': allocation_id})[0]['target_bo'] is None

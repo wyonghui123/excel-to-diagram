@@ -24,6 +24,7 @@ import logging
 from datetime import date, datetime
 from typing import Any, Dict, List, Optional
 
+from meta.core.rate_record_match import in_window, select_band
 from meta.core.tenant_sql_guard import apply_tenant_scope
 
 logger = logging.getLogger(__name__)
@@ -132,18 +133,8 @@ def tier_unit_price(data_source, rate_table_id: Any, qty: Any, *,
     if cumulative:
         accumulated = _num(cumulative_qty)
         effective = accumulated if accumulated is not None else qty
-    matched = [r for r in banded if _band_covers(r, effective)]
+    matched = select_band(banded, effective)
     return _cheapest_rate(matched)
-
-
-def _band_covers(record: Dict[str, Any], qty: float) -> bool:
-    lower = _num(record.get('qty_from'))
-    upper = _num(record.get('qty_to'))
-    if lower is not None and qty < lower:
-        return False
-    if upper is not None and qty > upper:
-        return False
-    return True
 
 
 def _cheapest_rate(records: List[Dict[str, Any]]) -> Optional[float]:
@@ -442,11 +433,7 @@ class PurchasePricingService:
         rec_currency = str(rec.get('currency') or '').strip().upper()
         if rec_currency and currency and rec_currency != str(currency).upper():
             return False
-        valid_from = _date_key(rec.get('valid_from'))
-        valid_to = _date_key(rec.get('valid_to'))
-        if valid_from and price_date and valid_from > price_date:
-            return False
-        if valid_to and price_date and valid_to <= price_date:
+        if not in_window(rec, price_date):
             return False
         rec_location = rec.get('ship_to_location_id')
         if rec_location not in (None, '') and location_id not in (None, ''):
@@ -474,29 +461,12 @@ class PurchasePricingService:
             qty = self._cumulative_qty(trace, qty)
         trace['qty_for_break'] = qty
         trace['price_break_cumulative'] = bool(cumulative)
-        matched = []
-        for rec in banded:
-            lower = _num(rec.get('qty_from'))
-            upper = _num(rec.get('qty_to'))
-            if lower is not None and qty < lower:
-                continue
-            if upper is not None and qty > upper:
-                continue
-            matched.append(rec)
-        return matched
+        return select_band(banded, qty)
 
     @staticmethod
     def _ambiguous_bands(banded, qty) -> bool:
-        covering = 0
-        for rec in banded:
-            lower = _num(rec.get('qty_from'))
-            upper = _num(rec.get('qty_to'))
-            if lower is not None and qty < lower:
-                continue
-            if upper is not None and qty > upper:
-                continue
-            covering += 1
-        return covering > 1
+        """多档同时覆盖本次数量 → 阶梯口径有歧义，必须显式配置控制参数。"""
+        return len(select_band(banded, qty)) > 1
 
     def _price_break_cumulative(self, org_id: Any = None) -> Optional[bool]:
         dims = {} if org_id in (None, '') else {'org_id': org_id}

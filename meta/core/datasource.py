@@ -375,6 +375,15 @@ class DataSource(ABC):
             PersistenceInterceptor → ActionExecutor._do_create() →
             self.ds.transaction(), 内层 transaction() 会无条件 commit,
             提前提交外层共享事务, 导致部分写入无法回滚.
+
+        [CAP-17 2026-11-29] 嵌套策略 = 加入外层, **不自动建 savepoint**:
+            回滚粒度恒为最外层事务 (all-or-nothing). 若确需局部回滚,
+            必须显式 `sp = ds.set_savepoint()` / `ds.rollback_to(sp)`.
+            不自动建 savepoint 的原因: 全仓 transaction() 调用点众多,
+            改成自动 savepoint 会把「整单回滚」语义悄悄变成「局部回滚」,
+            且 MySQL DDL 隐式提交会使 savepoint 失效.
+            Code review 约束: `with transaction()` 内禁止 try/except 吞异常
+            后继续写库 —— 那会得到「半成品已写入、外层仍提交」的结果.
         """
         if self.in_transaction:
             # 嵌套场景: 不做 begin/commit, 让操作加入外层事务

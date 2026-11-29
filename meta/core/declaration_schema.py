@@ -140,8 +140,9 @@ KNOWN_KEYS: Dict[str, frozenset] = {
         "approval",
     }),
     # 默认值推导项：[DP-02 2026-11-22] defaults_resolver.apply_defaults
+    # group = 场景分组（守卫按 group 取默认值）；value = 静态默认值（仅创建期）
     'defaults.item': frozenset({
-        "field", "from", "triggers", "only_if_empty", "update",
+        "field", "from", "triggers", "only_if_empty", "update", "group", "value",
     }),
     # 计算字段项：[DP-04 2026-11-22] computed_fields.apply_computed
     'computed.item': frozenset({

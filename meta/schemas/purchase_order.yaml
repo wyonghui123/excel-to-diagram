@@ -1904,3 +1904,34 @@ action_runtime:
         order_no: {type: string}
         created: {type: boolean}
         lines: {type: array}
+
+# [CAP-11] 采购合同 → 采购订单抬头默认值（守卫按 group 应用）
+defaults:
+  - field: payment_term_id
+    from: purchase_contract_header
+    triggers: [contract_id]
+    group: purchase_contract
+  - field: incoterm_code
+    from: purchase_contract_header
+    triggers: [contract_id]
+    group: purchase_contract
+  - field: currency_id
+    from: purchase_contract_header
+    triggers: [contract_id]
+    group: purchase_contract
+  - field: supplier_party_id
+    from: purchase_contract_header
+    triggers: [contract_id]
+    group: purchase_contract
+  - field: purchase_org_id
+    from: purchase_contract_header
+    triggers: [contract_id]
+    group: purchase_contract
+  - field: purchase_legal_entity_id
+    from: purchase_contract_header
+    triggers: [contract_id]
+    group: purchase_contract
+  - field: org_id
+    from: purchase_contract_header
+    triggers: [contract_id]
+    group: purchase_contract

@@ -41,6 +41,8 @@ from decimal import Decimal
 from typing import Any, Dict, List, NamedTuple, Optional
 
 from meta.core.billing_readiness import evaluate, first, quantity_check
+from meta.core.line_matcher import available as line_available
+from meta.core.line_matcher import distribute
 from meta.core.coercion import is_blank, now_str, today_str
 from meta.core.doc_flow_attach import attach_edge
 from meta.core.doc_flow_reversal import red_ink_edge, reverse_edge
@@ -698,7 +700,7 @@ class VendorInvoiceMatchService:
                 ERR_LEDGER_VIEW_MISSING, 'open_qty')
         if not rows:
             return 0.0
-        return max(_f(rows[0].get('open_qty')), 0.0)
+        return float(line_available(rows[0].get('open_qty')))
 
     def _open_qty_for(self, spec: AnchorSpec, anchor_id: Any) -> float:
         """按锚点描述符取可开票余量（复用 `_open_qty` 唯一实现）。"""
@@ -2494,28 +2496,24 @@ class VendorInvoiceMatchService:
             edges = self._find_active_edges(rule_id, original_line_id)
             if not edges:
                 continue
-            available = sum(self._red_available(edge) for edge in edges)
-            if qty > available + EPS:
+            limits = [(edge, self._red_available(edge)) for edge in edges]
+            total_available = sum(limit for _edge, limit in limits)
+            if qty > total_available + EPS:
                 raise VendorInvoiceError(
-                    '{0}数量 {1} 超过可冲减余量 {2}'.format(label, qty, available),
+                    '{0}数量 {1} 超过可冲减余量 {2}'.format(
+                        label, qty, total_available),
                     error_code, 'qty')
-            remaining = qty
-            for edge in edges:
-                if remaining <= EPS:
-                    break
-                red_qty = min(remaining, self._red_available(edge))
-                if red_qty <= EPS:
-                    continue
+            takes, _shortage = distribute(qty, limits, epsilon=EPS)
+            for edge, red_qty in takes:
                 try:
                     red_ink_edge(
-                        self.ds, edge.get('id'), quantity=red_qty,
+                        self.ds, edge.get('id'), quantity=float(red_qty),
                         ref_id=str(line.get('id')),
                         derived_by='vendor_invoice_match_service')
                 except Exception as exc:  # noqa: BLE001 - 统一转业务异常
                     raise VendorInvoiceError(
                         '{0}: {1}'.format(error_prefix, exc), 'VI_RED_INK_FAILED',
                         'invoice_line_id')
-                remaining -= red_qty
             wrote = True
         return wrote
 

@@ -273,9 +273,39 @@ class InventoryIssueFromAllocationService:
                                location_id: Any = None, remark: Optional[str] = None,
                                lines: Any = None, requested_by: Optional[str] = None,
                                document_type_id: Any = None) -> Dict[str, Any]:
+        """按需求分配生成领料出库单（CAP-16：同分配集重放返回首次结果）。"""
         ids = _ids(allocation_id)
         if not ids:
             raise InventoryIssueError('ISSUE_NOT_FOUND', '缺少需求分配 id')
+        # [CAP-16 2026-11-29] 幂等键 = 分配 id 集（服务端派生、用户不可编辑）
+        from meta.core.idempotency import build_key
+        from meta.core.task_idempotency import (
+            ensure_idempotency_table, idempotency_table_exists, run_idempotent)
+        idem_key = build_key(
+            'inventory_issue', '-'.join(sorted({str(item) for item in ids})))
+        if not idempotency_table_exists(self.ds):
+            ensure_idempotency_table(self.ds)
+        # 串行重放由「分配已有目标单」业务检查兜底；幂等键只兜并发双建。
+        # 取号必须在事务外（NumberSequenceEngine 硬约束）：先准备，再进写入
+        prepared = self._prepare_from_allocation(
+            ids, issue_date, location_id, remark, lines, requested_by,
+            document_type_id)
+        if prepared.get('idempotent'):
+            return prepared
+        outcome = run_idempotent(
+            self.ds, idem_key,
+            lambda _ds: self._write_from_allocation(prepared))
+        result = outcome['result']
+        if outcome['status'] == 'duplicate' and isinstance(result, dict):
+            result = dict(result)
+            result['idempotent'] = True
+        return result
+
+    def _prepare_from_allocation(self, ids: List[Any], issue_date: Any,
+                                 location_id: Any, remark: Optional[str],
+                                 lines: Any, requested_by: Optional[str],
+                                 document_type_id: Any) -> Dict[str, Any]:
+        """校验 + 取号（取号必须在事务外），返回写入阶段所需上下文。"""
         allocations = self._load_allocations(ids)
         self._assert_convertible(allocations)
         existing = self._existing_issue(allocations)
@@ -299,9 +329,40 @@ class InventoryIssueFromAllocationService:
         issue_no = self._allocate_issue_no(header_type, issue_day)
         line_override = self._line_overrides(lines)
         demands = {str(row.get('demand_id')) for row in allocations}
-        source_doc_type = 'requisition' if len(demands) == 1 else None
-        source_doc_id = next(iter(demands)) if len(demands) == 1 else None
-        now = _timestamp()
+        return {
+            'allocations': allocations,
+            'req_lines': req_lines,
+            'org_id': org_id,
+            'location': location,
+            'issue_type': issue_type,
+            'header_type': header_type,
+            'issue_day': issue_day,
+            'issue_no': issue_no,
+            'line_override': line_override,
+            'source_doc_type': 'requisition' if len(demands) == 1 else None,
+            'source_doc_id': next(iter(demands)) if len(demands) == 1 else None,
+            'requested_by': requested_by,
+            'remark': remark,
+            'now': _timestamp(),
+            'idempotent': False,
+        }
+
+    def _write_from_allocation(self, prepared: Dict[str, Any]) -> Dict[str, Any]:
+        """写入阶段（可包在幂等事务内；号码已由准备阶段分配）。"""
+        allocations = prepared['allocations']
+        req_lines = prepared['req_lines']
+        org_id = prepared['org_id']
+        location = prepared['location']
+        issue_type = prepared['issue_type']
+        header_type = prepared['header_type']
+        issue_day = prepared['issue_day']
+        issue_no = prepared['issue_no']
+        line_override = prepared['line_override']
+        source_doc_type = prepared['source_doc_type']
+        source_doc_id = prepared['source_doc_id']
+        requested_by = prepared['requested_by']
+        remark = prepared['remark']
+        now = prepared['now']
         with self.ds.transaction():
             issue_id = self.ds.insert(HEADER_TABLE, {
                 'issue_no': issue_no,

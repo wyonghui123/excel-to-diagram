@@ -8,6 +8,7 @@ import logging
 from decimal import Decimal
 from typing import Any, Dict
 
+from meta.core.line_matcher import distribute
 from meta.services.customer_invoice.constants import (
     STATUS_DRAFT,
     STATUS_POSTED,
@@ -369,23 +370,20 @@ class InvoiceCreationMixin:
              for item in rows])
         credit_lines = []
         for return_line, original, qty in origins:
-            remaining = qty
-            for candidate in candidates['lines'].get(str(original['id']), ()):
-                available = (_to_decimal(candidate.get('qty'))
-                             - credited.get(str(candidate['id']),
-                                            Decimal('0')))
-                if available <= EPSILON:
-                    continue
-                take = min(remaining, available)
+            limits = [
+                (candidate,
+                 _to_decimal(candidate.get('qty'))
+                 - credited.get(str(candidate['id']), Decimal('0')))
+                for candidate in candidates['lines'].get(str(original['id']), ())
+            ]
+            takes, shortage = distribute(qty, limits, epsilon=EPSILON)
+            for candidate, take in takes:
                 credit_lines.append(self._build_return_credit_line(
                     return_line, candidate, shipment, original['id'], take,
                     len(credit_lines) + 1))
-                remaining -= take
-                if remaining <= EPSILON:
-                    break
-            if remaining > EPSILON:
+            if shortage:
                 raise CustomerInvoiceError(
-                    '可贷原票行数量不足（剩余 %s）' % remaining,
+                    '可贷原票行数量不足（剩余 %s）' % shortage,
                     field_name='return_line_ids',
                     rule='INVOICE_CREDIT_EXCEEDED')
 

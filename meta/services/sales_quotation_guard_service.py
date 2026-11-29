@@ -19,9 +19,15 @@
   - 错误码统一 SQ_ERR_*，写入 rule 字段，前端按 code 定位。
 """
 
-from datetime import date, datetime, timedelta
+from datetime import date, datetime
 
 from meta.core.line_items import LineItems
+from meta.core.service_guard_base import DomainGuardError, ServiceGuard
+from meta.services.default_resolvers import (
+    ITEM_TYPE_LINE_CODES,
+    apply_grouped_defaults,
+    resolve_quotation_line_type,
+)
 
 QUOTE_OBJECT = 'sales_quotation'
 LINE_OBJECT = 'sales_quotation_line'
@@ -53,10 +59,7 @@ IMMUTABLE_AFTER_DRAFT = (
 )
 
 #: items.item_type → 行类型 code（OQ-5：静态映射，不建确定表）
-ITEM_TYPE_LINE_CODES = {
-    'goods': 'SQL_STD',
-    'service': 'SQL_SVC',
-}
+#: 单一真源在 meta/services/default_resolvers.py（CAP-11），此处仅再导出。
 
 APPROVAL_ALLOWED_FOR_ACCEPT = ('not_required', 'approved')
 APPROVAL_ALLOWED_FOR_WITHDRAW = ('not_required', 'pending', 'rejected')
@@ -68,14 +71,11 @@ PROOF_TARGET_TYPE = 'sales_quotation'
 PROOF_CATEGORY = 'customer_acceptance'
 
 
-class SalesQuotationGuardError(Exception):
+class SalesQuotationGuardError(DomainGuardError):
     """报价守卫错误。rule 即 SQ_ERR_* 错误码，前端按它定位字段 / 行。"""
 
     def __init__(self, message, field_name=None, rule=None, quote_id=None):
-        super().__init__(message)
-        self.message = message
-        self.field_name = field_name
-        self.rule = rule or 'SQ_ERR_GUARD'
+        super().__init__(message, field_name=field_name, rule=rule or 'SQ_ERR_GUARD')
         self.quote_id = quote_id
 
     def to_dict(self):
@@ -112,11 +112,14 @@ def _as_bool(value, default=True):
     return str(value).strip().lower() in ('1', 'true', 'yes', 'y', 'on')
 
 
-class SalesQuotationGuardService:
+class SalesQuotationGuardService(ServiceGuard):
     """报价单守卫（可注入内存 DataSource，便于单测）。"""
 
+    object_type = QUOTE_OBJECT
+    error_class = SalesQuotationGuardError
+
     def __init__(self, data_source, resolver=None, today=None):
-        self.ds = data_source
+        super().__init__(data_source)
         self._resolver = resolver
         self._today = today
 
@@ -226,78 +229,32 @@ class SalesQuotationGuardService:
     # 默认值
     # ------------------------------------------------------------------
     def header_defaults(self, data):
-        """补齐抬头默认值（就地修改并返回 data）。"""
+        """补齐抬头默认值（声明见 sales_quotation.yaml defaults[quotation_header]）。"""
         data = dict(data or {})
-        quote_date = _to_date(data.get('quote_date')) or self._today_date()
-        data['quote_date'] = quote_date.strftime('%Y-%m-%d')
-
-        valid_to = _to_date(data.get('valid_to'))
-        if valid_to is None:
-            days = self.validity_days({
-                'org_id': data.get('org_id'),
-                'document_type_id': data.get('document_type_id'),
+        return apply_grouped_defaults(
+            QUOTE_OBJECT, data, self.ds, 'quotation_header', {
+                '_today': self._today_date(),
+                '_validity_days': self.validity_days({
+                    'org_id': data.get('org_id'),
+                    'document_type_id': data.get('document_type_id'),
+                }),
             })
-            valid_to = quote_date + timedelta(days=days)
-            data['valid_to'] = valid_to.strftime('%Y-%m-%d')
-
-        if not data.get('price_date'):
-            data['price_date'] = data['quote_date']
-        if not data.get('status'):
-            data['status'] = STATUS_DRAFT
-        if not data.get('approval_status'):
-            data['approval_status'] = 'not_required'
-        if not data.get('pricing_status'):
-            data['pricing_status'] = 'pending'
-        if data.get('revision_no') in (None, ''):
-            data['revision_no'] = 1
-        for field in ('net_amount', 'tax_amount', 'gross_amount'):
-            if data.get(field) in (None, ''):
-                data[field] = 0
-        return data
 
     def resolve_line_type(self, data):
         """按 items.item_type 推导行类型；无物料回退头类型 default_type_id。"""
         data = dict(data or {})
-        if data.get('line_type_id'):
-            return data.get('line_type_id')
-
-        quote = self.load_quote(data.get('quote_id'))
-        if not quote:
-            return None
-
-        item_id = data.get('item_id')
-        if item_id not in (None, ''):
-            item = self._one(
-                'SELECT item_type FROM items WHERE id = ?', [item_id])
-            item_type = (item or {}).get('item_type')
-            code = ITEM_TYPE_LINE_CODES.get(item_type)
-            if code:
-                type_id = self._type_id_by_code(code, 'line')
-                if type_id:
-                    return type_id
-
-        header_type = self.load_type(quote.get('document_type_id'), 'header')
-        return (header_type or {}).get('default_type_id')
+        data['_quote'] = data.get('_quote') or self.load_quote(
+            data.get('quote_id'))
+        return resolve_quotation_line_type(data, self.ds).get('line_type_id')
 
     def line_defaults(self, data):
-        """补齐行默认值（就地修改并返回 data）。"""
+        """补齐行默认值（声明见 sales_quotation_line.yaml defaults[quotation_line]）。"""
         data = dict(data or {})
-        if not data.get('line_type_id'):
-            data['line_type_id'] = self.resolve_line_type(data)
-        if not data.get('status'):
-            data['status'] = 'open'
-        if not data.get('price_transfer_mode'):
-            data['price_transfer_mode'] = 'carry'
-        for field in ('net_amount', 'tax_amount', 'gross_amount'):
-            if data.get(field) in (None, ''):
-                data[field] = 0
-
-        # 文本行不计量：DB qty 为 NOT NULL，缺省补 1（不参与金额）
-        line_type = self.load_type(data.get('line_type_id'), 'line')
-        is_text = (line_type or {}).get('line_category') == 'text'
-        if is_text and data.get('qty') in (None, ''):
-            data['qty'] = 1
-        return data
+        return apply_grouped_defaults(
+            LINE_OBJECT, data, self.ds, 'quotation_line', {
+                '_quote': data.get('_quote') or self.load_quote(
+                    data.get('quote_id')),
+            })
 
     # ------------------------------------------------------------------
     # 抬头校验

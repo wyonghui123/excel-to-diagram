@@ -17,6 +17,7 @@ from typing import Any, Dict, List, Optional
 from meta.core.doc_flow_schema import DOC_FLOW_CONSUMED_VIEW, POOL_BILLING
 from meta.core.exceptions import StateMachineViolationError
 from meta.core.line_items import LineItems
+from meta.core.service_guard_base import DomainGuardError, ServiceGuard
 from meta.core.state_machine_guard import check_declared_state_transition
 from meta.services.sales_order_amount_service import SalesOrderAmountService, _as_float
 from meta.services.state_rule_meta import get_meta_object
@@ -70,11 +71,8 @@ ALLOCATION_TARGET_BOS = ('purchase_order', 'transfer_order', 'work_order')
 _SCHEDULE_DELETABLE_STATUSES = ('planned',)
 
 
-class PurchaseOrderGuardError(ValueError):
-    def __init__(self, message: str, field_name: str = '', rule: str = ''):
-        super().__init__(message)
-        self.field_name = field_name
-        self.rule = rule
+class PurchaseOrderGuardError(DomainGuardError):
+    """采购订单 / 计划行 / 分配行守卫拒绝写入。"""
 
 
 def _is_blank(value: Any) -> bool:
@@ -157,11 +155,14 @@ class _PurchaseOrderAmountService(SalesOrderAmountService):
         self.ds.execute(sql, params)
 
 
-class PurchaseOrderGuardService:
+class PurchaseOrderGuardService(ServiceGuard):
     """采购订单 / 行 / 计划行 / 分配行的写入校验与金额回写。"""
 
+    object_type = 'purchase_order'
+    error_class = PurchaseOrderGuardError
+
     def __init__(self, data_source):
-        self.ds = data_source
+        super().__init__(data_source)
         self._amount = _PurchaseOrderAmountService(data_source)
 
     # ==================================================================

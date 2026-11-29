@@ -904,3 +904,29 @@ action_runtime:
         new_status: {type: string}
         sales_quotation_line_id: {type: integer}
         reject_reason: {type: string}
+
+# [CAP-11] 报价行默认值（守卫按 group 应用）
+defaults:
+  - field: line_type_id
+    from: quotation_line_type
+    triggers: [item_id, quote_id]
+    group: quotation_line
+  - field: status
+    value: open
+    group: quotation_line
+  - field: price_transfer_mode
+    value: carry
+    group: quotation_line
+  - field: net_amount
+    value: 0
+    group: quotation_line
+  - field: tax_amount
+    value: 0
+    group: quotation_line
+  - field: gross_amount
+    value: 0
+    group: quotation_line
+  - field: qty
+    from: quotation_line_text_qty
+    triggers: [line_type_id]
+    group: quotation_line

@@ -25,6 +25,8 @@ from typing import Any, Dict, List, Optional
 from meta.core.doc_flow_reversal import release_target_edges
 from meta.core.line_items import LineItems
 from meta.core.meta_repository import MetaRepository
+from meta.core.rollup import sum_values
+from meta.core.service_guard_base import DomainGuardError
 from meta.core.tenant_sql_guard import apply_tenant_scope
 from meta.core.state_action import apply_state
 
@@ -59,6 +61,9 @@ APPROVAL_REJECTED = 'rejected'
 #: 终态：禁止 ship / receive / update（R-TO-13）
 TERMINAL_STATUSES = (STATUS_CLOSED, STATUS_CANCELLED, STATUS_REVERSED)
 
+#: 数量汇总保留位数（`rollup` 只做 Decimal 求和，不改变存量精度）
+_QTY_DECIMALS = 8
+
 #: 无时间戳时要落库的最小列集
 _HEADER_COLUMNS = (
     'id, transfer_order_no, document_type_id, transfer_date, status, '
@@ -74,14 +79,8 @@ TOLERANCE_SHIP_PARAM = 'transfer_over_ship_percent'
 TOLERANCE_RECEIVE_PARAM = 'transfer_over_receive_percent'
 
 
-class TransferOrderError(ValueError):
+class TransferOrderError(DomainGuardError):
     """调拨单业务拒绝。`field_name` / `rule` 供前端定位字段与规则。"""
-
-    def __init__(self, message: str, field_name: str = '', rule: str = ''):
-        super().__init__(message)
-        self.message = message
-        self.field_name = field_name
-        self.rule = rule
 
 
 def _now() -> str:
@@ -823,14 +822,14 @@ class TransferOrderService:
                     rule='TO_STATE_INVALID')
 
             lines = self.lines.load(header['id'], columns=_LINE_COLUMNS)
-            in_transit = sum((_num(x.get('qty_shipped'))
-                              - _num(x.get('qty_received')) for x in lines),
-                             Decimal('0'))
+            shipped = sum_values(lines, 'qty_shipped', decimals=_QTY_DECIMALS)
+            received = sum_values(lines, 'qty_received', decimals=_QTY_DECIMALS)
+            in_transit = shipped - received
             if in_transit != 0:
                 raise TransferOrderError(
                     '调拨单仍有在途量 %s，禁止关闭' % in_transit,
                     field_name='status', rule='TO_IN_TRANSIT_NOT_EMPTY')
-            if sum((_num(x.get('qty_received')) for x in lines), Decimal('0')) <= 0:
+            if received <= 0:
                 raise TransferOrderError(
                     '调拨单尚未收货，禁止关闭', field_name='status',
                     rule='TO_NOTHING_RECEIVED')
@@ -1072,9 +1071,9 @@ class TransferOrderService:
     def _header_fulfillment(lines: List[Dict[str, Any]]) -> str:
         if not lines:
             return FULFILL_OPEN
-        total = sum((_num(x.get('qty')) for x in lines), Decimal('0'))
-        shipped = sum((_num(x.get('qty_shipped')) for x in lines), Decimal('0'))
-        received = sum((_num(x.get('qty_received')) for x in lines), Decimal('0'))
+        total = sum_values(lines, 'qty', decimals=_QTY_DECIMALS)
+        shipped = sum_values(lines, 'qty_shipped', decimals=_QTY_DECIMALS)
+        received = sum_values(lines, 'qty_received', decimals=_QTY_DECIMALS)
         if TransferOrderService._all_received(lines):
             return FULFILL_RECEIVED
         if received > 0:

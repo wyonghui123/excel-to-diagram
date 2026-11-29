@@ -340,7 +340,7 @@ class MemDataSource:
     [CONTRACT] 方法签名与 meta/core/datasource.py 对齐：
         query / execute / insert / update / delete / find / find_by_id
         begin_transaction / commit / rollback / transaction / in_transaction
-        list_tables / get_table_columns
+        list_tables / get_table_columns / table_exists
     [DIFF] get_table_columns 返回列名列表（测试常用形态），非真实适配器的 dict 结构。
     [EXAMPLE]
         conn = sqlite3.connect(':memory:', isolation_level=None)
@@ -400,6 +400,10 @@ class MemDataSource:
     def get_table_columns(self, table_name):
         cur = self.conn.execute('PRAGMA table_info("{0}")'.format(table_name))
         return [row[1] for row in cur.fetchall()]
+
+    def table_exists(self, table_name):
+        """[CAP-16] 与真实 DataSource 契约对齐，供幂等表惰性创建使用。"""
+        return table_name in self.list_tables()
 
     # ---------------- 写入 ----------------
 

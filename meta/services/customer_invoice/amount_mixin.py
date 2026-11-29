@@ -8,6 +8,7 @@ import logging
 from decimal import Decimal
 from typing import Any, Dict, List, Optional
 
+from meta.core.amount_kernel import compute_line
 from meta.core.rounding import is_valid_rounding_mode, normalize_decimals, round_amount
 from meta.services.customer_invoice.constants import (
     SOURCE_MANUAL,
@@ -116,14 +117,15 @@ class InvoiceAmountMixin:
         net = round_amount(net, decimals)
         if validate:
             line = self._apply_line_type_rules(line, net)
-        tax = round_amount(
-            net * rate / Decimal('100'), decimals,
-            self._tax_rounding_mode(line.get('tax_code_id')))
+        values = compute_line(
+            Decimal('1'), net, tax_rate=rate, decimals=decimals,
+            rounding='round',
+            tax_rounding=self._tax_rounding_mode(line.get('tax_code_id')))
         line['qty'] = qty
         line['unit_price'] = unit_price
-        line['net_amount'] = net
-        line['tax_amount'] = tax
-        line['gross_amount'] = round_amount(net + tax, decimals)
+        line['net_amount'] = values['net_amount']
+        line['tax_amount'] = values['tax_amount']
+        line['gross_amount'] = values['gross_amount']
         base_price = line.get('order_unit_price')
         if base_price is None:
             line['price_diff_amount'] = Decimal('0')

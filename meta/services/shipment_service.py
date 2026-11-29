@@ -26,6 +26,7 @@ from typing import Any, Dict, List, Optional
 
 from meta.core.doc_flow_reversal import release_target_edges
 from meta.core.line_items import LineItems
+from meta.core.rollup import sum_by_key
 from meta.core.tenant_sql_guard import tenant_condition
 from meta.core.delivery.lifecycle import (
     DLV_TRANSIT_CONFIG_INVALID,
@@ -82,6 +83,9 @@ STATUS_CLOSED = 'closed'
 STATUS_CANCELLED = 'cancelled'
 #: 已发运 / 已签收后的数据错误红冲终态（退货业务走反向交货，不用本状态）
 STATUS_REVERSED = 'reversed'
+
+#: 数量汇总保留位数（`rollup` 只做 Decimal 求和，不改变存量精度）
+_QTY_DECIMALS = 8
 
 #: 发运出库过账事务类型与 DOC_FLOW 转单规则
 ISSUE_TXN_TYPE = 'ISSUE_TO_SHIP'
@@ -334,12 +338,13 @@ class ShipmentService:
         if not is_return:
             self._validate_serial_tracking(delivery_id)
 
-        grouped: Dict[Any, Decimal] = {}
-        for line in lines:
-            if line['status'] == STATUS_CANCELLED:
-                continue
-            grouped[line['schedule_id']] = grouped.get(line['schedule_id'], Decimal('0')) \
-                + _to_decimal(line['qty'])
+        try:
+            grouped = sum_by_key(
+                [line for line in lines if line['status'] != STATUS_CANCELLED],
+                'schedule_id', 'qty', decimals=_QTY_DECIMALS)
+        except ValueError:
+            raise ShipmentError('数量必须是数字', field_name='qty',
+                                rule='DN_QTY_EXCEED')
 
         schedules: Dict[Any, Dict[str, Any]] = {}
         for schedule_id, qty in grouped.items():

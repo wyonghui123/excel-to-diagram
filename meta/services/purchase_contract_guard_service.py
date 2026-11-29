@@ -23,6 +23,8 @@ from decimal import Decimal
 from typing import Any, Dict, Optional
 
 from meta.core.doc_flow_schema import POOL_PURCHASE_CONTRACT
+from meta.core.service_guard_base import DomainGuardError, ServiceGuard
+from meta.services.default_resolvers import apply_grouped_defaults, diff_defaults
 from meta.services.purchase_pricing_service import tier_unit_price
 
 logger = logging.getLogger(__name__)
@@ -131,23 +133,20 @@ def _key_equal(left: Any, right: Any) -> bool:
     return left is not None and right is not None and str(left) == str(right)
 
 
-class PurchaseContractGuardError(ValueError):
+class PurchaseContractGuardError(DomainGuardError):
     """采购合同守卫业务异常；field_name / rule 供 ValidationFailedError 映射。"""
-
-    def __init__(self, message: str, field_name: str = '', rule: str = ''):
-        super().__init__(message)
-        self.message = message
-        self.field_name = field_name
-        self.rule = rule
 
 
 # -------------------------------------------------------------------- service
 
-class PurchaseContractGuardService:
+class PurchaseContractGuardService(ServiceGuard):
     """采购合同头 / 行不变量 + 订单侧合同引用校验。"""
 
+    object_type = 'purchase_contract'
+    error_class = PurchaseContractGuardError
+
     def __init__(self, data_source, platform_ds=None):
-        self.ds = data_source
+        super().__init__(data_source)
         # 单库部署回落应用库；单测可显式注入（生产保持 None → 平台库）
         self.platform_ds = platform_ds
 
@@ -727,25 +726,17 @@ class PurchaseContractGuardService:
                 field_name='contract_id', rule='G-PC-6')
 
     def order_defaults(self, data: Dict[str, Any]) -> Dict[str, Any]:
-        """合同头默认值：仅填空字段，不覆盖手工录入。"""
+        """合同头默认值（声明见 purchase_order.yaml[purchase_contract]）。"""
         contract_id = data.get('contract_id')
         if _is_blank(contract_id):
             return {}
         contract = self._load_contract(contract_id)
         if not contract:
             return {}
-        defaults = {}
-        for target, source in (
-                ('payment_term_id', 'payment_term_id'),
-                ('incoterm_code', 'incoterm_code'),
-                ('currency_id', 'currency_id'),
-                ('supplier_party_id', 'supplier_party_id'),
-                ('purchase_org_id', 'purchase_org_id'),
-                ('purchase_legal_entity_id', 'purchase_legal_entity_id'),
-                ('org_id', 'org_id')):
-            if _is_blank(data.get(target)) and not _is_blank(contract.get(source)):
-                defaults[target] = contract.get(source)
-        return defaults
+        resolved = apply_grouped_defaults(
+            'purchase_order', data, self.ds, 'purchase_contract',
+            {'_contract': contract})
+        return diff_defaults(data, resolved)
 
     # ==================================================================
     # 订单行（G-PC-1/2/5/6/7/9/11/12/14 + 默认值）
@@ -943,15 +934,14 @@ class PurchaseContractGuardService:
     def line_defaults(self, data: Dict[str, Any],
                       old_data: Optional[Dict[str, Any]] = None,
                       is_create: bool = True) -> Dict[str, Any]:
-        """合同行默认值：单位 / 单价 / 税码 / 税率 / 服务验收与服务期，仅填空字段。"""
+        """合同行默认值（声明见 purchase_order_line.yaml[purchase_contract_line]）。"""
         contract_line_id = data.get('contract_line_id')
         if _is_blank(contract_line_id):
             return {}
         line = self._load_contract_line(contract_line_id)
         if not line:
             return {}
-        defaults = {}
-        # 价格阶梯：入参 qty 非空且行挂 rate_table_id 时按档取默认价（手工价不覆盖）
+        # 价格阶梯：入参 qty 非空且行挂 rate_table_id 时按档取价（手工价不覆盖）
         tier_price = None
         order_qty = _num(data.get('qty'))
         rate_table_id = line.get('rate_table_id')
@@ -961,15 +951,12 @@ class PurchaseContractGuardService:
             cumulative = None if consumed is None else consumed + order_qty
             tier_price = tier_unit_price(self.ds, rate_table_id, order_qty,
                                          cumulative_qty=cumulative)
-        for target in ('uom_id', 'unit_price', 'tax_code_id', 'tax_rate_percent',
-                       'service_acceptance_required',
-                       'service_start_date', 'service_end_date'):
-            if target == 'unit_price' and tier_price is not None:
-                defaults['unit_price'] = tier_price
-                defaults['price_source'] = 'rate_table'
-                continue
-            if _is_blank(data.get(target)) and not _is_blank(line.get(target)):
-                defaults[target] = line.get(target)
+        resolved = apply_grouped_defaults(
+            'purchase_order_line', data, self.ds, 'purchase_contract_line', {
+                '_contract_line': line,
+                '_tier_price': tier_price,
+            })
+        defaults = diff_defaults(data, resolved)
         # 手工改价 / 新录入单价视为 manual（供后续取价动作判断）
         if tier_price is None and _is_blank(data.get('price_source')) and is_create \
                 and not _is_blank(data.get('unit_price')):

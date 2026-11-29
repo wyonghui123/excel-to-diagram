@@ -1368,3 +1368,38 @@ ui_view_config:
       - title: 其他
         columns:
           - fields: [status, fulfillment_status]
+
+# [CAP-11] 采购合同行 → 采购订单行默认值（守卫按 group 应用）
+defaults:
+  - field: uom_id
+    from: purchase_contract_line
+    triggers: [contract_line_id]
+    group: purchase_contract_line
+  - field: unit_price
+    from: purchase_contract_line
+    triggers: [contract_line_id]
+    group: purchase_contract_line
+  - field: price_source
+    from: purchase_contract_line
+    triggers: [contract_line_id]
+    group: purchase_contract_line
+  - field: tax_code_id
+    from: purchase_contract_line
+    triggers: [contract_line_id]
+    group: purchase_contract_line
+  - field: tax_rate_percent
+    from: purchase_contract_line
+    triggers: [contract_line_id]
+    group: purchase_contract_line
+  - field: service_acceptance_required
+    from: purchase_contract_line
+    triggers: [contract_line_id]
+    group: purchase_contract_line
+  - field: service_start_date
+    from: purchase_contract_line
+    triggers: [contract_line_id]
+    group: purchase_contract_line
+  - field: service_end_date
+    from: purchase_contract_line
+    triggers: [contract_line_id]
+    group: purchase_contract_line

@@ -374,6 +374,7 @@ class InventoryGuardService:
             'project_task_id': int(entry.get('project_task_id') or 0),
             'sales_order_line_id': int(entry.get('sales_order_line_id') or 0),
             'owner_party_id': int(entry.get('owner_party_id') or 0),
+            'custodian_party_id': int(entry.get('custodian_party_id') or 0),
             'source_line_id': entry.get('source_line_id'),
             'source_event_key': entry.get('source_event_key'),
             'transfer_group_id': entry.get('transfer_group_id'),

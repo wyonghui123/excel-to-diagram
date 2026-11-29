@@ -26,6 +26,8 @@
 import logging
 from typing import Any, Dict, List, Optional
 
+from meta.core.service_guard_base import DomainGuardError, ServiceGuard
+
 logger = logging.getLogger(__name__)
 
 TAX_TYPE_VALUES = {
@@ -38,27 +40,22 @@ _TREATMENT_REQUIRES_REASON = {'exempt', 'out_of_scope'}
 _UNKNOWN = object()
 
 
-class TaxGuardError(ValueError):
+class TaxGuardError(DomainGuardError):
     """税务守卫拒绝写入。`field_name` / `rule` 供前端定位字段与规则。"""
 
-    def __init__(self, message: str, field_name: str = '', rule: str = ''):
-        super().__init__(message)
-        self.field_name = field_name
-        self.rule = rule
 
-
-class TaxGuardService:
+class TaxGuardService(ServiceGuard):
     """税务三对象写入前的跨行校验。
 
     覆写 `_fetch_tax_code` / `_list_sibling_rates` / `_count_primary` 即可注入测试数据。
     """
 
+    object_type = 'tax'
+    error_class = TaxGuardError
+
     TAX_CODE_TABLE = 'tax_codes'
     RATE_TABLE = 'tax_rates'
     REGISTRATION_TABLE = 'party_tax_registrations'
-
-    def __init__(self, data_source):
-        self.ds = data_source
 
     # ---------- 公开入口 ----------
 

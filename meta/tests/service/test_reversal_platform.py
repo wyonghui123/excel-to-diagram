@@ -16,7 +16,12 @@ from meta.core.doc_effect_validator import (
     validate_object,
 )
 from meta.core.reversal_orchestrator import ReversalError, execute, supports
-from meta.core.reversal_primitives import PRIMITIVES
+from meta.core.reversal_primitives import (
+    DOC_CREATORS,
+    PRIMITIVES,
+    get_doc_creator,
+    get_primitive,
+)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -388,3 +393,37 @@ def test_declaration_unresolved_placeholder_rejected():
     with pytest.raises(DocEffectDeclarationError) as error:
         validate_object(_schema(declaration))
     assert error.value.code == 'DECL_UNRESOLVED_PLACEHOLDER'
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# CAP-15 注册表完整性
+# ─────────────────────────────────────────────────────────────────────────────
+
+def test_doc_creators_registry_complete():
+    """五个红字创建器全部在册且可调用（新增逆向对象不得漏注册）。"""
+    assert set(DOC_CREATORS) == {
+        'inventory_adjustment_red_letter',
+        'receipt_red_letter',
+        'customer_invoice_red_letter',
+        'vendor_invoice_red_letter',
+        'inventory_issue_red_letter',
+    }
+    for name, creator in DOC_CREATORS.items():
+        assert callable(creator), name
+        assert get_doc_creator(name) is creator, name
+
+
+def test_doc_creator_lookup_misses_return_none():
+    assert get_doc_creator('no_such_creator') is None
+    assert get_doc_creator('') is None
+    assert get_doc_creator(None) is None
+
+
+def test_primitives_registry_lookup():
+    """每个注册原语都可解析且可调用；未注册返回 None 交给编排器报错。"""
+    for name, primitive in PRIMITIVES.items():
+        assert callable(primitive), name
+        assert get_primitive(name) is primitive, name
+    assert get_primitive('no_such_primitive') is None
+    assert get_primitive('') is None
+    assert get_primitive(None) is None

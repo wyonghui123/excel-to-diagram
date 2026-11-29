@@ -23,6 +23,7 @@ import logging
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
+from meta.core.optimistic_update import optimistic_update
 from meta.services.commitment_policies import (
     DEMAND_SERVICE_ORDER,
     PEG_HARD,
@@ -55,6 +56,10 @@ STATUS_FULFILLED = 'fulfilled'
 STATUS_CANCELLED = 'cancelled'
 STATUS_CLOSED = 'closed'
 STATUS_EXPIRED = 'expired'
+
+#: `adjust_quantity` 允许写入的状态（作废/过期仍走各自专用方法）
+ADJUSTABLE_STATUSES = (STATUS_OPEN, STATUS_PARTIALLY_FULFILLED,
+                       STATUS_FULFILLED, STATUS_CLOSED)
 
 DEMAND_WORK_ORDER_COMPONENT = 'work_order_component'
 DEMAND_WAVE_LINE = 'wave_line'
@@ -391,6 +396,78 @@ class InventoryReservationService:
         logger.info('[inv2] 预留核销 id=%s qty=%s status=%s',
                     reservation_id, delta, status)
         return updated
+
+    def adjust_quantity(self, reservation_id: Any, *, expected: Dict[str, Any],
+                        delta: Any = 0, status: Optional[str] = None,
+                        remark: Optional[str] = None,
+                        actor: Optional[str] = None) -> Dict[str, Any]:
+        """CAS 调整预留已核销量 —— `inventory_reservations` 数量的唯一外部写口（CAP-04）。
+
+        `expected` 必须是调用方读到的原值（至少含 `qty_fulfilled`），由 CAP-03
+        原语做单语句等值条件；行已被并发修改时抛 `OptimisticUpdateConflict`，
+        不重试、不吞异常。`delta` 为核销增量（负数为回退）；`qty_reserved` 属于
+        承诺量，不在此修改（新建 / 同步走 `sync_*`）。
+
+        已关闭预留允许数量修正（红冲 / 迟到过账），但状态固定保持 `closed`；
+        传入其他目标状态报 `INV_RESERVATION_CLOSED`。
+        """
+        if not expected:
+            raise ValueError('adjust_quantity 需要 expected（读到的原值）')
+        row = self._load(reservation_id)
+        current = _num(row.get('qty_fulfilled'))
+        step = _num(delta)
+        new_fulfilled = round(current + step, 6)
+        if new_fulfilled < -1e-9:
+            raise InventoryError(
+                INV_RESERVATION_QTY_EXCEEDED, '核销数量不能为负',
+                {'reservation_id': reservation_id, 'qty_fulfilled': new_fulfilled})
+        new_fulfilled = max(new_fulfilled, 0.0)
+
+        if row.get('status') == STATUS_CLOSED:
+            # 已关闭预留允许数量修正（红冲 / 迟到过账），但状态保持 closed
+            if status not in (None, STATUS_CLOSED):
+                raise InventoryError(
+                    INV_RESERVATION_CLOSED, '已关闭的预留不可改状态',
+                    {'reservation_id': reservation_id, 'status': STATUS_CLOSED})
+            new_status = STATUS_CLOSED
+        else:
+            new_status = status or self._derive_fulfilled_status(
+                row, new_fulfilled)
+        if new_status not in ADJUSTABLE_STATUSES:
+            raise InventoryError(
+                INV_RESERVATION_STATE_INVALID,
+                '不可通过数量调整写入状态: %s' % new_status,
+                {'reservation_id': reservation_id, 'status': new_status})
+
+        values: Dict[str, Any] = {
+            'qty_fulfilled': new_fulfilled,
+            'status': new_status,
+            'updated_at': _now(),
+        }
+        if remark is not None:
+            values['remark'] = remark
+        if actor:
+            values['updated_by'] = actor
+        with self.ds.transaction():
+            optimistic_update(self.ds, RESERVATION_TABLE, _to_int(reservation_id),
+                              values, dict(expected))
+            self._rebuild_projection(row.get('org_id'))
+        updated = self._load(reservation_id)
+        logger.info('[inv2] 预留数量调整 id=%s delta=%s status=%s',
+                    reservation_id, step, new_status)
+        return updated
+
+    def _derive_fulfilled_status(self, row: Dict[str, Any],
+                                 fulfilled: float) -> str:
+        """按核销进度派生状态（closed 保持 closed）。"""
+        if row.get('status') == STATUS_CLOSED:
+            return STATUS_CLOSED
+        reserved = _num(row.get('qty_reserved'))
+        if reserved and fulfilled + 1e-9 >= reserved:
+            return STATUS_FULFILLED
+        if fulfilled > 1e-9:
+            return STATUS_PARTIALLY_FULFILLED
+        return STATUS_OPEN
 
     def fulfill_by_demand(self, demand_type: str, demand_id: Any, qty: Any,
                           tx_id: int = 0) -> Dict[str, Any]:
@@ -869,7 +946,7 @@ class InventoryReservationService:
                     'released': self.release_by_source(
                         WO_SOURCE_TYPE, wo_id, reason='工单取消/关闭')}
         components = self._load_work_order_components(wo_id)
-        org_id = self._resolve_work_order_org(work_order)
+        org_id = self.resolve_work_order_org(work_order)
         if not org_id:
             logger.warning('[inv2] 工单 %s 无法解析库存组织，跳过组件预留',
                            wo_id)
@@ -1214,8 +1291,12 @@ class InventoryReservationService:
         except Exception:
             return []
 
-    def _resolve_work_order_org(self, work_order: Dict[str, Any]) -> int:
-        """项目 → SO 抬头 → SO 行库位 → 单一组织兜底；都缺失则无法建承诺。"""
+    def resolve_work_order_org(self, work_order: Dict[str, Any]) -> int:
+        """项目 → SO 抬头 → SO 行库位 → 单一组织兜底；都缺失则返回 0。
+
+        公开入口：释放前的备件预留守卫按组件维度解析参数时需要同一套组织口径，
+        避免在别处再写一份解析逻辑。
+        """
         try:
             return OrgContextResolver(self.ds).from_work_order(work_order)
         except OrgNotResolved:
