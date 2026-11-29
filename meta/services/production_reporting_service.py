@@ -40,7 +40,8 @@ from meta.core.asset_rule_params import (
 )
 from meta.core.feature_flags import is_enabled
 from meta.core.parameter_reader import read_parameter
-from meta.core.rule_trace import trace_code
+from meta.core.rule_mode import read_mode
+from meta.core.rule_trace import trace_blocked, trace_code
 from meta.core.work_order_status import OPERATION_STATUS_COMPLETED
 from meta.services.inventory_guard_service import InventoryError
 from meta.services.inventory_posting_service import InventoryPostingService
@@ -246,17 +247,14 @@ class ProductionReportingService:
 
     def _trace_after_rollback(self, error: InventoryError, trace_id: str,
                               task_id: Any) -> None:
-        """回滚后补写已登记规则的判定轨迹（fail-open，未登记码不写）。"""
-        code = getattr(error, 'code', None)
-        if code not in RULES:
-            return
+        """回滚后补写已登记规则的判定轨迹（统一走 trace_blocked）。"""
         details = dict(getattr(error, 'details', None) or {})
         inputs = {key: value for key, value in details.items()
                   if key not in ('trace_id', 'rule', 'object_type',
                                  'object_id')}
-        trace_code(self.ds, code=code, trace_id=trace_id,
-                   object_type=TRACE_OBJECT_TYPE, object_id=task_id,
-                   inputs=inputs or None, blocked=True)
+        trace_blocked(self.ds, code=getattr(error, 'code', None),
+                      trace_id=trace_id, object_type=TRACE_OBJECT_TYPE,
+                      object_id=task_id, inputs=inputs or None)
 
     def _report(self, task_id: Any, payload: Dict[str, Any],
                 actor: Optional[str], trace_id: str) -> Dict[str, Any]:
@@ -821,15 +819,9 @@ class ProductionReportingService:
         return dims_for_work_order(self.ds, work_order)
 
     def _tolerance_mode(self, operation: Optional[Dict[str, Any]]) -> str:
-        """读产出/倒冲容差总开关；非法取值按 off 处理（零行为突变）。"""
+        """读产出/倒冲容差总开关；非法取值按 off 处理（统一走 rule_mode）。"""
         dims = self._dims_for_operation(operation)
-        mode = str(read_parameter(
-            self.ds, PARAM_PRODUCTION_TOLERANCE_MODE,
-            typed_default(PARAM_PRODUCTION_TOLERANCE_MODE), dims=dims)
-            or '').strip().lower()
-        if mode in (TOLERANCE_MODE_WARN, TOLERANCE_MODE_BLOCK):
-            return mode
-        return TOLERANCE_MODE_OFF
+        return read_mode(self.ds, PARAM_PRODUCTION_TOLERANCE_MODE, dims=dims)
 
     def expected_output_qty(self, operation: Optional[Dict[str, Any]]
                             ) -> Optional[float]:

@@ -20,7 +20,7 @@ from datetime import datetime
 from typing import Any, Dict, List, Optional
 
 from meta.core.asset_rule_codes import (
-    RULES, TM_HANDOVER_DISCREPANCY_INVALID, TM_HANDOVER_SEQ_INVALID,
+    TM_HANDOVER_DISCREPANCY_INVALID, TM_HANDOVER_SEQ_INVALID,
     TM_LOAD_SEAL_REQUIRED, TM_LOAD_STAGE_INCOMPLETE,
 )
 from meta.core.asset_rule_params import (
@@ -28,7 +28,7 @@ from meta.core.asset_rule_params import (
     typed_default,
 )
 from meta.core.parameter_reader import read_parameter
-from meta.core.rule_trace import trace_code
+from meta.core.rule_trace import trace_blocked
 from meta.services.transport_dims import dims_for_shipment
 
 HANDOVER_TABLE = 'transport_handovers'
@@ -104,17 +104,14 @@ def _truthy(value: Any) -> bool:
 def _trace_error(ds: Any, trace_id: str,
                  error: 'TransportExecutionError',
                  object_id: Any = None) -> None:
-    """block 轨迹补写：只对已入册规则码留痕，其余错误原样抛出。"""
-    code = getattr(error, 'code', None)
-    if code not in RULES:
-        return
+    """block 轨迹补写：只对已入册规则码留痕（统一走 trace_blocked）。"""
     details = dict(getattr(error, 'details', None) or {})
     parameter_code = details.pop('parameter_code', None)
     parameter_value = details.pop('parameter_value', None)
-    trace_code(ds, code=code, trace_id=trace_id,
-               object_type=TRACE_OBJECT_TYPE, object_id=object_id,
-               parameter_code=parameter_code, parameter_value=parameter_value,
-               inputs=details or None, blocked=True)
+    trace_blocked(ds, code=getattr(error, 'code', None), trace_id=trace_id,
+                  object_type=TRACE_OBJECT_TYPE, object_id=object_id,
+                  parameter_code=parameter_code,
+                  parameter_value=parameter_value, inputs=details or None)
 
 
 class TransportExecutionError(ValueError):

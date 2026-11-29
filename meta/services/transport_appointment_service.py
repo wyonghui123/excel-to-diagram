@@ -22,11 +22,12 @@ from meta.core.asset_rule_codes import (
     TM_APPOINTMENT_TIME_INVALID, TM_APPOINTMENT_WINDOW_CONFLICT,
 )
 from meta.core.asset_rule_params import (
-    MODE_VALUES, PARAM_TM_APPOINTMENT_CONFLICT_MODE,
+    PARAM_TM_APPOINTMENT_CONFLICT_MODE,
     PARAM_TM_APPOINTMENT_WINDOW_MINUTES, typed_default,
 )
 from meta.core.parameter_reader import read_parameter
-from meta.core.rule_trace import trace_code
+from meta.core.rule_mode import read_mode
+from meta.core.rule_trace import trace_blocked, trace_code
 from meta.services.transport_dims import dims_for_shipment
 
 logger = logging.getLogger(__name__)
@@ -71,15 +72,8 @@ def _blank(value: Any) -> bool:
 
 
 def _mode_for(ds: Any, dims: Dict[str, Any]) -> str:
-    """读预约冲突判定模式；非法取值按 off 处理（零行为突变）。"""
-    raw = read_parameter(
-        ds, PARAM_TM_APPOINTMENT_CONFLICT_MODE,
-        typed_default(PARAM_TM_APPOINTMENT_CONFLICT_MODE), dims=dims)
-    mode = str(raw or '').strip().lower()
-    if mode in MODE_VALUES:
-        return mode
-    logger.warning('[transport_appointment] 冲突模式非法值 %r，按 off 处理', raw)
-    return 'off'
+    """读预约冲突判定模式；非法取值按 off 处理（统一走 rule_mode）。"""
+    return read_mode(ds, PARAM_TM_APPOINTMENT_CONFLICT_MODE, dims=dims)
 
 
 def _parse_dt(value: Any) -> Optional[datetime]:
@@ -110,18 +104,15 @@ def _overlaps(row_start: Any, row_end: Any, start: Any, end: Any,
 
 
 def _trace_error(ds: Any, trace_id: str, error: 'AppointmentError') -> None:
-    """block 轨迹补写：只对已入册规则码留痕，其余错误原样抛出。"""
-    code = getattr(error, 'code', None)
-    if code not in RULES:
-        return
+    """block 轨迹补写：只对已入册规则码留痕（统一走 trace_blocked）。"""
     details = dict(getattr(error, 'details', None) or {})
     parameter_code = details.pop('parameter_code', None)
     parameter_value = details.pop('parameter_value', None)
-    trace_code(ds, code=code, trace_id=trace_id,
-               object_type=TRACE_OBJECT_TYPE,
-               object_id=details.get('appointment_id'),
-               parameter_code=parameter_code, parameter_value=parameter_value,
-               inputs=details or None, blocked=True)
+    trace_blocked(ds, code=getattr(error, 'code', None), trace_id=trace_id,
+                  object_type=TRACE_OBJECT_TYPE,
+                  object_id=details.get('appointment_id'),
+                  parameter_code=parameter_code,
+                  parameter_value=parameter_value, inputs=details or None)
 
 
 class AppointmentError(ValueError):

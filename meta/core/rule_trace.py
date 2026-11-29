@@ -136,3 +136,27 @@ def trace_code(data_source: Any, *, code: Any, trace_id: Any,
         parameter_code=parameter_code, parameter_value=parameter_value,
         inputs=inputs, message=meta.get('message', '') if message == '' else message,
         actor=actor)
+
+
+def trace_blocked(data_source: Any, *, code: Any, trace_id: Any,
+                  object_type: Any = 'work_order', object_id: Any = None,
+                  parameter_code: Any = None, parameter_value: Any = None,
+                  inputs: Optional[Mapping[str, Any]] = None,
+                  message: Any = '') -> Optional[Any]:
+    """block 判定的事务外补写入口（服务层统一调用，禁止各写同一模板）。
+
+    与 ``trace_code(..., blocked=True)`` 的差别只在**入口约定**：
+      - 未登记规则码静默跳过，服务层不必先查 ``RULES``；
+      - fail-open 由 ``trace_rule`` 兜底，本函数不再包一层 try/except。
+
+    ``object_type`` / ``object_id`` / ``inputs`` 的取值口径仍由调用方负责：
+    各域错误对象结构不同（``trace_payload`` vs ``details``），强行统一会把
+    差异藏进默认值。
+    """
+    if code not in RULES:
+        return None
+    return trace_code(
+        data_source, code=code, trace_id=trace_id, object_type=object_type,
+        object_id=object_id, parameter_code=parameter_code,
+        parameter_value=parameter_value, inputs=inputs, message=message,
+        blocked=True)

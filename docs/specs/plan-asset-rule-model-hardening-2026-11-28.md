@@ -703,6 +703,35 @@ WORK_ORDER_COMMANDS = {
 | S6 | §7.4 | docstring 标注「与 `_assert_*` 受控重复」，补 5 类条件各一条等价测试 |
 | S7 | §7.7 | `bo_yaml:` 改为存量豁免清单（只减不增），新代码命中即失败 |
 | S8 | §7.11 | 「确认零漂移」改为「对比基线不新增漂移」；并新增 C2 对齐测试与 B5 声明测试 |
+
+## 9. 库位守卫（W7/W8）下期待办
+
+> 记录于 2026-11-29。本轮已完成并提交（`36df1693`）：DG 独立规则码 `LOC_DG_SEGREGATION_VIOLATION`、档位词表 `MODE_VALUES` 上移、`stock_status` 接入库位混装、`_location_context` 单一读取点、温区 trace 补区间、容量文案补体积。
+> 以下 4 项均为**判定语义或数据模型变更**，不属本轮 SOT 收敛范围。
+
+| 编号 | 待办 | 前置条件 | 触发条件 | 验收口径 |
+|---|---|---|---|---|
+| L1 | 货主隔离（`prevent_multiple_owners` 真正生效） | `inventory_balances` 有货主列；`LOCATION_MIXING_DIMENSIONS` 扩 `owner_id`；`LOCATION_MIXING_FLAGS` 加 `('owner_id','allow_mixed_owner')` | 出现多货主同库位业务诉求 | 多货主合位被 block；单货主零误拦；trace 冲突维度含 `owner_id` |
+| L2 | 温区由「ID 相等」升级为「区间交叉」 | `storage_conditions` 区间完整（`temp_min/temp_max` 非空） | 出现同区间不同 ID 被误拦，或区间重叠仍要拦截的诉求 | 区间重叠放行、不重叠拦截；ID 不等但区间相交不再误拦；旧 ID 相等用例显式标注为兼容分支 |
+| L3 | DG 交叉矩阵（替代单维度隔离组） | 新增 DG 相容矩阵（表或 YAML 声明）+ `meta/core/` 独立 Evaluator；**不扩** `MIXING_DIMENSIONS` | 危险品品类 >2 且需要 A-B 可同放、A-C 不可 | 矩阵查表命中即判定；未登记组合按保守策略（默认冲突）；矩阵是唯一真源，服务不写死组合 |
+| L4 | 计划层（时间分段 / 候选优化） | 判定内核与候选选择层已稳定（当前已完成） | 出现「同日多批次上架排程」等优化诉求 | 计划层只消费 `allow/deny` 与优先级链结果，不反向改判定；求解器可替换 |
+
+边界不变：L1–L3 均不得引入 DSL / 规则引擎；L4 不在判定内核内实现。
+
+## 10. 领域层通用能力候选（2026-11-29 只读调研）
+
+> 证据来自 `meta/services` 全量 grep 与 `meta/core` 结构核对；序号即建议实施顺序。只列有 ≥2 处重复或明显散落的项。
+
+| # | 候选通用能力 | 现状证据 | 建议落点 | 优先级 |
+|---|---|---|---|---|
+| U1 | 事务外 block trace 补写 | 4 处：`work_execution_service:_trace_blocked_rule`、`production_reporting_service:_trace_after_rollback`、`transport_appointment_service:_trace_error`、`transport_execution_service:_trace_error`（后两者近乎逐字相同） | 扩展 `meta/core/rule_trace.py`：`trace_blocked(ds, error, trace_id, *, object_type, object_id=None)`；`object_id` 与要剥离的 details 键显式传参 | **P0** |
+| U2 | 规则档位读取/归一 | 4 处 3 写法：`work_execution_service._rule_mode`（全局→org 二次解析）、`transport_appointment_service._mode_for`、`production_reporting_service`（非法→off 无 warn）、`work_order_service`（直接字面量比较，仅两档） | 新 `meta/core/rule_mode.py`：`read_mode(ds, code, *, dims=None, allowed=MODE_VALUES, fallback='off')`；`allowed` 参数化以兼容两档场景 | **P0** |
+| U3 | client_token 幂等重放 | 3 处：`work_execution_service._event_posted`、`production_reporting_service._event_posted`、`asset_task_service`（`_write_event` 另 2 份）；已有 `meta/core/idempotency.py` / `task_idempotency.py` 未被复用 | 扩展 `task_idempotency`：`has_posted` / `write_once`，表名与列名参数化 | P1 |
+| U4 | 事件广播旁路模板 | 7 处 `ChangeNotificationService.publish_event + try/except log` 样板（work_execution / work_order / fulfillment_order / engineering_change / change_event_dispatcher / manage_service / notification_task_bridge） | 新 `meta/core/change_publish.py`：`safe_publish(ds, request, *, logger)`，只收拢 fail-open 样板 | P1 |
+| U5 | 库位占用快照 | 仅 1 处实现（`work_execution_service._location_occupancy`），但月台容量 `PARAM_TM_DOCK_CAPACITY_MODE` 已入参未实现 | 抽 `meta/core/location_occupancy.py`：`snapshot(ds, location_id)`；**待第二个消费方出现再做** | P2 |
+| U6 | 状态白名单断言 | 106 处 `status not in ...`（40 文件）；`state_machine_guard` 只校验 YAML 迁移边，不覆盖命令级白名单 | `meta/core/status_guard.py`：`require_status(record, allowed, code)`；**只对新代码生效**，不批量改造存量 | P2 |
+
+明确**不要**抽象：`EXCEPTION_MATRIX`（单源且 API 已派生）、`_next_exception_case_no`（与编号服务收敛即可）。
 | S9 | §7.12 | 批次 A 增加前置条件：目标环境补齐 `work_orders` 7 列 + `service_events` CHECK，否则 A 的验收不成立 |
 
 ### 8.6 修订后的真源边界

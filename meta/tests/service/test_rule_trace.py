@@ -30,6 +30,7 @@ from meta.core.rule_keys import control_parameter_key, split_key, state_machine_
 from meta.core.rule_scenarios import SOURCES
 from meta.core.rule_trace import (
     decision_for,
+    trace_blocked,
     trace_code,
     trace_rule,
 )
@@ -228,3 +229,26 @@ def test_rules_keys_are_module_constants():
     """禁止在 RULES 里写裸字符串键（新增必须先登记常量）。"""
     known = set(_module_codes().values())
     assert set(RULES) <= known
+
+
+def test_trace_blocked_skips_unregistered_code():
+    """U1 契约：未登记规则码静默跳过——不写行、不抛错。"""
+    ds = _FakeDS()
+    assert trace_blocked(ds, code='NOT_A_RULE', trace_id='t-x') is None
+    assert ds.rows == []
+
+
+def test_trace_blocked_writes_block_row_with_parameter():
+    """U1 契约：block 补写透传参数/输入，decision 恒为 block。"""
+    ds = _FakeDS()
+    trace_blocked(ds, code=WO_OVER_BUDGET, trace_id='t-blk',
+                  object_type='work_order', object_id=7,
+                  parameter_code='budget_control_mode',
+                  parameter_value='block', inputs={'amount': 120})
+
+    table, payload = ds.rows[0]
+    assert table == 'rule_traces'
+    assert payload['decision'] == 'block'
+    assert payload['parameter_code'] == 'budget_control_mode'
+    assert payload['parameter_value'] == 'block'
+    assert payload['object_id'] == 7

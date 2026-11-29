@@ -34,7 +34,7 @@ from meta.core.asset_rule_codes import (
     LOC_CAPACITY_EXCEEDED, LOC_DG_SEGREGATION_VIOLATION, LOC_MIX_FORBIDDEN,
     LOC_STORAGE_CONDITION_MISMATCH, PACK_MIXING_VIOLATION, RULES)
 from meta.core.asset_rule_params import (
-    MODE_VALUES, PARAM_WMS_DG_SEGREGATION_MODE,
+    PARAM_WMS_DG_SEGREGATION_MODE,
     PARAM_WMS_LOCATION_CAPACITY_MODE, PARAM_WMS_LOCATION_MIXING_MODE,
     PARAM_WMS_MIXING_TRACE_ENABLED, PARAM_WMS_STORAGE_CONDITION_MODE,
     typed_default)
@@ -45,7 +45,8 @@ from meta.core.container_rules import (
 from meta.core.feature_flags import is_enabled
 from meta.core.parameter_reader import read_parameter
 from meta.core.repository_support import column_exists
-from meta.core.rule_trace import trace_code
+from meta.core.rule_mode import read_mode
+from meta.core.rule_trace import trace_blocked, trace_code
 from meta.core.task_event_schema import record_task_event
 from meta.services.handling_unit_service import HandlingUnitService
 from meta.services.change_notification_service import (
@@ -750,24 +751,17 @@ class WorkExecutionService:
         return contents
 
     def _rule_mode(self, code: str, location_id: Any) -> str:
-        """读 off/warn/block；非 off 时再按库位组织解析一次（SOT-E33）。"""
-        mode = self._normalize_mode(read_parameter(
-            self.ds, code, typed_default(code)))
+        """读 off/warn/block；非 off 时再按库位组织解析一次（SOT-E33）。
+
+        归一与非法值口径统一走 ``rule_mode.read_mode``。
+        """
+        mode = read_mode(self.ds, code)
         if mode == 'off':
             return mode
         org_id = self._resolve_org(location_id)
         if not _blank(org_id):
-            mode = self._normalize_mode(read_parameter(
-                self.ds, code, typed_default(code), dims={'org_id': org_id}))
+            mode = read_mode(self.ds, code, dims={'org_id': org_id})
         return mode
-
-    @staticmethod
-    def _normalize_mode(value: Any) -> str:
-        text = str(value or 'off').strip().lower()
-        if text in MODE_VALUES:
-            return text
-        logger.warning('[work_execution] 非法规则档位 %r，按 off 处理', value)
-        return 'off'
 
     def _mixing_trace_enabled(self) -> bool:
         return bool(read_parameter(
@@ -1257,19 +1251,16 @@ class WorkExecutionService:
                            'conflict_dimensions': list(fields)})
 
     def _trace_blocked_rule(self, error: InventoryError) -> None:
-        """block 判定的事务外留痕（fail-open，不掩盖业务错误）。"""
+        """block 判定的事务外留痕（统一走 trace_blocked，fail-open）。"""
         payload = getattr(error, 'trace_payload', None)
         if not payload:
             return
-        try:
-            trace_code(self.ds, code=error.code, trace_id=uuid.uuid4().hex,
-                       object_type=payload.get('object_type') or 'location',
-                       object_id=payload.get('object_id'),
-                       parameter_code=payload.get('parameter_code'),
-                       parameter_value=payload.get('parameter_value'),
-                       inputs=payload.get('inputs'), blocked=True)
-        except Exception:  # noqa: BLE001 - trace 旁路，不得覆盖业务错误
-            logger.debug('block 判定轨迹写入失败', exc_info=True)
+        trace_blocked(self.ds, code=error.code, trace_id=uuid.uuid4().hex,
+                      object_type=payload.get('object_type') or 'location',
+                      object_id=payload.get('object_id'),
+                      parameter_code=payload.get('parameter_code'),
+                      parameter_value=payload.get('parameter_value'),
+                      inputs=payload.get('inputs'))
 
     def _post_move_pair(self, task: Dict[str, Any], wt: Dict[str, Any],
                         lines: List[Dict[str, Any]], client_token: str,
