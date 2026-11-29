@@ -6,13 +6,16 @@
 单一事实：
   · 余量算术只在视图 `v_supplier_uninvoiced_line`（F1–F3），本服务只读不重算；
   · 匹配模式只在 `VendorInvoiceMatchService._resolve_match_modes` 解析（F4）；
-  · 桶语义只在 `classify_bucket()`（F6）——SQL 不做 CASE 分桶。
+  · 桶语义只在 `classify_bucket()`（F6）——SQL 不做 CASE 分桶；
+  · 账龄分桶只在 `classify_aging()`（F14）——SQL 不分桶，`as_of` 不参与 WHERE。
 
 日期口径：`date_from/date_to` 过滤 `COALESCE(posting_date, promised_date)`
 （B1 用计划日、B2 用收货日、B4 用消耗日；B3 两者皆空，见 §10 V-7/V-10）。
 """
 
 from __future__ import annotations
+
+from datetime import date, datetime
 
 from meta.services.vendor_invoice_match_service import (
     MODE_CONSIGNMENT_BASED,
@@ -34,6 +37,17 @@ BUCKETS = (
     BUCKET_ORDERED_UNRECEIVED,
 )
 
+#: 桶标签唯一 owner（响应 `dicts.bucket` 由本常量派生，前端不再本地维护）
+BUCKET_LABELS = {
+    BUCKET_UNINVOICED_RECEIPT: '已收货未开票（可计提）',
+    BUCKET_ORDERED_UNRECEIVED: '已订购未开票（仅催票）',
+    BUCKET_INVOICED_UNRECEIVED: '已开票未收货（负余量）',
+}
+
+#: 默认账龄分桶边界（天）；`aging_edges` 仅在诊断时覆盖，不改契约
+AGING_EDGES = (30, 60, 90)
+AGING_UNASSIGNED = 'UNASSIGNED'
+
 #: 匹配模式 → 视图 basis（激活标记的唯一映射）
 MODE_BASIS = {
     MODE_PO_BASED: 'po',
@@ -54,6 +68,9 @@ ERR_DATE_REQUIRED = 'SUPPLIER_UNINVOICED_DATE_REQUIRED'
 ERR_DATE_INVALID = 'SUPPLIER_UNINVOICED_DATE_INVALID'
 ERR_BUCKET_INVALID = 'SUPPLIER_UNINVOICED_BUCKET_INVALID'
 ERR_VIEW_MISSING = 'SUPPLIER_UNINVOICED_VIEW_MISSING'
+ERR_AS_OF_INVALID = 'SUPPLIER_UNINVOICED_AS_OF_INVALID'
+ERR_AGING_INVALID = 'SUPPLIER_UNINVOICED_AGING_INVALID'
+ERR_AGING_EDGES_INVALID = 'SUPPLIER_UNINVOICED_AGING_EDGES_INVALID'
 
 
 class SupplierUninvoicedError(Exception):
@@ -104,6 +121,101 @@ def _is_date(value):
         return False
 
 
+def classify_aging(row, as_of, edges=None):
+    """账龄分桶唯一 owner（F14）。
+
+    锚点 = `posting_date`（B2 收货日 / B4 消耗日），为空回落到
+    `promised_date`（B1 计划日）；两者皆空 → `UNASSIGNED`。
+    `as_of` 只用于计算天数，不参与 SQL 过滤。
+    """
+    edges = tuple(edges or AGING_EDGES)
+    anchor = _parse_day(row.get('posting_date')) or _parse_day(
+        row.get('promised_date'))
+    if anchor is None:
+        return AGING_UNASSIGNED
+    basis_day = as_of if isinstance(as_of, date) else _parse_day(as_of)
+    if basis_day is None:
+        basis_day = date.today()
+    days = max(0, (basis_day - anchor).days)
+    return _aging_bucket_for(days, edges)
+
+
+def _aging_bucket_for(days, edges):
+    previous = 0
+    for edge in edges:
+        if days <= edge:
+            return '%d-%d' % (previous, edge)
+        previous = edge + 1
+    return '%d+' % edges[-1]
+
+
+def _aging_labels(edges=None):
+    """账龄标签派生（唯一 owner）：随响应 `dicts.aging` 下发。"""
+    edges = tuple(edges or AGING_EDGES)
+    labels = {}
+    previous = 0
+    for edge in edges:
+        code = '%d-%d' % (previous, edge)
+        labels[code] = '%d-%d 天' % (previous, edge)
+        previous = edge + 1
+    last = edges[-1]
+    labels['%d+' % last] = '%d 天以上' % last
+    labels[AGING_UNASSIGNED] = '无日期'
+    return labels
+
+
+def _normalize_edges(edges):
+    """校验并规范化 `aging_edges`：正整数、严格递增。"""
+    if edges is None:
+        return tuple(AGING_EDGES)
+    values = list(edges)
+    if not values:
+        raise SupplierUninvoicedError(
+            ERR_AGING_EDGES_INVALID, 'aging_edges 不能为空')
+    try:
+        values = [int(value) for value in values]
+    except (TypeError, ValueError):
+        raise SupplierUninvoicedError(
+            ERR_AGING_EDGES_INVALID, 'aging_edges 只能包含正整数',
+            {'aging_edges': edges})
+    if any(value <= 0 for value in values) or \
+            values != sorted(values) or len(set(values)) != len(values):
+        raise SupplierUninvoicedError(
+            ERR_AGING_EDGES_INVALID, 'aging_edges 必须为正整数且严格递增',
+            {'aging_edges': edges})
+    return tuple(values)
+
+
+def _parse_day(value):
+    if value is None or value == '':
+        return None
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, date):
+        return value
+    text = str(value).strip()[:10]
+    try:
+        return datetime.strptime(text, '%Y-%m-%d').date()
+    except ValueError:
+        return None
+
+
+def _resolve_as_of(as_of, date_to):
+    """`as_of` 默认等于 `date_to`；不允许早于 `date_to`（§13.3）。"""
+    date_to_day = _parse_day(date_to)
+    if as_of is None or as_of == '':
+        return date_to_day
+    day = _parse_day(as_of)
+    if day is None:
+        raise SupplierUninvoicedError(
+            ERR_AS_OF_INVALID, 'as_of 格式非法（YYYY-MM-DD）', {'as_of': as_of})
+    if day < date_to_day:
+        raise SupplierUninvoicedError(
+            ERR_AS_OF_INVALID, 'as_of 不能早于 date_to',
+            {'as_of': as_of, 'date_to': date_to})
+    return day
+
+
 class SupplierUninvoicedService:
     """只读台账取数（分页 + 三桶 + 激活标记 + 分组小计）。"""
 
@@ -114,11 +226,14 @@ class SupplierUninvoicedService:
     def list(self, *, org_id, supplier_account_id=None, supplier_party_id=None,
              date_from=None, date_to=None, basis=None, bucket=None,
              item_id=None, min_open_qty=None, max_open_qty=None, keyword=None,
+             as_of=None, aging=None, aging_edges=None,
              page=1, page_size=50, include_inactive=False):
-        """返回 {rows, total, totals, mode_summary}。
+        """返回 {rows, total, totals, mode_summary, as_of, generated_at,
+        aging_edges, metrics}。
 
-        `totals` 按 (basis, bucket, currency_code) 分组；不提供跨组合计
-        （不同币种 / 不同计提口径不可加总）。
+        `totals` 按 (basis, bucket, currency_code) 分组；`metrics` 按
+        (supplier_account_id, currency_code) 分组，均不提供跨币种合计。
+        `as_of` 只影响账龄/KPI 基准，不参与 SQL 过滤。
         """
         org_id = _int_or_none(org_id)
         if org_id is None:
@@ -148,6 +263,15 @@ class SupplierUninvoicedService:
                     ERR_BUCKET_INVALID, '未知桶: %s' % name, {'bucket': name})
         basis_filter = _as_list(basis)
 
+        as_of_day = _resolve_as_of(as_of, date_to)
+        edges = _normalize_edges(aging_edges)
+        aging_labels = _aging_labels(edges)
+        aging_filter = _as_list(aging)
+        for name in aging_filter:
+            if name not in aging_labels:
+                raise SupplierUninvoicedError(
+                    ERR_AGING_INVALID, '未知账龄桶: %s' % name, {'aging': name})
+
         page = max(1, _int_or_none(page) or 1)
         page_size = max(1, min(MAX_PAGE_SIZE, _int_or_none(page_size) or 50))
 
@@ -166,6 +290,9 @@ class SupplierUninvoicedService:
                 continue
             if bucket_filter and bucket_name not in bucket_filter:
                 continue
+            aging_bucket = classify_aging(row, as_of_day, edges)
+            if aging_filter and aging_bucket not in aging_filter:
+                continue
             supplier_key = _int_or_none(row.get('supplier_account_id'))
             mode = modes.get(supplier_key or NO_SUPPLIER_SENTINEL, MODE_PO_BASED)
             is_active = row.get('basis') == MODE_BASIS.get(mode, 'po')
@@ -173,6 +300,7 @@ class SupplierUninvoicedService:
                 continue
             item = dict(row)
             item['bucket'] = bucket_name
+            item['aging_bucket'] = aging_bucket
             item['supplier_match_mode'] = mode
             item['is_active_basis'] = is_active
             enriched.append(item)
@@ -184,7 +312,62 @@ class SupplierUninvoicedService:
             'total': len(enriched),
             'totals': totals,
             'mode_summary': _mode_summary(modes),
+            'as_of': as_of_day.isoformat(),
+            'generated_at': datetime.now().isoformat(timespec='seconds'),
+            'aging_edges': list(edges),
+            'metrics': self.metrics(enriched),
         }
+
+    @staticmethod
+    def metrics(rows):
+        """台账 KPI 唯一 owner（F16）：入参为激活/桶过滤后、分页前的全量。
+
+        按 (supplier_account_id, currency_code) 分组；金额不可加总币种，
+        因此返回列表而非标量。`accrual_open_amount` 只统计
+        `accrual_eligible == 1` 的行（F12），与 `bucket` 正交。
+        """
+        grouped = {}
+        for row in rows:
+            supplier_id = _int_or_none(row.get('supplier_account_id'))
+            currency = row.get('currency_code')
+            key = (supplier_id, currency)
+            slot = grouped.setdefault(key, {
+                'supplier_account_id': supplier_id,
+                'currency_code': currency,
+                'open_line_count': 0,
+                'open_qty': 0.0,
+                'open_amount': 0.0,
+                'amount_missing_count': 0,
+                'accrual_open_amount': 0.0,
+                'draft_row_count': 0,
+                'aged_90_plus_count': 0,
+                'aged_90_plus_amount': 0.0,
+            })
+            slot['open_line_count'] += 1
+            slot['open_qty'] += _to_float(row.get('open_qty'))
+            amount = row.get('open_amount')
+            if amount is None:
+                slot['amount_missing_count'] += 1
+            else:
+                slot['open_amount'] += _to_float(amount)
+                if _int_or_none(row.get('accrual_eligible')) == 1:
+                    slot['accrual_open_amount'] += _to_float(amount)
+            if _to_float(row.get('draft_qty')) > ZERO_EPS:
+                slot['draft_row_count'] += 1
+            if str(row.get('aging_bucket') or '').endswith('+'):
+                slot['aged_90_plus_count'] += 1
+                if amount is not None:
+                    slot['aged_90_plus_amount'] += _to_float(amount)
+
+        result = sorted(
+            grouped.values(),
+            key=lambda item: (item['supplier_account_id'] or 0,
+                              item['currency_code'] or ''))
+        for item in result:
+            for field in ('open_qty', 'open_amount', 'accrual_open_amount',
+                          'aged_90_plus_amount'):
+                item[field] = round(item[field], 6)
+        return result
 
     # ---------------------------------------------------------- 模式漂移
     def detect_mode_drift(self, *, org_id, supplier_account_id=None,

@@ -21,8 +21,17 @@ const BASE = '/api/supplier_uninvoiced'
  * @param {object} params
  *   org_id(必填) | supplier_account_id | supplier_party_id | date_from | date_to(必填)
  *   basis[] | bucket[] | item_id | min_open_qty | max_open_qty | keyword
+ *   as_of(基准日，默认 date_to，不得早于 date_to) | aging[] | aging_edges[]（诊断覆盖）
  *   page | page_size | include_inactive
- * @returns {Promise<{success:boolean, data?:{items:Array,total:number,page:number,page_size:number,totals:Array,mode_summary:Array}, message?:string}>}
+ * @returns {Promise<{success:boolean, data?:{
+ *   items:Array, total:number, page:number, page_size:number,
+ *   totals:Array, mode_summary:Array, as_of:string, generated_at:string,
+ *   metrics:Array<{supplier_account_id,currency_code,open_line_count,open_qty,
+ *     open_amount,amount_missing_count,accrual_open_amount,draft_row_count,
+ *     aged_90_plus_count,aged_90_plus_amount}>,
+ *   dicts:{bucket:Object,aging:Object}
+ * }, message?:string}>}
+ *   账龄标签唯一来源为 data.dicts.aging，页面不自行推导。
  */
 export function listSupplierUninvoicedLines(params = {}) {
   return apiRoot.get(`${BASE}/list`, { params })

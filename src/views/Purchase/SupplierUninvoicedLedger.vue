@@ -51,13 +51,30 @@
             />
           </label>
 
+          <div class="filter-item filter-item--readonly">
+            <span class="filter-label">账龄基准日</span>
+            <span class="readonly-value">{{ filters.dateRange?.[1] || asOf || '—' }}</span>
+          </div>
+
+          <label class="filter-item">
+            <span class="filter-label">账龄</span>
+            <el-select v-model="filters.aging" multiple collapse-tags placeholder="全部账龄">
+              <el-option
+                v-for="(label, code) in dicts.aging"
+                :key="code"
+                :label="label"
+                :value="code"
+              />
+            </el-select>
+          </label>
+
           <label class="filter-item">
             <span class="filter-label">桶</span>
             <el-select v-model="filters.buckets" multiple collapse-tags placeholder="全部桶">
               <el-option
                 v-for="bucket in BUCKET_ORDER"
                 :key="bucket"
-                :label="BUCKET_LABELS[bucket]"
+                :label="bucketLabel(bucket)"
                 :value="bucket"
               />
             </el-select>
@@ -94,12 +111,65 @@
         </div>
       </AppCard>
 
+      <AppCard v-if="lastDraft" class="card-gap">
+        <div class="draft-line">
+          <span>
+            刚生成草稿发票
+            <strong>{{ lastDraft.invoice_no || `#${lastDraft.invoice_id}` }}</strong>
+            （草稿不占可开票量）
+          </span>
+          <div class="draft-actions">
+            <AppButton
+              variant="primary"
+              size="sm"
+              :loading="draftSubmitting"
+              @click="submitLastDraft"
+            >
+              提交草稿
+            </AppButton>
+            <AppButton variant="secondary" size="sm" @click="lastDraft = null">
+              关闭
+            </AppButton>
+          </div>
+        </div>
+      </AppCard>
+
+      <AppCard v-if="metrics.length" title="KPI（按供应商 × 币种，不跨币种合计）" class="card-gap">
+        <div class="totals-bar">
+          <div
+            v-for="item in metrics"
+            :key="`${item.supplier_account_id}-${item.currency_code}`"
+            class="total-chip"
+          >
+            <div class="total-chip-head">
+              <el-tag size="small" type="info">
+                #{{ item.supplier_account_id || '—' }}
+              </el-tag>
+              <span class="total-currency">{{ item.currency_code || '—' }}</span>
+              <el-tag v-if="item.amount_missing_count" size="small" type="warning">
+                {{ item.amount_missing_count }} 行缺估价
+              </el-tag>
+            </div>
+            <div class="total-chip-body">
+              <span>{{ item.open_line_count }} 行</span>
+              <span>未开票金额 {{ formatAmount(item.open_amount) }}</span>
+              <span>可计提 {{ formatAmount(item.accrual_open_amount) }}</span>
+              <span :class="{ 'qty-negative': item.aged_90_plus_count }">
+                90+ {{ item.aged_90_plus_count }} 行 / {{ formatAmount(item.aged_90_plus_amount) }}
+              </span>
+              <span v-if="item.draft_row_count">草稿 {{ item.draft_row_count }} 行</span>
+            </div>
+          </div>
+        </div>
+        <div class="mode-line">账龄基准日：{{ asOf || '—' }}</div>
+      </AppCard>
+
       <AppCard v-if="totals.length" title="合计（按口径 × 桶 × 币种，不跨组合并）" class="card-gap">
         <div class="totals-bar">
           <div v-for="total in totals" :key="`${total.basis}-${total.bucket}-${total.currency_code}`" class="total-chip">
             <div class="total-chip-head">
               <el-tag size="small" type="info">{{ basisLabel(total.basis) }}</el-tag>
-              <el-tag size="small" :type="bucketTagType(total.bucket)">{{ BUCKET_LABELS[total.bucket] || total.bucket }}</el-tag>
+              <el-tag size="small" :type="bucketTagType(total.bucket)">{{ bucketLabel(total.bucket) }}</el-tag>
               <span class="total-currency">{{ total.currency_code || '—' }}</span>
             </div>
             <div class="total-chip-body">
@@ -151,6 +221,18 @@
           </el-table-column>
           <el-table-column label="日期" width="110">
             <template #default="{ row }">{{ row.posting_date || row.promised_date || '—' }}</template>
+          </el-table-column>
+          <el-table-column label="账龄" width="96">
+            <template #default="{ row }">
+              <el-tag
+                v-if="row.aging_bucket && row.aging_bucket !== 'UNASSIGNED'"
+                size="small"
+                :type="agingTagType(row.aging_bucket)"
+              >
+                {{ agingLabel(row.aging_bucket) }}
+              </el-tag>
+              <span v-else class="row-muted">—</span>
+            </template>
           </el-table-column>
           <el-table-column label="基础量" width="100" align="right">
             <template #default="{ row }">{{ formatQty(row.base_qty) }}</template>
@@ -332,11 +414,8 @@ const INVOICE_SUPPORTED_SOURCES = [
 ]
 
 const BUCKET_ORDER = ['uninvoiced_receipt', 'ordered_unreceived', 'invoiced_unreceived']
-const BUCKET_LABELS = {
-  uninvoiced_receipt: '已收货未开票',
-  ordered_unreceived: '已订购未收货',
-  invoiced_unreceived: '已开票未收货（负余量）'
-}
+// 桶 / 账龄标签唯一来源为接口 dicts，页面不再本地维护文案
+const dicts = reactive({ bucket: {}, aging: {} })
 const BASIS_LABELS = {
   po: '订单',
   receipt: '收货',
@@ -355,6 +434,7 @@ const filters = reactive({
   supplierAccountId: null,
   dateRange: defaultRange(),
   buckets: [],
+  aging: [],
   keyword: '',
   includeInactive: false
 })
@@ -366,12 +446,16 @@ const vendorLoading = ref(false)
 
 const rows = ref([])
 const totals = ref([])
+const metrics = ref([])
+const asOf = ref('')
 const modeSummary = ref([])
 const total = ref(0)
 const page = ref(1)
 const pageSize = ref(50)
 const loading = ref(false)
 const searched = ref(false)
+const lastDraft = ref(null)
+const draftSubmitting = ref(false)
 
 const invoiceDialog = reactive({
   visible: false,
@@ -391,7 +475,7 @@ const bucketGroups = computed(() =>
   BUCKET_ORDER
     .map((key) => ({
       key,
-      label: BUCKET_LABELS[key],
+      label: bucketLabel(key),
       rows: rows.value.filter((row) => row.bucket === key)
     }))
     .filter((group) => group.rows.length > 0)
@@ -428,6 +512,18 @@ function bucketTagType(bucket) {
   if (bucket === 'invoiced_unreceived') return 'warning'
   if (bucket === 'ordered_unreceived') return ''
   return 'success'
+}
+
+function bucketLabel(value) {
+  return dicts.bucket[value] || value || '—'
+}
+
+function agingLabel(value) {
+  return dicts.aging[value] || value || '—'
+}
+
+function agingTagType(value) {
+  return value === '90+' ? 'danger' : ''
 }
 
 function formatQty(value) {
@@ -507,10 +603,31 @@ async function submitInvoice() {
     }
     const data = res.data || {}
     message.success(`已生成草稿发票 ${data.invoice_no || `#${data.invoice_id}`}（草稿不占可开票量）`)
+    lastDraft.value = data.invoice_id
+      ? { invoice_id: data.invoice_id, invoice_no: data.invoice_no }
+      : null
     invoiceDialog.visible = false
     await search(page.value)
   } finally {
     invoiceDialog.submitting = false
+  }
+}
+
+async function submitLastDraft() {
+  if (!lastDraft.value || draftSubmitting.value) return
+  draftSubmitting.value = true
+  try {
+    const draft = lastDraft.value
+    const res = await callAction('vendor_invoice.submit', { id: draft.invoice_id })
+    if (!res.success) {
+      message.error(res.message || '提交草稿失败')
+      return
+    }
+    message.success(`草稿 ${draft.invoice_no || `#${draft.invoice_id}`} 已提交`)
+    lastDraft.value = null
+    await search(page.value)
+  } finally {
+    draftSubmitting.value = false
   }
 }
 
@@ -555,7 +672,9 @@ async function search(nextPage = 1) {
       supplier_account_id: filters.supplierAccountId,
       date_from: filters.dateRange[0],
       date_to: filters.dateRange[1],
+      as_of: filters.dateRange[1],
       bucket: filters.buckets.join(',') || undefined,
+      aging: filters.aging.join(',') || undefined,
       keyword: filters.keyword.trim() || undefined,
       include_inactive: filters.includeInactive ? 1 : undefined,
       page: page.value,
@@ -566,13 +685,18 @@ async function search(nextPage = 1) {
       message.error(res.message || '查询失败')
       rows.value = []
       totals.value = []
+      metrics.value = []
       total.value = 0
       return
     }
     const data = res.data || {}
     rows.value = data.items || []
     totals.value = data.totals || []
+    metrics.value = data.metrics || []
     modeSummary.value = data.mode_summary || []
+    dicts.bucket = data.dicts?.bucket || {}
+    dicts.aging = data.dicts?.aging || {}
+    asOf.value = data.as_of || ''
     total.value = data.total || 0
   } finally {
     loading.value = false
@@ -617,6 +741,29 @@ onMounted(loadOptions)
   align-items: center;
   gap: 8px;
   min-width: auto;
+}
+
+.filter-item--readonly {
+  min-width: auto;
+}
+
+.readonly-value {
+  font-size: 13px;
+  color: var(--text-regular, #606266);
+  line-height: 32px;
+}
+
+.draft-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 13px;
+}
+
+.draft-actions {
+  display: flex;
+  gap: 8px;
 }
 
 .filter-label {

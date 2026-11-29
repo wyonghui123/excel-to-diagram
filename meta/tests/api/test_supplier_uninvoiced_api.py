@@ -90,3 +90,49 @@ def test_mode_drift_returns_rows_key(api_client, admin_headers, ledger_ds):
 
     assert resp.status_code == 200
     assert resp.get_json()['data'] == {'rows': []}
+
+
+def test_list_returns_as_of_metrics_and_dicts(api_client, admin_headers,
+                                              ledger_ds):
+    resp = api_client.get(LIST_URL + COMMON_ARGS, headers=admin_headers)
+
+    assert resp.status_code == 200
+    data = resp.get_json()['data']
+    assert data['as_of'] == '2026-11-30'
+    assert isinstance(data['generated_at'], str)
+    assert data['items'][0]['aging_bucket'] == '0-30'
+    assert data['metrics'] == [{
+        'supplier_account_id': SUPPLIER_ACCOUNT_ID,
+        'currency_code': 'CNY',
+        'open_line_count': 1,
+        'open_qty': pytest.approx(10.0),
+        'open_amount': pytest.approx(100.0),
+        'amount_missing_count': 0,
+        'accrual_open_amount': 0.0,
+        'draft_row_count': 0,
+        'aged_90_plus_count': 0,
+        'aged_90_plus_amount': 0.0,
+    }]
+    assert data['dicts']['bucket']['ordered_unreceived']
+    assert set(data['dicts']['aging']) == {
+        '0-30', '31-60', '61-90', '90+', 'UNASSIGNED'}
+
+
+def test_list_rejects_invalid_as_of_and_aging_edges(api_client, admin_headers,
+                                                    ledger_ds):
+    early = api_client.get(LIST_URL + COMMON_ARGS + '&as_of=2026-11-15',
+                           headers=admin_headers)
+    assert early.status_code == 400
+    assert early.get_json()['error_code'] == 'SUPPLIER_UNINVOICED_AS_OF_INVALID'
+
+    edges = api_client.get(LIST_URL + COMMON_ARGS + '&aging_edges=90,30',
+                           headers=admin_headers)
+    assert edges.status_code == 400
+    assert edges.get_json()['error_code'] == \
+        'SUPPLIER_UNINVOICED_AGING_EDGES_INVALID'
+
+    text = api_client.get(LIST_URL + COMMON_ARGS + '&aging_edges=abc',
+                          headers=admin_headers)
+    assert text.status_code == 400
+    assert text.get_json()['error_code'] == \
+        'SUPPLIER_UNINVOICED_AGING_EDGES_INVALID'

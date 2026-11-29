@@ -7,6 +7,7 @@
 口径:
   · 余量算术只在视图 v_supplier_uninvoiced_line，本蓝图只做参数解析；
   · 桶语义在 SupplierUninvoicedService.classify_bucket（SQL 不分桶）；
+  · 账龄分桶在 classify_aging（as_of 不参与 SQL 过滤）；
   · 只读：无写路由。
 """
 
@@ -18,8 +19,11 @@ from flask import Blueprint, request
 from meta.api._response_contract import error_response, ok
 from meta.services.auth_middleware import require_permission
 from meta.services.supplier_uninvoiced_service import (
+    BUCKET_LABELS,
+    ERR_AGING_EDGES_INVALID,
     SupplierUninvoicedError,
     SupplierUninvoicedService,
+    _aging_labels,
 )
 
 logger = logging.getLogger(__name__)
@@ -28,6 +32,7 @@ supplier_uninvoiced_bp = Blueprint(
     'supplier_uninvoiced', __name__, url_prefix='/api/supplier_uninvoiced')
 
 READ_PERMISSION = 'supplier_uninvoiced:read'
+ERR_LEDGER_QUERY = 'ERR_LEDGER_QUERY'
 
 _service: Optional[SupplierUninvoicedService] = None
 
@@ -86,6 +91,24 @@ def _arg_bool(name: str) -> bool:
         '1', 'true', 'yes', 'y')
 
 
+def _arg_edges() -> Optional[List[int]]:
+    """`aging_edges` 只接受逗号分隔的正整数，格式错误直接 400。"""
+    raw = request.args.get('aging_edges')
+    if raw is None or not str(raw).strip():
+        return None
+    edges = []
+    for part in str(raw).split(','):
+        part = part.strip()
+        if not part:
+            continue
+        if not part.isdigit():
+            raise SupplierUninvoicedError(
+                ERR_AGING_EDGES_INVALID, 'aging_edges 只能包含正整数',
+                {'aging_edges': raw})
+        edges.append(int(part))
+    return edges
+
+
 def _ledger_error(error: SupplierUninvoicedError):
     return error_response(error.message, code=error.code, status=400,
                           details=error.details or None)
@@ -109,6 +132,9 @@ def supplier_uninvoiced_list():
             min_open_qty=_arg_float('min_open_qty'),
             max_open_qty=_arg_float('max_open_qty'),
             keyword=request.args.get('keyword'),
+            as_of=request.args.get('as_of'),
+            aging=_arg_list('aging'),
+            aging_edges=_arg_edges(),
             page=page,
             page_size=page_size,
             include_inactive=_arg_bool('include_inactive'))
@@ -118,7 +144,7 @@ def supplier_uninvoiced_list():
         logger.exception('[supplier-uninvoiced] 台账读取失败: args=%s',
                          dict(request.args))
         return error_response('待开票台账读取失败',
-                              code='SUPPLIER_UNINVOICED_QUERY_ERROR',
+                              code=ERR_LEDGER_QUERY,
                               status=500, details=str(error))
     return ok({
         'items': data['rows'],
@@ -127,6 +153,13 @@ def supplier_uninvoiced_list():
         'page_size': page_size,
         'totals': data['totals'],
         'mode_summary': data['mode_summary'],
+        'as_of': data['as_of'],
+        'generated_at': data['generated_at'],
+        'metrics': data['metrics'],
+        'dicts': {
+            'bucket': dict(BUCKET_LABELS),
+            'aging': _aging_labels(data['aging_edges']),
+        },
     })
 
 
@@ -144,6 +177,6 @@ def supplier_uninvoiced_mode_drift():
         logger.exception('[supplier-uninvoiced] 模式漂移诊断失败: args=%s',
                          dict(request.args))
         return error_response('模式漂移诊断失败',
-                              code='SUPPLIER_UNINVOICED_QUERY_ERROR',
+                              code=ERR_LEDGER_QUERY,
                               status=500, details=str(error))
     return ok(data)

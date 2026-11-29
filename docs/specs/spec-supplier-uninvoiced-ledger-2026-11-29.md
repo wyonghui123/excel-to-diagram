@@ -1,7 +1,7 @@
 # 待开票台账（Supplier Uninvoiced Ledger）实施方案 v2 — 单一事实审视版
 
 - 日期：2026-11-29
-- 状态：M0、M1、M2 已实现（M0 `f8c639fd` / M1 见 §7.3 / M2 见 §7.4，2026-11-29）；M2.5（P0 细化，§12.2）已规划未实现；M3–M5 待做
+- 状态：M0、M1、M2、M2.5 已实现（M0 `f8c639fd` / M1 见 §7.3 / M2 见 §7.4 / M2.5 见 §7.5，2026-11-29）；M3–M5 待做
 - 变更（v2 → v2.1，2026-11-29）：新增 §12 头部产品对标与细化（P0 = M2.5 / P1 并入 M3 / P2 不排期），补 F14–F15 单一事实、验收 6–7、`OQ-9`/`OQ-10` 及建议默认值；不改任何已实现契约
 - 变更（v2.1 → v2.2，2026-11-29）：新增 §13 单一事实审视（修正 4 处重复 owner）、§14 元数据模型驱动审视（`as_of`/分桶/`dicts` 对齐 `inventory_aging` 先例，M3 先声明后迁移）；M2.5 定为零迁移
 - 变更（v1 → v2）：
@@ -349,6 +349,23 @@ owner = `SupplierUninvoicedService.detect_mode_drift()`（唯一）。
 | 新增测试 | 12 passed：`dry_run` 预填 / 建单头行金额与状态 / 订单计划锚点 / 草稿不占量→过账后下降 / 超量 / `qty=0` / 手工单价 `price_source=manual` / 缺单价 / 发货行不支持 / 未知锚点 / 注册元数据 / handler 信封 |
 | 回归 | 79 passed：`test_supplier_uninvoiced_service`、`test_supplier_uninvoiced_api`、`test_supplier_uninvoiced_view`、`test_supplier_uninvoiced_ledger_menu`、`test_vendor_invoice_match`、`test_vendor_invoice_match_gaps` |
 | 夹具 | `meta/tests/factories/_vendor_invoice_helpers.py` 的 `purchase_order_lines` 增 `description / tax_code_id`，`seed_purchase_order` 增同名可选参数（默认 None，向后兼容）|
+
+### 7.5 实施记录（M2.5，2026-11-29，零迁移）
+
+| 项 | 结果 |
+|---|---|
+| 账龄 owner（F14） | `classify_aging(row, as_of, edges)` 模块级唯一实现；锚点 `posting_date` 优先、回落 `promised_date`、皆空 `UNASSIGNED`；SQL 不新增日期条件 |
+| 边界 / 标签 | `AGING_EDGES=(30,60,90)`、`AGING_UNASSIGNED='UNASSIGNED'`；`_aging_bucket_for()` 出 `0-30 / 31-60 / 61-90 / 90+`；`_aging_labels(edges)` 派生标签（唯一文案来源），`aging_edges` 仅诊断覆盖并做「正整数 + 严格递增」校验 |
+| `as_of` 口径 | 默认等于 `date_to`；显式传入时格式非法或早于 `date_to` 报 `SUPPLIER_UNINVOICED_AS_OF_INVALID`；**不进入 WHERE**，只用于账龄与 KPI 基准 |
+| KPI owner（F16） | `SupplierUninvoicedService.metrics(rows)`（静态）= 激活/桶过滤后、分页前全量；按 `(supplier_account_id, currency_code)` 分组；字段 `open_line_count / open_qty / open_amount / amount_missing_count / accrual_open_amount（仅 accrual_eligible==1）/ draft_row_count（draft_qty>0）/ aged_90_plus_count / aged_90_plus_amount` |
+| 响应契约 | `list` 新增 `as_of / generated_at / aging_edges / metrics`，行新增 `aging_bucket`；API 补 `as_of / aging / aging_edges` 入参与 `dicts={bucket, aging}`；参数错误 400 + code，聚合异常 500 + `ERR_LEDGER_QUERY` |
+| 标签下沉 | `BUCKET_LABELS` 移入服务并随 `dicts.bucket` 下发；页面删除本地 `BUCKET_LABELS`，桶/账龄标签统一读 `dicts`，`UNASSIGNED` 显示 `—` |
+| 前端 | 筛选区新增只读「账龄基准日」+ `aging` 多选；表格新增「账龄」列（`90+` danger）；新增 KPI 卡（供应商 × 币种并列，缺估价告警）；草稿生成后持瞬时引用 `lastDraft`，右上「提交草稿」调既有 `vendor_invoice.submit`（不新增查询接口） |
+| 新增测试 | 9 passed：`meta/tests/service/test_supplier_uninvoiced_metrics.py`（`as_of` 默认/非法、30-31-60-61-90-91 边界、无日期 `UNASSIGNED`、`posting_date` 优先、`aging` 过滤在 classify 后、非法账龄、`metrics` 供应商×币种分组、分页前全量、计提金额与缺价、`draft_row_count`、`totals` 组数不变、`aging_edges` 覆盖与校验） |
+| 回归 | 26 passed：`test_supplier_uninvoiced_metrics` 9 + `test_supplier_uninvoiced_api` 7（新增 2：`as_of`/`metrics`/`dicts` 回显、非法 `as_of`/`aging_edges` 400）+ `test_supplier_uninvoiced_service` 10 |
+| 验收 6 取证 | `test_as_of_defaults_to_date_to`：默认 `as_of == date_to` 且行集不变；`test_aging_bucket_boundaries_default_edges`：7 个锚点分别落入 `0-30/31-60/61-90/90+`，行数之和 = 总数；`test_metrics_draft_rows_and_totals_groups_unchanged`：`totals` 仍 2 组（`po/ordered_unreceived`、`receipt/uninvoiced_receipt`），不因账龄/KPI 增加 |
+| 验收 7 取证 | `test_metrics_grouped_by_supplier_and_currency`：`page_size=1` 时 `metrics` 仍按全量 4 行分 3 组（8001/CNY、8002/CNY、8001/USD），不跨供应商/币种合并；`test_metrics_accrual_amount_and_missing_price`：`open_amount=160`、`accrual_open_amount=60`、`amount_missing_count=1` 与逐行手算一致 |
+| 零迁移确认 | 无新迁移 / 无 YAML 变更 / 无新动作 / 无新权限码；`as_of` 只透传原串由服务解析 |
 
 ---
 
