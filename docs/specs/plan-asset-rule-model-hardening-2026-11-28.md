@@ -1083,6 +1083,7 @@ numbering:
 | T10 | C4 `_round` 三套 quantize 收敛到 `rounding.round_by_mode`；C3 顺带把两处 `_blank` 改为 `coercion.is_blank`；`split_amount` 作为 `plan` 薄封装落地 | `sales_order_amount_service.py`、`billing_plan_service.py`、`customer_invoice/common.py`、`allocation_service.py` | 既有金额/计划/开票用例逐位一致 | 已实施 |
 | T11 | C2 补齐命令 endpoint ↔ 蓝图路由对齐测试（`transitionInfo` 两颗漂移点：YAML↔注册表、注册表↔路由） | `meta/tests/service/test_lifecycle_schema_contracts.py` | 任一 endpoint 无路由即失败 | 已实施 |
 | T12 | B6 删 O1 头字段冻结命令式副本；O2 经复核**保留**（confirm 命令通道不在声明式覆盖面内） | `purchase_order_guard_service.py`、`test_declarative_guard.py` | 声明式守卫错误码 `PO_FIELD_IMMUTABLE` / `PO_FROZEN_AFTER_CONFIRM` 逐条对齐 | 已实施 |
+| T13 | O3 方案细化：工单项目/任务归属「派生 / 校验 / 持久化」三层拆分，声明式与服务路径共用单一校验实现 | `docs/specs/...hardening-2026-11-28.md` §13.8 | 方案落稿，待 O3-1..O3-6 分批实施 | 方案已细化 |
 
 **T10/T11 验证（2026-11-29）**：`test_service_style_guard` / `test_allocation_plan` / `test_lifecycle_schema_contracts` / `test_sales_order_amount` / `test_billing_plan_service` / `test_billing_plan_trigger` / `test_customer_invoice_amount_precision` = 102 passed；`test_customer_invoice_service` / `test_customer_invoice_schedule` / `test_sales_order_schedule_billing_amount` = 102 passed；`ruff --select E9,F` 通过。`split_amount` 新增 4 例（1/3 分摊、0.05 分币守恒、与 `plan` 等价、非法权重抛错）。
 
@@ -1104,10 +1105,90 @@ numbering:
 |---|---|---|---|---|
 | O1 | PO 离草稿后关键字段不可改、确认后汇率冻结 | `purchase_order.yaml:244` `state_field_immutability`（Immutable/Frozen 两组字段） | `purchase_order_guard_service.py:229-242` | **已实施**：删除 R-PO-2 / R-PO-7 两组循环与无引用常量；保留 R-PO-1 `order_no` 硬校验（YAML `immutable_unless: draft` 允许草稿改单号，服务层更严，错误码仍为 `PO_ORDER_NO_IMMUTABLE`） |
 | O2 | 客户寄售消耗 site 的 org / customer 一致 | `customer_consignment_consumption.yaml:441` `consumption_site_consistency` | `customer_consignment_service.py:494-502` | **复核后保留（非真重叠）**：`confirm` 走 `DocumentLifecycleService._transition` → `ds.update` 命令通道，不经过 crud 声明式拦截器；YAML 只覆盖 `crud_create/crud_update`。删两段会使 `test_confirm_rejects_customer_site_mismatch` 失效（TP 规格 R2 确认时点不变量） |
-| O3 | 工单 project_task 必须与项目同属 | `work_order.yaml:1496` `work_order_project_task_same_project` | `work_order_service.py:343`（`validate_project_scope`）、`:545-553`、`project_task_guard_interceptor.py:73` | **校验以 YAML 为准，保留命令式**：该路径还负责回填 `project_id` / `order_line_id` 等派生字段，声明式守卫只读不可写 |
+| O3 | 工单 project_task 必须与项目同属 | `work_order.yaml:1496` `work_order_project_task_same_project`（无 params，仅覆盖 1 条窄规则） | `work_order_service.py:343`（`validate_project_scope` G1-G5）、`:545-553`、`project_task_guard_interceptor.py:73` | **非简单重叠**：声明式只覆盖 MD-G22 一条，命令式覆盖 G1-G5 且服务路径（`fulfillment_action_registrations.py:405/445`）不经 crud 拦截器。按 §13.8 改为「单一校验实现 + 两入口 + 派生下沉」，不做删除式收敛 |
 
 **B6 执行顺序**：O1 删副本 → O2 回收两段 → O3 拆分「校验 / 回填」职责后再统一。删除前逐条跑对应服务测试，确认 YAML 轨错误码与消息一致。
 
 **B6 实施记录（2026-11-29）**：O1 已删除 `purchase_order_guard_service.py` 的 R-PO-2 / R-PO-7 副本（声明式拦截器 priority 48 先于本守卫 50 执行，生产路径本就不触达）；原两条直调服务断言迁移为 `test_declarative_guard.py` 的 `test_purchase_order_yaml_blocks_currency_after_draft` / `test_purchase_order_yaml_freezes_exchange_rate_after_confirm`，直接读取 `field_policy('purchase_order')` 断言错误码 `PO_FIELD_IMMUTABLE` / `PO_FROZEN_AFTER_CONFIRM`。O2 经证据复核不改（见上表）。验证：`test_purchase_order_guard.py` 37 passed、`test_declarative_guard.py` 18 passed、`test_customer_consignment_consumption.py` 13 passed（含确认时点客户不一致拒绝），`ruff --select E9,F` 通过。
 **不纳入重叠**：`task.yaml` 的 11 条 `guards:` 是状态机迁移边守卫（`task_state_machine.py:123-194`），属另一机制。
+
+### 13.8 O3 细化方案：工单「项目 / 任务归属」的派生 / 校验 / 持久化分离
+
+#### 13.8.1 现状与差距（2026-11-29 实测）
+
+| 维度 | 现状 | 差距 |
+|---|---|---|
+| 声明式 | `work_order.yaml:1496` 仅有 `name` + `actions`，**无 params** | 无法表达字段名 / 表名 / 规则码 |
+| registry 实现 | `guard_registry.py:1338` `work_order_project_task_same_project` 只判 `source_demand_type=project_task` 且 `project_id == 来源任务.project_id` | 只覆盖 MD-G22 **1 条**；G1 任务必带项目、G3 可执行、G4 engineered 必带任务、G5 发布后锁定均未覆盖 |
+| 命令式 | `work_order_service.py:343-388` `validate_project_scope` 覆盖 G1-G5，G5 用 `old.status == released` 锁「项目 + 任务」组合 | 规则判断与「归一化返回值」耦合在同一方法 |
+| 派生 | `_create_production:545-576` 回填 project/task/order_line；`_create_service:394-406` 回填 order/order_line；`project_task_guard_interceptor.py:103-107` 回填 8 个字段 | 派生散落 3 处，优先级与幂等未统一 |
+| 错误码 | 同一「项目与来源任务不一致」：声明式给 `MD_G22`，服务路径给 `ST_PROJECT_MISMATCH` | 前端按 code 分支会漂移 |
+| 写入口 | `fulfillment_action_registrations.py:405/445` 直接调 `create_work_order`，不经 crud 拦截器 | 服务路径是生产写入口，**不能**用「以 YAML 为准」删除命令式（与 O2 同因） |
+
+#### 13.8.2 头部产品事实
+
+| 产品 | 归属载体 | 派生（系统写） | 校验（只读拒绝） | 锁定 |
+|---|---|---|---|---|
+| Oracle Project Manufacturing | WIP 工单的 project / task references | Task Auto Assignment Workbench 按物料 / 资源规则自动分配任务 | 领料地点 project/task 必须与工单**精确匹配**；`Project Control Level=Task` 时 task 必填 | 已存在来源单据时默认项目 / 任务不可改 |
+| Oracle Work in Process | 工单 project / task | 由计划 / 销售订单 / 看板带出默认值 | 组织启用 Project References 才允许选项目 | 已录来源（计划 / 订单行 / 看板）时默认值锁定 |
+| Microsoft Dynamics 365（Asset Management） | work order project + activity | **自动创建**工单项目与活动（派生是系统写） | 工单生命周期状态必须映射到该项目组的有效项目阶段 | 生命周期推进后由项目阶段约束 |
+| 用友 U9 cloud | 项目号 + WBS 任务 | WBS 任务产出作为 PRP / MRP 需求来源，自动下传项目信息 | 项目号贯穿销售、计划、采购、生产、服务全链 | 任务状态驱动可执行性 |
+| 金蝶（云星空 / 苍穹） | 项目 + WBS 任务 | 项目物料需求清单从任务**自动继承**核算 / 收货 / 执行组织，自制供应方式转生产工单 | 项目为唯一主线，单据须挂项目口径 | 生产订单变更走变更流程 |
+
+来源：[Oracle PJM Implementation Guide](http://docs.oracle.com/cd/E18727_01/doc.121/e13685/T635081T635128.htm)、[Oracle PJM Task Auto Assignment](http://docs.oracle.com/cd/E18727-01/doc.121/e13685/T635081T635084.htm)、[Oracle WIP 定义离散任务](https://docs.oracle.com/cd/E26401_01/doc.122/e48905/T228107T228113.htm)、[D365 Forecasts, work orders, and projects](https://learn.microsoft.com/en-us/dynamics365/supply-chain/asset-management/integration-to-project-management-and-accounting/forecasts-work-orders-and-projects)、[用友 U9 WBS+PRP+MRP](https://u9cloud.yonyou.com/news/detailes/news/1000.html)、[金蝶项目制造全链路](https://club.kdcloud.com/knowledge/879792980222546688)。
+
+#### 13.8.3 共性模式（设计原则）
+
+1. **P1 归属单向**：需求源（项目任务 / 项目需求 / 计划行）→ 工单继承归属；派生优先于手填，冲突即拒绝。
+2. **P2 派生与约束分离**：派生是系统写（resolver），约束是只读判定（guard）；同一约束在**所有写入口复用同一实现**，不由声明式单独垄断。
+3. **P3 控制级别参数化**：task 是否必填由项目模式 / 组织参数决定（对应本项目 G4 `engineered`）。
+4. **P4 状态锁**：发布 / 下达 / 来源确定后归属冻结，变更须走变更流程（对应 G5 `released`）。
+
+#### 13.8.4 目标架构：三层职责
+
+```
+Resolve（派生）  payload + 需求来源 → Assignment(project_id, project_task_id, order_line_id, derived_from)
+Validate（约束） Assignment + old + 项目模式 → check_assignment() 纯函数，G1-G5 全量，返回 (ok, rule, field)
+Persist（写入）  拦截器：把 Assignment 写回 context.params；service：写入工单行；两者都不做规则判断
+```
+
+- 单一校验实现：`project_task_guard.check_assignment(ds, assignment, old=None)`，声明式 guard、`validate_project_scope`、`ProjectTaskGuardInterceptor` 三处共用。
+- 派生优先级固定：**payload 显式值 > 需求来源派生值 > 空**；显式值与来源冲突时按校验规则拒绝，不静默覆盖。
+- 派生幂等：resolve 只读不写；重复调用结果一致；`derived_from`（`demand:<type>:<id>` / `schedule:<id>` / `manual`）随结果返回，落 `context.extra` 供审计，不新增表列。
+
+#### 13.8.5 改造步骤（小步、可回滚）
+
+| 步 | 内容 | 文件 | 验收 |
+|---|---|---|---|
+| O3-1 | YAML 补 params：`project_field`/`task_field`/`source_type_field`/`source_id_field`/`task_table`/`project_table`/`activity_type`/`executable_states`/`engineered_mode`/`locked_states`/`rules` | `meta/schemas/work_order.yaml` | `field_policy('work_order')` 可读出全部键 |
+| O3-2 | registry 参数化：按 params 调 `check_assignment`，规则码从 `params.rules` 取，不再硬编码 `MD_G22` | `meta/core/guard_registry.py` | 声明式路径 G1-G5 逐条命中 |
+| O3-3 | 命令式瘦身：`validate_project_scope` = `resolve + check_assignment`，删本地重复判断，保持返回 `{project_id, project_task_id}` 契约 | `meta/services/work_order_service.py` | `test_project_g15_guards` / `test_project_p15` 全绿 |
+| O3-4 | 错误码统一：同义条件 `MD_G22` → `ST_PROJECT_MISMATCH`；G2 保留 `PROJECT_TASK_PROJECT_MISMATCH`（语义不同），文档给出映射表 | `guard_registry.py`、`test_mes_masterdata.py` | 仅此 1 处对外 code 变更，其余不变 |
+| O3-5 | 派生下沉：抽 `resolve_assignment(payload, source)`，`_guard_production_create` 只调用它并写回 params | `work_order_service.py`、`project_task_guard_interceptor.py` | 8 字段回填结果逐字段一致 |
+| O3-6 | 差分测试：同一夹具下声明式与服务路径对 G1-G5 的 `(ok, rule, field)` 全等；派生优先级 / 冲突 / 发布后锁定各 1 例 | 新增 `meta/tests/service/test_work_order_assignment_contract.py` | 5 规则 × 2 入口矩阵全绿 |
+
+**错误码映射表**（O3-4 后）：
+
+| 条件 | 规则码 | 说明 |
+|---|---|---|
+| 填任务但未填项目 | `PROJECT_TASK_PROJECT_REQUIRED` | G1 |
+| 任务不属于该项目 / 任务不存在 | `PROJECT_TASK_PROJECT_MISMATCH` | G2（含来源任务） |
+| 任务非 activity 或状态不可执行 | `PROJECT_TASK_NOT_EXECUTABLE` | G3 |
+| engineered 多任务项目未挂任务 | `PROJECT_TASK_REQUIRED` | G4 |
+| 已发布后改项目 / 任务 | `PROJECT_TASK_LOCKED` | G5 |
+| 工单项目与需求来源项目不一致 | `ST_PROJECT_MISMATCH` | 原 `MD_G22` 并入此码 |
+
+#### 13.8.6 不做什么
+
+- **不**把回填写进声明式 guard：声明式守卫只读（`GuardContext` 无写通道），回填属 Persist。
+- **不**在工单侧自动创建 project / activity（D365 的「自动建子项目」是重资产选择；本项目项目域独立管理，工单只引用）。
+- **不**用 `state_field_immutability` 表达 G5：它锁单字段且条件是 `immutable_unless`，G5 锁的是「项目 + 任务」组合且条件是 `status == released`。
+- **不**保留 create / update 两套规则：同一 `check_assignment`，G5 仅 update 且 `old` 存在时生效。
+- **不**为 `MD_G22` 加别名兼容层：直接改断言，避免双码长期漂移。
+
+#### 13.8.7 验收与回归
+
+- 定向：`test_project_g15_guards` / `test_project_p15` / `test_mes_masterdata` / `test_work_order_service` / `test_work_order_production` / `test_work_order_mts` / `test_work_order_rework` / `test_fulfillment_orchestration_e2e`。
+- 差分：O3-6 矩阵 10 例（5 规则 × 声明式 / 服务路径）+ 派生 4 例。
+- `ruff --select E9,F` 通过；每步单独提交，O3-4 的 code 变更在提交信息中标注。
 
