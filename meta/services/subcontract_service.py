@@ -1577,6 +1577,100 @@ class SubcontractService:
         adjust = self._operation_adjust_qty(operation_id)
         return issued - outflow - adjust
 
+    def operation_custody_breakdown(self, operation_id: Any) -> Dict[str, Any]:
+        """工序级委外对账分解（R-OS-12 左侧五项 + 净额）。
+
+        口径：Σ发料 − Σ耗用 − Σ退料 − Σ报废 + Σ调整；其中
+        `adjusted_qty` 为净出库（盘亏 − 盘盈），已在净额中扣减。
+        """
+        issued = self._net_issued_qty(operation_id)
+        consumed = self._operation_custody_qty(
+            operation_id, type_codes=(TXN_CONSUME,))
+        returned = self._operation_custody_qty(
+            operation_id, type_codes=(TXN_TRANSFER_OUT,))
+        scrapped = self._operation_custody_qty(
+            operation_id, type_codes=(TXN_SCRAP,))
+        adjusted = self._operation_adjust_qty(operation_id)
+        return {
+            'operation_id': operation_id,
+            'issued_qty': round(issued, 6),
+            'consumed_qty': round(consumed, 6),
+            'returned_qty': round(returned, 6),
+            'scrapped_qty': round(scrapped, 6),
+            'adjusted_qty': round(adjusted, 6),
+            'net_qty': round(
+                issued - consumed - returned - scrapped - adjusted, 6),
+        }
+
+    def reconcile_custody(self, supplier_location_id: Optional[Any] = None,
+                          custodian_party_id: Optional[Any] = None
+                          ) -> Dict[str, Any]:
+        """R-OS-12 对账报表：供应商保管段台账净额 vs 库存余额投影。
+
+        按 (location_id, item_id, custodian_party_id) 分组校验
+        「Σ发料 − Σ耗用 − Σ退料 − Σ报废 + Σ调整 = 供应商处库存余额」。
+        冲销分录方向与原分录相反（`reversal_of_transaction_id`），
+        在台账求和中天然冲抵；`ok=False` 的行即台账与余额漂移。
+        """
+        tx_where = ['t.stock_segment_type = ?']
+        tx_params: List[Any] = [SEGMENT_SUPPLIER_CUSTODY]
+        if supplier_location_id is not None:
+            tx_where.append('t.location_id = ?')
+            tx_params.append(supplier_location_id)
+        if custodian_party_id is not None:
+            tx_where.append('t.custodian_party_id = ?')
+            tx_params.append(custodian_party_id)
+        ledger_rows = self.ds.query(
+            'SELECT t.location_id, t.item_id, t.custodian_party_id, '
+            'COALESCE(SUM(CASE WHEN t.direction = ? THEN -t.qty '
+            'ELSE t.qty END), 0) AS ledger_qty '
+            'FROM inventory_transactions t WHERE %s '
+            'GROUP BY t.location_id, t.item_id, t.custodian_party_id'
+            % ' AND '.join(tx_where), ['out'] + tx_params)
+        bal_where = ['stock_segment_type = ?']
+        bal_params: List[Any] = [SEGMENT_SUPPLIER_CUSTODY]
+        if supplier_location_id is not None:
+            bal_where.append('location_id = ?')
+            bal_params.append(supplier_location_id)
+        if custodian_party_id is not None:
+            bal_where.append('custodian_party_id = ?')
+            bal_params.append(custodian_party_id)
+        balance_rows = self.ds.query(
+            'SELECT location_id, item_id, custodian_party_id, '
+            'COALESCE(SUM(qty_on_hand), 0) AS balance_qty '
+            'FROM inventory_balances WHERE %s '
+            'GROUP BY location_id, item_id, custodian_party_id'
+            % ' AND '.join(bal_where), bal_params)
+
+        def group_key(row: Dict[str, Any]) -> tuple:
+            return (row.get('location_id'), row.get('item_id'),
+                    row.get('custodian_party_id'))
+
+        ledger = {group_key(row): _qty(row.get('ledger_qty'))
+                  for row in ledger_rows}
+        balance = {group_key(row): _qty(row.get('balance_qty'))
+                   for row in balance_rows}
+        rows: List[Dict[str, Any]] = []
+        for group in sorted(set(ledger) | set(balance),
+                            key=lambda item: tuple(str(part) for part in item)):
+            ledger_qty = ledger.get(group, 0.0)
+            balance_qty = balance.get(group, 0.0)
+            diff = round(ledger_qty - balance_qty, 6)
+            rows.append({
+                'location_id': group[0],
+                'item_id': group[1],
+                'custodian_party_id': group[2],
+                'ledger_qty': round(ledger_qty, 6),
+                'balance_qty': round(balance_qty, 6),
+                'diff_qty': diff,
+                'ok': abs(diff) <= _EPS,
+            })
+        return {
+            'ok': all(row['ok'] for row in rows),
+            'checked_groups': len(rows),
+            'rows': rows,
+        }
+
     def assert_operation_cancel_allowed(self, operation_id: Any) -> Dict[str, Any]:
         """R-OS-11：取消工序前必须「PO 行已取消 + 供应商处余额为 0」。
 
