@@ -1031,6 +1031,25 @@ def _to_float(value):
         return None
 
 
+@register('storage_condition_temp_range')
+def storage_condition_temp_range(ctx: GuardContext) -> GuardResult:
+    """W10：存储条件的温度区间必须满足 ``temp_min <= temp_max``。
+
+    任一端为空（未限制）或不可解析时放行——区间校验只约束「两端都填」的记录。
+    """
+    data = ctx.effective_data
+    low = _to_float(data.get('temp_min'))
+    high = _to_float(data.get('temp_max'))
+    if low is None or high is None:
+        return GuardResult.pass_()
+    if low > high:
+        return GuardResult.fail(
+            '温度下限不能大于温度上限（temp_min={0} > temp_max={1}）'.format(
+                low, high),
+            'temp_max')
+    return GuardResult.pass_()
+
+
 @register('location_geo_consistency')
 def location_geo_consistency(ctx: GuardContext) -> GuardResult:
     """运输 P1：经纬度成对、范围合法、坐标精度与经纬度联动。"""

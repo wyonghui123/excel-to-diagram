@@ -794,6 +794,7 @@
     "sourcing_rule_assignment.scope_type",
     "sourcing_rule_assignment.status",
     "sourcing_rule_line.source_type",
+    "storage_condition.status",
     "supplier_negotiation.approval_status",
     "supplier_negotiation.award_outcome",
     "supplier_negotiation.negotiation_type",

@@ -747,6 +747,39 @@ fields:
       fieldGroup: 批次
       fieldGroupPosition: 210
 
+  # W10 / SOT-29：物料要求的温区是判定权威；库位侧只声明「能提供」的温区
+  - id: storage_condition_id
+    name: 存储条件
+    type: integer
+    db_column: storage_condition_id
+    nullable: true
+    description: 物料要求的存储条件（温区）；空表示不作温区约束
+    semantics:
+      meaning: 物料存储条件引用
+      display:
+        type: association
+        target_type: storage_condition
+        display_field: name
+        placeholder: "未指定（不约束温区）"
+    value_help:
+      source:
+        type: bo
+        target_bo: storage_condition
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    ui:
+      widget: select
+      fieldGroup: 批次
+      fieldGroupPosition: 220
+
   - id: abc_class
     name: ABC 分类
     type: string
@@ -1146,6 +1179,14 @@ relations:
     target_field: id
     cardinality: N:1
     description: 物料默认税务分类引用（可空；用于推导默认税码）
+  - id: item_to_storage_condition
+    name: 存储条件
+    type: reference
+    target: storage_condition
+    source_field: storage_condition_id
+    target_field: id
+    cardinality: N:1
+    description: 物料存储条件（温区）引用（可空；W10 温区判定权威）
 
 ui_view_config:
   showChangeHistory: true
@@ -1268,6 +1309,9 @@ ui_view_config:
           - fields: [base_uom, sales_uom]
           - fields: [barcode]
           - fields: [net_weight, gross_weight]
+      - title: 存储与批次
+        columns:
+          - fields: [storage_condition_id, shelf_life_days]
       - title: 销售参数
         columns:
           - fields: [min_order_qty, order_multiple]
@@ -1304,6 +1348,7 @@ ui_view_config:
           - net_weight
           - gross_weight
           - tax_classification_id
+          - storage_condition_id
           - billing_method_default
           - required_resource_type
           - standard_duration

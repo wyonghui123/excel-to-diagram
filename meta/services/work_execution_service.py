@@ -31,13 +31,15 @@ from datetime import datetime
 from typing import Any, Dict, Iterable, List, Optional
 
 from meta.core.asset_rule_codes import (
-    LOC_CAPACITY_EXCEEDED, LOC_MIX_FORBIDDEN, PACK_MIXING_VIOLATION, RULES)
+    LOC_CAPACITY_EXCEEDED, LOC_MIX_FORBIDDEN, LOC_STORAGE_CONDITION_MISMATCH,
+    PACK_MIXING_VIOLATION, RULES)
 from meta.core.asset_rule_params import (
-    PARAM_WMS_LOCATION_CAPACITY_MODE, PARAM_WMS_LOCATION_MIXING_MODE,
-    PARAM_WMS_MIXING_TRACE_ENABLED, typed_default)
+    PARAM_WMS_DG_SEGREGATION_MODE, PARAM_WMS_LOCATION_CAPACITY_MODE,
+    PARAM_WMS_LOCATION_MIXING_MODE, PARAM_WMS_MIXING_TRACE_ENABLED,
+    PARAM_WMS_STORAGE_CONDITION_MODE, typed_default)
 from meta.core.coercion import is_blank, now_str
 from meta.core.container_rules import (
-    MIXING_DIMENSIONS, container_compatibility)
+    DG_SEGREGATION_DIMENSION, MIXING_DIMENSIONS, container_compatibility)
 from meta.core.feature_flags import is_enabled
 from meta.core.parameter_reader import read_parameter
 from meta.core.repository_support import column_exists
@@ -649,6 +651,8 @@ class WorkExecutionService:
         if _blank(location_id):
             return
         self._check_location_mixing(task, wt, location_id)
+        self._check_dg_segregation(task, wt, location_id)
+        self._check_storage_condition(task, wt, location_id)
         self._check_capacity(
             location_id,
             add_hu_count=0 if _blank(wt.get('hu_id')) else 1,
@@ -728,6 +732,115 @@ class WorkExecutionService:
             'JOIN location_classes lc ON lc.id = l.location_class_id '
             'WHERE l.id = ?', [location_id])
         return rows[0] if rows else {}
+
+    def _check_dg_segregation(self, task: Dict[str, Any], wt: Dict[str, Any],
+                              location_id: Any) -> None:
+        """W10：危险品隔离组校验（MD-37）。
+
+        候选隔离组来自物料 ``dangerous_goods``（派生维度，读时不落任务 / HU，
+        SOT-36）；与库位现有库存的隔离组逐组比较，``container_compatibility``
+        的 equal 语义即「不等即冲突」。物料未登记危险品时不做判定。
+        """
+        mode = self._rule_mode(PARAM_WMS_DG_SEGREGATION_MODE, location_id)
+        if mode == 'off':
+            return
+        if not self._table_exists('dangerous_goods') \
+                or not self._table_exists('inventory_balances'):
+            return
+        candidate = self._item_segregation_group(wt.get('item_id'))
+        if _blank(candidate):
+            return
+        rows = self.ds.query(
+            'SELECT DISTINCT dg.segregation_group AS g '
+            'FROM inventory_balances b '
+            'JOIN dangerous_goods dg ON dg.item_id = b.item_id '
+            'WHERE b.location_id = ? AND b.qty_on_hand <> 0 '
+            'AND dg.segregation_group IS NOT NULL '
+            "AND TRIM(dg.segregation_group) <> ''", [location_id])
+        for row in rows:
+            existing = row.get('g')
+            if not container_compatibility(
+                    {'segregation_group': existing},
+                    {'segregation_group': candidate},
+                    [DG_SEGREGATION_DIMENSION]):
+                continue
+            payload = {
+                'task_id': task.get('id'), 'location_id': location_id,
+                'conflict_dimensions': [DG_SEGREGATION_DIMENSION],
+                'existing_group': existing, 'candidate_group': candidate,
+            }
+            self._raise_or_trace(
+                code=LOC_MIX_FORBIDDEN, mode=mode, object_type='location',
+                object_id=location_id, payload=payload,
+                parameter_code=PARAM_WMS_DG_SEGREGATION_MODE,
+                trace_inputs=payload)
+            return
+
+    def _check_storage_condition(self, task: Dict[str, Any],
+                                 wt: Dict[str, Any], location_id: Any) -> None:
+        """W10：温区一致性校验（MD-38）。
+
+        权威在物料侧 ``items.storage_condition_id``；目标库位取其分类
+        ``location_classes.storage_condition_id``。任一为空不判定。
+        """
+        mode = self._rule_mode(PARAM_WMS_STORAGE_CONDITION_MODE, location_id)
+        if mode == 'off':
+            return
+        item_sc = self._item_storage_condition(wt.get('item_id'))
+        location_sc = self._location_storage_condition(location_id)
+        if _blank(item_sc) or _blank(location_sc):
+            return
+        if str(item_sc) == str(location_sc):
+            return
+        payload = {
+            'task_id': task.get('id'), 'location_id': location_id,
+            'item_id': wt.get('item_id'),
+            'item_storage_condition_id': item_sc,
+            'location_storage_condition_id': location_sc,
+        }
+        self._raise_or_trace(
+            code=LOC_STORAGE_CONDITION_MISMATCH, mode=mode,
+            object_type='location', object_id=location_id, payload=payload,
+            parameter_code=PARAM_WMS_STORAGE_CONDITION_MODE,
+            trace_inputs={
+                'item_storage_condition_id': item_sc,
+                'location_storage_condition_id': location_sc,
+            })
+
+    def _item_segregation_group(self, item_id: Any) -> Optional[str]:
+        """物料的危险品隔离组；未登记 / 空值返回 None。"""
+        if _blank(item_id) or not self._table_exists('dangerous_goods'):
+            return None
+        rows = self.ds.query(
+            'SELECT segregation_group FROM dangerous_goods WHERE item_id = ?',
+            [item_id])
+        if not rows:
+            return None
+        group = rows[0].get('segregation_group')
+        return None if _blank(group) else str(group).strip()
+
+    def _item_storage_condition(self, item_id: Any) -> Any:
+        """物料要求的存储条件 id；缺表 / 缺列 / 空值返回 None。"""
+        if _blank(item_id) or not self._table_exists('items') \
+                or not self._column_exists('items', 'storage_condition_id'):
+            return None
+        rows = self.ds.query(
+            'SELECT storage_condition_id FROM items WHERE id = ?', [item_id])
+        return rows[0].get('storage_condition_id') if rows else None
+
+    def _location_storage_condition(self, location_id: Any) -> Any:
+        """库位分类声明的存储条件 id；无分类 / 缺列返回 None。"""
+        if _blank(location_id) \
+                or not self._table_exists('location_classes') \
+                or not self._column_exists('locations', 'location_class_id') \
+                or not self._column_exists(
+                    'location_classes', 'storage_condition_id'):
+            return None
+        rows = self.ds.query(
+            'SELECT lc.storage_condition_id FROM locations l '
+            'JOIN location_classes lc ON lc.id = l.location_class_id '
+            'WHERE l.id = ?', [location_id])
+        return rows[0].get('storage_condition_id') if rows else None
 
     def _check_capacity(self, location_id: Any, *, add_hu_count: int = 0,
                         add_qty: float = 0.0, add_weight: float = 0.0,

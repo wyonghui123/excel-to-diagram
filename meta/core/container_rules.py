@@ -16,6 +16,14 @@ from typing import Any, Iterable, List, Mapping, Optional
 #: ``pack_spec.mixing_constraint`` 允许出现的维度名。
 MIXING_DIMENSIONS = frozenset({'item_id', 'batch_id', 'org_id'})
 
+#: 派生维度：值不在确认行 / HU 上，读时从关联主数据解析（SOT-36）。
+#: 现仅危险品隔离组 ``segregation_group``（来源 ``dangerous_goods``）。
+DG_SEGREGATION_DIMENSION = 'segregation_group'
+DERIVED_MIXING_DIMENSIONS = frozenset({DG_SEGREGATION_DIMENSION})
+
+#: 判定原语接受的完整维度词表 = 直取维度 ∪ 派生维度。
+_ALLOWED_DIMENSIONS = MIXING_DIMENSIONS | DERIVED_MIXING_DIMENSIONS
+
 #: 维度比较模式。
 #:   equal    —— 值必须相同（默认：同一容器内同维度值一致才可合并）
 #:   distinct —— 值必须不同（互斥，如不相容货类）
@@ -56,13 +64,13 @@ def container_compatibility(
             names.append(name)
     rules = dict(incompatibility or {})
 
-    unknown = [name for name in names if name not in MIXING_DIMENSIONS]
-    unknown += [name for name in rules if name not in MIXING_DIMENSIONS]
+    unknown = [name for name in names if name not in _ALLOWED_DIMENSIONS]
+    unknown += [name for name in rules if name not in _ALLOWED_DIMENSIONS]
     if unknown:
         raise ValueError(
             '未知混装维度：{0}；可选：{1}'.format(
                 '、'.join(sorted(set(unknown))),
-                '、'.join(sorted(MIXING_DIMENSIONS))))
+                '、'.join(sorted(_ALLOWED_DIMENSIONS))))
 
     invalid = {name: mode for name, mode in rules.items()
                if mode not in _COMPARE_MODES}
@@ -88,4 +96,9 @@ def container_compatibility(
     return conflicts
 
 
-__all__ = ['MIXING_DIMENSIONS', 'container_compatibility']
+__all__ = [
+    'MIXING_DIMENSIONS',
+    'DERIVED_MIXING_DIMENSIONS',
+    'DG_SEGREGATION_DIMENSION',
+    'container_compatibility',
+]

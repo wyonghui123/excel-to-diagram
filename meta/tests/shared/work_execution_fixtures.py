@@ -1258,4 +1258,59 @@ def set_rule_parameter(conn, code, value, def_id=None):
     return def_id
 
 
+# ----------------------------------------------------------------------
+# W10：危险品隔离组 / 温区一致性夹具
+# ----------------------------------------------------------------------
+def build_dg_storage_db(planned=10.0):
+    """上架库 + `storage_conditions` / `dangerous_goods` 两表 + 物料温区列。"""
+    conn = build_putaway_db(planned)
+    create_tables(conn, ['storage_conditions', 'dangerous_goods'])
+    columns = [row[1] for row in conn.execute('PRAGMA table_info(items)')]
+    if 'storage_condition_id' not in columns:
+        # build_db 手搓的 items 早于 W10，补列（仅测试库）
+        conn.execute('ALTER TABLE items ADD COLUMN storage_condition_id INTEGER')
+    conn.commit()
+    return conn
+
+
+def add_storage_condition(conn, sc_id, code=None, temp_min=None, temp_max=None,
+                          humidity_max=None, is_temp_controlled=0):
+    """建一条存储条件主档（温区 / 湿度上限，测试只用到 id）。"""
+    conn.execute(
+        'INSERT OR IGNORE INTO storage_conditions (id, code, name, temp_min, '
+        'temp_max, humidity_max, is_temp_controlled, status, created_at) '
+        "VALUES (?, ?, ?, ?, ?, ?, ?, 'active', datetime('now'))",
+        [sc_id, code or 'SC%s' % sc_id, '存储条件%s' % sc_id, temp_min,
+         temp_max, humidity_max, is_temp_controlled])
+    conn.commit()
+    return sc_id
+
+
+def set_item_storage_condition(conn, sc_id, item_id=ITEM_ID):
+    """物料侧声明的存储条件（权威，SOT-36 读时不落任务）。"""
+    conn.execute('UPDATE items SET storage_condition_id = ? WHERE id = ?',
+                 [sc_id, item_id])
+    conn.commit()
+
+
+def set_location_class_storage_condition(conn, sc_id,
+                                         class_id=PUTAWAY_CLASS_ID):
+    """库位分类声明的温区（目标库位经 location_class 取）。"""
+    conn.execute(
+        'UPDATE location_classes SET storage_condition_id = ? WHERE id = ?',
+        [sc_id, class_id])
+    conn.commit()
+
+
+def add_dangerous_goods(conn, item_id, segregation_group, hazard_class='3',
+                        un_no=None):
+    """物料危险品登记（1:1 扩展表，唯一种子入口）。"""
+    conn.execute(
+        'INSERT OR IGNORE INTO dangerous_goods (item_id, un_no, hazard_class, '
+        'packing_group, segregation_group, created_at) '
+        "VALUES (?, ?, ?, NULL, ?, datetime('now'))",
+        [item_id, un_no, hazard_class, segregation_group])
+    conn.commit()
+
+
 

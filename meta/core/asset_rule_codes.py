@@ -40,6 +40,7 @@ from meta.core.asset_rule_params import (
     PARAM_WMS_LOCATION_CAPACITY_MODE,
     PARAM_WMS_LOCATION_MIXING_MODE,
     PARAM_WMS_MIXING_TRACE_ENABLED,
+    PARAM_WMS_STORAGE_CONDITION_MODE,
 )
 from meta.core.rule_keys import (
     bo_yaml_key,
@@ -163,6 +164,8 @@ LOC_MIX_FORBIDDEN = 'LOC_MIX_FORBIDDEN'
 LOC_CAPACITY_EXCEEDED = 'LOC_CAPACITY_EXCEEDED'
 #: 容器级混装冲突（mixing_constraint）；与 PACK_SPEC_UOM_MISMATCH 语义不同
 PACK_MIXING_VIOLATION = 'PACK_MIXING_VIOLATION'
+#: 物料存储条件与目标库位温区不一致（W10，SOT-29 物料温区为权威）
+LOC_STORAGE_CONDITION_MISMATCH = 'LOC_STORAGE_CONDITION_MISMATCH'
 
 #: code -> {rule_key, severity, message}
 RULES = {
@@ -427,6 +430,9 @@ RULES = {
     PACK_MIXING_VIOLATION: {
         'rule_key': control_parameter_key(PARAM_WMS_MIXING_TRACE_ENABLED),
         'severity': 'warn', 'message': '容器混装约束命中，按维度值拆箱'},
+    LOC_STORAGE_CONDITION_MISMATCH: {
+        'rule_key': control_parameter_key(PARAM_WMS_STORAGE_CONDITION_MODE),
+        'severity': 'warn', 'message': '物料存储条件与目标库位温区不一致'},
 }
 
 # ---- 案例服务校验码（错误响应码，非规则判定；仅收口字面量） ----

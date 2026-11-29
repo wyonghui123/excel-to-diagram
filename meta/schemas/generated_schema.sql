@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-11-28 15:29:16.014477
+-- 生成时间: 2026-11-29 08:54:01.970708
 
 -- 地址: 结构化地址库（支持对象）：国家 / 省 / 市 / 区 / 街道 / 门牌 / 邮编分列 + 格式化全文；只被引用，不承载用途 / 角色
 CREATE TABLE IF NOT EXISTS addresses (
@@ -1431,6 +1431,20 @@ CREATE TABLE IF NOT EXISTS customer_sales_orgs (
     FOREIGN KEY (payment_term_id) REFERENCES payment_terms(id),
     FOREIGN KEY (currency_id) REFERENCES currencies(id),
     FOREIGN KEY (rate_table_id) REFERENCES rate_tables(id)
+)
+
+-- 危险品信息: 物料危险品属性：UN 编号 / 危险类别 / 包装类别 / 隔离组
+CREATE TABLE IF NOT EXISTS dangerous_goods (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    item_id INTEGER UNIQUE NOT NULL,
+    un_no VARCHAR(10),
+    hazard_class VARCHAR(20) NOT NULL,
+    packing_group VARCHAR(10),
+    segregation_group VARCHAR(20) NOT NULL,
+    created_at DATETIME,
+    updated_at DATETIME
 )
 
 -- 数据权限: 控制用户对特定资源实例的访问权限
@@ -2876,6 +2890,7 @@ CREATE TABLE IF NOT EXISTS items (
     require_on_issue INTEGER DEFAULT 0,
     batch_tracked INTEGER NOT NULL DEFAULT 0,
     shelf_life_days INTEGER,
+    storage_condition_id INTEGER,
     abc_class VARCHAR(200) CHECK (abc_class IN ('A', 'B', 'C')),
     volume REAL,
     so_segment_enabled INTEGER NOT NULL DEFAULT 0,
@@ -2897,7 +2912,8 @@ CREATE TABLE IF NOT EXISTS items (
     FOREIGN KEY (item_group_id) REFERENCES item_groups(id),
     FOREIGN KEY (base_uom) REFERENCES uoms(id),
     FOREIGN KEY (sales_uom) REFERENCES uoms(id),
-    FOREIGN KEY (tax_classification_id) REFERENCES tax_classifications(id)
+    FOREIGN KEY (tax_classification_id) REFERENCES tax_classifications(id),
+    FOREIGN KEY (storage_condition_id) REFERENCES storage_conditions(id)
 )
 
 -- 物料分层参数值: 物料分层参数值（L0/L2 因子列 + 类型化值列 value_text/number/boolean，hybrid 参数；2026-10-07：L1 职能域层砍除 + 值列形态收口）
@@ -3142,6 +3158,8 @@ CREATE TABLE IF NOT EXISTS location_classes (
     stocking_role VARCHAR(200) NOT NULL DEFAULT 'storage' CHECK (stocking_role IN ('storage', 'line_side', 'consignment', 'quarantine')),
     status VARCHAR(200) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive')),
     description TEXT,
+    storage_condition_id INTEGER,
+    is_capacity_override INTEGER NOT NULL DEFAULT 0,
     created_at DATETIME,
     tenant_id INTEGER NOT NULL DEFAULT 1,
     uid TEXT(40),
@@ -5755,6 +5773,22 @@ CREATE TABLE IF NOT EXISTS sourcing_rule_lines (
     FOREIGN KEY (supplier_party_id) REFERENCES parties(id)
 )
 
+-- 存储条件: 仓储温区与湿度条件模板
+CREATE TABLE IF NOT EXISTS storage_conditions (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code VARCHAR(30) UNIQUE NOT NULL,
+    name VARCHAR(60) NOT NULL,
+    temp_min REAL,
+    temp_max REAL,
+    humidity_max REAL,
+    is_temp_controlled INTEGER NOT NULL DEFAULT 0,
+    status VARCHAR(200) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive')),
+    created_at DATETIME,
+    updated_at DATETIME
+)
+
 -- 供应商谈判: 供应商寻源谈判（询价 / 信息征询）
 CREATE TABLE IF NOT EXISTS supplier_negotiations (
     created_by VARCHAR(200),
@@ -7968,6 +8002,10 @@ CREATE INDEX IF NOT EXISTS idx_customer_sales_org_org ON customer_sales_orgs(sal
 CREATE INDEX IF NOT EXISTS idx_customer_sales_orgs_tenant ON customer_sales_orgs(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_customer_sales_orgs_uid ON customer_sales_orgs(uid)
 
+-- Indexes for 危险品信息
+CREATE UNIQUE INDEX IF NOT EXISTS ux_dangerous_goods_item ON dangerous_goods(item_id)
+CREATE INDEX IF NOT EXISTS idx_dangerous_goods_hazard_class ON dangerous_goods(hazard_class)
+
 -- Indexes for 数据权限
 CREATE INDEX IF NOT EXISTS idx_data_permissions_tenant ON data_permissions(tenant_id)
 
@@ -8340,6 +8378,7 @@ CREATE INDEX IF NOT EXISTS idx_inv_tx_location ON inventory_transactions(org_id,
 CREATE INDEX IF NOT EXISTS idx_inventory_transactions_tenant ON inventory_transactions(tenant_id)
 
 -- Indexes for 物料
+CREATE INDEX IF NOT EXISTS idx_items_storage_condition_id ON items(storage_condition_id)
 CREATE UNIQUE INDEX IF NOT EXISTS idx_item_code ON items(tenant_id, code)
 CREATE INDEX IF NOT EXISTS idx_item_group ON items(item_group_id)
 CREATE INDEX IF NOT EXISTS idx_item_type ON items(item_type)
@@ -9141,6 +9180,11 @@ CREATE INDEX IF NOT EXISTS idx_sourcing_line_rule_type ON sourcing_rule_lines(ru
 CREATE INDEX IF NOT EXISTS idx_sourcing_line_source_org ON sourcing_rule_lines(source_org_id)
 CREATE INDEX IF NOT EXISTS idx_sourcing_line_supplier ON sourcing_rule_lines(supplier_party_id)
 CREATE INDEX IF NOT EXISTS idx_sourcing_rule_lines_tenant ON sourcing_rule_lines(tenant_id)
+
+-- Indexes for 存储条件
+CREATE UNIQUE INDEX IF NOT EXISTS idx_storage_condition_code ON storage_conditions(code)
+CREATE INDEX IF NOT EXISTS idx_storage_condition_status ON storage_conditions(status)
+CREATE INDEX IF NOT EXISTS idx_storage_conditions_name ON storage_conditions(name)
 
 -- Indexes for 供应商谈判
 CREATE INDEX IF NOT EXISTS idx_supplier_negotiations_currency_id ON supplier_negotiations(currency_id)

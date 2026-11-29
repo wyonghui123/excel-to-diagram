@@ -53,6 +53,8 @@ PARAM_WMS_HU_MAX_NESTING_DEPTH = 'asset.wms.hu_max_nesting_depth'
 PARAM_WMS_LOCATION_CAPACITY_MODE = 'asset.wms.location_capacity_mode'
 PARAM_WMS_LOCATION_MIXING_MODE = 'asset.wms.location_mixing_mode'
 PARAM_WMS_MIXING_TRACE_ENABLED = 'asset.wms.mixing_trace_enabled'
+PARAM_WMS_DG_SEGREGATION_MODE = 'asset.wms.dg_segregation_mode'
+PARAM_WMS_STORAGE_CONDITION_MODE = 'asset.wms.storage_condition_mode'
 
 #: 支持维度分档的参数（2026-11-28 M3-1 接线）：按工单组织 org_id 解析；
 #: 备件预留另支持 item_group_id。其余参数只读全局值，传 dims 也不会误命中。
@@ -132,6 +134,10 @@ PARAMETERS = (
      'off', 'off/warn/block；库位级 allow_mixed_* 约束的处理档位'),
     (PARAM_WMS_MIXING_TRACE_ENABLED, '混装判定写轨迹', 'platform', 'bool',
      'false', 'true 时混装命中写 rule_traces（只记约束，不记产出 HU）'),
+    (PARAM_WMS_DG_SEGREGATION_MODE, '危险品隔离组校验模式', 'tolerance', 'string',
+     'off', 'off/warn/block；同库位不同 segregation_group 混放的判定档位'),
+    (PARAM_WMS_STORAGE_CONDITION_MODE, '库位温区校验模式', 'tolerance', 'string',
+     'off', 'off/warn/block；物料温区与目标库位 class 温区不一致的判定档位'),
 )
 
 #: 已废弃参数：v388 建立后确认无消费方，迁移时清理

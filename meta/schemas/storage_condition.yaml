@@ -1,0 +1,301 @@
+# 存储条件主数据 (storage_condition) — 温区 / 湿度模板
+# 依据: docs/specs/spec-wms-work-execution-impl-2026-11-23.md §15.5.1（SOT-29）
+# 定位: 定义仓库可提供的环境条件（温度区间 / 湿度上限 / 是否温控），
+#       被 items.storage_condition_id（物料要求）与
+#       location_classes.storage_condition_id（库位能力）引用。
+# 边界:
+#   - 只描述环境条件，不含库存 / 作业事实
+#   - 温区判定权威：物料侧 items.storage_condition_id，库位侧 location_class（SOT-29）
+#   - 温度单位为摄氏度，区间闭区间；上下限同时非空且 min > max 由守卫拦截
+
+id: storage_condition
+name: 存储条件
+table_name: storage_conditions
+description: 仓储温区与湿度条件模板
+display_name_field: name
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 存储条件
+  category: core_entity
+  business_key: [code]
+  display_name_field: name
+  aliases:
+    - 存储条件
+    - 温区
+    - 存储环境
+    - Storage Condition
+
+deletion_policy:
+  mode: restrict
+  restrict_on:
+    - table: items
+      foreign_key: storage_condition_id
+      message: 该存储条件仍被物料引用，请先解除物料引用后再删除
+    - table: location_classes
+      foreign_key: storage_condition_id
+      message: 该存储条件仍被库位分类引用，请先解除分类引用后再删除
+  cascade_delete: []
+
+org_scope:
+  mode: global
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+  associate:
+    enabled: true
+  dissociate:
+    enabled: true
+
+guards:
+  # 温度区间合法性：上下限同时非空且 min > max 拒绝
+  - name: storage_condition_temp_range
+    actions: [crud_create, crud_update]
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: code
+    name: 条件编码
+    type: string
+    db_column: code
+    required: true
+    unique: true
+    max_length: 30
+    pattern: "^[A-Za-z][A-Za-z0-9_]*$"
+    description: 存储条件唯一编码（如 AMB / CHILL / FROZEN）
+    semantics:
+      meaning: 存储条件业务编码
+      business_key: true
+      immutable: true
+      data_category: code
+    ui:
+      widget: input
+
+  - id: name
+    name: 条件名称
+    type: string
+    db_column: name
+    required: true
+    max_length: 60
+    description: 存储条件显示名称
+    semantics:
+      meaning: 存储条件显示名称
+      display_name: true
+      data_category: text
+    ui:
+      widget: input
+
+  - id: temp_min
+    name: 温度下限
+    type: number
+    db_column: temp_min
+    nullable: true
+    description: 允许的最低温度（摄氏度，含）
+    semantics:
+      meaning: 温度下限
+    ui:
+      widget: input
+      unit_hint: 摄氏度
+
+  - id: temp_max
+    name: 温度上限
+    type: number
+    db_column: temp_max
+    nullable: true
+    description: 允许的最高温度（摄氏度，含）
+    semantics:
+      meaning: 温度上限
+    ui:
+      widget: input
+      unit_hint: 摄氏度
+
+  - id: humidity_max
+    name: 湿度上限
+    type: number
+    db_column: humidity_max
+    nullable: true
+    description: 允许的最大相对湿度（百分比，0-100）
+    constraints:
+      - type: numeric_range
+        gte: 0
+        lte: 100
+    semantics:
+      meaning: 相对湿度上限
+    ui:
+      widget: input
+      unit_hint: "%"
+
+  - id: is_temp_controlled
+    name: 温控区
+    type: boolean
+    db_column: is_temp_controlled
+    required: true
+    default: false
+    description: 是否温控区（需要冷藏 / 冷冻 / 恒温管控）
+    semantics:
+      meaning: 是否温控区
+    ui:
+      widget: switch
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    default: active
+    description: 存储条件状态 active/inactive
+    enum_values:
+      - value: active
+        label: 启用
+        color: success
+        category: active
+        is_initial: true
+      - value: inactive
+        label: 停用
+        color: info
+        category: inactive
+    semantics:
+      meaning: 存储条件启用状态
+      filterable: true
+      filter_type: enum
+      filter_label: 状态
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+transitions:
+  - action: activate
+    from: [inactive]
+    to: active
+  - action: deactivate
+    from: [active]
+    to: inactive
+
+rules:
+  - id: activate_storage_condition
+    name: 启用存储条件
+    type: state_transition
+    action_ref: activate
+    state_field: status
+    from_states: [inactive]
+    to_state: active
+    triggers: [before_update]
+    ui_hints:
+      label: 启用
+      icon: check_circle
+      confirm_message: "确定要启用此存储条件吗？"
+      highlight: true
+
+  - id: deactivate_storage_condition
+    name: 停用存储条件
+    type: state_transition
+    action_ref: deactivate
+    state_field: status
+    from_states: [active]
+    to_state: inactive
+    triggers: [before_update]
+    ui_hints:
+      label: 停用
+      icon: pause_circle
+      confirm_message: "确定要停用此存储条件吗？"
+
+indexes:
+  - fields: [code]
+    unique: true
+    name: idx_storage_condition_code
+  - fields: [status]
+    name: idx_storage_condition_status
+
+relations: []
+
+ui_view_config:
+  showChangeHistory: true
+  list:
+    detail_mode: drawer
+    title: 存储条件
+    description: 温区与湿度条件模板
+    columns:
+      - field: code
+        width: 140
+        sortable: true
+      - field: name
+        width: 200
+      - field: temp_min
+        width: 100
+      - field: temp_max
+        width: 100
+      - field: humidity_max
+        width: 100
+      - field: is_temp_controlled
+        width: 100
+      - field: status
+        width: 100
+        filterable: true
+        filter_type: select
+
+  form:
+    title: 存储条件
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [code, name]
+          - fields: [is_temp_controlled, status]
+      - title: 环境参数
+        columns:
+          - fields: [temp_min, temp_max]
+          - fields: [humidity_max]
+
+  detail:
+    layout: tabs
+    title: "{record.name} 详情"
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields: [code, name, is_temp_controlled, status, temp_min, temp_max, humidity_max]
+
+category_config:
+  create_permission: storage_condition:create
+  update_permission: storage_condition:update
+  delete_permission: storage_condition:delete
+  owner_auto_permission: false
