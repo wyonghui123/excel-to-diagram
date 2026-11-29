@@ -1,0 +1,294 @@
+# 批次 F 平台基座（CAP-24~27）实施规范 — 草案
+
+- 依据：`plan-domain-capability-consolidation-2026-11-29.md` §10 / §10.3 / §11（A~E 已交付：`6358eb3c`、`bc0387bc`）
+- 状态：**草案，未开工**。开工前置 = §0.1 七项产品决策 + §5 迁移号批复
+- 目标：补齐「所有过账类单据都依赖、但当前完全不存在」的四项平台基座：会计事件/分录、期间关账门禁、审批委托与超时升级、单据留言与活动
+- 约束：
+  - 测试唯一入口 `python d:\filework\test.py --file <path>`（禁 pytest，铁律 L1）；批次门禁同前：`test.py --failed`
+  - 四个 CAP 各自独立可上线、独立回滚；上线顺序见 §6
+  - 每个 CAP 只接 1~2 条试点链路，不一次性铺满全库（避免门禁误伤）
+  - 新表全部走 `meta/migrations/vNNN__*.py`（`docs/MIGRATION_GUIDE.md` §1.1：`NNN` 三位、全表唯一）；core 层纯逻辑不读全局配置、不 fail-open（例外逐条标注）
+  - 不修改批次 A~E 已收敛的 core 原语（`batch_runner` / `upsert_children` / `change_event_emitter` / `settlement_summary` / `rule_trace`）
+
+## 0. 纳入 / 不纳入
+
+沿用 `plan-domain-capability-consolidation` §10 判定口径：只收「平台基座」，单业务域完整功能移入 §11（本文件不再重复登记 G1~G7）。
+
+| 判定 | 内容 |
+|---|---|
+| 纳入 | CAP-24 会计事件与分录层；CAP-25 期间关账门禁；CAP-26 审批委托与超时升级；CAP-27 单据留言与活动 |
+| 不纳入 | 总账报表 / 多账簿 / 次级账簿（CAP-24 边界）；期末结转 / 汇兑重估（CAP-25 边界）；通用 BPM 引擎 / 图形化流程设计器（CAP-26 边界）；替代变更订阅 / 邮件网关（CAP-27 边界） |
+| 已被既有能力覆盖、不重复立项 | 多级审批（`approval_policy_steps` 含 `stage_no/step_no/min_amount`）；任务委托（`meta/core/task_delegation.py`）；SLA 与超时（`meta/core/task_sla.py`、`meta/core/task_tick.py`）；变更订阅与通知（`change_event_worker` + `notification_rule_delivery`）；活动时间线读模型（`activity_timeline_service.py`，只读合并 `audit_logs` + `task_events`） |
+
+### 0.1 决策前置（PM 必须逐项确认，未确认不写代码）
+
+| # | 决策点 | 现状证据 | 建议默认（可直接采纳） |
+|---|---|---|---|
+| P1 | 首批「过账类单据」清单 | 金额落在 `customer_invoice` / `vendor_invoice` / `consignment_settlement` / `work_order_cost` 等 schema；无任何 GL 表（`generated_schema.sql` 检索 `journal|gl_account|fiscal` 0 命中） | 首批只 `customer_invoice`（销项）+ `vendor_invoice`（进项）2 类；其余按 P1 清单二期接 |
+| P2 | 业务日期口径 `document_date` vs `posting_date` | 已有 `posting_date`（`customer_invoice.yaml:237`、`vendor_invoice.yaml:261`）与 `period_start/period_end`（`consignment_settlement.yaml:151`），口径未统一 | 有 `posting_date` 用 `posting_date`，否则回落单据日期；关账判定只用业务日期，不用 `created_at` |
+| P3 | 会计科目来源 | 无科目表任何定义 | 内置最小科目表（`posting_rules` + `gl_accounts` 种子），不做外部 CoA 导入 |
+| P4 | 期间粒度与财年起始 | 无期间表；`document_invariants.py:8` 注明「period_closed 属 D7 待定项，本轮不做」 | 期间 = 自然月 `YYYY-MM`，财年 = 自然年；先只支持 `open/closed` 两态 |
+| P5 | 委托是否覆盖金额升级步骤 | `document_approval_service.py` 全文无 delegate/escalation 引用；委托能力在 `task_delegation.py:311 active_delegators_for` | 委托覆盖全部审批步骤（含金额升级），但**不**自动继承被委托人的上级升级链 |
+| P6 | chatter 存储形态 | 无 chatter/feed 表；有只读 `activity_timeline`（`case.yaml:896-902` 声明 `sources:[audit_logs,task_events]`）；有 `annotations` 备注表 | 新增 `activity_log` 表 + 在 `activity_timeline` 增加 `activity_log` 只读源；不改造 `annotations` |
+| P7 | 租户口径 | 全库走 `tenant_id`（`tenant_sql_guard.py:113-138`），`org_id` 为数据权限维度 | 新表统一 `tenant_id NOT NULL DEFAULT ''` + `org_id` 可空；全部读写走 `apply_tenant_scope` |
+
+## 0.2 契约摘要
+
+| ID | 能力 | 新增/改动 | 新表 | 依赖 | 试点链路 |
+|---|---|---|---|---|---|
+| CAP-24 | 会计事件与分录层 | `core/accounting_event.py` + `core/posting_rule.py` + 2 服务接入 | `accounting_events` / `posting_rules` / `journal_entries` / `journal_lines` | P1/P2/P3 | `customer_invoice` 确认开票 |
+| CAP-25 | 期间关账门禁 | `core/fiscal_period.py` + 过账/冲销/结算入口接入 | `period_close_status` | P2/P4 | 客户发票过账 + 供应商发票过账 |
+| CAP-26 | 审批委托与超时升级 | 扩展 `services/document_approval_service.py`（解析审批人叠加委托）+ 审批任务侧升级接线 | 无（复用 `task_delegations`）；升级字段如需新列则 v4xx | P5 | 采购合同审批 |
+| CAP-27 | 单据留言与活动 | `core/activity_log.py` + `activity_timeline_service.py` 新增源 + 1 个 API | `activity_log` | P6/P7 | 销售订单详情页 |
+
+---
+
+## 1. CAP-24 会计事件与分录层
+
+### 1.1 现状（取证 2026-11-29）
+
+- 无 `journal_entry` / `gl_account` / `chart_of_accounts` / `posting_rule` 任何表或服务；`meta/core/` 无会计模块，`generated_schema.sql` 关键词检索 0 命中。
+- 唯一痕迹：`meta/migrations/v252__vendor_invoice_object.py:201` 的 `gl_voucher_no` 仅单号占位，无分录数据。
+- 唯一「过账」入口是库存：`inventory_posting_service.py:89-94 post(entries, ...)` 只写 `inventory_transactions`（`inventory_balances` 仅数量列，`generated_schema.sql:2603-2620`），**不写金额、不写分录**。
+- 文档侧仅有草案：`spec-project-g15-finance-boundary-2026-11-04.md:203-207`（`gl_accounts` / `journal_entries`）。
+
+### 1.2 目标接口
+
+```python
+# core/accounting_event.py
+class AccountingError(ValueError):
+    def __init__(self, message, *, rule='ACCOUNTING_INVALID', details=None): ...
+
+def emit_event(ds, *, source_object, source_id, event_code, event_date,
+               currency, amount, org_id=0, payload=None) -> int
+# 幂等键唯一：f'{source_object}:{source_id}:{event_code}'
+# 重复 emit 返回既有 event id（不新增、不抛错）
+
+def post_event(ds, event_id, *, posting_date=None) -> dict
+# 返回 {'entry_id', 'entry_no', 'total_debit', 'total_credit', 'lines'}
+
+def reverse_entry(ds, entry_id, *, reason, reversed_at=None) -> dict
+# 生成红字 entry，status='reversed'，原 entry 不变；仅允许未关账期间
+```
+
+```python
+# core/posting_rule.py
+def resolve(event_code, dims, *, ds=None, rules=None) -> list[dict]
+# 每项：{'account_code','direction':'debit'|'credit','amount_field','amount','dims'}
+# fail-closed：无匹配规则 → AccountingError('ACCOUNTING_RULE_MISSING')
+# 解析后必须借贷平衡（sum(debit) == sum(credit)），否则 AccountingError('ACCOUNTING_UNBALANCED')
+```
+
+### 1.3 表设计（草案，DDL 细节在迁移脚本内定稿）
+
+| 表 | 关键列 | 约束 |
+|---|---|---|
+| `accounting_events` | `id, source_object, source_id, event_code, event_date, org_id, tenant_id, currency, amount, status(pending/posted/reversed), idempotency_key, payload_json, created_at` | `UNIQUE(idempotency_key)`；只追加，不物理删除 |
+| `posting_rules` | `id, event_code, account_code, direction, amount_field, dim_conditions_json, priority, enabled` | 同 `event_code` 下按 `priority` 取第一条命中 |
+| `journal_entries` | `id, event_id, entry_no, posting_date, period, org_id, tenant_id, currency, total_debit, total_credit, status(posted/reversed), reversal_of_id, created_by, created_at` | `UNIQUE(entry_no)`；`reversal_of_id` 指回原 entry |
+| `journal_lines` | `id, entry_id, line_no, account_code, debit, credit, description, dims_json` | 借贷不得同时非零 |
+
+### 1.4 硬约束
+
+1. 金额一律 `Decimal`，入库转字符串/定点；不新增舍入实现，复用 `core/rounding.py`。
+2. `emit → post → reverse` 三段各自不开事务边界，由调用方包 `ds.transaction()`；`post_event` 内部先校验期间（CAP-25）再写分录，任一失败整体回滚。
+3. `emit_event` 不读全局配置、不联网；`resolve` 允许从 `ds` 读 `posting_rules`，也接受调用方注入 `rules`（单测无 DB）。
+4. 分录只追加：`status` 变化走 `UPDATE status`，禁止 `DELETE journal_lines`。
+5. 幂等：重复 `post_event` 同 `event_id` 返回既有结果；`reverse_entry` 同 `entry_id` 重复调用返回既有红字 entry。
+6. 不在本 CAP 做报表、余额表、多币种折算（外币金额按 P3 只记原币 + 汇率快照字段，折算另立 G6）。
+
+### 1.5 验收
+
+- `test_accounting_event.py`：幂等 emit / 借贷不平衡报错 / 无规则 fail-closed / 红字只追加 / 重复反冲幂等。
+- `test_posting_rule.py`：优先级命中 / 维度条件不命中回落 / `enabled=0` 跳过。
+- 试点链路：客户发票确认后 `accounting_events` 恰 1 条、`journal_lines` 借贷相等；财务字段（`gross_amount` 等）与改造前一致（golden 比对）。
+- 回归：`test_customer_invoice_service.py`、`test_vendor_invoice_service.py`。
+
+---
+
+## 2. CAP-25 会计期间与关账门禁
+
+### 2.1 现状
+
+- 无期间表、无统一门禁；`document_invariants.py:8` 明示本期不做。
+- 仅两处局部约束：`consignment_settlement_service.py` 的 `CONSIGN_PERIOD_CLOSED`（同供应商同期重复结算）；供应商发票测试中的 `VI_PERIOD_CLOSED`。
+- 单据级日期字段已有：`posting_date` / `period_start,period_end` / `effective_period`。
+
+### 2.2 目标接口
+
+```python
+# core/fiscal_period.py
+class PeriodClosed(ValueError):
+    def __init__(self, period, *, org_id=0): ...   # .details = {'period','org_id'}
+
+def assert_open(ds, business_date, *, org_id=0) -> None
+# 期间不存在 → 视为 open（fail-open，须在 docstring 与测试中显式标注）
+# 状态 closed → PeriodClosed；locked → PeriodClosed（文案区分）
+
+def close_period(ds, period, *, org_id=0, actor='') -> dict
+def reopen_period(ds, period, *, org_id=0, actor='', reason='') -> dict
+# 两者均要求 reason 非空；写 period_close_status 审计列
+```
+
+### 2.3 表设计
+
+| 表 | 关键列 | 约束 |
+|---|---|---|
+| `period_close_status` | `id, org_id, period(YYYY-MM), status(open/closed/locked), closed_by, closed_at, reopened_by, reopened_at, reason, tenant_id` | `UNIQUE(org_id, period, tenant_id)` |
+
+### 2.4 接入点（只在写路径入口调用，不在 core 内部重复调用）
+
+1. `journal_entries` 写入前（CAP-24 `post_event` / `reverse_entry`）
+2. 客户发票 / 供应商发票的过账动作（`posting_date`）
+3. 寄售结算确认（`period_end`）
+4. 库存调整的 `effective_period`（若 P1 纳入）
+
+### 2.5 硬约束
+
+1. **不做批量回填**：存量单据不补期间记录；无记录视为 open。
+2. 关账只拦「新增/过账/冲销」，不拦查询与红冲已关账期间的原分录（红冲要求原分录期间 open 或走 `reopen_period`）。
+3. 拒绝异常必须是 `PeriodClosed`（服务层再映射为各自错误码），core 不直接生成 HTTP 码。
+4. `close_period` 前必须校验该期间无 `pending` 状态的 `accounting_events`（有则拒绝，防止漏过账）。
+
+### 2.6 验收
+
+- `test_fiscal_period.py`：未建期间放行 / closed 拒绝 / locked 拒绝 / close 前有 pending 事件拒绝 / reopen 需 reason / 幂等 close。
+- 误伤回归：关账后仅查询、仅草稿保存不受影响；`posting_date` 为空的存量单据不因关账报错。
+- 回归：结算与发票主流程测试各 1 组。
+
+---
+
+## 3. CAP-26 审批委托与超时升级
+
+### 3.1 现状（关键：能力已有，接线缺失）
+
+- `document_approval_service.py` 只是策略解析器：`DocumentApprovalResolver.resolve_requirement:90` / `resolve:96`；全文无 delegate/escalation。
+- 委托已实现：`meta/core/task_delegation.py:311 active_delegators_for(ds, actor, task, ...)`、`is_delegate_for:338`、`create/revoke`；表 `task_delegations`。
+- SLA/超时已有：`task.yaml:109-133`（`timeout_seconds/due_at/sla`）、`core/task_sla.py`、`core/task_tick.py:244-256`（`sla_on_breach` 默认关闭）。
+- 审批实例 = `tasks`（`task.yaml:7`，`status` 含 `waiting_approval`，`doc_ref_type/doc_ref_id` 关联单据）；发起 `approval_task_service.py:40`、决策 `task_decision_api.py:139`、撤回 `approval_flow.py:279`。
+
+### 3.2 改造（两期，互相独立）
+
+**F-1 委托接线（零 DDL，先做）**
+
+- `DocumentApprovalResolver.resolve` 返回的审批人集合，叠加 `active_delegators_for(ds, actor, task)`；解析顺序：显式指定 > 角色/策略 > 委托链（只展开一层，不递归）。
+- 委托存在但被委托人已离职/停用 → 回落到原审批人并写 WARNING（不 fail-open 到无人审批）。
+- 审批决策权限校验（`task_decision_api` 侧）同步接受「被委托人」，依据 `is_delegate_for`。
+
+**F-2 超时升级（需小迁移）**
+
+- 策略步骤扩展：`escalate_after_hours`、`escalate_to`（角色或指定人）；字段落在 `approval_policies`/`approval_policy_steps`，如现有 JSON 条件列可承载则**不加列**。
+- 升级触发复用 `task_tick`：到 `due_at + escalate_after_hours` 仍 `waiting_approval` → 写 `task_events`（`event_type='escalated'`）+ 改派；`sla_on_breach` 默认仍关闭，升级单独开关 `approval.escalation_enabled`（默认关闭）。
+- 升级不改变金额/步骤编号，只追加「当前处理人」与事件。
+
+### 3.3 硬约束
+
+1. 不新建审批表、不改 `tasks` 主键语义；委托数据只读 `task_delegations`。
+2. 委托/升级都必须写 `task_events`（可追溯），不静默改派。
+3. 撤回/驳回路径不受委托影响（仍只有发起人可撤回）。
+4. 未配置升级字段 = 行为与现状完全一致（向后兼容）。
+
+### 3.4 验收
+
+- `test_document_approval_delegation.py`：有委托 → 被委托人可见可批 / 委托过期 → 原审批人 / 离职 → 回落 + WARNING / 撤回权限不变。
+- `test_approval_escalation.py`：未开启 → 无变化 / 开启且超时 → 生成 `escalated` 事件且处理人变更 / 已审批不升级。
+- 回归：`test_document_approval.py`、采购合同 / 销售合同 / 报价守卫测试。
+
+---
+
+## 4. CAP-27 单据留言与活动
+
+### 4.1 现状
+
+- 无 chatter / feed / comments 表；已有 `audit_logs`、`change_events`、`task_events`、`annotations`（备注）。
+- 已有只读活动时间线：`meta/services/activity_timeline_service.py`（`DEFAULT_SOURCES=('audit_logs','task_events')`，`find_timeline_config` 读对象 YAML `detail.tabs[type=activity_timeline]`）；`case.yaml:896-902` 是唯一已挂载对象；前端 `DetailPage.vue:1138-1147` + `ActivityTimeline.vue`。
+- 通知链路已具备：`ChangeEventEmitter.emit` → `ChangeNotificationService.publish_event`（`change_event_emitter.py:5,33`；`change_notification_service.py:109,511`）。
+
+### 4.2 目标接口
+
+```python
+# core/activity_log.py
+class ActivityError(ValueError): ...
+
+def add_note(ds, *, object_type, object_id, body, author_id,
+             mentions=None, org_id=0) -> dict
+def add_activity(ds, *, object_type, object_id, subject, due_at,
+                 assignee_id, author_id, org_id=0) -> dict
+def complete_activity(ds, activity_id, *, actor) -> dict
+def list_by_object(ds, *, object_type, object_id, kinds=None,
+                   limit=200, before_id=None) -> list[dict]
+```
+
+### 4.3 表设计
+
+| 表 | 关键列 | 约束 |
+|---|---|---|
+| `activity_log` | `id, object_type, object_id, kind(note/activity/system), subject, body, author_id, assignee_id, mentions_json, due_at, done_at, org_id, tenant_id, created_at, updated_at` | 索引 `(object_type, object_id, id)`；`kind='activity'` 要求 `assignee_id` 非空；只软删（`done_at` 不表示删除） |
+
+### 4.4 接入与约束
+
+1. `activity_timeline_service` 增加 `activity_log` 源（同一 `sources` 配置即可启用；未声明不生效）。
+2. `@提及` → 复用既有通知：生成一条 `change_event`（`event_type='mentioned'`）交给通知 worker，不新建通知表、不接邮件网关。
+3. 活动到期 → 复用 `task_tick` 扫描 `activity_log`（`kind='activity' AND done_at IS NULL AND due_at <= now`）写提醒事件；开关默认关闭。
+4. 权限：可见性沿用对象级数据权限（`org_id` + `apply_tenant_scope`）；不在本 CAP 做字段级留言可见性。
+5. 首批只挂 1 个对象（销售订单），验证 UI 与权限后再按对象 YAML 逐个加 `sources`。
+
+### 4.5 验收
+
+- `test_activity_log.py`：留言 / 活动必填校验 / 完成幂等 / 列表分页与按 kind 过滤 / 租户隔离。
+- `test_activity_timeline_service.py` 增补：`sources` 含 `activity_log` 时与 `audit_logs`、`task_events` 合并排序正确；未声明对象行为不变。
+- 前端联调 1 个对象：详情页可留言、活动可完成、时间线按时间倒序。
+
+---
+
+## 5. 迁移号申请
+
+`meta/migrations` 当前最大 `v407__supplier_uninvoiced_ledger_menu.py`；**v408+ 未被占用**（已确认无同名文件）。工作区另有其他会话在途的旧号文件（v388/v389/v391~v394），与本批次无关，禁止改动。
+
+| 迁移号 | 用途 | 关联 CAP | 说明 |
+|---|---|---|---|
+| `v408` | `accounting_events` + `posting_rules` + `journal_entries` + `journal_lines` | CAP-24 | 纯建表 + 种子规则；幂等 `IF NOT EXISTS` |
+| `v409` | `period_close_status` | CAP-25 | 建表 + 唯一索引 |
+| `v410` | `activity_log` | CAP-27 | 建表 + `(object_type, object_id, id)` 索引 |
+| `v411`（条件） | 审批升级字段 | CAP-26 F-2 | 仅当现有策略表无 JSON 承载列时才申请 |
+
+**批复规则**：开工前由 PM 在本文档 §5 表格「批复」列签字；若 408~410 被其他会话占用，按递增顺延并在 §5 留痕（不得复用旧号）。
+
+回滚：每个迁移附 `down` 或在 `docs/specs/` 记录下线 DDL；CAP-24/25 数据保留（停用开关 `accounting.enabled=false`、`fiscal_period.enabled=false`），删表只在 PM 明确授权后执行。
+
+## 6. 实施顺序与门禁
+
+| 顺序 | 单元 | 理由 | 单元门禁 |
+|---|---|---|---|
+| 1 | U-F1 CAP-26 F-1 委托接线 | 零 DDL、风险最低、独立价值（审批到达率） | `test.py --file` 新测试 + 审批回归 |
+| 2 | U-F2 CAP-27 留言与活动 | 独立于财务，可并行前端 | 新测试 + 时间线回归 |
+| 3 | U-F3 CAP-25 期间门禁 | 依赖 P2/P4，是 CAP-24 的前置 | 新测试 + 发票/结算回归 |
+| 4 | U-F4 CAP-24 事件与分录 | 最重，依赖 P1/P3 + CAP-25 | 新测试 + golden 比对 + 发票回归 |
+| 5 | U-F5 CAP-26 F-2 超时升级 | 依赖 U-F1 与策略表结论 | 新测试 + 审批回归 |
+
+批次门禁（沿用 consolidation §14.2）：每个单元提交后跑 `test.py --failed`；本批次结束再跑一次，要求串行全绿。回滚以 CAP 为单位，互不牵连。
+
+## 7. 风险与未决
+
+| 风险 | 影响 | 缓解 |
+|---|---|---|
+| P1 清单不全导致关账误伤 | 业务单据无法保存 | 无期间记录视为 open；先只接 2 类试点；灰度开关 |
+| 分录规则遗漏导致 fail-closed 抛错 | 开票失败 | 试点期 `accounting.enabled=false` 默认关闭；规则种子先覆盖试点单据全部金额字段 |
+| 委托链递归/循环 | 审批人解析死循环 | 只展开一层；显式去重；测试覆盖「A 委托 B、B 委托 A」 |
+| chatter 数据膨胀 | 表增长快 | 列表 `limit` + `before_id` 游标；不做全文检索；归档策略另立 |
+| 期间重开权限过大 | 财务合规风险 | `reopen_period` 要求 reason + 审计列；后续接入角色权限 |
+
+未决：P1~P7 未确认前不开工；CAP-24 是否需要 `entry_no` 取号规则（走 `DocumentNumberService`）待 P3 一并确认。
+
+## 8. 参考证据（取证 2026-11-29，行号随改动可能漂移）
+
+- 无 GL：`meta/schemas/generated_schema.sql` 检索 `journal|posting_rule|fiscal|period_close|gl_account` 0 命中；`meta/migrations/v252__vendor_invoice_object.py:201` 仅 `gl_voucher_no` 占位
+- 库存过账只写数量：`meta/services/inventory_posting_service.py:89-94`、`:654-662`；`generated_schema.sql:2603-2620`
+- 关账待定：`meta/services/document_invariants.py:8`；局部拒绝 `consignment_settlement_service.py:39,250`
+- 审批解析器：`meta/services/document_approval_service.py:80,90,96`；多级步骤 `:276-282`
+- 委托：`meta/core/task_delegation.py:311,338`；SLA `meta/core/task_sla.py`；升级扫尾 `meta/core/task_tick.py:244-256`
+- 审批实例：`meta/schemas/task.yaml:7,47-53,196-210`；发起 `approval_task_service.py:40`；决策 `task_decision_api.py:139`；撤回 `meta/core/approval_flow.py:279`
+- 时间线：`meta/services/activity_timeline_service.py:2-27`；`meta/schemas/case.yaml:896-902`；前端 `DetailPage.vue:1138-1147`
+- 通知链路：`meta/core/change_event_emitter.py:5,33`；`change_notification_service.py:109,511`
+- 租户：`meta/core/tenant_sql_guard.py:113-138`
+- 迁移命名：`docs/MIGRATION_GUIDE.md:57-68`；最新迁移 `v407__supplier_uninvoiced_ledger_menu.py`

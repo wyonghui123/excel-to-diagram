@@ -443,6 +443,8 @@ WITHDRAW_HANDLERS: dict[str, Callable]  # 未注册 → ApprovalWithdrawUnsuppor
 
 实施前提：CAP-24/25 必须先有「哪些单据算过账类」的清单与业务日期口径（`document_date` vs `posting_date`），否则关账门禁会误伤。该清单属产品决策，故整体归入批次 F，与 A~E 解耦。
 
+> 批次 F 已另立规范：`spec-batch-f-platform-foundation-2026-11-29.md`（草案，待 P1~P7 决策与迁移号批复）。
+
 ---
 
 ## 11. 业务域缺口（不入本规范，建议另立 spec）
