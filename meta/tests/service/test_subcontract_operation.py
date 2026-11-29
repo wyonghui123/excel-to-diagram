@@ -171,7 +171,8 @@ def test_receive_scrap_posts_scrap_entry():
         scrap = _tx_by_code(ds, 'SCRAP_AT_SUPPLIER')
         assert len(scrap) == 1
         assert scrap[0]['qty'] == pytest.approx(2)
-        assert _component(ds)['qty_consumed'] == pytest.approx(6)
+        # spec §21.5：qty_consumed = CONSUME + SCRAP_AT_SUPPLIER 的有符号净额
+        assert _component(ds)['qty_consumed'] == pytest.approx(8)
     finally:
         conn.close()
 

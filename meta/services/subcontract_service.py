@@ -15,9 +15,9 @@
        退料: ISSUE_TO_SHIP(out @供应商库位 supplier_custody)
            + RETURN_FROM_SUBCONTRACTOR(in @本厂 owned)
      耗用 / 报废是保管段内的净出库，单条 out 分录即可，语义与 spec 一致。
-  ② §14.4 要求 qty_* 投影只经 apply_projection 写；当前
-     meta/core/status_projection.py 只支持字符串状态投影，无法写数量。
-     故数量投影由本服务在事务内回填，且一律以事实表聚合结果为准（SS11）。
+  ② §21 数量投影：qty_subcontracted / qty_sent / qty_consumed / qty_returned
+     由 `meta/core/aggregate_projection` 按事实流聚合后整列覆盖写（幂等）；
+     `_add_projection` 仅保留给 qty_issued（发料行无组件键，无事实流可聚合）。
   ③ 幂等键严格使用 uq_inv_tx_source_line (tenant, source_event_key,
      source_line_id)。同一条单据行拆成两条分录时，第二条事件键追加
      ':custody' 后缀，避免撞唯一键；冲销逐条使用 'reversal:<原键>'。
@@ -28,6 +28,8 @@ import logging
 from datetime import date, datetime
 from typing import Any, Dict, Iterable, List, Optional
 
+from meta.core.aggregate_projection import apply as apply_projection
+from meta.core.aggregate_projection import register as register_projection
 from meta.core.asset_rule_params import (
     PARAM_OVER_ISSUE_APPROVAL_REQUIRED,
     PARAM_OVER_ISSUE_TOLERANCE_PCT,
@@ -102,6 +104,94 @@ def _int(value: Any, default: int = 0) -> int:
         return int(value)
     except (TypeError, ValueError):
         return default
+
+
+# ---------------------------------------------------------------------------
+# 事实流（spec §21.5）：只读事实表，返回 {父 id: {列: 净额}}
+# ---------------------------------------------------------------------------
+def operation_qty_stream(ds, parent_ids: Iterable[Any]
+                         ) -> Dict[Any, Dict[str, float]]:
+    """工序数量流：开放 PO 行数量（qty_subcontracted）+ 发料净额（qty_sent）。"""
+    ids = [int(value) for value in parent_ids]
+    if not ids:
+        return {}
+    marks = ','.join('?' * len(ids))
+    result = {pid: {'qty_subcontracted': 0.0, 'qty_sent': 0.0}
+              for pid in ids}
+    rows = ds.query(
+        'SELECT work_order_operation_id AS pid, COALESCE(SUM(qty), 0) AS qty '
+        'FROM purchase_order_lines '
+        'WHERE status <> ? AND work_order_operation_id IN (%s) '
+        'GROUP BY work_order_operation_id' % marks,
+        ['cancelled'] + ids)
+    for row in rows:
+        pid = int(row['pid'])
+        if pid in result:
+            result[pid]['qty_subcontracted'] = _qty(row.get('qty'))
+    rows = ds.query(
+        'SELECT il.work_order_operation_id AS pid, '
+        'COALESCE(SUM(CASE WHEN t.direction = ? THEN t.qty '
+        'ELSE -t.qty END), 0) AS qty '
+        'FROM inventory_transactions t '
+        'JOIN inventory_issue_lines il ON il.id = t.source_line_id '
+        'LEFT JOIN inventory_transactions o '
+        'ON o.id = t.reversal_of_transaction_id '
+        'JOIN inventory_transaction_types ty '
+        'ON ty.id = COALESCE(o.transaction_type_id, t.transaction_type_id) '
+        'WHERE il.work_order_operation_id IN (%s) AND ty.code = ? '
+        'GROUP BY il.work_order_operation_id' % marks,
+        ['out'] + ids + [TXN_ISSUE])
+    for row in rows:
+        pid = int(row['pid'])
+        if pid in result:
+            result[pid]['qty_sent'] = _qty(row.get('qty'))
+    return result
+
+
+def component_qty_stream(ds, parent_ids: Iterable[Any]
+                         ) -> Dict[Any, Dict[str, float]]:
+    """组件数量流：倒冲耗用（含报废）与退料，均取供应商保管段的有符号净额。"""
+    ids = [int(value) for value in parent_ids]
+    if not ids:
+        return {}
+    marks = ','.join('?' * len(ids))
+    result = {pid: {'qty_consumed': 0.0, 'qty_returned': 0.0}
+              for pid in ids}
+    rows = ds.query(
+        'SELECT t.source_line_id AS pid, '
+        'COALESCE(SUM(CASE WHEN t.direction = ? THEN t.qty '
+        'ELSE -t.qty END), 0) AS qty '
+        'FROM inventory_transactions t '
+        'LEFT JOIN inventory_transactions o '
+        'ON o.id = t.reversal_of_transaction_id '
+        'JOIN inventory_transaction_types ty '
+        'ON ty.id = COALESCE(o.transaction_type_id, t.transaction_type_id) '
+        'WHERE t.source_line_id IN (%s) AND t.stock_segment_type = ? '
+        'AND ty.code IN (?, ?) '
+        'GROUP BY t.source_line_id' % marks,
+        ['out'] + ids + [SEGMENT_SUPPLIER_CUSTODY, TXN_CONSUME, TXN_SCRAP])
+    for row in rows:
+        pid = int(row['pid'])
+        if pid in result:
+            result[pid]['qty_consumed'] = _qty(row.get('qty'))
+    rows = ds.query(
+        'SELECT t.source_line_id AS pid, '
+        'COALESCE(SUM(CASE WHEN t.direction = ? THEN t.qty '
+        'ELSE -t.qty END), 0) AS qty '
+        'FROM inventory_transactions t '
+        'LEFT JOIN inventory_transactions o '
+        'ON o.id = t.reversal_of_transaction_id '
+        'JOIN inventory_transaction_types ty '
+        'ON ty.id = COALESCE(o.transaction_type_id, t.transaction_type_id) '
+        'WHERE t.source_line_id IN (%s) AND t.stock_segment_type = ? '
+        'AND ty.code = ? '
+        'GROUP BY t.source_line_id' % marks,
+        ['out'] + ids + [SEGMENT_SUPPLIER_CUSTODY, TXN_TRANSFER_OUT])
+    for row in rows:
+        pid = int(row['pid'])
+        if pid in result:
+            result[pid]['qty_returned'] = _qty(row.get('qty'))
+    return result
 
 
 class SubcontractError(ValueError):
@@ -466,6 +556,7 @@ class SubcontractService:
                 for component in components:
                     qty_per = _qty(component.get('qty_per'))
                     consume_qty = round(qty_per * qty_good, 6)
+                    posted = False
                     if consume_qty > 0:
                         self._post_custody_out(
                             component.get('component_item_id'),
@@ -474,9 +565,7 @@ class SubcontractService:
                             '%s:%s' % (EVENT_CONSUME, delivery_line_id),
                             'work_order_operation', operation_id,
                             actual_date, remark, created_by)
-                        self._add_projection('work_order_components',
-                                             component['id'],
-                                             'qty_consumed', consume_qty)
+                        posted = True
                         consumed.append({'component_id': component['id'],
                                          'qty': consume_qty})
                     scrap_qty = 0.0
@@ -491,6 +580,10 @@ class SubcontractService:
                             '%s:%s' % (EVENT_SCRAP, delivery_line_id),
                             'work_order_operation', operation_id,
                             actual_date, remark, created_by)
+                        posted = True
+                    if posted:
+                        self._apply_qty_projection(
+                            'subcontract_component_qty', [component['id']])
                 transactions.extend(
                     self._recent_transactions(
                         ('%s:%s' % (EVENT_CONSUME, delivery_line_id),
@@ -599,8 +692,8 @@ class SubcontractService:
                     [plant_entry], dict(source, source_event_key=event_key))
                 transactions.extend(posted_out.get('transactions') or [])
                 transactions.extend(posted_in.get('transactions') or [])
-                self._add_projection('work_order_components',
-                                     component['id'], 'qty_returned', quantity)
+                self._apply_qty_projection(
+                    'subcontract_component_qty', [component['id']])
                 results.append({'component_id': component['id'],
                                 'qty': quantity, 'event_key': event_key})
         return {'lines': results, 'transactions': transactions}
@@ -1806,10 +1899,9 @@ class SubcontractService:
 
     def _add_projection(self, table: str, pk: Any, field: str,
                         delta: float) -> None:
-        """数量投影增量写入口（§14 第 4 条）——**唯一允许写 `qty_*` 的增量方法**。
+        """`qty_issued` 增量写入口（§21 不覆盖该列：发料行无组件键，无事实流）。
 
-        只做增量、以事实为准：调用方必须在同一事务内已过账对应事实分录；
-        可全量重算的场景优先走 `_recalc_operation` / `_refresh_projections_after_reversal`。
+        其余 `qty_*` 一律走 `_apply_qty_projection` 的事实流覆盖写。
         """
         row = self.ds.find_by_id(table, pk)
         if not row:
@@ -1817,17 +1909,16 @@ class SubcontractService:
         current = _qty(row.get(field))
         self.ds.update(table, pk, {field: round(current + delta, 6)})
 
+    def _apply_qty_projection(self, name: str, parent_ids: List[Any]) -> None:
+        """数量投影覆盖写；失败仅告警，不阻断已落账事实（§21 验收 4）。"""
+        try:
+            apply_projection(self.ds, name, parent_ids)
+        except Exception as error:  # noqa: BLE001 - 派生列失败不阻断过账
+            logger.warning('数量投影 %s 失败（已忽略）: %s', name, error)
+
     def _recalc_operation(self, operation_id: Any) -> None:
-        """qty_subcontracted / qty_sent 以事实表聚合结果回写。"""
-        rows = self.ds.query(
-            'SELECT COALESCE(SUM(qty), 0) AS qty FROM purchase_order_lines '
-            'WHERE work_order_operation_id = ? AND status <> ?',
-            [operation_id, 'cancelled'])
-        contracted = _qty(rows[0].get('qty')) if rows else 0.0
-        sent = self._net_issued_qty(operation_id)
-        self.ds.update('work_order_operations', operation_id,
-                       {'qty_subcontracted': round(contracted, 6),
-                        'qty_sent': round(sent, 6)})
+        """qty_subcontracted / qty_sent 按事实流覆盖写（§21）。"""
+        self._apply_qty_projection('subcontract_operation_qty', [operation_id])
 
     # ------------------------------------------------------------------
     # 冲销辅助
@@ -1918,37 +2009,29 @@ class SubcontractService:
 
     def _refresh_projections_after_reversal(self, targets: List[Dict[str, Any]]
                                             ) -> None:
+        """冲销后按事实流重算受影响的数量投影（§21 覆盖写，含耗用与退料）。"""
         component_ids = set()
         operation_ids = set()
         for tx in targets:
-            doc_type = tx.get('source_doc_type')
             source_line_id = tx.get('source_line_id')
-            if doc_type == 'inventory_issue' and source_line_id:
+            if _blank(source_line_id):
+                continue
+            key = str(tx.get('source_event_key') or '')
+            if tx.get('source_doc_type') == 'inventory_issue':
                 rows = self.ds.query(
                     'SELECT work_order_operation_id FROM inventory_issue_lines '
                     'WHERE id = ?', [source_line_id])
                 if rows and rows[0].get('work_order_operation_id'):
                     operation_ids.add(rows[0]['work_order_operation_id'])
-            key = str(tx.get('source_event_key') or '')
-            if key.startswith(EVENT_CONSUME + ':') and source_line_id:
+            if key.startswith(EVENT_CONSUME + ':') or \
+                    key.startswith(EVENT_SCRAP + ':') or \
+                    key.startswith(EVENT_RETURN + ':'):
                 component_ids.add(source_line_id)
         for operation_id in operation_ids:
             self._recalc_operation(operation_id)
-        for component_id in component_ids:
-            rows = self.ds.query(
-                'SELECT COALESCE(SUM(CASE WHEN t.direction = ? THEN t.qty '
-                'ELSE -t.qty END), 0) AS qty '
-                'FROM inventory_transactions t '
-                'LEFT JOIN inventory_transactions o '
-                'ON o.id = t.reversal_of_transaction_id '
-                'JOIN inventory_transaction_types ty '
-                'ON ty.id = COALESCE(o.transaction_type_id, t.transaction_type_id) '
-                'WHERE t.source_line_id = ? AND ty.code IN (?, ?)',
-                ['out', component_id, TXN_CONSUME, TXN_SCRAP])
-            # 投影以事实净额回写：累计消耗 = Σ(消耗/报废腿含红冲的有符号数量)
-            net = _qty(rows[0].get('qty')) if rows else 0.0
-            self.ds.update('work_order_components', component_id,
-                           {'qty_consumed': round(net, 6)})
+        if component_ids:
+            self._apply_qty_projection('subcontract_component_qty',
+                                       sorted(component_ids))
 
     def _recent_transactions(self, event_keys: Iterable[str]
                              ) -> List[Dict[str, Any]]:
@@ -1960,3 +2043,23 @@ class SubcontractService:
             'SELECT * FROM inventory_transactions '
             'WHERE source_event_key IN (%s) AND (reversal_of_transaction_id IS NULL '
             'OR reversal_of_transaction_id = 0) ORDER BY id' % placeholders, keys)
+
+
+# ---------------------------------------------------------------------------
+# 数量投影注册（spec §21）：stream 在注册时解析，路径失败即 fail-closed
+# ---------------------------------------------------------------------------
+register_projection('subcontract_operation_qty', {
+    'table': 'work_order_operations',
+    'pk': 'id',
+    'columns': ['qty_subcontracted', 'qty_sent'],
+    'stream': 'meta.services.subcontract_service.operation_qty_stream',
+    'updated_at': 'updated_at',
+})
+
+register_projection('subcontract_component_qty', {
+    'table': 'work_order_components',
+    'pk': 'id',
+    'columns': ['qty_consumed', 'qty_returned'],
+    'stream': 'meta.services.subcontract_service.component_qty_stream',
+    'updated_at': 'updated_at',
+})
