@@ -20,6 +20,16 @@
    新模块要改这两个父状态，必须改走
    ``apply_projection(...)`` / ``reduce_statuses(...)``，不得手写 ``UPDATE ... status``。
 
+3. ``test_sequence_state_written_only_by_engine``
+   —— ``_sequences`` 取号状态表只允许取号引擎直写；服务层必须走
+   ``NumberSequenceEngine.allocate(...)`` / ``allocate_in_transaction(...)``
+   或 ``inventory_document_sequence.next_document_no``
+   （避免漏租户前缀 / 并发自增口径漂移）。
+
+4. ``test_no_new_number_token_regex``
+   —— 不允许在服务层自建 ``{DATE:}`` / ``{SEQ:}`` 正则解析；
+   令牌词法与日期格式的唯一实现在 ``number_sequence_engine``。
+
 维护
 ----
 - 减少裸写后无需改基线（只校验“不超过”）。
@@ -41,6 +51,21 @@ _SERVICES_DIR = os.path.join(
     os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
     'services',
 )
+_CORE_DIR = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
+    'core',
+)
+
+# 取号状态表 _sequences 的唯一写入口（引擎 / 模板引擎）
+_SEQUENCE_WRITE_ALLOW = {
+    'key_template_engine.py',
+    'number_sequence_engine.py',
+}
+# 取号令牌（{DATE:} / {SEQ:}）解析的唯一实现（引擎层）
+_SEQUENCE_TOKEN_ALLOW = {
+    'key_template_engine.py',
+    'number_sequence_engine.py',
+}
 
 # 存量裸写基线：{文件名: 允许的最大 .execute 字面量写次数}
 # 生成方式见模块说明；数值为引入守卫时的现状快照（2026-11-27）。
@@ -198,6 +223,45 @@ def _writes_parent_status(tree):
     return False
 
 
+def _production_files():
+    """meta/core + meta/services 的生产代码（不含 tests）。"""
+    for directory in (_CORE_DIR, _SERVICES_DIR):
+        for name in sorted(os.listdir(directory)):
+            if name.endswith('.py'):
+                yield name, os.path.join(directory, name)
+
+
+def _writes_sequence_state(tree):
+    """``.execute`` 调用同时出现 _sequences 表与写关键字。"""
+    for node in ast.walk(tree):
+        if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                and node.func.attr == 'execute' and node.args):
+            continue
+        try:
+            text = ast.unparse(node)
+        except Exception:  # noqa: BLE001 - 无法反解析按未命中处理
+            continue
+        if ('_sequences' in text or '_SEQUENCES_TABLE' in text) \
+                and _WRITE_RE.search(text):
+            return True
+    return False
+
+
+def _defines_number_token_regex(tree):
+    """是否自建 ``{DATE:}`` / ``{SEQ:}`` 正则（应由引擎统一解析）。"""
+    for node in ast.walk(tree):
+        if not (isinstance(node, ast.Assign) and isinstance(node.value, ast.Call)):
+            continue
+        func = node.value.func
+        fname = getattr(func, 'attr', None) or getattr(func, 'id', None)
+        if fname != 'compile' or not node.value.args:
+            continue
+        pattern = _literal_sql(node.value.args[0])
+        if pattern and ('{DATE:' in pattern or '{SEQ:' in pattern):
+            return True
+    return False
+
+
 def test_no_new_raw_execute_write():
     """不允许新增裸 ``.execute`` 字面量写；存量不得超过基线。"""
     offenders = {}
@@ -233,4 +297,40 @@ def test_parent_status_written_only_in_allowlist():
         '检测到绕过投影框架直接写 work_order_operations.status / '
         'batches.quality_status，请改用 apply_projection(...) / '
         'reduce_statuses(...)。违规文件：%s' % ', '.join(sorted(offenders))
+    )
+
+
+def test_sequence_state_written_only_by_engine():
+    """``_sequences`` 只能由取号引擎直写，服务层须走取号 API。"""
+    offenders = []
+    for name, path in _production_files():
+        if name in _SEQUENCE_WRITE_ALLOW:
+            continue
+        tree = _tree(path, path)
+        if tree is None:
+            continue
+        if _writes_sequence_state(tree):
+            offenders.append(name)
+    assert not offenders, (
+        '检测到绕过取号引擎直写 _sequences（会漏租户前缀 / 并发自增口径），'
+        '请改用 NumberSequenceEngine.allocate(...) / allocate_in_transaction(...)。'
+        '违规文件：%s' % ', '.join(sorted(offenders))
+    )
+
+
+def test_no_new_number_token_regex():
+    """服务层不得自建 ``{DATE:}`` / ``{SEQ:}`` 正则解析。"""
+    offenders = []
+    for name, path in _production_files():
+        if name in _SEQUENCE_TOKEN_ALLOW:
+            continue
+        tree = _tree(path, path)
+        if tree is None:
+            continue
+        if _defines_number_token_regex(tree):
+            offenders.append(name)
+    assert not offenders, (
+        '检测到自建取号令牌解析（{DATE:} / {SEQ:}），请委托 '
+        'NumberSequenceEngine 或 inventory_document_sequence.next_document_no。'
+        '违规文件：%s' % ', '.join(sorted(offenders))
     )

@@ -17,19 +17,19 @@
 """
 
 import logging
-import re
 from datetime import date, datetime
 from typing import Any, Dict, Iterable, List, Optional
 
 from meta.services import project_task_guard
 from meta.services.inventory_aging_service import InventoryAgingService
+from meta.services.inventory_document_sequence import next_document_no
 from meta.services.inventory_guard_service import (
     INV_COUNT_BLOCKED, INV_POSTING_DISABLED, InventoryError,
     InventoryGuardService,
 )
 from meta.services.stock_segment_service import (
-    DEFAULT_SEGMENT, SEGMENT_COLUMNS, SEGMENT_OWNED, SEGMENT_PROJECT_TASK,
-    StockSegmentService,
+    BALANCE_SEGMENT_COLUMNS, DEFAULT_SEGMENT, SEGMENT_OWNED,
+    SEGMENT_PROJECT_TASK, StockSegmentService,
 )
 
 logger = logging.getLogger(__name__)
@@ -38,19 +38,8 @@ TYPES_TABLE = 'inventory_transaction_types'
 TX_TABLE = 'inventory_transactions'
 BAL_TABLE = 'inventory_balances'
 SEQUENCE_CODE = 'INV'
-SEQUENCE_TABLE = '_sequences'
 
 TYPE_REVERSAL = 'REVERSAL'
-
-_DATE_FMT = {
-    'yyyy': '%Y',
-    'yy': '%y',
-    'yyyymm': '%Y%m',
-    'yyyymmdd': '%Y%m%d',
-    'mm': '%m',
-}
-_DATE_TOKEN_RE = re.compile(r'\{DATE:([a-z]+)\}')
-_SEQ_TOKEN_RE = re.compile(r'\{SEQ:(\d+)\}')
 
 
 def _blank(value: Any) -> bool:
@@ -75,23 +64,15 @@ def _day(value: Any) -> str:
     return str(value)[:10]
 
 
-def _as_date(value: Any) -> date:
-    text = _day(value)
-    try:
-        return datetime.strptime(text, '%Y-%m-%d').date()
-    except ValueError:
-        return date.today()
-
-
 def _segment_clause(segment: Optional[Dict[str, Any]] = None):
-    """段过滤 SQL 片段与参数（默认 owned + 0 哨兵）。"""
+    """段过滤 SQL 片段与参数（默认 owned + 0 哨兵，含保管方）。"""
     seg = dict(DEFAULT_SEGMENT)
-    for col in SEGMENT_COLUMNS:
+    for col in BALANCE_SEGMENT_COLUMNS:
         if segment and segment.get(col) not in (None, ''):
             seg[col] = segment.get(col)
-    sql = ' AND ' + ' AND '.join('%s = ?' % col for col in SEGMENT_COLUMNS)
+    sql = ' AND ' + ' AND '.join('%s = ?' % col for col in BALANCE_SEGMENT_COLUMNS)
     params: List[Any] = [seg['stock_segment_type']]
-    params.extend(int(seg[col] or 0) for col in SEGMENT_COLUMNS[1:])
+    params.extend(int(seg[col] or 0) for col in BALANCE_SEGMENT_COLUMNS[1:])
     return sql, params
 
 
@@ -310,6 +291,7 @@ class InventoryPostingService:
                 'project_task_id': int(original.get('project_task_id') or 0),
                 'sales_order_line_id': int(original.get('sales_order_line_id') or 0),
                 'owner_party_id': int(original.get('owner_party_id') or 0),
+                'custodian_party_id': int(original.get('custodian_party_id') or 0),
                 'source_line_id': original.get('source_line_id'),
                 'source_event_key': source_event_key,
                 'transfer_group_id': original.get('transfer_group_id'),
@@ -429,7 +411,7 @@ class InventoryPostingService:
             'SELECT org_id, location_id, item_id, '
             '       COALESCE(batch_id, 0) AS batch_id, stock_status, '
             '       stock_segment_type, project_id, project_task_id, '
-            '       sales_order_line_id, owner_party_id, '
+            '       sales_order_line_id, owner_party_id, custodian_party_id, '
             "       SUM(CASE WHEN direction = 'in' THEN base_qty "
             '               ELSE -base_qty END) AS qty '
             'FROM %s ' % TX_TABLE
@@ -440,20 +422,21 @@ class InventoryPostingService:
             params.append(org_id)
         sql += ('GROUP BY org_id, location_id, item_id, COALESCE(batch_id, 0), '
                 'stock_status, stock_segment_type, project_id, project_task_id, '
-                'sales_order_line_id, owner_party_id')
+                'sales_order_line_id, owner_party_id, custodian_party_id')
         totals: Dict[tuple, float] = {}
         for row in self.ds.query(sql, params):
             key = tuple(row[col] for col in (
                 'org_id', 'location_id', 'item_id', 'batch_id', 'stock_status',
                 'stock_segment_type', 'project_id', 'project_task_id',
-                'sales_order_line_id', 'owner_party_id'))
+                'sales_order_line_id', 'owner_party_id', 'custodian_party_id'))
             totals[key] = float(row.get('qty') or 0)
         return totals
 
     def _current_totals(self, org_id: Any = None) -> Dict[tuple, float]:
         sql = ('SELECT org_id, location_id, item_id, batch_id, stock_status, '
                'stock_segment_type, project_id, project_task_id, '
-               'sales_order_line_id, owner_party_id, qty_on_hand FROM %s'
+               'sales_order_line_id, owner_party_id, custodian_party_id, '
+               'qty_on_hand FROM %s'
                % BAL_TABLE)
         params: List[Any] = []
         if org_id is not None:
@@ -467,7 +450,8 @@ class InventoryPostingService:
                    int(row.get('project_id') or 0),
                    int(row.get('project_task_id') or 0),
                    int(row.get('sales_order_line_id') or 0),
-                   int(row.get('owner_party_id') or 0))
+                   int(row.get('owner_party_id') or 0),
+                   int(row.get('custodian_party_id') or 0))
             totals[key] = float(row.get('qty_on_hand') or 0)
         return totals
 
@@ -480,7 +464,8 @@ class InventoryPostingService:
         rows: List[Dict[str, Any]] = []
         for key in sorted(keys, key=lambda item: tuple(str(x) for x in item)):
             (org, location, item, batch, status, seg_type,
-             project_id, project_task_id, so_line_id, owner_id) = key
+             project_id, project_task_id, so_line_id, owner_id,
+             custodian_id) = key
             account_qty = computed.get(key, 0.0)
             balance_qty = current.get(key, 0.0)
             diff = account_qty - balance_qty
@@ -494,6 +479,7 @@ class InventoryPostingService:
                 'project_task_id': project_task_id,
                 'sales_order_line_id': so_line_id,
                 'owner_party_id': owner_id,
+                'custodian_party_id': custodian_id,
                 'account_qty': round(account_qty, 6),
                 'balance_qty': round(balance_qty, 6),
                 'diff': round(diff, 6),
@@ -518,17 +504,17 @@ class InventoryPostingService:
                 self.ds.execute('DELETE FROM %s' % BAL_TABLE)
             now = _now()
             for (org, location, item, batch, status, seg_type,
-                 project_id, project_task_id, so_line_id, owner_id), qty \
-                    in computed.items():
+                 project_id, project_task_id, so_line_id, owner_id,
+                 custodian_id), qty in computed.items():
                 self.ds.execute(
                     'INSERT INTO %s (org_id, location_id, item_id, batch_id, '
                     'stock_status, stock_segment_type, project_id, '
                     'project_task_id, sales_order_line_id, owner_party_id, '
-                    'qty_on_hand, qty_reserved, updated_at) '
-                    'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)' % BAL_TABLE,
+                    'custodian_party_id, qty_on_hand, qty_reserved, updated_at) '
+                    'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)' % BAL_TABLE,
                     [org, location, item, batch, status, seg_type,
                      project_id, project_task_id, so_line_id, owner_id,
-                     qty, now])
+                     custodian_id, qty, now])
             self._rebuild_received_dates(sorted({key[0] for key in computed}))
             rebuilt_reserved = self.rebuild_reserved_qty(org_id)
         logger.info('[inventory] rebuild org=%s rows=%s reserved_rows=%s',
@@ -542,7 +528,7 @@ class InventoryPostingService:
         match = ' AND '.join('b.%s = a.%s' % (col, col) for col in (
             'location_id', 'item_id', 'batch_id', 'stock_status',
             'stock_segment_type', 'project_id', 'project_task_id',
-            'sales_order_line_id', 'owner_party_id'))
+            'sales_order_line_id', 'owner_party_id', 'custodian_party_id'))
         for org in org_ids:
             select_sql = InventoryAgingService.first_received_date_sql(
                 org_filter=True)
@@ -571,7 +557,8 @@ class InventoryPostingService:
 
         bal_sql = ('SELECT rowid AS rid, org_id, location_id, item_id, batch_id, '
                    'stock_segment_type, project_id, project_task_id, '
-                   'sales_order_line_id, owner_party_id FROM %s '
+                   'sales_order_line_id, owner_party_id, custodian_party_id '
+                   'FROM %s '
                    "WHERE stock_status = 'unrestricted'" % BAL_TABLE)
         bal_params: List[Any] = []
         if org_id is not None:
@@ -593,6 +580,9 @@ class InventoryPostingService:
                     and int(r.get('sales_order_line_id') or 0)
                     == int(balance.get('sales_order_line_id') or 0)
                     and int(r.get('owner_party_id') or 0) == int(balance.get('owner_party_id') or 0)
+                    # 保管方只存在于余额侧：委外保管库存不参与预留核销。
+                    and int(r.get('custodian_party_id') or 0) \
+                    == int(balance.get('custodian_party_id') or 0)
                     and (int(r.get('location_id') or 0) == 0
                          or int(r.get('location_id')) == int(balance.get('location_id') or 0))
                     and (int(r.get('batch_id') or 0) == 0
@@ -629,7 +619,7 @@ class InventoryPostingService:
             'SELECT id, transaction_no, direction, base_qty, org_id, '
             'location_id, item_id, batch_id, stock_status, '
             'stock_segment_type, project_id, project_task_id, '
-            'sales_order_line_id, owner_party_id FROM %s '
+            'sales_order_line_id, owner_party_id, custodian_party_id FROM %s '
             'WHERE source_event_key = ? AND source_line_id = ?' % TX_TABLE,
             [event_key, source_line_id])
         return rows[0] if rows else None
@@ -641,13 +631,13 @@ class InventoryPostingService:
             'base_qty, direction, batch_id, stock_status, source_line_id, '
             'transfer_group_id, reversal_of_transaction_id, '
             'stock_segment_type, project_id, project_task_id, '
-            'sales_order_line_id, owner_party_id '
+            'sales_order_line_id, owner_party_id, custodian_party_id '
             'FROM %s WHERE id = ?' % TX_TABLE, [tx_id])
         return rows[0] if rows else None
 
     def _current_qty(self, entry: Dict[str, Any]) -> float:
         batch_id = entry.get('batch_id')
-        segment = {col: entry.get(col) for col in SEGMENT_COLUMNS}
+        segment = {col: entry.get(col) for col in BALANCE_SEGMENT_COLUMNS}
         return self.on_hand(
             entry.get('org_id'), entry.get('location_id'),
             entry.get('item_id'), batch_id,
@@ -665,12 +655,13 @@ class InventoryPostingService:
             'transaction_date, org_id, location_id, item_id, uom_id, qty, '
             'base_qty, direction, batch_id, stock_status, '
             'stock_segment_type, project_id, project_task_id, '
-            'sales_order_line_id, owner_party_id, source_doc_type, '
+            'sales_order_line_id, owner_party_id, custodian_party_id, '
+            'source_doc_type, '
             'source_doc_id, source_line_id, source_event_key, '
             'transfer_group_id, reversal_of_transaction_id, remark, '
             'created_by, created_at) '
             'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '
-            '?, ?, ?, ?, ?, ?, ?)'
+            '?, ?, ?, ?, ?, ?, ?, ?)'
             % TX_TABLE,
             [transaction_no, entry['transaction_type_id'],
              entry.get('transaction_date'), entry['org_id'],
@@ -681,7 +672,8 @@ class InventoryPostingService:
              int(entry.get('project_id') or 0),
              int(entry.get('project_task_id') or 0),
              int(entry.get('sales_order_line_id') or 0),
-             int(entry.get('owner_party_id') or 0), doc_type,
+             int(entry.get('owner_party_id') or 0),
+             int(entry.get('custodian_party_id') or 0), doc_type,
              doc_id, entry['source_line_id'], event_key,
              entry.get('transfer_group_id'), reversal_of,
              remark, entry.get('created_by'), now])
@@ -700,6 +692,7 @@ class InventoryPostingService:
             'project_task_id': int(entry.get('project_task_id') or 0),
             'sales_order_line_id': int(entry.get('sales_order_line_id') or 0),
             'owner_party_id': int(entry.get('owner_party_id') or 0),
+            'custodian_party_id': int(entry.get('custodian_party_id') or 0),
             'reversal_of_transaction_id': reversal_of,
         }
 
@@ -720,12 +713,13 @@ class InventoryPostingService:
         self.ds.execute(
             'INSERT INTO %s (org_id, location_id, item_id, batch_id, '
             'stock_status, stock_segment_type, project_id, project_task_id, '
-            'sales_order_line_id, owner_party_id, qty_on_hand, qty_reserved, '
+            'sales_order_line_id, owner_party_id, custodian_party_id, '
+            'qty_on_hand, qty_reserved, '
             'first_received_date, updated_at) '
-            'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?) '
+            'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?) '
             'ON CONFLICT(org_id, location_id, item_id, batch_id, stock_status, '
             'stock_segment_type, project_id, project_task_id, '
-            'sales_order_line_id, owner_party_id) '
+            'sales_order_line_id, owner_party_id, custodian_party_id) '
             'DO UPDATE SET '
             'first_received_date = CASE '
             'WHEN qty_on_hand + excluded.qty_on_hand <= 0 THEN NULL '
@@ -744,68 +738,15 @@ class InventoryPostingService:
              int(entry.get('project_id') or 0),
              int(entry.get('project_task_id') or 0),
              int(entry.get('sales_order_line_id') or 0),
-             int(entry.get('owner_party_id') or 0), delta, received, now])
+             int(entry.get('owner_party_id') or 0),
+             int(entry.get('custodian_party_id') or 0), delta, received, now])
 
     def _next_transaction_no(self, transaction_date: Any) -> str:
-        """在当前事务内取 INV 号（不单独提交，单据回滚时号一并回滚）。"""
-        self.ds.execute(
-            'CREATE TABLE IF NOT EXISTS %s (sequence_name TEXT PRIMARY KEY, '
-            'current_value INTEGER NOT NULL DEFAULT 0, '
-            'last_reset_at TEXT DEFAULT NULL)' % SEQUENCE_TABLE)
-        rows = self.ds.query(
-            'SELECT * FROM number_sequences WHERE code = ?', [SEQUENCE_CODE])
-        # 部分测试替身无 status 列：视为 active，保持与真实库一致口径
-        rows = [row for row in rows
-                if 'status' not in row or row.get('status') == 'active']
-        if not rows:
-            raise InventoryError('INV_SEQUENCE_MISSING',
-                                 '缺少库存事务编号序列 INV')
-        config = rows[0]
-        pattern = config.get('pattern') or 'INV-{DATE:yyyymm}-{SEQ:6}'
-        start_value = int(config.get('start_value') or 1)
-        on_exhaust = config.get('on_exhaust') or 'error'
-        txn_date = _as_date(transaction_date)
+        """在当前事务内取 INV 号（不单独提交，单据回滚时号一并回滚）。
 
-        def _date_repl(match):
-            fmt = match.group(1)
-            fmt = _DATE_FMT.get(fmt)
-            if not fmt:
-                raise InventoryError('INV_SEQUENCE_MISSING',
-                                     '库存编号日期格式不支持: %s' % match.group(1))
-            return txn_date.strftime(fmt)
-
-        rendered = _DATE_TOKEN_RE.sub(_date_repl, pattern)
-        seq_match = _SEQ_TOKEN_RE.search(rendered)
-        if not seq_match:
-            raise InventoryError('INV_SEQUENCE_MISSING',
-                                 '库存编号序列缺少 SEQ 段: %s' % pattern)
-        padding = int(seq_match.group(1))
-        period = txn_date.strftime('%Y%m')
-        sequence_key = '%s:default:%s' % (SEQUENCE_CODE, period)
-        baseline = start_value - 1
-        if self.ds.execute(
-                'SELECT 1 FROM %s WHERE sequence_name = ?' % SEQUENCE_TABLE,
-                [sequence_key]).fetchone() is None:
-            self.ds.execute(
-                'INSERT OR IGNORE INTO %s (sequence_name, current_value) '
-                'VALUES (?, ?)' % SEQUENCE_TABLE, [sequence_key, baseline])
-        self.ds.execute(
-            'UPDATE %s SET current_value = ? WHERE sequence_name = ? '
-            'AND current_value < ?' % SEQUENCE_TABLE,
-            [baseline, sequence_key, baseline])
-        self.ds.execute(
-            'UPDATE %s SET current_value = current_value + 1 '
-            'WHERE sequence_name = ?' % SEQUENCE_TABLE, [sequence_key])
-        row = self.ds.execute(
-            'SELECT current_value FROM %s WHERE sequence_name = ?'
-            % SEQUENCE_TABLE, [sequence_key]).fetchone()
-        if row is None:
-            raise InventoryError('INV_SEQUENCE_MISSING',
-                                 '库存编号状态行写入失败: %s' % sequence_key)
-        value = int(row[0] if not isinstance(row, dict) else row['current_value'])
-        if len(str(value)) > padding and on_exhaust == 'error':
-            raise InventoryError('INV_SEQUENCE_EXHAUSTED',
-                                 '库存编号流水超出 %d 位' % padding)
-        rendered = rendered.replace(
-            seq_match.group(0), str(value).zfill(padding))
-        return rendered
+        令牌渲染 / 日期格式 / 租户键派生统一委托取号适配器（§11.1 SSOT），
+        本服务不再保留第二套实现。
+        """
+        return next_document_no(
+            self.ds, SEQUENCE_CODE, doc_date=transaction_date,
+            default_pattern='INV-{DATE:yyyymm}-{SEQ:6}')

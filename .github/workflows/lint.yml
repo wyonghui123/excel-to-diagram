@@ -68,5 +68,7 @@ jobs:
         pip install -r requirements.txt
 
     # 全量扫描实测 <1s，直接全量阻断；变更集过滤留待 L2-8 增量优化。
-    - name: Lint meta declarations (doc-flow)
-      run: python meta/tools/lint_metamodel.py --doc-flow
+    - name: Lint meta declarations (doc-flow / numbering)
+      run: |
+        python meta/tools/lint_metamodel.py --doc-flow
+        python meta/tools/lint_metamodel.py --numbering
