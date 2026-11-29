@@ -329,18 +329,19 @@ def test_price_below_po_with_both_direction_is_exception(ds, service):
 
 
 # ---------------------------------------------------------------- 直发 shipment_based
-def _shipment_service(shipment, delivery, consumed=0.0):
+def _shipment_service(shipment, delivery, open_qty=0.0):
     svc = VendorInvoiceMatchService.__new__(VendorInvoiceMatchService)
     svc._shipment_line = lambda _id: dict(shipment)
     svc._delivery = lambda _id: dict(delivery)
-    svc._consumed_qty = lambda *_args: consumed
+    # 余量算术已下沉到视图 v_supplier_uninvoiced_line；此处只校验路由与守卫
+    svc._open_qty_from_view = lambda _mode, _id: open_qty
     return svc
 
 
-def test_open_qty_shipment_based_subtracts_consumed():
+def test_open_qty_shipment_based_reads_ledger_view():
     svc = _shipment_service(
         {'id': 700, 'qty': 10.0, 'status': 'shipped', 'delivery_id': 88},
-        {'id': 88, 'status': 'shipped'}, consumed=4.0)
+        {'id': 88, 'status': 'shipped'}, open_qty=6.0)
 
     assert svc._open_qty(None, MODE_SHIPMENT_BASED, shipment_line_id=700) == 6.0
 

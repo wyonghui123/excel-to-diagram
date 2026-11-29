@@ -29,6 +29,7 @@ from meta.migrations.v271__vendor_invoice_schedule import (
     SCHEDULE_DDL,
 )
 from meta.migrations.v273__vendor_return_open_amount import RETURN_OPEN_DDL
+from meta.migrations.v405__supplier_uninvoiced_view import LEDGER_DDL
 from meta.tests.shared.db_schema import create_audit_logs
 
 # ---------------------------------------------------------------- 业务常量
@@ -69,12 +70,16 @@ SUPPORT_DDL = (
         id INTEGER PRIMARY KEY,
         name VARCHAR(200),
         default_payment_term_id INTEGER,
-        relation_id INTEGER
+        relation_id INTEGER,
+        invoice_match_mode VARCHAR(20)
     )
     """,
     """
     CREATE TABLE IF NOT EXISTS party_relations (
         id INTEGER PRIMARY KEY,
+        party1_id INTEGER,
+        party2_id INTEGER,
+        role VARCHAR(20),
         status VARCHAR(20) DEFAULT 'active'
     )
     """,
@@ -85,6 +90,7 @@ SUPPORT_DDL = (
         supplier_account_id INTEGER,
         supplier_party_id INTEGER,
         currency_id INTEGER,
+        exchange_rate NUMERIC(18,8),
         org_id INTEGER,
         purchase_org_id INTEGER,
         payment_term_id INTEGER,
@@ -111,6 +117,8 @@ SUPPORT_DDL = (
     CREATE TABLE IF NOT EXISTS receipts (
         id INTEGER PRIMARY KEY,
         receipt_no VARCHAR(30),
+        receipt_date DATE,
+        supplier_party_id INTEGER,
         document_type_id INTEGER,
         status VARCHAR(20) DEFAULT 'posted'
     )
@@ -123,6 +131,7 @@ SUPPORT_DDL = (
         schedule_kind VARCHAR(20) DEFAULT 'delivery',
         promised_qty NUMERIC(18,4) DEFAULT 0,
         returned_qty NUMERIC(18,4) DEFAULT 0,
+        promised_date DATE,
         status VARCHAR(20) DEFAULT 'planned',
         created_at DATETIME,
         updated_at DATETIME
@@ -291,6 +300,64 @@ SUPPORT_DDL = (
         updated_at DATETIME
     )
     """,
+    # v405 待开票台账视图依赖的锚点表（生产为真实表 / 视图，测试态用最小同名列桩）
+    """
+    CREATE TABLE IF NOT EXISTS deliveries (
+        id INTEGER PRIMARY KEY,
+        delivery_no VARCHAR(30),
+        order_id INTEGER,
+        from_party_id INTEGER,
+        status VARCHAR(20) DEFAULT 'shipped'
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS shipment_lines (
+        id INTEGER PRIMARY KEY,
+        delivery_id INTEGER,
+        order_line_id INTEGER,
+        item_id INTEGER,
+        uom_id INTEGER,
+        qty NUMERIC(18,4) DEFAULT 0,
+        status VARCHAR(20) DEFAULT 'shipped'
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS consignment_settlements (
+        id INTEGER PRIMARY KEY,
+        settlement_no VARCHAR(30),
+        supplier_party_id INTEGER,
+        currency_id INTEGER,
+        org_id INTEGER,
+        status VARCHAR(20) DEFAULT 'confirmed'
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS consignment_settlement_lines (
+        id INTEGER PRIMARY KEY,
+        settlement_id INTEGER,
+        consumption_line_id INTEGER
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS consignment_consumptions (
+        id INTEGER PRIMARY KEY,
+        consumption_no VARCHAR(30),
+        supplier_party_id INTEGER,
+        consumption_date DATE
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS consignment_consumption_lines (
+        id INTEGER PRIMARY KEY,
+        consignment_id INTEGER,
+        item_id INTEGER,
+        uom_id INTEGER,
+        qty NUMERIC(18,4) DEFAULT 0,
+        unit_price NUMERIC(18,6),
+        price_source VARCHAR(20),
+        amount NUMERIC(18,4)
+    )
+    """,
 )
 
 RULES = (
@@ -383,6 +450,15 @@ def make_env(tmp_path):
         ds.execute(
             'ALTER TABLE vendor_invoice_lines ADD COLUMN '
             'allocated_charge_amount NUMERIC(18,4) NOT NULL DEFAULT 0')
+    # v320 / v323 锚点列（生产由迁移追加；台账视图 draft_qty 需要读取）
+    line_columns = ds.get_table_columns('vendor_invoice_lines')
+    if 'shipment_line_id' not in line_columns:
+        ds.execute(
+            'ALTER TABLE vendor_invoice_lines ADD COLUMN shipment_line_id INTEGER')
+    if 'consignment_settlement_line_id' not in line_columns:
+        ds.execute(
+            'ALTER TABLE vendor_invoice_lines ADD COLUMN '
+            'consignment_settlement_line_id INTEGER')
     # v271 应付期次（AP Payment Plan）
     if 'payment_term_id' not in ds.get_table_columns(HEADER_TABLE):
         ds.execute(
@@ -398,6 +474,7 @@ def make_env(tmp_path):
     upsert_rules(ds, list(RULES))
     seed_params(ds)
     create_return_open_view(ds)
+    create_ledger_view(ds)
     ds.commit()
     return ds
 
@@ -405,6 +482,12 @@ def make_env(tmp_path):
 def create_return_open_view(ds):
     """建 v273 退货贷项余量视图（测试态直接执行生产 DDL）。"""
     ds.execute(RETURN_OPEN_DDL)
+    ds.commit()
+
+
+def create_ledger_view(ds):
+    """建 v405 待开票台账视图（`_open_qty` 的唯一算术真源）。"""
+    ds.execute(LEDGER_DDL)
     ds.commit()
 
 

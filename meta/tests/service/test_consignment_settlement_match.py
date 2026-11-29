@@ -109,6 +109,35 @@ def test_generate_same_period_is_idempotent():
     assert second['line_count'] == 1
 
 
+def test_generate_replays_claimed_key():
+    """CAP-16 并发分支：同期间键已被领取 → 返回首次结果，不重复建单。"""
+    from meta.core.idempotency import build_key
+    from meta.core.task_idempotency import (
+        claim_idempotent, complete_idempotent, ensure_idempotency_table)
+
+    conn = _env_with_settlement_numbering()
+    _consume(conn, 2, 'cns-claim')
+    ds = MemDS(conn)
+
+    key = build_key('consignment_settlement', '%s-%s-%s-%s' % (
+        ORG_ID, SUPPLIER_ID, PERIOD['period_start'], PERIOD['period_end']))
+    ensure_idempotency_table(ds)
+    seed = {
+        'id': 990001, 'settlement_no': 'CSL-SEED', 'status': 'draft',
+        'total_qty': 2.0, 'total_amount': 2 * PRICE, 'idempotent': False,
+    }
+    with ds.transaction():
+        assert claim_idempotent(ds, key) is True
+        complete_idempotent(ds, key, seed)
+
+    replay = _settlement_service(conn).generate(dict(PERIOD))
+    assert replay['idempotent'] is True
+    assert replay['id'] == 990001
+    assert replay['settlement_no'] == 'CSL-SEED'
+    assert conn.execute(
+        'SELECT COUNT(*) FROM consignment_settlements').fetchone()[0] == 0
+
+
 def test_generate_without_consumption_rejected():
     conn = _env_with_settlement_numbering()
     with pytest.raises(ConsignmentSettlementError) as error:
@@ -192,7 +221,7 @@ def test_close_and_confirm_supplier_state_rules():
 # ----------------------------------------------------------------------
 # 匹配侧
 # ----------------------------------------------------------------------
-def test_open_qty_uses_consumption_line_qty():
+def test_open_qty_routes_consignment_anchor_to_ledger_view():
     conn = _env_with_settlement_numbering()
     _consume(conn, 4, 'cns-open')
     settlement = _settlement_service(conn).generate(dict(PERIOD))
@@ -201,11 +230,19 @@ def test_open_qty_uses_consumption_line_qty():
         [settlement['id']])[0]['id']
 
     matcher = VendorInvoiceMatchService(MemDS(conn))
-    matcher._consumed_qty = lambda *_args: 1.5
+    captured = {}
+
+    def _fake_view(mode, anchor_id):
+        captured['mode'] = mode
+        captured['anchor_id'] = anchor_id
+        return 2.5
+
+    matcher._open_qty_from_view = _fake_view
 
     assert matcher._open_qty(
         None, MODE_CONSIGNMENT_BASED, settlement_line_id=line_id) == \
         pytest.approx(2.5)
+    assert captured == {'mode': MODE_CONSIGNMENT_BASED, 'anchor_id': line_id}
 
 
 def test_anchor_and_source_kind_for_consignment():

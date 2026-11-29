@@ -40,6 +40,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Any, Dict, List, NamedTuple, Optional
 
+from meta.core.billing_readiness import evaluate, first, quantity_check
 from meta.core.coercion import is_blank, now_str, today_str
 from meta.core.doc_flow_attach import attach_edge
 from meta.core.doc_flow_reversal import red_ink_edge, reverse_edge
@@ -47,6 +48,7 @@ from meta.core.doc_flow_schema import POOL_AP_MATCH, POOL_BILLING
 from meta.core.document_confirmation import Confirmation
 from meta.core.parameter_reader import read_parameter
 from meta.core.rounding import normalize_decimals, round_amount
+from meta.core.schedule_generator import plan_periods
 from meta.core.tenant_sql_guard import apply_tenant_scope, tenant_condition
 from meta.core.transition_service import TransitionConflict, TransitionService
 from meta.services.control_parameter_service import ControlParameterResolver
@@ -245,6 +247,17 @@ ANCHOR_SPECS = (
 )
 
 MODE_ANCHOR_SPECS = {spec.mode: spec for spec in ANCHOR_SPECS}
+
+#: 待开票台账视图（v405）：可开票余量的唯一算术真源
+LEDGER_VIEW = 'v_supplier_uninvoiced_line'
+ERR_LEDGER_VIEW_MISSING = 'VI_LEDGER_VIEW_MISSING'
+#: 匹配模式 → 台账视图锚点对象（`_open_qty` 只做路由，不再计算基数）
+ANCHOR_SOURCE_OBJECT = {
+    MODE_PO_BASED: 'purchase_order_schedule',
+    MODE_GR_BASED: 'receipt_line',
+    MODE_SHIPMENT_BASED: 'shipment_line',
+    MODE_CONSIGNMENT_BASED: 'consignment_settlement_line',
+}
 
 #: 行上的全部匹配锚点（R-VI-2 互斥校验用）；订单计划行可与一个数量锚点并存
 ANCHOR_FIELDS = tuple(spec.field for spec in ANCHOR_SPECS) + (
@@ -640,45 +653,52 @@ class VendorInvoiceMatchService:
                   receipt_line_id: Any = None,
                   shipment_line_id: Any = None,
                   settlement_line_id: Any = None) -> float:
-        """可开票余量唯一实现（Spec §22.8 G-5）：匹配与写边共用，禁止各自复制。
+        """可开票余量读取入口（Spec §22.8 G-5）。
 
-        po_based: promised_qty − returned_qty − billing 已消耗（含红字）；
-        gr_based: 收货行 qty_invoiceable − ap_match 已消耗（含红字）；
-        shipment_based: 发运行 qty − ap_match 已消耗（含红字，跨法人直发）；
-        consignment_based: 消耗行 qty − ap_match 已消耗（含红字）。
-        R-VI-38：取数前校验源单状态（match 与 post 重算共用同一入口）。
+        算术唯一实现在视图 `v_supplier_uninvoiced_line`（v405）；本方法只做：
+          ① R-VI-38 源单状态守卫（不可 override，保持原顺序）；
+          ② 锚点 → (source_object, source_line_id) 路由；
+          ③ 读视图 `open_qty`，并沿用既有 `max(..., 0)` 语义（匹配只消费非负余量）。
+        视图保留原始负值，供 `v_vendor_invoice_negative_open` 与台账告警使用。
         """
         if mode == MODE_CONSIGNMENT_BASED:
             if not settlement_line_id:
                 return 0.0
-            consumed_line = self._consignment_consumption_line(settlement_line_id)
-            if not consumed_line:
-                return 0.0
-            consumed = self._consumed_qty(
-                'consignment_settlement_line', settlement_line_id, POOL_AP_MATCH)
-            return max(_f(consumed_line.get('qty')) - consumed, 0.0)
+            return self._open_qty_from_view(MODE_CONSIGNMENT_BASED, settlement_line_id)
         if mode == MODE_GR_BASED:
             if not receipt_line_id:
                 return 0.0
             receipt = self._receipt_line(receipt_line_id) or {}
             self._assert_source_status(receipt.get('schedule_id'), receipt)
-            consumed = self._consumed_qty('receipt_line', receipt_line_id, POOL_AP_MATCH)
-            return max(qty_invoiceable(receipt) - consumed, 0.0)
+            return self._open_qty_from_view(MODE_GR_BASED, receipt_line_id)
         if mode == MODE_SHIPMENT_BASED:
             if not shipment_line_id:
                 return 0.0
             shipment = self._shipment_line(shipment_line_id) or {}
             self._assert_shipment_status(shipment)
-            consumed = self._consumed_qty('shipment_line', shipment_line_id, POOL_AP_MATCH)
-            return max(_f(shipment.get('qty')) - consumed, 0.0)
+            return self._open_qty_from_view(MODE_SHIPMENT_BASED, shipment_line_id)
         if not schedule_id:
             return 0.0
         self._assert_source_status(schedule_id)
-        schedule = self._schedule(schedule_id) or {}
-        base = _f(schedule.get('promised_qty')) - _f(schedule.get('returned_qty'))
-        consumed = self._consumed_qty(
-            'purchase_order_schedule', schedule_id, POOL_BILLING)
-        return max(base - consumed, 0.0)
+        return self._open_qty_from_view(MODE_PO_BASED, schedule_id)
+
+    def _open_qty_from_view(self, mode: str, anchor_id: Any) -> float:
+        """按模式路由到台账视图读取 open_qty；视图缺失即硬错，不静默回退旧公式。"""
+        source_object = ANCHOR_SOURCE_OBJECT.get(mode)
+        if not source_object:
+            return 0.0
+        sql = ('SELECT open_qty FROM {0} WHERE source_object = ? '
+               'AND source_line_id = ?').format(LEDGER_VIEW)
+        try:
+            rows = self.ds.query(sql, [source_object, _int(anchor_id)])
+        except Exception as exc:
+            logger.error('[vendor_invoice] ledger view unavailable: %s', exc)
+            raise VendorInvoiceError(
+                '待开票台账视图 {0} 不可用，请先执行迁移 v405'.format(LEDGER_VIEW),
+                ERR_LEDGER_VIEW_MISSING, 'open_qty')
+        if not rows:
+            return 0.0
+        return max(_f(rows[0].get('open_qty')), 0.0)
 
     def _open_qty_for(self, spec: AnchorSpec, anchor_id: Any) -> float:
         """按锚点描述符取可开票余量（复用 `_open_qty` 唯一实现）。"""
@@ -739,12 +759,18 @@ class VendorInvoiceMatchService:
         return default if value is None else _f(value)
 
     def _resolve_match_mode(self, header: Dict[str, Any]) -> str:
-        """匹配模式兜底（Spec §22.8.6）：头部快照 → 四维命中 → def.default → po_based。"""
+        """匹配模式兜底（Spec §22.8.6 / 待开票台账 §4.2，唯一解析入口）。
+
+        解析链：发票头快照 → 供应商档案 → 四维参数命中 → def.default → po_based。
+        """
         modes = (MODE_PO_BASED, MODE_GR_BASED, MODE_SHIPMENT_BASED,
                  MODE_CONSIGNMENT_BASED)
         mode = _s(header.get('match_mode'))
         if mode in modes:
             return mode
+        supplier_mode = self._supplier_match_mode(header.get('supplier_account_id'))
+        if supplier_mode in modes:
+            return supplier_mode
         dims = {
             'org_id': header.get('org_id') or 0,
             'document_type_id': header.get('document_type_id') or 0,
@@ -755,6 +781,52 @@ class VendorInvoiceMatchService:
         except Exception:
             resolved = ''
         return resolved if resolved in modes else MODE_PO_BASED
+
+    def _supplier_match_mode(self, supplier_account_id: Any) -> str:
+        """供应商档案的默认匹配模式；未配置 / 未建列时返回空串（继续向下继承）。"""
+        if not supplier_account_id:
+            return ''
+        rows = self._rows(
+            'SELECT invoice_match_mode FROM vendor_accounts WHERE id = ?',
+            [_int(supplier_account_id)])
+        return _s(rows[0].get('invoice_match_mode')) if rows else ''
+
+    def _resolve_match_modes(self, supplier_ids: List[Any], *, org_id: Any = None,
+                             document_type_id: Any = None) -> Dict[int, str]:
+        """批量解析（台账用）：一次 IN 查询 + 一次参数解析，避免 N+1。
+
+        返回 {supplier_account_id: mode}；未配置供应商统一回落到组织参数 / po_based。
+        """
+        modes = (MODE_PO_BASED, MODE_GR_BASED, MODE_SHIPMENT_BASED,
+                 MODE_CONSIGNMENT_BASED)
+        ids = []
+        for value in supplier_ids or []:
+            if value in (None, ''):
+                continue
+            try:
+                ids.append(_int(value))
+            except (TypeError, ValueError):
+                continue
+        result: Dict[int, str] = {sid: '' for sid in ids}
+        if ids:
+            placeholders = ','.join('?' * len(ids))
+            rows = self._rows(
+                'SELECT id, invoice_match_mode FROM vendor_accounts '
+                'WHERE id IN ({0})'.format(placeholders), ids)
+            for row in rows:
+                result[_int(row.get('id'))] = _s(row.get('invoice_match_mode'))
+        fallback = ''
+        try:
+            resolved = _s(ControlParameterResolver(self.ds).resolve(
+                'vi_match_mode',
+                {'org_id': org_id or 0, 'document_type_id': document_type_id or 0}))
+            if resolved in modes:
+                fallback = resolved
+        except Exception:
+            fallback = ''
+        fallback = fallback or MODE_PO_BASED
+        return {sid: (mode if mode in modes else fallback)
+                for sid, mode in result.items()}
 
     def _service_two_way(self, line: Dict[str, Any]) -> bool:
         """服务行是否走 2-way（发票 ↔ 订单，不要求验收单）。
@@ -1158,39 +1230,16 @@ class VendorInvoiceMatchService:
     def _allocate_schedule_amounts(gross: Decimal,
                                    periods: List[Dict[str, Any]],
                                    decimals: int) -> List[Dict[str, Any]]:
-        """前 N-1 期按比例舍入到币种精度，最后一期吸收尾差；非正期次顺延合并。"""
-        decimals = normalize_decimals(decimals)
-        raw = []
-        allocated = Decimal('0')
-        for index, period in enumerate(periods):
-            if index < len(periods) - 1:
-                amount = round_amount(
-                    gross * period['ratio'] / Decimal('100'), decimals)
-                allocated += amount
-            else:
-                amount = round_amount(gross - allocated, decimals)
-            raw.append(dict(period, amount=amount))
+        """前 N-1 期按比例舍入到币种精度，最后一期吸收尾差；非正期次顺延合并。
 
-        merged = []
-        carry = Decimal('0')
-        carry_ratio = Decimal('0')
-        for item in raw:
-            amount = item['amount'] + carry
-            ratio = item['ratio'] + carry_ratio
-            carry = Decimal('0')
-            carry_ratio = Decimal('0')
-            if amount <= 0:
-                carry = amount
-                carry_ratio = ratio
-                continue
-            merged.append(dict(item, amount=amount, ratio=ratio))
-        if carry != 0 and merged:
-            merged[-1]['amount'] += carry
-            merged[-1]['ratio'] += carry_ratio
-        if not merged:
-            last = raw[-1]
-            merged = [dict(last, amount=Decimal('0'), ratio=Decimal('100'))]
-        return merged
+        算法唯一实现 = `core.schedule_generator.plan_periods`（CAP-02），
+        本方法只负责把期次元数据按 `index` 回挂。
+        """
+        plan = plan_periods(
+            gross, [period['ratio'] for period in periods],
+            decimals=decimals, skip_non_positive=True)
+        return [dict(periods[item['index']], amount=item['amount'],
+                     ratio=item['ratio']) for item in plan]
 
     def _generate_mirror_schedules(self, header: Dict[str, Any]
                                    ) -> List[Dict[str, Any]]:
@@ -2012,11 +2061,15 @@ class VendorInvoiceMatchService:
         _, allowed = self._allowed_bounds(open_qty, spec.tolerance_code, **dims)
         # R-VI-47：数量容差只校验上界（不支持 lower/both，避免少开票被误拦）
         allowed = open_qty if allowed is None else allowed
-        if qty > allowed + EPS and not overridden_now:
-            raise VendorInvoiceError(
+        if not overridden_now:
+            reason = first(evaluate([quantity_check(
+                'VI_QTY_EXCEEDED',
                 '行 {0} 开票数量 {1} 超过可开票余量 {2} + 容差'.format(
                     line.get('line_no'), qty, open_qty),
-                'VI_QTY_EXCEEDED', 'qty')
+                qty, allowed, tolerance=EPS, field='qty')]))
+            if reason:
+                raise VendorInvoiceError(reason['message'], reason['code'],
+                                         reason['field'])
         if qty > open_qty + EPS:
             reasons.append(spec.over_reason)
         return open_qty

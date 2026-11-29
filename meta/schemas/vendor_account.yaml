@@ -339,6 +339,48 @@ fields:
       multiple: false
       clearable: true
 
+  # [2026-11-29] 供应商级默认发票匹配模式（spec-supplier-uninvoiced-ledger §4）
+  #   空 = 继承组织控制参数 vi_match_mode；解析链唯一入口在
+  #   VendorInvoiceMatchService._resolve_match_mode。
+  - id: invoice_match_mode
+    name: 默认匹配模式
+    type: string
+    db_column: invoice_match_mode
+    nullable: true
+    max_length: 20
+    description: 该供应商新建采购发票时的默认匹配模式；留空表示继承组织参数
+    enum_values:
+      - value: po_based
+        label: 按订单
+        color: info
+      - value: gr_based
+        label: 按收货
+        color: primary
+      - value: shipment_based
+        label: 按发运
+        color: warning
+      - value: consignment_based
+        label: 按寄售结算
+        color: success
+    value_help:
+      source:
+        type: enum
+        enum_type_id: vendor_invoice_match_mode
+        sort_by: sort_order
+      behavior:
+        validation: true
+        binding_strength: strict
+        multiple: false
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 供应商级默认发票匹配模式（可空=继承组织参数）
+      display:
+        placeholder: "继承组织参数"
+    ui:
+      widget: select
+      clearable: true
+
   - id: created_at
     name: 创建时间
     type: datetime
