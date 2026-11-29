@@ -229,3 +229,29 @@ def test_field_policy_reads_purchase_order_yaml():
     assert policy['frozen_when'] == ['confirmed', 'closed', 'cancelled']
     assert 'exchange_rate' in policy['frozen_fields']
 
+
+def test_purchase_order_yaml_blocks_currency_after_draft():
+    from meta.core.declarative_field_policy import field_policy
+
+    result = _run_field_guard(
+        {'status': 'submitted', 'currency_id': 1},
+        {'currency_id': 2},
+        field_policy('purchase_order'))
+
+    assert result.ok is False
+    assert result.field_name == 'currency_id'
+    assert result.rule == 'PO_FIELD_IMMUTABLE'
+
+
+def test_purchase_order_yaml_freezes_exchange_rate_after_confirm():
+    from meta.core.declarative_field_policy import field_policy
+
+    result = _run_field_guard(
+        {'status': 'confirmed', 'exchange_rate': 7.1},
+        {'exchange_rate': 7.2},
+        field_policy('purchase_order'))
+
+    assert result.ok is False
+    assert result.field_name == 'exchange_rate'
+    assert result.rule == 'PO_FROZEN_AFTER_CONFIRM'
+

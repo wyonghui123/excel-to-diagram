@@ -201,19 +201,8 @@ def test_order_no_is_immutable(conn, ds):
         dict(old, order_no='PO-OTHER'), old_data=old), 'PO_ORDER_NO_IMMUTABLE')
 
 
-def test_key_fields_immutable_after_draft(conn, ds):
-    guard = PurchaseOrderGuardService(ds)
-    old = _order(status='submitted')
-    _expect_rule(lambda: guard.validate_order_write(
-        dict(old, currency_id=2), old_data=old), 'PO_FIELD_IMMUTABLE')
-
-
-def test_exchange_rate_frozen_after_confirm(conn, ds):
-    guard = PurchaseOrderGuardService(ds)
-    old = _order(status='confirmed')
-    _expect_rule(lambda: guard.validate_order_write(
-        dict(old, exchange_rate=7.2, exchange_rate_date='2026-11-01'),
-        old_data=old), 'PO_FROZEN_AFTER_CONFIRM')
+# R-PO-2 / R-PO-7 的头字段冻结已收敛到 purchase_order.yaml 的声明式守卫，
+# 等价断言见 test_declarative_guard.py（test_purchase_order_yaml_*）。
 
 
 def test_invalid_status_transition(conn, ds):
