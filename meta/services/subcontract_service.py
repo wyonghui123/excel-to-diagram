@@ -1377,9 +1377,13 @@ class SubcontractService:
         return {'invoice_id': invoice_id, 'line_ids': line_ids,
                 'total_amount': result['total_amount']}
 
-    def _operation_custody_qty(self, operation_id: Any, item_id: Any,
-                               type_codes: Iterable[str]) -> float:
-        """工序级供应商保管段出库净额（耗用 / 退料 / 报废）。"""
+    def _operation_custody_qty(self, operation_id: Any,
+                               item_id: Optional[Any] = None,
+                               type_codes: Iterable[str] = ()) -> float:
+        """工序级供应商保管段出库净额（耗用 / 退料 / 报废）。
+
+        `item_id` 为空时汇总该工序全部物料（取消守卫按工序净额判定）。
+        """
         codes = list(type_codes)
         marks = ','.join('?' * len(codes))
         sql = (
@@ -1391,11 +1395,14 @@ class SubcontractService:
             'JOIN inventory_transaction_types ty '
             'ON ty.id = COALESCE(o.transaction_type_id, t.transaction_type_id) '
             "WHERE t.source_doc_type = 'work_order_operation' "
-            'AND t.source_doc_id = ? AND t.item_id = ? '
-            'AND t.stock_segment_type = ? '
-            'AND ty.code IN (%s)' % marks)
-        params = ['out', operation_id, item_id,
-                  SEGMENT_SUPPLIER_CUSTODY] + codes
+            'AND t.source_doc_id = ? '
+            'AND t.stock_segment_type = ? ')
+        params: List[Any] = ['out', operation_id, SEGMENT_SUPPLIER_CUSTODY]
+        if item_id is not None:
+            sql += 'AND t.item_id = ? '
+            params.append(item_id)
+        sql += 'AND ty.code IN (%s)' % marks
+        params.extend(codes)
         rows = self.ds.query(sql, params)
         return _qty(rows[0].get('qty')) if rows else 0.0
 
@@ -1535,6 +1542,68 @@ class SubcontractService:
              TXN_TRANSFER_OUT, work_order_id])
         return (_qty(issued[0].get('qty')) if issued else 0.0) - \
             (_qty(consumed[0].get('qty')) if consumed else 0.0)
+
+    def _operation_adjust_qty(self, operation_id: Any) -> float:
+        """工序级盘点调整净出库（盘亏 − 盘盈）。
+
+        `adjust_custody` 复用 `inventory_issues` 建模，事务头的
+        `source_doc_type='inventory_issue'`，故按明细行的工序归属回捞。
+        """
+        rows = self.ds.query(
+            'SELECT COALESCE(SUM(CASE WHEN t.direction = ? THEN t.qty '
+            'ELSE -t.qty END), 0) AS qty '
+            'FROM inventory_transactions t '
+            'JOIN inventory_issue_lines il ON il.id = t.source_line_id '
+            'LEFT JOIN inventory_transactions o '
+            'ON o.id = t.reversal_of_transaction_id '
+            'JOIN inventory_transaction_types ty '
+            'ON ty.id = COALESCE(o.transaction_type_id, t.transaction_type_id) '
+            'WHERE il.work_order_operation_id = ? '
+            'AND t.stock_segment_type = ? AND ty.code IN (?, ?)',
+            ['out', operation_id, SEGMENT_SUPPLIER_CUSTODY,
+             TXN_ADJUST_IN, TXN_ADJUST_OUT])
+        return _qty(rows[0].get('qty')) if rows else 0.0
+
+    def operation_custody_net(self, operation_id: Any) -> float:
+        """工序级委外事实净额（R-OS-11 / R-OS-12）：
+        Σ发料 − Σ耗用 − Σ退料 − Σ报废 + Σ调整。
+
+        全部按 `inventory_transactions` 事实聚合，不读投影；量纲 = 组件数量。
+        """
+        issued = self._net_issued_qty(operation_id)
+        outflow = self._operation_custody_qty(
+            operation_id, type_codes=(TXN_CONSUME, TXN_SCRAP,
+                                      TXN_TRANSFER_OUT))
+        adjust = self._operation_adjust_qty(operation_id)
+        return issued - outflow - adjust
+
+    def assert_operation_cancel_allowed(self, operation_id: Any) -> Dict[str, Any]:
+        """R-OS-11：取消工序前必须「PO 行已取消 + 供应商处余额为 0」。
+
+        非外协工序直接放行；外协工序有未取消的委外 PO 行，或工序级
+        委外净额不为 0 时抛 `OS_CANCEL_HAS_CUSTODY_BALANCE`。
+        """
+        operation = self._load('work_order_operations', operation_id,
+                               'OS_OPERATION_NOT_FOUND', '工序')
+        if not _int(operation.get('is_outside_processing')):
+            return {'operation_id': operation_id, 'custody_net_qty': 0.0}
+        open_lines = self.ds.query(
+            'SELECT id, line_no, status FROM purchase_order_lines '
+            "WHERE work_order_operation_id = ? AND subcontract_scope = 'operation' "
+            "AND COALESCE(status, '') NOT IN ('cancelled', 'closed') "
+            'ORDER BY id', [operation_id])
+        net = self.operation_custody_net(operation_id)
+        if open_lines or abs(net) > _EPS:
+            raise SubcontractError(
+                'OS_CANCEL_HAS_CUSTODY_BALANCE',
+                '取消工序前须先取消委外采购行并清空供应商处余额（R-OS-11）',
+                {'operation_id': operation_id,
+                 'open_po_lines': [
+                     {'id': row.get('id'), 'line_no': row.get('line_no'),
+                      'status': row.get('status')} for row in open_lines],
+                 'custody_net_qty': round(net, 6)})
+        return {'operation_id': operation_id,
+                'custody_net_qty': round(net, 6)}
 
     def _custody_balance(self, location_id: Any, item_id: Any,
                          batch_id: Any, supplier_id: int) -> float:

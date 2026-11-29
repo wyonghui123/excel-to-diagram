@@ -20,6 +20,7 @@
 from __future__ import annotations
 
 import json
+import logging
 from datetime import datetime
 from typing import Any, Dict, FrozenSet
 
@@ -29,6 +30,8 @@ from meta.core.task_state_machine import (
     TERMINAL_STATES, TransitionContext, require_transition,
 )
 
+logger = logging.getLogger(__name__)
+
 #: 允许取消的来源状态（与 `TASK_ACTIONS['cancel'].allowed_from` 逐字一致）
 CANCELLABLE_STATES: FrozenSet[str] = frozenset({
     "pending", "ready", "claimed", "in_progress", "failed", "waiting_approval",
@@ -36,7 +39,7 @@ CANCELLABLE_STATES: FrozenSet[str] = frozenset({
 
 _TASK_COLUMNS = (
     "status", "workflow_run_id", "trace_id", "agent_session_id",
-    "doc_ref", "line_refs",
+    "doc_ref", "line_refs", "doc_ref_type", "doc_ref_id",
 )
 
 
@@ -76,7 +79,35 @@ def _load_task(data_source, task_id: str) -> Dict[str, Any]:
         "agent_session_id": r[3] or "",
         "doc_ref": r[4] or "",
         "line_refs": _load_json(r[5], None),
+        "doc_ref_type": r[6] or "",
+        "doc_ref_id": r[7],
     }
+
+
+def _assert_operation_cancel_allowed(data_source, task: Dict[str, Any]) -> None:
+    """R-OS-11：取消工序任务前校验委外清理（PO 行已取消 + 保管余额为 0）。
+
+    只对外协工序任务生效；旧库 / 精简部署缺委外表时静默跳过
+    （与 `work_order_closure_service._assert_subcontract_cleared` 同策略）。
+    """
+    if str(task.get("doc_ref_type") or "") != "work_order_operation":
+        return
+    operation_id = task.get("doc_ref_id")
+    if operation_id in (None, ""):
+        return
+    try:
+        from meta.services.subcontract_service import (
+            SubcontractError, SubcontractService)
+    except Exception as error:  # noqa: BLE001 - 精简部署无委外域
+        logger.debug("[task] 委外取消守卫跳过: %s", error)
+        return
+    try:
+        SubcontractService(data_source).assert_operation_cancel_allowed(
+            operation_id)
+    except SubcontractError as error:
+        raise TaskControlError(str(error)) from error
+    except Exception as error:  # noqa: BLE001 - 旧库缺委外表时降级
+        logger.debug("[task] 委外取消守卫跳过: %s", error)
 
 
 def _persist_cancel(data_source, task_id: str, from_status: str) -> bool:
@@ -114,6 +145,8 @@ def cancel_task(data_source, task_id: str, *, actor: str = "",
         raise TaskControlError(f"任务已处于终态，不能取消：{status}")
     if status not in CANCELLABLE_STATES:
         raise TaskControlError(f"当前状态不可取消：{status}")
+
+    _assert_operation_cancel_allowed(data_source, task)
 
     require_transition(status, "cancelled",
                        TransitionContext(actor=actor or None, actor_kind=actor_kind))
