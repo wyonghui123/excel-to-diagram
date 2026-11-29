@@ -355,6 +355,8 @@ def decide_with_participation(data_source, task_id: str, *, decision: str,
                 targets.append((delegator, delegator))
         if not targets:
             raise ParticipationConflictError("非该任务参与人，不能投票")
+        # 代投入口守卫：规则定义在 task_state_machine（submitter_id 校验），
+        # 但 `all` 未齐时不会进入状态机，故记录选票前先按同一条件拦截。
         if is_effect_task and task.get("created_by") and task["created_by"] == actor:
             raise ParticipationConflictError("四眼约束：提交人不能代投票（委托无效）")
 

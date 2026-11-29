@@ -1,19 +1,18 @@
 # -*- coding: utf-8 -*-
-"""审批委托接线测试（批次 F / CAP-26 F-1）
+"""审批委托接线测试（批次 F / CAP-26 F-1，on-behalf 口径）
 
-覆盖「建审批待办时把候选审批人换为有效受托人」这一层：
-  ① 有效委托 → 候选池换成受托人，`executor_config.delegation` 留痕；
-  ② 委托过期 / 范围不匹配 → 保持原审批人；
-  ③ 受托人停用/离职 → 回落到原审批人并 WARNING；
-  ④ 受托人正是提交人（四眼约束）→ 回落到原审批人并 WARNING；
-  ⑤ 只展开一层（A→B→C 只取 B）。
+单一事实（SSOT）验收：
+  · 委托配置唯一真源 = `task_delegations`（有效期内 + 范围命中）；
+  · 建单/推进只按策略取人，**不因委托改写 `executor_candidates`**，
+    也不写 `executor_config.delegation` 这类第二份委托事实；
+  · 代投发生在决策侧：`task_participations.on_behalf_of` 留痕，
+    由 `test_task_delegation.py::TestDelegatedDecision` 覆盖，本文件不重复造第二套；
+  · 委托表缺失 / 过期 / 范围不符 → 建单照常，候选池仍是策略解析结果。
 
-决策侧（`decide_with_participation` 的 on_behalf_of 通道）已有既有测试覆盖，
-本文件只验证「换处理人」的解析入口。
+本文件只锁「建单不写第二份委托事实」这一条，防止回退到替换候选人语义。
 """
 
 import json
-import logging
 import os
 import sqlite3
 
@@ -112,22 +111,10 @@ def _created_task(ds, task_id):
     return ds.query('SELECT * FROM tasks WHERE id = ?', [task_id])[0]
 
 
-def test_active_delegation_replaces_candidate(conn, ds):
+def test_active_delegation_does_not_rewrite_candidates(conn, ds):
+    """有效委托不参与建单取人：候选池仍是策略解析出的原审批人。"""
     _insert_order(conn)
     _insert_delegation(conn)
-    task_id = ApprovalTaskService(ds).create_task(
-        'purchase_order', 1, policy_snapshot=_snapshot(), actor='tester')
-
-    row = _created_task(ds, task_id)
-    assert json.loads(row['executor_candidates']) == ['alice']
-    config = json.loads(row['executor_config'])
-    assert config['delegation'] == [
-        {'from': 'manager', 'to': 'alice', 'delegation_id': 1}]
-
-
-def test_expired_delegation_keeps_original(conn, ds):
-    _insert_order(conn)
-    _insert_delegation(conn, effective_to='2020-01-01')
     task_id = ApprovalTaskService(ds).create_task(
         'purchase_order', 1, policy_snapshot=_snapshot(), actor='tester')
 
@@ -136,7 +123,17 @@ def test_expired_delegation_keeps_original(conn, ds):
     assert 'delegation' not in json.loads(row['executor_config'])
 
 
-def test_scope_mismatch_keeps_original(conn, ds):
+def test_expired_delegation_has_no_effect_on_candidates(conn, ds):
+    _insert_order(conn)
+    _insert_delegation(conn, effective_to='2020-01-01')
+    task_id = ApprovalTaskService(ds).create_task(
+        'purchase_order', 1, policy_snapshot=_snapshot(), actor='tester')
+
+    row = _created_task(ds, task_id)
+    assert json.loads(row['executor_candidates']) == ['manager']
+
+
+def test_scope_mismatch_has_no_effect_on_candidates(conn, ds):
     _insert_order(conn)
     _insert_delegation(conn, scope_type='doc_ref_type', scope_value='sales_order')
     task_id = ApprovalTaskService(ds).create_task(
@@ -146,41 +143,12 @@ def test_scope_mismatch_keeps_original(conn, ds):
     assert json.loads(row['executor_candidates']) == ['manager']
 
 
-def test_inactive_delegate_falls_back_with_warning(conn, ds, caplog):
+def test_missing_delegation_table_does_not_block_creation(conn, ds):
+    """委托表缺失（未迁移）是 fail-open：建单照常，候选池不变。"""
     _insert_order(conn)
-    _insert_delegation(conn)
-    conn.execute("INSERT INTO users (username, status) VALUES ('alice', 'disabled')")
-
-    with caplog.at_level(logging.WARNING):
-        task_id = ApprovalTaskService(ds).create_task(
-            'purchase_order', 1, policy_snapshot=_snapshot(), actor='tester')
-
-    row = _created_task(ds, task_id)
-    assert json.loads(row['executor_candidates']) == ['manager']
-    assert '受托人已停用/离职' in caplog.text
-
-
-def test_delegate_is_submitter_rejected_by_four_eyes(conn, ds, caplog):
-    """受托人 = 提交人：maker-checker 失效，回落到原审批人。"""
-    _insert_order(conn)
-    _insert_delegation(conn, delegate='tester')
-    conn.execute("INSERT INTO users (username, status) VALUES ('tester', 'active')")
-
-    with caplog.at_level(logging.WARNING):
-        task_id = ApprovalTaskService(ds).create_task(
-            'purchase_order', 1, policy_snapshot=_snapshot(), actor='tester')
-
-    row = _created_task(ds, task_id)
-    assert json.loads(row['executor_candidates']) == ['manager']
-    assert '四眼约束' in caplog.text
-
-
-def test_delegation_expands_only_one_layer(conn, ds):
-    _insert_order(conn)
-    _insert_delegation(conn, delegation_id=1, delegator='manager', delegate='alice')
-    _insert_delegation(conn, delegation_id=2, delegator='alice', delegate='bob')
+    conn.execute('DROP TABLE task_delegations')
     task_id = ApprovalTaskService(ds).create_task(
         'purchase_order', 1, policy_snapshot=_snapshot(), actor='tester')
 
     row = _created_task(ds, task_id)
-    assert json.loads(row['executor_candidates']) == ['alice']
+    assert json.loads(row['executor_candidates']) == ['manager']

@@ -9,6 +9,9 @@
 - 四眼约束：不允许委托给任务提交人（`created_by`）——该判定在**任务侧**执行
   （委托是全局配置，创建时尚不知具体任务），见 `task_decision` 归并层与 `reassign_task`。
 - 撤销 = `status='revoked'`（保留审计），已投的票由参与行 `on_behalf_of` 留痕。
+- 单一事实（批次 F CAP-26 F-1）：委托配置只此一表；代投留痕只在
+  `task_participations.on_behalf_of`；**不写** `executor_config.delegation`，
+  也不因委托改写候选池（on-behalf 语义，非替换式）。
 
 表结构见迁移 `v277__task_participation_delegation.py`（与 spec §8.1 DDL 一致）。
 """
@@ -16,7 +19,7 @@ from __future__ import annotations
 
 import logging
 from datetime import datetime
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional
 
 from meta.core.models import (
     FieldType, IndexSource, MetaField, MetaIndex, MetaObject,
@@ -338,120 +341,6 @@ def active_delegators_for(data_source, actor: str, task: Dict[str, Any], *,
 def is_delegate_for(data_source, actor: str, task: Dict[str, Any], *,
                     now: Any = None) -> bool:
     return bool(active_delegators_for(data_source, actor, task, now=now))
-
-
-def active_delegations_for(data_source, delegator: str, task: Dict[str, Any], *,
-                           now: Any = None) -> List[Dict[str, Any]]:
-    """返回委托人「在有效期内、范围命中该任务」的委托行（只读派生）。"""
-    if not delegator:
-        return []
-    ts = _parse_dt(now) or datetime.now()
-    try:
-        rows = data_source.execute(
-            f"SELECT {', '.join(_COLUMNS)} FROM {DELEGATION_TABLE} "
-            "WHERE delegator = ? AND status = 'active' ORDER BY id ASC",
-            (str(delegator),),
-        ).fetchall()
-    except Exception:  # noqa: BLE001 - 表缺失按无委托处理（建任务不因此崩）
-        logger.warning("[M4-3] 委托表不可读，按无委托处理", exc_info=True)
-        return []
-    return [row for row in _rows_to_dicts(rows)
-            if _in_window(row, ts) and _matches_scope(row, task)]
-
-
-def _inactive_usernames(data_source, names) -> set:
-    """返回已停用/离职的用户名集合；用户表不可读时视为全部在职（fail-open）。"""
-    wanted = sorted({str(n).strip() for n in (names or [])
-                     if str(n or '').strip()})
-    if not wanted:
-        return set()
-    try:
-        from meta.core.metadata_resolver import MetadataResolver
-        table = MetadataResolver.get_table_name('user') or 'users'
-        column = MetadataResolver.get_column_name('user', 'username') or 'username'
-        status_col = MetadataResolver.get_column_name('user', 'status') or 'status'
-        rows = data_source.query(
-            f"SELECT {column} AS username, COALESCE({status_col}, 'active') AS status "
-            f"FROM {table} WHERE {column} IN ({', '.join('?' * len(wanted))})",
-            wanted,
-        )
-    except Exception:  # noqa: BLE001 - 用户表缺失/不可读不阻断审批建单
-        logger.debug('[M4-3] 用户表不可读，委托对象按在职处理', exc_info=True)
-        return set()
-    return {str(row.get('username')) for row in (rows or [])
-            if str(row.get('status') or 'active').strip().lower() != 'active'}
-
-
-def log_delegation(data_source, task_id: str, changes, *,
-                   actor: str = '') -> None:
-    """委托生效写工作日志（不改任务状态，不伪造 TASK_EVENT）。"""
-    if not changes or not task_id:
-        return
-    try:
-        from meta.core.task_event_schema import record_worklog
-        record_worklog(
-            data_source, task_id=str(task_id), entry_type='note',
-            summary='审批委托生效（换处理人）',
-            detail={'action': 'delegate', 'changes': list(changes)},
-            actor=actor or 'system', actor_kind='human',
-        )
-    except Exception:  # noqa: BLE001 - 日志失败不影响建单/推进
-        logger.warning('[M4-3] 委托工作日志写入失败：%s', task_id, exc_info=True)
-
-
-def expand_delegates(data_source, candidates, task: Optional[Dict[str, Any]] = None, *,
-                     now: Any = None) -> Tuple[List[str], List[Dict[str, Any]]]:
-    """候选审批人 → 有效受托人（只展开一层），返回 (生效名单, 变更明细)。
-
-    批次 F CAP-26 F-1 口径：
-      · 委托是「换处理人」，不继承审批限额，也不递归（A→B→C 只取 B）；
-      · 受托人已停用/离职，或受托人正是单据提交人（四眼约束）→ 保留原审批人并 WARNING；
-      · 无委托 / 委托表缺失 → 原样返回（fail-open，不阻断建单）；
-      · 去重：同一受托人与其他候选重复时只保留一次。
-    """
-    names = list(candidates or [])
-    if data_source is None or not names:
-        return names, []
-    task = dict(task or {})
-    submitter = str(task.get('created_by') or '').strip()
-    effective: List[str] = []
-    changes: List[Dict[str, Any]] = []
-    expanded: set = set()
-    for name in names:
-        # 展开出来的受托人不再二次展开（一层语义）
-        if name in expanded:
-            if name not in effective:
-                effective.append(name)
-            continue
-        rows = active_delegations_for(data_source, name, task, now=now)
-        pairs = [(row, str(row.get('delegate') or '').strip()) for row in rows]
-        pairs = [(row, delegate) for row, delegate in pairs if delegate]
-        inactive = _inactive_usernames(data_source, [d for _, d in pairs])
-        usable: List[Tuple[Dict[str, Any], str]] = []
-        for row, delegate in pairs:
-            if delegate in inactive:
-                logger.warning(
-                    '[M4-3] 委托 %s → %s 失效（受托人已停用/离职），回落到原审批人',
-                    name, delegate)
-                continue
-            if submitter and delegate == submitter:
-                logger.warning(
-                    '[M4-3] 委托 %s → %s 被四眼约束拒绝（受托人是提交人），'
-                    '回落到原审批人', name, delegate)
-                continue
-            if all(delegate != known for _, known in usable):
-                usable.append((row, delegate))
-        if not usable:
-            if name not in effective:
-                effective.append(name)
-            continue
-        for row, delegate in usable:
-            if delegate not in effective:
-                effective.append(delegate)
-            expanded.add(delegate)
-            changes.append({'from': name, 'to': delegate,
-                            'delegation_id': row.get('id')})
-    return effective, changes
 
 
 def list_active_for_delegate(data_source, delegate: str, *,
