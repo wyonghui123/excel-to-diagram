@@ -12,7 +12,7 @@
 3. 科目确定是**规则表 + 显式优先级**，不是代码分支：Oracle 事件类型优先于事件类；D365 posting profile 按 Table > Group > All 匹配。
 4. 期间状态至少三态：Open / On hold（或 Close pending）/ Permanently closed；**子账（模块）期间与总账期间分开关闭**，关账前校验未处理事件与未转分录。
 5. 锁账后上期反冲**只能落开放期**，或走授权重开；没有产品允许静默重开或直接改历史凭证。
-6. 审批委托在 D365 / Odoo / NetSuite 均为**一层委托**（不递归），可按模块/工作流/时间段限定；**委托不改变审批限额**（NetSuite 明确）。
+6. 审批委托在 D365 / Odoo / NetSuite 均为**一层委托**（不递归），可按模块/工作流/时间段限定；**委托不改变审批限额**（NetSuite 明确）。生效方式主流是 **on-behalf**（Oracle / D365 / ServiceNow / Workday，4/7），替换式路由仅 NetSuite。
 7. 超时语义分三档：催办提醒（Odoo / NetSuite 默认）、升级改派（D365 原生 escalation path、SAP deadline monitoring）、自动通过（**无产品默认**）。
 8. Chatter 的通用对象模型是 message / activity / follower / subtype；系统事件与人工留言在 Odoo 混流可过滤、D365 合并单流可过滤、NetSuite 分栏独立，**没有统一答案**。
 9. 头部产品的期间关账都配「检查清单 + 任务依赖」工作区（D365 / NetSuite 原生）；Odoo 只有锁账日期，无清单。
@@ -88,6 +88,32 @@
 4. 升级计时起点用任务 `due_at`（已有），不另建计时器；开关沿用现有 `sla_on_breach` 风格，新增 `approval.escalation_enabled` 默认关闭。
 5. 所有动作写 `task_events`，与现有任务事件流一致，不新建审批事件表。
 
+### 3.3 委托语义专项复核（2026-11-29，对应 F-1 三个待定项）
+
+| 产品 | A 生效后谁在处理 / 留痕 | B 受托人=提交人 | C 受托人权限 / 限额 |
+|---|---|---|---|
+| Oracle Fusion ERP | **on-behalf**：任务仍归原审批人 | 未写明（仅「提交人不能自批」） | 需是「其他审批人」；限额继承未写明 |
+| D365 Finance & Operations | 工作项重分配给受托人，但系统按「代表委托人」处理 | 未写明 | 未写明 |
+| ServiceNow | **on-behalf**：审批记录不转交 | **明文禁止**：请求人=委托人时受托人无权处理 | **不继承**：受托人自身须有 approver 角色 |
+| Workday | **on-behalf**：任务所有权不转移 | 未写明 | 混合：继承可办任务范围，但受自身安全权限限制 |
+| NetSuite | **替换式**：记录路由给受托人，历史仅记 Action Owner | 未写明 | **明文继承**原审批限额 |
+| SAP S/4HANA | 存在 substitution 规则；公开文档未给出 A/B/C 明确条款 | — | — |
+| Odoo 19 | 委托的是「审批权」，未使用 on-behalf 表述 | — | 对全部记录生效 |
+
+关键原文：
+
+- Oracle："Delegate means someone else is addressing the task on your behalf, so the task is still assigned to you."
+- ServiceNow："Delegation does not grant the delegate access to tasks where the caller or requester is the user for whom the delegate was created."
+- NetSuite："When you delegate approval, your approval limits still apply."
+
+对 F-1 三问的取舍建议：
+
+1. **A：采用 on-behalf，不替换候选池。** 4/7 明确 on-behalf，仅 NetSuite 替换式；本仓库已有 `task_participations.on_behalf_of` + `decide_with_participation` 代投通道，改造与审计成本最低。
+2. **B：保留四眼拒绝。** ServiceNow 明文；本系统 `task_participation.py:358` 已按 409 拒绝「提交人代投」。on-behalf 下不会产生「唯一候选人不可决策」死单，无需在建单期改写候选池。
+3. **C：受托人须自身具备 `{bo}:approve`，不因委托自动提权。** 与 ServiceNow / Workday 一致；金额仍按单据策略求值，不存在「继承限额」问题。
+
+结论：`expand_delegates` 的「替换候选人」应回退；F-1 收敛为「可见性 + 代投 + 代投留痕 + 权限口径」，其中可见性（`task_inbox.is_delegate_for`）与代投留痕（`on_behalf_of`）在 M4-3 已具备。
+
 ---
 
 ## 4. CAP-27 单据留言与活动
@@ -159,6 +185,11 @@
 | 18 | Odoo 19 Chatter | https://www.odoo.com/documentation/19.0/applications/productivity/discuss/chatter.html |
 | 19 | NetSuite 委托审批 | http://docs.oracle.com/en/cloud/saas/netsuite/ns-online-help/bridgehead_1506060872.html |
 | 20 | NetSuite 记录 Communication 子页签 | http://docs.oracle.com/en/cloud/saas/netsuite/ns-online-help/subsect_161887259374.html |
+| 21 | Oracle 24D Vacation Rules（代投） | https://docs.oracle.com/en/cloud/saas/applications-common/24d/oacpr/define-vacation-and-other-rules-for-workflow-tasks-assigned-to-me.html |
+| 22 | ServiceNow 委托审批与任务 | https://www.servicenow.com/docs/r/servicenow-platform/self-service/t_DelegateApprovalsTasks.html |
+| 23 | ServiceNow Service Delegation | https://www.servicenow.com/docs/r/servicenow-platform/self-service/c_ServiceDelegation.html |
+| 24 | Workday 业务进程委派 | https://doc.workday.com/admin-guide/en-us/manage-workday/business-processes/delegate-business-processes/cxi1568047444210.html |
+| 25 | SAP My Inbox（替代规则） | https://fioriappslibrary.hana.ondemand.com/sap/fix/externalViewer/#/detail/Apps('F0862')/S21OP |
 
 ## 8. 研究局限
 
