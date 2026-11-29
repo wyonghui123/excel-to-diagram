@@ -3,6 +3,7 @@
 - 日期：2026-11-29
 - 状态：M0、M1、M2 已实现（M0 `f8c639fd` / M1 见 §7.3 / M2 见 §7.4，2026-11-29）；M2.5（P0 细化，§12.2）已规划未实现；M3–M5 待做
 - 变更（v2 → v2.1，2026-11-29）：新增 §12 头部产品对标与细化（P0 = M2.5 / P1 并入 M3 / P2 不排期），补 F14–F15 单一事实、验收 6–7、`OQ-9`/`OQ-10` 及建议默认值；不改任何已实现契约
+- 变更（v2.1 → v2.2，2026-11-29）：新增 §13 单一事实审视（修正 4 处重复 owner）、§14 元数据模型驱动审视（`as_of`/分桶/`dicts` 对齐 `inventory_aging` 先例，M3 先声明后迁移）；M2.5 定为零迁移
 - 变更（v1 → v2）：
   1. 匹配模式下沉：新增 `vendor_accounts.invoice_match_mode`（供应商级默认），解析链收敛到唯一入口。
   2. 台账改「三桶」：暂估只认收货事实，订单口径只做催票提醒。
@@ -565,10 +566,11 @@ owner = `SupplierUninvoicedService.detect_mode_drift()`（唯一）。
 
 **Step 1｜`meta/services/supplier_uninvoiced_service.py`**
 
-- 常量：`AGING_BUCKETS = ('0-30', '31-60', '61-90', '90+')`、`AGING_UNKNOWN = 'unknown'`、`ERR_AS_OF_INVALID`。
+- 常量：`AGING_EDGES = (30, 60, 90)`、`AGING_UNASSIGNED = 'UNASSIGNED'`、`ERR_AS_OF_INVALID`（命名照 `InventoryAgingService.BUCKETS` / `BUCKET_LABEL_UNASSIGNED`，见 §14.1；**不新建控制参数**）。
 - `classify_aging(row, as_of) -> str`（F14 唯一 owner）：
-  - `anchor = row['posting_date'] or row['promised_date']`；两列皆空 → `AGING_UNKNOWN`；
-  - `days = max(0, (as_of - anchor).days)`；`<=30 / <=60 / <=90 / else` 映射四桶（分界含端点，测试须钉死 30/31、60/61、90/91）。
+  - `anchor = row['posting_date'] or row['promised_date']`；两列皆空 → `AGING_UNASSIGNED`；
+  - `days = max(0, (as_of - anchor).days)`；按 `AGING_EDGES` 切桶（`<=30 / <=60 / <=90 / else`，分界含端点，测试须钉死 30/31、60/61、90/91）；
+  - 标签由 `_aging_labels(edges)` 派生并随响应 `dicts.aging` 下发，前端不硬编码。
 - `list(..., as_of=None, aging=None)`：
   - `as_of` 缺省 = `date_to`；`as_of < date_to` → `ERR_AS_OF_INVALID`（避免「区间含未来行、账龄为负」的口径歧义）；
   - 过滤仍只用 `date_from/date_to`，`as_of` **不参与** SQL 过滤（不产生第二套日期口径）；
@@ -581,15 +583,17 @@ owner = `SupplierUninvoicedService.detect_mode_drift()`（唯一）。
 
 **Step 2｜`meta/api/supplier_uninvoiced_api.py`**
 
-- 入参：`as_of`（字符串日期，校验交给服务）、`aging`（逗号分隔，`_arg_list`）。
-- 响应：`ok({... 'as_of', 'generated_at', 'metrics'})`；错误沿用 `_ledger_error`。
+- 入参：`as_of`（原始字符串，交给服务解析 —— 与 `inventory_aging_api` 同构）、`aging`（逗号分隔，`_arg_list`）、`aging_edges`（可选，正整数逗号分隔，服务内 `_normalize_edges` 校验）。
+- 响应：`ok({... 'as_of', 'generated_at', 'metrics', 'dicts': {'bucket': ..., 'aging': ...}})`；`metrics` 作为列表响应的 summary 块（**不单开端点**）。
+- 错误：参数错误 → 400 + `code` + `details`；聚合异常 → 500 + `ERR_LEDGER_QUERY` + `details=str(error)`（照 `inventory_aging_api` 两级处理）。
 
 **Step 3｜前端**
 
 - `src/services/supplierUninvoicedService.js`：JSDoc 补 `as_of` / `aging` / `metrics`，**不新增函数**（保持单一取数入口）。
 - `src/views/Purchase/SupplierUninvoicedLedger.vue`：
   - `filters.asOf`（默认 `dateRange[1]`，随 `dateRange` 变更同步，只读展示）、`filters.aging`（多选）；
-  - 「账龄」列：`el-tag` + `AGING_LABELS`；`unknown` 显示 `—` 且 `row-muted`；
+  - 「账龄」列：`el-tag` + `dicts.aging` 标签；`UNASSIGNED` 显示 `—` 且 `row-muted`；
+  - 枚举标签单一来源：页面移除本地 `BUCKET_LABELS` 常量，改读 `dicts.bucket`（服务派生），避免前后端两份枚举（§14.2 M3）；`BUCKET_ORDER` 保留为渲染顺序。
   - KPI 区：行数 / 未开票金额（**按币种并列渲染，不加总**）/ 可计提金额 / 90+ 金额；`amount_missing_count>0` 时出 `el-tag` 提醒；
   - 草稿提交：`lastDraft` ref（`{invoice_id, invoice_no}`），`submitInvoice()` 成功后赋值；卡片右上「提交草稿 #id」→ `callAction('vendor_invoice.submit', { id })`；成功后清空并刷新；
   - **禁止**：前端算账面天数、金额合计、任何比率。
@@ -631,3 +635,65 @@ owner = `SupplierUninvoicedService.detect_mode_drift()`（唯一）。
 | 验收 6（`as_of` / 账龄 / `totals` 键不变） | Step 1 + 测试 1–5、8 |
 | 验收 7（`metrics` 口径与分组） | Step 1 + 测试 6–7 |
 | 验收 2/3（既有台账回归） | M1 既有测试全绿，`totals` / `mode_summary` 字段不变 |
+
+---
+
+## 14. 元数据模型驱动审视（M2.5 修正，2026-11-29）
+
+> 本章按平台「元数据 / Schema 驱动 + 门禁」规范复核 §13；**冲突以本章为准**，§13.3 已同步修正。
+
+### 14.1 平台既有先例（必须对齐，禁止另起体系）
+
+| 关注点 | 既有实现 | 本方案对齐方式 |
+|---|---|---|
+| `as_of` | `meta/api/inventory_aging_api.py` L10：定位为「SQL 视图表达不了的运行时参数」，API 只透传原始字符串 | 同构：API 不 parse，服务唯一解析 |
+| 分桶 | `InventoryAgingService.BUCKETS = (30, 60, 90, 180)` + `_normalize_edges()` + `_bucket_for()` + `BUCKET_LABEL_UNASSIGNED`，**不是控制参数** | 同构：`AGING_EDGES = (30, 60, 90)` + 同名 helper；不扩 `control_parameter_value` 维度 |
+| 汇总块 | `_summarize()` 随 `report` 响应返回，不单开端点 | `metrics` 作为 list 响应 summary 块 |
+| 只读 API 形态 | 复用权限码；`_arg_*` 校验抛域错误；400（参数）/ 500（聚合）两级 | 同构；权限继续复用 `supplier_uninvoiced:read` |
+| 字段声明 | [vendor_account.yaml](file:///d:/filework/excel-to-diagram/meta/schemas/vendor_account.yaml#L342-L382) 的 `invoice_match_mode`：`db_column / nullable / enum_values / value_help / semantics / ui` | M3 四个新列照此格式声明 |
+| 枚举下拉 | `value_help.enum_type_id` + 迁移 seed `enum_types / enum_values`（v406 `vendor_invoice_match_mode`）| `exception_disposition` 同法，不在前端硬编码选项 |
+| 参数 seed | `v253__vendor_invoice_type_seed.py` 元组 `(code, name, domain, value_type, default, direction, basis, description)` | 本方案**不新增参数**（见 M2）|
+| 门禁 | `sync_schema --check --against snapshot`、`declaration_gate`、`message_catalog --check` | M3 必跑（§14.5）|
+
+### 14.2 审视发现（6 条，已修正）
+
+- **M1｜`as_of` 解析归属**：不在 API 层 parse，交给服务唯一解析，否则出现两处日期校验。
+- **M2｜账龄分桶不建控制参数**：平台先例是「类常量 + 可选 edges 覆盖 + 归一化校验」；建参数会扩 `control_parameter_value` 维度（违反既有禁令），且需参数发布审计。
+- **M3｜枚举标签单一来源**：账龄标签由服务从 edges 派生并随 `dicts` 下发；页面现有 `BUCKET_LABELS` 一并改为读 `dicts.bucket`，消除前后端两份枚举。
+- **M4｜M2.5 零迁移**：不注册 View BO（V-5 结论）、不新增权限码、不改 YAML ⇒ 不产生 schema drift、不触 declaration gate。
+- **M5｜M3 先声明后迁移**：YAML → `sync_schema --generate` → `--check` 绿 → 迁移 → `declaration_gate` → `message_catalog --check`；顺序颠倒会被 pre-commit 拦。
+- **M6｜M3 不改动作注册表**：放行校验写进既有 `override_match` 处理器内部，不新增 action id、不改 `bo_action_registrations`。
+
+### 14.3 M2.5 最终文件清单（元数据视角）
+
+| 文件 | 动作 | 触门禁 |
+|---|---|---|
+| `meta/services/supplier_uninvoiced_service.py` | +`AGING_EDGES` / `classify_aging` / `_aging_labels` / `_normalize_edges` / `metrics`；`list()` 增参 | 否 |
+| `meta/api/supplier_uninvoiced_api.py` | +`as_of` / `aging` / `aging_edges` / `dicts`；+500 兜底 | 否 |
+| `src/services/supplierUninvoicedService.js` | 仅 JSDoc | 否 |
+| `src/views/Purchase/SupplierUninvoicedLedger.vue` | +账龄列 / KPI 卡 / 草稿提交；移除本地桶标签 | 否 |
+| `meta/tests/service/test_supplier_uninvoiced_metrics.py` | 新增 9 例（§13.3 八例 + `aging_edges` 覆盖）| 否 |
+| `docs/specs/spec-supplier-uninvoiced-ledger-2026-11-29.md` | §7.5 实施记录 | 否 |
+
+无 YAML、无迁移、无 enum seed、无动作注册变更 ⇒ M2.5 一次提交即可，不触发任何元数据门禁。
+
+### 14.4 M3 元数据落地顺序（不可调换）
+
+1. `meta/schemas/vendor_account.yaml`：`invoice_price_tolerance_override` / `invoice_qty_tolerance_override`（`type: decimal`、`nullable: true`、`semantics.meaning` 写明「空 = 继承组织参数」）。
+2. `meta/schemas/vendor_invoice.yaml`：`exception_owner_id`（引用型，按既有引用字段格式）、`exception_disposition`（`enum_values` + `value_help.enum_type_id`）。
+3. `python -m meta.tools.sync_schema --generate` → `python -m meta.tools.sync_schema --check --against snapshot`。
+4. 迁移 `v408__...`：四列 `ALTER TABLE` + seed `enum_types / enum_values`（`vendor_invoice_exception_disposition`）；菜单与权限不变。
+5. `python -m meta.tools.declaration_gate` + `python -m meta.core.message_catalog --check`。
+6. 回归：`test_vendor_invoice_*` 全量（含既有 6 个失败基线）、`test_supplier_uninvoiced_*`。
+
+### 14.5 门禁与验收命令
+
+| 目的 | 命令 |
+|---|---|
+| Schema 生成 | `python -m meta.tools.sync_schema --generate` |
+| Schema 漂移 | `python -m meta.tools.sync_schema --check --against snapshot` |
+| 声明门禁 | `python -m meta.tools.declaration_gate` |
+| 文案目录 | `python -m meta.core.message_catalog --check` |
+| 测试 | `python d:\filework\test.py --single <path>` |
+
+> M2.5 只需最后一行；M3 全表必跑。
