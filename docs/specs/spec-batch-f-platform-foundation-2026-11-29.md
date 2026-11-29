@@ -379,6 +379,11 @@ def list_by_object(ds, *, object_type, object_id, kinds=None,
 
 **批复规则**：开工前由 PM 在本文档 §5 表格「批复」列签字；若 408~410 被其他会话占用，按递增顺延并在 §5 留痕（不得复用旧号）。
 
+**留痕（2026-11-30）**：
+
+- `v408` 已被其他会话占用（`meta/migrations/v408__vendor_invoice_exception_disposition.py`），本批次**不得复用**；`v409`/`v410`/`v411` 当时空闲。
+- 批复：CAP-27（U-F2）使用 `v410` 开工；CAP-24 / CAP-25 的迁移号在财务排期时按当时最大号 +1 重新申请并在此留痕。
+
 回滚：每个迁移附 `down` 或在 `docs/specs/` 记录下线 DDL；CAP-24/25 数据保留（停用开关 `accounting.enabled=false`、`fiscal_period.enabled=false`），删表只在 PM 明确授权后执行。
 
 ## 6. 实施顺序与门禁

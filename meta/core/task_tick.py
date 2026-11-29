@@ -25,6 +25,8 @@ import logging
 from datetime import datetime
 from typing import Any, Dict, List, Tuple
 
+from meta.core.change_event_emitter import ChangeEventEmitter
+from meta.core.parameter_reader import read_parameter
 from meta.core.sla_ladder import RUNG_BREACH, RUNG_DEAD_LETTER, scan_escalations
 from meta.core.decision_effect import reconcile_effects   # [B3 2026-10-03] 对账段
 from meta.core.task_assignment import (
@@ -206,6 +208,69 @@ def _publish_task_events(data_source, escalations: List[Dict[str, Any]],
         )
 
 
+def _truthy(value: Any) -> bool:
+    """控制参数布尔口径：true/1/yes/on 为真，其余为假。"""
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)):
+        return value != 0
+    return str(value).strip().lower() in ('1', 'true', 'yes', 'on')
+
+
+def scan_activity_due(data_source, *, now: Any = None) -> List[Dict[str, Any]]:
+    """activity_log 到期扫描（CAP-27 §4.6）。
+
+    条件: kind='activity' + status='open' + 未软删 + due_at <= now +
+    due_reminded_at IS NULL。事件发布成功后才推进 due_reminded_at 水位；
+    开关 ``activity.due_reminder.enabled`` 默认 false。不改活动 status、
+    不新增提醒表。
+    """
+    if not _truthy(read_parameter(
+            data_source, 'activity.due_reminder.enabled', False)):
+        return []
+    now_dt = now if isinstance(now, datetime) else datetime.now()
+    now_text = now_dt.strftime('%Y-%m-%d %H:%M:%S')
+    try:
+        rows = data_source.query(
+            'SELECT id, object_type, object_id, assignee_id, due_at '
+            'FROM activity_log '
+            "WHERE kind = 'activity' AND status = 'open' "
+            'AND deleted_at IS NULL AND due_at IS NOT NULL '
+            'AND due_at <= ? AND due_reminded_at IS NULL '
+            'ORDER BY due_at, id',
+            (now_text,))
+    except Exception as exc:  # noqa: BLE001 - 旧库缺表不阻断心跳
+        logger.warning('[ActivityDue] 到期扫描失败: %s', exc)
+        return []
+
+    reminded: List[Dict[str, Any]] = []
+    for row in rows:
+        entry_id = row.get('id')
+        object_type = str(row.get('object_type') or '')
+        object_id = row.get('object_id')
+        try:
+            emitted = ChangeEventEmitter(data_source, object_type).emit(
+                object_id, 'activity_due', {
+                    'due_at': (row.get('due_at'), row.get('due_at')),
+                    'assignee_id': (row.get('assignee_id'), row.get('assignee_id')),
+                })
+        except Exception as exc:  # noqa: BLE001 - 单条失败下轮重试
+            logger.warning('[ActivityDue] 事件发布失败 id=%s: %s', entry_id, exc)
+            continue
+        if not emitted:
+            continue
+        data_source.update('activity_log', entry_id,
+                           {'due_reminded_at': now_text})
+        reminded.append({
+            'id': entry_id,
+            'object_type': object_type,
+            'object_id': object_id,
+            'assignee_id': row.get('assignee_id'),
+            'due_at': row.get('due_at'),
+        })
+    return reminded
+
+
 def platform_tick(data_source, *, now: Any = None, dispatch: bool = True,
                   reclaim: bool = True, escalate: bool = True,
                   reconcile: bool = True) -> Dict[str, Any]:
@@ -215,9 +280,10 @@ def platform_tick(data_source, *, now: Any = None, dispatch: bool = True,
     （回执↔单据现状 / 等待单据无活跃任务）走 CLI 注入，见 meta/tools/task_decision_reconcile.py。
 
     Returns:
-        {dispatched, reclaimed, escalations, sla_reassigns, reconciliations, errors,
+        {dispatched, reclaimed, escalations, sla_reassigns, reconciliations,
+         activity_due_reminders, errors,
          counts: {dispatched, reclaimed, escalations, sla_reassigns,
-                  reconciliations, errors}}
+                  reconciliations, activity_due_reminders, errors}}
     """
     now_dt = now if isinstance(now, datetime) else datetime.now()
     dispatched: List[Dict[str, Any]] = []
@@ -225,6 +291,7 @@ def platform_tick(data_source, *, now: Any = None, dispatch: bool = True,
     escalations: List[Dict[str, Any]] = []
     sla_reassigns: List[Dict[str, Any]] = []
     reconciliations: List[Dict[str, Any]] = []
+    activity_due_reminders: List[Dict[str, Any]] = []
     errors: List[Dict[str, Any]] = []
 
     if dispatch:
@@ -262,12 +329,19 @@ def platform_tick(data_source, *, now: Any = None, dispatch: bool = True,
         except Exception as e:
             errors.append(_error("reconcile", e))
 
+    # [CAP-27] activity_log 到期提醒（开关默认 false，见 scan_activity_due）
+    try:
+        activity_due_reminders = scan_activity_due(data_source, now=now_dt)
+    except Exception as e:
+        errors.append(_error("activity_due", e))
+
     return {
         "dispatched": dispatched,
         "reclaimed": reclaimed,
         "escalations": escalations,
         "sla_reassigns": sla_reassigns,
         "reconciliations": reconciliations,
+        "activity_due_reminders": activity_due_reminders,
         "errors": errors,
         "counts": {
             "dispatched": len(dispatched),
@@ -275,6 +349,7 @@ def platform_tick(data_source, *, now: Any = None, dispatch: bool = True,
             "escalations": len(escalations),
             "sla_reassigns": len(sla_reassigns),
             "reconciliations": len(reconciliations),
+            "activity_due_reminders": len(activity_due_reminders),
             "errors": len(errors),
         },
     }

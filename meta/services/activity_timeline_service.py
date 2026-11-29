@@ -9,10 +9,13 @@
         sources: [audit_logs, task_events]
 
 不做二次存储：审计读 ``audit_logs``，任务事件读本对象任务的 ``task_events``。
+对象 YAML 显式声明 ``activity_log`` 时，额外合并人工留言/活动（CAP-27）。
 """
 from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
+
+from meta.core.tenant_context import current_tenant_id
 
 DEFAULT_SOURCES = ('audit_logs', 'task_events')
 
@@ -97,6 +100,61 @@ def _task_items(data_source, object_type: str, object_id: Any,
     return items
 
 
+def _log_items(data_source, object_type: str, object_id: Any,
+               limit: int) -> List[Dict[str, Any]]:
+    """读 activity_log（note / activity），活动完成项由同一行派生。"""
+    try:
+        normalized_id = int(object_id)
+    except (TypeError, ValueError):
+        return []
+    try:
+        rows = data_source.query(
+            'SELECT id, kind, subject, body, author_id, assignee_id, '
+            'status, due_at, done_at, created_at FROM activity_log '
+            'WHERE object_type = ? AND object_id = ? AND tenant_id = ? '
+            'AND deleted_at IS NULL ORDER BY id DESC LIMIT ?',
+            [object_type, normalized_id, int(current_tenant_id()), limit])
+    except Exception:  # noqa: BLE001 - 旧库缺 activity_log 时不给留言时间线
+        return []
+    items: List[Dict[str, Any]] = []
+    for row in rows:
+        entry_id = row.get('id')
+        kind = str(row.get('kind') or '')
+        actor = row.get('author_id') or 'system'
+        if kind == 'note':
+            items.append({
+                'at': row.get('created_at') or '',
+                'actor': actor,
+                'source': 'log',
+                'title': '留言',
+                'detail': str(row.get('body') or ''),
+                'status': '',
+                'key': 'activity_log:{0}:note'.format(entry_id),
+            })
+            continue
+        subject = str(row.get('subject') or '活动')
+        items.append({
+            'at': row.get('created_at') or '',
+            'actor': actor,
+            'source': 'log',
+            'title': subject,
+            'detail': str(row.get('body') or ''),
+            'status': 'open',
+            'key': 'activity_log:{0}:create'.format(entry_id),
+        })
+        if row.get('done_at'):
+            items.append({
+                'at': row.get('done_at') or '',
+                'actor': actor,
+                'source': 'log',
+                'title': subject,
+                'detail': '已完成',
+                'status': 'done',
+                'key': 'activity_log:{0}:done'.format(entry_id),
+            })
+    return items
+
+
 def list_activities(data_source, meta_obj, record: Dict[str, Any],
                     limit: int = 50) -> Dict[str, Any]:
     """合并审计与任务事件，按时间倒序返回 ``{items, total}``。"""
@@ -115,6 +173,8 @@ def list_activities(data_source, meta_obj, record: Dict[str, Any],
         items.extend(_audit_items(data_source, object_type, object_id, limit))
     if 'task_events' in sources:
         items.extend(_task_items(data_source, object_type, object_id, limit))
+    if 'activity_log' in sources:
+        items.extend(_log_items(data_source, object_type, object_id, limit))
     items.sort(key=lambda item: str(item.get('at') or ''), reverse=True)
     items = items[:limit]
     return {'items': items, 'total': len(items)}

@@ -18,6 +18,8 @@ _SYSTEM_TABLES = frozenset({
     # [Spec 19 2026-09-15] user_group_members / group_roles / user_groups 已 DROP (v089)
     # 由 org_members / org_permission_sets / orgs 替代
     'annotations', 'audit_logs',
+    # [CAP-27 2026-11-30] 单据留言与活动（平台表，非 BO / 无 YAML schema）
+    'activity_log',
     'change_events', 'change_subscriptions', 'filter_variants',
     # [Spec 20 2026-11-14] 消息中心 P1-b：投递记录 + 站内收件箱
     'notification_deliveries', 'notification_inbox',

@@ -17,7 +17,7 @@ from meta.core.rule_provider import get_rule_provider
 from meta.core.work_order_commands import WORK_ORDER_COMMANDS
 from meta.services.auth_middleware import (
     login_required, get_current_user, require_permission,
-    check_generic_read_permission)
+    check_generic_read_permission, is_admin)
 from meta.services.field_policy_engine import FieldPolicyEngine, PolicyContext, ObjectContext, UserContext
 from meta.services.view_config_service import view_config_service
 from meta.services.computation_service import computation_service
@@ -648,6 +648,150 @@ def read_object_activities(object_type, obj_id):
         _get_data_source(), meta_obj, result.data,
         limit=request.args.get('limit', 50))
     return ok(data)
+
+
+def _activity_actor_id(user: dict) -> str:
+    return str((user or {}).get('user_id') or (user or {}).get('id') or '')
+
+
+def _activity_visibility_rejected(value) -> bool:
+    """首期 customer 可见性只在 API 层拒绝，core 保留列与校验。"""
+    return str(value or '').strip() == 'customer'
+
+
+def _activity_object_denied(object_type: str, obj_id: int) -> bool:
+    """留言/活动读写的对象可见性守卫：对象类型不存在或 dim scope 拒绝。"""
+    if registry.get(object_type) is None:
+        return True
+    return bool(_check_single_bo_in_dim_scope(object_type, obj_id))
+
+
+@bo_bp.route('/<object_type>/<int:obj_id>/activity-log', methods=['GET'])
+@login_required
+def list_object_activity_log(object_type, obj_id):
+    """对象留言/活动列表（CAP-27，id 倒序游标分页）。"""
+    if _activity_object_denied(object_type, obj_id):
+        return error_response('对象不存在或无访问权限', status=404)
+    if _activity_visibility_rejected(request.args.get('visibility')):
+        return error_response('visibility=customer 暂不开放', status=400)
+
+    from meta.core import activity_log as activity_log_core
+    try:
+        data = activity_log_core.list_by_object(
+            _get_data_source(),
+            object_type=object_type,
+            object_id=obj_id,
+            kinds=request.args.get('kinds'),
+            visibility=request.args.get('visibility'),
+            limit=request.args.get('limit', 50),
+            before_id=request.args.get('before_id'),
+        )
+    except activity_log_core.ActivityError as exc:
+        return error_response(str(exc), code=exc.code, status=400)
+    return ok(data)
+
+
+@bo_bp.route('/<object_type>/<int:obj_id>/notes', methods=['POST'])
+@login_required
+def create_object_note(object_type, obj_id):
+    """新增内部留言（note）。"""
+    if _activity_object_denied(object_type, obj_id):
+        return error_response('对象不存在或无访问权限', status=404)
+
+    payload = request.get_json(silent=True) or {}
+    if _activity_visibility_rejected(payload.get('visibility')):
+        return error_response('visibility=customer 暂不开放', status=400)
+
+    from meta.core import activity_log as activity_log_core
+    try:
+        entry = activity_log_core.add_note(
+            _get_data_source(),
+            object_type=object_type,
+            object_id=obj_id,
+            body=payload.get('body'),
+            author_id=_activity_actor_id(get_current_user() or {}),
+            visibility=payload.get('visibility') or 'internal',
+            mentions=payload.get('mentions'),
+            org_id=payload.get('org_id') or 0,
+        )
+    except activity_log_core.ActivityError as exc:
+        return error_response(str(exc), code=exc.code, status=400)
+    return ok(entry)
+
+
+@bo_bp.route('/<object_type>/<int:obj_id>/activities', methods=['POST'])
+@login_required
+def create_object_activity(object_type, obj_id):
+    """新增内部待办（activity）。"""
+    if _activity_object_denied(object_type, obj_id):
+        return error_response('对象不存在或无访问权限', status=404)
+
+    from meta.core import activity_log as activity_log_core
+    payload = request.get_json(silent=True) or {}
+    if _activity_visibility_rejected(payload.get('visibility')):
+        return error_response('visibility=customer 暂不开放', status=400)
+
+    try:
+        entry = activity_log_core.add_activity(
+            _get_data_source(),
+            object_type=object_type,
+            object_id=obj_id,
+            subject=payload.get('subject'),
+            assignee_id=payload.get('assignee_id'),
+            author_id=_activity_actor_id(get_current_user() or {}),
+            due_at=payload.get('due_at'),
+            body=payload.get('body'),
+            visibility=payload.get('visibility') or 'internal',
+            mentions=payload.get('mentions'),
+            org_id=payload.get('org_id') or 0,
+        )
+    except activity_log_core.ActivityError as exc:
+        return error_response(str(exc), code=exc.code, status=400)
+    return ok(entry)
+
+
+@bo_bp.route('/activity-log/<int:entry_id>/complete', methods=['POST'])
+@login_required
+def complete_activity_log_entry(entry_id):
+    """完成活动（幂等，已完成原样返回）。"""
+    from meta.core import activity_log as activity_log_core
+    data_source = _get_data_source()
+    try:
+        entry = activity_log_core.get_entry(data_source, entry_id)
+    except activity_log_core.ActivityError as exc:
+        return error_response(str(exc), status=404)
+    if _activity_object_denied(entry['object_type'], entry['object_id']):
+        return error_response('对象不存在或无访问权限', status=404)
+    try:
+        result = activity_log_core.complete_activity(
+            data_source, entry_id,
+            actor=_activity_actor_id(get_current_user() or {}))
+    except activity_log_core.ActivityError as exc:
+        return error_response(str(exc), code=exc.code, status=400)
+    return ok(result)
+
+
+@bo_bp.route('/activity-log/<int:entry_id>', methods=['DELETE'])
+@login_required
+def delete_activity_log_entry(entry_id):
+    """软删留言/活动：仅作者本人或 admin。"""
+    from meta.core import activity_log as activity_log_core
+    data_source = _get_data_source()
+    user = get_current_user() or {}
+    actor = _activity_actor_id(user)
+    try:
+        entry = activity_log_core.get_entry(data_source, entry_id)
+    except activity_log_core.ActivityError as exc:
+        return error_response(str(exc), status=404)
+    if _activity_object_denied(entry['object_type'], entry['object_id']):
+        return error_response('对象不存在或无访问权限', status=404)
+    if entry.get('author_id') != actor and not is_admin(user):
+        return error_response('仅作者本人或管理员可删除', status=403)
+    try:
+        result = activity_log_core.delete_entry(data_source, entry_id, actor=actor)
+    except activity_log_core.ActivityError as exc:
+        return error_response(str(exc), code=exc.code, status=400)
+    return ok(result)
 
 
 def _attach_shipment_inventory_mode(data):
