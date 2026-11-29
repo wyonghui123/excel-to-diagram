@@ -17,12 +17,15 @@
 拦截器）转换成各自的错误类型。
 """
 
+from dataclasses import dataclass, field
 from typing import Any, Dict, Optional
 
 EXECUTABLE_STATUSES = ('planned', 'in_progress')
 TERMINAL_STATUSES = ('draft', 'done', 'cancelled')
 TASK_TYPE_ACTIVITY = 'activity'
 DESIGN_MODE_ENGINEERED = 'engineered'
+#: G5：工单锁定归属的状态（唯一真源，服务层 STATUS_RELEASED 由它派生）
+LOCKED_STATUSES = ('released',)
 
 RULE_PROJECT_REQUIRED = 'PROJECT_TASK_PROJECT_REQUIRED'
 RULE_PROJECT_MISMATCH = 'PROJECT_TASK_PROJECT_MISMATCH'
@@ -30,6 +33,8 @@ RULE_NOT_EXECUTABLE = 'PROJECT_TASK_NOT_EXECUTABLE'
 RULE_TASK_REQUIRED = 'PROJECT_TASK_REQUIRED'
 RULE_TASK_LOCKED = 'PROJECT_TASK_LOCKED'
 RULE_TASK_REFERENCED = 'PROJECT_TASK_REFERENCED'
+#: S1：工单项目与需求来源反查项目不一致（原 MD_G22，由声明式与服务路径共用）
+RULE_SOURCE_MISMATCH = 'ST_PROJECT_MISMATCH'
 
 
 def _table_name(entity: str, fallback: str) -> str:
@@ -238,3 +243,124 @@ def assert_task_not_referenced(ds, task_id: Any) -> None:
         '项目任务已被引用（%s），请先解绑后再删除或取消' % detail,
         field_name='id', rule=RULE_TASK_REFERENCED, status_code=409,
         details={'project_task_id': to_int(task_id), 'references': counts})
+
+
+# ---------------------------------------------------------------------------
+# 归属派生 / 校验（声明式守卫与服务路径共用的唯一实现）
+# 依据: docs/specs/plan-asset-rule-model-hardening-2026-11-28.md §13.8.8-§13.8.10
+# ---------------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class Assignment:
+    """归属归一化结果；0 / None 表示未填。"""
+
+    project_id: int = 0
+    project_task_id: int = 0
+    order_line_id: Any = None
+    derived_from: str = 'manual'  # manual | demand:<type>:<id> | schedule:<id>
+
+
+@dataclass(frozen=True)
+class CheckResult:
+    """首个失败的判定结果；ok=True 时其余字段为空。"""
+
+    ok: bool = True
+    rule: str = ''
+    field_name: str = ''
+    message: str = ''
+    details: Dict[str, Any] = field(default_factory=dict)
+
+
+def _pick(payload: Dict[str, Any], old: Dict[str, Any],
+          source: Dict[str, Any], key: str):
+    """按 payload > old > source 取首个非空值；返回 (值, 是否来自 source)。"""
+    for container in (payload, old, source):
+        value = container.get(key)
+        if not _blank(value):
+            return value, container is source
+    return None, False
+
+
+def resolve_assignment(ds, payload: Optional[Dict[str, Any]],
+                       source: Optional[Dict[str, Any]] = None,
+                       old: Optional[Dict[str, Any]] = None,
+                       params: Optional[Dict[str, Any]] = None) -> Assignment:
+    """派生归属：payload 显式值 > old > source > 空。只读、幂等、不抛错。
+
+    `ds` 当前不参与计算，仅为后续来源解析预留签名。
+    """
+    payload = dict(payload or {})
+    old = dict(old or {})
+    source = dict(source or {})
+
+    project_value, project_from_source = _pick(payload, old, source, 'project_id')
+    task_value, task_from_source = _pick(payload, old, source, 'project_task_id')
+    line_value, line_from_source = _pick(payload, old, source, 'order_line_id')
+
+    derived_from = 'manual'
+    if project_from_source or task_from_source or line_from_source:
+        demand_type = source.get('demand_type')
+        demand_id = source.get('demand_id')
+        schedule_id = source.get('schedule_id')
+        if demand_type and demand_id:
+            derived_from = 'demand:%s:%s' % (demand_type, demand_id)
+        elif schedule_id:
+            derived_from = 'schedule:%s' % schedule_id
+        else:
+            derived_from = 'demand'
+    return Assignment(
+        project_id=to_int(project_value),
+        project_task_id=to_int(task_value),
+        order_line_id=line_value,
+        derived_from=derived_from)
+
+
+def check_assignment(ds, assignment: Assignment,
+                     old: Optional[Dict[str, Any]] = None,
+                     params: Optional[Dict[str, Any]] = None,
+                     source: Optional[Dict[str, Any]] = None) -> CheckResult:
+    """G5 → S1 → G1 → G2 → G3 → G4，返回首个失败；只读、不写库。"""
+    params = params or {}
+    project_field = str(params.get('project_field') or 'project_id')
+    task_field = str(params.get('task_field') or 'project_task_id')
+    project_id = to_int(assignment.project_id)
+    task_id = to_int(assignment.project_task_id)
+    old = dict(old or {})
+
+    status = str(old.get('status') or '').strip().lower()
+    if old and status in LOCKED_STATUSES:
+        changed = (project_id != to_int(old.get('project_id'))
+                   or task_id != to_int(old.get('project_task_id')))
+        if changed:
+            return CheckResult(
+                False, RULE_TASK_LOCKED, task_field,
+                '工单已发布，禁止修改项目 / 项目任务归属',
+                {'work_order_id': old.get('id')})
+
+    source = dict(source or {})
+    source_project_id = to_int(source.get('project_id'))
+    if project_id and source_project_id and source_project_id != project_id:
+        return CheckResult(
+            False, RULE_SOURCE_MISMATCH, project_field,
+            '工单项目与项目任务归属不一致',
+            {'project_id': project_id,
+             'source_project_id': source_project_id})
+
+    if task_id:
+        if not project_id:
+            return CheckResult(False, RULE_PROJECT_REQUIRED, project_field,
+                               '填写项目任务时必须同时填写项目',
+                               {'project_task_id': task_id})
+        if table_exists(ds, task_table()):
+            try:
+                assert_task_executable(ds, project_id, task_id)
+            except ProjectTaskGuardError as error:
+                return CheckResult(False, error.rule, error.field_name,
+                                   str(error), error.details)
+        # 缺任务表的旧库 / 精简夹具：保持 fail-open，不阻断既有链路
+    try:
+        assert_engineered_task_required(ds, project_id, task_id)
+    except ProjectTaskGuardError as error:
+        return CheckResult(False, error.rule, error.field_name,
+                           str(error), error.details)
+    return CheckResult()

@@ -234,7 +234,7 @@ CONTROL_PARAM_BUDGET_OVERRUN_TOLERANCE = PARAM_BUDGET_OVERRUN_TOLERANCE_PCT
 DEFAULT_BUDGET_CONTROL_MODE = typed_default(PARAM_BUDGET_CONTROL_MODE)
 
 #: G15 G5：工单发布后项目归属锁定
-STATUS_RELEASED = 'released'
+STATUS_RELEASED = project_task_guard.LOCKED_STATUSES[0]
 PROJECT_TASK_COLUMN = 'project_task_id'
 ITEM_COLUMN = 'item_id'
 PLANNED_QTY_COLUMN = 'planned_qty'
@@ -349,43 +349,16 @@ class WorkOrderService:
         """
         data = dict(payload or {})
         old = dict(existing or {})
-        has_project = 'project_id' in data
-        has_task = PROJECT_TASK_COLUMN in data
-        project_id = data.get('project_id') if has_project \
-            else old.get('project_id')
-        task_id = data.get(PROJECT_TASK_COLUMN) if has_task \
-            else old.get(PROJECT_TASK_COLUMN)
-
-        try:
-            # G5：已发布工单锁定项目归属
-            if str(old.get('status') or '').strip().lower() == STATUS_RELEASED:
-                project_changed = has_project \
-                    and project_task_guard.to_int(data.get('project_id')) \
-                    != project_task_guard.to_int(old.get('project_id'))
-                task_changed = has_task \
-                    and project_task_guard.to_int(data.get(PROJECT_TASK_COLUMN)) \
-                    != project_task_guard.to_int(old.get(PROJECT_TASK_COLUMN))
-                if project_changed or task_changed:
-                    raise project_task_guard.ProjectTaskGuardError(
-                        '工单已发布，禁止修改项目 / 项目任务归属',
-                        field_name=PROJECT_TASK_COLUMN,
-                        rule=project_task_guard.RULE_TASK_LOCKED,
-                        details={'work_order_id': old.get('id')})
-
-            # G1 / G2 / G3：任务必带项目、同项目、activity 且可执行
-            if not _blank(task_id):
-                project_task_guard.assert_task_executable(
-                    self.ds, project_id, task_id)
-
-            # G4：engineered 多任务项目必须落到具体任务
-            project_task_guard.assert_engineered_task_required(
-                self.ds, project_id, task_id)
-        except project_task_guard.ProjectTaskGuardError as error:
+        assignment = project_task_guard.resolve_assignment(
+            self.ds, data, old=old or None)
+        result = project_task_guard.check_assignment(
+            self.ds, assignment, old=old or None)
+        if not result.ok:
             raise WorkOrderError(
-                str(error), field_name=error.field_name, rule=error.rule,
-                details=error.details)
-        return {'project_id': project_id,
-                PROJECT_TASK_COLUMN: task_id}
+                result.message, field_name=result.field_name, rule=result.rule,
+                details=result.details)
+        return {'project_id': assignment.project_id or None,
+                PROJECT_TASK_COLUMN: assignment.project_task_id or None}
 
     def _create_service(self, payload: Dict[str, Any]) -> Dict[str, Any]:
         """创建服务工单并生成 SLA 里程碑；返回 `{'id', 'work_order_no', 'status', 'sla'}`。"""
@@ -542,25 +515,21 @@ class WorkOrderService:
 
         demand = self._resolve_demand(demand_type, demand_id)
 
-        # AC-09：project_task 来源时工单与任务必须归属同一项目（缺省则回填任务项目）
-        project_id = payload.get('project_id')
-        demand_project_id = demand.get('project_id')
-        if not _blank(demand_project_id):
-            if not _blank(project_id) \
-                    and str(project_id) != str(demand_project_id):
-                raise WorkOrderError(
-                    '工单项目与项目任务归属不一致',
-                    field_name='project_id', rule='ST_PROJECT_MISMATCH')
-            project_id = project_id if not _blank(project_id) else demand_project_id
-
-        # G15：项目任务来源的工单默认挂该任务；G1-G4 统一校验
-        task_id = payload.get(PROJECT_TASK_COLUMN)
-        if _blank(task_id) and str(demand_type) == SOURCE_DEMAND_PROJECT_TASK:
-            task_id = demand_id
-        scope = self.validate_project_scope({
-            'project_id': project_id, PROJECT_TASK_COLUMN: task_id})
-        project_id = scope.get('project_id')
-        task_id = scope.get(PROJECT_TASK_COLUMN)
+        # AC-09：需求来源派生 + G1-G5 统一判定（SSOT: project_task_guard）
+        source = dict(demand or {})
+        source.update({'demand_type': demand_type, 'demand_id': demand_id})
+        if str(demand_type) == SOURCE_DEMAND_PROJECT_TASK \
+                and _blank(source.get('project_task_id')):
+            source['project_task_id'] = demand_id
+        assignment = project_task_guard.resolve_assignment(
+            self.ds, payload, source=source)
+        result = project_task_guard.check_assignment(
+            self.ds, assignment, source=source)
+        if not result.ok:
+            raise WorkOrderError(result.message, field_name=result.field_name,
+                                 rule=result.rule, details=result.details)
+        project_id = assignment.project_id or None
+        task_id = assignment.project_task_id or None
 
         schedule_id = payload.get('schedule_id')
         if not _blank(schedule_id):

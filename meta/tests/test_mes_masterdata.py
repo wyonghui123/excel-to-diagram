@@ -378,7 +378,7 @@ class TestGuards:
         mismatch = guard(_ctx({'source_demand_type': 'project_task',
                                'source_demand_id': 11, 'project_id': 8},
                               source=source))
-        assert not mismatch.ok and mismatch.rule == 'MD_G22'
+        assert not mismatch.ok and mismatch.rule == 'ST_PROJECT_MISMATCH'
         missing = guard(_ctx({'source_demand_type': 'project_task',
                               'source_demand_id': 11}, source=source))
         assert not missing.ok and missing.field_name == 'project_id'

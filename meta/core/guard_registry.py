@@ -1337,27 +1337,49 @@ def work_order_operation_not_standard_operation(ctx: GuardContext) -> GuardResul
 
 @register('work_order_project_task_same_project')
 def work_order_project_task_same_project(ctx: GuardContext) -> GuardResult:
-    """MD-G22：project_task 来源工单的 project_id 非空且等于来源任务项目。"""
+    """G1-G5 + S1：工单项目 / 项目任务归属。
+
+    与 WorkOrderService.validate_project_scope 共用 project_task_guard 的
+    check_assignment（唯一判定实现）；本函数只负责取数与结果映射。
+    """
+    from meta.services import project_task_guard as guard
+
+    params = ctx.declaration.get('params') or {}
+    project_field = str(params.get('project_field') or 'project_id')
+    task_field = str(params.get('task_field') or 'project_task_id')
+    source_type_value = str(params.get('source_type_value') or 'project_task')
     data = ctx.effective_data
-    if str(data.get('source_demand_type') or '') != 'project_task':
+    is_task_source = str(
+        data.get(params.get('source_type_field') or 'source_demand_type') or ''
+    ) == source_type_value
+
+    source_id = _to_int(
+        data.get(params.get('source_id_field') or 'source_demand_id'))
+    source = None
+    if is_task_source and source_id:
+        row = _load_one(
+            ctx, 'SELECT id, project_id FROM project_tasks WHERE id = ?',
+            [source_id])
+        if row:
+            source = {'project_id': row.get('project_id'),
+                      'project_task_id': source_id,
+                      'demand_type': source_type_value,
+                      'demand_id': source_id}
+
+    task_id = _to_int(data.get(task_field))
+    if not task_id and is_task_source:
+        task_id = source_id
+
+    assignment = guard.Assignment(
+        project_id=_to_int(data.get(project_field)),
+        project_task_id=task_id,
+        order_line_id=data.get('order_line_id'))
+    result = guard.check_assignment(
+        ctx.data_source, assignment, old=dict(ctx.old_data or {}) or None,
+        params=params, source=source)
+    if result.ok:
         return GuardResult.pass_()
-
-    project_id = _to_int(data.get('project_id'))
-    if not project_id:
-        return GuardResult.fail(
-            '项目任务来源工单必须填写项目', 'project_id', 'MD_G22')
-
-    source_id = _to_int(data.get('source_demand_id'))
-    if not source_id:
-        return GuardResult.pass_()  # 来源缺失由桥接/AC-09 兜底
-    row = _load_one(
-        ctx, 'SELECT id, project_id FROM project_tasks WHERE id = ?', [source_id])
-    if row is None or not row:
-        return GuardResult.pass_()  # 夹具缺表 / 来源不存在
-    if _to_int(row.get('project_id')) != project_id:
-        return GuardResult.fail(
-            '工单项目与来源项目任务不一致', 'project_id', 'MD_G22')
-    return GuardResult.pass_()
+    return GuardResult.fail(result.message, result.field_name, result.rule)
 
 
 @register('work_definition_operation_referenced_source_valid')

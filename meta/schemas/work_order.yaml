@@ -1491,8 +1491,17 @@ ui_view_config:
       enableDetail: true
       enableAutoCrud: true
 
-# [MD-G22 2026-11-25] project_task 来源工单必须归属来源任务同一项目
-# （规范源：spec-mes-masterdata-2026-11-24.md v1.5 §15）
+# [MD-G22 2026-11-25 / O3 2026-11-29] 工单项目任务归属：G1-G5 + 来源一致性 S1
+# （规范源：spec-mes-masterdata-2026-11-24.md v1.5 §15；
+#   实现契约：plan-asset-rule-model-hardening-2026-11-28.md §13.8.8-§13.8.10）
+# params 只声明「字段名」；规则码 / 状态集合 / 表名分别以
+# project_task_guard 常量与 MetadataResolver 为唯一真源，不在此重复。
 guards:
   - name: work_order_project_task_same_project
     actions: [crud_create, crud_update]
+    params:
+      project_field: project_id
+      task_field: project_task_id
+      source_type_field: source_demand_type
+      source_type_value: project_task
+      source_id_field: source_demand_id

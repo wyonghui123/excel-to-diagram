@@ -1153,18 +1153,18 @@ Persist（写入）  拦截器：把 Assignment 写回 context.params；service�
 ```
 
 - 单一校验实现：`project_task_guard.check_assignment(ds, assignment, old=None)`，声明式 guard、`validate_project_scope`、`ProjectTaskGuardInterceptor` 三处共用。
-- 派生优先级固定：**payload 显式值 > 需求来源派生值 > 空**；显式值与来源冲突时按校验规则拒绝，不静默覆盖。
-- 派生幂等：resolve 只读不写；重复调用结果一致；`derived_from`（`demand:<type>:<id>` / `schedule:<id>` / `manual`）随结果返回，落 `context.extra` 供审计，不新增表列。
+- 派生优先级固定：**payload 显式值 > 旧值 > 需求来源派生值 > 空**；显式值与来源冲突时按校验规则拒绝，不静默覆盖。
+- 派生幂等：resolve 只读不写；重复调用结果一致；`derived_from`（`demand:<type>:<id>` / `schedule:<id>` / `manual`）仅随结果返回供断言与审计，不落库、不改变 8 键回填契约。
 
 #### 13.8.5 改造步骤（小步、可回滚）
 
 | 步 | 内容 | 文件 | 验收 |
 |---|---|---|---|
-| O3-1 | YAML 补 params：`project_field`/`task_field`/`source_type_field`/`source_id_field`/`task_table`/`project_table`/`activity_type`/`executable_states`/`engineered_mode`/`locked_states`/`rules` | `meta/schemas/work_order.yaml` | `field_policy('work_order')` 可读出全部键 |
-| O3-2 | registry 参数化：按 params 调 `check_assignment`，规则码从 `params.rules` 取，不再硬编码 `MD_G22` | `meta/core/guard_registry.py` | 声明式路径 G1-G5 逐条命中 |
+| O3-1 | YAML 补 params：只声明 5 个字段名 `project_field` / `task_field` / `source_type_field` / `source_type_value` / `source_id_field` | `meta/schemas/work_order.yaml` | params 恰为 5 键（测试守护） |
+| O3-2 | registry 改为调用 `check_assignment`，只读 5 个字段名；规则码 / 状态集合 / 表名全部来自 `project_task_guard` 与 `MetadataResolver` | `meta/core/guard_registry.py` | 声明式路径 G1-G5 逐条命中 |
 | O3-3 | 命令式瘦身：`validate_project_scope` = `resolve + check_assignment`，删本地重复判断，保持返回 `{project_id, project_task_id}` 契约 | `meta/services/work_order_service.py` | `test_project_g15_guards` / `test_project_p15` 全绿 |
-| O3-4 | 错误码统一：同义条件 `MD_G22` → `ST_PROJECT_MISMATCH`；G2 保留 `PROJECT_TASK_PROJECT_MISMATCH`（语义不同），文档给出映射表 | `guard_registry.py`、`test_mes_masterdata.py` | 仅此 1 处对外 code 变更，其余不变 |
-| O3-5 | 派生下沉：抽 `resolve_assignment(payload, source)`，`_guard_production_create` 只调用它并写回 params | `work_order_service.py`、`project_task_guard_interceptor.py` | 8 字段回填结果逐字段一致 |
+| O3-4 | 错误码统一：同义条件 `MD_G22` → `ST_PROJECT_MISMATCH`（新增常量 `RULE_SOURCE_MISMATCH`）；G2 保留 `PROJECT_TASK_PROJECT_MISMATCH`（语义不同） | `project_task_guard.py`、`test_mes_masterdata.py` | 仅此 1 处对外 code 变更，其余不变 |
+| O3-5 | 派生下沉：`_prepare_production` 用 `resolve_assignment(payload, source)` 取归属；拦截器只调用 service 回填，无自有派生，不改 | `meta/services/work_order_service.py` | 8 字段回填结果逐字段一致 |
 | O3-6 | 差分测试：同一夹具下声明式与服务路径对 G1-G5 的 `(ok, rule, field)` 全等；派生优先级 / 冲突 / 发布后锁定各 1 例 | 新增 `meta/tests/service/test_work_order_assignment_contract.py` | 5 规则 × 2 入口矩阵全绿 |
 
 **错误码映射表**（O3-4 后）：
@@ -1195,59 +1195,71 @@ Persist（写入）  拦截器：把 Assignment 写回 context.params；service�
 #### 13.8.8 实现契约摘要（实现期只读，50 行内）
 
 ```
+【SSOT 三条唯一真源】
+规则码   meta/services/project_task_guard.RULE_*（YAML 不重复声明）
+状态集合 project_task_guard.EXECUTABLE_STATUSES / LOCKED_STATUSES
+表名     MetadataResolver（task_table() / project_table()），YAML 不重复声明
+判定     check_assignment()  ——声明式 guard 与服务路径都只做取数 + 结果映射
+派生     resolve_assignment() ——仅服务建单路径使用；声明式入口不派生
+
 【三层】
-Resolve  resolve_assignment(ds, payload, source=None, params=None) -> Assignment   只读、幂等、不抛错
+Resolve  resolve_assignment(ds, payload, source=None, old=None, params=None) -> Assignment
+                                                              只读、幂等、不抛错；priority: payload > old > source > 空
 Check    check_assignment(ds, assignment, old=None, params=None, source=None) -> CheckResult
-                                                                                 只读、不写库、返回首个失败
-Persist  声明式 guard：只做 Check，不派生（crud 路径字段已由前端显式提交）
-         服务建单：_prepare_production / _create_service / _prepare_manual 用 Resolve 结果落库
-         生产建单拦截器：_guard_production_create 用 Resolve 结果回填 context.params（8 键不变）
+                                                              只读、不写库、返回首个失败
+Persist  声明式 guard：只做 Check（crud 路径字段已由前端显式提交，不派生）
+         服务建单：_prepare_production 用 Resolve 结果落库
+         project_task_guard_interceptor：不改（派生已由 _prepare_production 完成）
 
 【单一判定实现】meta/services/project_task_guard.py
   + @dataclass(frozen=True) Assignment / CheckResult
   + resolve_assignment(...) / check_assignment(...)
-  · 沿用既有 load_task / table_exists / to_int；G1-G4 逻辑从 assert_* 平移，assert_* 保持不变
+  · 沿用既有 load_task / table_exists / to_int / assert_*；assert_* 签名与行为不变
 
 【两入口】
-  ① 声明式：guard_registry.work_order_project_task_same_project（declarative_guard_interceptor priority=48）
-     读 ctx.param(...)，把 CheckResult 映射为 GuardResult
-  ② 服务路径：work_order_service.validate_project_scope（:343）内部改为 Resolve + Check，
-     再映射为 ProjectTaskGuardError → WorkOrderError；签名与返回 {project_id, project_task_id} 不变
+  ① 声明式：guard_registry.work_order_project_task_same_project（priority=48）
+     读 ctx.declaration['params'] 的 5 个字段名 → 组装 Assignment → check_assignment
+     → CheckResult 映射为 GuardResult（message / field_name / rule 原样透传）
+  ② 服务路径：work_order_service.validate_project_scope（:343）改为 Resolve + Check，
+     再映射为 WorkOrderError；签名与返回 {project_id, project_task_id} 不变
+     _prepare_production（:518）同样改为 Resolve + Check，project_id / task_id 取 Assignment
 
 【规则顺序】G5（仅 old 存在）→ S1（来源项目一致性，原 MD-G22）→ G1 → G2 → G3 → G4
 
-【错误码】G1 PROJECT_TASK_PROJECT_REQUIRED｜G2 PROJECT_TASK_PROJECT_MISMATCH｜
+【错误码（模块常量，唯一真源）】
+          G1 PROJECT_TASK_PROJECT_REQUIRED｜G2 PROJECT_TASK_PROJECT_MISMATCH｜
           G3 PROJECT_TASK_NOT_EXECUTABLE｜G4 PROJECT_TASK_REQUIRED｜G5 PROJECT_TASK_LOCKED｜
-          S1 ST_PROJECT_MISMATCH（原 MD_G22 并入）
+          S1 ST_PROJECT_MISMATCH（RULE_SOURCE_MISMATCH，原 MD_G22 并入）
 
-【改动文件】6 个，无表 / 列 / 迁移改动
-  1 meta/schemas/work_order.yaml              （O3-1 只加 params）
-  2 meta/core/guard_registry.py               （O3-2 实现改参数化调用）
-  3 meta/services/project_task_guard.py       （O3-2/3/5 新增 2 类 + 2 函数）
-  4 meta/services/work_order_service.py       （O3-3/5 瘦身 + 派生下沉）
-  5 meta/core/interceptors/project_task_guard_interceptor.py （O3-5 改调 resolve）
-  6 meta/tests/service/test_work_order_assignment_contract.py（O3-6 新增）
+【改动文件】5 个，无表 / 列 / 迁移改动
+  1 meta/schemas/work_order.yaml              （O3-1 只加 5 个字段名 params）
+  2 meta/core/guard_registry.py                （O3-2 实现改为调用 check_assignment）
+  3 meta/services/project_task_guard.py        （O3-2/3 新增 2 类 + 2 函数 + 2 常量）
+  4 meta/services/work_order_service.py        （O3-3/5 两入口瘦身 + 派生下沉）
+  5 meta/tests/service/test_work_order_assignment_contract.py（O3-6 新增）
+  另：meta/tests/test_mes_masterdata.py:381 断言码 MD_G22 → ST_PROJECT_MISMATCH（O3-4）
 
 【不变量（回归红线）】
   · validate_project_scope(payload, existing=None) 签名不变，返回键恒为 project_id / project_task_id
   · validate_production_create 返回键集不变（demand_type/demand_id/order_id/order_line_id/
     customer_account_id/project_id/project_task_id/schedule_id/item_id/planned_qty）
-  · 拦截器回填 8 键不变；WorkOrderError 的 field_name / rule / details 逐条不变（S1 除外，见 O3-4）
+  · 拦截器 8 键回填不变（本轮不改拦截器）
   · assert_task_scope / assert_task_executable / assert_engineered_task_required 对外行为不变
+  · G5 判定口径 = 「归属值是否与旧行不同」，payload 携带同值不视为变更（G15 A5 红线）
 ```
 
 **为什么声明式入口不派生**：`crud_create/crud_update` 的 payload 已是前端整表单值，服务端再做派生会与
-「显式值优先」冲突，且 `GuardContext` 无写通道。派生只发生在「服务建单」与「生产建单拦截器」两处，
-这两处的输出都在本步之前就是回填语义（`:545-576`、`interceptor:103-107`）。
+「显式值优先」冲突，且 `GuardContext` 是只读上下文。派生只发生在服务建单 `_prepare_production`，
+其输出在本步之前就是回填语义（`:518-532`）。`project_task_guard_interceptor` 因此无需改动。
 
 #### 13.8.9 YAML params 完整声明（O3-1）
 
-`meta/schemas/work_order.yaml:1494-1498` 现状只有 `name` + `actions`，改为：
+`meta/schemas/work_order.yaml:1494-1507` 现状只有 `name` + `actions`，改为**只声明 5 个字段名**：
 
 ```yaml
 # [MD-G22 2026-11-25 / O3-1 2026-11-29] 工单项目归属守卫（G1-G5 + 来源一致性 S1）
-# params 是 project_task_guard 模块常量的声明式投影；缺省值见 guard_registry 实现，
-# 二者一致性由 test_work_order_assignment_contract.py 守护。
+# params 只声明「字段名」。规则码 / 状态集合 / 表名不在 YAML 重复声明：
+# 唯一真源为 project_task_guard 模块常量与 MetadataResolver。
 guards:
   - name: work_order_project_task_same_project
     actions: [crud_create, crud_update]
@@ -1257,19 +1269,6 @@ guards:
       source_type_field: source_demand_type
       source_type_value: project_task
       source_id_field: source_demand_id
-      task_table: null            # null ⇒ MetadataResolver.get_table_name('project_task')
-      project_table: null         # null ⇒ MetadataResolver.get_table_name('project')
-      activity_type: activity
-      executable_states: [planned, in_progress]
-      engineered_mode: engineered
-      locked_states: [released]
-      rules:
-        project_required: PROJECT_TASK_PROJECT_REQUIRED
-        project_mismatch: PROJECT_TASK_PROJECT_MISMATCH
-        not_executable: PROJECT_TASK_NOT_EXECUTABLE
-        task_required: PROJECT_TASK_REQUIRED
-        locked: PROJECT_TASK_LOCKED
-        source_mismatch: ST_PROJECT_MISMATCH
 ```
 
 | 键 | 类型 | 缺省（`ctx.param` 未取到时） | 消费位置 |
@@ -1278,16 +1277,12 @@ guards:
 | `task_field` | str | `project_task_id` | G2-G5 的 field_name |
 | `source_type_field` / `source_type_value` | str | `source_demand_type` / `project_task` | S1 触发条件 |
 | `source_id_field` | str | `source_demand_id` | S1 读取来源主键 |
-| `task_table` / `project_table` | str \| null | null（走 `MetadataResolver`） | G2 / G4 查询，保持表名 SSOT 单一 |
-| `activity_type` | str | `TASK_TYPE_ACTIVITY` | G3 类型判定 |
-| `executable_states` | list[str] | `EXECUTABLE_STATUSES` | G3 状态判定 |
-| `engineered_mode` | str | `DESIGN_MODE_ENGINEERED` | G4 触发 |
-| `locked_states` | list[str] | `('released',)` | G5 触发 |
-| `rules.*` | str | 见 13.8.5 映射表 | 全部规则的输出码 |
 
-- 读取方式统一 `ctx.param('rules', {})` 取子字典后再 `.get('project_required', RULE_...)`，**禁止**在 registry 里硬编码字符串。
-- `task_table` / `project_table` 只为测试替身留逃生口；生产保持 null，避免第二份表名真源。
-- 漂移守护：`test_yaml_params_match_guard_constants` 断言 `executable_states` / `activity_type` / `engineered_mode` / `locked_states` 与模块常量逐项相等。
+- **不再声明** `rules.*` / `executable_states` / `engineered_mode` / `locked_states` /
+  `task_table` / `project_table` / `activity_type`：这些在 YAML 里再写一遍就是第二真源，
+  漂移风险大于可配置收益。判定所需的码与集合一律从 `project_task_guard` 导入。
+- 漂移守护：`test_yaml_params_declare_only_field_names` 断言 params 恰好为上述 5 键字典，
+  且 `actions == ['crud_create', 'crud_update']`（新增键即失败，防止真源回流）。
 
 #### 13.8.10 函数契约（O3-3 / O3-5）
 
@@ -1333,7 +1328,7 @@ def check_assignment(ds, assignment: Assignment,
 |---|---|
 | `payload` 键 | `project_id` / `project_task_id` / `order_line_id`；空串与 `None` 均视为未填（`_blank`） |
 | `source` 键 | `project_id` / `project_task_id` / `order_line_id` / `demand_type` / `demand_id` / `schedule_id`；生产需求来源由 `_resolve_demand` 返回的 dict 直接传入 |
-| 优先级 | 逐字段独立判断：`payload` 非空用 payload，否则用 source，否则 `0` / `None`；不做「整组优先」 |
+| 优先级 | 逐字段独立判断：`payload` 非空用 payload，其次 `old`，再次 `source`，都空则 `0` / `None`；不做「整组优先」 |
 | `derived_from` | 至少一个字段取自 source 时为 `demand:<type>:<id>`；仅 `schedule_id` 来源时为 `schedule:<id>`；全取 payload 或全空为 `manual` |
 | 副作用 | 无：不写库、不写 trace、不缓存；`ds` 参数预留给后续来源解析（当前实现可不使用，保留签名以稳定调用方） |
 | 异常 | 不抛：数值经 `to_int` 归零，无法解析的类型按未填处理 |
@@ -1342,39 +1337,60 @@ def check_assignment(ds, assignment: Assignment,
 
 | 顺序 | 规则 | 触发条件 | 返回 |
 |---|---|---|---|
-| 1 | G5 | `old` 非空 且 `old.status ∈ locked_states` 且 `project_id` 或 `project_task_id` 与 `old` 不同 | `rules.locked`，field=`task_field`，details 含 `work_order_id` |
-| 2 | S1 | `source` 非空 且 `source.project_id` 非空 且 `assignment.project_id` 非空且不等 | `rules.source_mismatch`，field=`project_field` |
-| 3 | G1 | `project_task_id` 非 0 且 `project_id` 为 0 | `rules.project_required`，field=`project_field` |
-| 4 | G2 | 任务表存在但任务行不存在；或 `行.project_id != project_id` | `rules.project_mismatch`，field=`task_field` |
-| 5 | G3 | `task_type` 非空且 `!= activity_type`；或 `status ∉ executable_states` | `rules.not_executable`，field=`task_field` |
-| 6 | G4 | `project_id` 非 0 且 `project_task_id` 为 0 且项目 `design_mode == engineered_mode` 且 activity 任务数 > 1 | `rules.task_required`，field=`task_field` |
+| 1 | G5 | `old` 非空 且 `old.status ∈ LOCKED_STATUSES` 且 `project_id` 或 `project_task_id` 与 `old` 不同 | `RULE_TASK_LOCKED`，field=`task_field`，details 含 `work_order_id` |
+| 2 | S1 | `source` 非空 且 `source.project_id` 非空 且 `assignment.project_id` 非空且不等 | `RULE_SOURCE_MISMATCH`，field=`project_field` |
+| 3 | G1 | `project_task_id` 非 0 且 `project_id` 为 0 | `RULE_PROJECT_REQUIRED`，field=`project_field` |
+| 4 | G2 | 任务表存在但任务行不存在；或 `行.project_id != project_id` | `RULE_PROJECT_MISMATCH`，field=`task_field` |
+| 5 | G3 | `task_type` 非空且 `!= TASK_TYPE_ACTIVITY`；或 `status ∉ EXECUTABLE_STATUSES` | `RULE_NOT_EXECUTABLE`，field=`task_field` |
+| 6 | G4 | `project_id` 非 0 且 `project_task_id` 为 0 且项目 `design_mode == DESIGN_MODE_ENGINEERED` 且 activity 任务数 > 1 | `RULE_TASK_REQUIRED`，field=`task_field` |
 | — | fail-open | 任务 / 项目表不存在，或项目行不存在（旧库 / 测试替身） | `ok=True` |
 
-- `project_task_id` 为 0 时跳过 G2 / G3；`source` 为 None 时跳过 S1（创建路径由 `_prepare_production` 单独先判，保持现有 `ST_PROJECT_MISMATCH` 时点）。
-- G5 只在 `old` 非空时生效，等价于现状「仅 update」。
+- `project_task_id` 为 0 时跳过 G1 / G2 / G3；`old` 为空时跳过 G5。
+- **G5 口径 = 值变化**：`project_id` / `project_task_id` 与旧行不同才算变更；payload 携带同值放行
+  （`test_project_g15_guards.py::test_a5_released_work_order_locks_project_scope` 红线）。
+- G2 / G3 仅在 `table_exists(ds, task_table())` 为真时执行；缺表视为旧库 / 精简夹具，fail-open。
+  G4 始终执行（其内部同样对缺表 fail-open，由 `assert_engineered_task_required` 保证）。
 
-**两入口映射（Persist 层）**
+**两入口映射（Persist 层，实际实现）**
 
 ```python
-# 声明式（guard_registry）
-result = check_assignment(ctx.data_source, assignment, old=ctx.old_data or None,
-                          params=ctx.declaration.get('params') or {},
-                          source=_source_from_row(ctx.effective_data))
+# 声明式（guard_registry.work_order_project_task_same_project）
+params = ctx.declaration.get('params') or {}          # 只有 5 个字段名
+data = ctx.effective_data
+source = {'project_id': row['project_id'], 'project_task_id': source_id, ...} \
+    if is_task_source else None                       # _load_one 查 project_tasks
+assignment = guard.Assignment(project_id=_to_int(data[project_field]),
+                              project_task_id=task_id,
+                              order_line_id=data.get('order_line_id'))
+result = guard.check_assignment(ctx.data_source, assignment,
+                                old=dict(ctx.old_data or {}) or None,
+                                params=params, source=source)
 return GuardResult.pass_() if result.ok else \
     GuardResult.fail(result.message, result.field_name, result.rule)
 
 # 服务路径（validate_project_scope）
-assignment = resolve_assignment(self.ds, data, source=source)
-result = check_assignment(self.ds, assignment, old=old or None, params=_guard_params('work_order'), source=source)
+assignment = resolve_assignment(self.ds, data, old=old or None)
+result = check_assignment(self.ds, assignment, old=old or None)   # 用模块常量默认值
 if not result.ok:
     raise WorkOrderError(result.message, field_name=result.field_name,
                          rule=result.rule, details=result.details)
 return {'project_id': assignment.project_id or None,
         PROJECT_TASK_COLUMN: assignment.project_task_id or None}
+
+# 服务路径（_prepare_production）
+source = dict(demand or {}) | {'demand_type': demand_type, 'demand_id': demand_id}
+if demand_type == 'project_task' and _blank(source.get('project_task_id')):
+    source['project_task_id'] = demand_id
+assignment = resolve_assignment(self.ds, payload, source=source)
+result = check_assignment(self.ds, assignment, source=source)
+...
+project_id, task_id = assignment.project_id or None, assignment.project_task_id or None
 ```
 
-- `_guard_params('work_order')` 复用 `guard_registry` 从 YAML 装载的 declaration（新增只读访问器），保证声明式与服务路径读同一份 params。
-- 声明式入口的 `assignment` 由 `effective_data` 构造（`project_id` / `project_task_id` 经 `to_int`），`source` 由 `source_demand_type == project_task` 时查 `project_tasks` 得到。
+- 声明式入口从 YAML 只取字段名；判定参数（状态集合 / 表名 / 规则码）全部走模块常量，
+  两条路径不会因为「读不到 YAML params」而产生行为分叉。
+- 声明式入口的 `source` 仅在 `source_demand_type == project_task` 时查询，
+  `_load_one` 的 SQL 固定为 `SELECT id, project_id FROM project_tasks WHERE id = ?`（与既有 stub 兼容）。
 - `validate_project_scope` 返回 `None`（而非 `0`）以保持现有落库行为（`_blank` 判空）。
 
 #### 13.8.11 测试用例矩阵（O3-6）
@@ -1397,13 +1413,27 @@ return {'project_id': assignment.project_id or None,
 | 12 | D2 来源派生 | payload 空，source 含 project/task/line | — | 输出等于 source 值，`derived_from='demand:project_task:<id>'` |
 | 13 | D3 冲突不静默覆盖 | payload project 与 source 不同 | — | `check_assignment` 返回 `ST_PROJECT_MISMATCH`（非 `ok`） |
 | 14 | D4 计划行派生 + 幂等 | `schedule_id` 来源 | — | `order_line_id` 来自计划行，`derived_from='schedule:<id>'`；连调两次结果相等 |
-| 15 | 参数漂移守护 | — | `test_yaml_params_match_guard_constants` 断言 4 组常量 + 6 个规则码与 YAML 一致 | — |
+| 15 | YAML 仅声明字段名 | — | `test_yaml_params_declare_only_field_names` 断言 params 恰为 5 键、actions 恰为 2 值（新增键即失败） | — |
 
 **入口调用方式**
 
 - 声明式列：`GuardContext(object_id='work_order', action='crud_create'|'crud_update', params=payload, old_data=old, data_source=ds, declaration={'params': params})` 直调 `GUARDS['work_order_project_task_same_project']`；另补 1 例经 `declarative_guard_interceptor` 全链路，确认 priority 48 生效。
 - 服务列：`WorkOrderService(ds).validate_project_scope(payload, existing=old)`，用 `pytest.raises(WorkOrderError)` 断言 `rule` / `field_name`。
 - 断言统一比较三元组 `(ok, rule, field_name)`，不比较 message 文本（消息可优化，码不可漂移）。
+
+**执行结果（2026-11-29）**
+
+```
+python d:\filework\test.py --file meta/tests/service/test_work_order_assignment_contract.py
+→ 15 passed
+```
+
+- 文件头需 `os.environ.setdefault('ALLOW_RAW_SQL', '1')`（`test.py` 对含 `sqlite3.connect`
+  的测试默认整文件 SKIP，与 `test_project_g15_guards.py` 同口径）。
+- 回归：`test_project_g15_guards`（含 A5 发布锁）、`test_mes_masterdata`、`test_declarative_guard`、
+  `test_work_order_service`、`test_work_order_production`、`test_project_p15`、
+  `test_sales_order_line_project_task` 全绿；`test_time_entry` 存在**存量**失败
+  （断言 `note VARCHAR(200)`，YAML 已是 `max_length: 500`），与 O3 无关，未在本轮修。
 
 #### 13.8.12 迁移与回滚
 
@@ -1413,7 +1443,7 @@ return {'project_id': assignment.project_id or None,
 | O3-2 | 声明式判定从 1 条扩到 G1-G5 + S1 | **CRUD 路径新增拒绝**：G3 / G4 / S1 可能拦截此前放行的请求；G2「任务不存在」由 pass 改 fail | revert 该 commit；上线前必须跑 `test_declarative_guard` + `test_work_order_service` + 建单 E2E |
 | O3-3 | 内部重构（Resolve + Check） | 无：签名、返回键、异常字段不变 | revert；`test_project_g15_guards.py:383-405` 直调断言可即时暴露漂移 |
 | O3-4 | 码值 `MD_G22` → `ST_PROJECT_MISMATCH` | 仅 1 处对外 code；`src/` 检索 `MD_G22` 结果为 **0**（已确认），前端无分支依赖 | revert 单 commit；同步回滚 `meta/tests/test_mes_masterdata.py:381` |
-| O3-5 | 派生下沉到 `resolve_assignment` | 无：`validate_production_create` 返回键集与 8 键回填结果不变 | revert；用 `test_work_order_production` 对 8 键逐字段断言 |
+| O3-5 | 派生下沉到 `resolve_assignment`（仅 `_prepare_production`；拦截器只调用 service 并回填，无自有派生逻辑，故不改） | 无：`validate_production_create` 返回键集与 8 键回填结果不变 | revert；用 `test_work_order_production` 对 8 键逐字段断言 |
 | O3-6 | 新增测试文件 | 无 | 删除文件 |
 
 **实施顺序与提交**：O3-1 → O3-2 → O3-3 → O3-4 → O3-5 → O3-6，每步单独 commit，message 前缀 `feat(guard): O3-N ...`；O3-4 额外在正文标注「对外错误码变更」。
