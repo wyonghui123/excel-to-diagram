@@ -1131,6 +1131,14 @@ def _ensure_location_class_column(conn):
     conn.commit()
 
 
+def _ensure_item_volume_column(conn):
+    columns = [row[1] for row in conn.execute('PRAGMA table_info(items)')]
+    if 'volume' not in columns:
+        # build_db 手搓的 items 早于 W8.1，补列（仅测试库）
+        conn.execute('ALTER TABLE items ADD COLUMN volume REAL')
+    conn.commit()
+
+
 def build_putaway_db(planned=10.0):
     """建库：上架任务（LOC7 → LOC9）+ 库位分类 + rule_traces + HU 表。"""
     set_flag('ENABLE_WMS_WORK_EXECUTION', True)
@@ -1139,6 +1147,7 @@ def build_putaway_db(planned=10.0):
         'location_classes', 'rule_traces', 'handling_units'])
     seed(conn)
     _ensure_location_class_column(conn)
+    _ensure_item_volume_column(conn)
     conn.execute(
         "INSERT OR IGNORE INTO locations (id, code, name, status, org_id) "
         "VALUES (?, 'LOC9', '库位9', 'active', ?)", [TO_LOCATION_ID, ORG_ID])
@@ -1210,15 +1219,37 @@ def add_balance(conn, location_id, batch_id, qty=100.0, item_id=ITEM_ID,
 
 
 def add_handling_unit(conn, hu_id, location_id, status='open',
-                      gross_weight=None, org_id=ORG_ID):
+                      gross_weight=None, org_id=ORG_ID, volume=None,
+                      parent_hu_id=None):
     """补一条容器主档（容量占用按 SOT-27 从 handling_units 派生）。"""
     conn.execute(
         'INSERT INTO handling_units (id, hu_no, hu_type, org_id, location_id, '
-        'status, gross_weight, created_at) '
-        "VALUES (?, ?, 'carton', ?, ?, ?, ?, datetime('now'))",
-        [hu_id, 'HU%s' % hu_id, org_id, location_id, status, gross_weight])
+        'status, gross_weight, volume, parent_hu_id, created_at) '
+        "VALUES (?, ?, 'carton', ?, ?, ?, ?, ?, ?, datetime('now'))",
+        [hu_id, 'HU%s' % hu_id, org_id, location_id, status, gross_weight,
+         volume, parent_hu_id])
     conn.commit()
     return hu_id
+
+
+def set_item_volume(conn, volume, item_id=ITEM_ID):
+    """物料单件体积（W8.1 散货体积 = 单件体积 × 库存数量）。"""
+    conn.execute('UPDATE items SET volume = ? WHERE id = ?',
+                 [volume, item_id])
+    conn.commit()
+
+
+def set_task_kind(conn, kind, task_id=PUTAWAY_TASK_ID):
+    """切换任务类型（如 wms_replenish），用于越容放行来源判定。"""
+    conn.execute(
+        'INSERT OR IGNORE INTO task_kind_profiles (kind, label, category, '
+        'is_warehouse_task_required, transaction_profile, stock_mode, '
+        'result_profile, phase, is_enabled, created_at, tenant_id) '
+        "VALUES (?, '测试作业类型', 'move', 1, 'move_pair', 'any', 'none', "
+        "'P1', 1, datetime('now'), 1)", [kind])
+    conn.execute('UPDATE tasks SET task_kind = ? WHERE id = ?',
+                 [kind, task_id])
+    conn.commit()
 
 
 def set_rule_parameter(conn, code, value, def_id=None):

@@ -6,6 +6,7 @@
     python d:\\filework\\test.py --file meta/tests/service/test_work_execution_service.py
 """
 import inspect
+import json
 
 import pytest
 
@@ -27,8 +28,9 @@ from meta.tests.shared.work_execution_fixtures import (
     add_kind_task, add_non_move_task_with_wt, add_open_exception,
     add_operation_projection, add_org_feature_parameter, add_progress_views,
     build_putaway_db, build_work_execution_db, operation_status,
-    set_balance_reserved, set_location_class, set_org_feature_orgs,
-    set_rule_parameter, unknown_kind_rejected)
+    set_balance_reserved, set_item_volume, set_location_class,
+    set_org_feature_orgs, set_rule_parameter, set_task_kind,
+    unknown_kind_rejected)
 
 RESOLUTIONS = ('reallocate', 'adjust', 'reserve_release', 'return_to_stock',
                'manual_review', 'escalate_case')
@@ -618,3 +620,77 @@ def test_capacity_hu_count_occupancy_derived_from_handling_units():
     service = WorkExecutionService(MemDS(conn))
     occupancy = service._location_occupancy(TO_LOCATION_ID)
     assert occupancy['hu_count'] == 1
+
+
+def test_capacity_hu_count_counts_root_containers_only():
+    """W8.1：嵌套子箱不重复计入 HU 数，体积也只取根容器（SOT-35）。"""
+    conn = build_putaway_db()
+    add_handling_unit(conn, 9510, TO_LOCATION_ID, volume=30)
+    add_handling_unit(conn, 9511, TO_LOCATION_ID, volume=99,
+                      parent_hu_id=9510)
+    service = WorkExecutionService(MemDS(conn))
+    occupancy = service._location_occupancy(TO_LOCATION_ID)
+    assert occupancy['hu_count'] == 1
+    assert occupancy['volume'] == 30
+
+
+def test_capacity_volume_block_rejects_over_usable_volume():
+    """W8.1：散货体积超 usable_volume → block 拒绝并留 block 轨迹。"""
+    conn = build_putaway_db()
+    set_location_class(conn, PUTAWAY_CLASS_ID, usable_volume=50)
+    set_item_volume(conn, 2)
+    add_balance(conn, TO_LOCATION_ID, batch_id=12, qty=30)
+    set_rule_parameter(conn, PARAM_WMS_LOCATION_CAPACITY_MODE, 'block')
+    with pytest.raises(InventoryError) as error:
+        _confirm_putaway(MemDS(conn))
+    assert error.value.code == LOC_CAPACITY_EXCEEDED
+    rows = _rule_traces(conn, LOC_CAPACITY_EXCEEDED)
+    assert len(rows) == 1 and rows[0][0] == 'block'
+    payload = json.loads(rows[0][3])
+    assert 'usable_volume' in payload['exceeded']
+
+
+def test_capacity_volume_override_allows_replenish():
+    """W8.1：补货来源 + is_capacity_override=1 → 抑制 block，留 override。"""
+    conn = build_putaway_db()
+    set_location_class(conn, PUTAWAY_CLASS_ID, usable_volume=50,
+                       is_capacity_override=1)
+    set_item_volume(conn, 2)
+    add_balance(conn, TO_LOCATION_ID, batch_id=12, qty=30)
+    set_rule_parameter(conn, PARAM_WMS_LOCATION_CAPACITY_MODE, 'block')
+    set_task_kind(conn, 'wms_replenish')
+    result = _confirm_putaway(MemDS(conn))
+    assert result['task_status'] == 'done'
+    rows = _rule_traces(conn, LOC_CAPACITY_EXCEEDED)
+    assert len(rows) == 1 and rows[0][0] == 'override'
+    payload = json.loads(rows[0][3])
+    assert payload['override'] == 'is_capacity_override'
+    assert 'usable_volume' in payload['exceeded']
+
+
+def test_capacity_volume_override_ignored_for_putaway():
+    """W8.1：非补货来源即使分类允许越容也不放行。"""
+    conn = build_putaway_db()
+    set_location_class(conn, PUTAWAY_CLASS_ID, usable_volume=50,
+                       is_capacity_override=1)
+    set_item_volume(conn, 2)
+    add_balance(conn, TO_LOCATION_ID, batch_id=12, qty=30)
+    set_rule_parameter(conn, PARAM_WMS_LOCATION_CAPACITY_MODE, 'block')
+    with pytest.raises(InventoryError) as error:
+        _confirm_putaway(MemDS(conn))
+    assert error.value.code == LOC_CAPACITY_EXCEEDED
+
+
+def test_capacity_volume_missing_marked_in_trace():
+    """W8.1：物料体积空值按 0 计，轨迹 missing 标 volume。"""
+    conn = build_putaway_db()
+    set_location_class(conn, PUTAWAY_CLASS_ID, max_qty=1, usable_volume=1000)
+    add_balance(conn, TO_LOCATION_ID, batch_id=12, qty=5)
+    set_rule_parameter(conn, PARAM_WMS_LOCATION_CAPACITY_MODE, 'warn')
+    result = _confirm_putaway(MemDS(conn))
+    assert result['task_status'] == 'done'
+    rows = _rule_traces(conn, LOC_CAPACITY_EXCEEDED)
+    assert len(rows) == 1 and rows[0][0] == 'override'
+    payload = json.loads(rows[0][3])
+    assert payload['missing'] == ['volume']
+    assert payload['add']['volume'] == 0

@@ -653,11 +653,15 @@ class WorkExecutionService:
         self._check_location_mixing(task, wt, location_id)
         self._check_dg_segregation(task, wt, location_id)
         self._check_storage_condition(task, wt, location_id)
+        item_volume, volume_missing = self._item_volume(wt.get('item_id'))
         self._check_capacity(
             location_id,
             add_hu_count=0 if _blank(wt.get('hu_id')) else 1,
             add_qty=batch_qty, add_weight=self._hu_weight(wt.get('hu_id')),
-            uom_id=wt.get('uom_id'))
+            uom_id=wt.get('uom_id'),
+            add_volume=item_volume * float(batch_qty or 0),
+            volume_missing=volume_missing,
+            allow_override=self._capacity_override_allowed(task, location_id))
 
     def _rule_mode(self, code: str, location_id: Any) -> str:
         """读 off/warn/block；非 off 时再按库位组织解析一次（SOT-E33）。"""
@@ -844,12 +848,16 @@ class WorkExecutionService:
 
     def _check_capacity(self, location_id: Any, *, add_hu_count: int = 0,
                         add_qty: float = 0.0, add_weight: float = 0.0,
-                        uom_id: Any = None) -> None:
-        """W8：库位容量校验（上限取 location_class.max_*）。
+                        uom_id: Any = None, add_volume: float = 0.0,
+                        volume_missing: bool = False,
+                        allow_override: bool = False) -> None:
+        """W8/W8.1：库位容量校验（上限取 location_class.max_* / usable_volume）。
 
-        占用按 SOT-27 读时派生：HU 数 / 重量取 ``handling_units``（排除已发运），
-        数量取 ``inventory_balances.qty_on_hand``；数量换算只走
+        占用按 SOT-27 / SOT-35 读时派生：HU 数 / 重量取 ``handling_units``
+        （仅根容器计数），数量取 ``inventory_balances.qty_on_hand``，体积取
+        根 HU ``volume`` + 散货 ``items.volume × qty_on_hand``；数量换算只走
         ``uom_conversions.factor``（SOT-23）。mode=off 时除参数读取外零查询。
+        ``allow_override`` 仅对补货来源生效（SOT-35 第 8 条）。
         """
         if _blank(location_id):
             return
@@ -869,11 +877,15 @@ class WorkExecutionService:
              limits.get('max_qty')),
             ('max_weight', occupancy['weight'] + float(add_weight or 0),
              limits.get('max_weight')),
+            ('usable_volume', occupancy['volume'] + float(add_volume or 0),
+             limits.get('usable_volume')),
         )
         exceeded = [name for name, actual, limit in checks
                     if limit is not None and actual > float(limit) + 1e-9]
         if not exceeded:
             return
+        missing = ['volume'] if (occupancy.get('volume_missing')
+                                 or volume_missing) else []
         payload = {
             'location_id': location_id,
             'exceeded': exceeded,
@@ -882,8 +894,20 @@ class WorkExecutionService:
             'actual': {name: round(actual, 6) for name, actual, _l in checks},
             'add': {'hu_count': int(add_hu_count or 0),
                     'qty': round(add_qty_converted, 6),
-                    'weight': float(add_weight or 0)},
+                    'weight': float(add_weight or 0),
+                    'volume': round(float(add_volume or 0), 6)},
         }
+        if missing:
+            payload['missing'] = missing
+        if mode == 'block' and allow_override:
+            # 补货来源 + 库位分类允许越容：抑制 block，只留 override 轨迹
+            trace_code(self.ds, code=LOC_CAPACITY_EXCEEDED,
+                       trace_id=uuid.uuid4().hex, object_type='location',
+                       object_id=location_id,
+                       parameter_code=PARAM_WMS_LOCATION_CAPACITY_MODE,
+                       parameter_value=mode,
+                       inputs=dict(payload, override='is_capacity_override'))
+            return
         self._raise_or_trace(
             code=LOC_CAPACITY_EXCEEDED, mode=mode, object_type='location',
             object_id=location_id, payload=payload,
@@ -897,31 +921,46 @@ class WorkExecutionService:
             return {}
         rows = self.ds.query(
             'SELECT lc.max_hu_count, lc.max_qty, lc.max_qty_uom_id, '
-            'lc.max_weight FROM locations l '
+            'lc.max_weight, lc.usable_volume FROM locations l '
             'JOIN location_classes lc ON lc.id = l.location_class_id '
             'WHERE l.id = ?', [location_id])
         if not rows:
             return {}
         row = rows[0]
         limits: Dict[str, Any] = {}
-        for name in ('max_hu_count', 'max_qty', 'max_weight'):
+        for name in ('max_hu_count', 'max_qty', 'max_weight', 'usable_volume'):
             if row.get(name) is not None:
                 limits[name] = float(row[name])
         if limits:
             limits['max_qty_uom_id'] = row.get('max_qty_uom_id')
         return limits
 
-    def _location_occupancy(self, location_id: Any) -> Dict[str, float]:
-        """SOT-27：库位占用读时聚合（不新建占用列）。"""
-        hu_count, weight = 0, 0.0
+    def _location_occupancy(self, location_id: Any) -> Dict[str, Any]:
+        """SOT-27 / SOT-35：库位占用读时聚合（不新建占用列）。
+
+        HU 数只算根容器（``parent_hu_id IS NULL``，避免嵌套子箱重复计数）；
+        体积 = 根 HU ``volume`` + 散货 ``items.volume × qty_on_hand``，空值按
+        0 计并置 ``volume_missing``，由调用方写入轨迹 ``missing`` 标记。
+        """
+        hu_count, weight, hu_volume = 0, 0.0, 0.0
+        hu_volume_missing = False
         if self._table_exists('handling_units'):
+            root_only = self._column_exists('handling_units', 'parent_hu_id')
+            has_volume = self._column_exists('handling_units', 'volume')
+            where = ("location_id = ? AND status <> 'shipped'"
+                     + (' AND parent_hu_id IS NULL' if root_only else ''))
             rows = self.ds.query(
-                'SELECT COUNT(*) AS cnt, COALESCE(SUM(gross_weight), 0) AS w '
-                'FROM handling_units WHERE location_id = ? '
-                "AND status <> 'shipped'", [location_id])
+                'SELECT COUNT(*) AS cnt, COALESCE(SUM(gross_weight), 0) AS w, '
+                '%s AS v, %s AS vm FROM handling_units WHERE %s' % (
+                    'COALESCE(SUM(volume), 0)' if has_volume else '0',
+                    ('SUM(CASE WHEN volume IS NULL THEN 1 ELSE 0 END)'
+                     if has_volume else '0'),
+                    where), [location_id])
             if rows:
                 hu_count = int(rows[0].get('cnt') or 0)
                 weight = float(rows[0].get('w') or 0)
+                hu_volume = float(rows[0].get('v') or 0)
+                hu_volume_missing = bool(rows[0].get('vm') or 0)
         qty = 0.0
         if self._table_exists('inventory_balances'):
             rows = self.ds.query(
@@ -929,7 +968,67 @@ class WorkExecutionService:
                 'FROM inventory_balances WHERE location_id = ?', [location_id])
             if rows:
                 qty = float(rows[0].get('q') or 0)
-        return {'hu_count': hu_count, 'weight': weight, 'qty': qty}
+        loose_volume, loose_missing = self._loose_volume(location_id)
+        return {'hu_count': hu_count, 'weight': weight, 'qty': qty,
+                'volume': round(hu_volume + loose_volume, 6),
+                'volume_missing': hu_volume_missing or loose_missing}
+
+    def _loose_volume(self, location_id: Any) -> tuple:
+        """散货体积 = 库位库存体积 − 已装入 HU 的内容体积（SOT-35）。
+
+        余额与 HU 内容行在既有流程中并存（作业确认会同时落二者），因此必须
+        扣除 HU 内容避免重复计数；数据不一致时按 0 下限截断。
+        """
+        if not self._table_exists('inventory_balances') \
+                or not self._table_exists('items') \
+                or not self._column_exists('items', 'volume'):
+            return 0.0, True
+        rows = self.ds.query(
+            'SELECT COALESCE(SUM(COALESCE(i.volume, 0) * b.qty_on_hand), 0) '
+            'AS v, SUM(CASE WHEN i.volume IS NULL THEN 1 ELSE 0 END) AS vm '
+            'FROM inventory_balances b LEFT JOIN items i ON i.id = b.item_id '
+            'WHERE b.location_id = ?', [location_id])
+        total = float(rows[0].get('v') or 0) if rows else 0.0
+        missing = bool(rows and (rows[0].get('vm') or 0))
+        in_hu = 0.0
+        if self._table_exists('handling_unit_items') \
+                and self._table_exists('handling_units'):
+            rows = self.ds.query(
+                'SELECT COALESCE(SUM(COALESCE(i.volume, 0) * hi.qty), 0) AS v '
+                'FROM handling_unit_items hi '
+                'JOIN handling_units h ON h.id = hi.hu_id '
+                'LEFT JOIN items i ON i.id = hi.item_id '
+                "WHERE h.location_id = ? AND h.status <> 'shipped'",
+                [location_id])
+            in_hu = float(rows[0].get('v') or 0) if rows else 0.0
+        return max(total - in_hu, 0.0), missing
+
+    def _item_volume(self, item_id: Any) -> tuple:
+        """物料单件体积（基本单位）；缺表 / 缺列 / 空值返回 (0, True)。"""
+        if _blank(item_id) or not self._table_exists('items') \
+                or not self._column_exists('items', 'volume'):
+            return 0.0, True
+        rows = self.ds.query('SELECT volume FROM items WHERE id = ?',
+                             [item_id])
+        if not rows or rows[0].get('volume') is None:
+            return 0.0, True
+        return float(rows[0]['volume']), False
+
+    def _capacity_override_allowed(self, task: Dict[str, Any],
+                                   location_id: Any) -> bool:
+        """补货来源 + 库位分类 ``is_capacity_override`` 才允许越容（SOT-35）。"""
+        if str(task.get('task_kind') or '') != 'wms_replenish':
+            return False
+        if not self._table_exists('location_classes') \
+                or not self._column_exists('locations', 'location_class_id') \
+                or not self._column_exists(
+                    'location_classes', 'is_capacity_override'):
+            return False
+        rows = self.ds.query(
+            'SELECT lc.is_capacity_override FROM locations l '
+            'JOIN location_classes lc ON lc.id = l.location_class_id '
+            'WHERE l.id = ?', [location_id])
+        return bool(rows and int(rows[0].get('is_capacity_override') or 0))
 
     def _convert_qty(self, qty: Any, from_uom: Any, to_uom: Any) -> float:
         """按 ``uom_conversions.factor`` 换算；缺换算时原值返回不猜测。"""
