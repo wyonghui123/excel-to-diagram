@@ -1,7 +1,8 @@
 # 待开票台账（Supplier Uninvoiced Ledger）实施方案 v2 — 单一事实审视版
 
 - 日期：2026-11-29
-- 状态：M0、M1、M2 已实现（M0 `f8c639fd` / M1 见 §7.3 / M2 见 §7.4，2026-11-29）；M3–M5 待做
+- 状态：M0、M1、M2 已实现（M0 `f8c639fd` / M1 见 §7.3 / M2 见 §7.4，2026-11-29）；M2.5（P0 细化，§12.2）已规划未实现；M3–M5 待做
+- 变更（v2 → v2.1，2026-11-29）：新增 §12 头部产品对标与细化（P0 = M2.5 / P1 并入 M3 / P2 不排期），补 F14–F15 单一事实、验收 6–7、`OQ-9`/`OQ-10` 及建议默认值；不改任何已实现契约
 - 变更（v1 → v2）：
   1. 匹配模式下沉：新增 `vendor_accounts.invoice_match_mode`（供应商级默认），解析链收敛到唯一入口。
   2. 台账改「三桶」：暂估只认收货事实，订单口径只做催票提醒。
@@ -30,7 +31,9 @@
 2. 匹配模式**只在 `_resolve_match_mode` 解析一次**；供应商字段与参数表都只是它的输入。
 3. 桶语义（可计提 / 仅催票 / 超开）**只在 `classify_bucket()` 出现一次**；SQL 不做 CASE 分桶。
 
-**非目标**：对账单确认、容差审批流、ERS、付款冻结联动、委外（B5）纳入台账、GR/IR 期间暂估（M5）。
+**非目标**：对账单确认、容差多级审批流（例外队列与处置码在 M3，见 §12.3）、ERS、付款冻结联动、委外（B5）纳入台账、GR/IR 期间暂估（M5）。
+
+> 头部产品对标与细化（P0 / P1 / P2）见 §12；各待决项建议默认值见 §12.4。
 
 **向前兼容**：M5 暂估所需的计价 / 时点 / 适用性列在 §2.5 一次性预留进视图；M5 只做「期间快照 + 次期冲回」，不新增余量算术。
 
@@ -53,8 +56,10 @@
 | F11 | 会计时点 `posting_date` | 视图（收货日 / 消耗日）| 台账期间过滤、M5 期末截止 | M5 用 `created_at` 近似 |
 | F12 | 暂估适用性 `accrual_eligible` | 视图 | M5 计提范围 | 按 `basis` 在 M5 再推断一次 |
 | F13 | 暂估金额 `open_amount` | 视图（`open_qty × valuation_price`）| M5 计提 | M5 再乘一次单价 |
+| F14 | 账龄分桶 `aging_bucket` | `classify_aging(row, as_of)`（M2.5 新增）| 台账行、KPI | SQL `CASE` 分桶；前端自算天数 |
+| F15 | 容差判定（预留，M3）| `evaluate_tolerance()`（M3 落 owner）| 例外队列、`metrics.exception_rate` | 在动作里内联阈值比较；两处各写一份 |
 
-**审视结论**：F1–F3、F7、F10–F13 集中在 D1（含 M5 预留的计价/时点/金额），F4–F5 集中在 D3，F6 集中在服务。全表无「同一事实两个 owner」。
+**审视结论**：F1–F3、F7、F10–F13 集中在 D1（含 M5 预留的计价/时点/金额），F4–F5 集中在 D3，F6 集中在服务，F14–F15 集中在 M2.5/M3 服务（§12）。全表无「同一事实两个 owner」。
 
 ---
 
@@ -241,6 +246,9 @@ list(filters, page) -> {rows, totals, mode_summary}
 平台支持 `MetaListPage + customFetcher`（见 `.trae/rules/scenarios/5-development/meta-ui-view-config.md`），
 故列表走定制取数端点 `GET /api/supplier_uninvoiced/list`，权限码 `supplier_uninvoiced:read`。
 
+> P0 细化（`as_of` 基准日 / `aging_bucket` 四桶 / `metrics` 指标卡）**尚未实现**，契约见 §12.2。
+> `aging_bucket` 只做行级维度与 KPI 分组，**不进** `totals` 分组键（仍为 `basis × bucket × currency_code`）。
+
 ### 5.3 模式漂移检测（`R-UNINV-08`，仅告警）
 
 同一 PO 计划行（或收货行）在 `billing` 与 `ap_match` 两个池**同时有消耗** ⇒ 模式被切换过。
@@ -360,6 +368,8 @@ owner = `SupplierUninvoicedService.detect_mode_drift()`（唯一）。
 3. 已收货未开票行可标记为暂估计提依据；未收货行（`ordered_unreceived`）不出现计提标识。
 4. 服务供应商设 `invoice_match_mode` 后，台账默认只显示该模式锚点，切「诊断模式」可见全部。
 5. `SUM(open_amount) WHERE accrual_eligible=1` 按 (supplier, currency) 可算且与逐行手算一致（本期只验视图侧可算性，不建计提批次）。
+6. `as_of` 与账龄：给定 `as_of=T`，行集与 `date_to=T` 完全一致（同一 `COALESCE(posting_date, promised_date)` 口径，不引入第二套日期规则）；响应回显 `as_of` / `generated_at`；`aging_bucket` 四桶行数之和 = 行总数，且 `totals` 组数不随账龄增加。
+7. `metrics`：`stp_rate` / `exception_rate` / `avg_aging_days` / `draft_count` 与逐行手算一致；不得跨供应商合并返回。
 
 运行：`python d:\filework\test.py --single <path>`（禁用 pytest）。
 
@@ -372,7 +382,8 @@ owner = `SupplierUninvoicedService.detect_mode_drift()`（唯一）。
 | **M0** | 迁移 1–3 + 视图 + `_open_qty` 改读 + 回归全绿 + EXPLAIN 取证 | 验收 1 通过 |
 | **M1** | 解析链 + 台账服务 + 定制取数 + 页面/菜单 + 三桶 | 验收 2、3 通过 |
 | **M2** | `generate_invoice` 动作 + 预填 | 验收 2 闭环 |
-| **M3（挂起）** | 例外归属 / 处置（`exception_owner`、`exception_disposition`）+ 例外页 | 需 `OQ-6` 结论，且必须同批交付 |
+| **M2.5（P0 细化）** | `as_of` 基准日 + 账龄四桶（F14）+ `metrics` 指标卡 + 草稿「提交」入口（复用 `vendor_invoice.submit`）| 验收 6、7 通过；无新迁移、无新动作 |
+| **M3（挂起）** | 例外归属 / 处置（`exception_owner`、`exception_disposition`）+ 容差（供应商级、金额/百分比双基准，F15）+ 超差「冻结 + 例外队列」+ 例外页 / 例外率指标 | 需 `OQ-6`/`OQ-9`/`OQ-10` 结论（§12.4 已给建议默认值），且必须同批交付 |
 | **M4（挂起）** | B5 委外 + `shipment_based` 语义复核 | 需 `V-2` 结论 |
 | **M5（后置）** | GR/IR 期间暂估：`grir_accrual_run/_line` + 期末截止 + 次期红冲（§11）| 验收 5；`V-7`、`V-8` 有结论 |
 
@@ -393,6 +404,10 @@ owner = `SupplierUninvoicedService.detect_mode_drift()`（唯一）。
 | `V-8` | GR/IR 清账科目映射 owner（`AP_ACCRUAL` 分录目前无科目字段）| M5 |
 | `V-9` | 取不到币种/汇率时的兜底（B4 寄售、无汇率表行）| M5 |
 | `V-10` | B1/B3 无 `posting_date` 时的日期口径（M1 取 `COALESCE(posting_date, promised_date)`，B3 两列皆空 ⇒ 区间查询不出现）| M4 复核 |
+| `OQ-9` | 容差默认值（金额 / 百分比）| M3 |
+| `OQ-10` | 超差默认处置（冻结、价格调整、部分接受、挂起）| M3 |
+
+> 各待决项的建议默认值与依据见 §12.4（本轮已给出，待 PM 确认后关闭）。
 
 ---
 
@@ -437,3 +452,88 @@ owner = `SupplierUninvoicedService.detect_mode_drift()`（唯一）。
 
 `SELECT supplier_account_id, currency_code, SUM(open_amount) FROM v_supplier_uninvoiced_line WHERE accrual_eligible = 1 GROUP BY 1,2`
 = GR/IR 清账科目余额。台账与报表均不得自行复算该金额。
+
+---
+
+## 12. 头部产品对标与细化建议（2026-11-29）
+
+### 12.1 对标结论
+
+| 产品 | 相关能力 | 与本方案的关系 |
+|---|---|---|
+| SAP S/4HANA | GR/IR 清账科目 + MR11（期末把 GR/IR 余额重分类为暂估）| 本方案只做「期间快照 + 次期红冲」，不做 MR11 式自动重分类（§12.6）|
+| Oracle Fusion Payables | 行级 `Receipt Quantity Invoiced`（收货已开票量）；容差挂在供应商站点（Supplier Site），金额与百分比双基准 | F1–F3 的行级余量与 Oracle **同构**；差距在「容差下沉供应商」，不在算术 |
+| Coupa | 供应商自助门户一键 PO → 发票，由供应商侧发起 | 我们是采购方台账；供应商侧入口列为 P2 |
+| 用友 | 「暂估应付单 → 财务应付单」两段式 | 与 M5「先快照暂估、票到转正式应付」一致 |
+| 金蝶 | 「应付未开票明细表」（按供应商 / 期间列未开票金额）| 与 M1 的列表 + `totals` 同构；差距在账龄维度 |
+| Ardent Partners 基准 | 平均 STP 38.3%，平均例外率 19.9%，最佳 11.8%，仅 4% 组织实现全自动例外处理 | 用于定 KPI 与「例外保持人工队列」的取舍 |
+
+**三条差距**（按投入产出排序）：
+
+1. **容差维度** —— Oracle 已把容差放到供应商站点且双基准；我们目前完全没有（P1）。
+2. **例外队列与处置码** —— 行业仅 4% 全自动 ⇒ 不做全自动，做「冻结 + 人审队列」（P1）。
+3. **供应商侧入口** —— Coupa 式自助开票（P2，不排期）。
+
+行级可开票量（F1–F3）不再是差距，无需重构。
+
+### 12.2 P0（无依赖，可立即做 = M2.5）
+
+| # | 项 | 契约 | 明确不做 |
+|---|---|---|---|
+| P0-1 | `as_of` 基准日 | 新增查询参数 `as_of`（默认当天）：① 作为账龄与 KPI 的计算基准；② 作为 `date_to` 上界，**沿用** `COALESCE(posting_date, promised_date)`（不引入第二套日期口径，与 V-10 一致）；③ 响应回显 `as_of` / `generated_at` | 不做历史版本存储（视图非时态表）|
+| P0-2 | 账龄四桶 | 行级 `aging_bucket ∈ {0-30, 31-60, 61-90, 90+}`，`days = as_of − COALESCE(posting_date, promised_date)`；唯一 owner `classify_aging(row, as_of)`（F14）。锚点日为空（B3）归 `unknown` 桶并在页面标注 | 不做可配置区间（先固定四桶）|
+| P0-3 | KPI 指标卡 | `metrics`：`stp_rate`（本期间无需人工改动的发票行 / 全部发票行）、`exception_rate`（例外行 / 可开票行）、`avg_aging_days`、`draft_count`；公式写进服务 docstring，前端只渲染 | 不做趋势图 / 跨期间对比 |
+| P0-4 | 草稿「提交」入口 | 台账草稿态行显示「待提交」，点击复用既有 `vendor_invoice.submit` / `vendor_invoice.post`（`meta/services/vendor_invoice_actions.py`）| 不新增动作、不在台账内批量过账 |
+
+约束继承：`metrics` 不得跨供应商合并；`aging_bucket` 不进 `totals` 分组键；`stp_rate` 的分子口径必须与 `vendor_invoice` 审计字段对齐，不得用「是否例外」近似。
+
+### 12.3 P1（并入 M3，与例外队列同批）
+
+| # | 项 | 契约 |
+|---|---|---|
+| P1-1 | 容差下沉供应商级 | `vendor_accounts.invoice_tolerance_amount` / `invoice_tolerance_percent`（可空 = 继承组织参数）；owner `resolve_tolerance(supplier_account_id)`，链：供应商 → 组织参数 → 0 |
+| P1-2 | 金额 / 百分比双基准 | 双基准**都超**才判超差：`exceed = (abs(diff) > amount_tol) AND (abs(diff)/ref > pct_tol)`；owner `evaluate_tolerance()`（F15），不在动作内联比较 |
+| P1-3 | 超差处置：冻结 + 例外队列 | 超差**不拒绝建单**：发票置 `draft` 且落例外队列（`exception_flag=1`），合法行不受阻塞；队列清空前禁止过账 |
+| P1-4 | 处置码 | `exception_owner`（责任人，OQ-6 建议必填）+ `exception_disposition ∈ {return_to_supplier, price_adjust, partial_accept, hold}`；处置动作唯一 owner |
+| P1-5 | 例外率指标 | `metrics.exception_rate` = 例外队列行 / 可开票行，与 P0-3 同一 owner，不另起一套统计 |
+
+### 12.4 待决项建议默认值
+
+| 编号 | 建议默认值 | 依据 |
+|---|---|---|
+| `OQ-6` | 例外**必须**指派责任人（空值不允许保存处置）| 无 owner 的队列无人清；行业仅 4% 全自动，例外本质是人审 |
+| `OQ-9` | 容差默认 **0%（不放行）**，按供应商单独放开 | 保守起步，与 Oracle「容差默认不放行」一致 |
+| `OQ-10` | 超差默认 `hold`（挂起）；`price_adjust` 需第二人确认 | 与 P1-3「冻结」策略一致，避免静默改价 |
+| `V-2` | 委外（B5）**不纳入**台账与暂估 | `_open_qty` 对委外锚点恒 0，是校验语义而非余量模型（§2.4）|
+| `V-7` | `shipment_based` **不计提**（`accrual_eligible=0`）| 买方无 GR 过账事实；若日后证明有入库，须新迁移改视图，不靠参数 |
+| `V-8` | GR/IR 科目字段补在 `grir_accrual_run`，沿用 `AP_ACCRUAL` 原语 | 禁止按原语在业务层自造分录（§11.4）|
+| `V-9` | 取不到币种 / 汇率 ⇒ 按本位币、汇率 1，行上打 `currency_fallback=1` | 宁可标脏，不可丢行 |
+
+### 12.5 边界声明（必须进 Spec 与页面文案）
+
+- 台账**只回答「还差多少票」**；成本、价差、税额差异交匹配与总账，台账不复算。
+- 台账不做对账确认（`OQ-7` 维持「不做」）、不做多级审批流、不做全自动例外处置。
+- 台账不承接 GR/IR 科目余额；余额唯一 owner 是 M5 计提批次（§11.6）。
+
+### 12.6 暂估口径二选一（本次决策）
+
+| 方案 | 说明 | 结论 |
+|---|---|---|
+| 次月红冲 | 期末按 `accrual_eligible=1` 快照计提，次期首日整批红冲 | **选用**（§11.5 已落地）|
+| GR/IR 清账 | 票到后按 GR/IR 明细逐笔核销（SAP MR11 式）| **不选用**：需逐笔 GR/IR 明细台账 + 自动重分类，量级远超本期 |
+
+同一 `(org_id, currency_code)` 同一期间**只允许一种口径**；混用会造成重复计提。
+
+### 12.7 行业基准与目标
+
+| 指标 | 行业平均 | 头部最佳 | 本方案目标（M3 后）|
+|---|---|---|---|
+| STP（直通处理率）| 38.3% | — | 先度量，不设硬目标 |
+| 例外率 | 19.9% | 11.8% | ≤ 15% |
+| 全自动例外处置 | 4% 组织 | — | 不做（保持人工队列）|
+
+### 12.8 P2（不排期）
+
+- 供应商自助门户（Coupa 式 PO → 发票），需外部账号体系与对账确认，与 `OQ-7` 冲突，先不做。
+- 账龄区间 / 容差区间可配置化（先固定四桶与双基准）。
+- 多期间趋势与看板（先做单期 `metrics`）。
