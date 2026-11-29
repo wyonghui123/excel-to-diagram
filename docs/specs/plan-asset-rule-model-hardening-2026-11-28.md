@@ -1082,6 +1082,7 @@ numbering:
 | T9 | 金额 / 分摊实现层门禁：递归扫描 `core + services`，禁复制精度常量（白名单 rounding.py，存量 4 文件基线）、禁 `allocation_service` 外定义 `split_amount` | `meta/tests/service/test_service_style_guard.py` | 负例命中；存量零新增 | 已实施 |
 | T10 | C4 `_round` 三套 quantize 收敛到 `rounding.round_by_mode`；C3 顺带把两处 `_blank` 改为 `coercion.is_blank`；`split_amount` 作为 `plan` 薄封装落地 | `sales_order_amount_service.py`、`billing_plan_service.py`、`customer_invoice/common.py`、`allocation_service.py` | 既有金额/计划/开票用例逐位一致 | 已实施 |
 | T11 | C2 补齐命令 endpoint ↔ 蓝图路由对齐测试（`transitionInfo` 两颗漂移点：YAML↔注册表、注册表↔路由） | `meta/tests/service/test_lifecycle_schema_contracts.py` | 任一 endpoint 无路由即失败 | 已实施 |
+| T12 | B6 删 O1 头字段冻结命令式副本；O2 经复核**保留**（confirm 命令通道不在声明式覆盖面内） | `purchase_order_guard_service.py`、`test_declarative_guard.py` | 声明式守卫错误码 `PO_FIELD_IMMUTABLE` / `PO_FROZEN_AFTER_CONFIRM` 逐条对齐 | 已实施 |
 
 **T10/T11 验证（2026-11-29）**：`test_service_style_guard` / `test_allocation_plan` / `test_lifecycle_schema_contracts` / `test_sales_order_amount` / `test_billing_plan_service` / `test_billing_plan_trigger` / `test_customer_invoice_amount_precision` = 102 passed；`test_customer_invoice_service` / `test_customer_invoice_schedule` / `test_sales_order_schedule_billing_amount` = 102 passed；`ruff --select E9,F` 通过。`split_amount` 新增 4 例（1/3 分摊、0.05 分币守恒、与 `plan` 等价、非法权重抛错）。
 
@@ -1101,10 +1102,12 @@ numbering:
 
 | # | 重叠条件 | YAML | 命令式 | 裁定 |
 |---|---|---|---|---|
-| O1 | PO 离草稿后关键字段不可改、确认后汇率冻结 | `purchase_order.yaml:244` `state_field_immutability`（Immutable/Frozen 两组字段） | `purchase_order_guard_service.py:229-242` | **以 YAML 为准**，删命令式副本（B6 第 1 步） |
-| O2 | 客户寄售消耗 site 的 org / customer 一致 | `customer_consignment_consumption.yaml:441` `consumption_site_consistency` | `customer_consignment_service.py:494-502` | **以 YAML 为准**，仅回收 org/customer 两段；`is_active` / 生效期 / 绑定库位仍留命令式（声明式不表达） |
+| O1 | PO 离草稿后关键字段不可改、确认后汇率冻结 | `purchase_order.yaml:244` `state_field_immutability`（Immutable/Frozen 两组字段） | `purchase_order_guard_service.py:229-242` | **已实施**：删除 R-PO-2 / R-PO-7 两组循环与无引用常量；保留 R-PO-1 `order_no` 硬校验（YAML `immutable_unless: draft` 允许草稿改单号，服务层更严，错误码仍为 `PO_ORDER_NO_IMMUTABLE`） |
+| O2 | 客户寄售消耗 site 的 org / customer 一致 | `customer_consignment_consumption.yaml:441` `consumption_site_consistency` | `customer_consignment_service.py:494-502` | **复核后保留（非真重叠）**：`confirm` 走 `DocumentLifecycleService._transition` → `ds.update` 命令通道，不经过 crud 声明式拦截器；YAML 只覆盖 `crud_create/crud_update`。删两段会使 `test_confirm_rejects_customer_site_mismatch` 失效（TP 规格 R2 确认时点不变量） |
 | O3 | 工单 project_task 必须与项目同属 | `work_order.yaml:1496` `work_order_project_task_same_project` | `work_order_service.py:343`（`validate_project_scope`）、`:545-553`、`project_task_guard_interceptor.py:73` | **校验以 YAML 为准，保留命令式**：该路径还负责回填 `project_id` / `order_line_id` 等派生字段，声明式守卫只读不可写 |
 
 **B6 执行顺序**：O1 删副本 → O2 回收两段 → O3 拆分「校验 / 回填」职责后再统一。删除前逐条跑对应服务测试，确认 YAML 轨错误码与消息一致。
+
+**B6 实施记录（2026-11-29）**：O1 已删除 `purchase_order_guard_service.py` 的 R-PO-2 / R-PO-7 副本（声明式拦截器 priority 48 先于本守卫 50 执行，生产路径本就不触达）；原两条直调服务断言迁移为 `test_declarative_guard.py` 的 `test_purchase_order_yaml_blocks_currency_after_draft` / `test_purchase_order_yaml_freezes_exchange_rate_after_confirm`，直接读取 `field_policy('purchase_order')` 断言错误码 `PO_FIELD_IMMUTABLE` / `PO_FROZEN_AFTER_CONFIRM`。O2 经证据复核不改（见上表）。验证：`test_purchase_order_guard.py` 37 passed、`test_declarative_guard.py` 18 passed、`test_customer_consignment_consumption.py` 13 passed（含确认时点客户不一致拒绝），`ruff --select E9,F` 通过。
 **不纳入重叠**：`task.yaml` 的 11 条 `guards:` 是状态机迁移边守卫（`task_state_machine.py:123-194`），属另一机制。
 
