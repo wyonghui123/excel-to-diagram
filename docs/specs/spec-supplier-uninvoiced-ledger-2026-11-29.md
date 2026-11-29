@@ -57,9 +57,10 @@
 | F12 | 暂估适用性 `accrual_eligible` | 视图 | M5 计提范围 | 按 `basis` 在 M5 再推断一次 |
 | F13 | 暂估金额 `open_amount` | 视图（`open_qty × valuation_price`）| M5 计提 | M5 再乘一次单价 |
 | F14 | 账龄分桶 `aging_bucket` | `classify_aging(row, as_of)`（M2.5 新增）| 台账行、KPI | SQL `CASE` 分桶；前端自算天数 |
-| F15 | 容差判定（预留，M3）| `evaluate_tolerance()`（M3 落 owner）| 例外队列、`metrics.exception_rate` | 在动作里内联阈值比较；两处各写一份 |
+| F15 | 容差上下界（M3 复用）| `VendorInvoiceMatchService._allowed_bounds()`（L918）+ `resolve_param()`（L746），均为既有 | 匹配、台账例外提示 | 新写 `evaluate_tolerance()`；在动作里内联阈值比较 |
+| F16 | 台账 KPI `metrics` | `SupplierUninvoicedService.metrics()`（M2.5）| 页面 KPI 卡、导出 | 前端自行统计；与 `totals` 相互推导 |
 
-**审视结论**：F1–F3、F7、F10–F13 集中在 D1（含 M5 预留的计价/时点/金额），F4–F5 集中在 D3，F6 集中在服务，F14–F15 集中在 M2.5/M3 服务（§12）。全表无「同一事实两个 owner」。
+**审视结论**：F1–F3、F7、F10–F13 集中在 D1（含 M5 预留的计价/时点/金额），F4–F5 集中在 D3，F6 集中在服务，F14–F16 集中在 M2.5 服务（§12/§13）；F15 无新增实现，只复用既有容差 owner。全表无「同一事实两个 owner」。
 
 ---
 
@@ -369,7 +370,7 @@ owner = `SupplierUninvoicedService.detect_mode_drift()`（唯一）。
 4. 服务供应商设 `invoice_match_mode` 后，台账默认只显示该模式锚点，切「诊断模式」可见全部。
 5. `SUM(open_amount) WHERE accrual_eligible=1` 按 (supplier, currency) 可算且与逐行手算一致（本期只验视图侧可算性，不建计提批次）。
 6. `as_of` 与账龄：给定 `as_of=T`，行集与 `date_to=T` 完全一致（同一 `COALESCE(posting_date, promised_date)` 口径，不引入第二套日期规则）；响应回显 `as_of` / `generated_at`；`aging_bucket` 四桶行数之和 = 行总数，且 `totals` 组数不随账龄增加。
-7. `metrics`：`stp_rate` / `exception_rate` / `avg_aging_days` / `draft_count` 与逐行手算一致；不得跨供应商合并返回。
+7. `metrics`：`open_line_count` / `open_qty` / `open_amount` / `accrual_open_amount` / `draft_row_count` / `aged_90_plus_count` 与逐行手算一致；按 `(supplier_account_id, currency_code)` 分组，不得跨供应商或跨币种合并（`stp_rate` 不在本期，见 §13.1 A4）。
 
 运行：`python d:\filework\test.py --single <path>`（禁用 pytest）。
 
@@ -383,7 +384,7 @@ owner = `SupplierUninvoicedService.detect_mode_drift()`（唯一）。
 | **M1** | 解析链 + 台账服务 + 定制取数 + 页面/菜单 + 三桶 | 验收 2、3 通过 |
 | **M2** | `generate_invoice` 动作 + 预填 | 验收 2 闭环 |
 | **M2.5（P0 细化）** | `as_of` 基准日 + 账龄四桶（F14）+ `metrics` 指标卡 + 草稿「提交」入口（复用 `vendor_invoice.submit`）| 验收 6、7 通过；无新迁移、无新动作 |
-| **M3（挂起）** | 例外归属 / 处置（`exception_owner`、`exception_disposition`）+ 容差（供应商级、金额/百分比双基准，F15）+ 超差「冻结 + 例外队列」+ 例外页 / 例外率指标 | 需 `OQ-6`/`OQ-9`/`OQ-10` 结论（§12.4 已给建议默认值），且必须同批交付 |
+| **M3（挂起）** | 容差供应商级覆盖（复用 `resolve_param` / `_allowed_bounds`，F15）+ `exception_owner_id` / `exception_disposition` 两列 + 例外队列（既有列表过滤器）+ 例外率（发票侧报表）| 需 `OQ-6`/`OQ-9`/`OQ-10` 结论（§12.4）；不新增状态、不建队列表、不新增容差判定函数（§13.1）|
 | **M4（挂起）** | B5 委外 + `shipment_based` 语义复核 | 需 `V-2` 结论 |
 | **M5（后置）** | GR/IR 期间暂估：`grir_accrual_run/_line` + 期末截止 + 次期红冲（§11）| 验收 5；`V-7`、`V-8` 有结论 |
 
@@ -406,6 +407,7 @@ owner = `SupplierUninvoicedService.detect_mode_drift()`（唯一）。
 | `V-10` | B1/B3 无 `posting_date` 时的日期口径（M1 取 `COALESCE(posting_date, promised_date)`，B3 两列皆空 ⇒ 区间查询不出现）| M4 复核 |
 | `OQ-9` | 容差默认值（金额 / 百分比）| M3 |
 | `OQ-10` | 超差默认处置（冻结、价格调整、部分接受、挂起）| M3 |
+| `OQ-11` | 是否需要「金额 + 百分比同时生效」的容差（现为二选一，见 §12.3 P1-2）| M3 |
 
 > 各待决项的建议默认值与依据见 §12.4（本轮已给出，待 PM 确认后关闭）。
 
@@ -482,20 +484,20 @@ owner = `SupplierUninvoicedService.detect_mode_drift()`（唯一）。
 |---|---|---|---|
 | P0-1 | `as_of` 基准日 | 新增查询参数 `as_of`（默认当天）：① 作为账龄与 KPI 的计算基准；② 作为 `date_to` 上界，**沿用** `COALESCE(posting_date, promised_date)`（不引入第二套日期口径，与 V-10 一致）；③ 响应回显 `as_of` / `generated_at` | 不做历史版本存储（视图非时态表）|
 | P0-2 | 账龄四桶 | 行级 `aging_bucket ∈ {0-30, 31-60, 61-90, 90+}`，`days = as_of − COALESCE(posting_date, promised_date)`；唯一 owner `classify_aging(row, as_of)`（F14）。锚点日为空（B3）归 `unknown` 桶并在页面标注 | 不做可配置区间（先固定四桶）|
-| P0-3 | KPI 指标卡 | `metrics`：`stp_rate`（本期间无需人工改动的发票行 / 全部发票行）、`exception_rate`（例外行 / 可开票行）、`avg_aging_days`、`draft_count`；公式写进服务 docstring，前端只渲染 | 不做趋势图 / 跨期间对比 |
-| P0-4 | 草稿「提交」入口 | 台账草稿态行显示「待提交」，点击复用既有 `vendor_invoice.submit` / `vendor_invoice.post`（`meta/services/vendor_invoice_actions.py`）| 不新增动作、不在台账内批量过账 |
+| P0-3 | 台账侧 KPI | `metrics`（按 `(supplier_account_id, currency_code)` 分组，不跨供应商 / 币种合并）：`open_line_count`、`open_qty`、`open_amount`（附 `amount_missing_count`）、`accrual_open_amount`（仅 `accrual_eligible=1`）、`draft_row_count`（`draft_qty>0` 行数）、`aged_90_plus_count/amount`；唯一 owner `SupplierUninvoicedService.metrics()`（F16）；前端只渲染 | 不做 `stp_rate`（无事实源，见 §13.1 A4）、不做趋势图 / 跨期间对比 |
+| P0-4 | 草稿「提交」入口 | 仅对**本次刚生成的草稿**持有瞬时引用（取 `generate_invoice` 响应的 `invoice_id`），提供「提交」→ 既有 `vendor_invoice.submit`；历史草稿行只显示 `draft_qty` 并提示到采购发票列表处理 | 不新增「查草稿单据」接口（草稿单据引用不是台账事实）；不新增动作、不批量过账 |
 
-约束继承：`metrics` 不得跨供应商合并；`aging_bucket` 不进 `totals` 分组键；`stp_rate` 的分子口径必须与 `vendor_invoice` 审计字段对齐，不得用「是否例外」近似。
+约束继承：`metrics` 不得跨供应商 / 跨币种合并；`aging_bucket` 不进 `totals` 分组键；`metrics` 与 `totals` 是两个口径（前者按供应商×币种，后者按口径×桶×币种），禁止相互推导。修正理由见 §13.1。
 
-### 12.3 P1（并入 M3，与例外队列同批）
+### 12.3 P1（并入 M3，与例外队列同批；设计已按 §13.1 修正）
 
-| # | 项 | 契约 |
+| # | 项 | 契约（修正版） |
 |---|---|---|
-| P1-1 | 容差下沉供应商级 | `vendor_accounts.invoice_tolerance_amount` / `invoice_tolerance_percent`（可空 = 继承组织参数）；owner `resolve_tolerance(supplier_account_id)`，链：供应商 → 组织参数 → 0 |
-| P1-2 | 金额 / 百分比双基准 | 双基准**都超**才判超差：`exceed = (abs(diff) > amount_tol) AND (abs(diff)/ref > pct_tol)`；owner `evaluate_tolerance()`（F15），不在动作内联比较 |
-| P1-3 | 超差处置：冻结 + 例外队列 | 超差**不拒绝建单**：发票置 `draft` 且落例外队列（`exception_flag=1`），合法行不受阻塞；队列清空前禁止过账 |
-| P1-4 | 处置码 | `exception_owner`（责任人，OQ-6 建议必填）+ `exception_disposition ∈ {return_to_supplier, price_adjust, partial_accept, hold}`；处置动作唯一 owner |
-| P1-5 | 例外率指标 | `metrics.exception_rate` = 例外队列行 / 可开票行，与 P0-3 同一 owner，不另起一套统计 |
+| P1-1 | 容差下沉供应商级 | **不新增判定函数**：在 `resolve_param()`（L746）前插「供应商覆盖」层，上下界仍由既有 `_allowed_bounds()`（L918）计算；覆盖值落 `vendor_accounts` 两列 |
+| P1-2 | 金额 / 百分比基准 | **不做「双基准同时生效」**：沿用既有参数元数据 `tolerance_basis`（percent / absolute 二选一）与 `tolerance_direction`；若业务确需同时生效，属新规则，单列 `OQ-11`，不在 M3 |
+| P1-3 | 超差处置 | **不新增 `frozen` 状态**：`match_status='exception'` + 过账前置 `match_status ∈ {matched, overridden}`（`vendor_invoice.yaml` L1029）已表达「不可过账」|
+| P1-4 | 例外队列与处置码 | **不建队列表**：队列 = 既有发票列表筛选 `match_status='exception'`（字段已 filterable）；只补两列 `exception_owner_id` / `exception_disposition`，写入点唯一在 `override_match` 动作内 |
+| P1-5 | 例外率 | **归发票侧报表**，不归台账：台账只出行数类指标（P0-3），不展示率 |
 
 ### 12.4 待决项建议默认值
 
@@ -535,5 +537,97 @@ owner = `SupplierUninvoicedService.detect_mode_drift()`（唯一）。
 ### 12.8 P2（不排期）
 
 - 供应商自助门户（Coupa 式 PO → 发票），需外部账号体系与对账确认，与 `OQ-7` 冲突，先不做。
-- 账龄区间 / 容差区间可配置化（先固定四桶与双基准）。
+- 账龄区间可配置化（先固定四桶）。
 - 多期间趋势与看板（先做单期 `metrics`）。
+
+---
+
+## 13. 实现方案细化（单一事实规范审视版，2026-11-29）
+
+> 本章是 M2.5 / M3 的落地口径。**与 §12 冲突时以本章为准**（§12 已同步修正）。
+
+### 13.1 审视发现：4 处重复 owner（已改设计）
+
+| # | 原设计 | 审视结论 | 修正 |
+|---|---|---|---|
+| A1 | 新增 `resolve_tolerance()` / `evaluate_tolerance()` 判容差 | 容差已有唯一 owner：`_allowed_bounds()`（`vendor_invoice_match_service.py` L918）+ `resolve_param()`（L746）+ 平台 `ControlParameterResolver`；参数码 `vi_price_tolerance` / `vi_qty_tolerance_receipt` / `vi_qty_tolerance_order` / `vi_rounding_tolerance_abs`；`basis`(percent/absolute)、`direction`(upper/lower/both) 已是参数元数据 | 不新增判定函数；只给 `resolve_param()` 加「供应商覆盖」前置层（F15 改为「复用既有 owner」）|
+| A2 | 新建例外队列表 + 新 `exception_flag` | 已有 `match_status='exception'` + `match_exception_reason`（20+ 码）+ `vendor_invoice.override_match`（放行原因必填）| 队列 = 查询条件（列表过滤器），不建表；只补 2 列数据载体 |
+| A3 | 新增 `status='frozen'` | 状态枚举 5 值，新增会牵动状态机 / 过账前置 / 前端可见性 3 处；而「不可过账」已由 `match_status ∈ {matched, overridden}`（YAML L1029）表达 | 不新增状态 |
+| A4 | KPI 出 `stp_rate` | **无事实源**：现有字段只有 `match_status` / `match_pricing_mode`，没有「是否人工改动」审计；用「是否例外」近似会与原定义背离 | P0 不出 `stp_rate`；先出台账侧行数 / 金额类 KPI（F16），`stp_rate` 待 M3 有审计字段后另立 |
+
+### 13.2 增量后的单一事实边界
+
+- 不变：F1–F3 只在视图；F4–F5 只在 `_resolve_match_mode(s)`；F6 只在 `classify_bucket()`。
+- 新增：F14 `classify_aging()`、F16 `metrics()`（均在 `SupplierUninvoicedService`）。
+- M3 **不新增事实 owner**，只新增 2 列数据载体 + 复用 F15。
+
+### 13.3 M2.5 落地清单（无迁移、无新动作）
+
+**Step 1｜`meta/services/supplier_uninvoiced_service.py`**
+
+- 常量：`AGING_BUCKETS = ('0-30', '31-60', '61-90', '90+')`、`AGING_UNKNOWN = 'unknown'`、`ERR_AS_OF_INVALID`。
+- `classify_aging(row, as_of) -> str`（F14 唯一 owner）：
+  - `anchor = row['posting_date'] or row['promised_date']`；两列皆空 → `AGING_UNKNOWN`；
+  - `days = max(0, (as_of - anchor).days)`；`<=30 / <=60 / <=90 / else` 映射四桶（分界含端点，测试须钉死 30/31、60/61、90/91）。
+- `list(..., as_of=None, aging=None)`：
+  - `as_of` 缺省 = `date_to`；`as_of < date_to` → `ERR_AS_OF_INVALID`（避免「区间含未来行、账龄为负」的口径歧义）；
+  - 过滤仍只用 `date_from/date_to`，`as_of` **不参与** SQL 过滤（不产生第二套日期口径）；
+  - `aging` 过滤在 `classify_aging()` 之后执行，与 `bucket` 同层（SQL 不分桶，保持 F6 精神）；
+  - 返回值新增 `as_of`、`generated_at`、`metrics`。
+- `metrics(rows)`（F16 唯一 owner，纯函数）：
+  - 入参 = `enriched`（激活 / 桶过滤后、**分页前**的全量），按 `(supplier_account_id, currency_code)` 分组；
+  - 字段：`open_line_count`、`open_qty`、`open_amount`、`amount_missing_count`、`accrual_open_amount`（仅 `accrual_eligible==1`）、`draft_row_count`（`draft_qty>0`）、`aged_90_plus_count`、`aged_90_plus_amount`；
+  - 不提供跨供应商 / 跨币种合计；不进入分页。
+
+**Step 2｜`meta/api/supplier_uninvoiced_api.py`**
+
+- 入参：`as_of`（字符串日期，校验交给服务）、`aging`（逗号分隔，`_arg_list`）。
+- 响应：`ok({... 'as_of', 'generated_at', 'metrics'})`；错误沿用 `_ledger_error`。
+
+**Step 3｜前端**
+
+- `src/services/supplierUninvoicedService.js`：JSDoc 补 `as_of` / `aging` / `metrics`，**不新增函数**（保持单一取数入口）。
+- `src/views/Purchase/SupplierUninvoicedLedger.vue`：
+  - `filters.asOf`（默认 `dateRange[1]`，随 `dateRange` 变更同步，只读展示）、`filters.aging`（多选）；
+  - 「账龄」列：`el-tag` + `AGING_LABELS`；`unknown` 显示 `—` 且 `row-muted`；
+  - KPI 区：行数 / 未开票金额（**按币种并列渲染，不加总**）/ 可计提金额 / 90+ 金额；`amount_missing_count>0` 时出 `el-tag` 提醒；
+  - 草稿提交：`lastDraft` ref（`{invoice_id, invoice_no}`），`submitInvoice()` 成功后赋值；卡片右上「提交草稿 #id」→ `callAction('vendor_invoice.submit', { id })`；成功后清空并刷新；
+  - **禁止**：前端算账面天数、金额合计、任何比率。
+
+**Step 4｜文档与测试**
+
+- Spec §7.5 实施记录 + 验收 6/7 的取证命令。
+- 新增 `meta/tests/service/test_supplier_uninvoiced_metrics.py`（8 例）：
+  1. `test_as_of_defaults_to_date_to`（响应回显且行集与不传一致）
+  2. `test_as_of_before_date_to_rejected`（`ERR_AS_OF_INVALID`）
+  3. `test_aging_bucket_boundaries`（0/30/31/60/61/90/91 天）
+  4. `test_aging_bucket_unknown_when_no_dates`
+  5. `test_aging_filter_applied_after_classify`
+  6. `test_metrics_grouped_by_supplier_and_currency`
+  7. `test_metrics_accrual_amount_only_accrual_eligible`
+  8. `test_totals_groups_unchanged_by_aging`
+
+### 13.4 M3 落地清单（复用既有 owner，2 处迁移）
+
+1. **迁移**：`vendor_accounts` + `invoice_price_tolerance_override`、`invoice_qty_tolerance_override`（DECIMAL NULL）；`vendor_invoice_headers` + `exception_owner_id`（INT NULL）、`exception_disposition`（TEXT NULL，枚举 `return_to_supplier / price_adjust / partial_accept / hold`）。
+2. **容差**：`resolve_param()` 增可选 `supplier_account_id`，供应商有覆盖值时优先返回，否则原四维链不变；`_allowed_bounds()` 透传；4 个调用点传 `header['supplier_account_id']`。
+3. **放行校验**：`override_match` 动作前置——超差（命中 `match_exception_reason` 前缀 `price_*` / `qty_*`）且未填 `exception_owner_id` / `exception_disposition` 时拒绝；写入点只在此动作。
+4. **例外队列**：不发新接口，发票列表加 `match_status=exception` 快捷筛选（字段已 filterable，索引 `idx_vendor_invoice_supplier_status` 可覆盖）。
+5. **例外率**：归采购发票报表；台账不出现率值。
+
+### 13.5 风险与回归
+
+| 风险 | 影响面 | 对策 |
+|---|---|---|
+| `resolve_param` 插入供应商层 | 价格 / 数量 / 费用 / 税额 / 舍入全部容差判定 | 供应商为空 ⇒ 原路径逐字节不变；全量跑 `test_vendor_invoice_*`，并以 `test_vendor_invoice_posting_policy.py` 现有 6 个失败为基线比对 |
+| `as_of < date_to` 拒绝 | 前端默认值需与 `dateRange` 同步 | `dateRange` change 时同步 `asOf`；`asOf` 只读展示 |
+| 账龄分桶跨币种 | 金额不可加总 | `metrics` 按币种分组，不含跨币种合计 |
+| M3 必填校验影响存量 | 已 `overridden` 的历史单据 | 只对「本次放行且超差」校验，存量不回填、不追溯 |
+
+### 13.6 验收映射
+
+| 验收 | 覆盖步骤 |
+|---|---|
+| 验收 6（`as_of` / 账龄 / `totals` 键不变） | Step 1 + 测试 1–5、8 |
+| 验收 7（`metrics` 口径与分组） | Step 1 + 测试 6–7 |
+| 验收 2/3（既有台账回归） | M1 既有测试全绿，`totals` / `mode_summary` 字段不变 |
