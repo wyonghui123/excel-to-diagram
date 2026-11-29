@@ -1034,6 +1034,7 @@ numbering:
 | C4 | `_round` 3 套 quantize | `sales_order_amount_service:63`、`billing_plan_service:106`、`customer_invoice/common:66` | 随 N3 迁 `rounding`，逐位 golden |
 | C5 | `get_numbering_map()` 只读顶层，与运行时优先级不一致 | `bo_api` 列表已 union `registry.all()` 再走 `resolve_document_numbering` | 降级为辅助索引；lint 禁新增调用方 |
 | C6 | `allocate_for` docstring 与实现不一致 | docstring「required=True 才抛」vs 代码未声明即抛 | B2 改 docstring，不改行为 |
+| C7 | `inventory_posting_service._next_transaction_no` 第二套取号实现 | 自建 token 正则 / `_DATE_FMT` / 状态表建表语句；键 `'{code}:default:{period}'` 无租户前缀；未走 `document.numbering` 绑定 | **已实施**：委托 `inventory_document_sequence.next_document_no`（同事务、gapless），删本地常量与正则 |
 
 ### 13.4 D 类：声明优先级（唯一裁定）
 
@@ -1047,7 +1048,8 @@ numbering:
 
 ### 13.5 与批次的关系
 
-- C1 已随本批修复（2026-11-29）；C6 已修正 docstring。
+- C1 / C7 已随本批修复（2026-11-29）；C6 已修正 docstring。
+- 取号能力已加**实现层门禁**：CI 跑 `--numbering`；`test_service_style_guard.py` 禁止服务层直写 `_sequences` 与自建 `{DATE:}/{SEQ:}` 正则（新增 T8）。
 - B1/B2/B3 的收敛已在 §11.2–§11.4 生效，随 B1/B4 批实施；B4 进 B6 批。
 - C2 清单为 B6 前置；C3/C4 不设独立批次，随最近一次模块改动顺带（同 §11.2 迁移策略）。
 
@@ -1061,8 +1063,12 @@ numbering:
 | T4 | 契约测试：`allocate_in_transaction` 3 例 + 库存适配器 4 例 | `meta/tests/service/test_number_sequence.py` | 42 例全绿 | 已实施 |
 | T5 | YAML 取号声明重叠键 lint（存量双写豁免 4 例，只减不增；`document.numbering` 缺 `number_field` 亦报错） | `meta/tools/lint_metamodel.py` | 新增重叠即失败 | 已实施 |
 | T6 | `get_numbering_map()` 标记为辅助索引，禁止新增调用方 | `meta/services/document_number_service.py` | 无新增引用 | 已实施 |
+| T7 | 库存过账取号第二套实现收敛（C7）：委托适配器，删本地 `_DATE_FMT` / token 正则 / 建表 SQL | `meta/services/inventory_posting_service.py` | 过账号格式不变；回滚不占号；`test_inventory_posting` 全绿 | 已实施 |
+| T8 | 门禁落地：CI 增加 `--numbering`；风格守卫新增「禁直写 `_sequences`」「禁自建 token 正则」两条 | `.github/workflows/lint.yml`、`meta/tests/service/test_service_style_guard.py` | 负例可命中；CI 绿 | 已实施 |
 
 **本轮验证**：`test_number_sequence.py` + `test_work_order_permit.py` + `test_service_style_guard.py` = 50 passed；`test_inventory_count_service` / `test_inventory_adjustment_service` / `test_inventory_reservation_service` / `test_inventory_posting` = 100 passed。
+
+**T7/T8 验证（2026-11-29）**：`test_service_style_guard.py` + `test_inventory_posting.py` = 27 passed；守卫负例自检 5/5 符合预期（裸写 / `% _SEQUENCES_TABLE` 写命中，只读 SELECT 与普通正则不命中）；`ruff --select E9,F` 通过。
 
 **T5/T6 验证（2026-11-29）**：`python meta/tools/lint_metamodel.py --numbering` → `[numbering] 22 schema(s) scanned, 0 violation(s)`；负例自检 2/2 命中（`document.numbering` 缺 `number_field`、非基线文件重复声明 `scope_bo`）。`--all` 中 `[numbering]` 0 违规；其余 14 条 capabilities 违规为存量（`fact` / `relation` 未入受控枚举），与本次改动无关。
 
