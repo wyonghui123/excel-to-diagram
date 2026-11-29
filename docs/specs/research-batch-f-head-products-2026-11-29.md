@@ -14,7 +14,7 @@
 5. 锁账后上期反冲**只能落开放期**，或走授权重开；没有产品允许静默重开或直接改历史凭证。
 6. 审批委托在 D365 / Odoo / NetSuite 均为**一层委托**（不递归），可按模块/工作流/时间段限定；**委托不改变审批限额**（NetSuite 明确）。生效方式主流是 **on-behalf**（Oracle / D365 / ServiceNow / Workday，4/7），替换式路由仅 NetSuite。
 7. 超时语义分三档：催办提醒（Odoo / NetSuite 默认）、升级改派（D365 原生 escalation path、SAP deadline monitoring）、自动通过（**无产品默认**）。
-8. Chatter 的通用对象模型是 message / activity / follower / subtype；系统事件与人工留言在 Odoo 混流可过滤、D365 合并单流可过滤、NetSuite 分栏独立，**没有统一答案**。
+8. Chatter 的通用对象模型是 message / activity / follower / subtype；系统事件与人工留言在 Odoo 混流可过滤、D365 合并单流可过滤、NetSuite 分栏独立，**没有统一答案**；内部 / 对外两级可见性则是协作型产品通用设计（ServiceNow / Salesforce / Jira）。
 9. 头部产品的期间关账都配「检查清单 + 任务依赖」工作区（D365 / NetSuite 原生）；Odoo 只有锁账日期，无清单。
 10. 对我们的取舍：CAP-26 F-1 与 CAP-27 不依赖财务，可先做；CAP-24/25 等财务规划立项后再做，且需先答 P1~P4。
 
@@ -137,6 +137,36 @@
 4. 分页用 `before_id` 游标（草案已有），不做全文检索与自动归档。
 5. 混流展示策略作为**对象级配置**（`sources` 列表）而不是代码写死，便于后续按对象灰度。
 
+### 4.3 专项复核：留言与活动（2026-11-30，7 家）
+
+补充 ServiceNow / Salesforce / Jira / Workday 四个协作型产品，重点看「内部 vs 对外可见」与「系统事件是否同流」。
+
+| 维度 | ServiceNow | Odoo 19 | D365 | NetSuite | Salesforce | Jira |
+|---|---|---|---|---|---|---|
+| 对象模型 | journal 字段 `work_notes` / `comments`，条目进 Activity 流 | `mail.message` + `mail.activity` + follower + subtype | Timeline 聚合 Note / Post / Activity 实体 | System Notes / Communication / User Notes / Files 四栏 | CaseComment / FeedItem / EmailMessage / Task | Comment + Worklog + issue history + watcher |
+| 内部 vs 对外 | Work notes 仅 ITIL 用户；Additional comments 对客户可见 | internal subtype 仅员工可见 | Notes/Posts 内部协作；对外依门户配置（未明确） | System Notes 内部；Communication 对外 | `IsPublished` / `Visibility=InternalUsers` | 评论可按 group / 项目角色限制 |
+| 系统事件混流 | 混流，按字段过滤 | 混流，按 subtype 过滤 | 混流，可按类型/日期/负责人过滤 | **独立分栏** | 统一 Case Feed，可过滤 | 合并区，可按类型排序 |
+| @提及 | watch list / 通知（原生 @ 未明确） | 原生 @，follower 通知 | Post 支持 @mention | 未明确 | Chatter / Feed 支持 | 原生 @，被提及者收通知 |
+| 活动 | task 记录（assignee + due date），独立于消息 | `mail.activity` 三字段，独立于消息 | activity 实体独立，有 owner / 到期 | Activities 子页签独立 | Task / Event 独立对象 | 无到期日；工时用 Worklog |
+| 编辑/删除 | 追加式（细节未明确） | 默认不可编辑，删除受权限 | 活动可改；Note 可改，留审计 | System Notes 不可改；User Notes 可增删 | 评论除 `IsPublished` 外不可改，删除需 Modify All | 可编辑并标 edited；删除受权限 |
+| 分页 | activity 流分页 | 分页 + subtype 过滤 | 分页 + 过滤 | 列表 + 搜索 | queryMore 分页 | 分页 + JQL |
+
+关键原文：
+
+- ServiceNow："Additional comments Customer-viewable comments."（[表单字段](https://www.servicenow.com/docs/r/australia/customer-service-management/r_CustomerServiceCaseForm.html)）
+- Salesforce："Indicates whether the CaseComment is visible to customers in the Self-Service portal (true) or not (false)."（[CaseComment](https://developer.salesforce.com/docs/atlas.en-us.object_reference.meta/object_reference/sforce_api_objects_casecomment.htm)）
+- Jira："click the lock icon under it and choose a Jira group or project role to restrict it to."（[评论可见性](https://support.atlassian.com/jira-software-cloud/docs/watch-share-and-comment-on-an-issue/)）
+- Odoo："Pending activities are visible above the message history in the chatter widget."（[Mixins](https://www.odoo.com/documentation/19.0/developer/reference/backend/mixins.html)）
+
+对 CAP-27 的追加结论：
+
+1. **可见性用枚举，不用布尔**：`internal` / `customer` 两级；首期只实现 `internal`，但 `visibility` 列必须建，否则接入供应商门户时要重写数据。
+2. **系统事件仍不双写**：7 家中 5 家同流可过滤、2 家独立分栏；我们已有 `audit_logs`，坚持「只合并展示、不复制」，同流/分栏由 `sources` 配置决定。
+3. **留言不可原地编辑、只软删留痕**：对齐 Salesforce（仅放开 `IsPublished`）与 NetSuite（System Notes 不可改）；编辑会破坏审计证据。
+4. **活动独立表**，完成时回写一条系统事件（Odoo 置顶做法），到期复用 `task_tick`。
+5. **@提及**首期只做「解析 + 通知」，不做 follower/subtype；`mentions_json` 预留。
+6. **附件继承条目可见性**：对外可见条目的附件不得携带内部文件；首期虽只有 internal，规则先写入契约。
+
 ---
 
 ## 5. 对草案的修正清单
@@ -152,6 +182,8 @@
 | R7 | §3.2 F-1 | 未区分动作词 | 委托/转交/升级语义不同 | 接口与事件分名；只展开一层 |
 | R8 | §4.3 `kind` | `note / activity / system` | system 入 activity_log 会双写 | 改 `note / activity`；系统事件只由时间线合并 |
 | R9 | §6 顺序 | 26→27→25→24 | 财务属后续规划 | 26 F-1、27 可先做；24/25 等财务立项 |
+| R10 | §4.3 可见性 | 无可见性字段，默认全内部 | ServiceNow / Salesforce / Jira 均为内部 / 对外两级 | 加 `visibility`（首期恒 `internal`），附件继承条目可见性 |
+| R11 | §4.3 留言编辑 | 未定义 | 头部产品人工留言默认不可改 | 禁止原地编辑正文；只允许软删 + 留痕 |
 
 ---
 
@@ -190,6 +222,16 @@
 | 23 | ServiceNow Service Delegation | https://www.servicenow.com/docs/r/servicenow-platform/self-service/c_ServiceDelegation.html |
 | 24 | Workday 业务进程委派 | https://doc.workday.com/admin-guide/en-us/manage-workday/business-processes/delegate-business-processes/cxi1568047444210.html |
 | 25 | SAP My Inbox（替代规则） | https://fioriappslibrary.hana.ondemand.com/sap/fix/externalViewer/#/detail/Apps('F0862')/S21OP |
+| 26 | ServiceNow 工单 work notes / comments | https://www.servicenow.com/docs/r/australia/customer-service-management/r_CustomerServiceCaseForm.html |
+| 27 | ServiceNow 任务 journal 字段 | https://www.servicenow.com/docs/r/platform-administration/table-administration-and-data-management/r_ImportantTaskTableFields.html |
+| 28 | Odoo 19 Mixins（mail.thread / subtype） | https://www.odoo.com/documentation/19.0/developer/reference/backend/mixins.html |
+| 29 | Odoo 19 Activities | https://www.odoo.com/documentation/19.0/applications/essentials/activities.html |
+| 30 | D365 Timeline 概述 | https://learn.microsoft.com/en-gb/training/modules/describe-foundations-customer-engagement-apps/5-describe-timeline-dynamics-365-customer-engagement/ |
+| 31 | NetSuite 交易 System / Communication 子页签 | http://docs.oracle.com/en/cloud/saas/netsuite/ns-online-help/section_N554714.html |
+| 32 | Salesforce CaseComment | https://developer.salesforce.com/docs/atlas.en-us.object_reference.meta/object_reference/sforce_api_objects_casecomment.htm |
+| 33 | Salesforce FeedItem 可见性 | https://developer.salesforce.com/docs/atlas.en-us.object_reference.meta/object_reference/sforce_api_objects_feeditem.htm |
+| 34 | Jira 评论可见性 | https://support.atlassian.com/jira-software-cloud/docs/watch-share-and-comment-on-an-issue/ |
+| 35 | Workday 业务流程管理（评论删除） | https://doc.workday.com/admin-guide/en-us/manage-workday/business-processes/manage-business-processes/ikj1637605088663.html |
 
 ## 8. 研究局限
 
@@ -197,3 +239,4 @@
 2. NetSuite 的升级能力依赖 SuiteFlow 扩展，本文按「非原生」处理；Workday 仅作旁证，未列入对照表。
 3. SAP 凭证结构部分引用官方介绍材料而非配置手册，细节（如冲销原因必填）以 FI 配置文档为准。
 4. 本文只服务平台基座取舍，不构成财务功能清单；收入确认、成本计价、授信催收等仍在 G1~G7 另立。
+5. 留言与活动专项（§4.3）中，ServiceNow / Salesforce 部分页面由脚本渲染，引用取自官方站内摘要；SAP S/4HANA 未找到清晰单据备注子模型文档，故以 Workday 替补。
