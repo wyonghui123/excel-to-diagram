@@ -6,7 +6,9 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from meta.core.models import registry
-from meta.services.allocation_service import AllocationError, AllocationService, plan
+from meta.services.allocation_service import (
+    AllocationError, AllocationService, plan, split_amount,
+)
 
 
 class TestPlanBasic:
@@ -41,6 +43,26 @@ class TestPlanBasic:
 
     def test_str_inputs(self):
         assert plan('100', ['3', '7']) == [Decimal('30.00'), Decimal('70.00')]
+
+
+class TestSplitAmount:
+    """金额分摊入口：语义等同 plan，Σ 必须精确守恒。"""
+
+    def test_third_split_100(self):
+        assert split_amount(100, [1, 1, 1]) == [
+            Decimal('33.34'), Decimal('33.33'), Decimal('33.33')]
+
+    def test_sum_is_exact_for_cent_rounding(self):
+        result = split_amount('0.05', [1, 1], decimals=2)
+        assert result == [Decimal('0.03'), Decimal('0.02')]
+        assert sum(result) == Decimal('0.05')
+
+    def test_matches_plan(self):
+        assert split_amount('100', ['3', '7'], decimals=2) == plan('100', ['3', '7'])
+
+    def test_invalid_weight_raises(self):
+        with pytest.raises(AllocationError):
+            split_amount(100, [0, 1])
 
 
 class TestPlanConservation:

@@ -178,6 +178,25 @@ def plan(total: Any, weights: Sequence[Any], scale: int = 2,
     return [(Decimal(b) / factor).quantize(quant) for b in bases]
 
 
+def split_amount(total: Any, ratios: Sequence[Any], *, decimals: int = 2,
+                 rounding: str = 'none') -> List[Decimal]:
+    """按比例分摊金额，保证 Σ 分摊 == total（`plan` 的金额语义入口）。
+
+    与 `plan` 的差异只有命名与参数名：调用方表达「分摊金额」而非「计划数量」。
+    尾差按最大余数法分配（而非固定压到最后一行），`sum` 精确等于 total。
+
+    Args:
+        total: 待摊总额（允许为负，用于红字/冲销）
+        ratios: 与目标行一一对应的正权重（比例 / 数量均可）
+        decimals: 金额小数位（默认 2，即分）
+        rounding: `none` / `round` / `ceil` / `floor`，语义同 `plan`
+
+    Raises:
+        AllocationError: 权重非正 / 为空、scale 或 rounding 非法
+    """
+    return plan(total, ratios, scale=decimals, rounding=rounding)
+
+
 def plan_floor(total: Any, weights: Sequence[Any], floor: Any = None,
                scale: int = 2, rounding: str = 'none') -> List[Decimal]:
     """在 `plan()` 之上加**地板价**下限（waterfall 迭代），守恒不变。

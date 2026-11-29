@@ -106,6 +106,25 @@ def test_work_order_command_registry_matches_yaml():
         assert len(set(command['from_states'])) == len(command['from_states']), rule_id
 
 
+def test_work_order_command_endpoints_exist_in_routes():
+    """命令注册表的 endpoint 必须真实存在于 work_order_api 蓝图路由。
+
+    `transitionInfo.commandEndpoint` 由注册表拼接，若 endpoint 与路由漂移，
+    前端按钮会拿到 404；本用例把两侧锁在一起。
+    """
+    from flask import Flask
+
+    from meta.api.work_order_api import work_order_bp
+    from meta.core.work_order_commands import WORK_ORDER_COMMANDS
+
+    app = Flask(__name__)
+    app.register_blueprint(work_order_bp)
+    paths = {str(rule.rule) for rule in app.url_map.iter_rules()}
+    for rule_id, command in WORK_ORDER_COMMANDS.items():
+        expected = '/api/v1/work-orders/<int:work_order_id>%s' % command['endpoint']
+        assert expected in paths, '%s → %s 未注册路由' % (rule_id, expected)
+
+
 # ---------------------------------------------------------------------------
 # test_shipment_schema_rules.py
 # ---------------------------------------------------------------------------

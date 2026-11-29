@@ -26,17 +26,22 @@
 """
 
 import logging
-from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, Optional
 
 from meta.core.line_items import LineItems
 
-from meta.core.rounding import is_valid_rounding_mode, resolve_rounding_mode
+from meta.core.rounding import (
+    DEFAULT_AMOUNT_DECIMALS,
+    is_valid_rounding_mode,
+    round_by_mode,
+)
 from meta.core.tenant_sql_guard import apply_tenant_scope
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_DECIMALS = 2
+# 精度唯一真源 meta/core/rounding.py；此处仅保留历史名字供本模块引用。
+DEFAULT_DECIMALS = DEFAULT_AMOUNT_DECIMALS
 _ZERO = Decimal('0')
 
 
@@ -62,8 +67,7 @@ def _dec(value: Any) -> Decimal:
 
 def _round(value: Decimal, decimals: int) -> Decimal:
     """按币种精度四舍五入（负数对称：-2.5 → -3）。"""
-    q = Decimal(1).scaleb(-decimals)
-    return value.quantize(q, rounding=ROUND_HALF_UP)
+    return round_by_mode(value, decimals, 'round')
 
 
 def _round_tax(value: Decimal, decimals: int, mode: Optional[str]) -> Decimal:
@@ -79,8 +83,7 @@ def _round_tax(value: Decimal, decimals: int, mode: Optional[str]) -> Decimal:
     if mode not in (None, '') and not is_valid_rounding_mode(mode):
         logger.warning(
             '[sales_order_amount] tax_code.rounding 非法值 %r，回落为 half-up', mode)
-    q = Decimal(1).scaleb(-decimals)
-    return value.quantize(q, rounding=resolve_rounding_mode(mode))
+    return round_by_mode(value, decimals, mode)
 
 
 def _as_float(value: Any) -> Optional[float]:

@@ -27,9 +27,11 @@
 import logging
 from contextlib import contextmanager
 from datetime import date, datetime, timedelta
-from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, List, Optional
 
+from meta.core.coercion import is_blank as _blank
+from meta.core.rounding import round_by_mode
 from meta.services.payment_term_schedule_service import add_months
 from meta.services.sales_order_guard_service import (
     SalesOrderGuardError,
@@ -90,10 +92,6 @@ class BillingPlanError(ValueError):
         self.rule = rule
 
 
-def _blank(value: Any) -> bool:
-    return value is None or (isinstance(value, str) and not value.strip())
-
-
 def _to_decimal(value: Any) -> Optional[Decimal]:
     if _blank(value):
         return None
@@ -104,7 +102,7 @@ def _to_decimal(value: Any) -> Optional[Decimal]:
 
 
 def _round(value: Decimal, places: int = PERCENT_PLACES) -> Decimal:
-    return value.quantize(Decimal(1).scaleb(-places), rounding=ROUND_HALF_UP)
+    return round_by_mode(value, places, 'round')
 
 
 def _to_int(value: Any) -> Optional[int]:

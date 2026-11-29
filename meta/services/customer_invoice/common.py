@@ -6,8 +6,11 @@
 """
 from contextlib import contextmanager
 from datetime import date, datetime
-from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, List
+
+from meta.core.coercion import is_blank as _blank
+from meta.core.rounding import round_by_mode
 
 from meta.services.customer_invoice.constants import (
     CONSIGNMENT_DOC_FLOW_RULE_ID,
@@ -64,16 +67,11 @@ def _to_decimal(value: Any, field_name: str = 'qty') -> Decimal:
 
 
 def _round(value: Any, places: int = 4) -> Decimal:
-    quantum = Decimal(1).scaleb(-places)
-    return _to_decimal(value).quantize(quantum, rounding=ROUND_HALF_UP)
+    return round_by_mode(_to_decimal(value), places, 'round')
 
 
 def _round_float(value: Any, places: int = 4) -> float:
     return float(_round(value, places))
-
-
-def _blank(value: Any) -> bool:
-    return value is None or (isinstance(value, str) and not value.strip())
 
 
 def _date_text(value: Any) -> str:

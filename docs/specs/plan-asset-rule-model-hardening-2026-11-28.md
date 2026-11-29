@@ -673,7 +673,7 @@ WORK_ORDER_COMMANDS = {
 | 编号 | 缺口 | 证据 | 处置 |
 |---|---|---|---|
 | C1 | 前端按 `start_work_order` 判断，真实边 id 是 `accept_work_order` | `StateTransitionButtons.vue:165`；`__tests__/StateTransitionButtons.start.spec.js:34,45` 还用了虚构的 `toState: 'Accepted'`（YAML 是 `In Progress`） | 本期必须改（属 §7.3 前端批次），否则专用 POST 永远不触发 |
-| C2 | `transitionInfo` 与 YAML `state_transitions` 无对齐测试 | `bo_api.py:3022-3037` 手工维护 6 条 | 新增测试：逐条断言 `id / fromStates / toState / actionRef` 与 YAML 一致 |
+| C2 | `transitionInfo` 与命令注册表 / 路由的漂移 | 早期 `bo_api.py:3022-3037` 手工维护 6 条；现由 `WORK_ORDER_COMMANDS` + YAML `rules` 派生 | 已由 `test_work_order_command_registry_matches_yaml` 覆盖 YAML↔注册表；本次补 `test_work_order_command_endpoints_exist_in_routes` 覆盖注册表↔蓝图路由（T11） |
 | C3 | `work_order.yaml` 的 `org_scope.field: org_id` 无对应列 | YAML:110-114；`generated_schema.sql` 的 `work_orders` 无该列 | 本期用 resolver（§7.9）；YAML 修正放下期，避免本期动 schema |
 | C4 | 3 个 service 方法无 HTTP 路由 | `record_permit` / `revoke_permit` / `record_component_issue` / `expand_components` | 规则码可被测试触发但生产不可达；本期只补 trace，不补路由 |
 
@@ -875,18 +875,18 @@ numbering:
 - 现状 5 处：billing_plan（均分 / 按日比例 / add_months + lead_days）、payment_term_schedule（月末 / cutoff / 固定日 / offset）、customer_invoice.schedule_mixin（按比例分摊吸尾差）、VI schedule、PO guard 排程行。
 - **宿主不合并**：开票计划与收付款计划是两类对象（§12.1），本节只抽金额分配值计算。
 - 设计边界：**只抽金额分配，不抽日历规则**。
-  `meta/core/schedule_plan.py`
-  `split_amount(total: Decimal, ratios: Sequence[Decimal], *, decimals: int) -> list[Decimal]`
-  —— 前 N-1 行按比例舍入，末行吸收尾差，Σ 恒等于 total。
-  **禁止第三套分摊算法**：`meta/services/allocation_service.py` 已有 `plan(total, weights, scale=2)`（:108）与 `plan_floor(total, weights, floor=None)`（:181，最大余数/floor 分摊）。`split_amount` 只能是它们的薄封装（末行吸尾差语义即 `plan`），或把这两个函数上移 `meta/core/allocation.py` 后由 `schedule_plan` re-export；不得再写一份 `ROUND_HALF_UP` 循环。
+  函数签名 `split_amount(total, ratios, *, decimals=2, rounding='none') -> list[Decimal]`
+  —— 按比例分配，Σ 恒等于 total；尾差按 `plan` 的最大余数法落到余数最大的行（不固定压末行，
+  与「末行吸尾差」Σ 相同但分布更均匀）。
+  **禁止第三套分摊算法**：`meta/services/allocation_service.py` 已有 `plan(total, weights, scale=2)`（:108）与 `plan_floor(total, weights, floor=None)`（:181，最大余数/floor 分摊）。`split_amount` 只是 `plan` 的薄封装；不得再写一份 `ROUND_HALF_UP` 循环。
   日历推进（夹月末、lead_days）差异过大，保留各域实现；出现第 3 个相同日历规则再抽。
 - 迁移：billing_plan 与 customer_invoice.schedule_mixin 先行（尾差算法最接近）；payment_term 的日历部分不动。
 - 验收：Σ 分配 == total（含负数、零、0.01 尾差）；与现有用例逐行一致。
 - **实现层门禁（P1，已落地 2026-11-29）**：`test_split_amount_only_in_allocation_service`
   禁止在 `meta/services/allocation_service.py` 之外定义 `split_amount`（当前存量 0 处，基线为空）。
-  N4 落地时若按 §11.4 把 `plan/plan_floor` 上移 `meta/core/allocation.py` 或新增
-  `meta/core/schedule_plan.py` 薄封装，需同步把这两个路径加入 `_SPLIT_AMOUNT_ALLOW`，
-  而不是放宽守卫。
+- **实现位置修正（2026-11-29）**：`split_amount` 落在 `meta/services/allocation_service.py`（`plan` 之后），
+  不放 `meta/core/schedule_plan.py` —— 层级上 core 不得 import services；把 `plan/plan_floor`
+  上移 core 属独立重构，本期不做。若后续上移，需同步更新 `_SPLIT_AMOUNT_ALLOW`，而不是放宽守卫。
 
 ### 11.5 N5 守卫骨架（P1）
 
@@ -1043,8 +1043,8 @@ numbering:
 |---|---|---|---|
 | C1 | `inventory_document_sequence` 键缺租户前缀，且自写 token 正则 | 键 `'{code}:default:{period}'` vs 引擎 `t{n}:{code}:...`；`_DATE_TOKEN_RE/_SEQ_TOKEN_RE` 与引擎重复 | **已实施**：引擎 `allocate_in_transaction` + 适配器委托；T15/T16 覆盖回滚归池与跨租户隔离 |
 | C2 | 命令式 guard 与 YAML `guards:` 可能重叠 | 9 份错误类，仅 4 个用 `guard_support`；`customer_consignment_consumption.yaml` 已声明两条 | B6 前置：列重叠清单，重叠以 YAML 为准 |
-| C3 | `_blank` 40+ 份 | `meta/services` grep（2026-11-29） | 随所属模块改动迁 `coercion.is_blank` |
-| C4 | `_round` 3 套 quantize | `sales_order_amount_service:63`、`billing_plan_service:106`、`customer_invoice/common:66` | 随 N3 迁 `rounding`，逐位 golden |
+| C3 | `_blank` 40+ 份 | `meta/services` grep（2026-11-29） | 随所属模块改动迁 `coercion.is_blank`；已随 C4 迁 `billing_plan_service` / `customer_invoice/common` 两处（改为 `import is_blank as _blank`），余量按模块顺带 |
+| C4 | `_round` 3 套 quantize | `sales_order_amount_service:63`、`billing_plan_service:106`、`customer_invoice/common:66` | **已实施**：三处改调 `rounding.round_by_mode(..., 'round')`；`sales_order_amount_service.DEFAULT_DECIMALS` 改为 `rounding.DEFAULT_AMOUNT_DECIMALS` 别名；`test_customer_invoice_amount_precision` / `test_sales_order_amount` / `test_billing_plan_*` 全绿 |
 | C5 | `get_numbering_map()` 只读顶层，与运行时优先级不一致 | `bo_api` 列表已 union `registry.all()` 再走 `resolve_document_numbering` | 降级为辅助索引；lint 禁新增调用方 |
 | C6 | `allocate_for` docstring 与实现不一致 | docstring「required=True 才抛」vs 代码未声明即抛 | B2 改 docstring，不改行为 |
 | C7 | `inventory_posting_service._next_transaction_no` 第二套取号实现 | 自建 token 正则 / `_DATE_FMT` / 状态表建表语句；键 `'{code}:default:{period}'` 无租户前缀；未走 `document.numbering` 绑定 | **已实施**：委托 `inventory_document_sequence.next_document_no`（同事务、gapless），删本地常量与正则 |
@@ -1064,7 +1064,8 @@ numbering:
 - C1 / C7 已随本批修复（2026-11-29）；C6 已修正 docstring。
 - 取号能力已加**实现层门禁**：CI 跑 `--numbering`；`test_service_style_guard.py` 禁止服务层直写 `_sequences` 与自建 `{DATE:}/{SEQ:}` 正则（新增 T8）。
 - B1/B2/B3 的收敛已在 §11.2–§11.4 生效，随 B1/B4 批实施；B4 进 B6 批。
-- C2 清单为 B6 前置；C3/C4 不设独立批次，随最近一次模块改动顺带（同 §11.2 迁移策略）。
+- C2 清单为 B6 前置；C3/C4 已按「随模块顺带」执行首批（C4 三处全部完成，C3 两处），余量不设独立批次。
+- `split_amount` 已在 `allocation_service` 落地（薄封装 `plan`），N4 迁移调用方可直接复用（T10）。
 
 ### 13.6 可执行任务清单（2026-11-29）
 
@@ -1079,6 +1080,10 @@ numbering:
 | T7 | 库存过账取号第二套实现收敛（C7）：委托适配器，删本地 `_DATE_FMT` / token 正则 / 建表 SQL | `meta/services/inventory_posting_service.py` | 过账号格式不变；回滚不占号；`test_inventory_posting` 全绿 | 已实施 |
 | T8 | 门禁落地：CI 增加 `--numbering`；风格守卫新增「禁直写 `_sequences`」「禁自建 token 正则」两条 | `.github/workflows/lint.yml`、`meta/tests/service/test_service_style_guard.py` | 负例可命中；CI 绿 | 已实施 |
 | T9 | 金额 / 分摊实现层门禁：递归扫描 `core + services`，禁复制精度常量（白名单 rounding.py，存量 4 文件基线）、禁 `allocation_service` 外定义 `split_amount` | `meta/tests/service/test_service_style_guard.py` | 负例命中；存量零新增 | 已实施 |
+| T10 | C4 `_round` 三套 quantize 收敛到 `rounding.round_by_mode`；C3 顺带把两处 `_blank` 改为 `coercion.is_blank`；`split_amount` 作为 `plan` 薄封装落地 | `sales_order_amount_service.py`、`billing_plan_service.py`、`customer_invoice/common.py`、`allocation_service.py` | 既有金额/计划/开票用例逐位一致 | 已实施 |
+| T11 | C2 补齐命令 endpoint ↔ 蓝图路由对齐测试（`transitionInfo` 两颗漂移点：YAML↔注册表、注册表↔路由） | `meta/tests/service/test_lifecycle_schema_contracts.py` | 任一 endpoint 无路由即失败 | 已实施 |
+
+**T10/T11 验证（2026-11-29）**：`test_service_style_guard` / `test_allocation_plan` / `test_lifecycle_schema_contracts` / `test_sales_order_amount` / `test_billing_plan_service` / `test_billing_plan_trigger` / `test_customer_invoice_amount_precision` = 102 passed；`test_customer_invoice_service` / `test_customer_invoice_schedule` / `test_sales_order_schedule_billing_amount` = 102 passed；`ruff --select E9,F` 通过。`split_amount` 新增 4 例（1/3 分摊、0.05 分币守恒、与 `plan` 等价、非法权重抛错）。
 
 **本轮验证**：`test_number_sequence.py` + `test_work_order_permit.py` + `test_service_style_guard.py` = 50 passed；`test_inventory_count_service` / `test_inventory_adjustment_service` / `test_inventory_reservation_service` / `test_inventory_posting` = 100 passed。
 
