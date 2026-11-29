@@ -58,6 +58,10 @@ TXN_TRANSFER_OUT = 'ISSUE_TO_SHIP'
 TXN_ADJUST_IN = 'CUSTODY_ADJUST_IN'
 TXN_ADJUST_OUT = 'CUSTODY_ADJUST_OUT'
 
+#: §26.3 R2：保管段出库类 / 盘点调整类移动类型的唯一声明处
+CUSTODY_OUTFLOW_CODES = (TXN_CONSUME, TXN_SCRAP, TXN_TRANSFER_OUT)
+CUSTODY_ADJUST_CODES = (TXN_ADJUST_IN, TXN_ADJUST_OUT)
+
 EVENT_ISSUE = 'subcontract_issue'
 EVENT_CONSUME = 'subcontract_consume'
 EVENT_SCRAP = 'subcontract_scrap'
@@ -1186,9 +1190,13 @@ class SubcontractService:
                  'defect_type': defect_type})
         return defect_type, qty_rejected
 
-    def _received_net_qty(self, po_line_id: Any) -> float:
-        """SS28：累计净收只按 delivery_lines.order_line_id 聚合，排除冲销行。"""
-        rows = self.ds.query(
+    @staticmethod
+    def received_net_qty(ds, po_line_id: Any) -> float:
+        """SS28 / §26.3 R4：委外累计净收的唯一实现（按 PO 行）。
+
+        只按 `delivery_lines.order_line_id` 聚合，排除作废头/行与无到货行。
+        """
+        rows = ds.query(
             'SELECT COALESCE(SUM(dl.arrived_qty - '
             'COALESCE(dl.rejected_qty, 0)), 0) AS qty '
             'FROM delivery_lines dl '
@@ -1199,6 +1207,38 @@ class SubcontractService:
             'AND COALESCE(dl.arrived_qty, 0) > 0',
             [po_line_id, 'subcontract_receipt'])
         return _qty(rows[0].get('qty')) if rows else 0.0
+
+    @staticmethod
+    def received_net_qty_by_operation(ds,
+                                      operation_ids: Iterable[Any]
+                                      ) -> Dict[Any, float]:
+        """净收按工序批量聚合（与 `received_net_qty` 同口径）。
+
+        委外进度计算用：单次 IN 聚合，禁止逐工序 N+1。
+        """
+        ids = [int(value) for value in operation_ids]
+        if not ids:
+            return {}
+        marks = ','.join('?' * len(ids))
+        rows = ds.query(
+            'SELECT pol.work_order_operation_id AS operation_id, '
+            'COALESCE(SUM(dl.arrived_qty - '
+            'COALESCE(dl.rejected_qty, 0)), 0) AS qty '
+            'FROM delivery_lines dl '
+            'JOIN deliveries d ON d.id = dl.delivery_id '
+            'JOIN purchase_order_lines pol ON pol.id = dl.order_line_id '
+            'WHERE pol.work_order_operation_id IN (%s) AND d.doc_type = ? '
+            "AND COALESCE(d.status, '') NOT IN ('cancelled', 'reversed') "
+            "AND COALESCE(dl.status, '') NOT IN ('cancelled', 'reversed') "
+            'AND COALESCE(dl.arrived_qty, 0) > 0 '
+            'GROUP BY pol.work_order_operation_id' % marks,
+            ids + ['subcontract_receipt'])
+        return {int(row['operation_id']): _qty(row.get('qty'))
+                for row in rows}
+
+    def _received_net_qty(self, po_line_id: Any) -> float:
+        """SS28：累计净收真源 = `received_net_qty`（§26.3 R4）。"""
+        return self.received_net_qty(self.ds, po_line_id)
 
     def _assert_receipt_tolerance(self, po_line: Dict[str, Any],
                                   delivery_id: Any, net_qty: float) -> None:
@@ -1454,15 +1494,11 @@ class SubcontractService:
                 continue
             if not _blank(component.get('over_issue_task_id')):
                 continue  # R-OS-16：补料数量不参与超耗扣款
-            issued = self._net_issued_qty(operation_id, item_id)
-            consumed = self._operation_custody_qty(
-                operation_id, item_id, (TXN_CONSUME,))
-            # 报废已在 §8 作为独立材料损失另计，从超耗基数剔除避免重复扣款
-            scrapped = self._operation_custody_qty(
-                operation_id, item_id, (TXN_SCRAP,))
-            returned = self._operation_custody_qty(
-                operation_id, item_id, (TXN_TRANSFER_OUT,))
-            over = round(issued - consumed - scrapped - returned, 6)
+            facts = self._custody_facts(
+                operation_id=operation_id, item_id=item_id)
+            # R-OS-16：超耗 = 发料 − 耗用 − 报废 − 退料（调整不计入超耗基数）
+            over = round(facts['issued_qty'] - facts['consumed_qty']
+                         - facts['scrapped_qty'] - facts['returned_qty'], 6)
             if over <= _EPS:
                 continue
             cost = _qty(component.get('issue_unit_cost'))
@@ -1474,10 +1510,10 @@ class SubcontractService:
                 'item_id': item_id,
                 'uom_id': component.get('uom_id'),
                 'description': component.get('component_name'),
-                'issued_qty': round(issued, 6),
-                'consumed_qty': round(consumed, 6),
-                'scrapped_qty': round(scrapped, 6),
-                'returned_qty': round(returned, 6),
+                'issued_qty': facts['issued_qty'],
+                'consumed_qty': facts['consumed_qty'],
+                'scrapped_qty': facts['scrapped_qty'],
+                'returned_qty': facts['returned_qty'],
                 'over_qty': over,
                 'unit_price': cost,
                 'qty': round(-over, 6),
@@ -1552,34 +1588,169 @@ class SubcontractService:
         return {'invoice_id': invoice_id, 'line_ids': line_ids,
                 'total_amount': result['total_amount']}
 
-    def _operation_custody_qty(self, operation_id: Any,
-                               item_id: Optional[Any] = None,
-                               type_codes: Iterable[str] = ()) -> float:
-        """工序级供应商保管段出库净额（耗用 / 退料 / 报废）。
+    # ------------------------------------------------------------------
+    # 供应商保管段事实的唯一聚合（§26.3 R1 / SS35）
+    # ------------------------------------------------------------------
+    def _custody_facts(self, *, operation_id: Optional[Any] = None,
+                       work_order_id: Optional[Any] = None,
+                       item_id: Optional[Any] = None,
+                       location_id: Optional[Any] = None,
+                       party_id: Optional[Any] = None,
+                       group_by: Optional[Iterable[str]] = None
+                       ) -> Dict[str, Any]:
+        """供应商保管段事实的唯一聚合实现。
 
-        `item_id` 为空时汇总该工序全部物料（取消守卫按工序净额判定）。
+        净额 = 发料 − 耗用 − 退料 − 报废 − 调整
+        （`adjusted_qty` 为净出库：盘亏为正、盘盈为负，已在净额中扣减）。
+
+        归属口径（唯一写法，R-OS-27）：
+          · 发料 / 调整：`inventory_issue_lines.work_order_operation_id`
+            （发料腿在 owned 段，按移动类型 `ISSUE_TO_SUBCONTRACTOR` 识别；
+            调整分录在 supplier_custody 段；镜像入库腿不计）
+          · 耗用 / 退料 / 报废：`source_doc_type='work_order_operation'`
+            AND `source_doc_id = 工序 id`
+          · 工单级（`work_order_id`）：工序集合由 `work_order_operations`
+            派生，故工单级恒等于 Σ 工序级（R-OS-24）
+          · 冲销分录按 `reversal_of_transaction_id` 回溯原移动类型，
+            方向相反，在求和中天然冲抵
+
+        `group_by` 取 `location` / `item` / `party` 子集（对账台账侧使用）：
+        返回各组的有符号净额（库存口径，入库为正），此时顶层 `net_qty`
+        为各组之和。
         """
-        codes = list(type_codes)
-        marks = ','.join('?' * len(codes))
-        sql = (
-            'SELECT COALESCE(SUM(CASE WHEN t.direction = ? THEN t.qty '
-            'ELSE -t.qty END), 0) AS qty '
+        if group_by:
+            columns = {'location': 'location_id', 'item': 'item_id',
+                       'party': 'custodian_party_id'}
+            names = list(group_by)
+            select = ', '.join('t.' + columns[name] for name in names)
+            where = ['t.stock_segment_type = ?']
+            params: List[Any] = [SEGMENT_SUPPLIER_CUSTODY]
+            if location_id is not None:
+                where.append('t.location_id = ?')
+                params.append(location_id)
+            if party_id is not None:
+                where.append('t.custodian_party_id = ?')
+                params.append(party_id)
+            if item_id is not None:
+                where.append('t.item_id = ?')
+                params.append(item_id)
+            rows = self.ds.query(
+                'SELECT %s, COALESCE(SUM(CASE WHEN t.direction = ? '
+                'THEN -t.qty ELSE t.qty END), 0) AS net_qty '
+                'FROM inventory_transactions t WHERE %s GROUP BY %s'
+                % (select, ' AND '.join(where), select),
+                ['out'] + params)
+            result_rows: List[Dict[str, Any]] = []
+            for row in rows:
+                entry = {columns[name]: row.get(columns[name])
+                         for name in names}
+                entry['net_qty'] = round(_qty(row.get('net_qty')), 6)
+                result_rows.append(entry)
+            return {'rows': result_rows,
+                    'net_qty': round(
+                        sum(row['net_qty'] for row in result_rows), 6)}
+
+        if operation_id is not None:
+            issue_scope = 'il.work_order_operation_id = ?'
+            issue_scope_params: List[Any] = [operation_id]
+            doc_scope = ("t.source_doc_type = 'work_order_operation' "
+                         'AND t.source_doc_id = ?')
+            doc_scope_params: List[Any] = [operation_id]
+        elif work_order_id is not None:
+            op_scope = ('(SELECT id FROM work_order_operations '
+                        'WHERE work_order_id = ?)')
+            issue_scope = 'il.work_order_operation_id IN %s' % op_scope
+            issue_scope_params = [work_order_id]
+            doc_scope = ("t.source_doc_type = 'work_order_operation' "
+                         'AND t.source_doc_id IN %s' % op_scope)
+            doc_scope_params = [work_order_id]
+        else:
+            issue_scope = '1 = 1'
+            issue_scope_params = []
+            doc_scope = "t.source_doc_type = 'work_order_operation'"
+            doc_scope_params = []
+
+        sign = ('CASE WHEN t.direction = ? THEN t.qty '
+                'ELSE -t.qty END')
+        issue_where = [
+            issue_scope,
+            "t.source_doc_type IN ('inventory_issue', "
+            "'inventory_transaction')",
+            '(ty.code = ? OR (ty.code IN (?, ?) '
+            'AND t.stock_segment_type = ?))',
+        ]
+        issue_params = issue_scope_params + [
+            TXN_ISSUE] + list(CUSTODY_ADJUST_CODES) + [
+            SEGMENT_SUPPLIER_CUSTODY]
+        if item_id is not None:
+            issue_where.append('il.item_id = ?')
+            issue_params.append(item_id)
+        if location_id is not None:
+            issue_where.append('t.location_id = ?')
+            issue_params.append(location_id)
+        if party_id is not None:
+            issue_where.append('t.custodian_party_id = ?')
+            issue_params.append(party_id)
+        rows = self.ds.query(
+            'SELECT COALESCE(SUM(CASE WHEN ty.code = ? THEN %s '
+            'ELSE 0 END), 0) AS issued_qty, '
+            'COALESCE(SUM(CASE WHEN ty.code IN (?, ?) THEN %s '
+            'ELSE 0 END), 0) AS adjusted_qty '
+            'FROM inventory_transactions t '
+            'JOIN inventory_issue_lines il ON il.id = t.source_line_id '
+            'LEFT JOIN inventory_transactions o '
+            'ON o.id = t.reversal_of_transaction_id '
+            'JOIN inventory_transaction_types ty '
+            'ON ty.id = COALESCE(o.transaction_type_id, '
+            't.transaction_type_id) WHERE %s'
+            % (sign, sign, ' AND '.join(issue_where)),
+            [TXN_ISSUE, 'out'] + list(CUSTODY_ADJUST_CODES) + ['out']
+            + issue_params)
+        issued = _qty(rows[0].get('issued_qty')) if rows else 0.0
+        adjusted = _qty(rows[0].get('adjusted_qty')) if rows else 0.0
+
+        doc_where = [doc_scope, 't.stock_segment_type = ?',
+                     'ty.code IN (?, ?, ?)']
+        doc_params = doc_scope_params + [
+            SEGMENT_SUPPLIER_CUSTODY] + list(CUSTODY_OUTFLOW_CODES)
+        if item_id is not None:
+            doc_where.append('t.item_id = ?')
+            doc_params.append(item_id)
+        if location_id is not None:
+            doc_where.append('t.location_id = ?')
+            doc_params.append(location_id)
+        if party_id is not None:
+            doc_where.append('t.custodian_party_id = ?')
+            doc_params.append(party_id)
+        rows = self.ds.query(
+            'SELECT COALESCE(SUM(CASE WHEN ty.code = ? THEN %s '
+            'ELSE 0 END), 0) AS consumed_qty, '
+            'COALESCE(SUM(CASE WHEN ty.code = ? THEN %s '
+            'ELSE 0 END), 0) AS returned_qty, '
+            'COALESCE(SUM(CASE WHEN ty.code = ? THEN %s '
+            'ELSE 0 END), 0) AS scrapped_qty '
             'FROM inventory_transactions t '
             'LEFT JOIN inventory_transactions o '
             'ON o.id = t.reversal_of_transaction_id '
             'JOIN inventory_transaction_types ty '
-            'ON ty.id = COALESCE(o.transaction_type_id, t.transaction_type_id) '
-            "WHERE t.source_doc_type = 'work_order_operation' "
-            'AND t.source_doc_id = ? '
-            'AND t.stock_segment_type = ? ')
-        params: List[Any] = ['out', operation_id, SEGMENT_SUPPLIER_CUSTODY]
-        if item_id is not None:
-            sql += 'AND t.item_id = ? '
-            params.append(item_id)
-        sql += 'AND ty.code IN (%s)' % marks
-        params.extend(codes)
-        rows = self.ds.query(sql, params)
-        return _qty(rows[0].get('qty')) if rows else 0.0
+            'ON ty.id = COALESCE(o.transaction_type_id, '
+            't.transaction_type_id) WHERE %s'
+            % (sign, sign, sign, ' AND '.join(doc_where)),
+            [TXN_CONSUME, 'out', TXN_TRANSFER_OUT, 'out', TXN_SCRAP,
+             'out'] + doc_params)
+        consumed = _qty(rows[0].get('consumed_qty')) if rows else 0.0
+        returned = _qty(rows[0].get('returned_qty')) if rows else 0.0
+        scrapped = _qty(rows[0].get('scrapped_qty')) if rows else 0.0
+
+        net = issued - consumed - returned - scrapped - adjusted
+        return {
+            'issued_qty': round(issued, 6),
+            'consumed_qty': round(consumed, 6),
+            'returned_qty': round(returned, 6),
+            'scrapped_qty': round(scrapped, 6),
+            'adjusted_qty': round(adjusted, 6),
+            'net_qty': round(net, 6),
+        }
 
     def _receipt_components(self, work_order: Dict[str, Any],
                             operation: Dict[str, Any],
@@ -1616,9 +1787,10 @@ class SubcontractService:
                 work_order.get('planned_qty'))
         if required <= 0:
             return
-        issued = self._issued_qty(operation.get('id'),
-                                  component.get('component_item_id'))
-        total = issued + quantity
+        # 净发料（发料 − 红冲），不是超耗量；超耗 = 净发料 − 理论耗用
+        net_issued = self._issued_qty(operation.get('id'),
+                                      component.get('component_item_id'))
+        total = net_issued + quantity
         if total - required <= _EPS:
             return
         task_id = raw.get('over_issue_task_id') \
@@ -1627,7 +1799,7 @@ class SubcontractService:
             raise SubcontractError(
                 'OS_ISSUE_OVER_LIMIT', '超发必须关联已审批补料任务',
                 {'component_id': component['id'], 'required': required,
-                 'issued': issued, 'qty': quantity})
+                 'issued': net_issued, 'qty': quantity})
         task = self.ds.find_by_id('tasks', task_id)
         if not task or str(task.get('status')) in ('cancelled', 'void'):
             raise SubcontractError(
@@ -1643,7 +1815,8 @@ class SubcontractService:
             raise SubcontractError(
                 'OS_ISSUE_OVER_LIMIT', '超发数量超出容差',
                 {'component_id': component['id'], 'required': required,
-                 'issued': issued, 'qty': quantity, 'tolerance_pct': tolerance})
+                 'issued': net_issued, 'qty': quantity,
+                 'tolerance_pct': tolerance})
         approval_required = self.parameters.resolve(
             PARAM_OVER_ISSUE_APPROVAL_REQUIRED,
             {'org_id': work_order.get('org_id'),
@@ -1656,126 +1829,43 @@ class SubcontractService:
                  'status': task.get('status')})
 
     def _issued_qty(self, operation_id: Any, item_id: Any) -> float:
-        """工序累计发料量（净额）：按用料行归属工序 + 物料聚合事实分录。"""
+        """工序累计发料量（净额）：事实聚合统一委托 `_custody_facts`。"""
         return self._net_issued_qty(operation_id, item_id)
 
     def _net_issued_qty(self, operation_id: Any, item_id: Any = None) -> float:
-        """发料净额。
+        """发料净额（R-OS-05 发料上限口径）。
 
-        冲销分录的 source_doc_type 为 inventory_transaction，无法直接按类型过滤；
-        故按 `reversal_of_transaction_id` 回溯原分录类型，只统计发料腿
-        （ISSUE_TO_SUBCONTRACTOR 及其红冲），镜像的 custodian 入库腿不计入。
+        只统计发料腿（`ISSUE_TO_SUBCONTRACTOR` 及其红冲），不减耗用/退料/
+        报废、不加调整；镜像的 custodian 入库腿不计入。
         """
-        sql = (
-            'SELECT COALESCE(SUM(CASE WHEN t.direction = ? THEN t.qty '
-            'ELSE -t.qty END), 0) AS qty '
-            'FROM inventory_transactions t '
-            'JOIN inventory_issue_lines il ON il.id = t.source_line_id '
-            'LEFT JOIN inventory_transactions o '
-            'ON o.id = t.reversal_of_transaction_id '
-            'JOIN inventory_transaction_types ty '
-            'ON ty.id = COALESCE(o.transaction_type_id, t.transaction_type_id) '
-            'WHERE il.work_order_operation_id = ? AND ty.code = ?')
-        params: List[Any] = ['out', operation_id, TXN_ISSUE]
-        if item_id is not None:
-            sql += ' AND il.item_id = ?'
-            params.append(item_id)
-        rows = self.ds.query(sql, params)
-        return _qty(rows[0].get('qty')) if rows else 0.0
+        return self._custody_facts(
+            operation_id=operation_id, item_id=item_id)['issued_qty']
 
     def work_order_custody_net(self, work_order_id: Any) -> float:
-        """工单级委外事实净额（R-OS-24）：发料 − 耗用 − 报废 − 退料。
+        """工单级委外事实净额（R-OS-24）：发料 − 耗用 − 退料 − 报废 − 调整。
 
-        全部按 `inventory_transactions` 事实聚合，不读投影。
+        全部按 `inventory_transactions` 事实聚合，不读投影；工序集合由
+        `work_order_operations` 派生，故恒等于 Σ 工序净额（R-OS-27）。
         量纲 = 组件数量（与 `qty_sent` 一致）。
         """
-        issued = self.ds.query(
-            'SELECT COALESCE(SUM(CASE WHEN t.direction = ? THEN t.qty '
-            'ELSE -t.qty END), 0) AS qty '
-            'FROM inventory_transactions t '
-            'JOIN inventory_issue_lines il ON il.id = t.source_line_id '
-            'LEFT JOIN inventory_transactions o '
-            'ON o.id = t.reversal_of_transaction_id '
-            'JOIN inventory_transaction_types ty '
-            'ON ty.id = COALESCE(o.transaction_type_id, t.transaction_type_id) '
-            'WHERE il.work_order_operation_id IN '
-            '(SELECT id FROM work_order_operations WHERE work_order_id = ?) '
-            'AND ty.code = ?',
-            ['out', work_order_id, TXN_ISSUE])
-        consumed = self.ds.query(
-            'SELECT COALESCE(SUM(CASE WHEN t.direction = ? THEN t.qty '
-            'ELSE -t.qty END), 0) AS qty '
-            'FROM inventory_transactions t '
-            'LEFT JOIN inventory_transactions o '
-            'ON o.id = t.reversal_of_transaction_id '
-            'JOIN inventory_transaction_types ty '
-            'ON ty.id = COALESCE(o.transaction_type_id, t.transaction_type_id) '
-            'WHERE t.stock_segment_type = ? AND ty.code IN (?, ?, ?) '
-            'AND t.source_line_id IN '
-            '(SELECT id FROM work_order_components WHERE work_order_id = ?)',
-            ['out', SEGMENT_SUPPLIER_CUSTODY, TXN_CONSUME, TXN_SCRAP,
-             TXN_TRANSFER_OUT, work_order_id])
-        return (_qty(issued[0].get('qty')) if issued else 0.0) - \
-            (_qty(consumed[0].get('qty')) if consumed else 0.0)
-
-    def _operation_adjust_qty(self, operation_id: Any) -> float:
-        """工序级盘点调整净出库（盘亏 − 盘盈）。
-
-        `adjust_custody` 复用 `inventory_issues` 建模，事务头的
-        `source_doc_type='inventory_issue'`，故按明细行的工序归属回捞。
-        """
-        rows = self.ds.query(
-            'SELECT COALESCE(SUM(CASE WHEN t.direction = ? THEN t.qty '
-            'ELSE -t.qty END), 0) AS qty '
-            'FROM inventory_transactions t '
-            'JOIN inventory_issue_lines il ON il.id = t.source_line_id '
-            'LEFT JOIN inventory_transactions o '
-            'ON o.id = t.reversal_of_transaction_id '
-            'JOIN inventory_transaction_types ty '
-            'ON ty.id = COALESCE(o.transaction_type_id, t.transaction_type_id) '
-            'WHERE il.work_order_operation_id = ? '
-            'AND t.stock_segment_type = ? AND ty.code IN (?, ?)',
-            ['out', operation_id, SEGMENT_SUPPLIER_CUSTODY,
-             TXN_ADJUST_IN, TXN_ADJUST_OUT])
-        return _qty(rows[0].get('qty')) if rows else 0.0
+        return self._custody_facts(work_order_id=work_order_id)['net_qty']
 
     def operation_custody_net(self, operation_id: Any) -> float:
         """工序级委外事实净额（R-OS-11 / R-OS-12）：
-        Σ发料 − Σ耗用 − Σ退料 − Σ报废 + Σ调整。
+        发料 − 耗用 − 退料 − 报废 − 调整。
 
         全部按 `inventory_transactions` 事实聚合，不读投影；量纲 = 组件数量。
         """
-        issued = self._net_issued_qty(operation_id)
-        outflow = self._operation_custody_qty(
-            operation_id, type_codes=(TXN_CONSUME, TXN_SCRAP,
-                                      TXN_TRANSFER_OUT))
-        adjust = self._operation_adjust_qty(operation_id)
-        return issued - outflow - adjust
+        return self._custody_facts(operation_id=operation_id)['net_qty']
 
     def operation_custody_breakdown(self, operation_id: Any) -> Dict[str, Any]:
         """工序级委外对账分解（R-OS-12 左侧五项 + 净额）。
 
-        口径：Σ发料 − Σ耗用 − Σ退料 − Σ报废 + Σ调整；其中
+        口径：发料 − 耗用 − 退料 − 报废 − 调整；其中
         `adjusted_qty` 为净出库（盘亏 − 盘盈），已在净额中扣减。
         """
-        issued = self._net_issued_qty(operation_id)
-        consumed = self._operation_custody_qty(
-            operation_id, type_codes=(TXN_CONSUME,))
-        returned = self._operation_custody_qty(
-            operation_id, type_codes=(TXN_TRANSFER_OUT,))
-        scrapped = self._operation_custody_qty(
-            operation_id, type_codes=(TXN_SCRAP,))
-        adjusted = self._operation_adjust_qty(operation_id)
-        return {
-            'operation_id': operation_id,
-            'issued_qty': round(issued, 6),
-            'consumed_qty': round(consumed, 6),
-            'returned_qty': round(returned, 6),
-            'scrapped_qty': round(scrapped, 6),
-            'adjusted_qty': round(adjusted, 6),
-            'net_qty': round(
-                issued - consumed - returned - scrapped - adjusted, 6),
-        }
+        return {'operation_id': operation_id,
+                **self._custody_facts(operation_id=operation_id)}
 
     def reconcile_custody(self, supplier_location_id: Optional[Any] = None,
                           custodian_party_id: Optional[Any] = None
@@ -1787,21 +1877,10 @@ class SubcontractService:
         冲销分录方向与原分录相反（`reversal_of_transaction_id`），
         在台账求和中天然冲抵；`ok=False` 的行即台账与余额漂移。
         """
-        tx_where = ['t.stock_segment_type = ?']
-        tx_params: List[Any] = [SEGMENT_SUPPLIER_CUSTODY]
-        if supplier_location_id is not None:
-            tx_where.append('t.location_id = ?')
-            tx_params.append(supplier_location_id)
-        if custodian_party_id is not None:
-            tx_where.append('t.custodian_party_id = ?')
-            tx_params.append(custodian_party_id)
-        ledger_rows = self.ds.query(
-            'SELECT t.location_id, t.item_id, t.custodian_party_id, '
-            'COALESCE(SUM(CASE WHEN t.direction = ? THEN -t.qty '
-            'ELSE t.qty END), 0) AS ledger_qty '
-            'FROM inventory_transactions t WHERE %s '
-            'GROUP BY t.location_id, t.item_id, t.custodian_party_id'
-            % ' AND '.join(tx_where), ['out'] + tx_params)
+        ledger_rows = self._custody_facts(
+            group_by=('location', 'item', 'party'),
+            location_id=supplier_location_id,
+            party_id=custodian_party_id)['rows']
         bal_where = ['stock_segment_type = ?']
         bal_params: List[Any] = [SEGMENT_SUPPLIER_CUSTODY]
         if supplier_location_id is not None:
@@ -1821,7 +1900,7 @@ class SubcontractService:
             return (row.get('location_id'), row.get('item_id'),
                     row.get('custodian_party_id'))
 
-        ledger = {group_key(row): _qty(row.get('ledger_qty'))
+        ledger = {group_key(row): _qty(row.get('net_qty'))
                   for row in ledger_rows}
         balance = {group_key(row): _qty(row.get('balance_qty'))
                    for row in balance_rows}

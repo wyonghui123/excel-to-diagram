@@ -782,22 +782,10 @@ class ComputationService:
                 po_qty[op_id] = float(qty or 0)
                 has_open_po[op_id] = bool(open_flag)
 
-            rows = data_source.execute(
-                'SELECT pol.work_order_operation_id, '
-                'COALESCE(SUM(dl.arrived_qty - COALESCE(dl.rejected_qty, 0)), 0) '
-                'FROM delivery_lines dl '
-                'JOIN deliveries d ON d.id = dl.delivery_id '
-                'JOIN purchase_order_lines pol ON pol.id = dl.order_line_id '
-                "WHERE pol.subcontract_scope = 'operation' "
-                'AND pol.work_order_operation_id IN (%s) '
-                'AND d.doc_type = ? '
-                "AND COALESCE(d.status, '') NOT IN ('cancelled', 'reversed') "
-                "AND COALESCE(dl.status, '') NOT IN ('cancelled', 'reversed') "
-                'AND COALESCE(dl.arrived_qty, 0) > 0 '
-                'GROUP BY pol.work_order_operation_id' % placeholders,
-                ids + ['subcontract_receipt']).fetchall()
-            for op_id, qty in rows:
-                received[op_id] = float(qty or 0)
+            # 净收唯一真源在 SubcontractService（§26.3 R4），此处只做批量调用
+            from meta.services.subcontract_service import SubcontractService
+            received = SubcontractService.received_net_qty_by_operation(
+                data_source, ids)
 
             rows = data_source.execute(
                 'SELECT DISTINCT pol.work_order_operation_id '

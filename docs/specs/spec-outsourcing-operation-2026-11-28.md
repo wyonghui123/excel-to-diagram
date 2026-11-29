@@ -1,7 +1,7 @@
 # 工序委外（工序外协）实现规格
 
-> v1.13 · 2026-11-29 · 性质：实现规格（本文为准）
-> 变更：v1.1 主数据实现方案（§15）；v1.2 第二轮单一事实（§2.3 SS13–SS18）与元数据模型驱动符合性（§16）；v1.3 事务层审视（SS19–SS24、§3.9 移动类型、R-OS-15..17、§6.1 两段式回冲、§17 细化实现方案）；v1.4 检验单与收货容差提前落地（§18、R-OS-18..20）；v1.5 对 §18 做单一事实审视（SS25–SS31），修正结算量基数、幂等键前缀、容差基数与参数维度；v1.6 依据 [头部产品对标研究](file:///d:/filework/excel-to-diagram/docs/research/head-products-quality-claim-rework-2026-11-28.md) 补 SS32–SS34、§4.3（三档价公式与符号约定）与 §19（责任判定 / 索赔单 / 返工计价），仅定口径，不改代码与 schema；v1.7 实现状态对账（§20 GAP-01..15 / S-01..06 / R-OS-23..26），统一 R-OS-17 错误码与「有效发票」解锁口径，补 OQ-7/OQ-8；v1.8 数量投影通用化设计（§21 `aggregate_projection`），§14 第 5 条为其入口；v1.9 边表/单据复用边界（§22），修正 R-OS-25 原因承载列；v1.10 汇总视图通用化提案与三机制分工（§23），结论为**不新增 `summary_view`**；v1.11 补 §23.6–23.12（声明式汇总的自动化缺口与「自然具备」三处改造）；v1.12 补 §23.13（两层模型结论）并把 `computed` 的过滤边界放宽到单表 AND 谓词（=、!=、>、>=、<、<=、like）；v1.13 关闭 §20 P2 余项：GAP-11 供应商处盘盈盘亏（§22 方案 A 落地 + v402 移动类型）、GAP-13 拒收倒冲门禁（R-OS-26）、GAP-14 超耗扣款负向发票行（R-OS-16）、GAP-02 委外收货行接入发票匹配与 R-OS-09 价格校验
+> v1.15 · 2026-11-29 · 性质：实现规格（本文为准）
+> 变更：v1.1 主数据实现方案（§15）；v1.2 第二轮单一事实（§2.3 SS13–SS18）与元数据模型驱动符合性（§16）；v1.3 事务层审视（SS19–SS24、§3.9 移动类型、R-OS-15..17、§6.1 两段式回冲、§17 细化实现方案）；v1.4 检验单与收货容差提前落地（§18、R-OS-18..20）；v1.5 对 §18 做单一事实审视（SS25–SS31），修正结算量基数、幂等键前缀、容差基数与参数维度；v1.6 依据 [头部产品对标研究](file:///d:/filework/excel-to-diagram/docs/research/head-products-quality-claim-rework-2026-11-28.md) 补 SS32–SS34、§4.3（三档价公式与符号约定）与 §19（责任判定 / 索赔单 / 返工计价），仅定口径，不改代码与 schema；v1.7 实现状态对账（§20 GAP-01..15 / S-01..06 / R-OS-23..26），统一 R-OS-17 错误码与「有效发票」解锁口径，补 OQ-7/OQ-8；v1.8 数量投影通用化设计（§21 `aggregate_projection`），§14 第 5 条为其入口；v1.9 边表/单据复用边界（§22），修正 R-OS-25 原因承载列；v1.10 汇总视图通用化提案与三机制分工（§23），结论为**不新增 `summary_view`**；v1.11 补 §23.6–23.12（声明式汇总的自动化缺口与「自然具备」三处改造）；v1.12 补 §23.13（两层模型结论）并把 `computed` 的过滤边界放宽到单表 AND 谓词（=、!=、>、>=、<、<=、like）；v1.13 关闭 §20 P2 余项：GAP-11 供应商处盘盈盘亏（§22 方案 A 落地 + v402 移动类型）、GAP-13 拒收倒冲门禁（R-OS-26）、GAP-14 超耗扣款负向发票行（R-OS-16）、GAP-02 委外收货行接入发票匹配与 R-OS-09 价格校验；v1.14 执行面落地设计（§24 头部产品对标、§25 动作声明化 / 只读视图 / 守卫 / 测试，新增 GAP-16..GAP-21），并订正三处口径：R-OS-16 超耗基数含「已报废」、R-OS-14 错误码统一为 `LOCATION_PARTY_INVALID`、GAP-12 方法名订正为 `reconcile_custody`；v1.15 对执行面做单一事实审视（§2.3 SS35–SS44、§26 实施细化），据此订正 §25.3 参数注入边界与动作挂载对象、§25.5 守卫落地机制（拦截器 + 声明式校验，不新建 guards 模块）、§25.6/25.7 验证口径，并新增 P4-0 前置收敛段
 > 上游：[采购订单对象模型](file:///d:/filework/excel-to-diagram/docs/specs/spec-purchase-order-object-model-2026-11-01.md)（D-PO-16）· [工艺路线/流程制造对标](file:///d:/filework/excel-to-diagram/docs/specs/spec-routing-process-manufacturing-benchmark-2026-11-01.md)（§57 外协工序口径）· [MES 主数据规格](file:///d:/filework/excel-to-diagram/docs/specs/spec-mes-masterdata-2026-11-24.md)
 > 范围：整单委外之外的**工序级委外**（把制造/维修工单的某几道工序外发给供应商加工，本厂供料，付加工费）。
 > 原则：不新建委外单据对象（保持 D-PO-16）；能扩展现有对象就不建新表；不引入第二套库存组织。
@@ -166,6 +166,21 @@ D-PO-16 原文：委外不新建单据对象，用 PO + 行类型 + 组件发料
 | SS32 | `defect_type` 同时被当作「价格档位」与「责任认定」，客户会误以为系统已定责 | **档位 ≠ 责任**：`defect_type` 唯一职责是选价档；责任方按 `process_defect→供应商`、`material_defect→我方` 派生，仅用于报表与索赔依据；争议走 MRB，**不新增 `responsibility` 列、不改 `defect_type`** |
 | SS33 | 三档价有两种数学表达：金蝶「合格×合格价 − 工废×工废价 + 料废×料废价」vs 本项目「到货量 × 档位价」 | 唯一口径 = 逐行「`arrived_qty` × 该档**应付单价**」（§4.3）；`rate_records.rate` 只存单价，禁止填扣款率；符号关系 `P_process ≤ P_good` 在价目表保存期校验，R-OS-09 只复核单价一致性；**责任映射不参与计价** |
 | SS34 | 返工「默认 0 价、有价目表才计价」把「缺价」隐式解释为「供应商责任 + 免费」 | 返工 PO 行必须显式带责任方 `rework_responsibility ∈ {supplier, internal, customer}`（P3 新增列，唯一真源）；只有 `supplier` 才允许 0 价，其余责任缺价报 `OS_PRICE_MISSING`（R-OS-21/§19.3）。**禁止**把责任塞进 `price_trace`（该字段语义 = 取价轨迹，R-PO-18 已要求非 manual 必填） |
+
+第六轮审视针对 **执行面（P4：动作 / 视图 / 守卫）**，SS35–SS44（证据与实施步骤见 §26，本节只定裁定）：
+
+| # | 冲突 | 裁定（唯一真源） |
+|---|---|---|
+| SS35 | 同一「保管净额」有 5 处实现：`operation_custody_net`（按 `source_doc_type='work_order_operation'` 归属）、`work_order_custody_net`（按 `source_line_id ∈ work_order_components` 归属）、`operation_custody_breakdown`、`reconcile_custody`、`_custody_balance` | 唯一事实查询 = `custody_facts(scope)`，一次产出五分量（发料 / 耗用 / 退料 / 报废 / 调整）+ 净额；工序级、工单级、分组级只是 scope 不同。工单级 = Σ 工序级（含调整），**禁止**另写归属 SQL |
+| SS36 | 调整量符号两处表述相反：`operation_custody_net` 注释写「+ Σ调整」，代码为 `- adjust`；`operation_custody_breakdown` 注释写「净出库，已在净额中扣减」 | `adjusted_qty` 唯一语义 = **净出库**（盘亏 − 盘盈）；净额公式统一写 `发料 − 耗用 − 退料 − 报废 − 调整`，三处注释同式 |
+| SS37 | 「发料量」被两处都叫 `issued`：`_assert_issue_limit` 的 `issued` = 净发料（发料上限口径），`resolve_over_issue` 的 `issued` = 超耗基数项 | 两名两义：`net_issued_qty`（R-OS-05 上限口径，不减耗用/退料/报废、不加调整）与 `over_issue_qty`（R-OS-16 超耗口径）；超耗唯一实现 = `resolve_over_issue`，扣款行只消费其结果 |
+| SS38 | 到货净收两处实现：`computation_service._compute_subcontract_progress` 内联 `SUM(arrived_qty − rejected_qty)`，注释自述「与 `_received_net_qty` 一致」 | 净收唯一定义 = `_received_net_qty`；进度计算改调同一 helper，**禁止**再内联 SQL；V-3 只读 computed 字段，API 不重算 |
+| SS39 | 进度枚举三处字面量：服务分支（真源）、`work_order_operation.yaml` 头注、`ui_actions.visible_when` | 枚举唯一真源 = 服务常量 `SUBCONTRACT_PROGRESS_STATES`（有序元组）；YAML 只引用；lint 断言 YAML 出现的状态名 ⊆ 常量集 |
+| SS40 | 权限码 5 处声明：`authorization.permissions`、`actions[].authorization.permission`、`action_runtime[].permission`、`ui_actions[].permission`、菜单 `required_permissions` | 唯一登记处 = BO YAML 顶层 `authorization.permissions`；其余只引用；菜单由 YAML `ui` 声明驱动，脚本不手写字面量；lint 断言引用 ⊆ 清单 |
+| SS41 | 守卫机制选型：新建 `subcontract_guards.py` + YAML `triggers`（原 §25.5）vs 既有拦截器链 | 跨表/依赖事实的守卫（G1/G2）用**单个 `SubcontractGuardInterceptor`** 注册于 `app_builder`（优先级 52，早于持久化 95）；同对象同行校验（G3）用声明式 `validation` 规则（`disposition: block`）；**不新建 guards 模块、不扩展 `rules[].triggers` 语义**（该字段只服务 `state_transition`） |
+| SS42 | 动作参数注入的声明写法超出运行时能力：`receipt_lines[{work_order_operation_id: {id}, ...}]` 无法解析 | `arg_map` 只允许顶层整串占位（`{id}` / `{actor}` / `{run_as}` / `{params.x}`），其余原样透传；收货物料行改由服务统一回填/校验工序归属（缺省取 `operation_id`，冲突报 `OS_OPERATION_MISMATCH`）；**禁止**在声明层加第二套模板渲染 |
+| SS43 | 动作挂载对象与事实主体不一致：`reverse` 挂工序但以事务为键；`create_po_line` 挂尚不存在的 PO 行（取不到 `{id}`） | 动作挂「请求体里已存在的对象」：`reverse` 保留挂工序并加 `expect_operation_id` 校验；`create_po_line` 改挂 `purchase_order`（`po_id={id}`）；`over_issue_deduction` 挂 `vendor_invoice`（`operation_id={params.operation_id}`） |
+| SS44 | 幂等验证点选错：验收以 HTTP 409 断言「不重复过账」，而失败统一映射 400/403/404，重复提交实际撞 DB 唯一键 | 事实唯一性以 DB 为准：T4 断言「`success=false` 且 `error_code` ∈ 声明集」+「`inventory_transactions` 计数不增」；**不绑定 HTTP 409** |
 
 保留的「不视为双源」项：`work_order_operation.is_outside_processing` 快照（主数据可变，历史工单必须冻结口径，快照为准、引用仅溯源）；`inventory_issue_line.work_order_operation_id` 与头 `source_doc_*`（层级不同：头指工单、行指工序）；`receipt_line.defect_type` 与 PO 行 `subcontract_scope`（一个是结果档位、一个是委外范围）。
 
@@ -369,11 +384,11 @@ work_order (1) ──< work_order (N)                             # source_deman
 | R-OS-09 | 结算量 ≤ 该工序对应缺陷类型的累计收货量；`defect_type != good` 行单价必须取对应档位价 | `OS_SETTLE_QTY_EXCEEDED` / `OS_PRICE_MISMATCH` |
 | R-OS-10 | 已发料不可直接减量；只能退料（反向发料）或库存调整 | `OS_ISSUE_IMMUTABLE` |
 | R-OS-11 | 取消工序前必须：PO 行已取消 + 供应商处余额为 0（退料/冲销完毕） | `OS_CANCEL_HAS_CUSTODY_BALANCE` |
-| R-OS-12 | 对账恒等式：Σ发料 − Σ耗用 − Σ退料 − Σ报废 + Σ调整 = 供应商处库存余额 | `OS_CUSTODY_RECONCILE_FAIL` |
+| R-OS-12 | 对账恒等式：Σ发料 − Σ耗用 − Σ退料 − Σ报废 − Σ调整 = 供应商处库存余额（`adjust` = 净出库 = 盘亏 − 盘盈；与 R-OS-24 同一公式，仅 scope 不同） | `OS_CUSTODY_RECONCILE_FAIL` |
 | R-OS-13 | 返工单 `source_demand_type='rework'` 时 `source_demand_id` 必须指向非自身工单且不得成环 | `OS_REWORK_CYCLE` |
 | R-OS-14 | `location_type='supplier_site'` 必须 `party_id` 非空；其他类型 `party_id` 必须为空 | `LOCATION_PARTY_INVALID` |
 | R-OS-15 | 余料退回必须落 `RETURN_FROM_SUBCONTRACTOR` 事务（`supplier_custody` 入本厂），且退料量 ≤ 发料量 − 已耗用量 − 已报废量；禁止直接减投影 | `OS_RETURN_EXCEEDS_BALANCE` |
-| R-OS-16 | 补料与超耗互斥：`over_issue_task_id` 非空的数量计入发料上限、不参与超耗扣款；超耗基数 = 实发 − 理论耗用 − 已退料，同一数量不得同时出现在两处 | `OS_OVERISSUE_DOUBLE_COUNT` |
+| R-OS-16 | 补料与超耗互斥：`over_issue_task_id` 非空的数量计入发料上限、不参与超耗扣款；超耗基数 = 实发 − 理论耗用 − 已退料 − 已报废（报废已在库存侧计入损失，不得重复计入超耗），同一数量不得同时出现在两处 | `OS_OVERISSUE_DOUBLE_COUNT` |
 | R-OS-17 | 冲销只允许按原凭证生成反向事务（`reversal_of_transaction_id` 唯一，冲销分录不可再冲销）；冲销收货必须联动冲销其 `CONSUME`/`SCRAP_AT_SUPPLIER` 子事务；**仅当收货行存在「有效」发票行（所属发票状态非 `cancelled`/红冲）时拒绝**，发票作废或红冲后自动解锁 | `OS_TX_NOT_FOUND` / `OS_TX_IS_REVERSAL` / `OS_INVOICE_LINKED` |
 | R-OS-18 | 结算前置：收货行存在检验单时必须 UD 终态为 `accept`/`use_as_is`/`scrap` 才可计结算量；`pending_mrb`/`return`/`rework` 不计价（§18.2） | `OS_SETTLE_INSPECTION_PENDING` |
 | R-OS-19 | UD 回写单向且锁定：`defect_type`/`rejection_disposition` 只能由 UD 写一次（撤销 UD 后重写）；免检行沿用收货人工填写值（§18.2） | `OS_RECEIPT_QUALITY_DECIDED` |
@@ -381,9 +396,10 @@ work_order (1) ──< work_order (N)                             # source_deman
 | R-OS-21 | **P3** 返工 PO 行必须带责任方 `rework_responsibility`；`supplier` 才允许 0 价，其余责任缺价拒绝（规则文本真源 = §19.3） | `OS_REWORK_RESPONSIBILITY_REQUIRED` / `OS_PRICE_MISSING` |
 | R-OS-22 | **P3** 索赔单幂等与开票上限：来源行 + `claim_type` 唯一；累计负向发票金额 ≤ 索赔金额（规则文本真源 = §19.2） | `OS_CLAIM_DUPLICATE` / `OS_CLAIM_OVER_INVOICED` |
 | R-OS-23 | 委外 PO 行关闭/取消**不单独校验库存净额**：`inventory_transactions` 的耗用/退料只归集到 `work_order_component`，无法精确归属到单张 PO 行（多行共用组件与供应商地点）。行级不做近似校验，统一由 R-OS-24 在工单关闭时执行 | —（不新增错误码） |
-| R-OS-24 | 工单关闭前，**工单级**委外事实净额必须为 0：净额 = 发料净额（`ISSUE_TO_SUBCONTRACTOR`）− 耗用（`CONSUME`）− 报废（`SCRAP`）− 退料（`supplier_custody` 的 `TRANSFER_OUT`）；差异只能先经退料（R-OS-15）或超耗核销（R-OS-16）清零 | `OS_WO_CLOSE_CUSTODY_BALANCE` |
+| R-OS-24 | 工单关闭前，**工单级**委外事实净额必须为 0：净额 = 发料净额（`ISSUE_TO_SUBCONTRACTOR`）− 耗用（`CONSUME`）− 报废（`SCRAP`）− 退料（`supplier_custody` 的 `TRANSFER_OUT`）− 调整（净出库）；与 R-OS-12 同一公式，**工单级 = Σ 工序级**，禁止另写归属；差异只能先经退料（R-OS-15）或超耗核销（R-OS-16）清零 | `OS_WO_CLOSE_CUSTODY_BALANCE` |
 | R-OS-25 | 供应商处库存调整（损坏/盘亏/盘盈）必须落 `adjustment` 事务（`stock_segment_type='supplier_custody'`、`custodian_party_id>0`）并**回指调整单**（`source_doc_type='inventory_issue'`、`issue_type='subcontract_issue'`）；原因必填于 `inventory_issues.remark`（`inventory_transactions` 无原因列）。禁止直接改投影或余额 | `OS_CUSTODY_ADJUST_INVALID` |
 | R-OS-26 | 委外拒收（`rejection_disposition='return_to_supplier'`）的退货过账必须反向倒冲原收货行对应的 `CONSUME`/`SCRAP_AT_SUPPLIER` 子事务；未倒冲的拒收行禁止结算 | `OS_REJECT_NOT_REVERSED` |
+| R-OS-27 | 动作入口的工序归属唯一：以挂载对象 `{id}` 为准；请求行内显式给出 `work_order_operation_id` 时必须与之一致，冲销事务必须属于该工序 | `OS_OPERATION_MISMATCH` / `OS_TRANSACTION_NOT_IN_OPERATION` |
 
 ---
 
@@ -427,6 +443,7 @@ work_order (1) ──< work_order (N)                             # source_deman
 | P1.5（事务闭环） | 发料 → 回冲 → 余料退回（R-OS-15）→ 补料/超耗互斥（R-OS-16）→ 冲销级联（R-OS-17）；`subcontract_service` 全方法 + 事务层测试 | P1 |
 | P2 | 三档价目表（`rate_table.type=subcontract` + `rate_type=subcontract_processing_fee`，`defect_type` 作为 `rate_record.keys` 维度）+ 取价服务 + 发票价格校验（R-OS-09）；超耗扣款行；`work_order_cost` 视图改造；**实现状态对账的 P2 项**：GAP-02/07/09/11/13/14，落地 R-OS-23/24/25/26 | P1.5 |
 | P3 | R-OS-10..12 对账报表；返工（`source_demand_type='rework'`）+ `subcontract_rework_fee` 价目表 + 责任开关（§19.3）；检验单与处置状态机（G6）；责任判定/索赔单（G11，复用 case 体系，仅配置 + 1 列，方案见 §19）；供应商处库存账龄（G15） | P2 |
+| P4（执行面落地） | **动作声明化**（`actions` / `action_runtime` / `ui_actions`，GAP-16）；只读查询 API 与四个视图（GAP-17）；R-OS-01/10/14 三条守卫 + R-OS-02 下达校验（GAP-18）；R-OS-16 双计门禁 + R-OS-12 严格校验（GAP-19）；零测试错误码补齐 + 动作契约测试（GAP-20/21）。**前端零新增页面框架**：复用通用动作运行时与既有 BO 列表页，方案见 §25 | P3 |
 | 不做 | 独立委外工序单、委外用料清单对象、虚拟库存组织、供应商寄存仓实体、工序转移单 | — |
 
 ---
@@ -439,12 +456,15 @@ work_order (1) ──< work_order (N)                             # source_deman
 4. 收货三行（合格 8 / 工废 1 / 料废 1）：供应商处余额按理论耗用清零；发票按三档价计算，合计 = 8×P_good + 1×P_process + 1×P_material。
 5. 超发 1 件超出容差时报 `OS_ISSUE_OVER_LIMIT`。
 6. 取消工序时供应商处余额非 0 报 `OS_CANCEL_HAS_CUSTODY_BALANCE`（P3，见 GAP-08）。
-7. 对账恒等式成立（R-OS-12，P3 提供校验/报表，见 GAP-12）：任意时点 Σ发料 − Σ耗用 − Σ退料 − Σ报废 + Σ调整 = 供应商处余额。
+7. 对账恒等式成立（R-OS-12，P3 提供校验/报表，见 GAP-12）：任意时点 Σ发料 − Σ耗用 − Σ退料 − Σ报废 − Σ调整 = 供应商处余额（`调整` = 净出库）。
 8. 返工单 `source_demand_type='rework'` + `source_demand_id` 指向原单，工序可再次委外，且不复用原 PO 行。
 9. 全量回归：`python d:\filework\test.py --failed` 与新增 `meta/tests/` 用例全绿。
-10. 主数据：新建 `supplier_site` 地点并配置为供应商默认委外地点后，工序下达工单、建 PO 行、发料全链路无需手工选地点；地点 `party_id` 与供应商不一致时保存报 `OS_LOCATION_PARTY_MISMATCH`。
+10. 主数据：新建 `supplier_site` 地点并配置为供应商默认委外地点后，工序下达工单、建 PO 行、发料全链路无需手工选地点；地点 `party_id` 与供应商不一致时保存报 `LOCATION_PARTY_INVALID`。
 11. 主数据：外协工序未配默认委外商时，工艺路线可保存（lint 警告）但工单下达报 `OS_SUPPLIER_REQUIRED`。
 12. 元数据：`schema_sync_guard` 对全部新增列/索引重建无漂移；6 处枚举的 YAML `enum_values` 与 DB CHECK 逐值一致；`rates`/`location`/`vendor_account` 的选择器能按 §16.3 过滤（停用供应商不出现）。
+13. 执行面：工序详情可直接发起发料 / 收货 / 退料 / 调整 / 冲销，返回 2xx 且带单据号（`SCO` / `SCA` / `subcontract_receipt`）；同参重复提交不重复过账（幂等或明确 409），无权限时报 403（GAP-16）。
+14. 视图：供应商处库存、委外执行监控、委外事务凭证三个视图可查询且口径与事实表一致；`reconcile_custody(strict=True)` 差异超容差报 `OS_CUSTODY_RECONCILE_FAIL`（GAP-17/19）。
+15. 守卫：`supplier_site` 缺 `party_id` 或非该类型带 `party_id` 时保存报 `LOCATION_PARTY_INVALID`；已发料行改量报 `OS_ISSUE_IMMUTABLE`；工单侧回写源表外协标识报 `OS_SOURCE_FLAG_READONLY`（GAP-18）。
 
 ---
 
@@ -753,7 +773,7 @@ M2/M3 与 M5 可并行；M4 必须先于 M7（价目表以 item 为键）。主�
 | 含废品（合格 8 / 工废 1 / 料废 1，单耗 9.5） | `ISSUE 100` → `CONSUME 95` → `SCRAP_AT_SUPPLIER 4` | 1（待退或转超耗） |
 | 冲销收货 | 反向 `CONSUME 95` + 反向 `SCRAP`（`reversal_of_transaction_id`） | 回到发料态 |
 
-> 恒等式始终成立：Σ发料 − Σ耗用 − Σ退料 + Σ调整 − Σ报废 = `supplier_custody` 余额（R-OS-12 需按此补报废项，见 17.10）。
+> 恒等式始终成立：Σ发料 − Σ耗用 − Σ退料 − Σ报废 − Σ调整 = `supplier_custody` 余额（`调整` = 净出库 = 盘亏 − 盘盈；R-OS-12 需按此补报废项，见 17.10）。
 
 ### 17.2 T1 移动类型种子（v397，阻塞项）
 
@@ -821,7 +841,7 @@ M2/M3 与 M5 可并行；M4 必须先于 M7（价目表以 item 为键）。主�
 - **检验单 / 处置状态机（G6）**：**已提前到本期**，方案见 §18.2（复用 P0 `inspection`，不建新对象；UD 只回写档位与处置，数量真源仍是收货行）。
 - **收货容差（G7）**：**已提前到本期**，方案见 §18.3（复用 `receipt_over_tolerance_percent`，净收口径，默认 0%，不新增列）。
 - **责任判定 / 索赔单（G11）**：本期不建索赔单；责任归属仅为派生视图（映射表唯一真源 = §19.1），**不落收货行列、不参与计价**；P3 形态（依据单 + 负向应付行）与返工责任开关见 §19。
-- **R-OS-12 报废项**：现式缺 `− Σ报废`，随 T1 一并修订为 `Σ发料 − Σ耗用 − Σ退料 − Σ报废 + Σ调整 = 余额`。
+- **R-OS-12 报废项**：现式缺 `− Σ报废`，随 T1 一并修订为 `Σ发料 − Σ耗用 − Σ退料 − Σ报废 − Σ调整 = 余额`（`调整` = 净出库）。
 
 ---
 
@@ -1093,7 +1113,7 @@ promised_qty = purchase_order_lines.qty（SS28）
 | GAP-06 | 冲销实现用 `OS_INVOICE_LINKED`，§7 原文写 `OS_REVERSAL_CONFLICT` | R-OS-17 | — | **已关闭**（v1.7 已把 §7 统一为 `OS_TX_NOT_FOUND`/`OS_TX_IS_REVERSAL`/`OS_INVOICE_LINKED`） |
 | GAP-07 | PO 行关闭/取消无净额守卫 | R-OS-23 | — | **已澄清**：行级不校验（数据不可归集），由 GAP-09 工单级兜底 |
 | GAP-08 | `OS_CANCEL_HAS_CUSTODY_BALANCE` 全库零实现（工序取消守卫） | R-OS-11 | M | **P3 ✅ 已实现**：工序取消前置校验供应商处净额与开放 PO 行。测试：`test_subcontract_cancel_guard.py` |
-| GAP-09 | `work_order_closure_service` 无任何外协校验，净额未清仍可关单 | R-OS-24 | M | **P2 ✅ 已实现**：`close`/`cancel` 均调 `_assert_subcontract_cleared`，判据 = `SubcontractService.work_order_custody_net()` 事实聚合；旧库缺表降级跳过 |
+| GAP-09 | `work_order_closure_service` 无任何外协校验，净额未清仍可关单 | R-OS-24 | M | **P2 ✅ 已实现**：`close`/`cancel` 均调 `_assert_subcontract_cleared`，判据 = `SubcontractService.work_order_custody_net()` 事实聚合；旧库缺表降级跳过。**P4-0 订正**：该聚合漏「调整」且归属按 `source_line_id` 反查，改为 `custody_facts(work_order_id)`（§26.3 R1/R5） |
 | GAP-10 | 返工单 `source_demand_type='rework'` + 责任开关未实现 | §6.3 / §19.3 | — | **P3 ✅ 已实现**（2aca7410）：返工来源 + 成环守卫 + 三档责任方取价（R-OS-21，`purchase_order_line.rework_responsibility`，v404 迁移）。测试：`test_work_order_rework.py`、`test_subcontract_rework_pricing.py` |
 
 ### 20.4 异常流程缺口
@@ -1101,7 +1121,7 @@ promised_qty = purchase_order_lines.qty（SS28）
 | GAP | 现象（代码事实） | 规则真源 | 级别 | 归属 |
 |---|---|---|---|---|
 | GAP-11 | 供应商处材料损坏/盘亏无调整入口（`adjustment` 针对 `supplier_custody` 的代码不存在） | §8「供应商处材料损坏」、R-OS-25 | M | **P2 ✅ 已实现**：`SubcontractService.adjust_custody()` 复用 `inventory_issues(issue_type='subcontract_issue')` + v402 两条移动类型，原因必填于 `remark`；非法方向/超量报 `OS_CUSTODY_ADJUST_INVALID`。测试：`test_subcontract_operation.py` |
-| GAP-12 | R-OS-12 对账恒等式无校验、无报表 | R-OS-12 | M | **P3 ✅ 已实现**：`reconcile()` 按供应商库位对账保管段余额与事实净额，输出差异明细。测试：`test_subcontract_reconcile.py` |
+| GAP-12 | R-OS-12 对账恒等式无校验、无报表 | R-OS-12 | M | **P3 ✅ 已实现**：`reconcile_custody()` 按供应商库位对账保管段余额与事实净额，输出差异明细。测试：`test_subcontract_reconcile.py` |
 | GAP-13 | 拒收 `return_to_supplier` 的退货过账是否反向倒冲 `CONSUME`/`SCRAP` 未验证 | §8「供应商拒收/退回」、R-OS-26 | M | **P2 ✅ 已实现**：`reject_return()` 按 `reversal_of_transaction_id` 倒冲收货子事务；未倒冲不得结算，报 `OS_REJECT_NOT_REVERSED`。测试：`test_subcontract_receipt_quality.py` |
 | GAP-14 | 超耗扣款行未实现（P2）；无独立超耗单（设计选择：只出负向发票行） | R-OS-16、§9 | — | **P2 ✅ 已实现**：`resolve_over_issue()` 按「实发 − 耗用 − 报废 − 已退料」计超耗（补料行跳过），`create_over_issue_deduction_lines()` 以负向 `VI_LINE_DISCOUNT` 行写入草稿发票并重算。测试：`test_subcontract_settlement_invoice.py` |
 | GAP-15 | 供应商在使用中停用 → 存量开放 PO 行无处置口径（R-OS-02 只校验新建） | R-OS-02 | L | **✅ 已实现（告警口径）**：`supplier_deactivation_impact()` 只读返回开放委外 PO 行 + 供应商处保管余额 + 人读告警，不阻断、不改数据。测试：`test_subcontract_supplier_deactivation.py` |
@@ -1127,8 +1147,22 @@ promised_qty = purchase_order_lines.qty（SS28）
 | P1.5 | GAP-05（✅ 已实现）、GAP-04（✅ 已实现） | — |
 | P2 | GAP-02（✅ 已实现）、GAP-09（✅ 已实现）、GAP-11（✅ 已实现）、GAP-13（✅ 已实现）、GAP-14（✅ 已实现） | R-OS-25、R-OS-26（R-OS-23 已澄清为不校验；R-OS-24 已实现） |
 | P3 | GAP-08（✅ 已实现）、GAP-10（✅ 已实现）、GAP-12（✅ 已实现）、GAP-15（✅ 已实现） | — |
+| P4 | GAP-16、GAP-17、GAP-18、GAP-19、GAP-20、GAP-21 | R-OS-01/10/14 守卫落地、R-OS-16 基数订正（§25.5） |
 
 > 验收口径：每个 GAP 关闭时，必须在 `meta/tests/` 增加对应错误码的正向 + 反向用例；B/M 级 GAP 未关闭不得发布该期。
+
+### 20.7 执行面缺口（接口 / 视图 / 守卫，2026-11-29 审计）
+
+> 专项审计结论：**服务层已闭环，执行面未接通**。五个事务方法、派生（进度/对账/成本视图）与外部接线（发票匹配、质检 UD、取消守卫、关单净额）均已就位；但 `meta/schemas/work_order_operation.yaml` 无动作声明、`meta/api/` 无委外路由、`src/` 与 `tests/e2e/` 零命中，能力只能由单元测试调用。落地方案见 §25。
+
+| GAP | 现象（代码事实） | 规则真源 | 级别 | 归属 |
+|---|---|---|---|---|
+| GAP-16 | `work_order_operation.yaml` 无 `actions` / `action_runtime` / `ui_actions`；`meta/api/` 无 `subcontract` 路由；前端无入口。事务方法仅被 `meta/tests/service/test_subcontract_*.py` 调用 | §17.3 | **B** | **P4**（§25.3） |
+| GAP-17 | 无供应商处库存视图、无工序执行监控入口、无委外事务凭证列表；`reconcile_custody` / `supplier_deactivation_impact` 无 HTTP 出口 | R-OS-12、S-01/S-02 | M | **P4**（§25.4） |
+| GAP-18 | R-OS-01/10/14 三条守卫零实现：`OS_SOURCE_FLAG_READONLY`、`OS_ISSUE_IMMUTABLE`、`LOCATION_PARTY_INVALID` 全库 0 命中 | R-OS-01/10/14 | **B** | **P4**（§25.5） |
+| GAP-19 | R-OS-16 双计门禁 `OS_OVERISSUE_DOUBLE_COUNT` 零实现；R-OS-12 对账只返回差异、不抛 `OS_CUSTODY_RECONCILE_FAIL` | R-OS-16/12 | M | **P4**（§25.5） |
+| GAP-20 | 7 个错误码零测试：`OS_SUPPLIER_REQUIRED` / `OS_SUPPLIER_INACTIVE` / `OS_SUPPLIER_MISMATCH` / `OS_OPEN_PO_EXISTS` / `OS_LINE_SCOPE_INVALID` / `OS_TX_NOT_FOUND` / `OS_TX_IS_REVERSAL`；`OS_WO_CLOSE_CUSTODY_BALANCE` 亦零测试 | §20.6 验收口径 | M | **P4**（§25.6） |
+| GAP-21 | 无动作层 / E2E 链路用例；验收 1（工单下达报 `OS_SUPPLIER_REQUIRED`）无实现路径 —— 该错误码只出现在 `subcontract_service` 内部 | §11-1/13/14 | M | **P4**（§25.5 G6、§25.6） |
 
 ---
 
@@ -1444,5 +1478,281 @@ relations:
 | `meta/api/bo_api.py` | `_attach_computed` 的 `fetch_rows(source, filters)` 把谓词下推为 `AND ...`，并补取过滤列 |
 | `meta/core/schema_generator.py` | 聚合子查询在 `GROUP BY` 前追加 `WHERE <filter>` |
 | `meta/core/declaration_consumers.py` | `computed.filter.field/op/value` 登记消费者，声明闸门可校验 |
+
+---
+
+## 24. 头部产品对标：委外执行的事务入口与界面形态（2026-11-29 研究）
+
+> 研究目标：不复制对方数据模型（§1 已裁定「不建独立委外单据」），只回答**执行面怎么做**——入口挂在哪、发料/收货/退料/冲销各以什么载体出现、供应商处库存怎么查、结算挂在哪。
+> 方法：官方帮助中的事务/操作名对照 + §1.1 / §1.2 已有对标结论；只保留可稳定复述的操作名，不抄录具体菜单路径。
+
+### 24.1 对标表
+
+| 产品 | 执行入口（聚合根） | 发料 | 收货与组件倒冲 | 退料 | 供应商处库存查询 | 执行监控 | 结算载体 |
+|---|---|---|---|---|---|---|---|
+| SAP S/4HANA | 生产订单工序 + 采购订单行（L 类） | MIGO 541 → 供应商特殊库存 `O` | MIGO 101 收成品 + 543 倒冲组件 | MIGO 542 / 特殊库存转移 | MBLB（Stocks at Subcontractor） | COOIS 生产订单信息系统 | 发票校验 MIRO，凭证流水 MB51 |
+| Oracle Fusion SCM | 离散工单工序 Outside Processing | 工单发料 / 转至供应商地点 | Receiving 收货 + 检验，收货时倒冲 | Return from Subcontractor | Subcontractor Inventory 查询 | Outside Processing 工序工作台 | 应付发票匹配 PO / 接收 |
+| D365 SCM | 生产订单工序（Vendor 型资源）→ Subcontracting | Item requirements 自动生成 → 转 vendor 仓 | Report as finished + 领料消耗 | 反向转移 | Materials at vendor 报表 | Subcontracting 工作区（按供应商/工序） | Vendor invoice 对 PO |
+| NetSuite | 制造工单 Outsourced Manufacturing | Issue Components（转供应商） | Receive（收成品 + 倒冲） | Return Components | 工单组件在供应商处余额 | Outsourced WO 列表 | Vendor Bill（Outsourcing Charge 行） |
+| IFS Cloud | 车间订单工序 Outside Operation | Subcontractor Material Issue | Outside Operation Receipt / Shop Order Receipt | Subcontractor Material Return | Subcontractor Inventory | 车间订单工序进度 | 供应商发票匹配 PO |
+| Infor LN | 生产订单工序（分包） | Transfer to Subcontractor（估计/实际用料） | Report Operations Complete + 收货 | Transfer from Subcontractor | Subcontractor Inventory 会话 | Subcontracting 监控会话 | 采购发票匹配 |
+| 金蝶云·星空 | 工序计划 / 委外订单 | 委外发料单 | 委外入库单（检验后） | 委外退料单 | 委外材料库存报表 | 委外订单执行情况表 | 委外结算单 → 应付 |
+| 用友 U9 | 生产订单工序 / 委外订单 | 委外发料单 | 委外收货单 | 委外退料单 | 委外材料余额表 | 委外订单执行明细表 | 委外结算 → 应付发票 |
+
+### 24.2 五条共性（本方案的设计依据）
+
+1. **执行入口一律挂在「工序」上**（SAP 生产订单工序、Oracle/D365/NetSuite/IFS/Infor 的工单工序、金蝶工序计划）。没有一家把委外执行做成独立单据的入口 —— 与 §1.1 结论一致。
+2. **发料/收货/退料都单据化**（有单号、可打印、可红冲）。裸事务在头部产品里不存在。我方已具备：发料 `SCO`、调整 `SCA`、收货 `subcontract_receipt` 均由现有实现生成单号。
+3. **组件倒冲绑定在收货动作上**，不给"单独报耗用"的独立入口；SAP 543、Oracle 收货倒冲、D365 Report as finished、NetSuite Receive 均如此。我方 `receive_and_consume` 的语义与之一致，**不需要新增"报耗用"动作**。
+4. **供应商处库存有独立查询**（SAP MBLB、Oracle Subcontractor Inventory、D365 Materials at vendor、金蝶委外材料库存报表），且与"执行监控"是两个视图：前者看物料，后者看工序/订单进度。
+5. **冲销按原凭证驱动**（MIGO 冲销、Red Storno），不提供"改数量"。与我方 R-OS-10「已发料不可减量」同构。
+
+### 24.3 差异项与不照搬清单
+
+| 差异项 | 头部产品做法 | 我方裁定 |
+|---|---|---|
+| 同供应商连续外协工序直接转移 | SAP 541→543 串联、Oracle 工序间转移 | **不做**（S-04 后置）；现状必须先退回本厂 |
+| 委外专用工作台（含异常告警看板） | D365 Subcontracting 工作区、SAP COOIS | **只做列表 + 七态过滤**，不做看板（避免新增页面框架） |
+| 委外专用报表引擎 | SAP MB51/MBLB 标准报表 | 用既有列表页 + 薄查询 API，不复刻报表引擎 |
+| 委外执行独立单据 | 金蝶「工序转移单」等凭证型单据 | **不建**（§1.1 已裁定）；用 `inventory_issue` + 收货单承载 |
+
+---
+
+## 25. 落地细化方案（P4，GAP-16..GAP-21）
+
+### 25.1 关键事实：通用动作运行时已存在，缺的只是声明
+
+| 事实 | 证据 |
+|---|---|
+| 通用动作入口已就绪，**无需新增路由** | `POST /api/v2/action/{action_id}`（`meta/api/bo_action_api.py`）与 `POST /api/v1/<object_type>/<id>/actions/<action_id>`（`meta/api/bo_api.py`） |
+| 动作由 BO YAML 声明驱动 | `actions[]`（`id` / `type: api` / `path`）+ `action_runtime[]`（`action_ref` / `service: "module:Class"` + `method` + `arg_map` / `handler` / `permission` / `governance` / `idempotent` / `input_schema`）+ `ui_actions[]`（`action_ref` / `permission` / `visible_when`） |
+| 已有两份可直接照抄的模板 | `meta/schemas/inventory_issue.yaml`（`issue_from_allocation`、`quarantine_cancel`）、`meta/schemas/consignment_consumption.yaml`（`action_runtime`） |
+| 只读报表有薄 API 先例 | `meta/api/consignment_settlement_api.py`、`meta/api/inventory_aging_api.py` |
+| 列表页配置落点 | 各 BO 的 `ui_view_config.list.columns`；**无 `default_filters` 机制**，固定条件由前端传参或视图 SQL 承担 |
+| 菜单播种 | `meta/scripts/init_menu_permissions.py`（`menus` 表行） |
+| 单据号已具备 | 发料 `SCO`、调整 `SCA`、收货 `subcontract_receipt`（`delivery_lines.doc_type`） |
+
+**结论**：GAP-16 不是"写 API"，而是"补声明"；GAP-17 才是新增薄 API。两者都不触碰事务语义。
+
+### 25.2 机制选择
+
+| 需求 | 选定机制 | 理由 |
+|---|---|---|
+| 五个事务动作暴露 | `action_runtime` + `service`/`method`/`arg_map` | 纯声明，零路由代码；复用既有权限/治理/幂等框架 |
+| 需要多步编排的动作（建 PO 行前先补快照） | `SubcontractService.create_po_line` 内部已有 `ensure_operation_snapshot` 兜底 → 仍用 `service` | 不在声明层编排，保持单一入口 |
+| 只读查询（对账 / 库存 / 监控 / 停用影响） | 新增 `meta/api/subcontract_api.py`（薄 API） | 只读不走动作，避免为查询造"假按钮" |
+| 按钮可见性 | `ui_actions[].visible_when` 绑 `subcontract_progress` | 与头部产品「按钮随单据状态出现」一致 |
+| 权限 | 唯一登记：BO YAML 顶层 `authorization.permissions`（**映射结构**，按动作键登记，如 `issue: subcontract:issue`）；`actions[].authorization.permission` / `action_runtime[].permission` / `ui_actions[].permission` / 菜单只引用该值（SS40）；执行期由既有 `ActionPermissionInterceptor` 校验 | 既有 BO 的声明形态（`inventory_issue.yaml#L47-L60`） |
+
+### 25.3 事务动作清单（声明到 BO YAML）
+
+| action_id | 挂载 BO | 服务方法 | 主要入参（`arg_map`） | 权限码 | 可见条件 | 产出 |
+|---|---|---|---|---|---|---|
+| `subcontract.issue` | `work_order_operation` | `issue_materials` | `operation_id={id}`, `lines`, `issue_date`, `from_location_id`, `remark` | `subcontract:issue` | `subcontract_progress ∈ {po_open, material_sent, partially_received}` | `inventory_issue`（`SCO`） |
+| `subcontract.receive` | `work_order_operation` | `receive_and_consume` | `operation_id={id}`, `receipt_lines`（行内工序归属由服务回填/校验，SS42）, `receipt_date` | `subcontract:receive` | `∈ {material_sent, partially_received}` | 收货单 + 检验单 + `CONSUME`/`SCRAP` |
+| `subcontract.return` | `work_order_operation` | `return_materials` | `operation_id={id}`, `lines`, `return_date` | `subcontract:return` | `qty_sent > 0` 且未全退 | `RETURN_FROM_SUBCONTRACTOR` + `ISSUE_TO_SHIP` |
+| `subcontract.adjust` | `work_order_operation` | `adjust_custody` | `operation_id={id}`, `lines[{component_id, qty, direction}]`, `reason`, `adjust_date` | `subcontract:adjust` | 保管余额 ≠ 0 | `inventory_issue`（`SCA`） |
+| `subcontract.reverse` | `work_order_operation` | `reverse_transaction` | `transaction_id={params.transaction_id}`, `transaction_date`, `remark`（服务校验事务属于该工序，SS43） | `subcontract:reverse` | 事务存在且非红字 | 红字分录 |
+| `subcontract.create_po_line` | `purchase_order` | `create_po_line` | `po_id={id}`, `operation_id={params.operation_id}`, `item_id`, `qty`, `unit_price`, `uom_id` | `subcontract:create` | 工序 `is_outside_processing=1`、无开放行 | PO 行（`line_category='subcontract'`） |
+| `subcontract.reject_return` | `delivery_line` | `reject_return` | `delivery_line_id={id}` | `subcontract:reject_return` | `status='received'`、`rejection_disposition='return_to_supplier'`、未倒冲 | 反向分录 |
+| `subcontract.over_issue_deduction` | `vendor_invoice` | `create_over_issue_deduction_lines` | `invoice_id={id}`, `operation_id={params.operation_id}` | `subcontract:deduct` | 草稿发票、工序有超耗 | 负向 `VI_LINE_DISCOUNT` 行 |
+
+声明样例（以发料为例，实施时键集以模板文件为准）：
+
+```yaml
+authorization:                       # 唯一登记处（SS40）
+  permissions:
+    issue: subcontract:issue
+actions:
+  - id: subcontract.issue
+    name: 委外发料
+    type: api
+    path: /api/v1/work_order_operations/{id}/actions/subcontract.issue
+    authorization: { permission: subcontract:issue }
+action_runtime:
+  - action_ref: subcontract.issue
+    service: "meta.services.subcontract_service:SubcontractService"
+    method: issue_materials
+    arg_map:
+      operation_id: "{id}"
+      lines: "{params.lines}"
+      issue_date: "{params.issue_date}"
+      from_location_id: "{params.from_location_id}"
+      remark: "{params.remark}"
+    permission: subcontract:issue
+    idempotent: false
+    input_schema:
+      required: [lines]
+ui_actions:
+  - action_ref: subcontract.issue
+    label: 发料
+    permission: subcontract:issue
+    visible_when: "subcontract_progress in ['po_open','material_sent','partially_received']"
+```
+
+> 三条运行时事实（决定声明怎么写，SS42/SS44）：
+> 1. **参数占位**：`arg_map` 只支持整串占位 `{id}` / `{actor}` / `{run_as}` / `{params.x}`；`{params.x}` 缺失时传 `None`（服务侧默认值生效），只有 `{id}` 会因取不到目标而失败。列表元素内部字段**不能**用占位注入（原 `receipt_lines[{work_order_operation_id: {id}}]` 写法不可实现）。
+> 2. **错误透传**：`SubcontractError.rule` 被 `_mapped_code` 直接采用，未命中 `error_map` 也原样返回，因此**默认不写 `error_map`**；仅在需要改码时声明。
+> 3. **幂等**：`idempotent: false` 是声明层取值；真正防重由 `uq_inv_tx_source_line(tenant, source_event_key, source_line_id)` 保证。同参重复提交撞唯一键 → 返回 `success=false` + 码，**不新增**库存事务。T4 以 DB 计数为准，不断言 HTTP 409（失败统一 400/403/404）。
+
+**不新增动作**（避免双入口）：`resolve_settlement` / `resolve_over_issue` 属发票侧内部解析，由 `vendor_invoice_match_service` 调用；`ensure_operation_snapshot` 由 `create_po_line` 内部兜底；`apply_quality_decision` 复用检验单既有 UD 动作（`inspection.yaml` 已声明），委外只补 `defect_type` 入参。
+
+### 25.4 只读查询与视图（GAP-17）
+
+| # | 视图 | 实现 | 说明 |
+|---|---|---|---|
+| V-1 | 供应商处库存 | `GET /api/v1/subcontract/custody?party_id=` → `reconcile_custody` | 对标 SAP MBLB；返回按物料汇总的保管段余额 + 差异。台账侧必须复用 `custody_facts(group_by=location,item,party)`，不得另写聚合（SS35） |
+| V-2 | 工序余料明细 | `GET /api/v1/subcontract/custody/{operation_id}` → `operation_custody_breakdown` | 单工序在制/余料，供收货前确认；五分量与净额来自同一 `custody_facts(scope=operation)`（SS35） |
+| V-3 | 委外执行监控 | `GET /api/v1/subcontract/progress?work_order_id=&party_id=` | 七态列表；前端复用 `work_order_operation` 列表并加 `subcontract_progress` 列（computed 已存在）。API 只读 computed 字段，**不重算**（SS38） |
+| V-4 | 委外事务凭证 | `GET /api/v1/subcontract/transactions?operation_id=` | 对标 SAP MB51；过滤唯一依据 = `stock_segment_type='supplier_custody'` + 4 个委外移动类型码；`source_event_key` 只用于幂等，**不得**再用作查询归属条件 |
+| V-5 | 停用影响 | `GET /api/v1/subcontract/parties/{party_id}/deactivation-impact` | 复用 GAP-15 的 `supplier_deactivation_impact`，作为供应商详情页「停用前影响」面板 |
+
+落点：`meta/api/subcontract_api.py`（薄 API，不含业务逻辑、不写 SQL）+ `meta/scripts/init_menu_permissions.py` 增补 1 个「委外执行」菜单组（V-1/V-3/V-4），V-2/V-5 嵌入既有详情页。五个视图的数据必须来自 §26.3 收敛后的单一事实层；若某视图需要新口径，先加 `custody_facts` 维度，**不得**在 API 内另起聚合。
+
+### 25.5 守卫与口径订正（GAP-18 / GAP-19）
+
+| # | 规则 | 落点 | 判据 | 错误码 |
+|---|---|---|---|---|
+| G1 | R-OS-01 | 新增 `meta/core/interceptors/subcontract_guard_interceptor.py`，在 `app_builder` 注册（优先级 52，早于持久化 95）；只处理 `work_definition_operation` | `is_outside_processing` 变化且写入来源标记为 `work_order_snapshot` | `OS_SOURCE_FLAG_READONLY` |
+| G2 | R-OS-10 | 同一拦截器，处理 `inventory_issue_line`（按父单事实判定，不读行内冗余字段） | 父单 `issue_type='subcontract_issue'` 且 `status='issued'` 且修改 `qty` | `OS_ISSUE_IMMUTABLE` |
+| G3 | R-OS-14 | `location.yaml` 声明 2 条 `validation` 规则（`before_save`、`disposition: block`），不写代码 | `location_type='supplier_site'` ⇒ `party_id` 非空；`party_id` 非空 ⇒ `location_type='supplier_site'`（双向） | `LOCATION_PARTY_INVALID` |
+| G4 | R-OS-16 | `create_over_issue_deduction_lines` 内（超耗基数只调 `resolve_over_issue`） | 同一 `over_issue_task_id` 已存在扣款行 | `OS_OVERISSUE_DOUBLE_COUNT` |
+| G5 | R-OS-12 | `reconcile_custody` **新增 `strict: bool = False` 形参**（现状无此参数），差异阈值复用模块常量 `_EPS` | `strict=True` 且任一分组差异绝对值 > `_EPS` | `OS_CUSTODY_RECONCILE_FAIL` |
+| G6 | R-OS-02 | 工单下达路径（`meta/services/work_order_service.py`，与 GAP-10 `_prepare_rework` 同入口） | 外协工序 `planned_subcontractor_party_id` 为空 / 供应商停用 | `OS_SUPPLIER_REQUIRED` / `OS_SUPPLIER_INACTIVE` |
+
+> 机制边界（SS41）：跨表/依赖既有事实的守卫只能走拦截器；`rules[].triggers` 当前仅由 `state_transition` 消费，扩展其语义属内核变更，不在 P4 范围。拦截器只覆盖 API 写入路径，`manage_api` 与 Excel 导入绕过（与既有 guard 一致，§26.5 记录为已知边界，不新增第二道校验）。
+
+口径订正（本版已回改正文）：R-OS-16 基数补「− 已报废」（否则报废件被重复扣款）；R-OS-14 统一 `LOCATION_PARTY_INVALID`（原 §11-10 写作 `OS_LOCATION_PARTY_MISMATCH`）；GAP-12 方法名订正为 `reconcile_custody`。G5 默认 `strict=False`，保持现有只读报表行为不变。
+
+### 25.6 测试补齐（GAP-20 / GAP-21）
+
+| 组 | 用例 | 覆盖 |
+|---|---|---|
+| T1 守卫 | G1–G3 各 2 例（命中 / 不命中） | R-OS-01/10/14 |
+| T2 口径 | 超耗基数含报废、`OS_OVERISSUE_DOUBLE_COUNT`、`strict=True` 抛错；**工单净额 = Σ 工序净额**（含调整，锁 R5 行为变更） | R-OS-16/12、SS35/SS36 |
+| T3 错误码 | 7 个零测试码 + `OS_WO_CLOSE_CUSTODY_BALANCE`，每码正反各 1 | GAP-20 |
+| T4 动作契约 | `/api/v2/action/subcontract.{issue,receive,return}`：成功断言单据号；无权限断言 `success=false` + `error_code`；同参重复提交断言「`inventory_transactions` 计数不增」（**不绑 409**，SS44） | GAP-16 |
+| T5 E2E | `tests/e2e/` 一条最小链路：发料 → 收货（含报废）→ 退料 → 冲销 | GAP-21 |
+| T6 单源 lint | ① `visible_when` 中状态名 ⊆ `SUBCONTRACT_PROGRESS_STATES`；② 动作/运行时/UI 的权限码 ⊆ 顶层 `authorization.permissions`；③ `subcontract_service.py` 内不得新增 `ty.code IN (` 字面量（必须用 `CUSTODY_*_CODES`）；④ `computation_service` 不得再出现 `arrived_qty - ` 内联净收 | SS38–SS41 |
+
+### 25.7 分期（P4 内部顺序，每段可独立发布）
+
+| 段 | 内容 | 依赖 | 完成判据 |
+|---|---|---|---|
+| P4-0 | 单源收敛（§26.3 R1–R5，纯内部重构，不改对外契约） | — | characterization 测试先锁现状，T2/T6 全绿 |
+| P4-A | 动作声明（§25.3 八条 + 权限清单 + `ui_actions` + A1 服务回填/校验） | P4-0 | 动作入口可调，T4 全绿 |
+| P4-B | 薄 API + 五个视图 + 菜单（§25.4） | P4-0、P4-A | V-1..V-5 可查，验收 14 成立 |
+| P4-C | 六条守卫（§25.5） | P4-0 | T1/T2 全绿，验收 15 成立 |
+| P4-D | 测试补齐 + E2E（§25.6） | P4-A/B/C | T3/T5 全绿 |
+
+### 25.8 明确不做
+
+- 不新建委外执行单据对象，不建独立前端页面框架/新路由文件（走 `action_runtime` + 既有列表页）；
+- 不做同供应商连续工序直转（S-04）、不做索赔单（R-OS-22 维持 P3 未实现）、不改造既有投影与事务语义；
+- 不做委外专用报表引擎或看板（V-1..V-5 即为查询上限）。
+
+---
+
+## 26. 单一事实审视下的执行面实施细化（P4）
+
+> 本节只回答「怎么改」。规则内容以 §1–§24 为准，口径裁定见 §2.3 SS35–SS44。原则：**先收敛事实，再加出口**；出口只依赖一个方法。
+
+### 26.1 三类问题与影响
+
+| 类型 | 条目 | 现状 | 若不处理的后果 |
+|---|---|---|---|
+| 事实多实现 | SS35 / SS36 / SS37 / SS38 | 保管净额 5 处聚合、净收 2 处、调整符号 2 种表述、`issued` 一码两义 | 新增 5 个只读出口 × 5 处实现 = 25 种不一致组合；「供应商处库存」与「工序余料」对不上账 |
+| 声明多副本 | SS39 / SS40 / SS42 / SS43 | 状态枚举 3 处、权限码 5 处、参数注入越界、挂载对象错位 | 改一个状态/权限要改 5 个文件；`receive` 动作按原文声明**无法解析**；`create_po_line` 取不到 `{id}` |
+| 机制与验证选错 | SS41 / SS44 | 守卫拟新建模块 + YAML `triggers`；幂等拟断 HTTP 409 | `triggers` 只服务 `state_transition`，守卫形同虚设；409 不存在，测试永远红 |
+
+### 26.2 证据（均为只读核查，行号为当前工作树）
+
+| 结论 | 证据 |
+|---|---|
+| 净额归属两套 | `subcontract_service._operation_custody_qty`（`_operation_custody_qty` L1555，按 `source_doc_type='work_order_operation'`）vs `work_order_custody_net`（L1686，按 `source_line_id ∈ work_order_components`），后者且未计调整 |
+| 调整符号自相矛盾 | `operation_custody_net`（L1742）注释「+ Σ调整」，代码 `− adjust`；`operation_custody_breakdown`（L1755）注释「净出库，已扣减」 |
+| 发料量一码两义 | `_assert_issue_limit`（L1609）局部 `issued` = `_issued_qty()`（净发料，不扣耗用/退料/报废、不加调整）；`resolve_over_issue`（L1433）同名项为超耗基数 |
+| 超耗基数代码已含报废 | `resolve_over_issue` 现式为 `发料 − 耗用 − 退料 − 报废`，与 v1.14 订正后的 R-OS-16 一致，**代码无需改**，只需统一命名与注释 |
+| 净收两套实现 | `computation_service._compute_subcontract_progress` 内联 `SUM(arrived_qty − rejected_qty)`，注释自述「与 `_received_net_qty` 一致」；真源为 `SubcontractService._received_net_qty`（L1189） |
+| 参数注入能力边界 | `meta/core/service_action.py::_resolve` 只认整串占位 `{id}/{actor}/{run_as}/{params.x}`，其余原样透传；`{params.x}` 缺失传 `None`，仅 `{id}` 会失败 |
+| 错误码无需映射 | `service_action._mapped_code`（L168）依次取 `rule`/`code`/`error_code`，未命中映射即返回原码；`SubcontractError`（L197）带 `rule`，故默认不写 `error_map` |
+| 守卫机制只有拦截器 | `meta/core/app_builder.py` 已注册 20+ `*GuardInterceptor`（含 `ActionPermissionInterceptor`）；`rules[].triggers` 仅被 `state_transition` 消费；`document_invariants` 只管本对象过账态只读 |
+| `reconcile_custody` 无 strict | L1780 签名为 `(supplier_location_id, custodian_party_id)`，G5 需新增形参 |
+| 移动类型组合重复 | `(TXN_CONSUME, TXN_SCRAP, TXN_TRANSFER_OUT)` 在净额、明细、超耗三处各写一遍，无 `CUSTODY_*_CODES` 常量 |
+
+### 26.3 P4-0：单源收敛（先做，纯内部重构）
+
+**R1 提取 `custody_facts`（唯一事实查询）**
+
+```python
+def _custody_facts(self, *, operation_id=None, work_order_id=None, item_id=None,
+                   location_id=None, party_id=None, group_by=None) -> dict:
+    """返回五分量 + 净额；所有保管口径的唯一实现。"""
+    # 发料 / 调整：inventory_issue_lines.work_order_operation_id
+    # 耗用 / 退料 / 报废：inventory_transactions.source_doc_type='work_order_operation'
+    #                     AND source_doc_id = :operation_id
+    # 共同限定：stock_segment_type='supplier_custody'
+    # 工单级：source_doc_id IN (SELECT id FROM work_order_operations WHERE work_order_id=:wo)
+    return {'issued_qty': ..., 'consumed_qty': ..., 'returned_qty': ...,
+            'scrapped_qty': ..., 'adjusted_qty': ..., 'net_qty': ...}
+```
+
+替换清单（改完这 4 处，`grep` 结果里不应再有第二种归属写法）：
+
+| 调用方 | 改法 |
+|---|---|
+| `operation_custody_net` | `return self._custody_facts(operation_id=op_id)['net_qty']` |
+| `operation_custody_breakdown` | 同一方法取五分量，只做展示整形 |
+| `work_order_custody_net` | `self._custody_facts(work_order_id=wo_id)['net_qty']`；**删除**两条自写 SQL |
+| `reconcile_custody` | 台账侧 `group_by=('location','item','party')`；余额侧仍读投影（对账两端，不算双源） |
+
+**R2 常量收敛**：在 `TXN_*` 同处新增
+
+```python
+CUSTODY_OUTFLOW_CODES = (TXN_CONSUME, TXN_SCRAP, TXN_TRANSFER_OUT)
+CUSTODY_ADJUST_CODES = (TXN_ADJUST_IN, TXN_ADJUST_OUT)
+```
+
+替换三处字面量；`T6` lint 断言不再出现 `ty.code IN (` 直接枚举。
+
+**R3 符号与命名订正（不改行为）**：三处注释统一为 `净额 = 发料 − 耗用 − 退料 − 报废 − 调整`（`adjusted_qty` 语义固定为「净出库 = 盘亏 − 盘盈」）；`_assert_issue_limit` 局部变量改名 `net_issued`，并在 docstring 标注「R-OS-05 发料上限口径，不是超耗」。
+
+**R4 净收下沉**：把净收实现收敛为一个可复用函数（`received_net_qty(ds, po_line_id)`，置于 `SubcontractService` 静态方法或 `meta/services/subcontract_metrics.py`），`computation_service` 与 `_received_net_qty` 同源调用；V-3 只读 computed 字段。
+
+**R5 唯一的行为变更**：`work_order_custody_net` 计入调整后，关单守卫 `OS_WO_CLOSE_CUSTODY_BALANCE` 判据变严（此前盘亏/盘盈不影响关单）。执行顺序固定为：
+1. 先写 characterization 测试，记录旧工单净额；
+2. 改 R1；
+3. T2 断言「新工单净额 = Σ 各工序净额」且含调整；
+4. 若某历史工单由可关变不可关，属**修正**，在 §23 变更记录中列明，不回退。
+
+### 26.4 P4-A/B/C 依赖收敛结果的具体落点
+
+| 段 | 依赖的收敛项 | 说明 |
+|---|---|---|
+| P4-A 动作声明 | R3（命名）、A1 服务小改 | `receive_and_consume` 增 `operation_id=None`：行内 `work_order_operation_id` 缺省时回填，存在且 ≠ 该工序 → `OS_OPERATION_MISMATCH`；`reverse_transaction` 增 `expect_operation_id=None`，传入时必须等于事务所属工序 |
+| P4-B 只读出口 | R1、R4 | 五个视图只调 `custody_facts` / `resolve_over_issue` / computed 字段 / `supplier_deactivation_impact`；API 内 0 条 SQL |
+| P4-C 守卫 | R1（G4 基数） | G1/G2 一个拦截器类、一次注册；G3 两条声明式规则；G5 只加 `strict` 形参与错误抛出；G6 复用下达入口 |
+| P4-D 测试 | 全部 | T2 锁 R5；T6 锁 SS38–SS41；T4 锁 SS42/SS44 |
+
+### 26.5 已知边界（审视后确认「不视为问题」）
+
+- 拦截器只覆盖 API 写入，`manage_api` 与 Excel 导入绕过 —— 与既有 `customer_invoice_guard_interceptor` 同等强度，不为此新增第二道校验。
+- `reconcile_custody` 的余额侧读 `inventory_balances` 投影、台账侧读事务 —— 这是对账的两端，不是双源；判定阈值统一用模块常量 `_EPS`。
+- `OS_*` 域码不迁入 `meta/core/error_codes.py`（该层只有平台码）；域码真源 = §7 规则表 + 服务内 `rule` 字符串。P4 只新增 R-OS-27 的两个码（`OS_OPERATION_MISMATCH`、`OS_TRANSACTION_NOT_IN_OPERATION`），并为 R-OS-12 已定义的 `OS_CUSTODY_RECONCILE_FAIL` 补实现（当前代码 0 命中）。
+- 不重构 `apply_quality_decision` 的既有入参，委外只通过 `defect_type` 透传。
+
+### 26.6 验证入口（统一）
+
+```powershell
+python d:\filework\test.py --file <用例文件路径>    # 单文件；--failed 复跑，禁 pytest
+```
+
+| 段 | 最小验证 |
+|---|---|
+| P4-0 | `custody_facts` 单测 5 例（空 / 仅发料 / 含退料 / 含报废 / 含调整）+ 工单=Σ工序 1 例 + T6 lint |
+| P4-A | 8 个 action 各 1 次成功 + 1 次无权限；`receive` 行归属缺省/冲突各 1 例 |
+| P4-B | 5 个 `GET` 返回结构与 §25.4 列一致；V-3 与列表 computed 值逐行相等 |
+| P4-C | G1–G6 命中/不命中各 1；`strict=True` 抛 `OS_CUSTODY_RECONCILE_FAIL` |
+| P4-D | 一条 E2E：发料 → 收货（含报废）→ 退料 → 冲销，单据号与事务数断言 |
 
 
