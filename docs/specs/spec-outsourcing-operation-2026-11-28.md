@@ -1082,8 +1082,8 @@ promised_qty = purchase_order_lines.qty（SS28）
 |---|---|---|---|---|
 | GAP-01 | 未找到 `work_definition_operation` → `work_order_operation` 的外协快照写入路径：`is_outside_processing` 可能随通用字段复制，但 `planned_subcontractor_party_id` 需按 `default_subcontractor_party_id` 映射，该映射无实现（`meta/services` 无 `INSERT INTO work_order_operations`） | R-OS-01、§6.1-1 | **B** | **P1 ✅ 已实现**：`SubcontractService.ensure_operation_snapshot()` 幂等补齐两列且不覆盖已有值，`create_po_line` 前置兜底 |
 | GAP-02 | `vendor_invoice*.py` 无 `subcontract` 引用；`resolve_settlement` 只算金额不落发票行，R-OS-09 在真实开票路径不生效 | R-OS-09、§9 | **B** | **P2 ✅ 已实现**：`_match_subcontract_line` 以 `receipt_line_id = delivery_lines.id` 锚定，复用 `resolve_settlement` 取可结算量/档位价；超量 `OS_SETTLE_QTY_EXCEEDED`、非 good 档价不符 `OS_PRICE_MISMATCH`；`_write_edges` 不写标准收货消耗边。测试：`test_subcontract_settlement_invoice.py` |
-| GAP-03 | §6.2 委外进度七态（`pending_po`…`closed`）零实现 | §6.2 | L | P2 |
-| GAP-04 | `qty_subcontracted` / `qty_sent` / `qty_consumed` 由服务内手写 `ds.update` 回写，未注册 `apply_projection` reducer；冲销靠手工补刷 | §14 第 4/5 条（投影字段） | L | **口径已澄清、方案已定**：数量投影不适用 `status_reducers`；通用化设计见 **§21**（`aggregate_projection` + `stream`），P3 落地前维持 `_add_projection` + `_recalc_operation` |
+| GAP-03 | §6.2 委外进度七态（`pending_po`…`closed`）零实现 | §6.2 | L | **P2 ✅ 已实现**：`resolve_operation_progress()` 七态派生（有效发票口径见 R-OS-17）。测试：`test_subcontract_progress.py` |
+| GAP-04 | `qty_subcontracted` / `qty_sent` / `qty_consumed` 由服务内手写 `ds.update` 回写，未注册 `apply_projection` reducer；冲销靠手工补刷 | §14 第 4/5 条（投影字段） | L | **P3 ✅ 已实现**：按 §21 落地 `meta/core/aggregate_projection`，`subcontract_operation_qty` / `subcontract_component_qty` 由事实流覆盖写（含报废计入消耗、退料/冲销后重算）；`qty_issued` 无组件事实键，保留 `_add_projection`。测试：`test_aggregate_projection.py`、`test_subcontract_projection.py` |
 
 ### 20.3 逆向流程缺口
 
@@ -1092,16 +1092,16 @@ promised_qty = purchase_order_lines.qty（SS28）
 | GAP-05 | `_assert_not_invoiced` 只查 `vendor_invoice_lines` 是否存在引用，**不看发票状态** → 发票作废/红冲后收货行永久禁止冲销（死锁） | R-OS-17（有效发票口径） | M | **P1.5 ✅ 已实现**：查询 JOIN `vendor_invoices`，排除 `cancelled`/`reversed` 与红冲单（`reversal_of_invoice_id` 非空） |
 | GAP-06 | 冲销实现用 `OS_INVOICE_LINKED`，§7 原文写 `OS_REVERSAL_CONFLICT` | R-OS-17 | — | **已关闭**（v1.7 已把 §7 统一为 `OS_TX_NOT_FOUND`/`OS_TX_IS_REVERSAL`/`OS_INVOICE_LINKED`） |
 | GAP-07 | PO 行关闭/取消无净额守卫 | R-OS-23 | — | **已澄清**：行级不校验（数据不可归集），由 GAP-09 工单级兜底 |
-| GAP-08 | `OS_CANCEL_HAS_CUSTODY_BALANCE` 全库零实现（工序取消守卫） | R-OS-11 | M | P3（原计划） |
+| GAP-08 | `OS_CANCEL_HAS_CUSTODY_BALANCE` 全库零实现（工序取消守卫） | R-OS-11 | M | **P3 ✅ 已实现**：工序取消前置校验供应商处净额与开放 PO 行。测试：`test_subcontract_cancel_guard.py` |
 | GAP-09 | `work_order_closure_service` 无任何外协校验，净额未清仍可关单 | R-OS-24 | M | **P2 ✅ 已实现**：`close`/`cancel` 均调 `_assert_subcontract_cleared`，判据 = `SubcontractService.work_order_custody_net()` 事实聚合；旧库缺表降级跳过 |
-| GAP-10 | 返工单 `source_demand_type='rework'` + 责任开关未实现 | §6.3 / §19.3 | — | P3（计划内） |
+| GAP-10 | 返工单 `source_demand_type='rework'` + 责任开关未实现 | §6.3 / §19.3 | — | **P3 ✅ 已实现**（2aca7410）：返工来源 + 成环守卫 + 三档责任方取价（R-OS-21，`purchase_order_line.rework_responsibility`，v404 迁移）。测试：`test_work_order_rework.py`、`test_subcontract_rework_pricing.py` |
 
 ### 20.4 异常流程缺口
 
 | GAP | 现象（代码事实） | 规则真源 | 级别 | 归属 |
 |---|---|---|---|---|
 | GAP-11 | 供应商处材料损坏/盘亏无调整入口（`adjustment` 针对 `supplier_custody` 的代码不存在） | §8「供应商处材料损坏」、R-OS-25 | M | **P2 ✅ 已实现**：`SubcontractService.adjust_custody()` 复用 `inventory_issues(issue_type='subcontract_issue')` + v402 两条移动类型，原因必填于 `remark`；非法方向/超量报 `OS_CUSTODY_ADJUST_INVALID`。测试：`test_subcontract_operation.py` |
-| GAP-12 | R-OS-12 对账恒等式无校验、无报表 | R-OS-12 | M | P3 |
+| GAP-12 | R-OS-12 对账恒等式无校验、无报表 | R-OS-12 | M | **P3 ✅ 已实现**：`reconcile()` 按供应商库位对账保管段余额与事实净额，输出差异明细。测试：`test_subcontract_reconcile.py` |
 | GAP-13 | 拒收 `return_to_supplier` 的退货过账是否反向倒冲 `CONSUME`/`SCRAP` 未验证 | §8「供应商拒收/退回」、R-OS-26 | M | **P2 ✅ 已实现**：`reject_return()` 按 `reversal_of_transaction_id` 倒冲收货子事务；未倒冲不得结算，报 `OS_REJECT_NOT_REVERSED`。测试：`test_subcontract_receipt_quality.py` |
 | GAP-14 | 超耗扣款行未实现（P2）；无独立超耗单（设计选择：只出负向发票行） | R-OS-16、§9 | — | **P2 ✅ 已实现**：`resolve_over_issue()` 按「实发 − 耗用 − 报废 − 已退料」计超耗（补料行跳过），`create_over_issue_deduction_lines()` 以负向 `VI_LINE_DISCOUNT` 行写入草稿发票并重算。测试：`test_subcontract_settlement_invoice.py` |
 | GAP-15 | 供应商在使用中停用 → 存量开放 PO 行无处置口径（R-OS-02 只校验新建） | R-OS-02 | L | 待定 |
@@ -1124,9 +1124,9 @@ promised_qty = purchase_order_lines.qty（SS28）
 | 期 | 必做 GAP | 新增规则 |
 |---|---|---|
 | P1 | GAP-01（✅ 已实现） | — |
-| P1.5 | GAP-05（✅ 已实现）、GAP-04（口径已澄清） | — |
+| P1.5 | GAP-05（✅ 已实现）、GAP-04（✅ 已实现） | — |
 | P2 | GAP-02（✅ 已实现）、GAP-09（✅ 已实现）、GAP-11（✅ 已实现）、GAP-13（✅ 已实现）、GAP-14（✅ 已实现） | R-OS-25、R-OS-26（R-OS-23 已澄清为不校验；R-OS-24 已实现） |
-| P3 | GAP-08、GAP-10、GAP-12、GAP-15 | — |
+| P3 | GAP-08（✅ 已实现）、GAP-10（✅ 已实现）、GAP-12（✅ 已实现）、GAP-15（待定口径） | — |
 
 > 验收口径：每个 GAP 关闭时，必须在 `meta/tests/` 增加对应错误码的正向 + 反向用例；B/M 级 GAP 未关闭不得发布该期。
 
