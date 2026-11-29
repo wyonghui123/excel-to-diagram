@@ -738,6 +738,111 @@ class ComputationService:
             for record in records:
                 record[field_key] = 0
 
+    def _compute_subcontract_progress(self, records: List[Dict],
+                                      field_ids: List[str],
+                                      data_source=None) -> None:
+        """委外进度七态（GAP-03 / spec §6.2；虚拟字段，不落列）。
+
+        优先级: closed > settled > received > partially_received >
+        material_sent > po_open > pending_po；工序已取消返回 cancelled
+        （spec 未列，避免把取消工序误报为待下单）。
+
+        口径: 委外 PO 行按 ``subcontract_scope='operation'`` 归属工序；到货
+        与 ``SubcontractService._received_net_qty`` 一致取净收；已结算 =
+        存在有效（非 cancelled/reversed、非红冲）发票行经 order_line_id
+        回指工序 PO 行。单次 ``IN (...)`` 批量聚合，禁止 N+1。
+        """
+        if not records:
+            return
+        if data_source is None:
+            data_source = getattr(registry, 'ds', None)
+        if data_source is None:
+            return
+        ids = [item.get('id') for item in records
+               if item.get('id') is not None]
+        if not ids:
+            return
+
+        placeholders = ', '.join(['?'] * len(ids))
+        po_qty: Dict[Any, float] = {}
+        has_open_po: Dict[Any, bool] = {}
+        received: Dict[Any, float] = {}
+        settled = set()
+        try:
+            rows = data_source.execute(
+                'SELECT work_order_operation_id, '
+                'COALESCE(SUM(CASE WHEN status <> ? THEN qty ELSE 0 END), 0), '
+                'MAX(CASE WHEN status NOT IN (?, ?) THEN 1 ELSE 0 END) '
+                'FROM purchase_order_lines '
+                "WHERE subcontract_scope = 'operation' "
+                'AND work_order_operation_id IN (%s) '
+                'GROUP BY work_order_operation_id' % placeholders,
+                ['cancelled', 'cancelled', 'closed'] + ids).fetchall()
+            for op_id, qty, open_flag in rows:
+                po_qty[op_id] = float(qty or 0)
+                has_open_po[op_id] = bool(open_flag)
+
+            rows = data_source.execute(
+                'SELECT pol.work_order_operation_id, '
+                'COALESCE(SUM(dl.arrived_qty - COALESCE(dl.rejected_qty, 0)), 0) '
+                'FROM delivery_lines dl '
+                'JOIN deliveries d ON d.id = dl.delivery_id '
+                'JOIN purchase_order_lines pol ON pol.id = dl.order_line_id '
+                "WHERE pol.subcontract_scope = 'operation' "
+                'AND pol.work_order_operation_id IN (%s) '
+                'AND d.doc_type = ? '
+                "AND COALESCE(d.status, '') NOT IN ('cancelled', 'reversed') "
+                "AND COALESCE(dl.status, '') NOT IN ('cancelled', 'reversed') "
+                'AND COALESCE(dl.arrived_qty, 0) > 0 '
+                'GROUP BY pol.work_order_operation_id' % placeholders,
+                ids + ['subcontract_receipt']).fetchall()
+            for op_id, qty in rows:
+                received[op_id] = float(qty or 0)
+
+            rows = data_source.execute(
+                'SELECT DISTINCT pol.work_order_operation_id '
+                'FROM vendor_invoice_lines vil '
+                'JOIN purchase_order_lines pol ON pol.id = vil.order_line_id '
+                'JOIN vendor_invoices vi ON vi.id = vil.invoice_id '
+                "WHERE pol.subcontract_scope = 'operation' "
+                'AND pol.work_order_operation_id IN (%s) '
+                "AND COALESCE(vi.status, '') NOT IN ('cancelled', 'reversed') "
+                'AND COALESCE(vi.reversal_of_invoice_id, 0) = 0'
+                % placeholders, ids).fetchall()
+            settled = {row[0] for row in rows}
+        except Exception:  # noqa: BLE001 - 表/列缺失时不阻断主查询
+            return
+
+        for record in records:
+            if ('is_outside_processing' in record
+                    and not record.get('is_outside_processing')):
+                for field_key in field_ids:
+                    record[field_key] = None
+                continue
+            op_id = record.get('id')
+            status = str(record.get('status') or '')
+            if status == 'cancelled':
+                state = 'cancelled'
+            elif status == 'completed':
+                state = 'closed'
+            elif op_id in settled:
+                state = 'settled'
+            else:
+                ordered = po_qty.get(op_id, 0.0)
+                arrived = received.get(op_id, 0.0)
+                if ordered > 1e-9 and arrived + 1e-9 >= ordered:
+                    state = 'received'
+                elif arrived > 1e-9:
+                    state = 'partially_received'
+                elif float(record.get('qty_sent') or 0) > 1e-9:
+                    state = 'material_sent'
+                elif has_open_po.get(op_id) or ordered > 1e-9:
+                    state = 'po_open'
+                else:
+                    state = 'pending_po'
+            for field_key in field_ids:
+                record[field_key] = state
+
     def invalidate_cache(self, object_type: Optional[str] = None):
         if object_type:
             self._cache.pop(object_type, None)
@@ -771,6 +876,9 @@ class ComputationService:
             elif computed_by_val == 'doc_flow_consumed':
                 self._compute_doc_flow_consumed(
                     records, field_ids, data_source, object_type)
+            elif computed_by_val == 'subcontract_progress':
+                self._compute_subcontract_progress(
+                    records, field_ids, data_source)
 
         return records
 

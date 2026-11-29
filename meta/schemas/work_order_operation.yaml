@@ -483,6 +483,26 @@ fields:
     ui:
       widget: input
 
+  # GAP-03：委外进度七态（spec §6.2）派生，不落列、不参与校验；
+  # computed_by: subcontract_progress → computation_service 单次 IN(...) 批量聚合。
+  # 取值: closed > settled > received > partially_received > material_sent
+  #       > po_open > pending_po；工序已取消时为 cancelled（spec 未列，避免误判）。
+  - id: subcontract_progress
+    name: 委外进度
+    type: string
+    storage: virtual
+    description: 委外进度（按委外 PO 行 / 到货 / 有效发票行 / 工序终态派生）
+    semantics:
+      meaning: 工序委外执行进度
+      virtual: true
+      computed_by: subcontract_progress
+      import_visible: false
+      export_visible: true
+    ui:
+      visible: true
+      editable: false
+      readonly: true
+
   - id: status
     name: 步骤状态
     type: string
