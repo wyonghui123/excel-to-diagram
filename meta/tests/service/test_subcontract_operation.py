@@ -410,3 +410,83 @@ def test_work_order_custody_net_zero_after_receive_and_return():
         assert svc.work_order_custody_net(WORK_ORDER_ID) == pytest.approx(0)
     finally:
         conn.close()
+
+
+# ----------------------------------------------------------------------
+# GAP-11 / R-OS-25：供应商处盘盈盘亏调整
+# ----------------------------------------------------------------------
+def test_adjust_custody_posts_in_and_out_entries():
+    conn, ds = build()
+    try:
+        svc = _service(ds)
+        svc.issue_materials(OPERATION_ID, [{'component_id': COMPONENT_ID,
+                                            'qty': 20}])
+        result = svc.adjust_custody(
+            OPERATION_ID,
+            [{'component_id': COMPONENT_ID, 'qty': 3, 'direction': 'out'},
+             {'component_id': COMPONENT_ID, 'qty': 1, 'direction': 'in'}],
+            reason='月末盘点差异')
+
+        assert _balance(ds, SUPPLIER_LOCATION_ID, SEGMENT_SUPPLIER_CUSTODY,
+                        SUPPLIER_ID) == pytest.approx(18)
+        out_tx = _tx_by_code(ds, 'CUSTODY_ADJUST_OUT')
+        in_tx = _tx_by_code(ds, 'CUSTODY_ADJUST_IN')
+        assert out_tx[0]['qty'] == pytest.approx(3)
+        assert in_tx[0]['qty'] == pytest.approx(1)
+        assert out_tx[0]['stock_segment_type'] == SEGMENT_SUPPLIER_CUSTODY
+        assert out_tx[0]['custodian_party_id'] == SUPPLIER_ID
+
+        issue = ds.find_by_id('inventory_issues', result['issue_id'])
+        assert issue['issue_type'] == 'subcontract_issue'
+        assert issue['remark'] == '月末盘点差异'
+        lines = ds.query(
+            'SELECT * FROM inventory_issue_lines WHERE inventory_issue_id = ? '
+            'ORDER BY id', [result['issue_id']])
+        assert len(lines) == 2
+        assert lines[0]['from_location_id'] == SUPPLIER_LOCATION_ID
+        assert lines[1]['to_location_id'] == SUPPLIER_LOCATION_ID
+    finally:
+        conn.close()
+
+
+def test_adjust_custody_requires_reason():
+    conn, ds = build()
+    try:
+        svc = _service(ds)
+        svc.issue_materials(OPERATION_ID, [{'component_id': COMPONENT_ID,
+                                            'qty': 20}])
+        with pytest.raises(SubcontractError) as exc:
+            svc.adjust_custody(
+                OPERATION_ID,
+                [{'component_id': COMPONENT_ID, 'qty': 1, 'direction': 'in'}],
+                reason='  ')
+        assert exc.value.rule == 'OS_CUSTODY_ADJUST_INVALID'
+        assert _balance(ds, SUPPLIER_LOCATION_ID, SEGMENT_SUPPLIER_CUSTODY,
+                        SUPPLIER_ID) == pytest.approx(20)
+    finally:
+        conn.close()
+
+
+def test_adjust_custody_rejects_invalid_direction_and_overdraw():
+    conn, ds = build()
+    try:
+        svc = _service(ds)
+        svc.issue_materials(OPERATION_ID, [{'component_id': COMPONENT_ID,
+                                            'qty': 20}])
+        with pytest.raises(SubcontractError) as exc:
+            svc.adjust_custody(
+                OPERATION_ID,
+                [{'component_id': COMPONENT_ID, 'qty': 1, 'direction': 'sideways'}],
+                reason='盘点差异')
+        assert exc.value.rule == 'OS_CUSTODY_ADJUST_INVALID'
+
+        with pytest.raises(SubcontractError) as exc2:
+            svc.adjust_custody(
+                OPERATION_ID,
+                [{'component_id': COMPONENT_ID, 'qty': 21, 'direction': 'out'}],
+                reason='盘点差异')
+        assert exc2.value.rule == 'OS_CUSTODY_NEGATIVE'
+        assert _balance(ds, SUPPLIER_LOCATION_ID, SEGMENT_SUPPLIER_CUSTODY,
+                        SUPPLIER_ID) == pytest.approx(20)
+    finally:
+        conn.close()

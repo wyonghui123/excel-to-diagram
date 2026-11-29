@@ -11,8 +11,8 @@ from meta.services.quality_inspection_service import QualityInspectionService
 from meta.services.subcontract_service import SubcontractError, SubcontractService
 from meta.tests.shared.subcontract_fixtures import (
     BATCH_ID, COMPONENT_ID, COMPONENT_ITEM_ID, DELIVERY_TYPE_ID,
-    OPERATION_ID, ORG_ID, build, seed_batch, seed_inspection_plan,
-    seed_pricing,
+    OPERATION_ID, ORG_ID, SUPPLIER_ID, SUPPLIER_LOCATION_ID, build,
+    seed_batch, seed_inspection_plan, seed_pricing,
 )
 
 
@@ -366,5 +366,62 @@ def test_settlement_without_inspection_uses_manual_grade():
         assert settled['settleable'] is True
         assert settled['qty'] == pytest.approx(2)
         assert settled['defect_type'] == 'process_defect'
+    finally:
+        conn.close()
+
+
+# ----------------------------------------------------------------------
+# GAP-13 / R-OS-26：拒收退货必须倒冲，否则禁止结算
+# ----------------------------------------------------------------------
+def _custody_balance(ds):
+    rows = ds.query(
+        'SELECT COALESCE(SUM(qty_on_hand), 0) AS qty FROM inventory_balances '
+        'WHERE location_id = ? AND item_id = ? '
+        "AND stock_status = 'unrestricted' "
+        "AND stock_segment_type = 'supplier_custody' "
+        'AND custodian_party_id = ?',
+        [SUPPLIER_LOCATION_ID, COMPONENT_ITEM_ID, SUPPLIER_ID])
+    return rows[0]['qty'] if rows else 0.0
+
+
+def test_returned_good_line_blocks_settlement_until_reversed():
+    conn, ds = _build()
+    try:
+        result = _receive(_service(ds), [_line(qty_received=2)])
+        delivery_line_id = result['lines'][0]['delivery_line_id']
+        # 收货已按合格消费组件；退货前被改判退回供应商（红字退货待过账）
+        ds.update('delivery_lines', delivery_line_id,
+                  {'rejection_disposition': 'return_to_supplier'})
+        svc = _service(ds)
+
+        with pytest.raises(SubcontractError) as exc:
+            svc.resolve_settlement(delivery_line_id)
+        assert exc.value.rule == 'OS_REJECT_NOT_REVERSED'
+        assert _custody_balance(ds) == pytest.approx(56)
+
+        returned = svc.reject_return(delivery_line_id)
+        assert len(returned['reversed']) == 1
+        assert _custody_balance(ds) == pytest.approx(60)
+
+        again = svc.reject_return(delivery_line_id)
+        assert again['reversed'] == returned['reversed']
+
+        settled = svc.resolve_settlement(delivery_line_id)
+        assert settled['settleable'] is False
+        assert settled['qty'] == pytest.approx(0)
+    finally:
+        conn.close()
+
+
+def test_reject_return_rejects_line_not_marked_return():
+    conn, ds = _build()
+    try:
+        result = _receive(_service(ds), [_line(qty_received=2)])
+        delivery_line_id = result['lines'][0]['delivery_line_id']
+
+        with pytest.raises(SubcontractError) as exc:
+            _service(ds).reject_return(delivery_line_id)
+        assert exc.value.rule == 'OS_REJECT_NOT_REVERSED'
+        assert _custody_balance(ds) == pytest.approx(56)
     finally:
         conn.close()

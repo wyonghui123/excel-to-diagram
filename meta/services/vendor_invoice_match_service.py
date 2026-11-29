@@ -102,6 +102,10 @@ def _delivery_table() -> str:
     return _table_name('delivery', 'deliveries')
 
 
+def _delivery_line_table() -> str:
+    return _table_name('delivery_line', 'delivery_lines')
+
+
 # AP Payment Plan（Spec §23）：过账时按付款条件生成的应付期次
 def _invoice_schedule_table() -> str:
     return _table_name('vendor_invoice_schedule', 'vendor_invoice_schedules')
@@ -497,6 +501,38 @@ class VendorInvoiceMatchService:
     def _delivery(self, delivery_id: Any) -> Optional[Dict[str, Any]]:
         return self._one('SELECT * FROM {0} WHERE id = ?'.format(_delivery_table()),
                          [_int(delivery_id)], _delivery_table())
+
+    # ------------------------------------------------------------------ 工序委外（GAP-02）
+    def _subcontract_delivery_line(self, delivery_line_id: Any
+                                   ) -> Optional[Dict[str, Any]]:
+        """委外收货行（`delivery_lines` + `doc_type='subcontract_receipt'`）。
+
+        委外收货不走 `receipt_lines`，发票行以 `receipt_line_id` 存
+        `delivery_lines.id`（与 R-OS-17 `_assert_not_invoiced` 同口径）。
+        """
+        if not delivery_line_id:
+            return None
+        # join 查询的 tenant 谓词需限定别名，否则与 deliveries.tenant_id 歧义
+        where, tenant_params = tenant_condition(
+            _delivery_line_table(), data_source=self.ds, column_prefix='dl.')
+        clause = (' AND ' + where) if where else ''
+        sql = (
+            'SELECT dl.* FROM {delivery_line} dl '
+            'JOIN {delivery} d ON d.id = dl.delivery_id '
+            "WHERE dl.id = ? AND d.doc_type = 'subcontract_receipt'{clause}"
+        ).format(delivery_line=_delivery_line_table(),
+                 delivery=_delivery_table(), clause=clause)
+        return self._one(sql, [_int(delivery_line_id)] + tenant_params)
+
+    def _subcontract_po_line(self, order_line_id: Any
+                             ) -> Optional[Dict[str, Any]]:
+        """委外工序 PO 行（`subcontract_scope='operation'`）。"""
+        if not order_line_id:
+            return None
+        row = self._order_line(order_line_id)
+        if row and str(row.get('subcontract_scope') or '') == 'operation':
+            return row
+        return None
 
     def _consignment_settlement_line(self,
                                      settlement_line_id: Any) -> Optional[Dict[str, Any]]:
@@ -1807,7 +1843,11 @@ class VendorInvoiceMatchService:
                     result['line_type_id'] = po_line.get('line_type_id')
         receipt_line_id = result.get('receipt_line_id')
         if receipt_line_id:
-            receipt = self._receipt_line(receipt_line_id) or {}
+            # 委外收货行不在 receipt_lines，回退按 delivery_lines 解析（GAP-02）
+            receipt = self._receipt_line(receipt_line_id)
+            if not receipt:
+                receipt = self._subcontract_delivery_line(receipt_line_id)
+            receipt = receipt or {}
             if not result.get('schedule_id') and receipt.get('schedule_id'):
                 result['schedule_id'] = receipt.get('schedule_id')
             if not result.get('order_line_id') and receipt.get('order_line_id'):
@@ -1954,6 +1994,14 @@ class VendorInvoiceMatchService:
                 'overridden_by': None,
                 'overridden_at': None,
             }
+
+        # 工序委外（GAP-02 / R-OS-09）：按委外结算口径核量核价，
+        # 不进入标准 PO/GR 三单匹配分支（委外收货不在 receipt_lines）。
+        subcontract_line = self._subcontract_po_line(line.get('order_line_id'))
+        if subcontract_line:
+            return self._match_subcontract_line(
+                header, line, subcontract_line, pricing, dims, qty,
+                overridden_now, override_reason, overridden_by, overridden_at)
 
         no_receipt = False
         if mode == MODE_CONSIGNMENT_BASED:
@@ -2136,6 +2184,130 @@ class VendorInvoiceMatchService:
             'overridden_at': overridden_at if status == MATCH_OVERRIDDEN else None,
         }
 
+    def _match_subcontract_line(self, header: Dict[str, Any],
+                                line: Dict[str, Any],
+                                po_line: Dict[str, Any],
+                                pricing: str, dims: Dict[str, Any],
+                                qty: float, overridden_now: bool,
+                                override_reason: Any, overridden_by: Any,
+                                overridden_at: Any) -> Dict[str, Any]:
+        """工序委外行匹配（GAP-02 / R-OS-09）。
+
+        · 数量：≤ 该收货行可结算量（`resolve_settlement`，含 R-OS-18 检验终态
+          门禁与 R-OS-26 拒收倒冲门禁），超出抛 `OS_SETTLE_QTY_EXCEEDED`；
+        · 价格：缺陷档（`settle_defect != good`）单价必须等于档位价，否则抛
+          `OS_PRICE_MISMATCH`；good 档沿用 PO 价格容差。
+        """
+        from meta.services.subcontract_service import (
+            SubcontractError,
+            SubcontractService,
+        )
+        receipt_line_id = line.get('receipt_line_id')
+        if not receipt_line_id:
+            raise VendorInvoiceError(
+                '委外结算行缺少收货行锚点（行 {0}）'.format(line.get('line_no')),
+                'OS_SETTLE_ANCHOR_INVALID', 'receipt_line_id')
+        service = SubcontractService(self.ds)
+        try:
+            settlement = service.resolve_settlement(receipt_line_id)
+        except SubcontractError as exc:
+            raise VendorInvoiceError(exc.message, exc.rule, 'receipt_line_id')
+        if not settlement.get('settleable'):
+            raise VendorInvoiceError(
+                '收货行当前处置不可结算（行 {0}）'.format(line.get('line_no')),
+                'OS_SETTLE_NOT_ALLOWED', 'qty')
+        defect = _s(settlement.get('defect_type')) or 'good'
+        tier_price = settlement.get('unit_price')
+        available = _f(settlement.get('qty')) - \
+            self._subcontract_invoiced_qty(receipt_line_id, line.get('id'))
+        if qty > available + EPS:
+            raise VendorInvoiceError(
+                '结算量超过该缺陷档可结算收货量: 开票 {0} / 可结算 {1}'
+                .format(qty, available), 'OS_SETTLE_QTY_EXCEEDED', 'qty')
+
+        unit_price = self._net_unit_price(header, line)
+        po_price = line.get('po_unit_price')
+        price_diff_amount = None
+        price_diff_percent = None
+        if po_price is not None:
+            po_price = _f(po_price)
+            decimals = self._amount_decimals(header)
+            price_diff_amount = float(round_amount(
+                (unit_price - po_price) * qty, decimals))
+            if po_price > 0:
+                price_diff_percent = float(round_amount(
+                    (unit_price - po_price) / po_price * 100.0, 4))
+
+        reasons: List[str] = []
+        if defect != 'good':
+            # R-OS-09：非合格档必须取档位价，不允许容差
+            if tier_price is None or abs(unit_price - _f(tier_price)) > EPS:
+                raise VendorInvoiceError(
+                    '缺陷档 {0} 单价必须等于委外价目档位价 {1}（行 {2} 单价 {3}）'
+                    .format(defect, tier_price, line.get('line_no'), unit_price),
+                    'OS_PRICE_MISMATCH', 'unit_price')
+            status = MATCH_OVERRIDDEN if overridden_now else MATCH_MATCHED
+        elif pricing == PRICING_MANUAL:
+            if overridden_now:
+                status = MATCH_OVERRIDDEN
+            else:
+                status = MATCH_UNMATCHED
+                reasons = [REASON_MANUAL_PRICING]
+        elif pricing == PRICING_PO_PRICE and po_price is not None and po_price > 0:
+            lower, upper = self._allowed_bounds(
+                po_price, 'vi_price_tolerance', **dims)
+            if upper is not None and unit_price > upper + EPS:
+                reasons.append(REASON_PRICE)
+            if lower is not None and unit_price < lower - EPS:
+                reasons.append(REASON_PRICE_UNDER)
+            if overridden_now:
+                status = MATCH_OVERRIDDEN
+            else:
+                status = MATCH_EXCEPTION if reasons else MATCH_MATCHED
+        else:
+            status = MATCH_OVERRIDDEN if overridden_now else MATCH_MATCHED
+
+        return {
+            'id': line.get('id'),
+            'line_no': line.get('line_no'),
+            'schedule_id': line.get('schedule_id'),
+            'order_line_id': line.get('order_line_id'),
+            'receipt_line_id': receipt_line_id,
+            'item_id': line.get('item_id'),
+            'uom_id': line.get('uom_id'),
+            'po_unit_price': line.get('po_unit_price'),
+            'price_source': line.get('price_source'),
+            'price_trace': line.get('price_trace'),
+            'qty': qty,
+            'open_qty': available,
+            'qty_over_receipt': 0.0,
+            'price_diff_amount': price_diff_amount,
+            'price_diff_percent': price_diff_percent,
+            'match_status': status,
+            'match_exception_reason': format_reasons(reasons)
+            if status != MATCH_OVERRIDDEN else None,
+            'override_reason': override_reason if status == MATCH_OVERRIDDEN else None,
+            'overridden_by': overridden_by if status == MATCH_OVERRIDDEN else None,
+            'overridden_at': overridden_at if status == MATCH_OVERRIDDEN else None,
+        }
+
+    def _subcontract_invoiced_qty(self, receipt_line_id: Any,
+                                  exclude_line_id: Any = None) -> float:
+        """同一委外收货行已开票量（仅 submitted / posted，排除红字）。"""
+        sql = (
+            'SELECT COALESCE(SUM(vil.qty), 0) AS qty '
+            'FROM {line} vil JOIN {header} vi ON vi.id = vil.invoice_id '
+            'WHERE vil.receipt_line_id = ? '
+            "AND vi.status IN ('submitted', 'posted') "
+            'AND COALESCE(vi.reversal_of_invoice_id, 0) = 0'
+        ).format(line=_line_table(), header=_header_table())
+        params: List[Any] = [_int(receipt_line_id)]
+        if exclude_line_id not in (None, ''):
+            sql += ' AND vil.id <> ?'
+            params.append(_int(exclude_line_id))
+        rows = self._rows(sql, params)
+        return _f(rows[0].get('qty')) if rows else 0.0
+
     @staticmethod
     def _aggregate(results: List[Dict[str, Any]]) -> tuple:
         """头级聚合（Spec §5.5 / R-VI-44）：异常优先，原因取全部行并集。"""
@@ -2212,6 +2384,10 @@ class VendorInvoiceMatchService:
         for line in lines:
             if self._is_charge_line(line):
                 continue  # R-VI-29：费用行不写 doc_flow 边
+            if self._subcontract_po_line(line.get('order_line_id')):
+                # 委外结算行：收货锚点为 delivery_lines，不写标准 receipt_line 消耗边，
+                # 可结算量已在 _match_subcontract_line 内校验（GAP-02）。
+                continue
             line_id = line.get('id')
             qty = _f(line.get('qty'))
             if qty <= 0 or not line_id:

@@ -1,7 +1,7 @@
 # 工序委外（工序外协）实现规格
 
-> v1.12 · 2026-11-29 · 性质：实现规格（本文为准）
-> 变更：v1.1 主数据实现方案（§15）；v1.2 第二轮单一事实（§2.3 SS13–SS18）与元数据模型驱动符合性（§16）；v1.3 事务层审视（SS19–SS24、§3.9 移动类型、R-OS-15..17、§6.1 两段式回冲、§17 细化实现方案）；v1.4 检验单与收货容差提前落地（§18、R-OS-18..20）；v1.5 对 §18 做单一事实审视（SS25–SS31），修正结算量基数、幂等键前缀、容差基数与参数维度；v1.6 依据 [头部产品对标研究](file:///d:/filework/excel-to-diagram/docs/research/head-products-quality-claim-rework-2026-11-28.md) 补 SS32–SS34、§4.3（三档价公式与符号约定）与 §19（责任判定 / 索赔单 / 返工计价），仅定口径，不改代码与 schema；v1.7 实现状态对账（§20 GAP-01..15 / S-01..06 / R-OS-23..26），统一 R-OS-17 错误码与「有效发票」解锁口径，补 OQ-7/OQ-8；v1.8 数量投影通用化设计（§21 `aggregate_projection`），§14 第 5 条为其入口；v1.9 边表/单据复用边界（§22），修正 R-OS-25 原因承载列；v1.10 汇总视图通用化提案与三机制分工（§23），结论为**不新增 `summary_view`**；v1.11 补 §23.6–23.12（声明式汇总的自动化缺口与「自然具备」三处改造）；v1.12 补 §23.13（两层模型结论）并把 `computed` 的过滤边界放宽到单表 AND 谓词（=、!=、>、>=、<、<=、like）
+> v1.13 · 2026-11-29 · 性质：实现规格（本文为准）
+> 变更：v1.1 主数据实现方案（§15）；v1.2 第二轮单一事实（§2.3 SS13–SS18）与元数据模型驱动符合性（§16）；v1.3 事务层审视（SS19–SS24、§3.9 移动类型、R-OS-15..17、§6.1 两段式回冲、§17 细化实现方案）；v1.4 检验单与收货容差提前落地（§18、R-OS-18..20）；v1.5 对 §18 做单一事实审视（SS25–SS31），修正结算量基数、幂等键前缀、容差基数与参数维度；v1.6 依据 [头部产品对标研究](file:///d:/filework/excel-to-diagram/docs/research/head-products-quality-claim-rework-2026-11-28.md) 补 SS32–SS34、§4.3（三档价公式与符号约定）与 §19（责任判定 / 索赔单 / 返工计价），仅定口径，不改代码与 schema；v1.7 实现状态对账（§20 GAP-01..15 / S-01..06 / R-OS-23..26），统一 R-OS-17 错误码与「有效发票」解锁口径，补 OQ-7/OQ-8；v1.8 数量投影通用化设计（§21 `aggregate_projection`），§14 第 5 条为其入口；v1.9 边表/单据复用边界（§22），修正 R-OS-25 原因承载列；v1.10 汇总视图通用化提案与三机制分工（§23），结论为**不新增 `summary_view`**；v1.11 补 §23.6–23.12（声明式汇总的自动化缺口与「自然具备」三处改造）；v1.12 补 §23.13（两层模型结论）并把 `computed` 的过滤边界放宽到单表 AND 谓词（=、!=、>、>=、<、<=、like）；v1.13 关闭 §20 P2 余项：GAP-11 供应商处盘盈盘亏（§22 方案 A 落地 + v402 移动类型）、GAP-13 拒收倒冲门禁（R-OS-26）、GAP-14 超耗扣款负向发票行（R-OS-16）、GAP-02 委外收货行接入发票匹配与 R-OS-09 价格校验
 > 上游：[采购订单对象模型](file:///d:/filework/excel-to-diagram/docs/specs/spec-purchase-order-object-model-2026-11-01.md)（D-PO-16）· [工艺路线/流程制造对标](file:///d:/filework/excel-to-diagram/docs/specs/spec-routing-process-manufacturing-benchmark-2026-11-01.md)（§57 外协工序口径）· [MES 主数据规格](file:///d:/filework/excel-to-diagram/docs/specs/spec-mes-masterdata-2026-11-24.md)
 > 范围：整单委外之外的**工序级委外**（把制造/维修工单的某几道工序外发给供应商加工，本厂供料，付加工费）。
 > 原则：不新建委外单据对象（保持 D-PO-16）；能扩展现有对象就不建新表；不引入第二套库存组织。
@@ -1081,7 +1081,7 @@ promised_qty = purchase_order_lines.qty（SS28）
 | GAP | 现象（代码事实） | 规则真源 | 级别 | 归属 |
 |---|---|---|---|---|
 | GAP-01 | 未找到 `work_definition_operation` → `work_order_operation` 的外协快照写入路径：`is_outside_processing` 可能随通用字段复制，但 `planned_subcontractor_party_id` 需按 `default_subcontractor_party_id` 映射，该映射无实现（`meta/services` 无 `INSERT INTO work_order_operations`） | R-OS-01、§6.1-1 | **B** | **P1 ✅ 已实现**：`SubcontractService.ensure_operation_snapshot()` 幂等补齐两列且不覆盖已有值，`create_po_line` 前置兜底 |
-| GAP-02 | `vendor_invoice*.py` 无 `subcontract` 引用；`resolve_settlement` 只算金额不落发票行，R-OS-09 在真实开票路径不生效 | R-OS-09、§9 | **B** | P2 |
+| GAP-02 | `vendor_invoice*.py` 无 `subcontract` 引用；`resolve_settlement` 只算金额不落发票行，R-OS-09 在真实开票路径不生效 | R-OS-09、§9 | **B** | **P2 ✅ 已实现**：`_match_subcontract_line` 以 `receipt_line_id = delivery_lines.id` 锚定，复用 `resolve_settlement` 取可结算量/档位价；超量 `OS_SETTLE_QTY_EXCEEDED`、非 good 档价不符 `OS_PRICE_MISMATCH`；`_write_edges` 不写标准收货消耗边。测试：`test_subcontract_settlement_invoice.py` |
 | GAP-03 | §6.2 委外进度七态（`pending_po`…`closed`）零实现 | §6.2 | L | P2 |
 | GAP-04 | `qty_subcontracted` / `qty_sent` / `qty_consumed` 由服务内手写 `ds.update` 回写，未注册 `apply_projection` reducer；冲销靠手工补刷 | §14 第 4/5 条（投影字段） | L | **口径已澄清、方案已定**：数量投影不适用 `status_reducers`；通用化设计见 **§21**（`aggregate_projection` + `stream`），P3 落地前维持 `_add_projection` + `_recalc_operation` |
 
@@ -1100,10 +1100,10 @@ promised_qty = purchase_order_lines.qty（SS28）
 
 | GAP | 现象（代码事实） | 规则真源 | 级别 | 归属 |
 |---|---|---|---|---|
-| GAP-11 | 供应商处材料损坏/盘亏无调整入口（`adjustment` 针对 `supplier_custody` 的代码不存在） | §8「供应商处材料损坏」、R-OS-25 | M | P2，**方案已定（§22 方案 A）**：`inventory_issues(subcontract_issue)` + 2 条移动类型 seed，零 schema |
+| GAP-11 | 供应商处材料损坏/盘亏无调整入口（`adjustment` 针对 `supplier_custody` 的代码不存在） | §8「供应商处材料损坏」、R-OS-25 | M | **P2 ✅ 已实现**：`SubcontractService.adjust_custody()` 复用 `inventory_issues(issue_type='subcontract_issue')` + v402 两条移动类型，原因必填于 `remark`；非法方向/超量报 `OS_CUSTODY_ADJUST_INVALID`。测试：`test_subcontract_operation.py` |
 | GAP-12 | R-OS-12 对账恒等式无校验、无报表 | R-OS-12 | M | P3 |
-| GAP-13 | 拒收 `return_to_supplier` 的退货过账是否反向倒冲 `CONSUME`/`SCRAP` 未验证 | §8「供应商拒收/退回」、R-OS-26 | M | P2，**复用结论已定（§22.3）**：走 `reversal_of_transaction_id`，零新增 |
-| GAP-14 | 超耗扣款行未实现（P2）；无独立超耗单（设计选择：只出负向发票行） | R-OS-16、§9 | — | P2（计划内） |
+| GAP-13 | 拒收 `return_to_supplier` 的退货过账是否反向倒冲 `CONSUME`/`SCRAP` 未验证 | §8「供应商拒收/退回」、R-OS-26 | M | **P2 ✅ 已实现**：`reject_return()` 按 `reversal_of_transaction_id` 倒冲收货子事务；未倒冲不得结算，报 `OS_REJECT_NOT_REVERSED`。测试：`test_subcontract_receipt_quality.py` |
+| GAP-14 | 超耗扣款行未实现（P2）；无独立超耗单（设计选择：只出负向发票行） | R-OS-16、§9 | — | **P2 ✅ 已实现**：`resolve_over_issue()` 按「实发 − 耗用 − 报废 − 已退料」计超耗（补料行跳过），`create_over_issue_deduction_lines()` 以负向 `VI_LINE_DISCOUNT` 行写入草稿发票并重算。测试：`test_subcontract_settlement_invoice.py` |
 | GAP-15 | 供应商在使用中停用 → 存量开放 PO 行无处置口径（R-OS-02 只校验新建） | R-OS-02 | L | 待定 |
 
 ### 20.5 补充建议（S 级，需先立 OQ）
@@ -1125,7 +1125,7 @@ promised_qty = purchase_order_lines.qty（SS28）
 |---|---|---|
 | P1 | GAP-01（✅ 已实现） | — |
 | P1.5 | GAP-05（✅ 已实现）、GAP-04（口径已澄清） | — |
-| P2 | GAP-02、GAP-09（✅ 已实现）、GAP-11、GAP-13、GAP-14 | R-OS-25、R-OS-26（R-OS-23 已澄清为不校验；R-OS-24 已实现） |
+| P2 | GAP-02（✅ 已实现）、GAP-09（✅ 已实现）、GAP-11（✅ 已实现）、GAP-13（✅ 已实现）、GAP-14（✅ 已实现） | R-OS-25、R-OS-26（R-OS-23 已澄清为不校验；R-OS-24 已实现） |
 | P3 | GAP-08、GAP-10、GAP-12、GAP-15 | — |
 
 > 验收口径：每个 GAP 关闭时，必须在 `meta/tests/` 增加对应错误码的正向 + 反向用例；B/M 级 GAP 未关闭不得发布该期。

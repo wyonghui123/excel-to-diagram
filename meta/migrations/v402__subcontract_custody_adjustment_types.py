@@ -1,0 +1,162 @@
+# -*- coding: utf-8 -*-
+"""v402 —— 供应商处库存调整移动类型种子（GAP-11）
+
+依据: docs/specs/spec-outsourcing-operation-2026-11-28.md §22.2 / R-OS-25
+
+范围（幂等，存在则刷新元数据）:
+  向 `inventory_transaction_types` 登记 2 个 code:
+    · CUSTODY_ADJUST_IN   供应商处盘盈  adjustment  in   供应商保管段 +
+    · CUSTODY_ADJUST_OUT  供应商处盘亏  adjustment  out  供应商保管段 −
+  2 条均 affects_on_hand=1；表不存在（精简夹具）时整体跳过，不阻断迁移链。
+
+不做:
+  · 不新增表 / 列：单据复用 `inventory_issues(issue_type='subcontract_issue')`；
+  · 不复用 SCRAP_AT_SUPPLIER（报废与盘亏语义不同）。
+
+回滚: 仅当 2 个 code 未被任何库存事务引用时删除；被引用则保留并返回 False。
+"""
+
+import sqlite3
+import sys
+from pathlib import Path
+
+MIGRATION_NAME = 'v402__subcontract_custody_adjustment_types'
+
+TYPE_TABLE = 'inventory_transaction_types'
+TX_TABLE = 'inventory_transactions'
+
+#: (code, name, category, direction, affects_on_hand, sort_order, description)
+TRANSACTION_TYPES = (
+    ('CUSTODY_ADJUST_IN', '供应商处盘盈', 'adjustment', 'in', 1, 74,
+     '盘点确认供应商处实物多于账面，供应商保管段增加'),
+    ('CUSTODY_ADJUST_OUT', '供应商处盘亏', 'adjustment', 'out', 1, 75,
+     '盘点确认供应商处实物少于账面，供应商保管段减少'),
+)
+
+_CODES = tuple(item[0] for item in TRANSACTION_TYPES)
+
+
+def _table_exists(conn: sqlite3.Connection, name: str) -> bool:
+    row = conn.execute(
+        "SELECT type FROM sqlite_master WHERE name = ?", (name,)).fetchone()
+    return bool(row) and row[0] == 'table'
+
+
+def _do_types(conn: sqlite3.Connection) -> None:
+    for code, name, category, direction, affects, order, desc in TRANSACTION_TYPES:
+        row = conn.execute(
+            'SELECT id FROM %s WHERE code = ?' % TYPE_TABLE, (code,)).fetchone()
+        if row:
+            conn.execute(
+                'UPDATE %s SET name = ?, category = ?, direction = ?, '
+                " affects_on_hand = ?, status = 'active', sort_order = ?, "
+                ' description = ? WHERE id = ?' % TYPE_TABLE,
+                (name, category, direction, affects, order, desc, row[0]))
+            print('  - [SYNC] 移动类型 %s 已存在（刷新）' % code)
+            continue
+        conn.execute(
+            'INSERT INTO %s '
+            '(code, name, category, direction, affects_on_hand, status, '
+            ' sort_order, description, created_at) '
+            "VALUES (?, ?, ?, ?, ?, 'active', ?, ?, datetime('now'))" % TYPE_TABLE,
+            (code, name, category, direction, affects, order, desc))
+        print('  - [NEW] 移动类型 %s (%s)' % (code, name))
+
+
+def migrate(db_path, skip_backup: bool = False) -> bool:
+    db_path = Path(db_path)
+    if not db_path.exists():
+        print('[v402] DB 不存在: %s' % db_path)
+        return False
+    conn = sqlite3.connect(str(db_path), timeout=30)
+    try:
+        print('[v402] 开始: 供应商处库存调整移动类型')
+        conn.execute('BEGIN IMMEDIATE')
+        if not _table_exists(conn, TYPE_TABLE):
+            print('  - %s 不存在, 跳过' % TYPE_TABLE)
+        else:
+            _do_types(conn)
+        conn.commit()
+        print('[v402] 完成')
+        return True
+    except Exception as exc:  # noqa: BLE001
+        conn.rollback()
+        print('[v402] 失败: %s' % exc)
+        return False
+    finally:
+        conn.close()
+
+
+def verify(db_path) -> bool:
+    db_path = Path(db_path)
+    if not db_path.exists():
+        print('[v402 verify] FAIL: DB 不存在')
+        return False
+    conn = sqlite3.connect(str(db_path), timeout=10)
+    try:
+        if not _table_exists(conn, TYPE_TABLE):
+            print('[v402 verify] SKIP: 无 %s（精简库）' % TYPE_TABLE)
+            return True
+        for code, _, category, direction, affects, _, _ in TRANSACTION_TYPES:
+            row = conn.execute(
+                'SELECT category, direction, affects_on_hand, status FROM %s '
+                'WHERE code = ?' % TYPE_TABLE, (code,)).fetchone()
+            if row is None:
+                print('[v402 verify] FAIL: 缺移动类型 %s' % code)
+                return False
+            if (row[0] != category or row[1] != direction
+                    or int(row[2]) != affects or row[3] != 'active'):
+                print('[v402 verify] FAIL: 移动类型 %s 属性不符 %s' % (code, row))
+                return False
+        print('[v402 verify] PASS')
+        return True
+    finally:
+        conn.close()
+
+
+def rollback(db_path) -> bool:
+    db_path = Path(db_path)
+    conn = sqlite3.connect(str(db_path), timeout=30)
+    try:
+        if not _table_exists(conn, TYPE_TABLE):
+            print('[v402 rollback] SKIP: 无 %s' % TYPE_TABLE)
+            return True
+        if _table_exists(conn, TX_TABLE):
+            used = conn.execute(
+                'SELECT COUNT(1) FROM %s t JOIN %s ty ON ty.id = t.transaction_type_id '
+                'WHERE ty.code IN (%s)' % (TX_TABLE, TYPE_TABLE,
+                                           ','.join('?' * len(_CODES))),
+                list(_CODES)).fetchone()[0]
+            if used:
+                print('[v402 rollback] ABORT: 已有 %d 条库存事务引用调整移动类型' % used)
+                return False
+        conn.execute(
+            'DELETE FROM %s WHERE code IN (%s)'
+            % (TYPE_TABLE, ','.join('?' * len(_CODES))), list(_CODES))
+        conn.commit()
+        print('[v402 rollback] 已删除调整移动类型')
+        return True
+    except Exception as exc:  # noqa: BLE001
+        conn.rollback()
+        print('[v402 rollback] 失败: %s' % exc)
+        return False
+    finally:
+        conn.close()
+
+
+if __name__ == '__main__':
+    root_dir = Path(__file__).resolve().parents[2]
+    if str(root_dir) not in sys.path:
+        sys.path.insert(0, str(root_dir))
+    from meta.core.db_path import get_meta_db_path
+
+    db = Path(sys.argv[1]) if len(sys.argv) > 1 and not sys.argv[1].startswith('-') \
+        else Path(get_meta_db_path())
+    print('DB: %s' % db)
+    if '--verify' in sys.argv:
+        sys.exit(0 if verify(db) else 1)
+    if '--rollback' in sys.argv:
+        sys.exit(0 if rollback(db) else 1)
+    if not migrate(db):
+        sys.exit(1)
+    sys.exit(0 if verify(db) else 1)

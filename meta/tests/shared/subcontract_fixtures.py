@@ -3,7 +3,7 @@
 
 口径:
   ① 结构用真实 DDL 子集（`schema_subset` 取自 generated_schema.sql），
-     `inventory_transaction_types` 来自 v201 迁移常量 + v397 新类型。
+     `inventory_transaction_types` 来自 v201 迁移常量 + v397/v402 新类型。
   ② 种子 DML 集中在本模块：测试正文禁止出现 INSERT/UPDATE/DELETE 原始 SQL。
   ③ 默认场景：本厂仓 101 持有组件 100 件；供应商现场 102 为 supplier_site。
 """
@@ -14,6 +14,8 @@ from meta.migrations.v201__inventory_foundation import (
     TABLES as V201_TABLES, TRANSACTION_TYPES as BASE_TYPES)
 from meta.migrations.v397__subcontract_transaction_types import (
     TRANSACTION_TYPES as SUBCONTRACT_TYPES)
+from meta.migrations.v402__subcontract_custody_adjustment_types import (
+    TRANSACTION_TYPES as CUSTODY_ADJUST_TYPES)
 from meta.tests.shared.mocks import MemDataSource
 from meta.tests.shared.schema_subset import create_tables
 
@@ -67,7 +69,7 @@ def _insert(conn, table, **values):
 def _create_transaction_types(conn):
     ddl = dict(V201_TABLES)['inventory_transaction_types']
     conn.execute(ddl)
-    for row in BASE_TYPES + SUBCONTRACT_TYPES:
+    for row in BASE_TYPES + SUBCONTRACT_TYPES + CUSTODY_ADJUST_TYPES:
         _insert(conn, 'inventory_transaction_types',
                 code=row[0], name=row[1], category=row[2], direction=row[3],
                 affects_on_hand=row[4], sort_order=row[5], description=row[6])
@@ -75,7 +77,8 @@ def _create_transaction_types(conn):
 
 def _seed_master(conn, subcontract_fee, supplier_location_type='supplier_site',
                  seed_po_line=True, inspection_required_items=(),
-                 component_qty_required=20, snapshot_source=False):
+                 component_qty_required=20, snapshot_source=False,
+                 component_issue_unit_cost=None):
     required = set(inspection_required_items or ())
     _insert(conn, 'orgs', id=ORG_ID, code='ORG1', name='工厂',
             status='active', default_inventory_location_id=PLANT_LOCATION_ID,
@@ -130,11 +133,14 @@ def _seed_master(conn, subcontract_fee, supplier_location_type='supplier_site',
         operation_kwargs.update(is_outside_processing=1,
                                 planned_subcontractor_party_id=SUPPLIER_ID)
     _insert(conn, 'work_order_operations', id=OPERATION_ID, **operation_kwargs)
-    _insert(conn, 'work_order_components', id=COMPONENT_ID,
-            work_order_id=WORK_ORDER_ID, component_item_id=COMPONENT_ITEM_ID,
-            qty_per=2, qty_required=component_qty_required, qty_issued=0,
-            qty_returned=0,
-            qty_consumed=0, operation_seq=10, optional_flag=0, tenant_id=1)
+    component_values = dict(
+        id=COMPONENT_ID, work_order_id=WORK_ORDER_ID,
+        component_item_id=COMPONENT_ITEM_ID, qty_per=2,
+        qty_required=component_qty_required, qty_issued=0, qty_returned=0,
+        qty_consumed=0, operation_seq=10, optional_flag=0, tenant_id=1)
+    if component_issue_unit_cost is not None:
+        component_values['issue_unit_cost'] = component_issue_unit_cost
+    _insert(conn, 'work_order_components', **component_values)
     _insert(conn, 'purchase_orders', id=PO_ID, order_no='PO-1',
             order_date='2026-11-20', supplier_party_id=SUPPLIER_ID,
             org_id=ORG_ID, purchase_org_id=ORG_ID, currency_id=1,
@@ -201,7 +207,8 @@ def _seed_balance(conn, qty):
 def build(subcontract_fee='5', seed_stock=100.0, over_issue_tolerance_pct='0',
           supplier_location_type='supplier_site', seed_po_line=True,
           inspection_required_items=(), receipt_tolerance_pct=None,
-          component_qty_required=20, snapshot_source=False):
+          component_qty_required=20, snapshot_source=False,
+          component_issue_unit_cost=None):
     """返回 (conn, data_source)；调用方负责 conn.close()。"""
     conn = sqlite3.connect(':memory:', isolation_level=None)
     create_tables(conn, TABLES)
@@ -209,7 +216,8 @@ def build(subcontract_fee='5', seed_stock=100.0, over_issue_tolerance_pct='0',
     _seed_master(conn, subcontract_fee, supplier_location_type, seed_po_line,
                  inspection_required_items=inspection_required_items,
                  component_qty_required=component_qty_required,
-                 snapshot_source=snapshot_source)
+                 snapshot_source=snapshot_source,
+                 component_issue_unit_cost=component_issue_unit_cost)
     _seed_parameters(conn, over_issue_tolerance_pct, receipt_tolerance_pct)
     _seed_sequences(conn)
     conn.execute(

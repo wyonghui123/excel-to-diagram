@@ -52,11 +52,15 @@ TXN_SCRAP = 'SCRAP_AT_SUPPLIER'
 #: 结算保管段的镜像分录沿用标准移库类型（见模块头注 ①）
 TXN_TRANSFER_IN = 'RCV_TO'
 TXN_TRANSFER_OUT = 'ISSUE_TO_SHIP'
+#: 供应商处库存盘点调整（v402 播种，GAP-11）
+TXN_ADJUST_IN = 'CUSTODY_ADJUST_IN'
+TXN_ADJUST_OUT = 'CUSTODY_ADJUST_OUT'
 
 EVENT_ISSUE = 'subcontract_issue'
 EVENT_CONSUME = 'subcontract_consume'
 EVENT_SCRAP = 'subcontract_scrap'
 EVENT_RETURN = 'subcontract_return'
+EVENT_ADJUST = 'subcontract_adjust'
 
 _EPS = 1e-6
 
@@ -564,6 +568,162 @@ class SubcontractService:
         return {'lines': results, 'transactions': transactions}
 
     # ------------------------------------------------------------------
+    # 拒收退货（R-OS-26 / GAP-13）
+    # ------------------------------------------------------------------
+    def reject_return(self, delivery_line_id: Any, return_date: Any = None,
+                      remark: Optional[str] = None,
+                      created_by: Optional[str] = None) -> Dict[str, Any]:
+        """拒收退货过账：反向倒冲该收货行的耗用/报废子事务（R-OS-26）。
+
+        复用 `reversal_of_transaction_id`，不新增移动类型（§22.3）。
+        幂等：无未冲销子事务时直接返回既有红冲分录，不重复过账。
+        """
+        line = self._load('delivery_lines', delivery_line_id,
+                          'OS_RECEIPT_LINE_NOT_FOUND', '收货行')
+        disposition = str(line.get('rejection_disposition') or '')
+        if disposition != 'return_to_supplier':
+            raise SubcontractError(
+                'OS_REJECT_NOT_REVERSED',
+                '收货行处置不是「退回供应商」，不能做拒收退货过账',
+                {'delivery_line_id': delivery_line_id,
+                 'rejection_disposition': disposition or None})
+        pending = self._receipt_sub_transactions(delivery_line_id)
+        if pending:
+            result = self.reverse_transaction(
+                pending[0]['id'], transaction_date=return_date,
+                remark=remark, created_by=created_by)
+            reversed_ids = result.get('reversed') or []
+        else:
+            reversed_ids = self._reversal_transaction_ids(delivery_line_id)
+        self.ds.update('delivery_lines', delivery_line_id, {'status': 'returned'})
+        return {'delivery_line_id': delivery_line_id,
+                'reversed': reversed_ids, 'status': 'returned'}
+
+    # ------------------------------------------------------------------
+    # 供应商处库存调整（R-OS-25 / GAP-11）
+    # ------------------------------------------------------------------
+    def adjust_custody(self, operation_id: int,
+                       lines: List[Dict[str, Any]], reason: Optional[str],
+                       adjust_date: Any = None,
+                       remark: Optional[str] = None,
+                       created_by: Optional[str] = None) -> Dict[str, Any]:
+        """供应商处盘盈/盘亏调整（原因必填，单据复用 `inventory_issues`）。
+
+        每条明细：`component_id`、`qty`（>0）、`direction` ∈ {in, out}。
+        in = 盘盈（CUSTODY_ADJUST_IN），out = 盘亏（CUSTODY_ADJUST_OUT）。
+        """
+        if _blank(reason):
+            raise SubcontractError('OS_CUSTODY_ADJUST_INVALID',
+                                   '供应商处调整必须填写原因（R-OS-25）')
+        if not lines:
+            raise SubcontractError('OS_CUSTODY_ADJUST_INVALID',
+                                   '调整明细不能为空')
+        operation, work_order = self._operation(operation_id)
+        supplier_id = self._supplier(operation)
+        supplier_location = self._supplier_location(supplier_id)
+        org_id = _int(supplier_location.get('org_id'))
+        actual_date = _day(adjust_date)
+
+        prepared = []
+        for raw in lines:
+            component = self._load('work_order_components',
+                                   raw.get('component_id'),
+                                   'OS_COMPONENT_NOT_FOUND', '用料行')
+            if _int(component.get('work_order_id')) != _int(work_order.get('id')):
+                raise SubcontractError(
+                    'OS_COMPONENT_NOT_FOUND', '用料行不属于该工单',
+                    {'component_id': component.get('id'),
+                     'work_order_id': work_order.get('id')})
+            direction = str(raw.get('direction') or '').lower()
+            if direction not in ('in', 'out'):
+                raise SubcontractError(
+                    'OS_CUSTODY_ADJUST_INVALID',
+                    '调整方向必须是 in（盘盈）或 out（盘亏）',
+                    {'component_id': component.get('id'),
+                     'direction': raw.get('direction')})
+            quantity = _qty(raw.get('qty'))
+            if quantity <= 0:
+                raise SubcontractError(
+                    'OS_CUSTODY_ADJUST_INVALID', '调整数量必须大于 0',
+                    {'component_id': component.get('id'), 'qty': quantity})
+            if direction == 'out':
+                balance = self._custody_balance(
+                    supplier_location['id'],
+                    component.get('component_item_id'),
+                    raw.get('batch_id'), supplier_id)
+                if quantity - balance > _EPS:
+                    raise SubcontractError(
+                        'OS_CUSTODY_NEGATIVE', '供应商处余额不足（R-OS-08）',
+                        {'component_id': component.get('id'),
+                         'qty': quantity, 'balance': balance})
+            prepared.append((component, quantity, direction, raw))
+
+        head_remark = reason if _blank(remark) else '%s / %s' % (reason, remark)
+        issue_no = self._allocate_no('inventory_issue', 'SCA',
+                                     'inventory_issues', 'issue_no', actual_date)
+        result_lines: List[Dict[str, Any]] = []
+        transactions: List[Dict[str, Any]] = []
+        with self.ds.transaction():
+            issue_id = self.ds.insert('inventory_issues', {
+                'issue_no': issue_no,
+                'issue_date': actual_date,
+                'org_id': org_id,
+                'location_id': supplier_location['id'],
+                'issue_type': 'subcontract_issue',
+                'source_doc_type': 'work_order_operation',
+                'source_doc_id': operation_id,
+                'status': 'issued',
+                'remark': head_remark,
+                'created_by': created_by,
+            })
+            for index, (component, quantity, direction, raw) in \
+                    enumerate(prepared, 1):
+                inbound = direction == 'in'
+                issue_line_id = self.ds.insert('inventory_issue_lines', {
+                    'inventory_issue_id': issue_id,
+                    'line_no': index * 10,
+                    'item_id': component.get('component_item_id'),
+                    'uom_id': self._item_uom(component.get('component_item_id')),
+                    'qty': quantity,
+                    'issued_qty': quantity,
+                    'from_location_id': None if inbound
+                    else supplier_location['id'],
+                    'to_location_id': supplier_location['id'] if inbound else None,
+                    'work_order_operation_id': operation_id,
+                    'batch_id': raw.get('batch_id'),
+                    'line_status': 'issued',
+                })
+                posted = self._post([{
+                    'transaction_type': TXN_ADJUST_IN if inbound
+                    else TXN_ADJUST_OUT,
+                    'org_id': org_id,
+                    'location_id': supplier_location['id'],
+                    'item_id': component.get('component_item_id'),
+                    'qty': quantity,
+                    'batch_id': raw.get('batch_id'),
+                    'stock_status': raw.get('stock_status') or 'unrestricted',
+                    'stock_segment_type': SEGMENT_SUPPLIER_CUSTODY,
+                    'custodian_party_id': supplier_id,
+                    'source_line_id': issue_line_id,
+                    'remark': head_remark,
+                }], {
+                    'source_doc_type': 'inventory_issue',
+                    'source_doc_id': issue_id,
+                    'source_event_key': '%s:%s:%s'
+                    % (EVENT_ADJUST, issue_id, issue_line_id),
+                    'transaction_date': actual_date,
+                    'remark': head_remark,
+                    'created_by': created_by,
+                })
+                transactions.extend(posted.get('transactions') or [])
+                result_lines.append({'issue_line_id': issue_line_id,
+                                     'component_id': component['id'],
+                                     'qty': quantity,
+                                     'direction': direction})
+        return {'issue_id': issue_id, 'issue_no': issue_no,
+                'lines': result_lines, 'transactions': transactions}
+
+    # ------------------------------------------------------------------
     # 冲销（§17.7：按分组级联，收货类按事件键前缀）
     # ------------------------------------------------------------------
     def reverse_transaction(self, transaction_id: int,
@@ -1032,6 +1192,20 @@ class SubcontractService:
         if str(delivery.get('doc_type') or '') != 'subcontract_receipt':
             raise SubcontractError('OS_RECEIPT_NOT_FOUND', '不是委外收货行',
                                    {'delivery_line_id': delivery_line_id})
+        # R-OS-26：退回供应商的拒收行必须先完成倒冲，否则不得结算；倒冲后不可结算。
+        if str(line.get('rejection_disposition') or '') == 'return_to_supplier':
+            pending = self._receipt_sub_transactions(delivery_line_id)
+            if pending:
+                raise SubcontractError(
+                    'OS_REJECT_NOT_REVERSED',
+                    '拒收行退货未倒冲原耗用/报废分录，禁止结算（R-OS-26）',
+                    {'delivery_line_id': delivery_line_id,
+                     'transaction_ids': [tx['id'] for tx in pending]})
+            return {'delivery_line_id': delivery_line_id, 'settleable': False,
+                    'qty': 0.0,
+                    'defect_type': str(line.get('defect_type') or 'good'),
+                    'disposition': 'return', 'unit_price': None,
+                    'amount': 0.0}
         inspections = self.ds.query(
             'SELECT id, status, disposition FROM inspections '
             "WHERE source_doc_type = 'receipt' AND source_line_id = ? "
@@ -1078,6 +1252,152 @@ class SubcontractService:
                 if unit_price is not None else None,
                 'price_trace': resolved}
 
+    # ------------------------------------------------------------------
+    # 超耗扣款（R-OS-16 / §9 / GAP-14）
+    # ------------------------------------------------------------------
+    def resolve_over_issue(self, operation_id: Any) -> Dict[str, Any]:
+        """按工序用料行计算超耗（实发 − 理论耗用 − 报废 − 已退料）。
+
+        R-OS-16：
+          · 补料（`over_issue_task_id` 非空）数量计入发料上限、不参与超耗扣款；
+          · 超耗金额按材料成本（`issue_unit_cost`）计，方向为负。
+        本方法只产出数据，不写库；落负向发票行见
+        `create_over_issue_deduction_lines`。
+        """
+        operation, work_order = self._operation(operation_id)
+        po_line = self.ds.query(
+            'SELECT id FROM purchase_order_lines '
+            'WHERE work_order_operation_id = ? '
+            "AND subcontract_scope = 'operation' "
+            'ORDER BY id DESC LIMIT 1', [operation_id])
+        order_line_id = po_line[0]['id'] if po_line else None
+        lines: List[Dict[str, Any]] = []
+        total = 0.0
+        for component in self._receipt_components(work_order, operation, {}):
+            item_id = component.get('component_item_id')
+            if _blank(item_id):
+                continue
+            if not _blank(component.get('over_issue_task_id')):
+                continue  # R-OS-16：补料数量不参与超耗扣款
+            issued = self._net_issued_qty(operation_id, item_id)
+            consumed = self._operation_custody_qty(
+                operation_id, item_id, (TXN_CONSUME,))
+            # 报废已在 §8 作为独立材料损失另计，从超耗基数剔除避免重复扣款
+            scrapped = self._operation_custody_qty(
+                operation_id, item_id, (TXN_SCRAP,))
+            returned = self._operation_custody_qty(
+                operation_id, item_id, (TXN_TRANSFER_OUT,))
+            over = round(issued - consumed - scrapped - returned, 6)
+            if over <= _EPS:
+                continue
+            cost = _qty(component.get('issue_unit_cost'))
+            amount = round(-over * cost, 6)
+            lines.append({
+                'component_id': component.get('id'),
+                'order_line_id': order_line_id,
+                'work_order_operation_id': operation_id,
+                'item_id': item_id,
+                'uom_id': component.get('uom_id'),
+                'description': component.get('component_name'),
+                'issued_qty': round(issued, 6),
+                'consumed_qty': round(consumed, 6),
+                'scrapped_qty': round(scrapped, 6),
+                'returned_qty': round(returned, 6),
+                'over_qty': over,
+                'unit_price': cost,
+                'qty': round(-over, 6),
+                'net_amount': amount,
+            })
+            total = round(total + amount, 6)
+        return {'operation_id': operation_id,
+                'work_order_id': work_order.get('id'),
+                'order_line_id': order_line_id,
+                'lines': lines,
+                'total_amount': total}
+
+    def create_over_issue_deduction_lines(self, invoice_id: Any,
+                                          operation_id: Any,
+                                          created_by: Optional[str] = None
+                                          ) -> Dict[str, Any]:
+        """把超耗以负向发票行写入草稿 `vendor_invoice_lines`（§9）。
+
+        扣款行复用 `VI_LINE_DISCOUNT`（费用行不参与量价匹配），`order_line_id`
+        锚定委外 PO 行，供 `work_order_cost` 归集为负向支出。
+        """
+        from meta.services.vendor_invoice_amount_service import (
+            VendorInvoiceAmountService,
+        )
+        invoice = self._load('vendor_invoices', invoice_id,
+                             'OS_INVOICE_NOT_FOUND', '采购发票')
+        if str(invoice.get('status') or '') != 'draft':
+            raise SubcontractError(
+                'OS_INVOICE_NOT_DRAFT', '仅草稿发票可追加超耗扣款行',
+                {'invoice_id': invoice_id, 'status': invoice.get('status')})
+        result = self.resolve_over_issue(operation_id)
+        if not result['lines']:
+            return {'invoice_id': invoice_id, 'line_ids': [],
+                    'total_amount': 0.0}
+        line_type = self.ds.query(
+            "SELECT id FROM type_definitions WHERE code = 'VI_LINE_DISCOUNT' "
+            'ORDER BY id LIMIT 1')
+        if not line_type:
+            raise SubcontractError(
+                'OS_LINE_TYPE_MISSING', '未配置采购发票扣款行类型（VI_LINE_DISCOUNT）')
+        rows = self.ds.query(
+            'SELECT COALESCE(MAX(line_no), 0) AS line_no '
+            'FROM vendor_invoice_lines WHERE invoice_id = ?', [invoice_id])
+        next_no = _int(rows[0].get('line_no')) if rows else 0
+        line_ids: List[int] = []
+        amount_service = VendorInvoiceAmountService(self.ds)
+        for line in result['lines']:
+            next_no += 1
+            line_id = self.ds.insert('vendor_invoice_lines', {
+                'invoice_id': invoice_id,
+                'line_no': next_no,
+                'line_type_id': line_type[0]['id'],
+                'order_line_id': line.get('order_line_id'),
+                'item_id': line.get('item_id'),
+                'uom_id': line.get('uom_id'),
+                'description': line.get('description'),
+                'qty': line.get('qty'),
+                'unit_price': line.get('unit_price'),
+                'net_amount': line.get('net_amount'),
+                'price_source': 'manual',
+                'price_trace': json.dumps(
+                    {'source': 'over_issue_deduction',
+                     'operation_id': operation_id},
+                    ensure_ascii=False),
+                'match_status': 'matched',
+                'created_by': created_by,
+            })
+            line_ids.append(line_id)
+            # 税额 / 价税合计按行重算，再汇总抬头（负数方向保持不变）
+            amount_service.recompute_line(line_id)
+        amount_service.recompute_order(invoice_id)
+        return {'invoice_id': invoice_id, 'line_ids': line_ids,
+                'total_amount': result['total_amount']}
+
+    def _operation_custody_qty(self, operation_id: Any, item_id: Any,
+                               type_codes: Iterable[str]) -> float:
+        """工序级供应商保管段出库净额（耗用 / 退料 / 报废）。"""
+        codes = list(type_codes)
+        marks = ','.join('?' * len(codes))
+        sql = (
+            'SELECT COALESCE(SUM(CASE WHEN t.direction = ? THEN t.qty '
+            'ELSE -t.qty END), 0) AS qty '
+            'FROM inventory_transactions t '
+            'LEFT JOIN inventory_transactions o '
+            'ON o.id = t.reversal_of_transaction_id '
+            'JOIN inventory_transaction_types ty '
+            'ON ty.id = COALESCE(o.transaction_type_id, t.transaction_type_id) '
+            "WHERE t.source_doc_type = 'work_order_operation' "
+            'AND t.source_doc_id = ? AND t.item_id = ? '
+            'AND t.stock_segment_type = ? '
+            'AND ty.code IN (%s)' % marks)
+        params = ['out', operation_id, item_id,
+                  SEGMENT_SUPPLIER_CUSTODY] + codes
+        rows = self.ds.query(sql, params)
+        return _qty(rows[0].get('qty')) if rows else 0.0
 
     def _receipt_components(self, work_order: Dict[str, Any],
                             operation: Dict[str, Any],
@@ -1311,6 +1631,37 @@ class SubcontractService:
     # ------------------------------------------------------------------
     # 冲销辅助
     # ------------------------------------------------------------------
+    def _receipt_sub_transactions(self, delivery_line_id: Any
+                                  ) -> List[Dict[str, Any]]:
+        """该收货行未倒冲的耗用/报废子事务（R-OS-26 倒冲对象）。"""
+        return self.ds.query(
+            'SELECT * FROM inventory_transactions '
+            'WHERE source_event_key IN (?, ?) '
+            'AND (reversal_of_transaction_id IS NULL '
+            'OR reversal_of_transaction_id = 0) '
+            'AND id NOT IN (SELECT reversal_of_transaction_id '
+            'FROM inventory_transactions '
+            'WHERE reversal_of_transaction_id IS NOT NULL) ORDER BY id',
+            ['%s:%s' % (EVENT_CONSUME, delivery_line_id),
+             '%s:%s' % (EVENT_SCRAP, delivery_line_id)])
+
+    def _reversal_transaction_ids(self, delivery_line_id: Any) -> List[int]:
+        """该收货行已有的红冲分录 id（幂等返回用）。"""
+        originals = self.ds.query(
+            'SELECT id FROM inventory_transactions '
+            'WHERE source_event_key IN (?, ?) ORDER BY id',
+            ['%s:%s' % (EVENT_CONSUME, delivery_line_id),
+             '%s:%s' % (EVENT_SCRAP, delivery_line_id)])
+        ids = [row['id'] for row in originals]
+        if not ids:
+            return []
+        placeholders = ','.join('?' * len(ids))
+        rows = self.ds.query(
+            'SELECT id FROM inventory_transactions '
+            'WHERE reversal_of_transaction_id IN (%s) ORDER BY id' % placeholders,
+            ids)
+        return [row['id'] for row in rows]
+
     def _reversal_targets(self, original: Dict[str, Any]) -> List[Dict[str, Any]]:
         keys: List[str] = []
         group = original.get('transfer_group_id')
