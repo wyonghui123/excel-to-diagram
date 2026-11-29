@@ -1,0 +1,92 @@
+# -*- coding: utf-8 -*-
+"""供应商待开票台账 API 测试（权限 / 参数 / 响应契约）。"""
+
+import os
+
+import pytest
+
+from meta.api import supplier_uninvoiced_api as api_module
+from meta.tests.factories._vendor_invoice_helpers import (
+    ORG_ID,
+    SCHEDULE_ID,
+    SUPPLIER_ACCOUNT_ID,
+    make_env,
+    seed_purchase_order,
+    seed_vendor_account,
+)
+
+# 夹具需回填计划日期（临时 SQLite，与 test_supplier_uninvoiced_view.py 同口径）
+os.environ.setdefault('ALLOW_RAW_SQL', '1')
+
+pytestmark = pytest.mark.integration
+
+LIST_URL = '/api/supplier_uninvoiced/list'
+DRIFT_URL = '/api/supplier_uninvoiced/mode-drift'
+COMMON_ARGS = ('?org_id={0}&supplier_account_id={1}'
+               '&date_from=2026-11-01&date_to=2026-11-30').format(
+                   ORG_ID, SUPPLIER_ACCOUNT_ID)
+
+
+@pytest.fixture
+def ledger_ds(tmp_path):
+    ds = make_env(tmp_path)
+    seed_vendor_account(ds)
+    seed_purchase_order(ds, promised_qty=10.0, unit_price=10.0)
+    ds.execute('UPDATE purchase_order_schedules SET promised_date = ? '
+               'WHERE id = ?', ['2026-11-10', SCHEDULE_ID])
+    ds.commit()
+    api_module.init_service(ds)
+    yield ds
+    api_module._service = None
+
+
+def test_list_requires_permission(api_client, regular_user_headers, ledger_ds):
+    resp = api_client.get(LIST_URL + COMMON_ARGS,
+                          headers=regular_user_headers)
+    assert resp.status_code == 403
+    assert resp.get_json()['error_code'] == 'forbidden'
+
+
+def test_list_returns_items_totals_and_mode_summary(api_client, admin_headers,
+                                                   ledger_ds):
+    resp = api_client.get(LIST_URL + COMMON_ARGS, headers=admin_headers)
+
+    assert resp.status_code == 200
+    body = resp.get_json()
+    assert body['success'] is True
+    data = body['data']
+    assert data['total'] == 1
+    assert data['page'] == 1
+    assert data['page_size'] == 50
+    row = data['items'][0]
+    assert row['basis'] == 'po'
+    assert row['bucket'] == 'ordered_unreceived'
+    assert row['open_qty'] == pytest.approx(10.0)
+    assert row['is_active_basis'] is True
+    assert data['totals'][0]['bucket'] == 'ordered_unreceived'
+    assert data['mode_summary'][0]['match_mode'] == 'po_based'
+
+
+def test_list_rejects_unknown_bucket(api_client, admin_headers, ledger_ds):
+    resp = api_client.get(LIST_URL + COMMON_ARGS + '&bucket=not_a_bucket',
+                          headers=admin_headers)
+
+    assert resp.status_code == 400
+    assert resp.get_json()['error_code'] == 'SUPPLIER_UNINVOICED_BUCKET_INVALID'
+
+
+def test_list_requires_supplier(api_client, admin_headers, ledger_ds):
+    resp = api_client.get(
+        '/api/supplier_uninvoiced/list?org_id={0}'
+        '&date_from=2026-11-01&date_to=2026-11-30'.format(ORG_ID),
+        headers=admin_headers)
+
+    assert resp.status_code == 400
+    assert resp.get_json()['error_code'] == 'SUPPLIER_UNINVOICED_SUPPLIER_REQUIRED'
+
+
+def test_mode_drift_returns_rows_key(api_client, admin_headers, ledger_ds):
+    resp = api_client.get(DRIFT_URL + COMMON_ARGS, headers=admin_headers)
+
+    assert resp.status_code == 200
+    assert resp.get_json()['data'] == {'rows': []}

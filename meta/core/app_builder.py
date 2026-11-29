@@ -602,6 +602,8 @@ class ApplicationBuilder:
         from meta.api.master_data_api import master_data_bp
         from meta.api.engineering_change_api import engineering_change_bp
         from meta.api.inventory_aging_api import inventory_aging_bp
+        # [待开票台账 M1 2026-11-29] 供应商待开票台账只读取数 + 模式漂移诊断。
+        from meta.api.supplier_uninvoiced_api import supplier_uninvoiced_bp
         from meta.api.rule_center_api import rule_center_bp, rule_trace_bp
         from meta.api.approval_policy_api import approval_policy_bp
         from meta.api.amount_trace_api import amount_trace_bp
@@ -702,6 +704,8 @@ class ApplicationBuilder:
         app.register_blueprint(engineering_change_bp)
         # [P8 2026-11-06] 库存库龄只读报表/明细（薄路由，不新增 View BO）。
         app.register_blueprint(inventory_aging_bp)
+        # [待开票台账 M1 2026-11-29] /api/supplier_uninvoiced/*（只读，视图为唯一算术真源）。
+        app.register_blueprint(supplier_uninvoiced_bp)
         # [单据流 Phase 3 2026-11-08] 通用服务 API（规则/上游/派生/追溯）。
         app.register_blueprint(doc_flow_bp)
         # [P0-1 2026-11-13] 三方集成凭证收口：密钥只留后端，前端走代理。

@@ -1,0 +1,28 @@
+/**
+ * 供应商待开票台账（只读派生视图）
+ *
+ * 后端: meta/api/supplier_uninvoiced_api.py
+ *   GET /api/supplier_uninvoiced/list
+ *   GET /api/supplier_uninvoiced/mode-drift
+ *
+ * 视图 v_supplier_uninvoiced_line 为唯一算术真源；前端不做任何余量/金额推导。
+ */
+import { apiRoot } from '@/utils/httpClient'
+
+const BASE = '/api/supplier_uninvoiced'
+
+/**
+ * @param {object} params
+ *   org_id(必填) | supplier_account_id | supplier_party_id | date_from | date_to(必填)
+ *   basis[] | bucket[] | item_id | min_open_qty | max_open_qty | keyword
+ *   page | page_size | include_inactive
+ * @returns {Promise<{success:boolean, data?:{items:Array,total:number,page:number,page_size:number,totals:Array,mode_summary:Array}, message?:string}>}
+ */
+export function listSupplierUninvoicedLines(params = {}) {
+  return apiRoot.get(`${BASE}/list`, { params })
+}
+
+/** 匹配模式漂移探查（同一行同时被 billing / ap_match 消耗） */
+export function fetchSupplierUninvoicedModeDrift(params = {}) {
+  return apiRoot.get(`${BASE}/mode-drift`, { params })
+}

@@ -43,6 +43,8 @@ MIGRATION_OWNED_MENUS = (
     'transfer-shipment-management',
     'engineering-change',
     'inventory-aging-report',
+    # [v407 2026-11-29] 供应商待开票台账（custom_page，权限码 supplier_uninvoiced:read）
+    'supplier-uninvoiced-ledger',
 )
 
 

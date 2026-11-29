@@ -1,7 +1,7 @@
 # 待开票台账（Supplier Uninvoiced Ledger）实施方案 v2 — 单一事实审视版
 
 - 日期：2026-11-29
-- 状态：M0 已实现（commit `f8c639fd`，2026-11-29）；M1–M5 待做
+- 状态：M0、M1 已实现（M0 `f8c639fd` / M1 见 §7.3，2026-11-29）；M2–M5 待做
 - 变更（v1 → v2）：
   1. 匹配模式下沉：新增 `vendor_accounts.invoice_match_mode`（供应商级默认），解析链收敛到唯一入口。
   2. 台账改「三桶」：暂估只认收货事实，订单口径只做催票提醒。
@@ -274,7 +274,7 @@ owner = `SupplierUninvoicedService.detect_mode_drift()`（唯一）。
 `SELECT ... FROM v_supplier_uninvoiced_line WHERE open_qty < -0.000001`（退役 v272 重复公式）| 同上 |
 | 3 | `v406__vendor_account_invoice_match_mode.py`：加 `invoice_match_mode` 列（可空）+ 注册枚举 `vendor_invoice_match_mode` | `PRAGMA table_info` 判断 |
 | 4 | `vendor_account.yaml` 字段 + `vendor_invoice` 服务解析链 | — |
-| 5 | 菜单 `supplier-uninvoiced-ledger`（`init_menu_permissions.py`）| 查库确认，不信脚本输出 |
+| 5 | 菜单 `supplier-uninvoiced-ledger`：`v407__supplier_uninvoiced_ledger_menu.py`（权限码 + custom_page 菜单 + admin 授权）+ 登记 `init_menu_permissions.py` 的 `MIGRATION_OWNED_MENUS` | 查库确认，不信脚本输出 |
 
 顺序要求：**1 必须先于服务上线**（D2 依赖视图）；3 必须先于 4（服务读列）。
 
@@ -306,6 +306,23 @@ owner = `SupplierUninvoicedService.detect_mode_drift()`（唯一）。
 | 验收 1 取证方式 | **如实标注**：未单独留存「改造前 `_open_qty` 基线快照」，本次以「既有 match / consignment / subcontract 测试在改造后全绿」作为回归等价证据（等价性来自回归，而非快照逐一比对）；如需严格快照比对，另开一项补做 |
 
 **已知留项（不影响 M0 验收）**：`vendor_invoice_match_service.py` 顶部 `POOL_AP_MATCH, POOL_BILLING` 导入在 `_open_qty` 改读视图后已无内部使用；`qty_invoiceable()` 全仓无调用方。两者记为可选清理，不在 M0 改动范围。
+
+### 7.3 实施记录（M1，2026-11-29）
+
+| 项 | 结果 |
+|---|---|
+| 取数服务 | `meta/services/supplier_uninvoiced_service.py`：SQL 只下推可下推条件（org / 供应商 / 日期 / basis / 金额 / 关键词），行级 `classify_bucket()` 后过滤 + 切片分页；`totals` 按 `(basis, bucket, currency_code)` 分组，**不提供跨组合计** |
+| 定制 API | `meta/api/supplier_uninvoiced_api.py`：`GET /api/supplier_uninvoiced/list`、`GET /api/supplier_uninvoiced/mode-drift`；`require_permission('supplier_uninvoiced:read')`；响应 `{items,total,page,page_size,totals,mode_summary}` |
+| 双注册 | `meta/core/app_builder.py` 与 `meta/server.py:create_app` **同址** `register_blueprint`（生产入口是显式注册，缺 server.py 会 404） |
+| 日期口径（补 V-10） | 过滤取 `date(COALESCE(posting_date, promised_date))`：B2 用收货日、B4 用消耗日、B1 用承诺日；**B3（发货行）两列皆空 ⇒ 带日期过滤时不出现**（M1 取舍，B3 语义待 M4 / V-2 复核）|
+| 激活口径 | 行不复制 specificity：无供应商锚点的行以哨兵 `0` 走 `_resolve_match_modes` 取组织默认；非激活 basis 行默认剔除，`include_inactive=1` 仅诊断可见（`is_active_basis` 标记）|
+| 菜单/权限 | `v407__supplier_uninvoiced_ledger_menu.py`：权限码 `supplier_uninvoiced:read` + custom_page 菜单 `supplier-uninvoiced-ledger`（`/purchase/supplier-uninvoiced-ledger`）+ admin 授权 + `menu_permissions` 同步；菜单为 migration-owned，已登记 `MIGRATION_OWNED_MENUS` |
+| 前端 | `src/services/supplierUninvoicedService.js`；`src/views/Purchase/SupplierUninvoicedLedger.vue`（三桶分区 + 组合合计 + 缺估价提示 + 负余量「不计提应付」+ 诊断开关）；静态路由登记 `src/router/modules/business.js` 与 `dynamicRoutes.js` 两个 Set（eslint 0 error）|
+| 新增测试 | 19 passed：服务 10（三桶/激活/过滤/分页/视图缺失/漂移）+ API 5（403/200/400×2/drift）+ v407 迁移 4（幂等/父菜单兜底/缺表不静默/回滚）|
+| 回归 | `test_report_view_config`、`test_menu_visibility_h2_h3`、`test_integration_metadata_consistency` 全部通过（覆盖菜单白名单与可见性）|
+| 既有失败（与本变更无关） | `meta/tests/service/test_inventory_aging.py` 的 v224 回填用例报 `no such column: custodian_party_id`：`meta/services/inventory_aging_service.py` 有**其他会话未提交改动**（KEY_COLUMNS 新增该列），而测试夹具 `meta/tests/inventory_test_doubles.py` 的 SCHEMA 未同步；不在 M1 改动范围 |
+
+**M1 遗留说明**：`V-5` 结论 —— 视图由 migration 创建，不注册 BO `view_definition`，取数服务直接读视图；`R-UNINV-09`（已开票未收货不计提应付）在页面组标题与「计提」列双标识。
 
 ---
 
@@ -353,11 +370,12 @@ owner = `SupplierUninvoicedService.detect_mode_drift()`（唯一）。
 | `OQ-8` | 业务是否接受「草稿不占可开票量」| M2 文案 |
 | `V-1` | `receipts.supplier_party_id → vendor_accounts.id` 的关联路径（经 `party_relations`）| B2/B3 供应商列 |
 | `V-2` | 委外实际校验语义（R-OS-17）| M4 |
-| `V-5` | BO 是否要求 `view_definition`（视图改由 migration 创建时）| M1 声明方式 |
+| `V-5` | ~~BO 是否要求 `view_definition`~~ **已决（M1）**：视图仅由 migration 创建，不注册 BO `view_definition`，取数服务直接读视图 | 已关闭 |
 | `V-6` | 改造前 `_open_qty` 基线快照的生成方式 | 验收 1 |
 | `V-7` | `shipment_based` 是否有买方入库事实（决定 `accrual_eligible`）| M5 / M4 |
 | `V-8` | GR/IR 清账科目映射 owner（`AP_ACCRUAL` 分录目前无科目字段）| M5 |
 | `V-9` | 取不到币种/汇率时的兜底（B4 寄售、无汇率表行）| M5 |
+| `V-10` | B1/B3 无 `posting_date` 时的日期口径（M1 取 `COALESCE(posting_date, promised_date)`，B3 两列皆空 ⇒ 区间查询不出现）| M4 复核 |
 
 ---
 

@@ -106,5 +106,12 @@ export default [
     name: 'handling-unit-seal',
     component: () => import('@/views/HandlingUnitSeal.vue'),
     meta: { title: '封箱作业', requiresAuth: true }
+  },
+  // [v407 2026-11-29] 供应商待开票台账（custom_page 静态路由，菜单由迁移登记）。
+  {
+    path: '/purchase/supplier-uninvoiced-ledger',
+    name: 'supplier-uninvoiced-ledger',
+    component: () => import('@/views/Purchase/SupplierUninvoicedLedger.vue'),
+    meta: { title: '供应商待开票台账', requiresAuth: true }
   }
 ]

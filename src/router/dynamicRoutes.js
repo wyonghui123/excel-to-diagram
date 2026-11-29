@@ -32,6 +32,8 @@ const STATIC_ROUTE_NAMES = new Set([
   'platform-ops-jobs',
   // 包装容器查询 / 封箱作业（custom_page，静态路由在 router/modules/business.js 注册）
   'handling-unit-docs', 'handling-unit-seal',
+  // 供应商待开票台账（custom_page，静态路由在 router/modules/business.js 注册）
+  'supplier-uninvoiced-ledger',
   // 消息中心 / 订阅设置（FR-10，静态路由在 router/modules/system.js 注册）
   'notifications', 'notification-settings'
 ])
@@ -47,6 +49,8 @@ const STATIC_ROUTE_PATHS = new Set([
   '/system/platform-ops-jobs',
   // 包装容器查询 / 封箱作业（custom_page）
   '/warehouse/handling-unit-docs', '/warehouse/handling-unit-seal',
+  // 供应商待开票台账（custom_page）
+  '/purchase/supplier-uninvoiced-ledger',
   // 消息中心 / 订阅设置（FR-10）
   '/notifications', '/settings/notifications',
 ])
