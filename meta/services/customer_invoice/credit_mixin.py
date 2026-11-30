@@ -12,6 +12,8 @@ from meta.services.customer_invoice.constants import (
     HEADER_TABLE,
     LINE_TABLE,
     SHIPMENT_LINE_TABLE,
+    STATUS_DRAFT,
+    STATUS_SUBMITTED,
     STATUS_POSTED,
     STATUS_CANCELLED,
     SOURCE_RETURN_SHIPMENT,
@@ -30,18 +32,6 @@ logger = logging.getLogger('meta.services.customer_invoice_service')
 
 class InvoiceCreditMixin:
     """红字配额/可开票数量与退货红字行。"""
-
-    def _invoiced_qty_for_order_line(self, order_line_id: Any) -> Decimal:
-        rows = self.ds.query(
-            'SELECT COALESCE(SUM(l.qty), 0) AS qty FROM %s l '
-            'JOIN %s h ON h.id = l.invoice_id '
-            'WHERE h.status = ? AND l.original_invoice_line_id IS NULL '
-            'AND l.qty > 0 AND COALESCE(l.order_line_id, '
-            '(SELECT sl.order_line_id FROM %s sl '
-            ' WHERE sl.id = l.shipment_line_id)) = ?'
-            % (LINE_TABLE, HEADER_TABLE, SHIPMENT_LINE_TABLE),
-            [STATUS_POSTED, order_line_id])
-        return _to_decimal(rows[0]['qty'] if rows else 0)
 
     def _returned_qty_for_order_line(self, order_line_id: Any) -> Decimal:
         rows = self.ds.query(
@@ -177,11 +167,17 @@ class InvoiceCreditMixin:
             'original_invoice_line_id': candidate['id'],
         }
 
-    def _invoiced_qty_for_order_line(self, so_line_id: Any) -> Decimal:
+    def _invoiced_qty_for_order_line(self, order_line_id: Any) -> Decimal:
+        """订单行已开票数量：口径含 draft/submitted（占用余量，防止超开）。
+
+        唯一实现（原 posted-only 版本为被覆盖的死代码，已删除）。posted-only
+        口径仅用于红字可冲销候选，见 `_load_creditable_invoice_lines`。
+        """
         rows = self.ds.query(
             'SELECT COALESCE(SUM(l.qty), 0) AS qty '
-            'FROM customer_invoice_lines l '
-            'JOIN customer_invoices h ON h.id = l.invoice_id '
+            'FROM %s l '
+            'JOIN %s h ON h.id = l.invoice_id '
             'WHERE l.order_line_id = ? '
-            "AND h.status IN ('draft', 'submitted', 'posted')", [so_line_id])
+            'AND h.status IN (?, ?, ?)' % (LINE_TABLE, HEADER_TABLE),
+            [order_line_id, STATUS_DRAFT, STATUS_SUBMITTED, STATUS_POSTED])
         return _to_decimal(rows[0].get('qty')) if rows else Decimal('0')

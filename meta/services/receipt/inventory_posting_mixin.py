@@ -10,6 +10,7 @@ from typing import (
     Optional,
 )
 
+from meta.core.qty_counter import QtyCounterError, increment
 from meta.services.receipt.constants import (
     COMPLETION_SOURCE_RECEIPT,
     COMPLETION_SOURCE_SHORT_CLOSE,
@@ -274,26 +275,27 @@ class ReceiptInventoryPostingMixin:
                                 rejected: Decimal, tol: Decimal,
                                 now: str) -> None:
         """标准单：条件 UPDATE 原子累加（R-RC-5）；`rowcount=0` 即拒绝。"""
-        cursor = self.ds.execute(
-            'UPDATE %s SET received_qty = COALESCE(received_qty, 0) + ?, '
-            'rejected_qty = COALESCE(rejected_qty, 0) + ?, updated_at = ? '
-            'WHERE id = ? '
-            "AND COALESCE(completion_source, '') <> '%s' "
-            'AND (promised_qty IS NULL '
-            '     OR COALESCE(received_qty, 0) + ? <= promised_qty * (1 + ?))'
-            % (_schedule_table(), COMPLETION_SOURCE_SHORT_CLOSE),
-            [float(net), float(rejected), now, schedule['id'],
-             float(net), float(tol)])
-        if not getattr(cursor, 'rowcount', 0):
+        try:
+            increment(
+                self.ds, table=_schedule_table(), row_id=schedule['id'],
+                column='received_qty', delta=net,
+                extra={'rejected_qty': rejected},
+                set_values={'updated_at': now},
+                limit_expr='promised_qty*(1+?)', tolerance=tol, decimals=6,
+                limit_nullable=True,
+                where="COALESCE(completion_source, '') <> ?",
+                where_params=[COMPLETION_SOURCE_SHORT_CLOSE],
+                rule='RC_OVER_RECEIPT')
+        except QtyCounterError:
             fresh = self._load_schedule(schedule['id']) or {}
             if fresh.get('completion_source') == COMPLETION_SOURCE_SHORT_CLOSE:
                 raise ReceiptError('计划行已短收结案，禁止再收货',
                                    field_name='schedule_id',
-                                   rule='RC_SCHEDULE_CLOSED')
+                                   rule='RC_SCHEDULE_CLOSED') from None
             raise ReceiptError(
                 '收货数量超过计划行承诺量（promised_qty=%s，容差 %s%%）'
                 % (schedule.get('promised_qty'), tol * 100),
-                field_name='qty_received', rule='RC_OVER_RECEIPT')
+                field_name='qty_received', rule='RC_OVER_RECEIPT') from None
 
         # R-RC-10：净收累计达标且原状态 pending 时才自动完成，并留存来源与前一状态
         if schedule.get('status') in SCHEDULE_PENDING_STATUSES:

@@ -93,3 +93,15 @@ def test_companion_column_written_in_same_statement():
         increment(ds, table=_TABLE, row_id=1, column='billed_qty', delta=7,
                   extra={'billed_amount': 70})
     assert _billed(ds, 'billed_amount') == pytest.approx(40)
+
+
+def test_nullable_limit_and_where_filter():
+    ds = _ds(promised_qty=None)
+    # 上限为 NULL → 不限制（对应 promised_qty IS NULL 分支）
+    assert increment(ds, table=_TABLE, row_id=1, column='billed_qty',
+                     delta=999, limit_expr='promised_qty*(1+?)',
+                     tolerance=0, limit_nullable=True) == pytest.approx(999)
+    # where 过滤未命中 → 冲突（模拟完成/短收结案后禁止写）
+    with pytest.raises(QtyCounterError):
+        increment(ds, table=_TABLE, row_id=1, column='billed_qty', delta=1,
+                  limit_expr='qty', where='qty = ?', where_params=[0])

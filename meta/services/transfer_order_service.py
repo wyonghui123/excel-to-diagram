@@ -25,6 +25,7 @@ from typing import Any, Dict, List, Optional
 from meta.core.doc_flow_reversal import release_target_edges
 from meta.core.line_items import LineItems
 from meta.core.meta_repository import MetaRepository
+from meta.core.qty_counter import QtyCounterError, increment
 from meta.core.rollup import sum_values
 from meta.core.service_guard_base import DomainGuardError
 from meta.core.tenant_sql_guard import apply_tenant_scope
@@ -498,19 +499,20 @@ class TransferOrderService:
                         field_name='line_id', rule='TO_LINE_NOT_OPEN')
                 # R-TO-7 唯一判定点：条件 UPDATE 原子累加，rowcount=0 即超发；
                 # 上限 = 计划量 × (1 + 超发容差)
-                limit = _num(line.get('qty')) * (Decimal('1') + ratio)
-                cursor = self.ds.execute(
-                    'UPDATE %s SET qty_shipped = COALESCE(qty_shipped, 0) + ?, '
-                    'updated_at = ? WHERE id = ? AND transfer_order_id = ? '
-                    'AND status = ? AND COALESCE(qty_shipped, 0) + ? <= ?'
-                    % LINE_TABLE,
-                    [float(qty), now, line_id, header['id'],
-                     LINE_STATUS_OPEN, float(qty), float(limit)])
-                if not _rowcount(cursor):
+                try:
+                    increment(
+                        self.ds, table=LINE_TABLE, row_id=line_id,
+                        column='qty_shipped', delta=qty,
+                        set_values={'updated_at': now},
+                        limit_expr='qty*(1+?)', tolerance=ratio, decimals=6,
+                        where='transfer_order_id = ? AND status = ?',
+                        where_params=[header['id'], LINE_STATUS_OPEN],
+                        rule='TO_SHIP_QTY_EXCEEDED')
+                except QtyCounterError:
                     raise TransferOrderError(
                         '调拨行 %s 发货量超过计划量（本次 %s，已发 %s）'
                         % (line_id, qty, line.get('qty_shipped') or 0),
-                        field_name='qty', rule='TO_SHIP_QTY_EXCEEDED')
+                        field_name='qty', rule='TO_SHIP_QTY_EXCEEDED') from None
 
             ship_date = self._first_ship_date(lines)
             carrier = self._first_text(lines, 'carrier_name')
@@ -928,19 +930,21 @@ class TransferOrderService:
                             field_name='qty_received', rule='TO_RECEIVE_REVERSE_EXCEEDED')
                 else:
                     # 条件 UPDATE 原子累加：不得超过已发货量 × (1 + 超收容差)
-                    limit = _num(line.get('qty_shipped')) * (
-                        Decimal('1') + ratio)
-                    cursor = self.ds.execute(
-                        'UPDATE %s SET qty_received = COALESCE(qty_received, 0) + ?, '
-                        'updated_at = ? WHERE id = ? AND transfer_order_id = ? '
-                        'AND COALESCE(qty_received, 0) + ? <= ?'
-                        % LINE_TABLE,
-                        [float(net), now, line_id, header['id'],
-                         float(net), float(limit)])
-                    if not _rowcount(cursor):
+                    try:
+                        increment(
+                            self.ds, table=LINE_TABLE, row_id=line_id,
+                            column='qty_received', delta=net,
+                            set_values={'updated_at': now},
+                            limit_expr='qty_shipped*(1+?)', tolerance=ratio,
+                            decimals=6,
+                            where='transfer_order_id = ?',
+                            where_params=[header['id']],
+                            rule='TO_RECEIVE_EXCEEDED')
+                    except QtyCounterError:
                         raise TransferOrderError(
                             '调拨行 %s 收货量超过已发货量' % line_id,
-                            field_name='qty_received', rule='TO_RECEIVE_EXCEEDED')
+                            field_name='qty_received',
+                            rule='TO_RECEIVE_EXCEEDED') from None
 
             fresh_lines = self.lines.load(header['id'], columns=_LINE_COLUMNS)
             all_received = self._all_received(fresh_lines)

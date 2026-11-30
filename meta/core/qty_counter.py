@@ -20,7 +20,8 @@ from typing import Any, Dict
 from meta.core.table_name_validator import validate_table_name
 
 _IDENT = re.compile(r'^[A-Za-z_][A-Za-z0-9_]*$')
-_LIMIT_EXPR = re.compile(r'^[A-Za-z0-9_()+*/. -]+$')
+_IDENT_TOKEN = re.compile(r'[A-Za-z_][A-Za-z0-9_]*')
+_LIMIT_EXPR = re.compile(r'^[A-Za-z0-9_()+*/.? -]+$')
 
 
 class QtyCounterError(ValueError):
@@ -50,7 +51,7 @@ def _assert_limit_expr(limit_expr: str) -> str:
         raise ValueError('非法 limit_expr: %r' % (limit_expr,))
     if '--' in limit_expr or '/*' in limit_expr or '*/' in limit_expr:
         raise ValueError('limit_expr 不允许注释符: %r' % (limit_expr,))
-    if not _IDENT.search(limit_expr):
+    if not _IDENT_TOKEN.search(limit_expr):
         raise ValueError('limit_expr 必须包含列名: %r' % (limit_expr,))
     if limit_expr.count('?') > 1:
         raise ValueError('limit_expr 至多一个占位符: %r' % (limit_expr,))
@@ -66,7 +67,9 @@ def _signed(value: Any) -> Decimal:
 def increment(ds, *, table: str, row_id: Any, column: str, delta: Any,
               limit_expr: str = 'qty', tolerance: Any = 0, decimals: int = 4,
               allow_negative: bool = True, rule: str = 'QTY_EXCEEDED',
-              extra: Dict[str, Any] = None) -> float:
+              extra: Dict[str, Any] = None, set_values: Dict[str, Any] = None,
+              where: str = None, where_params=(), limit_nullable: bool = False
+              ) -> float:
     """条件累加一列（可同时累加伴随列），返回累加后的新余额。
 
     Args:
@@ -82,6 +85,11 @@ def increment(ds, *, table: str, row_id: Any, column: str, delta: Any,
         allow_negative: 是否允许负增量；`False` 时负增量直接报错。
         rule: 错误码（供调用方映射业务错误时复用）。
         extra: 同一 UPDATE 内一起累加的伴随列 → 增量（方向与 `delta` 一致）。
+        set_values: 同一 UPDATE 内的字面量赋值（如 `updated_at`）。
+        where: 附加过滤条件（开发者常量，禁止外部拼接）；出现在 `id` 之后。
+        where_params: `where` 中的占位符参数。
+        limit_nullable: 上限表达式为 NULL 时视为不限制（原 SQL
+            `promised_qty IS NULL OR ...` 的等价语义）。
 
     Raises:
         ValueError: 表/列/表达式非法，或 `delta < 0` 且 `allow_negative=False`。
@@ -90,8 +98,12 @@ def increment(ds, *, table: str, row_id: Any, column: str, delta: Any,
     validate_table_name(table)
     _assert_ident(column, '列名')
     _assert_limit_expr(limit_expr)
-    for name in (extra or {}):
+    for name in list(extra or {}) + list(set_values or {}):
         _assert_ident(name, '伴随列名')
+    if where is not None:
+        if not isinstance(where, str) or ';' in where or '--' in where \
+                or '/*' in where or '*/' in where:
+            raise ValueError('非法 where 片段: %r' % (where,))
     if isinstance(decimals, bool) or not isinstance(decimals, int) or not 0 <= decimals <= 8:
         raise ValueError('非法 decimals: %r' % (decimals,))
 
@@ -112,21 +124,43 @@ def increment(ds, *, table: str, row_id: Any, column: str, delta: Any,
         set_parts.append('%s = ROUND(COALESCE(%s, 0) + ?, %d)'
                          % (name, name, decimals))
         params.append(float(_signed(value)))
+    for name, value in (set_values or {}).items():
+        set_parts.append('%s = ?' % name)
+        params.append(value)
 
     params.append(row_id)
+    if where:
+        params.extend(where_params or ())
+
     if signed_delta > 0:
-        where = ('ROUND(COALESCE(%s, 0) + ?, %d) <= ROUND((%s), %d)'
-                 % (column, decimals, limit_expr, decimals))
-        params.append(float(signed_delta))
-        if '?' in limit_expr:
-            params.append(float(_signed(tolerance)))
+        compare = ('ROUND(COALESCE(%s, 0) + ?, %d) <= ROUND((%s), %d)'
+                   % (column, decimals, limit_expr, decimals))
+        tol_param = float(_signed(tolerance))
+        has_tol = '?' in limit_expr
+        if limit_nullable:
+            condition = '((%s) IS NULL OR %s)' % (limit_expr, compare)
+            # SQL 文本顺序：IS NULL 处的 ?（容差） → 比较式增量 → 比较式容差
+            if has_tol:
+                params.append(tol_param)
+            params.append(float(signed_delta))
+            if has_tol:
+                params.append(tol_param)
+        else:
+            condition = compare
+            params.append(float(signed_delta))
+            if has_tol:
+                params.append(tol_param)
     else:
-        where = ('ROUND(COALESCE(%s, 0) + ?, %d) >= 0'
-                 % (column, decimals))
+        condition = ('ROUND(COALESCE(%s, 0) + ?, %d) >= 0'
+                     % (column, decimals))
         params.append(float(signed_delta))
 
-    cursor = ds.execute('UPDATE %s SET %s WHERE id = ? AND %s'
-                        % (table, ', '.join(set_parts), where), params)
+    where_sql = 'id = ?'
+    if where:
+        where_sql += ' AND ' + where
+    cursor = ds.execute('UPDATE %s SET %s WHERE %s AND %s'
+                        % (table, ', '.join(set_parts), where_sql, condition),
+                        params)
     if int(getattr(cursor, 'rowcount', 0) or 0) != 1:
         raise QtyCounterError('累计量条件更新未命中（超限或行不存在）',
                               rule=rule, table=table, row_id=row_id,
