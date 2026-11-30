@@ -1097,7 +1097,7 @@ def assert_unlocked(data, old, *, is_create=False, policies,
 
 - `resource_matching_service.py:178-280`、`:472-509`：班次→净工时→`×capacity_factor×units`
 - `employee_service.py:222-300`：复制同口径窗口字典（注释自陈「与 shift_windows_for_date 一致」）
-- `work_order_service.py:1621-1656`：第三套 9:00–18:00 业务分钟推进循环
+- `work_order_service.py:1621-1656`：第三套 9:00–17:00 业务分钟推进循环
 
 目标接口：
 
@@ -1323,6 +1323,7 @@ def transform(src: dict, mapping: dict, *, defaults=None, overrides=None,
 | 2026-11-30 | U-G2b 销售履约迁移 | `648dbea4` | 销售履约 35 / 状态写入边界 3 / style guard 6 全绿 | `check_drift` 改为 `scan(limit=None)` 全量扫描 + 同结构薄封装；INV-1 静态扫描期望收敛为仅 `transfer_order_service.py`；CI 期次不迁、不设全局状态映射（见 §20.5 两项决策） |
 | 2026-11-30 | U-G2c 过账段编排 | `f41d631d` | posting_stage 9；领料 25 / 调拨桥接 9 / 调拨 28 / 发运 34 / 调拨在途红冲 3 / 在途 26 / 发运单一事实 6 / 发运 DOC_FLOW 6 / 发运红冲 6 / style guard 6 全绿 | `StageResult` 三字段；事件键格式逐字保留（顺序键排除 `:in`）；收货不在途路径不改；`test_shipment_return_doc_flow` 的 reconcile 用例在 HEAD 即失败（v214 DDL 缺 `tenant_id`，见 §20.6 遗留） |
 | 2026-12-01 | U-H1 CAP-32 字段冻结 | `9f2db6f1`→`4e2950c4` | test_field_freeze 16；报价守卫 / 合同守卫 / 订单计划行守卫与计费口径 / CI 守卫 / 行来源 / 计划行 / 贷项全绿 | 新增 `field_freezes` 声明（与 `field_policies` 语义分离，理由见 §20.8）；`when` 增 `always`；R-SCH-15 有意不迁移；CI 反向单号用例为日期依赖历史问题 |
+| 2026-12-01 | U-H2 CAP-33 业务日历 | `212636e6`→`6f0fda95` | test_work_calendar 16；员工 17 / 工单 43 / 排班查询全绿；资源匹配 22/24（2 例既有 fixture 缺列） | 三套窗口算法收敛为 `Window` + `advance_business_minutes`；`windows_for_day` 留在域内 resolver（§18.7 约束 2）；错误码经 `WorkCalendarError.code` 映射不变 |
 
 ---
 
@@ -1491,6 +1492,19 @@ DoD：`test_field_freeze` 16 passed；报价守卫、合同守卫、订单计划
 
 已知遗留（非本单元）：`test_customer_invoice_guard.py::test_posted_to_reversed_delegates_reverse` 硬编码 `SRV-202611`，而红票取号按当天生成，今日为 `SRV-202612`，属日期依赖的历史用例。
 
+### 20.9 U-H2 CAP-33 业务日历（H 批）
+
+实施结果（`212636e6` / `bd8cfe60` / `6f0fda95`）：
+
+1. **内核**：新增 `meta/core/work_calendar.py`——`Window(start, end, break_minutes, capacity_factor)`、`window_from_shift(day, start_time, end_time, *, break_minutes, capacity_factor)`、`net_minutes(windows)`、`advance_business_minutes(start, minutes, windows_by_day)`。纯计算，不读 DB。
+2. **错误映射**：内核抛 `WorkCalendarError(message, code)`（`INVALID_TIME` / `INVALID_WINDOW` / `CALENDAR_LOOP`），各调用方映射为原错误码——员工 / 资源仍为 `ResourceMatchingError`，工单仍为 `ST_CALENDAR_LOOP`。
+3. **口径保持**：`end_time <= start_time` 视为跨天（等值按 24 小时）；`crosses_midnight` 由 `window.end.date() > window.start.date()` 判定，与原 `end_minutes <= start_minutes` 逐值等价；`effective_minutes = net × factor`。
+4. **`windows_for_day` 的实现位置**：**未**移入内核。两个域内 resolver（`employee_shift_windows` / `shift_windows_for_date` + 工单的 `windows_for_day` 闭包）继续作为唯一读取口——这是 §18.7 约束 2「优先级链（员工排班 > 资源日历 > 默认）保留在调用方」的直接结果；内核只接收窗口序列。
+5. **推进语义**：`break_minutes` 无具体时点，按「窗口末段扣除」处理（可用区间 `[start, end - break]`）；工单窗口 break=0，行为与改前逐分钟一致（周末掩码 + 日历例外日仍由 `_is_workday` 判定后以空窗口表达）。
+6. **测试**：`meta/tests/core/test_work_calendar.py`（16 例：时间解析、跨天、全天、零/负产能、午休扣除、多窗口同日、周末跳过、推进上限）。
+
+DoD：`test_work_calendar` 16 passed；`test_employee_service` 17 passed；`test_work_order_service` 43 passed；`test_labor_queries` 全绿。`test_resource_matching_service` 24 例中 22 通过，2 例（`test_employee_shift_overrides_resource_calendar` / `test_employee_without_shift_falls_back_to_resource_calendar`）因测试自建表 `employee_shift_assignments` 缺 `resource_group_id` 列而失败——SQL 与 fixture 均非本次改动，属既有 fixture 漂移。
+
 ---
 
 ## 21. 单一事实（SSOT）审视
@@ -1509,7 +1523,7 @@ DoD：`test_field_freeze` 16 passed；报价守卫、合同守卫、订单计划
 | 容差 | `control_parameter_defs` + 覆盖列 | CAP-30 `Bounds` | 代码中不得再出现容差常量（现有常量全部转调） |
 | 过账事实 | `inventory_transactions`（`source_event_key` 唯一） | 单据状态 = 派生 | `event_key` 是过账幂等键，与 CAP-16 请求幂等键**语义不同、不得混用** |
 | 字段冻结策略 | YAML `field_freezes`（变更感知冻结）/ `field_policies`（可编辑性） | 守卫经 `field_freeze` / `FieldPolicyEngine` 执行 | 守卫代码不得再维护字段清单 |
-| 工作日历 | 班次/日历主数据 | CAP-33 计算窗口 | 员工/资源/工单不得各存一份窗口字典 |
+| 工作日历 | 班次/日历主数据 | CAP-33 `core/work_calendar` 计算窗口 | 员工/资源/工单不得各存一份窗口字典 |
 | 合同消耗 | `v_doc_flow_consumed_qty` | 合同守卫读取 | 基类只读视图，不缓存余量 |
 | 派生任务 | `tasks` 表 | 键语义 = 业务事实 | 不得按「最新」与「非终态」两种口径各判一次 |
 | 父级状态（批次/资产） | 子行/检验结果 | `status_projection` 唯一写口 | 白名单只减不增 |
