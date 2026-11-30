@@ -5,7 +5,7 @@
   · 可开票量只读视图（经 `_open_qty_for`），本动作不重算；
   · 建单委派 `VendorInvoiceMatchService._insert_header/_insert_lines`；
   · 草稿不占可开票量（OQ-8）：生成后 open_qty 不变，落消耗边后才下降；
-  · 发货行锚点不在 `line_source_policy.invoice`，M2 明确不支持（V-7）。
+  · 发货行锚点自 M4 起支持（`shipment_based`，基数仍为计划量 V-11）。
 """
 
 import os
@@ -35,6 +35,7 @@ from meta.tests.factories._vendor_invoice_helpers import (
     PO_LINE_ID,
     RECEIPT_LINE_ID,
     SCHEDULE_ID,
+    SHIPMENT_LINE_ID,
     SUPPLIER_ACCOUNT_ID,
     SUPPLIER_PARTY_ID,
     insert_edge,
@@ -42,6 +43,7 @@ from meta.tests.factories._vendor_invoice_helpers import (
     seed_currency,
     seed_purchase_order,
     seed_receipt_line,
+    seed_shipment_line,
     seed_tax_rate,
     seed_type_definitions,
     seed_vendor_account,
@@ -250,17 +252,43 @@ def test_price_required_when_anchor_has_no_valuation_price(tmp_path):
     assert exc.value.code == ERR_PRICE_REQUIRED
 
 
-def test_shipment_anchor_unsupported_in_m2(tmp_path):
+def test_shipment_anchor_generates_shipment_based_draft(tmp_path):
+    ds = _make_env(tmp_path)
+    _seed_po(ds)
+    seed_shipment_line(ds, planned_date='2026-11-20',
+                       shipped_at='2026-11-22 10:00:00')
+
+    data = _generator(ds).generate(
+        source_object='shipment_line', source_line_id=SHIPMENT_LINE_ID,
+        dry_run=True)
+    assert data['open_qty'] == pytest.approx(6.0)
+    assert data['qty'] == pytest.approx(6.0)
+    assert data['unit_price'] == pytest.approx(10.0)
+    assert data['price_source'] == 'po'
+    assert data['header']['match_mode'] == 'shipment_based'
+    assert data['line']['shipment_line_id'] == SHIPMENT_LINE_ID
+
+    created = _generator(ds).generate(
+        source_object='shipment_line', source_line_id=SHIPMENT_LINE_ID)
+    header = ds.query('SELECT * FROM vendor_invoices WHERE id = ?',
+                      [created['invoice_id']])[0]
+    assert header['match_mode'] == 'shipment_based'
+    line = ds.query('SELECT * FROM vendor_invoice_lines WHERE invoice_id = ?',
+                    [created['invoice_id']])[0]
+    assert line['shipment_line_id'] == SHIPMENT_LINE_ID
+    assert line['receipt_line_id'] is None
+    assert line['order_line_id'] == PO_LINE_ID
+    assert float(line['qty']) == pytest.approx(6.0)
+    # 草稿不占可开票量（OQ-8）
+    assert _open_qty(ds, 'shipment_line', SHIPMENT_LINE_ID) == pytest.approx(6.0)
+
+
+def test_unknown_object_anchor_unsupported(tmp_path):
     ds = _make_env(tmp_path)
 
     with pytest.raises(SupplierUninvoicedInvoiceError) as exc:
-        _generator(ds).generate(
-            source_object='shipment_line', source_line_id=1)
-    assert exc.value.code == ERR_ANCHOR_UNSUPPORTED
-
-    with pytest.raises(SupplierUninvoicedInvoiceError) as exc2:
         _generator(ds).generate(source_object='unknown_object', source_line_id=1)
-    assert exc2.value.code == ERR_ANCHOR_UNSUPPORTED
+    assert exc.value.code == ERR_ANCHOR_UNSUPPORTED
 
 
 def test_unknown_anchor_is_not_invoiceable(tmp_path):
@@ -308,7 +336,7 @@ def test_handler_returns_envelope(tmp_path, monkeypatch):
     assert ok['data']['dry_run'] is True
 
     bad = actions.supplier_uninvoiced_generate_invoice_handler({
-        'source_object': 'shipment_line',
+        'source_object': 'unknown_object',
         'source_line_id': 1,
     })
     assert bad['success'] is False

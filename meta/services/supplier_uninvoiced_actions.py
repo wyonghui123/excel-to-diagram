@@ -9,7 +9,7 @@
   · 建单委派既有创建路径（`_insert_header` / `_insert_lines`），本模块不写 INSERT；
   · 只生成草稿、不写回源单：草稿不占可开票量（OQ-8），过账并匹配后才扣减；
   · 锚点落列按 `vendor_invoice.yaml` 的 `line_source_policy.invoice`
-    （订单计划行 / 收货行 / 寄售消耗结算行）；发货行锚点待 V-7 复核后单列。
+    （订单计划行 / 收货行 / 发货行 / 寄售消耗结算行）。
 
 动作：`supplier_uninvoiced.generate_invoice`
 入参：source_object、source_line_id、qty?、unit_price?、invoice_date?、
@@ -42,12 +42,13 @@ ACTION_ID = 'supplier_uninvoiced.generate_invoice'
 TYPE_SCOPE_BO = 'vendor_invoice'
 TYPE_INVOICE = 'VENDOR_INVOICE'
 
-#: `line_source_policy.invoice` 允许的锚点；发货行不在其中（V-7 待复核）
+#: `line_source_policy.invoice` 允许的锚点（B5 委外不在其中）
 SOURCE_SPECS = {
     spec.source_bo: spec for spec in ANCHOR_SPECS
     if spec.source_bo in (
         'purchase_order_schedule',
         'receipt_line',
+        'shipment_line',
         'consignment_settlement_line',
     )
 }

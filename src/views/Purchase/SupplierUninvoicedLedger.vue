@@ -406,10 +406,11 @@ const message = useMessage()
 const { call: callAction } = useBoAction()
 
 const INVOICE_ACTION_ID = 'supplier_uninvoiced.generate_invoice'
-// line_source_policy.invoice 当前只含订单计划 / 收货行 / 寄售结算行；发货行待 V-7
+// line_source_policy.invoice：订单计划 / 收货 / 发货 / 寄售结算行
 const INVOICE_SUPPORTED_SOURCES = [
   'purchase_order_schedule',
   'receipt_line',
+  'shipment_line',
   'consignment_settlement_line'
 ]
 
@@ -548,7 +549,7 @@ function canInvoice(row) {
 }
 
 function invoiceHint(row) {
-  if (row.source_object === 'shipment_line') return '发货行待 V-7'
+  if (row.source_object === 'shipment_line') return '按发运量开票（计划量）'
   return '—'
 }
 

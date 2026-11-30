@@ -1,11 +1,12 @@
 # 待开票台账（Supplier Uninvoiced Ledger）实施方案 v2 — 单一事实审视版
 
 - 日期：2026-11-29
-- 状态：M0、M1、M2、M2.5、M3 已实现（M0 `f8c639fd` / M1 见 §7.3 / M2 见 §7.4 / M2.5 见 §7.5 / M3 见 §7.6，2026-11-30）；M4 口径已细化（§13.7，待实现）；M5 待做
+- 状态：M0、M1、M2、M2.5、M3、M4 已实现（M0 `f8c639fd` / M1 见 §7.3 / M2 见 §7.4 / M2.5 见 §7.5 / M3 见 §7.6 / M4 见 §7.7，2026-11-30）；M5 待做
 - 变更（v2 → v2.1，2026-11-29）：新增 §12 头部产品对标与细化（P0 = M2.5 / P1 并入 M3 / P2 不排期），补 F14–F15 单一事实、验收 6–7、`OQ-9`/`OQ-10` 及建议默认值；不改任何已实现契约
 - 变更（v2.1 → v2.2，2026-11-29）：新增 §13 单一事实审视（修正 4 处重复 owner）、§14 元数据模型驱动审视（`as_of`/分桶/`dicts` 对齐 `inventory_aging` 先例，M3 先声明后迁移）；M2.5 定为零迁移
 - 变更（v2.2 → v2.3，2026-11-30）：PM 采纳 §12.4 全部建议默认值，`OQ-6` / `OQ-9` / `OQ-10` / `OQ-11` 关闭；M3 启动，按 §13.4 落地（2 处迁移，不新增容差 owner / 不建队列表 / 不新增状态）
 - 变更（v2.3 → v2.4，2026-11-30）：M4 口径细化（§13.7）——`V-2` B5 确定不纳入、`V-7` 不计提、`V-10` B3 改发货日、B3 开票动作打通；新增 `V-11`（B3 基数仍是计划量）；不改已实现契约
+- 变更（v2.4 → v2.5，2026-11-30）：M4 实施完成（§7.7）——视图迁移落地为 `v412`（v409 被占用顺延）、`SOURCE_SPECS` / `line_source_policy.invoice` 增 `shipment_line`、前端开票白名单放开；测试 16 passed + 回归 41 passed
 - 变更（v1 → v2）：
   1. 匹配模式下沉：新增 `vendor_accounts.invoice_match_mode`（供应商级默认），解析链收敛到唯一入口。
   2. 台账改「三桶」：暂估只认收货事实，订单口径只做催票提醒。
@@ -389,6 +390,20 @@ owner = `SupplierUninvoicedService.detect_mode_drift()`（唯一）。
 | 门禁 | `declaration_gate` exit 0；`schema_lint` LINT-1–7 全绿；`migration_registry --check` 仅其他会话对象未登记，`vendor_*` 无 FAIL |
 | 边界确认（§13.4） | 不新增容差 owner、不建例外队列表、不新增 `frozen` 状态、例外率归发票侧报表不进台账；台账 `open_qty` / `metrics` 契约不变 |
 
+### 7.7 实施记录（M4，2026-11-30，按 §13.7）
+
+| 项 | 结果 |
+|---|---|
+| 迁移（1 处，非新增表） | `meta/migrations/v412__supplier_uninvoiced_view_shipment_date.py`（由 v405 复制改造）：`LEDGER_DDL` 模板化，仅 B3 分支 `posting_date` 由 `NULL` 改为 `date(COALESCE(d.shipped_at, d.planned_date))`，其余列 / 分支 / 负余量视图 / `ORDER` 与 v405 一致；`migrate` 先 DROP 再重建，幂等；`verify()` 断言视图存在 + 必备列齐全 + `sqlite_master` DDL 含 `COALESCE(d.shipped_at, d.planned_date)` + B3 有日期时 `posting_date` 非空 + B3 `accrual_eligible<>0` 行数为 0；`rollback` 用 `LEGACY_LEDGER_DDL` 重建回 `NULL` 版本（不再重建 v272 负数视图，该视图读本视图，无需同步）。编号留痕：v409 预留 CAP-25 `period_close_status`、v410 已落 `activity_log`（其他会话）、v411 为 CAP-26 条件号 ⇒ 顺延 v412 |
+| 开票动作 | `meta/services/supplier_uninvoiced_actions.py` 的 `SOURCE_SPECS` 增 `shipment_line`；守卫由同一表驱动走既有 `_assert_shipment_status`（发运行+交货单需 `shipped/delivered`），不复用 `ANCHOR_SPECS` 的另一套口径 |
+| YAML | `meta/schemas/vendor_invoice.yaml` 的 `line_source_policy.invoice` 增 `shipment_line`；该键不进入生成 DDL，`sync_schema --generate` 仅时间戳差异（已还原 `generated_schema.sql`，不进提交） |
+| 前端 | `src/views/Purchase/SupplierUninvoicedLedger.vue`：`INVOICE_SUPPORTED_SOURCES` 增 `'shipment_line'`，`invoiceHint()` 发货行提示改为「按发运量开票（计划量）」 |
+| 测试夹具 | `meta/tests/factories/_vendor_invoice_helpers.py`：新增 `DELIVERY_ID` / `SHIPMENT_LINE_ID` 常量与 `seed_shipment_line()`（`deliveries` 桩表补 `planned_date` / `shipped_at` 两列）；`make_env` 的 `vendor_invoices` HEADER_DDL 镜像 v317 把 `match_mode` CHECK 放宽到含 `shipment_based`（生产库已由 v317 放宽，夹具此前停留在 v252 基线） |
+| 新增测试 | 16 passed：`meta/tests/migrations/test_supplier_uninvoiced_view_v412.py` 3（`shipped_at` 优先取日 / 空则回退 `planned_date` / 幂等+verify+rollback 后 `posting_date` 回 NULL）+ `meta/tests/service/test_supplier_uninvoiced_actions.py`（原 `test_shipment_anchor_unsupported_in_m2` 拆为「发货锚点生成 `shipment_based` 草稿」（dry_run 预填 + 实际建单挂 `shipment_line_id`、`receipt_line_id` 为空、草稿不占量 OQ-8）与「未知对象锚点仍 unsupported」；handler 反向用例改用 `unknown_object`） |
+| 回归 | `test_supplier_uninvoiced_service` / `test_supplier_uninvoiced_metrics` / `test_supplier_uninvoiced_api` / `test_vendor_invoice_match_gaps` 共 41 passed |
+| 门禁 | `declaration_gate` exit 0（0 错误 / 0 未登记消费者）；`schema_lint` LINT-1–7 全绿；`sync_schema --generate` 仅时间戳；`migration_registry --check` 仅其他会话对象未登记，`vendor_*` 无 FAIL |
+| 边界确认（§13.7） | B5 委外仍不纳入（`anchor_unsupported`）；B3 `accrual_eligible=0` 不变，不进 `accrual_open_amount`；B3 基数仍为 `shipment_lines.qty = planned_qty`（`V-11`，不新增 `shipped_qty`）；`promised_date` 保持 NULL，不引入第二套日期规则；不新增状态 / 动作 id / 权限码 / 容差 owner |
+
 ---
 
 ## 8. 测试与验收
@@ -698,7 +713,7 @@ owner = `SupplierUninvoicedService.detect_mode_drift()`（唯一）。
 
 **落地步骤（1 处迁移 + 1 处 YAML + 2 处服务）**
 
-1. 迁移 `meta/migrations/v409__supplier_uninvoiced_view_shipment_date.py`：`DROP VIEW IF EXISTS v_supplier_uninvoiced_line` 后重建，B3 分支仅把 `posting_date` 从 `NULL` 改为 `date(COALESCE(d.shipped_at, d.planned_date))`，其余列与 `ORDER` 保持 v405 原样。视图 SQL **在 v409 内完整复制**（不 import v405，避免老库重放顺序耦合）；`verify()` 断言 B3 `posting_date` 非空且 `accrual_eligible=0`；rollback 重建回 `NULL` 版本。
+1. 迁移 `meta/migrations/v412__supplier_uninvoiced_view_shipment_date.py`：`DROP VIEW IF EXISTS v_supplier_uninvoiced_line` 后重建，B3 分支仅把 `posting_date` 从 `NULL` 改为 `date(COALESCE(d.shipped_at, d.planned_date))`，其余列与 `ORDER` 保持 v405 原样。视图 SQL **在 v412 内完整复制**（不 import v405，避免老库重放顺序耦合）；`verify()` 断言 B3 `posting_date` 非空且 `accrual_eligible=0`；rollback 重建回 `NULL` 版本。（编号留痕：原定 `v409`，落实现时发现 v409 已被批次 F 的 CAP-25 `period_close_status` 预留、v410 已落 `activity_log`、v411 为 CAP-26 条件号，故顺延为 **v412**。）
 2. `supplier_uninvoiced_actions.py`：`SOURCE_SPECS` 增 `shipment_line`（`ANCHOR_SPECS` 已含该 spec）；状态守卫走既有 `_assert_shipment_status`，要求发运行与交货单均已 `shipped/delivered`。
 3. `vendor_invoice.yaml`：`line_source_policy.invoice` 增 `shipment_line`，否则内核插入行时按来源白名单拒绝。
 4. 前端：台账行「开票」按钮对 `source_object='shipment_line'` 放开；行提示由「发货行待 V-7」改为「按发运量开票（计划量口径）」。
@@ -736,7 +751,7 @@ owner = `SupplierUninvoicedService.detect_mode_drift()`（唯一）。
 - **M1｜`as_of` 解析归属**：不在 API 层 parse，交给服务唯一解析，否则出现两处日期校验。
 - **M2｜账龄分桶不建控制参数**：平台先例是「类常量 + 可选 edges 覆盖 + 归一化校验」；建参数会扩 `control_parameter_value` 维度（违反既有禁令），且需参数发布审计。
 - **M3｜枚举标签单一来源**：账龄标签由服务从 edges 派生并随 `dicts` 下发；页面现有 `BUCKET_LABELS` 一并改为读 `dicts.bucket`，消除前后端两份枚举。
-- **M4｜一处视图迁移**：B3 日期口径需 `v409` 重建视图（§13.7）；不注册 View BO、不新增权限码，仅 `vendor_invoice.yaml` 的 `line_source_policy.invoice` 增 `shipment_line` ⇒ 必须跑 `declaration_gate` + `sync_schema --check`。
+- **M4｜一处视图迁移**：B3 日期口径需 `v412` 重建视图（§13.7，编号由 v409 顺延）；不注册 View BO、不新增权限码，仅 `vendor_invoice.yaml` 的 `line_source_policy.invoice` 增 `shipment_line` ⇒ 必须跑 `declaration_gate` + `sync_schema --check`。
 - **M5｜M3 先声明后迁移**：YAML → `sync_schema --generate` → `--check` 绿 → 迁移 → `declaration_gate` → `message_catalog --check`；顺序颠倒会被 pre-commit 拦。
 - **M6｜M3 不改动作注册表**：放行校验写进既有 `override_match` 处理器内部，不新增 action id、不改 `bo_action_registrations`。
 

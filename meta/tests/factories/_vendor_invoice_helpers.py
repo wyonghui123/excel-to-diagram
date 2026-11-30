@@ -55,6 +55,8 @@ PO_LINE_ID = 7101
 SCHEDULE_ID = 7201
 RECEIPT_ID = 7301
 RECEIPT_LINE_ID = 7401
+DELIVERY_ID = 7501
+SHIPMENT_LINE_ID = 7601
 ITEM_ID = 5001
 UOM_ID = 1
 LINE_TYPE_ID = 31
@@ -309,6 +311,8 @@ SUPPORT_DDL = (
         delivery_no VARCHAR(30),
         order_id INTEGER,
         from_party_id INTEGER,
+        planned_date DATE,
+        shipped_at DATETIME,
         status VARCHAR(20) DEFAULT 'shipped'
     )
     """,
@@ -410,7 +414,10 @@ def make_env(tmp_path):
     """建一个带全部依赖表的临时库，返回已连接的 SQLiteAdapter。"""
     ds = SQLiteAdapter()
     ds.connect(path=str(tmp_path / 'vendor_invoice_match.db'))
-    ds.execute(HEADER_DDL)
+    # v317：生产库由迁移放宽 match_mode CHECK；夹具同步，否则 shipment_based 被拒
+    ds.execute(HEADER_DDL.replace(
+        "IN ('po_based', 'gr_based')",
+        "IN ('po_based', 'gr_based', 'shipment_based')"))
     if LINE_DDL_CURRENT == LINE_DDL:
         raise RuntimeError('v252 LINE_DDL 的 match_status CHECK 已变更，需同步本夹具')
     ds.execute(LINE_DDL_CURRENT)
@@ -740,6 +747,31 @@ def seed_receipt_line(ds, *, qty_received=10.0, qty_rejected=0.0,
         'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
         [receipt_line_id, receipt_id, schedule_id, order_line_id, ITEM_ID,
          uom_id, qty_received, qty_rejected, disposition, 'posted'],
+    )
+    ds.commit()
+
+
+def seed_shipment_line(ds, *, qty=6.0, delivery_id=DELIVERY_ID,
+                       shipment_line_id=SHIPMENT_LINE_ID,
+                       order_line_id=PO_LINE_ID, po_id=PO_ID,
+                       from_party_id=SUPPLIER_PARTY_ID,
+                       line_status='shipped', delivery_status='shipped',
+                       planned_date=None, shipped_at=None,
+                       item_id=ITEM_ID, uom_id=UOM_ID):
+    """直发发运行锚点（B3）：deliveries + shipment_lines 最小桩。"""
+    ds.execute(
+        'INSERT OR REPLACE INTO deliveries '
+        '(id, delivery_no, order_id, from_party_id, planned_date, shipped_at, '
+        ' status) VALUES (?, ?, ?, ?, ?, ?, ?)',
+        [delivery_id, 'DN-{0}'.format(delivery_id), po_id, from_party_id,
+         planned_date, shipped_at, delivery_status],
+    )
+    ds.execute(
+        'INSERT OR REPLACE INTO shipment_lines '
+        '(id, delivery_id, order_line_id, item_id, uom_id, qty, status) '
+        'VALUES (?, ?, ?, ?, ?, ?, ?)',
+        [shipment_line_id, delivery_id, order_line_id, item_id, uom_id, qty,
+         line_status],
     )
     ds.commit()
 
