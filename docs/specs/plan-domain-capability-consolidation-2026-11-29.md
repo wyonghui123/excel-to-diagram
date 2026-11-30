@@ -894,12 +894,17 @@ class QtyCounterError(ValueError):
                  requested=None, limit=None): ...
 
 def increment(ds, *, table, row_id, column, delta,
-              limit_expr='qty',            # 上限列或表达式（可为 'qty' / 'promised_qty*(1+0.05)'）
-              tolerance=0, decimals=4,
+              limit_expr='qty',            # 上限列或表达式（可为 'qty' / 'promised_qty*(1+?)'）
+              tolerance=0, decimals=4,     # limit_expr 中的 '?' 由 tolerance 绑定
               allow_negative=True,          # 红冲方向
-              rule='QTY_EXCEEDED') -> float:
+              rule='QTY_EXCEEDED',
+              extra=None) -> float:         # 同一 UPDATE 内一起累加的伴随列 {列: 增量}
     """单条 SQL 条件更新；返回新余额。rowcount != 1 → QtyCounterError。"""
 ```
+
+实施注记（U-G1a，`def727b3`）：CI 开票需同语句回写 `billed_qty` 与 `billed_amount`，
+因此 `increment` 增加 `extra` 参数；伴随列与主列同一条 UPDATE，超限时一并未命中。
+上限表达式用 `?` 占位（`'promised_qty*(1+?)'`），由 `tolerance` 绑定，不拼接字面量。
 
 硬约束：
 
@@ -1289,7 +1294,7 @@ def transform(src: dict, mapping: dict, *, defaults=None, overrides=None,
 
 | 日期 | 单元 | 提交 | 验证 | 差异/备注 |
 |---|---|---|---|---|
-| — | U-G1a~U-H7 | 待实施 | 待实施 | 本节按 §18.15 逐单元回填 |
+| 2026-11-30 | U-G1a CAP-28 内核 + CI | `def727b3` | test_qty_counter 6 passed；CI 主套 87 / debit_memo 11 / reversal_platform 8 全绿 | `increment` 增 `extra`（billed_amount 同语句回写）；错误码与消息逐字保持 |
 
 ---
 
@@ -1336,9 +1341,9 @@ def promise(ds, *, item_id, uom, date_from, date_to,
 
 改动：
 
-1. 新增 `meta/core/qty_counter.py`（约 70 行）：`QtyCounterError`、`increment`、`_assert_ident`（表/列表名白名单，复用 `table_name_validator`）
-2. `customer_invoice/billing_mixin.py::_apply_billed`：把内联 SQL 替换为 `increment(...)`，捕获 `QtyCounterError` 后**原样重抛** `InvalidInvoiceError(INVOICE_QTY_EXCEEDED)`，保证 API 错误结构不变
-3. 新增 `meta/tests/core/test_qty_counter.py`：内存 SQLite 建 `t(id, qty, billed_qty)`，覆盖 5 条（正常累加 / 超限 / 并发两次调用 / 负数红冲 / 非法表名）
+1. 新增 `meta/core/qty_counter.py`（约 160 行）：`QtyCounterError`、`increment`（含 `extra` 伴随列）、`_assert_ident` / `_assert_limit_expr`（表名复用 `table_name_validator`，列名与表达式走安全白名单）
+2. `customer_invoice/billing_mixin.py::_apply_billed`：把内联 SQL 替换为 `increment(...)`，捕获 `QtyCounterError` 后**原样重抛** `CustomerInvoiceError(INVOICE_QTY_EXCEEDED)`（原代码无 `InvalidInvoiceError`），保证消息与错误码不变
+3. 新增 `meta/tests/core/test_qty_counter.py`：内存 SQLite 建 `t_qty(...)`，覆盖 6 条（正常累加 / 超限 / 两次调用仅一次成功 / 负数红冲 / 非法表名 / 伴随列同语句回写）
 
 DoD：`test_qty_counter.py` 全绿；CI 开票 3 个原用例全绿；接口返回的错误码、消息、HTTP 状态逐字节对比一致。
 
