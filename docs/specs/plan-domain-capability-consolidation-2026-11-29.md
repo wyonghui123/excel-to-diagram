@@ -1299,7 +1299,7 @@ def transform(src: dict, mapping: dict, *, defaults=None, overrides=None,
 | U-G1c | CAP-30 容差内核 | `core/tolerance.py`、`core/receipt_tolerance.py`、`vendor_invoice_match_service.py`、`purchase_order_guard_service.py` | — |
 | U-G2a | CAP-29 采购履约迁移 | `core/derived_rollup.py`、`purchase_order_fulfillment_service.py`、`tests/core/test_derived_rollup.py` | — |
 | U-G2b | CAP-29 销售履约迁移（CI 期次经评估不迁，见 §20.5） | `sales_order_fulfillment_service.py`、`tests/service/test_sales_order_fulfillment_status.py` | U-G2a |
-| U-G2c | CAP-31 过账段编排 | `core/posting_stage.py`、`inventory_issue_service.py`、`transfer_order_service.py`、`shipment_service.py`、`receipt/inventory_posting_mixin.py` | — |
+| U-G2c | CAP-31 过账段编排 | `core/posting_stage.py`、`inventory_issue_service.py`、`transfer_order_service.py`、`shipment_service.py`、`tests/core/test_posting_stage.py` | — |
 | U-H1 | CAP-32 字段冻结 | `core/field_freeze.py`、4 个守卫/输入文件 | — |
 | U-H2 | CAP-33 业务日历 | `core/work_calendar.py`、`employee_service.py`、`resource_matching_service.py`、`work_order_service.py` | — |
 | U-H3 | CAP-34 合同守卫基类 | `core/contract_guard.py`、两合同守卫 | — |
@@ -1321,6 +1321,7 @@ def transform(src: dict, mapping: dict, *, defaults=None, overrides=None,
 | 2026-11-30 | U-G1c 容差内核 | `c1d2bf3e` | test_tolerance 10 passed；receipt 35 / VI 34 / VI gaps 全绿 / PO guard 全绿 | PO 计划超量无容差参数，以 `code=None` + `overrides=0` 接入求值器，校验语义不变；`_param_def/_param_basis/_param_direction` 因迁移后无引用一并删除 |
 | 2026-11-30 | U-G2a CAP-29 内核 + 采购履约 | `6a10ceb4` | test_derived_rollup 5 passed；PO 履约 9 / PO guard 37 / receipt 35 / style guard 6 全绿 | 行级聚合 SQL 与派生规则以钩子留在域内，内核只做编排；`recompute_all` 键名映射 `headers→orders`；二次重算 `lines_written/headers_written = 0`（状态/数值零变更） |
 | 2026-11-30 | U-G2b 销售履约迁移 | `648dbea4` | 销售履约 35 / 状态写入边界 3 / style guard 6 全绿 | `check_drift` 改为 `scan(limit=None)` 全量扫描 + 同结构薄封装；INV-1 静态扫描期望收敛为仅 `transfer_order_service.py`；CI 期次不迁、不设全局状态映射（见 §20.5 两项决策） |
+| 2026-11-30 | U-G2c 过账段编排 | `f41d631d` | posting_stage 9；领料 25 / 调拨桥接 9 / 调拨 28 / 发运 34 / 调拨在途红冲 3 / 在途 26 / 发运单一事实 6 / 发运 DOC_FLOW 6 / 发运红冲 6 / style guard 6 全绿 | `StageResult` 三字段；事件键格式逐字保留（顺序键排除 `:in`）；收货不在途路径不改；`test_shipment_return_doc_flow` 的 reconcile 用例在 HEAD 即失败（v214 DDL 缺 `tenant_id`，见 §20.6 遗留） |
 
 ---
 
@@ -1447,19 +1448,21 @@ DoD：销售履约 35 passed；`test_status_write_boundary.py` 3 passed；`test_
 
 ### 20.6 U-G2c CAP-31 过账段编排
 
-改动：
+实施结果（`f41d631d`）：
 
-1. 新增 `meta/core/posting_stage.py`：`next_event_key/post_stage/post_transit`
-2. `inventory_issue_service.py::issue` 先迁（单事务、无在途）
-3. `transfer_order_service.py::_post_ship_inventory/_post_transit_ship` 迁
-4. `shipment_service.py::_post_transit` 迁
-5. 新增 `test_posting_stage.py`：event_key 格式 golden、txn 映射、缺在途库位错误码、edge 失败 warn/fail
+1. `meta/core/posting_stage.py`：`StageResult(txns, skipped, event_key)`；`next_event_key(doc_type, doc_id, stage, sequential)`（顺序键沿用「同单据同阶段去重计数 + 1」，排除 `:in` 子键）；`post_stage(...)` 做「过账 → 按 `source_event_key` 回查 `line_id→txn_id`（`ORDER BY id`）→ 可选挂边」；`post_transit(...)` 拆 `out`/`in` 两键（`in_suffix` 可配 `:in` / `_in`），事务映射只取 `out` 侧
+2. 领料 `issue`：`doc_type='inventory_issue'`、固定键、`edge_target='item'`（边目标仍是物料）；`InventoryPostingService` / `_txn_by_line` 直连删除，跳过语义仍转 `ISSUE_STATE_INVALID`
+3. 调拨 `_post_ship_inventory`（`stage='ship'`，顺序键）与 `_post_transit_ship`（`stage='transit_ship'`，`:in` 后缀）均改走内核，边只挂 `out` 侧（目标仍是调拨行）
+4. 发运 `_post_transit`：`stage='transit:<leg>'`、固定键（`_in` 后缀），按方向各自过账；`skipped` 仍转 `DN_ISSUE_NOT_POSTED`
+5. `meta/tests/core/test_posting_stage.py`（9 例）：键格式 golden（含 `:in` 不计序号）、txn 映射、`edge_target` 两种口径、空行跳过、挂边 warn/fail、在途拆键、发运 `_in` 后缀、`_transit_ship_facts` 缺库位错误码
 
-DoD：三服务原用例全绿；`event_key` 与 `inventory_transactions` 条数逐条一致；红冲用例全绿。
+DoD：`test_posting_stage` 9 passed；领料 25 / 调拨桥接 9 / 调拨服务 28 / 发运 34 / 调拨在途红冲 3 / 在途 26 / 发运单一事实 6 / 发运 DOC_FLOW 6 / 发运红冲 6 / style guard 6 全绿；`event_key` 与 `inventory_transactions` 条数逐条一致（旧键格式用例同过）。
 
-验证：`--file "meta/tests/core/test_posting_stage.py"`、`--file "meta/tests/service/test_shipment_service.py"`、`--file "meta/tests/service/test_transfer_order_service.py"`。
+验证：上述 `--file` 逐项通过。
 
-回滚：revert 4 文件；`posting_stage` 新文件可保留（无调用即无副作用）。
+回滚：revert 5 文件；`posting_stage` 新文件可保留（无调用即无副作用）。
+
+已知遗留（非本单元）：`test_shipment_return_doc_flow.py::test_reconcile_detects_orphan_return_txn_and_dangling_edge` 在 HEAD 即失败——测试用 `v214.EDGE_TABLE_DDL` 建边表，缺 `doc_flow_schema` 规范列 `tenant_id`，`scan` 命中 `EDGE_TABLE_COLUMNS_MISSING` 后提前返回，故不产出 `ORPHAN_TXN`。与本单元改动无关（reconcile / v214 / schema 均非本次修改文件），需另立单元对齐 DDL。
 
 ### 20.7 执行顺序与并行度
 
