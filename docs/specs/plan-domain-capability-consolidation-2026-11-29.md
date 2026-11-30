@@ -1324,6 +1324,7 @@ def transform(src: dict, mapping: dict, *, defaults=None, overrides=None,
 | 2026-11-30 | U-G2c 过账段编排 | `f41d631d` | posting_stage 9；领料 25 / 调拨桥接 9 / 调拨 28 / 发运 34 / 调拨在途红冲 3 / 在途 26 / 发运单一事实 6 / 发运 DOC_FLOW 6 / 发运红冲 6 / style guard 6 全绿 | `StageResult` 三字段；事件键格式逐字保留（顺序键排除 `:in`）；收货不在途路径不改；`test_shipment_return_doc_flow` 的 reconcile 用例在 HEAD 即失败（v214 DDL 缺 `tenant_id`，见 §20.6 遗留） |
 | 2026-12-01 | U-H1 CAP-32 字段冻结 | `9f2db6f1`→`4e2950c4` | test_field_freeze 16；报价守卫 / 合同守卫 / 订单计划行守卫与计费口径 / CI 守卫 / 行来源 / 计划行 / 贷项全绿 | 新增 `field_freezes` 声明（与 `field_policies` 语义分离，理由见 §20.8）；`when` 增 `always`；R-SCH-15 有意不迁移；CI 反向单号用例为日期依赖历史问题 |
 | 2026-12-01 | U-H2 CAP-33 业务日历 | `212636e6`→`6f0fda95` | test_work_calendar 16；员工 17 / 工单 43 / 排班查询全绿；资源匹配 22/24（2 例既有 fixture 缺列） | 三套窗口算法收敛为 `Window` + `advance_business_minutes`；`windows_for_day` 留在域内 resolver（§18.7 约束 2）；错误码经 `WorkCalendarError.code` 映射不变 |
+| 2026-12-01 | U-H3 CAP-34 合同守卫基类 | `341fcb7c`→`0d864ab3` | 销售合同守卫 39 / 采购合同守卫 54 全绿（3 步每步复跑） | 仅上移 6 个确定同构方法；金额型 measure 折算等非同构部分留子类；错误类 / 错误码 / 消息逐字不变 |
 
 ---
 
@@ -1504,6 +1505,20 @@ DoD：`test_field_freeze` 16 passed；报价守卫、合同守卫、订单计划
 6. **测试**：`meta/tests/core/test_work_calendar.py`（16 例：时间解析、跨天、全天、零/负产能、午休扣除、多窗口同日、周末跳过、推进上限）。
 
 DoD：`test_work_calendar` 16 passed；`test_employee_service` 17 passed；`test_work_order_service` 43 passed；`test_labor_queries` 全绿。`test_resource_matching_service` 24 例中 22 通过，2 例（`test_employee_shift_overrides_resource_calendar` / `test_employee_without_shift_falls_back_to_resource_calendar`）因测试自建表 `employee_shift_assignments` 缺 `resource_group_id` 列而失败——SQL 与 fixture 均非本次改动，属既有 fixture 漂移。
+
+### 20.10 U-H3 CAP-34 合同守卫基类（H 批）
+
+实施结果（`341fcb7c` / `c8541c18` / `0d864ab3`）：
+
+1. **基类**：新增 `meta/core/contract_guard.py::ContractGuardBase`——只读、不写库、不定义业务错误、不进事务边界。类属性：`POOL` / `CONTRACT_LINE_BO` / `ORDER_LINE_BO` / `EDGE_RULE_ID` / `LOG_TAG` / `APPROVAL_THRESHOLD_PARAM`。
+2. **直接上移（4 个，逐字同构）**：`_consumed_qty`、`_consumed_amount`、`_edge_qty`、`_edge_amount`。视图 / 边表缺失仍 fail-open（`None` / `0.0`），日志文本由 `LOG_TAG` 还原。
+3. **模板方法（2 个）**：`_preview_net_amount` 在基类负责 old/data 合并、单价空判 0、异常兜底，具体内核由子类 `_preview_line_net(line)` 提供——销售走订单头 `SalesOrderAmountService.preview_line_values`（含抬头分摊），采购走 `compute_line_amounts`；`_approval_threshold(org_id=None)` 在基类读控制参数，维度由子类 `_approval_dims(org_id)` 提供——销售沿用基类默认 `{}`，采购按 `org_id`。
+4. **差异保留子类**：金额型 measure 折算 `_remaining_total`（采购独有）、退货引用等保持原状；`ControlParameterResolver` 在基类方法内延迟导入，避免 core 顶层反向依赖 services。
+5. **错误语义**：`SalesContractGuardError` / `PurchaseContractGuardError` 均未改动，错误码 / 消息逐字不变；基类不新增任何错误类。
+6. **迁移节奏**：按 §18.8 要求「一次只移一组并跑两套原用例」，分 3 次提交（已释放量/金额 → 净边量/金额 → 金额预演/审批阈值），每步后复跑两套原用例。
+7. **继承顺序**：采购守卫为 `(ContractGuardBase, ServiceGuard)`，基类不定义 `__init__`，故 `super().__init__(data_source)` 仍解析到 `ServiceGuard.__init__`。
+
+DoD：`test_sales_contract_guard` 39 passed；`test_purchase_contract_guard` 54 passed；3 步提交前均复跑，结果一致。
 
 ---
 
