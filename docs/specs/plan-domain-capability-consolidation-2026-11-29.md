@@ -1298,7 +1298,7 @@ def transform(src: dict, mapping: dict, *, defaults=None, overrides=None,
 | U-G1b | CAP-28 收货/调拨接入 + 口径合并 | `receipt/inventory_posting_mixin.py`、`transfer_order_service.py`、`customer_invoice/credit_mixin.py` | U-G1a |
 | U-G1c | CAP-30 容差内核 | `core/tolerance.py`、`core/receipt_tolerance.py`、`vendor_invoice_match_service.py`、`purchase_order_guard_service.py` | — |
 | U-G2a | CAP-29 采购履约迁移 | `core/derived_rollup.py`、`purchase_order_fulfillment_service.py`、`tests/core/test_derived_rollup.py` | — |
-| U-G2b | CAP-29 销售履约 + CI 期次 | `sales_order_fulfillment_service.py`、`customer_invoice/schedule_mixin.py` | U-G2a |
+| U-G2b | CAP-29 销售履约迁移（CI 期次经评估不迁，见 §20.5） | `sales_order_fulfillment_service.py`、`tests/service/test_sales_order_fulfillment_status.py` | U-G2a |
 | U-G2c | CAP-31 过账段编排 | `core/posting_stage.py`、`inventory_issue_service.py`、`transfer_order_service.py`、`shipment_service.py`、`receipt/inventory_posting_mixin.py` | — |
 | U-H1 | CAP-32 字段冻结 | `core/field_freeze.py`、4 个守卫/输入文件 | — |
 | U-H2 | CAP-33 业务日历 | `core/work_calendar.py`、`employee_service.py`、`resource_matching_service.py`、`work_order_service.py` | — |
@@ -1320,6 +1320,7 @@ def transform(src: dict, mapping: dict, *, defaults=None, overrides=None,
 | 2026-11-30 | U-G1b 收货/调拨接入 | `e88ed8c4` | test_qty_counter 7 passed；receipt 35 / transfer 28 / CI 87 / debit_memo 11 / reversal_platform 8 全绿 | 内核补 `set_values`/`where`/`where_params`/`limit_nullable`，并修正 NULL 上限下占位符绑定顺序；调拨原已带容差（spec 原记「无容差」有误）；credit 双口径为同方法覆盖，删死代码，无口径变更 |
 | 2026-11-30 | U-G1c 容差内核 | `c1d2bf3e` | test_tolerance 10 passed；receipt 35 / VI 34 / VI gaps 全绿 / PO guard 全绿 | PO 计划超量无容差参数，以 `code=None` + `overrides=0` 接入求值器，校验语义不变；`_param_def/_param_basis/_param_direction` 因迁移后无引用一并删除 |
 | 2026-11-30 | U-G2a CAP-29 内核 + 采购履约 | `6a10ceb4` | test_derived_rollup 5 passed；PO 履约 9 / PO guard 37 / receipt 35 / style guard 6 全绿 | 行级聚合 SQL 与派生规则以钩子留在域内，内核只做编排；`recompute_all` 键名映射 `headers→orders`；二次重算 `lines_written/headers_written = 0`（状态/数值零变更） |
+| 2026-11-30 | U-G2b 销售履约迁移 | `648dbea4` | 销售履约 35 / 状态写入边界 3 / style guard 6 全绿 | `check_drift` 改为 `scan(limit=None)` 全量扫描 + 同结构薄封装；INV-1 静态扫描期望收敛为仅 `transfer_order_service.py`；CI 期次不迁、不设全局状态映射（见 §20.5 两项决策） |
 
 ---
 
@@ -1428,17 +1429,21 @@ DoD：采购履约原用例 9 全绿；二次 `recompute_all` 的 `lines_written
 
 ### 20.5 U-G2b 销售履约 + CI 期次
 
-改动：
+实施结果（`648dbea4`）：
 
-1. 销售履约 `recompute_order/check_drift` 改为 spec 调用；`check_drift` 保留同名薄封装（对外行为不变）
-2. `customer_invoice/schedule_mixin.py::_apply_schedule_billed` 只迁数值回写，不迁状态派生
-3. 状态词表映射表写入 spec 常量：`FULFILL_STATUS_MAP = {'open': 'not_started', ...}`，**作为唯一映射点**（禁止两服务各写一份）
+1. `sales_order_fulfillment_service.py`：新增 `_spec()`（`derive_header` 只产出 `fulfillment_status`，`line_filter` 空——销售行由 `_fetch_line_stats` 自带聚合口径）；`recompute_line` 走 `apply_line`；`recompute_order/recompute_all` 走 `rollup_recompute/rollup_recompute_all`；`check_drift` 改用 `scan(header_id, limit=None)` 全量扫描，再把行/抬头 drift 映射回原 `{'lines','orders','stale','scanned'}` 结构（对外行为不变）；删除 4 个 `_write_*` 与 `_touch_derived_at`
+2. `test_sales_order_fulfillment_status.py::test_inv1_single_writer`：字面 `SET fulfillment_status` 已只存在于 `transfer_order_service.py`，期望集合随之收敛，docstring 说明销售/采购写入统一由 `meta/core/derived_rollup.py`（列名参数化）承担
 
-DoD：销售履约 / CI 期次原用例全绿；`check_drift` 输出结构不变。
+两项单源决策（原计划条目 2/3 未按原样执行）：
 
-验证：`--file "meta/tests/service/test_sales_order_fulfillment_service.py"`、`--file "meta/tests/service/test_customer_invoice_service.py"`。
+- **CI 期次 `_apply_schedule_billed` 不迁 CAP-29**：它是「增量 CAS」而非「子行→抬头」汇总重算——单条 `UPDATE ... SET billed_amount = billed_amount + ?` 带 `billed_amount + delta <= period + 0.0001`（正向）/ `- delta >= -0.0001`（红冲）条件，`rowcount != 1` 即抛 `INVOICE_PLAN_EXCEEDED/INVOICE_SERVICE_EXCEEDED`；迁入需伪装成增量汇总并会改变红冲容差语义，且 `qty_counter.increment` 的 `limit_expr` 要求列名标识符（`'?'` 单独不合法）、负向分支固定 `>= 0`，无法无损承载。保留原实现。
+- **不设全局 `FULFILL_STATUS_MAP`**：采购 `closed` 与销售 `voided` 非双射（采购无 voided、销售无 `partially_received` 的等价项），统一枚举会造出两域都错的词表。按 §18.3 硬约束，词表由各服务的 `RollupSpec.status_map` 注入（本两服务均为恒等映射，故不传），内核不内置任何业务枚举。
 
-回滚：revert 3 文件。
+DoD：销售履约 35 passed；`test_status_write_boundary.py` 3 passed；`test_service_style_guard.py` 6 passed；`check_drift` 输出结构与原实现一致（行/抬头条目字段不变）。
+
+验证：`--file "meta/tests/service/test_sales_order_fulfillment_status.py"`（35 passed）、`--file "meta/tests/service/test_status_write_boundary.py"`（3 passed）、`--file "meta/tests/service/test_service_style_guard.py"`（6 passed）。
+
+回滚：revert 2 文件。
 
 ### 20.6 U-G2c CAP-31 过账段编排
 
@@ -1492,7 +1497,7 @@ U-G1a → U-G1b（同 `customer_invoice/*`）→ U-G1c（独立可并行）→ U
 | 2 | 销售开票余量两套口径 | `credit_mixin.py:34`（posted）vs `:180`（含 draft） | **保留含 draft**（与采购视图一致），删除另一份；CAP-40 视图上线后统一走视图 |
 | 3 | 容差两套实现 | `core/receipt_tolerance` vs `vendor_invoice_match` 参数解析 | **CAP-30 为唯一求值器**，前者转薄封装，一个迭代后删旧实现 |
 | 4 | 价格键匹配两套 | `purchase_pricing_service._record_matches` vs `core/rate_record_match` | **core 为唯一**；采购差异（静默忽略未知维度键）作为参数保留，不复制算法 |
-| 5 | 状态词表两套 | `open/received` vs `not_started/fulfilled` | **不合并枚举**，但映射表只能有一份（§20.5 的 `FULFILL_STATUS_MAP`）；两服务不得各写 |
+| 5 | 状态词表两套 | `open/received` vs `not_started/fulfilled` | **不合并枚举，也不设全局映射表**：两域词表非双射（采购 `closed` ↔ 销售 `voided`，销售 `partially_received` 在采购无对应）；映射经各服务 `RollupSpec.status_map` 注入，内核不内置业务枚举（§20.5） |
 | 6 | 幂等键两套语义 | `idempotency`（请求重放） vs `source_event_key`（过账去重） | **保留两套但改名加前缀**（`req:` / `post:`），文档与注释写明边界；禁止互相复用 |
 | 7 | 项目归属校验三处 | 销售订单守卫已调 `project_task_guard`；采购手写；收货从分配派生 | 统一到 `project_task_guard.resolve_line_scope()`（§18.14 小项-3） |
 | 8 | 头金额三处写口 | 销售金额服务、CI 期次、履约回写 | CAP-29 为唯一写口；期次金额属行级事实，保留在行侧，但头汇总只经 CAP-29 |
