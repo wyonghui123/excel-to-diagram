@@ -872,6 +872,7 @@ U-D2（已按方案 A 落地注释）→ U-D1（匹配原语 + 有效期 tie-bre
 | CAP-38 | 出站事件单管道 | 新增 `core/outbound_pipeline.py`（需迁移评审） | 变更通知 / 事件投递 | I |
 | CAP-39 | 单据字段搬运 | 新增 `core/doc_transform.py` | 报价→订单 / 订单→发票 / 发货→发票行 | H |
 | CAP-40 | 销售可开票余量视图 | 新增迁移 `v_sales_uninvoiced_line`（需迁移号） | CI 开票余量 | I |
+| CAP-41 | 跨单据可用量承诺（ATP） | 新增 `services/availability_service.py`（只读，详见 §19） | 销售/发货/调拨承诺判定 | I |
 
 批次：**G（正确性，先做）→ H（骨架与口径）→ I（低优先/需迁移）**。G 批只改「算法落点」，不改 YAML 与 API；H 批可能触及 YAML 声明（CAP-32）；I 批必须单独申请迁移号。
 
@@ -1289,3 +1290,188 @@ def transform(src: dict, mapping: dict, *, defaults=None, overrides=None,
 | 日期 | 单元 | 提交 | 验证 | 差异/备注 |
 |---|---|---|---|---|
 | — | U-G1a~U-H7 | 待实施 | 待实施 | 本节按 §18.15 逐单元回填 |
+
+---
+
+## 19. 补充能力 CAP-41 跨单据可用量承诺（ATP）
+
+> 2026-11-30 头部产品对标后补登记。SAP 将 Availability Check 与 Overdelivery Tolerance 列为两个独立功能；我们此前只有后者（CAP-28），缺前者。
+
+现状：`StockAvailabilityService` 只回答「此刻有多少可用」（`qty_on_hand - qty_reserved`），不回答「承诺给这张单、这个交期后还剩多少」。销售订单/发货/调拨各自在服务里做「够不够」判断，没有统一的时相视图；采购在途、生产入库计划不参与承诺。
+
+目标接口（只读，不落表）：
+
+```python
+# services/availability_service.py
+@dataclass(frozen=True)
+class PromiseLine:
+    date: str            # YYYY-MM-DD
+    supply: Decimal      # 库存 + 在途 + 计划入库
+    demand: Decimal      # 已承诺（doc_flow 未清量）
+    available: Decimal   # supply - demand
+
+def promise(ds, *, item_id, uom, date_from, date_to,
+            dims=None, exclude_doc=None) -> list[PromiseLine]
+```
+
+硬约束：
+
+1. **只读**：不写库存、不建预留、不写 `activity_log`；如需硬预留走已有 `InventoryReservationService`
+2. 供应口径：`StockAvailabilityService`（库存）+ 采购在途（收货计划）+ 生产计划入库；需求口径：`v_doc_flow_consumed_qty` 的未清量，**不含**当前单据自身（`exclude_doc`）
+3. 时相按日滚动，汇总到天，不做小时级
+4. 与 CAP-28 分工：CAP-41 回答「能不能承诺」，CAP-28 回答「已承诺的别超量」；CAP-41 不替代任一单据守卫里的余量校验
+5. 无数据时返回空列表而非抛错（fail-soft），由调用方决定是否阻断
+
+验收：`test_availability_promise.py`（新）；同一 item 在三张单据上连续承诺，可用量单调递减且与视图余量对账一致；`promise` 不产生任何写操作（用只读连接断言）。
+
+批次：I（依赖 CAP-40 视图与在途数据完整性）。
+
+---
+
+## 20. G 批实施细化（可执行单元）
+
+> 每个单元 = 一个提交 + 一次 `test.py` 验证 + 一条回滚点。禁止跨单元混提交；只 stage 本节列出的文件。
+
+### 20.1 U-G1a CAP-28 内核 + CI 开票接入
+
+改动：
+
+1. 新增 `meta/core/qty_counter.py`（约 70 行）：`QtyCounterError`、`increment`、`_assert_ident`（表/列表名白名单，复用 `table_name_validator`）
+2. `customer_invoice/billing_mixin.py::_apply_billed`：把内联 SQL 替换为 `increment(...)`，捕获 `QtyCounterError` 后**原样重抛** `InvalidInvoiceError(INVOICE_QTY_EXCEEDED)`，保证 API 错误结构不变
+3. 新增 `meta/tests/core/test_qty_counter.py`：内存 SQLite 建 `t(id, qty, billed_qty)`，覆盖 5 条（正常累加 / 超限 / 并发两次调用 / 负数红冲 / 非法表名）
+
+DoD：`test_qty_counter.py` 全绿；CI 开票 3 个原用例全绿；接口返回的错误码、消息、HTTP 状态逐字节对比一致。
+
+验证：`python d:\filework\test.py --file "meta/tests/core/test_qty_counter.py"` + `--file "meta/tests/service/test_customer_invoice_service.py"`。
+
+回滚：revert 本单元 2 个文件；CI 内联 SQL 自动恢复。
+
+### 20.2 U-G1b 收货/调拨接入 + 开票口径合并
+
+改动：
+
+1. `receipt/inventory_posting_mixin.py::_apply_schedule_receipt` → `increment(limit_expr='promised_qty*(1+?)')`，错误码保留 `RC_OVER_RECEIPT`
+2. `transfer_order_service.py:503`、`:934` 两处 → 无容差 `increment`
+3. `customer_invoice/credit_mixin.py`：`_invoiced_qty_for_order_line` 两处实现合并为一处，默认口径 `draft/submitted/posted`，`:34` 改调同方法
+4. **口径变更前置取证**：先跑只读 SQL 输出「若草案发票也占量，存量订单中有多少行会变为不足」清单，附在提交信息或 PR 描述
+
+DoD：三服务原用例全绿；差异清单为空或经确认；`INVOICE_QTY_EXCEEDED` / `RC_OVER_RECEIPT` 不变。
+
+验证：`--file "meta/tests/service/test_receipt_service.py"`、`--file "meta/tests/service/test_transfer_order_service.py"`、`--file "meta/tests/service/test_customer_invoice_service.py"`。
+
+回滚：revert 3 文件；口径变更单独一个 commit，便于只回滚业务口径。
+
+### 20.3 U-G1c CAP-30 容差内核
+
+改动：
+
+1. 新增 `meta/core/tolerance.py`：`Bounds`、`ToleranceResolver.ratio/bounds`
+2. `core/receipt_tolerance.py::resolve_receipt_tolerance_ratio` 改为薄封装转调（保留函数名，避免 6 处调用点同时改）
+3. `vendor_invoice_match_service.py::_param_basis/_allowed_bounds` 改调 `ToleranceResolver`
+4. `purchase_order_guard_service.py::_validate_schedule_qty_cap` 改调 `bounds`
+5. 新增 `test_tolerance.py`：percent/absolute、upper/lower/both、供应商覆盖、缺参数默认 0
+
+DoD：`test_tolerance.py` 全绿；收货/VI/PO 三个原用例全绿；同一 code+base 在三处得同 `Bounds`。
+
+验证：`--file "meta/tests/core/test_tolerance.py"`、`--file "meta/tests/service/test_vendor_invoice_match_service.py"`、`--file "meta/tests/service/test_purchase_order_guard_service.py"`。
+
+回滚：revert 本单元 5 文件（receipt_tolerance 保留旧实现期间可双跑对账）。
+
+### 20.4 U-G2a CAP-29 采购履约迁移
+
+改动：
+
+1. 新增 `meta/core/derived_rollup.py`：`RollupSpec`、`recompute`、`recompute_all`、`check_drift`
+2. `purchase_order_fulfillment_service.py`：`recompute_line/_line_status/_fetch_line_stats` 改为 spec + `recompute`；`recompute_all` 改为 `batch_runner` + `recompute`
+3. 新增 `test_derived_rollup.py`：三行不同类型（全收/部分/取消）→ 头状态与数值断言；drift 人为改脏后能定位
+
+DoD：采购履约原用例全绿；改动前后对同一批订单执行 `recompute`，逐字段 diff 为空。
+
+验证：`--file "meta/tests/core/test_derived_rollup.py"`、`--file "meta/tests/service/test_purchase_order_fulfillment_service.py"`。
+
+回滚：revert 2 文件。
+
+### 20.5 U-G2b 销售履约 + CI 期次
+
+改动：
+
+1. 销售履约 `recompute_order/check_drift` 改为 spec 调用；`check_drift` 保留同名薄封装（对外行为不变）
+2. `customer_invoice/schedule_mixin.py::_apply_schedule_billed` 只迁数值回写，不迁状态派生
+3. 状态词表映射表写入 spec 常量：`FULFILL_STATUS_MAP = {'open': 'not_started', ...}`，**作为唯一映射点**（禁止两服务各写一份）
+
+DoD：销售履约 / CI 期次原用例全绿；`check_drift` 输出结构不变。
+
+验证：`--file "meta/tests/service/test_sales_order_fulfillment_service.py"`、`--file "meta/tests/service/test_customer_invoice_service.py"`。
+
+回滚：revert 3 文件。
+
+### 20.6 U-G2c CAP-31 过账段编排
+
+改动：
+
+1. 新增 `meta/core/posting_stage.py`：`next_event_key/post_stage/post_transit`
+2. `inventory_issue_service.py::issue` 先迁（单事务、无在途）
+3. `transfer_order_service.py::_post_ship_inventory/_post_transit_ship` 迁
+4. `shipment_service.py::_post_transit` 迁
+5. 新增 `test_posting_stage.py`：event_key 格式 golden、txn 映射、缺在途库位错误码、edge 失败 warn/fail
+
+DoD：三服务原用例全绿；`event_key` 与 `inventory_transactions` 条数逐条一致；红冲用例全绿。
+
+验证：`--file "meta/tests/core/test_posting_stage.py"`、`--file "meta/tests/service/test_shipment_service.py"`、`--file "meta/tests/service/test_transfer_order_service.py"`。
+
+回滚：revert 4 文件；`posting_stage` 新文件可保留（无调用即无副作用）。
+
+### 20.7 执行顺序与并行度
+
+U-G1a → U-G1b（同 `customer_invoice/*`）→ U-G1c（独立可并行）→ U-G2a → U-G2b（同 `customer_invoice/*`，须在 U-G1b 之后）→ U-G2c（与 U-G1b 共用 `transfer_order_service.py`，须串行）。
+
+---
+
+## 21. 单一事实（SSOT）审视
+
+> 判据：每个业务事实只能有一个**可写真源**；其余角色只能是「派生副本」或「只读投影」。派生副本必须可重建，且不得被业务判定直接读取。
+
+### 21.1 真源归属表
+
+| 事实 | 唯一可写真源 | 只读/派生 | 本批约束 |
+|---|---|---|---|
+| 行金额 | 行（CAP-01 内核计算） | 头金额 = 派生副本 | 任何服务不得直写头金额，只能经 CAP-29 `recompute` |
+| 头履约状态 | 行事实（收货/发货/开票） | 头 `fulfillment_status` = 派生 | 派生状态**不得**反向驱动状态机；守卫不得读它做业务判定 |
+| 已用量（开票/收货/发运） | 目标单据行上的累计列（原子写） | 余量 = `qty - 累计` | CAP-28 只管写，不定义余量口径；口径唯一在 CAP-40 视图 |
+| 可用量 | `inventory_balances` | `StockAvailabilityService` 计算 | 任何调用方不得自行 `SUM(qty_on_hand - qty_reserved)` |
+| 承诺量（跨单据） | `doc_flow` 边 + 未清量视图 | CAP-41 `promise` 只读结果 | 不落表、不缓存 |
+| 容差 | `control_parameter_defs` + 覆盖列 | CAP-30 `Bounds` | 代码中不得再出现容差常量（现有常量全部转调） |
+| 过账事实 | `inventory_transactions`（`source_event_key` 唯一） | 单据状态 = 派生 | `event_key` 是过账幂等键，与 CAP-16 请求幂等键**语义不同、不得混用** |
+| 字段冻结策略 | YAML `field_policies` | 守卫执行 | 守卫代码不得再维护字段清单 |
+| 工作日历 | 班次/日历主数据 | CAP-33 计算窗口 | 员工/资源/工单不得各存一份窗口字典 |
+| 合同消耗 | `v_doc_flow_consumed_qty` | 合同守卫读取 | 基类只读视图，不缓存余量 |
+| 派生任务 | `tasks` 表 | 键语义 = 业务事实 | 不得按「最新」与「非终态」两种口径各判一次 |
+| 父级状态（批次/资产） | 子行/检验结果 | `status_projection` 唯一写口 | 白名单只减不增 |
+| 单据转换结果 | 源单快照 + YAML mapping | 目标单字段 | 目标单不回查源单（审计除外） |
+
+### 21.2 现存双真源清单与裁决
+
+| # | 双真源 | 证据 | 裁决 |
+|---|---|---|---|
+| 1 | 字段冻结两套声明 | `purchase_order.yaml` 同时有 `field_policies` 与 `guards.state_field_immutability` | **合并**：`field_policies` 为唯一声明，guard 改为引用 policy id；迁移期允许 guard 保底但打 WARNING，一个迭代后删除 |
+| 2 | 销售开票余量两套口径 | `credit_mixin.py:34`（posted）vs `:180`（含 draft） | **保留含 draft**（与采购视图一致），删除另一份；CAP-40 视图上线后统一走视图 |
+| 3 | 容差两套实现 | `core/receipt_tolerance` vs `vendor_invoice_match` 参数解析 | **CAP-30 为唯一求值器**，前者转薄封装，一个迭代后删旧实现 |
+| 4 | 价格键匹配两套 | `purchase_pricing_service._record_matches` vs `core/rate_record_match` | **core 为唯一**；采购差异（静默忽略未知维度键）作为参数保留，不复制算法 |
+| 5 | 状态词表两套 | `open/received` vs `not_started/fulfilled` | **不合并枚举**，但映射表只能有一份（§20.5 的 `FULFILL_STATUS_MAP`）；两服务不得各写 |
+| 6 | 幂等键两套语义 | `idempotency`（请求重放） vs `source_event_key`（过账去重） | **保留两套但改名加前缀**（`req:` / `post:`），文档与注释写明边界；禁止互相复用 |
+| 7 | 项目归属校验三处 | 销售订单守卫已调 `project_task_guard`；采购手写；收货从分配派生 | 统一到 `project_task_guard.resolve_line_scope()`（§18.14 小项-3） |
+| 8 | 头金额三处写口 | 销售金额服务、CI 期次、履约回写 | CAP-29 为唯一写口；期次金额属行级事实，保留在行侧，但头汇总只经 CAP-29 |
+
+### 21.3 SSOT 审视结论
+
+1. **CAP-28 不制造新真源**：它只提供原子写口，余量口径仍在视图（CAP-40）。若把余量公式写进 CAP-28，就是第二个真源——本批明确禁止。
+2. **CAP-29 有「回写」与「巡检」两种角色，必须分开**：`recompute` 可写，`check_drift` 只读；巡检发现漂移只报警，不自动修（自动修会让漂移静默消失，掩盖上游 bug）。
+3. **CAP-31 的 `event_key` 与 CAP-16 幂等键必须命名区分**：前者是业务过账去重（同一次过账重放不产生第二条 transactions），后者是 HTTP 请求重放；混用会导致「红冲找不到原交易」或「重复请求被误判为已过账」。
+4. **CAP-33 的优先级链留在调用方**：日历数据是主数据真源，但「员工排班优先于资源日历」是业务规则，不是数据事实，放 core 会变成隐式规则。
+5. **CAP-34 基类不得缓存余量**：合同消耗只能实时读视图；缓存会与 `doc_flow` 边形成第二真源。
+6. **CAP-41 只读是硬约束**：一旦 ATP 写快照表，就会与库存/在途形成三份数据，必须靠对账维持一致——头部产品也是每次实时计算（ATP 结果不持久化）。
+7. **派生副本的可用性规则**：前端展示、报表、巡检可读派生列；守卫、校验、审批**只能读真源或视图**。这条规则建议在 §12 SSOT 章节同步补一句，作为代码评审检查项。
+
+### 21.4 与 §12 的关系
+
+§12 审视的是「已有能力是否重复实现」；本节审视的是「本批新增能力是否会制造第二个真源」。结论：12 个能力中 11 个只提供计算/编排/写口，不新增事实存储；CAP-40 新增的是视图（派生，可重建），CAP-38 复用既有投递表（不新增事实）。因此本批不引入新的 SSOT 冲突。
