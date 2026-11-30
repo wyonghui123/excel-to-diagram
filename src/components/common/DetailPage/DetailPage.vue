@@ -1055,6 +1055,25 @@ const computedSections = computed(() => {
     return assoc?.type || null
   }
 
+  // [CAP-27 2026-11-30] 活动时间线分区映射：tabs 与 facets 共用一份，避免两处漂移。
+  //   defaults 仅提供各分支的历史缺省（key / 标题 / 展示方式），不改变既有输出。
+  function pushActivityTimelineSection(item, defaults) {
+    const opts = defaults || {}
+    sections.push({
+      key: item.id || opts.key || 'history',
+      label: item.label || item.title || opts.label || '留言与活动',
+      icon: item.icon || 'history',
+      type: 'association',
+      association: 'activity_timeline',
+      assocName: 'activity_timeline',
+      customFetcher: 'activity_timeline',
+      props: item.props || {},
+      readonly: true,
+      display: item.display || opts.display || 'always',
+      pageSize: 20
+    })
+  }
+
   if (tabs.length > 0) {
     for (const tab of tabs) {
       if (tab.type === 'fields' || (!tab.type && tab.fields)) {
@@ -1137,18 +1156,8 @@ const computedSections = computed(() => {
         })
       } else if (tab.type === 'activity_timeline') {
         // [K10e 2026-11-20] 通用活动时间线：审计 + 任务事件
-        sections.push({
-          key: tab.id || 'history',
-          label: tab.label || '历史',
-          icon: tab.icon || 'history',
-          type: 'association',
-          association: 'activity_timeline',
-          assocName: 'activity_timeline',
-          customFetcher: 'activity_timeline',
-          props: tab.props || {},
-          readonly: true,
-          display: 'always',
-          pageSize: 20
+        pushActivityTimelineSection(tab, {
+          key: 'history', label: '历史', display: 'always'
         })
       } else if (tab.type === 'fieldGroup') {
         if (isEditing || formSections.length > 0) continue
@@ -1257,21 +1266,9 @@ const computedSections = computed(() => {
     // [CAP-27 2026-11-30] 单据留言与活动：facets 分支（销售订单无 tabs），与 tabs 分支同构
     facets
       .filter(f => f.type === 'activity_timeline')
-      .forEach(f => {
-        sections.push({
-          key: f.id || 'activity',
-          label: f.label || f.title || '留言与活动',
-          icon: f.icon || 'history',
-          type: 'association',
-          association: 'activity_timeline',
-          assocName: 'activity_timeline',
-          customFetcher: 'activity_timeline',
-          props: f.props || {},
-          readonly: true,
-          display: f.display || 'inline',
-          pageSize: 20
-        })
-      })
+      .forEach(f => pushActivityTimelineSection(f, {
+        key: 'activity', label: '留言与活动', display: 'inline'
+      }))
   } else {
     const visibleFields = (entityMeta.value?.fields || [])
       .filter(f => f.ui?.visible !== false && f.id !== 'id')
