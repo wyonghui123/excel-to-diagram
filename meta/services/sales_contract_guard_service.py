@@ -865,44 +865,6 @@ class SalesContractGuardService(ContractGuardBase):
             return None
         return rows[0] if rows else None
 
-    def _edge_qty(self, contract_line_id: Any, line_id: Any) -> float:
-        """当前订单行已写入的净边量（用于 G-1 排除自身）。"""
-        if _is_blank(line_id):
-            return 0.0
-        try:
-            rows = self.ds.query(
-                "SELECT COALESCE(SUM(CASE WHEN quantity_sign = 'red' "
-                'THEN -quantity ELSE quantity END), 0) AS qty '
-                'FROM doc_flow_edges WHERE rule_id = ? AND source_bo = ? '
-                "AND source_id = ? AND target_bo = ? AND target_id = ? "
-                "AND status = 'active'",
-                [RULE_ID, CONTRACT_LINE_OBJECT, str(contract_line_id),
-                 ORDER_LINE_OBJECT, str(line_id)])
-        except Exception as exc:  # noqa: BLE001 - 边表缺失 → 视为 0
-            logger.warning('[sales_contract_guard] 读取行边 %s 失败: %s',
-                           line_id, exc)
-            return 0.0
-        return _to_float(rows[0].get('qty')) if rows else 0.0
-
-    def _edge_amount(self, contract_line_id: Any, line_id: Any) -> float:
-        """当前订单行已写入的净边金额（用于 G-11 排除自身）。"""
-        if _is_blank(line_id):
-            return 0.0
-        try:
-            rows = self.ds.query(
-                "SELECT COALESCE(SUM(CASE WHEN quantity_sign = 'red' "
-                'THEN -amount ELSE amount END), 0) AS amount '
-                'FROM doc_flow_edges WHERE rule_id = ? AND source_bo = ? '
-                "AND source_id = ? AND target_bo = ? AND target_id = ? "
-                "AND status = 'active'",
-                [RULE_ID, CONTRACT_LINE_OBJECT, str(contract_line_id),
-                 ORDER_LINE_OBJECT, str(line_id)])
-        except Exception as exc:  # noqa: BLE001 - 边表缺失 → 视为 0
-            logger.warning('[sales_contract_guard] 读取行边金额 %s 失败: %s',
-                           line_id, exc)
-            return 0.0
-        return _to_float(rows[0].get('amount')) if rows else 0.0
-
     def _preview_net_amount(self, data: Dict[str, Any],
                             old_data: Optional[Dict[str, Any]] = None) -> float:
         """G-11 用：按金额内核预演订单行净额（Wave D2）。
