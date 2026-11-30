@@ -18,7 +18,7 @@
 | 步骤 | 操作 | 文档 (相对路径) |
 |------|------|----------------|
 | 1 | 读 SESSION_REMINDER 速查 4 铁律 | `.trae/rules/SESSION_REMINDER.md` |
-| 2 | 读项目内 AGENT_GUIDELINES (6 件事 + 10 DO NOT) | `AGENT_GUIDELINES.md` (项目根) |
+| 2 | 读项目行为指引 (测试入口 / 服务 / 多 Agent) | `AGENTS.md` (项目根) |
 | 3 | 读多 Agent 编排规范 (worktree / 端口 / 集成) | `.trae/rules/scenarios/7-ai-collaboration/multi-agent-coordination.md` + `docs/AGENT_INFRA.md` |
 | 4 | 读最近的 HANDOVER (V043/V044 实际案例) | `docs/DEPLOY_HANDOVER_V007_43.md`, `docs/DEPLOY_HANDOVER_V007_44.md` |
 | 5 | 写 spec.md (cp spec_template.md) | `d:\filework\spec_template.md` |

@@ -1,7 +1,7 @@
 # docs/INDEX.md
 
 > **目标读者**: AI Agent / 任何要找文档的人
-> **最后更新**: 2026-07-15
+> **最后更新**: 2026-11-30
 > **本文件用途**: docs/ 完整索引 (按类别)
 
 ---
@@ -16,6 +16,7 @@
 | [STAGING_GUIDE.md](STAGING_GUIDE.md) | ~190 | staging 5 分钟上手 |
 | [DEPLOYMENT_STANDARDS.md](DEPLOYMENT_STANDARDS.md) | 587 | 编码/部署/审计规范 |
 | [staging-runbook.md](staging-runbook.md) | 138 | **staging 部署 Runbook (含 §3.4 deploy_topology)** |
+| [specs/INDEX.md](specs/INDEX.md) | ~564 | **436 篇 specs 索引 (按目录聚合, 脚本生成)** |
 
 ---
 

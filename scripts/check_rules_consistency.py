@@ -10,6 +10,7 @@ check_rules_consistency.py - 规范一致性检查
   3. 过期引用: 引用的脚本不在 scripts/ 目录
   4. 关键 SOP 未索引: 新 SOP 没在 AGENT_INDEX.md
   5. 服务索引覆盖: meta/services/ 下的模块没登记到 INDEX.md (或计数过期)
+  6. docs/specs 索引: INDEX.md 与磁盘上的 spec 不一致 (需重新生成)
 
 用法:
   python scripts/check_rules_consistency.py              # 全部检查
@@ -26,6 +27,7 @@ check_rules_consistency.py - 规范一致性检查
 import argparse
 import hashlib
 import re
+import subprocess
 import sys
 from pathlib import Path
 from typing import Dict, List, Set, Tuple
@@ -503,6 +505,23 @@ def check_service_index_coverage() -> Tuple[List[str], int, int]:
     return missing, len(actual), declared
 
 
+def check_specs_index() -> Tuple[bool, str]:
+    """检查 docs/specs/INDEX.md 是否与磁盘一致 (复用生成脚本的 --check)。"""
+    gen = PROJECT_ROOT / "scripts" / "gen_specs_index.py"
+    index = PROJECT_ROOT / "docs" / "specs" / "INDEX.md"
+    if not gen.is_file():
+        return False, "缺少 scripts/gen_specs_index.py"
+    if not index.is_file():
+        return False, "缺少 docs/specs/INDEX.md"
+    try:
+        proc = subprocess.run([sys.executable, str(gen), "--check"],
+                              capture_output=True, text=True, timeout=180)
+    except (OSError, subprocess.SubprocessError) as exc:
+        return False, f"无法执行生成脚本: {exc}"
+    lines = (proc.stdout or proc.stderr).strip().splitlines()
+    return proc.returncode == 0, lines[0] if lines else "索引校验失败"
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(
         description="检查项目规范一致性 (死链/双版本/过期引用/关键 SOP 索引)"
@@ -606,6 +625,17 @@ def main() -> int:
         else:
             if not args.quiet:
                 print(f"  [OK] {actual} 个服务模块均已登记")
+
+    # 6. docs/specs 索引一致性 (仅 warning, 不算 error)
+    if run_all:
+        print("\n[6] docs/specs 索引...")
+        ok, detail = check_specs_index()
+        if ok:
+            if not args.quiet:
+                print("  [OK] 索引与磁盘一致")
+        else:
+            print(f"  [WARN] {detail}")
+            print("    修复: python scripts/gen_specs_index.py")
 
     print()
     if has_error:

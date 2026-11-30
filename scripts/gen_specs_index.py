@@ -1,0 +1,141 @@
+#!/usr/bin/env python3
+"""gen_specs_index.py - 生成 docs/specs/INDEX.md 索引
+
+背景: docs/specs 下有 400+ 篇 spec 且无索引, Agent 做需求分析只能全库 grep,
+      容易漏读。本脚本按目录聚合生成单页索引 (标题 / 状态 / 更新时间)。
+
+用法:
+  python scripts/gen_specs_index.py          # 生成或更新索引
+  python scripts/gen_specs_index.py --check  # 只校验索引与磁盘是否一致 (CI 用)
+
+退出码:
+  0 - 已生成 / 索引一致
+  1 - --check 发现索引过期
+"""
+
+import argparse
+import re
+import sys
+from pathlib import Path
+
+SCRIPT_DIR = Path(__file__).resolve().parent
+PROJECT_ROOT = SCRIPT_DIR.parent
+SPECS_DIR = PROJECT_ROOT / "docs" / "specs"
+INDEX_PATH = SPECS_DIR / "INDEX.md"
+
+TITLE_RE = re.compile(r"^#\s+(.+?)\s*$", re.MULTILINE)
+STATUS_RE = re.compile(r"^\s*(?:[-*]\s*)?\**状态\**\s*[:：]\s*(.+?)\s*$", re.MULTILINE)
+STATUS_MAX_LEN = 12
+HEAD_SCAN_CHARS = 6000
+
+
+def _clean_status(raw: str) -> str:
+    """取状态首个词并截断, 去掉 markdown 强调符号。"""
+    value = raw.replace("*", "").replace("`", "").strip()
+    value = re.split(r"[、\s,，。;；|/]", value)[0] if value else ""
+    return value[:STATUS_MAX_LEN]
+
+
+def read_meta(path: Path):
+    """返回 (标题, 状态, mtime 日期字符串)。读取失败时退化为文件名。"""
+    title, status = path.stem, ""
+    try:
+        text = path.read_text(encoding="utf-8", errors="ignore")
+        head = text[:HEAD_SCAN_CHARS]
+        matched = TITLE_RE.search(head)
+        if matched:
+            title = re.sub(r"\s+", " ", matched.group(1)).strip()
+        matched = STATUS_RE.search(head)
+        if matched:
+            status = _clean_status(matched.group(1))
+    except OSError:
+        pass
+    # 链接文本里的方括号会破坏 markdown 链接语法
+    title = title.replace("[", "(").replace("]", ")")
+    date = path.stat().st_mtime
+    from datetime import datetime
+    return title, status, datetime.fromtimestamp(date).strftime("%Y-%m-%d")
+
+
+def collect_entries():
+    """按分组收集条目: {分组名: [(日期, 标题, 状态, 相对路径)]}"""
+    groups = {}
+    for path in sorted(SPECS_DIR.rglob("*.md")):
+        if path.name == "INDEX.md":
+            continue
+        rel = path.relative_to(SPECS_DIR)
+        group = rel.parts[0] if len(rel.parts) > 1 else "（根目录）"
+        title, status, date = read_meta(path)
+        groups.setdefault(group, []).append((date, title, status, rel.as_posix()))
+    for items in groups.values():
+        items.sort(key=lambda x: (x[0], x[3]), reverse=True)
+    return groups
+
+
+def build_index() -> str:
+    groups = collect_entries()
+    total = sum(len(v) for v in groups.values())
+    order = ["（根目录）"] + sorted(g for g in groups if g != "（根目录）")
+    lines = [
+        "# docs/specs 索引",
+        "",
+        "> **由 `scripts/gen_specs_index.py` 生成，请勿手工编辑。**",
+        f"> 共 {total} 篇 / {len(groups)} 个分组；日期取自文件 mtime，状态取自正文「状态：」行。",
+        "> 校验：`python scripts/gen_specs_index.py --check`（不一致时重新生成即可）。",
+        "",
+    ]
+    for group in order:
+        items = groups.get(group) or []
+        if not items:
+            continue
+        lines.append(f"## {group} ({len(items)})")
+        lines.append("")
+        for date, title, status, rel in items:
+            suffix = f" — {status}" if status else ""
+            lines.append(f"- [{title}]({rel}){suffix} · {date}")
+        lines.append("")
+    return "\n".join(lines).rstrip() + "\n"
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="生成 docs/specs/INDEX.md 索引")
+    parser.add_argument("--check", action="store_true", help="只校验, 不写文件")
+    args = parser.parse_args()
+
+    if not SPECS_DIR.is_dir():
+        print(f"[FAIL] 目录不存在: {SPECS_DIR}")
+        return 1
+
+    content = build_index()
+    old = ""
+    if INDEX_PATH.exists():
+        old = INDEX_PATH.read_text(encoding="utf-8", errors="ignore")
+
+    if args.check:
+        if old == content:
+            print(f"[OK] 索引一致: {INDEX_PATH.relative_to(PROJECT_ROOT)}")
+            return 0
+        old_lines, new_lines = old.splitlines(), content.splitlines()
+        for i, (a, b) in enumerate(zip(old_lines, new_lines)):
+            if a != b:
+                print(f"[FAIL] 索引过期, 首个差异在第 {i + 1} 行:")
+                print(f"  - 旧: {a[:120]}")
+                print(f"  + 新: {b[:120]}")
+                break
+        else:
+            print(f"[FAIL] 索引行数不一致: 旧 {len(old_lines)} / 新 {len(new_lines)}")
+        print("  修复: python scripts/gen_specs_index.py")
+        return 1
+
+    if old == content:
+        print(f"[OK] 索引已是最新: {INDEX_PATH.relative_to(PROJECT_ROOT)}")
+        return 0
+
+    INDEX_PATH.write_text(content, encoding="utf-8", newline="\n")
+    total = content.count("\n- [")
+    print(f"[OK] 已生成 {INDEX_PATH.relative_to(PROJECT_ROOT)} ({total} 条)")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
