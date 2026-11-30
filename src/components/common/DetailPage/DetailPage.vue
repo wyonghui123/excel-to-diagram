@@ -1253,6 +1253,25 @@ const computedSections = computed(() => {
           type: 'history'
         })
       })
+
+    // [CAP-27 2026-11-30] 单据留言与活动：facets 分支（销售订单无 tabs），与 tabs 分支同构
+    facets
+      .filter(f => f.type === 'activity_timeline')
+      .forEach(f => {
+        sections.push({
+          key: f.id || 'activity',
+          label: f.label || '留言与活动',
+          icon: f.icon || 'history',
+          type: 'association',
+          association: 'activity_timeline',
+          assocName: 'activity_timeline',
+          customFetcher: 'activity_timeline',
+          props: f.props || {},
+          readonly: true,
+          display: f.display || 'inline',
+          pageSize: 20
+        })
+      })
   } else {
     const visibleFields = (entityMeta.value?.fields || [])
       .filter(f => f.ui?.visible !== false && f.id !== 'id')

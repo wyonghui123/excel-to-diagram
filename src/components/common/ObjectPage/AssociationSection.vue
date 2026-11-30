@@ -43,6 +43,11 @@
       v-else-if="isActivityTimeline"
       :items="activityItems"
       :loading="activityLoading"
+      :object-type="objectType"
+      :object-id="objectId"
+      :allow-note="!!section.props?.allow_note"
+      @note="submitNote"
+      @complete="completeActivity"
     />
 
     <div v-else-if="isMergedRelationships" class="op-merged-relations">
@@ -595,6 +600,31 @@ async function loadActivities() {
     console.error('[AssociationSection] 加载活动时间线失败:', e)
   } finally {
     activityLoading.value = false
+  }
+}
+
+// [CAP-27 2026-11-30] 留言/活动写操作：组件只 emit，请求在此统一发并刷新时间线
+async function submitNote(body) {
+  if (!hasRealObjectId.value || !props.objectType) return
+  try {
+    const res = await boService._request(
+      'POST', `/bo/${props.objectType}/${props.objectId}/notes`, { body })
+    if (res && res.success === false) throw new Error(res.message || '发布留言失败')
+    await loadActivities()
+  } catch (e) {
+    message.error('发布留言失败', e)
+  }
+}
+
+async function completeActivity(entryId) {
+  if (entryId == null) return
+  try {
+    const res = await boService._request(
+      'POST', `/bo/activity-log/${entryId}/complete`)
+    if (res && res.success === false) throw new Error(res.message || '完成活动失败')
+    await loadActivities()
+  } catch (e) {
+    message.error('完成活动失败', e)
   }
 }
 

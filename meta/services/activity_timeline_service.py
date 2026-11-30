@@ -130,6 +130,8 @@ def _log_items(data_source, object_type: str, object_id: Any,
                 'detail': str(row.get('body') or ''),
                 'status': '',
                 'key': 'activity_log:{0}:note'.format(entry_id),
+                'entry_id': entry_id,
+                'kind': kind,
             })
             continue
         subject = str(row.get('subject') or '活动')
@@ -141,6 +143,8 @@ def _log_items(data_source, object_type: str, object_id: Any,
             'detail': str(row.get('body') or ''),
             'status': 'open',
             'key': 'activity_log:{0}:create'.format(entry_id),
+            'entry_id': entry_id,
+            'kind': kind,
         })
         if row.get('done_at'):
             items.append({
@@ -151,6 +155,8 @@ def _log_items(data_source, object_type: str, object_id: Any,
                 'detail': '已完成',
                 'status': 'done',
                 'key': 'activity_log:{0}:done'.format(entry_id),
+                'entry_id': entry_id,
+                'kind': kind,
             })
     return items
 
