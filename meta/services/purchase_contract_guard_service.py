@@ -1225,22 +1225,12 @@ class PurchaseContractGuardService(ContractGuardBase, ServiceGuard):
                 total += _to_float(row.get('contract_qty')) - consumed
         return total
 
-    def _preview_net_amount(self, data: Dict[str, Any],
-                            old_data: Optional[Dict[str, Any]] = None) -> float:
+    def _preview_line_net(self, line: Dict[str, Any]) -> Dict[str, Any]:
         """按金额内核预演订单行净额（唯一内核 compute_line_amounts）。"""
-        line = dict(old_data or {})
-        line.update(data or {})
-        if _is_blank(line.get('unit_price')):
-            return 0.0
-        try:
-            from meta.services.sales_order_amount_service import compute_line_amounts
-            values = compute_line_amounts(
-                qty=Decimal(str(line.get('qty') or 0)),
-                unit_price=Decimal(str(line.get('unit_price') or 0)))
-        except Exception as exc:  # noqa: BLE001 - 内核异常 → 跳过金额校验
-            logger.warning('[purchase_contract_guard] 预演行金额失败: %s', exc)
-            return 0.0
-        return _to_float(values.get('net_amount'))
+        from meta.services.sales_order_amount_service import compute_line_amounts
+        return compute_line_amounts(
+            qty=Decimal(str(line.get('qty') or 0)),
+            unit_price=Decimal(str(line.get('unit_price') or 0)))
 
     def _currency_code(self, currency_id: Any) -> Optional[str]:
         """币种 id → code（C-PC-18 阶梯币种比对）；表缺失 → None 跳过比对。"""
@@ -1290,17 +1280,8 @@ class PurchaseContractGuardService(ContractGuardBase, ServiceGuard):
         mode = _status(value)
         return mode if mode in OVER_RELEASE_MODES else OVER_RELEASE_WARN
 
-    def _approval_threshold(self, org_id: Any = None) -> float:
-        dims = {} if _is_blank(org_id) else {'org_id': org_id}
-        try:
-            from meta.services.control_parameter_service import ControlParameterResolver
-            value = ControlParameterResolver(self.ds).resolve(
-                PARAM_APPROVAL_THRESHOLD, dims)
-        except Exception as exc:  # noqa: BLE001 - 参数表缺失 → 默认值
-            logger.warning('[purchase_contract_guard] 读取 %s 失败: %s',
-                           PARAM_APPROVAL_THRESHOLD, exc)
-            value = None
-        return _to_float(value, 0.0)
+    def _approval_dims(self, org_id: Any) -> Dict[str, Any]:
+        return {} if _is_blank(org_id) else {'org_id': org_id}
 
     @staticmethod
     def _contract_amount(data: Dict[str, Any],

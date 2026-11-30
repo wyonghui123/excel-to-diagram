@@ -865,42 +865,30 @@ class SalesContractGuardService(ContractGuardBase):
             return None
         return rows[0] if rows else None
 
-    def _preview_net_amount(self, data: Dict[str, Any],
-                            old_data: Optional[Dict[str, Any]] = None) -> float:
+    def _preview_line_net(self, line: Dict[str, Any]) -> Dict[str, Any]:
         """G-11 用：按金额内核预演订单行净额（Wave D2）。
 
         与落库同一纯函数（`SalesOrderAmountService.preview_line_values`），
         含币种精度舍入 / 含税价倒算 / 抬头分摊额；不再维护第二套估算公式。
-        取不到行/抬头或税率缺失 → 0（视为未定价，不占额；G-14 已拦价值链路）。
         """
-        line = dict(old_data or {})
-        line.update(data or {})
-        if _is_blank(line.get('unit_price')):
-            return 0.0
+        from decimal import Decimal
+        from meta.services.sales_order_amount_service import (
+            SalesOrderAmountService, compute_line_amounts,
+        )
         order_id = line.get('order_id')
         if _is_blank(order_id) and not _is_blank(line.get('id')):
             order_id = (self._load_order_line(line.get('id')) or {}).get('order_id')
         header = self._load_order_header(order_id)
-        try:
-            from decimal import Decimal
-            from meta.services.sales_order_amount_service import (
-                SalesOrderAmountService, compute_line_amounts,
-            )
-            if header:
-                values = SalesOrderAmountService(self.ds).preview_line_values(
-                    line, header)
-            else:
-                # 兜底（服务层单测 / 抬头尚未落库）：同一内核，默认 2 位精度
-                adjustment = (_to_float(line.get('header_discount_amount'))
-                              + _to_float(line.get('header_surcharge_amount')))
-                values = compute_line_amounts(
-                    qty=Decimal(str(line.get('qty') or 0)),
-                    unit_price=Decimal(str(line.get('unit_price') or 0)),
-                    net_adjustment=Decimal(str(adjustment)))
-        except Exception as exc:  # noqa: BLE001 - 税率缺失等 → 跳过 G-11
-            logger.warning('[sales_contract_guard] 预演行金额失败，跳过 G-11: %s', exc)
-            return 0.0
-        return _to_float(values.get('net_amount'))
+        if header:
+            return SalesOrderAmountService(self.ds).preview_line_values(
+                line, header)
+        # 兜底（服务层单测 / 抬头尚未落库）：同一内核，默认 2 位精度
+        adjustment = (_to_float(line.get('header_discount_amount'))
+                      + _to_float(line.get('header_surcharge_amount')))
+        return compute_line_amounts(
+            qty=Decimal(str(line.get('qty') or 0)),
+            unit_price=Decimal(str(line.get('unit_price') or 0)),
+            net_adjustment=Decimal(str(adjustment)))
 
     def _load_order_header(self, order_id: Any) -> Optional[Dict[str, Any]]:
         """G-11 预演所需的订单头最小字段集。"""
@@ -953,17 +941,6 @@ class SalesContractGuardService(ContractGuardBase):
         mode = str(value or '').strip().lower()
         return mode if mode in (OVER_RELEASE_WARN, OVER_RELEASE_BLOCK) \
             else OVER_RELEASE_WARN
-
-    def _approval_threshold(self) -> float:
-        """激活免审金额阈值（参数缺失 → 0 = 全量必审）。"""
-        try:
-            value = ControlParameterResolver(self.ds).resolve(
-                PARAM_APPROVAL_THRESHOLD, {})
-        except Exception as exc:  # noqa: BLE001 - 参数表缺失 → 默认值
-            logger.warning('[sales_contract_guard] 读取 %s 失败: %s',
-                           PARAM_APPROVAL_THRESHOLD, exc)
-            value = None
-        return _to_float(value, 0.0)
 
     @staticmethod
     def _contract_amount(data: Dict[str, Any],
