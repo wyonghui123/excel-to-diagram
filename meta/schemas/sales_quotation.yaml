@@ -1832,6 +1832,13 @@ ui_view_config:
           - net_amount
           - tax_amount
           - gross_amount
+      # [CAP-27] 单据留言与活动：人工协作（note/activity），与审计/任务事件合并展示、不双写
+      - title: 留言与活动
+        id: activity_section
+        type: activity_timeline
+        props:
+          sources: [audit_logs, task_events, activity_log]
+          allow_note: true
   child_sections:
     - child_object: sales_quotation_line
       title: 报价行

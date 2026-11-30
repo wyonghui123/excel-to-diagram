@@ -1763,6 +1763,15 @@ ui_view_config:
   # [金额回溯 2026-11-13] 统一只读金额分解分区，共用后端 amount-trace 契约
   # [规则回溯 2026-11-13] 规则推导分区，与销售订单共用 RuleTracePanel / RuleTraceService
   detail:
+    # [CAP-27] 单据留言与活动：人工协作（note/activity），与审计/任务事件合并展示、不双写
+    #   本对象无其它 facets（基本信息由 form.sections 渲染），故此处新建 facets 列表。
+    facets:
+      - title: 留言与活动
+        id: activity_section
+        type: activity_timeline
+        props:
+          sources: [audit_logs, task_events, activity_log]
+          allow_note: true
     # [9.13.4.1 2026-11-16] 单据侧只读审批投影（状态区）：数据来自
     #   GET /tasks?doc_ref_type=purchase_order&doc_ref_id=<id>，不做单据页决策。
     approval_progress:

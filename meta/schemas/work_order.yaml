@@ -1457,6 +1457,13 @@ ui_view_config:
         fields:
           - created_at
           - updated_at
+      # [CAP-27] 单据留言与活动：人工协作（note/activity），与审计/任务事件合并展示、不双写
+      - title: 留言与活动
+        id: activity_section
+        type: activity_timeline
+        props:
+          sources: [audit_logs, task_events, activity_log]
+          allow_note: true
 
   # 作业步骤子表：父字段由 work_order_operation.work_order_id 承载
   child_sections:
