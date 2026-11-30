@@ -47,6 +47,7 @@ import uuid
 from typing import Any, Dict, Optional
 
 from meta.core.doc_flow_schema import POOL_SALES_CONTRACT
+from meta.core.field_freeze import assert_unlocked, policies_for
 from meta.core.line_items import LineItems
 from meta.services.control_parameter_service import ControlParameterResolver
 from meta.services.default_resolvers import apply_grouped_defaults, diff_defaults
@@ -106,6 +107,13 @@ _QTY_EPSILON = 1e-6
 
 def _is_blank(value: Any) -> bool:
     return value is None or value == ''
+
+
+def _contract_field_same(field: str, old_value: Any, new_value: Any) -> bool:
+    """C-R3 原口径：旧值为空即跳过；否则按文本比较（新值 None 视为空串）。"""
+    if _is_blank(old_value):
+        return True
+    return str(old_value) == str(new_value or '')
 
 
 def _to_float(value: Any, default: float = 0.0) -> float:
@@ -416,16 +424,15 @@ class SalesContractGuardService:
         status = str(data.get('status') or '')
         old_status = str((old_data or {}).get('status') or '')
 
-        if not is_create and old_data:
-            if old_status and old_status != STATUS_DRAFT:
-                for field in ('contract_no', 'customer_account_id', 'currency_id'):
-                    old_value = (old_data or {}).get(field)
-                    new_value = data.get(field)
-                    if not _is_blank(old_value) \
-                            and str(old_value) != str(new_value or ''):
-                        raise SalesContractGuardError(
-                            f'合同已离开草稿，{field} 不可修改',
-                            field_name=field, rule='C-R3')
+        # C-R3 声明：meta/schemas/sales_contract.yaml › field_freezes（变更感知）
+        assert_unlocked(
+            data, old_data, is_create=is_create,
+            policies=policies_for('sales_contract', rule='C-R3'),
+            context={'state': old_status},
+            comparator=_contract_field_same,
+            error_factory=lambda field, rule: SalesContractGuardError(
+                f'合同已离开草稿，{field} 不可修改',
+                field_name=field, rule=rule or 'C-R3'))
 
         if status == STATUS_ACTIVE:
             # D5：approval_status 由拦截器解析审批策略后写入；pending / rejected 拒绝生效

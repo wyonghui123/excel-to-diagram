@@ -929,3 +929,12 @@ action_runtime:
         success: {type: boolean}
         data: {type: object}
         message: {type: string}
+
+# [CAP-32] C-R3：离开 draft 后合同号 / 客户 / 币种冻结（变更感知）。
+field_freezes:
+  - id: sales_contract_left_draft_locked
+    fields: [contract_no, customer_account_id, currency_id]
+    when:
+      state: [active, closed, terminated]
+    effect: readonly
+    rule: C-R3
