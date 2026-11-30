@@ -10,7 +10,7 @@ from pathlib import Path
 import sys
 
 # Target file path (use raw string to avoid escape issues)
-target_file = Path(r"d:\filework\excel-to-diagram\docs\specs\spec-permission-unification-wildcard-2026-07-19.md")
+target_file = Path(__file__).resolve().parents[1] / "docs" / "specs" / "spec-permission-unification-wildcard-2026-07-19.md"
 
 # Ensure parent directory exists
 target_file.parent.mkdir(parents=True, exist_ok=True)

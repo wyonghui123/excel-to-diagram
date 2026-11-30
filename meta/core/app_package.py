@@ -30,6 +30,7 @@ import hashlib
 import json
 import os
 import zipfile
+from dataclasses import asdict
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -156,6 +157,9 @@ def build_package(app_dir: Path, out_dir: Optional[Path] = None) -> Path:
              "product_code": manifest.product_binding.product_code}
             if manifest.product_binding else None
         ),
+        # [§6.2.5] 外部执行系统声明（含集成契约）；键集由 dataclass 派生，
+        # 不在此手写第二份字段清单（单一事实）
+        "external_systems": [asdict(decl) for decl in manifest.external_systems],
         "database_file": manifest.database_file,
         "bo_ids": read_bo_ids(manifest),
         "built_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),

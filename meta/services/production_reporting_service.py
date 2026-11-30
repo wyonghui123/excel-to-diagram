@@ -13,6 +13,7 @@
   · 工序 `qty_confirmed` 由本服务按 `production_tasks.qty_good` 重算写回（投影）。
 """
 import json
+import logging
 import sqlite3
 from datetime import datetime
 from typing import Any, Dict, List, Optional
@@ -48,6 +49,8 @@ from meta.services.inventory_posting_service import InventoryPostingService
 import meta.services.status_reducers  # noqa: F401 - 触发状态投影注册
 from meta.core.status_projection import apply_projection
 from meta.services.work_order_dims import dims_for_work_order
+
+logger = logging.getLogger(__name__)
 
 FEATURE_FLAG = 'ENABLE_WMS_WORK_EXECUTION'
 HEADER_TABLE = 'production_tasks'
@@ -412,8 +415,37 @@ class ProductionReportingService:
         operation_id = header.get('operation_id')
         if not _blank(operation_id):
             apply_projection(self.ds, 'work_order_operation_status', [operation_id])
+        self._mark_equipment_running(task)
         return self._summary(task_id, client_token, totals,
                              len(output_ids))
+
+    def _mark_equipment_running(self, task: Dict[str, Any]) -> None:
+        """报工成功 ⇒ 反查设备（`equipment.resource_id` = 任务资源）置 RUNNING。
+
+        异常仅告警：设备状态是投影，不影响报工事实落库。
+        """
+        resource_id = task.get('resource_id') if isinstance(task, dict) else None
+        if _blank(resource_id):
+            return
+        try:
+            rows = self.ds.query(
+                'SELECT id FROM equipment WHERE resource_id = ? LIMIT 1',
+                [resource_id])
+            if not rows:
+                return
+            from meta.services.equipment_status_service import (
+                EquipmentStatusService,
+            )
+            status_service = EquipmentStatusService(self.ds)
+            equipment_id = rows[0].get('id')
+            # spec-device-runtime-p1 §6.3：有进行中停机时不改状态（避免覆盖 DOWN/SETUP）
+            if status_service.open_downtime(equipment_id):
+                return
+            status_service.transition(
+                equipment_id, 'RUNNING', source='PRODUCTION_REPORT',
+                source_ref=str(task.get('id')))
+        except Exception:  # noqa: BLE001 - 状态投影失败不阻断报工
+            logger.warning('报工后设备状态置 RUNNING 失败', exc_info=True)
 
     # ------------------------------------------------------------------
     # 投影重算

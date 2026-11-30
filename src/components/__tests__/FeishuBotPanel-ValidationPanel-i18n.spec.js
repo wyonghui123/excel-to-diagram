@@ -4,6 +4,9 @@
 import { describe, it, expect, beforeEach } from 'vitest'
 import { setActivePinia, createPinia } from 'pinia'
 import { nextTick } from 'vue'
+import path from 'path'
+
+const REPO_ROOT = path.resolve(__dirname, '../../..')
 
 describe('FeishuBotPanel + ValidationPanel i18n 集成 (W5 第 2 批)', () => {
   beforeEach(() => {
@@ -13,7 +16,7 @@ describe('FeishuBotPanel + ValidationPanel i18n 集成 (W5 第 2 批)', () => {
   describe('FeishuBotPanel', () => {
     it('包含 4 行 t() 调用（title/三元连接状态/connecting/connect）', async () => {
       const fs = await import('fs')
-      const content = fs.readFileSync('d:/filework/excel-to-diagram/src/components/FeishuBotPanel.vue', 'utf-8')
+      const content = fs.readFileSync(path.join(REPO_ROOT, 'src/components/FeishuBotPanel.vue'), 'utf-8')
       const matches = content.match(/t\(['"]feishuBot\./g) || []
       expect(matches.length).toBeGreaterThanOrEqual(4)
     })
@@ -30,7 +33,7 @@ describe('FeishuBotPanel + ValidationPanel i18n 集成 (W5 第 2 批)', () => {
 
     it('导入 t 函数', async () => {
       const fs = await import('fs')
-      const content = fs.readFileSync('d:/filework/excel-to-diagram/src/components/FeishuBotPanel.vue', 'utf-8')
+      const content = fs.readFileSync(path.join(REPO_ROOT, 'src/components/FeishuBotPanel.vue'), 'utf-8')
       expect(content).toMatch(/import\s+\{\s*t\s*\}\s+from\s+['"]@\/i18n['"]/)
     })
   })
@@ -38,7 +41,7 @@ describe('FeishuBotPanel + ValidationPanel i18n 集成 (W5 第 2 批)', () => {
   describe('ValidationPanel', () => {
     it('包含 5 个 t() 调用（title/errorCount/warningCount/infoCount/filterHint/filteredSummary 插值）', async () => {
       const fs = await import('fs')
-      const content = fs.readFileSync('d:/filework/excel-to-diagram/src/components/ValidationPanel.vue', 'utf-8')
+      const content = fs.readFileSync(path.join(REPO_ROOT, 'src/components/ValidationPanel.vue'), 'utf-8')
       const matches = content.match(/t\(['"]validationPanel\./g) || []
       expect(matches.length).toBeGreaterThanOrEqual(5)
     })
@@ -52,7 +55,7 @@ describe('FeishuBotPanel + ValidationPanel i18n 集成 (W5 第 2 批)', () => {
 
     it('导入 t 函数', async () => {
       const fs = await import('fs')
-      const content = fs.readFileSync('d:/filework/excel-to-diagram/src/components/ValidationPanel.vue', 'utf-8')
+      const content = fs.readFileSync(path.join(REPO_ROOT, 'src/components/ValidationPanel.vue'), 'utf-8')
       expect(content).toMatch(/import\s+\{\s*t\s*\}\s+from\s+['"]@\/i18n['"]/)
     })
   })

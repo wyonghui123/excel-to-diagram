@@ -15,9 +15,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 # ── 路径 ──
-ROOT_CO = Path('D:/filework/.coord')
-ROOT_MAIN = Path('D:/filework/excel-to-diagram')
-STATUS_FILE = Path('D:/filework/.agent-status.json')
+ROOT_MAIN = Path(__file__).resolve().parents[1]
+ROOT_CO = ROOT_MAIN.parent / '.coord'
+STATUS_FILE = ROOT_MAIN.parent / '.agent-status.json'
 EVENTS_FILE = ROOT_CO / 'events.jsonl'
 
 # ── 6 状态定义 ──

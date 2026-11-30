@@ -270,10 +270,12 @@ def _registry_prune_idle(data: dict, idle_seconds: int = 600) -> tuple[dict, int
     return data, removed
 
 
-def _registry_register(services: dict, slot: int | None = None) -> None:
+def _registry_register(services: dict, slot: int | None = None,
+                       instance: dict | None = None) -> None:
     """登记本会话端口归属并刷新心跳。services: {svc_name: port}
 
     slot: 显式槽位 (acquire-session 分配的槽可能与当前 SESSION_SLOT 不同, 必须传)
+    instance: [§3.3.6 B-3] 可选实例身份 {id, db_path, env}；旧读者忽略该字段
     """
     data, _ = _registry_prune(_registry_read())
     # 端口所有权转移: 谁最后拉起服务谁持有。否则同一 Agent 下一次 CLI 调用
@@ -291,13 +293,16 @@ def _registry_register(services: dict, slot: int | None = None) -> None:
                 entry["services"] = kept
             else:
                 del data["sessions"][sid]
-    data["sessions"][SESSION_ID] = {
+    entry = {
         "slot": SESSION_SLOT if slot is None else slot,
         "pid": os.getpid(),
         "started_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "heartbeat": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "services": services,
     }
+    if instance:
+        entry["instance"] = instance
+    data["sessions"][SESSION_ID] = entry
     _registry_write(data)
 
 
@@ -316,6 +321,22 @@ def _registry_remove(session_id: str | None = None) -> None:
     data = _registry_read()
     if sid in data.get("sessions", {}):
         del data["sessions"][sid]
+        _registry_write(data)
+
+
+def _registry_remove_instance(instance_id: str) -> None:
+    """摘除注册表中该实例的陈旧条目（持有者 PID 已死才删）。"""
+    data = _registry_read()
+    sessions = data.get("sessions", {})
+    stale = [
+        sid for sid, e in sessions.items()
+        if (e.get("instance") or {}).get("id") == instance_id
+        and sid != SESSION_ID
+        and not _is_pid_alive(int(e.get("pid") or 0))
+    ]
+    for sid in stale:
+        del sessions[sid]
+    if stale:
         _registry_write(data)
 
 
@@ -351,6 +372,144 @@ def _registry_protected_pids() -> set:
         if pid:
             protected.add(int(pid))
     return protected
+
+
+# ============================================================================
+# [§3.3.6 阶段 B] 声明式实例 (--instance)
+#   单一事实: 实例清单/端口/db_path/apps 只来自 deploy_topology.yaml 的
+#   InstanceDecl（阶段 A）；本模块只读解析，并把派生结果注入进程 env。
+#   未传 --instance 时不触达任何本段代码 ⇒ 默认行为与今天一致。
+# ============================================================================
+#: 当前实例身份 {id, db_path, env}；None = 未使用实例（默认路径）
+ACTIVE_INSTANCE: dict | None = None
+#: 实例模式下服务日志文件名后缀（共享 backend.out 被旧进程持有会导致新进程
+#: 重定向失败、静默退出 —— 一实例一份日志，避免共用句柄）
+INSTANCE_LOG_SUFFIX = ""
+
+
+def _load_target_instances(env_name: str) -> list:
+    """读取指定环境的实例清单（显式优先，否则隐式 `<env>_default`）。
+
+    Raises:
+        FileNotFoundError / KeyError: yaml 缺失或环境名不存在
+        InstanceDeclError: 实例声明非法（阶段 A 校验）
+    """
+    lib_dir = PROJECT_ROOT / "tools" / "lib"
+    if str(lib_dir) not in sys.path:
+        sys.path.insert(0, str(lib_dir))
+    from deploy_topology import DeployTarget  # noqa: PLC0415 - 延迟导入, 默认路径零成本
+    return DeployTarget.from_name(env_name).resolve_instances()
+
+
+def _find_instance(env_name: str, instance_id: str):
+    """按 id 取实例；未命中抛 ValueError 并列出可用 id。"""
+    instances = _load_target_instances(env_name)
+    for decl in instances:
+        if decl.id == instance_id:
+            return decl
+    available = [d.id for d in instances]
+    raise ValueError(
+        f"实例 '{instance_id}' 不在环境 '{env_name}'；可用: {available}")
+
+
+def _apply_instance(decl) -> dict:
+    """把 InstanceDecl 转成运行期参数（纯函数，不触碰全局，便于单测）。
+
+    Returns:
+        {instance_id, ports{frontend,backend}, frontend_env, backend_env, db_path}
+
+    Raises:
+        ValueError: 实例未声明端口（隐式 `<env>_default` 不能作为运行单元）
+    """
+    if decl.fe_port is None or decl.be_port is None:
+        raise ValueError(
+            f"实例 '{decl.id}' 未声明 fe_port/be_port"
+            "（隐式实例不能作为运行单元，请在 yaml 的 instances: 中显式声明）")
+    db_path = decl.db_path or ""
+    # 远端 POSIX 路径不能用 WindowsPath 求父目录（会变成反斜杠）
+    if "/" in db_path:
+        db_dir = db_path.rsplit("/", 1)[0]
+    elif db_path:
+        db_dir = str(Path(db_path).parent)
+    else:
+        db_dir = ""
+    backend_env = {
+        "AGENT_PORT": str(decl.be_port),
+        "SQLITE_DB_PATH": db_path,
+        "SQLITE_DB_DIR": db_dir,
+    }
+    # 空 apps ⇒ 不注入，保持 legacy（ENABLED_APPS 未设置时不加载任何应用）
+    if decl.apps:
+        backend_env["ENABLED_APPS"] = ",".join(decl.apps)
+    return {
+        "instance_id": decl.id,
+        "ports": {"frontend": decl.fe_port, "backend": decl.be_port},
+        "frontend_env": {
+            "VITE_PORT": str(decl.fe_port),
+            "BACKEND_PORT": str(decl.be_port),
+        },
+        "backend_env": backend_env,
+        "db_path": db_path,
+    }
+
+
+def _instance_conflicts(active: dict, instance_id: str, ports: dict,
+                        db_path: str, session_id: str = "") -> list:
+    """跨会话冲突判定（纯函数）：端口 / 同 instance.id / 同 db_path。
+
+    active: {session_id: registry_entry}（调用方传入活跃条目）
+    """
+    problems: list = []
+    for sid, entry in active.items():
+        if sid == session_id:
+            continue
+        inst = entry.get("instance") or {}
+        if inst.get("id") == instance_id:
+            problems.append(
+                f"实例 '{instance_id}' 已被会话 {sid} 占用"
+                f" (slot={entry.get('slot')}, pid={entry.get('pid')})")
+        if db_path and inst.get("db_path") == db_path:
+            problems.append(
+                f"db_path 已被会话 {sid} 的实例 '{inst.get('id')}' 使用: {db_path}")
+        owned = set((entry.get("services") or {}).values())
+        for svc, port in ports.items():
+            if port in owned:
+                problems.append(f"端口 {port}({svc}) 已被会话 {sid} 占用")
+    return problems
+
+
+def _validate_instance_slot(slot: int | None, instance: str | None) -> None:
+    """`--instance` 与 `--slot` 互斥（两套端口派生不得叠加）。"""
+    if slot is not None and instance:
+        raise ValueError(
+            "--instance 与 --slot 互斥：实例用显式端口，slot 用步长派生，"
+            "二者不能同时指定")
+
+
+def _apply_instance_to_globals(applied: dict, env_name: str) -> None:
+    """把实例参数落到模块级 SERVICES / 状态文件（main 在命令分发前调用）。"""
+    global FE_PORT, BE_PORT, ACTIVE_INSTANCE, INSTANCE_LOG_SUFFIX
+    global STATUS_FILE, LOCK_FILE, LOG_FILE, STARTUP_STATE_FILE
+
+    fe = applied["ports"]["frontend"]
+    be = applied["ports"]["backend"]
+    FE_PORT, BE_PORT = fe, be
+    suffix = f".{applied['instance_id']}"
+    INSTANCE_LOG_SUFFIX = suffix
+    STATUS_FILE = PROJECT_ROOT / f".service_status{suffix}.json"
+    LOCK_FILE = PROJECT_ROOT / f".service_manager.lock{suffix}"
+    LOG_FILE = PROJECT_ROOT / f".service_manager.log{suffix}"
+    STARTUP_STATE_FILE = PROJECT_ROOT / f".startup_state{suffix}.json"
+
+    SERVICES["frontend"]["port"] = fe
+    SERVICES["backend"]["port"] = be
+    SERVICES["frontend"].setdefault("env", {}).update(applied["frontend_env"])
+    SERVICES["backend"].setdefault("env", {}).update(applied["backend_env"])
+    ACTIVE_INSTANCE = {
+        "id": applied["instance_id"],
+        "db_path": applied["db_path"],
+        "env": env_name,
+    }
 
 
 def _get_current_git_commit() -> str:
@@ -849,7 +1008,8 @@ def _reconcile_orphans(svc_name: str) -> None:
                    capture_output=True, timeout=10)
     # backend 孤儿: 等价进程家族一并清 (waitress_server.py 所有实例),
     # 但保护其他活跃会话登记的 waitress ([P0 2026-09-06])
-    if svc_name == "backend":
+    # [§3.3.6] 实例模式禁止家族清理（会误杀其他实例/共享后端）
+    if svc_name == "backend" and not ACTIVE_INSTANCE:
         killed = _kill_all_backend_processes(exclude=_registry_protected_pids())
         if killed:
             _log(f"  backend family cleanup: killed {killed} waitress process(es)")
@@ -871,7 +1031,7 @@ def _cleanup_stale_db_lock() -> None:
       - empty: 0 字节空文件 (无主)
     live_locked (读取被字节锁拒绝) = 有活跃进程真实持有, 绝不删除。
     """
-    lock_file = PROJECT_ROOT / "meta" / ".architecture.lock"
+    lock_file = _db_lock_path()
     if not lock_file.exists():
         return
     probe = _db_lock_probe()
@@ -883,6 +1043,17 @@ def _cleanup_stale_db_lock() -> None:
             pass
 
 
+def _db_lock_path() -> Path:
+    """平台库进程锁路径（与平台库同目录，一库一锁；§3.3.6）。
+
+    单一事实：路径由 `meta.core.db_path.get_db_lock_path()` 决定，不在此重复推导。
+    """
+    if str(PROJECT_ROOT) not in sys.path:
+        sys.path.insert(0, str(PROJECT_ROOT))
+    from meta.core.db_path import get_db_lock_path
+    return Path(get_db_lock_path())
+
+
 def _db_lock_probe() -> dict:
     """[P2 2026-09-05] DB 锁状态探针。
 
@@ -891,7 +1062,7 @@ def _db_lock_probe() -> dict:
     可读 = 锁已释放 (持有者进程已死或从未锁上)。
     """
     import io
-    lock_file = PROJECT_ROOT / "meta" / ".architecture.lock"
+    lock_file = _db_lock_path()
     if not lock_file.exists():
         return {"state": "none"}
     try:
@@ -1151,6 +1322,12 @@ def status_command():
 
     print("  " + "=" * 50)
 
+    if ACTIVE_INSTANCE:
+        print(f"  Instance: {ACTIVE_INSTANCE['id']} "
+              f"(env={ACTIVE_INSTANCE.get('env', '?')}, "
+              f"db={ACTIVE_INSTANCE.get('db_path') or '-'})")
+        print("  " + "-" * 50)
+
     # V2.1 新增：检测代码版本是否 stale（防止"调试旧代码"事故）
     stale_info = _check_code_version_stale()
     if stale_info.get("stale"):
@@ -1212,7 +1389,9 @@ def stop_command(name: str = None):
             # V2.1 增强：先杀掉所有 waitress_server.py 启动的 python 进程
             # 防止旧 python.exe 进程残留（即使不在 LISTEN 端口）
             # [P0 2026-09-06] 保护其他活跃会话的 waitress
-            if svc_name == "backend":
+            # [§3.3.6] 实例模式下**禁止**家族清理 —— 各实例独立进程，家族清理
+            #   会误杀其他实例/共享环境的后端（实例只按自己的端口/PID 停止）。
+            if svc_name == "backend" and not ACTIVE_INSTANCE:
                 killed_count = _kill_all_backend_processes(exclude=_registry_protected_pids())
                 if killed_count > 0:
                     _log(f"  V2.1: Killed {killed_count} stale backend processes")
@@ -1247,7 +1426,8 @@ def stop_command(name: str = None):
 
             # V2.1 增强：再杀一次所有 waitress_server.py 进程（兜底）
             # [P0 2026-09-06] 保护其他活跃会话的 waitress
-            if svc_name == "backend":
+            # [§3.3.6] 实例模式禁止家族清理（会误杀其他实例/共享后端）
+            if svc_name == "backend" and not ACTIVE_INSTANCE:
                 _kill_all_backend_processes(exclude=_registry_protected_pids())
 
             # 等待端口释放
@@ -1265,6 +1445,9 @@ def stop_command(name: str = None):
         _write_status(status)
         # [P0 2026-09-06] stop 完成后摘除本会话端口注册 (不再持有端口)
         _registry_remove()
+        # [§3.3.6] 实例停止后摘除同实例的陈旧条目，避免下一轮启动被自己挡住
+        if ACTIVE_INSTANCE:
+            _registry_remove_instance(ACTIVE_INSTANCE["id"])
         return 0
     finally:
         _release_lock()
@@ -1327,8 +1510,8 @@ def start_command(name: str = None):
                 start_cmd,
                 cwd=str(PROJECT_ROOT),
                 env=svc_env,
-                stdout=open(PROJECT_ROOT / "scripts" / "logs" / f"{config['service_name']}.out", "ab"),
-                stderr=open(PROJECT_ROOT / "scripts" / "logs" / f"{config['service_name']}.err", "ab"),
+                stdout=open(PROJECT_ROOT / "scripts" / "logs" / f"{config['service_name']}{INSTANCE_LOG_SUFFIX}.out", "ab"),
+                stderr=open(PROJECT_ROOT / "scripts" / "logs" / f"{config['service_name']}{INSTANCE_LOG_SUFFIX}.err", "ab"),
                 creationflags=creation_flags,
             )
 
@@ -1369,7 +1552,7 @@ def start_command(name: str = None):
         _clear_proc_cache()
         # [P0 2026-09-06] 本会话端口归属登记 (孤儿对账/stop 保护的数据基础)
         if registered:
-            _registry_register(registered)
+            _registry_register(registered, instance=ACTIVE_INSTANCE)
         return 0
     finally:
         _release_lock()
@@ -1461,6 +1644,170 @@ def release_session_command() -> int:
 def _doctor_problem(code, message, suggestion):
     """[FR-014] doctor 问题项：错误码 + 中文说明 + 修复建议。"""
     return {'code': code, 'message': message, 'suggestion': suggestion}
+
+
+def _doctor_asset_rule_drift(problems):
+    """[批次 8] 资产域规则模型漂移：字典类型 / 新表 / strict_schema 参数。"""
+    import sqlite3
+
+    print("\n[7] 资产域规则模型漂移")
+    db_env = os.environ.get("SQLITE_DB_PATH") or os.environ.get("ARCH_DB_PATH")
+    db_path = Path(db_env) if db_env else PROJECT_ROOT / "meta" / "architecture.db"
+    if not db_path.exists():
+        print(f"  (跳过) 数据库不存在: {db_path}")
+        return
+
+    param_code = "asset.strict_schema"
+    try:
+        if str(PROJECT_ROOT) not in sys.path:
+            sys.path.insert(0, str(PROJECT_ROOT))
+        from meta.core.asset_rule_params import PARAM_STRICT_SCHEMA
+        param_code = PARAM_STRICT_SCHEMA
+    except Exception:  # noqa: BLE001 兜底用字面量，不影响体检
+        pass
+
+    conn = None
+    try:
+        conn = sqlite3.connect(str(db_path), timeout=10)
+        strict = False
+        def_row = conn.execute(
+            "SELECT id FROM control_parameter_defs WHERE code=?",
+            (param_code,)).fetchone()
+        if def_row:
+            value_row = conn.execute(
+                "SELECT value FROM control_parameter_values WHERE "
+                "control_parameter_id=? AND org_id IS NULL AND "
+                "document_type_id IS NULL AND line_type_id IS NULL AND "
+                "item_group_id IS NULL ORDER BY specificity_rank LIMIT 1",
+                (def_row[0],)).fetchone()
+            if value_row:
+                strict = str(value_row[0]).strip().lower() in (
+                    "1", "true", "yes", "on")
+        else:
+            print(f"  [WARN] 参数未播种: {param_code} (执行迁移 v394)")
+        print(f"  参数 {param_code} = {'true' if strict else 'false'}")
+
+        checks = []
+        for enum_code in ("FAILURE_CODE", "PERMIT_TYPE"):
+            row = conn.execute(
+                "SELECT id FROM enum_types WHERE id=?", (enum_code,)).fetchone()
+            checks.append((f"enum_types({enum_code})", bool(row)))
+        for table in ("work_order_permits", "rule_traces"):
+            row = conn.execute(
+                "SELECT name FROM sqlite_master WHERE type='table' AND name=?",
+                (table,)).fetchone()
+            checks.append((f"table {table}", bool(row)))
+
+        missing = [name for name, ok in checks if not ok]
+        for name, ok in checks:
+            print(f"  {'OK  ' if ok else 'MISS'} {name}")
+        if missing:
+            message = "资产域对象缺失: " + ", ".join(missing)
+            if strict:
+                problems.append(_doctor_problem(
+                    'doctor_asset_rule_drift', message,
+                    '执行 schema 同步与 v391/v394 迁移后重启体检'))
+            else:
+                print(f"  [WARN] {message} (strict_schema=false，不阻断)")
+    except sqlite3.Error as exc:
+        print(f"  (跳过) 读取数据库失败: {exc}")
+    finally:
+        if conn is not None:
+            conn.close()
+
+
+def _doctor_rule_trace_volume(problems):
+    """[M2-4] rule_traces 体量只读统计：总量 / 近 7 天增量 / 单日峰值。"""
+    import sqlite3
+
+    print("\n[9] 规则轨迹体量 (rule_traces)")
+    db_env = os.environ.get("SQLITE_DB_PATH") or os.environ.get("ARCH_DB_PATH")
+    db_path = Path(db_env) if db_env else PROJECT_ROOT / "meta" / "architecture.db"
+    if not db_path.exists():
+        print(f"  (跳过) 数据库不存在: {db_path}")
+        return
+    conn = None
+    try:
+        conn = sqlite3.connect(str(db_path), timeout=10)
+        exists = conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name='rule_traces'"
+        ).fetchone()
+        if not exists:
+            print("  (跳过) rule_traces 表不存在 (执行 schema 同步)")
+            return
+        total = int(conn.execute("SELECT COUNT(*) FROM rule_traces").fetchone()[0] or 0)
+        rows = conn.execute(
+            "SELECT date(created_at) AS day, COUNT(*) AS cnt FROM rule_traces "
+            "WHERE created_at >= date('now', '-7 day') GROUP BY day ORDER BY day"
+        ).fetchall()
+        recent = sum(int(row[1] or 0) for row in rows)
+        peak = max([int(row[1] or 0) for row in rows] or [0])
+        print(f"  总行数: {total:,}  近 7 天增量: {recent:,}  单日峰值: {peak:,}")
+        for day, cnt in rows:
+            print(f"    {day}: {int(cnt):,}")
+        over_total = total > 500000
+        over_daily = peak > 50000
+        if over_total or over_daily:
+            reasons = []
+            if over_total:
+                reasons.append(f"总量 {total:,} > 500,000")
+            if over_daily:
+                reasons.append(f"单日峰值 {peak:,} > 50,000")
+            message = "rule_traces 体量偏大: " + "；".join(reasons)
+            print(f"  [WARN] {message}")
+            problems.append(_doctor_problem(
+                'doctor_rule_trace_volume', message,
+                '设置 RULE_TRACE_MODE=block_only 或 off 降低写入量，并按需归档历史轨迹'))
+    except sqlite3.Error as exc:
+        print(f"  (跳过) 读取数据库失败: {exc}")
+    finally:
+        if conn is not None:
+            conn.close()
+
+
+def _doctor_instances(problems):
+    """[8] 实例声明与冲突（§3.3.6）：.env 实例键 / 声明清单 / 跨会话冲突。"""
+    print("\n[8] 实例声明与冲突 (deploy_topology.yaml)")
+    env_keys = ("ENABLED_APPS", "SQLITE_DB_PATH", "SQLITE_DB_DIR", "AGENT_PORT")
+    env_file = PROJECT_ROOT / ".env"
+    if env_file.exists():
+        for line in env_file.read_text(encoding="utf-8", errors="ignore").splitlines():
+            text = line.strip()
+            if not text or text.startswith("#") or "=" not in text:
+                continue
+            key = text.split("=", 1)[0].strip()
+            if key in env_keys:
+                print(f"  [WARN] .env 含实例键 {key} — override=True 会覆盖 --instance 注入值")
+                problems.append(_doctor_problem(
+                    'doctor_env_instance_key',
+                    f".env 含实例键 {key}（会覆盖 --instance 注入值）",
+                    f"从 .env 删除 {key}，改由实例声明注入"))
+
+    active = _registry_active_entries()
+    declared = 0
+    for env_name in ("dev", "staging", "production"):
+        try:
+            instances = _load_target_instances(env_name)
+        except Exception as e:  # noqa: BLE001 - 缺 yaml / 声明非法时体检不中断
+            print(f"  {env_name}: (跳过) 实例清单不可用: {e}")
+            continue
+        for decl in instances:
+            if decl.id == f"{env_name}_default":
+                continue
+            declared += 1
+            print(f"  {env_name}/{decl.id}: FE={decl.fe_port} BE={decl.be_port} "
+                  f"apps={decl.apps or '[]'} db={decl.db_path or '-'}")
+            conflicts = _instance_conflicts(
+                active, decl.id,
+                {"frontend": decl.fe_port, "backend": decl.be_port},
+                decl.db_path)
+            for msg in conflicts:
+                print(f"    [CONFLICT] {msg}")
+                problems.append(_doctor_problem(
+                    'doctor_instance_conflict', msg,
+                    '停止占用会话，或改用其他实例 id / 端口'))
+    if not declared:
+        print("  (未声明显式实例 — 全部按隐式 <env>_default 运行, 零影响)")
 
 
 def doctor_command(fix: bool = False) -> int:
@@ -1593,6 +1940,15 @@ def doctor_command(fix: bool = False) -> int:
     else:
         print("  当前运行模式: 共享环境 slot=0 (restart/stop 受多会话保护约束)")
 
+    # 7. 资产域规则模型漂移 (批次 8)
+    _doctor_asset_rule_drift(problems)
+
+    # 8. 实例声明与冲突 (§3.3.6)
+    _doctor_instances(problems)
+
+    # 9. 规则轨迹体量 (M2-4)
+    _doctor_rule_trace_volume(problems)
+
     # 结论
     print("\n" + "=" * 64)
     if not problems:
@@ -1629,8 +1985,14 @@ def main():
     target = None
     custom_port = None
     custom_slot = None
+    custom_env = None
+    custom_instance = None
+    # 参数值不能被后续分支当成服务名（例: --instance probe_a 的值含 "be"）
+    _value_indices: set = set()
     # 解析剩余参数 (支持 --port N, 例如 restart_backend.py 委派时用)
     for i, arg in enumerate(sys.argv[2:], start=2):
+        if i in _value_indices:
+            continue
         if arg == "--keep-orphans":
             # [P1 2026-09-05] 逃生口: 不清理不受管进程 (默认必清)
             globals()["KEEP_ORPHANS"] = True
@@ -1640,6 +2002,7 @@ def main():
         elif arg == "--fix":
             pass  # doctor --fix 由 command 分支处理
         elif arg in ("--slot",) and i + 1 < len(sys.argv):
+            _value_indices.add(i + 1)
             try:
                 custom_slot = int(sys.argv[i + 1])
             except ValueError:
@@ -1649,7 +2012,18 @@ def main():
                 custom_slot = int(arg.split("=", 1)[1])
             except ValueError:
                 pass
+        elif arg in ("--env",) and i + 1 < len(sys.argv):
+            _value_indices.add(i + 1)
+            custom_env = sys.argv[i + 1]
+        elif arg.startswith("--env="):
+            custom_env = arg.split("=", 1)[1]
+        elif arg in ("--instance",) and i + 1 < len(sys.argv):
+            _value_indices.add(i + 1)
+            custom_instance = sys.argv[i + 1]
+        elif arg.startswith("--instance="):
+            custom_instance = arg.split("=", 1)[1]
         elif arg in ("--port", "-p") and i + 1 < len(sys.argv):
+            _value_indices.add(i + 1)
             try:
                 custom_port = int(sys.argv[i + 1])
             except ValueError:
@@ -1694,6 +2068,39 @@ def main():
                 if k in ("VITE_PORT", "AGENT_PORT", "BACKEND_PORT"):
                     env_cfg[k] = str(FE_PORT_local if k == "VITE_PORT" else BE_PORT_local)
 
+    # [§3.3.6 B-2] --instance: 声明式实例 (与 --slot 互斥)
+    #   单一事实: 端口/db_path/apps 全部来自 deploy_topology.yaml 的 InstanceDecl。
+    if custom_instance:
+        try:
+            _validate_instance_slot(custom_slot, custom_instance)
+        except ValueError as e:
+            _log(f"ERROR: {e}")
+            return 1
+        env_name = custom_env or os.environ.get("SM_ENV") or "dev"
+        try:
+            decl = _find_instance(env_name, custom_instance)
+            applied = _apply_instance(decl)
+        except Exception as e:  # noqa: BLE001 - yaml 缺失 / 未命中 / 声明非法 / 缺端口
+            _log(f"ERROR: 无法加载实例: {e}")
+            return 1
+        applied = _apply_instance(decl)
+        conflicts = _instance_conflicts(
+            _registry_active_entries(), applied["instance_id"],
+            applied["ports"], applied["db_path"], SESSION_ID)
+        # 冲突门禁只拦"要占用端口/库"的命令；stop/status/doctor 必须放行
+        if conflicts and command in (
+                "start", "start-fe", "start-be", "restart"):
+            for msg in conflicts:
+                print(f"  [CONFLICT] {msg}")
+            if not FORCE:
+                print("  如确需接管: 加 --force；或改用其他实例 id")
+                return 1
+            print("  --force: 继续启动（可能覆盖他人端口/库）")
+        _apply_instance_to_globals(applied, env_name)
+        print(f"  instance={applied['instance_id']} env={env_name} "
+              f"FE={applied['ports']['frontend']} BE={applied['ports']['backend']} "
+              f"db={applied['db_path'] or '-'}")
+
     # 如果传了 --port, 临时覆盖 SERVICES 的端口 (用于 restart_backend.py 委派)
     # [FIX 2026-09-05] 必须同步覆盖 env: backend 的 AGENT_PORT / frontend 的
     # BACKEND_PORT 硬编码在 SERVICES 配置里, 只改 port 会导致 waitress 仍绑定
@@ -1706,6 +2113,9 @@ def main():
                 env_cfg["AGENT_PORT"] = str(custom_port)
             if "BACKEND_PORT" in env_cfg:
                 env_cfg["BACKEND_PORT"] = str(custom_port)
+
+        if ACTIVE_INSTANCE:
+            _log("WARNING: --port 覆盖了实例端口, 实例语义 (db/apps) 仍生效但端口与声明不一致")
 
     if command == "status":
         return status_command()

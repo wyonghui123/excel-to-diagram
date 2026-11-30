@@ -153,16 +153,47 @@ def test_create_work_order_rejects_missing_equipment():
 # 追溯型动作
 # ─────────────────────────────────────────────────────────────────────────────
 
-def test_record_downtime_records_trace_only():
+def test_record_downtime_writes_ledger(monkeypatch):
     ds = _MemDS(_equipment())
+    calls = {}
+    closed = {'id': 5, 'downtime_no': 'ED-20261130-0001',
+              'end_at': '2026-11-30 09:45:00'}
+
+    class _FakeService:
+        def __init__(self, data_source=None):
+            calls['ds'] = data_source
+
+        def open(self, equipment_id, **kwargs):
+            calls['open'] = (equipment_id, kwargs)
+            return {'downtime': dict(closed, end_at=None)}
+
+        def close(self, downtime_id, **kwargs):
+            calls['close'] = (downtime_id, kwargs)
+
+        def find_open(self, equipment_id):
+            return dict(closed)
+
+    monkeypatch.setattr(
+        'meta.services.equipment_downtime_service.EquipmentDowntimeService',
+        _FakeService)
+
     executor = get_case_executor(CASE_TYPE_FAILURE, 'record_downtime')
     ctx = _ctx(_case(), {'id': 12, 'action_code': 'record_downtime', 'qty': 45}, ds)
 
     executor.validate(ctx)
     result = executor.execute(ctx)
 
+    assert calls['ds'] is ds
+    equipment_id, opened = calls['open']
+    assert equipment_id == 101
+    assert opened['source'] == 'WORK_ORDER'
+    assert opened['downtime_type'] == 'unplanned'
+    assert opened['reason_code'] == 'EQUIP_FAILURE'
+    assert 'close' in calls
     assert result.result['recorded'] is True
     assert result.result['downtime_minutes'] == 45
+    assert result.result['downtime_no'] == 'ED-20261130-0001'
+    assert result.result['status'] == 'closed'
     assert ds.work_orders == {}
 
 

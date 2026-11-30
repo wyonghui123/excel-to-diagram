@@ -34,6 +34,8 @@ const STATIC_ROUTE_NAMES = new Set([
   'handling-unit-docs', 'handling-unit-seal',
   // 供应商待开票台账（custom_page，静态路由在 router/modules/business.js 注册）
   'supplier-uninvoiced-ledger',
+  // 设备运行时看板（custom_page，静态路由在 router/modules/business.js 注册）
+  'equipment-runtime-board',
   // 消息中心 / 订阅设置（FR-10，静态路由在 router/modules/system.js 注册）
   'notifications', 'notification-settings'
 ])
@@ -51,6 +53,8 @@ const STATIC_ROUTE_PATHS = new Set([
   '/warehouse/handling-unit-docs', '/warehouse/handling-unit-seal',
   // 供应商待开票台账（custom_page）
   '/purchase/supplier-uninvoiced-ledger',
+  // 设备运行时看板（custom_page）
+  '/equipment/equipment-runtime-board',
   // 消息中心 / 订阅设置（FR-10）
   '/notifications', '/settings/notifications',
 ])

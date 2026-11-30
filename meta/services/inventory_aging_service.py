@@ -38,7 +38,7 @@ KEY_COLUMNS = (
 MATCH_COLUMNS = (
     'location_id', 'item_id', 'batch_id', 'stock_status',
     'stock_segment_type', 'project_id', 'project_task_id',
-    'sales_order_line_id', 'owner_party_id',
+    'sales_order_line_id', 'owner_party_id', 'custodian_party_id',
 )
 
 

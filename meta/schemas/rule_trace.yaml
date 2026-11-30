@@ -1,0 +1,188 @@
+# ============================================
+# 规则判定轨迹
+# 说明: 记录资产域各规则守卫的判定结果（allow/block/override/skip），
+#       用于规则命中追溯与审计。写入为 fail-open：任何异常不得影响业务事务。
+# ============================================
+
+id: rule_trace
+name: 规则判定轨迹
+table_name: rule_traces
+description: 规则判定轨迹记录各守卫的判定结果与输入快照，支撑规则命中追溯
+persistent: true
+is_view: false
+
+semantics:
+  meaning: 规则判定轨迹
+  category: system_entity
+  hierarchy_level: 0
+  aliases:
+    - 规则轨迹
+    - RuleTrace
+    - 规则命中记录
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+
+  - id: trace_id
+    name: 轨迹ID
+    type: string
+    db_column: trace_id
+    required: true
+    max_length: 64
+    description: 单次服务调用的轨迹标识（uuid4）
+    semantics:
+      meaning: 同一业务操作内多个守卫共享的调用链标识
+
+  - id: rule_key
+    name: 规则键
+    type: string
+    db_column: rule_key
+    required: true
+    max_length: 120
+    description: "规则键（control_parameter / state_machine / approval 前缀）"
+    semantics:
+      meaning: 命中的规则单一真源键，由 rule_keys / 违规码注册表生成
+
+  - id: violation_code
+    name: 违规码
+    type: string
+    db_column: violation_code
+    max_length: 60
+    description: 违规码（allow/skip 时为空）
+    semantics:
+      meaning: 取 meta/core/asset_rule_codes.py 注册的违规码常量
+
+  - id: object_type
+    name: 对象类型
+    type: string
+    db_column: object_type
+    required: true
+    max_length: 60
+    description: 被判定的业务对象类型
+    semantics:
+      meaning: 如 work_order / work_order_component / case
+
+  - id: object_id
+    name: 对象ID
+    type: integer
+    db_column: object_id
+    description: 被判定的业务对象ID
+    semantics:
+      meaning: 被判定对象的业务主键
+
+  - id: decision
+    name: 判定结果
+    type: string
+    db_column: decision
+    required: true
+    description: 判定结果
+    semantics:
+      meaning: allow 放行 / block 阻断 / override 旁路 / skip 跳过
+      filterable: true
+      filter_type: enum
+    enum_values:
+      - value: allow
+        label: 放行
+        color: success
+        icon: circle-check
+        category: final
+        description: 规则满足，放行
+      - value: block
+        label: 阻断
+        color: danger
+        icon: circle-close
+        category: error
+        description: 规则不满足，拒绝写入
+      - value: override
+        label: 旁路
+        color: warning
+        icon: warning
+        category: active
+        description: 以原因/审批等旁路方式放行
+      - value: skip
+        label: 跳过
+        color: info
+        icon: minus
+        category: active
+        description: 前置条件不满足（未启用/缺配置），未做判定
+    value_help:
+      source:
+        type: enum
+        enum_type_id: rule_trace_decision
+    ui:
+      widget: select
+
+  - id: parameter_code
+    name: 参数码
+    type: string
+    db_column: parameter_code
+    max_length: 80
+    description: 判定所依据的控制参数码
+    semantics:
+      meaning: 取 meta/core/asset_rule_params.py 注册的参数码
+
+  - id: parameter_value
+    name: 参数值
+    type: string
+    db_column: parameter_value
+    max_length: 200
+    description: 判定时读取到的参数值（字符串化）
+    semantics:
+      meaning: 维度解析后的实际取值，便于复现判定
+
+  - id: inputs_json
+    name: 输入快照
+    type: json
+    db_column: inputs_json
+    description: 判定输入快照
+    semantics:
+      meaning: JSON对象，记录数量/上限/缺口等判定依据
+
+  - id: message
+    name: 说明
+    type: string
+    db_column: message
+    max_length: 500
+    description: 判定说明或阻断原因
+    semantics:
+      meaning: 面向排障的自然语言说明
+
+  - id: actor
+    name: 操作人
+    type: string
+    db_column: actor
+    max_length: 64
+    description: 触发判定的操作人
+    semantics:
+      meaning: 服务入参 actor
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    required: true
+    default: "NOW()"
+    description: 判定时间
+    semantics:
+      meaning: 轨迹写入时间戳
+
+indexes:
+  - fields: [rule_key, created_at]
+    name: idx_rule_traces_rule_created
+    description: 按规则键 + 时间索引（规则命中率统计）
+
+  - fields: [object_type, object_id]
+    name: idx_rule_traces_object
+    description: 按对象索引（单对象判定追溯）
+
+  - fields: [trace_id]
+    name: idx_rule_traces_trace_id
+    description: 按轨迹ID索引（调用链回放）

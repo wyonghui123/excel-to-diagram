@@ -511,7 +511,13 @@ def test_retire_blocked_by_active_installation(env):
     with pytest.raises(AssetLifecycleError) as exc:
         _service(env).retire(equipment_id)
     assert exc.value.code == 'ASSET_RETIRE_BLOCKED'
-    assert any('安装使用期' in b for b in exc.value.details['blockers'])
+    blocker = next(b for b in exc.value.details['blockers'] if '安装使用期' in b)
+    # G4 验收：阻断项必须列出安装位置与安装时间
+    assert 'A 厂区' in blocker
+    install = env['ds'].query(
+        'SELECT installed_at FROM equipment_installations WHERE equipment_id = ?',
+        [equipment_id])[0]
+    assert str(install['installed_at'])[:10] in blocker
 
 
 def test_retire_blocked_by_open_work_order(env):

@@ -1,0 +1,335 @@
+# 工作许可 (Work Order Permit) — 资产域规则模型接线 / 批次 4
+# 依据: docs/specs/plan-asset-rule-model-wiring-2026-11-22.md（批次 4）
+#
+# 定位: 工单释放门禁的许可凭据，通过 work_order.yaml 的 child_sections 挂载。
+#
+# 口径:
+#   ① 许可类型不建表：permit_type 存平台字典 enum_types(id='PERMIT_TYPE') 的
+#      enum_values.code 码值字符串，**无 FK**；新增类型只加字典行。
+#   ② 有效期（valid_from / valid_to）是「许可是否有效」的唯一事实。
+#   ③ 释放门禁只认 status='issued' 且当前时间落在有效期内的许可。
+#   ④ permit_no 由平台取号（PT）生成，服务层不手写取号。
+
+id: work_order_permit
+name: 工作许可
+table_name: work_order_permits
+description: 工单作业许可（类型取 PERMIT_TYPE 字典码值，有效期决定是否有效）
+display_name_field: permit_no
+parent_object: work_order
+
+hierarchy:
+  parent_field: work_order_id
+
+numbering:
+  no_field: permit_no
+  code: PT
+  pattern: 'PT-{DATE:yyyymm}-{SEQ:6}'
+
+semantics:
+  meaning: 工作许可
+  category: business_document_line
+  aliases:
+    - 工作许可
+    - 作业许可
+    - Work Permit
+
+deletion_policy:
+  mode: cascade
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude:
+      - id
+      - created_at
+      - updated_at
+  delete:
+    enabled: true
+    fields: business_only
+    exclude:
+      - id
+      - created_at
+      - updated_at
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: work_order_id
+    name: 工单
+    type: integer
+    db_column: work_order_id
+    required: true
+    description: 所属工单（父字段）
+    semantics:
+      meaning: 所属工单
+      display:
+        type: association
+        target_type: work_order
+        display_field: work_order_no
+    ui:
+      widget: select
+      relation: work_order
+      multiple: false
+
+  - id: permit_no
+    name: 许可编号
+    type: string
+    db_column: permit_no
+    required: true
+    unique: true
+    max_length: 32
+    description: 许可编号（平台取号 PT-<yyyyMM>-<seq>，生成后不可修改）
+    semantics:
+      meaning: 许可业务编号
+      business_key: true
+      immutable: true
+      readonly_always: true
+      data_category: code
+      searchable: true
+    ui:
+      widget: input
+      editable: false
+      readonly: true
+
+  # 取值 = PERMIT_TYPE 字典的 enum_values.code（无 FK，字典可扩展）
+  - id: permit_type
+    name: 许可类型
+    type: string
+    db_column: permit_type
+    required: true
+    max_length: 40
+    description: 许可类型；取值来自 PERMIT_TYPE 字典（electrical/thermal/...）
+    semantics:
+      meaning: 许可类型
+      data_category: code
+      filterable: true
+      filter_type: enum
+      filter_label: 许可类型
+      filter_scope: local
+    value_help:
+      source:
+        type: enum
+        enum_type_id: PERMIT_TYPE
+    ui:
+      widget: select
+      clearable: true
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    default: draft
+    description: 许可状态（仅 issued 且有效期内的许可可放行工单）
+    enum_values:
+      - value: draft
+        label: 草稿
+        color: info
+        category: initial
+        is_initial: true
+      - value: requested
+        label: 已申请
+        color: info
+        category: active
+      - value: approved
+        label: 已审批
+        color: primary
+        category: active
+      - value: issued
+        label: 已签发
+        color: success
+        category: active
+      - value: returned
+        label: 已交回
+        color: warning
+        category: inactive
+      - value: closed
+        label: 已关闭
+        color: default
+        category: inactive
+      - value: cancelled
+        label: 已取消
+        color: danger
+        category: inactive
+    semantics:
+      meaning: 许可状态
+      filterable: true
+      filter_type: enum
+      filter_label: 许可状态
+      filter_scope: local
+    value_help:
+      source:
+        type: enum
+        enum_type_id: work_order_permit_status
+    ui:
+      widget: select
+
+  - id: valid_from
+    name: 生效时间
+    type: datetime
+    db_column: valid_from
+    nullable: true
+    description: 许可生效时间（有效期起点）
+    semantics:
+      meaning: 生效时间
+      filterable: true
+      filter_type: date
+      filter_label: 生效时间
+      filter_scope: local
+    ui:
+      widget: datetime
+
+  - id: valid_to
+    name: 失效时间
+    type: datetime
+    db_column: valid_to
+    nullable: true
+    description: 许可失效时间（有效期终点）
+    semantics:
+      meaning: 失效时间
+      filterable: true
+      filter_type: date
+      filter_label: 失效时间
+      filter_scope: local
+    ui:
+      widget: datetime
+
+  - id: issued_by
+    name: 签发人
+    type: string
+    db_column: issued_by
+    nullable: true
+    max_length: 60
+    description: 许可签发人
+    semantics:
+      meaning: 签发人
+      data_category: text
+    ui:
+      widget: input
+
+  - id: issued_at
+    name: 签发时间
+    type: datetime
+    db_column: issued_at
+    nullable: true
+    description: 许可签发时间
+    semantics:
+      meaning: 签发时间
+    ui:
+      widget: datetime
+
+  - id: returned_by
+    name: 交回人
+    type: string
+    db_column: returned_by
+    nullable: true
+    max_length: 60
+    description: 许可交回人
+    semantics:
+      meaning: 交回人
+      data_category: text
+    ui:
+      widget: input
+
+  - id: returned_at
+    name: 交回时间
+    type: datetime
+    db_column: returned_at
+    nullable: true
+    description: 许可交回时间（交回后不再有效）
+    semantics:
+      meaning: 交回时间
+    ui:
+      widget: datetime
+
+  - id: isolation_ref
+    name: 隔离措施
+    type: string
+    db_column: isolation_ref
+    nullable: true
+    max_length: 100
+    description: 隔离措施 / 挂牌上锁编号等现场凭证引用
+    semantics:
+      meaning: 隔离措施引用
+      data_category: text
+    ui:
+      widget: input
+
+indexes:
+  - fields: [work_order_id]
+    name: idx_work_order_permit_work_order
+  - fields: [status]
+    name: idx_work_order_permit_status
+
+relations:
+  - id: work_order_permit_to_work_order
+    name: 所属工单
+    type: reference
+    target: work_order
+    source_field: work_order_id
+    target_field: id
+    cardinality: N:1
+    description: 许可引用工单
+
+ui_view_config:
+  skip_auto_menu: true
+  list:
+    title: 工作许可
+    columns:
+      - field: permit_no
+        width: 160
+      - field: permit_type
+        width: 120
+      - field: status
+        width: 110
+      - field: valid_from
+        width: 160
+      - field: valid_to
+        width: 160
+    defaultSort:
+      field: permit_no
+      order: desc
+  form:
+    title: 工作许可
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [permit_type, status]
+          - fields: [valid_from, valid_to]
+      - title: 签发与现场
+        columns:
+          - fields: [issued_by, issued_at]
+          - fields: [returned_by, returned_at]
+          - fields: [isolation_ref]
+  detail:
+    facets:
+      - title: 基本信息
+        id: work_order_permit_basic
+        type: fieldGroup
+        fields: [permit_no, permit_type, status, valid_from, valid_to]
+      - title: 签发与现场
+        id: work_order_permit_issue
+        type: fieldGroup
+        fields: [issued_by, issued_at, returned_by, returned_at, isolation_ref]
+      # [CAP-27] 单据留言与活动：人工协作（note/activity），与审计/任务事件合并展示、不双写
+      - title: 留言与活动
+        id: activity_section
+        type: activity_timeline
+        props:
+          sources: [audit_logs, task_events, activity_log]
+          allow_note: true

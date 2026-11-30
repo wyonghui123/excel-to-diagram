@@ -113,5 +113,12 @@ export default [
     name: 'supplier-uninvoiced-ledger',
     component: () => import('@/views/Purchase/SupplierUninvoicedLedger.vue'),
     meta: { title: '供应商待开票台账', requiresAuth: true }
+  },
+  // [v414 2026-11-30] 设备运行时看板（custom_page 静态路由，菜单由迁移登记）。
+  {
+    path: '/equipment/equipment-runtime-board',
+    name: 'equipment-runtime-board',
+    component: () => import('@/views/Equipment/EquipmentRuntimeBoard.vue'),
+    meta: { title: '设备运行时', requiresAuth: true }
   }
 ]

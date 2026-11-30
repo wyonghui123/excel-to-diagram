@@ -19,7 +19,7 @@ import http.cookiejar
 from pathlib import Path
 from playwright.async_api import async_playwright
 
-BASE_DIR = Path(r"d:\filework\excel-to-diagram")
+BASE_DIR = Path(__file__).resolve().parents[1]
 DB_PATH = BASE_DIR / "meta" / "architecture.db"
 FRONTEND_URL = "http://localhost:3004"
 BACKEND_URL = "http://localhost:3010"

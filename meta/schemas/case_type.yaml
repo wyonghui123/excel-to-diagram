@@ -339,6 +339,20 @@ fields:
     ui:
       widget: switch
 
+  # [批次 2 2026-11-28] 关闭代码门禁：仅对有关联工单的案例生效，
+  #   要求工单已填 FAILURE_CODE 字典叶子码；无关联工单不拦。
+  - id: is_close_code_required
+    name: 关闭需故障码
+    type: boolean
+    db_column: is_close_code_required
+    required: true
+    default: false
+    description: 1 时关联工单必须已填 FAILURE_CODE 字典叶子码才允许关闭
+    semantics:
+      meaning: 关闭是否要求关联工单填写故障码
+    ui:
+      widget: switch
+
   - id: workflow_key
     name: 工作流模板
     type: string

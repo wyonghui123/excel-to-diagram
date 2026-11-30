@@ -1,6 +1,6 @@
 # 🔬 研究文档索引
 
-> **最后更新**: 2026-04-08  
+> **最后更新**: 2026-11-29  
 > **维护者**: 开发团队
 
 ---
@@ -33,6 +33,15 @@
 | [标签虚线方案经验总结.md](./标签虚线方案经验总结.md) | 标签虚线方案 | 已完成 |
 | [样式代码优化待办记录.md](./样式代码优化待办记录.md) | 样式优化 | 已完成 |
 | [画布背景颜色分层方案经验总结.md](./画布背景颜色分层方案经验总结.md) | 背景颜色分层 | 已完成 |
+
+### 业务领域研究
+
+| 文档 | 主题 | 状态 |
+|------|------|------|
+| [head-products-quality-claim-rework-2026-11-28.md](./head-products-quality-claim-rework-2026-11-28.md) | 责任判定 / 索赔单 / 返工委外计价 头部产品对标 | 已完成 |
+| [head-products-supplier-reconciliation-2026-11-29.md](./head-products-supplier-reconciliation-2026-11-29.md) | 供应商对账（待开票）→ 发票：Oracle Fusion 能力对标与平台落点 | 已完成 |
+| [head-products-supplier-reconciliation-multi-vendor-2026-11-29.md](./head-products-supplier-reconciliation-multi-vendor-2026-11-29.md) | 同主题横向对标：SAP / D365 / NetSuite / 金蝶 / 用友（Part 2，含平台结论修订） | 已完成 |
+| [head-products-uninvoiced-multi-source-2026-11-29.md](./head-products-uninvoiced-multi-source-2026-11-29.md) | 待开票「多源头」建模：来源判定粒度 / 两桶口径 / 重复计数成因（Part 3） | 已完成 |
 
 ---
 

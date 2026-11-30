@@ -14,7 +14,12 @@ import os
 import pytest
 
 from meta.core.app_loader import get_apps_root, load_manifest
-from meta.core.db_path import get_app_data_dir, get_app_db_path, get_meta_db_path
+from meta.core.db_path import (
+    get_app_data_dir,
+    get_app_db_path,
+    get_db_lock_path,
+    get_meta_db_path,
+)
 
 
 class TestMetaDbPath:
@@ -127,3 +132,24 @@ class TestRealAppPackageIntegration:
         assert manifest.database_file == 'data/hello_world.db'
         assert get_app_db_path(manifest.app_id, manifest.database_file) == \
             str(tmp_path / 'hello_world.db')
+
+
+class TestDbLockPath:
+    """[§3.3.6] DB 进程锁与平台库同目录（一库一锁，多实例并行前提）。"""
+
+    def test_lock_follows_platform_db(self, monkeypatch, tmp_path):
+        db = tmp_path / 'inst_a' / 'platform.db'
+        monkeypatch.setenv('SQLITE_DB_PATH', str(db))
+        assert get_db_lock_path() == str(tmp_path / 'inst_a' / '.architecture.lock')
+
+    def test_two_instances_get_different_locks(self, monkeypatch, tmp_path):
+        monkeypatch.setenv('SQLITE_DB_PATH', str(tmp_path / 'a' / 'platform.db'))
+        lock_a = get_db_lock_path()
+        monkeypatch.setenv('SQLITE_DB_PATH', str(tmp_path / 'b' / 'platform.db'))
+        assert get_db_lock_path() != lock_a
+
+    def test_lock_defaults_next_to_repo_platform_db(self, monkeypatch):
+        monkeypatch.delenv('SQLITE_DB_PATH', raising=False)
+        monkeypatch.delenv('ARCH_DB_PATH', raising=False)
+        expected = os.path.join(os.path.dirname(get_meta_db_path()), '.architecture.lock')
+        assert get_db_lock_path() == expected

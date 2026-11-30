@@ -263,6 +263,124 @@
 
 ---
 
+### 2.10 外部系统执行的集成契约（v1.34 新增：`external_systems` 字段依据）
+
+`app.yaml` 的 `external_systems:` 段（roadmap §6.2.5）表达"能力由外部系统执行 + 集成契约"。本节对标头部产品对同一问题的表达，结论：**方向、幂等、降级三项被证据支持；`protocol` / `master_data_owner` / `degradation` 三处需修正**（三处均已实现）。
+
+| 产品 | 执行归属 | 接口 / 方向 | 主数据 golden source | 幂等 / 对账 | 断连降级 |
+|---|---|---|---|---|---|
+| SAP S/4HANA（EWM 家族） | embedded EWM＝内部；decentralized EWM＝混合（EWM 管仓位级执行，ERP `IM` 管评估/财务库存）；外部 WMS 时 SAP 只保留 `IM` 记账 | CIF（qRFC）+ IDoc/DRF，双向 | ERP 为物料/客户/供应商源，下发 EWM | qRFC 队列失败重处理；库存回写 `IM` 对账 | queue（队列重放）；block 无产品机制 |
+| D365 SCM | 混合：仓库级 `Use warehouse management processes` 决定该仓是否由 WMS 执行；WMS-only 模式仅执行、订单/财务在外部 ERP | data entity 报文 + business event，双向（inbound/outbound shipment order message） | 可指定 `Product master source system` —— **每类主数据只能有一个外部系统负责** | `MessageId` 逐条处理 + 消息版本化；队列态 Queued/Processed/Canceled/Failed，可重排队 | queue（默认 1 分钟批重试）+ 对账报表 |
+| Oracle Fusion WMS / WMS Cloud | 混合：WMS 独立执行；`facility` + Parent/Child company 支持 3PL | REST/HTTPS、SFTP 文件，双向；ERP 走预置集成 | item/location/supplier/company 由 ERP 定义后入 WMS | output interface 错误回写 + resend；未见显式幂等键 | queue（interface 记录保留/重发）+ 库存汇总定时核对 |
+| Siemens Opcenter Execution | 外部执行（相对 ERP）：MES 管工单执行/在制/质量，ERP 管订单与成本 | 与 SAP 双向：工单/数量下发，报工/质检回传 | ERP 主数据；按 site 部署 + 全局模板（design once, deploy anywhere） | 未找到官方证据 | 未找到官方证据 |
+| SAP TM | 混合：TM 执行运输计划/执行/结算，承运商/3PL 是外部执行方 | embedded 同库；decentralized 走 qRFC/IDoc（第三方证据） | ERP 主数据 + TM 自有业务伙伴/资源 | 未找到官方证据 | 未找到官方证据 |
+
+**被证据支持的设计**
+
+1. `direction ∈ {inbound, outbound, both}`：D365 的 inbound/outbound shipment order message 与 Oracle 的 inbound/outbound interface 分类直接对应。
+2. 外部业务键必填（实现字段名 `external_key_field`）：D365 按 `MessageId` 逐条处理且消息不可变版本化；Oracle 以 interface 记录 + resend 兜底。行业没有"不声明幂等"的成功集成。
+3. "未声明 = 零影响"：所有厂商的外部执行都是**按仓库/站点/设施**选择性启用，未启用即完全走内部流程。
+
+**需修正的三处（三处均已实现，实现见 roadmap §6.2.5 (4)）**
+
+1. ✅ **`protocol` 混了传输与报文格式**：行业里 IDoc 是**报文格式**（transport 是 qRFC/消息队列），另有 SFTP 批量文件、REST/business event。已拆为 `transport` + `format`。**取值未采用本文建议的 `{api, event, queue, bus}`**，而是直接复用运行期 `integration_connection` 的既有词汇 `transport ∈ {rest, webhook, file, b2b}` + `format ∈ {json, xml, csv, idoc}` —— 理由是连接行为已有单一事实，再引入第三套词汇会制造新的映射层。
+2. ✅ **`master_data_owner` 单值 —— 二次复核推翻此前的"按主数据类型拆分"建议**。官方证据的实际粒度是**源系统**，不是主数据类型：D365 只有 `Product master source system`（"只有一个源系统可标记为产品主数据维护方"），customer / vendor / warehouse **没有**各自的 source 字段（[setup](https://learn.microsoft.com/en-us/dynamics365/supply-chain/warehousing/wms-only-mode-setup)、[exchange data](https://learn.microsoft.com/en-us/dynamics365/supply-chain/warehousing/wms-only-mode-exchange-data)）；Oracle 用 `Item Master Organization` 统一定义 item 再分配到 inventory organization（[Item Organizations](https://docs.oracle.com/en/cloud/saas/supply-chain-and-manufacturing/25c/faipr/item-organizations.html)）。真正"逐属性"的是 MDM（IBM：每个属性只能有 MDM 或源系统之一，[官方](https://www.ibm.com/docs/en/imdm/11.5?topic=mdm-before-you-implement-hybrid)），属于我们这一层之下的粒度。
+   ⇒ **结论**：`master_data_owner` 保持单值（与 D365/Oracle 一致，不引入主数据类型映射表）。被三家同时证实的真正缺口是**执行 ≠ 库存真相**：D365 WMS-only 用 Non-valuated + `Warehouse inventory owner` + "Create source system on-hand inventory" 对账；Oracle 明确外部 WMS 的 on-hand 是 source of truth、Oracle Inventory 只保留汇总余额并对其对齐（[Synchronizing Inventory Balances](https://docs.oracle.com/en/cloud/saas/supply-chain-and-manufacturing/26b/faips/inv-synchronizing-inventory-balances.html)）；SAP 用 `/SCWM/ERP_STOCKCHECK` 库存比较对账（**二手**）。
+   ⇒ **方案（已实现）**：新增 `inventory_truth_owner ∈ {internal, external, shared}`，缺省继承 `master_data_owner`；解析期即物化该值，下游不再二次推导（词汇直接复用常量别名，不写第二份字面量）。
+
+3. ✅ **`degradation` 缺对账组合 —— 已核定并实现**：**没有任何厂商**提供 `continue / queue / block` 这类显式枚举（最接近的是投递保证 QoS `Best Effort / Exactly Once / EOIO` 与 `reconnect / reconnect-forever` 策略），因此本字段是**业务策略声明**，不是从产品里抄来的能力开关。但"排队必配对账"有强证据：SAP 架构指引明确要求 *bounded retries + reconcile accepted messages with completed business operations*（[SAP reference architecture](https://architecture.learning.sap.com/docs/ref-arch/6501d5)）；Oracle 25C 有 Reconciliation Workbench、26C 有 Inventory Discrepancies（[官方](https://docs.oracle.com/en/cloud/saas/warehouse-management/26b/owmol/inventory-discrepency-in-reconciliation-workbench.html)）；反例是 **D365 message processor 自身没有跨系统对账**，只有 Queued/Processed/Failed + 重排与消息日志 —— 说明对账不能假定消息中心自带，必须显式声明。
+   ⇒ **方案（已实现）**：`degradation ∈ {continue, queue, queue_with_reconciliation, block}`；新增可选 `reconciliation: {frequency: realtime | hourly | shift | daily, carrier: report | api | file}`，其中 `direction` 与 `source_of_truth` **分别继承** `direction` 与 `inventory_truth_owner`（在 reconciliation 内重复声明会直接报错）。`queue_with_reconciliation` 与 `reconciliation` **双向成对**校验，缺一或多一均启动期失败。`block` 保留但标注为**业务策略**。
+
+#### 2.10.1 其他厂商复核（v1.35 新增：执行类产品 + 集成平台）
+
+> 目的：验证「`master_data_owner` 单值 / `external_key_field` 命名 / `degradation` 四值」在 SAP / D365 / Oracle 之外是否仍成立。
+
+| 厂商 | 启用粒度 | 主数据 / 库存真相 | 可靠性机制 | 对我们的结论 |
+|---|---|---|---|---|
+| Infor CloudSuite WMS | **设施级**（enterprise / DC / warehouse facility，操作前必须选层） | item 企业级创建、仓库级可覆盖（cycle class / 上架策略）；host 接口由 `ERPINTERFACE` 等系统设置开关 | 事件生成 XML 写 **transmit log**；事务导出到 host | 启用粒度属激活轴，不进 `external_systems` |
+| NetSuite WMS | **Location 级**（账户开关 + `Use Warehouse Management` / `Use Bins`） | 无 host ERP：WMS 是 SuiteApp，事务实时更新 NetSuite 库存 ⇒ **库存真相 = 自身** | 无外部队列 / 重放 | 补上 `inventory_truth_owner=internal` 的实证 |
+| Manhattan Active WM | 未取到（docs.manh.com 需登录） | 未取到 | 未取到 | 证据缺口，不作事实引用 |
+| Blue Yonder | **site 级** | 未取到 | 失败消息**自动重处理**（automated reprocessing）、按 site/vendor 可配、状态可见 | "失败消息重处理"是产品机制 |
+| Körber | 仅营销页 | 无 | 无 | 不引用 |
+| MuleSoft | — | — | 无 QoS 枚举；**Reconnection Strategy** None / Standard / **Forever**（frequency / count / **failsDeployment**）；MQ 声明 **at-least-once**、FIFO 保序；**DLQ + max redelivery** | 断连三态是**派生**，不是厂商的一等枚举 |
+| Boomi | — | — | **Connection + Operation** 两件套；Try/Catch（Retry 0–5，失败可继续或终止）；**Dead Letter Queue + Rerun Document** | 同上；重放是文档级操作 |
+| Workday | — | **Integration System**＝与外部系统的租户级定义；(System ID, Integration ID) 为**两段作用域键** | 无 DLQ 官方文档 | 幂等键必须**带作用域**，与 `external_identifiers` 的 (system_ref, external_key) 同构 |
+
+**四条结论**
+
+1. **确认**：`master_data_owner` 保持单值 + 新增 `inventory_truth_owner` 不变；NetSuite 补上 `internal` 分支实证（WMS 内嵌、库存真相即自身）。
+2. **确认并强化**：`external_key_field` **不**改名为 `idempotency_key`。Workday 的 (System ID, Integration ID) 与 Salesforce External ID（唯一性需另加 `Unique`，多匹配返回 300）都说明业务键必须**带作用域、唯一性由存储保证** —— 这正是 `external_identifiers` 的 `UNIQUE(tenant_id, entity_type, system_kind, system_ref, external_key)`。叫 idempotency 会与消息层去重（Message ID / DLQ 重放）混为一谈。
+3. **不新增** `delivery_guarantee` / `retry` 字段。证据只支持「投递保证 + 重试 + 对账」是**运行时**拆法，而 `continue / queue / block` 是**业务意图**；本期声明段无消费方，提前加字段等于固化未接线的语义。改为记录派生口径：`continue → Best Effort`、`queue → 持久化队列 + bounded retry`、`queue_with_reconciliation → 前者 + 对账作业`、`block → 策略性阻断（非传输层能力）`。
+4. **不新增** `enablement_scope`。Infor / NetSuite / Blue Yonder / D365 确实都按设施 / 站点 / location 开关，但该维度已由 `app_activation(scope_type, scope_id)` 承担（roadmap §6.2.5 (5)）；放进 `external_systems` 会形成第二个 scope 事实。
+
+**证据缺口**：Manhattan（官方文档需登录）、Körber（仅营销页）、Blue Yonder 的主数据与对账、Workday 的 DLQ —— 均未取到官方原文，禁止当作已证实结论引用。
+
+**来源（官方优先）**
+- [D365：仓库配置（Use warehouse management processes）](https://learn.microsoft.com/en-us/dynamics365/supply-chain/warehousing/warehouse-configuration)
+- [D365：WMS-only 模式与外部 ERP](https://learn.microsoft.com/en-us/dynamics365/supply-chain/warehousing/wms-only-mode-external-erp)
+- [D365：WMS-only 主数据交换（每类主数据唯一源系统）](https://learn.microsoft.com/en-us/dynamics365/supply-chain/warehousing/wms-only-mode-exchange-data)
+- [D365：消息处理器（队列状态/重排）](https://learn.microsoft.com/en-us/dynamics365/supply-chain/message-processor/message-processor)
+- [Oracle Fusion WMS：集成类型（inbound/outbound）](https://docs.oracle.com/en/cloud/saas/supply-chain-and-manufacturing/25d/faips/wm-overview-of-integration-types.html)
+- [Oracle WMS Cloud：父子公司与 facility](https://docs.oracle.com/en/cloud/saas/warehouse-management/21c/owmcg/system-overview.html)
+- [SAP EWM 产品页（embedded / decentralized）](https://www.sap.com/products/scm/extended-warehouse-management.html)
+- [Siemens：design once, deploy anywhere](https://blogs.sw.siemens.com/opcenter/why-your-mes-mom-is-the-foundation-for-industrial-ai-success/)
+
+> ⚠️ 二手来源待一手确认：SAP decentralized EWM 的 qRFC 错误处理与库存对账细则（CIF/qRFC 分工为第三方资料）、SAP TM 组织单元与集成机制、Opcenter/Manhattan 的幂等与断连降级（均未找到官方文本）。
+
+### 2.11 部署拓扑对象（v1.34 新增：环境 / 实例 / 实例内隔离）
+
+问题：外部执行能力挂在"哪个部署单元"上，必须先定义拓扑对象。本节对标头部产品**描述部署拓扑时用的对象**，并明确区分业务组织对象。
+
+| 产品 | 环境层 | 实例层 | 实例内隔离层 | 明确的业务对象反例 |
+|---|---|---|---|---|
+| SAP ERP / S/4HANA | Landscape（DEV/QAS/PRD）；S/4HANA Cloud 3SL：starter/development/test/production | System（SID，独立 DB） | **Client（Mandant）**：System 内自带主数据/用户的封闭单元 | Company code、plant、storage location |
+| SAP BTP | Subaccount（常拆 dev/test/prod） | Global account → Directory → Subaccount | 各服务自带 org/space/tenant | —（官方 Account Model 正文未取得，标注为**未验证**） |
+| Dynamics 365 | Environment：Production / Sandbox / Trial / Developer；LCS Tier 1=开发 VM、Tier 2+=沙箱 | Environment ≈ Instance（1 租户 1 生产实例） | Dataverse 库 + business unit / security role | **Legal entity / operating unit** 属组织模型 |
+| Oracle Fusion Cloud | Production / Test / Development(ATE) / Demo | Fusion environment（一套应用实例，绑 tenancy/region/identity domain） | OCI compartment + Identity domain + 库内 schema | WMS Cloud 的 **company（父子）/ facility** |
+| Salesforce | Sandbox：Developer / Developer Pro / Partial Copy / Full；Scratch Org | **Org**（生产与沙箱是不同 Org） | 无第三层（要隔离就再开 Org） | Account、Business Unit |
+| Workday | Production / Sandbox / Sandbox Preview；Implementation Tenant | **Tenant**（唯一 URL，库内安全隔离） | 同 tenant 内 company / supervisory org（业务） | Company、Supervisory Organization |
+| ServiceNow | Instance：DEV/TEST/STAGE/UAT/PROD | 每客户独立 instance | **Domain Separation**（单实例内逻辑 domain 承载多租户） | Department、Location、CI |
+| NetSuite | Production / Sandbox / Release Preview / Development | **Account**（独立库，可 refresh 覆盖） | 无独立隔离层（靠多 account） | Subsidiary、Location、Class |
+| Siemens Opcenter | 部署环境按项目惯例 | 中央安装承载多 plant | 多 plant 数据可见性隔离 | Site/Area/Line/Work Center 是执行组织（Enterprise→Site 层级**未取到官方原文**） |
+| Kubernetes（参照） | 无原生"环境"对象（namespace/label 约定） | Cluster | **Namespace**（名作用域、配额） | Node / 团队标签不是隔离边界 |
+
+**六条结论**
+
+1. **最小拓扑集 = 环境 → 实例 → 实例内命名空间**。K8s 证明"环境"可以只是约定而非对象；实例（唯一地址 + 独立库）与隔离层不可省。
+2. **"环境"与"租户"常由同一对象承载**：SAP Client（同一 System 内既隔离数据又当 100/200/300）、Salesforce Org/Sandbox、Workday Tenant、NetSuite Account。反例是 ServiceNow（instance 承载环境、domain 承载租户）与 SAP BTP（subaccount 承载环境、global account 承载合同）。
+3. **实例内隔离四式**：client（SAP）/ domain（ServiceNow）/ namespace（K8s）/ schema-or-database（自研与多数 SaaS）。SaaS 偏好独立实例/独立库，因为 refresh/clone 以库为单位。
+4. **SaaS 与自建决定粒度**：SaaS 的"环境"= 再开实例 + 克隆刷新（成本低）；自建 SAP 新建 System 需重装、Client Copy 近零成本 ⇒ 环境落在 client。**拓扑粒度由复制成本模型决定**，不是审美。
+5. **业务组织混入拓扑的后果**：法人/工厂/仓库随组织重组而变，一旦成为部署单元或隔离开关，会导致部署单元爆炸、跨法人合并报表断裂、权限与主数据迁移强耦合、"一实例多工厂"不可行（Opcenter 在应用层用 multi-plant 解决）。
+6. **对本平台的映射建议**：只需 4 个拓扑对象 —— `environment`（标签，不做隔离）、`instance`（唯一 id + host/端口 + DB 根 + 版本）、`tenant/client`（库内分区键或独立库；SaaS 化前可不建）、`app_namespace`（单实例多应用的挂载点）。DB schema 只是 tenant 的实现映射；部署模板是制品；**legal entity / plant / warehouse 一律不进拓扑模型**。
+
+**本仓库现状对照（如实记录）**
+
+| 拓扑层 | 现状 | 缺口 |
+|---|---|---|
+| 环境 | [deploy_topology.yaml](../../tools/config/deploy_topology.yaml) 的 target 名（staging/prod/dev/preview）+ `DeployTarget` | 环境无显式对象，仅作 target 名/标签 |
+| 实例 | **无显式对象**：事实上的实例 = 端口（`scripts/ports.json` / `.runtime/port_registry.json`）+ `deploy_root` + `db_path` | 缺 `instances:` 段（roadmap §2.1 L2 已标注）；Type 1/2/3 靠人记端口组合 |
+| 实例内 | `installed_apps`（platform.db）+ `ENABLED_APPS` + `APP_DB_ROUTING`（库形态）+ `table_prefix` | 无 tenant/client 层（当前单租户假设） |
+| 应用装载 | `deploy_topology.yaml` 的 `apps:` 列表（SSOT，未登记的 app 文件 resolve 直接报错） | 应用与实例的关系只在部署配置里，未进领域模型 |
+
+> 结论：**不要**为"外部执行/启用维度"新建拓扑对象；现有缺口是**实例对象缺失**（实例仍是端口+目录的隐式组合），这是 Type 3 的前置条件，与 `app_activation` 无关。
+
+**来源（官方优先）**
+- [SAP S/4HANA Cloud 3SL（starter/development/test/production）](https://assets.dm.ux.sap.com/bo-sap-innovation-summit-bolivia/pdfs/demopod_saps4hana_sap_summit_bolivia_saps4hanacloud_ste_customer.pdf)
+- [D365：环境类型与层级（LCS）](https://learn.microsoft.com/en-us/dynamics365/fin-ops-core/dev-itpro/get-started/service-description)
+- [Power Platform：Environments 概述](https://learn.microsoft.com/en-us/power-platform/admin/environments-overview)
+- [D365：组织与组织层级（legal entity 属业务模型）](https://learn.microsoft.com/en-us/dynamics365/fin-ops-core/fin-ops/organization-administration/organizations-organizational-hierarchies)
+- [Oracle Fusion Applications：规划 environment](https://docs.oracle.com/en-us/iaas/Content/fusion-applications/plan-environment.htm)
+- [Salesforce：基础（Org 概念）](https://resources.docs.salesforce.com/200/11/en-us/sfdc/pdf/basics.pdf)
+- [Salesforce：Scratch Org](https://developer.salesforce.com/docs/atlas.en-us.sfdx_dev.meta/sfdx_dev/sfdx_dev_scratch_orgs.htm)
+- [Workday：Tenants and Tools（tenant 类型）](https://doc.workday.com/workday-education/en-us/course-manuals/hcm-core-for-administrators/workday-tenants-and-tools.html)
+- [ServiceNow：Domain Separation](https://www.servicenow.com/docs/r/zurich/platform-security/bp-what-is-domain-separation.html)
+- [NetSuite：Account 类型（Production/Sandbox/Release Preview）](https://docs.oracle.com/en/cloud/saas/netsuite/ns-online-help/subsect_1121105332.html)
+- [Kubernetes：Namespaces](https://kubernetes.io/docs/concepts/overview/working-with-objects/namespaces/)
+
+> ⚠️ 未取得官方原文：SAP Client 定义与 BTP Account Model（help.sap.com 动态页面）、Opcenter Enterprise→Site 层级。Client 编号 100/200/300 的惯例为第三方资料。
+
+---
+
 ## 三、三个最重要的发现
 
 ### 发现 1（认知修正）：我们切分的轴与行业不同
@@ -395,3 +513,48 @@ ServiceNow 把"**平台升级不破坏已装应用**"当作整个应用生态的
 - [Zero-Downtime Database Migrations: Patterns That Actually Work（expand-contract 三阶段与批量回填）](https://pavanrangani.com/blog/zero-downtime-database-migrations-patterns)
 - [Expand-Contract Pattern vs Blue-Green Deployment for PostgreSQL Schema Migrations（两派适用场景对比）](https://mvpfactory.io/blog/expand-contract-pattern-vs-blue-green-deployment-for-postgresql-schema)
 - [How to Modernize Legacy Systems Without Downtime](https://snowmanlabs.com/insights/modernize-legacy-systems-without-downtime)
+
+**外部执行与集成契约（§2.10）**
+- [Microsoft Learn：Warehouse configuration（Use warehouse management processes）](https://learn.microsoft.com/en-us/dynamics365/supply-chain/warehousing/warehouse-configuration)
+- [Microsoft Learn：WMS only mode for outbound warehouse processes](https://learn.microsoft.com/en-us/dynamics365/supply-chain/warehousing/wms-only-mode-external-erp)
+- [Microsoft Learn：Exchange data between WMS and an external ERP（Product master source system）](https://learn.microsoft.com/en-us/dynamics365/supply-chain/warehousing/wms-only-mode-exchange-data)
+- [Microsoft Learn：Message processor（Queued / Processed / Failed、重排）](https://learn.microsoft.com/en-us/dynamics365/supply-chain/message-processor/message-processor)
+- [Oracle Fusion Cloud WMS：Overview of Integration Types（inbound / outbound）](https://docs.oracle.com/en/cloud/saas/supply-chain-and-manufacturing/25d/faips/wm-overview-of-integration-types.html)
+- [Oracle WMS Cloud：System Overview（parent/child company、facility）](https://docs.oracle.com/en/cloud/saas/warehouse-management/21c/owmcg/system-overview.html)
+- [SAP：Extended Warehouse Management（embedded vs decentralized）](https://www.sap.com/products/scm/extended-warehouse-management.html)
+- [Siemens：Design once, deploy anywhere（Opcenter）](https://blogs.sw.siemens.com/opcenter/why-your-mes-mom-is-the-foundation-for-industrial-ai-success/)
+- [第三方：SAP CIF / qRFC 在 ERP-EWM 集成中的分工](https://sapinsider.org/developing-an-sap-to-sap-ewm-integration-strategy/)
+- [Microsoft Learn：WMS-only 源系统设置（只有 Product master source system）](https://learn.microsoft.com/en-us/dynamics365/supply-chain/warehousing/wms-only-mode-setup)
+- [Oracle：Item Organizations（Item Master Organization）](https://docs.oracle.com/en/cloud/saas/supply-chain-and-manufacturing/25c/faipr/item-organizations.html)
+- [Oracle：Synchronizing Inventory Balances（外部 WMS 为 on-hand source of truth）](https://docs.oracle.com/en/cloud/saas/supply-chain-and-manufacturing/26b/faips/inv-synchronizing-inventory-balances.html)
+- [Oracle：Reconciliation Workbench - Inventory Discrepancies](https://docs.oracle.com/en/cloud/saas/warehouse-management/26b/owmol/inventory-discrepency-in-reconciliation-workbench.html)
+- [IBM MDM：逐属性 system of record（粒度参考）](https://www.ibm.com/docs/en/imdm/11.5?topic=mdm-before-you-implement-hybrid)
+- [SAP 参考架构：bounded retries + reconcile accepted messages](https://architecture.learning.sap.com/docs/ref-arch/6501d5)
+- [SAP Integration Suite：QoS（Best Effort / Exactly Once / EOIO）](https://help.sap.com/docs/integration-suite/sap-integration-suite/quality-of-service-exactly-once-in-order)
+- [Enterprise Integration Patterns：store-and-forward](https://www.enterpriseintegrationpatterns.com/patterns/messaging/Introduction.html)
+- [Infor CloudSuite WMS：企业级与仓库级 item master](https://docs.infor.com/wms/11.5.x/en-us/sceolh/eqt1612893957074.html)
+- [Infor CloudSuite WMS：多设施层级（enterprise / DC / warehouse facility）](https://docs.infor.com/wms/2023.x/en-us/useradminlib/sceintroug/etl1612894191876.html)
+- [Infor CloudSuite WMS：系统设置（ERPINTERFACE / GENMESSAGEATEVENT）](https://docs.infor.com/wms/2022.x/en-us/useradminlib_op/sceconfigug/configuration/system_settings_help.html)
+- [NetSuite WMS：仓库管理功能启用（账户级）](https://docs.oracle.com/en/cloud/saas/netsuite/ns-online-help/section_156399385061.html)
+- [NetSuite：Location 的 Use Warehouse Management / Use Bins](https://docs.oracle.com/en/cloud/saas/netsuite/ns-online-help/section_1541433484.html)
+- [Blue Yonder：失败消息自动重处理（按 site/vendor 配置）](https://blueyonder.com/release-announcements/december-2024-release/details)
+- [MuleSoft：Reconnection Strategy（None / Standard / Forever）](https://docs.mulesoft.com/mule-runtime/4.9/reconnection-strategy-about)
+- [MuleSoft：Anypoint MQ 队列（at-least-once、FIFO、DLQ）](https://docs.mulesoft.com/mq/mq-queues)
+- [Boomi：Connector 组件（Connection + Operation）](https://help.boomi.com/docs/Atomsphere/Integration/Process%20building/c-atm-Connector_components_55b55bc9-f372-46a3-9832-a3c284d2e6d7)
+- [Boomi：Try/Catch（Retry Count / Failure Trigger）](https://help.boomi.com/docs/Atomsphere/Integration/Process%20building/r-atm-Try_Catch_shape_7b3dd8df-426e-4ed7-824a-40cc0b5dc68d)
+- [Workday：Integration System 术语定义](https://doc.workday.com/admin-guide/en-us/payroll/glossary/full-glossary-of-terms.html)
+- [Salesforce：Upsert 与 External ID（多匹配返回 300）](https://developer.salesforce.com/docs/platform/api-rest/guide/resources-sobject-upsert-patch.html)
+- [ServiceNow：Connection / Credential / Alias](https://www.servicenow.com/docs/r/australia/platform-security/connections-and-credentials/credentials-connections-alias.html)
+
+**部署拓扑对象（§2.11）**
+- [SAP S/4HANA Cloud 3-system landscape 材料](https://assets.dm.ux.sap.com/bo-sap-innovation-summit-bolivia/pdfs/demopod_saps4hana_sap_summit_bolivia_saps4hanacloud_ste_customer.pdf)
+- [Microsoft Learn：Dynamics 365 服务描述（环境与部署层级）](https://learn.microsoft.com/en-us/dynamics365/fin-ops-core/dev-itpro/get-started/service-description)
+- [Power Platform：Environments overview](https://learn.microsoft.com/en-us/power-platform/admin/environments-overview)
+- [Microsoft Learn：Organizations and organizational hierarchies（legal entity 属业务模型）](https://learn.microsoft.com/en-us/dynamics365/fin-ops-core/fin-ops/organization-administration/organizations-organizational-hierarchies)
+- [Oracle：Plan an environment for Fusion Applications](https://docs.oracle.com/en-us/iaas/Content/fusion-applications/plan-environment.htm)
+- [Salesforce：Basics（Org）](https://resources.docs.salesforce.com/200/11/en-us/sfdc/pdf/basics.pdf)
+- [Salesforce：Scratch Orgs](https://developer.salesforce.com/docs/atlas.en-us.sfdx_dev.meta/sfdx_dev/sfdx_dev_scratch_orgs.htm)
+- [Workday：Tenants and Tools](https://doc.workday.com/workday-education/en-us/course-manuals/hcm-core-for-administrators/workday-tenants-and-tools.html)
+- [ServiceNow：Domain Separation](https://www.servicenow.com/docs/r/zurich/platform-security/bp-what-is-domain-separation.html)
+- [NetSuite：Account types（Production / Sandbox / Release Preview）](https://docs.oracle.com/en/cloud/saas/netsuite/ns-online-help/subsect_1121105332.html)
+- [Kubernetes：Namespaces](https://kubernetes.io/docs/concepts/overview/working-with-objects/namespaces/)

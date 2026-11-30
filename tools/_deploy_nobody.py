@@ -3,6 +3,7 @@ import sys
 sys.path.insert(0, 'tools')
 from yonaa_exec import yexec, yupload, sleep_between
 import time
+from pathlib import Path
 
 ENV_CONFIG = {
     'prod':    {'port': 9200,  'secret': 'prod_write', 'deploy_root': '/opt/app/deployments',  'meta_dirs': ['/opt/app/deployments/meta', '/opt/app/deployments/logs']},
@@ -26,7 +27,7 @@ def reinstall(name):
     cfg = ENV_CONFIG[name]
     print(f'\n=== {name} reinstall (用新 unit) ===')
     # 1. upload 新 unit
-    local_unit = f'd:/filework/worktrees/release-prep/tools/log_service_{name}.service'
+    local_unit = str(Path(__file__).resolve().parent / f'log_service_{name}.service')
     remote_tmp = f'{cfg["deploy_root"]}/log_service_{name}.service'
     r = yupload(local_unit, remote_tmp, port=cfg['port'], secret=cfg['secret'], timeout=30)
     if r.get('error'):

@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """复现: add 模式下 TEST888888 + V10 deep_insert"""
 import asyncio
+from pathlib import Path
 from playwright.async_api import async_playwright
+
+ROOT = Path(__file__).resolve().parents[1]
 
 async def main():
     async with async_playwright() as p:
@@ -34,7 +37,7 @@ async def main():
         await page.wait_for_timeout(3000)
 
         # 3. 截图看页面状态
-        await page.screenshot(path='d:/filework/excel-to-diagram/scripts/add_page_loaded.png', full_page=True)
+        await page.screenshot(path=str(ROOT / 'scripts' / 'add_page_loaded.png'), full_page=True)
         print('  截图: add_page_loaded.png')
 
         # 4. 检查 inline draft 区
@@ -112,7 +115,7 @@ async def main():
                 print('  ✅ 填 V10 value')
 
         # 7. 截图
-        await page.screenshot(path='d:/filework/excel-to-diagram/scripts/add_page_filled.png', full_page=True)
+        await page.screenshot(path=str(ROOT / 'scripts' / 'add_page_filled.png'), full_page=True)
         print('  截图: add_page_filled.png')
 
         # 8. 点保存
@@ -138,7 +141,7 @@ async def main():
             await page.wait_for_timeout(5000)
 
         # 9. 截图
-        await page.screenshot(path='d:/filework/excel-to-diagram/scripts/add_page_saved.png', full_page=True)
+        await page.screenshot(path=str(ROOT / 'scripts' / 'add_page_saved.png'), full_page=True)
         print('  截图: add_page_saved.png')
 
         # 10. 打印所有请求

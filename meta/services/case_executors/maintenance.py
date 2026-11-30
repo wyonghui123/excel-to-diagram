@@ -18,7 +18,7 @@ P0 边界:
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any, Dict, Optional
 
 from meta.core.case_kernel.executors import (
@@ -46,6 +46,12 @@ SEVERITY_VALUES = ('critical', 'high', 'medium', 'low')
 
 def _now() -> str:
     return datetime.now().isoformat(sep=' ', timespec='seconds')
+
+
+def _plus_minutes(started: str, minutes: float) -> str:
+    """起始时刻 + N 分钟，返回 `YYYY-MM-DD HH:MM:SS`。"""
+    base = datetime.strptime(started, '%Y-%m-%d %H:%M:%S')
+    return (base + timedelta(minutes=minutes)).strftime('%Y-%m-%d %H:%M:%S')
 
 
 def _tenant_id(ctx: CaseActionContext) -> int:
@@ -154,7 +160,10 @@ class _CreateWorkOrderExecutor(_MaintExecutorBase):
 
 
 class _RecordDowntimeExecutor(_MaintExecutorBase):
-    """停机追溯（P0 无停机实体，只回写执行结果，供 case_action 快照留痕）。"""
+    """停机追溯：P1 起写入 `equipment_downtimes`（唯一写入方 = 停机服务）。
+
+    有 `qty`（分钟）时联动关停；无 `qty` 时留一条进行中停机，由看板/人工关停。
+    """
 
     action_code = 'record_downtime'
 
@@ -162,15 +171,48 @@ class _RecordDowntimeExecutor(_MaintExecutorBase):
         action = ctx.action or {}
         equipment = _load_equipment(ctx)
         minutes = action.get('qty')
+        from meta.services.equipment_downtime_service import (
+            EquipmentDowntimeService,
+            EquipmentRuntimeError,
+        )
+        service = EquipmentDowntimeService(ctx.data_source)
+        started = _now()
+        try:
+            opened = service.open(
+                equipment.get('id'),
+                downtime_type='unplanned',
+                start_at=started,
+                reason_code=action.get('reason_code') or 'EQUIP_FAILURE',
+                work_order_id=action.get('work_order_id'),
+                source='WORK_ORDER',
+                comment=action.get('note') or '维保案件 {0}'.format(
+                    (ctx.case or {}).get('id')))
+            downtime = opened.get('downtime') or {}
+            end_at = None
+            if minutes not in (None, ''):
+                try:
+                    end_at = _plus_minutes(started, float(minutes))
+                except (TypeError, ValueError):
+                    end_at = None
+            if end_at:
+                service.close(downtime.get('id'), end_at=end_at)
+                downtime = service.find_open(equipment.get('id')) or downtime
+        except EquipmentRuntimeError as error:
+            raise CaseExecutionError(
+                CASE_ACTION_FAILED,
+                '停机登记失败（{0}）：{1}'.format(error.code, error)) from error
+
         result = {
             'recorded': True,
             'equipment_id': equipment.get('id'),
+            'downtime_id': downtime.get('id'),
+            'downtime_no': downtime.get('downtime_no'),
             'downtime_minutes': minutes,
-            'note': 'P0 只做追溯记录，停机台账在 P1 equipment_downtime 落地',
+            'status': 'closed' if downtime.get('end_at') else 'open',
         }
         return CaseExecutionResult(
             status=EXECUTION_STATUS_EXECUTED,
-            external_ref='',
+            external_ref=str(downtime.get('downtime_no') or ''),
             result=result,
             side_effects=(),
         )

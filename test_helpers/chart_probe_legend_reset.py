@@ -14,7 +14,8 @@ chart_probe_legend_reset.py - "图例隐藏 × 切展开层级重置" 唯一正�
 运行: python test_helpers/chart_probe_legend_reset.py
 """
 import sys, json
-sys.path.insert(0, r'd:/filework/excel-to-diagram')
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from test_helpers.chart_probe_base import ChartProbe, CheckCollector
 
 # 聚合节点 SVG 判据: 命中 "供应网络" 折叠聚合节点 (serviceModule 层)

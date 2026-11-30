@@ -181,3 +181,172 @@ class TestTablePrefix:
         _write_app(tmp_path, "dup_b", table_prefix="dup")
         with pytest.raises(AppManifestError, match="重复声明"):
             discover_apps(tmp_path)
+
+
+class TestExternalSystemsDecl:
+    """`external_systems` 声明段（roadmap §6.2.5 (3)）：集成契约必填 + 枚举校验。"""
+
+    _VALID = {
+        "code": "erp_sap",
+        "capability": "production_order",
+        "transport": "file",
+        "format": "idoc",
+        "direction": "both",
+        "master_data_owner": "external",
+        "external_key_field": "order_no",
+        "degradation": "continue",
+    }
+
+    def test_undeclared_is_empty(self, tmp_path):
+        assert load_manifest(_write_app(tmp_path, "no_ext")).external_systems == []
+
+    def test_real_app_unaffected(self):
+        assert load_manifest(get_apps_root() / "warehouse").external_systems == []
+
+    def test_valid_declaration_parsed(self, tmp_path):
+        app_dir = _write_app(tmp_path, "with_ext", external_systems=[dict(self._VALID)])
+        decl = load_manifest(app_dir).external_systems[0]
+        assert decl.code == "erp_sap"
+        assert decl.capability == "production_order"
+        assert decl.transport == "file"
+        assert decl.format == "idoc"
+        assert decl.direction == "both"
+        assert decl.master_data_owner == "external"
+        assert decl.external_key_field == "order_no"
+        assert decl.degradation == "continue"
+        assert decl.reconciliation is None
+
+    def test_capability_optional(self, tmp_path):
+        item = {k: v for k, v in self._VALID.items() if k != "capability"}
+        app_dir = _write_app(tmp_path, "ext_no_cap", external_systems=[item])
+        assert load_manifest(app_dir).external_systems[0].capability == ""
+
+    def test_inventory_truth_owner_inherits_master_data_owner(self, tmp_path):
+        """缺省继承：解析期即物化，下游无需二次推导。"""
+        decl = load_manifest(
+            _write_app(tmp_path, "ext_owner_inherit",
+                       external_systems=[dict(self._VALID)])
+        ).external_systems[0]
+        assert decl.inventory_truth_owner == decl.master_data_owner == "external"
+
+    def test_inventory_truth_owner_explicit_override(self, tmp_path):
+        item = dict(self._VALID, inventory_truth_owner="internal")
+        decl = load_manifest(
+            _write_app(tmp_path, "ext_owner_override", external_systems=[item])
+        ).external_systems[0]
+        assert decl.inventory_truth_owner == "internal"
+        assert decl.master_data_owner == "external"
+
+    @pytest.mark.parametrize("field,bad", [
+        ("transport", "soap2"),
+        ("format", "yaml"),
+        ("direction", "sideways"),
+        ("master_data_owner", "vendor"),
+        ("inventory_truth_owner", "vendor"),
+        ("degradation", "retry"),
+    ])
+    def test_invalid_enum_rejected(self, tmp_path, field, bad):
+        item = dict(self._VALID, **{field: bad})
+        app_dir = _write_app(tmp_path, "ext_bad_" + field, external_systems=[item])
+        with pytest.raises(AppManifestError, match=field):
+            load_manifest(app_dir)
+
+    @pytest.mark.parametrize("missing", [
+        "transport", "format", "direction", "master_data_owner",
+        "external_key_field", "degradation",
+    ])
+    def test_missing_contract_field_rejected(self, tmp_path, missing):
+        item = {k: v for k, v in self._VALID.items() if k != missing}
+        app_dir = _write_app(tmp_path, "ext_miss_" + missing, external_systems=[item])
+        with pytest.raises(AppManifestError, match=missing):
+            load_manifest(app_dir)
+
+    def test_enum_values_match_integration_connection(self):
+        """单一事实：声明期枚举必须与运行期连接 schema 同值（改一边即失败）。"""
+        from meta.core import app_loader
+
+        schema_path = (get_apps_root().parent / "meta" / "schemas"
+                       / "integration_connection.yaml")
+        schema = yaml.safe_load(schema_path.read_text(encoding="utf-8"))
+        fields = {f["id"]: f for f in schema["fields"]}
+        transports = [o["value"] for o in fields["channel_type"]["ui"]["options"]]
+        directions = [o["value"] for o in fields["direction"]["ui"]["options"]]
+        assert sorted(app_loader.EXTERNAL_SYSTEM_TRANSPORTS) == sorted(transports), \
+            "transport 与 integration_connection.channel_type 取值已漂移"
+        assert sorted(app_loader.EXTERNAL_SYSTEM_DIRECTIONS) == sorted(directions), \
+            "direction 与 integration_connection.direction 取值已漂移"
+
+    def test_duplicate_code_rejected(self, tmp_path):
+        app_dir = _write_app(
+            tmp_path, "ext_dup",
+            external_systems=[dict(self._VALID), dict(self._VALID)])
+        with pytest.raises(AppManifestError, match="重复"):
+            load_manifest(app_dir)
+
+    def test_non_list_rejected(self, tmp_path):
+        app_dir = _write_app(tmp_path, "ext_shape", external_systems={"code": "erp"})
+        with pytest.raises(AppManifestError, match="对象列表"):
+            load_manifest(app_dir)
+
+
+class TestReconciliationDecl:
+    """`reconciliation` 与 `degradation: queue_with_reconciliation` 双向成对（§6.2.5）。"""
+
+    _RECON = {"frequency": "hourly", "carrier": "report"}
+    _VALID = dict(TestExternalSystemsDecl._VALID,
+                  degradation="queue_with_reconciliation",
+                  reconciliation=dict(_RECON))
+
+    def test_paired_declaration_parsed(self, tmp_path):
+        decl = load_manifest(
+            _write_app(tmp_path, "ext_recon", external_systems=[dict(self._VALID)])
+        ).external_systems[0]
+        assert decl.degradation == "queue_with_reconciliation"
+        assert decl.reconciliation.frequency == "hourly"
+        assert decl.reconciliation.carrier == "report"
+
+    def test_degradation_requires_reconciliation(self, tmp_path):
+        item = {k: v for k, v in self._VALID.items() if k != "reconciliation"}
+        with pytest.raises(AppManifestError, match="reconciliation"):
+            load_manifest(_write_app(tmp_path, "ext_recon_miss",
+                                     external_systems=[item]))
+
+    @pytest.mark.parametrize("degradation", ["continue", "queue", "block"])
+    def test_reconciliation_requires_matching_degradation(self, tmp_path, degradation):
+        item = dict(self._VALID, degradation=degradation)
+        with pytest.raises(AppManifestError, match="queue_with_reconciliation"):
+            load_manifest(_write_app(tmp_path, "ext_recon_extra_" + degradation,
+                                     external_systems=[item]))
+
+    @pytest.mark.parametrize("missing", ["frequency", "carrier"])
+    def test_missing_recon_field_rejected(self, tmp_path, missing):
+        recon = {k: v for k, v in self._RECON.items() if k != missing}
+        item = dict(self._VALID, reconciliation=recon)
+        with pytest.raises(AppManifestError, match=missing):
+            load_manifest(_write_app(tmp_path, "ext_recon_no_" + missing,
+                                     external_systems=[item]))
+
+    @pytest.mark.parametrize("field,bad", [
+        ("frequency", "monthly"),
+        ("carrier", "email"),
+    ])
+    def test_invalid_recon_enum_rejected(self, tmp_path, field, bad):
+        item = dict(self._VALID, reconciliation=dict(self._RECON, **{field: bad}))
+        with pytest.raises(AppManifestError, match=field):
+            load_manifest(_write_app(tmp_path, "ext_recon_bad_" + field,
+                                     external_systems=[item]))
+
+    @pytest.mark.parametrize("inherited", ["direction", "source_of_truth"])
+    def test_inherited_field_must_not_be_redeclared(self, tmp_path, inherited):
+        """单一事实：direction / source_of_truth 分别继承，重复声明直接失败。"""
+        item = dict(self._VALID,
+                    reconciliation=dict(self._RECON, **{inherited: "external"}))
+        with pytest.raises(AppManifestError, match=inherited):
+            load_manifest(_write_app(tmp_path, "ext_recon_dup_" + inherited,
+                                     external_systems=[item]))
+
+    def test_non_object_rejected(self, tmp_path):
+        item = dict(self._VALID, reconciliation="hourly")
+        with pytest.raises(AppManifestError, match="对象"):
+            load_manifest(_write_app(tmp_path, "ext_recon_shape",
+                                     external_systems=[item]))

@@ -5,6 +5,9 @@ import { describe, it, expect, beforeEach } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { setActivePinia, createPinia } from 'pinia'
 import { nextTick } from 'vue'
+import path from 'path'
+
+const REPO_ROOT = path.resolve(__dirname, '../../..')
 
 describe('LoginPage i18n 集成 (W5)', () => {
   beforeEach(() => {
@@ -56,8 +59,8 @@ describe('LoginPage i18n 集成 (W5)', () => {
   it('包含 8 个 t() 调用（6 个文本 + 2 个 placeholder）', async () => {
     // 静态检查 - 源码包含 8 个 t() 调用
     const fs = await import('fs')
-    const path = 'd:/filework/excel-to-diagram/src/components/LoginPage.vue'
-    const content = fs.readFileSync(path, 'utf-8')
+    const filePath = path.join(REPO_ROOT, 'src/components/LoginPage.vue')
+    const content = fs.readFileSync(filePath, 'utf-8')
     // 同时匹配 {{ t( 和 :placeholder="t( / :xxx="t(
     const interpolationMatches = content.match(/\{\{\s*t\(/g) || []
     const attrMatches = content.match(/=\s*"t\(/g) || []

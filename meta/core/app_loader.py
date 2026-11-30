@@ -51,6 +51,28 @@ MANIFEST_FILENAME = "app.yaml"
 #: `meta/core/event_outbox.py` 的 ACTION_TO_TRIGGER
 EVENT_TRIGGERS = ("after_create", "after_update", "after_delete")
 
+# 外部执行系统的四项契约取值（roadmap §6.2.5 (3)）。设计稿：本模块只做
+# 「声明 → 解析 → 校验」，不产生任何运行时行为（无外部系统注册表、无连接）。
+# 单一事实：transport / direction 的取值**必须**与 `integration_connection`
+# schema（运行期唯一事实）完全一致 —— 由 test_app_loader 的一致性测试守护，
+# 改任一侧而不同步另一侧会直接失败。
+EXTERNAL_SYSTEM_TRANSPORTS = ("rest", "webhook", "file", "b2b")
+EXTERNAL_SYSTEM_FORMATS = ("json", "xml", "csv", "idoc")
+EXTERNAL_SYSTEM_DIRECTIONS = ("inbound", "outbound", "both")
+EXTERNAL_SYSTEM_MASTER_DATA_OWNERS = ("internal", "external", "shared")
+#: 库存真相归属与主数据归属**共用同一词汇**（别名，不写第二份字面量）
+EXTERNAL_SYSTEM_INVENTORY_TRUTH_OWNERS = EXTERNAL_SYSTEM_MASTER_DATA_OWNERS
+#: 断连降级：continue=继续生产 / queue=本地排队待恢复 / block=阻断业务。
+#: queue 的落地必须复用消息中心既有重试 / DLQ，不新建队列。
+#: queue_with_reconciliation 与 reconciliation 段**成对出现**（双向校验）。
+EXTERNAL_SYSTEM_DEGRADATIONS = (
+    "continue", "queue", "queue_with_reconciliation", "block",
+)
+#: 对账口径。direction / source_of_truth **不在此声明** —— 分别继承本声明的
+#: `direction` 与 `inventory_truth_owner`，避免同一事实两处可写。
+EXTERNAL_SYSTEM_RECON_FREQUENCIES = ("realtime", "hourly", "shift", "daily")
+EXTERNAL_SYSTEM_RECON_CARRIERS = ("report", "api", "file")
+
 
 class AppManifestError(ValueError):
     """app.yaml 缺失、格式错误或校验失败。启动期快速失败用。"""
@@ -197,6 +219,82 @@ class RequiresDecl:
 
 
 @dataclass
+class ReconciliationDecl:
+    """断连期间的跨系统对账口径（roadmap §6.2.5 (3)，设计稿：仅解析与校验）。
+
+    只在 `degradation: queue_with_reconciliation` 时出现，二者**成对声明**
+    （缺一或多一都在启动期失败）——避免声明悬空、也避免"排队但对账口径未定"。
+
+    事实边界（单一事实）：
+      - 对账 `direction` 与 真相归属 `source_of_truth` **不在此声明**，分别继承
+        本声明的 `direction` 与 `inventory_truth_owner`；写死在这里会形成第二份
+        可写的同一事实，故解析期显式拒绝这两个键。
+      - `carrier` 只表达「靠什么载体对账」，具体载体配置归运行期连接。
+
+    ```yaml
+    reconciliation:
+      frequency: hourly    # realtime / hourly / shift / daily
+      carrier: report      # report / api / file
+    ```
+    """
+
+    frequency: str
+    carrier: str
+
+
+@dataclass
+class ExternalSystemDecl:
+    """外部执行系统声明（roadmap §6.2.5 (3)，设计稿：仅解析与校验）。
+
+    用途：某项能力由外部系统执行时**不新建并列 app**，而是在这里声明「由谁执行」
+    与集成契约（传输 / 主数据归属 / 库存真相 / 幂等 / 断连降级）。
+
+    事实边界（单一事实）：
+      - `code`：本声明是**需求事实**；`external_systems` 注册表（tenant-model
+        spec §3.7.8，尚未实现）是**运行事实**。注册表落地后只做「安装期以声明
+        单向同步」，禁止在 UI 侧改 code 反写。
+      - `transport` / `direction`：取值与 `integration_connection` schema 同值，
+        运行期以连接行为唯一事实（声明只表达意图）。
+      - `external_key_field`：声明的是**外部业务键字段名**，不是幂等机制本身；
+        跨系统唯一性由 `external_identifiers` 的唯一索引保证。
+      - `inventory_truth_owner`：**解析期已物化**（缺省 = `master_data_owner`），
+        下游不再自行推导；与主数据归属共用同一词汇。
+      - `reconciliation`：仅在 `degradation: queue_with_reconciliation` 时存在，
+        其 direction / source_of_truth 由本声明继承，不重复可写。
+      - `capability`：能力注册表尚不存在，当前仅记录不校验（拼错不会失败）。
+
+    ```yaml
+    external_systems:
+      - code: erp_sap
+        capability: production_order   # 空 = 整个应用（非能力级）
+        transport: file                # rest / webhook / file / b2b
+        format: idoc                   # json / xml / csv / idoc
+        direction: both
+        master_data_owner: external
+        inventory_truth_owner: external   # 可选，缺省继承 master_data_owner
+        external_key_field: order_no
+        degradation: queue_with_reconciliation
+        reconciliation:
+          frequency: hourly            # realtime / hourly / shift / daily
+          carrier: report              # report / api / file
+    ```
+
+    未声明 = 空列表 → 零影响（不校验、不注册、不改变现有行为）。
+    """
+
+    code: str
+    transport: str
+    format: str
+    direction: str
+    master_data_owner: str
+    external_key_field: str
+    degradation: str
+    inventory_truth_owner: str
+    capability: str = ""
+    reconciliation: Optional[ReconciliationDecl] = None
+
+
+@dataclass
 class AppManifest:
     """app.yaml 的解析结果（不可变视图）。"""
 
@@ -227,6 +325,8 @@ class AppManifest:
     doc_flow_rules: List[DocFlowRuleDecl] = field(default_factory=list)
     # [S6 / G5] 外部依赖声明（未声明 = None → 零校验、零影响）
     requires: Optional[RequiresDecl] = None
+    # [§6.2.5] 外部执行系统声明（未声明 = 空列表 → 零影响）
+    external_systems: List[ExternalSystemDecl] = field(default_factory=list)
 
     @property
     def route_prefix(self) -> str:
@@ -365,6 +465,117 @@ def _parse_requires(raw: Dict[str, Any]) -> Optional[RequiresDecl]:
         rules=_str_list(node, "rules"),
         column_version=_optional_str(node, "column_version"),
     )
+
+
+def _parse_enum(item: Dict[str, Any], key: str, allowed: tuple, ctx: str) -> str:
+    """解析必填枚举字段（外部系统声明用）；非法取值直接失败。"""
+    value = _require_str(item, key, ctx)
+    if value not in allowed:
+        raise AppManifestError(
+            f"{ctx} {key} 必须为 {allowed} 之一, 实际为 '{value}'"
+        )
+    return value
+
+
+def _parse_reconciliation(item: Dict[str, Any],
+                          ctx: str) -> Optional[ReconciliationDecl]:
+    """解析 `reconciliation` 段；与 degradation 的成对校验在调用方。
+
+    Raises:
+        AppManifestError: 结构非法 / 重复声明继承字段 / 枚举缺失或越界
+    """
+    node = item.get("reconciliation")
+    if node is None:
+        return None
+    if not isinstance(node, dict):
+        raise AppManifestError(
+            f"{ctx} reconciliation 需为对象（含 frequency / carrier）"
+        )
+    # 单一事实：这两项分别继承本声明的 direction / inventory_truth_owner
+    for inherited in ("direction", "source_of_truth"):
+        if inherited in node:
+            raise AppManifestError(
+                f"{ctx} reconciliation 不得声明 '{inherited}'"
+                "（分别继承本声明的 direction / inventory_truth_owner）"
+            )
+    recon_ctx = f"{ctx} reconciliation"
+    return ReconciliationDecl(
+        frequency=_parse_enum(
+            node, "frequency", EXTERNAL_SYSTEM_RECON_FREQUENCIES, recon_ctx),
+        carrier=_parse_enum(
+            node, "carrier", EXTERNAL_SYSTEM_RECON_CARRIERS, recon_ctx),
+    )
+
+
+def _parse_external_systems(raw: Dict[str, Any],
+                            app_id: str) -> List[ExternalSystemDecl]:
+    """解析 `external_systems` 声明段（roadmap §6.2.5 (3)）。
+
+    声明的语义是「能力由外部系统执行」+ 集成契约；未声明返回空列表。
+    契约字段全部必填 —— 缺一项都会在集成期返工，故在启动期快速失败。
+    `inventory_truth_owner` 在此**物化**（缺省继承 master_data_owner），
+    `reconciliation` 与 `degradation: queue_with_reconciliation` **双向成对**。
+
+    Raises:
+        AppManifestError: 结构非法 / 必填缺失 / 枚举越界 / code 重复 / 成对校验失败
+    """
+    decls: List[ExternalSystemDecl] = []
+    seen_codes = set()
+    for index, item in enumerate(_dict_list(raw, "external_systems")):
+        ctx = f"app '{app_id}' external_systems[{index}]"
+        code = _require_str(item, "code", ctx)
+        if not APP_ID_PATTERN.match(code):
+            raise AppManifestError(
+                f"{ctx} code '{code}' 不符合规范 {APP_ID_PATTERN.pattern}"
+                "（小写字母开头, 仅含小写字母/数字/下划线）"
+            )
+        if code in seen_codes:
+            raise AppManifestError(
+                f"{ctx} code '{code}' 重复（同一外部系统只声明一次）"
+            )
+        seen_codes.add(code)
+
+        master_data_owner = _parse_enum(
+            item, "master_data_owner", EXTERNAL_SYSTEM_MASTER_DATA_OWNERS, ctx)
+        # 缺省继承 + 解析期物化：下游读字段即可，不再二次推导
+        inventory_truth_owner = (
+            _optional_str(item, "inventory_truth_owner") or master_data_owner)
+        if inventory_truth_owner not in EXTERNAL_SYSTEM_INVENTORY_TRUTH_OWNERS:
+            raise AppManifestError(
+                f"{ctx} inventory_truth_owner 必须为 "
+                f"{EXTERNAL_SYSTEM_INVENTORY_TRUTH_OWNERS} 之一,"
+                f" 实际为 '{inventory_truth_owner}'"
+            )
+
+        degradation = _parse_enum(
+            item, "degradation", EXTERNAL_SYSTEM_DEGRADATIONS, ctx)
+        reconciliation = _parse_reconciliation(item, ctx)
+        if degradation == "queue_with_reconciliation" and reconciliation is None:
+            raise AppManifestError(
+                f"{ctx} degradation 'queue_with_reconciliation'"
+                " 必须同时声明 reconciliation（否则对账口径悬空）"
+            )
+        if degradation != "queue_with_reconciliation" and reconciliation is not None:
+            raise AppManifestError(
+                f"{ctx} reconciliation 仅在 degradation"
+                " 'queue_with_reconciliation' 时声明"
+            )
+
+        decls.append(ExternalSystemDecl(
+            code=code,
+            transport=_parse_enum(
+                item, "transport", EXTERNAL_SYSTEM_TRANSPORTS, ctx),
+            format=_parse_enum(item, "format", EXTERNAL_SYSTEM_FORMATS, ctx),
+            direction=_parse_enum(
+                item, "direction", EXTERNAL_SYSTEM_DIRECTIONS, ctx),
+            master_data_owner=master_data_owner,
+            external_key_field=_require_str(item, "external_key_field", ctx),
+            degradation=degradation,
+            inventory_truth_owner=inventory_truth_owner,
+            capability=_optional_str(item, "capability"),
+            reconciliation=reconciliation,
+        ))
+    return decls
 
 
 def _parse_doc_flow(raw: Dict[str, Any], app_id: str) -> tuple:
@@ -606,6 +817,7 @@ def load_manifest(app_dir: Path) -> AppManifest:
         doc_flow_enabled=doc_flow_enabled,
         doc_flow_rules=doc_flow_rules,
         requires=_parse_requires(raw),
+        external_systems=_parse_external_systems(raw, app_id),
     )
 
 

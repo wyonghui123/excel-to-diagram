@@ -15,6 +15,8 @@
 """
 from __future__ import annotations
 
+import json
+
 import pytest
 
 from meta.core.case_kernel.config import CaseConfigError, CaseTypeConfig
@@ -22,7 +24,7 @@ from meta.core.event_outbox import ensure_outbox_table
 from meta.core.sql_adapters import SQLiteAdapter
 from meta.services.case_intake import open_from_source
 from meta.services.case_service import CaseError, CaseService
-from meta.tests.factories._raw_sql_bridge import insert
+from meta.tests.factories._raw_sql_bridge import insert, update
 from meta.tests.shared.schema_subset import create_tables
 
 TABLES = [
@@ -32,6 +34,10 @@ TABLES = [
     'enum_types', 'enum_values',
     'deliveries', 'delivery_lines',
     'service_requests', 'service_request_lines',
+    # G3 关闭门禁要查关联工单
+    'work_orders',
+    # G5 严重度默认读设备关键度
+    'equipment',
 ]
 
 COMPLAINT_ACTIONS = ('accept', 'credit_only', 'replace', 'repair', 'recall',
@@ -436,6 +442,49 @@ def test_severity_derived_from_impact_and_urgency(env, env_no_params):
     assert fallback['severity'] == 'major'
 
 
+# 11b G5 报修严重度默认：设备关键度 → severity，显式值优先
+def test_severity_default_from_equipment_criticality(env):
+    ds = env['ds']
+    seq_id = ds.query(
+        "SELECT id FROM number_sequences WHERE code = 'CASE_NO'")[0]['id']
+    insert(ds, 'case_types', **_type_values(
+        'EQUIPMENT_FAULT', seq_id,
+        source_object_types='["equipment","manual"]',
+        default_severity='minor',
+        liability_mode='none',
+        liability_party_types='[]',
+        approval_action_codes='[]',
+        approval_rules='[]'))
+
+    def _open(equipment_no, criticality, **extra):
+        equipment_id = insert(
+            ds, 'equipment', equipment_no=equipment_no, name=equipment_no,
+            asset_class='PRODUCTION', lifecycle_status='IN_SERVICE',
+            org_id=10, criticality=criticality).lastrowid
+        payload = {
+            'case_type_code': 'EQUIPMENT_FAULT',
+            'source_object_type': 'equipment',
+            'source_object_id': str(equipment_id),
+            'title': '设备故障',
+            'lines': [],
+        }
+        payload.update(extra)
+        return env['service'].open_case(payload, actor='tester')
+
+    assert _open('EQ-G5-A', 'A')['severity'] == 'critical'
+    assert _open('EQ-G5-C', 'C')['severity'] == 'minor'
+    # 显式传值优先于设备关键度
+    assert _open('EQ-G5-B', 'B', severity='minor')['severity'] == 'minor'
+    # 无关键度时回落 case_type.default_severity
+    assert _open('EQ-G5-N', None)['severity'] == 'minor'
+    # explain：来源规则写入 case.opened 事件
+    rows = ds.query(
+        "SELECT payload FROM event_outbox WHERE event_name = 'case.opened' "
+        'ORDER BY id DESC LIMIT 4')
+    sources = [json.loads(row['payload']).get('severity_source') for row in rows]
+    assert 'equipment.criticality=A' in sources
+
+
 # 12
 def test_parent_child_rules(env):
     service = env['service']
@@ -461,6 +510,162 @@ def test_parent_child_rules(env):
     service.close_case(child['id'], evidence_ref='EV-C')
 
     assert service.get_case(parent['id'])['status'] == 'open'
+
+
+# 12b G3 关闭门禁：关联工单未到终态禁止关闭
+def test_close_blocked_by_open_work_order(env):
+    ds = env['ds']
+    service = env['service']
+    case = _open_complaint(env)
+    line_id = _line_id(env, case['id'])
+
+    action = service.propose_action(case['id'], {
+        'action_code': 'accept', 'case_line_id': line_id, 'qty': 1})
+    service.execute_action(action['id'])
+    service.resolve_case(case['id'], close_code='other')
+    service.verify_effectiveness(
+        case['id'], evidence_ref='EV-G3', effective=True)
+
+    insert(ds, 'work_orders', tenant_id=1, work_order_no='WO-G3-1',
+           order_type='service', status='In Progress',
+           source_case_id=case['id'])
+    ds.commit()
+
+    with pytest.raises(CaseError) as excinfo:
+        service.close_case(case['id'], evidence_ref='EV-G3')
+    _expect_code(excinfo, 'CASE_CLOSE_OPEN_WORK_ORDER')
+    assert 'WO-G3-1' in str(excinfo.value)
+
+    update(ds, 'work_orders', {'work_order_no': 'WO-G3-1'}, status='Resolved')
+    ds.commit()
+
+    closed = service.close_case(case['id'], evidence_ref='EV-G3')
+    assert closed['status'] == 'closed'
+
+
+# 12c G3 关闭门禁：case_type 允许带未完成工单关闭时放行
+def test_close_allowed_when_case_type_permits_open_work_order(env):
+    ds = env['ds']
+    service = env['service']
+    update(ds, 'case_types', {'code': 'CUSTOMER_COMPLAINT'},
+           allow_close_with_open_order=1)
+    ds.commit()
+    case = _open_complaint(env)
+    line_id = _line_id(env, case['id'])
+
+    action = service.propose_action(case['id'], {
+        'action_code': 'accept', 'case_line_id': line_id, 'qty': 1})
+    service.execute_action(action['id'])
+    service.resolve_case(case['id'], close_code='other')
+    service.verify_effectiveness(
+        case['id'], evidence_ref='EV-G3C', effective=True)
+
+    insert(ds, 'work_orders', tenant_id=1, work_order_no='WO-G3-2',
+           order_type='service', status='In Progress',
+           source_case_id=case['id'])
+    ds.commit()
+
+    closed = service.close_case(case['id'], evidence_ref='EV-G3C')
+    assert closed['status'] == 'closed'
+
+
+# 12d G3 关闭门禁：证据条数需达到 asset.case.close_evidence_min
+def test_close_blocked_by_insufficient_evidence(env, monkeypatch):
+    ds = env['ds']
+    service = env['service']
+    monkeypatch.setattr(
+        service, '_rule_parameter',
+        lambda code, default: 5 if code == 'asset.case.close_evidence_min'
+        else default)
+    case = _open_complaint(env)
+    line_id = _line_id(env, case['id'])
+
+    action = service.propose_action(case['id'], {
+        'action_code': 'accept', 'case_line_id': line_id, 'qty': 1})
+    service.execute_action(action['id'])
+    service.resolve_case(case['id'], close_code='other')
+    service.verify_effectiveness(
+        case['id'], evidence_ref='EV-G3D', effective=True)
+
+    with pytest.raises(CaseError) as excinfo:
+        service.close_case(case['id'], evidence_ref='EV-G3D')
+    _expect_code(excinfo, 'CASE_EVIDENCE_REQUIRED')
+    assert '至少 5 条' in str(excinfo.value)
+
+
+# 12e 批次 2：开启关闭代码门禁后，关联工单未填故障码阻断
+def _seed_failure_code(ds, *values):
+    insert(ds, 'enum_types', id='FAILURE_CODE', name='故障码',
+           category='business', mutability='extensible',
+           created_at='2026-11-28 00:00:00')
+    for index, (code, parent) in enumerate(values, start=1):
+        insert(ds, 'enum_values', enum_type_id='FAILURE_CODE', code=code,
+               name=code, parent_code=parent, is_active=1,
+               sort_order=index, created_at='2026-11-28 00:00:00')
+    ds.commit()
+
+
+def _complaint_ready_to_close(env, evidence_ref):
+    service = env['service']
+    case = _open_complaint(env)
+    line_id = _line_id(env, case['id'])
+    action = service.propose_action(case['id'], {
+        'action_code': 'accept', 'case_line_id': line_id, 'qty': 1})
+    service.execute_action(action['id'])
+    service.resolve_case(case['id'], close_code='other')
+    service.verify_effectiveness(
+        case['id'], evidence_ref=evidence_ref, effective=True)
+    return case
+
+
+def test_close_blocked_by_missing_failure_code(env):
+    ds = env['ds']
+    service = env['service']
+    _seed_failure_code(ds, ('SEAL_BODY', None))
+    update(ds, 'case_types', {'code': 'CUSTOMER_COMPLAINT'},
+           is_close_code_required=1)
+    ds.commit()
+    case = _complaint_ready_to_close(env, 'EV-B2A')
+
+    insert(ds, 'work_orders', tenant_id=1, work_order_no='WO-B2-1',
+           order_type='service', status='Resolved',
+           source_case_id=case['id'])
+    ds.commit()
+
+    with pytest.raises(CaseError) as excinfo:
+        service.close_case(case['id'], evidence_ref='EV-B2A')
+    _expect_code(excinfo, 'CASE_CLOSE_CODE_REQUIRED')
+    assert 'WO-B2-1' in str(excinfo.value)
+
+
+def test_close_allowed_with_valid_failure_code(env):
+    ds = env['ds']
+    service = env['service']
+    _seed_failure_code(ds, ('SEAL_LEAK', None), ('SEAL_BODY', 'SEAL_LEAK'))
+    update(ds, 'case_types', {'code': 'CUSTOMER_COMPLAINT'},
+           is_close_code_required=1)
+    ds.commit()
+    case = _complaint_ready_to_close(env, 'EV-B2B')
+
+    insert(ds, 'work_orders', tenant_id=1, work_order_no='WO-B2-2',
+           order_type='service', status='Resolved',
+           source_case_id=case['id'], failure_code='SEAL_BODY')
+    ds.commit()
+
+    closed = service.close_case(case['id'], evidence_ref='EV-B2B')
+    assert closed['status'] == 'closed'
+
+
+def test_close_allowed_without_related_work_order(env):
+    ds = env['ds']
+    service = env['service']
+    update(ds, 'case_types', {'code': 'CUSTOMER_COMPLAINT'},
+           is_close_code_required=1)
+    ds.commit()
+    case = _complaint_ready_to_close(env, 'EV-B2C')
+
+    closed = service.close_case(case['id'], evidence_ref='EV-B2C')
+    assert closed['status'] == 'closed'
 
 
 # 13

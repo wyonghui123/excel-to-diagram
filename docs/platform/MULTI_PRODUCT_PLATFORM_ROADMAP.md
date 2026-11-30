@@ -151,6 +151,8 @@ graph TB
 | **Type 3** | L1 + L2(多实例) + L3 + L4 | 产品独立演进、不同团队维护 |
 | **Type 4** | Type 2 + Type 3 混合 | 核心系统独立、辅助系统合并 |
 
+> 拓扑对象的行业对标见 [INDUSTRY_BENCHMARK_APP_PLATFORM.md §2.11](./INDUSTRY_BENCHMARK_APP_PLATFORM.md)：通用最小集为「环境 → 实例 → 实例内命名空间」；本仓库的缺口是**实例对象缺失**（实例=端口+`deploy_root`+`db_path` 的隐式组合），`DeployTarget` 目前只承担"环境"职责。`legal entity / plant / warehouse` 不得建成拓扑对象。
+
 ### 3.2 阶段覆盖矩阵
 
 | 拓扑 | Phase 1 | Phase 2 | Phase 3 |
@@ -163,6 +165,178 @@ graph TB
 > **Phase 1 的目标是 Type 1 + Type 2 做扎实**。Type 3 的跨实例数据联邦推迟到 Phase 2——因为 Type 2 已经能覆盖绝大多数企业场景，过早引入分布式复杂度会拖垮 Phase 1。
 >
 > **✅ v1.24 补充（PoC 3 推迟的依据，§10.14）**："WMS + TMS 一起展示"**不需要 Type 3** —— Type 2 合并部署（单 instance + 共享平台库的用户/角色/权限/菜单 + 各应用独立业务库）已实测支持**双应用根菜单同栏可见**（同一平台库、同一父菜单、同一份菜单 API 响应）。Type 3（门户聚合，原 PoC 3）改为**触发式启动**，下列任一条出现即启动：① 两个产品需**独立演进**（发版节奏互不牵制）；② 归属**不同团队**维护；③ 单 instance 的容量/故障域需隔离（**独立扩容**）；④ 需要**交付隔离**（客户只买其一 / 合规要求物理隔离）。
+
+### 3.3 拓扑对象模型与落地实现方案（v1.40：阶段 A/B 已实现；C 未实现）
+
+> 行业依据：[INDUSTRY_BENCHMARK_APP_PLATFORM.md §2.11](./INDUSTRY_BENCHMARK_APP_PLATFORM.md)。目标：把「实例」从**端口 + 目录的隐式组合**变成显式声明对象，**不改 `server.py` 行为、不引入 tenant 层、不动 `deploy_topology.yaml` 现有环境 key 语义**。
+
+#### 3.3.1 四个对象与不变量
+
+| 对象 | 字段 | 现状 | 本方案动作 |
+|---|---|---|---|
+| **environment**（标签） | yaml 顶层 key：`staging` / `production` / `dev` / `preview` | 已有（`DeployTarget.name`） | **保持**：只作分组与默认值继承，不承载数据隔离 |
+| **instance** | `id` / `apps[]` / `db_path` / `fe_port` / `be_port` / `host` / `deploy_root` / `apps_root` / `health_base_url` | **缺失**（= 端口 + `deploy_root` + `db_path` 的组合） | 新增 `InstanceDecl` + `instances:` 段 |
+| **app_namespace** | `installed_apps`（platform.db）+ 路由 `/api/v1/apps/<app_id>` | 已有 | **不新增对象**；实例边界由库天然承载 |
+| **tenant / client** | 库内分区键或独立库 | 无（单租户假设） | **不实现**，只保留 `app_activation.scope_type` 的扩展位 |
+
+不变量（解析期校验，违反即抛错）：
+
+1. `id` 匹配 `^[a-z][a-z0-9_]{1,39}$`，同一份配置内唯一；
+2. 同一 environment 内 `(fe_port, be_port)` 不得重复（跨 environment 允许复用，便于多实例并行）；
+3. `apps` 每项必须是磁盘上存在的 `apps/<id>` 目录；同一 app 不得出现在同一 environment 的两个 instance（否则菜单/库双写）；
+4. `db_path` 一实例一份，**不得跨实例共享**（同库多进程写 = SQLite 必锁）；
+5. 未声明 `instances:` ⇒ 派生隐式实例 `<environment>_default`（用下划线而非连字符，与 `INSTANCE_ID_PATTERN` 同构；`apps` / `db_path` / 端口取环境级默认，端口为 `None`）—— **零行为变化**，现有 yaml 一行不改即通过。
+
+#### 3.3.2 配置形态（向后兼容，opt-in）
+
+```yaml
+staging:
+  # ---- 环境级默认值（保留现有字段；未声明 instances 时直接当隐式实例用）----
+  host: 172.20.59.7
+  resolver: symlink_namespace_package
+  deploy_root: /opt/app/staging/deploy/current
+  apps_root: /opt/app/staging/deploy/current/apps
+  apps: []
+  db_path: /opt/app/staging/meta/architecture.db
+  health_check:
+    base_url: http://172.20.59.7:13011
+
+  # ---- 可选：显式实例清单（写了才生效；每项可覆盖上面的环境级默认值）----
+  instances:
+    - id: wms_prod
+      apps: [warehouse]
+      db_path: /opt/app/staging/meta/wms_prod/platform.db
+      fe_port: 3006
+      be_port: 3010
+    - id: tms_prod
+      apps: [tms]
+      db_path: /opt/app/staging/meta/tms_prod/platform.db
+      fe_port: 3026
+      be_port: 3031
+```
+
+#### 3.3.3 代码落点（file-by-file）
+
+| 文件 | 改动 | 边界 |
+|---|---|---|
+| [deploy_topology.py](../../tools/lib/deploy_topology.py) | 新增 `InstanceDecl`（dataclass）+ `InstanceDeclError`；`DeployTarget.instances`；`_from_dict` 增 `_parse_instances()`；新增 `resolve_instances()`（显式优先，否则派生 `<env>_default`）✅ 已实现 | **只读声明**：`resolve_remote_paths` / `upload` / `verify` 行为不变 |
+| [deploy_topology.yaml](../../tools/config/deploy_topology.yaml) | `staging` / `production` 追加 `instances:`（初始为注释态示例） | 不改现有 key 语义 |
+| `scripts/service_manager.py` | 新增 `--instance <id>`：解析实例 → 校验端口/`db_path` 冲突，`status` 输出 `instance_id` ✅ 已实现（B-3/B-8） | slot 机制**保留**（slot=临时并行验证；instance=声明式部署单元）；显式实例优先，未声明沿用 slot 步长 20 |
+| `scripts/_wt_service.py` | 沿用 slot；不引入实例概念 | worktree 并行与声明式实例是两条正交机制 |
+| `.runtime/port_registry.json` | 记录增可选字段 `instance{id, db_path}`（B-3/B-5） | 旧读者忽略未知字段，向后兼容 |
+| 启动 / 部署脚本 | `--instance` 指定时：`ENABLED_APPS` 可由 `instance.apps` 派生；`SQLITE_DB_DIR` 取 `db_path` 所在目录 | 未指定时行为与今天完全一致；`APP_DB_ROUTING` 仍属部署属性，不改 |
+| `server.py` / `app_loader.py` / `installed_apps` | **不改** | 库本身就是实例边界，`installed_apps` 不需要 `instance_id` 列 |
+
+#### 3.3.4 分阶段验收
+
+| 阶段 | 内容 | 验收 |
+|---|---|---|
+| **A：声明与校验**（零行为变化）✅ 已实现 | `InstanceDecl` + `_parse_instances` + `resolve_instances` + 5 条不变量 | 未声明 ⇒ 隐式实例；4 个现有 target 全部可加载；`test_app_deploy_topology_20260926.py` 全绿；新增 `tools/tests/test_deploy_topology_instances.py`（29 条：合法解析 / 5 条不变量各一反例 / 显式优先 / 3 个现有 target 隐式实例） |
+| **B：运行期接线**（细化见 §3.3.6）✅ 已实现 | `service_manager --instance` + `port_registry.instance` + 冲突拒绝（`--force` 逃生） | `tools/tests/test_service_manager_instances.py` 16 条纯函数用例；默认路径 `status` 端口仍为 3006/3010；`status --instance` 输出实例行、`doctor [8]` 列实例与冲突 |
+| **C：多实例门户** | 跨实例菜单聚合（Type 3） | **不在本次**；仍按 §10.14 的四条触发条件启动 |
+
+测试命令（A 阶段）：`python d:\filework\test.py --file tools/tests/test_deploy_topology_instances.py --port 3018`。
+
+#### 3.3.5 明确不做
+
+- tenant / client 层（SaaS 化前不做，避免空转）；
+- 把 `legal entity / plant / site / warehouse` 建成拓扑对象（§2.11 结论 5）；
+- 为 `external_systems` / `app_activation` 新增任何拓扑对象（二者与拓扑正交）；
+- 迁移或重命名现有 `staging` / `production` / `dev` 环境 key。
+
+#### 3.3.6 阶段 B 细化实施方案（v1.38 设计；v1.39 已实现）
+
+目标：让一个 `InstanceDecl` 从「声明」变成「可并行运行的一组进程」；**不传 `--instance` 时行为与今天完全一致**（opt-in）。
+
+**B-1 单一事实口径（本阶段不得新增第二份）**
+
+| 事实 | 唯一来源 | 派生方式 |
+|---|---|---|
+| 实例清单 / 端口 / db_path / apps | `deploy_topology.yaml` → `InstanceDecl`（阶段 A） | `service_manager` 只读解析，**不回写** yaml |
+| 默认端口 | `scripts/ports.json` | 实例端口是**显式声明**，不走 slot 步长派生 |
+| 应用清单 | `instance.apps` | 注入时派生 `ENABLED_APPS=",".join(apps)`，不另存一份 |
+| 平台库 / 应用库目录 | `instance.db_path` | `SQLITE_DB_PATH=db_path`；`SQLITE_DB_DIR=dirname(db_path)`（一实例一目录，阶段 A 已保证 db_path 不共享） |
+| 端口归属记录 | `.runtime/port_registry.json` | 条目**只增**可选 `instance{id, db_path}`；旧读者忽略未知字段 |
+
+**B-2 CLI 语义（沿用现有手写解析风格，不引入 argparse）**
+
+- `--env <staging|production|dev>`：选择从哪个 target 取实例清单；缺省读 `SM_ENV`，再缺省 `dev`。
+- `--instance <id>`：在该 target 内按 id 取实例；未命中 → 退出码非 0 并列出可用 id。
+- **`--instance` 与 `--slot` 互斥**：同时给出直接报错（两套端口派生不得叠加）。
+- 端口优先级：`--instance` > `--slot` > 默认（`ports.json`）。`--port` 仍可临时覆盖（`restart_backend` 委派路径不变），但覆盖后实例语义失效 → 打印告警。
+- `--instance` 生效后：`STATUS_FILE` / `LOCK_FILE` / `LOG_FILE` 加 `.<instance>` 后缀（与 `slot>0` 后缀规则同构），避免两实例互踩状态文件。
+
+**B-3 代码落点（file-by-file）**
+
+| 位置 | 改动 | 边界 |
+|---|---|---|
+| `service_manager.py` → `_load_target_instances(env_name)` | 新增：`sys.path` 注入 `tools/lib` 后 `DeployTarget.from_name(env).resolve_instances()`（环境不存在 / yaml 缺失 → 明确报错） | 只读 |
+| `service_manager.py` → `_apply_instance(decl)` | 新增**纯函数**：`InstanceDecl` → `{instance_id, ports:{fe,be}, env:{...}}`，不触碰全局/SERVICES | 便于单测 |
+| `service_manager.py` → `main()` | 增 `--env` / `--instance` 解析与互斥校验；`_apply_instance` 结果覆写 `SERVICES[*]["port"]` 与 `env`，并设置状态文件后缀 | 默认分支不触达 |
+| `service_manager.py` → `_registry_register(services, slot=None, instance=None)` | 条目增可选 `instance: {id, db_path}` | 向后兼容 |
+| `service_manager.py` → `status_command()` | 有实例时多打一行 `instance=<id> (env=<name>, db=<path>)`；无实例时输出与今天逐行一致 | — |
+| `service_manager.py` → `doctor_command()` | 新增 `[8] 实例体检`：同 env 端口/DB 冲突、活跃会话间 `instance.id` / `db_path` 重复、`.env` 含实例键告警 | 只报警不自动改 |
+| `scripts/_wt_service.py` | **不改**（worktree 并行与声明式实例正交） | — |
+| `server.py` / `app_loader.py` / `installed_apps` | **不改** | 库即实例边界 |
+
+**B-4 env 注入表**
+
+| 服务 | 变量 | 取值 |
+|---|---|---|
+| backend | `AGENT_PORT` | `instance.be_port` |
+| backend | `SQLITE_DB_PATH` | `instance.db_path` |
+| backend | `SQLITE_DB_DIR` | `dirname(instance.db_path)` |
+| backend | `ENABLED_APPS` | `",".join(instance.apps)`；`apps` 为空时**不注入**（沿用环境现状，不需要应用时保持 legacy） |
+| frontend | `VITE_PORT` / `BACKEND_PORT` | `instance.fe_port` / `instance.be_port` |
+
+> ⚠️ `meta/server.py` 用 `load_dotenv(<repo>/.env, override=True)`：若 `.env` 出现上述键，会**覆盖**注入值。当前 `.env` 无这些键（已核对），因此 doctor 增「`.env` 含实例键」告警，且 `--instance` 启动时在日志打印最终生效的 4 个值。
+
+**B-5 冲突拒绝矩阵（默认拒绝；`--force` 为逃生口）**
+
+| 场景 | 判定依据 | 处理 |
+|---|---|---|
+| 实例端口被其他活跃会话占用 | `_registry_port_owner(port)` 且 session ≠ 自己 | 拒绝，打印持有者 session / slot / 心跳 |
+| 同 `instance.id` 已被其他活跃会话注册 | 注册表条目 `instance.id` 相同 | 拒绝（同一实例不得双启） |
+| 同 `db_path` 已被其他活跃会话使用 | 注册表条目 `instance.db_path` 相同 | 拒绝（SQLite 多进程写锁库） |
+| env 内声明冲突 | 阶段 A 解析期已拦（端口/db_path/app 重复） | 启动前即失败，不进 B-5 判定 |
+
+**B-6 测试与验收**
+
+- 新增 `tools/tests/test_service_manager_instances.py`（纯函数，不启进程）：
+  1. `_apply_instance` 产出端口 / 4 个 env 变量 / `SQLITE_DB_DIR=dirname`；
+  2. `apps` 为空时不注入 `ENABLED_APPS`；
+  3. `--instance` 与 `--slot` 互斥；
+  4. 未知 instance id → 报错并列出可用 id；
+  5. 冲突判定函数：端口 / 同 id / 同 db_path 各一反例（构造注册表 dict，不读写真实文件）；
+  6. 未传 `--instance` ⇒ `SERVICES` 端口仍等于 `ports.json`。
+- 手工验收（不进 CI）：`dev.instances` 声明两个实例 → 分别 `start --instance`，`status` 两实例端口/DB 正确；人为制造端口重叠 → 第二个启动被拒；`doctor` 报「实例端口冲突」。
+- 完成判据：① 默认路径输出与今天一致（同一命令 diff）；② 两实例并行互不覆盖；③ 冲突可见且可解释。
+
+**B-7 风险与回滚**
+
+- 风险：`.env` override ⇒ 注入失效 → 由 doctor 告警 + 启动日志暴露。
+- 风险：三套端口来源（`--instance` / `--slot` / `--port`）共存 → 用「互斥 + 显式优先级 + 告警」把可写路径收敛到一处判定。
+- 回滚：`--instance` 是 opt-in，默认分支不触达；移除该分支即回到今天。
+
+**B-8 落地状态（v1.39，如实记录）**
+
+- [service_manager.py](../../scripts/service_manager.py)：新增 `_load_target_instances` / `_find_instance` / `_apply_instance` / `_instance_conflicts` / `_validate_instance_slot` / `_apply_instance_to_globals` / `_doctor_instances`；`_registry_register` 增可选 `instance`；`status` 打印实例行；`doctor` 增 `[8]`。
+- 实施补充（计划外但必要）：① **隐式 `<env>_default` 不能作为运行单元**（无端口）⇒ `_apply_instance` 显式报错指向 yaml 声明；② 远端 POSIX 路径求父目录不能用 `WindowsPath`，改为 `rsplit("/", 1)`；③ `--port` 与实例同时使用时打印语义告警。
+- 新增测试：[test_service_manager_instances.py](../../tools/tests/test_service_manager_instances.py) 16 条（端口/env 派生、空 apps 不注入、互斥、未知 id、三类冲突、注册表字段可选、默认端口真源、`--instance probe_be` 的值不被误判为 backend）。
+- 已验证：默认 `status` 仍为 3006/3010 且无实例行；`status --instance` 输出 `instance=… env=… FE/BE/db`；`doctor [8]` 在无声明时输出「按隐式实例运行」；三个错误路径（未知 id / 隐式实例 / 与 `--slot` 互斥）均非零退出并给出可用项。
+- 未验证（需真实起服务，留待使用方）：两实例**同时在线**的完整验收因工具终端会回收子进程而未完成；但真实启动尝试暴露并修复了 3 个会**阻断并行**的缺陷（见 B-9）。
+
+**B-9 真实启动暴露的 3 个并行阻断缺陷（已修，v1.40）**
+
+| 缺陷 | 现象 | 修复 |
+|---|---|---|
+| **DB 进程锁全局化** | `waitress_server.py` 把锁写死为 `<repo>/meta/.architecture.lock`，第二个实例（不同 `SQLITE_DB_PATH`）被无关的全局锁挡住，进程静默退出、端口不监听 | `meta/core/db_path.py` 新增 `get_db_lock_path()`（= 平台库同目录，一库一锁）；`waitress_server.py` 与 `service_manager` 的 `_db_lock_path()` 统一走它 |
+| **实例共用日志文件** | 所有实例都写 `scripts/logs/backend.out`；共享后端持有句柄时，新实例重定向失败 | `INSTANCE_LOG_SUFFIX`：实例写 `backend.<id>.out/err`，共享环境文件名不变 |
+| **家族清理误杀** | `stop` / `_reconcile_orphans` 无条件 `_kill_all_backend_processes()`，停一个实例会杀掉**共享后端与其他实例**（实测误杀 3010） | 实例模式（`ACTIVE_INSTANCE`）下禁用家族清理，只按自己端口/PID 停止；`stop` 后仅清理该实例的**死**条目 |
+
+> 附：验证过程中误杀过共享 3010 后端，已用 `launch_detached.ps1` 恢复（当前 3006/3010 均正常）。教训是"停止的粒度必须等于启动的粒度"，已写入上面的第三条。
+- 新增测试补充：`meta/tests/service/test_db_path.py` 增 3 条锁路径用例（跟随平台库 / 两实例不同锁 / 默认退回仓库内），全文件 **27 passed**。
+- `doctor [8]` 的冲突门禁只对 `start`/`start-fe`/`start-be`/`restart` 生效；`stop` / `status` / `doctor` 不再被自己的陈旧注册条目挡住。
 
 ---
 
@@ -666,6 +840,93 @@ if is_module_enabled('tasks'):
 | 5 | **调度器仍会写 task 表数据** ⇒ 禁用实例的 `task_*` 表**仍在增长**（不是"完全冻结"） | ⏸ **如实记录**：同上，属 (4) 的必然结果。用户若只需"UI 不可见"，当前实现已满足；若要"数据停止增长"，须停调度 |
 
 > **落地成本**：默认全开 ⇒ **存量零风险**；要隐藏任务体系，在服务器 `.env` 加 `DISABLED_PLATFORM_MODULES=tasks` 并重启，再按上述② 一次性清理存量菜单。
+
+### 6.2.5 应用与能力的启用粒度（v1.33 新增；设计稿 —— 仅 `external_systems` 声明段已实现）
+
+§6.2.4 解决的是**平台模块**级开关（`tasks` 这类 `meta/` 内置能力）。应用包（`apps/<app_id>/`）目前只有 `ENABLED_APPS` 一个布尔轴：装或不装。仓储 / 制造 / 运输三个产品域的实际需求是**同一部署内按地点或组织分区启用**，因此需要第三条轴。以下为设计约定，代码尚未落地。
+
+#### (1) 各产品域的合法启用维度
+
+| 产品域 | 启用粒度 `scope_type` | 能力开关 `capability` | 参考 |
+|---|---|---|---|
+| WMS（仓储） | `warehouse` | `batch` / `serial` / `bin` / `putaway` / `wave` | D365 每个仓库的 `Use warehouse management processes`；同法人内可并存"精细仓 + 简单仓" |
+| MES（制造） | `site`（工厂） | `routing` / `spc` / `traceability` | Opcenter「全局模板 + 工厂本地变体」，按站点授予 |
+| TMS（运输） | `org` | `dispatch` / `fleet` / `telematics` / `freight_settle` | **不设 `site` / `warehouse` 轴**：运输是设施之间的链路，不是设施内部流程 |
+
+#### (2) 不纳入启用维度的三项
+
+| 项 | 正确位置 | 原因 |
+|---|---|---|
+| 角色（货主 / 承运商 / 3PL） | 租户类型（安装期定死） | 决定数据模型与计费模式，不做运行期开关 |
+| 运输场景（入库 / 出库 / 公司间） | 单据类型 | 关掉入库运输没有业务意义 |
+| 运输方式（公路 / 铁路 / 水运） | 主数据 / 单据属性 | 不是"功能是否存在" |
+
+#### (3) 外部系统：用 `execution_owner` 表达，不新建并列 app
+
+某项能力由外部系统执行（外部 WMS / 外部 MES / 承运商 TMS）时，**不能**为它新建一个 app —— 否则同一 scope 会出现两条互相矛盾的激活记录，"是否启用"变成二义。正确做法是在同一条激活记录上区分"业务是否发生"与"由谁执行"：
+
+| `enabled` | `execution_owner` | 语义 |
+|---|---|---|
+| `false` | — | 该业务在此 scope **不发生**（如纯直发、无仓储作业） |
+| `true` | `internal` | 业务发生，本平台应用执行（渲染界面、跑作业） |
+| `true` | `external` | 业务发生，外部系统执行；本平台只保留主数据、单据交换与账 |
+
+外部系统还须按 scope 声明四项契约，缺一项都会在集成期返工：
+
+1. **接口**：协议（API / IDoc / 文件 / 事件）与单据方向（下发 / 回传）
+2. **主数据归属（golden source）**：物料、库位、批次、序列号、供应商谁是唯一真相
+3. **幂等与对账**：幂等键、重复投递处理、日 / 班对账口径
+4. **断连降级**：外部系统不可用时能否继续生产 / 发货（SAP 的口径是库存真相留在 ERP 的 `IM`，执行在外部 WMS）
+
+#### (4) `app.yaml` 声明示例（已实现：仅解析 + 校验，无运行时行为）
+
+集成契约落为应用包的 `external_systems:` 段（[app_loader.py](../../meta/core/app_loader.py) 的 `ExternalSystemDecl`）。**未声明 = 空列表，零影响**；声明后契约字段全部必填（缺项启动期快速失败，避免集成期返工）。
+
+单一事实口径：
+- `transport` / `direction` 取值**与运行期 `integration_connection` schema 完全同值**（后者是连接行为的唯一事实），由一条一致性测试守护，任一侧单独改动即失败。
+- `external_key_field` 声明的是**外部业务键字段名**，不是幂等机制本身；跨系统唯一性由 `external_identifiers` 的唯一索引保证。
+- `code` 在本声明里是**需求事实**；`external_systems` 注册表（tenant-model spec §3.7.8，尚未实现）落地后是**运行事实**，只允许「安装期以声明单向同步」，禁止 UI 反写。
+- `inventory_truth_owner` 与 `master_data_owner` **共用同一词汇**（值为别名），且**在解析期物化**（缺省继承 `master_data_owner`）——下游直接读字段，不再二次推导。
+- `reconciliation` **只在** `degradation: queue_with_reconciliation` 时出现，二者**双向成对**校验（缺一 / 多一都启动期失败）；其 `direction` / `source_of_truth` 分别继承 `direction` / `inventory_truth_owner`，**在 reconciliation 里重复声明会直接报错**。
+- `capability` 暂无能力注册表，当前仅记录不校验（拼错不会失败）。
+
+```yaml
+app:
+  id: mes
+  # ...
+  external_systems:
+    - code: erp_sap              # 外部系统业务身份（对应注册表 external_systems.code）
+      capability: production_order   # 该外部系统执行的 capability；空 = 整个应用
+      transport: file            # rest | webhook | file | b2b（同 integration_connection.channel_type）
+      format: idoc               # json | xml | csv | idoc
+      direction: both            # inbound | outbound | both（同 integration_connection.direction）
+      master_data_owner: external    # internal | external | shared（主数据 golden source）
+      inventory_truth_owner: external # 可选，缺省继承 master_data_owner（库存真相归属）
+      external_key_field: order_no   # 外部业务键字段名（唯一性由 external_identifiers 保证）
+      degradation: queue_with_reconciliation  # continue / queue / queue_with_reconciliation / block
+      reconciliation:            # 仅 queue_with_reconciliation 时声明（成对校验）
+        frequency: hourly        # realtime | hourly | shift | daily
+        carrier: report          # report | api | file
+```
+
+> 对标依据见 [INDUSTRY_BENCHMARK_APP_PLATFORM.md §2.10](./INDUSTRY_BENCHMARK_APP_PLATFORM.md)：`direction` / 幂等必填 / "未声明=零影响" / 单调主数据归属 + 独立库存真相 / 对账口径 均有官方证据支持。**已修正**：`protocol` 拆为 `transport` + `format`（取值对齐 `integration_connection`，不引入第三套词汇）、`idempotency_key` → `external_key_field`。**已落地（v1.36）**：撤回「按主数据类型拆分归属」，改为单值 `master_data_owner` + 新增 `inventory_truth_owner`（缺省继承）；`degradation` 增 `queue_with_reconciliation` 并配 `reconciliation{frequency, carrier}`。**已否决**：`delivery_guarantee` / `retry`（运行时分法，声明段无消费方）、`enablement_scope`（归 `app_activation(scope_type, scope_id)`，不得形成第二个 scope 事实）。
+
+#### (5) 表结构草案（未实现）
+
+```sql
+app_activation(
+  app_id, scope_type, scope_id, capability,
+  enabled, execution_owner, external_system_ref,
+  effective_from, effective_to
+)
+-- scope_type 合法性由 app.yaml 声明，启动期校验：
+--   warehouse app → allowed_scope_types: [warehouse]
+--   mes app       → allowed_scope_types: [site]
+--   tms app       → allowed_scope_types: [org]
+-- 单法人 + 全外协运力时，tms 可取应用级布尔，此时该表对 tms 无行
+```
+
+> **落地状态（如实记录）**：`app.yaml` 的 `external_systems:` 声明段**已实现**（解析 + 枚举校验 + `inventory_truth_owner` 缺省物化 + `reconciliation` 双向成对校验；进 `AppManifest.external_systems`，打包 manifest 由 `asdict` 派生，**不产生任何运行时行为**）；`app_activation` / `execution_owner` / 外部系统注册表在仓库中**尚不存在**，`ENABLED_APPS` 仍是唯一的应用级开关；`apps/` 下只有 `hello_world` / `warehouse` / `tms`，**没有 mes 应用包**。本节不影响现有行为。
 
 ### 6.3 启动流程
 

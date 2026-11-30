@@ -927,7 +927,6 @@ class AssetLifecycleService:
         with self.ds.transaction():
             self.ds.update(EQUIPMENT_TABLE, equipment_id, {
                 'lifecycle_status': target,
-                'operational_status': None,
                 'retired_at': happened_at,
                 'retirement_date': today,
                 'retirement_reason': retirement_reason,
@@ -946,15 +945,41 @@ class AssetLifecycleService:
                  'retirement_reason': retirement_reason},
                 dedupe_key='asset.retired:{0}'.format(equipment_id),
             )
+
+        # 退役后运行状态收口为 OFFLINE（operational_status 只由状态服务写）
+        try:
+            from meta.services.equipment_status_service import (
+                EquipmentStatusService,
+            )
+            EquipmentStatusService(self.ds).recompute(equipment_id)
+        except Exception:  # noqa: BLE001 - 状态收口失败不阻断退役
+            logger.warning('退役后运行状态重算失败：%s', equipment_id,
+                           exc_info=True)
+
         return {'idempotent': False, 'equipment_id': equipment_id,
                 'lifecycle_status': target, 'retired_at': happened_at}
 
     # ------------------------------------------------------------- RTV / 阻断
+    def _location_label(self, location_id: Any) -> str:
+        """安装位置展示名：``name`` 优先，缺行时回退 id。"""
+        if location_id is None or str(location_id).strip() == '':
+            return '未知位置'
+        rows = self.ds.find('locations', {'id': location_id})
+        if rows:
+            name = rows[0].get('name') or rows[0].get('code')
+            if name:
+                return str(name)
+        return str(location_id)
+
     def retire_blockers(self, equipment_id: Any) -> List[str]:
         """退役阻断项：active 安装 / 未关闭工单 / 未关闭案件。"""
         blockers: List[str] = []
-        if self._active_installation(equipment_id):
-            blockers.append('设备仍处于安装使用期，请先拆卸')
+        active = self._active_installation(equipment_id)
+        if active:
+            # G4 验收：阻断提示必须给出安装位置与安装时间
+            blockers.append('设备仍处于安装使用期（位置 {0}，安装于 {1}），请先拆卸'.format(
+                self._location_label(active.get('location_id')),
+                active.get('installed_at') or '未知时间'))
 
         wo_inactive = self._inactive_values('work_order', 'status')
         open_orders = self._count_open_work_orders(equipment_id, wo_inactive)

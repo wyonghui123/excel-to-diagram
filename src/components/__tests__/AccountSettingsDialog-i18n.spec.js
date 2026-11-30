@@ -3,6 +3,9 @@
  */
 import { describe, it, expect, beforeEach } from 'vitest'
 import { setActivePinia, createPinia } from 'pinia'
+import path from 'path'
+
+const REPO_ROOT = path.resolve(__dirname, '../../..')
 
 describe('AccountSettingsDialog i18n 集成 (W5)', () => {
   beforeEach(() => {
@@ -92,8 +95,8 @@ describe('AccountSettingsDialog i18n 集成 (W5)', () => {
 
   it('包含 30+ 个 t() 调用（覆盖 3 个 tab + 7 个 validation + 4 个 strength + ...）', async () => {
     const fs = await import('fs')
-    const path = 'd:/filework/excel-to-diagram/src/components/AccountSettingsDialog.vue'
-    const content = fs.readFileSync(path, 'utf-8')
+    const filePath = path.join(REPO_ROOT, 'src/components/AccountSettingsDialog.vue')
+    const content = fs.readFileSync(filePath, 'utf-8')
     const matches = content.match(/t\(['"](?:accountSettings|changePassword|common)\./g) || []
     expect(matches.length).toBeGreaterThanOrEqual(30)
   })

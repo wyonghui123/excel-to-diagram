@@ -89,6 +89,7 @@ class WorkOrderClosureService(WorkOrderService):
         self._assert_permits_closed(work_order, trace_id, rule_key)
         self._assert_materials_closed(work_order, trace_id, rule_key)
         self._assert_reservations_closed(work_order, trace_id, rule_key)
+        self._assert_subcontract_cleared(work_order, trace_id, rule_key)
 
         cost_finalized_at = work_order.get('cost_finalized_at')
         finalized_by = work_order.get('finalized_by')
@@ -139,6 +140,7 @@ class WorkOrderClosureService(WorkOrderService):
         self._assert_materials_closed(work_order, trace_id, rule_key,
                                       code=WO_CANCEL_MATERIAL_OPEN,
                                       message='存在已领未退物料，禁止取消')
+        self._assert_subcontract_cleared(work_order, trace_id, rule_key)
 
         # 释放未发料预留（同一事务；失败整体回滚）
         self._release_reservations(work_order.get('id'),
@@ -250,6 +252,24 @@ class WorkOrderClosureService(WorkOrderService):
         self._block(trace_id, rule_key, WO_CLOSE_RESERVATION_OPEN,
                     '存在未清库存预留，禁止关闭',
                     {'open_reservations': pending})
+
+    def _assert_subcontract_cleared(self, work_order: Dict[str, Any],
+                                    trace_id: str, rule_key: str) -> None:
+        """R-OS-24：工单级委外事实净额（发料 − 耗用 − 报废 − 退料）必须为 0。
+
+        精简测试库 / 旧库无委外表时静默跳过（与 `_pending_tasks` 同策略）。
+        """
+        try:
+            from meta.services.subcontract_service import SubcontractService
+            net = SubcontractService(self.ds).work_order_custody_net(
+                work_order.get('id'))
+        except Exception as error:  # noqa: BLE001 - 旧库缺表时降级
+            logger.debug('[work_order] 委外净额校验跳过: %s', error)
+            return
+        if abs(float(net or 0)) > 1e-6:
+            self._block(trace_id, rule_key, 'OS_WO_CLOSE_CUSTODY_BALANCE',
+                        '委外物料仍有供应商处余额，禁止关闭',
+                        {'custody_net_qty': round(float(net), 6)})
 
     # ------------------------------------------------------------ queries
 

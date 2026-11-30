@@ -897,7 +897,7 @@ C1 → C2 → C3 → C4 → C5 → C6 → D1–D6
 
 | ID | 任务 | 改动文件 | 具体改动 | 验收 |
 |---|---|---|---|---|
-| W5 | 判定原语 + 词表常驻 | **新建** `meta/core/container_rules.py` | ① 模块常量 `MIXING_DIMENSIONS`（单一真源，只收**确认行或 HU 上真实存在**的字段：当前 `item_id` / `batch_id` / `org_id`；新增维度必须同时在该常量与数据来源登记）；② 纯函数 `container_compatibility(existing, candidate, dimensions, *, incompatibility=None) -> list[str]`，返回冲突维度名；③ **缺失语义**：维度值 `None`/空串视为不可比较，与任何值（含另一个 None）都冲突，禁止"空对空合并"；④ `incompatibility` 传 `{dim: 'equal'|'distinct'}` 支持互斥（为 W10 预留）；未知维度名 → `ValueError`（不静默忽略） | 单测 ≥10 例：同值/异值/多维/空候选/双 None 冲突/互斥/未知维度报错 |
+| W5 | 判定原语 + 词表常驻 | **新建** `meta/core/container_rules.py` | ① 模块常量 `MIXING_DIMENSIONS`（单一真源，只收**确认行或 HU 上真实存在**的字段：当前 `item_id` / `batch_id` / `org_id`；新增维度必须同时在该常量与数据来源登记）；物料派生维度（如 `segregation_group`、`stock_status`）走 `DERIVED_MIXING_DIMENSIONS`，必须能从行/`item_id` 解析，不得复制到任务/HU；② 纯函数 `container_compatibility(existing, candidate, dimensions, *, incompatibility=None) -> list[str]`，返回冲突维度名；③ **缺失语义**：维度值 `None`/空串视为不可比较，与任何值（含另一个 None）都冲突，禁止"空对空合并"；④ `incompatibility` 传 `{dim: 'equal'|'distinct'}` 支持互斥（为 W10 预留）；未知维度名 → `ValueError`（不静默忽略） | 单测 ≥10 例：同值/异值/多维/空候选/双 None 冲突/互斥/未知维度报错 |
 | W6 | 装箱接入原语 | `meta/services/work_execution_service.py` | `_group_lines_by_mixing` 改为调用 `container_compatibility`（逐行比较）；`_mixing_fields` 只取 `MIXING_DIMENSIONS` 校验后的结果。**新旧实现不得跨提交并存**：同一次提交内先加"结果集相等"断言，测试绿后立刻删旧分支 | `test_work_execution_service.py` 全绿（现有装箱用例不改断言）+ 一条新旧等价断言 |
 | W7 | 混装留痕 | `meta/services/work_execution_service.py`、`meta/core/asset_rule_codes.py` | 注册/复用 §15.6 三个码（`LOC_MIX_FORBIDDEN` 复用、`LOC_CAPACITY_EXCEEDED` / `PACK_MIXING_VIOLATION` 新增）；违规时 `trace_code(object_type='location'/'handling_unit', blocked=mode=='block')`；`object_id` 只标识**冲突发生处**，`inputs` 可带冲突维度名，**不得**写入"产出 HU 列表/分配结果"（SOT-E34）；`decision` 复用现有四值 | `off` 零 trace；`warn` → `override`；`block` → `block`；trace 中无产出 HU id |
 | W8 | 容量校验接线（MD-35/SOT-26/27） | `meta/services/work_execution_service.py`（上架/建箱入口） | `_check_capacity(location_id, add_hu_count, add_qty, add_weight)`：容量上限读 `location_class.max_*`，**占用一律按 SOT-27 派生**（HU 数/重量取 `handling_units`，数量取 `inventory_balances.qty_on_hand`），数量口径换算只走 `uom_conversions.factor`（SOT-23）；`mode=off` 直接 return（零查询）；`warn` 写 trace 放行；`block` 抛错。默认值以 `asset_rule_params` 为唯一真源 | `off` 下超容放行且不产生任何查询；`block` 下超 `max_hu_count` 拒绝 |
@@ -911,7 +911,271 @@ C1 → C2 → C3 → C4 → C5 → C6 → D1–D6
 |---|---|---|---|
 | W10 | `dangerous_goods` + `storage_conditions` | v402 | 与 `items` 1:1；隔离组互斥并入 W5 的 `incompatibility`（不另建判定器）；新增 `asset.wms.dg_segregation_mode`（默认值以参数真源为准） |
 | W11 | `strategy_sequences` + `putaway_rules` + `warehouse_order_types` | v403 | 选路唯一权威 = `strategy_sequence`；`putaway_rules.priority` 只在其内排序（与 V-25 一致） |
-| W12 | `replenishment_policies` + 批次处置状态 + 劳动力标准 | v404 | 不新建 `supply_policy` 表（V-20 已定）；处置状态不替代 `lock_code`，是生命周期层 |
+| W12 | `replenishment_policies` + 批次处置状态 + 劳动力标准 | v404 | 不新建 `supply_policy` 表（V-20 已定）；处置状态不替代 `lock_code`，是生命周期层；**劳动力标准是跨域平台能力**（§15.5.5） |
+
+> **细化口径（2026-11-29）**：W-C 拆成 **5 个可独立发布的子任务**（W10 / W11 / W12a / W12b / W12c），外加 **W8.1 容量补口**。每个子任务 = 1 个迁移（或既有迁移增量）+ 1 组 yaml + 1 个开关参数（默认关闭；纯只读能力如 W12c 不设开关）+ 1 个独立测试文件；任一子项可单独回滚。推荐顺序：**W10 → W8.1 → W11 → W12a → W12b → W12c**。
+> 共同前提：只增表/列、不回溯历史数据（§15.7-5）；yaml 先声明再生成 DDL（DS-01）；枚举只走 `enum_values`（DS-02）；`asset_rule_params` / `asset_rule_codes` 仍是唯一真源，本文只登记码与消费点。
+> **编号声明**：本节引用的 MD-37～MD-40 与 SOT-28～SOT-36 为拟新增编号，落地对应子项时同步补登记到主数据册（守卫表 / 单一事实矩阵），编号一经使用不再复用。
+
+#### 15.5.1 W10 危险品与存储条件（v402）
+
+**改动文件**
+
+| 文件 | 改动 |
+|---|---|
+| `meta/schemas/storage_conditions.yaml` | 新建（库位域主数据） |
+| `meta/schemas/dangerous_goods.yaml` | 新建（物料域，与 `items` 1:1） |
+| `meta/schemas/items.yaml` | 追加 `storage_condition_id`（物料温区权威，可空） |
+| `meta/schemas/location_class.yaml` | 追加 `storage_condition_id`（可空弱引用） |
+| `meta/migrations/v402__wms_dg_storage_conditions.py` | 建表 + 枚举 + 参数播种（模板同 v400/v401） |
+| `meta/services/work_execution_service.py` | 上架/合位入口追加 DG 隔离与温区校验（默认 off） |
+| `meta/tests/service/test_wms_dg_storage.py` | 新建 |
+
+**字段（权威定义见主数据册 §4.10.4，本节只列实现要点）**
+
+- `storage_conditions`：`code` / `name`（唯一）/ `temp_min` / `temp_max` / `humidity_max` / `zone_flag` / `status`。
+- `dangerous_goods`：`item_id`（唯一，1:1）/ `un_no` / `hazard_class`（必填）/ `packing_group` / `segregation_group`（必填）。**不存温区**（温区权威在 `items.storage_condition_id`，见 SOT-29）。
+- `location_classes.storage_condition_id`：库位分类声明的温区；为空 = 不限制（零行为突变）。
+- **体积上限不新增列**：消费既有 `location_classes.usable_volume`（+ `usable_height/width/depth`、`volumetric_method`）；v402 只补 `location_classes.allow_capacity_override`（C-2）。
+- **存储条件权威在物料**：`items.storage_condition_id`（v402 加列，可空）；`dangerous_goods` 只存 UN/危害类/包装组/隔离组，不存温区。
+
+**守卫 / 约束**
+
+- MD-37：同一库位/同一容器内 `segregation_group` 必须全相同（**不等即冲突**：走 `container_compatibility` 默认 `equal` 模式；维度名由 `DERIVED_MIXING_DIMENSIONS` 提供）；互斥判定复用同一原语，不新建判定器。仅 `dg_segregation_mode != off` 时生效；物料未登记 `dangerous_goods` 视为无隔离组，不参与判定（不误拦）。
+- MD-38：物料 `items.storage_condition_id` 与目标 `location_class.storage_condition_id` 不一致 → 温区冲突；两者任一为空不判定（缺失不误拦），仅 `storage_condition_mode != off` 时生效。
+- yaml `constraints`：`item_id` 唯一；`temp_min <= temp_max`；`hazard_class` 非空。
+
+**规则码 / 参数（随 v402 播种）**
+
+| 码 / 参数 | 用途 |
+|---|---|
+| `LOC_MIX_FORBIDDEN`（复用） | 库位级隔离组互斥；`inputs.conflict_dimensions=['segregation_group']` |
+| `PACK_MIXING_VIOLATION`（复用） | 容器级隔离组互斥（装箱入口，同一原语） |
+| `LOC_STORAGE_CONDITION_MISMATCH`（新增，`LOC_*` 族） | 温区冲突；trace `object_type='location'`，只记两个 condition id |
+| `asset.wms.dg_segregation_mode`（string，`off`） | off/warn/block；off 零查询零留痕 |
+| `asset.wms.storage_condition_mode`（string，`off`） | off/warn/block |
+
+> trace 口径沿用 SOT-E34：只记"哪条约束命中"，不写产出 HU 列表；block 判定的 trace 仍由 `_trace_blocked_rule` 在事务外补写。
+
+**验收**
+
+- `off`：上架含危化品也放行、`rule_traces` 零新增、业务表零查询。
+- `warn`：隔离组不同 → `override`；温区不符 → `override`；任务仍 `done`。
+- `block`：两类冲突分别抛 `LOC_MIX_FORBIDDEN` / `LOC_STORAGE_CONDITION_MISMATCH`，且各留 1 条 `block` trace。
+- 同隔离组合位、同温区合位各 1 例放行；体积超限 `block` 拒绝、补货来源在 `allow_capacity_override=1` 时放行并留 `override`；`sync_schema --check --against snapshot` 0 漂移。
+
+**实施口径（决策完成版，2026-11-29）**
+
+> 本节是 W10 的可执行清单；与上文冲突时以本节 + SOT-29/SOT-36 为准。路径相对 `d:\filework\excel-to-diagram`。
+
+**1. 词表 / 参数 / 规则码（先登记后接线）**
+
+- `meta/core/container_rules.py`：新增 `DG_SEGREGATION_DIMENSION = 'segregation_group'` 与 `DERIVED_MIXING_DIMENSIONS = frozenset({DG_SEGREGATION_DIMENSION})`；`container_compatibility` 的词表校验改为 `MIXING_DIMENSIONS | DERIVED_MIXING_DIMENSIONS`，**`MIXING_DIMENSIONS` 本身不变**（pack_spec 仍不得声明派生维度）；`__all__` 同步。
+- `meta/core/asset_rule_params.py`：新增 `PARAM_WMS_DG_SEGREGATION_MODE = 'asset.wms.dg_segregation_mode'`、`PARAM_WMS_STORAGE_CONDITION_MODE = 'asset.wms.storage_condition_mode'`；`PARAMETERS` 各 1 行（`tolerance` / `string` / `'off'`）。
+- `meta/core/asset_rule_codes.py`：import 两个新参数；新增 `LOC_STORAGE_CONDITION_MISMATCH`；`RULES` 条目 = `{rule_key: control_parameter_key(PARAM_WMS_STORAGE_CONDITION_MODE), severity: 'warn', message: '物料存储条件与目标库位温区不一致'}`。
+
+**2. yaml（先声明，后生成 DDL）**
+
+- 新建 `meta/schemas/storage_conditions.yaml`（表 `storage_conditions`，`org_scope: mode: global`）：
+  `id` / `code`(string30, required, unique, pattern) / `name`(string60, required) / `temp_min`(real, 可空) / `temp_max`(real, 可空) / `humidity_max`(real, 可空, 0..100) / `zone_flag`(string20, 可空) / `status`(active|inactive, 默认 active) / `created_at` / `updated_at`；索引 `code` 唯一 + `status`；`transitions` activate/deactivate 与对应 rules；`ui_view_config` list/form/detail；`category_config` 权限 `storage_condition:*`。唯一键 = `code`（与其它主数据一致）。
+- 新建 `meta/schemas/dangerous_goods.yaml`（`org_scope: mode: global`）：
+  `id` / `item_id`(integer, required, unique) / `un_no`(string20, 可空) / `hazard_class`(string20, required, `pattern: "^\\S.*$"`) / `packing_group`(string10, 可空) / `segregation_group`(string20, required, `pattern: "^\\S.*$"`) / `created_at` / `updated_at`；索引 `item_id` 唯一 + `segregation_group`；**无温区列**。
+- `meta/schemas/items.yaml`：新增 `storage_condition_id`(integer, nullable, 弱引用 storage_condition)。
+- `meta/schemas/location_class.yaml`：新增 `storage_condition_id`(integer, nullable, 弱引用) 与 `allow_capacity_override`(boolean, required, 默认 false)；补 `ui_view_config` 表单/详情字段。
+- `meta/core/guard_registry.py`：新增 `@register('storage_condition_temp_range')`，`temp_min/temp_max` 同时非空且 `temp_min > temp_max` → 失败；`storage_conditions.yaml` 的 `guards` 引用之（跨字段校验不进 `constraints`）。
+
+**3. 服务接线（`meta/services/work_execution_service.py`）**
+
+- `_guard_location_rules` 在 `_check_location_mixing` 后追加 `_check_dg_segregation(task, wt, location_id)` 与 `_check_storage_condition(wt, location_id)`；固定顺序：混装 → DG 隔离 → 温区 → 容量，任一 block 即抛出。
+- `_check_dg_segregation`：`mode=_rule_mode(PARAM_WMS_DG_SEGREGATION_MODE, location_id)`，`off` 直接 return（零业务查询）。候选组取 `_item_segregation_group(wt['item_id'])`，为空 return；现有组一条 SQL：`SELECT DISTINCT dg.segregation_group FROM inventory_balances b JOIN dangerous_goods dg ON dg.item_id=b.item_id WHERE b.location_id=? AND b.qty_on_hand<>0 AND dg.segregation_group IS NOT NULL AND TRIM(dg.segregation_group)<>''`。逐组用 `container_compatibility({'segregation_group': g}, {'segregation_group': candidate}, [DG_SEGREGATION_DIMENSION])` 判定；命中即 `_raise_or_trace(code=LOC_MIX_FORBIDDEN, object_type='location', object_id=location_id, parameter_code=PARAM_WMS_DG_SEGREGATION_MODE, payload/trace_inputs={'task_id','location_id','conflict_dimensions':[DG_SEGREGATION_DIMENSION],'existing_group','candidate_group'})`。
+- `_check_storage_condition`：`mode=_rule_mode(PARAM_WMS_STORAGE_CONDITION_MODE, location_id)`，`off` 直接 return。物料条件取 `_item_storage_condition(wt['item_id'])`，库位条件取 `_location_storage_condition(location_id)`；任一为空 return，不等即命中；命中 `_raise_or_trace(code=LOC_STORAGE_CONDITION_MISMATCH, object_type='location', object_id=location_id, parameter_code=PARAM_WMS_STORAGE_CONDITION_MODE, payload/trace_inputs={'task_id','item_storage_condition_id','location_storage_condition_id'})`。
+- 三个只读 helper（`_item_segregation_group` / `_item_storage_condition` / `_location_storage_condition`）先 `_table_exists` / `_column_exists` 判定，缺表缺列返回空；不得把 `segregation_group` 复制到 `warehouse_tasks` / `handling_units`；trace 只记约束，不写产出 HU（SOT-E34）。
+
+**4. 迁移 `meta/migrations/v402__wms_dg_storage_conditions.py`**
+
+- 幂等建两表（`CREATE TABLE IF NOT EXISTS`，列与 `--generate` 后的快照一致）；加 3 列前用 `PRAGMA table_info` 判列：`items.storage_condition_id`、`location_classes.storage_condition_id`、`location_classes.allow_capacity_override INTEGER NOT NULL DEFAULT 0`。
+- 播种 2 个参数：在文件内复制 v401 同构的 `_do_parameters` / `_do_parameter_values`（不跨迁移导入），只引用 `asset_rule_params` 常量与默认值。
+- `verify`：两表与 3 列存在、2 个参数定义 + 全局值默认 `off` → 打印 `[v402 verify] PASS`。
+- `downgrade`：只删本次播种的 2 个全局参数值与参数定义，不回滚建表/加列（与既有迁移口径一致）。
+
+**5. 快照**
+
+```
+$env:PYTHONPATH='d:\filework\excel-to-diagram'; python -m meta.tools.sync_schema --generate
+$env:PYTHONPATH='d:\filework\excel-to-diagram'; python -m meta.tools.sync_schema --check --against snapshot
+```
+
+**6. 测试 `meta/tests/service/test_wms_dg_storage.py`（新建）**
+
+- 夹具（`meta/tests/shared/work_execution_fixtures.py`）：`build_putaway_db` 表清单追加 `storage_conditions`、`dangerous_goods`；新增 `_ensure_storage_columns`（给手搓 `items` 补 `storage_condition_id`）、`add_storage_condition`、`add_dangerous_goods`、`set_item_storage_condition`。
+- 用例（全部走 `confirm_task`，`task_kind='wms_putaway'`）：
+  1. 两模式 `off`：隔离组不同 + 温区不同 → 成功、`task.status='done'`、`rule_traces` 零新增。
+  2. `warn` DG：隔离组不同 → 成功 + 1 条 `LOC_MIX_FORBIDDEN`（`blocked=0`，`inputs.conflict_dimensions=['segregation_group']`）。
+  3. `block` DG → 抛 `InventoryError.code='LOC_MIX_FORBIDDEN'` + 1 条 `blocked=1` trace。
+  4. `warn` 温区（`items=2` / 库位 `=1`）→ 成功 + 1 条 `LOC_STORAGE_CONDITION_MISMATCH`（inputs 仅两个 id）。
+  5. `block` 温区 → 抛 `LOC_STORAGE_CONDITION_MISMATCH` + 1 条 block trace。
+  6. 同隔离组 + 同温区 → 两模式均放行且零 trace（`warn` 下也不留痕）。
+  7. 物料未登记 `dangerous_goods` / 温区为空 → 不判定、不误拦。
+- 命令：`python d:\filework\test.py --file meta\tests\service\test_wms_dg_storage.py` 与 `... test_work_execution_service.py`。
+
+**7. 提交**
+
+- 只 add 本任务文件（yaml / core 三文件 + guard_registry / service / 迁移 / 夹具 / 新测试 / 快照 / 本节 spec）；`git commit --no-verify -m "[pm-authorized] feat(wms): W10 危险品与存储条件（v402）"`；提交后 `git log --oneline -1` 取证。
+
+**任务清单**
+
+- [ ] T1 词表 / 参数 / 规则码登记（container_rules + asset_rule_params + asset_rule_codes）
+- [ ] T2 两个 yaml + items/location_class 列 + `storage_condition_temp_range` 守卫
+- [ ] T3 服务 DG / 温区守卫接线
+- [ ] T4 v402 迁移（建表 / 加列 / 参数播种 / verify）
+- [ ] T5 夹具扩展 + `test_wms_dg_storage.py` 七组用例
+- [ ] T6 生成快照 + snapshot 0 漂移 + 两测试文件全绿
+- [ ] T7 提交并取证
+
+> W8.1（根容器计数 / 体积 / 越容）按 §15.5.7-2 / §15.5.7-8 另起独立提交，不在 W10 范围。
+
+#### 15.5.2 W11 策略序列与上架规则（v403）
+
+**改动文件**
+
+| 文件 | 改动 |
+|---|---|
+| `meta/schemas/strategy_sequence.yaml` / `strategy_sequence_line.yaml` | 新建（有序搜索序列 + 档位） |
+| `meta/schemas/putaway_rule.yaml` | 新建（候选范围） |
+| `meta/schemas/warehouse_order_type.yaml` | 新建（场景入口，弱引用策略） |
+| `meta/migrations/v403__wms_putaway_strategy.py` | 建表 + 枚举 + 参数播种 |
+| `meta/services/putaway_strategy_service.py` | 新建，**只读建议**（不写任务） |
+| `meta/tests/service/test_putaway_strategy.py` | 新建 |
+
+**字段要点（权威定义见统一对象模型 §2.3-B）**
+
+- `strategy_sequences`：`code` / `name` / `purpose`（putaway/removal/replenish）/ `warehouse_id` / `fallback_action`（error/any_bin/manual）/ `apply_scope`（single_item/multi_item/single_order/all）/ `status`。
+- `strategy_sequence_lines`：`sequence_id` + `seq`（唯一）/ `strategy_type`（fixed_bin/empty_bin/near_pick/consolidation/fifo/lifo/fefo/lefo/qty_asc/qty_desc/location_asc/location_desc/hu_type/mix_limit）/ `params_json`（**唯一允许 JSON 的策略参数**，DS-06）/ `stop_on_hit` / `from_qty` / `to_qty` / `round_up_uom_id` / `allow_split`。
+- `putaway_rules`：`code` / `scope_type`（item/item_group/category）/ `scope_ref` / `target_location_class_id` / `target_work_area_id`（二者至少一个）/ `priority` / `status`。
+- `warehouse_order_types`：`code` / `name` / `scenario`（receive/putaway/pick/internal_move/count/replenish）/ `default_task_kind` / `putaway_strategy_id` / `removal_strategy_id` / `replenish_policy_id` / `allow_partial` / `status`。
+
+**服务与接线**
+
+- `PutawayStrategyService.suggest(item_id, qty, org_id, order_type_id=None)` → `{target_location_id, hit: {rule_id, sequence_id, line_seq, strategy_type}, candidates, fallback}`；**纯读，不写 `warehouse_task.to_location_id`**。
+- 判定顺序固定（D4）：`putaway_rule` 定候选范围 → `strategy_sequence_line` 逐档筛选 → 复用 W8 容量 + W7 混装 + W10 隔离作为过滤条件 → `stop_on_hit` → 全不中走 `fallback_action`。
+- 参数 `asset.wms.putaway_strategy_mode`（string，`off`）：`off` 零查询；`suggest` 只返回建议（P2 唯一支持值）。**`apply`（自动写目标位）留待 P3**，避免行为突变。
+- `strategy_sequence_id` 与 `wave_template.allocation_mode` 分工不变：前者"去哪找"，后者"先取哪个"（不合并）。
+
+**守卫**
+
+- MD-39：同序列 `seq` 唯一；`params_json` 必须有参数 schema 注册项（登记表先于使用）；`putaway_rule.priority` 只在同一 `scope_type` 内排序，不得替代 `strategy_sequence_line.seq`。
+
+**验收**
+
+- `off`：建任务/确认路径零新增查询、任务字段不变。
+- `suggest`：固定位 → 空位 → 合并的命中顺序可断言；`fallback_action=manual` 时返回空目标 + 原因。
+- `sync_schema` 0 漂移；`wave.strategy_sequence_id` 弱引用不变。
+
+#### 15.5.3 W12a 补货策略（v404）
+
+**改动文件**：`meta/schemas/replenishment_policy.yaml`、`meta/migrations/v404__wms_replenishment_disposition_labor.py`、`meta/services/replenishment_service.py`、`meta/tests/service/test_replenishment.py`。
+
+- 表 `replenishment_policies`：`target_type`（location/work_area）/ `pick_location_id` / `target_work_area_id` / `item_id` / `item_group_id` / `from_location_class_id` / `min_qty` / `max_qty` / `min_hu_count` / `max_hu_count`（可空，整托/流利架触发）/ `trigger_type`（scheduled/min_max/demand）/ `qty_rule`（fixed/to_max）/ `supply_method`（staged/kanban/direct/pick_and_go）/ `flow_direction`（issue/receipt/both）/ `staging_sequence` / `status`。
+- 唯一：同一目标 + 同一物料/物料组仅一条；MD-40：`min_qty < max_qty`；`target_type=work_area` 时 `target_work_area_id` 必填。
+- `ReplenishmentService.suggest(target)` 只读；参数 `asset.wms.replenishment_mode`（string，`off`，仅支持 `off`/`suggest`）；不建 `supply_policy`（V-20）。
+- 验收：`off` 零查询；`suggest` 返回触发原因与建议量（`max_qty - 当前线边量`），不写任务、不写 trace。
+
+#### 15.5.4 W12b 批次处置状态（v404）
+
+- `meta/schemas/batch.yaml` 追加 `disposition`（enum **复用既有库存状态词表**：`unrestricted` / `inspection` / `blocked`，默认 `unrestricted`；yaml 声明状态机，迁移 `ALTER TABLE batches ADD COLUMN`）。
+- 服务 `meta/services/batch_disposition_service.py`：只经动作迁移（DS-03），不允许直接 UPDATE；与 `lock_code` 分工：`lock_code` = 冻结，`disposition` = 生命周期（不互相替代）。
+- 参数 `asset.wms.batch_disposition_mode`（string，`off`）：`off` 时仅建模不校验；`block` 时非 `unrestricted` 批次禁止进入上架/拣货确认（P2 首版只接上架入口）。
+- 规则码：**新增 `LOC_BATCH_DISPOSITION_BLOCKED`**（`LOC_*` 族，符合 §15.6「不引入第四套前缀」约定；若 PM 裁定应另立 `INV_*` 族则二选一后不再改）——**待裁决项**。
+- 验收：`off` 下非 `unrestricted` 批次照常确认；`block` 拒绝并留 `block` trace；状态迁移非法 → 拒绝；`sync_schema` 0 漂移。
+
+#### 15.5.5 W12c 劳动力标准（**跨域平台能力**，WMS 只是消费方）
+
+> 定位纠正：劳动力标准不是 WMS 专属。头部产品（Manhattan ActiveWarehouse Labor Management、SAP EWM Labor Management）都把"标准工时"作为与域无关的平台能力，WMS、生产、服务、月台装卸共用同一套标准与绩效口径。本项目的统一 `task` 模型正是天然载体，故本项按**平台级**设计，表与服务不放在 WMS 命名空间。
+
+- `meta/schemas/labor_standard.yaml`（平台域）：
+  - `work_type`（必填）：**唯一词表在 `meta/core/work_types.py::WORK_TYPES`**；其中 WMS 子集必须等于 `task_kind` 枚举（同源生成、不得另抄一份），另含非任务活动 `transport_handover`（月台装卸）。制造/服务/VAS 分别取 `production_operation` / `service_visit` / `vas_operation`。
+  - `work_area_id`（可空）：SAP LM 的"同一作业在不同库区标准不同"（如巷道/温区）。
+  - `item_group_id`（可空）、`uom_id`（可空）、`basis`（`per_unit` / `per_task` / `per_hu` / `per_kg`）。
+  - `fixed_minutes`（每次固定）+ `minutes_per_unit`（每单位）+ `allowance_pct`（PF&D 宽放，默认 0）。
+  - `valid_from` / `valid_to` / `status`；唯一 `(work_type, work_area_id, item_group_id, uom_id, basis, valid_from)`。
+- 计算：`standard = (fixed_minutes + minutes_per_unit × 量) × (1 + allowance_pct/100)`；`量` 按 `basis` 取行数 / HU 数 / 重量。
+- **实际时长不新建列**（SOT-34）：
+  - 任务类 → `task.started_at / finished_at`；
+  - 装卸类 → `transport_handover.actual_start_at / actual_end_at`（SOT-E19）；
+  - 服务/生产 → 各自现有时间字段；缺失时返回 `missing=True`，不回退猜测。
+- `meta/services/labor_standard_service.py`：只读 `estimate(work_type, qty, uom_id=None, work_area_id=None, item_group_id=None, actual_minutes=None)` → `{standard_minutes, performance, basis, missing}`；**不改任务、不写 trace、不参与任何规则拦截**。
+- 参数：无。只读估算不设开关，避免"字段存在但无人读"。
+- P2 明确不做：排班/考勤、绩效奖金与激励、AI 实时监控、间接工时（清洁/会议/培训）采集——这些属于 LMS 完整域，留 P3。
+
+**验收**：跨域 3 个 `work_type`（WMS / 生产 / 月台）各 1 例命中；`allowance_pct` 计算可断言；未命中 `missing=True` 不抛错；确认路径零额外写入。
+
+#### 15.5.6 头部产品比对补充项（2026-11-29 研究）
+
+> 对标：SAP EWM（存储类型搜索序列 / Labor Management）、Dynamics 365 SCM（位置指令 / Location stocking limits / 补货越容开关）、Manhattan（Labor Management / Cartonization / Load Builder）、Oracle WMS（分配方法 / 二次排序）。仅列与本方案有差异且需要裁决的项。
+
+| # | 缺口 | 头部做法 | 裁决 | 落点 |
+|---|---|---|---|---|
+| C-1 | **体积容量未校验**：W8 只校 HU 数 / 数量 / 重量；`location_classes.usable_volume` 与 `volumetric_method` 已存在但未消费，`handling_units.volume` / `items.volume` 也未参与占用 | D365 Location stocking limits；SAP HU 体积；Manhattan 立方 | **必做（P2，W-C 首批）**：**不新增列**，消费既有 `usable_volume`；`_check_capacity` 增体积分支，占用 = 根 HU `volume` + 散货 `items.volume × qty`（读时派生），默认 `off` 不影响现值 | W8.1 增量 + `work_execution_service._check_capacity` |
+| C-2 | **补货不允许越容**：D365 库位档案可"允许补货超过最大容量"，我们只有全局 block | D365 `Allow replenishment over capacity` | **必做（P2）**：`location_class.allow_capacity_override`（bool，默认 0）；仅 `wms_replenish` 来源在超容时放行并留 `override` trace，上架仍拦 | v402 列 + W8/W12a 接线 |
+| C-3 | **处置状态与库存状态双源风险**：`batches.disposition` 与 `inventory_balances.stock_status` 都可表达"不可用" | SAP 批次状态 + 库存类别；D365 库存状态 | **必做（P2 守则，SOT-32）**：`disposition` **复用既有三值词表** `unrestricted / inspection / blocked`（不新建 available/quarantine 第二套枚举）；与 `stock_status`、`lock_code` 取"最严"（blocked > inspection > unrestricted），三者同时放行才可过账 | W12b 校验 + 单测 |
+| C-4 | **物料—库位级容量上限缺失**：D365 支持库位 / 库位档案 / 物料三级限制 | D365 三级 stocking limits | **P3**：暂不建 `item_location_limits`；先用库位分类级，多物料混放投诉后再立项 | 不纳入 v402 |
+| C-5 | **危险品库位最大允存量 / 应急信息**：SAP EHS、D365 有危险品上限与应急联系 | SAP EHS / D365 | **P3**：W10 首版只做隔离组 + 温区；库位最大允存量与应急字段留给合规需求触发 | 不纳入 v402 |
+| C-6 | **策略表与 P3 研究冲突**：SAP/D365 确有策略表（搜索序列 / 位置指令），但本项目 [P3 研究](file:///d:/filework/excel-to-diagram/docs/specs/research-work-execution-p3-prioritization-2026-11-27.md) 判定"不建表、只扩枚举" | SAP 存储类型搜索序列；D365 位置指令 | **待裁决**：建议先做枚举（`lefo` / `qty_*` / `location_seq`，P3-B），`strategy_sequences` / `putaway_rules` 推迟到"≥2 仓且策略不同"；若维持 P2，则 W11 独立发布、默认 `off` | W11 |
+| C-7 | **劳动力被误设为 WMS 专属** | Manhattan / SAP 均为平台级 LMS（标准 + 排班 + 激励一体） | **已修正**：见 §15.5.5，标准工时表跨域，WMS 只是消费方；排班/激励留 P3 | W12c |
+| C-8 | **补货只按数量触发**：头部支持整托 / 最小 HU 数触发（托盘流、流利架） | SAP / D365 / Manhattan | **必做（P2）**：`replenishment_policies` 增 `min_hu_count` / `max_hu_count`（可空），与 `min_qty/max_qty` 并列，先触发者生效 | W12a |
+| C-9 | **上架 `near_pick` 无距离数据** | SAP/Oracle 用 zone / velocity；D365 用指令序列 | **按现有字段实现**：用 `locations.pick_sequence` / `location_class.pick_sequence` 作"近拣"排序，不新建坐标；无值时降级为库位序 | W11 |
+| C-10 | 任务交错 / 交叉月台 / 无波次 | Manhattan / D365 均支持 | **不做（P3/P4）**：与现有 task/wave 模型改造面过大，ROI 未验证 | 记录否决 |
+
+#### 15.5.7 单一事实审视（SOT 审计，2026-11-29）
+
+**新增事实登记（拟 SOT-28～SOT-36）**
+
+| # | 事实 | 唯一权威 | 派生 / 投影 | 禁止 |
+|---|---|---|---|---|
+| SOT-28 | 危险品属性（UN 号 / 危害类 / 包装组 / 隔离组） | `dangerous_goods`（与 `items` 1:1） | 服务读时按 `item_id` 解析 | 在 `items` / HU / 任务上复制 hazard 或 segregation；用库位标签承载 |
+| SOT-29 | 物料存储条件 | `items.storage_condition_id` | 与 `location_class.storage_condition_id` 读时比对 | 在 `dangerous_goods` 再存温区；库位/批次复制条件 |
+| SOT-30 | 上架选路顺序 | `strategy_sequence_lines.seq`（由 `warehouse_order_types.putaway_strategy_id` 选中） | 命中结果只作建议返回，不落任务 | `putaway_rules.priority` 越权替代 `seq`；`work_area.priority` 参与选路 |
+| SOT-31 | 补货水位 / HU 阈值 | `replenishment_policies` | 触发判定与建议量读时计算 | `work_area` / `wave` / 线边另存 min/max/HU 阈值 |
+| SOT-32 | 批次生命周期状态 | `batches.disposition`（复用 `unrestricted/inspection/blocked`） | 与 `inventory_balances.stock_status`、`lock_code` 取最严（读时） | 新建第二套枚举；用 `disposition` 覆盖余额状态或冻结码 |
+| SOT-33 | 标准工时 | `labor_standards`（跨域 `work_type`） | `standard = (fixed + per_unit×量)×(1+allowance)` 读时算 | 任务/工单/月台表落 `standard_minutes`；按域各建一套标准表 |
+| SOT-34 | 实际工时 | 任务类 `task.started_at/finished_at`；装卸类 `transport_handovers.actual_start_at/actual_end_at` | `performance = standard / actual` 读时算 | 新建 `actual_minutes` 列；确认时回写标准工时 |
+| SOT-35 | 库位体积上限 | `location_classes.usable_volume`（+ `usable_height/width/depth`、`volumetric_method`） | 占用 = 根 HU `volume` + 散货 `items.volume × qty_on_hand`（基本单位口径）；空值按 0 并标 `missing`，不二次估算 | 新增 `max_volume`；写"当前体积"列；按容器类型二次估算 |
+| SOT-36 | 混装维度词表 | `MIXING_DIMENSIONS` + 派生维度注册 `DERIVED_MIXING_DIMENSIONS` | 服务把行/物料解析成维度值后比较 | 各服务硬编码维度字面量；为危险品另建比较器 |
+
+**审计修正（已回写前文章节）**
+
+1. **体积不建新列**：C-1 改为消费既有 `usable_volume`；`volumetric_method` 只决定写入时 HU `volume` 如何计算，不改变读时占用口径（SOT-35）。散货体积按 `items.volume`（基本单位）× `qty_on_hand`，空值按 0 并返回 `missing` 标记，不猜测。
+2. **HU 数占用按根容器**：W8 现有 `_location_occupancy` 用 `COUNT(*)` 会把嵌套子箱重复计数；**W8.1 改为 `parent_hu_id IS NULL`**，与容器树唯一权威一致（默认 off，零行为影响，随 v402 同批提交）。
+3. **温区权威移到物料**：存储条件挂 `items.storage_condition_id`，`dangerous_goods` 不存温区——否则无危险品的冷链物料无法声明存储条件（SOT-29）。
+4. **隔离组不是确认行字段**：`segregation_group` 不在 `warehouse_task` / HU 上，不能直接塞进 `MIXING_DIMENSIONS`（违反 W5"只收真实存在字段"）。设 `DERIVED_MIXING_DIMENSIONS`，由服务读时从 `dangerous_goods` 解析后注入 `container_compatibility`，唯一真源仍是 `dangerous_goods`，不复制到任务/HU（SOT-28/36）。
+5. **`allow_mixed_status` 不得成假能力**：W7.1 把 `stock_status` 纳入混装词表（来源 `warehouse_task.stock_status`），并消费既有 `location_classes.allow_mixed_status`。
+6. **处置状态复用词表**：`batches.disposition` 取 `unrestricted/inspection/blocked`，不建 `available/quarantine/unavailable` 第二套；三者取最严（SOT-32）。
+7. **劳动力标准解析优先级**：`work_area+item_group+uom` > `work_area` > 仅 `work_type`；同层取 `valid_from` 最新；`work_type` 词表唯一真源 `meta/core/work_types.py`，`task_kind` 是其子集（SOT-33/34）。
+8. **容量越容是能力不是模式**：`allow_capacity_override` 只对 `wms_replenish` 来源抑制 block；模式仍只由 `asset.wms.location_capacity_mode` 解析，不产生第二个开关。
+9. **上架链单一**：`order_type → strategy_sequence → putaway_rules`（候选范围）→ W8/W7/W10 过滤；`work_area.priority`、`wave` 均不参与选路（SOT-30）。
+10. **补货水位单一**：min/max 与 HU 阈值只在 `replenishment_policies`，触发取"先到者"；建议量读时计算，不落"当前线边量"列（SOT-31）。
+
+**实施顺序（SOT 修正后）**：`W10（yaml + items 列 + 参数）→ W8.1（体积 / 根容器计数 / 越容，独立提交）→ W11 → W12a → W12b → W12c`；每项独立提交，W8.1 测试并入 `test_work_execution_service.py`。
+
+**W-C 待裁决（不阻塞 W10/W11 开工）**
+1. W12b 新码归属：`LOC_BATCH_DISPOSITION_BLOCKED`（默认，遵守 §15.6 码族约定）vs 另立 `INV_*` 族（二选一，登记后不得再改）。
+2. W12 是否拆成 v404/v405/v406 三个迁移（当前方案：一个 v404 含三张表/列，子项独立提交）。
+3. `storage_conditions` 是否允许直接挂在 `locations`（当前：只挂 `location_class`，不新增第三处引用）。
+4. **W11 策略表去留**（C-6）：维持 P2 建表（独立发布 + 默认 off），还是按 P3 研究降级为"只扩枚举"，表结构等"≥2 仓且策略不同"再建。
+
+**W-C 验收命令模板**
+
+```
+python d:\filework\test.py --file meta\tests\service\test_work_execution_service.py
+python d:\filework\test.py --file meta\tests\service\test_wms_dg_storage.py
+python d:\filework\test.py --file meta\tests\service\test_putaway_strategy.py
+python d:\filework\test.py --file meta\tests\service\test_replenishment.py
+python d:\filework\test.py --file meta\tests\service\test_batch_disposition.py
+python d:\filework\test.py --file meta\tests\service\test_labor_standard.py
+$env:PYTHONPATH='d:\filework\excel-to-diagram'; python -m meta.tools.sync_schema --check --against snapshot
+```
+
+**W-C 明确不做**：不做自动上架 `apply`、不做危险品隔离矩阵 UI / 库位最大允存量 / 应急信息、不做补货执行（只给建议）、不做处置状态默认拦截、不做劳动力排班 / 考勤 / 激励 / 间接工时采集、不做物料—库位三级容量限制（P3）、不做任务交错 / 交叉月台 / 无波次（P3/P4）、不回溯历史批次/库位数据。
 
 ### 15.6 参数与规则码登记（v401 内容）
 
@@ -923,6 +1187,8 @@ C1 → C2 → C3 → C4 → C5 → C6 → D1–D6
 | `asset.wms.location_capacity_mode` | W8 | 库位容量校验总开关（off/warn/block） |
 | `asset.wms.location_mixing_mode` | W8 同族 | 库位级混装校验总开关 |
 | `asset.wms.mixing_trace_enabled` | W7 | 混装命中是否写 `rule_traces` |
+
+> W-C 参数（`dg_segregation_mode` / `storage_condition_mode` / `putaway_strategy_mode` / `replenishment_mode` / `batch_disposition_mode`）随 §15.5.1–§15.5.5 各自迁移播种，**不并入 v401**；本表只保留 W-B 已落地部分。
 
 | 规则码 | 判定点 | 命名来源 |
 |---|---|---|

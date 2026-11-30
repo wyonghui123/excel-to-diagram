@@ -24,7 +24,7 @@ import shutil
 import sys
 from pathlib import Path
 
-ROOT = Path("D:/filework/worktrees/release-prep").resolve()
+ROOT = Path(__file__).resolve().parents[1]
 BUILD = ROOT / "build" / "verify"
 if BUILD.exists():
     shutil.rmtree(BUILD)

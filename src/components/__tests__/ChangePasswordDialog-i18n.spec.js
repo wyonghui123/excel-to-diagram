@@ -3,6 +3,9 @@
  */
 import { describe, it, expect, beforeEach } from 'vitest'
 import { setActivePinia, createPinia } from 'pinia'
+import path from 'path'
+
+const REPO_ROOT = path.resolve(__dirname, '../../..')
 
 describe('ChangePasswordDialog i18n 集成 (W5)', () => {
   beforeEach(() => {
@@ -52,8 +55,8 @@ describe('ChangePasswordDialog i18n 集成 (W5)', () => {
   it('包含 15 个 t() 调用（覆盖 13 个 UI 文本 + 2 个错误消息）', async () => {
     // 静态检查
     const fs = await import('fs')
-    const path = 'd:/filework/excel-to-diagram/src/components/ChangePasswordDialog.vue'
-    const content = fs.readFileSync(path, 'utf-8')
+    const filePath = path.join(REPO_ROOT, 'src/components/ChangePasswordDialog.vue')
+    const content = fs.readFileSync(filePath, 'utf-8')
     // 各种 t() 调用形式
     const matches = content.match(/t\(['"]changePassword\.|t\(['"]common\./g) || []
     expect(matches.length).toBeGreaterThanOrEqual(13)

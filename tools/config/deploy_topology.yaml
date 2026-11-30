@@ -58,6 +58,22 @@ staging:
   #   app-status 由它推导同目录的 runtime_apps.json 事实副本.
   db_path: /opt/app/staging/meta/architecture.db
 
+  # [§3.3 阶段 A] 可选: 显式实例清单 (roadmap §3.3). 初始为注释态 —— 取消注释
+  # 才会生效; 不声明时 resolve_instances() 派生隐式实例 staging_default, 行为与今天一致.
+  # 每项可覆盖上面的环境级默认值 (host / deploy_root / apps_root / health_check).
+  # 不变量: id 唯一 / 端口与 db_path 不跨实例重复 / 同一 app 只落一个实例.
+  # instances:
+  #   - id: wms_prod
+  #     apps: [warehouse]
+  #     db_path: /opt/app/staging/meta/wms_prod/platform.db
+  #     fe_port: 3006
+  #     be_port: 3010
+  #   - id: tms_prod
+  #     apps: [tms]
+  #     db_path: /opt/app/staging/meta/tms_prod/platform.db
+  #     fe_port: 3026
+  #     be_port: 3031
+
   # 资源类型级 overrides (可选)
   resource_overrides:
     python_module:
@@ -138,6 +154,15 @@ production:
   # app-status 由它推导同目录的 runtime_apps.json 事实副本.
   db_path: /opt/app/deployments/meta/architecture.db
 
+  # [§3.3 阶段 A] 可选: 显式实例清单 (同 staging, 初始注释态).
+  # 不声明 ⇒ 隐式实例 production_default, 行为与今天一致.
+  # instances:
+  #   - id: wms_prod
+  #     apps: [warehouse]
+  #     db_path: /opt/app/deployments/meta/wms_prod/platform.db
+  #     fe_port: 3006
+  #     be_port: 3010
+
   resource_overrides:
     json_config:
       target_path_template: "{deploy_root}/{relative}"
@@ -156,6 +181,19 @@ dev:
   resolver: local
   resource_overrides: {}
   health_check: null
+  # [§3.3 阶段 A] 可选: 本地并行实例 (初始注释态). 端口避开共享槽 3006/3010 与
+  # slot 步长 20 (3026/3031, 3046/3051...), 建议用 32xx/33xx 段。
+  # instances:
+  #   - id: wms_local
+  #     apps: [warehouse]
+  #     db_path: data/_inst_wms/platform.db
+  #     fe_port: 3246
+  #     be_port: 3250
+  #   - id: tms_local
+  #     apps: [tms]
+  #     db_path: data/_inst_tms/platform.db
+  #     fe_port: 3266
+  #     be_port: 3270
 
 # ---------- preview / k8s pod (未来扩展) ----------
 # preview:

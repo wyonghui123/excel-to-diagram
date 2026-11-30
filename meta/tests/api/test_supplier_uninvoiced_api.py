@@ -21,6 +21,7 @@ os.environ.setdefault('ALLOW_RAW_SQL', '1')
 pytestmark = pytest.mark.integration
 
 LIST_URL = '/api/supplier_uninvoiced/list'
+EXPORT_URL = '/api/supplier_uninvoiced/export'
 DRIFT_URL = '/api/supplier_uninvoiced/mode-drift'
 COMMON_ARGS = ('?org_id={0}&supplier_account_id={1}'
                '&date_from=2026-11-01&date_to=2026-11-30').format(
@@ -90,6 +91,39 @@ def test_mode_drift_returns_rows_key(api_client, admin_headers, ledger_ds):
 
     assert resp.status_code == 200
     assert resp.get_json()['data'] == {'rows': []}
+
+
+def test_export_requires_permission(api_client, regular_user_headers,
+                                    ledger_ds):
+    resp = api_client.get(EXPORT_URL + COMMON_ARGS,
+                          headers=regular_user_headers)
+
+    assert resp.status_code == 403
+
+
+def test_export_returns_bom_csv_with_header_and_rows(api_client, admin_headers,
+                                                     ledger_ds):
+    resp = api_client.get(EXPORT_URL + COMMON_ARGS, headers=admin_headers)
+
+    assert resp.status_code == 200
+    assert resp.mimetype == 'text/csv'
+    assert 'attachment; filename=' in resp.headers['Content-Disposition']
+    text = resp.get_data(as_text=True)
+    assert text.startswith('\ufeff')
+    lines = [line for line in text.lstrip('\ufeff').splitlines() if line]
+    assert lines[0].startswith('桶,来源类型,来源单据')
+    # 夹具：10 件未收货订单 ⇒ 表头 + 1 行数据
+    assert len(lines) == 2
+    assert '采购订单行' in lines[1]
+    assert '是' in lines[1]  # 可计提
+
+
+def test_export_rejects_unknown_bucket(api_client, admin_headers, ledger_ds):
+    resp = api_client.get(EXPORT_URL + COMMON_ARGS + '&bucket=not_a_bucket',
+                          headers=admin_headers)
+
+    assert resp.status_code == 400
+    assert resp.get_json()['error_code'] == 'SUPPLIER_UNINVOICED_BUCKET_INVALID'
 
 
 def test_list_returns_as_of_metrics_and_dicts(api_client, admin_headers,

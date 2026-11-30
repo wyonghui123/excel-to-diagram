@@ -3,6 +3,7 @@
  *
  * 后端: meta/api/supplier_uninvoiced_api.py
  *   GET /api/supplier_uninvoiced/list
+ *   GET /api/supplier_uninvoiced/export
  *   GET /api/supplier_uninvoiced/mode-drift
  *
  * 开票动作（M2）走通用动作端点:
@@ -40,4 +41,13 @@ export function listSupplierUninvoicedLines(params = {}) {
 /** 匹配模式漂移探查（同一行同时被 billing / ap_match 消耗） */
 export function fetchSupplierUninvoicedModeDrift(params = {}) {
   return apiRoot.get(`${BASE}/mode-drift`, { params })
+}
+
+/**
+ * 导出当前筛选条件下的全量台账（CSV，UTF-8 BOM）。
+ * 参数与 list 相同（忽略 page/page_size，后端分页循环取全量）。
+ * @returns {Promise<{success:boolean, data?:Blob, message?:string}>}
+ */
+export function exportSupplierUninvoicedLines(params = {}) {
+  return apiRoot.get(`${BASE}/export`, { params, responseType: 'blob' })
 }

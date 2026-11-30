@@ -19,7 +19,8 @@ chart_probe_base.py - 图表"可见性/展开层级"浏览器探针共享骨架 
         probe.wait_until_snapshot(lambda s: 'SNC' not in s['storeUserHidden'], 'SNC 恢复可见')
 """
 import sys, json, time
-sys.path.insert(0, r'd:/filework/excel-to-diagram')
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from test_helpers.browser_auth_cli import PlaywrightCLI
 
 FE = 'http://localhost:3005'

@@ -12,11 +12,12 @@
 import asyncio
 import sqlite3
 import os
+from pathlib import Path
 from playwright.async_api import async_playwright
 
-DB = r'D:\filework\excel-to-diagram\meta\architecture.db'
+DB = str(Path(__file__).resolve().parents[1] / 'meta' / 'architecture.db')
 BASE = 'http://localhost:3004'
-SCREENSHOT_DIR = r'D:\filework\excel-to-diagram\scripts\_screenshots'
+SCREENSHOT_DIR = str(Path(__file__).resolve().parents[1] / 'scripts' / '_screenshots')
 
 os.makedirs(SCREENSHOT_DIR, exist_ok=True)
 

@@ -6,7 +6,7 @@ import zipfile
 from pathlib import Path
 from datetime import datetime
 
-ROOT = Path("D:/filework/worktrees/release-prep").resolve()
+ROOT = Path(__file__).resolve().parents[1]
 BUILD = ROOT / "build" / "verify"
 
 # 版本

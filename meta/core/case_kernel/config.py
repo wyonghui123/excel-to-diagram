@@ -179,6 +179,8 @@ class CaseTypeConfig:
     verification_days: Optional[int] = None
     close_requires_verification: bool = False
     close_evidence_required: bool = False
+    close_code_required: bool = False
+    allow_close_with_open_order: bool = False
     workflow_key: Optional[str] = None
     workflow_version: Optional[int] = None
     number_sequence_id: Optional[int] = None
@@ -255,6 +257,10 @@ class CaseTypeConfig:
                 _get(row, 'close_requires_verification')),
             close_evidence_required=_as_bool(
                 _get(row, 'close_evidence_required')),
+            close_code_required=_as_bool(
+                _get(row, 'is_close_code_required')),
+            allow_close_with_open_order=_as_bool(
+                _get(row, 'allow_close_with_open_order')),
             workflow_key=(_get(row, 'workflow_key') or None),
             workflow_version=_as_int(
                 _get(row, 'workflow_version'), 'workflow_version'),

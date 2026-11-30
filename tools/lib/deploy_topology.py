@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
 from dataclasses import dataclass, field
 from enum import Enum
@@ -134,6 +135,160 @@ class VerifyResult:
     md5_remote: Optional[str] = None
 
 
+# --------------------------------------------------------------------------
+# 实例声明 (roadmap §3.3 阶段 A: 只读声明, 零行为变化)
+# --------------------------------------------------------------------------
+#: 实例 id 规范: 与 app id 同构 (小写字母开头, 仅小写字母/数字/下划线)
+INSTANCE_ID_PATTERN = re.compile(r"^[a-z][a-z0-9_]{1,39}$")
+
+
+class InstanceDeclError(ValueError):
+    """`instances:` 声明非法（解析期抛错）。"""
+
+
+@dataclass
+class InstanceDecl:
+    """部署实例（= 端口 + DB + 目录 + app 清单的显式组合）。
+
+    未声明 `instances:` 时由 `DeployTarget.resolve_instances()` 派生隐式实例
+    `<environment>_default`，等价于今天的环境级配置。
+
+    ```yaml
+    staging:
+      # 环境级默认值（保留）；下面每项可覆盖
+      host: 172.20.59.7
+      deploy_root: /opt/app/staging/deploy/current
+      apps_root: /opt/app/staging/deploy/current/apps
+      db_path: /opt/app/staging/meta/architecture.db
+      instances:
+        - id: wms_prod
+          apps: [warehouse]
+          db_path: /opt/app/staging/meta/wms_prod/platform.db
+          fe_port: 3006
+          be_port: 3010
+    ```
+    """
+
+    id: str
+    apps: List[str] = field(default_factory=list)
+    db_path: str = ""
+    fe_port: Optional[int] = None
+    be_port: Optional[int] = None
+    host: Optional[str] = None
+    deploy_root: str = ""
+    apps_root: Optional[str] = None
+    health_base_url: Optional[str] = None
+
+
+def _parse_port(value: Any, key: str, ctx: str) -> int:
+    """单个端口: 必须为 1..65535 的整数（不接受 bool / 字符串）。"""
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise InstanceDeclError(f"{ctx} {key} 需为整数端口, 实际为 {value!r}")
+    if not 1 <= value <= 65535:
+        raise InstanceDeclError(f"{ctx} {key} 越界: {value}（合法 1-65535）")
+    return value
+
+
+def _parse_instances(env_name: str, d: dict) -> List[InstanceDecl]:
+    """解析 `instances:` 段并校验 roadmap §3.3.1 的五条不变量。
+
+    未声明 ⇒ 返回空列表（由 resolve_instances 派生隐式实例）。
+
+    Raises:
+        InstanceDeclError: 结构非法 / id 不合规或重复 / 端口重复 / app 重复或不存在
+            / db_path 缺失或跨实例共享
+    """
+    raw = d.get("instances")
+    if raw is None:
+        return []
+    if not isinstance(raw, list):
+        raise InstanceDeclError(
+            f"target '{env_name}' instances 需为对象列表, 实际为 {type(raw).__name__}")
+
+    env_db = str(d.get("db_path") or "").strip()
+    seen_ids: Dict[str, int] = {}
+    seen_apps: Dict[str, str] = {}
+    seen_db: Dict[str, str] = {}
+    seen_ports: Dict[int, str] = {}
+    out: List[InstanceDecl] = []
+
+    for index, item in enumerate(raw):
+        ctx = f"target '{env_name}' instances[{index}]"
+        if not isinstance(item, dict):
+            raise InstanceDeclError(f"{ctx} 需为对象")
+
+        inst_id = item.get("id")
+        if not isinstance(inst_id, str) or not inst_id.strip():
+            raise InstanceDeclError(f"{ctx} 缺少 id")
+        inst_id = inst_id.strip()
+        if not INSTANCE_ID_PATTERN.match(inst_id):
+            raise InstanceDeclError(
+                f"{ctx} id '{inst_id}' 不符合规范 {INSTANCE_ID_PATTERN.pattern}")
+        if inst_id in seen_ids:
+            raise InstanceDeclError(
+                f"{ctx} id '{inst_id}' 重复（与 instances[{seen_ids[inst_id]}] 冲突）")
+        seen_ids[inst_id] = index
+
+        apps_raw = item.get("apps", [])
+        if not isinstance(apps_raw, list):
+            raise InstanceDeclError(f"{ctx} apps 需为列表")
+        apps: List[str] = []
+        for app_id in apps_raw:
+            if not isinstance(app_id, str) or not app_id.strip():
+                raise InstanceDeclError(f"{ctx} apps 含空值")
+            app_id = app_id.strip()
+            if app_id in apps:
+                raise InstanceDeclError(f"{ctx} apps 内重复: '{app_id}'")
+            if not (repo_root() / "apps" / app_id).is_dir():
+                raise InstanceDeclError(
+                    f"{ctx} app '{app_id}' 在 apps/{app_id} 不存在")
+            owner = seen_apps.get(app_id)
+            if owner is not None:
+                raise InstanceDeclError(
+                    f"{ctx} app '{app_id}' 已属于实例 '{owner}'"
+                    "（同一环境内一个 app 只能落在一个实例）")
+            seen_apps[app_id] = inst_id
+            apps.append(app_id)
+
+        db_path = str(item.get("db_path") or env_db).strip()
+        if not db_path:
+            raise InstanceDeclError(
+                f"{ctx} 缺少 db_path（未声明且环境级无默认值）")
+        if db_path in seen_db:
+            raise InstanceDeclError(
+                f"{ctx} db_path 与实例 '{seen_db[db_path]}' 共享: {db_path}"
+                "（SQLite 多进程写会锁库，一实例一份）")
+        seen_db[db_path] = inst_id
+
+        fe_port = _parse_port(item.get("fe_port"), "fe_port", ctx)
+        be_port = _parse_port(item.get("be_port"), "be_port", ctx)
+        if fe_port == be_port:
+            raise InstanceDeclError(
+                f"{ctx} fe_port 与 be_port 相同: {fe_port}")
+        for port in (fe_port, be_port):
+            if port in seen_ports:
+                raise InstanceDeclError(
+                    f"{ctx} 端口 {port} 与实例 '{seen_ports[port]}' 冲突"
+                    "（同一环境内端口不得重复）")
+            seen_ports[port] = inst_id
+
+        out.append(InstanceDecl(
+            id=inst_id,
+            apps=apps,
+            db_path=db_path,
+            fe_port=fe_port,
+            be_port=be_port,
+            host=item.get("host", d.get("host")),
+            deploy_root=str(item.get("deploy_root") or d.get("deploy_root") or ""),
+            apps_root=item.get("apps_root", d.get("apps_root")),
+            health_base_url=(
+                item.get("health_base_url")
+                or (d.get("health_check") or {}).get("base_url")
+            ),
+        ))
+    return out
+
+
 @dataclass
 class DeployTarget:
     """通用部署目标抽象.
@@ -166,6 +321,8 @@ class DeployTarget:
     db_path: Optional[str] = None
     # [2026-09-26 B] 健康检查基址 (yaml health_check.base_url), 供 app-status 探 /health
     health_base_url: Optional[str] = None
+    # [§3.3 阶段 A] 显式实例清单; 空 = 未声明 (resolve_instances 派生隐式实例)
+    instances: List[InstanceDecl] = field(default_factory=list)
     # 默认注入 staging_round 的远端函数 (本机 dev 可注入 None 用本地 fs)
     exec_fn: Optional[Any] = None
     upload_fn: Optional[Any] = None
@@ -224,10 +381,29 @@ class DeployTarget:
             apps=list(d.get("apps") or []),
             db_path=d.get("db_path"),
             health_base_url=(d.get("health_check") or {}).get("base_url"),
+            instances=_parse_instances(name, d),
             exec_fn=exec_fn,
             upload_fn=upload_fn,
             md5_fn=md5_fn,
         )
+
+    def resolve_instances(self) -> List[InstanceDecl]:
+        """返回该环境的实例清单（显式优先，否则派生 `<env>_default`）。
+
+        隐式实例等价于今天的环境级配置 —— 未声明 `instances:` 的 yaml 一行不改
+        即通过，`resolve_remote_paths` / `upload` / `verify` 行为完全不变。
+        """
+        if self.instances:
+            return list(self.instances)
+        return [InstanceDecl(
+            id=f"{self.name}_default",
+            apps=list(self.apps),
+            db_path=self.db_path or "",
+            host=self.host,
+            deploy_root=self.deploy_root,
+            apps_root=self.apps_root,
+            health_base_url=self.health_base_url,
+        )]
 
     # ------------------------------------------------------------------
     # 路径解析

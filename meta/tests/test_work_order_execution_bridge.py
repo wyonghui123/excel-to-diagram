@@ -43,6 +43,7 @@ _SCHEMA = (
     source_demand_type TEXT,
     source_demand_id INTEGER,
     resolved_at TEXT,
+    released_at TEXT,
     updated_at TEXT
 );""",
     """CREATE TABLE project_tasks (
@@ -56,6 +57,7 @@ _SCHEMA = (
     work_order_id INTEGER,
     seq INTEGER,
     operation_name TEXT,
+    count_point INTEGER NOT NULL DEFAULT 0,
     status TEXT DEFAULT 'pending',
     updated_at TEXT
 );""",
@@ -98,7 +100,7 @@ def _build(tmp_path):
             """INSERT INTO work_order_operations
                (id, work_order_id, seq, operation_name) VALUES
                (31, 21, 1, '上门诊断'), (32, 21, 2, '更换配件'),
-               (33, 22, 1, '巡检')"""
+               (33, 22, 1, '巡检'), (34, 23, 1, '现场服务')"""
         )
     return source
 
@@ -248,6 +250,9 @@ class TestStartWorkOrder:
         assert len(result["task_ids"]) == 2
         assert _work_order_status(ds, 21) == "In Progress"
         assert len(_tasks(ds)) == 2
+        released_at = ds.query(
+            "SELECT released_at FROM work_orders WHERE id = 21")[0]["released_at"]
+        assert released_at == "2026-11-02 09:00:00"
         events = ds.query(
             "SELECT event_type FROM service_events WHERE work_order_id = 21")
         assert [e["event_type"] for e in events] == ["start"]
@@ -275,6 +280,16 @@ class TestStartWorkOrder:
         assert err.value.rule == "OPERATION_NOT_FOUND"
         assert _work_order_status(ds, 21) == "New"
         assert _tasks(ds) == []
+
+    def test_工序数不足禁止释放(self, ds):
+        """G1：无工序时释放被拒，状态保持 New。"""
+        ds.execute("DELETE FROM work_order_operations WHERE work_order_id = 23")
+        with pytest.raises(WorkOrderError) as err:
+            WorkOrderService(ds).start_work_order(23)
+
+        assert err.value.rule == "WO_RELEASE_MIN_OPERATIONS"
+        assert err.value.details["operation_count"] == 0
+        assert _work_order_status(ds, 23) == "New"
 
 
 class _FakeBlacklist:

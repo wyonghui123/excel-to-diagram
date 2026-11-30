@@ -63,7 +63,7 @@ def measure_startup(wt_name: str) -> float:
 
 def update_paths(wt_name: str, measured_seconds: float, margin: float = 1.2):
     """更新 paths.json 的 self_verify 超时配置"""
-    paths_file = Path(r'D:/filework/.coord/paths.json')
+    paths_file = Path(__file__).resolve().parents[1].parent / '.coord' / 'paths.json'
 
     sys.path.insert(0, str(Path(__file__).parent))
     from _config_backup import backup as _backup
@@ -100,7 +100,7 @@ def update_paths(wt_name: str, measured_seconds: float, margin: float = 1.2):
 
 def show_current():
     """查看当前配置"""
-    paths_file = Path(r'D:/filework/.coord/paths.json')
+    paths_file = Path(__file__).resolve().parents[1].parent / '.coord' / 'paths.json'
     paths = json.loads(paths_file.read_text(encoding='utf-8'))
     sv_cfg = paths.get('self_verify', {})
     print(f'  当前配置:')
@@ -128,7 +128,7 @@ def main():
             return
 
     if args.reset:
-        paths_file = Path(r'D:/filework/.coord/paths.json')
+        paths_file = Path(__file__).resolve().parents[1].parent / '.coord' / 'paths.json'
         from _config_backup import backup as _backup
         _backup(str(paths_file))
         paths = json.loads(paths_file.read_text(encoding='utf-8'))

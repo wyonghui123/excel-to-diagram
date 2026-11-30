@@ -26,6 +26,7 @@ SEGMENT_OWNED = 'owned'
 SEGMENT_PROJECT_TASK = 'project_task'
 SEGMENT_SALES_ORDER_LINE = 'sales_order_line'
 SEGMENT_SUPPLIER_CONSIGNMENT = 'supplier_consignment'
+SEGMENT_SUPPLIER_CUSTODY = 'supplier_custody'
 SEGMENT_CUSTOMER_OWNED = 'customer_owned'
 
 SEGMENT_TYPES = (
@@ -33,6 +34,7 @@ SEGMENT_TYPES = (
     SEGMENT_PROJECT_TASK,
     SEGMENT_SALES_ORDER_LINE,
     SEGMENT_SUPPLIER_CONSIGNMENT,
+    SEGMENT_SUPPLIER_CUSTODY,
     SEGMENT_CUSTOMER_OWNED,
 )
 
@@ -42,12 +44,19 @@ PARTNER_COLUMNS = (
 
 SEGMENT_COLUMNS = ('stock_segment_type',) + PARTNER_COLUMNS
 
+#: 保管方列只出现在库存事务与余额（委外发料：所有权仍为本组织，保管地转供应商）。
+#: 批次/预留等既有对象不带此列，故不并入 PARTNER_COLUMNS，避免构造出
+#: `b.custodian_party_id` 这类不存在的列引用。
+CUSTODIAN_COLUMN = 'custodian_party_id'
+BALANCE_SEGMENT_COLUMNS = SEGMENT_COLUMNS + (CUSTODIAN_COLUMN,)
+
 DEFAULT_SEGMENT: Dict[str, Any] = {
     'stock_segment_type': SEGMENT_OWNED,
     'project_id': 0,
     'project_task_id': 0,
     'sales_order_line_id': 0,
     'owner_party_id': 0,
+    'custodian_party_id': 0,
 }
 
 TRANSFER_OUT_TYPE = 'SEG_TRANSFER_OUT'
@@ -148,6 +157,7 @@ class StockSegmentService:
                 flags[key] = _to_int(ctx.get(key))
 
         owner = _to_int(ctx.get('owner_party_id'))
+        custodian = _to_int(ctx.get(CUSTODIAN_COLUMN))
         task = _to_int(ctx.get('project_task_id'))
         project = _to_int(ctx.get('project_id'))
         so_line = _to_int(ctx.get('sales_order_line_id'))
@@ -158,6 +168,25 @@ class StockSegmentService:
                 INV_SEGMENT_INVALID,
                 '客户所有段本期不启用（customer_owned）',
                 {'item_id': item_id})
+
+        # 工序委外发料：所有权仍为本组织（owner=0），保管权转供应商。
+        if requested == SEGMENT_SUPPLIER_CUSTODY or custodian:
+            if custodian <= 0:
+                raise InventoryError(
+                    INV_SEGMENT_PARTNER_MISMATCH,
+                    '供应商保管段必须提供 custodian_party_id',
+                    {'segment': 'supplier_custody'})
+            if owner or task or project or so_line:
+                raise InventoryError(
+                    INV_SEGMENT_INVALID,
+                    '供应商保管段不允许同时携带所有权方/项目/销售订单行',
+                    {CUSTODIAN_COLUMN: custodian, 'owner_party_id': owner})
+            return {
+                'stock_segment_type': SEGMENT_SUPPLIER_CUSTODY,
+                'project_id': 0, 'project_task_id': 0,
+                'sales_order_line_id': 0, 'owner_party_id': 0,
+                CUSTODIAN_COLUMN: custodian,
+            }
 
         if owner:
             if not flags['consignment_enabled']:
@@ -237,14 +266,16 @@ class StockSegmentService:
         normalized = {'stock_segment_type': seg_type}
         for col in PARTNER_COLUMNS:
             normalized[col] = _to_int(raw.get(col))
+        normalized[CUSTODIAN_COLUMN] = _to_int(raw.get(CUSTODIAN_COLUMN))
 
         project = normalized['project_id']
         task = normalized['project_task_id']
         so_line = normalized['sales_order_line_id']
         owner = normalized['owner_party_id']
+        custodian = normalized[CUSTODIAN_COLUMN]
 
         if seg_type == SEGMENT_OWNED:
-            if project or task or so_line or owner:
+            if project or task or so_line or owner or custodian:
                 raise InventoryError(
                     INV_SEGMENT_INVALID,
                     '自有段不允许非 0 伙伴列',
@@ -255,10 +286,10 @@ class StockSegmentService:
                     INV_SEGMENT_PARTNER_MISMATCH,
                     '项目任务段必须同时提供 project_id 与 project_task_id',
                     {'segment': normalized})
-            if so_line or owner:
+            if so_line or owner or custodian:
                 raise InventoryError(
                     INV_SEGMENT_INVALID,
-                    '项目任务段不允许携带销售订单行或所有权方',
+                    '项目任务段不允许携带销售订单行/所有权方/保管方',
                     {'segment': normalized})
             self._assert_task_belongs(task, project, raw.get('org_id'))
         elif seg_type == SEGMENT_SALES_ORDER_LINE:
@@ -267,10 +298,10 @@ class StockSegmentService:
                     INV_SEGMENT_PARTNER_MISMATCH,
                     '销售订单段必须提供 sales_order_line_id',
                     {'segment': normalized})
-            if project or task or owner:
+            if project or task or owner or custodian:
                 raise InventoryError(
                     INV_SEGMENT_INVALID,
-                    '销售订单段不允许携带项目/任务/所有权方',
+                    '销售订单段不允许携带项目/任务/所有权方/保管方',
                     {'segment': normalized})
             item_id = _to_int(raw.get('item_id'))
             if item_id:
@@ -281,16 +312,16 @@ class StockSegmentService:
                         '物料未开启销售订单专用段',
                         {'item_id': item_id, 'sales_order_line_id': so_line})
                 self._assert_so_line_matches(so_line, item_id)
-        else:
+        elif seg_type == SEGMENT_SUPPLIER_CONSIGNMENT:
             if not owner:
                 raise InventoryError(
                     INV_CONSIGNMENT_OWNER_REQUIRED,
                     '供应商寄售段必须提供 owner_party_id',
                     {'segment': normalized})
-            if project or task or so_line:
+            if project or task or so_line or custodian:
                 raise InventoryError(
                     INV_SEGMENT_INVALID,
-                    '寄售段不允许携带项目/任务/销售订单行',
+                    '寄售段不允许携带项目/任务/销售订单行/保管方',
                     {'segment': normalized})
             item_id = _to_int(raw.get('item_id'))
             if item_id and not self.item_flags(item_id)['consignment_enabled']:
@@ -299,6 +330,18 @@ class StockSegmentService:
                     '物料未开启供应商寄售',
                     {'item_id': item_id,
                      'stock_segment_type': seg_type})
+        else:
+            # supplier_custody：所有权仍为本组织，只登记保管方（SS10）。
+            if not custodian:
+                raise InventoryError(
+                    INV_SEGMENT_PARTNER_MISMATCH,
+                    '供应商保管段必须提供 custodian_party_id',
+                    {'segment': normalized})
+            if project or task or so_line or owner:
+                raise InventoryError(
+                    INV_SEGMENT_INVALID,
+                    '供应商保管段不允许携带所有权方/项目/任务/销售订单行',
+                    {'segment': normalized})
         return normalized
 
     def segment_key(self, segment: Dict[str, Any]) -> Dict[str, Any]:
@@ -531,9 +574,9 @@ class StockSegmentService:
         seg = self.validate_segment(segment)
         if not self._table_exists('inventory_balances'):
             return 0
-        clause = ' AND '.join('%s = ?' % col for col in SEGMENT_COLUMNS)
+        clause = ' AND '.join('%s = ?' % col for col in BALANCE_SEGMENT_COLUMNS)
         params = [seg['stock_segment_type']]
-        params.extend(_to_int(seg[col]) for col in SEGMENT_COLUMNS[1:])
+        params.extend(_to_int(seg[col]) for col in BALANCE_SEGMENT_COLUMNS[1:])
         tenant_sql, tenant_params = tenant_condition('inventory_balances', self.ds)
         select_sql = ('SELECT id, location_id, batch_id FROM inventory_balances '
                       'WHERE qty_on_hand = 0 AND ' + clause)

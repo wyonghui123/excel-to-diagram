@@ -41,7 +41,7 @@ def main():
 
     # 1. 实际部署
     if not args.skip_deploy:
-        deploy_cmd = ['python', r'D:\filework\worktrees\release-prep\tools\staging_deploy_orchestrator.py']
+        deploy_cmd = ['python', str(Path(__file__).resolve().parents[1].parent / 'worktrees' / 'release-prep' / 'tools' / 'staging_deploy_orchestrator.py')]
         if args.mode == 'hotfix':
             os.environ['DEPLOY_MODE'] = 'hotfix'
         ok = run_deploy(deploy_cmd)

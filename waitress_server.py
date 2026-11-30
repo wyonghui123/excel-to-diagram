@@ -80,10 +80,17 @@ AGENT_PORT = _get_agent_port()
 
 
 # [DECORATIVE] v3.18: DB 进程级文件锁 (跨所有 waitress/gunicorn/pytest 实例)
-_DB_LOCK_FILE = os.path.join(
-    os.path.dirname(os.path.abspath(__file__)),
-    'meta', '.architecture.lock'
-)
+# [§3.3.6] 锁跟随平台库目录（一库一锁）—— 多实例各用各的 SQLITE_DB_PATH 时
+#   不会互相挡住；单库多进程仍被同一把锁拦下（原保护不变）。
+def _resolve_db_lock_file():
+    repo_root = os.path.dirname(os.path.abspath(__file__))
+    if repo_root not in sys.path:
+        sys.path.insert(0, repo_root)
+    from meta.core.db_path import get_db_lock_path
+    return get_db_lock_path()
+
+
+_DB_LOCK_FILE = _resolve_db_lock_file()
 _db_lock_fd = None
 
 

@@ -73,6 +73,16 @@ def get_app_db_path(app_id: str, database_file: str = '') -> str:
     return os.path.join(get_app_data_dir(), filename)
 
 
+def get_db_lock_path() -> str:
+    """平台库进程锁文件路径（与平台库同目录 → 一库一锁）。
+
+    [§3.3.6] 多实例并行的前提：不同实例用不同 `SQLITE_DB_PATH`，锁也必须
+    跟着库走；若固定为 `<repo>/meta/.architecture.lock`，第二个实例会因
+    无关的全局锁而无法启动。
+    """
+    return os.path.join(os.path.dirname(get_meta_db_path()), '.architecture.lock')
+
+
 def _require_safe_app_id(app_id: str) -> None:
     """校验 app_id 可作为文件名片段使用（阻断 `../` 穿越与空值）。
 

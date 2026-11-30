@@ -73,7 +73,41 @@ class TestBuildRealPackage:
         assert manifest["version"] == "1.0.0"
         assert manifest["permission_namespace"] == "hello_world"
         assert manifest["product_binding"] == {"mode": "fixed", "product_code": "HELLO"}
+        assert manifest["external_systems"] == []
         assert manifest["bo_ids"] == ["greeting"]
+
+    def test_external_systems_written_to_manifest(self, tmp_path):
+        """[§6.2.5] 声明的外部执行系统进包 manifest；键集由 dataclass 派生。"""
+        decl = {
+            "code": "erp_sap", "capability": "production_order",
+            "transport": "file", "format": "idoc", "direction": "both",
+            "master_data_owner": "external",
+            "external_key_field": "order_no", "degradation": "continue",
+        }
+        app_dir = _write_app(tmp_path / "ext", "ext", external_systems=[decl])
+        manifest = read_package_manifest(build_package(app_dir, tmp_path / "out"))
+        assert manifest["external_systems"] == [dict(
+            decl,
+            inventory_truth_owner="external",   # 缺省继承 master_data_owner
+            reconciliation=None,
+        )]
+
+    def test_reconciliation_serialized_to_manifest(self, tmp_path):
+        """queue_with_reconciliation 的对账口径以嵌套对象进包。"""
+        decl = {
+            "code": "erp_sap", "transport": "rest", "format": "json",
+            "direction": "inbound", "master_data_owner": "internal",
+            "external_key_field": "order_no",
+            "degradation": "queue_with_reconciliation",
+            "reconciliation": {"frequency": "hourly", "carrier": "api"},
+        }
+        app_dir = _write_app(tmp_path / "ext_recon", "ext_recon",
+                             external_systems=[decl])
+        manifest = read_package_manifest(
+            build_package(app_dir, tmp_path / "out"))
+        assert manifest["external_systems"][0]["reconciliation"] == {
+            "frequency": "hourly", "carrier": "api",
+        }
 
     def test_package_contains_declared_files(self, tmp_path):
         bip = build_package(REAL_APP_DIR, tmp_path)

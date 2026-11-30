@@ -103,6 +103,15 @@
             <AppButton variant="primary" size="sm" :loading="loading" @click="search(1)">
               查询
             </AppButton>
+            <AppButton
+              variant="secondary"
+              size="sm"
+              :loading="exporting"
+              :disabled="!searched"
+              @click="exportCsv"
+            >
+              导出 CSV
+            </AppButton>
           </div>
         </div>
 
@@ -400,7 +409,11 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { useMessage } from '@/composables/useMessage'
 import { useBoAction } from '@/composables/useBoAction'
 import boService from '@/services/boService'
-import { listSupplierUninvoicedLines } from '@/services/supplierUninvoicedService'
+import {
+  exportSupplierUninvoicedLines,
+  listSupplierUninvoicedLines
+} from '@/services/supplierUninvoicedService'
+import { downloadBlob } from '@/utils/httpClient'
 
 const message = useMessage()
 const { call: callAction } = useBoAction()
@@ -454,6 +467,7 @@ const total = ref(0)
 const page = ref(1)
 const pageSize = ref(50)
 const loading = ref(false)
+const exporting = ref(false)
 const searched = ref(false)
 const lastDraft = ref(null)
 const draftSubmitting = ref(false)
@@ -651,33 +665,64 @@ async function loadOptions() {
   }
 }
 
-async function search(nextPage = 1) {
+function validateFilters() {
   if (!filters.orgId) {
     message.warning('请选择库存组织')
-    return
+    return false
   }
   if (!filters.supplierAccountId) {
     message.warning('请选择供应商档案')
-    return
+    return false
   }
   if (!filters.dateRange || filters.dateRange.length !== 2) {
     message.warning('请选择日期区间')
-    return
+    return false
   }
+  return true
+}
+
+/** 列表 / 导出共用的筛选参数（导出不带分页，后端循环取全量）。 */
+function queryParams() {
+  return {
+    org_id: filters.orgId,
+    supplier_account_id: filters.supplierAccountId,
+    date_from: filters.dateRange[0],
+    date_to: filters.dateRange[1],
+    as_of: filters.dateRange[1],
+    bucket: filters.buckets.join(',') || undefined,
+    aging: filters.aging.join(',') || undefined,
+    keyword: filters.keyword.trim() || undefined,
+    include_inactive: filters.includeInactive ? 1 : undefined
+  }
+}
+
+/** 导出当前筛选条件下的全量台账 CSV。 */
+async function exportCsv() {
+  if (!validateFilters()) return
+
+  exporting.value = true
+  try {
+    const res = await exportSupplierUninvoicedLines(queryParams())
+    if (!res || res.success === false) {
+      message.error(res?.message || '导出失败')
+      return
+    }
+    const blob = res.data instanceof Blob ? res.data : new Blob([res.data])
+    downloadBlob(blob, `供应商待开票台账_${filters.dateRange[1]}.csv`)
+    message.success(`已导出 ${total.value} 行`)
+  } finally {
+    exporting.value = false
+  }
+}
+
+async function search(nextPage = 1) {
+  if (!validateFilters()) return
 
   page.value = nextPage
   loading.value = true
   try {
     const res = await listSupplierUninvoicedLines({
-      org_id: filters.orgId,
-      supplier_account_id: filters.supplierAccountId,
-      date_from: filters.dateRange[0],
-      date_to: filters.dateRange[1],
-      as_of: filters.dateRange[1],
-      bucket: filters.buckets.join(',') || undefined,
-      aging: filters.aging.join(',') || undefined,
-      keyword: filters.keyword.trim() || undefined,
-      include_inactive: filters.includeInactive ? 1 : undefined,
+      ...queryParams(),
       page: page.value,
       page_size: pageSize.value
     })
