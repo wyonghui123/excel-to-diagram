@@ -24,6 +24,7 @@ from datetime import date, datetime, timedelta
 from typing import Any, Dict, List, Optional
 
 from meta.core.tenant_sql_guard import apply_tenant_scope, tenant_condition
+from meta.core.work_calendar import WorkCalendarError, window_from_shift
 
 WEEKDAY_FIELDS = (
     'day_mask_mon', 'day_mask_tue', 'day_mask_wed', 'day_mask_thu',
@@ -238,15 +239,14 @@ def shift_windows_for_date(conn, calendar_id: int,
 
     windows: List[Dict[str, Any]] = []
     for row in rows:
-        start_minutes = _minutes_from_time(row['start_time'], 'start_time')
-        end_minutes = _minutes_from_time(row['end_time'], 'end_time')
-        gross = end_minutes - start_minutes
-        if gross <= 0:
-            gross += 24 * 60
-        break_minutes = int(row['break_minutes'] or 0)
-        net = max(0, gross - break_minutes)
-        factor_raw = row['capacity_factor']
-        factor = 1.0 if factor_raw is None else float(factor_raw)
+        try:
+            window = window_from_shift(
+                date_str, row['start_time'], row['end_time'],
+                break_minutes=int(row['break_minutes'] or 0),
+                capacity_factor=(1 if row['capacity_factor'] is None
+                                 else row['capacity_factor']))
+        except WorkCalendarError as exc:
+            raise ResourceMatchingError(str(exc), exc.code)
         windows.append({
             'calendar_shift_id': row['calendar_shift_id'],
             'shift_id': row['shift_id'],
@@ -255,12 +255,12 @@ def shift_windows_for_date(conn, calendar_id: int,
             'seq': row['seq'],
             'start_time': row['start_time'],
             'end_time': row['end_time'],
-            'crosses_midnight': end_minutes <= start_minutes,
-            'gross_minutes': gross,
-            'break_minutes': break_minutes,
-            'net_minutes': net,
-            'capacity_factor': factor,
-            'effective_minutes': net * factor,
+            'crosses_midnight': window.end.date() > window.start.date(),
+            'gross_minutes': window.gross_minutes,
+            'break_minutes': int(row['break_minutes'] or 0),
+            'net_minutes': window.net_minutes,
+            'capacity_factor': float(window.capacity_factor),
+            'effective_minutes': window.effective_minutes,
             'weekday': weekday,
             'day_type': day_type,
         })

@@ -21,6 +21,7 @@ from datetime import date, datetime
 from typing import Any, Dict, List, Optional
 
 from meta.core.tenant_sql_guard import apply_tenant_scope, tenant_condition
+from meta.core.work_calendar import WorkCalendarError, window_from_shift
 from meta.services.resource_matching_service import (
     WEEKDAY_FIELDS,
     ResourceMatchingError,
@@ -270,13 +271,12 @@ def employee_shift_windows(conn, employee_id: int,
 
     windows: List[Dict[str, Any]] = []
     for row in rows:
-        start_minutes = _minutes_from_time(row['start_time'], 'start_time')
-        end_minutes = _minutes_from_time(row['end_time'], 'end_time')
-        gross = end_minutes - start_minutes
-        if gross <= 0:
-            gross += 24 * 60
-        break_minutes = int(row['break_minutes'] or 0)
-        net = max(0, gross - break_minutes)
+        try:
+            window = window_from_shift(
+                date_str, row['start_time'], row['end_time'],
+                break_minutes=int(row['break_minutes'] or 0))
+        except WorkCalendarError as exc:
+            raise ResourceMatchingError(str(exc), exc.code)
         windows.append({
             'calendar_shift_id': None,
             'shift_id': row['shift_id'],
@@ -285,12 +285,12 @@ def employee_shift_windows(conn, employee_id: int,
             'seq': row['assignment_seq'],
             'start_time': row['start_time'],
             'end_time': row['end_time'],
-            'crosses_midnight': end_minutes <= start_minutes,
-            'gross_minutes': gross,
-            'break_minutes': break_minutes,
-            'net_minutes': net,
+            'crosses_midnight': window.end.date() > window.start.date(),
+            'gross_minutes': window.gross_minutes,
+            'break_minutes': int(row['break_minutes'] or 0),
+            'net_minutes': window.net_minutes,
             'capacity_factor': 1.0,
-            'effective_minutes': float(net),
+            'effective_minutes': float(window.net_minutes),
             'weekday': weekday,
             'day_type': None,
             'employee_id': employee_id,
