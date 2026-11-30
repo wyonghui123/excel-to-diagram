@@ -906,6 +906,13 @@ def increment(ds, *, table, row_id, column, delta,
 因此 `increment` 增加 `extra` 参数；伴随列与主列同一条 UPDATE，超限时一并未命中。
 上限表达式用 `?` 占位（`'promised_qty*(1+?)'`），由 `tolerance` 绑定，不拼接字面量。
 
+实施注记（U-G1b，`e88ed8c4`）：内核继续补齐调用方所需能力——`set_values`（同语句字面量赋值，
+如 `updated_at`）、`where` / `where_params`（行级附加过滤，如 `transfer_order_id = ? AND status = ?`、
+`COALESCE(completion_source, '') <> ?`）、`limit_nullable`（上限为 NULL 时不设限，等价原
+`promised_qty IS NULL OR ...`）。同时修正 `limit_nullable` 下占位符绑定顺序：SQL 文本为
+「IS NULL 处的容差 → 增量 → 比较式容差」，参数必须同序追加；此前按「增量 → 容差 → 容差」绑定，
+增量会错绑到 `limit_expr` 的 `?` 上，使比较式增量恒为 0、条件恒真（收货超收未被拒绝）。
+
 硬约束：
 
 1. **禁止先查后写**：唯一实现是一次 `UPDATE ... WHERE id=? AND <column>+? <= <limit_expr>`，靠 `rowcount` 判定
@@ -918,8 +925,11 @@ def increment(ds, *, table, row_id, column, delta,
 
 1. CI `_apply_billed` → `increment(..., limit_expr='qty', decimals=4, rule='INVOICE_QTY_EXCEEDED')`
 2. 收货 `_apply_schedule_receipt` → `limit_expr='promised_qty*(1+?)'`，`rule='RC_OVER_RECEIPT'`
-3. 调拨 `:503` / `:934` → 无容差版本
-4. 口径分裂单独修：`credit_mixin.py:34` 与 `:180` 合并为一个私有方法，默认含 `draft/submitted/posted`，由 `credit_mixin.py:34` 改调（**这是业务口径变更，须在提交信息中显式标注并回归重复开票用例**）
+3. 调拨 `:503` / `:934` → 保留超发/超收容差：`limit_expr='qty*(1+?)'` / `'qty_shipped*(1+?)'`，
+   `tolerance=resolve_tolerance_ratio(...)`（原文以 Python 侧算好的字面量拼进 SQL，并非「无容差」）
+4. 口径分裂实为同一类内同名方法重复定义：`credit_mixin.py:34`（posted-only）被 `:180`（含
+   `draft/submitted/posted`）覆盖，运行时恒走后者；删除 `:34` 死代码即可，**无业务口径变更**，
+   故无需存量影响取证
 
 验收：`test_qty_counter.py`（新，含并发双写只一成功、负数红冲、容差边界、`rowcount=0` 抛错）；CI / 收货 / 调拨原用例全绿；错误码逐条不变。
 
@@ -1295,6 +1305,7 @@ def transform(src: dict, mapping: dict, *, defaults=None, overrides=None,
 | 日期 | 单元 | 提交 | 验证 | 差异/备注 |
 |---|---|---|---|---|
 | 2026-11-30 | U-G1a CAP-28 内核 + CI | `def727b3` | test_qty_counter 6 passed；CI 主套 87 / debit_memo 11 / reversal_platform 8 全绿 | `increment` 增 `extra`（billed_amount 同语句回写）；错误码与消息逐字保持 |
+| 2026-11-30 | U-G1b 收货/调拨接入 | `e88ed8c4` | test_qty_counter 7 passed；receipt 35 / transfer 28 / CI 87 / debit_memo 11 / reversal_platform 8 全绿 | 内核补 `set_values`/`where`/`where_params`/`limit_nullable`，并修正 NULL 上限下占位符绑定顺序；调拨原已带容差（spec 原记「无容差」有误）；credit 双口径为同方法覆盖，删死代码，无口径变更 |
 
 ---
 
@@ -1355,16 +1366,19 @@ DoD：`test_qty_counter.py` 全绿；CI 开票 3 个原用例全绿；接口返�
 
 改动：
 
-1. `receipt/inventory_posting_mixin.py::_apply_schedule_receipt` → `increment(limit_expr='promised_qty*(1+?)')`，错误码保留 `RC_OVER_RECEIPT`
-2. `transfer_order_service.py:503`、`:934` 两处 → 无容差 `increment`
-3. `customer_invoice/credit_mixin.py`：`_invoiced_qty_for_order_line` 两处实现合并为一处，默认口径 `draft/submitted/posted`，`:34` 改调同方法
-4. **口径变更前置取证**：先跑只读 SQL 输出「若草案发票也占量，存量订单中有多少行会变为不足」清单，附在提交信息或 PR 描述
+1. `receipt/inventory_posting_mixin.py::_apply_schedule_receipt` → `increment(limit_expr='promised_qty*(1+?)', limit_nullable=True)`，`rejected_qty` 同语句累加、`updated_at` 同语句赋值，错误码保留 `RC_OVER_RECEIPT` / `RC_SCHEDULE_CLOSED`
+2. `transfer_order_service.py:503`、`:934` 两处 → 保留容差 `limit_expr='qty*(1+?)'` / `'qty_shipped*(1+?)'`，附 `where`（`transfer_order_id` / `status`）与 `updated_at`
+3. `customer_invoice/credit_mixin.py`：`_invoiced_qty_for_order_line` 为同一类内同名重复定义，`:34`（posted-only）被 `:180`（含 `draft/submitted/posted`）覆盖 → 删除 `:34` 死代码，运行时行为不变
+4. **口径变更前置取证**：不适用（上条已确认无口径变更）
 
-DoD：三服务原用例全绿；差异清单为空或经确认；`INVOICE_QTY_EXCEEDED` / `RC_OVER_RECEIPT` 不变。
+实施结果（`e88ed8c4`）：`test_qty_counter` 7 passed、receipt 35、transfer 28、CI 87、debit_memo 11、reversal_platform 8 全绿。
+过程中定位并修复内核缺陷：`limit_nullable` 下 SQL 文本的 `?` 顺序为「容差 → 增量 → 容差」，参数须同序追加。
 
-验证：`--file "meta/tests/service/test_receipt_service.py"`、`--file "meta/tests/service/test_transfer_order_service.py"`、`--file "meta/tests/service/test_customer_invoice_service.py"`。
+DoD：三服务原用例全绿；`INVOICE_QTY_EXCEEDED` / `RC_OVER_RECEIPT` 不变。
 
-回滚：revert 3 文件；口径变更单独一个 commit，便于只回滚业务口径。
+验证：`--file "meta/tests/core/test_qty_counter.py"`、`--file "meta/tests/service/test_receipt_service.py"`、`--file "meta/tests/service/test_transfer_order_service.py"`、`--file "meta/tests/service/test_customer_invoice_service.py"`。
+
+回滚：revert 5 文件（内核 + 收货 + 调拨 + credit + 内核测试）。
 
 ### 20.3 U-G1c CAP-30 容差内核
 
