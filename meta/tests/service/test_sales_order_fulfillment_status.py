@@ -615,12 +615,11 @@ def _scan_set_fulfillment():
 def test_inv1_single_writer():
     """验收 18 / INV-1：每个订单族只有各自服务层一个写入方。
 
-    sales_order / purchase_order / transfer_order 三张订单表分别由
-    各自 fulfillment 服务写入，业务侧无直接 SQL 写入。
+    sales_order / purchase_order 的派生写入已收敛到 CAP-29 内核
+    `meta/core/derived_rollup.py`（列名参数化，不再出现字面量）；
+    transfer_order 仍由自身服务写入，业务侧无直接 SQL 写入。
     """
     assert _scan_set_fulfillment() == {
-        'meta/services/sales_order_fulfillment_service.py',
-        'meta/services/purchase_order_fulfillment_service.py',
         'meta/services/transfer_order_service.py',
     }
 

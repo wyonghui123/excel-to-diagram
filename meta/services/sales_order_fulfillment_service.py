@@ -26,7 +26,9 @@
   · FR-011：每次派生确认都刷新 `fulfillment_derived_at`（UTC），作为巡检判定
     「陈旧数据」的水位；该时间戳刷新不改 `fulfillment_status`，也不动 `updated_at`。
 
-覆写 `_load_*` / `_fetch_*` / `_write_line` / `_write_order` 即可注入测试数据。
+覆写 `_load_*` / `_fetch_*` 即可注入测试数据；派生编排（行先写、抬头后写、
+值变化才写状态 / 无变化只刷 `fulfillment_derived_at`）统一走 CAP-29 内核
+`meta.core.derived_rollup`。
 """
 
 import calendar
@@ -34,7 +36,13 @@ import logging
 import time
 from typing import Any, Dict, List, Optional
 
-from meta.core.batch_runner import iter_batches
+from meta.core.derived_rollup import (
+    RollupSpec,
+    apply_line,
+    recompute as rollup_recompute,
+    recompute_all as rollup_recompute_all,
+    scan as rollup_scan,
+)
 from meta.core.tenant_sql_guard import apply_tenant_scope
 
 logger = logging.getLogger(__name__)
@@ -61,6 +69,8 @@ FULFILL_NOT_STARTED = 'not_started'
 FULFILL_PARTIAL = 'partial'
 FULFILL_DONE = 'fulfilled'
 FULFILL_VOIDED = 'voided'
+
+FULFILLMENT_FIELD = 'fulfillment_status'
 
 
 def _blank(value: Any) -> bool:
@@ -101,6 +111,23 @@ class SalesOrderFulfillmentService:
     def __init__(self, data_source):
         self.ds = data_source
 
+    def _spec(self) -> RollupSpec:
+        """本单据的派生规格（钩子绑定实例方法，保留单测覆写能力）。"""
+        return RollupSpec(
+            header_table=ORDER_TABLE,
+            line_table=LINE_TABLE,
+            parent_field='order_id',
+            header_fields=(),
+            status_field=FULFILLMENT_FIELD,
+            line_status_field=FULFILLMENT_FIELD,
+            derive_line=self._line_status,
+            derive_header=lambda header, lines: {
+                FULFILLMENT_FIELD: self._order_status(lines)},
+            load_header=lambda ds, spec, header_id: self._load_order(header_id),
+            fetch_lines=lambda ds, spec, header_id: self._fetch_line_stats(
+                'l.order_id = ?', [header_id]),
+        )
+
     # ---------------- 行 ----------------
 
     def recompute_line(self, line_id: Any) -> Optional[str]:
@@ -110,10 +137,7 @@ class SalesOrderFulfillmentService:
         rows = self._fetch_line_stats('l.id = ?', [line_id])
         if not rows:
             return None
-        row = rows[0]
-        status = self._line_status(row)
-        self._write_if_changed_line(row, status)
-        return status
+        return apply_line(self.ds, self._spec(), rows[0])
 
     # ---------------- 抬头（含所有行） ----------------
 
@@ -121,45 +145,20 @@ class SalesOrderFulfillmentService:
         """重算该订单所有行 + 抬头，返回抬头新状态；订单不存在返回 None。"""
         if _blank(order_id):
             return None
-        if not self._load_order(order_id):
+        updates = rollup_recompute(self.ds, self._spec(), order_id)
+        if updates is None:
             return None
-
-        lines = self._fetch_line_stats('l.order_id = ?', [order_id])
-        computed: List[Dict[str, Any]] = []
-        # INV-2：先算全部行、先写行，再算并写抬头
-        for row in lines:
-            status = self._line_status(row)
-            self._write_if_changed_line(row, status)
-            computed.append({'status': row.get('status'),
-                             'fulfillment_status': status})
-
-        order_status = self._order_status(computed)
-        self._write_if_changed_order(order_id, order_status)
-        return order_status
+        return updates.get(FULFILLMENT_FIELD)
 
     # ---------------- 全量重算 ----------------
 
     def recompute_all(self, batch_size: int = 500) -> Dict[str, int]:
         """幂等全量重算（INV-5 巡检 / 修复入口）。"""
-        stats = {'orders': 0, 'lines_written': 0, 'orders_written': 0}
-        for rows in iter_batches(
-                lambda limit, offset: self.ds.query(
-                    'SELECT id FROM %s ORDER BY id LIMIT ? OFFSET ?' % ORDER_TABLE,
-                    [limit, offset]), batch_size=batch_size):
-            for row in rows:
-                lines = self._fetch_line_stats('l.order_id = ?', [row['id']])
-                computed: List[Dict[str, Any]] = []
-                for line in lines:
-                    status = self._line_status(line)
-                    if self._write_if_changed_line(line, status):
-                        stats['lines_written'] += 1
-                    computed.append({'status': line.get('status'),
-                                     'fulfillment_status': status})
-                order_status = self._order_status(computed)
-                if self._write_if_changed_order(row['id'], order_status):
-                    stats['orders_written'] += 1
-                stats['orders'] += 1
-        return stats
+        stats = rollup_recompute_all(
+            self.ds, self._spec(), batch_size=batch_size)
+        return {'orders': stats['headers'],
+                'lines_written': stats['lines_written'],
+                'orders_written': stats['headers_written']}
 
     # ---------------- 巡检（只读，FR-008） ----------------
 
@@ -171,49 +170,28 @@ class SalesOrderFulfillmentService:
         返回: {'lines': [...], 'orders': [...], 'stale': {'lines','orders'},
                'scanned': {'orders','lines'}}
         """
+        result = rollup_scan(self.ds, self._spec(), header_id=order_id,
+                             limit=None, batch_size=batch_size)
         report: Dict[str, Any] = {
             'lines': [], 'orders': [], 'stale': {'lines': [], 'orders': []},
-            'scanned': {'orders': 0, 'lines': 0}}
-        line_owner: Dict[Any, Any] = {}
-
-        if not _blank(order_id):
-            order_ids: List[Any] = [order_id]
-        else:
-            order_ids = []
-            for rows in iter_batches(
-                    lambda limit, offset: self.ds.query(
-                        'SELECT id FROM %s ORDER BY id LIMIT ? OFFSET ?'
-                        % ORDER_TABLE, [limit, offset]), batch_size=batch_size):
-                order_ids.extend(row['id'] for row in rows)
-
-        for oid in order_ids:
-            lines = self._fetch_line_stats('l.order_id = ?', [oid])
-            computed: List[Dict[str, Any]] = []
-            for line in lines:
-                status = self._line_status(line)
-                computed.append({'status': line.get('status'),
-                                 'fulfillment_status': status})
-                report['scanned']['lines'] += 1
-                line_owner[line.get('id')] = line.get('order_id', oid)
-                if line.get('fulfillment_status') != status:
-                    report['lines'].append({
-                        'line_id': line.get('id'),
-                        'order_id': line.get('order_id', oid),
-                        'stored': line.get('fulfillment_status'),
-                        'expected': status,
-                    })
-            order = self._load_order(oid)
-            if not order:
-                continue
-            report['scanned']['orders'] += 1
-            expected = self._order_status(computed)
-            if order.get('fulfillment_status') != expected:
+            'scanned': {'orders': result['scanned']['headers'],
+                        'lines': result['scanned']['lines']}}
+        for item in result['drift']:
+            if item['level'] == 'header':
                 report['orders'].append({
-                    'order_id': oid,
-                    'stored': order.get('fulfillment_status'),
-                    'expected': expected,
+                    'order_id': item['id'],
+                    'stored': item['stored'],
+                    'expected': item['expected'],
                 })
-        report['stale'] = self._detect_stale(order_ids, line_owner)
+            else:
+                report['lines'].append({
+                    'line_id': item['id'],
+                    'order_id': item['header_id'],
+                    'stored': item['stored'],
+                    'expected': item['expected'],
+                })
+        report['stale'] = self._detect_stale(
+            result['header_ids'], result['line_owner'])
         return report
 
     # ---------------- 取消级联（FR-014） ----------------
@@ -345,49 +323,6 @@ class SalesOrderFulfillmentService:
             return int((rows[0] or {}).get('n') or 0) if rows else 0
         except (TypeError, ValueError):
             return 0
-
-    def _write_if_changed_line(self, row: Dict[str, Any], status: str) -> bool:
-        """派生值变化才写状态；但无论是否变化都刷新派生确认时间（FR-011）。
-
-        返回值语义 = 「状态值是否发生变化」，用于 `recompute_all` 的落库计数。
-        """
-        if row.get('fulfillment_status') == status:
-            self._touch_derived_at(LINE_TABLE, row['id'])
-            return False
-        self._write_line(row['id'], status)
-        return True
-
-    def _write_if_changed_order(self, order_id: Any, status: str) -> bool:
-        order = self._load_order(order_id)
-        if order and order.get('fulfillment_status') == status:
-            self._touch_derived_at(ORDER_TABLE, order_id)
-            return False
-        self._write_order(order_id, status)
-        return True
-
-    def _write_line(self, line_id: Any, status: str) -> None:
-        self.ds.execute(
-            'UPDATE %s SET fulfillment_status = ?, '
-            'fulfillment_derived_at = datetime(\'now\'), '
-            'updated_at = datetime(\'now\') '
-            'WHERE id = ?' % LINE_TABLE, [status, line_id])
-
-    def _write_order(self, order_id: Any, status: str) -> None:
-        self.ds.execute(
-            'UPDATE %s SET fulfillment_status = ?, '
-            'fulfillment_derived_at = datetime(\'now\'), '
-            'updated_at = datetime(\'now\') '
-            'WHERE id = ?' % ORDER_TABLE, [status, order_id])
-
-    def _touch_derived_at(self, table: str, row_id: Any) -> None:
-        """只刷新派生确认时间，不改状态值、不动 updated_at（避免无谓的审计抖动）。
-
-        单独一条 UPDATE：不含 `SET fulfillment_status` 字面量，
-        不影响 INV-1「唯一写入口」静态扫描。
-        """
-        self.ds.execute(
-            'UPDATE %s SET fulfillment_derived_at = datetime(\'now\') '
-            'WHERE id = ?' % table, [row_id])
 
     # ---------------- 陈旧判定（FR-011，只读） ----------------
 
