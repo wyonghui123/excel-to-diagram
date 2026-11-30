@@ -36,6 +36,14 @@ supplier_uninvoiced_bp = Blueprint(
     'supplier_uninvoiced', __name__, url_prefix='/api/supplier_uninvoiced')
 
 READ_PERMISSION = 'supplier_uninvoiced:read'
+
+#: 导出 CSV「来源类型」列的中文标签（与基视图 source_object 字面量一一对应）
+SOURCE_OBJECT_LABELS = {
+    'purchase_order_schedule': '采购订单行',
+    'receipt_line': '收货行',
+    'shipment_line': '发货行',
+    'consignment_settlement_line': '寄售结算行',
+}
 ERR_LEDGER_QUERY = 'ERR_LEDGER_QUERY'
 # 导出上限：防止全表拉取打爆内存（超出部分需缩小筛选条件）
 EXPORT_MAX_ROWS = 50000
@@ -213,7 +221,8 @@ def supplier_uninvoiced_export():
     for row in items:
         writer.writerow([
             BUCKET_LABELS.get(row.get('bucket'), row.get('bucket') or ''),
-            row.get('source_object') or '',
+            SOURCE_OBJECT_LABELS.get(row.get('source_object'),
+                                     row.get('source_object') or ''),
             row.get('source_doc_no') or '',
             row.get('source_line_id') or '',
             row.get('basis') or '',
