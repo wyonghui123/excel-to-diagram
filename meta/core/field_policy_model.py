@@ -34,9 +34,10 @@ SOURCE_FIELD_POLICIES = "field_policies"
 # [R2b 2026-11-21] `field_policies` 列表形态（统一语法 + `when` 维度）的来源标记。
 SOURCE_INLINE = "inline"
 
-# 列表形态单条策略允许的键；`when` 只接受 state / role 两个维度。
-_INLINE_KEYS = ("id", "field", "fields", "when", "effect", "allow_override")
-_INLINE_WHEN_KEYS = ("state", "role")
+# 列表形态单条策略允许的键；`when` 只接受 state / role / always 三个维度。
+# [CAP-32 2026-12-01] `rule` 为状态×字段冻结的错误码声明键（由 field_freeze 注入错误）。
+_INLINE_KEYS = ("id", "field", "fields", "when", "effect", "allow_override", "rule")
+_INLINE_WHEN_KEYS = ("state", "role", "always")
 
 # `'viewer' in user.roles` / `"admin" in user.roles`
 _ROLE_EXPR_RE = re.compile(r"""['"]([^'"]+)['"]\s+in\s+user\.roles""")
@@ -58,6 +59,9 @@ class NormalizedFieldPolicy:
     tighten: bool = True
     source: str = ""
     rule_key: str = ""
+    # [CAP-32 2026-12-01] 冻结声明的错误码与策略 id（`field_freezes` 专用）。
+    rule: str = ""
+    policy_id: str = ""
 
 
 @dataclass
@@ -217,9 +221,14 @@ def parse_inline_field_policies(
                     where, unknown_when, list(_INLINE_WHEN_KEYS), suffix))
         when_states = _text_list(when.get("state"), "when.state", where, suffix)
         when_roles = _text_list(when.get("role"), "when.role", where, suffix)
-        if not when_states and not when_roles:
+        # [CAP-32] `always: true` 表示与状态/角色无关（如行级身份字段恒冻结）。
+        when_always = bool(when.get("always", False))
+        if when_always and (when_states or when_roles):
             raise ValueError(
-                "{0} 的 when 必须至少含 state 或 role 之一{1}".format(where, suffix))
+                "{0} 的 when.always 不得与 state / role 混用{1}".format(where, suffix))
+        if not when_states and not when_roles and not when_always:
+            raise ValueError(
+                "{0} 的 when 必须至少含 state / role / always 之一{1}".format(where, suffix))
 
         missing = [fid for fid in fields if valid_fields and fid not in valid_fields]
         if missing:
@@ -242,6 +251,8 @@ def parse_inline_field_policies(
             source=SOURCE_INLINE,
             rule_key="{0}.{1}.{2}".format(
                 SOURCE_INLINE, item.get("id") or index, effect),
+            rule=str(item.get("rule") or ""),
+            policy_id=str(item.get("id") or ""),
         ))
 
     return entries

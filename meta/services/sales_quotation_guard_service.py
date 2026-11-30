@@ -21,6 +21,7 @@
 
 from datetime import date, datetime
 
+from meta.core.field_freeze import assert_unlocked, policies_for
 from meta.core.line_items import LineItems
 from meta.core.service_guard_base import DomainGuardError, ServiceGuard
 from meta.services.default_resolvers import (
@@ -46,16 +47,6 @@ STATUS_CANCELLED = 'cancelled'
 LINE_LOCKED_STATUSES = (
     STATUS_ACCEPTED, STATUS_REJECTED, STATUS_EXPIRED,
     STATUS_REVISED, STATUS_CANCELLED,
-)
-
-#: 离开 draft 后不可改的抬头字段（R-SQ-3）
-IMMUTABLE_AFTER_DRAFT = (
-    'customer_account_id',
-    'currency_id',
-    'exchange_rate',
-    'document_type_id',
-    'quote_date',
-    'valid_from',
 )
 
 #: items.item_type → 行类型 code（OQ-5：静态映射，不建确定表）
@@ -328,13 +319,14 @@ class SalesQuotationGuardService(ServiceGuard):
                     '赢单概率必须在 0-100 之间', 'order_probability',
                     'SQ_ERR_ORDER_PROBABILITY_INVALID', quote_id)
 
-        # R-SQ-3 离开 draft 后关键字段不可改
-        if old is not None and old_status and old_status != STATUS_DRAFT:
-            for field in IMMUTABLE_AFTER_DRAFT:
-                if field in data and data.get(field) != old.get(field):
-                    raise SalesQuotationGuardError(
-                        '报价已离开草稿，%s 不可修改' % field, field,
-                        'SQ_ERR_FIELD_LOCKED', quote_id)
+        # R-SQ-3 离开 draft 后关键字段不可改（声明：meta/schemas/sales_quotation.yaml › field_freezes）
+        assert_unlocked(
+            data, old,
+            policies=policies_for('sales_quotation', rule='SQ_ERR_FIELD_LOCKED'),
+            context={'state': old_status},
+            error_factory=lambda field, rule: SalesQuotationGuardError(
+                '报价已离开草稿，%s 不可修改' % field, field,
+                rule or 'SQ_ERR_FIELD_LOCKED', quote_id))
 
         today = self._today_date()
 

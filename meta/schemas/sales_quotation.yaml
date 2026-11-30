@@ -2175,3 +2175,14 @@ defaults:
   - field: gross_amount
     value: 0
     group: quotation_header
+
+# [CAP-32] R-SQ-3：离开 draft 后抬头关键字段冻结（变更感知）。
+# 声明由 field_freeze 消费；与上方 field_policies（可编辑性）语义不同。
+field_freezes:
+  - id: sales_quotation_left_draft_locked
+    fields: [customer_account_id, currency_id, exchange_rate,
+             document_type_id, quote_date, valid_from]
+    when:
+      state: [submitted, accepted, rejected, expired, revised, cancelled]
+    effect: readonly
+    rule: SQ_ERR_FIELD_LOCKED

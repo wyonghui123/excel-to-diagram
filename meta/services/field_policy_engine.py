@@ -155,6 +155,15 @@ class FieldPolicyEngine:
             return bool(set(entry.when_roles) & set(roles or ()))
         return True
 
+    # [CAP-32 2026-12-01] 公开单条命中判定：`field_freeze` 复用同一 `when` 求值，
+    # 避免出现第二套状态/角色匹配口径。
+    def matches(
+        self,
+        entry: NormalizedFieldPolicy,
+        context: Optional[PolicyContext]
+    ) -> bool:
+        return self._entry_matches(entry, context)
+
     def _resolve_effects(
         self,
         field_id: str,

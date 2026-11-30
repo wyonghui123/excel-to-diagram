@@ -1475,6 +1475,9 @@ class MetaObject:
     # [R2b 2026-11-21] `field_policies` 列表形态（统一语法 + when 维度）解析后的条目，
     # 由 yaml_loader 校验并挂载；FieldPolicyEngine 经归一器复用，不另写判定。
     inline_field_policies: List[Any] = field(default_factory=list)
+    # [CAP-32 2026-12-01] `field_freezes` 状态×字段冻结声明（变更感知），
+    # 与 `field_policies`（可编辑性，存在感知）分开：不进入 FieldPolicyEngine。
+    field_freezes: List[Any] = field(default_factory=list)
 
     # [P4-3 R3-4] 加载期声明快照：declaration_loader 的 registry 优先读取来源。
     # 不参与比较与打印，避免影响既有 dataclass 相等性 / 日志。

@@ -4059,6 +4059,20 @@ def parse_meta_object(data: Dict[str, Any], source_file: str = "") -> MetaObject
     else:
         obj.field_policies = raw_field_policies or {}
 
+    # [CAP-32 2026-12-01] `field_freezes`：状态×字段冻结声明（变更感知）。
+    # 与 `field_policies`（可编辑性 / 存在感知）语义不同，单独挂载，不进入引擎。
+    raw_field_freezes = data.get("field_freezes")
+    if raw_field_freezes is not None:
+        from meta.core.field_policy_model import parse_inline_field_policies
+
+        freeze_field_ids = {f.id for f in obj.fields}
+        if obj.aspects:
+            aspect_index = _aspect_field_ids_by_name(_resolve_schema_dir(source_file))
+            for aspect_name in obj.aspects:
+                freeze_field_ids |= aspect_index.get(str(aspect_name), set())
+        obj.field_freezes = parse_inline_field_policies(
+            raw_field_freezes, obj.id, freeze_field_ids, source_file)
+
     # [R2b 2026-11-21] 旧 `state_field_policies` 的弃用告警：开关控制，默认关闭
     # （FIELD_POLICY_LEGACY_WARN，见 meta/core/feature_flags.py），避免逐对象刷屏。
     if obj.state_field_policies:
