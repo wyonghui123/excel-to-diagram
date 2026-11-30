@@ -64,21 +64,21 @@ async def main():
         name_input = page.locator('input[placeholder*="name"], input[placeholder*="名称"], input[placeholder*="产品"]').first
         if await name_input.count() > 0:
             await name_input.fill('TEST888888')
-            print('  ✅ 填产品名称')
+            print('  [OK] 填产品名称')
         else:
             # 直接用第一个可见 input
             for i in range(min(count, 10)):
                 inp = name_inputs.nth(i)
                 if await inp.is_visible():
                     await inp.fill('TEST888888')
-                    print(f'  ✅ 填 input[{i}] = TEST888888')
+                    print(f'  [OK] 填 input[{i}] = TEST888888')
                     break
 
         # 填写 code 字段（产品编码）
         code_input = page.locator('input[placeholder*="code"], input[placeholder*="编码"], input[placeholder*="产品编码"]').first
         if await code_input.count() > 0:
             await code_input.fill('TEST888888')
-            print('  ✅ 填产品编码')
+            print('  [OK] 填产品编码')
         else:
             # 找第二个可见 input
             filled = False
@@ -88,11 +88,11 @@ async def main():
                     val = await inp.input_value()
                     if not val:  # 还没填的
                         await inp.fill('TEST888888')
-                        print(f'  ✅ 填 input[{i}] = TEST888888 (code)')
+                        print(f'  [OK] 填 input[{i}] = TEST888888 (code)')
                         filled = True
                         break
             if not filled:
-                print('  ⚠️ 未找到 code 输入框')
+                print('  [WARN] 未找到 code 输入框')
 
         # 6. 检查 inline draft 区并添加版本
         print('\n=== 添加版本 V10 ===')
@@ -102,17 +102,17 @@ async def main():
         
         if is_vis:
             await add_btn.click(force=True, timeout=5000)
-            print('  ✅ 点击添加')
+            print('  [OK] 点击添加')
             await page.wait_for_timeout(500)
 
             name_input = page.locator('[data-testid="ocs-draft-name-0"]').first
             if await name_input.count():
                 await name_input.fill('V10')
-                print('  ✅ 填 V10 name')
+                print('  [OK] 填 V10 name')
             value_input = page.locator('[data-testid="ocs-draft-value-0"]').first
             if await value_input.count():
                 await value_input.fill('10')
-                print('  ✅ 填 V10 value')
+                print('  [OK] 填 V10 value')
 
         # 7. 截图
         await page.screenshot(path=str(ROOT / 'scripts' / 'add_page_filled.png'), full_page=True)
@@ -136,7 +136,7 @@ async def main():
                 btn = save_btns.nth(i)
                 if await btn.is_visible():
                     await btn.click(force=True, timeout=5000)
-                    print(f'  ✅ 点击保存按钮[{i}]')
+                    print(f'  [OK] 点击保存按钮[{i}]')
                     break
             await page.wait_for_timeout(5000)
 

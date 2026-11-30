@@ -1,5 +1,8 @@
 # Excel转Diagram工具 - 工程框架规范
 
+> **路径变更（2026-12）**: Spec 真源已迁至 `docs/specs/`（入口 `docs/specs/INDEX.md`）。
+> 下文中 `.trae/specs/{feature}/` 为历史路径，仅作归档参考；`.trae/specs/_business_rules/` 仍被 E2E 运行时依赖。
+
 > **文档版本**: v1.0  
 > **创建日期**: 2026-04-08  
 > **最后更新**: 2026-04-08  

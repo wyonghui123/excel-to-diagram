@@ -70,7 +70,7 @@ async def main():
             except Exception:
                 pass
         if not clicked:
-            print('  ⚠ 找不到系统管理入口, 尝试直接 URL')
+            print('  [WARN] 找不到系统管理入口, 尝试直接 URL')
             await page.goto(f'{BASE}/system-management/role-permissions', wait_until='networkidle')
             await page.wait_for_timeout(2000)
             # 再试
@@ -141,7 +141,7 @@ async def main():
             except Exception as e:
                 print(f'  click TEST60 fail: {e}')
         else:
-            print('  ⚠ 找不到 TEST60')
+            print('  [WARN] 找不到 TEST60')
 
         await shot(page, '03b_test60')
         print(f'  url: {page.url}')
@@ -206,13 +206,13 @@ async def main():
                 # 验证 z-index: 通知应该浮在 .drawer-panel 之上
                 # draw 一般是 z-index 1400, 我们通知应该是 1700
                 if visible and '权限保存成功' in text:
-                    print(f'  ✅ 通知可见, z-index 修复有效')
+                    print(f'  [OK] 通知可见, z-index 修复有效')
                 elif visible:
-                    print(f'  ⚠ 通知可见但文本不匹配')
+                    print(f'  [WARN] 通知可见但文本不匹配')
                 else:
-                    print(f'  ❌ 通知不可见, 仍被遮挡')
+                    print(f'  [FAIL] 通知不可见, 仍被遮挡')
             else:
-                print('  ❌ DOM 找不到 .notification 元素')
+                print('  [FAIL] DOM 找不到 .notification 元素')
                 # 查一下容器
                 cont = await page.query_selector('.notification-container')
                 if cont:
@@ -221,7 +221,7 @@ async def main():
                 else:
                     print('  也没有 .notification-container')
         else:
-            print('  ❌ 找不到"保存全部权限"按钮')
+            print('  [FAIL] 找不到"保存全部权限"按钮')
 
         # === 7. 找 version:read 的 cap-item, 取消勾选 ===
         print()

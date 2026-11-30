@@ -21,8 +21,11 @@ globs: "docs/**"
 
 ## 文档对应关系
 
+> 2026-12 起 Spec 真源在 `docs/specs/`（入口 `docs/specs/INDEX.md`）；
+> `.trae/specs/` 仅保留历史归档与 E2E 依赖的 `_business_rules/`，不再新增。
+
 ```
-.trae/specs/{feature}       ->      docs/
+docs/specs/{feature}.md     ->      docs/
 |-- spec.md                  ->      需求文档.md (功能需求章节)
 |-- design.md                ->      架构设计文档.md (相关模块章节)
 \-- checklist.md             ->      需求文档.md (功能状态/验收标准)

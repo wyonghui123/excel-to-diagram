@@ -37,10 +37,12 @@ def _clean_status(raw: str) -> str:
 
 
 def read_meta(path: Path):
-    """返回 (标题, 状态, mtime 日期字符串)。读取失败时退化为文件名。"""
+    """返回 (标题, 状态, mtime 日期字符串, 行数)。读取失败时退化为文件名。"""
     title, status = path.stem, ""
+    lines = 0
     try:
         text = path.read_text(encoding="utf-8", errors="ignore")
+        lines = len(text.splitlines())
         head = text[:HEAD_SCAN_CHARS]
         matched = TITLE_RE.search(head)
         if matched:
@@ -54,19 +56,19 @@ def read_meta(path: Path):
     title = title.replace("[", "(").replace("]", ")")
     date = path.stat().st_mtime
     from datetime import datetime
-    return title, status, datetime.fromtimestamp(date).strftime("%Y-%m-%d")
+    return title, status, datetime.fromtimestamp(date).strftime("%Y-%m-%d"), lines
 
 
 def collect_entries():
-    """按分组收集条目: {分组名: [(日期, 标题, 状态, 相对路径)]}"""
+    """按分组收集条目: {分组名: [(日期, 标题, 状态, 相对路径, 行数)]}"""
     groups = {}
     for path in sorted(SPECS_DIR.rglob("*.md")):
         if path.name == "INDEX.md":
             continue
         rel = path.relative_to(SPECS_DIR)
         group = rel.parts[0] if len(rel.parts) > 1 else "（根目录）"
-        title, status, date = read_meta(path)
-        groups.setdefault(group, []).append((date, title, status, rel.as_posix()))
+        title, status, date, lines = read_meta(path)
+        groups.setdefault(group, []).append((date, title, status, rel.as_posix(), lines))
     for items in groups.values():
         items.sort(key=lambda x: (x[0], x[3]), reverse=True)
     return groups
@@ -80,7 +82,7 @@ def build_index() -> str:
         "# docs/specs 索引",
         "",
         "> **由 `scripts/gen_specs_index.py` 生成，请勿手工编辑。**",
-        f"> 共 {total} 篇 / {len(groups)} 个分组；日期取自文件 mtime，状态取自正文「状态：」行。",
+        f"> 共 {total} 篇 / {len(groups)} 个分组；日期取自文件 mtime，行数取自当前文件，状态取自正文「状态：」行。",
         "> 校验：`python scripts/gen_specs_index.py --check`（不一致时重新生成即可）。",
         "",
     ]
@@ -90,9 +92,9 @@ def build_index() -> str:
             continue
         lines.append(f"## {group} ({len(items)})")
         lines.append("")
-        for date, title, status, rel in items:
+        for date, title, status, rel, n_lines in items:
             suffix = f" — {status}" if status else ""
-            lines.append(f"- [{title}]({rel}){suffix} · {date}")
+            lines.append(f"- [{title}]({rel}){suffix} · {n_lines} 行 · {date}")
         lines.append("")
     return "\n".join(lines).rstrip() + "\n"
 

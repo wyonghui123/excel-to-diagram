@@ -1030,7 +1030,18 @@ def _preflight_schema_drift() -> None:
         if lag > 60:
             print(f'[SCHEMA-DRIFT] {newest.name} 比 generated_schema.sql 新 '
                   f'{int(lag / 60)} 分钟')
-            print('  若测试报 no such column, 先确认是否为其他会话未提交的 schema 改动')
+            dirty = ''
+            try:
+                dirty = subprocess.run(
+                    ['git', 'status', '--porcelain', '--', newest.name],
+                    capture_output=True, text=True, cwd=str(schema_dir), timeout=5,
+                ).stdout.strip()
+            except Exception:
+                pass
+            if dirty:
+                print('  [归属] 该 schema 文件当前未提交：若本会话没改它, 属于其他会话的在途改动, 与本轮回归无关')
+            else:
+                print('  若测试报 no such column, 先确认是否为其他会话未提交的 schema 改动')
     except OSError:
         pass
 

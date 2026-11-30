@@ -137,11 +137,11 @@ description: "上下文窗口管理优化：Token 节省、规则精简策略"
    - 不加载其他角色的Context
 
 3. **确认任务相关的 spec 文件**
-   - 位置：`.trae/specs/{feature}/spec.md`
+   - 位置：`docs/specs/`（先用 `docs/specs/INDEX.md` 定位，再只读目标篇；索引含行数，可据此决定是否需要整读）
    - 只加载当前功能的 spec
 
 4. **完成后更新 checklist**
-   - 位置：`.trae/specs/{feature}/checklist.md`
+   - 位置：目标 spec 的验收/Checklist 章节；`.trae/specs/{feature}/checklist.md` 仅为历史归档，新任务不再写入
 
 5. **跨角色协作时切换角色**
    - 明确声明角色切换（如"切换到QA/Reviewer角色"）
@@ -224,7 +224,7 @@ description: "上下文窗口管理优化：Token 节省、规则精简策略"
 
 | 完成的任务类型 | 需要更新的文档 |
 |--------------|---------------|
-| 新增功能 | `.trae/specs/{feature}/checklist.md` |
+| 新增功能 | `docs/specs/` 下对应 spec 的验收章节（见 `docs/specs/INDEX.md`） |
 | 修复 Bug | `docs/lessons-learned/` (记录解决方案) |
 | 重要技术决策 | `.trae/context/decisions/` (新增 ADR) |
 | 修改关键约束 | `.trae/context/README.md` |
@@ -297,10 +297,10 @@ description: "上下文窗口管理优化：Token 节省、规则精简策略"
 ```
 [OK] 正确流程：
 1. 读取 .trae/context/README.md → 项目概览
-2. 读取 .trae/specs/new-feature/spec.md → 功能需求
+2. 按 docs/specs/INDEX.md 定位并读取目标 spec → 功能需求
 3. 读取 .trae/rules/engineering-guidelines.md → 编码规范
 4. 实现功能
-5. 更新 .trae/specs/new-feature/checklist.md
+5. 更新目标 spec 的验收章节（docs/specs/）
 ```
 
 ---
