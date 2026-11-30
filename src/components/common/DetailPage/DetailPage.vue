@@ -1260,7 +1260,7 @@ const computedSections = computed(() => {
       .forEach(f => {
         sections.push({
           key: f.id || 'activity',
-          label: f.label || '留言与活动',
+          label: f.label || f.title || '留言与活动',
           icon: f.icon || 'history',
           type: 'association',
           association: 'activity_timeline',

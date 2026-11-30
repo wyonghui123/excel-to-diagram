@@ -30,7 +30,18 @@ def _stub_meta(sources=None):
     return SimpleNamespace(
         id='sales_order',
         ui_view_config=SimpleNamespace(
-            detail=SimpleNamespace(tabs=tabs), list=SimpleNamespace(markers={})))
+            detail=SimpleNamespace(tabs=tabs, facets=[]),
+            list=SimpleNamespace(markers={})))
+
+
+def _stub_meta_facets(sources):
+    """销售订单形态：无 tabs，只在 facets 声明 activity_timeline。"""
+    return SimpleNamespace(
+        id='sales_order',
+        ui_view_config=SimpleNamespace(
+            detail=SimpleNamespace(tabs=[], facets=[SimpleNamespace(
+                type='activity_timeline', props={'sources': sources})]),
+            list=SimpleNamespace(markers={})))
 
 
 @pytest.fixture()
@@ -126,3 +137,15 @@ def test_undeclared_activity_log_source_unchanged(ds):
     fallback = list_activities(ds, _stub_meta(), {'id': 7})
     assert fallback['total'] == 2
     assert all(item['source'] != 'log' for item in fallback['items'])
+
+
+def test_facets_declaration_enables_activity_log(ds):
+    """销售订单无 tabs，仅 facets 声明 sources 也要合并人工留言/活动。"""
+    _seed_three_sources(ds)
+
+    result = list_activities(
+        ds, _stub_meta_facets(['audit_logs', 'task_events', 'activity_log']),
+        {'id': 7})
+
+    assert result['total'] == 5
+    assert any(item['source'] == 'log' for item in result['items'])

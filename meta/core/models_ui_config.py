@@ -114,6 +114,10 @@ class UIDetailFacet:
     key: Optional[str] = None
     columns: int = 2
     col_span_map: Dict[str, int] = field(default_factory=dict)
+    # [CAP-27 2026-11-30] 分区级配置（原样透传），与 UIDetailTab.props 对齐：
+    #   activity_timeline 等通用分区靠它声明 sources / allow_note 等参数；
+    #   此前 facets 无该字段 ⇒ YAML 声明被 loader 静默丢弃，前端与后端都读不到。
+    props: Dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass

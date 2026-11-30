@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """[K10e 2026-11-20] 通用活动时间线读模型（activity_timeline）。
 
-对象 YAML 在 ``detail.tabs`` 声明::
+对象 YAML 在 ``detail.tabs`` 或 ``detail.facets`` 声明::
 
     - id: history
       type: activity_timeline
@@ -21,10 +21,13 @@ DEFAULT_SOURCES = ('audit_logs', 'task_events')
 
 
 def find_timeline_config(meta_obj) -> Optional[Dict[str, Any]]:
+    """在 tabs（优先）与 facets 中查找 activity_timeline 声明。"""
     detail = getattr(getattr(meta_obj, 'ui_view_config', None), 'detail', None)
-    for tab in getattr(detail, 'tabs', None) or []:
-        if str(getattr(tab, 'type', '') or '') == 'activity_timeline':
-            cfg = dict(getattr(tab, 'props', None) or {})
+    blocks = list(getattr(detail, 'tabs', None) or [])
+    blocks.extend(getattr(detail, 'facets', None) or [])
+    for item in blocks:
+        if str(getattr(item, 'type', '') or '') == 'activity_timeline':
+            cfg = dict(getattr(item, 'props', None) or {})
             cfg.setdefault('sources', list(DEFAULT_SOURCES))
             return cfg
     return None
