@@ -1015,6 +1015,11 @@ class ToleranceResolver:
 
 迁移：收货超收 → VI 三单匹配 `_allowed_bounds` → PO 计划超量。验收：三处同参数同 base 得同 `Bounds`；`test_tolerance.py`（新）；`RC_OVER_RECEIPT` / 匹配差异错误码不变。
 
+实施注记（U-G1c，`c1d2bf3e`）：`definition()` 读 `tolerance_basis/tolerance_direction` 时对缺表 / 旧库 fail-soft 返回空；
+`ratio()` 契约即百分数（`5 → 0.05`），仅当显式声明 `absolute` 时告警并返回 0（不放宽）。
+非零容差但无基准声明 → `ToleranceError`（不静默回落 percent）；容差为 0 时无需基准，直接 `base±0`，
+因此缺参数场景与 PO 计划超量（无容差参数，`code=None` + `overrides=0`）均不改变原校验语义。
+
 ### 18.5 CAP-31 过账段编排 + 在途双段
 
 现状（三段样板 + 三套在途）：
@@ -1306,6 +1311,7 @@ def transform(src: dict, mapping: dict, *, defaults=None, overrides=None,
 |---|---|---|---|---|
 | 2026-11-30 | U-G1a CAP-28 内核 + CI | `def727b3` | test_qty_counter 6 passed；CI 主套 87 / debit_memo 11 / reversal_platform 8 全绿 | `increment` 增 `extra`（billed_amount 同语句回写）；错误码与消息逐字保持 |
 | 2026-11-30 | U-G1b 收货/调拨接入 | `e88ed8c4` | test_qty_counter 7 passed；receipt 35 / transfer 28 / CI 87 / debit_memo 11 / reversal_platform 8 全绿 | 内核补 `set_values`/`where`/`where_params`/`limit_nullable`，并修正 NULL 上限下占位符绑定顺序；调拨原已带容差（spec 原记「无容差」有误）；credit 双口径为同方法覆盖，删死代码，无口径变更 |
+| 2026-11-30 | U-G1c 容差内核 | `c1d2bf3e` | test_tolerance 10 passed；receipt 35 / VI 34 / VI gaps 全绿 / PO guard 全绿 | PO 计划超量无容差参数，以 `code=None` + `overrides=0` 接入求值器，校验语义不变；`_param_def/_param_basis/_param_direction` 因迁移后无引用一并删除 |
 
 ---
 
@@ -1386,15 +1392,17 @@ DoD：三服务原用例全绿；`INVOICE_QTY_EXCEEDED` / `RC_OVER_RECEIPT` 不�
 
 1. 新增 `meta/core/tolerance.py`：`Bounds`、`ToleranceResolver.ratio/bounds`
 2. `core/receipt_tolerance.py::resolve_receipt_tolerance_ratio` 改为薄封装转调（保留函数名，避免 6 处调用点同时改）
-3. `vendor_invoice_match_service.py::_param_basis/_allowed_bounds` 改调 `ToleranceResolver`
-4. `purchase_order_guard_service.py::_validate_schedule_qty_cap` 改调 `bounds`
-5. 新增 `test_tolerance.py`：percent/absolute、upper/lower/both、供应商覆盖、缺参数默认 0
+3. `vendor_invoice_match_service.py::_allowed_bounds` 改调 `ToleranceResolver`（供应商覆盖解析为 `overrides` 传入）；`_param_basis/_param_direction` 及随之失效的 `_param_def` 删除
+4. `purchase_order_guard_service.py::_validate_schedule_qty_cap` 改调 `bounds`（无容差参数：`code=None` + `overrides=0`）
+5. 新增 `test_tolerance.py`：percent/absolute、upper/lower/both、维度取值、供应商覆盖（overrides）、缺参数默认 0、无基准报错
+
+实施结果（`c1d2bf3e`）：`test_tolerance` 10 passed；receipt 35、VI 34、VI gaps、PO guard 全绿。
 
 DoD：`test_tolerance.py` 全绿；收货/VI/PO 三个原用例全绿；同一 code+base 在三处得同 `Bounds`。
 
-验证：`--file "meta/tests/core/test_tolerance.py"`、`--file "meta/tests/service/test_vendor_invoice_match_service.py"`、`--file "meta/tests/service/test_purchase_order_guard_service.py"`。
+验证：`--file "meta/tests/core/test_tolerance.py"`、`--file "meta/tests/services/test_vendor_invoice_match.py"`、`--file "meta/tests/service/test_purchase_order_guard.py"`。
 
-回滚：revert 本单元 5 文件（receipt_tolerance 保留旧实现期间可双跑对账）。
+回滚：revert 本单元 5 文件。
 
 ### 20.4 U-G2a CAP-29 采购履约迁移
 
