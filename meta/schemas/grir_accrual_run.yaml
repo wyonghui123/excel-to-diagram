@@ -1,0 +1,439 @@
+# GR/IR 期间暂估批次（GRIR Accrual Run）
+# 依据: docs/specs/spec-supplier-uninvoiced-ledger-2026-11-29.md §11.6 / §13.8
+#
+# 定位: 按「期间 + 组织 + 币种」冻结「已收货未开票」快照，期末计提、次期红冲。
+#   ① 取数唯一来源 v_supplier_uninvoiced_line（accrual_eligible=1 且 posting_date <= as_of）；
+#   ② qty/price/amount 三列均为快照，服务不再二次乘法（F13）；
+#   ③ 分录不落表（平台无总账表，V-8），仅随 post 返回供对接；
+#   ④ 红冲走 ReversalOrchestrator：原批次 → reversed，新建次期批次（行额取负）。
+
+id: grir_accrual_run
+name: GR/IR 期间暂估批次
+table_name: grir_accrual_runs
+description: GR/IR 期间暂估批次（收货未开票；期末计提 / 次期红冲）
+display_name_field: run_no
+aspects: [audit_aspect]
+
+semantics:
+  meaning: GR/IR 期间暂估批次
+  category: business_object
+  business_key: [period_code, org_id, currency_code]
+  aliases:
+    - GR/IR
+    - 期间暂估
+    - Goods Received Not Invoiced
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude:
+      - id
+      - created_at
+      - updated_at
+  delete:
+    enabled: true
+    fields: business_only
+    exclude:
+      - id
+      - created_at
+      - updated_at
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: run_no
+    name: 批次号
+    type: string
+    db_column: run_no
+    required: true
+    max_length: 64
+    description: 批次号（GRIR-期间-组织-币种，服务侧生成）
+    semantics:
+      meaning: 暂估批次业务编号
+      data_category: code
+      searchable: true
+    ui:
+      widget: input
+      readonly: true
+
+  - id: period_code
+    name: 期间
+    type: string
+    db_column: period_code
+    required: true
+    max_length: 7
+    description: 会计期间（YYYY-MM）
+    semantics:
+      meaning: 暂估所属会计期间
+      filterable: true
+      filter_type: text
+      filter_label: 期间
+    ui:
+      widget: input
+
+  - id: org_id
+    name: 库存组织
+    type: integer
+    db_column: org_id
+    required: true
+    description: 库存组织（暂估范围）
+    semantics:
+      meaning: 暂估组织
+      display:
+        type: association
+        target_type: org
+        display_field: name
+      filterable: true
+      filter_type: relation
+      filter_label: 库存组织
+      filter_scope: local
+    ui:
+      widget: select
+      relation: org
+      multiple: false
+
+  - id: currency_code
+    name: 币种
+    type: string
+    db_column: currency_code
+    required: true
+    max_length: 8
+    description: 单据币种（沿用视图币种，取不到按 CNY）
+    semantics:
+      meaning: 暂估币种
+      filterable: true
+      filter_type: text
+      filter_label: 币种
+    ui:
+      widget: input
+
+  - id: as_of
+    name: 截止日
+    type: date
+    db_column: as_of
+    required: true
+    description: 快照截止日（默认期末；仅取 posting_date <= as_of 的收货事实）
+    semantics:
+      meaning: 计提截止日
+    ui:
+      widget: date
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    max_length: 16
+    description: 批次状态（draft / posted / reversed）
+    semantics:
+      meaning: 批次状态
+      filterable: true
+      filter_type: select
+      filter_label: 状态
+    ui:
+      widget: select
+      readonly: true
+
+  - id: posted_at
+    name: 过账时间
+    type: datetime
+    db_column: posted_at
+    nullable: true
+    description: 过账时间（post 动作写入）
+    semantics:
+      meaning: 暂估过账时间
+    ui:
+      widget: datetime
+      readonly: true
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+    ui:
+      widget: datetime
+      hidden_in_form: true
+      readonly: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+    ui:
+      widget: datetime
+      hidden_in_form: true
+      readonly: true
+
+  - id: created_by
+    name: 创建人
+    type: string
+    db_column: created_by
+    nullable: true
+    max_length: 64
+    description: 创建人
+    semantics:
+      meaning: 创建人
+      audit_field: true
+    ui:
+      widget: input
+      hidden_in_form: true
+      readonly: true
+
+  - id: updated_by
+    name: 更新人
+    type: string
+    db_column: updated_by
+    nullable: true
+    max_length: 64
+    description: 更新人
+    semantics:
+      meaning: 更新人
+      audit_field: true
+    ui:
+      widget: input
+      hidden_in_form: true
+      readonly: true
+
+# 单据画像：状态字段 / 业务日期 / 行对象（run_no 由服务生成，不参与通用取号）
+document:
+  business_date_field: as_of
+  state_field: status
+  posting_state: posted
+  line_object: grir_accrual_line
+  line_parent_field: run_id
+  line_sequence_field: line_no
+
+# 状态目录（S7 校验：posting_state 必须落在声明集合内）
+states:
+  - code: draft
+    label: 草稿
+    category: initial
+    seq: 1
+  - code: posted
+    label: 已过账
+    seq: 2
+  - code: reversed
+    label: 已红冲
+    category: terminal
+    seq: 3
+
+# 动作级迁移单一真源
+transitions:
+  - action: post
+    from: [draft]
+    to: posted
+    permission: "grir_accrual:post"
+  - action: reverse
+    from: [posted]
+    to: reversed
+    permission: "grir_accrual:reverse"
+
+rules:
+  - id: post_grir_accrual_run
+    name: 过账暂估批次
+    type: state_transition
+    action_ref: grir_accrual_run:post
+    state_field: status
+    from_states: [draft]
+    to_state: posted
+    triggers: [before_update]
+    ui_hints:
+      label: 过账
+      icon: check
+      confirm_message: "过账后分录随动作返回且不可再修改，确定过账？"
+
+  - id: reverse_grir_accrual_run
+    name: 红冲暂估批次
+    type: state_transition
+    action_ref: grir_accrual_run:reverse
+    state_field: status
+    from_states: [posted]
+    to_state: reversed
+    triggers: [before_update]
+    ui_hints:
+      label: 红冲
+      icon: close
+      confirm_message: "红冲将生成次期负数批次并作废本批次，确定继续？"
+
+indexes:
+  - fields: [run_no]
+    unique: true
+    name: uidx_grir_accrual_run_no
+  - fields: [period_code, org_id, currency_code]
+    unique: true
+    name: uidx_grir_accrual_run_period
+  - fields: [status]
+    name: idx_grir_accrual_run_status
+
+relations:
+  - id: grir_accrual_run_to_org
+    name: 库存组织
+    type: reference
+    target: org
+    source_field: org_id
+    target_field: id
+    cardinality: N:1
+    description: 暂估组织引用
+
+ui_view_config:
+  skip_auto_menu: true
+  showChangeHistory: true
+  list:
+    detail_mode: drawer
+    title: GR/IR 期间暂估
+    description: 收货未开票的期间快照；期末计提、次期红冲
+    columns:
+      - field: run_no
+        width: 200
+        sortable: true
+      - field: period_code
+        width: 100
+        sortable: true
+      - field: org_id
+        width: 140
+      - field: currency_code
+        width: 90
+      - field: as_of
+        width: 120
+        format: date
+      - field: status
+        width: 100
+        filterable: true
+        filter_type: select
+      - field: posted_at
+        width: 160
+        format: datetime
+    searchFields:
+      - run_no
+      - period_code
+    defaultSort:
+      field: period_code
+      order: desc
+
+  form:
+    title: GR/IR 期间暂估批次
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [run_no, period_code]
+          - fields: [org_id, currency_code]
+          - fields: [as_of, status]
+      - title: 过账
+        columns:
+          - fields: [posted_at]
+
+# ==================== 单据副作用声明 ====================
+# 正向：暫估借贷两条原语（分录不落表，随 post 返回）；
+# 反向：原批次 → reversed，创建器建「次期负数批次」。
+doc_effect:
+  posting:
+    event_key: "grir_accrual:{id}:post"
+    primitives:
+      - name: ap_accrual
+      - name: ap_accrual_debit
+  reversal:
+    from_states: [posted]
+    to_state: reversed
+    idempotent_states: [reversed]
+    order: declared
+    create_document:
+      primitive: grir_accrual_reversal_run
+    write_audit_fields:
+      updated_at: "{now}"
+
+# ==================== 动作运行期声明 ====================
+action_runtime:
+  - action_ref: grir_accrual_run.generate
+    handler: meta.services.grir_accrual_actions:generate_handler
+    description: "按期间 + 组织 + 币种生成暂估草稿（同期间唯一）"
+    permission: grir_accrual:generate
+    governance: audit_scope
+    org_scope:
+      param_field: org_id
+    idempotent: true
+    input_schema:
+      type: object
+      required:
+        - period_code
+        - org_id
+      properties:
+        period_code: {type: string}
+        org_id: {type: integer}
+        currency_code: {type: string}
+        as_of: {type: string}
+    output_schema: &grir_output
+      type: object
+      properties:
+        id: {type: integer}
+        run_no: {type: string}
+        period_code: {type: string}
+        org_id: {type: integer}
+        currency_code: {type: string}
+        status: {type: string}
+        as_of: {type: string}
+        line_count: {type: integer}
+        total_amount: {type: number}
+        skipped_price_missing: {type: integer}
+
+  - action_ref: grir_accrual_run.post
+    handler: meta.services.grir_accrual_actions:post_handler
+    description: "过账暂估批次（draft → posted；校验分录合计 = 快照合计）"
+    permission: grir_accrual:post
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      properties:
+        run_id: {type: integer}
+        id: {type: integer}
+    output_schema:
+      type: object
+      properties:
+        id: {type: integer}
+        run_no: {type: string}
+        status: {type: string}
+        posted_at: {type: string}
+        entry_count: {type: integer}
+        entries: {type: array, items: {type: object}}
+
+  - action_ref: grir_accrual_run.reverse
+    handler: meta.services.grir_accrual_actions:reverse_handler
+    description: "红冲暂估批次（posted → reversed；创建次期负数批次）"
+    permission: grir_accrual:reverse
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      properties:
+        run_id: {type: integer}
+        id: {type: integer}
+        reason: {type: string}
+    output_schema: *grir_output

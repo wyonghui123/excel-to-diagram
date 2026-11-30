@@ -92,6 +92,25 @@ def test_ap_accrual_maps_amount_and_partner():
     assert entry['accrual_date'] == '2026-11-21'
 
 
+def test_ap_accrual_debit_takes_abs_and_skips_zero():
+    """GR/IR 借方原语：取绝对值（红冲负额也表示借方），0 跳过。"""
+    ctx = _receipt_ctx(
+        [{'item_id': 101, 'uom_id': 1, 'qty': 3, 'amount': 300.0,
+          'supplier_id': 66, 'source_line_id': 11},
+         {'item_id': 102, 'uom_id': 1, 'qty': -2, 'amount': -20.0,
+          'supplier_id': 66, 'source_line_id': 12},
+         {'item_id': 103, 'amount': 0}],
+        {'transaction_date': '2026-11-30', 'currency': 'CNY'})
+    entries = build_entries({'primitives': [{'name': 'ap_accrual_debit'}]}, ctx)
+
+    assert len(entries) == 2
+    assert all(entry['direction'] == 'debit' for entry in entries)
+    assert all(entry['transaction_type'] == 'AP_ACCRUAL' for entry in entries)
+    assert [entry['amount'] for entry in entries] == [300.0, 20.0]
+    assert entries[1]['partner_id'] == 66
+    assert entries[0]['accrual_date'] == '2026-11-30'
+
+
 def test_build_entries_preserves_declared_order():
     """声明顺序 = 调用顺序 = entry 顺序（库存在前、应付在后）。"""
     ctx = _receipt_ctx(

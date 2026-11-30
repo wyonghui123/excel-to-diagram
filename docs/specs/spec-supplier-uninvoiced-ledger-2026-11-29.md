@@ -1,12 +1,13 @@
 # 待开票台账（Supplier Uninvoiced Ledger）实施方案 v2 — 单一事实审视版
 
 - 日期：2026-11-29
-- 状态：M0、M1、M2、M2.5、M3、M4 已实现（M0 `f8c639fd` / M1 见 §7.3 / M2 见 §7.4 / M2.5 见 §7.5 / M3 见 §7.6 / M4 见 §7.7，2026-11-30）；M5 待做
+- 状态：M0、M1、M2、M2.5、M3、M4 已实现（M0 `f8c639fd` / M1 见 §7.3 / M2 见 §7.4 / M2.5 见 §7.5 / M3 见 §7.6 / M4 见 §7.7，2026-11-30）；M5 已细化待实现（§13.8）
 - 变更（v2 → v2.1，2026-11-29）：新增 §12 头部产品对标与细化（P0 = M2.5 / P1 并入 M3 / P2 不排期），补 F14–F15 单一事实、验收 6–7、`OQ-9`/`OQ-10` 及建议默认值；不改任何已实现契约
 - 变更（v2.1 → v2.2，2026-11-29）：新增 §13 单一事实审视（修正 4 处重复 owner）、§14 元数据模型驱动审视（`as_of`/分桶/`dicts` 对齐 `inventory_aging` 先例，M3 先声明后迁移）；M2.5 定为零迁移
 - 变更（v2.2 → v2.3，2026-11-30）：PM 采纳 §12.4 全部建议默认值，`OQ-6` / `OQ-9` / `OQ-10` / `OQ-11` 关闭；M3 启动，按 §13.4 落地（2 处迁移，不新增容差 owner / 不建队列表 / 不新增状态）
 - 变更（v2.3 → v2.4，2026-11-30）：M4 口径细化（§13.7）——`V-2` B5 确定不纳入、`V-7` 不计提、`V-10` B3 改发货日、B3 开票动作打通；新增 `V-11`（B3 基数仍是计划量）；不改已实现契约
 - 变更（v2.4 → v2.5，2026-11-30）：M4 实施完成（§7.7）——视图迁移落地为 `v412`（v409 被占用顺延）、`SOURCE_SPECS` / `line_source_policy.invoice` 增 `shipment_line`、前端开票白名单放开；测试 16 passed + 回归 41 passed
+- 变更（v2.5 → v2.6，2026-11-30）：M5 口径确定（§13.8）——`V-8` 科目留空不建映射表、`V-9` 沿用视图币种/汇率兜底；新增 `grir_accrual_run/_line` 两表、`ap_accrual_debit` 原语、次期红冲创建器
 - 变更（v1 → v2）：
   1. 匹配模式下沉：新增 `vendor_accounts.invoice_match_mode`（供应商级默认），解析链收敛到唯一入口。
   2. 台账改「三桶」：暂估只认收货事实，订单口径只做催票提醒。
@@ -404,6 +405,21 @@ owner = `SupplierUninvoicedService.detect_mode_drift()`（唯一）。
 | 门禁 | `declaration_gate` exit 0（0 错误 / 0 未登记消费者）；`schema_lint` LINT-1–7 全绿；`sync_schema --generate` 仅时间戳；`migration_registry --check` 仅其他会话对象未登记，`vendor_*` 无 FAIL |
 | 边界确认（§13.7） | B5 委外仍不纳入（`anchor_unsupported`）；B3 `accrual_eligible=0` 不变，不进 `accrual_open_amount`；B3 基数仍为 `shipment_lines.qty = planned_qty`（`V-11`，不新增 `shipped_qty`）；`promised_date` 保持 NULL，不引入第二套日期规则；不新增状态 / 动作 id / 权限码 / 容差 owner |
 
+### 7.8 实施记录（M5，2026-11-30，按 §13.8）
+
+| 项 | 结果 |
+|---|---|
+| 迁移 | `meta/migrations/v413__grir_accrual_run.py`：`grir_accrual_runs`（`tenant_id`）+ `grir_accrual_lines`（子表，无 `tenant_id`）；`UNIQUE(period_code, org_id, currency_code)` 建唯一索引 `uidx_grir_accrual_run_period`（表级约束不便于 `rollback` 幂等，统一用索引）；4 个普通索引；权限 `grir_accrual:read|generate|post|reverse` 授 admin；菜单 `grir-accrual`（`object_list`，父 `procurement`，`sort_order=91`）；`rollback` 物理删两表（先 lines）+ 菜单 `is_active=0` + 清 `menu_permissions` / 授权行；两表已登记进 `tenant_tables_generated.py`，菜单已登记进 `init_menu_permissions.py` 的 `MIGRATION_OWNED_MENUS` |
+| YAML | `grir_accrual_run.yaml`：`document`（`business_date_field=as_of`、`state_field=status`、`posting_state=posted`、`line_object=grir_accrual_line`）+ `states` + `transitions`（post / reverse）+ `doc_effect.posting.primitives [ap_accrual, ap_accrual_debit]` + `doc_effect.reversal`（`from_states [posted]`、`to_state reversed`、`idempotent_states [reversed]`、`create_document.primitive grir_accrual_reversal_run`）+ `action_runtime` 三 handler；`grir_accrual_line.yaml` 为子表字段声明（`ui_view_config skip_auto_menu`）。系统写入字段（`run_no` / `status` / `posted_at` / 快照列 / `created_*`）用 `ui.readonly: true` 而非 `editable: false`：LINT-1 要求只读字段走 `readonly_always` 或 `import_visible=false + ui.readonly=true`，且 `readonly_always` 会让 `MetaRepository` 更新跳过该列（状态 / `posted_at` 会被丢弃），故取 `ui.readonly` 三件套的轻量分支 |
+| 原语 / 红冲 | `posting_primitives.py` 新增 `ap_accrual_debit`（`direction='debit'`、取 `abs`、0 跳过、`transaction_type='AP_ACCRUAL'`）；`reversal_primitives.py` 新增 `DOC_CREATORS['grir_accrual_reversal_run']` → `GrirAccrualService(ds).create_reversal_run(doc_id, reason=...)`（懒导入，避免循环依赖） |
+| 服务口径 | `generate`：视图取 `accrual_eligible=1 AND posting_date IS NOT NULL AND posting_date <= as_of` + `tenant_id=org_id` + `COALESCE(currency_code,'CNY')`；`as_of` 缺省期末；同期间唯一预检 `GRIR_RUN_EXISTS`；`valuation_price IS NULL` 跳过并计数 `skipped_price_missing`（V-9）；负余量照收（R-GRIR-01）；事务内 `MetaRepository` 写头行 + 行快照。`post`：`build_entries` 生成两条原语分录，**平衡口径 = 贷方 Σ正额、借方 Σ正额 + Σ|负额|**（`ap_accrual` 跳过非正、`ap_accrual_debit` 取绝对值）；不平衡 `GRIR_POSTING_IMBALANCE`；分录不落表（V-8）；`apply_state` 写 `posted_at`；已过账重复调用返回 `replay=True`。`reverse`：`reversal_orchestrator.execute` 建次期负数批次（`period_code`=下月、`as_of`=次期首日、建头即 `posted`、行 `amount=-原值`、`posting_date`=次期首日、`reversed_by_line_id`=原行 id），原批次置 `reversed`；已红冲重复调用幂等 `replay=True`；次期已有批次 `GRIR_REVERSAL_PERIOD_EXISTS`。`reconciliation` 只 `SUM(open_amount)` 聚合视图，不复算余量 |
+| 错误翻译 | 编排器把创建器异常包裹为 `ReversalError(code='REVERSAL_FAILED', rule=<业务规则码>)`；`reverse` 捕获后经 `reversal_orchestrator.to_domain_error(...)` 还原为 `GrirAccrualError`（`rule` 保留 `GRIR_REVERSAL_PERIOD_EXISTS` 等创建器业务码，`failed_rule` 兜底 `GRIR_REVERSE_FAILED`），与 `cancel_reverse_mixin` 惯例一致 |
+| 分页口径 | `list_runs` 的 `LIMIT/OFFSET` 用整形字面量而非占位符：`apply_tenant_scope` 把 `tenant_id` 参数追加到 `params` **末尾**，若分页仍用 `?` 会导致参数与占位符错位（租户值被当作 LIMIT、OFFSET 变 1），实测命中「COUNT 有值但 rows 为空」 |
+| API / 注册 | `meta/api/grir_accrual_api.py`：`GET /api/v2/grir-accrual/runs`、`/runs/<id>`（含 lines）、`/reconciliation`，均 `@require_permission('grir_accrual:read')`；`app_builder.py` 与 `server.py` 双注册 |
+| 新增测试 | 36 passed：`meta/tests/migrations/test_grir_accrual_run_v413.py` 4（建表 + 唯一索引 `IntegrityError`、权限/菜单/授权 + 幂等、无父菜单挂顶层、rollback 副作用与 `verify=False`）+ `meta/tests/service/test_grir_accrual_service.py` 16（generate 快照 / 缺价跳过 / 负余量 / 重复期间 / 无有效行 / 入参校验；post 平衡与 `replay` / 负额仅借方 / 不平衡 / 缺失批次；reverse 次期负数批次 / 幂等 / 草稿与缺失拒绝 / 次期已存在批次；reconciliation 与视图一致；list_runs 过滤）+ `test_posting_primitives.py` 补 `ap_accrual_debit` 用例 |
+| 门禁 | `schema_lint` LINT-1–7 全绿；`sync_schema --check --against snapshot` exit 0；`gen_tenant_tables.py --check` exit 0；`declaration_gate` exit 0；`migration_registry --register --object grir_accrual_run` 已登记，`--check` 仅余其他会话对象（`container_type` / `inventory_*` / `wave` 等 11 条）未登记；`platform_check --all` 对 `grir_*` 无 ERROR/WARN（失败项均为其他会话对象，如 `inventory_lock` transitions） |
+| 边界确认（§13.8） | 只取 `accrual_eligible=1`（B1/B3 为 0，B5 不纳入）；不新增科目映射表（V-8，`accrual_account_id` 写 NULL）；不二次判定币种/汇率（V-9）；不新增总账表与自动重分类；前端走 `MetaListPage` 自动渲染，无新增静态路由 |
+
 ---
 
 ## 8. 测试与验收
@@ -444,7 +460,7 @@ owner = `SupplierUninvoicedService.detect_mode_drift()`（唯一）。
 | **M2.5（P0 细化）** | `as_of` 基准日 + 账龄四桶（F14）+ `metrics` 指标卡 + 草稿「提交」入口（复用 `vendor_invoice.submit`）| 验收 6、7 通过；无新迁移、无新动作 |
 | **M3（挂起）** | 容差供应商级覆盖（复用 `resolve_param` / `_allowed_bounds`，F15）+ `exception_owner_id` / `exception_disposition` 两列 + 例外队列（既有列表过滤器）+ 例外率（发票侧报表）| 需 `OQ-6`/`OQ-9`/`OQ-10` 结论（§12.4）；不新增状态、不建队列表、不新增容差判定函数（§13.1）|
 | **M4（已细化，待实现）** | B5 排除确证 + B3 日期口径 + 发货行开票打通（§13.7）| 验收 8–10 |
-| **M5（后置）** | GR/IR 期间暂估：`grir_accrual_run/_line` + 期末截止 + 次期红冲（§11）| 验收 5；`V-7`、`V-8` 有结论 |
+| **M5（已细化，待实现）** | GR/IR 期间暂估：`grir_accrual_run/_line` + 期末截止 + 次期红冲（§11 / 落地口径 §13.8）| 验收 5；`V-7`/`V-8`/`V-9` 已有结论 |
 
 ---
 
@@ -460,8 +476,8 @@ owner = `SupplierUninvoicedService.detect_mode_drift()`（唯一）。
 | `V-5` | ~~BO 是否要求 `view_definition`~~ **已决（M1）**：视图仅由 migration 创建，不注册 BO `view_definition`，取数服务直接读视图 | 已关闭 |
 | `V-6` | 改造前 `_open_qty` 基线快照的生成方式 | 验收 1 |
 | `V-7` | `shipment_based` 是否有买方入库事实（决定 `accrual_eligible`）| **已决（2026-11-30）：无入库事实，`accrual_eligible=0`**，§13.7 |
-| `V-8` | GR/IR 清账科目映射 owner（`AP_ACCRUAL` 分录目前无科目字段）| M5 |
-| `V-9` | 取不到币种/汇率时的兜底（B4 寄售、无汇率表行）| M5 |
+| `V-8` | ~~GR/IR 清账科目映射 owner~~ **已决（2026-11-30）：平台无总账/科目表，`accrual_account_id` 留 NULL，不新增映射表**；勾稽按 §11.6 视图口径 | 已关闭 |
+| `V-9` | ~~取不到币种/汇率时的兜底~~ **已决（2026-11-30）：沿用视图兜底（无币种=本位币，无汇率=1）；`valuation_price` 空的行跳过并计 `skipped_price_missing`** | 已关闭 |
 | `V-10` | B1/B3 无 `posting_date` 时的日期口径（M1 取 `COALESCE(posting_date, promised_date)`，B3 两列皆空 ⇒ 区间查询不出现）| **已决（2026-11-30）：B3 `posting_date`=发货日（`shipped_at`，空则 `planned_date`）**，§13.7 |
 | `V-11` | `shipment_based` 基数是 `planned_qty`（计划量）而非实发量 | 不阻塞 M4：`delivery_lines` 无实发量列，需新增 `shipped_qty` + 写侧回填，单列一期 |
 | `OQ-9` | ~~容差默认值~~ **已决（2026-11-30）**：默认 0%（不放行），按供应商单独放开 | 已关闭 |
@@ -726,6 +742,49 @@ owner = `SupplierUninvoicedService.detect_mode_drift()`（唯一）。
 **不做**：不新增 `delivery_lines.shipped_qty`、不改 B3 基数算法、不新增状态 / 动作 id / 权限码 / 容差 owner、不把日期口径拆成第二套、不做 B5 与 GR/IR 计提（M5）。
 
 **验收**：见 §8 验收 8–10。
+
+---
+
+### 13.8 M5 落地口径（2026-11-30 细化：GR/IR 期间暂估）
+
+**决策（PM 已确认）**
+
+| 待决 | M5 口径 | 理由 |
+|---|---|---|
+| `V-8` 科目 | `grir_accrual_lines.accrual_account_id` 列保留、写 NULL；**不新增**科目映射表 | 平台无总账 / 科目表，`AP_ACCRUAL` 分录也无科目字段；勾稽唯一口径 = §11.6 视图 `SUM(open_amount)`。等总账模块落地再回填，避免本期引入无消费方的映射表 |
+| `V-9` 币种/汇率 | 沿用视图兜底：无币种=`CNY`、无汇率=1（v405 已 `COALESCE`）；`valuation_price IS NULL` 的行跳过并累计 `skipped_price_missing` | 不在 M5 二次判定，避免与 F10 取价出现第二套口径 |
+| 计提范围 | 只取 `accrual_eligible=1`（B2 收货 / B4 寄售）；B1/B3 为 0（`V-7` 已决）；B5 不纳入（`V-2`）| §11.3 |
+
+**交付清单（两表 + 三动作 + 一原语 + 一红冲创建器）**
+
+1. **迁移** `meta/migrations/v413__grir_accrual_run.py`（migrate / verify / rollback 三函数，文件名排序自动执行，无需注册表）：
+   - `grir_accrual_runs`：`id` PK / `run_no` UNIQUE / `period_code`（`YYYY-MM`）/ `org_id` / `currency_code` / `as_of` DATE / `status`（`draft|posted|reversed`，默认 `draft`）/ `posted_at` / `created_at` / `updated_at` / `created_by` / `updated_by` / `tenant_id`；**UNIQUE(period_code, org_id, currency_code)**（§11.5）。
+   - `grir_accrual_lines`：`id` PK / `run_id` / `line_no` / `source_object` / `source_line_id` / `supplier_account_id` / `item_id` / `uom_id` / `qty_snapshot` / `price_snapshot` / `amount_snapshot` / `posting_date` / `accrual_account_id`（NULL）/ `reversed_by_line_id` / `created_at` / `updated_at`；索引 `(run_id)`、`(reversed_by_line_id)`。
+   - 菜单 `grir-accrual`（`/purchase/grir-accrual`，`page_type=object_list`，`primary_object_type=grir_accrual_run`，父菜单 `procurement`）+ 权限 `grir_accrual:read|generate|post|reverse`；菜单必须登记进 `meta/scripts/init_menu_permissions.py` 的 `MIGRATION_OWNED_MENUS`。
+   - `verify()`：两表存在、唯一约束/索引存在、菜单与权限行存在；`rollback()`：DROP 两表（先 lines）+ 菜单 `is_active=0` + 删 `menu_permissions` / 授权行。
+2. **YAML**（元数据驱动，先声明后迁移）：
+   - `meta/schemas/grir_accrual_run.yaml`：头字段 + `status` 枚举 + `relations` + `ui_view_config`（list：`run_no/period_code/org_id/currency_code/status/as_of/posted_at`）+ `action_runtime` 三动作（`generate` / `post` / `reverse`，handler `meta.services.grir_accrual_actions:<fn>`）+ `doc_effect.posting`（`primitives: [ap_accrual, ap_accrual_debit]`）+ `doc_effect.reversal`（`from_states: [posted]`、`to_state: reversed`、`create_document.primitive: grir_accrual_reversal_run`、`order: declared`）+ `transitions`。
+   - `meta/schemas/grir_accrual_line.yaml`：子表字段 + 到 `grir_accrual_run` 的 reference 关系。
+   - 同步：`python -m meta.tools.sync_schema --generate`、`python tools/gen_tenant_tables.py`。
+3. **原语**：
+   - `meta/core/posting_primitives.py` 新增 `ap_accrual_debit`（`direction='debit'`、金额取绝对值、0 跳过）；`ap_accrual` 行为不变（正额 credit）。
+   - `meta/core/reversal_primitives.py` 新增 `DOC_CREATORS['grir_accrual_reversal_run']` → `GrirAccrualService(ds).create_reversal_run(doc_id, reason=...)`。
+4. **服务** `meta/services/grir_accrual_service.py`：
+   - `generate(org_id, period_code, currency_code, as_of=None)`：校验期间格式；`as_of` 默认期末；唯一性预检（`GRIR_RUN_EXISTS`）；从视图取 `accrual_eligible=1 AND posting_date IS NOT NULL AND posting_date <= as_of` 且 `tenant_id=org_id` / `currency_code` 匹配；`valuation_price` 空的行跳过并计数；**负余量照收**（`amount_snapshot<0`）；全部写快照（`R-GRIR-01`）。
+   - `post(run_id)`：`draft→posted`；`build_entries` 生成分录（`ap_accrual` + `ap_accrual_debit`），断言 `Σentry.amount == Σamount_snapshot`；**平台无总账表，分录不落第二张表**（V-8），结果随动作返回供对接；写 `posted_at`。
+   - `reverse(run_id, reason)`：`reversal_orchestrator.execute(schema_id='grir_accrual_run', ...)`；创建器建**次期**批次（`period_code` = 下月、`as_of` = 次期首日、`status='posted'`、行金额取负、`reversed_by_line_id` 指向原行），原批次置 `reversed`。
+   - 读接口：`get_run` / `list_runs` / `reconciliation()`（§11.6 视图聚合，不自行复算）。
+5. **API** `meta/api/grir_accrual_api.py`：`GET /api/v2/grir-accrual/runs`、`GET /runs/<id>`（含 lines）、`GET /reconciliation`；在 `meta/core/app_builder.py`（import + register_blueprint，约 L606/L708）与 `meta/server.py`（约 L1367）各加一行。
+6. **前端**：走 `MetaListPage` 自动渲染（菜单 `object_list` + YAML `ui_view_config`），动作按钮调 `POST /api/v2/action/grir_accrual_run.<action>`；不新增静态路由。
+7. **测试**：
+   - `meta/tests/migrations/test_grir_accrual_run.py`：迁移幂等 / verify / rollback / 期间唯一约束 / 菜单权限。
+   - `meta/tests/service/test_grir_accrual_service.py`：快照含负额、NULL 价跳过、`posting_date IS NULL` 不入批、`R-GRIR-01`（生成后改源数据快照不变）、post 分录方向、重复期间被拦、`reconciliation` 与视图一致、红冲生成次期负额批次。
+   - `meta/tests/service/test_posting_primitives.py` 补 `ap_accrual_debit` 用例。
+8. **门禁**：`sync_schema --check --against snapshot`、`gen_tenant_tables.py --check`、`declaration_gate`、`schema_lint`、`migration_registry --check/--register`、`platform_check`。
+
+**不做**：MR11 式自动重分类（§12.6）、总账/科目映射表、供应商门户、B5 纳入、B3 计提、逐行修改已过账批次。
+
+**验收**：§8 验收 5（视图 `SUM(open_amount)` 与批次 `SUM(amount_snapshot)` 对账）。
 
 ---
 

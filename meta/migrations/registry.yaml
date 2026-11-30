@@ -84,6 +84,11 @@ objects:
     migrations: []
     transitions_hash: 68bada68e83d8c06
     updated_at: '2026-11-23'
+  grir_accrual_run:
+    declaration_version: 1
+    migrations: []
+    transitions_hash: 4d0c285bdd6b16ec
+    updated_at: '2026-11-30'
   handling_unit:
     declaration_version: 1
     migrations: []

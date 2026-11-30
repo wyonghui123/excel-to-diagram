@@ -1,0 +1,287 @@
+# GR/IR 期间暂估明细（GRIR Accrual Line）
+# 依据: docs/specs/spec-supplier-uninvoiced-ledger-2026-11-29.md §11.6 / §13.8
+#
+# 定位: 单个暂估批次的快照明细；所有数量 / 单价 / 金额均为视图快照，
+#   ① 不复制源单可变字段（不回写 PO / 收货行）；
+#   ② 红冲批次的行额取负，reversed_by_line_id 指向被冲原行；
+#   ③ accrual_account_id 按 V-8 留空（不建科目映射表）。
+
+id: grir_accrual_line
+name: GR/IR 期间暂估明细
+table_name: grir_accrual_lines
+description: GR/IR 期间暂估明细（视图快照，不二次取数）
+display_name_field: line_no
+parent_object: grir_accrual_run
+aspects: [audit_aspect]
+
+hierarchy:
+  enabled: true
+  parent_field: run_id
+
+semantics:
+  meaning: GR/IR 期间暂估明细
+  category: business_document_line
+  business_key: [run_id, line_no]
+
+deletion_policy:
+  mode: cascade
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude:
+      - id
+      - created_at
+      - updated_at
+  delete:
+    enabled: true
+    fields: business_only
+    exclude:
+      - id
+      - created_at
+      - updated_at
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: run_id
+    name: 批次
+    type: integer
+    db_column: run_id
+    required: true
+    description: 所属暂估批次
+    semantics:
+      meaning: 所属批次
+      display:
+        type: association
+        target_type: grir_accrual_run
+        display_field: run_no
+    ui:
+      widget: select
+      relation: grir_accrual_run
+      multiple: false
+
+  - id: line_no
+    name: 行号
+    type: integer
+    db_column: line_no
+    required: true
+    description: 批次内行号（从 1 递增）
+    semantics:
+      meaning: 明细行号
+    ui:
+      widget: number
+
+  - id: source_object
+    name: 源对象
+    type: string
+    db_column: source_object
+    required: true
+    max_length: 64
+    description: 锚点对象（receipt_line / consignment_settlement_line）
+    semantics:
+      meaning: 开票锚点对象
+    ui:
+      widget: input
+      readonly: true
+
+  - id: source_line_id
+    name: 源行 ID
+    type: integer
+    db_column: source_line_id
+    required: true
+    description: 锚点行主键（视图 source_line_id）
+    semantics:
+      meaning: 开票锚点行
+    ui:
+      widget: number
+      readonly: true
+
+  - id: supplier_account_id
+    name: 供应商账户
+    type: integer
+    db_column: supplier_account_id
+    nullable: true
+    description: 供应商账户（视图 supplier_account_id）
+    semantics:
+      meaning: 供应商账户
+    ui:
+      widget: number
+      readonly: true
+
+  - id: item_id
+    name: 物料
+    type: integer
+    db_column: item_id
+    nullable: true
+    description: 物料
+    semantics:
+      meaning: 物料
+    ui:
+      widget: number
+      readonly: true
+
+  - id: uom_id
+    name: 单位
+    type: integer
+    db_column: uom_id
+    nullable: true
+    description: 计量单位
+    semantics:
+      meaning: 计量单位
+    ui:
+      widget: number
+      readonly: true
+
+  - id: qty_snapshot
+    name: 数量快照
+    type: decimal
+    db_column: qty_snapshot
+    required: true
+    precision: 18
+    scale: 6
+    description: 未开票余量快照（视图 open_qty，可为负）
+    semantics:
+      meaning: 未开票余量快照
+    ui:
+      widget: number
+      readonly: true
+
+  - id: price_snapshot
+    name: 单价快照
+    type: decimal
+    db_column: price_snapshot
+    nullable: true
+    precision: 18
+    scale: 8
+    description: 计价单价快照（视图 valuation_price）
+    semantics:
+      meaning: 计价单价快照
+    ui:
+      widget: number
+      readonly: true
+
+  - id: amount_snapshot
+    name: 金额快照
+    type: decimal
+    db_column: amount_snapshot
+    required: true
+    precision: 18
+    scale: 4
+    description: 暂估金额快照（视图 open_amount；红冲批次为负数）
+    semantics:
+      meaning: 暂估金额快照
+    ui:
+      widget: number
+      readonly: true
+
+  - id: posting_date
+    name: 会计时点
+    type: date
+    db_column: posting_date
+    nullable: true
+    description: 会计时点（视图 posting_date，收货日 / 消耗日）
+    semantics:
+      meaning: 会计时点
+    ui:
+      widget: date
+      readonly: true
+
+  - id: accrual_account_id
+    name: 暂估科目
+    type: integer
+    db_column: accrual_account_id
+    nullable: true
+    description: 暂估科目（V-8 已决：留空，不建科目映射表）
+    semantics:
+      meaning: 暂估科目
+    ui:
+      widget: number
+      readonly: true
+      hidden_in_form: true
+
+  - id: reversed_by_line_id
+    name: 被冲原行
+    type: integer
+    db_column: reversed_by_line_id
+    nullable: true
+    description: 红冲批次行指向的原行 ID
+    semantics:
+      meaning: 红冲对应的原行
+    ui:
+      widget: number
+      readonly: true
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+    ui:
+      widget: datetime
+      hidden_in_form: true
+      readonly: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+    ui:
+      widget: datetime
+      hidden_in_form: true
+      readonly: true
+
+indexes:
+  - fields: [run_id]
+    name: idx_grir_accrual_line_run
+  - fields: [reversed_by_line_id]
+    name: idx_grir_accrual_line_reversed_by
+
+ui_view_config:
+  skip_auto_menu: true
+  list:
+    title: 暂估明细
+    columns:
+      - field: line_no
+        width: 80
+      - field: source_object
+        width: 200
+      - field: source_line_id
+        width: 110
+      - field: item_id
+        width: 110
+      - field: qty_snapshot
+        width: 120
+      - field: price_snapshot
+        width: 120
+      - field: amount_snapshot
+        width: 130
+      - field: posting_date
+        width: 120
+        format: date
+    defaultSort:
+      field: line_no
+      order: asc

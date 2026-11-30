@@ -45,6 +45,8 @@ MIGRATION_OWNED_MENUS = (
     'inventory-aging-report',
     # [v407 2026-11-29] 供应商待开票台账（custom_page，权限码 supplier_uninvoiced:read）
     'supplier-uninvoiced-ledger',
+    # [v413 2026-11-30] GR/IR 期间暂估（object_list，权限码 grir_accrual:read|generate|post|reverse）
+    'grir-accrual',
 )
 
 

@@ -230,3 +230,40 @@ def ap_accrual(ctx: PostingContext) -> List[Dict[str, Any]]:
             'remark': _first(line, 'remark') or params.get('remark') or '',
         })
     return entries
+
+
+@register('ap_accrual_debit')
+def ap_accrual_debit(ctx: PostingContext) -> List[Dict[str, Any]]:
+    """生成应付暂估的借方分录（GR/IR 期间暂估我方成本侧）。
+
+    与 `ap_accrual` 组成借贷两条；本原语只产出 debit 方向：
+      · 金额取 **abs**（红冲批次行为负数，借贷方向由方向字段表达）；
+      · 金额为 0 的行跳过。
+    参数口径与 `ap_accrual` 一致（amount / partner / qty 均为行字段名）。
+    """
+    params = ctx.params or {}
+    amount_key = str(params.get('amount') or 'amount')
+    partner_key = str(params.get('partner') or 'supplier_id')
+    qty_key = str(params.get('qty') or 'qty')
+
+    entries: List[Dict[str, Any]] = []
+    for line in ctx.lines or ():
+        amount = abs(_to_float(line.get(amount_key)))
+        if amount == 0:
+            continue
+        entries.append({
+            'transaction_type': 'AP_ACCRUAL',
+            'direction': 'debit',
+            'accrual_date': _first(line, 'accrual_date')
+            or params.get('accrual_date') or params.get('transaction_date'),
+            'partner_id': _first(line, partner_key)
+            or params.get('partner_id') or params.get('supplier_id'),
+            'item_id': line.get('item_id'),
+            'uom_id': line.get('uom_id'),
+            'qty': _to_float(line.get(qty_key)),
+            'amount': amount,
+            'currency': _first(line, 'currency') or params.get('currency') or 'CNY',
+            'source_line_id': line.get('source_line_id', line.get('id')),
+            'remark': _first(line, 'remark') or params.get('remark') or '',
+        })
+    return entries

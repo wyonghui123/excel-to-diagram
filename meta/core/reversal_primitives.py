@@ -733,6 +733,14 @@ def inventory_issue_red_letter(ds, ctx) -> Dict[str, Any]:
         actor=params.get("actor"))
 
 
+def grir_accrual_reversal_run(ds, ctx) -> Dict[str, Any]:
+    """GR/IR 期间暂估：创建次期负数批次（原批次由编排器置 reversed）。"""
+    from meta.services.grir_accrual_service import GrirAccrualService
+
+    return GrirAccrualService(ds).create_reversal_run(
+        ctx.doc_id, reason=ctx.reason)
+
+
 DocCreator = Callable[[Any, ReversalContext], Dict[str, Any]]
 
 DOC_CREATORS: Dict[str, DocCreator] = {
@@ -741,6 +749,7 @@ DOC_CREATORS: Dict[str, DocCreator] = {
     "customer_invoice_red_letter": customer_invoice_red_letter,
     "vendor_invoice_red_letter": vendor_invoice_red_letter,
     "inventory_issue_red_letter": inventory_issue_red_letter,
+    "grir_accrual_reversal_run": grir_accrual_reversal_run,
 }
 
 

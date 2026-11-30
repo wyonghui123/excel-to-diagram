@@ -1365,6 +1365,9 @@ def create_app(db_path=None):
     #   app_builder 已登记，生产入口（waitress → create_app）必须同址补齐。
     from meta.api.supplier_uninvoiced_api import supplier_uninvoiced_bp
     app.register_blueprint(supplier_uninvoiced_bp)
+    # [待开票台账 M5 2026-11-30] GR/IR 期间暂估只读 + 勾稽（同址补齐）。
+    from meta.api.grir_accrual_api import grir_accrual_bp
+    app.register_blueprint(grir_accrual_bp)
     # [规则收敛 v1.6 2026-11-07] 规则中心目录 + 单据规则推导（只读）。
     #   app_builder 已登记，生产入口（waitress → create_app）必须同址补齐。
     from meta.api.rule_center_api import rule_center_bp, rule_trace_bp
