@@ -705,3 +705,23 @@ doc_flow:
   pools:
     - pool: sales_delivery
     - pool: billing
+
+# [CAP-32] R-SCH-5：父订单离开草稿后计划行仅允许改期 / 改量 / 改发货点 / 改状态。
+# `when.state` 由守卫以「父订单状态」注入上下文求值（本行无独立状态机语义）。
+field_freezes:
+  - id: sales_order_schedule_locked_after_draft
+    fields: [order_id, project_id, line_id, schedule_no, schedule_kind,
+             billing_percent, billing_fixed_amount, billing_amount,
+             billed_amount, billing_status, milestone_code, service_visit_no]
+    when:
+      state: [submitted, confirmed, closed, cancelled]
+    effect: readonly
+    rule: SCHEDULE_LOCKED
+  - id: sales_order_schedule_billing_locked_after_draft
+    fields: [order_id, project_id, line_id, plant_location_id, schedule_no,
+             schedule_kind, promised_qty, billing_amount, billed_amount,
+             billing_status, milestone_code, service_visit_no]
+    when:
+      state: [submitted, confirmed, closed, cancelled]
+    effect: readonly
+    rule: SCHEDULE_LOCKED

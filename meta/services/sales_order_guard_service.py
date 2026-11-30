@@ -133,6 +133,7 @@ from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from typing import Any, Dict, Optional
 
 from meta.core.coercion import as_float, is_blank
+from meta.core.field_freeze import assert_unlocked, policies_for
 from meta.core.line_items import LineItems
 from meta.core.message_registry import t
 from meta.core.service_guard_base import DomainGuardError, ServiceGuard
@@ -306,6 +307,11 @@ class SalesOrderGuardError(DomainGuardError):
 
 def _is_blank(value: Any) -> bool:
     return is_blank(value)
+
+
+def _schedule_field_same(field: str, old_value: Any, new_value: Any) -> bool:
+    """R-SCH-5 原口径：文本化后比较（与改造前 str(...) 比较逐字一致）。"""
+    return str(old_value) == str(new_value)
 
 
 def _num(value: Any) -> Optional[float]:
@@ -1865,19 +1871,21 @@ class SalesOrderGuardService(ServiceGuard):
                     field_name='status', rule='SCHEDULE_LOCKED')
             if str(kind) == 'billing':
                 editable = SCHEDULE_BILLING_EDITABLE_AFTER_DRAFT
-                # 比例 / 固定金额不参与本规则的冻结比对（R-SCH-15 专管）
-                frozen = [f for f in data if f not in editable
-                          and f not in ('billing_percent', 'billing_fixed_amount')]
+                policy_id = 'sales_order_schedule_billing_locked_after_draft'
             else:
                 editable = SCHEDULE_EDITABLE_AFTER_DRAFT
-                frozen = [f for f in data if f not in editable]
-            changed = [f for f in frozen
-                       if str(data.get(f)) != str(old.get(f))]
-            if not is_create and changed:
-                raise SalesOrderGuardError(
+                policy_id = 'sales_order_schedule_locked_after_draft'
+            # 声明：meta/schemas/sales_order_schedule.yaml › field_freezes
+            assert_unlocked(
+                data, old, is_create=is_create,
+                policies=policies_for(
+                    'sales_order_schedule', policy_id=policy_id),
+                context={'state': parent_status},
+                comparator=_schedule_field_same,
+                error_factory=lambda field, rule: SalesOrderGuardError(
                     f'订单处于 {parent_status} 状态，计划行只允许修改 '
                     f'{"/".join(editable)}',
-                    field_name=changed[0], rule='SCHEDULE_LOCKED')
+                    field_name=field, rule=rule or 'SCHEDULE_LOCKED'))
 
         if str(kind) == 'billing':
             # R-SCH-2：billing 不承诺数量
