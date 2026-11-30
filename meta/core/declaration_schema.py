@@ -199,6 +199,14 @@ KNOWN_KEYS: Dict[str, frozenset] = {
         "change_notification", "child_sections", "hub", "report",
         "skip_auto_menu", "showChangeHistory", "menu", "object_types", "ui_actions",
         "tabs", "kpi",
+        # [M2 2026-11-30] 通用分析看板声明（见 AnalyticsBoard 组件）
+        "analytics_board",
+    }),
+    # [M2 2026-11-30] 分析看板声明键；kpis/default_measures 引用
+    #   analytical_model.fact.measures[].id，default_dimensions 引用 dimensions[].id。
+    'ui_view_config.analytics_board': frozenset({
+        "title", "default_dimensions", "default_measures", "kpis",
+        "chart", "export_filename",
     }),
 }
 
@@ -322,6 +330,112 @@ def _validate_audit_shapes(audit: Mapping, source: str) -> List[DeclarationIssue
                    'audit.actions.{0}.fields 取值必须是 {1}'.format(
                        name, '/'.join(sorted(AUDIT_FIELD_MODES))),
                    'fields')
+    return issues
+
+
+#: 分析看板 chart 允许值（与 AnalyticsBoard.vue 的渲染分支一致）
+ANALYTICS_CHART_TYPES = frozenset({'bar', 'line', 'none'})
+#: 看板 KPI 卡上限 / 默认维度上限（与 analytics_guard.MAX_DIMENSIONS 同口径）
+ANALYTICS_MAX_KPIS = 4
+ANALYTICS_MAX_DEFAULT_DIMENSIONS = 3
+
+
+def _analytical_ids(model: Mapping, section: str) -> set:
+    """读取 analytical_model 下 measures/dimensions 的声明 id 集合。"""
+    ids = set()
+    for item in _as_list(model.get(section)):
+        if isinstance(item, Mapping) and item.get('id'):
+            ids.add(str(item.get('id')))
+    return ids
+
+
+def _validate_analytics_board(board: Any, model: Mapping,
+                              source: str, prefix: str
+                              ) -> List[DeclarationIssue]:
+    """分析看板声明的取值与交叉引用校验。
+
+    引用口径（Spec §5.3）：`kpis` / `default_measures` 必须是
+    `analytical_model.fact.measures[].id`；`default_dimensions` 必须是
+    `dimensions[].id` 且不超过 3 个。同时校验维度层级的 `parent_dimension`
+    必须指向已声明维度（层级断裂会让下钻/上卷静默错位）。
+    """
+    issues: List[DeclarationIssue] = []
+
+    def _error(path: str, message: str, key: str = '') -> None:
+        issues.append(DeclarationIssue(
+            level=ERROR, path=path, message=message, key=key,
+            suggestion='', source=source))
+
+    if not isinstance(board, Mapping):
+        if board not in (None, ''):
+            _error(prefix, 'analytics_board 必须是对象')
+        return issues
+
+    measure_ids = _analytical_ids(model, 'measures')
+    dimension_ids = _analytical_ids(model, 'dimensions')
+    fact = _as_dict(model.get('fact'))
+    measure_ids |= _analytical_ids(fact, 'measures')
+
+    title = board.get('title')
+    if title not in (None, '') and not isinstance(title, str):
+        _error(prefix + '.title', 'analytics_board.title 必须是字符串', 'title')
+
+    export_filename = board.get('export_filename')
+    if export_filename not in (None, '') and not isinstance(export_filename, str):
+        _error(prefix + '.export_filename',
+               'analytics_board.export_filename 必须是字符串', 'export_filename')
+
+    chart = board.get('chart')
+    if chart not in (None, '') and str(chart) not in ANALYTICS_CHART_TYPES:
+        _error(prefix + '.chart',
+               'analytics_board.chart 取值必须是 {0}（实际 {1!r}）'.format(
+                   '/'.join(sorted(ANALYTICS_CHART_TYPES)), chart), 'chart')
+
+    dimensions = board.get('default_dimensions')
+    if dimensions not in (None, ''):
+        if not isinstance(dimensions, list):
+            _error(prefix + '.default_dimensions',
+                   'analytics_board.default_dimensions 必须是数组',
+                   'default_dimensions')
+        else:
+            if len(dimensions) > ANALYTICS_MAX_DEFAULT_DIMENSIONS:
+                _error(prefix + '.default_dimensions',
+                       '默认维度最多 {0} 个（实际 {1}）'.format(
+                           ANALYTICS_MAX_DEFAULT_DIMENSIONS, len(dimensions)),
+                       'default_dimensions')
+            unknown = [d for d in dimensions if str(d) not in dimension_ids]
+            if unknown and dimension_ids:
+                _error(prefix + '.default_dimensions',
+                       '存在未声明的默认维度: {0}'.format(unknown),
+                       'default_dimensions')
+
+    for key, maximum in (('default_measures', None), ('kpis', ANALYTICS_MAX_KPIS)):
+        values = board.get(key)
+        if values in (None, ''):
+            continue
+        if not isinstance(values, list):
+            _error('{0}.{1}'.format(prefix, key),
+                   'analytics_board.{0} 必须是数组'.format(key), key)
+            continue
+        if maximum is not None and len(values) > maximum:
+            _error('{0}.{1}'.format(prefix, key),
+                   'analytics_board.{0} 最多 {1} 个（实际 {2}）'.format(
+                       key, maximum, len(values)), key)
+        unknown = [m for m in values if str(m) not in measure_ids]
+        if unknown and measure_ids:
+            _error('{0}.{1}'.format(prefix, key),
+                   '存在未声明的度量: {0}'.format(unknown), key)
+
+    for item in _as_list(model.get('dimensions')):
+        if not isinstance(item, Mapping):
+            continue
+        parent = item.get('parent_dimension')
+        if parent in (None, ''):
+            continue
+        if str(parent) not in dimension_ids:
+            _error('analytical_model.dimensions',
+                   '维度 {0!r} 的 parent_dimension {1!r} 未声明'.format(
+                       item.get('id'), parent), 'parent_dimension')
     return issues
 
 
@@ -456,6 +570,18 @@ def validate_declaration(data: Any, source: str = '') -> List[DeclarationIssue]:
         issues.extend(validate_keys(
             'ui_view_config', config, source=source,
             prefix='ui_view_configs.{0}'.format(name)))
+
+    # [M2 2026-11-30] 分析看板：键白名单之外还要校验取值与模型交叉引用。
+    model = _as_dict(data.get('analytical_model'))
+    if isinstance(ui_config, Mapping) and 'analytics_board' in ui_config:
+        issues.extend(_validate_analytics_board(
+            ui_config.get('analytics_board'), model, source,
+            'ui_view_config.analytics_board'))
+    for name, config in _as_dict(data.get('ui_view_configs')).items():
+        if isinstance(config, Mapping) and 'analytics_board' in config:
+            issues.extend(_validate_analytics_board(
+                config.get('analytics_board'), model, source,
+                'ui_view_configs.{0}.analytics_board'.format(name)))
     return issues
 
 

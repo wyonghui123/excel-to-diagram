@@ -381,3 +381,8 @@ class UIViewConfig:
     # [C8 加固 2026-11-21] 菜单资格开关。此前 YAML 写了该键但解析器不收，
     #   menu_auto_generator 的 getattr 恒取到 False（165 个声明静默失效）。
     skip_auto_menu: bool = False
+    # [M2 2026-11-30] 通用分析看板声明（原样透传）：
+    #   {title, default_dimensions, default_measures, kpis, chart, export_filename}
+    #   kpis/default_measures/default_dimensions 的 id 交叉引用由
+    #   declaration_schema 在加载期校验；未声明时为空 dict。
+    analytics_board: Dict[str, Any] = field(default_factory=dict)

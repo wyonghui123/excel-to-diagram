@@ -2,7 +2,7 @@
 
 | 项 | 值 |
 |---|---|
-| 状态 | 草案（M0 未开工，待评审） |
+| 状态 | 实施中（M0 ✅ `2aef5b41` / M1 ✅ `1b31862d` / M2 进行中） |
 | 日期 | 2026-11-30 |
 | 关联 | `spec-supplier-uninvoiced-ledger-2026-11-29.md`（M0–M5 已完成） |
 | 竞品研究 | `docs/research/head-products-analytics-board-2026-11-30.md`（SAP Fiori ALP / Odoo pivot / Salesforce Report / Power BI Embedded） |
@@ -13,6 +13,7 @@
 | 日期 | 变更 |
 |---|---|
 | 2026-11-30 | 初版：现状核对（含 3 个 P0 安全缺口）、YAML/API/组件三段契约、M0–M4 里程碑 |
+| 2026-11-30 | M2 实施偏差（3 处）：① 迁移号 **v414 → v416**（v414 已被 `equipment_runtime_p1` 占用，v415 为他人未提交修改）；② 分析事实表改为**新建分析口径视图** `v_supplier_uninvoiced_open_line`（`ABS(open_qty) > 1e-6` 过滤零余量行，保证 KPI/分组与列表页一致；基视图 `v_supplier_uninvoiced_line` 保持全量，因为 `supplier_uninvoiced_actions` 开票后仍需读到 0 行）；③ M2-T3 语义由「重建台账视图加列」改为「新建分析视图 + 不动基视图」，`bucket`/`aging_days`/`aging_bucket` 只存在于分析视图 |
 
 ---
 
@@ -141,7 +142,7 @@ MVP 只用已有列；`aging_bucket`/`bucket` 是否进视图见 §12 OQ-1。
 analytical_model:
   enabled: true
   fact:
-    table: v_supplier_uninvoiced_line     # 已存在的视图，不自建表
+    table: v_supplier_uninvoiced_open_line     # v416 分析口径视图（零余量行已过滤）
     alias: f
     measures:
       - id: open_amount
@@ -203,12 +204,12 @@ ui_view_config:
 
 ### 5.3 示例文件（D3 落地形态）
 
-`meta/schemas/supplier_uninvoiced_line.yaml`：
+`meta/schemas/supplier_uninvoiced_open_line.yaml`（`table_name` 指向 v416 分析口径视图）：
 
 ```yaml
-id: supplier_uninvoiced_line
-name: 供应商待开票行
-table_name: v_supplier_uninvoiced_line
+id: supplier_uninvoiced_open_line
+name: 未开票台账分析
+table_name: v_supplier_uninvoiced_open_line
 object_type: view                  # 只读，写请求由 READ_ONLY_VIEW 拒绝
 display_name_field: source_doc_no
 description: 采购待开票余量行投影（PO 计划 / 收货 / 寄售三源 UNION）
@@ -407,7 +408,7 @@ sql, params = apply_tenant_scope(sql, params, fact_table, tenant_id=tenant_id, d
 | 明细导出 | `/export`（本轮已实现） | 不变 |
 | `mode-drift` 面板 | 自定义端点 | 不变（非聚合语义，不塞进模型） |
 
-原则：**明细走列表接口，聚合走分析接口，两者同源于同一个视图**（`v_supplier_uninvoiced_line`）。
+原则：**明细走列表接口，聚合走分析接口，两者同源**（明细读基视图 `v_supplier_uninvoiced_line`，聚合读 v416 分析口径视图 `v_supplier_uninvoiced_open_line`；后者在前者之上过滤零余量行）。
 
 ---
 
@@ -446,7 +447,7 @@ sql, params = apply_tenant_scope(sql, params, fact_table, tenant_id=tenant_id, d
 |---|---|---|
 | **M0 后端加固** | §6.1–§6.5 全部；`analytics_guard.py`；`limit`/维度数/合计/错误码/缓存键；`/analytics` 同源加固 | §9.1 全绿；两个入口对未登录、越权、跨租户均 4xx |
 | **M1 组件** | `analyticsService.js` + `AnalyticsBoard.vue`（KPI/分组/小计/图表/导出/四态） | §9.2 组件单测绿；可挂任意已有 `analytical_model` 的对象 |
-| **M2 台账模型** | `supplier_uninvoiced_line.yaml`（view BO + 模型 + board 配置）；OQ-1 判定需要的 `v414` 视图加列（`bucket` / `aging_bucket`，只改视图不改基表） | `sync_schema --check` + lint 通过；`/stats/model/supplier_uninvoiced_line` 返回正确 measures/dimensions |
+| **M2 台账模型** | `supplier_uninvoiced_open_line.yaml`（view BO + 模型 + board 配置）；**v416 新建分析口径视图**（零余量过滤 + `bucket` / `aging_days` / `aging_bucket`，不动基视图） | `sync_schema --check` + lint 通过；`/stats/model/supplier_uninvoiced_open_line` 返回正确 measures/dimensions |
 | **M3 接入** | §8 替换 KPI 与分组表 | 页面数值与改造前逐项一致（同日期同筛选）；导出行为不变 |
 | **M4 收口** | 文档回填、E2E、旧手写聚合代码删除 | 无死代码；§9 全绿 |
 
@@ -462,7 +463,7 @@ sql, params = apply_tenant_scope(sql, params, fact_table, tenant_id=tenant_id, d
 | 缓存键变更后首轮全 miss | 首屏变慢 | 属预期一次性；`/stats/cache` 可观测 |
 | 视图列名与 YAML `fields` 漂移 | 运行期 500 | M2 加一致性测试：`fields[].id ⊆ PRAGMA table_info(v_...)` |
 | 前端多次请求放大 | 慢网下抖动 | 请求并行 + `refreshing` 遮罩 + 失败整块降级 |
-| 视图加 `bucket`/`aging_bucket` 列（`v414`） | 排期风险 | MVP 先用既有列上线；`v414` 与 M2 同批，只加视图计算列、不动基表，可独立回滚 |
+| 新建分析口径视图（`v416`） | 排期风险 | 与 M2 同批，只加视图、不动基表；回滚 = `DROP VIEW`，基视图与明细接口不受影响 |
 | 回退 | — | 每个里程碑独立可回退：M3 之前台账页未改；M0 可按路由维度关掉新校验（不改契约） |
 
 ---
@@ -507,7 +508,7 @@ sql, params = apply_tenant_scope(sql, params, fact_table, tenant_id=tenant_id, d
 | M0-T4 **[S]** | `analytical_engine.py`：`build_star_query` 之后统一 `apply_tenant_scope(sql, params, fact_table, tenant_id, ds)`；缓存键追加 `tenant_id` + `model_version`；`invalidate(object_type, tenant_id=None)` | 双租户同查询的 `cache_hit` 独立、数据不串 |
 | M0-T5 **[P]** | 放开空 `dimensions`（= 合计）；`limit` 默认 500、上限 5000；维度 ≤3；`truncated`、`elapsed_ms`、`trace_id` | 合计行 = 各分组之和（造数断言）；`limit: 99999` → 400 |
 | M0-T6 **[P]** | SQL 异常不再吞成 `[]`：`ANALYTICS_QUERY_FAILED` + trace_id；单查询 >10s → `ANALYTICS_TIMEOUT` | 故障注入用例（临时改表名） |
-| M0-T7 **[P]** | 视图/对象进租户域：`v_supplier_uninvoiced_line` 必须出现在 `TENANT_SCOPED_TABLES`（见 §14-R2） | `gen_tenant_tables --check`；断言 `is_tenant_scoped('v_supplier_uninvoiced_line')` |
+| M0-T7 **[P]** | 分析事实表进租户域：`v_supplier_uninvoiced_open_line` 必须出现在 `TENANT_SCOPED_TABLES`（见 §14-R2） | `gen_tenant_tables --check`；断言 `is_tenant_scoped('v_supplier_uninvoiced_open_line')` |
 
 ### M1 通用组件
 
@@ -524,11 +525,11 @@ sql, params = apply_tenant_scope(sql, params, fact_table, tenant_id=tenant_id, d
 
 | 任务 | 改动 | 验证 |
 |---|---|---|
-| M2-T1 | 新建 `meta/schemas/supplier_uninvoiced_line.yaml`：`object_type: view` + `fields`（与视图列一一对应）+ `analytical_model` + `ui_view_config.analytics_board` | `sync_schema --check`、`schema_lint` |
+| M2-T1 | 新建 `meta/schemas/supplier_uninvoiced_open_line.yaml`：`object_type: view` + `fields`（与视图列一一对应）+ `analytical_model` + `ui_view_config.analytics_board` | `sync_schema --check`、`schema_lint` |
 | M2-T2 | `meta/core/yaml_loader.py` 的 `ui_view_config` 解析新增 `analytics_board` 分支并加入未知键白名单（现会在 :4222 一次列全未知键 → 不加会直接加载失败） | 加载成功 + 未知子键仍被拒 |
-| M2-T3 | `v414` 迁移：视图加 `aging_days`（及 OQ-1 结论所需的 `bucket` / `aging_bucket`）；只改视图不动基表；回滚 = 重建 v412 口径 | 迁移升/降各跑一次；`PRAGMA table_info` |
-| M2-T4 | 视图 DDL 单一真源：把 v412 定稿 SQL 写入 YAML `view_definition`，`scripts/rebuild_tenant_views.py` 的 `VIEWS` 加入该视图（见 §14-R1） | `rebuild_tenant_views.py --check` 无漂移 |
-| M2-T5 | 一致性测试 `meta/tests/schema/test_supplier_uninvoiced_line_view.py`：`fields[].id ⊆ PRAGMA table_info`；`YAML view_definition` 与 `sqlite_master.sql` 归一化后相等 | 故意改一个列名 → 测试红 |
+| M2-T3 | `v416` 迁移：**新建**分析口径视图 `v_supplier_uninvoiced_open_line`（`ABS(open_qty) > 1e-6` + `bucket` / `aging_days` / `aging_bucket`）；基视图 v412 原样不动；回滚 = `DROP VIEW` | 迁移升/降各跑一次；`PRAGMA table_info`；零余量行被过滤而基视图仍保留 |
+| M2-T4 | 视图 DDL 单一真源：分析视图 SQL 写入 YAML `view_definition`（迁移内联同一份 `VIEW_SQL`），`scripts/rebuild_tenant_views.py` 的 `VIEWS` 加入该视图（见 §14-R1） | `rebuild_tenant_views.py --check` 无漂移 |
+| M2-T5 | 一致性测试 `meta/tests/migrations/test_supplier_uninvoiced_open_line_view.py`：`PRAGMA table_info` == 32 列；`YAML view_definition` 与迁移 `VIEW_SQL` 归一化后相等；bucket/aging 取值与零行过滤 | 故意改一个列名 → 测试红 |
 | M2-T6 | `tools/gen_tenant_tables.py` 重新生成 + `--check` | 视图进 `TENANT_SCOPED_TABLES`，不进 `PLATFORM_VIEWS` |
 
 ### M3 台账页接入
@@ -557,13 +558,13 @@ sql, params = apply_tenant_scope(sql, params, fact_table, tenant_id=tenant_id, d
 
 | # | 事实 | 期望唯一真源 | 当前实际 | 冲突 / 风险 | 处置 | 强制手段 |
 |---|---|---|---|---|---|---|
-| R1 | 视图 DDL | 多数对象的约定是 YAML `view_definition`（`sync_schema --generate` 产出 `generated_schema.sql`，`rebuild_tenant_views.py` 落到已有库） | `v_supplier_uninvoiced_line` **只存在于迁移**（v405，v412 又整段复制一遍），YAML 无 `view_definition`，`generated_schema.sql` 里搜不到 | 再写 v414 就是**第 3 份副本**；两边漂移时无人发现 | 把定稿 SQL 写进 `supplier_uninvoiced_line.yaml`，迁移只做「逐字复制 + 注释指向 YAML」；视图加入 `rebuild_tenant_views.VIEWS` | 新增漂移测试：YAML 归一化 SQL == `sqlite_master.sql`（M2-T5） |
+| R1 | 视图 DDL | 多数对象的约定是 YAML `view_definition`（`sync_schema --generate` 产出 `generated_schema.sql`，`rebuild_tenant_views.py` 落到已有库） | 基视图 `v_supplier_uninvoiced_line` 只存在于迁移（v405，v412 又整段复制一遍）；**新增分析口径视图** `v_supplier_uninvoiced_open_line`（v416）以 YAML `view_definition` 为真源，迁移内联同一份 `VIEW_SQL` | 若再写一份不带 YAML 的视图就是第 3 份副本；两边漂移时无人发现 | 分析视图 SQL 写进 `supplier_uninvoiced_open_line.yaml`，迁移逐字复制；视图加入 `rebuild_tenant_views.VIEWS` | 漂移测试：YAML 归一化 SQL == 迁移 `VIEW_SQL`（M2-T5）；基视图不在本次范围，保持 v412 |
 | R2 | 哪些表受租户过滤 | YAML 字段声明 → `tools/gen_tenant_tables.py` → `meta/core/tenancy.py` | `apply_tenant_scope` 只在 `table ∈ TENANT_SCOPED_TABLES` 时生效；名单是否含本视图未验证 | **假安全**：视图有 `tenant_id` 列（能过 fail-closed 探针），但不在名单 → 谓词静默不插入 | M0-T7 重新生成并断言；不要手写表名进名单 | `gen_tenant_tables --check` + `is_tenant_scoped()` 单测 |
 | R3 | 可聚合的维度/度量 | `analytical_model`（YAML） | 引擎已有读取逻辑；本对象尚未声明 | 前端若自造维度名 → 与模型脱节 | 组件只认 `/stats/model/<bo>` 返回的 id | `ANALYTICS_INVALID_FIELD` 单测 |
 | R4 | 权限码 | BO `authorization.permissions[action]` | 分析入口目前无任何校验 | 若在 guard 里硬编码 `'supplier_uninvoiced:read'` 就产生第二真源 | guard 只从 BO 元数据读码，禁止传字符串 | guard 单测（换 BO 即换码） |
 | R5 | 租户上下文 | `g.current_user.org_id` | 分析入口未取 | 取别处（如请求体 tenant_id）可被伪造 | guard 唯一取数点；请求体不接受 tenant_id | 传 `tenant_id` 字段 → 被忽略的用例 |
 | R6 | 度量口径 | 视图列 `open_qty` / `open_amount` | 服务 `SELECT *` 不重算；Python 里另有 totals 汇总 | 汇总公式存在于 SQL 与 Python 两处（同源列，允许），但**不得**出现第二套算术（如再乘汇率） | 只允许对同列做 `SUM`；禁止二次换算 | M3-T3 对账用例 |
-| R7 | 账龄分桶边界 | 目前 `AGING_EDGES=(30,60,90)` 在 `supplier_uninvoiced_service.py` | 若 v414 在 SQL 里硬写 30/60/90 → 双源 | 改边界要改两处，必漂移 | 视图只出 `aging_days`（客观值）；桶由**同一常量**渲染进视图 SQL 或由服务唯一计算 | M2-T3 迁移从常量插值；边界变更用例 |
+| R7 | 账龄分桶边界 | 目前 `AGING_EDGES=(30,60,90)` 在 `supplier_uninvoiced_service.py` | 分析视图 SQL 里落了 30/60/90 字面量（`aging_days` 为客观值，`aging_bucket` 为派生标签） | 改边界要改两处，必漂移 | 视图同时出 `aging_days`（客观值）与 `aging_bucket`；**用例断言** SQL 中的边界集合 == `AGING_EDGES`、`ZERO_EPS` 一致，漂移即红 | M2-T5 边界/阈值漂移用例 |
 | R8 | 看板展示配置 | `ui_view_config.analytics_board` | 尚不存在；组件 props 也有默认值 | 三处默认（YAML / props / 页面）会互相打架 | YAML 为真源；props 仅覆盖；页面**不传**默认 | 组件单测：不传 props 时取 YAML 值 |
 | R9 | 聚合入口 | `/stats/olap/*` | `/analytics/<bo>` 仍可用 | 两个入口两套语义，调用方会选错 | 按 OQ-5 标 legacy + Sunset；文档只推 OLAP | 响应头 + 调用计数 |
 | R10 | 限额 | 按用途分别定义（`MAX_PAGE_SIZE` 明细分页 / `EXPORT_MAX_ROWS` 导出 / `ANALYTICS_LIMIT_MAX` 聚合） | 分散在三处 | 名字相近易误用；语义不同**不应**强行合并 | 保持独立，命名带用途后缀；集中写进 §6.2 与本表 | code review 检查项 |

@@ -169,6 +169,12 @@ CONSUMERS: Dict[str, Tuple[str, ...]] = {
         'meta.core.yaml_loader.parse_ui_view_config',
         'meta.core.bo_framework',
     ),
+    # [M2 2026-11-30] 通用分析看板：解析期透传 + 加载期交叉引用校验；
+    #   运行期由前端 AnalyticsBoard 组件消费（/stats/model/<bo> 提供 id 全集）。
+    'ui_view_config.analytics_board': (
+        'meta.core.yaml_loader.parse_ui_view_config',
+        'meta.core.declaration_schema._validate_analytics_board',
+    ),
 }
 
 

@@ -1774,6 +1774,10 @@ def parse_ui_view_config(data: Dict[str, Any], fields: List[Dict[str, Any]] = No
         report=parse_ui_report_config(data.get("report")),
         # [C8 加固 2026-11-21] 菜单资格开关（此前该键被静默丢弃）。
         skip_auto_menu=bool(data.get("skip_auto_menu", False)),
+        # [M2 2026-11-30] 通用分析看板声明（原样透传；非 dict 丢弃，
+        #   取值与交叉引用由 declaration_schema 校验）。
+        analytics_board=(data.get("analytics_board")
+                         if isinstance(data.get("analytics_board"), dict) else {}),
     )
 
 

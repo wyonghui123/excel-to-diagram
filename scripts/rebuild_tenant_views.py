@@ -28,6 +28,8 @@ VIEWS = (
     'v_demand_trace_graph',
     'document_hu_link_view',
     'v_delivery_line_unified',
+    # [M2 2026-11-30] 待开票台账分析口径视图（事实表带 tenant_id，需注入租户谓词）
+    'v_supplier_uninvoiced_open_line',
     'org_legal_entity',
     'org_sales_org',
     'party_archive',

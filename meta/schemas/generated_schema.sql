@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-11-30 17:04:31.895293
+-- 生成时间: 2026-11-30 20:45:15.392834
 
 -- 地址: 结构化地址库（支持对象）：国家 / 省 / 市 / 区 / 街道 / 门牌 / 邮编分列 + 格式化全文；只被引用，不承载用途 / 角色
 CREATE TABLE IF NOT EXISTS addresses (
@@ -6093,6 +6093,63 @@ CREATE TABLE IF NOT EXISTS supplier_response_lines (
     FOREIGN KEY (uom_id) REFERENCES uoms(id),
     FOREIGN KEY (tax_code_id) REFERENCES tax_codes(id)
 )
+
+-- 未开票台账分析: 只读：供应商待开票台账的分析口径投影（零余量行已过滤，含桶与账龄）
+CREATE VIEW IF NOT EXISTS v_supplier_uninvoiced_open_line AS SELECT
+    l.id                                          AS id,
+    l.source_object                               AS source_object,
+    l.source_line_id                              AS source_line_id,
+    l.source_doc_id                               AS source_doc_id,
+    l.source_doc_no                               AS source_doc_no,
+    l.match_mode                                  AS match_mode,
+    l.basis                                       AS basis,
+    l.pool                                        AS pool,
+    l.supplier_account_id                         AS supplier_account_id,
+    l.supplier_party_id                           AS supplier_party_id,
+    l.item_id                                     AS item_id,
+    l.uom_id                                      AS uom_id,
+    l.order_id                                    AS order_id,
+    l.order_line_id                               AS order_line_id,
+    l.schedule_id                                 AS schedule_id,
+    l.base_qty                                    AS base_qty,
+    l.consumed_qty                                AS consumed_qty,
+    l.open_qty                                    AS open_qty,
+    l.draft_qty                                   AS draft_qty,
+    l.valuation_price                             AS valuation_price,
+    l.price_source                                AS price_source,
+    l.currency_code                               AS currency_code,
+    l.exchange_rate                               AS exchange_rate,
+    l.posting_date                                AS posting_date,
+    l.accrual_eligible                            AS accrual_eligible,
+    l.open_amount                                 AS open_amount,
+    l.anchor_status                               AS anchor_status,
+    l.promised_date                               AS promised_date,
+    l.tenant_id                                   AS tenant_id,
+    CASE
+        WHEN l.open_qty < -0.000001 THEN 'invoiced_unreceived'
+        WHEN l.basis = 'po' THEN 'ordered_unreceived'
+        ELSE 'uninvoiced_receipt'
+    END                                           AS bucket,
+    CAST(MAX(0, julianday(date('now', 'localtime'))
+                - julianday(COALESCE(l.posting_date, l.promised_date)))
+         AS INTEGER)                              AS aging_days,
+    CASE
+        WHEN COALESCE(l.posting_date, l.promised_date) IS NULL
+            THEN 'UNASSIGNED'
+        WHEN MAX(0, julianday(date('now', 'localtime'))
+                  - julianday(COALESCE(l.posting_date, l.promised_date))) <= 30
+            THEN '0-30'
+        WHEN MAX(0, julianday(date('now', 'localtime'))
+                  - julianday(COALESCE(l.posting_date, l.promised_date))) <= 60
+            THEN '31-60'
+        WHEN MAX(0, julianday(date('now', 'localtime'))
+                  - julianday(COALESCE(l.posting_date, l.promised_date))) <= 90
+            THEN '61-90'
+        ELSE '90+'
+    END                                           AS aging_bucket
+FROM v_supplier_uninvoiced_line l
+WHERE ABS(l.open_qty) > 0.000001
+
 
 -- 任务: 统一任务实例（11 态唯一状态列；executor 为维度；对业务对象仅弱引用）
 CREATE TABLE IF NOT EXISTS tasks (

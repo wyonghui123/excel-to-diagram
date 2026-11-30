@@ -281,6 +281,7 @@ SCHEMA_TENANT_TABLES = frozenset({  # 显式 tenant + 未声明（默认租户�
     'users',
     'v_delivery_line_unified',
     'v_demand_trace_graph',
+    'v_supplier_uninvoiced_open_line',
     'vendor_accounts',
     'vendor_invoice_lines',
     'vendor_invoice_schedules',

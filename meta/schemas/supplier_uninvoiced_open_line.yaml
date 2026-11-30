@@ -1,0 +1,381 @@
+# ============================================
+# 供应商待开票台账 · 分析口径视图（supplier_uninvoiced_open_line）
+# 依据: docs/specs/spec-analytics-view-bo-ui-2026-11-30.md §5.3 / §10（M2）
+#       docs/specs/spec-supplier-uninvoiced-ledger-2026-11-29.md §5（F6 / F14）
+#
+# [为什么是视图]
+#   本对象不新增任何写入路径，只是把 v412 基视图
+#   （v_supplier_uninvoiced_line）投影成 OLAP 引擎可直接聚合的事实表：
+#     · 过滤零余量行（ABS(open_qty) > 1e-6），与列表页口径一致；
+#     · 桶 bucket / 账龄 aging_days / aging_bucket 落库，保证 GROUP BY
+#       与旧页面一致（标签与边界仍由 supplier_uninvoiced_service 定义）。
+#   基视图保持全量（开票后仍需读到 0 行），故不改 v412，只在本投影层过滤。
+#
+# [租户]
+#   view_definition 必须字面出现 tenant_id（gen_tenant_tables 要求），
+#   否则视图不进 TENANT_SCOPED_TABLES ⇒ 引擎不会注入租户谓词。
+#
+# [零行过滤]
+#   视图不暴露 bucket 为空的行；`analytical_model` 的 measure 直接求和
+#   即为页面 KPI，不需要前端二次过滤。
+# ============================================
+
+id: supplier_uninvoiced_open_line
+name: 未开票台账分析
+table_name: v_supplier_uninvoiced_open_line
+description: 只读：供应商待开票台账的分析口径投影（零余量行已过滤，含桶与账龄）
+display_name_field: source_doc_no
+object_type: view
+view_definition: |
+  SELECT
+      l.id                                          AS id,
+      l.source_object                               AS source_object,
+      l.source_line_id                              AS source_line_id,
+      l.source_doc_id                               AS source_doc_id,
+      l.source_doc_no                               AS source_doc_no,
+      l.match_mode                                  AS match_mode,
+      l.basis                                       AS basis,
+      l.pool                                        AS pool,
+      l.supplier_account_id                         AS supplier_account_id,
+      l.supplier_party_id                           AS supplier_party_id,
+      l.item_id                                     AS item_id,
+      l.uom_id                                      AS uom_id,
+      l.order_id                                    AS order_id,
+      l.order_line_id                               AS order_line_id,
+      l.schedule_id                                 AS schedule_id,
+      l.base_qty                                    AS base_qty,
+      l.consumed_qty                                AS consumed_qty,
+      l.open_qty                                    AS open_qty,
+      l.draft_qty                                   AS draft_qty,
+      l.valuation_price                             AS valuation_price,
+      l.price_source                                AS price_source,
+      l.currency_code                               AS currency_code,
+      l.exchange_rate                               AS exchange_rate,
+      l.posting_date                                AS posting_date,
+      l.accrual_eligible                            AS accrual_eligible,
+      l.open_amount                                 AS open_amount,
+      l.anchor_status                               AS anchor_status,
+      l.promised_date                               AS promised_date,
+      l.tenant_id                                   AS tenant_id,
+      CASE
+          WHEN l.open_qty < -0.000001 THEN 'invoiced_unreceived'
+          WHEN l.basis = 'po' THEN 'ordered_unreceived'
+          ELSE 'uninvoiced_receipt'
+      END                                           AS bucket,
+      CAST(MAX(0, julianday(date('now', 'localtime'))
+                  - julianday(COALESCE(l.posting_date, l.promised_date)))
+           AS INTEGER)                              AS aging_days,
+      CASE
+          WHEN COALESCE(l.posting_date, l.promised_date) IS NULL
+              THEN 'UNASSIGNED'
+          WHEN MAX(0, julianday(date('now', 'localtime'))
+                    - julianday(COALESCE(l.posting_date, l.promised_date))) <= 30
+              THEN '0-30'
+          WHEN MAX(0, julianday(date('now', 'localtime'))
+                    - julianday(COALESCE(l.posting_date, l.promised_date))) <= 60
+              THEN '31-60'
+          WHEN MAX(0, julianday(date('now', 'localtime'))
+                    - julianday(COALESCE(l.posting_date, l.promised_date))) <= 90
+              THEN '61-90'
+          ELSE '90+'
+      END                                           AS aging_bucket
+  FROM v_supplier_uninvoiced_line l
+  WHERE ABS(l.open_qty) > 0.000001
+
+# 只读面：不声明写动作；auto_crud / 导入导出均关闭
+import_export:
+  auto_crud: false
+  import_enabled: false
+  export_enabled: false
+
+actions:
+  - id: supplier_uninvoiced_open_line_read
+    name: 查询未开票台账分析行
+    type: crud
+    method: GET
+    path: "/api/v1/supplier_uninvoiced_open_lines/{id}"
+    description: "查询单条分析口径行（合成键 <source_object>:<line_id>）"
+  - id: supplier_uninvoiced_open_line_list
+    name: 查询未开票台账分析列表
+    type: crud
+    method: GET
+    path: "/api/v1/supplier_uninvoiced_open_lines"
+    description: 按桶 / 账龄 / 供应商筛选分析口径行
+
+# 分析看板走 /api/v1/stats/olap/<bo>，权限码只从本块读取（analytics_guard）
+authorization:
+  check: true
+  permissions:
+    read: supplier_uninvoiced:read
+    list: supplier_uninvoiced:read
+
+semantics:
+  category: auxiliary
+  aliases:
+    - 未开票台账分析
+    - 待开票台账分析
+    - Supplier Uninvoiced Open Line
+
+fields:
+  - id: id
+    name: 台账行ID
+    type: string
+    db_column: id
+    required: true
+    unique: true
+    description: "合成主键（<source_object>:<source_line_id>）"
+    semantics:
+      meaning: 跨来源稳定主键
+      primary_key: true
+
+  - id: source_object
+    name: 来源对象
+    type: string
+    db_column: source_object
+    required: true
+    description: purchase_order_schedule / receipt_line / shipment_line / consignment_settlement_line
+
+  - id: source_line_id
+    name: 来源行ID
+    type: integer
+    db_column: source_line_id
+    required: true
+    description: 旧行表主键
+
+  - id: source_doc_id
+    name: 来源单据ID
+    type: integer
+    db_column: source_doc_id
+    required: true
+    description: 旧单据头主键
+
+  - id: source_doc_no
+    name: 来源单号
+    type: string
+    db_column: source_doc_no
+    required: true
+    description: 订单号 / 收货单号 / 交货单号 / 寄售结算单号
+    semantics:
+      meaning: 台账业务号
+      searchable: true
+
+  - id: match_mode
+    name: 匹配模式
+    type: string
+    db_column: match_mode
+    description: po_based / gr_based / shipment_based / consignment_based
+
+  - id: basis
+    name: 口径
+    type: string
+    db_column: basis
+    required: true
+    description: po / receipt / shipment / consignment
+
+  - id: pool
+    name: 单据池
+    type: string
+    db_column: pool
+    description: billing / ap_match
+
+  - id: supplier_account_id
+    name: 供应商账户
+    type: integer
+    db_column: supplier_account_id
+    description: vendor_accounts.id
+
+  - id: supplier_party_id
+    name: 供应商
+    type: integer
+    db_column: supplier_party_id
+    description: parties.id
+
+  - id: item_id
+    name: 物料
+    type: integer
+    db_column: item_id
+    description: items.id
+
+  - id: uom_id
+    name: 单位
+    type: integer
+    db_column: uom_id
+    description: uoms.id
+
+  - id: order_id
+    name: 订单
+    type: integer
+    db_column: order_id
+    description: purchase_orders.id
+
+  - id: order_line_id
+    name: 订单行
+    type: integer
+    db_column: order_line_id
+    description: purchase_order_lines.id
+
+  - id: schedule_id
+    name: 计划行
+    type: integer
+    db_column: schedule_id
+    description: purchase_order_schedules.id
+
+  - id: base_qty
+    name: 基数
+    type: number
+    db_column: base_qty
+    description: 计划量 / 净收量 / 发货量 / 寄售消耗量
+
+  - id: consumed_qty
+    name: 已消耗量
+    type: number
+    db_column: consumed_qty
+    description: 已开票 / 已匹配数量
+
+  - id: open_qty
+    name: 未开票量
+    type: number
+    db_column: open_qty
+    description: base_qty - consumed_qty（零行已在视图层过滤）
+
+  - id: draft_qty
+    name: 草稿占用量
+    type: number
+    db_column: draft_qty
+    description: 草稿/已提交发票占用量（不计入可开票量）
+
+  - id: valuation_price
+    name: 估值单价
+    type: number
+    db_column: valuation_price
+    description: 订单行单价 / 寄售消耗单价
+
+  - id: price_source
+    name: 价格来源
+    type: string
+    db_column: price_source
+    description: po / consignment
+
+  - id: currency_code
+    name: 币种
+    type: string
+    db_column: currency_code
+    description: currencies.code，缺省 CNY
+
+  - id: exchange_rate
+    name: 汇率
+    type: number
+    db_column: exchange_rate
+    description: 订单汇率，缺省 1
+
+  - id: posting_date
+    name: 会计时点
+    type: date
+    db_column: posting_date
+    description: 收货日 / 发货日 / 寄售消耗日；B1 计划行为空
+
+  - id: accrual_eligible
+    name: 可计提
+    type: integer
+    db_column: accrual_eligible
+    description: 1=可计提（收货 / 寄售），0=仅催票
+
+  - id: open_amount
+    name: 未开票金额
+    type: number
+    db_column: open_amount
+    description: open_qty * valuation_price（单价为空时为空）
+
+  - id: anchor_status
+    name: 锚点状态
+    type: string
+    db_column: anchor_status
+    description: 来源行状态
+
+  - id: promised_date
+    name: 承诺日期
+    type: date
+    db_column: promised_date
+    description: 计划行承诺日期（B3 为空）
+
+  - id: tenant_id
+    name: 租户ID
+    type: integer
+    db_column: tenant_id
+    description: 订单 / 收货 / 结算所属组织
+
+  - id: bucket
+    name: 台账桶
+    type: string
+    db_column: bucket
+    required: true
+    description: uninvoiced_receipt / ordered_unreceived / invoiced_unreceived（F6）
+
+  - id: aging_days
+    name: 账龄天数
+    type: integer
+    db_column: aging_days
+    description: max(0, as_of - COALESCE(posting_date, promised_date))，锚点为空则 NULL
+
+  - id: aging_bucket
+    name: 账龄分桶
+    type: string
+    db_column: aging_bucket
+    description: 0-30 / 31-60 / 61-90 / 90+ / UNASSIGNED（F14，边界 30/60/90）
+
+# 视图上不建 FK；引用口径留在基表侧
+relations: []
+
+analytical_model:
+  enabled: true
+  fact:
+    table: v_supplier_uninvoiced_open_line
+    alias: f
+    measures:
+      - id: open_amount
+        field: f.open_amount
+        aggregation: sum
+        display_name: 未开票金额
+        format: '#,##0.00'
+      - id: open_qty
+        field: f.open_qty
+        aggregation: sum
+        display_name: 未开票量
+        format: '#,##0.###'
+      - id: line_count
+        field: f.id
+        aggregation: count
+        display_name: 台账行数
+        format: '#,##0'
+  dimensions:
+    - id: basis
+      field: f.basis
+      display_name: 口径
+      hierarchy_level: 1
+    - id: bucket
+      field: f.bucket
+      display_name: 台账桶
+      hierarchy_level: 2
+      parent_dimension: basis
+    - id: supplier_account_id
+      field: f.supplier_account_id
+      display_name: 供应商账户
+      hierarchy_level: 3
+      parent_dimension: bucket
+
+ui_view_config:
+  skip_auto_menu: true
+  analytics_board:
+    title: 未开票台账分析
+    default_dimensions:
+      - basis
+      - bucket
+    default_measures:
+      - open_amount
+      - open_qty
+    kpis:
+      - open_amount
+      - open_qty
+      - line_count
+    chart: bar
+    export_filename: 未开票台账汇总
