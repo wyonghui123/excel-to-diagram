@@ -1,15 +1,17 @@
 # docs/specs 索引
 
 > **由 `scripts/gen_specs_index.py` 生成，请勿手工编辑。**
-> 共 436 篇 / 41 个分组；日期取自文件 mtime，状态取自正文「状态：」行。
+> 共 438 篇 / 41 个分组；日期取自文件 mtime，状态取自正文「状态：」行。
 > 校验：`python scripts/gen_specs_index.py --check`（不一致时重新生成即可）。
 
-## （根目录） (312)
+## （根目录） (314)
 
 - [作业层实现规格：任务 / 派工包 / 波次 / 物理移动](spec-wms-work-execution-impl-2026-11-23.md) · 2026-11-30
 - [待开票台账（Supplier Uninvoiced Ledger）实施方案 v2 — 单一事实审视版](spec-supplier-uninvoiced-ledger-2026-11-29.md) — M0 · 2026-11-30
 - [设备运行时切片（P1）实现规格：停机台账 + 运行状态机](spec-device-runtime-p1-2026-11-30.md) · 2026-11-30
+- [设备集成层（P2）实现规格：共享内核 + 接入契约](spec-device-integration-p2-2026-11-30.md) · 2026-11-30
 - [批次 F 平台基座（CAP-24~27）实施规范 — 草案](spec-batch-f-platform-foundation-2026-11-29.md) — 草案 · 2026-11-30
+- [仓库自动化 / PLC 集成层：头部产品研究](research-warehouse-automation-integration-2026-11-30.md) · 2026-11-30
 - [设备层集成待办：头部产品对标研究](research-device-layer-integration-vendors-2026-11-30.md) · 2026-11-30
 - [批次 F 头部产品二次研究（2026-11-29）](research-batch-f-head-products-2026-11-29.md) · 2026-11-30
 - [工序委外（工序外协）实现规格](spec-outsourcing-operation-2026-11-28.md) · 2026-11-29

@@ -47,6 +47,7 @@
 | `scripts/debug/verify/startup_breakdown.py` | `create_app()` 分段计时探针，输出 first/warm 两轮基线 | `python scripts/debug/verify/startup_breakdown.py --skip-preflight --json docs/testing/startup-baseline.json` |
 
 约束提醒：
+- 统一测试入口**真源** = `scripts/test_entry.py`（已入库）；仓外 `d:\filework\test.py` 仅是 runpy 兼容包装，改逻辑请改真源。
 - `scripts/debug/` 整目录被 `.gitignore` 忽略，新增脚本需 `git add -f` 才入库（当前 `verify/startup_breakdown.py` 已强制入库）。
 - 新增测试态开关**只改** `env_flags.py`，不要在测试文件里散落 `os.environ[...] = ...`；需要反例的用例自行保存-修改-恢复。
 - 守卫命中前提必须是「哈希一致 **且** 期望对象存在」；只比哈希会在库被删表后永久跳过（见 spec v4.0 §③）。

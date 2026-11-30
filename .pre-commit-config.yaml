@@ -84,3 +84,13 @@ repos:
         pass_filenames: false
         files: ^(meta/schemas/.*\.ya?ml|meta/core/declaration_(schema|consumers)\.py)$
         stages: [pre-commit]
+
+      # 9. docs/specs 索引重生（438 篇；只在 specs 变更时跑，约 0.3s）
+      #    命中后会自动改写 docs/specs/INDEX.md，需 git add 后重新提交
+      - id: specs-index
+        name: Specs index (auto-regen)
+        entry: python scripts/gen_specs_index.py
+        language: system
+        pass_filenames: false
+        files: ^docs/specs/.*\.md$
+        stages: [pre-commit]

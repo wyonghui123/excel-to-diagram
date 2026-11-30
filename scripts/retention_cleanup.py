@@ -29,6 +29,8 @@ TARGETS = [
     ("meta/db_monitor_logs", 168, 0, ("*",)),
     # 调试期快照 (trial/check/v353 备份): 单文件约 200MB, 不清理会长期占 GB 级
     (".runtime", 72, 1, ("*.db", "*.db.bak.*", "*.db.backup-*")),
+    # 主库手工备份 (meta/architecture.db.bak.*): 4 × 200MB 长期滞留, 保留最新 1 个
+    ("meta", 72, 1, ("*.db.bak.*", "*.db.backup-*")),
 ]
 
 
