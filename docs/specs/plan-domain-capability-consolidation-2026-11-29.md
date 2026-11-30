@@ -1322,6 +1322,7 @@ def transform(src: dict, mapping: dict, *, defaults=None, overrides=None,
 | 2026-11-30 | U-G2a CAP-29 内核 + 采购履约 | `6a10ceb4` | test_derived_rollup 5 passed；PO 履约 9 / PO guard 37 / receipt 35 / style guard 6 全绿 | 行级聚合 SQL 与派生规则以钩子留在域内，内核只做编排；`recompute_all` 键名映射 `headers→orders`；二次重算 `lines_written/headers_written = 0`（状态/数值零变更） |
 | 2026-11-30 | U-G2b 销售履约迁移 | `648dbea4` | 销售履约 35 / 状态写入边界 3 / style guard 6 全绿 | `check_drift` 改为 `scan(limit=None)` 全量扫描 + 同结构薄封装；INV-1 静态扫描期望收敛为仅 `transfer_order_service.py`；CI 期次不迁、不设全局状态映射（见 §20.5 两项决策） |
 | 2026-11-30 | U-G2c 过账段编排 | `f41d631d` | posting_stage 9；领料 25 / 调拨桥接 9 / 调拨 28 / 发运 34 / 调拨在途红冲 3 / 在途 26 / 发运单一事实 6 / 发运 DOC_FLOW 6 / 发运红冲 6 / style guard 6 全绿 | `StageResult` 三字段；事件键格式逐字保留（顺序键排除 `:in`）；收货不在途路径不改；`test_shipment_return_doc_flow` 的 reconcile 用例在 HEAD 即失败（v214 DDL 缺 `tenant_id`，见 §20.6 遗留） |
+| 2026-12-01 | U-H1 CAP-32 字段冻结 | `9f2db6f1`→`4e2950c4` | test_field_freeze 16；报价守卫 / 合同守卫 / 订单计划行守卫与计费口径 / CI 守卫 / 行来源 / 计划行 / 贷项全绿 | 新增 `field_freezes` 声明（与 `field_policies` 语义分离，理由见 §20.8）；`when` 增 `always`；R-SCH-15 有意不迁移；CI 反向单号用例为日期依赖历史问题 |
 
 ---
 
@@ -1468,6 +1469,28 @@ DoD：`test_posting_stage` 9 passed；领料 25 / 调拨桥接 9 / 调拨服务 
 
 U-G1a → U-G1b（同 `customer_invoice/*`）→ U-G1c（独立可并行）→ U-G2a → U-G2b（同 `customer_invoice/*`，须在 U-G1b 之后）→ U-G2c（与 U-G1b 共用 `transfer_order_service.py`，须串行）。
 
+### 20.8 U-H1 CAP-32 字段冻结（H 批）
+
+实施结果（`9f2db6f1` / `50260f53` / `62e4fc6b` / `4e2950c4`）：
+
+1. **声明位置**：新增 YAML 顶层键 `field_freezes`（挂 `MetaObject.field_freezes`），**不进入 `field_policies`**。理由有两点：① `field_policies` 语义是「存在即违规」的可编辑性，更新 payload 携带未变字段会被误判 `FIELD_POLICY_VIOLATION`；② `sales_order_schedule` 的冻结依据是**父订单状态**，而 `field_policies.when.state` 被 lint 限定为本对象状态，无法表达。`field_freezes` 只由 `field_freeze` 消费，`FieldPolicyEngine` 不读，语义边界写进两侧注释。
+2. **求值复用**：`FieldPolicyEngine.matches(entry, ctx)` 公开单条 `when` 判定，`field_freeze` 复用同一实现，不另起状态/角色匹配口径。
+3. **判定接口**：`assert_unlocked(data, old, *, is_create=False, policies, context=None, error_factory=None, comparator=None)`。创建态或无旧值直接返回；比较前先判 `field in data`（区分缺键与显式 None）；`comparator(field, old, new)` 由各单据注入原生比较口径：
+   - 报价：原值 `==`（默认）
+   - 合同：旧值空则跳过，否则 `str(old) == str(new or '')`
+   - 订单计划行：`str(old) == str(new)`
+   - CI 贷项行：双空视为未变，否则两侧非空且 `strip()` 相等
+   - CI 计划行：`billing_base_amount` 走 `EPSILON` 容差，其余同贷项行
+4. **`when` 新增 `always: true` 维度**（与 `state`/`role` 互斥），用于 CI 行级身份字段——与状态无关、生成即锁。
+5. **effect**：只接受 `hidden/readonly/locked`。声明统一用 `readonly`（inline 解析白名单不含 `locked`）；`locked` 语义仍支持（测试直接构造条目验证）。
+6. **迁移**：报价 `SQ_ERR_FIELD_LOCKED`、合同 `C-R3`、销售订单计划行 `SCHEDULE_LOCKED`（原手写白名单常量删除）、CI `INVOICE_CREDIT_LINE_LOCKED` / `INVOICE_LINE_SOURCE_LOCKED`。错误类 / 错误码 / 消息逐字保持。
+7. **有意不迁移**：`sales_order_guard_service` 的 R-SCH-15（`BILLING_AMOUNT_LOCKED`）含「比例 ↔ 固定金额」口径切换判断与金额数值容差，属计费业务规则而非纯字段冻结，保留手写——避免把业务判定塞进通用内核、也避免改动错误码。
+8. **测试**：`meta/tests/core/test_field_freeze.py`（16 例：内核行为 10 + 4 单据声明 6）。
+
+DoD：`test_field_freeze` 16 passed；报价守卫、合同守卫、订单计划行守卫 / 计费口径、CI 守卫 / 行来源 / 计划行 / 贷项全绿；lint 无 `field_freezes` 相关违规（`state_field_matrix` 过期属他人未提交变更遗留）。
+
+已知遗留（非本单元）：`test_customer_invoice_guard.py::test_posted_to_reversed_delegates_reverse` 硬编码 `SRV-202611`，而红票取号按当天生成，今日为 `SRV-202612`，属日期依赖的历史用例。
+
 ---
 
 ## 21. 单一事实（SSOT）审视
@@ -1485,7 +1508,7 @@ U-G1a → U-G1b（同 `customer_invoice/*`）→ U-G1c（独立可并行）→ U
 | 承诺量（跨单据） | `doc_flow` 边 + 未清量视图 | CAP-41 `promise` 只读结果 | 不落表、不缓存 |
 | 容差 | `control_parameter_defs` + 覆盖列 | CAP-30 `Bounds` | 代码中不得再出现容差常量（现有常量全部转调） |
 | 过账事实 | `inventory_transactions`（`source_event_key` 唯一） | 单据状态 = 派生 | `event_key` 是过账幂等键，与 CAP-16 请求幂等键**语义不同、不得混用** |
-| 字段冻结策略 | YAML `field_policies` | 守卫执行 | 守卫代码不得再维护字段清单 |
+| 字段冻结策略 | YAML `field_freezes`（变更感知冻结）/ `field_policies`（可编辑性） | 守卫经 `field_freeze` / `FieldPolicyEngine` 执行 | 守卫代码不得再维护字段清单 |
 | 工作日历 | 班次/日历主数据 | CAP-33 计算窗口 | 员工/资源/工单不得各存一份窗口字典 |
 | 合同消耗 | `v_doc_flow_consumed_qty` | 合同守卫读取 | 基类只读视图，不缓存余量 |
 | 派生任务 | `tasks` 表 | 键语义 = 业务事实 | 不得按「最新」与「非终态」两种口径各判一次 |
