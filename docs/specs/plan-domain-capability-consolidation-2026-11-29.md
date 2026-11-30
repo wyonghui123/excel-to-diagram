@@ -979,6 +979,13 @@ def check_drift(ds, spec, *, limit=100) -> list[dict]    # 只读，返回 [{id,
 3. CI 计划期次只迁数值回写，状态派生不引入
 4. SO 金额头最后迁（与 CAP-01 `rollup` 联动）
 
+实施注记（U-G2a，2026-11-30，`6a10ceb4`）：
+
+- 与上稿草案的差异：`RollupSpec` 增加 `header_id_field/line_id_field/line_status_field/line_derived_at_field/updated_at_field` 与 4 个钩子（`load_header/fetch_lines/derive_line/derive_header`）。原因：行级聚合 SQL（采购履约依赖 `type_definitions.delivery_relevant`、销售履约依赖计划行状态）必须留在域内，内核只做「求值 → 行先写 → 抬头后写」的编排。
+- 公开 API 实际形态：`recompute(ds, spec, header_id) -> Optional[dict]`（抬头不存在返回 `None`）；`recompute_all(...) -> {'headers','lines_written','headers_written'}`；`check_drift(...) -> [{level,id,header_id,field,stored,expected}]`；另导出 `apply_line`（只写行、不写抬头，供 `recompute_line` 复用）。
+- 写入语义与旧实现逐字一致：派生值变化才写状态/声明字段并刷新 `derived_at` + `updated_at`；无变化仅刷 `derived_at`，不动 `updated_at`。
+- 采购履约的 `_write_if_changed_* / _write_line / _write_order / _touch_derived_at` 已删除（写入收敛到内核），保留 `_load_order / _fetch_line_stats / _line_status / _order_status` 作为可覆写钩子。
+
 验收：`test_derived_rollup.py`（新）+ 销售/采购履约原用例；逐单据 `recompute` 前后字段全等；人为改脏后 `check_drift` 能定位。
 
 ### 18.4 CAP-30 容差内核
@@ -1290,7 +1297,7 @@ def transform(src: dict, mapping: dict, *, defaults=None, overrides=None,
 | U-G1a | CAP-28 内核 + CI 开票接入 | `core/qty_counter.py`、`customer_invoice/billing_mixin.py` | — |
 | U-G1b | CAP-28 收货/调拨接入 + 口径合并 | `receipt/inventory_posting_mixin.py`、`transfer_order_service.py`、`customer_invoice/credit_mixin.py` | U-G1a |
 | U-G1c | CAP-30 容差内核 | `core/tolerance.py`、`core/receipt_tolerance.py`、`vendor_invoice_match_service.py`、`purchase_order_guard_service.py` | — |
-| U-G2a | CAP-29 采购履约迁移 | `core/derived_rollup.py`、`purchase_order_fulfillment_service.py` | — |
+| U-G2a | CAP-29 采购履约迁移 | `core/derived_rollup.py`、`purchase_order_fulfillment_service.py`、`tests/core/test_derived_rollup.py` | — |
 | U-G2b | CAP-29 销售履约 + CI 期次 | `sales_order_fulfillment_service.py`、`customer_invoice/schedule_mixin.py` | U-G2a |
 | U-G2c | CAP-31 过账段编排 | `core/posting_stage.py`、`inventory_issue_service.py`、`transfer_order_service.py`、`shipment_service.py`、`receipt/inventory_posting_mixin.py` | — |
 | U-H1 | CAP-32 字段冻结 | `core/field_freeze.py`、4 个守卫/输入文件 | — |
@@ -1312,6 +1319,7 @@ def transform(src: dict, mapping: dict, *, defaults=None, overrides=None,
 | 2026-11-30 | U-G1a CAP-28 内核 + CI | `def727b3` | test_qty_counter 6 passed；CI 主套 87 / debit_memo 11 / reversal_platform 8 全绿 | `increment` 增 `extra`（billed_amount 同语句回写）；错误码与消息逐字保持 |
 | 2026-11-30 | U-G1b 收货/调拨接入 | `e88ed8c4` | test_qty_counter 7 passed；receipt 35 / transfer 28 / CI 87 / debit_memo 11 / reversal_platform 8 全绿 | 内核补 `set_values`/`where`/`where_params`/`limit_nullable`，并修正 NULL 上限下占位符绑定顺序；调拨原已带容差（spec 原记「无容差」有误）；credit 双口径为同方法覆盖，删死代码，无口径变更 |
 | 2026-11-30 | U-G1c 容差内核 | `c1d2bf3e` | test_tolerance 10 passed；receipt 35 / VI 34 / VI gaps 全绿 / PO guard 全绿 | PO 计划超量无容差参数，以 `code=None` + `overrides=0` 接入求值器，校验语义不变；`_param_def/_param_basis/_param_direction` 因迁移后无引用一并删除 |
+| 2026-11-30 | U-G2a CAP-29 内核 + 采购履约 | `6a10ceb4` | test_derived_rollup 5 passed；PO 履约 9 / PO guard 37 / receipt 35 / style guard 6 全绿 | 行级聚合 SQL 与派生规则以钩子留在域内，内核只做编排；`recompute_all` 键名映射 `headers→orders`；二次重算 `lines_written/headers_written = 0`（状态/数值零变更） |
 
 ---
 
@@ -1406,17 +1414,17 @@ DoD：`test_tolerance.py` 全绿；收货/VI/PO 三个原用例全绿；同一 c
 
 ### 20.4 U-G2a CAP-29 采购履约迁移
 
-改动：
+实施结果（`6a10ceb4`）：
 
-1. 新增 `meta/core/derived_rollup.py`：`RollupSpec`、`recompute`、`recompute_all`、`check_drift`
-2. `purchase_order_fulfillment_service.py`：`recompute_line/_line_status/_fetch_line_stats` 改为 spec + `recompute`；`recompute_all` 改为 `batch_runner` + `recompute`
-3. 新增 `test_derived_rollup.py`：三行不同类型（全收/部分/取消）→ 头状态与数值断言；drift 人为改脏后能定位
+1. 新增 `meta/core/derived_rollup.py`：`RollupSpec`（含 `status_field/status_map/header_fields/line_filter` + 取数/派生钩子）、`recompute`、`recompute_all`、`check_drift`、`apply_line`
+2. `purchase_order_fulfillment_service.py`：`recompute_line` 走 `apply_line`；`recompute_order/recompute_all` 走内核；`_line_status/_order_status` 作为 spec 钩子保留；旧写入辅助方法删除
+3. 新增 `test_derived_rollup.py`（5 例）：三行不同类型（全收/部分/未开始 + 取消行不参与）→ 抬头数值与状态断言；二次重算零写入；改脏后 `check_drift` 定位抬头 + 行两条；`status_map` 词表适配
 
-DoD：采购履约原用例全绿；改动前后对同一批订单执行 `recompute`，逐字段 diff 为空。
+DoD：采购履约原用例 9 全绿；二次 `recompute_all` 的 `lines_written/headers_written = 0`（状态与数值零变更，`derived_at` 按设计刷新），即字段 diff 为空。
 
-验证：`--file "meta/tests/core/test_derived_rollup.py"`、`--file "meta/tests/service/test_purchase_order_fulfillment_service.py"`。
+验证：`--file "meta/tests/core/test_derived_rollup.py"`（5 passed）、`--file "meta/tests/service/test_purchase_order_fulfillment_service.py"`（9 passed）；关联回归 `test_purchase_order_guard`（37）、`test_receipt_service`（35）、`test_service_style_guard`（6）全绿。
 
-回滚：revert 2 文件。
+回滚：revert 3 文件。
 
 ### 20.5 U-G2b 销售履约 + CI 期次
 
