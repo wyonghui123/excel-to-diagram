@@ -27,7 +27,6 @@ from meta.services.customer_invoice.constants import (
     SOURCE_TYPES,
     RED_INVOICE_TYPE_CODE,
     DEFAULT_INVOICE_TYPE_CODE,
-    PLAN_LINE_LOCKED_FIELDS,
     CREDIT_LINE_LOCKED_FIELDS,
     EPSILON,
     HEADER_FIELDS
@@ -38,8 +37,24 @@ from meta.services.customer_invoice.common import (
     _to_decimal,
     _blank
 )
+from meta.core.field_freeze import assert_unlocked, policies_for
 
 logger = logging.getLogger('meta.services.customer_invoice_service')
+
+
+def _text_field_same(field: str, old_value: Any, new_value: Any) -> bool:
+    """贷项行原口径：双空视为未变；否则要求两侧非空且 strip 后相等。"""
+    if _blank(old_value) and _blank(new_value):
+        return True
+    return (not _blank(old_value) and not _blank(new_value)
+            and str(old_value).strip() == str(new_value).strip())
+
+
+def _plan_field_same(field: str, old_value: Any, new_value: Any) -> bool:
+    """计划行原口径：金额按 EPSILON 容差，其余同贷项行文本比较。"""
+    if field == 'billing_base_amount':
+        return abs(_to_decimal(old_value) - _to_decimal(new_value)) <= EPSILON
+    return _text_field_same(field, old_value, new_value)
 
 
 class InvoiceInputMixin:
@@ -259,37 +274,29 @@ class InvoiceInputMixin:
                     field_name=field, rule='INVOICE_CREDIT_LINE_LOCKED')
             return
 
-        for field in CREDIT_LINE_LOCKED_FIELDS:
-            if field not in payload:
-                continue
-            old = existing.get(field)
-            new = payload.get(field)
-            if _blank(old) and _blank(new):
-                continue
-            same = (not _blank(old) and not _blank(new)
-                    and str(old).strip() == str(new).strip())
-            if not same:
-                raise CustomerInvoiceError(
-                    '贷项行的来源字段生成后不可修改（%s）' % field,
-                    field_name=field, rule='INVOICE_CREDIT_LINE_LOCKED')
+        # 声明：meta/schemas/customer_invoice_line.yaml › field_freezes
+        assert_unlocked(
+            payload, existing,
+            policies=policies_for(
+                'customer_invoice_line', rule='INVOICE_CREDIT_LINE_LOCKED'),
+            comparator=_text_field_same,
+            error_factory=lambda field, rule: CustomerInvoiceError(
+                '贷项行的来源字段生成后不可修改（%s）' % field,
+                field_name=field, rule=rule or 'INVOICE_CREDIT_LINE_LOCKED'))
 
     def _assert_plan_identity_locked(self, existing: Dict[str, Any],
                                      row: Dict[str, Any]) -> None:
         """计划行身份字段冻结：换绑期次/口径会让过账写错累计。"""
-        for field in PLAN_LINE_LOCKED_FIELDS:
-            old = existing.get(field)
-            new = row.get(field)
-            if _blank(old) and _blank(new):
-                continue
-            if field == 'billing_base_amount':
-                same = abs(_to_decimal(old) - _to_decimal(new)) <= EPSILON
-            else:
-                same = (not _blank(old) and not _blank(new)
-                        and str(old).strip() == str(new).strip())
-            if not same:
-                raise CustomerInvoiceError(
-                    '开票计划行的来源字段不可修改（%s）' % field,
-                    field_name=field, rule='INVOICE_LINE_SOURCE_LOCKED')
+        # 声明：meta/schemas/customer_invoice_line.yaml › field_freezes
+        assert_unlocked(
+            row, existing,
+            policies=policies_for(
+                'customer_invoice_line',
+                rule='INVOICE_LINE_SOURCE_LOCKED'),
+            comparator=_plan_field_same,
+            error_factory=lambda field, rule: CustomerInvoiceError(
+                '开票计划行的来源字段不可修改（%s）' % field,
+                field_name=field, rule=rule or 'INVOICE_LINE_SOURCE_LOCKED'))
 
     def _apply_price_override(self, line: Dict[str, Any],
                               payload: Dict[str, Any],

@@ -866,3 +866,18 @@ ui_view_config:
 doc_flow:
   pools:
     - pool: billing
+
+# [CAP-32] 行级身份字段生成后即冻结（变更感知；与发票状态无关）。
+field_freezes:
+  - id: customer_invoice_line_credit_locked
+    fields: [original_invoice_line_id, source_doc_type, source_line_id,
+             shipment_line_id, schedule_id, order_line_id]
+    when: {always: true}
+    effect: readonly
+    rule: INVOICE_CREDIT_LINE_LOCKED
+  - id: customer_invoice_line_plan_identity_locked
+    fields: [schedule_id, billing_basis, billing_base_amount,
+             source_doc_type, source_line_id]
+    when: {always: true}
+    effect: readonly
+    rule: INVOICE_LINE_SOURCE_LOCKED
