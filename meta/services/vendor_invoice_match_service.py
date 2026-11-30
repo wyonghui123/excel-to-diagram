@@ -357,6 +357,11 @@ def _f(value: Any) -> float:
         return 0.0
 
 
+def _opt_float(value: Any) -> Optional[float]:
+    """`None` 透传（容差单侧不生效），其余转 float。"""
+    return None if value is None else float(value)
+
+
 def _s(value: Any) -> str:
     return '' if value is None else str(value).strip()
 
@@ -735,14 +740,6 @@ class VendorInvoiceMatchService:
                 'AP_SHIPMENT_NOT_SHIPPED', 'shipment_line_id')
 
     # ------------------------------------------------------------------ 参数解析
-    def _param_def(self, code: str) -> Optional[Dict[str, Any]]:
-        rows = self._rows(
-            'SELECT id, default_value, value_type, tolerance_basis, tolerance_direction '
-            "FROM control_parameter_defs WHERE code = ? AND status = 'active'",
-            [code], 'control_parameter_defs',
-        )
-        return rows[0] if rows else None
-
     #: 供应商级容差覆盖（§13.4 M3）：控制参数码 → vendor_accounts 覆盖列。
     #: 仅价格 / 数量两类容差支持供应商覆盖；其余容差码沿用四维解析链。
     SUPPLIER_TOLERANCE_OVERRIDE_COLUMNS = {
@@ -934,28 +931,23 @@ class VendorInvoiceMatchService:
         kernel = VendorInvoiceAmountService(self.ds)
         return kernel._currency_decimals(header.get('currency_id'))
 
-    def _param_basis(self, code: str) -> str:
-        definition = self._param_def(code) or {}
-        return _s(definition.get('tolerance_basis')).lower() or 'percent'
-
-    def _param_direction(self, code: str) -> str:
-        """R-VI-47：tolerance_direction 消费点；null/未知按 upper（默认行为不变）。"""
-        definition = self._param_def(code) or {}
-        direction = _s(definition.get('tolerance_direction')).lower()
-        return direction if direction in ('upper', 'lower', 'both') else 'upper'
-
     def _allowed_bounds(self, base: float, code: str, **dims):
-        """容差上下界（R-VI-47）：percent → base×(1±tol%)；absolute → base±tol。
+        """容差上下界（CAP-30 唯一求值器）：percent → base×(1±tol%)；absolute → base±tol。
 
-        返回 (lower, upper)，不生效的一侧为 None。
+        供应商覆盖层先于参数读取解析成显式容差，再交给内核；返回 (lower, upper)，
+        不生效的一侧为 None（float，保持调用方比较口径不变）。
         """
-        tolerance = self.resolve_param(code, default=0.0, **dims)
-        direction = self._param_direction(code)
-        delta = tolerance if self._param_basis(code) == 'absolute' \
-            else base * tolerance / 100.0
-        lower = base - delta if direction in ('lower', 'both') else None
-        upper = base + delta if direction in ('upper', 'both') else None
-        return lower, upper
+        from meta.core.tolerance import ToleranceResolver
+
+        tolerance = None
+        column = self.SUPPLIER_TOLERANCE_OVERRIDE_COLUMNS.get(code)
+        supplier_account_id = dims.get('supplier_account_id')
+        if supplier_account_id and column:
+            tolerance = self._supplier_tolerance_override(
+                supplier_account_id, column)
+        bounds = ToleranceResolver(self.ds).bounds(
+            code, base, dims=dims, overrides=tolerance)
+        return (_opt_float(bounds.lower), _opt_float(bounds.upper))
 
     # ------------------------------------------------------------------ 公共入口
     def match(self, invoice_id: Any, *, user_name: str = 'system',

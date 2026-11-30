@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""收货超收容差解析 —— 唯一入口。
+"""收货超收容差解析 —— CAP-30 容差内核的薄封装（保留旧函数名，6 处调用点不变）。
 
 依据: docs/specs/spec-outsourcing-operation-2026-11-28.md v1.5
   SS28（容差基数唯一 = purchase_order_lines.qty）
@@ -14,33 +14,21 @@
 
 from __future__ import annotations
 
-import logging
 from decimal import Decimal
 from typing import Any
 
-logger = logging.getLogger(__name__)
-
 TOLERANCE_PARAM = 'receipt_over_tolerance_percent'
-_ZERO = Decimal('0')
 
 
 def resolve_receipt_tolerance_ratio(ds: Any, org_id: Any = None,
                                     document_type_id: Any = None) -> Decimal:
     """返回超收容差倍数（0.05 = 5%）。
 
-    解析失败不打断单据落库，按 0 处理（宁可拒绝超收，不可静默放大）。
+    转调 `core.tolerance.ToleranceResolver.ratio`；解析失败不打断单据落库，
+    按 0 处理（宁可拒绝超收，不可静默放大）。
     """
-    percent = None
-    try:
-        from meta.services.control_parameter_service import ControlParameterResolver
-        percent = ControlParameterResolver(ds).resolve(
-            TOLERANCE_PARAM,
-            {'org_id': org_id, 'document_type_id': document_type_id})
-    except Exception as exc:  # noqa: BLE001 - 精简库/无参数表时按 0
-        logger.debug('[receipt] 读取超收容差失败，按 0 处理: %s', exc)
-    if percent in (None, ''):
-        return _ZERO
-    try:
-        return Decimal(str(percent)) / Decimal('100')
-    except Exception:  # noqa: BLE001
-        return _ZERO
+    from meta.core.tolerance import ToleranceResolver
+
+    return ToleranceResolver(ds).ratio(
+        TOLERANCE_PARAM,
+        dims={'org_id': org_id, 'document_type_id': document_type_id})

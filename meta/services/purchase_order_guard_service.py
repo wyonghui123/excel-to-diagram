@@ -19,6 +19,7 @@ from meta.core.exceptions import StateMachineViolationError
 from meta.core.line_items import LineItems
 from meta.core.service_guard_base import DomainGuardError, ServiceGuard
 from meta.core.state_machine_guard import check_declared_state_transition
+from meta.core.tolerance import ToleranceResolver
 from meta.services.sales_order_amount_service import SalesOrderAmountService, _as_float
 from meta.services.state_rule_meta import get_meta_object
 
@@ -644,7 +645,10 @@ class PurchaseOrderGuardService(ServiceGuard):
             [line.get('id'), current_id or -1])
         total = _num(rows[0].get('total')) if rows else 0.0
         line_qty = _num(line.get('qty')) or 0.0
-        if (total or 0.0) + promised_qty > line_qty:
+        # 计划超量暂无容差参数：接入 CAP-30 统一求值器，显式口径 0（严格），语义不变
+        cap = ToleranceResolver(self.ds).bounds(
+            None, line_qty, direction='upper', overrides=0)
+        if (total or 0.0) + promised_qty > float(cap.upper or 0):
             raise PurchaseOrderGuardError(
                 '计划行承诺数量合计 {0} 超过订单行数量 {1}'.format(
                     (total or 0.0) + promised_qty, line_qty),
