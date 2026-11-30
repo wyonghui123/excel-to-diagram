@@ -52,8 +52,10 @@
 
 from typing import List, Dict, Any, Optional, Set, Tuple
 from dataclasses import dataclass, field
+from datetime import date
 import hashlib
 import json
+import re
 import time
 import logging
 
@@ -62,6 +64,11 @@ from meta.core.models import registry
 from meta.core.tenant_sql_guard import tenant_condition
 
 logger = logging.getLogger(__name__)
+
+#: 过滤算子白名单（guard 校验与 YAML 声明共用同一集合）
+SUPPORTED_FILTER_OPS = frozenset({"eq", "in", "gte", "lte", "contains"})
+_RUNTIME_TOKEN_RE = re.compile(r"@([a-z_][a-z0-9_]*)")
+_RANGE_OP_SQL = {"eq": "=", "gte": ">=", "lte": "<="}
 
 
 @dataclass
@@ -81,6 +88,8 @@ class DimensionDef:
     hierarchy_level: int = 0
     join_path: List[Dict[str, str]] = field(default_factory=list)
     parent_dimension: str = ""
+    #: 该维度允许的过滤算子（YAML `filter_ops`），缺省仅等值
+    filter_ops: List[str] = field(default_factory=lambda: ["eq"])
 
 
 @dataclass
@@ -102,6 +111,10 @@ class AnalyticalModelDef:
     measures: Dict[str, MeasureDef] = field(default_factory=dict)
     dimensions: Dict[str, DimensionDef] = field(default_factory=dict)
     aggregates: Dict[str, AggregateDef] = field(default_factory=dict)
+    #: 模型级关键字检索列（`filters.search` 生成 OR-LIKE）
+    search_columns: List[str] = field(default_factory=list)
+    #: 模型级运行期参数（如 as_of），在维度表达式里以 `@as_of` 引用
+    runtime_params: List[str] = field(default_factory=list)
     #: 模型内容指纹（由 analytical_model 原文派生）：YAML 变更即自动换缓存键。
     version: str = ""
 
@@ -295,6 +308,7 @@ class AnalyticalEngine:
                 hierarchy_level=d_data.get("hierarchy_level", 0),
                 join_path=d_data.get("join_path", []),
                 parent_dimension=d_data.get("parent_dimension", ""),
+                filter_ops=[str(op) for op in (d_data.get("filter_ops") or ["eq"])],
             )
             if dim.id:
                 model.dimensions[dim.id] = dim
@@ -312,7 +326,96 @@ class AnalyticalEngine:
             if agg.id:
                 model.aggregates[agg.id] = agg
 
+        model.search_columns = [str(c) for c in (data.get("search_columns") or [])]
+        model.runtime_params = [str(p) for p in (data.get("runtime_params") or [])]
+
         return model
+
+    def _runtime_values(self, model: AnalyticalModelDef,
+                        filters: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+        """提取模型声明的运行期参数（如 as_of），未传时给默认值。"""
+        values: Dict[str, Any] = {}
+        for name in model.runtime_params:
+            raw = (filters or {}).get(name)
+            if name == "as_of":
+                values[name] = str(raw) if raw else date.today().isoformat()
+            elif raw is not None:
+                values[name] = raw
+        return values
+
+    def _expand_runtime(self, fragment: str, runtime: Dict[str, Any],
+                        params: List[Any]) -> str:
+        """把维度表达式里的 `@as_of` 展开为占位符，并按出现顺序追加参数。"""
+        if not runtime or "@" not in fragment:
+            return fragment
+        out: List[str] = []
+        last = 0
+        for match in _RUNTIME_TOKEN_RE.finditer(fragment):
+            name = match.group(1)
+            if name not in runtime:
+                continue
+            out.append(fragment[last:match.start()])
+            out.append("?")
+            params.append(runtime[name])
+            last = match.end()
+        out.append(fragment[last:])
+        return "".join(out)
+
+    def _like_pattern(self, raw: Any) -> str:
+        text = str(raw).replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        return f"%{text}%"
+
+    def _build_filter_clause(self, model: AnalyticalModelDef,
+                             filters: Optional[Dict[str, Any]],
+                             runtime: Dict[str, Any],
+                             where_parts: List[str],
+                             params: List[Any],
+                             skip_dimension: str = "") -> None:
+        """按维度声明的算子生成参数化谓词（eq/in/gte/lte/contains + search）。"""
+        alias = model.fact_alias or "t"
+        for key, value in (filters or {}).items():
+            if key in model.runtime_params:
+                continue
+
+            if key == "search" and model.search_columns:
+                pattern = self._like_pattern(value)
+                ors = []
+                for column in model.search_columns:
+                    expr = self._expand_runtime(column, runtime, params)
+                    ors.append(f"CAST({expr} AS TEXT) LIKE ? ESCAPE '\\'")
+                    params.append(pattern)
+                where_parts.append("(" + " OR ".join(ors) + ")")
+                continue
+
+            dim = model.dimensions.get(key)
+            if dim:
+                if skip_dimension and dim.id == skip_dimension:
+                    continue
+                declared = dim.filter_ops or ["eq"]
+                pairs = (list(value.items()) if isinstance(value, dict) else [("eq", value)])
+                for op, raw in pairs:
+                    if op not in declared or op not in SUPPORTED_FILTER_OPS:
+                        raise ae.AnalyticsError(
+                            ae.INVALID_FIELD, f'维度 {key} 不支持算子 {op}')
+                    expr = self._expand_runtime(dim.field, runtime, params)
+                    if op in _RANGE_OP_SQL:
+                        where_parts.append(f"{expr} {_RANGE_OP_SQL[op]} ?")
+                        params.append(raw)
+                    elif op == "in":
+                        items = list(raw) if isinstance(raw, (list, tuple)) else [raw]
+                        if not items:
+                            continue
+                        holders = ",".join(["?"] * len(items))
+                        where_parts.append(f"{expr} IN ({holders})")
+                        params.extend(items)
+                    elif op == "contains":
+                        where_parts.append(f"CAST({expr} AS TEXT) LIKE ? ESCAPE '\\'")
+                        params.append(self._like_pattern(raw))
+                continue
+
+            if key in ("version_id", f"{alias}.version_id"):
+                where_parts.append(f"{alias}.version_id = ?")
+                params.append(value)
 
     def build_star_query(
         self,
@@ -328,11 +431,15 @@ class AnalyticalEngine:
 
         alias = model.fact_alias or "t"
 
+        runtime = self._runtime_values(model, filters)
         select_parts = []
         group_by_parts = []
         join_parts = []
         where_parts = []
-        params = []
+        # SQL 文本顺序为 SELECT → WHERE → GROUP BY，参数必须同序拼接
+        select_params: List[Any] = []
+        where_params: List[Any] = []
+        group_params: List[Any] = []
         used_tables: Set[str] = set()
 
         prev_alias = alias
@@ -342,8 +449,10 @@ class AnalyticalEngine:
             if not dim:
                 continue
 
-            select_parts.append(f"{dim.field} AS {dim_id}")
-            group_by_parts.append(dim.field)
+            select_parts.append(
+                f"{self._expand_runtime(dim.field, runtime, select_params)} AS {dim_id}")
+            group_by_parts.append(
+                self._expand_runtime(dim.field, runtime, group_params))
 
             current_prev = prev_alias
 
@@ -383,17 +492,11 @@ class AnalyticalEngine:
                 continue
 
             agg_sql = self._build_aggregation(measure.aggregation, measure.field, alias)
+            agg_sql = self._expand_runtime(agg_sql, runtime, select_params)
             select_parts.append(f"{agg_sql} AS {measure_id}")
 
         if filters:
-            for key, value in filters.items():
-                dim = model.dimensions.get(key)
-                if dim:
-                    where_parts.append(f"{dim.field} = ?")
-                    params.append(value)
-                elif key == model.fact_alias + ".version_id" or key == "version_id":
-                    where_parts.append(f"{alias}.version_id = ?")
-                    params.append(value)
+            self._build_filter_clause(model, filters, runtime, where_parts, where_params)
 
         # 租户谓词：只在事实表属于租户域时插入；平台表原样返回（见 tenant_condition）
         tenant_clause, tenant_params = tenant_condition(
@@ -401,7 +504,7 @@ class AnalyticalEngine:
         )
         if tenant_clause:
             where_parts.append(tenant_clause)
-            params.extend(tenant_params)
+            where_params.extend(tenant_params)
 
         sql = f"SELECT {', '.join(select_parts)}"
         sql += f"\nFROM {model.fact_table} {alias}"
@@ -415,7 +518,7 @@ class AnalyticalEngine:
         if group_by_parts:
             sql += f"\nGROUP BY {', '.join(group_by_parts)}"
 
-        return sql, params
+        return sql, select_params + where_params + group_params
 
     def execute_olap_query(
         self,
@@ -439,6 +542,7 @@ class AnalyticalEngine:
         start = time.time()
         model = self.get_analytical_model(object_type)
         model_version = getattr(model, 'version', '') if model else ''
+        runtime = self._runtime_values(model, filters) if model else {}
 
         effective_limit = limit if limit else ae.DEFAULT_LIMIT
         try:
@@ -474,16 +578,19 @@ class AnalyticalEngine:
 
         if order_by:
             order_parts = []
+            order_params: List[Any] = []
             for ob in order_by:
                 desc = ob.startswith("-")
                 field_name = ob.lstrip("-")
                 dim = model.dimensions.get(field_name) if model else None
                 if dim:
-                    order_parts.append(f"{dim.field} {'DESC' if desc else 'ASC'}")
+                    expr = self._expand_runtime(dim.field, runtime, order_params)
+                    order_parts.append(f"{expr} {'DESC' if desc else 'ASC'}")
                 elif field_name in measures:
                     order_parts.append(f"{field_name} {'DESC' if desc else 'ASC'}")
             if order_parts:
                 sql += f"\nORDER BY {', '.join(order_parts)}"
+                params.extend(order_params)
 
         # 多取 1 行用于判定截断，再裁掉，避免向客户端谎报「全量」
         sql += f"\nLIMIT {effective_limit + 1}"
@@ -655,10 +762,14 @@ class AnalyticalEngine:
 
         alias = model.fact_alias or "t"
 
-        select_parts = [f"{dim.field} AS member_value"]
+        runtime = self._runtime_values(model, filters)
+        select_params: List[Any] = []
+        where_params: List[Any] = []
+        group_params: List[Any] = []
+        select_parts = [
+            f"{self._expand_runtime(dim.field, runtime, select_params)} AS member_value"]
         join_parts = []
         where_parts = []
-        params = []
         used_tables: Set[str] = set()
         current_prev = alias
 
@@ -694,25 +805,21 @@ class AnalyticalEngine:
         select_parts.append(f"{count_expr} AS member_count")
 
         if filters:
-            for key, value in filters.items():
-                other_dim = model.dimensions.get(key)
-                if other_dim and other_dim.id != dimension_id:
-                    where_parts.append(f"{other_dim.field} = ?")
-                    params.append(value)
-                elif key == "version_id":
-                    where_parts.append(f"{alias}.version_id = ?")
-                    params.append(value)
+            self._build_filter_clause(
+                model, filters, runtime, where_parts, where_params,
+                skip_dimension=dimension_id)
 
         if search:
-            where_parts.append(f"CAST({dim.field} AS TEXT) LIKE ?")
-            params.append(f"%{search}%")
+            expr = self._expand_runtime(dim.field, runtime, where_params)
+            where_parts.append(f"CAST({expr} AS TEXT) LIKE ? ESCAPE '\\'")
+            where_params.append(self._like_pattern(search))
 
         tenant_clause, tenant_params = tenant_condition(
             model.fact_table, self.ds, tenant_id, column_prefix=f"{alias}."
         )
         if tenant_clause:
             where_parts.append(tenant_clause)
-            params.extend(tenant_params)
+            where_params.extend(tenant_params)
 
         sql = f"SELECT {', '.join(select_parts)}"
         sql += f"\nFROM {model.fact_table} {alias}"
@@ -723,12 +830,13 @@ class AnalyticalEngine:
         if where_parts:
             sql += f"\nWHERE {' AND '.join(where_parts)}"
 
-        sql += f"\nGROUP BY {dim.field}"
+        sql += f"\nGROUP BY {self._expand_runtime(dim.field, runtime, group_params)}"
         sql += "\nORDER BY member_count DESC"
         sql += f"\nLIMIT {limit}"
 
         try:
-            cursor = self.ds.execute(sql, tuple(params))
+            cursor = self.ds.execute(
+                sql, tuple(select_params + where_params + group_params))
             members = []
             for row in cursor.fetchall():
                 members.append(DimensionMember(

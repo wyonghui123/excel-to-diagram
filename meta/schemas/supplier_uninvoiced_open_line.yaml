@@ -347,21 +347,86 @@ analytical_model:
         aggregation: count
         display_name: 台账行数
         format: '#,##0'
+      # [M3-T1 2026-12-01] 台账 KPI/合计所需度量（口径对齐 service.metrics/_group_totals）
+      - id: amount_missing_count
+        field: CASE WHEN f.open_amount IS NULL THEN 1 ELSE 0 END
+        aggregation: sum
+        display_name: 金额缺失行数
+        format: '#,##0'
+      - id: accrual_open_amount
+        field: CASE WHEN f.accrual_eligible = 1 THEN f.open_amount ELSE 0 END
+        aggregation: sum
+        display_name: 可计提未开票金额
+        format: '#,##0.00'
+      - id: draft_row_count
+        field: CASE WHEN f.draft_qty > 0.000001 THEN 1 ELSE 0 END
+        aggregation: sum
+        display_name: 草稿占用行数
+        format: '#,##0'
+      - id: aged_90_plus_count
+        field: >-
+          CASE WHEN COALESCE(f.posting_date, f.promised_date) IS NOT NULL
+          AND MAX(0, julianday(@as_of) - julianday(COALESCE(f.posting_date, f.promised_date))) > 90
+          THEN 1 ELSE 0 END
+        aggregation: sum
+        display_name: 90天以上行数
+        format: '#,##0'
+      - id: aged_90_plus_amount
+        field: >-
+          CASE WHEN COALESCE(f.posting_date, f.promised_date) IS NOT NULL
+          AND MAX(0, julianday(@as_of) - julianday(COALESCE(f.posting_date, f.promised_date))) > 90
+          THEN f.open_amount ELSE 0 END
+        aggregation: sum
+        display_name: 90天以上金额
+        format: '#,##0.00'
   dimensions:
     - id: basis
       field: f.basis
       display_name: 口径
       hierarchy_level: 1
+      filter_ops: [eq, in]
     - id: bucket
       field: f.bucket
       display_name: 台账桶
       hierarchy_level: 2
       parent_dimension: basis
+      filter_ops: [eq, in]
     - id: supplier_account_id
       field: f.supplier_account_id
       display_name: 供应商账户
       hierarchy_level: 3
       parent_dimension: bucket
+    # [M3-T0 2026-12-01] 台账页筛选下推所需维度（§6.2 过滤文法）
+    - id: currency_code
+      field: f.currency_code
+      display_name: 币种
+      filter_ops: [eq, in]
+    - id: org_id
+      field: f.tenant_id
+      display_name: 组织
+      filter_ops: [eq, in]
+    - id: ledger_date
+      field: date(COALESCE(f.posting_date, f.promised_date))
+      display_name: 记账日期
+      filter_ops: [gte, lte]
+    - id: aging_bucket
+      field: >-
+        CASE
+        WHEN COALESCE(f.posting_date, f.promised_date) IS NULL THEN 'UNASSIGNED'
+        WHEN MAX(0, julianday(@as_of) - julianday(COALESCE(f.posting_date, f.promised_date))) <= 30 THEN '0-30'
+        WHEN MAX(0, julianday(@as_of) - julianday(COALESCE(f.posting_date, f.promised_date))) <= 60 THEN '31-60'
+        WHEN MAX(0, julianday(@as_of) - julianday(COALESCE(f.posting_date, f.promised_date))) <= 90 THEN '61-90'
+        ELSE '90+'
+        END
+      display_name: 账龄分桶
+      filter_ops: [eq, in]
+  # 关键字检索：台账 source_doc_no / source_object 两列 OR-LIKE（§6.2）
+  search_columns:
+    - f.source_doc_no
+    - f.source_object
+  # 运行期参数：账龄锚点日期（YYYY-MM-DD，缺省今天），维度表达式用 @as_of 引用
+  runtime_params:
+    - as_of
 
 ui_view_config:
   skip_auto_menu: true
@@ -370,6 +435,7 @@ ui_view_config:
     default_dimensions:
       - basis
       - bucket
+      - currency_code
     default_measures:
       - open_amount
       - open_qty

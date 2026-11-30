@@ -22,6 +22,7 @@ import difflib
 import json
 import logging
 import os
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
@@ -335,6 +336,10 @@ def _validate_audit_shapes(audit: Mapping, source: str) -> List[DeclarationIssue
 
 #: 分析看板 chart 允许值（与 AnalyticsBoard.vue 的渲染分支一致）
 ANALYTICS_CHART_TYPES = frozenset({'bar', 'line', 'none'})
+#: 维度过滤算子白名单（与 analytical_engine.SUPPORTED_FILTER_OPS 同口径）
+ANALYTICS_FILTER_OPS = frozenset({'eq', 'in', 'gte', 'lte', 'contains'})
+_RUNTIME_TOKEN = re.compile(r'@([a-z_][a-z0-9_]*)')
+_RUNTIME_NAME = re.compile(r'^[a-z_][a-z0-9_]*$')
 #: 看板 KPI 卡上限 / 默认维度上限（与 analytics_guard.MAX_DIMENSIONS 同口径）
 ANALYTICS_MAX_KPIS = 4
 ANALYTICS_MAX_DEFAULT_DIMENSIONS = 3
@@ -436,6 +441,74 @@ def _validate_analytics_board(board: Any, model: Mapping,
             _error('analytical_model.dimensions',
                    '维度 {0!r} 的 parent_dimension {1!r} 未声明'.format(
                        item.get('id'), parent), 'parent_dimension')
+    return issues
+
+
+def _validate_analytical_model(model: Any, source: str
+                               ) -> List[DeclarationIssue]:
+    """分析模型过滤契约校验（Spec §6.2，M3-T0）。
+
+    - `dimensions[].filter_ops` 必须是白名单子集且非空；
+    - `search_columns` / `runtime_params` 必须是字符串数组；
+    - 维度表达式里的 `@name` 必须在 `runtime_params` 中声明（防拼写漂移）。
+    """
+    issues: List[DeclarationIssue] = []
+    if not isinstance(model, Mapping) or not model:
+        return issues
+
+    def _error(path: str, message: str, key: str = '') -> None:
+        issues.append(DeclarationIssue(
+            level=ERROR, path=path, message=message, key=key,
+            suggestion='', source=source))
+
+    runtime_params: List[str] = []
+    for index, name in enumerate(_as_list(model.get('runtime_params'))):
+        if not isinstance(name, str) or not _RUNTIME_NAME.match(name):
+            _error('analytical_model.runtime_params[{0}]'.format(index),
+                   'runtime_params 只能声明标识符名称（实际 {0!r}）'.format(name),
+                   'runtime_params')
+            continue
+        if name in runtime_params:
+            _error('analytical_model.runtime_params[{0}]'.format(index),
+                   'runtime_params 存在重复项 {0!r}'.format(name), 'runtime_params')
+        runtime_params.append(name)
+    declared_runtime = set(runtime_params)
+
+    def _check_tokens(fragment: Any, path: str, key: str) -> None:
+        if not isinstance(fragment, str):
+            return
+        for match in _RUNTIME_TOKEN.finditer(fragment):
+            if match.group(1) not in declared_runtime:
+                _error(path, '表达式引用未声明的运行期参数 @{0}'.format(
+                    match.group(1)), key)
+
+    for index, column in enumerate(_as_list(model.get('search_columns'))):
+        if not isinstance(column, str) or not column.strip():
+            _error('analytical_model.search_columns[{0}]'.format(index),
+                   'search_columns 只能包含非空字符串', 'search_columns')
+            continue
+        _check_tokens(column, 'analytical_model.search_columns[{0}]'.format(index),
+                      'search_columns')
+
+    for index, item in enumerate(_as_list(model.get('dimensions'))):
+        if not isinstance(item, Mapping):
+            continue
+        path = 'analytical_model.dimensions[{0}]'.format(index)
+        ops = item.get('filter_ops')
+        if ops is not None:
+            if not isinstance(ops, list) or not ops:
+                _error(path + '.filter_ops', 'filter_ops 必须是非空数组', 'filter_ops')
+            else:
+                unknown = [str(op) for op in ops
+                           if str(op) not in ANALYTICS_FILTER_OPS]
+                if unknown:
+                    _error(path + '.filter_ops',
+                           '未知过滤算子 {0}（允许 {1}）'.format(
+                               unknown, '/'.join(sorted(ANALYTICS_FILTER_OPS))),
+                           'filter_ops')
+                if len({str(op) for op in ops}) != len(ops):
+                    _error(path + '.filter_ops', 'filter_ops 存在重复项', 'filter_ops')
+        _check_tokens(item.get('field'), path + '.field', 'filter_ops')
     return issues
 
 
@@ -582,6 +655,7 @@ def validate_declaration(data: Any, source: str = '') -> List[DeclarationIssue]:
             issues.extend(_validate_analytics_board(
                 config.get('analytics_board'), model, source,
                 'ui_view_configs.{0}.analytics_board'.format(name)))
+    issues.extend(_validate_analytical_model(model, source))
     return issues
 
 

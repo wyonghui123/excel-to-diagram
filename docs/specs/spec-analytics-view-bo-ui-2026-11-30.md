@@ -2,7 +2,7 @@
 
 | 项 | 值 |
 |---|---|
-| 状态 | 实施中（M0 ✅ `2aef5b41` / M1 ✅ `1b31862d` / M2 进行中） |
+| 状态 | 实施中（M0 ✅ `2aef5b41` / M1 ✅ `1b31862d` / M2 ✅ `72c90745` / M3 实施中：过滤契约 + KPI/合计接入 + 对账全绿，浏览器 E2E 待补） |
 | 日期 | 2026-11-30 |
 | 关联 | `spec-supplier-uninvoiced-ledger-2026-11-29.md`（M0–M5 已完成） |
 | 竞品研究 | `docs/research/head-products-analytics-board-2026-11-30.md`（SAP Fiori ALP / Odoo pivot / Salesforce Report / Power BI Embedded） |
@@ -13,6 +13,7 @@
 | 日期 | 变更 |
 |---|---|
 | 2026-11-30 | 初版：现状核对（含 3 个 P0 安全缺口）、YAML/API/组件三段契约、M0–M4 里程碑 |
+| 2026-12-01 | M3 实施偏差（2 处）：① **OLAP 过滤契约扩展**（方案 A）：维度声明 `filter_ops`（`eq/in/gte/lte/contains`）、模型级 `search_columns`（OR-LIKE）与 `runtime_params`（`@as_of` 占位 → 参数占位符），guard 按声明算子/长度/日期校验；② 台账页**未替换为 `AnalyticsBoard` 分组表**：仅 KPI 卡片与合计块改由 2 个 OLAP 查询（`supplier×currency` / `basis×bucket×currency`）驱动，明细列表与 `/export` 不动（`include_inactive=false` 用 `basis=active_basis` 下推）。对账（M3-T3）5 组用例差值 = 0，含历史 `as_of`；M3-T4 的「切维度 → 小计」E2E 因未引入分组表而不适用，改为服务级对账 + 既有 CSV 行数断言 |
 | 2026-11-30 | M2 实施偏差（3 处）：① 迁移号 **v414 → v416**（v414 已被 `equipment_runtime_p1` 占用，v415 为他人未提交修改）；② 分析事实表改为**新建分析口径视图** `v_supplier_uninvoiced_open_line`（`ABS(open_qty) > 1e-6` 过滤零余量行，保证 KPI/分组与列表页一致；基视图 `v_supplier_uninvoiced_line` 保持全量，因为 `supplier_uninvoiced_actions` 开票后仍需读到 0 行）；③ M2-T3 语义由「重建台账视图加列」改为「新建分析视图 + 不动基视图」，`bucket`/`aging_days`/`aging_bucket` 只存在于分析视图 |
 
 ---
@@ -92,6 +93,7 @@
 | G7 | SQL 异常被吞成空数组（页面显示「无数据」而不是报错） | P1 | 引擎 `except` 分支 |
 | G8 | 视图无 `bucket` / `aging_bucket` / `supplier_name` 等画像列，服务侧 Python 派生无法参与前端筛选与下钻 | P1 | `supplier_uninvoiced_service.py:293` |
 | G9 | 无聚合导出、无通用组件 | P2 | 前端 0 消费方 |
+| G10 | OLAP 过滤只支持「键 = 标量」（隐式 `eq`），**无法表达区间 / 集合 / 关键字 / 运行期参数**；台账页的日期区间、桶多选、关键字、基准日（`as_of`）均无法下推 | **P1（M3 阻塞）** | M3 规划时核对 `analytical_engine._apply_filters` 仅等值分支 |
 
 ---
 
@@ -304,6 +306,31 @@ resolve_analytics_access(object_type, action='read')
 | 响应 | 裸数组 | 统一 `success/data` 信封（前端不用两套解析） |
 | 失败 | 返回 `[]` | 抛错 → `500 ANALYTICS_QUERY_FAILED`（含 `trace_id`，不回显 SQL） |
 
+**filters 文法（M3-T0 扩展，方案 A）**
+
+```jsonc
+{
+  "filters": {
+    "basis": "po",                                        // 标量 = eq
+    "currency_code": {"in": ["CNY", "USD"]},              // 集合
+    "ledger_date": {"gte": "2026-11-01", "lte": "2026-11-30"},
+    "bucket": {"in": ["ordered_unreceived"]},
+    "search": "PO-0001",                                  // 仅声明 search_columns 的对象可用
+    "as_of": "2026-11-30"                                 // 运行期参数（runtime_params）
+  }
+}
+```
+
+| 项 | 规则 |
+|---|---|
+| 算子白名单 | `eq` / `in` / `gte` / `lte` / `contains` |
+| 算子声明 | 每个维度在 YAML `filter_ops` 显式声明（默认 `[eq]`）；请求算子未声明 → `400 ANALYTICS_INVALID_FIELD`，未知算子同样 400 |
+| `in` | 非空数组，元素为标量，最多 200 个 |
+| `contains` | 非空字符串，≤100 字符；生成 `CAST(col AS TEXT) LIKE ? ESCAPE '\'` |
+| `search` | 模型级 `search_columns` 声明的列做 OR-LIKE（同样 `ESCAPE '\'`）；未声明 `search_columns` 时传 `search` → 400 |
+| `as_of` | `YYYY-MM-DD`；维度 / 度量表达式用 `@as_of` 占位，展开为参数占位符（SELECT → WHERE → GROUP BY → ORDER BY，参数按出现顺序追加）；缺省 = 当天 |
+| 未知键 | 400（allowed = dimensions ∪ `version_id` ∪ runtime_params ∪ [`search`]） |
+
 **`GET /api/v1/stats/model/<object_type>`**：补 `tenant_id` 与权限校验；响应中 measures/dimensions 带 `display_name` / `format` / `hierarchy_level` / `parent_dimension`，前端据此渲染（**前端不硬编码任何列名**）。
 
 **`POST .../drill-down`、`.../roll-up`、`.../dimensions/<id>/members`**：鉴权同 §6.1；`limit` 上限同 6.2。
@@ -400,15 +427,17 @@ sql, params = apply_tenant_scope(sql, params, fact_table, tenant_id=tenant_id, d
 
 保留现有页面外壳（筛选区 + 自定义 `mode-drift` 面板 + `/list`、`/export` 调用），替换其中两块：
 
-| 区块 | 现状 | 目标 |
+| 区块 | 现状 | 目标（M3 实际落地） |
 |---|---|---|
-| KPI 卡片 | `totals` 来自 `/list` 响应 | `AnalyticsBoard` 合计请求（同口径） |
-| 分组表 | 手写 table + 服务端分页 | `AnalyticsBoard` 维度前缀请求 + 前端小计 |
-| 明细列表 | `/list` 分页 | 不变 |
+| KPI 卡片 | `totals` 来自 `/list` 响应 | OLAP 查询：维度 `supplier_account_id × currency_code`，度量与 `/list.metrics` 逐字段同口径 |
+| 合计块 | `totals` 来自 `/list` 响应 | OLAP 查询：维度 `basis × bucket × currency_code`，与 `/list.totals` 逐字段一致 |
+| 明细列表 | `/list` 分页 | 不变（本轮不引入 `AnalyticsTable` 维度切换） |
 | 明细导出 | `/export`（本轮已实现） | 不变 |
 | `mode-drift` 面板 | 自定义端点 | 不变（非聚合语义，不塞进模型） |
 
 原则：**明细走列表接口，聚合走分析接口，两者同源**（明细读基视图 `v_supplier_uninvoiced_line`，聚合读 v416 分析口径视图 `v_supplier_uninvoiced_open_line`；后者在前者之上过滤零余量行）。
+
+> M3 范围裁剪：`AnalyticsBoard` 保持为通用组件（M1 产出），台账页本轮只消费其「KPI / 合计」能力对应的 OLAP 请求，**明细与导出保持原路径**；`include_inactive=false` 时以 `/list.mode_summary[].active_basis` 作为 `basis=…` 过滤下推，保证与列表同口径。分组透视（维度切换 + 小计）留待后续按需启用。
 
 ---
 
@@ -429,11 +458,13 @@ sql, params = apply_tenant_scope(sql, params, fact_table, tenant_id=tenant_id, d
 | 相同查询不同租户 | 命中各自缓存（`cache_hit` 各为 true，数据不串） |
 | SQL 失败 | 500 `ANALYTICS_QUERY_FAILED`（非空数组） |
 | 视图 BO 写请求 | `READ_ONLY_VIEW` 拒绝（复用既有护栏测试） |
+| 台账对账（M3-T3） | `AnalyticalEngine` 的 `metrics/totals` 与 `SupplierUninvoicedService.list()` 逐字段差值 = 0；覆盖默认 `as_of`、历史 `as_of`（90+ 漂移）、桶 / 关键字 / 账龄过滤、`include_inactive=false`（`basis=active_basis`） |
 
 ### 9.2 前端
 
 - 组件单测（Vitest + MSW）：四态渲染、KPI 取合计、小计插入、请求数 = 维度数+1、CSV 导出内容含 BOM。
-- E2E（`tests/e2e/`）：台账页 → 切换维度 → 小计出现 → 导出 CSV 行数 = 表体行数+表头。
+- E2E（`tests/e2e/`）：台账页 → KPI / 合计与 `/list` 同筛选数值一致 → 导出 CSV 行数 = 表体行数 + 表头。
+  - **M3 范围裁剪**：本轮未在台账页引入 `AnalyticsTable` 维度切换，原「切维度 → 小计出现」用例不适用；数值一致性由服务级对账（§9.1 台账对账）覆盖，CSV 行数由既有导出用例断言。浏览器 E2E 留待 M4。
 
 ### 9.3 门禁
 
@@ -448,8 +479,8 @@ sql, params = apply_tenant_scope(sql, params, fact_table, tenant_id=tenant_id, d
 | **M0 后端加固** | §6.1–§6.5 全部；`analytics_guard.py`；`limit`/维度数/合计/错误码/缓存键；`/analytics` 同源加固 | §9.1 全绿；两个入口对未登录、越权、跨租户均 4xx |
 | **M1 组件** | `analyticsService.js` + `AnalyticsBoard.vue`（KPI/分组/小计/图表/导出/四态） | §9.2 组件单测绿；可挂任意已有 `analytical_model` 的对象 |
 | **M2 台账模型** | `supplier_uninvoiced_open_line.yaml`（view BO + 模型 + board 配置）；**v416 新建分析口径视图**（零余量过滤 + `bucket` / `aging_days` / `aging_bucket`，不动基视图） | `sync_schema --check` + lint 通过；`/stats/model/supplier_uninvoiced_open_line` 返回正确 measures/dimensions |
-| **M3 接入** | §8 替换 KPI 与分组表 | 页面数值与改造前逐项一致（同日期同筛选）；导出行为不变 |
-| **M4 收口** | 文档回填、E2E、旧手写聚合代码删除 | 无死代码；§9 全绿 |
+| **M3 接入** | 扩展 OLAP 过滤契约（M3-T0）；台账页 KPI / 合计改由 OLAP 两查询驱动；明细与导出不动 | 页面数值与改造前逐项一致（M3-T3 对账 5 组差值 = 0，含历史 `as_of`）；导出行为不变 |
+| **M4 收口** | 文档回填、浏览器 E2E、旧手写聚合代码删除 | 无死代码；§9 全绿 |
 
 依赖顺序：M0 → M1 → M2 → M3 → M4（M1 可与 M0 并行开发，但联调需 M0 完成）。
 
@@ -536,10 +567,11 @@ sql, params = apply_tenant_scope(sql, params, fact_table, tenant_id=tenant_id, d
 
 | 任务 | 改动 | 验证 |
 |---|---|---|
-| M3-T1 | KPI 卡片改为 `<AnalyticsBoard show-kpis>` 的合计（或复用其合计输出），移除页面里的 totals 汇总 | 与改造前同日期同筛选逐项一致 |
-| M3-T2 | 分组表替换为 `AnalyticsTable`，小计行默认展开一层；明细列表、`/export`、`mode-drift` 不动 | 手工 + E2E |
-| M3-T3 | 数值对账脚本/用例：改造前后 `open_amount` / `open_qty` 差异 = 0 | 差异 >0 即失败 |
-| M3-T4 | E2E：切换维度 → 小计出现 → 导出 CSV 行数 = 表体 + 表头 | `python d:\filework\test.py --file tests/e2e/...` |
+| M3-T0 **[S]**（新增，方案 A） | OLAP 过滤契约扩展：`DimensionDef.filter_ops`、模型级 `search_columns` / `runtime_params`（`@as_of`）；guard 按声明算子 / `in` 上限 200 / `search` ≤100 / `as_of` 日期校验；YAML 增 `currency_code` / `org_id` / `ledger_date` / `aging_bucket` 维度与 `amount_missing_count` / `accrual_open_amount` / `draft_row_count` / `aged_90_plus_*` 度量；`declaration_schema` 校验 `filter_ops` / `@name` 声明 | `meta/tests/unit/test_analytical_filters.py` 20 例全绿 |
+| M3-T1 | KPI 卡片与合计块改由 2 个 OLAP 查询驱动（`supplier×currency` / `basis×bucket×currency`）；金额 / 数量 / 计数逐项映射 `/list.metrics` / `/list.totals`；失败时不展示旧值 | 与改造前同日期同筛选逐项一致 |
+| M3-T2 | 明细列表、`/export`、`mode-drift` 不动；`include_inactive=false` 用 `/list.mode_summary[].active_basis` 作 `basis` 过滤下推；空 `search` / 空桶集合不下推 | eslint 通过；手工核对 |
+| M3-T3 | 数值对账用例：改造前后 `metrics` / `totals` 逐字段差异 = 0（默认 + 历史 `as_of` + 桶 / 关键字 / 账龄 / 激活口径共 5 组） | `test_supplier_uninvoiced_metrics.py` 14 例全绿（差异 >0 即失败） |
+| M3-T4 | E2E：台账页数值一致 + 导出 CSV 行数 = 表体 + 表头；维度切换用例随 M3 范围裁剪移出（未引入分组表） | 服务级对账已覆盖；浏览器 E2E 归入 M4 |
 
 ### M4 收口
 

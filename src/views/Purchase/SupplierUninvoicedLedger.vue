@@ -410,6 +410,10 @@ import { useMessage } from '@/composables/useMessage'
 import { useBoAction } from '@/composables/useBoAction'
 import boService from '@/services/boService'
 import {
+  normalizeOlapResponse,
+  queryOlap
+} from '@/services/analyticsService'
+import {
   exportSupplierUninvoicedLines,
   listSupplierUninvoicedLines
 } from '@/services/supplierUninvoicedService'
@@ -419,6 +423,19 @@ const message = useMessage()
 const { call: callAction } = useBoAction()
 
 const INVOICE_ACTION_ID = 'supplier_uninvoiced.generate_invoice'
+// KPI / 合计唯一来源：分析接口（Spec §6.2 / M3-T0 过滤契约，币种维度不跨币种合并）
+const ANALYTICS_OBJECT = 'supplier_uninvoiced_open_line'
+const KPI_MEASURES = [
+  'line_count',
+  'open_amount',
+  'accrual_open_amount',
+  'amount_missing_count',
+  'draft_row_count',
+  'aged_90_plus_count',
+  'aged_90_plus_amount'
+]
+const TOTAL_MEASURES = ['line_count', 'open_qty', 'open_amount', 'amount_missing_count']
+const ANALYTICS_LIMIT = 500
 // line_source_policy.invoice：订单计划 / 收货 / 发货 / 寄售结算行
 const INVOICE_SUPPORTED_SOURCES = [
   'purchase_order_schedule',
@@ -696,6 +713,106 @@ function queryParams() {
   }
 }
 
+function round6(value) {
+  const num = Number(value)
+  if (!Number.isFinite(num)) return 0
+  return Math.round(num * 1e6) / 1e6
+}
+
+/** include_inactive=false 时，后端只保留供应商当前口径行（MODE_BASIS 映射）。 */
+function activeBasisOf(summary = []) {
+  const accountId = String(filters.supplierAccountId ?? '')
+  const entry = summary.find(
+    (item) => String(item.supplier_account_id ?? '') === accountId
+  ) || summary[0]
+  return entry?.active_basis || ''
+}
+
+/** 台账筛选 → 分析接口过滤文法（§6.2：标量=eq，对象={op: value}）。 */
+function analyticsFilters(summary) {
+  const result = {
+    org_id: filters.orgId,
+    supplier_account_id: filters.supplierAccountId,
+    ledger_date: { gte: filters.dateRange[0], lte: filters.dateRange[1] },
+    as_of: filters.dateRange[1]
+  }
+  if (filters.buckets.length) result.bucket = { in: [...filters.buckets] }
+  if (filters.aging.length) result.aging_bucket = { in: [...filters.aging] }
+  const keyword = filters.keyword.trim()
+  if (keyword) result.search = keyword
+  const basis = filters.includeInactive ? '' : activeBasisOf(summary)
+  if (basis) result.basis = basis
+  return result
+}
+
+function toKpiRow(row) {
+  return {
+    supplier_account_id: row.supplier_account_id,
+    currency_code: row.currency_code,
+    open_line_count: Number(row.line_count || 0),
+    open_amount: round6(row.open_amount),
+    accrual_open_amount: round6(row.accrual_open_amount),
+    amount_missing_count: Number(row.amount_missing_count || 0),
+    draft_row_count: Number(row.draft_row_count || 0),
+    aged_90_plus_count: Number(row.aged_90_plus_count || 0),
+    aged_90_plus_amount: round6(row.aged_90_plus_amount)
+  }
+}
+
+function toTotalRow(row) {
+  return {
+    basis: row.basis,
+    bucket: row.bucket,
+    currency_code: row.currency_code,
+    row_count: Number(row.line_count || 0),
+    open_qty: round6(row.open_qty),
+    open_amount: round6(row.open_amount),
+    amount_missing_count: Number(row.amount_missing_count || 0)
+  }
+}
+
+/** KPI / 合计改由分析接口聚合（与 /list 明细同筛选口径）。 */
+async function loadAnalytics(summary) {
+  const filterPayload = analyticsFilters(summary)
+  try {
+    const [kpiRes, totalsRes] = await Promise.all([
+      queryOlap(ANALYTICS_OBJECT, {
+        dimensions: ['supplier_account_id', 'currency_code'],
+        measures: KPI_MEASURES,
+        filters: filterPayload,
+        limit: ANALYTICS_LIMIT
+      }),
+      queryOlap(ANALYTICS_OBJECT, {
+        dimensions: ['basis', 'bucket', 'currency_code'],
+        measures: TOTAL_MEASURES,
+        filters: filterPayload,
+        limit: ANALYTICS_LIMIT
+      })
+    ])
+    const kpi = normalizeOlapResponse(kpiRes)
+    const grouped = normalizeOlapResponse(totalsRes)
+    if (!kpi.ok || !grouped.ok) {
+      metrics.value = []
+      totals.value = []
+      message.error((kpi.error || grouped.error)?.message || '分析汇总加载失败')
+      return
+    }
+    metrics.value = kpi.rows.map(toKpiRow).sort(
+      (a, b) => Number(a.supplier_account_id || 0) - Number(b.supplier_account_id || 0)
+        || String(a.currency_code || '').localeCompare(String(b.currency_code || ''))
+    )
+    totals.value = grouped.rows.map(toTotalRow).sort(
+      (a, b) => String(a.basis || '').localeCompare(String(b.basis || ''))
+        || String(a.bucket || '').localeCompare(String(b.bucket || ''))
+        || String(a.currency_code || '').localeCompare(String(b.currency_code || ''))
+    )
+  } catch (err) {
+    metrics.value = []
+    totals.value = []
+    message.error(err?.message || '分析汇总加载失败')
+  }
+}
+
 /** 导出当前筛选条件下的全量台账 CSV。 */
 async function exportCsv() {
   if (!validateFilters()) return
@@ -737,13 +854,12 @@ async function search(nextPage = 1) {
     }
     const data = res.data || {}
     rows.value = data.items || []
-    totals.value = data.totals || []
-    metrics.value = data.metrics || []
     modeSummary.value = data.mode_summary || []
     dicts.bucket = data.dicts?.bucket || {}
     dicts.aging = data.dicts?.aging || {}
     asOf.value = data.as_of || ''
     total.value = data.total || 0
+    await loadAnalytics(modeSummary.value)
   } finally {
     loading.value = false
   }

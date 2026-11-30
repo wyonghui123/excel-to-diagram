@@ -21,6 +21,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from meta.core import analytics_errors as ae
@@ -224,12 +225,74 @@ def validate_measures(model: Any, measures: Sequence[Any]) -> List[str]:
     return list(measures)
 
 
+#: 过滤算子白名单（与 analytical_engine.SUPPORTED_FILTER_OPS 保持一致）
+_ALLOWED_FILTER_OPS = frozenset({'eq', 'in', 'gte', 'lte', 'contains'})
+_MAX_IN_VALUES = 200
+_MAX_SEARCH_LENGTH = 100
+_DATE_RE = re.compile(r'^\d{4}-\d{2}-\d{2}$')
+_SCALAR_TYPES = (str, int, float, bool)
+
+
+def _validate_filter_value(dim_id: str, value: Any,
+                           declared_ops: Sequence[str]) -> None:
+    """校验单个维度的过滤值形态：标量=eq，对象=算子→值。"""
+    if not isinstance(value, dict):
+        if 'eq' not in declared_ops:
+            raise AnalyticsError(
+                ae.INVALID_FIELD, f'维度 {dim_id} 不支持等值过滤',
+                details={'allowed_ops': sorted(declared_ops)},
+            )
+        if not isinstance(value, _SCALAR_TYPES) or value is None:
+            raise AnalyticsError(ae.INVALID_FIELD, f'维度 {dim_id} 的过滤值非法')
+        return
+
+    if not value:
+        raise AnalyticsError(ae.INVALID_FIELD, f'维度 {dim_id} 的过滤对象不能为空')
+    for op, raw in value.items():
+        if op not in _ALLOWED_FILTER_OPS:
+            raise AnalyticsError(
+                ae.INVALID_FIELD, f'未知过滤算子 {op}',
+                details={'allowed_ops': sorted(_ALLOWED_FILTER_OPS)},
+            )
+        if op not in declared_ops:
+            raise AnalyticsError(
+                ae.INVALID_FIELD, f'维度 {dim_id} 未声明算子 {op}',
+                details={'allowed_ops': sorted(declared_ops)},
+            )
+        if op == 'in':
+            if not isinstance(raw, (list, tuple)) or not raw:
+                raise AnalyticsError(ae.INVALID_FIELD, f'维度 {dim_id} 的 in 需非空数组')
+            if len(raw) > _MAX_IN_VALUES:
+                raise AnalyticsError(
+                    ae.INVALID_FIELD, f'维度 {dim_id} 的 in 值过多',
+                    details={'max': _MAX_IN_VALUES, 'requested': len(raw)},
+                )
+            if any(not isinstance(item, _SCALAR_TYPES) or item is None for item in raw):
+                raise AnalyticsError(ae.INVALID_FIELD, f'维度 {dim_id} 的 in 含非法值')
+        elif op == 'contains':
+            if not isinstance(raw, str) or not raw.strip():
+                raise AnalyticsError(ae.INVALID_FIELD, f'维度 {dim_id} 的 contains 需非空字符串')
+            if len(raw) > _MAX_SEARCH_LENGTH:
+                raise AnalyticsError(
+                    ae.INVALID_FIELD, f'维度 {dim_id} 的 contains 过长',
+                    details={'max': _MAX_SEARCH_LENGTH},
+                )
+        else:
+            if not isinstance(raw, _SCALAR_TYPES) or raw is None:
+                raise AnalyticsError(ae.INVALID_FIELD, f'维度 {dim_id} 的 {op} 值非法')
+
+
 def validate_filters(model: Any, filters: Any) -> dict:
     if filters in (None, '', []):
         return {}
     if not isinstance(filters, dict):
         raise AnalyticsError(ae.INVALID_FIELD, 'filters 必须是对象')
-    allowed = set(model.dimensions) | {'version_id'}
+
+    runtime_params = set(getattr(model, 'runtime_params', []) or [])
+    search_columns = list(getattr(model, 'search_columns', []) or [])
+    allowed = set(model.dimensions) | {'version_id'} | runtime_params
+    if search_columns:
+        allowed.add('search')
     unknown = [k for k in filters if k not in allowed]
     if unknown:
         raise AnalyticsError(
@@ -237,7 +300,32 @@ def validate_filters(model: Any, filters: Any) -> dict:
             '存在未声明的筛选字段',
             details={'unknown_filters': unknown, 'allowed': sorted(allowed)},
         )
-    return dict(filters)
+
+    normalized = dict(filters)
+    for key, value in filters.items():
+        if key in runtime_params:
+            if key == 'as_of':
+                if not isinstance(value, str) or not _DATE_RE.match(value):
+                    raise AnalyticsError(ae.INVALID_FIELD, 'as_of 必须是 YYYY-MM-DD')
+            continue
+        if key == 'search':
+            if not isinstance(value, str) or not value.strip():
+                raise AnalyticsError(ae.INVALID_FIELD, 'search 必须是非空字符串')
+            if len(value) > _MAX_SEARCH_LENGTH:
+                raise AnalyticsError(
+                    ae.INVALID_FIELD, 'search 过长',
+                    details={'max': _MAX_SEARCH_LENGTH},
+                )
+            normalized[key] = value.strip()
+            continue
+        if key == 'version_id':
+            if not isinstance(value, _SCALAR_TYPES) or value is None:
+                raise AnalyticsError(ae.INVALID_FIELD, 'version_id 过滤值非法')
+            continue
+        dim = model.dimensions.get(key)
+        declared_ops = list(getattr(dim, 'filter_ops', None) or ['eq'])
+        _validate_filter_value(key, value, declared_ops)
+    return normalized
 
 
 def normalize_limit(limit: Any, default: int = ae.DEFAULT_LIMIT,

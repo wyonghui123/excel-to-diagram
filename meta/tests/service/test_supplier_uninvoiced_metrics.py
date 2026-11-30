@@ -13,6 +13,8 @@ import pytest
 
 os.environ.setdefault('ALLOW_RAW_SQL', '1')
 
+from meta.core.analytical_engine import AnalyticalEngine
+from meta.migrations.v416__supplier_uninvoiced_open_line import VIEW_DDL
 from meta.services.supplier_uninvoiced_service import (
     AGING_UNASSIGNED,
     BUCKET_ORDERED_UNRECEIVED,
@@ -261,3 +263,172 @@ def test_aging_edges_override(tmp_path):
     with pytest.raises(SupplierUninvoicedError) as invalid:
         _list(ds, aging_edges=[90, 30])
     assert invalid.value.code == ERR_AGING_EDGES_INVALID
+
+
+# ---------------------------------------------------------- M3-T3 OLAP 对账
+# 口径：KPI/合计切到分析 BO（v_supplier_uninvoiced_open_line）后，必须与
+# service.list() 的 metrics/totals 逐项一致（差值 = 0），默认与历史 as_of 均覆盖。
+ANALYTICS_OBJECT = 'supplier_uninvoiced_open_line'
+KPI_MEASURES = [
+    'line_count', 'open_qty', 'open_amount', 'amount_missing_count',
+    'accrual_open_amount', 'draft_row_count',
+    'aged_90_plus_count', 'aged_90_plus_amount',
+]
+TOTAL_MEASURES = ['line_count', 'open_qty', 'open_amount', 'amount_missing_count']
+
+
+def _make_analytics_env(tmp_path, **kwargs):
+    """在原夹具基础上补建 M2 的分析口径视图（v416）。"""
+    ds = _make_env(tmp_path, **kwargs)
+    ds.execute(VIEW_DDL)
+    ds.commit()
+    return ds
+
+
+def _olap_rows(ds, dimensions, measures, filters):
+    # 分析视图在租户域内（tenant_tables_generated），API 侧会把用户租户下推为
+    # ``f.tenant_id = ?``；测试数据同属 ORG_ID，显式传入以对齐生产语义。
+    return AnalyticalEngine(ds).execute_olap_query(
+        ANALYTICS_OBJECT, dimensions, measures, filters=filters,
+        limit=5000, tenant_id=ORG_ID, use_cache=False)
+
+
+def _olap_filters(result, *, bucket=None, aging=None, keyword=None,
+                  include_inactive=True):
+    """把 service 入参翻译成 OLAP 过滤（与前端 analyticsFilters 同口径）。"""
+    filters = {
+        'org_id': ORG_ID,
+        'supplier_account_id': SUPPLIER_ACCOUNT_ID,
+        'ledger_date': {'gte': DATE_FROM, 'lte': DATE_TO},
+        'as_of': result['as_of'],
+    }
+    if bucket:
+        filters['bucket'] = {'in': list(bucket)}
+    if aging:
+        filters['aging_bucket'] = {'in': list(aging)}
+    if keyword:
+        filters['search'] = keyword
+    if not include_inactive:
+        bases = {item['active_basis'] for item in result['mode_summary']}
+        assert len(bases) == 1, bases
+        filters['basis'] = bases.pop()
+    return filters
+
+
+def _assert_metrics_match(ds, result, filters):
+    rows = _olap_rows(ds, ['supplier_account_id', 'currency_code'],
+                      KPI_MEASURES, filters)
+    actual = {(row['supplier_account_id'], row['currency_code']): row
+              for row in rows}
+    expected = {(item['supplier_account_id'], item['currency_code']): item
+                for item in result['metrics']}
+    assert set(actual) == set(expected)
+    for key, item in expected.items():
+        row = actual[key]
+        assert int(row['line_count'] or 0) == item['open_line_count']
+        assert row['open_qty'] == pytest.approx(item['open_qty'], abs=1e-6)
+        assert row['open_amount'] == pytest.approx(item['open_amount'], abs=1e-6)
+        assert int(row['amount_missing_count'] or 0) == item['amount_missing_count']
+        assert row['accrual_open_amount'] == pytest.approx(
+            item['accrual_open_amount'], abs=1e-6)
+        assert int(row['draft_row_count'] or 0) == item['draft_row_count']
+        assert int(row['aged_90_plus_count'] or 0) == item['aged_90_plus_count']
+        assert row['aged_90_plus_amount'] == pytest.approx(
+            item['aged_90_plus_amount'], abs=1e-6)
+
+
+def _assert_totals_match(ds, result, filters):
+    rows = _olap_rows(ds, ['basis', 'bucket', 'currency_code'],
+                      TOTAL_MEASURES, filters)
+    actual = {(row['basis'], row['bucket'], row['currency_code']): row
+              for row in rows}
+    expected = {(item['basis'], item['bucket'], item['currency_code']): item
+                for item in result['totals']}
+    assert set(actual) == set(expected)
+    for key, item in expected.items():
+        row = actual[key]
+        assert int(row['line_count'] or 0) == item['row_count']
+        assert row['open_qty'] == pytest.approx(item['open_qty'], abs=1e-6)
+        assert row['open_amount'] == pytest.approx(item['open_amount'], abs=1e-6)
+        assert int(row['amount_missing_count'] or 0) == item['amount_missing_count']
+
+
+def test_olap_matches_service_default_as_of(tmp_path):
+    """默认基准日：多币种 + 缺价 + 区间外行 + 收货行。"""
+    ds = _make_analytics_env(tmp_path)
+    seed_currency(ds, currency_id=2, code='USD', name='美元')
+    _seed_po(ds, seq=1)
+    _seed_po(ds, seq=2, promised_qty=5.0, unit_price=None)
+    _seed_po(ds, seq=3, promised_date='2026-11-20')
+    ds.execute('UPDATE purchase_orders SET currency_id = 2 WHERE id = ?', [7003])
+    _seed_po(ds, seq=4, promised_date='2026-10-01')  # 区间外，两侧都应排除
+    ds.commit()
+    _seed_receipt(ds, qty_received=6.0)
+
+    result = _list(ds, include_inactive=True)
+    filters = _olap_filters(result)
+    _assert_metrics_match(ds, result, filters)
+    _assert_totals_match(ds, result, filters)
+
+
+def test_olap_matches_service_historical_as_of(tmp_path):
+    """历史基准日：账龄 / 90+ 度量随 as_of 漂移且数值一致。"""
+    ds = _make_analytics_env(tmp_path)
+    _seed_po(ds, seq=1, promised_date='2026-11-10')
+    _seed_po(ds, seq=2, promised_date='2026-11-20')
+
+    result = _list(ds, as_of='2027-03-31')
+    assert {row['aging_bucket'] for row in result['rows']} == {'90+'}
+    filters = _olap_filters(result)
+    _assert_metrics_match(ds, result, filters)
+    _assert_totals_match(ds, result, filters)
+
+
+def test_olap_matches_service_bucket_and_keyword(tmp_path):
+    """桶过滤与关键字检索下推后仍与 service 一致。"""
+    ds = _make_analytics_env(tmp_path)
+    _seed_po(ds, seq=1)
+    _seed_po(ds, seq=2, promised_date='2026-11-25')
+    _seed_receipt(ds, qty_received=6.0)
+
+    receipt_only = _list(ds, include_inactive=True,
+                         bucket=[BUCKET_UNINVOICED_RECEIPT])
+    assert {row['basis'] for row in receipt_only['rows']} == {'receipt'}
+    filters = _olap_filters(receipt_only, bucket=[BUCKET_UNINVOICED_RECEIPT])
+    _assert_metrics_match(ds, receipt_only, filters)
+    _assert_totals_match(ds, receipt_only, filters)
+
+    keyword = _list(ds, include_inactive=True, keyword='PO-0001')
+    assert {row['source_doc_no'] for row in keyword['rows']} == {'PO-0001'}
+    filters = _olap_filters(keyword, keyword='PO-0001')
+    _assert_metrics_match(ds, keyword, filters)
+    _assert_totals_match(ds, keyword, filters)
+
+
+def test_olap_matches_service_aging_filter(tmp_path):
+    """账龄过滤（90+）下推后 KPI/合计一致。"""
+    ds = _make_analytics_env(tmp_path)
+    _seed_po(ds, seq=1, promised_date='2026-11-01')  # as_of 2027-01-31 → 91 天
+    _seed_po(ds, seq=2, promised_date='2026-11-30')  # 62 天 → 61-90
+
+    result = _list(ds, as_of='2027-01-31', aging=['90+'])
+    assert result['total'] == 1
+    filters = _olap_filters(result, aging=['90+'])
+    _assert_metrics_match(ds, result, filters)
+    _assert_totals_match(ds, result, filters)
+
+
+def test_olap_matches_service_active_basis_only(tmp_path):
+    """include_inactive=False：basis=active_basis 下推后与 service 同口径。"""
+    ds = _make_analytics_env(tmp_path)
+    _seed_po(ds, seq=1)
+    _seed_receipt(ds, qty_received=6.0)
+
+    result = _list(ds)  # 默认只保留激活口径
+    assert {row['basis'] for row in result['rows']} == {'po'}
+    assert result['mode_summary'][0]['active_basis'] == 'po'
+
+    filters = _olap_filters(result, include_inactive=False)
+    assert filters['basis'] == 'po'
+    _assert_metrics_match(ds, result, filters)
+    _assert_totals_match(ds, result, filters)
