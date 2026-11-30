@@ -3,12 +3,13 @@
 check_rules_consistency.py - 规范一致性检查
 
 检测项目内 .trae/rules/, AGENT_GUIDELINES.md, AGENT_INDEX.md, PARALLEL_DEV_SOP.md 等
-规范文档的 4 类一致性问题：
+规范文档的 5 类一致性问题：
 
   1. 死链: 引用的 .md / .ps1 / .py 文件不存在
   2. 双版本: 跨目录同名文件 md5 不一致
   3. 过期引用: 引用的脚本不在 scripts/ 目录
   4. 关键 SOP 未索引: 新 SOP 没在 AGENT_INDEX.md
+  5. 服务索引覆盖: meta/services/ 下的模块没登记到 INDEX.md (或计数过期)
 
 用法:
   python scripts/check_rules_consistency.py              # 全部检查
@@ -480,6 +481,28 @@ def check_stale_scripts() -> List[Tuple[Path, str]]:
     return stale
 
 
+def check_service_index_coverage() -> Tuple[List[str], int, int]:
+    """检查 meta/services/INDEX.md 是否覆盖全部服务模块。
+
+    返回 (未登记模块名, 实际模块数, INDEX 声明数; 声明缺失时为 -1)。
+    """
+    services_dir = PROJECT_ROOT / "meta" / "services"
+    index_path = services_dir / "INDEX.md"
+    if not index_path.exists():
+        return [], 0, -1
+    actual = sorted(p.stem for p in services_dir.glob("*.py") if p.stem != "__init__")
+    text = index_path.read_text(encoding="utf-8", errors="replace")
+    missing = [
+        name for name in actual
+        if not re.search(rf"(?<![A-Za-z0-9_]){re.escape(name)}(?![A-Za-z0-9_])", text)
+    ]
+    declared = -1
+    matched = re.search(r"(\d+)\s*个业务服务模块", text)
+    if matched:
+        declared = int(matched.group(1))
+    return missing, len(actual), declared
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(
         description="检查项目规范一致性 (死链/双版本/过期引用/关键 SOP 索引)"
@@ -569,6 +592,20 @@ def main() -> int:
         else:
             if not args.quiet:
                 print("  [OK] 0 个过期引用")
+
+    # 5. 服务索引覆盖 (仅 warning, 不算 error)
+    if run_all:
+        print("\n[5] 服务索引覆盖...")
+        missing, actual, declared = check_service_index_coverage()
+        if missing:
+            print(f"  [WARN] {len(missing)}/{actual} 个服务模块未登记在 INDEX.md:")
+            for name in missing[: (args.limit or None)]:
+                print(f"    - {name}")
+        elif declared != actual:
+            print(f"  [WARN] INDEX.md 声明 {declared} 个, 实际 {actual} 个服务模块")
+        else:
+            if not args.quiet:
+                print(f"  [OK] {actual} 个服务模块均已登记")
 
     print()
     if has_error:
