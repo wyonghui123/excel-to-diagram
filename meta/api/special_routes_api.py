@@ -753,9 +753,28 @@ def analytics_query(object_type):
     ds = _data_source
 
     from meta.core.models import registry
+    from meta.api.analytics_guard import (
+        apply_legacy_tenant_scope,
+        resolve_analytics_access,
+    )
+    from meta.core.analytics_errors import AnalyticsError
+
     meta_obj = registry.get(object_type)
     if not meta_obj:
         return jsonify({'success': False, 'message': f'Object type not found: {object_type}'}), 404
+
+    try:
+        # legacy 入口不要求 analytical_model，但仍过权限 + 租户安全两道关
+        _, tenant_id = resolve_analytics_access(
+            object_type, 'crud_read', ds, require_model=False,
+        )
+    except AnalyticsError as e:
+        return jsonify({
+            'success': False,
+            'code': e.code,
+            'message': e.message,
+            'details': e.details,
+        }), e.status
 
     body = request.get_json(silent=True) or {}
 
@@ -798,13 +817,28 @@ def analytics_query(object_type):
         if limit > 0:
             builder.limit(limit)
 
-        results = builder.execute()
+        # builder 执行前注入租户谓词，避免 legacy 路径绕过行级隔离
+        sql, sql_params = builder.build_sql()
+        sql, sql_params = apply_legacy_tenant_scope(
+            sql, sql_params, getattr(meta_obj, 'table_name', ''), tenant_id, ds,
+        )
+        cursor = ds.execute(sql, tuple(sql_params))
+        columns = [desc[0] for desc in cursor.description]
+        results = [dict(zip(columns, row)) for row in cursor.fetchall()]
 
-        return jsonify({
+        response = jsonify({
             'success': True,
             'data': results,
             'total': len(results),
         })
+        # OQ-5：先宣告后关停（RFC 9745 / RFC 8594），2027-06-30 前保留只读
+        response.headers['Deprecation'] = 'true'
+        response.headers['Sunset'] = 'Wed, 30 Jun 2027 23:59:59 GMT'
+        response.headers['X-Analytics-Legacy'] = '1'
+        response.headers['Link'] = (
+            f'</api/v1/stats/olap/{object_type}>; rel="successor-version"'
+        )
+        return response
     except Exception as e:
         logger.error(f"[Analytics] Error: {e}")
         return jsonify({'success': False, 'message': str(e)}), 500

@@ -57,7 +57,9 @@ import json
 import time
 import logging
 
+from meta.core import analytics_errors as ae
 from meta.core.models import registry
+from meta.core.tenant_sql_guard import tenant_condition
 
 logger = logging.getLogger(__name__)
 
@@ -100,6 +102,8 @@ class AnalyticalModelDef:
     measures: Dict[str, MeasureDef] = field(default_factory=dict)
     dimensions: Dict[str, DimensionDef] = field(default_factory=dict)
     aggregates: Dict[str, AggregateDef] = field(default_factory=dict)
+    #: 模型内容指纹（由 analytical_model 原文派生）：YAML 变更即自动换缓存键。
+    version: str = ""
 
 
 @dataclass
@@ -123,6 +127,10 @@ class OlapCacheEntry:
     result: List[Dict[str, Any]]
     created_at: float
     hit_count: int = 0
+    #: 归属信息：失效按 (object_type, tenant_id) 精确匹配，避免跨租户误伤/漏删。
+    object_type: str = ""
+    tenant_id: Optional[int] = None
+    truncated: bool = False
 
 
 AGGREGATION_SQL = {
@@ -144,7 +152,9 @@ class OlapQueryCache:
 
     def _make_key(self, object_type: str, dimensions: List[str],
                   measures: List[str], filters: Optional[Dict[str, Any]],
-                  order_by: Optional[List[str]], limit: Optional[int]) -> str:
+                  order_by: Optional[List[str]], limit: Optional[int],
+                  tenant_id: Optional[int] = None,
+                  model_version: str = "") -> str:
         payload = json.dumps({
             "ot": object_type,
             "dims": sorted(dimensions),
@@ -152,13 +162,19 @@ class OlapQueryCache:
             "filt": filters or {},
             "ob": order_by or [],
             "lim": limit,
+            # 租户与模型版本必须进键：否则租户 A 的结果会命中租户 B / 旧模型
+            "tid": tenant_id,
+            "mv": model_version,
         }, sort_keys=True, default=str)
         return hashlib.md5(payload.encode()).hexdigest()
 
     def get(self, object_type: str, dimensions: List[str],
             measures: List[str], filters: Optional[Dict[str, Any]],
-            order_by: Optional[List[str]], limit: Optional[int]) -> Optional[List[Dict[str, Any]]]:
-        key = self._make_key(object_type, dimensions, measures, filters, order_by, limit)
+            order_by: Optional[List[str]], limit: Optional[int],
+            tenant_id: Optional[int] = None,
+            model_version: str = "") -> Optional[OlapCacheEntry]:
+        key = self._make_key(object_type, dimensions, measures, filters,
+                             order_by, limit, tenant_id, model_version)
         entry = self._cache.get(key)
         if entry is None:
             self._stats["misses"] += 1
@@ -171,13 +187,17 @@ class OlapQueryCache:
 
         entry.hit_count += 1
         self._stats["hits"] += 1
-        return entry.result
+        return entry
 
     def put(self, object_type: str, dimensions: List[str],
             measures: List[str], filters: Optional[Dict[str, Any]],
             order_by: Optional[List[str]], limit: Optional[int],
-            result: List[Dict[str, Any]]):
-        key = self._make_key(object_type, dimensions, measures, filters, order_by, limit)
+            result: List[Dict[str, Any]],
+            tenant_id: Optional[int] = None,
+            model_version: str = "",
+            truncated: bool = False):
+        key = self._make_key(object_type, dimensions, measures, filters,
+                             order_by, limit, tenant_id, model_version)
 
         if len(self._cache) >= self._max_size:
             self._evict()
@@ -185,6 +205,9 @@ class OlapQueryCache:
         self._cache[key] = OlapCacheEntry(
             result=result,
             created_at=time.time(),
+            object_type=object_type,
+            tenant_id=tenant_id,
+            truncated=truncated,
         )
 
     def _evict(self):
@@ -195,15 +218,16 @@ class OlapQueryCache:
         del self._cache[oldest_key]
         self._stats["evictions"] += 1
 
-    def invalidate(self, object_type: str = ""):
+    def invalidate(self, object_type: str = "", tenant_id: Optional[int] = None):
         if not object_type:
             self._cache.clear()
             return
 
-        keys_to_remove = []
-        for key, entry in self._cache.items():
-            if any(r.get("_object_type") == object_type for r in entry.result):
-                keys_to_remove.append(key)
+        keys_to_remove = [
+            key for key, entry in self._cache.items()
+            if entry.object_type == object_type
+            and (tenant_id is None or entry.tenant_id == tenant_id)
+        ]
 
         for key in keys_to_remove:
             del self._cache[key]
@@ -243,6 +267,10 @@ class AnalyticalEngine:
         model = AnalyticalModelDef(
             enabled=data.get("enabled", False),
         )
+        # 内容指纹：缓存键的一部分，YAML 改模型后无需重启/手动清缓存也不会命中旧结果
+        model.version = hashlib.md5(
+            json.dumps(data, sort_keys=True, default=str).encode()
+        ).hexdigest()[:12]
 
         fact_data = data.get("fact", {})
         model.fact_table = fact_data.get("table", "")
@@ -291,7 +319,8 @@ class AnalyticalEngine:
         object_type: str,
         dimensions: List[str],
         measures: List[str],
-        filters: Optional[Dict[str, Any]] = None
+        filters: Optional[Dict[str, Any]] = None,
+        tenant_id: Optional[int] = None,
     ) -> tuple:
         model = self.get_analytical_model(object_type)
         if not model or not model.enabled:
@@ -366,6 +395,14 @@ class AnalyticalEngine:
                     where_parts.append(f"{alias}.version_id = ?")
                     params.append(value)
 
+        # 租户谓词：只在事实表属于租户域时插入；平台表原样返回（见 tenant_condition）
+        tenant_clause, tenant_params = tenant_condition(
+            model.fact_table, self.ds, tenant_id, column_prefix=f"{alias}."
+        )
+        if tenant_clause:
+            where_parts.append(tenant_clause)
+            params.extend(tenant_params)
+
         sql = f"SELECT {', '.join(select_parts)}"
         sql += f"\nFROM {model.fact_table} {alias}"
 
@@ -388,18 +425,51 @@ class AnalyticalEngine:
         filters: Optional[Dict[str, Any]] = None,
         order_by: Optional[List[str]] = None,
         limit: Optional[int] = None,
-        use_cache: bool = True
-    ) -> List[Dict[str, Any]]:
+        use_cache: bool = True,
+        tenant_id: Optional[int] = None,
+        include_meta: bool = False,
+    ) -> Any:
+        """执行星型 OLAP 查询。
+
+        - ``tenant_id``：租户谓词只作用于租户域事实表（平台表自动跳过）。
+        - ``include_meta=True`` 时返回 ``{data, truncated, limit, elapsed_ms}``，
+          否则返回行列表（兼容旧调用）。
+        - SQL 失败不再吞成 ``[]``，统一抛 ``AnalyticsError``（§6.4）。
+        """
+        start = time.time()
+        model = self.get_analytical_model(object_type)
+        model_version = getattr(model, 'version', '') if model else ''
+
+        effective_limit = limit if limit else ae.DEFAULT_LIMIT
+        try:
+            effective_limit = max(1, min(int(effective_limit), ae.MAX_LIMIT))
+        except (TypeError, ValueError):
+            effective_limit = ae.DEFAULT_LIMIT
+
         if use_cache:
             cached = self._query_cache.get(
-                object_type, dimensions, measures, filters, order_by, limit
+                object_type, dimensions, measures, filters, order_by,
+                effective_limit, tenant_id=tenant_id, model_version=model_version,
             )
             if cached is not None:
-                return cached
+                if include_meta:
+                    return {
+                        'data': cached.result,
+                        'truncated': cached.truncated,
+                        'limit': effective_limit,
+                        'elapsed_ms': round((time.time() - start) * 1000, 1),
+                    }
+                return cached.result
 
-        sql, params = self.build_star_query(object_type, dimensions, measures, filters)
+        sql, params = self.build_star_query(
+            object_type, dimensions, measures, filters, tenant_id=tenant_id,
+        )
 
         if not sql:
+            if include_meta:
+                return {'data': [], 'truncated': False,
+                        'limit': effective_limit,
+                        'elapsed_ms': round((time.time() - start) * 1000, 1)}
             return []
 
         if order_by:
@@ -407,7 +477,7 @@ class AnalyticalEngine:
             for ob in order_by:
                 desc = ob.startswith("-")
                 field_name = ob.lstrip("-")
-                dim = self.get_analytical_model(object_type).dimensions.get(field_name)
+                dim = model.dimensions.get(field_name) if model else None
                 if dim:
                     order_parts.append(f"{dim.field} {'DESC' if desc else 'ASC'}")
                 elif field_name in measures:
@@ -415,31 +485,53 @@ class AnalyticalEngine:
             if order_parts:
                 sql += f"\nORDER BY {', '.join(order_parts)}"
 
-        if limit:
-            sql += f"\nLIMIT {limit}"
+        # 多取 1 行用于判定截断，再裁掉，避免向客户端谎报「全量」
+        sql += f"\nLIMIT {effective_limit + 1}"
 
         try:
             cursor = self.ds.execute(sql, tuple(params))
             columns = [desc[0] for desc in cursor.description]
+            results = [dict(zip(columns, row)) for row in cursor.fetchall()]
 
-            results = []
-            for row in cursor.fetchall():
-                record = dict(zip(columns, row))
-                results.append(record)
+            elapsed = time.time() - start
+            if elapsed > ae.QUERY_TIMEOUT_SECONDS:
+                raise AnalyticsError(
+                    ae.TIMEOUT,
+                    '分析查询超时',
+                    details={'object_type': object_type,
+                             'elapsed_ms': round(elapsed * 1000, 1)},
+                )
+
+            truncated = len(results) > effective_limit
+            if truncated:
+                results = results[:effective_limit]
 
             if use_cache:
                 self._query_cache.put(
-                    object_type, dimensions, measures, filters, order_by, limit, results
+                    object_type, dimensions, measures, filters, order_by,
+                    effective_limit, results, tenant_id=tenant_id,
+                    model_version=model_version, truncated=truncated,
                 )
 
+            if include_meta:
+                return {'data': results, 'truncated': truncated,
+                        'limit': effective_limit,
+                        'elapsed_ms': round(elapsed * 1000, 1)}
             return results
 
+        except AnalyticsError:
+            raise
         except Exception as e:
+            elapsed = time.time() - start
             logger.error(
-                "[AnalyticalEngine] OLAP 查询失败: %s: %s",
-                object_type, str(e)
+                "[AnalyticalEngine] OLAP 查询失败: %s: %s", object_type, str(e)
             )
-            return []
+            raise AnalyticsError(
+                ae.QUERY_FAILED,
+                '分析查询执行失败',
+                details={'object_type': object_type,
+                         'elapsed_ms': round(elapsed * 1000, 1)},
+            ) from e
 
     def drill_down(
         self,
@@ -447,14 +539,17 @@ class AnalyticalEngine:
         current_dimensions: List[str],
         drill_dimension: str,
         measures: List[str],
-        filters: Optional[Dict[str, Any]] = None
-    ) -> List[Dict[str, Any]]:
+        filters: Optional[Dict[str, Any]] = None,
+        tenant_id: Optional[int] = None,
+        include_meta: bool = False,
+    ) -> Any:
         new_dimensions = list(current_dimensions)
         if drill_dimension not in new_dimensions:
             new_dimensions.append(drill_dimension)
 
         return self.execute_olap_query(
-            object_type, new_dimensions, measures, filters
+            object_type, new_dimensions, measures, filters,
+            tenant_id=tenant_id, include_meta=include_meta,
         )
 
     def roll_up(
@@ -463,10 +558,13 @@ class AnalyticalEngine:
         current_dimensions: List[str],
         roll_to_dimensions: List[str],
         measures: List[str],
-        filters: Optional[Dict[str, Any]] = None
-    ) -> List[Dict[str, Any]]:
+        filters: Optional[Dict[str, Any]] = None,
+        tenant_id: Optional[int] = None,
+        include_meta: bool = False,
+    ) -> Any:
         return self.execute_olap_query(
-            object_type, roll_to_dimensions, measures, filters
+            object_type, roll_to_dimensions, measures, filters,
+            tenant_id=tenant_id, include_meta=include_meta,
         )
 
     def get_hierarchy_navigation(
@@ -544,7 +642,8 @@ class AnalyticalEngine:
         dimension_id: str,
         filters: Optional[Dict[str, Any]] = None,
         search: Optional[str] = None,
-        limit: int = 100
+        limit: int = 100,
+        tenant_id: Optional[int] = None,
     ) -> List[DimensionMember]:
         model = self.get_analytical_model(object_type)
         if not model or not model.enabled:
@@ -608,6 +707,13 @@ class AnalyticalEngine:
             where_parts.append(f"CAST({dim.field} AS TEXT) LIKE ?")
             params.append(f"%{search}%")
 
+        tenant_clause, tenant_params = tenant_condition(
+            model.fact_table, self.ds, tenant_id, column_prefix=f"{alias}."
+        )
+        if tenant_clause:
+            where_parts.append(tenant_clause)
+            params.extend(tenant_params)
+
         sql = f"SELECT {', '.join(select_parts)}"
         sql += f"\nFROM {model.fact_table} {alias}"
 
@@ -636,7 +742,11 @@ class AnalyticalEngine:
                 "[AnalyticalEngine] 维度成员查询失败: %s/%s: %s",
                 object_type, dimension_id, str(e)
             )
-            return []
+            raise AnalyticsError(
+                ae.QUERY_FAILED,
+                '维度成员查询失败',
+                details={'object_type': object_type, 'dimension': dimension_id},
+            ) from e
 
     def get_dimension_hierarchy(self, object_type: str) -> List[Dict[str, Any]]:
         model = self.get_analytical_model(object_type)
@@ -721,9 +831,9 @@ class AnalyticalEngine:
     def get_cache_stats(self) -> Dict[str, Any]:
         return self._query_cache.get_stats()
 
-    def invalidate_cache(self, object_type: str = ""):
+    def invalidate_cache(self, object_type: str = "", tenant_id: Optional[int] = None):
         if object_type:
-            self._query_cache.invalidate(object_type)
+            self._query_cache.invalidate(object_type, tenant_id=tenant_id)
         else:
             self._query_cache.clear()
 

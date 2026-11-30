@@ -233,11 +233,12 @@ class TestOlapQueryCache:
         cache.put('relationship', ['version_id'], ['relation_count'],
                   None, None, None, [{'version_id': 1, 'relation_count': 10}])
 
-        result = cache.get('relationship', ['version_id'], ['relation_count'],
-                           None, None, None)
-        assert result is not None
-        if len(result) != 1: pytest.fail(f'unexpected result count: {len(result)}')  # original: assert len(result) == 1
-        assert result[0]['relation_count'] == 10
+        entry = cache.get('relationship', ['version_id'], ['relation_count'],
+                          None, None, None)
+        assert entry is not None
+        # get() 返回 OlapCacheEntry（携带 truncated/tenant_id 等元数据），数据在 .result
+        assert len(entry.result) == 1
+        assert entry.result[0]['relation_count'] == 10
 
     def test_cache_miss(self):
         cache = OlapQueryCache(max_size=10, ttl_seconds=60)
