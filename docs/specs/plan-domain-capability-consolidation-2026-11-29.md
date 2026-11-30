@@ -1325,6 +1325,7 @@ def transform(src: dict, mapping: dict, *, defaults=None, overrides=None,
 | 2026-12-01 | U-H1 CAP-32 字段冻结 | `9f2db6f1`→`4e2950c4` | test_field_freeze 16；报价守卫 / 合同守卫 / 订单计划行守卫与计费口径 / CI 守卫 / 行来源 / 计划行 / 贷项全绿 | 新增 `field_freezes` 声明（与 `field_policies` 语义分离，理由见 §20.8）；`when` 增 `always`；R-SCH-15 有意不迁移；CI 反向单号用例为日期依赖历史问题 |
 | 2026-12-01 | U-H2 CAP-33 业务日历 | `212636e6`→`6f0fda95` | test_work_calendar 16；员工 17 / 工单 43 / 排班查询全绿；资源匹配 22/24（2 例既有 fixture 缺列） | 三套窗口算法收敛为 `Window` + `advance_business_minutes`；`windows_for_day` 留在域内 resolver（§18.7 约束 2）；错误码经 `WorkCalendarError.code` 映射不变 |
 | 2026-12-01 | U-H3 CAP-34 合同守卫基类 | `341fcb7c`→`0d864ab3` | 销售合同守卫 39 / 采购合同守卫 54 全绿（3 步每步复跑） | 仅上移 6 个确定同构方法；金额型 measure 折算等非同构部分留子类；错误类 / 错误码 / 消息逐字不变 |
+| 2026-12-01 | U-H4 CAP-35 子任务派生幂等 | `79272101`→`f58b1bd2` | test_child_task 15；工单执行桥接 16 / 工单服务 43 / 整改任务 6 全绿 | `latest`（审批含终态）与 `non_terminal`（整改五态排除）显式分离；报工 `task_events` 去重只加边界注释不迁移 |
 
 ---
 
@@ -1519,6 +1520,31 @@ DoD：`test_work_calendar` 16 passed；`test_employee_service` 17 passed；`test
 7. **继承顺序**：采购守卫为 `(ContractGuardBase, ServiceGuard)`，基类不定义 `__init__`，故 `super().__init__(data_source)` 仍解析到 `ServiceGuard.__init__`。
 
 DoD：`test_sales_contract_guard` 39 passed；`test_purchase_contract_guard` 54 passed；3 步提交前均复跑，结果一致。
+
+### 20.11 U-H4 CAP-35 子任务派生幂等（H 批）
+
+依据 §18.9。目标接口：
+
+```python
+# core/child_task.py
+def ensure_task(ds, *, key, factory=None,
+                state_filter=('done', 'cancelled'),
+                reuse='latest',        # latest | non_terminal
+                line_key=None) -> tuple[str, bool]
+```
+
+实施结果：
+
+1. **内核**：新增 `meta/core/child_task.py`，只做查询 + 插入，不 commit、不写状态；`factory` 缺省时补齐 `key` 等值列与 `id`（uuid4 hex）；`line_key` 列（JSON 数组）按集合相交匹配，不做 SQL 等值。
+2. **口径分离**：`reuse='latest'` 在 `state_filter` 允许状态内按 `created_at DESC, id DESC` 取最新（审批重提含已终态）；`reuse='non_terminal'` 在 `state_filter` 之外再排除 `failed/skipped/dead`，与默认 `('done','cancelled')` 合并恰为原整改单五态排除。
+3. **迁移三处**：
+   - 工单执行桥接 `work_order_execution_service.create_operation_tasks`：`doc_ref` + 工序 `line_refs` 为键，`state_filter=()`（任意状态，与原 `_existing_refs` 一致）；复用命中时仍回写 `deps`。
+   - 审批重提 `work_order_service._latest_over_issue_task_id` / `_latest_budget_task_id`：`factory=None` 只复用（任务创建含策略快照/候选池/SLA，仍由 `ApprovalTaskService` 负责），`state_filter=()`。
+   - 整改单 `case_remediation_task.create_for_action`：`reuse='non_terminal'`，工厂内保留 `_scoped_task_row` 与 `updated_at` 列探测。
+4. **边界**：报工 `production_reporting_service._event_posted`（`task_events.doc_ref = client_token`）是事件去重，与建任务复用语义不同，只加注释不迁移。
+5. **删除**：`_existing_refs` / `_insert_task` / `_find_open_task` 与整改模块 `TASK_TERMINAL_STATUSES`（迁移后无引用）。
+
+DoD：`test_child_task` 15 passed；`test_work_order_execution_bridge` 16 / `test_work_order_service` 43 / `test_case_remediation_task` 6 全绿；执行链重放不新增任务、审批重提仍取最新（由内核用例锁定，原服务用例回归确认）。
 
 ---
 
