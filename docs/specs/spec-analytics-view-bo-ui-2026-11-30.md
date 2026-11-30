@@ -492,7 +492,92 @@ sql, params = apply_tenant_scope(sql, params, fact_table, tenant_id=tenant_id, d
 
 ---
 
-## 13. 参考
+## 13. 实施任务清单
+
+> 粒度：一个任务 = 一次可独立提交的改动（≤1 天）。每项都给「验证命令」，不写「完成」这种无法验收的措辞。
+> 标 **[P]** 的任务之间无依赖，可并行；标 **[S]** 的必须串行。
+
+### M0 后端加固（P0，先做）
+
+| 任务 | 改动 | 验证 |
+|---|---|---|
+| M0-T1 **[S]** | 新建 `meta/api/analytics_guard.py`：`resolve_analytics_access(object_type, action)` → `(meta_obj, tenant_id, err)`；错误码常量集中在 `meta/core/analytics_errors.py`；审计 `WARNING analytics.no_permission_code`（每进程每对象一条） | `meta/tests/api/test_analytics_guard.py` 单测（不存在/无码/无租户/无租户列 四路径） |
+| M0-T2 **[S]** 依赖 T1 | `stats_api.py` 6 组路由加 `@login_required` + guard；`/stats/cache*` 加 `is_admin()`；统一 `success/data` 信封 | 未登录 401；越权 403；`test_stats_api.py` 改造后全绿 |
+| M0-T3 **[P]** 依赖 T1 | `special_routes_api.py:748` `/analytics/<bo>` 复用 guard；响应加 `Deprecation: true` / `Sunset: <日期>` / `X-Analytics-Legacy: 1` | 401/403 用例；头存在断言 |
+| M0-T4 **[S]** | `analytical_engine.py`：`build_star_query` 之后统一 `apply_tenant_scope(sql, params, fact_table, tenant_id, ds)`；缓存键追加 `tenant_id` + `model_version`；`invalidate(object_type, tenant_id=None)` | 双租户同查询的 `cache_hit` 独立、数据不串 |
+| M0-T5 **[P]** | 放开空 `dimensions`（= 合计）；`limit` 默认 500、上限 5000；维度 ≤3；`truncated`、`elapsed_ms`、`trace_id` | 合计行 = 各分组之和（造数断言）；`limit: 99999` → 400 |
+| M0-T6 **[P]** | SQL 异常不再吞成 `[]`：`ANALYTICS_QUERY_FAILED` + trace_id；单查询 >10s → `ANALYTICS_TIMEOUT` | 故障注入用例（临时改表名） |
+| M0-T7 **[P]** | 视图/对象进租户域：`v_supplier_uninvoiced_line` 必须出现在 `TENANT_SCOPED_TABLES`（见 §14-R2） | `gen_tenant_tables --check`；断言 `is_tenant_scoped('v_supplier_uninvoiced_line')` |
+
+### M1 通用组件
+
+| 任务 | 改动 | 验证 |
+|---|---|---|
+| M1-T1 | `src/services/analyticsService.js`：`getModel` / `queryOlap` / `drillDown` / `rollUp` / `getMembers`；错误归一成 `{code,message,traceId}` | 单测（MSW 模拟 4 类响应） |
+| M1-T2 | `src/components/analytics/AnalyticsBoard.vue`：加载模型 → 编排 `维度数+1` 个请求 → 组装小计行 | 请求数断言（spy 调用次数 = 维度数+1） |
+| M1-T3 | `AnalyticsKpi.vue`（卡片，读合计行）与 `AnalyticsTable.vue`（分组 + 小计缩进）；`AnalyticsChart.vue`（echarts 柱/线，top-N） | 组件快照 + 空态/错误态渲染 |
+| M1-T4 | 导出：结果集 → CSV（UTF-8 BOM，不含合计行），文件名取 `export_filename` | 内容断言（首字节 BOM、行数、无「合计」行） |
+| M1-T5 | 下钻：单元格点击 → `drillTo(row, dim)` 有值则 `router.push`，否则 `emit('drill')`；组件不拼 URL | 事件断言 |
+| M1-T6 | 四态 + `refreshing` 遮罩；整块失败不展示半截数据 | 失败态用例 |
+
+### M2 台账模型
+
+| 任务 | 改动 | 验证 |
+|---|---|---|
+| M2-T1 | 新建 `meta/schemas/supplier_uninvoiced_line.yaml`：`object_type: view` + `fields`（与视图列一一对应）+ `analytical_model` + `ui_view_config.analytics_board` | `sync_schema --check`、`schema_lint` |
+| M2-T2 | `meta/core/yaml_loader.py` 的 `ui_view_config` 解析新增 `analytics_board` 分支并加入未知键白名单（现会在 :4222 一次列全未知键 → 不加会直接加载失败） | 加载成功 + 未知子键仍被拒 |
+| M2-T3 | `v414` 迁移：视图加 `aging_days`（及 OQ-1 结论所需的 `bucket` / `aging_bucket`）；只改视图不动基表；回滚 = 重建 v412 口径 | 迁移升/降各跑一次；`PRAGMA table_info` |
+| M2-T4 | 视图 DDL 单一真源：把 v412 定稿 SQL 写入 YAML `view_definition`，`scripts/rebuild_tenant_views.py` 的 `VIEWS` 加入该视图（见 §14-R1） | `rebuild_tenant_views.py --check` 无漂移 |
+| M2-T5 | 一致性测试 `meta/tests/schema/test_supplier_uninvoiced_line_view.py`：`fields[].id ⊆ PRAGMA table_info`；`YAML view_definition` 与 `sqlite_master.sql` 归一化后相等 | 故意改一个列名 → 测试红 |
+| M2-T6 | `tools/gen_tenant_tables.py` 重新生成 + `--check` | 视图进 `TENANT_SCOPED_TABLES`，不进 `PLATFORM_VIEWS` |
+
+### M3 台账页接入
+
+| 任务 | 改动 | 验证 |
+|---|---|---|
+| M3-T1 | KPI 卡片改为 `<AnalyticsBoard show-kpis>` 的合计（或复用其合计输出），移除页面里的 totals 汇总 | 与改造前同日期同筛选逐项一致 |
+| M3-T2 | 分组表替换为 `AnalyticsTable`，小计行默认展开一层；明细列表、`/export`、`mode-drift` 不动 | 手工 + E2E |
+| M3-T3 | 数值对账脚本/用例：改造前后 `open_amount` / `open_qty` 差异 = 0 | 差异 >0 即失败 |
+| M3-T4 | E2E：切换维度 → 小计出现 → 导出 CSV 行数 = 表体 + 表头 | `python d:\filework\test.py --file tests/e2e/...` |
+
+### M4 收口
+
+| 任务 | 改动 | 验证 |
+|---|---|---|
+| M4-T1 | 删除服务端只为页面服务的 totals/group 计算（`/export` 若依赖则保留并注明） | 无引用（grep）+ 测试绿 |
+| M4-T2 | 回填台账 spec §7.8/§7.9 与本 spec §9 执行记录 | — |
+| M4-T3 | 门禁全跑：`sync_schema --check`、`gen_tenant_tables --check`、`declaration_gate`、`schema_lint`、`migration_registry` | 全绿 |
+
+---
+
+## 14. 单一事实源（SSOT）审视
+
+> 判据：同一事实在系统里只应有一处「可编辑的真源」，其余都是**派生或复制**；复制必须由测试/门禁证明未漂移。
+> 结论：**2 处 P0 冲突（R1 视图 DDL、R2 租户名单）必须先解决**，否则 M0 的「租户过滤」会变成假安全。
+
+| # | 事实 | 期望唯一真源 | 当前实际 | 冲突 / 风险 | 处置 | 强制手段 |
+|---|---|---|---|---|---|---|
+| R1 | 视图 DDL | 多数对象的约定是 YAML `view_definition`（`sync_schema --generate` 产出 `generated_schema.sql`，`rebuild_tenant_views.py` 落到已有库） | `v_supplier_uninvoiced_line` **只存在于迁移**（v405，v412 又整段复制一遍），YAML 无 `view_definition`，`generated_schema.sql` 里搜不到 | 再写 v414 就是**第 3 份副本**；两边漂移时无人发现 | 把定稿 SQL 写进 `supplier_uninvoiced_line.yaml`，迁移只做「逐字复制 + 注释指向 YAML」；视图加入 `rebuild_tenant_views.VIEWS` | 新增漂移测试：YAML 归一化 SQL == `sqlite_master.sql`（M2-T5） |
+| R2 | 哪些表受租户过滤 | YAML 字段声明 → `tools/gen_tenant_tables.py` → `meta/core/tenancy.py` | `apply_tenant_scope` 只在 `table ∈ TENANT_SCOPED_TABLES` 时生效；名单是否含本视图未验证 | **假安全**：视图有 `tenant_id` 列（能过 fail-closed 探针），但不在名单 → 谓词静默不插入 | M0-T7 重新生成并断言；不要手写表名进名单 | `gen_tenant_tables --check` + `is_tenant_scoped()` 单测 |
+| R3 | 可聚合的维度/度量 | `analytical_model`（YAML） | 引擎已有读取逻辑；本对象尚未声明 | 前端若自造维度名 → 与模型脱节 | 组件只认 `/stats/model/<bo>` 返回的 id | `ANALYTICS_INVALID_FIELD` 单测 |
+| R4 | 权限码 | BO `authorization.permissions[action]` | 分析入口目前无任何校验 | 若在 guard 里硬编码 `'supplier_uninvoiced:read'` 就产生第二真源 | guard 只从 BO 元数据读码，禁止传字符串 | guard 单测（换 BO 即换码） |
+| R5 | 租户上下文 | `g.current_user.org_id` | 分析入口未取 | 取别处（如请求体 tenant_id）可被伪造 | guard 唯一取数点；请求体不接受 tenant_id | 传 `tenant_id` 字段 → 被忽略的用例 |
+| R6 | 度量口径 | 视图列 `open_qty` / `open_amount` | 服务 `SELECT *` 不重算；Python 里另有 totals 汇总 | 汇总公式存在于 SQL 与 Python 两处（同源列，允许），但**不得**出现第二套算术（如再乘汇率） | 只允许对同列做 `SUM`；禁止二次换算 | M3-T3 对账用例 |
+| R7 | 账龄分桶边界 | 目前 `AGING_EDGES=(30,60,90)` 在 `supplier_uninvoiced_service.py` | 若 v414 在 SQL 里硬写 30/60/90 → 双源 | 改边界要改两处，必漂移 | 视图只出 `aging_days`（客观值）；桶由**同一常量**渲染进视图 SQL 或由服务唯一计算 | M2-T3 迁移从常量插值；边界变更用例 |
+| R8 | 看板展示配置 | `ui_view_config.analytics_board` | 尚不存在；组件 props 也有默认值 | 三处默认（YAML / props / 页面）会互相打架 | YAML 为真源；props 仅覆盖；页面**不传**默认 | 组件单测：不传 props 时取 YAML 值 |
+| R9 | 聚合入口 | `/stats/olap/*` | `/analytics/<bo>` 仍可用 | 两个入口两套语义，调用方会选错 | 按 OQ-5 标 legacy + Sunset；文档只推 OLAP | 响应头 + 调用计数 |
+| R10 | 限额 | 按用途分别定义（`MAX_PAGE_SIZE` 明细分页 / `EXPORT_MAX_ROWS` 导出 / `ANALYTICS_LIMIT_MAX` 聚合） | 分散在三处 | 名字相近易误用；语义不同**不应**强行合并 | 保持独立，命名带用途后缀；集中写进 §6.2 与本表 | code review 检查项 |
+| R11 | 错误码 | 按域前缀（`SUPPLIER_UNINVOICED_*` / `ANALYTICS_*`） | 一致 | 无 | 维持前缀制，测试断言 `error_code` 而非文案 | 测试断言 |
+
+**额外发现（需在 M0 一并处理）**
+
+1. `stats_api.py` 无任何鉴权装饰器，且 `server.py` 无全局 `before_request` 兜底 —— 属「无真源」而非「多真源」，按 M0-T2 补齐。
+2. `ui_view_config` 解析对未知键是**硬失败**（`yaml_loader.py:4222` 一次列全），所以 `analytics_board` 不是「加个键就行」，必须改解析器（M2-T2）。
+3. `v412` 迁移已在文件内整段复制 v405 的 SQL（为保证可独立重放）——这个做法本身合理，但**必须**由 R1 的漂移测试兜底，否则重放与线上会分叉。
+
+---
+
+## 15. 参考
 
 1. 竞品研究：`docs/research/head-products-analytics-board-2026-11-30.md`（SAP Fiori ALP / Odoo pivot / Salesforce Report Builder / Power BI Embedded；六条共性规律；反面教训）。
 2. 代码：`meta/core/analytical_engine.py`（星型查询、`drill_down`/`roll_up`、`OlapQueryCache`）。
