@@ -420,6 +420,16 @@ owner = `SupplierUninvoicedService.detect_mode_drift()`（唯一）。
 | 门禁 | `schema_lint` LINT-1–7 全绿；`sync_schema --check --against snapshot` exit 0；`gen_tenant_tables.py --check` exit 0；`declaration_gate` exit 0；`migration_registry --register --object grir_accrual_run` 已登记，`--check` 仅余其他会话对象（`container_type` / `inventory_*` / `wave` 等 11 条）未登记；`platform_check --all` 对 `grir_*` 无 ERROR/WARN（失败项均为其他会话对象，如 `inventory_lock` transitions） |
 | 边界确认（§13.8） | 只取 `accrual_eligible=1`（B1/B3 为 0，B5 不纳入）；不新增科目映射表（V-8，`accrual_account_id` 写 NULL）；不二次判定币种/汇率（V-9）；不新增总账表与自动重分类；前端走 `MetaListPage` 自动渲染，无新增静态路由 |
 
+### 7.9 台账 CSV 导出（2026-11-30，已提交，测试待补）
+
+| 项 | 结果 |
+|---|---|
+| 后端 | `GET /api/v1/supplier_uninvoiced/export`：复用 `/list` 的筛选（抽出 `_list_kwargs`），分页循环取数（`MAX_PAGE_SIZE`，上限 `EXPORT_MAX_ROWS=50000`），UTF-8 BOM CSV，18 列中文表头，`Content-Disposition: attachment; filename="supplier_uninvoiced_YYYYMMDD.csv"`；`@require_permission('supplier_uninvoiced:read')`；`SupplierUninvoicedError` 走 `_ledger_error`，其他异常 `ERR_LEDGER_QUERY` |
+| 前端 | `supplierUninvoicedService.exportSupplierUninvoicedLines(params)`（`responseType: 'blob'`）；台账页「导出 CSV」按钮（`:disabled="!searched"`、`:loading="exporting"`），`queryParams()` 与 `search()` 共用，`downloadBlob` 落盘 |
+| 测试 | `meta/tests/api/test_supplier_uninvoiced_api.py` 新增 3 例：权限缺失 403、BOM + 表头 + 行内容、未知桶 400 `SUPPLIER_UNINVOICED_BUCKET_INVALID` |
+| 提交 | 随 `b207d53a`（`[pm-authorized]` 归集在途改动）入库 |
+| 待补测 | 3 例**尚未跑通**：全 API 测试 500，根因是未跟踪文件 `meta/schemas/automation_task.yaml` 引用不存在的 `meta.services.automation_task_actions`（其他会话在建）。该模块落地后执行 `python d:\filework\test.py --file meta/tests/api/test_supplier_uninvoiced_api.py`，全绿再关闭本项 |
+
 ---
 
 ## 8. 测试与验收

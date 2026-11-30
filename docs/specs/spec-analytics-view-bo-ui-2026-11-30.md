@@ -1,0 +1,491 @@
+# Spec：元数据驱动分析看板（view BO + 通用 AnalyticsBoard）
+
+| 项 | 值 |
+|---|---|
+| 状态 | 草案（M0 未开工，待评审） |
+| 日期 | 2026-11-30 |
+| 关联 | `spec-supplier-uninvoiced-ledger-2026-11-29.md`（M0–M5 已完成） |
+| 竞品研究 | `docs/research/head-products-analytics-board-2026-11-30.md`（SAP Fiori ALP / Odoo pivot / Salesforce Report / Power BI Embedded） |
+| 代码先例 | `meta/schemas/delivery_ledger.yaml`（view BO）、`meta/schemas/business_object.yaml`（`analytical_model`） |
+
+## 变更记录
+
+| 日期 | 变更 |
+|---|---|
+| 2026-11-30 | 初版：现状核对（含 3 个 P0 安全缺口）、YAML/API/组件三段契约、M0–M4 里程碑 |
+
+---
+
+## 0. 实现契约摘要
+
+**目标**：把「台账页那一套 KPI + 分组 + 合计」抽成**一个通用组件**，数据来自**元数据声明**（view BO + `analytical_model`），而不是每个页面手写 SQL 和手写表格。
+
+**交付物**
+
+| 编号 | 交付物 | 位置 |
+|---|---|---|
+| D1 | 分析接口加固（鉴权 / 权限码 / 租户 / 上限 / 错误码 / 缓存隔离） | `meta/api/stats_api.py`、`meta/api/special_routes_api.py`、`meta/core/analytical_engine.py` |
+| D2 | 通用组件 `AnalyticsBoard.vue` + `analyticsService.js` | `src/components/analytics/`、`src/services/` |
+| D3 | 台账的 view BO + 分析模型声明 | `meta/schemas/supplier_uninvoiced_line.yaml`（新建） |
+| D4 | 台账页接入通用组件（替换手写 KPI/分组表） | `src/views/Purchase/SupplierUninvoicedLedger.vue` |
+| D5 | 测试 + 文档 | `meta/tests/...`、`tests/e2e/...`、本文档 §9 |
+
+**硬约束**
+
+- 测试唯一入口：`python d:\filework\test.py --file|--single|--all`（禁 pytest）。
+- 不新增第二套聚合引擎；只扩展现有 `AnalyticalEngine`。
+- 不引入前端图表库新依赖（`echarts@^5.5.1` 已装）。
+- 不改台账现有只读 API 的语义（`/api/v1/supplier_uninvoiced/list|export` 保持）。
+
+**非目标（明确不做）**
+
+1. 交叉表 / 列维度（Odoo 的 row+col pivot）——本期只做**单轴分组 + 合计**。
+2. `GROUPING SETS` / `CUBE` / ROLLUP（SQLite 不支持）。
+3. 物化聚合表刷新调度（`analytical_model.aggregates` 保留声明，不接线）。
+4. 自助拖拽式报表设计器（Salesforce Report Builder 级别）。
+5. 把台账页整体改造成元数据列表页（另立项，见 §12 OQ-6）。
+
+---
+
+## 1. 现状核对（2026-11-30 实测，非推测）
+
+> 前一版讨论中有一处假设需要修正：对象级分析声明在 YAML 里的键名是 **`analytical_model`**（不是 `analytics`；`analytics` 只是 `FieldDefinition` 上的字段级属性，见 `meta/core/yaml_loader.py` 两处不同位置的解析）。
+
+| # | 能力 | 位置 | 现状 | 结论 |
+|---|---|---|---|---|
+| 1 | 台账视图 | `meta/migrations/v405__supplier_uninvoiced_view.py` + `v412__supplier_uninvoiced_view_shipment_date.py` | `v_supplier_uninvoiced_line` 已存在；外层 CTE 已给出 `open_qty`、`open_amount` | **可直接做分析事实表**，无需改视图即可跑 MVP |
+| 2 | 台账 KPI / 分桶 / 账龄 / 合计 | `meta/services/supplier_uninvoiced_service.py:323` 起 | 全部在 Python 里逐行算；账龄桶 `aging_bucket` 是服务侧派生，不在视图列里 | 属于「页面私有逻辑」，通用化后应下沉到模型或前端 |
+| 3 | 逐字段聚合接口 | `meta/api/special_routes_api.py:748` `POST /api/v1/analytics/<object_type>` | 基于 `AnalyticsQueryBuilder`，按 BO `fields` 做 GROUP BY | 只支持「字段 → 字段」，无 join、无层级、无下钻 |
+| 4 | OLAP 接口族 | `meta/api/stats_api.py:281 / 325 / 373 / 418 / 433 / 459` | `/stats/olap`、`/drill-down`、`/roll-up`、`/stats/model`、`/navigation`、`/dimensions/<id>/members` | 能力最全：星型查询 + `join_path` + 下钻/上卷 + 缓存 |
+| 5 | OLAP 引擎 | `meta/core/analytical_engine.py` | 读 `analytical_model`（fact/measures/dimensions/join_path/aggregates），`build_star_query` 拼 LEFT JOIN | **本期复用对象**；缺合计、缺上限、无租户 |
+| 6 | 前端消费方 | `src/` 全量搜索 `stats/olap`、`/analytics/` | **0 命中** | 组件是纯新增，无兼容包袱 |
+| 7 | view BO 先例 | `meta/schemas/delivery_ledger.yaml` | `object_type: view` + `table_name: v_...` + `fields` 显式声明；未声明 `analytical_model` | 本期是**首个**「view BO + 分析模型」组合 |
+| 8 | 图表依赖 | `package.json` | `echarts@^5.5.1` 已安装 | 不需要新增依赖 |
+
+---
+
+## 2. 术语
+
+| 术语 | 含义 |
+|---|---|
+| view BO | `object_type: view` 的只读业务对象，`table_name` 指向数据库视图，写请求由 `READ_ONLY_VIEW` 护栏拒绝 |
+| 事实表（fact） | `analytical_model.fact.table`，所有 measure 的聚合来源 |
+| 度量（measure） | 可聚合列 + 聚合函数（`sum/avg/count/min/max`）+ 展示名 + 格式 |
+| 维度（dimension） | 可分组列；`hierarchy_level` 决定默认分组顺序与下钻顺序 |
+| 合计（totals） | **不带任何维度的同口径聚合**（groups by nothing） |
+| 小计（subtotal） | 维度前缀（`dims[0..k]`）的聚合结果，由前端按层级补行 |
+| 看板（board） | 一个对象 + 一组 KPI + 一组维度/度量 + 展示配置 |
+
+---
+
+## 3. 缺口清单
+
+| 编号 | 缺口 | 严重度 | 证据 |
+|---|---|---|---|
+| G1 | `stats_api.py` 全部 13 个路由**连 `@login_required` 都没有**（无 `before_request` 兜底，`server.py` 也无全局鉴权钩子） | **P0** | `grep login_required\|require_permission meta/api/stats_api.py` = 0 命中 |
+| G2 | 两个分析入口都**没有 BO 权限码校验**（`/analytics` 只有 `@login_required`） | **P0** | `special_routes_api.py:748`；平台既有约定见 `manage_api.py:279` |
+| G3 | 两个入口都**没有租户谓词**（`apply_tenant_scope` 未调用） | **P0** | 引擎生成 SQL 只有 `WHERE 1=1` + 过滤条件 |
+| G4 | OLAP 缓存键 = `(object_type, dimensions, measures, filters, order_by, limit)`，**不含租户/用户** | **P0（串租户）** | `analytical_engine.py:161/180`；加租户后不改键会直接返回他人数据 |
+| G5 | `/stats/olap` 强制「至少一个维度」，**拿不到合计** | P1 | `stats_api.py:299` |
+| G6 | `limit` 无默认值、无上限（全表可拉回） | P1 | 请求原样透传 |
+| G7 | SQL 异常被吞成空数组（页面显示「无数据」而不是报错） | P1 | 引擎 `except` 分支 |
+| G8 | 视图无 `bucket` / `aging_bucket` / `supplier_name` 等画像列，服务侧 Python 派生无法参与前端筛选与下钻 | P1 | `supplier_uninvoiced_service.py:293` |
+| G9 | 无聚合导出、无通用组件 | P2 | 前端 0 消费方 |
+
+---
+
+## 4. 设计决策
+
+### D1：主路径选 OLAP（`/stats/olap/*`），不选 `/analytics/<bo>`
+
+| 判据 | `/stats/olap` | `/analytics` |
+|---|---|---|
+| 建模来源 | YAML `analytical_model`（声明式） | BO 字段列表（隐式） |
+| 维度 join | `join_path` 支持 | 不支持 |
+| 层级 / 下钻 / 上卷 | 已实现 | 无 |
+| 缓存 | 有 | 无 |
+| 复用成本 | 补合计 + 加固 | 需从零补 join/层级/下钻 |
+
+→ 组件只调 OLAP 族接口；`/analytics` 保留（有内部调用者），但**同等加固**（同一 helper），并在响应头标注 `X-Analytics-Legacy: 1`，后续评估下线。
+
+### D2：职责三分
+
+- **视图**负责「行」：把多源 UNION、余量算术（`open_qty`/`open_amount`）留在 SQL 视图里，保证明细与聚合**同源同口径**（头部产品共性规律之一）。
+- **模型**只声明「哪些列可以怎么聚合」：measures/dimensions/format，不含任何 SQL。
+- **前端**只做「取值 + 排版 + 交互」：合计用小计请求拼装，不做金额再运算（避免浮点二次累计与币种混加）。
+
+### D3：合计 = 一次无维度请求
+
+不引 `GROUPING SETS`（SQLite 不支持）。放开「空 dimensions → 单行聚合」，与 Odoo pivot 的 total、Salesforce 的 grand total 同口径。
+
+### D4：小计 = 维度前缀请求，请求数 ≤ n+1
+
+`dimensions=[A,B,C]` 时前端发 4 次：`[]`、`[A]`、`[A,B]`、`[A,B,C]`。次数上界 = 维度数 + 1（默认 3 维 → ≤4 次），并发发出，任一失败则整块降级为错误态（不展示半截数据）。
+
+### D5：聚合结果导出在前端做
+
+后端 CSV 导出已有 `/api/v1/export`（按 BO 字段导出明细）与台账专用 `/export`；**聚合结果的 CSV 由前端把已渲染的结果集转 Blob**（UTF-8 BOM），不新增后端端点。先例：Odoo pivot 导出、Salesforce 报表导出都在结果层做。
+
+### D6：账龄等「派生维度」的落点
+
+优先级：① 视图加列（需迁移）→ ② 模型 `dimensions` 指向已有列 → ③ 前端客户端派生（仅用于展示，不参与服务端过滤）。
+MVP 只用已有列；`aging_bucket`/`bucket` 是否进视图见 §12 OQ-1。
+
+---
+
+## 5. YAML 契约
+
+### 5.1 `analytical_model`（既有键，本期只增加可选字段）
+
+```yaml
+analytical_model:
+  enabled: true
+  fact:
+    table: v_supplier_uninvoiced_line     # 已存在的视图，不自建表
+    alias: f
+    measures:
+      - id: open_amount
+        field: f.open_amount
+        aggregation: sum                  # sum|avg|count|min|max
+        display_name: 未开票金额
+        format: '#,##0.00'
+      - id: open_qty
+        field: f.open_qty
+        aggregation: sum
+        display_name: 未开票余量
+        format: '#,##0.###'
+      - id: line_count
+        field: f.source_line_id
+        aggregation: count
+        display_name: 行数
+        format: '#,##0'
+  dimensions:
+    - id: basis
+      field: f.basis
+      display_name: 口径
+      hierarchy_level: 1
+    - id: bucket
+      field: f.bucket                 # 若视图无此列 → 见 OQ-1
+      display_name: 桶
+      hierarchy_level: 2
+      parent_dimension: basis         # 新增（可选）：下钻父子关系
+    - id: supplier_account_id
+      field: f.supplier_account_id
+      display_name: 供应商
+      hierarchy_level: 3
+      join_path:                      # 既有的星型 join，本对象可不填
+        - table: supplier_accounts sa
+          from: supplier_account_id
+          to: id
+```
+
+新增可选键（只这两个，不扩 DSL）：
+
+| 键 | 位置 | 语义 | 缺省 |
+|---|---|---|---|
+| `parent_dimension` | dimension | 下钻/上卷的父维度 id，必须出现在同一 `dimensions` 列表 | `null`（按 `hierarchy_level` 排序） |
+| `format` | measure | 前端数字格式串（`#,##0.00` 等），仅展示 | 原样输出 |
+
+### 5.2 `ui_view_config.analytics_board`（新块，最小集）
+
+```yaml
+ui_view_config:
+  analytics_board:
+    title: 未开票台账分析
+    default_dimensions: [basis, bucket]     # 首屏分组顺序（≤3）
+    default_measures: [open_amount, open_qty]
+    kpis: [open_amount, open_qty, line_count]   # 卡片区，最多 4 个
+    chart: bar                              # bar|line|none
+    export_filename: 未开票台账汇总
+```
+
+约束：`kpis` / `default_measures` 必须引用 `analytical_model.measures[].id`；`default_dimensions` 必须引用 `dimensions[].id`；否则**加载期 lint 报错**（不静默降级）。
+
+### 5.3 示例文件（D3 落地形态）
+
+`meta/schemas/supplier_uninvoiced_line.yaml`：
+
+```yaml
+id: supplier_uninvoiced_line
+name: 供应商待开票行
+table_name: v_supplier_uninvoiced_line
+object_type: view                  # 只读，写请求由 READ_ONLY_VIEW 拒绝
+display_name_field: source_doc_no
+description: 采购待开票余量行投影（PO 计划 / 收货 / 寄售三源 UNION）
+import_export:
+  import_enabled: false
+  export_enabled: false            # 明细导出走 /api/v1/supplier_uninvoiced/export
+  auto_crud: false
+fields:                            # view BO 必须显式声明
+  - id: source_object
+    name: 来源类型
+    type: string
+  - id: source_doc_no
+    name: 来源单据
+    type: string
+  - id: basis
+    name: 口径
+    type: string
+  - id: supplier_account_id
+    name: 供应商
+    type: integer
+  - id: currency_code
+    name: 币种
+    type: string
+  - id: open_qty
+    name: 未开票余量
+    type: decimal
+  - id: open_amount
+    name: 未开票金额
+    type: decimal
+  - id: accrual_eligible
+    name: 可计提
+    type: integer
+  - id: tenant_id
+    name: 租户
+    type: integer
+# …其余列按 v412 视图实际列补齐；列名以视图为准，禁止臆造
+analytical_model: …                # 见 5.1
+ui_view_config:
+  skip_auto_menu: true             # 不新增菜单，入口挂在台账页
+  analytics_board: …               # 见 5.2
+```
+
+> 注意：`fields` 必须与 `v412` 视图真实列一一对应；`bucket` / `aging_bucket` 目前是服务侧派生（G8），未进视图前**不得**写进 `fields`，否则 lint 通过但运行期 500。
+
+---
+
+## 6. API 契约（在既有端点上加固，不新增路由）
+
+### 6.1 统一准入 helper
+
+新增 `meta/api/analytics_guard.py`（唯一实现，两处入口共用）：
+
+```python
+resolve_analytics_access(object_type, action='read')
+  → (meta_obj | None, tenant_id, error_response | None)
+```
+
+规则（按顺序）：
+
+1. `registry.get(object_type)` 不存在 → `404 ANALYTICS_OBJECT_NOT_FOUND`。
+2. `meta_obj.authorization.check is True` → 取 `permissions[action]`，`permission_gate.evaluate_code(user, code)` 不过 → `403 ANALYTICS_FORBIDDEN`。
+3. `authorization.check` 非真 → **维持** `@login_required` 但不静默放行：写 `WARNING analytics.no_permission_code` 审计日志（按对象聚合，每进程每对象一条）。
+4. 取 `tenant_id`：`g.current_user.org_id` → 缺失 → `403 ANALYTICS_TENANT_UNSAFE`。
+5. 事实表无 `tenant_id` 列（`has_tenant_column` 判定）→ `403 ANALYTICS_TENANT_UNSAFE`（**fail-closed**）。
+
+所有 OLAP 路由（`/stats/olap*`、`/stats/model*`、`/stats/cache*`）加 `@login_required`；`/stats/cache/invalidate` 额外要求 `is_admin()`。
+
+### 6.2 请求 / 响应
+
+**`POST /api/v1/stats/olap/<object_type>`**
+
+```jsonc
+// 请求（在既有字段上放宽 dimensions 可为空）
+{
+  "dimensions": ["basis", "bucket"],      // [] = 合计
+  "measures": ["open_amount", "open_qty"],
+  "filters": { "currency_code": "CNY" },  // 键必须命中 dimension id
+  "order_by": ["-open_amount"],           // 可选，前缀 "-" 表示 desc
+  "limit": 200,
+  "use_cache": true
+}
+// 响应 { success: true, data: { rows, row_count, truncated, total, elapsed_ms, cache_hit } }
+```
+
+变更点：
+
+| 项 | 现状 | 目标 |
+|---|---|---|
+| `dimensions` | 空数组报错 | 空数组 = 合计，正常返回单行 |
+| `limit` | 无默认无上限 | 默认 `500`；`>5000` → `400 ANALYTICS_LIMIT_EXCEEDED`；结果截断时 `truncated: true` |
+| 维度数 | 不限 | `>3` → `400 ANALYTICS_TOO_MANY_DIMENSIONS` |
+| 响应 | 裸数组 | 统一 `success/data` 信封（前端不用两套解析） |
+| 失败 | 返回 `[]` | 抛错 → `500 ANALYTICS_QUERY_FAILED`（含 `trace_id`，不回显 SQL） |
+
+**`GET /api/v1/stats/model/<object_type>`**：补 `tenant_id` 与权限校验；响应中 measures/dimensions 带 `display_name` / `format` / `hierarchy_level` / `parent_dimension`，前端据此渲染（**前端不硬编码任何列名**）。
+
+**`POST .../drill-down`、`.../roll-up`、`.../dimensions/<id>/members`**：鉴权同 §6.1；`limit` 上限同 6.2。
+
+### 6.3 缓存（G4）
+
+- 缓存键 **追加** `tenant_id` 与 `model_version`（YAML mtime 或 registry revision）。
+- `use_cache=false` 时既不算命中也不写入。
+- `invalidate(object_type, tenant_id=None)`：不带 tenant 时仅清当前租户。
+
+### 6.4 租户谓词落地
+
+```python
+sql, params = engine.build_star_query(meta_obj, dimensions, measures, filters)
+sql, params = apply_tenant_scope(sql, params, fact_table, tenant_id=tenant_id, data_source=ds)
+```
+
+`apply_tenant_scope` 只在「表属于租户表 + 有 `tenant_id` 列 + SQL 未出现租户字面量」时插入谓词；因此 §6.1 第 5 步的 **fail-closed 判定必须前置**，不能依赖它静默跳过。
+
+### 6.5 错误码表
+
+| `error_code` | HTTP | 触发 |
+|---|---|---|
+| `ANALYTICS_OBJECT_NOT_FOUND` | 404 | object_type 未注册 |
+| `ANALYTICS_MODEL_DISABLED` | 409 | `analytical_model.enabled != true` |
+| `ANALYTICS_FORBIDDEN` | 403 | 权限码不过 |
+| `ANALYTICS_TENANT_UNSAFE` | 403 | 无租户上下文 / 事实表无租户列 |
+| `ANALYTICS_INVALID_FIELD` | 400 | 维度/度量/过滤键不在模型中 |
+| `ANALYTICS_TOO_MANY_DIMENSIONS` | 400 | 维度数 > 3 |
+| `ANALYTICS_LIMIT_EXCEEDED` | 400 | limit > 5000 |
+| `ANALYTICS_QUERY_FAILED` | 500 | SQL 执行失败（含 trace_id） |
+| `ANALYTICS_TIMEOUT` | 504 | 单查询 > 10s |
+
+---
+
+## 7. 组件契约 `AnalyticsBoard.vue`
+
+**文件**：`src/components/analytics/AnalyticsBoard.vue`（视图）+ `src/services/analyticsService.js`（`getModel` / `queryOlap` / `drillDown` / `rollUp` / `getMembers`）。
+
+### 7.1 Props
+
+```js
+{
+  objectType: String,        // 必填
+  filters: Object,           // v-model:filter，键 = dimension id
+  dimensions: Array,         // 受控；缺省取 analytics_board.default_dimensions
+  measures: Array,           // 受控；缺省取 analytics_board.default_measures
+  showKpis: { type: Boolean, default: true },
+  chartType: String,         // bar|line|none；缺省取配置
+  pageSize: { type: Number, default: 100 },
+  exportFilename: String,
+  drillTo: Function,         // (row, dimension) => RouteLocationRaw | null
+  readOnly: { type: Boolean, default: false }
+}
+```
+
+### 7.2 事件
+
+| 事件 | 载荷 | 用途 |
+|---|---|---|
+| `update:filters` | `Object` | v-model |
+| `drill` | `{ dimension, value, row }` | 宿主未提供 `drillTo` 时由宿主决定跳转 |
+| `row-click` | `row` | 明细抽屉 |
+| `error` | `{ code, message, traceId }` | 宿主统一 toast |
+
+### 7.3 状态机
+
+`loading → ready | empty | error`；切换筛选/维度时保持旧数据 + `refreshing` 遮罩（避免闪白）。**四态都要有 UI**，空态必须区分「无数据」与「被过滤光」（用合计请求判断）。
+
+### 7.4 请求预算
+
+| 场景 | 请求数 |
+|---|---|
+| 首屏（含 KPI 与合计） | `维度数 + 1`（含空维度合计） |
+| KPI 由合计请求派生 → | 不额外请求（`kpis ⊆ measures`） |
+| 展开/下钻一级 | +1 |
+| 导出 | 0（复用已加载结果） |
+| 上限 | **`维度数 + 2`**，超出即视为组件缺陷（单测断言） |
+
+### 7.5 渲染
+
+- KPI 卡片：读合计行，按 `format` 格式化；金额类**按币种分组展示**，不做跨币种求和（沿用台账 F12 约定）。
+- 分组表：维度列 + 度量列 + 小计行（层级前缀结果插入，缩进一级，默认展开一层）。
+- 图表：`echarts` 柱/线，取当前维度第一级的 top-N（`pageSize` 截断，展示 `truncated` 提示）。
+- 导出：当前结果集（含小计行、不含合计行）→ CSV，UTF-8 BOM，文件名 `{export_filename}_{YYYYMMDD}.csv`。
+
+### 7.6 下钻
+
+单元格点击 → 若 `drillTo` 返回路由则 `router.push`；否则 `emit('drill')`。**组件不拼 URL**（菜单路径由菜单注册决定，不存在固定 `/list/<bo>` 静态路由）。
+
+---
+
+## 8. 与台账页的关系（M3）
+
+保留现有页面外壳（筛选区 + 自定义 `mode-drift` 面板 + `/list`、`/export` 调用），替换其中两块：
+
+| 区块 | 现状 | 目标 |
+|---|---|---|
+| KPI 卡片 | `totals` 来自 `/list` 响应 | `AnalyticsBoard` 合计请求（同口径） |
+| 分组表 | 手写 table + 服务端分页 | `AnalyticsBoard` 维度前缀请求 + 前端小计 |
+| 明细列表 | `/list` 分页 | 不变 |
+| 明细导出 | `/export`（本轮已实现） | 不变 |
+| `mode-drift` 面板 | 自定义端点 | 不变（非聚合语义，不塞进模型） |
+
+原则：**明细走列表接口，聚合走分析接口，两者同源于同一个视图**（`v_supplier_uninvoiced_line`）。
+
+---
+
+## 9. 测试计划
+
+### 9.1 后端（`meta/tests/api/test_stats_api.py` 扩展 + 新 `test_analytics_guard.py`）
+
+| 用例 | 断言 |
+|---|---|
+| 未登录访问 `/stats/olap/*` | 401 |
+| 无权限码访问（`authorization.check=true` 的 BO） | 403 `ANALYTICS_FORBIDDEN` |
+| 跨租户读取 | 只返回当前租户行（造 2 租户数据） |
+| 事实表无 `tenant_id` | 403 `ANALYTICS_TENANT_UNSAFE` |
+| `dimensions: []` | 200，`rows.length == 1`，数值 = 分组结果之和 |
+| `limit: 99999` | 400 `ANALYTICS_LIMIT_EXCEEDED` |
+| 4 个维度 | 400 `ANALYTICS_TOO_MANY_DIMENSIONS` |
+| 模型不存在的字段 | 400 `ANALYTICS_INVALID_FIELD` |
+| 相同查询不同租户 | 命中各自缓存（`cache_hit` 各为 true，数据不串） |
+| SQL 失败 | 500 `ANALYTICS_QUERY_FAILED`（非空数组） |
+| 视图 BO 写请求 | `READ_ONLY_VIEW` 拒绝（复用既有护栏测试） |
+
+### 9.2 前端
+
+- 组件单测（Vitest + MSW）：四态渲染、KPI 取合计、小计插入、请求数 = 维度数+1、CSV 导出内容含 BOM。
+- E2E（`tests/e2e/`）：台账页 → 切换维度 → 小计出现 → 导出 CSV 行数 = 表体行数+表头。
+
+### 9.3 门禁
+
+`sync_schema --check`（新 YAML）、`declaration_gate`、`schema_lint`；台账既有 API 测试全绿（含本轮 `/export` 3 例）。
+
+---
+
+## 10. 里程碑
+
+| 里程碑 | 内容 | 验收 |
+|---|---|---|
+| **M0 后端加固** | §6.1–§6.5 全部；`analytics_guard.py`；`limit`/维度数/合计/错误码/缓存键；`/analytics` 同源加固 | §9.1 全绿；两个入口对未登录、越权、跨租户均 4xx |
+| **M1 组件** | `analyticsService.js` + `AnalyticsBoard.vue`（KPI/分组/小计/图表/导出/四态） | §9.2 组件单测绿；可挂任意已有 `analytical_model` 的对象 |
+| **M2 台账模型** | `supplier_uninvoiced_line.yaml`（view BO + 模型 + board 配置） | `sync_schema --check` + lint 通过；`/stats/model/supplier_uninvoiced_line` 返回正确 measures/dimensions |
+| **M3 接入** | §8 替换 KPI 与分组表 | 页面数值与改造前逐项一致（同日期同筛选）；导出行为不变 |
+| **M4 收口** | 文档回填、E2E、旧手写聚合代码删除 | 无死代码；§9 全绿 |
+
+依赖顺序：M0 → M1 → M2 → M3 → M4（M1 可与 M0 并行开发，但联调需 M0 完成）。
+
+---
+
+## 11. 风险与回退
+
+| 风险 | 影响 | 处置 |
+|---|---|---|
+| 加固后既有内部调用方（若有）被打断 | 500/403 | M0 上线前先查 `/analytics`、`/stats/*` 的调用日志；保留 `AUTH_ENABLED=false` 本地豁免（与全平台一致） |
+| 缓存键变更后首轮全 miss | 首屏变慢 | 属预期一次性；`/stats/cache` 可观测 |
+| 视图列名与 YAML `fields` 漂移 | 运行期 500 | M2 加一致性测试：`fields[].id ⊆ PRAGMA table_info(v_...)` |
+| 前端多次请求放大 | 慢网下抖动 | 请求并行 + `refreshing` 遮罩 + 失败整块降级 |
+| 视图改列需要迁移 | 排期风险 | MVP 只用既有列（`open_qty`/`open_amount` 已具备），`bucket` 延后（OQ-1） |
+| 回退 | — | 每个里程碑独立可回退：M3 之前台账页未改；M0 可按路由维度关掉新校验（不改契约） |
+
+---
+
+## 12. 待决项
+
+| 编号 | 问题 | 选项 | 建议默认 |
+|---|---|---|---|
+| OQ-1 | `bucket` / `aging_bucket` 进视图还是前端派生？ | ① 新迁移加列（可服务端过滤/下钻）② 前端派生（仅展示） | ①，但排在 M2 之后（MVP 用 `basis + accrual_eligible + currency_code` 三维） |
+| OQ-2 | `authorization.check=false` 的对象怎么办？ | ① 仅登录可见（现行）② 强制要求权限码 | ①，但落审计日志并纳入季度清理清单 |
+| OQ-3 | 是否允许 `dimensions` 来自前端任意传入（非 `default_dimensions`）？ | ① 白名单（仅模型中声明）② 自由 | ①（安全 + 可预测）；自由拖拽留待报表设计器立项 |
+| OQ-4 | 聚合导出是否要含合计行？ | ① 不含 ② 含，末行 `合计` | ①（与 Odoo/Salesforce 一致，避免二次导入重复计数） |
+| OQ-5 | `/analytics/<bo>` 何时下线？ | ① 本 Spec 内下线 ② 标记 legacy，另立项 | ② |
+| OQ-6 | 台账页是否整体改元数据列表页（列定义抽 YAML）？ | ① 本期不做 ② 顺手做 | ①，另立 spec |
+
+---
+
+## 13. 参考
+
+1. 竞品研究：`docs/research/head-products-analytics-board-2026-11-30.md`（SAP Fiori ALP / Odoo pivot / Salesforce Report Builder / Power BI Embedded；六条共性规律；反面教训）。
+2. 代码：`meta/core/analytical_engine.py`（星型查询、`drill_down`/`roll_up`、`OlapQueryCache`）。
+3. 代码：`meta/api/stats_api.py:281/325/373/418/433/459`（OLAP 路由族，全部无鉴权）。
+4. 代码：`meta/api/special_routes_api.py:748`（`/analytics/<object_type>`，仅 `login_required`）。
+5. 代码：`meta/core/tenant_sql_guard.py`（`apply_tenant_scope` 的生效条件与参数追加语义）。
+6. 先例：`meta/schemas/delivery_ledger.yaml`（view BO）、`meta/schemas/business_object.yaml`（`analytical_model` 全量示例）。
+7. 台账：`meta/migrations/v405`、`v412`（视图与 `open_qty`/`open_amount`）、`meta/services/supplier_uninvoiced_service.py`（KPI 口径与币种不可加总约定）。
