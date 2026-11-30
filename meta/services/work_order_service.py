@@ -32,7 +32,7 @@
 
 import json
 import logging
-from datetime import datetime, time, timedelta
+from datetime import datetime, time
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Any, Dict, List, Optional
 from uuid import uuid4
@@ -81,6 +81,11 @@ from meta.core.parameter_reader import read_parameter
 from meta.core.state_action import apply_state
 from meta.core.rule_keys import approval_key, control_parameter_key
 from meta.core.rule_trace import trace_rule
+from meta.core.work_calendar import (
+    Window,
+    WorkCalendarError,
+    advance_business_minutes,
+)
 from meta.core.work_order_status import (
     OPERATION_STATUS_CANCELLED,
     OPERATION_STATUS_COMPLETED,
@@ -1626,34 +1631,21 @@ class WorkOrderService:
         if remaining <= 0:
             return _fmt(cursor)
 
+        # 工作日判定（周末掩码 + 日历例外日）留在本服务，内核只做推进
         mask = self._calendar_mask(calendar_id)
-        guard = 0
-        while remaining > 0:
-            guard += 1
-            if guard > 10000:
-                raise WorkOrderError('业务日历推进超出上限', rule='ST_CALENDAR_LOOP')
-            day = cursor.date()
+
+        def windows_for_day(day):
             if not self._is_workday(day, calendar_id, mask):
-                cursor = datetime.combine(
-                    day + timedelta(days=1), time(BUSINESS_START_HOUR, 0))
-                continue
-            day_start = datetime.combine(day, time(BUSINESS_START_HOUR, 0))
-            day_end = datetime.combine(day, time(BUSINESS_END_HOUR, 0))
-            if cursor < day_start:
-                cursor = day_start
-            if cursor >= day_end:
-                cursor = datetime.combine(
-                    day + timedelta(days=1), time(BUSINESS_START_HOUR, 0))
-                continue
-            available = (day_end - cursor).total_seconds() / 60.0
-            if remaining <= available:
-                cursor = cursor + timedelta(minutes=remaining)
-                remaining = 0
-            else:
-                remaining -= available
-                cursor = datetime.combine(
-                    day + timedelta(days=1), time(BUSINESS_START_HOUR, 0))
-        return _fmt(cursor)
+                return []
+            return [Window(
+                start=datetime.combine(day, time(BUSINESS_START_HOUR, 0)),
+                end=datetime.combine(day, time(BUSINESS_END_HOUR, 0)))]
+
+        try:
+            due = advance_business_minutes(cursor, remaining, windows_for_day)
+        except WorkCalendarError:
+            raise WorkOrderError('业务日历推进超出上限', rule='ST_CALENDAR_LOOP')
+        return _fmt(due)
 
     # -------------------------------------------------------------- 规则门禁
 
