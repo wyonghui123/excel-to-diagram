@@ -446,7 +446,7 @@ sql, params = apply_tenant_scope(sql, params, fact_table, tenant_id=tenant_id, d
 |---|---|---|
 | **M0 后端加固** | §6.1–§6.5 全部；`analytics_guard.py`；`limit`/维度数/合计/错误码/缓存键；`/analytics` 同源加固 | §9.1 全绿；两个入口对未登录、越权、跨租户均 4xx |
 | **M1 组件** | `analyticsService.js` + `AnalyticsBoard.vue`（KPI/分组/小计/图表/导出/四态） | §9.2 组件单测绿；可挂任意已有 `analytical_model` 的对象 |
-| **M2 台账模型** | `supplier_uninvoiced_line.yaml`（view BO + 模型 + board 配置） | `sync_schema --check` + lint 通过；`/stats/model/supplier_uninvoiced_line` 返回正确 measures/dimensions |
+| **M2 台账模型** | `supplier_uninvoiced_line.yaml`（view BO + 模型 + board 配置）；OQ-1 判定需要的 `v414` 视图加列（`bucket` / `aging_bucket`，只改视图不改基表） | `sync_schema --check` + lint 通过；`/stats/model/supplier_uninvoiced_line` 返回正确 measures/dimensions |
 | **M3 接入** | §8 替换 KPI 与分组表 | 页面数值与改造前逐项一致（同日期同筛选）；导出行为不变 |
 | **M4 收口** | 文档回填、E2E、旧手写聚合代码删除 | 无死代码；§9 全绿 |
 
@@ -462,21 +462,33 @@ sql, params = apply_tenant_scope(sql, params, fact_table, tenant_id=tenant_id, d
 | 缓存键变更后首轮全 miss | 首屏变慢 | 属预期一次性；`/stats/cache` 可观测 |
 | 视图列名与 YAML `fields` 漂移 | 运行期 500 | M2 加一致性测试：`fields[].id ⊆ PRAGMA table_info(v_...)` |
 | 前端多次请求放大 | 慢网下抖动 | 请求并行 + `refreshing` 遮罩 + 失败整块降级 |
-| 视图改列需要迁移 | 排期风险 | MVP 只用既有列（`open_qty`/`open_amount` 已具备），`bucket` 延后（OQ-1） |
+| 视图加 `bucket`/`aging_bucket` 列（`v414`） | 排期风险 | MVP 先用既有列上线；`v414` 与 M2 同批，只加视图计算列、不动基表，可独立回滚 |
 | 回退 | — | 每个里程碑独立可回退：M3 之前台账页未改；M0 可按路由维度关掉新校验（不改契约） |
 
 ---
 
-## 12. 待决项
+## 12. 待决项（结论 + 头部产品依据）
 
-| 编号 | 问题 | 选项 | 建议默认 |
+| 编号 | 问题 | 结论（定稿建议） | 头部产品依据 |
 |---|---|---|---|
-| OQ-1 | `bucket` / `aging_bucket` 进视图还是前端派生？ | ① 新迁移加列（可服务端过滤/下钻）② 前端派生（仅展示） | ①，但排在 M2 之后（MVP 用 `basis + accrual_eligible + currency_code` 三维） |
-| OQ-2 | `authorization.check=false` 的对象怎么办？ | ① 仅登录可见（现行）② 强制要求权限码 | ①，但落审计日志并纳入季度清理清单 |
-| OQ-3 | 是否允许 `dimensions` 来自前端任意传入（非 `default_dimensions`）？ | ① 白名单（仅模型中声明）② 自由 | ①（安全 + 可预测）；自由拖拽留待报表设计器立项 |
-| OQ-4 | 聚合导出是否要含合计行？ | ① 不含 ② 含，末行 `合计` | ①（与 Odoo/Salesforce 一致，避免二次导入重复计数） |
-| OQ-5 | `/analytics/<bo>` 何时下线？ | ① 本 Spec 内下线 ② 标记 legacy，另立项 | ② |
-| OQ-6 | 台账页是否整体改元数据列表页（列定义抽 YAML）？ | ① 本期不做 ② 顺手做 | ①，另立 spec |
+| OQ-1 | `bucket` / `aging_bucket` 进视图还是前端派生？ | **进视图**（`v414` 加计算列），不改基表。账龄桶要参与服务端筛选、下钻与合计口径，必须与明细同源；只有纯展示短标签才允许前端派生。落地前先核对 `v412` 是否已含 `bucket`，有则免迁移 | Odoo 的 pivot `group by` **只接受落库字段**（`store=True` 的计算字段才行，非存储计算字段不可分组）；Power BI 维度只能来自语义模型字段；Salesforce 的 bucket field 虽是报表层派生，但有条数硬上限（5 个/报表、20 桶、250 源值）且不改变底层明细口径，不适合承载账龄这类账务语义 |
+| OQ-2 | `authorization.check=false` 的对象怎么办？ | **改为严格：非管理员一律 403** + 审计日志 + 季度清理清单。前置条件已具备：`src/` 内分析接口 0 消费者，不存在破坏面 | Odoo 的 **access rights 是模型/操作级 default-deny**（无授权即拒绝），只有 record rules 才是 default-allow；我们不应把「无权限码」当成放行理由 |
+| OQ-3 | 是否允许前端任意传 `dimensions`？ | **白名单**：只接受 `analytical_model.dimensions[].id`，且 ≤3 维；`default_dimensions` 仅决定首屏顺序 | SAP Fiori ALP 只消费 CDS 注解暴露的 dimensions/measures（注解即白名单）；Power BI 字段窗格限于语义模型；Odoo 也是「字段可分组」的模型级约束 |
+| OQ-4 | 聚合导出是否含合计行？ | **不含**。CSV 平铺「维度 + 度量」，小计/合计不写入；需要带层级布局时另走 xlsx「当前布局」导出（二期） | Power BI 官方明确：**CSV 导出不包含任何小计或总计行**；Salesforce 把「明细导出」与「格式化导出（含分组/汇总）」拆成两条路径；Odoo pivot 的下载是 xlsx（保留透视结构），说明「带层级」属于另一种格式而非 CSV |
+| OQ-5 | `/analytics/<bo>` 何时下线？ | **标记 legacy，本 Spec 内不下线**：响应加 `Deprecation: true` + `Sunset: <日期>` + `X-Analytics-Legacy: 1`；连续两个季度零调用后删除 | IETF 的 `Deprecation` / `Sunset`（RFC 9745 / RFC 8594）就是为「先宣告、后关停」设计的，避免直接断流 |
+| OQ-6 | 台账页是否整体改元数据列表页？ | **本期不做**。设立项门槛：M3 完成后页面剩余自定义代码 >150 行、且同类页面 ≥3 个时才立项；否则元数据化收益低于维护成本 | Odoo 的 list/pivot 全元数据化收益来自「零代码新增报表」；我们已用「view BO + 通用组件」拿到大部分收益，再改列表页属边际优化 |
+
+### 12.1 检索证据（2026-11-30）
+
+- Odoo 记录规则 default-allow / 访问权限 default-deny：[Security in Odoo](https://www.odoo.com/documentation/19.0/developer/reference/backend/security.html)
+- Odoo 计算字段默认不落库、`store=True` 才能搜索/分组：[ORM API](https://www.odoo.com/documentation/17.0/developer/reference/backend/orm.html)、[group by computed field 讨论](https://www.odoo.com/ca_ES/forum/ajuda-1/odoo-13-ce-group-by-computed-field-189846)
+- Odoo pivot 下载为 xlsx（保留透视结构）：[Reporting](https://www.odoo.com/documentation/17.0/zh_CN/applications/essentials/reporting.html)
+- Salesforce 报表元数据中的 bucket 字段类型：[Report (Metadata API)](https://developer.salesforce.com/docs/atlas.en-us.238.0.api_meta.meta/api_meta/meta_report.htm)；桶数量上限（第三方整理）：[Bucketing in Salesforce](https://salesforcedictionary.com/terms/bucketing)
+- Salesforce 明细导出 vs 格式化导出：[Export Salesforce Report to Excel](https://sfdcdevelopers.com/2026/05/06/export-salesforce-report-to-excel/)
+- Power BI CSV 导出不含小计/总计：[Export data from a Power BI visualization](https://learn.microsoft.com/en-us/power-bi/visuals/power-bi-visualization-export-data)
+- SAP `PresentationVariant` 的 `Total` 属性决定哪些度量出合计（合计是**声明**出来的）：[Table Groupings](https://sapui5.hana.ondemand.com/sdk/docs/topics/d344c5aa5c81483482dbbed5b3abb142.html)
+- SAP Fiori ALP 的图表/表格配置与下钻状态：[Analytical List Page](https://experience.sap.com/fiori-design-web/v1-120/analytical-list-page/)
+- 弃用与关停响应头：[RFC 8594 Sunset](https://datatracker.ietf.org/doc/rfc8594/)、[RFC 9745 Deprecation](https://ftp.nic.ad.jp/rfc/rfc9745.pdf)
 
 ---
 
