@@ -16,15 +16,13 @@ from datetime import datetime
 from typing import Any, Dict, Mapping, Optional
 
 from meta.core.approval_meta_loader import get_approval_meta
+from meta.core.child_task import ensure_task
 from meta.core.task_event_schema import record_task_event
 from meta.core.tenant_context import current_tenant_id
 from meta.core.transition_service import TransitionConflict, TransitionService
 from meta.services.approval_task_service import _has_task_column, _scoped_task_row
 
 logger = logging.getLogger(__name__)
-
-#: 任务终态（不重复生成整改任务的口径）
-TASK_TERMINAL_STATUSES = ('done', 'failed', 'cancelled', 'skipped', 'dead')
 
 #: 可完成整改任务的起始状态
 COMPLETABLE_STATUSES = ('ready', 'claimed', 'in_progress')
@@ -68,18 +66,6 @@ def _tasks_table_ready(ds: Any) -> bool:
         return False
 
 
-def _find_open_task(ds: Any, cfg: Mapping[str, Any],
-                    action_id: str) -> Optional[str]:
-    placeholders = ', '.join('?' * len(TASK_TERMINAL_STATUSES))
-    rows = ds.query(
-        'SELECT id FROM tasks WHERE type = ? AND doc_ref_type = ? '
-        'AND doc_ref_id = ? AND status NOT IN ({0}) '
-        'ORDER BY created_at DESC LIMIT 1'.format(placeholders),
-        [cfg['task_type'], CASE_ACTION_OBJECT, action_id,
-         *TASK_TERMINAL_STATUSES])
-    return str(rows[0]['id']) if rows else None
-
-
 def create_for_action(ds: Any, action: Mapping[str, Any],
                       case: Mapping[str, Any],
                       actor: str = 'system') -> Optional[str]:
@@ -92,9 +78,6 @@ def create_for_action(ds: Any, action: Mapping[str, Any],
     action_id = str(action.get('id') or '')
     if not action_id:
         return None
-    existing = _find_open_task(ds, cfg, action_id)
-    if existing:
-        return existing
 
     case_id = str(action.get('case_id') or case.get('id') or '')
     action_code = str(action.get('action_code') or '')
@@ -107,41 +90,48 @@ def create_for_action(ds: Any, action: Mapping[str, Any],
     title = '{0} {1}/{2}'.format(
         cfg['title_prefix'], case.get('case_no') or case_id,
         action_code or action_id)
-    task_id = uuid.uuid4().hex
-    now = _now()
-    row: Dict[str, Any] = {
-        'id': task_id,
-        'code': None,
-        'title': title[:200],
-        'description': '审批通过后自动生成的整改任务，完成后回写案例动作。',
-        'type': cfg['task_type'],
-        'status': 'ready',
-        'priority': 'P1',
-        'app_id': cfg['app_id'],
-        'executor_type': cfg['executor_type'],
-        'assign_policy': 'claim',
-        'executor_config': json.dumps(detail, ensure_ascii=False),
-        'inputs': json.dumps(dict(detail, id=action_id),
-                             ensure_ascii=False),
-        'attempt': 1,
-        'doc_ref': action_id,
-        'doc_ref_type': CASE_ACTION_OBJECT,
-        'doc_ref_id': action_id,
-        'created_by': actor or 'system',
-        'created_at': now,
-    }
-    if action.get('due_at'):
-        row['due_at'] = action.get('due_at')
-    if _has_task_column(ds, 'updated_at'):
-        row['updated_at'] = now
-    row = _scoped_task_row(ds, row)
-    columns = ', '.join(row.keys())
-    values = ', '.join('?' * len(row))
-    ds.execute(
-        'INSERT INTO tasks ({0}) VALUES ({1})'.format(columns, values),
-        list(row.values()))
-    logger.info('[K10e] 动作 %s 生成整改任务 %s', action_id, task_id)
-    return task_id
+
+    def _new_task() -> Dict[str, Any]:
+        now = _now()
+        row: Dict[str, Any] = {
+            'id': uuid.uuid4().hex,
+            'code': None,
+            'title': title[:200],
+            'description': '审批通过后自动生成的整改任务，完成后回写案例动作。',
+            'type': cfg['task_type'],
+            'status': 'ready',
+            'priority': 'P1',
+            'app_id': cfg['app_id'],
+            'executor_type': cfg['executor_type'],
+            'assign_policy': 'claim',
+            'executor_config': json.dumps(detail, ensure_ascii=False),
+            'inputs': json.dumps(dict(detail, id=action_id),
+                                 ensure_ascii=False),
+            'attempt': 1,
+            'doc_ref': action_id,
+            'doc_ref_type': CASE_ACTION_OBJECT,
+            'doc_ref_id': action_id,
+            'created_by': actor or 'system',
+            'created_at': now,
+        }
+        if action.get('due_at'):
+            row['due_at'] = action.get('due_at')
+        if _has_task_column(ds, 'updated_at'):
+            row['updated_at'] = now
+        return _scoped_task_row(ds, row)
+
+    # CAP-35：整改单只复用未到终态的任务——non_terminal 在默认 state_filter
+    # 之外再排除 failed/skipped/dead，合计即原五态终态排除。
+    task_id, created = ensure_task(
+        ds,
+        key={'type': cfg['task_type'], 'doc_ref_type': CASE_ACTION_OBJECT,
+             'doc_ref_id': action_id},
+        factory=_new_task,
+        reuse='non_terminal',
+    )
+    if created:
+        logger.info('[K10e] 动作 %s 生成整改任务 %s', action_id, task_id)
+    return task_id or None
 
 
 def _load_task(ds: Any, task_id: str) -> Optional[Dict[str, Any]]:

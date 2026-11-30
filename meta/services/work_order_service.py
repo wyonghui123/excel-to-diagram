@@ -74,6 +74,7 @@ from meta.core.asset_rule_params import (
 )
 from meta.core.coercion import as_float, now_str
 from meta.core.change_event_emitter import ChangeEventEmitter
+from meta.core.child_task import ensure_task
 from meta.core.upsert_children import upsert_children
 from meta.core.optimistic_update import (
     OptimisticUpdateConflict, optimistic_update)
@@ -1184,16 +1185,21 @@ class WorkOrderService:
         return str(task_id) if task_id else None
 
     def _latest_over_issue_task_id(self, component_id: Any) -> Optional[str]:
+        # CAP-35：审批重提取最新（factory=None 只复用，任务创建含策略快照/
+        # 候选池/SLA，由 ApprovalTaskService 负责；state_filter=() 即任意状态）。
         try:
-            rows = self.ds.query(
-                'SELECT id FROM %s WHERE type = ? AND doc_ref_type = ? '
-                'AND doc_ref_id = ? ORDER BY created_at DESC, id DESC LIMIT 1'
-                % TASK_TABLE,
-                ['approval', 'work_order_component', str(component_id)])
+            task_id, _ = ensure_task(
+                self.ds,
+                key={'type': 'approval',
+                     'doc_ref_type': 'work_order_component',
+                     'doc_ref_id': str(component_id)},
+                state_filter=(),
+                reuse='latest',
+            )
         except Exception as error:  # noqa: BLE001
             logger.warning('[work_order] 查询超领审批任务失败: %s', error)
             return None
-        return rows[0].get('id') if rows else None
+        return task_id or None
 
     @staticmethod
     def _over_issue_snapshot() -> Dict[str, Any]:
@@ -1381,16 +1387,20 @@ class WorkOrderService:
         return str(task_id) if task_id else None
 
     def _latest_budget_task_id(self, work_order_id: Any) -> Optional[str]:
+        # CAP-35：同超领审批——只复用最新任务（含已终态），不在此处建任务。
         try:
-            rows = self.ds.query(
-                'SELECT id FROM %s WHERE type = ? AND doc_ref_type = ? '
-                'AND doc_ref_id = ? ORDER BY created_at DESC, id DESC LIMIT 1'
-                % TASK_TABLE,
-                ['approval', 'work_order', str(work_order_id)])
+            task_id, _ = ensure_task(
+                self.ds,
+                key={'type': 'approval',
+                     'doc_ref_type': 'work_order',
+                     'doc_ref_id': str(work_order_id)},
+                state_filter=(),
+                reuse='latest',
+            )
         except Exception as error:  # noqa: BLE001
             logger.warning('[work_order] 查询超预算审批任务失败: %s', error)
             return None
-        return rows[0].get('id') if rows else None
+        return task_id or None
 
     @staticmethod
     def _budget_snapshot() -> Dict[str, Any]:

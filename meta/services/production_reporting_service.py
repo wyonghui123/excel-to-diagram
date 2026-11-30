@@ -1170,6 +1170,8 @@ class ProductionReportingService:
     # 事件 / 结果
     # ------------------------------------------------------------------
     def _event_posted(self, task_id: Any, client_token: str) -> bool:
+        # CAP-35 边界：这里是 task_events 的「同一事件不重复记账」，
+        # 与 core/child_task 的「同一业务事实不重复建任务」语义不同，不合并。
         if not self._table_exists(EVENT_TABLE):
             return False
         rows = self.ds.query(

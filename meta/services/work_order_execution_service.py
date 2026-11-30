@@ -11,14 +11,16 @@
     同一 `project_id`（AC-09）。
   · 每条工序创建一条 task：`doc_ref=work_order:<id>`、`line_refs=[工序 id]`
     （D10 方案 A：工序只存参数，动作流转只在 tasks）。
-  · 幂等：按 `doc_ref` 下已存在的 `line_refs` 跳过，重复调用不新增。
+  · 幂等：按 `doc_ref` + 工序 `line_refs` 走 `core/child_task.ensure_task` 复用，
+    重复调用不新增。
   · 不自开事务（与 work_order_service 同构，事务边界由调用方控制）。
 """
 
 import json
 from datetime import datetime
 from typing import Any, Dict, List, Optional
-from uuid import uuid4
+
+from meta.core.child_task import ensure_task
 
 WORK_ORDER_TABLE = 'work_orders'
 PROJECT_TASK_TABLE = 'project_tasks'
@@ -54,29 +56,6 @@ def _as_id(value: Any) -> Optional[int]:
 def _load_one(ds, sql: str, params: List[Any]) -> Optional[Dict[str, Any]]:
     rows = ds.query(sql, params)
     return rows[0] if rows else None
-
-
-def _existing_refs(ds, doc_ref: str) -> Dict[str, str]:
-    """doc_ref 下已建任务的 工序 id → task id 映射。"""
-    rows = ds.query(
-        'SELECT id, line_refs FROM %s WHERE doc_ref = ?' % TASK_TABLE, [doc_ref])
-    found: Dict[str, str] = {}
-    for row in rows:
-        refs = row.get('line_refs')
-        if isinstance(refs, str):
-            try:
-                refs = json.loads(refs)
-            except ValueError:
-                refs = []
-        if not isinstance(refs, list):
-            continue
-        for ref in refs:
-            found[str(ref)] = str(row.get('id'))
-    return found
-
-
-def _insert_task(ds, row: Dict[str, Any]) -> None:
-    ds.insert(TASK_TABLE, row)
 
 
 def create_operation_tasks(ds, work_order_id: Any, *,
@@ -146,7 +125,6 @@ def create_operation_tasks(ds, work_order_id: Any, *,
                           details={'work_order_id': wo_id})
 
     doc_ref = 'work_order:%s' % wo_id
-    existing = _existing_refs(ds, doc_ref)
     task_ids: List[str] = []
     stamp = _now()
 
@@ -159,27 +137,34 @@ def create_operation_tasks(ds, work_order_id: Any, *,
                 if prev_id else [])
         deps_json = json.dumps(deps) if deps else None
 
-        if op_id in existing:
-            task_id = existing[op_id]
-            ds.update(TASK_TABLE, task_id, {
-                'deps': deps_json, 'updated_at': stamp})
-        else:
-            task_id = uuid4().hex
-            _insert_task(ds, {
-                'id': task_id,
-                'title': operation.get('operation_name') or ('工序 %s' % op_id),
+        def _new_task_row(op=operation, op_key=op_id, deps_value=deps_json):
+            return {
+                'title': op.get('operation_name') or ('工序 %s' % op_key),
                 'type': 'story',
                 'status': 'pending',
                 'priority': 'P2',
                 'executor_type': executor_type,
                 'created_by': created_by,
                 'doc_ref': doc_ref,
-                'line_refs': json.dumps([op_id]),
-                'deps': deps_json,
+                'line_refs': json.dumps([op_key]),
+                'deps': deps_value,
                 'created_at': stamp,
                 'updated_at': stamp,
-            })
-            existing[op_id] = task_id
+            }
+
+        # CAP-35：doc_ref + 工序 line_refs 为幂等键；桥接任务无状态语义，
+        # state_filter=() 表示任意状态都视为已建（与原 _existing_refs 口径一致）。
+        task_id, created = ensure_task(
+            ds,
+            key={'doc_ref': doc_ref, 'line_refs': [op_id]},
+            factory=_new_task_row,
+            state_filter=(),
+            reuse='latest',
+            line_key='line_refs',
+        )
+        if not created:
+            ds.update(TASK_TABLE, task_id, {
+                'deps': deps_json, 'updated_at': stamp})
         task_ids.append(task_id)
         prev_id = task_id
 
