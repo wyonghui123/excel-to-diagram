@@ -8,6 +8,7 @@ import logging
 from decimal import Decimal
 from typing import Any, Dict, List
 
+from meta.core.qty_counter import QtyCounterError, increment
 from meta.core.rounding import normalize_decimals, round_amount
 from meta.core.schedule_generator import plan_periods
 from meta.services.customer_invoice.constants import (
@@ -146,30 +147,7 @@ class InvoiceBillingMixin:
         条件回写期次 billed_amount（累计不得超过期金额）。
         """
         plan_deltas: Dict[str, Decimal] = {}
-        if sign > 0:
-            shipment_sql = (
-                'UPDATE %s SET billed_qty = ROUND(COALESCE(billed_qty, 0) + ?, 4) '
-                'WHERE id = ? AND '
-                'ROUND(COALESCE(billed_qty, 0) + ?, 4) <= ROUND(qty, 4)'
-                % SHIPMENT_LINE_TABLE)
-            order_sql = (
-                'UPDATE %s SET billed_qty = ROUND(COALESCE(billed_qty, 0) + ?, 4), '
-                'billed_amount = ROUND(COALESCE(billed_amount, 0) + ?, 4) '
-                'WHERE id = ? AND '
-                'ROUND(COALESCE(billed_qty, 0) + ?, 4) <= ROUND(qty, 4)'
-                % ORDER_LINE_TABLE)
-        else:
-            shipment_sql = (
-                'UPDATE %s SET billed_qty = ROUND(COALESCE(billed_qty, 0) - ?, 4) '
-                'WHERE id = ? AND '
-                'ROUND(COALESCE(billed_qty, 0) - ?, 4) >= 0'
-                % SHIPMENT_LINE_TABLE)
-            order_sql = (
-                'UPDATE %s SET billed_qty = ROUND(COALESCE(billed_qty, 0) - ?, 4), '
-                'billed_amount = ROUND(COALESCE(billed_amount, 0) - ?, 4) '
-                'WHERE id = ? AND '
-                'ROUND(COALESCE(billed_qty, 0) - ?, 4) >= 0'
-                % ORDER_LINE_TABLE)
+        # 数量条件回写统一走 CAP-28 内核：单条 UPDATE + rowcount 判定，禁止先查后写
 
         for line in lines:
             qty = _to_decimal(line.get('qty'))
@@ -180,26 +158,33 @@ class InvoiceBillingMixin:
                 plan_deltas[key] = (plan_deltas.get(key, Decimal('0'))
                                     + abs(_round(net, 4)))
                 continue
+            signed_qty = abs(qty) if sign > 0 else -abs(qty)
+            signed_net = abs(net) if sign > 0 else -abs(net)
             shipment_line_id = line.get('shipment_line_id')
             order_line_id = line.get('order_line_id')
             if not _blank(shipment_line_id):
-                cursor = self.ds.execute(
-                    shipment_sql,
-                    [_round_float(abs(qty)), shipment_line_id,
-                     _round_float(abs(qty))])
-                if int(getattr(cursor, 'rowcount', 0) or 0) != 1:
+                try:
+                    increment(
+                        self.ds, table=SHIPMENT_LINE_TABLE, row_id=shipment_line_id,
+                        column='billed_qty', delta=signed_qty,
+                        limit_expr='qty', decimals=4,
+                        rule='INVOICE_QTY_EXCEEDED')
+                except QtyCounterError as error:
                     raise CustomerInvoiceError(
                         '发货行已开票数量将超过发货数量',
-                        field_name='qty', rule='INVOICE_QTY_EXCEEDED')
+                        field_name='qty', rule='INVOICE_QTY_EXCEEDED') from error
             if not _blank(order_line_id):
-                cursor = self.ds.execute(
-                    order_sql,
-                    [_round_float(abs(qty)), _round_float(abs(net)),
-                     order_line_id, _round_float(abs(qty))])
-                if int(getattr(cursor, 'rowcount', 0) or 0) != 1:
+                try:
+                    increment(
+                        self.ds, table=ORDER_LINE_TABLE, row_id=order_line_id,
+                        column='billed_qty', delta=signed_qty,
+                        extra={'billed_amount': signed_net},
+                        limit_expr='qty', decimals=4,
+                        rule='INVOICE_QTY_EXCEEDED')
+                except QtyCounterError as error:
                     raise CustomerInvoiceError(
                         '订单行已开票数量将超过订单数量',
-                        field_name='qty', rule='INVOICE_QTY_EXCEEDED')
+                        field_name='qty', rule='INVOICE_QTY_EXCEEDED') from error
 
         for schedule_id, delta in plan_deltas.items():
             self._apply_schedule_billed(schedule_id, delta, sign)
