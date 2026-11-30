@@ -26,7 +26,7 @@
 |---|---|---|
 | 跑全量 / 修失败 | L0 + L1；spec §0 结论摘要 | `python d:\filework\test.py --all --chunks 8`（或 `--profile nightly`）→ `--failed`（修复后只跑 `--failed`）；不分段 `--all` 已被守卫拒绝（防拖死 IDE） |
 | 本地快速反馈 / 分片 | L1「唯一入口」+ spec v4.8 | `--profile smoke`（已迁移契约层）/ `--profile pr`（分段跳过 slow）/ `--shard 2/8`（按文件分片） |
-| 只跑本次改动相关的测试 | L1「唯一入口」 | `python d:\filework\test.py --changed [--base HEAD]`（合并 `git diff` 与未跟踪文件；未映射到测试时会提示补跑 `--fast`） |
+| 只跑本次改动相关的测试 | L1「唯一入口」 | `python d:\filework\test.py --changed [--base HEAD]`（合并 `git diff` 与未跟踪文件；优先用 `.runtime/test_import_index.json` 的 import 关系（含一跳）选测，索引缺失/过期时自动增量重建，失败退化为文件名匹配；未映射到测试时会提示补跑 `--fast`） |
 | 只跑一个文件 | L1「唯一入口」 | `python d:\filework\test.py --file meta/tests/<x>.py`（多文件 `--file` 是同进程串行，**不能作为全量证据**） |
 | 新增测试文件 | L1 用例规范 + L1.5 夹具指南 | 写完后跑 `python scripts/lint_tests.py --max-detail 5` |
 | 新增/修改测试态环境开关 | 本文 §3 + `meta/tests/shared/env_flags.py` 头部注释 | 在 `FLAGS` 加一条 → `python meta/tests/shared/env_flags.py --json` 自查 |
