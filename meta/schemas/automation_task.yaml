@@ -1,0 +1,609 @@
+# 自动化任务（Automation Task）—— 设备集成层 P2
+# 依据: docs/specs/spec-device-integration-p2-2026-11-30.md §3.3 / §4 / §7
+#
+# 口径（已定，勿重复讨论）:
+#   ① task_no = 我方对外幂等键（下发），唯一且不可改；
+#   ② (external_system, external_ref) = 外部来单去重键（二者非空时唯一）；
+#   ③ status 唯一写入口 AutomationTaskService，任何代码不得直接 UPDATE status；
+#   ④ COMPLETED / CANCELLED 为终态；FAILED 仅允许 retry；
+#   ⑤ payload 只放设备私有字段，业务可查询字段必须建列（评审 P4）。
+
+id: automation_task
+name: 自动化任务
+table_name: automation_tasks
+description: 设备可执行指令（7 态，task_no 为对外幂等键）
+display_name_field: task_no
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 自动化任务
+  category: transactional
+  business_key: [task_no]
+  display_name_field: task_no
+  aliases:
+    - 设备任务
+    - Automation Task
+    - 搬运任务
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+  associate:
+    enabled: true
+  dissociate:
+    enabled: true
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: task_no
+    name: 任务编号
+    type: string
+    db_column: task_no
+    required: true
+    unique: true
+    max_length: 32
+    immutable: true
+    description: 平台编号（AT-yyyyMMdd-00001），唯一且不可改
+    semantics:
+      meaning: 平台任务编号
+      business_key: true
+      data_category: code
+      searchable: true
+    ui:
+      widget: input
+      readOnly: true
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+
+  - id: task_type
+    name: 任务类型
+    type: string
+    db_column: task_type
+    required: true
+    default: MOVE
+    max_length: 20
+    description: 任务类型（搬运/取货/存货/分拣/充电/加工/其他）
+    enum_values:
+      - value: MOVE
+        label: 搬运
+        color: primary
+        is_initial: true
+      - value: RETRIEVE
+        label: 取货
+        color: primary
+      - value: STORE
+        label: 存货
+        color: primary
+      - value: SORT
+        label: 分拣
+        color: info
+      - value: CHARGE
+        label: 充电
+        color: warning
+      - value: PROCESS
+        label: 加工
+        color: info
+      - value: OTHER
+        label: 其他
+        color: info
+    value_help:
+      source:
+        type: enum
+        enum_type_id: automation_task_type
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 任务类型
+      filterable: true
+      filter_type: enum
+      filter_label: 任务类型
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 基本信息
+      fieldGroupPosition: 20
+
+  - id: equipment_id
+    name: 执行设备
+    type: integer
+    db_column: equipment_id
+    nullable: true
+    description: 执行设备（空 = 设备组/未指派）
+    semantics:
+      meaning: 执行设备引用
+      display:
+        type: association
+        target_type: equipment
+        display_field: equipment_no
+    value_help:
+      source:
+        type: bo
+        target_bo: equipment
+        value_field: id
+        display_field: equipment_no
+        code_field: equipment_no
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{equipment_no} - {name}"
+        columns:
+          - field: equipment_no
+            label: 设备编号
+            width: 180
+          - field: name
+            label: 设备名称
+            width: 220
+    ui:
+      widget: select
+      relation: equipment
+      multiple: false
+      fieldGroup: 基本信息
+      fieldGroupPosition: 30
+
+  - id: external_system
+    name: 外部系统
+    type: string
+    db_column: external_system
+    nullable: true
+    max_length: 40
+    description: 外部来源系统（WCS/MES/PLC/WMS/OTHER）
+    enum_values:
+      - value: WCS
+        label: WCS
+        color: primary
+        is_initial: true
+      - value: MES
+        label: MES
+        color: info
+      - value: PLC
+        label: PLC
+        color: warning
+      - value: WMS
+        label: WMS
+        color: primary
+      - value: OTHER
+        label: 其他
+        color: info
+    value_help:
+      source:
+        type: enum
+        enum_type_id: automation_task_external_system
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 外部系统标识
+      filterable: true
+      filter_type: enum
+      filter_label: 外部系统
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 外部身份
+      fieldGroupPosition: 10
+
+  - id: external_ref
+    name: 外部单号
+    type: string
+    db_column: external_ref
+    nullable: true
+    max_length: 64
+    description: 外部单号（与 external_system 组合唯一，外部来单去重键）
+    semantics:
+      meaning: 外部任务单号
+      data_category: code
+      searchable: true
+    ui:
+      widget: input
+      fieldGroup: 外部身份
+      fieldGroupPosition: 20
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    default: CREATED
+    max_length: 16
+    description: 任务状态（7 态）；唯一写入口 AutomationTaskService
+    enum_values:
+      - value: CREATED
+        label: 已创建
+        color: info
+        is_initial: true
+      - value: DISPATCHED
+        label: 已下发
+        color: primary
+      - value: ACCEPTED
+        label: 已受理
+        color: primary
+      - value: IN_PROGRESS
+        label: 执行中
+        color: warning
+      - value: COMPLETED
+        label: 已完成
+        color: success
+      - value: FAILED
+        label: 已失败
+        color: danger
+      - value: CANCELLED
+        label: 已取消
+        color: info
+    value_help:
+      source:
+        type: enum
+        enum_type_id: automation_task_status
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 任务状态
+      filterable: true
+      filter_type: enum
+      filter_label: 状态
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 执行信息
+      fieldGroupPosition: 10
+
+  - id: payload
+    name: 设备私有字段
+    type: json
+    db_column: payload
+    nullable: true
+    description: 设备私有字段（禁放业务可查询字段）
+    semantics:
+      meaning: 设备私有载荷
+    ui:
+      widget: textarea
+      fieldGroup: 执行信息
+      fieldGroupPosition: 20
+
+  - id: is_retryable
+    name: 可重试
+    type: boolean
+    db_column: is_retryable
+    required: true
+    default: false
+    description: 失败后是否允许重试
+    semantics:
+      meaning: 是否允许重试
+    ui:
+      widget: switch
+      fieldGroup: 执行信息
+      fieldGroupPosition: 30
+
+  - id: attempt_count
+    name: 尝试次数
+    type: integer
+    db_column: attempt_count
+    required: true
+    default: 0
+    description: 下发/重试累计次数
+    semantics:
+      meaning: 下发尝试次数
+    ui:
+      widget: number
+      fieldGroup: 执行信息
+      fieldGroupPosition: 40
+
+  - id: fail_reason_code
+    name: 失败原因
+    type: string
+    db_column: fail_reason_code
+    nullable: true
+    max_length: 30
+    description: 失败原因码快照（reason_codes scope=automation_task）
+    semantics:
+      meaning: 失败原因码
+      data_category: code
+      searchable: true
+    ui:
+      widget: input
+      fieldGroup: 执行信息
+      fieldGroupPosition: 50
+
+  - id: dispatched_at
+    name: 下发时间
+    type: datetime
+    db_column: dispatched_at
+    nullable: true
+    description: 下发时刻
+    semantics:
+      meaning: 下发时刻
+    ui:
+      widget: datetime
+      fieldGroup: 时点
+      fieldGroupPosition: 10
+
+  - id: accepted_at
+    name: 受理时间
+    type: datetime
+    db_column: accepted_at
+    nullable: true
+    description: 设备/外部系统受理时刻
+    semantics:
+      meaning: 受理时刻
+    ui:
+      widget: datetime
+      fieldGroup: 时点
+      fieldGroupPosition: 20
+
+  - id: started_at
+    name: 开始时间
+    type: datetime
+    db_column: started_at
+    nullable: true
+    description: 开始执行时刻（IN_PROGRESS 时效统计，不允许用 updated_at 冒充）
+    semantics:
+      meaning: 开始执行时刻
+    ui:
+      widget: datetime
+      fieldGroup: 时点
+      fieldGroupPosition: 30
+
+  - id: completed_at
+    name: 结束时间
+    type: datetime
+    db_column: completed_at
+    nullable: true
+    description: 完成/失败/取消时刻
+    semantics:
+      meaning: 结束时刻
+    ui:
+      widget: datetime
+      fieldGroup: 时点
+      fieldGroupPosition: 40
+
+  - id: source_ref
+    name: 来源引用
+    type: string
+    db_column: source_ref
+    nullable: true
+    max_length: 64
+    immutable: true
+    description: 业务来源引用（production_task:123 / work_order:9），只读
+    semantics:
+      meaning: 业务来源引用
+      data_category: code
+      searchable: true
+    ui:
+      widget: input
+      readOnly: true
+      fieldGroup: 基本信息
+      fieldGroupPosition: 40
+
+  - id: note
+    name: 备注
+    type: string
+    db_column: note
+    nullable: true
+    max_length: 500
+    description: 备注
+    semantics:
+      meaning: 备注
+      searchable: true
+    ui:
+      widget: textarea
+      fieldGroup: 基本信息
+      fieldGroupPosition: 50
+
+indexes:
+  - fields: [task_no]
+    name: uk_automation_task_no
+    unique: true
+    description: 平台任务编号唯一（对外幂等键）
+  - fields: [external_system, external_ref]
+    name: uk_automation_task_external
+    unique: true
+    description: 外部单号去重（SQLite 唯一索引允许多个 NULL）
+  - fields: [status, created_at]
+    name: ix_automation_task_status_created
+    description: 按状态查在途任务
+  - fields: [equipment_id, status]
+    name: ix_automation_task_equipment_status
+    description: 按设备查在途任务
+  - fields: [source_ref]
+    name: ix_automation_task_source_ref
+    description: 按业务来源反查任务
+
+relations:
+  - id: automation_task_to_equipment
+    name: 执行设备
+    type: reference
+    target: equipment
+    source_field: equipment_id
+    target_field: id
+    cardinality: N:1
+    description: 执行设备引用（真外键 restrict；可空）
+
+seeds:
+  numbering:
+    code: AUTOMATION_TASK_NO
+    name: 自动化任务编号
+    pattern: 'AT-{DATE:yyyymmdd}-{SEQ:5}'
+    date_field: created_at
+    start_value: 1
+    on_exhaust: error
+
+action_runtime:
+  - action_ref: automation_task.dispatch
+    handler: meta.services.automation_task_actions:dispatch_handler
+    description: "下发任务（CREATED→DISPATCHED，attempt_count+1）"
+    permission: automation_task:dispatch
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      properties:
+        id: {type: integer}
+        actor: {type: string}
+
+  - action_ref: automation_task.cancel
+    handler: meta.services.automation_task_actions:cancel_handler
+    description: "取消任务（非终态→CANCELLED）"
+    permission: automation_task:cancel
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      properties:
+        id: {type: integer}
+        reason_code: {type: string}
+        actor: {type: string}
+
+  - action_ref: automation_task.retry
+    handler: meta.services.automation_task_actions:retry_handler
+    description: "重试失败任务（FAILED→DISPATCHED，is_retryable 且未超上限）"
+    permission: automation_task:retry
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      properties:
+        id: {type: integer}
+        actor: {type: string}
+
+ui_view_config:
+  list:
+    detail_mode: drawer
+    title: 自动化任务
+    columns:
+      - field: task_no
+        width: 170
+        sortable: true
+      - field: task_type
+        width: 100
+        filterable: true
+        filter_type: select
+      - field: equipment_id
+        width: 160
+      - field: external_system
+        width: 110
+        filterable: true
+        filter_type: select
+      - field: status
+        width: 110
+        filterable: true
+        filter_type: select
+      - field: attempt_count
+        width: 90
+      - field: fail_reason_code
+        width: 130
+      - field: created_at
+        width: 160
+        sortable: true
+    searchFields: [task_no, external_ref, source_ref, note]
+    defaultSort:
+      field: created_at
+      order: desc
+    actions:
+      - action: dispatch
+        label: 下发
+        permission: automation_task:dispatch
+        visibleWhen:
+          status: [CREATED]
+      - action: cancel
+        label: 取消
+        permission: automation_task:cancel
+        visibleWhen:
+          status: [CREATED, DISPATCHED, ACCEPTED, IN_PROGRESS]
+      - action: retry
+        label: 重试
+        permission: automation_task:retry
+        visibleWhen:
+          status: [FAILED]
+  form:
+    title: 自动化任务
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [task_no, task_type]
+          - fields: [equipment_id, source_ref]
+      - title: 外部身份
+        columns:
+          - fields: [external_system, external_ref]
+      - title: 执行信息
+        columns:
+          - fields: [status, is_retryable]
+          - fields: [attempt_count, fail_reason_code]
+          - fields: [payload]
+      - title: 时点
+        columns:
+          - fields: [dispatched_at, accepted_at]
+          - fields: [started_at, completed_at]
+      - title: 备注
+        columns:
+          - fields: [note]
+  detail:
+    layout: tabs
+    title: "{record.task_no} 详情"
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields: [task_no, task_type, equipment_id, status]
+      - id: external
+        label: 外部身份
+        type: fields
+        fields: [external_system, external_ref, source_ref]
+      - id: execution
+        label: 执行信息
+        type: fields
+        fields: [is_retryable, attempt_count, fail_reason_code, payload]
+      - id: timeline
+        label: 时点
+        type: fields
+        fields: [dispatched_at, accepted_at, started_at, completed_at,
+                 created_at, note]
+
+category_config:
+  create_permission: automation_task:create
+  update_permission: automation_task:update
+  delete_permission: automation_task:update
+  owner_auto_permission: false

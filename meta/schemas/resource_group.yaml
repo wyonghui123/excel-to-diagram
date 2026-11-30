@@ -181,6 +181,51 @@ fields:
       fieldGroup: 基本信息
       fieldGroupPosition: 30
 
+  - id: work_center_kind
+    name: 工作中心类型
+    type: string
+    db_column: work_center_kind
+    nullable: true
+    max_length: 24
+    description: 工作中心分类（工艺单元/生产单元/生产线/存储区）；仅分类与筛选，不参与归约计算
+    enum_values:
+      - value: process_cell
+        label: 工艺单元
+        color: primary
+      - value: production_unit
+        label: 生产单元
+        color: success
+      - value: production_line
+        label: 生产线
+        color: warning
+      - value: storage_zone
+        label: 存储区
+        color: info
+    semantics:
+      meaning: 工作中心分类（ISA-95 Work Center 类型）
+      filterable: true
+      filter_type: enum
+      filter_label: 工作中心类型
+      filter_scope: local
+      aliases:
+        - 工作中心
+        - work_center_kind
+    value_help:
+      source:
+        type: enum
+        enum_type_id: resource_group_work_center_kind
+        sort_by: sort_order
+      behavior:
+        validation: true
+        binding_strength: strict
+        multiple: false
+      presentation:
+        result_type: dropdown
+    ui:
+      widget: select
+      fieldGroup: 基本信息
+      fieldGroupPosition: 35
+
   - id: org_id
     name: 归属组织
     type: integer

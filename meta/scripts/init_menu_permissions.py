@@ -47,6 +47,9 @@ MIGRATION_OWNED_MENUS = (
     'supplier-uninvoiced-ledger',
     # [v413 2026-11-30] GR/IR 期间暂估（object_list，权限码 grir_accrual:read|generate|post|reverse）
     'grir-accrual',
+    # [v415 2026-11-30] 设备集成层 P2（object_list）
+    'automation-task',
+    'device-signal-mapping',
 )
 
 

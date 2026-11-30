@@ -47,7 +47,7 @@ fields:
     db_column: channel_type
     required: true
     max_length: 200
-    description: webhook / rest / file / b2b
+    description: webhook / rest / file / b2b / mqtt / opcua（mqtt/opcua 仅登记连接元数据，驱动由客户项目适配器实现）
     semantics: {filterable: true, filter_type: enum}
     ui:
       widget: select
@@ -58,6 +58,8 @@ fields:
         - {value: rest, label: REST 接口}
         - {value: file, label: 文件交换}
         - {value: b2b, label: B2B 网关}
+        - {value: mqtt, label: MQTT}
+        - {value: opcua, label: OPC UA}
   - id: direction
     name: 方向
     type: string

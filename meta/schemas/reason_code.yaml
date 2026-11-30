@@ -88,6 +88,12 @@ fields:
       - value: common
         label: 通用
         color: purple
+      - value: equipment
+        label: 设备
+        color: cyan
+      - value: automation_task
+        label: 自动化任务
+        color: purple
     value_help:
       source:
         type: enum
@@ -222,6 +228,26 @@ fields:
       widget: switch
       fieldGroup: 其他
       fieldGroupPosition: 60
+
+  - id: is_system
+    name: 系统专用
+    type: boolean
+    db_column: is_system
+    required: true
+    default: false
+    immutable: true
+    description: 系统内置码（如 UNATTRIBUTED）；人工选择器默认过滤，字典维护页可见并标注
+    semantics:
+      meaning: 是否系统内置原因码
+      filterable: true
+      filter_type: boolean
+      filter_label: 系统专用
+      filter_scope: local
+    ui:
+      widget: switch
+      readOnly: true
+      fieldGroup: 其他
+      fieldGroupPosition: 70
 
   - id: sort_order
     name: 排序

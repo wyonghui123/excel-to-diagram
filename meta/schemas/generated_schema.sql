@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-11-30 13:44:35.081389
+-- 生成时间: 2026-11-30 17:04:31.895293
 
 -- 地址: 结构化地址库（支持对象）：国家 / 省 / 市 / 区 / 街道 / 门牌 / 邮编分列 + 格式化全文；只被引用，不承载用途 / 角色
 CREATE TABLE IF NOT EXISTS addresses (
@@ -265,6 +265,34 @@ CREATE TABLE IF NOT EXISTS audit_logs (
     tool_call_id VARCHAR(200),
     agent_reasoning TEXT,
     tenant_id INTEGER NOT NULL DEFAULT 1
+)
+
+-- 自动化任务: 设备可执行指令（7 态，task_no 为对外幂等键）
+CREATE TABLE IF NOT EXISTS automation_tasks (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    task_no VARCHAR(32) NOT NULL,
+    task_type VARCHAR(20) NOT NULL DEFAULT 'MOVE' CHECK (task_type IN ('MOVE', 'RETRIEVE', 'STORE', 'SORT', 'CHARGE', 'PROCESS', 'OTHER')),
+    equipment_id INTEGER,
+    external_system VARCHAR(40) CHECK (external_system IN ('WCS', 'MES', 'PLC', 'WMS', 'OTHER')),
+    external_ref VARCHAR(64),
+    status VARCHAR(16) NOT NULL DEFAULT 'CREATED' CHECK (status IN ('CREATED', 'DISPATCHED', 'ACCEPTED', 'IN_PROGRESS', 'COMPLETED', 'FAILED', 'CANCELLED')),
+    payload TEXT,
+    is_retryable INTEGER NOT NULL DEFAULT 0,
+    attempt_count INTEGER NOT NULL DEFAULT 0,
+    fail_reason_code VARCHAR(30),
+    dispatched_at DATETIME,
+    accepted_at DATETIME,
+    started_at DATETIME,
+    completed_at DATETIME,
+    source_ref VARCHAR(64),
+    note VARCHAR(500),
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    UNIQUE (tenant_id, task_no),
+    FOREIGN KEY (equipment_id) REFERENCES equipment(id)
 )
 
 -- 批次: 批次主数据——最小批次身份、生命周期、质量状态与单父亲来源
@@ -1794,6 +1822,50 @@ CREATE TABLE IF NOT EXISTS demand_trace_links (
     tenant_id INTEGER NOT NULL DEFAULT 1
 )
 
+-- 设备入站事件: 设备入站事件回执与拒收留痕（幂等键 connection_id + event_id）
+CREATE TABLE IF NOT EXISTS device_events (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    event_id VARCHAR(64) NOT NULL,
+    connection_id INTEGER NOT NULL,
+    mapping_id INTEGER,
+    event_type VARCHAR(24) NOT NULL CHECK (event_type IN ('DOWNTIME_START', 'DOWNTIME_END', 'MEASUREMENT', 'TASK_EVENT')),
+    equipment_id INTEGER,
+    occurred_at DATETIME NOT NULL,
+    quality_code VARCHAR(16) CHECK (quality_code IN ('GOOD', 'BAD', 'UNCERTAIN')),
+    payload TEXT,
+    status VARCHAR(16) NOT NULL DEFAULT 'APPLIED' CHECK (status IN ('APPLIED', 'REJECTED')),
+    error_code VARCHAR(40),
+    target_object VARCHAR(40) CHECK (target_object IN ('equipment_downtime', 'measurement_record', 'automation_task')),
+    target_id INTEGER,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40)
+)
+
+-- 设备信号映射: 外部点位/主题（tag）到设备、测量点、工位的映射（设备集成层）
+CREATE TABLE IF NOT EXISTS device_signal_mappings (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    connection_id INTEGER NOT NULL,
+    tag VARCHAR(200) NOT NULL,
+    tag_kind VARCHAR(20) NOT NULL DEFAULT 'MEASUREMENT' CHECK (tag_kind IN ('MEASUREMENT', 'DOWNTIME')),
+    equipment_id INTEGER,
+    measuring_point_id INTEGER,
+    resource_id INTEGER,
+    uom_id INTEGER,
+    is_active INTEGER NOT NULL DEFAULT 1,
+    note VARCHAR(500),
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (connection_id) REFERENCES integration_connection(id),
+    FOREIGN KEY (equipment_id) REFERENCES equipment(id)
+)
+
 -- 产品组: 产品组（SAP division 语义的扁平受控值集；非物料分类 item_group）
 CREATE TABLE IF NOT EXISTS divisions (
     created_at DATETIME,
@@ -2041,6 +2113,7 @@ CREATE TABLE IF NOT EXISTS equipment (
     equipment_no VARCHAR(32) NOT NULL,
     name VARCHAR(200) NOT NULL,
     asset_class VARCHAR(200) NOT NULL CHECK (asset_class IN ('PRODUCTION', 'FACILITY', 'VEHICLE', 'TOOL', 'IT', 'METER')),
+    equipment_kind VARCHAR(24) CHECK (equipment_kind IN ('CONVEYOR', 'ASRS', 'SHUTTLE', 'SORTER', 'LIFT', 'AGV_AMR', 'AUTOSTORE', 'ROBOT', 'INSPECTION', 'PACKAGING', 'OTHER')),
     criticality VARCHAR(2) CHECK (criticality IN ('A', 'B', 'C')),
     lifecycle_status VARCHAR(20) NOT NULL DEFAULT 'DRAFT' CHECK (lifecycle_status IN ('DRAFT', 'IN_STOCK', 'INSTALLED', 'IN_SERVICE', 'RETIRED', 'SCRAPPED')),
     operational_status VARCHAR(16) CHECK (operational_status IN ('RUNNING', 'IDLE', 'SETUP', 'DOWN', 'MAINTENANCE', 'OFFLINE')),
@@ -4586,12 +4659,13 @@ CREATE TABLE IF NOT EXISTS reason_codes (
     created_by VARCHAR(200),
     updated_by VARCHAR(200),
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    scope VARCHAR(20) NOT NULL CHECK (scope IN ('production', 'quality', 'wms', 'transport', 'common', 'equipment')),
+    scope VARCHAR(20) NOT NULL CHECK (scope IN ('production', 'quality', 'wms', 'transport', 'common', 'equipment', 'automation_task')),
     code VARCHAR(30) NOT NULL,
     name VARCHAR(100) NOT NULL,
     category VARCHAR(30) CHECK (category IN ('scrap', 'reject', 'deviation', 'downtime', 'exception')),
     description VARCHAR(255),
     is_active INTEGER NOT NULL DEFAULT 1,
+    is_system INTEGER NOT NULL DEFAULT 0,
     sort_order INTEGER,
     created_at DATETIME,
     updated_at DATETIME
@@ -4877,6 +4951,7 @@ CREATE TABLE IF NOT EXISTS resource_groups (
     code VARCHAR(40) NOT NULL,
     name VARCHAR(128) NOT NULL,
     group_kind VARCHAR(200) NOT NULL DEFAULT 'work_center' CHECK (group_kind IN ('work_center', 'crew', 'pool', 'fleet', 'site_group', 'station', 'work_unit')),
+    work_center_kind VARCHAR(24) CHECK (work_center_kind IN ('process_cell', 'production_unit', 'production_line', 'storage_zone')),
     org_id INTEGER,
     org_unit_id INTEGER,
     location_id INTEGER,
@@ -7734,6 +7809,16 @@ CREATE INDEX IF NOT EXISTS idx_audit_tool_call ON audit_logs(tool_call_id)
 CREATE INDEX IF NOT EXISTS idx_audit_parent ON audit_logs(parent_object_type, parent_object_id)
 CREATE INDEX IF NOT EXISTS idx_audit_logs_tenant ON audit_logs(tenant_id)
 
+-- Indexes for 自动化任务
+CREATE INDEX IF NOT EXISTS idx_automation_tasks_equipment_id ON automation_tasks(equipment_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uk_automation_task_no ON automation_tasks(tenant_id, task_no)
+CREATE UNIQUE INDEX IF NOT EXISTS uk_automation_task_external ON automation_tasks(tenant_id, external_system, external_ref)
+CREATE INDEX IF NOT EXISTS ix_automation_task_status_created ON automation_tasks(status, created_at)
+CREATE INDEX IF NOT EXISTS ix_automation_task_equipment_status ON automation_tasks(equipment_id, status)
+CREATE INDEX IF NOT EXISTS ix_automation_task_source_ref ON automation_tasks(source_ref)
+CREATE INDEX IF NOT EXISTS idx_automation_tasks_tenant ON automation_tasks(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_automation_tasks_uid ON automation_tasks(uid)
+
 -- Indexes for 批次
 CREATE UNIQUE INDEX IF NOT EXISTS uq_batch_item_org_no ON batches(tenant_id, item_id, org_id, batch_no)
 CREATE INDEX IF NOT EXISTS idx_batch_item ON batches(item_id)
@@ -8135,6 +8220,20 @@ CREATE INDEX IF NOT EXISTS idx_trace_supply ON demand_trace_links(supply_object_
 CREATE INDEX IF NOT EXISTS idx_trace_demand ON demand_trace_links(demand_object_type, demand_object_id, demand_line_id)
 CREATE INDEX IF NOT EXISTS idx_demand_trace_links_created_at ON demand_trace_links(created_at)
 CREATE INDEX IF NOT EXISTS idx_demand_trace_links_tenant ON demand_trace_links(tenant_id)
+
+-- Indexes for 设备入站事件
+CREATE UNIQUE INDEX IF NOT EXISTS uk_device_event_connection_event ON device_events(tenant_id, connection_id, event_id)
+CREATE INDEX IF NOT EXISTS ix_device_event_equipment_time ON device_events(equipment_id, occurred_at)
+CREATE INDEX IF NOT EXISTS ix_device_event_status_time ON device_events(status, occurred_at)
+CREATE INDEX IF NOT EXISTS idx_device_events_tenant ON device_events(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_device_events_uid ON device_events(uid)
+
+-- Indexes for 设备信号映射
+CREATE UNIQUE INDEX IF NOT EXISTS uk_device_signal_connection_tag ON device_signal_mappings(tenant_id, connection_id, tag)
+CREATE INDEX IF NOT EXISTS ix_device_signal_equipment ON device_signal_mappings(equipment_id)
+CREATE INDEX IF NOT EXISTS ix_device_signal_active ON device_signal_mappings(is_active)
+CREATE INDEX IF NOT EXISTS idx_device_signal_mappings_tenant ON device_signal_mappings(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_device_signal_mappings_uid ON device_signal_mappings(uid)
 
 -- Indexes for 产品组
 CREATE UNIQUE INDEX IF NOT EXISTS uidx_division_code ON divisions(tenant_id, code)

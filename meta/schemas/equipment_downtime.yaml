@@ -1,0 +1,417 @@
+# 设备停机台账（Equipment Downtime）—— 设备运行时 P1
+# 依据: docs/specs/spec-device-runtime-p1-2026-11-30.md §3 / §5 / §6
+#
+# 口径（已定，勿重复讨论）:
+#   ① 一条记录 = 一段停机区间；end_at 为空即进行中（进行中不落 is_open/status 列）。
+#   ② 时长不落存储列：duration_minutes 由 start_at / end_at 派生。
+#   ③ 同一设备同时最多一条进行中停机（部分唯一 uk_equipment_downtime_open + 服务守卫 D1）。
+#   ④ 停机区间不得重叠（服务守卫 D2，平台索引无法表达区间约束）。
+#   ⑤ 关闭后不可改 start_at / end_at / downtime_type；不允许物理删除。
+#   ⑥ 原因码复用 reason_codes（scope='equipment'），写库同时落 code/name 快照。
+#   ⑦ source='IOT' 在 P1 只允许枚举存在，人工侧写入一律拒绝（D7）。
+#   ⑧ 本表不设 org_scope：组织由 equipment.org_id 推导。
+
+id: equipment_downtime
+name: 设备停机
+table_name: equipment_downtimes
+description: 设备停机台账——设备不可用区间（end_at 为空 = 进行中）
+display_name_field: downtime_no
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 设备停机事件
+  category: transactional
+  aliases:
+    - 停机记录
+    - 停机事件
+    - Equipment Downtime
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+  associate:
+    enabled: true
+  dissociate:
+    enabled: true
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: downtime_no
+    name: 停机编号
+    type: string
+    db_column: downtime_no
+    required: true
+    unique: true
+    max_length: 32
+    description: 停机业务编号（EQUIPMENT_DOWNTIME_NO 序列生成，创建后不可修改）
+    semantics:
+      meaning: 停机业务标识
+      business_key: true
+      immutable: true
+      data_category: code
+      searchable: true
+    ui:
+      widget: input
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+
+  - id: equipment_id
+    name: 设备
+    type: integer
+    db_column: equipment_id
+    required: true
+    description: 停机设备
+    semantics:
+      meaning: 设备引用
+      display:
+        type: association
+        target_type: equipment
+        display_field: equipment_no
+    value_help:
+      source:
+        type: bo
+        target_bo: equipment
+        value_field: id
+        display_field: equipment_no
+        code_field: equipment_no
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{equipment_no} - {name}"
+        columns:
+          - field: equipment_no
+            label: 设备编号
+            width: 180
+          - field: name
+            label: 设备名称
+            width: 220
+    ui:
+      widget: select
+      relation: equipment
+      multiple: false
+      fieldGroup: 基本信息
+      fieldGroupPosition: 20
+
+  - id: start_at
+    name: 开始时间
+    type: datetime
+    db_column: start_at
+    required: true
+    description: 停机开始时刻（关闭后不可修改）
+    semantics:
+      meaning: 停机开始时刻
+      filterable: true
+      filter_type: date
+    ui:
+      widget: datetime
+      fieldGroup: 停机区间
+      fieldGroupPosition: 10
+
+  - id: end_at
+    name: 结束时间
+    type: datetime
+    db_column: end_at
+    nullable: true
+    description: 停机结束时刻；空 = 进行中
+    semantics:
+      meaning: 停机结束时刻（空 = 进行中）
+      filterable: true
+      filter_type: date
+    ui:
+      widget: datetime
+      fieldGroup: 停机区间
+      fieldGroupPosition: 20
+
+  - id: downtime_type
+    name: 停机类型
+    type: string
+    db_column: downtime_type
+    required: true
+    default: unplanned
+    max_length: 20
+    description: 停机类型（非计划/换型/计划），决定回写的运行状态
+    enum_values:
+      - value: unplanned
+        label: 非计划停机
+        color: danger
+        is_initial: true
+      - value: changeover
+        label: 换型调试
+        color: warning
+      - value: planned
+        label: 计划停机
+        color: primary
+    value_help:
+      source:
+        type: enum
+        enum_type_id: equipment_downtime_type
+        sort_by: sort_order
+      behavior:
+        validation: true
+        binding_strength: strict
+        multiple: false
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 停机类型
+      filterable: true
+      filter_type: enum
+      filter_label: 停机类型
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 分类与原因
+      fieldGroupPosition: 10
+
+  - id: reason_code_id
+    name: 原因码 ID
+    type: integer
+    db_column: reason_code_id
+    nullable: true
+    description: 原因码引用（弱引用 reason_codes.id，不做严格绑定）
+    semantics:
+      meaning: 原因码引用
+      display:
+        type: association
+        target_type: reason_code
+        display_field: name
+    ui:
+      widget: number
+      fieldGroup: 分类与原因
+      fieldGroupPosition: 20
+
+  - id: reason_code
+    name: 原因编码
+    type: string
+    db_column: reason_code
+    nullable: true
+    max_length: 30
+    description: 原因码快照（reason_codes.code）
+    semantics:
+      meaning: 原因码快照
+      data_category: code
+      searchable: true
+    ui:
+      widget: input
+      fieldGroup: 分类与原因
+      fieldGroupPosition: 30
+
+  - id: reason_name
+    name: 原因名称
+    type: string
+    db_column: reason_name
+    nullable: true
+    max_length: 100
+    description: 原因名称快照（报表免 join；字典改名不回写）
+    semantics:
+      meaning: 原因名称快照
+      data_category: text
+      searchable: true
+    ui:
+      widget: input
+      fieldGroup: 分类与原因
+      fieldGroupPosition: 40
+
+  - id: source
+    name: 来源
+    type: string
+    db_column: source
+    required: true
+    default: MANUAL
+    max_length: 16
+    description: 停机来源（人工/维保工单/IoT）；P1 人工侧拒收 IOT
+    enum_values:
+      - value: MANUAL
+        label: 人工登记
+        color: info
+        is_initial: true
+      - value: WORK_ORDER
+        label: 维保工单
+        color: primary
+      - value: IOT
+        label: IoT 自动
+        color: purple
+    value_help:
+      source:
+        type: enum
+        enum_type_id: equipment_downtime_source
+        sort_by: sort_order
+      behavior:
+        validation: true
+        binding_strength: strict
+        multiple: false
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 停机来源
+      filterable: true
+      filter_type: enum
+      filter_label: 来源
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 分类与原因
+      fieldGroupPosition: 50
+
+  - id: work_order_id
+    name: 维保工单
+    type: integer
+    db_column: work_order_id
+    nullable: true
+    description: 关联维保工单（可空）
+    semantics:
+      meaning: 维保工单引用
+      display:
+        type: association
+        target_type: work_order
+        display_field: work_order_no
+    ui:
+      widget: number
+      fieldGroup: 关联
+      fieldGroupPosition: 10
+
+  - id: comment
+    name: 备注
+    type: string
+    db_column: comment
+    nullable: true
+    max_length: 500
+    description: 停机备注
+    semantics:
+      meaning: 停机备注
+      searchable: true
+    ui:
+      widget: textarea
+      fieldGroup: 其他
+      fieldGroupPosition: 10
+
+# 部分唯一（DB 兜底 + 服务守卫 D1 同规 uk_install_active）
+indexes:
+  - fields: [downtime_no]
+    name: uk_equipment_downtime_no
+    unique: true
+    description: 停机编号唯一
+  - fields: [equipment_id, start_at]
+    name: ix_equipment_downtime_equip_start
+    description: 按设备倒序列表 / 区间查询
+  - fields: [equipment_id, end_at]
+    name: ix_equipment_downtime_equip_end
+    description: 进行中（end_at IS NULL）扫描
+  - fields: [downtime_type, start_at]
+    name: ix_equipment_downtime_type_start
+    description: 看板按类型聚合
+  # 同一设备最多一条进行中停机：DB 兜底 D1（服务层仍校验以给出业务错误码）
+  - fields: [equipment_id]
+    name: uk_equipment_downtime_open
+    type: partial
+    unique: true
+    condition: end_at IS NULL
+    description: 一个设备最多一条进行中停机（部分唯一索引）
+
+# 编号序列：ED-{DATE:yyyymmdd}-{SEQ:4}
+seeds:
+  numbering:
+    code: EQUIPMENT_DOWNTIME_NO
+    name: 设备停机编号
+    pattern: 'ED-{DATE:yyyymmdd}-{SEQ:4}'
+    date_field: start_at
+    start_value: 1
+    on_exhaust: error
+
+ui_view_config:
+  list:
+    detail_mode: drawer
+    title: 设备停机
+    columns:
+      - field: downtime_no
+        width: 180
+        sortable: true
+      - field: equipment_id
+        width: 180
+      - field: start_at
+        width: 160
+        sortable: true
+      - field: end_at
+        width: 160
+      - field: downtime_type
+        width: 110
+        filterable: true
+        filter_type: select
+      - field: source
+        width: 100
+        filterable: true
+        filter_type: select
+      - field: reason_name
+        width: 160
+    searchFields: [downtime_no, reason_name]
+    defaultSort:
+      field: start_at
+      order: desc
+  form:
+    title: 设备停机
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [downtime_no, equipment_id]
+      - title: 停机区间
+        columns:
+          - fields: [start_at, end_at]
+      - title: 分类与原因
+        columns:
+          - fields: [downtime_type, source]
+          - fields: [reason_code_id, reason_code]
+          - fields: [reason_name]
+      - title: 关联与其他
+        columns:
+          - fields: [work_order_id]
+          - fields: [comment]
+  detail:
+    layout: tabs
+    title: "{record.downtime_no} 详情"
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields: [downtime_no, equipment_id, start_at, end_at,
+                 downtime_type, source]
+      - id: reason
+        label: 原因与关联
+        type: fields
+        fields: [reason_code_id, reason_code, reason_name, work_order_id, comment]
+
+category_config:
+  create_permission: equipment:update
+  update_permission: equipment:update
+  delete_permission: equipment:update
+  owner_auto_permission: false

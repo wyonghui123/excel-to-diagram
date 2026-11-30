@@ -1,0 +1,417 @@
+# 设备信号映射（Device Signal Mapping）—— 设备集成层 P2
+# 依据: docs/specs/spec-device-integration-p2-2026-11-30.md §3.1 / §5
+#
+# 口径（已定，勿重复讨论）:
+#   ① 一条记录 = 外部点位(tag) → 平台对象的唯一映射；(connection_id, tag) 唯一。
+#   ② tag 存外部全路径（如 LINE1.CV01.BLOCK），不含 broker 地址。
+#   ③ MEASUREMENT 必须落 measuring_point_id；DOWNTIME 必须落 equipment_id。
+#   ④ equipment_id / measuring_point_id / resource_id 至少一个非空。
+#   ⑤ 连接必须启用且 direction 含 inbound/both（服务守卫 M4）。
+#   ⑥ 停用（is_active=false）即断开映射，不物理删除历史映射。
+
+id: device_signal_mapping
+name: 设备信号映射
+table_name: device_signal_mappings
+description: 外部点位/主题（tag）到设备、测量点、工位的映射（设备集成层）
+display_name_field: tag
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 设备信号映射
+  category: core_entity
+  business_key: [connection_id, tag]
+  display_name_field: tag
+  aliases:
+    - 信号映射
+    - 点位映射
+    - Device Signal Mapping
+    - Tag Mapping
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+  associate:
+    enabled: true
+  dissociate:
+    enabled: true
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: connection_id
+    name: 连接
+    type: integer
+    db_column: connection_id
+    required: true
+    description: 所属集成连接（真外键 integration_connection.id，restrict）
+    semantics:
+      meaning: 集成连接引用
+      display:
+        type: association
+        target_type: integration_connection
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: integration_connection
+        value_field: id
+        display_field: name
+        code_field: connection_code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{connection_code} - {name}"
+        columns:
+          - field: connection_code
+            label: 连接编码
+            width: 180
+          - field: name
+            label: 连接名称
+            width: 220
+    ui:
+      widget: select
+      relation: integration_connection
+      multiple: false
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+
+  - id: tag
+    name: 外部点位
+    type: string
+    db_column: tag
+    required: true
+    max_length: 200
+    description: 外部点位/主题全路径（如 LINE1.CV01.BLOCK），同连接内唯一
+    semantics:
+      meaning: 外部点位标识
+      data_category: code
+      searchable: true
+    ui:
+      widget: input
+      fieldGroup: 基本信息
+      fieldGroupPosition: 20
+
+  - id: tag_kind
+    name: 点位类型
+    type: string
+    db_column: tag_kind
+    required: true
+    default: MEASUREMENT
+    max_length: 20
+    description: 点位类型（测量/停机）；STATE 为 P3 预留，P2 不可选
+    enum_values:
+      - value: MEASUREMENT
+        label: 测量读数
+        color: primary
+        is_initial: true
+      - value: DOWNTIME
+        label: 停机信号
+        color: warning
+    value_help:
+      source:
+        type: enum
+        enum_type_id: device_signal_tag_kind
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 点位类型
+      filterable: true
+      filter_type: enum
+      filter_label: 点位类型
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 基本信息
+      fieldGroupPosition: 30
+
+  - id: equipment_id
+    name: 设备
+    type: integer
+    db_column: equipment_id
+    nullable: true
+    description: 目标设备（真外键 equipment.id，restrict）；DOWNTIME 必填
+    semantics:
+      meaning: 设备引用
+      display:
+        type: association
+        target_type: equipment
+        display_field: equipment_no
+    value_help:
+      source:
+        type: bo
+        target_bo: equipment
+        value_field: id
+        display_field: equipment_no
+        code_field: equipment_no
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{equipment_no} - {name}"
+        columns:
+          - field: equipment_no
+            label: 设备编号
+            width: 180
+          - field: name
+            label: 设备名称
+            width: 220
+    ui:
+      widget: select
+      relation: equipment
+      multiple: false
+      fieldGroup: 映射目标
+      fieldGroupPosition: 10
+
+  - id: measuring_point_id
+    name: 测量点
+    type: integer
+    db_column: measuring_point_id
+    nullable: true
+    description: 目标测量点（弱引用 measuring_points.id）；MEASUREMENT 必填
+    semantics:
+      meaning: 测量点引用
+      display:
+        type: association
+        target_type: measuring_point
+        display_field: point_no
+    value_help:
+      source:
+        type: bo
+        target_bo: measuring_point
+        value_field: id
+        display_field: point_no
+        code_field: point_no
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: false
+        binding_strength: weak
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{point_no} - {name}"
+        columns:
+          - field: point_no
+            label: 测量点编号
+            width: 180
+          - field: name
+            label: 测量点名称
+            width: 220
+    ui:
+      widget: select
+      relation: measuring_point
+      multiple: false
+      fieldGroup: 映射目标
+      fieldGroupPosition: 20
+
+  - id: resource_id
+    name: 工位
+    type: integer
+    db_column: resource_id
+    nullable: true
+    description: 目标工位（弱引用 resources.id）
+    semantics:
+      meaning: 工位引用
+      display:
+        type: association
+        target_type: resource
+        display_field: resource_no
+    ui:
+      widget: number
+      fieldGroup: 映射目标
+      fieldGroupPosition: 30
+
+  - id: uom_id
+    name: 原始单位
+    type: integer
+    db_column: uom_id
+    nullable: true
+    description: 报文原始单位覆盖（空 = 取测量点单位）
+    semantics:
+      meaning: 单位引用
+      display:
+        type: association
+        target_type: uom
+        display_field: name
+    ui:
+      widget: number
+      fieldGroup: 映射目标
+      fieldGroupPosition: 40
+
+  - id: is_active
+    name: 启用
+    type: boolean
+    db_column: is_active
+    required: true
+    default: true
+    description: 是否启用；停用后入站报文命中即拒收（UNMAPPED_SIGNAL）
+    semantics:
+      meaning: 映射是否启用
+      filterable: true
+      filter_type: boolean
+      filter_label: 启用
+      filter_scope: local
+    ui:
+      widget: switch
+      fieldGroup: 其他
+      fieldGroupPosition: 10
+
+  - id: note
+    name: 备注
+    type: string
+    db_column: note
+    nullable: true
+    max_length: 500
+    description: 映射备注（点位含义 / 换算说明）
+    semantics:
+      meaning: 映射备注
+      searchable: true
+    ui:
+      widget: textarea
+      fieldGroup: 其他
+      fieldGroupPosition: 20
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [connection_id, tag]
+    name: uk_device_signal_connection_tag
+    unique: true
+    description: 同一连接内的点位路径唯一
+  - fields: [equipment_id]
+    name: ix_device_signal_equipment
+    description: 按设备查映射（入站解析 / 停机信号）
+  - fields: [is_active]
+    name: ix_device_signal_active
+    description: 入站只查启用映射
+
+relations:
+  - id: device_signal_mapping_to_connection
+    name: 集成连接
+    type: reference
+    target: integration_connection
+    source_field: connection_id
+    target_field: id
+    cardinality: N:1
+    description: 集成连接引用（真外键 restrict）
+  - id: device_signal_mapping_to_equipment
+    name: 设备
+    type: reference
+    target: equipment
+    source_field: equipment_id
+    target_field: id
+    cardinality: N:1
+    description: 设备引用（真外键 restrict；可空）
+
+ui_view_config:
+  list:
+    detail_mode: drawer
+    title: 设备信号映射
+    columns:
+      - field: connection_id
+        width: 180
+      - field: tag
+        width: 240
+      - field: tag_kind
+        width: 110
+        filterable: true
+        filter_type: select
+      - field: equipment_id
+        width: 180
+      - field: measuring_point_id
+        width: 180
+      - field: is_active
+        width: 90
+        filterable: true
+        filter_type: boolean
+    searchFields: [tag, note]
+    defaultSort:
+      field: connection_id
+      order: asc
+  form:
+    title: 设备信号映射
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [connection_id, tag]
+          - fields: [tag_kind, is_active]
+      - title: 映射目标
+        columns:
+          - fields: [equipment_id, measuring_point_id]
+          - fields: [resource_id, uom_id]
+      - title: 其他
+        columns:
+          - fields: [note]
+  detail:
+    layout: tabs
+    title: "{record.tag} 详情"
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields: [connection_id, tag, tag_kind, is_active, note]
+      - id: target
+        label: 映射目标
+        type: fields
+        fields: [equipment_id, measuring_point_id, resource_id, uom_id]
+
+category_config:
+  create_permission: device_signal_mapping:update
+  update_permission: device_signal_mapping:update
+  delete_permission: device_signal_mapping:update
+  owner_auto_permission: false

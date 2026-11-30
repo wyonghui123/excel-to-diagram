@@ -1,0 +1,420 @@
+# 设备入站事件（Device Event）—— 设备集成层 P2
+# 依据: docs/specs/spec-device-integration-p2-2026-11-30.md §3.2 / §5.2 / §6
+#
+# 口径（已定，勿重复讨论）:
+#   ① 定位 = 入站幂等回执 + 拒收留痕；不是「入站暂存」（暂存仍归 collab_inbound_hold）。
+#   ② 不存原始报文全文；payload 只放 ≤4KB 归一化摘要（脱敏）。
+#   ③ (connection_id, event_id) 唯一：重投返回首次回执，不重复处理。
+#   ④ 业务失败必须先留 REJECTED 回执（回执不能随业务回滚）。
+#   ⑤ STATE 事件 P2 拒收（P3 适配器经 EquipmentStatusService 评估后再写状态）。
+
+id: device_event
+name: 设备入站事件
+table_name: device_events
+description: 设备入站事件回执与拒收留痕（幂等键 connection_id + event_id）
+display_name_field: event_id
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 设备入站事件回执
+  category: transactional
+  business_key: [connection_id, event_id]
+  display_name_field: event_id
+  aliases:
+    - 设备事件
+    - 入站回执
+    - Device Event
+    - Inbound Receipt
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+  associate:
+    enabled: true
+  dissociate:
+    enabled: true
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: event_id
+    name: 事件 ID
+    type: string
+    db_column: event_id
+    required: true
+    max_length: 64
+    description: 外部事件唯一 ID（网关生成）；与连接组合唯一
+    semantics:
+      meaning: 外部事件唯一标识
+      business_key: true
+      data_category: code
+      searchable: true
+    ui:
+      widget: input
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+
+  - id: connection_id
+    name: 来源连接
+    type: integer
+    db_column: connection_id
+    required: true
+    description: 来源集成连接
+    semantics:
+      meaning: 集成连接引用
+      display:
+        type: association
+        target_type: integration_connection
+        display_field: name
+    ui:
+      widget: number
+      fieldGroup: 基本信息
+      fieldGroupPosition: 20
+
+  - id: mapping_id
+    name: 命中映射
+    type: integer
+    db_column: mapping_id
+    nullable: true
+    description: 命中的信号映射（拒收时可为空）
+    semantics:
+      meaning: 信号映射引用
+      display:
+        type: association
+        target_type: device_signal_mapping
+        display_field: tag
+    ui:
+      widget: number
+      fieldGroup: 基本信息
+      fieldGroupPosition: 30
+
+  - id: event_type
+    name: 事件类型
+    type: string
+    db_column: event_type
+    required: true
+    max_length: 24
+    description: 事件类型（停机开始/结束/读数/任务事件）；STATE 为 P3 预留，P2 拒收
+    enum_values:
+      - value: DOWNTIME_START
+        label: 停机开始
+        color: danger
+        is_initial: true
+      - value: DOWNTIME_END
+        label: 停机结束
+        color: success
+      - value: MEASUREMENT
+        label: 测量读数
+        color: primary
+      - value: TASK_EVENT
+        label: 任务状态事件
+        color: info
+    value_help:
+      source:
+        type: enum
+        enum_type_id: device_event_type
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 入站事件类型
+      filterable: true
+      filter_type: enum
+      filter_label: 事件类型
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 基本信息
+      fieldGroupPosition: 40
+
+  - id: equipment_id
+    name: 设备
+    type: integer
+    db_column: equipment_id
+    nullable: true
+    description: 解析出的目标设备
+    semantics:
+      meaning: 设备引用
+      display:
+        type: association
+        target_type: equipment
+        display_field: equipment_no
+    ui:
+      widget: number
+      fieldGroup: 基本信息
+      fieldGroupPosition: 50
+
+  - id: occurred_at
+    name: 发生时间
+    type: datetime
+    db_column: occurred_at
+    required: true
+    description: 事件业务发生时刻（超前 now+5min 拒收）
+    semantics:
+      meaning: 事件发生时刻
+      filterable: true
+      filter_type: date
+    ui:
+      widget: datetime
+      fieldGroup: 基本信息
+      fieldGroupPosition: 60
+
+  - id: quality_code
+    name: 质量码
+    type: string
+    db_column: quality_code
+    nullable: true
+    max_length: 16
+    description: 数据质量码（GOOD/BAD/UNCERTAIN）
+    enum_values:
+      - value: GOOD
+        label: 正常
+        color: success
+        is_initial: true
+      - value: BAD
+        label: 异常
+        color: danger
+      - value: UNCERTAIN
+        label: 不确定
+        color: warning
+    value_help:
+      source:
+        type: enum
+        enum_type_id: device_event_quality_code
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 数据质量码
+      filterable: true
+      filter_type: enum
+      filter_label: 质量码
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 处理结果
+      fieldGroupPosition: 10
+
+  - id: payload
+    name: 归一化摘要
+    type: json
+    db_column: payload
+    nullable: true
+    description: 归一化摘要（≤4KB，脱敏；不存原始报文全文）
+    semantics:
+      meaning: 归一化摘要
+    ui:
+      widget: textarea
+      fieldGroup: 处理结果
+      fieldGroupPosition: 20
+
+  - id: status
+    name: 处理状态
+    type: string
+    db_column: status
+    required: true
+    default: APPLIED
+    max_length: 16
+    description: 处理状态（应用/拒收）
+    enum_values:
+      - value: APPLIED
+        label: 已应用
+        color: success
+        is_initial: true
+      - value: REJECTED
+        label: 已拒收
+        color: danger
+    value_help:
+      source:
+        type: enum
+        enum_type_id: device_event_status
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 回执处理状态
+      filterable: true
+      filter_type: enum
+      filter_label: 处理状态
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 处理结果
+      fieldGroupPosition: 30
+
+  - id: error_code
+    name: 拒收原因
+    type: string
+    db_column: error_code
+    nullable: true
+    max_length: 40
+    description: 拒收错误码（UNMAPPED_SIGNAL / EVENT_* / 业务守卫码）
+    semantics:
+      meaning: 拒收错误码
+      data_category: code
+      searchable: true
+    ui:
+      widget: input
+      fieldGroup: 处理结果
+      fieldGroupPosition: 40
+
+  - id: target_object
+    name: 目标对象
+    type: string
+    db_column: target_object
+    nullable: true
+    max_length: 40
+    description: 落库目标对象类型
+    enum_values:
+      - value: equipment_downtime
+        label: 设备停机
+        color: warning
+      - value: measurement_record
+        label: 测量记录
+        color: primary
+      - value: automation_task
+        label: 自动化任务
+        color: info
+    value_help:
+      source:
+        type: enum
+        enum_type_id: device_event_target_object
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 目标对象类型
+    ui:
+      widget: input
+      fieldGroup: 处理结果
+      fieldGroupPosition: 50
+
+  - id: target_id
+    name: 目标行 ID
+    type: integer
+    db_column: target_id
+    nullable: true
+    description: 落库目标行主键
+    semantics:
+      meaning: 目标行主键
+    ui:
+      widget: number
+      fieldGroup: 处理结果
+      fieldGroupPosition: 60
+
+indexes:
+  - fields: [connection_id, event_id]
+    name: uk_device_event_connection_event
+    unique: true
+    description: 入站幂等键（同一连接内事件唯一）
+  - fields: [equipment_id, occurred_at]
+    name: ix_device_event_equipment_time
+    description: 按设备查事件时间线
+  - fields: [status, occurred_at]
+    name: ix_device_event_status_time
+    description: 拒收事件排查
+
+relations: []
+
+ui_view_config:
+  list:
+    detail_mode: drawer
+    title: 设备入站事件
+    columns:
+      - field: event_id
+        width: 220
+      - field: connection_id
+        width: 160
+      - field: event_type
+        width: 130
+        filterable: true
+        filter_type: select
+      - field: equipment_id
+        width: 160
+      - field: occurred_at
+        width: 160
+        sortable: true
+      - field: status
+        width: 100
+        filterable: true
+        filter_type: select
+      - field: error_code
+        width: 180
+    searchFields: [event_id, error_code]
+    defaultSort:
+      field: occurred_at
+      order: desc
+  form:
+    title: 设备入站事件
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [event_id, connection_id]
+          - fields: [event_type, equipment_id]
+          - fields: [occurred_at, mapping_id]
+      - title: 处理结果
+        columns:
+          - fields: [status, error_code]
+          - fields: [quality_code, target_object]
+          - fields: [target_id, payload]
+  detail:
+    layout: tabs
+    title: "{record.event_id} 详情"
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields: [event_id, connection_id, mapping_id, event_type,
+                 equipment_id, occurred_at]
+      - id: result
+        label: 处理结果
+        type: fields
+        fields: [status, error_code, quality_code, target_object,
+                 target_id, payload]
+
+category_config:
+  create_permission: equipment:update
+  update_permission: equipment:update
+  delete_permission: equipment:update
+  owner_auto_permission: false

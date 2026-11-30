@@ -151,6 +151,72 @@ fields:
       fieldGroup: 基本信息
       fieldGroupPosition: 30
 
+  - id: equipment_kind
+    name: 设备类型
+    type: string
+    db_column: equipment_kind
+    nullable: true
+    max_length: 24
+    description: 设备子类型（仓储/生产共用；仅分类与适配器路由，不参与状态机；asset_class=PRODUCTION 时建议填写）
+    enum_values:
+      - value: CONVEYOR
+        label: 输送线
+        color: primary
+      - value: ASRS
+        label: 立体库
+        color: primary
+      - value: SHUTTLE
+        label: 穿梭车
+        color: info
+      - value: SORTER
+        label: 分拣机
+        color: info
+      - value: LIFT
+        label: 提升机
+        color: warning
+      - value: AGV_AMR
+        label: AGV/AMR
+        color: warning
+      - value: AUTOSTORE
+        label: 自动货柜
+        color: primary
+      - value: ROBOT
+        label: 机器人
+        color: success
+      - value: INSPECTION
+        label: 检测设备
+        color: success
+      - value: PACKAGING
+        label: 包装设备
+        color: success
+      - value: OTHER
+        label: 其他
+        color: info
+    semantics:
+      meaning: 设备子类型
+      filterable: true
+      filter_type: enum
+      filter_label: 设备类型
+      filter_scope: local
+      aliases:
+        - 设备子类型
+        - equipment_kind
+    value_help:
+      source:
+        type: enum
+        enum_type_id: equipment_kind
+        sort_by: sort_order
+      behavior:
+        validation: true
+        binding_strength: strict
+        multiple: false
+      presentation:
+        result_type: dropdown
+    ui:
+      widget: select
+      fieldGroup: 基本信息
+      fieldGroupPosition: 35
+
   - id: criticality
     name: 关键度
     type: string
@@ -234,7 +300,7 @@ fields:
     db_column: operational_status
     nullable: true
     max_length: 16
-    description: 运行状态（投影：运行/空闲/停机/维保中）
+    description: 运行状态（投影：运行/空闲/换型/停机/维保中/离线；唯一写入方 EquipmentStatusService）
     enum_values:
       - value: RUNNING
         label: 运行
@@ -242,12 +308,18 @@ fields:
       - value: IDLE
         label: 空闲
         color: info
+      - value: SETUP
+        label: 换型
+        color: warning
       - value: DOWN
         label: 停机
         color: danger
       - value: MAINTENANCE
         label: 维保中
         color: warning
+      - value: OFFLINE
+        label: 离线
+        color: info
     semantics:
       meaning: 设备运行状态（投影字段）
       readonly_always: true
@@ -1175,6 +1247,16 @@ ui_view_config:
       useMetaList: true
       enableDetail: true
       enableAutoCrud: false
+    # 停机历史（设备运行时 P1）：写入唯一入口 = EquipmentDowntimeService，
+    #   页签只读展示（enableAutoCrud: false，避免绕过服务直接插停机事件）。
+    - child_object: equipment_downtime
+      title: 停机历史
+      display: tab
+      pageSize: 10
+      useMetaList: true
+      enableDetail: true
+      enableAutoCrud: false
+      # 子列表默认按开始时间倒序，由 child_object 自身 defaultSort 决定
 
 # 生命周期动作运行期声明（P0-8a T8）：业务写入唯一入口 = AssetLifecycleService。
 # lifecycle_status 是投影，动作不接受该字段；事务边界由服务层自持。
@@ -1324,3 +1406,43 @@ action_runtime:
         retirement_ref: {type: string}
         scrapped: {type: boolean}
         actor: {type: string}
+
+  # 设备运行时动作（P1）：停机事件唯一写入方 = EquipmentDowntimeService。
+  - action_ref: equipment.open_downtime
+    handler: meta.services.equipment_downtime_actions:open_downtime_handler
+    description: "开停机（进行中；同设备仅 1 条，区间不重叠，退役设备拒绝）"
+    permission: equipment:update
+    governance: audit
+    idempotent: false
+    input_schema:
+      type: object
+      required:
+        - equipment_id
+      properties:
+        equipment_id: {type: integer}
+        id: {type: integer}
+        downtime_type: {type: string}
+        start_at: {type: string}
+        reason_code: {type: string}
+        reason_code_id: {type: integer}
+        work_order_id: {type: integer}
+        source: {type: string}
+        comment: {type: string}
+
+  - action_ref: equipment.close_downtime
+    handler: meta.services.equipment_downtime_actions:close_downtime_handler
+    description: "关停机（结束时间不早于开始；unplanned/planned 需原因码）"
+    permission: equipment:update
+    governance: audit
+    idempotent: false
+    input_schema:
+      type: object
+      required:
+        - downtime_id
+      properties:
+        downtime_id: {type: integer}
+        id: {type: integer}
+        end_at: {type: string}
+        reason_code: {type: string}
+        reason_code_id: {type: integer}
+        comment: {type: string}

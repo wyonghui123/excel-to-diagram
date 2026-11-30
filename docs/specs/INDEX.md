@@ -14,8 +14,8 @@
 - [仓库自动化 / PLC 集成层：头部产品研究](research-warehouse-automation-integration-2026-11-30.md) · 2026-11-30
 - [设备层集成待办：头部产品对标研究](research-device-layer-integration-vendors-2026-11-30.md) · 2026-11-30
 - [批次 F 头部产品二次研究（2026-11-29）](research-batch-f-head-products-2026-11-29.md) · 2026-11-30
+- [领域层通用能力收敛 — 实施规范](plan-domain-capability-consolidation-2026-11-29.md) · 2026-11-30
 - [工序委外（工序外协）实现规格](spec-outsourcing-operation-2026-11-28.md) · 2026-11-29
-- [领域层通用能力收敛 — 实施规范](plan-domain-capability-consolidation-2026-11-29.md) · 2026-11-29
 - [作业层规则模型加固 — 实现方案](plan-asset-rule-model-hardening-2026-11-28.md) · 2026-11-29
 - [WMS 主数据与基础数据——实现规格（单一事实 × 元数据驱动）](spec-wms-masterdata-foundation-impl-2026-11-23.md) · 2026-11-28
 - [运输域（TM）规则模型 —— 对象/流程审视与实现方案（v2 细化）](spec-tm-rule-model-2026-11-28.md) · 2026-11-28
