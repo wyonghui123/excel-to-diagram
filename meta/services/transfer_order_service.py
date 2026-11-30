@@ -555,27 +555,13 @@ class TransferOrderService:
         """
         from meta.services.inventory_guard_service import (
             InventoryError, InventoryGuardService)
-        from meta.services.inventory_posting_service import (
-            InventoryPostingService,
-        )
 
         if not InventoryGuardService(self.ds).posting_enabled():
             return None
 
         transit = self._transit_ship_facts(delivery_id, header)
         if transit:
-            return self._post_transit_ship(
-                header, items, ship_date, transit, InventoryError,
-                InventoryPostingService)
-
-        event_seq = self.ds.query(
-            'SELECT COUNT(DISTINCT source_event_key) AS c '
-            'FROM inventory_transactions '
-            "WHERE source_doc_type = 'transfer_order' AND source_doc_id = ? "
-            "AND source_event_key LIKE 'transfer_order:%:ship:%'",
-            [header['id']])
-        seq = int((event_seq[0].get('c') if event_seq else 0) or 0) + 1
-        event_key = 'transfer_order:%s:ship:%s' % (header['id'], seq)
+            return self._post_transit_ship(header, items, ship_date, transit)
 
         entries = []
         for line_id, qty in items.items():
@@ -595,37 +581,24 @@ class TransferOrderService:
         if not entries:
             return None
 
-        source = {
-            'source_doc_type': 'transfer_order',
-            'source_doc_id': header['id'],
-            'source_event_key': event_key,
-            'transaction_date': ship_date or header.get('actual_ship_date'),
-            'remark': '调拨单 %s 发货' % header.get('order_no'),
-        }
+        from meta.core.posting_stage import post_stage
+
         try:
-            InventoryPostingService(self.ds).post(entries, source)
+            result = post_stage(
+                self.ds, doc_type='transfer_order', doc_id=header['id'],
+                stage='ship', entries=entries, sequential=True,
+                source={
+                    'transaction_date': ship_date
+                    or header.get('actual_ship_date'),
+                    'remark': '调拨单 %s 发货' % header.get('order_no'),
+                },
+                edge_rule='transfer_order_line_to_issue_txn',
+                platform_ds=self.platform_ds,
+                derived_by='transfer_order_service')
         except InventoryError as e:
             raise TransferOrderError(
                 e.message, field_name='inventory', rule=e.code)
-
-        # DOC_FLOW 阶段 2：调拨行 → 出库事务（attach 模式，失败降级不阻断）
-        from meta.core.doc_flow_attach import attach_edge
-        rows = self.ds.query(
-            'SELECT id, source_line_id FROM inventory_transactions '
-            'WHERE source_event_key = ?', [event_key])
-        txn_map = {int(row['source_line_id']): row['id']
-                   for row in rows if row.get('source_line_id') is not None}
-        for entry in entries:
-            line_id = entry.get('source_line_id')
-            txn_id = txn_map.get(int(line_id or 0))
-            if not txn_id:
-                continue
-            attach_edge(
-                self.ds, self.platform_ds, 'transfer_order_line_to_issue_txn',
-                line_id, txn_id, float(entry.get('qty') or 0),
-                target_item=str(line_id), unit=str(entry.get('uom_id') or ''),
-                derived_by='transfer_order_service')
-        return event_key
+        return result.event_key
 
     # ------------------------------------------------------- 在途段（T13b）
     def _transit_ship_facts(self, delivery_id: Any,
@@ -651,23 +624,15 @@ class TransferOrderService:
 
     def _post_transit_ship(self, header: Dict[str, Any],
                            items: Dict[Any, Any], ship_date: Any,
-                           transit: Dict[str, Any], inventory_error,
-                           posting_service) -> Optional[str]:
+                           transit: Dict[str, Any]) -> Optional[str]:
         """发货在途段：TRANSIT_OUT（调出库位）+ TRANSIT_IN（在途库位）。
 
         拆两个事件键：`inventory_transactions` 唯一键是
         `(source_event_key, source_line_id)`，同一行在同一键下只能一条分录。
         """
-        rows = self.ds.query(
-            'SELECT COUNT(DISTINCT source_event_key) AS c '
-            'FROM inventory_transactions '
-            "WHERE source_doc_type = 'transfer_order' AND source_doc_id = ? "
-            "AND source_event_key LIKE 'transfer_order:%:transit_ship:%' "
-            "AND source_event_key NOT LIKE '%:in'",
-            [header['id']])
-        seq = int((rows[0].get('c') if rows else 0) or 0) + 1
-        out_key = 'transfer_order:%s:transit_ship:%s' % (header['id'], seq)
-        in_key = out_key + ':in'
+        from meta.core.posting_stage import post_transit
+        from meta.services.inventory_guard_service import InventoryError
+
         txn_date = ship_date or header.get('actual_ship_date')
 
         out_entries, in_entries = [], []
@@ -694,38 +659,22 @@ class TransferOrderService:
         if not out_entries:
             return None
 
-        for key, entries in ((out_key, out_entries), (in_key, in_entries)):
-            source = {
-                'source_doc_type': 'transfer_order',
-                'source_doc_id': header['id'],
-                'source_event_key': key,
-                'transaction_date': txn_date,
-                'remark': '调拨单 %s 在途过账' % header.get('order_no'),
-            }
-            try:
-                posting_service(self.ds).post(entries, source)
-            except inventory_error as e:
-                raise TransferOrderError(
-                    e.message, field_name='inventory', rule=e.code)
-
-        # 边只挂「出」侧（与 ISSUE_TO_SHIP 口径一致，目标仍是调拨行）
-        from meta.core.doc_flow_attach import attach_edge
-        posted = self.ds.query(
-            'SELECT id, source_line_id FROM inventory_transactions '
-            'WHERE source_event_key = ?', [out_key])
-        txn_map = {int(row['source_line_id']): row['id']
-                   for row in posted if row.get('source_line_id') is not None}
-        for entry in out_entries:
-            line_id = entry.get('source_line_id')
-            txn_id = txn_map.get(int(line_id or 0))
-            if not txn_id:
-                continue
-            attach_edge(
-                self.ds, self.platform_ds, 'transfer_order_line_to_issue_txn',
-                line_id, txn_id, float(entry.get('qty') or 0),
-                target_item=str(line_id), unit=str(entry.get('uom_id') or ''),
+        try:
+            out_result, _in_result = post_transit(
+                self.ds, doc_type='transfer_order', doc_id=header['id'],
+                stage='transit_ship', out_entries=out_entries,
+                in_entries=in_entries, sequential=True, in_suffix=':in',
+                source={
+                    'transaction_date': txn_date,
+                    'remark': '调拨单 %s 在途过账' % header.get('order_no'),
+                },
+                edge_rule='transfer_order_line_to_issue_txn',
+                platform_ds=self.platform_ds,
                 derived_by='transfer_order_service')
-        return out_key
+        except InventoryError as e:
+            raise TransferOrderError(
+                e.message, field_name='inventory', rule=e.code)
+        return out_result.event_key
 
     # ------------------------------------------------------------- 序列号钩子
     def _serial_ready(self) -> bool:

@@ -657,7 +657,7 @@ class ShipmentService:
         """
         from meta.services.inventory_guard_service import (
             InventoryError, InventoryGuardService)
-        from meta.services.inventory_posting_service import InventoryPostingService
+        from meta.core.posting_stage import post_stage
 
         if not InventoryGuardService(self.ds).posting_enabled():
             logger.error('[shipment] 库存过账开关关闭，在途段显式降级 id=%s',
@@ -679,32 +679,27 @@ class ShipmentService:
             if not entries:
                 continue
             event_key = base_key + suffix
-            source = {
-                'source_doc_type': 'shipment',
-                'source_doc_id': header.get('id'),
-                'source_event_key': event_key,
-                'transaction_date': now,
-                'remark': '交货单 %s %s过账' % (
-                    header.get('delivery_no') or '', label),
-            }
             try:
-                result = InventoryPostingService(self.ds).post(entries, source)
+                stage = post_stage(
+                    self.ds, doc_type='shipment', doc_id=header.get('id'),
+                    stage='transit:%s' % leg, entries=entries,
+                    event_key=event_key,
+                    source={
+                        'transaction_date': now,
+                        'remark': '交货单 %s %s过账' % (
+                            header.get('delivery_no') or '', label),
+                    })
             except InventoryError as exc:
                 raise ShipmentError(exc.message, field_name='inventory',
                                     rule=exc.code) from exc
-            if result.get('skipped'):
+            if stage.skipped:
                 raise ShipmentError('在途库存过账被跳过，禁止推进交付状态',
                                     field_name='inventory',
                                     rule='DN_ISSUE_NOT_POSTED')
             if direction != 'out':
                 continue
-            rows = self.ds.query(
-                'SELECT id, source_line_id FROM inventory_transactions '
-                'WHERE source_event_key = ?', [event_key])
-            for row in rows:
-                if row.get('source_line_id') is None:
-                    continue
-                txns.setdefault(int(row['source_line_id']), row.get('id'))
+            for line_id, txn_id in stage.txns.items():
+                txns.setdefault(int(line_id), txn_id)
         return txns
 
     def _post_transit_ship(self, header, lines, now):

@@ -36,6 +36,7 @@ from meta.core import reversal_orchestrator
 from meta.core.doc_flow_attach import attach_edge
 from meta.core.event_names import INVENTORY_ISSUE_REVERSED, INVENTORY_ISSUED
 from meta.core.event_outbox import PublisherContract, enqueue_event
+from meta.core.posting_stage import next_event_key, post_stage
 from meta.core.reversal_orchestrator import ReversalError
 from meta.services.asset_lifecycle_service import (
     AssetLifecycleError,
@@ -46,7 +47,6 @@ from meta.services.document_number_service import (
     DocumentNumberService,
 )
 from meta.services.inventory_guard_service import InventoryError
-from meta.services.inventory_posting_service import InventoryPostingService
 from meta.services.serial_number_service import SerialNumberError, SerialNumberService
 from meta.services.trace_link_service import link_serial
 
@@ -587,38 +587,40 @@ class InventoryIssueService:
                 {'status': status})
         lines = self._get_lines(header['id'])
         normalized = self._guard_lines(header, lines)
-        event_key = 'inventory_issue:{0}:issue'.format(header['id'])
+        event_key = next_event_key(
+            self.ds, doc_type=ENTITY, doc_id=header['id'], stage='issue')
         now = _now()
         try:
             with self.ds.transaction():
-                posted = InventoryPostingService(self.ds).post(
-                    [self._entry(header, item) for item in normalized],
-                    self._source(header, event_key, actor))
-                if posted.get('skipped'):
+                result = post_stage(
+                    self.ds, doc_type=ENTITY, doc_id=header['id'],
+                    stage='issue',
+                    entries=[self._entry(header, item) for item in normalized],
+                    source=self._source(header, event_key, actor),
+                    event_key=event_key, edge_rule=EDGE_LINE_TO_TXN,
+                    edge_target='item', derived_by=actor or '')
+                if result.skipped:
                     raise InventoryIssueError(
                         'ISSUE_STATE_INVALID', '库存过账开关关闭，无法出库',
-                        {'reason': posted.get('reason')})
+                        {'reason': None})
                 # 过账返回的 created 行不含 source_line_id，按事件键回查更稳
                 # （同事务内可见刚写入的分录，且天然覆盖幂等命中场景）
-                txn_by_line = self._txn_by_line(event_key)
+                txn_by_line = result.txns
                 equipment_ids: List[int] = []
                 for item in normalized:
                     line = item['line']
-                    txn = txn_by_line.get(str(line.get('id')))
-                    if txn is None:
+                    txn_id = txn_by_line.get(int(line.get('id') or 0))
+                    if txn_id is None:
                         raise InventoryIssueError(
                             'ISSUE_STATE_INVALID', '库存过账未返回行事务',
                             {'line_id': line.get('id')})
+                    txn = {'id': txn_id}
                     self._issue_line_effects(header, item, txn, actor)
                     self.ds.update(LINE_TABLE, line['id'], {
                         'issued_qty': item['qty'],
                         'line_status': LINE_STATUS_ISSUED,
                         'updated_at': now,
                     })
-                    attach_edge(
-                        self.ds, None, EDGE_LINE_TO_TXN, line['id'], txn['id'],
-                        item['qty'], target_item=str(line.get('item_id')),
-                        unit=str(item['uom_id']), derived_by=actor or '')
                     if item['movement_type'] == MOVEMENT_TYPE_ASSET:
                         equipment_ids.extend(
                             self._create_cards(header, item, txn, actor))
@@ -632,7 +634,7 @@ class InventoryIssueService:
                     'inventory_issue_id': header['id'],
                     'issue_no': header.get('issue_no'),
                     'org_id': header.get('org_id'),
-                    'transaction_ids': [txn['id'] for txn in txn_by_line.values()],
+                    'transaction_ids': list(txn_by_line.values()),
                     'equipment_ids': equipment_ids,
                 }, dedupe_key=event_key)
         except InventoryIssueError:
@@ -746,15 +748,6 @@ class InventoryIssueService:
                                {'updated_at': now})
                 written += 1
         return written
-
-    def _txn_by_line(self, event_key: str) -> Dict[str, Dict[str, Any]]:
-        """按来源行索引出库分录（排除红字分录）。"""
-        rows = self.ds.query(
-            'SELECT id, source_line_id FROM %s WHERE source_event_key = ? '
-            'AND (reversal_of_transaction_id IS NULL OR '
-            'reversal_of_transaction_id = 0) ORDER BY id' % TXN_TABLE,
-            [event_key])
-        return {str(row.get('source_line_id')): row for row in rows}
 
     def _issue_result(self, header: Dict[str, Any],
                       equipment_ids: Optional[List[int]] = None) -> Dict[str, Any]:
