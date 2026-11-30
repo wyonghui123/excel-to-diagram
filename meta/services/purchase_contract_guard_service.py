@@ -22,6 +22,7 @@ import uuid
 from decimal import Decimal
 from typing import Any, Dict, Optional
 
+from meta.core.contract_guard import ContractGuardBase
 from meta.core.doc_flow_schema import POOL_PURCHASE_CONTRACT
 from meta.core.service_guard_base import DomainGuardError, ServiceGuard
 from meta.services.default_resolvers import apply_grouped_defaults, diff_defaults
@@ -139,11 +140,19 @@ class PurchaseContractGuardError(DomainGuardError):
 
 # -------------------------------------------------------------------- service
 
-class PurchaseContractGuardService(ServiceGuard):
+class PurchaseContractGuardService(ContractGuardBase, ServiceGuard):
     """采购合同头 / 行不变量 + 订单侧合同引用校验。"""
 
     object_type = 'purchase_contract'
     error_class = PurchaseContractGuardError
+
+    # CAP-34 合同守卫基类常量（采购侧口径）
+    POOL = POOL_PURCHASE_CONTRACT
+    CONTRACT_LINE_BO = CONTRACT_LINE_OBJECT
+    ORDER_LINE_BO = ORDER_LINE_OBJECT
+    EDGE_RULE_ID = RULE_ID
+    LOG_TAG = '[purchase_contract_guard]'
+    APPROVAL_THRESHOLD_PARAM = PARAM_APPROVAL_THRESHOLD
 
     def __init__(self, data_source, platform_ds=None):
         super().__init__(data_source)
@@ -1169,32 +1178,6 @@ class PurchaseContractGuardService(ServiceGuard):
             logger.warning('[purchase_contract_guard] 统计价值行金额失败: %s', exc)
             return None
         return _to_float(rows[0].get('total')) if rows else 0.0
-
-    def _consumed_qty(self, contract_line_id: Any) -> Optional[float]:
-        try:
-            rows = self.ds.query(
-                'SELECT consumed_qty FROM v_doc_flow_consumed_qty '
-                'WHERE source_bo = ? AND source_id = ? AND pool = ?',
-                [CONTRACT_LINE_OBJECT, str(contract_line_id),
-                 POOL_PURCHASE_CONTRACT])
-        except Exception as exc:  # noqa: BLE001 - 视图缺失 → fail-open
-            logger.warning('[purchase_contract_guard] 读取已释放量 %s 失败: %s',
-                           contract_line_id, exc)
-            return None
-        return sum(_to_float(row.get('consumed_qty')) for row in rows)
-
-    def _consumed_amount(self, contract_line_id: Any) -> Optional[float]:
-        try:
-            rows = self.ds.query(
-                'SELECT consumed_amount FROM v_doc_flow_consumed_amount '
-                'WHERE source_bo = ? AND source_id = ? AND pool = ?',
-                [CONTRACT_LINE_OBJECT, str(contract_line_id),
-                 POOL_PURCHASE_CONTRACT])
-        except Exception as exc:  # noqa: BLE001 - 视图缺失 → fail-open
-            logger.warning('[purchase_contract_guard] 读取已释放金额 %s 失败: %s',
-                           contract_line_id, exc)
-            return None
-        return sum(_to_float(row.get('consumed_amount')) for row in rows)
 
     def _consumed_amount_for_contract(self, contract_id: Any) -> Optional[float]:
         """合同维度 Σ 已释放金额（头 amount_limit 双控用）。"""

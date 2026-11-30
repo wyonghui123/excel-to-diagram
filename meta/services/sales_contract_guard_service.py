@@ -46,6 +46,7 @@ import logging
 import uuid
 from typing import Any, Dict, Optional
 
+from meta.core.contract_guard import ContractGuardBase
 from meta.core.doc_flow_schema import POOL_SALES_CONTRACT
 from meta.core.field_freeze import assert_unlocked, policies_for
 from meta.core.line_items import LineItems
@@ -137,8 +138,16 @@ class SalesContractGuardError(ValueError):
         self.rule = rule
 
 
-class SalesContractGuardService:
+class SalesContractGuardService(ContractGuardBase):
     """合同守卫 + 释放边（attach / 反冲）。"""
+
+    # CAP-34 合同守卫基类常量（销售侧口径）
+    POOL = POOL_SALES_CONTRACT
+    CONTRACT_LINE_BO = CONTRACT_LINE_OBJECT
+    ORDER_LINE_BO = ORDER_LINE_OBJECT
+    EDGE_RULE_ID = RULE_ID
+    LOG_TAG = '[sales_contract_guard]'
+    APPROVAL_THRESHOLD_PARAM = PARAM_APPROVAL_THRESHOLD
 
     def __init__(self, data_source, platform_ds=None):
         self.ds = data_source
@@ -856,20 +865,6 @@ class SalesContractGuardService:
             return None
         return rows[0] if rows else None
 
-    def _consumed_qty(self, contract_line_id: Any) -> Optional[float]:
-        """Σ 已释放量（平台唯一事实源：v_doc_flow_consumed_qty）。"""
-        try:
-            rows = self.ds.query(
-                'SELECT consumed_qty FROM v_doc_flow_consumed_qty '
-                'WHERE source_bo = ? AND source_id = ? AND pool = ?',
-                [CONTRACT_LINE_OBJECT, str(contract_line_id),
-                 POOL_SALES_CONTRACT])
-        except Exception as exc:  # noqa: BLE001 - 视图缺失 → fail-open
-            logger.warning('[sales_contract_guard] 读取已释放量 %s 失败: %s',
-                           contract_line_id, exc)
-            return None
-        return sum(_to_float(row.get('consumed_qty')) for row in rows)
-
     def _edge_qty(self, contract_line_id: Any, line_id: Any) -> float:
         """当前订单行已写入的净边量（用于 G-1 排除自身）。"""
         if _is_blank(line_id):
@@ -888,20 +883,6 @@ class SalesContractGuardService:
                            line_id, exc)
             return 0.0
         return _to_float(rows[0].get('qty')) if rows else 0.0
-
-    def _consumed_amount(self, contract_line_id: Any) -> Optional[float]:
-        """Σ 已释放金额（v_doc_flow_consumed_amount）；视图缺失 → None。"""
-        try:
-            rows = self.ds.query(
-                'SELECT consumed_amount FROM v_doc_flow_consumed_amount '
-                'WHERE source_bo = ? AND source_id = ? AND pool = ?',
-                [CONTRACT_LINE_OBJECT, str(contract_line_id),
-                 POOL_SALES_CONTRACT])
-        except Exception as exc:  # noqa: BLE001 - 视图缺失 → fail-open
-            logger.warning('[sales_contract_guard] 读取已释放金额 %s 失败: %s',
-                           contract_line_id, exc)
-            return None
-        return sum(_to_float(row.get('consumed_amount')) for row in rows)
 
     def _edge_amount(self, contract_line_id: Any, line_id: Any) -> float:
         """当前订单行已写入的净边金额（用于 G-11 排除自身）。"""
