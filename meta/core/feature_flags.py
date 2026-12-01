@@ -66,6 +66,10 @@ DEFAULT_FLAGS = {
     # 默认 false：装箱/收货/发运保持现行为；验收后按 FR 顺序灰度切 true。
     # 回滚：ENABLE_BATCH_SERIAL_HU_ALIGNMENT=false。
     'ENABLE_BATCH_SERIAL_HU_ALIGNMENT': False,
+    # [平台分层·作业内核 2026-12-01] 作业内核 v2 契约（spec-platform-layering-execution-kernel §FR-008）。
+    # 默认 true：建任务时校验 doc_ref_type ∈ task_kind_profile.allowed_doc_ref_types。
+    # 回滚：EXECUTION_KERNEL_V2=false 恢复到不校验的旧行为。
+    'EXECUTION_KERNEL_V2': True,
 }
 
 

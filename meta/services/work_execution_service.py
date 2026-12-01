@@ -161,6 +161,17 @@ def _norm(value: Any) -> str:
     return str(value or '').strip().upper()
 
 
+def parse_allowed_doc_ref_types(profile: Optional[Dict[str, Any]]) -> set:
+    """解析 profile.allowed_doc_ref_types（逗号分隔字符串或序列）为集合。
+
+    空白表示该作业类型未声明来源约束（不参与校验）。
+    """
+    raw = (profile or {}).get('allowed_doc_ref_types')
+    if isinstance(raw, (list, tuple, set)):
+        return {str(item).strip() for item in raw if str(item).strip()}
+    return {part.strip() for part in str(raw or '').split(',') if part.strip()}
+
+
 class WorkExecutionService:
     """任务确认与冲销的领域服务。"""
 
@@ -612,6 +623,38 @@ class WorkExecutionService:
             raise InventoryError('TASK_KIND_DISABLED', '作业类型已停用',
                                  {'task_kind': kind})
         return profile
+
+    def assert_doc_ref_allowed(self, task_kind: Any,
+                               doc_ref_type: Any = None) -> bool:
+        """建任务时校验来源单据类型（FR-008）。
+
+        口径：
+          · 空 task_kind / 空 doc_ref_type 放行（手工作业、无来源单据）；
+          · 未启用配置表或该作业类型未声明 allowed_doc_ref_types 时放行（无法校验的不误杀）；
+          · 已声明时，doc_ref_type 必须落在允许集合内，否则 ``DOC_REF_TYPE_NOT_ALLOWED``；
+          · 未知/停用的 task_kind 交给 ``_load_profile`` 抛 ``TASK_KIND_UNKNOWN`` /
+            ``TASK_KIND_DISABLED``（与确认路径一致）。
+
+        回滚：``EXECUTION_KERNEL_V2=false`` 时整体跳过，恢复旧行为。
+        """
+        if not is_enabled('EXECUTION_KERNEL_V2'):
+            return True
+        if _blank(task_kind) or _blank(doc_ref_type):
+            return True
+        if not self._table_exists('task_kind_profiles'):
+            return True
+        profile = self._load_profile(task_kind)
+        allowed = parse_allowed_doc_ref_types(profile)
+        if not allowed:
+            return True
+        ref_type = str(doc_ref_type).strip()
+        if ref_type not in allowed:
+            raise InventoryError(
+                'DOC_REF_TYPE_NOT_ALLOWED',
+                '来源单据类型不在该作业类型的允许范围内',
+                {'task_kind': task_kind, 'doc_ref_type': ref_type,
+                 'allowed': sorted(allowed)})
+        return True
 
     def _event_posted(self, task_id: Any, client_token: str) -> bool:
         rows = self.ds.query(

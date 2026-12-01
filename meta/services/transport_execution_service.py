@@ -293,6 +293,11 @@ class TransportExecutionService:
             raise TransportExecutionError(
                 PUTAWAY_LINE_INVALID, '缺少单据类型或单据 ID',
                 {'doc_ref_type': doc_ref_type, 'doc_ref_id': doc_ref_id})
+        # FR-008：建上架任务时按 wms_putaway.allowed_doc_ref_types 校验来源单据类型
+        # （配置表缺失/未声明时安全跳过，不改变旧行为；EXECUTION_KERNEL_V2=false 可回滚）。
+        from meta.services.work_execution_service import WorkExecutionService
+        WorkExecutionService(self.ds).assert_doc_ref_allowed(
+            'wms_putaway', doc_ref_type)
         if not lines:
             raise TransportExecutionError(
                 PUTAWAY_LINE_INVALID, '上架任务至少需要一行', {})
