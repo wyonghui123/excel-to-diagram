@@ -428,7 +428,7 @@ owner = `SupplierUninvoicedService.detect_mode_drift()`（唯一）。
 | 前端 | `supplierUninvoicedService.exportSupplierUninvoicedLines(params)`（`responseType: 'blob'`）；台账页「导出 CSV」按钮（`:disabled="!searched"`、`:loading="exporting"`），`queryParams()` 与 `search()` 共用，`downloadBlob` 落盘 |
 | 测试 | `meta/tests/api/test_supplier_uninvoiced_api.py` 新增 3 例：权限缺失 403、BOM + 表头 + 行内容、未知桶 400 `SUPPLIER_UNINVOICED_BUCKET_INVALID` |
 | 提交 | 随 `b207d53a`（`[pm-authorized]` 归集在途改动）入库 |
-| 待补测 | 3 例**尚未跑通**：全 API 测试 500，根因是未跟踪文件 `meta/schemas/automation_task.yaml` 引用不存在的 `meta.services.automation_task_actions`（其他会话在建）。该模块落地后执行 `python d:\filework\test.py --file meta/tests/api/test_supplier_uninvoiced_api.py`，全绿再关闭本项 |
+| 补测完成 | 2026-12-01 依赖模块 `meta/services/automation_task_actions.py` 落地后，`python d:\filework\test.py --file meta/tests/api/test_supplier_uninvoiced_api.py` **10 例全绿**（含 `/export` 3 例：BOM+表头、行数=表体、权限），本项关闭 |
 
 ### 7.10 台账页分析口径接入与租户/组织口径修正（M3 + M4-T0，2026-12-01）
 
@@ -441,7 +441,7 @@ owner = `SupplierUninvoicedService.detect_mode_drift()`（唯一）。
 | 前端 | `SupplierUninvoicedLedger.vue` 未改：`analyticsFilters()` 只发 `org_id`；KPI 维度 `supplier_account_id × currency_code`，合计维度 `basis × bucket × currency_code` |
 | 测试 | `test_supplier_uninvoiced_metrics.py`：`TENANT_ID=1`，`_olap_rows` 默认真实租户；新增 `test_olap_scopes_by_real_tenant_not_org`（tenant=1/org=10 与 tenant=2/org=20 各 1 行，交叉 tenant=1/org=20 为空）。`test_supplier_uninvoiced_open_line_view.py` 切至 v417：33 列含 `org_id`、YAML↔v417、`org_id` 与 `tenant_id` 分离断言、回滚恢复 v416 定义（视图仍在、32 列、无 `org_id`） |
 | 夹具 | `_vendor_invoice_helpers.py` 四个手写桩表（`purchase_order_schedules` / `receipt_lines` / `shipment_lines` / `consignment_settlement_lines`）补 `tenant_id INTEGER NOT NULL DEFAULT 1`；生产侧 `receipt_lines` / `shipment_lines` 为视图（源自 `delivery_lines`）已暴露 `tenant_id` |
-| 门禁 | `test.py --file` 两文件全绿（迁移 9 例 + metrics 15 例）；`sync_schema --check --against snapshot` exit 0；`gen_tenant_tables --check` exit 0（视图仍在租户域）；`declaration_gate` / `migration_registry` 失败项均为其他会话对象，与本变更无关 |
+| 门禁 | `test.py --file` 三文件全绿（迁移 9 例 + metrics 15 例 + API 10 例）；`sync_schema --check --against snapshot` exit 0；`gen_tenant_tables --check` exit 0（视图仍在租户域）；`schema_lint` LINT-1–7 全绿；`declaration_gate` / `migration_registry` 失败项均为其他会话对象，与本变更无关 |
 | 提交 | `8245e53e` |
 
 ---

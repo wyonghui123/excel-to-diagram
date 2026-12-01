@@ -418,6 +418,11 @@ import {
   listSupplierUninvoicedLines
 } from '@/services/supplierUninvoicedService'
 import { downloadBlob } from '@/utils/httpClient'
+import {
+  analyticsFilters,
+  toKpiRow,
+  toTotalRow
+} from './supplierUninvoicedLedgerModel'
 
 const message = useMessage()
 const { call: callAction } = useBoAction()
@@ -713,67 +718,9 @@ function queryParams() {
   }
 }
 
-function round6(value) {
-  const num = Number(value)
-  if (!Number.isFinite(num)) return 0
-  return Math.round(num * 1e6) / 1e6
-}
-
-/** include_inactive=false 时，后端只保留供应商当前口径行（MODE_BASIS 映射）。 */
-function activeBasisOf(summary = []) {
-  const accountId = String(filters.supplierAccountId ?? '')
-  const entry = summary.find(
-    (item) => String(item.supplier_account_id ?? '') === accountId
-  ) || summary[0]
-  return entry?.active_basis || ''
-}
-
-/** 台账筛选 → 分析接口过滤文法（§6.2：标量=eq，对象={op: value}）。 */
-function analyticsFilters(summary) {
-  const result = {
-    org_id: filters.orgId,
-    supplier_account_id: filters.supplierAccountId,
-    ledger_date: { gte: filters.dateRange[0], lte: filters.dateRange[1] },
-    as_of: filters.dateRange[1]
-  }
-  if (filters.buckets.length) result.bucket = { in: [...filters.buckets] }
-  if (filters.aging.length) result.aging_bucket = { in: [...filters.aging] }
-  const keyword = filters.keyword.trim()
-  if (keyword) result.search = keyword
-  const basis = filters.includeInactive ? '' : activeBasisOf(summary)
-  if (basis) result.basis = basis
-  return result
-}
-
-function toKpiRow(row) {
-  return {
-    supplier_account_id: row.supplier_account_id,
-    currency_code: row.currency_code,
-    open_line_count: Number(row.line_count || 0),
-    open_amount: round6(row.open_amount),
-    accrual_open_amount: round6(row.accrual_open_amount),
-    amount_missing_count: Number(row.amount_missing_count || 0),
-    draft_row_count: Number(row.draft_row_count || 0),
-    aged_90_plus_count: Number(row.aged_90_plus_count || 0),
-    aged_90_plus_amount: round6(row.aged_90_plus_amount)
-  }
-}
-
-function toTotalRow(row) {
-  return {
-    basis: row.basis,
-    bucket: row.bucket,
-    currency_code: row.currency_code,
-    row_count: Number(row.line_count || 0),
-    open_qty: round6(row.open_qty),
-    open_amount: round6(row.open_amount),
-    amount_missing_count: Number(row.amount_missing_count || 0)
-  }
-}
-
 /** KPI / 合计改由分析接口聚合（与 /list 明细同筛选口径）。 */
 async function loadAnalytics(summary) {
-  const filterPayload = analyticsFilters(summary)
+  const filterPayload = analyticsFilters(filters, summary)
   try {
     const [kpiRes, totalsRes] = await Promise.all([
       queryOlap(ANALYTICS_OBJECT, {

@@ -2,7 +2,7 @@
 
 | 项 | 值 |
 |---|---|
-| 状态 | 实施中（M0 ✅ `2aef5b41` / M1 ✅ `1b31862d` / M2 ✅ `72c90745` / M3 ✅ `d2af1bda` + `5f9763f8`；M4-T0 ✅ `8245e53e`，剩 M4-T1/T2/T3/T4） |
+| 状态 | 实施中（M0 ✅ `2aef5b41` / M1 ✅ `1b31862d` / M2 ✅ `72c90745` / M3 ✅ `d2af1bda` + `5f9763f8`；M4-T0 ✅ `8245e53e`，M4-T1/T2/T3 ✅，剩 M4-T4 门禁记录） |
 | 日期 | 2026-11-30 |
 | 关联 | `spec-supplier-uninvoiced-ledger-2026-11-29.md`（M0–M5 已完成） |
 | 竞品研究 | `docs/research/head-products-analytics-board-2026-11-30.md`（SAP Fiori ALP / Odoo pivot / Salesforce Report / Power BI Embedded） |
@@ -479,7 +479,10 @@ sql, params = apply_tenant_scope(sql, params, fact_table, tenant_id=tenant_id, d
 | M3-T3 对账 | `meta/tests/service/test_supplier_uninvoiced_metrics.py` 新增 5 例 OLAP 对账：默认 `as_of`、历史 `as_of`（90+ 漂移）、桶 + 关键字、账龄过滤、`include_inactive=false`（`basis=active_basis`）；`metrics` / `totals` 逐字段差值 = 0。另保留 KPI 分组、草稿行/合计组数 2 例 |
 | M4-T0 口径 | v417 拆分 `org_id`（基视图组织语义）与 `tenant_id`（源单据真实租户）；引擎租户谓词命中真实租户列，组织筛选仍由 `filters.org_id` 下推，两者不再互相覆盖 |
 | M4-T0 回归 | `test_olap_scopes_by_real_tenant_not_org`：tenant=1/org=10 与 tenant=2/org=20 各返回 1 行，交叉 tenant=1/org=20 为 `[]`；迁移测试 9 例（33 列含 `org_id`、YAML↔v417 同源、org/tenant 分离、零余量过滤、bucket/aging、幂等/verify/rollback）全绿；metrics 15 例全绿 |
-| 门禁 | `sync_schema --check --against snapshot` exit 0；`gen_tenant_tables --check` exit 0（分析视图仍在租户域）；`declaration_gate` / `migration_registry` 失败项均为其他会话对象，与本变更无关 |
+| 门禁 | `sync_schema --check --against snapshot` exit 0；`gen_tenant_tables --check` exit 0（分析视图仍在租户域）；`schema_lint` LINT-1–7 全绿；`declaration_gate` 仅剩非本域 `customer_invoice_line` / `sales_*` 的 `field_freezes` 4 条，`migration_registry` 仅剩 WMS 未登记指纹，均非本变更引入 |
+| M4-T1 | `supplier_uninvoiced_service.list()` 的 `metrics` / `totals` 保留为 API 契约与 M3-T3 对账 oracle，并在返回处注明保留原因；无删除改动，metrics 15 例继续绿 |
+| M4-T3 | 抽出 `src/views/Purchase/supplierUninvoicedLedgerModel.js`（`round6` / `activeBasisOf` / `analyticsFilters` / `toKpiRow` / `toTotalRow`），页面改为 import；`src/views/Purchase/__tests__/supplierUninvoicedLedgerModel.spec.js` 8 例全绿（过滤文法 / include_inactive / 空筛选 / KPI 与合计映射 / 数值归一） |
+| 台账 API | 依赖模块落地后补跑 `test_supplier_uninvoiced_api.py` **10 例全绿**（含 `/export` 3 例），关闭台账 spec §7.9 待补测项 |
 | 提交 | `8245e53e`（v417 + YAML + 夹具 + 两个测试文件） |
 
 ---
@@ -582,7 +585,7 @@ sql, params = apply_tenant_scope(sql, params, fact_table, tenant_id=tenant_id, d
 | M3-T0 **[S]**（新增，方案 A） | OLAP 过滤契约扩展：`DimensionDef.filter_ops`、模型级 `search_columns` / `runtime_params`（`@as_of`）；guard 按声明算子 / `in` 上限 200 / `search` ≤100 / `as_of` 日期校验；YAML 增 `currency_code` / `org_id` / `ledger_date` / `aging_bucket` 维度与 `amount_missing_count` / `accrual_open_amount` / `draft_row_count` / `aged_90_plus_*` 度量；`declaration_schema` 校验 `filter_ops` / `@name` 声明 | `meta/tests/unit/test_analytical_filters.py` 20 例全绿 |
 | M3-T1 | KPI 卡片与合计块改由 2 个 OLAP 查询驱动（`supplier×currency` / `basis×bucket×currency`）；金额 / 数量 / 计数逐项映射 `/list.metrics` / `/list.totals`；失败时不展示旧值 | 与改造前同日期同筛选逐项一致 |
 | M3-T2 | 明细列表、`/export`、`mode-drift` 不动；`include_inactive=false` 用 `/list.mode_summary[].active_basis` 作 `basis` 过滤下推；空 `search` / 空桶集合不下推 | eslint 通过；手工核对 |
-| M3-T3 | 数值对账用例：改造前后 `metrics` / `totals` 逐字段差异 = 0（默认 + 历史 `as_of` + 桶 / 关键字 / 账龄 / 激活口径共 5 组） | `test_supplier_uninvoiced_metrics.py` 14 例全绿（差异 >0 即失败） |
+| M3-T3 | 数值对账用例：改造前后 `metrics` / `totals` 逐字段差异 = 0（默认 + 历史 `as_of` + 桶 / 关键字 / 账龄 / 激活口径共 5 组） | `test_supplier_uninvoiced_metrics.py` 15 例全绿（差异 >0 即失败） |
 | M3-T4 | E2E：台账页数值一致 + 导出 CSV 行数 = 表体 + 表头；维度切换用例随 M3 范围裁剪移出（未引入分组表） | 服务级对账已覆盖；浏览器 E2E 归入 M4 |
 
 ### M4 收口
@@ -593,7 +596,7 @@ sql, params = apply_tenant_scope(sql, params, fact_table, tenant_id=tenant_id, d
 | M4-T1 | **取消删除**：`/list` 的 `totals`/`metrics` 保留，作为 API 契约与 M3-T3 对账 oracle（前端已无消费 ≠ 死代码），在 `supplier_uninvoiced_service` 注明保留原因 | 无删除改动；既有对账 14 例继续绿 |
 | M4-T2 | 文档回填：台账 spec 新增 §7.10（M3 OLAP 接入 + M4-T0 租户/组织口径记录）；本 spec §9.4 补 M3 对账与 M4-T0 执行结果 | 文档与代码路径一致 |
 | M4-T3 | 浏览器 E2E **降级**：`toKpiRow` / `toTotalRow` / `analyticsFilters` 抽为可导出纯函数 + Vitest；浏览器仅保留 1 次手工冒烟（KPI/合计与 `/list` 一致、导出 CSV 行数 = 表体 + 表头） | Vitest 全绿；冒烟记录入 §9 |
-| M4-T4 | 门禁全跑：`sync_schema --check`、`gen_tenant_tables --check`、`declaration_gate`、`schema_lint`、`migration_registry` | 全绿 |
+| M4-T4 | 门禁全跑：`sync_schema --check`、`gen_tenant_tables --check`、`declaration_gate`、`schema_lint`、`migration_registry` | 本域相关项全绿（`schema_lint` LINT-1–7、`sync_schema --check --against snapshot`、`gen_tenant_tables --check`）；`declaration_gate` 仅剩非本域 `field_freezes` 4 条、`migration_registry` 仅剩 WMS 对象未登记，均记录于 §9.4 |
 
 ---
 

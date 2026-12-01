@@ -310,6 +310,9 @@ class SupplierUninvoicedService:
         return {
             'rows': enriched[start:start + page_size],
             'total': len(enriched),
+            # M4-T1：metrics / totals 保留为服务端契约，不再由页面直接渲染。
+            # 页面 KPI/合计已切到分析 BO（/stats/olap），但这两个字段仍是
+            # `/list` 的向后兼容输出，并作为 M3-T3 OLAP 对账的 oracle（差值必须为 0）。
             'totals': totals,
             'mode_summary': _mode_summary(modes),
             'as_of': as_of_day.isoformat(),
