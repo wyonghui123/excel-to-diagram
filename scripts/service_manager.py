@@ -1765,6 +1765,54 @@ def _doctor_rule_trace_volume(problems):
             conn.close()
 
 
+def _doctor_balance_drift(problems):
+    """[11] 容器-余额漂移巡检（FR-006 / Phase B）。
+
+    只读比对顶层 sealed 容器递归汇总 vs 库存余额；差异幂等入队
+    hu_exceptions(BALANCE_HU_DRIFT)，不自动修复、不改 move 语义。
+    """
+    print("\n[11] 容器-余额漂移 (只读检查 + 异常入队)")
+    db_env = os.environ.get("SQLITE_DB_PATH") or os.environ.get("ARCH_DB_PATH")
+    db_path = Path(db_env) if db_env else PROJECT_ROOT / "meta" / "architecture.db"
+    if not db_path.exists():
+        print(f"  (跳过) 数据库不存在: {db_path}")
+        return
+    try:
+        from meta.services.handling_unit_service import (  # noqa: WPS433
+            HandlingUnitService, hu_schema_ready)
+    except Exception as exc:  # noqa: BLE001 - 导入失败不阻断体检
+        print(f"  (跳过) 巡检服务不可用: {exc}")
+        return
+    try:
+        from meta.core.datasource import get_data_source  # noqa: WPS433
+        ds = get_data_source('sqlite', database=str(db_path))
+        if not hu_schema_ready(ds):
+            print("  (跳过) HU 表不齐")
+            return
+        service = HandlingUnitService(ds)
+        orgs = ds.query('SELECT id FROM orgs ORDER BY id')
+        checked = 0
+        drift_total = 0
+        for org in orgs:
+            org_id = org.get('id')
+            result = service.check_hu_balance_consistency(org_id)
+            checked += int(result.get('checked') or 0)
+            for drift in result.get('drifts') or []:
+                drift_total += 1
+                print(f"  [org={org_id}] item={drift['item_id']} "
+                      f"batch={drift['batch_id']} loc={drift['location_id']} "
+                      f"hu={drift['hu_qty']} balance={drift['balance_qty']} "
+                      f"diff={drift['diff']}")
+        print(f"  顶层密封容器 {checked} 个, 差异 {drift_total} 项")
+        if drift_total:
+            problems.append(_doctor_problem(
+                'doctor_balance_hu_drift',
+                f"容器内容超出库存余额 {drift_total} 项",
+                '复核 hu_exceptions(BALANCE_HU_DRIFT)，按盘点/调整流程人工处理'))
+    except Exception as exc:  # noqa: BLE001 - 巡检异常不阻断体检
+        print(f"  (跳过) 巡检失败: {exc}")
+
+
 def _doctor_instances(problems):
     """[8] 实例声明与冲突（§3.3.6）：.env 实例键 / 声明清单 / 跨会话冲突。"""
     print("\n[8] 实例声明与冲突 (deploy_topology.yaml)")
@@ -1948,6 +1996,9 @@ def doctor_command(fix: bool = False) -> int:
 
     # 9. 规则轨迹体量 (M2-4)
     _doctor_rule_trace_volume(problems)
+
+    # 11. 容器-余额漂移 (FR-006)
+    _doctor_balance_drift(problems)
 
     # 结论
     print("\n" + "=" * 64)
