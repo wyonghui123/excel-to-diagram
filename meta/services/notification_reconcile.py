@@ -19,8 +19,10 @@
 """
 from __future__ import annotations
 
+import json
 import logging
 from datetime import datetime, timedelta
+from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from meta.core.outbound_pipeline import (
@@ -44,6 +46,18 @@ logger = logging.getLogger(__name__)
 
 #: sending 状态超过该分钟数视为卡单
 DEFAULT_STALE_SENDING_MINUTES = 30
+
+#: 下线门禁：连续多少次「无差异」才允许进入下线评审（spec §18.12）
+SHADOW_REQUIRED_RUNS = 10
+#: 定时跑批每次扫描的最新事件条数
+SHADOW_BATCH_LIMIT = 200
+#: 运行台账保留的最近记录数
+SHADOW_LEDGER_KEEP = 50
+#: 运行台账路径（.runtime 不入库、不进版本库）
+SHADOW_LEDGER_PATH = (
+    Path(__file__).resolve().parents[2]
+    / '.runtime' / 'notification_shadow' / 'runs.jsonl'
+)
 
 
 def _parse_dt(value: Any) -> Optional[datetime]:
@@ -213,6 +227,7 @@ def shadow_diff(
     now: Optional[datetime] = None,
     limit: Optional[int] = None,
     max_issues: int = 200,
+    latest: bool = False,
 ) -> Dict[str, Any]:
     """影子对账：旁路重算「应有投递记录」并与实际投递行逐条 diff（只读）。
 
@@ -222,6 +237,9 @@ def shadow_diff(
 
     口径见 spec §18.12「影子产物可比记录」：只比较幂等键及
     channel / subscription_id / rule_id / target_type；状态类字段由旧路径独占。
+
+    Args:
+        latest: ``True`` 时扫描最新 ``limit`` 条事件（定时跑批用）；默认按 id 升序。
     """
     now = now or datetime.now()
     dispatcher = ChangeEventDispatcher(data_source)
@@ -237,9 +255,14 @@ def shadow_diff(
         if len(issues) < max_issues:
             issues.append(issue)
 
-    event_rows = data_source.find(
-        EVENTS_TABLE, order_by='id ASC', limit=limit
-    ) or []
+    if latest:
+        event_rows = list(reversed(
+            data_source.find(EVENTS_TABLE, order_by='id DESC', limit=limit) or []
+        ))
+    else:
+        event_rows = data_source.find(
+            EVENTS_TABLE, order_by='id ASC', limit=limit
+        ) or []
 
     for event in event_rows:
         event_id = event.get('id')
@@ -331,15 +354,129 @@ def summarize_shadow(report: Dict[str, Any]) -> str:
     )
 
 
+# ─── 跑批取证与下线门禁 ────────────────────────────────────────────────
+
+def record_shadow_run(
+    report: Dict[str, Any],
+    path: Optional[Path] = None,
+    keep: int = SHADOW_LEDGER_KEEP,
+) -> Dict[str, Any]:
+    """把一次影子对账结果追加到运行台账（.runtime JSONL，不写业务库）。"""
+    target = Path(path) if path else SHADOW_LEDGER_PATH
+    target.parent.mkdir(parents=True, exist_ok=True)
+
+    entry = {
+        'at': report.get('generated_at') or datetime.now().isoformat(),
+        'ok': bool(report.get('ok')),
+        'events': report.get('scanned_events'),
+        'deliveries': report.get('scanned_deliveries'),
+        'skipped': report.get('skipped_deliveries'),
+        'issue_counts': report.get('issue_counts') or {},
+    }
+
+    lines: List[str] = []
+    if target.exists():
+        try:
+            lines = [
+                line for line in target.read_text(encoding='utf-8').splitlines()
+                if line.strip()
+            ]
+        except OSError:
+            lines = []
+    lines.append(json.dumps(entry, ensure_ascii=False))
+    target.write_text('\n'.join(lines[-keep:]) + '\n', encoding='utf-8')
+    return entry
+
+
+def gate_status(
+    path: Optional[Path] = None,
+    required: int = SHADOW_REQUIRED_RUNS,
+) -> Dict[str, Any]:
+    """从运行台账计算下线门禁进度（连续 ``required`` 次无差异才通过）。"""
+    target = Path(path) if path else SHADOW_LEDGER_PATH
+    runs: List[Dict[str, Any]] = []
+    if target.exists():
+        try:
+            for line in target.read_text(encoding='utf-8').splitlines():
+                if not line.strip():
+                    continue
+                try:
+                    runs.append(json.loads(line))
+                except ValueError:
+                    continue
+        except OSError:
+            runs = []
+
+    recent = runs[-required:]
+    consecutive = 0
+    for entry in reversed(recent):
+        if entry.get('ok'):
+            consecutive += 1
+        else:
+            break
+
+    return {
+        'required': required,
+        'runs': len(recent),
+        'consecutive_ok': consecutive,
+        'remaining': max(required - consecutive, 0),
+        'passed': consecutive >= required,
+        'last_run_at': recent[-1].get('at') if recent else None,
+    }
+
+
+class NotificationShadowReconcileHandler:
+    """MaintenanceScheduler 作业处理器：影子对账跑批 + 门禁取证（只读业务表）。"""
+
+    def __init__(self, data_source=None, ledger_path=None,
+                 limit: int = SHADOW_BATCH_LIMIT):
+        self.data_source = data_source
+        self.ledger_path = ledger_path
+        self.limit = limit
+
+    def execute(self, params: Optional[dict] = None,
+                context: Optional[dict] = None) -> Dict[str, Any]:
+        params = params or {}
+        context = context or {}
+        ds = self.data_source or context.get('data_source')
+        if ds is None:
+            from meta.core.datasource import get_platform_data_source
+            ds = get_platform_data_source()
+
+        ledger_path = params.get('ledger_path') or self.ledger_path
+        report = shadow_diff(
+            ds,
+            limit=int(params.get('limit') or self.limit),
+            max_issues=int(params.get('max_issues') or 200),
+            latest=True,
+        )
+        record_shadow_run(report, path=ledger_path)
+        gate = gate_status(path=ledger_path)
+
+        message = summarize_shadow(report)
+        if gate['passed']:
+            message += '；下线门禁已满足（连续 %d 次无差异）' % gate['consecutive_ok']
+        else:
+            message += '；下线门禁进度 %d/%d' % (
+                gate['consecutive_ok'], gate['required'])
+        logger.info("[notification_shadow] %s", message)
+
+        return {
+            'success': bool(report.get('ok')),
+            'message': message,
+            'report': report,
+            'gate': gate,
+        }
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     """只读对账 CLI：
 
-        python -m meta.services.notification_reconcile --shadow [--limit N]
+        python -m meta.services.notification_reconcile --shadow [--limit N] [--latest]
 
     退出码：0 = 无差异；1 = 有差异（便于接入定时任务告警）。
     """
     import argparse
-    import json
 
     from meta.core.datasource import get_platform_data_source
 
@@ -347,7 +484,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument('--shadow', action='store_true',
                         help='旁路重算派发计划并与实际投递逐条 diff')
     parser.add_argument('--limit', type=int, default=None,
-                        help='最多扫描的事件条数（按 id 升序）')
+                        help='最多扫描的事件条数')
+    parser.add_argument('--latest', action='store_true',
+                        help='扫描最新 N 条事件（默认按 id 升序）')
     parser.add_argument('--max-issues', type=int, default=200,
                         help='明细最多输出条数（计数不受限）')
     args = parser.parse_args(argv)
@@ -355,7 +494,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     data_source = get_platform_data_source()
     if args.shadow:
         report = shadow_diff(data_source, limit=args.limit,
-                             max_issues=args.max_issues)
+                             max_issues=args.max_issues,
+                             latest=args.latest)
         print(summarize_shadow(report))
     else:
         report = reconcile(data_source, limit=args.limit)

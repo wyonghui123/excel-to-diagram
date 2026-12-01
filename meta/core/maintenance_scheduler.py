@@ -80,6 +80,11 @@ DEFAULT_JOBS: List[Dict] = [
     # ── 消息平台运维 ──
     {'code': 'change_event_archive', 'handler': 'change_event_archive',
      'schedule': '0 3 * * *', 'trigger_mode': 'cron', 'enabled': True},
+    # ── CAP-38 出站管道影子对账（只读跑批 + 门禁取证）──
+    {'code': 'notification_shadow_reconcile',
+     'handler': 'notification_shadow_reconcile',
+     'schedule': '30 * * * *', 'trigger_mode': 'cron', 'enabled': True,
+     'handler_config': {'limit': 200}},
     # ── 跨实例协作（S8）：入站暂存过期 ──
     {'code': 'collab_hold_expire', 'handler': 'collab_hold_expire',
      'schedule': '0 3 * * *', 'trigger_mode': 'cron', 'enabled': True},

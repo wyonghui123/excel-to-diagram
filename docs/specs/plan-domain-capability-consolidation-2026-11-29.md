@@ -1227,7 +1227,7 @@ def ensure_task(ds, *, key: dict, factory: Callable[[], dict],
 
 1. 投递台账唯一真源：`notification_deliveries` 一张表承载「投递 + 尝试次数」，不新增第二张投递表。
 2. 事件状态是派生投影：`change_events.status/status_reason` 只能由 `aggregate_event_status(deliveries 状态集合)` 生成、由 dispatcher 统一写；`change_notification_service.update_event_status`、`webhook_service._update_event_status` 为遗留入口（无生产调用），禁止接入。
-3. 重试真源：`deliveries.attempts` + `RETRY_BACKOFF_SECONDS`/`MAX_DELIVERY_ATTEMPTS`/`RETRY_MAX_AGE_HOURS`（现定义于 dispatcher）；迁移到 `outbound_pipeline.retry_policy` 后由 dispatcher 单向引用，禁止复制常量。`change_events.retry_count` 退役只读。
+3. 重试真源：`deliveries.attempts` + `RETRY_BACKOFF_SECONDS`/`MAX_DELIVERY_ATTEMPTS`/`RETRY_MAX_AGE_HOURS`，唯一实源为 `meta/core/outbound_pipeline.py`（`retry_policy` 段）；dispatcher 单向 import，禁止复制常量。`change_events.retry_count` 退役只读。
 4. `delivered_at` 派生：事件侧取 `MAX(deliveries.delivered_at)`，不独立记录。
 5. 影子对账口径：`notification_reconcile.reconcile` 校验「事件投影 vs 投递集合」的内部一致性；新旧路径等价性需在影子模式产出可逐条 diff 的幂等记录（复用同表 + run 维度或旁路重算），不新增业务表。
 6. 下线门禁：连续 N 次 `reconcile.ok` 且影子 diff 为空，方可下线旧路径。
@@ -1249,7 +1249,9 @@ def ensure_task(ds, *, key: dict, factory: Callable[[], dict],
 
 差异类型：`plan_missing_delivery`（漏建行）/ `unexpected_delivery`（多投或幽灵行）/ `duplicate_delivery`（同键多行）/ `delivery_field_mismatch`（`channel|subscription_id|rule_id|target_type` 不一致）。diff 为空即视为新旧路径等价。
 
-门禁：连续 10 次「`reconcile.ok` 且 `diff_plan` 为空」方可进入下线评审；任一次非空即计数清零。跑批入口 `python -m meta.services.notification_reconcile --shadow`（只读，退出码 0=无差异 / 1=有差异）。`enqueue` / `dispatch` 在评审通过前调用即抛 `PipelineNotMigrated`（显式拒绝，避免影子期误切流）。
+门禁：连续 10 次「`reconcile.ok` 且 `diff_plan` 为空」方可进入下线评审；任一次非空即计数清零。跑批入口 `python -m meta.services.notification_reconcile --shadow`（只读，退出码 0=无差异 / 1=有差异）。
+
+跑批取证：`MaintenanceScheduler` 每小时 `30 * * * *` 执行 `notification_shadow_reconcile`（只读，扫描最新 200 个事件）；每次运行把 `{ok, events, deliveries, skipped, issue_counts}` 追加到 `.runtime/notification_shadow/runs.jsonl`（保留最近 50 次），`gate_status()` 从最新一次倒序累计连续 `ok`，任一次非空即清零，满 10 次 `passed=True`。`enqueue` / `dispatch` 在评审通过前调用即抛 `PipelineNotMigrated`（显式拒绝，避免影子期误切流）。
 
 ### 18.13 CAP-39 单据字段搬运
 

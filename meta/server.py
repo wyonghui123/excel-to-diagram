@@ -178,6 +178,7 @@ from meta.handlers.import_handlers import ImportQueueHandler
 from meta.handlers.collab_handlers import CollabHoldExpireHandler
 from meta.handlers.platform_handlers import PlatformTickHandler
 from meta.services.change_event_archive import ChangeEventArchiveHandler
+from meta.services.notification_reconcile import NotificationShadowReconcileHandler
 from meta.api.task_api import task_api_bp, set_scheduler as set_task_scheduler
 from meta.api.scheduler_api import (
     scheduler_bp, set_inprocess_schedulers,
@@ -950,6 +951,7 @@ def create_app(db_path=None):
             'audit_log_archive': AuditLogArchiveHandler(),
             'import_queue_processor': ImportQueueHandler(),
             'change_event_archive': ChangeEventArchiveHandler(),
+            'notification_shadow_reconcile': NotificationShadowReconcileHandler(),
             'collab_hold_expire': CollabHoldExpireHandler(),
         }
 

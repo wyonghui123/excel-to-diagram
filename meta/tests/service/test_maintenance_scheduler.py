@@ -85,6 +85,15 @@ class Test运维作业内置配置:
         for job in DEFAULT_JOBS:
             assert job.get('enabled', True) is True, f"{job['code']} 被默认停用"
 
+    def test_CAP38_影子对账作业注册(self):
+        """[CAP-38] 影子对账跑批作业：只读 cron + 事件窗口配置"""
+        job = next(j for j in DEFAULT_JOBS
+                   if j['code'] == 'notification_shadow_reconcile')
+        assert job['handler'] == 'notification_shadow_reconcile'
+        assert job['trigger_mode'] == 'cron'
+        assert job['enabled'] is True
+        assert job['handler_config'] == {'limit': 200}
+
 
 @pytest.mark.unit
 class Test不依赖任务域表:
