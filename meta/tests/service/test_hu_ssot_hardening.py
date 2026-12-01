@@ -184,6 +184,56 @@ def test_fr007_cross_org_transfer_marks_source_shipped_not_in_transit():
     assert row['shipped_at'] is not None
 
 
+def test_fr010_ship_accepts_in_transit_serial():
+    conn = build_db()
+    add_item(conn)
+    svc = service(conn)
+    carton = _sealed_carton(conn, svc, 'HU-T')
+    serial_id = ds(conn).query(
+        'SELECT id FROM serial_numbers WHERE serial_no = ?', ['HU-T-SN'])[0]['id']
+    conn.execute("UPDATE serial_numbers SET usage_status = 'in_transit' "
+                 'WHERE id = ?', [serial_id])
+
+    result = svc.ship_hu(carton['id'], None)
+
+    assert result['status'] == 'shipped'
+    row = ds(conn).query(
+        'SELECT usage_status FROM serial_numbers WHERE id = ?', [serial_id])[0]
+    assert row['usage_status'] == 'shipped'
+
+
+def test_fr011_ship_precheck_leaves_no_partial_write():
+    conn = build_db()
+    add_item(conn)
+    svc = service(conn)
+    add_serial(conn, serial_no='SN-OK')
+    add_serial(conn, serial_no='SN-BAD')
+    ok_id = ds(conn).query(
+        'SELECT id FROM serial_numbers WHERE serial_no = ?', ['SN-OK'])[0]['id']
+    bad_id = ds(conn).query(
+        'SELECT id FROM serial_numbers WHERE serial_no = ?', ['SN-BAD'])[0]['id']
+    carton = svc.create_hu({'hu_no': 'HU-P', 'org_id': 1, 'location_id': 7})
+    svc.pack(carton['id'], [{'serial_id': ok_id}, {'serial_id': bad_id}])
+    svc.seal(carton['id'])
+    conn.execute("UPDATE serial_numbers SET usage_status = 'shipped' "
+                 'WHERE id = ?', [bad_id])
+
+    with pytest.raises(HandlingUnitError) as exc:
+        svc.ship_hu(carton['id'], None)
+    assert exc.value.rule == 'HU_SERIAL_NOT_IN_STORES'
+
+    hu_row = ds(conn).query(
+        'SELECT status FROM handling_units WHERE id = ?', [carton['id']])[0]
+    assert hu_row['status'] == 'sealed'
+    ok_row = ds(conn).query(
+        'SELECT usage_status FROM serial_numbers WHERE id = ?', [ok_id])[0]
+    assert ok_row['usage_status'] == 'in_stores'
+    events = ds(conn).query(
+        "SELECT COUNT(*) AS n FROM hu_transactions WHERE hu_id = ? "
+        "AND txn_type = 'ship'", [carton['id']])
+    assert events[0]['n'] == 0
+
+
 def test_fr009_consolidate_and_split_reject_sealed_source():
     conn = build_db()
     add_item(conn)

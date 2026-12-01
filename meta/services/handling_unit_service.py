@@ -1055,12 +1055,26 @@ class HandlingUnitService:
                     field_name='status', rule='HU_SHIP_STATUS_INVALID')
         serial_ids = self._leaf_serial_ids(hu['id'])
         now = _now()
+        # FR-010：发运接受的序列状态。加固开启后兼容跨组织在途序列；
+        # 已发运序列仍拒绝重复置位。
+        allowed_serial_states = ('in_stores',)
+        if _hardening_enabled():
+            allowed_serial_states = ('in_stores', STATUS_IN_TRANSIT)
+            # FR-011：先整树预检，校验失败不产生任何事件与状态变更。
+            for serial_id in serial_ids:
+                serial = self._require_row(_serial_table(), serial_id, '序列号',
+                                           'HU_NOT_FOUND')
+                if serial.get('usage_status') not in allowed_serial_states:
+                    raise HandlingUnitError(
+                        '序列号 %s 状态为 %s，不能发运'
+                        % (serial.get('serial_no'), serial.get('usage_status')),
+                        field_name='serial_id', rule='HU_SERIAL_NOT_IN_STORES')
         target_status = STATUS_IN_TRANSIT if in_transit else STATUS_SHIPPED
         with self.ds.transaction():
             for serial_id in serial_ids:
                 serial = self._require_row(_serial_table(), serial_id, '序列号',
                                            'HU_NOT_FOUND')
-                if serial.get('usage_status') != 'in_stores':
+                if serial.get('usage_status') not in allowed_serial_states:
                     raise HandlingUnitError(
                         '序列号 %s 不在库，不能发运' % serial.get('serial_no'),
                         field_name='serial_id', rule='HU_SERIAL_NOT_IN_STORES')

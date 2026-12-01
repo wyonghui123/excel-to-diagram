@@ -704,7 +704,7 @@ rules:
     type: state_transition
     action_ref: serial_number:shipped
     state_field: usage_status
-    from_states: [in_stores, issued]
+    from_states: [in_stores, in_transit, issued]
     to_state: shipped
     enabled: false
     ui_hints:
