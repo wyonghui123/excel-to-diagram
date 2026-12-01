@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-11-30 20:45:15.392834
+-- 生成时间: 2026-12-01 15:41:21.788872
 
 -- 地址: 结构化地址库（支持对象）：国家 / 省 / 市 / 区 / 街道 / 门牌 / 邮编分列 + 格式化全文；只被引用，不承载用途 / 角色
 CREATE TABLE IF NOT EXISTS addresses (
@@ -3236,8 +3236,9 @@ CREATE TABLE IF NOT EXISTS locations (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     code VARCHAR(50) NOT NULL,
     name VARCHAR(100) NOT NULL,
-    location_type VARCHAR(200) NOT NULL CHECK (location_type IN ('site', 'warehouse', 'zone', 'bin', 'supplier_site')),
+    location_type VARCHAR(200) NOT NULL CHECK (location_type IN ('site', 'warehouse', 'zone', 'bin', 'supplier_site', 'transit')),
     object_level INTEGER,
+    is_virtual INTEGER NOT NULL DEFAULT 0,
     serials_allowed INTEGER NOT NULL DEFAULT 0,
     org_id INTEGER,
     party_id INTEGER,
@@ -6124,7 +6125,9 @@ CREATE VIEW IF NOT EXISTS v_supplier_uninvoiced_open_line AS SELECT
     l.open_amount                                 AS open_amount,
     l.anchor_status                               AS anchor_status,
     l.promised_date                               AS promised_date,
-    l.tenant_id                                   AS tenant_id,
+    l.tenant_id                                   AS org_id,
+    COALESCE(po_s.tenant_id, rl.tenant_id, sl.tenant_id,
+             csl.tenant_id)                       AS tenant_id,
     CASE
         WHEN l.open_qty < -0.000001 THEN 'invoiced_unreceived'
         WHEN l.basis = 'po' THEN 'ordered_unreceived'
@@ -6148,6 +6151,18 @@ CREATE VIEW IF NOT EXISTS v_supplier_uninvoiced_open_line AS SELECT
         ELSE '90+'
     END                                           AS aging_bucket
 FROM v_supplier_uninvoiced_line l
+LEFT JOIN purchase_order_schedules po_s
+       ON l.source_object = 'purchase_order_schedule'
+      AND po_s.id = l.source_line_id
+LEFT JOIN receipt_lines rl
+       ON l.source_object = 'receipt_line'
+      AND rl.id = l.source_line_id
+LEFT JOIN shipment_lines sl
+       ON l.source_object = 'shipment_line'
+      AND sl.id = l.source_line_id
+LEFT JOIN consignment_settlement_lines csl
+       ON l.source_object = 'consignment_settlement_line'
+      AND csl.id = l.source_line_id
 WHERE ABS(l.open_qty) > 0.000001
 
 

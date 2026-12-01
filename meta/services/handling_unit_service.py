@@ -20,6 +20,8 @@ from typing import Any, Dict, List, Optional
 from meta.core.coercion import is_blank, now_str
 from meta.core.repository_support import require_row
 from meta.core.transition_service import TransitionConflict, TransitionService
+from meta.services.hu_event_service import HuEventService
+from meta.services.hu_exception_service import HuExceptionService
 
 logger = logging.getLogger(__name__)
 
@@ -306,34 +308,23 @@ class HandlingUnitService:
     def _insert_txn(self, hu_id: Any, txn_type: str,
                     txn_at: Optional[str] = None,
                     **payload) -> int:
-        """幂等写事件：键 (hu_id, txn_type, doc_type, doc_id, line_id, serial_id)。"""
-        doc_type = payload.get('doc_type')
-        doc_id = payload.get('doc_id')
-        line_id = payload.get('line_id')
-        serial_id = payload.get('serial_id')
+        """幂等写事件——唯一写入口委托 HuEventService（Phase 1）。
+
+        规范键含 child_hu_id（v421 event_key）；签名保持 (hu_id, txn_type,
+        txn_at, **payload) -> txn_id，调用方无需改动。
+        """
         if _blank(txn_at):
             txn_at = _now()
-        existing = self.ds.query(
-            'SELECT id FROM %s WHERE hu_id = ? AND txn_type = ? '
-            'AND COALESCE(doc_type, %s) = COALESCE(?, %s) '
-            'AND COALESCE(doc_id, -1) = COALESCE(?, -1) '
-            'AND COALESCE(line_id, -1) = COALESCE(?, -1) '
-            'AND COALESCE(serial_id, -1) = COALESCE(?, -1)'
-            % (_tx_table(), "''", "''"),
-            [hu_id, txn_type, doc_type, doc_id, line_id, serial_id])
-        if existing:
-            return int(existing[0]['id'])
-        cursor = self.ds.execute(
-            'INSERT INTO %s (hu_id, serial_id, child_hu_id, txn_type, '
-            ' from_hu_id, to_hu_id, from_location_id, to_location_id, '
-            ' doc_type, doc_id, line_id, txn_at, remark, created_at) '
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)" % _tx_table(),
-            [hu_id, serial_id, payload.get('child_hu_id'), txn_type,
-             payload.get('from_hu_id'), payload.get('to_hu_id'),
-             payload.get('from_location_id'), payload.get('to_location_id'),
-             doc_type, doc_id, line_id, txn_at,
-             payload.get('remark'), _now()])
-        return int(cursor.lastrowid)
+        result = self._event_service().append_event(
+            hu_id, txn_type, txn_at, **payload)
+        return int(result['txn_id'])
+
+    def _event_service(self):
+        svc = getattr(self, '_hu_event_service', None)
+        if svc is None:
+            svc = HuEventService(self.ds)
+            self._hu_event_service = svc
+        return svc
 
     # ------------------------------------------------------------------
     # 建箱
@@ -1144,7 +1135,18 @@ class HandlingUnitService:
             [doc_type, doc_id, TXN_PACK, TXN_SHIP, TXN_MOVE, TXN_CREATE])
         reversed_count = 0
         for row in rows:
-            self.reverse_hu_transaction(row['id'])
+            try:
+                self.reverse_hu_transaction(row['id'])
+            except Exception as exc:
+                # 入队为最佳努力：失败仍按原语义向上抛出，不掩盖原始异常
+                try:
+                    HuExceptionService(self.ds).enqueue(
+                        stage='reverse_document', error_code='HU_REVERSE_FAILED',
+                        error_message=str(exc), hu_txn_id=row['id'],
+                        payload={'doc_type': doc_type, 'doc_id': doc_id})
+                except Exception:
+                    pass
+                raise
             reversed_count += 1
         # 关系行只回退不删除（审计优先，D13 口径）：shipped → packed → planned
         self._rollback_links(doc_type, doc_id)

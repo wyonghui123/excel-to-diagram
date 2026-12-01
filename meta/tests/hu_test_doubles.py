@@ -13,6 +13,9 @@ from meta.tests.receipt_test_doubles import MemDS
 _MIGRATION = importlib.import_module('meta.migrations.v211__handling_unit')
 _STATUS_MIGRATION = importlib.import_module(
     'meta.migrations.v217__handling_unit_status')
+# v421：event_key / last_event_id / hu_exceptions / locations.is_virtual
+_SSOT_MIGRATION = importlib.import_module(
+    'meta.migrations.v421__hu_ssot_hardening')
 
 SCHEMA = """
 CREATE TABLE items (
@@ -101,6 +104,7 @@ def build_db(with_hu: bool = True):
             conn.execute(ddl)
         # v217：测试库同样升到 6 态（planned / in_transit）
         _STATUS_MIGRATION._rebuild(conn, _STATUS_MIGRATION.NEW_DDL)
+        _SSOT_MIGRATION.apply_schema(conn)
     conn.execute("INSERT INTO orgs (id, code, name) VALUES (1, 'ORG1', '组织一')")
     conn.execute("INSERT INTO orgs (id, code, name) VALUES (2, 'ORG2', '组织二')")
     conn.execute(

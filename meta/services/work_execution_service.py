@@ -49,6 +49,7 @@ from meta.core.rule_mode import read_mode
 from meta.core.rule_trace import trace_blocked, trace_code
 from meta.core.task_event_schema import record_task_event
 from meta.services.handling_unit_service import HandlingUnitService
+from meta.services.hu_exception_service import HuExceptionService
 from meta.services.change_notification_service import (
     ChangeEventRequest,
     ChangeNotificationService,
@@ -2550,7 +2551,14 @@ class WorkExecutionService:
             try:
                 service.reverse_hu_transaction(row['id'])
                 reversed_ids.append(row['id'])
-            except Exception:  # noqa: BLE001 - 已发运等场景不阻断数量冲销
+            except Exception as exc:  # noqa: BLE001 - 已发运等场景不阻断数量冲销
+                try:
+                    HuExceptionService(self.ds).enqueue(
+                        stage='reverse', error_code='HU_REVERSE_FAILED',
+                        error_message=str(exc), hu_txn_id=row['id'],
+                        payload={'doc_type': EXEC_DOC_TYPE, 'doc_id': task_id})
+                except Exception:
+                    pass
                 continue
         return reversed_ids
 

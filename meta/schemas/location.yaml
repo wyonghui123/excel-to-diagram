@@ -163,6 +163,10 @@ fields:
       - value: supplier_site
         label: 供应商地点
         color: danger
+      # ---- HU 在途（hu-operations-hardening v2 §9.3.2）----
+      - value: transit
+        label: 在途
+        color: info
     semantics:
       meaning: 位置在树中的类型（决定父节点合法性）
       filterable: true
@@ -197,6 +201,20 @@ fields:
     ui:
       widget: number
       readonly: true
+
+  # [v421 HU 单一事实源加固] 在途等虚拟库位（location_type='transit'）。
+  # 虚拟库位不承载实物、不参与盘点；仅用于 HU 在途阶段的位置锚点。
+  - id: is_virtual
+    name: 虚拟库位
+    type: boolean
+    db_column: is_virtual
+    required: true
+    default: false
+    description: 是否为虚拟库位（在途等不承载实物的位置）
+    semantics:
+      meaning: 虚拟库位不参与实物流与盘点
+    ui:
+      widget: switch
 
   # [P0-1 2026-11-22] 是否允许挂设备；warehouse / bin 强制 false（服务层校验）。
   - id: serials_allowed
