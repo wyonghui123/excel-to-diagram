@@ -555,6 +555,8 @@ class ChangeNotificationService:
         status: str,
         delivered_at: Optional[str] = None
     ) -> bool:
+        # [SSOT] 遗留入口，生产勿用：事件状态唯一真源 =
+        # ChangeEventDispatcher 依据 notification_deliveries 的投影。
         """
         更新事件状态
         
@@ -573,6 +575,7 @@ class ChangeNotificationService:
         return self.ds.update(self.CHANGE_EVENTS_TABLE, event_id, data)
     
     def increment_retry_count(self, event_id: int) -> bool:
+        # [SSOT] 遗留入口，生产勿用：重试真源 = notification_deliveries.attempts。
         """
         增加重试次数
         

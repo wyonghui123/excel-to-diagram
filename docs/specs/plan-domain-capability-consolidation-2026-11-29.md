@@ -1223,6 +1223,15 @@ def ensure_task(ds, *, key: dict, factory: Callable[[], dict],
 
 验收：订阅匹配、去重、重试、限流行为对等；对账脚本零差异后才下线旧路径。
 
+**单一事实源约束（2026-12-01 审视落地）**
+
+1. 投递台账唯一真源：`notification_deliveries` 一张表承载「投递 + 尝试次数」，不新增第二张投递表。
+2. 事件状态是派生投影：`change_events.status/status_reason` 只能由 `aggregate_event_status(deliveries 状态集合)` 生成、由 dispatcher 统一写；`change_notification_service.update_event_status`、`webhook_service._update_event_status` 为遗留入口（无生产调用），禁止接入。
+3. 重试真源：`deliveries.attempts` + `RETRY_BACKOFF_SECONDS`/`MAX_DELIVERY_ATTEMPTS`/`RETRY_MAX_AGE_HOURS`（现定义于 dispatcher）；迁移到 `outbound_pipeline.retry_policy` 后由 dispatcher 单向引用，禁止复制常量。`change_events.retry_count` 退役只读。
+4. `delivered_at` 派生：事件侧取 `MAX(deliveries.delivered_at)`，不独立记录。
+5. 影子对账口径：`notification_reconcile.reconcile` 校验「事件投影 vs 投递集合」的内部一致性；新旧路径等价性需在影子模式产出可逐条 diff 的幂等记录（复用同表 + run 维度或旁路重算），不新增业务表。
+6. 下线门禁：连续 N 次 `reconcile.ok` 且影子 diff 为空，方可下线旧路径。
+
 ### 18.13 CAP-39 单据字段搬运
 
 现状：`sales_quotation_conversion_service.py:38-58`（`HEADER_FIELD_MAP`/`LINE_FIELD_MAP`）+ `:524-542`、`:591-620`；`customer_invoice/lookup_mixin.py:339-355 _header_snapshot_from_order`；`customer_invoice/line_build_mixin.py:35-98 _build_line_from_shipment_line`。两套手写映射，派生字段（置零、`price_source` 标记）各自处理。

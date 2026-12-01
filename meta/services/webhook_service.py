@@ -357,6 +357,7 @@ class WebhookService:
         event: Dict[str, Any],
         subscription_getter: Callable
     ):
+        # [SSOT] 遗留队列路径（无生产调用），生产投递走 ChangeEventDispatcher。
         """
         处理单个事件
         
@@ -405,6 +406,7 @@ class WebhookService:
         event: Dict[str, Any],
         result: WebhookResult
     ):
+        # [SSOT] 遗留入口，生产勿用：事件状态唯一真源为 dispatcher 的投递投影。
         """
         更新事件状态
         
