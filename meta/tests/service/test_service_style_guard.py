@@ -195,10 +195,16 @@ _WRITE_RE = re.compile(
     r'|UPDATE\s+(?:\w+|%s)\s+SET',
     re.IGNORECASE,
 )
+# 父状态表清单：新投影覆盖新父表时在此登记（正则硬编码会漏网），
+# 由 test_parent_status_tables_cover_all_projections 兜底校验。
+_PARENT_STATUS_TABLES = (
+    'work_order_operations',
+    'batches',
+)
 # 父状态裸写：UPDATE <父表> SET ... (quality_)status =
 _PARENT_STATUS_RE = re.compile(
-    r'UPDATE\s+(?:work_order_operations|batches)\s+SET\b[\s\S]{0,200}?'
-    r'(?:quality_)?status\s*=',
+    r'UPDATE\s+(?:%s)\s+SET\b[\s\S]{0,200}?(?:quality_)?status\s*='
+    % '|'.join(_PARENT_STATUS_TABLES),
     re.IGNORECASE,
 )
 
@@ -383,6 +389,56 @@ def test_parent_status_written_only_in_allowlist():
         '检测到绕过投影框架直接写 work_order_operations.status / '
         'batches.quality_status，请改用 apply_projection(...) / '
         'reduce_statuses(...)。违规文件：%s' % ', '.join(sorted(offenders))
+    )
+
+
+def _status_projection_module():
+    """导入注册模块并返回 ``status_projection``（投影注册发生在 import 时）。"""
+    import meta.services.status_reducers  # noqa: F401 - 触发投影注册
+    from meta.core import status_projection
+    return status_projection
+
+
+def test_parent_status_tables_cover_all_projections():
+    """所有投影的父表都必须纳入 `_PARENT_STATUS_TABLES` 父状态守卫清单。"""
+    projection = _status_projection_module()
+    parents = {defn['parent_table'] for defn in projection._PROJECTIONS.values()}
+    missing = sorted(parents - set(_PARENT_STATUS_TABLES))
+    assert not missing, (
+        '投影父表未纳入 _PARENT_STATUS_TABLES（新父表状态可被裸写绕过）：%s'
+        % ', '.join(missing)
+    )
+
+
+def test_projection_reducers_are_registered():
+    """每个投影引用的 reducer 必须已注册（否则 apply_projection 静默返回空）。"""
+    projection = _status_projection_module()
+    missing = sorted(
+        {str(defn.get('reducer')) for defn in projection._PROJECTIONS.values()}
+        - set(projection._REDUCERS))
+    assert not missing, '投影引用了未注册的 reducer：%s' % ', '.join(missing)
+
+
+def test_apply_projection_literal_names_are_registered():
+    """字面量投影名必须已注册：拼错时 ``apply_projection`` 会静默返回 {}。"""
+    projection = _status_projection_module()
+    offenders = []
+    for rel, path in _walk_production_files():
+        tree = _tree(rel, path)
+        if tree is None:
+            continue
+        for node in ast.walk(tree):
+            if not (isinstance(node, ast.Call)
+                    and isinstance(node.func, ast.Attribute)
+                    and node.func.attr == 'apply_projection'
+                    and len(node.args) >= 2):
+                continue
+            name = _literal_sql(node.args[1])
+            if name and name not in projection._PROJECTIONS:
+                offenders.append('%s -> %s' % (rel, name))
+    assert not offenders, (
+        'apply_projection 使用了未注册的投影名（拼错会静默返回 {}）：\n'
+        + '\n'.join(sorted(offenders))
     )
 
 
