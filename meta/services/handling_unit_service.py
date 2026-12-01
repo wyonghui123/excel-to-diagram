@@ -65,6 +65,13 @@ ALIGNMENT_CODES = {
     'HU_SERIAL_QUALITY_BLOCKED': ('SERIAL_QUALITY_BLOCKED', 'seal',
                                   'hu.serial.quality_mode'),
     'HU_UOM_CONVERSION_MISSING': (None, 'ship', None),
+    # FR-005（Phase B）：装箱预占一致性
+    'HU_RESERVATION_INSUFFICIENT': ('RESERVATION_INSUFFICIENT', 'pack',
+                                    'hu.pack.reservation_mode'),
+    'RESERVATION_MISSING': ('RESERVATION_MISSING', 'pack',
+                            'hu.pack.reservation_mode'),
+    # FR-006（Phase B）：余额-容器巡检
+    'HU_BALANCE_DRIFT': ('BALANCE_HU_DRIFT', 'patrol', None),
 }
 
 
@@ -105,6 +112,14 @@ def _location_table() -> str:
 
 def _batch_table() -> str:
     return _table_name('batch', 'batches')
+
+
+def _balance_table() -> str:
+    return _table_name('inventory_balance', 'inventory_balances')
+
+
+def _reservation_table() -> str:
+    return _table_name('inventory_reservation', 'inventory_reservations')
 
 
 def _receipt_table() -> str:
@@ -165,6 +180,9 @@ TXN_TYPES = (TXN_CREATE, TXN_PACK, TXN_UNPACK, TXN_MOVE, TXN_CONSOLIDATE,
 DOC_RECEIPT = 'receipt'
 DOC_SHIPMENT = 'shipment'
 DOC_TRANSFER = 'transfer_order'
+
+#: 需要校验单据行预留的单据类型（出库侧；收货侧无预留来源，FR-005）。
+PACK_RESERVATION_DOC_TYPES = (DOC_SHIPMENT, DOC_TRANSFER)
 
 #: v216 单据↔容器关系桥表（§11.15 D17）
 DOC_HU_LINK_TABLE = 'document_hu_links'
@@ -414,6 +432,72 @@ class HandlingUnitService:
         return HuExceptionService(self.ds).count(error_code=error_code,
                                                  status=status)
 
+    def check_hu_balance_consistency(
+            self, org_id: Any,
+            location_id: Any = None) -> Dict[str, Any]:
+        """只读巡检：顶层 sealed 容器内容 vs 库存余额（FR-006 / Phase B）。
+
+        · 仅取 `parent_hu_id IS NULL AND status='sealed'` 的顶层容器，递归汇总
+          叶子 material 行，按 (item, batch, 顶层容器 location) 与
+          `inventory_balances.qty_on_hand` 比对；
+        · 仅当箱内数量 > 账面数量时记为差异（HU 不得超过账面；账面多出的
+          散货不属容器，不报）；
+        · 不修复数据、不改变 move 的「物理位移、不进库存事务」语义；
+        · 差异汇总写入 hu_exceptions(BALANCE_HU_DRIFT)，重复运行幂等。
+        """
+        result: Dict[str, Any] = {'org_id': org_id, 'location_id': location_id,
+                                  'checked': 0, 'drifts': []}
+        if not hu_schema_ready(self.ds):
+            return result
+        sql = ('SELECT id, hu_no, location_id FROM %s WHERE org_id = ? '
+               "AND parent_hu_id IS NULL AND status = ?" % _hu_table())
+        params: List[Any] = [org_id, STATUS_SEALED]
+        if not _blank(location_id):
+            sql += ' AND location_id = ?'
+            params.append(location_id)
+        tops = self.ds.query(sql, params)
+        result['checked'] = len(tops)
+        hu_totals: Dict[Any, float] = {}
+        for top in tops:
+            loc = top.get('location_id')
+            for row in self._subtree_material(top['id']):
+                key = (row.get('item_id'), row.get('batch_id') or 0, loc)
+                hu_totals[key] = hu_totals.get(key, 0.0) + _as_float(
+                    row.get('qty'))
+        if not hu_totals:
+            return result
+        try:
+            rows = self.ds.query(
+                'SELECT item_id, batch_id, location_id, '
+                'SUM(qty_on_hand) AS qty FROM %s WHERE org_id = ? '
+                'GROUP BY item_id, batch_id, location_id' % _balance_table(),
+                [org_id])
+        except Exception:  # noqa: BLE001 - 旧库无余额表时按无差异处理
+            rows = []
+        balances = {(row.get('item_id'), row.get('batch_id') or 0,
+                     row.get('location_id')): _as_float(row.get('qty'))
+                    for row in rows}
+        drifts: List[Dict[str, Any]] = []
+        for key in sorted(hu_totals, key=lambda item: tuple(
+                str(part) for part in item)):
+            hu_qty = hu_totals[key]
+            balance_qty = balances.get(key, 0.0)
+            if hu_qty - balance_qty <= 1e-9:
+                continue
+            drifts.append({
+                'item_id': key[0], 'batch_id': key[1],
+                'location_id': key[2], 'hu_qty': round(hu_qty, 4),
+                'balance_qty': round(balance_qty, 4),
+                'diff': round(hu_qty - balance_qty, 4)})
+        result['drifts'] = drifts
+        if drifts:
+            self._enqueue_once(
+                'HU_BALANCE_DRIFT', org_id=org_id,
+                payload={'org_id': org_id, 'location_id': location_id,
+                         'drifts': drifts},
+                error_message='容器内容超出库存余额 %d 项' % len(drifts))
+        return result
+
     def _validate_batch_binding(self, hu: Dict[str, Any],
                                 line: Dict[str, Any],
                                 serial: Optional[Dict[str, Any]] = None) -> Any:
@@ -487,6 +571,159 @@ class HandlingUnitService:
                            payload={'items': {str(k): sorted(
                                str(b) for b in v)
                                for k, v in mixed.items()}})
+
+    # ------------------------------------------------------------------
+    # 装箱预留一致性（FR-005 / Phase B）
+    # ------------------------------------------------------------------
+    @staticmethod
+    def _is_true(value: Any) -> bool:
+        return str(value or '').strip().lower() in (
+            '1', 'true', 'yes', 'on', 'y')
+
+    def _pack_material_need(self, hu: Dict[str, Any],
+                            lines: List[Dict[str, Any]]) -> Dict[Any, float]:
+        """本次装箱的物料需求量，按 (item_id, batch_id) 聚合（FR-005）。"""
+        need: Dict[Any, float] = {}
+        for raw in lines or []:
+            line = dict(raw or {})
+            content_type = str(line.get('content_type') or '').strip()
+            if not content_type:
+                content_type = (CONTENT_HU if not _blank(line.get('child_hu_id'))
+                                else CONTENT_MATERIAL)
+            if content_type != CONTENT_MATERIAL:
+                continue
+            item_id = line.get('item_id')
+            batch_id = line.get('batch_id')
+            qty = _as_float(line.get('qty'))
+            if not _blank(line.get('serial_id')):
+                rows = self.ds.query(
+                    'SELECT item_id, batch_id FROM %s WHERE id = ?'
+                    % _serial_table(), [line.get('serial_id')])
+                if rows:
+                    item_id = item_id or rows[0].get('item_id')
+                    batch_id = batch_id or rows[0].get('batch_id')
+                qty = 1.0
+            if qty <= 0:
+                qty = 1.0
+            if _blank(item_id):
+                continue
+            key = (int(item_id),
+                   int(batch_id) if not _blank(batch_id) else 0)
+            need[key] = need.get(key, 0.0) + qty
+        return need
+
+    def _existing_packed_qty(self, doc_type: Any, doc_id: Any,
+                             line_id: Any) -> float:
+        """该单据行已装箱数量（document_hu_links.qty；旧库无桥表返回 0）。"""
+        if not document_links_ready(self.ds):
+            return 0.0
+        direction = (DIRECTION_OUT
+                     if doc_type in (DOC_SHIPMENT, DOC_TRANSFER)
+                     else DIRECTION_IN)
+        rows = self.ds.query(
+            'SELECT qty FROM %s WHERE doc_type = ? AND doc_id = ? '
+            'AND COALESCE(line_id, 0) = ? AND direction = ?'
+            % DOC_HU_LINK_TABLE,
+            [doc_type, doc_id, line_id or 0, direction])
+        if any(row.get('qty') is None for row in rows):
+            return 0.0
+        return sum(_as_float(row.get('qty')) for row in rows)
+
+    def _validate_pack_reservation(self, hu: Dict[str, Any],
+                                   need: Dict[Any, float],
+                                   doc: Dict[str, Any]) -> List[Dict[str, Any]]:
+        """装箱前校验单据行有效预留（FR-005，只读）；返回可核销预留行。
+
+        · 仅出库单据（发运 / 调拨）且携带 doc_type/doc_id/line_id 时启用；
+        · 无预留按 hu.pack.reservation_mode（默认 warn）处理；不足同码；
+        · 已装量 + 本次装箱量 > 有效预留即视为不足。
+        """
+        doc = dict(doc or {})
+        doc_type = doc.get('doc_type')
+        doc_id = doc.get('doc_id')
+        line_id = doc.get('line_id')
+        if doc_type not in PACK_RESERVATION_DOC_TYPES \
+                or _blank(doc_id) or _blank(line_id) or not need:
+            return []
+        org_id = hu.get('org_id')
+        mode = str(self._param('hu.pack.reservation_mode', 'warn',
+                               org_id=org_id) or 'warn').strip().lower()
+        if mode == 'off':
+            return []
+        packed = self._existing_packed_qty(doc_type, doc_id, line_id)
+        matched: List[Dict[str, Any]] = []
+        for (item_id, batch_id), qty in need.items():
+            required = packed + qty
+            rows = self.ds.query(
+                'SELECT id, qty_reserved, qty_fulfilled FROM %s '
+                'WHERE org_id = ? AND item_id = ? AND status IN (?, ?) '
+                'AND (valid_to IS NULL OR valid_to >= ?) '
+                'AND (batch_id IS NULL OR batch_id = ?) '
+                'AND (location_id IS NULL OR location_id = ?) '
+                'AND source_doc_type = ? AND source_doc_id = ? '
+                'AND (source_line_id = ? OR source_line_id IS NULL) '
+                'ORDER BY id' % _reservation_table(),
+                [org_id, item_id, 'open', 'partially_fulfilled', _now(),
+                 batch_id, hu.get('location_id'), doc_type, doc_id, line_id])
+            payload = {'line_id': line_id, 'item_id': item_id,
+                       'batch_id': batch_id, 'required': required}
+            if not rows:
+                self._reservation_gate('RESERVATION_MISSING', mode, hu,
+                                       payload)
+                continue
+            available = sum(
+                _as_float(row.get('qty_reserved'))
+                - _as_float(row.get('qty_fulfilled')) for row in rows)
+            payload['available'] = available
+            if available + 1e-9 < required:
+                self._reservation_gate('HU_RESERVATION_INSUFFICIENT', mode,
+                                       hu, payload)
+                continue
+            matched.extend(rows)
+        return matched
+
+    def _reservation_gate(self, code: str, mode: str, hu: Dict[str, Any],
+                          payload: Dict[str, Any]) -> None:
+        """预留不足 / 缺失：block 抛错；其余按 warn 入队（FR-005）。"""
+        if mode == 'block':
+            raise HandlingUnitError('装箱数量超出单据行有效预留',
+                                    field_name='qty', rule=code)
+        self._enqueue_once(code, hu_id=hu['id'], org_id=hu.get('org_id'),
+                           payload=payload,
+                           error_message='装箱预留校验未通过：%s' % code)
+
+    def _consume_pack_reservations(self, hu: Dict[str, Any],
+                                   rows: List[Dict[str, Any]],
+                                   need: Dict[Any, float]) -> None:
+        """hu.pack.reservation_consume=true 时按行核销预留（FR-005）。"""
+        if not rows:
+            return
+        consume = self._param('hu.pack.reservation_consume', 'false',
+                              org_id=hu.get('org_id'))
+        if not self._is_true(consume):
+            return
+        total = sum(need.values())
+        if total <= 1e-9:
+            return
+        from meta.services.inventory_reservation_service import (
+            InventoryReservationService)
+        service = InventoryReservationService(self.ds)
+        remaining = total
+        for row in rows:
+            if remaining <= 1e-9:
+                break
+            available = (_as_float(row.get('qty_reserved'))
+                         - _as_float(row.get('qty_fulfilled')))
+            if available <= 1e-9:
+                continue
+            take = min(available, remaining)
+            try:
+                service.fulfill_reservation(int(row['id']), take)
+            except Exception:  # noqa: BLE001 - 核销失败不阻断已完成的装箱
+                logger.warning('[hu] 装箱预留核销失败 id=%s', row.get('id'),
+                               exc_info=True)
+                return
+            remaining -= take
 
     # ------------------------------------------------------------------
     # 发运内容匹配（FR-003 / T8）
@@ -827,8 +1064,14 @@ class HandlingUnitService:
                                     % hu.get('status'), field_name='status',
                                     rule='HU_STATUS_INVALID')
         doc = dict(doc or {})
+        reservation_need: Dict[Any, float] = {}
+        reservation_rows: List[Dict[str, Any]] = []
         if _alignment_enabled():
             self._check_mixed_batch(hu, lines)
+            # FR-005：装箱前校验单据行有效预留（只读，block 在事务前抛出）。
+            reservation_need = self._pack_material_need(hu, lines)
+            reservation_rows = self._validate_pack_reservation(
+                hu, reservation_need, doc)
         packed = 0
         location = hu.get('location_id')
         with self.ds.transaction():
@@ -853,6 +1096,8 @@ class HandlingUnitService:
             if _alignment_enabled():
                 self._check_quality_gate(hu['id'], 'pack')
         logger.info('[hu] pack id=%s lines=%s', hu['id'], packed)
+        # FR-005：装箱成功后再核销预留（consume=false 时仅校验不核销）。
+        self._consume_pack_reservations(hu, reservation_rows, reservation_need)
         return {'hu_id': hu['id'], 'packed': packed,
                 'location_id': location}
 
