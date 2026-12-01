@@ -6,7 +6,7 @@
 """
 from __future__ import annotations
 
-from typing import Sequence
+from typing import Any, Sequence
 
 from meta.core.status_projection import register_projection, register_reducer
 from meta.core.work_order_status import (
@@ -62,8 +62,20 @@ register_projection('work_order_operation_status', {
     'updated_at_col': 'updated_at',
 })
 
-# 批次质量汇总含「批次自身有未完结批次级检验时不覆盖」的 guard，
-# 该 guard 属领域特有，暂不在通用投影内；此处仅声明表/字段映射供未来复用。
+
+# ── 批次质量汇总 guard：批次自身有未完结批次级检验时不覆盖父状态 ──────
+_OPEN_INSPECTION_STATUSES = ('pending', 'in_progress')
+
+
+def _batch_has_open_inspection(conn: Any, batch_id: Any) -> bool:
+    """批次存在未完结的批次级检验（serial_id 为空）时，汇总只算不写。"""
+    cursor = conn.execute(
+        'SELECT 1 FROM inspections WHERE batch_id=? AND serial_id IS NULL '
+        'AND status IN (?, ?) LIMIT 1',
+        (batch_id,) + _OPEN_INSPECTION_STATUSES)
+    return cursor.fetchone() is not None
+
+
 register_projection('batch_quality_status', {
     'parent_table': 'batches',
     'parent_id_col': 'id',
@@ -73,4 +85,5 @@ register_projection('batch_quality_status', {
     'child_link_col': 'batch_id',
     'link_mode': 'fk',
     'reducer': 'quality_status',
+    'guard': _batch_has_open_inspection,
 })

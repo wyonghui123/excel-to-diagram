@@ -65,6 +65,22 @@ def _as_ids(values: Optional[Iterable[Any]]) -> List[Any]:
     return ids
 
 
+def _query(conn: Any, sql: str, params: Sequence[Any] = ()) -> List[Dict[str, Any]]:
+    """统一取行：优先适配器 ``query``，回落 DB-API ``execute``（如测试裸连接）。
+
+    投影框架既可能拿到带 ``query`` 的适配器连接，也可能拿到裸 sqlite3 连接；
+    这里收敛为 ``List[dict]``，避免每个调用点各自分支。
+    """
+    query = getattr(conn, 'query', None)
+    if callable(query):
+        return list(query(sql, list(params)))
+    cursor = conn.execute(sql, tuple(params))
+    if not hasattr(cursor, 'fetchall'):
+        return []
+    columns = [item[0] for item in (cursor.description or [])]
+    return [dict(zip(columns, row)) for row in cursor.fetchall()]
+
+
 def _table_exists(conn: Any, name: str) -> bool:
     """探表：直接空查询，不依赖 sqlite_master（SQLite/PG 通用）。
 
@@ -72,7 +88,7 @@ def _table_exists(conn: Any, name: str) -> bool:
     由调用方退回「无投影」而非报错。
     """
     try:
-        conn.query('SELECT 1 FROM %s WHERE 1 = 0' % name, [])
+        _query(conn, 'SELECT 1 FROM %s WHERE 1 = 0' % name)
     except Exception:  # noqa: BLE001 - 缺表/无权限不阻断投影
         return False
     return True
@@ -108,10 +124,13 @@ def recompute(conn: Any, *, parent_table: str, parent_id_col: str,
               parent_status_col: str, child_table: str, child_status_col: str,
               child_link_col: str, link_mode: str = 'fk',
               parent_ids: Optional[Iterable[Any]] = None,
-              reducer: str = '', updated_at_col: Optional[str] = None) -> Dict[Any, str]:
+              reducer: str = '', updated_at_col: Optional[str] = None,
+              guard: Optional[Callable[[Any, Any], bool]] = None) -> Dict[Any, str]:
     """读子实体状态 → 归约 → 写回父实体派生列；返回 {父 id: 新状态}。
 
-    调用方负责事务边界；投影失败应被调用方吞掉（不阻断落账）。
+    ``guard(conn, parent_id)`` 为真时只归约、不写回（仍返回状态）：用于父状态
+    由另一作用域掌管的场景（如批次自身有未完结批次级检验）。调用方负责事务
+    边界；投影失败应被调用方吞掉（不阻断落账）。
     """
     ids = _as_ids(parent_ids)
     if not ids or not _table_exists(conn, parent_table) \
@@ -120,9 +139,10 @@ def recompute(conn: Any, *, parent_table: str, parent_id_col: str,
     wanted = set(ids)
 
     grouped: Dict[Any, List[str]] = {}
-    rows = conn.query(
+    rows = _query(
+        conn,
         'SELECT %s, %s FROM %s WHERE %s IS NOT NULL'
-        % (child_status_col, child_link_col, child_table, child_link_col), [])
+        % (child_status_col, child_link_col, child_table, child_link_col))
     for row in rows:
         status = row.get(child_status_col)
         link_val = row.get(child_link_col)
@@ -136,6 +156,9 @@ def recompute(conn: Any, *, parent_table: str, parent_id_col: str,
         status = reduce_statuses(grouped.get(pid, []), reducer)
         if status == '':
             continue
+        result[pid] = status
+        if guard is not None and guard(conn, pid):
+            continue
         if updated_at_col:
             conn.execute(
                 'UPDATE %s SET %s = ?, %s = ? WHERE %s = ?'
@@ -145,7 +168,6 @@ def recompute(conn: Any, *, parent_table: str, parent_id_col: str,
             conn.execute(
                 'UPDATE %s SET %s = ? WHERE %s = ?'
                 % (parent_table, parent_status_col, parent_id_col), [status, pid])
-        result[pid] = status
     return result
 
 
