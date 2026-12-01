@@ -311,21 +311,8 @@ class HandlingUnitService:
     # ------------------------------------------------------------------
     # 事件账
     # ------------------------------------------------------------------
-    def _insert_txn(self, hu_id: Any, txn_type: str,
-                    txn_at: Optional[str] = None,
-                    **payload) -> int:
-        """幂等写事件——唯一写入口委托 HuEventService（Phase 1）。
-
-        规范键含 child_hu_id（v421 event_key）；签名保持 (hu_id, txn_type,
-        txn_at, **payload) -> txn_id，调用方无需改动。
-        """
-        if _blank(txn_at):
-            txn_at = _now()
-        result = self._event_service().append_event(
-            hu_id, txn_type, txn_at, **payload)
-        return int(result['txn_id'])
-
     def _event_service(self):
+        """事件账唯一写入口 HuEventService（幂等 append_event）。"""
         svc = getattr(self, '_hu_event_service', None)
         if svc is None:
             svc = HuEventService(self.ds)
@@ -405,7 +392,7 @@ class HandlingUnitService:
             self.ds.execute(
                 'UPDATE %s SET root_hu_id = ? WHERE id = ?' % _hu_table(),
                 [hu_id if _blank(root_id) else root_id, hu_id])
-            self._insert_txn(hu_id, TXN_CREATE, now,
+            self._event_service().append_event(hu_id, TXN_CREATE, now,
                              from_hu_id=None, to_hu_id=hu_id,
                              doc_type=data.get('source_doc_type'),
                              doc_id=data.get('source_doc_id'),
@@ -422,7 +409,7 @@ class HandlingUnitService:
                         'INSERT INTO %s (hu_id, content_type, child_hu_id, qty, '
                         'created_at) VALUES (?, ?, ?, 0, ?)' % ITEM_TABLE,
                         [parent_id, CONTENT_HU, hu_id, now])
-                self._insert_txn(parent_id, TXN_PACK, now,
+                self._event_service().append_event(parent_id, TXN_PACK, now,
                                  child_hu_id=hu_id, from_hu_id=hu_id,
                                  to_hu_id=parent_id,
                                  doc_type=data.get('source_doc_type'),
@@ -538,7 +525,7 @@ class HandlingUnitService:
             'UPDATE %s SET parent_hu_id = ?, root_hu_id = ?, updated_at = ? '
             'WHERE id = ?' % _hu_table(), [hu['id'], root, _now(), child_id])
         self._recalc_root(child_id, root)
-        self._insert_txn(hu['id'], TXN_PACK, child_hu_id=child_id,
+        self._event_service().append_event(hu['id'], TXN_PACK, child_hu_id=child_id,
                          from_hu_id=child_id, to_hu_id=hu['id'],
                          **self._doc_keys(doc))
 
@@ -612,7 +599,7 @@ class HandlingUnitService:
             % ITEM_TABLE,
             [hu['id'], content_type, item_id, batch_id, serial_id, qty,
              line.get('uom_id'), _now()])
-        self._insert_txn(hu['id'], TXN_PACK, serial_id=serial_id,
+        self._event_service().append_event(hu['id'], TXN_PACK, serial_id=serial_id,
                          from_hu_id=None, to_hu_id=hu['id'],
                          **self._doc_keys(doc))
         return location
@@ -637,7 +624,7 @@ class HandlingUnitService:
                     self._recalc_root(child_id, child_id)
                 self.ds.execute('DELETE FROM %s WHERE id = ?' % ITEM_TABLE,
                                 [row['id']])
-                self._insert_txn(hu['id'], TXN_UNPACK,
+                self._event_service().append_event(hu['id'], TXN_UNPACK,
                                  serial_id=row.get('serial_id'),
                                  child_hu_id=row.get('child_hu_id'),
                                  from_hu_id=hu['id'], to_hu_id=None,
@@ -735,7 +722,7 @@ class HandlingUnitService:
                 raise HandlingUnitError(
                     '容器状态已变化，无法封箱', field_name='status',
                     rule='HU_STATUS_INVALID') from error
-            self._insert_txn(hu['id'], TXN_SEAL, now,
+            self._event_service().append_event(hu['id'], TXN_SEAL, now,
                              from_location_id=hu.get('location_id'),
                              to_location_id=location, remark='密封')
         return {'hu_id': hu['id'], 'status': STATUS_SEALED,
@@ -759,7 +746,7 @@ class HandlingUnitService:
                 raise HandlingUnitError(
                     '容器状态已变化，无法开封', field_name='status',
                     rule='HU_STATUS_INVALID') from error
-            self._insert_txn(hu['id'], TXN_UNSEAL, now, remark='开封')
+            self._event_service().append_event(hu['id'], TXN_UNSEAL, now, remark='开封')
         return {'hu_id': hu['id'], 'status': STATUS_OPEN}
 
     def reuse(self, hu_id: Any) -> Dict[str, Any]:
@@ -790,7 +777,7 @@ class HandlingUnitService:
                 raise HandlingUnitError(
                     '容器状态已变化，无法复用', field_name='status',
                     rule='HU_STATUS_INVALID') from error
-            self._insert_txn(hu['id'], TXN_REUSE, now,
+            self._event_service().append_event(hu['id'], TXN_REUSE, now,
                              remark='复用第 %s 次' % cycle_no)
         return {'hu_id': hu['id'], 'status': STATUS_OPEN, 'cycle_no': cycle_no}
 
@@ -816,7 +803,7 @@ class HandlingUnitService:
         with self.ds.transaction():
             if not _blank(hu.get('parent_hu_id')):
                 # FR-004：解除嵌套必须写 unpack 事件，并回填父/子关系。
-                self._insert_txn(hu['parent_hu_id'], TXN_UNPACK, now,
+                self._event_service().append_event(hu['parent_hu_id'], TXN_UNPACK, now,
                                  child_hu_id=hu['id'],
                                  from_hu_id=hu['parent_hu_id'],
                                  to_hu_id=None, remark='作废解除嵌套')
@@ -841,7 +828,7 @@ class HandlingUnitService:
                 raise HandlingUnitError(
                     '容器状态已变化，无法作废', field_name='status',
                     rule='HU_STATUS_INVALID') from error
-            self._insert_txn(hu['id'], TXN_VOID, now,
+            self._event_service().append_event(hu['id'], TXN_VOID, now,
                              remark=reason or '作废')
         return {'hu_id': hu['id'], 'status': STATUS_VOID}
 
@@ -874,7 +861,7 @@ class HandlingUnitService:
                 self.ds.execute(
                     'UPDATE %s SET location_id = ?, updated_at = ? WHERE id = ?'
                     % _hu_table(), [to_location_id, now, descendant])
-                self._insert_txn(descendant, TXN_MOVE, now,
+                self._event_service().append_event(descendant, TXN_MOVE, now,
                                  from_location_id=from_location,
                                  to_location_id=to_location_id,
                                  **self._doc_keys(doc or {}))
@@ -942,7 +929,7 @@ class HandlingUnitService:
                         self._recalc_root(
                             row['child_hu_id'],
                             target.get('root_hu_id') or target['id'])
-                    self._insert_txn(target['id'], TXN_CONSOLIDATE, now,
+                    self._event_service().append_event(target['id'], TXN_CONSOLIDATE, now,
                                      serial_id=row.get('serial_id'),
                                      child_hu_id=row.get('child_hu_id'),
                                      from_hu_id=source['id'],
@@ -962,7 +949,7 @@ class HandlingUnitService:
                     raise HandlingUnitError(
                         '源容器状态已变化，无法合并', field_name='status',
                         rule='HU_STATUS_INVALID') from error
-                self._insert_txn(source['id'], TXN_VOID, now,
+                self._event_service().append_event(source['id'], TXN_VOID, now,
                                  from_hu_id=source['id'],
                                  remark='合并到容器 %s' % target.get('hu_no'))
         return {'target_hu_id': target['id'], 'sources': len(sources),
@@ -1012,7 +999,7 @@ class HandlingUnitService:
                     self._recalc_root(
                         row['child_hu_id'],
                         target.get('root_hu_id') or target['id'])
-                self._insert_txn(target['id'], TXN_SPLIT, now,
+                self._event_service().append_event(target['id'], TXN_SPLIT, now,
                                  serial_id=row.get('serial_id'),
                                  child_hu_id=row.get('child_hu_id'),
                                  from_hu_id=source['id'], to_hu_id=target['id'],
@@ -1094,14 +1081,14 @@ class HandlingUnitService:
                     raise HandlingUnitError(
                         '容器状态已变化，无法发运', field_name='status',
                         rule='HU_SHIP_STATUS_INVALID') from error
-                self._insert_txn(hu_item, TXN_SHIP, now,
+                self._event_service().append_event(hu_item, TXN_SHIP, now,
                                  from_location_id=hu.get('location_id'),
                                  from_hu_id=hu_item,
                                  doc_type=doc_type, doc_id=doc_id,
                                  line_id=doc.get('line_id'),
                                  remark='整箱发运（在途）' if in_transit else '整箱发运')
             for line_id in extra_lines:
-                self._insert_txn(hu['id'], TXN_SHIP, now,
+                self._event_service().append_event(hu['id'], TXN_SHIP, now,
                                  from_location_id=hu.get('location_id'),
                                  from_hu_id=hu['id'],
                                  doc_type=doc_type, doc_id=doc_id,
@@ -1152,7 +1139,7 @@ class HandlingUnitService:
                     self._restore_shipped_tree(hu, now, txn)
                 elif reversed_kind == TXN_PACK:
                     self._undo_pack(txn, hu, now)
-                rev_id = self._insert_txn(
+                rev_id = int(self._event_service().append_event(
                     hu['id'], TXN_REVERSE, now,
                     serial_id=txn.get('serial_id'),
                     child_hu_id=txn.get('child_hu_id'),
@@ -1161,7 +1148,7 @@ class HandlingUnitService:
                     doc_type=txn.get('doc_type'),
                     doc_id=txn.get('doc_id'),
                     line_id=txn.get('line_id'),
-                    remark='反冲事件 #%s (%s)' % (hu_txn_id, reversed_kind))
+                    remark='反冲事件 #%s (%s)' % (hu_txn_id, reversed_kind))['txn_id'])
                 # P0-T9：冲销事件回指原事件（一原事件仅一条冲销）
                 self.ds.execute(
                     'UPDATE %s SET reversal_of_hu_transaction_id = ? '
@@ -1187,7 +1174,7 @@ class HandlingUnitService:
                         '容器事件 #%s 已冲销，不能重复冲销' % txn['id'],
                         field_name='id', rule='HU_ALREADY_REVERSED')
                 self._apply_reversal(txn, hu, now)
-                rev_id = self._insert_txn(
+                rev_id = int(self._event_service().append_event(
                     hu['id'], TXN_REVERSE, now,
                     serial_id=txn.get('serial_id'),
                     child_hu_id=txn.get('child_hu_id'),
@@ -1197,7 +1184,7 @@ class HandlingUnitService:
                     doc_id=txn.get('doc_id'),
                     line_id=txn.get('line_id'),
                     remark='反冲事件 #%s (%s)' % (hu_txn_id, reversed_kind),
-                    key_suffix='src:%s' % txn['id'])
+                    key_suffix='src:%s' % txn['id'])['txn_id'])
                 # 冲销事件 id 回写源事件（替换 -1 占位）
                 self.ds.execute(
                     'UPDATE %s SET reversal_of_hu_transaction_id = ? '
@@ -1642,7 +1629,7 @@ class HandlingUnitService:
                 raise HandlingUnitError(
                     '容器状态已变化，无法确认收货', field_name='status',
                     rule='HU_SHIP_STATUS_INVALID') from error
-            self._insert_txn(hu_item, TXN_SHIP, now, from_hu_id=hu_item,
+            self._event_service().append_event(hu_item, TXN_SHIP, now, from_hu_id=hu_item,
                              doc_type=DOC_RECEIPT, doc_id=receipt_id,
                              line_id=line_id,
                              remark='目标组织收货确认（在途转已发运）')
@@ -1945,7 +1932,7 @@ class HandlingUnitService:
             root_id = parent.get('root_hu_id') or target_id
         self.ds.execute('UPDATE %s SET root_hu_id = ? WHERE id = ?' % _hu_table(),
                         [root_id, target_id])
-        self._insert_txn(target_id, TXN_CREATE, now, **doc)
+        self._event_service().append_event(target_id, TXN_CREATE, now, **doc)
 
         for row in self._contents(source['id']):
             if row.get('content_type') == CONTENT_HU:
