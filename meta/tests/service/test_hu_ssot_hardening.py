@@ -385,6 +385,39 @@ def test_fr022_reverse_document_collects_exception_and_continues():
         [ok_hu['id']])[0]['n'] == 0
 
 
+def test_fr020_reverse_cross_org_shipped_ship_restores_source():
+    conn = build_db()
+    add_item(conn)
+    svc = service(conn)
+    serial_id = add_serial(conn, 'SN-X', org_id=1, location_id=7)
+    hu = svc.create_hu({'hu_no': 'HU-X', 'org_id': 1, 'location_id': 7})
+    svc.pack(hu['id'], [{'content_type': 'material', 'serial_id': serial_id}])
+    svc.seal(hu['id'])
+    conn.execute(
+        'INSERT INTO transfer_orders (id, from_org_id, to_org_id, '
+        'from_location_id, to_location_id, status) '
+        "VALUES (1, 1, 2, 7, 9, 'released')")
+    conn.execute(
+        'INSERT INTO transfer_order_lines (id, transfer_order_id, item_id, qty, '
+        "hu_no, status) VALUES (1, 1, 900, 1, 'HU-X', 'open')")
+    assert svc.ship_transfer(1)['shipped'] == 1
+    ship = ds(conn).query(
+        "SELECT id FROM hu_transactions WHERE hu_id = ? AND txn_type = 'ship'",
+        [hu['id']])[0]
+
+    svc.reverse_hu_transaction(ship['id'])
+
+    row = ds(conn).query(
+        'SELECT status, location_id FROM handling_units WHERE id = ?',
+        [hu['id']])[0]
+    assert row['status'] == 'sealed' and int(row['location_id']) == 7
+    serial_row = ds(conn).query(
+        'SELECT usage_status, current_location_id FROM serial_numbers '
+        'WHERE id = ?', [serial_id])[0]
+    assert serial_row['usage_status'] == 'in_stores'
+    assert int(serial_row['current_location_id']) == 7
+
+
 def test_fr017_reverse_create_voids_empty_container_only():
     conn = build_db()
     add_item(conn)

@@ -1292,22 +1292,25 @@ class HandlingUnitService:
 
     def _restore_shipped_tree(self, hu: Dict[str, Any], now: str,
                               txn: Dict[str, Any]) -> None:
+        location = hu.get('location_id') or txn.get('from_location_id')
         for hu_item in self._descendant_ids(hu['id']):
             node = self._get_hu(hu_item)
             if node.get('status') != STATUS_SHIPPED:
                 continue
+            extra_sets: Dict[str, Any] = {'shipped_at': None, 'updated_at': now}
+            if _hardening_enabled():
+                # FR-020：发运冲销须把容器库位恢复到发运前（旧行为留空）。
+                extra_sets['location_id'] = location
             try:
                 # [P3-2b] 冲销发运：shipped → sealed 走 CAS
                 TransitionService(self.ds, 'handling_unit', _hu_table(),
                                   updated_at_column=None).apply(
                     'unship', hu_item, from_state=STATUS_SHIPPED,
-                    to_state=STATUS_SEALED,
-                    extra_sets={'shipped_at': None, 'updated_at': now})
+                    to_state=STATUS_SEALED, extra_sets=extra_sets)
             except TransitionConflict as error:
                 raise HandlingUnitError(
                     '容器状态已变化，无法冲销发运', field_name='status',
                     rule='HU_SHIP_STATUS_INVALID') from error
-        location = hu.get('location_id') or txn.get('from_location_id')
         from meta.services.serial_number_service import SerialNumberService
         SerialNumberService(self.ds).restore_to_stores(
             self._leaf_serial_ids(hu['id']), location,
