@@ -1,6 +1,6 @@
 # 设备集成层（P2）实现规格：共享内核 + 接入契约
 
-> 版本 v1.0 · 2026-11-30 · 状态：待评审（未实现、未提交）
+> 版本 v1.0 · 2026-11-30 · 状态：已实现并提交（commit 6a617be0，迁移 v415）
 > 定位：**平台级设备集成层（ISA-95 L3 共享内核）**，WMS 与生产共用；P2 只交付共享内核 + 契约，不交付协议驱动。
 > 前序：[设备运行时 P1（停机台账 + 状态机）](file:///d:/filework/excel-to-diagram/docs/specs/spec-device-runtime-p1-2026-11-30.md)（**必须先合入**，迁移 v414）
 > 上游研究：[仓库自动化 / PLC 集成层](file:///d:/filework/excel-to-diagram/docs/specs/research-warehouse-automation-integration-2026-11-30.md) §7 / 附录 B / 附录 C
@@ -169,7 +169,7 @@
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
 | `id` | int | 是 | 主键 |
-| `task_no` | string(32) | 是 | 平台编号，唯一、不可改；序列 `AUTOMATION_TASK_NO` = `AT-{DATE:yyyyMMdd}-{SEQ:5}` |
+| `task_no` | string(32) | 是 | 平台编号，唯一、不可改；序列 `AUTOMATION_TASK_NO` = `AT-{DATE:yyyymmdd}-{SEQ:5}`（编号引擎只支持小写日期段） |
 | `task_type` | string(20) | 是 | `MOVE / RETRIEVE / STORE / SORT / CHARGE / PROCESS / OTHER`，默认 `MOVE` |
 | `equipment_id` | int | 否 | 执行设备（空 = 设备组/未指派） |
 | `external_system` | string(40) | 否 | `WCS / MES / PLC / WMS / OTHER` |
@@ -213,10 +213,11 @@
 
 ### 3.5 `reason_codes` 扩展：`is_system` + `automation_task` scope
 
-1. `reason_code.yaml` 新增字段 `is_system`（boolean，默认 false，只读，`ui.editable: false`）。
+1. `reason_code.yaml` 新增字段 `is_system`（boolean，默认 false，只读：`immutable: true` + `ui.readOnly: true`）。
 2. `scope` 枚举增加 `automation_task / 自动化任务`；`equipment / 设备` 由 P1 已加，不重复。
 3. 系统码标记：`UPDATE reason_codes SET is_system=1 WHERE scope='equipment' AND code='UNATTRIBUTED'`（幂等）。
-4. 人工选择器口径：原因码 options 接口按 `is_system=0` 过滤；字典维护页仍可见（治理需要），`UNATTRIBUTED` 行标注「系统专用」。
+4. 人工选择器口径：原因码 options 按 `is_system=0` 过滤；字典维护页仍可见（治理需要），`UNATTRIBUTED` 行标注「系统专用」。
+   - 实现现状：P2 未新增独立 options 端点（交付清单不含），当前无原因码选择器 UI 消费；过滤规则在停机关闭/任务失败选择器接入时于查询条件落地。
 5. 任务失败原因种子（`scope='automation_task'`, `category='exception'`）：
 
 | code | name |
@@ -440,8 +441,8 @@ class EquipmentGroupRuntimeService:
 | 2 | 新表 `device_signal_mappings / device_events / automation_tasks` + 索引 | 由 YAML 经 `schema_generator` 推导（新库快照 + 老库同步），迁移不写 DDL |
 | 3 | 枚举播种：`equipment_kind`（11）、`reason_code_scope.automation_task`、`resource_group_work_center_kind`（4） | 枚举类型/值存在即 `[SYNC]`（v391 范式） |
 | 4 | 原因码播种：`automation_task` 6 条失败原因；`UNATTRIBUTED` 置 `is_system=1` | `(scope, code)` 存在即跳过 / UPDATE |
-| 5 | 权限：`automation_task:dispatch/cancel/retry`、`device_signal_mapping:read` | 查 `permissions.code` 再补 |
-| 6 | 菜单：`automation-task`、`device-signal-mapping`（归入集成模块分组）+ `menu_permissions` | 存在即 `[SYNC]`；管理员角色授权 |
+| 5 | 权限：`automation_task:read/create/update/dispatch/cancel/retry`、`device_signal_mapping:read/create/update` | 查 `permissions.code` 再补 |
+| 6 | 菜单：`automation-task`、`device-signal-mapping`（挂 `system` 分组；平台无独立「集成」分组）+ `menu_permissions` | 存在即 `[SYNC]`；管理员角色授权 |
 | 7 | 序列：`AUTOMATION_TASK_NO` 由 YAML `seeds.numbering` 声明，引擎按需建行 | 引擎幂等 |
 
 - `verify()`：3 列存在、3 张表存在、枚举值与 YAML 逐字一致、6 条任务原因码齐全、`UNATTRIBUTED.is_system=1`、菜单启用、权限存在。
@@ -454,27 +455,27 @@ class EquipmentGroupRuntimeService:
 
 | 文件 | 用例 |
 |---|---|
-| `meta/tests/services/test_device_signal_mapping_service.py` | ① 命中/未命中 ② M1 无目标被拒 ③ M2/M3 类型-目标不匹配被拒 ④ 连接方向不符被拒 ⑤ 缓存失效后新值生效 |
-| `meta/tests/services/test_device_event_ingest_service.py` | ① 重投同一 `event_id` 返回 duplicate 且不重复写停机 ② 无映射落 REJECTED ③ DOWNTIME_START 自动开 `UNATTRIBUTED` ④ DOWNTIME_END 无进行中 → `NO_OPEN_DOWNTIME` ⑤ MEASUREMENT 写 `measurement_record` 且 `source_ref=event_id` ⑥ `STATE` 拒收 ⑦ 时间超前拒收 |
-| `meta/tests/services/test_automation_task_service.py` | ① 7 态全路径 ② 非法转换被拒 ③ `external_ref` 重投返回既有任务 ④ fail 缺原因被拒 ⑤ retry 检查 is_retryable/attempt_count ⑥ 终态不可转 |
+| `meta/tests/service/test_device_signal_mapping_service.py` | ① 命中/未命中 ② M1 无目标被拒 ③ M2/M3 类型-目标不匹配被拒 ④ 连接方向不符被拒 ⑤ 缓存失效后新值生效 |
+| `meta/tests/service/test_device_event_ingest_service.py` | ① 重投同一 `event_id` 返回 duplicate 且不重复写停机 ② 无映射落 REJECTED ③ DOWNTIME_START 自动开 `UNATTRIBUTED` ④ DOWNTIME_END 无进行中 → `NO_OPEN_DOWNTIME` ⑤ MEASUREMENT 写 `measurement_record` 且 `source_ref=event_id` ⑥ `STATE` 拒收 ⑦ 时间超前拒收 |
+| `meta/tests/service/test_automation_task_service.py` | ① 7 态全路径 ② 非法转换被拒 ③ `external_ref` 重投返回既有任务 ④ fail 缺原因被拒 ⑤ retry 检查 is_retryable/attempt_count ⑥ 终态不可转 |
 | `meta/tests/api/test_device_ingest_api.py` | ① 签名错误 401 ② 方向不符 403 ③ 无映射 422 且留痕 ④ 重投 200 duplicate ⑤ 任务建单/回报幂等 |
-| `meta/tests/services/test_equipment_group_runtime_service.py` | ① 两子设备重叠区间只算一次（并集） ② 非重叠相加 ③ 窗口裁剪 ④ 父组含子组（防环） ⑤ 空成员返回零值而非异常 |
+| `meta/tests/service/test_equipment_group_runtime_service.py` | ① 两子设备重叠区间只算一次（并集） ② 非重叠相加 ③ 窗口裁剪 ④ 父组含子组（防环） ⑤ 空成员返回零值而非异常 |
 | `meta/tests/migrations/test_v415_device_integration.py` | ① 二次执行幂等 ② 3 列/3 表/枚举/原因码齐全 ③ `UNATTRIBUTED.is_system=1` |
-| `meta/tests/services/test_equipment_kind_compat.py` | `asset_class='PRODUCTION'` 未填 `equipment_kind` 只提示不拒绝；枚举值加载校验 |
+| `meta/tests/service/test_equipment_kind_compat.py` | `asset_class='PRODUCTION'` 未填 `equipment_kind` 只提示不拒绝；枚举值加载校验 |
 
 统一入口（禁 pytest）：
 
 ```
-python d:\filework\test.py --file meta/tests/services/test_device_signal_mapping_service.py
-python d:\filework\test.py --file meta/tests/services/test_device_event_ingest_service.py
-python d:\filework\test.py --file meta/tests/services/test_automation_task_service.py
+python d:\filework\test.py --file meta/tests/service/test_device_signal_mapping_service.py
+python d:\filework\test.py --file meta/tests/service/test_device_event_ingest_service.py
+python d:\filework\test.py --file meta/tests/service/test_automation_task_service.py
 python d:\filework\test.py --file meta/tests/api/test_device_ingest_api.py
-python d:\filework\test.py --file meta/tests/services/test_equipment_group_runtime_service.py
+python d:\filework\test.py --file meta/tests/service/test_equipment_group_runtime_service.py
 python d:\filework\test.py --file meta/tests/migrations/test_v415_device_integration.py
-python d:\filework\test.py --file meta/tests/services/test_equipment_kind_compat.py
+python d:\filework\test.py --file meta/tests/service/test_equipment_kind_compat.py
 ```
 
-回归（触及设备/字典/集成）：`test_schema_registry.py`、`test_service_style_guard.py`、`test_integration_module_api.py`、`test_asset_lifecycle_service.py`、P1 的 4 个测试文件。
+回归（触及设备/字典/集成）：`test_schema_single_source.py`、`test_schema_enum_consistency.py`、`test_service_style_guard.py`、`test_integration_api.py`、`test_asset_lifecycle_service.py`、`test_status_write_boundary.py`、P1 的 4 个测试文件。
 
 ---
 

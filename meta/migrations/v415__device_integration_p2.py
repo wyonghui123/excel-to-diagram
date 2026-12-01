@@ -119,12 +119,20 @@ SCOPE_ENUM = 'reason_code_scope'
 SCOPE_VALUE = ('automation_task', '自动化任务')
 
 REASON_SEEDS = (
-    ('TARGET_UNREACHABLE', '目标不可达'),
+    ('EQUIPMENT_FAULT', '设备故障'),
+    ('TASK_TIMEOUT', '任务超时'),
+    ('TARGET_OCCUPIED', '目标位占用'),
     ('PATH_BLOCKED', '路径阻塞'),
-    ('BATTERY_LOW', '电量不足'),
-    ('LOAD_TIMEOUT', '取放超时'),
-    ('DEVICE_FAULT', '设备故障'),
-    ('OPERATOR_CANCELLED', '人工取消'),
+    ('ITEM_MISSING', '物料缺失'),
+    ('OTHER', '其他'),
+)
+# 早期草稿种子（本迁移自身创建、从未上线）：升级到定稿清单时清理，保证终态一致
+LEGACY_REASON_CODES = (
+    'TARGET_UNREACHABLE',
+    'BATTERY_LOW',
+    'LOAD_TIMEOUT',
+    'DEVICE_FAULT',
+    'OPERATOR_CANCELLED',
 )
 REASON_SCOPE = 'automation_task'
 REASON_CATEGORY = 'exception'
@@ -380,6 +388,17 @@ def _do_reason_codes(conn: sqlite3.Connection) -> None:
         _rebuild_reason_codes(conn)
     else:
         print('  - [SKIP] reason_codes CHECK 已含 automation_task')
+
+    seeds = {code for code, _name in REASON_SEEDS}
+    for code in LEGACY_REASON_CODES:
+        if code in seeds:
+            continue
+        removed = conn.execute(
+            'DELETE FROM reason_codes WHERE scope = ? AND code = ?',
+            (REASON_SCOPE, code)).rowcount
+        if removed:
+            print('  - [CLEAN] 草稿原因码 %s.%s（%d 行）'
+                  % (REASON_SCOPE, code, removed))
 
     row = conn.execute(
         'SELECT COALESCE(MAX(sort_order), 0) FROM reason_codes WHERE scope = ?',

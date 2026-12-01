@@ -6,11 +6,11 @@
 
 ## （根目录） (319)
 
+- [平台分层与作业执行层架构 Spec（L0–L5 + 作业内核）](spec-platform-layering-execution-kernel-2026-12-01.md) · 617 行 · 2026-12-02
+- [设备集成层（P2）实现规格：共享内核 + 接入契约](spec-device-integration-p2-2026-11-30.md) · 553 行 · 2026-12-02
+- [CPQ 参考规范（Oracle Fusion CPQ · Salesforce CPQ / Revenue Cloud Advanced · SAP CPQ）](spec-cpq-reference-2026-12-01.md) · 806 行 · 2026-12-02
 - [待开票台账（Supplier Uninvoiced Ledger）实施方案 v2 — 单一事实审视版](spec-supplier-uninvoiced-ledger-2026-11-29.md) — M0 · 891 行 · 2026-12-01
 - [序列号域实现规格（Serial Number Domain Spec）](spec-serial-domain-2026-12-01.md) — 范围已确认（2026-1 · 567 行 · 2026-12-01
-- [平台分层与作业执行层架构 Spec（L0–L5 + 作业内核）](spec-platform-layering-execution-kernel-2026-12-01.md) · 617 行 · 2026-12-01
-- [元模型 7 对象设计规范（CPQ 式细化：对象 / 属性 / 关系 / 规则 / 生命周期 / 上下游）](spec-meta-hierarchy-7objects-2026-12-01.md) · 437 行 · 2026-12-01
-- [设备集成层（P2）实现规格：共享内核 + 接入契约](spec-device-integration-p2-2026-11-30.md) · 552 行 · 2026-12-01
 - [批次域实现规格（Batch / Lot Domain Spec）](spec-batch-domain-2026-12-01.md) — 待批准（批准后按 · 443 行 · 2026-12-01
 - [Spec：元数据驱动分析看板（view BO + 通用 AnalyticsBoard）](spec-analytics-view-bo-ui-2026-11-30.md) · 640 行 · 2026-12-01
 - [领域层通用能力收敛 — 实施规范](plan-domain-capability-consolidation-2026-11-29.md) · 1672 行 · 2026-12-01
