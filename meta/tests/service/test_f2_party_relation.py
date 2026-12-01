@@ -286,7 +286,7 @@ class TestAccountSections:
         for s in self._sections():
             create = next(a for a in s['actions'] if a['key'] == 'create')
             assert create['permission'] == \
-                f"{s['association']}:{s['association']}_create"
+                f"{s['association']}:create"
 
     # ── [B 2026-10-23] 形态修订：1:1 内联表单 + 按 role 互斥 ──────────
     def test_cardinality_is_one(self):
